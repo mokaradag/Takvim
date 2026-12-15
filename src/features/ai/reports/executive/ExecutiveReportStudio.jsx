@@ -193,6 +193,19 @@ function sourceSelection(session) {
     belgeOzetleri: studioSourceSummaries(session.belgeler) };
 }
 
+// Sunucudan gelen bağ aynı belgenin daha yeni sürümünü taşıyorsa eski kart özeti onu geçersiz kılamaz.
+function currentSourceSummary(bound, selected) {
+  if (!bound?.oturum || bound.oturum !== selected.oturum || !selected.belgeOzetleri) return selected;
+  let changed = false;
+  const belgeOzetleri = selected.belgeOzetleri.map((item) => {
+    const document = bound.belgeler.find(({ kimlik }) => kimlik === item.kimlik);
+    if (!document || (document.kapsamSurumu ?? 0) <= (item.kapsamSurumu ?? 0)) return item;
+    changed = true;
+    return { ...item, kapsamSurumu: document.kapsamSurumu, kapsamAnahtari: document.kapsamAnahtari };
+  });
+  return changed ? { ...selected, belgeOzetleri } : selected;
+}
+
 function boundSourceChanged(bound, selected) {
   return bound?.oturum && selected.oturum === bound.oturum
     && (bound.belgeler.some(({ kimlik }) => !selected.belgeKimlikleri?.includes(kimlik))
@@ -476,7 +489,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const checking = resumeSourceCheck.current;
     if (checking) {
       if (unavailable) checking.unavailable.add(unavailable);
-      if (invalidated(checking.source)) checking.invalidated = true;
+      if (checking.source?.oturum && synced && boundSourceChanged(checking.source, currentSourceSummary(checking.source, next))) checking.invalidated = true;
     }
     if (invalidated(draftRef.current?.kaynaklar)) {
       markInvalid({ kind: 'source', message: SOURCE_DRAFT_UNAVAILABLE, purge: true });
@@ -543,13 +556,14 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     if (!mounted.current) return false;
     const source = incoming.kaynaklar;
     const sourceSession = draftPlacementSession(incoming);
-    const selected = sourcesRef.current;
+    const selected = currentSourceSummary(source, sourcesRef.current);
     if (selected.dogrulandi && boundSourceChanged(source, selected)) {
       if (!draftRef.current || draftRef.current.kimlik === incoming.kimlik) {
         markInvalid({ kind: 'source', message: SOURCE_DRAFT_UNAVAILABLE, purge: true });
       }
       return false;
     }
+    if (selected !== sourcesRef.current) changeSources(selected);
     if (navigationSave?.owner === owner && navigationSave.id !== incoming.kimlik) clearNavigationSave(navigationSave);
     draftLifecycle.current += 1;
     setClock({ wall: Date.now(), elapsed: performance.now() });
@@ -636,7 +650,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
         if (!active() || !canAdopt() || lifecycle !== draftLifecycle.current || draftRef.current || discardRef.current
           || consentWithdrawals.has(owner)) return null;
         const session = verified.kaynakOturumu;
-        const selected = sourcesRef.current;
+        const selected = currentSourceSummary(source, sourcesRef.current);
         if (confirmedLoss() || ['SOURCE_SESSION_NOT_FOUND', 'SOURCE_SESSION_EXPIRED', 'SOURCES_DISABLED'].includes(verified.code)
           || (session && boundSourceChanged(source, sourceSelection(session)))
           || (selected.dogrulandi && boundSourceChanged(source, selected))) failure = sourceInvalid();

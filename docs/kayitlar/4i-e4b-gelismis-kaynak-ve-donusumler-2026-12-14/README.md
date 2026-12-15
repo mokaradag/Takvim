@@ -53,8 +53,9 @@
   taslakları mevcut kaynak yaşam döngüsüyle hemen geçersiz kılar. Pencere bu sonucu onaydan önce açıklar. Taslak varsa
   yönetici "Kapsamı uygula…" ile onaylar, yoksa doğrudan uygular. Sahiplik, oturum yalıtımı, 60 dakikalık süre,
   meşguliyet kilidi ve bütçeler değişmedi.
-- **Uç.** Mevcut `…/executive/sources/[sessionId]` yoluna `PATCH` yöntemi eklendi. Gövde `{ belge }` ya da
-  `{ belge, kapsam }` biçimindedir ve küçük gövde sınırına tabidir. Yeni yol açılmadı.
+- **Uç.** Mevcut `…/executive/sources/[sessionId]` yoluna `PATCH` yöntemi eklendi. Yalnızca inceleme için `{ belge }`,
+  kapsam değişikliği için `{ belge, kapsam, kapsamSurumu }` gönderilir. Sürüm, inceleme yanıtındaki güncel
+  `belge.kapsamSurumu` değeridir. Küçük gövde sınırı geçerlidir. Yeni yol açılmadı.
 
 ### B — "Bilgin ile düzenle" dönüşümleri
 

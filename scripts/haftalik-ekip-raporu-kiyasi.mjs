@@ -733,8 +733,9 @@ async function baseline(options) {
 
 const TRANSFORM_STEPS = Object.freeze(['uretim', 'maddele', 'sentez']);
 const stepLedger = (dir, step) => path.join(dir, `donusum-${step}-defteri.jsonl`);
+const stepResponse = (dir, step) => path.join(dir, `donusum-${step}-ham-yanit.json`);
 const wordCount = (blocks) => richTextWordCount({ bloklar: blocks.map((block) => block.parcalar ? block : { parcalar: [{ metin: block.metin }] }) });
-const numbersIn = (text) => [...new Set(text.replaceAll('−', '-').match(/(?:(?<![\p{L}\p{N}])-)?\d+(?:[.,]\d+)*/gu) ?? [])];
+const numbersIn = (text) => [...new Set(text.replaceAll('−', '-').match(/(?:(?<![\p{L}\p{N}])-)?\p{Nd}+(?:[.,]\p{Nd}+)*/gu) ?? [])];
 const blockPlain = (block) => block.metin ?? (block.parcalar ?? []).map(({ metin }) => metin).join('');
 
 /**
@@ -778,7 +779,13 @@ function paragraphTarget(document) {
  */
 function proposalMeasure(proposal, beforeBlocks, messages) {
   const after = proposal.oneri.bloklar ?? [];
-  const promptNumbers = new Set(numbersIn(messages.map(({ content }) => content).join('\n')));
+  // Sistem ve çıktı kuralları olgu değildir. Son ileti yalnız hedef blokları ve komşu metni taşır.
+  const facts = messages.slice(2, -1).flatMap(({ content }) => {
+    const data = JSON.parse(content.slice(content.indexOf('\n{') + 1));
+    return data.kanitlar?.map(({ id, gorev_kaniti, ...record }) => JSON.stringify(record))
+      ?? data.parcalar.map(({ metin }) => metin);
+  });
+  const promptNumbers = new Set(numbersIn([...facts, messages.at(-1).content].join('\n')));
   const numbers = numbersIn(after.map(blockPlain).join('\n'));
   const types = {};
   for (const block of after) types[block.tur] = (types[block.tur] ?? 0) + 1;
@@ -802,14 +809,16 @@ async function applyProposal(svc, deps, draftId, proposal) {
   const bilesenler = section.bilesenler && (range ? layoutAfterBlockRangeReplace(section.bilesenler, range, proposed.length, bloklar)
     : layoutAfterNarrativeReplace(section.bilesenler, proposed));
   const belge = { ...current.belge, bolumler: current.belge.bolumler.map((item) => (item.kimlik === section.kimlik ? { ...item, bloklar, ...(bilesenler ? { bilesenler } : {}) } : item)) };
-  await svc.saveStudioDraft({ draftId, deps, body: { surum: current.surum, belge } });
+  const saved = await svc.saveStudioDraft({ draftId, deps, body: { surum: current.surum, belge } });
+  return saved.surum > current.surum;
 }
 
 async function transformRun(options) {
   const dir = recordDir(options.kayit);
   const recordPath = path.join(dir, 'donusum-olcumu.json');
   // Önceki koşunun izi varsa hiçbir köprü çağrısı yapılmadan durulur: canlı dönüşüm koşusu yinelenmez.
-  if ([recordPath, path.join(dir, 'donusum-kayit-ayirmasi'), ...TRANSFORM_STEPS.map((item) => stepLedger(dir, item))].some((file) => existsSync(file))) {
+  const files = [recordPath, ...TRANSFORM_STEPS.flatMap((item) => [stepLedger(dir, item), stepResponse(dir, item)])];
+  if ([...files, path.join(dir, 'donusum-kayit-ayirmasi')].some((file) => existsSync(file))) {
     throw new Error('Bu kayıt dizininde dönüşüm koşusu için yer ayrılmış; canlı dönüşüm koşusu yinelenmez.');
   }
   const identity = await ledgerIdentity();
@@ -819,6 +828,16 @@ async function transformRun(options) {
   const started = performance.now();
   const steps = Object.fromEntries(TRANSFORM_STEPS.map((step) => [step, { sonuc: 'calismadi' }]));
   // Köprü içindeki gerçek sayı çağrıdan sonra bilinir. Beklenmeyen çoklu istekten sonra canlı adım başlatma.
+  let accountingError = null;
+  const requestsUsed = () => {
+    if (accountingError) return null;
+    try {
+      return transformRequestsUsed(dir, steps);
+    } catch (error) {
+      accountingError = failureOf(error);
+      return null;
+    }
+  };
   const canStart = (used) => used !== null && used < total
     && !Object.values(steps).some((record) => record.saglayici_api_istegi > 1 || record.neden?.kod === 'PLANNER_CALL_COUNT_UNEXPECTED');
   let step = null;
@@ -827,12 +846,12 @@ async function transformRun(options) {
     const { writerResponseFor } = await import('../test/helpers/executiveStudioHarness.mjs');
     // Yedek taslak model çağırmaz; yalnızca canlı üretim reddedildiğinde dönüşümlere zemin olur.
     if (step === 'yedek') return { text: writerResponseFor(request.messages), finishReason: 'stop', usage: { promptTokens: 0, completionTokens: 0 } };
-    const used = transformRequestsUsed(dir, steps);
+    const used = requestsUsed();
     if (!canStart(used)) {
       throw Object.assign(new Error('İstek bütçesi doğrulanamadı veya sınır doldu. Adım başlatılmadı.'), { code: 'KIYAS_TOPLAM_ISTEK_SINIRI', details: { kullanilan: used, sinir: total } });
     }
     if (!reserved) {
-      reserveLiveRecord(dir, 'donusum', [recordPath, ...TRANSFORM_STEPS.map((item) => stepLedger(dir, item))]);
+      reserveLiveRecord(dir, 'donusum', files);
       reserved = true;
     }
     const budget = step === 'uretim' ? KIYAS_BUTCELERI.kosu : KIYAS_BUTCELERI.donusum;
@@ -851,10 +870,11 @@ async function transformRun(options) {
       Object.assign(record, usage, { butce_durumu: budgetResult });
     } catch (error) {
       evidenceFailure = error;
+      accountingError = failureOf(error.cause ?? error);
       record.butce_durumu = 'olculemedi';
     }
     try {
-      publishFile(path.join(dir, `donusum-${step}-ham-yanit.json`), `${JSON.stringify({ text, finishReason: result.parsed?.finishReason ?? null, models: result.parsed?.models ?? [], usage: result.parsed?.usage ?? null, istem_ozeti: record.istem_ozeti }, null, 2)}\n`);
+      publishFile(stepResponse(dir, step), `${JSON.stringify({ text, finishReason: result.parsed?.finishReason ?? null, models: result.parsed?.models ?? [], usage: result.parsed?.usage ?? null, istem_ozeti: record.istem_ozeti }, null, 2)}\n`);
     } catch (error) {
       evidenceFailure ??= error;
     }
@@ -913,7 +933,7 @@ async function transformRun(options) {
         beforeBlocks = target.bloklar;
       }
       record.bolum = request.bolum;
-      const used = transformRequestsUsed(dir, steps);
+      const used = requestsUsed();
       if (!canStart(used)) {
         Object.assign(record, { sonuc: 'calismadi', neden: { kod: 'KIYAS_TOPLAM_ISTEK_SINIRI', ileti: 'İstek bütçesi doğrulanamadı veya sınır doldu. Adım başlatılmadı.', ayrinti: { kullanilan: used, sinir: total } } });
         continue;
@@ -932,14 +952,16 @@ async function transformRun(options) {
         ek_kaynak_iletisi: messages.filter(({ content }) => content.startsWith('EK KAYNAK İLETİSİ')).length });
       const flagsBefore = flagCount(draftId);
       try {
-        await applyProposal(svc, deps, draftId, proposal);
-        Object.assign(record, { uygulandi: true, isaretli_iddia: { once: flagsBefore, sonra: flagCount(draftId) } });
+        const applied = await applyProposal(svc, deps, draftId, proposal);
+        if (!applied) record.sonuc = 'degisiklik_yok';
+        Object.assign(record, { uygulandi: applied, isaretli_iddia: { once: flagsBefore, sonra: flagCount(draftId) } });
       } catch (error) {
         Object.assign(record, { uygulandi: false, uygulama_hatasi: failureOf(error) });
       }
     }
   }).catch((error) => { fatal = failureOf(error); });
-  const used = transformRequestsUsed(dir, steps);
+  const used = requestsUsed();
+  fatal ??= accountingError;
   const record = {
     ...identity, kip: 'donusum', model: MODEL, efor: EFFORT, ayrinti: detail, bilesenler: false,
     butce: { uretim: KIYAS_BUTCELERI.kosu, donusum: KIYAS_BUTCELERI.donusum, toplam_saglayici_istegi: total },

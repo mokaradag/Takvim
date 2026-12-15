@@ -357,7 +357,7 @@ KUMELER.kaynakDonusum = function kaynakDonusum(liste) {
     ['buyuk-yazi', [1440, 900], 'light', { ayrinti: 'kapsamli' }, { tweaks: { fontScale: 1.25 } }],
     ['zorunlu-renkler', [1366, 768], 'light', {}, { forcedColors: true }],
     ['zorunlu-renkler-koyu', [1366, 768], 'dark', { gorsel: 'ayrintili' }, { forcedColors: true }],
-    ['haftalik-ekip-768', [768, 1024], 'dark', { haftalik: true, gorsel: 'temel' }, { saat: '2026-11-09T05:30:00Z', vurgu: 'gul' }]
+    ['haftalik-ekip-768', [768, 1024], 'dark', { haftalik: true, gorsel: 'temel', sentezKabul: true }, { saat: '2026-11-09T05:30:00Z', vurgu: 'gul' }]
   ]) {
     liste.push(senaryo(`rapor-kaynak-donusum-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', dogrula: raporKaynakDonusumu, donusumAyari, ...ek }));
   }

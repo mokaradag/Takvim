@@ -46,6 +46,7 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
   const [message, setMessage] = useState('');
   const controllerRef = useRef(null);
   const preserveSelection = useRef(null);
+  const stalePreview = useRef(false);
   const returning = useRef(false);
   // Çağıranın her çizimde yeni işlev vermesi önizlemeyi yeniden istemesin diye geri çağrılar ref üzerinden okunur.
   const callbacks = useRef({ onSession, onFailure, onClose });
@@ -70,11 +71,19 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
     inspectReportSource(sessionId, documentId, {}, { signal: controller.signal }).then((result) => {
       if (controller.signal.aborted) return;
       if (result.ok) {
+        if (callbacks.current.onSession?.(result.kaynakOturumu, { changed: false }) === false) {
+          if (!stalePreview.current) {
+            stalePreview.current = true;
+            setAttempt((value) => value + 1);
+          } else setState({ status: 'error', preview: null, problem: 'Kaynak kapsamı değişti. Önizlemeyi yeniden yükleyin.' });
+          return;
+        }
+        stalePreview.current = false;
+        setMessage((current) => current ? 'Sunucudaki güncel kapsam okundu.' : '');
         // Meşgul oturumda yazma yapılmadı. Sunucu özetini yenilerken girilen aralığı koru.
         if (preserveSelection.current !== null && preserveSelection.current === (result.belge.kapsamSurumu ?? 0)) setState({ status: 'ready', preview: result.belge, problem: null });
         else adoptPreview(result.belge);
         if (!result.kaynakOturumu.isleniyor) preserveSelection.current = null;
-        callbacks.current.onSession?.(result.kaynakOturumu, { changed: false });
       } else if (ACCESS_LOST.has(result.code)) {
         callbacks.current.onFailure?.(result);
         callbacks.current.onClose();
@@ -99,7 +108,6 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
   const facts = preview ? inspectionFacts(preview) : null;
   const visibleSheet = editable ? xlsx?.sayfa : viewSheet ?? preview?.kapsam?.sayfa ?? xlsx?.sayfa;
   const sheet = preview?.dosyaTuru === 'xlsx' ? preview.calismaSayfalari.find((item) => item.ad === visibleSheet) ?? null : null;
-  const grid = useMemo(() => xlsxGrid(sheet), [sheet]);
   const check = !preview ? { ok: false } : preview.dosyaTuru === 'pdf' && pdf ? pdfRangeCheck(editable ? pdf : pdfSelectionFrom(preview), preview.sayfalar.length)
     : preview.dosyaTuru === 'xlsx' && xlsx ? xlsxRangeCheck(editable ? xlsx : xlsxSelectionFrom(preview), sheet) : { ok: true };
   const pdfSummary = preview?.dosyaTuru === 'pdf' && check.ok ? pdfRangeSummary(preview, check.sayfa) : null;
@@ -107,6 +115,9 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
   const requested = editable && preview && preview.kapsanabilir && !unreadableRange ? inspectionScopeRequest(preview, check) : undefined;
   const consequence = preview ? inspectionConsequence(preview, requested) : null;
   const selectedBounds = preview?.dosyaTuru === 'xlsx' && (editable || sheet?.ad === preview.kapsam?.sayfa) && check.ok ? check.bounds : null;
+
+  const gridRange = editable && check.ok ? check.kapsam?.aralik : sheet?.secim;
+  const grid = useMemo(() => xlsxGrid(sheet && { ...sheet, secim: gridRange }), [sheet, gridRange]);
 
   const changeSelection = (update) => {
     if (busy) return;
@@ -129,8 +140,11 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
     setSaving(false);
     setConfirming(false);
     if (result.ok) {
+      if (onSession?.(result.kaynakOturumu, { changed: result.degisti, invalidated: result.gecersizTaslak }) === false) {
+        setAttempt((value) => value + 1);
+        return;
+      }
       adoptPreview(result.belge);
-      onSession?.(result.kaynakOturumu, { changed: result.degisti, invalidated: result.gecersizTaslak });
       setMessage(inspectionResultMessage(result));
     } else if (ACCESS_LOST.has(result.code)) {
       onFailure?.(result);
@@ -148,11 +162,17 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
     }
   };
 
+  const recheck = () => {
+    if (busy) return;
+    closeRef.current?.focus();
+    setAttempt((value) => value + 1);
+  };
+
   const pagePick = (page, extend) => {
     if (busy) return;
     setFocusPage(page);
     if (!editable || !preview.kapsanabilir) return;
-    if (!extend) return;
+    if (!extend || (check.sayfa && page >= check.sayfa[0] && page <= check.sayfa[1])) return;
     changeSelection(() => {
       const start = check.sayfa ? (page < check.sayfa[0] ? check.sayfa[1] : check.sayfa[0]) : focusPage;
       const [first, last] = pdfExtendRange(start, page);
@@ -188,11 +208,11 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
         {state.status === 'loading' && !preview && <p className="ers-inspector-loading" role="status"><span className="ers-save-spinner" aria-hidden="true" /> Önizleme hazırlanıyor…</p>}
         {state.status === 'error' && <div className="ers-sources-problems" role="alert">
           <Icons.Alert size={13} aria-hidden="true" />
-          <div><p>{state.problem}</p><button type="button" className="btn ghost" onClick={() => setAttempt((value) => value + 1)}>Yeniden dene</button></div>
+          <div><p>{state.problem}</p><button type="button" className="btn ghost" onClick={recheck}>Yeniden dene</button></div>
         </div>}
         {preview && <>
           {sessionBusy && <div role="status">Kaynak oturumu meşgul. <button type="button" className="btn ghost sm" aria-disabled={busy}
-            onClick={() => { if (!busy) { closeRef.current?.focus(); setAttempt((value) => value + 1); } }}>Kaynak oturumunu yeniden denetle</button></div>}
+            onClick={recheck}>Kaynak oturumunu yeniden denetle</button></div>}
           <InspectorFacts facts={facts} placement={placement} remainingMinutes={remainingMinutes} />
           {preview.uyarilar.length > 0 && <ul className="ers-source-warnings ers-inspector-warnings" aria-label="Çıkarım uyarıları">
             {preview.uyarilar.map((warning) => <li key={warning.kod}>{warning.metin}</li>)}

@@ -483,11 +483,11 @@ test('dönüşüm istemi not ve görev bağını, açıklama çiftlerini, rapor 
     const sourcePackage = buildReportSourcePackage({ documents: [
       { kimlik: 'Y1', ad: 'özet.pdf', extraction: pdf(1) }, { kimlik: 'Y2', ad: 'çizelge.pdf', extraction: pdf(17) }
     ] });
-    const build = (kaynak, pairs, actionId = 'yeniden_sentezle') => refinement.buildRefinementMessages({
+    const build = (kaynak, pairs, actionId = 'yeniden_sentezle', citations = ['E100', 'B1'], focus = [...tasks, ...notes]) => refinement.buildRefinementMessages({
       style, plan: { ...entry.plan, yapi: { tanim: { kaynak_esleme: [{ kaynak, karar: 'ata', bolumler: ['genel_sonuc'] }] } } },
-      planSection: { ...entry.plan.bolumler[0], kimlik: 'genel_sonuc', odak_kanitlar: [...tasks, ...notes].map(({ id }) => id),
+      planSection: { ...entry.plan.bolumler[0], kimlik: 'genel_sonuc', odak_kanitlar: focus.map(({ id }) => id),
         zorunlu_aciklamalar: pairs.map((kanitlar, i) => ({ kimlik: 'kural' + i, kanitlar, yonerge: 'Bu çifti birlikte aktar.' })) },
-      originalSection: { paragraflar: [{ kanitlar: ['E100', 'B1'] }], one_cikan_tespit: { kanitlar: ['B18'] } },
+      originalSection: { paragraflar: [{ kanitlar: citations }], one_cikan_tespit: { kanitlar: ['B18'] } },
       evidencePackage: { ...entry.evidencePackage, istek, kanitlar: [...tasks, ...notes], turetilmis: [] },
       scope: 'bolum', actionId, transform: { sectionBlocks: [{ tur: 'paragraf', metin: 'Özet' }, { tur: 'paragraf', metin: 'Beklenti' }],
         layout: [0, 1].map((konum) => ({ kimlik: 'genel_sonuc:alt_baslik.' + (konum + 1), konum })), sourcePackage, sourceIds: ['Y1', 'Y2'] }
@@ -496,6 +496,16 @@ test('dönüşüm istemi not ve görev bağını, açıklama çiftlerini, rapor 
     const messages = build('Y1', [['E1', 'E2'], ['E3', 'E4']]);
     const task = parse(messages[1]);
     assert.deepEqual(task.rapor.kapsam, ['Kuzey']);
+    assert.equal(task.cikti.blok_basina_en_cok_karakter, RICH_TEXT_LIMITS.maxBlockChars);
+    assert.equal(task.kanit.bu_donusume_gorev_notu_gonderildi, true);
+    const without = parse(build('Y1', [], 'yeniden_sentezle', ['E1'], [tasks[0]])[1]);
+    assert.equal(without.kanit.bu_donusume_gorev_notu_gonderildi, false);
+    assert.doesNotMatch(without.rapor.notlar, /notları kanıttadır/u);
+    const crowded = build('Y1', [['E99', 'E100']], 'yeniden_sentezle', Array.from({ length: 80 }, (_, i) => 'E' + (i + 1)));
+    const ids = crowded.slice(2, -1).flatMap((message) => (parse(message).kanitlar ?? []).map(({ id }) => id));
+    assert.equal(ids.length, 80);
+    for (const id of ['E59', 'E60', 'E99', 'E100']) assert.ok(ids.includes(id));
+    assert.equal(parse(crowded[1]).bolum.zorunlu_aciklamalar[0].eksik, false);
     assert.match(task.rapor.donem, /Kasım/u);
     assert.match(task.rapor.karsilastirma_donemi, /Ekim/u);
     assert.deepEqual(task.ek_kaynak.yalniz_bu_bolume_atanan, ['Y1']);
@@ -537,4 +547,27 @@ test('belge doluyken tek harften liste için hak harcanmaz, bir harflik yer aç�
     assert.equal(result.oneri.bloklar.length, 2);
     assert.equal(gateway.calls.length, 2);
   });
+});
+
+test('birleşen liste sonu tabloya açıktır, iç başlık seçilmemiş listeyi üstlenmez', () => {
+  const heading = (konum, n = 1) => ({ kimlik: 'riskler:alt_baslik.' + n, konum });
+  const table = { kimlik: 'riskler:tablo.1', konum: 1 };
+  const list = ['A', 'B', 'C'].map((text) => block('madde', text));
+  const range = { ilk: 0, son: 1 };
+  const layout = [heading(1), table];
+  assert.deepEqual(layoutAfterBlockRangeReplace(layout, range, 2, list), [heading(0), { ...table, konum: 3 }]);
+  const full = [...THREE_PARAGRAPHS.slice(0, 2), list[2], ...Array(37).fill(THREE_PARAGRAPHS[2])];
+  assert.equal(reportTransformTarget(full, range, layout).problem('maddele'), null);
+  const middle = { ilk: 1, son: 2 };
+  const original = [list[0], ...THREE_PARAGRAPHS.slice(0, 2)];
+  const target = reportTransformTarget(original, middle, [heading(2)]);
+  assert.equal(target.plainList, false);
+  assert.equal(target.introList, true);
+  assert.equal(layoutAfterBlockRangeReplace([heading(2)], middle, 2, list), null);
+  assert.deepEqual(layoutAfterBlockRangeReplace([{ ...table, konum: 2 }], middle, 2, [...list, list[0]]), [{ ...table, konum: 4 }]);
+  const mixed = [...list, THREE_PARAGRAPHS[0]];
+  assert.deepEqual(layoutAfterBlockRangeReplace([heading(0), heading(2, 2)], middle, 3, mixed), [heading(0), heading(3, 2)]);
+  for (const tur of ['alt_baslik', 'paragraf']) {
+    assert.deepEqual(layoutAfterBlockRangeReplace([heading(2)], middle, 3, [block(tur, 'Önce'), ...mixed.slice(1)]), [heading(tur === 'alt_baslik' ? 3 : 1)]);
+  }
 });

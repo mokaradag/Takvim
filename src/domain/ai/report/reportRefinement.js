@@ -292,9 +292,9 @@ function buildTransformMessages({ style, plan, planSection, originalSection, evi
   const projected = projectEvidencePackageForWriter(evidencePackage);
   const disclosures = planSection.zorunlu_aciklamalar ?? [];
   const preferred = refinementEvidenceIds(null, originalSection);
-  const wanted = new Set([...preferred, ...disclosures.flatMap((entry) => entry.kanitlar ?? []), ...(planSection.odak_kanitlar ?? [])]);
+  const wanted = new Set([...disclosures.flatMap((entry) => entry.kanitlar ?? []), ...preferred, ...(planSection.odak_kanitlar ?? [])]);
   const byId = new Map([...projected.turetilmis, ...projected.kanitlar].map((item) => [item.id, item]));
-  // Atıflar ve zorunlu açıklamalar önce gelir. Bağlı kaydı görevinin hemen ardından gönder.
+  // Zorunlu açıklamalar eski atıflardan önce gelir. Bağlı kaydı görevinin hemen ardından gönder.
   const items = new Set();
   for (const id of wanted) {
     const item = byId.get(id);
@@ -326,7 +326,8 @@ function buildTransformMessages({ style, plan, planSection, originalSection, evi
     : null;
   const editorial = isPlainObject(plan?.editoryal) ? plan.editoryal : null;
   const task = {
-    rapor: reportMeta(evidencePackage),
+    rapor: { ...reportMeta(evidencePackage), ...(evidencePackage.istek.notlar === 'dahil'
+      ? { notlar: 'Rapor genelinde görev notlarının kullanımına izin verildi. Yalnız bu dönüşüme gönderilen notları kullan.' } : {}) },
     kapsam: scope === 'bolum' ? 'bölümün tamamı' : 'bölümden seçilen bloklar',
     bolum: {
       kimlik: planSection.kimlik,
@@ -338,10 +339,11 @@ function buildTransformMessages({ style, plan, planSection, originalSection, evi
       ...(plan?.yapi && typeof planSection.amac === 'string' ? { amac: planSection.amac } : {})
     },
     eylem: { kimlik: actionId, yonerge: action.yonerge },
-    cikti: { bicim: format, en_cok_blok: limit, en_cok_karakter: Math.min(maxChars, RICH_TEXT_LIMITS.maxDocumentChars) },
+    cikti: { bicim: format, en_cok_blok: limit, blok_basina_en_cok_karakter: RICH_TEXT_LIMITS.maxBlockChars, en_cok_karakter: Math.min(maxChars, RICH_TEXT_LIMITS.maxDocumentChars) },
     ...(plan?.yapi?.yaklasim_yonergesi ? { yaklasim_yonergesi: plan.yapi.yaklasim_yonergesi } : {}),
     ...(editorial ? { editoryal: [REPORT_AUDIENCE_GUIDANCE[editorial.hedef_kitle], REPORT_PROSE_STYLE_GUIDANCE[editorial.uslup]].filter(Boolean).join(' ') } : {}),
-    kanit: { ileti_sayisi: chunks.length, sigmayan_kanit: omitted, veri_ani: evidencePackage.veri_ani },
+    kanit: { ileti_sayisi: chunks.length, sigmayan_kanit: omitted, veri_ani: evidencePackage.veri_ani,
+      bu_donusume_gorev_notu_gonderildi: [...sent].some((id) => byId.get(id).tur === 'not') },
     ...(sources ? { ek_kaynak: {
       ileti_sayisi: sources.messages.length, sigmayan_parca: sources.omitted,
       yalniz_bu_bolume_atanan: (plan?.yapi?.tanim?.kaynak_esleme ?? [])

@@ -620,6 +620,12 @@ test('seyrek önizleme kayıtlı hücreyi gösterir, kayıtlı değeri olmayan f
   const sheet = { aralik: 'A1:AO201', secim: 'AO201', satirlar: [
     { satir: 1, hucreler: [{ sutun: 1, deger: 'İlk' }] }, { satir: 201, hucreler: [{ sutun: 41, deger: 'Son' }] }
   ] };
+  const wide = xlsxGrid({ aralik: 'A1:AZ10', secim: 'C1:AZ10', satirlar: [
+    { satir: 1, hucreler: [{ sutun: 52, deger: 'Uzak' }] },
+    { satir: 2, hucreler: [{ sutun: 3, deger: 'Yakın' }] }
+  ] });
+  assert.equal(wide.sutunlar.length, 40);
+  assert.equal(wide.satirlar[1].hucreler[2].deger, 'Yakın');
   const grid = xlsxGrid(sheet);
   assert.equal(grid.satirlar[0].hucreler[0].deger, 'Son');
   assert.ok(grid.kesildi);

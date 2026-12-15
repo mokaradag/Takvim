@@ -9,7 +9,7 @@ import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
 import { insertLayoutEntry, layoutAfterNarrativeReplace } from '../../../../domain/ai/report/reportCompositionEditing.js';
 import { claimFlagLayout, claimFlagsByBlock, claimTextIndex, findTextRanges, foldText } from './studioTextSearch.js';
 import { REPORT_REFINEMENT_SELECTION_MAX_CHARS } from '../../../../domain/ai/report/reportRefinementActions.js';
-import { hasRichTextBody, compactRichTextBlocks, richTextLayoutPositionValid, parseRichTextLayoutId, RICH_TEXT_LIMITS, RICH_TEXT_SCHEMA, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
+import { hasRenderableReportText, hasRichTextBody, compactRichTextBlocks, richTextLayoutPositionValid, parseRichTextLayoutId, RICH_TEXT_LIMITS, RICH_TEXT_SCHEMA, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 
 export { claimPhraseRange, claimFlagsByBlock, findTextMatches } from './studioTextSearch.js';
 
@@ -851,8 +851,9 @@ function rememberSlots(tr, state, explicit = null, appended = false) {
   const replace = tr.getMeta(COMPONENT_SLOTS_TO_END);
   const formatting = tr.getMeta('ersListeBicimi');
   const target = replace ? layoutAfterNarrativeReplace(visibleSlots(state.doc, anchors), blocksFromDoc(tr.doc)) : tr.getMeta('ersBlokYerlesimi');
+  const ordered = target ? target.map((entry) => anchors.find((anchor) => anchor.kimlik === entry.kimlik)) : anchors;
   let lastTarget = 0;
-  for (const { key, pos, kimlik } of anchors) {
+  for (const { key, pos, kimlik } of ordered) {
     // Liste biçimi canlı blok sayısını korur. Liste içinde kalan sınır başlık için sola, diğerleri için sağa gider.
     let next = topLevelBoundary(tr.doc, tr.mapping.map(pos, -1), false, isHeading(kimlik));
     if (target) {
@@ -948,7 +949,7 @@ function componentSlotsPlugin({ initial, host, onDrop }) {
         const cleared = clearSlot(tr);
         const restored = cleared && editorBoundaries(tr.doc).at(-1).count ? cleared.snapshot : null;
         if (tr.docChanged) {
-          if (tr.getMeta(COMPONENT_SLOTS_TO_END)) {
+          if (tr.getMeta(COMPONENT_SLOTS_TO_END) || tr.getMeta('ersBlokYerlesimi')) {
             anchors = visibleSlots(_old.doc, anchors).map(({ key }) => value.anchors.find((item) => item.key === key));
           }
           anchors = restored?.anchors ?? mappedSlots(tr, anchors);
@@ -1230,6 +1231,7 @@ export function selectionInBlock(view) {
 export function blockRangeInEditor(view) {
   const { doc, selection } = view.state;
   const boundaries = editorBoundaries(doc);
+  if (!selection.empty && !hasRenderableReportText(doc.textBetween(selection.from, selection.to, ''))) return null;
   let first = selection.$from.index(0);
   let end = Math.min(selection.$to.index(0) + 1, doc.childCount);
   // Metnine dokunulmayan komşu bloğu iki uçta da dışarıda bırak.

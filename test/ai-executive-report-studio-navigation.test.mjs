@@ -3487,3 +3487,28 @@ test('kapsamlı taslak yeniden açılır, salt incelemede yalnızca bağlı belg
     assert.equal(studio.get('onGenerate').hasDraft, false);
   });
 });
+
+test('üretimde eski kart özeti güncel kapsam bağını geçersiz kılmaz, daha yeni kapsam ise taslağı kapatır', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const taslak = { ...initial, kaynaklar: { oturum: TEST_SOURCE_SESSION, ekBilgi: false,
+      belgeler: [{ kimlik: 'Y1', kapsamSurumu: 3, kapsamAnahtari: 'sayfa:1-2' }] } };
+    const studio = studioClient(t, 'guncel-kapsam-bagi', async (url, init) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (init.method === 'POST') return new Response(`event: taslak\ndata: ${JSON.stringify({ taslak })}\n\n`, { headers: { 'content-type': 'text/event-stream' } });
+      return Response.json({ taslaklar: [] });
+    });
+    await setImmediate();
+    const form = studio.get('onGenerate');
+    form.onSourcesChange({ ...form.sources, oturum: TEST_SOURCE_SESSION, dogrulandi: true, belgeSayisi: 1, belgeKimlikleri: ['Y1'],
+      belgeOzetleri: [{ kimlik: 'Y1', kapsamSurumu: 1, kapsamAnahtari: 'sayfa:1-2' }], sureSonu: performance.now() + 60000 }, { synced: true });
+    await studio.get('onGenerate').onGenerate();
+    assert.equal(studio.stage(), 'duzenle');
+    studio.get('onInspectedSession').onInspectedSession({ oturum: TEST_SOURCE_SESSION, belgeler: [
+      { kimlik: 'Y1', kapsamSurumu: 5, kapsam: { tur: 'sayfa', sayfa: [1, 2] } }
+    ] });
+    assert.equal(studio.stage(), 'yapilandir');
+    assert.equal(studio.get('onGenerate').hasDraft, false);
+  });
+});

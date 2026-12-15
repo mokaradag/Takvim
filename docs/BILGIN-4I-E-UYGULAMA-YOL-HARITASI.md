@@ -798,7 +798,7 @@ sunar.** Kabul ayrıntıları [E4B kaydındadır](kayitlar/4i-e4b-gelismis-kayna
 
   Formül çalıştırılmaz. Önbellekteki değer gösterilir; değer yoksa hücre boş kalır ve sıfır sayılmaz. İnceleme
   hiçbir şeyi değiştirmez ve model çağırmaz. Sahiplik, oturum yalıtımı, süre ve küçük gövde sınırı geçerlidir.
-- **Kapsam.** Gövde `{ belge, kapsam }` biçimindedir ve kapsamı kapalı iki biçimden birinde taşır:
+- **Kapsam.** Gövde `{ belge, kapsam, kapsamSurumu }` biçimindedir. İnceleme yanıtındaki güncel `belge.kapsamSurumu` kullanılır. İstek kapsamı kapalı iki biçimden birinde taşır:
   - PDF sayfa aralığı: `{ tur: 'sayfa', sayfa: [ilk, son] }`;
   - Excel çalışma sayfası ve hücre aralığı: `{ tur: 'hucre', sayfa, aralik }`. Aralık, çalışma sayfasının dolu
     alanı içinde kalır.

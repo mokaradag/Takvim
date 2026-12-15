@@ -1247,6 +1247,9 @@ test('blok seçiminde metnine dokunulmayan komşu ve kanonik listenin yarısı d
   const selected = range(doc, 4, 11);
   assert.deepEqual([selected.ilk, selected.son, selected.from, selected.to], [1, 1, 5, 10]);
   assert.equal(range(doc, 4, 6), null);
+  const spaces = docFromBlocks(narrativeBlocks('Bir ', ' İki'));
+  assert.equal(range(spaces, 4, 8), null);
+  assert.equal(range(spaces, 4, 4).ilk, 0);
   const split = docFromBlocks([make('madde', 'A'), make('paragraf', ''), make('madde', 'B')]);
   assert.equal(range(split, 3, 4).eksikListe, true);
   assert.equal(range(split, 3, split.content.size - 3).bloklar.length, 2);
@@ -1305,4 +1308,22 @@ test('boş satırın iki canlı sınırında aynı konuma gelen çapa sırası g
     assert.ok(editorCommands.redo(view.state, view.dispatch));
     assert.deepEqual(componentSlotPlacements(view), target);
   }, withSlots(...entries));
+});
+
+test('listeyi düzyazıya dönüştürürken başlık ve tablo görünür sırayla eşlenir', async () => {
+  const heading = 'riskler:alt_baslik.1';
+  const table = 'riskler:tablo.1';
+  await withSectionEditor(narrativeBlocks('A', 'B', 'C'), (view) => {
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 8)));
+    toggleListCommand('madde')(view.state, view.dispatch);
+    const list = [slot(0, heading), slot(3, table)];
+    assert.deepEqual(componentSlotPlacements(view), list);
+    const target = [slot(0, heading), slot(2, table)];
+    view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, docFromBlocks(narrativeBlocks('X', 'Y')).content).setMeta('ersBlokYerlesimi', target));
+    assert.deepEqual(componentSlotPlacements(view), target);
+    editorCommands.undo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), list);
+    editorCommands.redo(view.state, view.dispatch);
+    assert.deepEqual(componentSlotPlacements(view), target);
+  }, withSlots(slot(1, table), slot(1, heading)));
 });

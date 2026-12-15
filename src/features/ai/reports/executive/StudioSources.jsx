@@ -510,7 +510,11 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
     {inspecting && inspecting.oturum === session?.oturum && inspecting.oturum === value.oturum && <StudioSourceInspector restoreFocusRef={headingRef} sessionId={session.oturum} documentId={inspecting.kimlik} documentName={inspecting.ad}
       editable={!busy && !loadingDraft} sessionBusy={session.isleniyor} placement={describePlacement?.(inspecting.kimlik) ?? null} remainingMinutes={remainingMinutes}
       onSession={(view, { changed }) => {
-        if (valueRef.current.oturum !== view.oturum) return;
+        const current = valueRef.current;
+        if (current.oturum !== view.oturum || current.belgeOzetleri?.some((item) => {
+          const incoming = view.belgeler.find(({ kimlik }) => kimlik === item.kimlik);
+          return incoming && (incoming.kapsamSurumu ?? 0) < (item.kapsamSurumu ?? 0);
+        })) return false;
         refreshRef.current?.abort();
         adopt(view, { edited: changed });
       }}

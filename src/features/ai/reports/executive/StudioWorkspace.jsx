@@ -314,6 +314,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     setAdding(null);
     setPanelOpen(true);
     if (!narrow) requestAnimationFrame(() => selectedTabRef.current?.focus());
+    return true;
   }, [narrow, canDismissForm]);
   const editing = useCompositionEditing({
     getView: (id) => views.current.get(id), draft, doc, docRef, emitDocument, readOnly, announce, onNotice: setEditorNotice, onEdit: openComponentPanel,
@@ -694,6 +695,12 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     if (!saved || saved.kimlik !== draft.kimlik) {
       refinementRequest.current = null;
       setRefine((state) => ({ ...state, status: 'error', error: { title: 'Taslak kaydedilemedi', text: 'Düzeltme istemeden önce son değişiklikleri kaydedin.' } }));
+      return;
+    }
+    if (refine.scope === 'blok' && refine.blocks.sourceDoc !== views.current.get(refine.sectionId)?.state.doc) {
+      refinementRequest.current = null;
+      setRefine(null);
+      setEditorNotice('Seçili bloklar değişti. Dönüştürmek istediğiniz metni yeniden seçin.');
       return;
     }
     const result = await refineStudioDraft(saved.kimlik, {
@@ -1121,11 +1128,11 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
           components={[...editing.previews.values()].filter((item) => item.section === active).map((item) => item.component)}
           onResynthesize={() => openRefine(active, { action: 'yeniden_sentezle' })}
           onComponents={() => {
+            if (!openComponentPanel()) return;
             if (editing.previews.get(editing.selected)?.section !== active) {
               const ids = [...editing.previews].filter(([, item]) => item.section === active);
               editing.setSelected(ids.length === 1 ? ids[0][0] : null);
             }
-            setPanelTab('bilesen');
             panelRef.current?.querySelector('#ers-ptab-bilesen')?.focus();
           }}
           onConfigure={(event) => onConfigure?.(event)}
@@ -1465,6 +1472,8 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
   const targetBlocks = refine.scope === 'blok' ? refine.blocks.bloklar : section.bloklar;
   const transform = isReportTransformAction(refine.action);
   const proposalBlocks = refine.proposal?.oneri.bloklar ?? null;
+  const movesComponents = refine.action === 'yeniden_sentezle' && proposalBlocks && section.bilesenler?.length > 0
+    && layoutAfterNarrativeReplace(section.bilesenler, proposalBlocks).some((entry, i) => entry.konum !== section.bilesenler[i].konum);
   const before = refine.scope === 'secim' ? refine.selection?.text ?? ''
     : refine.scope === 'blok' ? blocksDiffText(refine.blocks?.bloklar ?? [])
       : proposalBlocks || transform ? blocksDiffText(section.bloklar) : sectionText;
@@ -1528,8 +1537,9 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
           <div className="ers-action-grid">
             {group.eylemler.map((id) => {
               const allowed = actionAllowed(id);
-              return <label key={id} className={`ers-action${refine.action === id ? ' is-active' : ''}${allowed ? '' : ' is-disabled'}`}>
-                <input type="radio" name="ers-refine-action" checked={refine.action === id} disabled={loading || !allowed} onChange={() => setRefine((state) => ({ ...state, action: id }))} />
+              const reason = !allowed && isReportTransformAction(id) && reportRefinementScopeAllowed(id, refine.scope) ? target?.problem(id) : undefined;
+              return <label key={id} title={reason} className={`ers-action${refine.action === id ? ' is-active' : ''}${allowed ? '' : ' is-disabled'}`}>
+                <input type="radio" name="ers-refine-action" aria-label={reason ? `${REPORT_REFINEMENT_ACTIONS[id].etiket} — ${reason}` : undefined} checked={refine.action === id} disabled={loading || !allowed} onChange={() => setRefine((state) => ({ ...state, action: id }))} />
                 <span>{REPORT_REFINEMENT_ACTIONS[id].etiket}</span>
               </label>;
             })}
@@ -1557,6 +1567,7 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
           ? <BlockComparison before={refine.scope === 'blok' ? refine.blocks?.bloklar ?? [] : section.bloklar} after={proposalBlocks} />
           : <DiffView before={before} after={after} labelBefore="Mevcut metin" labelAfter="Bilgin önerisi" />}
         <p className="ers-hint">Öneri yalnızca bu bölümün yetkili kanıtıyla{proposalBlocks && ['ayrintilandir', 'yeniden_sentezle'].includes(refine.proposal.eylem) ? ' ve varsa bu bölüme gönderilen ek kaynaklarla' : ''} hazırlandı ve bağımsız olgu doğrulaması değildir. {refine.scope === 'blok' ? 'Kabul ederseniz yalnızca seçili bloklar önerideki paragraf ve maddelerle değişir.' : refine.scope === 'bolum' ? (proposalBlocks ? 'Kabul ederseniz bölüm metni önerideki paragraf ve maddelerle değişir.' : 'Kabul ederseniz bölümdeki biçimler düz paragraflara dönüşür.') : ''} Kabul edilen metin yönetici düzenlemesi sayılır ve bölüm yeniden incelenmelidir.</p>
+        {movesComponents && <p className="ers-hint">Kabul ederseniz bölümdeki bazı bileşenlerin konumu değişecek. Yeni yerleşimi gözden geçirin.</p>}
         {proposalBlocks && targetBlocks.some((block) => block.parcalar.some((run) => RICH_TEXT_MARKS.some((mark) => run[mark]))) &&
           <p className="ers-hint">Kabul ederseniz değiştirilen metindeki kalın, italik ve altı çizili biçimler kaldırılır.</p>}
         {refine.scope !== 'secim' && targetBlocks.some((block) => block.tur === 'numara') &&

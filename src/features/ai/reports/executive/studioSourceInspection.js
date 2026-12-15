@@ -140,9 +140,11 @@ export function xlsxGrid(sheet, limits = INSPECTOR_GRID_LIMITS) {
     && row.hucreler.some(inColumn));
   const firstCell = firstRow?.hucreler.find(inColumn);
   const startRow = firstRow && firstRow.satir >= used.ilkSatir + limits.satir ? firstRow.satir : used.ilkSatir;
-  const visible = sheet.satirlar.some((row) => row.satir < used.ilkSatir + limits.satir
-    && row.hucreler.some((cell) => cell.sutun < used.ilkSutun + limits.sutun));
-  const firstColumn = firstCell && (selected ? firstCell.sutun >= used.ilkSutun + limits.sutun : !visible) ? firstCell.sutun : used.ilkSutun;
+  // İlk satırdaki uzak hücre, aynı penceredeki görünür seçimleri gizlemesin.
+  const visible = sheet.satirlar.some((row) => row.satir >= startRow && row.satir < startRow + limits.satir
+    && (!selected || row.satir <= selected.sonSatir && row.satir >= selected.ilkSatir)
+    && row.hucreler.some((cell) => inColumn(cell) && cell.sutun < used.ilkSutun + limits.sutun));
+  const firstColumn = firstCell && !visible ? firstCell.sutun : used.ilkSutun;
   const lastColumn = Math.min(used.sonSutun, firstColumn + limits.sutun - 1);
   const lastRow = Math.min(used.sonSatir, startRow + limits.satir - 1);
   const columns = [];

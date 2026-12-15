@@ -305,6 +305,7 @@ test('meşgul oturumda giriş korunur, sonucu belirsiz yazmada sunucudaki kapsam
       click(button('Evet, kapsamı değiştir', dialog));
       await settle();
       assert.deepEqual(range(), expected);
+      assert.equal(dialog.querySelector('.ers-inspector-status').textContent, 'Sunucudaki güncel kapsam okundu.');
       if (busy) {
         view.render({ sessionId: SESSION, documentId: 'Y1', documentName: 'durum.pdf', editable: false, onClose() {} });
         assert.equal(dialog.querySelectorAll('.ers-inspector-page.is-out').length, 0, 'uygulanmamış seçim kayıtlı kapsam gibi gösterilmez');
@@ -346,6 +347,9 @@ test('ters PDF seçimi ilk tıklamayı korur ve kayıt sırasında yeni aralık 
     extend(3);
     extend(2);
     assert.deepEqual(range(), ['2', '5']);
+    extend(4);
+    extend(2);
+    assert.deepEqual(range(), ['2', '5'], 'Seçili sayfaya uzatma aralığı daraltmaz.');
     click(pages[3]);
     extend(6);
     assert.deepEqual(range(), ['2', '6'], 'önizleme aralığın başını değiştirmez');
@@ -472,5 +476,80 @@ test('salt okunur Excel gezintisi düzenleme açılınca başka sayfaya aralık 
     click(view.host.querySelectorAll('.ers-chip')[1]);
     view.render(props);
     assert.match(view.host.querySelector('.ers-chip.is-active').textContent, /Bütçe/u);
+  } finally { view.unmount(); }
+});
+
+test('Excel önerisi kaydedilmeden uzak hücreyi gösterir, salt okuma kayıtlı aralığa döner', async (t) => {
+  const preview = xlsxPreview();
+  Object.assign(preview.calismaSayfalari[0], { aralik: 'A1:A201', secim: 'A1', satirlar: [
+    { satir: 1, hucreler: [{ sutun: 1, deger: 'Yakın' }] }, { satir: 201, hucreler: [{ sutun: 1, deger: 'Uzak' }] }
+  ] });
+  preview.kapsam = { tur: 'hucre', sayfa: 'Bütçe', aralik: 'A1' };
+  const requests = inspectorServer(t, { preview });
+  const props = { sessionId: SESSION, documentId: 'Y1', documentName: 'tablo.xlsx', editable: true, onClose() {} };
+  const view = mountDom(StudioSourceInspector, props);
+  try {
+    await settle();
+    enter(view.host.querySelector('.ers-inspector-cells'), 'A201');
+    assert.equal(view.host.querySelector('.ers-inspector-grid tbody td').textContent, 'Uzak');
+    view.render({ ...props, editable: false });
+    assert.equal(view.host.querySelector('.ers-inspector-grid tbody td').textContent, 'Yakın');
+    assert.equal(requests.length, 1);
+  } finally { view.unmount(); }
+});
+
+test('önizleme hatasında yeniden deneme odağı kalıcı kapatma düğmesine verir', async (t) => {
+  let failed = true;
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (failed) throw new TypeError('Bağlantı kesildi');
+    return Response.json({ belge: pdfPreview(), kaynakOturumu: session(), degisti: false, gecersizTaslak: 0 });
+  });
+  const view = mountDom(StudioSourceInspector, { sessionId: SESSION, documentId: 'Y1', documentName: 'durum.pdf', onClose() {} });
+  try {
+    await settle();
+    failed = false;
+    const retry = button('Yeniden dene', view.host);
+    retry.focus();
+    click(retry);
+    assert.equal(document.activeElement.getAttribute('aria-label'), 'Kapat');
+    await settle();
+    assert.ok(view.host.querySelector('.ers-inspector-page'));
+    assert.equal(document.activeElement.getAttribute('aria-label'), 'Kapat');
+  } finally { view.unmount(); }
+});
+
+test('süre yenilemesi daha yeni sürümü aldıysa geciken inceleme kartı ve önizlemeyi geriye götürmez', async (t) => {
+  const { StudioSources } = await import('../src/features/ai/reports/executive/StudioSources.jsx');
+  const pending = Promise.withResolvers();
+  let clock = 0;
+  let current;
+  t.mock.method(performance, 'now', () => clock);
+  function Fixture() {
+    const [value, onChange] = React.useState({ oturum: SESSION, ekBilgi: '', belgeSayisi: 0 });
+    current = value;
+    return React.createElement(StudioSources, { value, onChange, options: { durum: 'acik', sinirlar: { ekBilgi: 8000, belge: 5, dosyaBoyutu: 10485760, toplamBoyut: 31457280, omurDakika: 60 } } });
+  }
+  const scope = { tur: 'sayfa', sayfa: [1, 1], etiket: 'Sayfa 1', karakter: 40 };
+  const latest = session(scope);
+  latest.belgeler[0].kapsamSurumu = 1;
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    if (init.method === 'GET') return Response.json({ kaynakOturumu: clock ? latest : session() });
+    if (!clock) await pending.promise;
+    else return Response.json({ belge: { ...pdfPreview(scope), kapsamSurumu: 1 }, kaynakOturumu: latest, degisti: false, gecersizTaslak: 0 });
+    return Response.json({ belge: pdfPreview(), kaynakOturumu: session(), degisti: false, gecersizTaslak: 0 });
+  });
+  const view = mountDom(Fixture, {});
+  try {
+    await settle();
+    click(view.host.querySelector('.ers-source-inspect'));
+    await settle();
+    clock = current.sureSonu + 1;
+    view.render({});
+    await settle();
+    assert.equal(current.belgeOzetleri[0].kapsamSurumu, 1);
+    await act(async () => pending.resolve());
+    await settle();
+    assert.equal(current.belgeOzetleri[0].kapsamSurumu, 1);
+    assert.equal(view.host.querySelector('.ers-inspector-range input').value, '1');
   } finally { view.unmount(); }
 });

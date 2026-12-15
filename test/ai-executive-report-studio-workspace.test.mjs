@@ -1374,7 +1374,9 @@ test('kaynak seçimi: yeniden açılan taslakta ek bilgi veya belge değişikli�
   const scoped = { ...selected, belgeOzetleri: [{ kimlik: 'Y1', kapsamAnahtari: 'sayfa:3-3' }] };
   assert.deepEqual(studioSourceRequest(scoped).kapsamlar, ['sayfa:3-3']);
   assert.deepEqual(studioSourceRequest({ ...selected, belgeOzetleri: [{ kimlik: 'Y1' }] }).kapsamlar, [null]);
-  assert.equal(studioSourcesDiffer(scoped, bound, null), true);
+  const scopedBound = { ...bound, ekBilgi: false, belgeler: scoped.belgeOzetleri };
+  assert.equal(studioSourcesDiffer(scoped, scopedBound, null), false);
+  assert.equal(studioSourcesDiffer(scoped, { ...scopedBound, belgeler: [{ kimlik: 'Y1', kapsamAnahtari: 'sayfa:2-3' }] }, null), true);
 });
 
 test('geç gelen oturum listesi açık seçimi gösterir ve seçim kaldırılınca belge silinmez', async (t) => {
@@ -2540,7 +2542,8 @@ test('dar panelde inceleme kapanınca odak aynı adlı doğru belgeye, bileşen 
 test('etkin bölümden açılan bileşen paneli önceki bölümün notunu silemez', async (t) => {
   const media = window.matchMedia;
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
-  t.mock.method(window, 'confirm', () => true);
+  let discard = false;
+  t.mock.method(window, 'confirm', () => discard);
   const bolumler = ['faaliyetler', 'riskler'].map((kimlik) => ({ kimlik, bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Gövde' }] }],
     bilesenler: [{ kimlik: kimlik + ':vurgu_kutusu.1', konum: 1, kaynak: { tur: 'yonetici', nitelik: 'bilgi', metin: kimlik + ' notu' } }] }));
   const doc = { sema: RICH_TEXT_SCHEMA, bolumler };
@@ -2551,8 +2554,20 @@ test('etkin bölümden açılan bileşen paneli önceki bölümün notunu sileme
   const view = mountDom(StudioWorkspace, { draft, doc, announce() {}, onDocChange(next) { current = next; } });
   try {
     click(view.host.querySelector('#ers-editor-faaliyetler .ers-lc-btn.is-edit'));
+    act(() => view.host.querySelector('#ers-editor-faaliyetler').focus());
+    click(button('Bileşen ekle', view.host));
+    click(view.host.querySelector('[role="menuitem"]'));
+    const field = view.host.querySelector('.ers-cp textarea');
+    act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(field, 'Karar');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     act(() => view.host.querySelector('#ers-editor-riskler').focus());
     click(view.host.querySelector('#ers-ptab-bolum'));
+    click(button('Bileşenleri düzenle', view.host));
+    assert.equal(view.host.querySelector('#ers-ptab-bolum').getAttribute('aria-selected'), 'true');
+    assert.equal(view.host.querySelector('.ers-cp textarea').value, 'Karar');
+    discard = true;
     click(button('Bileşenleri düzenle', view.host));
     assert.equal(view.host.querySelector('.ers-cp code').textContent, 'riskler:vurgu_kutusu.1');
     click(button('Rapordan kaldır', view.host));
@@ -2618,8 +2633,78 @@ test('numaralı listelerin boş ayırıcısı sayılmaz ve düzyazıda detayland
     assert.equal(dialog.querySelector('input[name="ers-refine-scope"]:checked').nextElementSibling.textContent, 'Seçili liste');
     click([...dialog.querySelectorAll('input[name="ers-refine-action"]')].find((input) => input.nextElementSibling.textContent === 'Düzyazıya dönüştür'));
     assert.doesNotMatch(dialog.textContent, /detaylandırmada korunamaz/u);
+    const disabled = [...dialog.querySelectorAll('input[name="ers-refine-action"]:disabled')].find((input) => input.nextElementSibling.textContent.includes('detaylandır'));
+    assert.match(disabled.parentElement.title, /detaylandırmada korunamaz/u);
+    assert.ok(disabled.getAttribute('aria-label').endsWith(disabled.parentElement.title));
     await act(async () => click(button('Öneri iste', dialog)));
     assert.equal(dialog.querySelector('.ers-block-shape').textContent, 'Yapı: 3 numaralı madde yerine 1 paragraf');
     assert.equal(dialog.querySelectorAll('.is-before ol').length, 2);
   } finally { view.unmount(); window.matchMedia = media; }
+});
+
+test('kayıt beklerken yenilenen blok hedefi için öneri istenmez', async (t) => {
+  const media = window.matchMedia;
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  const oldRects = window.Range.prototype.getClientRects;
+  const oldBox = window.Range.prototype.getBoundingClientRect;
+  window.Range.prototype.getClientRects = () => [];
+  window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0, top: 0, bottom: 0 });
+  t.after(() => {
+    window.matchMedia = media;
+    window.Range.prototype.getClientRects = oldRects;
+    window.Range.prototype.getBoundingClientRect = oldBox;
+  });
+  const pending = Promise.withResolvers();
+  const section = { kimlik: 'riskler', bloklar: ['İlk', 'Son'].map((metin) => ({ tur: 'paragraf', parcalar: [{ metin }] })) };
+  const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
+  const draft = { kimlik: 'taslak', surum: 1, rapor: {}, model: { kalanDuzeltme: 3 }, sunum: { kartlar: [], kaynakNotu: '' },
+    iddialar: [], kanitlar: [], bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: [], aciklamalar: [] }] };
+  const fetcher = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+  const props = { draft, doc, documentEpoch: 1, flushSave: () => pending.promise, announce() {}, onDocChange() {} };
+  const view = mountDom(StudioWorkspace, props);
+  try {
+    const editor = view.host.querySelector('#ers-editor-riskler');
+    act(() => {
+      editor.focus();
+      document.getSelection().setBaseAndExtent(editor.firstChild.firstChild, 0, editor.lastChild.firstChild, 2);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    click(button('Bilgin ile düzenle', view.host));
+    click(button('Öneri iste', view.host));
+    const updated = structuredClone(doc);
+    updated.bolumler[0].bloklar[0].parcalar[0].metin = 'Yeni';
+    view.render({ ...props, doc: updated, documentEpoch: 2 });
+    await act(async () => pending.resolve({ ...draft, surum: 2 }));
+    assert.equal(fetcher.mock.callCount(), 0);
+    assert.match(view.host.textContent, /yeniden seçin/u);
+  } finally { view.unmount(); }
+});
+
+test('yeniden sentez karşılaştırması yalnız konumu değişen bileşen için uyarır', async (t) => {
+  const media = window.matchMedia;
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ oneri: {
+    eylem: 'yeniden_sentezle', istemSurumu: 'duzeltme-istemi-2', oneri: { bloklar: [{ tur: 'paragraf', metin: 'Yeni anlatı.' }] },
+    model: { kalanDuzeltme: 2 }
+  } }));
+  try {
+    for (const konum of [0, 1]) {
+      const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Gövde' }] }],
+        bilesenler: [{ kimlik: 'riskler:vurgu_kutusu.1', konum, kaynak: { tur: 'yonetici', nitelik: 'bilgi', metin: 'Karar' } }] };
+      const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
+      const draft = { kimlik: 'taslak', surum: 1, rapor: {}, model: { kalanDuzeltme: 3 }, sunum: { kartlar: [], kaynakNotu: '' },
+        iddialar: [], kanitlar: [], belge: doc, ozgun: doc, kompozisyon: { bolumler: [] },
+        duzen: { izinler: [{ bolum: 'riskler', izinli: [{ tur: 'vurgu_kutusu', en_cok: 2 }] }] },
+        bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: [], aciklamalar: [] }] };
+      const view = mountDom(StudioWorkspace, { draft, doc, flushSave: async () => draft, onDocChange() {}, onRefinementQuota() {}, announce() {} });
+      try {
+        click(view.host.querySelector('#ers-ptab-bolum'));
+        click(button('Bölümü yeniden sentezle…', view.host));
+        await act(async () => click(button('Öneri iste', view.host)));
+        const dialog = view.host.querySelector('[role="dialog"]');
+        assert.match(dialog.textContent, /Öneriyi uygula/u);
+        assert.equal(dialog.textContent.includes('bileşenlerin konumu değişecek'), konum === 0);
+      } finally { view.unmount(); }
+    }
+  } finally { window.matchMedia = media; }
 });

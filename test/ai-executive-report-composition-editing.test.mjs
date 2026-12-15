@@ -747,22 +747,31 @@ test('bölümün izin vermediği yönetici notu geçerli sınırda da reddedilir
   });
 });
 
-test('kaydedilmiş alt başlıkla aralık ve bölüm dönüşümü aynı yerleşim kuralını kullanır', async () => {
+test('kaydedilmiş alt başlık aralıkta listenin arkasında, bölüm dönüşümünde önünde kalır', async () => {
   const gateway = componentGateway({ ikiParagraf: true });
   await withStudioStack({ gateway }, async ({ deps }) => {
-    const view = await generate(deps, config());
-    const heading = freeOf(view, 'faaliyetler').find(({ tur }) => tur === 'alt_baslik');
-    const saved = await save(deps, view, withLayout(view, 'faaliyetler', [entry(heading.kimlik, 1)]));
     const { studioGateway } = await import('./helpers/executiveStudioHarness.mjs');
     const response = [{ tur: 'madde', metin: 'İlk adım' }, { tur: 'madde', metin: 'Son adım' }];
     const transform = studioGateway(() => ({ text: JSON.stringify({ sozlesme: '4i-duzeltme-1', bloklar: response }) }));
     for (const target of [{ kapsam: 'blok', bloklar: { ilk: 0, son: 0 } }, { kapsam: 'bolum' }]) {
+      const view = await generate(deps, config());
+      const heading = freeOf(view, 'faaliyetler').find(({ tur }) => tur === 'alt_baslik');
+      const saved = await save(deps, view, withLayout(view, 'faaliyetler', [entry(heading.kimlik, 1)]));
       const proposal = await svc.refineStudioDraft({ draftId: view.kimlik, deps: { ...deps, gateway: () => transform },
         body: { surum: saved.surum, bolum: 'faaliyetler', eylem: 'maddele', ...target } });
       assert.deepEqual(proposal.oneri.bloklar, response);
+      const current = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+      const belge = structuredClone(current.belge);
+      const section = belge.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler');
+      assert.deepEqual(section.bilesenler, [{ ...entry(heading.kimlik, 1), baslik: null, cizim: null }]);
+      const list = proposal.oneri.bloklar.map(({ tur, metin }) => ({ tur, parcalar: [{ metin }] }));
+      section.bloklar = target.bloklar ? [...list, ...section.bloklar.slice(1)] : list;
+      section.bilesenler = target.bloklar
+        ? editing.layoutAfterBlockRangeReplace(section.bilesenler, target.bloklar, list.length, section.bloklar)
+        : editing.layoutAfterNarrativeReplace(section.bilesenler, list);
+      const applied = await save(deps, current, belge);
+      assert.deepEqual(freeOf(applied, 'faaliyetler').map(({ kimlik, konum }) => [kimlik, konum]), [[heading.kimlik, target.bloklar ? 2 : 0]]);
     }
-    const current = await svc.readStudioDraft({ draftId: view.kimlik, deps });
-    assert.deepEqual(current.belge.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').bilesenler, [{ ...entry(heading.kimlik, 1), baslik: null, cizim: null }]);
     assert.equal(transform.calls.length, 2);
   });
 });
