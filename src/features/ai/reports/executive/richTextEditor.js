@@ -1236,8 +1236,8 @@ export function blockRangeInEditor(view) {
   let end = Math.min(selection.$to.index(0) + 1, doc.childCount);
   // Metnine dokunulmayan komşu bloğu iki uçta da dışarıda bırak.
   if (!selection.empty && end > first + 1) {
-    if (!doc.textBetween(selection.from, boundaries[first + 1].pos, '')) first += 1;
-    if (!doc.textBetween(boundaries[end - 1].pos, selection.to, '')) end -= 1;
+    if (!hasRenderableReportText(doc.textBetween(selection.from, boundaries[first + 1].pos, ''))) first += 1;
+    if (!hasRenderableReportText(doc.textBetween(boundaries[end - 1].pos, selection.to, ''))) end -= 1;
   }
   if (first >= end) return null;
   for (let index = first; index < end; index += 1) {

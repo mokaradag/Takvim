@@ -6,6 +6,7 @@
 
 import { hasRenderableReportText, compactRichTextBlocks, layoutHeadingsValid, RICH_TEXT_LIMITS, richTextDocumentChars, richTextBlockText } from './reportRichText.js';
 import { layoutAfterBlockRangeReplace, layoutAfterNarrativeReplace } from './reportCompositionEditing.js';
+import { amountRanges } from './reportSources.js';
 import { ASSISTANT_TIMING } from '../assistantContract.js';
 import { REPORT_EVIDENCE_TIMEOUT_MS, REPORT_WRITER_MAX_MESSAGE_BYTES } from './reportRequest.js';
 
@@ -81,6 +82,15 @@ function transformContext(sectionBlocks, range) {
   let end = Math.min(after.length, TRANSFORM_CONTEXT_SIDE_CHARS);
   while (start && start < before.length && !/\s/u.test(before[start - 1]) && !/\s/u.test(before[start])) start += 1;
   while (end && end < after.length && !/\s/u.test(after[end - 1]) && !/\s/u.test(after[end])) end -= 1;
+  // Sözcük sınırı, boşlukla gruplanan bir tutarın içinde kalabilir.
+  if (start) for (const [a, b] of amountRanges(before.join(''))) {
+    if (a >= start) break;
+    if (start < b) start = b;
+  }
+  if (end < after.length) for (const [a, b] of amountRanges(after.join(''))) {
+    if (a >= end) break;
+    if (end < b) end = a;
+  }
   return `Seçimden önce:\n${before.slice(start).join('')}\n\nSeçimden sonra:\n${after.slice(0, end).join('')}`;
 }
 

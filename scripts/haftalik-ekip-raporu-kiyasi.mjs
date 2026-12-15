@@ -735,7 +735,7 @@ const TRANSFORM_STEPS = Object.freeze(['uretim', 'maddele', 'sentez']);
 const stepLedger = (dir, step) => path.join(dir, `donusum-${step}-defteri.jsonl`);
 const stepResponse = (dir, step) => path.join(dir, `donusum-${step}-ham-yanit.json`);
 const wordCount = (blocks) => richTextWordCount({ bloklar: blocks.map((block) => block.parcalar ? block : { parcalar: [{ metin: block.metin }] }) });
-const numbersIn = (text) => [...new Set(text.replaceAll('−', '-').match(/(?:(?<![\p{L}\p{N}])-)?\p{Nd}+(?:[.,]\p{Nd}+)*/gu) ?? [])];
+const numbersIn = (text) => [...new Set(text.replaceAll('−', '-').match(/(?:(?<![\p{L}\p{N}])-)?\p{Nd}+(?:[.,]\p{Nd}+|[ \t\u00a0\u202f]\p{Nd}{3}(?!\p{Nd}))*/gu) ?? [])];
 const blockPlain = (block) => block.metin ?? (block.parcalar ?? []).map(({ metin }) => metin).join('');
 
 /**
@@ -777,12 +777,18 @@ function paragraphTarget(document) {
  * kaynak) geçmeyen sayılar. Sayılar bütün belirteç olarak karşılaştırılır: istemdeki `2026`, öneride yeni olan `202`
  * sayısını örtmez. Ölçüm kayıt içindir; öneriyi kabul ya da reddetmez.
  */
-function proposalMeasure(proposal, beforeBlocks, messages) {
+export function proposalMeasure(proposal, beforeBlocks, messages) {
   const after = proposal.oneri.bloklar ?? [];
   // Sistem ve çıktı kuralları olgu değildir. Son ileti yalnız hedef blokları ve komşu metni taşır.
   const facts = messages.slice(2, -1).flatMap(({ content }) => {
     const data = JSON.parse(content.slice(content.indexOf('\n{') + 1));
-    return data.kanitlar?.map(({ id, gorev_kaniti, ...record }) => JSON.stringify(record))
+    return data.kanitlar?.map(({ id, gorev_kaniti, bagimliliklar, ...record }) => {
+      if (bagimliliklar) {
+        const { oncul, ardil, ...counts } = bagimliliklar;
+        record.bagimliliklar = counts;
+      }
+      return JSON.stringify(record);
+    })
       ?? data.parcalar.map(({ metin }) => metin);
   });
   const promptNumbers = new Set(numbersIn([...facts, messages.at(-1).content].join('\n')));
@@ -973,17 +979,21 @@ async function transformRun(options) {
   if (fatal || steps.uretim.sonuc !== 'gecerli_taslak' || [steps.maddele, steps.sentez].some((item) => item.sonuc !== 'gecerli_oneri' || item.uygulandi !== true)) process.exitCode = 1;
 }
 
-let options;
-try {
-  options = args(process.argv.slice(2));
-} catch (error) {
-  process.stderr.write(`${error.message}\n`);
-  process.exit(2);
+async function main() {
+  let options;
+  try {
+    options = args(process.argv.slice(2));
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exit(2);
+  }
+  const modes = { belgeler: generateDocuments, kosu: (opts) => reportRun(opts, 'kosu'), oynat: (opts) => reportRun(opts, 'oynat'), taban: baseline, donusum: transformRun };
+  // Kip yalnızca bu tablonun kendi anahtarlarından seçilir; kalıtılmış nesne özellikleri kip sayılmaz.
+  if (!Object.hasOwn(modes, options.mode ?? '')) {
+    process.stderr.write('Kullanım: node scripts/haftalik-ekip-raporu-kiyasi.mjs belgeler|kosu|oynat|taban|donusum --kayit <depo dışı dizin> [--ayrinti kisa|standart|kapsamli] [--yonetici-karari korundu] [--bilesenler acik|kapali]\n--ayrinti yalnızca kosu, oynat, taban ve donusum kiplerinde kullanılabilir.\n');
+    process.exit(2);
+  }
+  await modes[options.mode](options);
 }
-const modes = { belgeler: generateDocuments, kosu: (opts) => reportRun(opts, 'kosu'), oynat: (opts) => reportRun(opts, 'oynat'), taban: baseline, donusum: transformRun };
-// Kip yalnızca bu tablonun kendi anahtarlarından seçilir; kalıtılmış nesne özellikleri kip sayılmaz.
-if (!Object.hasOwn(modes, options.mode ?? '')) {
-  process.stderr.write('Kullanım: node scripts/haftalik-ekip-raporu-kiyasi.mjs belgeler|kosu|oynat|taban|donusum --kayit <depo dışı dizin> [--ayrinti kisa|standart|kapsamli] [--yonetici-karari korundu] [--bilesenler acik|kapali]\n--ayrinti yalnızca kosu, oynat, taban ve donusum kiplerinde kullanılabilir.\n');
-  process.exit(2);
-}
-await modes[options.mode](options);
+
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) await main();

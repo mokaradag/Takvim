@@ -74,7 +74,7 @@ export function StudioSectionPanel({ draft, doc, sectionId, number, edited = fal
             <span className="ers-source-type" aria-hidden="true">{item.tur}</span>
             <span className="ers-sp-source-copy">
               <strong>{item.ad}</strong>{item.belge && <small>Belge {item.kimlik.slice(1)}</small>}
-              <small>{item.kapsam ? `Kapsam: ${item.kapsam}` : item.belge ? 'Tüm belge kullanıldı' : 'Yönetici notu'}</small>
+              <small>{item.kapsam ? `Kapsam: ${item.kapsam}` : item.belge ? 'Kapsam: Tüm belge' : 'Yönetici notu'}</small>
             </span>
             {item.belge && sessionOpen && <button type="button" className="btn ghost sm" onClick={() => onInspectSource(item)}
               aria-label={`${item.ad} kaynağını incele, belge ${item.kimlik.slice(1)}`}><Icons.Search size={13} aria-hidden="true" /> İncele</button>}

@@ -821,7 +821,8 @@ sunar.** Kabul ayrıntıları [E4B kaydındadır](kayitlar/4i-e4b-gelismis-kayna
   - Bölümü yeniden sentezle.
 
   Eylemler mevcut sınırlı düzeltme yoluyla (`4i-duzeltme-1`) çalışır. Blok döndüren eylemler yeni istem sürümünü
-  (`duzeltme-istemi-2`) kullanır ve seçili bitişik bloklarda (`blok` kapsamı) ya da bölümün tamamında çalışır.
+  (`duzeltme-istemi-2`) kullanır. `maddele`, `duzyaziya` ve `ayrintilandir` seçili bitişik bloklarda (`blok`)
+  veya bölümün tamamında çalışır. `yeniden_sentezle` yalnızca bölümün tamamında (`bolum`) çalışır.
   Önceki eylemlerin iletileri bayt düzeyinde aynıdır.
 
   Kaynaklı eylemler (ayrıntılandırma ve yeniden sentez) yalnızca bölüme izin verilen ek kaynakları seçilen kapsamla

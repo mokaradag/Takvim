@@ -79,6 +79,10 @@ test('inceleme penceresi: ilk istek yalnızca belge kimliğidir; PDF kapsamı so
     assert.match(dialog.textContent, /İnceleme model çağırmaz ve taslağı değiştirmez/u);
     const pages = [...dialog.querySelectorAll('.ers-inspector-page')];
     assert.deepEqual(pages.map((page) => page.getAttribute('aria-label')), ['Sayfa 1, Okundu, kapsamda', 'Sayfa 2, Metin yok, kapsamda', 'Sayfa 3, Okundu, kapsamda']);
+    const before = dialog.querySelector('.ers-inspector-text');
+    before.scrollTop = 110;
+    click(pages[2]);
+    assert.equal(dialog.querySelector('.ers-inspector-text').scrollTop, 0);
     click(pages[1]);
     assert.match(dialog.querySelector('.ers-inspector-preview').textContent, /okunabilir metin bulunamadı/u, 'metinsiz sayfa için metin uydurulmaz');
     assert.equal(dialog.querySelector('.ers-inspector-consequence'), null, 'değişiklik yokken sonuç kutusu yoktur');
@@ -102,6 +106,7 @@ test('inceleme penceresi: ilk istek yalnızca belge kimliğidir; PDF kapsamı so
     click(button('Kapsamı uygula…', dialog));
     assert.match(dialog.textContent, /Kapsam değiştirilsin mi\?/u);
     assert.ok(document.activeElement.classList.contains('ers-inspector-confirm'), 'onay sorusu odağa alınır');
+    assert.equal(document.activeElement.tabIndex, 0);
     click(button('Geri dön', dialog));
     assert.equal(document.activeElement, button('Kapsamı uygula…', dialog));
     assert.equal(requests.length, 1, '"Geri dön" istek göndermez');
@@ -243,7 +248,7 @@ test('bölüm sekmesi: başlık, rol, amaç, uzunluk ve kaynak kapsamı tek yerd
     assert.match(text, /Bilgin, rapordaki ek kaynakları uygun bölümlere kendisi yerleştirdi/u);
     assert.deepEqual([...view.host.querySelectorAll('.ers-sp-sources strong')].map((node) => node.textContent), ['Yöneticinin ek bilgisi', 'durum.pdf', 'tablo.xlsx']);
     assert.match(text, /Kapsam: Sayfa 1–3/u);
-    assert.match(text, /Tüm belge kullanıldı/u);
+    assert.match(text, /Kapsam: Tüm belge/u);
     assert.equal(calls.length, 0, 'sekme açılışı hiçbir eylem başlatmaz');
     click(button('durum.pdf kaynağını incele, belge 1', view.host));
     click(button('Bölümü yeniden sentezle…', view.host));
@@ -518,7 +523,9 @@ test('önizleme hatasında yeniden deneme odağı kalıcı kapatma düğmesine v
   } finally { view.unmount(); }
 });
 
-test('süre yenilemesi daha yeni sürümü aldıysa geciken inceleme kartı ve önizlemeyi geriye götürmez', async (t) => {
+for (const membership of [false, true]) test(membership
+  ? 'yenilemede eklenen belgeyi geciken inceleme silemez, güncel silme kabul edilir'
+  : 'süre yenilemesi daha yeni sürümü aldıysa geciken inceleme kartı ve önizlemeyi geriye götürmez', async (t) => {
   const { StudioSources } = await import('../src/features/ai/reports/executive/StudioSources.jsx');
   const pending = Promise.withResolvers();
   let clock = 0;
@@ -529,13 +536,16 @@ test('süre yenilemesi daha yeni sürümü aldıysa geciken inceleme kartı ve �
     current = value;
     return React.createElement(StudioSources, { value, onChange, options: { durum: 'acik', sinirlar: { ekBilgi: 8000, belge: 5, dosyaBoyutu: 10485760, toplamBoyut: 31457280, omurDakika: 60 } } });
   }
-  const scope = { tur: 'sayfa', sayfa: [1, 1], etiket: 'Sayfa 1', karakter: 40 };
+  const scope = membership ? null : { tur: 'sayfa', sayfa: [1, 1], etiket: 'Sayfa 1', karakter: 40 };
   const latest = session(scope);
-  latest.belgeler[0].kapsamSurumu = 1;
+  if (membership) latest.belgeler.push({ ...latest.belgeler[0], kimlik: 'Y2', ad: 'ikinci.pdf' });
+  else latest.belgeler[0].kapsamSurumu = 1;
+  let reads = 0;
   t.mock.method(globalThis, 'fetch', async (_url, init) => {
     if (init.method === 'GET') return Response.json({ kaynakOturumu: clock ? latest : session() });
+    reads += 1;
     if (!clock) await pending.promise;
-    else return Response.json({ belge: { ...pdfPreview(scope), kapsamSurumu: 1 }, kaynakOturumu: latest, degisti: false, gecersizTaslak: 0 });
+    else return Response.json({ belge: { ...pdfPreview(scope), kapsamSurumu: membership ? 0 : 1 }, kaynakOturumu: latest, degisti: false, gecersizTaslak: 0 });
     return Response.json({ belge: pdfPreview(), kaynakOturumu: session(), degisti: false, gecersizTaslak: 0 });
   });
   const view = mountDom(Fixture, {});
@@ -546,10 +556,49 @@ test('süre yenilemesi daha yeni sürümü aldıysa geciken inceleme kartı ve �
     clock = current.sureSonu + 1;
     view.render({});
     await settle();
-    assert.equal(current.belgeOzetleri[0].kapsamSurumu, 1);
+    assert.deepEqual(current.belgeKimlikleri, membership ? ['Y1', 'Y2'] : ['Y1']);
     await act(async () => pending.resolve());
     await settle();
-    assert.equal(current.belgeOzetleri[0].kapsamSurumu, 1);
-    assert.equal(view.host.querySelector('.ers-inspector-range input').value, '1');
+    assert.ok(reads >= 2);
+    if (membership) {
+      assert.deepEqual(current.belgeKimlikleri, ['Y1', 'Y2']);
+      assert.match(view.host.textContent, /ikinci\.pdf/u);
+      latest.belgeler.pop();
+      clock = current.sureSonu + 1;
+      view.render({});
+      await settle();
+      assert.deepEqual(current.belgeKimlikleri, ['Y1']);
+      assert.equal(current.dogrulandi, true);
+    } else {
+      assert.equal(current.belgeOzetleri[0].kapsamSurumu, 1);
+      assert.equal(view.host.querySelector('.ers-inspector-range input').value, '1');
+    }
+  } finally { view.unmount(); }
+});
+
+test('Excel aralığı uzak veya boş köşeden seçilirken görünüm sabit kalır, sayfa değişince başa döner', async (t) => {
+  const preview = xlsxPreview();
+  const sheet = preview.calismaSayfalari[0];
+  sheet.aralik = 'A1:C302';
+  sheet.satirlar.push({ satir: 301, hucreler: [{ sutun: 2, deger: 'Baş' }] }, { satir: 302, hucreler: [{ sutun: 3, deger: 'Son' }] });
+  inspectorServer(t, { preview });
+  const view = mountDom(StudioSourceInspector, { sessionId: SESSION, documentId: 'Y1', documentName: 'tablo.xlsx', editable: true, onClose() {} });
+  try {
+    await settle();
+    click(view.host.querySelectorAll('input[type="radio"]')[1]);
+    const input = view.host.querySelector('.ers-inspector-cells');
+    const grid = () => view.host.querySelector('.ers-inspector-grid-wrap');
+    for (const [index, expected] of [[5, 'B301:C302'], [4, 'B301:B302']]) {
+      enter(input, 'B301:C302');
+      grid().scrollTop = 80;
+      grid().scrollLeft = 32;
+      click(grid().querySelectorAll('td')[index]);
+      assert.equal(grid().querySelector('tbody th').textContent, '301');
+      click(grid().querySelectorAll('td')[1]);
+      assert.equal(input.value, expected);
+      assert.equal(grid().scrollTop, 80);
+    }
+    click(view.host.querySelectorAll('.ers-chip')[1]);
+    assert.deepEqual([grid().scrollTop, grid().scrollLeft], [0, 0]);
   } finally { view.unmount(); }
 });

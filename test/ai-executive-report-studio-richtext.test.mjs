@@ -1250,6 +1250,8 @@ test('blok seçiminde metnine dokunulmayan komşu ve kanonik listenin yarısı d
   const spaces = docFromBlocks(narrativeBlocks('Bir ', ' İki'));
   assert.equal(range(spaces, 4, 8), null);
   assert.equal(range(spaces, 4, 4).ilk, 0);
+  assert.equal(range(spaces, 4, 9).ilk, 1);
+  assert.equal(range(spaces, 3, 8).son, 0);
   const split = docFromBlocks([make('madde', 'A'), make('paragraf', ''), make('madde', 'B')]);
   assert.equal(range(split, 3, 4).eksikListe, true);
   assert.equal(range(split, 3, split.content.size - 3).bloklar.length, 2);

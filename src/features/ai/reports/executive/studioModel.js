@@ -22,6 +22,27 @@ export function studioSourceSummaries(documents) {
   return documents.map(({ kimlik, ad, dosyaTuru, kapsam, kapsamSurumu }) => ({ kimlik, ad, dosyaTuru, ...(kapsamSurumu ? { kapsamSurumu } : {}), ...(kapsam ? { kapsamAnahtari: reportSourceScopeKey(kapsam) } : {}) }));
 }
 
+export function olderStudioSession(current, sessionId, documents) {
+  return current.oturum === sessionId && current.belgeOzetleri?.some((item) => {
+    const incoming = documents?.find(({ kimlik }) => kimlik === item.kimlik);
+    return incoming && (incoming.kapsamSurumu ?? 0) < (item.kapsamSurumu ?? 0);
+  });
+}
+
+// Kart ile üretim seçimi aynı doğrulanmış oturumdan çıkarılır.
+export function studioSessionSelection(current, view) {
+  const previous = view?.oturum === current.oturum ? current.sureSonu : null;
+  const measuredNow = performance.now();
+  const deadline = view ? Math.max(previous ?? 0, (view.measuredAt ?? measuredNow) + view.kalanMs) : null;
+  return {
+    gorunum: view,
+    oturum: view?.oturum ?? null, belgeSayisi: view?.belgeler.length ?? 0, belgeKimlikleri: view?.belgeler.map(({ kimlik }) => kimlik) ?? [],
+    // 4I-E2: kaynak yerleşimi için belge kimliği, adı ve türü (üretimde yalnızca kimlik ve beklenen kapsam gönderilir).
+    belgeOzetleri: studioSourceSummaries(view?.belgeler ?? []),
+    dogrulandi: !view || (!view.isleniyor && deadline > measuredNow), sureSonu: deadline
+  };
+}
+
 export function studioSourceRequest(sources) {
   const note = normalizeReportSourceNote(sources?.ekBilgi || null);
   const ekBilgi = note.ok ? note.value : null;

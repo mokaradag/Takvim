@@ -22,7 +22,7 @@ const { createReportSourceSession, uploadReportSource } = await import('../src/s
 const { resetSourceStoreForTests } = await import('../src/server/ai/report/reportSourceStore.js');
 const { defaultStudioConfig, validateStudioConfig } = await import('../src/domain/ai/report/reportStudioConfig.js');
 const { REPORT_CANONICAL_NARRATIVE_SECTIONS } = await import('../src/domain/ai/report/reportStructure.js');
-const { sameStudioConfig, setStudioComponents, toggleStudioComponent } = await import('../src/features/ai/reports/executive/studioModel.js');
+const { studioSessionSelection, studioSourceRequest, sameStudioConfig, setStudioComponents, toggleStudioComponent } = await import('../src/features/ai/reports/executive/studioModel.js');
 const { addCustomStructureSection, removeCustomStructureSection, renameStructureSection, setSourceDecision, setStructureApproach, setStructureMode, sourceDecision, structureSections, toggleOptionalSection } = await import('../src/features/ai/reports/executive/studioStructureModel.js');
 
 const REPORT_CONFIG = { sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } };
@@ -3509,6 +3509,43 @@ test('üretimde eski kart özeti güncel kapsam bağını geçersiz kılmaz, dah
       { kimlik: 'Y1', kapsamSurumu: 5, kapsam: { tur: 'sayfa', sayfa: [1, 2] } }
     ] });
     assert.equal(studio.stage(), 'yapilandir');
+    assert.equal(studio.get('onGenerate').hasDraft, false);
+  });
+});
+
+test('geciken kart yanıtı açılan taslağın güncel kapsamını ve üretim seçimini geri alamaz', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps: { ...deps, sourcesFlag: () => true } });
+    const initial = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const oturum = TEST_SOURCE_SESSION;
+    const taslak = { ...initial, kaynaklar: { oturum, ekBilgi: false, belgeler: [{ kimlik: 'Y1', kapsamSurumu: 3 }] } };
+    const session = (kapsamSurumu, kapsam) => ({ oturum, kalanMs: 60000, butce: {}, belgeler: [{ kimlik: 'Y1', kapsamSurumu, kapsam }] });
+    const old = session(1, { tur: 'sayfa', sayfa: [1, 1], etiket: 'Sayfa 1' });
+    const read = Promise.withResolvers();
+    const delayed = Promise.withResolvers();
+    const studio = studioClient(t, 'geciken-kaynak-karti', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: taslak.kimlik }] });
+      if (url.endsWith('/sources/' + oturum)) return Response.json({ kaynakOturumu: session(3, null) });
+      read.resolve();
+      return delayed.promise;
+    });
+    await waitForDraftRead(read.promise);
+    const form = studio.get('onGenerate');
+    await form.onChange({ ...form.config, kunye: { baslik: 'Yeni kapsam' } });
+    const sync = (view) => form.onSourcesChange({ ...form.sources, ...studioSessionSelection(form.sources, view) }, { synced: true });
+    sync(old);
+    delayed.resolve(Response.json({ taslak }));
+    await setImmediate();
+    for (const late of [false, true]) {
+      if (late) sync(old);
+      const { hasDraft, sources } = studio.get('onGenerate');
+      assert.equal(hasDraft, true);
+      assert.equal(sources.gorunum.belgeler[0].kapsam, null);
+      assert.equal(sources.dogrulandi, true);
+      assert.deepEqual(studioSourceRequest(sources).kapsamlar, [null]);
+    }
+    sync(session(4, old.belgeler[0].kapsam));
     assert.equal(studio.get('onGenerate').hasDraft, false);
   });
 });

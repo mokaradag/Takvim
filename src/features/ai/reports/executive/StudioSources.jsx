@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { normalizeReportSourceName, reportSourceDeclaredType, reportSourceNoteLength } from '../../../../domain/ai/report/reportSources.js';
 import { createReportSourceSession, deleteReportSource, listReportSourceSessions, readFileAsBase64, readReportSourceSession, uploadReportSource } from './studioClient.js';
-import { studioSourceNoteError, studioSourcesPending, studioSourceSummaries } from './studioModel.js';
+import { studioSourceNoteError, studioSourcesPending, studioSessionSelection, olderStudioSession } from './studioModel.js';
 import { StudioSourceInspector } from './StudioSourceInspector.jsx';
 
 /**
@@ -47,7 +47,7 @@ function documentSummary(document) {
 
 export function StudioSources({ options, value, onChange, onFailure, locked = false, loadingDraft = false, describePlacement = null }) {
   const id = useId();
-  const [session, setSession] = useState(null);
+  const session = value.gorunum?.oturum === value.oturum ? value.gorunum : null;
   const [availableSessions, setAvailableSessions] = useState([]);
   const [listAttempt, setListAttempt] = useState(0);
   const [listError, setListError] = useState(null);
@@ -83,30 +83,23 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
   }, [onChange]);
   const adopt = useCallback((view, { unavailable = null, edited = false } = {}) => {
     if (view?.oturum !== valueRef.current.oturum) setInspecting(null);
-    setSession(view);
     checkedSession.current = view?.oturum ?? null;
-    const previous = view?.oturum === valueRef.current.oturum ? valueRef.current.sureSonu : null;
-    const measuredNow = performance.now();
-    const deadline = view ? Math.max(previous ?? 0, (view.measuredAt ?? measuredNow) + view.kalanMs) : null;
-    update({
-      oturum: view?.oturum ?? null, belgeSayisi: view?.belgeler.length ?? 0, belgeKimlikleri: view?.belgeler.map(({ kimlik }) => kimlik) ?? [],
-      // 4I-E2: kaynak yerleşimi için belge kimliği, adı ve türü (üretimde yalnızca kimlik ve beklenen kapsam gönderilir).
-      belgeOzetleri: studioSourceSummaries(view?.belgeler ?? []),
-      dogrulandi: !view || (!view.isleniyor && deadline > measuredNow), sureSonu: deadline
-    }, { unavailable, edited, synced: Boolean(view) });
+    update(studioSessionSelection(valueRef.current, view), { unavailable, edited, synced: Boolean(view) });
   }, [update]);
 
   const refreshSession = useCallback(async (sessionId, { signal, onProblem = (message) => setProblems([message]) } = {}) => {
     refreshRef.current?.abort();
     const controller = new AbortController();
     refreshRef.current = controller;
+    const previous = valueRef.current.gorunum;
     setRefreshing(true);
     update({ dogrulandi: false });
     try {
       const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
       const result = await readReportSourceSession(sessionId, { signal: combined });
-      if (combined.aborted || !mounted.current || valueRef.current.oturum !== sessionId) return null;
+      if (combined.aborted || !mounted.current || valueRef.current.oturum !== sessionId || previous !== valueRef.current.gorunum) return null;
       if (result.ok && result.kaynakOturumu.oturum === sessionId) {
+        if (olderStudioSession(valueRef.current, sessionId, result.kaynakOturumu.belgeler)) return null;
         adopt(result.kaynakOturumu);
         return result.kaynakOturumu;
       }
@@ -137,10 +130,10 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
 
   // Yenilemede yalnız bu sekmenin seçtiği kaynak oturumu yeniden okunur.
   useEffect(() => {
-    if (!open || !value.oturum || checkedSession.current === value.oturum) return;
+    if (!open || !value.oturum || (checkedSession.current === value.oturum && value.gorunum !== null)) return;
     checkedSession.current = value.oturum;
     void refreshSession(value.oturum);
-  }, [open, value.oturum, refreshSession]);
+  }, [open, value.oturum, value.gorunum, refreshSession]);
 
   useEffect(() => {
     if (!open || value.oturum) return undefined;
@@ -511,10 +504,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
       editable={!busy && !loadingDraft} sessionBusy={session.isleniyor} placement={describePlacement?.(inspecting.kimlik) ?? null} remainingMinutes={remainingMinutes}
       onSession={(view, { changed }) => {
         const current = valueRef.current;
-        if (current.oturum !== view.oturum || current.belgeOzetleri?.some((item) => {
-          const incoming = view.belgeler.find(({ kimlik }) => kimlik === item.kimlik);
-          return incoming && (incoming.kapsamSurumu ?? 0) < (item.kapsamSurumu ?? 0);
-        })) return false;
+        if (current.oturum !== view.oturum || current.gorunum !== session || olderStudioSession(current, view.oturum, view.belgeler)) return false;
         refreshRef.current?.abort();
         adopt(view, { edited: changed });
       }}

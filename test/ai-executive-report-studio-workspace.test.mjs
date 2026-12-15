@@ -7,7 +7,7 @@ import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.
 const { default: StudioLazyPanel } = await import('../src/features/reports/StudioLazyPanel.jsx');
 const { default: StudioWorkspace } = await import('../src/features/ai/reports/executive/StudioWorkspace.jsx');
 const { ProjectTable } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
-const { RICH_TEXT_SCHEMA, richTextSectionKey } = await import('../src/domain/ai/report/reportRichText.js');
+const { RICH_TEXT_SCHEMA, richTextNarrativeKey, richTextSectionKey } = await import('../src/domain/ai/report/reportRichText.js');
 const SOURCE_OPTIONS = { durum: 'acik', sinirlar: { ekBilgi: 8000, belge: 5, dosyaBoyutu: 10485760, toplamBoyut: 31457280, omurDakika: 60 } };
 const SOURCE_SESSION = 'AbCdEfGhIjKlMnOpQrStUvWx';
 
@@ -2500,7 +2500,7 @@ test('dar panelde inceleme kapanınca odak aynı adlı doğru belgeye, bileşen 
   const matchMedia = window.matchMedia;
   window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
   const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Risk özeti' }] }],
-    bilesenler: [{ kimlik: 'riskler:vurgu_kutusu.1', konum: 1, kaynak: { tur: 'yonetici', nitelik: 'bilgi', metin: 'Karar' } }] };
+    bilesenler: [1, 2].map((n) => ({ kimlik: 'riskler:vurgu_kutusu.' + n, konum: 1, kaynak: { tur: 'yonetici', nitelik: 'bilgi', metin: 'Karar ' + n } })) };
   const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
   const session = sourceSession(['Y1', 'Y2']);
   const draft = { kimlik: 'taslak', surum: 1, rapor: {}, model: { kalanDuzeltme: 1 }, sunum: { kartlar: [], kaynakNotu: '' },
@@ -2515,7 +2515,8 @@ test('dar panelde inceleme kapanınca odak aynı adlı doğru belgeye, bileşen 
   });
   let view;
   try {
-    view = mountDom(StudioWorkspace, { draft, doc, flushSave: async () => draft, announce() {}, onDocChange() {} });
+    const props = { draft, doc, flushSave: async () => draft, announce() {}, onDocChange() {} };
+    view = mountDom(StudioWorkspace, props);
     click(view.host.querySelector('.ers-panel-trigger'));
     click(view.host.querySelector('#ers-ptab-bolum'));
     assert.match(view.host.querySelector('.ers-sp-facts').textContent, /Vurgu kutusu/u, 'kaydedilmemiş bileşen görünür');
@@ -2533,6 +2534,26 @@ test('dar panelde inceleme kapanınca odak aynı adlı doğru belgeye, bileşen 
     assert.ok(document.activeElement === synth, 'iç pencere kapanınca odak aynı eyleme döner');
     click(button('Bileşenleri düzenle', view.host));
     assert.equal(document.activeElement, view.host.querySelector('#ers-ptab-bilesen'));
+    const choices = view.host.querySelectorAll('#ers-ppanel-bilesen .ers-chip');
+    assert.equal(choices.length, 2);
+    for (const i of [1, 0]) {
+      click(choices[i]);
+      assert.equal(view.host.querySelector('.ers-cp code').textContent, section.bilesenler[i].kimlik);
+    }
+    click(view.host.querySelector('#ers-ptab-bolum'));
+    click(button('durum.pdf kaynağını incele, belge 2', view.host));
+    await act(async () => {});
+    view.render({ ...props, draft: { ...draft, kaynaklar: null } });
+    assert.equal(view.host.querySelector('.ers-inspector'), null);
+    assert.ok(view.host.querySelector('aside[aria-modal="true"]'));
+    view.render(props);
+    assert.equal(view.host.querySelector('.ers-inspector'), null);
+    click(button('durum.pdf kaynağını incele, belge 2', view.host));
+    await act(async () => {});
+    view.render({ ...props, visible: false });
+    view.render(props);
+    assert.equal(view.host.querySelector('.ers-inspector'), null);
+    assert.ok(key('f', view.host.querySelector('#ers-editor-riskler'), { ctrlKey: true }).defaultPrevented);
   } finally {
     view?.unmount();
     window.matchMedia = matchMedia;
@@ -2683,14 +2704,18 @@ test('kayıt beklerken yenilenen blok hedefi için öneri istenmez', async (t) =
 test('yeniden sentez karşılaştırması yalnız konumu değişen bileşen için uyarır', async (t) => {
   const media = window.matchMedia;
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  let response;
+  let target;
   t.mock.method(globalThis, 'fetch', async () => Response.json({ oneri: {
-    eylem: 'yeniden_sentezle', istemSurumu: 'duzeltme-istemi-2', oneri: { bloklar: [{ tur: 'paragraf', metin: 'Yeni anlatı.' }] },
+    eylem: 'yeniden_sentezle', istemSurumu: 'duzeltme-istemi-2', bolumAnahtari: richTextNarrativeKey(target), oneri: { bloklar: [{ tur: 'paragraf', metin: response }] },
     model: { kalanDuzeltme: 2 }
   } }));
   try {
-    for (const konum of [0, 1]) {
+    for (const [konum, text] of [[0, 'Yeni anlatı.'], [1, 'Yeni anlatı.'], [0, 'Gövde']]) {
       const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Gövde' }] }],
         bilesenler: [{ kimlik: 'riskler:vurgu_kutusu.1', konum, kaynak: { tur: 'yonetici', nitelik: 'bilgi', metin: 'Karar' } }] };
+      response = text;
+      target = section;
       const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
       const draft = { kimlik: 'taslak', surum: 1, rapor: {}, model: { kalanDuzeltme: 3 }, sunum: { kartlar: [], kaynakNotu: '' },
         iddialar: [], kanitlar: [], belge: doc, ozgun: doc, kompozisyon: { bolumler: [] },
@@ -2703,7 +2728,46 @@ test('yeniden sentez karşılaştırması yalnız konumu değişen bileşen içi
         await act(async () => click(button('Öneri iste', view.host)));
         const dialog = view.host.querySelector('[role="dialog"]');
         assert.match(dialog.textContent, /Öneriyi uygula/u);
-        assert.equal(dialog.textContent.includes('bileşenlerin konumu değişecek'), konum === 0);
+        assert.equal(dialog.textContent.includes('bileşenlerin konumu değişecek'), konum === 0 && text !== 'Gövde');
+      } finally { view.unmount(); }
+    }
+  } finally { window.matchMedia = media; }
+});
+
+test('blok önerisinde yalnız seçilmemiş metnin öbür tarafına geçen bileşen için uyarılır', async (t) => {
+  const media = window.matchMedia;
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  let section;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ oneri: {
+    eylem: 'maddele', istemSurumu: 'duzeltme-istemi-2', bolumAnahtari: richTextNarrativeKey(section),
+    bloklar: { ilk: 1, son: 1 }, oneri: { bloklar: ['Bir', 'İki'].map((metin) => ({ tur: 'madde', metin })) }, model: { kalanDuzeltme: 2 }
+  } }));
+  try {
+    for (const last of ['madde', 'paragraf']) {
+      section = { kimlik: 'riskler', bloklar: ['A', 'B', 'C'].map((metin, i) => ({ tur: i === 2 ? last : 'paragraf', parcalar: [{ metin }] })),
+        bilesenler: [{ kimlik: 'riskler:vurgu_kutusu.1', konum: 2, kaynak: { tur: 'yonetici', nitelik: 'bilgi', metin: 'Karar' } }] };
+      const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [section] };
+      const draft = { kimlik: 'taslak', surum: 1, rapor: {}, model: { kalanDuzeltme: 3 }, sunum: { kartlar: [], kaynakNotu: '' },
+        iddialar: [], kanitlar: [], belge: doc, ozgun: doc, kompozisyon: { bolumler: [] },
+        duzen: { izinler: [{ bolum: 'riskler', izinli: [{ tur: 'vurgu_kutusu', en_cok: 2 }] }] },
+        bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: [], aciklamalar: [] }] };
+      let result;
+      const view = mountDom(StudioWorkspace, { draft, doc, flushSave: async () => draft, onDocChange(next) { result = next; }, onRefinementQuota() {}, announce() {} });
+      try {
+        const editor = view.host.querySelector('#ers-editor-riskler');
+        act(() => {
+          editor.focus();
+          const text = editor.querySelectorAll(':scope > p')[1].firstChild;
+          document.getSelection().setBaseAndExtent(text, 0, text, 0);
+          document.dispatchEvent(new Event('selectionchange'));
+        });
+        click(button('Bilgin ile düzenle', view.host));
+        click(view.host.querySelectorAll('input[name="ers-refine-scope"]')[1]);
+        await act(async () => click(button('Öneri iste', view.host)));
+        const dialog = view.host.querySelector('[role="dialog"]');
+        assert.equal(dialog.textContent.includes('bileşenlerin konumu değişecek'), last === 'madde');
+        click(button('Öneriyi uygula', dialog));
+        assert.equal(result.bolumler[0].bilesenler[0].konum, last === 'madde' ? 4 : 3);
       } finally { view.unmount(); }
     }
   } finally { window.matchMedia = media; }

@@ -144,7 +144,7 @@ test('dönüşüm: uyumsuz kapsam, bölünmüş liste, alt başlık ve serbest i
     await rejects(refine({ kapsam: 'blok', eylem: 'netlestir', bloklar: { ilk: 0, son: 0 } }), 'STUDIO_INVALID_REQUEST');
     await rejects(refine({ kapsam: 'blok', eylem: 'yeniden_sentezle', bloklar: { ilk: 0, son: 0 } }), 'STUDIO_INVALID_REQUEST');
     await rejects(refine({ kapsam: 'blok', eylem: 'duzyaziya', bloklar: { ilk: 1, son: 1 } }), 'STUDIO_INVALID_REQUEST', (error) => {
-      assert.equal(error.details?.reason ?? error.reason ?? 'bloklar', 'bloklar', 'listenin yarısı dönüştürülemez');
+      assert.equal(error.details?.reason, 'bloklar', 'listenin yarısı dönüştürülemez');
     });
     await rejects(refine({ kapsam: 'blok', eylem: 'maddele', bloklar: { ilk: 0, son: 4 } }), 'STUDIO_INVALID_REQUEST');
     await rejects(refine({ kapsam: 'bolum', eylem: 'yeniden_sentezle' }), 'STUDIO_INVALID_REQUEST');
@@ -255,7 +255,13 @@ test('dönüşüm: yeniden sentez ve ayrıntılandırma yalnızca kaynaklı eyle
       let session = (await sources.createReportSourceSession({ deps: sourceDeps })).kaynakOturumu;
       session = (await sources.uploadReportSource({ sessionId: session.oturum, deps: sourceDeps,
         readBody: async () => ({ ad: 'bakim-notu.docx', icerik: minimalDocx([{ metin: 'Bakım penceresi Cuma günü 22.00 ile 23.00 arasıdır.' }]).toString('base64') }) })).kaynakOturumu;
-      const { view, sectionId } = await draftWithBlocks(deps, THREE_PARAGRAPHS, { oturum: session.oturum });
+      session = (await sources.uploadReportSource({ sessionId: session.oturum, deps: sourceDeps,
+        readBody: async () => ({ ad: 'yalniz-faaliyet.docx', icerik: minimalDocx([{ metin: 'Yalnızca faaliyetlere ayrılan bilgi.' }]).toString('base64') }) })).kaynakOturumu;
+      const sectionId = 'yonetici_degerlendirmesi';
+      const yapi = { kip: 'ozel', kaynak_esleme: [
+        { kaynak: 'Y1', karar: 'ata', bolumler: [sectionId] }, { kaynak: 'Y2', karar: 'ata', bolumler: ['faaliyetler'] }
+      ] };
+      const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: { ...CONFIG, yapi }, kaynaklar: { oturum: session.oturum } } });
       const sourceMessages = (call) => call.messages.filter(({ content }) => content.startsWith('EK KAYNAK İLETİSİ'));
       for (const [eylem, kapsam, expected] of [['maddele', 'bolum', 0], ['ayrintilandir', 'bolum', 1], ['yeniden_sentezle', 'bolum', 1], ['kisalt', 'bolum', 0]]) {
         // Önceki eylemlerin (kisalt) istemine ek kaynak eklenmez; E1 sınırı korunur.
@@ -265,7 +271,8 @@ test('dönüşüm: yeniden sentez ve ayrıntılandırma yalnızca kaynaklı eyle
         if (expected) {
           assert.ok(sourceMessages(call)[0].content.includes('Bakım penceresi Cuma günü'), 'izin verilen kaynak parçası iletilir');
           const task = JSON.parse(call.messages[1].content.slice(call.messages[1].content.indexOf('\n') + 1));
-          assert.deepEqual(task.ek_kaynak, { ileti_sayisi: 1, sigmayan_parca: 0, yalniz_bu_bolume_atanan: [] });
+          assert.doesNotMatch(JSON.stringify(call.messages), /yalniz-faaliyet\.docx|Yalnızca faaliyetlere ayrılan bilgi/u);
+          assert.deepEqual(task.ek_kaynak, { ileti_sayisi: 1, sigmayan_parca: 0, yalniz_bu_bolume_atanan: ['Y1'] });
           assert.equal(task.eylem.kimlik, eylem);
         }
       }
@@ -285,6 +292,7 @@ test('dönüşüm: kısıtlı yapıda yalnızca bölüme izin verilen kaynaklar�
   await withStudioStack({}, async ({ deps }) => {
     const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: CONFIG } });
     const entry = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
+    const { buildReportSectionPlan } = await import('../src/domain/ai/report/reportSectionPlan.js');
     const planSection = { ...entry.plan.bolumler[0], ek_kaynaklar: ['Y1'] };
     const build = (actionId, sourceIds) => refinement.buildRefinementMessages({
       style, plan: entry.plan, planSection, originalSection: entry.draft.bolumler[0], evidencePackage: entry.evidencePackage,
@@ -295,6 +303,41 @@ test('dönüşüm: kısıtlı yapıda yalnızca bölüme izin verilen kaynaklar�
     assert.ok(!joined.includes('İZİNSİZ_KAYNAK_METNİ'), 'bölüme izin verilmeyen kaynak modele ulaşmaz');
     assert.ok(!joined.includes('izinsiz.docx'), 'izinsiz kaynağın adı da iletilmez');
     assert.ok(!build('maddele', ['Y1', 'Y2']).some(({ content }) => content.includes('KAYNAK_METNİ')), 'kaynaksız dönüşüm eylemi ek kaynak görmez');
+    const sectionBlocks = [{ tur: 'paragraf', metin: 'Mevcut metin.' }, { tur: 'paragraf', metin: 'Son paragraf.' }];
+    const messages = (kimlik, evidencePackage, yapi = null) => {
+      const plan = buildReportSectionPlan(evidencePackage, style, { yapi, kaynakKimlikleri: ['Y1', 'Y2'] });
+      const target = plan.bolumler.find((item) => item.kimlik === kimlik);
+      return refinement.buildRefinementMessages({ style, plan, planSection: target, originalSection: entry.draft.bolumler[0],
+        evidencePackage, scope: 'bolum', actionId: 'yeniden_sentezle',
+        transform: { sectionBlocks, range: { ilk: 0, son: 0 }, sourcePackage: pkg, sourceIds: target.ek_kaynaklar ?? ['Y1', 'Y2'] } });
+    };
+    const task = (list) => JSON.parse(list[1].content.split('\n').at(-1));
+    const evidence = { ...entry.evidencePackage, kanitlar: [
+      { id: 'E1', tur: 'gorev', gorev: 'g1', durum: 'engelli', oncelik: 'critical', kilometre_tasi: true, baslik: 'Taşınma' }
+    ], turetilmis: [] };
+    for (const oncelik of ['kritik', 'yuksek_ve_uzeri']) {
+      const gorev_secimi = { oncelik, odaklar: ['kilometre_tasi'] };
+      const list = messages('yonetici_degerlendirmesi', { ...evidence, istek: { ...evidence.istek, gorev_secimi } });
+      assert.deepEqual(task(list).rapor.gorev_secimi, gorev_secimi);
+      assert.match(list.at(-1).content, /Son paragraf/u);
+      assert.doesNotMatch(list.at(-1).content, /BAĞLAM/u);
+      assert.match(list[0].content, /iki bildirimi de kendi kaynağına.*doğrulanmış saymazsın/u);
+      for (const marker of ['İZİNLİ_KAYNAK_METNİ', 'İZİNSİZ_KAYNAK_METNİ']) assert.ok(JSON.stringify(list).includes(marker));
+    }
+    for (const id of ['riskler', 'oncelikler']) {
+      const completeness = (bagimliliklar) => task(messages(id, { ...evidence, tamlik: { ...evidence.tamlik, bagimliliklar, kesit_tutarli: bagimliliklar === 'complete' } })).kanit;
+      assert.equal(completeness('complete').bagimlilik_yonergesi, undefined);
+      assert.match(completeness('partial').bagimlilik_yonergesi, /yokluğunu varsayma/u);
+    }
+    const bolumler = ['yonetici_degerlendirmesi', 'one_cikan_gelismeler', 'faaliyetler', 'riskler', 'oncelikler', 'ozel_1', 'genel_sonuc']
+      .map((kimlik) => kimlik === 'ozel_1' ? { kimlik, baslik: 'Veri merkezi', rol: 'faaliyet_ilerleme', amac: 'Taşınma' } : { kimlik });
+    for (const other of ['ozel_1', 'one_cikan_gelismeler']) {
+      const list = messages('faaliyetler', evidence, { kip: 'ozel', bolumler, kaynak_esleme: [
+        { kaynak: 'Y1', karar: 'ata', bolumler: ['faaliyetler', other] }, { kaynak: 'Y2', karar: 'ata', bolumler: ['ozel_1'] }
+      ] });
+      assert.deepEqual(task(list).ek_kaynak.ozel_faaliyetler, [{ baslik: 'Veri merkezi', amac: 'Taşınma', izinli_kaynaklar: other === 'ozel_1' ? ['Y1'] : [] }]);
+      assert.doesNotMatch(JSON.stringify(list), /İZİNSİZ_KAYNAK_METNİ|izinsiz\.docx/u);
+    }
   });
 });
 
@@ -447,7 +490,21 @@ test('dönüşüm bağlamı işareti veya basamakları kesmez ve listeye en az i
       block('paragraf', 'x'.repeat(1997) + ' 12345 TL')];
     const text = reportTransformTarget(section, { ilk: 1, son: 1 }).textMessage.split('BAĞLAM')[1];
     assert.doesNotMatch(text, /125|12/u);
-    assert.match(text, /TL/u);
+    assert.doesNotMatch(text, /TL/u, 'sığmayan tutarın birimi de kesilir');
+  }
+  for (const space of [' ', '\u00a0', '\u202f']) {
+    const amount = '-1' + space + '250 TL';
+    const section = [block('paragraf', 'Fark ' + amount + ' ' + 'x'.repeat(1993)), ...one,
+      block('paragraf', 'x'.repeat(1997) + ' ' + amount)];
+    const text = reportTransformTarget(section, { ilk: 1, son: 1 }).textMessage.split('Seçimden önce:\n')[1];
+    const sides = text.split('\n\nSeçimden sonra:\n');
+    assert.equal(sides.length, 2);
+    for (const side of sides) {
+      assert.ok(Array.from(side).length <= 2000);
+      assert.doesNotMatch(side, /[0-9]|TL/u);
+    }
+    const full = reportTransformTarget([block('paragraf', amount), ...one], { ilk: 1, son: 1 }).textMessage;
+    assert.ok(full.includes(amount));
   }
 });
 

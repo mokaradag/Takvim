@@ -68,10 +68,12 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
   useEffect(() => {
     const controller = new AbortController();
     setState((current) => ({ ...current, status: 'loading', problem: null }));
+    // İstek başladığındaki kart görünümüyle karşılaştır. Arada üyelik değişmişse önizlemeyi yeniden oku.
+    const acceptSession = callbacks.current.onSession;
     inspectReportSource(sessionId, documentId, {}, { signal: controller.signal }).then((result) => {
       if (controller.signal.aborted) return;
       if (result.ok) {
-        if (callbacks.current.onSession?.(result.kaynakOturumu, { changed: false }) === false) {
+        if (acceptSession?.(result.kaynakOturumu, { changed: false }) === false) {
           if (!stalePreview.current) {
             stalePreview.current = true;
             setAttempt((value) => value + 1);
@@ -116,7 +118,7 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
   const consequence = preview ? inspectionConsequence(preview, requested) : null;
   const selectedBounds = preview?.dosyaTuru === 'xlsx' && (editable || sheet?.ad === preview.kapsam?.sayfa) && check.ok ? check.bounds : null;
 
-  const gridRange = editable && check.ok ? check.kapsam?.aralik : sheet?.secim;
+  const gridRange = anchor ? anchor.gridRange : editable && check.ok ? check.kapsam?.aralik : sheet?.secim;
   const grid = useMemo(() => xlsxGrid(sheet && { ...sheet, secim: gridRange }), [sheet, gridRange]);
 
   const changeSelection = (update) => {
@@ -189,7 +191,7 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
         setAnchor(null);
       } else {
         setXlsx((current) => ({ ...current, kip: 'aralik', aralik: xlsxRangeFromCells(cell, cell) }));
-        setAnchor(cell);
+        setAnchor({ ...cell, gridRange });
       }
     });
   };
@@ -298,7 +300,7 @@ function PdfPane({ id, preview, pdf, setPdf, check, summary, unreadable, editabl
       <header><h5 id={`${id}-sayfa`}>Sayfa {focusedPage.sayfa}</h5>
         <span className={`ers-inspector-tag is-${focusedPage.durum}`}>{PAGE_STATE_LABELS[focusedPage.durum]}</span>
         <span className={`ers-inspector-tag${inRange(focusedPage.sayfa) ? ' is-in' : ' is-out'}`}>{inRange(focusedPage.sayfa) ? 'Kapsamda' : 'Kapsam dışında'}</span></header>
-      {focusedPage.metin ? <div className="ers-inspector-text" tabIndex={0}>{focusedPage.metin}</div>
+      {focusedPage.metin ? <div key={focusedPage.sayfa} className="ers-inspector-text" tabIndex={0}>{focusedPage.metin}</div>
         : <p className="ers-hint">Bu sayfada okunabilir metin bulunamadı (taranmış görüntü ya da desteklenmeyen yazı tipi olabilir). Sayfa rapora katkı vermez.</p>}
       {focusedPage.durum === 'kismi' && focusedPage.metin && <p className="ers-hint">Bu sayfanın metni yalnızca kısmen okunabildi; görseldeki ya da okunamayan bölümler rapora yansımaz.</p>}
     </article>}
@@ -336,7 +338,7 @@ function SheetPane({ id, preview, xlsx, setXlsx, setViewSheet, sheet, grid, chec
           {anchor ? 'Aralığın son hücresine tıklayın.' : 'İlk hücreye, sonra son hücreye tıklayın ya da aralığı yazın.'} Formüller çalıştırılmaz; boş hücre sıfır sayılmaz.
         </small>}
     </fieldset> : <ScopeLockedHint />}
-    {grid.satirlar.length ? <div className="ers-inspector-grid-wrap" tabIndex={0} role="region" aria-label={`${xlsx.sayfa} çalışma sayfası önizlemesi`}>
+    {grid.satirlar.length ? <div key={sheet.ad} className="ers-inspector-grid-wrap" tabIndex={0} role="region" aria-label={`${xlsx.sayfa} çalışma sayfası önizlemesi`}>
       <table className="ers-inspector-grid">
         <thead><tr><th scope="col"><span className="ers-visually-hidden">Satır</span></th>{grid.sutunlar.map((column) => <th key={column.sutun} scope="col">{column.harf}</th>)}</tr></thead>
         <tbody>
@@ -378,7 +380,7 @@ function InspectorFooter({ consequence, confirming, confirmRef, applyRef, saving
     {confirming ? <strong id={warning} className="ers-inspector-warning">{consequence.maddeler.slice(0, 2).join(' ')}</strong>
       : <span className="ers-modal-note">İnceleme model çağırmaz ve taslağı değiştirmez.</span>}
     {confirming ? <>
-      <span ref={confirmRef} aria-describedby={warning} tabIndex={-1} className="ers-inspector-confirm">Kapsam değiştirilsin mi?</span>
+      <span ref={confirmRef} aria-describedby={warning} tabIndex={0} className="ers-inspector-confirm">Kapsam değiştirilsin mi?</span>
       <button type="button" className="btn ghost" disabled={saving} onClick={onBack}>Geri dön</button>
       <button type="button" className="btn primary" aria-describedby={warning} disabled={busy} onClick={onApply}>{saving ? 'Uygulanıyor…' : 'Evet, kapsamı değiştir'}</button>
     </> : <>

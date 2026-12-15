@@ -420,7 +420,7 @@ const AMOUNT_WITH_UNIT = String.raw`(?:[+\-−]?${AMOUNT_UNIT}${AMOUNT_SPACE}*${
 const AMOUNT_RANGE = String.raw`${AMOUNT_WITH_UNIT}${AMOUNT_SPACE}*[-–—]${AMOUNT_SPACE}*${AMOUNT_WITH_UNIT}`;
 const AMOUNT_TOKEN = new RegExp(String.raw`\((?:${AMOUNT_RANGE}|${AMOUNT_WITH_UNIT})\)|${AMOUNT_RANGE}|${AMOUNT_WITH_UNIT}|${AMOUNT_NUMBER}`, 'giu');
 
-function* amountRanges(line) {
+export function* amountRanges(line) {
   let offset = 0;
   let position = 0;
   for (const token of line.matchAll(AMOUNT_TOKEN)) {

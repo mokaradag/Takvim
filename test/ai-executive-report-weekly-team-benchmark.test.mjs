@@ -20,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { proposalMeasure } from '../scripts/haftalik-ekip-raporu-kiyasi.mjs';
 import { disDizin } from '../scripts/kurumsal-arayuz-kabul.mjs';
 import { canonicalJson } from '../src/domain/ai/report/reportProvenance.js';
 import { readZipEntries } from './helpers/docxPackage.mjs';
@@ -1636,4 +1637,20 @@ test('işareti olmadan yalnız grafik etiketine sızan hariç görev başlığı
   assert.deepEqual(metrics.negatif_baslik_taslakta, [etiket]);
   assert.deepEqual(metrics.negatif_baslik_wordde, [etiket]);
   assert.equal(evaluateWeeklyTeamDraft({ draft }).negatif_baslik_wordde, null);
+});
+
+test('dönüşüm kıyası gruplanan tutarı tek sayı sayar, bağımlılık göndergelerini olgu saymaz', () => {
+  const measure = (metin, text, item = {}) => proposalMeasure({ oneri: { bloklar: [{ metin }] } }, [],
+    [{}, {}, { content: 'Kanıt\n' + JSON.stringify({ kanitlar: [item] }) }, { content: text }]);
+  for (const space of [' ', '\u00a0', '\u202f']) {
+    const amount = 'Fark -1' + space + '250 TL.';
+    assert.equal(measure(amount, amount).sayi, 1);
+    assert.equal(measure(amount, amount).istemde_olmayan_sayi, 0);
+    assert.equal(measure('250 TL', amount).istemde_olmayan_sayi, 1);
+  }
+  for (const key of ['oncul', 'ardil']) {
+    const bagimliliklar = { [key]: ['E47'] };
+    assert.equal(measure('47 görev', '', { bagimliliklar }).istemde_olmayan_sayi, 1);
+    assert.equal(measure('47 görev', '', { bagimliliklar, deger: 47 }).istemde_olmayan_sayi, 0);
+  }
 });

@@ -35,6 +35,8 @@ import {
   studioSourceNoteError,
   studioBoundScopeChanged,
   studioSourceSummaries,
+  studioSessionSelection,
+  olderStudioSession,
   studioSourceRequest,
   studioSourcesDiffer
 } from './studioModel.js';
@@ -448,6 +450,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
   const changeSources = useCallback((next, { edited = false, unavailable = null, synced = false, cleanup = false, interrupted = false, noteEdited = false } = {}) => {
     if (interrupted && owner !== null) interruptedSourceUpload = owner;
     const previous = sourcesRef.current;
+    if (synced && olderStudioSession(previous, next.oturum, next.belgeOzetleri)) return;
     if (cleanup) next = { ...previous, yukleniyor: false };
     if (edited) {
       sourcesEdited.current = true;
@@ -489,7 +492,8 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
     const checking = resumeSourceCheck.current;
     if (checking) {
       if (unavailable) checking.unavailable.add(unavailable);
-      if (checking.source?.oturum && synced && boundSourceChanged(checking.source, currentSourceSummary(checking.source, next))) checking.invalidated = true;
+      if (checking.source?.oturum && synced && !(next.gorunum?.measuredAt < checking.startedAt)
+        && boundSourceChanged(checking.source, currentSourceSummary(checking.source, next))) checking.invalidated = true;
     }
     if (invalidated(draftRef.current?.kaynaklar)) {
       markInvalid({ kind: 'source', message: SOURCE_DRAFT_UNAVAILABLE, purge: true });
@@ -563,7 +567,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       }
       return false;
     }
-    if (selected !== sourcesRef.current) changeSources(selected);
+    if (selected !== sourcesRef.current) changeSources({ ...selected, dogrulandi: false, gorunum: null });
     if (navigationSave?.owner === owner && navigationSave.id !== incoming.kimlik) clearNavigationSave(navigationSave);
     draftLifecycle.current += 1;
     setClock({ wall: Date.now(), elapsed: performance.now() });
@@ -646,17 +650,23 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       if (!failure && source.oturum) {
         const lifecycle = draftLifecycle.current;
         // Kaynak kartının sorgusu ekran değişirken iptal edilebilir. Taslağı açmadan ayrı bir doğrulama tamamlanır.
+        sourceCheck.startedAt = performance.now();
         const verified = await readReportSourceSession(source.oturum, { signal });
         if (!active() || !canAdopt() || lifecycle !== draftLifecycle.current || draftRef.current || discardRef.current
           || consentWithdrawals.has(owner)) return null;
         const session = verified.kaynakOturumu;
-        const selected = currentSourceSummary(source, sourcesRef.current);
+        const selected = sourcesRef.current;
+        // Daha önce başlayan kart okuması yeni bir belgeyi henüz içermeyebilir. Daha yeni kartı ise geri alma.
+        const useVerified = session && selected.oturum === session.oturum && !selected.yukleniyor
+          && !(selected.gorunum?.measuredAt > session.measuredAt) && !olderStudioSession(selected, session.oturum, session.belgeler);
         if (confirmedLoss() || ['SOURCE_SESSION_NOT_FOUND', 'SOURCE_SESSION_EXPIRED', 'SOURCES_DISABLED'].includes(verified.code)
           || (session && boundSourceChanged(source, sourceSelection(session)))
-          || (selected.dogrulandi && boundSourceChanged(source, selected))) failure = sourceInvalid();
+          || (!useVerified && selected.dogrulandi && boundSourceChanged(source, currentSourceSummary(source, selected)))) failure = sourceInvalid();
         else if (!verified.ok) failure = verified;
         else if (session.oturum !== source.oturum || session.kalanMs <= performance.now() - session.measuredAt) {
           failure = { ok: false, code: 'INVALID_RESPONSE', message: 'Kaynak oturumu doğrulanamadı. Yeniden deneyin.' };
+        } else if (useVerified) {
+          changeSources({ ...selected, ...studioSessionSelection(selected, session) }, { synced: true });
         }
       }
       if (failure) {
@@ -787,7 +797,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
       if (!configEdited.current && !sourcesEdited.current && !pendingPlacement && !scopePending) setStage((current) => current === 'yapilandir' ? next : current);
     }
     return result;
-  }, [adoptDraft, handleOpenFailure, installConfig, installDoc, markInvalid, owner, ownerRef, setSaveState, updatePlacementScopePending]);
+  }, [adoptDraft, changeSources, handleOpenFailure, installConfig, installDoc, markInvalid, owner, ownerRef, setSaveState, updatePlacementScopePending]);
 
   useEffect(() => {
     if (rememberedDraft?.owner !== owner) rememberedDraft = null;

@@ -4137,6 +4137,34 @@ function e4bAgGecidi(yazar, { hata = false, bekletIlkDonusum = false } = {}) {
   return Object.assign(gecit, kayit);
 }
 
+export function e4bWordBolumunuDogrula({ all, attr, child, parseDocxXml }, xml, { hedefBaslik, girisMetni, beklenenMaddeler, maddeler, sentez, bilesenMaddeleri = [] }) {
+  const paragrafMetni = (p) => all(p, 'w:t').map((parca) => parca.textContent).join('');
+  const paragrafStili = (p) => attr(child(child(p, 'w:pPr'), 'w:pStyle'));
+  const paragraflar = all(parseDocxXml(xml, 'word/document.xml'), 'w:p');
+  const baslangic = paragraflar.findIndex((p) => paragrafStili(p) === 'Heading1' && paragrafMetni(p) === hedefBaslik);
+  assert.ok(baslangic >= 0, 'Word belgesinde dönüştürülen bölümün başlığı bulunmalı.');
+  const icerik = paragraflar.slice(baslangic + 1);
+  const bitis = icerik.findIndex((p) => ['Heading1', 'BilginEkBasligi'].includes(paragrafStili(p)));
+  const bolumIcerigi = bitis < 0 ? icerik : icerik.slice(0, bitis);
+  if (beklenenMaddeler.length) {
+    // Aynı bölümdeki bağımsız bileşen listesi de aynı stili kullanır. Önerinin girişini izleyen diziyi karşılaştır.
+    const girisSirasi = bolumIcerigi.findIndex((p) => paragrafStili(p) === 'BilginGovde' && paragrafMetni(p) === girisMetni);
+    assert.ok(girisSirasi >= 0, 'Önerinin girişi hedef bölümde olmalı.');
+    const liste = [];
+    for (const p of bolumIcerigi.slice(girisSirasi + 1)) {
+      if (paragrafStili(p) !== 'BilginListeMaddesi') break;
+      liste.push(paragrafMetni(p));
+    }
+    // Bileşen listesi araya başka paragraf girmeden başlayabilir. Yalnızca kayıtlı bileşen metinlerini ayır.
+    const beklenen = liste.length > beklenenMaddeler.length ? [...beklenenMaddeler, ...bilesenMaddeleri] : beklenenMaddeler;
+    assert.deepEqual(liste, beklenen, 'Maddeler hedef bölümde ve aynı sırada olmalı.');
+  } else {
+    const metinler = bolumIcerigi.map(paragrafMetni);
+    assert.ok(metinler.some((metin) => metin.includes(sentez)), 'Word belgesi kabul edilen yeniden sentezi taşımalı.');
+    for (const madde of maddeler) assert.ok(!metinler.includes(madde), 'Önceki öneri maddesi sentezden sonra kalmamalı.');
+  }
+}
+
 /** Ağ geçidi olayını sınırlı süre bekler; olay gelmezse kabul askıda kalmaz, adlı hatayla düşer. */
 function e4bSureli(soz, ms, ileti) {
   let zamanlayici;
@@ -4217,6 +4245,12 @@ async function e4bPdfKapsami(page, kart, ad, giris, { goruntu, gecersiz = false,
     const bounds = warning?.getBoundingClientRect();
     return bounds?.top >= 0 && bounds.bottom <= innerHeight && warning.textContent.includes('taslakları kullanılamaz');
   }), 'Geçersizleşme uyarısı son onayda görünür ve düğmeyle ilişkili olmalı.');
+  if (giris.klavye) {
+    for (const name of ['Geri dön', 'Evet, kapsamı değiştir']) {
+      await page.keyboard.press('Tab');
+      assert.ok(await pencere.getByRole('button', { name }).evaluate((el) => el === document.activeElement), 'Onay odağı ' + name + ' düğmesine geçmeli.');
+    }
+  }
   const istekler = [];
   const izle = (istek) => { if (istek.method() === 'PATCH' && istek.url().includes('/executive/sources/')) istekler.push(istek.postDataJSON()); };
   page.on('request', izle);
@@ -4271,7 +4305,15 @@ async function e4bExcelKapsami(page, kart, ad, giris, { goruntu, gecersiz = fals
   await pencere.locator('.ers-inspector-consequence').filter({ hasText: '“Ölçümler” çalışma sayfasındaki A2:B4 aralığını' }).waitFor();
   await goruntu('02-excel-inceleme');
   await e4bTikla(pencere.getByRole('button', { name: 'Kapsamı uygula…' }), giris);
-  await e4bTikla(pencere.getByRole('button', { name: 'Evet, kapsamı değiştir' }), giris);
+  const boyut = page.viewportSize();
+  if (boyut.width === 320) await page.setViewportSize({ width: 320, height: 360 });
+  const onay = pencere.getByRole('button', { name: 'Evet, kapsamı değiştir' });
+  if (boyut.width === 320) {
+    await onay.scrollIntoViewIfNeeded();
+    await goruntu('02-excel-kisa-ekran-onayi');
+  }
+  await e4bTikla(onay, giris);
+  if (boyut.width === 320) await page.setViewportSize(boyut);
   await pencere.locator('.ers-inspector-status').filter({ hasText: 'Kapsam güncellendi: “Ölçümler” çalışma sayfası · A2:B4.' }).waitFor();
   await page.keyboard.press('Escape');
   await pencere.waitFor({ state: 'hidden' });
@@ -4397,11 +4439,15 @@ async function e4bMaddeleDonusumu(page, bolum, giris, agGecidi, { goruntu, hata 
   const cagri = agGecidi.calls.length;
   if (iptal) {
     const tamamlandi = Promise.withResolvers();
-    const bitir = (request) => {
-      if (request.url().endsWith('/refinements')) tamamlandi.resolve();
+    let ilk;
+    const izle = (request) => {
+      if (!ilk && request.url().endsWith('/refinements')) ilk = request;
     };
+    const bitir = (request) => {
+      if (request === ilk) tamamlandi.resolve(request.failure()?.errorText);
+    };
+    page.on('request', izle);
     page.on('requestfailed', bitir);
-    page.on('requestfinished', bitir);
     try {
       try {
         await e4bTikla(pencere.getByRole('button', { name: 'Öneri iste' }), giris);
@@ -4411,13 +4457,13 @@ async function e4bMaddeleDonusumu(page, bolum, giris, agGecidi, { goruntu, hata 
         await e4bTikla(pencere.getByRole('button', { name: 'İptal et' }), giris);
         await pencere.waitFor({ state: 'hidden' });
         assert.equal(await page.locator(`#ers-editor-${bolum}`).innerText(), onceMetin, 'İptal edilen öneri taslağı değiştirmez.');
+        assert.match(await e4bSureli(tamamlandi.promise, 20000, 'Bekletilen istek iptal edilmedi.'), /ERR_ABORTED/u);
       } finally {
         agGecidi.ilkDonusumuBirak();
       }
-      await e4bSureli(tamamlandi.promise, 20000, 'İptal edilen istek sonuçlanmadı.');
     } finally {
       page.off('requestfailed', bitir);
-      page.off('requestfinished', bitir);
+      page.off('request', izle);
     }
     await e4bSureli(agGecidi.ilkDonusumYanitlandi, 20000, 'Bekletilen dönüşüm yanıtı bırakılmadı.');
     assert.equal(await page.locator(`#ers-editor-${bolum}`).innerText(), onceMetin, 'Geç gelen yanıt uygulanmaz.');
@@ -4595,6 +4641,19 @@ export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
       await panel.getByText('Kapsam: “Ölçümler” çalışma sayfası · A2:B4').waitFor();
     } else await panel.getByText('Bu rapor ek kaynak kullanmadan hazırlandı.').waitFor();
     await goruntu('07-bolum-sekmesi');
+    if (ayar.ozelYapi && page.viewportSize().width === 1366) {
+      await e4bTikla(panel.getByRole('button', { name: 'Bileşenleri düzenle' }), giris);
+      const cekmece = page.locator('.ers-panel[role="dialog"]');
+      const secenekler = cekmece.getByRole('group', { name: 'Bölüm bileşenleri' }).getByRole('button');
+      assert.ok(await secenekler.count() >= 2, 'Dar panelde bölümün bileşenleri seçilebilmeli.');
+      await e4bTikla(secenekler.first(), giris);
+      const kimlik = cekmece.locator('.ers-cp-facts code');
+      const ilk = await kimlik.textContent();
+      await e4bTikla(secenekler.nth(1), giris);
+      assert.notEqual(await kimlik.textContent(), ilk);
+      await goruntu('07-bilesen-secimi');
+      await e4bBolumSekmesi(page, giris);
+    }
     if (ayar.suresiDolmus) {
       advance(61 * 60 * 1000);
       await e4bTikla(panel.getByRole('button', { name: `${e4bDosyalar[0].name} kaynağını incele` }), giris);
@@ -4649,13 +4708,14 @@ export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
       // Öneri beklerken taslak başka pencerede değişir: bayat öneri yeni düzenlemenin üzerine yazılamaz.
       const guncel = await studyo.readStudioDraft({ draftId: taslak.kimlik, deps });
       const belge = JSON.parse(JSON.stringify(guncel.belge));
-      const hedef = belge.bolumler.find((item) => item.bloklar.some((blok) => blok.tur === 'paragraf' && blok.parcalar?.length));
+      const hedef = belge.bolumler.find((item) => item.kimlik === bolum);
       hedef.bloklar.find((blok) => blok.tur === 'paragraf').parcalar = [{ metin: 'Başka pencerede yapılan yeni düzenleme.' }];
       await studyo.saveStudioDraft({ draftId: taslak.kimlik, deps, body: { surum: guncel.surum, belge } });
       await e4bTikla(sentez.getByRole('button', { name: 'Öneriyi uygula' }), giris);
       await page.getByText('Taslak başka bir pencerede değişti').waitFor({ timeout: 20000 });
       const sunucu = await studyo.readStudioDraft({ draftId: taslak.kimlik, deps });
-      assert.match(JSON.stringify(sunucu.belge), /Başka pencerede yapılan yeni düzenleme\./u, 'Yeni düzenleme korunmalı.');
+      assert.equal(sunucu.belge.bolumler.find((item) => item.kimlik === bolum).bloklar.find((blok) => blok.tur === 'paragraf').parcalar[0].metin,
+        'Başka pencerede yapılan yeni düzenleme.', 'Yeniden sentezlenen bölümdeki yeni düzenleme korunmalı.');
       assert.doesNotMatch(JSON.stringify(sunucu.belge), /yöneticinin seçtiği kaynak kapsamı ve yetkili Rota kayıtlarıyla yeniden düzenlendi/u, 'Bayat öneri kaydedilmemeli.');
       await goruntu('09-bayat-oneri');
       return;
@@ -4705,30 +4765,22 @@ export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
     if (!ayar.ozelYapi) assert.deepEqual(guncelBasliklar, basliklar);
     const hedef = await inceleOnaylaIndir(page, cikti, senaryo.ad, guncelBasliklar, { kanitGorseli: ayar.gorsel !== 'duzyazi_agirlikli', kapak: ayar.kapak });
     const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');
-    const { all, attr, child, parseDocxXml } = await import('../test/helpers/docxXml.mjs');
     const paket = readZipEntries(readFileSync(hedef));
     const xml = paket.get('word/document.xml').toString('utf8');
     // Madde dönüşümü: her beklenen madde kendi paragrafında ve madde stilinde olmalı. Numaralandırma doğrudan `w:numPr`
     // ile değil, `BilginListeMaddesi` stilinden devralınır; bu yüzden stil tanımındaki numaralandırma ayrıca denetlenir.
-    const paragrafMetni = (p) => all(p, 'w:t').map((parca) => parca.textContent).join('');
-    const paragrafStili = (p) => attr(child(child(p, 'w:pPr'), 'w:pStyle'));
-    const paragraflar = all(parseDocxXml(xml, 'word/document.xml'), 'w:p');
-    const baslangic = paragraflar.findIndex((p) => paragrafStili(p) === 'Heading1' && paragrafMetni(p) === hedefBaslik);
-    assert.ok(baslangic >= 0, 'Word belgesinde dönüştürülen bölümün başlığı bulunmalı.');
-    const icerik = paragraflar.slice(baslangic + 1);
-    const bitis = icerik.findIndex((p) => ['Heading1', 'BilginEkBasligi'].includes(paragrafStili(p)));
-    const bolumIcerigi = bitis < 0 ? icerik : icerik.slice(0, bitis);
+    const yardimci = await import('../test/helpers/docxXml.mjs');
+    const { all, attr, child, parseDocxXml } = yardimci;
+    const { reportSourceLabel } = await import('../src/domain/ai/report/reportComponentComposition.js');
+    const bilesenMaddeleri = tekrar.kompozisyon.bolumler.find((item) => item.kimlik === bolum).bloklar
+      .filter((item) => item.tur === 'madde_listesi')
+      .flatMap((item) => item.veri.ogeler.map((oge) => oge.metin + ' (Dayanak: ' + reportSourceLabel(oge.kanitlar) + ')'));
+    e4bWordBolumunuDogrula(yardimci, xml, { hedefBaslik, girisMetni, beklenenMaddeler, maddeler, bilesenMaddeleri, sentez: SENTEZ_CUMLESI });
     if (beklenenMaddeler.length) {
-      // Aynı bölümdeki bağımsız bileşen listesi de aynı stili kullanır. Önerinin girişini izleyen diziyi karşılaştır.
-      const girisSirasi = bolumIcerigi.findIndex((p) => paragrafStili(p) === 'BilginGovde' && paragrafMetni(p) === girisMetni);
-      assert.ok(girisSirasi >= 0, 'Önerinin girişi hedef bölümde olmalı.');
-      const liste = bolumIcerigi.slice(girisSirasi + 1, girisSirasi + 1 + beklenenMaddeler.length);
-      assert.deepEqual(liste.map(paragrafMetni), beklenenMaddeler, 'Maddeler hedef bölümde ve aynı sırada olmalı.');
-      assert.ok(liste.every((p) => paragrafStili(p) === 'BilginListeMaddesi'), 'Her madde liste stilinde olmalı.');
       const stiller = parseDocxXml(paket.get('word/styles.xml').toString('utf8'), 'word/styles.xml');
       const maddeStili = all(stiller, 'w:style').find((stil) => attr(stil, 'w:styleId') === 'BilginListeMaddesi');
       assert.ok(child(child(maddeStili, 'w:pPr'), 'w:numPr'), 'Madde stili numaralandırmayı (madde işaretini) taşımalı.');
-    } else assert.ok(bolumIcerigi.some((p) => paragrafMetni(p).includes(SENTEZ_CUMLESI)), 'Word belgesi kabul edilen yeniden sentezi taşımalı.');
+    }
     assert.equal(e4bKapsamDisiVar(xml), false, 'Word belgesi kapsam dışı içerik taşımaz.');
     assert.equal(xml.includes(E4B_KAPSAM_CUMLESI), kaynakli, 'Kapsam notu yalnızca kapsamlı kaynakta yazılır.');
     for (const iz of ['Seçeneklere dön', 'Öneriyi uygula', 'data-ers', 'Bilgin ile düzenle']) assert.equal(xml.includes(iz), false, `Word belgesi arayüz izi taşımamalı: ${iz}`);

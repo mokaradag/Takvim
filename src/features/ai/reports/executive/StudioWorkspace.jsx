@@ -5,7 +5,7 @@ import { useReducedMotion } from '../../../../hooks/useReducedMotion';
 import { useModalFocusTrap } from '../../../../hooks/useModalFocusTrap';
 import { isReportTransformAction, REPORT_REFINEMENT_ACTION_GROUPS, REPORT_REFINEMENT_ACTIONS, REPORT_REFINEMENT_REQUEST_MAX_CHARS, REPORT_REFINEMENT_SELECTION_MAX_CHARS, reportRefinementScopeAllowed, reportRefinementSectionFits, reportTransformFreeChars, reportTransformTarget } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { normalizeUntrustedShortText } from '../../../../domain/ai/report/reportEditorial.js';
-import { hasRichTextBody, RICH_TEXT_MARKS, RICH_TEXT_LIMITS, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
+import { compactRichTextBlocks, hasRichTextBody, RICH_TEXT_MARKS, RICH_TEXT_LIMITS, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 import { reportApprovalNote } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { captionNumberFor, ReportComponents, sectionFreeComponents, studioPartialRefs } from './StudioComponents.jsx';
 import { ComponentPanel, InsertMenu, LayoutPortals, insertionKey, useCompositionEditing } from './StudioComposition.jsx';
@@ -121,7 +121,11 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
   const [editorNotice, setEditorNotice] = useState('');
   const [refine, setRefine] = useState(null);
   // 4I-E4B: bölüm panelinden salt okunur kaynak incelemesi (kapsam değişikliği Yapılandır aşamasındadır).
-  const [inspectingSource, setInspectingSource] = useState(null);
+  const [inspection, setInspectingSource] = useState(null);
+  const inspectingSource = visible && inspection?.oturum === draft.kaynaklar?.oturum ? inspection : null;
+  useEffect(() => {
+    if (inspection && !inspectingSource) setInspectingSource(null);
+  }, [inspection, inspectingSource]);
   const refinementRequest = useRef(null);
   useEffect(() => () => refinementRequest.current?.abort(), []);
   const [outlineOpen, setOutlineOpen] = useState(false);
@@ -327,6 +331,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     onDragEnd: () => views.current.forEach(clearComponentDrop)
   });
   const captions = editing.captions;
+  const activeComponents = [...editing.previews].filter(([, item]) => item.section === active);
   const panelNotice = !focusMode && (!narrow || panelOpen) && panelTab === 'bilesen';
   const panelTabs = editing.enabled ? [['kanit', 'Kanıt'], ['bolum', 'Bölüm'], ['bilesen', 'Bileşen'], ['gecmis', 'Geçmiş']] : [['kanit', 'Kanıt'], ['bolum', 'Bölüm'], ['gecmis', 'Geçmiş']];
   const [inserting, setInserting] = useState(null);
@@ -777,9 +782,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     if (section.bilesenler && refine.scope === 'bolum') {
       layout.bilesenler = layoutAfterNarrativeReplace(section.bilesenler, blocks);
     } else if (section.bilesenler && refine.scope === 'blok') {
-      const { ilk, son } = refine.blocks;
-      const raw = [...section.bloklar.slice(0, ilk), ...proposedBlocks, ...section.bloklar.slice(son + 1)];
-      layout.bilesenler = layoutAfterBlockRangeReplace(section.bilesenler, refine.blocks, proposedBlocks.length, raw);
+      layout.bilesenler = blockProposalLayout(section, refine.blocks, proposedBlocks).layout;
       if (!layout.bilesenler) {
         setRefine((state) => ({ ...state, applyError: 'Öneri, seçimin dışındaki başlığı veya bileşen sırasını koruyamıyor. Seçimi değiştirin.' }));
         return;
@@ -1125,13 +1128,12 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
       {panelTab === 'bolum' && <div role="tabpanel" id="ers-ppanel-bolum" aria-labelledby="ers-ptab-bolum" className="ers-panel-body">
         <StudioSectionPanel draft={draft} doc={doc} sectionId={active} number={sectionNumbers.get(active) ?? ''} edited={isEdited(active)} readOnly={readOnly}
           reviewed={Boolean(isReviewed({ kimlik: active }))} componentsAvailable={editing.enabled}
-          components={[...editing.previews.values()].filter((item) => item.section === active).map((item) => item.component)}
+          components={activeComponents.map(([, item]) => item.component)}
           onResynthesize={() => openRefine(active, { action: 'yeniden_sentezle' })}
           onComponents={() => {
             if (!openComponentPanel()) return;
             if (editing.previews.get(editing.selected)?.section !== active) {
-              const ids = [...editing.previews].filter(([, item]) => item.section === active);
-              editing.setSelected(ids.length === 1 ? ids[0][0] : null);
+              editing.setSelected(activeComponents.length === 1 ? activeComponents[0][0] : null);
             }
             panelRef.current?.querySelector('#ers-ptab-bilesen')?.focus();
           }}
@@ -1149,6 +1151,10 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
       </div>}
       {editing.enabled && (adding || panelTab === 'bilesen') && <div hidden={panelTab !== 'bilesen'} role="tabpanel" id="ers-ppanel-bilesen" aria-labelledby="ers-ptab-bilesen" className="ers-panel-body">
         {editorNotice && panelNotice && <p className="ers-cp-reason" role="status">{editorNotice}</p>}
+        {narrow && !adding && activeComponents.length > 0 && <div className="ers-chips" role="group" aria-label="Bölüm bileşenleri">
+          {activeComponents.map(([id], index) => <button key={id} type="button" className="ers-chip"
+            aria-pressed={editing.selected === id} onClick={() => editing.edit(id)}>{index + 1}. {editing.describe(id)}</button>)}
+        </div>}
         <ComponentPanel key={adding?.operation ?? 'secim'} editing={editing} sections={doc.bolumler.map((section) => ({ kimlik: section.kimlik, baslik: sectionMeta.get(section.kimlik)?.baslik ?? section.kimlik }))}
           adding={adding} onAddingDone={finishInsert} evidenceById={evidenceById} />
       </div>}
@@ -1161,7 +1167,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
       onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)} onEvidence={showIssueEvidence} controlRef={issueCardRef} idPrefix="ers-issue-card-duzenle" />}
     {visible && refine && !readOnly && <RefineDialog refine={refine} setRefine={setRefine} draft={draft} doc={doc} stale={refineStale}
       onRequest={requestRefine} onAccept={acceptRefine} onClose={closeRefine} />}
-    {visible && inspectingSource && inspectingSource.oturum === draft.kaynaklar?.oturum && <StudioSourceInspector sessionId={draft.kaynaklar.oturum} documentId={inspectingSource.kimlik}
+    {inspectingSource && <StudioSourceInspector sessionId={draft.kaynaklar.oturum} documentId={inspectingSource.kimlik}
       documentName={inspectingSource.ad} editable={false} onSession={onInspectedSession}
       onFailure={(result, missing) => missing ? onInspectedSession?.(null) : onSourceFailure?.(result)} onClose={() => setInspectingSource(null)} />}
   </div>;
@@ -1454,6 +1460,30 @@ function blockScopeLabel(range) {
   return lists === visible.length ? (range.secili ? 'Seçili liste' : 'İmlecin bulunduğu liste') : `Seçili ${visible.length} blok`;
 }
 
+function blockProposalLayout(section, range, proposed) {
+  const raw = [...section.bloklar.slice(0, range.ilk), ...proposed, ...section.bloklar.slice(range.son + 1)];
+  return { raw, layout: layoutAfterBlockRangeReplace(section.bilesenler, range, proposed.length, raw) };
+}
+
+function proposalMovesComponents(section, range, proposal) {
+  if (!proposal || !section.bilesenler?.length) return false;
+  const proposed = proposal.map(({ tur, metin }) => ({ tur, parcalar: [{ metin }] }));
+  const { raw, layout } = range ? blockProposalLayout(section, range, proposed)
+    : { raw: proposed, layout: layoutAfterNarrativeReplace(section.bilesenler, proposed) };
+  const blocks = compactRichTextBlocks(raw);
+  if (!layout || richTextSectionKey({ ...section, bloklar: blocks }) === richTextSectionKey(section)) return false;
+  // Blok sayısı değişse de aynı metnin aynı tarafında kalan bileşen taşınmış sayılmaz.
+  return layout.some(({ konum }, i) => {
+    const before = section.bilesenler[i].konum;
+    if (!range) return before !== konum && (before !== section.bloklar.length || konum !== blocks.length);
+    return section.bloklar.some((block, index) => {
+      if (index >= range.ilk && index <= range.son) return false;
+      const after = blocks.indexOf(block);
+      return after >= 0 && (index < before) !== (after < konum);
+    });
+  });
+}
+
 function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccept, onClose }) {
   const containerRef = useRef(null);
   const firstRef = useRef(null);
@@ -1472,8 +1502,7 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
   const targetBlocks = refine.scope === 'blok' ? refine.blocks.bloklar : section.bloklar;
   const transform = isReportTransformAction(refine.action);
   const proposalBlocks = refine.proposal?.oneri.bloklar ?? null;
-  const movesComponents = refine.action === 'yeniden_sentezle' && proposalBlocks && section.bilesenler?.length > 0
-    && layoutAfterNarrativeReplace(section.bilesenler, proposalBlocks).some((entry, i) => entry.konum !== section.bilesenler[i].konum);
+  const movesComponents = !stale && proposalMovesComponents(section, refine.scope === 'blok' ? refine.blocks : null, proposalBlocks);
   const before = refine.scope === 'secim' ? refine.selection?.text ?? ''
     : refine.scope === 'blok' ? blocksDiffText(refine.blocks?.bloklar ?? [])
       : proposalBlocks || transform ? blocksDiffText(section.bloklar) : sectionText;
