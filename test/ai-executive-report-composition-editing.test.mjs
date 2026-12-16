@@ -9,8 +9,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readDocxStringProperties } from './helpers/docxXml.mjs';
 import { readZipEntries } from './helpers/docxPackage.mjs';
-import { withStudioStack } from './helpers/executiveStudioHarness.mjs';
-import { componentGateway } from './helpers/reportComponentScenario.mjs';
+import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
+import { componentGateway, evidenceOf } from './helpers/reportComponentScenario.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
 registerServerOnlyShim();
@@ -40,7 +40,11 @@ test('düzen sözleşmesi kapalıdır: kimlik bölüme ait, konum aralıkta, lis
   rejects([entry('faaliyetler:paragraf.1', 0)]);
   rejects([entry('faaliyetler:grafik.01', 0)]);
   rejects([{ ...entry('faaliyetler:grafik.1', 0), veri: {} }]);
-  rejects([{ ...entry('faaliyetler:grafik.1', 0), cizim: 'pasta' }]);
+  rejects([{ ...entry('faaliyetler:grafik.1', 0), cizim: 'radar' }]);
+  rejects([{ ...entry('faaliyetler:grafik.1', 0), boyut: 'dev' }]);
+  rejects([{ ...entry('faaliyetler:tablo.1', 0), boyut: 'kompakt' }]);
+  assert.deepEqual(richText.validateRichTextLayout([{ ...entry('faaliyetler:grafik.1', 0), cizim: 'pasta', boyut: 'kompakt' }], 'faaliyetler', blocks)
+    .map((value) => [value.cizim, value.boyut]), [['pasta', 'kompakt']]);
   rejects([{ ...entry('faaliyetler:vurgu_kutusu.1', 0, { tur: 'yonetici', nitelik: 'bilgi', metin: 'x'.repeat(601) }) }]);
   rejects([entry('faaliyetler:alt_baslik.1', 0, { tur: 'olcu', olculer: ['E1'] })]);
   rejects([entry('faaliyetler:grafik.1', 0, { tur: 'olcu', olculer: ['E1', 'E1'] })]);
@@ -94,11 +98,15 @@ test('tablo↔grafik dönüşümü değeri ve eksik değeri korur; kanıt kaybı
   table.veri.sutunlar.push({ kimlik: 'acik', baslik: 'Açık', tur: 'olcu', birim: 'adet' });
   table.veri.satirlar[0].hucreler.push({ tur: 'bos' });
   table.veri.satirlar[1].hucreler.push(cell(2, 'E2'));
-  composition.validateReportComponent({ ...table, sira: 1, icerik: 'bilesen', kaynaklar: ['E1', 'E2'] },
+  // İki bilinen değer grafik için azdır (son kabul kapısı): dönüşüm kapalıdır ve nedeni yöneticiye söylenir.
+  assert.throws(() => editing.convertComponentData(table, 'grafik', { cizim: 'cubuk' }),
+    (error) => error instanceof editing.ReportLayoutError && /en az üç değer/u.test(error.reason));
+  table.veri.satirlar.push({ hucreler: [{ tur: 'metin', metin: 'PRJ-C' }, cell(5, 'E3'), cell(1, 'E3')], kanitlar: ['E3'] });
+  composition.validateReportComponent({ ...table, sira: 1, icerik: 'bilesen', kaynaklar: ['E1', 'E2', 'E3'] },
     { bolum: { kimlik: 'faaliyetler' }, koken: 'sunucu', generated: true, deriveRefs: true });
   const chart = editing.convertComponentData(table, 'grafik', { cizim: 'cubuk' });
   assert.equal(chart.cizim, 'cubuk');
-  assert.deepEqual(chart.seriler[0].noktalar.map((point) => point.olcu.tur === 'deger' ? point.olcu.deger : null), [3, null], 'eksik değer sıfıra dönmez');
+  assert.deepEqual(chart.seriler[0].noktalar.map((point) => point.olcu.tur === 'deger' ? point.olcu.deger : null), [3, null, 5], 'eksik değer sıfıra dönmez');
   assert.deepEqual(editing.convertComponentData({ tur: 'grafik', veri: chart }, 'tablo').satirlar[1].kanitlar, ['E2']);
   assert.throws(() => editing.convertComponentData({ tur: 'grafik', veri: { ...chart, seriler: chart.seriler.slice(0, 1) } }, 'tablo'), editing.ReportLayoutError, 'değersiz kategori tabloda dayanaksız kalır');
   assert.throws(() => editing.convertComponentData(table, 'grafik', { cizim: 'cizgi' }), editing.ReportLayoutError);
@@ -112,9 +120,13 @@ test('tablo↔grafik dönüşümü değeri ve eksik değeri korur; kanıt kaybı
 
 test('ölçülerden kurulan bileşen yalnızca dolu ve aynı birimli değerleri kullanır; kimlik yeniden verilmez', () => {
   const measures = [{ kimlik: 'E1', etiket: 'Açık görev', olcu: cell(4, 'E1') }, { kimlik: 'E2', etiket: 'Geciken görev', olcu: cell(1, 'E2') }];
-  const chart = editing.buildMeasureComponentData('grafik', measures, { baslik: 'Açık iş görünümü' });
-  assert.deepEqual(chart.seriler[0].noktalar.map((point) => point.olcu.deger), [4, 1]);
+  // İki ölçü grafik için azdır; aynı ölçüler kart olarak kurulur.
+  assert.throws(() => editing.buildMeasureComponentData('grafik', measures, { baslik: 'Açık iş görünümü' }),
+    (error) => error instanceof editing.ReportLayoutError && /en az üç değer/u.test(error.reason));
   assert.equal(editing.buildMeasureComponentData('gosterge_karti', measures).kartlar.length, 2);
+  measures.push({ kimlik: 'E4', etiket: 'Yaklaşan termin', olcu: cell(2, 'E4') });
+  const chart = editing.buildMeasureComponentData('grafik', measures, { baslik: 'Açık iş görünümü' });
+  assert.deepEqual(chart.seriler[0].noktalar.map((point) => point.olcu.deger), [4, 1, 2]);
   assert.throws(() => editing.buildMeasureComponentData('gosterge_karti', [...measures, { etiket: 'Pay', olcu: cell(25, 'E3', 'yuzde') }]), /aynı birimde/u);
   assert.throws(() => editing.buildMeasureComponentData('grafik', [...measures, { kimlik: 'E3', etiket: 'Pay', olcu: cell(25, 'E3', 'yuzde') }]), editing.ReportLayoutError);
   assert.throws(() => editing.materializeLayoutEntry(entry('faaliyetler:tablo.3', 0, { tur: 'olcu', olculer: ['E9'] }), { draftComponents: new Map(), measures: new Map() }), editing.ReportLayoutError);
@@ -218,7 +230,10 @@ test('yönetici düzeni: araya yerleştirme, dönüştürme, yeni kimlik, yönet
     const retired = await save(deps, reopened, withLayout(reopened, 'faaliyetler', layout.slice(1)));
     assert.ok(!freeOf(retired, 'faaliyetler').some((item) => item.kimlik === chartId));
     assert.ok(retired.kimlikler.includes(chartId));
-    const reuse = layout.map((value) => (value.kimlik === chartId ? { ...value, kaynak: { tur: 'olcu', olculer: [view.duzen.olcuKatalogu.find((measure) => measure.olcu.tur === 'deger').kimlik] } } : value));
+    // Üç proje ölçüsü grafik için yeterlidir; tek ret nedeni kimliğin yeniden kullanılmasıdır.
+    const projectMeasures = view.duzen.olcuKatalogu.filter((measure) => measure.olcu.tur === 'deger' && measure.olcu.kapsam?.tur === 'proje').slice(0, 3);
+    assert.equal(projectMeasures.length, 3);
+    const reuse = layout.map((value) => (value.kimlik === chartId ? { ...value, kaynak: { tur: 'olcu', olculer: projectMeasures.map((measure) => measure.kimlik) } } : value));
     await rejectsCode(save(deps, retired, withLayout(reopened, 'faaliyetler', reuse)), 'STUDIO_EDIT_LAYOUT_ID');
     const restored = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: retired.surum, geriYukle: saved.surum } });
     // Liste içine konum ve izin dışı tür reddedilir; taslak değişmez.
@@ -262,12 +277,12 @@ test('bölümler arası taşıma yeni kimlik alır; düzen ancak bileşenli tasl
   const gateway = componentGateway();
   await withStudioStack({ gateway }, async ({ deps }) => {
     const view = await generate(deps, config());
-    const source = freeOf(view, 'oncelikler').find((block) => block.tur === 'grafik');
+    const source = freeOf(view, 'one_cikan_gelismeler').find((block) => block.tur === 'grafik');
     const target = view.belge.bolumler.find((value) => value.kimlik === 'faaliyetler');
     const movedId = editing.nextLayoutId('faaliyetler', 'grafik', view.duzen.kimlikler);
     const belge = structuredClone(view.belge);
     for (const value of belge.bolumler) {
-      if (value.kimlik === 'oncelikler') value.bilesenler = freeOf(view, 'oncelikler').filter((block) => block.kimlik !== source.kimlik)
+      if (value.kimlik === 'one_cikan_gelismeler') value.bilesenler = freeOf(view, 'one_cikan_gelismeler').filter((block) => block.kimlik !== source.kimlik)
         .map((block) => ({ kimlik: block.kimlik, konum: value.bloklar.length, kaynak: { tur: 'taslak', bilesen: block.kimlik } }));
       if (value.kimlik === 'faaliyetler') value.bilesenler = [
         ...freeOf(view, 'faaliyetler').map((block) => ({ kimlik: block.kimlik, konum: target.bloklar.length, kaynak: { tur: 'taslak', bilesen: block.kimlik } })),
@@ -275,11 +290,11 @@ test('bölümler arası taşıma yeni kimlik alır; düzen ancak bileşenli tasl
       ];
     }
     const duplicate = structuredClone(belge);
-    delete duplicate.bolumler.find((item) => item.kimlik === 'oncelikler').bilesenler;
+    delete duplicate.bolumler.find((item) => item.kimlik === 'one_cikan_gelismeler').bilesenler;
     await rejectsCode(save(deps, view, duplicate), 'RICH_TEXT_LAYOUT');
     const saved = await save(deps, view, belge);
     assert.ok(freeOf(saved, 'faaliyetler').some((block) => block.kimlik === movedId));
-    assert.ok(!freeOf(saved, 'oncelikler').some((block) => block.kimlik === source.kimlik));
+    assert.ok(!freeOf(saved, 'one_cikan_gelismeler').some((block) => block.kimlik === source.kimlik));
     // Aynı kimlikle taşımak (bölüm değişse de kimliği korumak) reddedilir: kimlik bölüme aittir.
     const sameId = structuredClone(belge);
     sameId.bolumler.find((value) => value.kimlik === 'faaliyetler').bilesenler.at(-1).kimlik = source.kimlik;
@@ -446,8 +461,11 @@ test('katalog sınırı, on iki ölçü, karma dönem ve kapsam, eksik kart ve b
   assert.equal(options().find(({ tur }) => tur === 'gosterge_karti').uygun, false);
   assert.equal(options().find(({ tur }) => tur === 'tablo').uygun, true);
   const cards = { tur: 'gosterge_karti', veri: { kartlar: [{ etiket: 'A', olcu: { tur: 'bos' } }, { etiket: 'B', olcu: cell(0, 'E1') }] } };
+  // Tek bilinen değer grafik için azdır; üç bilinen değerle eksik kart sıfıra dönmeden grafiğe taşınır.
+  assert.throws(() => editing.convertComponentData(cards, 'grafik'), (error) => error instanceof editing.ReportLayoutError && /en az üç değer/u.test(error.reason));
+  cards.veri.kartlar.push({ etiket: 'C', olcu: cell(2, 'E3') }, { etiket: 'D', olcu: cell(3, 'E4') });
   const converted = editing.convertComponentData(cards, 'grafik');
-  assert.deepEqual(converted.seriler[0].noktalar.map((p) => p.olcu), [{ tur: 'bos' }, cell(0, 'E1')]);
+  assert.deepEqual(converted.seriler[0].noktalar.map((p) => p.olcu), [{ tur: 'bos' }, cell(0, 'E1'), cell(2, 'E3'), cell(3, 'E4')]);
   assert.throws(() => editing.convertComponentData(cards, 'tablo'), editing.ReportLayoutError);
   const note = composition.reportComponentSourceNote(table, new Set(), null, null, { baslik: 'Not', kaynak: { tur: 'olcu' } });
   assert.doesNotMatch(note, /Bilgin/u);
@@ -531,15 +549,15 @@ test('başlık geri eklenirken ve taşınırken boşta kalan veya bitişik başl
 });
 
 test('kart dönüşümünde ölçü adı, dönem, proje ve dayanak korunur, sığmayan grafik reddedilir', () => {
-  const points = ['P01', 'P02'].map((etiket, i) => ({ etiket, olcu: { ...cell(i, 'E' + (i + 1)), kapsam: { tur: 'proje', kimlik: etiket } } }));
+  const points = ['P01', 'P02', 'P03'].map((etiket, i) => ({ etiket, olcu: { ...cell(i, 'E' + (i + 1)), kapsam: { tur: 'proje', kimlik: etiket } } }));
   const chart = { tur: 'grafik', veri: { seriler: [{ ad: 'Geciken', noktalar: points }], cizim: 'cubuk', birim: 'adet' } };
   const table = { tur: 'tablo', veri: editing.convertComponentData(chart, 'tablo') };
   const titled = { ...table, veri: { ...table.veri, baslik: 'Görevler' } };
   assert.deepEqual(editing.convertComponentData(titled, 'gosterge_karti').kartlar.map((c) => c.etiket),
-    ['Görevler · Geciken · P01', 'Görevler · Geciken · P02']);
+    ['Görevler · Geciken · P01', 'Görevler · Geciken · P02', 'Görevler · Geciken · P03']);
   for (const component of [chart, table]) {
     const cards = editing.convertComponentData(component, 'gosterge_karti');
-    assert.deepEqual(cards.kartlar.map((c) => c.etiket), ['Geciken · P01', 'Geciken · P02']);
+    assert.deepEqual(cards.kartlar.map((c) => c.etiket), ['Geciken · P01', 'Geciken · P02', 'Geciken · P03']);
     for (const card of cards.kartlar) card.etiket = 'Geciken';
     const source = { tur: 'gosterge_karti', veri: cards };
     const rows = editing.convertComponentData(source, 'tablo').satirlar;
@@ -570,7 +588,13 @@ test('katalog tek projeli ekip toplamını, kısmi sayımı, önceki dönemi ve 
   assert.deepEqual(catalog[2].olcu, { tur: 'bos' });
   assert.match(catalog[2].etiket, /önceki dönem · P01/u);
   assert.notEqual(editing.buildMeasureComponentData('tablo', catalog.slice(0, 2)).sutunlar[1].baslik, 'Değer');
-  assert.notEqual(editing.buildMeasureComponentData('grafik', catalog.slice(0, 1)).seriler[0].ad, 'Değer');
+  // Tek ölçü grafik için azdır; seri adı üç ölçülü grafikte de proje adıyla çakışmaz.
+  assert.throws(() => editing.buildMeasureComponentData('grafik', catalog.slice(0, 1)), (error) => /en az üç değer/u.test(error.reason));
+  const wide = editing.reportMeasureCatalog({ istek: { donem }, kanitlar: [
+    { tur: 'gorev', id: 'E3', proje: 'P01', proje_adi: 'Değer' },
+    ...['P01', 'P02', 'P03'].map((code, i) => ({ ...item, id: 'E' + (i + 5), kapsam: [code], deger: i + 1 }))
+  ] });
+  assert.notEqual(editing.buildMeasureComponentData('grafik', wide).seriler[0].ad, 'Değer');
 });
 
 test('isteğe bağlı bölümün kaldırılması ve özgün bileşenlerin geri eklenmesi kayıtta korunur', async () => {
@@ -605,20 +629,22 @@ test('katalog dönem ve kapsamı birlikte doğrular, özel aralık ve proje ekse
   const pkg = { istek: { donem, karsilastirma: 'ozel_donem', karsilastirma_donemi: prior }, kanitlar: [
     { ...item, id: 'E1' }, { ...item, id: 'E2', donem: prior }, { ...item, id: 'E3', kapsam: ['P2'] },
     { ...item, id: 'E4', olcu: 'acik', ekip: 'Saha', kapsam: ['P1', 'P2'] },
-    { tur: 'gorev', id: 'E5', proje: 'P1', proje_adi: 'Değer' }
+    { tur: 'gorev', id: 'E5', proje: 'P1', proje_adi: 'Değer' },
+    { ...item, id: 'E6', kapsam: ['P3'] }
   ] };
   const catalog = editing.reportMeasureCatalog(pkg);
-  const [current, previous, other, open] = catalog;
+  const [current, previous, other, open, third] = catalog;
   const chart = (...entries) => editing.buildMeasureComponentData('grafik', entries);
   assert.match(previous.etiket, /özel dönem/u);
-  assert.equal(chart(current, previous).seriler[0].noktalar[1].etiket, previous.etiket);
+  // İki dönemin karşılaştırması grafik değil, önceki dönemli karttır; az veri kuralı ölçü katalogunda da geçerlidir.
+  assert.throws(() => chart(current, previous), /en az üç değer/u);
   assert.equal(editing.buildMeasureComponentData('tablo', [previous]).satirlar[0].hucreler[0].metin, previous.etiket);
-  assert.equal(chart(current, other).seriler[0].noktalar.length, 2);
+  assert.equal(chart(current, other, third).seriler[0].noktalar.length, 3);
   assert.throws(() => chart(open, previous), /dönem ve kapsam/u);
   const measures = new Map(catalog.map((value) => [value.kimlik, value]));
   assert.throws(() => editing.materializeLayoutEntry(entry('riskler:grafik.1', 1, { tur: 'olcu', olculer: ['E4', 'E2'] }), { measures }), /dönem ve kapsam/u);
-  const cards = { kimlik: 'riskler:gosterge_karti.1', tur: 'gosterge_karti', sahip: 'sunucu', kaynaklar: ['E4'],
-    veri: { kartlar: [{ etiket: 'Açık', olcu: open.olcu }] } };
+  const cards = { kimlik: 'riskler:gosterge_karti.1', tur: 'gosterge_karti', sahip: 'sunucu', kaynaklar: ['E4', 'E1', 'E3'],
+    veri: { kartlar: [{ etiket: 'Açık', olcu: open.olcu }, { etiket: 'İlk proje', olcu: current.olcu }, { etiket: 'İkinci proje', olcu: other.olcu }] } };
   const check = composition.conversionEvidenceCheck(pkg);
   const options = editing.componentConversionOptions(cards, check, current.eksen);
   for (const tur of ['tablo', 'grafik']) {
@@ -656,11 +682,11 @@ test('açık bırakma sınırında başlık yer bulamazsa başka paragrafa taş�
 
 test('uzun proje kodu, kısmi satır ve özgün başlık dönüşümde kaybolmaz', () => {
   const donem = { baslangic: '2026-11-02', bitis: '2026-11-08' };
-  const codes = ['A', 'B'].map((end) => 'PROJE-'.repeat(8) + end);
+  const codes = ['A', 'B', 'C'].map((end) => 'PROJE-'.repeat(8) + end);
   const catalog = editing.reportMeasureCatalog({ istek: { donem }, kanitlar: codes.map((code, i) => ({
     tur: 'olcu', id: 'E' + (i + 1), olcu: 'tamamlanan', kapsam: [code], donem, deger: i, tamlik: i ? 'complete' : 'partial'
   })) });
-  const kaynak = { tur: 'olcu', olculer: ['E1', 'E2'] };
+  const kaynak = { tur: 'olcu', olculer: ['E1', 'E2', 'E3'] };
   for (const tur of ['tablo', 'grafik']) {
     const veri = editing.buildMeasureComponentData(tur, catalog);
     const note = composition.reportComponentSourceNote({ tur, veri, kaynaklar: kaynak.olculer }, new Set(['E1']), null, null, { kaynak });
@@ -676,9 +702,12 @@ test('uzun proje kodu, kısmi satır ve özgün başlık dönüşümde kaybolmaz
 
 test('kartın üretilen dönem etiketi başka projeyle çakışınca dayanakla ayrılır', () => {
   const donem = { baslangic: '2026-11-02', bitis: '2026-11-08' };
-  const pkg = { istek: { donem }, kanitlar: [{ id: 'E1', tur: 'olcu', olcu: 'tamamlanan', kapsam: ['P1'], tamlik: 'complete', deger: 3, donem }] };
-  const olcu = editing.reportMeasureCatalog(pkg)[0].olcu;
-  const cards = { kimlik: 'riskler:gosterge_karti.1', tur: 'gosterge_karti', sahip: 'sunucu', kaynaklar: ['E1'], veri: { kartlar: [{ etiket: 'Sayı', olcu }] } };
+  const pkg = { istek: { donem }, kanitlar: ['P1', 'P3', 'P4'].map((code, i) => ({ id: 'E' + (i ? i + 2 : 1), tur: 'olcu', olcu: 'tamamlanan', kapsam: [code], tamlik: 'complete', deger: 3 + i, donem })) };
+  const measures = editing.reportMeasureCatalog(pkg).map((value) => value.olcu);
+  const olcu = measures[0];
+  // Grafiğe dönüşüm üç değer ister; çakışma ilk kartın üretilen etiketindedir.
+  const cards = { kimlik: 'riskler:gosterge_karti.1', tur: 'gosterge_karti', sahip: 'sunucu', kaynaklar: ['E1', 'E3', 'E4'],
+    veri: { kartlar: measures.map((value) => ({ etiket: 'Sayı', olcu: value })) } };
   const collision = 'Sayı · ' + composition.reportMeasureNote(olcu);
   pkg.kanitlar.push({ tur: 'gorev', id: 'E2', proje: 'P2', proje_adi: collision });
   const check = composition.conversionEvidenceCheck(pkg);
@@ -693,38 +722,53 @@ test('kartın üretilen dönem etiketi başka projeyle çakışınca dayanakla a
 });
 
 test('önceki grafik kalkınca numarası değişen bölümün incelemesi düşer, ilgisiz inceleme kalır', async () => {
-  await withStudioStack({ gateway: componentGateway() }, async ({ deps }) => {
+  // İki ardışık şekil: biri dönem hareketini, öteki tamamlanma kaydını gösterir; ikisi de kartları ve birbirini yinelemez.
+  const gateway = studioGateway((request) => {
+    const response = JSON.parse(writerResponseFor(request.messages));
+    const { kanitlar } = evidenceOf(request.messages);
+    const measure = (name) => ({ tur: 'gonderge', gonderge: kanitlar.find((item) => item.olcu === name && item.kapsam.length > 1).id });
+    const chart = (baslik, points) => ({ tur: 'grafik', veri: { baslik, cizim: 'cubuk', birim: 'adet',
+      seriler: [{ ad: 'Görev', noktalar: points.map(([etiket, name]) => ({ etiket, olcu: measure(name) })) }] } });
+    response.bolumler.find((section) => section.kimlik === 'one_cikan_gelismeler').bilesenler = [
+      chart('Dönem hareketi', [['Hareket gören', 'hareket'], ['Tamamlanan', 'tamamlanan'], ['Açık', 'acik']])];
+    response.bolumler.find((section) => section.kimlik === 'faaliyetler').bilesenler = [
+      chart('Tamamlanma kaydı', [['Tarihsiz tamamlanan', 'history.undatedDone'], ['Tamamlanan', 'tamamlanan'], ['Yaklaşan', 'yaklasan_7_gun']])];
+    return { text: JSON.stringify(response) };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
     const view = await generate(deps, config());
+    // Önce gelen bölümdeki grafik kalkınca sonraki bölümün şekil numarası değişir; o bölümün incelemesi düşer.
     const review = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: {
-      surum: view.surum, incelemeSurumu: view.incelemeSurumu, inceleme: ['oncelikler', 'yonetici_degerlendirmesi'].map((bolum) => ({ bolum, incelendi: true }))
+      surum: view.surum, incelemeSurumu: view.incelemeSurumu, inceleme: ['faaliyetler', 'yonetici_degerlendirmesi'].map((bolum) => ({ bolum, incelendi: true }))
     } });
-    const original = freeOf(view, 'faaliyetler');
-    const layout = editing.defaultLayoutEntries(original, view.belge.bolumler.find((s) => s.kimlik === 'faaliyetler').bloklar.length);
+    const original = freeOf(view, 'one_cikan_gelismeler');
+    const layout = editing.defaultLayoutEntries(original, view.belge.bolumler.find((s) => s.kimlik === 'one_cikan_gelismeler').bloklar.length);
     const id = original.find((item) => item.tur === 'grafik').kimlik;
+    assert.ok(freeOf(view, 'faaliyetler').some((item) => item.tur === 'grafik'), 'sonraki bölümde numaralı şekil var');
     const renamed = layout.map((entry) => entry.kimlik === id ? { ...entry, baslik: 'İşler' } : entry);
-    const titled = await save(deps, review, withLayout(view, 'faaliyetler', renamed));
+    const titled = await save(deps, review, withLayout(view, 'one_cikan_gelismeler', renamed));
     const reviewed = (status, key) => status.bolumler.find((s) => s.kimlik === key).incelendi;
-    assert.ok(reviewed(titled, 'oncelikler'));
-    const removed = await save(deps, titled, withLayout(view, 'faaliyetler', layout.filter((entry) => entry.kimlik !== id)));
-    assert.ok(!reviewed(removed, 'oncelikler'));
+    assert.ok(reviewed(titled, 'faaliyetler'));
+    const removed = await save(deps, titled, withLayout(view, 'one_cikan_gelismeler', layout.filter((entry) => entry.kimlik !== id)));
+    assert.ok(!reviewed(removed, 'faaliyetler'));
     assert.ok(reviewed(removed, 'yonetici_degerlendirmesi'));
   });
 });
 
 test('kart dönüşümünde kategori, başlık ve ölçü ayrı kalır, kısmi değer kendi etiketiyle belirtilir', () => {
-  const noktalar = ['Durum', 'Sayı'].map((etiket, i) => ({ etiket, olcu: cell(i, 'E' + (i + 1)) }));
+  const noktalar = ['Durum', 'Sayı', 'Toplam'].map((etiket, i) => ({ etiket, olcu: cell(i, 'E' + (i + 1)) }));
   const chart = { tur: 'grafik', veri: { baslik: 'Durum', seriler: [{ ad: 'Sayı', noktalar }], cizim: 'cubuk', birim: 'adet' } };
   const table = { tur: 'tablo', veri: editing.convertComponentData(chart, 'tablo') };
   for (const source of [chart, table]) {
     const cards = editing.convertComponentData(source, 'gosterge_karti');
-    assert.deepEqual(cards.kartlar.map((card) => card.etiket), ['Durum · Sayı · Durum', 'Durum · Sayı · Sayı']);
+    assert.deepEqual(cards.kartlar.map((card) => card.etiket), ['Durum · Sayı · Durum', 'Durum · Sayı · Sayı', 'Durum · Sayı · Toplam']);
   }
   const kaynak = { tur: 'taslak', bilesen: 'riskler:gosterge_karti.1' };
   const cards = { tur: 'gosterge_karti', veri: { kartlar: noktalar } };
   for (const tur of ['tablo', 'grafik']) {
     const veri = editing.convertComponentData(cards, tur);
     if (tur === 'grafik') veri.seriler[0].noktalar.unshift({ etiket: 'Yok', olcu: { tur: 'bos' } });
-    const note = composition.reportComponentSourceNote({ tur, veri, kaynaklar: ['E1', 'E2'] }, new Set(['E1']), null, null, { kaynak });
+    const note = composition.reportComponentSourceNote({ tur, veri, kaynaklar: ['E1', 'E2', 'E3'] }, new Set(['E2']), null, null, { kaynak });
     const labels = tur === 'tablo' ? veri.satirlar.map((row) => row.hucreler[0].metin) : veri.seriler[0].noktalar.map((point) => point.etiket);
     assert.ok(note.includes(labels.at(-2)));
     assert.ok(!note.includes(labels.at(-1)));

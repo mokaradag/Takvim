@@ -12,6 +12,7 @@ import {
   REPORT_NAMED_TEAM_PREFIX,
   REPORT_EVIDENCE_SCHEMA,
   REPORT_REQUEST_LIMITS,
+  REPORT_SNAPSHOT_BREAKDOWN_MAX_PROJECTS,
   REPORT_TEAM_SCOPE_ALIASES,
   ReportRequestError,
   validateExecutiveReportRequest
@@ -614,6 +615,8 @@ function finalizeBoundedPackage({
   riskFloorCount = 0,
   coreMetrics,
   secondaryMetrics,
+  trailingMetrics = [],
+  breakdownMetrics = [],
   activitySummaryItem,
   taskCandidates,
   noteCandidates,
@@ -645,7 +648,11 @@ function finalizeBoundedPackage({
     ...coreMetrics,
     ...(activitySummaryItem ? [activitySummaryItem] : [])
   ];
-  if (fixed.length > maxItems) {
+  // Son kabul kapısı: parça–bütün gösterimleri için eklenen anlık ölçüler mevcut kanıt kimliklerini kaydırmamak için
+  // paketin sonunda yer alır. `trailingMetrics` çekirdektir ve düşürülmez; proje kırılımları (`breakdownMetrics`) en
+  // düşük önceliktedir: başka hiçbir kanıtı dışarıda bırakmadan sığıyorsa bütünüyle eklenir, sığmıyorsa hiç eklenmez.
+  // Kırılım kayıt değil sunucu toplamı olduğundan eklenmemesi dışarıda kalan kanıt sayılmaz.
+  if (fixed.length + trailingMetrics.length > maxItems) {
     throw new ToolError(TOOL_ERROR_CODES.LIMIT_EXCEEDED, {
       message: 'Yapılandırılan kanıt sayısı sınırı zorunlu çekirdek ölçüleri barındırmaya yetmiyor.'
     });
@@ -673,11 +680,11 @@ function finalizeBoundedPackage({
   // Paket kurulumundan önce görev seçim sınırıyla dışarıda bırakılan görevler çift sayılmadan toplama eklenir.
   const preAssemblyOmittedTasks = Math.max(0, totalEligibleTasks - taskCandidates.length);
 
-  const initialAllowedDroppable = Math.max(0, maxItems - fixed.length);
+  const initialAllowedDroppable = Math.max(0, maxItems - fixed.length - trailingMetrics.length);
   const retainedDroppable = droppable.slice(0, initialAllowedDroppable);
   const droppedByItemCap = Math.max(0, droppable.length - retainedDroppable.length);
 
-  const assemble = (activeDroppable, omittedBudgetCount) => {
+  const assemble = (activeDroppable, omittedBudgetCount, withBreakdowns = false) => {
     // Pakette kalan öğeleri tür düzenine yerleştir: ikincil ölçüler → görevler → kronolojik notlar.
     const retainedSecondary = activeDroppable.filter((item) => item.tur === 'olcu');
     const retainedTasks = activeDroppable.filter((item) => item.tur === 'gorev');
@@ -694,7 +701,7 @@ function finalizeBoundedPackage({
       });
 
     const retainedNoteTaskIds = new Set(retainedNotes.map((n) => n._taskId).filter(Boolean));
-    const rawItems = [...fixed, ...retainedSecondary, ...retainedTasks, ...retainedNotes];
+    const rawItems = [...fixed, ...retainedSecondary, ...retainedTasks, ...retainedNotes, ...trailingMetrics, ...(withBreakdowns ? breakdownMetrics : [])];
     const taskEvidenceIdByTaskId = new Map();
     const metricIdByKey = new Map();
     const internalNotes = [];
@@ -833,12 +840,14 @@ function finalizeBoundedPackage({
     return { pkg, serializedLength: serialized.length };
   };
 
-  const buildForPrefix = (keepCount) => assemble(
+  const buildForPrefix = (keepCount, withBreakdowns = false) => assemble(
     retainedDroppable.slice(0, keepCount),
-    droppedByItemCap + (retainedDroppable.length - keepCount)
+    droppedByItemCap + (retainedDroppable.length - keepCount),
+    withBreakdowns
   );
 
-  let built = buildForPrefix(retainedDroppable.length);
+  let kept = retainedDroppable.length;
+  let built = buildForPrefix(kept);
 
   // Serileştirilmiş boyut karakter sınırını aşıyorsa sığan EN UZUN öncelikli öneki ikili aramayla bul.
   if (built.serializedLength > maxChars) {
@@ -862,6 +871,12 @@ function finalizeBoundedPackage({
       }
     }
     built = best;
+    kept = low;
+  }
+
+  if (breakdownMetrics.length) {
+    const extended = buildForPrefix(kept, true);
+    if (extended.pkg.kanitlar.length <= maxItems && extended.serializedLength <= maxChars) built = extended;
   }
 
   if (built.pkg.kanitlar.length > maxItems || built.serializedLength > maxChars) {
@@ -891,6 +906,7 @@ export async function buildExecutiveReportEvidence({
   signal = null,
   limits = REPORT_EVIDENCE_LIMITS,
   studioTeamSelectors = false,
+  componentMeasures = false,
   toolLimits = {},
   getPool,
   loadAuthorization,
@@ -1445,6 +1461,11 @@ export async function buildExecutiveReportEvidence({
     const openTasks = snapshotConsistentTasks.filter((task) => task.status !== 'done');
     const overdueTasks = openTasks.filter((task) => isOverdue(task, snapshotDay));
     const dueSoonTasks = openTasks.filter((task) => isDueWithin(task, snapshotDay, 7));
+    // Son kabul kapısı: açık görevlerin termin durumuna göre bölüntüsü (geciken + 7 gün içinde terminli + diğer = açık).
+    // Diğer açık görevler, gecikmemiş ve 7 gün içinde terminli olmayan (terminsiz dâhil) açık görevlerdir; tümleyen
+    // olarak aynı anlık kümeden sayılır, bu yüzden üç parça her zaman açık görev sayısını tamamlar.
+    const overdueOrDueSoon = new Set([...overdueTasks, ...dueSoonTasks]);
+    const otherOpenTasks = openTasks.filter((task) => !overdueOrDueSoon.has(task));
     const undatedDoneCount = (!factsComplete || !snapshotConsistent)
       ? null
       : snapshotConsistentTasks.filter((task) => task.status === 'done' && !task._rawActualFinish).length;
@@ -1532,6 +1553,22 @@ export async function buildExecutiveReportEvidence({
         ...commonScopeFields,
         veri_ani: veriAni,
         kayit_kapsami: undatedDoneCount === null ? 'unknown' : snapshotCompleteness,
+        tamlik: snapshotCompleteness
+      }
+    ];
+
+    // Akıllı bileşenler açıkken paketin sonuna eklenen çekirdek anlık ölçü (mevcut kanıt kimlikleri değişmez):
+    // geciken ve yedi gün içinde vadesi gelen görevlerle birlikte açık görevleri birbirini dışlayan üç parçaya ayırır.
+    // Bileşensiz raporlarda paket önceki sürümle bayt düzeyinde aynı kalır; ölçü yalnızca grafik önerisini dayandırır.
+    const trailingMetrics = !componentMeasures ? [] : [
+      {
+        _metricKey: 'snapshot_open_other',
+        tur: 'olcu',
+        kaynak: 'rota_task_analytics',
+        olcu: 'acik_diger',
+        deger: otherOpenTasks.length,
+        ...commonScopeFields,
+        veri_ani: veriAni,
         tamlik: snapshotCompleteness
       }
     ];
@@ -1634,6 +1671,41 @@ export async function buildExecutiveReportEvidence({
           donem: { baslangic: normalizedRequest.donem.baslangic, bitis: normalizedRequest.donem.bitis },
           tamlik: projComplete ? 'complete' : 'partial'
         });
+      }
+    }
+
+    // Son kabul kapısı: çok projeli kapsamda proje bazlı anlık açık ve geciken görev sayıları (yığılmış grafiklerin
+    // kategorileri). Yalnızca 2–12 görünür proje varsa ve proje görünürlüğü tam ise kurulur; kısmi görünür projede
+    // kırılım bütünü temsil etmez ve hiç eklenmez. Proje kırılımı toplamla aynı ölçü adını taşır; kapsamı tek proje
+    // kodudur.
+    const breakdownMetrics = [];
+    const snapshotProjects = [...projects.values()].sort((a, b) => compareAscii(a.projectId, b.projectId));
+    const projectIds = new Set(snapshotProjects.map((project) => project.projectId));
+    if (componentMeasures && snapshotProjects.length > 1 && snapshotProjects.length <= REPORT_SNAPSHOT_BREAKDOWN_MAX_PROJECTS
+      && snapshotProjects.every((project) => isProjectFullyReadable(project.projectId))
+      // Kırılımın parçaları toplamı karşılamalıdır: projesi listede olmayan açık görev varsa kırılım kurulmaz.
+      && openTasks.every((task) => projectIds.has(task.projectId))) {
+      const qualifier = {
+        ...(resolvedScope.tur === 'kisi' ? { sorumlu: targetPersonLabel } : {}),
+        ...(resolvedScope.tur === 'ekip' ? { ekip: resolvedScope.teamLabel } : {}),
+        ...(ORG_LEVEL_META[resolvedScope.tur] ? { [resolvedScope.tur]: resolvedScope.orgUnitLabel } : {})
+      };
+      for (const project of snapshotProjects) {
+        const kapsam = [projectLabelOf(project.projectId)];
+        const inProject = (task) => task.projectId === project.projectId;
+        for (const [key, olcu, list] of [['project_open', 'acik', openTasks], ['project_overdue', 'geciken', overdueTasks]]) {
+          breakdownMetrics.push({
+            _metricKey: `${key}:${project.projectId}`,
+            tur: 'olcu',
+            kaynak: 'rota_task_analytics',
+            olcu,
+            deger: list.filter(inProject).length,
+            kapsam,
+            ...qualifier,
+            veri_ani: veriAni,
+            tamlik: snapshotCompleteness
+          });
+        }
       }
     }
 
@@ -1892,6 +1964,8 @@ export async function buildExecutiveReportEvidence({
       riskFloorCount: floorTasks.length,
       coreMetrics,
       secondaryMetrics,
+      trailingMetrics,
+      breakdownMetrics,
       activitySummaryItem,
       taskCandidates,
       noteCandidates,

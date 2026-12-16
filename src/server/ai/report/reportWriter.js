@@ -201,10 +201,10 @@ export function throwIfAbnormalFinishReason(finishReason) {
   }
 }
 
-export function finalizeReportWriterResponse({ text, finishReason = null, plan, evidencePackage, sourcePackage = null, flaggedClaims = null, componentIssues = null }) {
+export function finalizeReportWriterResponse({ text, finishReason = null, plan, evidencePackage, sourcePackage = null, flaggedClaims = null, componentIssues = null, serverCards = undefined }) {
   throwIfAbnormalFinishReason(finishReason);
   try {
-    return parseReportDraft(text, { plan, evidencePackage, sourcePackage, ...(flaggedClaims ? { flaggedClaims } : {}), ...(componentIssues ? { componentIssues } : {}) });
+    return parseReportDraft(text, { plan, evidencePackage, sourcePackage, serverCards, ...(flaggedClaims ? { flaggedClaims } : {}), ...(componentIssues ? { componentIssues } : {}) });
   } catch (error) {
     if (error instanceof ReportDraftError) {
       throw writerFailure(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, 'REPORT_DRAFT_INVALID', {
@@ -320,7 +320,9 @@ export async function writeExecutiveReportDraft({
   // 4I-E3B/C: geçersiz bileşen önerileri yalnızca kendi yerinde ayıklanır; sorun kayıtları yönetici kararını bekler.
   const componentIssues = request.plan.bilesenler ? [] : null;
   const draft = finalizeReportWriterResponse({
-    text: result.text, finishReason: result.finishReason, plan: request.plan, evidencePackage: evidenceSnapshot, sourcePackage: sourceSnapshot, flaggedClaims, componentIssues
+    text: result.text, finishReason: result.finishReason, plan: request.plan, evidencePackage: evidenceSnapshot, sourcePackage: sourceSnapshot, flaggedClaims, componentIssues,
+    // Kurumsal stilin kartları: model bileşenleri bu kartların ve (kartlar kapsamıyorsa) Şekil 1'in değerlerini yinelemez.
+    serverCards: style?.gorseller?.gosterge_kartlari
   });
   return Object.freeze({
     draft,

@@ -2,10 +2,14 @@ import 'server-only';
 import { isDeepStrictEqual } from 'node:util';
 import { posix as posixPath } from 'node:path';
 import { SaxesParser } from 'saxes';
-import { composeReportDraft, reportSourceLabel, REPORT_DATA_COMPONENTS, periodCompletions, sameScope, formatReportMeasure, REPORT_COMPOSITION_SCHEMA_V3, REPORT_HIGHLIGHT_LABELS, reportChartDescription, reportComponentSourceNote, reportMeasureNote, reportPartialMeasureRefs } from '../../../domain/ai/report/reportComponentComposition.js';
+import {
+  composeReportDraft, reportSourceLabel, REPORT_DATA_COMPONENTS, periodCompletions, sameScope, formatReportMeasure, REPORT_COMPOSITION_SCHEMA_V3, REPORT_HIGHLIGHT_LABELS,
+  reportChartDescription, reportComponentSourceNote, reportMeasureNote, reportPartialMeasureRefs, REPORT_CARD_VARIANT_LABELS, REPORT_CHART_SHAPES, reportCardVariant,
+  reportCardsCoverOpenTasks, reportChartLayout, reportChartPartTones, reportLineChartLabelled, reportChartShares, reportMeasureChangeText, reportShareParts
+} from '../../../domain/ai/report/reportComponentComposition.js';
 import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
 import {
-  parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_TEAM_SCOPE_ALIASES, validateEvidencePackageContract
+  isSnapshotProjectRow, parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_TEAM_SCOPE_ALIASES, validateEvidencePackageContract
 } from '../../../domain/ai/report/reportRequest.js';
 import { reportDraftMatchesPlan, reportDraftMatchesSources, reportPlanMatchesEvidence } from '../../../domain/ai/report/reportProvenance.js';
 import { reportAppendixAvailable, reportApprovalNote, studioPersonScopeName } from '../../../domain/ai/report/reportStudioConfig.js';
@@ -302,7 +306,7 @@ function reportScope(pkg, names, completions, personScopeOrdinal) {
 function snapshotMeasure(pkg, name) {
   const cutoff = parseIsoTimestampNanos(pkg.veri_ani);
   const items = pkg.kanitlar.filter((item) => item?.tur === 'olcu' && item.olcu === name
-    && parseIsoTimestampNanos(item.veri_ani) === cutoff);
+    && parseIsoTimestampNanos(item.veri_ani) === cutoff && !isSnapshotProjectRow(item, pkg));
   return items.length === 1 && isCount(items[0].deger) ? items[0] : null;
 }
 
@@ -1195,6 +1199,9 @@ function requireChartColours(style) {
 function openTaskChartData(facts, style) {
   const { open, overdue, dueSoon } = facts;
   if (!open || !overdue || !dueSoon || open.deger === 0) return null;
+  // Son kabul kapısı: gösterge kartları açık, geciken ve yaklaşan görev sayılarını zaten gösteriyorsa Şekil 1 aynı
+  // dağılımı ikinci kez çizmez (kart değeri olmayan ölçü için oluşmaz; burada üç ölçü de bulunduğundan kartlar vardır).
+  if (reportCardsCoverOpenTasks(style.gorseller.gosterge_kartlari)) return null;
   const samePopulation = sameScope(open, overdue) && sameScope(open, dueSoon);
   const sameCompleteness = open.tamlik === overdue.tamlik && open.tamlik === dueSoon.tamlik;
   if (!samePopulation || !sameCompleteness || overdue.deger + dueSoon.deger > open.deger) return null;
@@ -2213,21 +2220,66 @@ function paginateCardCell(cell, keep) {
   return cell;
 }
 
-function componentCardsXml(templateTable, cards, style) {
+/**
+ * Parça–bütün grafiğinin altındaki pay notları (Stüdyo ile aynı belirlenimci paylar): dilimli grafikte toplam ve
+ * paylar, yığında kategori toplamları; %100 yığında ölçek açıklaması. Yuvarlama sapması açıkça yazılır.
+ */
+function chartShareNotes(chart) {
+  const shares = reportChartShares(chart);
+  if (!shares) return [];
+  const shape = REPORT_CHART_SHAPES[chart.cizim];
+  const percent = (share) => (share === null ? 'hesaplanmadı' : `%${String(share).replace('.', ',')}`);
+  const notes = shape.dilim
+    ? [`Toplam ${formatReportMeasure({ tur: 'deger', deger: shares[0].toplam, birim: 'adet' })}: ${shares[0].parcalar.map((part) => `${part.ad} ${percent(part.pay)}`).join(' · ')}.`]
+    : [`Toplamlar: ${shares.map((category) => `${category.etiket} ${category.toplam === null ? 'veri yok' : formatReportMeasure({ tur: 'deger', deger: category.toplam, birim: 'adet' })}`).join(' · ')}.`];
+  if (shape.yigin === 'yuzde') notes.push('Her çubuk kendi toplamına göre %100 ölçeğinde çizilmiştir; etiketler görev sayısıdır.');
+  if (shares.some((category) => category.sapma)) notes.push('Yüzdeler bir ondalığa yuvarlanmıştır; toplamları %100\'den az farkla sapabilir.');
+  return notes;
+}
+
+const CARD_WIDTH = 3000;
+
+function componentCardsXml(templateTable, cards, style, { nameOf = () => null, valueOf = () => null } = {}) {
   const { cardCells, spacer, tblPr } = cardTemplateLayout(templateTable);
   const colour = paletteHex(style, 'ana_lacivert');
+  const attention = paletteHex(style, 'vurgu_turuncu');
+  const track = paletteHex(style, 'lacivert_20');
   const cells = cards.map((card) => {
+    // Son kabul kapısı: kart görünümü yalnızca tipli alanlardan gelir; risk vurgusu metinle de yazılır (yalnız renk değil).
+    const variant = reportCardVariant(card, nameOf);
+    const accent = variant === 'risk' ? attention : colour;
     const coloured = replaceRun(cardCells[0], 'G1_DEGER', (run) => withRunColour(run, colour));
-    return fillTokens(coloured, {
+    const shareParts = variant === 'dagilim' ? reportShareParts(card.olcu, valueOf) : null;
+    const notes = [
+      reportMeasureNote(card.olcu),
+      ...(variant === 'karsilastirma' ? [reportMeasureChangeText(card.olcu, card.onceki)] : []),
+      ...(shareParts ? [`${formatReportMeasure({ tur: 'deger', deger: shareParts.pay, birim: 'adet' })} / ${formatReportMeasure({ tur: 'deger', deger: shareParts.payda, birim: 'adet' })} görev`] : []),
+      ...(REPORT_CARD_VARIANT_LABELS[variant] ? [REPORT_CARD_VARIANT_LABELS[variant]] : [])
+    ];
+    let cell = fillTokens(coloured, {
       G1_DEGER: formatReportMeasure(card.olcu),
       G1_ETIKET: card.etiket,
-      G1_ACIKLAMA: reportMeasureNote(card.olcu)
-    }).replace(/(<w:top w:val="single" w:sz="18" w:space="0" w:color=")[0-9A-F]{6}("\/>)/u, `$1${colour}$2`);
+      G1_ACIKLAMA: notes.join(' · ')
+    }).replace(/(<w:top w:val="single" w:sz="18" w:space="0" w:color=")[0-9A-F]{6}("\/>)/u, `$1${accent}$2`);
+    if (variant === 'dagilim' && card.olcu.tur === 'deger') {
+      // Pay çubuğu: iki hücreli iç tablo; dolu kısım payın genişliğindedir (sıfır ve %100 uçları ayrı ele alınır).
+      const inner = 2400;
+      const filled = Math.round(inner * Math.min(100, Math.max(0, card.olcu.deger)) / 100);
+      const part = (width, shade) => `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="${shade}"/></w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="100" w:lineRule="exact"/></w:pPr></w:p></w:tc>`;
+      const segments = [filled > 0 ? part(filled, colour) : '', inner - filled > 0 ? part(inner - filled, track) : ''].join('');
+      const grid = [filled > 0 ? filled : null, inner - filled > 0 ? inner - filled : null].filter(Boolean).map((width) => `<w:gridCol w:w="${width}"/>`).join('');
+      const bar = `<w:tbl><w:tblPr><w:tblW w:w="${inner}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000"/></w:tblPr><w:tblGrid>${grid}</w:tblGrid><w:tr><w:trPr><w:trHeight w:val="100" w:hRule="exact"/></w:trPr>${segments}</w:tr></w:tbl>`;
+      const lastParagraph = cell.lastIndexOf('<w:p>');
+      cell = cell.slice(0, lastParagraph) + bar + cell.slice(lastParagraph);
+    }
+    return cell;
   });
   const gap = 120;
   const columns = cells.length === 4 ? 2 : Math.min(3, cells.length);
-  const width = Math.floor((9026 - gap * (columns - 1)) / columns);
-  const widths = Array.from({ length: columns }, (_, i) => i === columns - 1 ? 9026 - (width + gap) * i : width);
+  // Seyrek kart dizisi tam genişliğe yayılmaz: bir ya da iki kart sabit genişlikte ve ortalanmıştır.
+  const total = columns < 3 && cells.length <= 2 ? CARD_WIDTH * columns + gap * (columns - 1) : 9026;
+  const width = Math.floor((total - gap * (columns - 1)) / columns);
+  const widths = Array.from({ length: columns }, (_, i) => i === columns - 1 ? total - (width + gap) * i : width);
   const grid = widths.map((size) => `<w:gridCol w:w="${size}"/>`).join(`<w:gridCol w:w="${gap}"/>`);
   const trPr = /<w:trPr>[\s\S]*?<\/w:trPr>/u.exec(templateTable)?.[0] ?? '<w:trPr><w:cantSplit/></w:trPr>';
   const rows = [];
@@ -2239,53 +2291,129 @@ function componentCardsXml(templateTable, cards, style) {
     const content = row.map((cell) => paginateCardCell(cell, keep)).join(paginateCardCell(spacer, keep));
     rows.push(`<w:tr>${props}${content}</w:tr>`);
   }
-  return `<w:tbl>${tblPr}<w:tblGrid>${grid}</w:tblGrid>${rows.join('')}</w:tbl>`;
+  const properties = total === 9026 ? tblPr : tblPr.replace(/<w:tblW w:w="\d+" w:type="dxa"\/>/u, `<w:tblW w:w="${total}" w:type="dxa"/><w:jc w:val="center"/>`);
+  return `<w:tbl>${properties}<w:tblGrid>${grid}</w:tblGrid>${rows.join('')}</w:tbl>`;
 }
 
-function componentChartXml(chart, style) {
+// Son kabul kapısı: parça–bütün parçalarının anlamsal tonları (Şekil 1 renk kuralı) ve dilim sırası.
+const COMPONENT_PART_TONES = Object.freeze({ dikkat: 'vurgu_turuncu', yaklasan: 'camgobegi', diger: 'ana_lacivert' });
+const COMPONENT_SLICE_COLOURS = Object.freeze(['ana_lacivert', 'camgobegi', 'lacivert_60', 'acik_turuncu', 'lacivert_40', 'lacivert_80']);
+
+function relativeLuminance(hex) {
+  const channel = (offset) => {
+    const value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+}
+
+/** Dolgu üstündeki küçük etiketin rengi: beyaz en az 4,5:1 karşıtlık veriyorsa beyaz, değilse koyu metin. */
+function labelInk(fill, dark) {
+  return 1.05 / (relativeLuminance(fill) + 0.05) >= 4.5 ? 'FFFFFF' : dark;
+}
+
+/**
+ * Bileşen grafiği (DrawingML, yerel ve düzenlenebilir). Dokuz tür tek seri×nokta yükünü paylaşır: kümelenmiş sütun ve
+ * yatay çubuk, çizgi, pasta, halka, yığılmış ve %100 yığılmış sütun/yatay çubuk. Etiketler gömülü çalışma kitabındaki
+ * değerlerin aynısıdır (%100 yığında da görev sayısı yazılır; uzunluk payı gösterir). `tones`, parçalar farklı anlamsal
+ * parçalarsa dilim ya da katman başına tonu verir (`reportChartPartTones`); yoksa palet sırası kullanılır.
+ */
+function componentChartXml(chart, style, tones = null) {
+  const shape = REPORT_CHART_SHAPES[chart.cizim];
   const text = (size, colour, bold = false) => `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${size}" b="${bold ? 1 : 0}">`
     + `<a:solidFill><a:srgbClr val="${colour}"/></a:solidFill><a:latin typeface="+mn-lt"/><a:cs typeface="+mn-lt"/></a:defRPr></a:pPr><a:endParaRPr lang="tr-TR"/></a:p></c:txPr>`;
   const neutral = paletteHex(style, 'metin');
   const rule = paletteHex(style, 'lacivert_20');
   const labels = chart.seriler[0].noktalar.map((point) => point.etiket);
   const count = labels.length;
-  const format = chart.birim === 'yuzde' ? '"%"General' : '#,##0';
+  // Yığında sıfır parçanın etiketi çizilmez (genişliği sıfırdır); değer çalışma kitabında ve notta kalır.
+  const format = chart.birim === 'yuzde' ? '"%"General' : shape.yigin ? '#,##0;-#,##0;""' : '#,##0';
   const line = chart.cizim === 'cizgi';
+  // Seyrek çizgide değerler noktaların üstünde yazılır; yoğun çizgide etiket yerine değer ekseni gösterilir.
+  const lineLabels = reportLineChartLabelled(chart);
   const cats = labels.map((label, index) => `<c:pt idx="${index}"><c:v>${xmlText(label)}</c:v></c:pt>`).join('');
+  const toneColour = (index) => (tones?.[index] ? paletteHex(style, COMPONENT_PART_TONES[tones[index]]) : null);
+  const fill = (colour) => `<c:spPr><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill></c:spPr>`;
+  const labelsXml = (colour, position, background = false) => `<c:dLbls><c:numFmt formatCode="${xmlText(format)}" sourceLinked="0"/>`
+    + `<c:spPr>${background ? '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>' : '<a:noFill/>'}<a:ln><a:noFill/></a:ln></c:spPr>${text(850, colour, true)}`
+    + (position ? `<c:dLblPos val="${position}"/>` : '')
+    + '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>';
   const series = chart.seriler.map((entry, seriesIndex) => {
     const column = String.fromCharCode(66 + seriesIndex);
-    const colour = paletteHex(style, COMPONENT_SERIES_COLOURS[seriesIndex]);
+    const colour = (shape.yigin && toneColour(seriesIndex)) || paletteHex(style, COMPONENT_SERIES_COLOURS[seriesIndex]);
     const vals = entry.noktalar.map((point, index) => (point.olcu.tur === 'deger' ? `<c:pt idx="${index}"><c:v>${point.olcu.deger}</c:v></c:pt>` : '')).join('');
-    const shape = line
-      ? `<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/><c:spPr><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill></c:spPr></c:marker>`
-      : `<c:spPr><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill></c:spPr><c:invertIfNegative val="0"/>`;
+    let body;
+    if (shape.dilim) {
+      // Her dilim kendi rengini alır; dilimler arasında beyaz ayırıcı çizgi.
+      const points = entry.noktalar.map((point, index) => `<c:dPt><c:idx val="${index}"/><c:bubble3D val="0"/><c:spPr><a:solidFill><a:srgbClr val="${toneColour(index) ?? paletteHex(style, COMPONENT_SLICE_COLOURS[index])}"/></a:solidFill>`
+        + '<a:ln w="12700"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln></c:spPr></c:dPt>').join('');
+      body = points + (chart.cizim === 'halka' ? labelsXml(neutral, null, true) : labelsXml(neutral, 'outEnd'));
+    } else if (line) {
+      body = `<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/>${fill(colour)}</c:marker>${lineLabels ? labelsXml(neutral, 't') : ''}`;
+    } else {
+      body = `${fill(colour)}<c:invertIfNegative val="0"/>${shape.yigin ? labelsXml(labelInk(colour, neutral), 'ctr') : labelsXml(neutral, 'outEnd')}`;
+    }
     return `<c:ser><c:idx val="${seriesIndex}"/><c:order val="${seriesIndex}"/>`
-      + `<c:tx><c:strRef><c:f>Veri!$${column}$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${xmlText(entry.ad)}</c:v></c:pt></c:strCache></c:strRef></c:tx>${shape}`
-      + (line ? '' : `<c:dLbls><c:numFmt formatCode="${xmlText(format)}" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>${text(850, neutral, true)}<c:dLblPos val="outEnd"/>`
-        + '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>')
+      + `<c:tx><c:strRef><c:f>Veri!$${column}$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${xmlText(entry.ad)}</c:v></c:pt></c:strCache></c:strRef></c:tx>${body}`
       + `<c:cat><c:strRef><c:f>Veri!$A$2:$A$${count + 1}</c:f><c:strCache><c:ptCount val="${count}"/>${cats}</c:strCache></c:strRef></c:cat>`
       + `<c:val><c:numRef><c:f>Veri!$${column}$2:$${column}$${count + 1}</c:f><c:numCache><c:formatCode>${xmlText(format)}</c:formatCode><c:ptCount val="${count}"/>${vals}</c:numCache></c:numRef></c:val>`
       + (line ? '<c:smooth val="0"/>' : '') + '</c:ser>';
   }).join('');
-  const plot = line
-    ? `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:marker val="1"/><c:axId val="2001"/><c:axId val="2002"/></c:lineChart>`
-    : `<c:barChart><c:barDir val="${chart.cizim === 'yatay_cubuk' ? 'bar' : 'col'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${series}<c:gapWidth val="70"/><c:axId val="2001"/><c:axId val="2002"/></c:barChart>`;
-  const horizontal = chart.cizim === 'yatay_cubuk';
-  const legend = `<c:legend><c:legendPos val="b"/><c:overlay val="0"/>${text(850, neutral)}</c:legend>`;
-  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-    + '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-    + '<c:date1904 val="0"/><c:lang val="tr-TR"/><c:roundedCorners val="0"/>'
-    + `<c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:layout/>${plot}`
-    + `<c:catAx><c:axId val="2001"/><c:scaling><c:orientation val="${horizontal ? 'maxMin' : 'minMax'}"/></c:scaling><c:delete val="0"/><c:axPos val="${horizontal ? 'l' : 'b'}"/>`
+  const horizontal = shape.yon === 'yatay';
+  const grouping = shape.yigin === 'yuzde' ? 'percentStacked' : shape.yigin ? 'stacked' : 'clustered';
+  let plot;
+  if (shape.dilim) {
+    plot = chart.cizim === 'halka'
+      ? `<c:doughnutChart><c:varyColors val="1"/>${series}<c:firstSliceAng val="0"/><c:holeSize val="55"/></c:doughnutChart>`
+      : `<c:pieChart><c:varyColors val="1"/>${series}<c:firstSliceAng val="0"/></c:pieChart>`;
+  } else if (line) {
+    plot = `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:marker val="1"/><c:axId val="2001"/><c:axId val="2002"/></c:lineChart>`;
+  } else {
+    plot = `<c:barChart><c:barDir val="${horizontal ? 'bar' : 'col'}"/><c:grouping val="${grouping}"/><c:varyColors val="0"/>${series}`
+      + `<c:gapWidth val="${shape.yigin ? 55 : 70}"/>${shape.yigin ? '<c:overlap val="100"/>' : ''}<c:axId val="2001"/><c:axId val="2002"/></c:barChart>`;
+  }
+  const axes = shape.dilim ? '' : `<c:catAx><c:axId val="2001"/><c:scaling><c:orientation val="${horizontal ? 'maxMin' : 'minMax'}"/></c:scaling><c:delete val="0"/><c:axPos val="${horizontal ? 'l' : 'b'}"/>`
     + '<c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
     + `<c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="${rule}"/></a:solidFill></a:ln></c:spPr>${text(850, neutral)}`
     + '<c:crossAx val="2002"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>'
-    + `<c:valAx><c:axId val="2002"/><c:scaling><c:orientation val="minMax"/><c:min val="0"/></c:scaling><c:delete val="1"/><c:axPos val="${horizontal ? 't' : 'l'}"/>`
-    + `<c:numFmt formatCode="${xmlText(format)}" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>`
-    + '<c:crossAx val="2001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>'
+    + `<c:valAx><c:axId val="2002"/><c:scaling><c:orientation val="minMax"/><c:min val="0"/></c:scaling><c:delete val="${line && !lineLabels ? 0 : 1}"/><c:axPos val="${horizontal ? 't' : 'l'}"/>`
+    + `<c:numFmt formatCode="${xmlText(shape.yigin === 'yuzde' ? '0%' : format)}" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>`
+    + '<c:crossAx val="2001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>';
+  const legend = `<c:legend><c:legendPos val="${shape.dilim ? 'r' : 'b'}"/><c:overlay val="0"/>${text(850, neutral)}</c:legend>`;
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    + '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+    + '<c:date1904 val="0"/><c:lang val="tr-TR"/><c:roundedCorners val="0"/>'
+    + `<c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:layout/>${plot}${axes}`
     + `<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>`
     + '<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'
     + `${text(850, neutral)}<c:externalData r:id="rIdVeri"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
+}
+
+/**
+ * Grafik çiziminin Word boyutu (EMU): genişlik ortak yerleşim kararından (`reportChartLayout`), yükseklik türden gelir.
+ * Paragraf stili (BilginSekilAlani) ortalıdır; dar grafik sayfada ortalanır.
+ */
+function componentChartExtent(chart) {
+  const layout = reportChartLayout(chart);
+  const shape = REPORT_CHART_SHAPES[chart.cizim];
+  const width = Math.round(TEXT_WIDTH_EMU * layout.genislik);
+  const points = chart.seriler[0].noktalar.length;
+  let height;
+  if (shape.dilim) height = Math.min(2880000, Math.max(2160000, Math.round(width * 0.62)));
+  else if (shape.yon === 'yatay') height = Math.min(4320000, Math.max(CHART_HEIGHT_EMU, 600000 + points * (shape.yigin ? 1 : Math.max(1, chart.seriler.length)) * 230000 + (shape.yigin ? 300000 : 0)));
+  else height = layout.boyut === 'kompakt' ? 2160000 : 2520000;
+  // Şekil başlığı ve notları çizimle aynı genişlikte kalır: iki yandan eşit girinti (twip; metin alanı 9026 twip).
+  return { cx: width, cy: height, girinti: Math.round((9026 * (1 - layout.genislik)) / 2) };
+}
+
+/**
+ * Dar grafikte başlık ve notlar çizimle birlikte ortalanır (kaynak tasarım: "grafiğin dış kutusu, başlığı ve notları
+ * birlikte ortalanır"): paragraflar iki yandan çizimin kenarına girintilenir, metin sola hizalı kalır.
+ */
+function insetChartParagraphs(xml, twips) {
+  if (!twips) return xml;
+  return xml.replace(/<w:pPr>((?:(?!<\/w:pPr>)[\s\S])*)<\/w:pPr>/gu, (whole, inner) =>
+    (/<w:(?:ind|jc|rPr|sectPr)\b/u.test(inner) ? whole : `<w:pPr>${inner}<w:ind w:left="${twips}" w:right="${twips}"/></w:pPr>`));
 }
 
 function componentChartWorkbook(chart) {
@@ -2403,7 +2531,12 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   };
   let renderedComponents = 0;
   const partialRefs = reportPartialMeasureRefs(pkg.kanitlar);
-  const noteParagraph = (text) => `<w:p><w:pPr><w:pStyle w:val="Caption"/></w:pPr>${textRun(text)}</w:p>`;
+  // Şekil alanı, başlığı ve notları birlikte kalır: son not dışındaki paragraflar sonrakiyle aynı sayfada tutulur.
+  const noteParagraph = (text, keep = false) => `<w:p><w:pPr><w:pStyle w:val="Caption"/>${keep ? '<w:keepNext/>' : ''}</w:pPr>${textRun(text)}</w:p>`;
+  const keepWithNext = (xml) => xml.replace('<w:pStyle w:val="Caption"/>', '<w:pStyle w:val="Caption"/><w:keepNext/>');
+  const measureItems = new Map(pkg.kanitlar.filter((item) => item?.tur === 'olcu').map((item) => [item.id, item]));
+  const nameOf = (ref) => measureItems.get(ref)?.olcu ?? null;
+  const valueOf = (ref) => (Number.isSafeInteger(measureItems.get(ref)?.deger) ? measureItems.get(ref).deger : null);
   const componentNote = (component) => noteParagraph(reportComponentSourceNote(component, partialRefs, pkg.istek.donem, scope, options.yerlesim?.get(component.kimlik)));
   // 4I-E4A: yönetici vurgusu kanıt göstermez; kaynağı "Yönetici notu" olarak açıkça yazılır.
   const sourceRun = (item) => textRun(item.kanitlar.length ? ` (Dayanak: ${reportSourceLabel(item.kanitlar)})` : ' (Yönetici notu)');
@@ -2434,7 +2567,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           const template = blockNamed('G1_DEGER');
           if (!template) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'gosterge_kartlari');
           cardCount += data.kartlar.length;
-          return componentCardsXml(withoutBookmarks(template), data.kartlar, style) + componentNote(component);
+          return componentCardsXml(withoutBookmarks(template), data.kartlar, style, { nameOf, valueOf }) + componentNote(component);
         }
         case 'grafik': {
           figureNumber += 1;
@@ -2444,17 +2577,14 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
             `word/charts/chart-bilesen${index}.xml`, `word/charts/_rels/chart-bilesen${index}.xml.rels`, `word/embeddings/bilesen-verisi${index}.xlsx`
           ]);
           const relId = addRelationship(outputRels, 'rIdBilesenGrafik', REL_CHART, chart.slice('word/'.length));
-          extraParts.push([chart, Buffer.from(componentChartXml(data, style))],
+          extraParts.push([chart, Buffer.from(componentChartXml(data, style, reportChartPartTones(data, nameOf)))],
             [chartRels, Buffer.from(relationshipsXml([{ id: 'rIdVeri', type: REL_PACKAGE, target: workbook.replace('word/', '../') }]))],
             [workbook, componentChartWorkbook(data)]);
           ensureContentType(types.overrides, `/${chart}`, CHART_CONTENT_TYPE);
           ensureContentType(types.overrides, `/${workbook}`, WORKBOOK_CONTENT_TYPE);
-          const points = data.seriler[0].noktalar.length;
-          const height = data.cizim === 'yatay_cubuk'
-            ? Math.min(4320000, Math.max(CHART_HEIGHT_EMU, 600000 + points * Math.max(1, data.seriler.length) * 230000))
-            : 2520000;
+          const extent = componentChartExtent(data);
           const run = '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
-            + `<wp:extent cx="${TEXT_WIDTH_EMU}" cy="${height}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`
+            + `<wp:extent cx="${extent.cx}" cy="${extent.cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`
             + `<wp:docPr id="${drawingId(100)}" name="Şekil ${figureNumber}" descr="${xmlText(reportChartDescription(data))}"/><wp:cNvGraphicFramePr/>`
             + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
             + `<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="${relId}"/>`
@@ -2463,10 +2593,10 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
             const points = data.cizim === 'cizgi' ? series.noktalar : series.noktalar.filter((point) => point.olcu.tur === 'bos');
             if (!points.length) return '';
             const summary = points.map((point) => `${point.etiket}: ${point.olcu.tur === 'bos' ? 'Yetkili kayıtlarda değer yok' : formatReportMeasure(point.olcu)}`).join(' · ');
-            return noteParagraph(`${series.ad} — ${summary}`);
-          }).join('');
+            return noteParagraph(`${series.ad} — ${summary}`, true);
+          }).join('') + chartShareNotes(data).map((note) => noteParagraph(note, true)).join('');
           return `<w:p><w:pPr><w:pStyle w:val="${COMPONENT_PARAGRAPH_STYLES.grafik}"/><w:keepNext/></w:pPr>${run}</w:p>`
-            + fill(numberCaption(withoutBookmarks(captionBlock), 'Şekil', figureNumber), 'SEKIL_1_BASLIGI', data.baslik) + values + componentNote(component);
+            + insetChartParagraphs(keepWithNext(fill(numberCaption(withoutBookmarks(captionBlock), 'Şekil', figureNumber), 'SEKIL_1_BASLIGI', data.baslik)) + values + componentNote(component), extent.girinti);
         }
         default:
           return fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'bilesen_turu');

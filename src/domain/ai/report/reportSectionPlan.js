@@ -1,7 +1,7 @@
 import { bindReportPlan, reportPlanMatchesEvidence } from './reportProvenance.js';
 import { validateReportEditorial } from './reportEditorial.js';
 import { isIsoDay } from '../isoDay.js';
-import { canonicalTaskRef, parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_DETAIL_LEVELS, REPORT_EVIDENCE_SCHEMA, REPORT_NARRATIVE_LIMITS, snapshotBusinessDay } from './reportRequest.js';
+import { canonicalTaskRef, isSnapshotProjectRow, parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_DETAIL_LEVELS, REPORT_EVIDENCE_SCHEMA, REPORT_NARRATIVE_LIMITS, snapshotBusinessDay } from './reportRequest.js';
 import {
   REPORT_APPROACH_GUIDANCE,
   REPORT_CUSTOM_SECTION_WEIGHTS,
@@ -84,6 +84,16 @@ const SPARSE_EVIDENCE_ITEMS = 4;
 const MIN_TOTAL_WORDS = 250;
 /** Alt sözcük sınırının tam uygulandığı anlatı kanıtı sayısı (görev, not, belge, hareket ve türetim). */
 const RICH_EVIDENCE_ITEMS = 12;
+/** Son kabul kapısı: aylık rapor ve en az bu kadar günlük özel dönem uzun dönem sözcük bütçesini kullanır. */
+export const REPORT_LONG_PERIOD_MIN_DAYS = 15;
+
+/** Raporun uzun dönem bütçesine girip girmediği: aylık tür ya da en az 15 günlük özel dönem (uçlar dahil). */
+export function isLongReportPeriod(istek) {
+  if (istek?.rapor_turu === 'aylik') return true;
+  if (istek?.rapor_turu !== 'ozel' || !isIsoDay(istek.donem?.baslangic) || !isIsoDay(istek.donem?.bitis)) return false;
+  const days = (Date.parse(`${istek.donem.bitis}T00:00:00Z`) - Date.parse(`${istek.donem.baslangic}T00:00:00Z`)) / 86_400_000 + 1;
+  return days >= REPORT_LONG_PERIOD_MIN_DAYS;
+}
 
 /** 4I-D editoryal tercihleri kapalı seçeneklerdir; doğrulama ve rehber metinler istemciyle ortak saf modüldedir. */
 export { REPORT_AUDIENCE_GUIDANCE, REPORT_AUDIENCES, REPORT_EDITORIAL_REQUEST_MAX_CHARS, REPORT_PROSE_STYLE_GUIDANCE, REPORT_PROSE_STYLES } from './reportEditorial.js';
@@ -161,6 +171,11 @@ export function requireWriterStyle(style) {
   if (!REPORT_DETAIL_LEVELS.every((level) => wordRange(own(budgets, level), MAX_STYLE_WORD_BUDGET) && typeof own(own(anlati, 'ayrinti_duzeyi'), level) === 'string')) {
     throw new ReportPlanError('STYLE_INVALID', 'anlati.bolum_plani.sozcuk_butcesi');
   }
+  // Son kabul kapısı: uzun dönem bütçesi isteğe bağlıdır; yoksa bütün dönemler tek bütçeyi kullanır.
+  const longBudgets = own(plan, 'uzun_donem_sozcuk_butcesi');
+  if (longBudgets !== undefined && !REPORT_DETAIL_LEVELS.every((level) => wordRange(own(longBudgets, level), MAX_STYLE_WORD_BUDGET))) {
+    throw new ReportPlanError('STYLE_INVALID', 'anlati.bolum_plani.uzun_donem_sozcuk_butcesi');
+  }
   const sections = own(own(style, 'yapi'), 'bolumler');
   if (!Array.isArray(sections)) throw new ReportPlanError('STYLE_INVALID', 'yapi.bolumler');
   const writerSections = sections.filter((entry) => own(entry, 'sahip') === MODEL_OWNER).map((entry) => {
@@ -219,6 +234,8 @@ export function requireWriterStyle(style) {
     paragrafSozcukAraligi: Object.freeze([...paragraph.ortak_sozcuk_araligi]),
     ayrintiDuzeyi: Object.freeze(Object.fromEntries(REPORT_DETAIL_LEVELS.map((level) => [level, anlati.ayrinti_duzeyi[level]]))),
     sozcukButcesi: Object.freeze(Object.fromEntries(REPORT_DETAIL_LEVELS.map((level) => [level, Object.freeze([...budgets[level]])]))),
+    uzunDonemSozcukButcesi: longBudgets === undefined ? null
+      : Object.freeze(Object.fromEntries(REPORT_DETAIL_LEVELS.map((level) => [level, Object.freeze([...longBudgets[level]])]))),
     agirliklar: Object.freeze(Object.fromEntries(KNOWN_WRITER_SECTIONS.map((id) => [id, weights[id]]))),
     bolumler: Object.freeze(writerSections.map((entry) => Object.freeze(entry))),
     serverHeadings: Object.freeze(sections.filter((entry) => own(entry, 'sahip') === 'sunucu')
@@ -318,7 +335,8 @@ function classifyEvidence(pkg) {
     if (!isPlainObject(item) || typeof item.id !== 'string') continue;
     itemTypeById.set(item.id, item.tur);
     if (Object.hasOwn(groups, item.tur)) groups[item.tur].push(item.id);
-    if (item.tur === 'olcu' && Number.isFinite(item.deger) && item.deger > 0) {
+    // Proje kırılımı toplamın parçasıdır; risk ve termin gruplarında yalnızca kapsam toplamı sayılır.
+    if (item.tur === 'olcu' && Number.isFinite(item.deger) && item.deger > 0 && !isSnapshotProjectRow(item, pkg)) {
       if (item.olcu === 'geciken') groups.gecikenOlcu.push(item.id);
       if (item.olcu === 'yaklasan_7_gun') groups.yaklasanOlcu.push(item.id);
     }
@@ -623,7 +641,8 @@ function integrityDisclosures(pkg, { groups, noteTask }, riskSectionPlanned, { s
   const priorityNotes = notesFor(groups.oncelikli, noteTask, groups.not);
   const openDepEvidence = groups.acikBagimli;
   const noteOrDepRiskEvidence = [...priorityNotes, ...openDepEvidence];
-  const overdueMeasures = pkg.kanitlar.filter((item) => isPlainObject(item) && typeof item.id === 'string' && item.tur === 'olcu' && item.olcu === 'geciken');
+  const overdueMeasures = pkg.kanitlar.filter((item) => isPlainObject(item) && typeof item.id === 'string' && item.tur === 'olcu' && item.olcu === 'geciken'
+    && !isSnapshotProjectRow(item, pkg));
   const unknownOverdueMeasures = overdueMeasures.filter((item) => item.deger === null || item.tamlik === 'partial');
   const overdueUnknown = unknownOverdueMeasures.length > 0;
   const unknownOverdueIds = unknownOverdueMeasures.map((item) => item.id);
@@ -883,7 +902,8 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
     supplementalRiskPlanned: included.some((section) => section.kimlik === 'riskler' && Boolean(section.yapi?.kaynaklar.length))
   });
 
-  const [styleMin, styleMax] = writerStyle.sozcukButcesi[detail];
+  const [styleMin, styleMax] = (isLongReportPeriod(pkg.istek) && writerStyle.uzunDonemSozcukButcesi
+    ? writerStyle.uzunDonemSozcukButcesi : writerStyle.sozcukButcesi)[detail];
   if (styleMax < included.length) throw new ReportPlanError('STYLE_INVALID', 'anlati.bolum_plani.sozcuk_butcesi');
   // Bütçe kanıt yoğunluğuyla orantılıdır: dar kanıtta hem alt hem üst sınır düşer, ancak stil tavanını (`styleMax`) asla aşmaz.
   const richness = groups.gorev.length + groups.not.length + groups.belge.length + groups.hareket.length + derivedAll.length;

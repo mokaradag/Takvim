@@ -1355,7 +1355,11 @@ test('Word onayı, gizlenen şekil ve kapak satırının yer işareti uçların�
     if (kind === 'kapak') { endpoint.append(start); heading.append(end); }
     entries.set(part, Buffer.from(serializeDocxXml(doc)));
     const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
-    const adjusted = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
+    // Kanonik stilde kartlar açık görev dağılımını gösterdiğinden Şekil 1 her zaman gizlidir; şekil uçlarının denetimi
+    // yaklaşan kartı olmayan (Şekil 1'i çizen) bir stil türeviyle yapılır.
+    const style = structuredClone(assets.style);
+    if (kind === 'şekil') style.gorseller.gosterge_kartlari = ['tamamlanan', 'acik', 'geciken'];
+    const adjusted = { ...assets, style, template, ...validateExecutiveReportTemplate(template, style) };
     await withSourceStack({}, async ({ deps }) => {
       const context = { ...deps, loadAssets: async () => adjusted };
       const config = configWith({ yaklasim: 'karma' }, {
@@ -1711,7 +1715,11 @@ test('Yapılı Word onayı gerçek paket girdi sayısını ve belge bölümünü
         entries.set(part, Buffer.from(xml.replace('<w:body>', `<!--${padding}--><w:body>`)));
       }
       const template = writeOoxmlPackage([...entries]);
-      const adjusted = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
+      // Grafik parçalarının girdi sayısına katkısı için Şekil 1'i çizen (yaklaşan kartı olmayan) stil türevi kullanılır;
+      // kanonik stilde kartlar aynı dağılımı gösterdiğinden şekil çizilmez.
+      const style = structuredClone(assets.style);
+      style.gorseller.gosterge_kartlari = ['tamamlanan', 'acik', 'geciken'];
+      const adjusted = { ...assets, style, template, ...validateExecutiveReportTemplate(template, style) };
       const context = { ...deps, loadAssets: async () => adjusted };
       const config = configWith({ yaklasim: 'karma' }, { kapsam: SCOPES.projeler, ayrinti: 'kapsamli', sunum: { gorseller: 'ayrintili' } });
       let view = await generate(context, config);

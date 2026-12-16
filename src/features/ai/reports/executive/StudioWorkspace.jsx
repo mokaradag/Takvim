@@ -7,7 +7,7 @@ import { isReportTransformAction, REPORT_REFINEMENT_ACTION_GROUPS, REPORT_REFINE
 import { normalizeUntrustedShortText } from '../../../../domain/ai/report/reportEditorial.js';
 import { compactRichTextBlocks, hasRichTextBody, RICH_TEXT_MARKS, RICH_TEXT_LIMITS, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, RichTextError, sanitizeRichTextInput, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
 import { reportApprovalNote } from '../../../../domain/ai/report/reportStudioConfig.js';
-import { captionNumberFor, ReportComponents, sectionFreeComponents, studioPartialRefs } from './StudioComponents.jsx';
+import { captionNumberFor, ReportComponents, sectionFreeComponents, StudioMeasureProvider, studioPartialRefs } from './StudioComponents.jsx';
 import { ComponentPanel, InsertMenu, LayoutPortals, insertionKey, useCompositionEditing } from './StudioComposition.jsx';
 import { clearComponentDrop, COMPONENT_SLOTS_TO_END, componentSlotPlacements, cursorPlacement, setComponentSlots } from './richTextEditor.js';
 import { defaultLayoutEntries, layoutAfterBlockRangeReplace, layoutAfterNarrativeReplace, normalizeLayoutPosition, ReportLayoutError } from '../../../../domain/ai/report/reportCompositionEditing.js';
@@ -892,7 +892,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     focusOutsidePanel(() => findInputRef.current?.focus());
   };
 
-  return <div className={`ers-workspace${focusMode ? ' is-focus' : ''}${panelOpen ? ' has-panel' : ''}`}>
+  return <StudioMeasureProvider evidence={draft.kanitlar}><div className={`ers-workspace${focusMode ? ' is-focus' : ''}${panelOpen ? ' has-panel' : ''}`}>
     <aside ref={outlineRef} onKeyDown={(event) => {
       if (event.key !== 'Escape' || !outlineOpen || !window.matchMedia('(max-width: 1500px)').matches) return;
       event.stopPropagation();
@@ -1170,7 +1170,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     {inspectingSource && <StudioSourceInspector sessionId={draft.kaynaklar.oturum} documentId={inspectingSource.kimlik}
       documentName={inspectingSource.ad} editable={false} onSession={onInspectedSession}
       onFailure={(result, missing) => missing ? onInspectedSession?.(null) : onSourceFailure?.(result)} onClose={() => setInspectingSource(null)} />}
-  </div>;
+  </div></StudioMeasureProvider>;
 }
 
 function ToolButton({ label, shortcut, active, disabled = false, onRun, children }) {

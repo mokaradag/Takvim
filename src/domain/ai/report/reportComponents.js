@@ -63,7 +63,37 @@ export const REPORT_COMPONENT_UNITS = Object.freeze(['adet', 'yuzde', 'gun', 'is
 export const REPORT_COMPONENT_VALUE_SOURCES = Object.freeze(['rota', 'ek_kaynak']);
 export const REPORT_COMPONENT_CELL_KINDS = Object.freeze(['metin', 'deger', 'gonderge', 'bos']);
 export const REPORT_HIGHLIGHT_KINDS = Object.freeze(['tespit', 'risk', 'karar_ihtiyaci', 'bilgi']);
-export const REPORT_CHART_KINDS = Object.freeze(['cubuk', 'yatay_cubuk', 'cizgi']);
+export const REPORT_CHART_KINDS = Object.freeze([
+  'cubuk', 'yatay_cubuk', 'cizgi', 'pasta', 'halka',
+  'yigilmis_cubuk', 'yigilmis_yatay_cubuk', 'yuzde_yigilmis_cubuk', 'yuzde_yigilmis_yatay_cubuk'
+]);
+/**
+ * Son kabul kapısı: çizim türlerinin ortak biçim özellikleri. Dokuz tür tek seri×nokta yükünü paylaşır; tür yalnızca
+ * yönü (dikey/yatay), yığılmayı (toplam ya da yüzde) ve dilimli parça–bütün gösterimini belirler.
+ *   - `dilim`: pasta ve halka; tek seri, 2–6 dilim, her dilim sunucunun ilan ettiği bir bölüntünün parçasıdır.
+ *   - `yigin`: seriler aynı bütünün birbirini dışlayan parçalarıdır; `yuzde` yığında parçalar bütünü tamamlar.
+ */
+export const REPORT_CHART_SHAPES = Object.freeze({
+  cubuk: Object.freeze({ yon: 'dikey', yigin: null, dilim: false }),
+  yatay_cubuk: Object.freeze({ yon: 'yatay', yigin: null, dilim: false }),
+  cizgi: Object.freeze({ yon: 'dikey', yigin: null, dilim: false }),
+  pasta: Object.freeze({ yon: null, yigin: null, dilim: true }),
+  halka: Object.freeze({ yon: null, yigin: null, dilim: true }),
+  yigilmis_cubuk: Object.freeze({ yon: 'dikey', yigin: 'toplam', dilim: false }),
+  yigilmis_yatay_cubuk: Object.freeze({ yon: 'yatay', yigin: 'toplam', dilim: false }),
+  yuzde_yigilmis_cubuk: Object.freeze({ yon: 'dikey', yigin: 'yuzde', dilim: false }),
+  yuzde_yigilmis_yatay_cubuk: Object.freeze({ yon: 'yatay', yigin: 'yuzde', dilim: false })
+});
+/** Parça–bütün gösterimleri (dilimli ya da yığılmış): yalnızca toplanabilir sayım (`adet`) taşır. */
+export function reportChartIsPartWhole(kind) {
+  const shape = REPORT_CHART_SHAPES[kind];
+  return Boolean(shape && (shape.dilim || shape.yigin));
+}
+/**
+ * Yönetici sunum tercihi: grafik boyutu. Alan yoksa "Otomatik"tir; Stüdyo ve Word boyutu tür, kategori, seri ve etiket
+ * uzunluğundan belirlenimci olarak seçer. Model bu alanı öneremez; yalnızca yönetici düzeni taşır.
+ */
+export const REPORT_CHART_SIZES = Object.freeze(['kompakt', 'standart', 'tam']);
 
 export const REPORT_COMPONENT_LIMITS = Object.freeze({
   maxComponentsPerSection: 32,
@@ -84,6 +114,7 @@ export const REPORT_COMPONENT_LIMITS = Object.freeze({
   cardLabelChars: 60,
   chartSeries: 4,
   chartPoints: 12,
+  chartSlices: 6,
   chartLabelChars: 40,
   scopeIdChars: 64
 });
@@ -345,19 +376,31 @@ function cardsPayload(value, path, context) {
   closed(value, ['kartlar'], path);
   const cards = dense(value.kartlar, 1, REPORT_COMPONENT_LIMITS.cards, `${path}.kartlar`).map((card, index) => {
     const at = `${path}.kartlar[${index}]`;
-    closed(card, ['etiket', 'olcu'], at);
+    // Son kabul kapısı: isteğe bağlı `onceki`, aynı ölçünün karşılaştırma dönemindeki değeridir (dönem karşılaştırma
+    // kartı). Birim ve karşılaştırılabilirlik sunucuda denetlenir; değişim sunucuda hesaplanır, saklanmaz.
+    closed(card, ['etiket', 'olcu'], at, ['onceki']);
+    const olcu = cell(card.olcu, `${at}.olcu`, context, { allowText: false });
+    const previous = Object.hasOwn(card, 'onceki')
+      ? cell(card.onceki, `${at}.onceki`, context, { allowText: false, unit: olcu.tur === 'deger' ? olcu.birim : null })
+      : undefined;
+    if (previous?.tur === 'deger' && olcu.tur !== 'deger') fail('YAPI', `${at}.onceki`);
     return Object.freeze({
       etiket: text(card.etiket, REPORT_COMPONENT_LIMITS.cardLabelChars, `${at}.etiket`),
-      olcu: cell(card.olcu, `${at}.olcu`, context, { allowText: false })
+      olcu,
+      ...(previous ? { onceki: previous } : {})
     });
   });
   return Object.freeze({ kartlar: Object.freeze(cards) });
 }
 
 function chartPayload(value, path, context) {
-  closed(value, ['baslik', 'cizim', 'birim', 'seriler'], path);
+  closed(value, ['baslik', 'cizim', 'birim', 'seriler'], path, ['boyut']);
   if (!REPORT_CHART_KINDS.includes(value.cizim)) fail('ALAN', `${path}.cizim`);
   if (!REPORT_COMPONENT_UNITS.includes(value.birim)) fail('BIRIM', `${path}.birim`);
+  if (Object.hasOwn(value, 'boyut') && !REPORT_CHART_SIZES.includes(value.boyut)) fail('ALAN', `${path}.boyut`);
+  const shape = REPORT_CHART_SHAPES[value.cizim];
+  // Parça–bütün gösterimi yalnızca toplanabilir sayım taşır; yüzde, gün ya da saat dilimlenmez ve yığılmaz.
+  if ((shape.dilim || shape.yigin) && value.birim !== 'adet') fail('BIRIM', `${path}.birim`);
   const names = new Set();
   let labels = null;
   const series = dense(value.seriler, 1, REPORT_COMPONENT_LIMITS.chartSeries, `${path}.seriler`).map((entry, index) => {
@@ -381,7 +424,13 @@ function chartPayload(value, path, context) {
     labels ??= sequence;
     return Object.freeze({ ad: name, noktalar: Object.freeze(points) });
   });
-  return Object.freeze({ baslik: text(value.baslik, REPORT_COMPONENT_LIMITS.captionChars, `${path}.baslik`), cizim: value.cizim, birim: value.birim, seriler: Object.freeze(series) });
+  // Dilimli grafik tek seridir ve 2–6 dilim taşır; yığılmış grafik en az iki parça (seri) ister.
+  if (shape.dilim && (series.length !== 1 || labels.length < 2 || labels.length > REPORT_COMPONENT_LIMITS.chartSlices)) fail('YAPI', `${path}.seriler`);
+  if (shape.yigin && series.length < 2) fail('YAPI', `${path}.seriler`);
+  return Object.freeze({
+    baslik: text(value.baslik, REPORT_COMPONENT_LIMITS.captionChars, `${path}.baslik`), cizim: value.cizim, birim: value.birim, seriler: Object.freeze(series),
+    ...(Object.hasOwn(value, 'boyut') ? { boyut: value.boyut } : {})
+  });
 }
 
 const PAYLOADS = Object.freeze({
@@ -430,7 +479,7 @@ function payloadRefs(type, data) {
   if (type === 'madde_listesi' || type === 'numarali_liste') return data.ogeler.flatMap((item) => item.kanitlar);
   const measureRefs = (measure) => (measure.tur === 'gonderge' ? [measure.gonderge] : measure.tur === 'deger' ? measure.kanitlar : []);
   if (type === 'tablo') return data.satirlar.flatMap((row) => [...row.hucreler.flatMap(measureRefs), ...row.kanitlar]);
-  if (type === 'gosterge_karti') return data.kartlar.flatMap((card) => measureRefs(card.olcu));
+  if (type === 'gosterge_karti') return data.kartlar.flatMap((card) => [...measureRefs(card.olcu), ...(card.onceki ? measureRefs(card.onceki) : [])]);
   if (type === 'grafik') return data.seriler.flatMap((entry) => entry.noktalar.flatMap((point) => measureRefs(point.olcu)));
   return [];
 }

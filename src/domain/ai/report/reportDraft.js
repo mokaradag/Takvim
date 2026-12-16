@@ -1,4 +1,4 @@
-import { assembleSectionComponents } from './reportComponentComposition.js';
+import { assembleSectionComponents, reportServerShownValues } from './reportComponentComposition.js';
 import { bindReportDraft } from './reportProvenance.js';
 import { REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
 import { foldReportClaimText, reportClaimQuoteBoundaries } from './reportRichText.js';
@@ -384,7 +384,7 @@ export function reportClaimIssueText(issue) {
  *   Bölüm planı, aynı kanıt paketi, isteğe bağlı ek kaynak paketi ve işaretleme dizisi.
  * @returns {{ sozlesme: string, bolumler: object[], iddialar: object[], uyarilar: object[] }} Doğrulanmış taslak.
  */
-export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage = null, flaggedClaims = null, componentIssues = null }) {
+export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage = null, flaggedClaims = null, componentIssues = null, serverCards = undefined }) {
   const collectClaimIssues = Array.isArray(flaggedClaims);
   const pendingComponents = [];
   if (typeof rawText !== 'string' || !rawText.trim()) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.EMPTY);
@@ -431,6 +431,11 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
 
   const planned = new Map(plan.bolumler.map((section, index) => [section.kimlik, { section, index }]));
   const componentPlan = isPlainObject(plan.bilesenler) ? new Map(plan.bilesenler.bolumler.map((entry) => [entry.bolum, entry.izinli])) : null;
+  // Son kabul kapısı: sunucu kartlarının değerleri ve önceki bölümlerde kabul edilen kart ve grafik değerleri raporda
+  // bir kez gösterilir; aynı değerleri yineleyen kart ya da grafik önerisi yalnızca kendi yerinde düşer.
+  const shownValues = componentPlan
+    ? (plan.bilesenler.gorseller === 'duzyazi_agirlikli' ? new Set() : reportServerShownValues(evidencePackage, serverCards))
+    : null;
   if (!Array.isArray(parsed.bolumler) || parsed.bolumler.length === 0 || parsed.bolumler.length > REPORT_DRAFT_LIMITS.maxSections) {
     throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SECTION, '$.bolumler');
   }
@@ -484,7 +489,7 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
     if (componentPlan) {
       const assembled = assembleSectionComponents(section.bilesenler, {
         bolum: { kimlik: section.kimlik, rol: planSection.rol, kaynak_izni: Array.isArray(planSection.ek_kaynaklar) ? planSection.ek_kaynaklar : null },
-        izinli: componentPlan.get(section.kimlik) ?? [], evidencePackage, knownRefs: known, chunkSources: chunkSource
+        izinli: componentPlan.get(section.kimlik) ?? [], evidencePackage, knownRefs: known, chunkSources: chunkSource, gosterilen: shownValues
       });
       components = Object.freeze(assembled.bilesenler);
       pendingComponents.push(...assembled.sorunlar);

@@ -204,15 +204,22 @@ test('bileşenli üretim: tek yazım çağrısı, v3 kompozisyonu, sekiz türün
     for (const field of ['gonderge', 'eksilen', 'cikan']) {
       assert.ok(messages[0].content.includes(field) && messages.at(-1).content.includes(field));
     }
-    assert.match(messages.at(-1).content, /proje tablosunu yineleme/u);
+    // Son kabul kapısı: sunucu görselleri açıkken kartların ve proje tablosunun değerleri başka türle yeniden gösterilmez;
+    // az veriye grafik önerilmez ve paralel öğeler madde ile verilir.
+    assert.match(messages.at(-1).content, /Bu değerleri ve onlardan türeyen açık görev dağılımını \(geciken, 7 gün içinde terminli, diğer açık\) kart, tablo, pasta, halka ya da başka bir grafik türüyle yeniden gösterme; proje tablosundaki değerleri de grafikle yeniden çizme/u);
+    assert.match(messages.at(-1).content, /Az veri için grafik çizme: çizgi grafik aynı ölçünün en az üç dönemini/u);
+    assert.match(messages.at(-1).content, /Bir değeri raporda yalnızca bir kez görsel olarak göster/u);
+    assert.match(messages.at(-1).content, /Paralel ve kısa öğeleri madde ile ver/u);
+    for (const kind of composition.REPORT_CHART_KINDS) assert.ok(messages.at(-1).content.includes(`"${kind}"`), kind);
     assert.match(messages.at(-1).content, /toplam en çok 12 bileşen/u);
     assert.ok(messages.at(-1).content.includes('[a-z][a-z0-9_]{0,23}'));
     const blocks = freeBlocks(view);
     const types = new Set(view.kompozisyon.bolumler.flatMap((section) => section.bloklar.map((block) => block.tur)));
     for (const type of ['paragraf', 'alt_baslik', 'madde_listesi', 'numarali_liste', 'tablo', 'gosterge_karti', 'grafik', 'vurgu_kutusu']) assert.ok(types.has(type), type);
-    // Bileşen kimliği tür sırasıyla verilir; reddedilen öneri numarasını korur (kimlik konum değildir).
+    // Bileşen kimliği tür sırasıyla verilir; reddedilen öneri numarasını korur (kimlik konum değildir). Proje tablosunu
+    // (Tablo 1) yineleyen grafik (`faaliyetler:grafik.1`) düşer, numarası başka bileşene verilmez.
     assert.deepEqual(blocks.filter((block) => block.kimlik.startsWith('faaliyetler:')).map((block) => block.kimlik),
-      ['faaliyetler:alt_baslik.1', 'faaliyetler:tablo.1', 'faaliyetler:grafik.1', 'faaliyetler:madde_listesi.1']);
+      ['faaliyetler:alt_baslik.1', 'faaliyetler:tablo.1', 'faaliyetler:madde_listesi.1']);
     for (const block of blocks) {
       assert.equal(block.sahip, composition.REPORT_DATA_COMPONENTS.includes(block.tur) ? 'sunucu' : 'model', block.kimlik);
     }
@@ -222,7 +229,10 @@ test('bileşenli üretim: tek yazım çağrısı, v3 kompozisyonu, sekiz türün
     const cards = blocks.find((block) => block.tur === 'gosterge_karti');
     const evidence = evidenceOf(gateway.calls[0].messages);
     const value = (name) => evidence.kanitlar.find((item) => item.olcu === name && item.kapsam.length > 1).deger;
-    assert.deepEqual(cards.veri.kartlar.map((card) => card.olcu.deger), [value('acik'), value('acik') - value('geciken'), value('yaklasan_7_gun')]);
+    // Model kartı sunucu kartlarında olmayan bir değeri gösterir; grafik dönem hareketini kesitle birlikte verir.
+    assert.deepEqual(cards.veri.kartlar.map((card) => card.olcu.deger), [value('history.undatedDone')]);
+    const chart = blocks.find((block) => block.kimlik === 'one_cikan_gelismeler:grafik.1');
+    assert.deepEqual(chart.veri.seriler[0].noktalar.map((point) => point.olcu.deger), [value('hareket'), value('tamamlanan'), value('acik')]);
     // Model yanıtındaki gönderge değere dönüştü; kompozisyonda çözülmemiş gönderge kalmaz.
     assert.equal(JSON.stringify(view.kompozisyon).includes('"gonderge"'), false);
   });
@@ -237,7 +247,11 @@ test('yerel sorunlar: geçersiz bileşenler ayrı ayrı işaretlenir, bölümün
       ['yonetici_degerlendirmesi', 'gosterge_karti', 'IZIN'],
       ['one_cikan_gelismeler', 'grafik', 'IZIN'],
       ['one_cikan_gelismeler', 'vurgu_kutusu', 'GONDERGE'],
+      // Sunucunun proje tablosu (Tablo 1) aynı proje değerlerini gösterir; grafikle yeniden çizilmez.
+      ['faaliyetler', 'grafik', 'TEKRAR'],
       ['faaliyetler', 'tablo', 'OLCU'],
+      // İki noktalı, dönemsiz çizgi grafik az veri için uygun değildir.
+      ['oncelikler', 'grafik', 'UYGUNLUK'],
       ['oncelikler', 'grafik', 'VERI_YOK']
     ]);
     for (const issue of issues) {
@@ -293,7 +307,10 @@ test('Word: onaylanan bileşenler dinamik tablo ve şekil numarası, yinelenen b
       .filter((match) => match?.[1] === label).map((match) => Number(match[2]));
     assert.deepEqual(numbers('Tablo'), expected('Tablo'), 'tablo numaraları Stüdyo ile aynı');
     assert.deepEqual(numbers('Şekil'), expected('Şekil'), 'şekil numaraları Stüdyo ile aynı');
-    assert.ok(expected('Şekil').length >= 3, 'bileşen şekilleri numaralanır');
+    // Kanonik stilde kartlar açık görev dağılımını gösterdiğinden sunucu Şekil 1'i çizmez; proje tablosunu yineleyen
+    // grafik düştüğünden tek bileşen şekli Şekil 1 olur.
+    assert.equal(view.sunum.sekil1, null);
+    assert.deepEqual(expected('Şekil'), [1], 'bileşen şekli numaralanır');
     assert.deepEqual(expected('Şekil'), expected('Şekil').map((_, index) => index + 1), 'numaralar kesintisiz');
     assert.ok(texts.some((text) => text.startsWith('Tablo') && text.includes('Proje bazında dönemde tamamlanan görevler')));
     assert.ok(texts.some((text) => /yalnızca yetkili görünür görevleri yansıtır/u.test(text)), 'kısmi görünürlük notu');
@@ -311,8 +328,8 @@ test('Word: onaylanan bileşenler dinamik tablo ve şekil numarası, yinelenen b
     const charts = [...document.entries.keys()].filter((name) => /^word\/charts\/chart-bilesen\d+\.xml$/u.test(name));
     assert.equal(charts.length, freeBlocks(view).filter((block) => block.tur === 'grafik').length);
     const chartKinds = charts.map((name) => document.entries.get(name).toString('utf8'));
-    assert.ok(chartKinds.some((xml) => xml.includes('<c:barDir val="col"/>')) && chartKinds.some((xml) => xml.includes('<c:barDir val="bar"/>'))
-      && chartKinds.some((xml) => xml.includes('<c:lineChart>')), 'çubuk, yatay çubuk ve çizgi');
+    // Az veriye çizgi grafik ve Tablo 1'i yineleyen yatay çubuk eklenmez: belgede yalnızca sütun grafik vardır.
+    assert.deepEqual(chartKinds.map((xml) => /<c:barDir val="(\w+)"\/>/u.exec(xml)?.[1] ?? (xml.includes('<c:lineChart>') ? 'cizgi' : '?')), ['col'], 'yalnızca sütun grafik');
     const body = paragraphs(document.xml).map((paragraph) => paragraph.text).join('\n');
     for (const secret of ['GİZLİ-BAŞLIK-GRAFİK', 'GİZLİ-METİN-VURGU', 'GİZLİ-BAŞLIK-TABLO', 'GİZLİ-BAŞLIK-BOS']) assert.equal(body.includes(secret), false, secret);
     assert.ok(body.includes('Karar ihtiyacı'), 'vurgu kutusu etiketi');
@@ -348,7 +365,8 @@ test('yapılandırma: Anlatı odaklı sunumda veri bileşenleri plana girmez; ö
     for (const type of ['tablo', 'gosterge_karti', 'grafik']) assert.equal(planned.includes(type), false, type);
     assert.ok(freeBlocks(prose).every((block) => !composition.REPORT_DATA_COMPONENTS.includes(block.tur)));
     assert.deepEqual(componentIssues(prose).filter((issue) => issue.kod !== 'IZIN').map(({ bilesenTuru, kod }) => [bilesenTuru, kod]), [['alt_baslik', 'YAPI']]);
-    assert.equal(componentIssues(prose).filter((issue) => issue.kod === 'IZIN').length, 5);
+    // Sorunsuz senaryoda üç veri bileşeni (kart, grafik ve tablo) anlatı odaklı sunumda izinli değildir.
+    assert.equal(componentIssues(prose).filter((issue) => issue.kod === 'IZIN').length, 3);
     assert.ok(!freeBlocks(prose).some((block) => block.tur === 'alt_baslik'));
   });
   const custom = componentGateway({ faulty: false });
@@ -362,7 +380,8 @@ test('yapılandırma: Anlatı odaklı sunumda veri bileşenleri plana girmez; ö
     const faaliyet = planOf(custom.calls[0].messages).bolumler.find((section) => section.kimlik === 'faaliyetler');
     assert.deepEqual(faaliyet.bilesenler.izinli, [{ tur: 'tablo', en_cok: 1 }]);
     assert.deepEqual(freeBlocks(view).filter((block) => block.kimlik.startsWith('faaliyetler:')).map((block) => block.tur), ['tablo']);
-    assert.deepEqual(componentIssues(view).filter((issue) => issue.bolum === 'faaliyetler').map((issue) => issue.kod), ['IZIN', 'IZIN', 'IZIN']);
+    // Alt başlık ve madde listesi bu bölümde seçilmediğinden izinli değildir.
+    assert.deepEqual(componentIssues(view).filter((issue) => issue.bolum === 'faaliyetler').map((issue) => [issue.bilesenTuru, issue.kod]), [['alt_baslik', 'IZIN'], ['madde_listesi', 'IZIN']]);
   });
   assert.throws(() => studioConfig.validateStudioConfig(config({ bilesenler: { bolumler: [{ bolum: 'faaliyetler', bicimler: 'tumu' }] } }), { now: new Date('2026-11-10T09:00:00+03:00') }),
     (error) => error.code === 'STUDIO_PRESENTATION_INVALID', 'akıllı yapıda bölüm tercihi reddedilir');
@@ -436,12 +455,14 @@ test('bölüm tercihi: bütün uygun biçimler varsayılan sınırla seçilince 
   }
 });
 
-test('Word: sekiz sütuna pozitif genişlik ayırır, kart kopyalarının yer işaretini çoğaltmaz ve çizgi boşluklarını açıklar', async () => {
+test('Word: sekiz sütuna pozitif genişlik ayırır, kart kopyalarının yer işaretini çoğaltmaz ve grafik boşluklarını açıklar', async () => {
   const gateway = studioGateway((request) => {
     const response = JSON.parse(writerResponseFor(request.messages));
     const evidence = evidenceOf(request.messages);
     const open = evidence.kanitlar.find(({ olcu }) => olcu === 'acik');
     const overdue = evidence.kanitlar.find(({ olcu }) => olcu === 'geciken');
+    const moved = evidence.kanitlar.find(({ olcu }) => olcu === 'hareket');
+    const undated = evidence.kanitlar.find(({ olcu }) => olcu === 'history.undatedDone');
     const gonderge = (item) => ({ tur: 'gonderge', gonderge: item.id });
     const chapter = response.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler');
     chapter.bilesenler = [
@@ -449,10 +470,12 @@ test('Word: sekiz sütuna pozitif genişlik ayırır, kart kopyalarının yer i�
         { kimlik: 'not', baslik: 'Görev', tur: 'metin' },
         ...Array.from({ length: 7 }, (_, index) => ({ kimlik: `olcu_${index}`, baslik: `Durum ${index}`, tur: 'olcu', birim: 'adet' }))
       ], satirlar: [{ hucreler: [{ tur: 'metin', metin: 'Dönem görevleri' }, ...Array(7).fill(gonderge(open))], kanitlar: [open.id] }] } },
-      { tur: 'gosterge_karti', veri: { kartlar: [{ etiket: 'Açık görev', olcu: gonderge(open) }, { etiket: 'Geciken görev', olcu: gonderge(overdue) }] } },
-      { tur: 'grafik', veri: { baslik: 'Görev çizgisi', birim: 'adet', cizim: 'cizgi', seriler: [{ ad: 'Görev_x0041_',
+      // Kart sunucu kartlarını ve proje tablosunu yinelemez (TEKRAR); grafik bir eksik değerle birlikte üç bilinen değer
+      // taşır (UYGUNLUK değil).
+      { tur: 'gosterge_karti', veri: { kartlar: [{ etiket: 'Tarihsiz tamamlanan', olcu: gonderge(undated) }] } },
+      { tur: 'grafik', veri: { baslik: 'Görev görünümü', birim: 'adet', cizim: 'cubuk', seriler: [{ ad: 'Görev_x0041_',
         noktalar: [{ etiket: 'Geciken_x000D_', olcu: gonderge(overdue) }, { etiket: 'Eksik zaman', olcu: { tur: 'bos' } },
-          { etiket: 'Gerçek sıfır', olcu: gonderge(overdue) }] }] } }
+          { etiket: 'Gerçek sıfır', olcu: gonderge(overdue) }, { etiket: 'Hareket', olcu: gonderge(moved) }] }] } }
     ];
     assert.equal(overdue.deger, 0, 'sentetik gecikme sayısı sıfır');
     return { text: JSON.stringify(response) };
@@ -480,11 +503,15 @@ test('Word: sekiz sütuna pozitif genişlik ayırır, kart kopyalarının yer i�
     assert.equal(widths.reduce((sum, width) => sum + width), 9026);
     assert.equal([...document.xml.matchAll(/<w:bookmarkStart w:id="701"/gu)].length, 1);
     assert.equal([...document.xml.matchAll(/<w:bookmarkEnd w:id="701"/gu)].length, 1);
-    assert.ok(paragraphs(document.xml).some(({ text }) => text.includes('Eksik zaman: Yetkili kayıtlarda değer yok') && text.includes('Gerçek sıfır: 0')));
+    // Sütun grafikte gerçek sıfır çizilir; yalnızca eksik değer grafiğin altındaki notta açıklanır (sıfır sayılmaz).
+    assert.ok(paragraphs(document.xml).some(({ text }) => text.includes('Eksik zaman: Yetkili kayıtlarda değer yok') && !text.includes('Gerçek sıfır')));
     const chart = document.entries.get('word/charts/chart-bilesen1.xml').toString('utf8');
     assert.match(chart, /<c:pt idx="2"><c:v>0<\/c:v><\/c:pt>/u);
     assert.doesNotMatch(chart.slice(chart.indexOf('<c:numCache>')), /<c:pt idx="1">/u);
-    assert.doesNotMatch(chart, /<c:dLbls>/u);
+    // Sütunun değer etiketi ucundadır; boş noktanın değeri olmadığından etiketi de yoktur ve boşluk olarak çizilir.
+    assert.match(chart, /<c:dLbls>[\s\S]*<c:dLblPos val="outEnd"\/>/u);
+    assert.match(chart, /<c:valAx>[\s\S]*<c:delete val="1"\/>/u);
+    assert.match(chart, /<c:dispBlanksAs val="gap"\/>/u);
     assert.match(chart, /<c:legend>/u);
     assert.match(chart, /Görev_x0041_/u);
     const workbook = readZipEntries(document.entries.get('word/embeddings/bilesen-verisi1.xlsx'));
@@ -553,30 +580,37 @@ test('yerel eleme alt başlığı başka içeriğe taşımaz, geçerli kardeşle
   assert.deepEqual(result.sorunlar.map(({ kod }) => kod).sort(), ['VERI_YOK', 'YAPI']);
   const grafik = (refs) => ({ tur: 'grafik', veri: { baslik: 'Akış', cizim: 'cizgi', birim: 'adet',
     seriler: [{ ad: 'Adet', noktalar: refs.map((gonderge) => ({ etiket: gonderge, olcu: { tur: 'gonderge', gonderge } })) }] } });
-  assert.equal(run([grafik(['E1', 'E2'])]).sorunlar[0].kod, 'OLCU');
-  assert.equal(run([grafik(['E1', 'E9'])]).sorunlar[0].kod, 'OLCU');
-  assert.equal(run([grafik(['E1', 'E10'])]).bilesenler.length, 1);
-  assert.equal(run([grafik(['E5', 'E8'])]).bilesenler.length, 1);
+  // Sonuç: kabul, ölçü hatası (OLCU) ya da ölçüleri geçerli ama az veri taşıyan grafik (UYGUNLUK). Ölçü denetimi
+  // yoğunluktan önce çalışır; iki noktalı grafikler bağları doğruysa yalnızca uygunluk nedeniyle düşer.
+  const outcome = (item) => { const out = run([item]); return out.bilesenler.length === 1 ? 'kabul' : out.sorunlar[0].kod; };
+  assert.equal(outcome(grafik(['E1', 'E2'])), 'OLCU');
+  assert.equal(outcome(grafik(['E1', 'E9'])), 'OLCU');
+  assert.equal(outcome(grafik(['E1', 'E10'])), 'UYGUNLUK');
+  // Aynı ölçünün ardışık üç dönemi eğilim çizgisidir; ters sıralı dönemler eğilim sayılmaz.
+  pkg.kanitlar.push({ ...pkg.kanitlar[0], id: 'E11', donem: { baslangic: '2026-10-19', bitis: '2026-10-25' } });
+  assert.equal(outcome(grafik(['E11', 'E10', 'E1'])), 'kabul');
+  assert.equal(outcome(grafik(['E1', 'E10', 'E11'])), 'UYGUNLUK');
+  assert.equal(outcome(grafik(['E5', 'E8'])), 'UYGUNLUK');
   pkg.kanitlar.find(({ id }) => id === 'E9').deger = null;
-  assert.equal(run([grafik(['E1', 'E9'])]).sorunlar[0].kod, 'OLCU');
-  assert.equal(run([grafik(['E1', 'E6'])]).bilesenler.length, 1);
+  assert.equal(outcome(grafik(['E1', 'E9'])), 'OLCU');
+  assert.equal(outcome(grafik(['E1', 'E6'])), 'UYGUNLUK');
   for (const cizim of ['cizgi', 'yatay_cubuk']) {
     const chart = grafik(['E5', 'E8']);
     chart.veri.cizim = cizim;
     const [a, b] = chart.veri.seriler[0].noktalar;
     a.etiket = 'P-B';
     b.etiket = 'P-A';
-    assert.equal(run([chart]).sorunlar[0].kod, 'OLCU');
+    assert.equal(outcome(chart), 'OLCU');
     a.etiket = 'P-A';
     b.etiket = 'P-B';
-    assert.equal(run([chart]).bilesenler.length, 1);
+    assert.equal(outcome(chart), 'UYGUNLUK');
   }
   const karisik = grafik(['F1', 'E6']);
   karisik.veri.cizim = 'cubuk';
   karisik.veri.birim = 'yuzde';
-  assert.equal(run([karisik]).sorunlar[0].kod, 'OLCU');
+  assert.equal(outcome(karisik), 'OLCU');
   karisik.veri.seriler[0].noktalar[1].olcu = { tur: 'bos' };
-  assert.equal(run([karisik]).bilesenler.length, 1);
+  assert.equal(outcome(karisik), 'UYGUNLUK');
   const row = tablo.veri.satirlar[0];
   for (const [ref, other] of [['E5', 'E1'], ['E1', 'E10'], ['E2', 'E3'], ['E3', 'E2']]) {
     row.kanitlar = [ref];
@@ -668,7 +702,8 @@ test('Word yalnızca taslağın bileşenlerini ve planın görsel sunumunu kabul
       assert.throws(() => render(extra), (error) => error.code === 'REPORT_DOCX_COMPONENT_INVALID');
     }
     const result = render({});
-    assert.equal(result.ozet.gostergeKartlari, view.sunum.kartlar.length + 3);
+    // Sunucu kartları ve modelin tek kartı (kartları yinelemeyen değer) sayılır.
+    assert.equal(result.ozet.gostergeKartlari, view.sunum.kartlar.length + 1);
     const xml = readZipEntries(result.buffer).get('word/document.xml').toString('utf8');
     assert.deepEqual([...xml.matchAll(/<wp:docPr [^>]*name="Şekil (\d+)"/gu)].map((match) => Number(match[1])), Array.from({ length: result.ozet.sekiller }, (_, i) => i + 1));
     assert.match(xml, /PRJ-UFUK/u);
@@ -798,15 +833,22 @@ test('Word yüzde grafiği ölçeği değiştirmeden tam sayıda kesir ayırıc�
   const gateway = studioGateway(({ messages }) => {
     const draft = JSON.parse(writerResponseFor(messages));
     const share = evidenceOf(messages).turetilmis.find(({ tur }) => tur === 'gecikme_payi');
-    const points = ['A', 'B'].map((etiket) => ({ etiket, olcu: { tur: 'gonderge', gonderge: share.id } }));
+    const points = ['A', 'B', 'C'].map((etiket) => ({ etiket, olcu: { tur: 'gonderge', gonderge: share.id } }));
     draft.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').bilesenler = [
       { tur: 'grafik', veri: { baslik: 'Gecikme payı', cizim: 'cubuk', birim: 'yuzde', seriler: [{ ad: 'Pay', noktalar: points }] } }
     ];
     return { text: JSON.stringify(draft) };
   });
-  await withStudioStack({ gateway }, async ({ deps }) => {
+  await withStudioStack({ gateway }, async (stack) => {
+    // Gecikme payı yalnızca geciken kartında gösterilir. Kurumsal stil bu kartı içermiyorsa yüzde grafiği yineleme
+    // sayılmaz; kanonik stilde aynı grafik kartı yinelediği için düşer (TEKRAR).
+    const assets = await loadStudioAssets();
+    const style = structuredClone(assets.style);
+    style.gorseller.gosterge_kartlari = ['tamamlanan', 'acik'];
+    const deps = { ...stack.deps, loadAssets: async () => ({ ...assets, style }) };
     const body = config();
     body.istek.kapsam = { tur: 'projeler', kimlikler: ['PRJ-PUSULA'] };
+    assert.deepEqual(componentIssues(await generate(stack.deps, body)).map(({ kod }) => kod), ['TEKRAR']);
     const view = await generate(deps, body);
     assert.deepEqual(componentIssues(view), []);
     const doc = await exportDocx(deps, await approve(deps, await review(deps, view)));
@@ -831,15 +873,18 @@ test('proje kodu ve tekil adı tablo ve grafikte aynı yetkili ölçüyü gerekt
       evidencePackage: pkg, knownRefs: composition.reportCompositionKnownRefs(pkg) });
     return result.sorunlar.map(({ kod }) => kod);
   };
+  // Ölçü bağı geçerli olduğunda tablo kalır; tek değerli grafik ise ölçü denetiminden geçip yalnızca az veri nedeniyle
+  // (UYGUNLUK) düşer. Bağ geçersizse iki bileşen de OLCU ile düşer.
+  const valid = ['UYGUNLUK'];
   for (const label of ['P-A', 'Kuzey']) {
-    assert.deepEqual(run(label, 'E5'), []);
+    assert.deepEqual(run(label, 'E5'), valid);
     assert.deepEqual(run(label, 'E1'), ['OLCU', 'OLCU']);
   }
   for (const label of ['P-B', 'Ufuk']) assert.deepEqual(run(label, 'E5'), ['OLCU', 'OLCU']);
-  assert.deepEqual(run('Toplam', 'E1'), []);
-  assert.deepEqual(run('Kuzey ve çevresi', 'E1'), []);
+  assert.deepEqual(run('Toplam', 'E1'), valid);
+  assert.deepEqual(run('Kuzey ve çevresi', 'E1'), valid);
   pkg.kanitlar.at(-1).proje_adi = 'Kuzey';
-  assert.deepEqual(run('Kuzey', 'E1'), []);
+  assert.deepEqual(run('Kuzey', 'E1'), valid);
   assert.deepEqual(run('P-A', 'E1'), ['OLCU', 'OLCU']);
 });
 
@@ -874,7 +919,15 @@ test('v3 doğrulaması paket dışı metin atfını ve başka projeye taşınan 
     for (const type of ['vurgu_kutusu', 'grafik', 'tablo']) {
       const doc = structuredClone(view.kompozisyon);
       const section = doc.bolumler.find(({ kimlik }) => kimlik === (type === 'vurgu_kutusu' ? 'yonetici_degerlendirmesi' : 'faaliyetler'));
-      const block = section.bloklar.find((item) => item.tur === type && item.icerik === 'bilesen');
+      let block = section.bloklar.find((item) => item.tur === (type === 'grafik' ? 'tablo' : type) && item.icerik === 'bilesen');
+      if (type === 'grafik') {
+        // Proje grafiği Tablo 1'i yinelediğinden üretimde düşer; saklı kompozisyonun doğrulaması tablodan kurulan proje
+        // etiketli grafikle sınanır (önce geçerli olduğu doğrulanır).
+        const chart = { ...block, kimlik: block.kimlik.replace(':tablo.', ':grafik.'), tur: 'grafik', veri: { baslik: block.veri.baslik, cizim: 'yatay_cubuk', birim: 'adet',
+          seriler: [{ ad: 'Tamamlanan', noktalar: block.veri.satirlar.map((row) => ({ etiket: row.hucreler[1].kapsam.kimlik, olcu: row.hucreler[1] })) }] } };
+        section.bloklar[section.bloklar.indexOf(block)] = block = chart;
+        check(doc);
+      }
       if (type === 'vurgu_kutusu') {
         block.veri.kanitlar = block.kaynaklar = ['E9999'];
         section.kaynaklar = [...new Set(section.bloklar.flatMap((item) => item.kaynaklar))];
@@ -895,6 +948,7 @@ test('önceki dönem tek projenin ikinci satırına dönüşmez', async () => {
     body.istek.kapsam = { tur: 'proje', kimlikler: ['PRJ-KUZEY'] };
     body.istek.karsilastirma = 'onceki_donem';
     const view = await generate(deps, body);
+    // Tek projeli kapsamda proje grafiği önerilmez; tablo kalır.
     assert.deepEqual(componentIssues(view), []);
     const rows = freeBlocks(view).find(({ tur }) => tur === 'tablo').veri.satirlar;
     assert.equal(rows.length, 1);
@@ -906,7 +960,8 @@ test('Word kartları en çok üçlü sıralar, kısa metinli geniş tabloda öl�
   for (const count of [1, 4, 5, 6]) {
     const gateway = studioGateway(({ messages }) => {
       const response = JSON.parse(writerResponseFor(messages));
-      const { id } = evidenceOf(messages).kanitlar.find(({ olcu }) => olcu === 'acik');
+      // Sunucu kartlarında gösterilmeyen bir ölçü: kartlar yineleme sayılmaz.
+      const { id } = evidenceOf(messages).kanitlar.find(({ olcu }) => olcu === 'hareket');
       const olcu = { tur: 'gonderge', gonderge: id };
       const headings = ['Tamamlanan', 'Açık', 'Geciken', 'Yaklaşan', 'Tamamlanan (önceki)', 'Engellenen', 'Gecikmedeki'];
       response.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').bilesenler = [
@@ -1033,11 +1088,14 @@ test('üretim ve son kompozisyon aynı proje, hesap ve dönem bağlarını doğr
       satirlar: [{ hucreler: [{ tur: 'metin', metin }, ...ids.map(ref)], kanitlar }] } });
     const check = (proposal, valid) => {
       const { tur } = proposal;
-      const result = composition.assembleSectionComponents([proposal], { bolum, izinli: [{ tur, en_cok: 1 }], evidencePackage: pkg, knownRefs });
-      assert.deepEqual(result.sorunlar.map(({ kod }) => kod), valid ? [] : ['OLCU'], JSON.stringify(proposal));
       // Son doğrulayıcıya olumsuz örnek de ulaşsın. Hücreleri çöz, bileşeni üretim süzgecinden geçirme.
       const veri = JSON.parse(JSON.stringify(proposal.veri, (_, cell) => ['gonderge', 'fark'].includes(cell?.tur)
         ? composition.resolveReportMeasure(cell, index, pkg).olcu : cell));
+      // Bağı geçerli ama az veri taşıyan grafik üretimde yalnızca uygunluk nedeniyle düşer; saklı kompozisyonun son
+      // doğrulayıcısı ise yoğunluğu değil bağları denetler (eski kayıtlar okunur kalır).
+      const sparse = tur === 'grafik' && composition.reportChartSparseReason(veri);
+      const result = composition.assembleSectionComponents([proposal], { bolum, izinli: [{ tur, en_cok: 1 }], evidencePackage: pkg, knownRefs });
+      assert.deepEqual(result.sorunlar.map(({ kod }) => kod), valid ? (sparse ? ['UYGUNLUK'] : []) : ['OLCU'], JSON.stringify(proposal));
       const block = validateReportComponent({ tur, veri, kimlik: 'faaliyetler:' + tur + '.1', sira: 1, kaynaklar: [],
         sahip: 'sunucu', icerik: 'bilesen' }, { bolum, koken: 'sunucu', knownRefs, deriveRefs: true, generated: true });
       const validate = () => composition.buildReportCompositionV3(view.kompozisyon, new Map([[bolum.kimlik, [block]]]),
@@ -1060,12 +1118,14 @@ test('üretim ve son kompozisyon aynı proje, hesap ve dönem bağlarını doğr
     const gap = (name) => chart(['Sonuç', 'Eksik'], ['E5', 'E6'], name);
     check(gap('Kuzey'), true);
     check(gap('Ufuk'), false);
-    const siblings = composition.assembleSectionComponents([gap('Ufuk'), gap('Kuzey')], {
+    // Geçersiz kardeş yalnızca kendi yerinde düşer; üç bilinen değerli geçerli kardeş eksik değeri sıfıra çevirmeden kalır.
+    const dense = chart(['Açık', 'Geciken', 'Tamamlanan', 'Eksik'], [open.id, overdue.id, total.id, 'E6'], 'Durum');
+    const siblings = composition.assembleSectionComponents([gap('Ufuk'), dense], {
       bolum, izinli: [{ tur: 'grafik', en_cok: 1 }], evidencePackage: pkg, knownRefs
     });
     assert.deepEqual(siblings.sorunlar.map(({ kod }) => kod), ['OLCU']);
-    assert.deepEqual(siblings.bilesenler.map(({ veri }) => veri.seriler[0].ad), ['Kuzey']);
-    assert.equal(siblings.bilesenler[0].veri.seriler[0].noktalar[1].olcu.tur, 'bos');
+    assert.deepEqual(siblings.bilesenler.map(({ veri }) => veri.seriler[0].ad), ['Durum']);
+    assert.equal(siblings.bilesenler[0].veri.seriler[0].noktalar[3].olcu.tur, 'bos');
     check(table(['Adet'], ['E1'], ['E1'], 'P-A'), false);
     other.proje_adi = 'Kuzey';
     check(chart(['Kuzey'], ['E5']), false);

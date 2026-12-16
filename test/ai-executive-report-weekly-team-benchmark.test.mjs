@@ -1620,8 +1620,11 @@ test('haftalık kıyas sunum kartı: Yapılandır ekranının bileşen durumlar�
       if (state === 'dahil') assert.ok(blocks.has(id), `${id} her raporda`);
     }
     // Bu veri setinde veriye bağlı bileşenlerin koşulu sağlanır: dört projede tamamlama, açık görevlerde termin dağılımı.
-    for (const id of ['gosterge_kartlari', 'sekil_1', 'tablo_1', 'ek_a']) assert.equal(states[id], 'kosullu');
-    for (const id of ['gosterge_kartlari', 'sekil_1', 'tablo_1', 'ek_a', 'kaynak_notu']) assert.ok(blocks.has(id), `${id} kompozisyonda`);
+    // Kanonik kartlar açık, geciken ve yaklaşan görevleri gösterdiğinden Şekil 1 aynı dağılımı yinelemez (yok).
+    for (const id of ['gosterge_kartlari', 'tablo_1', 'ek_a']) assert.equal(states[id], 'kosullu');
+    assert.equal(states.sekil_1, 'yok');
+    assert.equal(view.sunum.sekil1, null);
+    for (const id of ['gosterge_kartlari', 'tablo_1', 'ek_a', 'kaynak_notu']) assert.ok(blocks.has(id), `${id} kompozisyonda`);
   });
 });
 

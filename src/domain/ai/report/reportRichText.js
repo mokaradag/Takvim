@@ -41,8 +41,15 @@ const SECTION_KEYS = ['kimlik', 'bloklar', 'one_cikan_tespit', 'bilesenler'];
 export const RICH_TEXT_LAYOUT_TYPES = Object.freeze(['alt_baslik', 'madde_listesi', 'numarali_liste', 'tablo', 'gosterge_karti', 'grafik', 'vurgu_kutusu']);
 export const RICH_TEXT_LAYOUT_SOURCES = Object.freeze(['taslak', 'olcu', 'yonetici']);
 export const RICH_TEXT_LAYOUT_LIMITS = Object.freeze({ perSection: 12, measures: 12, titleChars: 160, calloutChars: 600, ordinal: 99 });
-const LAYOUT_ENTRY_KEYS = ['kimlik', 'konum', 'kaynak', 'baslik', 'cizim'];
-const LAYOUT_CHART_KINDS = Object.freeze(['cubuk', 'yatay_cubuk', 'cizgi']);
+const LAYOUT_ENTRY_KEYS = ['kimlik', 'konum', 'kaynak', 'baslik', 'cizim', 'boyut'];
+// Bileşen sözleşmesindeki `REPORT_CHART_KINDS` ve `REPORT_CHART_SIZES` ile aynıdır (döngüsel içe aktarmayı önlemek
+// için burada yinelenir; eşitliği sınama korur).
+export const RICH_TEXT_LAYOUT_CHART_KINDS = Object.freeze([
+  'cubuk', 'yatay_cubuk', 'cizgi', 'pasta', 'halka',
+  'yigilmis_cubuk', 'yigilmis_yatay_cubuk', 'yuzde_yigilmis_cubuk', 'yuzde_yigilmis_yatay_cubuk'
+]);
+export const RICH_TEXT_LAYOUT_CHART_SIZES = Object.freeze(['kompakt', 'standart', 'tam']);
+const LAYOUT_CHART_KINDS = RICH_TEXT_LAYOUT_CHART_KINDS;
 const LAYOUT_CALLOUT_KINDS = Object.freeze(['tespit', 'risk', 'karar_ihtiyaci', 'bilgi']);
 const LAYOUT_LIST_BLOCKS = new Set(['madde', 'numara']);
 const BLOCK_KEYS = ['tur', 'parcalar'];
@@ -342,7 +349,10 @@ export function validateRichTextLayout(raw, sectionId, blocks, path = '$.bilesen
     if (baslik !== null && !['tablo', 'grafik'].includes(id.tur)) throw new RichTextError('RICH_TEXT_LAYOUT', `${at}.baslik`);
     const cizim = entry.cizim ?? null;
     if (cizim !== null && (id.tur !== 'grafik' || !LAYOUT_CHART_KINDS.includes(cizim))) throw new RichTextError('RICH_TEXT_LAYOUT', `${at}.cizim`);
-    return { kimlik: entry.kimlik, konum: entry.konum, kaynak, baslik, cizim };
+    // Son kabul kapısı: grafik boyutu yönetici tercihidir; alan yoksa "Otomatik"tir ve düzen anahtarı değişmez.
+    const boyut = entry.boyut ?? null;
+    if (boyut !== null && (id.tur !== 'grafik' || !RICH_TEXT_LAYOUT_CHART_SIZES.includes(boyut))) throw new RichTextError('RICH_TEXT_LAYOUT', `${at}.boyut`);
+    return { kimlik: entry.kimlik, konum: entry.konum, kaynak, baslik, cizim, ...(boyut ? { boyut } : {}) };
   });
 }
 
@@ -436,7 +446,9 @@ export function richTextSectionKey(section) {
   if (!Array.isArray(section?.bilesenler)) return JSON.stringify(projection);
   return JSON.stringify({
     ...projection,
-    bilesenler: section.bilesenler.map((entry) => ({ kimlik: entry.kimlik, konum: entry.konum, kaynak: entry.kaynak, baslik: entry.baslik ?? null, cizim: entry.cizim ?? null }))
+    bilesenler: section.bilesenler.map((entry) => ({
+      kimlik: entry.kimlik, konum: entry.konum, kaynak: entry.kaynak, baslik: entry.baslik ?? null, cizim: entry.cizim ?? null, ...(entry.boyut ? { boyut: entry.boyut } : {})
+    }))
   });
 }
 

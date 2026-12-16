@@ -199,8 +199,21 @@ test('belge: Türkçe tam ekip takma adları ile açıkça seçilen aynı adlı 
 });
 
 test('önizleme: kartlar, tablo ve grafik değerleri ile grafik renkleri Word çıktısıyla eşleşir', async () => {
+  const config = { ...CONFIG, istek: { ...CONFIG.istek, kapsam: { tur: 'projeler', kimlikler: ['PRJ-KUZEY', 'PRJ-MELTEM', 'PRJ-PUSULA'] } } };
+  // Kanonik stilde kartlar açık görev dağılımını gösterir; önizleme de Word da Şekil 1'i ayrıca çizmez.
   await withStudioStack({}, async ({ deps }) => {
-    const { xml, view, parts } = await approvedDocument(deps, { ...CONFIG, istek: { ...CONFIG.istek, kapsam: { tur: 'projeler', kimlikler: ['PRJ-KUZEY', 'PRJ-MELTEM', 'PRJ-PUSULA'] } } });
+    const { view, parts } = await approvedDocument(deps, config);
+    assert.equal(view.sunum.sekil1, null);
+    assert.equal(view.sunum.kartlar.length, 4);
+    assert.equal([...parts.keys()].some((name) => /^word\/(charts|embeddings)\//u.test(name)), false);
+  });
+  // Yaklaşan kartı olmayan stil türevinde Şekil 1 çizilir; önizleme ve Word aynı noktaları ve renkleri taşır.
+  const assets = await loadStudioAssets();
+  const style = structuredClone(assets.style);
+  style.gorseller.gosterge_kartlari = ['tamamlanan', 'acik', 'geciken'];
+  await withStudioStack({}, async (stack) => {
+    const deps = { ...stack.deps, loadAssets: async () => ({ ...assets, style }) };
+    const { xml, view, parts } = await approvedDocument(deps, config);
     const documentXml = xml('word/document.xml');
     assert.ok(view.sunum.kartlar.length >= 3);
     const document = parseDocxXml(documentXml, 'word/document.xml');

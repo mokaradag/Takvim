@@ -37,6 +37,13 @@ const { readFileSync } = await import('node:fs');
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const style = loadReportStyle();
+// Kanonik stilde kartlar açık, geciken ve yaklaşan görevleri gösterdiğinden Şekil 1 aynı dağılımı yinelemez ve çizilmez.
+// Şekil 1'in kurulum, çalışma kitabı ve paketleme sınamaları yaklaşan kartı olmayan bir stil türeviyle çalışır.
+const FIGURE_STYLE = (() => {
+  const value = structuredClone(style);
+  value.gorseller.gosterge_kartlari = ['tamamlanan', 'acik', 'geciken'];
+  return value;
+})();
 const template = readFileSync(path.join(ROOT, 'config/ai/bilgin_kurumsal_rapor_sablonu.docx'));
 const packages = new Map(loadWriterPackageSet().paketler.map((entry) => [entry.senaryo, entry.paket]));
 const TURKISH = 'Çç Ğğ İı Öö Şş Üü';
@@ -76,6 +83,7 @@ function render(id, { pkg = pkgOf(id), secenekler = {}, logolar = {}, kunye = KU
   const result = renderExecutiveReportDocx({ template: reportTemplate, style: reportStyle, evidencePackage: pkg, plan, draft, kunye, secenekler, logolar });
   return { ...result, plan, draft, pkg, parts: readZipEntries(result.buffer) };
 }
+const renderFigure = (id, options = {}) => render(id, { reportStyle: FIGURE_STYLE, ...options });
 
 const text = (parts, name) => parts.get(name).toString('utf8');
 const xmlOf = (parts, name) => parseDocxXml(text(parts, name), name);
@@ -133,7 +141,7 @@ const readRelations = (parts, name) => [...xmlOf(parts, name).getElementsByTagNa
 // ------------------------------------------------------------------ paket ve sözleşme
 
 test('belge: geçerli OPC paketi üretir; içerik türleri, ilişkiler, XML ve alt öğe sırası geçerlidir; yer tutucu kalmaz', () => {
-  const { parts } = render('S07', { secenekler: { gorseller: 'ayrintili' } });
+  const { parts } = renderFigure('S07', { secenekler: { gorseller: 'ayrintili' } });
   const types = xmlOf(parts, '[Content_Types].xml');
   const overrides = new Map([...types.getElementsByTagNameNS(types.documentElement.namespaceURI, 'Override')].map((item) => [attr(item, 'PartName'), attr(item, 'ContentType')]));
   const defaults = new Map([...types.getElementsByTagNameNS(types.documentElement.namespaceURI, 'Default')].map((item) => [attr(item, 'Extension'), attr(item, 'ContentType')]));
@@ -389,7 +397,13 @@ test('belge: kapsam toplamı yoksa yalnızca kısmi proje satırları dipnotu te
 
 test('belge: Şekil 1 aynı açık görev nüfusundan kurulur; kapsam ya da tamlık uyuşmazsa ve tek kategori doluysa çizilmez', () => {
   const pkg = pkgOf('S07');
-  const { parts, ozet } = render('S07', { pkg });
+  // Kanonik stil: kartlar aynı dağılımı gösterir; şekil, grafik parçası ve çalışma kitabı eklenmez.
+  const canonical = render('S07', { pkg, secenekler: { gorseller: 'ayrintili' } });
+  assert.equal(canonical.ozet.sekiller, 0);
+  assert.equal(canonical.ozet.gostergeKartlari, 4);
+  assert.equal([...canonical.parts.keys()].some((name) => /^word\/(charts|embeddings)\//u.test(name)), false);
+  assert.equal(all(xmlOf(canonical.parts, 'word/document.xml'), 'w:fldSimple').some((field) => paragraphText(field) === '1' && /SEQ Şekil/u.test(attr(field, 'w:instr'))), false);
+  const { parts, ozet } = renderFigure('S07', { pkg });
   assert.equal(ozet.sekiller, 1);
   const chart = text(parts, 'word/charts/chart1.xml');
   const values = [...chart.matchAll(/<c:numCache>[\s\S]*?<\/c:numCache>/gu)][0][0].match(/<c:v>(\d+)<\/c:v>/gu).map((v) => Number(v.replace(/\D/gu, '')));
@@ -418,28 +432,28 @@ test('belge: Şekil 1 aynı açık görev nüfusundan kurulur; kapsam ya da taml
   assert.doesNotMatch(text(parts, 'word/charts/_rels/chart1.xml.rels'), /External/u);
   const mixed = pkgOf('S07');
   mixed.kanitlar.find((item) => item.olcu === 'geciken').tamlik = 'partial';
-  assert.equal(render('S07', { pkg: reseal(mixed) }).ozet.sekiller, 0, 'farklı tamlıkta ölçüler aynı paydada birleştirilmez');
+  assert.equal(renderFigure('S07', { pkg: reseal(mixed) }).ozet.sekiller, 0, 'farklı tamlıkta ölçüler aynı paydada birleştirilmez');
   const differentScope = pkgOf('S07');
   measure(differentScope, 'geciken').kapsam = ['PRJ-PUSULA'];
-  assert.equal(render('S07', { pkg: reseal(differentScope) }).ozet.sekiller, 0, 'farklı kapsamlar aynı paydada birleştirilmez');
+  assert.equal(renderFigure('S07', { pkg: reseal(differentScope) }).ozet.sekiller, 0, 'farklı kapsamlar aynı paydada birleştirilmez');
   const flat = pkgOf('S07');
   flat.kanitlar.find((item) => item.olcu === 'geciken').deger = 0;
   flat.kanitlar.find((item) => item.olcu === 'yaklasan_7_gun').deger = 0;
   flat.turetilmis = flat.turetilmis.filter((item) => item.tur !== 'gecikme_payi');
-  assert.equal(render('S07', { pkg: reseal(flat) }).ozet.sekiller, 0, 'tek dolu kategori dağılım değildir');
+  assert.equal(renderFigure('S07', { pkg: reseal(flat) }).ozet.sekiller, 0, 'tek dolu kategori dağılım değildir');
 });
 
 test('belge: görsel tercihleri kart, tablo, grafik ve ek tablosunu belirler; şekil ve tablo numaraları sırayla atanır', () => {
-  const prose = render('S07', { secenekler: { gorseller: 'duzyazi_agirlikli' } });
+  const prose = renderFigure('S07', { secenekler: { gorseller: 'duzyazi_agirlikli' } });
   assert.deepEqual([prose.ozet.gostergeKartlari, prose.ozet.tablolar, prose.ozet.sekiller, prose.ozet.ekler], [0, 0, 0, false]);
   assert.ok(text(prose.parts, 'word/document.xml').includes('Kaynak ve Yöntem Notu:'), 'kaynak notu kaldırılamaz');
   assert.equal(prose.parts.has('word/charts/chart1.xml'), false);
-  const detailed = render('S07', { secenekler: { gorseller: 'ayrintili' } });
+  const detailed = renderFigure('S07', { secenekler: { gorseller: 'ayrintili' } });
   assert.deepEqual([detailed.ozet.tablolar, detailed.ozet.sekiller, detailed.ozet.ekler], [2, 1, true]);
   const counters = all(xmlOf(detailed.parts, 'word/document.xml'), 'w:fldSimple').map((field) => `${attr(field, 'w:instr').trim().split(' ')[1]} ${paragraphText(field)}`);
   assert.deepEqual(counters, ['Şekil 1', 'Tablo 1', 'Tablo 2']);
   assert.ok(headings(detailed.parts).includes('Ekler'));
-  const closed = render('S07', { secenekler: { gorseller: 'ayrintili', kapaliBolumler: ['ekler'] } });
+  const closed = renderFigure('S07', { secenekler: { gorseller: 'ayrintili', kapaliBolumler: ['ekler'] } });
   assert.equal(closed.ozet.ekler, false);
   assert.equal(headings(closed.parts).includes('Ekler'), false, 'kapatılan ekler başlığıyla kaldırılır');
 });
@@ -556,7 +570,7 @@ test('belge: ana ilişki parçası farklı harf büyüklüğüyle de güncelleni
     entries.set(renamed, entries.get(original));
     entries.delete(original);
   });
-  const { parts } = render('S07', { reportTemplate, logolar: { koyuZemin: syntheticLogo() } });
+  const { parts } = renderFigure('S07', { reportTemplate, logolar: { koyuZemin: syntheticLogo() } });
   assert.equal(parts.has(original), false);
   const rels = new Map(readRelations(parts, renamed).map((node) => [attr(node, 'Id'), attr(node, 'Target')]));
   const document = xmlOf(parts, 'word/document.xml');
@@ -931,8 +945,8 @@ test('belge: eşdeğer kesit anları ve İstanbul gününe taşan ek tarihleri k
   const task = pkg.kanitlar.find((item) => item.tur === 'gorev' && !item.kesit_sonrasi_degisti && item.durum === 'tamamlandi');
   task.hedef_bitis = '2026-11-07T22:30:00Z';
   task.gerceklesen_bitis = '2026-11-04T21:30:00Z';
-  const result = render('S07', { pkg: reseal(pkg), secenekler: { gorseller: 'ayrintili' } });
-  assert.equal(result.ozet.gostergeKartlari, 4);
+  const result = renderFigure('S07', { pkg: reseal(pkg), secenekler: { gorseller: 'ayrintili' } });
+  assert.equal(result.ozet.gostergeKartlari, 3);
   assert.equal(result.ozet.sekiller, 1);
   const row = all(xmlOf(result.parts, 'word/document.xml'), 'w:tr')
     .find((item) => paragraphText(child(item, 'w:tc')) === task.baslik);
@@ -1399,7 +1413,7 @@ test('belge: gösterge tablosunun özellikleri eksikse şablon hatası döner', 
 });
 
 test('belge: çizim ve ilişki kimlikleri ile grafik ve logo parçaları çakışmadan eklenir', () => {
-  const original = render('S07', { logolar: { koyuZemin: syntheticLogo() } });
+  const original = renderFigure('S07', { logolar: { koyuZemin: syntheticLogo() } });
   const relPath = 'word/_rels/document.xml.rels';
   const chart = 'word/charts/chart1.xml';
   const workbook = 'word/embeddings/sekil-1-verisi.xlsx';
@@ -1415,7 +1429,7 @@ test('belge: çizim ve ilişki kimlikleri ile grafik ve logo parçaları çakı�
     }
   });
   const logolar = { koyuZemin: syntheticLogo(30), acikZemin: syntheticLogo() };
-  const { parts } = render('S07', { reportTemplate, logolar });
+  const { parts } = renderFigure('S07', { reportTemplate, logolar });
   const document = xmlOf(parts, 'word/document.xml');
   const drawings = [...all(document, 'wp:docPr'), ...all(xmlOf(parts, 'word/header1.xml'), 'wp:docPr')];
   const drawingIds = drawings.map((node) => attr(node, 'id'));
@@ -1436,17 +1450,17 @@ test('belge: çizim ve ilişki kimlikleri ile grafik ve logo parçaları çakı�
 
 test('belge: grafik içerik türlerini tekil tutar ve uyumsuz türü reddeder', () => {
   const part = '[Content_Types].xml';
-  const original = render('S07');
+  const original = renderFigure('S07');
   const inheritedManifest = text(original.parts, part).replace('Extension="xlsx"', "Extension='XlSx'");
   const reportTemplate = patchedTemplate((entries) => entries.set(part, Buffer.from(inheritedManifest)));
-  const { parts } = render('S07', { reportTemplate });
+  const { parts } = renderFigure('S07', { reportTemplate });
   const manifest = xmlOf(parts, part);
   const typeNodes = (tag) => [...manifest.getElementsByTagNameNS(manifest.documentElement.namespaceURI, tag)];
   assert.equal(typeNodes('Default').filter((node) => attr(node, 'Extension')?.toLowerCase() === 'xlsx').length, 1);
   assert.equal(typeNodes('Override').filter((node) => attr(node, 'PartName') === '/word/charts/chart1.xml').length, 1);
   const incompatible = patchedTemplate((entries) => entries.set(part,
     Buffer.from(inheritedManifest.replace('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/xml'))));
-  assert.throws(() => render('S07', { reportTemplate: incompatible }),
+  assert.throws(() => renderFigure('S07', { reportTemplate: incompatible }),
     (error) => error.code === REPORT_DOCX_ERROR_CODES.TEMPLATE && error.reason === 'parca_turu');
 
   const xlsx = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -1454,9 +1468,9 @@ test('belge: grafik içerik türlerini tekil tutar ve uyumsuz türü reddeder', 
   const withWorkbookOverride = (overrideType, extensionType) => patchedTemplate((entries) => entries.set(part,
     Buffer.from(inheritedManifest.replace(xlsx, extensionType)
       .replace('</Types>', `<Override PartName="${workbook}" ContentType="${overrideType}"/></Types>`))));
-  assert.throws(() => render('S07', { reportTemplate: withWorkbookOverride('application/xml', xlsx) }),
+  assert.throws(() => renderFigure('S07', { reportTemplate: withWorkbookOverride('application/xml', xlsx) }),
     (error) => error.code === REPORT_DOCX_ERROR_CODES.TEMPLATE && error.reason === 'parca_turu');
-  const overridesDefault = render('S07', { reportTemplate: withWorkbookOverride(xlsx, 'application/xml') }).parts;
+  const overridesDefault = renderFigure('S07', { reportTemplate: withWorkbookOverride(xlsx, 'application/xml') }).parts;
   assert.ok(overridesDefault.has(workbook.slice(1)));
   assert.ok(text(overridesDefault, part).includes('Extension="XlSx" ContentType="application/xml"'));
 });
@@ -1468,10 +1482,10 @@ test('belge: grafik paketinin girdi sınırını aşması rapor boyutu hatası v
     }
   });
   const pkg = pkgOf('S07');
-  const plan = buildReportSectionPlan(pkg, style);
+  const plan = buildReportSectionPlan(pkg, FIGURE_STYLE);
   const draft = draftFor(pkg, plan);
   const renderSized = (count) => renderExecutiveReportDocx({
-    template: sizedTemplate(count), style, evidencePackage: pkg, plan, draft, kunye: KUNYE
+    template: sizedTemplate(count), style: FIGURE_STYLE, evidencePackage: pkg, plan, draft, kunye: KUNYE
   });
   assert.equal(readOoxmlPackage(renderSized(255).buffer).size, 256);
   assert.throws(() => renderSized(256), (error) => error.code === REPORT_DOCX_ERROR_CODES.TOO_LARGE);
@@ -1480,7 +1494,7 @@ test('belge: grafik paketinin girdi sınırını aşması rapor boyutu hatası v
 test('belge: grafik için şablonun parça hiyerarşisiyle çakışmayan ad seçilir', () => {
   const childPart = 'word/charts/chart1.xml/veri.xml';
   const reportTemplate = patchedTemplate((entries) => entries.set(childPart, Buffer.from('<part/>')));
-  const { parts } = render('S07', { reportTemplate });
+  const { parts } = renderFigure('S07', { reportTemplate });
   assert.ok(parts.has(childPart));
   assert.ok(parts.has('word/charts/chart2.xml'));
   const blocked = patchedTemplate((entries) => {
@@ -1489,7 +1503,7 @@ test('belge: grafik için şablonun parça hiyerarşisiyle çakışmayan ad seç
     entries.set(manifest, Buffer.from(text(entries, manifest).replace('</Types>',
       '<Override PartName="/word/charts" ContentType="application/xml"/></Types>')));
   });
-  assert.throws(() => render('S07', { reportTemplate: blocked }),
+  assert.throws(() => renderFigure('S07', { reportTemplate: blocked }),
     (error) => error.code === REPORT_DOCX_ERROR_CODES.TEMPLATE && error.reason === 'parca_adi');
 });
 
