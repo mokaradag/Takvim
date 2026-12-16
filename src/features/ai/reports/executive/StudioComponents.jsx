@@ -11,9 +11,9 @@ import {
   REPORT_HIGHLIGHT_LABELS,
   reportCardVariant,
   reportChartDescription,
-  reportChartLayout,
+  reportChartEvidenceLabels, reportChartLayout,
   reportChartPartTones,
-  reportChartShares,
+  formatReportShare, reportChartShares,
   reportLineChartLabelled,
   reportMeasureChange,
   reportMeasureChangeText,
@@ -175,12 +175,10 @@ function ChartLegend({ chart }) {
   </ul>;
 }
 
-const percentText = (share) => (share === null ? 'pay hesaplanmadı' : `%${String(share).replace('.', ',')}`);
-
 /** Pasta ve halka: SVG yayları; dilim ölçüsü sunucu değeridir, pay ortak yardımcıdan gelir. Halkanın ortasında toplam. */
-function SliceChart({ chart }) {
+function SliceChart({ chart, partialRefs }) {
   const { nameOf } = React.useContext(MeasureLookup);
-  const [category] = reportChartShares(chart);
+  const [category] = reportChartShares(chart, partialRefs);
   const points = chart.seriler[0].noktalar;
   const total = category.toplam ?? 0;
   const ring = chart.cizim === 'halka';
@@ -211,27 +209,32 @@ function SliceChart({ chart }) {
         <span className="ers-slices-key" style={{ background: sliceColour(chart, index, nameOf) }} />
         <span className="ers-slices-name">{part.ad}</span>
         <span className="ers-slices-number">{formatReportMeasure(points[index].olcu)}</span>
-        <span className="ers-slices-share">{percentText(part.pay)}</span>
+        <span className="ers-slices-share">{formatReportShare(part)}</span>
       </li>)}
     </ul>
   </div>;
 }
 
 /** Yığılmış ve %100 yığılmış çubuklar: her kategori bir çubuk, her seri bir parça; etiket görev sayısıdır. */
-function StackedBars({ chart }) {
+function StackedBars({ chart, partialRefs }) {
   const { nameOf } = React.useContext(MeasureLookup);
   const shape = REPORT_CHART_SHAPES[chart.cizim];
-  const shares = reportChartShares(chart);
+  const shares = reportChartShares(chart, partialRefs);
   const percent = shape.yigin === 'yuzde';
   const max = Math.max(1, ...shares.map((category) => category.toplam ?? 0));
   const colours = chart.seriler.map((_, index) => seriesColour(chart, index, nameOf));
   const tones = reportChartPartTones(chart, nameOf) ?? [];
-  return <div className={`ers-stack is-${shape.yon === 'yatay' ? 'horizontal' : 'vertical'}${percent ? ' is-percent' : ''}`}
+  return <div className={`ers-stack is-${shape.yon === 'yatay' ? 'horizontal' : 'vertical'}${percent ? ' is-percent' : ''}${shares.length >= 11 ? ' is-dense' : ''}`}
     style={{ '--ers-stack-cols': shares.length }}>
     {shares.map((category, j) => {
       const extent = percent ? 100 : ((category.toplam ?? 0) / max) * 100;
       return <div key={category.etiket} className="ers-stack-group">
-        <span className="ers-stack-label">{category.etiket}</span>
+        <span className="ers-stack-label">{category.etiket}
+          {category.parcalar.map((part, i) => part.deger > 0 && part.deger < (percent ? category.toplam : max) / 100
+            ? <span key={part.ad} className="ers-stack-small" title={`${part.ad}: ${part.deger}`}>
+              <span style={{ background: colours[i] }} />{formatReportMeasure(chart.seriler[i].noktalar[j].olcu)}
+            </span> : null)}
+        </span>
         <span className="ers-stack-track">
           <span className="ers-stack-bar" style={{ [shape.yon === 'yatay' ? 'width' : 'height']: `${extent}%` }}>
             {category.parcalar.map((part, i) => part.deger > 0 && <span key={part.ad} className={`ers-stack-part${tones[i] ? ` is-tone-${tones[i]}` : ''}`}
@@ -320,15 +323,15 @@ function LineChart({ chart, max }) {
   </div>;
 }
 
-function ChartValues({ chart }) {
+function ChartValues({ chart, partialRefs }) {
   const { nameOf } = React.useContext(MeasureLookup);
   const shape = REPORT_CHART_SHAPES[chart.cizim];
   if (shape?.dilim) return null;
-  const shares = shape?.yigin === 'yuzde' ? reportChartShares(chart) : null;
+  const shares = shape?.yigin === 'yuzde' ? reportChartShares(chart, partialRefs) : null;
   return <ul aria-hidden="true" className={chart.cizim === 'cizgi' || shape?.yigin ? 'ers-line-values' : 'ers-line-values ers-bar-values'}>
     {chart.seriler.map((series, index) => <li key={series.ad}>
       <strong style={{ '--ers-series': seriesColour(chart, index, nameOf) }}>{series.ad}</strong>
-      <span>{series.noktalar.map((point, j) => `${point.etiket}: ${formatReportMeasure(point.olcu)}${shares ? ` (${percentText(shares[j].parcalar[index].pay)})` : ''}`).join(' · ')}</span>
+      <span>{series.noktalar.map((point, j) => `${point.etiket}: ${formatReportMeasure(point.olcu)}${shares ? ` (${formatReportShare(shares[j].parcalar[index])})` : ''}`).join(' · ')}</span>
     </li>)}
   </ul>;
 }
@@ -339,9 +342,11 @@ function ShareNote({ chart, partialRefs }) {
   if (!shares) return null;
   const shape = REPORT_CHART_SHAPES[chart.cizim];
   const notes = [];
-  if (shape.yigin) notes.push(`Toplamlar: ${shares.map((category) => `${category.etiket} ${category.toplam ?? 'veri yok'}`).join(' · ')}.`);
+  const count = (value) => value === null ? 'veri yok' : formatReportMeasure({ tur: 'deger', deger: value, birim: 'adet' });
+  if (shape.dilim) notes.push(shares[0].etiket + (chart.cizim === 'pasta' ? ` · Toplam ${count(shares[0].toplam)}.` : '.'));
+  if (shape.yigin) notes.push(`Toplamlar: ${shares.map((category) => `${category.etiket} ${count(category.toplam)}`).join(' · ')}.`);
   if (shape.yigin === 'yuzde') notes.push('Her çubuk kendi toplamına göre %100 ölçeğinde çizilmiştir; etiketler görev sayısıdır.');
-  if (shares.some((category) => category.sapma)) notes.push('Yüzdeler bir ondalığa yuvarlanmıştır; toplamları %100\'den az farkla sapabilir.');
+  if ((shape.dilim || shape.yigin === 'yuzde') && shares.some((category) => category.sapma)) notes.push('Yüzdeler bir ondalığa yuvarlanmıştır; toplamları %100\'den az farkla sapabilir.');
   return notes.length ? <p className="ers-caption ers-rc-note">{notes.join(' ')}</p> : null;
 }
 
@@ -360,14 +365,15 @@ function ColumnScroll({ chart, children }) {
 }
 
 function ComponentChart({ component, number, note, partialRefs }) {
-  const chart = component.veri;
+  const { nameOf } = React.useContext(MeasureLookup);
+  const chart = reportChartEvidenceLabels(component.veri, nameOf);
   const max = chartMaximum(chart);
   const shape = REPORT_CHART_SHAPES[chart.cizim] ?? REPORT_CHART_SHAPES.cubuk;
   // Word ile aynı yerleşim kararı: seyrek grafik kompakt ve ortalanmış, yoğun grafik tam genişlik.
   const layout = reportChartLayout(chart);
   const Body = shape.dilim ? SliceChart : shape.yigin ? StackedBars : chart.cizim === 'yatay_cubuk' ? HorizontalBars : chart.cizim === 'cizgi' ? LineChart : VerticalBars;
   const image = <div className="ers-rc-chart" role="img" aria-label={`Şekil ${number}. ${REPORT_CHART_KIND_LABELS[chart.cizim] ?? ''}. ${reportChartDescription(chart, partialRefs)}`}>
-    <Body chart={chart} max={max} />
+    <Body chart={chart} max={max} partialRefs={partialRefs} />
   </div>;
   const scroll = chart.cizim === 'cubuk' || (shape.yigin && shape.yon === 'dikey');
   // Dar grafiğin dış kutusu başlığı, değerleri ve notlarıyla birlikte ortalanır (Word'de aynı genişlikte girinti).
@@ -375,7 +381,7 @@ function ComponentChart({ component, number, note, partialRefs }) {
     <div className={`ers-rc-figure is-${layout.boyut}`} data-ers-boyut={layout.boyut} data-ers-cizim={chart.cizim}>
       {!shape.dilim && <ChartLegend chart={chart} />}
       {scroll ? <ColumnScroll chart={chart}>{image}</ColumnScroll> : image}
-      <ChartValues chart={chart} />
+      <ChartValues chart={chart} partialRefs={partialRefs} />
       <p className="ers-caption ers-rc-caption">Şekil {number}: {chart.baslik}</p>
       <ShareNote chart={chart} partialRefs={partialRefs} />
       <p className="ers-caption ers-rc-note">{note}</p>

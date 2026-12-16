@@ -875,9 +875,11 @@ yönetici karar verir; belge üreticisi sunar.** Mimari ayrıntı
   bölüntülerle (açık görevlerin termin durumu, proje kırılımı) ve yalnızca sayımla kurulur. Kartlar önceki dönem
   değerini ve değişimi, gecikme payını metin ve pay çubuğuyla gösterir. Proje tablosu sunucuya aittir.
 - **Uygunluk ve tekrarsızlık.** Az veri için büyük grafik kurulmaz: çizgi en az üç ardışık dönem, pasta ve halka en
-  az üç dilim, yığılmış türler en az iki kategori, sütun ve çubuk en az üç bilinen değer ister (`UYGUNLUK`). Aynı
-  değer raporda bir kez gösterilir: sunucu kartları, Tablo 1 ve önceki bölümlerde kabul edilen kart ve grafik
-  değerlerini yineleyen model bileşeni düşer (`TEKRAR`). Kartlar açık, geciken ve yaklaşan görevleri gösterdiğinde
+  az üç pozitif dilim, yığılmış türler en az iki kategori ve pozitif bir parça, sütun ve çubuk en az üç bilinen değer ister (`UYGUNLUK`).
+  Kart grubu veya grafik kendi içinde aynı kanıtı yinelerse elenir. Sunucu görsellerinde (Tablo 1 toplamı dahil)
+  veya kabul edilen kart ve grafiklerde gösterilen değerlerle çakışma kart grubunda tek değer, grafikte bütün
+  değerler için eleme nedenidir (`TEKRAR`). Yeni değer de taşıyan grafik korunur. Model tabloları bu denetimin
+  dışındadır. Kartlar açık, geciken ve yaklaşan görevleri gösterdiğinde
   Şekil 1 çizilmez. Sorunlu bileşen raporu geçersiz kılmaz; yönetici "Bileşensiz devam et" kararı verir.
 - **C — Uyarlanabilir sunum.** Otomatik, Kompakt (%55), Standart (%75) ve Tam genişlik (%100) boyutları Stüdyo ve
   Word'de aynıdır. Dar grafik başlığı, değerleri ve notlarıyla birlikte ortalanır. Boyut ve tür değişikliği model

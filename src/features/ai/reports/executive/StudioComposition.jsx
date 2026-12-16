@@ -112,7 +112,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     for (const section of doc.bolumler) {
       for (const entry of layoutOf(section)) {
         try {
-          const candidate = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument: draft.belge });
+          const candidate = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument: draft.belge, document: doc });
           out.set(entry.kimlik, { entry, section: section.kimlik, component: { ...candidate, kaynaklar: payloadRefs(candidate.tur, candidate.veri) } });
         } catch (error) {
           if (!(error instanceof ReportLayoutError)) throw error;
@@ -121,7 +121,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
       }
     }
     return out;
-  }, [doc.bolumler, draftComponents, enabled, layoutOf, measures, conversionLabels, draft.belge]);
+  }, [doc, draftComponents, enabled, layoutOf, measures, conversionLabels, draft.belge]);
 
   // Tablo ve şekil numaraları önizleme sırasından (Word ile aynı kural: bölüm sırası, serbest bileşenler, sabit bloklar).
   const captionsFor = useCallback((sections) => {
@@ -161,7 +161,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
       const meta = draft.yapi?.bolumler.find((section) => section.kimlik === sectionId);
       const bolum = { kimlik: sectionId, rol: meta?.rol, kaynak_izni: meta?.kaynaklar };
       for (const entry of entries) {
-        const component = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument: draft.belge });
+        const component = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument: draft.belge, document: candidate });
         validateReportComponent(component, { bolum, koken: component.sahip, chunkSources, deriveRefs: true, generated: true });
       }
     } catch (error) {

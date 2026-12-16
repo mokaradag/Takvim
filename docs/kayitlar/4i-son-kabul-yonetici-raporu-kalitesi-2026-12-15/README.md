@@ -177,12 +177,15 @@ belgeleri incelendi; depoya konmadı.
 `yazar-istemi-6` ile yapıldı. Bu dal sürümü olan `yazar-istemi-7`, koşulardan sonra yönetici geri bildirimiyle
 eklenen kuralları taşır (aşağıda).
 
+Hedefler bölüm bütçeleri toplamı ile rapor bütçesinin kesişimidir. H-K ve A-S için bölüm üst sınırları
+(720 ve 2.520) rapor sınırına çekildi. Ölçülen sonuçlar aynı koşulara aittir.
+
 | Vaka | Sonuç | İstek | Önbelleksiz girdi | Önbellek yazma | Önbellek okuma | Çıktı (düşünme) | Süre | Anlatı / hedef | Kritik olgu | İşaret | Bileşen |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| H-K | Geçerli | 1 | 2 | 31.967 | 0 | 45.858 (39.015) | 174,6 sn | 626 / 440–720 | 10/12 | 2 (korundu) | faaliyetler sütun (proje tamamlanmaları) |
+| H-K | Geçerli | 1 | 2 | 31.967 | 0 | 45.858 (39.015) | 174,6 sn | 626 / 440–700 | 10/12 | 2 (korundu) | faaliyetler sütun (proje tamamlanmaları) |
 | H-S | **Reddedildi** (`PLANNER_CALL_COUNT_UNEXPECTED`) | 2 | 6 | 84.985 | 43.646 | 58.957 (49.290) | 217,2 sn | — | — | — | — |
 | H-P | Geçerli | 1 | 2 | 28.682 | 7.801 | 46.610 (35.818) | 171,5 sn | 1.280 / 1.400–2.200 | 12/12 | 0 | yok |
-| A-S | Geçerli | 1 | 2 | 33.464 | 0 | 39.633 (30.893) | 151,3 sn | 969 / 1.500–2.520 | 12/12 | 0 | kart (tamamlanan + önceki, açık), faaliyetler yatay çubuk, risk vurgusu |
+| A-S | Geçerli | 1 | 2 | 33.464 | 0 | 39.633 (30.893) | 151,3 sn | 969 / 1.500–2.500 | 12/12 | 0 | kart (tamamlanan + önceki, açık), faaliyetler yatay çubuk, risk vurgusu |
 | A-P | Geçerli | 1 | 2 | 28.718 | 7.391 | 43.005 (31.218) | 167,5 sn | 1.386 / 2.520–3.200 | 12/12 | 1 (korundu) | öne çıkanlar sütun, risk vurgusu, öncelikler madde listesi |
 | **Toplam** | 4 geçerli, 1 ret | **6** | 14 | 207.816 | 58.838 | 234.063 (186.234) | 882,1 sn | | | | |
 
@@ -266,7 +269,8 @@ ve incelendi: yinelenen grafik yoktur.
 ## Kaynak tasarımdan bilinçli sapmalar
 
 - **Aylık Kapsamlı üst sınırı 3.200** (istenen 2.500–4.000). Tek çağrılı yazımın çıktı isteği
-  `min(65.536, üst sınır × 6 + 1.500 + 40.960 + 6.000)` belirteçtir; köprü 64.000'de keser. Canlı koşularda düşünme
+  `min(65.536, üst sınır × 6 + 1.500 + 40.960 + (bileşenler açıksa 6.000, kapalıysa 0))` belirteçtir.
+  Köprüde `PLANNER_CLAUDE_OUTPUT_CAP` varsayılanı 4.096 iken bu koşularda 64.000 seçildi. Canlı koşularda düşünme
   30–50 bin belirteç tuttu. Üst sınırı yükseltmek kesilme riskini artırır ve gizli ikinci çağrı ya da onarım
   gerektirirdi; ikisi de yasaktır.
 - **Şekil 1 kanonik kartlarla çizilmez.** Kaynak tasarım Şekil 1'i sunucu görseli olarak korur. Yönetici geri

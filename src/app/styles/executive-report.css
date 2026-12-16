@@ -18,7 +18,7 @@
      tonları ve açık turuncudur. Dolgular kâğıda karşı en az 3:1, değerler her zaman metin olarak da yazılır. */
   --ers-attention: var(--ers-orange);
   --ers-chart-3: #6683b7;
-  --ers-chart-4: #e8701a;
+  --ers-chart-4: #dc6415;
   --ers-chart-5: #788fb9;
   --ers-chart-6: #33599f;
   --ers-radius: 14px;
@@ -686,7 +686,7 @@
 
 /* Pasta ve halka: çizim ve değer listesi yan yana, dar alanda alt alta. Dilimler kâğıt rengi çizgiyle ayrılır. */
 .ers-slices { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px 22px; }
-.ers-slices-figure { position: relative; flex: 0 0 auto; width: clamp(140px, 40%, 200px); aspect-ratio: 1; }
+.ers-slices-figure { position: relative; flex: 0 0 auto; width: min(100%, clamp(140px, 40%, 320px)); aspect-ratio: 1; }
 .ers-slices-figure svg { display: block; width: 100%; height: 100%; }
 .ers-slices-total { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; }
 .ers-slices-total strong { font: 700 22px/1.1 var(--ers-paper-font); color: var(--ers-heading); font-variant-numeric: tabular-nums; }
@@ -710,6 +710,10 @@
 }
 .ers-stack-label { min-width: 0; color: var(--ers-ink); font-weight: 600; overflow-wrap: anywhere; }
 .ers-stack-total { color: var(--ers-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ers-stack-small { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: 5px; color: var(--ers-ink); }
+.ers-stack-small > span { width: 8px; height: 8px; border-radius: 50%; }
+.ers-stack.is-horizontal.is-dense { row-gap: 3px; }
+.ers-stack.is-horizontal.is-dense .ers-stack-group { row-gap: 2px; }
 .ers-stack.is-horizontal { grid-template-columns: minmax(0, 1fr) auto; }
 .ers-stack.is-horizontal .ers-stack-group { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; gap: 4px 10px; }
 .ers-stack.is-horizontal .ers-stack-label { grid-column: 1 / -1; }
@@ -747,11 +751,15 @@
 .ers-cp-sizes { display: flex; flex-wrap: wrap; gap: 6px; }
 .ers-cp-size { padding: 6px 12px; border: 1px solid var(--ers-line); border-radius: 999px; background: var(--ers-surface); color: var(--ers-ink); font-size: 13px; cursor: pointer; }
 .ers-cp-size small { color: inherit; opacity: 0.85; }
-.ers-cp-size:hover:not(:disabled), .ers-cp-size:focus-visible { border-color: var(--ers-accent-line); color: var(--ers-accent-ink); }
+.ers-cp-size:not(.is-active):is(:hover:not(:disabled), :focus-visible) { border-color: var(--ers-accent-line); color: var(--ers-accent-ink); }
 .ers-cp-size.is-active { background: var(--ers-accent); border-color: var(--ers-accent); color: var(--ers-on-accent); }
 .ers-cp-size:disabled:not(.is-active) { opacity: .6; cursor: not-allowed; }
 @media (forced-colors: active) {
-  .ers-stack-part { forced-color-adjust: none; }
+  .ers-stack-track, .ers-slices-figure svg { forced-color-adjust: none; background: var(--ers-paper); }
+  .ers-stack-part, .ers-stack-small > span, .ers-rc-figure:has(.ers-stack) .ers-chart-legend span {
+    forced-color-adjust: none; outline: 1px solid var(--ers-paper);
+  }
+  .ers-stack-part { outline: none; }
   .ers-slices-key, .ers-kpi-track span, .ers-slices-figure svg { forced-color-adjust: none; border: 1px solid CanvasText; }
   /* Halka boşluğu belge zemininin sistem rengidir; toplam yazısı arka plan levhası olmadan okunur. */
   .ers-slices-hole { fill: Canvas; }

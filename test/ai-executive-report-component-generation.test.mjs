@@ -8,6 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { MONTHLY_TEAM_LEADER, monthlyTeamReportSeed, MONTHLY_TEAM_NOW } from './helpers/monthlyTeamReportScenario.mjs';
 import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
 import { checkOoxmlElementOrder, parseDocxXml, readDocxStringProperties } from './helpers/docxXml.mjs';
 import { readZipEntries } from './helpers/docxPackage.mjs';
@@ -206,7 +207,9 @@ test('bileşenli üretim: tek yazım çağrısı, v3 kompozisyonu, sekiz türün
     }
     // Son kabul kapısı: sunucu görselleri açıkken kartların ve proje tablosunun değerleri başka türle yeniden gösterilmez;
     // az veriye grafik önerilmez ve paralel öğeler madde ile verilir.
-    assert.match(messages.at(-1).content, /Bu değerleri ve onlardan türeyen açık görev dağılımını \(geciken, 7 gün içinde terminli, diğer açık\) kart, tablo, pasta, halka ya da başka bir grafik türüyle yeniden gösterme; proje tablosundaki değerleri de grafikle yeniden çizme/u);
+    const saved = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
+    const keys = [...composition.reportServerShownValues(saved.evidencePackage)];
+    assert.ok(keys.length && messages.at(-1).content.includes(keys.join(', ') + '.'));
     assert.match(messages.at(-1).content, /Az veri için grafik çizme: çizgi grafik aynı ölçünün her seride aynı hizadaki en az üç ardışık dönemini/u);
     assert.match(messages.at(-1).content, /Bir değeri raporda yalnızca bir kez görsel olarak göster/u);
     assert.match(messages.at(-1).content, /Paralel ve kısa öğeleri madde ile ver/u);
@@ -463,6 +466,7 @@ test('Word: sekiz sütuna pozitif genişlik ayırır, kart kopyalarının yer i�
     const overdue = evidence.kanitlar.find(({ olcu }) => olcu === 'geciken');
     const moved = evidence.kanitlar.find(({ olcu }) => olcu === 'hareket');
     const undated = evidence.kanitlar.find(({ olcu }) => olcu === 'history.undatedDone');
+    const prior = evidence.turetilmis.find(({ tur }) => tur === 'karsilastirma').girdiler[1];
     const gonderge = (item) => ({ tur: 'gonderge', gonderge: item.id });
     const chapter = response.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler');
     chapter.bilesenler = [
@@ -472,7 +476,8 @@ test('Word: sekiz sütuna pozitif genişlik ayırır, kart kopyalarının yer i�
       ], satirlar: [{ hucreler: [{ tur: 'metin', metin: 'Dönem görevleri' }, ...Array(7).fill(gonderge(open))], kanitlar: [open.id] }] } },
       // Kart sunucu kartlarını ve proje tablosunu yinelemez (TEKRAR); grafik bir eksik değerle birlikte üç bilinen değer
       // taşır (UYGUNLUK değil).
-      { tur: 'gosterge_karti', veri: { kartlar: [{ etiket: 'Tarihsiz tamamlanan', olcu: gonderge(undated) }] } },
+      { tur: 'gosterge_karti', veri: { kartlar: [{ etiket: 'Tarihsiz tamamlanan', olcu: gonderge(undated) },
+        { etiket: 'Önceki tamamlanmalar', olcu: { tur: 'gonderge', gonderge: prior } }] } },
       { tur: 'grafik', veri: { baslik: 'Görev görünümü', birim: 'adet', cizim: 'cubuk', seriler: [{ ad: 'Görev_x0041_',
         noktalar: [{ etiket: 'Açık_x000D_', olcu: gonderge(open) }, { etiket: 'Eksik zaman', olcu: { tur: 'bos' } },
           { etiket: 'Gerçek sıfır', olcu: gonderge(overdue) }, { etiket: 'Hareket', olcu: gonderge(moved) }] }] } }
@@ -484,15 +489,19 @@ test('Word: sekiz sütuna pozitif genişlik ayırır, kart kopyalarının yer i�
     const assets = await loadStudioAssets();
     const parts = readZipEntries(assets.template);
     const source = parts.get('word/document.xml').toString('utf8');
-    const marked = source.replaceAll('<w:pStyle w:val="Caption"/>', '$&<w:keepNext w:val="0"/>')
+    const marked = source.replaceAll('<w:pStyle w:val="Caption"/>', '$&<w:keepNext w:val="0"/><w:jc w:val="left"/>')
       .replace(/(<w:p[ >][^<]*(?:(?!<w:p[ >])[\s\S])*?\{\{G1_DEGER\}\}[\s\S]*?<\/w:p>)/u,
       (paragraph) => paragraph.replace('</w:p>', '<w:bookmarkStart w:id="701" w:name="SentetikKart"/><w:bookmarkEnd w:id="701"/></w:p>'));
     assert.notEqual(marked, source);
     parts.set('word/document.xml', Buffer.from(marked));
     const template = writeOoxmlPackage([...parts]);
     validateExecutiveReportTemplate(template, assets.style);
-    const context = { ...deps, loadAssets: async () => ({ ...assets, template }) };
-    const view = await generate(context, config({ gorseller: 'ayrintili' }));
+    const style = structuredClone(assets.style);
+    style.gorseller.gosterge_kartlari = ['acik', 'geciken', 'yaklasan_7_gun'];
+    const context = { ...deps, loadAssets: async () => ({ ...assets, template, style }) };
+    const body = config({ gorseller: 'ayrintili' });
+    body.istek.karsilastirma = 'onceki_donem';
+    const view = await generate(context, body);
     assert.deepEqual(componentIssues(view), []);
     const reviewed = await review(context, view);
     const document = await exportDocx(context, await approve(context, reviewed));
@@ -501,12 +510,15 @@ test('Word: sekiz sütuna pozitif genişlik ayırır, kart kopyalarının yer i�
     const captionXml = [...document.xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/gu)].find(([xml]) => xml.includes('Görev görünümü') && xml.includes('Caption'))[0];
     assert.equal(captionXml.match(/<w:keepNext\b/gu)?.length, 1);
     assert.ok(captionXml.includes('<w:keepNext/>'));
+    assert.equal(captionXml.match(/<w:jc\b/gu)?.length, 1);
+    assert.match(captionXml, /<w:ind /u);
     const table = [...document.xml.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>/gu)].map(([xml]) => xml).find((xml) => xml.includes('>Durum 6<'));
     const widths = [...table.matchAll(/<w:gridCol w:w="(-?\d+)"\/>/gu)].map(([, width]) => Number(width));
     assert.equal(widths.length, 8);
     assert.ok(widths[0] >= 2700 && widths.slice(1).every((width) => width >= 900));
     assert.ok(widths.every((width) => width > 0));
     assert.equal(widths.reduce((sum, width) => sum + width), 9026);
+    for (const label of ['Tarihsiz tamamlanan', 'Önceki tamamlanmalar']) assert.ok(paragraphs(document.xml).some(({ text }) => text === label));
     assert.equal([...document.xml.matchAll(/<w:bookmarkStart w:id="701"/gu)].length, 1);
     assert.equal([...document.xml.matchAll(/<w:bookmarkEnd w:id="701"/gu)].length, 1);
     // Sütun grafikte gerçek sıfır çizilir; yalnızca eksik değer grafiğin altındaki notta açıklanır (sıfır sayılmaz).
@@ -868,7 +880,8 @@ test('Word yüzde grafiği ölçeği değiştirmeden tam sayıda kesir ayırıc�
     const component = { tur: 'grafik', kimlik: 'faaliyetler:grafik.1', sahip: 'sunucu', icerik: 'bilesen', sira: 1, kaynaklar: olcu.kanitlar,
       veri: { baslik: 'Gecikme payı', cizim: 'cubuk', birim: 'yuzde', seriler: [{ ad: 'Pay', noktalar: ['A', 'B', 'C'].map((etiket) => ({ etiket, olcu })) }] } };
     assert.equal(composition.reportComponentRepeats(component, composition.reportServerShownValues(pkg)), true);
-    assert.equal(composition.reportComponentRepeats(component, composition.reportServerShownValues(pkg, style.gorseller.gosterge_kartlari)), false);
+    assert.equal(composition.reportComponentRepeats(component, composition.reportServerShownValues(pkg, style.gorseller.gosterge_kartlari)), true, 'tek grafikte yinelenen gönderge');
+    assert.equal(composition.reportServerShownValues(pkg, style.gorseller.gosterge_kartlari).has(olcu.kanitlar.join('/')), false);
     legacy.bolumler.find((section) => section.kimlik === 'faaliyetler').bilesenler = [component];
     entry.draft = bindReportDraft(legacy, entry.plan, pkg);
     delete entry.duzenKimlikleri;
@@ -989,13 +1002,14 @@ test('Word kartları en çok üçlü sıralar, kısa metinli geniş tabloda öl�
   for (const count of [1, 4, 5, 6]) {
     const gateway = studioGateway(({ messages }) => {
       const response = JSON.parse(writerResponseFor(messages));
-      // Sunucu kartlarında gösterilmeyen bir ölçü: kartlar yineleme sayılmaz.
+      const available = evidenceOf(messages).kanitlar.filter((item) => item.olcu && !item.donem && item.kapsam?.length === 1);
+      assert.ok(available.length >= count);
       const { id } = evidenceOf(messages).kanitlar.find(({ olcu }) => olcu === 'hareket');
       const olcu = { tur: 'gonderge', gonderge: id };
       const headings = ['Tamamlanan', 'Açık', 'Geciken', 'Yaklaşan', 'Tamamlanan (önceki)', 'Engellenen', 'Gecikmedeki'];
       response.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').bilesenler = [
         { tur: 'gosterge_karti', veri: { kartlar: Array.from({ length: count }, (_, i) => ({
-          etiket: 'İnceleme bekleyen faaliyetlerin dönem göstergesi ' + (i + 1), olcu
+          etiket: 'İnceleme bekleyen faaliyetlerin dönem göstergesi ' + (i + 1), olcu: { tur: 'gonderge', gonderge: available[i].id }
         })) } },
         { tur: 'tablo', veri: { baslik: 'Dönem göstergeleri', sutunlar: [{ kimlik: 'ad', baslik: 'Proje', tur: 'metin' },
           ...headings.map((baslik, i) => ({ kimlik: 'durum_' + i, baslik, tur: 'olcu', birim: 'adet' }))],
@@ -1003,7 +1017,7 @@ test('Word kartları en çok üçlü sıralar, kısa metinli geniş tabloda öl�
       ];
       return { text: JSON.stringify(response) };
     });
-    await withStudioStack({ gateway }, async (stack) => {
+    await withStudioStack({ gateway, seed: monthlyTeamReportSeed(), now: MONTHLY_TEAM_NOW, sicil: MONTHLY_TEAM_LEADER }, async (stack) => {
       const assets = await loadStudioAssets();
       const parts = readZipEntries(assets.template);
       const name = 'word/document.xml';
@@ -1011,7 +1025,7 @@ test('Word kartları en çok üçlü sıralar, kısa metinli geniş tabloda öl�
       const keep = count === 5 ? '<w:keepNext/>' : count === 6 ? '<w:keepNext w:val="0"/>' : '';
       const spacing = '<w:spacing w:after="47"/>';
       const custom = source.replace('<w:pStyle w:val="BilginGostergeDegeri"/>', '$&' + keep + spacing)
-        .replaceAll('<w:tblW w:w="9026" w:type="dxa"/>', '$&<w:jc w:val="left"/>');
+        .replaceAll('<w:tblW w:w="9026" w:type="dxa"/>', '<w:tblW w:type="dxa" w:w="9026"/><w:jc w:val="left"/>');
       assert.notEqual(custom, source);
       parts.set(name, Buffer.from(custom));
       const template = writeOoxmlPackage([...parts]);
@@ -1024,6 +1038,7 @@ test('Word kartları en çok üçlü sıralar, kısa metinli geniş tabloda öl�
       const cards = tables.find((xml) => xml.includes('İnceleme bekleyen faaliyetlerin'));
       checkOoxmlElementOrder(parseDocxXml(doc.xml, name), name);
       if (count === 1) {
+        assert.ok(cards.includes('<w:tblW w:w="3000" w:type="dxa"/>'));
         assert.equal(cards.match(/<w:jc\b/gu)?.length, 1);
         assert.ok(cards.includes('<w:jc w:val="center"/>'));
       }
@@ -1252,7 +1267,9 @@ test('öznitelikli kart paragraflarında dağılım çubuğu hücrenin iç geni�
     const style = structuredClone(assets.style);
     style.gorseller.gosterge_kartlari = ['tamamlanan', 'acik'];
     const parts = readZipEntries(assets.template);
-    const xml = parts.get('word/document.xml').toString('utf8').replaceAll('<w:p>', '<w:p w:rsidR="00000000">');
+    const xml = parts.get('word/document.xml').toString('utf8').replaceAll('<w:p>', '<w:p w:rsidR="00000000">')
+      .replaceAll('<w:tblW w:w="9026" w:type="dxa"/>', '<w:tblW w:type="dxa" w:w="9026"/>');
+    assert.ok(xml.includes('<w:tblW w:type="dxa" w:w="9026"/>'));
     parts.set('word/document.xml', Buffer.from(xml));
     const template = writeOoxmlPackage([...parts]);
     validateExecutiveReportTemplate(template, style);
@@ -1262,6 +1279,16 @@ test('öznitelikli kart paragraflarında dağılım çubuğu hücrenin iç geni�
     const view = await generate(deps, body);
     assert.deepEqual(componentIssues(view), []);
     const doc = await exportDocx(deps, await approve(deps, await review(deps, view)));
-    assert.ok(doc.xml.includes('<w:tblW w:w="2800" w:type="dxa"/>'));
+    for (const width of [3000, 6120]) assert.ok(doc.xml.includes(`<w:tblW w:w="${width}" w:type="dxa"/><w:jc w:val="center"/>`));
+    const missing = structuredClone(style);
+    delete missing.palet.tonlar.lacivert['60'];
+    assert.throws(() => validateExecutiveReportTemplate(template, missing));
+    const bar = doc.xml.match(/<w:tbl><w:tblPr><w:tblW w:w="2800" w:type="dxa"\/>[\s\S]*?<\/w:tbl>/u)?.[0];
+    assert.ok(bar);
+    const share = freeBlocks(view).find(({ tur }) => tur === 'gosterge_karti').veri.kartlar[0].olcu.deger;
+    const filled = Math.round(2800 * share / 100);
+    const expected = [filled, 2800 - filled].filter(Boolean);
+    assert.deepEqual([...bar.matchAll(/<w:gridCol w:w="(\d+)"/gu)].map(([, value]) => Number(value)), expected);
+    assert.deepEqual([...bar.matchAll(/<w:tcW w:w="(\d+)"/gu)].map(([, value]) => Number(value)), expected);
   });
 });

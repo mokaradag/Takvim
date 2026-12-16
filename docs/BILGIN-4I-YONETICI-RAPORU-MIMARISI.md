@@ -750,7 +750,8 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
   Standart 900–1.400, Kapsamlı 1.400–2.200 sözcüktür. Aylık rapor ve en az 15 günlük özel dönem ayrı bütçe kullanır:
   Kısa 700–1.100, Standart 1.500–2.500, Kapsamlı 2.500–3.200. Uzun dönem Kapsamlı üst sınırı istenen 4.000 yerine
   3.200'dür. Gerekçe tek çağrılı yazımın çıktı zarfıdır: istek `min(65.536, üst sınır × 6 + 1.500 + 40.960 düşünme
-  payı + 6.000 bileşen payı)` belirteçtir ve köprü 64.000'de keser. Ölçülen düşünme 30–50 bin belirteç olduğundan
+  payı + (bileşenler açıksa 6.000, kapalıysa 0))` belirteçtir. Köprünün `PLANNER_CLAUDE_OUTPUT_CAP` sınırı
+  varsayılan olarak 4.096, canlı kabul koşusunda 64.000 belirteçtir. Ölçülen düşünme 30–50 bin belirteç olduğundan
   4.000 sözcüklük üst sınır kesilmiş yanıt riskini artırır; sınır gizli ikinci çağrı ya da onarım döngüsüyle
   aşılmaz. İstem; tekrarsızlık, riskin bir kez ayrıntılandırılması, alt kümenin bütüne eklenmemesi, uygun yerde
   madde işaretli liste, yöntem açıklamasının Kaynak ve Yöntem Notu'na bırakılması ve sunucu görsellerinin
@@ -769,12 +770,13 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
   kapsam toplamı. Proje kırılımı yalnızca 2–12 görünür proje ve tam proje görünürlüğünde, bütün kanıt sığıyorsa
   eklenir. Bileşensiz raporların kanıt paketi önceki sürümle bayt düzeyinde aynıdır.
 - **Uygunluk ve tekrar.** `reportChartSparseReason`: çizgi en az üç bitişik dönem (her dönem öncekinin bittiği
-  günün ertesinde başlar), pasta ve halka en az üç dilim, yığılmış türler en az iki kategori, sütun ve çubuk en az
+  günün ertesinde başlar), pasta ve halka en az üç pozitif dilim, yığılmış türler en az iki kategori ve pozitif bir parça, sütun ve çubuk en az
   üç bilinen değer ister. Eksik değer veri noktası
   sayılmaz, sıfır yazılmaz. Kural model önerisine, dönüşüme ve ölçüden bileşen kurmaya uygulanır (sorun kodu
-  `UYGUNLUK`). Sunucunun gösterdiği değerler (kartlar, önceki dönem değeri, gecikme payı, Tablo 1'in proje
-  tamamlanmaları ve kartlar açık görevleri göstermiyorsa Şekil 1) ve önceki bölümlerde kabul edilen kart ve grafik
-  değerleri bir kez gösterilir; yineleyen model kartı ya da grafiği kendi yerinde düşer (sorun kodu `TEKRAR`).
+  `UYGUNLUK`). Kart grubu veya grafik içinde aynı değer yinelenemez. Görünen sunucu kartları, Tablo 1 satırları ve
+  toplamı, çizilmişse Şekil 1 ve kabul edilen kartlarla grafikler tekrar denetimine girer. Kart grubunda tek bir
+  çakışma, grafikte tüm değerlerin çakışması bileşeni eler (`TEKRAR`). Yeni değer de taşıyan grafik korunur.
+  Model tabloları bu kurala girmez.
   Kimlikler yalnızca kanıt paketinin tipli alanlarından türetilir. Kartlar açık, geciken ve yaklaşan görevleri
   gösterdiğinde Şekil 1 çizilmez. Geçersiz bileşen raporu geçersiz kılmaz; onaydan önce yönetici kararı ister ve
   otomatik onarım için model çağrılmaz.

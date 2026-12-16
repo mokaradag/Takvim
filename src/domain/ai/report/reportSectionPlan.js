@@ -334,9 +334,11 @@ function classifyEvidence(pkg) {
   for (const item of items) {
     if (!isPlainObject(item) || typeof item.id !== 'string') continue;
     itemTypeById.set(item.id, item.tur);
+    // İsteğe bağlı grafik kırılımları görev ve notların bölüm odağındaki yerini alamaz.
+    if (isSnapshotProjectRow(item, pkg)) continue;
     if (Object.hasOwn(groups, item.tur)) groups[item.tur].push(item.id);
     // Proje kırılımı toplamın parçasıdır; risk ve termin gruplarında yalnızca kapsam toplamı sayılır.
-    if (item.tur === 'olcu' && Number.isFinite(item.deger) && item.deger > 0 && !isSnapshotProjectRow(item, pkg)) {
+    if (item.tur === 'olcu' && Number.isFinite(item.deger) && item.deger > 0) {
       if (item.olcu === 'geciken') groups.gecikenOlcu.push(item.id);
       if (item.olcu === 'yaklasan_7_gun') groups.yaklasanOlcu.push(item.id);
     }

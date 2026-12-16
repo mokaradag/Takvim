@@ -1,4 +1,4 @@
-import { COLUMN_ID, REPORT_CHART_KINDS, REPORT_COMPONENT_LIMITS as limits, REPORT_GENERATED_COMPONENT_LIMITS } from './reportComponentComposition.js';
+import { reportServerShownValues, COLUMN_ID, REPORT_CHART_KINDS, REPORT_COMPONENT_LIMITS as limits, REPORT_GENERATED_COMPONENT_LIMITS } from './reportComponentComposition.js';
 import { isIsoDay } from '../isoDay.js';
 import { canonicalTaskRef, REPORT_EVIDENCE_SCHEMA, REPORT_WRITER_MAX_MESSAGE_BYTES, REPORT_WRITER_MAX_EVIDENCE_MESSAGES, reportEvidenceMessagePreamble } from './reportRequest.js';
 import { distinctConflictEvidence, isKnownOpenTaskStatus, parseStrictEvidenceDay, REPORT_WRITING_CONTRACT, resolveWriterStyle } from './reportSectionPlan.js';
@@ -28,9 +28,10 @@ export { REPORT_WRITER_MAX_MESSAGE_BYTES, REPORT_WRITER_MAX_EVIDENCE_MESSAGES } 
  * yanıtların tamamı (eksik bölüm, plan alanlarının çıktıya yazılması, iddia ekinin atlanması, yanlış yerde öne çıkan
  * tespit) iskeletin yalnızca sistem yönergesinde genel biçimde bulunduğu durumda görüldü.
  */
-export function buildReportWriterClosingMessage(plan, { sources = false } = {}) {
+export function buildReportWriterClosingMessage(plan, { sources = false, evidencePackage, serverCards } = {}) {
   if (!isPlainObject(plan) || !Array.isArray(plan.bolumler) || !plan.bolumler.length) throw new ReportPromptError('PLAN_INVALID');
   const paragraph = '{"metin":"…","kanitlar":["E…"]}';
+  const shown = plan.bilesenler && plan.bilesenler.gorseller !== 'duzyazi_agirlikli' ? [...reportServerShownValues(evidencePackage, serverCards)] : [];
   const componentSections = new Set(plan.bilesenler?.bolumler.filter((entry) => entry.izinli.length > 0).map((entry) => entry.bolum));
   const sections = plan.bolumler.map((section) => {
     const components = componentSections.has(section.kimlik) ? ',"bilesenler":[{"tur":"…","veri":{}}]' : '';
@@ -43,7 +44,7 @@ export function buildReportWriterClosingMessage(plan, { sources = false } = {}) 
     ...(componentSections.size ? REPORT_COMPONENT_WRITER_RULES : []),
     // Son kabul kapısı: sunucu görselleri açıksa açılış kartları ve proje tablosu belgede zaten vardır (kartlar açık
     // görevlerin termin durumunu gösterdiğinde Şekil 1 çizilmez); yalnızca o durumda yinelememe kuralı eklenir.
-    ...(componentSections.size && plan.bilesenler?.gorseller !== 'duzyazi_agirlikli' ? [REPORT_SERVER_VISUALS_RULE] : []),
+    ...(componentSections.size && shown.length ? [`${REPORT_SERVER_VISUALS_RULE} ${shown.join(', ')}.`] : []),
     '"one_cikan_tespit" isteğe bağlıdır; yeterli kanıt yoksa bu alanı yazma.',
     '"iddialar" dizisi zorunludur ve boş bırakılmaz; her öğenin "paragraf" değeri o bölümde yazdığın paragraflardan birinin 1\'den başlayan sırası veya (o bölümde yazıldıysa) "one_cikan_tespit"tir.',
     `İSKELET: {"sozlesme":"4i-yazim-1","bolumler":[${sections.join(',')}],"iddialar":[{"bolum":"…","paragraf":1,"alinti":"…","sinif":"nesnel_olgu","kanitlar":["E…"]}]}`,
@@ -73,7 +74,7 @@ export const REPORT_COMPONENT_WRITER_RULES = Object.freeze([
 ]);
 
 /** Sunucu görselleri açıkken eklenen yinelememe kuralı (dağılımın başka grafik türüyle yeniden çizilmesi dahil). */
-export const REPORT_SERVER_VISUALS_RULE = 'Sunucu bu raporda açılış gösterge kartlarında dönemde tamamlanan (varsa önceki dönemle karşılaştırmalı), veri anında açık, geciken (gecikme payıyla) ve 7 gün içinde terminli görev sayılarını, proje tablosunda ise proje bazında dönemde tamamlanan görevleri kendisi gösterir. Bu değerleri ve onlardan türeyen açık görev dağılımını (geciken, 7 gün içinde terminli, diğer açık) kart, tablo, pasta, halka ya da başka bir grafik türüyle yeniden gösterme; proje tablosundaki değerleri de grafikle yeniden çizme. Bileşenleri bu görsellerin göstermediği bilgi için kullan; örneğin projelere göre geciken ya da açık görevler. Kartları yineleyen kart ve grafik rapora eklenmez.';
+export const REPORT_SERVER_VISUALS_RULE = 'Sunucunun sabit görsellerinde gösterilen ölçüleri kart veya grafikle yineleme. Önemli olguları anlatıda yorumla. Gösterilen kanıt kimlikleri (türetilmiş ölçünün girdileri / ile ayrılır):';
 
 const encoder = new TextEncoder();
 const byteLength = (text) => encoder.encode(text).length;
@@ -708,7 +709,7 @@ export function buildReportEvidenceMessages(evidencePackage, { maxBytes = REPORT
  * @param {{ evidencePackage: object, plan: object, style: object }} input - Doğrulanmış girdiler.
  * @returns {{ role: string, content: string }[]} Ağ geçidine verilecek iletiler.
  */
-export function buildReportWriterMessages({ evidencePackage, plan, style, sourcePackage = null }) {
+export function buildReportWriterMessages({ evidencePackage, plan, style, sourcePackage = null, serverCards = style?.gorseller?.gosterge_kartlari }) {
   const evidence = buildReportEvidenceMessages(evidencePackage);
   // 4I-E1: ek kaynak iletileri kanıt iletilerinden sonra gelir ve ağ geçidinin toplam ileti payını paylaşır.
   let sources = [];
@@ -736,7 +737,7 @@ export function buildReportWriterMessages({ evidencePackage, plan, style, source
     { role: 'user', content: planMessage },
     ...evidence.map((content) => ({ role: 'user', content })),
     ...sources.map((content) => ({ role: 'user', content })),
-    { role: 'user', content: buildReportWriterClosingMessage(plan, { sources: Boolean(sourceExtension) }) }
+    { role: 'user', content: buildReportWriterClosingMessage(plan, { sources: Boolean(sourceExtension), evidencePackage, serverCards }) }
   ];
   if (messages.some((message) => byteLength(message.content) > REPORT_WRITER_MAX_MESSAGE_BYTES)) {
     throw new ReportPromptError('MESSAGE_TOO_LARGE');

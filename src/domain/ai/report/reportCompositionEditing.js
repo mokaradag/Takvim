@@ -11,9 +11,10 @@
  */
 import {
   chartSeriesCompatible, countMeasure, reportMeasureNote, sameScope, REPORT_CHART_KIND_LABELS, REPORT_CHART_SHAPES, REPORT_COMPONENT_FREE_CONTENT, REPORT_COMPONENT_LIMITS,
-  reportChartIsPartWhole, reportCatalogSliceIssue, reportChartSparseReason, reportMeasureIndex, resolveReportMeasure
+  MEASURE_CATALOG_LABELS, reportChartIsPartWhole, reportCatalogSliceIssue, reportChartSparseReason, reportMeasureIndex, resolveReportMeasure
 } from './reportComponentComposition.js';
 
+import { isSnapshotProjectRow } from './reportRequest.js';
 import { compactRichTextBlocks, layoutHeadingsValid, parseRichTextLayoutId, RICH_TEXT_LAYOUT_LIMITS, richTextLayoutPositionValid } from './reportRichText.js';
 
 export const REPORT_LAYOUT_DATA_TYPES = Object.freeze(['tablo', 'gosterge_karti', 'grafik']);
@@ -233,7 +234,7 @@ function requirePartWholeShape(chart) {
   if (!shape?.dilim && !shape?.yigin) return;
   if (chart.birim !== 'adet') throw new ReportLayoutError('Parça–bütün grafiği yalnızca görev sayısı gibi toplanabilir sayımları gösterir.');
   if (shape.dilim && (chart.seriler.length !== 1 || chart.seriler[0].noktalar.length < 2 || chart.seriler[0].noktalar.length > REPORT_COMPONENT_LIMITS.chartSlices)) {
-    throw new ReportLayoutError('Pasta ve halka grafik tek ölçü serisi ve 2–6 dilim ister.');
+    throw new ReportLayoutError('Pasta ve halka grafik tek ölçü serisi, en çok altı dilim ve en az üç pozitif dilim ister.');
   }
   if (shape.yigin && chart.seriler.length < 2) throw new ReportLayoutError('Yığılmış grafik, her biri bir parçayı gösteren en az iki ölçü serisi ister.');
   if (chart.seriler.some((series) => series.noktalar.some((point) => point.olcu?.tur !== 'deger'))) {
@@ -286,7 +287,8 @@ export function componentConversionOptions(component, evidenceCheck = null, axis
   const targets = REPORT_LAYOUT_CONVERSION_TARGETS;
   return targets.map(([tur, cizim]) => {
     try {
-      const data = convertComponentData(component, tur, { cizim, axis, labels });
+      // Menü yeni dönüşümleri sınar. Mevcut çizimi koruma hakkı yalnızca kayıtlı yerleşime aittir.
+      const data = convertComponentData(component, tur, { cizim, axis, labels, savedDrawing: null });
       // Parça–bütün türü aynı grafik içinde seçilse de bölüntü ve payda sunucu kuralıyla denetlenir.
       const problem = (tur !== component.tur || reportChartIsPartWhole(cizim)) ? evidenceCheck?.(component, tur, data) : null;
       if (problem) {
@@ -343,11 +345,6 @@ export function buildMeasureComponentData(type, entries, { baslik = null, cizim 
   throw new ReportLayoutError('Ölçülerden yalnızca tablo, gösterge kartı ya da grafik kurulur.');
 }
 
-/** Tipli ölçü türlerinin görünen adları (kanıt panelindeki adlarla aynı; metinden çıkarım yapılmaz). */
-const MEASURE_CATALOG_LABELS = Object.freeze({
-  tamamlanan: 'Tamamlanan görev', hareket: 'Dönem hareketi', acik: 'Açık görev', geciken: 'Geciken görev',
-  yaklasan_7_gun: '7 gün içinde terminli', acik_diger: 'Diğer açık görev', 'history.undatedDone': 'Tarihsiz tamamlanan'
-});
 export const MEASURE_CATALOG_LIMIT = 60;
 
 /** Katalog etiketi yalnızca tipli alanlardan: ölçü türü, proje kodu ve karşılaştırma türü. */
@@ -404,7 +401,9 @@ export function reportMeasureCatalog(evidencePackage) {
     const context = olcu.tur === 'bos' ? countMeasure(count.id, index, evidencePackage) : olcu;
     let kapsamGrubu = scopes.findIndex((scope) => sameScope(scope, count));
     if (kapsamGrubu < 0) kapsamGrubu = scopes.push(count) - 1;
-    out.push({ kimlik: item.id, kapsamGrubu, donemli: Boolean(count.donem), buyukluk: item.olcu ?? item.tur, etiket: measureCatalogLabel(item, context, evidencePackage?.istek), olcu, kismi: item.tamlik === 'partial' || item.kayit_kapsami === 'partial' });
+    const projeSayisi = isSnapshotProjectRow(item, evidencePackage)
+      ? evidencePackage.kanitlar.filter((row) => row.olcu === item.olcu && isSnapshotProjectRow(row, evidencePackage)).length : null;
+    out.push({ kimlik: item.id, ...(projeSayisi ? { projeSayisi } : {}), kapsamGrubu, donemli: Boolean(count.donem), buyukluk: item.olcu ?? item.tur, etiket: measureCatalogLabel(item, context, evidencePackage?.istek), olcu, kismi: item.tamlik === 'partial' || item.kayit_kapsami === 'partial' });
   }
   const distinct = catalogLabels(index);
   const eksen = distinct('Değer', 'Rota');
@@ -416,6 +415,27 @@ export function reportMeasureCatalog(evidencePackage) {
   });
 }
 
+// Taşıma aynı kaynağı tüketir. Yeni belgede kalan bir grafiğin muafiyeti kopyalanamaz.
+function savedChartDrawing(entry, draftComponents, savedDocument, document) {
+  const original = draftComponents?.get(entry.kaynak.bilesen);
+  const source = parseRichTextLayoutId(original?.kimlik);
+  const key = layoutDerivationKey(entry);
+  const target = parseRichTextLayoutId(entry.kimlik);
+  const before = savedDocument?.bolumler.flatMap((section) => section.bilesenler
+    ?? (section.kimlik === source?.bolum && original && section.bloklar?.length ? defaultLayoutEntries([original], 0) : [])) ?? [];
+  const same = (item) => layoutDerivationKey(item) === key;
+  const existing = before.find((item) => item.kimlik === entry.kimlik && same(item));
+  const drawing = (item) => item.cizim ?? original?.veri.cizim ?? 'yatay_cubuk';
+  if (existing) return drawing(existing);
+  if (!savedDocument && original?.kimlik === entry.kimlik) return original.veri.cizim;
+  if (!document) return null;
+  const after = document.bolumler.flatMap((section) => section.bilesenler ?? []);
+  const added = after.filter((item) => same(item) && drawing(item) === drawing(entry) && !before.some((old) => old.kimlik === item.kimlik));
+  const removed = before.filter((item) => same(item) && drawing(item) === drawing(entry)
+    && parseRichTextLayoutId(item.kimlik).bolum !== target.bolum && !after.some((next) => next.kimlik === item.kimlik));
+  return added.length === 1 && added[0].kimlik === entry.kimlik && removed.length ? drawing(entry) : null;
+}
+
 // ------------------------------------------------------------------ Düzenden bileşene
 
 /**
@@ -423,7 +443,7 @@ export function reportMeasureCatalog(evidencePackage) {
  * (kimlik → bileşen), `measures` gönderge → çözülmüş ölçü hücresi ve etiket. Sonuç `validateReportComponent` ile
  * doğrulanmak üzere `kaynaklar: []` taşır (zarf göndergeleri yükten türetilir).
  */
-export function materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument }) {
+export function materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument, document }) {
   const id = parseRichTextLayoutId(entry.kimlik);
   if (!id) throw new ReportLayoutError('Bileşen kimliği geçersiz.');
   const base = { kimlik: entry.kimlik, tur: id.tur, sira: 1, icerik: REPORT_COMPONENT_FREE_CONTENT, kaynaklar: [] };
@@ -431,10 +451,7 @@ export function materializeLayoutEntry(entry, { draftComponents, measures, conve
   if (kaynak.tur === 'yonetici') {
     return { ...base, sahip: 'kullanici', veri: { nitelik: kaynak.nitelik, metin: kaynak.metin, kanitlar: [] } };
   }
-  // Yalnızca sunucuda kayıtlı aynı kimlik ve aynı kaynak için önceki çizim korunur. Gelen belge dayanak olamaz.
-  const saved = id.tur === 'grafik' && savedDocument?.bolumler.flatMap((section) => section.bilesenler ?? [])
-    .find((item) => item.kimlik === entry.kimlik && layoutDerivationKey(item) === layoutDerivationKey(entry));
-  const savedDrawing = saved ? saved.cizim ?? (kaynak.tur === 'olcu' ? 'yatay_cubuk' : draftComponents.get(kaynak.bilesen)?.veri.cizim ?? 'yatay_cubuk') : null;
+  const savedDrawing = id.tur === 'grafik' ? savedChartDrawing(entry, draftComponents, savedDocument, document) : null;
   if (kaynak.tur === 'olcu') {
     const entries = kaynak.olculer.map((ref) => {
       const measure = measures.get(ref);
@@ -446,7 +463,7 @@ export function materializeLayoutEntry(entry, { draftComponents, measures, conve
   const original = draftComponents.get(kaynak.bilesen);
   if (!original) throw new ReportLayoutError('Taslak bileşeni bulunamadı.');
   const veri = convertComponentData(original, id.tur, {
-    savedDrawing: !saved && original.kimlik === entry.kimlik ? original.veri.cizim : savedDrawing,
+    savedDrawing,
     labels: conversionLabels?.get(original.kimlik), axis: measures?.values().next().value?.eksen, cizim: entry.cizim, baslik: entry.baslik });
   return { ...base, sahip: original.sahip, veri: withChartSize(veri, id.tur, entry) };
 }

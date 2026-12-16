@@ -835,5 +835,13 @@ test('kayıtlı iki ölçülü grafik yeniden kurulur, yeni kimlik, ölçü ya d
   for (const change of [{ kimlik: 'faaliyetler:grafik.2' }, { cizim: 'cubuk' }, { kaynak: { tur: 'olcu', olculer: ['E3', 'E2'] } }]) {
     assert.throws(() => editing.materializeLayoutEntry({ ...old, ...change }, context), editing.ReportLayoutError);
   }
+  const moved = { ...old, kimlik: 'riskler:grafik.1' };
+  const document = { bolumler: [{ bilesenler: [moved] }] };
+  assert.equal(editing.materializeLayoutEntry(moved, { ...context, document }).veri.cizim, chart.cizim);
+  assert.throws(() => editing.materializeLayoutEntry(moved, { ...context, document: { bolumler: [...document.bolumler, ...context.savedDocument.bolumler] } }), editing.ReportLayoutError);
+  const implicit = { ...moved, kaynak: source };
+  assert.equal(editing.materializeLayoutEntry(implicit, { ...original, savedDocument: { bolumler: [{ kimlik: 'faaliyetler', bloklar: [{}] }] },
+    document: { bolumler: [{ kimlik: 'faaliyetler', bilesenler: [] }, { bilesenler: [implicit] }] } }).veri.cizim, chart.cizim);
+  assert.equal(editing.componentConversionOptions(draft).find(({ cizim }) => cizim === chart.cizim).uygun, false);
   assert.equal(editing.buildMeasureComponentData('grafik', [...measures.values()]).seriler[0].noktalar.length, 3);
 });

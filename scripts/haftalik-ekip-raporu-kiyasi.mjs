@@ -485,6 +485,14 @@ async function openSources({ scenario, sources, sourceDeps }, texts) {
   return { oturum: view.oturum, ekBilgi, belgeler: view.belgeler.map((item) => ({ kimlik: item.kimlik, ad: item.ad })) };
 }
 
+export function anlatiHedefi(plan) {
+  const toplam = plan.ayrinti.toplam_sozcuk_araligi;
+  return [0, 1].map((side) => {
+    const bolumler = plan.bolumler.reduce((sum, section) => sum + (section.sozcuk_araligi?.[side] ?? 0), 0);
+    return side === 0 ? Math.max(bolumler, toplam[side]) : Math.min(bolumler, toplam[side]);
+  });
+}
+
 async function reportRun(options, mode) {
   const dir = recordDir(options.kayit);
   const rawPath = path.join(dir, 'ham-yanit.json');
@@ -671,12 +679,12 @@ async function reportRun(options, mode) {
       sorunlar: (entry.sorunlar ?? []).filter((issue) => issue.tur === 'bilesen').map((issue) => ({ bolum: issue.bolum, tur: issue.bilesenTuru, kod: issue.kod }))
     } : null;
     // Son kabul kapısı: anlatı uzunluğu bileşenlerden ve sunucu tablolarından ayrı ölçülür; hedef, yazara giden bölüm
-    // planının sözcük aralıklarının toplamıdır.
+    // aralıkları toplamı ile genel sözcük aralığının kesişimidir.
     const plan = messages?.[1] ? JSON.parse(messages[1].content.slice(messages[1].content.indexOf('\n{') + 1)) : null;
     const words = Object.fromEntries(view.belge.bolumler.map((section) => [section.kimlik, richTextWordCount(section)]));
     const narrative = {
       toplam: Object.values(words).reduce((sum, value) => sum + value, 0), bolumler: words,
-      hedef: plan ? [0, 1].map((side) => plan.bolumler.reduce((sum, section) => sum + (section.sozcuk_araligi?.[side] ?? 0), 0)) : null
+      hedef: plan ? anlatiHedefi(plan) : null
     };
     return { failure, promptDigest, promptChars, metrics, approval, flags: (entry.sorunlar ?? []).filter((issue) => issue.tur !== 'bilesen').length, kimlik: view.kimlik, components, narrative };
   }, kind);

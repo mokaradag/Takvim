@@ -2,7 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
-import { composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
+import { buildReportComponentPlan, composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
 import { cardConversionLabels, componentConversionOptions, layoutDerivationKey, reportMeasureCatalog } from '../../../domain/ai/report/reportCompositionEditing.js';
 import { ReportCompositionError } from '../../../domain/ai/report/reportComposition.js';
 import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
@@ -1239,8 +1239,13 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   try {
     const detailLimits = STUDIO_DETAIL_EVIDENCE_LIMITS[studio.istek.ayrinti];
     const limits = { ...REPORT_EVIDENCE_LIMITS, ...detailLimits };
+    const sections = studio.yapi?.bolumler ?? REPORT_CANONICAL_NARRATIVE_SECTIONS.map((kimlik) => ({ kimlik }));
+    const active = sections.filter(({ kimlik }) => !studio.yazim.kapali_bolumler.includes(kimlik));
+    const componentMeasures = Boolean(studio.sunum.bilesenler) && studio.sunum.gorseller !== 'duzyazi_agirlikli'
+      && buildReportComponentPlan({ bolumler: active }, { gorseller: studio.sunum.gorseller, bolumler: studio.sunum.bilesenler.bolumler })
+        .bolumler.some(({ izinli }) => izinli.some(({ tur }) => ['grafik', 'tablo', 'gosterge_karti'].includes(tur)));
     const entryBase = {
-      sicil, istekGirdisi: studio.istekGirdisi, istek: studio.istek, veriAniDate: cutoff, limits, bilesenOlculeri: Boolean(studio.sunum.bilesenler) && studio.sunum.gorseller !== 'duzyazi_agirlikli'
+      sicil, istekGirdisi: studio.istekGirdisi, istek: studio.istek, veriAniDate: cutoff, limits, bilesenOlculeri: componentMeasures
     };
     stage('kanit', 'basladi');
     const { evidencePackage, serverContext } = await evidenceRequest(entryBase, deps, signal);

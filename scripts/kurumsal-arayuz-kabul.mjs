@@ -379,6 +379,8 @@ KUMELER.gorsellestirme = function gorsellestirme(liste) {
     ['mobil-320-koyu', [320, 640], 'dark', { kume: 'katalog-e' }, { vurgu: 'mavi' }],
     ['yakinlastirma-200', [960, 540], 'light', { kume: 'katalog-a' }, { deviceScaleFactor: 2 }],
     ['buyuk-yazi', [1440, 900], 'light', { kume: 'katalog-b' }, { tweaks: { fontScale: 1.25 } }],
+    ['yogun-yigin', [1366, 768], 'light', { kume: 'katalog-c', projeSayisi: 12 }],
+    ['kucuk-dilim', [1920, 1080], 'light', { kume: 'katalog-a', projeSayisi: 5 }],
     ['zorunlu-renkler', [1366, 768], 'dark', { kume: 'rapor' }, { forcedColors: true }]
   ]) {
     liste.push(senaryo(`rapor-gorsellestirme-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-12-01T05:35:00Z', dogrula: raporGorsellestirme, gorselAyari, ...ek }));

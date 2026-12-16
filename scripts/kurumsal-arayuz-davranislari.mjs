@@ -2028,7 +2028,7 @@ async function olusturVeBekle(page, sema, taslagiAl) {
 }
 
 /** Her bölümü inceler, beyanı işaretler, onaylar ve Word belgesini depo dışındaki kanıt dizinine indirir. */
-async function inceleOnaylaIndir(page, cikti, ad, basliklar, { kanitGorseli = true, kapak, ekGorevi, kapakBasligi } = {}) {
+async function inceleOnaylaIndir(page, cikti, ad, basliklar, { sonBilesen = false, kanitGorseli = true, kapak, ekGorevi, kapakBasligi } = {}) {
   await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
   const ilerleme = page.getByRole('progressbar', { name: /^İncelenen bölüm/u });
   await ilerleme.waitFor();
@@ -2038,8 +2038,20 @@ async function inceleOnaylaIndir(page, cikti, ad, basliklar, { kanitGorseli = tr
     await page.getByRole('button', { name: 'Bu bölümü inceledim', exact: true }).click();
     await page.waitForFunction(([onceki]) => Number(document.querySelector('.ers-progress')?.getAttribute('aria-valuenow')) > onceki, [simdi]);
   }
-  await page.locator('.ers-statement input[type="checkbox"]').check();
-  await page.getByRole('button', { name: 'Raporu onayla', exact: true }).click();
+  const beyan = page.locator('.ers-statement input[type="checkbox"]');
+  await beyan.check();
+  const onay = page.getByRole('button', { name: 'Raporu onayla', exact: true });
+  if (sonBilesen) {
+    await page.locator('.ers-approval-checks .is-blocking').filter({ hasText: '1 işaretli kayıt' }).waitFor();
+    assert.ok(await onay.isDisabled(), 'Beyan verilse bile açık bileşen kaydı onayı engellemeli.');
+    await page.locator('.ers-review-item').filter({ hasText: 'İşaretli kayıt' }).click();
+    const karar = page.getByRole('button', { name: /^Bileşensiz devam et — İşaret /u }).first();
+    await karar.focus();
+    await page.keyboard.press('Enter');
+    await page.locator('.ers-approval-checks .is-blocking').waitFor({ state: 'detached' });
+    await beyan.check();
+  }
+  await onay.click();
   const indir = page.getByRole('button', { name: 'Word belgesini indir', exact: true });
   await indir.waitFor({ timeout: 20000 });
   const [dosya] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), indir.click()]);
@@ -3566,9 +3578,28 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
   const beklenen = VISUALIZATION_SETS[kume];
   assert.ok(beklenen, `Bilinmeyen görselleştirme kümesi: ${kume}`);
   const agGecidi = componentGateway({ gorsellestirme: kume });
-  const studyoAyarlari = { sicil: aylik.MONTHLY_TEAM_LEADER, seed: aylik.monthlyTeamReportSeed(), now: aylik.MONTHLY_TEAM_NOW };
+  const seed = aylik.monthlyTeamReportSeed({ negatifler: !ayar.projeSayisi });
+  if (ayar.projeSayisi) {
+    const [ilk, ikinci] = seed.projects;
+    const acik = seed.tasks.find((task) => task.ProjectId === ilk.ProjectId && task.Status === 'in-progress');
+    const ekle = (ProjectId) => {
+      const TaskId = '75000000-0000-4000-9000-' + String(seed.tasks.length).padStart(12, '0');
+      seed.tasks.push({ ...acik, ProjectId, TaskId, TargetFinish: null, UpdatedAt: acik.CreatedAt, ActualStart: null, Title: 'Planlanan iş ' + seed.tasks.length });
+      seed.taskAssignees.push({ TaskId, Sicil: seed.taskAssignees[0].Sicil });
+    };
+    for (let i = 5; i <= ayar.projeSayisi; i++) {
+      const ProjectId = '74000000-0000-4000-9000-' + String(i).padStart(12, '0');
+      seed.projects.push({ ...ilk, ProjectId, ProjectCode: 'P' + String(i).padStart(2, '0'), ProjectName: 'Proje ' + i });
+      ekle(ProjectId);
+    }
+    for (const task of seed.tasks) if (task.ProjectId === ikinci.ProjectId && task.Status !== 'done') task.TargetFinish = null;
+    for (let i = 5; i < 1000; i++) ekle(ilk.ProjectId);
+    for (let i = 6; i < 1000; i++) ekle(ikinci.ProjectId);
+  }
+  const studyoAyarlari = { sicil: aylik.MONTHLY_TEAM_LEADER, seed, now: aylik.MONTHLY_TEAM_NOW };
   const goruntu = async (ad) => { if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-${ad}.png` }); };
-  await raporStudyosuTamAkis(page, url, async () => {
+  await raporStudyosuTamAkis(page, url, async ({ deps }) => {
+    const studyo = await import('../src/server/ai/report/reportStudioService.js');
     const sunum = sunumKarti(page);
     await sunum.waitFor();
     // Dönem ve karşılaştırma bölmeli seçimdir: odak halkası etiketin içindeki yazıda çizilir.
@@ -3674,6 +3705,25 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     }));
     if (senaryo.forcedColors) assert.ok(yiginlar.length > 0 && await page.evaluate(() => matchMedia('(forced-colors: active)').matches));
     for (const yigin of yiginlar) assert.deepEqual(yigin, { aligned: true, visible: true, fits: true }, 'Yığınlar hizalı, parçalar görünür ve etiketler eksiksiz olmalı.');
+    if (kume === 'katalog-b') {
+      await page.emulateMedia({ forcedColors: 'active' });
+      try {
+        const cubuklar = kagit.locator('.ers-rc-hbars .ers-chart-bar.is-positive');
+        assert.ok(await cubuklar.count() > 0);
+        assert.ok(await cubuklar.evaluateAll((items) => items.every((el) => parseFloat(getComputedStyle(el).borderTopWidth) > 0)));
+      } finally { await page.emulateMedia({ forcedColors: 'none' }); }
+    }
+    if (senaryo.forcedColors) {
+      for (const colorScheme of ['dark', 'light']) {
+        await page.emulateMedia({ forcedColors: 'active', colorScheme });
+        const parcalar = kagit.locator('.ers-stack-part');
+        for (const parca of await parcalar.all()) await karsitligiDogrula(parca, 'Yığın parçası çizim zemininden ayrılmalı', 3);
+        const renkler = (secici) => kagit.locator(secici).evaluateAll((items) => items.map((el) => getComputedStyle(el).backgroundColor));
+        const anahtarlar = await renkler('.ers-rc-figure:has(.ers-stack) .ers-chart-legend span');
+        assert.equal(new Set(anahtarlar).size, 2);
+        assert.deepEqual(new Set(anahtarlar), new Set(await renkler('.ers-stack-part')));
+      }
+    }
     const aciklamalar = await kagit.locator('.ers-rc-chart').evaluateAll((items) => items.map((el) => el.getAttribute('aria-label')));
     for (const tur of beklenen.kabul) assert.ok(aciklamalar.some((metin) => metin.includes(`. ${REPORT_CHART_KIND_LABELS[tur]}. `)), `${tur}: şekil türü ekran okuyucuya söylenmeli.`);
     if (cikti) {
@@ -3706,10 +3756,17 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     const panelKapat = async () => {
       if (await page.locator('.ers-panel[role="dialog"]').count()) await page.getByRole('button', { name: 'Paneli kapat' }).click();
     };
-    const secili = modelSekilleri[0];
+    const secili = ayar.projeSayisi === 5 ? modelSekilleri.find(({ cizim }) => cizim === 'halka') : modelSekilleri[0];
     const seciliSekil = page.locator(`[data-ers-yer="${secili.kimlik}"]`);
     const degerler = async () => sekilDegerleri(await seciliSekil.locator('.ers-rc-chart').getAttribute('aria-label'));
     const ilkDegerler = await degerler();
+    const dilim = seciliSekil.locator('.ers-slices-figure');
+    const ilkCap = ayar.projeSayisi === 5 ? (await dilim.boundingBox()).width : null;
+    if (ayar.projeSayisi === 12) {
+      assert.equal(await seciliSekil.locator('.ers-stack-group').count(), 12);
+      assert.ok(await seciliSekil.locator('.ers-stack-small[title="Geciken görev: 1"]').first().isVisible());
+      assert.equal(await seciliSekil.locator('.ers-stack-small[title$=": 0"]').count(), 0);
+    }
     const boyutBekle = async (boyut) => {
       await page.waitForFunction(([kimlik, deger]) => document.querySelector(`[data-ers-yer="${kimlik}"] [data-ers-cizim]`)?.dataset.ersBoyut === deger, [secili.kimlik, boyut]);
       const sekil = (await sekilOlc()).find((item) => item.kimlik === secili.kimlik);
@@ -3721,6 +3778,15 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     const isaretci = secili.boyut === 'tam' ? ['Kompakt', 'kompakt', 'ArrowRight'] : ['Tam genişlik', 'tam', 'ArrowLeft'];
     await boyutlar.getByRole('radio', { name: isaretci[0] }).click();
     await boyutBekle(isaretci[1]);
+    if (ilkCap) {
+      assert.ok((await dilim.boundingBox()).width > ilkCap, 'Tam genişlikte halka çapı büyümeli.');
+      assert.equal(await seciliSekil.locator('.ers-slices-share').last().innerText(), '%0,1’den az');
+    }
+    if (!giris.dokunmatik && !senaryo.forcedColors) {
+      const etkin = boyutlar.getByRole('radio', { checked: true });
+      await etkin.hover();
+      await karsitligiDogrula(etkin, 'Seçili boyut işaretçi altındayken okunmalı', 4.5, { kural: 'metin' });
+    }
     await page.locator('.ers-visually-hidden[aria-live="polite"]').filter({ hasText: new RegExp(`Grafik boyutu: ${isaretci[0]}; değerler değişmedi\\.`, 'u') }).first().waitFor({ state: 'attached' });
     await goruntu('03-boyut');
     await boyutlar.getByRole('radio', { checked: true }).focus();
@@ -3740,11 +3806,18 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     const cizimBekle = (cizim) => page.waitForFunction(([kimlik, deger]) => document.querySelector(`[data-ers-yer="${kimlik}"] [data-ers-cizim]`)?.dataset.ersCizim === deger, [secili.kimlik, cizim]);
     await panel.getByRole('button', { name: REPORT_CHART_KIND_LABELS[es], exact: true }).click();
     await cizimBekle(es);
+    if (ayar.projeSayisi === 12) assert.ok((await seciliSekil.locator('.ers-rc-chart').boundingBox()).height <= 560, 'Yatay yığın çizim sınırını aşmamalı.');
     await boyutBekle('standart');
     assert.equal(await panel.getByRole('button', { name: REPORT_CHART_KIND_LABELS[es], exact: true }).getAttribute('aria-pressed'), 'true');
     assert.equal(await degerler(), ilkDegerler, 'Dönüşüm değerleri korumalı.');
     await page.locator('.ers-visually-hidden[aria-live="polite"]').filter({ hasText: `${REPORT_CHART_KIND_LABELS[es]} seçildi; değerler değişmedi.` }).first().waitFor({ state: 'attached' });
     await goruntu('04-donusum');
+    await page.getByText('Kaydedildi', { exact: true }).first().waitFor({ timeout: 20000 });
+    const [taslak] = (await studyo.listStudioDrafts({ deps })).taslaklar;
+    const kayit = await studyo.readStudioDraft({ draftId: taslak.kimlik, deps });
+    const grafik = kayit.kompozisyon.bolumler.flatMap((bolum) => bolum.bloklar).find((blok) => blok.kimlik === secili.kimlik);
+    assert.equal(grafik.veri.cizim, es, 'Geri çevirmeden önce yeni tür sunucuda kayıtlı olmalı.');
+    assert.equal(grafik.veri.boyut, 'standart');
     await panel.getByRole('button', { name: REPORT_CHART_KIND_LABELS[secili.cizim], exact: true }).click();
     await cizimBekle(secili.cizim);
     assert.equal(await degerler(), ilkDegerler);
@@ -3753,7 +3826,7 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     assert.equal(agGecidi.calls.length, 1, 'Boyut ve dönüşüm model çağrısı yapmamalı.');
 
     // (5) Yönetici kararı: düşen her öneri için "Bileşensiz devam et" klavyeyle seçilir; karar verilmeden onay yoktur.
-    for (let kalan = sorunMetinleri.length; kalan > 0; kalan -= 1) {
+    for (let kalan = sorunMetinleri.length; kalan > 1; kalan -= 1) {
       const dugme = kagit.getByRole('button', { name: /^Bileşensiz devam et — İşaret /u }).first();
       await dugme.focus();
       await page.keyboard.press('Enter');
@@ -3768,7 +3841,7 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
       assert.deepEqual(numaralar, numaralar.map((_, sira) => sira + 1), `${senaryo.ad}: ${etiket} numaraları kesintisiz olmalı.`);
     }
     const studyoBilesenSayisi = await kagit.locator('.ers-lc').count();
-    const hedef = await inceleOnaylaIndir(page, cikti, senaryo.ad, basliklar, { kanitGorseli: true });
+    const hedef = await inceleOnaylaIndir(page, cikti, senaryo.ad, basliklar, { kanitGorseli: true, sonBilesen: sorunMetinleri.length > 0 });
     const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');
     const docxXml = await import('../test/helpers/docxXml.mjs');
     const paket = readZipEntries(readFileSync(hedef));
@@ -3781,6 +3854,20 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     const cizimler = [...xml.matchAll(/<w:drawing>[\s\S]*?<\/w:drawing>/gu)].map(([parca]) => parca).filter((parca) => /r:id="rIdBilesenGrafik\d*"/u.test(parca));
     const baglar = docxXml.componentChartLinks(paket);
     assert.equal(baglar.length, cizimler.length);
+    if (ayar.projeSayisi === 12) {
+      const notlar = [...xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/gu)].map(([p]) => metin(p)).join('\n');
+      assert.match(notlar, /PRJ-PORTAL: Geciken görev 1\b/u);
+      assert.match(notlar, /PRJ-ENTEG: Geciken görev 0\b/u);
+      assert.match(notlar, /PRJ-PORTAL 1\.000/u);
+      assert.doesNotMatch(notlar, /Yüzdeler bir ondalığa/u);
+    }
+    if (ayar.projeSayisi === 5) {
+      const dilimler = docxXml.all(baglar[1].doc, 'c:dPt');
+      assert.equal(dilimler.length, 5);
+      for (const parca of dilimler) assert.equal(docxXml.all(docxXml.all(parca, 'a:ln')[0], 'a:noFill').length, 1);
+      assert.equal(docxXml.all(baglar[1].doc, 'c:dLbl').length, 3);
+      assert.ok([...xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/gu)].some(([p]) => metin(p).includes('P05 1 (%0,1’den az)')));
+    }
     const wordSekilleri = cizimler.map((parca, sira) => {
       const { name: ad, doc } = baglar[sira];
       const iliski = paket.get(`word/charts/_rels/chart-bilesen${sira + 1}.xml.rels`).toString('utf8');

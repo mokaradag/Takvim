@@ -5,7 +5,7 @@ import { SaxesParser } from 'saxes';
 import {
   composeReportDraft, reportSourceLabel, REPORT_DATA_COMPONENTS, reportVisualFacts, openTaskRemainder, formatReportMeasure, REPORT_COMPOSITION_SCHEMA_V3, REPORT_HIGHLIGHT_LABELS,
   reportChartDescription, reportComponentSourceNote, reportMeasureNote, reportPartialMeasureRefs, REPORT_CARD_VARIANT_LABELS, REPORT_CHART_SHAPES, reportCardVariant,
-  reportChartLayout, reportChartPartTones, reportLineChartLabelled, reportChartShares, reportChangeSuffix, reportMeasureChangeText, reportShareParts
+  formatReportShare, reportChartEvidenceLabels, reportChartLayout, reportChartPartTones, reportLineChartLabelled, reportChartShares, reportChangeSuffix, reportMeasureChangeText, reportShareParts
 } from '../../../domain/ai/report/reportComponentComposition.js';
 import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
 import {
@@ -1162,7 +1162,7 @@ function requireChartColours(style) {
     fail(REPORT_DOCX_ERROR_CODES.STYLE, 'sekil_1');
   }
   for (const key of ['geciken', 'yaklasan', 'diger']) paletteHex(style, colours[key]);
-  for (const key of ['metin', 'lacivert_20', 'ana_lacivert']) paletteHex(style, key);
+  for (const key of ['metin', 'lacivert_20', ...COMPONENT_SLICE_COLOURS]) paletteHex(style, key);
   return colours;
 }
 
@@ -1300,13 +1300,37 @@ function cardTemplateLayout(templateTable = '') {
   return { cardCells, spacer, tblPr };
 }
 
+function cardLayout(tblPr, count, columns = count) {
+  const gap = 120;
+  const total = count <= 2 ? CARD_WIDTH * columns + gap * (columns - 1) : 9026;
+  const width = Math.floor((total - gap * (columns - 1)) / columns);
+  const widths = Array.from({ length: columns }, (_, i) => i === columns - 1 ? total - (width + gap) * i : width);
+  if (total !== 9026) {
+    const alignment = wordChildren(tblPr).find(({ name }) => name === 'w:jc');
+    if (alignment) tblPr = replaceElement(tblPr, alignment, '');
+    const preferred = wordChildren(tblPr).find(({ name }) => name === 'w:tblW');
+    if (!preferred) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'gosterge_kartlari');
+    tblPr = replaceElement(tblPr, preferred, `<w:tblW w:w="${total}" w:type="dxa"/><w:jc w:val="center"/>`);
+  }
+  const grid = widths.map((size) => `<w:gridCol w:w="${size}"/>`).join(`<w:gridCol w:w="${gap}"/>`);
+  return { widths, properties: tblPr, grid };
+}
+
+function sizedCard(cell, width, share, style) {
+  const tcPr = wordChildren(cell).find(({ name }) => name === 'w:tcPr');
+  if (!tcPr) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'gosterge_kartlari');
+  const properties = elementXml(cell, tcPr);
+  const preferred = wordChildren(properties).find(({ name }) => name === 'w:tcW');
+  if (!preferred) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'gosterge_kartlari');
+  const resized = replaceElement(cell, tcPr, replaceElement(properties, preferred, `<w:tcW w:w="${width}" w:type="dxa"/>`));
+  return share == null ? resized : insertShareBar(resized, width, share, style);
+}
+
 function cardsXml(templateTable, facts, request, style) {
   const { cardCells, spacer, tblPr } = cardTemplateLayout(templateTable);
   const entries = cardEntries(facts, request, style);
   if (!entries.length) return '';
-  const gap = 120;
-  const width = Math.floor((9026 - gap * (entries.length - 1)) / entries.length);
-  const last = 9026 - gap * (entries.length - 1) - width * (entries.length - 1);
+  const { widths, properties, grid } = cardLayout(tblPr, entries.length);
   const cards = entries.map((entry, index) => {
     const slot = entry.index + 1;
     const valueToken = `G${slot}_DEGER`;
@@ -1316,13 +1340,10 @@ function cardsXml(templateTable, facts, request, style) {
       [`G${slot}_ETIKET`]: entry.etiket,
       [`G${slot}_ACIKLAMA`]: entry.aciklama
     }).replace(/(<w:top w:val="single" w:sz="18" w:space="0" w:color=")[0-9A-F]{6}("\/>)/u, `$1${entry.renk}$2`);
-    return entry.pay == null ? cell : insertShareBar(cell, index === entries.length - 1 ? last : width, entry.pay, style);
+    return sizedCard(cell, widths[index], entry.pay, style);
   });
-  const resized = cards.map((cell, index) => cell.replace(/<w:tcW w:w="\d+" w:type="dxa"\/>/u, `<w:tcW w:w="${index === cards.length - 1 ? last : width}" w:type="dxa"/>`));
-  const grid = resized.map((_cell, index) => `<w:gridCol w:w="${index === cards.length - 1 ? last : width}"/>`)
-    .join(`<w:gridCol w:w="${gap}"/>`);
   const trPr = /<w:trPr>[\s\S]*?<\/w:trPr>/u.exec(templateTable)?.[0] ?? '';
-  return `<w:tbl>${tblPr}<w:tblGrid>${grid}</w:tblGrid><w:tr>${trPr}${resized.join(spacer)}</w:tr></w:tbl>`;
+  return `<w:tbl>${properties}<w:tblGrid>${grid}</w:tblGrid><w:tr>${trPr}${cards.join(spacer)}</w:tr></w:tbl>`;
 }
 
 function projectTableLayout(templateTable) {
@@ -2196,26 +2217,47 @@ function paginateCardCell(cell, keep) {
  * Parça–bütün grafiğinin altındaki pay notları (Stüdyo ile aynı belirlenimci paylar): dilimli grafikte toplam ve
  * paylar, yığında kategori toplamları; %100 yığında ölçek açıklaması. Yuvarlama sapması açıkça yazılır.
  */
+function smallStackLabel(chart, shares, category, part) {
+  const shape = REPORT_CHART_SHAPES[chart.cizim];
+  const scale = shape.yigin === 'yuzde' ? category.toplam : Math.max(...shares.map((entry) => entry.toplam));
+  if (!part.deger || !scale) return false;
+  const { cx, cy } = componentChartExtent(chart);
+  const horizontal = shape.yon === 'yatay';
+  const digits = NUMBER.format(part.deger).length;
+  const available = (horizontal ? cx : cy) * 0.65 * part.deger / scale;
+  const thickness = (horizontal ? cy : cx) * 0.65 / shares.length / 1.55;
+  const width = (digits * 5 + 5) * 12700;
+  const height = 13 * 12700;
+  return available < (horizontal ? width : height) || thickness < (horizontal ? height : width);
+}
+
+function tinySlice(category, part) {
+  return part.deger > 0 && part.deger < category.toplam / 100;
+}
+
 function chartShareNotes(chart, partialRefs) {
   const shares = reportChartShares(chart, partialRefs);
   if (!shares) return [];
   const shape = REPORT_CHART_SHAPES[chart.cizim];
-  const percent = (share) => (share === null ? 'hesaplanmadı' : `%${String(share).replace('.', ',')}`);
+  const slice = (part) => tinySlice(shares[0], part)
+    ? `${part.ad} ${NUMBER.format(part.deger)} (${formatReportShare(part)})` : `${part.ad} ${formatReportShare(part)}`;
   const notes = shape.dilim
-    ? [`Toplam ${formatReportMeasure({ tur: 'deger', deger: shares[0].toplam, birim: 'adet' })}: ${shares[0].parcalar.map((part) => `${part.ad} ${percent(part.pay)}`).join(' · ')}.`]
+    ? [`${shares[0].etiket} · Toplam ${formatReportMeasure({ tur: 'deger', deger: shares[0].toplam, birim: 'adet' })}: ${shares[0].parcalar.map(slice).join(' · ')}.`]
     : [`Toplamlar: ${shares.map((category) => `${category.etiket} ${category.toplam === null ? 'veri yok' : formatReportMeasure({ tur: 'deger', deger: category.toplam, birim: 'adet' })}`).join(' · ')}.`];
   if (shape.yigin) {
     for (const category of shares) {
-      const parts = category.parcalar.filter((part) => shape.yigin === 'yuzde' || part.deger === 0);
+      const parts = category.parcalar.filter((part) => shape.yigin === 'yuzde' || part.deger === 0 || smallStackLabel(chart, shares, category, part));
       const labels = parts.map((part) => {
-        const value = shape.yigin === 'yuzde' ? (part.deger === 0 ? '0 (%0)' : percent(part.pay)) : '0';
+        const count = NUMBER.format(part.deger);
+        const value = shape.yigin !== 'yuzde' ? count : part.deger === 0 || smallStackLabel(chart, shares, category, part)
+          ? `${count} (${formatReportShare(part)})` : formatReportShare(part);
         return `${part.ad} ${value}`;
       });
       if (labels.length) notes.push(`${category.etiket}: ${labels.join(' · ')}.`);
     }
   }
   if (shape.yigin === 'yuzde') notes.push('Her çubuk kendi toplamına göre %100 ölçeğinde çizilmiştir; etiketler görev sayısıdır.');
-  if (shares.some((category) => category.sapma)) notes.push('Yüzdeler bir ondalığa yuvarlanmıştır; toplamları %100\'den az farkla sapabilir.');
+  if ((shape.dilim || shape.yigin === 'yuzde') && shares.some((category) => category.sapma)) notes.push('Yüzdeler bir ondalığa yuvarlanmıştır; toplamları %100\'den az farkla sapabilir.');
   return notes;
 }
 
@@ -2246,12 +2288,8 @@ function componentCardsXml(templateTable, cards, style, { nameOf = () => null, v
   const { cardCells, spacer, tblPr } = cardTemplateLayout(templateTable);
   const colour = paletteHex(style, 'ana_lacivert');
   const attention = paletteHex(style, 'vurgu_turuncu');
-  const gap = 120;
   const columns = cards.length === 4 ? 2 : Math.min(3, cards.length);
-  // Seyrek kart dizisi tam genişliğe yayılmaz: bir ya da iki kart sabit genişlikte ve ortalanmıştır.
-  const total = columns < 3 && cards.length <= 2 ? CARD_WIDTH * columns + gap * (columns - 1) : 9026;
-  const width = Math.floor((total - gap * (columns - 1)) / columns);
-  const widths = Array.from({ length: columns }, (_, i) => i === columns - 1 ? total - (width + gap) * i : width);
+  const { widths, properties, grid } = cardLayout(tblPr, cards.length, columns);
   const cells = cards.map((card, index) => {
     // Son kabul kapısı: kart görünümü yalnızca tipli alanlardan gelir; risk vurgusu metinle de yazılır (yalnız renk değil).
     const variant = reportCardVariant(card, nameOf);
@@ -2264,33 +2302,29 @@ function componentCardsXml(templateTable, cards, style, { nameOf = () => null, v
       ...(shareParts ? [`${formatReportMeasure({ tur: 'deger', deger: shareParts.pay, birim: 'adet' })} / ${formatReportMeasure({ tur: 'deger', deger: shareParts.payda, birim: 'adet' })} görev`] : []),
       ...(REPORT_CARD_VARIANT_LABELS[variant] ? [REPORT_CARD_VARIANT_LABELS[variant]] : [])
     ];
-    let cell = fillTokens(coloured, {
+    const cell = fillTokens(coloured, {
       G1_DEGER: formatReportMeasure(card.olcu),
       G1_ETIKET: card.etiket,
       G1_ACIKLAMA: notes.join(' · ')
     }).replace(/(<w:top w:val="single" w:sz="18" w:space="0" w:color=")[0-9A-F]{6}("\/>)/u, `$1${accent}$2`);
-    return variant === 'dagilim' && card.olcu.tur === 'deger'
-      ? insertShareBar(cell, widths[index % columns], card.olcu.deger, style) : cell;
+    const share = variant === 'dagilim' && card.olcu.tur === 'deger' ? card.olcu.deger : null;
+    return sizedCard(cell, widths[index % columns], share, style);
   });
-  const grid = widths.map((size) => `<w:gridCol w:w="${size}"/>`).join(`<w:gridCol w:w="${gap}"/>`);
   const trPr = /<w:trPr>[\s\S]*?<\/w:trPr>/u.exec(templateTable)?.[0] ?? '<w:trPr><w:cantSplit/></w:trPr>';
   const rows = [];
   for (let i = 0; i < cells.length; i += columns) {
-    const row = cells.slice(i, i + columns).map((cell, j) => cell.replace(/<w:tcW w:w="\d+" w:type="dxa"\/>/u,
-      `<w:tcW w:w="${widths[j]}" w:type="dxa"/>`));
+    const row = cells.slice(i, i + columns);
     const props = row.length === columns ? trPr : trPr.replace('<w:trPr>', '<w:trPr><w:gridAfter w:val="2"/>');
     const keep = i + columns < cells.length;
     const content = row.map((cell) => paginateCardCell(cell, keep)).join(paginateCardCell(spacer, keep));
     rows.push(`<w:tr>${props}${content}</w:tr>`);
   }
-  const alignment = wordChildren(tblPr).find(({ name }) => name === 'w:jc');
-  const properties = total === 9026 ? tblPr : (alignment ? replaceElement(tblPr, alignment, '') : tblPr).replace(/<w:tblW w:w="\d+" w:type="dxa"\/>/u, `<w:tblW w:w="${total}" w:type="dxa"/><w:jc w:val="center"/>`);
   return `<w:tbl>${properties}<w:tblGrid>${grid}</w:tblGrid>${rows.join('')}</w:tbl>`;
 }
 
 // Son kabul kapısı: parça–bütün parçalarının anlamsal tonları (Şekil 1 renk kuralı) ve dilim sırası.
 const COMPONENT_PART_TONES = Object.freeze({ dikkat: 'vurgu_turuncu', yaklasan: 'camgobegi', diger: 'ana_lacivert' });
-const COMPONENT_SLICE_COLOURS = Object.freeze(['ana_lacivert', 'camgobegi', 'lacivert_60', 'acik_turuncu', 'lacivert_40', 'lacivert_80']);
+const COMPONENT_SLICE_COLOURS = Object.freeze(['ana_lacivert', 'camgobegi', 'lacivert_60', 'vurgu_turuncu', 'ikincil_metin', 'lacivert_80']);
 
 function relativeLuminance(hex) {
   const channel = (offset) => {
@@ -2327,7 +2361,10 @@ function componentChartXml(chart, style, tones = null) {
   const cats = labels.map((label, index) => `<c:pt idx="${index}"><c:v>${xmlText(label)}</c:v></c:pt>`).join('');
   const toneColour = (index) => (tones?.[index] ? paletteHex(style, COMPONENT_PART_TONES[tones[index]]) : null);
   const fill = (colour) => `<c:spPr><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill></c:spPr>`;
-  const labelsXml = (colour, position, background = false) => `<c:dLbls><c:numFmt formatCode="${xmlText(format)}" sourceLinked="0"/>`
+  const shares = reportChartShares(chart);
+  const hide = (j) => `<c:dLbl><c:idx val="${j}"/><c:delete val="1"/></c:dLbl>`;
+  const hiddenLabels = (index) => shares.map((category, j) => smallStackLabel(chart, shares, category, category.parcalar[index]) ? hide(j) : '').join('');
+  const labelsXml = (colour, position, background = false, hidden = '') => `<c:dLbls>${hidden}<c:numFmt formatCode="${xmlText(format)}" sourceLinked="0"/>`
     + `<c:spPr>${background ? '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>' : '<a:noFill/>'}<a:ln><a:noFill/></a:ln></c:spPr>${text(850, colour, true)}`
     + (position ? `<c:dLblPos val="${position}"/>` : '')
     + '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>';
@@ -2337,14 +2374,16 @@ function componentChartXml(chart, style, tones = null) {
     const vals = entry.noktalar.map((point, index) => (point.olcu.tur === 'deger' ? `<c:pt idx="${index}"><c:v>${point.olcu.deger}</c:v></c:pt>` : '')).join('');
     let body;
     if (shape.dilim) {
-      // Her dilim kendi rengini alır; dilimler arasında beyaz ayırıcı çizgi.
+      const hidden = shares[0].parcalar.map((part, j) => tinySlice(shares[0], part) ? hide(j) : '').join('');
+      const border = hidden
+        ? '<a:ln><a:noFill/></a:ln>' : '<a:ln w="12700"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln>';
       const points = entry.noktalar.map((point, index) => `<c:dPt><c:idx val="${index}"/><c:bubble3D val="0"/><c:spPr><a:solidFill><a:srgbClr val="${toneColour(index) ?? paletteHex(style, COMPONENT_SLICE_COLOURS[index])}"/></a:solidFill>`
-        + '<a:ln w="12700"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln></c:spPr></c:dPt>').join('');
-      body = points + (chart.cizim === 'halka' ? labelsXml(neutral, null, true) : labelsXml(neutral, 'outEnd'));
+        + border + '</c:spPr></c:dPt>').join('');
+      body = points + labelsXml(neutral, chart.cizim === 'halka' ? null : 'outEnd', chart.cizim === 'halka', hidden);
     } else if (line) {
       body = `<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/>${fill(colour)}</c:marker>${lineLabels ? labelsXml(neutral, 't') : ''}`;
     } else {
-      body = `${fill(colour)}<c:invertIfNegative val="0"/>${shape.yigin ? labelsXml(labelInk(colour, neutral), 'ctr') : labelsXml(neutral, 'outEnd')}`;
+      body = `${fill(colour)}<c:invertIfNegative val="0"/>${shape.yigin ? labelsXml(labelInk(colour, neutral), 'ctr', false, hiddenLabels(seriesIndex)) : labelsXml(neutral, 'outEnd')}`;
     }
     return `<c:ser><c:idx val="${seriesIndex}"/><c:order val="${seriesIndex}"/>`
       + `<c:tx><c:strRef><c:f>Veri!$${column}$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${xmlText(entry.ad)}</c:v></c:pt></c:strCache></c:strRef></c:tx>${body}`
@@ -2405,8 +2444,22 @@ function componentChartExtent(chart) {
  */
 function insetChartParagraphs(xml, twips) {
   if (!twips) return xml;
-  return xml.replace(/<w:pPr>((?:(?!<\/w:pPr>)[\s\S])*)<\/w:pPr>/gu, (whole, inner) =>
-    (/<w:(?:ind|jc|rPr|sectPr)\b/u.test(inner) ? whole : `<w:pPr>${inner}<w:ind w:left="${twips}" w:right="${twips}"/></w:pPr>`));
+  let group = `<w:body>${xml}</w:body>`;
+  for (const paragraph of wordChildren(group).reverse()) {
+    if (paragraph.name !== 'w:p') continue;
+    const body = elementXml(group, paragraph);
+    const properties = wordChildren(body).find(({ name }) => name === 'w:pPr');
+    if (!properties) continue;
+    const pPr = elementXml(body, properties).replace(/\/>$/u, '></w:pPr>');
+    const children = wordChildren(pPr);
+    const current = children.find(({ name }) => name === 'w:ind');
+    const offset = children.find(({ name }) => ['w:contextualSpacing', 'w:mirrorIndents', 'w:suppressOverlap', 'w:jc', 'w:textDirection',
+      'w:textAlignment', 'w:textboxTightWrap', 'w:outlineLvl', 'w:divId', 'w:cnfStyle', 'w:rPr', 'w:sectPr', 'w:pPrChange'].includes(name))?.start ?? pPr.lastIndexOf('</');
+    const indent = `<w:ind w:left="${twips}" w:right="${twips}"/>`;
+    const updated = replaceElement(pPr, current ?? { start: offset, end: offset }, indent);
+    group = replaceElement(group, paragraph, replaceElement(body, properties, updated));
+  }
+  return group.slice('<w:body>'.length, -'</w:body>'.length);
 }
 
 function componentChartWorkbook(chart) {
@@ -2534,7 +2587,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   // 4I-E4A: yönetici vurgusu kanıt göstermez; kaynağı "Yönetici notu" olarak açıkça yazılır.
   const sourceRun = (item) => textRun(item.kanitlar.length ? ` (Dayanak: ${reportSourceLabel(item.kanitlar)})` : ' (Yönetici notu)');
   const componentXml = (component) => {
-    const data = component.veri;
+    const data = component.tur === 'grafik' ? reportChartEvidenceLabels(component.veri, nameOf) : component.veri;
     renderedComponents += 1;
     try {
       switch (component.tur) {

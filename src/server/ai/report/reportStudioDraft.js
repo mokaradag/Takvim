@@ -123,7 +123,7 @@ export function requireStudioNarrative(document, plan) {
  * yetkili ölçülerden kurar ve bileşen sözleşmesiyle doğrular. İstemci değer göndermez; düzen yalnızca kimlik, konum,
  * kaynak ve sunum özelliği taşır. Düzeni olmayan bölüm taslak bileşenlerini aynen (konumsuz) taşır.
  */
-function studioLayout(originalDraft, plan, evidencePackage, sourcePackage, savedDocument) {
+function studioLayout(originalDraft, plan, evidencePackage, sourcePackage, savedDocument, document) {
   let context = null;
   const prepare = () => {
     if (context) return context;
@@ -146,7 +146,7 @@ function studioLayout(originalDraft, plan, evidencePackage, sourcePackage, saved
       const bolum = { kimlik: section.kimlik, rol: planSection.rol, kaynak_izni: Array.isArray(planSection.ek_kaynaklar) ? planSection.ek_kaynaklar : null };
       return Object.freeze(section.bilesenler.map((entry, index) => {
         try {
-          const candidate = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument });
+          const candidate = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument, document });
           const component = validateReportComponent({ ...candidate, sira: index + 1 }, { bolum, koken: candidate.sahip, knownRefs, chunkSources, deriveRefs: true, generated: true });
           return Object.freeze({ ...component, konum: entry.konum });
         } catch (error) {
@@ -170,7 +170,7 @@ export function applyStudioDocument({ originalDraft, originalDocument, document,
   const planSections = new Map(plan.bolumler.map((section) => [section.kimlik, section]));
   const originalSections = new Map(originalDraft.bolumler.map((section) => [section.kimlik, section]));
   const originalRichSections = new Map(originalDocument.bolumler.map((section) => [section.kimlik, section]));
-  const layout = studioLayout(originalDraft, plan, evidencePackage, sourcePackage, savedDocument);
+  const layout = studioLayout(originalDraft, plan, evidencePackage, sourcePackage, savedDocument, document);
   const edited = [];
   const sections = [];
   for (const section of document.bolumler) {
