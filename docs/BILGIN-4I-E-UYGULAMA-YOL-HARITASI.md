@@ -1415,7 +1415,8 @@ Durumlar: uygulandı, sınandı, kapsayıcıda doğrulandı ve PR #143 ile birle
 sınandı ve kapsayıcıda doğrulandı; PR açık, birleştirilmedi. Kurum içi nitelendirme ve üretim kabulü yapılmadı.
 
 - **Taban (`e5960bd`):** `npm test` 8.861/8.861.
-- **Belirlenimci:** `npm test` **8.876/8.876** (251,1 sn), `lint`, `build` ve `git diff --check` temiz.
+- **Belirlenimci:** `npm test` **8.876/8.876** (294,9 sn), `lint`, `build` ve `git diff --check` temiz. PR sonrası
+  inceleme: çizgi grafikte boşluklu dönemler reddedilir; Codacy notlarının her biri okundu (son kabul kaydında).
   `test/ai-executive-report-visualization.test.mjs` 13 yeni sınama; resmî rapor kipi sınaması yazar sınamalarında.
 - **Tarayıcı:** `gorsellestirme` 10/10 (1920–320, açık/koyu, %200, büyük yazı, zorla renk, klavye).
   Regresyon kümeleri: `bilesen` 13/13, `kompozisyon` 12/12, `sunum` 16/16, `yapi` 19/19, `kaynakDonusum` 24/24,

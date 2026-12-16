@@ -255,7 +255,7 @@ ve incelendi: yinelenen grafik yoktur.
 | --- | --- | --- | --- | --- |
 | Sütun | Evet | Evet | katalog-a | Evet (en az üç değer) |
 | Yatay çubuk | Evet | Evet | katalog-b; kompozisyon tablo→grafik | Evet |
-| Çizgi | Evet (üç dönem kabul, iki dönem ret) | **Sınanmadı**: kod yolu E3B/C'den gelir; yerel çizgi grafiğini üreten Word sınaması yok | Ret yolu: iki noktalı çizgi `UYGUNLUK`, seçenek kapalı | **Hayır**: kanıt paketi bugün en çok iki dönem taşır |
+| Çizgi | Evet (bitişik üç dönem kabul; iki dönem, sırasız ve boşluklu dönem ret) | **Sınanmadı**: kod yolu E3B/C'den gelir; yerel çizgi grafiğini üreten Word sınaması yok | Ret yolu: iki noktalı çizgi `UYGUNLUK`, seçenek kapalı | **Hayır**: kanıt paketi bugün en çok iki dönem taşır |
 | Pasta | Evet | Evet | katalog-b | Evet (bölüntü, ≥ 3 dilim) |
 | Halka | Evet | Evet | katalog-a | Evet |
 | Yığılmış sütun | Evet | Evet | katalog-c | Evet (çok projeli kırılım) |
@@ -304,7 +304,7 @@ Değişiklikler sabitlendikten sonra, bu dalın son kaynağıyla:
 
 | Kapı | Sonuç |
 | --- | --- |
-| `npm test` | **8.876/8.876** (taban 8.861; 251,1 sn) |
+| `npm test` | **8.876/8.876** (taban 8.861; son kaynakla 294,9 sn) |
 | `npm run lint` | Temiz |
 | `npm run build` | Başarılı (son kaynakla; tarayıcı kümeleri `next start` üretim sunucusunda, aşağıdaki nota bakınız) |
 | `git diff --check` | Temiz |
@@ -318,7 +318,8 @@ Değişiklikler sabitlendikten sonra, bu dalın son kaynağıyla:
 
 Tarayıcı kümeleri resmî kip değişikliğinden önceki derlemeyle koşuldu. Değişiklik yalnızca stil tonunu ve istem
 metnini etkiler; stil belgesi çalışma anında okunur ve tarayıcı senaryoları model çağırmaz. Son kaynağın derlemesinde
-`gorsellestirme` masaüstü 1920 senaryosu yeniden koşuldu ve geçti.
+`gorsellestirme` masaüstü 1920 senaryosu yeniden koşuldu ve geçti. Çizgi dönem düzeltmesinden (PR sonrası) sonra
+yeniden derlendi ve `gorsellestirme` dizüstü 1366 klavye senaryosu geçti.
 
 Belge çizimi (LibreOffice): kabul kümesinden 3 belge (21 sayfa), canlı 4 belge (33 sayfa), bu dalın kurallarıyla
 yeniden oynatılan 4 belge (30 sayfa: H-K 6, H-P 8, A-S 7, A-P 9).
@@ -344,3 +345,33 @@ yeniden oynatılan 4 belge (30 sayfa: H-K 6, H-P 8, A-S 7, A-P 9).
     ölçüsü seçer.
   - Bölüm sonundaki alt başlığın tek içeriği olan liste kaldırılamaz. Yolculuk bu reddi ve nedenini doğrular, önce
     alt başlığı kaldırır.
+
+### PR sonrası inceleme
+
+PR denetimleri: Quality (`test-and-build`, Windows ve macOS planlayıcı işleri), CodeQL, bağımlılık incelemesi ve
+Revix Security başarılı. Codacy zorunlu bir denetim değildir ve `action_required` verdi. Codacy'nin 20 notunun her
+biri okundu.
+
+**Düzeltilen notlar.**
+
+- **Çizgi grafikte boşluklu dönemler** (Revix önerisi). Kural "en az üç ardışık dönem" diye belgelenmişti. Kod
+  yalnızca dönemlerin sıralı ve örtüşmeyen olmasını denetliyordu; Temmuz, Ekim ve Kasım gibi boşluklu bir dizi
+  kesintisiz eğilim gibi çizilebilirdi. Artık her dönem bir öncekinin bittiği günün ertesinde başlamalıdır. Kusur
+  ürünün bugünkü verisinde gizliydi, çünkü paket en çok iki dönem taşır. Sınama boşluklu diziyi, artık yıl ve yıl
+  dönümünde bitişik dönemleri ve örtüşen dönemi kapsar.
+- **Sınamada kurulan iki düzenli ifade** (Codacy, güvenlik). Değerler sınamanın hesapladığı tam sayılardı. Yine de
+  aynı sıkılıkta düz metin denetimine çevrildiler.
+
+**Değiştirilmeyen notlar.**
+
+- Kaydedilmiş sentetik fikstürü sabit yoldan okuyan sınama yardımcısı (dosya yolu uyarısı).
+- Yazar istemindeki `<o projenin acik ölçüsü>` yer tutucuları ("HTML benzeri şablon"). Metin modele düz metin
+  olarak gider ve HTML olarak hiç çizilmez.
+- `86_400_000`: geçerli ES2021 sayı ayırıcısıdır; çözümleyicinin ayrıştırıcısı onu tanımıyor.
+- `StudioComponents.jsx` satırı zaten şablon dizgesidir.
+- Bayt özeti sınamalarında `JSON.stringify` uyarıları. Diziler sabit sırayla kurulur; özet, gönderilen JSON'un tam
+  baytlarını sabitlemek içindir.
+- Nesne değişmezini "gereksiz blok" sanan not.
+- Yedi karmaşıklık notu. Bunlar `assembleSectionComponents`, `reportServerShownValues`, `partWholeIssue`,
+  `comparisonCardIssue`, kanıt paketinin `assemble` adımı, kıyas betiği ve bir sınamadır. Bölmek, tarayıcıda ve
+  Word'de doğrulanmış davranışı yeniden açmayı gerektirir; bu PR'da yapılmadı.

@@ -768,8 +768,9 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
   (`REPORT_MEASURE_PARTITIONS`): açık = geciken + 7 gün içinde terminli + diğer açık (`acik_diger`), proje kırılımı =
   kapsam toplamı. Proje kırılımı yalnızca 2–12 görünür proje ve tam proje görünürlüğünde, bütün kanıt sığıyorsa
   eklenir. Bileşensiz raporların kanıt paketi önceki sürümle bayt düzeyinde aynıdır.
-- **Uygunluk ve tekrar.** `reportChartSparseReason`: çizgi en az üç ardışık dönem, pasta ve halka en az üç dilim,
-  yığılmış türler en az iki kategori, sütun ve çubuk en az üç bilinen değer ister. Eksik değer veri noktası
+- **Uygunluk ve tekrar.** `reportChartSparseReason`: çizgi en az üç bitişik dönem (her dönem öncekinin bittiği
+  günün ertesinde başlar), pasta ve halka en az üç dilim, yığılmış türler en az iki kategori, sütun ve çubuk en az
+  üç bilinen değer ister. Eksik değer veri noktası
   sayılmaz, sıfır yazılmaz. Kural model önerisine, dönüşüme ve ölçüden bileşen kurmaya uygulanır (sorun kodu
   `UYGUNLUK`). Sunucunun gösterdiği değerler (kartlar, önceki dönem değeri, gecikme payı, Tablo 1'in proje
   tamamlanmaları ve kartlar açık görevleri göstermiyorsa Şekil 1) ve önceki bölümlerde kabul edilen kart ve grafik

@@ -258,7 +258,7 @@ test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır;
         const rels = parts.get(`word/charts/_rels/chart-bilesen${index + 1}.xml.rels`).toString('utf8');
         assert.doesNotMatch(rels, /TargetMode="External"/u);
         const workbookName = `word/embeddings/bilesen-verisi${index + 1}.xlsx`;
-        assert.match(rels, new RegExp(`Target="\\.\\./embeddings/bilesen-verisi${index + 1}\\.xlsx"`, 'u'));
+        assert.ok(rels.includes(`Target="../embeddings/bilesen-verisi${index + 1}.xlsx"`), `grafik ${index + 1} kendi çalışma kitabını gösterir`);
         const workbook = readZipEntries(parts.get(workbookName));
         assert.equal([...workbook.keys()].some((key) => /vbaProject|externalLink/iu.test(key)), false);
         const sheet = parseDocxXml(workbook.get('xl/worksheets/sheet1.xml').toString('utf8'), 'sheet1.xml');
@@ -299,7 +299,7 @@ test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır;
         assert.ok(following.length >= 2, `${chart.veri.cizim}: başlık ve kaynak notu şekli izler`);
         const inset = Math.round((9026 * (1 - genislik)) / 2);
         for (const xml of following) {
-          if (inset) assert.match(xml, new RegExp(`<w:ind w:left="${inset}" w:right="${inset}"/></w:pPr>`, 'u'), `${chart.veri.cizim}: ${boyut} başlık ve not girintisi`);
+          if (inset) assert.ok(xml.includes(`<w:ind w:left="${inset}" w:right="${inset}"/></w:pPr>`), `${chart.veri.cizim}: ${boyut} başlık ve not girintisi`);
           else assert.doesNotMatch(xml, /<w:ind /u);
         }
       }
@@ -335,6 +335,9 @@ test('çizgi grafik yalnızca en az üç ardışık dönemin eğilimidir; iki d�
     // İki dönem çizgi olmaz; dönemler sırasız ya da kategoriler (projeler) üzerinde çizgi de çizilmez.
     assert.equal(outcome(line([point('Ekim 2026', previous.id), point('Kasım 2026', current.id)])), 'UYGUNLUK');
     assert.equal(outcome(line([point('Ekim 2026', previous.id), point('Eylül 2026', `E${next}`), point('Kasım 2026', current.id)])), 'UYGUNLUK');
+    // Sıralı ama boşluklu dönemler (Temmuz, Ekim, Kasım) kesintisiz eğilim gibi çizilmez; dönemler bitişik olmalıdır.
+    pkg.kanitlar.push({ ...structuredClone(previous), id: `E${next + 1}`, deger: 7, donem: { baslangic: '2026-07-01', bitis: '2026-07-31' } });
+    assert.equal(outcome(line([point('Temmuz 2026', `E${next + 1}`), point('Ekim 2026', previous.id), point('Kasım 2026', current.id)])), 'UYGUNLUK');
     const codes = L.is_akislari.map((stream) => stream.proje_kodu);
     assert.equal(outcome(line(codes.map((code) => point(code, measure(base, 'geciken', { project: code, donem: null }).id)))), 'UYGUNLUK');
     // Az veri için sütun, pasta ve tek kategorili yığın da kurulmaz.
@@ -350,6 +353,12 @@ test('çizgi grafik yalnızca en az üç ardışık dönemin eğilimidir; iki d�
   assert.equal(composition.reportChartSparseReason(chart('yigilmis_cubuk', ['A', 'B'], 2)), null);
   assert.equal(composition.reportChartSparseReason(chart('cubuk', ['A', 'B'], 2)), null);
   assert.equal(composition.reportChartSparseReason(chart('yatay_cubuk', ['A', 'B'])) !== null, true);
+  // Çizgi bitişik dönem ister: ay sonundan ertesi ayın ilk gününe (artık yıl ve yıl dönümü dahil) geçiş kabul edilir.
+  const line = (periods) => ({ cizim: 'cizgi', seriler: [{ ad: 'S', noktalar: periods.map(([baslangic, bitis], i) => ({
+    etiket: `D${i + 1}`, olcu: { tur: 'deger', deger: i + 1, donem: { baslangic, bitis } } })) }] });
+  assert.equal(composition.reportChartSparseReason(line([['2027-12-01', '2027-12-31'], ['2028-01-01', '2028-02-28'], ['2028-02-29', '2028-03-31']])), null);
+  assert.notEqual(composition.reportChartSparseReason(line([['2026-01-01', '2026-01-28'], ['2026-02-01', '2026-02-28'], ['2026-03-01', '2026-03-31']])), null);
+  assert.notEqual(composition.reportChartSparseReason(line([['2026-01-01', '2026-01-31'], ['2026-01-31', '2026-02-28'], ['2026-03-01', '2026-03-31']])), null);
 });
 
 test('Stüdyo grafik etiketleri dolguya ve kâğıda karşı en az 4,5:1 karşıtlıktadır (açık ve koyu tema)', () => {

@@ -315,6 +315,14 @@ function formatDay(isoDay) {
   return `${day} ${MONTHS[month - 1]} ${year}`;
 }
 
+/** ISO gününün ertesi gün (UTC takvimi); geçersiz girdide `null`. */
+function nextIsoDay(day) {
+  if (typeof day !== 'string' || !isIsoDay(day)) return null;
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
 /** Ölçünün dönemi: tek gün ya da Türkçe aralık ("2–8 Kasım 2026"). Eksik değerde boş metin. */
 export function formatReportMeasurePeriod(cell) {
   if (cell?.tur !== 'deger') return '';
@@ -420,10 +428,11 @@ export function reportChartSparseReason(chart) {
   const categories = chart.seriler[0].noktalar.filter((_, j) => chart.seriler.some((series) => known(series.noktalar[j]))).length;
   if (chart.cizim === 'cizgi') {
     if (categories < 3) return 'Çizgi grafik en az üç dönem ister; iki dönem önceki dönem karşılaştırmalı gösterge kartıyla verilir.';
-    // Çizgi zaman eğilimidir: her serinin bilinen noktaları ardışık, örtüşmeyen ve artan dönemlerdir (proje gibi
-    // kategoriler arasında çizgi çizilmez).
+    // Çizgi zaman eğilimidir: her serinin bilinen noktaları bitişik dönemlerdir; her dönem bir öncekinin bittiği günün
+    // ertesinde başlar. Boşluklu dönemler kesintisiz eğilim gibi çizilmez; proje gibi kategoriler arasında da çizgi
+    // çizilmez.
     const temporal = chart.seriler.every((series) => series.noktalar.filter(known).every((point, i, points) => i === 0
-      || points[i - 1].olcu.donem.bitis < point.olcu.donem.baslangic));
+      || nextIsoDay(points[i - 1].olcu.donem?.bitis) === point.olcu.donem?.baslangic));
     return temporal ? null : 'Çizgi grafik yalnızca dönemler boyunca eğilim gösterir; kategorileri karşılaştırmak için sütun ya da çubuk grafik kullanılır.';
   }
   if (shape.dilim) return categories < 3 ? 'Pasta ve halka grafik en az üç dilim ister; iki parça gösterge kartıyla daha açık okunur.' : null;
