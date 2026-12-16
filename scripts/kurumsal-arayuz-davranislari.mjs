@@ -2002,8 +2002,12 @@ async function olusturVeBekle(page, sema, taslagiAl) {
   const dugme = olusturDugmesi(page);
   assert.equal(await dugme.isDisabled(), false, 'Geçerli yapıyla rapor oluşturulabilmeli.');
   const onceki = await uretimYakalayicisiKur(page);
-  await dugme.click();
-  await page.waitForFunction((sayi) => window.__rotaUretimYanitlari.length > sayi, onceki, { timeout: 30000 });
+  // Bellek içi üretim tıklama tamamlanmadan başlayabilir. Tıklama ve yanıt aynı süreyi paylaşır.
+  const timeout = 30000;
+  await Promise.all([
+    page.waitForFunction((sayi) => window.__rotaUretimYanitlari.length > sayi, onceki, { timeout }),
+    dugme.click({ timeout })
+  ]);
   const { durum, govde } = await page.evaluate((sira) => window.__rotaUretimYanitlari[sira], onceki);
   assert.equal(durum, 200, 'Üretim isteği kabul edilmeli.');
   assert.equal(typeof govde, 'string', 'Üretim yanıtı okunabilmeli.');
