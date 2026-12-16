@@ -3135,11 +3135,15 @@ const raporPlani = (page) => page.getByRole('region', { name: 'Rapor planı' });
 const SUNUM_ETIKETLERI = Object.freeze({ duzyazi_agirlikli: 'Anlatı odaklı', temel: 'Dengeli', ayrintili: 'Veri zengin' });
 const AYRINTI_ETIKETLERI = Object.freeze({ kisa: 'Yönetici Özeti', standart: 'Standart', kapsamli: 'Kapsamlı' });
 
-/** Seçili sunum ve ayrıntıda bileşen durumlarının beklenen metni (uygulamadan bağımsız, sözleşmeden yazılmış). */
+/**
+ * Seçili sunum ve ayrıntıda bileşen durumlarının beklenen metni (uygulamadan bağımsız, sözleşmeden yazılmış). Kanonik
+ * stilin gösterge kartları açık, geciken ve yaklaşan görev sayılarını gösterdiğinden Şekil 1 aynı dağılımı ayrıca
+ * çizmez (son kabul kapısı: aynı değer raporda bir kez gösterilir).
+ */
 function beklenenBilesenDurumlari(gorsel, ayrinti, ekler = true) {
   if (gorsel === 'duzyazi_agirlikli') return ['Bu sunumda yok', 'Bu sunumda yok', 'Bu sunumda yok', 'Bu sunumda yok', 'Dahil'];
   const ek = ekler && (gorsel === 'ayrintili' || ayrinti === 'kapsamli') ? 'Veriye bağlı' : 'Bu sunumda yok';
-  return ['Veriye bağlı', 'Veriye bağlı', 'Veriye bağlı', ek, 'Dahil'];
+  return ['Veriye bağlı', 'Bu sunumda yok', 'Veriye bağlı', ek, 'Dahil'];
 }
 
 /** Bir bölgenin tamamının görüntüsü (çalışma alanı kendi içinde kaydığı için görünüm geçici olarak uzatılır). */
@@ -3423,7 +3427,9 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
     for (const [etiket, numaralar] of Object.entries(studyoBasliklari)) {
       assert.deepEqual(numaralar, numaralar.map((_, sira) => sira + 1), `${senaryo.ad}: ${etiket} numaraları kesintisiz olmalı.`);
     }
-    if (ayar.gorsel !== 'duzyazi_agirlikli') assert.ok(studyoBasliklari.Şekil.length >= 2, 'Bileşen grafikleri numaralanmalı.');
+    // Kartlar açık görev dağılımını gösterdiğinden sunucu Şekil 1'i çizmez; proje tablosunu yineleyen grafik düşer, dönem
+    // hareketini gösteren bileşen grafiği Şekil 1 olur.
+    if (ayar.gorsel !== 'duzyazi_agirlikli') assert.deepEqual(studyoBasliklari.Şekil, [1], 'Bileşen grafiği numaralanmalı.');
     // Erişilebilirlik: veri bileşenleri ad taşır; grafik metin açıklamasıyla okunur.
     const grafikler = kagit.locator('.ers-rc-chart');
     if (ayar.gorsel !== 'duzyazi_agirlikli') assert.ok(await grafikler.count(), 'Bileşen grafiği görünmeli.');
@@ -3439,14 +3445,12 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
         const alan = document.querySelector('.ers-paper .ers-column-scroll');
         return alan.scrollLeft > 0 && alan.scrollLeft + alan.clientWidth >= alan.scrollWidth - 1;
       }, null, { timeout: 3000 });
-      for (const secici of ['.ers-rc-hbars .ers-chart-bar', '.ers-vchart-bar']) {
-        const cubuklar = kagit.locator(secici);
-        assert.equal(await cubuklar.count(), 4);
-        for (const cubuk of await cubuklar.all()) await karsitligiDogrula(cubuk, 'Seri zeminden ayrılmalı', 3);
-      }
+      const cubuklar = kagit.locator('.ers-vchart-bar');
+      assert.equal(await cubuklar.count(), 4);
+      for (const cubuk of await cubuklar.all()) await karsitligiDogrula(cubuk, 'Seri zeminden ayrılmalı', 3);
       await page.emulateMedia({ forcedColors: 'active' });
       try {
-        for (const secici of ['.ers-rc-hbars', '.ers-vchart:not(.is-line)']) {
+        for (const secici of ['.ers-vchart:not(.is-line)']) {
           const grafik = kagit.locator('.ers-rc-body').filter({ has: page.locator(secici) });
           const dolu = grafik.locator('.is-positive');
           assert.ok(await dolu.count() > 0);
@@ -3518,6 +3522,251 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
 }
 
 
+// ── 4I son kabul: akıllı görselleştirme (dokuz grafik türü, kart varyantları, boyut ve dönüşüm) ─────────────────────
+
+/** Word grafik parçasındaki çizim öğesinden grafik türü (Stüdyo `data-ers-cizim` adlarıyla). */
+function wordGrafikTuru(cizim, { all }) {
+  if (all(cizim, 'c:pieChart').length) return 'pasta';
+  if (all(cizim, 'c:doughnutChart').length) return 'halka';
+  if (all(cizim, 'c:lineChart').length) return 'cizgi';
+  const yon = all(cizim, 'c:barDir')[0]?.getAttribute('val');
+  const gruplama = all(cizim, 'c:grouping')[0]?.getAttribute('val');
+  const onEk = { clustered: '', stacked: 'yigilmis_', percentStacked: 'yuzde_yigilmis_' }[gruplama];
+  return onEk === undefined ? null : `${onEk}${yon === 'bar' ? 'yatay_cubuk' : 'cubuk'}`;
+}
+
+/** Şekil açıklamasının değer kısmı (numara ve tür adı dışarıda): dönüşümden sonra değerler aynı kalmalıdır. */
+const sekilDegerleri = (aciklama) => aciklama.replace(/^Şekil \d+\. [^.]+\. /u, '');
+
+/** Aynı değerleri koruyan eş çizim: dönüşüm adımı her kümenin ilk kabul edilen grafiğinde bu çifti kullanır. */
+const ES_CIZIM = Object.freeze({
+  cubuk: 'yatay_cubuk', yatay_cubuk: 'cubuk', pasta: 'halka', halka: 'pasta', yigilmis_cubuk: 'yigilmis_yatay_cubuk',
+  yigilmis_yatay_cubuk: 'yigilmis_cubuk', yuzde_yigilmis_cubuk: 'yuzde_yigilmis_yatay_cubuk', yuzde_yigilmis_yatay_cubuk: 'yuzde_yigilmis_cubuk'
+});
+const BOYUT_ORANI = Object.freeze({ kompakt: 55, standart: 75, tam: 100 });
+// Word metin alanı genişliği (A4, kurumsal kenar boşlukları; EMU).
+const WORD_METIN_GENISLIGI = 5731510;
+
+/**
+ * Aylık ekip senaryosunda (64 görev, Kasım–Ekim karşılaştırması) grafik uygunluğu ve tekrarsızlık: senaryonun kümesi
+ * (`rapor` gerçekçi rapor, `katalog-*` tür kapsamı) tek yazım çağrısıyla üretilir. Az veri taşıyan (iki noktalı çizgi,
+ * tek kategorili yığın) ve sunucu kartlarını ya da önceki bir grafiği yineleyen öneriler kendi yerinde düşer ve
+ * yöneticiye gerekçesiyle gösterilir; kabul edilen grafikler kompakt ya da standart genişlikte ortalanır, belgeden
+ * taşmaz. Grafik boyutu (işaretçi ve klavye), değerleri koruyan biçim dönüşümü ve gerekçeli uygun olmayan biçim
+ * (dönemsiz veriye çizgi) model çağırmaz. Onaydan sonra Word belgesinde aynı türler yerel grafik ve gömülü çalışma
+ * kitabı olarak, Stüdyodaki boyutla ve aynı numaralarla bulunur; kartların gösterdiği dağılım için Şekil 1 çizilmez.
+ */
+export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
+  const ayar = senaryo.gorselAyari ?? {};
+  const giris = { klavye: Boolean(ayar.klavye), dokunmatik: await page.evaluate(() => navigator.maxTouchPoints > 0) };
+  const { componentGateway, VISUALIZATION_SETS } = await import('../test/helpers/reportComponentScenario.mjs');
+  const aylik = await import('../test/helpers/monthlyTeamReportScenario.mjs');
+  const { REPORT_CHART_KIND_LABELS, REPORT_COMPONENT_ISSUE_TEXT } = await import('../src/domain/ai/report/reportComponentComposition.js');
+  const kume = ayar.kume ?? 'rapor';
+  const beklenen = VISUALIZATION_SETS[kume];
+  assert.ok(beklenen, `Bilinmeyen görselleştirme kümesi: ${kume}`);
+  const agGecidi = componentGateway({ gorsellestirme: kume });
+  const studyoAyarlari = { sicil: aylik.MONTHLY_TEAM_LEADER, seed: aylik.monthlyTeamReportSeed(), now: aylik.MONTHLY_TEAM_NOW };
+  const goruntu = async (ad) => { if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-${ad}.png` }); };
+  await raporStudyosuTamAkis(page, url, async () => {
+    const sunum = sunumKarti(page);
+    await sunum.waitFor();
+    // Dönem ve karşılaştırma bölmeli seçimdir: odak halkası etiketin içindeki yazıda çizilir.
+    const bolmeSec = async (grup, etiket) => {
+      const hedef = grup.getByRole('radio', { name: etiket, exact: true });
+      if (!giris.klavye) {
+        await grup.locator('label').filter({ has: page.getByRole('radio', { name: etiket, exact: true }) }).click();
+      } else {
+        await tabIleOdaklan(page, grup.locator('input[type="radio"]:checked'));
+        for (let adim = 0; adim < 4 && !(await hedef.isChecked()); adim++) await page.keyboard.press('ArrowRight');
+        assert.ok(await hedef.evaluate((el) => document.activeElement === el && el.matches(':focus-visible')), `${etiket}: odak seçili seçenekte olmalı.`);
+        assert.notEqual(await hedef.evaluate((el) => getComputedStyle(el.nextElementSibling).outlineStyle), 'none', `${etiket}: klavye odağı görünür halkayla gösterilmeli.`);
+      }
+      assert.ok(await hedef.isChecked(), `${etiket} seçilmeli.`);
+    };
+    await bolmeSec(page.getByRole('radiogroup', { name: 'Raporlama dönemi' }), 'Aylık');
+    await page.getByText('1–30 Kasım 2026', { exact: true }).first().waitFor();
+    if (ayar.ayrinti) await radyoSec(page, page.getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }), AYRINTI_ETIKETLERI[ayar.ayrinti], giris);
+    const gelismis = page.getByRole('button', { name: /^Gelişmiş seçenekler/u });
+    if (await gelismis.getAttribute('aria-expanded') !== 'true') await gelismis.click();
+    await bolmeSec(page.getByRole('radiogroup', { name: 'Dönem karşılaştırması' }), 'Önceki dönem');
+    await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Görsel sunum' }), SUNUM_ETIKETLERI.ayrintili, giris);
+    const basliklar = await olusturVeBekle(page, '4i-kompozisyon-3');
+    assert.equal(agGecidi.calls.length, 1, 'Görselleştirme ikinci bir model çağrısı yapmamalı.');
+    const kagit = page.locator('.ers-paper');
+    await kagit.locator('[data-ers-cizim]').first().waitFor();
+    assert.equal(await calismaAlaniTasmasi(page), 0, `${senaryo.ad}: çalışma alanı yatay kaymamalı.`);
+    await goruntu('01-calisma');
+
+    // (1) Uygunluk ve tekrarsızlık: düşen öneriler gerekçeleriyle yöneticiye gösterilir; kartlar açık görev dağılımını
+    // gösterdiğinden sunucu Şekil 1'i çizmez, tamamlanan kartı önceki dönemi taşır.
+    const kayitlar = kagit.locator('.ers-claim-issue.is-component');
+    const sorunMetinleri = await kayitlar.allTextContents();
+    const beklenenSorun = Object.values(beklenen.sorunlar).reduce((toplam, adet) => toplam + adet, 0);
+    assert.equal(sorunMetinleri.length, beklenenSorun, `${kume}: düşen öneri sayısı.`);
+    for (const [kod, adet] of Object.entries(beklenen.sorunlar)) {
+      const metin = REPORT_COMPONENT_ISSUE_TEXT[kod];
+      assert.equal(sorunMetinleri.filter((kayit) => kayit.includes(metin)).length, adet, `${kume}: ${kod} kaydı gerekçesiyle görünmeli.`);
+    }
+    assert.equal(await kagit.locator('.ers-chart[role="img"]').count(), 0, 'Kartlar açık, geciken ve yaklaşan görevleri gösterdiğinden Şekil 1 çizilmemeli.');
+    assert.match(await kagit.textContent(), /Önceki dönem: \d+/u, 'Tamamlanan kartı önceki dönemi göstermeli.');
+    if (cikti && sorunMetinleri.length) {
+      const ilk = kayitlar.first();
+      await ilk.scrollIntoViewIfNeeded();
+      await ilk.locator('xpath=ancestor::*[contains(@class,"ers-claim-issues")]').screenshot({ path: `${cikti}/${senaryo.ad}-02-dusen-oneriler.png` });
+    }
+
+    // (2) Kabul edilen grafikler: küme türleri bir kez çizilir; seyrek grafik dar, hepsi ortalanmış ve belge içindedir.
+    const sekilOlc = () => kagit.locator('[data-ers-cizim]').evaluateAll((ogeler) => ogeler.map((el) => {
+      const kutu = el.getBoundingClientRect();
+      // Üst öğenin iç (içerik) kutusu: dolgu dışarıda bırakılır.
+      const ustKutu = el.parentElement.getBoundingClientRect();
+      const stil = getComputedStyle(el.parentElement);
+      const ust = { left: ustKutu.left + parseFloat(stil.paddingLeft), right: ustKutu.right - parseFloat(stil.paddingRight) };
+      const kagitKutusu = el.closest('.ers-paper').getBoundingClientRect();
+      return {
+        cizim: el.dataset.ersCizim, boyut: el.dataset.ersBoyut, kimlik: el.closest('[data-ers-yer]')?.dataset.ersYer ?? null,
+        // Oran yerleşim (CSS) pikseliyle ölçülür: büyük yazı ölçeği CSS yakınlaştırmasıyla uygulanır, sınır değerler CSS pikselidir.
+        oran: el.offsetWidth / (el.parentElement.clientWidth - parseFloat(stil.paddingLeft) - parseFloat(stil.paddingRight)),
+        icGenislik: el.parentElement.clientWidth - parseFloat(stil.paddingLeft) - parseFloat(stil.paddingRight),
+        // Boyut sınırı çizimin kendisi içindir; kutu başlık ve notları da taşır.
+        yukseklik: el.querySelector('.ers-rc-chart').getBoundingClientRect().height, merkezFarki: Math.abs((kutu.left + kutu.right) / 2 - (ust.left + ust.right) / 2),
+        tasma: Math.max(0, kutu.right - kagitKutusu.right, kagitKutusu.left - kutu.left)
+      };
+    }));
+    const sekiller = await sekilOlc();
+    const modelSekilleri = sekiller.filter((sekil) => sekil.kimlik);
+    assert.deepEqual(modelSekilleri.map((sekil) => sekil.cizim).sort(), [...beklenen.kabul].sort(), `${kume}: kabul edilen grafik türleri.`);
+    assert.equal(modelSekilleri.some((sekil) => sekil.cizim === 'cizgi'), false, 'İki noktalı çizgi grafik çizilmemeli.');
+    for (const sekil of sekiller) {
+      assert.ok(sekil.merkezFarki <= 1.5, `${sekil.cizim}: şekil ortalanmalı (${sekil.merkezFarki.toFixed(1)} px).`);
+      assert.equal(sekil.tasma, 0, `${sekil.cizim}: şekil belge sınırını aşmamalı.`);
+      assert.ok(sekil.yukseklik <= 560, `${sekil.cizim}: az veriye büyük grafik çizilmemeli (${Math.round(sekil.yukseklik)} px).`);
+    }
+    // Biçem kuralı: kompakt %55, standart %75 genişliktedir; okunabilirlik için en az 340 ve 440 piksel (dar belgede tam).
+    const beklenenOran = { kompakt: (w) => Math.max(0.55, Math.min(1, 340 / w)), standart: (w) => Math.max(0.75, Math.min(1, 440 / w)), tam: () => 1 };
+    for (const sekil of modelSekilleri) {
+      const oran = beklenenOran[sekil.boyut](sekil.icGenislik);
+      assert.ok(Math.abs(sekil.oran - oran) <= 0.02, `${sekil.cizim}: ${sekil.boyut} genişlik oranı ${sekil.oran.toFixed(2)}, beklenen ${oran.toFixed(2)}.`);
+      if (sekil.icGenislik >= 640 && sekil.boyut !== 'tam') assert.ok(sekil.oran < 0.8, `${sekil.cizim}: geniş belgede seyrek grafik metin genişliğinden dar olmalı.`);
+    }
+    const aciklamalar = await kagit.locator('.ers-rc-chart').evaluateAll((items) => items.map((el) => el.getAttribute('aria-label')));
+    for (const tur of beklenen.kabul) assert.ok(aciklamalar.some((metin) => metin.includes(`. ${REPORT_CHART_KIND_LABELS[tur]}. `)), `${tur}: şekil türü ekran okuyucuya söylenmeli.`);
+    if (cikti) {
+      // Dar görünümde yapışkan araç çubukları bileşenin üstünü örtmesin: görünüm geçici olarak uzatılır ve bileşen ortalanır.
+      const bilesenGoruntusu = async (oge, ad) => {
+        const onceki = page.viewportSize();
+        const yukseklik = await oge.evaluate((el) => Math.ceil(el.getBoundingClientRect().height));
+        await page.setViewportSize({ width: onceki.width, height: Math.min(6000, Math.max(onceki.height, yukseklik * 2 + 700)) });
+        try {
+          await oge.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+          await kareyiBekle(page);
+          await oge.screenshot({ path: `${cikti}/${senaryo.ad}-${ad}.png` });
+        } finally {
+          await page.setViewportSize(onceki);
+        }
+      };
+      for (const sekil of modelSekilleri) await bilesenGoruntusu(page.locator(`[data-ers-yer="${sekil.kimlik}"] .ers-rc`), `grafik-${sekil.cizim}`);
+      await bilesenGoruntusu(kagit.locator('.ers-kpis, .ers-protected').filter({ hasText: /Önceki dönem: \d+/u }).first(), 'kartlar');
+    }
+
+    // (3) Boyut: ilk grafik işaretçiyle tam genişliğe (ya da otomatik tamsa kompakta), klavyeyle standarda; değerler değişmez.
+    const kartAc = async (kimlik) => {
+      const duzenle = page.locator(`[data-ers-yer="${kimlik}"]`).getByRole('button', { name: /bileşenini düzenle$/u });
+      await duzenle.scrollIntoViewIfNeeded();
+      await (giris.dokunmatik ? duzenle.tap() : duzenle.click());
+      const panel = page.locator('#ers-ppanel-bilesen');
+      await panel.locator('.ers-cp-title').waitFor();
+      return panel;
+    };
+    const panelKapat = async () => {
+      if (await page.locator('.ers-panel[role="dialog"]').count()) await page.getByRole('button', { name: 'Paneli kapat' }).click();
+    };
+    const secili = modelSekilleri[0];
+    const seciliSekil = page.locator(`[data-ers-yer="${secili.kimlik}"]`);
+    const degerler = async () => sekilDegerleri(await seciliSekil.locator('.ers-rc-chart').getAttribute('aria-label'));
+    const ilkDegerler = await degerler();
+    const boyutBekle = (boyut) => page.waitForFunction(([kimlik, deger]) => document.querySelector(`[data-ers-yer="${kimlik}"] [data-ers-cizim]`)?.dataset.ersBoyut === deger, [secili.kimlik, boyut]);
+    let panel = await kartAc(secili.kimlik);
+    const boyutlar = panel.getByRole('radiogroup', { name: 'Grafik boyutu' });
+    assert.equal(await boyutlar.getByRole('radio', { checked: true }).textContent(), `Otomatik (${{ kompakt: 'kompakt', standart: 'standart', tam: 'tam genişlik' }[secili.boyut]})`);
+    const isaretci = secili.boyut === 'tam' ? ['Kompakt', 'kompakt', 'ArrowRight'] : ['Tam genişlik', 'tam', 'ArrowLeft'];
+    await boyutlar.getByRole('radio', { name: isaretci[0] }).click();
+    await boyutBekle(isaretci[1]);
+    await page.locator('.ers-visually-hidden[aria-live="polite"]').filter({ hasText: new RegExp(`Grafik boyutu: ${isaretci[0]}; değerler değişmedi\\.`, 'u') }).first().waitFor({ state: 'attached' });
+    await goruntu('03-boyut');
+    await boyutlar.getByRole('radio', { checked: true }).focus();
+    await page.keyboard.press(isaretci[2]);
+    await boyutBekle('standart');
+    await page.waitForFunction(() => document.activeElement?.textContent === 'Standart' && document.activeElement.getAttribute('aria-checked') === 'true',
+      null, { timeout: 3000 }).catch(() => assert.fail('Klavye odağı seçilen boyutta kalmalı.'));
+    assert.equal(await degerler(), ilkDegerler, 'Boyut değişimi değerleri değiştirmemeli.');
+
+    // (4) Dönüşüm: eş çizime dönüşüm aynı bileşende yapılır (kimlik ve değerler korunur); dönemsiz veriye çizgi grafik
+    // gerekçesiyle kapalıdır.
+    const cizgi = panel.getByRole('button', { name: REPORT_CHART_KIND_LABELS.cizgi, exact: true });
+    assert.equal(await cizgi.isDisabled(), true, 'Dönemsiz veri çizgi grafiğe dönüşmemeli.');
+    const gerekce = await cizgi.getAttribute('aria-describedby');
+    assert.ok(gerekce && /zaman sırası|eğilim|en az üç/u.test(await page.locator(`#${gerekce}`).textContent()), 'Çizgi grafiğin kapalı olma nedeni söylenmeli.');
+    const es = ES_CIZIM[secili.cizim];
+    const cizimBekle = (cizim) => page.waitForFunction(([kimlik, deger]) => document.querySelector(`[data-ers-yer="${kimlik}"] [data-ers-cizim]`)?.dataset.ersCizim === deger, [secili.kimlik, cizim]);
+    await panel.getByRole('button', { name: REPORT_CHART_KIND_LABELS[es], exact: true }).click();
+    await cizimBekle(es);
+    assert.equal(await panel.getByRole('button', { name: REPORT_CHART_KIND_LABELS[es], exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await degerler(), ilkDegerler, 'Dönüşüm değerleri korumalı.');
+    await page.locator('.ers-visually-hidden[aria-live="polite"]').filter({ hasText: `${REPORT_CHART_KIND_LABELS[es]} seçildi; değerler değişmedi.` }).first().waitFor({ state: 'attached' });
+    await goruntu('04-donusum');
+    await panel.getByRole('button', { name: REPORT_CHART_KIND_LABELS[secili.cizim], exact: true }).click();
+    await cizimBekle(secili.cizim);
+    assert.equal(await degerler(), ilkDegerler);
+    await panelKapat();
+    await page.getByText('Kaydedildi', { exact: true }).first().waitFor({ timeout: 20000 });
+    assert.equal(agGecidi.calls.length, 1, 'Boyut ve dönüşüm model çağrısı yapmamalı.');
+
+    // (5) Yönetici kararı: düşen her öneri için "Bileşensiz devam et" klavyeyle seçilir; karar verilmeden onay yoktur.
+    for (let kalan = sorunMetinleri.length; kalan > 0; kalan -= 1) {
+      const dugme = kagit.getByRole('button', { name: /^Bileşensiz devam et — İşaret /u }).first();
+      await dugme.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction((sayi) => document.querySelectorAll('.ers-paper .ers-claim-issue.is-component.is-acik').length === sayi, kalan - 1, { timeout: 15000 });
+    }
+
+    // (6) Onay ve Word: aynı türler yerel grafik ve gömülü çalışma kitabıyla, Stüdyodaki boyut ve numaralarla.
+    const sonSekiller = Object.fromEntries((await sekilOlc()).filter((sekil) => sekil.kimlik).map((sekil) => [sekil.cizim, sekil.boyut]));
+    assert.equal(sonSekiller[secili.cizim], 'standart', 'Yöneticinin seçtiği boyut korunmalı.');
+    const studyoBasliklari = baslikNumaralari(await kagit.locator('.ers-rc-caption, .ers-protected .ers-caption').allTextContents());
+    for (const [etiket, numaralar] of Object.entries(studyoBasliklari)) {
+      assert.deepEqual(numaralar, numaralar.map((_, sira) => sira + 1), `${senaryo.ad}: ${etiket} numaraları kesintisiz olmalı.`);
+    }
+    const studyoBilesenSayisi = await kagit.locator('.ers-lc').count();
+    const hedef = await inceleOnaylaIndir(page, cikti, senaryo.ad, basliklar, { kanitGorseli: true });
+    const { readZipEntries } = await import('../test/helpers/docxPackage.mjs');
+    const docxXml = await import('../test/helpers/docxXml.mjs');
+    const paket = readZipEntries(readFileSync(hedef));
+    const xml = paket.get('word/document.xml').toString('utf8');
+    const metin = (p) => [...p.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/gu)].map((parca) => parca[1]).join('');
+    const wordBasliklari = [...xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/gu)].map((p) => p[0]).filter((p) => p.includes('<w:pStyle w:val="Caption"/>')).map(metin);
+    assert.deepEqual(baslikNumaralari(wordBasliklari), studyoBasliklari, `${senaryo.ad}: Word ve Stüdyo tablo/şekil numaraları aynı olmalı.`);
+    assert.equal(Number(docxXml.readDocxStringProperties(paket.get('docProps/custom.xml').toString('utf8')).get('BilginBilesenSayisi')), studyoBilesenSayisi);
+    assert.equal(paket.has('word/charts/chart1.xml'), false, 'Kartların gösterdiği dağılım için Şekil 1 grafiği eklenmemeli.');
+    const cizimler = [...xml.matchAll(/<w:drawing>[\s\S]*?<\/w:drawing>/gu)].map(([parca]) => parca).filter((parca) => /r:id="rIdBilesenGrafik\d*"/u.test(parca));
+    const wordSekilleri = cizimler.map((parca, sira) => {
+      const ad = `word/charts/chart-bilesen${sira + 1}.xml`;
+      const iliski = paket.get(`word/charts/_rels/chart-bilesen${sira + 1}.xml.rels`).toString('utf8');
+      assert.doesNotMatch(iliski, /TargetMode="External"/u, `${ad}: dış bağlantı olmamalı.`);
+      assert.ok(paket.has(`word/embeddings/bilesen-verisi${sira + 1}.xlsx`), `${ad}: gömülü çalışma kitabı olmalı.`);
+      return { tur: wordGrafikTuru(docxXml.parseDocxXml(paket.get(ad).toString('utf8'), ad), docxXml), genislik: Number(parca.match(/<wp:extent cx="(\d+)"/u)[1]) };
+    });
+    assert.deepEqual(wordSekilleri.map(({ tur }) => tur).sort(), [...beklenen.kabul].sort(), 'Word belgesinde aynı türler yerel grafik olarak bulunmalı.');
+    for (const { tur, genislik } of wordSekilleri) {
+      assert.equal(Math.round((genislik / WORD_METIN_GENISLIGI) * 100), BOYUT_ORANI[sonSekiller[tur]], `${tur}: Word genişliği Stüdyo boyutuyla (${sonSekiller[tur]}) aynı olmalı.`);
+    }
+    assert.equal([...paket.keys()].some((ad) => /vbaProject|activeX|oleObject|externalLink/iu.test(ad)), false);
+    for (const iz of ['GİZLİ-', 'data-ers', 'bileşenini düzenle', 'Grafik boyutu', 'Bileşensiz devam et', 'rapora eklenmedi']) assert.equal(xml.includes(iz), false, `Word belgesi iz taşımamalı: ${iz}`);
+    assert.equal(agGecidi.calls.length, 1);
+  }, { agGecidi, studyoAyarlari });
+}
+
 // ── 4I-E4A etkileşimli kompozisyon: yönetici düzenleme yolculuğu (gerçek Stüdyo hizmeti, model çağrısı yok) ──────────
 
 /** Bölümdeki anlatı paragrafları ve bileşen kartlarının belge sırası (editör kökünün doğrudan çocukları). */
@@ -3552,7 +3801,7 @@ async function bileseniSurukle(page, kimlik, hedef) {
 /**
  * Yönetici yolculuğu: (1) Kapsamlı ayrıntı ve ayrıntılı sunumla tek üretim, (2) bileşenler anlatının içinde, (3) seçim ve
  * Bileşen paneli, (4) klavyeyle taşıma, (5) sürükleyerek paragraflar arasına yerleştirme, (6) tablo↔grafik dönüşümü ve
- * yeni kimlik, (7) şekil yazısını yeniden adlandırma, (8) yönetici vurgusu ekleme, (9) yetkili ölçülerden grafik ekleme,
+ * yeni kimlik, (7) tablo başlığını yeniden adlandırma, (8) yönetici vurgusu ekleme, (9) yetkili ölçülerden grafik ekleme,
  * (10) kaldırma ve geri ekleme menüsü, (11) kaydetme, (12) sekme değiştirip yeniden açma, (13) sorun kararları, inceleme
  * ve onay, (14) Word indirme ve Stüdyo–Word numara, sıra ve sayı eşliği. (15) LibreOffice çizimi betik dışındadır.
  */
@@ -3611,8 +3860,9 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     }
 
     // (3) Seçim ve Bileşen paneli.
-    const grafikKimligi = faaliyetKartlari.find((kimlik) => kimlik.includes(':grafik.'));
-    assert.ok(grafikKimligi, 'Uyumlu grafik bulunmalı.');
+    // Faaliyet bölümünün proje grafiği Tablo 1'i yinelediğinden üretimde düşer; yolculuk bölümün tablosuyla yürür.
+    const grafikKimligi = faaliyetKartlari.find((kimlik) => kimlik.includes(':tablo.'));
+    assert.ok(grafikKimligi, 'Dönüştürülebilir tablo bulunmalı.');
     const kart = (kimlik) => page.locator(`[data-ers-yer="${kimlik}"]`);
     if (haftalik) await page.getByRole('button', { name: 'Odak kipi', exact: true }).click();
     await kart(grafikKimligi).getByRole('button', { name: /bileşenini düzenle$/u }).click();
@@ -3678,33 +3928,34 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     await kart(grafikKimligi).scrollIntoViewIfNeeded();
     await goruntu('03-surukle-birak');
 
-    // (6) Dönüşüm: grafik → tablo; yeni kimlik, değerler aynı, numaralar kesintisiz.
-    const degerler = await kart(grafikKimligi).locator('.ers-chart-group').evaluateAll((groups) =>
-      groups.map((group) => Array.from(group.querySelectorAll('.ers-chart-label, .ers-chart-value'), (el) => el.textContent)));
-    assert.ok(degerler.length > 0 && degerler.every((row) => row.length > 1));
+    // (6) Dönüşüm: tablo → grafik → tablo; her dönüşüm yeni kimlik alır, değerler aynı, numaralar kesintisiz.
+    const satirlarOnce = await kart(grafikKimligi).locator('tbody tr').evaluateAll((rows) =>
+      rows.map((row) => [...row.cells].map((cell) => cell.textContent)));
+    assert.ok(satirlarOnce.length >= 3 && satirlarOnce.every((row) => row.length > 1));
     await kart(grafikKimligi).getByRole('button', { name: /bileşenini düzenle$/u }).click();
     await panel.waitFor();
-    const tabloDugmesi = panel.getByRole('button', { name: 'Tablo', exact: true });
-    assert.ok(await tabloDugmesi.isEnabled(), 'Grafik tabloya dönüşebilmeli.');
+    const grafikDugmesi = panel.getByRole('button', { name: 'Yatay çubuk grafik', exact: true });
+    assert.ok(await grafikDugmesi.isEnabled(), 'Tablo grafiğe dönüşebilmeli.');
     await page.waitForFunction(() => document.activeElement.id === 'ers-ptab-bilesen');
-    await tabloDugmesi.press('Enter');
-    assert.equal(await tabloDugmesi.evaluate((el) => el === document.activeElement ? 'Tablo' : document.activeElement.tagName + document.activeElement.id), 'Tablo');
+    await grafikDugmesi.press('Enter');
+    await page.waitForFunction((eski) => !document.querySelector(`[data-ers-yer="${eski}"]`), grafikKimligi);
+    assert.equal(await grafikDugmesi.evaluate((el) => el === document.activeElement ? 'Yatay çubuk grafik' : document.activeElement.tagName + document.activeElement.id), 'Yatay çubuk grafik');
     await page.keyboard.press('Tab');
     assert.ok(await panel.evaluate((el) => el.contains(document.activeElement) && document.activeElement.id !== 'ers-ptab-kanit'));
-    await page.waitForFunction((eski) => !document.querySelector(`[data-ers-yer="${eski}"]`), grafikKimligi);
     let donusenKimlik = await page.locator('.ers-lc.is-selected').getAttribute('data-ers-yer');
-    assert.match(donusenKimlik, /^faaliyetler:tablo\.\d+$/u, 'Dönüşen bileşen yeni tablo kimliği almalı.');
+    assert.match(donusenKimlik, /^faaliyetler:grafik\.\d+$/u, 'Dönüşen bileşen yeni grafik kimliği almalı.');
     assert.notEqual(donusenKimlik, grafikKimligi);
-    const satirlar = await kart(donusenKimlik).locator('tbody tr').evaluateAll((rows) =>
-      rows.map((row) => [...row.cells].map((cell) => cell.textContent)));
-    assert.deepEqual(satirlar, degerler, 'Tablo satırları grafik etiket ve değerlerini korumalı.');
+    const degerler = await kart(donusenKimlik).locator('.ers-chart-group').evaluateAll((groups) =>
+      groups.map((group) => Array.from(group.querySelectorAll('.ers-chart-label, .ers-chart-value'), (el) => el.textContent)));
+    assert.deepEqual(degerler, satirlarOnce, 'Grafik tablo satırlarının etiket ve değerlerini korumalı.');
     // Ters dönüşüm de yeni kimlik alır.
-    await panel.getByRole('button', { name: 'Sütun grafik', exact: true }).or(panel.getByRole('button', { name: 'Yatay çubuk grafik', exact: true })).first().click();
+    await panel.getByRole('button', { name: 'Tablo', exact: true }).click();
     await page.waitForFunction((eski) => !document.querySelector(`[data-ers-yer="${eski}"]`), donusenKimlik);
     donusenKimlik = await page.locator('.ers-lc.is-selected').getAttribute('data-ers-yer');
-    assert.match(donusenKimlik, /^faaliyetler:grafik\.\d+$/u);
+    assert.match(donusenKimlik, /^faaliyetler:tablo\.\d+$/u);
     assert.notEqual(donusenKimlik, grafikKimligi);
-    // (7) Şekil yazısı.
+    assert.deepEqual(await kart(donusenKimlik).locator('tbody tr').evaluateAll((rows) => rows.map((row) => [...row.cells].map((cell) => cell.textContent))), satirlarOnce);
+    // (7) Tablo başlığı (dönüşümden sonra bileşen yeniden tablodur).
     const yazi = panel.getByRole('textbox', { name: /Şekil yazısı|Tablo başlığı/u });
     await yazi.waitFor();
     if (giris.klavye) {
@@ -3785,20 +4036,27 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
       assert.ok(await ekle.evaluate((el) => document.activeElement === el));
     } else await panelKapat();
 
-    // (9) Yetkili ölçülerden grafik (aynı birimli iki ölçü).
+    // (9) Yetkili ölçülerden grafik: aynı dönem ve birimde üç proje ölçüsü. İki değer grafik için azdır: neden
+    // söylenir, ekleme kapalıdır. Dönem ölçüsü ile anlık ölçü aynı grafikte birleşmez.
     await page.getByRole('button', { name: /^Bileşen ekle/u }).click();
     const etkinBaslik = ilkTaslak.bolumler.find((item) => item.kimlik === faaliyet).baslik;
     assert.equal(await menu.getAttribute('aria-label'), etkinBaslik + ' bölümüne bileşen ekle');
     const grafikSecenegi = menu.getByRole('menuitem', { name: /^Grafik/u });
     assert.ok(await grafikSecenegi.isEnabled(), 'Yetkili ölçülerden grafik eklenebilmeli.');
     await grafikSecenegi.click();
-    const olculer = panel.locator('.ers-cp-measures input[type="checkbox"]:not(:disabled)');
-    const secilenler = ilkTaslak.duzen.olcuKatalogu.filter((item) => item.olcu.tur === 'deger').slice(0, 2);
+    const katalog = ilkTaslak.duzen.olcuKatalogu;
+    const secilenler = katalog.filter((item) => item.olcu.tur === 'deger' && item.olcu.kapsam?.tur === 'proje').slice(0, 3);
+    assert.equal(secilenler.length, 3, 'Katalogda en az üç yetkili proje değeri olmalı.');
     for (const [i, item] of secilenler.entries()) {
-      const kutu = olculer.nth(i);
+      const kutu = panel.locator('.ers-cp-measures input[type="checkbox"]').nth(katalog.indexOf(item));
       assert.ok((await kutu.locator('..').textContent()).includes(item.etiket));
       await kutu.check();
+      if (i === 1) {
+        await panel.locator('.ers-cp-reason').filter({ hasText: /en az üç değer/u }).waitFor();
+        assert.ok(await panel.getByRole('button', { name: 'Ekle', exact: true }).isDisabled(), 'İki değerle grafik eklenmemeli.');
+      }
     }
+    assert.equal(await panel.locator('.ers-cp-reason').count(), 0, 'Üç değerle grafik eklenebilmeli.');
     await panel.getByRole('textbox', { name: /Şekil yazısı/u }).fill('Seçilen Rota göstergeleri');
     await panel.getByRole('button', { name: 'Ekle', exact: true }).click();
     const eklenenGrafik = page.locator('.ers-lc').filter({ has: page.locator('.ers-rc-caption').filter({ hasText: 'Seçilen Rota göstergeleri' }) });
@@ -3806,12 +4064,30 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     const eklenenKimlik = await eklenenGrafik.getAttribute('data-ers-yer');
     await panelKapat();
 
-    // (10) Kaldırma ve geri ekleme menüsü.
-    const kaldirilacak = (await bolumAkisi(page, faaliyet)).filter((oge) => oge.startsWith('B:')).map((oge) => oge.slice(2))
+    // (10) Kaldırma ve geri ekleme menüsü. Liste bölümün sonunda bir alt başlığın tek içeriğiyse kaldırma reddedilir
+    // (alt başlık içeriksiz kalmaz) ve neden söylenir; önce alt başlık kaldırılır, sonra liste.
+    const kaldirmaAkisi = await bolumAkisi(page, faaliyet);
+    const kaldirilacak = kaldirmaAkisi.filter((oge) => oge.startsWith('B:')).map((oge) => oge.slice(2))
       .find((kimlik) => kimlik.includes('madde_listesi')) ?? null;
     assert.ok(kaldirilacak, 'Kaldırılacak madde listesi bulunmalı.');
-    await kart(kaldirilacak).getByRole('button', { name: /bileşenini düzenle$/u }).click();
-    await panel.getByRole('button', { name: /Rapordan kaldır/u }).click();
+    const listeYeri = kaldirmaAkisi.indexOf(`B:${kaldirilacak}`);
+    const oncekiOge = kaldirmaAkisi[listeYeri - 1] ?? '';
+    const kaldir = async (kimlik) => {
+      await kart(kimlik).getByRole('button', { name: /bileşenini düzenle$/u }).click();
+      await panel.getByRole('button', { name: /Rapordan kaldır/u }).click();
+    };
+    if (oncekiOge.startsWith('B:') && oncekiOge.includes(':alt_baslik.') && listeYeri === kaldirmaAkisi.length - 1) {
+      await kaldir(kaldirilacak);
+      await page.getByRole('status').filter({ hasText: /alt başlıktan sonra içerik gelmeli/u }).waitFor();
+      assert.equal(await kart(kaldirilacak).count(), 1, 'Alt başlığı içeriksiz bırakan kaldırma uygulanmamalı.');
+      const altBaslik = oncekiOge.slice(2);
+      // Dar görünümde panel iletişim kutusudur ve kartların üstünü örter; sonraki kart için kapatılır.
+      await panelKapat();
+      await kaldir(altBaslik);
+      await page.waitForFunction((kimlik) => !document.querySelector(`[data-ers-yer="${kimlik}"]`), altBaslik);
+      await panelKapat();
+    }
+    await kaldir(kaldirilacak);
     await page.waitForFunction((kimlik) => !document.querySelector(`[data-ers-yer="${kimlik}"]`), kaldirilacak);
     if (haftalik) assert.equal(await page.evaluate(() => document.activeElement.id), 'ers-ptab-bilesen');
     await panelKapat();

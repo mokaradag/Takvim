@@ -7,7 +7,7 @@
 // Ardından npx playwright install chromium ile tarayıcıyı kurun veya yerel
 // çalıştırılabilir dosyayı PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ile belirtin.
 // Kullanım: node scripts/kurumsal-arayuz-kabul.mjs <çıktı-dizini> [küme] [senaryo-süzgeci]
-// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, tumu.
+// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, gorsellestirme, tumu.
 // Her tur kendi kanıt dizinini kullanır. Logo ve oturum verileri sentetiktir.
 // Gerçek veri tabanı, kimlik sağlayıcısı veya yapay zekâ çağrısı yapılmaz.
 import { createRequire } from 'node:module';
@@ -23,7 +23,7 @@ import {
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
   klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, raporYapisiAkilliOneri, raporYapisiBolumKaldirma, raporYapisiBuyukYazi, raporYapisiEskimisYerlesim,
   raporYapisiGecersizBaslik, raporYapisiGeriyeUyum, raporYapisiIsaretliIddia, raporYapisiKaynakOturumunaDonus, raporYapisiIstegeBagliKapatma, raporYapisiKaynakAtama, raporYapisiKipDonusu, raporYapisiKlavye, raporYapisiOzelBolumler,
-  raporBilesenleri, raporKaynakDonusumu, raporKompozisyonDuzenleme, raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
+  raporBilesenleri, raporGorsellestirme, raporKaynakDonusumu, raporKompozisyonDuzenleme, raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
   tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tamamlananGanttKarsitligi, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
 
@@ -360,6 +360,28 @@ KUMELER.kaynakDonusum = function kaynakDonusum(liste) {
     ['haftalik-ekip-768', [768, 1024], 'dark', { haftalik: true, gorsel: 'temel', sentezKabul: true }, { saat: '2026-11-09T05:30:00Z', vurgu: 'gul' }]
   ]) {
     liste.push(senaryo(`rapor-kaynak-donusum-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', dogrula: raporKaynakDonusumu, donusumAyari, ...ek }));
+  }
+};
+
+KUMELER.gorsellestirme = function gorsellestirme(liste) {
+  // 4I son kabul: 64 görevli aylık ekip fikstüründe grafik uygunluğu ve tekrarsızlık. `rapor` kümesi gerçekçi rapordur
+  // (az veriye çizilen grafikler ve kartları yineleyen şekiller düşer, tek yığılmış grafik kalır); `katalog-*` kümeleri
+  // sekiz grafik türünü kabul kapsamına alır. Çizgi grafik ürün kataloğunda dönemsiz veriye kapalıdır ve alan
+  // sınamalarında doğrulanır. Yedi genişlik, açık ve koyu tema, vurgular, yakınlaştırma, büyük yazı, klavye, hareket
+  // azaltma ve zorla renk. Ekran görüntüleri ve Word belgeleri depo dışındaki kanıt dizinine yazılır.
+  for (const [ad, gorunum, tema, gorselAyari, ek] of [
+    ['masaustu-1920', [1920, 1080], 'light', { ayrinti: 'kapsamli', kume: 'rapor' }],
+    ['dizustu-1440-koyu', [1440, 900], 'dark', { kume: 'katalog-a' }, { vurgu: 'mor' }],
+    ['dizustu-1366-klavye', [1366, 768], 'light', { klavye: true, kume: 'rapor' }, { tweaks: { reduceMotion: true }, vurgu: 'petrol' }],
+    ['tablet-1024-koyu', [1024, 768], 'dark', { kume: 'katalog-b' }, { vurgu: 'kehribar' }],
+    ['tablet-768', [768, 1024], 'light', { kume: 'katalog-c' }, { vurgu: 'gul' }],
+    ['mobil-390', [390, 844], 'light', { kume: 'katalog-d' }],
+    ['mobil-320-koyu', [320, 640], 'dark', { kume: 'katalog-e' }, { vurgu: 'mavi' }],
+    ['yakinlastirma-200', [960, 540], 'light', { kume: 'katalog-a' }, { deviceScaleFactor: 2 }],
+    ['buyuk-yazi', [1440, 900], 'light', { kume: 'katalog-b' }, { tweaks: { fontScale: 1.25 } }],
+    ['zorunlu-renkler', [1366, 768], 'dark', { kume: 'rapor' }, { forcedColors: true }]
+  ]) {
+    liste.push(senaryo(`rapor-gorsellestirme-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-12-01T05:35:00Z', dogrula: raporGorsellestirme, gorselAyari, ...ek }));
   }
 };
 
