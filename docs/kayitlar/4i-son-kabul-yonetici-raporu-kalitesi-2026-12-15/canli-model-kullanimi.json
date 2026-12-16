@@ -1,0 +1,451 @@
+{
+  "kayit": "4i-son-kabul-yonetici-raporu-kalitesi-2026-12-15",
+  "veri": "sentetik",
+  "kurum_ici_nitelendirme": false,
+  "tasiyici": "scripts/planner-model-adapter.mjs (Claude CLI köprüsü, değiştirilmedi), scripts/haftalik-ekip-raporu-kiyasi.mjs kosu üzerinden",
+  "model": "claude-haiku-5-5",
+  "efor": "low",
+  "yeniden_deneme": 0,
+  "model_yukseltme": 0,
+  "kopru_gevsetmesi": 0,
+  "on_beyan": "on-beyan.md (15.12.2026 16:46 UTC, koşulardan önce; değiştirilmedi)",
+  "istem_surumu_kosuda": "yazar-istemi-6",
+  "istem_surumu_dalda": "yazar-istemi-7",
+  "istem_notu": "Beş vakanın istem özeti ön beyanla aynıdır. Koşulardan sonra yönetici geri bildirimiyle istem değişti; yazar-istemi-7 canlı olarak ölçülmedi.",
+  "sonuc": {
+    "gecerli": 4,
+    "reddedilen": 1,
+    "yapisal_esik": {
+      "gecti": [
+        "H-K",
+        "H-P"
+      ],
+      "kaldi": [
+        "H-S",
+        "A-S",
+        "A-P"
+      ]
+    }
+  },
+  "butce_sapmasi": "Ön beyan toplam 5 istek öngördü; H-S vakasında köprü ikinci sağlayıcı isteğini gözledi ve koşuyu reddetti (PLANNER_CALL_COUNT_UNEXPECTED). Toplam 6 istek. Yeniden denenmedi.",
+  "toplam": {
+    "saglayici_api_istegi": 6,
+    "sure_ms": 882087,
+    "kullanim": {
+      "input_tokens": 14,
+      "cache_creation_input_tokens": 207816,
+      "cache_read_input_tokens": 58838,
+      "output_tokens": 234063,
+      "thinking_tokens": 186234
+    },
+    "kullanim_notu": "Toplamlar beş vakanın köprü ölçümlerinin toplamıdır. Önbellek yazma önbelleksiz girdi bütçesine sayılır. Ücret hesaplanmadı; köprü maliyet bildirmez."
+  },
+  "kosular": [
+    {
+      "vaka": "H-K",
+      "senaryo": "haftalik",
+      "ayrinti": "kisa",
+      "sonuc": "gecerli_taslak",
+      "neden": null,
+      "butce_durumu": "uygun",
+      "saglayici_api_istegi": 1,
+      "kopru_cagrisi": 1,
+      "bitis_nedeni": "end_turn",
+      "istenen_cikti_siniri": 52660,
+      "istem_karakteri": 54048,
+      "kopru_sure_ms": 174576,
+      "gozlenen_modeller": [
+        "claude-haiku-5-5"
+      ],
+      "dusunme": [
+        "on"
+      ],
+      "kullanim": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 31967,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 45858,
+        "thinking_tokens": 39015
+      },
+      "istem_ozeti": "1df01e42a46e5304f359ab4297ed4cdfbc0a1071d68748680c15339409dc7999",
+      "yanit_ozeti": "8c7fe740236021db9284d60324c2685d62ce7a5e4c202cb1c6faa554d68fe65d",
+      "taslak": {
+        "anlati_sozcugu": 626,
+        "hedef": [
+          440,
+          720
+        ],
+        "bolumler": {
+          "yonetici_degerlendirmesi": 158,
+          "one_cikan_gelismeler": 104,
+          "faaliyetler": 124,
+          "riskler": 144,
+          "oncelikler": 45,
+          "genel_sonuc": 51
+        },
+        "isaretli_iddia": 2
+      },
+      "bilesenler": {
+        "sayi": 1,
+        "bilesenler": [
+          "faaliyetler:grafik.1"
+        ],
+        "grafikler": [
+          {
+            "kimlik": "faaliyetler:grafik.1",
+            "cizim": "cubuk"
+          }
+        ],
+        "sorunlar": []
+      },
+      "onay": {
+        "ilk_deneme": "STUDIO_CLAIMS_UNRESOLVED",
+        "yonetici_karari": {
+          "karar": "korundu",
+          "sayi": 2
+        },
+        "sonuc": "onaylandi_indirildi"
+      },
+      "cetvel_olcumu": {
+        "atif_yapilan_gorev": 19,
+        "atif_yapilan_belge": [
+          "Y0",
+          "Y2"
+        ],
+        "paragraf": 12,
+        "atifsiz_paragraf": 0,
+        "iddia": 44,
+        "kapsanan_kritik_olgu": "10/12",
+        "eksik_kritik_olgu": [
+          "KO8",
+          "KO10"
+        ],
+        "negatif_iz": 0
+      },
+      "bu_dalin_kurallariyla_yeniden_oynatma": {
+        "sonuc": "gecerli_taslak",
+        "bilesenler": [],
+        "dusen": [
+          "faaliyetler:grafik:TEKRAR"
+        ],
+        "anlati_sozcugu": 626,
+        "kapsanan_kritik_olgu": 10,
+        "onay": "onaylandi_indirildi"
+      }
+    },
+    {
+      "vaka": "H-S",
+      "senaryo": "haftalik",
+      "ayrinti": "standart",
+      "sonuc": "reddedildi",
+      "neden": "PLANNER_CALL_COUNT_UNEXPECTED",
+      "butce_durumu": "asildi",
+      "saglayici_api_istegi": 2,
+      "kopru_cagrisi": 1,
+      "bitis_nedeni": null,
+      "istenen_cikti_siniri": 56860,
+      "istem_karakteri": 60944,
+      "kopru_sure_ms": 217203,
+      "gozlenen_modeller": [
+        "claude-haiku-5-5"
+      ],
+      "dusunme": [
+        "on"
+      ],
+      "kullanim": {
+        "input_tokens": 6,
+        "cache_creation_input_tokens": 84985,
+        "cache_read_input_tokens": 43646,
+        "output_tokens": 58957,
+        "thinking_tokens": 49290
+      },
+      "istem_ozeti": "4b81a35a4959e204e6bb4497dd8552a0af45c60cbf629da60257d2ff6da2fd88",
+      "yanit_ozeti": null,
+      "taslak": null,
+      "bilesenler": null,
+      "onay": null,
+      "cetvel_olcumu": null,
+      "bu_dalin_kurallariyla_yeniden_oynatma": null,
+      "yanit_notu": "Köprü reddetti; ayrıştırılacak yanıt kaydedilmedi (boş dizinin özeti yazılmaz)."
+    },
+    {
+      "vaka": "H-P",
+      "senaryo": "haftalik",
+      "ayrinti": "kapsamli",
+      "sonuc": "gecerli_taslak",
+      "neden": null,
+      "butce_durumu": "uygun",
+      "saglayici_api_istegi": 1,
+      "kopru_cagrisi": 1,
+      "bitis_nedeni": "end_turn",
+      "istenen_cikti_siniri": 61660,
+      "istem_karakteri": 62046,
+      "kopru_sure_ms": 171540,
+      "gozlenen_modeller": [
+        "claude-haiku-5-5"
+      ],
+      "dusunme": [
+        "on"
+      ],
+      "kullanim": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 28682,
+        "cache_read_input_tokens": 7801,
+        "output_tokens": 46610,
+        "thinking_tokens": 35818
+      },
+      "istem_ozeti": "609bf4837897d4aa1114f0eb6f3512ae15bb273f69d0fca9ef67f177b0f364cd",
+      "yanit_ozeti": "e39e9b2cf306cb154143d71121c8563de64a1d77999de09cb8909dffcd15832c",
+      "taslak": {
+        "anlati_sozcugu": 1280,
+        "hedef": [
+          1400,
+          2200
+        ],
+        "bolumler": {
+          "yonetici_degerlendirmesi": 305,
+          "one_cikan_gelismeler": 202,
+          "faaliyetler": 269,
+          "riskler": 220,
+          "oncelikler": 168,
+          "genel_sonuc": 116
+        },
+        "isaretli_iddia": 0
+      },
+      "bilesenler": {
+        "sayi": 0,
+        "bilesenler": [],
+        "grafikler": [],
+        "sorunlar": []
+      },
+      "onay": {
+        "ilk_deneme": "onaylandi",
+        "yonetici_karari": null,
+        "sonuc": "onaylandi_indirildi"
+      },
+      "cetvel_olcumu": {
+        "atif_yapilan_gorev": 32,
+        "atif_yapilan_belge": [
+          "Y0",
+          "Y1",
+          "Y2"
+        ],
+        "paragraf": 17,
+        "atifsiz_paragraf": 0,
+        "iddia": 63,
+        "kapsanan_kritik_olgu": "12/12",
+        "eksik_kritik_olgu": [],
+        "negatif_iz": 0
+      },
+      "bu_dalin_kurallariyla_yeniden_oynatma": {
+        "sonuc": "gecerli_taslak",
+        "bilesenler": [],
+        "dusen": [],
+        "anlati_sozcugu": 1280,
+        "kapsanan_kritik_olgu": 12,
+        "onay": "onaylandi_indirildi"
+      }
+    },
+    {
+      "vaka": "A-S",
+      "senaryo": "aylik",
+      "ayrinti": "standart",
+      "sonuc": "gecerli_taslak",
+      "neden": null,
+      "butce_durumu": "uygun",
+      "saglayici_api_istegi": 1,
+      "kopru_cagrisi": 1,
+      "bitis_nedeni": "end_turn",
+      "istenen_cikti_siniri": 63460,
+      "istem_karakteri": 56748,
+      "kopru_sure_ms": 151307,
+      "gozlenen_modeller": [
+        "claude-haiku-5-5"
+      ],
+      "dusunme": [
+        "on"
+      ],
+      "kullanim": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 33464,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 39633,
+        "thinking_tokens": 30893
+      },
+      "istem_ozeti": "bf2a8509219accfc571f24c1d0b57a1cadc5d47cfd81c7953fbcee8f9be6d6d6",
+      "yanit_ozeti": "f88f87c258ab511d99019b4d00ea7d0c66545fd2e0ee734fea7babc4d4aec83f",
+      "taslak": {
+        "anlati_sozcugu": 969,
+        "hedef": [
+          1500,
+          2520
+        ],
+        "bolumler": {
+          "yonetici_degerlendirmesi": 245,
+          "one_cikan_gelismeler": 179,
+          "faaliyetler": 192,
+          "riskler": 164,
+          "oncelikler": 107,
+          "genel_sonuc": 82
+        },
+        "isaretli_iddia": 0
+      },
+      "bilesenler": {
+        "sayi": 3,
+        "bilesenler": [
+          "one_cikan_gelismeler:gosterge_karti.1",
+          "faaliyetler:grafik.1",
+          "riskler:vurgu_kutusu.1"
+        ],
+        "grafikler": [
+          {
+            "kimlik": "faaliyetler:grafik.1",
+            "cizim": "yatay_cubuk"
+          }
+        ],
+        "sorunlar": []
+      },
+      "onay": {
+        "ilk_deneme": "onaylandi",
+        "yonetici_karari": null,
+        "sonuc": "onaylandi_indirildi"
+      },
+      "cetvel_olcumu": {
+        "atif_yapilan_gorev": 30,
+        "atif_yapilan_belge": [],
+        "paragraf": 17,
+        "atifsiz_paragraf": 0,
+        "iddia": 45,
+        "kapsanan_kritik_olgu": "12/12",
+        "eksik_kritik_olgu": [],
+        "negatif_iz": 0,
+        "karsilastirma": {
+          "kimlik": "F1",
+          "deger": {
+            "mevcut": 22,
+            "onceki": 14,
+            "fark": 8,
+            "yuzde_degisim": 57.1
+          },
+          "atif": true
+        }
+      },
+      "bu_dalin_kurallariyla_yeniden_oynatma": {
+        "sonuc": "gecerli_taslak",
+        "bilesenler": [
+          "riskler:vurgu_kutusu.1"
+        ],
+        "dusen": [
+          "one_cikan_gelismeler:gosterge_karti:TEKRAR",
+          "faaliyetler:grafik:TEKRAR"
+        ],
+        "anlati_sozcugu": 969,
+        "kapsanan_kritik_olgu": 12,
+        "onay": "onaylandi_indirildi"
+      }
+    },
+    {
+      "vaka": "A-P",
+      "senaryo": "aylik",
+      "ayrinti": "kapsamli",
+      "sonuc": "gecerli_taslak",
+      "neden": null,
+      "butce_durumu": "uygun",
+      "saglayici_api_istegi": 1,
+      "kopru_cagrisi": 1,
+      "bitis_nedeni": "end_turn",
+      "istenen_cikti_siniri": 65536,
+      "istem_karakteri": 61399,
+      "kopru_sure_ms": 167461,
+      "gozlenen_modeller": [
+        "claude-haiku-5-5"
+      ],
+      "dusunme": [
+        "on"
+      ],
+      "kullanim": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 28718,
+        "cache_read_input_tokens": 7391,
+        "output_tokens": 43005,
+        "thinking_tokens": 31218
+      },
+      "istem_ozeti": "84bb9c2582c3864eb66024c1380aa877a21302ae2ad65afc1bf02eb3a9178e51",
+      "yanit_ozeti": "538180ed3e4de05261b73a0a165a29e738202c58d3c8074ebb9eb0e3a34fec99",
+      "taslak": {
+        "anlati_sozcugu": 1386,
+        "hedef": [
+          2520,
+          3200
+        ],
+        "bolumler": {
+          "yonetici_degerlendirmesi": 356,
+          "one_cikan_gelismeler": 251,
+          "faaliyetler": 319,
+          "riskler": 231,
+          "oncelikler": 112,
+          "genel_sonuc": 117
+        },
+        "isaretli_iddia": 1
+      },
+      "bilesenler": {
+        "sayi": 3,
+        "bilesenler": [
+          "one_cikan_gelismeler:grafik.1",
+          "riskler:vurgu_kutusu.1",
+          "oncelikler:madde_listesi.1"
+        ],
+        "grafikler": [
+          {
+            "kimlik": "one_cikan_gelismeler:grafik.1",
+            "cizim": "cubuk"
+          }
+        ],
+        "sorunlar": []
+      },
+      "onay": {
+        "ilk_deneme": "STUDIO_CLAIMS_UNRESOLVED",
+        "yonetici_karari": {
+          "karar": "korundu",
+          "sayi": 1
+        },
+        "sonuc": "onaylandi_indirildi"
+      },
+      "cetvel_olcumu": {
+        "atif_yapilan_gorev": 37,
+        "atif_yapilan_belge": [],
+        "paragraf": 18,
+        "atifsiz_paragraf": 0,
+        "iddia": 62,
+        "kapsanan_kritik_olgu": "12/12",
+        "eksik_kritik_olgu": [],
+        "negatif_iz": 0,
+        "karsilastirma": {
+          "kimlik": "F1",
+          "deger": {
+            "mevcut": 22,
+            "onceki": 14,
+            "fark": 8,
+            "yuzde_degisim": 57.1
+          },
+          "atif": true
+        }
+      },
+      "bu_dalin_kurallariyla_yeniden_oynatma": {
+        "sonuc": "gecerli_taslak",
+        "bilesenler": [
+          "riskler:vurgu_kutusu.1",
+          "oncelikler:madde_listesi.1"
+        ],
+        "dusen": [
+          "one_cikan_gelismeler:grafik:TEKRAR"
+        ],
+        "anlati_sozcugu": 1386,
+        "kapsanan_kritik_olgu": 12,
+        "onay": "onaylandi_indirildi"
+      }
+    }
+  ],
+  "yeniden_oynatma_notu": "Ham yanıtlar bu dalın doğrulama kurallarıyla model çağrısız yeniden oynatıldı. Depodaki oynat kipi istem özeti uyuşmazlığını reddeder; bu koruma gevşetilmedi. Ölçüm yalnızca o denetimi atlayan, depoya konmayan geçici bir kopyayla yapıldı ve yazar-istemi-7 ölçümü değildir.",
+  "ham_yanit": "Ham yanıtlar ve köprü defterleri depo dışındaki sentetik kabul dizininde tutuldu; depoya konmadı."
+}

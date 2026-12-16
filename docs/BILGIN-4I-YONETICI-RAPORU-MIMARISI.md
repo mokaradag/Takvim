@@ -740,6 +740,59 @@ Sözleşmesi korunur. İşaretler yalnız açık yönetici kararıyla kapanır. 
 bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kapsam dışıdır. Ortak kabul
 [Kıyas ve Kabul Çerçevesi](BILGIN-4I-KIYAS-VE-KABUL-CERCEVESI.md) §13'te tanımlanır.
 
+### 12.5 Yönetici raporu kalitesi ve akıllı görselleştirme (son mühendislik paketi, uygulandı, 15.12.2026)
+
+> İlke: **Bilgin anlar ve önerir; sunucu doğrular; yönetici karar verir; belge üreticisi sunar.** Paket yeni bir
+> artım değildir; son kabul kapısından önceki son mühendislik paketidir. Kabul ayrıntıları
+> [son kabul kaydındadır](kayitlar/4i-son-kabul-yonetici-raporu-kalitesi-2026-12-15/README.md).
+
+- **Editoryal nitelik.** Yazar istemi `yazar-istemi-7`, rapor stili 1.3.0'dır. Haftalık bantlar Kısa 400–700,
+  Standart 900–1.400, Kapsamlı 1.400–2.200 sözcüktür. Aylık rapor ve en az 15 günlük özel dönem ayrı bütçe kullanır:
+  Kısa 700–1.100, Standart 1.500–2.500, Kapsamlı 2.500–3.200. Uzun dönem Kapsamlı üst sınırı istenen 4.000 yerine
+  3.200'dür. Gerekçe tek çağrılı yazımın çıktı zarfıdır: istek `min(65.536, üst sınır × 6 + 1.500 + 40.960 düşünme
+  payı + 6.000 bileşen payı)` belirteçtir ve köprü 64.000'de keser. Ölçülen düşünme 30–50 bin belirteç olduğundan
+  4.000 sözcüklük üst sınır kesilmiş yanıt riskini artırır; sınır gizli ikinci çağrı ya da onarım döngüsüyle
+  aşılmaz. İstem; tekrarsızlık, riskin bir kez ayrıntılandırılması, alt kümenin bütüne eklenmemesi, uygun yerde
+  madde işaretli liste, yöntem açıklamasının Kaynak ve Yöntem Notu'na bırakılması ve sunucu görsellerinin
+  yinelenmemesi kurallarını taşır. Türkçe anlam düzenli ifade ya da anahtar sözcükle sınıflandırılmaz; ikinci
+  değerlendirici model yoktur.
+- **Resmî rapor kipi.** Stil 1.3.0'ın `anlati.ton` alanı cümlelerin resmî rapor kipiyle kurulmasını örnekleriyle
+  ister (*devam etmektedir*, *tamamlanmıştır*, *netleştirilmelidir*; *devam ediyor*, *tamamlandı* değil). Ton ilk
+  yazım, bölüm düzeltmesi ve dönüşüm istemlerinin "Dilin:" satırına girdiği için kural üç istemde de aynıdır. Düzeltme
+  ve dönüşüm şablonları değişmedi; değişen tek girdi stil belgesidir ve stil sürümü taslak planında
+  (`stil_surumu`) kayıtlıdır. Kip sunucuda denetlenmez; konuşma dili kipi taşıyan taslak reddedilmez.
+- **Grafik kataloğu.** `rapor-bileseni-1` dokuz çizim türünü tek seri×nokta yüküyle taşır: `cubuk`, `yatay_cubuk`,
+  `cizgi`, `pasta`, `halka`, `yigilmis_cubuk`, `yigilmis_yatay_cubuk`, `yuzde_yigilmis_cubuk`,
+  `yuzde_yigilmis_yatay_cubuk`. Tür yalnızca yönü, yığılmayı ve dilimi belirler (`REPORT_CHART_SHAPES`). Parça–bütün
+  gösterimi yalnızca `adet` taşır ve yalnızca sunucunun ilan ettiği bölüntülerle kurulur
+  (`REPORT_MEASURE_PARTITIONS`): açık = geciken + 7 gün içinde terminli + diğer açık (`acik_diger`), proje kırılımı =
+  kapsam toplamı. Proje kırılımı yalnızca 2–12 görünür proje ve tam proje görünürlüğünde, bütün kanıt sığıyorsa
+  eklenir. Bileşensiz raporların kanıt paketi önceki sürümle bayt düzeyinde aynıdır.
+- **Uygunluk ve tekrar.** `reportChartSparseReason`: çizgi en az üç ardışık dönem, pasta ve halka en az üç dilim,
+  yığılmış türler en az iki kategori, sütun ve çubuk en az üç bilinen değer ister. Eksik değer veri noktası
+  sayılmaz, sıfır yazılmaz. Kural model önerisine, dönüşüme ve ölçüden bileşen kurmaya uygulanır (sorun kodu
+  `UYGUNLUK`). Sunucunun gösterdiği değerler (kartlar, önceki dönem değeri, gecikme payı, Tablo 1'in proje
+  tamamlanmaları ve kartlar açık görevleri göstermiyorsa Şekil 1) ve önceki bölümlerde kabul edilen kart ve grafik
+  değerleri bir kez gösterilir; yineleyen model kartı ya da grafiği kendi yerinde düşer (sorun kodu `TEKRAR`).
+  Kimlikler yalnızca kanıt paketinin tipli alanlarından türetilir. Kartlar açık, geciken ve yaklaşan görevleri
+  gösterdiğinde Şekil 1 çizilmez. Geçersiz bileşen raporu geçersiz kılmaz; onaydan önce yönetici kararı ister ve
+  otomatik onarım için model çağrılmaz.
+- **Gösterge kartları ve tablolar.** Tamamlanan kartı karşılaştırma döneminde önceki değeri (`onceki`) taşır;
+  değişim sunucuda hesaplanır ve saklanmaz. Gecikme kartı payı metin ve pay çubuğuyla verir. Risk vurgusu renge
+  ek olarak metinle yazılır. Seyrek kart dizisi tam genişliğe yayılmaz.
+- **Uyarlanabilir boyut.** Grafik isteğe bağlı `boyut` taşır: `kompakt` (metin genişliğinin %55'i), `standart`
+  (%75), `tam` (%100). Alan yoksa "Otomatik"tir; `reportChartLayout` boyutu tür, kategori, seri ve etiket
+  uzunluğundan belirlenimci olarak seçer. Model bu alanı öneremez; yalnızca yönetici düzeni taşır. Boyut ve tür
+  değişikliği model çağırmaz ve değerleri değiştirmez. Dar grafikte dış kutu, başlık, değerler ve notlar birlikte
+  ortalanır: Stüdyo'da tek kutu, Word'de aynı genişlikte iki yandan eşit girinti.
+- **Word.** Grafikler DrawingML ile yerel ve düzenlenebilir üretilir. Her grafik kendi gömülü Excel çalışma kitabını
+  taşır; dış ilişki yoktur. Etiketler çalışma kitabındaki değerlerin aynısıdır. Dolgu üstündeki küçük etiket beyaz
+  yazı en az 4,5:1 karşıtlık veriyorsa beyaz, vermiyorsa koyu yazılır. Parça–bütün notları toplamı, payları ve yuvarlama sapmasını yazar.
+- **Sözleşme sınırları.** Yeni uç, veri tabanı geçişi, bağımlılık, arka plan işi ve özellik bayrağı yoktur.
+  Modelden ya da tarayıcıdan serbest grafik yapılandırması, HTML, betik, XML, CSS ya da biçim komutu alınmaz;
+  bütün yeni alanlar kapalı, sınırlı ve açıkça doğrulanır. Kompozisyon sürümü `4i-kompozisyon-3` olarak kalır:
+  yeni alanlar isteğe bağlıdır ve eski kayıtlar değişmeden okunur.
+
 ---
 
 ## 13. Yönetici Rapor Stüdyosu — uygulanan mimari, etkileşim ve görsel belirtim (4I-D)
