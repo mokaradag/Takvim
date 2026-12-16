@@ -201,9 +201,9 @@ test('yazar istemi: kaynaksız iletiler önceki sürümle aynıdır; kaynaklı s
   const pkg = pkgOf('S01');
   const writerPlan = plan.buildReportSectionPlan(pkg, style);
   const base = prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: writerPlan, style });
-  // S01 iletilerinin dondurulmuş özeti (son kabul kapısı: yazar-istemi-6 ve stil 1.3.0 ile yeniden ölçüldü). Kanıt ve
-  // kapanış iletileri kaynak özelliğinden önceki baytlarla aynıdır.
-  assert.equal(createHash('sha256').update(JSON.stringify(base)).digest('hex'), 'c9e5510284aec06b25a0c97a653ca716792dfbc09f1f1a6f93c624fa70b70b4d');
+  // S01 iletilerinin dondurulmuş özeti (son kabul kapısı: yazar-istemi-7 ve resmî rapor kipini taşıyan stil 1.3.0 ile
+  // yeniden ölçüldü). Kanıt ve kapanış iletileri kaynak özelliğinden önceki baytlarla aynıdır.
+  assert.equal(createHash('sha256').update(JSON.stringify(base)).digest('hex'), '3271545d4f569224d5568c56472f889adb2b49d20779d98fb7fc12226decaad3');
   assert.equal(createHash('sha256').update(JSON.stringify(base.slice(2))).digest('hex'), 'fed9836074403dcc8dfed36163f1f168991e2b4652a5dfb15329297bae681fc2');
   assert.deepEqual(prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: writerPlan, style, sourcePackage: null }), base);
   assert.equal(JSON.stringify(base).includes('ek_kaynaklar'), false);

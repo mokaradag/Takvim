@@ -306,7 +306,9 @@ logo:
 anlati:
   dil: tr-TR
   yazar: model
-  ton: "Yetkin bir yönetici analistinin dili: açık, ölçülü, somut, yargıda bulunurken kanıta dayalı."
+  # 1.3.0 (son kabul kapısı): resmî rapor kipi tonun parçasıdır; ilk yazım, bölüm düzeltmesi ve dönüşüm istemlerinin
+  # üçü de bu alanı "Dilin:" satırında taşır. Kip yalnızca isteme yazılır; ürün düzyazıyı sözcük kalıbıyla sınıflandırmaz.
+  ton: "Yetkin bir yönetici analistinin dili: açık, ölçülü, somut, yargıda bulunurken kanıta dayalı. Cümleler resmî rapor kipiyle kurulur: süren iş ve durum için -mektedir/-maktadır (devam etmektedir, sürmektedir, beklenmektedir), tamamlanan iş için -miştir/-mıştır (tamamlanmıştır, teslim edilmiştir), gereklilik için -melidir/-malıdır (netleştirilmelidir). 'Devam ediyor', 'tamamlandı', 'gerekiyor', 'netleştirilmeli' gibi konuşma dili kipleri kullanılmaz."
   paragraf: { cumle_araligi: [3, 7], ortak_sozcuk_araligi: [60, 180] }
   zorunlu_nitelikler:
     - "Dönemde yapılan işi, ulaşılan sonucu, önemli gelişmeleri, engelleri ve belirsizlikleri anlatır."

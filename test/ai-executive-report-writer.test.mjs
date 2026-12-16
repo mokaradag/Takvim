@@ -209,6 +209,34 @@ test('istem: sistem yönergesi kararlı, rapor verisi ve model adı içermez; s�
   assert.ok(encoder.encode(system).length <= prompt.REPORT_WRITER_MAX_MESSAGE_BYTES);
 });
 
+test('istem: resmî rapor kipi ilk yazım, bölüm düzeltmesi ve dönüşüm istemlerinin üçünde örnekleriyle istenir', async () => {
+  const refinement = await import('../src/domain/ai/report/reportRefinement.js');
+  const prompts = {
+    yazim: prompt.buildReportWriterSystemPrompt(style),
+    duzeltme: refinement.buildRefinementSystemPrompt(style),
+    donusum: refinement.buildTransformSystemPrompt(style)
+  };
+  for (const [name, text] of Object.entries(prompts)) {
+    // Kip stil belgesinin tonundadır ve her istemin "Dilin:" satırında yer alır; yalnızca bir istem değil, üçü de taşır.
+    const roleLine = text.split('\n')[1];
+    for (const formal of ['resmî rapor kipi', '-mektedir/-maktadır', 'devam etmektedir', '-miştir/-mıştır', 'tamamlanmıştır', '-melidir/-malıdır']) {
+      assert.ok(roleLine.includes(formal), `${name} isteminin rol satırı resmî kip örneğini taşır: ${formal}`);
+    }
+    assert.ok(roleLine.includes("'Devam ediyor', 'tamamlandı', 'gerekiyor', 'netleştirilmeli' gibi konuşma dili kipleri kullanılmaz"),
+      `${name} istemi konuşma dili kiplerini adıyla dışlar`);
+  }
+  // İstemin kendi örnek ifadesi de resmî kiptedir; örnek, istenen kiple çelişmez.
+  assert.equal(prompts.yazim.includes('"geciken iş bulunmuyor"'), false);
+  assert.ok(prompts.yazim.includes('"geciken iş bulunmamaktadır"'));
+  // Kural yalnızca istemdedir: ürün düzyazıyı sözcük kalıbıyla sınıflandırmaz, "ediyor" içeren geçerli taslak reddedilmez.
+  const writerPlan = plan.buildReportSectionPlan(pkgOf('S01'), style);
+  const informal = JSON.parse(validDraftText(writerPlan));
+  informal.bolumler[0].paragraflar[0].metin = 'Kurulum çalışması devam ediyor ve ekip teslimi bekliyor.';
+  informal.iddialar[0].alinti = 'Kurulum çalışması devam ediyor';
+  const parsed = draftModule.parseReportDraft(JSON.stringify(informal), { plan: writerPlan, evidencePackage: pkgOf('S01') });
+  assert.equal(parsed.bolumler[0].paragraflar[0].metin, 'Kurulum çalışması devam ediyor ve ekip teslimi bekliyor.');
+});
+
 test('istem: kanıt iletileri 32 KiB (UTF-8 bayt) sınırında bölünür; kanıt bölünmez, sıra ve başlık korunur', () => {
   const pkg = pkgOf('S07');
   // Çok baytlı Türkçe notlarla büyük paket: her not 1600 kod noktası.
