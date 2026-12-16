@@ -819,3 +819,21 @@ test('kaydedilmiş alt başlık aralıkta listenin arkasında, bölüm dönüş�
     assert.equal(transform.calls.length, 2);
   });
 });
+
+test('kayıtlı iki ölçülü grafik yeniden kurulur, yeni kimlik, ölçü ya da çizim yoğunluk sınırını aşamaz', () => {
+  const measures = new Map(['E1', 'E2', 'E3'].map((kimlik) => [kimlik, { kimlik, etiket: kimlik, olcu: cell(3, kimlik) }]));
+  const old = entry('faaliyetler:grafik.1', 0, { tur: 'olcu', olculer: ['E1', 'E2'] });
+  const context = { measures, savedDocument: { bolumler: [{ bilesenler: [old] }] } };
+  const chart = editing.materializeLayoutEntry({ ...old, boyut: 'tam', baslik: 'Dönem' }, context).veri;
+  assert.equal(chart.boyut, 'tam');
+  assert.equal(chart.seriler[0].noktalar.length, 2);
+  const draft = { kimlik: old.kimlik, tur: 'grafik', veri: chart };
+  const source = { tur: 'taslak', bilesen: draft.kimlik };
+  const original = { measures, draftComponents: new Map([[draft.kimlik, draft]]) };
+  assert.equal(editing.materializeLayoutEntry({ ...old, kaynak: source }, original).veri.cizim, chart.cizim);
+  assert.throws(() => editing.materializeLayoutEntry({ ...old, kimlik: 'faaliyetler:grafik.2', kaynak: source }, original), editing.ReportLayoutError);
+  for (const change of [{ kimlik: 'faaliyetler:grafik.2' }, { cizim: 'cubuk' }, { kaynak: { tur: 'olcu', olculer: ['E3', 'E2'] } }]) {
+    assert.throws(() => editing.materializeLayoutEntry({ ...old, ...change }, context), editing.ReportLayoutError);
+  }
+  assert.equal(editing.buildMeasureComponentData('grafik', [...measures.values()]).seriler[0].noktalar.length, 3);
+});

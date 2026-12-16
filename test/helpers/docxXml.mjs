@@ -440,3 +440,32 @@ export function validateDocxXml(pkg) {
     }
   };
 }
+
+/** Belge sırasındaki çizimden başlayıp gerçek grafik ve çalışma kitabı ilişkilerini izler. */
+export function componentChartLinks(parts) {
+  const read = (name) => parseDocxXml(parts.get(name).toString('utf8'), name);
+  const target = (source, ref, kind) => {
+    const file = posix.join(posix.dirname(source), '_rels', posix.basename(source) + '.rels');
+    const id = attr(ref, 'r:id');
+    assert.ok(id, source + ': ilişki kimliği yok');
+    const matches = [...read(file).getElementsByTagNameNS(REL, 'Relationship')].filter((rel) => attr(rel, 'Id') === id);
+    assert.equal(matches.length, 1, source + ': ilişki tekil olmalı');
+    const [rel] = matches;
+    assert.equal(attr(rel, 'Type'), namespaces.r + '/' + kind);
+    assert.equal(attr(rel, 'TargetMode') ?? 'Internal', 'Internal');
+    const path = posix.join(posix.dirname(source), attr(rel, 'Target'));
+    assert.ok(parts.has(path), path + ': ilişki hedefi yok');
+    return path;
+  };
+  const main = 'word/document.xml';
+  return all(read(main), 'w:drawing').flatMap((drawing) => all(drawing, 'c:chart')).map((ref, index) => {
+    const name = target(main, ref, 'chart');
+    assert.equal(name, `word/charts/chart-bilesen${index + 1}.xml`);
+    const doc = read(name);
+    const data = all(doc, 'c:externalData');
+    assert.equal(data.length, 1, name + ': çalışma kitabı başvurusu tekil olmalı');
+    const workbookName = target(name, data[0], 'package');
+    assert.equal(workbookName, `word/embeddings/bilesen-verisi${index + 1}.xlsx`);
+    return { name, doc, workbookName };
+  });
+}

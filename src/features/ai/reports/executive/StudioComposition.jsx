@@ -112,7 +112,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     for (const section of doc.bolumler) {
       for (const entry of layoutOf(section)) {
         try {
-          const candidate = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels });
+          const candidate = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument: draft.belge });
           out.set(entry.kimlik, { entry, section: section.kimlik, component: { ...candidate, kaynaklar: payloadRefs(candidate.tur, candidate.veri) } });
         } catch (error) {
           if (!(error instanceof ReportLayoutError)) throw error;
@@ -121,7 +121,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
       }
     }
     return out;
-  }, [doc.bolumler, draftComponents, enabled, layoutOf, measures, conversionLabels]);
+  }, [doc.bolumler, draftComponents, enabled, layoutOf, measures, conversionLabels, draft.belge]);
 
   // Tablo ve şekil numaraları önizleme sırasından (Word ile aynı kural: bölüm sırası, serbest bileşenler, sabit bloklar).
   const captionsFor = useCallback((sections) => {
@@ -161,7 +161,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
       const meta = draft.yapi?.bolumler.find((section) => section.kimlik === sectionId);
       const bolum = { kimlik: sectionId, rol: meta?.rol, kaynak_izni: meta?.kaynaklar };
       for (const entry of entries) {
-        const component = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels });
+        const component = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument: draft.belge });
         validateReportComponent(component, { bolum, koken: component.sahip, chunkSources, deriveRefs: true, generated: true });
       }
     } catch (error) {
@@ -175,7 +175,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     emitDocument(candidate);
     if (message) announce?.(typeof message === 'function' ? message(captionsFor(candidate.bolumler)) : message);
     return true;
-  }, [announce, captionsFor, onNotice, bySection, chunkSources, docRef, draft.yapi, draftComponents, emitDocument, measures, readOnly, validateLocal, conversionLabels]);
+  }, [announce, captionsFor, onNotice, bySection, chunkSources, docRef, draft.yapi, draftComponents, emitDocument, measures, readOnly, validateLocal, conversionLabels, draft.belge]);
 
   const allocate = useCallback((sectionId, type) => {
     try {
@@ -317,7 +317,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     const values = entry.kaynak.olculer.map((ref) => measures.get(ref)).filter(Boolean);
     return REPORT_LAYOUT_CONVERSION_TARGETS.map(([tur, cizim]) => {
       try {
-        buildMeasureComponentData(tur, values, { cizim });
+        buildMeasureComponentData(tur, values, { cizim, measures });
         return { tur, cizim, uygun: true, neden: null };
       } catch (error) {
         if (!(error instanceof ReportLayoutError)) throw error;

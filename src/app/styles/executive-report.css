@@ -19,7 +19,7 @@
   --ers-attention: var(--ers-orange);
   --ers-chart-3: #6683b7;
   --ers-chart-4: #e8701a;
-  --ers-chart-5: #8a9fc6;
+  --ers-chart-5: #788fb9;
   --ers-chart-6: #33599f;
   --ers-radius: 14px;
   --ers-radius-sm: 9px;
@@ -681,7 +681,7 @@
 .ers-rc-figure > .ers-rc-caption { margin: 12px 0 0; }
 /* Az veri, küçük görsel: kompakt sütun ve yığın çizimi daha alçaktır (Word'de kompakt grafik de daha alçak çizilir). */
 .ers-rc-figure.is-kompakt .ers-vchart-plot { height: 150px; }
-.ers-rc-figure.is-kompakt .ers-stack.is-vertical .ers-stack-group { grid-template-rows: auto 150px auto; }
+.ers-rc-figure.is-kompakt .ers-stack.is-vertical { grid-template-rows: auto 150px auto; }
 .ers-rc-figure.is-kompakt .ers-stack.is-vertical .ers-stack-track { height: 150px; }
 
 /* Pasta ve halka: çizim ve değer listesi yan yana, dar alanda alt alta. Dilimler kâğıt rengi çizgiyle ayrılır. */
@@ -702,22 +702,25 @@
 .ers-stack { display: grid; gap: 10px; font: 12.5px/1.3 var(--font-sans); }
 .ers-stack-track { display: block; position: relative; }
 .ers-stack-bar { display: flex; overflow: hidden; border-radius: 4px; }
-.ers-stack-part { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; overflow: hidden; }
-.ers-stack-part + .ers-stack-part { box-shadow: inset 1px 0 0 var(--ers-paper); }
-.ers-stack-value { padding: 0 4px; font: 700 11px/1.2 var(--font-sans); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: clip; font-variant-numeric: tabular-nums; }
+.ers-stack-part { container-type: size; font: 700 11px/1.2 var(--font-sans); display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; overflow: hidden; }
+/* En çok beş karakterlik etiket, yalnızca tamamı sığabilecek parçada görünür. */
+.ers-stack-value { display: none; color: #fff; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@container (min-width: 7ch) and (min-height: 1.5em) {
+  .ers-stack-value { display: inline; }
+}
 .ers-stack-label { min-width: 0; color: var(--ers-ink); font-weight: 600; overflow-wrap: anywhere; }
 .ers-stack-total { color: var(--ers-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ers-stack.is-horizontal .ers-stack-group { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+.ers-stack.is-horizontal { grid-template-columns: minmax(0, 1fr) auto; }
+.ers-stack.is-horizontal .ers-stack-group { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; gap: 4px 10px; }
 .ers-stack.is-horizontal .ers-stack-label { grid-column: 1 / -1; }
 .ers-stack.is-horizontal .ers-stack-track { height: 22px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--ers-paper-line); }
 .ers-stack.is-horizontal .ers-stack-bar { height: 100%; }
-.ers-stack.is-vertical { grid-template-columns: repeat(var(--ers-stack-cols), minmax(9ch, 1fr)); align-items: end; gap: 10px; min-width: calc(var(--ers-stack-cols) * 10ch); }
-.ers-stack.is-vertical .ers-stack-group { display: grid; grid-template-rows: auto 190px auto; justify-items: center; gap: 4px; min-width: 0; text-align: center; }
+.ers-stack.is-vertical { grid-template-columns: repeat(var(--ers-stack-cols), minmax(9ch, 1fr)); grid-template-rows: auto 190px auto; gap: 10px; min-width: calc(var(--ers-stack-cols) * 10ch); }
+.ers-stack.is-vertical .ers-stack-group { display: grid; grid-row: 1 / -1; grid-template-rows: subgrid; justify-items: center; gap: 4px; min-width: 0; text-align: center; }
 .ers-stack.is-vertical .ers-stack-label { order: 3; font-weight: 500; color: var(--ers-muted); }
 .ers-stack.is-vertical .ers-stack-total { order: 1; font-weight: 700; color: var(--ers-heading); }
 .ers-stack.is-vertical .ers-stack-track { order: 2; display: flex; align-items: flex-end; justify-content: center; width: min(100%, 12ch); height: 190px; border-bottom: 1px solid var(--ers-paper-line); }
 .ers-stack.is-vertical .ers-stack-bar { flex-direction: column-reverse; width: 100%; border-radius: 4px 4px 0 0; }
-.ers-stack.is-vertical .ers-stack-part + .ers-stack-part { box-shadow: inset 0 -1px 0 var(--ers-paper); }
 .ers-stack.is-percent .ers-stack-total { font-weight: 500; color: var(--ers-muted); }
 /* Parça etiketinin mürekkebi dolguya göre: açık turuncu ve koyu temanın açık dolgularında koyu metin (en az 4,5:1). */
 .theme-light .ers-stack-part.is-tone-dikkat .ers-stack-value, .theme-dark .ers-stack-value { color: #121a2e; }
@@ -748,7 +751,8 @@
 .ers-cp-size.is-active { background: var(--ers-accent); border-color: var(--ers-accent); color: var(--ers-on-accent); }
 .ers-cp-size:disabled:not(.is-active) { opacity: .6; cursor: not-allowed; }
 @media (forced-colors: active) {
-  .ers-slices-key, .ers-stack-part, .ers-kpi-track span, .ers-slices-figure svg { forced-color-adjust: none; border: 1px solid CanvasText; }
+  .ers-stack-part { forced-color-adjust: none; }
+  .ers-slices-key, .ers-kpi-track span, .ers-slices-figure svg { forced-color-adjust: none; border: 1px solid CanvasText; }
   /* Halka boşluğu belge zemininin sistem rengidir; toplam yazısı arka plan levhası olmadan okunur. */
   .ers-slices-hole { fill: Canvas; }
   .ers-stack-value { forced-color-adjust: none; color: #fff; }

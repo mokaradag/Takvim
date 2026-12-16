@@ -207,7 +207,7 @@ test('bileşenli üretim: tek yazım çağrısı, v3 kompozisyonu, sekiz türün
     // Son kabul kapısı: sunucu görselleri açıkken kartların ve proje tablosunun değerleri başka türle yeniden gösterilmez;
     // az veriye grafik önerilmez ve paralel öğeler madde ile verilir.
     assert.match(messages.at(-1).content, /Bu değerleri ve onlardan türeyen açık görev dağılımını \(geciken, 7 gün içinde terminli, diğer açık\) kart, tablo, pasta, halka ya da başka bir grafik türüyle yeniden gösterme; proje tablosundaki değerleri de grafikle yeniden çizme/u);
-    assert.match(messages.at(-1).content, /Az veri için grafik çizme: çizgi grafik aynı ölçünün en az üç dönemini/u);
+    assert.match(messages.at(-1).content, /Az veri için grafik çizme: çizgi grafik aynı ölçünün her seride aynı hizadaki en az üç ardışık dönemini/u);
     assert.match(messages.at(-1).content, /Bir değeri raporda yalnızca bir kez görsel olarak göster/u);
     assert.match(messages.at(-1).content, /Paralel ve kısa öğeleri madde ile ver/u);
     for (const kind of composition.REPORT_CHART_KINDS) assert.ok(messages.at(-1).content.includes(`"${kind}"`), kind);
@@ -474,7 +474,7 @@ test('Word: sekiz sütuna pozitif genişlik ayırır, kart kopyalarının yer i�
       // taşır (UYGUNLUK değil).
       { tur: 'gosterge_karti', veri: { kartlar: [{ etiket: 'Tarihsiz tamamlanan', olcu: gonderge(undated) }] } },
       { tur: 'grafik', veri: { baslik: 'Görev görünümü', birim: 'adet', cizim: 'cubuk', seriler: [{ ad: 'Görev_x0041_',
-        noktalar: [{ etiket: 'Geciken_x000D_', olcu: gonderge(overdue) }, { etiket: 'Eksik zaman', olcu: { tur: 'bos' } },
+        noktalar: [{ etiket: 'Açık_x000D_', olcu: gonderge(open) }, { etiket: 'Eksik zaman', olcu: { tur: 'bos' } },
           { etiket: 'Gerçek sıfır', olcu: gonderge(overdue) }, { etiket: 'Hareket', olcu: gonderge(moved) }] }] } }
     ];
     assert.equal(overdue.deger, 0, 'sentetik gecikme sayısı sıfır');
@@ -484,7 +484,8 @@ test('Word: sekiz sütuna pozitif genişlik ayırır, kart kopyalarının yer i�
     const assets = await loadStudioAssets();
     const parts = readZipEntries(assets.template);
     const source = parts.get('word/document.xml').toString('utf8');
-    const marked = source.replace(/(<w:p[ >][^<]*(?:(?!<w:p[ >])[\s\S])*?\{\{G1_DEGER\}\}[\s\S]*?<\/w:p>)/u,
+    const marked = source.replaceAll('<w:pStyle w:val="Caption"/>', '$&<w:keepNext w:val="0"/>')
+      .replace(/(<w:p[ >][^<]*(?:(?!<w:p[ >])[\s\S])*?\{\{G1_DEGER\}\}[\s\S]*?<\/w:p>)/u,
       (paragraph) => paragraph.replace('</w:p>', '<w:bookmarkStart w:id="701" w:name="SentetikKart"/><w:bookmarkEnd w:id="701"/></w:p>'));
     assert.notEqual(marked, source);
     parts.set('word/document.xml', Buffer.from(marked));
@@ -495,6 +496,11 @@ test('Word: sekiz sütuna pozitif genişlik ayırır, kart kopyalarının yer i�
     assert.deepEqual(componentIssues(view), []);
     const reviewed = await review(context, view);
     const document = await exportDocx(context, await approve(context, reviewed));
+    const caption = paragraphs(document.xml).find(({ text }) => text.includes('Şekil 1') && text.includes('Görev görünümü'));
+    assert.ok(caption);
+    const captionXml = [...document.xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/gu)].find(([xml]) => xml.includes('Görev görünümü') && xml.includes('Caption'))[0];
+    assert.equal(captionXml.match(/<w:keepNext\b/gu)?.length, 1);
+    assert.ok(captionXml.includes('<w:keepNext/>'));
     const table = [...document.xml.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>/gu)].map(([xml]) => xml).find((xml) => xml.includes('>Durum 6<'));
     const widths = [...table.matchAll(/<w:gridCol w:w="(-?\d+)"\/>/gu)].map(([, width]) => Number(width));
     assert.equal(widths.length, 8);
@@ -517,7 +523,7 @@ test('Word: sekiz sütuna pozitif genişlik ayırır, kart kopyalarının yer i�
     const workbook = readZipEntries(document.entries.get('word/embeddings/bilesen-verisi1.xlsx'));
     const sheet = workbook.get('xl/worksheets/sheet1.xml').toString('utf8');
     assert.match(sheet, /Görev_x005F_x0041_/u);
-    assert.match(sheet, /Geciken_x005F_x000D_/u);
+    assert.match(sheet, /Açık_x005F_x000D_/u);
     parts.set('word/styles.xml', Buffer.from(parts.get('word/styles.xml').toString('utf8')
       .replace(/<w:style\b[^>]*w:styleId="BilginSekilAlani"[^>]*>[\s\S]*?<\/w:style>/u, '')));
     const legacyTemplate = writeOoxmlPackage([...parts]);
@@ -830,7 +836,9 @@ test('v3 son doğrulaması yetkili ölçüyü yeniden çözer ve görev gönderg
 });
 
 test('Word yüzde grafiği ölçeği değiştirmeden tam sayıda kesir ayırıcı bırakmayan biçimi kullanır', async () => {
+  let legacyFixture = false;
   const gateway = studioGateway(({ messages }) => {
+    if (legacyFixture) return { text: writerResponseFor(messages) };
     const draft = JSON.parse(writerResponseFor(messages));
     const share = evidenceOf(messages).turetilmis.find(({ tur }) => tur === 'gecikme_payi');
     const points = ['A', 'B', 'C'].map((etiket) => ({ etiket, olcu: { tur: 'gonderge', gonderge: share.id } }));
@@ -840,18 +848,39 @@ test('Word yüzde grafiği ölçeği değiştirmeden tam sayıda kesir ayırıc�
     return { text: JSON.stringify(draft) };
   });
   await withStudioStack({ gateway }, async (stack) => {
-    // Gecikme payı yalnızca geciken kartında gösterilir. Kurumsal stil bu kartı içermiyorsa yüzde grafiği yineleme
-    // sayılmaz; kanonik stilde aynı grafik kartı yinelediği için düşer (TEKRAR).
+    // Yeni öneride aynı yüzde üç gözlem sayılmaz. Önceden kaydedilmiş grafik ise özgün biçimiyle açılır.
     const assets = await loadStudioAssets();
     const style = structuredClone(assets.style);
     style.gorseller.gosterge_kartlari = ['tamamlanan', 'acik'];
     const deps = { ...stack.deps, loadAssets: async () => ({ ...assets, style }) };
     const body = config();
     body.istek.kapsam = { tur: 'projeler', kimlikler: ['PRJ-PUSULA'] };
-    assert.deepEqual(componentIssues(await generate(stack.deps, body)).map(({ kod }) => kod), ['TEKRAR']);
+    assert.deepEqual(componentIssues(await generate(stack.deps, body)).map(({ kod }) => kod), ['UYGUNLUK']);
+    assert.deepEqual(componentIssues(await generate(deps, body)).map(({ kod }) => kod), ['UYGUNLUK']);
+    legacyFixture = true;
     const view = await generate(deps, body);
-    assert.deepEqual(componentIssues(view), []);
-    const doc = await exportDocx(deps, await approve(deps, await review(deps, view)));
+    const { entry } = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime());
+    const { bindReportDraft } = await import('../src/domain/ai/report/reportProvenance.js');
+    const pkg = entry.evidencePackage;
+    const share = pkg.turetilmis.find(({ tur }) => tur === 'gecikme_payi');
+    const { olcu } = composition.resolveReportMeasure({ tur: 'gonderge', gonderge: share.id }, composition.reportMeasureIndex(pkg), pkg);
+    const legacy = structuredClone(entry.draft);
+    const component = { tur: 'grafik', kimlik: 'faaliyetler:grafik.1', sahip: 'sunucu', icerik: 'bilesen', sira: 1, kaynaklar: olcu.kanitlar,
+      veri: { baslik: 'Gecikme payı', cizim: 'cubuk', birim: 'yuzde', seriler: [{ ad: 'Pay', noktalar: ['A', 'B', 'C'].map((etiket) => ({ etiket, olcu })) }] } };
+    assert.equal(composition.reportComponentRepeats(component, composition.reportServerShownValues(pkg)), true);
+    assert.equal(composition.reportComponentRepeats(component, composition.reportServerShownValues(pkg, style.gorseller.gosterge_kartlari)), false);
+    legacy.bolumler.find((section) => section.kimlik === 'faaliyetler').bilesenler = [component];
+    entry.draft = bindReportDraft(legacy, entry.plan, pkg);
+    delete entry.duzenKimlikleri;
+    const opened = await svc.readStudioDraft({ deps, draftId: view.kimlik });
+    const belge = structuredClone(opened.belge);
+    belge.bolumler.find((section) => section.kimlik === 'faaliyetler').bilesenler = [
+      { kimlik: component.kimlik, konum: 0, boyut: 'tam', kaynak: { tur: 'taslak', bilesen: component.kimlik } }
+    ];
+    const saved = await svc.saveStudioDraft({ deps, draftId: view.kimlik, body: { belge, surum: opened.surum, incelemeSurumu: opened.incelemeSurumu } });
+    const reopened = await svc.readStudioDraft({ deps, draftId: view.kimlik });
+    assert.equal(reopened.surum, saved.surum);
+    const doc = await exportDocx(deps, await approve(deps, await review(deps, reopened)));
     const chart = doc.entries.get('word/charts/chart-bilesen1.xml').toString('utf8');
     assert.equal(chart.split('&quot;%&quot;General').length - 1, 3);
     assert.match(chart, /<c:v>50<\/c:v>/u);
@@ -981,7 +1010,8 @@ test('Word kartları en çok üçlü sıralar, kısa metinli geniş tabloda öl�
       const source = parts.get(name).toString('utf8');
       const keep = count === 5 ? '<w:keepNext/>' : count === 6 ? '<w:keepNext w:val="0"/>' : '';
       const spacing = '<w:spacing w:after="47"/>';
-      const custom = source.replace('<w:pStyle w:val="BilginGostergeDegeri"/>', '$&' + keep + spacing);
+      const custom = source.replace('<w:pStyle w:val="BilginGostergeDegeri"/>', '$&' + keep + spacing)
+        .replaceAll('<w:tblW w:w="9026" w:type="dxa"/>', '$&<w:jc w:val="left"/>');
       assert.notEqual(custom, source);
       parts.set(name, Buffer.from(custom));
       const template = writeOoxmlPackage([...parts]);
@@ -993,6 +1023,10 @@ test('Word kartları en çok üçlü sıralar, kısa metinli geniş tabloda öl�
       const tables = [...doc.xml.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>/gu)].map(([xml]) => xml);
       const cards = tables.find((xml) => xml.includes('İnceleme bekleyen faaliyetlerin'));
       checkOoxmlElementOrder(parseDocxXml(doc.xml, name), name);
+      if (count === 1) {
+        assert.equal(cards.match(/<w:jc\b/gu)?.length, 1);
+        assert.ok(cards.includes('<w:jc w:val="center"/>'));
+      }
       assert.equal(cards.split(spacing).length - 1, count);
       const rows = [...cards.matchAll(/<w:tr>[\s\S]*?<\/w:tr>/gu)].map(([xml]) => xml);
       assert.equal(rows.length, Math.ceil(count / 3));
@@ -1184,4 +1218,50 @@ test('tek projeli ekip toplamı proje kırılımından ayrılır, kısmi kart ay
     composition.reportPartialMeasureRefs(pkg.kanitlar), pkg.istek.donem, 'Ekip A');
   assert.ok(note.includes('1. kart') && note.includes('Ekip A'));
   assert.doesNotMatch(note, /Hareket|2\. kart/u);
+});
+
+test('model ters sırada yazsa bile yinelenen kart planın ilk bölümünde kalır', async () => {
+  const gateway = studioGateway(({ messages }) => {
+    const draft = JSON.parse(writerResponseFor(messages));
+    const { id } = evidenceOf(messages).kanitlar.find(({ olcu }) => olcu === 'hareket');
+    for (const section of draft.bolumler.reverse()) {
+      if (['one_cikan_gelismeler', 'faaliyetler'].includes(section.kimlik)) {
+        section.bilesenler = [{ tur: 'gosterge_karti', veri: { kartlar: [{ etiket: 'Hareket', olcu: { tur: 'gonderge', gonderge: id } }] } }];
+      }
+    }
+    return { text: JSON.stringify(draft) };
+  });
+  await withStudioStack({ gateway }, async ({ deps }) => {
+    const view = await generate(deps, config());
+    assert.deepEqual(componentIssues(view).map(({ kod }) => kod), ['TEKRAR']);
+    assert.deepEqual(freeBlocks(view).map(({ kimlik }) => kimlik), ['one_cikan_gelismeler:gosterge_karti.1']);
+  });
+});
+
+test('öznitelikli kart paragraflarında dağılım çubuğu hücrenin iç genişliğine sığar', async () => {
+  const gateway = studioGateway(({ messages }) => {
+    const draft = JSON.parse(writerResponseFor(messages));
+    const { id } = evidenceOf(messages).turetilmis.find(({ tur }) => tur === 'gecikme_payi');
+    draft.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').bilesenler = [
+      { tur: 'gosterge_karti', veri: { kartlar: [{ etiket: 'Gecikme payı', olcu: { tur: 'gonderge', gonderge: id } }] } }
+    ];
+    return { text: JSON.stringify(draft) };
+  });
+  await withStudioStack({ gateway }, async (stack) => {
+    const assets = await loadStudioAssets();
+    const style = structuredClone(assets.style);
+    style.gorseller.gosterge_kartlari = ['tamamlanan', 'acik'];
+    const parts = readZipEntries(assets.template);
+    const xml = parts.get('word/document.xml').toString('utf8').replaceAll('<w:p>', '<w:p w:rsidR="00000000">');
+    parts.set('word/document.xml', Buffer.from(xml));
+    const template = writeOoxmlPackage([...parts]);
+    validateExecutiveReportTemplate(template, style);
+    const deps = { ...stack.deps, loadAssets: async () => ({ ...assets, style, template }) };
+    const body = config();
+    body.istek.kapsam = { tur: 'projeler', kimlikler: ['PRJ-PUSULA'] };
+    const view = await generate(deps, body);
+    assert.deepEqual(componentIssues(view), []);
+    const doc = await exportDocx(deps, await approve(deps, await review(deps, view)));
+    assert.ok(doc.xml.includes('<w:tblW w:w="2800" w:type="dxa"/>'));
+  });
 });

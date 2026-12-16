@@ -484,18 +484,8 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
         });
       }
     }
-    // Bileşen önerileri taslağı düşürmez: geçersiz öneri yalnızca kendi yerinde ayıklanır ve sorun kaydı olur.
-    let components = null;
-    if (componentPlan) {
-      const assembled = assembleSectionComponents(section.bilesenler, {
-        bolum: { kimlik: section.kimlik, rol: planSection.rol, kaynak_izni: Array.isArray(planSection.ek_kaynaklar) ? planSection.ek_kaynaklar : null },
-        izinli: componentPlan.get(section.kimlik) ?? [], evidencePackage, knownRefs: known, chunkSources: chunkSource, gosterilen: shownValues
-      });
-      components = Object.freeze(assembled.bilesenler);
-      pendingComponents.push(...assembled.sorunlar);
-    }
-    sections.push({ planIndex, value: Object.freeze({
-      kimlik: section.kimlik, baslik: planSection.baslik, paragraflar: Object.freeze(paragraphs), one_cikan_tespit: highlight, ...(components ? { bilesenler: components } : {})
+    sections.push({ planIndex, proposals: section.bilesenler, value: Object.freeze({
+      kimlik: section.kimlik, baslik: planSection.baslik, paragraflar: Object.freeze(paragraphs), one_cikan_tespit: highlight
     }) });
   });
   for (const section of plan.bolumler) {
@@ -505,8 +495,17 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
   if (sections.some((entry, index) => index > 0 && entry.planIndex < sections[index - 1].planIndex)) {
     warnings.push({ kod: 'bolum_sirasi_duzeltildi', yol: '$.bolumler' });
   }
-  // Bölümler kanonik plan sırasına dizilir; düzyazı değişmez.
-  const ordered = sections.sort((a, b) => a.planIndex - b.planIndex).map((entry) => entry.value);
+  // İlk gösterimi plan sırası belirler. Geçersiz bileşen yalnızca kendi yerinde sorun kaydı olur.
+  const ordered = sections.sort((a, b) => a.planIndex - b.planIndex).map(({ planIndex, proposals, value }) => {
+    if (!componentPlan) return value;
+    const planSection = plan.bolumler[planIndex];
+    const assembled = assembleSectionComponents(proposals, {
+      bolum: { kimlik: value.kimlik, rol: planSection.rol, kaynak_izni: Array.isArray(planSection.ek_kaynaklar) ? planSection.ek_kaynaklar : null },
+      izinli: componentPlan.get(value.kimlik) ?? [], evidencePackage, knownRefs: known, chunkSources: chunkSource, gosterilen: shownValues
+    });
+    pendingComponents.push(...assembled.sorunlar);
+    return Object.freeze({ ...value, bilesenler: Object.freeze(assembled.bilesenler) });
+  });
 
   // Kapanış istemiyle uyumlu olarak iddia eki zorunludur ve boş bırakılamaz.
   if (!Array.isArray(parsed.iddialar) || parsed.iddialar.length === 0 || parsed.iddialar.length > REPORT_DRAFT_LIMITS.maxClaims) {

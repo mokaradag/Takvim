@@ -55,7 +55,7 @@ const sha = (value) => createHash('sha256').update(value).digest('hex');
  * kipteki örnek) ve stil 1.3.0 (sözcük bütçeleri, tonda resmî rapor kipi) bilinçli olarak değişti; yalnızca sistem
  * iletisi ve plan iletisi değişir. Kanıt ve kapanış iletileri E1 ana dalındaki baytlarla aynıdır (aşağıdaki ikinci özet).
  */
-const LEGACY_WRITER_DIGEST = 'ff6403ebca0ff6ba85f3da7a5b93eab015b18bfab47767026259ee661f9e1823';
+const LEGACY_WRITER_DIGEST = '949ae3e3b30835c98e6fea2cb1c5eb88bf7ef5a1b7453c70bec19b946f1c0eca';
 /** E1 ana dalında ölçülen kanıt ve kapanış iletileri (sistem ve plan iletisi hariç) özeti; değişmemelidir. */
 const LEGACY_EVIDENCE_MESSAGES_DIGEST = 'b38cb5ef9dd23ef5f82d85ebaa55c0c2b999c307acd598db4e57f150b8c5bb33';
 

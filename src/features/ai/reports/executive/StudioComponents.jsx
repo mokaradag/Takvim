@@ -111,10 +111,10 @@ function ComponentTable({ component, number, note }) {
   </ComponentFrame>;
 }
 
-function CardChange({ card }) {
-  const change = reportMeasureChange(card.olcu, card.onceki);
+function CardChange({ card, partialRefs }) {
+  const change = reportMeasureChange(card.olcu, card.onceki, partialRefs);
   const glyph = change?.yon === 'artis' ? '▲' : change?.yon === 'azalis' ? '▼' : null;
-  return <span className="ers-kpi-change">{glyph && <span aria-hidden="true" className="ers-kpi-glyph">{glyph}</span>}{reportMeasureChangeText(card.olcu, card.onceki)}</span>;
+  return <span className="ers-kpi-change">{glyph && <span aria-hidden="true" className="ers-kpi-glyph">{glyph}</span>}{reportMeasureChangeText(card.olcu, card.onceki, partialRefs)}</span>;
 }
 
 function CardShare({ card, valueOf }) {
@@ -126,7 +126,7 @@ function CardShare({ card, valueOf }) {
   </span>;
 }
 
-function ComponentCards({ component, note }) {
+function ComponentCards({ component, note, partialRefs }) {
   const { nameOf, valueOf } = React.useContext(MeasureLookup);
   const cards = component.veri.kartlar;
   return <ComponentFrame component={component} label={REPORT_COMPONENT_TYPE_LABELS.gosterge_karti} data>
@@ -139,7 +139,7 @@ function ComponentCards({ component, note }) {
           <span className="ers-kpi-value"><Measure cell={card.olcu} /></span>
           <span className="ers-kpi-label">{card.etiket}</span>
           {variant === 'dagilim' && <CardShare card={card} valueOf={valueOf} />}
-          {variant === 'karsilastirma' && <CardChange card={card} />}
+          {variant === 'karsilastirma' && <CardChange card={card} partialRefs={partialRefs} />}
           <span className="ers-kpi-desc">{reportMeasureNote(card.olcu)}</span>
         </div>;
       })}
@@ -184,6 +184,7 @@ function SliceChart({ chart }) {
   const points = chart.seriler[0].noktalar;
   const total = category.toplam ?? 0;
   const ring = chart.cizim === 'halka';
+  const separator = category.parcalar.some(({ deger }) => deger > 0 && deger / total < 0.01) ? 0 : 1;
   let angle = -Math.PI / 2;
   const arcs = points.map((point, index) => {
     const value = point.olcu.tur === 'deger' ? point.olcu.deger : 0;
@@ -192,10 +193,10 @@ function SliceChart({ chart }) {
     angle += sweep;
     if (!sweep) return null;
     const colour = sliceColour(chart, index, nameOf);
-    if (sweep >= Math.PI * 2 - 1e-9) return <circle key={point.etiket} cx="50" cy="50" r="46" fill={colour} stroke="var(--ers-paper)" strokeWidth="1" />;
+    if (sweep >= Math.PI * 2 - 1e-9) return <circle key={point.etiket} cx="50" cy="50" r="46" fill={colour} stroke="var(--ers-paper)" strokeWidth={separator} />;
     const [x1, y1, x2, y2] = [50 + 46 * Math.cos(start), 50 + 46 * Math.sin(start), 50 + 46 * Math.cos(angle), 50 + 46 * Math.sin(angle)];
     return <path key={point.etiket} d={`M50 50 L${x1.toFixed(3)} ${y1.toFixed(3)} A46 46 0 ${sweep > Math.PI ? 1 : 0} 1 ${x2.toFixed(3)} ${y2.toFixed(3)} Z`}
-      fill={colour} stroke="var(--ers-paper)" strokeWidth="1" />;
+      fill={colour} stroke="var(--ers-paper)" strokeWidth={separator} />;
   });
   return <div className={`ers-slices${ring ? ' is-ring' : ''}`}>
     <div className="ers-slices-figure">
@@ -236,7 +237,7 @@ function StackedBars({ chart }) {
             {category.parcalar.map((part, i) => part.deger > 0 && <span key={part.ad} className={`ers-stack-part${tones[i] ? ` is-tone-${tones[i]}` : ''}`}
               style={{ flex: `${part.deger} 1 0px`, background: colours[i] }}>
               {/* Parçaya sığmayan etiket kesik gösterilmez; tüm değerler grafiğin altındaki listede yazılıdır. */}
-              {(extent / 100) * (part.deger / category.toplam) >= 0.09 && <span className="ers-stack-value">{formatReportMeasure(chart.seriler[i].noktalar[j].olcu)}</span>}
+              {part.deger < 10000 && <span className="ers-stack-value">{formatReportMeasure(chart.seriler[i].noktalar[j].olcu)}</span>}
             </span>)}
           </span>
         </span>
@@ -333,8 +334,8 @@ function ChartValues({ chart }) {
 }
 
 /** Parça–bütün notu: toplam, ölçek ve yuvarlama sapması (Word notlarıyla aynı içerik). */
-function ShareNote({ chart }) {
-  const shares = reportChartShares(chart);
+function ShareNote({ chart, partialRefs }) {
+  const shares = reportChartShares(chart, partialRefs);
   if (!shares) return null;
   const shape = REPORT_CHART_SHAPES[chart.cizim];
   const notes = [];
@@ -358,14 +359,14 @@ function ColumnScroll({ chart, children }) {
     tabIndex={overflow ? 0 : undefined} aria-label={overflow ? chart.baslik : undefined}>{children}</div>;
 }
 
-function ComponentChart({ component, number, note }) {
+function ComponentChart({ component, number, note, partialRefs }) {
   const chart = component.veri;
   const max = chartMaximum(chart);
   const shape = REPORT_CHART_SHAPES[chart.cizim] ?? REPORT_CHART_SHAPES.cubuk;
   // Word ile aynı yerleşim kararı: seyrek grafik kompakt ve ortalanmış, yoğun grafik tam genişlik.
   const layout = reportChartLayout(chart);
   const Body = shape.dilim ? SliceChart : shape.yigin ? StackedBars : chart.cizim === 'yatay_cubuk' ? HorizontalBars : chart.cizim === 'cizgi' ? LineChart : VerticalBars;
-  const image = <div className="ers-rc-chart" role="img" aria-label={`Şekil ${number}. ${REPORT_CHART_KIND_LABELS[chart.cizim] ?? ''}. ${reportChartDescription(chart)}`}>
+  const image = <div className="ers-rc-chart" role="img" aria-label={`Şekil ${number}. ${REPORT_CHART_KIND_LABELS[chart.cizim] ?? ''}. ${reportChartDescription(chart, partialRefs)}`}>
     <Body chart={chart} max={max} />
   </div>;
   const scroll = chart.cizim === 'cubuk' || (shape.yigin && shape.yon === 'dikey');
@@ -376,7 +377,7 @@ function ComponentChart({ component, number, note }) {
       {scroll ? <ColumnScroll chart={chart}>{image}</ColumnScroll> : image}
       <ChartValues chart={chart} />
       <p className="ers-caption ers-rc-caption">Şekil {number}: {chart.baslik}</p>
-      <ShareNote chart={chart} />
+      <ShareNote chart={chart} partialRefs={partialRefs} />
       <p className="ers-caption ers-rc-note">{note}</p>
     </div>
   </ComponentFrame>;
@@ -407,9 +408,9 @@ export function ReportComponent({ component, entry, captions, partialRefs = new 
     case 'tablo':
       return <ComponentTable component={component} number={number} note={note} />;
     case 'gosterge_karti':
-      return <ComponentCards component={component} note={note} />;
+      return <ComponentCards partialRefs={partialRefs} component={component} note={note} />;
     case 'grafik':
-      return <ComponentChart component={component} number={number} note={note} />;
+      return <ComponentChart partialRefs={partialRefs} component={component} number={number} note={note} />;
     default:
       return null;
   }

@@ -792,7 +792,7 @@ function studioComposition(entry, style, presentation) {
   const plan = studioPlan(entry);
   try {
     applied = applyStudioDocument({
-      originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan, evidencePackage: entry.evidencePackage, sourcePackage
+      originalDraft: entry.draft, originalDocument: entry.ozgunBelge, savedDocument: entry.belge, document: entry.belge, plan, evidencePackage: entry.evidencePackage, sourcePackage
     }).draft;
   } catch (error) {
     if (error instanceof StudioEditError && error.code === 'STUDIO_EDIT_REQUIRED_SECTION_EMPTY') return null;
@@ -1240,7 +1240,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
     const detailLimits = STUDIO_DETAIL_EVIDENCE_LIMITS[studio.istek.ayrinti];
     const limits = { ...REPORT_EVIDENCE_LIMITS, ...detailLimits };
     const entryBase = {
-      sicil, istekGirdisi: studio.istekGirdisi, istek: studio.istek, veriAniDate: cutoff, limits, bilesenOlculeri: Boolean(studio.sunum.bilesenler)
+      sicil, istekGirdisi: studio.istekGirdisi, istek: studio.istek, veriAniDate: cutoff, limits, bilesenOlculeri: Boolean(studio.sunum.bilesenler) && studio.sunum.gorseller !== 'duzyazi_agirlikli'
     };
     stage('kanit', 'basladi');
     const { evidencePackage, serverContext } = await evidenceRequest(entryBase, deps, signal);
@@ -1425,7 +1425,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       nextDocument ??= validateStudioDocument(body.belge, entry.draft, reportMovableSections(entry.plan));
       // Zorunlu bölüm boşaltma gibi yapısal ihlaller kayıt anında reddedilir (belge üretiminde değil).
       applyStudioDocument({
-        originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: nextDocument, plan: studioPlan(entry, nextDocument), evidencePackage: entry.evidencePackage,
+        originalDraft: entry.draft, originalDocument: entry.ozgunBelge, savedDocument: body.geriYukle !== undefined ? nextDocument : entry.belge, document: nextDocument, plan: studioPlan(entry, nextDocument), evidencePackage: entry.evidencePackage,
         sourcePackage: entry.kaynak?.paket ?? null
       });
     } catch (error) {
@@ -1828,7 +1828,7 @@ function safeFileName(entry) {
 function studioWordInput(entry, assets, approvalTime, logos, composition = null) {
   const plan = studioPlan(entry);
   const { draft, editedSections } = applyStudioDocument({
-    originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan, evidencePackage: entry.evidencePackage,
+    originalDraft: entry.draft, originalDocument: entry.ozgunBelge, savedDocument: entry.belge, document: entry.belge, plan, evidencePackage: entry.evidencePackage,
     sourcePackage: entry.kaynak?.paket ?? null
   });
   return {

@@ -11,7 +11,7 @@
  */
 import {
   chartSeriesCompatible, countMeasure, reportMeasureNote, sameScope, REPORT_CHART_KIND_LABELS, REPORT_CHART_SHAPES, REPORT_COMPONENT_FREE_CONTENT, REPORT_COMPONENT_LIMITS,
-  reportChartIsPartWhole, reportChartSparseReason, reportMeasureIndex, resolveReportMeasure
+  reportChartIsPartWhole, reportCatalogSliceIssue, reportChartSparseReason, reportMeasureIndex, resolveReportMeasure
 } from './reportComponentComposition.js';
 
 import { compactRichTextBlocks, layoutHeadingsValid, parseRichTextLayoutId, RICH_TEXT_LAYOUT_LIMITS, richTextLayoutPositionValid } from './reportRichText.js';
@@ -258,7 +258,7 @@ const PART_WHOLE_REASONS = Object.freeze({
  * `ReportLayoutError` Türkçe nedenle fırlatılır. Çizgi grafik zaman sırası gerektirdiğinden yalnızca özgün bileşen
  * çizgi grafikse seçilebilir.
  */
-export function convertComponentData(component, targetType, { cizim = null, baslik = null, axis, labels } = {}) {
+export function convertComponentData(component, targetType, { cizim = null, baslik = null, axis, labels, savedDrawing = component.veri.cizim } = {}) {
   const source = component.tur;
   const data = component.veri;
   const title = baslik ?? data.baslik ?? REPORT_LAYOUT_DEFAULT_TITLE;
@@ -275,7 +275,7 @@ export function convertComponentData(component, targetType, { cizim = null, basl
     out.cizim = drawing;
     delete out.boyut;
     requirePartWholeShape(out);
-    requireChartDensity(out);
+    if (drawing !== savedDrawing) requireChartDensity(out);
   }
   if (targetType !== 'gosterge_karti' && baslik) out.baslik = baslik;
   return out;
@@ -307,7 +307,7 @@ export function componentConversionOptions(component, evidenceCheck = null, axis
  * Ölçü kataloğu girdilerinden (sunucunun çözdüğü `{ kimlik, etiket, olcu }`) veri bileşeni yükü kurar. Değerler
  * aynen taşınır; birimleri farklı ölçüler tek grafik ya da tablo sütununda birleşmez.
  */
-export function buildMeasureComponentData(type, entries, { baslik = null, cizim = null } = {}) {
+export function buildMeasureComponentData(type, entries, { baslik = null, cizim = null, measures = new Map(), savedDrawing } = {}) {
   if (!entries.length) throw new ReportLayoutError('En az bir yetkili ölçü seçin.');
   if (entries.length > RICH_TEXT_LAYOUT_LIMITS.measures) throw new ReportLayoutError('En çok 12 ölçü seçilebilir.');
   if (entries.some((entry) => entry.olcu?.tur !== 'deger')) throw new ReportLayoutError('Yalnızca değeri olan ölçüler seçilebilir.');
@@ -333,7 +333,11 @@ export function buildMeasureComponentData(type, entries, { baslik = null, cizim 
     }
     const chart = cardsToChart(cards, cizim ?? 'yatay_cubuk', title, entries[0].eksen);
     requirePartWholeShape(chart);
-    requireChartDensity(chart);
+    if (chart.cizim !== savedDrawing) requireChartDensity(chart);
+    if (REPORT_CHART_SHAPES[chart.cizim]?.dilim) {
+      const issue = reportCatalogSliceIssue(chart, measures);
+      if (issue) throw new ReportLayoutError(PART_WHOLE_REASONS[issue]);
+    }
     return chart;
   }
   throw new ReportLayoutError('Ölçülerden yalnızca tablo, gösterge kartı ya da grafik kurulur.');
@@ -419,7 +423,7 @@ export function reportMeasureCatalog(evidencePackage) {
  * (kimlik → bileşen), `measures` gönderge → çözülmüş ölçü hücresi ve etiket. Sonuç `validateReportComponent` ile
  * doğrulanmak üzere `kaynaklar: []` taşır (zarf göndergeleri yükten türetilir).
  */
-export function materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels }) {
+export function materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument }) {
   const id = parseRichTextLayoutId(entry.kimlik);
   if (!id) throw new ReportLayoutError('Bileşen kimliği geçersiz.');
   const base = { kimlik: entry.kimlik, tur: id.tur, sira: 1, icerik: REPORT_COMPONENT_FREE_CONTENT, kaynaklar: [] };
@@ -427,17 +431,23 @@ export function materializeLayoutEntry(entry, { draftComponents, measures, conve
   if (kaynak.tur === 'yonetici') {
     return { ...base, sahip: 'kullanici', veri: { nitelik: kaynak.nitelik, metin: kaynak.metin, kanitlar: [] } };
   }
+  // Yalnızca sunucuda kayıtlı aynı kimlik ve aynı kaynak için önceki çizim korunur. Gelen belge dayanak olamaz.
+  const saved = id.tur === 'grafik' && savedDocument?.bolumler.flatMap((section) => section.bilesenler ?? [])
+    .find((item) => item.kimlik === entry.kimlik && layoutDerivationKey(item) === layoutDerivationKey(entry));
+  const savedDrawing = saved ? saved.cizim ?? (kaynak.tur === 'olcu' ? 'yatay_cubuk' : draftComponents.get(kaynak.bilesen)?.veri.cizim ?? 'yatay_cubuk') : null;
   if (kaynak.tur === 'olcu') {
     const entries = kaynak.olculer.map((ref) => {
       const measure = measures.get(ref);
       if (!measure || measure.olcu?.tur !== 'deger') throw new ReportLayoutError('Seçilen ölçü yetkili kayıtlarda bulunmuyor ya da değeri yok.');
       return measure;
     });
-    return { ...base, sahip: 'sunucu', veri: withChartSize(buildMeasureComponentData(id.tur, entries, { baslik: entry.baslik, cizim: entry.cizim }), id.tur, entry) };
+    return { ...base, sahip: 'sunucu', veri: withChartSize(buildMeasureComponentData(id.tur, entries, { baslik: entry.baslik, cizim: entry.cizim, measures, savedDrawing }), id.tur, entry) };
   }
   const original = draftComponents.get(kaynak.bilesen);
   if (!original) throw new ReportLayoutError('Taslak bileşeni bulunamadı.');
-  const veri = convertComponentData(original, id.tur, { labels: conversionLabels?.get(original.kimlik), axis: measures?.values().next().value?.eksen, cizim: entry.cizim, baslik: entry.baslik });
+  const veri = convertComponentData(original, id.tur, {
+    savedDrawing: !saved && original.kimlik === entry.kimlik ? original.veri.cizim : savedDrawing,
+    labels: conversionLabels?.get(original.kimlik), axis: measures?.values().next().value?.eksen, cizim: entry.cizim, baslik: entry.baslik });
   return { ...base, sahip: original.sahip, veri: withChartSize(veri, id.tur, entry) };
 }
 
