@@ -777,8 +777,8 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
   toplamı, çizilmişse Şekil 1 ve kabul edilen kartlarla grafikler tekrar denetimine girer. Kart grubunda tek bir
   çakışma, grafikte tüm değerlerin çakışması bileşeni eler (`TEKRAR`). Yeni değer de taşıyan grafik korunur.
   Model tabloları bu kurala girmez.
-  Kimlikler yalnızca kanıt paketinin tipli alanlarından türetilir. Kartlar açık, geciken ve yaklaşan görevleri
-  gösterdiğinde Şekil 1 çizilmez. Geçersiz bileşen raporu geçersiz kılmaz; onaydan önce yönetici kararı ister ve
+  Kimlikler yalnızca kanıt paketinin tipli alanlarından türetilir. Stil açık, geciken ve yaklaşan görevleri kartlara
+  ayırdığında Şekil 1 çizilmez. Değeri olmayan kartlar atlanır. Geçersiz bileşen raporu geçersiz kılmaz; onaydan önce yönetici kararı ister ve
   otomatik onarım için model çağrılmaz.
 - **Gösterge kartları ve tablolar.** Tamamlanan kartı karşılaştırma döneminde önceki değeri (`onceki`) taşır;
   değişim sunucuda hesaplanır ve saklanmaz. Gecikme kartı payı metin ve pay çubuğuyla verir. Risk vurgusu renge

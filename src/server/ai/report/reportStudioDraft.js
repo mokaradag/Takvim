@@ -1,6 +1,6 @@
 import 'server-only';
 import { bindReportDraft, reportDraftMatchesSources } from '../../../domain/ai/report/reportProvenance.js';
-import { reportCompositionKnownRefs, ReportComponentError, validateReportComponent } from '../../../domain/ai/report/reportComponentComposition.js';
+import { conversionEvidenceCheck, reportCompositionKnownRefs, ReportComponentError, validateReportComponent } from '../../../domain/ai/report/reportComponentComposition.js';
 import { cardConversionLabels, materializeLayoutEntry, layoutAfterBlockRangeReplace, layoutAfterNarrativeReplace, reportMeasureCatalog, ReportLayoutError } from '../../../domain/ai/report/reportCompositionEditing.js';
 import {
   canonicalRichTextRuns,
@@ -129,6 +129,7 @@ function studioLayout(originalDraft, plan, evidencePackage, sourcePackage, saved
     if (context) return context;
     const originals = originalDraft.bolumler.flatMap((section) => section.bilesenler ?? []);
     context = {
+      checkChart: conversionEvidenceCheck(evidencePackage),
       draftComponents: new Map(originals.map((component) => [component.kimlik, component])),
       conversionLabels: cardConversionLabels(originals, evidencePackage),
       measures: new Map(reportMeasureCatalog(evidencePackage).map((entry) => [entry.kimlik, entry])),
@@ -146,7 +147,7 @@ function studioLayout(originalDraft, plan, evidencePackage, sourcePackage, saved
       const bolum = { kimlik: section.kimlik, rol: planSection.rol, kaynak_izni: Array.isArray(planSection.ek_kaynaklar) ? planSection.ek_kaynaklar : null };
       return Object.freeze(section.bilesenler.map((entry, index) => {
         try {
-          const candidate = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument, document, previousDocument });
+          const candidate = materializeLayoutEntry(entry, { checkChart: context.checkChart, draftComponents, measures, conversionLabels, savedDocument, document, previousDocument });
           const component = validateReportComponent({ ...candidate, sira: index + 1 }, { bolum, koken: candidate.sahip, knownRefs, chunkSources, deriveRefs: true, generated: true });
           return Object.freeze({ ...component, konum: entry.konum });
         } catch (error) {

@@ -3651,6 +3651,12 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     const paylar = await payCubugu.evaluate((el) => [el.getBoundingClientRect().width, el.parentElement.getBoundingClientRect().width]);
     const hedefPay = ayar.projeSayisi ? 3 / (25 + 1989 + ayar.projeSayisi - 4) : 0.2;
     assert.ok(paylar[0] > 0 && Math.abs(paylar[0] - paylar[1] * hedefPay) < 0.1, 'Gecikme çubuğu doğrulanmış payı göstermeli.');
+    if (ayar.projeSayisi === 5) {
+      await page.emulateMedia({ forcedColors: 'active' });
+      try {
+        assert.ok(Math.abs((await payCubugu.boundingBox()).width - paylar[1] * hedefPay) < 0.1);
+      } finally { await page.emulateMedia({ forcedColors: 'none' }); }
+    }
     if (cikti && sorunMetinleri.length) {
       const ilk = kayitlar.first();
       await ilk.scrollIntoViewIfNeeded();
@@ -3671,7 +3677,7 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
         oran: el.offsetWidth / (el.parentElement.clientWidth - parseFloat(stil.paddingLeft) - parseFloat(stil.paddingRight)),
         icGenislik: el.parentElement.clientWidth - parseFloat(stil.paddingLeft) - parseFloat(stil.paddingRight),
         // Boyut sınırı çizimin kendisi içindir; kutu başlık ve notları da taşır.
-        yukseklik: el.querySelector('.ers-chart-scroll, .ers-rc-chart').getBoundingClientRect().height, merkezFarki: Math.abs((kutu.left + kutu.right) / 2 - (ust.left + ust.right) / 2),
+        yukseklik: el.querySelector('.ers-rc-chart').getBoundingClientRect().height, merkezFarki: Math.abs((kutu.left + kutu.right) / 2 - (ust.left + ust.right) / 2),
         tasma: Math.max(0, kutu.right - kagitKutusu.right, kagitKutusu.left - kutu.left)
       };
     }));
@@ -3699,7 +3705,10 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
       const lengths = [...chart.querySelectorAll('.ers-stack-bar')].map((bar, i) => {
         const size = horizontal ? 'width' : 'height';
         const ratio = chart.classList.contains('is-percent') ? 1 : totals[i] / Math.max(...totals);
-        return Math.abs(bar.getBoundingClientRect()[size] - tracks[i][size] * ratio) <= 1.5;
+        const length = bar.getBoundingClientRect()[size];
+        const values = [...bar.querySelectorAll('.ers-stack-value')].map((label) => Number(label.textContent.replaceAll('.', '')));
+        return Math.abs(length - tracks[i][size] * ratio) <= 1.5 && values.reduce((sum, n) => sum + n, 0) === totals[i]
+          && [...bar.children].every((part, j) => Math.abs(part.getBoundingClientRect()[size] - length * values[j] / totals[i]) <= 1);
       });
       const paper = getComputedStyle(chart.closest('.ers-paper')).backgroundColor;
       return {
@@ -3717,6 +3726,22 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     }));
     if (senaryo.forcedColors) assert.ok(yiginlar.length > 0 && await page.evaluate(() => matchMedia('(forced-colors: active)').matches));
     for (const yigin of yiginlar) assert.deepEqual(yigin, { scaled: true, aligned: true, visible: true, fits: true }, 'Yığınlar hizalı, parçalar görünür ve etiketler eksiksiz olmalı.');
+    for (const merkez of await kagit.locator('.ers-slices-total').all()) {
+      assert.ok(await merkez.evaluate((el) => {
+        const kutu = el.parentElement.querySelector('.ers-slices-hole').getBoundingClientRect();
+        return [...el.children].every((satir) => {
+          const alan = satir.getBoundingClientRect();
+          return Math.hypot(alan.width / 2, Math.max(alan.bottom - kutu.y - kutu.height / 2, kutu.y + kutu.height / 2 - alan.top)) < kutu.width / 2;
+        });
+      }), 'Toplam ve açıklaması halka boşluğuna sığmalı.');
+    }
+    if (yiginlar.length && !senaryo.forcedColors && await page.locator('body.theme-light:not(.high-contrast)').count()) {
+      await page.locator('body').evaluate((el) => el.classList.add('high-contrast'));
+      try {
+        const parca = kagit.locator('.ers-stack-part.is-tone-dikkat').first();
+        await karsitligiDogrula(parca, 'Geciken görev dolgusu karttan ayrılmalı', 3);
+      } finally { await page.locator('body').evaluate((el) => el.classList.remove('high-contrast')); }
+    }
     if (kume === 'katalog-b') {
       await page.emulateMedia({ forcedColors: 'active' });
       try {
@@ -3739,6 +3764,10 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
         const anahtarlar = await renkler('.ers-rc-figure:has(.ers-stack) .ers-chart-legend span');
         assert.equal(new Set(anahtarlar).size, 2);
         assert.deepEqual(new Set(anahtarlar), new Set(await renkler('.ers-stack-part')));
+        for (const [i, ton] of ['dikkat', 'diger'].entries()) {
+          const dolgular = await renkler('.ers-stack-part.is-tone-' + ton);
+          assert.ok(dolgular.length && dolgular.every((renk) => renk === anahtarlar[i]));
+        }
       }
     }
     const aciklamalar = await kagit.locator('.ers-rc-chart').evaluateAll((items) => items.map((el) => el.getAttribute('aria-label')));
@@ -3779,6 +3808,13 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     const ilkDegerler = await degerler();
     const dilim = seciliSekil.locator('.ers-slices-figure');
     const ilkCap = ayar.projeSayisi === 5 ? (await dilim.boundingBox()).width : null;
+    if (ilkCap) {
+      assert.ok(ilkDegerler.includes('P05 1') && ilkDegerler.includes('P05 %0,1’den az'));
+      assert.ok(await dilim.locator('svg').evaluate((svg) => svg.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+        && svg.getBoundingClientRect().width > 0 && svg.querySelectorAll('path').length === 5
+        && [...svg.querySelectorAll('path')].every((path) => path.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+          && path.getTotalLength() > 0 && getComputedStyle(path).fill !== 'none')));
+    }
     if (ayar.projeSayisi === 12) {
       assert.equal(await seciliSekil.locator('.ers-stack-group').count(), 12);
       assert.ok(await seciliSekil.locator('.ers-stack-small[title="Geciken görev: 1"]').first().isVisible());
@@ -3806,7 +3842,9 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     }
     await page.locator('.ers-visually-hidden[aria-live="polite"]').filter({ hasText: new RegExp(`Grafik boyutu: ${isaretci[0]}; değerler değişmedi\\.`, 'u') }).first().waitFor({ state: 'attached' });
     await goruntu('03-boyut');
-    await boyutlar.getByRole('radio', { checked: true }).focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    assert.ok(await boyutlar.getByRole('radio', { checked: true }).evaluate((el) => document.activeElement === el && el.matches(':focus-visible')));
     await page.keyboard.press(isaretci[2]);
     await boyutBekle('standart');
     await page.waitForFunction(() => document.activeElement?.textContent === 'Standart' && document.activeElement.getAttribute('aria-checked') === 'true',
@@ -3891,15 +3929,11 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
       assert.doesNotMatch(iliski, /TargetMode="External"/u, `${ad}: dış bağlantı olmamalı.`);
       assert.ok(paket.has(`word/embeddings/bilesen-verisi${sira + 1}.xlsx`), `${ad}: gömülü çalışma kitabı olmalı.`);
       const kitap = readZipEntries(paket.get(baglar[sira].workbookName));
-      const sayfa = docxXml.parseDocxXml(kitap.get('xl/worksheets/sheet1.xml').toString('utf8'), 'sheet1.xml');
-      const hucreler = new Map([...sayfa.getElementsByTagNameNS('*', 'c')].map((cell) => [cell.getAttribute('r'), cell.textContent]));
-      for (const [i, seri] of docxXml.all(doc, 'c:ser').entries()) {
-        const sutun = String.fromCharCode(66 + i);
-        for (const [tur, harf] of [['c:cat', 'A'], ['c:val', sutun]]) {
-          for (const nokta of docxXml.all(docxXml.all(seri, tur)[0], 'c:pt')) {
-            assert.equal(hucreler.get(harf + (Number(nokta.getAttribute('idx')) + 2)), docxXml.all(nokta, 'c:v')[0].textContent, 'Çalışma kitabı grafikle aynı kategori ve değeri taşımalı.');
-          }
-        }
+      const seri = kayit.kompozisyon.bolumler.flatMap((bolum) => bolum.bloklar)
+        .find((blok) => blok.kimlik === modelSekilleri[sira].kimlik).veri.seriler;
+      docxXml.checkChartWorkbook(doc, kitap, seri);
+      if (ayar.projeSayisi === 5 && wordGrafikTuru(doc, docxXml) === 'halka') {
+        assert.equal(seri[0].noktalar.find((nokta) => nokta.etiket === 'P05').olcu.deger, 1);
       }
       return { tur: wordGrafikTuru(doc, docxXml), genislik: Number(parca.match(/<wp:extent cx="(\d+)"/u)[1]) };
     });
@@ -3953,6 +3987,60 @@ async function bileseniSurukle(page, kimlik, hedef) {
  */
 export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
   const ayar = senaryo.kompozisyonAyari ?? {};
+  if (ayar.eskiGrafik) return raporStudyosuTamAkis(page, url, async ({ deps }) => {
+    const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
+    const { REPORT_BENCH_USERS } = await import('../test/helpers/executiveReportBenchmarkSeed.mjs');
+    const { layoutDerivationKey } = await import('../src/domain/ai/report/reportCompositionEditing.js');
+    const { saveStudioDraft } = await import('../src/server/ai/report/reportStudioService.js');
+    let taslak;
+    await olusturVeBekle(page, '4i-kompozisyon-3', (value) => { taslak = value; });
+    const eski = { kimlik: 'oncelikler:grafik.1', konum: 1, kaynak: { tur: 'olcu', olculer: ['E3', 'E4'] },
+      cizim: 'cubuk', baslik: 'Açık ve geciken görevler' };
+    const belge = structuredClone(taslak.belge);
+    belge.bolumler.find((item) => item.kimlik === 'oncelikler').bilesenler = [eski];
+    await assert.rejects(saveStudioDraft({ draftId: taslak.kimlik, deps, body: { belge, surum: taslak.surum } }),
+      (error) => error.details?.kod === 'STUDIO_EDIT_LAYOUT');
+    // Önceki sürümden alınan kaydı yalnız bellek içindeki sınama verisine yerleştir.
+    const kayit = findStudioDraft(taslak.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
+    kayit.belge = kayit.revizyonlar[0].belge = belge;
+    kayit.duzenKimlikleri.set(eski.kimlik, layoutDerivationKey(eski));
+    const grafik = page.locator('[data-ers-yer="oncelikler:grafik.1"]');
+    const ac = async () => {
+      await page.reload();
+      await sayfayiAc(page, 'rapor', 'Raporlar');
+      await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
+      await grafik.locator('.ers-rc-chart').waitFor({ timeout: 12000 });
+    };
+    const kaydet = async (islem) => {
+      const cevap = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(taslak.kimlik), { timeout: 15000 });
+      await islem();
+      assert.equal((await cevap).status(), 200);
+      await page.getByText('Kaydedildi', { exact: true }).first().waitFor();
+    };
+    await ac();
+    const once = await grafik.locator('.ers-rc-chart').getAttribute('aria-label');
+    const alan = page.locator('#ers-editor-oncelikler > p').first();
+    const diger = page.locator('#ers-editor-faaliyetler > p').first();
+    await imleciParagrafSonunaKoy(alan);
+    await page.keyboard.press('ControlOrMeta+a');
+    page.once('dialog', (dialog) => dialog.accept());
+    await kaydet(() => page.keyboard.press('Backspace'));
+    assert.equal(await grafik.count(), 0);
+    await imleciParagrafSonunaKoy(diger);
+    await kaydet(() => page.keyboard.insertText(' İzleme sürmektedir.'));
+    await alan.click();
+    await kaydet(() => page.keyboard.press('ControlOrMeta+z'));
+    await ac();
+    assert.equal(await grafik.locator('.ers-rc-chart').getAttribute('aria-label'), once);
+    assert.ok((await diger.textContent()).endsWith('İzleme sürmektedir.'));
+    await grafik.locator('.ers-lc-btn.is-edit').click();
+    await kaydet(() => page.getByRole('textbox', { name: 'Şekil yazısı' }).fill('Görev özeti'));
+    await kaydet(() => page.getByRole('radio', { name: 'Tam genişlik', exact: true }).click());
+    await ac();
+    assert.ok(await grafik.locator('[data-ers-boyut="tam"]').isVisible());
+    assert.equal(await grafik.locator('.ers-rc-chart').getAttribute('aria-label'), once.replace(eski.baslik, 'Görev özeti'));
+    if (cikti) await grafik.screenshot({ path: `${cikti}/kayitli-grafik.png` });
+  });
   const giris = { klavye: Boolean(ayar.klavye), dokunmatik: await page.evaluate(() => navigator.maxTouchPoints > 0) };
   const { componentGateway, evidenceOf } = await import('../test/helpers/reportComponentScenario.mjs');
   const haftalik = ayar.haftalik ? await import('../test/helpers/weeklyTeamReportScenario.mjs') : null;

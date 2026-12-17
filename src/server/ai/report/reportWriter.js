@@ -135,7 +135,7 @@ export function prepareReportWriterRequest({ evidencePackage, style, quality = R
     // Sorunların yalnızca sayısı taşınır; sorun etiketleri kanıt kimliği içerebilir ama metin içermez.
     throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_EVIDENCE_INVALID', { problemCount: contract.problems.length });
   }
-  if (yapi != null && sourcePackage) {
+  if (sourcePackage) {
     try {
       sourcePackage = validateReportSourcePackage(sourcePackage);
     } catch (error) {
@@ -148,7 +148,8 @@ export function prepareReportWriterRequest({ evidencePackage, style, quality = R
     let plan = buildReportSectionPlan(evidencePackage, writerStyle, {
       kapaliBolumler,
       editoryal,
-      ...(yapi != null ? { yapi, preserveCustomMode: Boolean(bilesenler), kaynakKimlikleri: (sourcePackage?.kaynaklar ?? []).map((source) => source.kimlik) } : {})
+      kaynakKimlikleri: (sourcePackage?.kaynaklar ?? []).map((source) => source.kimlik),
+      ...(yapi != null ? { yapi, preserveCustomMode: Boolean(bilesenler) } : {})
     });
     // 4I-E3B/C: bileşen tercihi verildiyse plan bölüm başına izinli türleri taşır; verilmezse plan ve istem aynıdır.
     if (bilesenler) plan = bindReportPlan(Object.freeze({ ...plan, bilesenler: buildReportComponentPlan(plan, bilesenler) }), evidencePackage);

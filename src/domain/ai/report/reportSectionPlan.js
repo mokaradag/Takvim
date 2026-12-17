@@ -931,7 +931,7 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
   const sectionFloor = structure ? Math.min(styleFloor, Math.floor(totalMax / included.length)) : styleFloor;
   const brief = (section) => isLongReportPeriod(pkg.istek) && section.zorunlu
     && (['one_cikan_gelismeler', 'faaliyetler'].includes(section.kimlik) || section.yapi?.ozel)
-    && !allocation[section.havuz].length && !(structure && reportSectionAllowedSources(structure, section.kimlik, kaynakKimlikleri).length);
+    && !allocation[section.havuz].length && !(structure ? reportSectionAllowedSources(structure, section.kimlik, kaynakKimlikleri).length : kaynakKimlikleri.length);
   const weightSum = included.reduce((sum, section) => sum + (brief(section) ? 0 : section.agirlik), 0);
   const briefCount = included.filter(brief).length;
   const [paraMin, paraMax] = writerStyle.paragrafSozcukAraligi;

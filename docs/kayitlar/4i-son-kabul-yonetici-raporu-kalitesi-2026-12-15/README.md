@@ -191,7 +191,7 @@ Hedefler bölüm bütçeleri toplamı ile rapor bütçesinin kesişimidir. H-K v
 
 - **Bütçe sapması.** Ön beyan toplam 5 istek öngörüyordu; H-S'de köprü ikinci bir sağlayıcı isteği gözledi ve koşuyu
   reddetti. Toplam 6 istektir. H-S'nin bütçe durumu "aşıldı"dır. Vaka yeniden denenmedi.
-- **Negatif iz:** beş vakada istemde, taslakta ve Word'de 0. Atıfsız paragraf 0.
+- **Negatif iz:** Beş istemde 0. Tamamlanan dört taslakta ve Word belgesinde 0, atıfsız paragraf sayısı 0. H-S için taslak ve Word belgesi oluşmadığından bu ölçümler yapılamadı.
 - **Karşılaştırma:** aylık vakalarda F1 (tamamlanan 22, önceki 14, fark +8, %57,1) atıflı ve doğru.
 - **Eksik kritik olgu (H-K):** KO8 (kilometre taşı M2) ve KO10 (karar K1). Kısa ayrıntıda bekleniyordu; eşik 9/12.
 - **İşaretli iddialar:** kıyas betiği ön beyandaki `--yonetici-karari korundu` seçeneğiyle karar verdi; onay ve

@@ -331,7 +331,7 @@ anlati:
   # 4I-B yazar bölüm planı (sunucu kararı): model düzyazısının toplam sözcük aralığı (tablo, şekil, kart ve
   # kaynak notu hariç) ve bu aralığın plana giren bölümlere ağırlıkla dağıtılması. Sayfa aralığı (sayfa.uzunluk)
   # belge katmanının kapısıdır; bu bütçe yalnızca anlatının ölçüsüdür.
-  # 1.3.0 (son kabul kapısı): haftalık bantlar yükseltildi; aylık rapor ve 15 günden uzun özel dönem kendi bütçesini
+  # 1.3.0 (son kabul kapısı): haftalık bantlar yükseltildi; aylık rapor ve en az 15 günlük özel dönem kendi bütçesini
   # kullanır. Uzun dönem Kapsamlı üst sınırı tek çağrılı yazımın 64.000 çıktı belirteci (düşünme dahil) zarfıyla
   # sınırlıdır; gerekçe docs/BILGIN-4I-YONETICI-RAPORU-MIMARISI.md içindedir.
   bolum_plani:

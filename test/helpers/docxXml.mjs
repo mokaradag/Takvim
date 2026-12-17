@@ -469,3 +469,36 @@ export function componentChartLinks(parts) {
     return { name, doc, workbookName };
   });
 }
+
+/** Yerel grafiğin düzenlenebilir kaynağını, formüllerini ve önbelleğini aynı kanıtlı seriyle karşılaştırır. */
+export function checkChartWorkbook(doc, workbook, series) {
+  const parse = (name) => parseDocxXml(workbook.get(name).toString('utf8'), name);
+  assert.equal(parse('xl/workbook.xml').getElementsByTagNameNS('*', 'sheet')[0].getAttribute('name'), 'Veri');
+  const sheet = parse('xl/worksheets/sheet1.xml');
+  const cells = new Map([...sheet.getElementsByTagNameNS('*', 'c')].map((cell) => [cell.getAttribute('r'), cell]));
+  const exported = all(doc, 'c:ser');
+  assert.equal(exported.length, series.length);
+  for (const [i, { ad, noktalar }] of series.entries()) {
+    const column = String.fromCharCode(66 + i);
+    const end = noktalar.length + 1;
+    const ser = exported[i];
+    assert.deepEqual(all(ser, 'c:f').map((node) => node.textContent),
+      [`Veri!$${column}$1`, `Veri!$A$2:$A$${end}`, `Veri!$${column}$2:$${column}$${end}`]);
+    assert.equal(cells.get(column + '1').textContent, ad);
+    assert.equal(all(all(ser, 'c:tx')[0], 'c:v')[0].textContent, ad);
+    for (const [tag, col] of [['c:cat', 'A'], ['c:val', column]]) {
+      const points = all(all(ser, tag)[0], 'c:pt');
+      assert.equal(points.length, noktalar.length);
+      for (const [j, point] of noktalar.entries()) {
+        const cell = cells.get(col + (j + 2));
+        const expected = tag === 'c:cat' ? point.etiket : String(point.olcu.deger);
+        if (tag === 'c:val') {
+          assert.ok(!cell.hasAttribute('t') || cell.getAttribute('t') === 'n');
+          assert.ok(cell.getElementsByTagNameNS('*', 'v')[0]?.textContent.trim());
+        }
+        assert.equal(cell.textContent, expected);
+        assert.equal(all(points.find((node) => node.getAttribute('idx') === String(j)), 'c:v')[0].textContent, expected);
+      }
+    }
+  }
+}

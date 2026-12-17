@@ -205,13 +205,15 @@ test('bileşenli üretim: tek yazım çağrısı, v3 kompozisyonu, sekiz türün
     for (const field of ['gonderge', 'eksilen', 'cikan']) {
       assert.ok(messages[0].content.includes(field) && messages.at(-1).content.includes(field));
     }
-    // Son kabul kapısı: sunucu görselleri açıkken kartların ve proje tablosunun değerleri başka türle yeniden gösterilmez;
-    // az veriye grafik önerilmez ve paralel öğeler madde ile verilir.
+    // Son kabul kapısı: sunucu görselleri açıkken kart ve grafiklerin tekrar kuralları ayrıdır.
+    // Az veriye grafik önerilmez ve paralel öğeler madde ile verilir.
     const saved = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
     const keys = [...composition.reportServerShownValues(saved.evidencePackage)];
     assert.ok(keys.length && messages.at(-1).content.includes(keys.join(', ') + '.'));
     assert.match(messages.at(-1).content, /Az veri için grafik çizme: çizgi grafik aynı ölçünün her seride aynı hizadaki en az üç ardışık dönemini/u);
-    assert.match(messages.at(-1).content, /Bir değeri raporda yalnızca bir kez görsel olarak göster/u);
+    assert.match(messages.at(-1).content, /tek bir değer bile kart grubunu eler.*Grafik en az bir yeni değer veya yeni bir yüzde dağılımı sunmalı/u);
+    assert.match(messages.at(-1).content, /Grafikte bu ölçüleri ancak yeni bir değer/u);
+    assert.match(messages[0].content, /Yönetici değerlendirmesinde yalnızca o bölümde izinli.*Önceliklerde yalnızca o bölümde izinli/u);
     assert.match(messages.at(-1).content, /Paralel ve kısa öğeleri madde ile ver/u);
     for (const kind of composition.REPORT_CHART_KINDS) assert.ok(messages.at(-1).content.includes(`"${kind}"`), kind);
     assert.match(messages.at(-1).content, /toplam en çok 12 bileşen/u);

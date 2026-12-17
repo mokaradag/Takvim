@@ -84,7 +84,16 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
   const saved = useRef({});
   if (saved.current.id !== draft.kimlik) saved.current = { id: draft.kimlik, version: draft.surum, document: draft.belge };
   if (saved.current.version !== draft.surum) {
-    saved.current = { id: draft.kimlik, version: draft.surum, document: draft.belge, previous: saved.current.document };
+    // Her boş bölüm için yalnız son dolu sürümü, sunucunun tuttuğu revizyonlarla sınırlı olarak koru.
+    const prior = saved.current;
+    const cleared = new Map();
+    for (const section of draft.belge?.bolumler || []) {
+      if (section.bloklar.length) continue;
+      const last = prior.document?.bolumler.some((item) => item.kimlik === section.kimlik && item.bloklar.length)
+        ? { version: prior.version, document: prior.document } : prior.cleared?.get(section.kimlik);
+      if (last && draft.revizyonlar?.some((revision) => revision.surum === last.version)) cleared.set(section.kimlik, last);
+    }
+    saved.current = { id: draft.kimlik, version: draft.surum, document: draft.belge, cleared, previous: (id) => cleared.get(id)?.document };
   }
   const given = useRef(null);
   if (given.current?.draft !== draft.kimlik) given.current = { draft: draft.kimlik, ids: new Set() };

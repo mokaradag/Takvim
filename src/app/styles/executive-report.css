@@ -688,10 +688,11 @@
 
 /* Pasta ve halka: çizim ve değer listesi yan yana, dar alanda alt alta. Dilimler kâğıt rengi çizgiyle ayrılır. */
 .ers-slices { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px 22px; }
-.ers-slices-figure { position: relative; flex: 0 0 auto; width: min(100%, clamp(140px, 40%, 320px)); aspect-ratio: 1; }
+.ers-slices-figure { container-type: inline-size; position: relative; flex: 0 0 auto; width: min(100%, clamp(140px, 40%, 320px)); aspect-ratio: 1; }
 .ers-slices-figure svg { display: block; width: 100%; height: 100%; }
 .ers-slices-total { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; }
-.ers-slices-total strong { font: 700 22px/1.1 var(--ers-paper-font); color: var(--ers-heading); font-variant-numeric: tabular-nums; }
+.ers-slices-total strong { font: 700 min(22px, 10cqi)/1.1 var(--ers-paper-font); color: var(--ers-heading); font-variant-numeric: tabular-nums; }
+.ers-slices-total.is-long strong { font-size: min(18px, 7cqi); }
 .ers-slices-total small { font: 11px/1.3 var(--font-sans); color: var(--ers-muted); }
 .ers-slices-values { flex: 1 1 200px; display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; list-style: none; font: 13px/1.35 var(--font-sans); }
 .ers-slices-values li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
@@ -730,6 +731,8 @@
 .ers-stack.is-percent .ers-stack-total { font-weight: 500; color: var(--ers-muted); }
 /* Parça etiketinin mürekkebi dolguya göre: açık turuncu ve koyu temanın açık dolgularında koyu metin (en az 4,5:1). */
 .theme-light .ers-stack-part.is-tone-dikkat .ers-stack-value, .theme-dark .ers-stack-value { color: #121a2e; }
+.high-contrast.theme-light .ers-rc-figure { --ers-attention: var(--ers-orange-ink); }
+.high-contrast.theme-light .ers-stack-part.is-tone-dikkat .ers-stack-value { color: #fff; }
 .ers-stack-values { display: grid; }
 
 /* Gösterge kartı türleri: etiket, karşılaştırma ve dağılım. Artış ya da azalış renkle iyi/kötü diye işaretlenmez. */
@@ -762,7 +765,7 @@
     forced-color-adjust: none; outline: 1px solid var(--ers-paper);
   }
   .ers-stack-part { outline: none; }
-  .ers-slices-key, .ers-kpi-track span, .ers-slices-figure svg { forced-color-adjust: none; border: 1px solid CanvasText; }
+  .ers-slices-key, .ers-slices-figure svg { forced-color-adjust: none; border: 1px solid CanvasText; }
   /* Halka boşluğu belge zemininin sistem rengidir; toplam yazısı arka plan levhası olmadan okunur. */
   .ers-slices-hole { fill: Canvas; }
   .ers-stack-value { forced-color-adjust: none; color: #fff; }

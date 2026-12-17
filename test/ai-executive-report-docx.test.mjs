@@ -25,7 +25,7 @@ import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 registerServerOnlyShim();
 
 const { loadReportStyle, loadWriterPackageSet, readRepoFile } = await import('./helpers/executiveReportWriterBenchmark.mjs');
-const { renderExecutiveReportDocx, REPORT_DOCX_ERROR_CODES } = await import('../src/server/ai/report/reportDocx.js');
+const { renderExecutiveReportDocx, validateExecutiveReportTemplate, REPORT_DOCX_ERROR_CODES } = await import('../src/server/ai/report/reportDocx.js');
 const { readOoxmlPackage, writeOoxmlPackage, crc32, OoxmlPackageError } = await import('../src/server/ai/report/ooxmlPackage.js');
 const { parseReportDraft } = await import('../src/domain/ai/report/reportDraft.js');
 const { canonicalJson } = await import('../src/domain/ai/report/reportProvenance.js');
@@ -1680,4 +1680,47 @@ test('belge: kod yerine geçen proje adı görünmez seçici yüzünden kapakta 
     const { parts } = render('S10', { pkg: reseal(pkg) });
     assert.ok(text(parts, 'word/document.xml').includes('Güvenlik ⚠️' + suffix + ' Projesi'));
   }
+});
+
+test('kart şablonunda isteğe bağlı özellikler, ad alanı, stil boşlukları ve kapalı kenarlıklar korunur', () => {
+  for (const [variant, width] of [['eksik', 1950], ['önek', 1966], ['stil', 1930], ['kenarlık', 1986]]) {
+    const reportTemplate = patchedTemplate((entries) => {
+      const name = 'word/document.xml';
+      const xml = text(entries, name);
+      const start = xml.lastIndexOf('<w:tbl>', xml.indexOf('{{G1_DEGER}}'));
+      const end = xml.indexOf('</w:tbl>', start);
+      let table = xml.slice(start, end);
+      if (variant === 'eksik') table = table.replaceAll(/<w:tcPr>[\s\S]*?<\/w:tcPr>/gu, '');
+      if (variant === 'önek') table = table.replaceAll(/w:(tcPr|tcW|tblW)\b/gu, 'q:$1');
+      if (variant === 'stil') table = table.replace('<w:tblPr>', '<w:tblPr><w:tblStyle w:val="TableNormal"/>')
+        .replaceAll(/<w:tcMar>[\s\S]*?<\/w:tcMar>/gu, '');
+      if (variant === 'kenarlık') table = table.replaceAll('<w:left w:val="single"', '<w:left w:val="nil"')
+        .replaceAll('<w:right w:val="single"', '<w:right w:val="none"');
+      const prefix = xml.slice(0, start).replace('<w:document ', '<w:document xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ');
+      entries.set(name, Buffer.from(prefix + table + xml.slice(end)));
+    });
+    validateExecutiveReportTemplate(reportTemplate, style);
+    const { parts } = render('S07', { reportTemplate });
+    const xml = text(parts, 'word/document.xml');
+    assert.ok(xml.includes(`<w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>`), variant);
+    assert.doesNotMatch(xml, /<q:tblW|<q:tcW w:w="(?!120")/u);
+    xmlOf(parts, 'word/document.xml');
+  }
+});
+
+test('atlanan şeklin iç bağlantısı metin olarak kalır, şekil çizildiğinde bağlantı korunur', () => {
+  const reportTemplate = patchedTemplate((entries) => {
+    const name = 'word/document.xml';
+    let xml = text(entries, name);
+    const caption = xml.indexOf('{{SEKIL_1_BASLIGI}}');
+    const end = xml.indexOf('</w:p>', caption);
+    xml = xml.slice(0, end) + '<w:bookmarkStart w:id="750" w:name="TerminSekli"/><w:bookmarkEnd w:id="750"/>' + xml.slice(end);
+    const at = xml.indexOf('</w:p>', xml.indexOf('{{G1_DEGER}}'));
+    entries.set(name, Buffer.from(xml.slice(0, at) + '<w:hyperlink w:anchor="TerminSekli"><w:r><w:t>Termin görünümü</w:t></w:r></w:hyperlink>' + xml.slice(at)));
+  });
+  validateExecutiveReportTemplate(reportTemplate, style);
+  const xml = text(render('S07', { reportTemplate }).parts, 'word/document.xml');
+  assert.doesNotMatch(xml, /TerminSekli/u);
+  assert.match(xml, /Termin görünümü/u);
+  assert.match(text(renderFigure('S07', { reportTemplate }).parts, 'word/document.xml'), /w:anchor="TerminSekli"/u);
 });

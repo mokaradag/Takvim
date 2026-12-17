@@ -857,6 +857,13 @@ test('kayıtlı iki ölçülü grafik yeniden kurulur, yeni kimlik, ölçü ya d
   assert.throws(() => editing.materializeLayoutEntry(moved, { ...context, document: both }), editing.ReportLayoutError);
   assert.equal(editing.materializeLayoutEntry(old, { ...context, savedDocument: removed, previousDocument: context.savedDocument,
     document: context.savedDocument }).veri.cizim, chart.cizim);
+  const remaining = { ...moved, kimlik: 'riskler:grafik.2' };
+  const cleared = { bolumler: [...removed.bolumler, { bilesenler: [remaining] }] };
+  const restoredPair = { bolumler: [...context.savedDocument.bolumler, { bilesenler: [remaining] }] };
+  const restoration = { measures, savedDocument: cleared, previousDocument: restoredPair, document: restoredPair };
+  assert.equal(editing.materializeLayoutEntry(old, restoration).veri.cizim, chart.cizim);
+  assert.throws(() => editing.materializeLayoutEntry(old, { ...restoration, previousDocument: context.savedDocument }), editing.ReportLayoutError);
+  assert.throws(() => editing.materializeLayoutEntry(second, restoration), editing.ReportLayoutError);
   const implicit = { ...moved, kaynak: source };
   assert.equal(editing.materializeLayoutEntry(implicit, { ...original, savedDocument: { bolumler: [{ kimlik: 'faaliyetler', bloklar: [{}] }] },
     document: { bolumler: [{ kimlik: 'faaliyetler', bilesenler: [] }, { bilesenler: [implicit] }] } }).veri.cizim, chart.cizim);
@@ -882,8 +889,38 @@ test('boşaltılan isteğe bağlı bölümün kaydından sonra geri alma eski gr
     const empty = await save(deps, view, cleared);
     const copy = withLayout(view, 'oncelikler', [{ ...old, kimlik: 'oncelikler:grafik.2' }]);
     await rejectsCode(save(deps, empty, copy));
-    const undo = await save(deps, empty, previous);
+    const unrelated = structuredClone(cleared);
+    const other = unrelated.bolumler.find((section) => section.kimlik === 'faaliyetler');
+    other.bloklar[0].parcalar[0].metin += ' Ek bilgi.';
+    const later = await save(deps, empty, unrelated);
+    const restored = structuredClone(unrelated);
+    restored.bolumler[restored.bolumler.findIndex((section) => section.kimlik === 'oncelikler')] =
+      previous.bolumler.find((section) => section.kimlik === 'oncelikler');
+    const undo = await save(deps, later, restored);
     const read = await svc.readStudioDraft({ draftId: undo.kimlik, deps });
     assert.deepEqual(freeOf(read, 'oncelikler').map((item) => [item.kimlik, item.veri.cizim]), [[id, 'cubuk']]);
   });
+});
+
+test('kayıtlı karma kapsamlı katalog grafiği ve yinelenen ölçülü tablo dönüşümü yalnız aynı kaynağa bağlıdır', () => {
+  const measures = new Map(['E1', 'E2', 'E3'].map((id, i) => {
+    const olcu = cell(4, id);
+    if (i) olcu.kapsam = { tur: 'proje', kimlik: 'P' + i };
+    return [id, { kimlik: id, etiket: id, olcu, buyukluk: 'tamamlanan' }];
+  }));
+  const chart = entry('faaliyetler:grafik.1', 0, { tur: 'olcu', olculer: [...measures.keys()] });
+  const savedDocument = { bolumler: [{ bilesenler: [chart] }] };
+  assert.equal(editing.materializeLayoutEntry(chart, { measures, savedDocument }).veri.seriler[0].noktalar.length, 3);
+  assert.throws(() => editing.materializeLayoutEntry(chart, { measures }), editing.ReportLayoutError);
+  assert.throws(() => editing.materializeLayoutEntry({ ...chart, cizim: 'cubuk' }, { measures, savedDocument }), editing.ReportLayoutError);
+  const table = { tur: 'tablo', kimlik: 'faaliyetler:tablo.1', sahip: 'sunucu', veri: {
+    baslik: 'İşler', sutunlar: [{ tur: 'metin', baslik: 'Ad' }, { tur: 'olcu', baslik: 'Adet', birim: 'adet' }],
+    satirlar: ['E5', 'E6', 'E7', 'E5'].map((ref, i) => ({ hucreler: [{ tur: 'metin', metin: 'Satır ' + i }, cell(i % 3, ref)], kanitlar: [ref] }))
+  } };
+  const draftComponents = new Map([[table.kimlik, table]]);
+  const cards = entry('faaliyetler:gosterge_karti.1', 0, { tur: 'taslak', bilesen: table.kimlik });
+  const context = { draftComponents, savedDocument: { bolumler: [{ bilesenler: [cards] }] } };
+  assert.equal(editing.materializeLayoutEntry(cards, context).veri.kartlar.length, 4);
+  assert.throws(() => editing.materializeLayoutEntry(cards, { draftComponents }), editing.ReportLayoutError);
+  assert.throws(() => editing.materializeLayoutEntry({ ...cards, kimlik: 'faaliyetler:gosterge_karti.2' }, context), editing.ReportLayoutError);
 });

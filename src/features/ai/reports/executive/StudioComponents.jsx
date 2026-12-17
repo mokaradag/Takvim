@@ -203,7 +203,7 @@ function SliceChart({ chart, partialRefs }) {
         {arcs}
         {ring && <circle className="ers-slices-hole" cx="50" cy="50" r="26" fill="var(--ers-paper)" />}
       </svg>
-      {ring && <span className="ers-slices-total" aria-hidden="true"><strong>{formatReportMeasure({ tur: 'deger', deger: total, birim: 'adet' })}</strong><small>toplam</small></span>}
+      {ring && total < 10000000 && <span className={total >= 100000 ? 'ers-slices-total is-long' : 'ers-slices-total'} aria-hidden="true"><strong>{formatReportMeasure({ tur: 'deger', deger: total, birim: 'adet' })}</strong><small>toplam</small></span>}
     </div>
     <ul className="ers-slices-values" aria-hidden="true">
       {category.parcalar.map((part, index) => <li key={part.ad}>
@@ -344,7 +344,7 @@ function ShareNote({ chart, partialRefs }) {
   const shape = REPORT_CHART_SHAPES[chart.cizim];
   const notes = [];
   const count = (value) => value === null ? 'veri yok' : formatReportMeasure({ tur: 'deger', deger: value, birim: 'adet' });
-  if (shape.dilim) notes.push(shares[0].etiket + (chart.cizim === 'pasta' ? ` · Toplam ${count(shares[0].toplam)}.` : '.'));
+  if (shape.dilim) notes.push(shares[0].etiket + (chart.cizim === 'pasta' || shares[0].toplam >= 10000000 ? ` · Toplam ${count(shares[0].toplam)}.` : '.'));
   if (shape.yigin) notes.push(`${shape.yigin === 'yuzde' ? 'Toplamlar' : 'Gösterilen ara toplamlar'}: ${shares.map((category) => `${category.etiket} ${count(category.toplam)}`).join(' · ')}.`);
   if (shape.yigin === 'yuzde') notes.push('Her çubuk kendi toplamına göre %100 ölçeğinde çizilmiştir; etiketler görev sayısıdır.');
   if ((shape.dilim || shape.yigin === 'yuzde') && shares.some((category) => category.sapma)) notes.push('Yüzdeler bir ondalığa yuvarlanmıştır; toplamları %100\'den az farkla sapabilir.');

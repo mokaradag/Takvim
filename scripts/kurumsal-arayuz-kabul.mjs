@@ -311,6 +311,7 @@ KUMELER.kompozisyon = function kompozisyon(liste) {
   // hareket azaltma, özel yapıda bölüm sırası ve 50 görevli haftalık ekip fikstürü. Belgeler depo dışındaki kanıt
   // dizinine yazılır.
   for (const [ad, gorunum, tema, kompozisyonAyari, ek] of [
+    ['kayitli-grafik', [1440, 900], 'light', { eskiGrafik: true }],
     ['amiral-haftalik-1920', [1920, 1080], 'light', { haftalik: true, ozelYapi: true }, { saat: '2026-11-09T05:30:00Z' }],
     ['masaustu-1920-koyu', [1920, 1080], 'dark', { ozelYapi: true }, { vurgu: 'mor' }],
     ['dizustu-1366', [1366, 768], 'light', { kapak: 'acik', ozelYapi: true }, { vurgu: 'petrol' }],

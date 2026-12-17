@@ -879,10 +879,11 @@ yönetici karar verir; belge üreticisi sunar.** Mimari ayrıntı
   Kart grubu veya grafik kendi içinde aynı kanıtı yinelerse elenir. Sunucu görsellerinde (Tablo 1 toplamı dahil)
   veya kabul edilen kart ve grafiklerde gösterilen değerlerle çakışma kart grubunda tek değer, grafikte bütün
   değerler için eleme nedenidir (`TEKRAR`). Yeni değer de taşıyan grafik korunur. Model tabloları bu denetimin
-  dışındadır. Kartlar açık, geciken ve yaklaşan görevleri gösterdiğinde
-  Şekil 1 çizilmez. Sorunlu bileşen raporu geçersiz kılmaz; yönetici "Bileşensiz devam et" kararı verir.
-- **C — Uyarlanabilir sunum.** Otomatik, Kompakt (%55), Standart (%75) ve Tam genişlik (%100) boyutları Stüdyo ve
-  Word'de aynıdır. Dar grafik başlığı, değerleri ve notlarıyla birlikte ortalanır. Boyut ve tür değişikliği model
+  dışındadır. Stil açık, geciken ve yaklaşan görevleri kartlara ayırdığında
+  Şekil 1 çizilmez. Yalnızca değeri bulunan kartlar gösterilir. Sorunlu bileşen raporu geçersiz kılmaz; yönetici "Bileşensiz devam et" kararı verir.
+- **C — Uyarlanabilir sunum.** Otomatik, Kompakt (%55), Standart (%75) ve Tam genişlik (%100) Word metin genişliğine göre uygulanır.
+  Stüdyo aynı oranları kullanır ancak kompakt için 340 px, standart için 440 px alt sınırı uygular.
+  Daha dar kutularda grafik kutunun tamamını kullanır. Dar grafik başlığı, değerleri ve notlarıyla birlikte ortalanır. Boyut ve tür değişikliği model
   çağırmaz, değerleri değiştirmez ve canlı bölgeyle duyurulur. Uygun olmayan tür seçeneği nedeniyle birlikte kapalı
   gösterilir. Word'de her grafik yerel, düzenlenebilir ve kendi gömülü Excel çalışma kitabıyladır.
 - **D — Mühendislik.** Yeni uç, veri tabanı geçişi, bağımlılık, arka plan işi ve özellik bayrağı yoktur. Bütün yeni
