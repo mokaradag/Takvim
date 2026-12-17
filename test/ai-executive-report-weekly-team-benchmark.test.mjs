@@ -351,12 +351,25 @@ test('haftalık kıyas ölçüleri: kanıt paketindeki toplu ölçüler cetvelde
     assert.equal(measure('geciken'), totals.geciken);
     assert.equal(measure('yaklasan_7_gun'), totals.yaklasan_7_gun);
     assert.equal(measure('history.undatedDone'), 0);
+    const summary = entry.evidencePackage.kanitlar.find((item) => item.tur === 'hareket').donem_ozeti;
+    assert.deepEqual([measure('hareket'), summary.toplam_hareket, summary.etkilenen_gorev], [29, 29, 27]);
+    assert.equal(summary.silinen_gorev, 1);
     for (const stream of L.is_akislari) assert.equal(measure('tamamlanan', [stream.proje_kodu]), totals.is_akisi_donemde_tamamlanan[stream.kod], stream.proje_kodu);
     const delay = entry.evidencePackage.turetilmis.find((item) => item.tur === 'gecikme_payi');
     assert.deepEqual({ geciken: delay.deger.geciken, acik: delay.deger.acik }, { geciken: totals.geciken, acik: totals.acik });
     const taskEvidence = view.kanitlar.filter((item) => item.tur === 'gorev');
     assert.equal(taskEvidence.filter((item) => item.isaretler.includes('Kilometre taşı')).length, totals.kilometre_tasi);
     assert.equal(taskEvidence.filter((item) => item.isaretler.includes('Dönemde tamamlandı')).length, totals.donemde_tamamlanan);
+  });
+});
+
+test('haftalık ekipte hareket sayısı ile hareket gören görev sayısı ayrıdır', async () => {
+  await withStudioStack({ sicil: WEEKLY_TEAM_LEADER, seed: weeklyTeamReportSeed({ negatifler: false }), gateway: studioGateway(), now: WEEKLY_TEAM_NOW }, async ({ deps }) => {
+    const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: weeklyTeamReportConfig({ haricBelgeler: [] }) } });
+    const items = entryOf(view, deps).evidencePackage.kanitlar;
+    const summary = items.find((item) => item.tur === 'hareket').donem_ozeti;
+    assert.equal(items.find((item) => item.olcu === 'hareket').deger, 28);
+    assert.deepEqual([summary.toplam_hareket, summary.etkilenen_gorev], [28, 26]);
   });
 });
 

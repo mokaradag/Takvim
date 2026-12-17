@@ -749,7 +749,7 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
 - **Editoryal nitelik.** Yazar istemi `yazar-istemi-7`, rapor stili 1.3.0'dır. Haftalık bantlar Kısa 400–700,
   Standart 900–1.400, Kapsamlı 1.400–2.200 sözcüktür. Aylık rapor ve en az 15 günlük özel dönem ayrı bütçe kullanır:
   Kısa 700–1.100, Standart 1.500–2.500, Kapsamlı 2.500–3.200. Uzun dönem Kapsamlı üst sınırı istenen 4.000 yerine
-  3.200'dür. Gerekçe tek çağrılı yazımın çıktı zarfıdır: istek `min(65.536, üst sınır × 6 + 1.500 + 40.960 düşünme
+  3.200'dür. Gerekçe tek çağrılı yazımın çıktı zarfıdır: istek `min(65.536, kanıt yoğunluğuna göre belirlenen plan üst sınırı × 6 + 1.500 + 40.960 düşünme
   payı + (bileşenler açıksa 6.000, kapalıysa 0))` belirteçtir. Köprünün `PLANNER_CLAUDE_OUTPUT_CAP` sınırı
   varsayılan olarak 4.096, canlı kabul koşusunda 64.000 belirteçtir. Ölçülen düşünme 30–50 bin belirteç olduğundan
   4.000 sözcüklük üst sınır kesilmiş yanıt riskini artırır; sınır gizli ikinci çağrı ya da onarım döngüsüyle

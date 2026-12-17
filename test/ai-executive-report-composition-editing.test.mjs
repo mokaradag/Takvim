@@ -102,7 +102,10 @@ test('tablo↔grafik dönüşümü değeri ve eksik değeri korur; kanıt kaybı
   assert.throws(() => editing.convertComponentData(table, 'grafik', { cizim: 'cubuk' }),
     (error) => error instanceof editing.ReportLayoutError && /en az üç değer/u.test(error.reason));
   table.veri.satirlar.push({ hucreler: [{ tur: 'metin', metin: 'PRJ-C' }, cell(5, 'E3'), cell(1, 'E3')], kanitlar: ['E3'] });
-  composition.validateReportComponent({ ...table, sira: 1, icerik: 'bilesen', kaynaklar: ['E1', 'E2', 'E3'] },
+  assert.throws(() => editing.convertComponentData(table, 'grafik'), /Aynı ölçü/u);
+  table.veri.satirlar[2].hucreler[2] = cell(1, 'E4');
+  table.veri.satirlar[2].kanitlar.push('E4');
+  composition.validateReportComponent({ ...table, sira: 1, icerik: 'bilesen', kaynaklar: ['E1', 'E2', 'E3', 'E4'] },
     { bolum: { kimlik: 'faaliyetler' }, koken: 'sunucu', generated: true, deriveRefs: true });
   const chart = editing.convertComponentData(table, 'grafik', { cizim: 'cubuk' });
   assert.equal(chart.cizim, 'cubuk');
@@ -646,6 +649,9 @@ test('katalog dönem ve kapsamı birlikte doğrular, özel aralık ve proje ekse
   const cards = { kimlik: 'riskler:gosterge_karti.1', tur: 'gosterge_karti', sahip: 'sunucu', kaynaklar: ['E4', 'E1', 'E3'],
     veri: { kartlar: [{ etiket: 'Açık', olcu: open.olcu }, { etiket: 'İlk proje', olcu: current.olcu }, { etiket: 'İkinci proje', olcu: other.olcu }] } };
   const check = composition.conversionEvidenceCheck(pkg);
+  assert.equal(editing.componentConversionOptions(cards, check, current.eksen).find((choice) => choice.tur === 'grafik').uygun, false);
+  cards.veri.kartlar[0] = { etiket: 'Üçüncü proje', olcu: third.olcu };
+  cards.kaynaklar[0] = third.kimlik;
   const options = editing.componentConversionOptions(cards, check, current.eksen);
   for (const tur of ['tablo', 'grafik']) {
     const { veri } = editing.materializeLayoutEntry(entry('riskler:' + tur + '.1', 0, { tur: 'taslak', bilesen: cards.kimlik }),
@@ -839,9 +845,45 @@ test('kayıtlı iki ölçülü grafik yeniden kurulur, yeni kimlik, ölçü ya d
   const document = { bolumler: [{ bilesenler: [moved] }] };
   assert.equal(editing.materializeLayoutEntry(moved, { ...context, document }).veri.cizim, chart.cizim);
   assert.throws(() => editing.materializeLayoutEntry(moved, { ...context, document: { bolumler: [...document.bolumler, ...context.savedDocument.bolumler] } }), editing.ReportLayoutError);
+  const removed = { bolumler: [{ kimlik: 'faaliyetler', bilesenler: [] }] };
+  const restored = { ...old, kaynak: source };
+  assert.equal(editing.materializeLayoutEntry(restored, { ...original, savedDocument: removed,
+    document: { bolumler: [{ bilesenler: [restored] }] } }).veri.cizim, chart.cizim);
+  const second = { ...old, kimlik: 'faaliyetler:grafik.2' };
+  const pair = { ...context, savedDocument: { bolumler: [{ bilesenler: [old, second] }] } };
+  const returned = { ...old, kimlik: 'faaliyetler:grafik.3' };
+  const both = { bolumler: [{ bilesenler: [returned, moved] }] };
+  for (const item of [returned, moved]) assert.equal(editing.materializeLayoutEntry(item, { ...pair, document: both }).veri.cizim, chart.cizim);
+  assert.throws(() => editing.materializeLayoutEntry(moved, { ...context, document: both }), editing.ReportLayoutError);
+  assert.equal(editing.materializeLayoutEntry(old, { ...context, savedDocument: removed, previousDocument: context.savedDocument,
+    document: context.savedDocument }).veri.cizim, chart.cizim);
   const implicit = { ...moved, kaynak: source };
   assert.equal(editing.materializeLayoutEntry(implicit, { ...original, savedDocument: { bolumler: [{ kimlik: 'faaliyetler', bloklar: [{}] }] },
     document: { bolumler: [{ kimlik: 'faaliyetler', bilesenler: [] }, { bilesenler: [implicit] }] } }).veri.cizim, chart.cizim);
   assert.equal(editing.componentConversionOptions(draft).find(({ cizim }) => cizim === chart.cizim).uygun, false);
   assert.equal(editing.buildMeasureComponentData('grafik', [...measures.values()]).seriler[0].noktalar.length, 3);
+});
+
+test('boşaltılan isteğe bağlı bölümün kaydından sonra geri alma eski grafiği bir kez geri getirir', async () => {
+  const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
+  const { REPORT_BENCH_USERS } = await import('./helpers/executiveReportBenchmarkSeed.mjs');
+  await withStudioStack({ gateway: studioGateway() }, async ({ deps }) => {
+    const view = await generate(deps, config());
+    const id = 'oncelikler:grafik.1';
+    const old = { ...entry(id, 0, { tur: 'olcu', olculer: ['E3', 'E4'] }), cizim: 'cubuk', baslik: 'Açık ve geciken görevler' };
+    const previous = withLayout(view, 'oncelikler', [old]);
+    await rejectsCode(save(deps, view, previous));
+    // Eski sürümden gelen, sunucuda kayıtlı iki ölçülü yerleşim.
+    const stored = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
+    stored.belge = stored.revizyonlar[0].belge = previous;
+    stored.duzenKimlikleri.set(id, editing.layoutDerivationKey(old));
+    const cleared = withLayout(view, 'oncelikler', []);
+    cleared.bolumler.find((section) => section.kimlik === 'oncelikler').bloklar = [];
+    const empty = await save(deps, view, cleared);
+    const copy = withLayout(view, 'oncelikler', [{ ...old, kimlik: 'oncelikler:grafik.2' }]);
+    await rejectsCode(save(deps, empty, copy));
+    const undo = await save(deps, empty, previous);
+    const read = await svc.readStudioDraft({ draftId: undo.kimlik, deps });
+    assert.deepEqual(freeOf(read, 'oncelikler').map((item) => [item.kimlik, item.veri.cizim]), [[id, 'cubuk']]);
+  });
 });

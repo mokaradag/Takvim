@@ -53,8 +53,8 @@ export function proposalsFor(sectionId, evidence, { faulty = true } = {}) {
     // (TEKRAR). Kart, kartlarda olmayan bir değeri; grafik ise dönem hareketini kesitle birlikte gösterir.
     return [
       { tur: 'gosterge_karti', veri: { kartlar: [{ etiket: 'Tamamlanma tarihi kayıtsız görev', olcu: ref(snapshot(evidence, 'history.undatedDone')) }] } },
-      { tur: 'grafik', veri: { baslik: 'Dönem hareketi ve açık görevler', cizim: 'cubuk', birim: 'adet', seriler: [{ ad: 'Görev', noktalar: [
-        { etiket: 'Hareket gören', olcu: ref(periodMeasure(evidence, 'hareket')) }, { etiket: 'Tamamlanan', olcu: ref(periodMeasure(evidence, 'tamamlanan')) },
+      { tur: 'grafik', veri: { baslik: 'Dönem hareketi ve açık görevler', cizim: 'cubuk', birim: 'adet', seriler: [{ ad: 'Adet', noktalar: [
+        { etiket: 'Toplam hareket', olcu: ref(periodMeasure(evidence, 'hareket')) }, { etiket: 'Tamamlanan', olcu: ref(periodMeasure(evidence, 'tamamlanan')) },
         { etiket: 'Açık', olcu: ref(open) }
       ] }] } },
       ...(faulty ? [
@@ -258,13 +258,13 @@ export function componentGateway(options = {}) {
       if (proposals) section.bilesenler = proposals;
     }
     if (options.fourSeries) {
-      // Dar görünümlerde dört serili tek kategorili sütunlar: dönem hareketi kesitle birlikte gösterilir; hareket gören
-      // görev sayısı kartlarda olmadığından grafik kartları yinelemez.
+      // Dar görünümlerde dört serili tek kategorili sütunlar: dönem hareketi kesitle birlikte gösterilir; toplam
+      // hareket sayısı kartlarda olmadığından grafik kartları yinelemez.
       const chart = draft.bolumler.find((section) => section.kimlik === 'one_cikan_gelismeler').bilesenler.find(({ tur }) => tur === 'grafik');
       chart.veri.baslik = 'Dönem hareketi ve kesit';
-      chart.veri.seriler = [['Hareket gören', ref(periodMeasure(evidence, 'hareket'))], ['Tamamlanan', ref(periodMeasure(evidence, 'tamamlanan'))],
+      chart.veri.seriler = [['Toplam hareket', ref(periodMeasure(evidence, 'hareket'))], ['Tamamlanan', ref(periodMeasure(evidence, 'tamamlanan'))],
         ['Açık', ref(snapshot(evidence, 'acik'))], ['Yaklaşan', ref(snapshot(evidence, 'yaklasan_7_gun'))]]
-        .map(([ad, olcu]) => ({ ad, noktalar: [{ etiket: 'Görev', olcu }] }));
+        .map(([ad, olcu]) => ({ ad, noktalar: [{ etiket: 'Adet', olcu }] }));
     }
     return { text: JSON.stringify(draft) };
   });

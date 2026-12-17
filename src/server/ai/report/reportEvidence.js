@@ -649,10 +649,10 @@ function finalizeBoundedPackage({
     ...(activitySummaryItem ? [activitySummaryItem] : [])
   ];
   // Son kabul kapısı: parça–bütün gösterimleri için eklenen anlık ölçüler mevcut kanıt kimliklerini kaydırmamak için
-  // paketin sonunda yer alır. `trailingMetrics` çekirdektir ve düşürülmez; proje kırılımları (`breakdownMetrics`) en
+  // paketin sonunda yer alır. Ek ölçü ve ardından proje kırılımları en
   // düşük önceliktedir: başka hiçbir kanıtı dışarıda bırakmadan sığıyorsa bütünüyle eklenir, sığmıyorsa hiç eklenmez.
   // Kırılım kayıt değil sunucu toplamı olduğundan eklenmemesi dışarıda kalan kanıt sayılmaz.
-  if (fixed.length + trailingMetrics.length > maxItems) {
+  if (fixed.length > maxItems) {
     throw new ToolError(TOOL_ERROR_CODES.LIMIT_EXCEEDED, {
       message: 'Yapılandırılan kanıt sayısı sınırı zorunlu çekirdek ölçüleri barındırmaya yetmiyor.'
     });
@@ -680,11 +680,11 @@ function finalizeBoundedPackage({
   // Paket kurulumundan önce görev seçim sınırıyla dışarıda bırakılan görevler çift sayılmadan toplama eklenir.
   const preAssemblyOmittedTasks = Math.max(0, totalEligibleTasks - taskCandidates.length);
 
-  const initialAllowedDroppable = Math.max(0, maxItems - fixed.length - trailingMetrics.length);
+  const initialAllowedDroppable = Math.max(0, maxItems - fixed.length);
   const retainedDroppable = droppable.slice(0, initialAllowedDroppable);
   const droppedByItemCap = Math.max(0, droppable.length - retainedDroppable.length);
 
-  const assemble = (activeDroppable, omittedBudgetCount, withBreakdowns = false) => {
+  const assemble = (activeDroppable, omittedBudgetCount, extra = []) => {
     // Pakette kalan öğeleri tür düzenine yerleştir: ikincil ölçüler → görevler → kronolojik notlar.
     const retainedSecondary = activeDroppable.filter((item) => item.tur === 'olcu');
     const retainedTasks = activeDroppable.filter((item) => item.tur === 'gorev');
@@ -701,7 +701,7 @@ function finalizeBoundedPackage({
       });
 
     const retainedNoteTaskIds = new Set(retainedNotes.map((n) => n._taskId).filter(Boolean));
-    const rawItems = [...fixed, ...retainedSecondary, ...retainedTasks, ...retainedNotes, ...trailingMetrics, ...(withBreakdowns ? breakdownMetrics : [])];
+    const rawItems = [...fixed, ...retainedSecondary, ...retainedTasks, ...retainedNotes, ...extra];
     const taskEvidenceIdByTaskId = new Map();
     const metricIdByKey = new Map();
     const internalNotes = [];
@@ -840,10 +840,10 @@ function finalizeBoundedPackage({
     return { pkg, serializedLength: serialized.length };
   };
 
-  const buildForPrefix = (keepCount, withBreakdowns = false) => assemble(
+  const buildForPrefix = (keepCount, extra = []) => assemble(
     retainedDroppable.slice(0, keepCount),
     droppedByItemCap + (retainedDroppable.length - keepCount),
-    withBreakdowns
+    extra
   );
 
   let kept = retainedDroppable.length;
@@ -874,8 +874,11 @@ function finalizeBoundedPackage({
     kept = low;
   }
 
-  if (breakdownMetrics.length) {
-    const extended = buildForPrefix(kept, true);
+  const extra = [];
+  for (const metrics of [trailingMetrics, breakdownMetrics]) {
+    if (!metrics.length) continue;
+    extra.push(...metrics);
+    const extended = buildForPrefix(kept, extra);
     if (extended.pkg.kanitlar.length <= maxItems && extended.serializedLength <= maxChars) built = extended;
   }
 
@@ -1557,7 +1560,7 @@ export async function buildExecutiveReportEvidence({
       }
     ];
 
-    // Akıllı bileşenler açıkken paketin sonuna eklenen çekirdek anlık ölçü (mevcut kanıt kimlikleri değişmez):
+    // Akıllı bileşenler açıkken yer varsa paketin sonuna eklenen anlık ölçü (mevcut kanıt kimlikleri değişmez):
     // geciken ve yedi gün içinde vadesi gelen görevlerle birlikte açık görevleri birbirini dışlayan üç parçaya ayırır.
     // Bileşensiz raporlarda paket önceki sürümle bayt düzeyinde aynı kalır; ölçü yalnızca grafik önerisini dayandırır.
     const trailingMetrics = !componentMeasures ? [] : [

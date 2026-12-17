@@ -27,13 +27,13 @@ import {
   ReportComponentError,
   validateReportComponent,
   REPORT_HIGHLIGHT_LABELS,
-  reportChartLayout,
+  reportChartEvidenceLabels, reportChartLayout,
   reportCompositionCaptions,
   reportSourceLabel
 } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { layoutHeadingsValid, richTextNarrativeKey, parseRichTextLayoutId, RICH_TEXT_LAYOUT_LIMITS, RichTextError, validateRichTextDocument, validComponentText } from '../../../../domain/ai/report/reportRichText.js';
 import { COMPONENT_DRAG_TYPE, livePlacement, pendingNoteCount } from './richTextEditor.js';
-import { ReportComponent } from './StudioComponents.jsx';
+import { MeasureLookup, ReportComponent } from './StudioComponents.jsx';
 
 /**
  * Bilgin 4I-E4A — Stüdyoda etkileşimli kompozisyon. Bileşenler anlatının içinde, paragraf sınırlarında çizilir; yönetici
@@ -80,6 +80,12 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
   }, [layoutData]);
   const measures = useMemo(() => new Map((layoutData?.olcuKatalogu ?? []).map((entry) => [entry.kimlik, entry])), [layoutData]);
   const permissions = useMemo(() => new Map((layoutData?.izinler ?? []).map((entry) => [entry.bolum, new Map(entry.izinli.map((choice) => [choice.tur, choice.en_cok]))])), [layoutData]);
+  // Geri alma sırasında önceki otomatik kaydın yerleşimleri sunucuyla aynı kurala tabidir.
+  const saved = useRef({});
+  if (saved.current.id !== draft.kimlik) saved.current = { id: draft.kimlik, version: draft.surum, document: draft.belge };
+  if (saved.current.version !== draft.surum) {
+    saved.current = { id: draft.kimlik, version: draft.surum, document: draft.belge, previous: saved.current.document };
+  }
   const given = useRef(null);
   if (given.current?.draft !== draft.kimlik) given.current = { draft: draft.kimlik, ids: new Set() };
   for (const id of layoutData?.kimlikler ?? []) given.current.ids.add(id);
@@ -112,7 +118,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     for (const section of doc.bolumler) {
       for (const entry of layoutOf(section)) {
         try {
-          const candidate = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument: draft.belge, document: doc });
+          const candidate = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, previousDocument: saved.current.previous, savedDocument: draft.belge, document: doc });
           out.set(entry.kimlik, { entry, section: section.kimlik, component: { ...candidate, kaynaklar: payloadRefs(candidate.tur, candidate.veri) } });
         } catch (error) {
           if (!(error instanceof ReportLayoutError)) throw error;
@@ -161,7 +167,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
       const meta = draft.yapi?.bolumler.find((section) => section.kimlik === sectionId);
       const bolum = { kimlik: sectionId, rol: meta?.rol, kaynak_izni: meta?.kaynaklar };
       for (const entry of entries) {
-        const component = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument: draft.belge, document: candidate });
+        const component = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, previousDocument: saved.current.previous, savedDocument: draft.belge, document: candidate });
         validateReportComponent(component, { bolum, koken: component.sahip, chunkSources, deriveRefs: true, generated: true });
       }
     } catch (error) {
@@ -512,7 +518,8 @@ const CHART_SIZES = ['otomatik', 'kompakt', 'standart', 'tam'];
 /** Grafik boyutu: değerleri ve kanıtı değiştirmez, model çağrısı yapmaz; tercih düzen girdisinde saklanır. */
 function SizeOptions({ editing, entry, chart }) {
   const current = entry.boyut ?? 'otomatik';
-  const automatic = chart ? reportChartLayout({ ...chart, boyut: undefined }).boyut : null;
+  const { nameOf } = React.useContext(MeasureLookup);
+  const automatic = chart ? reportChartLayout(reportChartEvidenceLabels({ ...chart, boyut: undefined }, nameOf)).boyut : null;
   return <div className="ers-cp-sizes" role="radiogroup" aria-label="Grafik boyutu">
     {CHART_SIZES.map((size) => {
       const active = size === current;

@@ -1377,8 +1377,9 @@ test('Word onayı, gizlenen şekil ve kapak satırının yer işareti uçların�
         assert.match(document.xml, /w:bookmarkEnd[^>]*w:id="44"/u);
         findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry.birim = null;
       }
-      await assert.rejects(approveAll(context, view), { code: 'STUDIO_ASSETS_UNAVAILABLE' }, kind);
+      if (kind === 'kapak') await assert.rejects(approveAll(context, view), { code: 'STUDIO_ASSETS_UNAVAILABLE' }, kind);
       if (kind === 'şekil') {
+        assert.doesNotMatch((await exportDocument(context, view)).xml, /w:id="44"/u);
         const visible = await generate(context, { ...config, sunum: { gorseller: 'temel', kapak: 'koyu' } });
         assert.ok(visible.sunum.sekil1, 'geçerli karşı örnekte şekil görünür');
         const document = await exportDocument(context, visible);
@@ -1409,7 +1410,7 @@ test('Word alt başlığı korur, İçindekiler alanlarını ve görünür yer i
   const simple = element('fldSimple', { instr: ' TOC \\o "1-3" ' });
   simple.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:fmt', word);
   simple.setAttributeNS(word, 'fmt:dirty', 'false');
-  heading.append(simple);
+  heading.append(simple, element('bookmarkStart', { name: 'Kalici', id: '82' }), element('bookmarkEnd', { id: '82' }));
   const begin = element('fldChar', { fldCharType: 'begin', dirty: 'false' });
   const instruction = (value) => {
     const node = element('instrText');
@@ -1442,7 +1443,11 @@ test('Word alt başlığı korur, İçindekiler alanlarını ve görünür yer i
     assert.ok(fields.every((node) => attr(node, 'w:dirty') === 'true'));
     assert.doesNotMatch(exported.xml, /w:id="81"/u);
     const visible = await generate(context, { ...config, sunum: { ...config.sunum, gorseller: 'temel' } });
-    await assert.rejects(approveAll(context, visible), { code: 'STUDIO_ASSETS_UNAVAILABLE' });
+    const shown = await exportDocument(context, visible);
+    assert.doesNotMatch(shown.xml, /w:id="81"/u);
+    assert.equal(shown.xml.match(/w:id="82"/gu)?.length, 2);
+    assert.match(shown.xml, /Proje bazında dönemde tamamlanan görevler/u);
+    assert.doesNotMatch(shown.xml, /Açık görevlerin termin durumu/u);
   });
 });
 

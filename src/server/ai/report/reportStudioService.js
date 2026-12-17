@@ -2,7 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
-import { buildReportComponentPlan, composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
+import { formatReportShare, buildReportComponentPlan, composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
 import { cardConversionLabels, componentConversionOptions, layoutDerivationKey, reportMeasureCatalog } from '../../../domain/ai/report/reportCompositionEditing.js';
 import { ReportCompositionError } from '../../../domain/ai/report/reportComposition.js';
 import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
@@ -557,7 +557,7 @@ function derivedSummary(item, evidenceById) {
     return [current?.etiket, (current?.zaman ?? 'Bu dönem') + ': ' + (value.mevcut ?? '—'),
       (previous?.zaman ?? 'Önceki dönem') + ': ' + (value.onceki ?? '—')].filter(Boolean).join(' · ') + percentage;
   }
-  if (item.tur === 'gecikme_payi') return `${value.geciken ?? '—'} / ${value.acik ?? '—'} açık görev (%${value.oran_yuzde ?? '—'})`;
+  if (item.tur === 'gecikme_payi') return `${value.geciken ?? '—'} / ${value.acik ?? '—'} açık görev (${formatReportShare({ pay: value.oran_yuzde ?? null, deger: value.geciken, toplam: value.acik })})`;
   if (item.tur === 'tarihsiz_tamamlanma_uyarisi') return `${value.tarihsiz_tamamlanan ?? '—'} görev`;
   if (item.tur === 'kismi_gorunurluk_uyarisi') return `${value.kismi_proje_sayisi ?? '—'} kısmi erişimli proje`;
   if (item.tur === 'kilometre_tasi_ozeti') return `Toplam ${value.toplam ?? '—'}, açık ${value.acik ?? '—'}, geciken ${value.geciken ?? '—'}, dönemde tamamlanan ${value.donemde_tamamlanan ?? '—'}`;
@@ -1430,7 +1430,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       nextDocument ??= validateStudioDocument(body.belge, entry.draft, reportMovableSections(entry.plan));
       // Zorunlu bölüm boşaltma gibi yapısal ihlaller kayıt anında reddedilir (belge üretiminde değil).
       applyStudioDocument({
-        originalDraft: entry.draft, originalDocument: entry.ozgunBelge, savedDocument: body.geriYukle !== undefined ? nextDocument : entry.belge, document: nextDocument, plan: studioPlan(entry, nextDocument), evidencePackage: entry.evidencePackage,
+        originalDraft: entry.draft, originalDocument: entry.ozgunBelge, previousDocument: entry.revizyonlar.at(-2)?.belge, savedDocument: body.geriYukle !== undefined ? nextDocument : entry.belge, document: nextDocument, plan: studioPlan(entry, nextDocument), evidencePackage: entry.evidencePackage,
         sourcePackage: entry.kaynak?.paket ?? null
       });
     } catch (error) {

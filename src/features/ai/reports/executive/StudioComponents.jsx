@@ -37,7 +37,7 @@ const SERIES_COLOURS = Object.freeze(['var(--ers-heading)', 'var(--ers-teal-ink)
 const SLICE_COLOURS = Object.freeze(['var(--ers-heading)', 'var(--ers-teal-ink)', 'var(--ers-chart-3)', 'var(--ers-chart-4)', 'var(--ers-chart-5)', 'var(--ers-chart-6)']);
 const TONE_COLOURS = Object.freeze({ dikkat: 'var(--ers-attention)', yaklasan: 'var(--ers-teal-ink)', diger: 'var(--ers-heading)' });
 const NO_LOOKUP = Object.freeze({ nameOf: () => null, valueOf: () => null });
-const MeasureLookup = React.createContext(NO_LOOKUP);
+export const MeasureLookup = React.createContext(NO_LOOKUP);
 
 /** Kanıt görünümünden ölçü adı ve değeri (yalnızca tipli alanlar): parça tonu ve kart görünümü bunlardan seçilir. */
 export function studioMeasureLookup(evidence) {
@@ -70,8 +70,9 @@ export function captionNumberFor(composition, captions, content, fallback) {
 }
 
 function Measure({ cell }) {
+  const { valueOf } = React.useContext(MeasureLookup);
   const missing = cell?.tur !== 'deger';
-  return <span className={missing ? 'ers-measure is-missing' : 'ers-measure'}>{formatReportMeasure(cell)}</span>;
+  return <span className={missing ? 'ers-measure is-missing' : 'ers-measure'}>{formatReportMeasure(cell, reportShareParts(cell, valueOf))}</span>;
 }
 
 function ComponentFrame({ component, label, data = false, children }) {
@@ -119,9 +120,9 @@ function CardChange({ card, partialRefs }) {
 
 function CardShare({ card, valueOf }) {
   const parts = reportShareParts(card.olcu, valueOf);
-  const share = card.olcu.tur === 'deger' ? Math.min(100, Math.max(0, card.olcu.deger)) : 0;
+  const share = parts ? 100 * parts.pay / parts.payda : null;
   return <span className="ers-kpi-share">
-    <span className="ers-kpi-track" aria-hidden="true"><span style={{ width: `${share}%` }} /></span>
+    {share != null && <span className="ers-kpi-track" aria-hidden="true"><span style={{ width: `${share}%` }} /></span>}
     {parts && <span className="ers-kpi-ratio">{formatReportMeasure({ tur: 'deger', deger: parts.pay, birim: 'adet' })} / {formatReportMeasure({ tur: 'deger', deger: parts.payda, birim: 'adet' })} görev</span>}
   </span>;
 }
@@ -244,7 +245,7 @@ function StackedBars({ chart, partialRefs }) {
             </span>)}
           </span>
         </span>
-        <span className="ers-stack-total">{category.toplam === null ? 'Veri yok' : `${formatReportMeasure({ tur: 'deger', deger: category.toplam, birim: 'adet' })} toplam`}</span>
+        <span className="ers-stack-total">{category.toplam === null ? 'Veri yok' : `${formatReportMeasure({ tur: 'deger', deger: category.toplam, birim: 'adet' })} ${percent ? 'toplam' : 'ara toplam'}`}</span>
       </div>;
     })}
   </div>;
@@ -344,23 +345,23 @@ function ShareNote({ chart, partialRefs }) {
   const notes = [];
   const count = (value) => value === null ? 'veri yok' : formatReportMeasure({ tur: 'deger', deger: value, birim: 'adet' });
   if (shape.dilim) notes.push(shares[0].etiket + (chart.cizim === 'pasta' ? ` · Toplam ${count(shares[0].toplam)}.` : '.'));
-  if (shape.yigin) notes.push(`Toplamlar: ${shares.map((category) => `${category.etiket} ${count(category.toplam)}`).join(' · ')}.`);
+  if (shape.yigin) notes.push(`${shape.yigin === 'yuzde' ? 'Toplamlar' : 'Gösterilen ara toplamlar'}: ${shares.map((category) => `${category.etiket} ${count(category.toplam)}`).join(' · ')}.`);
   if (shape.yigin === 'yuzde') notes.push('Her çubuk kendi toplamına göre %100 ölçeğinde çizilmiştir; etiketler görev sayısıdır.');
   if ((shape.dilim || shape.yigin === 'yuzde') && shares.some((category) => category.sapma)) notes.push('Yüzdeler bir ondalığa yuvarlanmıştır; toplamları %100\'den az farkla sapabilir.');
   return notes.length ? <p className="ers-caption ers-rc-note">{notes.join(' ')}</p> : null;
 }
 
-function ColumnScroll({ chart, children }) {
+function ChartScroll({ chart, vertical, children }) {
   const region = React.useRef(null);
   const [overflow, setOverflow] = React.useState(false);
   React.useEffect(() => {
     const node = region.current;
-    const observer = new ResizeObserver(() => setOverflow(node.scrollWidth > node.clientWidth));
+    const observer = new ResizeObserver(() => setOverflow(node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight));
     observer.observe(node);
     observer.observe(node.firstElementChild);
     return () => observer.disconnect();
   }, []);
-  return <div ref={region} className="ers-column-scroll" role={overflow ? 'region' : undefined}
+  return <div ref={region} className={vertical ? 'ers-column-scroll' : 'ers-chart-scroll'} role={overflow ? 'region' : undefined}
     tabIndex={overflow ? 0 : undefined} aria-label={overflow ? chart.baslik : undefined}>{children}</div>;
 }
 
@@ -372,15 +373,15 @@ function ComponentChart({ component, number, note, partialRefs }) {
   // Word ile aynı yerleşim kararı: seyrek grafik kompakt ve ortalanmış, yoğun grafik tam genişlik.
   const layout = reportChartLayout(chart);
   const Body = shape.dilim ? SliceChart : shape.yigin ? StackedBars : chart.cizim === 'yatay_cubuk' ? HorizontalBars : chart.cizim === 'cizgi' ? LineChart : VerticalBars;
+  const vertical = chart.cizim === 'cubuk' || (shape.yigin && shape.yon === 'dikey');
   const image = <div className="ers-rc-chart" role="img" aria-label={`Şekil ${number}. ${REPORT_CHART_KIND_LABELS[chart.cizim] ?? ''}. ${reportChartDescription(chart, partialRefs)}`}>
     <Body chart={chart} max={max} partialRefs={partialRefs} />
   </div>;
-  const scroll = chart.cizim === 'cubuk' || (shape.yigin && shape.yon === 'dikey');
   // Dar grafiğin dış kutusu başlığı, değerleri ve notlarıyla birlikte ortalanır (Word'de aynı genişlikte girinti).
   return <ComponentFrame component={component} label={REPORT_COMPONENT_TYPE_LABELS.grafik} data>
     <div className={`ers-rc-figure is-${layout.boyut}`} data-ers-boyut={layout.boyut} data-ers-cizim={chart.cizim}>
       {!shape.dilim && <ChartLegend chart={chart} />}
-      {scroll ? <ColumnScroll chart={chart}>{image}</ColumnScroll> : image}
+      <ChartScroll chart={chart} vertical={vertical}>{image}</ChartScroll>
       <ChartValues chart={chart} partialRefs={partialRefs} />
       <p className="ers-caption ers-rc-caption">Şekil {number}: {chart.baslik}</p>
       <ShareNote chart={chart} partialRefs={partialRefs} />

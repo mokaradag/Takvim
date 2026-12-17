@@ -335,7 +335,7 @@ function classifyEvidence(pkg) {
     if (!isPlainObject(item) || typeof item.id !== 'string') continue;
     itemTypeById.set(item.id, item.tur);
     // İsteğe bağlı grafik kırılımları görev ve notların bölüm odağındaki yerini alamaz.
-    if (isSnapshotProjectRow(item, pkg)) continue;
+    if (item.olcu === 'acik_diger' || isSnapshotProjectRow(item, pkg)) continue;
     if (Object.hasOwn(groups, item.tur)) groups[item.tur].push(item.id);
     // Proje kırılımı toplamın parçasıdır; risk ve termin gruplarında yalnızca kapsam toplamı sayılır.
     if (item.tur === 'olcu' && Number.isFinite(item.deger) && item.deger > 0) {
@@ -929,15 +929,20 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
   const step = compactBudget ? 1 : 10;
   const styleFloor = floorFor(included.length);
   const sectionFloor = structure ? Math.min(styleFloor, Math.floor(totalMax / included.length)) : styleFloor;
-  const weightSum = included.reduce((sum, section) => sum + section.agirlik, 0);
+  const brief = (section) => isLongReportPeriod(pkg.istek) && section.zorunlu
+    && (['one_cikan_gelismeler', 'faaliyetler'].includes(section.kimlik) || section.yapi?.ozel)
+    && !allocation[section.havuz].length && !(structure && reportSectionAllowedSources(structure, section.kimlik, kaynakKimlikleri).length);
+  const weightSum = included.reduce((sum, section) => sum + (brief(section) ? 0 : section.agirlik), 0);
+  const briefCount = included.filter(brief).length;
   const [paraMin, paraMax] = writerStyle.paragrafSozcukAraligi;
 
   // Bölüm sözcük aralıkları ile toplam bütçenin çelişmemesi için yuvarlama ve taban farkları uzlaştırılır:
   // sum(min) <= totalMax <= styleMax ve sum(max) >= totalMin değişmezleri her geçerli stilde korunur.
   const rawRanges = included.map((section) => {
+    if (brief(section)) return { section, weight: 0, min: 1, max: Math.min(paraMax, 40, sectionFloor) };
     const share = section.agirlik / weightSum;
-    const min = Math.max(sectionFloor, roundTo(totalMin * share, step));
-    const max = Math.max(min, roundTo(totalMax * share, step));
+    const min = Math.max(sectionFloor, roundTo((totalMin - briefCount) * share, step));
+    const max = Math.max(min, roundTo((totalMax - briefCount * Math.min(paraMax, 40, sectionFloor)) * share, step));
     return { section, weight: section.agirlik, min, max };
   });
   let sumMin = rawRanges.reduce((sum, item) => sum + item.min, 0);
@@ -1029,7 +1034,7 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
       baslik: scopeType === 'kisi' && section.baslikKisi ? section.baslikKisi : section.baslik,
       zorunlu: section.zorunlu,
       sozcuk_araligi: Object.freeze([min, max]),
-      paragraf_araligi: Object.freeze([paraLow, paraHigh]),
+      paragraf_araligi: Object.freeze(brief(section) ? [1, 1] : [paraLow, paraHigh]),
       yonerge: sparse ? `${baseGuidance} ${SPARSE_GUIDANCE}` : baseGuidance,
       odak_kanitlar: Object.freeze(focusEvidence),
       zorunlu_aciklamalar: Object.freeze(disclosures.filter((entry) => entry.bolum === section.kimlik)

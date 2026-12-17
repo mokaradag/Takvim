@@ -635,6 +635,8 @@
 .ers-rc-hbars .ers-chart-bar.is-positive { min-width: 3px; }
 .ers-chart-gap { display: block; height: 100%; border: 1px dashed var(--ers-line); border-radius: 4px; }
 .ers-column-scroll { overflow-x: auto; }
+.ers-chart-scroll { max-height: 560px; overflow: auto; }
+.ers-chart-scroll:focus-visible { outline-offset: -2px; }
 .ers-column-scroll .ers-rc-chart { width: max-content; min-width: 100%; }
 .ers-vchart { display: grid; gap: 6px; }
 .ers-vchart:not(.is-line) { min-width: calc(var(--ers-vchart-cols) * (var(--ers-vchart-series) * 10ch + 8px)); }
@@ -764,6 +766,10 @@
   /* Halka boşluğu belge zemininin sistem rengidir; toplam yazısı arka plan levhası olmadan okunur. */
   .ers-slices-hole { fill: Canvas; }
   .ers-stack-value { forced-color-adjust: none; color: #fff; }
+  .ers-root .ers-cp-size:focus-visible { outline: 2px solid CanvasText; outline-offset: 3px; }
+  .ers-kpi-track { forced-color-adjust: none; background: Canvas; outline: 1px solid CanvasText; }
+  .ers-kpi-track span, .ers-rc-hbars .ers-chart-bar.is-positive { forced-color-adjust: none; background: CanvasText !important; }
+  .ers-rc-hbars .ers-chart-track { forced-color-adjust: none; background: Canvas; }
   .ers-cp-size.is-active { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
 }
 

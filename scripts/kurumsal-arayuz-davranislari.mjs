@@ -2002,12 +2002,10 @@ async function olusturVeBekle(page, sema, taslagiAl) {
   const dugme = olusturDugmesi(page);
   assert.equal(await dugme.isDisabled(), false, 'Geçerli yapıyla rapor oluşturulabilmeli.');
   const onceki = await uretimYakalayicisiKur(page);
-  // Bellek içi üretim tıklama tamamlanmadan başlayabilir. Tıklama ve yanıt aynı süreyi paylaşır.
+  // Yakalayıcı tıklamadan önce kurulur. Yanıt bütçesi düğme etkinleştirildikten sonra başlar.
   const timeout = 30000;
-  await Promise.all([
-    page.waitForFunction((sayi) => window.__rotaUretimYanitlari.length > sayi, onceki, { timeout }),
-    dugme.click({ timeout })
-  ]);
+  await dugme.click({ timeout });
+  await page.waitForFunction((sayi) => window.__rotaUretimYanitlari.length > sayi, onceki, { timeout });
   const { durum, govde } = await page.evaluate((sira) => window.__rotaUretimYanitlari[sira], onceki);
   assert.equal(durum, 200, 'Üretim isteği kabul edilmeli.');
   assert.equal(typeof govde, 'string', 'Üretim yanıtı okunabilmeli.');
@@ -3648,7 +3646,11 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     const onceki = tamamlanan.locator('.ers-kpi-desc');
     assert.ok(await onceki.isVisible(), 'Tamamlanan kartının açıklaması görünmeli.');
     assert.match(await onceki.innerText(), /Önceki dönem: 14 · artış \+8 \(\+%57,1\)/u);
-    assert.ok(await kagit.locator('.ers-kpi').filter({ hasText: 'Geciken Görev' }).locator('.ers-kpi-track span').isVisible());
+    const payCubugu = kagit.locator('.ers-kpi').filter({ hasText: 'Geciken Görev' }).locator('.ers-kpi-track span');
+    assert.ok(await payCubugu.isVisible());
+    const paylar = await payCubugu.evaluate((el) => [el.getBoundingClientRect().width, el.parentElement.getBoundingClientRect().width]);
+    const hedefPay = ayar.projeSayisi ? 3 / (25 + 1989 + ayar.projeSayisi - 4) : 0.2;
+    assert.ok(paylar[0] > 0 && Math.abs(paylar[0] - paylar[1] * hedefPay) < 0.1, 'Gecikme çubuğu doğrulanmış payı göstermeli.');
     if (cikti && sorunMetinleri.length) {
       const ilk = kayitlar.first();
       await ilk.scrollIntoViewIfNeeded();
@@ -3669,7 +3671,7 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
         oran: el.offsetWidth / (el.parentElement.clientWidth - parseFloat(stil.paddingLeft) - parseFloat(stil.paddingRight)),
         icGenislik: el.parentElement.clientWidth - parseFloat(stil.paddingLeft) - parseFloat(stil.paddingRight),
         // Boyut sınırı çizimin kendisi içindir; kutu başlık ve notları da taşır.
-        yukseklik: el.querySelector('.ers-rc-chart').getBoundingClientRect().height, merkezFarki: Math.abs((kutu.left + kutu.right) / 2 - (ust.left + ust.right) / 2),
+        yukseklik: el.querySelector('.ers-chart-scroll, .ers-rc-chart').getBoundingClientRect().height, merkezFarki: Math.abs((kutu.left + kutu.right) / 2 - (ust.left + ust.right) / 2),
         tasma: Math.max(0, kutu.right - kagitKutusu.right, kagitKutusu.left - kutu.left)
       };
     }));
@@ -3693,9 +3695,15 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
       const horizontal = chart.classList.contains('is-horizontal');
       const tracks = [...chart.querySelectorAll('.ers-stack-track')].map((track) => track.getBoundingClientRect());
       const parts = [...chart.querySelectorAll('.ers-stack-part')];
+      const totals = [...chart.querySelectorAll('.ers-stack-total')].map((el) => Number(el.textContent.split(' ')[0].replaceAll('.', '')));
+      const lengths = [...chart.querySelectorAll('.ers-stack-bar')].map((bar, i) => {
+        const size = horizontal ? 'width' : 'height';
+        const ratio = chart.classList.contains('is-percent') ? 1 : totals[i] / Math.max(...totals);
+        return Math.abs(bar.getBoundingClientRect()[size] - tracks[i][size] * ratio) <= 1.5;
+      });
       const paper = getComputedStyle(chart.closest('.ers-paper')).backgroundColor;
       return {
-        aligned: tracks.every((track) => horizontal ? track.width === tracks[0].width : track.bottom === tracks[0].bottom),
+        scaled: lengths.every(Boolean), aligned: tracks.every((track) => horizontal ? track.width === tracks[0].width : track.bottom === tracks[0].bottom),
         visible: parts.length > 0 && parts.every((part) => {
           const rect = part.getBoundingClientRect();
           const style = getComputedStyle(part);
@@ -3708,13 +3716,18 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
       };
     }));
     if (senaryo.forcedColors) assert.ok(yiginlar.length > 0 && await page.evaluate(() => matchMedia('(forced-colors: active)').matches));
-    for (const yigin of yiginlar) assert.deepEqual(yigin, { aligned: true, visible: true, fits: true }, 'Yığınlar hizalı, parçalar görünür ve etiketler eksiksiz olmalı.');
+    for (const yigin of yiginlar) assert.deepEqual(yigin, { scaled: true, aligned: true, visible: true, fits: true }, 'Yığınlar hizalı, parçalar görünür ve etiketler eksiksiz olmalı.');
     if (kume === 'katalog-b') {
       await page.emulateMedia({ forcedColors: 'active' });
       try {
         const cubuklar = kagit.locator('.ers-rc-hbars .ers-chart-bar.is-positive');
         assert.ok(await cubuklar.count() > 0);
-        assert.ok(await cubuklar.evaluateAll((items) => items.every((el) => parseFloat(getComputedStyle(el).borderTopWidth) > 0)));
+        assert.ok(await cubuklar.evaluateAll((items) => items.every((el) => {
+          const box = el.getBoundingClientRect();
+          const fill = getComputedStyle(el).backgroundColor;
+          return el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && box.width > 0 && box.height > 0
+            && fill !== 'rgba(0, 0, 0, 0)' && fill !== getComputedStyle(el.parentElement).backgroundColor;
+        })));
       } finally { await page.emulateMedia({ forcedColors: 'none' }); }
     }
     if (senaryo.forcedColors) {
@@ -3877,6 +3890,17 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
       const iliski = paket.get(`word/charts/_rels/chart-bilesen${sira + 1}.xml.rels`).toString('utf8');
       assert.doesNotMatch(iliski, /TargetMode="External"/u, `${ad}: dış bağlantı olmamalı.`);
       assert.ok(paket.has(`word/embeddings/bilesen-verisi${sira + 1}.xlsx`), `${ad}: gömülü çalışma kitabı olmalı.`);
+      const kitap = readZipEntries(paket.get(baglar[sira].workbookName));
+      const sayfa = docxXml.parseDocxXml(kitap.get('xl/worksheets/sheet1.xml').toString('utf8'), 'sheet1.xml');
+      const hucreler = new Map([...sayfa.getElementsByTagNameNS('*', 'c')].map((cell) => [cell.getAttribute('r'), cell.textContent]));
+      for (const [i, seri] of docxXml.all(doc, 'c:ser').entries()) {
+        const sutun = String.fromCharCode(66 + i);
+        for (const [tur, harf] of [['c:cat', 'A'], ['c:val', sutun]]) {
+          for (const nokta of docxXml.all(docxXml.all(seri, tur)[0], 'c:pt')) {
+            assert.equal(hucreler.get(harf + (Number(nokta.getAttribute('idx')) + 2)), docxXml.all(nokta, 'c:v')[0].textContent, 'Çalışma kitabı grafikle aynı kategori ve değeri taşımalı.');
+          }
+        }
+      }
       return { tur: wordGrafikTuru(doc, docxXml), genislik: Number(parca.match(/<wp:extent cx="(\d+)"/u)[1]) };
     });
     assert.deepEqual(wordSekilleri.map(({ tur }) => tur), modelSekilleri.map(({ cizim }) => cizim), 'Word belgesinde aynı türler yerel grafik olarak bulunmalı.');
@@ -4069,7 +4093,11 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     assert.notEqual(donusenKimlik, grafikKimligi);
     const degerler = await kart(donusenKimlik).locator('.ers-chart-group').evaluateAll((groups) =>
       groups.map((group) => Array.from(group.querySelectorAll('.ers-chart-label, .ers-chart-value'), (el) => el.textContent)));
-    assert.deepEqual(degerler, satirlarOnce, 'Grafik tablo satırlarının etiket ve değerlerini korumalı.');
+    const projeSatirlari = satirlarOnce.map(([ad, ...sayilar]) => {
+      assert.ok(ad.startsWith('Proje '));
+      return [ad.slice('Proje '.length), ...sayilar];
+    });
+    assert.deepEqual(degerler, projeSatirlari, 'Grafik tablo satırlarının proje kodu ve değerlerini korumalı.');
     // Ters dönüşüm de yeni kimlik alır.
     await panel.getByRole('button', { name: 'Tablo', exact: true }).click();
     await page.waitForFunction((eski) => !document.querySelector(`[data-ers-yer="${eski}"]`), donusenKimlik);
@@ -4429,7 +4457,7 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     const grafikYolu = 'word/' + [...iliskiler.documentElement.children].find((el) => el.getAttribute('Id') === bag).getAttribute('Target');
     const cizim = parseDocxXml(paket.get(grafikYolu).toString(), grafikYolu);
     const noktalar = (tur) => all(all(cizim, tur)[0], 'c:v').map((v) => v.textContent);
-    assert.deepEqual(noktalar('c:cat'), secilenler.map((item) => item.etiket));
+    assert.deepEqual(noktalar('c:cat'), secilenler.map((item) => item.olcu.kapsam.kimlik));
     assert.deepEqual(noktalar('c:val').map(Number), secilenler.map((item) => item.olcu.deger));
     const notKimligi = kayit.bilesenler.find((item) => item.kaynak.metin?.includes('Saha kurulumu için ek ekip kararı')).kimlik;
     const kartSirasi = sonAkis.filter((item) => item === 'B:' + donusenKimlik || item === 'B:' + notKimligi);

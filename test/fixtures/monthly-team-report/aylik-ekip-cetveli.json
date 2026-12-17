@@ -1629,9 +1629,9 @@
   "kilometre_taslari": [
     {
       "kod": "M1",
-      "ozet": "Felaket kurtarma tatbikatı 4 Aralık’ta.",
+      "ozet": "Uygulama sunucularının taşınması 11 Aralık’ta.",
       "gorevler": [
-        "T12"
+        "T11"
       ]
     },
     {
@@ -1742,7 +1742,7 @@
       "tur": "kilometre_tasi",
       "ref": "M1",
       "gorevler": [
-        "T12"
+        "T11"
       ],
       "belgeler": []
     },

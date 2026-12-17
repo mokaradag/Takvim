@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MONTHLY_TEAM_LEADER, monthlyTeamReportSeed, MONTHLY_TEAM_NOW } from './helpers/monthlyTeamReportScenario.mjs';
-import { REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
+import { executiveReportBenchmarkSeed, REPORT_BENCH_USERS } from './helpers/executiveReportBenchmarkSeed.mjs';
 import { checkOoxmlElementOrder, parseDocxXml, readDocxStringProperties } from './helpers/docxXml.mjs';
 import { readZipEntries } from './helpers/docxPackage.mjs';
 import { studioGateway, withStudioStack, writerResponseFor } from './helpers/executiveStudioHarness.mjs';
@@ -727,6 +727,17 @@ test('Word yalnızca taslağın bileşenlerini ve planın görsel sunumunu kabul
     assert.match(xml, /PRJ-UFUK/u);
     assert.doesNotMatch(xml, /Sayılar, tablolar ve grafikler sunucu/u);
     const parts = readZipEntries(template);
+    const alias = new Map(parts);
+    const source = parts.get('word/document.xml').toString('utf8')
+      .replace('<w:document ', '<w:document xmlns:b="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ')
+      .replace('<w:pPr><w:pStyle w:val="Caption"/></w:pPr><w:r><w:t xml:space="preserve">Şekil ',
+        '<b:pPr><w:pStyle w:val="Caption"/><b:keepNext w:val="0"/><b:ind w:left="17"/></b:pPr><w:r><w:t xml:space="preserve">Şekil ');
+    assert.ok(source.includes('<b:pPr>'));
+    alias.set('word/document.xml', Buffer.from(source));
+    const aliased = writeOoxmlPackage([...alias]);
+    validateExecutiveReportTemplate(aliased, style);
+    const aliasedXml = readZipEntries(render({ template: aliased }).buffer).get('word/document.xml').toString('utf8');
+    assert.match(aliasedXml, /<b:pPr><w:pStyle w:val="Caption"\/><w:keepNext\/><w:ind w:left="(\d+)" w:right="\1"\/><\/b:pPr>/u);
     const custom = structuredClone(style);
     custom.sablon.belge_ozellikleri.bilginbilesensayisi = 'Örnek';
     const props = parts.get('docProps/custom.xml').toString('utf8');
@@ -1045,7 +1056,7 @@ test('Word kartları en çok üçlü sıralar, kısa metinli geniş tabloda öl�
       assert.equal(cards.split(spacing).length - 1, count);
       const rows = [...cards.matchAll(/<w:tr>[\s\S]*?<\/w:tr>/gu)].map(([xml]) => xml);
       assert.equal(rows.length, Math.ceil(count / 3));
-      assert.equal((cards.match(/İnceleme bekleyen faaliyetlerin/gu) ?? []).length, count);
+      assert.equal((cards.match(/İnceleme bekleyen faaliyetlerin|Geciken görev/gu) ?? []).length, count);
       assert.ok(rows.every((row) => (row.match(/<w:tc>/gu) ?? []).length <= 5 && row.includes('<w:cantSplit')));
       rows.forEach((row, i) => {
         const paragraphs = [...row.matchAll(/<w:p>[\s\S]*?<\/w:p>/gu)];
@@ -1142,7 +1153,7 @@ test('üretim ve son kompozisyon aynı proje, hesap ve dönem bağlarını doğr
         ? composition.resolveReportMeasure(cell, index, pkg).olcu : cell));
       // Bağı geçerli ama az veri taşıyan grafik üretimde yalnızca uygunluk nedeniyle düşer; saklı kompozisyonun son
       // doğrulayıcısı ise yoğunluğu değil bağları denetler (eski kayıtlar okunur kalır).
-      const sparse = tur === 'grafik' && composition.reportChartSparseReason(veri);
+      const sparse = tur === 'grafik' && veri.seriler.flatMap((series) => series.noktalar).filter((point) => point.olcu.tur === 'deger').length < 3;
       const result = composition.assembleSectionComponents([proposal], { bolum, izinli: [{ tur, en_cok: 1 }], evidencePackage: pkg, knownRefs });
       assert.deepEqual(result.sorunlar.map(({ kod }) => kod), valid ? (sparse ? ['UYGUNLUK'] : []) : ['OLCU'], JSON.stringify(proposal));
       const block = validateReportComponent({ tur, veri, kimlik: 'faaliyetler:' + tur + '.1', sira: 1, kaynaklar: [],
@@ -1262,10 +1273,13 @@ test('öznitelikli kart paragraflarında dağılım çubuğu hücrenin iç geni�
     ];
     return { text: JSON.stringify(draft) };
   });
-  await withStudioStack({ gateway }, async (stack) => {
+  // Bütün açık işler gecikmişse sabit şekil çizilmez ve dağılım kartı yeni bilgi taşır.
+  const seed = executiveReportBenchmarkSeed();
+  for (const task of seed.tasks) if (task.Status !== 'done') task.TargetFinish = '2026-10-01';
+  await withStudioStack({ gateway, seed }, async (stack) => {
     const assets = await loadStudioAssets();
     const style = structuredClone(assets.style);
-    style.gorseller.gosterge_kartlari = ['tamamlanan', 'acik'];
+    style.gorseller.gosterge_kartlari = ['tamamlanan', 'yaklasan_7_gun'];
     const parts = readZipEntries(assets.template);
     const xml = parts.get('word/document.xml').toString('utf8').replaceAll('<w:p>', '<w:p w:rsidR="00000000">')
       .replaceAll('<w:tblW w:w="9026" w:type="dxa"/>', '<w:tblW w:type="dxa" w:w="9026"/>');
@@ -1280,6 +1294,20 @@ test('öznitelikli kart paragraflarında dağılım çubuğu hücrenin iç geni�
     assert.deepEqual(componentIssues(view), []);
     const doc = await exportDocx(deps, await approve(deps, await review(deps, view)));
     for (const width of [3000, 6120]) assert.ok(doc.xml.includes(`<w:tblW w:w="${width}" w:type="dxa"/><w:jc w:val="center"/>`));
+    // Genişliği olmayan kartta sol boşluk tablodan, sağ boşluk hücreden gelir.
+    const start = xml.lastIndexOf('<w:tbl>', xml.indexOf('{{G1_DEGER}}'));
+    const inherited = xml.slice(0, start) + xml.slice(start).replace('<w:tblW w:type="dxa" w:w="9026"/>', '')
+      .replace('<w:tblLook ', '<w:tblCellMar><w:left w:w="230" w:type="dxa"/><w:right w:w="190" w:type="dxa"/></w:tblCellMar><w:tblLook ')
+      .replace('<w:tcW w:w="2166" w:type="dxa"/>', '')
+      .replace('<w:left w:w="100" w:type="dxa"/>', '<w:left w:w="2000" w:type="auto"/>');
+    parts.set('word/document.xml', Buffer.from(inherited));
+    const variant = writeOoxmlPackage([...parts]);
+    validateExecutiveReportTemplate(variant, style);
+    const alternate = await exportDocx({ ...deps, loadAssets: async () => ({ ...assets, style, template: variant }) },
+      await approve(deps, await review(deps, await generate(deps, body))));
+    assert.ok(alternate.xml.includes('<w:tblW w:w="3000" w:type="dxa"/><w:jc w:val="center"/>'));
+    assert.ok(alternate.xml.includes('<w:tcPr><w:tcW w:w="3000" w:type="dxa"/>'));
+    assert.ok(alternate.xml.includes('<w:tblW w:w="2670" w:type="dxa"/>'), '3000 − 230 − 80 − 20');
     const missing = structuredClone(style);
     delete missing.palet.tonlar.lacivert['60'];
     assert.throws(() => validateExecutiveReportTemplate(template, missing));

@@ -11,7 +11,7 @@
  */
 import {
   chartSeriesCompatible, countMeasure, reportMeasureNote, sameScope, REPORT_CHART_KIND_LABELS, REPORT_CHART_SHAPES, REPORT_COMPONENT_FREE_CONTENT, REPORT_COMPONENT_LIMITS,
-  MEASURE_CATALOG_LABELS, reportChartIsPartWhole, reportCatalogSliceIssue, reportChartSparseReason, reportMeasureIndex, resolveReportMeasure
+  MEASURE_CATALOG_LABELS, reportChartIsPartWhole, reportCatalogSliceIssue, reportChartSparseReason, reportComponentValueKeys, reportMeasureIndex, resolveReportMeasure
 } from './reportComponentComposition.js';
 
 import { isSnapshotProjectRow } from './reportRequest.js';
@@ -272,6 +272,10 @@ export function convertComponentData(component, targetType, { cizim = null, basl
     throw new ReportLayoutError('Dönem karşılaştırmalı kart tabloya ya da grafiğe dönüştürülmez; önceki dönem değeri kaybolur.');
   }
   const out = source === targetType ? structuredClone(data) : DATA_CONVERSIONS.get(source).get(targetType)(data, drawing, title, axis, labels);
+  if (source === 'tablo' && targetType !== source) {
+    const keys = reportComponentValueKeys({ tur: targetType, veri: out });
+    if (new Set(keys).size !== keys.length) throw new ReportLayoutError('Aynı ölçü birden fazla kez gösterilemez.');
+  }
   if (targetType === 'grafik') {
     out.cizim = drawing;
     delete out.boyut;
@@ -392,9 +396,11 @@ export function reportMeasureCatalog(evidencePackage) {
   const index = reportMeasureIndex(evidencePackage);
   const out = [];
   const scopes = [];
-  for (const item of index.values()) {
+  const extra = (item) => item.olcu === 'acik_diger' || isSnapshotProjectRow(item, evidencePackage);
+  const items = [...index.values()].filter((item) => item.tur === 'olcu' || item.tur === 'gecikme_payi');
+  if (items.length > MEASURE_CATALOG_LIMIT) items.sort((a, b) => Number(extra(a)) - Number(extra(b)));
+  for (const item of items) {
     if (out.length >= MEASURE_CATALOG_LIMIT) break;
-    if (item.tur !== 'olcu' && item.tur !== 'gecikme_payi') continue;
     const { olcu } = resolveReportMeasure({ tur: 'gonderge', gonderge: item.id }, index, evidencePackage);
     if (!olcu) continue;
     const count = item.tur === 'gecikme_payi' ? index.get(item.girdiler[0]) : item;
@@ -416,24 +422,29 @@ export function reportMeasureCatalog(evidencePackage) {
 }
 
 // Taşıma aynı kaynağı tüketir. Yeni belgede kalan bir grafiğin muafiyeti kopyalanamaz.
-function savedChartDrawing(entry, draftComponents, savedDocument, document) {
+function savedChartDrawing(entry, draftComponents, savedDocument, document, previousDocument) {
   const original = draftComponents?.get(entry.kaynak.bilesen);
   const source = parseRichTextLayoutId(original?.kimlik);
   const key = layoutDerivationKey(entry);
-  const target = parseRichTextLayoutId(entry.kimlik);
-  const before = savedDocument?.bolumler.flatMap((section) => section.bilesenler
+  const entries = (doc) => doc?.bolumler.flatMap((section) => section.bilesenler
     ?? (section.kimlik === source?.bolum && original && section.bloklar?.length ? defaultLayoutEntries([original], 0) : [])) ?? [];
+  const before = entries(savedDocument);
   const same = (item) => layoutDerivationKey(item) === key;
-  const existing = before.find((item) => item.kimlik === entry.kimlik && same(item));
   const drawing = (item) => item.cizim ?? original?.veri.cizim ?? 'yatay_cubuk';
+  const existing = before.find((item) => item.kimlik === entry.kimlik && same(item));
   if (existing) return drawing(existing);
-  if (!savedDocument && original?.kimlik === entry.kimlik) return original.veri.cizim;
-  if (!document) return null;
-  const after = document.bolumler.flatMap((section) => section.bilesenler ?? []);
-  const added = after.filter((item) => same(item) && drawing(item) === drawing(entry) && !before.some((old) => old.kimlik === item.kimlik));
-  const removed = before.filter((item) => same(item) && drawing(item) === drawing(entry)
-    && parseRichTextLayoutId(item.kimlik).bolum !== target.bolum && !after.some((next) => next.kimlik === item.kimlik));
-  return added.length === 1 && added[0].kimlik === entry.kimlik && removed.length ? drawing(entry) : null;
+  const after = entries(document);
+  const matching = (item) => same(item) && drawing(item) === drawing(entry);
+  const added = after.filter(matching);
+  const saved = before.filter(matching);
+  // Aynı kaynaktan kaç yerleşim taşınmışsa en çok o kadarı korunur. Dönüşte bölüm aynı olabilir.
+  if (added.some((item) => item.kimlik === entry.kimlik) && added.length <= saved.length) return drawing(entry);
+  if (added.length > 1 || saved.length) return null;
+  if (original?.kimlik === entry.kimlik) return original.veri.cizim;
+  // Boşaltılan bölüm geri alındığında yalnız önceki kayıtlı kimlik, kaynak ve çizim geçerlidir.
+  const section = parseRichTextLayoutId(entry.kimlik).bolum;
+  const cleared = savedDocument?.bolumler.some((item) => item.kimlik === section && !item.bloklar?.length);
+  return cleared && entries(previousDocument).some((item) => item.kimlik === entry.kimlik && matching(item)) ? drawing(entry) : null;
 }
 
 // ------------------------------------------------------------------ Düzenden bileşene
@@ -443,7 +454,7 @@ function savedChartDrawing(entry, draftComponents, savedDocument, document) {
  * (kimlik → bileşen), `measures` gönderge → çözülmüş ölçü hücresi ve etiket. Sonuç `validateReportComponent` ile
  * doğrulanmak üzere `kaynaklar: []` taşır (zarf göndergeleri yükten türetilir).
  */
-export function materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument, document }) {
+export function materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument, document, previousDocument }) {
   const id = parseRichTextLayoutId(entry.kimlik);
   if (!id) throw new ReportLayoutError('Bileşen kimliği geçersiz.');
   const base = { kimlik: entry.kimlik, tur: id.tur, sira: 1, icerik: REPORT_COMPONENT_FREE_CONTENT, kaynaklar: [] };
@@ -451,7 +462,7 @@ export function materializeLayoutEntry(entry, { draftComponents, measures, conve
   if (kaynak.tur === 'yonetici') {
     return { ...base, sahip: 'kullanici', veri: { nitelik: kaynak.nitelik, metin: kaynak.metin, kanitlar: [] } };
   }
-  const savedDrawing = id.tur === 'grafik' ? savedChartDrawing(entry, draftComponents, savedDocument, document) : null;
+  const savedDrawing = id.tur === 'grafik' ? savedChartDrawing(entry, draftComponents, savedDocument, document, previousDocument) : null;
   if (kaynak.tur === 'olcu') {
     const entries = kaynak.olculer.map((ref) => {
       const measure = measures.get(ref);
