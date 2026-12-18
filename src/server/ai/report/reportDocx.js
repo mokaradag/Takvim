@@ -1962,22 +1962,73 @@ function standalonePageBreakEnds(xml) {
   return ends;
 }
 
-function templateBookmarkPositions(xml, namespaces, links) {
+// Word komutları birden fazla metin parçasına ayrılabilir. Önbellek ayırıcısından sonra komut okunmaz.
+function wordFieldScan(parser, complete) {
+  const fields = [];
+  let readingInstruction = false;
+  parser.on('text', (value) => {
+    const field = fields.at(-1);
+    if (readingInstruction && field?.reading) field.instruction += value;
+  });
+  return {
+    open(local, attribute, position) {
+      if (local === 'fldSimple') complete(attribute('instr')?.value ?? '', position());
+      if (local === 'fldChar') {
+        const type = attribute('fldCharType')?.value;
+        if (type === 'begin') fields.push({ position: position(), instruction: '', reading: true });
+        if (type === 'separate' && fields.length) fields.at(-1).reading = false;
+        if (type === 'end' && fields.length) {
+          const field = fields.pop();
+          complete(field.instruction, field.position);
+        }
+      }
+      if (local === 'instrText') readingInstruction = true;
+    },
+    close(local) {
+      if (local === 'instrText') readingInstruction = false;
+    }
+  };
+}
+
+function templateBookmarkPositions(xml, namespaces, links, targets) {
   const bookmarks = [];
   const inherited = namespaces && Object.fromEntries([...namespaces].map(([name, uri]) => [name === 'xmlns' ? '' : name.slice(6), uri]));
   const { parser } = templateParser('yer_isareti', true, inherited);
   const open = [];
-  const anchors = [];
-  const references = [];
-  parser.on('opentag', ({ uri, local, attributes }) => {
-    if (links && uri === WORD_NS && local === 'fldSimple') {
-      const instruction = Object.values(attributes).find((item) => item.uri === WORD_NS && item.local === 'instr')?.value;
-      const target = /^\s*(?:PAGE)?REF\s+(?:"([^"]+)"|([^\s"]+))(?=\s|$)/iu.exec(instruction ?? '');
-      references.push({ name: target?.[1] ?? target?.[2], start: xml.lastIndexOf('<', parser.position - 1) });
-    }
-    if (links && uri === WORD_NS && local === 'hyperlink') {
-      const name = Object.values(attributes).find((item) => item.uri === WORD_NS && item.local === 'anchor')?.value;
-      anchors.push({ name, start: xml.lastIndexOf('<', parser.position - 1), end: parser.position });
+  const stack = [];
+  const parts = [];
+  const fields = links && wordFieldScan(parser, (instruction, tag) => {
+    const target = /^\s*(?:PAGE)?REF\s+(?:"([^"]+)"|([^\s"]+))(?=\s|$)/iu.exec(instruction);
+    if (!target) return;
+    tag.name = target[1] ?? target[2];
+    if (tag.local === 'fldChar') links.push({ name: tag.name, start: tag.start, end: parser.position, field: true });
+  });
+  let budget = xml.length;
+  parser.on('opentag', ({ uri, local, attributes, ns, name }) => {
+    if (links) {
+      const parent = stack.at(-1);
+      const tag = { local: uri === WORD_NS ? local : null, start: xml.lastIndexOf('<', parser.position - 1), end: parser.position };
+      if (parent?.unwrap) {
+        const declarations = namespaceDeclarations(Object.entries(parent.ns).filter(([key]) => !Object.hasOwn(ns, key))
+          .map(([key, value]) => [key ? 'xmlns:' + key : 'xmlns', value]));
+        if (declarations) {
+          budget -= declarations.length;
+          if (budget < 0) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'yer_isareti');
+          const at = tag.start + name.length + 1;
+          links.push({ name: parent.name, start: at, end: at, replacement: declarations });
+        }
+      }
+      stack.push(tag);
+      if (uri === WORD_NS) {
+        const attribute = (key) => Object.values(attributes).find((item) => item.uri === WORD_NS && item.local === key);
+        fields.open(local, attribute, () => tag);
+        if (local === 'hyperlink') tag.name = attribute('anchor')?.value;
+        if (targets.has(tag.name) && (local === 'hyperlink' || local === 'fldSimple')) {
+          tag.unwrap = true;
+          tag.ns = parent?.unwrap ? { ...parent.ns, ...ns } : ns;
+        }
+        if (parent?.local === 'r' && local !== 'rPr') parts.push(tag);
+      }
     }
     if (uri === WORD_NS && (local === 'bookmarkStart' || local === 'bookmarkEnd')) {
       const value = Object.values(attributes).find((attribute) => attribute.uri === WORD_NS && attribute.local === 'id')?.value.trim();
@@ -1989,52 +2040,46 @@ function templateBookmarkPositions(xml, namespaces, links) {
     }
   });
   parser.on('closetag', ({ uri, local }) => {
-    if (links && uri === WORD_NS && local === 'hyperlink') {
-      const tag = anchors.pop();
-      if (tag.name) {
+    if (links) {
+      const tag = stack.pop();
+      if (uri === WORD_NS) fields.close(local);
+      if (tag.unwrap) {
         links.push(tag);
         if (parser.position !== tag.end) links.push({ name: tag.name, start: xml.lastIndexOf('<', parser.position - 1), end: parser.position });
-      }
-    }
-    if (links && uri === WORD_NS && local === 'fldSimple') {
-      const field = references.pop();
-      if (field.name) links.push({ ...field, end: parser.position });
+        if (local === 'fldSimple') links.push({ name: tag.name, start: tag.start, end: parser.position, field: true });
+      } else tag.end = parser.position;
     }
     if (uri === WORD_NS && (local === 'bookmarkStart' || local === 'bookmarkEnd')) open.pop().end = parser.position;
   });
   parser.write(xml).close();
+  // Alanın kendisi ve önbelleği çıkarılırken paragraf, biçim ve bağımsız yer işaretleri yerinde kalır.
+  if (links) {
+    const ranges = links.filter((link) => link.field && targets.has(link.name)).sort((a, b) => a.start - b.start);
+    let i = 0;
+    for (const field of ranges) {
+      while (i < parts.length && parts[i].start < field.end) {
+        const part = parts[i++];
+        if (part.start >= field.start) links.push({ ...part, name: field.name });
+      }
+    }
+  }
   return bookmarks;
 }
 
 /** Başlık veya sıra değişince Word’ün İçindekiler alanını yeniden hesaplamasını ister. */
 function markContentsForRefresh(xml) {
   const { parser } = templateParser('icindekiler');
-  const fields = [];
   const positions = [];
-  let readingInstruction = false;
-  const contents = (instruction) => /^\s*TOC(?:\s|$)/iu.test(instruction);
+  const fields = wordFieldScan(parser, (instruction, position) => {
+    if (/^\s*TOC(?:\s|$)/iu.test(instruction)) positions.push(position);
+  });
   parser.on('opentag', ({ uri, local, prefix, attributes }) => {
     if (uri !== WORD_NS) return;
     const attribute = (name) => Object.values(attributes).find(({ uri: ns, local: key }) => ns === WORD_NS && key === name);
-    const position = () => ({ end: parser.position, dirty: attribute('dirty')?.name, prefix: prefix || 'w' });
-    if (local === 'fldSimple' && contents(attribute('instr')?.value ?? '')) positions.push(position());
-    if (local === 'fldChar') {
-      const type = attribute('fldCharType')?.value;
-      if (type === 'begin') fields.push({ position: position(), instruction: '', reading: true });
-      if (type === 'separate' && fields.length) fields.at(-1).reading = false;
-      if (type === 'end' && fields.length) {
-        const field = fields.pop();
-        if (contents(field.instruction)) positions.push(field.position);
-      }
-    }
-    if (local === 'instrText') readingInstruction = true;
-  });
-  parser.on('text', (value) => {
-    const field = fields.at(-1);
-    if (readingInstruction && field?.reading) field.instruction += value;
+    fields.open(local, attribute, () => ({ end: parser.position, dirty: attribute('dirty')?.name, prefix: prefix || 'w' }));
   });
   parser.on('closetag', ({ uri, local }) => {
-    if (uri === WORD_NS && local === 'instrText') readingInstruction = false;
+    if (uri === WORD_NS) fields.close(local);
   });
   parser.write(xml).close();
   for (const { end, dirty, prefix } of positions.sort((a, b) => b.end - a.end)) {
@@ -2975,14 +3020,18 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     const targets = new Set(templateBookmarkPositions(documentXml)
       .filter((mark) => mark.name && omittedBookmarks.has(mark.value[1])).map((mark) => mark.name));
     const links = [];
-    const removed = templateBookmarkPositions(finalDocument, null, links).filter((mark) => omittedBookmarks.has(mark.value[1]));
-    removed.push(...links.filter((link) => targets.has(link.name)));
-    // Basit başvuru alanını önbelleğiyle çıkar. İçindeki bağlantı etiketlerini ikinci kez silme.
-    const ranges = [];
+    const removed = templateBookmarkPositions(finalDocument, null, links, targets).filter((mark) => omittedBookmarks.has(mark.value[1]));
+    removed.push(...links.filter((link) => !link.field && targets.has(link.name)));
+    // İç içe alanlarda aynı aralığı ikinci kez silme.
+    const pieces = [];
+    let cursor = 0;
     for (const mark of removed.sort((a, b) => a.start - b.start)) {
-      if (!ranges.length || mark.start >= ranges.at(-1).end) ranges.push(mark);
+      if (mark.start < cursor) continue;
+      pieces.push(finalDocument.slice(cursor, mark.start), mark.replacement ?? '');
+      cursor = mark.end;
     }
-    for (const mark of ranges.reverse()) finalDocument = replaceElement(finalDocument, mark, '');
+    pieces.push(finalDocument.slice(cursor));
+    finalDocument = pieces.join('');
   }
   if (plan.yapi) validateBookmarkOrder(templateBookmarkPositions(finalDocument).map(({ value }) => value));
   if (plan.yapi) finalDocument = markContentsForRefresh(finalDocument);

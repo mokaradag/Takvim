@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { Icons } from '../../../../components/icons';
 import {
   buildMeasureComponentData,
+  clearedLayoutEntries,
   componentConversionOptions,
   defaultLayoutEntries,
   effectiveLayout,
@@ -84,16 +85,10 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
   const saved = useRef({});
   if (saved.current.id !== draft.kimlik) saved.current = { id: draft.kimlik, version: draft.surum, document: draft.belge };
   if (saved.current.version !== draft.surum) {
-    // Her boş bölüm için yalnız son dolu sürümü, sunucunun tuttuğu revizyonlarla sınırlı olarak koru.
     const prior = saved.current;
-    const cleared = new Map();
-    for (const section of draft.belge?.bolumler || []) {
-      if (section.bloklar.length) continue;
-      const last = prior.document?.bolumler.some((item) => item.kimlik === section.kimlik && item.bloklar.length)
-        ? { version: prior.version, before: prior.document, after: draft.belge } : prior.cleared?.get(section.kimlik);
-      if (last && draft.revizyonlar?.some((revision) => revision.surum === last.version)) cleared.set(section.kimlik, last);
-    }
-    saved.current = { id: draft.kimlik, version: draft.surum, document: draft.belge, cleared, previous: (id) => cleared.get(id) };
+    const previous = clearedLayoutEntries(prior.previous ?? [], prior.document, draft.belge, prior.version)
+      .filter(({ version }) => draft.revizyonlar?.some((revision) => revision.surum === version));
+    saved.current = { id: draft.kimlik, version: draft.surum, document: draft.belge, previous };
   }
   const given = useRef(null);
   if (given.current?.draft !== draft.kimlik) given.current = { draft: draft.kimlik, ids: new Set() };
@@ -127,7 +122,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     for (const section of doc.bolumler) {
       for (const entry of layoutOf(section)) {
         try {
-          const candidate = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, previousDocument: saved.current.previous, savedDocument: draft.belge, document: doc });
+          const candidate = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, clearedEntries: saved.current.previous, savedDocument: draft.belge, document: doc });
           out.set(entry.kimlik, { entry, section: section.kimlik, component: { ...candidate, kaynaklar: payloadRefs(candidate.tur, candidate.veri) } });
         } catch (error) {
           if (!(error instanceof ReportLayoutError)) throw error;
@@ -176,7 +171,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
       const meta = draft.yapi?.bolumler.find((section) => section.kimlik === sectionId);
       const bolum = { kimlik: sectionId, rol: meta?.rol, kaynak_izni: meta?.kaynaklar };
       for (const entry of entries) {
-        const component = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, previousDocument: saved.current.previous, savedDocument: draft.belge, document: candidate });
+        const component = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, clearedEntries: saved.current.previous, savedDocument: draft.belge, document: candidate });
         validateReportComponent(component, { bolum, koken: component.sahip, chunkSources, deriveRefs: true, generated: true });
       }
     } catch (error) {

@@ -717,7 +717,7 @@ test('kartın üretilen dönem etiketi başka projeyle çakışınca dayanakla a
   const collision = 'Sayı · ' + composition.reportMeasureNote(olcu);
   pkg.kanitlar.push({ tur: 'gorev', id: 'E2', proje: 'P2', proje_adi: collision });
   const check = composition.conversionEvidenceCheck(pkg);
-  const conversionLabels = editing.cardConversionLabels([cards], pkg);
+  const conversionLabels = editing.componentConversionLabels([cards], pkg);
   for (const tur of ['tablo', 'grafik']) {
     assert.equal(check(cards, tur, editing.convertComponentData(cards, tur)), 'OLCU');
     const { veri } = editing.materializeLayoutEntry(entry('riskler:' + tur + '.1', 0, { tur: 'taslak', bilesen: cards.kimlik }),
@@ -855,14 +855,16 @@ test('kayıtlı iki ölçülü grafik yeniden kurulur, yeni kimlik, ölçü ya d
   const both = { bolumler: [{ bilesenler: [returned, moved] }] };
   for (const item of [returned, moved]) assert.equal(editing.materializeLayoutEntry(item, { ...pair, document: both }).veri.cizim, chart.cizim);
   assert.throws(() => editing.materializeLayoutEntry(moved, { ...context, document: both }), editing.ReportLayoutError);
-  assert.equal(editing.materializeLayoutEntry(old, { ...context, savedDocument: removed, previousDocument: context.savedDocument,
+  const history = (before, after) => editing.clearedLayoutEntries([], { bolumler: before.bolumler.map((item, i) =>
+    ({ ...item, kimlik: i ? 'riskler' : 'faaliyetler' })) }, after, 1);
+  assert.equal(editing.materializeLayoutEntry(old, { ...context, savedDocument: removed, clearedEntries: history(context.savedDocument, removed),
     document: context.savedDocument }).veri.cizim, chart.cizim);
   const remaining = { ...moved, kimlik: 'riskler:grafik.2' };
   const cleared = { bolumler: [...removed.bolumler, { bilesenler: [remaining] }] };
   const restoredPair = { bolumler: [...context.savedDocument.bolumler, { bilesenler: [remaining] }] };
-  const restoration = { measures, savedDocument: cleared, previousDocument: restoredPair, document: restoredPair };
+  const restoration = { measures, savedDocument: cleared, clearedEntries: history(restoredPair, cleared), document: restoredPair };
   assert.equal(editing.materializeLayoutEntry(old, restoration).veri.cizim, chart.cizim);
-  assert.throws(() => editing.materializeLayoutEntry(old, { ...restoration, previousDocument: context.savedDocument }), editing.ReportLayoutError);
+  assert.throws(() => editing.materializeLayoutEntry(old, { ...restoration, clearedEntries: history(context.savedDocument, cleared) }), editing.ReportLayoutError);
   assert.throws(() => editing.materializeLayoutEntry(second, restoration), editing.ReportLayoutError);
   const implicit = { ...moved, kaynak: source };
   assert.equal(editing.materializeLayoutEntry(implicit, { ...original, savedDocument: { bolumler: [{ kimlik: 'faaliyetler', bloklar: [{}] }] },
@@ -896,9 +898,28 @@ test('boşaltılan isteğe bağlı bölümün kaydından sonra geri alma eski gr
     const restored = structuredClone(unrelated);
     restored.bolumler[restored.bolumler.findIndex((section) => section.kimlik === 'oncelikler')] =
       previous.bolumler.find((section) => section.kimlik === 'oncelikler');
-    const undo = await save(deps, later, restored);
+    const replacement = structuredClone(restored);
+    const section = (doc) => doc.bolumler.find((item) => item.kimlik === 'oncelikler');
+    section(replacement).bilesenler = [];
+    section(replacement).bloklar[0].parcalar[0].metin = 'Yeni öncelikler değerlendirilmektedir.';
+    const written = await save(deps, later, replacement);
+    const again = await save(deps, written, unrelated);
+    const undo = await save(deps, again, restored);
     const read = await svc.readStudioDraft({ draftId: undo.kimlik, deps });
     assert.deepEqual(freeOf(read, 'oncelikler').map((item) => [item.kimlik, item.veri.cizim]), [[id, 'cubuk']]);
+    const removed = await save(deps, read, cleared);
+    const moved = structuredClone(previous);
+    const target = moved.bolumler.find((item) => item.kimlik === 'faaliyetler');
+    target.bilesenler = [{ ...old, kimlik: 'faaliyetler:grafik.9' }];
+    await rejectsCode(save(deps, removed, moved));
+    section(moved).bilesenler = [];
+    const withoutUndo = structuredClone(moved);
+    section(withoutUndo).bloklar = [];
+    await rejectsCode(save(deps, removed, withoutUndo));
+    const transfer = await save(deps, removed, moved);
+    assert.equal(freeOf(transfer, 'faaliyetler')[0].veri.cizim, 'cubuk');
+    section(moved).bilesenler = [old];
+    await rejectsCode(save(deps, transfer, moved));
   });
 });
 

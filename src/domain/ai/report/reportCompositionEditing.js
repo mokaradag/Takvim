@@ -10,7 +10,7 @@
  * yapısaldır (sütun türü, birim, satır ve nokta sayısı, kanıt kapsamı); değer üretmez, eksik değeri sıfıra çevirmez.
  */
 import {
-  chartSeriesCompatible, countMeasure, reportMeasureNote, sameScope, REPORT_CHART_KIND_LABELS, REPORT_CHART_SHAPES, REPORT_COMPONENT_FREE_CONTENT, REPORT_COMPONENT_LIMITS,
+  projectRowLabels, tableChartLabels, chartSeriesCompatible, countMeasure, reportMeasureNote, sameScope, REPORT_CHART_KIND_LABELS, REPORT_CHART_SHAPES, REPORT_COMPONENT_FREE_CONTENT, REPORT_COMPONENT_LIMITS,
   MEASURE_CATALOG_LABELS, reportChartIsPartWhole, reportCatalogSliceIssue, reportChartSparseReason, reportComponentValueKeys, reportMeasureIndex, resolveReportMeasure
 } from './reportComponentComposition.js';
 
@@ -88,16 +88,17 @@ function chartLabelsUsable(labels) {
   return null;
 }
 
-function tableToChart(table, cizim) {
+function tableToChart(table, cizim, projected) {
   const textColumns = table.sutunlar.filter((column) => column.tur === 'metin');
   const measureColumns = table.sutunlar.filter((column) => column.tur === 'olcu');
   if (textColumns.length !== 1 || table.sutunlar[0].tur !== 'metin') throw new ReportLayoutError('Grafik için tablonun ilk sütunu tek etiket sütunu olmalı.');
   if (!measureColumns.length || measureColumns.length > REPORT_COMPONENT_LIMITS.chartSeries) throw new ReportLayoutError('Grafiğe 1–4 ölçü sütunu dönüşebilir.');
   if (!sameUnit(measureColumns.map((column) => column.birim))) throw new ReportLayoutError('Ölçü sütunları aynı birimde olmalı.');
   if (table.satirlar.length > REPORT_COMPONENT_LIMITS.chartPoints) throw new ReportLayoutError('Grafik en çok 12 satır gösterebilir.');
-  const labels = table.satirlar.map((row) => row.hucreler[0].metin);
-  const labelProblem = chartLabelsUsable(labels) ?? chartLabelsUsable(measureColumns.map((column) => column.baslik));
+  const originals = table.satirlar.map((row) => row.hucreler[0].metin);
+  const labelProblem = chartLabelsUsable(originals) ?? chartLabelsUsable(measureColumns.map((column) => column.baslik));
   if (labelProblem) throw new ReportLayoutError(labelProblem);
+  const labels = projected ?? projectRowLabels(table.satirlar) ?? originals;
   const measureIndexes = table.sutunlar.map((column, index) => (column.tur === 'olcu' ? index : -1)).filter((index) => index >= 0);
   for (const row of table.satirlar) {
     const cellRefs = new Set(measureIndexes.flatMap((index) => refsOf(row.hucreler[index])));
@@ -107,7 +108,7 @@ function tableToChart(table, cizim) {
     baslik: table.baslik, cizim, birim: measureColumns[0].birim,
     seriler: measureIndexes.map((index) => ({
       ad: table.sutunlar[index].baslik,
-      noktalar: table.satirlar.map((row) => ({ etiket: row.hucreler[0].metin, olcu: row.hucreler[index] }))
+      noktalar: table.satirlar.map((row, i) => ({ etiket: labels[i], olcu: row.hucreler[index] }))
     }))
   };
 }
@@ -150,9 +151,9 @@ function attributedCards(cards, labels) {
 }
 
 // Çakışma varsa önizlemeye yalnızca sunucunun ürettiği etiketler gider. Kayıtta kanıttan yeniden kurulur.
-export function cardConversionLabels(components, evidencePackage) {
-  const result = new Map();
+export function componentConversionLabels(components, evidencePackage) {
   const index = reportMeasureIndex(evidencePackage);
+  const result = tableChartLabels(components, index, evidencePackage);
   for (const component of components) {
     if (component.tur !== 'gosterge_karti') continue;
     const distinct = catalogLabels(index);
@@ -208,7 +209,7 @@ function chartToCards(chart) {
  * Prototip zinciri olmayan `Map` kullanılır; anahtar yalnızca kapalı tür kümesinden gelir.
  */
 const DATA_CONVERSIONS = new Map([
-  ['tablo', new Map([['grafik', (data, drawing) => tableToChart(data, drawing)], ['gosterge_karti', (data) => tableToCards(data)]])],
+  ['tablo', new Map([['grafik', (data, drawing, title, axis, labels) => tableToChart(data, drawing, labels)], ['gosterge_karti', (data) => tableToCards(data)]])],
   ['grafik', new Map([['tablo', (data) => chartToTable(data)], ['gosterge_karti', (data) => chartToCards(data)]])],
   ['gosterge_karti', new Map([
     ['grafik', (data, drawing, title, axis, labels) => cardsToChart(attributedCards(data.kartlar, labels), drawing, title, axis)],
@@ -421,8 +422,44 @@ export function reportMeasureCatalog(evidencePackage) {
   });
 }
 
+// Boşaltma ile çıkarılan yerleşimleri yalnız tutulan sürümler boyunca izle. Metin yazmak
+// kaydı tüketmez, aynı kaynağın aynı çizimle geri gelmesi ya da taşınması tüketir.
+export function clearedLayoutEntries(cleared, before, after, version) {
+  const key = (item) => layoutDerivationKey(item) + '/' + (item.cizim ?? (item.kaynak.tur === 'olcu' ? 'yatay_cubuk' : ''));
+  const all = (doc) => doc?.bolumler.flatMap((section) => section.bilesenler ?? []) ?? [];
+  const pending = [...cleared];
+  const counts = new Map();
+  const previous = all(before);
+  for (const item of previous) counts.set(key(item), (counts.get(key(item)) ?? 0) + 1);
+  const current = all(after);
+  for (const item of current) counts.set(key(item), (counts.get(key(item)) ?? 0) - 1);
+  for (const section of after?.bolumler ?? []) {
+    if (section.bloklar?.length) continue;
+    const source = before?.bolumler.find((part) => part.kimlik === section.kimlik);
+    for (const item of source?.bilesenler ?? []) {
+      const available = counts.get(key(item));
+      if (available > 0) {
+        pending.push({ item, version });
+        counts.set(key(item), available - 1);
+      }
+    }
+  }
+  for (const item of current) {
+    const change = counts.get(key(item));
+    if (change >= 0) continue;
+    const exact = pending.findIndex((record) => record.item.kimlik === item.kimlik && key(record.item) === key(item));
+    if (exact < 0 && previous.some((entry) => entry.kimlik === item.kimlik)) continue;
+    const index = exact < 0 ? pending.findIndex((record) => key(record.item) === key(item)) : exact;
+    if (index >= 0) {
+      pending.splice(index, 1);
+      counts.set(key(item), change + 1);
+    }
+  }
+  return pending;
+}
+
 // Taşıma aynı kaynağı tüketir. Yeni belgede kalan bir grafiğin muafiyeti kopyalanamaz.
-function savedPresentation(entry, draftComponents, savedDocument, document, previousDocument) {
+function savedPresentation(entry, draftComponents, savedDocument, document, clearedEntries) {
   const original = draftComponents?.get(entry.kaynak.bilesen);
   const source = parseRichTextLayoutId(original?.kimlik);
   const key = layoutDerivationKey(entry);
@@ -441,16 +478,21 @@ function savedPresentation(entry, draftComponents, savedDocument, document, prev
   // Aynı kaynaktan kaç yerleşim taşınmışsa en çok o kadarı korunur. Dönüşte bölüm aynı olabilir.
   if (added.some((item) => item.kimlik === entry.kimlik) && added.length <= saved.length) return drawing(entry);
   if (added.length <= 1 && !saved.length && original?.kimlik === entry.kimlik) return original.veri.cizim;
-  // Yalnız bu bölümün boşaltılmasından hemen önceki kayıt geçerlidir. Taşınan bir örnek tekrar eklenemez.
+  if (!added.some((item) => item.kimlik === entry.kimlik)) return null;
+  const prior = clearedEntries?.filter(({ item }) => matching(item)) ?? [];
+  if (added.length > saved.length + prior.length) return null;
   const section = parseRichTextLayoutId(entry.kimlik).bolum;
-  if (!savedDocument?.bolumler.some((item) => item.kimlik === section && !item.bloklar?.length)) return null;
-  const change = typeof previousDocument === 'function' ? previousDocument(section) : previousDocument;
-  const prior = entries(change?.before ?? change).filter(matching);
-  if (!prior.some((item) => item.kimlik === entry.kimlik)) return null;
-  // Boşaltma sırasında taşınan örnekleri düş. Sonradan geri alınan diğer bölümler bu sayıyı etkilemez.
-  const removed = prior.length - entries(change?.after ?? savedDocument).filter(matching).length;
-  const restored = added.filter((item) => parseRichTextLayoutId(item.kimlik).bolum === section);
-  return restored.length > 0 && restored.length <= removed ? drawing(entry) : null;
+  // Aynı bölümde özgün kimlik gerekir. Bölümler arası taşımada yeni kimlik verilir.
+  if (prior.some(({ item }) => item.kimlik === entry.kimlik)) return drawing(entry);
+  const present = new Set(added.map((item) => item.kimlik));
+  const known = new Set([...saved, ...prior.map(({ item }) => item)].map((item) => item.kimlik));
+  const fresh = added.filter((item) => !known.has(item.kimlik));
+  const moved = saved.filter((item) => !present.has(item.kimlik)).length;
+  const available = prior.filter(({ item }) => !present.has(item.kimlik)
+    && document.bolumler.some((part) => part.kimlik === parseRichTextLayoutId(item.kimlik).bolum && part.bloklar?.length));
+  if (fresh.length > moved + available.length) return null;
+  const here = (item) => parseRichTextLayoutId(item.kimlik).bolum === section;
+  return fresh.filter(here).length <= moved + available.filter(({ item }) => !here(item)).length ? drawing(entry) : null;
 }
 
 // ------------------------------------------------------------------ Düzenden bileşene
@@ -460,7 +502,7 @@ function savedPresentation(entry, draftComponents, savedDocument, document, prev
  * (kimlik → bileşen), `measures` gönderge → çözülmüş ölçü hücresi ve etiket. Sonuç `validateReportComponent` ile
  * doğrulanmak üzere `kaynaklar: []` taşır (zarf göndergeleri yükten türetilir).
  */
-export function materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument, document, previousDocument, checkChart }) {
+export function materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, savedDocument, document, clearedEntries, checkChart }) {
   const id = parseRichTextLayoutId(entry.kimlik);
   if (!id) throw new ReportLayoutError('Bileşen kimliği geçersiz.');
   const base = { kimlik: entry.kimlik, tur: id.tur, sira: 1, icerik: REPORT_COMPONENT_FREE_CONTENT, kaynaklar: [] };
@@ -468,7 +510,7 @@ export function materializeLayoutEntry(entry, { draftComponents, measures, conve
   if (kaynak.tur === 'yonetici') {
     return { ...base, sahip: 'kullanici', veri: { nitelik: kaynak.nitelik, metin: kaynak.metin, kanitlar: [] } };
   }
-  const savedDrawing = savedPresentation(entry, draftComponents, savedDocument, document, previousDocument);
+  const savedDrawing = savedPresentation(entry, draftComponents, savedDocument, document, clearedEntries);
   const finish = (veri, sahip) => {
     const candidate = { ...base, sahip, veri: withChartSize(veri, id.tur, entry) };
     if (id.tur === 'grafik' && veri.cizim !== savedDrawing && checkChart?.(candidate, id.tur, veri)) {

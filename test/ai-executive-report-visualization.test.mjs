@@ -98,6 +98,23 @@ function measure(pkg, name, { project = null, donem = undefined } = {}) {
   return matches[0];
 }
 
+test('Stüdyo gecikme payını sayılardan yuvarlar ve tarihsel kanıtı değiştirmez', async () => {
+  const seed = monthlyTeamReportSeed({ negatifler: false });
+  const open = seed.tasks.find((task) => task.Status === 'in-progress');
+  for (let i = 0; i < 375; i++) {
+    const TaskId = '75000000-0000-4000-9000-' + String(1000 + i).padStart(12, '0');
+    seed.tasks.push({ ...open, TaskId, TargetFinish: i < 196 ? '2026-11-20' : null, UpdatedAt: open.CreatedAt, ActualStart: null });
+    seed.taskAssignees.push({ TaskId, Sicil: seed.taskAssignees[0].Sicil });
+  }
+  await withStudioStack({ sicil: MONTHLY_TEAM_LEADER, seed, gateway: studioGateway(), now: MONTHLY_TEAM_NOW }, async ({ deps }) => {
+    const view = await generate(deps, monthlyTeamReportConfig({ bilesenler: COMPONENTS }));
+    const { entry } = findStudioDraft(view.kimlik, MONTHLY_TEAM_LEADER, deps.now().getTime());
+    const share = entry.evidencePackage.turetilmis.find((item) => item.tur === 'gecikme_payi');
+    assert.equal(share.deger.oran_yuzde, 50.2);
+    assert.ok(view.kanitlar.find((item) => item.kimlik === share.id).ozet.includes('%50,3'));
+  });
+});
+
 test('aylık cetvel: toplamlar görev kayıtlarından yeniden hesaplanır, dönemler ve kontroller tutarlıdır', () => {
   const tasks = L.gorevler;
   const expected = L.beklenen_toplamlar;
@@ -245,7 +262,7 @@ test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır;
       const charts = freeCharts(view);
       assert.deepEqual(charts.map((chart) => chart.veri.cizim), expected.kabul, `${set}: kabul edilen grafikler`);
       charts.forEach((chart) => covered.add(chart.veri.cizim));
-      // Kabul edilen grafikler yeterli veri taşır; kartlarla, Tablo 1 ile ve birbirleriyle değer yinelemez.
+      // Sayımlar aynıysa pasta ayrıca gecikmelerin projelere dağılımını göstermelidir.
       const entry = findStudioDraft(view.kimlik, MONTHLY_TEAM_LEADER, deps.now().getTime()).entry;
       const pkg = entry.evidencePackage;
       if (set === 'katalog-a') {
@@ -269,7 +286,10 @@ test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır;
       for (const chart of charts) {
         assert.equal(composition.reportChartSparseReason(chart.veri), null);
         const keys = composition.reportComponentValueKeys(chart);
-        assert.equal(keys.some((key) => shown.has(key) || seen.has(key)), false, `${set}/${chart.veri.cizim}: yinelenen değer`);
+        if (set === 'rapor' && chart.veri.cizim === 'pasta') {
+          assert.ok(keys.every((key) => seen.has(key)));
+          assert.deepEqual(composition.reportChartShares(chart.veri)[0].parcalar.map(({ pay }) => pay).sort(), [20, 20, 20, 40]);
+        } else assert.equal(keys.some((key) => shown.has(key) || seen.has(key)), false, `${set}/${chart.veri.cizim}: yinelenen değer`);
         keys.forEach((key) => seen.add(key));
       }
       // Kartlar açık, geciken ve yaklaşan görevleri gösterdiğinden sunucu Şekil 1'i çizmez; model grafiği Şekil 1 olur.
@@ -316,6 +336,13 @@ test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır;
         const workbook = readZipEntries(parts.get(workbookName));
         assert.equal([...workbook.keys()].some((key) => /vbaProject|externalLink/iu.test(key)), false);
         checkChartWorkbook(doc, workbook, chart.veri.seriler);
+        if (set === 'katalog-a' && !index) {
+          const broken = new Map(workbook);
+          broken.delete('_rels/.rels');
+          assert.throws(() => checkChartWorkbook(doc, broken, chart.veri.seriler));
+          broken.set('_rels/.rels', Buffer.from(workbook.get('_rels/.rels').toString().replace('/officeDocument"', '/worksheet"')));
+          assert.throws(() => checkChartWorkbook(doc, broken, chart.veri.seriler));
+        }
         for (const [seriesIndex, series] of chart.veri.seriler.entries()) {
           const cache = all(doc, 'c:ser')[seriesIndex];
           for (const { etiket, olcu } of series.noktalar) {
@@ -558,6 +585,27 @@ test('tekrarsızlık kuralı: sunucunun gösterdiği değerler kurumsal stilin k
     assert.ok(composition.reportServerShownValues(example, []).has(difference));
     assert.ok(!figure.has(difference));
   }
+  const draw = (proposal, evidencePackage, gosterilen) => composition.assembleSectionComponents([proposal], {
+    bolum: { kimlik: 'riskler', rol: 'riskler', kaynak_izni: null }, izinli: [{ tur: proposal.tur, en_cok: 2 }],
+    evidencePackage, knownRefs: composition.reportCompositionKnownRefs(evidencePackage), gosterilen
+  });
+  const parts = (cizim) => ({ tur: 'grafik', veri: { baslik: 'Termin', cizim, birim: 'adet',
+    seriler: [{ ad: 'Görev', noktalar: ['E3', 'E4', 'E5'].map((id) => ({ etiket: id, olcu: ref(id) })) }] } });
+  const counts = new Set(figure);
+  assert.equal(draw(parts('halka'), pkg, counts).bilesenler.length, 1);
+  assert.equal(draw(parts('pasta'), pkg, counts).sorunlar[0].kod, 'TEKRAR');
+  const remainder = (olcu) => ({ tur: 'gosterge_karti', veri: { kartlar: [{ etiket: 'Kalan', olcu }] } });
+  const difference = { tur: 'fark', eksilen: 'E2', cikan: 'E3' };
+  for (const soon of [0, 3]) {
+    const example = structuredClone(pkg);
+    example.kanitlar[3].deger = soon;
+    example.kanitlar[4].deger = 6 - soon;
+    for (const pair of [[ref('E5'), difference], [difference, ref('E5')]]) {
+      const seen = composition.reportServerShownValues(example);
+      assert.equal(draw(remainder(pair[0]), example, seen).bilesenler.length, 1);
+      assert.deepEqual(draw(remainder(pair[1]), example, seen).sorunlar.map((item) => item.kod), soon ? [] : ['TEKRAR']);
+    }
+  }
   const single = structuredClone(pkg);
   single.istek.kapsam = { tur: 'proje', kimlikler: ['P-A'] };
   for (const item of single.kanitlar) item.kapsam = ['P-A'];
@@ -685,6 +733,13 @@ test('parça–bütün sözleşmesi: geçersiz grafikler yalnızca kendi yerinde
     for (const item of single.kanitlar) { delete item.ekip; item.kapsam = [codes[0]]; }
     const deadlines = pie(['geciken', 'yaklasan_7_gun', 'acik_diger'].map((name) => ({ etiket: name, olcu: snapshot(name) })));
     assert.equal(outcome(deadlines, single), 'GECERLI');
+    const deadlineCollision = structuredClone(single);
+    deadlineCollision.istek.kapsam.kimlikler = ['Geciken görev'];
+    for (const item of deadlineCollision.kanitlar) item.kapsam = ['Geciken görev'];
+    const deadlineChart = assemble(deadlines, deadlineCollision).bilesenler[0].veri;
+    assert.notEqual(deadlineChart.seriler[0].noktalar[0].etiket, 'Geciken görev');
+    assert.deepEqual(composition.reportChartEvidenceLabels(deadlineChart,
+      (ref) => deadlineCollision.kanitlar.find((item) => item.id === ref)?.olcu), deadlineChart);
     single.kanitlar.find((item) => item.olcu === 'geciken').deger = 0;
     single.kanitlar.find((item) => item.olcu === 'acik_diger').deger += 5;
     assert.equal(outcome(deadlines, single), 'UYGUNLUK');
@@ -698,6 +753,21 @@ test('parça–bütün sözleşmesi: geçersiz grafikler yalnızca kendi yerinde
       assert.equal(outcome(pie(mixed, 'cubuk')), 'OLCU');
     }
     const rows = (name, order = codes) => slices(name, order).map((point, i) => ({ ...point, etiket: 'Sıra ' + (i + 1) }));
+    const converted = { tur: 'tablo', veri: { baslik: 'Dağılım',
+      sutunlar: [{ tur: 'metin' }, { tur: 'olcu', birim: 'adet', baslik: 'Açık görev' }],
+      satirlar: aliases.map(({ etiket, olcu }) => ({ kanitlar: [olcu.gonderge],
+        hucreler: [{ tur: 'metin', metin: etiket }, catalog.get(olcu.gonderge).olcu] })) } };
+    for (const cizim of ['pasta', 'halka', 'yatay_cubuk']) {
+      const chart = editing.convertComponentData(converted, 'grafik', { cizim });
+      assert.deepEqual(chart.seriler[0].noktalar.map((point) => point.etiket), codes);
+    }
+    const mixedPoints = rows('geciken');
+    mixedPoints[0] = rows('acik')[0];
+    const mixedRows = stacked('cubuk', [{ ad: 'Bir', noktalar: mixedPoints }]);
+    assert.equal(outcome(mixedRows), 'OLCU');
+    const legacyMixed = structuredClone(mixedRows.veri);
+    for (const point of legacyMixed.seriler[0].noktalar) point.olcu = catalog.get(point.olcu.gonderge).olcu;
+    assert.equal(composition.reportChartEvidenceLabels(legacyMixed, (key) => catalog.get(key).buyukluk).seriler[0].ad, 'Bir');
     const grouped = (second) => stacked('cubuk', [{ ad: 'A', noktalar: rows('acik') }, { ad: 'B', noktalar: second }]);
     assert.equal(outcome(grouped(rows('geciken', [...codes].reverse()))), 'OLCU');
     assert.equal(outcome(grouped(rows('geciken'))), 'GECERLI');
@@ -711,6 +781,20 @@ test('parça–bütün sözleşmesi: geçersiz grafikler yalnızca kendi yerinde
     assert.equal(sparse[1].etiket, 'Sıra 2');
     gap[1].etiket = codes[1];
     assert.equal(assemble(pie(gap, 'cubuk')).bilesenler[0].veri.seriler[0].noktalar[1].etiket, codes[1]);
+    for (const label of ['1–30 Kasım 2026', 'Açık görev']) {
+      const other = structuredClone(base);
+      for (const item of other.kanitlar) if (item.kapsam) item.kapsam = item.kapsam.map((code) => code === codes[0] ? label : code);
+      const chart = assemble(pie(rows('acik'), 'cubuk'), other).bilesenler[0].veri;
+      assert.notEqual(chart.seriler[0].ad, chart.seriler[0].noktalar[0].etiket);
+      assert.notEqual(chart.seriler[0].noktalar[0].etiket, '1–30 Kasım 2026');
+      const table = structuredClone(converted);
+      table.kimlik = 'riskler:tablo.1';
+      table.veri.satirlar[0].hucreler[1].kapsam.kimlik = label;
+      const labels = editing.componentConversionLabels([table], other).get(table.kimlik);
+      assert.deepEqual(editing.convertComponentData(table, 'grafik', { cizim: 'halka', labels })
+        .seriler[0].noktalar.map((point) => point.etiket), chart.seriler[0].noktalar.map((point) => point.etiket));
+      assert.deepEqual(composition.reportChartEvidenceLabels(chart, () => 'acik'), chart);
+    }
     const collision = structuredClone(base);
     collision.kanitlar.find((item) => item.tur === 'gorev' && item.proje === codes[1] && !item.kesit_sonrasi_degisti).proje_adi = codes[0];
     assert.equal(outcome(pie(rows('acik'), 'cubuk'), collision), 'GECERLI');
@@ -735,11 +819,24 @@ test('parça–bütün sözleşmesi: geçersiz grafikler yalnızca kendi yerinde
     assert.equal(new Set(sameProject.bilesenler[0].veri.seriler.map((item) => item.ad)).size, 4);
     [series[1].noktalar[0].olcu, series[1].noktalar[1].olcu] = [series[1].noktalar[1].olcu, series[1].noktalar[0].olcu];
     assert.equal(outcome(stacked('cubuk', series)), 'OLCU');
+    const old = structuredClone(series.slice(0, 2));
+    for (const row of old) for (const point of row.noktalar) point.olcu = catalog.get(point.olcu.gonderge).olcu;
+    const legacy = stacked('cubuk', old).veri;
+    assert.deepEqual(composition.reportChartEvidenceLabels(legacy, (key) => catalog.get(key).buyukluk), legacy);
     const long = structuredClone(base);
     const names = codes.map((code) => 'KURUMSAL-UYGULAMA-MODERNIZASYONU-EKIP-' + code);
     for (const item of long.kanitlar) {
       if (item.kapsam) item.kapsam = item.kapsam.map((code) => names[codes.indexOf(code)] ?? code);
     }
+    const positive = slices('geciken').filter(({ olcu }) => catalog.get(olcu.gonderge).olcu.deger > 0);
+    const pair = structuredClone(long);
+    for (const item of pair.kanitlar) if (item.kapsam) item.kapsam = item.kapsam.map((code) => 'ORTAK-' + code);
+    const group = composition.assembleSectionComponents([{ tur: 'gosterge_karti', veri: { kartlar: positive.map(({ olcu }, i) => ({ olcu, etiket: String(i) })) } }], {
+      bolum: { kimlik: 'riskler', rol: 'riskler', kaynak_izni: null }, izinli: [{ tur: 'gosterge_karti', en_cok: 1 }],
+      evidencePackage: pair, knownRefs: composition.reportCompositionKnownRefs(pair)
+    }).bilesenler[0].veri.kartlar;
+    assert.ok(group.length > 1);
+    assert.equal(new Set(group.map(({ etiket }) => etiket)).size, group.length);
     const risk = composition.assembleSectionComponents([{ tur: 'gosterge_karti', veri: {
       kartlar: [{ etiket: 'Tamamlanan görev', olcu: overdue.olcu }] } }], {
       bolum: { kimlik: 'riskler', rol: 'riskler', kaynak_izni: null }, izinli: [{ tur: 'gosterge_karti', en_cok: 1 }],

@@ -4247,6 +4247,15 @@ test('yakınsama: bağımlılık kesiti, yedek çelişki zamanı, açıklama sı
   void donem;
 });
 
+test('yazarda boş kart listesi korunur, null ayar varsayılan kartlarla aynı istemi üretir', () => {
+  const evidencePackage = pkgOf('S04');
+  const prepare = (gosterge_kartlari) => writer.prepareReportWriterRequest({ evidencePackage,
+    style: { ...style, gorseller: { ...style.gorseller, gosterge_kartlari } }, bilesenler: { gorseller: 'temel' } });
+  assert.deepEqual(prepare(null).messages, prepare(undefined).messages);
+  assert.notDeepEqual(prepare([]).messages, prepare(null).messages);
+  assert.throws(() => prepare('acik'));
+});
+
 test('başarısız ayrıştırma aynı bağlamdaki sonraki taslağa işaret ve bileşen sorunu bırakmaz', () => {
   const evidencePackage = pkgOf('S04');
   const { plan } = writer.prepareReportWriterRequest({ evidencePackage, style, bilesenler: { gorseller: 'temel' } });

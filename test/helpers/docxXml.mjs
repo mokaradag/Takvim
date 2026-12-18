@@ -483,10 +483,14 @@ export function componentChartLinks(parts) {
 export function checkChartWorkbook(doc, workbook, series) {
   const parse = (name) => parseDocxXml(workbook.get(name).toString('utf8'), name);
   const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
-  const sheets = [...parse('xl/workbook.xml').getElementsByTagNameNS(ns, 'sheet')];
+  const paths = new Map([...workbook.keys()].map((name) => [toAsciiLower(name), name]));
+  const root = '_rels/.rels';
+  assert.ok(workbook.has(root), 'Çalışma kitabının paket kökü ilişkileri eksik.');
+  const books = [...readRelationships(parse(root), root, paths).values()].filter(({ type }) => type === namespaces.r + '/officeDocument');
+  assert.deepEqual(books.map(({ target }) => target), ['xl/workbook.xml']);
+  const sheets = [...parse(books[0].target).getElementsByTagNameNS(ns, 'sheet')];
   assert.equal(sheets[0].getAttribute('name'), 'Veri');
   const file = 'xl/_rels/workbook.xml.rels';
-  const paths = new Map([...workbook.keys()].map((name) => [toAsciiLower(name), name]));
   const relation = readRelationships(parse(file), file, paths).get(attr(sheets[0], 'r:id'));
   assert.equal(relation?.type, namespaces.r + '/worksheet');
   const sheet = assertRoot(parse(relation.target), ns, 'worksheet', relation.target);

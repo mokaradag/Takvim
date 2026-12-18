@@ -366,7 +366,7 @@ KUMELER.kaynakDonusum = function kaynakDonusum(liste) {
 
 KUMELER.gorsellestirme = function gorsellestirme(liste) {
   // 4I son kabul: 64 görevli aylık ekip fikstüründe grafik uygunluğu ve tekrarsızlık. `rapor` kümesi gerçekçi rapordur
-  // (az veriye çizilen grafikler ve kartları yineleyen şekiller düşer, tek yığılmış grafik kalır); `katalog-*` kümeleri
+  // (az veriye çizilen grafikler ve kartları yineleyen şekiller düşer, yığın ve yüzdeleri gösteren pasta kalır); `katalog-*` kümeleri
   // sekiz grafik türünü kabul kapsamına alır. Çizgi grafik ürün kataloğunda dönemsiz veriye kapalıdır ve alan
   // sınamalarında doğrulanır. Yedi genişlik, açık ve koyu tema, vurgular, yakınlaştırma, büyük yazı, klavye, hareket
   // azaltma ve zorla renk. Ekran görüntüleri ve Word belgeleri depo dışındaki kanıt dizinine yazılır.

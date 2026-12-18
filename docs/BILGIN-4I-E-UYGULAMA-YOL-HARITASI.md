@@ -1600,8 +1600,8 @@ sınırı notu. Sınamalar: `test/ai-executive-report-sources-*.test.mjs`, sente
 **E4B'den sonra.** E4B, 4I-E'nin planlanan son mühendislik artımıdır. Yeni bir 4I-E artımı planlanmadı. Kalan iş,
 §14 ve §20'deki son endüstriyel kabul kapısıdır; bu bir kapıdır, artım değildir.
 
-E4B PR'ı birleştirilirse birleştirme kaydı §23'e işlenir. Yolun bir sonraki adımı ayrı bir kararla belirlenir. Bu
-karara kadar şu kurallar korunur:
+E4B birleştirildi (§23). Son mühendislik paketi (§13.5) birleştirme kararı bekliyor. Son endüstriyel kabul
+kapısı henüz geçilmedi. Bu süreçte şu kurallar korunur:
 
 - E4A'nın düzen sözleşmesi, kimlik geçmişi, onay yaşam döngüsü ve varsayılan düzenin bayt eşitliği;
 - E4B'nin kapsam yaşam döngüsü ve dönüşüm istem sürümü.

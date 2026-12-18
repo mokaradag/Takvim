@@ -1,7 +1,7 @@
 import 'server-only';
 import { bindReportDraft, reportDraftMatchesSources } from '../../../domain/ai/report/reportProvenance.js';
 import { conversionEvidenceCheck, reportCompositionKnownRefs, ReportComponentError, validateReportComponent } from '../../../domain/ai/report/reportComponentComposition.js';
-import { cardConversionLabels, materializeLayoutEntry, layoutAfterBlockRangeReplace, layoutAfterNarrativeReplace, reportMeasureCatalog, ReportLayoutError } from '../../../domain/ai/report/reportCompositionEditing.js';
+import { componentConversionLabels, materializeLayoutEntry, layoutAfterBlockRangeReplace, layoutAfterNarrativeReplace, reportMeasureCatalog, ReportLayoutError } from '../../../domain/ai/report/reportCompositionEditing.js';
 import {
   canonicalRichTextRuns,
   draftToRichTextDocument,
@@ -123,7 +123,7 @@ export function requireStudioNarrative(document, plan) {
  * yetkili ölçülerden kurar ve bileşen sözleşmesiyle doğrular. İstemci değer göndermez; düzen yalnızca kimlik, konum,
  * kaynak ve sunum özelliği taşır. Düzeni olmayan bölüm taslak bileşenlerini aynen (konumsuz) taşır.
  */
-function studioLayout(originalDraft, plan, evidencePackage, sourcePackage, savedDocument, document, previousDocument) {
+function studioLayout(originalDraft, plan, evidencePackage, sourcePackage, savedDocument, document, clearedEntries) {
   let context = null;
   const prepare = () => {
     if (context) return context;
@@ -131,7 +131,7 @@ function studioLayout(originalDraft, plan, evidencePackage, sourcePackage, saved
     context = {
       checkChart: conversionEvidenceCheck(evidencePackage),
       draftComponents: new Map(originals.map((component) => [component.kimlik, component])),
-      conversionLabels: cardConversionLabels(originals, evidencePackage),
+      conversionLabels: componentConversionLabels(originals, evidencePackage),
       measures: new Map(reportMeasureCatalog(evidencePackage).map((entry) => [entry.kimlik, entry])),
       knownRefs: reportCompositionKnownRefs(evidencePackage, sourcePackage),
       chunkSources: sourcePackage ? new Map(sourcePackage.parcalar.map((chunk) => [chunk.kimlik, chunk.kaynak])) : null
@@ -147,7 +147,7 @@ function studioLayout(originalDraft, plan, evidencePackage, sourcePackage, saved
       const bolum = { kimlik: section.kimlik, rol: planSection.rol, kaynak_izni: Array.isArray(planSection.ek_kaynaklar) ? planSection.ek_kaynaklar : null };
       return Object.freeze(section.bilesenler.map((entry, index) => {
         try {
-          const candidate = materializeLayoutEntry(entry, { checkChart: context.checkChart, draftComponents, measures, conversionLabels, savedDocument, document, previousDocument });
+          const candidate = materializeLayoutEntry(entry, { checkChart: context.checkChart, draftComponents, measures, conversionLabels, savedDocument, document, clearedEntries });
           const component = validateReportComponent({ ...candidate, sira: index + 1 }, { bolum, koken: candidate.sahip, knownRefs, chunkSources, deriveRefs: true, generated: true });
           return Object.freeze({ ...component, konum: entry.konum });
         } catch (error) {
@@ -165,13 +165,13 @@ function studioLayout(originalDraft, plan, evidencePackage, sourcePackage, saved
  * @param {{ originalDraft: object, originalDocument: object, document: object, plan: object, evidencePackage: object }} input - Girdiler.
  * @returns {{ draft: object, editedSections: string[] }} Bağlı taslak ve düzenlenen bölümler.
  */
-export function applyStudioDocument({ originalDraft, originalDocument, document, plan, evidencePackage, sourcePackage = null, savedDocument = originalDocument, previousDocument }) {
+export function applyStudioDocument({ originalDraft, originalDocument, document, plan, evidencePackage, sourcePackage = null, savedDocument = originalDocument, clearedEntries }) {
   if (!reportDraftMatchesSources(originalDraft, sourcePackage)) throw new StudioEditError('STUDIO_EDIT_SOURCE_BINDING');
   requireStudioNarrative(document, plan);
   const planSections = new Map(plan.bolumler.map((section) => [section.kimlik, section]));
   const originalSections = new Map(originalDraft.bolumler.map((section) => [section.kimlik, section]));
   const originalRichSections = new Map(originalDocument.bolumler.map((section) => [section.kimlik, section]));
-  const layout = studioLayout(originalDraft, plan, evidencePackage, sourcePackage, savedDocument, document, previousDocument);
+  const layout = studioLayout(originalDraft, plan, evidencePackage, sourcePackage, savedDocument, document, clearedEntries);
   const edited = [];
   const sections = [];
   for (const section of document.bolumler) {

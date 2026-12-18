@@ -123,15 +123,14 @@ function periodTotal(evidence, name, donem) {
  * önceki dönem ölçüsü gerektirdiğinden karşılaştırmalı aylık senaryoyla kullanılır.
  *
  * - `rapor`: gerçekçi yönetici raporu. Sunucu kartları ve Tablo 1 zaten tamamlanan, açık, geciken ve yaklaşan sayılarını
- *   gösterdiğinden yalnızca projelere göre gecikme durumunu gösteren tek yığılmış grafik ve madde listeleri kabul edilir.
- *   Uygunsuz ve yineleyen öneriler kendi yerinde düşer: iki noktalı çizgi ve tek kategorili yığın (UYGUNLUK), sunucu
- *   kartını yineleyen karşılaştırma kartı ve yığının değerlerini başka türle yeniden çizen pasta (TEKRAR).
+ *   gösterir. Yığın her projenin sayımlarını, pasta bütün gecikmelerin projelere göre paylarını gösterir.
+ *   İki noktalı çizgi ve tek kategorili yığın uygun değildir. Karşılaştırma kartı sunucu kartını yineler.
  * - `katalog-a` … `katalog-e`: dokuz grafik türünün çizim kapsamı. Her küme kendi içinde değer yinelemeyen bir rapordur;
  *   birlikte çizgi dışındaki sekiz türü kapsar. Çizgi grafik en az üç ardışık dönem ister; kanıt paketi en çok iki dönem
  *   (rapor ve karşılaştırma) taşıdığından her kümede iki noktalı çizgi önerisi UYGUNLUK ile düşer.
  */
 export const VISUALIZATION_SETS = Object.freeze({
-  rapor: Object.freeze({ kabul: ['yigilmis_yatay_cubuk'], sorunlar: { UYGUNLUK: 2, TEKRAR: 2 } }),
+  rapor: Object.freeze({ kabul: ['yigilmis_yatay_cubuk', 'pasta'], sorunlar: { UYGUNLUK: 2, TEKRAR: 1 } }),
   'katalog-a': Object.freeze({ kabul: ['cubuk', 'halka'], sorunlar: { UYGUNLUK: 1 } }),
   'katalog-b': Object.freeze({ kabul: ['yatay_cubuk', 'pasta'], sorunlar: { UYGUNLUK: 1 } }),
   'katalog-c': Object.freeze({ kabul: ['yigilmis_cubuk'], sorunlar: { UYGUNLUK: 1 } }),
@@ -180,7 +179,7 @@ export function visualizationProposalsFor(sectionId, evidence, set = 'rapor') {
       faaliyetler: [{ tur: 'madde_listesi', veri: { ogeler: completed.slice(0, 3).map((item) => ({
         metin: `${item.kapsam[0]} projesinde dönem çalışmaları tamamlanan görevlerle ilerledi.`, kanitlar: [item.id] })) } }],
       riskler: [
-        // Projelere göre geciken görevler yığılmış grafikte zaten gösterildi; başka türle yeniden çizilmez (TEKRAR).
+        // Yığındaki sayımların yanında gecikmelerin projelere göre yüzdeleri de gösterilir.
         chart('pasta', 'Geciken görevlerin projelere dağılımı', [byProject('Geciken', overdue.projects)]),
         { tur: 'vurgu_kutusu', veri: { nitelik: 'risk', metin: 'Geciken işler birkaç projede yoğunlaşıyor; termin planı yenilenmeli.', kanitlar: [overdue.whole] } }
       ],

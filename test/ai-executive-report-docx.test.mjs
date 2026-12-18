@@ -1729,13 +1729,21 @@ test('atlanan şeklin iç bağlantısı metin olarak kalır, şekil çizildiğin
     const end = xml.indexOf('</w:p>', caption);
     xml = xml.slice(0, end) + '<w:bookmarkStart w:id="750" w:name="TerminSekli"/><w:bookmarkEnd w:id="750"/>' + xml.slice(end);
     const at = xml.indexOf('</w:p>', xml.indexOf('{{G1_DEGER}}'));
-    entries.set(name, Buffer.from(xml.slice(0, at) + '<w:hyperlink w:anchor="TerminSekli"><w:r><w:t>Termin görünümü</w:t></w:r></w:hyperlink>'
-      + '<w:fldSimple w:instr=" PAGEREF TerminSekli "><w:r><w:t>Eski sayfa</w:t></w:r></w:fldSimple>'
+    entries.set(name, Buffer.from(xml.slice(0, at) + '<w:hyperlink w:anchor="TerminSekli" xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><q:r><q:t>Termin görünümü</q:t></q:r></w:hyperlink>'
+      + '<w:fldSimple w:instr=" PAGEREF TerminSekli "><w:bookmarkStart w:id="751" w:name="Kalan"/><w:r><w:t>Eski sayfa</w:t></w:r></w:fldSimple>'
+      + '<w:r><w:fldChar w:fldCharType="begin"/><w:instrText> PAGE</w:instrText></w:r>'
+      + '<w:r><w:instrText>REF "TerminSekli" \\h </w:instrText><w:fldChar w:fldCharType="separate"/></w:r>'
+      + '<w:r><w:t>Eski sonuç</w:t></w:r><w:bookmarkEnd w:id="751"/><w:r><w:fldChar w:fldCharType="end"/><w:t>Kalıcı</w:t></w:r>'
+      + '<w:r><w:fldChar w:fldCharType="begin"/><w:instrText> REF TerminSekli </w:instrText><w:fldChar w:fldCharType="end"/></w:r>'
       + '<w:fldSimple w:instr=" REF TerminSekli2 "><w:r><w:t>Başka</w:t></w:r></w:fldSimple>' + xml.slice(at)));
   });
   validateExecutiveReportTemplate(reportTemplate, style);
   const xml = text(render('S07', { reportTemplate }).parts, 'word/document.xml');
-  assert.doesNotMatch(xml, /TerminSekli(?!2)|Eski sayfa/u);
+  assert.doesNotMatch(xml, /TerminSekli(?!2)|Eski sayfa|Eski sonuç/u);
+  assert.match(xml, /Kalıcı/u);
+  assert.match(xml, /w:name="Kalan"/u);
+  assert.match(xml, /w:bookmarkEnd w:id="751"/u);
+  assert.match(text(renderFigure('S07', { reportTemplate }).parts, 'word/document.xml'), /Eski sonuç/u);
   assert.match(xml, /REF TerminSekli2/u);
   assert.match(text(renderFigure('S07', { reportTemplate }).parts, 'word/document.xml'), /PAGEREF TerminSekli/u);
   assert.match(xml, /Termin görünümü/u);

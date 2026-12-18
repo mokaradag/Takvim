@@ -153,12 +153,16 @@ export function prepareReportWriterRequest({ evidencePackage, style, quality = R
     });
     // 4I-E3B/C: bileşen tercihi verildiyse plan bölüm başına izinli türleri taşır; verilmezse plan ve istem aynıdır.
     if (bilesenler) plan = bindReportPlan(Object.freeze({ ...plan, bilesenler: buildReportComponentPlan(plan, bilesenler) }), evidencePackage);
-    const messages = buildReportWriterMessages({ evidencePackage, plan, style: writerStyle, sourcePackage, serverCards: style?.gorseller?.gosterge_kartlari });
+    const cards = style?.gorseller?.gosterge_kartlari;
+    if (cards != null && !Array.isArray(cards)) throw new ReportPlanError('STYLE_INVALID', 'gorseller.gosterge_kartlari');
+    const serverCards = cards == null ? undefined : Object.freeze([...cards]);
+    const messages = buildReportWriterMessages({ evidencePackage, plan, style: writerStyle, sourcePackage, serverCards });
     const maxOutputTokens = Math.min(MAX_REQUESTED_OUTPUT_TOKENS, plan.sozcuk_araligi[1] * TOKENS_PER_WORD + FIXED_OUTPUT_TOKENS + REASONING_HEADROOM_TOKENS
       + (bilesenler ? COMPONENT_OUTPUT_TOKENS : 0));
     return Object.freeze({
       plan,
       messages,
+      serverCards,
       profile,
       maxOutputTokens,
       sampling: REPORT_WRITER_SAMPLING,
@@ -323,7 +327,7 @@ export async function writeExecutiveReportDraft({
   const draft = finalizeReportWriterResponse({
     text: result.text, finishReason: result.finishReason, plan: request.plan, evidencePackage: evidenceSnapshot, sourcePackage: sourceSnapshot, flaggedClaims, componentIssues,
     // Kurumsal stilin kartları: model bileşenleri bu kartların ve (kartlar kapsamıyorsa) Şekil 1'in değerlerini yinelemez.
-    serverCards: style?.gorseller?.gosterge_kartlari
+    serverCards: request.serverCards
   });
   return Object.freeze({
     draft,

@@ -582,7 +582,24 @@ export function reportComponentRepeats(component, shown, keys = reportComponentV
  */
 function componentShownKeys(component, index, evidencePackage) {
   if (component.tur !== 'gosterge_karti' && component.tur !== 'grafik') return [];
-  const keys = reportComponentValueKeys(component);
+  // Yalnız aynı tam kesitte sıfır olan üçüncü parça, farkı doğrudan kalan ölçüsüne eşitler.
+  const keys = reportComponentValueKeys(component).map((key) => {
+    if (!key.includes('/')) return key;
+    const [open, part] = key.split('/').map((ref) => index.get(ref));
+    if (open?.olcu !== 'acik' || open.donem || !['geciken', 'yaklasan_7_gun'].includes(part?.olcu)) return key;
+    const instant = parseIsoTimestampNanos(open.veri_ani);
+    if (instant === null) return key;
+    const items = evidencePackage.kanitlar.filter((item) => item.tur === 'olcu' && !item.donem
+      && sameScope(open, item) && parseIsoTimestampNanos(item.veri_ani) === instant);
+    const unique = (name) => {
+      const matches = items.filter((item) => item.olcu === name);
+      return matches.length === 1 && completeCount(matches[0]) && Number.isSafeInteger(matches[0].deger) ? matches[0] : null;
+    };
+    const remainder = unique('acik_diger');
+    const other = part.olcu === 'geciken' ? 'yaklasan_7_gun' : 'geciken';
+    return unique('acik') === open && unique(part.olcu) === part && unique(other)?.deger === 0
+      && remainder && remainder.deger === open.deger - part.deger ? remainder.id : key;
+  });
   if (component.tur === 'gosterge_karti') {
     for (const { olcu } of component.veri.kartlar) {
       if (reportShareParts(olcu, (ref) => index.get(ref)?.deger)) keys.push(...olcu.kanitlar.slice(1));
@@ -598,17 +615,17 @@ function componentShownKeys(component, index, evidencePackage) {
   for (const cells of columns) {
     const values = cells.filter((cell) => cell?.tur === 'deger');
     if (!values.length) continue;
-    // Yüzde yığını aynı sayımlara ek olarak her parçanın aynı bütündeki payını gösterir.
-    if (shape.yigin === 'yuzde') {
-      const parts = values.map((cell) => cell.kanitlar.join('/')).sort();
-      keys.push('pay:' + parts.join('+'));
-    }
     // Proje dilimlerinin bütünü aynı ölçünün kapsam toplamıdır; termin parçalarının bütünü aynı kapsamdaki açık görevlerdir.
     const projectSlices = shape.dilim && new Set(values.map((cell) => cell.kapsam?.kimlik)).size > 1;
     const quantity = projectSlices ? index.get(values[0].kanitlar[0])?.olcu : 'acik';
     const project = !projectSlices && values[0].kapsam?.tur === 'proje' ? values[0].kapsam.kimlik : null;
     const instant = countMeasure(values[0].kanitlar[0], index, evidencePackage).instant;
     const whole = snapshots.find(({ item, count }) => item.olcu === quantity && (count.kapsam.kimlik ?? null) === project && count.instant === instant);
+    // Doğrulanmış bölüntünün yüzdeleri, salt sayımlara ek bilgi verir.
+    if (shape.dilim || shape.yigin === 'yuzde') {
+      const parts = values.map((cell) => cell.kanitlar.join('/')).sort();
+      keys.push('pay:' + whole?.item.id + ':' + parts.join('+'));
+    }
     if (whole && (projectSlices || REPORT_MEASURE_PARTITIONS.some(({ parcalar }) =>
       parcalar.length === values.length && values.every((cell) => parcalar.includes(cell.kanitlar.map((ref) => index.get(ref)?.olcu).join('/')))))) keys.push(whole.item.id);
   }
@@ -864,7 +881,9 @@ function measureContext(index, pkg) {
     if (values.every((value) => value.project === first.project) && values.some((value) => value.quantity !== first.quantity)) return undefined;
     return code;
   }
-  return { labels, projectOf, periods, counts, comparison: pkg.istek?.karsilastirma_donemi };
+  const reserved = new Map(labels);
+  for (const period of periods) reserved.set(period, null);
+  return { reserved, projectOf, periods, counts, comparison: pkg.istek?.karsilastirma_donemi };
 }
 
 // Dolu hücrenin sunucu göndergelerini, boş hücrede yalnız üretim sırasında bilinen öneriyi kullan.
@@ -1017,14 +1036,14 @@ function comparisonCardIssue(current, previous, evidencePackage, counts) {
 }
 
 // Kanıt kimliği değişmez. Uzun veya çakışan eksen adları sıra numarasıyla ayrılır.
-function axisLabels(preferred, originals, reserved) {
+function axisLabels(preferred, originals, reserved, project = false, limit = REPORT_COMPONENT_LIMITS.chartLabelChars) {
   const used = new Set(originals.filter((_, i) => !preferred[i]));
-  const limit = REPORT_COMPONENT_LIMITS.chartLabelChars;
   return preferred.map((base, i) => {
     if (!base) return originals[i];
+    if (!reserved && !project && originals[i].startsWith(base + '… (') && /^… \(\d+\)$/u.test(originals[i].slice(base.length))) return originals[i];
     let label = base;
     let n = i + 1;
-    if (reserved?.get(label) === null || Array.from(label).length > limit || used.has(label)) {
+    if ((reserved?.has(label) && (!project || reserved.get(label) !== label)) || Array.from(label).length > limit || used.has(label)) {
       do {
         const suffix = `… (${n++})`;
         label = Array.from(base).slice(0, limit - suffix.length).join('') + suffix;
@@ -1041,6 +1060,7 @@ function alignedProjects(matrix) {
   if (new Set(known.map((value) => value.project)).size < 2) return true;
   if (known.some((value) => !value.project)) return false;
   const bySeries = matrix.every((row) => new Set(row.filter(Boolean).map((value) => value.project)).size <= 1);
+  if (!bySeries && matrix.some((row) => new Set(row.filter((value) => value?.olcu.tur === 'deger').map((value) => value.quantity)).size > 1)) return false;
   return matrix[0].every((_, j) => {
     const column = matrix.map((row) => row[j]).filter((value) => value?.olcu.tur === 'deger');
     const first = column[0];
@@ -1049,9 +1069,34 @@ function alignedProjects(matrix) {
   });
 }
 
+export function projectRowLabels(rows, reserved) {
+  const projects = rows.map(({ hucreler }) => {
+    const codes = new Set(hucreler.filter((cell) => cell.tur === 'deger').map((cell) => cell.kapsam?.kimlik));
+    return codes.size === 1 ? [...codes][0] : null;
+  });
+  if (rows.length < 2 || !projects.every(Boolean) || new Set(projects).size !== projects.length) return null;
+  return axisLabels(projects, rows.map((row) => row.hucreler[0].metin), reserved, true);
+}
+
+export function tableChartLabels(components, index, pkg) {
+  const result = new Map();
+  let context;
+  for (const component of components) {
+    if (component.tur !== 'tablo') continue;
+    context ??= measureContext(index, pkg);
+    const labels = projectRowLabels(component.veri.satirlar, context.reserved);
+    if (labels) result.set(component.kimlik, labels);
+  }
+  return result;
+}
+
 export function reportChartEvidenceLabels(chart, nameOf, reserved) {
   const shape = REPORT_CHART_SHAPES[chart.cizim];
   const quantity = (cell) => cell?.kanitlar?.map(nameOf).join('/');
+  const common = (cells) => {
+    const quantities = new Set(cells.filter((cell) => cell.tur === 'deger').map(quantity));
+    return quantities.size === 1 ? MEASURE_CATALOG_LABELS[[...quantities][0]] : null;
+  };
   const rows = chart.seriler.map((series) => series.noktalar.map(({ olcu }) => olcu.kapsam?.kimlik));
   const columns = rows[0].map((_, i) => rows.map((row) => row[i]).find(Boolean));
   const codes = rows.map((row) => row.find(Boolean));
@@ -1070,18 +1115,19 @@ export function reportChartEvidenceLabels(chart, nameOf, reserved) {
   const categories = chart.seriler[0].noktalar.map((point) => point.etiket);
   const cells = categories.map((_, i) => chart.seriler.map((row) => row.noktalar[i].olcu).find((cell) => cell.tur === 'deger'));
   const temporal = bySeries && new Set(cells.filter(Boolean).map(formatReportMeasurePeriod)).size > 1;
-  const preferred = projectAxis ? columns : cells.map((cell, i) => {
-    if (temporal || !(shape.dilim || bySeries)) return categories[i];
-    return MEASURE_CATALOG_LABELS[quantity(cell)] ?? categories[i];
+  const preferred = projectAxis ? columns : cells.map((_, i) => {
+    if (temporal || !(shape.dilim || bySeries)) return null;
+    return common(chart.seriler.map((row) => row.noktalar[i].olcu));
   });
-  // Kayıtlı proje eksenini sözlüksüz yeniden adlandırmak, kısaltma ve ad çakışması ayrımlarını siler.
-  const labels = !reserved && (projectAxis || (bySeries && new Set(preferred).size < preferred.length))
-    ? categories : axisLabels(preferred, categories, reserved);
+  // Kayıtlı proje adları ve proje kodlarıyla çakışan ölçülerin ayrımları sözlüksüz silinmez.
+  const projects = new Set(rows.flat().filter(Boolean));
+  const labels = !reserved && (projectAxis || (bySeries && (new Set(preferred).size < preferred.length || preferred.some((label) => projects.has(label)))))
+    ? categories : axisLabels(preferred, categories, reserved, projectAxis);
   const originals = chart.seriler.map((series) => series.ad);
-  const names = !reserved && bySeries ? originals : axisLabels(bySeries ? codes : chart.seriler.map((series) => {
-    const kind = quantity(series.noktalar.find(({ olcu }) => olcu.tur === 'deger')?.olcu);
-    return shape.dilim && !projectAxis ? 'Açık görev' : MEASURE_CATALOG_LABELS[kind] ?? series.ad;
-  }), originals, reserved);
+  const legends = bySeries ? codes : chart.seriler.map((series) =>
+    shape.dilim && !projectAxis ? 'Açık görev' : common(series.noktalar.map(({ olcu }) => olcu)));
+  const names = !reserved && (bySeries || legends.some((label) => projects.has(label)))
+    ? originals : axisLabels(legends, originals, reserved, bySeries);
   const seriler = chart.seriler.map((series, j) => ({
     ad: names[j], noktalar: series.noktalar.map((point, i) => ({ ...point, etiket: labels[i] }))
   }));
@@ -1280,8 +1326,12 @@ export function assembleSectionComponents(proposals, { bolum, izinli, evidencePa
       }
       if (type === 'grafik' || type === 'gosterge_karti') {
         const nameOf = (ref) => index.get(ref)?.olcu;
-        const veri = type === 'grafik' ? reportChartEvidenceLabels(component.veri, nameOf, context.labels) : {
-          kartlar: component.veri.kartlar.map((card) => ({ ...card, etiket: cardMeasureLabel(card, nameOf) ?? card.etiket }))
+        const { reserved } = context;
+        const cards = component.veri.kartlar;
+        const headings = cards && axisLabels(cards.map((card) => cardMeasureLabel(card, nameOf)), cards.map((card) => card.etiket),
+          reserved, false, REPORT_COMPONENT_LIMITS.cardLabelChars);
+        const veri = type === 'grafik' ? reportChartEvidenceLabels(component.veri, nameOf, reserved) : {
+          kartlar: cards.map((card, i) => ({ ...card, etiket: headings[i] }))
         };
         if (type === 'grafik' && REPORT_CHART_SHAPES[veri.cizim].dilim) veri.baslik = veri.seriler[0].ad;
         component = validateReportComponent({ ...candidate, veri }, { bolum, koken: owner, knownRefs, chunkSources, deriveRefs: true, generated: true });

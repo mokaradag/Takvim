@@ -1435,7 +1435,7 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 .ers-cp-options li { display: grid; gap: 2px; }
 .ers-cp-options small { font-size: 11px; color: var(--ers-muted); }
 .ers-cp-option { justify-self: start; padding: 6px 12px; border: 1px solid var(--ers-line); border-radius: 999px; background: var(--ers-surface); color: var(--ers-ink); font-size: 13px; cursor: pointer; }
-.ers-cp-option:hover:not(:disabled), .ers-cp-option:focus-visible { border-color: var(--ers-accent-line); color: var(--ers-accent-ink); }
+.ers-cp-option:hover:not(:disabled):not(.is-active), .ers-cp-option:focus-visible { border-color: var(--ers-accent-line); color: var(--ers-accent-ink); }
 .ers-cp-option.is-active { background: var(--ers-accent); border-color: var(--ers-accent); color: var(--ers-on-accent); opacity: 1; }
 .ers-cp-option:disabled:not(.is-active) { opacity: .6; cursor: not-allowed; }
 .ers-cp-field { display: grid; gap: 4px; font-size: 12px; color: var(--ers-muted); }

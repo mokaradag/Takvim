@@ -2,8 +2,8 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
-import { formatReportShare, buildReportComponentPlan, composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
-import { cardConversionLabels, componentConversionOptions, layoutDerivationKey, reportMeasureCatalog } from '../../../domain/ai/report/reportCompositionEditing.js';
+import { displayPercent, formatReportShare, buildReportComponentPlan, composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
+import { clearedLayoutEntries, componentConversionLabels, componentConversionOptions, layoutDerivationKey, reportMeasureCatalog } from '../../../domain/ai/report/reportCompositionEditing.js';
 import { ReportCompositionError } from '../../../domain/ai/report/reportComposition.js';
 import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
 import { canonicalJson } from '../../../domain/ai/report/reportProvenance.js';
@@ -557,7 +557,7 @@ function derivedSummary(item, evidenceById) {
     return [current?.etiket, (current?.zaman ?? 'Bu dönem') + ': ' + (value.mevcut ?? '—'),
       (previous?.zaman ?? 'Önceki dönem') + ': ' + (value.onceki ?? '—')].filter(Boolean).join(' · ') + percentage;
   }
-  if (item.tur === 'gecikme_payi') return `${value.geciken ?? '—'} / ${value.acik ?? '—'} açık görev (${formatReportShare({ pay: value.oran_yuzde ?? null, deger: value.geciken, toplam: value.acik })})`;
+  if (item.tur === 'gecikme_payi') return `${value.geciken ?? '—'} / ${value.acik ?? '—'} açık görev (${formatReportShare({ pay: value.oran_yuzde == null ? null : displayPercent(value.geciken, value.acik), deger: value.geciken, toplam: value.acik })})`;
   if (item.tur === 'tarihsiz_tamamlanma_uyarisi') return `${value.tarihsiz_tamamlanan ?? '—'} görev`;
   if (item.tur === 'kismi_gorunurluk_uyarisi') return `${value.kismi_proje_sayisi ?? '—'} kısmi erişimli proje`;
   if (item.tur === 'kilometre_tasi_ozeti') return `Toplam ${value.toplam ?? '—'}, açık ${value.acik ?? '—'}, geciken ${value.geciken ?? '—'}, dönemde tamamlanan ${value.donemde_tamamlanan ?? '—'}`;
@@ -1044,7 +1044,7 @@ function requireLayoutIdentities(entry, document, restoring) {
 function layoutView(entry) {
   const check = conversionEvidenceCheck(entry.evidencePackage);
   const olcuKatalogu = reportMeasureCatalog(entry.evidencePackage);
-  const labels = cardConversionLabels(entry.draft.bolumler.flatMap((section) => section.bilesenler ?? []), entry.evidencePackage);
+  const labels = componentConversionLabels(entry.draft.bolumler.flatMap((section) => section.bilesenler ?? []), entry.evidencePackage);
   return {
     taslakBilesenleri: entry.draft.bolumler.flatMap((section) => (section.bilesenler ?? []).map((component) => ({
       bolum: section.kimlik, bilesen: component, donusumEtiketleri: labels.get(component.kimlik),
@@ -1430,11 +1430,9 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       nextDocument ??= validateStudioDocument(body.belge, entry.draft, reportMovableSections(entry.plan));
       // Zorunlu bölüm boşaltma gibi yapısal ihlaller kayıt anında reddedilir (belge üretiminde değil).
       applyStudioDocument({
-        originalDraft: entry.draft, originalDocument: entry.ozgunBelge, previousDocument: (id) => {
-          const index = entry.revizyonlar.findLastIndex(({ belge }) =>
-            belge.bolumler.some((section) => section.kimlik === id && section.bloklar.length));
-          if (index >= 0) return { before: entry.revizyonlar[index].belge, after: entry.revizyonlar[index + 1]?.belge };
-        },
+        originalDraft: entry.draft, originalDocument: entry.ozgunBelge,
+        clearedEntries: entry.revizyonlar.reduce((cleared, revision, i, history) => i
+          ? clearedLayoutEntries(cleared, history[i - 1].belge, revision.belge, history[i - 1].surum) : cleared, []),
         savedDocument: body.geriYukle !== undefined ? nextDocument : entry.belge, document: nextDocument, plan: studioPlan(entry, nextDocument), evidencePackage: entry.evidencePackage,
         sourcePackage: entry.kaynak?.paket ?? null
       });
