@@ -1430,8 +1430,11 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       nextDocument ??= validateStudioDocument(body.belge, entry.draft, reportMovableSections(entry.plan));
       // Zorunlu bölüm boşaltma gibi yapısal ihlaller kayıt anında reddedilir (belge üretiminde değil).
       applyStudioDocument({
-        originalDraft: entry.draft, originalDocument: entry.ozgunBelge, previousDocument: (id) => entry.revizyonlar.findLast(({ belge }) =>
-          belge.bolumler.some((section) => section.kimlik === id && section.bloklar.length))?.belge,
+        originalDraft: entry.draft, originalDocument: entry.ozgunBelge, previousDocument: (id) => {
+          const index = entry.revizyonlar.findLastIndex(({ belge }) =>
+            belge.bolumler.some((section) => section.kimlik === id && section.bloklar.length));
+          if (index >= 0) return { before: entry.revizyonlar[index].belge, after: entry.revizyonlar[index + 1]?.belge };
+        },
         savedDocument: body.geriYukle !== undefined ? nextDocument : entry.belge, document: nextDocument, plan: studioPlan(entry, nextDocument), evidencePackage: entry.evidencePackage,
         sourcePackage: entry.kaynak?.paket ?? null
       });

@@ -448,7 +448,11 @@ export function componentChartLinks(parts) {
     const file = posix.join(posix.dirname(source), '_rels', posix.basename(source) + '.rels');
     const id = attr(ref, 'r:id');
     assert.ok(id, source + ': ilişki kimliği yok');
-    const matches = [...read(file).getElementsByTagNameNS(REL, 'Relationship')].filter((rel) => attr(rel, 'Id') === id);
+    const root = assertRoot(read(file), REL, 'Relationships', file);
+    const matches = [...root.children].filter((rel) => {
+      assert.ok(rel.namespaceURI === REL && rel.localName === 'Relationship', file + ': ilişki öğesi geçersiz');
+      return attr(rel, 'Id') === id;
+    });
     assert.equal(matches.length, 1, source + ': ilişki tekil olmalı');
     const [rel] = matches;
     assert.equal(attr(rel, 'Type'), namespaces.r + '/' + kind);
@@ -458,9 +462,14 @@ export function componentChartLinks(parts) {
     return path;
   };
   const main = 'word/document.xml';
+  const types = assertRoot(read('[Content_Types].xml'), TYPES, 'Types', '[Content_Types].xml');
   return all(read(main), 'w:drawing').flatMap((drawing) => all(drawing, 'c:chart')).map((ref, index) => {
     const name = target(main, ref, 'chart');
     assert.equal(name, `word/charts/chart-bilesen${index + 1}.xml`);
+    const overrides = [...types.children].filter((node) => node.namespaceURI === TYPES && node.localName === 'Override'
+      && attr(node, 'PartName') === '/' + name);
+    assert.equal(overrides.length, 1);
+    assert.equal(attr(overrides[0], 'ContentType'), 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml');
     const doc = read(name);
     const data = all(doc, 'c:externalData');
     assert.equal(data.length, 1, name + ': çalışma kitabı başvurusu tekil olmalı');
@@ -473,8 +482,14 @@ export function componentChartLinks(parts) {
 /** Yerel grafiğin düzenlenebilir kaynağını, formüllerini ve önbelleğini aynı kanıtlı seriyle karşılaştırır. */
 export function checkChartWorkbook(doc, workbook, series) {
   const parse = (name) => parseDocxXml(workbook.get(name).toString('utf8'), name);
-  assert.equal(parse('xl/workbook.xml').getElementsByTagNameNS('*', 'sheet')[0].getAttribute('name'), 'Veri');
-  const sheet = parse('xl/worksheets/sheet1.xml');
+  const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const sheets = [...parse('xl/workbook.xml').getElementsByTagNameNS(ns, 'sheet')];
+  assert.equal(sheets[0].getAttribute('name'), 'Veri');
+  const file = 'xl/_rels/workbook.xml.rels';
+  const paths = new Map([...workbook.keys()].map((name) => [toAsciiLower(name), name]));
+  const relation = readRelationships(parse(file), file, paths).get(attr(sheets[0], 'r:id'));
+  assert.equal(relation?.type, namespaces.r + '/worksheet');
+  const sheet = assertRoot(parse(relation.target), ns, 'worksheet', relation.target);
   const cells = new Map([...sheet.getElementsByTagNameNS('*', 'c')].map((cell) => [cell.getAttribute('r'), cell]));
   const exported = all(doc, 'c:ser');
   assert.equal(exported.length, series.length);

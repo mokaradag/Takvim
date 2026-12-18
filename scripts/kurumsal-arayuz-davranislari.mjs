@@ -3543,7 +3543,9 @@ function wordGrafikTuru(cizim, { all }) {
   if (all(cizim, 'c:pieChart').length) return 'pasta';
   if (all(cizim, 'c:doughnutChart').length) return 'halka';
   if (all(cizim, 'c:lineChart').length) return 'cizgi';
+  assert.equal(all(cizim, 'c:barChart').length, 1);
   const yon = all(cizim, 'c:barDir')[0]?.getAttribute('val');
+  assert.ok(['bar', 'col'].includes(yon), 'Word grafik yönü açıkça belirtilmeli.');
   const gruplama = all(cizim, 'c:grouping')[0]?.getAttribute('val');
   const onEk = { clustered: '', stacked: 'yigilmis_', percentStacked: 'yuzde_yigilmis_' }[gruplama];
   return onEk === undefined ? null : `${onEk}${yon === 'bar' ? 'yatay_cubuk' : 'cubuk'}`;
@@ -3697,6 +3699,9 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
       assert.ok(Math.abs(sekil.oran - oran) <= 0.02, `${sekil.cizim}: ${sekil.boyut} genişlik oranı ${sekil.oran.toFixed(2)}, beklenen ${oran.toFixed(2)}.`);
       if (sekil.icGenislik >= 640 && sekil.boyut !== 'tam') assert.ok(sekil.oran < 0.8, `${sekil.cizim}: geniş belgede seyrek grafik metin genişliğinden dar olmalı.`);
     }
+    if (kume === 'rapor' && !ayar.projeSayisi) {
+      assert.equal(modelSekilleri.find((item) => item.cizim === 'yigilmis_yatay_cubuk').boyut, 'standart');
+    }
     const yiginlar = await kagit.locator('.ers-stack').evaluateAll((charts) => charts.map((chart) => {
       const horizontal = chart.classList.contains('is-horizontal');
       const tracks = [...chart.querySelectorAll('.ers-stack-track')].map((track) => track.getBoundingClientRect());
@@ -3724,6 +3729,7 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
           || (label.scrollWidth <= label.parentElement.clientWidth && label.scrollHeight <= label.parentElement.clientHeight))
       };
     }));
+    assert.equal(yiginlar.length, beklenen.kabul.filter((tur) => tur.includes('yigilmis')).length, 'Her yığının çizimi olmalı.');
     if (senaryo.forcedColors) assert.ok(yiginlar.length > 0 && await page.evaluate(() => matchMedia('(forced-colors: active)').matches));
     for (const yigin of yiginlar) assert.deepEqual(yigin, { scaled: true, aligned: true, visible: true, fits: true }, 'Yığınlar hizalı, parçalar görünür ve etiketler eksiksiz olmalı.');
     for (const merkez of await kagit.locator('.ers-slices-total').all()) {
@@ -3817,6 +3823,9 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     }
     if (ayar.projeSayisi === 12) {
       assert.equal(await seciliSekil.locator('.ers-stack-group').count(), 12);
+      const liste = seciliSekil.locator('.ers-line-values li').filter({ hasText: 'Geciken görev' });
+      assert.ok(await liste.isVisible());
+      assert.match(await liste.innerText(), /PRJ-PORTAL: 1\b/u);
       assert.ok(await seciliSekil.locator('.ers-stack-small[title="Geciken görev: 1"]').first().isVisible());
       assert.equal(await seciliSekil.locator('.ers-stack-small[title$=": 0"]').count(), 0);
     }
@@ -3828,6 +3837,11 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     let panel = await kartAc(secili.kimlik);
     const boyutlar = panel.getByRole('radiogroup', { name: 'Grafik boyutu' });
     assert.equal(await boyutlar.getByRole('radio', { checked: true }).textContent(), `Otomatik (${{ kompakt: 'kompakt', standart: 'standart', tam: 'tam genişlik' }[secili.boyut]})`);
+    const otomatik = boyutlar.getByRole('radio', { name: /^Otomatik/u });
+    if (!senaryo.forcedColors) {
+      await karsitligiDogrula(otomatik, 'Otomatik boyut okunmalı', 4.5, { kural: 'metin' });
+      assert.equal(await otomatik.locator('small').evaluate((el) => getComputedStyle(el).opacity), '1');
+    }
     const isaretci = secili.boyut === 'tam' ? ['Kompakt', 'kompakt', 'ArrowRight'] : ['Tam genişlik', 'tam', 'ArrowLeft'];
     await boyutlar.getByRole('radio', { name: isaretci[0] }).click();
     await boyutBekle(isaretci[1]);
@@ -3845,11 +3859,27 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
     assert.ok(await boyutlar.getByRole('radio', { checked: true }).evaluate((el) => document.activeElement === el && el.matches(':focus-visible')));
+    if (senaryo.forcedColors) {
+      assert.ok(await boyutlar.getByRole('radio', { checked: true }).evaluate((el) => {
+        const style = getComputedStyle(el);
+        return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2 && style.outlineColor !== 'transparent';
+      }), 'Zorla renk kipinde klavye odağı çizilmeli.');
+    }
     await page.keyboard.press(isaretci[2]);
     await boyutBekle('standart');
     await page.waitForFunction(() => document.activeElement?.textContent === 'Standart' && document.activeElement.getAttribute('aria-checked') === 'true',
       null, { timeout: 3000 }).catch(() => assert.fail('Klavye odağı seçilen boyutta kalmalı.'));
     assert.equal(await degerler(), ilkDegerler, 'Boyut değişimi değerleri değiştirmemeli.');
+    if (senaryo.forcedColors) {
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Tab');
+      await boyutBekle('tam');
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+      assert.ok(await boyutlar.evaluate((group) => !group.contains(document.activeElement)), 'Tab ile ayrılan odak geri çekilmemeli.');
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('ArrowLeft');
+      await boyutBekle('standart');
+    }
 
     // (4) Dönüşüm: eş çizime dönüşüm aynı bileşende yapılır (kimlik ve değerler korunur); dönemsiz veriye çizgi grafik
     // gerekçesiyle kapalıdır.
@@ -3891,7 +3921,8 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     // (6) Onay ve Word: aynı türler yerel grafik ve gömülü çalışma kitabıyla, Stüdyodaki boyut ve numaralarla.
     const sonSekiller = Object.fromEntries((await sekilOlc()).filter((sekil) => sekil.kimlik).map((sekil) => [sekil.cizim, sekil.boyut]));
     assert.equal(sonSekiller[secili.cizim], 'standart', 'Yöneticinin seçtiği boyut korunmalı.');
-    const studyoBasliklari = baslikNumaralari(await kagit.locator('.ers-rc-caption, .ers-protected .ers-caption').allTextContents());
+    const studyoMetinleri = await kagit.locator('.ers-rc-caption, .ers-protected .ers-caption').allTextContents();
+    const studyoBasliklari = baslikNumaralari(studyoMetinleri);
     for (const [etiket, numaralar] of Object.entries(studyoBasliklari)) {
       assert.deepEqual(numaralar, numaralar.map((_, sira) => sira + 1), `${senaryo.ad}: ${etiket} numaraları kesintisiz olmalı.`);
     }
@@ -3907,6 +3938,8 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     assert.equal(Number(docxXml.readDocxStringProperties(paket.get('docProps/custom.xml').toString('utf8')).get('BilginBilesenSayisi')), studyoBilesenSayisi);
     assert.equal(paket.has('word/charts/chart1.xml'), false, 'Kartların gösterdiği dağılım için Şekil 1 grafiği eklenmemeli.');
     const cizimler = [...xml.matchAll(/<w:drawing>[\s\S]*?<\/w:drawing>/gu)].map(([parca]) => parca).filter((parca) => /r:id="rIdBilesenGrafik\d*"/u.test(parca));
+    const sekilBasliklari = (liste) => liste.filter((item) => /^Şekil \d+[:.]/u.test(item)).map((item) => item.replace(/^Şekil (\d+)[:.]\s*/u, '$1 '));
+    assert.deepEqual(sekilBasliklari(wordBasliklari), sekilBasliklari(studyoMetinleri));
     const baglar = docxXml.componentChartLinks(paket);
     assert.equal(baglar.length, cizimler.length);
     if (ayar.projeSayisi === 12) {
@@ -3931,6 +3964,7 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
       const kitap = readZipEntries(paket.get(baglar[sira].workbookName));
       const seri = kayit.kompozisyon.bolumler.flatMap((bolum) => bolum.bloklar)
         .find((blok) => blok.kimlik === modelSekilleri[sira].kimlik).veri.seriler;
+      if (ayar.projeSayisi === 12) assert.ok(seri.every((item) => item.noktalar.length === 12));
       docxXml.checkChartWorkbook(doc, kitap, seri);
       if (ayar.projeSayisi === 5 && wordGrafikTuru(doc, docxXml) === 'halka') {
         assert.equal(seri[0].noktalar.find((nokta) => nokta.etiket === 'P05').olcu.deger, 1);

@@ -294,7 +294,7 @@ export function componentConversionOptions(component, evidenceCheck = null, axis
       // Menü yeni dönüşümleri sınar. Mevcut çizimi koruma hakkı yalnızca kayıtlı yerleşime aittir.
       const data = convertComponentData(component, tur, { cizim, axis, labels, savedDrawing: null });
       // Parça–bütün türü aynı grafik içinde seçilse de bölüntü ve payda sunucu kuralıyla denetlenir.
-      const problem = (tur !== component.tur || reportChartIsPartWhole(cizim)) ? evidenceCheck?.(component, tur, data) : null;
+      const problem = (tur !== component.tur || (tur === 'grafik' && (cizim !== component.veri.cizim || reportChartIsPartWhole(cizim)))) ? evidenceCheck?.(component, tur, data) : null;
       if (problem) {
         throw new ReportLayoutError(PART_WHOLE_REASONS[problem] && reportChartIsPartWhole(cizim)
           ? PART_WHOLE_REASONS[problem] : 'Dönüşümde dönem, kapsam veya kanıt bağı korunamıyor.');
@@ -444,8 +444,13 @@ function savedPresentation(entry, draftComponents, savedDocument, document, prev
   // Yalnız bu bölümün boşaltılmasından hemen önceki kayıt geçerlidir. Taşınan bir örnek tekrar eklenemez.
   const section = parseRichTextLayoutId(entry.kimlik).bolum;
   if (!savedDocument?.bolumler.some((item) => item.kimlik === section && !item.bloklar?.length)) return null;
-  const prior = entries(typeof previousDocument === 'function' ? previousDocument(section) : previousDocument).filter(matching);
-  return added.length <= prior.length && prior.some((item) => item.kimlik === entry.kimlik) ? drawing(entry) : null;
+  const change = typeof previousDocument === 'function' ? previousDocument(section) : previousDocument;
+  const prior = entries(change?.before ?? change).filter(matching);
+  if (!prior.some((item) => item.kimlik === entry.kimlik)) return null;
+  // Boşaltma sırasında taşınan örnekleri düş. Sonradan geri alınan diğer bölümler bu sayıyı etkilemez.
+  const removed = prior.length - entries(change?.after ?? savedDocument).filter(matching).length;
+  const restored = added.filter((item) => parseRichTextLayoutId(item.kimlik).bolum === section);
+  return restored.length > 0 && restored.length <= removed ? drawing(entry) : null;
 }
 
 // ------------------------------------------------------------------ Düzenden bileşene

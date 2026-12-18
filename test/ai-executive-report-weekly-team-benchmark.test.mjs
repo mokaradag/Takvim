@@ -928,6 +928,21 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
     assert.equal(fs.readFileSync(path.join(recordDir, 'kopru-cagrilari.txt'), 'utf8'), 'çağrı\nçağrı\nçağrı\n');
   });
 
+  await t.test('önceki haftalık veya aylık Word çıktısı diğer senaryonun koşusunu da engeller', () => {
+    for (const [existing, scenario] of [['haftalik', 'aylik'], ['aylik', 'haftalik']]) {
+      const recordDir = path.join(dir, 'arsiv-' + existing);
+      fs.mkdirSync(recordDir);
+      const file = path.join(recordDir, existing + '-ekip-raporu-kosu.docx');
+      fs.writeFileSync(file, 'Önceki rapor');
+      const run = spawnSync(process.execPath, ['--require', preload, KIYAS_BETIGI, 'kosu', '--kayit', recordDir, '--senaryo', scenario],
+        { encoding: 'utf8', env, timeout: 60_000 });
+      assert.equal(run.status, 1);
+      assert.match(run.stderr + run.stdout, /yinelenmez/u);
+      assert.equal(fs.readFileSync(file, 'utf8'), 'Önceki rapor');
+      assert.equal(fs.existsSync(path.join(recordDir, 'kopru-cagrilari.txt')), false);
+    }
+  });
+
   await t.test('ham dönüşüm yanıtı tek başına da yeni koşuyu engeller', () => {
     const recordDir = path.join(dir, 'donusum-arsiv');
     fs.mkdirSync(recordDir);

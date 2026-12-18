@@ -571,7 +571,7 @@ async function reportRun(options, mode) {
       }
       return { text: responseText, finishReason: replay.finishReason, usage: { promptTokens: 0, completionTokens: 0 } };
     }
-    reserveLiveRecord(dir, mode, [rawPath, ledgerFile, recordPath, path.join(dir, `${SCENARIOS[kind]}-kosu.docx`)]);
+    reserveLiveRecord(dir, mode, [rawPath, ledgerFile, recordPath, ...Object.values(SCENARIOS).map((name) => path.join(dir, `${name}-kosu.docx`))]);
     reserved = true;
     const result = await runAdapter({ messages: request.messages, tools: [], toolChoice: 'none', maxOutputTokens: request.maxOutputTokens }, { ledger: ledgerFile, budget });
     live = { ...result, istenen_cikti_siniri: request.maxOutputTokens };

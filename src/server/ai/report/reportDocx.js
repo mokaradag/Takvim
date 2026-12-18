@@ -567,7 +567,9 @@ function wordChildren(xml, declaredNamespaces, inheritedNamespaces) {
   const { parser } = templateParser('word_bicimi', Boolean(inheritedNamespaces), inheritedNamespaces);
   const children = [];
   let depth = 0;
+  let ns;
   parser.on('opentag', (tag) => {
+    if (depth === 0 && inheritedNamespaces) ns = { ...inheritedNamespaces, ...tag.ns };
     const { name, attributes } = inheritedNamespaces ? {
       name: tag.uri === WORD_NS ? 'w:' + tag.local : tag.name,
       attributes: Object.fromEntries(Object.values(tag.attributes).map(({ name, uri, local, value }) =>
@@ -578,7 +580,7 @@ function wordChildren(xml, declaredNamespaces, inheritedNamespaces) {
         if (attribute === 'xmlns' || attribute.startsWith('xmlns:')) declaredNamespaces.set(attribute, value);
       }
     }
-    if (depth === 1) children.push({ name, attributes, start: xml.lastIndexOf('<', parser.position - 1) });
+    if (depth === 1) children.push({ name, attributes, ns, rawAttributes: tag.attributes, start: xml.lastIndexOf('<', parser.position - 1) });
     depth += 1;
   });
   parser.on('closetag', () => {
@@ -1304,23 +1306,32 @@ function cardTemplateLayout(templateTable = '') {
   return { cardCells, spacer, tblPr };
 }
 
-// Kartlarda yalnız seçili veya varsayılan tablo stilinin doğrudan tanımladığı yan boşluklar okunur.
+// Yalnız kart yan boşluklarını en yakın tablo stilinden başlayarak çöz.
 function cardFormat(documentNamespaces, styles) {
   const ns = Object.fromEntries([...documentNamespaces].map(([key, value]) => [key === 'xmlns' ? '' : key.slice(6), value]));
-  const tables = wordChildren(styles).filter((item) => item.name === 'w:style' && item.attributes['w:type'] === 'table');
+  const tables = wordChildren(styles, null, {}).filter((item) => item.name === 'w:style' && item.attributes['w:type'] === 'table');
+  const byId = new Map(tables.map((style) => [style.attributes['w:styleId'], style]));
   const margins = (id) => {
-    const style = tables.find(({ attributes }) => id ? attributes['w:styleId'] === id : ['1', 'true', 'on'].includes(attributes['w:default']));
-    if (!style) return [];
-    const xml = elementXml(styles, style);
-    const props = wordChildren(xml).find(({ name }) => name === 'w:tblPr');
-    return props ? cardSides(elementXml(xml, props), 'w:tblCellMar', { w: WORD_NS }) : [];
+    let style = id ? byId.get(id) : tables.find(({ attributes }) => ['1', 'true', 'on'].includes(attributes['w:default']));
+    const seen = new Set();
+    const sides = [];
+    while (style && !seen.has(style)) {
+      seen.add(style);
+      const xml = elementXml(styles, style);
+      const children = wordChildren(xml, null, style.ns);
+      const props = children.find(({ name }) => name === 'w:tblPr');
+      if (props) sides.push(cardSides(elementXml(xml, props), 'w:tblCellMar', props.ns));
+      const parent = children.find(({ name }) => name === 'w:basedOn')?.attributes['w:val'];
+      style = parent && byId.get(parent);
+    }
+    return sides;
   };
   return { ns, margins };
 }
 
 function cardSides(xml, tag, ns) {
   const group = wordChildren(xml, null, ns).find(({ name }) => name === tag);
-  return group ? wordChildren(elementXml(xml, group), null, ns) : [];
+  return group ? wordChildren(elementXml(xml, group), null, group.ns) : [];
 }
 
 function setWidth(xml, tag, width, ns, center = false) {
@@ -1355,9 +1366,14 @@ function sizedCard(cell, width, share, style, tblPr, accent, format) {
   const borders = wordChildren(properties, null, ns).find(({ name }) => name === 'w:tcBorders');
   if (borders) {
     const xml = elementXml(properties, borders);
-    const top = wordChildren(xml, null, ns).find(({ name }) => name === 'w:top');
+    const top = wordChildren(xml, null, borders.ns).find(({ name }) => name === 'w:top');
     if (top) {
-      const border = elementXml(xml, top).replace(/\bw:color\s*=\s*(?:"[^"]*"|'[^']*')/u, `w:color="${accent}"`);
+      const colours = Object.values(top.rawAttributes).filter(({ uri, local }) =>
+        uri === WORD_NS && ['color', 'themeColor', 'themeShade', 'themeTint'].includes(local));
+      const rgb = colours.find(({ local }) => local === 'color')?.name ?? 'w:color';
+      const border = elementXml(xml, top).replace(/\s+([^\s=]+)\s*=\s*(?:"[^"]*"|'[^']*')/gu,
+        (attribute, name) => colours.some((item) => item.name === name) ? '' : attribute)
+        .replace(/^<[^\s/>]+/u, (name) => name + ' ' + rgb + '="' + accent + '"');
       properties = replaceElement(properties, borders, replaceElement(xml, top, border));
     }
   }
@@ -1952,7 +1968,13 @@ function templateBookmarkPositions(xml, namespaces, links) {
   const { parser } = templateParser('yer_isareti', true, inherited);
   const open = [];
   const anchors = [];
+  const references = [];
   parser.on('opentag', ({ uri, local, attributes }) => {
+    if (links && uri === WORD_NS && local === 'fldSimple') {
+      const instruction = Object.values(attributes).find((item) => item.uri === WORD_NS && item.local === 'instr')?.value;
+      const target = /^\s*(?:PAGE)?REF\s+(?:"([^"]+)"|([^\s"]+))(?=\s|$)/iu.exec(instruction ?? '');
+      references.push({ name: target?.[1] ?? target?.[2], start: xml.lastIndexOf('<', parser.position - 1) });
+    }
     if (links && uri === WORD_NS && local === 'hyperlink') {
       const name = Object.values(attributes).find((item) => item.uri === WORD_NS && item.local === 'anchor')?.value;
       anchors.push({ name, start: xml.lastIndexOf('<', parser.position - 1), end: parser.position });
@@ -1973,6 +1995,10 @@ function templateBookmarkPositions(xml, namespaces, links) {
         links.push(tag);
         if (parser.position !== tag.end) links.push({ name: tag.name, start: xml.lastIndexOf('<', parser.position - 1), end: parser.position });
       }
+    }
+    if (links && uri === WORD_NS && local === 'fldSimple') {
+      const field = references.pop();
+      if (field.name) links.push({ ...field, end: parser.position });
     }
     if (uri === WORD_NS && (local === 'bookmarkStart' || local === 'bookmarkEnd')) open.pop().end = parser.position;
   });
@@ -2336,9 +2362,9 @@ function insertShareBar(cell, width, share, style, tblPr, format, ns) {
   let inner = width;
   for (const names of [['w:start', 'w:left'], ['w:end', 'w:right']]) {
     const side = (items) => names.map((key) => items.find(({ name }) => name === key)?.attributes).find(Boolean);
-    const margin = [side(margins), side(defaults), side(inherited)].find((item) => item && ['dxa', 'nil'].includes(item['w:type'] ?? 'dxa'));
+    const margin = [side(margins), side(defaults), ...inherited.map(side)].find((item) => item && ['dxa', 'nil'].includes(item['w:type'] ?? 'dxa'));
     const border = side(borders);
-    inner -= Number(margin?.['w:type'] === 'nil' ? 0 : margin?.['w:w'] ?? 0) + (['nil', 'none'].includes(border?.['w:val']) ? 0 : Math.ceil((border?.['w:sz'] ?? 0) * 2.5));
+    inner -= Number(margin?.['w:type'] === 'nil' ? 0 : margin?.['w:w'] ?? 0) + (!border?.['w:val'] || ['nil', 'none'].includes(border['w:val']) ? 0 : Math.ceil((border?.['w:sz'] ?? 0) * 2.5));
   }
   if (!Number.isSafeInteger(inner) || inner <= 0) return cell;
   const colour = paletteHex(style, 'ana_lacivert');
@@ -2951,7 +2977,12 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     const links = [];
     const removed = templateBookmarkPositions(finalDocument, null, links).filter((mark) => omittedBookmarks.has(mark.value[1]));
     removed.push(...links.filter((link) => targets.has(link.name)));
-    for (const mark of removed.sort((a, b) => b.start - a.start)) finalDocument = replaceElement(finalDocument, mark, '');
+    // Basit başvuru alanını önbelleğiyle çıkar. İçindeki bağlantı etiketlerini ikinci kez silme.
+    const ranges = [];
+    for (const mark of removed.sort((a, b) => a.start - b.start)) {
+      if (!ranges.length || mark.start >= ranges.at(-1).end) ranges.push(mark);
+    }
+    for (const mark of ranges.reverse()) finalDocument = replaceElement(finalDocument, mark, '');
   }
   if (plan.yapi) validateBookmarkOrder(templateBookmarkPositions(finalDocument).map(({ value }) => value));
   if (plan.yapi) finalDocument = markContentsForRefresh(finalDocument);

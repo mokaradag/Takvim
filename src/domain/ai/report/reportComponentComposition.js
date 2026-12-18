@@ -547,7 +547,11 @@ export function reportServerShownValues(evidencePackage, cardMeasures = ['tamaml
   const snapshot = new Map([openItem, overdueItem, dueSoon, snapshotMeasure(pkg, 'acik_diger')]
     .filter(Boolean).map((item) => [item.olcu, item.id]));
   for (const name of REPORT_OPEN_TASK_CARD_MEASURES) if ((figure || cardMeasures.includes(name)) && snapshot.has(name)) shown.add(snapshot.get(name));
-  if (figure && snapshot.has('acik_diger')) shown.add(snapshot.get('acik_diger'));
+  if (figure) {
+    if (snapshot.has('acik_diger')) shown.add(snapshot.get('acik_diger'));
+    if (dueSoon.deger === 0) shown.add(openItem.id + '/' + overdueItem.id);
+    if (overdueItem.deger === 0) shown.add(openItem.id + '/' + dueSoon.id);
+  }
   if (cardMeasures.includes('geciken') && share) shown.add(share.kanitlar.join('/'));
   // Tablo 1 (en az iki proje varsa) proje bazında dönemde tamamlananları gösterir; aynı değerler kart ya da grafikle
   // yeniden çizilmez. Model tablosu bu kurala girmez.
@@ -603,8 +607,8 @@ function componentShownKeys(component, index, evidencePackage) {
     const projectSlices = shape.dilim && new Set(values.map((cell) => cell.kapsam?.kimlik)).size > 1;
     const quantity = projectSlices ? index.get(values[0].kanitlar[0])?.olcu : 'acik';
     const project = !projectSlices && values[0].kapsam?.tur === 'proje' ? values[0].kapsam.kimlik : null;
-    const instant = index.get(values[0].kanitlar[0])?.veri_ani;
-    const whole = snapshots.find(({ item, count }) => item.olcu === quantity && (count.kapsam.kimlik ?? null) === project && item.veri_ani === instant);
+    const instant = countMeasure(values[0].kanitlar[0], index, evidencePackage).instant;
+    const whole = snapshots.find(({ item, count }) => item.olcu === quantity && (count.kapsam.kimlik ?? null) === project && count.instant === instant);
     if (whole && (projectSlices || REPORT_MEASURE_PARTITIONS.some(({ parcalar }) =>
       parcalar.length === values.length && values.every((cell) => parcalar.includes(cell.kanitlar.map((ref) => index.get(ref)?.olcu).join('/')))))) keys.push(whole.item.id);
   }
@@ -1014,15 +1018,13 @@ function comparisonCardIssue(current, previous, evidencePackage, counts) {
 
 // Kanıt kimliği değişmez. Uzun veya çakışan eksen adları sıra numarasıyla ayrılır.
 function axisLabels(preferred, originals, reserved) {
-  const used = new Set();
+  const used = new Set(originals.filter((_, i) => !preferred[i]));
   const limit = REPORT_COMPONENT_LIMITS.chartLabelChars;
-  return preferred.map((value, i) => {
-    const base = value || originals[i];
+  return preferred.map((base, i) => {
+    if (!base) return originals[i];
     let label = base;
-    // Sunucunun kısalttığı kod ikinci sunumda yeniden kısaltılmaz.
-    if (!reserved && Array.from(base).length > limit) label = originals[i];
     let n = i + 1;
-    if (reserved?.get(label) === null || Array.from(label).length > limit || used.has(label) || (!value && preferred.includes(label))) {
+    if (reserved?.get(label) === null || Array.from(label).length > limit || used.has(label)) {
       do {
         const suffix = `… (${n++})`;
         label = Array.from(base).slice(0, limit - suffix.length).join('') + suffix;
@@ -1055,6 +1057,12 @@ export function reportChartEvidenceLabels(chart, nameOf, reserved) {
   const codes = rows.map((row) => row.find(Boolean));
   const bySeries = new Set(codes.filter(Boolean)).size > 1 && rows.every((row) => new Set(row.filter(Boolean)).size <= 1);
   const projectAxis = !bySeries && new Set(columns.filter(Boolean)).size > 1;
+  if (reserved && chart.cizim === 'cizgi') {
+    const periods = chart.seriler[0].noktalar.map(({ olcu }) => formatReportMeasurePeriod(olcu));
+    chart = { ...chart, seriler: chart.seriler.map((series) => ({ ...series,
+      noktalar: series.noktalar.map((point, i) => ({ ...point, etiket: periods[i] || point.etiket }))
+    })) };
+  }
   if (!shape?.yigin && !shape?.dilim && !projectAxis && !bySeries) return chart;
   // Eski karma kapsamlı çizimlerin toplamı bir proje değildir.
   if (chart.seriler.some((series) => series.noktalar.some(({ olcu }) => olcu.tur === 'deger' && !olcu.kapsam?.kimlik))
@@ -1062,14 +1070,18 @@ export function reportChartEvidenceLabels(chart, nameOf, reserved) {
   const categories = chart.seriler[0].noktalar.map((point) => point.etiket);
   const cells = categories.map((_, i) => chart.seriler.map((row) => row.noktalar[i].olcu).find((cell) => cell.tur === 'deger'));
   const temporal = bySeries && new Set(cells.filter(Boolean).map(formatReportMeasurePeriod)).size > 1;
-  const labels = axisLabels(projectAxis ? columns : cells.map((cell, i) => {
+  const preferred = projectAxis ? columns : cells.map((cell, i) => {
     if (temporal || !(shape.dilim || bySeries)) return categories[i];
     return MEASURE_CATALOG_LABELS[quantity(cell)] ?? categories[i];
-  }), categories, reserved);
-  const names = axisLabels(bySeries ? codes : chart.seriler.map((series) => {
+  });
+  // Kayıtlı proje eksenini sözlüksüz yeniden adlandırmak, kısaltma ve ad çakışması ayrımlarını siler.
+  const labels = !reserved && (projectAxis || (bySeries && new Set(preferred).size < preferred.length))
+    ? categories : axisLabels(preferred, categories, reserved);
+  const originals = chart.seriler.map((series) => series.ad);
+  const names = !reserved && bySeries ? originals : axisLabels(bySeries ? codes : chart.seriler.map((series) => {
     const kind = quantity(series.noktalar.find(({ olcu }) => olcu.tur === 'deger')?.olcu);
     return shape.dilim && !projectAxis ? 'Açık görev' : MEASURE_CATALOG_LABELS[kind] ?? series.ad;
-  }), chart.seriler.map((series) => series.ad), reserved);
+  }), originals, reserved);
   const seriler = chart.seriler.map((series, j) => ({
     ad: names[j], noktalar: series.noktalar.map((point, i) => ({ ...point, etiket: labels[i] }))
   }));
@@ -1084,7 +1096,8 @@ function cardMeasureLabel(card, nameOf) {
     const project = card.olcu.kapsam?.kimlik;
     if (!project || !measure) return measure;
     const label = measure + ' · ' + project;
-    return Array.from(label).length <= REPORT_COMPONENT_LIMITS.cardLabelChars ? label : null;
+    const limit = REPORT_COMPONENT_LIMITS.cardLabelChars;
+    return Array.from(label).length <= limit ? label : Array.from(label).slice(0, limit - 1).join('') + '…';
   }
   return null;
 }

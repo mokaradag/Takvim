@@ -90,10 +90,10 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     for (const section of draft.belge?.bolumler || []) {
       if (section.bloklar.length) continue;
       const last = prior.document?.bolumler.some((item) => item.kimlik === section.kimlik && item.bloklar.length)
-        ? { version: prior.version, document: prior.document } : prior.cleared?.get(section.kimlik);
+        ? { version: prior.version, before: prior.document, after: draft.belge } : prior.cleared?.get(section.kimlik);
       if (last && draft.revizyonlar?.some((revision) => revision.surum === last.version)) cleared.set(section.kimlik, last);
     }
-    saved.current = { id: draft.kimlik, version: draft.surum, document: draft.belge, cleared, previous: (id) => cleared.get(id)?.document };
+    saved.current = { id: draft.kimlik, version: draft.surum, document: draft.belge, cleared, previous: (id) => cleared.get(id) };
   }
   const given = useRef(null);
   if (given.current?.draft !== draft.kimlik) given.current = { draft: draft.kimlik, ids: new Set() };
@@ -539,10 +539,10 @@ function SizeOptions({ editing, entry, chart }) {
           const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
           if (!step) return;
           event.preventDefault();
-          const next = CHART_SIZES[(CHART_SIZES.indexOf(current) + step + CHART_SIZES.length) % CHART_SIZES.length];
-          const group = event.currentTarget.parentElement;
+          const index = (CHART_SIZES.indexOf(current) + step + CHART_SIZES.length) % CHART_SIZES.length;
+          const next = CHART_SIZES[index];
           if (editing.update(entry.kimlik, { boyut: next === 'otomatik' ? null : next }, `Grafik boyutu: ${REPORT_CHART_SIZE_LABELS[next]}; değerler değişmedi.`)) {
-            requestAnimationFrame(() => group?.querySelector('[aria-checked="true"]')?.focus());
+            event.currentTarget.parentElement?.querySelectorAll('[role="radio"]')[index]?.focus();
           }
         }}
         onClick={() => !active && editing.update(entry.kimlik, { boyut: size === 'otomatik' ? null : size }, `Grafik boyutu: ${label}; değerler değişmedi.`)}>

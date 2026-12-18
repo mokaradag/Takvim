@@ -399,6 +399,8 @@ test('çizgi grafik yalnızca en az üç ardışık dönemin eğilimidir; iki d�
     };
     const trend = outcome(line([point('Eylül 2026', `E${next}`), point('Ekim 2026', previous.id), point('Kasım 2026', current.id)]));
     assert.equal(trend.veri.cizim, 'cizgi');
+    const mislabeled = outcome(line([point('Kasım', `E${next}`), point('Ekim', previous.id), point('Son', current.id)]));
+    assert.equal(mislabeled.veri.seriler[0].noktalar[0].etiket, '1–30 Eylül 2026');
     assert.deepEqual(trend.veri.seriler[0].noktalar.map((item) => item.olcu.deger), [9, 14, 22]);
     assert.equal(composition.reportChartLayout(trend.veri).boyut, 'kompakt');
     assert.equal(composition.reportLineChartLabelled(trend.veri), true);
@@ -426,7 +428,11 @@ test('çizgi grafik yalnızca en az üç ardışık dönemin eğilimidir; iki d�
     const projects = ['P-A', 'P-B'].map((ad) => ({ ad, noktalar: trend.veri.seriler[0].noktalar.map(({ etiket, olcu }) =>
       ({ etiket, olcu: { ...olcu, kapsam: { tur: 'proje', kimlik: ad } } })) }));
     const multi = composition.reportChartEvidenceLabels({ ...trend.veri, seriler: projects }, () => 'tamamlanan');
-    for (const series of multi.seriler) assert.deepEqual(series.noktalar.map((point) => point.etiket), ['Eylül 2026', 'Ekim 2026', 'Kasım 2026']);
+    for (const series of multi.seriler) assert.deepEqual(series.noktalar.map((point) => point.etiket), ['1–30 Eylül 2026', '1–31 Ekim 2026', '1–30 Kasım 2026']);
+    const legacy = { ...multi, cizim: 'cubuk', seriler: multi.seriler.map((series) => ({
+      ...series, noktalar: series.noktalar.map((point, i) => ({ etiket: 'Grup ' + i, olcu: series.noktalar[0].olcu }))
+    })) };
+    assert.deepEqual(composition.reportChartEvidenceLabels(legacy, () => 'tamamlanan'), legacy);
     const incomplete = structuredClone(trend.veri);
     incomplete.seriler.push(structuredClone(incomplete.seriler[0]));
     incomplete.seriler[0].noktalar[2].olcu = { tur: 'bos' };
@@ -545,6 +551,13 @@ test('tekrarsızlık kuralı: sunucunun gösterdiği değerler kurumsal stilin k
   for (const id of ['E1', 'E2', 'E3', 'E4', 'E5']) assert.ok(figure.has(id), id);
   assert.equal(figure.has(key(ref('F1'))), false);
   assert.deepEqual([...composition.reportServerShownValues(pkg, [])].sort(), ['E2', 'E3', 'E4', 'E5']);
+  for (const [zero, difference] of [['E4', 'E2/E3'], ['E3', 'E2/E4']]) {
+    const example = structuredClone(pkg);
+    example.kanitlar.find(({ id }) => id === zero).deger = 0;
+    example.kanitlar[4].deger = 8 - example.kanitlar[2].deger - example.kanitlar[3].deger;
+    assert.ok(composition.reportServerShownValues(example, []).has(difference));
+    assert.ok(!figure.has(difference));
+  }
   const single = structuredClone(pkg);
   single.istek.kapsam = { tur: 'proje', kimlikler: ['P-A'] };
   for (const item of single.kanitlar) item.kapsam = ['P-A'];
@@ -650,6 +663,22 @@ test('parça–bütün sözleşmesi: geçersiz grafikler yalnızca kendi yerinde
         { cizim: kind, measures: truncated }), editing.ReportLayoutError);
       assert.equal(convert(totals(['acik_diger', 'geciken', 'yaklasan_7_gun']), kind).cizim, kind);
     }
+    const checkChart = composition.conversionEvidenceCheck(base);
+    for (const mixed of [true, false]) {
+      const ids = [mixed ? id('acik', { donem: null }) : id('acik', { project: codes[2], donem: null }),
+        ...codes.slice(0, 2).map((project) => id('acik', { project, donem: null }))];
+      const veri = editing.buildMeasureComponentData('grafik', ids.map((key) => catalog.get(key)),
+        { cizim: 'cubuk', measures: catalog, savedDrawing: 'cubuk' });
+      const component = { kimlik: 'riskler:grafik.1', tur: 'grafik', sahip: 'sunucu', kaynaklar: ids, veri };
+      const menu = editing.componentConversionOptions(component, checkChart).find((item) => item.cizim === 'yatay_cubuk');
+      assert.equal(menu.uygun, !mixed);
+      const entry = { kimlik: component.kimlik, kaynak: { tur: 'taslak', bilesen: component.kimlik } };
+      const context = { draftComponents: new Map([[component.kimlik, component]]), checkChart };
+      assert.equal(editing.materializeLayoutEntry(entry, context).veri.cizim, 'cubuk');
+      const convert = () => editing.materializeLayoutEntry({ ...entry, cizim: 'yatay_cubuk' }, context);
+      if (mixed) assert.throws(convert, editing.ReportLayoutError);
+      else assert.equal(convert().veri.cizim, 'yatay_cubuk');
+    }
     const single = structuredClone(base);
     single.istek.kapsam = { tur: 'proje', kimlikler: [codes[0]] };
     single.kanitlar = single.kanitlar.filter((item) => item.tur === 'olcu' && !item.donem && item.kapsam.length > 1);
@@ -686,6 +715,9 @@ test('parça–bütün sözleşmesi: geçersiz grafikler yalnızca kendi yerinde
     collision.kanitlar.find((item) => item.tur === 'gorev' && item.proje === codes[1] && !item.kesit_sonrasi_degisti).proje_adi = codes[0];
     assert.equal(outcome(pie(rows('acik'), 'cubuk'), collision), 'GECERLI');
     assert.equal(outcome(pie(slices('acik'), 'cubuk'), collision), 'OLCU');
+    const saved = assemble(pie(rows('acik'), 'cubuk'), collision).bilesenler[0].veri;
+    assert.notEqual(saved.seriler[0].noktalar[0].etiket, codes[0]);
+    assert.deepEqual(composition.reportChartEvidenceLabels(saved, () => 'acik'), saved);
     const overdue = slices('geciken').find(({ olcu }) => base.kanitlar.find((item) => item.id === olcu.gonderge).deger > 0);
     const card = composition.assembleSectionComponents([{ tur: 'gosterge_karti', veri: { kartlar: [{ etiket: 'Geciken', olcu: overdue.olcu }] } }], {
       bolum: { kimlik: 'riskler', rol: 'riskler', kaynak_izni: null }, izinli: [{ tur: 'gosterge_karti', en_cok: 1 }],
@@ -708,6 +740,13 @@ test('parça–bütün sözleşmesi: geçersiz grafikler yalnızca kendi yerinde
     for (const item of long.kanitlar) {
       if (item.kapsam) item.kapsam = item.kapsam.map((code) => names[codes.indexOf(code)] ?? code);
     }
+    const risk = composition.assembleSectionComponents([{ tur: 'gosterge_karti', veri: {
+      kartlar: [{ etiket: 'Tamamlanan görev', olcu: overdue.olcu }] } }], {
+      bolum: { kimlik: 'riskler', rol: 'riskler', kaynak_izni: null }, izinli: [{ tur: 'gosterge_karti', en_cok: 1 }],
+      evidencePackage: long, knownRefs: composition.reportCompositionKnownRefs(long)
+    }).bilesenler[0].veri.kartlar[0];
+    assert.equal(risk.olcu.kapsam.kimlik, names[codes.indexOf(overdue.etiket)]);
+    assert.equal(risk.etiket, ('Geciken görev · ' + risk.olcu.kapsam.kimlik).slice(0, 59) + '…');
     const ring = assemble(pie(rows('acik'), 'halka'), long).bilesenler[0].veri;
     const reserved = structuredClone(long);
     const alias = ring.seriler[0].noktalar[0].etiket;
@@ -760,6 +799,15 @@ test('parça–bütün sözleşmesi: geçersiz grafikler yalnızca kendi yerinde
     });
     assert.equal(result.bilesenler.length, 1, 'Yığın daha önce gösterilmeyen proje toplamlarını ekler.');
     assert.ok(codes.every((project) => shown.has(id('acik', { project, donem: null }))));
+    const mixed = structuredClone(base);
+    const total = measure(mixed, 'acik', { project: codes[0], donem: null });
+    total.veri_ani = new Date(total.veri_ani).toISOString();
+    const displayed = new Set();
+    composition.assembleSectionComponents([normal], {
+      bolum: { kimlik: 'riskler', rol: 'riskler', kaynak_izni: null }, izinli: [{ tur: 'grafik', en_cok: 1 }], evidencePackage: mixed,
+      knownRefs: composition.reportCompositionKnownRefs(mixed), gosterilen: displayed
+    });
+    assert.ok(displayed.has(total.id));
     const percent = (cizim) => composition.assembleSectionComponents([stacked(cizim, normal.veri.seriler)], {
       bolum: { kimlik: 'riskler', rol: 'riskler', kaynak_izni: null }, izinli: [{ tur: 'grafik', en_cok: 1 }], evidencePackage: base,
       knownRefs: composition.reportCompositionKnownRefs(base), gosterilen: shown
@@ -978,6 +1026,8 @@ test('görsel ek ölçüler katalogdaki gecikme payını ve bölüm odağındaki
     assert.deepEqual(brief.paragraf_araligi, [1, 1]);
     assert.ok(brief.sozcuk_araligi[1] <= 40);
     const supported = buildReportSectionPlan(pkg, style, { kaynakKimlikleri: ['Y1'] });
+    assert.match(brief.yonerge, /aktarılacak bir gelişme ya da kayıt yok/u);
+    assert.doesNotMatch(supported.bolumler.find((item) => item.kimlik === brief.kimlik).yonerge, /aktarılacak bir gelişme ya da kayıt yok/u);
     assert.ok(supported.bolumler.find((item) => item.kimlik === brief.kimlik).sozcuk_araligi[1] > 40);
     assert.ok(plan.bolumler.reduce((n, item) => n + item.sozcuk_araligi[0], 0) >= 2500);
   });

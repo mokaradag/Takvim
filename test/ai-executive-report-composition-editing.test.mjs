@@ -902,6 +902,49 @@ test('boşaltılan isteğe bağlı bölümün kaydından sonra geri alma eski gr
   });
 });
 
+test('iki ayrı boşaltma sonrasında iki özgün grafik her iki sırada geri alınır, üçüncü kopya kaydedilemez', async () => {
+  const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
+  const { REPORT_BENCH_USERS } = await import('./helpers/executiveReportBenchmarkSeed.mjs');
+  const sections = ['riskler', 'oncelikler'];
+  for (const order of [sections, [...sections].reverse()]) {
+    await withStudioStack({}, async ({ deps }) => {
+      const body = config();
+      body.istek.kapsam = { tur: 'projeler', kimlikler: ['PRJ-PUSULA'] };
+      let view = await generate(deps, body);
+      const stored = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
+      const original = structuredClone(view.belge);
+      const section = (doc, id) => doc.bolumler.find((item) => item.kimlik === id);
+      for (const id of sections) {
+        const chart = { ...entry(id + ':grafik.1', 0, { tur: 'olcu', olculer: ['E3', 'E4'] }), cizim: 'cubuk', baslik: 'Görevler ' + id };
+        section(original, id).bilesenler = [chart];
+        stored.duzenKimlikleri.set(chart.kimlik, editing.layoutDerivationKey(chart));
+      }
+      stored.belge = stored.revizyonlar[0].belge = original;
+      const doc = structuredClone(original);
+      for (const id of sections) {
+        Object.assign(section(doc, id), { bloklar: [], bilesenler: [] });
+        view = await save(deps, view, structuredClone(doc));
+      }
+      for (const id of order) {
+        Object.assign(section(doc, id), section(original, id));
+        view = await save(deps, view, structuredClone(doc));
+      }
+      const reopened = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+      for (const id of sections) assert.deepEqual(freeOf(reopened, id).map((c) => [c.kimlik, c.veri.cizim]), [[id + ':grafik.1', 'cubuk']]);
+      const [first] = section(doc, order[0]).bilesenler;
+      await rejectsCode(save(deps, reopened, withLayout(reopened, order[0], [first, { ...first, kimlik: order[0] + ':grafik.2' }])));
+      const reviewed = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: {
+        surum: reopened.surum, incelemeSurumu: reopened.incelemeSurumu,
+        inceleme: reopened.belge.bolumler.filter((item) => item.bloklar.length).map((item) => ({ bolum: item.kimlik, incelendi: true }))
+      } });
+      const approved = await svc.approveStudioDraft({ draftId: view.kimlik, deps, body: { surum: reviewed.surum, incelemeSurumu: reviewed.incelemeSurumu, beyan: true } });
+      const exported = await svc.exportStudioDraft({ draftId: view.kimlik, deps, body: { surum: approved.surum, incelemeSurumu: approved.incelemeSurumu } });
+      const texts = wordParagraphs(exported.buffer);
+      for (const id of sections) assert.ok(texts.some((text) => text.includes('Görevler ' + id)));
+    });
+  }
+});
+
 test('kayıtlı karma kapsamlı katalog grafiği ve yinelenen ölçülü tablo dönüşümü yalnız aynı kaynağa bağlıdır', () => {
   const measures = new Map(['E1', 'E2', 'E3'].map((id, i) => {
     const olcu = cell(4, id);
@@ -920,6 +963,11 @@ test('kayıtlı karma kapsamlı katalog grafiği ve yinelenen ölçülü tablo d
   const draftComponents = new Map([[table.kimlik, table]]);
   const cards = entry('faaliyetler:gosterge_karti.1', 0, { tur: 'taslak', bilesen: table.kimlik });
   const context = { draftComponents, savedDocument: { bolumler: [{ bilesenler: [cards] }] } };
+  const converted = { ...cards, kimlik: 'faaliyetler:grafik.2', cizim: 'cubuk' };
+  const saved = { draftComponents, savedDocument: { bolumler: [{ bilesenler: [converted] }] } };
+  assert.equal(editing.materializeLayoutEntry(converted, saved).veri.seriler[0].noktalar.length, 4);
+  assert.throws(() => editing.materializeLayoutEntry({ ...converted, cizim: 'yatay_cubuk' }, saved), editing.ReportLayoutError);
+  assert.throws(() => editing.materializeLayoutEntry(converted, { draftComponents }), editing.ReportLayoutError);
   assert.equal(editing.materializeLayoutEntry(cards, context).veri.kartlar.length, 4);
   assert.throws(() => editing.materializeLayoutEntry(cards, { draftComponents }), editing.ReportLayoutError);
   assert.throws(() => editing.materializeLayoutEntry({ ...cards, kimlik: 'faaliyetler:gosterge_karti.2' }, context), editing.ReportLayoutError);

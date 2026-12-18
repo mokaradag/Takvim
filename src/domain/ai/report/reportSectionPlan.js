@@ -929,9 +929,10 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
   const step = compactBudget ? 1 : 10;
   const styleFloor = floorFor(included.length);
   const sectionFloor = structure ? Math.min(styleFloor, Math.floor(totalMax / included.length)) : styleFloor;
+  const sourcesFor = (section) => structure ? reportSectionAllowedSources(structure, section.kimlik, kaynakKimlikleri) : kaynakKimlikleri;
   const brief = (section) => isLongReportPeriod(pkg.istek) && section.zorunlu
     && (['one_cikan_gelismeler', 'faaliyetler'].includes(section.kimlik) || section.yapi?.ozel)
-    && !allocation[section.havuz].length && !(structure ? reportSectionAllowedSources(structure, section.kimlik, kaynakKimlikleri).length : kaynakKimlikleri.length);
+    && !allocation[section.havuz].length && !sourcesFor(section).length;
   const weightSum = included.reduce((sum, section) => sum + (brief(section) ? 0 : section.agirlik), 0);
   const briefCount = included.filter(brief).length;
   const [paraMin, paraMax] = writerStyle.paragrafSozcukAraligi;
@@ -1006,7 +1007,7 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
     const paraLow = sparse ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(1, Math.floor(min / paraMax)));
     const paraHigh = sparse ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(paraLow, Math.ceil(max / paraMin)));
     const focusEvidence = uniqueOrdered(allocation[section.havuz], refOrder, itemTypeById);
-    const allowedSources = structure ? reportSectionAllowedSources(structure, section.kimlik, kaynakKimlikleri) : [];
+    const allowedSources = sourcesFor(section);
     const isEmptyMandatoryContentSection = section.zorunlu
       && (section.kimlik === 'one_cikan_gelismeler' || section.kimlik === 'faaliyetler' || Boolean(section.yapi?.ozel))
       && focusEvidence.length === 0

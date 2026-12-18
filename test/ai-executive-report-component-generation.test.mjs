@@ -739,7 +739,7 @@ test('Word yalnızca taslağın bileşenlerini ve planın görsel sunumunu kabul
     const aliased = writeOoxmlPackage([...alias]);
     validateExecutiveReportTemplate(aliased, style);
     const aliasedXml = readZipEntries(render({ template: aliased }).buffer).get('word/document.xml').toString('utf8');
-    assert.match(aliasedXml, /<b:pPr><w:pStyle w:val="Caption"\/><w:keepNext\/><w:ind w:left="(\d+)" w:right="\1"\/><\/b:pPr>/u);
+    assert.match(aliasedXml, /<b:pPr><w:pStyle w:val="Caption"\/><w:keepNext\/><w:ind w:left="2031" w:right="2031"\/><\/b:pPr>/u);
     const custom = structuredClone(style);
     custom.sablon.belge_ozellikleri.bilginbilesensayisi = 'Örnek';
     const props = parts.get('docProps/custom.xml').toString('utf8');
@@ -906,7 +906,10 @@ test('Word yüzde grafiği ölçeği değiştirmeden tam sayıda kesir ayırıc�
     const saved = await svc.saveStudioDraft({ deps, draftId: view.kimlik, body: { belge, surum: opened.surum, incelemeSurumu: opened.incelemeSurumu } });
     const reopened = await svc.readStudioDraft({ deps, draftId: view.kimlik });
     assert.equal(reopened.surum, saved.surum);
+    assert.equal(freeBlocks(reopened).find((item) => item.kimlik === component.kimlik).veri.boyut, 'tam');
     const doc = await exportDocx(deps, await approve(deps, await review(deps, reopened)));
+    const drawing = doc.xml.match(/<w:drawing>[\s\S]*?<\/w:drawing>/gu).find((part) => part.includes('rIdBilesenGrafik'));
+    assert.match(drawing, /<wp:extent cx="5731510"/u);
     const chart = doc.entries.get('word/charts/chart-bilesen1.xml').toString('utf8');
     assert.equal(chart.split('&quot;%&quot;General').length - 1, 3);
     assert.match(chart, /<c:v>50<\/c:v>/u);
@@ -1316,9 +1319,28 @@ test('öznitelikli kart paragraflarında dağılım çubuğu hücrenin iç geni�
     const bar = doc.xml.match(/<w:tbl><w:tblPr><w:tblW w:w="2800" w:type="dxa"\/>[\s\S]*?<\/w:tbl>/u)?.[0];
     assert.ok(bar);
     const share = freeBlocks(view).find(({ tur }) => tur === 'gosterge_karti').veri.kartlar[0].olcu.deger;
-    const filled = Math.round(2800 * share / 100);
+    assert.equal(share, 100);
+    const filled = 2800;
     const expected = [filled, 2800 - filled].filter(Boolean);
     assert.deepEqual([...bar.matchAll(/<w:gridCol w:w="(\d+)"/gu)].map(([, value]) => Number(value)), expected);
     assert.deepEqual([...bar.matchAll(/<w:tcW w:w="(\d+)"/gu)].map(([, value]) => Number(value)), expected);
+  });
+  // Pusula'da iki açık işten biri gecikmiş, Meltem'de bir açık iş zamanında.
+  await withStudioStack({}, async (stack) => {
+    const assets = await loadStudioAssets();
+    const style = structuredClone(assets.style);
+    style.gorseller.gosterge_kartlari = ['geciken', 'yaklasan_7_gun'];
+    const deps = { ...stack.deps, loadAssets: async () => ({ ...assets, style }) };
+    const body = config();
+    body.istek.kapsam = { tur: 'projeler', kimlikler: ['PRJ-PUSULA', 'PRJ-MELTEM'] };
+    const view = await generate(deps, body);
+    assert.match(view.sunum.kartlar.find((item) => item.name === 'geciken').aciklama, /%33,3/u);
+    const doc = await exportDocx(deps, await approve(deps, await review(deps, view)));
+    const bar = doc.xml.match(/<w:tbl><w:tblPr><w:tblW w:w="2800" w:type="dxa"\/>[\s\S]*?<\/w:tbl>/u)?.[0];
+    assert.ok(bar);
+    const filled = Math.round(2800 / 3);
+    for (const pattern of [/<w:gridCol w:w="(\d+)"/gu, /<w:tcW w:w="(\d+)"/gu]) {
+      assert.deepEqual([...bar.matchAll(pattern)].map(([, value]) => Number(value)), [filled, 2800 - filled]);
+    }
   });
 });
