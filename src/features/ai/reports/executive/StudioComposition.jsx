@@ -21,7 +21,7 @@ import {
   stepLayoutEntry
 } from '../../../../domain/ai/report/reportCompositionEditing.js';
 import {
-  formatReportMeasure,
+  formatReportMeasure, reportShareParts,
   REPORT_CHART_SIZE_LABELS,
   REPORT_COMPONENT_TYPE_LABELS,
   REPORT_COMPONENT_LIMITS,
@@ -83,12 +83,12 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
   const permissions = useMemo(() => new Map((layoutData?.izinler ?? []).map((entry) => [entry.bolum, new Map(entry.izinli.map((choice) => [choice.tur, choice.en_cok]))])), [layoutData]);
   // Geri alma sırasında önceki otomatik kaydın yerleşimleri sunucuyla aynı kurala tabidir.
   const saved = useRef({});
-  if (saved.current.id !== draft.kimlik) saved.current = { id: draft.kimlik, version: draft.surum, document: draft.belge };
+  if (saved.current.id !== draft.kimlik) saved.current = { id: draft.kimlik, version: draft.surum, origins: new Map(), document: draft.belge };
   if (saved.current.version !== draft.surum) {
     const prior = saved.current;
-    const previous = clearedLayoutEntries(prior.previous ?? [], prior.document, draft.belge, prior.version)
+    const previous = clearedLayoutEntries(prior.previous ?? [], prior.document, draft.belge, prior.version, [...draftComponents.values()])
       .filter(({ version }) => draft.revizyonlar?.some((revision) => revision.surum === version));
-    saved.current = { id: draft.kimlik, version: draft.surum, document: draft.belge, previous };
+    saved.current = { id: draft.kimlik, version: draft.surum, origins: new Map(), document: draft.belge, previous };
   }
   const given = useRef(null);
   if (given.current?.draft !== draft.kimlik) given.current = { draft: draft.kimlik, ids: new Set() };
@@ -266,6 +266,8 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     return accepted;
   }, [onNotice, commit, describe, layoutOf, readOnly, sectionOf, onPlacement]);
 
+  // Aynı düzenleme içinde geri dönen grafiğin özgün kimliğini koru.
+  const chartOrigins = saved.current.origins;
   const moveToSection = useCallback((kimlik, targetId, konum = null, cursor = null) => {
     const source = sectionOf(kimlik);
     const target = docRef.current.bolumler.find((section) => section.kimlik === targetId);
@@ -275,7 +277,10 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     const problem = capacityProblem(targetId, type);
     if (problem) { onNotice?.(problem); return null; }
     // Bölümler arası taşıma yeni kimlik alır; kaynak (taslak bileşeni ya da ölçüler) aynı kalır.
-    const id = allocate(targetId, type);
+    const origin = chartOrigins.get(kimlik);
+    const returning = origin && parseRichTextLayoutId(origin).bolum === targetId
+      && !layoutOf(target).some((item) => item.kimlik === origin);
+    const id = returning ? origin : allocate(targetId, type);
     if (!id) return null;
     const moved = insertLayoutEntry(layoutOf(target), { ...entry, kimlik: id }, target.bloklar, konum, cursor);
     if (!moved) { onNotice?.(INVALID_PLACEMENT); return null; }
@@ -283,11 +288,12 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     const remaining = layoutOf(source).filter((item) => item.kimlik !== kimlik);
     if (!commit(targetId, moved, `${TYPE_LABEL(type)} “${title}” bölümüne taşındı.`,
       { kimlik: source.kimlik, bilesenler: remaining })) return null;
+    if (type === 'grafik' && !returning) chartOrigins.set(id, origin ?? kimlik);
     setSelected(id);
     onPlacement?.(targetId, moved, { insert: id, cursor });
     onMove?.(targetId);
     return id;
-  }, [allocate, onNotice, capacityProblem, commit, docRef, layoutOf, readOnly, sectionOf, draft.bolumler, onMove, onPlacement]);
+  }, [chartOrigins, allocate, onNotice, capacityProblem, commit, docRef, layoutOf, readOnly, sectionOf, draft.bolumler, onMove, onPlacement]);
 
   const place = useCallback((kimlik, sectionId, konum, cursor) => {
     const source = sectionOf(kimlik);
@@ -598,6 +604,7 @@ function CalloutFields({ editing, entry }) {
 }
 
 function MeasurePicker({ editing, adding, onDone }) {
+  const { valueOf } = React.useContext(MeasureLookup);
   const { sectionId, konum, narrative, cursor, tur: type } = adding;
   const [picked, setPicked] = useState([]);
   const [title, setTitle] = useState('');
@@ -623,7 +630,7 @@ function MeasurePicker({ editing, adding, onDone }) {
           <input type="checkbox" autoFocus={!adding.drawer && type === 'gosterge_karti' && measure === editing.measures.find((item) => item.olcu.tur === 'deger')} disabled={missing || (picked.length >= limit && !picked.includes(measure.kimlik))} checked={picked.includes(measure.kimlik)}
             onChange={(event) => setPicked((list) => (event.target.checked ? [...list, measure.kimlik] : list.filter((ref) => ref !== measure.kimlik)))} />
           <span>{measure.etiket}
-            {measure.olcu.kapsam?.tur === 'proje' && !measure.etiket.endsWith(measure.olcu.kapsam.kimlik) && <> · {measure.olcu.kapsam.kimlik}</>}{measure.kismi ? ' · Kısmi (yalnızca görünür görevler)' : ''}</span><strong>{formatReportMeasure(measure.olcu)}</strong>
+            {measure.olcu.kapsam?.tur === 'proje' && !measure.etiket.endsWith(measure.olcu.kapsam.kimlik) && <> · {measure.olcu.kapsam.kimlik}</>}{measure.kismi ? ' · Kısmi (yalnızca görünür görevler)' : ''}</span><strong>{formatReportMeasure(measure.olcu, reportShareParts(measure.olcu, valueOf))}</strong>
         </label>;
       })}
     </fieldset>

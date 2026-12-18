@@ -4251,6 +4251,10 @@ test('yazarda boş kart listesi korunur, null ayar varsayılan kartlarla aynı i
   const evidencePackage = pkgOf('S04');
   const prepare = (gosterge_kartlari) => writer.prepareReportWriterRequest({ evidencePackage,
     style: { ...style, gorseller: { ...style.gorseller, gosterge_kartlari } }, bilesenler: { gorseller: 'temel' } });
+  const direct = (gosterge_kartlari) => prompt.buildReportWriterMessages({ evidencePackage, plan: prepare(undefined).plan,
+    style: { ...style, gorseller: { ...style.gorseller, gosterge_kartlari } } });
+  assert.deepEqual(direct(null), direct(undefined));
+  assert.notDeepEqual(direct([]), direct(null));
   assert.deepEqual(prepare(null).messages, prepare(undefined).messages);
   assert.notDeepEqual(prepare([]).messages, prepare(null).messages);
   assert.throws(() => prepare('acik'));
@@ -4290,4 +4294,24 @@ test('çok baytlı geniş planda aynı bileşen izinleri yalnızca bir kez ileti
   for (const section of body.bolumler) {
     assert.deepEqual(body.bilesen_izinleri[section.bilesenler.izinli], bilesenler.bolumler.find(({ bolum }) => bolum === section.kimlik).izinli);
   }
+});
+
+test('ek kaynaklı seyrek planda uzun dönem alt sınırı tek kısa paragrafa zorlanmaz', () => {
+  const build = (rapor_turu, start, end, sources = true) => {
+    const pkg = pkgOf('S42');
+    const donem = { baslangic: '2026-' + start, bitis: '2026-' + end };
+    Object.assign(pkg.istek, { rapor_turu, donem, ayrinti: 'kapsamli' });
+    pkg.kanitlar[0].donem = donem;
+    delete pkg.tamlik.karakter_sayisi;
+    return plan.buildReportSectionPlan(pkg, style, { kapaliBolumler: ['riskler', 'oncelikler'], kaynakKimlikleri: sources ? ['Y1', 'Y2', 'Y3'] : [] });
+  };
+  const short = build('ozel', '10-26', '11-08');
+  const long = build('ozel', '10-25', '11-08');
+  assert.deepEqual(short.sozcuk_araligi, build('haftalik', '11-02', '11-08').sozcuk_araligi);
+  assert.deepEqual(long.sozcuk_araligi, build('aylik', '10-01', '10-31').sozcuk_araligi);
+  assert.ok(long.sozcuk_araligi[0] > short.sozcuk_araligi[1]);
+  assert.ok(long.bolumler[0].sozcuk_araligi[0] > 180);
+  assert.ok(long.bolumler[0].paragraf_araligi[1] >= 2);
+  assert.doesNotMatch(long.bolumler[0].yonerge, /tek kısa paragraf/u);
+  assert.deepEqual(short.bolumler[0].paragraf_araligi, [1, 1]);
 });

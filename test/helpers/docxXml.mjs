@@ -353,6 +353,28 @@ export function checkOoxmlElementOrder(document, name) {
   }
 }
 
+function packageContentType(types, partByAsciiLower) {
+  const overrides = new Map();
+  const defaults = new Map();
+  for (const element of types.children) {
+    const type = attr(element, 'ContentType');
+    assert.ok(type && !/macroEnabled|vbaProject|oleObject/iu.test(type), 'izin verilmeyen içerik türü');
+    assert.equal(element.namespaceURI, TYPES, 'içerik türü ad alanı');
+    if (element.localName === 'Override') {
+      const part = attr(element, 'PartName');
+      const key = part?.startsWith('/') ? toAsciiLower(part.slice(1)) : null;
+      assert.ok(key && partByAsciiLower.has(key) && !overrides.has(key), 'geçersiz içerik türü parçası');
+      overrides.set(key, type);
+    } else {
+      const extension = attr(element, 'Extension')?.toLowerCase();
+      assert.ok(element.localName === 'Default' && extension && !defaults.has(extension), 'geçersiz varsayılan içerik türü');
+      defaults.set(extension, type);
+    }
+  }
+  return (name) => overrides.get(toAsciiLower(name))
+    ?? (/\.rels$/iu.test(name) ? defaults.get('rels') : defaults.get(posix.extname(name).slice(1).toLowerCase()));
+}
+
 /** Okunabilir XML parçalarını ve paket içi bağlantıları kanonik DOCX sözleşmesine göre denetler. */
 export function validateDocxXml(pkg) {
   const documents = new Map();
@@ -373,25 +395,7 @@ export function validateDocxXml(pkg) {
     return documents.get(name);
   };
   const types = assertRoot(xml('[Content_Types].xml'), TYPES, 'Types', '[Content_Types].xml');
-  const overrides = new Map();
-  const defaults = new Map();
-  for (const element of types.children) {
-    const type = attr(element, 'ContentType');
-    assert.ok(type && !/macroEnabled|vbaProject|oleObject/iu.test(type), 'izin verilmeyen içerik türü');
-    assert.equal(element.namespaceURI, TYPES, 'içerik türü ad alanı');
-    if (element.localName === 'Override') {
-      const part = attr(element, 'PartName');
-      const key = part?.startsWith('/') ? toAsciiLower(part.slice(1)) : null;
-      assert.ok(key && partByAsciiLower.has(key) && !overrides.has(key), 'geçersiz içerik türü parçası');
-      overrides.set(key, type);
-    } else {
-      const extension = attr(element, 'Extension')?.toLowerCase();
-      assert.ok(element.localName === 'Default' && extension && !defaults.has(extension), 'geçersiz varsayılan içerik türü');
-      defaults.set(extension, type);
-    }
-  }
-  const contentType = (name) => overrides.get(toAsciiLower(name))
-    ?? (/\.rels$/iu.test(name) ? defaults.get('rels') : defaults.get(posix.extname(name).slice(1).toLowerCase()));
+  const contentType = packageContentType(types, partByAsciiLower);
   for (const name of pkg.names) {
     if (name === '[Content_Types].xml') continue;
     if (/\.rels$/iu.test(name)) {
@@ -457,12 +461,14 @@ export function componentChartLinks(parts) {
     const [rel] = matches;
     assert.equal(attr(rel, 'Type'), namespaces.r + '/' + kind);
     assert.equal(attr(rel, 'TargetMode') ?? 'Internal', 'Internal');
-    const path = posix.join(posix.dirname(source), attr(rel, 'Target'));
+    const targetPath = attr(rel, 'Target');
+    const path = posix.resolve('/', posix.dirname(source), targetPath).slice(1);
     assert.ok(parts.has(path), path + ': ilişki hedefi yok');
     return path;
   };
   const main = 'word/document.xml';
   const types = assertRoot(read('[Content_Types].xml'), TYPES, 'Types', '[Content_Types].xml');
+  const contentType = packageContentType(types, new Map([...parts.keys()].map((name) => [toAsciiLower(name), name])));
   return all(read(main), 'w:drawing').flatMap((drawing) => all(drawing, 'c:chart')).map((ref, index) => {
     const name = target(main, ref, 'chart');
     assert.equal(name, `word/charts/chart-bilesen${index + 1}.xml`);
@@ -475,6 +481,7 @@ export function componentChartLinks(parts) {
     assert.equal(data.length, 1, name + ': çalışma kitabı başvurusu tekil olmalı');
     const workbookName = target(name, data[0], 'package');
     assert.equal(workbookName, `word/embeddings/bilesen-verisi${index + 1}.xlsx`);
+    assert.equal(contentType(workbookName), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     return { name, doc, workbookName };
   });
 }
@@ -495,6 +502,7 @@ export function checkChartWorkbook(doc, workbook, series) {
   assert.equal(relation?.type, namespaces.r + '/worksheet');
   const sheet = assertRoot(parse(relation.target), ns, 'worksheet', relation.target);
   const cells = new Map([...sheet.getElementsByTagNameNS('*', 'c')].map((cell) => [cell.getAttribute('r'), cell]));
+  const label = (cell) => cell.textContent.replace(/_x([0-9a-f]{4})_/giu, (_, code) => String.fromCharCode(Number.parseInt(code, 16)));
   const exported = all(doc, 'c:ser');
   assert.equal(exported.length, series.length);
   for (const [i, { ad, noktalar }] of series.entries()) {
@@ -503,20 +511,27 @@ export function checkChartWorkbook(doc, workbook, series) {
     const ser = exported[i];
     assert.deepEqual(all(ser, 'c:f').map((node) => node.textContent),
       [`Veri!$${column}$1`, `Veri!$A$2:$A$${end}`, `Veri!$${column}$2:$${column}$${end}`]);
-    assert.equal(cells.get(column + '1').textContent, ad);
+    assert.equal(label(cells.get(column + '1')), ad);
     assert.equal(all(all(ser, 'c:tx')[0], 'c:v')[0].textContent, ad);
     for (const [tag, col] of [['c:cat', 'A'], ['c:val', column]]) {
       const points = all(all(ser, tag)[0], 'c:pt');
-      assert.equal(points.length, noktalar.length);
+      assert.equal(all(all(ser, tag)[0], 'c:ptCount')[0].getAttribute('val'), String(noktalar.length));
+      assert.equal(points.length, noktalar.filter((point) => tag === 'c:cat' || point.olcu.tur === 'deger').length);
       for (const [j, point] of noktalar.entries()) {
         const cell = cells.get(col + (j + 2));
+        const cached = points.find((node) => node.getAttribute('idx') === String(j));
+        if (tag === 'c:val' && point.olcu.tur === 'bos') {
+          assert.equal(cached, undefined);
+          assert.equal(cell?.textContent ?? '', '');
+          continue;
+        }
         const expected = tag === 'c:cat' ? point.etiket : String(point.olcu.deger);
         if (tag === 'c:val') {
           assert.ok(!cell.hasAttribute('t') || cell.getAttribute('t') === 'n');
           assert.ok(cell.getElementsByTagNameNS('*', 'v')[0]?.textContent.trim());
         }
-        assert.equal(cell.textContent, expected);
-        assert.equal(all(points.find((node) => node.getAttribute('idx') === String(j)), 'c:v')[0].textContent, expected);
+        assert.equal(tag === 'c:cat' ? label(cell) : cell.textContent, expected);
+        assert.equal(all(cached, 'c:v')[0].textContent, expected);
       }
     }
   }

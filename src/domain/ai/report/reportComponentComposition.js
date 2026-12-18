@@ -207,6 +207,10 @@ export function sameCodes(a, b) {
   return a.length === b.length && codes.size === a.length && new Set(b).size === b.length && b.every((code) => codes.has(code));
 }
 
+function sameCoverage(a, b) {
+  return a.tamlik === b.tamlik && (a.kayit_kapsami ?? a.tamlik) === (b.kayit_kapsami ?? b.tamlik);
+}
+
 export function sameScope(a, b) {
   return sameCodes(a.kapsam, b.kapsam) && SCOPE_FIELDS.every((field) => a[field] === b[field]);
 }
@@ -298,7 +302,7 @@ export function resolveReportMeasure(cell, index, evidencePackage) {
   }
   const a = left.item;
   const b = right.item;
-  if (a.tamlik !== b.tamlik || (a.kayit_kapsami ?? a.tamlik) !== (b.kayit_kapsami ?? b.tamlik)
+  if (!sameCoverage(a, b)
     || (a.olcu !== b.olcu && !(a.olcu === 'acik' && ['geciken', 'yaklasan_7_gun'].includes(b.olcu)))) return { kod: 'OLCU' };
   if (left.olcu.tur === 'bos' || right.olcu.tur === 'bos') return { olcu: { tur: 'bos' } };
   const difference = left.olcu.deger - right.olcu.deger;
@@ -309,7 +313,7 @@ export function resolveReportMeasure(cell, index, evidencePackage) {
 /** Ölçünün Türkçe gösterimi (Stüdyo ve Word aynı işlevi kullanır). Eksik değer "Veri yok"tur, sıfır yazılmaz. */
 export function formatReportMeasure(cell, parts) {
   if (!cell || cell.tur !== 'deger') return 'Veri yok';
-  if (cell.birim === 'yuzde' && parts) return formatReportShare({ pay: cell.deger, deger: parts.pay, toplam: parts.payda });
+  if (cell.birim === 'yuzde' && parts) return formatReportShare({ pay: displayPercent(parts.pay, parts.payda), deger: parts.pay, toplam: parts.payda });
   if (cell.birim === 'yuzde') return `%${DECIMAL.format(cell.deger)}`;
   const number = cell.birim === 'adet' ? INTEGER.format(cell.deger) : DECIMAL.format(cell.deger);
   return `${number}${UNIT_SUFFIX[cell.birim] ?? ''}`;
@@ -358,9 +362,9 @@ export function formatReportShare({ pay, deger, toplam }) {
 }
 
 /** Grafiğin erişilebilir metin açıklaması (Word `descr` ve Stüdyo `aria-label` aynıdır). */
-export function reportChartDescription(chart, partialRefs) {
+export function reportChartDescription(chart, partialRefs, valueOf) {
   const label = ({ olcu, etiket }) => olcu.kapsam?.kimlik && olcu.kapsam.kimlik !== etiket ? `${etiket} (${olcu.kapsam.kimlik})` : etiket;
-  const base = `${chart.baslik}: ${chart.seriler.map((entry) => `${entry.ad} — ${entry.noktalar.map((point) => `${label(point)} ${formatReportMeasure(point.olcu)}`).join(', ')}`).join('; ')}`;
+  const base = `${chart.baslik}: ${chart.seriler.map((entry) => `${entry.ad} — ${entry.noktalar.map((point) => `${label(point)} ${formatReportMeasure(point.olcu, reportShareParts(point.olcu, valueOf))}`).join(', ')}`).join('; ')}`;
   const shares = reportChartShares(chart, partialRefs);
   if (!shares) return base;
   // Parça–bütün grafiğinde toplam ve paylar da metin olarak verilir; ekran okuyucu görsel oranı tahmin etmek zorunda kalmaz.
@@ -504,7 +508,8 @@ export function reportVisualFacts(pkg) {
   const overdueShare = derived(pkg, 'gecikme_payi');
   const share = overdueShare && overdueShare.girdiler?.[0] === overdue?.id && overdueShare.girdiler?.[1] === open?.id
     ? delayShare(overdueShare, reportMeasureIndex(pkg), pkg).olcu : null;
-  const shownPrevious = completions.total?.tamlik === 'complete' && comparison?.girdiler?.includes(completions.total.id)
+  const shownPrevious = completions.total?.tamlik === 'complete' && comparison?.girdiler?.[0] === completions.total.id
+    && previous && comparison.girdiler[1] === previous.id && pairedScope(completions.total, previous)
     && Number.isSafeInteger(previous?.deger) && previous.deger >= 0 ? previous : null;
   return { completions, open, overdue, dueSoon, comparison, previous, shownPrevious, share: share?.tur === 'deger' ? share : null };
 }
@@ -517,7 +522,7 @@ export function openTaskRemainder(facts, cardMeasures) {
   // dağılımı ikinci kez çizmez (kart değeri olmayan ölçü için oluşmaz; burada üç ölçü de bulunduğundan kartlar vardır).
   if (reportCardsCoverOpenTasks(cardMeasures)) return null;
   const samePopulation = sameScope(open, overdue) && sameScope(open, dueSoon);
-  const sameCompleteness = open.tamlik === overdue.tamlik && open.tamlik === dueSoon.tamlik;
+  const sameCompleteness = sameCoverage(open, overdue) && sameCoverage(open, dueSoon);
   if (!samePopulation || !sameCompleteness || overdue.deger + dueSoon.deger > open.deger) return null;
   const later = open.deger - overdue.deger - dueSoon.deger;
   if ([overdue.deger, dueSoon.deger, later].filter((value) => value > 0).length < 2) return null;
@@ -543,12 +548,14 @@ export function reportServerShownValues(evidencePackage, cardMeasures = ['tamaml
     shown.add(completions.total.id);
     if (shownPrevious) shown.add(shownPrevious.id);
   }
-  const figure = openTaskRemainder(facts, cardMeasures) !== null;
+  const remainder = openTaskRemainder(facts, cardMeasures);
+  const figure = remainder !== null;
   const snapshot = new Map([openItem, overdueItem, dueSoon, snapshotMeasure(pkg, 'acik_diger')]
     .filter(Boolean).map((item) => [item.olcu, item.id]));
   for (const name of REPORT_OPEN_TASK_CARD_MEASURES) if ((figure || cardMeasures.includes(name)) && snapshot.has(name)) shown.add(snapshot.get(name));
   if (figure) {
-    if (snapshot.has('acik_diger')) shown.add(snapshot.get('acik_diger'));
+    const other = snapshotMeasure(pkg, 'acik_diger');
+    if (other?.deger === remainder && sameScope(other, openItem) && sameCoverage(other, openItem)) shown.add(other.id);
     if (dueSoon.deger === 0) shown.add(openItem.id + '/' + overdueItem.id);
     if (overdueItem.deger === 0) shown.add(openItem.id + '/' + dueSoon.id);
   }
@@ -580,26 +587,31 @@ export function reportComponentRepeats(component, shown, keys = reportComponentV
  * bütünü de (dilim ya da yığın toplamı) gösterilmiş sayılır; ör. projelere göre geciken + gecikmeyen yığını, projelerin
  * açık görev sayılarını da gösterir.
  */
-function componentShownKeys(component, index, evidencePackage) {
+function canonicalKeys(component, index, evidencePackage) {
   if (component.tur !== 'gosterge_karti' && component.tur !== 'grafik') return [];
   // Yalnız aynı tam kesitte sıfır olan üçüncü parça, farkı doğrudan kalan ölçüsüne eşitler.
-  const keys = reportComponentValueKeys(component).map((key) => {
+  return reportComponentValueKeys(component).map((key) => {
     if (!key.includes('/')) return key;
     const [open, part] = key.split('/').map((ref) => index.get(ref));
     if (open?.olcu !== 'acik' || open.donem || !['geciken', 'yaklasan_7_gun'].includes(part?.olcu)) return key;
-    const instant = parseIsoTimestampNanos(open.veri_ani);
+    const instant = parseIsoTimestampNanos(open.veri_ani ?? evidencePackage.veri_ani);
     if (instant === null) return key;
     const items = evidencePackage.kanitlar.filter((item) => item.tur === 'olcu' && !item.donem
-      && sameScope(open, item) && parseIsoTimestampNanos(item.veri_ani) === instant);
+      && sameScope(open, item) && parseIsoTimestampNanos(item.veri_ani ?? evidencePackage.veri_ani) === instant);
     const unique = (name) => {
       const matches = items.filter((item) => item.olcu === name);
       return matches.length === 1 && completeCount(matches[0]) && Number.isSafeInteger(matches[0].deger) ? matches[0] : null;
     };
     const remainder = unique('acik_diger');
-    const other = part.olcu === 'geciken' ? 'yaklasan_7_gun' : 'geciken';
-    return unique('acik') === open && unique(part.olcu) === part && unique(other)?.deger === 0
-      && remainder && remainder.deger === open.deger - part.deger ? remainder.id : key;
+    const other = unique(part.olcu === 'geciken' ? 'yaklasan_7_gun' : 'geciken');
+    if (unique('acik') !== open || unique(part.olcu) !== part || !other || !remainder
+      || part.deger + other.deger + remainder.deger !== open.deger) return key;
+    return other.deger === 0 ? remainder.id : remainder.deger === 0 ? other.id : key;
   });
+}
+
+function componentShownKeys(component, index, evidencePackage, wholes) {
+  const keys = canonicalKeys(component, index, evidencePackage);
   if (component.tur === 'gosterge_karti') {
     for (const { olcu } of component.veri.kartlar) {
       if (reportShareParts(olcu, (ref) => index.get(ref)?.deger)) keys.push(...olcu.kanitlar.slice(1));
@@ -610,24 +622,14 @@ function componentShownKeys(component, index, evidencePackage) {
   if (!shape || (!shape.dilim && !shape.yigin)) return keys;
   const columns = shape.dilim ? [component.veri.seriler[0].noktalar.map((point) => point.olcu)]
     : component.veri.seriler[0].noktalar.map((_, j) => component.veri.seriler.map((series) => series.noktalar[j].olcu));
-  const snapshots = [...index.values()].filter((item) => item.tur === 'olcu' && !item.donem)
-    .map((item) => ({ item, count: countMeasure(item.id, index, evidencePackage) })).filter(({ count }) => !count.kod);
-  for (const cells of columns) {
-    const values = cells.filter((cell) => cell?.tur === 'deger');
-    if (!values.length) continue;
-    // Proje dilimlerinin bütünü aynı ölçünün kapsam toplamıdır; termin parçalarının bütünü aynı kapsamdaki açık görevlerdir.
-    const projectSlices = shape.dilim && new Set(values.map((cell) => cell.kapsam?.kimlik)).size > 1;
-    const quantity = projectSlices ? index.get(values[0].kanitlar[0])?.olcu : 'acik';
-    const project = !projectSlices && values[0].kapsam?.tur === 'proje' ? values[0].kapsam.kimlik : null;
-    const instant = countMeasure(values[0].kanitlar[0], index, evidencePackage).instant;
-    const whole = snapshots.find(({ item, count }) => item.olcu === quantity && (count.kapsam.kimlik ?? null) === project && count.instant === instant);
+  for (const [i, values] of columns.entries()) {
+    const whole = wholes[i];
     // Doğrulanmış bölüntünün yüzdeleri, salt sayımlara ek bilgi verir.
     if (shape.dilim || shape.yigin === 'yuzde') {
       const parts = values.map((cell) => cell.kanitlar.join('/')).sort();
       keys.push('pay:' + whole?.item.id + ':' + parts.join('+'));
     }
-    if (whole && (projectSlices || REPORT_MEASURE_PARTITIONS.some(({ parcalar }) =>
-      parcalar.length === values.length && values.every((cell) => parcalar.includes(cell.kanitlar.map((ref) => index.get(ref)?.olcu).join('/')))))) keys.push(whole.item.id);
+    if (whole) keys.push(whole.item.id);
   }
   return keys;
 }
@@ -764,10 +766,17 @@ export function reportComponentSourceNote(component, partialRefs = new Set(), pe
   if (entry?.baslik) notes.push('Başlık yönetici tarafından belirlenmiştir.');
   const catalog = entry?.kaynak.tur === 'olcu';
   if (catalog) notes.push('Yönetici, ölçüleri yetkili katalogdan seçmiştir.');
-  if (catalog && component.tur === 'grafik') {
-    for (const { etiket, olcu } of component.veri.seriler[0].noktalar) {
-      if (olcu.kapsam?.tur === 'proje' && !etiket.endsWith(olcu.kapsam.kimlik)) notes.push(`${etiket} → ${olcu.kapsam.kimlik}.`);
-    }
+  if (component.tur === 'grafik') {
+    const series = component.veri.seriler;
+    const mappings = new Set();
+    const mapLabel = (label, cells, category = false) => {
+      const codes = new Set(cells.filter((cell) => cell.tur === 'deger').map((cell) => cell.kapsam?.kimlik));
+      const [code] = codes;
+      if (code && codes.size === 1 && !label.endsWith(code) && ((category && catalog) || label.includes('…'))) mappings.add(`${label} → ${code}.`);
+    };
+    series[0].noktalar.forEach(({ etiket }, j) => mapLabel(etiket, series.map((row) => row.noktalar[j].olcu), true));
+    for (const row of series) mapLabel(row.ad, row.noktalar.map(({ olcu }) => olcu));
+    notes.push(...mappings);
   }
   if (component.tur === 'tablo') {
     if (entry?.kaynak.tur !== 'olcu' && component.veri.sutunlar.some((column) => column.tur === 'metin')) notes.push('Tablo metni Bilgin önerisidir.');
@@ -931,7 +940,13 @@ export function chartSeriesCompatible(values, drawing, periodLabel, same = sameS
 export function conversionEvidenceCheck(pkg) {
   const index = reportMeasureIndex(pkg);
   const context = measureContext(index, pkg);
-  return (component, tur, veri) => generatedIssue({ ...component, tur, veri }, index, null, pkg, context);
+  return (component, tur, veri) => {
+    const converted = { ...component, tur, veri };
+    const issue = generatedIssue(converted, index, null, pkg, context);
+    if (issue || component.tur !== 'tablo' || tur === 'tablo') return issue;
+    const keys = canonicalKeys(converted, index, pkg);
+    return new Set(keys).size !== keys.length ? 'TEKRAR' : null;
+  };
 }
 
 const completeCount = (item) => item?.tamlik === 'complete' && (item.kayit_kapsami ?? item.tamlik) === 'complete';
@@ -966,6 +981,9 @@ function partWholeIssue(veri, matrix, context, matches = comparable) {
     const total = column.reduce((sum, value) => sum + value.olcu.deger, 0);
     const whole = [...context.counts.values()].find((count) => count.item.olcu === partition.butun && matches(count, first));
     if (whole?.olcu.tur === 'deger' && (total > whole.olcu.deger || (partition.parcalar.length === quantities.length && total !== whole.olcu.deger))) return 'PARCA';
+    if (!strict && column.some((value) => !sameCoverage(first.item, value.item))) return 'PARCA';
+    context.wholes?.push(whole?.olcu.tur === 'deger' && sameCoverage(first.item, whole.item)
+      && partition.parcalar.length === quantities.length ? whole : null);
     if (!strict) continue;
     if (!whole || whole.olcu.tur !== 'deger') return 'PARCA';
     if (!completeCount(whole.item) || column.some((value) => value.refs.some((ref) => !completeCount(context.counts.get(ref)?.item)))) return 'PAYDA';
@@ -1004,9 +1022,11 @@ function projectPartitionIssue(column, context) {
   const breakdown = counts.filter((count) => count.kapsam.tur === 'proje');
   const wholes = counts.filter((count) => count.kapsam.tur !== 'proje');
   if (first.projeSayisi > column.length || wholes.length !== 1 || wholes[0].olcu.tur !== 'deger' || breakdown.length !== column.length
-    || breakdown.some((count) => !projects.has(count.kapsam.kimlik))) return 'PARCA';
+    || breakdown.some((count) => !column.some((value) => value.item === count.item))
+    || (wholes[0].item.kapsam && !sameCodes(wholes[0].item.kapsam, [...projects]))) return 'PARCA';
   const total = column.reduce((sum, value) => sum + value.olcu.deger, 0);
   if (total !== wholes[0].olcu.deger) return 'PARCA';
+  context.wholes?.push(wholes[0]);
   if ([wholes[0], ...column].some((value) => !completeCount(value.item)) || total === 0) return 'PAYDA';
   return null;
 }
@@ -1015,6 +1035,11 @@ function projectPartitionIssue(column, context) {
  * Dönem karşılaştırma kartı: güncel değer rapor dönemine, önceki değer karşılaştırma dönemine ait aynı dönem ölçüsüdür;
  * kapsam ve tamlık aynıdır. Değişim saklanmaz, gösterimde sunucu sayımlarından hesaplanır.
  */
+function pairedScope(current, previous) {
+  return SCOPE_FIELDS.every((field) => current[field] === previous[field])
+    && (SCOPE_FIELDS.some((field) => current[field] != null) || sameCodes(current.kapsam, previous.kapsam));
+}
+
 function comparisonCardIssue(current, previous, evidencePackage, counts) {
   const request = evidencePackage?.istek;
   const period = request?.donem;
@@ -1025,7 +1050,7 @@ function comparisonCardIssue(current, previous, evidencePackage, counts) {
   const matches = (candidate) => {
     const item = candidate.item;
     const paired = current.kapsam.tur === 'rapor' && current.quantity === 'tamamlanan'
-      && pair?.[0] === current.item.id && pair[1] === item.id && SCOPE_FIELDS.every((field) => current.item[field] === item[field]);
+      && pair?.[0] === current.item.id && pair[1] === item.id && pairedScope(current.item, item);
     return item.olcu === current.quantity && item.donem?.baslangic === comparison.baslangic && item.donem.bitis === comparison.bitis
       && candidate.kapsam.tur === current.kapsam.tur && candidate.kapsam.kimlik === current.project && (paired || sameScope(item, current.item));
   };
@@ -1126,8 +1151,9 @@ export function reportChartEvidenceLabels(chart, nameOf, reserved) {
   const originals = chart.seriler.map((series) => series.ad);
   const legends = bySeries ? codes : chart.seriler.map((series) =>
     shape.dilim && !projectAxis ? 'Açık görev' : common(series.noktalar.map(({ olcu }) => olcu)));
-  const names = !reserved && (bySeries || legends.some((label) => projects.has(label)))
-    ? originals : axisLabels(legends, originals, reserved, bySeries);
+  const collision = legends.some((label) => projects.has(label));
+  const names = !reserved && (bySeries || (collision && !shape.yigin))
+    ? originals : axisLabels(legends, originals, reserved ?? (collision ? projects : null), bySeries);
   const seriler = chart.seriler.map((series, j) => ({
     ad: names[j], noktalar: series.noktalar.map((point, i) => ({ ...point, etiket: labels[i] }))
   }));
@@ -1336,8 +1362,9 @@ export function assembleSectionComponents(proposals, { bolum, izinli, evidencePa
         if (type === 'grafik' && REPORT_CHART_SHAPES[veri.cizim].dilim) veri.baslik = veri.seriler[0].ad;
         component = validateReportComponent({ ...candidate, veri }, { bolum, koken: owner, knownRefs, chunkSources, deriveRefs: true, generated: true });
       }
+      const wholes = [];
       const normalizedIssue = type === 'grafik' || type === 'gosterge_karti'
-        ? generatedIssue(component, index, chunkSources, evidencePackage, context) : null;
+        ? generatedIssue(component, index, chunkSources, evidencePackage, { ...context, wholes }) : null;
       if (normalizedIssue) {
         issue(normalizedIssue, identity);
         continue;
@@ -1347,7 +1374,7 @@ export function assembleSectionComponents(proposals, { bolum, izinli, evidencePa
         issue('UYGUNLUK', identity);
         continue;
       }
-      const displayed = componentShownKeys(component, index, evidencePackage);
+      const displayed = componentShownKeys(component, index, evidencePackage, wholes);
       if (reportComponentRepeats(component, gosterilen, displayed)) {
         issue('TEKRAR', identity);
         continue;

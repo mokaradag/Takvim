@@ -1683,7 +1683,7 @@ test('belge: kod yerine geçen proje adı görünmez seçici yüzünden kapakta 
 });
 
 test('kart şablonunda isteğe bağlı özellikler, ad alanı, stil boşlukları ve kapalı kenarlıklar korunur', () => {
-  for (const [variant, width] of [['eksik', 1950], ['önek', 1966], ['stil', 1930], ['kalıtım', 1930], ['ad alanı', 1930], ['kenarlık', 1986]]) {
+  for (const [variant, width] of [['eksik', 1950], ['önek', 1966], ['ilk satır', 1966], ['stil', 1930], ['kalıtım', 1930], ['ad alanı', 1930], ['kenarlık', 1986]]) {
     const reportTemplate = patchedTemplate((entries) => {
       const name = 'word/document.xml';
       const xml = text(entries, name);
@@ -1692,6 +1692,12 @@ test('kart şablonunda isteğe bağlı özellikler, ad alanı, stil boşlukları
       let table = xml.slice(start, end);
       if (variant === 'eksik') table = table.replaceAll(/<w:tcPr>[\s\S]*?<\/w:tcPr>/gu, '');
       if (variant === 'önek') table = table.replaceAll(/w:(tcPr|tcW|tblW)\b/gu, 'q:$1');
+      if (variant === 'ilk satır') {
+        table = table.replace('w:firstRow="0"', 'w:firstRow="1"');
+        entries.set('word/styles.xml', Buffer.from(text(entries, 'word/styles.xml').replace('</w:styles>',
+          '<w:style w:type="table" w:styleId="Kart"><w:tblStylePr w:type="firstRow"><w:tcPr><w:tcMar>'
+          + '<w:left w:w="100"/><w:right w:w="80"/></w:tcMar></w:tcPr></w:tblStylePr></w:style></w:styles>')));
+      }
       if (['kalıtım', 'ad alanı'].includes(variant)) {
         const base = variant === 'kalıtım' ? '<w:basedOn w:val="TableNormal"/>' :
           '<w:tblPr><w:tblCellMar><q:start q:w="108"/><q:end q:w="108"/></w:tblCellMar></w:tblPr>';
@@ -1699,7 +1705,7 @@ test('kart şablonunda isteğe bağlı özellikler, ad alanı, stil boşlukları
           .replace('<w:styles ', '<w:styles xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ')
           .replace('</w:styles>', '<w:style w:type="table" w:styleId="Kart">' + base + '</w:style></w:styles>')));
       }
-      if (['stil', 'kalıtım', 'ad alanı'].includes(variant)) table = table.replace('<w:tblPr>', '<w:tblPr><w:tblStyle w:val="' + (variant === 'stil' ? 'TableNormal' : 'Kart') + '"/>')
+      if (['stil', 'kalıtım', 'ad alanı', 'ilk satır'].includes(variant)) table = table.replace('<w:tblPr>', '<w:tblPr><w:tblStyle w:val="' + (variant === 'stil' ? 'TableNormal' : 'Kart') + '"/>')
         .replaceAll(/<w:tcMar>[\s\S]*?<\/w:tcMar>/gu, '');
       if (variant === 'kenarlık') table = table.replaceAll('<w:left w:val="single"', '<w:left w:val="nil"')
         .replaceAll('<w:right w:val="single"', '<w:right w:val="none"');
@@ -1729,17 +1735,33 @@ test('atlanan şeklin iç bağlantısı metin olarak kalır, şekil çizildiğin
     const end = xml.indexOf('</w:p>', caption);
     xml = xml.slice(0, end) + '<w:bookmarkStart w:id="750" w:name="TerminSekli"/><w:bookmarkEnd w:id="750"/>' + xml.slice(end);
     const at = xml.indexOf('</w:p>', xml.indexOf('{{G1_DEGER}}'));
-    entries.set(name, Buffer.from(xml.slice(0, at) + '<w:hyperlink w:anchor="TerminSekli" xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><q:r><q:t>Termin görünümü</q:t></q:r></w:hyperlink>'
+    for (const part of ['word/header1.xml', 'word/footer1.xml']) {
+      entries.set(part, Buffer.from(text(entries, part).replace('</w:p>', '<w:fldSimple w:instr=" PAGEREF terminSEKLI "><w:r><w:t>Eski üst</w:t></w:r></w:fldSimple>'
+        + '<w:fldSimple w:instr=" PAGE "><w:r><w:t>Sayfa</w:t></w:r></w:fldSimple></w:p>')));
+    }
+    entries.set(name, Buffer.from(xml.slice(0, at) + '<w:hyperlink w:anchor="TerminSekli" xmlns:gereksiz="urn:bos" xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><q:r><q:t>Termin görünümü</q:t></q:r></w:hyperlink>'
       + '<w:fldSimple w:instr=" PAGEREF TerminSekli "><w:bookmarkStart w:id="751" w:name="Kalan"/><w:r><w:t>Eski sayfa</w:t></w:r></w:fldSimple>'
       + '<w:r><w:fldChar w:fldCharType="begin"/><w:instrText> PAGE</w:instrText></w:r>'
       + '<w:r><w:instrText>REF "TerminSekli" \\h </w:instrText><w:fldChar w:fldCharType="separate"/></w:r>'
+      + '<w:fldSimple w:instr=" REF Kalan "><w:r><w:t>İç sonuç</w:t></w:r></w:fldSimple>'
       + '<w:r><w:t>Eski sonuç</w:t></w:r><w:bookmarkEnd w:id="751"/><w:r><w:fldChar w:fldCharType="end"/><w:t>Kalıcı</w:t></w:r>'
       + '<w:r><w:fldChar w:fldCharType="begin"/><w:instrText> REF TerminSekli </w:instrText><w:fldChar w:fldCharType="end"/></w:r>'
+      + '<w:fldSimple w:instr=" terminsekli "><w:r><w:t>Örtük sonuç</w:t></w:r></w:fldSimple>'
+      + '<w:fldSimple w:instr=" HYPERLINK \\l &quot;TerminSekli&quot; "><w:r><w:t>Bağlantı metni</w:t></w:r></w:fldSimple>'
+      + '<w:r><w:fldChar w:fldCharType="begin"/><w:instrText><![CDATA[PAGEREF TerminSekli]]></w:instrText>'
+      + '<w:fldChar w:fldCharType="separate"/><w:t>Eski alan</w:t><w:fldChar w:fldCharType="end"/></w:r>'
       + '<w:fldSimple w:instr=" REF TerminSekli2 "><w:r><w:t>Başka</w:t></w:r></w:fldSimple>' + xml.slice(at)));
   });
   validateExecutiveReportTemplate(reportTemplate, style);
   const xml = text(render('S07', { reportTemplate }).parts, 'word/document.xml');
-  assert.doesNotMatch(xml, /TerminSekli(?!2)|Eski sayfa|Eski sonuç/u);
+  assert.doesNotMatch(xml, /TerminSekli(?!2)|Eski sayfa|Eski sonuç|Örtük sonuç|Eski alan|İç sonuç|REF Kalan|urn:bos/iu);
+  assert.match(xml, /Bağlantı metni/u);
+  for (const part of ['word/header1.xml', 'word/footer1.xml']) {
+    const retained = text(render('S07', { reportTemplate }).parts, part);
+    assert.match(retained, /Sayfa/u);
+    assert.doesNotMatch(retained, /terminsekli|Eski üst/iu);
+    assert.match(text(renderFigure('S07', { reportTemplate }).parts, part), /Eski üst/u);
+  }
   assert.match(xml, /Kalıcı/u);
   assert.match(xml, /w:name="Kalan"/u);
   assert.match(xml, /w:bookmarkEnd w:id="751"/u);

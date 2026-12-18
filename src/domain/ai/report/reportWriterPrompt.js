@@ -1,6 +1,6 @@
-import { reportServerShownValues, COLUMN_ID, REPORT_CHART_KINDS, REPORT_COMPONENT_LIMITS as limits, REPORT_GENERATED_COMPONENT_LIMITS } from './reportComponentComposition.js';
+import { REPORT_DATA_COMPONENTS, reportServerShownValues, COLUMN_ID, REPORT_CHART_KINDS, REPORT_COMPONENT_LIMITS as limits, REPORT_GENERATED_COMPONENT_LIMITS } from './reportComponentComposition.js';
 import { isIsoDay } from '../isoDay.js';
-import { canonicalTaskRef, REPORT_EVIDENCE_SCHEMA, REPORT_WRITER_MAX_MESSAGE_BYTES, REPORT_WRITER_MAX_EVIDENCE_MESSAGES, reportEvidenceMessagePreamble } from './reportRequest.js';
+import { isSnapshotProjectRow, canonicalTaskRef, REPORT_EVIDENCE_SCHEMA, REPORT_WRITER_MAX_MESSAGE_BYTES, REPORT_WRITER_MAX_EVIDENCE_MESSAGES, reportEvidenceMessagePreamble } from './reportRequest.js';
 import { distinctConflictEvidence, isKnownOpenTaskStatus, parseStrictEvidenceDay, REPORT_WRITING_CONTRACT, resolveWriterStyle } from './reportSectionPlan.js';
 import { REPORT_AUDIENCE_GUIDANCE, REPORT_AUDIENCE_LABELS, REPORT_PROSE_STYLE_GUIDANCE, REPORT_PROSE_STYLE_LABELS } from './reportEditorial.js';
 import { buildReportSourceMessages, buildReportSourcePlanExtension } from './reportSources.js';
@@ -31,7 +31,7 @@ export { REPORT_WRITER_MAX_MESSAGE_BYTES, REPORT_WRITER_MAX_EVIDENCE_MESSAGES } 
 export function buildReportWriterClosingMessage(plan, { sources = false, evidencePackage, serverCards } = {}) {
   if (!isPlainObject(plan) || !Array.isArray(plan.bolumler) || !plan.bolumler.length) throw new ReportPromptError('PLAN_INVALID');
   const paragraph = '{"metin":"…","kanitlar":["E…"]}';
-  const shown = plan.bilesenler && plan.bilesenler.gorseller !== 'duzyazi_agirlikli' ? [...reportServerShownValues(evidencePackage, serverCards)] : [];
+  const shown = plan.bilesenler && plan.bilesenler.gorseller !== 'duzyazi_agirlikli' ? [...reportServerShownValues(evidencePackage, serverCards ?? undefined)] : [];
   const componentSections = new Set(plan.bilesenler?.bolumler.filter((entry) => entry.izinli.length > 0).map((entry) => entry.bolum));
   const sections = plan.bolumler.map((section) => {
     const components = componentSections.has(section.kimlik) ? ',"bilesenler":[{"tur":"…","veri":{}}]' : '';
@@ -710,6 +710,11 @@ export function buildReportEvidenceMessages(evidencePackage, { maxBytes = REPORT
  * @returns {{ role: string, content: string }[]} Ağ geçidine verilecek iletiler.
  */
 export function buildReportWriterMessages({ evidencePackage, plan, style, sourcePackage = null, serverCards = style?.gorseller?.gosterge_kartlari }) {
+  // Kanıt paketi plan öncesinde sabitlenir. Elenen bölümün ek grafik ölçülerini yalnız yazar görünümünden çıkar.
+  if (plan.bilesenler && !plan.bilesenler.bolumler.some(({ izinli }) => izinli.some(({ tur }) => REPORT_DATA_COMPONENTS.includes(tur)))) {
+    evidencePackage = { ...evidencePackage, kanitlar: evidencePackage.kanitlar.filter((item) =>
+      item.olcu !== 'acik_diger' && !isSnapshotProjectRow(item, evidencePackage)) };
+  }
   const evidence = buildReportEvidenceMessages(evidencePackage);
   // 4I-E1: ek kaynak iletileri kanıt iletilerinden sonra gelir ve ağ geçidinin toplam ileti payını paylaşır.
   let sources = [];

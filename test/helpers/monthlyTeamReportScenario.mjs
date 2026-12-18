@@ -84,7 +84,8 @@ export function monthlyTeamReportSeed({ ledger = MONTHLY_TEAM_LEDGER, negatifler
 export function monthlyTeamReportConfig({ ledger = MONTHLY_TEAM_LEDGER, ayrinti = ledger.rapor.ayrinti, karsilastirma = ledger.rapor.karsilastirma, gorseller = 'ayrintili', bilesenler = null } = {}) {
   return {
     sema: '4i-studyo-1',
-    istek: { rapor_turu: ledger.rapor.rapor_turu, kapsam: { ...ledger.rapor.kapsam, kimlikler: [...ledger.rapor.kapsam.kimlikler] }, ayrinti, notlar: ledger.rapor.notlar, karsilastirma },
+    istek: { rapor_turu: ledger.rapor.rapor_turu, donem: { baslangic: ledger.donem.baslangic, bitis: ledger.donem.bitis },
+      kapsam: { ...ledger.rapor.kapsam, kimlikler: [...ledger.rapor.kapsam.kimlikler] }, ayrinti, notlar: ledger.rapor.notlar, karsilastirma },
     yazim: { hedef_kitle: ledger.rapor.hedef_kitle, uslup: 'analitik' },
     sunum: { gorseller, kapak: 'koyu', ...(bilesenler ? { bilesenler } : {}) }
   };

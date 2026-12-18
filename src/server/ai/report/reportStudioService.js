@@ -2,7 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
-import { displayPercent, formatReportShare, buildReportComponentPlan, composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
+import { reportChangeSuffix, displayPercent, formatReportShare, buildReportComponentPlan, composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
 import { clearedLayoutEntries, componentConversionLabels, componentConversionOptions, layoutDerivationKey, reportMeasureCatalog } from '../../../domain/ai/report/reportCompositionEditing.js';
 import { ReportCompositionError } from '../../../domain/ai/report/reportComposition.js';
 import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
@@ -551,7 +551,7 @@ function derivedSummary(item, evidenceById) {
   if (item.tur === 'karsilastirma') {
     const [current, previous] = (item.girdiler ?? []).map((id) => evidenceById.get(id));
     const percentage = Number.isFinite(value.yuzde_degisim)
-      ? ' (%' + value.yuzde_degisim + ')'
+      ? reportChangeSuffix(value.fark, displayPercent(value.fark, value.onceki), value.onceki)
       : value.yuzde_nedeni === 'sifir_payda' ? ' · önceki değer sıfır, yüzde hesaplanmadı'
         : value.yuzde_nedeni === 'kismi_gorunurluk' ? ' · kapsam kısmi, yüzde hesaplanmadı' : '';
     return [current?.etiket, (current?.zaman ?? 'Bu dönem') + ': ' + (value.mevcut ?? '—'),
@@ -1432,7 +1432,8 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       applyStudioDocument({
         originalDraft: entry.draft, originalDocument: entry.ozgunBelge,
         clearedEntries: entry.revizyonlar.reduce((cleared, revision, i, history) => i
-          ? clearedLayoutEntries(cleared, history[i - 1].belge, revision.belge, history[i - 1].surum) : cleared, []),
+          ? clearedLayoutEntries(cleared, history[i - 1].belge, revision.belge, history[i - 1].surum,
+            entry.draft.bolumler.flatMap((section) => section.bilesenler ?? [])) : cleared, []),
         savedDocument: body.geriYukle !== undefined ? nextDocument : entry.belge, document: nextDocument, plan: studioPlan(entry, nextDocument), evidencePackage: entry.evidencePackage,
         sourcePackage: entry.kaynak?.paket ?? null
       });

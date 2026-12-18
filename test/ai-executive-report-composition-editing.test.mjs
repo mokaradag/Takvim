@@ -866,6 +866,37 @@ test('kayıtlı iki ölçülü grafik yeniden kurulur, yeni kimlik, ölçü ya d
   assert.equal(editing.materializeLayoutEntry(old, restoration).veri.cizim, chart.cizim);
   assert.throws(() => editing.materializeLayoutEntry(old, { ...restoration, clearedEntries: history(context.savedDocument, cleared) }), editing.ReportLayoutError);
   assert.throws(() => editing.materializeLayoutEntry(second, restoration), editing.ReportLayoutError);
+  const layout = (left, right, extra = []) => ({ bolumler: [
+    { kimlik: 'faaliyetler', bilesenler: left, bloklar: left.length ? [{}] : [] },
+    { kimlik: 'riskler', bilesenler: right, bloklar: right.length ? [{}] : [] },
+    { kimlik: 'oncelikler', bilesenler: extra, bloklar: [{}] }
+  ] });
+  const other = { ...moved, baslik: 'Diğer' };
+  const start = layout([old], [other]);
+  const firstClear = editing.clearedLayoutEntries([], start, layout([], [other]), 1);
+  const swap = editing.clearedLayoutEntries(firstClear, layout([], [other]), layout([old], []), 2);
+  assert.deepEqual(swap, [{ item: other, version: 2 }]);
+  for (const transfer of [old, other]) {
+    const after = layout([], [], [{ ...transfer, kimlik: 'oncelikler:grafik.4' }]);
+    const records = editing.clearedLayoutEntries([], start, after, 3);
+    assert.deepEqual(records, [{ item: transfer === old ? other : old, version: 3 }]);
+    assert.equal(editing.clearedLayoutEntries(records, after, start, 4).length, 0);
+  }
+  const identical = layout([old], [moved]);
+  const remainingChart = { ...old, kimlik: 'oncelikler:grafik.4' };
+  const single = layout([], [], [remainingChart]);
+  const pending = editing.clearedLayoutEntries([], identical, single, 4);
+  assert.equal(pending.length, 1);
+  for (const restored of [old, moved]) {
+    const document = layout(restored === old ? [old] : [], restored === moved ? [moved] : [], [remainingChart]);
+    const state = { measures, savedDocument: single, document, clearedEntries: pending };
+    assert.equal(editing.materializeLayoutEntry(restored, state).veri.cizim, chart.cizim);
+    assert.equal(editing.clearedLayoutEntries(pending, single, document, 5).length, 0);
+    assert.throws(() => editing.materializeLayoutEntry(restored, { ...state, document: layout([old], [moved], [remainingChart]) }), editing.ReportLayoutError);
+  }
+  const defaults = { bolumler: [{ kimlik: 'faaliyetler', bloklar: [{}] }] };
+  const records = editing.clearedLayoutEntries([], defaults, removed, 5, [draft]);
+  assert.equal(records[0].item.kimlik, draft.kimlik);
   const implicit = { ...moved, kaynak: source };
   assert.equal(editing.materializeLayoutEntry(implicit, { ...original, savedDocument: { bolumler: [{ kimlik: 'faaliyetler', bloklar: [{}] }] },
     document: { bolumler: [{ kimlik: 'faaliyetler', bilesenler: [] }, { bilesenler: [implicit] }] } }).veri.cizim, chart.cizim);

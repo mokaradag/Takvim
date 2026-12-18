@@ -59,7 +59,7 @@ const CUSTOM_SECTION_GUIDANCE = Object.freeze({
 
 // Seyrek planda ilk yazıma eklenen biçim kuralı, dönüşümün kendi çıktı sözleşmesiyle değiştirilir.
 export function transformSectionGuidance(plan, section) {
-  if (plan?.kanit_yogunlugu !== 'seyrek') return section.yonerge;
+  if (plan?.kanit_yogunlugu !== 'seyrek' || !section.yonerge.endsWith(SPARSE_GUIDANCE)) return section.yonerge;
   return `${section.yonerge.slice(0, -SPARSE_GUIDANCE.length)}Kanıt dar. Yineleme yapma, kanıtı aşma.`;
 }
 
@@ -1004,10 +1004,11 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
   const closingHasPrimarySource = structure?.yapi.kaynak_esleme.some((entry) =>
     entry.bolumler?.length === 1 && entry.bolumler[0] === 'genel_sonuc');
   const sections = rawRanges.map(({ section, min, max }) => {
-    const paraLow = sparse ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(1, Math.floor(min / paraMax)));
-    const paraHigh = sparse ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(paraLow, Math.ceil(max / paraMin)));
-    const focusEvidence = uniqueOrdered(allocation[section.havuz], refOrder, itemTypeById);
     const allowedSources = sourcesFor(section);
+    const short = sparse && !(isLongReportPeriod(pkg.istek) && allowedSources.length && min > paraMax);
+    const paraLow = short ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(1, Math.floor(min / paraMax)));
+    const paraHigh = short ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(paraLow, Math.ceil(max / paraMin)));
+    const focusEvidence = uniqueOrdered(allocation[section.havuz], refOrder, itemTypeById);
     const isEmptyMandatoryContentSection = section.zorunlu
       && (section.kimlik === 'one_cikan_gelismeler' || section.kimlik === 'faaliyetler' || Boolean(section.yapi?.ozel))
       && focusEvidence.length === 0
@@ -1036,7 +1037,7 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
       zorunlu: section.zorunlu,
       sozcuk_araligi: Object.freeze([min, max]),
       paragraf_araligi: Object.freeze(brief(section) ? [1, 1] : [paraLow, paraHigh]),
-      yonerge: sparse ? `${baseGuidance} ${SPARSE_GUIDANCE}` : baseGuidance,
+      yonerge: short ? `${baseGuidance} ${SPARSE_GUIDANCE}` : baseGuidance,
       odak_kanitlar: Object.freeze(focusEvidence),
       zorunlu_aciklamalar: Object.freeze(disclosures.filter((entry) => entry.bolum === section.kimlik)
         .map((entry) => Object.freeze({ ...entry, kanitlar: Object.freeze([...new Set(entry.kanitlar)]) }))),

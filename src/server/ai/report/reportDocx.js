@@ -1278,7 +1278,7 @@ function cardEntries(facts, request, style) {
     }
     if (name === 'acik') return 'Veri anı itibarıyla';
     if (name === 'geciken') {
-      if (ratio != null) return `Açık görevlerdeki payı ${formatReportShare({ pay: share, deger: overdue.deger, toplam: open.deger })}`;
+      if (ratio != null) return `Açık görevlerdeki payı ${formatReportShare({ pay: displayPercent(overdue.deger, open.deger), deger: overdue.deger, toplam: open.deger })}`;
       return 'Hedef tarihi geçmiş';
     }
     return 'Önümüzdeki 7 gün içinde';
@@ -1311,7 +1311,7 @@ function cardFormat(documentNamespaces, styles) {
   const ns = Object.fromEntries([...documentNamespaces].map(([key, value]) => [key === 'xmlns' ? '' : key.slice(6), value]));
   const tables = wordChildren(styles, null, {}).filter((item) => item.name === 'w:style' && item.attributes['w:type'] === 'table');
   const byId = new Map(tables.map((style) => [style.attributes['w:styleId'], style]));
-  const margins = (id) => {
+  const margins = (id, firstRow) => {
     let style = id ? byId.get(id) : tables.find(({ attributes }) => ['1', 'true', 'on'].includes(attributes['w:default']));
     const seen = new Set();
     const sides = [];
@@ -1319,6 +1319,12 @@ function cardFormat(documentNamespaces, styles) {
       seen.add(style);
       const xml = elementXml(styles, style);
       const children = wordChildren(xml, null, style.ns);
+      const row = firstRow && children.find((child) => child.name === 'w:tblStylePr' && child.attributes['w:type'] === 'firstRow');
+      if (row) {
+        const fragment = elementXml(xml, row);
+        const cell = wordChildren(fragment, null, row.ns).find(({ name }) => name === 'w:tcPr');
+        if (cell) sides.push(cardSides(elementXml(fragment, cell), 'w:tcMar', cell.ns));
+      }
       const props = children.find(({ name }) => name === 'w:tblPr');
       if (props) sides.push(cardSides(elementXml(xml, props), 'w:tblCellMar', props.ns));
       const parent = children.find(({ name }) => name === 'w:basedOn')?.attributes['w:val'];
@@ -1355,7 +1361,7 @@ function cardLayout(tblPr, count, ns, columns = count) {
   return { widths, properties: tblPr, grid };
 }
 
-function sizedCard(cell, width, share, style, tblPr, accent, format) {
+function sizedCard(cell, width, share, style, tblPr, accent, format, first = true) {
   const local = new Map();
   const tcPr = wordChildren(cell, local, format.ns).find(({ name }) => name === 'w:tcPr');
   const ns = { ...format.ns, ...Object.fromEntries([...local].map(([key, value]) => [key === 'xmlns' ? '' : key.slice(6), value])) };
@@ -1378,7 +1384,7 @@ function sizedCard(cell, width, share, style, tblPr, accent, format) {
     }
   }
   const resized = replaceElement(cell, slot, setWidth(properties, 'w:tcW', width, ns));
-  return share == null ? resized : insertShareBar(resized, width, share, style, tblPr, format, ns);
+  return share == null ? resized : insertShareBar(resized, width, share, style, tblPr, format, ns, first);
 }
 
 function cardsXml(templateTable, facts, request, style, format) {
@@ -1966,20 +1972,25 @@ function standalonePageBreakEnds(xml) {
 function wordFieldScan(parser, complete) {
   const fields = [];
   let readingInstruction = false;
-  parser.on('text', (value) => {
+  const read = (value) => {
     const field = fields.at(-1);
     if (readingInstruction && field?.reading) field.instruction += value;
-  });
+  };
+  parser.on('text', read);
+  parser.on('cdata', read);
   return {
     open(local, attribute, position) {
       if (local === 'fldSimple') complete(attribute('instr')?.value ?? '', position());
       if (local === 'fldChar') {
         const type = attribute('fldCharType')?.value;
         if (type === 'begin') fields.push({ position: position(), instruction: '', reading: true });
-        if (type === 'separate' && fields.length) fields.at(-1).reading = false;
+        if (type === 'separate' && fields.length) {
+          fields.at(-1).reading = false;
+          fields.at(-1).result = parser.position;
+        }
         if (type === 'end' && fields.length) {
           const field = fields.pop();
-          complete(field.instruction, field.position);
+          complete(field.instruction, field.position, field.result);
         }
       }
       if (local === 'instrText') readingInstruction = true;
@@ -1997,37 +2008,56 @@ function templateBookmarkPositions(xml, namespaces, links, targets) {
   const open = [];
   const stack = [];
   const parts = [];
-  const fields = links && wordFieldScan(parser, (instruction, tag) => {
-    const target = /^\s*(?:PAGE)?REF\s+(?:"([^"]+)"|([^\s"]+))(?=\s|$)/iu.exec(instruction);
+  const fields = links && wordFieldScan(parser, (instruction, tag, result) => {
+    const internal = /^\s*HYPERLINK\s+\\l\s+/iu.test(instruction);
+    const explicit = /^\s*(?:(?:PAGE)?REF|HYPERLINK\s+\\l)\s+(?:"([^"]+)"|([^\s"]+))(?=\s|$)/iu.exec(instruction);
+    const target = explicit ?? /^\s*(?:"([^"]+)"|([^\s"]+))\s*(?:\\.*)?$/iu.exec(instruction);
     if (!target) return;
-    tag.name = target[1] ?? target[2];
-    if (tag.local === 'fldChar') links.push({ name: tag.name, start: tag.start, end: parser.position, field: true });
+    tag.name = (target[1] ?? target[2]).toLowerCase();
+    tag.keepText = internal;
+    if (tag.local === 'fldChar') links.push({ name: tag.name, start: tag.start, end: parser.position, field: true,
+      result: internal ? result : undefined, closing: xml.lastIndexOf('<', parser.position - 1) });
   });
   let budget = xml.length;
-  parser.on('opentag', ({ uri, local, attributes, ns, name }) => {
+  parser.on('opentag', ({ uri, local, attributes, ns, name, prefix }) => {
     if (links) {
       const parent = stack.at(-1);
       const tag = { local: uri === WORD_NS ? local : null, start: xml.lastIndexOf('<', parser.position - 1), end: parser.position };
-      if (parent?.unwrap) {
-        const declarations = namespaceDeclarations(Object.entries(parent.ns).filter(([key]) => !Object.hasOwn(ns, key))
-          .map(([key, value]) => [key ? 'xmlns:' + key : 'xmlns', value]));
-        if (declarations) {
+      // Yalnız kaldırılan kapsayıcının sağladığı ve kalan öğenin kullandığı bağları taşı.
+      const missing = parent?.missing;
+      if (missing) {
+        tag.missing = Object.create(missing);
+        for (const key of Object.keys(ns)) tag.missing[key] = null;
+        const used = new Set([prefix, ...Object.values(attributes).map((attr) => attr.prefix).filter(Boolean)]);
+        const needed = [];
+        for (const key of used) {
+          if (tag.missing[key] == null) continue;
+          needed.push([key ? 'xmlns:' + key : 'xmlns', tag.missing[key]]);
+          tag.missing[key] = null;
+        }
+        if (needed.length) {
+          const declarations = namespaceDeclarations(needed);
           budget -= declarations.length;
           if (budget < 0) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'yer_isareti');
           const at = tag.start + name.length + 1;
-          links.push({ name: parent.name, start: at, end: at, replacement: declarations });
+          links.push({ name: parent.owner, start: at, end: at, replacement: declarations });
         }
+        tag.owner = parent.owner;
       }
       stack.push(tag);
       if (uri === WORD_NS) {
         const attribute = (key) => Object.values(attributes).find((item) => item.uri === WORD_NS && item.local === key);
         fields.open(local, attribute, () => tag);
-        if (local === 'hyperlink') tag.name = attribute('anchor')?.value;
+        if (local === 'hyperlink' && !Object.values(attributes).some((attr) => attr.local === 'id')) {
+          tag.name = attribute('anchor')?.value.toLowerCase();
+        }
         if (targets.has(tag.name) && (local === 'hyperlink' || local === 'fldSimple')) {
           tag.unwrap = true;
-          tag.ns = parent?.unwrap ? { ...parent.ns, ...ns } : ns;
+          tag.owner = tag.name;
+          tag.missing = Object.assign(Object.create(missing ?? null), ns);
         }
         if (parent?.local === 'r' && local !== 'rPr') parts.push(tag);
+        if (local === 'fldSimple') parts.push({ ...tag });
       }
     }
     if (uri === WORD_NS && (local === 'bookmarkStart' || local === 'bookmarkEnd')) {
@@ -2043,10 +2073,11 @@ function templateBookmarkPositions(xml, namespaces, links, targets) {
     if (links) {
       const tag = stack.pop();
       if (uri === WORD_NS) fields.close(local);
+      if (tag.local === 'fldSimple' && parser.position !== tag.end) parts.push({ start: xml.lastIndexOf('<', parser.position - 1), end: parser.position });
       if (tag.unwrap) {
         links.push(tag);
         if (parser.position !== tag.end) links.push({ name: tag.name, start: xml.lastIndexOf('<', parser.position - 1), end: parser.position });
-        if (local === 'fldSimple') links.push({ name: tag.name, start: tag.start, end: parser.position, field: true });
+        if (local === 'fldSimple' && !tag.keepText) links.push({ name: tag.name, start: tag.start, end: parser.position, field: true });
       } else tag.end = parser.position;
     }
     if (uri === WORD_NS && (local === 'bookmarkStart' || local === 'bookmarkEnd')) open.pop().end = parser.position;
@@ -2059,6 +2090,7 @@ function templateBookmarkPositions(xml, namespaces, links, targets) {
     for (const field of ranges) {
       while (i < parts.length && parts[i].start < field.end) {
         const part = parts[i++];
+        if (field.result && part.start >= field.result && part.start < field.closing) continue;
         if (part.start >= field.start) links.push({ ...part, name: field.name });
       }
     }
@@ -2393,14 +2425,17 @@ function chartShareNotes(chart, partialRefs) {
 }
 
 // Pay çubuğu hücrenin iç genişliğini kullanır. Son paragraf öznitelik taşısa da tablodan sonra kalır.
-function insertShareBar(cell, width, share, style, tblPr, format, ns) {
+function insertShareBar(cell, width, share, style, tblPr, format, ns, first) {
   const children = wordChildren(cell, null, ns);
   const last = children.findLast(({ name }) => name === 'w:p');
   const tcPr = children.find(({ name }) => name === 'w:tcPr');
   if (!last || !tcPr) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'gosterge_kartlari');
   const properties = elementXml(cell, tcPr);
-  const styleId = wordChildren(tblPr, null, format.ns).find(({ name }) => name === 'w:tblStyle')?.attributes['w:val'];
-  const inherited = format.margins(styleId);
+  const table = wordChildren(tblPr, null, format.ns);
+  const styleId = table.find(({ name }) => name === 'w:tblStyle')?.attributes['w:val'];
+  const look = table.find(({ name }) => name === 'w:tblLook')?.attributes;
+  const firstRow = look?.['w:firstRow'] == null ? (Number.parseInt(look?.['w:val'], 16) & 32) !== 0 : ['1', 'true', 'on'].includes(look['w:firstRow']);
+  const inherited = format.margins(styleId, first && firstRow);
   const defaults = cardSides(tblPr, 'w:tblCellMar', format.ns);
   const margins = cardSides(properties, 'w:tcMar', ns);
   const borders = cardSides(properties, 'w:tcBorders', ns);
@@ -2448,7 +2483,7 @@ function componentCardsXml(templateTable, cards, style, { format, nameOf = () =>
       G1_ACIKLAMA: notes.join(' · ')
     });
     const share = shareParts ? 100 * shareParts.pay / shareParts.payda : null;
-    return sizedCard(cell, widths[index % columns], share, style, properties, accent, format);
+    return sizedCard(cell, widths[index % columns], share, style, properties, accent, format, index < columns);
   });
   const trPr = /<w:trPr>[\s\S]*?<\/w:trPr>/u.exec(templateTable)?.[0] ?? '<w:trPr><w:cantSplit/></w:trPr>';
   const rows = [];
@@ -2516,8 +2551,8 @@ function componentChartXml(chart, style, tones = null) {
     const vals = entry.noktalar.map((point, index) => (point.olcu.tur === 'deger' ? `<c:pt idx="${index}"><c:v>${point.olcu.deger}</c:v></c:pt>` : '')).join('');
     let body;
     if (shape.dilim) {
-      const hidden = shares[0].parcalar.map((part, j) => tinySlice(shares[0], part) ? hide(j) : '').join('');
-      const border = hidden
+      const hidden = shares[0].parcalar.map((part, j) => part.deger === 0 || tinySlice(shares[0], part) ? hide(j) : '').join('');
+      const border = shares[0].parcalar.some((part) => tinySlice(shares[0], part))
         ? '<a:ln><a:noFill/></a:ln>' : '<a:ln w="12700"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln>';
       const points = entry.noktalar.map((point, index) => `<c:dPt><c:idx val="${index}"/><c:bubble3D val="0"/><c:spPr><a:solidFill><a:srgbClr val="${toneColour(index) ?? paletteHex(style, COMPONENT_SLICE_COLOURS[index])}"/></a:solidFill>`
         + border + '</c:spPr></c:dPt>').join('');
@@ -2778,14 +2813,14 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           const extent = componentChartExtent(data);
           const run = '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
             + `<wp:extent cx="${extent.cx}" cy="${extent.cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`
-            + `<wp:docPr id="${drawingId(100)}" name="Şekil ${figureNumber}" descr="${xmlText(reportChartDescription(data, partialRefs))}"/><wp:cNvGraphicFramePr/>`
+            + `<wp:docPr id="${drawingId(100)}" name="Şekil ${figureNumber}" descr="${xmlText(reportChartDescription(data, partialRefs, valueOf))}"/><wp:cNvGraphicFramePr/>`
             + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
             + `<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="${relId}"/>`
             + '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
           const values = data.seriler.map((series) => {
             const points = data.cizim === 'cizgi' ? series.noktalar : series.noktalar.filter((point) => point.olcu.tur === 'bos');
             if (!points.length) return '';
-            const summary = points.map((point) => `${point.etiket}: ${point.olcu.tur === 'bos' ? 'Yetkili kayıtlarda değer yok' : formatReportMeasure(point.olcu)}`).join(' · ');
+            const summary = points.map((point) => `${point.etiket}: ${point.olcu.tur === 'bos' ? 'Yetkili kayıtlarda değer yok' : formatReportMeasure(point.olcu, reportShareParts(point.olcu, valueOf))}`).join(' · ');
             return noteParagraph(`${series.ad} — ${summary}`, true);
           }).join('') + chartShareNotes(data, partialRefs).map((note) => noteParagraph(note, true)).join('');
           return `<w:p><w:pPr><w:pStyle w:val="${COMPONENT_PARAGRAPH_STYLES.grafik}"/><w:keepNext/></w:pPr>${run}</w:p>`
@@ -3015,24 +3050,24 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   if (renderedComponents !== [...componentSections.values()].reduce((sum, list) => sum + list.length, 0)) fail(REPORT_DOCX_ERROR_CODES.COMPONENT, 'eksik_bilesen');
   let finalDocument = documentXml.slice(0, bodyStart) + out.join('') + documentXml.slice(bodyEnd);
   // Yalnızca çıkarılan şekil ve başlığının eşlerini sil. Kalan çiftlerin sırası yine doğrulanır.
-  if (omittedBookmarks.size) {
-    // Yalnız atlanan şekle giden iç bağlantının etiketlerini kaldır, görünen metnini koru.
-    const targets = new Set(templateBookmarkPositions(documentXml)
-      .filter((mark) => mark.name && omittedBookmarks.has(mark.value[1])).map((mark) => mark.name));
+  const targets = new Set(omittedBookmarks.size ? templateBookmarkPositions(documentXml)
+    .filter((mark) => mark.name && omittedBookmarks.has(mark.value[1])).map((mark) => mark.name.toLowerCase()) : []);
+  function cleanReferences(xml, main = false) {
+    if (!omittedBookmarks.size) return xml;
     const links = [];
-    const removed = templateBookmarkPositions(finalDocument, null, links, targets).filter((mark) => omittedBookmarks.has(mark.value[1]));
+    const removed = templateBookmarkPositions(xml, null, links, targets).filter((mark) => main && omittedBookmarks.has(mark.value[1]));
     removed.push(...links.filter((link) => !link.field && targets.has(link.name)));
-    // İç içe alanlarda aynı aralığı ikinci kez silme.
     const pieces = [];
     let cursor = 0;
     for (const mark of removed.sort((a, b) => a.start - b.start)) {
       if (mark.start < cursor) continue;
-      pieces.push(finalDocument.slice(cursor, mark.start), mark.replacement ?? '');
+      pieces.push(xml.slice(cursor, mark.start), mark.replacement ?? '');
       cursor = mark.end;
     }
-    pieces.push(finalDocument.slice(cursor));
-    finalDocument = pieces.join('');
+    pieces.push(xml.slice(cursor));
+    return pieces.join('');
   }
+  finalDocument = cleanReferences(finalDocument, true);
   if (plan.yapi) validateBookmarkOrder(templateBookmarkPositions(finalDocument).map(({ value }) => value));
   if (plan.yapi) finalDocument = markContentsForRefresh(finalDocument);
 
@@ -3096,8 +3131,9 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     ['word/document.xml', Buffer.from(finalDocument)],
     [DOCUMENT_REL_PART, Buffer.from(relationshipsXml(retainedDocumentRels))],
     ['word/styles.xml', Buffer.from(stylesXml)],
-    ['word/header1.xml', Buffer.from(header)]
+    ['word/header1.xml', Buffer.from(cleanReferences(header))]
   ]);
+  if (targets.size) replaced.set('word/footer1.xml', Buffer.from(cleanReferences(textPart('word/footer1.xml'))));
   const numberingXml = numbering.xml();
   if (numberingXml) replaced.set(NUMBERING_PART, Buffer.from(numberingXml));
   const output = [];

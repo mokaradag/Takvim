@@ -290,6 +290,7 @@ function VerticalBars({ chart, max }) {
 }
 
 function LineChart({ chart, max }) {
+  const { valueOf } = React.useContext(MeasureLookup);
   const labels = chart.seriler[0].noktalar.map((point) => point.etiket);
   const x = (index) => ((index + 0.5) / labels.length) * 100;
   const y = (value) => 100 - (value / max) * 88 - 4;
@@ -317,7 +318,7 @@ function LineChart({ chart, max }) {
       {/* Word ile aynı eşik: seyrek çizgide değer noktanın üstünde yazılır (metin açıklaması şekil adında). */}
       {labelled && chart.seriler.map((series, seriesIndex) => series.noktalar.map((point, index) => point.olcu.tur === 'deger' && (
         <span key={JSON.stringify(['d', series.ad, index])} className="ers-line-label" aria-hidden="true"
-          style={{ left: `${x(index)}%`, top: `${y(point.olcu.deger)}%` }}>{formatReportMeasure(point.olcu)}</span>
+          style={{ left: `${x(index)}%`, top: `${y(point.olcu.deger)}%` }}>{formatReportMeasure(point.olcu, reportShareParts(point.olcu, valueOf))}</span>
       )))}
     </div></div>
     <div className="ers-vchart-labels">{labels.map((label) => <span key={label}>{label}</span>)}</div>
@@ -325,14 +326,14 @@ function LineChart({ chart, max }) {
 }
 
 function ChartValues({ chart, partialRefs }) {
-  const { nameOf } = React.useContext(MeasureLookup);
+  const { nameOf, valueOf } = React.useContext(MeasureLookup);
   const shape = REPORT_CHART_SHAPES[chart.cizim];
   if (shape?.dilim) return null;
   const shares = shape?.yigin === 'yuzde' ? reportChartShares(chart, partialRefs) : null;
   return <ul aria-hidden="true" className={chart.cizim === 'cizgi' || shape?.yigin ? 'ers-line-values' : 'ers-line-values ers-bar-values'}>
     {chart.seriler.map((series, index) => <li key={series.ad}>
       <strong style={{ '--ers-series': seriesColour(chart, index, nameOf) }}>{series.ad}</strong>
-      <span>{series.noktalar.map((point, j) => `${point.etiket}: ${formatReportMeasure(point.olcu)}${shares ? ` (${formatReportShare(shares[j].parcalar[index])})` : ''}`).join(' · ')}</span>
+      <span>{series.noktalar.map((point, j) => `${point.etiket}: ${formatReportMeasure(point.olcu, reportShareParts(point.olcu, valueOf))}${shares ? ` (${formatReportShare(shares[j].parcalar[index])})` : ''}`).join(' · ')}</span>
     </li>)}
   </ul>;
 }
@@ -366,7 +367,7 @@ function ChartScroll({ chart, vertical, children }) {
 }
 
 function ComponentChart({ component, number, note, partialRefs }) {
-  const { nameOf } = React.useContext(MeasureLookup);
+  const { nameOf, valueOf } = React.useContext(MeasureLookup);
   const chart = reportChartEvidenceLabels(component.veri, nameOf);
   const max = chartMaximum(chart);
   const shape = REPORT_CHART_SHAPES[chart.cizim] ?? REPORT_CHART_SHAPES.cubuk;
@@ -374,7 +375,7 @@ function ComponentChart({ component, number, note, partialRefs }) {
   const layout = reportChartLayout(chart);
   const Body = shape.dilim ? SliceChart : shape.yigin ? StackedBars : chart.cizim === 'yatay_cubuk' ? HorizontalBars : chart.cizim === 'cizgi' ? LineChart : VerticalBars;
   const vertical = chart.cizim === 'cubuk' || (shape.yigin && shape.yon === 'dikey');
-  const image = <div className="ers-rc-chart" role="img" aria-label={`Şekil ${number}. ${REPORT_CHART_KIND_LABELS[chart.cizim] ?? ''}. ${reportChartDescription(chart, partialRefs)}`}>
+  const image = <div className="ers-rc-chart" role="img" aria-label={`Şekil ${number}. ${REPORT_CHART_KIND_LABELS[chart.cizim] ?? ''}. ${reportChartDescription(chart, partialRefs, valueOf)}`}>
     <Body chart={chart} max={max} partialRefs={partialRefs} />
   </div>;
   // Dar grafiğin dış kutusu başlığı, değerleri ve notlarıyla birlikte ortalanır (Word'de aynı genişlikte girinti).

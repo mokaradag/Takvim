@@ -769,6 +769,7 @@
   /* Halka boşluğu belge zemininin sistem rengidir; toplam yazısı arka plan levhası olmadan okunur. */
   .ers-slices-hole { fill: Canvas; }
   .ers-stack-value { forced-color-adjust: none; color: #fff; }
+  .ers-root .ers-cp-option.is-active:focus-visible,
   .ers-root .ers-cp-size:focus-visible { outline: 2px solid CanvasText; outline-offset: 3px; }
   .ers-kpi-track { forced-color-adjust: none; background: Canvas; outline: 1px solid CanvasText; }
   .ers-kpi-track span, .ers-rc-hbars .ers-chart-bar.is-positive { forced-color-adjust: none; background: CanvasText !important; }

@@ -748,6 +748,7 @@ export function isSnapshotProjectRow(item, pkg) {
   if (!item || item.tur !== 'olcu' || item.donem || !Array.isArray(item.kapsam) || item.kapsam.length !== 1) return false;
   return (pkg?.kanitlar ?? []).some((other) => other !== item && other?.tur === 'olcu' && other.olcu === item.olcu && !other.donem
     && sameSnapshotInstant(other.veri_ani, item.veri_ani) && !(Array.isArray(other.kapsam) && other.kapsam.length === 1)
+    && (!Array.isArray(other.kapsam) || other.kapsam.includes(item.kapsam[0]))
     && SCOPE_QUALIFIER_FIELDS.every((field) => (other[field] ?? null) === (item[field] ?? null)));
 }
 

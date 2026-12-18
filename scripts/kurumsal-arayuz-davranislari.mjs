@@ -3826,6 +3826,11 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     const degerler = async () => sekilDegerleri(await seciliSekil.locator('.ers-rc-chart').getAttribute('aria-label'));
     const ilkDegerler = await degerler();
     const dilim = seciliSekil.locator('.ers-slices-figure');
+    if (!senaryo.forcedColors) {
+      for (const label of await kagit.locator('.ers-vchart-value, .ers-chart-value, .ers-stack-total, .ers-slices-number').all()) {
+        if (await label.isVisible()) await karsitligiDogrula(label, 'Dış etiket kâğıt üzerinde okunabilmeli', 4.5, { kural: 'metin' });
+      }
+    }
     const ilkCap = ayar.projeSayisi === 5 ? (await dilim.boundingBox()).width : null;
     if (ilkCap) {
       assert.ok(ilkDegerler.includes('P05 1') && ilkDegerler.includes('P05 %0,1’den az'));
@@ -3839,6 +3844,15 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
           && svg.querySelectorAll('path').length === count && [...svg.querySelectorAll('path')].every((path) =>
             path.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && path.getTotalLength() > 0
             && getComputedStyle(path).fill !== 'none'), adet));
+      }
+      if (ilkCap && cizim === 'halka') {
+        const sira = await sekil.locator('.ers-slices-number').evaluateAll((items) =>
+          items.findIndex((item) => item.parentElement.textContent.includes('P05')));
+        assert.ok(sira >= 0);
+        // Kapalı yolun iki yarıçapı dışındaki yay uzunluğu. Uçlar binde bir SVG birimine yuvarlanır.
+        const yay = await sekil.locator('.ers-slices-figure path').nth(sira).evaluate((path) => path.getTotalLength() - 92);
+        const toplam = 1000 + 1000 + 7 + 7 + 1;
+        assert.ok(Math.abs(yay - 2 * Math.PI * 46 / toplam) < 0.004, 'Küçük dilim yalnız bir görevi göstermeli.');
       }
       if (cizim.startsWith('yuzde_yigilmis')) {
         const liste = sekil.locator('.ers-line-values li').filter({ hasText: 'Geciken görev' });
@@ -3916,7 +3930,30 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     const cizimBekle = (cizim) => page.waitForFunction(([kimlik, deger]) => document.querySelector(`[data-ers-yer="${kimlik}"] [data-ers-cizim]`)?.dataset.ersCizim === deger, [secili.kimlik, cizim]);
     await panel.getByRole('button', { name: REPORT_CHART_KIND_LABELS[es], exact: true }).click();
     await cizimBekle(es);
+    const cizimSecici = (tur) => {
+      if (tur === 'halka') return '.ers-slices.is-ring .ers-slices-hole';
+      if (tur === 'pasta') return '.ers-slices:not(.is-ring) path';
+      if (tur === 'cubuk') return '.ers-vchart-plot';
+      if (tur === 'yatay_cubuk') return '.ers-rc-hbars';
+      return tur.includes('yatay') ? '.ers-stack.is-horizontal' : '.ers-stack.is-vertical';
+    };
+    assert.ok(await seciliSekil.locator(cizimSecici(es)).first().isVisible());
+    assert.equal(await seciliSekil.locator(cizimSecici(secili.cizim)).count(), 0);
     const seciliBicim = panel.getByRole('button', { name: REPORT_CHART_KIND_LABELS[es], exact: true });
+    if (senaryo.forcedColors) {
+      await seciliBicim.focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      assert.ok(await seciliBicim.evaluate((el) => {
+        const style = getComputedStyle(el);
+        const sample = document.createElement('span');
+        sample.style.color = 'CanvasText';
+        el.append(sample);
+        const ink = getComputedStyle(sample).color;
+        sample.remove();
+        return el.matches(':focus-visible') && style.outlineColor === ink && style.outlineStyle !== 'none';
+      }), 'Seçili grafik biçiminin klavye odağı sistem renginde görünmeli.');
+    }
     await seciliBicim.hover();
     if (!senaryo.forcedColors) await karsitligiDogrula(seciliBicim, 'Seçili biçim işaretçi altındayken okunmalı', 4.5, { kural: 'metin' });
     if (ayar.projeSayisi === 12) assert.ok((await seciliSekil.locator('.ers-rc-chart').boundingBox()).height <= 560, 'Yatay yığın çizim sınırını aşmamalı.');
@@ -4075,9 +4112,10 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     };
     const kaydet = async (islem) => {
       const cevap = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(taslak.kimlik), { timeout: 15000 });
-      await islem();
-      assert.equal((await cevap).status(), 200);
+      const [yanit] = await Promise.all([cevap, Promise.resolve().then(islem)]);
+      assert.equal(yanit.status(), 200);
       await page.getByText('Kaydedildi', { exact: true }).first().waitFor();
+      return yanit.request().postDataJSON();
     };
     await ac();
     const once = await grafik.locator('.ers-rc-chart').getAttribute('aria-label');
@@ -4114,11 +4152,22 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     await kaydet(() => page.keyboard.press('ControlOrMeta+Shift+z'));
     assert.equal(await grafik.count(), 0);
     const surum = kayit.surum;
-    await kaydet(async () => {
+    // Geri alma ve taşıma aynı kayıt penceresinde kalır; üretim zamanlayıcısı değişmez.
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+    const gonderilen = await kaydet(async () => {
       await page.keyboard.press('ControlOrMeta+z');
       await grafik.locator('.ers-lc-btn.is-edit').click();
-      await page.getByRole('combobox', { name: 'Başka bölüme taşı' }).selectOption('faaliyetler');
+      const tasi = page.getByRole('combobox', { name: 'Başka bölüme taşı' });
+      await tasi.selectOption('faaliyetler');
+      await tasi.selectOption('oncelikler');
+      assert.ok(await grafik.isVisible());
+      await tasi.selectOption('faaliyetler');
+      await page.clock.resume();
     });
+    const kaynak = gonderilen.belge.bolumler.find((item) => item.kimlik === 'oncelikler');
+    const hedef = gonderilen.belge.bolumler.find((item) => item.kimlik === 'faaliyetler');
+    assert.ok(kaynak.bloklar.length && !kaynak.bilesenler?.length);
+    assert.equal(hedef.bilesenler.filter((item) => item.baslik === 'Görev özeti' && item.boyut === 'tam').length, 1);
     assert.equal(kayit.surum, surum + 1);
     assert.equal(await grafik.count(), 0);
     assert.ok(await page.locator('[data-ers-yer^="faaliyetler:grafik."] [data-ers-boyut="tam"]').isVisible());
@@ -4137,6 +4186,9 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     if (ayar.kapak === 'acik') await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Kurumsal kapak' }), 'Beyaz kapak', giris);
     if (ayar.ozelYapi) await kipSec(page, 'Özelleştirilmiş');
     if (haftalik) {
+      const gelismis = page.getByRole('button', { name: /^Gelişmiş seçenekler/u });
+      if (await gelismis.getAttribute('aria-expanded') !== 'true') await gelismis.click();
+      await radyoSec(page, page.getByRole('radiogroup', { name: 'Dönem karşılaştırması' }), 'Önceki dönem');
       const { files, ekBilgi } = haftalik.weeklyTeamReportSources();
       const kaynak = page.getByRole('region', { name: /^Ek kaynaklar/u });
       await kaynak.getByRole('textbox', { name: /Ek bilgi/u }).fill(ekBilgi);
@@ -4146,7 +4198,11 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     }
     let ilkTaslak;
     const basliklar = await olusturVeBekle(page, '4i-kompozisyon-3', (value) => { ilkTaslak = value; });
-    if (haftalik) assert.equal(evidenceOf(agGecidi.calls[0].messages).kanitlar.filter(({ tur }) => tur === 'gorev').length, 50);
+    if (haftalik) {
+      const paket = evidenceOf(agGecidi.calls[0].messages);
+      assert.equal(paket.kanitlar.filter(({ tur }) => tur === 'gorev').length, 50);
+      assert.deepEqual(paket.turetilmis.find(({ tur }) => tur === 'karsilastirma').deger, { mevcut: 15, onceki: 4, fark: 11, yuzde_degisim: 275 });
+    }
     const kagit = page.locator('.ers-paper');
     // (2) Bileşenler editörün içinde, paragraf sınırında çizilir; denetimler erişilebilir adlar taşır.
     await kagit.locator('.ers-prose .ers-slot .ers-lc').first().waitFor();

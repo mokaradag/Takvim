@@ -862,6 +862,19 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
     }
   });
 
+  await t.test('aylık koşu senaryo yazılmadan oynatılır ve açık haftalık seçim reddedilir', () => {
+    const recordDir = path.join(dir, 'aylik-oynatma');
+    const run = (args) => spawnSync(process.execPath, args, { encoding: 'utf8', env, timeout: 60_000 });
+    const first = run(['--require', preload, KIYAS_BETIGI, 'kosu', '--kayit', recordDir, '--senaryo', 'aylik']);
+    assert.equal(first.status, 0, first.stderr);
+    const args = [KIYAS_BETIGI, 'oynat', '--kayit', recordDir];
+    const replay = run(args);
+    assert.equal(replay.status, 0, replay.stderr);
+    assert.equal(read(recordDir, 'oynat-olcumu.json').senaryo, 'aylik');
+    assert.equal(run([...args, '--senaryo', 'haftalik']).status, 1);
+    assert.equal(read(recordDir, 'oynat-olcumu.json').neden.kod, 'KIYAS_SENARYO_UYUSMAZ');
+  });
+
   await t.test('bileşen kipi otomatik oynatılır, bileşen sorunu iddia sayısına katılmaz ve onayı engeller', () => {
     const recordDir = path.join(dir, 'bilesen-sorunu');
     const args = [KIYAS_BETIGI, 'kosu', '--kayit', recordDir, '--bilesenler', 'acik'];

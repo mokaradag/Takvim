@@ -508,7 +508,7 @@ async function reportRun(options, mode) {
   let responseText = null;
   let detail = null;
   let componentsEnabled = options.bilesenler === 'acik';
-  const kind = options.senaryo ?? 'haftalik';
+  let kind = options.senaryo ?? 'haftalik';
   let replay = null;
   let replayFailure = null;
   let originalBudget = null;
@@ -524,6 +524,10 @@ async function reportRun(options, mode) {
     } catch { /* Eksik kayıt doğrulanamaz, ancak defter bilinen bir aşımı gösterebilir. */ }
     originalBudget = originalBudgetStatus(original, ledgerFile, budget);
     try {
+      kind = original?.senaryo ?? 'haftalik';
+      if (!['haftalik', 'aylik'].includes(kind) || (options.senaryo !== undefined && options.senaryo !== kind)) {
+        throw Object.assign(new Error('Seçilen senaryo özgün koşuyla uyuşmuyor.'), { code: 'KIYAS_SENARYO_UYUSMAZ' });
+      }
       identity = await ledgerIdentity(kind);
       if (!existsSync(rawPath)) throw new Error('Yeniden oynatılacak ham yanıt yok.');
       replay = JSON.parse(readFileSync(rawPath, 'utf8'));

@@ -96,9 +96,13 @@ function tableToChart(table, cizim, projected) {
   if (!sameUnit(measureColumns.map((column) => column.birim))) throw new ReportLayoutError('Ölçü sütunları aynı birimde olmalı.');
   if (table.satirlar.length > REPORT_COMPONENT_LIMITS.chartPoints) throw new ReportLayoutError('Grafik en çok 12 satır gösterebilir.');
   const originals = table.satirlar.map((row) => row.hucreler[0].metin);
-  const labelProblem = chartLabelsUsable(originals) ?? chartLabelsUsable(measureColumns.map((column) => column.baslik));
-  if (labelProblem) throw new ReportLayoutError(labelProblem);
+  if (originals.some((label) => !label)) throw new ReportLayoutError('Her grafik kategorisi için bir etiket gerekli.');
   const labels = projected ?? projectRowLabels(table.satirlar) ?? originals;
+  const names = projectRowLabels(measureColumns.map(({ baslik }, i) => ({
+    hucreler: [{ tur: 'metin', metin: baslik }, ...table.satirlar.map((row) => row.hucreler[i + 1])]
+  }))) ?? measureColumns.map((column) => column.baslik);
+  const labelProblem = chartLabelsUsable(labels) ?? chartLabelsUsable(names);
+  if (labelProblem) throw new ReportLayoutError(labelProblem);
   const measureIndexes = table.sutunlar.map((column, index) => (column.tur === 'olcu' ? index : -1)).filter((index) => index >= 0);
   for (const row of table.satirlar) {
     const cellRefs = new Set(measureIndexes.flatMap((index) => refsOf(row.hucreler[index])));
@@ -107,7 +111,7 @@ function tableToChart(table, cizim, projected) {
   return {
     baslik: table.baslik, cizim, birim: measureColumns[0].birim,
     seriler: measureIndexes.map((index) => ({
-      ad: table.sutunlar[index].baslik,
+      ad: names[index - 1],
       noktalar: table.satirlar.map((row, i) => ({ etiket: labels[i], olcu: row.hucreler[index] }))
     }))
   };
@@ -424,36 +428,45 @@ export function reportMeasureCatalog(evidencePackage) {
 
 // Boşaltma ile çıkarılan yerleşimleri yalnız tutulan sürümler boyunca izle. Metin yazmak
 // kaydı tüketmez, aynı kaynağın aynı çizimle geri gelmesi ya da taşınması tüketir.
-export function clearedLayoutEntries(cleared, before, after, version) {
+export function clearedLayoutEntries(cleared, before, after, version, components = []) {
   const key = (item) => layoutDerivationKey(item) + '/' + (item.cizim ?? (item.kaynak.tur === 'olcu' ? 'yatay_cubuk' : ''));
-  const all = (doc) => doc?.bolumler.flatMap((section) => section.bilesenler ?? []) ?? [];
+  const all = (doc) => doc?.bolumler.flatMap((section) => section.bilesenler
+    ?? effectiveLayout(section, components.filter((item) => parseRichTextLayoutId(item.kimlik)?.bolum === section.kimlik))) ?? [];
   const pending = [...cleared];
-  const counts = new Map();
-  const previous = all(before);
-  for (const item of previous) counts.set(key(item), (counts.get(key(item)) ?? 0) + 1);
-  const current = all(after);
-  for (const item of current) counts.set(key(item), (counts.get(key(item)) ?? 0) - 1);
-  for (const section of after?.bolumler ?? []) {
-    if (section.bloklar?.length) continue;
-    const source = before?.bolumler.find((part) => part.kimlik === section.kimlik);
-    for (const item of source?.bilesenler ?? []) {
-      const available = counts.get(key(item));
-      if (available > 0) {
-        pending.push({ item, version });
-        counts.set(key(item), available - 1);
-      }
+  const removed = all(before);
+  const clearedSections = new Set((after?.bolumler ?? []).filter((part) => !part.bloklar?.length).map((part) => part.kimlik));
+  const wasCleared = (item) => clearedSections.has(parseRichTextLayoutId(item.kimlik)?.bolum);
+  const take = (records, match) => {
+    const i = records.findIndex(match);
+    if (i < 0) return false;
+    records.splice(i, 1);
+    return true;
+  };
+  // Önce yerinde kalanları ve kendi kimliğiyle geri alınanları ayır. Net sayı aynı olsa da iki işlem birbirini silmez.
+  const moves = all(after).filter((item) => {
+    const exact = (old) => old.kimlik === item.kimlik && key(old) === key(item);
+    return !take(removed, exact) && !take(pending, (record) => exact(record.item))
+      && !take(pending, (record) => record.alternatives?.some(exact));
+  });
+  const transferred = [];
+  for (const item of moves) {
+    const same = (old) => key(old) === key(item);
+    // Eş kaynaklı yerleşimler taşınırken başlık ve boyut korunur.
+    const from = removed.find((old) => same(old) && old.baslik === item.baslik && old.boyut === item.boyut);
+    if (from) {
+      removed.splice(removed.indexOf(from), 1);
+      if (wasCleared(from)) transferred.push(from);
+      continue;
     }
+    if (!take(removed, same)) take(pending, (record) => same(record.item)
+      && after.bolumler.some((section) => section.kimlik === parseRichTextLayoutId(record.item.kimlik)?.bolum && section.bloklar?.length));
   }
-  for (const item of current) {
-    const change = counts.get(key(item));
-    if (change >= 0) continue;
-    const exact = pending.findIndex((record) => record.item.kimlik === item.kimlik && key(record.item) === key(item));
-    if (exact < 0 && previous.some((entry) => entry.kimlik === item.kimlik)) continue;
-    const index = exact < 0 ? pending.findIndex((record) => key(record.item) === key(item)) : exact;
-    if (index >= 0) {
-      pending.splice(index, 1);
-      counts.set(key(item), change + 1);
-    }
+  for (const item of removed) {
+    if (!wasCleared(item)) continue;
+    // İki bölüm aynı kayıtta boşalmış ve sunumları da özdeşse hangi kimliğin taşındığı belgeden okunamaz.
+    // Olası özgün kimlikler aynı tek kullanımlık kaydı paylaşır, ek geri alma hakkı oluşturmaz.
+    const alternatives = transferred.filter((old) => key(old) === key(item) && old.baslik === item.baslik && old.boyut === item.boyut);
+    pending.push({ item, version, ...(alternatives.length ? { alternatives } : {}) });
   }
   return pending;
 }
@@ -483,7 +496,7 @@ function savedPresentation(entry, draftComponents, savedDocument, document, clea
   if (added.length > saved.length + prior.length) return null;
   const section = parseRichTextLayoutId(entry.kimlik).bolum;
   // Aynı bölümde özgün kimlik gerekir. Bölümler arası taşımada yeni kimlik verilir.
-  if (prior.some(({ item }) => item.kimlik === entry.kimlik)) return drawing(entry);
+  if (prior.some(({ item, alternatives }) => item.kimlik === entry.kimlik || alternatives?.some((old) => old.kimlik === entry.kimlik))) return drawing(entry);
   const present = new Set(added.map((item) => item.kimlik));
   const known = new Set([...saved, ...prior.map(({ item }) => item)].map((item) => item.kimlik));
   const fresh = added.filter((item) => !known.has(item.kimlik));
@@ -513,7 +526,9 @@ export function materializeLayoutEntry(entry, { draftComponents, measures, conve
   const savedDrawing = savedPresentation(entry, draftComponents, savedDocument, document, clearedEntries);
   const finish = (veri, sahip) => {
     const candidate = { ...base, sahip, veri: withChartSize(veri, id.tur, entry) };
-    if (id.tur === 'grafik' && veri.cizim !== savedDrawing && checkChart?.(candidate, id.tur, veri)) {
+    const source = draftComponents?.get(kaynak.bilesen);
+    const changed = id.tur === 'grafik' ? veri.cizim !== savedDrawing : id.tur === 'gosterge_karti' && source?.tur === 'tablo' && savedDrawing !== id.tur;
+    if (changed && checkChart?.(source ?? candidate, id.tur, veri)) {
       throw new ReportLayoutError('Grafiğin dönem, kapsam veya kanıt bağı korunamıyor.');
     }
     return candidate;
