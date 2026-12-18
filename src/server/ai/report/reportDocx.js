@@ -1322,8 +1322,11 @@ function cardFormat(documentNamespaces, styles) {
       const row = firstRow && children.find((child) => child.name === 'w:tblStylePr' && child.attributes['w:type'] === 'firstRow');
       if (row) {
         const fragment = elementXml(xml, row);
-        const cell = wordChildren(fragment, null, row.ns).find(({ name }) => name === 'w:tcPr');
-        if (cell) sides.push(cardSides(elementXml(fragment, cell), 'w:tcMar', cell.ns));
+        const conditional = wordChildren(fragment, null, row.ns);
+        for (const [name, margin] of [['w:tcPr', 'w:tcMar'], ['w:tblPr', 'w:tblCellMar']]) {
+          const property = conditional.find((child) => child.name === name);
+          if (property) sides.push(cardSides(elementXml(fragment, property), margin, property.ns));
+        }
       }
       const props = children.find(({ name }) => name === 'w:tblPr');
       if (props) sides.push(cardSides(elementXml(xml, props), 'w:tblCellMar', props.ns));
@@ -2001,6 +2004,16 @@ function wordFieldScan(parser, complete) {
   };
 }
 
+// Word alan komutları aynı adı taşıyan yer işaretine örtük başvuru değildir.
+const WORD_FIELD_COMMANDS = new Set((
+  'ADDRESSBLOCK ADVANCE ASK AUTHOR AUTONUM AUTONUMLGL AUTONUMOUT BARCODE BIBLIOGRAPHY BIDIOUTLINE CITATION COMMENTS COMPARE '
+  + 'CREATEDATE DATABASE DATE DISPLAYBARCODE DOCPROPERTY DOCVARIABLE EDITTIME EMBED EQ FILENAME FILESIZE FILLIN FORMCHECKBOX '
+  + 'FORMDROPDOWN FORMTEXT GOTOBUTTON GREETINGLINE HYPERLINK IF IMPORT INCLUDE INCLUDEPICTURE INCLUDETEXT INDEX INFO KEYWORDS '
+  + 'LASTSAVEDBY LINK LISTNUM MACROBUTTON MERGEBARCODE MERGEFIELD MERGEREC MERGESEQ NEXT NEXTIF NOTEREF NUMCHARS NUMPAGES '
+  + 'NUMWORDS PAGE PAGEREF PRINT PRINTDATE PRIVATE QUOTE RD REF REVNUM SAVEDATE SECTION SECTIONPAGES SEQ SET SHAPE SKIPIF '
+  + 'STYLEREF SUBJECT SYMBOL TA TC TEMPLATE TIME TITLE TOA TOC USERADDRESS USERINITIALS USERNAME XE'
+).split(' '));
+
 function templateBookmarkPositions(xml, namespaces, links, targets) {
   const bookmarks = [];
   const inherited = namespaces && Object.fromEntries([...namespaces].map(([name, uri]) => [name === 'xmlns' ? '' : name.slice(6), uri]));
@@ -2012,7 +2025,7 @@ function templateBookmarkPositions(xml, namespaces, links, targets) {
     const internal = /^\s*HYPERLINK\s+\\l\s+/iu.test(instruction);
     const explicit = /^\s*(?:(?:PAGE)?REF|HYPERLINK\s+\\l)\s+(?:"([^"]+)"|([^\s"]+))(?=\s|$)/iu.exec(instruction);
     const target = explicit ?? /^\s*(?:"([^"]+)"|([^\s"]+))\s*(?:\\.*)?$/iu.exec(instruction);
-    if (!target) return;
+    if (!target || (!explicit && WORD_FIELD_COMMANDS.has((target[1] ?? target[2]).toUpperCase()))) return;
     tag.name = (target[1] ?? target[2]).toLowerCase();
     tag.keepText = internal;
     if (tag.local === 'fldChar') links.push({ name: tag.name, start: tag.start, end: parser.position, field: true,
@@ -2029,6 +2042,9 @@ function templateBookmarkPositions(xml, namespaces, links, targets) {
         tag.missing = Object.create(missing);
         for (const key of Object.keys(ns)) tag.missing[key] = null;
         const used = new Set([prefix, ...Object.values(attributes).map((attr) => attr.prefix).filter(Boolean)]);
+        if (uri === 'http://schemas.openxmlformats.org/markup-compatibility/2006' && local === 'Choice') {
+          for (const key of attributes.Requires?.value.trim().split(/\s+/u) ?? []) if (key) used.add(key);
+        }
         const needed = [];
         for (const key of used) {
           if (tag.missing[key] == null) continue;
@@ -2085,12 +2101,14 @@ function templateBookmarkPositions(xml, namespaces, links, targets) {
   parser.write(xml).close();
   // Alanın kendisi ve önbelleği çıkarılırken paragraf, biçim ve bağımsız yer işaretleri yerinde kalır.
   if (links) {
-    const ranges = links.filter((link) => link.field && targets.has(link.name)).sort((a, b) => a.start - b.start);
+    // Bağlantının saklanan sonuç aralığını ayır ki içindeki alanlar bağımsız işlenebilsin.
+    const ranges = links.filter((link) => link.field && targets.has(link.name))
+      .flatMap((field) => field.result ? [{ ...field, end: field.result }, { ...field, start: field.closing }] : [field])
+      .sort((a, b) => a.start - b.start);
     let i = 0;
     for (const field of ranges) {
       while (i < parts.length && parts[i].start < field.end) {
         const part = parts[i++];
-        if (field.result && part.start >= field.result && part.start < field.closing) continue;
         if (part.start >= field.start) links.push({ ...part, name: field.name });
       }
     }
@@ -3133,7 +3151,13 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     ['word/styles.xml', Buffer.from(stylesXml)],
     ['word/header1.xml', Buffer.from(cleanReferences(header))]
   ]);
-  if (targets.size) replaced.set('word/footer1.xml', Buffer.from(cleanReferences(textPart('word/footer1.xml'))));
+  if (targets.size) {
+    const margins = new Set(retainedDocumentRels.filter(({ type }) => type === NS_R + '/header' || type === NS_R + '/footer')
+      .map(({ target }) => relationshipTarget(DOCUMENT_REL_PART, target)));
+    for (const name of entries.keys()) {
+      if (!replaced.has(name) && margins.has('/' + name.toLowerCase())) replaced.set(name, Buffer.from(cleanReferences(textPart(name))));
+    }
+  }
   const numberingXml = numbering.xml();
   if (numberingXml) replaced.set(NUMBERING_PART, Buffer.from(numberingXml));
   const output = [];
