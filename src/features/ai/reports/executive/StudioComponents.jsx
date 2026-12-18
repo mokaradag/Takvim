@@ -295,16 +295,26 @@ function LineChart({ chart, max }) {
   const x = (index) => ((index + 0.5) / labels.length) * 100;
   const y = (value) => 100 - (value / max) * 88 - 4;
   const labelled = reportLineChartLabelled(chart);
-  // En dar çizim alanı 127 piksel, tek satır etiket yüksekliği 13,2 pikseldir.
+  const area = React.useRef(null);
+  // İlk ölçüme kadar en dar çizim alanını kullan. Etiket yüksekliği 11px × 1,2.
+  const [plotHeight, setPlotHeight] = React.useState(127);
+  React.useEffect(() => {
+    if (!labelled) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.height > 0) setPlotHeight(entry.contentRect.height);
+    });
+    observer.observe(area.current);
+    return () => observer.disconnect();
+  }, [labelled]);
   const positions = labels.map(() => []);
   const fits = (index, value) => {
     const top = y(value);
-    if (positions[index].some((other) => Math.abs(other - top) < 11)) return false;
+    if (positions[index].some((other) => Math.abs(other - top) * plotHeight / 100 < 13.2)) return false;
     positions[index].push(top);
     return true;
   };
   return <div className="ers-vchart is-line" style={{ '--ers-vchart-cols': labels.length }}>
-    <div className="ers-vchart-plot"><div className="ers-line-area">
+    <div className="ers-vchart-plot"><div ref={area} className="ers-line-area">
       <svg className="ers-line-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
         {chart.seriler.map((series, seriesIndex) => {
           // Eksik nokta çizgiyi böler; sıfır olarak çizilmez.

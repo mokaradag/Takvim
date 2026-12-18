@@ -458,7 +458,14 @@ export function clearedLayoutEntries(cleared, before, after, version, components
       if (wasCleared(from)) transferred.push({ from, exact: true });
       return false;
     }
-    return !take(pending, (record) => matches(record.item) && (!wasCleared(record.item) || removed.some(same)));
+    // Önceki kaydın alternatif sunumu da aynı tek kullanımlık hakka bağlıdır.
+    const prior = pending.find((record) => [record.item, ...(record.alternatives ?? [])]
+      .some((old) => matches(old) && (!wasCleared(old) || removed.some(same))));
+    if (!prior) return true;
+    pending.splice(pending.indexOf(prior), 1);
+    // Canlı grafik taşınırken eski başlık ve boyutu almış da olabilir.
+    if (removed.some(same)) transferred.push({ from: prior.item, alternatives: prior.alternatives });
+    return false;
   });
   for (const item of unmatched) {
     const same = (old) => key(old) === key(item);
@@ -473,8 +480,10 @@ export function clearedLayoutEntries(cleared, before, after, version, components
     // Özdeş sunumlarda veya taşıma sırasında sunum değiştiğinde kaynak kimliği kesin değildir.
     // Olası özgün kimlikler aynı tek kullanımlık kaydı paylaşır, ek geri alma hakkı oluşturmaz.
     const alternatives = transferred.filter(({ from, exact }) => key(from) === key(item) && (!exact || samePresentation(from, item)))
-      .map(({ from }) => from);
-    pending.push({ item, version, ...(alternatives.length ? { alternatives } : {}) });
+      .flatMap(({ from, alternatives = [] }) => [from, ...alternatives]);
+    const unique = new Map(alternatives.map((old) => [old.kimlik, old]));
+    unique.delete(item.kimlik);
+    pending.push({ item, version, ...(unique.size ? { alternatives: [...unique.values()] } : {}) });
   }
   return pending;
 }

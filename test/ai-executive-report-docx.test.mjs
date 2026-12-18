@@ -1742,6 +1742,10 @@ test('atlanan şeklin iç bağlantısı metin olarak kalır, şekil çizildiğin
         + ' xmlns:ext="urn:ext" xmlns:ek="urn:ek" xmlns:bos="urn:bos" xmlns:zor="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
         + '<w:r m:Ignorable="ext ek" m:MustUnderstand="zor">'
         + '<w:t m:ProcessContent="ext:metin" m:PreserveElements="ek:*" m:PreserveAttributes="ext:ad">Düz yazı</w:t></w:r></w:hyperlink>'
+        + '<w:hyperlink w:anchor="TerminSekli" xmlns:m="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+        + ' xmlns:x="urn:dis" m:Ignorable="x" m:ProcessContent="x:icerik" m:PreserveElements="x:*" m:PreserveAttributes="x:ad" m:MustUnderstand="w">'
+        + '<x:icerik><w:r xmlns:x="urn:ic"><w:t>Kapsam</w:t></w:r></x:icerik>'
+        + '<w:r xmlns:x="urn:ic" m:Ignorable="x"><w:t>Çakışma</w:t></w:r></w:hyperlink>'
         + '<w:fldSimple w:instr=" PAGE "><w:r><w:t>Sayfa</w:t></w:r></w:fldSimple></w:p>')));
     }
     entries.set(name, Buffer.from(xml.slice(0, at) + '<w:hyperlink w:anchor="TerminSekli" xmlns:gereksiz="urn:bos" xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><q:r><q:t>Termin görünümü</q:t></q:r></w:hyperlink>'
@@ -1772,7 +1776,21 @@ test('atlanan şeklin iç bağlantısı metin olarak kalır, şekil çizildiğin
   for (const part of ['word/header1.xml', 'word/footer1.xml', 'word/header2.xml', 'word/footer2.xml']) {
     const retained = text(render('S07', { reportTemplate }).parts, part);
     assert.match(retained, /Sayfa/u);
-    const run = all(parseDocxXml(retained, part), 'w:r').find((item) => item.textContent === 'Düz yazı');
+    const runs = all(parseDocxXml(retained, part), 'w:r');
+    const run = runs.find((item) => item.textContent === 'Düz yazı');
+    const child = runs.find((item) => item.textContent === 'Kapsam');
+    const sibling = runs.find((item) => item.textContent === 'Çakışma');
+    assert.deepEqual(sibling.getAttribute('m:Ignorable').split(' ').map((key) => sibling.lookupNamespaceURI(key)), ['urn:ic', 'urn:dis']);
+    assert.equal(sibling.lookupNamespaceURI(sibling.getAttribute('m:ProcessContent').split(':')[0]), 'urn:dis');
+    const scope = child.parentNode;
+    assert.equal(scope.localName, 'icerik');
+    assert.equal(child.lookupNamespaceURI('x'), 'urn:ic');
+    assert.equal(scope.lookupNamespaceURI('x'), 'urn:dis');
+    assert.equal(scope.getAttribute('m:Ignorable'), 'x');
+    assert.equal(scope.getAttribute('m:MustUnderstand'), 'w');
+    assert.equal(scope.getAttribute('m:ProcessContent'), 'x:icerik');
+    assert.equal(scope.getAttribute('m:PreserveElements'), 'x:*');
+    assert.equal(scope.getAttribute('m:PreserveAttributes'), 'x:ad');
     assert.equal(run.lookupNamespaceURI('ext'), 'urn:ext');
     assert.equal(run.lookupNamespaceURI('ek'), 'urn:ek');
     assert.equal(run.lookupNamespaceURI('zor'), run.namespaceURI);

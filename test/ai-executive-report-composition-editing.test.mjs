@@ -1084,7 +1084,7 @@ test('başlığı değişen taşıma ve alternatif kimlikle geri alma aynı kay�
   assert.deepEqual(editing.clearedLayoutEntries(prior, single, together, 2), []);
 });
 
-test('önceden boşaltılan grafik taşınınca aynı kayıtta boşaltılan farklı başlıklı grafik geri alınabilir', () => {
+test('taşınan grafik eski başlığı alınca iki olası kaynaktan yalnız biri geri alınabilir', () => {
   const a = { ...entry('faaliyetler:grafik.1', 0, { tur: 'olcu', olculer: ['E1', 'E2'] }), baslik: 'İşler' };
   const c = { ...a, kimlik: 'riskler:grafik.1', baslik: 'Riskler' };
   const moved = { ...a, kimlik: 'oncelikler:grafik.1' };
@@ -1092,10 +1092,25 @@ test('önceden boşaltılan grafik taşınınca aynı kayıtta boşaltılan fark
   const after = { bolumler: [before.bolumler[0], { kimlik: 'riskler', bloklar: [], bilesenler: [] },
     { kimlik: 'oncelikler', bloklar: [{}], bilesenler: [moved] }] };
   const records = editing.clearedLayoutEntries([{ item: a, version: 1 }], before, after, 2);
-  assert.deepEqual(records, [{ item: c, version: 2 }]);
+  assert.deepEqual(records, [{ item: c, version: 2, alternatives: [a] }]);
   const measures = new Map(['E1', 'E2'].map((kimlik) => [kimlik, { kimlik, etiket: kimlik, olcu: cell(3, kimlik) }]));
   const state = { measures, savedDocument: after, clearedEntries: records };
   const restore = (item) => editing.materializeLayoutEntry(item, { ...state, document: { bolumler: [{ bilesenler: [item, moved] }] } });
   assert.equal(restore(c).veri.seriler[0].noktalar.length, 2);
-  assert.throws(() => restore(a), editing.ReportLayoutError);
+  assert.equal(restore(a).veri.seriler[0].noktalar.length, 2);
+  for (const original of [a, c]) {
+    const restored = { bolumler: after.bolumler.map((part) => original.kimlik.startsWith(part.kimlik + ':')
+      ? { ...part, bloklar: [{}], bilesenler: [original] } : part) };
+    assert.deepEqual(editing.clearedLayoutEntries(records, after, restored, 3), []);
+    assert.throws(() => editing.materializeLayoutEntry(original, { ...state,
+      document: { bolumler: [{ bilesenler: [a, c, moved] }] } }), editing.ReportLayoutError);
+  }
+
+  // Alternatif sunumla başka bölüme taşınırsa ilgisiz bekleyen kayıt tüketilmez.
+  const other = { item: { ...c, kimlik: 'riskler:grafik.2', baslik: 'Başka' }, version: 1 };
+  const next = { bolumler: [
+    { kimlik: 'faaliyetler', bloklar: [{}], bilesenler: [] }, { kimlik: 'riskler', bloklar: [{}], bilesenler: [] },
+    { kimlik: 'oncelikler', bloklar: [{}], bilesenler: [moved, { ...moved, kimlik: 'oncelikler:grafik.2' }] }
+  ] };
+  assert.deepEqual(editing.clearedLayoutEntries([other, ...records], after, next, 3), [other]);
 });

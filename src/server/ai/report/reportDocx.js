@@ -2016,6 +2016,35 @@ const WORD_FIELD_COMMANDS = new Set((
   + 'STYLEREF SUBJECT SYMBOL TA TC TEMPLATE TIME TITLE TOA TOC USERADDRESS USERINITIALS USERNAME XE'
 ).split(' '));
 
+// Kaldırılan bağlantının uyumluluk kurallarını kalan her doğrudan çocuğa taşı.
+// Çocuk aynı öneki başka ad alanına bağladıysa özgün kural için ayrı önek gerekir.
+function inheritedMarkupRules(rules, attributes, parser) {
+  const extra = new Map();
+  const aliases = new Map();
+  const prefixFor = (prefix, uri) => {
+    if (!uri || parser.resolve(prefix) === uri) return prefix;
+    if (!aliases.has(uri)) {
+      let i = aliases.size;
+      while (parser.resolve('rota' + i) || extra.has('xmlns:rota' + i)) i++;
+      aliases.set(uri, 'rota' + i);
+      extra.set('xmlns:rota' + i, uri);
+    }
+    return aliases.get(uri);
+  };
+  const merged = Object.values(attributes).map((attr) => ({ ...attr }));
+  for (const { attr, tokens } of rules) {
+    let local = merged.find((item) => item.uri === MC_NS && item.local === attr.local);
+    if (!local) {
+      const prefix = prefixFor(attr.prefix, MC_NS);
+      local = { ...attr, prefix, name: prefix + ':' + attr.local, value: '' };
+      merged.push(local);
+    }
+    const values = tokens.map(({ prefix, uri, suffix }) => prefixFor(prefix, uri) + suffix);
+    local.value = [...new Set([...local.value.split(/\s+/u), ...values].filter(Boolean))].join(' ');
+  }
+  return { merged, extra };
+}
+
 function templateBookmarkPositions(xml, namespaces, links, targets) {
   const bookmarks = [];
   const inherited = namespaces && Object.fromEntries([...namespaces].map(([name, uri]) => [name === 'xmlns' ? '' : name.slice(6), uri]));
@@ -2034,37 +2063,12 @@ function templateBookmarkPositions(xml, namespaces, links, targets) {
       result: internal ? result : undefined, closing: xml.lastIndexOf('<', parser.position - 1) });
   });
   let budget = xml.length;
-  parser.on('opentag', ({ uri, local, attributes, ns, name, prefix }) => {
+  parser.on('opentag', ({ uri, local, attributes, ns, name, prefix, isSelfClosing }) => {
     if (links) {
       const parent = stack.at(-1);
       const tag = { local: uri === WORD_NS ? local : null, start: xml.lastIndexOf('<', parser.position - 1), end: parser.position };
       // Yalnız kaldırılan kapsayıcının sağladığı ve kalan öğenin kullandığı bağları taşı.
       const missing = parent?.missing;
-      if (missing) {
-        tag.missing = Object.create(missing);
-        for (const key of Object.keys(ns)) tag.missing[key] = null;
-        const used = new Set([prefix]);
-        for (const attr of Object.values(attributes)) {
-          if (attr.prefix) used.add(attr.prefix);
-          const requires = uri === MC_NS && local === 'Choice' && attr.name === 'Requires';
-          if (!requires && !(attr.uri === MC_NS && MC_PREFIX_ATTRIBUTES.has(attr.local))) continue;
-          for (const token of attr.value.trim().split(/\s+/u)) if (token) used.add(token.split(':', 1)[0]);
-        }
-        const needed = [];
-        for (const key of used) {
-          if (tag.missing[key] == null) continue;
-          needed.push([key ? 'xmlns:' + key : 'xmlns', tag.missing[key]]);
-          tag.missing[key] = null;
-        }
-        if (needed.length) {
-          const declarations = namespaceDeclarations(needed);
-          budget -= declarations.length;
-          if (budget < 0) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'yer_isareti');
-          const at = tag.start + name.length + 1;
-          links.push({ name: parent.owner, start: at, end: at, replacement: declarations });
-        }
-        tag.owner = parent.owner;
-      }
       stack.push(tag);
       if (uri === WORD_NS) {
         const attribute = (key) => Object.values(attributes).find((item) => item.uri === WORD_NS && item.local === key);
@@ -2076,9 +2080,47 @@ function templateBookmarkPositions(xml, namespaces, links, targets) {
           tag.unwrap = true;
           tag.owner = tag.name;
           tag.missing = Object.assign(Object.create(missing ?? null), ns);
+          tag.rules = [...(parent?.rules ?? [])];
+          for (const attr of Object.values(attributes)) {
+            if (attr.uri !== MC_NS || !MC_PREFIX_ATTRIBUTES.has(attr.local)) continue;
+            const tokens = attr.value.trim().split(/\s+/u).filter(Boolean).map((token) => {
+              const prefix = token.split(':', 1)[0];
+              return { prefix, uri: parser.resolve(prefix), suffix: token.slice(prefix.length) };
+            });
+            tag.rules.push({ attr, tokens });
+          }
         }
         if (parent?.local === 'r' && local !== 'rPr') parts.push(tag);
         if (local === 'fldSimple') parts.push({ ...tag });
+      }
+      if (missing && !tag.unwrap) {
+        tag.missing = Object.create(missing);
+        for (const key of Object.keys(ns)) tag.missing[key] = null;
+        const rules = parent.rules?.length ? inheritedMarkupRules(parent.rules, attributes, parser) : null;
+        const used = new Set([prefix]);
+        for (const attr of rules?.merged ?? Object.values(attributes)) {
+          if (attr.prefix) used.add(attr.prefix);
+          const requires = uri === MC_NS && local === 'Choice' && attr.name === 'Requires';
+          if (!requires && !(attr.uri === MC_NS && MC_PREFIX_ATTRIBUTES.has(attr.local))) continue;
+          for (const token of attr.value.trim().split(/\s+/u)) if (token) used.add(token.split(':', 1)[0]);
+        }
+        const needed = [];
+        for (const key of used) {
+          if (tag.missing[key] == null) continue;
+          needed.push([key ? 'xmlns:' + key : 'xmlns', tag.missing[key]]);
+          tag.missing[key] = null;
+        }
+        if (needed.length || rules) {
+          const at = tag.start + name.length + 1;
+          const end = rules ? tag.end - (isSelfClosing ? 2 : 1) : at;
+          const declarations = namespaceDeclarations(needed) + (rules ? namespaceDeclarations([
+            ...rules.extra, ...rules.merged.map((attr) => [attr.name, attr.value])
+          ]) : '');
+          budget -= Math.max(0, declarations.length - (end - at));
+          if (budget < 0) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'yer_isareti');
+          links.push({ name: parent.owner, start: at, end, replacement: declarations });
+        }
+        tag.owner = parent.owner;
       }
     }
     if (uri === WORD_NS && (local === 'bookmarkStart' || local === 'bookmarkEnd')) {

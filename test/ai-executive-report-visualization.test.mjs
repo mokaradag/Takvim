@@ -1339,7 +1339,7 @@ test('Stüdyo proje serilerini eski istemcinin kategori dizisinden ayrı iletir'
       const kanitlar = projects.map((project) => measure(pkg, name, { project, donem: null }).id);
       return { hucreler: [{ tur: 'metin', metin: name === 'acik' ? 'Açık' : 'Geciken' }, ...kanitlar.map(ref)], kanitlar };
     });
-    const sutunlar = [{ kimlik: 'gosterge', tur: 'metin', baslik: 'Gösterge' }, ...projects.map((baslik, i) =>
+    const sutunlar = [{ kimlik: 'gosterge', tur: 'metin', baslik: 'Gösterge' }, ...['Altyapı', 'Portal', 'Veri'].map((baslik, i) =>
       ({ kimlik: 'proje' + i, tur: 'olcu', baslik, birim: 'adet' }))];
     draft.bolumler.find((part) => part.kimlik === 'faaliyetler').bilesenler = [
       { tur: 'tablo', veri: { baslik: 'Proje durumu', sutunlar, satirlar } }
@@ -1353,5 +1353,17 @@ test('Stüdyo proje serilerini eski istemcinin kategori dizisinden ayrı iletir'
     assert.ok(table.donusumEtiketleri == null || Array.isArray(table.donusumEtiketleri));
     assert.deepEqual(table.donusumSerileri, projects);
     assert.ok(table.donusumler.some((choice) => choice.cizim === 'cubuk' && choice.uygun));
+    assert.equal(table.seriliDonusumler, undefined);
+  });
+  const seed = monthlyTeamReportSeed();
+  seed.projects[1].ProjectName = projects[0];
+  await withStudioStack({ sicil: MONTHLY_TEAM_LEADER, seed, gateway, now: MONTHLY_TEAM_NOW }, async ({ deps }) => {
+    const view = await generate(deps, monthlyTeamReportConfig({ bilesenler: COMPONENTS }));
+    const table = view.duzen.taslakBilesenleri.find((item) => item.bilesen.tur === 'tablo');
+    assert.ok(table, JSON.stringify(componentIssues(view)));
+    assert.notEqual(table.donusumSerileri[0], projects[0]);
+    assert.ok(table.seriliDonusumler.some((choice) => choice.cizim === 'cubuk' && choice.uygun));
+    assert.ok(table.donusumler.every((choice) => choice.tur !== 'grafik' || !choice.uygun));
+    assert.match(table.donusumler.find((choice) => choice.cizim === 'cubuk').neden, /yenileyin/u);
   });
 });

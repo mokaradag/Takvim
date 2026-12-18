@@ -75,7 +75,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
   const conversionLabels = useMemo(() => new Map((layoutData?.taslakBilesenleri ?? []).map((item) => [
     item.bilesen.kimlik, item.donusumSerileri ? { kategoriler: item.donusumEtiketleri, seriler: item.donusumSerileri } : item.donusumEtiketleri
   ])), [layoutData]);
-  const conversions = useMemo(() => new Map((layoutData?.taslakBilesenleri ?? []).map((item) => [item.bilesen.kimlik, item.donusumler])), [layoutData]);
+  const conversions = useMemo(() => new Map((layoutData?.taslakBilesenleri ?? []).map((item) => [item.bilesen.kimlik, item.seriliDonusumler ?? item.donusumler])), [layoutData]);
   const bySection = useMemo(() => {
     const out = new Map();
     for (const item of layoutData?.taslakBilesenleri ?? []) out.set(item.bolum, [...(out.get(item.bolum) ?? []), item.bilesen]);

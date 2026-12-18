@@ -2,7 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
-import { reportChangeSuffix, displayPercent, formatReportShare, buildReportComponentPlan, composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
+import { projectSeriesLabels, reportChangeSuffix, displayPercent, formatReportShare, buildReportComponentPlan, composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
 import { clearedLayoutEntries, componentConversionLabels, componentConversionOptions, layoutDerivationKey, reportMeasureCatalog } from '../../../domain/ai/report/reportCompositionEditing.js';
 import { ReportCompositionError } from '../../../domain/ai/report/reportComposition.js';
 import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
@@ -1048,12 +1048,19 @@ function layoutView(entry) {
   return {
     taslakBilesenleri: entry.draft.bolumler.flatMap((section) => (section.bilesenler ?? []).map((component) => {
       const projected = labels.get(component.kimlik);
+      const options = componentConversionOptions(component, check, olcuKatalogu[0]?.eksen, projected);
+      // Eski sekme seri adlarını proje kodlarından kendisi çıkarır. Yalnız ayrışan dönüşümler yenileme gerektirir.
+      const legacy = projected?.seriler && projectSeriesLabels(component.veri);
+      const differs = projected?.seriler?.some((name, i) => name !== legacy?.[i]);
       return {
         bolum: section.kimlik, bilesen: component,
         // Önceki Stüdyo sürümleri kategori etiketlerini dizi olarak okur.
         donusumEtiketleri: Array.isArray(projected) ? projected : projected?.kategoriler ?? undefined,
         ...(projected?.seriler ? { donusumSerileri: projected.seriler } : {}),
-        donusumler: componentConversionOptions(component, check, olcuKatalogu[0]?.eksen, projected)
+        ...(differs ? { seriliDonusumler: options } : {}),
+        donusumler: differs ? options.map((option) => option.tur === 'grafik' && option.uygun
+          ? { ...option, uygun: false, neden: 'Proje adlarını doğru görmek için Stüdyo sayfasını yenileyin.' }
+          : option) : options
       };
     })),
     olcuKatalogu,
