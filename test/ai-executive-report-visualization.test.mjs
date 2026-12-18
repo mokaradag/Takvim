@@ -1329,3 +1329,29 @@ test('görsel ek ölçüler katalogdaki gecikme payını ve bölüm odağındaki
     assert.ok(plan.bolumler.reduce((n, item) => n + item.sozcuk_araligi[0], 0) >= 2500);
   });
 });
+
+test('Stüdyo proje serilerini eski istemcinin kategori dizisinden ayrı iletir', async () => {
+  const projects = L.is_akislari.slice(0, 3).map((stream) => stream.proje_kodu);
+  const gateway = studioGateway(({ messages }) => {
+    const draft = JSON.parse(writerResponseFor(messages));
+    const pkg = evidenceOf(messages);
+    const satirlar = ['acik', 'geciken'].map((name) => {
+      const kanitlar = projects.map((project) => measure(pkg, name, { project, donem: null }).id);
+      return { hucreler: [{ tur: 'metin', metin: name === 'acik' ? 'Açık' : 'Geciken' }, ...kanitlar.map(ref)], kanitlar };
+    });
+    const sutunlar = [{ kimlik: 'gosterge', tur: 'metin', baslik: 'Gösterge' }, ...projects.map((baslik, i) =>
+      ({ kimlik: 'proje' + i, tur: 'olcu', baslik, birim: 'adet' }))];
+    draft.bolumler.find((part) => part.kimlik === 'faaliyetler').bilesenler = [
+      { tur: 'tablo', veri: { baslik: 'Proje durumu', sutunlar, satirlar } }
+    ];
+    return { text: JSON.stringify(draft) };
+  });
+  await withMonthly(gateway, async ({ deps }) => {
+    const view = await generate(deps, monthlyTeamReportConfig({ bilesenler: COMPONENTS }));
+    const table = view.duzen.taslakBilesenleri.find((item) => item.bilesen.tur === 'tablo');
+    assert.ok(table, JSON.stringify(componentIssues(view)));
+    assert.ok(table.donusumEtiketleri == null || Array.isArray(table.donusumEtiketleri));
+    assert.deepEqual(table.donusumSerileri, projects);
+    assert.ok(table.donusumler.some((choice) => choice.cizim === 'cubuk' && choice.uygun));
+  });
+});

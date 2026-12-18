@@ -1738,6 +1738,10 @@ test('atlanan şeklin iç bağlantısı metin olarak kalır, şekil çizildiğin
     const at = xml.indexOf('</w:p>', xml.indexOf('{{G1_DEGER}}'));
     for (const part of ['word/header1.xml', 'word/footer1.xml', 'word/header2.xml', 'word/footer2.xml']) {
       entries.set(part, Buffer.from(text(entries, part).replace('</w:p>', '<w:fldSimple w:instr=" PAGEREF terminSEKLI "><w:r><w:t>Eski üst</w:t></w:r></w:fldSimple>'
+        + '<w:hyperlink w:anchor="TerminSekli" xmlns:m="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+        + ' xmlns:ext="urn:ext" xmlns:ek="urn:ek" xmlns:bos="urn:bos" xmlns:zor="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        + '<w:r m:Ignorable="ext ek" m:MustUnderstand="zor">'
+        + '<w:t m:ProcessContent="ext:metin" m:PreserveElements="ek:*" m:PreserveAttributes="ext:ad">Düz yazı</w:t></w:r></w:hyperlink>'
         + '<w:fldSimple w:instr=" PAGE "><w:r><w:t>Sayfa</w:t></w:r></w:fldSimple></w:p>')));
     }
     entries.set(name, Buffer.from(xml.slice(0, at) + '<w:hyperlink w:anchor="TerminSekli" xmlns:gereksiz="urn:bos" xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><q:r><q:t>Termin görünümü</q:t></q:r></w:hyperlink>'
@@ -1768,6 +1772,11 @@ test('atlanan şeklin iç bağlantısı metin olarak kalır, şekil çizildiğin
   for (const part of ['word/header1.xml', 'word/footer1.xml', 'word/header2.xml', 'word/footer2.xml']) {
     const retained = text(render('S07', { reportTemplate }).parts, part);
     assert.match(retained, /Sayfa/u);
+    const run = all(parseDocxXml(retained, part), 'w:r').find((item) => item.textContent === 'Düz yazı');
+    assert.equal(run.lookupNamespaceURI('ext'), 'urn:ext');
+    assert.equal(run.lookupNamespaceURI('ek'), 'urn:ek');
+    assert.equal(run.lookupNamespaceURI('zor'), run.namespaceURI);
+    assert.doesNotMatch(retained, /urn:bos/u);
     assert.doesNotMatch(retained, /terminsekli|Eski üst/iu);
     assert.match(text(renderFigure('S07', { reportTemplate }).parts, part), /Eski üst/u);
   }

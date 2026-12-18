@@ -73,6 +73,8 @@ const OPC_TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content-typ
 const CUSTOM_PROPS_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/custom-properties';
 const PROP_TYPES_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes';
 const WP_DRAWING_NS = 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
+const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+const MC_PREFIX_ATTRIBUTES = new Set(['Ignorable', 'MustUnderstand', 'ProcessContent', 'PreserveElements', 'PreserveAttributes']);
 const WORD_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const DOCUMENT_REL_PART = 'word/_rels/document.xml.rels';
@@ -2041,9 +2043,12 @@ function templateBookmarkPositions(xml, namespaces, links, targets) {
       if (missing) {
         tag.missing = Object.create(missing);
         for (const key of Object.keys(ns)) tag.missing[key] = null;
-        const used = new Set([prefix, ...Object.values(attributes).map((attr) => attr.prefix).filter(Boolean)]);
-        if (uri === 'http://schemas.openxmlformats.org/markup-compatibility/2006' && local === 'Choice') {
-          for (const key of attributes.Requires?.value.trim().split(/\s+/u) ?? []) if (key) used.add(key);
+        const used = new Set([prefix]);
+        for (const attr of Object.values(attributes)) {
+          if (attr.prefix) used.add(attr.prefix);
+          const requires = uri === MC_NS && local === 'Choice' && attr.name === 'Requires';
+          if (!requires && !(attr.uri === MC_NS && MC_PREFIX_ATTRIBUTES.has(attr.local))) continue;
+          for (const token of attr.value.trim().split(/\s+/u)) if (token) used.add(token.split(':', 1)[0]);
         }
         const needed = [];
         for (const key of used) {

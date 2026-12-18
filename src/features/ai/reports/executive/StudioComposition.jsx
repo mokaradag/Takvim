@@ -72,7 +72,9 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
   const layoutData = draft.duzen ?? null;
   const enabled = Boolean(layoutData) && Boolean(draft.kompozisyon);
   const draftComponents = useMemo(() => new Map((layoutData?.taslakBilesenleri ?? []).map((item) => [item.bilesen.kimlik, item.bilesen])), [layoutData]);
-  const conversionLabels = useMemo(() => new Map((layoutData?.taslakBilesenleri ?? []).map((item) => [item.bilesen.kimlik, item.donusumEtiketleri])), [layoutData]);
+  const conversionLabels = useMemo(() => new Map((layoutData?.taslakBilesenleri ?? []).map((item) => [
+    item.bilesen.kimlik, item.donusumSerileri ? { kategoriler: item.donusumEtiketleri, seriler: item.donusumSerileri } : item.donusumEtiketleri
+  ])), [layoutData]);
   const conversions = useMemo(() => new Map((layoutData?.taslakBilesenleri ?? []).map((item) => [item.bilesen.kimlik, item.donusumler])), [layoutData]);
   const bySection = useMemo(() => {
     const out = new Map();

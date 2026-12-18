@@ -1046,10 +1046,16 @@ function layoutView(entry) {
   const olcuKatalogu = reportMeasureCatalog(entry.evidencePackage);
   const labels = componentConversionLabels(entry.draft.bolumler.flatMap((section) => section.bilesenler ?? []), entry.evidencePackage);
   return {
-    taslakBilesenleri: entry.draft.bolumler.flatMap((section) => (section.bilesenler ?? []).map((component) => ({
-      bolum: section.kimlik, bilesen: component, donusumEtiketleri: labels.get(component.kimlik),
-      donusumler: componentConversionOptions(component, check, olcuKatalogu[0]?.eksen, labels.get(component.kimlik))
-    }))),
+    taslakBilesenleri: entry.draft.bolumler.flatMap((section) => (section.bilesenler ?? []).map((component) => {
+      const projected = labels.get(component.kimlik);
+      return {
+        bolum: section.kimlik, bilesen: component,
+        // Önceki Stüdyo sürümleri kategori etiketlerini dizi olarak okur.
+        donusumEtiketleri: Array.isArray(projected) ? projected : projected?.kategoriler ?? undefined,
+        ...(projected?.seriler ? { donusumSerileri: projected.seriler } : {}),
+        donusumler: componentConversionOptions(component, check, olcuKatalogu[0]?.eksen, projected)
+      };
+    })),
     olcuKatalogu,
     kimlikler: [...layoutHistory(entry).keys()],
     duzenlendi: arranged(entry),
