@@ -14,6 +14,13 @@
   /* Küçük metinde turuncu: beyaz kâğıtta en az 4,5:1 karşıtlık (kurumsal turuncu yalnızca büyük metin ve süslemede). */
   --ers-orange-ink: #b8400f;
   --ers-teal: #077780;
+  /* Son kabul grafik paleti (Word ile aynı sıra): dikkat turuncusu yalnızca geciken parçada; diğer dilimler lacivert
+     tonları ve açık turuncudur. Dolgular kâğıda karşı en az 3:1, değerler her zaman metin olarak da yazılır. */
+  --ers-attention: var(--ers-orange);
+  --ers-chart-3: #6683b7;
+  --ers-chart-4: #dc6415;
+  --ers-chart-5: #788fb9;
+  --ers-chart-6: #33599f;
   --ers-radius: 14px;
   --ers-radius-sm: 9px;
   --ers-gap: 20px;
@@ -65,6 +72,11 @@
   --ers-paper-line: oklch(29% 0.01 270);
   --ers-heading: #b8ccff;
   --ers-teal-ink: #5fd3d8;
+  --ers-attention: #ff8a5c;
+  --ers-chart-3: #8fa9e0;
+  --ers-chart-4: #ffad6b;
+  --ers-chart-5: #d2ddf5;
+  --ers-chart-6: #6f8fd6;
   /* 4I-E3A sunum seçeneklerinin şematik sayfası: sayfa kartın zemininden açık, kenar karta karşı ve çizgiler ile
      kart şekilleri sayfaya karşı en az 3:1 karşıtlıkta (koyu temada belge tuvalinin kâğıt rengi çizimde kaybolur). */
   --ers-anatomy-paper: oklch(33% 0.014 268);
@@ -623,6 +635,8 @@
 .ers-rc-hbars .ers-chart-bar.is-positive { min-width: 3px; }
 .ers-chart-gap { display: block; height: 100%; border: 1px dashed var(--ers-line); border-radius: 4px; }
 .ers-column-scroll { overflow-x: auto; }
+.ers-chart-scroll { max-height: 560px; overflow: auto; }
+.ers-chart-scroll:focus-visible { outline-offset: -2px; }
 .ers-column-scroll .ers-rc-chart { width: max-content; min-width: 100%; }
 .ers-vchart { display: grid; gap: 6px; }
 .ers-vchart:not(.is-line) { min-width: calc(var(--ers-vchart-cols) * (var(--ers-vchart-series) * 10ch + 8px)); }
@@ -638,6 +652,7 @@
 .ers-line-area { position: absolute; inset: 22px 0 0; }
 .ers-line-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .ers-line-point { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border: 2px solid var(--ers-paper); border-radius: 50%; background: var(--ers-series); box-shadow: 0 0 0 1px var(--ers-series); }
+.ers-line-label { position: absolute; transform: translate(-50%, calc(-100% - 8px)); font: 700 11px/1.2 var(--font-sans); color: var(--ers-heading); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .ers-line-values { display: grid; gap: 5px; margin: 5px 0 0; padding: 0; list-style: none; font: 12px/1.45 var(--font-sans); color: var(--ers-muted); }
 .ers-line-values li { min-width: 0; padding: 4px 7px; border: 1px solid var(--ers-paper-line); border-radius: 5px; overflow-wrap: anywhere; }
 .ers-line-values strong { margin-inline-end: 6px; color: var(--ers-ink); }
@@ -655,6 +670,111 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ers-vchart-bar { transition: none; }
+}
+
+/* Son kabul kapısı: uyarlanabilir grafik boyutu. Seyrek grafik kompakt ve ortalanmış, yoğun grafik tam genişlik;
+   yüzdeler Word'deki çizim genişliğiyle aynıdır (metin alanının %55 / %75 / %100'ü), dar ekranda tam genişliğe iner.
+   Şekil başlığı, değer listesi ve notlar aynı kutuda çizimle birlikte ortalanır. */
+.ers-rc-figure { width: 100%; margin-inline: auto; }
+.ers-rc-figure.is-kompakt { max-width: max(55%, min(100%, 340px)); }
+.ers-rc-figure.is-standart { max-width: max(75%, min(100%, 440px)); }
+/* Kutunun içindeki başlık ve notlar çizimle aynı genişlikte, sola hizalı kalır; başlık çizimin ya da gösterge
+   listesinin altında ondan ayrık durur. */
+.ers-rc-figure > .ers-rc-caption { margin: 12px 0 0; }
+/* Az veri, küçük görsel: kompakt sütun ve yığın çizimi daha alçaktır (Word'de kompakt grafik de daha alçak çizilir). */
+.ers-rc-figure.is-kompakt .ers-vchart-plot { height: 150px; }
+.ers-rc-figure.is-kompakt .ers-stack.is-vertical { grid-template-rows: auto 150px auto; }
+.ers-rc-figure.is-kompakt .ers-stack.is-vertical .ers-stack-track { height: 150px; }
+
+/* Pasta ve halka: çizim ve değer listesi yan yana, dar alanda alt alta. Dilimler kâğıt rengi çizgiyle ayrılır. */
+.ers-slices { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px 22px; }
+.ers-slices-figure { container-type: inline-size; position: relative; flex: 0 0 auto; width: min(100%, clamp(140px, 40%, 320px)); aspect-ratio: 1; }
+.ers-slices-figure svg { display: block; width: 100%; height: 100%; }
+.ers-slices-total { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; }
+.ers-slices-total strong { font: 700 min(22px, 10cqi)/1.1 var(--ers-paper-font); color: var(--ers-heading); font-variant-numeric: tabular-nums; }
+.ers-slices-total.is-long strong { font-size: min(18px, 7cqi); }
+.ers-slices-total small { font: 11px/1.3 var(--font-sans); color: var(--ers-muted); }
+.ers-slices-values { flex: 1 1 200px; display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; list-style: none; font: 13px/1.35 var(--font-sans); }
+.ers-slices-values li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
+.ers-slices-key { width: 12px; height: 12px; border-radius: 3px; }
+.ers-slices-name { min-width: 0; color: var(--ers-ink); overflow-wrap: anywhere; }
+.ers-slices-number { font-weight: 700; color: var(--ers-heading); font-variant-numeric: tabular-nums; text-align: right; }
+.ers-slices-share { min-width: 5ch; color: var(--ers-muted); font-variant-numeric: tabular-nums; text-align: right; }
+
+/* Yığılmış ve %100 yığılmış çubuk: parça etiketleri parçaya sığmıyorsa gizlenir; değerler altta liste olarak yazılır. */
+.ers-stack { display: grid; gap: 10px; font: 12.5px/1.3 var(--font-sans); }
+.ers-stack-track { display: block; position: relative; }
+.ers-stack-bar { display: flex; overflow: hidden; border-radius: 4px; }
+.ers-stack-part { container-type: size; font: 700 11px/1.2 var(--font-sans); display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; overflow: hidden; }
+/* En çok beş karakterlik etiket, yalnızca tamamı sığabilecek parçada görünür. */
+.ers-stack-value { display: none; color: #fff; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@container (min-width: 7ch) and (min-height: 1.5em) {
+  .ers-stack-value { display: inline; }
+}
+.ers-stack-label { min-width: 0; color: var(--ers-ink); font-weight: 600; overflow-wrap: anywhere; }
+.ers-stack-total { color: var(--ers-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ers-stack-small { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: 5px; color: var(--ers-ink); }
+.ers-stack-small > span { width: 8px; height: 8px; border-radius: 50%; }
+.ers-stack.is-horizontal.is-dense { row-gap: 3px; }
+.ers-stack.is-horizontal.is-dense .ers-stack-group { row-gap: 2px; }
+.ers-stack.is-horizontal { grid-template-columns: minmax(0, 1fr) auto; }
+.ers-stack.is-horizontal .ers-stack-group { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; gap: 4px 10px; }
+.ers-stack.is-horizontal .ers-stack-label { grid-column: 1 / -1; }
+.ers-stack.is-horizontal .ers-stack-track { height: 22px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--ers-paper-line); }
+.ers-stack.is-horizontal .ers-stack-bar { height: 100%; }
+.ers-stack.is-vertical { grid-template-columns: repeat(var(--ers-stack-cols), minmax(9ch, 1fr)); grid-template-rows: auto 190px auto; gap: 10px; min-width: calc(var(--ers-stack-cols) * 10ch); }
+.ers-stack.is-vertical .ers-stack-group { display: grid; grid-row: 1 / -1; grid-template-rows: subgrid; justify-items: center; gap: 4px; min-width: 0; text-align: center; }
+.ers-stack.is-vertical .ers-stack-label { order: 3; font-weight: 500; color: var(--ers-muted); }
+.ers-stack.is-vertical .ers-stack-total { order: 1; font-weight: 700; color: var(--ers-heading); }
+.ers-stack.is-vertical .ers-stack-track { order: 2; display: flex; align-items: flex-end; justify-content: center; width: min(100%, 12ch); height: 190px; border-bottom: 1px solid var(--ers-paper-line); }
+.ers-stack.is-vertical .ers-stack-bar { flex-direction: column-reverse; width: 100%; border-radius: 4px 4px 0 0; }
+.ers-stack.is-percent .ers-stack-total { font-weight: 500; color: var(--ers-muted); }
+/* Parça etiketinin mürekkebi dolguya göre: açık turuncu ve koyu temanın açık dolgularında koyu metin (en az 4,5:1). */
+.theme-light .ers-stack-part.is-tone-dikkat .ers-stack-value, .theme-dark .ers-stack-value { color: #121a2e; }
+.high-contrast.theme-light .ers-rc-figure { --ers-attention: var(--ers-orange-ink); }
+.high-contrast.theme-light .ers-stack-part.is-tone-dikkat .ers-stack-value { color: #fff; }
+.ers-stack-values { display: grid; }
+
+/* Gösterge kartı türleri: etiket, karşılaştırma ve dağılım. Artış ya da azalış renkle iyi/kötü diye işaretlenmez. */
+.ers-kpis.is-sparse { grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 240px)); justify-content: center; }
+.ers-kpi-tag { align-self: flex-start; margin-bottom: 4px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--ers-paper-line); font: 650 10.5px/1.5 var(--font-sans); letter-spacing: 0.04em; color: var(--ers-muted); }
+.ers-kpi.is-risk .ers-kpi-tag { border-color: color-mix(in oklab, var(--ers-attention) 55%, transparent); color: var(--ers-orange-ink); }
+.ers-kpi-change { display: inline-flex; align-items: baseline; gap: 5px; margin-top: 3px; font: 600 12px/1.4 var(--font-sans); color: var(--ers-ink); }
+.ers-kpi-glyph { font-size: 10px; color: var(--ers-muted); }
+.ers-kpi-share { display: grid; gap: 4px; margin-top: 4px; }
+.ers-kpi-track { display: block; height: 8px; border-radius: 999px; background: color-mix(in oklab, var(--ers-heading) 16%, var(--ers-paper)); overflow: hidden; }
+.ers-kpi-track span { display: block; height: 100%; border-radius: 999px; background: var(--ers-heading); }
+.ers-kpi-ratio { font: 12px/1.35 var(--font-sans); color: var(--ers-muted); font-variant-numeric: tabular-nums; }
+
+/* Bileşen panelinde boyut seçimi ve uygun olmayan biçimlerin gerekçeleri. */
+.ers-cp-unavailable { display: grid; gap: 6px; padding: 8px 10px; border: 1px dashed var(--ers-line); border-radius: var(--ers-radius-sm); }
+.ers-cp-unavailable > p { margin: 0; font: 650 11.5px/1.4 var(--font-sans); color: var(--ers-muted); }
+.ers-cp-unavailable ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ers-cp-unavailable li { display: grid; gap: 4px; }
+.ers-cp-unavailable-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.ers-cp-unavailable small { font-size: 11px; line-height: 1.45; color: var(--ers-muted); }
+.ers-cp-sizes { display: flex; flex-wrap: wrap; gap: 6px; }
+.ers-cp-size { padding: 6px 12px; border: 1px solid var(--ers-line); border-radius: 999px; background: var(--ers-surface); color: var(--ers-ink); font-size: 13px; cursor: pointer; }
+.ers-cp-size small { color: inherit; }
+.ers-cp-size:not(.is-active):is(:hover:not(:disabled), :focus-visible) { border-color: var(--ers-accent-line); color: var(--ers-accent-ink); }
+.ers-cp-size.is-active { background: var(--ers-accent); border-color: var(--ers-accent); color: var(--ers-on-accent); }
+.ers-cp-size:disabled:not(.is-active) { opacity: .6; cursor: not-allowed; }
+@media (forced-colors: active) {
+  .ers-stack-track, .ers-slices-figure svg { forced-color-adjust: none; background: var(--ers-paper); }
+  .ers-stack-part, .ers-stack-small > span, .ers-rc-figure:has(.ers-stack) .ers-chart-legend span {
+    forced-color-adjust: none; outline: 1px solid var(--ers-paper);
+  }
+  .ers-stack-part { outline: none; }
+  .ers-slices-key, .ers-slices-figure svg { forced-color-adjust: none; border: 1px solid CanvasText; }
+  /* Halka boşluğu belge zemininin sistem rengidir; toplam yazısı arka plan levhası olmadan okunur. */
+  .ers-slices-hole { fill: Canvas; }
+  .ers-stack-value { forced-color-adjust: none; color: #fff; }
+  .ers-root .ers-cp-option.is-active:focus-visible,
+  .ers-root .ers-cp-size:focus-visible { outline: 2px solid CanvasText; outline-offset: 3px; }
+  .ers-kpi-track { forced-color-adjust: none; background: Canvas; outline: 1px solid CanvasText; }
+  .ers-kpi-track span, .ers-rc-hbars .ers-chart-bar.is-positive { forced-color-adjust: none; background: CanvasText !important; }
+  .ers-rc-hbars .ers-chart-track { forced-color-adjust: none; background: Canvas; }
+  .ers-cp-size.is-active { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
 }
 
 .ers-smart-components { display: grid; gap: 10px; }
@@ -1312,11 +1432,11 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 .ers-cp-facts dt { color: var(--ers-muted); } .ers-cp-facts dd { margin: 0; color: var(--ers-ink); overflow-wrap: anywhere; }
 .ers-cp-group { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--ers-line); }
 .ers-cp-group h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ers-muted); }
-.ers-cp-options { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ers-cp-options { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .ers-cp-options li { display: grid; gap: 2px; }
 .ers-cp-options small { font-size: 11px; color: var(--ers-muted); }
 .ers-cp-option { justify-self: start; padding: 6px 12px; border: 1px solid var(--ers-line); border-radius: 999px; background: var(--ers-surface); color: var(--ers-ink); font-size: 13px; cursor: pointer; }
-.ers-cp-option:hover:not(:disabled), .ers-cp-option:focus-visible { border-color: var(--ers-accent-line); color: var(--ers-accent-ink); }
+.ers-cp-option:hover:not(:disabled):not(.is-active), .ers-cp-option:focus-visible { border-color: var(--ers-accent-line); color: var(--ers-accent-ink); }
 .ers-cp-option.is-active { background: var(--ers-accent); border-color: var(--ers-accent); color: var(--ers-on-accent); opacity: 1; }
 .ers-cp-option:disabled:not(.is-active) { opacity: .6; cursor: not-allowed; }
 .ers-cp-field { display: grid; gap: 4px; font-size: 12px; color: var(--ers-muted); }

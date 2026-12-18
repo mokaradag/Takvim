@@ -49,8 +49,15 @@ const packageSet = bench.loadWriterPackageSet();
 const pkgOf = (id) => structuredClone(packageSet.paketler.find((item) => item.senaryo === id).paket);
 const sha = (value) => createHash('sha256').update(value).digest('hex');
 
-/** E1 (ana dal) üzerinde 48 kıyas senaryosunun yazar iletilerinden hesaplanan dondurulmuş özet. */
-const LEGACY_WRITER_DIGEST = '17e7d45df9613fda056181aa01019f2cd14b43926f1061bdcac637d209243992';
+/**
+ * 48 kıyas senaryosunun yazar iletilerinden hesaplanan dondurulmuş özet. Son kabul kapısında yazar istemi
+ * (yazar-istemi-6: kapsama ilişkisi, risk yinelemesi, zengin kanıtta derinlik, kısa iç düşünme; yazar-istemi-7: resmî
+ * kipteki örnek) ve stil 1.3.0 (sözcük bütçeleri, tonda resmî rapor kipi) bilinçli olarak değişti; yalnızca sistem
+ * iletisi ve plan iletisi değişir. Kanıt ve kapanış iletileri E1 ana dalındaki baytlarla aynıdır (aşağıdaki ikinci özet).
+ */
+const LEGACY_WRITER_DIGEST = '6217fe9b79da93c81b0f02efc1289d88e0bac53230636df9901553e0bdd0e499';
+/** E1 ana dalında ölçülen kanıt ve kapanış iletileri (sistem ve plan iletisi hariç) özeti; değişmemelidir. */
+const LEGACY_EVIDENCE_MESSAGES_DIGEST = 'b38cb5ef9dd23ef5f82d85ebaa55c0c2b999c307acd598db4e57f150b8c5bb33';
 
 const canonicalSections = (overrides = {}) => CANONICAL.map((kimlik) => ({ kimlik, ...(overrides[kimlik] ?? {}) }));
 const withCustom = (...custom) => {
@@ -102,13 +109,15 @@ function draftFor(writerPlan, refsBySection = {}) {
 
 // ---------------------------------------------------------------- bugünkü yapının korunması
 
-test('bugünkü yapı: 48 kıyas senaryosunda yazar iletileri ana daldaki dondurulmuş özetle bayt düzeyinde aynıdır', () => {
+test('bugünkü yapı: 48 kıyas senaryosunda yazar iletileri dondurulmuş özetle, kanıt ve kapanış iletileri ana dalla bayt düzeyinde aynıdır', () => {
   const digests = {};
+  const evidenceDigests = {};
   for (const { senaryo, paket } of packageSet.paketler) {
     const pkg = structuredClone(paket);
     const legacyPlan = plan.buildReportSectionPlan(pkg, style);
     const messages = prompt.buildReportWriterMessages({ evidencePackage: pkg, plan: legacyPlan, style });
     digests[senaryo] = sha(JSON.stringify(messages)).slice(0, 16);
+    evidenceDigests[senaryo] = sha(JSON.stringify(messages.slice(2))).slice(0, 16);
     // Açıkça verilen boş yapı ve bugünkü yapıya eşdeğer yapı aynı planı ve aynı iletileri üretir.
     const equivalent = { kip: 'ozel', bolumler: canonicalSections() };
     assert.equal(validateReportStructure(equivalent, { scopeType: pkg.istek.kapsam.tur }), null);
@@ -120,6 +129,7 @@ test('bugünkü yapı: 48 kıyas senaryosunda yazar iletileri ana daldaki dondur
   }
   assert.equal(Object.keys(digests).length, 48);
   assert.equal(sha(JSON.stringify(digests)), LEGACY_WRITER_DIGEST);
+  assert.equal(sha(JSON.stringify(evidenceDigests)), LEGACY_EVIDENCE_MESSAGES_DIGEST);
 });
 
 test('bugünkü yapı: yapı yoksa ya da bugünkü yapıyla eşdeğerse doğrulayıcı null döndürür', () => {
@@ -1047,6 +1057,8 @@ test('dar kurumsal bütçede yapısız ve eşdeğer E1 yazımı bölüm tabanın
   pkg.istek.ayrinti = 'standart';
   const narrow = structuredClone(style);
   narrow.anlati.bolum_plani.sozcuk_butcesi.standart = [200, 300];
+  // Stil 1.3.0: aylık senaryo uzun dönem bütçesini kullanır; dar bütçe her iki dönem bütçesine uygulanır.
+  narrow.anlati.bolum_plani.uzun_donem_sozcuk_butcesi.standart = [200, 300];
   const unstructured = plan.buildReportSectionPlan(pkg, narrow);
   const equivalent = plan.buildReportSectionPlan(pkg, narrow, { yapi: { kip: 'ozel', bolumler: canonicalSections() } });
   assert.deepEqual(unstructured.sozcuk_araligi, [150, 300]);

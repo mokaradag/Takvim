@@ -732,7 +732,32 @@ const ALLOWED_SOURCES_BY_TYPE = Object.freeze({
   belge: new Set(['gecici_yukleme'])
 });
 const PERIOD_MEASURE_NAMES = new Set(['tamamlanan', 'hareket']);
-const SNAPSHOT_MEASURE_NAMES = new Set(['acik', 'geciken', 'yaklasan_7_gun', 'history.undatedDone']);
+// Son kabul kapısı: `acik_diger` gecikmemiş ve 7 gün içinde terminli olmayan açık görevlerdir (terminsiz dâhil); açık
+// görevlerin termin durumu bölüntüsünü tamamlar.
+const SNAPSHOT_MEASURE_NAMES = new Set(['acik', 'geciken', 'yaklasan_7_gun', 'acik_diger', 'history.undatedDone']);
+/** Proje bazlı anlık kırılımın kurulduğu en çok görünür proje sayısı (grafik kategori sınırıyla aynı). */
+export const REPORT_SNAPSHOT_BREAKDOWN_MAX_PROJECTS = 12;
+const SCOPE_QUALIFIER_FIELDS = Object.freeze(['sorumlu', 'ekip', 'birim', 'mudurluk', 'direktorluk', 'genel_mudurluk']);
+
+/**
+ * Proje kırılımlı anlık ölçü satırı: tek proje kodlu, dönemsiz ölçünün pakette aynı ad, veri anı ve kapsam
+ * niteleyicileriyle bir toplamı (kapsamı tek kod olmayan) bulunur. Ada göre tek anlık ölçü arayan tüketiciler bu
+ * satırları dışarıda bırakır; tek projeli kapsamın kendi toplamı satır sayılmaz.
+ */
+export function isSnapshotProjectRow(item, pkg) {
+  if (!item || item.tur !== 'olcu' || item.donem || !Array.isArray(item.kapsam) || item.kapsam.length !== 1) return false;
+  return (pkg?.kanitlar ?? []).some((other) => other !== item && other?.tur === 'olcu' && other.olcu === item.olcu && !other.donem
+    && sameSnapshotInstant(other.veri_ani, item.veri_ani) && !(Array.isArray(other.kapsam) && other.kapsam.length === 1)
+    && (!Array.isArray(other.kapsam) || other.kapsam.includes(item.kapsam[0]))
+    && SCOPE_QUALIFIER_FIELDS.every((field) => (other[field] ?? null) === (item[field] ?? null)));
+}
+
+// Aynı kesit anı farklı saat dilimi gösterimleriyle yazılabilir; karşılaştırma ana göre yapılır.
+function sameSnapshotInstant(left, right) {
+  if (left === right) return true;
+  const a = parseIsoTimestampNanos(left);
+  return a !== null && a === parseIsoTimestampNanos(right);
+}
 
 /** Geçerli takvim günü, saat ve saat dilimi farkı taşıyan ISO-8601 zaman damgasını doğrular. */
 export function isValidIsoTimestamp(value) {

@@ -617,10 +617,11 @@ export function ProtectedFrame({ title, reason = 'Sunucunun yetkili kayıtlardan
 export function KpiCards({ cards = [] }) {
   if (!cards.length) return null;
   return <ProtectedFrame title="Gösterge kartları">
-    <div className="ers-kpis">
+    <div className={`ers-kpis${cards.length <= 2 ? ' is-sparse' : ''}`}>
       {cards.map((card) => <div key={card.name} className="ers-kpi" style={{ '--ers-kpi-accent': `#${card.renk}` }}>
         <span className="ers-kpi-value">{card.degerMetni}</span>
         <span className="ers-kpi-label">{card.etiket}</span>
+        {card.pay != null && <span className="ers-kpi-track" aria-hidden="true"><span style={{ width: `${card.pay}%` }} /></span>}
         <span className="ers-kpi-desc">{card.aciklama}</span>
       </div>)}
     </div>

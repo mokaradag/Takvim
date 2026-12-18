@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { Icons } from '../../../../components/icons';
 import { richTextSectionText } from '../../../../domain/ai/report/reportRichText.js';
 import { reportCompositionCaptions } from '../../../../domain/ai/report/reportComponentComposition.js';
-import { ReportComponents, sectionFreeComponents, studioPartialRefs } from './StudioComponents.jsx';
+import { ReportComponents, sectionFreeComponents, StudioMeasureProvider, studioPartialRefs } from './StudioComponents.jsx';
 import { formatApprovalTime, revealStudioElement, sectionNumber, studioPendingSections } from './studioModel.js';
 import { claimEvidenceCandidates, claimIssueFlags, claimIssueHighlight, claimIssueSection, ClaimIssueHover, ClaimIssueList, ClaimSummary, ClaimTextBlock, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
 
@@ -123,7 +123,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
     }
   };
 
-  return <div className="ers-review">
+  return <StudioMeasureProvider evidence={draft.kanitlar}><div className="ers-review">
     <div className="ers-visually-hidden" role="status">{reviewAdvance}</div>
     <div className="ers-review-head">
       <div>
@@ -283,7 +283,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
         if (toggle) revealStudioElement(toggle);
       }}
       controlRef={issueCardRef} idPrefix="ers-issue-card-incele" />}
-  </div>;
+  </div></StudioMeasureProvider>;
 }
 
 /**

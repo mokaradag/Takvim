@@ -373,7 +373,9 @@ export function studioPresentationComponents(config, structureHeadings) {
     gosterge_kartlari: !on ? { durum: 'yok', aciklama: VISUALS_OFF }
       : structureHeadings?.hasIndicatorCards === false ? { durum: 'yok', aciklama: 'Kurumsal stilde gösterge kartı tanımlı değil.' }
         : { durum: 'kosullu', aciklama: 'Değeri olan ölçüler için; değeri olmayan kart oluşturulmaz.' },
-    sekil_1: on ? { durum: 'kosullu', aciklama: 'Açık görevlerin termin dağılımı en az iki grupta veri taşırsa.' } : { durum: 'yok', aciklama: VISUALS_OFF },
+    sekil_1: !on ? { durum: 'yok', aciklama: VISUALS_OFF }
+      : structureHeadings?.indicatorCardsCoverOpenTasks ? { durum: 'yok', aciklama: 'Stil açık, geciken ve yaklaşan görevleri kartlar için ayırır. Yalnızca değeri olan kartlar gösterilir ve aynı dağılım ayrıca çizilmez.' }
+        : { durum: 'kosullu', aciklama: 'Açık görevlerin termin dağılımı en az iki grupta veri taşırsa.' },
     // Sunucu kapsamdaki her proje için tamamlanma ölçüsü üretir; dönemde görev tamamlanmayan proje 0 ile satır alır.
     tablo_1: !on ? { durum: 'yok', aciklama: VISUALS_OFF }
       : singleProject ? { durum: 'yok', aciklama: 'Proje tablosu için kapsamda en az iki proje gerekir.' }

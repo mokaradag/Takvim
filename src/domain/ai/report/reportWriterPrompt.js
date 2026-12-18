@@ -1,6 +1,6 @@
-import { COLUMN_ID, REPORT_COMPONENT_LIMITS as limits, REPORT_GENERATED_COMPONENT_LIMITS } from './reportComponentComposition.js';
+import { REPORT_DATA_COMPONENTS, reportServerShownValues, COLUMN_ID, REPORT_CHART_KINDS, REPORT_COMPONENT_LIMITS as limits, REPORT_GENERATED_COMPONENT_LIMITS } from './reportComponentComposition.js';
 import { isIsoDay } from '../isoDay.js';
-import { canonicalTaskRef, REPORT_EVIDENCE_SCHEMA, REPORT_WRITER_MAX_MESSAGE_BYTES, REPORT_WRITER_MAX_EVIDENCE_MESSAGES, reportEvidenceMessagePreamble } from './reportRequest.js';
+import { isSnapshotProjectRow, canonicalTaskRef, REPORT_EVIDENCE_SCHEMA, REPORT_WRITER_MAX_MESSAGE_BYTES, REPORT_WRITER_MAX_EVIDENCE_MESSAGES, reportEvidenceMessagePreamble } from './reportRequest.js';
 import { distinctConflictEvidence, isKnownOpenTaskStatus, parseStrictEvidenceDay, REPORT_WRITING_CONTRACT, resolveWriterStyle } from './reportSectionPlan.js';
 import { REPORT_AUDIENCE_GUIDANCE, REPORT_AUDIENCE_LABELS, REPORT_PROSE_STYLE_GUIDANCE, REPORT_PROSE_STYLE_LABELS } from './reportEditorial.js';
 import { buildReportSourceMessages, buildReportSourcePlanExtension } from './reportSources.js';
@@ -20,7 +20,7 @@ import { REPORT_APPROACH_LABELS, REPORT_CUSTOM_ROLE_LABELS, REPORT_STRUCTURE_MOD
  * yalnızca isteme bırakılmaz: çıktı `reportDraft.js` ile yapısal ve göndergesel olarak doğrulanır.
  */
 
-export const REPORT_WRITER_PROMPT_VERSION = 'yazar-istemi-5';
+export const REPORT_WRITER_PROMPT_VERSION = 'yazar-istemi-7';
 export { REPORT_WRITER_MAX_MESSAGE_BYTES, REPORT_WRITER_MAX_EVIDENCE_MESSAGES } from './reportRequest.js';
 /**
  * Kanıtlardan sonra gelen kapanış iletisi: girdinin bittiğini söyler ve plandan belirlenimci olarak türetilen çıktı
@@ -28,9 +28,10 @@ export { REPORT_WRITER_MAX_MESSAGE_BYTES, REPORT_WRITER_MAX_EVIDENCE_MESSAGES } 
  * yanıtların tamamı (eksik bölüm, plan alanlarının çıktıya yazılması, iddia ekinin atlanması, yanlış yerde öne çıkan
  * tespit) iskeletin yalnızca sistem yönergesinde genel biçimde bulunduğu durumda görüldü.
  */
-export function buildReportWriterClosingMessage(plan, { sources = false } = {}) {
+export function buildReportWriterClosingMessage(plan, { sources = false, evidencePackage, serverCards } = {}) {
   if (!isPlainObject(plan) || !Array.isArray(plan.bolumler) || !plan.bolumler.length) throw new ReportPromptError('PLAN_INVALID');
   const paragraph = '{"metin":"…","kanitlar":["E…"]}';
+  const shown = plan.bilesenler && plan.bilesenler.gorseller !== 'duzyazi_agirlikli' ? [...reportServerShownValues(evidencePackage, serverCards ?? undefined)] : [];
   const componentSections = new Set(plan.bilesenler?.bolumler.filter((entry) => entry.izinli.length > 0).map((entry) => entry.bolum));
   const sections = plan.bolumler.map((section) => {
     const components = componentSections.has(section.kimlik) ? ',"bilesenler":[{"tur":"…","veri":{}}]' : '';
@@ -41,6 +42,9 @@ export function buildReportWriterClosingMessage(plan, { sources = false } = {}) 
     'Bütün kanıt iletileri verildi. Şimdi bölüm planındaki bölümleri yaz ve yanıt olarak yalnızca aşağıdaki iskelete uyan tek JSON nesnesini döndür.',
     `Bölümler tam olarak şu kimliklerle ve bu sırayla yazılır: ${plan.bolumler.map((section) => section.kimlik).join(', ')}. Her bölümde "paragraflar" dizisine plandaki paragraf aralığı kadar paragraf yazılır; bölüm ve paragraf nesnelerine başka alan eklenmez.`,
     ...(componentSections.size ? REPORT_COMPONENT_WRITER_RULES : []),
+    // Son kabul kapısı: sunucu görselleri açıksa açılış kartları ve proje tablosu belgede zaten vardır (kartlar açık
+    // görevlerin termin durumunu gösterdiğinde Şekil 1 çizilmez); yalnızca o durumda yinelememe kuralı eklenir.
+    ...(componentSections.size && shown.length ? [`${REPORT_SERVER_VISUALS_RULE} ${shown.join(', ')}.`] : []),
     '"one_cikan_tespit" isteğe bağlıdır; yeterli kanıt yoksa bu alanı yazma.',
     '"iddialar" dizisi zorunludur ve boş bırakılmaz; her öğenin "paragraf" değeri o bölümde yazdığın paragraflardan birinin 1\'den başlayan sırası veya (o bölümde yazıldıysa) "one_cikan_tespit"tir.',
     `İSKELET: {"sozlesme":"4i-yazim-1","bolumler":[${sections.join(',')}],"iddialar":[{"bolum":"…","paragraf":1,"alinti":"…","sinif":"nesnel_olgu","kanitlar":["E…"]}]}`,
@@ -57,12 +61,20 @@ export function buildReportWriterClosingMessage(plan, { sources = false } = {}) 
  * yerinde rapordan çıkarılır.
  */
 export const REPORT_COMPONENT_WRITER_RULES = Object.freeze([
-  'Sunum bileşenleri ("bilesenler") isteğe bağlıdır ve bölümün anlatısından sonra verdiğin sırayla yer alır. Yalnızca bölüm planında o bölümün "bilesenler.izinli" listesindeki türleri ve en çok sayılarını kullan. Liste yerine küme kodu verilmişse "bilesen_izinleri" içindeki karşılığını kullan. İzin zorunluluk değildir: bileşeni yalnızca üst yöneticinin dönemi daha hızlı kavramasını sağlıyorsa ekle; aynı bilgiyi anlatıda, tabloda, kartta ve grafikte gereksiz yere yineleme; görev kayıtlarını tek tek kopyalama, iş akışı ya da proje düzeyinde özetle. Sunucunun eklediği açılış kartlarını, açık görev grafiğini ve proje tablosunu yineleme. Önerileri kısa tut, anlatı ve iddialar için yer bırak. Uygun kanıt yoksa bileşen ekleme ve "bilesenler" alanını yazma.',
-  `Bileşen biçimleri ({"tur":…,"veri":{…}}): alt_baslik {"metin"} kendinden sonraki bileşeni tanıtır ve tek başına kalmaz; madde_listesi ve numarali_liste {"ogeler":[{"metin","kanitlar":["E…"]}]} (en çok ${limits.listItems} öğe); vurgu_kutusu {"nitelik":"tespit"|"risk"|"karar_ihtiyaci"|"bilgi","metin","kanitlar":["E…"]}; tablo {"baslik","sutunlar":[{"kimlik":"ad","baslik":"…","tur":"metin"} ya da {"kimlik":"sayi","baslik":"…","tur":"olcu","birim":"adet"|"yuzde"}],"satirlar":[{"hucreler":[…],"kanitlar":["E…"]}]} (en çok ${limits.tableColumns} sütun ve ${limits.tableRows} satır; her satır kanıt gösterir; benzersiz sütun kimliği ${COLUMN_ID.source} kalıbına uyar); gosterge_karti {"kartlar":[{"etiket","olcu":ÖLÇÜ}]} (en çok ${limits.cards} kart); grafik {"baslik","cizim":"cubuk"|"yatay_cubuk"|"cizgi","birim":"adet"|"yuzde","seriler":[{"ad","noktalar":[{"etiket","olcu":ÖLÇÜ}]}]} (en çok ${limits.chartSeries} seri ve seri başına ${limits.chartPoints} nokta; bütün seriler aynı etiketleri aynı sırayla taşır).`,
+  'Sunum bileşenleri ("bilesenler") isteğe bağlıdır ve bölümün anlatısından sonra verdiğin sırayla yer alır. Yalnızca bölüm planında o bölümün "bilesenler.izinli" listesindeki türleri ve en çok sayılarını kullan. Liste yerine küme kodu verilmişse "bilesen_izinleri" içindeki karşılığını kullan. İzin zorunluluk değildir: bileşeni yalnızca üst yöneticinin dönemi daha hızlı kavramasını sağlıyorsa ekle; aynı bilgiyi anlatıda, tabloda, kartta ve grafikte gereksiz yere yineleme; görev kayıtlarını tek tek kopyalama, iş akışı ya da proje düzeyinde özetle. Önerileri kısa tut, anlatı ve iddialar için yer bırak. Uygun kanıt yoksa bileşen ekleme ve "bilesenler" alanını yazma.',
+  `Bileşen biçimleri ({"tur":…,"veri":{…}}): alt_baslik {"metin"} kendinden sonraki bileşeni tanıtır ve tek başına kalmaz; madde_listesi ve numarali_liste {"ogeler":[{"metin","kanitlar":["E…"]}]} (en çok ${limits.listItems} öğe); vurgu_kutusu {"nitelik":"tespit"|"risk"|"karar_ihtiyaci"|"bilgi","metin","kanitlar":["E…"]}; tablo {"baslik","sutunlar":[{"kimlik":"ad","baslik":"…","tur":"metin"} ya da {"kimlik":"sayi","baslik":"…","tur":"olcu","birim":"adet"|"yuzde"}],"satirlar":[{"hucreler":[…],"kanitlar":["E…"]}]} (en çok ${limits.tableColumns} sütun ve ${limits.tableRows} satır; her satır kanıt gösterir; benzersiz sütun kimliği ${COLUMN_ID.source} kalıbına uyar); gosterge_karti {"kartlar":[{"etiket","olcu":ÖLÇÜ,"onceki":ÖLÇÜ}]} (en çok ${limits.cards} kart; "onceki" isteğe bağlıdır); grafik {"baslik","cizim":${REPORT_CHART_KINDS.map((kind) => `"${kind}"`).join('|')},"birim":"adet"|"yuzde","seriler":[{"ad","noktalar":[{"etiket","olcu":ÖLÇÜ}]}]} (en çok ${limits.chartSeries} seri ve seri başına ${limits.chartPoints} nokta; bütün seriler aynı etiketleri aynı sırayla taşır).`,
+  `Grafik türünü verinin sorusuna göre seç: kategorileri karşılaştırmak için cubuk ya da (uzun adlarda) yatay_cubuk, dönemler boyunca eğilim için cizgi, tek bir bütünün dağılımı için halka ya da pasta, projeler gibi kategoriler arasında bileşim karşılaştırması için yigilmis_cubuk ya da yigilmis_yatay_cubuk, bileşimin oranını karşılaştırmak için yuzde_yigilmis_cubuk ya da yuzde_yigilmis_yatay_cubuk. Pasta ve halka tek seri ve 3–${limits.chartSlices} dilimdir; yığılmış türler en az iki seri taşır. Bu parça–bütün türlerinde birim "adet"tir ve dilimler ya da katmanlar aynı bütünün birbirini dışlayan parçalarıdır: örneğin açık görevler = geciken + yaklasan_7_gun + acik_diger (paket bu ölçüleri taşıyorsa), bir projenin açık görevleri = o projenin geciken görevleri + {"tur":"fark","eksilen":<o projenin acik ölçüsü>,"cikan":<o projenin geciken ölçüsü>}; açık ya da geciken görevlerin projelere dağılımı ise paketteki o ölçünün bütün proje kırılımlarıyla (her proje bir dilim, hiçbiri dışarıda kalmadan) çizilir. Bütünü ve onun alt kümesini aynı grafikte dilim ya da katman yapma; dönem ölçüsüyle anlık ölçüyü, farklı kapsamları ya da farklı birimleri bir araya koyma. Pasta, halka ve %100 yığılmış türler yalnızca parçalar bütünü eksiksiz karşılıyorsa kullanılır; sunucu bunu doğrular, uymayan grafik rapora eklenmez.`,
+  'Az veri için grafik çizme: çizgi grafik aynı ölçünün her seride aynı hizadaki en az üç ardışık dönemini, pasta ve halka en az üç pozitif dilimi, yığılmış türler en az iki kategoriyi, sütun ve çubuk en az üç ayrı ölçüm ister. Tek değer ya da iki dönemin karşılaştırması için gösterge kartı (gerekirse "onceki" ile), iki parça için kart ya da düzyazı kullan. Grafiği bütün değerleri yeniden saymak için değil, önemli bir farkı ya da dağılımı göstermek için kullan. Sunucu bu sınırları doğrular; uymayan grafik rapora eklenmez.',
+  'Kart grubunda veya grafikte aynı ölçüyü iki kez kullanma. Sunucu görsellerinde, kartlarda veya grafiklerde gösterilmiş tek bir değer bile kart grubunu eler. Grafik en az bir yeni değer veya yeni bir yüzde dağılımı sunmalı. Yalnızca çizim türünü değiştirmek yetmez. Önerdiğin tablolarda kesin değerleri karar bağlamında verebilirsin.',
+  'Paralel ve kısa öğeleri madde ile ver: sonraki dönem öncelikleri, yönetimden beklenen kararlar, eylem adımları ya da birbirinden bağımsız riskler gibi üç ya da daha çok öğeyi, izinli bölümlerde madde_listesi (sıra önemliyse numarali_liste) olarak ekle. Her öğe tek bir eylem, karar ya da tespiti kısa ve somut biçimde taşır ve kanıt gösterir; liste anlatıyı yinelemez, onu taramayı kolaylaştırır. Neden–sonuç ilişkisi kuran düşünceler paragrafta kalır; listeyi görev dökümü için kullanma ve her bölüme liste ekleme.',
+  'Kartta "onceki" yalnızca kartın ölçüsü rapor dönemine ait bir dönem ölçüsüyse ve paket aynı ölçünün aynı kapsamda karşılaştırma dönemi değerini taşıyorsa eklenir; değişimi sunucu hesaplar, sen yazmazsın.',
   `Bir bölümde toplam en çok ${REPORT_GENERATED_COMPONENT_LIMITS.perSection} bileşen öner. Her tür için plandaki en_cok sınırına uy. Karakter sınırları: alt başlık ${limits.headingChars}, liste öğesi ${limits.listItemChars}, vurgu ${limits.highlightChars}, tablo ve grafik başlığı ${limits.captionChars}, sütun başlığı ${limits.columnHeadingChars}, hücre ${limits.cellChars}, kart etiketi ${limits.cardLabelChars}, seri adı ve nokta etiketi ${limits.chartLabelChars}. Her liste öğesi, vurgu ve tablo satırı için yalnızca bu bölümde izinli, paketteki 1–${limits.maxRefsPerList} farklı kanıtı göster. Çizgi serisinde aynı ölçüyü izle. Eğilimler için çizgiyi, proje gibi kategoriler için çubukları tercih et. Ölçü içeren her bileşen en az bir geçerli değer taşımalıdır.`,
   'Sayıyı, toplamı ya da yüzdeyi bileşen metnine yazma; değeri sunucu yetkili kayıttan hesaplar. ÖLÇÜ yalnızca şu biçimlerdir: {"tur":"gonderge","gonderge":"E…"} ("tur" değeri "olcu" olan Rota kanıtı ya da "gecikme_payi" türündeki sunucu türetimi F…), {"tur":"fark","eksilen":"E…","cikan":"E…"} ve bilinmeyen değer için {"tur":"bos"}. Yüzde için yalnızca paketteki gecikme payı türetimini gönderge olarak kullan. Fark yalnızca aynı dönem, kapsam ve tamlıktaki aynı ölçüden veya açık görevlerden geciken ya da yaklaşan görevleri çıkararak kurulur. Negatif fark kullanma. Tablonun metin sütunundaki hücre {"tur":"metin","metin":"…"}, ölçü sütunundaki hücre ÖLÇÜ biçimindedir. Ölçü göndergesi ek kaynak (B…) olamaz; ek kaynak bilgisini yalnızca liste, vurgu ve tablo satırı kanıtında gösterebilirsin.',
   'Bileşen metinleri düz metindir; işaretleme, bağlantı ya da biçim komutu kullanma. Sözleşmeye uymayan bileşen yalnızca kendi yerinde rapordan çıkarılır ve yöneticiye bildirilir; anlatı korunur.'
 ]);
+
+/** Sunucu görselleri açıkken eklenen yinelememe kuralı (dağılımın başka grafik türüyle yeniden çizilmesi dahil). */
+export const REPORT_SERVER_VISUALS_RULE = 'Sunucunun sabit görsellerinde gösterilen ölçüleri kartta yineleme. Grafikte bu ölçüleri ancak yeni bir değer veya yüzde dağılımıyla birlikte kullan. Önemli olguları anlatıda yorumla. Gösterilen kanıt kimlikleri (türetilmiş ölçünün girdileri / ile ayrılır):';
 
 const encoder = new TextEncoder();
 const byteLength = (text) => encoder.encode(text).length;
@@ -146,13 +158,15 @@ export function buildReportWriterSystemPrompt(style, { sources = false, closingS
       `Paragraflar bir düşünceyi geliştirir; tipik paragraf ${sentMin}–${sentMax} cümle ve yaklaşık ${wordMin}–${wordMax} sözcüktür. İlişkili cümleler aynı paragrafta kalır; anlatıyı tek cümlelik parçalara, maddelere ya da alt başlıklara bölmezsin.`,
       'Sentez yaparsın: birden çok kanıtı birlikte değerlendirip anlamını açıklarsın; aynı kanıtı farklı sözcüklerle tekrar etmezsin. Sayıyı tek başına cümle yapmaz, onu bir değerlendirmenin parçası olarak kullanırsın.',
       'Her bölüm kendi içeriğiyle açılır. Bölümleri aynı kalıpla açıp kapatmaz, genel geçer giriş cümleleri ("Bu dönemde çeşitli çalışmalar yürütülmüştür" gibi), boş kurumsal söz kalabalığı ve abartılı ifadeler kullanmazsın. Cümle yapısını çeşitlendirirsin.',
-      'Ölçüleri sayaç gibi sıralamazsın: sıfır değerli ölçüleri tek tek yazmaz, yalnızca anlamlıysa tek doğal ifadeyle söylersin ("geciken iş bulunmuyor" gibi). Hareket kaydı istatistikleri (toplam hareket, etkilenen ya da yalnızca güncellenen görev sayısı) yönetim için ancak bir yorumu destekliyorsa kullanılır.',
+      'Ölçüleri sayaç gibi sıralamazsın: sıfır değerli ölçüleri tek tek yazmaz, yalnızca anlamlıysa tek doğal ifadeyle söylersin ("geciken iş bulunmamaktadır" gibi). Hareket kaydı istatistikleri (toplam hareket, etkilenen ya da yalnızca güncellenen görev sayısı) yönetim için ancak bir yorumu destekliyorsa kullanılır.',
       'Somut olursun: işleri, projeleri ve gelişmeleri kanıttaki adlarıyla anarsın. Desteklenmeyen iyimserlik ya da kötümserlik katmazsın; öneri ve öncelikleri yalnızca kanıttan türetirsin.',
       'Bir olguyu ayrıntısıyla yalnızca bir kez, en uygun bölümde anlatırsın; diğer bölümlerde onu yeniden sıralamaz, yalnızca yeni bir anlam katıyorsa kısaca anarsın. '
         + (closingSource
           ? 'Genel Sonuç önceki bölümleri tekrar etmez; yeni bilgiyi yalnızca bu bölüme özel atanmış ek kaynaktan, kaynağını belirterek kullanabilir. Bu bilgi Rota ile çelişiyorsa iki tarafın kaydını kendi atfıyla aynı bölümde belirt ve Rota kaydının yetkili olduğunu açıkla. Bu zorunlu açıklama, bölüm ve sayı veya tarih tekrarını önleme kurallarından önceliklidir. Önceki bölümde verilen Rota bilgisini çelişkiyi göstermek için gerektiği kadar tekrarla.'
           : 'Genel Sonuç bölümü yeni olgu eklemez ve önceki bölümleri tekrar etmez; yönetim için net bir değerlendirmeyle kapatır.'),
       'Kanıt darsa kısa yazarsın: sözcük aralığına ulaşmak için dolgu, tekrar ya da kanıtın sınırları hakkında yorum eklemezsin. Az ama dolu paragraf, uzun ama boş paragraftan iyidir.',
+      'Kanıt zenginse (çok sayıda görev, not, ölçü ya da ek kaynak) bölüm aralığının alt sınırının altında kalmazsın: derinliği tekrarla değil, iş akışlarının durumunu, aralarındaki bağımlılıkları, yaklaşan terminlerin ve engellerin olası etkisini ve bildirilen gerekçeleri birlikte değerlendirerek kurarsın.',
+      'Bir riski, gecikmeyi ya da engeli ayrıntısıyla yalnızca bir kez, Riskler bölümü planlandıysa ve dayanaklarına orada izin veriliyorsa o bölümde, aksi halde yalnızca izinli bölümde anlatırsın. Yönetici değerlendirmesinde yalnızca o bölümde izinli dayanağı varsa etkisini tek cümleyle anarsın. Önceliklerde yalnızca o bölümde izinli dayanaklardan türeyen eylemi yazarsın. Genel sonuçta yinelemezsin. Aynı görev adını ya da aynı gecikme sayısını bölümler boyunca tekrar etmezsin.',
       'Yöntem dili kullanmazsın: düzyazıda "kanıt", "paket", "pakette", "kayıt düzeyinde", "kanıtın izin verdiği ölçüde", "bu bir yorumdur", "bu bir bulgu değildir" gibi ifadeleri kullanmaz; belirsizliği gerektiği yerde tek ve doğal bir nitelemeyle ("henüz kesinleşmemiş") verirsin. Kaynak ve yöntem açıklamasını sunucu ayrıca yazar.',
       'Tamlık bilgisini yalnızca bir sınır varsa (kısmi görünürlük, kesilen veri, kısmi hareket kaydı, bitiş tarihi kayıtlı olmayan iş) ve bölüm planı bunu istiyorsa söylersin. Kapsamın tam olduğunu, bağımlılıkların eksiksiz olduğunu, tarihsiz iş bulunmadığını ya da bir kaydın hangi bilgiyi içermediğini anlatan cümleler kurmazsın.',
       'Kayıt alanlarını cümleye dökmezsin: öncelik, kilometre taşı işareti, hareket türü, not sürümü, kayıt saati gibi alanlar yalnızca bir değerlendirmeyi destekliyorsa sıfat olarak kullanılır ("kritik öncelikli bu iş"). Aynı sayıyı ya da tarihi bölümler boyunca yinelemezsin.'
@@ -182,7 +196,8 @@ export function buildReportWriterSystemPrompt(style, { sources = false, closingS
       sources
         ? 'Rota kaydı olarak yalnızca Rota kanıtında adı geçen proje, görev ve kişiler hakkında yazarsın. Ek kaynakta adı geçen yeni bir görevi, Rota kanıtında belirtilen yetkili kapsamla ilişkiliyse ve ek kaynağa açıkça atfederek aktarabilirsin. Ek kaynak yetkili kapsamı genişletmez. Kapsam görünürlüğü kısmiyse görünmeyen işler hakkında tahmin yürütmezsin.'
         : 'Yalnızca kanıtta adı geçen proje, görev ve kişiler hakkında yazarsın. Kapsam görünürlüğü kısmiyse görünmeyen işler hakkında tahmin yürütmezsin.',
-      'Karşılaştırmayı yalnızca sunucunun karşılaştırma türetimi varsa ve onun değerleriyle yaparsın; yüzde değeri null ise yüzde yazmazsın.'
+      'Karşılaştırmayı yalnızca sunucunun karşılaştırma türetimi varsa ve onun değerleriyle yaparsın; yüzde değeri null ise yüzde yazmazsın.',
+      'Anlık ölçüler arasındaki kapsama ilişkisini korursun: geciken görevler ve 7 gün içinde terminli görevler açık görevlerin birbirini dışlayan alt kümeleridir. Bunları açık görev sayısına eklemez, birbirine toplamaz ve ayrı nüfuslar gibi sunmazsın; bütünle ilişkilendirerek ("açık görevlerin X\'i gecikmiş" gibi) anlatırsın. Dönem ölçüsünü (ör. dönemde tamamlanan) anlık ölçüyle (ör. açık) toplamaz ya da oranlamazsın.'
     ]),
     '',
     'GÖREV NOTLARI VE KAYITLI KULLANICI METNİ',
@@ -221,6 +236,7 @@ export function buildReportWriterSystemPrompt(style, { sources = false, closingS
     ]),
     '',
     `ÇIKTI SÖZLEŞMESİ (${REPORT_WRITING_CONTRACT})`,
+    'Çıktı bütçesi sınırlıdır ve iç düşünme de bu bütçeden harcanır: bölüm planı yapıyı zaten verdiği için yanıttan önce uzun iç taslak, cümle cümle ön yazım ya da kanıtların tek tek dökümünü yapmazsın; kısa bir planla doğrudan rapor metnini ve iddia ekini yazarsın.',
     'Yanıtın YALNIZCA aşağıdaki biçimde tek bir JSON nesnesidir; öncesinde ya da sonrasında açıklama, kod çiti ya da başka metin bulunmaz:',
     '{"sozlesme":"4i-yazim-1","bolumler":[{"kimlik":"<plandaki bölüm kimliği>","paragraflar":[{"metin":"<paragraf düzyazısı>","kanitlar":["E1","F1"]}],"one_cikan_tespit":{"metin":"<tek cümlelik en önemli tespit>","kanitlar":["E3"]}}],"iddialar":[{"bolum":"<bölüm kimliği>","paragraf":1,"alinti":"<paragraftan birebir kısa alıntı>","sinif":"nesnel_olgu","kanitlar":["E1"]}]}',
     numbered([
@@ -693,7 +709,12 @@ export function buildReportEvidenceMessages(evidencePackage, { maxBytes = REPORT
  * @param {{ evidencePackage: object, plan: object, style: object }} input - Doğrulanmış girdiler.
  * @returns {{ role: string, content: string }[]} Ağ geçidine verilecek iletiler.
  */
-export function buildReportWriterMessages({ evidencePackage, plan, style, sourcePackage = null }) {
+export function buildReportWriterMessages({ evidencePackage, plan, style, sourcePackage = null, serverCards = style?.gorseller?.gosterge_kartlari }) {
+  // Kanıt paketi plan öncesinde sabitlenir. Elenen bölümün ek grafik ölçülerini yalnız yazar görünümünden çıkar.
+  if (plan.bilesenler && !plan.bilesenler.bolumler.some(({ izinli }) => izinli.some(({ tur }) => REPORT_DATA_COMPONENTS.includes(tur)))) {
+    evidencePackage = { ...evidencePackage, kanitlar: evidencePackage.kanitlar.filter((item) =>
+      item.olcu !== 'acik_diger' && !isSnapshotProjectRow(item, evidencePackage)) };
+  }
   const evidence = buildReportEvidenceMessages(evidencePackage);
   // 4I-E1: ek kaynak iletileri kanıt iletilerinden sonra gelir ve ağ geçidinin toplam ileti payını paylaşır.
   let sources = [];
@@ -721,7 +742,7 @@ export function buildReportWriterMessages({ evidencePackage, plan, style, source
     { role: 'user', content: planMessage },
     ...evidence.map((content) => ({ role: 'user', content })),
     ...sources.map((content) => ({ role: 'user', content })),
-    { role: 'user', content: buildReportWriterClosingMessage(plan, { sources: Boolean(sourceExtension) }) }
+    { role: 'user', content: buildReportWriterClosingMessage(plan, { sources: Boolean(sourceExtension), evidencePackage, serverCards }) }
   ];
   if (messages.some((message) => byteLength(message.content) > REPORT_WRITER_MAX_MESSAGE_BYTES)) {
     throw new ReportPromptError('MESSAGE_TOO_LARGE');

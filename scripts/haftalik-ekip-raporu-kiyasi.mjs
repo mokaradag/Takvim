@@ -27,6 +27,10 @@
  * Rapor kiplerinde `--ayrinti kisa|standart|kapsamli` kullanılabilir. Oynatma özgün koşunun ayrıntısını kullanır;
  * koşu ve taban için varsayılan cetveldeki Kapsamlıdır. Kayıt dizini depo dışında olmalıdır.
  *
+ * Son kabul kapısı: koşu ve oynatmada `--senaryo aylik` aynı hattı 64 görevli aylık sentetik senaryoyla
+ * (`test/fixtures/monthly-team-report/aylik-ekip-cetveli.json`; Kasım 2026, Ekim karşılaştırmalı, ek kaynaksız) çalıştırır.
+ * Bütçe, tek köprü çağrısı, defter ve kayıt kuralları haftalık koşuyla aynıdır. Seçenek verilmezse senaryo haftalıktır.
+ *
  * 4I-E4B:
  *   donusum --kayit <dizin>
  *       Üç ayrı köprü çağrısı: (1) bileşensiz, ek kaynaklı rapor üretimi, (2) aynı bölümdeki iki komşu paragrafın madde
@@ -68,7 +72,7 @@ function args(argv) {
   for (let index = 0; index < rest.length; index += 2) {
     const [option, value] = [rest[index], rest[index + 1]];
     const key = option.slice(2);
-    if (!option.startsWith('--') || !['kayit', 'ayrinti', 'yonetici-karari', 'bilesenler'].includes(key)) {
+    if (!option.startsWith('--') || !['kayit', 'ayrinti', 'yonetici-karari', 'bilesenler', 'senaryo'].includes(key)) {
       throw new Error(`Bilinmeyen seçenek: ${option}`);
     }
     if (Object.hasOwn(options, key) || !value?.trim() || value.startsWith('--')) {
@@ -87,6 +91,9 @@ function args(argv) {
   }
   if (options.bilesenler !== undefined && (!['acik', 'kapali'].includes(options.bilesenler) || !['kosu', 'oynat'].includes(mode))) {
     throw new Error('--bilesenler acik|kapali yalnızca koşu ve oynatmada kullanılabilir.');
+  }
+  if (options.senaryo !== undefined && (!Object.hasOwn(SCENARIOS, options.senaryo) || !['kosu', 'oynat'].includes(mode))) {
+    throw new Error('--senaryo haftalik|aylik yalnızca koşu ve oynatmada kullanılabilir.');
   }
   if (options['yonetici-karari'] !== undefined
     && (options['yonetici-karari'] !== 'korundu' || !['kosu', 'oynat'].includes(mode))) {
@@ -142,8 +149,23 @@ function reserveLiveRecord(dir, mode, files) {
 const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 const promptLength = (messages) => messages?.reduce((total, message) => total + message.content.length, 0) ?? null;
 
-async function ledgerIdentity() {
-  const { WEEKLY_TEAM_LEDGER: ledger } = await import('../test/helpers/weeklyTeamReportScenario.mjs');
+/** Rapor senaryoları: haftalık 50 görevli (ek kaynaklı) ve aylık 64 görevli (yalnızca Rota, önceki dönemle karşılaştırmalı). */
+const SCENARIOS = Object.freeze({ haftalik: 'haftalik-ekip-raporu', aylik: 'aylik-ekip-raporu' });
+
+async function scenarioOf(kind = 'haftalik') {
+  const weekly = await import('../test/helpers/weeklyTeamReportScenario.mjs');
+  if (kind === 'haftalik') {
+    return { tur: kind, ledger: weekly.WEEKLY_TEAM_LEDGER, leader: weekly.WEEKLY_TEAM_LEADER, now: weekly.WEEKLY_TEAM_NOW,
+      seed: () => weekly.weeklyTeamReportSeed(), config: (options) => weekly.weeklyTeamReportConfig(options), evaluate: weekly.evaluateWeeklyTeamDraft, sources: true };
+  }
+  const monthly = await import('../test/helpers/monthlyTeamReportScenario.mjs');
+  return { tur: kind, ledger: monthly.MONTHLY_TEAM_LEDGER, leader: monthly.MONTHLY_TEAM_LEADER, now: monthly.MONTHLY_TEAM_NOW,
+    seed: () => monthly.monthlyTeamReportSeed(),
+    config: ({ ayrinti, bilesenler }) => monthly.monthlyTeamReportConfig({ ayrinti, bilesenler }), evaluate: monthly.evaluateMonthlyTeamDraft, sources: false };
+}
+
+async function ledgerIdentity(kind = 'haftalik') {
+  const { ledger } = await scenarioOf(kind);
   return { kiyas: ledger.kiyas, cetvel_surumu: ledger.surum, cetvel_ozeti: sha256(canonicalJson(ledger)) };
 }
 
@@ -423,7 +445,7 @@ async function generateDocuments(options) {
 // Rapor koşusu, yeniden oynatma ve taban çizgisi
 // ---------------------------------------------------------------------------------------------------------------------
 
-async function withScenario(respond, work) {
+async function withScenario(respond, work, kind = 'haftalik') {
   const { registerServerOnlyShim } = await import('../test/helpers/serverOnlyShim.mjs');
   registerServerOnlyShim();
   const harness = await import('../test/helpers/executiveStudioHarness.mjs');
@@ -441,12 +463,13 @@ async function withScenario(respond, work) {
       return { model: MODEL, configuredModel: MODEL, reportedModels: result.models ?? [], profile: request.profile, ...result };
     }
   };
+  const senaryo = await scenarioOf(kind);
   resetSourceStoreForTests();
   try {
-    return await harness.withStudioStack({ sicil: scenario.WEEKLY_TEAM_LEADER, seed: scenario.weeklyTeamReportSeed(), gateway, now: scenario.WEEKLY_TEAM_NOW }, async (context) => {
+    return await harness.withStudioStack({ sicil: senaryo.leader, seed: senaryo.seed(), gateway, now: senaryo.now }, async (context) => {
       const deps = { ...context.deps, sourcesFlag: () => true };
       const sourceDeps = { readConfig: deps.readConfig, studioFlag: deps.studioFlag, sourcesFlag: () => true, now: deps.now };
-      return work({ ...context, deps, sourceDeps, scenario, sources, gateway });
+      return work({ ...context, deps, sourceDeps, scenario, senaryo, sources, gateway });
     });
   } finally {
     resetSourceStoreForTests();
@@ -460,6 +483,14 @@ async function openSources({ scenario, sources, sourceDeps }, texts) {
     view = (await sources.uploadReportSource({ sessionId: view.oturum, deps: sourceDeps, readBody: async () => ({ ad: file.ad, icerik: file.icerik.toString('base64') }) })).kaynakOturumu;
   }
   return { oturum: view.oturum, ekBilgi, belgeler: view.belgeler.map((item) => ({ kimlik: item.kimlik, ad: item.ad })) };
+}
+
+export function anlatiHedefi(plan) {
+  const toplam = plan.ayrinti.toplam_sozcuk_araligi;
+  return [0, 1].map((side) => {
+    const bolumler = plan.bolumler.reduce((sum, section) => sum + (section.sozcuk_araligi?.[side] ?? 0), 0);
+    return side === 0 ? Math.max(bolumler, toplam[side]) : Math.min(bolumler, toplam[side]);
+  });
 }
 
 async function reportRun(options, mode) {
@@ -477,15 +508,15 @@ async function reportRun(options, mode) {
   let responseText = null;
   let detail = null;
   let componentsEnabled = options.bilesenler === 'acik';
+  let kind = options.senaryo ?? 'haftalik';
   let replay = null;
   let replayFailure = null;
   let originalBudget = null;
   let originalPrompt = null;
   let promptVerified = null;
   if (mode === 'kosu') {
-    identity = await ledgerIdentity();
-    const { WEEKLY_TEAM_LEDGER } = await import('../test/helpers/weeklyTeamReportScenario.mjs');
-    detail = options.ayrinti ?? WEEKLY_TEAM_LEDGER.rapor.ayrinti;
+    identity = await ledgerIdentity(kind);
+    detail = options.ayrinti ?? (await scenarioOf(kind)).ledger.rapor.ayrinti;
   } else {
     let original = null;
     try {
@@ -493,7 +524,11 @@ async function reportRun(options, mode) {
     } catch { /* Eksik kayıt doğrulanamaz, ancak defter bilinen bir aşımı gösterebilir. */ }
     originalBudget = originalBudgetStatus(original, ledgerFile, budget);
     try {
-      identity = await ledgerIdentity();
+      kind = original?.senaryo ?? 'haftalik';
+      if (!['haftalik', 'aylik'].includes(kind) || (options.senaryo !== undefined && options.senaryo !== kind)) {
+        throw Object.assign(new Error('Seçilen senaryo özgün koşuyla uyuşmuyor.'), { code: 'KIYAS_SENARYO_UYUSMAZ' });
+      }
+      identity = await ledgerIdentity(kind);
       if (!existsSync(rawPath)) throw new Error('Yeniden oynatılacak ham yanıt yok.');
       replay = JSON.parse(readFileSync(rawPath, 'utf8'));
       responseText = replay.text;
@@ -540,7 +575,7 @@ async function reportRun(options, mode) {
       }
       return { text: responseText, finishReason: replay.finishReason, usage: { promptTokens: 0, completionTokens: 0 } };
     }
-    reserveLiveRecord(dir, mode, [rawPath, ledgerFile, recordPath, path.join(dir, 'haftalik-ekip-raporu-kosu.docx')]);
+    reserveLiveRecord(dir, mode, [rawPath, ledgerFile, recordPath, ...Object.values(SCENARIOS).map((name) => path.join(dir, `${name}-kosu.docx`))]);
     reserved = true;
     const result = await runAdapter({ messages: request.messages, tools: [], toolChoice: 'none', maxOutputTokens: request.maxOutputTokens }, { ledger: ledgerFile, budget });
     live = { ...result, istenen_cikti_siniri: request.maxOutputTokens };
@@ -574,16 +609,16 @@ async function reportRun(options, mode) {
     return { text, finishReason: result.parsed.finishReason === 'stop' || result.parsed.finishReason === 'end_turn' ? 'stop' : result.parsed.finishReason, usage: { promptTokens: result.parsed.usage?.input_tokens ?? 0, completionTokens: result.parsed.usage?.output_tokens ?? 0 }, models: result.parsed.models ?? [] };
   };
   let replayOutputDir = null;
-  const outputName = `haftalik-ekip-raporu-${mode}.docx`;
-  const outcome = replayFailure ? { failure: replayFailure, promptDigest: null, metrics: null } : await withScenario(respond, async ({ deps, sourceDeps, scenario, sources, gateway }) => {
+  const outputName = `${SCENARIOS[kind]}-${mode}.docx`;
+  const outcome = replayFailure ? { failure: replayFailure, promptDigest: null, metrics: null } : await withScenario(respond, async ({ deps, sourceDeps, scenario, senaryo, sources, gateway }) => {
     const svc = await import('../src/server/ai/report/reportStudioService.js');
     const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
     let view = null;
     let failure = null;
     try {
-      const session = await openSources({ scenario, sources, sourceDeps });
-      const config = scenario.weeklyTeamReportConfig({ ayrinti: detail, ...(componentsEnabled ? { bilesenler: { bolumler: [] } } : {}) });
-      view = await svc.generateStudioDraft({ deps, body: { yapilandirma: config, kaynaklar: { oturum: session.oturum, ekBilgi: session.ekBilgi } } });
+      const session = senaryo.sources ? await openSources({ scenario, sources, sourceDeps }) : null;
+      const config = senaryo.config({ ayrinti: detail, ...(componentsEnabled ? { bilesenler: { bolumler: [] } } : {}) });
+      view = await svc.generateStudioDraft({ deps, body: { yapilandirma: config, ...(session ? { kaynaklar: { oturum: session.oturum, ekBilgi: session.ekBilgi } } : {}) } });
     } catch (error) {
       if (mode === 'kosu' && !reserved) throw error;
       failure = failureOf(error);
@@ -592,7 +627,7 @@ async function reportRun(options, mode) {
     const promptDigest = messages ? sha256(JSON.stringify(messages)) : null;
     const promptChars = promptLength(messages);
     if (!view) return { failure, promptDigest, promptChars, metrics: null };
-    const entry = findStudioDraft(view.kimlik, scenario.WEEKLY_TEAM_LEADER, deps.now().getTime()).entry;
+    const entry = findStudioDraft(view.kimlik, senaryo.leader, deps.now().getTime()).entry;
     const flags = (entry.sorunlar ?? []).map((issue) => issue.kimlik);
     const approval = { ilk_deneme: null, yonetici_karari: null, sonuc: null };
     // Word belgesi yalnızca onaydan sonra dışa aktarılır; onay engelinde metin yoktur ve Word ölçümü `null` kalır.
@@ -637,26 +672,38 @@ async function reportRun(options, mode) {
         approval.sonuc = { durum: 'onaylandi_indirilemedi', dosya: null };
       }
     } else approval.sonuc = { durum: failure ? 'onay_hatasi' : 'onay_engeli', dosya: null };
-    const metrics = scenario.evaluateWeeklyTeamDraft(entry, { messages, docxText });
+    const metrics = senaryo.evaluate(entry, { messages, docxText });
     // 4I-E3B/C bileşen özeti: yalnızca tür, kimlik ve kapalı sorun kodları; içerik ve ham model yükü kayda girmez.
     const components = view.kompozisyon?.sema === '4i-kompozisyon-3' ? {
       sayi: view.kompozisyon.bolumler.flatMap((section) => section.bloklar).filter((block) => block.icerik === 'bilesen').length,
       bilesenler: view.kompozisyon.bolumler.flatMap((section) => section.bloklar.filter((block) => block.icerik === 'bilesen').map((block) => block.kimlik)),
+      // Grafik türü kapalı sözlükten gelir (REPORT_CHART_KINDS); başlık ve etiketler kayda girmez.
+      grafikler: view.kompozisyon.bolumler.flatMap((section) => section.bloklar.filter((block) => block.icerik === 'bilesen' && block.tur === 'grafik')
+        .map((block) => ({ kimlik: block.kimlik, cizim: block.veri?.cizim ?? null }))),
       sorunlar: (entry.sorunlar ?? []).filter((issue) => issue.tur === 'bilesen').map((issue) => ({ bolum: issue.bolum, tur: issue.bilesenTuru, kod: issue.kod }))
     } : null;
-    return { failure, promptDigest, promptChars, metrics, approval, flags: (entry.sorunlar ?? []).filter((issue) => issue.tur !== 'bilesen').length, kimlik: view.kimlik, components };
-  });
+    // Son kabul kapısı: anlatı uzunluğu bileşenlerden ve sunucu tablolarından ayrı ölçülür; hedef, yazara giden bölüm
+    // aralıkları toplamı ile genel sözcük aralığının kesişimidir.
+    const plan = messages?.[1] ? JSON.parse(messages[1].content.slice(messages[1].content.indexOf('\n{') + 1)) : null;
+    const words = Object.fromEntries(view.belge.bolumler.map((section) => [section.kimlik, richTextWordCount(section)]));
+    const narrative = {
+      toplam: Object.values(words).reduce((sum, value) => sum + value, 0), bolumler: words,
+      hedef: plan ? anlatiHedefi(plan) : null
+    };
+    return { failure, promptDigest, promptChars, metrics, approval, flags: (entry.sorunlar ?? []).filter((issue) => issue.tur !== 'bilesen').length, kimlik: view.kimlik, components, narrative };
+  }, kind);
   const record = {
     ...identity,
     kip: mode, model: mode === 'kosu' ? MODEL : null, efor: mode === 'kosu' ? EFFORT : null, butce: mode === 'kosu' ? budget : null,
-    ayrinti: detail, sure_ms: Math.round(performance.now() - started),
+    ...(kind === 'haftalik' ? {} : { senaryo: kind }), ayrinti: detail, sure_ms: Math.round(performance.now() - started),
     istenen_cikti_siniri: live?.istenen_cikti_siniri ?? null, kopru_sure_ms: live?.sure_ms ?? null,
     bitis_nedeni: live?.parsed?.finishReason ?? replay?.finishReason ?? null, istem_ozeti: outcome.promptDigest, istem_karakteri: outcome.promptChars ?? null,
     ...(mode === 'kosu' ? { butce_durumu: budgetResult } : { ozgun_butce_durumu: originalBudget,
       ozgun_istem_dogrulandi: promptVerified }),
     yanit_ozeti: typeof responseText === 'string' ? sha256(responseText) : null,
     ...(usage ?? {}), sonuc: outcome.failure ? 'reddedildi' : 'gecerli_taslak', neden: outcome.failure, onay: outcome.approval ?? null,
-    isaretli_iddia: outcome.flags ?? null, ...(componentsEnabled ? { bilesen: outcome.components ?? null } : {}), olcum: outcome.metrics
+    isaretli_iddia: outcome.flags ?? null, anlati_sozcugu: outcome.narrative ?? null,
+    ...(componentsEnabled ? { bilesen: outcome.components ?? null } : {}), olcum: outcome.metrics
   };
   let writeFailure = null;
   try {
@@ -990,7 +1037,7 @@ async function main() {
   const modes = { belgeler: generateDocuments, kosu: (opts) => reportRun(opts, 'kosu'), oynat: (opts) => reportRun(opts, 'oynat'), taban: baseline, donusum: transformRun };
   // Kip yalnızca bu tablonun kendi anahtarlarından seçilir; kalıtılmış nesne özellikleri kip sayılmaz.
   if (!Object.hasOwn(modes, options.mode ?? '')) {
-    process.stderr.write('Kullanım: node scripts/haftalik-ekip-raporu-kiyasi.mjs belgeler|kosu|oynat|taban|donusum --kayit <depo dışı dizin> [--ayrinti kisa|standart|kapsamli] [--yonetici-karari korundu] [--bilesenler acik|kapali]\n--ayrinti yalnızca kosu, oynat, taban ve donusum kiplerinde kullanılabilir.\n');
+    process.stderr.write('Kullanım: node scripts/haftalik-ekip-raporu-kiyasi.mjs belgeler|kosu|oynat|taban|donusum --kayit <depo dışı dizin> [--ayrinti kisa|standart|kapsamli] [--yonetici-karari korundu] [--bilesenler acik|kapali] [--senaryo haftalik|aylik]\n--ayrinti yalnızca kosu, oynat, taban ve donusum kiplerinde; --senaryo yalnızca kosu ve oynatmada kullanılabilir.\n');
     process.exit(2);
   }
   await modes[options.mode](options);

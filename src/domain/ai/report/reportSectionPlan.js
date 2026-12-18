@@ -1,7 +1,7 @@
 import { bindReportPlan, reportPlanMatchesEvidence } from './reportProvenance.js';
 import { validateReportEditorial } from './reportEditorial.js';
 import { isIsoDay } from '../isoDay.js';
-import { canonicalTaskRef, parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_DETAIL_LEVELS, REPORT_EVIDENCE_SCHEMA, REPORT_NARRATIVE_LIMITS, snapshotBusinessDay } from './reportRequest.js';
+import { canonicalTaskRef, isSnapshotProjectRow, parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_DETAIL_LEVELS, REPORT_EVIDENCE_SCHEMA, REPORT_NARRATIVE_LIMITS, snapshotBusinessDay } from './reportRequest.js';
 import {
   REPORT_APPROACH_GUIDANCE,
   REPORT_CUSTOM_SECTION_WEIGHTS,
@@ -59,7 +59,7 @@ const CUSTOM_SECTION_GUIDANCE = Object.freeze({
 
 // Seyrek planda ilk yazıma eklenen biçim kuralı, dönüşümün kendi çıktı sözleşmesiyle değiştirilir.
 export function transformSectionGuidance(plan, section) {
-  if (plan?.kanit_yogunlugu !== 'seyrek') return section.yonerge;
+  if (plan?.kanit_yogunlugu !== 'seyrek' || !section.yonerge.endsWith(SPARSE_GUIDANCE)) return section.yonerge;
   return `${section.yonerge.slice(0, -SPARSE_GUIDANCE.length)}Kanıt dar. Yineleme yapma, kanıtı aşma.`;
 }
 
@@ -84,6 +84,16 @@ const SPARSE_EVIDENCE_ITEMS = 4;
 const MIN_TOTAL_WORDS = 250;
 /** Alt sözcük sınırının tam uygulandığı anlatı kanıtı sayısı (görev, not, belge, hareket ve türetim). */
 const RICH_EVIDENCE_ITEMS = 12;
+/** Son kabul kapısı: aylık rapor ve en az bu kadar günlük özel dönem uzun dönem sözcük bütçesini kullanır. */
+export const REPORT_LONG_PERIOD_MIN_DAYS = 15;
+
+/** Raporun uzun dönem bütçesine girip girmediği: aylık tür ya da en az 15 günlük özel dönem (uçlar dahil). */
+export function isLongReportPeriod(istek) {
+  if (istek?.rapor_turu === 'aylik') return true;
+  if (istek?.rapor_turu !== 'ozel' || !isIsoDay(istek.donem?.baslangic) || !isIsoDay(istek.donem?.bitis)) return false;
+  const days = (Date.parse(`${istek.donem.bitis}T00:00:00Z`) - Date.parse(`${istek.donem.baslangic}T00:00:00Z`)) / 86_400_000 + 1;
+  return days >= REPORT_LONG_PERIOD_MIN_DAYS;
+}
 
 /** 4I-D editoryal tercihleri kapalı seçeneklerdir; doğrulama ve rehber metinler istemciyle ortak saf modüldedir. */
 export { REPORT_AUDIENCE_GUIDANCE, REPORT_AUDIENCES, REPORT_EDITORIAL_REQUEST_MAX_CHARS, REPORT_PROSE_STYLE_GUIDANCE, REPORT_PROSE_STYLES } from './reportEditorial.js';
@@ -161,6 +171,11 @@ export function requireWriterStyle(style) {
   if (!REPORT_DETAIL_LEVELS.every((level) => wordRange(own(budgets, level), MAX_STYLE_WORD_BUDGET) && typeof own(own(anlati, 'ayrinti_duzeyi'), level) === 'string')) {
     throw new ReportPlanError('STYLE_INVALID', 'anlati.bolum_plani.sozcuk_butcesi');
   }
+  // Son kabul kapısı: uzun dönem bütçesi isteğe bağlıdır; yoksa bütün dönemler tek bütçeyi kullanır.
+  const longBudgets = own(plan, 'uzun_donem_sozcuk_butcesi');
+  if (longBudgets !== undefined && !REPORT_DETAIL_LEVELS.every((level) => wordRange(own(longBudgets, level), MAX_STYLE_WORD_BUDGET))) {
+    throw new ReportPlanError('STYLE_INVALID', 'anlati.bolum_plani.uzun_donem_sozcuk_butcesi');
+  }
   const sections = own(own(style, 'yapi'), 'bolumler');
   if (!Array.isArray(sections)) throw new ReportPlanError('STYLE_INVALID', 'yapi.bolumler');
   const writerSections = sections.filter((entry) => own(entry, 'sahip') === MODEL_OWNER).map((entry) => {
@@ -219,6 +234,8 @@ export function requireWriterStyle(style) {
     paragrafSozcukAraligi: Object.freeze([...paragraph.ortak_sozcuk_araligi]),
     ayrintiDuzeyi: Object.freeze(Object.fromEntries(REPORT_DETAIL_LEVELS.map((level) => [level, anlati.ayrinti_duzeyi[level]]))),
     sozcukButcesi: Object.freeze(Object.fromEntries(REPORT_DETAIL_LEVELS.map((level) => [level, Object.freeze([...budgets[level]])]))),
+    uzunDonemSozcukButcesi: longBudgets === undefined ? null
+      : Object.freeze(Object.fromEntries(REPORT_DETAIL_LEVELS.map((level) => [level, Object.freeze([...longBudgets[level]])]))),
     agirliklar: Object.freeze(Object.fromEntries(KNOWN_WRITER_SECTIONS.map((id) => [id, weights[id]]))),
     bolumler: Object.freeze(writerSections.map((entry) => Object.freeze(entry))),
     serverHeadings: Object.freeze(sections.filter((entry) => own(entry, 'sahip') === 'sunucu')
@@ -317,7 +334,10 @@ function classifyEvidence(pkg) {
   for (const item of items) {
     if (!isPlainObject(item) || typeof item.id !== 'string') continue;
     itemTypeById.set(item.id, item.tur);
+    // İsteğe bağlı grafik kırılımları görev ve notların bölüm odağındaki yerini alamaz.
+    if (item.olcu === 'acik_diger' || isSnapshotProjectRow(item, pkg)) continue;
     if (Object.hasOwn(groups, item.tur)) groups[item.tur].push(item.id);
+    // Proje kırılımı toplamın parçasıdır; risk ve termin gruplarında yalnızca kapsam toplamı sayılır.
     if (item.tur === 'olcu' && Number.isFinite(item.deger) && item.deger > 0) {
       if (item.olcu === 'geciken') groups.gecikenOlcu.push(item.id);
       if (item.olcu === 'yaklasan_7_gun') groups.yaklasanOlcu.push(item.id);
@@ -623,7 +643,8 @@ function integrityDisclosures(pkg, { groups, noteTask }, riskSectionPlanned, { s
   const priorityNotes = notesFor(groups.oncelikli, noteTask, groups.not);
   const openDepEvidence = groups.acikBagimli;
   const noteOrDepRiskEvidence = [...priorityNotes, ...openDepEvidence];
-  const overdueMeasures = pkg.kanitlar.filter((item) => isPlainObject(item) && typeof item.id === 'string' && item.tur === 'olcu' && item.olcu === 'geciken');
+  const overdueMeasures = pkg.kanitlar.filter((item) => isPlainObject(item) && typeof item.id === 'string' && item.tur === 'olcu' && item.olcu === 'geciken'
+    && !isSnapshotProjectRow(item, pkg));
   const unknownOverdueMeasures = overdueMeasures.filter((item) => item.deger === null || item.tamlik === 'partial');
   const overdueUnknown = unknownOverdueMeasures.length > 0;
   const unknownOverdueIds = unknownOverdueMeasures.map((item) => item.id);
@@ -883,7 +904,8 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
     supplementalRiskPlanned: included.some((section) => section.kimlik === 'riskler' && Boolean(section.yapi?.kaynaklar.length))
   });
 
-  const [styleMin, styleMax] = writerStyle.sozcukButcesi[detail];
+  const [styleMin, styleMax] = (isLongReportPeriod(pkg.istek) && writerStyle.uzunDonemSozcukButcesi
+    ? writerStyle.uzunDonemSozcukButcesi : writerStyle.sozcukButcesi)[detail];
   if (styleMax < included.length) throw new ReportPlanError('STYLE_INVALID', 'anlati.bolum_plani.sozcuk_butcesi');
   // Bütçe kanıt yoğunluğuyla orantılıdır: dar kanıtta hem alt hem üst sınır düşer, ancak stil tavanını (`styleMax`) asla aşmaz.
   const richness = groups.gorev.length + groups.not.length + groups.belge.length + groups.hareket.length + derivedAll.length;
@@ -907,15 +929,21 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
   const step = compactBudget ? 1 : 10;
   const styleFloor = floorFor(included.length);
   const sectionFloor = structure ? Math.min(styleFloor, Math.floor(totalMax / included.length)) : styleFloor;
-  const weightSum = included.reduce((sum, section) => sum + section.agirlik, 0);
+  const sourcesFor = (section) => structure ? reportSectionAllowedSources(structure, section.kimlik, kaynakKimlikleri) : kaynakKimlikleri;
+  const brief = (section) => isLongReportPeriod(pkg.istek) && section.zorunlu
+    && (['one_cikan_gelismeler', 'faaliyetler'].includes(section.kimlik) || section.yapi?.ozel)
+    && !allocation[section.havuz].length && !sourcesFor(section).length;
+  const weightSum = included.reduce((sum, section) => sum + (brief(section) ? 0 : section.agirlik), 0);
+  const briefCount = included.filter(brief).length;
   const [paraMin, paraMax] = writerStyle.paragrafSozcukAraligi;
 
   // Bölüm sözcük aralıkları ile toplam bütçenin çelişmemesi için yuvarlama ve taban farkları uzlaştırılır:
   // sum(min) <= totalMax <= styleMax ve sum(max) >= totalMin değişmezleri her geçerli stilde korunur.
   const rawRanges = included.map((section) => {
+    if (brief(section)) return { section, weight: 0, min: 1, max: Math.min(paraMax, 40, sectionFloor) };
     const share = section.agirlik / weightSum;
-    const min = Math.max(sectionFloor, roundTo(totalMin * share, step));
-    const max = Math.max(min, roundTo(totalMax * share, step));
+    const min = Math.max(sectionFloor, roundTo((totalMin - briefCount) * share, step));
+    const max = Math.max(min, roundTo((totalMax - briefCount * Math.min(paraMax, 40, sectionFloor)) * share, step));
     return { section, weight: section.agirlik, min, max };
   });
   let sumMin = rawRanges.reduce((sum, item) => sum + item.min, 0);
@@ -976,10 +1004,11 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
   const closingHasPrimarySource = structure?.yapi.kaynak_esleme.some((entry) =>
     entry.bolumler?.length === 1 && entry.bolumler[0] === 'genel_sonuc');
   const sections = rawRanges.map(({ section, min, max }) => {
-    const paraLow = sparse ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(1, Math.floor(min / paraMax)));
-    const paraHigh = sparse ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(paraLow, Math.ceil(max / paraMin)));
+    const allowedSources = sourcesFor(section);
+    const short = sparse && !(isLongReportPeriod(pkg.istek) && allowedSources.length && min > paraMax);
+    const paraLow = short ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(1, Math.floor(min / paraMax)));
+    const paraHigh = short ? 1 : Math.min(MAX_PARAGRAPHS_PER_SECTION, Math.max(paraLow, Math.ceil(max / paraMin)));
     const focusEvidence = uniqueOrdered(allocation[section.havuz], refOrder, itemTypeById);
-    const allowedSources = structure ? reportSectionAllowedSources(structure, section.kimlik, kaynakKimlikleri) : [];
     const isEmptyMandatoryContentSection = section.zorunlu
       && (section.kimlik === 'one_cikan_gelismeler' || section.kimlik === 'faaliyetler' || Boolean(section.yapi?.ozel))
       && focusEvidence.length === 0
@@ -1007,8 +1036,8 @@ export function buildReportSectionPlan(evidencePackage, style, { kapaliBolumler 
       baslik: scopeType === 'kisi' && section.baslikKisi ? section.baslikKisi : section.baslik,
       zorunlu: section.zorunlu,
       sozcuk_araligi: Object.freeze([min, max]),
-      paragraf_araligi: Object.freeze([paraLow, paraHigh]),
-      yonerge: sparse ? `${baseGuidance} ${SPARSE_GUIDANCE}` : baseGuidance,
+      paragraf_araligi: Object.freeze(brief(section) ? [1, 1] : [paraLow, paraHigh]),
+      yonerge: short ? `${baseGuidance} ${SPARSE_GUIDANCE}` : baseGuidance,
       odak_kanitlar: Object.freeze(focusEvidence),
       zorunlu_aciklamalar: Object.freeze(disclosures.filter((entry) => entry.bolum === section.kimlik)
         .map((entry) => Object.freeze({ ...entry, kanitlar: Object.freeze([...new Set(entry.kanitlar)]) }))),

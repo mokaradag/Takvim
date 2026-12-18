@@ -2,8 +2,8 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
-import { composeReportDraft, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
-import { cardConversionLabels, componentConversionOptions, layoutDerivationKey, reportMeasureCatalog } from '../../../domain/ai/report/reportCompositionEditing.js';
+import { reportChangeSuffix, displayPercent, formatReportShare, buildReportComponentPlan, composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
+import { clearedLayoutEntries, componentConversionLabels, componentConversionOptions, layoutDerivationKey, reportMeasureCatalog } from '../../../domain/ai/report/reportCompositionEditing.js';
 import { ReportCompositionError } from '../../../domain/ai/report/reportComposition.js';
 import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
 import { canonicalJson } from '../../../domain/ai/report/reportProvenance.js';
@@ -300,7 +300,9 @@ export async function loadStudioOptions({ signal = null, deps: overrides = null 
         ...headings,
         appendixHeading: headings.serverHeadings.includes(appendix?.baslik) ? appendix.baslik : null,
         sectionOrder: sections.map((section) => section?.kimlik).filter((id) => typeof id === 'string'),
-        hasIndicatorCards: Array.isArray(indicatorCards) && indicatorCards.length > 0
+        hasIndicatorCards: Array.isArray(indicatorCards) && indicatorCards.length > 0,
+        // Son kabul kapısı: kartlar açık görevlerin termin durumunu gösteriyorsa Şekil 1 aynı dağılımı yinelemez.
+        indicatorCardsCoverOpenTasks: reportCardsCoverOpenTasks(indicatorCards)
       };
     }, bounded).catch((error) => {
       if (error === bounded.reason || error instanceof StudioAssetError) return null;
@@ -395,7 +397,9 @@ function evidenceRequest(entry, deps, signal) {
     signal,
     limits: entry.limits,
     ...deps.toolContext,
-    studioTeamSelectors: true
+    studioTeamSelectors: true,
+    // Grafik parçalarını dayandıran ölçüler yalnızca akıllı bileşenler açıkken pakete girer.
+    componentMeasures: entry.bilesenOlculeri === true
   });
 }
 
@@ -527,7 +531,8 @@ const DISCLOSURE_LABELS = Object.freeze({
 
 const MEASURE_LABELS = Object.freeze({
   tamamlanan: 'Dönemde tamamlanan görev', hareket: 'Dönem hareketi', acik: 'Açık görev', geciken: 'Geciken görev',
-  yaklasan_7_gun: '7 gün içinde terminli görev', 'history.undatedDone': 'Bitiş tarihi kayıtlı olmayan tamamlanmış görev'
+  yaklasan_7_gun: '7 gün içinde terminli görev', acik_diger: 'Diğer açık görev (gecikmemiş, 7 günden sonra ya da terminsiz)',
+  'history.undatedDone': 'Bitiş tarihi kayıtlı olmayan tamamlanmış görev'
 });
 const STATUS_LABELS = Object.freeze({ tamamlandi: 'Tamamlandı', devam_ediyor: 'Devam ediyor', baslamadi: 'Başlamadı' });
 const PRIORITY_LABELS = Object.freeze({ critical: 'Kritik', high: 'Yüksek', medium: 'Orta', low: 'Düşük' });
@@ -546,13 +551,13 @@ function derivedSummary(item, evidenceById) {
   if (item.tur === 'karsilastirma') {
     const [current, previous] = (item.girdiler ?? []).map((id) => evidenceById.get(id));
     const percentage = Number.isFinite(value.yuzde_degisim)
-      ? ' (%' + value.yuzde_degisim + ')'
+      ? reportChangeSuffix(value.fark, displayPercent(value.fark, value.onceki), value.onceki)
       : value.yuzde_nedeni === 'sifir_payda' ? ' · önceki değer sıfır, yüzde hesaplanmadı'
         : value.yuzde_nedeni === 'kismi_gorunurluk' ? ' · kapsam kısmi, yüzde hesaplanmadı' : '';
     return [current?.etiket, (current?.zaman ?? 'Bu dönem') + ': ' + (value.mevcut ?? '—'),
       (previous?.zaman ?? 'Önceki dönem') + ': ' + (value.onceki ?? '—')].filter(Boolean).join(' · ') + percentage;
   }
-  if (item.tur === 'gecikme_payi') return `${value.geciken ?? '—'} / ${value.acik ?? '—'} açık görev (%${value.oran_yuzde ?? '—'})`;
+  if (item.tur === 'gecikme_payi') return `${value.geciken ?? '—'} / ${value.acik ?? '—'} açık görev (${formatReportShare({ pay: value.oran_yuzde == null ? null : displayPercent(value.geciken, value.acik), deger: value.geciken, toplam: value.acik })})`;
   if (item.tur === 'tarihsiz_tamamlanma_uyarisi') return `${value.tarihsiz_tamamlanan ?? '—'} görev`;
   if (item.tur === 'kismi_gorunurluk_uyarisi') return `${value.kismi_proje_sayisi ?? '—'} kısmi erişimli proje`;
   if (item.tur === 'kilometre_tasi_ozeti') return `Toplam ${value.toplam ?? '—'}, açık ${value.acik ?? '—'}, geciken ${value.geciken ?? '—'}, dönemde tamamlanan ${value.donemde_tamamlanan ?? '—'}`;
@@ -603,6 +608,8 @@ function evidenceView(pkg, sourcePackage = null) {
     if (item.tur === 'olcu') {
       return {
         kimlik: item.id, tur: 'olcu', etiket: MEASURE_LABELS[item.olcu] ?? item.olcu,
+        // Ölçü adı kapalı kümedir; Stüdyo parça tonunu ve kart görünümünü Word ile aynı tipli alandan seçer.
+        olcu: Object.hasOwn(MEASURE_LABELS, item.olcu) ? item.olcu : null,
         deger: Number.isSafeInteger(item.deger) ? item.deger : null,
         kapsam: [item.sorumlu, item.ekip, item.direktorluk, item.mudurluk, item.birim, ...(item.kapsam ?? [])].filter(Boolean).join(' · '),
         zaman: item.donem ? formatTurkishRange(item.donem.baslangic, item.donem.bitis) : 'Veri anı itibarıyla',
@@ -785,7 +792,7 @@ function studioComposition(entry, style, presentation) {
   const plan = studioPlan(entry);
   try {
     applied = applyStudioDocument({
-      originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan, evidencePackage: entry.evidencePackage, sourcePackage
+      originalDraft: entry.draft, originalDocument: entry.ozgunBelge, savedDocument: entry.belge, document: entry.belge, plan, evidencePackage: entry.evidencePackage, sourcePackage
     }).draft;
   } catch (error) {
     if (error instanceof StudioEditError && error.code === 'STUDIO_EDIT_REQUIRED_SECTION_EMPTY') return null;
@@ -1037,7 +1044,7 @@ function requireLayoutIdentities(entry, document, restoring) {
 function layoutView(entry) {
   const check = conversionEvidenceCheck(entry.evidencePackage);
   const olcuKatalogu = reportMeasureCatalog(entry.evidencePackage);
-  const labels = cardConversionLabels(entry.draft.bolumler.flatMap((section) => section.bilesenler ?? []), entry.evidencePackage);
+  const labels = componentConversionLabels(entry.draft.bolumler.flatMap((section) => section.bilesenler ?? []), entry.evidencePackage);
   return {
     taslakBilesenleri: entry.draft.bolumler.flatMap((section) => (section.bilesenler ?? []).map((component) => ({
       bolum: section.kimlik, bilesen: component, donusumEtiketleri: labels.get(component.kimlik),
@@ -1232,7 +1239,14 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   try {
     const detailLimits = STUDIO_DETAIL_EVIDENCE_LIMITS[studio.istek.ayrinti];
     const limits = { ...REPORT_EVIDENCE_LIMITS, ...detailLimits };
-    const entryBase = { sicil, istekGirdisi: studio.istekGirdisi, istek: studio.istek, veriAniDate: cutoff, limits };
+    const sections = studio.yapi?.bolumler ?? REPORT_CANONICAL_NARRATIVE_SECTIONS.map((kimlik) => ({ kimlik }));
+    const active = sections.filter(({ kimlik }) => !studio.yazim.kapali_bolumler.includes(kimlik));
+    const componentMeasures = Boolean(studio.sunum.bilesenler) && studio.sunum.gorseller !== 'duzyazi_agirlikli'
+      && buildReportComponentPlan({ bolumler: active }, { gorseller: studio.sunum.gorseller, bolumler: studio.sunum.bilesenler.bolumler })
+        .bolumler.some(({ izinli }) => izinli.some(({ tur }) => ['grafik', 'tablo', 'gosterge_karti'].includes(tur)));
+    const entryBase = {
+      sicil, istekGirdisi: studio.istekGirdisi, istek: studio.istek, veriAniDate: cutoff, limits, bilesenOlculeri: componentMeasures
+    };
     stage('kanit', 'basladi');
     const { evidencePackage, serverContext } = await evidenceRequest(entryBase, deps, signal);
     if (studio.yapi && reportIncludesAppendix(evidencePackage, studio.sunum.gorseller, studio.sunum.ekler)) {
@@ -1416,7 +1430,11 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       nextDocument ??= validateStudioDocument(body.belge, entry.draft, reportMovableSections(entry.plan));
       // Zorunlu bölüm boşaltma gibi yapısal ihlaller kayıt anında reddedilir (belge üretiminde değil).
       applyStudioDocument({
-        originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: nextDocument, plan: studioPlan(entry, nextDocument), evidencePackage: entry.evidencePackage,
+        originalDraft: entry.draft, originalDocument: entry.ozgunBelge,
+        clearedEntries: entry.revizyonlar.reduce((cleared, revision, i, history) => i
+          ? clearedLayoutEntries(cleared, history[i - 1].belge, revision.belge, history[i - 1].surum,
+            entry.draft.bolumler.flatMap((section) => section.bilesenler ?? [])) : cleared, []),
+        savedDocument: body.geriYukle !== undefined ? nextDocument : entry.belge, document: nextDocument, plan: studioPlan(entry, nextDocument), evidencePackage: entry.evidencePackage,
         sourcePackage: entry.kaynak?.paket ?? null
       });
     } catch (error) {
@@ -1819,7 +1837,7 @@ function safeFileName(entry) {
 function studioWordInput(entry, assets, approvalTime, logos, composition = null) {
   const plan = studioPlan(entry);
   const { draft, editedSections } = applyStudioDocument({
-    originalDraft: entry.draft, originalDocument: entry.ozgunBelge, document: entry.belge, plan, evidencePackage: entry.evidencePackage,
+    originalDraft: entry.draft, originalDocument: entry.ozgunBelge, savedDocument: entry.belge, document: entry.belge, plan, evidencePackage: entry.evidencePackage,
     sourcePackage: entry.kaynak?.paket ?? null
   });
   return {

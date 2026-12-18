@@ -1,4 +1,4 @@
-import { assembleSectionComponents } from './reportComponentComposition.js';
+import { assembleSectionComponents, reportServerShownValues } from './reportComponentComposition.js';
 import { bindReportDraft } from './reportProvenance.js';
 import { REPORT_NARRATIVE_LIMITS } from './reportRequest.js';
 import { foldReportClaimText, reportClaimQuoteBoundaries } from './reportRichText.js';
@@ -384,7 +384,7 @@ export function reportClaimIssueText(issue) {
  *   Bölüm planı, aynı kanıt paketi, isteğe bağlı ek kaynak paketi ve işaretleme dizisi.
  * @returns {{ sozlesme: string, bolumler: object[], iddialar: object[], uyarilar: object[] }} Doğrulanmış taslak.
  */
-export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage = null, flaggedClaims = null, componentIssues = null }) {
+export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage = null, flaggedClaims = null, componentIssues = null, serverCards = undefined }) {
   const collectClaimIssues = Array.isArray(flaggedClaims);
   const pendingComponents = [];
   if (typeof rawText !== 'string' || !rawText.trim()) throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.EMPTY);
@@ -431,6 +431,11 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
 
   const planned = new Map(plan.bolumler.map((section, index) => [section.kimlik, { section, index }]));
   const componentPlan = isPlainObject(plan.bilesenler) ? new Map(plan.bilesenler.bolumler.map((entry) => [entry.bolum, entry.izinli])) : null;
+  // Son kabul kapısı: sunucu kartlarının değerleri ve önceki bölümlerde kabul edilen kart ve grafik değerleri raporda
+  // bir kez gösterilir; aynı değerleri yineleyen kart ya da grafik önerisi yalnızca kendi yerinde düşer.
+  const shownValues = componentPlan
+    ? (plan.bilesenler.gorseller === 'duzyazi_agirlikli' ? new Set() : reportServerShownValues(evidencePackage, serverCards))
+    : null;
   if (!Array.isArray(parsed.bolumler) || parsed.bolumler.length === 0 || parsed.bolumler.length > REPORT_DRAFT_LIMITS.maxSections) {
     throw new ReportDraftError(REPORT_DRAFT_ERROR_CODES.SECTION, '$.bolumler');
   }
@@ -479,18 +484,8 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
         });
       }
     }
-    // Bileşen önerileri taslağı düşürmez: geçersiz öneri yalnızca kendi yerinde ayıklanır ve sorun kaydı olur.
-    let components = null;
-    if (componentPlan) {
-      const assembled = assembleSectionComponents(section.bilesenler, {
-        bolum: { kimlik: section.kimlik, rol: planSection.rol, kaynak_izni: Array.isArray(planSection.ek_kaynaklar) ? planSection.ek_kaynaklar : null },
-        izinli: componentPlan.get(section.kimlik) ?? [], evidencePackage, knownRefs: known, chunkSources: chunkSource
-      });
-      components = Object.freeze(assembled.bilesenler);
-      pendingComponents.push(...assembled.sorunlar);
-    }
-    sections.push({ planIndex, value: Object.freeze({
-      kimlik: section.kimlik, baslik: planSection.baslik, paragraflar: Object.freeze(paragraphs), one_cikan_tespit: highlight, ...(components ? { bilesenler: components } : {})
+    sections.push({ planIndex, proposals: section.bilesenler, value: Object.freeze({
+      kimlik: section.kimlik, baslik: planSection.baslik, paragraflar: Object.freeze(paragraphs), one_cikan_tespit: highlight
     }) });
   });
   for (const section of plan.bolumler) {
@@ -500,8 +495,17 @@ export function parseReportDraft(rawText, { plan, evidencePackage, sourcePackage
   if (sections.some((entry, index) => index > 0 && entry.planIndex < sections[index - 1].planIndex)) {
     warnings.push({ kod: 'bolum_sirasi_duzeltildi', yol: '$.bolumler' });
   }
-  // Bölümler kanonik plan sırasına dizilir; düzyazı değişmez.
-  const ordered = sections.sort((a, b) => a.planIndex - b.planIndex).map((entry) => entry.value);
+  // İlk gösterimi plan sırası belirler. Geçersiz bileşen yalnızca kendi yerinde sorun kaydı olur.
+  const ordered = sections.sort((a, b) => a.planIndex - b.planIndex).map(({ planIndex, proposals, value }) => {
+    if (!componentPlan) return value;
+    const planSection = plan.bolumler[planIndex];
+    const assembled = assembleSectionComponents(proposals, {
+      bolum: { kimlik: value.kimlik, rol: planSection.rol, kaynak_izni: Array.isArray(planSection.ek_kaynaklar) ? planSection.ek_kaynaklar : null },
+      izinli: componentPlan.get(value.kimlik) ?? [], evidencePackage, knownRefs: known, chunkSources: chunkSource, gosterilen: shownValues
+    });
+    pendingComponents.push(...assembled.sorunlar);
+    return Object.freeze({ ...value, bilesenler: Object.freeze(assembled.bilesenler) });
+  });
 
   // Kapanış istemiyle uyumlu olarak iddia eki zorunludur ve boş bırakılamaz.
   if (!Array.isArray(parsed.iddialar) || parsed.iddialar.length === 0 || parsed.iddialar.length > REPORT_DRAFT_LIMITS.maxClaims) {

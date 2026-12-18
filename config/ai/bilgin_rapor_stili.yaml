@@ -9,7 +9,7 @@
 # Renkler başında # olmadan altı haneli onaltılık değerdir ve TIRNAK içinde yazılır (003087 sayı değildir).
 
 sema: bilgin-rapor-stili
-surum: "1.2.0"
+surum: "1.3.0"
 durum: yonetici_studyosu      # 4I-D: Yönetici Rapor Stüdyosu bu stil ve şablonla çalışır (4I-E belge zenginleştirme PLANLANDI)
 tarih: "2026-12-01"
 
@@ -31,7 +31,7 @@ sablon:
     BilginSablonKimligi: bilgin-kurumsal-rapor
     BilginSablonSurumu: "1.2.0"
     BilginStilSemasi: bilgin-rapor-stili
-    BilginStilSurumu: "1.2.0"
+    BilginStilSurumu: "1.3.0"
   cekirdek:
     baslik: "Bilgin Kurumsal Yönetici Raporu Şablonu"
     olusturan: "Bilgin Rapor Sistemi"
@@ -306,7 +306,9 @@ logo:
 anlati:
   dil: tr-TR
   yazar: model
-  ton: "Yetkin bir yönetici analistinin dili: açık, ölçülü, somut, yargıda bulunurken kanıta dayalı."
+  # 1.3.0 (son kabul kapısı): resmî rapor kipi tonun parçasıdır; ilk yazım, bölüm düzeltmesi ve dönüşüm istemlerinin
+  # üçü de bu alanı "Dilin:" satırında taşır. Kip yalnızca isteme yazılır; ürün düzyazıyı sözcük kalıbıyla sınıflandırmaz.
+  ton: "Yetkin bir yönetici analistinin dili: açık, ölçülü, somut, yargıda bulunurken kanıta dayalı. Cümleler resmî rapor kipiyle kurulur: süren iş ve durum için -mektedir/-maktadır (devam etmektedir, sürmektedir, beklenmektedir), tamamlanan iş için -miştir/-mıştır (tamamlanmıştır, teslim edilmiştir), gereklilik için -melidir/-malıdır (netleştirilmelidir). 'Devam ediyor', 'tamamlandı', 'gerekiyor', 'netleştirilmeli' gibi konuşma dili kipleri kullanılmaz."
   paragraf: { cumle_araligi: [3, 7], ortak_sozcuk_araligi: [60, 180] }
   zorunlu_nitelikler:
     - "Dönemde yapılan işi, ulaşılan sonucu, önemli gelişmeleri, engelleri ve belirsizlikleri anlatır."
@@ -329,11 +331,18 @@ anlati:
   # 4I-B yazar bölüm planı (sunucu kararı): model düzyazısının toplam sözcük aralığı (tablo, şekil, kart ve
   # kaynak notu hariç) ve bu aralığın plana giren bölümlere ağırlıkla dağıtılması. Sayfa aralığı (sayfa.uzunluk)
   # belge katmanının kapısıdır; bu bütçe yalnızca anlatının ölçüsüdür.
+  # 1.3.0 (son kabul kapısı): haftalık bantlar yükseltildi; aylık rapor ve en az 15 günlük özel dönem kendi bütçesini
+  # kullanır. Uzun dönem Kapsamlı üst sınırı tek çağrılı yazımın 64.000 çıktı belirteci (düşünme dahil) zarfıyla
+  # sınırlıdır; gerekçe docs/BILGIN-4I-YONETICI-RAPORU-MIMARISI.md içindedir.
   bolum_plani:
     sozcuk_butcesi:
-      kisa: [350, 650]
-      standart: [800, 1300]
-      kapsamli: [1300, 2200]
+      kisa: [400, 700]
+      standart: [900, 1400]
+      kapsamli: [1400, 2200]
+    uzun_donem_sozcuk_butcesi:
+      kisa: [700, 1100]
+      standart: [1500, 2500]
+      kapsamli: [2500, 3200]
     agirliklar:
       yonetici_degerlendirmesi: 4
       one_cikan_gelismeler: 3

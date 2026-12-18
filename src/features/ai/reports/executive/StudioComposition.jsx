@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { Icons } from '../../../../components/icons';
 import {
   buildMeasureComponentData,
+  clearedLayoutEntries,
   componentConversionOptions,
   defaultLayoutEntries,
   effectiveLayout,
@@ -14,23 +15,26 @@ import {
   REPORT_LAYOUT_DEFAULT_TITLE,
   nextLayoutId,
   REPORT_LAYOUT_CHART_LABELS,
+  REPORT_LAYOUT_CONVERSION_TARGETS,
   REPORT_LAYOUT_DATA_TYPES,
   ReportLayoutError,
   stepLayoutEntry
 } from '../../../../domain/ai/report/reportCompositionEditing.js';
 import {
-  formatReportMeasure,
+  formatReportMeasure, reportShareParts,
+  REPORT_CHART_SIZE_LABELS,
   REPORT_COMPONENT_TYPE_LABELS,
   REPORT_COMPONENT_LIMITS,
   ReportComponentError,
   validateReportComponent,
   REPORT_HIGHLIGHT_LABELS,
+  reportChartEvidenceLabels, reportChartLayout,
   reportCompositionCaptions,
   reportSourceLabel
 } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { layoutHeadingsValid, richTextNarrativeKey, parseRichTextLayoutId, RICH_TEXT_LAYOUT_LIMITS, RichTextError, validateRichTextDocument, validComponentText } from '../../../../domain/ai/report/reportRichText.js';
 import { COMPONENT_DRAG_TYPE, livePlacement, pendingNoteCount } from './richTextEditor.js';
-import { ReportComponent } from './StudioComponents.jsx';
+import { MeasureLookup, ReportComponent } from './StudioComponents.jsx';
 
 /**
  * Bilgin 4I-E4A — Stüdyoda etkileşimli kompozisyon. Bileşenler anlatının içinde, paragraf sınırlarında çizilir; yönetici
@@ -52,7 +56,7 @@ function payloadRefs(type, data) {
   const cell = (value) => { if (value?.tur === 'deger') add(value.kanitlar); };
   if (type === 'tablo') for (const row of data.satirlar) { row.hucreler.forEach(cell); add(row.kanitlar); }
   else if (type === 'grafik') for (const series of data.seriler) series.noktalar.forEach((point) => cell(point.olcu));
-  else if (type === 'gosterge_karti') data.kartlar.forEach((card) => cell(card.olcu));
+  else if (type === 'gosterge_karti') data.kartlar.forEach((card) => { cell(card.olcu); cell(card.onceki); });
   else if (type === 'madde_listesi' || type === 'numarali_liste') data.ogeler.forEach((item) => add(item.kanitlar));
   else if (type === 'vurgu_kutusu') add(data.kanitlar);
   return refs;
@@ -60,7 +64,7 @@ function payloadRefs(type, data) {
 
 function sameEntry(left, right) {
   return left.kimlik === right.kimlik && left.konum === right.konum && JSON.stringify(left.kaynak) === JSON.stringify(right.kaynak)
-    && (left.baslik ?? null) === (right.baslik ?? null) && (left.cizim ?? null) === (right.cizim ?? null);
+    && (left.baslik ?? null) === (right.baslik ?? null) && (left.cizim ?? null) === (right.cizim ?? null) && (left.boyut ?? null) === (right.boyut ?? null);
 }
 
 /** Düzen işlemleri ve önizleme durumu. `enabled` yalnızca bileşenli taslakta doğrudur. */
@@ -77,6 +81,15 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
   }, [layoutData]);
   const measures = useMemo(() => new Map((layoutData?.olcuKatalogu ?? []).map((entry) => [entry.kimlik, entry])), [layoutData]);
   const permissions = useMemo(() => new Map((layoutData?.izinler ?? []).map((entry) => [entry.bolum, new Map(entry.izinli.map((choice) => [choice.tur, choice.en_cok]))])), [layoutData]);
+  // Geri alma sırasında önceki otomatik kaydın yerleşimleri sunucuyla aynı kurala tabidir.
+  const saved = useRef({});
+  if (saved.current.id !== draft.kimlik) saved.current = { id: draft.kimlik, version: draft.surum, origins: new Map(), document: draft.belge };
+  if (saved.current.version !== draft.surum) {
+    const prior = saved.current;
+    const previous = clearedLayoutEntries(prior.previous ?? [], prior.document, draft.belge, prior.version, [...draftComponents.values()])
+      .filter(({ version }) => draft.revizyonlar?.some((revision) => revision.surum === version));
+    saved.current = { id: draft.kimlik, version: draft.surum, origins: new Map(), document: draft.belge, previous };
+  }
   const given = useRef(null);
   if (given.current?.draft !== draft.kimlik) given.current = { draft: draft.kimlik, ids: new Set() };
   for (const id of layoutData?.kimlikler ?? []) given.current.ids.add(id);
@@ -109,7 +122,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     for (const section of doc.bolumler) {
       for (const entry of layoutOf(section)) {
         try {
-          const candidate = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels });
+          const candidate = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, clearedEntries: saved.current.previous, savedDocument: draft.belge, document: doc });
           out.set(entry.kimlik, { entry, section: section.kimlik, component: { ...candidate, kaynaklar: payloadRefs(candidate.tur, candidate.veri) } });
         } catch (error) {
           if (!(error instanceof ReportLayoutError)) throw error;
@@ -118,7 +131,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
       }
     }
     return out;
-  }, [doc.bolumler, draftComponents, enabled, layoutOf, measures, conversionLabels]);
+  }, [doc, draftComponents, enabled, layoutOf, measures, conversionLabels, draft.belge]);
 
   // Tablo ve şekil numaraları önizleme sırasından (Word ile aynı kural: bölüm sırası, serbest bileşenler, sabit bloklar).
   const captionsFor = useCallback((sections) => {
@@ -158,7 +171,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
       const meta = draft.yapi?.bolumler.find((section) => section.kimlik === sectionId);
       const bolum = { kimlik: sectionId, rol: meta?.rol, kaynak_izni: meta?.kaynaklar };
       for (const entry of entries) {
-        const component = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels });
+        const component = materializeLayoutEntry(entry, { draftComponents, measures, conversionLabels, clearedEntries: saved.current.previous, savedDocument: draft.belge, document: candidate });
         validateReportComponent(component, { bolum, koken: component.sahip, chunkSources, deriveRefs: true, generated: true });
       }
     } catch (error) {
@@ -172,7 +185,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     emitDocument(candidate);
     if (message) announce?.(typeof message === 'function' ? message(captionsFor(candidate.bolumler)) : message);
     return true;
-  }, [announce, captionsFor, onNotice, bySection, chunkSources, docRef, draft.yapi, draftComponents, emitDocument, measures, readOnly, validateLocal, conversionLabels]);
+  }, [announce, captionsFor, onNotice, bySection, chunkSources, docRef, draft.yapi, draftComponents, emitDocument, measures, readOnly, validateLocal, conversionLabels, draft.belge]);
 
   const allocate = useCallback((sectionId, type) => {
     try {
@@ -253,6 +266,8 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     return accepted;
   }, [onNotice, commit, describe, layoutOf, readOnly, sectionOf, onPlacement]);
 
+  // Aynı düzenleme içinde geri dönen grafiğin özgün kimliğini koru.
+  const chartOrigins = saved.current.origins;
   const moveToSection = useCallback((kimlik, targetId, konum = null, cursor = null) => {
     const source = sectionOf(kimlik);
     const target = docRef.current.bolumler.find((section) => section.kimlik === targetId);
@@ -262,7 +277,10 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     const problem = capacityProblem(targetId, type);
     if (problem) { onNotice?.(problem); return null; }
     // Bölümler arası taşıma yeni kimlik alır; kaynak (taslak bileşeni ya da ölçüler) aynı kalır.
-    const id = allocate(targetId, type);
+    const origin = chartOrigins.get(kimlik);
+    const returning = origin && parseRichTextLayoutId(origin).bolum === targetId
+      && !layoutOf(target).some((item) => item.kimlik === origin);
+    const id = returning ? origin : allocate(targetId, type);
     if (!id) return null;
     const moved = insertLayoutEntry(layoutOf(target), { ...entry, kimlik: id }, target.bloklar, konum, cursor);
     if (!moved) { onNotice?.(INVALID_PLACEMENT); return null; }
@@ -270,11 +288,12 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     const remaining = layoutOf(source).filter((item) => item.kimlik !== kimlik);
     if (!commit(targetId, moved, `${TYPE_LABEL(type)} “${title}” bölümüne taşındı.`,
       { kimlik: source.kimlik, bilesenler: remaining })) return null;
+    if (type === 'grafik' && !returning) chartOrigins.set(id, origin ?? kimlik);
     setSelected(id);
     onPlacement?.(targetId, moved, { insert: id, cursor });
     onMove?.(targetId);
     return id;
-  }, [allocate, onNotice, capacityProblem, commit, docRef, layoutOf, readOnly, sectionOf, draft.bolumler, onMove, onPlacement]);
+  }, [chartOrigins, allocate, onNotice, capacityProblem, commit, docRef, layoutOf, readOnly, sectionOf, draft.bolumler, onMove, onPlacement]);
 
   const place = useCallback((kimlik, sectionId, konum, cursor) => {
     const source = sectionOf(kimlik);
@@ -312,9 +331,9 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     if (entry.kaynak.tur === 'taslak') return conversions.get(entry.kaynak.bilesen) ?? componentConversionOptions(draftComponents.get(entry.kaynak.bilesen));
     if (entry.kaynak.tur !== 'olcu') return NO_LIST;
     const values = entry.kaynak.olculer.map((ref) => measures.get(ref)).filter(Boolean);
-    return [['tablo', null], ['grafik', 'cubuk'], ['grafik', 'yatay_cubuk'], ['gosterge_karti', null]].map(([tur, cizim]) => {
+    return REPORT_LAYOUT_CONVERSION_TARGETS.map(([tur, cizim]) => {
       try {
-        buildMeasureComponentData(tur, values, { cizim });
+        buildMeasureComponentData(tur, values, { cizim, measures });
         return { tur, cizim, uygun: true, neden: null };
       } catch (error) {
         if (!(error instanceof ReportLayoutError)) throw error;
@@ -341,9 +360,10 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
     if (problem) { onNotice?.(problem); return null; }
     const id = allocate(section.kimlik, tur);
     if (!id) return null;
-    const layout = layoutOf(section).map((item) => (item.kimlik === kimlik ? {
+    // Boyut tercihi yalnızca grafikte anlamlıdır; tablo ya da karta dönüşürken düşer.
+    const layout = layoutOf(section).map(({ boyut, ...item }) => (item.kimlik === kimlik ? {
       ...item, kimlik: id, cizim: tur === 'grafik' ? cizim : null, baslik: tur === 'gosterge_karti' ? null : item.baslik
-    } : item));
+    } : { ...item, ...(boyut ? { boyut } : {}) }));
     if (!commit(section.kimlik, layout, `${TYPE_LABEL(current)} ${TYPE_LABEL(tur).toLocaleLowerCase('tr-TR')} olarak gösteriliyor; değerler değişmedi.`)) return null;
     onPlacement?.(section.kimlik, layout, { from: kimlik, to: id });
     setSelected(id);
@@ -411,7 +431,7 @@ export function LayoutCard({ preview, editing, captions, partialRefs, period, sc
   }, [editable]);
   const label = editing.describe(entry.kimlik);
   const origin = entry.kaynak.tur === 'yonetici' ? 'Yönetici notu' : entry.kaynak.tur === 'olcu' ? 'Yönetici · yetkili ölçülerden'
-    : entry.kaynak.bilesen !== entry.kimlik || entry.baslik || entry.cizim ? 'Bilgin önerisi · yönetici düzenledi' : 'Bilgin önerisi';
+    : entry.kaynak.bilesen !== entry.kimlik || entry.baslik || entry.cizim || entry.boyut ? 'Bilgin önerisi · yönetici düzenledi' : 'Bilgin önerisi';
   const move = (event, delta) => {
     const target = event.currentTarget;
     if (editing.move(entry.kimlik, delta)) requestAnimationFrame(() => target.focus());
@@ -469,21 +489,68 @@ function ConversionButtons({ editing, entry }) {
   const options = editing.conversionOptions(entry);
   if (!REPORT_LAYOUT_DATA_TYPES.includes(current)) return <p className="ers-hint">Metin bileşenleri dönüştürülmez; taşınabilir ya da kaldırılabilir.</p>;
   const currentDrawing = editing.previews.get(entry.kimlik)?.component?.veri?.cizim ?? null;
-  return <ul className="ers-cp-options" aria-label="Gösterim biçimi">
-    {options.map((option) => {
-      const active = option.tur === current && (option.tur !== 'grafik' || option.cizim === currentDrawing);
-      const label = option.tur === 'grafik' ? REPORT_LAYOUT_CHART_LABELS[option.cizim] : TYPE_LABEL(option.tur);
-      const capacity = option.tur !== current ? editing.capacityProblem(editing.previews.get(entry.kimlik).section, option.tur, entry.kimlik) : null;
-      const titleLoss = option.tur === 'gosterge_karti' && entry.baslik ? 'Kartta özel başlık korunamaz. Önce başlığı sıfırlayın.' : null;
-      const reason = active ? null : (option.neden ?? capacity ?? titleLoss);
-      return <li key={`${option.tur}:${option.cizim}`}>
-        <button type="button" className={`ers-cp-option${active ? ' is-active' : ''}`} aria-pressed={active} aria-disabled={active || undefined} disabled={Boolean(reason) || editing.readOnly}
-          aria-describedby={reason ? `ers-cp-neden-${option.tur}-${option.cizim}` : undefined}
-          onClick={() => !active && editing.convert(entry.kimlik, option.tur, option.cizim)}>{label}</button>
-        {reason && <small id={`ers-cp-neden-${option.tur}-${option.cizim}`}>{reason}</small>}
-      </li>;
+  const described = options.map((option) => {
+    const active = option.tur === current && (option.tur !== 'grafik' || option.cizim === currentDrawing);
+    const label = option.tur === 'grafik' ? REPORT_LAYOUT_CHART_LABELS[option.cizim] : TYPE_LABEL(option.tur);
+    const capacity = option.tur !== current ? editing.capacityProblem(editing.previews.get(entry.kimlik).section, option.tur, entry.kimlik) : null;
+    const titleLoss = option.tur === 'gosterge_karti' && entry.baslik ? 'Kartta özel başlık korunamaz. Önce başlığı sıfırlayın.' : null;
+    return { ...option, active, label, reason: active ? null : (option.neden ?? capacity ?? titleLoss) };
+  });
+  // Uygun olmayan biçimler aynı gerekçeyle bir kez açıklanır; düğmeler etkisiz kalır ve gerekçeye bağlanır.
+  const reasons = [];
+  for (const option of described.filter((item) => item.reason)) {
+    const group = reasons.find((item) => item.reason === option.reason);
+    if (group) group.options.push(option);
+    else reasons.push({ reason: option.reason, options: [option] });
+  }
+  const button = (option, describedBy) => <button type="button" className={`ers-cp-option${option.active ? ' is-active' : ''}`} aria-pressed={option.active}
+    aria-disabled={option.active || undefined} disabled={Boolean(option.reason) || editing.readOnly} aria-describedby={describedBy}
+    onClick={() => !option.active && editing.convert(entry.kimlik, option.tur, option.cizim)}>{option.label}</button>;
+  return <>
+    <ul className="ers-cp-options" aria-label="Gösterim biçimi">
+      {described.filter((option) => !option.reason).map((option) => <li key={`${option.tur}:${option.cizim}`}>{button(option)}</li>)}
+    </ul>
+    {reasons.length > 0 && <div className="ers-cp-unavailable">
+      <p>Bu veriyle uygun olmayan biçimler</p>
+      <ul>{reasons.map((group, index) => {
+        const id = `ers-cp-neden-${entry.kimlik.replace(/[^a-z0-9]/giu, '-')}-${index}`;
+        return <li key={id}>
+          <span className="ers-cp-unavailable-options">{group.options.map((option) => <React.Fragment key={`${option.tur}:${option.cizim}`}>{button(option, id)}</React.Fragment>)}</span>
+          <small id={id}>{group.reason}</small>
+        </li>;
+      })}</ul>
+    </div>}
+  </>;
+}
+
+const CHART_SIZES = ['otomatik', 'kompakt', 'standart', 'tam'];
+
+/** Grafik boyutu: değerleri ve kanıtı değiştirmez, model çağrısı yapmaz; tercih düzen girdisinde saklanır. */
+function SizeOptions({ editing, entry, chart }) {
+  const current = entry.boyut ?? 'otomatik';
+  const { nameOf } = React.useContext(MeasureLookup);
+  const automatic = chart ? reportChartLayout(reportChartEvidenceLabels({ ...chart, boyut: undefined }, nameOf)).boyut : null;
+  return <div className="ers-cp-sizes" role="radiogroup" aria-label="Grafik boyutu">
+    {CHART_SIZES.map((size) => {
+      const active = size === current;
+      const label = REPORT_CHART_SIZE_LABELS[size];
+      return <button key={size} type="button" role="radio" aria-checked={active} className={`ers-cp-size${active ? ' is-active' : ''}`}
+        disabled={editing.readOnly} tabIndex={active ? 0 : -1}
+        onKeyDown={(event) => {
+          const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
+          if (!step) return;
+          event.preventDefault();
+          const index = (CHART_SIZES.indexOf(current) + step + CHART_SIZES.length) % CHART_SIZES.length;
+          const next = CHART_SIZES[index];
+          if (editing.update(entry.kimlik, { boyut: next === 'otomatik' ? null : next }, `Grafik boyutu: ${REPORT_CHART_SIZE_LABELS[next]}; değerler değişmedi.`)) {
+            event.currentTarget.parentElement?.querySelectorAll('[role="radio"]')[index]?.focus();
+          }
+        }}
+        onClick={() => !active && editing.update(entry.kimlik, { boyut: size === 'otomatik' ? null : size }, `Grafik boyutu: ${label}; değerler değişmedi.`)}>
+        {label}{size === 'otomatik' && automatic ? <small> ({REPORT_CHART_SIZE_LABELS[automatic].toLocaleLowerCase('tr-TR')})</small> : null}
+      </button>;
     })}
-  </ul>;
+  </div>;
 }
 
 const textLength = (value) => Array.from(value.normalize('NFC').trim()).length;
@@ -537,6 +604,7 @@ function CalloutFields({ editing, entry }) {
 }
 
 function MeasurePicker({ editing, adding, onDone }) {
+  const { valueOf } = React.useContext(MeasureLookup);
   const { sectionId, konum, narrative, cursor, tur: type } = adding;
   const [picked, setPicked] = useState([]);
   const [title, setTitle] = useState('');
@@ -562,7 +630,7 @@ function MeasurePicker({ editing, adding, onDone }) {
           <input type="checkbox" autoFocus={!adding.drawer && type === 'gosterge_karti' && measure === editing.measures.find((item) => item.olcu.tur === 'deger')} disabled={missing || (picked.length >= limit && !picked.includes(measure.kimlik))} checked={picked.includes(measure.kimlik)}
             onChange={(event) => setPicked((list) => (event.target.checked ? [...list, measure.kimlik] : list.filter((ref) => ref !== measure.kimlik)))} />
           <span>{measure.etiket}
-            {measure.olcu.kapsam?.tur === 'proje' && !measure.etiket.endsWith(measure.olcu.kapsam.kimlik) && <> · {measure.olcu.kapsam.kimlik}</>}{measure.kismi ? ' · Kısmi (yalnızca görünür görevler)' : ''}</span><strong>{formatReportMeasure(measure.olcu)}</strong>
+            {measure.olcu.kapsam?.tur === 'proje' && !measure.etiket.endsWith(measure.olcu.kapsam.kimlik) && <> · {measure.olcu.kapsam.kimlik}</>}{measure.kismi ? ' · Kısmi (yalnızca görünür görevler)' : ''}</span><strong>{formatReportMeasure(measure.olcu, reportShareParts(measure.olcu, valueOf))}</strong>
         </label>;
       })}
     </fieldset>
@@ -650,6 +718,10 @@ export function ComponentPanel({ editing, sections, adding, onAddingDone, eviden
     {['tablo', 'grafik'].includes(type) && component && <TitleField key={entry.kimlik} editing={editing} entry={entry} />}
     {entry.kaynak.tur === 'yonetici' && <CalloutFields key={entry.kimlik} editing={editing} entry={entry} />}
     <section className="ers-cp-group" aria-label="Gösterim biçimi"><h4>Gösterim</h4><ConversionButtons editing={editing} entry={entry} /></section>
+    {type === 'grafik' && component && <section className="ers-cp-group" aria-label="Grafik boyutu"><h4>Boyut</h4>
+      <SizeOptions editing={editing} entry={entry} chart={component.veri} />
+      <small className="ers-hint">Boyut Stüdyo ve Word belgesinde aynı uygulanır; değerler, kanıt ve sıralama değişmez.</small>
+    </section>}
     <section className="ers-cp-group" aria-label="Konum"><h4>Konum</h4>
       <div className="ers-cp-row">
         <button type="button" className="btn" disabled={editing.readOnly} onClick={() => editing.move(entry.kimlik, -1)}><Icons.ArrowUp size={13} aria-hidden="true" /> Yukarı</button>

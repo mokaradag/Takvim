@@ -351,12 +351,25 @@ test('haftalık kıyas ölçüleri: kanıt paketindeki toplu ölçüler cetvelde
     assert.equal(measure('geciken'), totals.geciken);
     assert.equal(measure('yaklasan_7_gun'), totals.yaklasan_7_gun);
     assert.equal(measure('history.undatedDone'), 0);
+    const summary = entry.evidencePackage.kanitlar.find((item) => item.tur === 'hareket').donem_ozeti;
+    assert.deepEqual([measure('hareket'), summary.toplam_hareket, summary.etkilenen_gorev], [29, 29, 27]);
+    assert.equal(summary.silinen_gorev, 1);
     for (const stream of L.is_akislari) assert.equal(measure('tamamlanan', [stream.proje_kodu]), totals.is_akisi_donemde_tamamlanan[stream.kod], stream.proje_kodu);
     const delay = entry.evidencePackage.turetilmis.find((item) => item.tur === 'gecikme_payi');
     assert.deepEqual({ geciken: delay.deger.geciken, acik: delay.deger.acik }, { geciken: totals.geciken, acik: totals.acik });
     const taskEvidence = view.kanitlar.filter((item) => item.tur === 'gorev');
     assert.equal(taskEvidence.filter((item) => item.isaretler.includes('Kilometre taşı')).length, totals.kilometre_tasi);
     assert.equal(taskEvidence.filter((item) => item.isaretler.includes('Dönemde tamamlandı')).length, totals.donemde_tamamlanan);
+  });
+});
+
+test('haftalık ekipte hareket sayısı ile hareket gören görev sayısı ayrıdır', async () => {
+  await withStudioStack({ sicil: WEEKLY_TEAM_LEADER, seed: weeklyTeamReportSeed({ negatifler: false }), gateway: studioGateway(), now: WEEKLY_TEAM_NOW }, async ({ deps }) => {
+    const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: weeklyTeamReportConfig({ haricBelgeler: [] }) } });
+    const items = entryOf(view, deps).evidencePackage.kanitlar;
+    const summary = items.find((item) => item.tur === 'hareket').donem_ozeti;
+    assert.equal(items.find((item) => item.olcu === 'hareket').deger, 28);
+    assert.deepEqual([summary.toplam_hareket, summary.etkilenen_gorev], [28, 26]);
   });
 });
 
@@ -849,6 +862,19 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
     }
   });
 
+  await t.test('aylık koşu senaryo yazılmadan oynatılır ve açık haftalık seçim reddedilir', () => {
+    const recordDir = path.join(dir, 'aylik-oynatma');
+    const run = (args) => spawnSync(process.execPath, args, { encoding: 'utf8', env, timeout: 60_000 });
+    const first = run(['--require', preload, KIYAS_BETIGI, 'kosu', '--kayit', recordDir, '--senaryo', 'aylik']);
+    assert.equal(first.status, 0, first.stderr);
+    const args = [KIYAS_BETIGI, 'oynat', '--kayit', recordDir];
+    const replay = run(args);
+    assert.equal(replay.status, 0, replay.stderr);
+    assert.equal(read(recordDir, 'oynat-olcumu.json').senaryo, 'aylik');
+    assert.equal(run([...args, '--senaryo', 'haftalik']).status, 1);
+    assert.equal(read(recordDir, 'oynat-olcumu.json').neden.kod, 'KIYAS_SENARYO_UYUSMAZ');
+  });
+
   await t.test('bileşen kipi otomatik oynatılır, bileşen sorunu iddia sayısına katılmaz ve onayı engeller', () => {
     const recordDir = path.join(dir, 'bilesen-sorunu');
     const args = [KIYAS_BETIGI, 'kosu', '--kayit', recordDir, '--bilesenler', 'acik'];
@@ -913,6 +939,21 @@ test('haftalık kıyas betiği kayıt ayırma, bütçe ve oynatma sonuçlarını
     assert.equal(again.status, 1);
     assert.match(again.stdout + again.stderr, /yinelenmez|yer ayrılmış/u, 'canlı dönüşüm koşusu aynı kayıtta yinelenmez');
     assert.equal(fs.readFileSync(path.join(recordDir, 'kopru-cagrilari.txt'), 'utf8'), 'çağrı\nçağrı\nçağrı\n');
+  });
+
+  await t.test('önceki haftalık veya aylık Word çıktısı diğer senaryonun koşusunu da engeller', () => {
+    for (const [existing, scenario] of [['haftalik', 'aylik'], ['aylik', 'haftalik']]) {
+      const recordDir = path.join(dir, 'arsiv-' + existing);
+      fs.mkdirSync(recordDir);
+      const file = path.join(recordDir, existing + '-ekip-raporu-kosu.docx');
+      fs.writeFileSync(file, 'Önceki rapor');
+      const run = spawnSync(process.execPath, ['--require', preload, KIYAS_BETIGI, 'kosu', '--kayit', recordDir, '--senaryo', scenario],
+        { encoding: 'utf8', env, timeout: 60_000 });
+      assert.equal(run.status, 1);
+      assert.match(run.stderr + run.stdout, /yinelenmez/u);
+      assert.equal(fs.readFileSync(file, 'utf8'), 'Önceki rapor');
+      assert.equal(fs.existsSync(path.join(recordDir, 'kopru-cagrilari.txt')), false);
+    }
   });
 
   await t.test('ham dönüşüm yanıtı tek başına da yeni koşuyu engeller', () => {
@@ -1620,8 +1661,11 @@ test('haftalık kıyas sunum kartı: Yapılandır ekranının bileşen durumlar�
       if (state === 'dahil') assert.ok(blocks.has(id), `${id} her raporda`);
     }
     // Bu veri setinde veriye bağlı bileşenlerin koşulu sağlanır: dört projede tamamlama, açık görevlerde termin dağılımı.
-    for (const id of ['gosterge_kartlari', 'sekil_1', 'tablo_1', 'ek_a']) assert.equal(states[id], 'kosullu');
-    for (const id of ['gosterge_kartlari', 'sekil_1', 'tablo_1', 'ek_a', 'kaynak_notu']) assert.ok(blocks.has(id), `${id} kompozisyonda`);
+    // Kanonik kartlar açık, geciken ve yaklaşan görevleri gösterdiğinden Şekil 1 aynı dağılımı yinelemez (yok).
+    for (const id of ['gosterge_kartlari', 'tablo_1', 'ek_a']) assert.equal(states[id], 'kosullu');
+    assert.equal(states.sekil_1, 'yok');
+    assert.equal(view.sunum.sekil1, null);
+    for (const id of ['gosterge_kartlari', 'tablo_1', 'ek_a', 'kaynak_notu']) assert.ok(blocks.has(id), `${id} kompozisyonda`);
   });
 });
 

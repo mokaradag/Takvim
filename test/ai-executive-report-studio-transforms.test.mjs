@@ -348,10 +348,21 @@ test('dönüşüm: önceki düzeltme eylemlerinin model iletileri dönüşüm ek
     const sectionId = view.belge.bolumler[0].kimlik;
     await svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: 1, bolum: sectionId, kapsam: 'bolum', eylem: 'kisalt' } });
     await svc.refineStudioDraft({ draftId: view.kimlik, deps, body: { surum: 1, bolum: sectionId, kapsam: 'bolum', eylem: 'profesyonel' } });
-    // Özetler 4I-E4A birleştirme işlemesinde (196370b) aynı sentetik girdiyle ölçülmüştür.
-    assert.deepEqual(gateway.calls.slice(1).map((call) => sha256(call.messages)), PRIOR_REFINEMENT_DIGESTS);
+    // Özetler 4I-E4A birleştirme işlemesinde (196370b) aynı sentetik girdiyle ölçülmüştür. Stil 1.3.0 tonu resmî rapor
+    // kipini ekledi ve sistem iletisi bu tonu "Dilin:" satırında taşır; düzeltme şablonu değişmedi. Ton önceki değeriyle
+    // yer değiştirince iletiler 196370b baytlarına birebir döner, yani tondan başka hiçbir bayt değişmemiştir.
+    const { style } = await loadStudioAssets();
+    const calls = gateway.calls.slice(1);
+    assert.ok(calls.every((call) => call.messages[0].content.includes(`Dilin: ${style.anlati.ton}`)));
+    const withPriorTone = calls.map((call) => call.messages.map((message, index) => (index === 0
+      ? { ...message, content: message.content.replace(style.anlati.ton, PRIOR_STYLE_TONE) }
+      : message)));
+    assert.deepEqual(withPriorTone.map(sha256), PRIOR_REFINEMENT_DIGESTS);
   });
 });
+
+/** Stil 1.2.0 tonu (resmî rapor kipi eklenmeden önce). */
+const PRIOR_STYLE_TONE = 'Yetkin bir yönetici analistinin dili: açık, ölçülü, somut, yargıda bulunurken kanıta dayalı.';
 
 test('dönüşüm: blok aralığı değişince bileşen konumları aralıktan sonra kayar, aralığın içi aralığın başına gelir', () => {
   const paragraphs = (count) => Array.from({ length: count }, (_, index) => ({ tur: 'paragraf', parcalar: [{ metin: `P${index}` }] }));

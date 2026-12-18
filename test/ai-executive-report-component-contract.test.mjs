@@ -386,7 +386,9 @@ test('gösterge kartı ve grafik: kart sayısı, çizim türü, eksen birimi, se
     mutate(veri);
     rejects(() => validateReportComponent(chart(veri), section(id)), code, at);
   };
-  run((veri) => { veri.cizim = 'pasta'; }, 'ALAN', '$.veri.cizim');
+  // 4I son kabul: dokuz çizim türü kapalı listedir; listede olmayan tür (ör. radar) alan hatasıdır.
+  run((veri) => { veri.cizim = 'radar'; }, 'ALAN', '$.veri.cizim');
+  run((veri) => { veri.cizim = 'selale'; }, 'ALAN', '$.veri.cizim');
   run((veri) => { veri.birim = 'metre'; }, 'BIRIM', '$.veri.birim');
   run((veri) => { veri.seriler[1].noktalar[0].olcu = value(3, 'gun'); }, 'BIRIM', '$.veri.seriler[1].noktalar[0].olcu.birim');
   run((veri) => { veri.seriler[1].ad = 'Biten'; }, 'YINELENEN', '$.veri.seriler[1].ad');

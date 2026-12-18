@@ -1967,14 +1967,15 @@ test('On iki bileşenli bölümde yeni ekleme reddedilir, tablo aynı yerde graf
   const taslakBilesenleri = ['madde_listesi', 'numarali_liste'].flatMap((tur) =>
     Array.from({ length: 4 }, (_, i) => ({ bolum, bilesen: { kimlik: bolum + ':' + tur + '.' + (i + 1), tur,
       sahip: 'model', veri: { ogeler: [{ metin: 'Görev', kanitlar: ['E1'] }] } } })));
-  const olcuKatalogu = reportMeasureCatalog({ kanitlar: [1, 2].map((i) => ({
+  // Her tablo üç proje ölçüsü taşır: grafiğe dönüşüm az veri sınırına takılmaz.
+  const olcuKatalogu = reportMeasureCatalog({ kanitlar: [1, 2, 3, 4, 5, 6].map((i) => ({
     id: 'E' + i, tur: 'olcu', olcu: 'tamamlanan', kapsam: ['P' + i], tamlik: 'complete', deger: i,
     donem: { baslangic: '2026-11-02', bitis: '2026-11-08' }
   })) });
   const bilesenler = taslakBilesenleri.map(({ bilesen }) => ({ kimlik: bilesen.kimlik, konum: 0, kaynak: { tur: 'taslak', bilesen: bilesen.kimlik } }));
   for (const i of [1, 2]) {
     bilesenler.push({ kimlik: bolum + ':vurgu_kutusu.' + i, konum: 0, kaynak: { tur: 'yonetici', nitelik: 'bilgi', metin: 'Not ' + i } });
-    bilesenler.push({ kimlik: bolum + ':tablo.' + i, konum: 1, kaynak: { tur: 'olcu', olculer: ['E' + i] } });
+    bilesenler.push({ kimlik: bolum + ':tablo.' + i, konum: 1, kaynak: { tur: 'olcu', olculer: [1, 2, 3].map((j) => 'E' + ((i - 1) * 3 + j)) } });
   }
   bilesenler.sort((a, b) => a.konum - b.konum);
   const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [{ kimlik: bolum, bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Hafta' }] }], bilesenler }] };
@@ -2033,10 +2034,11 @@ test('tümü devre dışı ekleme menüsünde Escape çalışır ve tüm dayanak
 
 test('özgün başlık ve çizim geri döner, özel başlık kart dönüşümünde sessizce silinmez', () => {
   const kimlik = 'riskler:grafik.1';
-  const olcu = { tur: 'deger', birim: 'adet', kapsam: { tur: 'rapor' }, donem: { baslangic: '2026-11-02', bitis: '2026-11-08' },
-    deger: 1, kanitlar: ['E1'], kaynak: 'rota' };
+  const olcu = (deger, kanit) => ({ tur: 'deger', birim: 'adet', kapsam: { tur: 'rapor' }, donem: { baslangic: '2026-11-02', bitis: '2026-11-08' },
+    deger, kanitlar: [kanit], kaynak: 'rota' });
+  // Üç değerli grafik: çizim türü dönüşümü az veri sınırına takılmaz.
   const bilesen = { kimlik, tur: 'grafik', sahip: 'sunucu', veri: { baslik: 'İlk başlık', birim: 'adet', cizim: 'cubuk',
-    seriler: [{ ad: 'Gecikme', noktalar: [{ etiket: 'Saha', olcu }] }] } };
+    seriler: [{ ad: 'Gecikme', noktalar: ['Saha', 'Ofis', 'Depo'].map((etiket, i) => ({ etiket, olcu: olcu(i + 1, 'E' + (i + 1)) })) }] } };
   const doc = { sema: RICH_TEXT_SCHEMA, bolumler: [{ kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'İş' }] }] }] };
   const docRef = { current: doc };
   const draft = { kimlik: 'rapor', duzen: { taslakBilesenleri: [{ bolum: 'riskler', bilesen }], kimlikler: [kimlik],
