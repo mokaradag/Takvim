@@ -233,7 +233,7 @@ Kurum içi aday nitelendirmesi, kör insan puanlaması ve dolayısıyla `rapor_y
 2. **İşlevsel kapsam** — Rapor yazarı (`4i-yazim-1`): stil belgesinden doğrulanan sistem yönergesi (`yazar-istemi-5`),
    belirlenimci bölüm planı (bölümler, ayrıntı ve odak, sözcük bütçesi, kaldırılamaz bütünlük açıklamaları), ≤ 32 KiB
    kanıt iletileri, yapılandırılmış çıktı (bölüm → paragraf → serbest metin + iddia eki) ve kapalı şemalı ayrıştırıcı;
-   sunucu yazarı; rapor profilleri (tanımlı, eşlemesiz); 48 senaryonun dondurulmuş kanıt paketi kümesi; nitelendirme,
+   sunucu yazarı; rapor profilleri (18.12.2026 itibarıyla DeepSeek); 48 senaryonun dondurulmuş kanıt paketi kümesi; nitelendirme,
    vekil koşu, özet, kör puanlama paketi ve anlatı önizleme araçları.
 3. **Yeniden kullanılan altyapı** — Ağ geçidi `completeChat` (kimlik, kapasite, süre, iptal, profil çözümü), model
    kaydı doğrulayıcısı, 4I-A kanıt kurucusu ve sözleşmesi (`validateEvidencePackageContract`), sentetik SQL ikizi,
@@ -276,8 +276,8 @@ Kurum içi aday nitelendirmesi, kör insan puanlaması ve dolayısıyla `rapor_y
 14. **Riskler ve geri alma** — `rapor_yazari_otomatik` için hiçbir aday A, B ve p95 ≤ 240 sn eşiklerini geçmezse
     4I-B kabulü **ENGELLİ** olur (eşik gevşetilmez). İskeletsiz istem sürümlerinde vekil modelin sözleşme dışı yanıtları
     (%4–15, tamamına yakını düşünmesiz yanıtlar) üretimde tek çağrı bütçesiyle raporun düşmesi demektir; kurum içi
-    adaylarda bu oran ayrıca ölçülmelidir (otomatik onarım katmanı yoktur; sözleşme dışı yanıt raporu üretmez). Geri alma: rapor profilleri
-    eşlemesiz olduğundan çalışma zamanına etkisi yoktur; modüller ve araçlar dal geri alınarak kaldırılır.
+    adaylarda bu oran ayrıca ölçülmelidir (otomatik onarım katmanı yoktur; sözleşme dışı yanıt raporu üretmez). Geri almak için dış kayıttan iki yazar
+    eşlemesini kaldırıp uygulamayı yeniden başlatın.
 15. **Kapsam dışı** — DOCX (4I-C), arayüz ve uçlar (4I-D), gerçek belge yükleme (4I-E). Onarım döngüsü ve üretim
     nesnel doğrulayıcısı ilk planda 4I-C idi; o artım iptal edildi (karar günlüğü 2026-11-29).
 16. **Durum ve doğrulama kanıtı** — Ayrı durumlar: (1) mühendislik uygulaması **TAMAMLANDI**; (2) belirlenimci
@@ -543,6 +543,7 @@ Aşağıdakiler **Aşama 4J**'ye aittir ve 4I'ye sessizce taşınmaz:
 | 2026-12-09 | 4I-E2: işaretli iddialar yalnızca yöneticinin açık kararıyla kapanır; otomatik kapatma ve anlamsal/sayısal/birim/tekrar eşleştirmesi kaldırıldı; kararlar belge içerik sürümüne bağlı | Eşleştirme her turda yeni yanlış kapanma bulguları üretiyordu; doğal dil eşdeğerliği sunucunun kapsamı değildir (4I-E yol haritası §12.1.1) |
 | 2026-12-10 | 4I-E3 üç alt artıma ayrıldı (E3A sözleşme ve sunum tercihleri, E3B üretim ve sayısal çözüm, E3C dinamik DOCX); E3A yeni üretim sürümü açmaz, `4i-kompozisyon-3` E3B'dedir | Tek değişiklikte yakınsama ve onay eşliği riski; v1/v2 ve 48 senaryo eşitliği sessizce değişmez (4I-E yol haritası §13.1, §22) |
 | 2026-12-11 | PR #139 birleştirildi. v2.3 ile B ve C aynı E3B/C işlevsel PR'ının iç iş paketleri olarak planlandı | E3A sözleşmeleri ortak tabandır. Stüdyo ve Word birlikte teslim edilerek eksik çıktı, geçici onay kuralları ve ek inceleme turları önlenir (4I-E yol haritası §4 ve §22) |
+| 2026-12-18 | İki rapor profili `DeepSeek-V4.1-Flash-1214` kullanıyor | Kurum içi kıyas, p95 ölçümü ve kör puanlama bekliyor. Nitelendirme kaydı değişmedi. |
 
 ---
 

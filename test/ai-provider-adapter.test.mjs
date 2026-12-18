@@ -184,7 +184,7 @@ test('uçtan uca sınama gerçek bağdaştırıcıyla yanıt alır; reddedilen k
   const withDefault = await runProbe();
   assert.equal(withDefault.status, 200);
   assert.equal(withDefault.body.result.credentialSource, 'default');
-  assert.equal(withDefault.body.result.model, 'Qwen3-Next-80B-A3B-Instruct');
+  assert.equal(withDefault.body.result.model, 'Nemotron-3.5-Super-VL-120B-A12B-NVFP4');
   assert.equal(server.state.requests[0].body.max_tokens, 64);
 
   await saveKey(PERSONAL_KEY_A);
@@ -304,7 +304,7 @@ test('sahte ağ geçidi varsayılan olarak anahtarsız isteği reddeder; her ana
   const open = await fakeServer(t, { publicModels: true });
   assert.equal((await provider.listModels({ baseUrl: open.baseUrl, signal })).status, 200);
   // Varsayılan liste depodaki kurum içi katalogun modellerini de taşır.
-  assert.ok((await provider.listModels({ baseUrl: guarded.baseUrl, apiKey: PERSONAL_KEY_B, signal })).models.includes('Qwen3-Next-80B-A3B-Instruct'));
+  assert.ok((await provider.listModels({ baseUrl: guarded.baseUrl, apiKey: PERSONAL_KEY_B, signal })).models.includes('Nemotron-3.5-Super-VL-120B-A12B-NVFP4'));
   // Kapanmayan bağlantı beklemesi sınırlıdır: gerileme testi askıda bırakmaz.
   await assert.rejects(guarded.waitForClosedRequests(1, { limitMs: 50 }), /kapanmadı: kapanan 0, beklenen 1/);
 });

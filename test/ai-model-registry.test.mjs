@@ -66,18 +66,18 @@ test('varsayılan kayıt geçerlidir ve her profil gerekli yetenekleri taşıyan
   assert.equal(fast.provider, 'onprem');
   assert.equal(fast.maxOutputTokens, 512);
   // Hızlı profil düşünme kipine sahip olmayan güncel kurum içi modele bağlıdır.
-  assert.equal(fast.model, 'Qwen3-Next-80B-A3B-Instruct');
-  assert.equal(fast.contextTokens, 262144);
+  assert.equal(fast.model, 'Nemotron-3.5-Super-VL-120B-A12B-NVFP4');
+  assert.equal(fast.contextTokens, 114688);
 });
 
 for (const [source, document] of [['varsayılan', DEFAULT_AI_MODEL_REGISTRY], ['operasyonel JSON', operationalRegistry]]) {
   test(`${source}: yalnızca güncel ve desteklenen kurum içi modeller bulunur`, () => {
     const validated = validateModelRegistry(document);
     assert.equal(validated.ok, true, JSON.stringify(validated.issues));
-    // 21.11.2026 katalog uzlaştırması: iki model ekrandaki TAM kimliğiyle kayıtlıdır. Bu ekranlarda görünmeyen
+    // 18.12.2026 katalog uzlaştırması: yeni modeller ekrandaki TAM kimliğiyle kayıtlıdır. Bu ekranlarda görünmeyen
     // Qwen3.8-27B ve Qwen3.6-35B-A3B yalnızca görünmedikleri için silinmez; canlı katalog doğrulaması bekler.
     assert.deepEqual([...validated.registry.models.keys()].sort(), [
-      'VoxCPM2', 'DeepSeek-V4.1-Flash-1017', 'Qwen3.8-Flash-Next-FP8', 'FLUX.2-dev',
+      'VoxCPM2', 'Nemotron-3.5-Super-VL-120B-A12B-NVFP4', 'Qwen4-35B-A3B', 'DeepSeek-V4.1-Flash-1214', 'Qwen3.8-Flash-Next-FP8', 'FLUX.2-dev',
       'intfloat/multilingual-e5-large', 'tts-1-hd', 'whisper-large-v3',
       'openai/gpt-oss-120b', 'Qwen3-Next-80B-A3B-Instruct', 'tts-1',
       'Qwen3-Embedding-8B', 'bge-reranker-v2-m3', 'Qwen3-Reranker-8B',
@@ -88,7 +88,7 @@ for (const [source, document] of [['varsayılan', DEFAULT_AI_MODEL_REGISTRY], ['
       'dall-e-3', 'Qwen3.5-397B-A17B-FP8', 'laya-multilingual',
       'Qwen3-30B-A3B-Instruct-2507', 'Qwen3-Coder-30B-A3B-Instruct',
       'Qwen2.5-VL-7B-Instruct', 'Qwen3-VL-30B-A3B-Instruct',
-      'DeepSeek-V4.1-Flash', 'Qwen3.8-Flash-Next'
+      'DeepSeek-V4.1-Flash-1017', 'DeepSeek-V4.1-Flash', 'Qwen3.8-Flash-Next'
     ]) {
       assert.equal(validated.registry.models.has(excluded), false, excluded);
     }
@@ -102,7 +102,9 @@ for (const [source, document] of [['varsayılan', DEFAULT_AI_MODEL_REGISTRY], ['
     const { registry: parsed } = validateModelRegistry(document);
     for (const [id, capabilities, contextTokens] of [
       ['Qwen3.8-Flash-Next-FP8', ['chat', 'tools', 'reasoning', 'vision'], 262144],
-      ['DeepSeek-V4.1-Flash-1017', ['chat', 'tools', 'reasoning', 'vision'], 524288],
+      ['Nemotron-3.5-Super-VL-120B-A12B-NVFP4', ['chat', 'tools', 'vision'], 114688],
+      ['Qwen4-35B-A3B', ['chat', 'tools', 'reasoning', 'vision'], 262144],
+      ['DeepSeek-V4.1-Flash-1214', ['chat', 'tools', 'reasoning', 'vision'], 524288],
       ['FLUX.2-dev', ['image.generation'], null],
       ['Qwen3-Reranker-8B', ['rerank'], 32768],
       ['bge-reranker-v2-m3', ['rerank'], 8192]
@@ -117,11 +119,13 @@ for (const [source, document] of [['varsayılan', DEFAULT_AI_MODEL_REGISTRY], ['
   test(`${source}: tercih edilen modeller seçilir ve diğer profil eşlemeleri korunur`, () => {
     const { registry: parsed } = validateModelRegistry(document);
     const expectedProfiles = {
-      'chat.fast': 'Qwen3-Next-80B-A3B-Instruct',
-      'chat.general': 'Qwen3-Next-80B-A3B-Instruct',
-      'chat.tools': 'Qwen3-Next-80B-A3B-Instruct',
-      'chat.reasoning': 'gemma-4-31B-it',
-      'chat.tools.reasoning': 'gemma-4-31B-it',
+      'chat.fast': 'Nemotron-3.5-Super-VL-120B-A12B-NVFP4',
+      'chat.general': 'Nemotron-3.5-Super-VL-120B-A12B-NVFP4',
+      'chat.tools': 'Nemotron-3.5-Super-VL-120B-A12B-NVFP4',
+      'chat.reasoning': 'Qwen4-35B-A3B',
+      'chat.tools.reasoning': 'Qwen4-35B-A3B',
+      'report.writer': 'DeepSeek-V4.1-Flash-1214',
+      'report.writer.quality': 'DeepSeek-V4.1-Flash-1214',
       vision: 'Qwen3-VL-8B-Instruct',
       embedding: 'intfloat/multilingual-e5-large',
       rerank: 'Qwen3-Reranker-8B',

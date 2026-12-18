@@ -2683,23 +2683,23 @@ test('model rolleri: ölçüm olmadan hiçbir model nitelikli ya da seçili ilan
   }
   const completedPolicy = structuredClone(emptyPolicy);
   completedPolicy.nitelendirme.durum = 'tamamlandi';
-  completedPolicy.roller.rapor_yazari_otomatik.nitelikli_modeller = ['DeepSeek-V4.1-Flash-1017'];
-  completedPolicy.roller.rapor_yazari_otomatik.secili = 'DeepSeek-V4.1-Flash-1017';
+  completedPolicy.roller.rapor_yazari_otomatik.nitelikli_modeller = ['DeepSeek-V4.1-Flash-1214'];
+  completedPolicy.roller.rapor_yazari_otomatik.secili = 'DeepSeek-V4.1-Flash-1214';
   assert.throws(() => checkModelQualification(completedPolicy, []), /ölçüm kaydı zorunludur/);
   // Yalnızca yüksek kalite yazarı seçilip zorunlu otomatik yazar boş bırakılarak tamamlanan nitelendirme kabul edilmez.
   const missingAutoWriter = structuredClone(emptyPolicy);
   missingAutoWriter.nitelendirme.durum = 'tamamlandi';
-  missingAutoWriter.roller.rapor_yazari_yuksek_kalite.nitelikli_modeller = ['DeepSeek-V4.1-Flash-1017'];
-  missingAutoWriter.roller.rapor_yazari_yuksek_kalite.secili = 'DeepSeek-V4.1-Flash-1017';
+  missingAutoWriter.roller.rapor_yazari_yuksek_kalite.nitelikli_modeller = ['DeepSeek-V4.1-Flash-1214'];
+  missingAutoWriter.roller.rapor_yazari_yuksek_kalite.secili = 'DeepSeek-V4.1-Flash-1214';
   assert.throws(() => checkModelQualification(missingAutoWriter, [
-    { rol: 'rapor_yazari_yuksek_kalite', model: 'DeepSeek-V4.1-Flash-1017', sonuc: 'gecer' }
+    { rol: 'rapor_yazari_yuksek_kalite', model: 'DeepSeek-V4.1-Flash-1214', sonuc: 'gecer' }
   ]), /rapor_yazari_otomatik rolü seçili olmalıdır/);
   // Ayrı ölçüm kaydında geçen sonuç varsa tamamlanan nitelendirme geçer.
-  const measured = [{ rol: 'rapor_yazari_otomatik', model: 'DeepSeek-V4.1-Flash-1017', sonuc: 'gecer' }];
+  const measured = [{ rol: 'rapor_yazari_otomatik', model: 'DeepSeek-V4.1-Flash-1214', sonuc: 'gecer' }];
   assert.throws(() => checkModelQualification(completedPolicy, measured), /yalnızca nitelikli yazarlar/);
-  completedPolicy.roller.rapor_yazari_kullanici_secimi.nitelikli_modeller = ['DeepSeek-V4.1-Flash-1017'];
+  completedPolicy.roller.rapor_yazari_kullanici_secimi.nitelikli_modeller = ['DeepSeek-V4.1-Flash-1214'];
   checkModelQualification(completedPolicy, measured);
-  completedPolicy.roller.rapor_yazari_kullanici_secimi.secili = 'DeepSeek-V4.1-Flash-1017';
+  completedPolicy.roller.rapor_yazari_kullanici_secimi.secili = 'DeepSeek-V4.1-Flash-1214';
   assert.throws(() => checkModelQualification(completedPolicy, measured), /yönetici seçimi rapor bazındadır/);
 });
 

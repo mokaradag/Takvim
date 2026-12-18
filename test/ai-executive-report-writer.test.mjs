@@ -521,14 +521,21 @@ test('yazar: eşzamanlı istekler birbirinden yalıtılmıştır; paylaşılan d
 
 // ---------------------------------------------------------------- model kaydı
 
-test('model kaydı: rapor yazar profilleri tanınır ama nitelendirme olmadan hiçbir kayıtta modele eşlenmez', () => {
+test('model kaydı: her iki yazar profili DeepSeek kullanır, dış kayıtta eksik profil kapalı kalır', () => {
   const onprem = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/ai-model-registry.onprem.json'), 'utf8'));
   for (const document of [DEFAULT_AI_MODEL_REGISTRY, onprem]) {
     const validated = registry.validateModelRegistry(document);
     assert.equal(validated.ok, true);
     for (const profile of Object.values(registry.AI_REPORT_PROFILES)) {
       assert.equal(registry.isKnownAiProfile(profile), true);
-      assert.equal(registry.resolveModelProfile(validated.registry, profile).reason, registry.AI_PROFILE_RESOLUTION_FAILURES.PROFILE_NOT_CONFIGURED, profile);
+      const { route } = registry.resolveModelProfile(validated.registry, profile);
+      assert.equal(route.model, 'DeepSeek-V4.1-Flash-1214');
+      assert.equal(route.maxOutputTokens, 65536);
+      assert.equal(route.timeoutMs, profile === 'report.writer' ? 240000 : 600000);
+      const profiles = { ...document.profiles };
+      delete profiles[profile];
+      const external = registry.validateModelRegistry({ ...document, profiles });
+      assert.equal(registry.resolveModelProfile(external.registry, profile).reason, registry.AI_PROFILE_RESOLUTION_FAILURES.PROFILE_NOT_CONFIGURED, profile);
     }
     // Sohbet profilleri değişmeden çözülür.
     for (const profile of Object.values(registry.AI_PROFILES)) assert.equal(registry.resolveModelProfile(validated.registry, profile).ok, true, profile);
@@ -1125,13 +1132,10 @@ test('yazar ve ağ geçidi gerileme: kalite prototipi, kanıt anlık görüntüs
     MERGEN_ROTA_AI_BASE_URL: 'http://127.0.0.1:8000/v1',
     MERGEN_ROTA_AI_CREDENTIAL_MASTER_KEY: Buffer.alloc(32, 7).map((value, index) => value + index).toString('base64url')
   });
-  const registryDoc = structuredClone(DEFAULT_AI_MODEL_REGISTRY);
-  registryDoc.profiles['report.writer'] = { model: 'Qwen3-Next-80B-A3B-Instruct', maxOutputTokens: 4096 };
-  registryDoc.profiles['report.writer.quality'] = { model: 'Qwen3-Next-80B-A3B-Instruct', maxOutputTokens: 8192 };
-  const validatedRegistry = validateModelRegistry(registryDoc);
+  const validatedRegistry = validateModelRegistry(DEFAULT_AI_MODEL_REGISTRY);
   assert.equal(validatedRegistry.ok, true);
   const realRegistry = validatedRegistry.registry;
-  const configuredChatModel = 'Qwen3-Next-80B-A3B-Instruct';
+  const configuredChatModel = 'DeepSeek-V4.1-Flash-1214';
   let providerCalls = 0;
   let capturedSampling = null;
   let clockMs = 0;
@@ -1144,6 +1148,8 @@ test('yazar ve ağ geçidi gerileme: kalite prototipi, kanıt anlık görüntüs
     getProvider: () => ({
       async chatCompletion(req) {
         providerCalls += 1;
+        assert.equal(req.model, configuredChatModel);
+        if (providerCalls === 1) assert.equal(req.maxOutputTokens, request.maxOutputTokens);
         capturedSampling = req.sampling ?? null;
         if (req.sampling != null && typeof req.sampling !== 'object') return validatingProvider.chatCompletion(req);
         return {

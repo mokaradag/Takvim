@@ -738,7 +738,7 @@ test('bağlantı testi yapılandırma sorunlarını, herkese açık model listes
   provider.enqueue({ type: 'reply', models: ['baska-model'] });
   const missing = await (await postIntegration('ai-provider')).json();
   assert.equal(missing.result.code, 'PROBE_MODEL_MISSING');
-  assert.match(missing.result.message, /Qwen3-Next-80B-A3B-Instruct/);
+  assert.match(missing.result.message, /Nemotron-3\.5-Super-VL-120B-A12B-NVFP4/);
   const { ai } = await overviewAi();
   assert.equal(ai.state, HEALTH_STATES.WARNING);
 });

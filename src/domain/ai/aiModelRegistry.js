@@ -35,9 +35,8 @@ export const AI_PROFILES = Object.freeze({
 
 /**
  * Yönetici raporu yazar profilleri (Aşama 4I-B). Sohbet profillerinden bilinçli olarak ayrıdır: sohbet
- * uçları bunları kullanmaz, rapor yazarı sohbet profillerini kullanmaz. Bir rapor profili kayıtta ancak
- * nitelendirme protokolü geçildikten sonra bir modele eşlenir; eşlenmemiş profil `PROFILE_NOT_CONFIGURED`
- * ile güvenli biçimde kullanılamaz kalır.
+ * uçları bunları kullanmaz, rapor yazarı sohbet profillerini kullanmaz. Eşleme tek başına kıyas sonucu sayılmaz.
+ * Dış kayıtta eşlenmemiş profil `PROFILE_NOT_CONFIGURED` ile kullanılamaz kalır.
  */
 export const AI_REPORT_PROFILES = Object.freeze({
   WRITER: 'report.writer',

@@ -177,7 +177,7 @@ maddi iddia ve `%100` yayımlanan nesnel olgu doğruluğu) yönetici incelemesi 
 
 ## 6. Model nitelendirme protokolü
 
-1. **Adaylar:** `DeepSeek-V4.1-Flash-1017`, `Qwen3.8-Flash-Next-FP8`; taban: `gemma-4-31B-it`,
+1. **Adaylar:** `DeepSeek-V4.1-Flash-1214`, `Qwen3.8-Flash-Next-FP8`; taban: `Qwen4-35B-A3B`,
    `Qwen3-Next-80B-A3B-Instruct`, `openai/gpt-oss-120b` (stil belgesi `model_politikasi`).
 2. **Ön koşul:** kimlikler kurum içi `GET /models` yanıtında doğrulanır; doğrulanamayan model koşulmaz.
 3. **Aynı koşullar:** Puanlanan küme §2'deki 48 senaryodur. R1–R8 için kaynak, ilgili temsili vakanın fikstürdeki
