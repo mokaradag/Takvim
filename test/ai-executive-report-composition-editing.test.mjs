@@ -1024,3 +1024,78 @@ test('kayıtlı karma kapsamlı katalog grafiği ve yinelenen ölçülü tablo d
   assert.throws(() => editing.materializeLayoutEntry(cards, { draftComponents }), editing.ReportLayoutError);
   assert.throws(() => editing.materializeLayoutEntry({ ...cards, kimlik: 'faaliyetler:gosterge_karti.2' }, context), editing.ReportLayoutError);
 });
+
+test('proje adı başka bir sütunun koduysa seri adları ayrılır ve ölçüler korunur', () => {
+  const donem = { baslangic: '2026-11-02', bitis: '2026-11-08' };
+  const codes = ['P1', 'P2', 'P3'];
+  const pkg = { istek: { donem }, kanitlar: ['acik', 'geciken'].flatMap((olcu, i) => codes.map((code, j) => ({
+    id: 'E' + (1 + 3 * i + j), tur: 'olcu', olcu, kapsam: [code], tamlik: 'complete', deger: 5 - i + j, donem
+  }))) };
+  pkg.kanitlar.push({ tur: 'gorev', id: 'E7', proje: 'P2', proje_adi: 'P1' });
+  const cells = editing.reportMeasureCatalog(pkg).map((item) => item.olcu);
+  const table = { kimlik: 'riskler:tablo.1', tur: 'tablo', sahip: 'sunucu', kaynaklar: cells.flatMap((cell) => cell.kanitlar), veri: {
+    baslik: 'Proje durumu', sutunlar: [{ tur: 'metin', baslik: 'Gösterge' },
+      ...['Altyapı', 'Portal', 'Veri'].map((baslik) => ({ tur: 'olcu', birim: 'adet', baslik }))],
+    satirlar: ['Açık', 'Geciken'].map((metin, i) => {
+      const row = cells.slice(i * 3, i * 3 + 3);
+      return { hucreler: [{ tur: 'metin', metin }, ...row], kanitlar: row.flatMap((item) => item.kanitlar) };
+    })
+  } };
+  const check = composition.conversionEvidenceCheck(pkg);
+  const labels = editing.componentConversionLabels([table], pkg).get(table.kimlik);
+  for (const cizim of ['cubuk', 'yatay_cubuk']) {
+    const data = editing.convertComponentData(table, 'grafik', { cizim, labels });
+    assert.equal(check(table, 'grafik', data), null);
+    assert.deepEqual(data.seriler.map((series) => series.ad), ['P1… (1)', 'P2', 'P3']);
+    for (const [i, series] of data.seriler.entries()) assert.deepEqual(series.noktalar.map((point) => point.olcu), [cells[i], cells[i + 3]]);
+  }
+});
+
+test('başlığı değişen taşıma ve alternatif kimlikle geri alma aynı kayıtta ikinci kopya üretmez', () => {
+  const measures = new Map(['E1', 'E2'].map((kimlik) => [kimlik, { kimlik, etiket: kimlik, olcu: cell(3, kimlik) }]));
+  const a = { ...entry('faaliyetler:grafik.1', 0, { tur: 'olcu', olculer: ['E1', 'E2'] }), baslik: 'İşler' };
+  const b = { ...a, kimlik: 'riskler:grafik.1', baslik: 'Riskler' };
+  const target = { ...a, kimlik: 'oncelikler:grafik.1', baslik: 'Yeni başlık' };
+  const layout = (...items) => ({ bolumler: ['faaliyetler', 'riskler', 'oncelikler'].map((kimlik) => {
+    const bilesenler = items.filter((item) => item.kimlik.startsWith(kimlik + ':'));
+    return { kimlik, bilesenler, bloklar: bilesenler.length ? [paragraph('Metin')] : [] };
+  }) });
+  const savedDocument = layout(target);
+  for (const second of [b, { ...b, baslik: a.baslik }]) {
+    const records = editing.clearedLayoutEntries([], layout(a, second), savedDocument, 1);
+    assert.equal(records.length, 1);
+    for (const original of [a, second]) {
+      const document = layout(original, target);
+      const state = { measures, savedDocument, clearedEntries: records, document };
+      assert.equal(editing.materializeLayoutEntry(original, state).veri.seriler[0].noktalar.length, 2);
+      assert.deepEqual(editing.clearedLayoutEntries(records, savedDocument, document, 2), []);
+      assert.throws(() => editing.materializeLayoutEntry(original, { ...state, document: layout(a, second, target) }), editing.ReportLayoutError);
+    }
+  }
+  const identical = { ...b, baslik: a.baslik };
+  const kept = { ...target, baslik: a.baslik };
+  const single = layout(kept);
+  const prior = editing.clearedLayoutEntries([], layout(a, identical), single, 1);
+  const moved = { ...a, kimlik: 'faaliyetler:grafik.2' };
+  const together = layout(a, moved);
+  for (const item of [a, moved]) {
+    assert.equal(editing.materializeLayoutEntry(item, { measures, savedDocument: single, clearedEntries: prior, document: together }).veri.seriler[0].noktalar.length, 2);
+  }
+  assert.deepEqual(editing.clearedLayoutEntries(prior, single, together, 2), []);
+});
+
+test('önceden boşaltılan grafik taşınınca aynı kayıtta boşaltılan farklı başlıklı grafik geri alınabilir', () => {
+  const a = { ...entry('faaliyetler:grafik.1', 0, { tur: 'olcu', olculer: ['E1', 'E2'] }), baslik: 'İşler' };
+  const c = { ...a, kimlik: 'riskler:grafik.1', baslik: 'Riskler' };
+  const moved = { ...a, kimlik: 'oncelikler:grafik.1' };
+  const before = { bolumler: [{ kimlik: 'faaliyetler', bloklar: [], bilesenler: [] }, { kimlik: 'riskler', bloklar: [{}], bilesenler: [c] }] };
+  const after = { bolumler: [before.bolumler[0], { kimlik: 'riskler', bloklar: [], bilesenler: [] },
+    { kimlik: 'oncelikler', bloklar: [{}], bilesenler: [moved] }] };
+  const records = editing.clearedLayoutEntries([{ item: a, version: 1 }], before, after, 2);
+  assert.deepEqual(records, [{ item: c, version: 2 }]);
+  const measures = new Map(['E1', 'E2'].map((kimlik) => [kimlik, { kimlik, etiket: kimlik, olcu: cell(3, kimlik) }]));
+  const state = { measures, savedDocument: after, clearedEntries: records };
+  const restore = (item) => editing.materializeLayoutEntry(item, { ...state, document: { bolumler: [{ bilesenler: [item, moved] }] } });
+  assert.equal(restore(c).veri.seriler[0].noktalar.length, 2);
+  assert.throws(() => restore(a), editing.ReportLayoutError);
+});

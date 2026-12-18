@@ -2786,6 +2786,11 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const componentNote = (component) => noteParagraph(reportComponentSourceNote(component, partialRefs, pkg.istek.donem, scope, options.yerlesim?.get(component.kimlik)));
   // 4I-E4A: yönetici vurgusu kanıt göstermez; kaynağı "Yönetici notu" olarak açıkça yazılır.
   const sourceRun = (item) => textRun(item.kanitlar.length ? ` (Dayanak: ${reportSourceLabel(item.kanitlar)})` : ' (Yönetici notu)');
+  // Grafik önbelleği ve gömülü çalışma kitabı, açıklamayla aynı sunum değerini kullanır.
+  const chartPoint = (point) => {
+    const parts = reportShareParts(point.olcu, valueOf);
+    return parts ? { ...point, olcu: { ...point.olcu, deger: displayPercent(parts.pay, parts.payda) } } : point;
+  };
   const componentXml = (component) => {
     const data = component.tur === 'grafik' ? reportChartEvidenceLabels(component.veri, nameOf) : component.veri;
     renderedComponents += 1;
@@ -2823,9 +2828,11 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
             `word/charts/chart-bilesen${index}.xml`, `word/charts/_rels/chart-bilesen${index}.xml.rels`, `word/embeddings/bilesen-verisi${index}.xlsx`
           ]);
           const relId = addRelationship(outputRels, 'rIdBilesenGrafik', REL_CHART, chart.slice('word/'.length));
-          extraParts.push([chart, Buffer.from(componentChartXml(data, style, reportChartPartTones(data, nameOf)))],
+          const plotted = data.birim === 'yuzde' ? { ...data, seriler: data.seriler.map((series) =>
+            ({ ...series, noktalar: series.noktalar.map(chartPoint) })) } : data;
+          extraParts.push([chart, Buffer.from(componentChartXml(plotted, style, reportChartPartTones(data, nameOf)))],
             [chartRels, Buffer.from(relationshipsXml([{ id: 'rIdVeri', type: REL_PACKAGE, target: workbook.replace('word/', '../') }]))],
-            [workbook, componentChartWorkbook(data)]);
+            [workbook, componentChartWorkbook(plotted)]);
           ensureContentType(types.overrides, `/${chart}`, CHART_CONTENT_TYPE);
           ensureContentType(types.overrides, `/${workbook}`, WORKBOOK_CONTENT_TYPE);
           const extent = componentChartExtent(data);

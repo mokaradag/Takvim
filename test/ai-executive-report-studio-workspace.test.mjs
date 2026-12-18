@@ -2774,3 +2774,24 @@ test('blok önerisinde yalnız seçilmemiş metnin öbür tarafına geçen bile�
     }
   } finally { window.matchMedia = media; }
 });
+
+test('kayıtlı çizgide çakışan etiketlerden biri gizlenir, liste ve erişilebilir açıklama bütün değerleri korur', async (t) => {
+  const observer = globalThis.ResizeObserver;
+  t.after(() => { globalThis.ResizeObserver = observer; });
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  const { ReportComponent } = await import('../src/features/ai/reports/executive/StudioComponents.jsx');
+  const series = (ad, values) => ({ ad, noktalar: values.map((deger, i) => ({
+    etiket: i ? 'Kasım' : 'Ekim', olcu: { tur: 'deger', birim: 'adet', deger, donem: { baslangic: i ? '2026-11-01' : '2026-10-01', bitis: i ? '2026-11-30' : '2026-10-31' }, kanitlar: ['E1'] }
+  })) });
+  const component = { kimlik: 'riskler:grafik.1', tur: 'grafik', kaynaklar: ['E1'], veri: {
+    cizim: 'cizgi', baslik: 'Görevler', birim: 'adet', seriler: [series('A', [100, 70]), series('B', [99, 20])]
+  } };
+  const view = mountDom(ReportComponent, { component, captions: new Map([[component.kimlik, { numara: 1 }]]) });
+  try {
+    assert.deepEqual([...view.host.querySelectorAll('.ers-line-label')].map((item) => item.textContent), ['100', '70', '20']);
+    for (const value of ['100', '99', '70', '20']) {
+      assert.ok(view.host.querySelector('.ers-line-values').textContent.includes(value));
+      assert.ok(view.host.querySelector('[role="img"]').getAttribute('aria-label').includes(value));
+    }
+  } finally { view.unmount(); }
+});

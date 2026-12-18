@@ -295,6 +295,14 @@ function LineChart({ chart, max }) {
   const x = (index) => ((index + 0.5) / labels.length) * 100;
   const y = (value) => 100 - (value / max) * 88 - 4;
   const labelled = reportLineChartLabelled(chart);
+  // En dar çizim alanı 127 piksel, tek satır etiket yüksekliği 13,2 pikseldir.
+  const positions = labels.map(() => []);
+  const fits = (index, value) => {
+    const top = y(value);
+    if (positions[index].some((other) => Math.abs(other - top) < 11)) return false;
+    positions[index].push(top);
+    return true;
+  };
   return <div className="ers-vchart is-line" style={{ '--ers-vchart-cols': labels.length }}>
     <div className="ers-vchart-plot"><div className="ers-line-area">
       <svg className="ers-line-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
@@ -315,8 +323,8 @@ function LineChart({ chart, max }) {
         <span key={JSON.stringify([series.ad, index])} className="ers-line-point"
           style={{ left: `${x(index)}%`, top: `${y(point.olcu.deger)}%`, '--ers-series': SERIES_COLOURS[seriesIndex] }} />
       )))}
-      {/* Word ile aynı eşik: seyrek çizgide değer noktanın üstünde yazılır (metin açıklaması şekil adında). */}
-      {labelled && chart.seriler.map((series, seriesIndex) => series.noktalar.map((point, index) => point.olcu.tur === 'deger' && (
+      {/* Aynı dönemde çakışan değerler şekil açıklamasında ve listede kalır. */}
+      {labelled && chart.seriler.map((series) => series.noktalar.map((point, index) => point.olcu.tur === 'deger' && fits(index, point.olcu.deger) && (
         <span key={JSON.stringify(['d', series.ad, index])} className="ers-line-label" aria-hidden="true"
           style={{ left: `${x(index)}%`, top: `${y(point.olcu.deger)}%` }}>{formatReportMeasure(point.olcu, reportShareParts(point.olcu, valueOf))}</span>
       )))}

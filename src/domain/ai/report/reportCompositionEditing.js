@@ -10,7 +10,7 @@
  * yapısaldır (sütun türü, birim, satır ve nokta sayısı, kanıt kapsamı); değer üretmez, eksik değeri sıfıra çevirmez.
  */
 import {
-  projectRowLabels, tableChartLabels, chartSeriesCompatible, countMeasure, reportMeasureNote, sameScope, REPORT_CHART_KIND_LABELS, REPORT_CHART_SHAPES, REPORT_COMPONENT_FREE_CONTENT, REPORT_COMPONENT_LIMITS,
+  projectRowLabels, projectSeriesLabels, tableChartLabels, chartSeriesCompatible, countMeasure, reportMeasureNote, sameScope, REPORT_CHART_KIND_LABELS, REPORT_CHART_SHAPES, REPORT_COMPONENT_FREE_CONTENT, REPORT_COMPONENT_LIMITS,
   MEASURE_CATALOG_LABELS, reportChartIsPartWhole, reportCatalogSliceIssue, reportChartSparseReason, reportComponentValueKeys, reportMeasureIndex, resolveReportMeasure
 } from './reportComponentComposition.js';
 
@@ -97,10 +97,8 @@ function tableToChart(table, cizim, projected) {
   if (table.satirlar.length > REPORT_COMPONENT_LIMITS.chartPoints) throw new ReportLayoutError('Grafik en çok 12 satır gösterebilir.');
   const originals = table.satirlar.map((row) => row.hucreler[0].metin);
   if (originals.some((label) => !label)) throw new ReportLayoutError('Her grafik kategorisi için bir etiket gerekli.');
-  const labels = projected ?? projectRowLabels(table.satirlar) ?? originals;
-  const names = projectRowLabels(measureColumns.map(({ baslik }, i) => ({
-    hucreler: [{ tur: 'metin', metin: baslik }, ...table.satirlar.map((row) => row.hucreler[i + 1])]
-  }))) ?? measureColumns.map((column) => column.baslik);
+  const labels = (Array.isArray(projected) ? projected : projected?.kategoriler) ?? projectRowLabels(table.satirlar) ?? originals;
+  const names = projected?.seriler ?? projectSeriesLabels(table) ?? measureColumns.map((column) => column.baslik);
   const labelProblem = chartLabelsUsable(labels) ?? chartLabelsUsable(names);
   if (labelProblem) throw new ReportLayoutError(labelProblem);
   const measureIndexes = table.sutunlar.map((column, index) => (column.tur === 'olcu' ? index : -1)).filter((index) => index >= 0);
@@ -449,23 +447,33 @@ export function clearedLayoutEntries(cleared, before, after, version, components
       && !take(pending, (record) => record.alternatives?.some(exact));
   });
   const transferred = [];
-  for (const item of moves) {
+  const samePresentation = (a, b) => a.baslik === b.baslik && a.boyut === b.boyut;
+  // Başlığı veya boyutu değişen bir taşıma, sunumu hâlâ eşleşen diğerinin kaynağını tüketmesin.
+  const unmatched = moves.filter((item) => {
     const same = (old) => key(old) === key(item);
-    // Eş kaynaklı yerleşimler taşınırken başlık ve boyut korunur.
-    const from = removed.find((old) => same(old) && old.baslik === item.baslik && old.boyut === item.boyut);
+    const matches = (old) => same(old) && samePresentation(old, item);
+    const from = removed.find(matches);
     if (from) {
       removed.splice(removed.indexOf(from), 1);
-      if (wasCleared(from)) transferred.push(from);
-      continue;
+      if (wasCleared(from)) transferred.push({ from, exact: true });
+      return false;
     }
-    if (!take(removed, same)) take(pending, (record) => same(record.item)
-      && after.bolumler.some((section) => section.kimlik === parseRichTextLayoutId(record.item.kimlik)?.bolum && section.bloklar?.length));
+    return !take(pending, (record) => matches(record.item) && (!wasCleared(record.item) || removed.some(same)));
+  });
+  for (const item of unmatched) {
+    const same = (old) => key(old) === key(item);
+    const from = removed.find(same);
+    if (from) {
+      removed.splice(removed.indexOf(from), 1);
+      if (wasCleared(from)) transferred.push({ from, exact: false });
+    } else take(pending, (record) => same(record.item) && !wasCleared(record.item));
   }
   for (const item of removed) {
     if (!wasCleared(item)) continue;
-    // İki bölüm aynı kayıtta boşalmış ve sunumları da özdeşse hangi kimliğin taşındığı belgeden okunamaz.
+    // Özdeş sunumlarda veya taşıma sırasında sunum değiştiğinde kaynak kimliği kesin değildir.
     // Olası özgün kimlikler aynı tek kullanımlık kaydı paylaşır, ek geri alma hakkı oluşturmaz.
-    const alternatives = transferred.filter((old) => key(old) === key(item) && old.baslik === item.baslik && old.boyut === item.boyut);
+    const alternatives = transferred.filter(({ from, exact }) => key(from) === key(item) && (!exact || samePresentation(from, item)))
+      .map(({ from }) => from);
     pending.push({ item, version, ...(alternatives.length ? { alternatives } : {}) });
   }
   return pending;
@@ -498,11 +506,16 @@ function savedPresentation(entry, draftComponents, savedDocument, document, clea
   // Aynı bölümde özgün kimlik gerekir. Bölümler arası taşımada yeni kimlik verilir.
   if (prior.some(({ item, alternatives }) => item.kimlik === entry.kimlik || alternatives?.some((old) => old.kimlik === entry.kimlik))) return drawing(entry);
   const present = new Set(added.map((item) => item.kimlik));
-  const known = new Set([...saved, ...prior.map(({ item }) => item)].map((item) => item.kimlik));
+  // Geri alınan alternatif, tek kullanımlık kaydını tüketir ve yeni bir taşıma değildir.
+  const known = new Set(saved.map((item) => item.kimlik));
+  const unused = prior.filter(({ item, alternatives = [] }) => {
+    const restored = [item, ...alternatives].find((old) => present.has(old.kimlik) && !known.has(old.kimlik));
+    if (restored) known.add(restored.kimlik);
+    return !restored;
+  });
   const fresh = added.filter((item) => !known.has(item.kimlik));
   const moved = saved.filter((item) => !present.has(item.kimlik)).length;
-  const available = prior.filter(({ item }) => !present.has(item.kimlik)
-    && document.bolumler.some((part) => part.kimlik === parseRichTextLayoutId(item.kimlik).bolum && part.bloklar?.length));
+  const available = unused.filter(({ item }) => document.bolumler.some((part) => part.kimlik === parseRichTextLayoutId(item.kimlik).bolum && part.bloklar?.length));
   if (fresh.length > moved + available.length) return null;
   const here = (item) => parseRichTextLayoutId(item.kimlik).bolum === section;
   return fresh.filter(here).length <= moved + available.filter(({ item }) => !here(item)).length ? drawing(entry) : null;

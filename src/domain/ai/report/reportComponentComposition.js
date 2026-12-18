@@ -983,7 +983,7 @@ function partWholeIssue(veri, matrix, context, matches = comparable) {
     if (whole?.olcu.tur === 'deger' && (total > whole.olcu.deger || (partition.parcalar.length === quantities.length && total !== whole.olcu.deger))) return 'PARCA';
     if (!strict && column.some((value) => !sameCoverage(first.item, value.item))) return 'PARCA';
     context.wholes?.push(whole?.olcu.tur === 'deger' && sameCoverage(first.item, whole.item)
-      && partition.parcalar.length === quantities.length ? whole : null);
+      && total === whole.olcu.deger ? whole : null);
     if (!strict) continue;
     if (!whole || whole.olcu.tur !== 'deger') return 'PARCA';
     if (!completeCount(whole.item) || column.some((value) => value.refs.some((ref) => !completeCount(context.counts.get(ref)?.item)))) return 'PAYDA';
@@ -1103,6 +1103,13 @@ export function projectRowLabels(rows, reserved) {
   return axisLabels(projects, rows.map((row) => row.hucreler[0].metin), reserved, true);
 }
 
+export function projectSeriesLabels(table, reserved) {
+  const columns = table.sutunlar.slice(1).map(({ baslik }, i) => ({
+    hucreler: [{ tur: 'metin', metin: baslik }, ...table.satirlar.map((row) => row.hucreler[i + 1])]
+  }));
+  return projectRowLabels(columns, reserved);
+}
+
 export function tableChartLabels(components, index, pkg) {
   const result = new Map();
   let context;
@@ -1110,7 +1117,9 @@ export function tableChartLabels(components, index, pkg) {
     if (component.tur !== 'tablo') continue;
     context ??= measureContext(index, pkg);
     const labels = projectRowLabels(component.veri.satirlar, context.reserved);
-    if (labels) result.set(component.kimlik, labels);
+    const series = projectSeriesLabels(component.veri, context.reserved);
+    if (series) result.set(component.kimlik, { kategoriler: labels, seriler: series });
+    else if (labels) result.set(component.kimlik, labels);
   }
   return result;
 }

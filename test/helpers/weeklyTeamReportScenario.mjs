@@ -13,6 +13,7 @@
  * ya da anahtar sözcük eşlemesi yapılmaz.
  */
 import fs from 'node:fs';
+import { evidenceOf } from './reportComponentScenario.mjs';
 import { REPORT_DRAFT_CLAIM_CLASSES } from '../../src/domain/ai/report/reportDraft.js';
 import { normalizeReportSourceNote } from '../../src/domain/ai/report/reportSources.js';
 import { minimalDocx, minimalPdf, minimalXlsx, toUnicodeFont } from './reportSourceFixtures.mjs';
@@ -401,7 +402,7 @@ export function evaluateWeeklyTeamDraft(entry, { ledger = WEEKLY_TEAM_LEDGER, me
   return {
     yetkili_gorev: ledger.beklenen_toplamlar.yetkili_gorev,
     kapsamda_uygun: evidence?.tamlik?.gorevler?.toplam_uygun ?? null,
-    modele_giden_gorev: evidence?.tamlik?.gorevler?.dahil ?? null,
+    modele_giden_gorev: messages.length ? evidenceOf(messages).kanitlar.filter((item) => item.tur === 'gorev').length : null,
     disarida_kalan_gorev: evidence?.tamlik?.gorevler?.disarida_kalan ?? null,
     paket_gorev_kimligi: packageTaskIds.size,
     paket_gorev_kimlikleri: [...packageTaskIds].sort(),

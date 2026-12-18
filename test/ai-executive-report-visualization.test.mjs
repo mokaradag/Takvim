@@ -127,6 +127,22 @@ test('Stüdyo gecikme payını sayılardan yuvarlar ve tarihsel kanıtı değiş
     assert.equal(composition.formatReportMeasure(cell, composition.reportShareParts(cell, valueOf)), '%50,3');
     const chart = { cizim: 'cubuk', baslik: 'Pay', seriler: [{ ad: 'Gecikme', noktalar: [{ etiket: 'Açık', olcu: cell }] }] };
     assert.match(composition.reportChartDescription(chart, null, valueOf), /%50,3/u);
+    const belge = structuredClone(view.belge);
+    const section = belge.bolumler.find((item) => item.kimlik === 'riskler');
+    const old = { kimlik: 'riskler:grafik.1', konum: 0, kaynak: { tur: 'olcu', olculer: [share.id] }, cizim: 'cubuk', baslik: 'Gecikme payı' };
+    section.bilesenler = [old];
+    entry.belge = entry.revizyonlar[0].belge = structuredClone(belge);
+    entry.duzenKimlikleri.set(old.kimlik, editing.layoutDerivationKey(old));
+    old.boyut = 'kompakt';
+    await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, incelemeSurumu: view.incelemeSurumu, belge } });
+    const saved = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    const parts = readZipEntries(await approveAndExport(deps, saved));
+    assert.match(parts.get('word/document.xml').toString(), /<wp:docPr [^>]*descr="[^"]*%50,3/u);
+    const [link] = componentChartLinks(parts);
+    const expected = structuredClone(freeCharts(saved)[0].veri.seriler);
+    assert.equal(expected[0].noktalar[0].olcu.deger, 50.2);
+    expected[0].noktalar[0].olcu.deger = 50.3;
+    checkChartWorkbook(link.doc, readZipEntries(parts.get(link.workbookName)), expected);
     assert.equal(share.deger.oran_yuzde, 50.2);
     assert.ok(view.kanitlar.find((item) => item.kimlik === share.id).ozet.includes('%50,3'));
   });
@@ -211,6 +227,11 @@ test('aylık kanıt paketi: sunucu ölçüleri cetvelle eşleşir, önceki döne
     assert.equal(metrics.yetkili_gorev, 64);
     assert.equal(metrics.kapsamda_uygun, 64);
     assert.equal(metrics.paket_gorev_kimligi, 45);
+    assert.equal(pkg.tamlik.gorevler.dahil, 45);
+    const tasks = (rows) => rows.filter((item) => item.tur === 'gorev').map((item) => item.id).sort();
+    const sent = tasks(evidenceOf(gateway.calls[0].messages).kanitlar);
+    assert.deepEqual(sent, tasks(pkg.kanitlar));
+    assert.equal(sent.length, 45);
     assert.equal(metrics.modele_giden_gorev, 45);
     assert.equal(metrics.disarida_kalan_gorev, 19);
     const { anlatiHedefi } = await import('../scripts/haftalik-ekip-raporu-kiyasi.mjs');
@@ -1077,6 +1098,21 @@ test('parça–bütün sözleşmesi: geçersiz grafikler yalnızca kendi yerinde
     const layers = [{ ad: 'Geciken', noktalar: slices('geciken') }, { ad: 'Yaklaşan', noktalar: upcoming }];
     assert.equal(outcome(stacked('yigilmis_cubuk', layers), subset), 'GECERLI');
     assert.equal(outcome(stacked('yuzde_yigilmis_cubuk', layers), subset), 'PARCA');
+    const exactSum = structuredClone(subset);
+    for (const [i, project] of codes.entries()) {
+      const overdue = measure(exactSum, 'geciken', { project, donem: null }).deger;
+      measure(exactSum, 'acik', { project, donem: null }).deger = overdue + (i ? 2 : 1);
+    }
+    const stackContext = {
+      bolum: { kimlik: 'riskler', rol: 'riskler', kaynak_izni: null }, izinli: [{ tur: 'grafik', en_cok: 1 }, { tur: 'gosterge_karti', en_cok: 1 }],
+      evidencePackage: exactSum, knownRefs: composition.reportCompositionKnownRefs(exactSum), gosterilen: new Set()
+    };
+    const stack = composition.assembleSectionComponents([stacked('yigilmis_cubuk', layers)], stackContext);
+    assert.equal(stack.bilesenler.length, 1);
+    const openCard = (project) => composition.assembleSectionComponents([{ tur: 'gosterge_karti', veri: {
+      kartlar: [{ etiket: 'Açık', olcu: ref(id('acik', { project, donem: null })) }] } }], stackContext);
+    assert.equal(openCard(codes[0]).sorunlar[0]?.kod, 'TEKRAR');
+    assert.equal(openCard(codes[1]).bilesenler.length, 1);
     const coverage = structuredClone(subset);
     coverage.kanitlar.find((item) => item.id === 'E210').kayit_kapsami = 'partial';
     assert.equal(outcome(stacked('yigilmis_cubuk', layers), coverage), 'PARCA');
