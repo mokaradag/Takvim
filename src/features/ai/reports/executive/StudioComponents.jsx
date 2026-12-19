@@ -11,7 +11,7 @@ import {
   REPORT_HIGHLIGHT_LABELS,
   reportCardVariant,
   reportChartDescription,
-  reportChartEvidenceLabels, reportChartLayout,
+  reportChartPresentation, reportChartLayout,
   reportChartPartTones,
   formatReportShare, reportChartShares,
   reportLineChartLabelled, reserveLineLabel,
@@ -393,7 +393,7 @@ function ChartScroll({ chart, vertical, children }) {
 
 function ComponentChart({ component, number, note, partialRefs }) {
   const { nameOf, valueOf } = React.useContext(MeasureLookup);
-  const chart = reportChartEvidenceLabels(component.veri, nameOf);
+  const chart = reportChartPresentation(component.veri, nameOf, valueOf);
   const max = chartMaximum(chart);
   const shape = REPORT_CHART_SHAPES[chart.cizim] ?? REPORT_CHART_SHAPES.cubuk;
   // Word ile aynı yerleşim kararı: seyrek grafik kompakt ve ortalanmış, yoğun grafik tam genişlik.

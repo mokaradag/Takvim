@@ -536,6 +536,29 @@ test('çizgi grafik yalnızca en az üç ardışık dönemin eğilimidir; iki d�
       assert.deepEqual(hidden.map((node) => all(node, 'c:idx')[0].getAttribute('val')), ['0']);
       assert.equal(all(hidden[0], 'c:delete')[0].getAttribute('val'), '1');
       checkChartWorkbook(lines, readZipEntries(componentChartWorkbook(nearby)), nearby.seriler);
+      // Otomatik eksen ve alttaki açıklama çizim alanını daraltır. 100 ile 94 çakışır, 88 okunur kalır.
+      for (const boyut of ['kompakt', 'tam']) {
+        const scaled = structuredClone(nearby);
+        scaled.boyut = boyut;
+        scaled.seriler[1].noktalar[0].olcu.deger = 94;
+        const chartXml = parseDocxXml(componentChartXml(scaled, style), 'chart.xml');
+        const [first, second] = all(chartXml, 'c:ser');
+        assert.equal(all(first, 'c:delete').length, 0);
+        assert.deepEqual(all(second, 'c:dLbl').map((node) =>
+          [all(node, 'c:idx')[0].getAttribute('val'), all(node, 'c:delete')[0].getAttribute('val')]), [['0', '1']], boyut);
+        checkChartWorkbook(chartXml, readZipEntries(componentChartWorkbook(scaled)), scaled.seriler);
+      }
+      // Uçlara yakın payların önbelleği ve çalışma kitabı, tarihsel kanıt yuvarlamasından bağımsızdır.
+      const counts = [0, 1, 2499, 2500];
+      const ratios = { ...trend.veri, cizim: 'cubuk', birim: 'yuzde', seriler: [{ ad: 'Pay', noktalar: counts.map((pay, i) => ({
+        etiket: String(i), olcu: { tur: 'deger', birim: 'yuzde', kanitlar: ['F' + i, 'E' + i, 'E3'], deger: composition.displayPercent(pay, 2500) }
+      })) }] };
+      const valueOf = (id) => id.startsWith('E') ? counts[Number(id.slice(1))] : null;
+      const plotted = composition.reportChartPresentation(ratios, () => null, valueOf);
+      assert.deepEqual(plotted.seriler[0].noktalar.map(({ olcu }) => olcu.deger), [0, 0.04, 99.96, 100]);
+      assert.deepEqual(ratios.seriler[0].noktalar.map(({ olcu }) => olcu.deger), [0, 0, 100, 100]);
+      assert.match(composition.reportChartDescription(plotted, null, valueOf), /%0,1’den az.*%99,9’dan fazla/u);
+      checkChartWorkbook(parseDocxXml(componentChartXml(plotted, style), 'chart.xml'), readZipEntries(componentChartWorkbook(plotted)), plotted.seriler);
       const sample = structuredClone(trend.veri);
       sample.cizim = 'cubuk';
       const [row] = sample.seriler;

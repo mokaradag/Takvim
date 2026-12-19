@@ -5,7 +5,7 @@ import { SaxesParser } from 'saxes';
 import {
   composeReportDraft, reportSourceLabel, REPORT_DATA_COMPONENTS, reportVisualFacts, openTaskRemainder, formatReportMeasure, REPORT_COMPOSITION_SCHEMA_V3, REPORT_HIGHLIGHT_LABELS,
   reportChartDescription, reportComponentSourceNote, reportMeasureNote, reportPartialMeasureRefs, REPORT_CARD_VARIANT_LABELS, REPORT_CHART_SHAPES, reportCardVariant,
-  sameScope, displayPercent, formatReportShare, reportChartEvidenceLabels, reportChartLayout, reportChartPartTones, reportLineChartLabelled, reserveLineLabel, reportChartShares, reportChangeSuffix, reportMeasureChangeText, reportShareParts
+  sameScope, displayPercent, formatReportShare, reportChartPresentation, reportChartLayout, reportChartPartTones, reportLineChartLabelled, reserveLineLabel, reportChartShares, reportChangeSuffix, reportMeasureChangeText, reportShareParts
 } from '../../../domain/ai/report/reportComponentComposition.js';
 import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
 import {
@@ -2617,10 +2617,13 @@ function componentChartXml(chart, style, tones = null) {
   const visible = [];
   const extent = lineLabels && componentChartExtent(chart);
   const max = lineLabels && Math.max(1, ...chart.seriler.flatMap((row) => row.noktalar.map(({ olcu }) => olcu.deger ?? 0)));
+  // Kategori, gösterge ve kenar boşluklarına yaklaşık dört satır, otomatik eksene %20 pay bırak.
+  const labelHeight = 8.5 * 1.2;
+  const plotHeight = lineLabels && (extent.cy / 12700 - 4 * labelHeight) / 1.2;
   const hiddenLineLabels = (row) => row.noktalar.map(({ olcu }, index) => {
     if (olcu.tur !== 'deger') return '';
     const width = formatReportMeasure(olcu).length * 8.5 * 0.55;
-    return reserveLineLabel(visible, { x: index * extent.cx / (12700 * count), y: olcu.deger / max * extent.cy / 12700, width, height: 8.5 * 1.2 }) ? '' : hide(index);
+    return reserveLineLabel(visible, { x: index * extent.cx / (12700 * count), y: olcu.deger / max * plotHeight, width, height: labelHeight }) ? '' : hide(index);
   }).join('');
   const series = chart.seriler.map((entry, seriesIndex) => {
     const column = String.fromCharCode(66 + seriesIndex);
@@ -2845,13 +2848,8 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const componentNote = (component) => noteParagraph(reportComponentSourceNote(component, partialRefs, pkg.istek.donem, scope, options.yerlesim?.get(component.kimlik)));
   // 4I-E4A: yönetici vurgusu kanıt göstermez; kaynağı "Yönetici notu" olarak açıkça yazılır.
   const sourceRun = (item) => textRun(item.kanitlar.length ? ` (Dayanak: ${reportSourceLabel(item.kanitlar)})` : ' (Yönetici notu)');
-  // Grafik önbelleği ve gömülü çalışma kitabı, açıklamayla aynı sunum değerini kullanır.
-  const chartPoint = (point) => {
-    const parts = reportShareParts(point.olcu, valueOf);
-    return parts ? { ...point, olcu: { ...point.olcu, deger: displayPercent(parts.pay, parts.payda) } } : point;
-  };
   const componentXml = (component) => {
-    const data = component.tur === 'grafik' ? reportChartEvidenceLabels(component.veri, nameOf) : component.veri;
+    const data = component.tur === 'grafik' ? reportChartPresentation(component.veri, nameOf, valueOf) : component.veri;
     renderedComponents += 1;
     try {
       switch (component.tur) {
@@ -2887,11 +2885,9 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
             `word/charts/chart-bilesen${index}.xml`, `word/charts/_rels/chart-bilesen${index}.xml.rels`, `word/embeddings/bilesen-verisi${index}.xlsx`
           ]);
           const relId = addRelationship(outputRels, 'rIdBilesenGrafik', REL_CHART, chart.slice('word/'.length));
-          const plotted = data.birim === 'yuzde' ? { ...data, seriler: data.seriler.map((series) =>
-            ({ ...series, noktalar: series.noktalar.map(chartPoint) })) } : data;
-          extraParts.push([chart, Buffer.from(componentChartXml(plotted, style, reportChartPartTones(data, nameOf)))],
+          extraParts.push([chart, Buffer.from(componentChartXml(data, style, reportChartPartTones(data, nameOf)))],
             [chartRels, Buffer.from(relationshipsXml([{ id: 'rIdVeri', type: REL_PACKAGE, target: workbook.replace('word/', '../') }]))],
-            [workbook, componentChartWorkbook(plotted)]);
+            [workbook, componentChartWorkbook(data)]);
           ensureContentType(types.overrides, `/${chart}`, CHART_CONTENT_TYPE);
           ensureContentType(types.overrides, `/${workbook}`, WORKBOOK_CONTENT_TYPE);
           const extent = componentChartExtent(data);

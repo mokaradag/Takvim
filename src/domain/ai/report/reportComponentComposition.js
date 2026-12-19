@@ -728,6 +728,21 @@ export function reportShareParts(cell, valueOf = () => null) {
   return Number.isSafeInteger(part) && Number.isSafeInteger(whole) && whole > 0 && part <= whole ? Object.freeze({ pay: part, payda: whole }) : null;
 }
 
+/** Grafik, açıklama ve çalışma kitabı aynı sayımları kullanır. Yuvarlama payı yok etmemeli veya bütüne eşitlememeli. */
+export function reportChartPresentation(data, nameOf, valueOf) {
+  const chart = reportChartEvidenceLabels(data, nameOf);
+  if (chart.birim !== 'yuzde') return chart;
+  const pointValue = (point) => {
+    const parts = reportShareParts(point.olcu, valueOf);
+    if (!parts) return point;
+    const { pay, payda } = parts;
+    const rounded = displayPercent(pay, payda);
+    const deger = rounded === 0 || rounded === 100 ? pay * 100 / payda : rounded;
+    return { ...point, olcu: { ...point.olcu, deger } };
+  };
+  return { ...chart, seriler: chart.seriler.map((series) => ({ ...series, noktalar: series.noktalar.map(pointValue) })) };
+}
+
 function componentValues(component) {
   return measurePositions(component.tur, component.veri).map(([, , cell]) => cell).filter((cell) => cell?.tur === 'deger');
 }
