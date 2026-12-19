@@ -8,7 +8,7 @@ import {
   completionContent,
   completionFinishReason,
   createLeadingThinkFilter,
-  finalizeToolCalls,
+  completionToolCalls,
   primaryChoice,
   readChatCompletionStream,
   reportedReasoningTokens
@@ -297,8 +297,8 @@ async function* completionAsStream(completion, limits, toolCalls = null) {
   if (text) yield { type: 'text', text };
   const done = { type: 'done', finishReason, model, usage };
   if (toolCalls) {
-    for (let index = 0; index < toolCalls.length; index += 1) yield { type: 'tool_call_started' };
-    done.toolCalls = finishReason === 'length' ? [] : toolCalls;
+    for (let index = 0; index < toolCalls.started; index += 1) yield { type: 'tool_call_started' };
+    done.toolCalls = toolCalls.calls;
   }
   yield done;
 }
@@ -348,29 +348,6 @@ function wireTools(tools) {
   return tools.map((tool) => ({
     type: 'function',
     function: { name: tool.name, description: tool.description, parameters: tool.parameters }
-  }));
-}
-
-/** Tek JSON yanıttaki (akışı yok sayan ağ geçidi) araç çağrıları; biçim akıştakiyle aynı sınırlardan geçer. */
-function completionToolCalls(payload, limits) {
-  const calls = primaryChoice(payload.choices)?.message?.tool_calls;
-  if (calls == null) return [];
-  if (!Array.isArray(calls) || calls.length > limits.maxToolCalls) throw invalidResponse('STREAM_TOOL_CALLS_TOO_MANY');
-  return finalizeToolCalls(calls.map((call, index) => {
-    const fn = call?.function;
-    if (call == null || typeof call !== 'object' || fn == null || typeof fn !== 'object' || typeof fn.name !== 'string'
-      || fn.name.length > limits.maxToolNameChars) {
-      throw invalidResponse('STREAM_TOOL_CALL_MALFORMED');
-    }
-    const args = typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments ?? {});
-    const oversize = args.length > limits.maxToolArgumentChars;
-    return {
-      index,
-      id: typeof call.id === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(call.id) ? call.id : null,
-      name: fn.name,
-      arguments: oversize ? '' : args,
-      oversize
-    };
   }));
 }
 
@@ -489,7 +466,7 @@ export function createOpenAiCompatibleProvider({
       if (type === 'application/json') {
         const payload = await readBoundedJson(response, maxResponseBytes, signal);
         const completion = parseChatCompletion(payload, { streaming: true });
-        const toolCalls = completionToolCalls(payload, limits);
+        const toolCalls = completionToolCalls(primaryChoice(payload.choices).message.tool_calls, limits, completion.finishReason === 'length');
         return { events: completionAsStream(completion, limits, toolCalls) };
       }
       if (type !== 'text/event-stream') {

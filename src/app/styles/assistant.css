@@ -358,7 +358,6 @@
 .rota-assistant-thread {
   /* Mutlak konumlu ekran okuyucu etiketleri de konuşma ile kayar. */
   position: relative;
-  overscroll-behavior-y: contain;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;

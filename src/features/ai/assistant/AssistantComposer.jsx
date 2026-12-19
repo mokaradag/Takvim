@@ -133,6 +133,7 @@ export function AssistantComposer({
   includeText = false,
   onIncludeTextChange,
   maxChars,
+  formRef,
   inputRef
 }) {
   const inputId = useId();
@@ -197,6 +198,7 @@ export function AssistantComposer({
 
   return (
     <form
+      ref={formRef}
       className="rota-assistant-composer"
       onSubmit={(event) => {
         event.preventDefault();

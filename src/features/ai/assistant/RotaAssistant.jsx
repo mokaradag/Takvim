@@ -281,6 +281,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const titleId = useId();
   const panelRef = useRef(null);
   const headingRef = useRef(null);
+  const failureRef = useRef(null);
   const inputRef = useRef(null);
   const draftKey = state.active.viewKey || state.active.key;
   const [drafts, setDrafts] = useState({});
@@ -338,7 +339,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   } : null }), [controller, draftKey, openEvidenceTask, close]);
   const focusTargetRef = useMemo(() => ({
     get current() {
-      return inputRef.current && !inputRef.current.disabled ? inputRef.current : headingRef.current;
+      return inputRef.current && !inputRef.current.disabled ? inputRef.current : failureRef.current || headingRef.current;
     }
   }), []);
 
@@ -359,6 +360,14 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const composerAvailable = drafting || (actual && state.status === 'ready' && !state.refreshing && !state.active.loading && state.readiness?.available
     && state.view !== 'history' && !state.active.failure);
   const pendingFocusRef = useRef(false);
+  // Form kaldırılırken textarea hâlâ DOM'dadır. Yalnızca kaybolan odağı mevcut yönetime devret.
+  const composerRef = useCallback((form) => {
+    if (form || !inputRef.current || inputRef.current !== globalThis.document?.activeElement) return;
+    const current = controller.getState();
+    if (current.status === 'error' || (current.status === 'ready' && !current.readiness?.available)) {
+      pendingFocusRef.current = true;
+    }
+  }, [controller]);
   useEffect(() => { pendingFocusRef.current = open; }, [open, focusRequest]);
   useEffect(() => {
     if (!open || !pendingFocusRef.current) return;
@@ -497,10 +506,10 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     body = <p className="rota-assistant-state"><Spinner size={14} /> Bilgin hazırlanıyor…</p>;
   } else if (state.status === 'error') {
     body = (
-      <div className="rota-assistant-scroll">
+      <div className="rota-assistant-scroll" role="alert" tabIndex={-1} ref={failureRef}>
         <Notice notice={state.failure} onAction={runAction}>
           {state.failure?.action !== 'reload' && (
-            <button type="button" className="btn ghost sm" onClick={() => controller.activate()}>
+            <button type="button" className="btn ghost sm" onClick={() => { pendingFocusRef.current = true; controller.activate(); }}>
               <Icons.Refresh size={12} aria-hidden="true" /> Yeniden dene
             </button>
           )}
@@ -540,7 +549,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     const notice = readinessNotice(readiness);
     body = (
       <div className="rota-assistant-scroll">
-        {notice && <Notice notice={notice} onAction={runAction} />}
+        {notice && <div role="alert" tabIndex={-1} ref={failureRef}><Notice notice={notice} onAction={runAction} /></div>}
         <Welcome
           readiness={readiness}
           mode={state.mode}
@@ -685,6 +694,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
           includeText={state.includeText === true}
           onIncludeTextChange={(value) => controller.setIncludeText(value)}
           maxChars={readiness?.limits?.maxMessageChars || controller.limits.maxMessageChars}
+          formRef={composerRef}
           inputRef={inputRef}
         />
       )}

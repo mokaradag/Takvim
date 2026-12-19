@@ -23,6 +23,7 @@ import {
   assistantReadiness,
   captureConsole,
   createAiStack,
+  listAssistantConversations,
   loadAssistantConversation,
   sendTurn,
   turnRequest,
@@ -133,46 +134,77 @@ test('özellik kapalıyken Aşama 2 yolu aynen çalışır: araç kataloğu yok,
   assert.equal(loaded.body.messages.some((message) => Object.hasOwn(message, 'evidence')), false);
 });
 
-test('ilk açılışta konuşma ve kanıt denetimleri aynı kapıda birbirini beklemeden başlar', async (t) => {
+test('üç sekmede geçmiş ve zorunlu hazırlık sıraya sığar, sıcak açılışta kanıt yeniden yoklanmaz', async (t) => {
+  const { assistantConversationGateStatusForTests: status } = await import('../src/server/ai/assistant/assistantService.js');
   const { db, provider } = groundedStack(t);
-  let release;
-  const barrier = {
-    entered: 0,
-    released: new Promise((resolve) => { release = resolve; }),
-    match: (sql) => sql.includes('TOP (@maxMessages)') || sql.includes('TOP (@maxEvidence)')
-  };
-  db.queryBarrier = barrier;
-  const pending = assistantReadiness();
+  const { promise, resolve } = Promise.withResolvers();
+  let probes = 0;
+  db.queryBarrier = { entered: 0, released: promise, match(sql) {
+    if (sql.includes('TOP (@maxEvidence)')) probes += 1;
+    return /TOP \(@(limit|maxMessages|maxEvidence)\)/.test(sql);
+  } };
+  const pending = Promise.all(Array.from({ length: 3 }, () => Promise.all([listAssistantConversations(), assistantReadiness()])));
   try {
-    await until(() => barrier.entered === 2);
+    await until(() => status().queued === 4);
+    assert.deepEqual(status(), { active: 2, queued: 4, users: 1 });
+    assert.equal(probes, 0);
   } finally {
-    release();
-    db.queryBarrier = null;
+    resolve();
   }
-  const ready = await pending;
-  assert.equal(ready.body.assistant.rotaData.available, true);
+  for (const [history, ready] of await pending) {
+    assert.equal(history.status, 200);
+    assert.equal(ready.body.assistant?.rotaData.available, true);
+  }
+  const cold = probes;
+  assert.ok(cold > 0);
+  assert.equal((await assistantReadiness()).body.assistant.rotaData.available, true);
+  assert.equal(probes, cold);
+  assert.deepEqual(status(), { active: 0, queued: 0, users: 0 });
   assert.equal(provider.calls.length, 0);
 });
 
-test('geciken kanıt denetimi daha yeni konuşma şeması gözlemini geri almaz', async (t) => {
-  const { checkAssistantConversationSchema } = await import('../src/server/ai/assistant/assistantService.js');
+test('zorunlu şema reddi yavaş kanıtı beklemez ve sonraki gözlem korunur', async (t) => {
+  const { checkAssistantConversationSchema, checkAssistantEvidenceSchema } = await import('../src/server/ai/assistant/assistantService.js');
   const { conversationSchemaState } = await import('../src/server/ai/assistant/conversationStore.js');
   const { db } = groundedStack(t, { seed: { aiConversationSchemaMissing: true } });
-  let release;
-  db.queryBarrier = { entered: 0, match: (sql) => sql.includes('TOP (@maxEvidence)'),
-    released: new Promise((resolve) => { release = resolve; }) };
-  const pending = assistantReadiness();
+  const { promise, resolve } = Promise.withResolvers();
+  db.queryBarrier = { entered: 0, match: sql => sql.includes('TOP (@maxEvidence)'), released: promise };
+  const independent = checkAssistantEvidenceSchema();
+  let refused;
+  const pending = assistantReadiness().then(response => { refused = response; });
   try {
-    await until(() => db.queryBarrier.entered === 1 && conversationSchemaState().ready === false);
+    await until(() => db.queryBarrier.entered >= 1 && conversationSchemaState().ready === false);
+    await until(() => Boolean(refused));
+    assert.equal(db.queryBarrier.entered, 1, 'başarısız hazırlık ikinci bir kanıt sorgusu açmaz');
     db.aiConversationSchemaMissing = false;
     await checkAssistantConversationSchema();
     assert.equal(conversationSchemaState().ready, true);
   } finally {
-    release();
-    db.queryBarrier = null;
+    resolve();
+    await Promise.all([independent, pending]);
   }
-  assert.equal((await pending).body.error.details.reason, 'CONVERSATION_SCHEMA_MISSING');
+  assert.equal(refused.body.error.details.reason, 'CONVERSATION_SCHEMA_MISSING');
   assert.equal(conversationSchemaState().ready, true);
+});
+
+test('hazırlık iptali bekleyen sürücü yerini erken bırakmaz ve kanıt yoklaması başlatmaz', async (t) => {
+  const { loadAssistantReadiness, assistantConversationGateStatusForTests: status } = await import('../src/server/ai/assistant/assistantService.js');
+  const { db } = groundedStack(t);
+  const controller = new AbortController();
+  const { promise, resolve } = Promise.withResolvers();
+  db.queryBarrier = { entered: 0, released: promise, match: sql => sql.includes('TOP (@maxMessages)') };
+  const pending = loadAssistantReadiness({ signal: controller.signal });
+  try {
+    await until(() => db.queryBarrier.entered === 1);
+    controller.abort();
+    await assert.rejects(pending, { code: 'AI_CANCELLED' });
+    assert.equal(status().active, 1);
+  } finally {
+    resolve();
+  }
+  await until(() => status().active === 0);
+  assert.ok(!db.statements.some(row => row.sql.includes('TOP (@maxEvidence)')));
+  assert.equal((await assistantReadiness()).body.assistant.rotaData.available, true);
 });
 
 test('araçlar açıkken eksik konuşma şeması hazırlık onayını engeller', async (t) => {
@@ -1371,4 +1403,45 @@ test("iki görev listesi bölümü devam göndergesi seçmez", async (t) => {
   const second = doneOf(await sendTurn({ turnId: randomUUID(), conversationId: first.conversation.id, expectedSequence: 2, message: 'Bunlar kaç görev?' }));
   assert.equal(second.assistantMessage.finishReason, 'clarification');
   assert.equal(stack.db.aiToolLog.length, before);
+});
+
+test('geçici kanıt hatası şema yokluğu sayılmaz, yeni hazırlıkta toparlanır', async (t) => {
+  const { ServerPersistenceError } = await import('../src/server/errors.js');
+  const { evidenceSchemaState } = await import('../src/server/ai/assistant/conversationStore.js');
+  const { db } = groundedStack(t);
+  db.queryBarrier = { match(sql) {
+    if (sql.includes('TOP (@maxEvidence)')) throw new ServerPersistenceError('DATABASE_UNAVAILABLE', 'SQL zaman aşımı.');
+    return false;
+  } };
+  const first = await assistantReadiness();
+  assert.equal(first.body.assistant.rotaData.reason, 'EVIDENCE_SCHEMA_UNKNOWN');
+  assert.equal(first.body.assistant.rotaData.available, false);
+  assert.equal(evidenceSchemaState().ready, null);
+  db.queryBarrier = null;
+  assert.equal((await assistantReadiness()).body.assistant.rotaData.available, true);
+});
+
+test('bir Sicil sıra sınırına ulaşsa da diğer kullanıcı hazırlanır ve kapasite geri gelir', async (t) => {
+  const { AsyncLocalStorage } = await import('node:async_hooks');
+  const { setCurrentUserProvider } = await import('../src/server/identity/currentUserProvider.js');
+  const { assistantConversationGateStatusForTests: status, checkAssistantConversationSchema } = await import('../src/server/ai/assistant/assistantService.js');
+  const { db } = groundedStack(t);
+  const user = new AsyncLocalStorage();
+  setCurrentUserProvider({ getCurrentSicil: () => user.getStore() });
+  const { promise, resolve } = Promise.withResolvers();
+  db.queryBarrier = { entered: 0, match: sql => user.getStore() === AYSE && sql.includes('TOP (@maxMessages)'), released: promise };
+  const pending = user.run(AYSE, () => Promise.all(Array.from({ length: 6 }, () => checkAssistantConversationSchema())));
+  try {
+    await until(() => status().queued === 4);
+    const denied = await user.run(AYSE, assistantReadiness);
+    assert.equal(denied.status, 503);
+    assert.equal(denied.body.error.code, 'AI_BUSY');
+    assert.equal((await user.run(MEHMET, assistantReadiness)).body.assistant.rotaData.available, true);
+    assert.equal((await user.run(999999, assistantReadiness)).status, 401);
+  } finally {
+    resolve();
+    await pending;
+  }
+  assert.equal((await user.run(AYSE, assistantReadiness)).body.assistant.rotaData.available, true);
+  assert.deepEqual(status(), { active: 0, queued: 0, users: 0 });
 });

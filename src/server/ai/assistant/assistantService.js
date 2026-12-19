@@ -343,7 +343,10 @@ export async function loadAssistantReadiness({ signal = null } = {}) {
     label: assistantModeLabel(mode),
     available: routeAvailable(registry, mode)
   }));
-  const rotaData = await checkReadinessSchemas({ config, registry, signal });
+  // Geçmiş listesi de aynı kapıdadır. İsteğe bağlı yoklama zorunlu denetimin
+  // sıra yerini veya süresini tüketmez. İkisi de isteğin iptal sinyaline bağlıdır.
+  await checkAssistantConversationSchema({ signal });
+  const rotaData = config.toolsEnabled ? await rotaDataReadiness({ config, registry, signal }) : null;
   const available = modes.some((mode) => mode.available);
   return {
     available,
@@ -353,19 +356,6 @@ export async function loadAssistantReadiness({ signal = null } = {}) {
     limits: READINESS_LIMITS,
     ...(config.toolsEnabled ? { rotaData } : {})
   };
-}
-
-async function checkReadinessSchemas({ config, registry, signal }) {
-  // Kimlik, rehber ve anahtar doğrulandı. Bağımsız şema sorguları aynı sınırlı
-  // SQL kapısına girer. İki sonuç da gelmeden hazırlık onayı verilmez.
-  const [conversation, data] = await Promise.allSettled([
-    checkAssistantConversationSchema({ signal }),
-    config.toolsEnabled ? rotaDataReadiness({ config, registry, signal }) : null
-  ]);
-  // Gözlemi sorgu anında SQL kapısı kaydeder. Burada yeni bir gözlemin üzerine yazılmaz.
-  if (conversation.status === 'rejected') throw conversation.reason;
-  if (data.status === 'rejected') throw data.reason;
-  return data.value;
 }
 
 /**

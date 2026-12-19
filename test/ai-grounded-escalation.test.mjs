@@ -528,3 +528,70 @@ test("Derin devir dahil her sağlayıcı oturumu ilk turdan önce üretim ilerle
   assert.equal(seen[1], before + 1, 'Derin devri kendi kurulumundan sonra yeni ilerlemeyle başlar; Standart turun ilerlemesini tüketmez');
   assert.equal(deep.outcome, 'grounded');
 });
+
+const emptySelection = { type: 'answer', text: '', chunks: [], reasoning: 1 };
+const lengthSelection = { ...emptySelection, finishReason: 'length' };
+
+for (const [label, interrupted] of [['boş', emptySelection], ['kesik', { type: 'answer', text: '{', finishReason: 'length' }]]) {
+  test(`${label} planın geçici notu aynı oturumdaki model seçimine taşınmaz`, async (t) => {
+    const stack = stackFor(t);
+    stack.provider.enqueue(interrupted, synthesizeNamed, statusAnswer());
+    const response = await sendTurn({ turnId: randomUUID(), message: NAMED_QUESTION, mode: 'deep' });
+    assert.match(doneOf(response).assistantMessage.content, NAMED_ANSWER);
+    const [, repair, selection] = stack.provider.calls;
+    assert.match(systemText(repair.messages), /rota_plan çağrısını ver/);
+    assert.doesNotMatch(systemText(selection.messages), /rota_plan çağrısını ver/);
+    assert.equal(selection.tools.some(tool => tool.name === 'rota_plan'), false);
+    assert.equal(toolResultsOf(selection)[0].evidenceId, 'R1');
+  });
+}
+
+for (const mode of ['standard', 'deep']) {
+  test(`${mode} kipinde salt akıl yürütmeyle kesilen sentez aynı kanıtla bir kez onarılır`, async (t) => {
+    const stack = stackFor(t);
+    const logs = captureConsole(t);
+    stack.provider.enqueue(synthesizeNamed, lengthSelection, statusAnswer());
+    const response = await sendTurn({ turnId: randomUUID(), message: NAMED_QUESTION, mode });
+    assert.match(doneOf(response).assistantMessage.content, NAMED_ANSWER);
+    assert.equal(stack.provider.calls[2].toolChoice, 'none');
+    const [{ context }] = logLines(logs, 'ai.grounded.turn');
+    assert.deepEqual([context.modelRounds, context.toolCalls, context.repairs, context.escalated], [3, 1, 1, mode === 'standard']);
+  });
+}
+
+for (const exhausted of [false, true]) {
+  test(`eksik ölçü onarımında ${exhausted ? 'kesilme yeni hak açmaz' : 'boş yanıt izinli okumayı yasaklamaz'}`, async (t) => {
+    const stack = stackFor(t);
+    stack.provider.enqueue(synthesizeNamed, { type: 'answer', text: JSON.stringify({ kind: 'rota', facts: ['R1:data.tasks.0.status'] }) },
+      exhausted ? lengthSelection : emptySelection, ...exhausted ? [] : [statusAnswer()]);
+    const response = await sendTurn({ turnId: randomUUID(), message: NAMED_QUESTION, mode: 'deep' });
+    const [, , repair, retry] = stack.provider.calls;
+    assert.match(systemText(repair.messages), /METRIC_MISSING/);
+    assert.equal(repair.toolChoice, 'auto');
+    if (exhausted) {
+      assert.equal(retry, undefined);
+      assert.notEqual(doneOf(response).assistantMessage.finishReason, 'stop');
+    } else {
+      assert.equal(retry.toolChoice, 'auto');
+      assert.deepEqual(retry.tools, repair.tools);
+      assert.doesNotMatch(systemText(retry.messages), /Okunan veriyi yeniden isteme|rota_plan çağrısını ver/);
+      assert.match(doneOf(response).assistantMessage.content, NAMED_ANSWER);
+    }
+  });
+}
+
+test('boş ilk plandan sonra ikinci bölümün model seçimi yalnızca güncel isteği görür', async (t) => {
+  const stack = stackFor(t);
+  const logs = captureConsole(t);
+  const plan = { intent: 'rota', language: 'tr', request: countFull,
+    additionalRequests: [{ ...statusNamed, population: { tool: 'rota_task_search' } }] };
+  stack.provider.enqueue(emptySelection, { type: 'tool-calls', calls: [{ name: 'rota_plan', arguments: plan }] },
+    { type: 'answer', text: JSON.stringify({ kind: 'rota', facts: ['R2:data.tasks.0.status', 'R2:data.tasks.0.project.name'] }) });
+  const response = await sendTurn({ turnId: randomUUID(), message: QUESTION + ' ' + NAMED_QUESTION, mode: 'deep' });
+  const selection = stack.provider.calls.at(-1);
+  assert.match(systemText(selection.messages), /2\/2\. bölümü/);
+  assert.doesNotMatch(systemText(selection.messages), /rota_plan çağrısını ver/);
+  assert.match(doneOf(response).assistantMessage.content, NAMED_ANSWER);
+  const [{ context }] = logLines(logs, 'ai.grounded.turn');
+  assert.deepEqual([context.parts, context.modelRounds, context.toolCalls], [2, 3, 2]);
+});

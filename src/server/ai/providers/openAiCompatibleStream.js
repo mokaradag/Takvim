@@ -280,6 +280,24 @@ function accumulateToolCalls(fragments, state, limits) {
   return { started, grew: grew || started > 0 };
 }
 
+/** Tek JSON yanıtında her dizi öğesi ayrı bir çağrıdır. Kesilen çağrının yalnızca başlangıcı bildirilir. */
+export function completionToolCalls(calls, limits, truncated) {
+  if (calls == null) return { started: 0, calls: [] };
+  if (!Array.isArray(calls) || calls.length > limits.maxToolCalls) throw invalid('STREAM_TOOL_CALLS_TOO_MANY');
+  const state = { toolCalls: [] };
+  for (const [index, call] of calls.entries()) {
+    const fn = call?.function;
+    if (!isPlainObject(call) || !isPlainObject(fn) || (!truncated && (typeof fn.name !== 'string' || !fn.name.trim()))
+      || (call.index != null && (!Number.isSafeInteger(call.index) || call.index < 0))) {
+      throw invalid('STREAM_TOOL_CALL_MALFORMED');
+    }
+    // Bazı ağ geçitleri tek yanıtta bağımsız değişkenleri nesne olarak bildirir.
+    const args = isPlainObject(fn.arguments) ? JSON.stringify(fn.arguments) : fn.arguments ?? '{}';
+    accumulateToolCalls([{ ...call, index, function: { ...fn, arguments: args } }], state, limits);
+  }
+  return { started: state.toolCalls.length, calls: truncated ? [] : finalizeToolCalls(state.toolCalls) };
+}
+
 /**
  * Birleştirilmiş çağrılar: kimliği eksik olana kararlı bir kimlik verilir,
  * yinelenen kimlik ayrıştırılır. Adı olmayan çağrı da döner (yürütücü onu

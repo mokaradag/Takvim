@@ -144,8 +144,8 @@ export function toolsForInitialCalls(calls, catalog, toolMessages = null) {
 }
 
 /** Sistem ve güncel isteği korur; önce eski geçmişi, sonra tam araç kümelerini atar. */
-function boundTranscript(transcript) {
-  while (transcript.length > 96) {
+function boundTranscript(transcript, reserved = 0) {
+  while (transcript.length + reserved > 96) {
     const currentUserIndex = transcript.findLastIndex((message) => message.role === 'user');
     const historyIndex = transcript.findIndex((message, index) => index < currentUserIndex && message.role !== 'system');
     if (historyIndex >= 0) { transcript.splice(historyIndex, 1); continue; }
@@ -2634,6 +2634,14 @@ export async function runGroundedTurn(session, {
   }
 }
 
+/** Geçici not yalnızca izleyen isteğe eklenir, bölüm veya devir dökümüne yazılmaz. */
+function retryInstruction(empty, planning, canCallTools) {
+  const reason = empty ? 'Önceki tur boş bitti.' : 'Çıktı sınırına ulaştın.';
+  if (planning) return `${reason} Kapsamı değiştirmeden yalnızca tam rota_plan çağrısını ver. Okumaları sunucu kurabiliyorsa calls yazma.`;
+  if (canCallTools) return `${reason} Bildirilen isteği koru. Yalnızca eksik kanıt için izinli aracı çağır, kanıt yeterliyse kısa olgu seçimi JSON’u ver.`;
+  return `${reason} Okunan veriyi yeniden isteme. En fazla 8 iddiayla yalnızca kanıt seçimi JSON nesnesini ver. Listenin tüm satırları için * kullan.`;
+}
+
 async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
   const { ledger, executor, containment, status, catalog, limits, session } = turn;
   // İlk okuma girişimi niyeti dondurur; boş kanıt defteri yürütmeyi geri almaz.
@@ -2760,6 +2768,7 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
       if (outcome) return finish(turn, outcome.verdict, onText, outcome.selectedBy);
     }
   };
+  let retryNote = null;
   let allowTools = resumed ? !frozen() : true;
   for (;;) {
     // Geçerliliğini yitiren kanıt dökümdedir: başka bir sağlayıcı turu ya da görünür yanıt olamaz.
@@ -2769,14 +2778,15 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
       if (await revalidate(turn) || ledger.revoked()) return finish(turn, unavailableVerdict(turn.locale), onText);
     }
     const canCallTools = allowTools && toolsAvailable();
+    const planning = canCallTools && !frozen() && !turn.decision && !turn.request;
     status(ASSISTANT_STREAM_PHASES.GENERATING);
     turn.modelRounds += 1;
-    boundTranscript(turn.transcript);
+    boundTranscript(turn.transcript, retryNote ? 1 : 0);
     const purpose = roundPurpose(turn, canCallTools);
     turn.trace.pending = null;
     const startedAt = Date.now();
     let result;
-    if (turn.serverPlan && !frozen() && !turn.decision && !turn.request && canCallTools) {
+    if (turn.serverPlan && planning) {
       // Seçilen adayla özgün analitik plan: model turu açılmaz (zayıf modelin niyeti yeniden kurması gerekmez).
       const replay = turn.serverPlan;
       turn.serverPlan = null;
@@ -2787,8 +2797,10 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
       // Salt seçimde yalnızca dökümdeki araç sonuçlarını açıklayan şemalar gerekir.
       // Çağrı iznini toolChoice ve aşağıdaki yürütme denetimi ayrı ayrı kapatır.
       const usedTools = canCallTools ? null : new Set(turn.transcript.flatMap((message) => (message.toolCalls || []).map((call) => call.name)));
+      const messages = retryNote ? [...turn.transcript, { role: 'system', content: retryNote }] : turn.transcript;
+      retryNote = null;
       result = await session.round({
-        messages: turn.transcript,
+        messages,
         // Plan aracı salt okunur araçlarla birlikte sunulur: plan çağrıları kendi içinde ya da yanında taşıyabilir.
         // Veri okunmadan araç kümesi kayıt defterinin tamamıdır ve sırası sabittir (önek önbelleği soruya göre
         // bozulmaz); anlamsal danışmanlık yalnızca sistem notundaki aday sırasıdır.
@@ -2796,7 +2808,7 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
           : usedTools ? catalog.filter((tool) => usedTools.has(tool.name) && (!turn.permittedTools || turn.permittedTools.has(tool.name)))
           : !frozen() ? [typedPlanningTool(catalog), ...catalog] : turn.permittedTools ? catalog.filter((tool) => turn.permittedTools.has(tool.name)) : catalog,
         // İstek kabul edilene dek (düzeltme turları dâhil) yanıt yalnızca plan çağrısı olabilir: zayıf model düz metne kaçamaz.
-        toolChoice: !canCallTools ? 'none' : !frozen() && !turn.decision && !turn.request ? PLAN_TOOL_CHOICE : 'auto',
+        toolChoice: !canCallTools ? 'none' : planning ? PLAN_TOOL_CHOICE : 'auto',
         onEvent: async (event) => {
           turn.progress();
           if (event.type === 'thinking') status(ASSISTANT_STREAM_PHASES.THINKING);
@@ -2821,9 +2833,7 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
       if (!turn.emptyRetried && (session.remainingMs?.() ?? 0) >= EMPTY_COMPLETION_RETRY_MIN_MS) {
         turn.emptyRetried = true;
         turn.trace.pending = 'retry';
-        instruct(turn, !frozen()
-          ? 'Önceki tur boş bitti. Açıklama yazmadan yalnızca rota_plan çağrısını ver. İstenen kapsamı koru.'
-          : 'Önceki tur boş bitti. Okunan veriyi yeniden isteme. Yalnızca doğrulanabilir olguları seçen kısa JSON döndür.', { repair: true });
+        retryNote = retryInstruction(true, planning, canCallTools);
         continue;
       }
       if (safeClarification()) return plannerChoice(turn, clarificationFallback, onText);
@@ -2837,18 +2847,16 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
       if (reported) turn.models.push(reported);
     }
     if (result.finishReason === 'length') {
-      // Hiç çıktı yoksa kısaltılacak bir plan da yoktur. Aynı bütçeyi ikinci
-      // kez tüketmeden mevcut devir sınırını ve güvenli sonlandırmayı uygula.
-      if (result.reasoningOnly && (deepCanHelp() || turn.escalated)) return fallback('LENGTH');
+      // İki profil de plan üretemediyse dur. Okunmuş kanıtla yapılan seçimde
+      // ise devirden sonra bile kalan tek onarım hakkı kullanılabilir.
+      if (result.reasoningOnly && (deepCanHelp() || turn.escalated && planning)) return fallback('LENGTH');
       if (turn.repairsLeft > 0) {
         turn.repairsLeft -= 1;
         turn.repaired = true;
         turn.trace.repairs += 1;
         turn.trace.pending = 'repair';
-        allowTools = !frozen();
-        instruct(turn, !frozen()
-          ? 'Çıktı sınırına ulaştın. Kapsamı değiştirmeden yalnızca tam rota_plan çağrısını ver. Okumaları sunucu kurabiliyorsa calls yazma.'
-          : 'Kesilen çıktı geçersiz. En fazla 8 iddiayla yalnızca kanıt seçimi JSON nesnesini ver. Listenin tüm satırları için * kullan.', { repair: true });
+        allowTools = canCallTools && !evidenceReady();
+        retryNote = retryInstruction(false, planning, allowTools);
         continue;
       }
       return fallback('LENGTH');

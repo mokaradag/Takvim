@@ -467,3 +467,32 @@ test("desteklenen şablonlar sonraki sistem notlarını ve sabit öneki korur", 
   assert.deepEqual(unsupported.requests[0].body.messages, messages);
   assert.equal(unsupported.requests.length, 1, 'unsupported templates do not trigger an alternate request');
 });
+
+for (const format of ['JSON', 'SSE']) {
+  const wire = (calls, finish_reason = 'length') => {
+    const message = { role: 'assistant', content: null, reasoning_content: 'gizli düşünce', tool_calls: calls };
+    return providerWith(() => format === 'JSON' ? Response.json({ choices: [{ message, finish_reason }] })
+      : sseResponse([chunk(message), chunk({}, { finish_reason })])).provider;
+  };
+  test(`${format} kesik çağrının başlangıcını salt akıl yürütmeden ayırır`, async (t) => {
+    for (const fn of [null, { arguments: '{"x":' }, { name: 'rota_', arguments: '{' }]) {
+      const provider = wire(fn ? [{ type: 'function', function: fn }] : [], 'max_tokens');
+      const { gateway } = gatewayFor(t, { provider });
+      const result = await gateway.runToolSession({ profile: 'chat.tools', run: session => session.round({ messages: TRANSCRIPT.slice(0, 2), tools: TOOLS }) });
+      assert.equal(Boolean(result.reasoningOnly), !fn);
+      assert.equal(result.finishReason, 'length');
+      assert.deepEqual(result.toolCalls, []);
+      assert.doesNotMatch(JSON.stringify(result), /gizli düşünce/);
+    }
+  });
+
+  test(`${format} uzunluk bildirimi bozuk çağrı yapısını geçerli kılmaz`, async () => {
+    for (const call of [{ type: 'custom', function: { name: 'rota_a' } }, { function: [] }, { function: { name: 1 } },
+      { function: { name: 'x'.repeat(65) } }, { function: { arguments: 42 } }]) {
+      for (const finish of ['length', 'tool_calls']) {
+        await assert.rejects(async () => collect(await toolStream(wire([call], finish))),
+          error => error.code === 'AI_PROVIDER_RESPONSE_INVALID' && error.details.reason === 'STREAM_TOOL_CALL_MALFORMED');
+      }
+    }
+  });
+}
