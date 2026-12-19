@@ -2805,6 +2805,20 @@ test('kayıtlı çizgide çakışan etiketlerden biri gizlenir, liste ve erişil
     act(() => resize(167));
     assert.deepEqual(labels(), ['100']);
     assert.equal(view.host.querySelectorAll('.ers-line-point').length, 4);
+    // İki etiket birbirine değmese bile alt değer, üst serinin noktasını örtemez.
+    const points = [...view.host.querySelectorAll('.ers-line-point')];
+    const area = view.host.querySelector('.ers-line-area');
+    for (const [i, point] of points.entries()) {
+      const y = [25, 70, 26, 86][i];
+      point.getBoundingClientRect = () => ({ left: i % 2 * 45 + 6, top: y - 4, width: 8, height: 8 });
+      nodes[i].getBoundingClientRect = () => ({ left: i % 2 * 45, top: y + (nodes[i].classList.contains('is-below') ? 8 : -20), width: 20, height: 12 });
+    }
+    for (const bottom of [120, 120, 100, 120]) {
+      area.getBoundingClientRect = () => ({ bottom });
+      act(() => resize(bottom));
+      assert.equal(nodes[3].classList.contains('is-below'), bottom === 120);
+      assert.deepEqual(labels(), bottom === 120 ? ['100', '70', '60'] : ['100', '70']);
+    }
     for (const value of ['100', '99', '70', '60']) {
       assert.ok(view.host.querySelector('.ers-line-values').textContent.includes(value));
       assert.ok(view.host.querySelector('[role="img"]').getAttribute('aria-label').includes(value));

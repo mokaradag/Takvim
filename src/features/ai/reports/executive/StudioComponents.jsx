@@ -299,6 +299,7 @@ function observeChartSize(node, measure, child = null) {
       frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => measure()); });
     };
     window.addEventListener('resize', resize);
+    resize();
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener('resize', resize);
@@ -322,15 +323,33 @@ function LineChart({ chart, max }) {
     const node = area.current;
     const measure = ([entry] = []) => {
       const height = entry?.contentRect.height || node.clientHeight || 127;
-      const visible = [];
-      // Gizlenen etiketin kutusu da ölçülebilir. Genişleyen alanda yeniden gösterilebilir.
       const labels = [...node.querySelectorAll('.ers-line-label')];
-      const boxes = labels.map((label) => {
+      const points = [...node.querySelectorAll('.ers-line-point')].map((point) => {
+        const { left, top, width, height } = point.getBoundingClientRect();
+        return { x: left + width / 2, y: top + height / 2, width, height };
+      });
+      const bottom = node.getBoundingClientRect().bottom;
+      // Her ölçümde üst konumu esas al. Önceki karede alta taşınan etiket de aynı sonucu vermeli.
+      const boxes = labels.map((label, index) => {
         const rect = label.getBoundingClientRect();
-        return rect.width ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, width: rect.width, height: rect.height }
+        const point = points[index];
+        const center = rect.top + rect.height / 2;
+        return rect.width ? { x: rect.left + rect.width / 2, y: point.width ? point.y - Math.abs(point.y - center) : center,
+          width: rect.width, height: rect.height }
           : { x: parseFloat(label.style.left), y: parseFloat(label.style.top) * height / 100, width: 1, height: 13.2 };
       });
-      labels.forEach((label, index) => { label.style.visibility = reserveLineLabel(visible, boxes[index]) ? '' : 'hidden'; });
+      // Etiketlerin kendi aralarındaki gizleme sırasını koru. Nokta işaretini örten değeri yer varsa alta taşı.
+      const above = [];
+      const occupied = points.filter((point) => point.width);
+      labels.forEach((label, index) => {
+        const box = boxes[index];
+        const eligible = reserveLineLabel(above, box);
+        const top = eligible && reserveLineLabel(occupied, box);
+        const below = { ...box, y: 2 * points[index].y - box.y };
+        const lower = eligible && !top && below.y + box.height / 2 <= bottom && reserveLineLabel(occupied, below);
+        label.classList.toggle('is-below', lower);
+        label.style.visibility = top || lower ? '' : 'hidden';
+      });
     };
     return observeChartSize(node, measure);
   }, [labelled, chart, valueOf]);
@@ -394,7 +413,7 @@ function ShareNote({ chart, partialRefs }) {
 function ChartScroll({ chart, vertical, children }) {
   const region = React.useRef(null);
   const [overflow, setOverflow] = React.useState(false);
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const node = region.current;
     const measure = () => setOverflow(node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight);
     return observeChartSize(node, measure, node.firstElementChild);
