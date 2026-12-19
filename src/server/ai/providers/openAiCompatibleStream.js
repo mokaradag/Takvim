@@ -297,10 +297,10 @@ export function completionToolCalls(calls, limits, truncated) {
   if (calls == null) return { started: 0, calls: [] };
   if (!Array.isArray(calls) || calls.length > limits.maxToolCalls) throw invalid('STREAM_TOOL_CALLS_TOO_MANY');
   const state = { toolCalls: [] };
-  for (const [index, call] of calls.entries()) {
-    accumulateToolCalls([completionToolFragment(call, index, truncated)], state, limits);
-  }
-  return { started: state.toolCalls.length, calls: truncated ? [] : finalizeToolCalls(state.toolCalls) };
+  const fragments = calls.map((call, index) => completionToolFragment(call, index, truncated));
+  const { started } = accumulateToolCalls(fragments, state, limits);
+  const executable = truncated ? [] : finalizeToolCalls(state.toolCalls);
+  return { started, calls: executable };
 }
 
 /**
