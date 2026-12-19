@@ -437,6 +437,14 @@ export function reportLineChartLabelled(chart) {
   return chart?.cizim === 'cizgi' && (chart.seriler[0]?.noktalar.length ?? 0) * chart.seriler.length <= 24;
 }
 
+// Koordinatlar etiket merkezidir. Yalnızca görünür etiketler sonraki noktaların alanını kaplar.
+export function reserveLineLabel(visible, box) {
+  if (visible.some((other) => Math.abs(box.x - other.x) * 2 < box.width + other.width
+    && Math.abs(box.y - other.y) * 2 < box.height + other.height)) return false;
+  visible.push(box);
+  return true;
+}
+
 /**
  * Son kabul kapısı — grafik uygunluğu (model önerisi, dönüşüm ve ölçüden bileşen kurma ortaktır): az veri için büyük
  * grafik yerine kart ya da düzyazı kullanılır. Çizgi en az üç ardışık dönem (yalnızca zaman ekseni), pasta ve halka en az üç pozitif dilim, yığılmış türler en az
@@ -720,6 +728,25 @@ export function reportShareParts(cell, valueOf = () => null) {
   return Number.isSafeInteger(part) && Number.isSafeInteger(whole) && whole > 0 && part <= whole ? Object.freeze({ pay: part, payda: whole }) : null;
 }
 
+/** Grafik, açıklama ve çalışma kitabı aynı sayımları kullanır. Yuvarlama payı yok etmemeli veya bütüne eşitlememeli. */
+export function reportChartPresentation(data, nameOf, valueOf) {
+  const chart = reportChartEvidenceLabels(data, nameOf);
+  if (chart.birim !== 'yuzde') return chart;
+  const pointValue = (point) => {
+    const parts = reportShareParts(point.olcu, valueOf);
+    if (!parts) return point;
+    const { pay, payda } = parts;
+    const rounded = displayPercent(pay, payda);
+    const deger = rounded === 0 || rounded === 100 ? pay * 100 / payda : rounded;
+    const plotted = { ...point, olcu: { ...point.olcu, deger } };
+    if (deger !== rounded) plotted.payEtiketi = formatReportShare({ pay: rounded, deger: pay, toplam: payda });
+    return plotted;
+  };
+  const plotted = { ...chart };
+  plotted.seriler = chart.seriler.map((series) => ({ ...series, noktalar: series.noktalar.map(pointValue) }));
+  return plotted;
+}
+
 function componentValues(component) {
   return measurePositions(component.tur, component.veri).map(([, , cell]) => cell).filter((cell) => cell?.tur === 'deger');
 }
@@ -983,7 +1010,7 @@ function partWholeIssue(veri, matrix, context, matches = comparable) {
     if (whole?.olcu.tur === 'deger' && (total > whole.olcu.deger || (partition.parcalar.length === quantities.length && total !== whole.olcu.deger))) return 'PARCA';
     if (!strict && column.some((value) => !sameCoverage(first.item, value.item))) return 'PARCA';
     context.wholes?.push(whole?.olcu.tur === 'deger' && sameCoverage(first.item, whole.item)
-      && partition.parcalar.length === quantities.length ? whole : null);
+      && total === whole.olcu.deger ? whole : null);
     if (!strict) continue;
     if (!whole || whole.olcu.tur !== 'deger') return 'PARCA';
     if (!completeCount(whole.item) || column.some((value) => value.refs.some((ref) => !completeCount(context.counts.get(ref)?.item)))) return 'PAYDA';
@@ -1103,6 +1130,13 @@ export function projectRowLabels(rows, reserved) {
   return axisLabels(projects, rows.map((row) => row.hucreler[0].metin), reserved, true);
 }
 
+export function projectSeriesLabels(table, reserved) {
+  const columns = table.sutunlar.slice(1).map(({ baslik }, i) => ({
+    hucreler: [{ tur: 'metin', metin: baslik }, ...table.satirlar.map((row) => row.hucreler[i + 1])]
+  }));
+  return projectRowLabels(columns, reserved);
+}
+
 export function tableChartLabels(components, index, pkg) {
   const result = new Map();
   let context;
@@ -1110,7 +1144,9 @@ export function tableChartLabels(components, index, pkg) {
     if (component.tur !== 'tablo') continue;
     context ??= measureContext(index, pkg);
     const labels = projectRowLabels(component.veri.satirlar, context.reserved);
-    if (labels) result.set(component.kimlik, labels);
+    const series = projectSeriesLabels(component.veri, context.reserved);
+    if (series) result.set(component.kimlik, { kategoriler: labels, seriler: series });
+    else if (labels) result.set(component.kimlik, labels);
   }
   return result;
 }

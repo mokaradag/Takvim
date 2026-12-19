@@ -127,6 +127,22 @@ test('Stüdyo gecikme payını sayılardan yuvarlar ve tarihsel kanıtı değiş
     assert.equal(composition.formatReportMeasure(cell, composition.reportShareParts(cell, valueOf)), '%50,3');
     const chart = { cizim: 'cubuk', baslik: 'Pay', seriler: [{ ad: 'Gecikme', noktalar: [{ etiket: 'Açık', olcu: cell }] }] };
     assert.match(composition.reportChartDescription(chart, null, valueOf), /%50,3/u);
+    const belge = structuredClone(view.belge);
+    const section = belge.bolumler.find((item) => item.kimlik === 'riskler');
+    const old = { kimlik: 'riskler:grafik.1', konum: 0, kaynak: { tur: 'olcu', olculer: [share.id] }, cizim: 'cubuk', baslik: 'Gecikme payı' };
+    section.bilesenler = [old];
+    entry.belge = entry.revizyonlar[0].belge = structuredClone(belge);
+    entry.duzenKimlikleri.set(old.kimlik, editing.layoutDerivationKey(old));
+    old.boyut = 'kompakt';
+    await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, incelemeSurumu: view.incelemeSurumu, belge } });
+    const saved = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    const parts = readZipEntries(await approveAndExport(deps, saved));
+    assert.match(parts.get('word/document.xml').toString(), /<wp:docPr [^>]*descr="[^"]*%50,3/u);
+    const [link] = componentChartLinks(parts);
+    const expected = structuredClone(freeCharts(saved)[0].veri.seriler);
+    assert.equal(expected[0].noktalar[0].olcu.deger, 50.2);
+    expected[0].noktalar[0].olcu.deger = 50.3;
+    checkChartWorkbook(link.doc, readZipEntries(parts.get(link.workbookName)), expected);
     assert.equal(share.deger.oran_yuzde, 50.2);
     assert.ok(view.kanitlar.find((item) => item.kimlik === share.id).ozet.includes('%50,3'));
   });
@@ -211,6 +227,11 @@ test('aylık kanıt paketi: sunucu ölçüleri cetvelle eşleşir, önceki döne
     assert.equal(metrics.yetkili_gorev, 64);
     assert.equal(metrics.kapsamda_uygun, 64);
     assert.equal(metrics.paket_gorev_kimligi, 45);
+    assert.equal(pkg.tamlik.gorevler.dahil, 45);
+    const tasks = (rows) => rows.filter((item) => item.tur === 'gorev').map((item) => item.id).sort();
+    const sent = tasks(evidenceOf(gateway.calls[0].messages).kanitlar);
+    assert.deepEqual(sent, tasks(pkg.kanitlar));
+    assert.equal(sent.length, 45);
     assert.equal(metrics.modele_giden_gorev, 45);
     assert.equal(metrics.disarida_kalan_gorev, 19);
     const { anlatiHedefi } = await import('../scripts/haftalik-ekip-raporu-kiyasi.mjs');
@@ -501,6 +522,55 @@ test('çizgi grafik yalnızca en az üç ardışık dönemin eğilimidir; iki d�
       const chart = parseDocxXml(componentChartXml(trend.veri, style), 'chart.xml');
       assert.equal(all(chart, 'c:lineChart').length, 1);
       checkChartWorkbook(chart, readZipEntries(componentChartWorkbook(trend.veri)), trend.veri.seriler);
+      const nearby = structuredClone(trend.veri);
+      nearby.seriler.push({ ...structuredClone(nearby.seriler[0]), ad: 'İkinci' });
+      for (const [i, value] of [100, 100, 100].entries()) {
+        nearby.seriler[0].noktalar[i].olcu.deger = value;
+        nearby.seriler[1].noktalar[i].olcu.deger = [99, 88, 50][i];
+      }
+      const lines = parseDocxXml(componentChartXml(nearby, style), 'chart.xml');
+      const lineSeries = all(lines, 'c:ser');
+      assert.equal(lineSeries.length, 2);
+      assert.equal(all(lineSeries[0], 'c:delete').length, 0);
+      const hidden = all(lineSeries[1], 'c:dLbl');
+      assert.deepEqual(hidden.map((node) => all(node, 'c:idx')[0].getAttribute('val')), ['0']);
+      assert.equal(all(hidden[0], 'c:delete')[0].getAttribute('val'), '1');
+      checkChartWorkbook(lines, readZipEntries(componentChartWorkbook(nearby)), nearby.seriler);
+      // Otomatik eksen ve alttaki açıklama çizim alanını daraltır. 100 ile 94 çakışır, 88 okunur kalır.
+      for (const boyut of ['kompakt', 'tam']) {
+        const scaled = structuredClone(nearby);
+        scaled.boyut = boyut;
+        scaled.seriler[1].noktalar[0].olcu.deger = 94;
+        const chartXml = parseDocxXml(componentChartXml(scaled, style), 'chart.xml');
+        const [first, second] = all(chartXml, 'c:ser');
+        assert.equal(all(first, 'c:delete').length, 0);
+        assert.deepEqual(all(second, 'c:dLbl').map((node) =>
+          [all(node, 'c:idx')[0].getAttribute('val'), all(node, 'c:delete')[0].getAttribute('val')]), [['0', '1']], boyut);
+        checkChartWorkbook(chartXml, readZipEntries(componentChartWorkbook(scaled)), scaled.seriler);
+      }
+      // Uçlara yakın payların önbelleği ve çalışma kitabı, tarihsel kanıt yuvarlamasından bağımsızdır.
+      const counts = [0, 1, 2499, 2500];
+      const ratios = { ...trend.veri, cizim: 'cubuk', birim: 'yuzde', seriler: [{ ad: 'Pay', noktalar: counts.map((pay, i) => ({
+        etiket: String(i), olcu: { tur: 'deger', birim: 'yuzde', kanitlar: ['F' + i, 'E' + i, 'E3'], deger: composition.displayPercent(pay, 2500) }
+      })) }] };
+      const valueOf = (id) => id.startsWith('E') ? counts[Number(id.slice(1))] : null;
+      const plotted = composition.reportChartPresentation(ratios, () => null, valueOf);
+      assert.deepEqual(plotted.seriler[0].noktalar.map(({ olcu }) => olcu.deger), [0, 0.04, 99.96, 100]);
+      assert.deepEqual(ratios.seriler[0].noktalar.map(({ olcu }) => olcu.deger), [0, 0, 100, 100]);
+      assert.match(composition.reportChartDescription(plotted, null, valueOf), /%0,1’den az.*%99,9’dan fazla/u);
+      for (const cizim of ['cubuk', 'yatay_cubuk', 'cizgi']) {
+        for (const boyut of ['kompakt', 'tam']) {
+          const output = parseDocxXml(componentChartXml({ ...plotted, cizim, boyut }, style), 'chart.xml');
+          assert.deepEqual(all(output, 'c:dLbl').map((label) => [
+            all(label, 'c:idx')[0].getAttribute('val'), all(label, 'c:numFmt')[0].getAttribute('formatCode')
+          ]), [['1', '"%0,1’den az"'], ['2', '"%99,9’dan fazla"']]);
+          checkChartWorkbook(output, readZipEntries(componentChartWorkbook(plotted)), plotted.seriler);
+        }
+      }
+      const tiny = composition.reportChartPresentation(ratios, () => null, (ref) => ref === 'E3' ? 7000 : valueOf(ref));
+      assert.equal(tiny.seriler[0].noktalar[1].olcu.deger, 100 / 7000);
+      assert.equal(tiny.seriler[0].noktalar[1].payEtiketi, '%0,1’den az');
+      checkChartWorkbook(parseDocxXml(componentChartXml(tiny, style), 'chart.xml'), readZipEntries(componentChartWorkbook(tiny)), tiny.seriler);
       const sample = structuredClone(trend.veri);
       sample.cizim = 'cubuk';
       const [row] = sample.seriler;
@@ -1077,6 +1147,21 @@ test('parça–bütün sözleşmesi: geçersiz grafikler yalnızca kendi yerinde
     const layers = [{ ad: 'Geciken', noktalar: slices('geciken') }, { ad: 'Yaklaşan', noktalar: upcoming }];
     assert.equal(outcome(stacked('yigilmis_cubuk', layers), subset), 'GECERLI');
     assert.equal(outcome(stacked('yuzde_yigilmis_cubuk', layers), subset), 'PARCA');
+    const exactSum = structuredClone(subset);
+    for (const [i, project] of codes.entries()) {
+      const overdue = measure(exactSum, 'geciken', { project, donem: null }).deger;
+      measure(exactSum, 'acik', { project, donem: null }).deger = overdue + (i ? 2 : 1);
+    }
+    const stackContext = {
+      bolum: { kimlik: 'riskler', rol: 'riskler', kaynak_izni: null }, izinli: [{ tur: 'grafik', en_cok: 1 }, { tur: 'gosterge_karti', en_cok: 1 }],
+      evidencePackage: exactSum, knownRefs: composition.reportCompositionKnownRefs(exactSum), gosterilen: new Set()
+    };
+    const stack = composition.assembleSectionComponents([stacked('yigilmis_cubuk', layers)], stackContext);
+    assert.equal(stack.bilesenler.length, 1);
+    const openCard = (project) => composition.assembleSectionComponents([{ tur: 'gosterge_karti', veri: {
+      kartlar: [{ etiket: 'Açık', olcu: ref(id('acik', { project, donem: null })) }] } }], stackContext);
+    assert.equal(openCard(codes[0]).sorunlar[0]?.kod, 'TEKRAR');
+    assert.equal(openCard(codes[1]).bilesenler.length, 1);
     const coverage = structuredClone(subset);
     coverage.kanitlar.find((item) => item.id === 'E210').kayit_kapsami = 'partial';
     assert.equal(outcome(stacked('yigilmis_cubuk', layers), coverage), 'PARCA');
@@ -1291,5 +1376,43 @@ test('görsel ek ölçüler katalogdaki gecikme payını ve bölüm odağındaki
     assert.doesNotMatch(supported.bolumler.find((item) => item.kimlik === brief.kimlik).yonerge, /aktarılacak bir gelişme ya da kayıt yok/u);
     assert.ok(supported.bolumler.find((item) => item.kimlik === brief.kimlik).sozcuk_araligi[1] > 40);
     assert.ok(plan.bolumler.reduce((n, item) => n + item.sozcuk_araligi[0], 0) >= 2500);
+  });
+});
+
+test('Stüdyo proje serilerini eski istemcinin kategori dizisinden ayrı iletir', async () => {
+  const projects = L.is_akislari.slice(0, 3).map((stream) => stream.proje_kodu);
+  const gateway = studioGateway(({ messages }) => {
+    const draft = JSON.parse(writerResponseFor(messages));
+    const pkg = evidenceOf(messages);
+    const satirlar = ['acik', 'geciken'].map((name) => {
+      const kanitlar = projects.map((project) => measure(pkg, name, { project, donem: null }).id);
+      return { hucreler: [{ tur: 'metin', metin: name === 'acik' ? 'Açık' : 'Geciken' }, ...kanitlar.map(ref)], kanitlar };
+    });
+    const sutunlar = [{ kimlik: 'gosterge', tur: 'metin', baslik: 'Gösterge' }, ...['Altyapı', 'Portal', 'Veri'].map((baslik, i) =>
+      ({ kimlik: 'proje' + i, tur: 'olcu', baslik, birim: 'adet' }))];
+    draft.bolumler.find((part) => part.kimlik === 'faaliyetler').bilesenler = [
+      { tur: 'tablo', veri: { baslik: 'Proje durumu', sutunlar, satirlar } }
+    ];
+    return { text: JSON.stringify(draft) };
+  });
+  await withMonthly(gateway, async ({ deps }) => {
+    const view = await generate(deps, monthlyTeamReportConfig({ bilesenler: COMPONENTS }));
+    const table = view.duzen.taslakBilesenleri.find((item) => item.bilesen.tur === 'tablo');
+    assert.ok(table, JSON.stringify(componentIssues(view)));
+    assert.ok(table.donusumEtiketleri == null || Array.isArray(table.donusumEtiketleri));
+    assert.deepEqual(table.donusumSerileri, projects);
+    assert.ok(table.donusumler.some((choice) => choice.cizim === 'cubuk' && choice.uygun));
+    assert.equal(table.seriliDonusumler, undefined);
+  });
+  const seed = monthlyTeamReportSeed();
+  seed.projects[1].ProjectName = projects[0];
+  await withStudioStack({ sicil: MONTHLY_TEAM_LEADER, seed, gateway, now: MONTHLY_TEAM_NOW }, async ({ deps }) => {
+    const view = await generate(deps, monthlyTeamReportConfig({ bilesenler: COMPONENTS }));
+    const table = view.duzen.taslakBilesenleri.find((item) => item.bilesen.tur === 'tablo');
+    assert.ok(table, JSON.stringify(componentIssues(view)));
+    assert.notEqual(table.donusumSerileri[0], projects[0]);
+    assert.ok(table.seriliDonusumler.some((choice) => choice.cizim === 'cubuk' && choice.uygun));
+    assert.ok(table.donusumler.every((choice) => choice.tur !== 'grafik' || !choice.uygun));
+    assert.match(table.donusumler.find((choice) => choice.cizim === 'cubuk').neden, /yenileyin/u);
   });
 });

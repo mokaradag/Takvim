@@ -116,7 +116,8 @@ sözleşmeleri teslim etti. Kalan iş, bu sözleşmeleri üretim, Stüdyo, onay 
 yol açabilir. Geçici onay ve indirme kuralları ile uyumluluk katmanları ek sınama ve inceleme turları gerektirir.
 v2.3 kararı bu nedenle B ve C'yi tek işlevsel PR ve tek ürün tesliminde birleştirir. Teknik bağımlılık sırası ve
 mevcut güvenlik, doğrulama ve kabul yükümlülükleri korunur. Ortak mühendislik kabulü bütünleşik teslimi doğrular.
-Yeni bileşenler, kurum içi model nitelendirmesi ve üretim kabulü de tamamlandığında üretim kullanıcılarına açılır.
+19.12.2026 tarihli kararla Stüdyo, tek kurum içi yazar DeepSeek ile üretimde kullanılabilir.
+Model nitelendirmesi ve resmî üretim kabulü bekliyor. İşletim ve geri alma adımları ana yol haritasının 4I-B bölümündedir.
 
 ## 5. Artımlar arası bağımlılıklar
 
@@ -1013,7 +1014,7 @@ veri sızıntısı, onay ya da Stüdyo–DOCX eşliği bozukluğu ve ciddi regre
 | Ölçü olarak yalnızca `gecikme_payi` türetilmiş ölçüsü ve aynı dönem/birim farkı desteklenir; negatif fark reddedilir | Bilinçli; genel hesaplama motoru kapsam dışı |
 | Standart ayrıntıda 50 görevin 5'i anlatı paketine girmez (sınır 45) | Kabul edildi: seçim engelli, geciken ve kritik görevleri korur; göstergeler bütün kapsamı yansıtır; Yapılandır kartı sınırı gösterir. Sınırlar yükseltilmedi |
 | Rota kalıcı durumu `blocked` değerini `in_progress` olarak normalleştirir; engelli görev Word ekinde "Devam ediyor" görünür | E3B/C tablo bileşeni görev durumu sütunu taşımaz, yalnızca ölçü değerleri gösterir; ek tablodaki davranış değişmedi ve Rota ürün kararı olarak bekliyor |
-| 4I-B kurum içi model nitelendirmesi | Bekliyor; üretim ön koşulu |
+| 4I-B kurum içi model nitelendirmesi | Bekliyor, resmî kabul ön koşulu |
 | Microsoft Word görsel kabulü, ekran okuyucu, gerçek SQL Server, resmî logo | Bekliyor; son endüstriyel kabul kapısı |
 | Çok örnekli dağıtım | Desteklenmez (süreç içi depo; §18.14 tek süreç kuralı) |
 

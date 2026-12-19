@@ -579,13 +579,13 @@ test('yanıtı gerçekten üreten model bildirilir; yapılandırılan modelden a
   const { chat } = gatewayFor(t, { provider });
   const result = await chat();
   assert.equal(result.model, 'yedek-model');
-  assert.equal(result.configuredModel, 'Qwen3-Next-80B-A3B-Instruct');
+  assert.equal(result.configuredModel, 'Nemotron-3.5-Super-VL-120B-A12B-NVFP4');
 
   // Sağlayıcı modeli bildirmediyse yanıtlayan model bilinmez; yapılandırılan model onun yerine konmaz.
   provider.chatCompletion = async (input) => ({ ...(await chatCompletion(input)), model: null });
   const unreported = await chat();
   assert.equal(unreported.model, null);
-  assert.equal(unreported.configuredModel, 'Qwen3-Next-80B-A3B-Instruct');
+  assert.equal(unreported.configuredModel, 'Nemotron-3.5-Super-VL-120B-A12B-NVFP4');
 });
 
 test('başarısız sağlayıcı çağrıları da gecikme özetine girer', async (t) => {

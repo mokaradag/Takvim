@@ -459,7 +459,7 @@ test('Örnek A uçtan uca: tek araçsız düzen turu, insan anlatımı ve deği�
   const [line] = turnLines(logs);
   assert.deepEqual([line.context.presentation.mode, line.context.presentation.said, line.context.presentation.tables], ['composed', 3, 1]);
   const summary = logs.find((text) => text.startsWith('[mergen-rota] AI '));
-  assert.match(summary, /^\[mergen-rota\] AI OK grounded \d+\.\ds \| Qwen3-Next-80B-A3B-Instruct \| rounds 2: plan, compose \| tools 1 \| evidence 1 \| 4D composed \(say 3, table 1, \d+\.\ds\)/);
+  assert.match(summary, /^\[mergen-rota\] AI OK grounded \d+\.\ds \| Nemotron-3\.5-Super-VL-120B-A12B-NVFP4 \| rounds 2: plan, compose \| tools 1 \| evidence 1 \| 4D composed \(say 3, table 1, \d+\.\ds\)/);
   for (const secret of [QUESTION_A, 'Haftalık durum toplantısı', 'gecikmiş göreviniz', String(AYSE)]) assert.equal(logs.some((text) => text.includes(secret)), false, secret);
 });
 
@@ -600,21 +600,21 @@ test('modele gösterilen plan şeması ölçü listesini bir kez taşır; doğru
 
 test('tur özeti tek bakışta sonucu, modelleri, devri, araçları, kanıtı ve 4D anlatımını söyler; içerik taşımaz', () => {
   const round = (purpose, profile, model) => ({ purpose, profile, model, configuredModel: model });
-  const qwen = STANDARD.model;
-  const gemma = DEEP.model;
-  assert.equal(groundedTurnSummary({ outcome: 'grounded', rounds: [round('plan', 'chat.tools', qwen), round('compose', 'chat.tools', qwen)], toolCalls: 1, toolFailures: 0, evidence: 1,
+  const standardModel = STANDARD.model;
+  const deepModel = DEEP.model;
+  assert.equal(groundedTurnSummary({ outcome: 'grounded', rounds: [round('plan', 'chat.tools', standardModel), round('compose', 'chat.tools', standardModel)], toolCalls: 1, toolFailures: 0, evidence: 1,
     presentation: { mode: 'composed', titled: true, said: 4, tables: 1, notes: 1, chart: 'bar', ms: 700 }, usage: { input: 9100, completion: 140 } }, 2950),
-  `AI OK grounded 3.0s | ${qwen} | rounds 2: plan, compose | tools 1 | evidence 1 | 4D composed (title, say 4, table 1, note 1, chart bar, 0.7s) | tokens 9100 in/140 out`);
+  `AI OK grounded 3.0s | ${standardModel} | rounds 2: plan, compose | tools 1 | evidence 1 | 4D composed (title, say 4, table 1, note 1, chart bar, 0.7s) | tokens 9100 in/140 out`);
   assert.equal(groundedTurnSummary({ outcome: 'grounded', escalation: { kind: 'plan', reason: 'EMPTY_COMPLETION', outcome: 'grounded' },
-    rounds: [round('plan', 'chat.tools', qwen), round('declaration', 'chat.tools', qwen), round('retry', 'chat.tools', qwen), round('plan', 'chat.tools.reasoning', gemma), round('compose', 'chat.tools.reasoning', gemma)],
+    rounds: [round('plan', 'chat.tools', standardModel), round('declaration', 'chat.tools', standardModel), round('retry', 'chat.tools', standardModel), round('plan', 'chat.tools.reasoning', deepModel), round('compose', 'chat.tools.reasoning', deepModel)],
     toolCalls: 1, evidence: 1, presentation: { mode: 'composed', said: 1, tables: 1, chart: null, ms: 661 } }, 18369),
-  `AI OK grounded 18.4s | ${qwen} -> ${gemma} (plan: EMPTY_COMPLETION) | rounds 5: plan, declaration, retry, -> plan, compose | tools 1 | evidence 1 | 4D composed (say 1, table 1, 0.7s)`);
-  assert.equal(groundedTurnSummary({ outcome: 'failed', rounds: [round('plan', 'chat.tools', qwen), round('declaration', 'chat.tools', qwen), round('declaration', 'chat.tools', qwen), round('select', 'chat.tools', qwen), round('repair', 'chat.tools', qwen)],
+  `AI OK grounded 18.4s | ${standardModel} -> ${deepModel} (plan: EMPTY_COMPLETION) | rounds 5: plan, declaration, retry, -> plan, compose | tools 1 | evidence 1 | 4D composed (say 1, table 1, 0.7s)`);
+  assert.equal(groundedTurnSummary({ outcome: 'failed', rounds: [round('plan', 'chat.tools', standardModel), round('declaration', 'chat.tools', standardModel), round('declaration', 'chat.tools', standardModel), round('select', 'chat.tools', standardModel), round('repair', 'chat.tools', standardModel)],
     toolCalls: 1, evidence: 0, presentation: null }, 7065),
-  `AI FAIL failed 7.1s | ${qwen} | rounds 5: plan, declaration x2, select, repair | tools 1 | evidence 0 | 4D -`);
-  assert.match(groundedTurnSummary({ outcome: 'grounded', rounds: [round('plan', 'chat.tools', qwen), round('compose', 'chat.tools', qwen)], toolCalls: 1, evidence: 1,
+  `AI FAIL failed 7.1s | ${standardModel} | rounds 5: plan, declaration x2, select, repair | tools 1 | evidence 0 | 4D -`);
+  assert.match(groundedTurnSummary({ outcome: 'grounded', rounds: [round('plan', 'chat.tools', standardModel), round('compose', 'chat.tools', standardModel)], toolCalls: 1, evidence: 1,
     presentation: { mode: 'narrative', reason: 'INVALID', issue: 'UNKNOWN_PROPOSITION' } }, 3100), /4D fallback narrative \(INVALID: UNKNOWN_PROPOSITION\)$/);
-  assert.match(groundedTurnSummary({ outcome: 'grounded', rounds: [round('plan', 'chat.tools', qwen)], toolCalls: 1, evidence: 1, presentation: { mode: 'narrative', reason: 'NO_CHOICE' } }, 900),
+  assert.match(groundedTurnSummary({ outcome: 'grounded', rounds: [round('plan', 'chat.tools', standardModel)], toolCalls: 1, evidence: 1, presentation: { mode: 'narrative', reason: 'NO_CHOICE' } }, 900),
     /4D narrative \(no choice\)$/);
 });
 

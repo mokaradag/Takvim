@@ -2,7 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
-import { reportChangeSuffix, displayPercent, formatReportShare, buildReportComponentPlan, composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
+import { reportChartSparseReason, projectSeriesLabels, reportChangeSuffix, displayPercent, formatReportShare, buildReportComponentPlan, composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
 import { clearedLayoutEntries, componentConversionLabels, componentConversionOptions, layoutDerivationKey, reportMeasureCatalog } from '../../../domain/ai/report/reportCompositionEditing.js';
 import { ReportCompositionError } from '../../../domain/ai/report/reportComposition.js';
 import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
@@ -30,7 +30,7 @@ import {
   ReportRequestError
 } from '../../../domain/ai/report/reportRequest.js';
 import { reportTransformCapacity, reportTransformFreeChars } from '../../../domain/ai/report/reportRefinementActions.js';
-import { richTextBlockText, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
+import { parseRichTextLayoutId, richTextBlockText, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
 import { REPORT_SOURCE_NOTE_ID, REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceScopeKey, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
 import { REPORT_CANONICAL_NARRATIVE_SECTIONS, reportHeadingKey } from '../../../domain/ai/report/reportStructure.js';
 import {
@@ -76,7 +76,7 @@ import {
   removeStudioDraft,
   STUDIO_DRAFT_LIMITS
 } from './reportStudioStore.js';
-import { assessReportWriterModelIdentity, notifyReportProgress, REPORT_WRITER_QUALITY, REPORT_WRITER_SAMPLING, throwIfAbnormalFinishReason, writeExecutiveReportDraft } from './reportWriter.js';
+import { assessReportWriterModelIdentity, notifyReportProgress, REPORT_WRITER_SAMPLING, throwIfAbnormalFinishReason, writeExecutiveReportDraft } from './reportWriter.js';
 
 /**
  * Bilgin Aşama 4I-D — Yönetici Rapor Stüdyosu sunucu düzenlemesi.
@@ -102,9 +102,6 @@ const MAX_ROSTER_OPTIONS = REPORT_SCOPE_ROSTER_MAX_ROWS;
 const REFINEMENT_REASONING_HEADROOM_TOKENS = 8192;
 const REFINEMENT_MAX_OUTPUT_TOKENS = 24576;
 const OPTIONS_TIMEOUT_MS = 20000;
-
-const PROFILE_BY_CHOICE = Object.freeze({ otomatik: AI_REPORT_PROFILES.WRITER, yuksek_kalite: AI_REPORT_PROFILES.WRITER_QUALITY });
-const QUALITY_BY_CHOICE = Object.freeze({ otomatik: REPORT_WRITER_QUALITY.AUTOMATIC, yuksek_kalite: REPORT_WRITER_QUALITY.HIGH });
 
 const STUDIO_ERROR_STATUS = Object.freeze({
   STUDIO_DISABLED: 503,
@@ -216,7 +213,7 @@ function requireStudio(deps) {
 }
 
 /**
- * Yalnızca rapor profiline eşlenmiş (dolayısıyla nitelendirme sürecinden geçmiş) model seçenekleri. Eşlenmemiş
+ * Profil çözümlemesi bağlantıyı veya kurumsal nitelendirmeyi doğrulamaz. Eşlenmemiş
  * profil hiçbir zaman başka bir modele sessizce çevrilmez; teknik model ayarı gösterilmez.
  */
 async function modelChoices(config, deps) {
@@ -226,10 +223,8 @@ async function modelChoices(config, deps) {
   } catch {
     return [];
   }
-  return Object.entries(PROFILE_BY_CHOICE).flatMap(([choice, profile]) => {
-    const resolved = resolveModelProfile(registry, profile);
-    return resolved.ok ? [{ kimlik: choice, etiket: STUDIO_LABELS.model[choice], profil: profile }] : [];
-  });
+  const profil = AI_REPORT_PROFILES.WRITER;
+  return resolveModelProfile(registry, profil).ok ? [{ kimlik: 'otomatik', etiket: STUDIO_LABELS.model.otomatik, profil }] : [];
 }
 
 // ------------------------------------------------------------------ seçenekler
@@ -1040,17 +1035,46 @@ function requireLayoutIdentities(entry, document, restoring) {
   return additions;
 }
 
+function retainedLayout(entry, components = entry.draft.bolumler.flatMap((section) => section.bilesenler ?? [])) {
+  return entry.revizyonlar.reduce((cleared, revision, i, history) => i
+    ? clearedLayoutEntries(cleared, history[i - 1].belge, revision.belge, history[i - 1].surum, components) : cleared, []);
+}
+
 /** Stüdyonun bileşen düzenleme bağlamı: özgün taslak bileşenleri ve dönüşüm seçenekleri, ölçü kataloğu, kimlikler, izinler. */
 function layoutView(entry) {
   const check = conversionEvidenceCheck(entry.evidencePackage);
   const olcuKatalogu = reportMeasureCatalog(entry.evidencePackage);
-  const labels = componentConversionLabels(entry.draft.bolumler.flatMap((section) => section.bilesenler ?? []), entry.evidencePackage);
+  const components = entry.draft.bolumler.flatMap((section) => section.bilesenler ?? []);
+  const labels = componentConversionLabels(components, entry.evidencePackage);
+  // “Geri ekle” yalnız özgün taslak bileşenlerini sunar. Taslak kaynağı belgede tektir.
+  // Geçmiş metin, başlık ve ölçü dizilerini döndürmeden özgün çizim hakkını bildir.
+  const charts = new Map(components.filter((component) => component.tur === 'grafik' && reportChartSparseReason(component.veri))
+    .map((component) => [component.kimlik, component.veri.cizim]));
+  const restored = charts.size ? retainedLayout(entry, components).flatMap(({ item, version }) => {
+    const source = item.kaynak.bilesen;
+    if (!charts.has(source) || parseRichTextLayoutId(item.kimlik)?.tur !== 'grafik' || (item.cizim && item.cizim !== charts.get(source))) return [];
+    return [{ kimlik: item.kimlik, bilesen: source, surum: version }];
+  }) : [];
   return {
-    taslakBilesenleri: entry.draft.bolumler.flatMap((section) => (section.bilesenler ?? []).map((component) => ({
-      bolum: section.kimlik, bilesen: component, donusumEtiketleri: labels.get(component.kimlik),
-      donusumler: componentConversionOptions(component, check, olcuKatalogu[0]?.eksen, labels.get(component.kimlik))
-    }))),
+    taslakBilesenleri: entry.draft.bolumler.flatMap((section) => (section.bilesenler ?? []).map((component) => {
+      const projected = labels.get(component.kimlik);
+      const options = componentConversionOptions(component, check, olcuKatalogu[0]?.eksen, projected);
+      // Eski sekme seri adlarını proje kodlarından kendisi çıkarır. Yalnız ayrışan dönüşümler yenileme gerektirir.
+      const legacy = projected?.seriler && projectSeriesLabels(component.veri);
+      const differs = projected?.seriler?.some((name, i) => name !== legacy?.[i]);
+      return {
+        bolum: section.kimlik, bilesen: component,
+        // Önceki Stüdyo sürümleri kategori etiketlerini dizi olarak okur.
+        donusumEtiketleri: Array.isArray(projected) ? projected : projected?.kategoriler ?? undefined,
+        ...(projected?.seriler ? { donusumSerileri: projected.seriler } : {}),
+        ...(differs ? { seriliDonusumler: options } : {}),
+        donusumler: differs ? options.map((option) => option.tur === 'grafik' && option.uygun
+          ? { ...option, uygun: false, neden: 'Proje adlarını doğru görmek için Stüdyo sayfasını yenileyin.' }
+          : option) : options
+      };
+    })),
     olcuKatalogu,
+    ...(restored.length ? { geriEkleme: { surum: entry.surum, grafikler: restored } } : {}),
     kimlikler: [...layoutHistory(entry).keys()],
     duzenlendi: arranged(entry),
     izinler: entry.plan.bilesenler.bolumler.map((item) => ({ bolum: item.bolum, izinli: item.izinli.map((choice) => ({ tur: choice.tur, en_cok: choice.en_cok })) }))
@@ -1207,7 +1231,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   }
   const choices = await modelChoices(config, deps);
   if (!choices.some((choice) => choice.kimlik === studio.yazim.model)) {
-    throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Bu kurulumda yönetici raporu yazmak için nitelendirilmiş bir model tanımlı değil.', { model: studio.yazim.model });
+    throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Rapor yazarı kullanılamıyor.', { model: studio.yazim.model });
   }
   const assets = structureAssets ?? await requireStudioAssets(deps);
   if (studio.yapi) requireStructuredStudioTemplate(assets, {
@@ -1283,7 +1307,6 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       gateway: deps.gateway(),
       revalidate: revalidateForWriter,
       revalidationTimeoutMs: REPORT_EVIDENCE_TIMEOUT_MS,
-      quality: QUALITY_BY_CHOICE[studio.yazim.model],
       kapaliBolumler: [...studio.yazim.kapali_bolumler],
       editoryal: studio.yazim.editoryal,
       ...(sources ? { sourcePackage: sources.paket } : {}),
@@ -1431,9 +1454,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       // Zorunlu bölüm boşaltma gibi yapısal ihlaller kayıt anında reddedilir (belge üretiminde değil).
       applyStudioDocument({
         originalDraft: entry.draft, originalDocument: entry.ozgunBelge,
-        clearedEntries: entry.revizyonlar.reduce((cleared, revision, i, history) => i
-          ? clearedLayoutEntries(cleared, history[i - 1].belge, revision.belge, history[i - 1].surum,
-            entry.draft.bolumler.flatMap((section) => section.bilesenler ?? [])) : cleared, []),
+        clearedEntries: retainedLayout(entry),
         savedDocument: body.geriYukle !== undefined ? nextDocument : entry.belge, document: nextDocument, plan: studioPlan(entry, nextDocument), evidencePackage: entry.evidencePackage,
         sourcePackage: entry.kaynak?.paket ?? null
       });
@@ -1653,9 +1674,9 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
   const choices = await modelChoices(config, deps);
   lookup(draftId, sicil, deps);
   requireVersion(entry, body);
-  const profile = PROFILE_BY_CHOICE[entry.yazim.model];
-  if (!choices.some((choice) => choice.profil === profile)) {
-    throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Bu kurulumda nitelendirilmiş rapor modeli tanımlı değil.');
+  const profile = AI_REPORT_PROFILES.WRITER;
+  if (!choices.some((choice) => choice.kimlik === entry.yazim.model && choice.profil === profile)) {
+    throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Rapor yazarı kullanılamıyor.');
   }
   const refinement = acquireStudioRefinement(entry.id);
   if (!refinement) throw new StudioError('STUDIO_REFINEMENT_BUSY', 'Bu taslak için süren bir düzeltme isteği var.');

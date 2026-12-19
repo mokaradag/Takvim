@@ -47,7 +47,7 @@ export const STUDIO_DRAFT_VIEW_SCHEMA = '4i-studyo-taslak-1';
 export const STUDIO_OPTIONAL_SECTIONS = Object.freeze(['riskler', 'oncelikler']);
 export const STUDIO_VISUAL_PREFERENCES = Object.freeze(['duzyazi_agirlikli', 'temel', 'ayrintili']);
 export const STUDIO_COVER_VARIANTS = Object.freeze(['koyu', 'acik']);
-export const STUDIO_MODEL_CHOICES = Object.freeze(['otomatik', 'yuksek_kalite']);
+export const STUDIO_MODEL_CHOICES = Object.freeze(['otomatik']);
 /** Kaynak ve Yöntem Notu'nun inceleme ve onay durumuna bağlı cümleleri. */
 export function reportApprovalNote(approved, editedCount = 0, components = false, arranged = false) {
   const source = arranged
@@ -109,7 +109,7 @@ export const STUDIO_LABELS = Object.freeze({
     tamamlanan: 'Dönemde tamamlananlar', suren: 'Süren işler', geciken: 'Gecikenler', yaklasan: '7 gün içinde terminli', kilometre_tasi: 'Kilometre taşları'
   }),
   bolumler: Object.freeze({ riskler: 'Riskler, Engeller ve Bağımlılıklar', oncelikler: 'Önümüzdeki Dönem Öncelikleri' }),
-  model: Object.freeze({ otomatik: 'Otomatik', yuksek_kalite: 'Yüksek kalite' }),
+  model: Object.freeze({ otomatik: 'Otomatik' }),
   hedefKitle: REPORT_AUDIENCE_LABELS,
   uslup: REPORT_PROSE_STYLE_LABELS
 });

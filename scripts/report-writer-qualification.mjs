@@ -63,6 +63,7 @@ const EDITORIAL_CRITERIA_GUIDE = Object.freeze([
 const CONTRADICTION_SCENARIOS = new Set(['S09', 'S17', 'S24', 'S37', 'S38']);
 const KNOWN_RECORD_STATUSES = new Set(['gecerli', 'ayristirma_hatasi', 'altyapi_hatasi', 'gecersiz_kimlik', 'gecersiz_kayit']);
 /** Kıyas çerçevesi §5–§6 ön yazar süre p95 üst sınırları (saniye). */
+// Eski koşu kayıtlarını özgün süre sınırıyla okumayı sürdür. Yeni koşularda yalnız otomatik profil vardır.
 const WRITER_P95_CAP_SECONDS = Object.freeze({ otomatik: 240, yuksek_kalite: 600 });
 
 const bench = await import('../test/helpers/executiveReportWriterBenchmark.mjs');
@@ -345,7 +346,7 @@ export function selectEntries(set, list) {
 
 async function runScenario(entry, context) {
   const {
-    transport, style, styleHash, fixture, runId, runStartedAtUtc, deploymentEnv, ledgerFor, worker, onPrem, model, quality,
+    transport, style, styleHash, fixture, runId, runStartedAtUtc, deploymentEnv, ledgerFor, worker, onPrem, model,
     concurrency, profileMaxOutputTokens, modelContextTokens, sampling, thinkingMode, quantization, requestTimeoutMs
   } = context;
   // Tam yazar aşaması (hazırlık + taşıma + ayrıştırma) tekdüze saatle ölçülür; kıyas taraması süreye katılmaz.
@@ -355,11 +356,11 @@ async function runScenario(entry, context) {
     kaynak_commit: context.sourceCommit,
     senaryo: entry.senaryo, kaynak: entry.kaynak, paket_ozeti: entry.paket_ozeti_sha256,
     paket_kumesi_ozeti: context.setHash, stil_ozeti_sha256: styleHash,
-    tasiyici: transport, kalite: quality, ayrinti: entry.paket.istek.ayrinti ?? 'standart',
+    tasiyici: transport, kalite: 'otomatik', ayrinti: entry.paket.istek.ayrinti ?? 'standart',
     eszamanlilik: concurrency,
     istek_suresi_ms: transport === 'kurum-ici' ? requestTimeoutMs : SURROGATE_TIMEOUT_MS
   };
-  const request = writer.prepareReportWriterRequest({ evidencePackage: entry.paket, style, quality });
+  const request = writer.prepareReportWriterRequest({ evidencePackage: entry.paket, style });
   const effectiveOutputTokens = transport === 'kurum-ici'
     ? effectiveQualificationOutputLimit(request.maxOutputTokens, { profileMaxOutputTokens, modelContextTokens })
     : request.maxOutputTokens;
@@ -487,9 +488,8 @@ async function commandRun(options) {
     'dusunme-kipi', 'nicemleme', 'istek-suresi-ms', 'dagitim-ortami'];
   const incompatibleOption = transport === 'vekil' && onPremOnly.find((key) => Object.hasOwn(options, key));
   if (incompatibleOption) throw new Error(`--${incompatibleOption} yalnızca kurum içi koşuda kullanılabilir.`);
-  const quality = options.kalite || 'otomatik';
   // Geçersiz kalite seçeneği çıktı dosyası açılmadan önce reddedilir.
-  if (!['otomatik', 'yuksek_kalite'].includes(quality)) throw new Error('--kalite otomatik | yuksek_kalite olmalıdır.');
+  if (options.kalite !== undefined && options.kalite !== 'otomatik') throw new Error('Rapor yazımı için yalnızca otomatik profil kullanılabilir.');
   const out = options.cikti || path.join(tmpdir(), `rapor-yazari-kosu-${Date.now()}-${randomUUID().slice(0, 8)}.jsonl`);
   // Sentetik köken olumlu doğrulanır: özet ve kadro denetimi geçmeyen küme kullanılamaz.
   const set = bench.loadWriterPackageSet();
@@ -574,7 +574,7 @@ async function commandRun(options) {
   writeNewQualificationFiles(runFiles);
   const context = {
     transport, style, styleHash, fixture, runId, runStartedAtUtc, deploymentEnv, sourceCommit,
-    ledgerFor, onPrem, model, quality, setHash: set.ozet_sha256,
+    ledgerFor, onPrem, model, setHash: set.ozet_sha256,
     concurrency, profileMaxOutputTokens, modelContextTokens, sampling, thinkingMode, quantization, requestTimeoutMs
   };
   process.stdout.write(`Koşu ${runId}: ${entries.length} senaryo, taşıyıcı ${transport}, eşzamanlılık ${concurrency} → ${out}\n`);

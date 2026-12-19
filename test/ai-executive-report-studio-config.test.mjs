@@ -91,9 +91,10 @@ test('yapılandırma: yalnızca isteğe bağlı bölümler kapatılabilir; zorun
 });
 
 test('yapılandırma: kapak, sunum ve model seçimi yalnızca kapalı listeden alınır', () => {
-  const result = validateStudioConfig(base({ sunum: { gorseller: 'ayrintili', kapak: 'acik', ekler: false }, yazim: { model: 'yuksek_kalite' } }), { now: NOW });
+  const result = validateStudioConfig(base({ sunum: { gorseller: 'ayrintili', kapak: 'acik', ekler: false }, yazim: { model: 'otomatik' } }), { now: NOW });
   assert.deepEqual(result.sunum, { gorseller: 'ayrintili', kapak: 'acik', ekler: false });
-  assert.equal(result.yazim.model, 'yuksek_kalite');
+  assert.equal(result.yazim.model, 'otomatik');
+  assert.throws(() => validateStudioConfig(base({ yazim: { model: 'yuksek_kalite' } }), { now: NOW }), StudioConfigError);
   for (const sunum of [{ kapak: 'turuncu' }, { gorseller: 'tam' }, { ekler: 'evet' }]) {
     assert.throws(() => validateStudioConfig(base({ sunum }), { now: NOW }), StudioConfigError);
   }

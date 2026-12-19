@@ -563,7 +563,7 @@ test('belge: açık kapak rengi tema özniteliklerine öncelik verir ve diğer b
   for (const attribute of ['w:themeColor', 'w:themeTint', 'w:themeShade']) assert.equal(attr(colour, attribute), null);
 });
 
-test('belge: ana ilişki parçası farklı harf büyüklüğüyle de güncellenir', () => {
+test('ana ilişki parçası farklı harf büyüklüğüyle okunur ve belgenin tam adıyla yazılır', () => {
   const original = 'word/_rels/document.xml.rels';
   const renamed = 'word/_rels/Document.xml.rels';
   const reportTemplate = patchedTemplate((entries) => {
@@ -571,8 +571,9 @@ test('belge: ana ilişki parçası farklı harf büyüklüğüyle de güncelleni
     entries.delete(original);
   });
   const { parts } = renderFigure('S07', { reportTemplate, logolar: { koyuZemin: syntheticLogo() } });
-  assert.equal(parts.has(original), false);
-  const rels = new Map(readRelations(parts, renamed).map((node) => [attr(node, 'Id'), attr(node, 'Target')]));
+  assert.equal(parts.has(renamed), false);
+  assert.equal(parts.has(original), true);
+  const rels = new Map(readRelations(parts, original).map((node) => [attr(node, 'Id'), attr(node, 'Target')]));
   const document = xmlOf(parts, 'word/document.xml');
   const chart = document.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/chart', 'chart')[0];
   const chartTarget = rels.get(attr(chart, 'r:id'));
@@ -1683,7 +1684,7 @@ test('belge: kod yerine geçen proje adı görünmez seçici yüzünden kapakta 
 });
 
 test('kart şablonunda isteğe bağlı özellikler, ad alanı, stil boşlukları ve kapalı kenarlıklar korunur', () => {
-  for (const [variant, width] of [['eksik', 1950], ['önek', 1966], ['ilk satır', 1966], ['stil', 1930], ['kalıtım', 1930], ['ad alanı', 1930], ['kenarlık', 1986]]) {
+  for (const [variant, width] of [['eksik', 1950], ['önek', 1966], ['ilk satır', 1966], ['ilk satır tablosu', 1966], ['hücre kalıtımı', 1966], ['kısmi kalıtım', 1846], ['stil', 1930], ['kalıtım', 1930], ['ad alanı', 1930], ['kenarlık', 1986]]) {
     const reportTemplate = patchedTemplate((entries) => {
       const name = 'word/document.xml';
       const xml = text(entries, name);
@@ -1692,11 +1693,12 @@ test('kart şablonunda isteğe bağlı özellikler, ad alanı, stil boşlukları
       let table = xml.slice(start, end);
       if (variant === 'eksik') table = table.replaceAll(/<w:tcPr>[\s\S]*?<\/w:tcPr>/gu, '');
       if (variant === 'önek') table = table.replaceAll(/w:(tcPr|tcW|tblW)\b/gu, 'q:$1');
-      if (variant === 'ilk satır') {
+      if (variant.startsWith('ilk satır')) {
+        const [prop, margin] = variant === 'ilk satır' ? ['tcPr', 'tcMar'] : ['tblPr', 'tblCellMar'];
         table = table.replace('w:firstRow="0"', 'w:firstRow="1"');
         entries.set('word/styles.xml', Buffer.from(text(entries, 'word/styles.xml').replace('</w:styles>',
-          '<w:style w:type="table" w:styleId="Kart"><w:tblStylePr w:type="firstRow"><w:tcPr><w:tcMar>'
-          + '<w:left w:w="100"/><w:right w:w="80"/></w:tcMar></w:tcPr></w:tblStylePr></w:style></w:styles>')));
+          `<w:style w:type="table" w:styleId="Kart"><w:tblStylePr w:type="firstRow"><w:${prop}><w:${margin}>`
+          + `<w:left w:w="100"/><w:right w:w="80"/></w:${margin}></w:${prop}></w:tblStylePr></w:style></w:styles>`)));
       }
       if (['kalıtım', 'ad alanı'].includes(variant)) {
         const base = variant === 'kalıtım' ? '<w:basedOn w:val="TableNormal"/>' :
@@ -1705,7 +1707,16 @@ test('kart şablonunda isteğe bağlı özellikler, ad alanı, stil boşlukları
           .replace('<w:styles ', '<w:styles xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ')
           .replace('</w:styles>', '<w:style w:type="table" w:styleId="Kart">' + base + '</w:style></w:styles>')));
       }
-      if (['stil', 'kalıtım', 'ad alanı', 'ilk satır'].includes(variant)) table = table.replace('<w:tblPr>', '<w:tblPr><w:tblStyle w:val="' + (variant === 'stil' ? 'TableNormal' : 'Kart') + '"/>')
+      if (['hücre kalıtımı', 'kısmi kalıtım'].includes(variant)) {
+        table = table.replace('w:firstRow="0"', 'w:firstRow="1"');
+        const endSide = variant === 'kısmi kalıtım' ? '' : '<w:end w:w="80"/>';
+        entries.set('word/styles.xml', Buffer.from(text(entries, 'word/styles.xml').replace('</w:styles>',
+          '<w:style w:type="table" w:styleId="Kart"><w:basedOn w:val="Temel"/><w:tblStylePr w:type="firstRow">'
+          + '<w:tblPr><w:tblCellMar><w:left w:w="200"/><w:right w:w="200"/></w:tblCellMar></w:tblPr></w:tblStylePr></w:style>'
+          + '<w:style w:type="table" w:styleId="Temel"><w:tblStylePr w:type="firstRow"><w:tcPr><w:tcMar>'
+          + '<w:start w:w="100"/>' + endSide + '</w:tcMar></w:tcPr></w:tblStylePr></w:style></w:styles>')));
+      }
+      if (['stil', 'kalıtım', 'ad alanı', 'hücre kalıtımı', 'kısmi kalıtım', 'ilk satır', 'ilk satır tablosu'].includes(variant)) table = table.replace('<w:tblPr>', '<w:tblPr><w:tblStyle w:val="' + (variant === 'stil' ? 'TableNormal' : 'Kart') + '"/>')
         .replaceAll(/<w:tcMar>[\s\S]*?<\/w:tcMar>/gu, '');
       if (variant === 'kenarlık') table = table.replaceAll('<w:left w:val="single"', '<w:left w:val="nil"')
         .replaceAll('<w:right w:val="single"', '<w:right w:val="none"');
@@ -1735,11 +1746,25 @@ test('atlanan şeklin iç bağlantısı metin olarak kalır, şekil çizildiğin
     const end = xml.indexOf('</w:p>', caption);
     xml = xml.slice(0, end) + '<w:bookmarkStart w:id="750" w:name="TerminSekli"/><w:bookmarkEnd w:id="750"/>' + xml.slice(end);
     const at = xml.indexOf('</w:p>', xml.indexOf('{{G1_DEGER}}'));
-    for (const part of ['word/header1.xml', 'word/footer1.xml']) {
+    for (const part of ['word/header1.xml', 'word/footer1.xml', 'word/header2.xml', 'word/footer2.xml']) {
       entries.set(part, Buffer.from(text(entries, part).replace('</w:p>', '<w:fldSimple w:instr=" PAGEREF terminSEKLI "><w:r><w:t>Eski üst</w:t></w:r></w:fldSimple>'
+        + '<w:hyperlink w:anchor="TerminSekli" xmlns:m="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+        + ' xmlns:ext="urn:ext" xmlns:ek="urn:ek" xmlns:bos="urn:bos" xmlns:zor="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        + '<w:r m:Ignorable="ext ek" m:MustUnderstand="zor">'
+        + '<w:t m:ProcessContent="ext:metin" m:PreserveElements="ek:*" m:PreserveAttributes="ext:ad">Düz yazı</w:t></w:r></w:hyperlink>'
+        + '<w:hyperlink w:anchor="TerminSekli" xmlns:m="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+        + ' xmlns:x="urn:dis" m:Ignorable="x" m:ProcessContent="x:icerik" m:PreserveElements="x:*" m:PreserveAttributes="x:ad" m:MustUnderstand="w">'
+        + '<x:icerik><w:r xmlns:x="urn:ic"><w:t>Kapsam</w:t></w:r></x:icerik>'
+        + '<w:r xmlns:x="urn:ic" m:Ignorable="x"><w:t>Çakışma</w:t></w:r></w:hyperlink>'
         + '<w:fldSimple w:instr=" PAGE "><w:r><w:t>Sayfa</w:t></w:r></w:fldSimple></w:p>')));
     }
     entries.set(name, Buffer.from(xml.slice(0, at) + '<w:hyperlink w:anchor="TerminSekli" xmlns:gereksiz="urn:bos" xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><q:r><q:t>Termin görünümü</q:t></q:r></w:hyperlink>'
+      + '<w:hyperlink w:anchor="TerminSekli" xmlns:m="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w14="urn:secim">'
+      + '<m:AlternateContent><m:Choice Requires="w14"><w:r><w:t>Seçim</w:t></w:r></m:Choice></m:AlternateContent></w:hyperlink>'
+      + '<w:r><w:fldChar w:fldCharType="begin"/><w:instrText> HYPERLINK \\l "TerminSekli" </w:instrText><w:fldChar w:fldCharType="separate"/></w:r>'
+      + '<w:r><w:t>Sabit önce</w:t><w:fldChar w:fldCharType="begin"/><w:instrText> PAGEREF TerminSekli </w:instrText></w:r>'
+      + '<w:r><w:fldChar w:fldCharType="separate"/><w:t>Eski iç sayfa</w:t><w:fldChar w:fldCharType="end"/></w:r>'
+      + '<w:r><w:t>Sabit sonra</w:t><w:fldChar w:fldCharType="end"/></w:r>'
       + '<w:fldSimple w:instr=" PAGEREF TerminSekli "><w:bookmarkStart w:id="751" w:name="Kalan"/><w:r><w:t>Eski sayfa</w:t></w:r></w:fldSimple>'
       + '<w:r><w:fldChar w:fldCharType="begin"/><w:instrText> PAGE</w:instrText></w:r>'
       + '<w:r><w:instrText>REF "TerminSekli" \\h </w:instrText><w:fldChar w:fldCharType="separate"/></w:r>'
@@ -1754,11 +1779,32 @@ test('atlanan şeklin iç bağlantısı metin olarak kalır, şekil çizildiğin
   });
   validateExecutiveReportTemplate(reportTemplate, style);
   const xml = text(render('S07', { reportTemplate }).parts, 'word/document.xml');
-  assert.doesNotMatch(xml, /TerminSekli(?!2)|Eski sayfa|Eski sonuç|Örtük sonuç|Eski alan|İç sonuç|REF Kalan|urn:bos/iu);
+  assert.doesNotMatch(xml, /TerminSekli(?!2)|Eski iç sayfa|Eski sayfa|Eski sonuç|Örtük sonuç|Eski alan|İç sonuç|REF Kalan|urn:bos/iu);
   assert.match(xml, /Bağlantı metni/u);
-  for (const part of ['word/header1.xml', 'word/footer1.xml']) {
+  assert.match(xml, /Sabit önce[\s\S]*Sabit sonra/u);
+  assert.match(xml, /<m:Choice [^>]*xmlns:w14="urn:secim"[^>]*Requires="w14"/u);
+  for (const part of ['word/header1.xml', 'word/footer1.xml', 'word/header2.xml', 'word/footer2.xml']) {
     const retained = text(render('S07', { reportTemplate }).parts, part);
     assert.match(retained, /Sayfa/u);
+    const runs = all(parseDocxXml(retained, part), 'w:r');
+    const run = runs.find((item) => item.textContent === 'Düz yazı');
+    const child = runs.find((item) => item.textContent === 'Kapsam');
+    const sibling = runs.find((item) => item.textContent === 'Çakışma');
+    assert.deepEqual(sibling.getAttribute('m:Ignorable').split(' ').map((key) => sibling.lookupNamespaceURI(key)), ['urn:ic', 'urn:dis']);
+    assert.equal(sibling.lookupNamespaceURI(sibling.getAttribute('m:ProcessContent').split(':')[0]), 'urn:dis');
+    const scope = child.parentNode;
+    assert.equal(scope.localName, 'icerik');
+    assert.equal(child.lookupNamespaceURI('x'), 'urn:ic');
+    assert.equal(scope.lookupNamespaceURI('x'), 'urn:dis');
+    assert.equal(scope.getAttribute('m:Ignorable'), 'x');
+    assert.equal(scope.getAttribute('m:MustUnderstand'), 'w');
+    assert.equal(scope.getAttribute('m:ProcessContent'), 'x:icerik');
+    assert.equal(scope.getAttribute('m:PreserveElements'), 'x:*');
+    assert.equal(scope.getAttribute('m:PreserveAttributes'), 'x:ad');
+    assert.equal(run.lookupNamespaceURI('ext'), 'urn:ext');
+    assert.equal(run.lookupNamespaceURI('ek'), 'urn:ek');
+    assert.equal(run.lookupNamespaceURI('zor'), run.namespaceURI);
+    assert.doesNotMatch(retained, /urn:bos/u);
     assert.doesNotMatch(retained, /terminsekli|Eski üst/iu);
     assert.match(text(renderFigure('S07', { reportTemplate }).parts, part), /Eski üst/u);
   }
@@ -1770,4 +1816,107 @@ test('atlanan şeklin iç bağlantısı metin olarak kalır, şekil çizildiğin
   assert.match(text(renderFigure('S07', { reportTemplate }).parts, 'word/document.xml'), /PAGEREF TerminSekli/u);
   assert.match(xml, /Termin görünümü/u);
   assert.match(text(renderFigure('S07', { reportTemplate }).parts, 'word/document.xml'), /w:anchor="TerminSekli"/u);
+});
+
+test('atlanan şekille aynı adı taşıyan yerleşik Word komutları alt bilgide kalır', () => {
+  for (const command of ['PAGE', 'NUMPAGES']) {
+    const reportTemplate = patchedTemplate((entries) => {
+      const xml = text(entries, 'word/document.xml');
+      const at = xml.indexOf('</w:p>', xml.indexOf('{{SEKIL_1_BASLIGI}}'));
+      entries.set('word/document.xml', Buffer.from(xml.slice(0, at)
+        + '<w:bookmarkStart w:id="750" w:name="' + command + '"/><w:bookmarkEnd w:id="750"/>' + xml.slice(at)));
+      entries.set('word/footer1.xml', Buffer.from(text(entries, 'word/footer1.xml').replace('</w:p>',
+        '<w:fldSimple w:instr=" REF ' + command + ' "><w:r><w:t>Eski alan</w:t></w:r></w:fldSimple></w:p>')));
+    });
+    const footer = text(render('S07', { reportTemplate }).parts, 'word/footer1.xml');
+    assert.match(footer, /\bPAGE\b/u);
+    assert.match(footer, /\bNUMPAGES\b/u);
+    assert.doesNotMatch(footer, /Eski alan/u);
+  }
+});
+
+function referenceTemplate(change) {
+  return patchedTemplate((entries) => {
+    const name = 'word/document.xml';
+    const xml = text(entries, name);
+    const at = xml.indexOf('</w:p>', xml.indexOf('{{SEKIL_1_BASLIGI}}'));
+    entries.set(name, Buffer.from(xml.slice(0, at) + '<w:bookmarkStart w:id="750" w:name="Sekil"/><w:bookmarkEnd w:id="750"/>' + xml.slice(at)));
+    change(entries);
+  });
+}
+
+test('bağlantıdan yüz kısa metne aktarılan uyumluluk kuralı korunur, parça sınırını aşan genişleme reddedilir', () => {
+  const header = 'word/header2.xml';
+  const make = (uri) => referenceTemplate((entries) => {
+    entries.set(header, Buffer.from(text(entries, header).replace('</w:p>',
+      '<w:hyperlink w:anchor="Sekil" xmlns:m="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+      + ' xmlns:ext="' + uri + '" m:Ignorable="ext"><w:hyperlink w:anchor="Sekil">'
+      + '<w:r><w:t>Ş</w:t></w:r>'.repeat(100) + '</w:hyperlink></w:hyperlink></w:p>')));
+  });
+  const { parts } = render('S07', { reportTemplate: make('urn:ek&amp;ad') });
+  const runs = all(xmlOf(parts, header), 'w:r').filter((run) => run.textContent === 'Ş');
+  assert.equal(runs.length, 100);
+  for (const run of runs) assert.equal(run.lookupNamespaceURI(run.getAttribute('m:Ignorable')), 'urn:ek&ad');
+  assert.throws(() => render('S07', { reportTemplate: make('urn:' + 'ş'.repeat(45000)) }),
+    (error) => error.code === REPORT_DOCX_ERROR_CODES.TEMPLATE && error.reason === 'yer_isareti');
+});
+
+test('gövde, dipnot, sonnot ve yorumlarda yalnız atlanan yer işaretinin başvuruları kaldırılır', () => {
+  const stories = ['footnotes', 'endnotes', 'comments'];
+  const reportTemplate = referenceTemplate((entries) => {
+    const body = 'word/document.xml';
+    const xml = text(entries, body);
+    const at = xml.indexOf('</w:p>', xml.indexOf('{{G1_DEGER}}'));
+    entries.set(body, Buffer.from(xml.slice(0, at) + '<w:bookmarkStart w:id="751" w:name="Kalan"/><w:bookmarkEnd w:id="751"/>'
+      + '<w:fldSimple w:instr=" NOTEREF Sekil "><w:r><w:t>Eski not</w:t></w:r></w:fldSimple>' + xml.slice(at)));
+    for (const kind of stories) {
+      const rel = 'word/_rels/document.xml.rels';
+      const part = 'word/' + kind + '.xml';
+      const tag = kind.slice(0, -1);
+      entries.set(rel, Buffer.from(text(entries, rel).replace('</Relationships>',
+        '<Relationship Id="rId' + kind + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/' + kind
+        + '" Target="' + kind + '.xml"/></Relationships>')));
+      entries.set('[Content_Types].xml', Buffer.from(text(entries, '[Content_Types].xml').replace('</Types>',
+        '<Override PartName="/' + part + '" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.' + kind + '+xml"/></Types>')));
+      entries.set(part, Buffer.from('<w:' + kind + ' xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:' + tag + ' w:id="1"><w:p>'
+        + '<w:fldSimple w:instr=" PAGEREF Sekil "><w:r><w:t>Eski sayfa</w:t></w:r></w:fldSimple>'
+        + '<w:hyperlink w:anchor="Sekil"><w:r><w:rPr><w:b/></w:rPr><w:t>Bağlantı</w:t></w:r></w:hyperlink>'
+        + '<w:fldSimple w:instr=" NOTEREF Kalan "/><w:fldSimple w:instr=" NUMPAGES "/></w:p></w:' + tag + '></w:' + kind + '>'));
+    }
+  });
+  const omitted = render('S07', { reportTemplate }).parts;
+  const kept = renderFigure('S07', { reportTemplate }).parts;
+  assert.doesNotMatch(text(omitted, 'word/document.xml'), /NOTEREF Sekil|Eski not/u);
+  assert.match(text(kept, 'word/document.xml'), /NOTEREF Sekil/u);
+  for (const kind of stories) {
+    const name = 'word/' + kind + '.xml';
+    xmlOf(omitted, name);
+    assert.doesNotMatch(text(omitted, name), /Sekil|Eski sayfa/u);
+    assert.match(text(omitted, name), /<w:b\/>.*Bağlantı.*NOTEREF Kalan.*NUMPAGES/u);
+    assert.match(text(kept, name), /PAGEREF Sekil.*w:anchor="Sekil"/u);
+  }
+});
+
+test('sınırdaki üst bilgide iç içe alan ve bağlantıların yalnız kalan UTF-8 baytları sayılır', () => {
+  const header = 'word/header2.xml';
+  const limit = 8 * 1024 * 1024;
+  const make = (count) => referenceTemplate((entries) => {
+    const run = '<w:r><w:t>Şığ</w:t></w:r>';
+    const uri = 'urn:ş&amp;' + 'ğ'.repeat(180);
+    const link = '<w:hyperlink w:anchor="Sekil" xmlns:m="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+      + ' xmlns:e="' + uri + '" m:Ignorable="e"><w:hyperlink w:anchor="Sekil">' + run.repeat(count) + '</w:hyperlink></w:hyperlink>';
+    const field = '<w:fldSimple w:instr=" REF Sekil "><w:fldSimple w:instr=" PAGEREF Sekil ">' + run + '</w:fldSimple></w:fldSimple>';
+    const xml = text(entries, header).replace('</w:p>', field + link + '<w:hyperlink w:anchor="Kalan">' + run + '</w:hyperlink></w:p>');
+    entries.set(header, Buffer.from(xml.replace('</w:p>', ' '.repeat(limit - Buffer.byteLength(xml)) + '</w:p>')));
+    assert.equal(entries.get(header).length, limit);
+  });
+  const { pkg, plan, draft } = render('S07');
+  const produce = (count) => renderExecutiveReportDocx({ template: make(count), style, evidencePackage: pkg, plan, draft, kunye: KUNYE });
+  const parts = readOoxmlPackage(produce(1).buffer);
+  assert.ok(parts.get(header).length < limit);
+  assert.doesNotMatch(text(parts, header), /Sekil/u);
+  assert.match(text(parts, header), /xmlns:e="urn:ş&amp;ğ/u);
+  assert.match(text(parts, header), /w:anchor="Kalan"/u);
+  assert.throws(() => produce(2),
+    (error) => error.code === REPORT_DOCX_ERROR_CODES.TEMPLATE && error.reason === 'yer_isareti');
 });

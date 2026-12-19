@@ -4178,7 +4178,7 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
   const agGecidi = componentGateway({ faulty: true, fourSeries: senaryo.gorunum[0] <= 360, haftalik });
   const studyoAyarlari = haftalik && { sicil: haftalik.WEEKLY_TEAM_LEADER, seed: haftalik.weeklyTeamReportSeed(), now: haftalik.WEEKLY_TEAM_NOW };
   const goruntu = async (ad) => { if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-${ad}.png` }); };
-  await raporStudyosuTamAkis(page, url, async () => {
+  await raporStudyosuTamAkis(page, url, async ({ deps }) => {
     const sunum = sunumKarti(page);
     await sunum.waitFor();
     await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Görsel sunum' }), SUNUM_ETIKETLERI.ayrintili, giris);
@@ -4200,7 +4200,13 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     const basliklar = await olusturVeBekle(page, '4i-kompozisyon-3', (value) => { ilkTaslak = value; });
     if (haftalik) {
       const paket = evidenceOf(agGecidi.calls[0].messages);
-      assert.equal(paket.kanitlar.filter(({ tur }) => tur === 'gorev').length, 50);
+      const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
+      const kayit = findStudioDraft(ilkTaslak.kimlik, haftalik.WEEKLY_TEAM_LEADER, deps.now().getTime()).entry;
+      const gorevler = kayit.evidencePackage.kanitlar.filter(({ tur }) => tur === 'gorev');
+      assert.equal(gorevler.length, 50);
+      assert.deepEqual(gorevler.map((item) => item.gorev).sort(), [...haftalik.ledgerTaskIndex().keys()].sort());
+      assert.deepEqual(paket.kanitlar.filter(({ tur }) => tur === 'gorev').map((item) => item.id).sort(),
+        gorevler.map((item) => item.id).sort(), 'Yazara gönderilen tüm görev göndergeleri cetvelle eşleşmeli.');
       assert.deepEqual(paket.turetilmis.find(({ tur }) => tur === 'karsilastirma').deger, { mevcut: 15, onceki: 4, fark: 11, yuzde_degisim: 275 });
     }
     const kagit = page.locator('.ers-paper');

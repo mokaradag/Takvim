@@ -1024,3 +1024,329 @@ test('kayıtlı karma kapsamlı katalog grafiği ve yinelenen ölçülü tablo d
   assert.throws(() => editing.materializeLayoutEntry(cards, { draftComponents }), editing.ReportLayoutError);
   assert.throws(() => editing.materializeLayoutEntry({ ...cards, kimlik: 'faaliyetler:gosterge_karti.2' }, context), editing.ReportLayoutError);
 });
+
+test('proje adı başka bir sütunun koduysa seri adları ayrılır ve ölçüler korunur', () => {
+  const donem = { baslangic: '2026-11-02', bitis: '2026-11-08' };
+  const codes = ['P1', 'P2', 'P3'];
+  const pkg = { istek: { donem }, kanitlar: ['acik', 'geciken'].flatMap((olcu, i) => codes.map((code, j) => ({
+    id: 'E' + (1 + 3 * i + j), tur: 'olcu', olcu, kapsam: [code], tamlik: 'complete', deger: 5 - i + j, donem
+  }))) };
+  pkg.kanitlar.push({ tur: 'gorev', id: 'E7', proje: 'P2', proje_adi: 'P1' });
+  const cells = editing.reportMeasureCatalog(pkg).map((item) => item.olcu);
+  const table = { kimlik: 'riskler:tablo.1', tur: 'tablo', sahip: 'sunucu', kaynaklar: cells.flatMap((cell) => cell.kanitlar), veri: {
+    baslik: 'Proje durumu', sutunlar: [{ tur: 'metin', baslik: 'Gösterge' },
+      ...['Altyapı', 'Portal', 'Veri'].map((baslik) => ({ tur: 'olcu', birim: 'adet', baslik }))],
+    satirlar: ['Açık', 'Geciken'].map((metin, i) => {
+      const row = cells.slice(i * 3, i * 3 + 3);
+      return { hucreler: [{ tur: 'metin', metin }, ...row], kanitlar: row.flatMap((item) => item.kanitlar) };
+    })
+  } };
+  const check = composition.conversionEvidenceCheck(pkg);
+  const labels = editing.componentConversionLabels([table], pkg).get(table.kimlik);
+  for (const cizim of ['cubuk', 'yatay_cubuk']) {
+    const data = editing.convertComponentData(table, 'grafik', { cizim, labels });
+    assert.equal(check(table, 'grafik', data), null);
+    assert.deepEqual(data.seriler.map((series) => series.ad), ['P1… (1)', 'P2', 'P3']);
+    for (const [i, series] of data.seriler.entries()) assert.deepEqual(series.noktalar.map((point) => point.olcu), [cells[i], cells[i + 3]]);
+  }
+});
+
+test('başlığı değişen taşıma ve alternatif kimlikle geri alma aynı kayıtta ikinci kopya üretmez', () => {
+  const measures = new Map(['E1', 'E2'].map((kimlik) => [kimlik, { kimlik, etiket: kimlik, olcu: cell(3, kimlik) }]));
+  const a = { ...entry('faaliyetler:grafik.1', 0, { tur: 'olcu', olculer: ['E1', 'E2'] }), baslik: 'İşler' };
+  const b = { ...a, kimlik: 'riskler:grafik.1', baslik: 'Riskler' };
+  const target = { ...a, kimlik: 'oncelikler:grafik.1', baslik: 'Yeni başlık' };
+  const layout = (...items) => ({ bolumler: ['faaliyetler', 'riskler', 'oncelikler'].map((kimlik) => {
+    const bilesenler = items.filter((item) => item.kimlik.startsWith(kimlik + ':'));
+    return { kimlik, bilesenler, bloklar: bilesenler.length ? [paragraph('Metin')] : [] };
+  }) });
+  const savedDocument = layout(target);
+  for (const second of [b, { ...b, baslik: a.baslik }]) {
+    const records = editing.clearedLayoutEntries([], layout(a, second), savedDocument, 1);
+    assert.equal(records.length, 1);
+    for (const original of [a, second]) {
+      const document = layout(original, target);
+      const state = { measures, savedDocument, clearedEntries: records, document };
+      assert.equal(editing.materializeLayoutEntry(original, state).veri.seriler[0].noktalar.length, 2);
+      assert.deepEqual(editing.clearedLayoutEntries(records, savedDocument, document, 2), []);
+      assert.throws(() => editing.materializeLayoutEntry(original, { ...state, document: layout(a, second, target) }), editing.ReportLayoutError);
+    }
+  }
+  const identical = { ...b, baslik: a.baslik };
+  const kept = { ...target, baslik: a.baslik };
+  const single = layout(kept);
+  const prior = editing.clearedLayoutEntries([], layout(a, identical), single, 1);
+  const moved = { ...a, kimlik: 'faaliyetler:grafik.2' };
+  const together = layout(a, moved);
+  for (const item of [a, moved]) {
+    assert.equal(editing.materializeLayoutEntry(item, { measures, savedDocument: single, clearedEntries: prior, document: together }).veri.seriler[0].noktalar.length, 2);
+  }
+  assert.deepEqual(editing.clearedLayoutEntries(prior, single, together, 2), []);
+});
+
+test('taşınan grafik eski başlığı alınca iki olası kaynaktan yalnız biri geri alınabilir', () => {
+  const a = { ...entry('faaliyetler:grafik.1', 0, { tur: 'olcu', olculer: ['E1', 'E2'] }), baslik: 'İşler' };
+  const c = { ...a, kimlik: 'riskler:grafik.1', baslik: 'Riskler' };
+  const moved = { ...a, kimlik: 'oncelikler:grafik.1' };
+  const before = { bolumler: [{ kimlik: 'faaliyetler', bloklar: [], bilesenler: [] }, { kimlik: 'riskler', bloklar: [{}], bilesenler: [c] }] };
+  const after = { bolumler: [before.bolumler[0], { kimlik: 'riskler', bloklar: [], bilesenler: [] },
+    { kimlik: 'oncelikler', bloklar: [{}], bilesenler: [moved] }] };
+  const records = editing.clearedLayoutEntries([{ item: a, version: 1 }], before, after, 2);
+  assert.deepEqual(records, [{ item: c, version: 2, alternatives: [a] }]);
+  const measures = new Map(['E1', 'E2'].map((kimlik) => [kimlik, { kimlik, etiket: kimlik, olcu: cell(3, kimlik) }]));
+  const state = { measures, savedDocument: after, clearedEntries: records };
+  const restore = (item) => editing.materializeLayoutEntry(item, { ...state, document: { bolumler: [{ bilesenler: [item, moved] }] } });
+  assert.equal(restore(c).veri.seriler[0].noktalar.length, 2);
+  assert.equal(restore(a).veri.seriler[0].noktalar.length, 2);
+  for (const original of [a, c]) {
+    const restored = { bolumler: after.bolumler.map((part) => original.kimlik.startsWith(part.kimlik + ':')
+      ? { ...part, bloklar: [{}], bilesenler: [original] } : part) };
+    assert.deepEqual(editing.clearedLayoutEntries(records, after, restored, 3), []);
+    assert.throws(() => editing.materializeLayoutEntry(original, { ...state,
+      document: { bolumler: [{ bilesenler: [a, c, moved] }] } }), editing.ReportLayoutError);
+  }
+
+  const transfer = { ...moved, kimlik: 'oncelikler:grafik.2', baslik: 'İzleme', boyut: 'tam' };
+  const candidate = { bolumler: [{ ...after.bolumler[0], bloklar: [paragraph('Açıldı')] }, after.bolumler[1],
+    { ...after.bolumler[2], bilesenler: [moved, transfer] }] };
+  assert.equal(editing.materializeLayoutEntry(transfer, { ...state, document: candidate }).veri.seriler[0].noktalar.length, 2);
+  assert.deepEqual(editing.clearedLayoutEntries(records, after, candidate, 3), []);
+  assert.throws(() => editing.materializeLayoutEntry(a, { ...state,
+    document: { bolumler: [{ ...candidate.bolumler[0], bilesenler: [a] }, ...candidate.bolumler.slice(1)] }
+  }), editing.ReportLayoutError);
+  // Alternatif sunumla başka bölüme taşınırsa ilgisiz bekleyen kayıt tüketilmez.
+  const other = { item: { ...c, kimlik: 'riskler:grafik.2', baslik: 'Başka' }, version: 1 };
+  const next = { bolumler: [
+    { kimlik: 'faaliyetler', bloklar: [{}], bilesenler: [] }, { kimlik: 'riskler', bloklar: [{}], bilesenler: [] },
+    { kimlik: 'oncelikler', bloklar: [{}], bilesenler: [moved, { ...moved, kimlik: 'oncelikler:grafik.2' }] }
+  ] };
+  assert.deepEqual(editing.clearedLayoutEntries([other, ...records], after, next, 3), [{ ...other, claims: [0], reserved: records }]);
+});
+
+test('metni kalan bölümden başlığı ve boyutu değiştirilerek taşınan grafik önceki boşaltmayı tüketmez', async () => {
+  const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
+  const { REPORT_BENCH_USERS } = await import('./helpers/executiveReportBenchmarkSeed.mjs');
+  for (const reopen of [false, true]) await withStudioStack({}, async ({ deps }) => {
+    const body = config();
+    body.istek.kapsam = { tur: 'projeler', kimlikler: ['PRJ-PUSULA'] };
+    let view = await generate(deps, body);
+    const stored = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
+    const doc = structuredClone(view.belge);
+    const section = (id) => doc.bolumler.find((part) => part.kimlik === id);
+    const a = { ...entry('oncelikler:grafik.1', 0, { tur: 'olcu', olculer: ['E3', 'E4'] }), cizim: 'cubuk', baslik: 'İşler', boyut: 'kompakt' };
+    const b = { ...a, kimlik: 'riskler:grafik.1', baslik: 'Riskler', boyut: 'tam' };
+    for (const item of [a, b]) {
+      section(item.kimlik.split(':')[0]).bilesenler = [item];
+      stored.duzenKimlikleri.set(item.kimlik, editing.layoutDerivationKey(item));
+    }
+    stored.belge = stored.revizyonlar[0].belge = structuredClone(doc);
+    const first = view.surum;
+    const commit = async () => { view = await save(deps, view, structuredClone(doc)); };
+    const blocks = section('oncelikler').bloklar;
+    Object.assign(section('oncelikler'), { bloklar: [], bilesenler: [] });
+    await commit();
+    if (reopen) {
+      section('oncelikler').bloklar = blocks;
+      await commit();
+    }
+    section('riskler').bilesenler = [];
+    section('faaliyetler').bilesenler = [{ ...a, kimlik: 'faaliyetler:grafik.9' }];
+    await commit();
+    Object.assign(section('oncelikler'), { bloklar: blocks, bilesenler: [a] });
+    await commit();
+    assert.equal(freeOf(view, 'oncelikler')[0].veri.cizim, 'cubuk');
+    await rejectsCode(save(deps, view, withLayout({ belge: doc }, 'riskler', [b])));
+    view = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, incelemeSurumu: view.incelemeSurumu, geriYukle: first } });
+    view = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    const changed = { ...b, baslik: 'Değişen riskler', boyut: 'standart' };
+    const later = await save(deps, view, withLayout(view, 'riskler', [changed]));
+    assert.equal(freeOf(later, 'riskler')[0].veri.baslik, changed.baslik);
+  });
+});
+
+test('canlı taşıma, ayrı boşaltmalar ve ortak alternatifler belge sırasından bağımsız tüketilir', () => {
+  const measures = new Map(['E1', 'E2'].map((kimlik) => [kimlik, { kimlik, etiket: kimlik, olcu: cell(3, kimlik) }]));
+  const a = { ...entry('faaliyetler:grafik.1', 0, { tur: 'olcu', olculer: ['E1', 'E2'] }), baslik: 'İşler' };
+  const b = { ...a, kimlik: 'riskler:grafik.1', baslik: 'Riskler' };
+  const c = { ...a, kimlik: 'oncelikler:grafik.1', baslik: 'Plan' };
+  const d = { ...a, kimlik: 'genel_sonuc:grafik.1', baslik: 'Yeni' };
+  for (const reverse of [false, true]) {
+    const order = (list) => reverse ? [...list].reverse() : list;
+    const layout = (items, open = []) => ({ bolumler: order([a, b, c, d]).map((source) => {
+      const kimlik = source.kimlik.split(':')[0];
+      const bilesenler = order(items.filter((item) => item.kimlik.startsWith(kimlik + ':')));
+      return { kimlik, bilesenler, bloklar: bilesenler.length || open.includes(source) ? [paragraph('Metin')] : [] };
+    }) });
+    const replay = (...docs) => docs.reduce((rights, doc, i) => i ? editing.clearedLayoutEntries(rights, docs[i - 1], doc, i) : rights, []);
+    const original = layout([a, b, c]);
+    const cleared = layout([b, c]);
+    const moved = { ...d, baslik: a.baslik };
+    const separate = layout([moved], [b]);
+    assert.deepEqual(new Set(replay(original, cleared, separate).map((r) => r.item.kimlik)), new Set([a.kimlik, c.kimlik]));
+    assert.deepEqual(replay(original, cleared, separate, layout([moved, c]), layout([moved, a, c])), []);
+    // Başlığı korunan tek bir taşıma varken öbür grafiğin silinmesi geri alma hakkı doğurmaz.
+    const onlyMove = layout([{ ...d, baslik: c.baslik }], [b]);
+    assert.deepEqual(replay(cleared, onlyMove), []);
+    assert.throws(() => editing.materializeLayoutEntry(c, {
+      measures, savedDocument: onlyMove, document: layout([c, ...onlyMove.bolumler.flatMap((part) => part.bilesenler)]),
+      clearedEntries: replay(cleared, onlyMove)
+    }), editing.ReportLayoutError);
+    const similar = { ...c, baslik: a.baslik };
+    const sameTitle = replay(layout([a, b, similar]), layout([b, similar]), separate);
+    assert.deepEqual(new Set(sameTitle.map((r) => r.item.kimlik)), new Set([a.kimlik, c.kimlik]));
+    const shared = layout([d]);
+    const records = replay(original, shared);
+    assert.equal(records.length, 2);
+    const alternative = records[0].alternatives[0];
+    const restored = layout([alternative, records[0].item, d]);
+    assert.deepEqual(replay(original, shared, restored), []);
+    const once = layout([alternative, d]);
+    const twice = layout([d, { ...d, kimlik: 'genel_sonuc:grafik.2', baslik: alternative.baslik }], [alternative]);
+    const remaining = replay(original, shared, once, twice);
+    assert.equal(remaining.length, 1);
+    assert.ok(!remaining[0].alternatives?.some((item) => item.kimlik === alternative.kimlik));
+    const pair = replay(original, cleared, shared);
+    assert.equal(pair.length, 2);
+    for (const item of [b, c]) assert.throws(() => editing.materializeLayoutEntry(item, {
+      measures, savedDocument: shared, document: layout([b, c, d]), clearedEntries: pair
+    }), editing.ReportLayoutError);
+  }
+});
+
+test('örtüşen geri alma kayıtları gerçek boşaltma ve taşımalardan kurulur, her grafik ayrı hak kullanır', () => {
+  const measures = new Map(['E1', 'E2'].map((kimlik) => [kimlik, { kimlik, etiket: kimlik, olcu: cell(3, kimlik) }]));
+  const chart = (kimlik, baslik) => ({ ...entry(kimlik, 0, { tur: 'olcu', olculer: ['E1', 'E2'] }), baslik });
+  const p = chart('oncelikler:grafik.1', 'Geçmiş');
+  const b = chart('oncelikler:grafik.2', 'Ortak');
+  const d = chart('riskler:grafik.1', 'Ortak');
+  const c = chart('riskler:grafik.2', 'Plan');
+  const s = chart('faaliyetler:grafik.1', 'Ortak');
+  const t = chart('faaliyetler:grafik.2', 'Yeni');
+  const layout = (items, open = []) => ({ bolumler: ['riskler', 'oncelikler', 'faaliyetler', 'genel_sonuc'].map((kimlik) => {
+    const bilesenler = items.filter((item) => item.kimlik.startsWith(kimlik + ':'));
+    return { kimlik, bilesenler, bloklar: bilesenler.length || open.includes(kimlik) ? [paragraph('Metin')] : [] };
+  }) });
+  const verify = (prior, savedDocument, document) => {
+    for (const item of document.bolumler.flatMap((part) => part.bilesenler)) {
+      const data = editing.materializeLayoutEntry(item, { measures, savedDocument, document, clearedEntries: prior });
+      assert.equal(data.veri.seriler[0].noktalar.length, 2);
+    }
+    assert.deepEqual(editing.clearedLayoutEntries(prior, savedDocument, document, 3), []);
+  };
+  // İki taşımanın biri sunumunu korur. Diğeri iki kaydın da olası kaynağıdır.
+  const saved = layout([s, t]);
+  const rights = editing.clearedLayoutEntries([], layout([b, c, d, p]), saved, 1);
+  assert.deepEqual(rights.map((r) => [r.item.kimlik, r.alternatives.map((item) => item.kimlik).sort()]),
+    [[d.kimlik, [p.kimlik, b.kimlik]], [c.kimlik, [p.kimlik]]]);
+  const moved = { ...s, kimlik: 'genel_sonuc:grafik.1', boyut: 'tam', baslik: 'Son durum' };
+  verify(rights, saved, layout([s, t, p, c]));
+  verify(rights, saved, layout([p, b, moved, t]));
+  verify([...rights].reverse(), saved, layout([t, moved, b, p]));
+  for (const [first, second] of [[p, b], [b, p], [p, c], [c, p]]) {
+    const one = layout([s, t, first]);
+    const left = editing.clearedLayoutEntries(rights, saved, one, 2);
+    assert.equal(left.length, 1);
+    verify(left, one, layout([s, t, first, second]));
+  }
+  // Eski başlığın geri geldiği taşımada B hem birincil hem alternatif kimliktir.
+  const old = { ...p, kimlik: 'riskler:grafik.1' };
+  const source = { ...c, kimlik: 'faaliyetler:grafik.2' };
+  const first = layout([b, c]);
+  const second = layout([{ ...s, baslik: p.baslik }]);
+  const empty = layout([source, b]);
+  const cleared = editing.clearedLayoutEntries([], layout([old, b, source]), empty, 1);
+  const pending = editing.clearedLayoutEntries(cleared, empty, first, 2);
+  const competing = editing.clearedLayoutEntries(pending, first, second, 2);
+  assert.ok(competing.some((r) => r.item.kimlik === b.kimlik));
+  assert.ok(competing.some((r) => r.alternatives?.some((item) => item.kimlik === b.kimlik)));
+  verify(competing, second, layout([b, { ...moved, kimlik: 'oncelikler:grafik.3' }, s], ['riskler']));
+  // Canlı grafik aynı bölüme taşınabilir. Boşaltılmış grafik yalnız başka bölüme taşınabilir.
+  const before = layout([s]);
+  const previous = editing.clearedLayoutEntries([], layout([s, { ...p, kimlik: 'riskler:grafik.1' }]), before, 1);
+  verify(previous, before, layout([{ ...s, kimlik: 'oncelikler:grafik.2' }, { ...p, kimlik: 'riskler:grafik.3' }]));
+});
+
+test('üç örtüşen kayıtta toplu ve ardışık geri alma bire bir eşleştirmeyle aynı sonucu verir', () => {
+  const measures = new Map(['E1', 'E2'].map((kimlik) => [kimlik, { kimlik, etiket: kimlik, olcu: cell(3, kimlik) }]));
+  const charts = [1, 2, 3, 4, 5].map((n) => entry('oncelikler:grafik.' + n, 0, { tur: 'olcu', olculer: ['E1', 'E2'] }));
+  const layout = (bilesenler) => ({ bolumler: [{ kimlik: 'oncelikler', bilesenler, bloklar: [paragraph('Metin')] }] });
+  // B → A, C → B, D → C. Son grafiğin aynı başlığı ve aynı kaynağı vardır ama hakkı yoktur.
+  const rights = charts.slice(1, 4).map((item, i) => ({ item, alternatives: [charts[i]], version: 1 }));
+  const possible = (items, slots) => !items.length || slots.some((slot) =>
+    [slot.item, ...slot.alternatives].includes(items[0]) && possible(items.slice(1), slots.filter((other) => other !== slot)));
+  function check(items, records, before) {
+    for (const item of charts.filter((chart) => !items.includes(chart))) {
+      const next = [...items, item];
+      const document = layout(next);
+      const materialize = (prior, savedDocument) => editing.materializeLayoutEntry(item, { measures, savedDocument, document, clearedEntries: prior });
+      const expected = possible(next, rights);
+      for (const attempt of [() => materialize(rights, layout([])), () => materialize(records, before)]) {
+        if (expected) assert.doesNotThrow(attempt);
+        else assert.throws(attempt, editing.ReportLayoutError);
+      }
+      if (expected) {
+        const left = editing.clearedLayoutEntries(records, before, document, next.length + 1);
+        assert.equal(left.length, rights.length - next.length);
+        check(next, left, document);
+      }
+    }
+  }
+  check([], rights, layout([]));
+});
+
+test('çakışma sonrası atlanan sürümde boşaltılan özgün grafik başka bölüme bir kez geri eklenebilir', async () => {
+  const { mountComponent } = await import('./helpers/clientComponentHarness.mjs');
+  const { useCompositionEditing } = await import('../src/features/ai/reports/executive/StudioComposition.jsx');
+  const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
+  const { REPORT_BENCH_USERS } = await import('./helpers/executiveReportBenchmarkSeed.mjs');
+  await withStudioStack({ gateway: studioGateway() }, async ({ deps }) => {
+    const view = await generate(deps, config());
+    const { entry: stored } = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime());
+    const source = 'oncelikler';
+    const section = (doc) => doc.bolumler.find((item) => item.kimlik === source);
+    // Eski bir taslaktaki iki noktalı özgün çizimi ve dayanaklarını birlikte kur.
+    const original = structuredClone(stored.draft);
+    const points = ['E3', 'E4'].map((ref) => {
+      const { olcu, etiket } = view.duzen.olcuKatalogu.find((item) => item.kimlik === ref);
+      return { olcu, etiket };
+    });
+    const chart = { kimlik: 'oncelikler:grafik.1', tur: 'grafik', sahip: 'sunucu', icerik: 'bilesen', sira: 1,
+      kaynaklar: ['E3', 'E4'], veri: { cizim: 'cubuk', baslik: 'Görevler', birim: 'adet', seriler: [{ ad: 'Değer', noktalar: points }] } };
+    section(original).bilesenler = [chart];
+    delete stored.duzenKimlikleri;
+    const { bindReportDraft } = await import('../src/domain/ai/report/reportProvenance.js');
+    stored.draft = bindReportDraft(original, stored.plan, stored.evidencePackage);
+    const read = () => svc.readStudioDraft({ draftId: view.kimlik, deps });
+    const first = await read();
+    const cleared = withLayout(first, source, []);
+    section(cleared).bloklar = [];
+    const empty = await save(deps, first, cleared);
+    const reopened = withLayout(first, source, []);
+    await save(deps, empty, reopened);
+    await assert.rejects(save(deps, first, first.belge), { code: 'STUDIO_VERSION_CONFLICT' });
+    const current = await read();
+    assert.equal(current.surum, first.surum + 2);
+    let edited;
+    const props = (draft) => ({ draft, doc: draft.belge, docRef: { current: draft.belge }, emitDocument(next) { edited = next; } });
+    const editor = mountComponent(useCompositionEditing, props(first));
+    try {
+      assert.deepEqual(current.duzen.geriEkleme, { surum: current.surum,
+        grafikler: [{ kimlik: chart.kimlik, bilesen: chart.kimlik, surum: first.surum }] });
+      editor.render(props(current));
+      const { bilesen } = editor.output.removedDrafts.find((item) => item.bilesen.kimlik === chart.kimlik);
+      const insert = () => editor.output.insert('faaliyetler', { tur: bilesen.tur, kaynak: { tur: 'taslak', bilesen: bilesen.kimlik } }, 0);
+      const stale = mountComponent(useCompositionEditing, props({ ...current, duzen: { ...current.duzen,
+        geriEkleme: { ...current.duzen.geriEkleme, surum: first.surum } } }));
+      try {
+        assert.equal(stale.output.insert('faaliyetler', { tur: bilesen.tur, kaynak: { tur: 'taslak', bilesen: bilesen.kimlik } }, 0), null);
+      } finally { stale.unmount(); }
+      const id = insert();
+      assert.ok(id);
+      const saved = await save(deps, current, edited);
+      assert.equal(freeOf(saved, 'faaliyetler').find((item) => item.kimlik === id).veri.seriler[0].noktalar.length, 2);
+      await save(deps, saved, reopened);
+      editor.render(props(await read()));
+      assert.equal(insert(), null);
+    } finally { editor.unmount(); }
+  });
+});

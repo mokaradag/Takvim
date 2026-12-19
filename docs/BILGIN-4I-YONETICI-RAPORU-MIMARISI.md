@@ -15,10 +15,9 @@ Güvenlik ve yetki sözleşmeleri değişmez: [Yetkilendirme Modeli](YETKILENDIR
 **Durum (29.11.2026):** 4I-0 (stil belgesi, şablon, model kaydı uzlaştırması, kıyas fikstürü), **4I-A** (yetkili
 yönetici kanıt paketi kurucusu `4i-kanit-1`, istek doğrulaması, rapor düzeyi rızalı zengin not okuması ve geliştirici
 tanı önizlemesi) uygulanıp belirlenimci sınamalarla doğrulandı. **4I-B** anlatı yazarının mühendislik uygulaması
-(`4i-yazim-1`: bölüm planı, yazar istemi, taslak ayrıştırıcısı, sunucu yazarı, rapor profilleri, kıyas paket kümesi ve
+(`4i-yazim-1`: bölüm planı, yazar istemi, taslak ayrıştırıcısı, sunucu yazarı, rapor profili, kıyas paket kümesi ve
 nitelendirme araçları) tamamlandı ve belirlenimci sınamalarla doğrulandı; vekil modelle canlı koşu yapıldı (§7.4).
-Kurum içi model nitelendirmesi ve kör insan puanlaması **bekliyor**; bu nedenle rapor profilleri hiçbir modele eşli
-değildir. **4I-C** belirlenimci kurumsal DOCX üreticisi (§10.1) uygulandı ve sentetik belgelerle LibreOffice görsel
+Kurum içi model nitelendirmesi ve kör insan puanlaması **bekliyor**. Güncel profil eşlemeleri §9.1’de yer alır. **4I-C** belirlenimci kurumsal DOCX üreticisi (§10.1) uygulandı ve sentetik belgelerle LibreOffice görsel
 kabulünden geçti; Microsoft Word ve markalı kabul **bekliyor**. Stüdyo arayüzü/HTTP uçları (4I-D), belge yükleme (4I-E)
 ve kalıcı saklama (4J) **henüz uygulanmadı**.
 
@@ -77,7 +76,7 @@ Yönetici isteği (tür, dönem, kapsam, ayrıntı, odak, notlar, karşılaştı
    ▼
       Bölüm planı   ── sunucu: hangi bölüm hangi kanıt kümesini anlatır; sözcük bütçesi; zorunlu açıklamalar
    ▼
-4I-B  Yazar         ── nitelikli model, gerçek düzyazı + iddia eki (kanıt göndergeli)
+4I-B  Yazar         ── kurum içi model, gerçek düzyazı + iddia eki (kanıt göndergeli)
    ▼
 4I-C  Belge         ── kanonik şablon + anlatı aynen + sunucu tabloları/grafikleri/kartları + logo politikası → DOCX
    │                   (belirlenimci; model çağrısı yok)
@@ -409,18 +408,20 @@ sonlandırılamaz ama taslak kaybolmaz.
 
 ## 9. Model rolleri ve nitelendirme politikası
 
-### 9.1 Katalog uzlaştırması (21.11.2026)
+### 9.1 Katalog uzlaştırması (18.12.2026)
 
-Kaynak: platform model ekranının en üstten ve en alttan iki görüntüsü (satırları örtüşüyor). Simge kuralı mevcut
-kayıtla aynıdır: beyin = `reasoning`, katman = `tools`, görsel = `vision`; "128K/256K/512K" ikili kuvvetle yazılır.
+Platform ekranında araç, görsel girdi ve düşünme simgeleri sırasıyla `tools`, `vision` ve `reasoning`
+olarak kaydedildi. Bağlamlar ekranın yuvarladığı değerlerden çıkarıldı. Canlı katalog doğrulaması bekliyor.
 
 | Kimlik | Kayıttaki yetenek / bağlam | Kanıt düzeyi | Not |
 | --- | --- | --- | --- |
-| `DeepSeek-V4.1-Flash-1017` | chat, tools, reasoning, vision / 524288 | Kimlik ve yetenek ekranda **doğrulandı**; bağlam ikili yazımla **çıkarım** | Eski kayıt kimliği `DeepSeek-V4.1-Flash` yerine; canlı `GET /models` doğrulaması **bekliyor** |
+| `Nemotron-3.5-Super-VL-120B-A12B-NVFP4` | chat, tools, vision / 114688 | Ekran ve araç ipucu | `chat.fast`, `chat.general`, `chat.tools` |
+| `Qwen4-35B-A3B` | chat, tools, reasoning, vision / 262144 | Ekran | `chat.reasoning`, `chat.tools.reasoning` |
+| `DeepSeek-V4.1-Flash-1214` | chat, tools, reasoning, vision / 524288 | Ekran | `report.writer` |
 | `Qwen3.8-Flash-Next-FP8` | chat, tools, reasoning, vision / 262144 | Aynı | Eski `Qwen3.8-Flash-Next` yerine; FP8 nicemleme kimlikte; canlı doğrulama **bekliyor** |
 | `openai/gpt-oss-120b` | chat, tools, reasoning / 131072 | Doğrulandı | Değişmedi |
-| `Qwen3-Next-80B-A3B-Instruct` | chat, tools / 262144 | Ekranda kısaltılmış ad; önceki kayıtla tutarlı | `chat.fast/general/tools` profili; değişmedi |
-| `gemma-4-31B-it` | chat, tools, reasoning, vision / 131072 | Doğrulandı | `chat.reasoning`, `chat.tools.reasoning`; değişmedi |
+| `Qwen3-Next-80B-A3B-Instruct` | chat, tools / 262144 | Ekranda kısaltılmış ad; önceki kayıtla tutarlı | Profil atanmıyor |
+| `gemma-4-31B-it` | chat, tools, reasoning, vision / 131072 | Doğrulandı | Profil atanmıyor |
 | `Qwen3-VL-8B-Instruct` | chat, vision / 32768 | Doğrulandı | `vision`; değişmedi |
 | `Qwen3-Embedding-8B`, `intfloat/multilingual-e5-large` | embedding | Doğrulandı (e5 kısaltılmış ad) | Değişmedi |
 | `Qwen3-Reranker-8B` (32768), `bge-reranker-v2-m3` (8192) | rerank | Doğrulandı | Değişmedi |
@@ -428,11 +429,15 @@ kayıtla aynıdır: beyin = `reasoning`, katman = `tools`, görsel = `vision`; "
 | `Qwen3.8-27B`, `Qwen3.6-35B-A3B` | (önceki kayıt) | **Ekranlarda görünmedi** | Yalnızca görünmedikleri için silinmedi; aday değil; canlı doğrulama bekliyor |
 | `laya-multilingual` | — | Ekranda ayrı uç türüyle görüldü | Yeteneği kayıt sözlüğüyle eşleşmediği için **kayda alınmadı** |
 
-Sohbet profil eşlemeleri **değişmedi**. Değişiklik yalnızca iki kimliğin tam yazımıdır
-(`config/ai-model-registry.onprem.json`, `src/server/ai/defaultModelRegistry.js`, ilgili kayıt sınamaları ve
-[Yapay Zekâ Platformu §5](YAPAY-ZEKA-PLATFORMU.md)). Sistem Yönetimi bağlantı testi yalnızca profillere bağlı
-modelleri uç listesinde arar; profilsiz modellerin kimliği kurum içinde `GET /models` yanıtıyla ayrıca
-karşılaştırılmalıdır.
+Yerleşik kayıt ve `config/ai-model-registry.onprem.json` aynı profilleri kullanır. Dağıtılmış dış kayıt
+ayrıca güncellenir. [Yapay Zekâ Platformu §5](YAPAY-ZEKA-PLATFORMU.md) kurulum adımlarını açıklar.
+
+Stüdyo kapalıyken de standart ve araçlı sohbet Nemotron, derin düşünme ve araçlı derin düşünme
+Qwen4 eşlemelerine bağlıdır. Dağıtımdan önce yetkili katalogda tam kimlikleri ve ilgili kiplerde
+araç çağrısı ile akıl yürütme desteğini doğrulayın. Uç hazır değilse doğrulanmış harici kayıttaki
+çalışan sohbet eşlemelerini koruyun. Katalogdaki diğer modeller kendiliğinden devreye girmez.
+Yazarın süre, çıktı ve bağlam sınırlarını aynı etkin kayıttan alın ve
+[kıyas koşusuna](BILGIN-4I-KIYAS-VE-KABUL-CERCEVESI.md) ayrı ayrı aktarın.
 
 ### 9.2 Roller
 
@@ -442,11 +447,9 @@ geçmez (mevcut mimari sınaması bunu sohbet kodu için zaten zorunlu kılar).
 | Rol | Amaç | Gerekli yetenek | En az bağlam |
 | --- | --- | --- | --- |
 | `rapor_yazari_otomatik` | Varsayılan yazar (kalite ve süre dengesi) | chat | 131072 |
-| `rapor_yazari_yuksek_kalite` | En yüksek kaliteli yazar (daha uzun süre kabul edilir) | chat | 131072 |
-| `rapor_yazari_kullanici_secimi` | Yöneticinin seçebileceği nitelikli yazarlar | chat | 131072 |
 
-Yazar adayları: `DeepSeek-V4.1-Flash-1017`, `Qwen3.8-Flash-Next-FP8` ve taban olarak bugün üretimde çalışan
-`gemma-4-31B-it`, `Qwen3-Next-80B-A3B-Instruct` ile `openai/gpt-oss-120b`. İlk planda tanımlanan
+19.12.2026 tarihli ürün sahibi kararıyla tek rapor yazarı `DeepSeek-V4.1-Flash-1214` olarak seçildi.
+Kurum içi katalogdaki diğer sohbet modelleri rapor yazımı için yedek değildir. İlk planda tanımlanan
 `kanit_yeniden_siralama` ve `bagimsiz_denetci` rolleri eski 4I-C ile birlikte iptal edildi (29.11.2026).
 
 **Etkin olmak nitelik değildir.** Hiçbir model, kıyas protokolünü önceden tanımlanmış eşiklerle geçmeden
@@ -455,16 +458,19 @@ korur). Hangi modelin "en yetenekli" olduğu ölçülmeden söylenmez.
 
 ### 9.3 Seçim kuralı ve gelecekteki model değişiklikleri
 
-- Bütün **A** (güvenlik/olgu) kapılarını geçen adaylar arasında: `rapor_yazari_otomatik` = **B** ortalaması eşiği
-  geçen ve **D** süre eşiğini karşılayanların en yüksek B puanlısı; eşitlikte düşük p95 süre.
-  `rapor_yazari_yuksek_kalite` = en yüksek B puanlısı (süre üst sınırı içinde). Ayrıntı:
-  [Kıyas ve Kabul Çerçevesi §5](BILGIN-4I-KIYAS-VE-KABUL-CERCEVESI.md).
-- 4I-B rapor profillerini (`report.writer`, `report.writer.quality`) profil sözlüğüne sohbet profillerinden ayrı
-  (`AI_REPORT_PROFILES`) ekledi; **eşlemeleri nitelendirmeden sonra** kayda yazılır (bugün hiçbir kayıtta eşli değil,
-  çağrı `AI_CONFIGURATION_ERROR` ile kapalı kalır). İlk planda öngörülen `report.review` profili eklenmeyecektir
-  (eski 4I-C iptal). Profil → model eşlemesi veridir. Yeni model geldiğinde: kayda eklenir → kıyas koşulur
-  → geçerse role yazılır. İş kodu değişmez.
-- Stüdyo'daki model seçici yalnızca `nitelikli_modeller` listesini gösterir.
+- Ürün sahibi, kurumsal nitelendirme tamamlanmadan bu modelin üretimde oluşturma ve düzeltme için
+  kullanılmasını onayladı. Bu işletim kararı resmî 4I-B kabulünü tamamlamaz. İkinci modelle karşılaştırma
+  gerekmez. Tek yazar mevcut güvenlik, olgu, editoryal kalite ve süre eşiklerine göre ölçülür.
+- Stüdyo oluşturma ve düzeltmede yalnız `report.writer` kullanır. Süre sınırı 240 saniye, çıktı
+  üst sınırı 65.536 belirteçtir. Yönetici model seçmez. Sunucu Stüdyo durumunu, profil eşlemesini,
+  kapsamı ve yetkiyi denetler. Açık bir kurulumda yetkili kanıtlar kurum içi uca gönderilebilir.
+  Canlı bağlantı, p95 ve kurumsal nitelendirme henüz doğrulanmadı.
+- Kurum daha uygun bir model sunduğunda katalog kimliği ve yetenekleri doğrulanır, tek profilin
+  eşlemesi ve stil belgesinin adayı güncellenir. Önceki nitelendirme aktarılmaz.
+  Gönderimi durdurma adımları yol haritası 4I-B madde 14'te yer alır.
+- Dağıtımdan sonra kayıtlı grafikleri incelemeden önce Stüdyo sayfasını tamamen yenileyin.
+  Eski sekme kategori dizisini okur ancak yeni seri adlarını kullanmaz. Çakışan proje adlarında dönüşüm
+  engeli mevcut grafiğin açıklamasını düzeltmez. Yalnız taslağı yeniden açmak yeterli değildir.
 
 ---
 
@@ -805,7 +811,7 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
 Stüdyo, Raporlar sayfasında "Yönetici Raporu" sekmesidir (yalnızca Kapsamlı Kip, Bilgin etkinse görünür; Demo Kipinde
 gerçek sistem gerektirdiğini söyler). Yeni bir rapor motoru değildir: 4I-A kanıt kurucusunu, 4I-B yazarını ve 4I-C belge
 üreticisini mevcut sözleşmeleriyle düzenler. Özellik bayrağı `MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED` (varsayılan
-kapalı); ayrıca Bilgin etkin olmalı ve rapor profillerinden en az biri nitelendirilmiş modele eşlenmiş olmalıdır.
+kapalı); ayrıca Bilgin etkin olmalı ve `report.writer` etkin bir modele eşlenmiş olmalıdır.
 
 ### 13.1 Akış ve yaşam döngüsü
 
@@ -822,7 +828,7 @@ olarak bulunur ve güncel yeniden doğrulamayla açılır. Tarayıcı deposu kul
 ### 13.2 Yapılandırma sözleşmesi (`4i-studyo-1`)
 
 Dört katman birbirine karışmaz: `istek` (4I-A kanıt isteği; kanıt yalnızca bundan kurulur), `yazim` (kapatılan isteğe
-bağlı bölümler, okur kitlesi, üslup, en çok 600 karakterlik güvenilmez editoryal istek, nitelikli model seçimi), `sunum`
+bağlı bölümler, okur kitlesi, üslup, en çok 600 karakterlik güvenilmez editoryal istek), `sunum`
 (görsel tercihi, Ekler, kapak varyantı) ve `kunye` (kullanıcıya ait kapak başlığı/alt başlığı). Doğrulama
 `src/domain/ai/report/reportStudioConfig.js` içindedir ve 4I-A doğrulayıcısını yeniden kullanır. Stüdyo’nun
 `ekip:` seçicisi ekip listesiyle aynı yazımı kullanır. Kanıt kapsamı çözümlenen adı `secici: ekip_adi` ile taşır.
@@ -941,7 +947,7 @@ seçili pasaj düzeltilebilir.
 - **Canlı model:** Haiku 5.5 (`claude-haiku-5-5`, `low`) ile tek köprü çağrısı yapıldı; model uyarlamalı düşünmeyle
   43.935 belirteç düşündü ve geliştirme köprüsü çağrıyı dört iç API isteğine böldü; bağdaştırıcı yanıtı reddetti,
   Stüdyo doğru hata durumunu gösterdi. Kalan çıktı bütçesi sınırlı bir sonraki çağrıyı güvenceye almadığı için canlı
-  sınama kural gereği durduruldu. **Sonuç:** `report.writer` profiline eşlenecek model, düşünme bütçesi sağlayıcı
+  sınama kural gereği durduruldu. **Bu koşudaki değerlendirme (güncel karar §9.3):** `report.writer` profiline eşlenecek model, düşünme bütçesi sağlayıcı
   tarafında sınırlanabilen ve kurum içi nitelendirmeyi geçen bir model olmalıdır; bu karar 4I-B nitelendirmesindedir.
 - **Açık:** Microsoft Word görsel kabulü (kapsayıcıda yok), ekran okuyucu sınaması, çok örnekli dağıtım (tasarım gereği
   desteklenmez), kurum içi model nitelendirmesi ve canlı model ile uçtan uca kalite ölçümü.
@@ -988,7 +994,7 @@ belgeye gömülmez. Stüdyo taslağı sunucunun süreç belleğinde en çok 60 d
 | YAML'ın çalışma zamanında okunması | 4I-D | **Karar (01.12.2026):** `js-yaml@4.3.2` (yamalı v4 sürümü; `4.3.0`'ı etkileyen iki CPU tüketimi açığı kapalı) doğrudan çalışma zamanı bağımlılığı oldu; kanonik stil yalnızca `reportStudioAssets.js` içinde çekirdek şemayla, boyut sınırıyla okunur ve yazar doğrulayıcısından geçer |
 | Taslak durumunun tutulması | 4I-D | **Karar (01.12.2026):** süreç içi sınırlı geçici depo (§13.5); kalıcılık yok; çok örnekli dağıtım desteklenmez (§18.14 tek süreç kuralı) |
 | Logo PNG yedeği | 4I-C | **Karar:** aynı klasördeki aynı adlı onaylı PNG; sunucuda rasterleştirme yok |
-| Rapor model profilleri | 4I-B (kısmen) | Profil tanımları eklendi; model eşlemesi kurum içi nitelendirme geçilince (bekliyor) |
+| Rapor yazarı | 4I-B (kısmen) | Tek profil DeepSeek’e bağlı. Kurum içi nitelendirme bekliyor. |
 | Ek kaynak ayrıştırıcıları | 4I-E1 | **Karar (05.12.2026):** depoda, harici kitaplıksız sınırlı DOCX/PDF/XLSX çıkarıcıları; süreç içi, süre/iptal denetimli (§12.1); işçi iş parçacığı gerekirse gerçek donanım ölçümüyle sonraki artımda |
 | Ek kaynakların modele iletimi | 4I-E1 | **Karar (05.12.2026):** tek yazım çağrısında ayrı güvenilmez iletiler; belge başına çağrı, özetleyici ya da denetçi yok |
 | Bileşen sözleşmesinin sürümü | 4I-E3A | **Karar (10.12.2026):** saf `rapor-bileseni-1` ve `bolum-sunumu-1`; üretim sürümü açılmadı; `4i-kompozisyon-3` ve yapılandırma bağlantısı E3B'de (§12.3) |

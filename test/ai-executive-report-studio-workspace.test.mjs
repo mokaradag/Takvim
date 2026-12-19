@@ -2774,3 +2774,117 @@ test('blok önerisinde yalnız seçilmemiş metnin öbür tarafına geçen bile�
     }
   } finally { window.matchMedia = media; }
 });
+
+test('kayıtlı çizgide çakışan etiketlerden biri gizlenir, liste ve erişilebilir açıklama bütün değerleri korur', async (t) => {
+  const observer = globalThis.ResizeObserver;
+  t.after(() => { globalThis.ResizeObserver = observer; });
+  let resize;
+  globalThis.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(node) {
+      if (node.classList.contains('ers-line-area')) resize = (height) => this.callback([{ contentRect: { height } }]);
+    }
+    disconnect() {}
+  };
+  const { ReportComponent } = await import('../src/features/ai/reports/executive/StudioComponents.jsx');
+  const series = (ad, values) => ({ ad, noktalar: values.map((deger, i) => ({
+    etiket: i ? 'Kasım' : 'Ekim', olcu: { tur: 'deger', birim: 'adet', deger, donem: { baslangic: i ? '2026-11-01' : '2026-10-01', bitis: i ? '2026-11-30' : '2026-10-31' }, kanitlar: ['E1'] }
+  })) });
+  const component = { kimlik: 'riskler:grafik.1', tur: 'grafik', kaynaklar: ['E1'], veri: {
+    cizim: 'cizgi', baslik: 'Görevler', birim: 'adet', seriler: [series('A', [100, 70]), series('B', [99, 60])]
+  } };
+  const view = mountDom(ReportComponent, { component, captions: new Map([[component.kimlik, { numara: 1 }]]) });
+  try {
+    const labels = () => [...view.host.querySelectorAll('.ers-line-label')].filter((item) => item.style.visibility !== 'hidden').map((item) => item.textContent);
+    act(() => resize(167));
+    assert.deepEqual(labels(), ['100', '70', '60']);
+    act(() => resize(127));
+    assert.deepEqual(labels(), ['100', '70']);
+    const nodes = [...view.host.querySelectorAll('.ers-line-label')];
+    for (const [index, node] of nodes.entries()) node.getBoundingClientRect = () => ({ left: index % 2 * 45, top: 5, width: 68, height: 13.2 });
+    act(() => resize(167));
+    assert.deepEqual(labels(), ['100']);
+    assert.equal(view.host.querySelectorAll('.ers-line-point').length, 4);
+    // İki etiket birbirine değmese bile alt değer, üst serinin noktasını örtemez.
+    const points = [...view.host.querySelectorAll('.ers-line-point')];
+    const area = view.host.querySelector('.ers-line-area');
+    for (const [i, point] of points.entries()) {
+      const y = [25, 70, 26, 86][i];
+      point.getBoundingClientRect = () => ({ left: i % 2 * 45 + 6, top: y - 4, width: 8, height: 8 });
+      nodes[i].getBoundingClientRect = () => ({ left: i % 2 * 45, top: y + (nodes[i].classList.contains('is-below') ? 8 : -20), width: 20, height: 12 });
+    }
+    for (const bottom of [120, 120, 100, 120]) {
+      area.getBoundingClientRect = () => ({ bottom });
+      act(() => resize(bottom));
+      assert.equal(nodes[3].classList.contains('is-below'), bottom === 120);
+      assert.deepEqual(labels(), bottom === 120 ? ['100', '70', '60'] : ['100', '70']);
+    }
+    for (const value of ['100', '99', '70', '60']) {
+      assert.ok(view.host.querySelector('.ers-line-values').textContent.includes(value));
+      assert.ok(view.host.querySelector('[role="img"]').getAttribute('aria-label').includes(value));
+    }
+  } finally { view.unmount(); }
+});
+
+test('boyut gözlemcisi olmayan tarayıcıda çizgi grafiği ve eksik değer listesi açılır', async (t) => {
+  const observer = globalThis.ResizeObserver;
+  t.after(() => { globalThis.ResizeObserver = observer; });
+  globalThis.ResizeObserver = undefined;
+  const { ReportComponent } = await import('../src/features/ai/reports/executive/StudioComponents.jsx');
+  const series = (ad, deger) => ({ ad, noktalar: [
+    { etiket: 'Ekim', olcu: { tur: 'deger', birim: 'adet', deger, donem: { baslangic: '2026-10-01', bitis: '2026-10-31' }, kanitlar: ['E1'] } }, { etiket: 'Kasım', olcu: { tur: 'bos' } }
+  ] });
+  const component = { kimlik: 'riskler:grafik.1', tur: 'grafik', kaynaklar: ['E1'], veri: {
+    cizim: 'cizgi', baslik: 'Görevler', birim: 'adet', seriler: [series('A', 100), series('B', 88)]
+  } };
+  const view = mountDom(ReportComponent, { component, captions: new Map([[component.kimlik, { numara: 1 }]]) });
+  try {
+    assert.equal(view.host.querySelectorAll('.ers-line-point').length, 2);
+    assert.match(view.host.querySelector('.ers-line-values').textContent, /Veri yok/u);
+    const area = view.host.querySelector('.ers-line-area');
+    const region = view.host.querySelector('.ers-column-scroll, .ers-chart-scroll');
+    const resize = async (height, width) => {
+      Object.defineProperty(area, 'clientHeight', { configurable: true, value: height });
+      Object.defineProperty(region, 'clientWidth', { configurable: true, value: width });
+      await act(async () => {
+        window.dispatchEvent(new window.Event('resize'));
+        window.dispatchEvent(new window.Event('resize'));
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      });
+    };
+    Object.defineProperty(region, 'scrollWidth', { value: 350 });
+    for (const width of [320, 768, 320, 1440]) {
+      const narrow = width < 350;
+      await resize(narrow ? 100 : 190, width);
+      assert.equal(region.getAttribute('role'), narrow ? 'region' : null);
+      assert.equal(region.getAttribute('aria-label'), narrow ? 'Görevler' : null);
+      assert.equal(region.tabIndex, narrow ? 0 : -1);
+      assert.equal(view.host.querySelectorAll('.ers-line-label')[1].style.visibility, narrow ? 'hidden' : '');
+      assert.match(view.host.querySelector('.ers-line-values').textContent, /88/u);
+    }
+    for (const node of view.host.querySelectorAll('.ers-line-label')) assert.notEqual(node.style.visibility, 'hidden');
+  } finally { view.unmount(); }
+});
+
+test('eski boşaltma geçmişten çıktığında sonraki taşımanın alternatif kimliği önizlemede kalmaz', () => {
+  const olcuKatalogu = ['E1', 'E2'].map((kimlik, i) => ({ kimlik, etiket: kimlik,
+    olcu: { tur: 'deger', deger: i + 1, birim: 'adet', kanitlar: [kimlik], donem: { baslangic: '2026-11-02', bitis: '2026-11-08' }, kapsam: { tur: 'rapor' } } }));
+  const a = { kimlik: 'oncelikler:grafik.1', kaynak: { tur: 'olcu', olculer: ['E1', 'E2'] }, baslik: 'Plan', konum: 0, cizim: 'cubuk' };
+  const c = { ...a, kimlik: 'riskler:grafik.1', baslik: 'Risk' };
+  const moved = { ...a, kimlik: 'faaliyetler:grafik.1' };
+  const layout = (...charts) => ({ bolumler: ['oncelikler', 'riskler', 'faaliyetler'].map((kimlik) => {
+    const bilesenler = charts.filter((chart) => chart.kimlik.startsWith(kimlik + ':'));
+    return { kimlik, bilesenler, bloklar: bilesenler.length || kimlik === 'faaliyetler' ? [{ tur: 'paragraf', parcalar: [{ metin: 'Bilgi' }] }] : [] };
+  }) });
+  const props = (surum, belge, doc = belge) => ({ draft: { kimlik: 'rapor', kompozisyon: { bolumler: [] }, duzen: { olcuKatalogu },
+    belge, surum, revizyonlar: Array.from({ length: Math.min(12, surum) }, (_, i) => ({ surum: Math.max(1, surum - 11) + i })) }, doc, docRef: { current: doc } });
+  const view = mountComponent(useCompositionEditing, props(1, layout(a, c)));
+  try {
+    view.render(props(2, layout(c)));
+    for (let i = 3; i <= 12; i++) view.render(props(i, layout(moved), layout(a, moved)));
+    assert.ok(view.output.previews.get(a.kimlik).component);
+    view.render(props(13, layout(moved), layout(a, moved)));
+    assert.equal(view.output.previews.get(a.kimlik).component, null);
+    assert.ok(view.output.previews.get(moved.kimlik).component);
+  } finally { view.unmount(); }
+});

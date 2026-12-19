@@ -25,7 +25,6 @@ import { AiError } from '../aiErrors.js';
  * yazım; belge üretimi ve inceleme model çağırmaz). Taslak, istem, not ve kanıt içeriği günlüğe yazılmaz.
  */
 
-export const REPORT_WRITER_QUALITY = Object.freeze({ AUTOMATIC: 'otomatik', HIGH: 'yuksek_kalite' });
 export const REPORT_WRITER_CALLS_PER_DRAFT = 1;
 /** Plan iletisindeki isteğe bağlı editoryal alanın sözleşme sürümü (4I-D). */
 export const REPORT_EDITORIAL_PROMPT_EXTENSION = 'editoryal-1';
@@ -33,10 +32,6 @@ export const REPORT_EDITORIAL_PROMPT_EXTENSION = 'editoryal-1';
 export const REPORT_WRITER_SAMPLING = Object.freeze({ temperature: 0.2, topP: 0.9 });
 /** Model yanıtı döndükten sonraki son yetki denetimi için bağımsız üst süre sınırı (ms). */
 export const REPORT_WRITER_REVALIDATION_TIMEOUT_MS = 15_000;
-const PROFILE_BY_QUALITY = Object.freeze({
-  [REPORT_WRITER_QUALITY.AUTOMATIC]: AI_REPORT_PROFILES.WRITER,
-  [REPORT_WRITER_QUALITY.HIGH]: AI_REPORT_PROFILES.WRITER_QUALITY
-});
 /**
  * Çıktı belirteci isteği: sözcük başına pay (Türkçe düzyazı + JSON + iddia eki), sabit pay ve akıl yürüten modellerin
  * düşünme payı. Düşünme belirteçleri çoğu uçta aynı sınırdan düşer; pay yetmezse yanıt kesilir ve taslak reddedilir.
@@ -119,30 +114,38 @@ async function assertStillAuthorized(revalidate, signal, timeoutMs = null) {
   }
 }
 
-/**
- * Yazar isteğini model çağrısından bağımsız olarak hazırlar: aynı fonksiyon üretim yazarında ve
- * nitelendirme/vekil betiklerinde kullanılır, böylece bütün adaylar bayt bayt aynı istemi alır.
- *
- * @param {{ evidencePackage: object, style: object, quality?: string, kapaliBolumler?: string[], yapi?: object|null }} input - Girdiler.
- *   `yapi` 4I-E2 rapor yapısıdır; verilmezse istem E1 istemiyle bayt düzeyinde aynıdır.
- * @returns {{ plan: object, messages: object[], profile: string, maxOutputTokens: number, sampling: object, promptVersion: string }} İstek.
- */
-export function prepareReportWriterRequest({ evidencePackage, style, quality = REPORT_WRITER_QUALITY.AUTOMATIC, kapaliBolumler = [], editoryal = null, sourcePackage = null, yapi = null, bilesenler = null }) {
-  const profile = typeof quality === 'string' && Object.hasOwn(PROFILE_BY_QUALITY, quality) ? PROFILE_BY_QUALITY[quality] : null;
-  if (!profile) throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_WRITER_QUALITY_INVALID');
+function validateWriterEvidence(evidencePackage, sourcePackage) {
   const contract = validateEvidencePackageContract(evidencePackage);
   if (!contract.ok) {
     // Sorunların yalnızca sayısı taşınır; sorun etiketleri kanıt kimliği içerebilir ama metin içermez.
     throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_EVIDENCE_INVALID', { problemCount: contract.problems.length });
   }
-  if (sourcePackage) {
-    try {
-      sourcePackage = validateReportSourcePackage(sourcePackage);
-    } catch (error) {
-      if (error?.name !== 'ReportSourceContractError') throw error;
-      throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_WRITER_SOURCES_INVALID');
-    }
+  if (!sourcePackage) return sourcePackage;
+  try {
+    return validateReportSourcePackage(sourcePackage);
+  } catch (error) {
+    if (error?.name !== 'ReportSourceContractError') throw error;
+    throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_WRITER_SOURCES_INVALID');
   }
+}
+
+function writerServerCards(style) {
+  const cards = style?.gorseller?.gosterge_kartlari;
+  if (cards == null) return undefined;
+  if (!Array.isArray(cards)) throw new ReportPlanError('STYLE_INVALID', 'gorseller.gosterge_kartlari');
+  return Object.freeze([...cards]);
+}
+
+/**
+ * Üretim yazarı ve nitelendirme betikleri aynı girdilerle bayt düzeyinde aynı istemi hazırlar.
+ *
+ * @param {{ evidencePackage: object, style: object, quality?: string, kapaliBolumler?: string[], yapi?: object|null }} input - Girdiler.
+ *   `yapi` 4I-E2 rapor yapısıdır; verilmezse istem E1 istemiyle bayt düzeyinde aynıdır.
+ * @returns {{ plan: object, messages: object[], profile: string, maxOutputTokens: number, sampling: object, promptVersion: string }} İstek.
+ */
+export function prepareReportWriterRequest({ evidencePackage, style, quality = 'otomatik', kapaliBolumler = [], editoryal = null, sourcePackage = null, yapi = null, bilesenler = null }) {
+  if (quality !== 'otomatik') throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_WRITER_QUALITY_INVALID');
+  sourcePackage = validateWriterEvidence(evidencePackage, sourcePackage);
   try {
     const writerStyle = requireWriterStyle(style);
     let plan = buildReportSectionPlan(evidencePackage, writerStyle, {
@@ -153,9 +156,7 @@ export function prepareReportWriterRequest({ evidencePackage, style, quality = R
     });
     // 4I-E3B/C: bileşen tercihi verildiyse plan bölüm başına izinli türleri taşır; verilmezse plan ve istem aynıdır.
     if (bilesenler) plan = bindReportPlan(Object.freeze({ ...plan, bilesenler: buildReportComponentPlan(plan, bilesenler) }), evidencePackage);
-    const cards = style?.gorseller?.gosterge_kartlari;
-    if (cards != null && !Array.isArray(cards)) throw new ReportPlanError('STYLE_INVALID', 'gorseller.gosterge_kartlari');
-    const serverCards = cards == null ? undefined : Object.freeze([...cards]);
+    const serverCards = writerServerCards(style);
     const messages = buildReportWriterMessages({ evidencePackage, plan, style: writerStyle, sourcePackage, serverCards });
     const maxOutputTokens = Math.min(MAX_REQUESTED_OUTPUT_TOKENS, plan.sozcuk_araligi[1] * TOKENS_PER_WORD + FIXED_OUTPUT_TOKENS + REASONING_HEADROOM_TOKENS
       + (bilesenler ? COMPONENT_OUTPUT_TOKENS : 0));
@@ -163,7 +164,7 @@ export function prepareReportWriterRequest({ evidencePackage, style, quality = R
       plan,
       messages,
       serverCards,
-      profile,
+      profile: AI_REPORT_PROFILES.WRITER,
       maxOutputTokens,
       sampling: REPORT_WRITER_SAMPLING,
       promptVersion: REPORT_WRITER_PROMPT_VERSION
@@ -240,7 +241,7 @@ export function notifyReportProgress(observer, event) {
  * @param {{ completeChat: Function }} input.gateway - Mevcut yapay zekâ ağ geçidi.
  * @param {(options: { signal: AbortSignal|null }) => Promise<boolean>} input.revalidate - Gönderim öncesinde ve
  *   içerik dönmeden önce güncel yetki ve rızayı doğrulayan sunucu denetimi; `true` dönmezse işlem durdurulur.
- * @param {string} [input.quality] - `otomatik` ya da `yuksek_kalite`.
+ * @param {string} [input.quality] - Yalnızca `otomatik`.
  * @param {string[]} [input.kapaliBolumler] - Kullanıcının kapattığı isteğe bağlı bölümler.
  * @param {object|null} [input.yapi] - 4I-E2 rapor yapısı (`rapor-yapisi-1`); yazım yine tek model çağrısıdır.
  * @param {boolean} [input.flagClaimIssues] - Stüdyo: iddia ekindeki tek tek kayıt hataları taslağı düşürmez; sonuçta
@@ -256,7 +257,7 @@ export async function writeExecutiveReportDraft({
   style,
   gateway,
   revalidate,
-  quality = REPORT_WRITER_QUALITY.AUTOMATIC,
+  quality = 'otomatik',
   kapaliBolumler = [],
   editoryal = null,
   sourcePackage = null,

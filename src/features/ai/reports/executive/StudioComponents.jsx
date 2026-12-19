@@ -11,10 +11,10 @@ import {
   REPORT_HIGHLIGHT_LABELS,
   reportCardVariant,
   reportChartDescription,
-  reportChartEvidenceLabels, reportChartLayout,
+  reportChartPresentation, reportChartLayout,
   reportChartPartTones,
   formatReportShare, reportChartShares,
-  reportLineChartLabelled,
+  reportLineChartLabelled, reserveLineLabel,
   reportMeasureChange,
   reportMeasureChangeText,
   reportShareParts,
@@ -289,14 +289,72 @@ function VerticalBars({ chart, max }) {
   </div>;
 }
 
+function observeChartSize(node, measure, child = null) {
+  measure();
+  if (typeof ResizeObserver !== 'function') {
+    // Eşik geçişinde yan panel ilk karede yer değiştirir. Son yerleşimi ölç.
+    let frame;
+    const resize = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => measure()); });
+    };
+    window.addEventListener('resize', resize);
+    resize();
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', resize);
+    };
+  }
+  const observer = new ResizeObserver(measure);
+  observer.observe(node);
+  if (child) observer.observe(child);
+  return () => observer.disconnect();
+}
+
 function LineChart({ chart, max }) {
   const { valueOf } = React.useContext(MeasureLookup);
   const labels = chart.seriler[0].noktalar.map((point) => point.etiket);
   const x = (index) => ((index + 0.5) / labels.length) * 100;
   const y = (value) => 100 - (value / max) * 88 - 4;
   const labelled = reportLineChartLabelled(chart);
+  const area = React.useRef(null);
+  React.useLayoutEffect(() => {
+    if (!labelled) return;
+    const node = area.current;
+    const measure = ([entry] = []) => {
+      const height = entry?.contentRect.height || node.clientHeight || 127;
+      const labels = [...node.querySelectorAll('.ers-line-label')];
+      const points = [...node.querySelectorAll('.ers-line-point')].map((point) => {
+        const { left, top, width, height } = point.getBoundingClientRect();
+        return { x: left + width / 2, y: top + height / 2, width, height };
+      });
+      const bottom = node.getBoundingClientRect().bottom;
+      // Her ölçümde üst konumu esas al. Önceki karede alta taşınan etiket de aynı sonucu vermeli.
+      const boxes = labels.map((label, index) => {
+        const rect = label.getBoundingClientRect();
+        const point = points[index];
+        const center = rect.top + rect.height / 2;
+        return rect.width ? { x: rect.left + rect.width / 2, y: point.width ? point.y - Math.abs(point.y - center) : center,
+          width: rect.width, height: rect.height }
+          : { x: parseFloat(label.style.left), y: parseFloat(label.style.top) * height / 100, width: 1, height: 13.2 };
+      });
+      // Etiketlerin kendi aralarındaki gizleme sırasını koru. Nokta işaretini örten değeri yer varsa alta taşı.
+      const above = [];
+      const occupied = points.filter((point) => point.width);
+      labels.forEach((label, index) => {
+        const box = boxes[index];
+        const eligible = reserveLineLabel(above, box);
+        const top = eligible && reserveLineLabel(occupied, box);
+        const below = { ...box, y: 2 * points[index].y - box.y };
+        const lower = eligible && !top && below.y + box.height / 2 <= bottom && reserveLineLabel(occupied, below);
+        label.classList.toggle('is-below', lower);
+        label.style.visibility = top || lower ? '' : 'hidden';
+      });
+    };
+    return observeChartSize(node, measure);
+  }, [labelled, chart, valueOf]);
   return <div className="ers-vchart is-line" style={{ '--ers-vchart-cols': labels.length }}>
-    <div className="ers-vchart-plot"><div className="ers-line-area">
+    <div className="ers-vchart-plot"><div ref={area} className="ers-line-area">
       <svg className="ers-line-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
         {chart.seriler.map((series, seriesIndex) => {
           // Eksik nokta çizgiyi böler; sıfır olarak çizilmez.
@@ -315,8 +373,8 @@ function LineChart({ chart, max }) {
         <span key={JSON.stringify([series.ad, index])} className="ers-line-point"
           style={{ left: `${x(index)}%`, top: `${y(point.olcu.deger)}%`, '--ers-series': SERIES_COLOURS[seriesIndex] }} />
       )))}
-      {/* Word ile aynı eşik: seyrek çizgide değer noktanın üstünde yazılır (metin açıklaması şekil adında). */}
-      {labelled && chart.seriler.map((series, seriesIndex) => series.noktalar.map((point, index) => point.olcu.tur === 'deger' && (
+      {/* Çakışan değerler şekil açıklamasında ve listede kalır. */}
+      {labelled && chart.seriler.map((series) => series.noktalar.map((point, index) => point.olcu.tur === 'deger' && (
         <span key={JSON.stringify(['d', series.ad, index])} className="ers-line-label" aria-hidden="true"
           style={{ left: `${x(index)}%`, top: `${y(point.olcu.deger)}%` }}>{formatReportMeasure(point.olcu, reportShareParts(point.olcu, valueOf))}</span>
       )))}
@@ -355,20 +413,18 @@ function ShareNote({ chart, partialRefs }) {
 function ChartScroll({ chart, vertical, children }) {
   const region = React.useRef(null);
   const [overflow, setOverflow] = React.useState(false);
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const node = region.current;
-    const observer = new ResizeObserver(() => setOverflow(node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight));
-    observer.observe(node);
-    observer.observe(node.firstElementChild);
-    return () => observer.disconnect();
-  }, []);
+    const measure = () => setOverflow(node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight);
+    return observeChartSize(node, measure, node.firstElementChild);
+  }, [chart]);
   return <div ref={region} className={vertical ? 'ers-column-scroll' : 'ers-chart-scroll'} role={overflow ? 'region' : undefined}
     tabIndex={overflow ? 0 : undefined} aria-label={overflow ? chart.baslik : undefined}>{children}</div>;
 }
 
 function ComponentChart({ component, number, note, partialRefs }) {
   const { nameOf, valueOf } = React.useContext(MeasureLookup);
-  const chart = reportChartEvidenceLabels(component.veri, nameOf);
+  const chart = reportChartPresentation(component.veri, nameOf, valueOf);
   const max = chartMaximum(chart);
   const shape = REPORT_CHART_SHAPES[chart.cizim] ?? REPORT_CHART_SHAPES.cubuk;
   // Word ile aynı yerleşim kararı: seyrek grafik kompakt ve ortalanmış, yoğun grafik tam genişlik.

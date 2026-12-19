@@ -5,7 +5,7 @@ import { SaxesParser } from 'saxes';
 import {
   composeReportDraft, reportSourceLabel, REPORT_DATA_COMPONENTS, reportVisualFacts, openTaskRemainder, formatReportMeasure, REPORT_COMPOSITION_SCHEMA_V3, REPORT_HIGHLIGHT_LABELS,
   reportChartDescription, reportComponentSourceNote, reportMeasureNote, reportPartialMeasureRefs, REPORT_CARD_VARIANT_LABELS, REPORT_CHART_SHAPES, reportCardVariant,
-  sameScope, displayPercent, formatReportShare, reportChartEvidenceLabels, reportChartLayout, reportChartPartTones, reportLineChartLabelled, reportChartShares, reportChangeSuffix, reportMeasureChangeText, reportShareParts
+  sameScope, displayPercent, formatReportShare, reportChartPresentation, reportChartLayout, reportChartPartTones, reportLineChartLabelled, reserveLineLabel, reportChartShares, reportChangeSuffix, reportMeasureChangeText, reportShareParts
 } from '../../../domain/ai/report/reportComponentComposition.js';
 import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
 import {
@@ -30,7 +30,7 @@ import {
   ORGANIZATION_PATH_SEPARATOR, UNASSIGNED_DIRECTORATE, UNASSIGNED_DIRECTORATE_LABEL
 } from '../../../domain/organization/organizationHierarchy.js';
 import { foldText } from '../tools/rota/taskFacts.js';
-import { OoxmlPackageError, readOoxmlPackage, writeOoxmlPackage } from './ooxmlPackage.js';
+import { OOXML_PACKAGE_LIMITS, OoxmlPackageError, readOoxmlPackage, writeOoxmlPackage } from './ooxmlPackage.js';
 
 /**
  * Bilgin Aşama 4I-C — kurumsal yönetici raporu DOCX üreticisi (belirlenimci, ağsız, model çağrısız).
@@ -73,6 +73,8 @@ const OPC_TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content-typ
 const CUSTOM_PROPS_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/custom-properties';
 const PROP_TYPES_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes';
 const WP_DRAWING_NS = 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
+const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+const MC_PREFIX_ATTRIBUTES = new Set(['Ignorable', 'MustUnderstand', 'ProcessContent', 'PreserveElements', 'PreserveAttributes']);
 const WORD_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const DOCUMENT_REL_PART = 'word/_rels/document.xml.rels';
@@ -1314,7 +1316,11 @@ function cardFormat(documentNamespaces, styles) {
   const margins = (id, firstRow) => {
     let style = id ? byId.get(id) : tables.find(({ attributes }) => ['1', 'true', 'on'].includes(attributes['w:default']));
     const seen = new Set();
-    const sides = [];
+    const cells = [], rowCells = [], rowDefaults = [], defaults = [];
+    const collect = (list, xml, children, name, margin) => {
+      const property = children.find((child) => child.name === name);
+      if (property) list.push(cardSides(elementXml(xml, property), margin, property.ns));
+    };
     while (style && !seen.has(style)) {
       seen.add(style);
       const xml = elementXml(styles, style);
@@ -1322,15 +1328,16 @@ function cardFormat(documentNamespaces, styles) {
       const row = firstRow && children.find((child) => child.name === 'w:tblStylePr' && child.attributes['w:type'] === 'firstRow');
       if (row) {
         const fragment = elementXml(xml, row);
-        const cell = wordChildren(fragment, null, row.ns).find(({ name }) => name === 'w:tcPr');
-        if (cell) sides.push(cardSides(elementXml(fragment, cell), 'w:tcMar', cell.ns));
+        const conditional = wordChildren(fragment, null, row.ns);
+        collect(rowCells, fragment, conditional, 'w:tcPr', 'w:tcMar');
+        collect(rowDefaults, fragment, conditional, 'w:tblPr', 'w:tblCellMar');
       }
-      const props = children.find(({ name }) => name === 'w:tblPr');
-      if (props) sides.push(cardSides(elementXml(xml, props), 'w:tblCellMar', props.ns));
+      collect(cells, xml, children, 'w:tcPr', 'w:tcMar');
+      collect(defaults, xml, children, 'w:tblPr', 'w:tblCellMar');
       const parent = children.find(({ name }) => name === 'w:basedOn')?.attributes['w:val'];
       style = parent && byId.get(parent);
     }
-    return sides;
+    return { cells: [...rowCells, ...cells], tables: [...rowDefaults, ...defaults] };
   };
   return { ns, margins };
 }
@@ -2001,6 +2008,105 @@ function wordFieldScan(parser, complete) {
   };
 }
 
+// Word alan komutları aynı adı taşıyan yer işaretine örtük başvuru değildir.
+const WORD_FIELD_COMMANDS = new Set((
+  'ADDRESSBLOCK ADVANCE ASK AUTHOR AUTONUM AUTONUMLGL AUTONUMOUT BARCODE BIBLIOGRAPHY BIDIOUTLINE CITATION COMMENTS COMPARE '
+  + 'CREATEDATE DATABASE DATE DISPLAYBARCODE DOCPROPERTY DOCVARIABLE EDITTIME EMBED EQ FILENAME FILESIZE FILLIN FORMCHECKBOX '
+  + 'FORMDROPDOWN FORMTEXT GOTOBUTTON GREETINGLINE HYPERLINK IF IMPORT INCLUDE INCLUDEPICTURE INCLUDETEXT INDEX INFO KEYWORDS '
+  + 'LASTSAVEDBY LINK LISTNUM MACROBUTTON MERGEBARCODE MERGEFIELD MERGEREC MERGESEQ NEXT NEXTIF NOTEREF NUMCHARS NUMPAGES '
+  + 'NUMWORDS PAGE PAGEREF PRINT PRINTDATE PRIVATE QUOTE RD REF REVNUM SAVEDATE SECTION SECTIONPAGES SEQ SET SHAPE SKIPIF '
+  + 'STYLEREF SUBJECT SYMBOL TA TC TEMPLATE TIME TITLE TOA TOC USERADDRESS USERINITIALS USERNAME XE'
+).split(' '));
+
+// Kaldırılan bağlantının uyumluluk kurallarını kalan her doğrudan çocuğa taşı.
+// Çocuk aynı öneki başka ad alanına bağladıysa özgün kural için ayrı önek gerekir.
+function inheritedMarkupRules(rules, attributes, parser) {
+  const extra = new Map();
+  const aliases = new Map();
+  const prefixFor = (prefix, uri) => {
+    if (!uri || parser.resolve(prefix) === uri) return prefix;
+    if (!aliases.has(uri)) {
+      let i = aliases.size;
+      while (parser.resolve('rota' + i) || extra.has('xmlns:rota' + i)) i++;
+      aliases.set(uri, 'rota' + i);
+      extra.set('xmlns:rota' + i, uri);
+    }
+    return aliases.get(uri);
+  };
+  const merged = Object.values(attributes).map((attr) => ({ ...attr }));
+  for (const { attr, tokens } of rules) {
+    let local = merged.find((item) => item.uri === MC_NS && item.local === attr.local);
+    if (!local) {
+      const prefix = prefixFor(attr.prefix, MC_NS);
+      local = { ...attr, prefix, name: prefix + ':' + attr.local, value: '' };
+      merged.push(local);
+    }
+    const values = tokens.map(({ prefix, uri, suffix }) => prefixFor(prefix, uri) + suffix);
+    local.value = [...new Set([...local.value.split(/\s+/u), ...values].filter(Boolean))].join(' ');
+  }
+  return { merged, extra };
+}
+
+// Alan sonuçları ancak kapanışta kesinleşir. İkinci geçişte yalnız kalan etiketlere
+// ad alanı ekle. Böylece atılan bir alt ağacın genişletilmiş metni hiç birikmez.
+function relocateMarkup(xml, wrappers, retained, replace) {
+  const { parser } = templateParser('yer_isareti');
+  const stack = [];
+  const activeRules = [];
+  parser.on('opentag', ({ uri, local, attributes, ns, name, prefix, isSelfClosing }) => {
+    const parent = stack.at(-1);
+    const missing = parent?.missing;
+    const tag = { start: xml.lastIndexOf('<', parser.position - 1), end: parser.position };
+    stack.push(tag);
+    if (wrappers.has(tag.start)) {
+      tag.missing = Object.assign(Object.create(missing ?? null), ns);
+      // İç içe kaldırılan etiketler tek yığını paylaşır. Korunan çocuk kuralları devraldıktan sonra kapsam biter.
+      tag.restore = activeRules.length;
+      tag.firstRule = parent?.firstRule ?? activeRules.length;
+      for (const attr of Object.values(attributes)) {
+        if (attr.uri !== MC_NS || !MC_PREFIX_ATTRIBUTES.has(attr.local)) continue;
+        const tokens = attr.value.trim().split(/\s+/u).filter(Boolean).map((token) => {
+          const prefix = token.split(':', 1)[0];
+          return { prefix, uri: parser.resolve(prefix), suffix: token.slice(prefix.length) };
+        });
+        activeRules.push({ attr, tokens });
+      }
+      return;
+    }
+    if (!missing || !retained(tag.start)) return;
+    tag.missing = Object.create(missing);
+    for (const key of Object.keys(ns)) tag.missing[key] = null;
+    const rules = parent.firstRule < activeRules.length
+      ? inheritedMarkupRules(activeRules.slice(parent.firstRule), attributes, parser) : null;
+    const used = new Set([prefix]);
+    for (const attr of rules?.merged ?? Object.values(attributes)) {
+      if (attr.prefix) used.add(attr.prefix);
+      const requires = uri === MC_NS && local === 'Choice' && attr.name === 'Requires';
+      if (!requires && !(attr.uri === MC_NS && MC_PREFIX_ATTRIBUTES.has(attr.local))) continue;
+      for (const token of attr.value.trim().split(/\s+/u)) if (token) used.add(token.split(':', 1)[0]);
+    }
+    const needed = [];
+    for (const key of used) {
+      if (tag.missing[key] == null) continue;
+      needed.push([key ? 'xmlns:' + key : 'xmlns', tag.missing[key]]);
+      tag.missing[key] = null;
+    }
+    if (needed.length || rules) {
+      const at = tag.start + name.length + 1;
+      const end = rules ? tag.end - (isSelfClosing ? 2 : 1) : at;
+      const declarations = namespaceDeclarations(needed) + (rules ? namespaceDeclarations([
+        ...rules.extra, ...rules.merged.map((attr) => [attr.name, attr.value])
+      ]) : '');
+      replace(at, end, declarations);
+    }
+  });
+  parser.on('closetag', () => {
+    const tag = stack.pop();
+    if (tag.restore !== undefined) activeRules.length = tag.restore;
+  });
+  parser.write(xml).close();
+}
+
 function templateBookmarkPositions(xml, namespaces, links, targets) {
   const bookmarks = [];
   const inherited = namespaces && Object.fromEntries([...namespaces].map(([name, uri]) => [name === 'xmlns' ? '' : name.slice(6), uri]));
@@ -2010,40 +2116,18 @@ function templateBookmarkPositions(xml, namespaces, links, targets) {
   const parts = [];
   const fields = links && wordFieldScan(parser, (instruction, tag, result) => {
     const internal = /^\s*HYPERLINK\s+\\l\s+/iu.test(instruction);
-    const explicit = /^\s*(?:(?:PAGE)?REF|HYPERLINK\s+\\l)\s+(?:"([^"]+)"|([^\s"]+))(?=\s|$)/iu.exec(instruction);
+    const explicit = /^\s*(?:(?:PAGE|NOTE)?REF|HYPERLINK\s+\\l)\s+(?:"([^"]+)"|([^\s"]+))(?=\s|$)/iu.exec(instruction);
     const target = explicit ?? /^\s*(?:"([^"]+)"|([^\s"]+))\s*(?:\\.*)?$/iu.exec(instruction);
-    if (!target) return;
+    if (!target || (!explicit && WORD_FIELD_COMMANDS.has((target[1] ?? target[2]).toUpperCase()))) return;
     tag.name = (target[1] ?? target[2]).toLowerCase();
     tag.keepText = internal;
     if (tag.local === 'fldChar') links.push({ name: tag.name, start: tag.start, end: parser.position, field: true,
       result: internal ? result : undefined, closing: xml.lastIndexOf('<', parser.position - 1) });
   });
-  let budget = xml.length;
-  parser.on('opentag', ({ uri, local, attributes, ns, name, prefix }) => {
+  parser.on('opentag', ({ uri, local, attributes }) => {
     if (links) {
       const parent = stack.at(-1);
       const tag = { local: uri === WORD_NS ? local : null, start: xml.lastIndexOf('<', parser.position - 1), end: parser.position };
-      // Yalnız kaldırılan kapsayıcının sağladığı ve kalan öğenin kullandığı bağları taşı.
-      const missing = parent?.missing;
-      if (missing) {
-        tag.missing = Object.create(missing);
-        for (const key of Object.keys(ns)) tag.missing[key] = null;
-        const used = new Set([prefix, ...Object.values(attributes).map((attr) => attr.prefix).filter(Boolean)]);
-        const needed = [];
-        for (const key of used) {
-          if (tag.missing[key] == null) continue;
-          needed.push([key ? 'xmlns:' + key : 'xmlns', tag.missing[key]]);
-          tag.missing[key] = null;
-        }
-        if (needed.length) {
-          const declarations = namespaceDeclarations(needed);
-          budget -= declarations.length;
-          if (budget < 0) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'yer_isareti');
-          const at = tag.start + name.length + 1;
-          links.push({ name: parent.owner, start: at, end: at, replacement: declarations });
-        }
-        tag.owner = parent.owner;
-      }
       stack.push(tag);
       if (uri === WORD_NS) {
         const attribute = (key) => Object.values(attributes).find((item) => item.uri === WORD_NS && item.local === key);
@@ -2053,8 +2137,6 @@ function templateBookmarkPositions(xml, namespaces, links, targets) {
         }
         if (targets.has(tag.name) && (local === 'hyperlink' || local === 'fldSimple')) {
           tag.unwrap = true;
-          tag.owner = tag.name;
-          tag.missing = Object.assign(Object.create(missing ?? null), ns);
         }
         if (parent?.local === 'r' && local !== 'rPr') parts.push(tag);
         if (local === 'fldSimple') parts.push({ ...tag });
@@ -2085,12 +2167,14 @@ function templateBookmarkPositions(xml, namespaces, links, targets) {
   parser.write(xml).close();
   // Alanın kendisi ve önbelleği çıkarılırken paragraf, biçim ve bağımsız yer işaretleri yerinde kalır.
   if (links) {
-    const ranges = links.filter((link) => link.field && targets.has(link.name)).sort((a, b) => a.start - b.start);
+    // Bağlantının saklanan sonuç aralığını ayır ki içindeki alanlar bağımsız işlenebilsin.
+    const ranges = links.filter((link) => link.field && targets.has(link.name))
+      .flatMap((field) => field.result ? [{ ...field, end: field.result }, { ...field, start: field.closing }] : [field])
+      .sort((a, b) => a.start - b.start);
     let i = 0;
     for (const field of ranges) {
       while (i < parts.length && parts[i].start < field.end) {
         const part = parts[i++];
-        if (field.result && part.start >= field.result && part.start < field.closing) continue;
         if (part.start >= field.start) links.push({ ...part, name: field.name });
       }
     }
@@ -2442,7 +2526,7 @@ function insertShareBar(cell, width, share, style, tblPr, format, ns, first) {
   let inner = width;
   for (const names of [['w:start', 'w:left'], ['w:end', 'w:right']]) {
     const side = (items) => names.map((key) => items.find(({ name }) => name === key)?.attributes).find(Boolean);
-    const margin = [side(margins), side(defaults), ...inherited.map(side)].find((item) => item && ['dxa', 'nil'].includes(item['w:type'] ?? 'dxa'));
+    const margin = [side(margins), ...inherited.cells.map(side), side(defaults), ...inherited.tables.map(side)].find((item) => item && ['dxa', 'nil'].includes(item['w:type'] ?? 'dxa'));
     const border = side(borders);
     inner -= Number(margin?.['w:type'] === 'nil' ? 0 : margin?.['w:w'] ?? 0) + (!border?.['w:val'] || ['nil', 'none'].includes(border['w:val']) ? 0 : Math.ceil((border?.['w:sz'] ?? 0) * 2.5));
   }
@@ -2540,11 +2624,28 @@ function componentChartXml(chart, style, tones = null) {
   const fill = (colour) => `<c:spPr><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill></c:spPr>`;
   const shares = reportChartShares(chart);
   const hide = (j) => `<c:dLbl><c:idx val="${j}"/><c:delete val="1"/></c:dLbl>`;
+  const valueOnly = '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/>';
+  // Uç payın sayısı önbellekte ve Excel'de aynen kalır. Yalnız görünür etikete sabit sayı biçimi ver.
+  const pointLabel = (point, index) => point.payEtiketi
+    ? `<c:dLbl><c:idx val="${index}"/><c:numFmt formatCode="&quot;${xmlText(point.payEtiketi)}&quot;" sourceLinked="0"/>${valueOnly}</c:dLbl>` : '';
   const hiddenLabels = (index) => shares.map((category, j) => smallStackLabel(chart, shares, category, category.parcalar[index]) ? hide(j) : '').join('');
   const labelsXml = (colour, position, background = false, hidden = '') => `<c:dLbls>${hidden}<c:numFmt formatCode="${xmlText(format)}" sourceLinked="0"/>`
     + `<c:spPr>${background ? '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>' : '<a:noFill/>'}<a:ln><a:noFill/></a:ln></c:spPr>${text(850, colour, true)}`
     + (position ? `<c:dLblPos val="${position}"/>` : '')
-    + '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>';
+    + valueOnly + '</c:dLbls>';
+  // Word yerleşimi yazı tipine göre değişir. Çizim kutusunu puntoya çevirip 8,5 puntoluk değerleri karşılaştır.
+  const visible = [];
+  const extent = lineLabels && componentChartExtent(chart);
+  const max = lineLabels && Math.max(1, ...chart.seriler.flatMap((row) => row.noktalar.map(({ olcu }) => olcu.deger ?? 0)));
+  // Kategori, gösterge ve kenar boşluklarına yaklaşık dört satır, otomatik eksene %20 pay bırak.
+  const labelHeight = 8.5 * 1.2;
+  const plotHeight = lineLabels && (extent.cy / 12700 - 4 * labelHeight) / 1.2;
+  const linePointLabels = (row) => row.noktalar.map((point, index) => {
+    const { olcu } = point;
+    if (olcu.tur !== 'deger') return '';
+    const width = (point.payEtiketi ?? formatReportMeasure(olcu)).length * 8.5 * 0.55;
+    return reserveLineLabel(visible, { x: index * extent.cx / (12700 * count), y: olcu.deger / max * plotHeight, width, height: labelHeight }) ? pointLabel(point, index) : hide(index);
+  }).join('');
   const series = chart.seriler.map((entry, seriesIndex) => {
     const column = String.fromCharCode(66 + seriesIndex);
     const colour = (shape.yigin && toneColour(seriesIndex)) || paletteHex(style, COMPONENT_SERIES_COLOURS[seriesIndex]);
@@ -2558,9 +2659,9 @@ function componentChartXml(chart, style, tones = null) {
         + border + '</c:spPr></c:dPt>').join('');
       body = points + labelsXml(neutral, chart.cizim === 'halka' ? null : 'outEnd', chart.cizim === 'halka', hidden);
     } else if (line) {
-      body = `<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/>${fill(colour)}</c:marker>${lineLabels ? labelsXml(neutral, 't') : ''}`;
+      body = `<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/>${fill(colour)}</c:marker>${lineLabels ? labelsXml(neutral, 't', false, linePointLabels(entry)) : ''}`;
     } else {
-      body = `${fill(colour)}<c:invertIfNegative val="0"/>${shape.yigin ? labelsXml(labelInk(colour, neutral), 'ctr', false, hiddenLabels(seriesIndex)) : labelsXml(neutral, 'outEnd')}`;
+      body = `${fill(colour)}<c:invertIfNegative val="0"/>${shape.yigin ? labelsXml(labelInk(colour, neutral), 'ctr', false, hiddenLabels(seriesIndex)) : labelsXml(neutral, 'outEnd', false, entry.noktalar.map(pointLabel).join(''))}`;
     }
     return `<c:ser><c:idx val="${seriesIndex}"/><c:order val="${seriesIndex}"/>`
       + `<c:tx><c:strRef><c:f>Veri!$${column}$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${xmlText(entry.ad)}</c:v></c:pt></c:strCache></c:strRef></c:tx>${body}`
@@ -2769,7 +2870,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   // 4I-E4A: yönetici vurgusu kanıt göstermez; kaynağı "Yönetici notu" olarak açıkça yazılır.
   const sourceRun = (item) => textRun(item.kanitlar.length ? ` (Dayanak: ${reportSourceLabel(item.kanitlar)})` : ' (Yönetici notu)');
   const componentXml = (component) => {
-    const data = component.tur === 'grafik' ? reportChartEvidenceLabels(component.veri, nameOf) : component.veri;
+    const data = component.tur === 'grafik' ? reportChartPresentation(component.veri, nameOf, valueOf) : component.veri;
     renderedComponents += 1;
     try {
       switch (component.tur) {
@@ -3052,19 +3153,49 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   // Yalnızca çıkarılan şekil ve başlığının eşlerini sil. Kalan çiftlerin sırası yine doğrulanır.
   const targets = new Set(omittedBookmarks.size ? templateBookmarkPositions(documentXml)
     .filter((mark) => mark.name && omittedBookmarks.has(mark.value[1])).map((mark) => mark.name.toLowerCase()) : []);
+  let remainingBytes = OOXML_PACKAGE_LIMITS.maxTotalBytes;
   function cleanReferences(xml, main = false) {
     if (!omittedBookmarks.size) return xml;
     const links = [];
     const removed = templateBookmarkPositions(xml, null, links, targets).filter((mark) => main && omittedBookmarks.has(mark.value[1]));
-    removed.push(...links.filter((link) => !link.field && targets.has(link.name)));
+    const wrappers = new Set();
+    for (const link of links) {
+      if (link.field || !targets.has(link.name)) continue;
+      if (link.unwrap) wrappers.add(link.start);
+      removed.push(link);
+    }
+    const ranges = [];
+    for (const { start, end } of removed.sort((a, b) => a.start - b.start)) {
+      const last = ranges.at(-1);
+      if (last && start <= last.end) last.end = Math.max(last.end, end);
+      else ranges.push({ start, end });
+    }
     const pieces = [];
     let cursor = 0;
-    for (const mark of removed.sort((a, b) => a.start - b.start)) {
-      if (mark.start < cursor) continue;
-      pieces.push(xml.slice(cursor, mark.start), mark.replacement ?? '');
-      cursor = mark.end;
-    }
-    pieces.push(xml.slice(cursor));
+    let bytes = 0;
+    const append = (text) => {
+      bytes += Buffer.byteLength(text);
+      if (bytes > OOXML_PACKAGE_LIMITS.maxEntryBytes) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'yer_isareti');
+      if (bytes > remainingBytes) fail(REPORT_DOCX_ERROR_CODES.TOO_LARGE, 'boyut');
+      if (text) pieces.push(text);
+    };
+    const replace = (start, end, text) => {
+      append(xml.slice(cursor, start));
+      append(text);
+      cursor = end;
+    };
+    let index = 0;
+    const retained = (at) => {
+      while (index < ranges.length && ranges[index].end <= at) {
+        const { start, end } = ranges[index++];
+        replace(start, end, '');
+      }
+      return index === ranges.length || at < ranges[index].start;
+    };
+    if (wrappers.size) relocateMarkup(xml, wrappers, retained, replace);
+    retained(xml.length);
+    append(xml.slice(cursor));
+    remainingBytes -= bytes;
     return pieces.join('');
   }
   finalDocument = cleanReferences(finalDocument, true);
@@ -3133,14 +3264,23 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     ['word/styles.xml', Buffer.from(stylesXml)],
     ['word/header1.xml', Buffer.from(cleanReferences(header))]
   ]);
-  if (targets.size) replaced.set('word/footer1.xml', Buffer.from(cleanReferences(textPart('word/footer1.xml'))));
+  if (targets.size) {
+    const storyTypes = new Set(['header', 'footer', 'footnotes', 'endnotes', 'comments'].map((kind) => NS_R + '/' + kind));
+    const stories = new Set(retainedDocumentRels.filter(({ type }) => storyTypes.has(type))
+      .map(({ target }) => relationshipTarget(DOCUMENT_REL_PART, target)));
+    for (const name of entries.keys()) {
+      if (!replaced.has(name) && stories.has('/' + name.toLowerCase())) replaced.set(name, Buffer.from(cleanReferences(textPart(name))));
+    }
+  }
   const numberingXml = numbering.xml();
   if (numberingXml) replaced.set(NUMBERING_PART, Buffer.from(numberingXml));
   const output = [];
   for (const [name, content] of entries) {
     const key = name.toLowerCase();
     if (dropped.has(name) || (headerLogo && key === headerRelPath)) continue;
-    output.push([name, replaced.get(key === DOCUMENT_REL_PART ? key : name) ?? content]);
+    // Okuyucu ilişki parçasını ana belgenin tam adıyla arar.
+    const path = key === DOCUMENT_REL_PART ? DOCUMENT_REL_PART : name;
+    output.push([path, replaced.get(path) ?? content]);
   }
   if (headerLogo) output.push([headerRelPath, Buffer.from(relationshipsXml(headerRels))]);
   output.push(...extraParts);

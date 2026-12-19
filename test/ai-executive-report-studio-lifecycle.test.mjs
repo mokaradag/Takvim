@@ -173,7 +173,7 @@ test('üretim: istemci iptali taslak bırakmaz ve kilidi serbest bırakır', asy
   });
 });
 
-test('üretim: nitelendirilmiş model yoksa ya da bayrak kapalıysa model çağrılmaz', async () => {
+test('üretim: eşlenmiş yazar profili yoksa ya da bayrak kapalıysa model çağrılmaz', async () => {
   const { validateModelRegistry } = await import('../src/domain/ai/aiModelRegistry.js');
   const registry = validateModelRegistry({ version: 1, models: [{ id: 'sohbet', provider: 'onprem', capabilities: ['chat'], contextTokens: 100000, maxConcurrency: null, enabled: true }],
     profiles: { 'chat.fast': { model: 'sohbet', maxOutputTokens: 512 } } }).registry;

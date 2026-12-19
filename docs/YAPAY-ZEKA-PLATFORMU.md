@@ -333,7 +333,6 @@ bağlıdır ve bilinmedikçe boş bırakılır.
 | `speech.tts.quality` | Metinden konuşmaya (yüksek kalite) | `speech.tts` |
 | `image.generation` | Görsel üretimi | `image.generation` |
 | `report.writer` | Yönetici raporu yazarı | `chat` |
-| `report.writer.quality` | Yönetici raporu yazarı (yüksek kalite) | `chat` |
 
 Aşama 1'de yalnızca `chat.fast` kullanılır (bağlantı sınaması). Aşama 4B'de
 `embedding` ve `rerank` anlamsal aday keşfinde kullanılır. Aşama 2'de
@@ -343,13 +342,12 @@ düşünme `chat.tools.reasoning` ile çalışır; kipin araç profili yoksa o k
 Rota verisi seçiliyken `unavailable` verir; kullanıcı Genel sohbet seçerse
 genel sohbet profilini kullanır. Diğer profiller sonraki aşamaların sözleşmesidir.
 
-Aşama 4I-B'de yönetici raporu yazarı `report.writer` (otomatik) ve `report.writer.quality` (yüksek kalite)
-profillerini ister. Bu iki profil sohbet profil kümesinden (`AI_PROFILES`) bilinçli olarak ayrı tutulur
-(`AI_REPORT_PROFILES`) ve **nitelendirme protokolü geçilmeden hiçbir kayıtta modele eşlenmez**; eşlenmemiş
-profil kullanılamaz kalır: ağ geçidi `AI_CONFIGURATION_ERROR` hata kodunu fırlatır ve çözümleme nedenini
-`details.reason: 'PROFILE_NOT_CONFIGURED'` alanında taşır (çağıran hata kodunu ve nedeni ayrı ayrı denetlemelidir) (bkz. [4I Kıyas ve Kabul Çerçevesi](BILGIN-4I-KIYAS-VE-KABUL-CERCEVESI.md)).
-Nitelikli model belirlendiğinde eşleme yalnızca kayıt verisine eklenir; `maxOutputTokens` akıl yürüten
-modellerin düşünme payını da karşılamalı, `timeoutMs` ise rolün süre kapısıyla (240 sn / 600 sn) uyumlu olmalıdır.
+Rapor oluşturma ve düzeltme için tek profil `report.writer`, tek model `DeepSeek-V4.1-Flash-1214`.
+Çıktı üst sınırı düşünme payıyla birlikte 65.536 belirteç, süre sınırı 240 saniyedir.
+Ürün sahibi 19.12.2026 tarihinde üretimde kullanımı onayladı. Canlı erişim ve kurumsal kabul bekliyor.
+Eski harici kayıtlardaki `report.writer.quality` doğrulanır ve devre dışı bırakılır. Bu satırı kaldırın.
+Dış kayıtta bir profil eksikse ağ geçidi `AI_CONFIGURATION_ERROR` ve `PROFILE_NOT_CONFIGURED` döndürür.
+Yönlendirme kararı, [4I kıyas ve kabul ölçümlerinin](BILGIN-4I-KIYAS-VE-KABUL-CERCEVESI.md) yerini tutmaz.
 
 Aşama 4I-C (29.11.2026) kurumsal DOCX belgesini **model çağırmadan**, belirlenimci olarak üretir; rapor başına model
 çağrısı yalnızca yazımdır (1). İlk planda öngörülen `report.review` profili ile bağımsız denetçi ve kanıt yeniden
@@ -364,40 +362,26 @@ dağıtılmış kopyası mutlak bir yolda tutulur ve
 yetenek, bağlam boyutu ya da profil tercihi değiştiğinde uygulama iş kodu
 değişmez; JSON güncellenir ve Rota yeniden başlatılır.
 
-13.10.2026 tarihli platform kataloğuyla eşleşen kayıtta hız gerektiren
-`chat.fast`, `chat.general` ve `chat.tools` profilleri düşünme kipine sahip olmayan
-`Qwen3-Next-80B-A3B-Instruct` modeline; Derin düşünme profilleri
-`chat.reasoning` ve `chat.tools.reasoning` `gemma-4-31B-it` modeline (bağlam
-131072); `vision` ise düşünme kipine sahip olmayan `Qwen3-VL-8B-Instruct`
-modeline bağlıdır. `embedding`, `intfloat/multilingual-e5-large` modelini;
-`speech.stt`, `whisper-large-v3` modelini; `speech.tts.fast` ve
-`speech.tts.quality` sırasıyla `tts-1` ve `tts-1-hd` modellerini kullanır.
+### 18.12.2026 kurum içi model kataloğu
 
-`Qwen3.8-Flash-Next-FP8`, 256K (262144 belirteç) bağlamla sohbet, araç kullanımı,
-akıl yürütme ve görsel anlama yetenekleriyle katalogda bulunur; mevcut sohbet
-profilleri bu modele taşınmaz. `DeepSeek-V4.1-Flash-1017`, 512K (524288 belirteç)
-bağlamla aynı dört yeteneği taşır ancak hiçbir profil onu kullanmaz. Görsel
-anlama yeteneği, platform ekranlarında bu modelin yanında
-`Qwen3-VL-8B-Instruct` ile aynı görsel girdi simgesinin bulunmasına dayanır.
+| Kullanım | Profiller | Model | Bağlam (belirteç) |
+| --- | --- | --- | ---: |
+| Standart Bilgin | `chat.fast`, `chat.general`, `chat.tools` | `Nemotron-3.5-Super-VL-120B-A12B-NVFP4` | 114688 |
+| Derin düşünme | `chat.reasoning`, `chat.tools.reasoning` | `Qwen4-35B-A3B` | 262144 |
+| Rapor yazımı | `report.writer` | `DeepSeek-V4.1-Flash-1214` | 524288 |
 
-**21.11.2026 katalog uzlaştırması (Aşama 4I-0).** Platform model ekranının en
-üstten ve en alttan iki görüntüsü (birbiriyle örtüşen satırlarla) incelendi.
-Kayıttaki daha az belirgin `DeepSeek-V4.1-Flash` ve `Qwen3.8-Flash-Next`
-kimlikleri, ekranda kısaltılmadan görünen tam kimliklere (`DeepSeek-V4.1-Flash-1017`,
-`Qwen3.8-Flash-Next-FP8`) çevrildi; yetenekler ve bağlam değerleri aynı simge
-kuralıyla doğrulandı (beyin = `reasoning`, katman = `tools`, görsel = `vision`;
-"512K" ve "256K" depodaki ikili kuvvet geleneğiyle yazıldı). Profil eşlemeleri
-değişmedi. Bu ekranlarda görünmeyen `Qwen3.8-27B` ve `Qwen3.6-35B-A3B` yalnızca
-görünmedikleri için silinmedi; canlı katalog doğrulamasına kadar kayıtta kalır
-ve rapor rolleri için aday sayılmaz. Ekranda ayrı bir uç türüyle görünen
-`laya-multilingual` hizmetinin yeteneği kayıt sözlüğündeki hiçbir yeteneğe
-karşılık geldiği doğrulanmadığından kayda alınmadı. Kimliklerin uçtaki
-`GET /models` listesiyle canlı doğrulaması bu geliştirme ortamından yapılamadı.
-Sistem Yönetimi bağlantı testi yalnızca profillere bağlı modelleri listede
-arar; profilsiz modellerin (ör. `DeepSeek-V4.1-Flash-1017`) kimliği kurum içi
-ortamda aynı listeyle ayrıca karşılaştırılmalıdır. Bekleyen doğrulama ve rapor
-yazımı model rolleri için bkz.
-[Aşama 4I mimarisi](BILGIN-4I-YONETICI-RAPORU-MIMARISI.md) §9.
+Katalog ekranındaki 112K ve 256K değerleri 1024 tabanıyla çevrildi. DeepSeek için ekrandaki 524K
+önceki kayıtla aynı 524288 belirteç olarak yorumlandı. Üç modelde araç ve görsel girdi simgeleri var.
+Yalnızca Qwen4 ve DeepSeek için düşünme simgesi görünüyor. Qwen3-Next ve Gemma katalogda kalır.
+Önceki görüntülerde de görünmeyen `Qwen3.8-27B` ve `Qwen3.6-35B-A3B` rapor adayı değildir.
+
+Üretime almadan önce bu üç kimliği kurum içi `GET /models` yanıtıyla karşılaştırın. Dış kayıt kullanılıyorsa
+dağıtılan JSON kopyasını da güncelleyin ve Rota’yı yeniden başlatın. Stüdyo açıkken önceden yüklenmiş
+sekmeleri yenileyin. Proje kodu başka bir proje adıyla çakıştığında eski sekmede ilgili grafik dönüşümü
+yenileme yapılana kadar kapalıdır. [Rapor mimarisi §9](BILGIN-4I-YONETICI-RAPORU-MIMARISI.md) kıyas durumunu açıklar.
+
+`vision` için `Qwen3-VL-8B-Instruct`, `embedding` için `intfloat/multilingual-e5-large`, `speech.stt` için
+`whisper-large-v3`, `speech.tts.fast` ve `speech.tts.quality` için sırasıyla `tts-1` ve `tts-1-hd` kullanılır.
 
 `image.generation` profili `FLUX.2-dev` modeline bağlıdır. Platformun görsel
 düzenleme desteği bu kayda yeni bir yetenek veya profil eklemez. `rerank`
@@ -412,13 +396,13 @@ Kısaltılmış örnek:
 {
   "version": 1,
   "models": [
-    { "id": "Qwen3-Next-80B-A3B-Instruct", "provider": "onprem", "capabilities": ["chat", "tools"], "contextTokens": 262144, "enabled": true },
-    { "id": "gemma-4-31B-it", "provider": "onprem", "capabilities": ["chat", "tools", "reasoning", "vision"], "contextTokens": 131072, "enabled": true },
+    { "id": "Nemotron-3.5-Super-VL-120B-A12B-NVFP4", "provider": "onprem", "capabilities": ["chat", "tools", "vision"], "contextTokens": 114688, "enabled": true },
+    { "id": "Qwen4-35B-A3B", "provider": "onprem", "capabilities": ["chat", "tools", "reasoning", "vision"], "contextTokens": 262144, "enabled": true },
     { "id": "Qwen3-VL-8B-Instruct", "provider": "onprem", "capabilities": ["chat", "vision"], "contextTokens": 32768, "enabled": true }
   ],
   "profiles": {
-    "chat.fast": { "model": "Qwen3-Next-80B-A3B-Instruct", "maxOutputTokens": 512 },
-    "chat.reasoning": { "model": "gemma-4-31B-it", "maxOutputTokens": 2048, "timeoutMs": 180000 },
+    "chat.fast": { "model": "Nemotron-3.5-Super-VL-120B-A12B-NVFP4", "maxOutputTokens": 512 },
+    "chat.reasoning": { "model": "Qwen4-35B-A3B", "maxOutputTokens": 2048, "timeoutMs": 180000 },
     "vision": { "model": "Qwen3-VL-8B-Instruct", "maxOutputTokens": 1024 }
   }
 }
@@ -1602,9 +1586,8 @@ AI trafiğinde rolling overlap veya etkin-etkin failover kullanmayın.
 Bu şart, süreç içi üretim hakkı ve silme iptalinin aynı yerde uygulanmasını sağlar;
 çok örnekli destek için önce paylaşılan üretim kirası ve iptal koordinasyonu gerekir.
 
-**Yönetici Rapor Stüdyosu (Aşama 4I-D).** `MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED=true` ve nitelendirilmiş
-`report.writer` veya `report.writer.quality` profil eşlemesiyle açılır. `Otomatik` seçimi `report.writer` gerektirir.
-Yalnızca kalite profili eşliyse Gelişmiş seçenekler bölümünden `Yüksek kalite` seçilir.
+**Yönetici Rapor Stüdyosu (Aşama 4I-D).** `MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED=true` ve etkin bir
+`report.writer` eşlemesi gerektirir. Yönetici model seçmez.
 Uçları `/api/mergen-rota/ai/reports/executive/*` altındadır (seçenekler,
 taslak üretimi ve kendi taslak listesi, taslak okuma/kaydetme/silme, düzeltme, onay, belge). Taslaklar kalıcı
 saklanmaz: süreç belleğinde kullanıcı başına en çok 3, süreç başına en çok 64 taslak, en çok 60 dakika tutulur ve
