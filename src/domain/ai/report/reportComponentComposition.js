@@ -738,7 +738,9 @@ export function reportChartPresentation(data, nameOf, valueOf) {
     const { pay, payda } = parts;
     const rounded = displayPercent(pay, payda);
     const deger = rounded === 0 || rounded === 100 ? pay * 100 / payda : rounded;
-    return { ...point, olcu: { ...point.olcu, deger } };
+    const plotted = { ...point, olcu: { ...point.olcu, deger } };
+    if (deger !== rounded) plotted.payEtiketi = formatReportShare({ pay: rounded, deger: pay, toplam: payda });
+    return plotted;
   };
   const plotted = { ...chart };
   plotted.seriler = chart.seriler.map((series) => ({ ...series, noktalar: series.noktalar.map(pointValue) }));

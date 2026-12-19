@@ -432,6 +432,13 @@ olarak kaydedildi. Bağlamlar ekranın yuvarladığı değerlerden çıkarıldı
 Yerleşik kayıt ve `config/ai-model-registry.onprem.json` aynı profilleri kullanır. Dağıtılmış dış kayıt
 ayrıca güncellenir. [Yapay Zekâ Platformu §5](YAPAY-ZEKA-PLATFORMU.md) kurulum adımlarını açıklar.
 
+Stüdyo kapalıyken de standart ve araçlı sohbet Nemotron, derin düşünme ve araçlı derin düşünme
+Qwen4 eşlemelerine bağlıdır. Dağıtımdan önce yetkili katalogda tam kimlikleri ve ilgili kiplerde
+araç çağrısı ile akıl yürütme desteğini doğrulayın. Uç hazır değilse doğrulanmış harici kayıttaki
+çalışan sohbet eşlemelerini koruyun. Katalogdaki diğer modeller kendiliğinden devreye girmez.
+Yazarın süre, çıktı ve bağlam sınırlarını aynı etkin kayıttan alın ve
+[kıyas koşusuna](BILGIN-4I-KIYAS-VE-KABUL-CERCEVESI.md) ayrı ayrı aktarın.
+
 ### 9.2 Roller
 
 Roller stil belgesinin `model_politikasi.roller` alanında **yapılandırma** olarak tanımlıdır; iş kodunda model adı

@@ -2,7 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { AI_REPORT_PROFILES, resolveModelProfile } from '../../../domain/ai/aiModelRegistry.js';
-import { projectSeriesLabels, reportChangeSuffix, displayPercent, formatReportShare, buildReportComponentPlan, composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
+import { reportChartSparseReason, projectSeriesLabels, reportChangeSuffix, displayPercent, formatReportShare, buildReportComponentPlan, composeReportDraft, reportCardsCoverOpenTasks, reportCompositionCaptions, conversionEvidenceCheck, REPORT_COMPOSITION_SCHEMA_V3, reportComponentIssueText } from '../../../domain/ai/report/reportComponentComposition.js';
 import { clearedLayoutEntries, componentConversionLabels, componentConversionOptions, layoutDerivationKey, reportMeasureCatalog } from '../../../domain/ai/report/reportCompositionEditing.js';
 import { ReportCompositionError } from '../../../domain/ai/report/reportComposition.js';
 import { reportClaimIssueText } from '../../../domain/ai/report/reportDraft.js';
@@ -30,7 +30,7 @@ import {
   ReportRequestError
 } from '../../../domain/ai/report/reportRequest.js';
 import { reportTransformCapacity, reportTransformFreeChars } from '../../../domain/ai/report/reportRefinementActions.js';
-import { richTextBlockText, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
+import { parseRichTextLayoutId, richTextBlockText, richTextNarrativeKey, richTextSectionKey, richTextSectionText, richTextWordCount, sanitizeRichTextInput } from '../../../domain/ai/report/reportRichText.js';
 import { REPORT_SOURCE_NOTE_ID, REPORT_SOURCE_REF_PATTERN, reportSourceLocationLabel, reportSourceScopeKey, reportSourceWarningText } from '../../../domain/ai/report/reportSources.js';
 import { REPORT_CANONICAL_NARRATIVE_SECTIONS, reportHeadingKey } from '../../../domain/ai/report/reportStructure.js';
 import {
@@ -1035,11 +1035,26 @@ function requireLayoutIdentities(entry, document, restoring) {
   return additions;
 }
 
+function retainedLayout(entry, components = entry.draft.bolumler.flatMap((section) => section.bilesenler ?? [])) {
+  return entry.revizyonlar.reduce((cleared, revision, i, history) => i
+    ? clearedLayoutEntries(cleared, history[i - 1].belge, revision.belge, history[i - 1].surum, components) : cleared, []);
+}
+
 /** Stüdyonun bileşen düzenleme bağlamı: özgün taslak bileşenleri ve dönüşüm seçenekleri, ölçü kataloğu, kimlikler, izinler. */
 function layoutView(entry) {
   const check = conversionEvidenceCheck(entry.evidencePackage);
   const olcuKatalogu = reportMeasureCatalog(entry.evidencePackage);
-  const labels = componentConversionLabels(entry.draft.bolumler.flatMap((section) => section.bilesenler ?? []), entry.evidencePackage);
+  const components = entry.draft.bolumler.flatMap((section) => section.bilesenler ?? []);
+  const labels = componentConversionLabels(components, entry.evidencePackage);
+  // “Geri ekle” yalnız özgün taslak bileşenlerini sunar. Taslak kaynağı belgede tektir.
+  // Geçmiş metin, başlık ve ölçü dizilerini döndürmeden özgün çizim hakkını bildir.
+  const charts = new Map(components.filter((component) => component.tur === 'grafik' && reportChartSparseReason(component.veri))
+    .map((component) => [component.kimlik, component.veri.cizim]));
+  const restored = charts.size ? retainedLayout(entry, components).flatMap(({ item, version }) => {
+    const source = item.kaynak.bilesen;
+    if (!charts.has(source) || parseRichTextLayoutId(item.kimlik)?.tur !== 'grafik' || (item.cizim && item.cizim !== charts.get(source))) return [];
+    return [{ kimlik: item.kimlik, bilesen: source, surum: version }];
+  }) : [];
   return {
     taslakBilesenleri: entry.draft.bolumler.flatMap((section) => (section.bilesenler ?? []).map((component) => {
       const projected = labels.get(component.kimlik);
@@ -1059,6 +1074,7 @@ function layoutView(entry) {
       };
     })),
     olcuKatalogu,
+    ...(restored.length ? { geriEkleme: { surum: entry.surum, grafikler: restored } } : {}),
     kimlikler: [...layoutHistory(entry).keys()],
     duzenlendi: arranged(entry),
     izinler: entry.plan.bilesenler.bolumler.map((item) => ({ bolum: item.bolum, izinli: item.izinli.map((choice) => ({ tur: choice.tur, en_cok: choice.en_cok })) }))
@@ -1438,9 +1454,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       // Zorunlu bölüm boşaltma gibi yapısal ihlaller kayıt anında reddedilir (belge üretiminde değil).
       applyStudioDocument({
         originalDraft: entry.draft, originalDocument: entry.ozgunBelge,
-        clearedEntries: entry.revizyonlar.reduce((cleared, revision, i, history) => i
-          ? clearedLayoutEntries(cleared, history[i - 1].belge, revision.belge, history[i - 1].surum,
-            entry.draft.bolumler.flatMap((section) => section.bilesenler ?? [])) : cleared, []),
+        clearedEntries: retainedLayout(entry),
         savedDocument: body.geriYukle !== undefined ? nextDocument : entry.belge, document: nextDocument, plan: studioPlan(entry, nextDocument), evidencePackage: entry.evidencePackage,
         sourcePackage: entry.kaynak?.paket ?? null
       });

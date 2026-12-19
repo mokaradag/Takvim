@@ -2827,6 +2827,27 @@ test('boyut gözlemcisi olmayan tarayıcıda çizgi grafiği ve eksik değer lis
   try {
     assert.equal(view.host.querySelectorAll('.ers-line-point').length, 2);
     assert.match(view.host.querySelector('.ers-line-values').textContent, /Veri yok/u);
+    const area = view.host.querySelector('.ers-line-area');
+    const region = view.host.querySelector('.ers-column-scroll, .ers-chart-scroll');
+    const resize = async (height, width) => {
+      Object.defineProperty(area, 'clientHeight', { configurable: true, value: height });
+      Object.defineProperty(region, 'clientWidth', { configurable: true, value: width });
+      await act(async () => {
+        window.dispatchEvent(new window.Event('resize'));
+        window.dispatchEvent(new window.Event('resize'));
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      });
+    };
+    Object.defineProperty(region, 'scrollWidth', { value: 350 });
+    for (const width of [320, 768, 320, 1440]) {
+      const narrow = width < 350;
+      await resize(narrow ? 100 : 190, width);
+      assert.equal(region.getAttribute('role'), narrow ? 'region' : null);
+      assert.equal(region.getAttribute('aria-label'), narrow ? 'Görevler' : null);
+      assert.equal(region.tabIndex, narrow ? 0 : -1);
+      assert.equal(view.host.querySelectorAll('.ers-line-label')[1].style.visibility, narrow ? 'hidden' : '');
+      assert.match(view.host.querySelector('.ers-line-values').textContent, /88/u);
+    }
     for (const node of view.host.querySelectorAll('.ers-line-label')) assert.notEqual(node.style.visibility, 'hidden');
   } finally { view.unmount(); }
 });

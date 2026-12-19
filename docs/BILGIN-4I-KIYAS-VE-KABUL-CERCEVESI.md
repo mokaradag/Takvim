@@ -317,6 +317,15 @@ sıra p95, hakem ve editoryal dosyalarıyla birleştirme), `insan-paketi` (kör 
 puanlayıcıya verilmeyen kod anahtarı). `scripts/yonetici-anlati-onizleme.mjs`: koşu kaydındaki gerçek düzyazının okunur
 Markdown önizlemesi.
 
+**Üretimle aynı sınırlar.** Betik etkin harici kaydı kendiliğinden okumaz. `--model` için etkin
+`report.writer` modelinin katalogda doğrulanan tam kimliğini kullanın. `--istek-suresi-ms` için profilin
+`timeoutMs` değerini, yoksa sunucunun etkin `MERGEN_ROTA_AI_REQUEST_TIMEOUT_MS` değerini girin.
+Betikte süre verilmezse 90000 ms kullanılır. `--profil-cikti-siniri` için profilin `maxOutputTokens`
+değerini verin. Profilde sınır yoksa bu seçeneği atlayın. `--baglam-siniri` için etkin modelin
+`contextTokens` değerini girin. Seçenek atlanırsa betik model kimliğini depodaki
+`config/ai-model-registry.onprem.json` içinde arar. Bağlam bilinmiyorsa veya dağıtımla eşleşmiyorsa
+üretimle eşdeğerlik iddiasında bulunmadan önce ayarları doğrulayın.
+
 **Kayıtlar.** Koşu kayıtları fikstürden ayrı ve sürümlüdür: `docs/kayitlar/` altında koşu özeti, hakem kararları,
 editoryal değerlendirme ve kör puanlama paketi. Vekil model kayıtları hiçbir adayın nitelendirme sonucu yerine
 kullanılmaz ve `nitelikli_modeller` alanına yazılmaz.

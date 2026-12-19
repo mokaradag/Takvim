@@ -1896,3 +1896,27 @@ test('gövde, dipnot, sonnot ve yorumlarda yalnız atlanan yer işaretinin başv
     assert.match(text(kept, name), /PAGEREF Sekil.*w:anchor="Sekil"/u);
   }
 });
+
+test('sınırdaki üst bilgide iç içe alan ve bağlantıların yalnız kalan UTF-8 baytları sayılır', () => {
+  const header = 'word/header2.xml';
+  const limit = 8 * 1024 * 1024;
+  const make = (count) => referenceTemplate((entries) => {
+    const run = '<w:r><w:t>Şığ</w:t></w:r>';
+    const uri = 'urn:ş&amp;' + 'ğ'.repeat(180);
+    const link = '<w:hyperlink w:anchor="Sekil" xmlns:m="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+      + ' xmlns:e="' + uri + '" m:Ignorable="e"><w:hyperlink w:anchor="Sekil">' + run.repeat(count) + '</w:hyperlink></w:hyperlink>';
+    const field = '<w:fldSimple w:instr=" REF Sekil "><w:fldSimple w:instr=" PAGEREF Sekil ">' + run + '</w:fldSimple></w:fldSimple>';
+    const xml = text(entries, header).replace('</w:p>', field + link + '<w:hyperlink w:anchor="Kalan">' + run + '</w:hyperlink></w:p>');
+    entries.set(header, Buffer.from(xml.replace('</w:p>', ' '.repeat(limit - Buffer.byteLength(xml)) + '</w:p>')));
+    assert.equal(entries.get(header).length, limit);
+  });
+  const { pkg, plan, draft } = render('S07');
+  const produce = (count) => renderExecutiveReportDocx({ template: make(count), style, evidencePackage: pkg, plan, draft, kunye: KUNYE });
+  const parts = readOoxmlPackage(produce(1).buffer);
+  assert.ok(parts.get(header).length < limit);
+  assert.doesNotMatch(text(parts, header), /Sekil/u);
+  assert.match(text(parts, header), /xmlns:e="urn:ş&amp;ğ/u);
+  assert.match(text(parts, header), /w:anchor="Kalan"/u);
+  assert.throws(() => produce(2),
+    (error) => error.code === REPORT_DOCX_ERROR_CODES.TEMPLATE && error.reason === 'yer_isareti');
+});

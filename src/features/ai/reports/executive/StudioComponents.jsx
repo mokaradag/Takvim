@@ -289,6 +289,27 @@ function VerticalBars({ chart, max }) {
   </div>;
 }
 
+function observeChartSize(node, measure, child = null) {
+  measure();
+  if (typeof ResizeObserver !== 'function') {
+    // Eşik geçişinde yan panel ilk karede yer değiştirir. Son yerleşimi ölç.
+    let frame;
+    const resize = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => measure()); });
+    };
+    window.addEventListener('resize', resize);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', resize);
+    };
+  }
+  const observer = new ResizeObserver(measure);
+  observer.observe(node);
+  if (child) observer.observe(child);
+  return () => observer.disconnect();
+}
+
 function LineChart({ chart, max }) {
   const { valueOf } = React.useContext(MeasureLookup);
   const labels = chart.seriler[0].noktalar.map((point) => point.etiket);
@@ -311,11 +332,7 @@ function LineChart({ chart, max }) {
       });
       labels.forEach((label, index) => { label.style.visibility = reserveLineLabel(visible, boxes[index]) ? '' : 'hidden'; });
     };
-    measure();
-    if (typeof ResizeObserver !== 'function') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
+    return observeChartSize(node, measure);
   }, [labelled, chart, valueOf]);
   return <div className="ers-vchart is-line" style={{ '--ers-vchart-cols': labels.length }}>
     <div className="ers-vchart-plot"><div ref={area} className="ers-line-area">
@@ -380,13 +397,8 @@ function ChartScroll({ chart, vertical, children }) {
   React.useEffect(() => {
     const node = region.current;
     const measure = () => setOverflow(node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight);
-    measure();
-    if (typeof ResizeObserver !== 'function') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    observer.observe(node.firstElementChild);
-    return () => observer.disconnect();
-  }, []);
+    return observeChartSize(node, measure, node.firstElementChild);
+  }, [chart]);
   return <div ref={region} className={vertical ? 'ers-column-scroll' : 'ers-chart-scroll'} role={overflow ? 'region' : undefined}
     tabIndex={overflow ? 0 : undefined} aria-label={overflow ? chart.baslik : undefined}>{children}</div>;
 }

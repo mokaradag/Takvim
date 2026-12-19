@@ -71,10 +71,19 @@ function sameEntry(left, right) {
 // başlangıçların haklarını ilerlet, geçmiş belge metinlerini veya atlanan geçişleri kullanma.
 function savedLayoutState(prior, draft, components) {
   const windows = new Map();
+  const restore = draft.duzen?.geriEkleme;
   if (prior.id === draft.kimlik && draft.surum === prior.version + 1) {
     for (const { surum } of draft.revizyonlar ?? []) {
       if (surum !== prior.version && !prior.windows.has(surum)) continue;
       windows.set(surum, clearedLayoutEntries(prior.windows.get(surum) ?? [], prior.document, draft.belge, prior.version, components));
+    }
+  } else if (restore && restore.surum === draft.surum) {
+    // Atlanan geçişi tahmin etme. Yetkili okumada bildirilen özgün grafikler, yalnız
+    // boşaltmanın başlangıcını hâlâ içeren revizyon pencerelerinde kullanılabilir.
+    for (const { surum } of draft.revizyonlar ?? []) {
+      const records = restore.grafikler.filter((item) => item.surum >= surum)
+        .map(({ kimlik, bilesen, surum: version }) => ({ item: { kimlik, kaynak: { tur: 'taslak', bilesen } }, version }));
+      windows.set(surum, records);
     }
   }
   return { id: draft.kimlik, version: draft.surum, origins: new Map(), document: draft.belge, windows, previous: windows.values().next().value };

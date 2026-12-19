@@ -1120,7 +1120,7 @@ test('taşınan grafik eski başlığı alınca iki olası kaynaktan yalnız bir
     { kimlik: 'faaliyetler', bloklar: [{}], bilesenler: [] }, { kimlik: 'riskler', bloklar: [{}], bilesenler: [] },
     { kimlik: 'oncelikler', bloklar: [{}], bilesenler: [moved, { ...moved, kimlik: 'oncelikler:grafik.2' }] }
   ] };
-  assert.deepEqual(editing.clearedLayoutEntries([other, ...records], after, next, 3), [other]);
+  assert.deepEqual(editing.clearedLayoutEntries([other, ...records], after, next, 3), [{ ...other, claims: [0], reserved: records }]);
 });
 
 test('metni kalan bölümden başlığı ve boyutu değiştirilerek taşınan grafik önceki boşaltmayı tüketmez', async () => {
@@ -1239,9 +1239,10 @@ test('örtüşen geri alma kayıtları gerçek boşaltma ve taşımalardan kurul
   assert.deepEqual(rights.map((r) => [r.item.kimlik, r.alternatives.map((item) => item.kimlik).sort()]),
     [[d.kimlik, [p.kimlik, b.kimlik]], [c.kimlik, [p.kimlik]]]);
   const moved = { ...s, kimlik: 'genel_sonuc:grafik.1', boyut: 'tam', baslik: 'Son durum' };
+  verify(rights, saved, layout([s, t, p, c]));
   verify(rights, saved, layout([p, b, moved, t]));
   verify([...rights].reverse(), saved, layout([t, moved, b, p]));
-  for (const [first, second] of [[p, b], [b, p]]) {
+  for (const [first, second] of [[p, b], [b, p], [p, c], [c, p]]) {
     const one = layout([s, t, first]);
     const left = editing.clearedLayoutEntries(rights, saved, one, 2);
     assert.equal(left.length, 1);
@@ -1263,4 +1264,89 @@ test('örtüşen geri alma kayıtları gerçek boşaltma ve taşımalardan kurul
   const before = layout([s]);
   const previous = editing.clearedLayoutEntries([], layout([s, { ...p, kimlik: 'riskler:grafik.1' }]), before, 1);
   verify(previous, before, layout([{ ...s, kimlik: 'oncelikler:grafik.2' }, { ...p, kimlik: 'riskler:grafik.3' }]));
+});
+
+test('üç örtüşen kayıtta toplu ve ardışık geri alma bire bir eşleştirmeyle aynı sonucu verir', () => {
+  const measures = new Map(['E1', 'E2'].map((kimlik) => [kimlik, { kimlik, etiket: kimlik, olcu: cell(3, kimlik) }]));
+  const charts = [1, 2, 3, 4, 5].map((n) => entry('oncelikler:grafik.' + n, 0, { tur: 'olcu', olculer: ['E1', 'E2'] }));
+  const layout = (bilesenler) => ({ bolumler: [{ kimlik: 'oncelikler', bilesenler, bloklar: [paragraph('Metin')] }] });
+  // B → A, C → B, D → C. Son grafiğin aynı başlığı ve aynı kaynağı vardır ama hakkı yoktur.
+  const rights = charts.slice(1, 4).map((item, i) => ({ item, alternatives: [charts[i]], version: 1 }));
+  const possible = (items, slots) => !items.length || slots.some((slot) =>
+    [slot.item, ...slot.alternatives].includes(items[0]) && possible(items.slice(1), slots.filter((other) => other !== slot)));
+  function check(items, records, before) {
+    for (const item of charts.filter((chart) => !items.includes(chart))) {
+      const next = [...items, item];
+      const document = layout(next);
+      const materialize = (prior, savedDocument) => editing.materializeLayoutEntry(item, { measures, savedDocument, document, clearedEntries: prior });
+      const expected = possible(next, rights);
+      for (const attempt of [() => materialize(rights, layout([])), () => materialize(records, before)]) {
+        if (expected) assert.doesNotThrow(attempt);
+        else assert.throws(attempt, editing.ReportLayoutError);
+      }
+      if (expected) {
+        const left = editing.clearedLayoutEntries(records, before, document, next.length + 1);
+        assert.equal(left.length, rights.length - next.length);
+        check(next, left, document);
+      }
+    }
+  }
+  check([], rights, layout([]));
+});
+
+test('çakışma sonrası atlanan sürümde boşaltılan özgün grafik başka bölüme bir kez geri eklenebilir', async () => {
+  const { mountComponent } = await import('./helpers/clientComponentHarness.mjs');
+  const { useCompositionEditing } = await import('../src/features/ai/reports/executive/StudioComposition.jsx');
+  const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
+  const { REPORT_BENCH_USERS } = await import('./helpers/executiveReportBenchmarkSeed.mjs');
+  await withStudioStack({ gateway: studioGateway() }, async ({ deps }) => {
+    const view = await generate(deps, config());
+    const { entry: stored } = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime());
+    const source = 'oncelikler';
+    const section = (doc) => doc.bolumler.find((item) => item.kimlik === source);
+    // Eski bir taslaktaki iki noktalı özgün çizimi ve dayanaklarını birlikte kur.
+    const original = structuredClone(stored.draft);
+    const points = ['E3', 'E4'].map((ref) => {
+      const { olcu, etiket } = view.duzen.olcuKatalogu.find((item) => item.kimlik === ref);
+      return { olcu, etiket };
+    });
+    const chart = { kimlik: 'oncelikler:grafik.1', tur: 'grafik', sahip: 'sunucu', icerik: 'bilesen', sira: 1,
+      kaynaklar: ['E3', 'E4'], veri: { cizim: 'cubuk', baslik: 'Görevler', birim: 'adet', seriler: [{ ad: 'Değer', noktalar: points }] } };
+    section(original).bilesenler = [chart];
+    delete stored.duzenKimlikleri;
+    const { bindReportDraft } = await import('../src/domain/ai/report/reportProvenance.js');
+    stored.draft = bindReportDraft(original, stored.plan, stored.evidencePackage);
+    const read = () => svc.readStudioDraft({ draftId: view.kimlik, deps });
+    const first = await read();
+    const cleared = withLayout(first, source, []);
+    section(cleared).bloklar = [];
+    const empty = await save(deps, first, cleared);
+    const reopened = withLayout(first, source, []);
+    await save(deps, empty, reopened);
+    await assert.rejects(save(deps, first, first.belge), { code: 'STUDIO_VERSION_CONFLICT' });
+    const current = await read();
+    assert.equal(current.surum, first.surum + 2);
+    let edited;
+    const props = (draft) => ({ draft, doc: draft.belge, docRef: { current: draft.belge }, emitDocument(next) { edited = next; } });
+    const editor = mountComponent(useCompositionEditing, props(first));
+    try {
+      assert.deepEqual(current.duzen.geriEkleme, { surum: current.surum,
+        grafikler: [{ kimlik: chart.kimlik, bilesen: chart.kimlik, surum: first.surum }] });
+      editor.render(props(current));
+      const { bilesen } = editor.output.removedDrafts.find((item) => item.bilesen.kimlik === chart.kimlik);
+      const insert = () => editor.output.insert('faaliyetler', { tur: bilesen.tur, kaynak: { tur: 'taslak', bilesen: bilesen.kimlik } }, 0);
+      const stale = mountComponent(useCompositionEditing, props({ ...current, duzen: { ...current.duzen,
+        geriEkleme: { ...current.duzen.geriEkleme, surum: first.surum } } }));
+      try {
+        assert.equal(stale.output.insert('faaliyetler', { tur: bilesen.tur, kaynak: { tur: 'taslak', bilesen: bilesen.kimlik } }, 0), null);
+      } finally { stale.unmount(); }
+      const id = insert();
+      assert.ok(id);
+      const saved = await save(deps, current, edited);
+      assert.equal(freeOf(saved, 'faaliyetler').find((item) => item.kimlik === id).veri.seriler[0].noktalar.length, 2);
+      await save(deps, saved, reopened);
+      editor.render(props(await read()));
+      assert.equal(insert(), null);
+    } finally { editor.unmount(); }
+  });
 });

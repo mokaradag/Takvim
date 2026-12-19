@@ -558,7 +558,19 @@ test('çizgi grafik yalnızca en az üç ardışık dönemin eğilimidir; iki d�
       assert.deepEqual(plotted.seriler[0].noktalar.map(({ olcu }) => olcu.deger), [0, 0.04, 99.96, 100]);
       assert.deepEqual(ratios.seriler[0].noktalar.map(({ olcu }) => olcu.deger), [0, 0, 100, 100]);
       assert.match(composition.reportChartDescription(plotted, null, valueOf), /%0,1’den az.*%99,9’dan fazla/u);
-      checkChartWorkbook(parseDocxXml(componentChartXml(plotted, style), 'chart.xml'), readZipEntries(componentChartWorkbook(plotted)), plotted.seriler);
+      for (const cizim of ['cubuk', 'yatay_cubuk', 'cizgi']) {
+        for (const boyut of ['kompakt', 'tam']) {
+          const output = parseDocxXml(componentChartXml({ ...plotted, cizim, boyut }, style), 'chart.xml');
+          assert.deepEqual(all(output, 'c:dLbl').map((label) => [
+            all(label, 'c:idx')[0].getAttribute('val'), all(label, 'c:numFmt')[0].getAttribute('formatCode')
+          ]), [['1', '"%0,1’den az"'], ['2', '"%99,9’dan fazla"']]);
+          checkChartWorkbook(output, readZipEntries(componentChartWorkbook(plotted)), plotted.seriler);
+        }
+      }
+      const tiny = composition.reportChartPresentation(ratios, () => null, (ref) => ref === 'E3' ? 7000 : valueOf(ref));
+      assert.equal(tiny.seriler[0].noktalar[1].olcu.deger, 100 / 7000);
+      assert.equal(tiny.seriler[0].noktalar[1].payEtiketi, '%0,1’den az');
+      checkChartWorkbook(parseDocxXml(componentChartXml(tiny, style), 'chart.xml'), readZipEntries(componentChartWorkbook(tiny)), tiny.seriler);
       const sample = structuredClone(trend.veri);
       sample.cizim = 'cubuk';
       const [row] = sample.seriler;
