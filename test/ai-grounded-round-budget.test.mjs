@@ -456,15 +456,18 @@ for (const format of ['JSON', 'SSE']) {
   test(`${format} adı oluşmadan kesilen plan gerçek bağdaştırıcıyla tek okumada kurtarılır`, async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: NOW });
     const { createOpenAiCompatibleProvider } = await import('../src/server/ai/providers/openAiCompatibleProvider.js');
+    const [plan] = nativePlan().calls;
+    const complete = { name: plan.name, arguments: JSON.stringify(plan.arguments) };
     let calls = 0;
     const provider = createOpenAiCompatibleProvider({ fetchImpl: async (url) => {
       if (!url.endsWith('/chat/completions')) return new Response(null, { status: 503 });
       const partial = ++calls === 1;
-      const fn = partial ? { arguments: '{"intent":' } : { name: 'rota_plan', arguments: JSON.stringify(nativePlan().calls[0].arguments) };
+      const fn = partial ? { arguments: '{"intent":' } : complete;
       const message = { role: 'assistant', content: null, reasoning_content: 'özel düşünce', tool_calls: [{ type: 'function', function: fn }] };
       const finish_reason = partial ? 'length' : 'tool_calls';
       if (format === 'JSON') return Response.json({ choices: [{ message, finish_reason }] });
-      return new Response(`data: ${JSON.stringify({ choices: [{ index: 0, delta: message, finish_reason }] })}\n\ndata: [DONE]\n\n`,
+      const event = JSON.stringify({ choices: [{ index: 0, delta: message, finish_reason }] });
+      return new Response(['data: ' + event, 'data: [DONE]', ''].join('\n\n'),
         { headers: { 'content-type': 'text/event-stream' } });
     } });
     const stack = createAiStack(t, { sicil: AYSE, env: { MERGEN_ROTA_AI_TOOLS_ENABLED: 'true' }, seed: rotaToolSeed(), provider });
