@@ -643,7 +643,7 @@ dondurulmuş sentetik kanıt paketi kümesi ve nitelendirme/vekil/önizleme ara�
   anlamsal destek denetiminin kapsamıdır. Formal B kapısı kurum içi tek yazar ve iki kör insan puanlayıcıyla kapanır.
   İki kör insan puanlayıcı için paket `kor-puanlama-paketi.md` + `kor-puanlama-cizelgesi.csv` hazır (**bekliyor**).
 - **Bekleyen dış ön koşullar:** kurum içi `GET /models` ile DeepSeek kimliğinin doğrulanması ve bu modelle
-  48 senaryonun koşulması (`node scripts/report-writer-qualification.mjs kosu --tasiyici kurum-ici --model <katalog_kimliği> --dagitim-ortami <ortam> --dusunme-kipi <ör. kapali> --nicemleme <ör. fp8> --cikti <kosu.jsonl>`, bu üç üst veri bayrağından herhangi biri verilmezse `ozet` süre kapısını `eksik_ayar_bekliyor` olarak bırakır); iki kör insan
+  48 senaryonun koşulması (`node scripts/report-writer-qualification.mjs kosu --tasiyici kurum-ici --model DeepSeek-V4.1-Flash-1214 --istek-suresi-ms 240000 --dagitim-ortami <ortam> --dusunme-kipi <ör. kapali> --nicemleme <ör. fp8> --cikti <kosu.jsonl>`, bu üç üst veri bayrağından herhangi biri verilmezse `ozet` süre kapısını `eksik_ayar_bekliyor` olarak bırakır); iki kör insan
   puanlayıcı; kurum içi p95; eşikler geçilirse stil belgesinde nitelendirme kaydı.
 - **Sonraki giriş noktası:** 4I-B nitelendirmesi (kurum içi). 4I-C, 4I-B kabulünden sonra başlar.
   _(Not, 2026-11-29: bu satırdaki "4I-C" iptal edilen eski 4I-C'dir; yeni 4I-C belge üretimi 4I-B kabulünü

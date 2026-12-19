@@ -1106,6 +1106,14 @@ test('taşınan grafik eski başlığı alınca iki olası kaynaktan yalnız bir
       document: { bolumler: [{ bilesenler: [a, c, moved] }] } }), editing.ReportLayoutError);
   }
 
+  const transfer = { ...moved, kimlik: 'oncelikler:grafik.2', baslik: 'İzleme', boyut: 'tam' };
+  const candidate = { bolumler: [{ ...after.bolumler[0], bloklar: [paragraph('Açıldı')] }, after.bolumler[1],
+    { ...after.bolumler[2], bilesenler: [moved, transfer] }] };
+  assert.equal(editing.materializeLayoutEntry(transfer, { ...state, document: candidate }).veri.seriler[0].noktalar.length, 2);
+  assert.deepEqual(editing.clearedLayoutEntries(records, after, candidate, 3), []);
+  assert.throws(() => editing.materializeLayoutEntry(a, { ...state,
+    document: { bolumler: [{ ...candidate.bolumler[0], bilesenler: [a] }, ...candidate.bolumler.slice(1)] }
+  }), editing.ReportLayoutError);
   // Alternatif sunumla başka bölüme taşınırsa ilgisiz bekleyen kayıt tüketilmez.
   const other = { item: { ...c, kimlik: 'riskler:grafik.2', baslik: 'Başka' }, version: 1 };
   const next = { bolumler: [
@@ -1176,6 +1184,13 @@ test('canlı taşıma, ayrı boşaltmalar ve ortak alternatifler belge sırasın
     const separate = layout([moved], [b]);
     assert.deepEqual(new Set(replay(original, cleared, separate).map((r) => r.item.kimlik)), new Set([a.kimlik, c.kimlik]));
     assert.deepEqual(replay(original, cleared, separate, layout([moved, c]), layout([moved, a, c])), []);
+    // Başlığı korunan tek bir taşıma varken öbür grafiğin silinmesi geri alma hakkı doğurmaz.
+    const onlyMove = layout([{ ...d, baslik: c.baslik }], [b]);
+    assert.deepEqual(replay(cleared, onlyMove), []);
+    assert.throws(() => editing.materializeLayoutEntry(c, {
+      measures, savedDocument: onlyMove, document: layout([c, ...onlyMove.bolumler.flatMap((part) => part.bilesenler)]),
+      clearedEntries: replay(cleared, onlyMove)
+    }), editing.ReportLayoutError);
     const similar = { ...c, baslik: a.baslik };
     const sameTitle = replay(layout([a, b, similar]), layout([b, similar]), separate);
     assert.deepEqual(new Set(sameTitle.map((r) => r.item.kimlik)), new Set([a.kimlik, c.kimlik]));
@@ -1226,6 +1241,12 @@ test('örtüşen geri alma kayıtları gerçek boşaltma ve taşımalardan kurul
   const moved = { ...s, kimlik: 'genel_sonuc:grafik.1', boyut: 'tam', baslik: 'Son durum' };
   verify(rights, saved, layout([p, b, moved, t]));
   verify([...rights].reverse(), saved, layout([t, moved, b, p]));
+  for (const [first, second] of [[p, b], [b, p]]) {
+    const one = layout([s, t, first]);
+    const left = editing.clearedLayoutEntries(rights, saved, one, 2);
+    assert.equal(left.length, 1);
+    verify(left, one, layout([s, t, first, second]));
+  }
   // Eski başlığın geri geldiği taşımada B hem birincil hem alternatif kimliktir.
   const old = { ...p, kimlik: 'riskler:grafik.1' };
   const source = { ...c, kimlik: 'faaliyetler:grafik.2' };

@@ -2830,3 +2830,26 @@ test('boyut gözlemcisi olmayan tarayıcıda çizgi grafiği ve eksik değer lis
     for (const node of view.host.querySelectorAll('.ers-line-label')) assert.notEqual(node.style.visibility, 'hidden');
   } finally { view.unmount(); }
 });
+
+test('eski boşaltma geçmişten çıktığında sonraki taşımanın alternatif kimliği önizlemede kalmaz', () => {
+  const olcuKatalogu = ['E1', 'E2'].map((kimlik, i) => ({ kimlik, etiket: kimlik,
+    olcu: { tur: 'deger', deger: i + 1, birim: 'adet', kanitlar: [kimlik], donem: { baslangic: '2026-11-02', bitis: '2026-11-08' }, kapsam: { tur: 'rapor' } } }));
+  const a = { kimlik: 'oncelikler:grafik.1', kaynak: { tur: 'olcu', olculer: ['E1', 'E2'] }, baslik: 'Plan', konum: 0, cizim: 'cubuk' };
+  const c = { ...a, kimlik: 'riskler:grafik.1', baslik: 'Risk' };
+  const moved = { ...a, kimlik: 'faaliyetler:grafik.1' };
+  const layout = (...charts) => ({ bolumler: ['oncelikler', 'riskler', 'faaliyetler'].map((kimlik) => {
+    const bilesenler = charts.filter((chart) => chart.kimlik.startsWith(kimlik + ':'));
+    return { kimlik, bilesenler, bloklar: bilesenler.length || kimlik === 'faaliyetler' ? [{ tur: 'paragraf', parcalar: [{ metin: 'Bilgi' }] }] : [] };
+  }) });
+  const props = (surum, belge, doc = belge) => ({ draft: { kimlik: 'rapor', kompozisyon: { bolumler: [] }, duzen: { olcuKatalogu },
+    belge, surum, revizyonlar: Array.from({ length: Math.min(12, surum) }, (_, i) => ({ surum: Math.max(1, surum - 11) + i })) }, doc, docRef: { current: doc } });
+  const view = mountComponent(useCompositionEditing, props(1, layout(a, c)));
+  try {
+    view.render(props(2, layout(c)));
+    for (let i = 3; i <= 12; i++) view.render(props(i, layout(moved), layout(a, moved)));
+    assert.ok(view.output.previews.get(a.kimlik).component);
+    view.render(props(13, layout(moved), layout(a, moved)));
+    assert.equal(view.output.previews.get(a.kimlik).component, null);
+    assert.ok(view.output.previews.get(moved.kimlik).component);
+  } finally { view.unmount(); }
+});

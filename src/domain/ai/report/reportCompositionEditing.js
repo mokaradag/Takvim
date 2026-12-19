@@ -435,7 +435,8 @@ function allocateLayout(saved, added, prior, document, version) {
   const identities = (record) => [record.item, ...(record.alternatives ?? [])];
   const order = (a, b) => a.kimlik < b.kimlik ? -1 : a.kimlik > b.kimlik ? 1 : 0;
   const live = saved.slice().sort((a, b) => Number(cleared(a)) - Number(cleared(b)) || order(a, b));
-  const pending = prior.slice().sort((a, b) => order(a.item, b.item));
+  // Ortak alternatif önce daha az seçeneği olan kayda gider. Sonraki kayıtta tekil seçenek korunur.
+  const pending = prior.slice().sort((a, b) => identities(a).length - identities(b).length || order(a.item, b.item));
   const take = (list, match) => {
     const index = list.findIndex(match);
     return index < 0 ? null : list.splice(index, 1)[0];
@@ -447,10 +448,13 @@ function allocateLayout(saved, added, prior, document, version) {
   const stillOpen = live.filter((old) => !cleared(old));
   const options = fresh.map((item) => {
     const alternate = pending.filter((record) => record.alternatives?.some((old) => old.kimlik === item.kimlik));
-    const moved = pending.filter((record) => open.has(section(record.item)) && section(record.item) !== section(item));
+    const moved = pending.filter((record) => identities(record).some((old) => open.has(section(old)) && section(old) !== section(item)));
     const matches = (old) => same(old, item);
     const preferred = live.filter(matches);
-    const choices = new Set([...alternate, ...stillOpen.filter(matches), ...stillOpen, ...preferred, ...live, ...moved.filter((record) => identities(record).some(matches)), ...moved]);
+    // Bekleyen bir hak da aynı sunumu taşıyorsa başlık açık bölümden taşımayı dışlayamaz.
+    const ambiguous = pending.some((record) => identities(record).some(matches));
+    const sources = ambiguous ? [...stillOpen.filter(matches), ...stillOpen, ...preferred] : preferred;
+    const choices = new Set([...alternate, ...sources, ...live, ...moved.filter((record) => identities(record).some(matches)), ...moved]);
     return { item, choices: [...choices], priority: alternate.length ? 0 : preferred.length ? 1 : 2 };
   }).sort((a, b) => a.priority - b.priority || a.choices.length - b.choices.length);
   const used = new Map();

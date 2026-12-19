@@ -529,7 +529,10 @@ test('çizgi grafik yalnızca en az üç ardışık dönemin eğilimidir; iki d�
         nearby.seriler[1].noktalar[i].olcu.deger = [99, 88, 50][i];
       }
       const lines = parseDocxXml(componentChartXml(nearby, style), 'chart.xml');
-      const hidden = all(lines, 'c:dLbl');
+      const lineSeries = all(lines, 'c:ser');
+      assert.equal(lineSeries.length, 2);
+      assert.equal(all(lineSeries[0], 'c:delete').length, 0);
+      const hidden = all(lineSeries[1], 'c:dLbl');
       assert.deepEqual(hidden.map((node) => all(node, 'c:idx')[0].getAttribute('val')), ['0']);
       assert.equal(all(hidden[0], 'c:delete')[0].getAttribute('val'), '1');
       checkChartWorkbook(lines, readZipEntries(componentChartWorkbook(nearby)), nearby.seriler);

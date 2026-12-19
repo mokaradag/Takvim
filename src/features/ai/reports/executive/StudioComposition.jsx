@@ -67,6 +67,19 @@ function sameEntry(left, right) {
     && (left.baslik ?? null) === (right.baslik ?? null) && (left.cizim ?? null) === (right.cizim ?? null) && (left.boyut ?? null) === (right.boyut ?? null);
 }
 
+// En eski revizyon düştüğünde ona bağlı alternatifler de değişebilir. Yalnız saklanan
+// başlangıçların haklarını ilerlet, geçmiş belge metinlerini veya atlanan geçişleri kullanma.
+function savedLayoutState(prior, draft, components) {
+  const windows = new Map();
+  if (prior.id === draft.kimlik && draft.surum === prior.version + 1) {
+    for (const { surum } of draft.revizyonlar ?? []) {
+      if (surum !== prior.version && !prior.windows.has(surum)) continue;
+      windows.set(surum, clearedLayoutEntries(prior.windows.get(surum) ?? [], prior.document, draft.belge, prior.version, components));
+    }
+  }
+  return { id: draft.kimlik, version: draft.surum, origins: new Map(), document: draft.belge, windows, previous: windows.values().next().value };
+}
+
 /** Düzen işlemleri ve önizleme durumu. `enabled` yalnızca bileşenli taslakta doğrudur. */
 export function useCompositionEditing({ getView = () => null, draft, doc, docRef, emitDocument, readOnly, announce, onNotice = announce, onEdit = null, onMove, onPlacement, onRemove, onDragEnd }) {
   const layoutData = draft.duzen ?? null;
@@ -85,12 +98,8 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
   const permissions = useMemo(() => new Map((layoutData?.izinler ?? []).map((entry) => [entry.bolum, new Map(entry.izinli.map((choice) => [choice.tur, choice.en_cok]))])), [layoutData]);
   // Geri alma sırasında önceki otomatik kaydın yerleşimleri sunucuyla aynı kurala tabidir.
   const saved = useRef({});
-  if (saved.current.id !== draft.kimlik) saved.current = { id: draft.kimlik, version: draft.surum, origins: new Map(), document: draft.belge };
-  if (saved.current.version !== draft.surum) {
-    const prior = saved.current;
-    const previous = clearedLayoutEntries(prior.previous ?? [], prior.document, draft.belge, prior.version, [...draftComponents.values()])
-      .filter(({ version }) => draft.revizyonlar?.some((revision) => revision.surum === version));
-    saved.current = { id: draft.kimlik, version: draft.surum, origins: new Map(), document: draft.belge, previous };
+  if (saved.current.id !== draft.kimlik || saved.current.version !== draft.surum) {
+    saved.current = savedLayoutState(saved.current, draft, [...draftComponents.values()]);
   }
   const given = useRef(null);
   if (given.current?.draft !== draft.kimlik) given.current = { draft: draft.kimlik, ids: new Set() };
