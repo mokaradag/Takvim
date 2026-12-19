@@ -740,11 +740,9 @@ export function reportChartPresentation(data, nameOf, valueOf) {
     const deger = rounded === 0 || rounded === 100 ? pay * 100 / payda : rounded;
     return { ...point, olcu: { ...point.olcu, deger } };
   };
-  const seriler = chart.seriler.map((series) => {
-    const noktalar = series.noktalar.map(pointValue);
-    return { ...series, noktalar };
-  });
-  return { ...chart, seriler };
+  const plotted = { ...chart };
+  plotted.seriler = chart.seriler.map((series) => ({ ...series, noktalar: series.noktalar.map(pointValue) }));
+  return plotted;
 }
 
 function componentValues(component) {
