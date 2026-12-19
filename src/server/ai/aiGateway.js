@@ -503,7 +503,7 @@ export function createAiGateway({
           }
           if (requireText && !String(completion.text ?? '').trim()) {
             recordEmptyCompletion({ profile: route.profile, model: route.model, diagnostics: emptyCompletionDiagnostics({
-              final: completion, startedAt: attemptStartedAt, at: now(), textChars: String(completion.text ?? '').length
+              final: completion, reasoning: completion.reasoningReceived, startedAt: attemptStartedAt, at: now(), textChars: String(completion.text ?? '').length
             }) });
             const normalizedFinish = typeof completion.finishReason === 'string'
               ? completion.finishReason.trim().toLowerCase()
@@ -1086,6 +1086,7 @@ export function createAiGateway({
             const chunks = [];
             let final = null;
             let thinking = false;
+            let toolStarted = false;
             let firstEventAt = null;
             const iterator = opened.events[Symbol.asyncIterator]();
             try {
@@ -1108,6 +1109,7 @@ export function createAiGateway({
                   thinking = true;
                   notify(onEvent, { type: 'thinking' });
                 } else if (event.type === 'tool_call_started') {
+                  toolStarted = true;
                   notify(onEvent, { type: 'tool_call_started' });
                 } else if (event.type === 'done') {
                   final = event;
@@ -1124,6 +1126,9 @@ export function createAiGateway({
             if (!final) throw streamInterrupted('STREAM_TRUNCATED');
             const text = chunks.join('').trim();
             const toolCalls = Array.isArray(final.toolCalls) ? final.toolCalls : [];
+            // Gizli akıl yürütme metni taşınmaz. Kullanım sayacı göndermeyen uçlarda da akış olayı yeterlidir.
+            // Kesik araç çağrısı yürütülemez ama planın başladığını gösterir.
+            const reasoningOnly = !text && !toolStarted && !toolCalls.length && (thinking || final.usage?.reasoningTokens > 0);
             if (!text && !toolCalls.length) {
               recordEmptyCompletion({ profile: route.profile, model: route.model, diagnostics: emptyCompletionDiagnostics({
                 final, startedAt: providerStartedAt, at: now(), firstEventAt, reasoning: thinking, textChars: chunks.join('').length
@@ -1135,7 +1140,7 @@ export function createAiGateway({
               const empty = new AiError(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, {
                 details: { reason: 'EMPTY_COMPLETION' }
               });
-              empty.roundMeasurements = { model: reportedModel(final.model), modelMismatch: typeof final.model === 'string' && final.model !== route.model,
+              empty.roundMeasurements = { reasoningOnly, model: reportedModel(final.model), modelMismatch: typeof final.model === 'string' && final.model !== route.model,
                 usage: final.usage ?? null, finishReason: final.finishReason ?? null,
                 durationMs: Math.max(0, now() - roundStartedAt), firstEventMs: firstEventAt == null ? null : Math.max(0, firstEventAt - roundStartedAt) };
               recordProviderCall({ operation: 'ai.provider.stream', latencyMs: now() - providerStartedAt,
@@ -1146,7 +1151,7 @@ export function createAiGateway({
             recordProviderCall({ operation: 'ai.provider.stream', latencyMs: now() - providerStartedAt, source: credential.source });
             progress.recorded = true;
             const verifiedModel = reportedModel(final.model);
-            return { text, toolCalls, finishReason: final.finishReason ?? null, model: verifiedModel, configuredModel: route.model,
+            return { text, toolCalls, ...(reasoningOnly ? { reasoningOnly: true } : {}), finishReason: final.finishReason ?? null, model: verifiedModel, configuredModel: route.model,
               modelMismatch: typeof final.model === 'string' && final.model !== route.model, usage: final.usage ?? null,
               durationMs: Math.max(0, now() - roundStartedAt), firstEventMs: firstEventAt == null ? null : Math.max(0, firstEventAt - roundStartedAt) };
           } catch (error) {

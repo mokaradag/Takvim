@@ -772,3 +772,38 @@ test('düzyazı düzeni: yumuşak işlemin bütün öğelerini düşürdüğü p
   assert.equal(presentation.mode, 'composed', JSON.stringify(presentation));
   assert.equal(answer.content.split('Şu anda **3** gecikmiş göreviniz var').length - 1, 1, 'yinelenen önerme ikinci kez çizilmez');
 });
+
+for (const [finishReason, reason] of [['length', 'LENGTH'], ['stop', 'EMPTY']]) {
+  test(`yalnız akıl yürütmeyle biten anlatımda doğrulanmış tablo tek denemede teslim edilir (${finishReason})`, async (t) => {
+    const stack = stackFor(t);
+    const logs = captureConsole(t);
+    stack.provider.enqueue(plan(), { type: 'answer', native: true, reasoning: 1, chunks: [], finishReason });
+    const response = await sendTurn({ turnId: randomUUID(), message: QUESTION });
+    const answer = doneOf(response).assistantMessage;
+    assert.equal(answer.finishReason, 'stop');
+    assert.deepEqual(answer.evidence.map((entry) => entry.id), ['R1']);
+    assert.match(answer.content, /\*\*3\*\* gecikmiş/);
+    assert.match(answer.content, /\|.*Termin.*\|/);
+    assert.equal(stack.db.aiMessageEvidence.length, 1);
+    assert.equal(stack.provider.calls.length, 2);
+    const [{ context }] = turnLines(logs);
+    assert.equal(context.escalated, false);
+    assert.deepEqual([context.toolCalls, context.repairs, context.presentation.reason], [1, 0, reason]);
+    assert.equal(aiTelemetrySnapshot().emptyCompletions, 1);
+  });
+}
+
+test('anlatım sınırında yetkisi kaldırılan kaydın metni ve kanıtı teslim edilmez', async (t) => {
+  const stack = stackFor(t);
+  stack.provider.enqueue(plan(), { type: 'script', respond: () => {
+    stack.db.projectAccess = [];
+    stack.db.taskAssignees = [];
+    return { type: 'answer', native: true, reasoning: 1, chunks: [], finishReason: 'length' };
+  } });
+  const result = await sendTurn({ turnId: randomUUID(), message: QUESTION });
+  const answer = doneOf(result).assistantMessage;
+  assert.notEqual(answer.finishReason, 'stop');
+  assert.deepEqual(answer.evidence, []);
+  assert.equal(stack.provider.calls.length, 2);
+  assert.equal(stack.db.aiMessageEvidence.length, 0);
+});

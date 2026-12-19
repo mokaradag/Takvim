@@ -1936,8 +1936,8 @@ export async function presentVerdict(turn, verdict, compose) {
     return visual ? withChartNote(turn, verdict) : verdict;
   }
   // Sunucunun düzeni: model düzeni yoksa ya da kurulamadıysa açık grafik/tablo isteği yine karşılanır.
-  const serverLayout = (reason) => {
-    const validated = (visual && composition.render.charts.size) || analytical || table ? defaultComposition(composition) : null;
+  const serverLayout = (reason, preferLayout = false) => {
+    const validated = (visual && composition.render.charts.size) || analytical || table || preferLayout ? defaultComposition(composition) : null;
     if (!validated) {
       turn.trace.presentation = { ...(turn.trace.presentation || {}), mode: 'narrative', reason };
       // ICE: belirlenimci anlatımın görev sayımı cümlesi de (yalnızca kanıt grubunun kendi tam cümlesiyse) karta bağlanır.
@@ -1986,6 +1986,9 @@ export async function presentVerdict(turn, verdict, compose) {
   const rejected = turn.trace.narrationRejected || null;
   if (!result.ok || !result.citedIds.every((id) => verdict.citedIds.includes(id))) {
     turn.trace.presentation = { mode: 'narrative', reason: result.ok ? 'CITATION_SCOPE' : result.reason, issue: result.issue ?? null, ms: composedMs, rejected };
+    // Düzen turu yalnızca akıl yürütmeyle bitti. Doğrulanmış sayfayı
+    // aynı istek içinde sunucu düzenler, ikinci modele ve yeni okumaya gerek yoktur.
+    if (result.reasoningOnly) return serverLayout(result.reason, true);
     if (!result.ok && narrationEscalationAllowed(turn, result.reason)) {
       turn.trace.narrationRejected = result.issue || result.reason;
       return NARRATE_DEEP;
@@ -2781,12 +2784,17 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
       turn.trace.replayed = true;
       result = { text: '', toolCalls: [{ id: 'server_replay', name: 'rota_plan', arguments: JSON.stringify(replay) }], finishReason: 'tool_calls', model: null, replayed: true };
     } else try {
+      // Salt seçimde yalnızca dökümdeki araç sonuçlarını açıklayan şemalar gerekir.
+      // Çağrı iznini toolChoice ve aşağıdaki yürütme denetimi ayrı ayrı kapatır.
+      const usedTools = canCallTools ? null : new Set(turn.transcript.flatMap((message) => (message.toolCalls || []).map((call) => call.name)));
       result = await session.round({
         messages: turn.transcript,
         // Plan aracı salt okunur araçlarla birlikte sunulur: plan çağrıları kendi içinde ya da yanında taşıyabilir.
         // Veri okunmadan araç kümesi kayıt defterinin tamamıdır ve sırası sabittir (önek önbelleği soruya göre
         // bozulmaz); anlamsal danışmanlık yalnızca sistem notundaki aday sırasıdır.
-        tools: turn.decision === PLANNER_INTENTS.GENERAL ? [] : !frozen() ? [typedPlanningTool(catalog), ...catalog] : turn.permittedTools ? catalog.filter((tool) => turn.permittedTools.has(tool.name)) : catalog,
+        tools: turn.decision === PLANNER_INTENTS.GENERAL ? []
+          : usedTools ? catalog.filter((tool) => usedTools.has(tool.name) && (!turn.permittedTools || turn.permittedTools.has(tool.name)))
+          : !frozen() ? [typedPlanningTool(catalog), ...catalog] : turn.permittedTools ? catalog.filter((tool) => turn.permittedTools.has(tool.name)) : catalog,
         // İstek kabul edilene dek (düzeltme turları dâhil) yanıt yalnızca plan çağrısı olabilir: zayıf model düz metne kaçamaz.
         toolChoice: !canCallTools ? 'none' : !frozen() && !turn.decision && !turn.request ? PLAN_TOOL_CHOICE : 'auto',
         onEvent: async (event) => {
@@ -2813,6 +2821,9 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
       if (!turn.emptyRetried && (session.remainingMs?.() ?? 0) >= EMPTY_COMPLETION_RETRY_MIN_MS) {
         turn.emptyRetried = true;
         turn.trace.pending = 'retry';
+        instruct(turn, !frozen()
+          ? 'Önceki tur boş bitti. Açıklama yazmadan yalnızca rota_plan çağrısını ver. İstenen kapsamı koru.'
+          : 'Önceki tur boş bitti. Okunan veriyi yeniden isteme. Yalnızca doğrulanabilir olguları seçen kısa JSON döndür.', { repair: true });
         continue;
       }
       if (safeClarification()) return plannerChoice(turn, clarificationFallback, onText);
@@ -2826,13 +2837,18 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
       if (reported) turn.models.push(reported);
     }
     if (result.finishReason === 'length') {
+      // Hiç çıktı yoksa kısaltılacak bir plan da yoktur. Aynı bütçeyi ikinci
+      // kez tüketmeden mevcut devir sınırını ve güvenli sonlandırmayı uygula.
+      if (result.reasoningOnly && (deepCanHelp() || turn.escalated)) return fallback('LENGTH');
       if (turn.repairsLeft > 0) {
         turn.repairsLeft -= 1;
         turn.repaired = true;
         turn.trace.repairs += 1;
         turn.trace.pending = 'repair';
         allowTools = !frozen();
-        instruct(turn, 'Çıktı sağlayıcı sınırında kesildi. Önceki kesik JSON geçersizdir. En fazla 8 iddiayla daha kısa ve tam bir JSON üret; gerekli ise listeyi daralt.', { repair: true });
+        instruct(turn, !frozen()
+          ? 'Çıktı sınırına ulaştın. Kapsamı değiştirmeden yalnızca tam rota_plan çağrısını ver. Okumaları sunucu kurabiliyorsa calls yazma.'
+          : 'Kesilen çıktı geçersiz. En fazla 8 iddiayla yalnızca kanıt seçimi JSON nesnesini ver. Listenin tüm satırları için * kullan.', { repair: true });
         continue;
       }
       return fallback('LENGTH');

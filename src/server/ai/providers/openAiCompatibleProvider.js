@@ -5,6 +5,8 @@ import { SEMANTIC_LIMITS } from '../../../domain/ai/semanticContract.js';
 import { AiError } from '../aiErrors.js';
 import {
   AI_STREAM_LIMITS,
+  completionContent,
+  completionFinishReason,
   createLeadingThinkFilter,
   finalizeToolCalls,
   primaryChoice,
@@ -186,17 +188,20 @@ function assertCompletionMetadata(payload, choice, reason) {
   }
 }
 
-export function parseChatCompletion(payload) {
+export function parseChatCompletion(payload, { streaming = false } = {}) {
   const choice = Array.isArray(payload?.choices) ? primaryChoice(payload.choices) : null;
   const message = choice?.message;
   if (!message || typeof message !== 'object') throw invalidResponse('MISSING_CHOICE');
   if (message.role !== 'assistant') throw invalidResponse('INVALID_ROLE');
-  if (message.content != null && typeof message.content !== 'string') throw invalidResponse('INVALID_CONTENT');
-  assertCompletionMetadata(payload, choice, 'COMPLETION_METADATA_INVALID');
+  assertCompletionMetadata(payload, choice, streaming ? 'STREAM_EVENT_MALFORMED' : 'COMPLETION_METADATA_INVALID');
+  const { content, reasoning } = completionContent(message, streaming ? 'STREAM_EVENT_MALFORMED' : 'INVALID_CONTENT');
+  const think = createLeadingThinkFilter();
+  const text = think.push(content) + think.end();
   const reasoningTokens = reportedReasoningTokens(payload.usage);
   return {
-    text: message.content ?? '',
-    finishReason: typeof choice.finish_reason === 'string' ? choice.finish_reason.slice(0, 40) : null,
+    text,
+    ...(reasoning || think.sawThinking ? { reasoningReceived: true } : {}),
+    finishReason: completionFinishReason(choice.finish_reason),
     // Sağlayıcı modeli bildirmediyse `null` kalır; yapılandırılan model yerine konmaz.
     model: reportedModel(payload.model),
     usage: {
@@ -282,27 +287,20 @@ function mediaType(response) {
 }
 
 /**
- * Tek JSON yanıtın akıl yürütme alanları (`reasoning_content`, `reasoning`)
- * var mı? Metni okunmaz, yalnızca "düşünüyor" evresi için varlığı bildirilir.
- */
-function completionReasoning(payload) {
-  const message = primaryChoice(payload.choices)?.message;
-  const values = [message?.reasoning_content, message?.reasoning];
-  if (values.some((value) => value != null && typeof value !== 'string')) throw invalidResponse('STREAM_EVENT_MALFORMED');
-  return values.some((value) => typeof value === 'string' && value.length > 0);
-}
-
-/**
  * `stream: true` isteğini yok sayıp tek JSON yanıt dönen uyumlu ağ geçidi:
- * yanıt aynı olay biçimine çevrilir (akıl yürütme bloğu yine ayıklanır).
+ * ayıklanmış yanıt aynı olay biçimine çevrilir.
  */
-async function* completionAsStream(completion, limits, { reasoning = false } = {}) {
-  const think = createLeadingThinkFilter();
-  const text = `${think.push(completion.text)}${think.end()}`;
+async function* completionAsStream(completion, limits, toolCalls = null) {
+  const { text, reasoningReceived, finishReason, model, usage } = completion;
   if (text.length > limits.maxTextChars) throw invalidResponse('STREAM_TEXT_TOO_LARGE');
-  if (reasoning || think.sawThinking) yield { type: 'reasoning' };
+  if (reasoningReceived) yield { type: 'reasoning' };
   if (text) yield { type: 'text', text };
-  yield { type: 'done', finishReason: completion.finishReason, model: completion.model, usage: completion.usage };
+  const done = { type: 'done', finishReason, model, usage };
+  if (toolCalls) {
+    for (let index = 0; index < toolCalls.length; index += 1) yield { type: 'tool_call_started' };
+    done.toolCalls = finishReason === 'length' ? [] : toolCalls;
+  }
+  yield done;
 }
 
 /**
@@ -376,16 +374,6 @@ function completionToolCalls(payload, limits) {
   }));
 }
 
-async function* toolCompletionAsStream(completion, toolCalls, limits, { reasoning = false } = {}) {
-  const think = createLeadingThinkFilter();
-  const text = `${think.push(completion.text)}${think.end()}`;
-  if (text.length > limits.maxTextChars) throw invalidResponse('STREAM_TEXT_TOO_LARGE');
-  if (reasoning || think.sawThinking) yield { type: 'reasoning' };
-  if (text) yield { type: 'text', text };
-  for (let index = 0; index < toolCalls.length; index += 1) yield { type: 'tool_call_started' };
-  yield { type: 'done', finishReason: completion.finishReason, model: completion.model, usage: completion.usage, toolCalls };
-}
-
 export function createOpenAiCompatibleProvider({
   fetchImpl = null,
   maxResponseBytes = MAX_RESPONSE_BYTES,
@@ -457,10 +445,8 @@ export function createOpenAiCompatibleProvider({
       const type = mediaType(response);
       if (type === 'application/json') {
         const payload = await readBoundedJson(response, maxResponseBytes, signal);
-        const choice = Array.isArray(payload?.choices) ? primaryChoice(payload.choices) : null;
-        assertCompletionMetadata(payload, choice, 'STREAM_EVENT_MALFORMED');
-        const completion = parseChatCompletion(payload);
-        return { events: completionAsStream(completion, streamLimits, { reasoning: completionReasoning(payload) }) };
+        const completion = parseChatCompletion(payload, { streaming: true });
+        return { events: completionAsStream(completion, streamLimits) };
       }
       // İçerik türü bildirilmeyen 2xx yanıt da (ör. vekilin varsayılan sayfası) akış değildir.
       if (type !== 'text/event-stream') {
@@ -502,11 +488,9 @@ export function createOpenAiCompatibleProvider({
       const type = mediaType(response);
       if (type === 'application/json') {
         const payload = await readBoundedJson(response, maxResponseBytes, signal);
-        const choice = Array.isArray(payload?.choices) ? primaryChoice(payload.choices) : null;
-        assertCompletionMetadata(payload, choice, 'STREAM_EVENT_MALFORMED');
-        const completion = parseChatCompletion(payload);
+        const completion = parseChatCompletion(payload, { streaming: true });
         const toolCalls = completionToolCalls(payload, limits);
-        return { events: toolCompletionAsStream(completion, toolCalls, limits, { reasoning: completionReasoning(payload) }) };
+        return { events: completionAsStream(completion, limits, toolCalls) };
       }
       if (type !== 'text/event-stream') {
         await discardBody(response);

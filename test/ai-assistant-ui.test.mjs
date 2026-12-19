@@ -2517,6 +2517,31 @@ test('kanonik GUID ilk grupları SQL sıralamasında ikinci kez ters çevrilmez'
   }
 });
 
+test('ilk açılışta taslak hemen yazılır, hazırlık beklerken gönderilmez ve onayla kendiliğinden gönderilmez', async (t) => {
+  let release;
+  const api = fakeApi({ loadAssistantReadinessRequest: () => new Promise((resolve) => { release = resolve; }) });
+  const controller = createAssistantController({ api, createId });
+  const assistant = { controller, open: true, actual: true, focusRequest: 0, launcherRef: { current: null }, close() {} };
+  const panel = mountComponent(RotaAssistantPanel, { assistant });
+  t.after(() => { panel.unmount(); controller.dispose(); });
+  const composer = () => findElement(panel.output, (node) => node.type === AssistantComposer).props;
+  assert.equal(composer().submitDisabled, true);
+  const pending = controller.activate();
+  panel.render();
+  assert.equal(composer().disabled, false);
+  assert.equal(composer().submitDisabled, true);
+  assert.equal(composer().dataEnabled, false);
+  composer().onChange('Gelecek hafta');
+  panel.render();
+  assert.equal(composer().onSubmit(composer().value).reason, 'NOT_READY');
+  release({ ok: true, assistant: READINESS });
+  await pending;
+  panel.render();
+  assert.equal(composer().value, 'Gelecek hafta');
+  assert.equal(composer().submitDisabled, false);
+  assert.equal(api.turns.length, 0);
+});
+
 test('hazırlık yenilenirken yazma alanı monte ve etkin kalır', async () => {
   const { controller, api } = await readyController();
   const props = { assistant: { controller, open: true, actual: true, focusRequest: 0, launcherRef: { current: null }, close() {} } };
@@ -2821,4 +2846,21 @@ test('karşılama kapsamı yazma alanındaki seçili kaynağı gösterir', async
     panel.unmount();
     controller.dispose();
   }
+});
+
+test('akış sürerken alt kenardan az miktarda yukarı kaydırmak da izlemeyi durdurur', () => {
+  const turns = [{ key: 'tur', user: { content: 'Soru' }, answer: { status: 'streaming', content: 'İlk' } }];
+  const view = mountComponent(AssistantThread, { conversationKey: 'a', turns });
+  let calls = 0;
+  const node = { scrollTop: 800, scrollHeight: 1000, clientHeight: 200, scrollTo() { calls += 1; } };
+  const scroll = findElement(view.output, (element) => element.props?.className === 'rota-assistant-thread');
+  scroll.ref.current = node;
+  scroll.props.onScroll({ currentTarget: node });
+  node.scrollTop -= 16;
+  scroll.props.onScroll({ currentTarget: node });
+  turns[0].answer.content += ' parça';
+  view.render({ conversationKey: 'a', turns });
+  assert.equal(calls, 0);
+  assert.ok(findElement(view.output, (element) => element.props?.className === 'rota-assistant-jump'));
+  view.unmount();
 });

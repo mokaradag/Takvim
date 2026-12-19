@@ -12,8 +12,8 @@ import { compositionMessages } from './groundedPrompt.js';
  *
  * Tur, kanıta dayalı oturumun içinde (aynı kapasite kirası ve kimlik bilgisiyle), araçsız ve dar bir
  * çıktı sınırıyla yürür; kendi süre penceresi oturumun kalan süresinden ayrılır ki yavaş bir düzen
- * turu doğrulanmış yanıtın teslimini düşürmesin. Düzen bir sunum katmanıdır: düzeltme turu, Derin
- * düşünmeye devir ya da ikinci deneme yoktur. Model metni geçersiz, kesik, boş ya da geç kalırsa sonuç
+ * turu doğrulanmış yanıtın teslimini düşürmesin. Düzen bir sunum katmanıdır. Bu işlev tek deneme yapar,
+ * varsa devir kararını çağıran verir. Model metni geçersiz, kesik, boş ya da geç kalırsa sonuç
  * `ok: false` olur ve çağıran doğrulanmış belirlenimci anlatımı gösterir. Yalnızca turun kendisinin
  * iptali/süre sınırı ve yapay zekâ dışı hatalar yukarı taşınır.
  */
@@ -53,7 +53,7 @@ export function compositionWindowMs(session) {
 
 /**
  * @returns {Promise<{ ok: true, text: string, citedIds: string[], chart: string|null, charts: number, blocks: number }
- *   | { ok: false, reason: string, issue?: string }>}
+ *   | { ok: false, reason: string, issue?: string, reasoningOnly?: boolean }>}
  */
 export async function composeGroundedAnswer({ session, composition, onStart = null, onProgress = null, onRound = null }) {
   const windowMs = compositionWindowMs(session);
@@ -75,12 +75,13 @@ export async function composeGroundedAnswer({ session, composition, onStart = nu
     if (controller.signal.aborted) return { ok: false, reason: 'TIMEOUT' };
     if (error.code === AI_ERROR_CODES.AI_CANCELLED) throw error;
     if (error.code === AI_ERROR_CODES.AI_TIMEOUT) return { ok: false, reason: 'TIMEOUT' };
-    return { ok: false, reason: error.details?.reason === 'EMPTY_COMPLETION' ? 'EMPTY' : 'PROVIDER' };
+    if (error.details?.reason === 'EMPTY_COMPLETION') return { ok: false, reason: 'EMPTY', reasoningOnly: error.roundMeasurements?.reasoningOnly === true };
+    return { ok: false, reason: 'PROVIDER' };
   } finally {
     clearTimeout(timer);
   }
   onRound?.({ startedAt, budget, result });
-  if (result.finishReason === 'length') return { ok: false, reason: 'LENGTH' };
+  if (result.finishReason === 'length') return { ok: false, reason: 'LENGTH', reasoningOnly: result.reasoningOnly === true };
   if (!String(result.text || '').trim()) return { ok: false, reason: 'EMPTY' };
   try {
     const parsed = parseCompositionResponse(result.text);
