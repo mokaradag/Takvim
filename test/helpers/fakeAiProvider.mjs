@@ -401,7 +401,8 @@ export function createFakeAiProvider({
       }));
       for (let index = 0; index < toolCalls.length; index += 1) feed.push({ event: { type: 'tool_call_started' } });
       feed.push({ event: { type: 'done', finishReason: resolved.finishReason ?? 'tool_calls',
-        model: resolved.model === undefined ? input.model : resolved.model, usage: resolved.usage ?? null, toolCalls } });
+        model: resolved.model === undefined ? input.model : resolved.model, usage: resolved.usage ?? null,
+        toolCalls: resolved.finishReason === 'length' ? [] : toolCalls } });
       feed.push({ end: true });
       return Promise.resolve({ events: feed.iterate() });
     }

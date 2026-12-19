@@ -427,6 +427,20 @@ test('görünür plan olmadan sınır dolduğunda aynı bütçeyle iddia onarım
   drained(stack.provider);
 });
 
+test('devirden sonra yarım kalan plan çağrısı salt akıl yürütme sayılmaz ve bir kez onarılır', async (t) => {
+  const stack = stackFor(t);
+  const logs = captureConsole(t);
+  stack.provider.enqueue({ ...emptyRound, finishReason: 'length' }, {
+    type: 'tool-calls', reasoning: 1, finishReason: 'length', calls: [{ name: 'rota_plan', arguments: '{"intent":' }]
+  }, nativePlan());
+  const response = await sendTurn({ turnId: randomUUID(), message: QUESTION });
+  assert.equal(doneOf(response).assistantMessage.finishReason, 'stop');
+  const [{ context }] = turnTraces(logs);
+  assert.deepEqual(context.rounds.map((round) => round.purpose), ['plan', 'plan', 'repair']);
+  assert.deepEqual([context.repairs, context.toolCalls, context.rounds[1].calls], [1, 1, 0]);
+  drained(stack.provider);
+});
+
 test('iki profil de yalnız akıl yürütmeyle sınırı doldurursa kanıtsız başarı üretilmez', async (t) => {
   const stack = stackFor(t);
   const exhausted = { ...emptyRound, finishReason: 'length' };

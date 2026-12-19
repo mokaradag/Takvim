@@ -1086,6 +1086,7 @@ export function createAiGateway({
             const chunks = [];
             let final = null;
             let thinking = false;
+            let toolStarted = false;
             let firstEventAt = null;
             const iterator = opened.events[Symbol.asyncIterator]();
             try {
@@ -1108,6 +1109,7 @@ export function createAiGateway({
                   thinking = true;
                   notify(onEvent, { type: 'thinking' });
                 } else if (event.type === 'tool_call_started') {
+                  toolStarted = true;
                   notify(onEvent, { type: 'tool_call_started' });
                 } else if (event.type === 'done') {
                   final = event;
@@ -1125,7 +1127,8 @@ export function createAiGateway({
             const text = chunks.join('').trim();
             const toolCalls = Array.isArray(final.toolCalls) ? final.toolCalls : [];
             // Gizli akıl yürütme metni taşınmaz. Kullanım sayacı göndermeyen uçlarda da akış olayı yeterlidir.
-            const reasoningOnly = !text && !toolCalls.length && (thinking || final.usage?.reasoningTokens > 0);
+            // Kesik araç çağrısı yürütülemez ama planın başladığını gösterir.
+            const reasoningOnly = !text && !toolStarted && !toolCalls.length && (thinking || final.usage?.reasoningTokens > 0);
             if (!text && !toolCalls.length) {
               recordEmptyCompletion({ profile: route.profile, model: route.model, diagnostics: emptyCompletionDiagnostics({
                 final, startedAt: providerStartedAt, at: now(), firstEventAt, reasoning: thinking, textChars: chunks.join('').length

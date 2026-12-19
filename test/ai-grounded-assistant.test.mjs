@@ -154,6 +154,27 @@ test('ilk açılışta konuşma ve kanıt denetimleri aynı kapıda birbirini be
   assert.equal(provider.calls.length, 0);
 });
 
+test('geciken kanıt denetimi daha yeni konuşma şeması gözlemini geri almaz', async (t) => {
+  const { checkAssistantConversationSchema } = await import('../src/server/ai/assistant/assistantService.js');
+  const { conversationSchemaState } = await import('../src/server/ai/assistant/conversationStore.js');
+  const { db } = groundedStack(t, { seed: { aiConversationSchemaMissing: true } });
+  let release;
+  db.queryBarrier = { entered: 0, match: (sql) => sql.includes('TOP (@maxEvidence)'),
+    released: new Promise((resolve) => { release = resolve; }) };
+  const pending = assistantReadiness();
+  try {
+    await until(() => db.queryBarrier.entered === 1 && conversationSchemaState().ready === false);
+    db.aiConversationSchemaMissing = false;
+    await checkAssistantConversationSchema();
+    assert.equal(conversationSchemaState().ready, true);
+  } finally {
+    release();
+    db.queryBarrier = null;
+  }
+  assert.equal((await pending).body.error.details.reason, 'CONVERSATION_SCHEMA_MISSING');
+  assert.equal(conversationSchemaState().ready, true);
+});
+
 test('araçlar açıkken eksik konuşma şeması hazırlık onayını engeller', async (t) => {
   const { provider } = groundedStack(t, { seed: { aiConversationSchemaMissing: true } });
   const ready = await assistantReadiness();

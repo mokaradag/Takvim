@@ -194,13 +194,14 @@ function verifyDirectoryMember(sicil, signal) {
  * Konuşma SQL işi: havuz kapıya girmeden (yer tutmadan) alınır, iş kapıdan ve
  * süre sınırıyla geçer; yer, sürücüdeki sorgu GERÇEKTEN bitene kadar tutulur.
  */
-function withConversationSql(sicil, signal, work, { trackLifecycle = null } = {}) {
+function withConversationSql(sicil, signal, work, { trackLifecycle = null, evidenceProbe = false } = {}) {
   return withinDeadline(AI_CONVERSATION_SQL_TIMEOUT_MS, signal, (scoped) => {
     const lifecycle = (async () => {
       const pool = await getSqlPool();
       try {
         const result = await conversationGate.run(sicil, scoped, (track) => work({ pool, track, signal: scoped }));
-        noteConversationSchema(true);
+        // Kanıt yoklaması tek başına konuşma şemasının çalıştığını doğrulamaz.
+        if (!evidenceProbe) noteConversationSchema(true);
         return result;
       } catch (error) {
         if (isMissingConversationSchema(error)) {
@@ -265,7 +266,7 @@ async function evidenceSchemaReady(sicil, signal, { force = false } = {}) {
   if (!force && state.ready === false && age < EVIDENCE_SCHEMA_MISSING_TTL_MS) return false;
   const probe = await withConversationSql(sicil, signal, (scope) => loadConversationEvidence(directExecutor(scope), sicil, {
     conversationId: PROBE_CONVERSATION_ID, maxEvidence: 0
-  }));
+  }), { evidenceProbe: true });
   if (!probe.knownSicil) throw unknownSicil();
   noteEvidenceSchema(probe.ready);
   return probe.ready;
@@ -361,11 +362,8 @@ async function checkReadinessSchemas({ config, registry, signal }) {
     checkAssistantConversationSchema({ signal }),
     config.toolsEnabled ? rotaDataReadiness({ config, registry, signal }) : null
   ]);
-  if (conversation.status === 'rejected') {
-    // Geç dönen kanıt sorgusu, eksik konuşma şemasını sağlıklı gösteremez.
-    if (conversation.reason?.details?.reason === 'CONVERSATION_SCHEMA_MISSING') noteConversationSchema(false);
-    throw conversation.reason;
-  }
+  // Gözlemi sorgu anında SQL kapısı kaydeder. Burada yeni bir gözlemin üzerine yazılmaz.
+  if (conversation.status === 'rejected') throw conversation.reason;
   if (data.status === 'rejected') throw data.reason;
   return data.value;
 }
@@ -403,7 +401,6 @@ export async function checkAssistantConversationSchema({ signal = null } = {}) {
     conversationId: '00000000-0000-0000-0000-000000000000', maxMessages: 0
   }));
   if (!schema.knownSicil) throw unknownSicil();
-  noteConversationSchema(true);
 }
 
 /* ── Konuşma listesi, okuma ve silme ─────────────────────────── */
