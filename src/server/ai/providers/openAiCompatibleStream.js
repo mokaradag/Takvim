@@ -100,11 +100,32 @@ export function primaryChoice(choices) {
   return first;
 }
 
-/** Akıl yürütme alanı: yoksa `false`; varsa metin olmalıdır. */
-function reasoningPresent(value) {
-  if (value == null) return false;
-  if (typeof value !== 'string') throw invalid('STREAM_EVENT_MALFORMED');
-  return value.length > 0;
+/** Tek JSON ve SSE için aynı bitiş nedenini döndürür. */
+export function completionFinishReason(value) {
+  const reason = value?.trim().toLowerCase();
+  if (!reason) return null;
+  return reason === 'max_tokens' || reason === 'max_output_tokens' ? 'length' : reason.slice(0, 40);
+}
+
+/** Yalnız açık metin parçaları görünür. Akıl yürütmeden yalnızca varlık bilgisi alınır. */
+export function completionContent(message, errorReason = 'STREAM_EVENT_MALFORMED') {
+  const hidden = [message?.reasoning_content, message?.reasoning];
+  if (hidden.some((value) => value != null && typeof value !== 'string')) throw invalid(errorReason);
+  let reasoning = hidden.some(Boolean);
+  const content = message?.content;
+  if (content == null || typeof content === 'string') return { content: content ?? '', reasoning };
+  if (!Array.isArray(content)) throw invalid(errorReason);
+  const parts = [];
+  for (const part of content) {
+    if (!isPlainObject(part) || typeof part.type !== 'string') throw invalid(errorReason);
+    if (part.type === 'text' || part.type === 'output_text') {
+      if (typeof part.text !== 'string') throw invalid(errorReason);
+      parts.push(part.text);
+    } else if (part.type === 'reasoning' || part.type === 'reasoning_content' || part.type === 'thinking') {
+      if ([part.text, part[part.type]].some((value) => typeof value === 'string' && value.length > 0)) reasoning = true;
+    }
+  }
+  return { content: parts.join(''), reasoning };
 }
 
 /** Sağlayıcı akışının SSE çözücüsü; satır/olay kuralları ortak saf modüldedir. */
@@ -308,24 +329,24 @@ function interpretChunk(payload, state) {
   if (delta != null && !isPlainObject(delta)) throw invalid('STREAM_EVENT_MALFORMED');
   // İsteği yankılayan bir vekilin `user` iletisi model yanıtı sayılmaz.
   if (delta?.role != null && delta.role !== 'assistant') throw invalid('INVALID_ROLE');
-  if (delta?.content != null && typeof delta.content !== 'string') throw invalid('STREAM_EVENT_MALFORMED');
   if (choice.finish_reason != null && typeof choice.finish_reason !== 'string') throw invalid('STREAM_EVENT_MALFORMED');
-  const reasoning = [reasoningPresent(delta?.reasoning_content), reasoningPresent(delta?.reasoning)].some(Boolean);
+  const { content, reasoning } = completionContent(delta);
   const toolFragments = state.collectTools && delta?.tool_calls != null ? delta.tool_calls : null;
   // Bitiş nedeni bildirildikten sonra gelen yanıt metni kabul edilmez (yalnızca kullanım gibi kuyruk olayları).
-  if (state.finishReason && (delta?.content || reasoning || (Array.isArray(toolFragments) && toolFragments.length))) {
+  if (state.finishReason && (content || reasoning || (Array.isArray(toolFragments) && toolFragments.length))) {
     throw invalid('CONTENT_AFTER_FINISH');
   }
   const { started, grew } = toolFragments == null ? { started: 0, grew: false } : accumulateToolCalls(toolFragments, state, state.limits);
   // Rol ve bitiş nedeni yalnızca ilk kez durum değiştirir; her parçada yinelenmeleri (ör. kalp atışı) ilerleme değildir.
   const firstRole = Boolean(delta?.role) && !state.roleSeen;
   if (delta?.role) state.roleSeen = true;
-  const finished = Boolean(choice.finish_reason) && !state.finishReason;
-  if (finished) state.finishReason = choice.finish_reason.slice(0, 40);
+  const finishReason = completionFinishReason(choice.finish_reason);
+  const finished = Boolean(finishReason) && !state.finishReason;
+  if (finished) state.finishReason = finishReason;
   // Üretim ilerlemesi akışın durumunu değiştiren parçadır: ilk rol, metin, akıl yürütme, büyüyen araç çağrısı, ilk bitiş
   // ya da belirteç sayısı. Boş ya da yinelenen parça ilerleme değildir.
-  const progress = Boolean(firstRole || delta?.content || reasoning || grew || finished || usage);
-  return { content: delta?.content ?? null, reasoning, started, progress };
+  const progress = Boolean(firstRole || content || reasoning || grew || finished || usage);
+  return { content, reasoning, started, progress };
 }
 
 /**
@@ -437,7 +458,8 @@ export async function* readChatCompletionStream(body, { signal = null, limits = 
     }
     yield* emit(think.end(), false);
     yield state.collectTools
-      ? { type: 'done', finishReason: state.finishReason, model: state.model, usage: state.usage, toolCalls: finalizeToolCalls(state.toolCalls) }
+      ? { type: 'done', finishReason: state.finishReason, model: state.model, usage: state.usage,
+        toolCalls: state.finishReason === 'length' ? [] : finalizeToolCalls(state.toolCalls) }
       : { type: 'done', finishReason: state.finishReason, model: state.model, usage: state.usage };
   } finally {
     // Erken bitişte (DONE, sınır aşımı, iptal) sağlayıcı bağlantısı bırakılır.

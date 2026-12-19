@@ -261,7 +261,9 @@ export function AssistantThread({ conversationKey, turns, phase = null, topic = 
     const scrolledUp = node.scrollTop < lastTopRef.current;
     lastTopRef.current = node.scrollTop;
     const near = followState({ following: followingRef.current, reason: 'scroll', metrics: node });
-    const next = near || (!scrolledUp && followingRef.current);
+    // Alt kenara yakınken bile yukarı kaydıran okurun yerini koru.
+    const atEnd = node.scrollHeight - node.clientHeight - node.scrollTop <= 1;
+    const next = atEnd || (!scrolledUp && (near || followingRef.current));
     if (next !== followingRef.current) setFollow(next);
   };
 

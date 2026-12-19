@@ -1,0 +1,121 @@
+Koşul,Sürüm,Soru,Sıra,İlk isteğe kadar ms,İlk yanıta kadar ms,Toplam ms,Model çağrısı,Plan,Onarım,Anlatım,Profil devri,Araç yürütme,Tahmini girdi belirteci,Temsili çıktı belirteci,Kanıtlı yanıt,Boş tamamlama,Başarısız anlatım,Kullanıcıya hata
+Eşzamanlı,Önce,İlk gecikmiş görev sorgusu,0,70,543,553,2,1,0,1,0,1,26083,137,1,0,0,0
+Eşzamanlı,Önce,Gecikmiş görevler,1,40,414,419,2,1,0,1,0,1,26083,137,1,0,0,0
+Eşzamanlı,Önce,"Gecikmiş görevler, anlatım sınırı",2,34,577,581,3,1,0,2,1,1,27785,1937,1,1,1,0
+Eşzamanlı,Önce,"Proje özeti, anlatım sınırı",3,67,1360,1368,3,1,0,2,1,1,27982,1884,1,1,1,0
+Eşzamanlı,Önce,Bugünkü değişiklikler,4,33,243,247,1,1,0,0,0,1,24379,55,1,0,0,0
+Eşzamanlı,Önce,"Durum grafiği, iki profilde anlatım sınırı",5,42,856,874,3,1,0,2,1,1,27834,10079,1,2,2,0
+Eşzamanlı,Önce,"Gecikmiş görevler, ilk profilde plan sınırı",6,45,726,730,4,2,1,1,1,1,74976,8329,1,2,0,0
+Eşzamanlı,Önce,Önceliği yüksek gecikmiş görevler,7,45,418,443,2,1,0,1,0,1,26109,143,1,0,0,0
+Eşzamanlı,Önce,"Ekip grafiği, anlatım sınırı",8,65,606,631,3,1,0,2,1,1,27847,1929,1,1,1,0
+Eşzamanlı,Önce,Ekip grafiğinden sonra gecikmiş görevler,9,42,393,399,2,1,0,1,0,1,26133,137,1,0,0,0
+Eşzamanlı,Önce,Gecikmiş görevler,10,44,411,416,2,1,0,1,0,1,26083,137,1,0,0,0
+Eşzamanlı,Önce,"Gecikmiş görevler, anlatım sınırı",11,45,585,601,3,1,0,2,1,1,27785,1937,1,1,1,0
+Eşzamanlı,Önce,"Proje özeti, anlatım sınırı",12,35,607,627,3,1,0,2,1,1,27982,1884,1,1,1,0
+Eşzamanlı,Önce,Bugünkü değişiklikler,13,32,231,235,1,1,0,0,0,1,24379,55,1,0,0,0
+Eşzamanlı,Önce,"Durum grafiği, iki profilde anlatım sınırı",14,35,555,562,3,1,0,2,1,1,27834,10079,1,2,2,0
+Eşzamanlı,Önce,"Gecikmiş görevler, ilk profilde plan sınırı",15,38,738,742,4,2,1,1,1,1,74976,8329,1,2,0,0
+Eşzamanlı,Önce,Önceliği yüksek gecikmiş görevler,16,34,442,484,2,1,0,1,0,1,26109,143,1,0,0,0
+Eşzamanlı,Önce,"Ekip grafiği, anlatım sınırı",17,41,610,622,3,1,0,2,1,1,27847,1929,1,1,1,0
+Eşzamanlı,Önce,Ekip grafiğinden sonra gecikmiş görevler,18,40,388,394,2,1,0,1,0,1,26133,137,1,0,0,0
+Eşzamanlı,Önce,Gecikmiş görevler,19,68,612,673,2,1,0,1,0,1,26083,137,1,0,0,0
+Eşzamanlı,Önce,"Gecikmiş görevler, anlatım sınırı",20,25,547,552,3,1,0,2,1,1,27785,1937,1,1,1,0
+Eşzamanlı,Önce,"Proje özeti, anlatım sınırı",21,20,737,757,3,1,0,2,1,1,27982,1884,1,1,1,0
+Eşzamanlı,Önce,Bugünkü değişiklikler,22,43,255,260,1,1,0,0,0,1,24379,55,1,0,0,0
+Eşzamanlı,Önce,"Durum grafiği, iki profilde anlatım sınırı",23,53,1112,1122,3,1,0,2,1,1,27834,10079,1,2,2,0
+Eşzamanlı,Önce,"Gecikmiş görevler, ilk profilde plan sınırı",24,42,727,735,4,2,1,1,1,1,74976,8329,1,2,0,0
+Eşzamanlı,Önce,Önceliği yüksek gecikmiş görevler,25,123,582,590,2,1,0,1,0,1,26109,143,1,0,0,0
+Eşzamanlı,Önce,"Ekip grafiği, anlatım sınırı",26,42,597,604,3,1,0,2,1,1,27847,1929,1,1,1,0
+Eşzamanlı,Önce,Ekip grafiğinden sonra gecikmiş görevler,27,39,497,502,2,1,0,1,0,1,26133,137,1,0,0,0
+Eşzamanlı,Sonra,İlk gecikmiş görev sorgusu,0,87,564,578,2,1,0,1,0,1,24486,137,1,0,0,0
+Eşzamanlı,Sonra,Gecikmiş görevler,1,46,1000,1005,2,1,0,1,0,1,24486,137,1,0,0,0
+Eşzamanlı,Sonra,"Gecikmiş görevler, anlatım sınırı",2,27,395,404,2,1,0,1,0,1,24486,1898,1,1,1,0
+Eşzamanlı,Sonra,"Proje özeti, anlatım sınırı",3,144,625,635,2,1,0,1,0,1,24584,1848,1,1,1,0
+Eşzamanlı,Sonra,Bugünkü değişiklikler,4,42,255,259,1,1,0,0,0,1,23687,55,1,0,0,0
+Eşzamanlı,Sonra,"Durum grafiği, iki profilde anlatım sınırı",5,40,803,824,2,1,0,1,0,1,24512,1887,1,1,1,0
+Eşzamanlı,Sonra,"Gecikmiş görevler, ilk profilde plan sınırı",6,147,673,682,3,2,0,1,1,1,48255,4233,1,1,0,0
+Eşzamanlı,Sonra,Önceliği yüksek gecikmiş görevler,7,36,395,398,2,1,0,1,0,1,24512,143,1,0,0,0
+Eşzamanlı,Sonra,"Ekip grafiği, anlatım sınırı",8,31,410,431,2,1,0,1,0,1,24518,1887,1,1,1,0
+Eşzamanlı,Sonra,Ekip grafiğinden sonra gecikmiş görevler,9,88,473,479,2,1,0,1,0,1,24536,137,1,0,0,0
+Eşzamanlı,Sonra,Gecikmiş görevler,10,54,424,428,2,1,0,1,0,1,24486,137,1,0,0,0
+Eşzamanlı,Sonra,"Gecikmiş görevler, anlatım sınırı",11,35,410,415,2,1,0,1,0,1,24486,1898,1,1,1,0
+Eşzamanlı,Sonra,"Proje özeti, anlatım sınırı",12,32,452,464,2,1,0,1,0,1,24584,1848,1,1,1,0
+Eşzamanlı,Sonra,Bugünkü değişiklikler,13,30,238,250,1,1,0,0,0,1,23687,55,1,0,0,0
+Eşzamanlı,Sonra,"Durum grafiği, iki profilde anlatım sınırı",14,39,445,452,2,1,0,1,0,1,24512,1887,1,1,1,0
+Eşzamanlı,Sonra,"Gecikmiş görevler, ilk profilde plan sınırı",15,116,712,717,3,2,0,1,1,1,48255,4233,1,1,0,0
+Eşzamanlı,Sonra,Önceliği yüksek gecikmiş görevler,16,61,422,428,2,1,0,1,0,1,24512,143,1,0,0,0
+Eşzamanlı,Sonra,"Ekip grafiği, anlatım sınırı",17,35,472,535,2,1,0,1,0,1,24518,1887,1,1,1,0
+Eşzamanlı,Sonra,Ekip grafiğinden sonra gecikmiş görevler,18,62,453,458,2,1,0,1,0,1,24536,137,1,0,0,0
+Eşzamanlı,Sonra,Gecikmiş görevler,19,38,406,411,2,1,0,1,0,1,24486,137,1,0,0,0
+Eşzamanlı,Sonra,"Gecikmiş görevler, anlatım sınırı",20,56,468,510,2,1,0,1,0,1,24486,1898,1,1,1,0
+Eşzamanlı,Sonra,"Proje özeti, anlatım sınırı",21,59,502,515,2,1,0,1,0,1,24584,1848,1,1,1,0
+Eşzamanlı,Sonra,Bugünkü değişiklikler,22,583,776,784,1,1,0,0,0,1,23687,55,1,0,0,0
+Eşzamanlı,Sonra,"Durum grafiği, iki profilde anlatım sınırı",23,27,395,402,2,1,0,1,0,1,24512,1887,1,1,1,0
+Eşzamanlı,Sonra,"Gecikmiş görevler, ilk profilde plan sınırı",24,34,754,759,3,2,0,1,1,1,48255,4233,1,1,0,0
+Eşzamanlı,Sonra,Önceliği yüksek gecikmiş görevler,25,31,403,408,2,1,0,1,0,1,24512,143,1,0,0,0
+Eşzamanlı,Sonra,"Ekip grafiği, anlatım sınırı",26,104,481,490,2,1,0,1,0,1,24518,1887,1,1,1,0
+Eşzamanlı,Sonra,Ekip grafiğinden sonra gecikmiş görevler,27,24,376,383,2,1,0,1,0,1,24536,137,1,0,0,0
+Ardışık,Önce,İlk gecikmiş görev sorgusu,0,54,482,490,2,1,0,1,0,1,26083,137,1,0,0,0
+Ardışık,Önce,Gecikmiş görevler,1,32,389,393,2,1,0,1,0,1,26083,137,1,0,0,0
+Ardışık,Önce,"Gecikmiş görevler, anlatım sınırı",2,26,540,543,3,1,0,2,1,1,27785,1937,1,1,1,0
+Ardışık,Önce,"Proje özeti, anlatım sınırı",3,17,598,608,3,1,0,2,1,1,27982,1884,1,1,1,0
+Ardışık,Önce,Bugünkü değişiklikler,4,26,221,225,1,1,0,0,0,1,24379,55,1,0,0,0
+Ardışık,Önce,"Durum grafiği, iki profilde anlatım sınırı",5,27,535,542,3,1,0,2,1,1,27834,10079,1,2,2,0
+Ardışık,Önce,"Gecikmiş görevler, ilk profilde plan sınırı",6,19,675,678,4,2,1,1,1,1,74976,8329,1,2,0,0
+Ardışık,Önce,Önceliği yüksek gecikmiş görevler,7,23,364,368,2,1,0,1,0,1,26109,143,1,0,0,0
+Ardışık,Önce,"Ekip grafiği, anlatım sınırı",8,18,527,533,3,1,0,2,1,1,27847,1929,1,1,1,0
+Ardışık,Önce,Ekip grafiğinden sonra gecikmiş görevler,9,23,366,370,2,1,0,1,0,1,26133,137,1,0,0,0
+Ardışık,Önce,Gecikmiş görevler,10,17,365,369,2,1,0,1,0,1,26083,137,1,0,0,0
+Ardışık,Önce,"Gecikmiş görevler, anlatım sınırı",11,18,514,518,3,1,0,2,1,1,27785,1937,1,1,1,0
+Ardışık,Önce,"Proje özeti, anlatım sınırı",12,17,588,595,3,1,0,2,1,1,27982,1884,1,1,1,0
+Ardışık,Önce,Bugünkü değişiklikler,13,16,203,206,1,1,0,0,0,1,24379,55,1,0,0,0
+Ardışık,Önce,"Durum grafiği, iki profilde anlatım sınırı",14,17,529,534,3,1,0,2,1,1,27834,10079,1,2,2,0
+Ardışık,Önce,"Gecikmiş görevler, ilk profilde plan sınırı",15,18,693,697,4,2,1,1,1,1,74976,8329,1,2,0,0
+Ardışık,Önce,Önceliği yüksek gecikmiş görevler,16,27,371,375,2,1,0,1,0,1,26109,143,1,0,0,0
+Ardışık,Önce,"Ekip grafiği, anlatım sınırı",17,17,514,519,3,1,0,2,1,1,27847,1929,1,1,1,0
+Ardışık,Önce,Ekip grafiğinden sonra gecikmiş görevler,18,19,381,388,2,1,0,1,0,1,26133,137,1,0,0,0
+Ardışık,Önce,Gecikmiş görevler,19,16,352,356,2,1,0,1,0,1,26083,137,1,0,0,0
+Ardışık,Önce,"Gecikmiş görevler, anlatım sınırı",20,17,524,528,3,1,0,2,1,1,27785,1937,1,1,1,0
+Ardışık,Önce,"Proje özeti, anlatım sınırı",21,18,551,557,3,1,0,2,1,1,27982,1884,1,1,1,0
+Ardışık,Önce,Bugünkü değişiklikler,22,16,224,231,1,1,0,0,0,1,24379,55,1,0,0,0
+Ardışık,Önce,"Durum grafiği, iki profilde anlatım sınırı",23,19,518,524,3,1,0,2,1,1,27834,10079,1,2,2,0
+Ardışık,Önce,"Gecikmiş görevler, ilk profilde plan sınırı",24,20,678,681,4,2,1,1,1,1,74976,8329,1,2,0,0
+Ardışık,Önce,Önceliği yüksek gecikmiş görevler,25,19,377,381,2,1,0,1,0,1,26109,143,1,0,0,0
+Ardışık,Önce,"Ekip grafiği, anlatım sınırı",26,17,522,528,3,1,0,2,1,1,27847,1929,1,1,1,0
+Ardışık,Önce,Ekip grafiğinden sonra gecikmiş görevler,27,21,367,371,2,1,0,1,0,1,26133,137,1,0,0,0
+Ardışık,Sonra,İlk gecikmiş görev sorgusu,0,56,493,503,2,1,0,1,0,1,24486,137,1,0,0,0
+Ardışık,Sonra,Gecikmiş görevler,1,22,373,378,2,1,0,1,0,1,24486,137,1,0,0,0
+Ardışık,Sonra,"Gecikmiş görevler, anlatım sınırı",2,24,392,396,2,1,0,1,0,1,24486,1898,1,1,1,0
+Ardışık,Sonra,"Proje özeti, anlatım sınırı",3,28,447,456,2,1,0,1,0,1,24584,1848,1,1,1,0
+Ardışık,Sonra,Bugünkü değişiklikler,4,22,241,245,1,1,0,0,0,1,23687,55,1,0,0,0
+Ardışık,Sonra,"Durum grafiği, iki profilde anlatım sınırı",5,21,371,379,2,1,0,1,0,1,24512,1887,1,1,1,0
+Ardışık,Sonra,"Gecikmiş görevler, ilk profilde plan sınırı",6,20,522,525,3,2,0,1,1,1,48255,4233,1,1,0,0
+Ardışık,Sonra,Önceliği yüksek gecikmiş görevler,7,25,372,375,2,1,0,1,0,1,24512,143,1,0,0,0
+Ardışık,Sonra,"Ekip grafiği, anlatım sınırı",8,21,375,382,2,1,0,1,0,1,24518,1887,1,1,1,0
+Ardışık,Sonra,Ekip grafiğinden sonra gecikmiş görevler,9,23,379,384,2,1,0,1,0,1,24536,137,1,0,0,0
+Ardışık,Sonra,Gecikmiş görevler,10,21,365,369,2,1,0,1,0,1,24486,137,1,0,0,0
+Ardışık,Sonra,"Gecikmiş görevler, anlatım sınırı",11,17,370,374,2,1,0,1,0,1,24486,1898,1,1,1,0
+Ardışık,Sonra,"Proje özeti, anlatım sınırı",12,18,420,427,2,1,0,1,0,1,24584,1848,1,1,1,0
+Ardışık,Sonra,Bugünkü değişiklikler,13,20,197,202,1,1,0,0,0,1,23687,55,1,0,0,0
+Ardışık,Sonra,"Durum grafiği, iki profilde anlatım sınırı",14,18,365,371,2,1,0,1,0,1,24512,1887,1,1,1,0
+Ardışık,Sonra,"Gecikmiş görevler, ilk profilde plan sınırı",15,18,569,573,3,2,0,1,1,1,48255,4233,1,1,0,0
+Ardışık,Sonra,Önceliği yüksek gecikmiş görevler,16,18,383,386,2,1,0,1,0,1,24512,143,1,0,0,0
+Ardışık,Sonra,"Ekip grafiği, anlatım sınırı",17,16,376,382,2,1,0,1,0,1,24518,1887,1,1,1,0
+Ardışık,Sonra,Ekip grafiğinden sonra gecikmiş görevler,18,25,381,387,2,1,0,1,0,1,24536,137,1,0,0,0
+Ardışık,Sonra,Gecikmiş görevler,19,21,363,366,2,1,0,1,0,1,24486,137,1,0,0,0
+Ardışık,Sonra,"Gecikmiş görevler, anlatım sınırı",20,55,396,400,2,1,0,1,0,1,24486,1898,1,1,1,0
+Ardışık,Sonra,"Proje özeti, anlatım sınırı",21,21,408,414,2,1,0,1,0,1,24584,1848,1,1,1,0
+Ardışık,Sonra,Bugünkü değişiklikler,22,21,226,230,1,1,0,0,0,1,23687,55,1,0,0,0
+Ardışık,Sonra,"Durum grafiği, iki profilde anlatım sınırı",23,31,381,390,2,1,0,1,0,1,24512,1887,1,1,1,0
+Ardışık,Sonra,"Gecikmiş görevler, ilk profilde plan sınırı",24,18,590,594,3,2,0,1,1,1,48255,4233,1,1,0,0
+Ardışık,Sonra,Önceliği yüksek gecikmiş görevler,25,21,359,363,2,1,0,1,0,1,24512,143,1,0,0,0
+Ardışık,Sonra,"Ekip grafiği, anlatım sınırı",26,20,377,384,2,1,0,1,0,1,24518,1887,1,1,1,0
+Ardışık,Sonra,Ekip grafiğinden sonra gecikmiş görevler,27,22,375,387,2,1,0,1,0,1,24536,137,1,0,0,0
+Parçalı,Önce,İlk gecikmiş görev sorgusu,0,96,634,652,2,1,0,1,0,1,26083,137,1,0,0,0
+Parçalı,Önce,Gecikmiş görevler,1,37,206,206,1,1,0,0,0,0,,,0,0,0,1
+Parçalı,Önce,Durum dağılımı,2,34,206,206,1,1,0,0,0,0,,,0,0,0,1
+Parçalı,Önce,Proje özeti,3,38,216,216,1,1,0,0,0,0,,,0,0,0,1
+Parçalı,Sonra,İlk gecikmiş görev sorgusu,0,85,893,910,2,1,0,1,0,1,24486,137,1,0,0,0
+Parçalı,Sonra,Gecikmiş görevler,1,39,409,412,2,1,0,1,0,1,,,1,0,0,0
+Parçalı,Sonra,Durum dağılımı,2,60,680,693,2,1,0,1,0,1,,,1,0,0,0
+Parçalı,Sonra,Proje özeti,3,52,471,488,2,1,0,1,0,1,,,1,0,0,0

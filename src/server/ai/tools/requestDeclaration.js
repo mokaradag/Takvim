@@ -365,16 +365,6 @@ export function droppedNameHint(names) {
 export const SERVER_EXPANDED_METRICS = Object.freeze(['activity.completionEvents', 'activity.creationEvents', 'activity.createdTasks', 'activity.deletedTasks',
   'activity.updatedTasks', 'activity.reopenedTasks', 'tasks.undatedDone', 'task.note']);
 
-/** Modele verilen kapalı ölçü sözlüğü: kimlikler öneklerine göre gruplanır. */
-export function metricVocabulary() {
-  const groups = new Map();
-  for (const metric of Object.keys(METRICS).filter((id) => !SERVER_EXPANDED_METRICS.includes(id))) {
-    const [head, ...rest] = metric.split('.');
-    groups.set(head, [...(groups.get(head) || []), rest.join('.')]);
-  }
-  return [...groups].map(([head, names]) => `${head}.{${names.join(',')}}`).join(' ');
-}
-
 /** Bildirilen dönem, hareket ve takvim takiplerinin güvenilir penceresidir. */
 export function requestWindow(request) {
   const { period, dateFrom, dateTo } = request?.filters || {};

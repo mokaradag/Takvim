@@ -2822,3 +2822,20 @@ test('karşılama kapsamı yazma alanındaki seçili kaynağı gösterir', async
     controller.dispose();
   }
 });
+
+test('akış sürerken alt kenardan az miktarda yukarı kaydırmak da izlemeyi durdurur', () => {
+  const turns = [{ key: 'tur', user: { content: 'Soru' }, answer: { status: 'streaming', content: 'İlk' } }];
+  const view = mountComponent(AssistantThread, { conversationKey: 'a', turns });
+  let calls = 0;
+  const node = { scrollTop: 800, scrollHeight: 1000, clientHeight: 200, scrollTo() { calls += 1; } };
+  const scroll = findElement(view.output, (element) => element.props?.className === 'rota-assistant-thread');
+  scroll.ref.current = node;
+  scroll.props.onScroll({ currentTarget: node });
+  node.scrollTop -= 16;
+  scroll.props.onScroll({ currentTarget: node });
+  turns[0].answer.content += ' parça';
+  view.render({ conversationKey: 'a', turns });
+  assert.equal(calls, 0);
+  assert.ok(findElement(view.output, (element) => element.props?.className === 'rota-assistant-jump'));
+  view.unmount();
+});

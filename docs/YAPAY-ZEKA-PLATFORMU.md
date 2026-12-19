@@ -1855,7 +1855,7 @@ gönderilir ve tur telemetrisi bu son kararı kaydeder.
 - **Döngü ve sınırlar:** en fazla 4 araç turu, turda 5 / toplam 12 çağrı,
   çağrı başına 8 sn, toplam araç SQL süresi 25 sn, sonuç 16 KiB; ayrı araç SQL
   kapısı (1 eşzamanlı, Sicil başına 1). Tur tek kapasite kirası ve tek süre
-  sınırıyla yürür (`aiGateway.runToolSession`). Görev/baz plan/katalog 20 000, sorumluluk/yetki ilişkisi 200 000, süzülmüş ham hareket 20 000 sınırı max+1 ile korunur. Hareket başına en yeni 2 ayrıntı ve JSON başına 8192 karakter okunur; metin kişi çözümü 2000 Sicil ile sınırlıdır. Bildirim geçmişi kaynak başına 1000+1 yoklar, taşmada kesin sayaç yerine null verir. İş akışları tur başına 1000 kayıtlık anlık görüntü, görev listeleri veri özetine bağlı imleç kullanır. Araç profili çıktı sınırları 4096 / 8192 jeton; kesik JSON tek ortak onarım hakkıyla daha az iddiaya daraltılır. Bildirilen istek kanıttaki olguları tek anlamlı belirliyorsa seçimi sunucu aynı doğrulamayla yapar ve ayrı model seçim turu olmaz; tur yapısı içeriksiz `ai.grounded.turn` olayında izlenir (`docs/YAPAY-ZEKA-ALAN-ARACLARI.md`, “Tur bütçesi ve sunucu seçimi”).
+  sınırıyla yürür (`aiGateway.runToolSession`). Görev/baz plan/katalog 20 000, sorumluluk/yetki ilişkisi 200 000, süzülmüş ham hareket 20 000 sınırı max+1 ile korunur. Hareket başına en yeni 2 ayrıntı ve JSON başına 8192 karakter okunur; metin kişi çözümü 2000 Sicil ile sınırlıdır. Bildirim geçmişi kaynak başına 1000+1 yoklar, taşmada kesin sayaç yerine null verir. İş akışları tur başına 1000 kayıtlık anlık görüntü, görev listeleri veri özetine bağlı imleç kullanır. Araç profili çıktı sınırları 4096 / 8192 belirteçtir. Kesik bir plan için tam plan çağrısı, kesik kanıt seçimi için daha kısa bir seçim istenir. İkisi aynı onarım hakkını paylaşır. Çıktı sınırına yalnızca akıl yürütmeyle ulaşıldığında uygun bir devir varsa aynı modelden iddia onarımı istenmez. Devir de böyle biterse yeni bir devir açılmaz. Bildirilen istek kanıttaki olguları tek anlamlı belirliyorsa seçimi sunucu aynı doğrulamayla yapar ve ayrı model seçim turu olmaz; tur yapısı içeriksiz `ai.grounded.turn` olayında izlenir (`docs/YAPAY-ZEKA-ALAN-ARACLARI.md`, “Tur bütçesi ve sunucu seçimi”).
 - **Akış:** `accepted.rotaData`, `status` evreleri `tools` (+ veri alanı
   konusu) ve `verifying`, `revise` olayı, `done.assistantMessage.content` ve
   `evidence`. Aşama 3 model protokolü tamponlanır; yalnızca doğrulanmış son
@@ -1934,15 +1934,18 @@ Ayrıntılı belge: [YAPAY-ZEKA-ANLAMSAL-KATMAN.md](YAPAY-ZEKA-ANLAMSAL-KATMAN.m
   yakınsamasında** model önerme sırasını ve paragrafları seçer; olgular tam sunucu yuvalarıdır (`{P#}`).
   Yalnızca kapalı sunucu geçişleri kabul edilir; serbest model sözcükleri doğrulanmış olgu sayılmaz ve güvenli
   geri dönüşe gider — ayrıntı: [YAPAY-ZEKA-ANLAMSAL-KATMAN.md §15](YAPAY-ZEKA-ANLAMSAL-KATMAN.md).
-  Doğrulama kimlik, tür, sıra, bölüm sahipliği ve kapalı anlatım sözleşmesidir; dil sezgisi kullanılmaz. Düzen turu aynı
-  oturumda, araçsız ve dar çıktı sınırıyla (Standart 1200 belirteç) bir kez yürür; yapısal olarak reddedilen, boş ya
-  da kesik düzen süre yeterse BİR kez yalnızca önerme sayfasıyla Derin düşünmeye devredilir; o da olmazsa ya da hata,
-  süre veya sağlayıcı sorunu varsa doğrulanmış belirlenimci anlatım gösterilir — düzeltme turu yoktur. Planlayıcı
+  Doğrulama kimlik, tür, sıra, bölüm sahipliği ve kapalı anlatım sözleşmesidir; dil sezgisi kullanılmaz. Düzen turu araçsızdır.
+  Akıl yürütme yeteneği tanımlı olmayan profilde kısa, dengeli ve ayrıntılı düzen sınırları sırasıyla 1200, 1800 ve
+  3000 belirteçtir. Akıl yürütme yeteneği tanımlıysa profil bütçesi korunur. Hiçbir tur profil sınırını aşamaz.
+  Sağlayıcı yalnızca akıl yürütme döndürürse sunucu doğrulanmış olguları mevcut düzenle sunar. Son yetki ve
+  kaynak denetimleri korunur. Boş tamamlama kaydı ve bitiş nedeni tanı için kalır. Diğer yapısal retler,
+  boş yanıtlar veya kesik düzenler süre yeterliyse yalnızca önerme sayfasıyla bir kez Derin düşünmeye
+  devredilebilir. Doğrulanamayan düzenin yerine doğrulanmış sunucu anlatımı kullanılır. Planlayıcı
   devri temiz yeniden planlamadır: zayıf modelin reddedilen planı, onarım izleri ve kanıtı atılır, Derin kanonik
   başlangıçtan planlar. Akış evresi `composing`
   ("Yanıt yazılıyor…"). Kapalı grafik tanımı (`rota-chart`, çubuk/halka) sunucuda kurulur, istemcide yeniden
   doğrulanır ve yalnızca yanıtın kanıtına bağlıysa çizilir. Masaüstünde panel aynı bileşenle odak görünümüne
   genişler (konuşma, taslak ve süren yanıt korunur; Esc önce odaktan çıkar). Tur başına tek içeriksiz tamamlanma
-  satırı (`ai.grounded.turn`: `presentation`, `usage`, `escalation`). Sunum ve grafik sayaçları yalnızca gerçekten teslim edilen kendi yanıtını sayar; kayıtta/teslimde hata veya son anda yanıt değişimi olursa girişimdeki sunum sayılmaz, model turu ölçümleri korunur. İşletim anahtarı
+  satırı (`ai.grounded.turn`: `presentation`, `usage`, `escalation`). Kullanım toplamı, turdaki model çağrılarının bildirdiği belirteç sayılarının toplamıdır. Tek çağrı maliyeti için `rounds` alanına bakılır. Sunum ve grafik sayaçları yalnızca gerçekten teslim edilen kendi yanıtını sayar; kayıtta/teslimde hata veya son anda yanıt değişimi olursa girişimdeki sunum sayılmaz, model turu ölçümleri korunur. İşletim anahtarı
   `MERGEN_ROTA_AI_ANSWER_COMPOSITION` (varsayılan açık). Haiku 4.5 vekil ölçümü ve kurum içi kabul yolu: anlamsal
   katman §13.

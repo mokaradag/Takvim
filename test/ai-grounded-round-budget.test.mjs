@@ -213,6 +213,7 @@ test("boş tamamlama süre ve kullanımı korur; bir ucuz denemeden sonra türl�
   assert.equal(typeof empty.firstEventMs, 'number');
   assert.equal(typeof empty.ms, 'number');
   assert.equal(retry.purpose, 'retry');
+  assert.notDeepEqual(stack.provider.calls[0].messages, stack.provider.calls[1].messages);
   assert.equal(trace.context.escalated, false);
   drained(stack.provider);
 });
@@ -411,4 +412,28 @@ test('hata sonlanan tur teslim edilmeyen sunumu saymaz; düzen turunun iş ölç
   assert.equal(trace.context.presentation, null);
   assert.equal(trace.context.rounds[0].purpose, 'compose');
   assert.deepEqual(aiTelemetrySnapshot().grounding.presentation, before);
+});
+
+test('görünür plan olmadan sınır dolduğunda aynı bütçeyle iddia onarımı yapılmaz', async (t) => {
+  const stack = stackFor(t);
+  const logs = captureConsole(t);
+  stack.provider.enqueue({ ...emptyRound, reasoning: 0, finishReason: 'length' }, nativePlan());
+  const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: QUESTION })).assistantMessage;
+  assert.equal(answer.finishReason, 'stop');
+  const [{ context }] = turnTraces(logs);
+  assert.deepEqual(context.rounds.map((round) => round.profile), ['chat.tools', 'chat.tools.reasoning']);
+  assert.deepEqual([context.escalation.reason, context.repairs, context.toolCalls], ['LENGTH', 0, 1]);
+  assert.equal(stack.db.aiMessageEvidence.length, 1);
+  drained(stack.provider);
+});
+
+test('iki profil de yalnız akıl yürütmeyle sınırı doldurursa kanıtsız başarı üretilmez', async (t) => {
+  const stack = stackFor(t);
+  const exhausted = { ...emptyRound, finishReason: 'length' };
+  stack.provider.enqueue(exhausted, exhausted);
+  const response = await sendTurn({ turnId: randomUUID(), message: QUESTION });
+  assert.notEqual(doneOf(response).assistantMessage.finishReason, 'stop');
+  assert.equal(stack.provider.calls.length, 2);
+  assert.equal(stack.db.aiMessageEvidence.length, 0);
+  drained(stack.provider);
 });

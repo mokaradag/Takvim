@@ -241,6 +241,30 @@ test('akışı yok sayan ağ geçidinin tek JSON yanıtındaki çağrılar aynı
   await rejectsWithReason(toolStream(tooMany.provider), 'STREAM_TOOL_CALLS_TOO_MANY');
 });
 
+test('JSON ve SSE karma yanıtta tamamlanmış çağrıyı korur, uzunluk sınırında kesileni vermez', async () => {
+  const call = { index: 0, id: 'a', type: 'function', function: { name: 'rota_task_search', arguments: '{}' } };
+  for (const finish_reason of ['tool_calls', 'length', 'max_tokens', ' MAX_OUTPUT_TOKENS ']) {
+    const complete = finish_reason === 'tool_calls';
+    const message = {
+      role: 'assistant',
+      content: [{ type: 'reasoning', text: 'gizli' }, { type: 'text', text: 'Yanıt' }],
+      tool_calls: [call]
+    };
+    const json = () => Response.json({ choices: [{ message, finish_reason }] });
+    const expected = complete ? 'tool_calls' : 'length';
+    const plain = await providerWith(json).provider.chatCompletion({ baseUrl: 'http://local', model: 'm', messages: TRANSCRIPT });
+    assert.equal(plain.finishReason, expected);
+    for (const response of [json, () => sseResponse([chunk(message), chunk({}, { finish_reason })])]) {
+      const events = await collect(await toolStream(providerWith(response).provider));
+      assert.doesNotMatch(JSON.stringify(events), /gizli/);
+      assert.equal(events.find((event) => event.type === 'text').text, 'Yanıt');
+      assert.equal(events.at(-1).finishReason, expected);
+      assert.deepEqual(events.at(-1).toolCalls, complete
+        ? [{ id: 'a', name: 'rota_task_search', arguments: '{}', oversize: false }] : []);
+    }
+  }
+});
+
 test('araç istenmeyen akışlı sohbet (Aşama 2) çağrı parçalarını yok sayar; done çağrı taşımaz', async () => {
   const body = new ReadableStream({
     start(controller) {

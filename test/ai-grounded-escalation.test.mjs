@@ -82,6 +82,7 @@ test("bildirilmiş sentez aynı kanıtla Derin düşünmede bir kez sonuçlanır
   assert.equal(response.status, 200);
   assert.deepEqual(stack.provider.calls.map((call) => call.model), [STANDARD, DEEP, DEEP], JSON.stringify(response.events));
   assert.equal(stack.provider.calls[1].toolChoice, 'none', 'kanıt varken Derin düşünme yalnızca yanıtı yazar');
+  assert.deepEqual(stack.provider.calls[1].tools.map((tool) => tool.name), ['rota_task_search'], 'seçim turunda yalnızca okunan aracın şeması kalır');
   // Devir temiz dökümle yapılır ama bu turun yetkili kanıtını (araç çağrısı ve sonucu) taşır.
   const handedOver = toolResultsOf(stack.provider.calls[1]);
   assert.deepEqual(handedOver.map((result) => [result.ok, result.evidenceId]), [[true, 'R1']]);
