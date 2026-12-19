@@ -159,7 +159,7 @@ tekil sorunların ≥ %90'ının yerel onarımla çözülmesi; hazır metne dü�
 denetim/yeniden sıralama için 2) deney başlamadan, eski 4I-C ile birlikte iptal edildi; fikstürden kaldırıldı
 (`esikler.onarim_4I_C`). 4I-B yazar eşikleri (A, B ve D süre) değişmedi.
 
-**Tek yazar kararı (19.12.2026)**
+### Tek yazar kararı (19.12.2026)
 
 Ürün sahibi, kurum içi `DeepSeek-V4.1-Flash-1214` modelinin üretimde hemen kullanılmasını onayladı.
 İkinci bir model veya taban modelle karşılaştırma gerekmez. Resmî kabul için aynı yazarın 48 senaryodaki

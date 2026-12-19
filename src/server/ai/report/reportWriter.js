@@ -114,9 +114,30 @@ async function assertStillAuthorized(revalidate, signal, timeoutMs = null) {
   }
 }
 
+function validateWriterEvidence(evidencePackage, sourcePackage) {
+  const contract = validateEvidencePackageContract(evidencePackage);
+  if (!contract.ok) {
+    // Sorunların yalnızca sayısı taşınır; sorun etiketleri kanıt kimliği içerebilir ama metin içermez.
+    throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_EVIDENCE_INVALID', { problemCount: contract.problems.length });
+  }
+  if (!sourcePackage) return sourcePackage;
+  try {
+    return validateReportSourcePackage(sourcePackage);
+  } catch (error) {
+    if (error?.name !== 'ReportSourceContractError') throw error;
+    throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_WRITER_SOURCES_INVALID');
+  }
+}
+
+function writerServerCards(style) {
+  const cards = style?.gorseller?.gosterge_kartlari;
+  if (cards == null) return undefined;
+  if (!Array.isArray(cards)) throw new ReportPlanError('STYLE_INVALID', 'gorseller.gosterge_kartlari');
+  return Object.freeze([...cards]);
+}
+
 /**
- * Yazar isteğini model çağrısından bağımsız olarak hazırlar: aynı fonksiyon üretim yazarında ve
- * nitelendirme/vekil betiklerinde kullanılır, böylece bütün adaylar bayt bayt aynı istemi alır.
+ * Üretim yazarı ve nitelendirme betikleri aynı girdilerle bayt düzeyinde aynı istemi hazırlar.
  *
  * @param {{ evidencePackage: object, style: object, quality?: string, kapaliBolumler?: string[], yapi?: object|null }} input - Girdiler.
  *   `yapi` 4I-E2 rapor yapısıdır; verilmezse istem E1 istemiyle bayt düzeyinde aynıdır.
@@ -124,19 +145,7 @@ async function assertStillAuthorized(revalidate, signal, timeoutMs = null) {
  */
 export function prepareReportWriterRequest({ evidencePackage, style, quality = 'otomatik', kapaliBolumler = [], editoryal = null, sourcePackage = null, yapi = null, bilesenler = null }) {
   if (quality !== 'otomatik') throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_WRITER_QUALITY_INVALID');
-  const contract = validateEvidencePackageContract(evidencePackage);
-  if (!contract.ok) {
-    // Sorunların yalnızca sayısı taşınır; sorun etiketleri kanıt kimliği içerebilir ama metin içermez.
-    throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_EVIDENCE_INVALID', { problemCount: contract.problems.length });
-  }
-  if (sourcePackage) {
-    try {
-      sourcePackage = validateReportSourcePackage(sourcePackage);
-    } catch (error) {
-      if (error?.name !== 'ReportSourceContractError') throw error;
-      throw writerFailure(AI_ERROR_CODES.AI_REQUEST_INVALID, 'REPORT_WRITER_SOURCES_INVALID');
-    }
-  }
+  sourcePackage = validateWriterEvidence(evidencePackage, sourcePackage);
   try {
     const writerStyle = requireWriterStyle(style);
     let plan = buildReportSectionPlan(evidencePackage, writerStyle, {
@@ -147,9 +156,7 @@ export function prepareReportWriterRequest({ evidencePackage, style, quality = '
     });
     // 4I-E3B/C: bileşen tercihi verildiyse plan bölüm başına izinli türleri taşır; verilmezse plan ve istem aynıdır.
     if (bilesenler) plan = bindReportPlan(Object.freeze({ ...plan, bilesenler: buildReportComponentPlan(plan, bilesenler) }), evidencePackage);
-    const cards = style?.gorseller?.gosterge_kartlari;
-    if (cards != null && !Array.isArray(cards)) throw new ReportPlanError('STYLE_INVALID', 'gorseller.gosterge_kartlari');
-    const serverCards = cards == null ? undefined : Object.freeze([...cards]);
+    const serverCards = writerServerCards(style);
     const messages = buildReportWriterMessages({ evidencePackage, plan, style: writerStyle, sourcePackage, serverCards });
     const maxOutputTokens = Math.min(MAX_REQUESTED_OUTPUT_TOKENS, plan.sozcuk_araligi[1] * TOKENS_PER_WORD + FIXED_OUTPUT_TOKENS + REASONING_HEADROOM_TOKENS
       + (bilesenler ? COMPONENT_OUTPUT_TOKENS : 0));

@@ -362,7 +362,7 @@ dağıtılmış kopyası mutlak bir yolda tutulur ve
 yetenek, bağlam boyutu ya da profil tercihi değiştiğinde uygulama iş kodu
 değişmez; JSON güncellenir ve Rota yeniden başlatılır.
 
-**18.12.2026 kurum içi model kataloğu**
+### 18.12.2026 kurum içi model kataloğu
 
 | Kullanım | Profiller | Model | Bağlam (belirteç) |
 | --- | --- | --- | ---: |
