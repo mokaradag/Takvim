@@ -353,8 +353,11 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     onClose: focused ? exitFocus : close, enabled: open && modal, priority: 310, blocksCommandPalette: true });
   useVisualViewportFit(panelRef, open && sheet);
 
-  const composerAvailable = actual && state.status === 'ready' && !state.refreshing && !state.active.loading && state.readiness?.available
-    && state.view !== 'history' && !state.active.failure;
+  // İlk açılışta yalnızca yerel taslağa izin ver. Kaynak ve gönderim hazırlık sonucunu bekler.
+  const drafting = actual && (state.status === 'idle' || state.status === 'loading') && !state.readiness
+    && state.view === 'chat' && !state.active.id && !state.active.turns.length && !state.active.failure;
+  const composerAvailable = drafting || (actual && state.status === 'ready' && !state.refreshing && !state.active.loading && state.readiness?.available
+    && state.view !== 'history' && !state.active.failure);
   const pendingFocusRef = useRef(false);
   useEffect(() => { pendingFocusRef.current = open; }, [open, focusRequest]);
   useEffect(() => {
@@ -400,8 +403,8 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const rotaData = rotaDataAvailability(readiness, state.mode);
   const historyView = ready && state.view === 'history';
   // Karşılama (boş konuşma) durumu: yalnız bu durumda yedigen kesiti ve ortam ışığı çizilir.
-  const welcoming = ready && !historyView && !active.loading && !active.failure && !active.turns.length;
-  const canCompose = ready && Boolean(readiness?.available) && !historyView && !active.failure;
+  const welcoming = drafting || (ready && !historyView && !active.loading && !active.failure && !active.turns.length);
+  const canCompose = drafting || (ready && Boolean(readiness?.available) && !historyView && !active.failure);
   const retryKey = available && !generating && !active.loading && !active.closed
     && !state.deleting[active.id] ? retryableTurnKey(active.turns) : null;
   const capacityFull = (active.messageCount || 0) > (readiness?.limits?.maxConversationMessages || controller.limits.maxConversationMessages) - 2;
@@ -479,6 +482,17 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   let body;
   if (!actual) {
     body = <div className="rota-assistant-scroll"><Notice notice={DEMO_NOTICE} onAction={runAction} /></div>;
+  } else if (drafting) {
+    body = (
+      <div className="rota-assistant-scroll">
+        <div className="rota-assistant-welcome">
+          <h3>{welcomeGreeting(firstName)}</h3>
+          <p className="rota-assistant-welcome-sub" role="status">
+            <Spinner size={14} /> Bilgin hazırlanırken sorunuzu yazabilirsiniz.
+          </p>
+        </div>
+      </div>
+    );
   } else if (state.status === 'idle' || state.status === 'loading') {
     body = <p className="rota-assistant-state"><Spinner size={14} /> Bilgin hazırlanıyor…</p>;
   } else if (state.status === 'error') {
@@ -657,7 +671,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
             focusInput();
           }}
           generating={generating}
-          submitDisabled={state.refreshing || Boolean(state.reconciling[active.key]) || Boolean(retryableTurnKey(active.turns))}
+          submitDisabled={drafting || state.refreshing || Boolean(state.reconciling[active.key]) || Boolean(retryableTurnKey(active.turns))}
           disabled={!canCompose || capacityFull || active.loading || Boolean(active.closed)
             || Boolean(state.deleting[active.id])}
           mode={state.mode}

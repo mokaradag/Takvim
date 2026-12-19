@@ -2517,6 +2517,31 @@ test('kanonik GUID ilk grupları SQL sıralamasında ikinci kez ters çevrilmez'
   }
 });
 
+test('ilk açılışta taslak hemen yazılır, hazırlık beklerken gönderilmez ve onayla kendiliğinden gönderilmez', async (t) => {
+  let release;
+  const api = fakeApi({ loadAssistantReadinessRequest: () => new Promise((resolve) => { release = resolve; }) });
+  const controller = createAssistantController({ api, createId });
+  const assistant = { controller, open: true, actual: true, focusRequest: 0, launcherRef: { current: null }, close() {} };
+  const panel = mountComponent(RotaAssistantPanel, { assistant });
+  t.after(() => { panel.unmount(); controller.dispose(); });
+  const composer = () => findElement(panel.output, (node) => node.type === AssistantComposer).props;
+  assert.equal(composer().submitDisabled, true);
+  const pending = controller.activate();
+  panel.render();
+  assert.equal(composer().disabled, false);
+  assert.equal(composer().submitDisabled, true);
+  assert.equal(composer().dataEnabled, false);
+  composer().onChange('Gelecek hafta');
+  panel.render();
+  assert.equal(composer().onSubmit(composer().value).reason, 'NOT_READY');
+  release({ ok: true, assistant: READINESS });
+  await pending;
+  panel.render();
+  assert.equal(composer().value, 'Gelecek hafta');
+  assert.equal(composer().submitDisabled, false);
+  assert.equal(api.turns.length, 0);
+});
+
 test('hazırlık yenilenirken yazma alanı monte ve etkin kalır', async () => {
   const { controller, api } = await readyController();
   const props = { assistant: { controller, open: true, actual: true, focusRequest: 0, launcherRef: { current: null }, close() {} } };

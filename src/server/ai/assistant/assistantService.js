@@ -342,7 +342,7 @@ export async function loadAssistantReadiness({ signal = null } = {}) {
     label: assistantModeLabel(mode),
     available: routeAvailable(registry, mode)
   }));
-  await checkAssistantConversationSchema({ signal });
+  const rotaData = await checkReadinessSchemas({ config, registry, signal });
   const available = modes.some((mode) => mode.available);
   return {
     available,
@@ -350,8 +350,24 @@ export async function loadAssistantReadiness({ signal = null } = {}) {
     credentialSource: status.effectiveSource,
     modes,
     limits: READINESS_LIMITS,
-    ...(config.toolsEnabled ? { rotaData: await rotaDataReadiness({ config, registry, signal }) } : {})
+    ...(config.toolsEnabled ? { rotaData } : {})
   };
+}
+
+async function checkReadinessSchemas({ config, registry, signal }) {
+  // Kimlik, rehber ve anahtar doğrulandı. Bağımsız şema sorguları aynı sınırlı
+  // SQL kapısına girer. İki sonuç da gelmeden hazırlık onayı verilmez.
+  const [conversation, data] = await Promise.allSettled([
+    checkAssistantConversationSchema({ signal }),
+    config.toolsEnabled ? rotaDataReadiness({ config, registry, signal }) : null
+  ]);
+  if (conversation.status === 'rejected') {
+    // Geç dönen kanıt sorgusu, eksik konuşma şemasını sağlıklı gösteremez.
+    if (conversation.reason?.details?.reason === 'CONVERSATION_SCHEMA_MISSING') noteConversationSchema(false);
+    throw conversation.reason;
+  }
+  if (data.status === 'rejected') throw data.reason;
+  return data.value;
 }
 
 /**

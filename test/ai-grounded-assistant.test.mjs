@@ -133,6 +133,34 @@ test('özellik kapalıyken Aşama 2 yolu aynen çalışır: araç kataloğu yok,
   assert.equal(loaded.body.messages.some((message) => Object.hasOwn(message, 'evidence')), false);
 });
 
+test('ilk açılışta konuşma ve kanıt denetimleri aynı kapıda birbirini beklemeden başlar', async (t) => {
+  const { db, provider } = groundedStack(t);
+  let release;
+  const barrier = {
+    entered: 0,
+    released: new Promise((resolve) => { release = resolve; }),
+    match: (sql) => sql.includes('TOP (@maxMessages)') || sql.includes('TOP (@maxEvidence)')
+  };
+  db.queryBarrier = barrier;
+  const pending = assistantReadiness();
+  try {
+    await until(() => barrier.entered === 2);
+  } finally {
+    release();
+    db.queryBarrier = null;
+  }
+  const ready = await pending;
+  assert.equal(ready.body.assistant.rotaData.available, true);
+  assert.equal(provider.calls.length, 0);
+});
+
+test('araçlar açıkken eksik konuşma şeması hazırlık onayını engeller', async (t) => {
+  const { provider } = groundedStack(t, { seed: { aiConversationSchemaMissing: true } });
+  const ready = await assistantReadiness();
+  assert.equal(ready.body.error.details.reason, 'CONVERSATION_SCHEMA_MISSING');
+  assert.equal(provider.calls.length, 0);
+});
+
 test('özellik açıkken hazırlık Rota verisi yolunu kip kip bildirir; araç profili olmayan kip genel sohbete düşer', async (t) => {
   groundedStack(t);
   const ready = await assistantReadiness();
