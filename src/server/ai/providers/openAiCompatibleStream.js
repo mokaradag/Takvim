@@ -116,19 +116,19 @@ function hasReasoningContent(part) {
 export function completionContent(message, errorReason = 'STREAM_EVENT_MALFORMED') {
   const hidden = [message?.reasoning_content, message?.reasoning];
   if (hidden.some((value) => value != null && typeof value !== 'string')) throw invalid(errorReason);
-  let reasoning = hidden.some(Boolean);
-  const content = message?.content;
-  if (content == null || typeof content === 'string') return { content: content ?? '', reasoning };
-  if (!Array.isArray(content)) throw invalid(errorReason);
+  const result = { content: message?.content ?? '', reasoning: hidden.some(Boolean) };
+  if (typeof result.content === 'string') return result;
+  if (!Array.isArray(result.content)) throw invalid(errorReason);
   const parts = [];
-  for (const part of content) {
+  for (const part of result.content) {
     if (!isPlainObject(part) || typeof part.type !== 'string') throw invalid(errorReason);
     if (part.type === 'text' || part.type === 'output_text') {
       if (typeof part.text !== 'string') throw invalid(errorReason);
       parts.push(part.text);
-    } else if (hasReasoningContent(part)) reasoning = true;
+    } else if (hasReasoningContent(part)) result.reasoning = true;
   }
-  return { content: parts.join(''), reasoning };
+  result.content = parts.join('');
+  return result;
 }
 
 /** Sağlayıcı akışının SSE çözücüsü; satır/olay kuralları ortak saf modüldedir. */
