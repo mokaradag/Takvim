@@ -294,13 +294,14 @@ function completionToolFragment(call, index, truncated) {
 
 /** Tek JSON yanıtında her dizi öğesi ayrı bir çağrıdır. Kesilen çağrının yalnızca başlangıcı bildirilir. */
 export function completionToolCalls(calls, limits, truncated) {
-  if (calls == null) return { started: 0, calls: [] };
+  const result = { started: 0, calls: [] };
+  if (calls == null) return result;
   if (!Array.isArray(calls) || calls.length > limits.maxToolCalls) throw invalid('STREAM_TOOL_CALLS_TOO_MANY');
   const state = { toolCalls: [] };
   const fragments = calls.map((call, index) => completionToolFragment(call, index, truncated));
-  const { started } = accumulateToolCalls(fragments, state, limits);
-  const executable = truncated ? [] : finalizeToolCalls(state.toolCalls);
-  return { started, calls: executable };
+  result.started = accumulateToolCalls(fragments, state, limits).started;
+  if (!truncated) result.calls = finalizeToolCalls(state.toolCalls);
+  return result;
 }
 
 /**
