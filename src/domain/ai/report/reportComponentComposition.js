@@ -437,6 +437,14 @@ export function reportLineChartLabelled(chart) {
   return chart?.cizim === 'cizgi' && (chart.seriler[0]?.noktalar.length ?? 0) * chart.seriler.length <= 24;
 }
 
+// Koordinatlar etiket merkezidir. Yalnızca görünür etiketler sonraki noktaların alanını kaplar.
+export function reserveLineLabel(visible, box) {
+  if (visible.some((other) => Math.abs(box.x - other.x) * 2 < box.width + other.width
+    && Math.abs(box.y - other.y) * 2 < box.height + other.height)) return false;
+  visible.push(box);
+  return true;
+}
+
 /**
  * Son kabul kapısı — grafik uygunluğu (model önerisi, dönüşüm ve ölçüden bileşen kurma ortaktır): az veri için büyük
  * grafik yerine kart ya da düzyazı kullanılır. Çizgi en az üç ardışık dönem (yalnızca zaman ekseni), pasta ve halka en az üç pozitif dilim, yığılmış türler en az

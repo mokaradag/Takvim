@@ -563,7 +563,7 @@ test('belge: açık kapak rengi tema özniteliklerine öncelik verir ve diğer b
   for (const attribute of ['w:themeColor', 'w:themeTint', 'w:themeShade']) assert.equal(attr(colour, attribute), null);
 });
 
-test('belge: ana ilişki parçası farklı harf büyüklüğüyle de güncellenir', () => {
+test('ana ilişki parçası farklı harf büyüklüğüyle okunur ve belgenin tam adıyla yazılır', () => {
   const original = 'word/_rels/document.xml.rels';
   const renamed = 'word/_rels/Document.xml.rels';
   const reportTemplate = patchedTemplate((entries) => {
@@ -571,8 +571,9 @@ test('belge: ana ilişki parçası farklı harf büyüklüğüyle de güncelleni
     entries.delete(original);
   });
   const { parts } = renderFigure('S07', { reportTemplate, logolar: { koyuZemin: syntheticLogo() } });
-  assert.equal(parts.has(original), false);
-  const rels = new Map(readRelations(parts, renamed).map((node) => [attr(node, 'Id'), attr(node, 'Target')]));
+  assert.equal(parts.has(renamed), false);
+  assert.equal(parts.has(original), true);
+  const rels = new Map(readRelations(parts, original).map((node) => [attr(node, 'Id'), attr(node, 'Target')]));
   const document = xmlOf(parts, 'word/document.xml');
   const chart = document.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/chart', 'chart')[0];
   const chartTarget = rels.get(attr(chart, 'r:id'));
@@ -1683,7 +1684,7 @@ test('belge: kod yerine geçen proje adı görünmez seçici yüzünden kapakta 
 });
 
 test('kart şablonunda isteğe bağlı özellikler, ad alanı, stil boşlukları ve kapalı kenarlıklar korunur', () => {
-  for (const [variant, width] of [['eksik', 1950], ['önek', 1966], ['ilk satır', 1966], ['ilk satır tablosu', 1966], ['stil', 1930], ['kalıtım', 1930], ['ad alanı', 1930], ['kenarlık', 1986]]) {
+  for (const [variant, width] of [['eksik', 1950], ['önek', 1966], ['ilk satır', 1966], ['ilk satır tablosu', 1966], ['hücre kalıtımı', 1966], ['kısmi kalıtım', 1846], ['stil', 1930], ['kalıtım', 1930], ['ad alanı', 1930], ['kenarlık', 1986]]) {
     const reportTemplate = patchedTemplate((entries) => {
       const name = 'word/document.xml';
       const xml = text(entries, name);
@@ -1706,7 +1707,16 @@ test('kart şablonunda isteğe bağlı özellikler, ad alanı, stil boşlukları
           .replace('<w:styles ', '<w:styles xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ')
           .replace('</w:styles>', '<w:style w:type="table" w:styleId="Kart">' + base + '</w:style></w:styles>')));
       }
-      if (['stil', 'kalıtım', 'ad alanı', 'ilk satır', 'ilk satır tablosu'].includes(variant)) table = table.replace('<w:tblPr>', '<w:tblPr><w:tblStyle w:val="' + (variant === 'stil' ? 'TableNormal' : 'Kart') + '"/>')
+      if (['hücre kalıtımı', 'kısmi kalıtım'].includes(variant)) {
+        table = table.replace('w:firstRow="0"', 'w:firstRow="1"');
+        const endSide = variant === 'kısmi kalıtım' ? '' : '<w:end w:w="80"/>';
+        entries.set('word/styles.xml', Buffer.from(text(entries, 'word/styles.xml').replace('</w:styles>',
+          '<w:style w:type="table" w:styleId="Kart"><w:basedOn w:val="Temel"/><w:tblStylePr w:type="firstRow">'
+          + '<w:tblPr><w:tblCellMar><w:left w:w="200"/><w:right w:w="200"/></w:tblCellMar></w:tblPr></w:tblStylePr></w:style>'
+          + '<w:style w:type="table" w:styleId="Temel"><w:tblStylePr w:type="firstRow"><w:tcPr><w:tcMar>'
+          + '<w:start w:w="100"/>' + endSide + '</w:tcMar></w:tcPr></w:tblStylePr></w:style></w:styles>')));
+      }
+      if (['stil', 'kalıtım', 'ad alanı', 'hücre kalıtımı', 'kısmi kalıtım', 'ilk satır', 'ilk satır tablosu'].includes(variant)) table = table.replace('<w:tblPr>', '<w:tblPr><w:tblStyle w:val="' + (variant === 'stil' ? 'TableNormal' : 'Kart') + '"/>')
         .replaceAll(/<w:tcMar>[\s\S]*?<\/w:tcMar>/gu, '');
       if (variant === 'kenarlık') table = table.replaceAll('<w:left w:val="single"', '<w:left w:val="nil"')
         .replaceAll('<w:right w:val="single"', '<w:right w:val="none"');
@@ -1822,5 +1832,67 @@ test('atlanan şekille aynı adı taşıyan yerleşik Word komutları alt bilgid
     assert.match(footer, /\bPAGE\b/u);
     assert.match(footer, /\bNUMPAGES\b/u);
     assert.doesNotMatch(footer, /Eski alan/u);
+  }
+});
+
+function referenceTemplate(change) {
+  return patchedTemplate((entries) => {
+    const name = 'word/document.xml';
+    const xml = text(entries, name);
+    const at = xml.indexOf('</w:p>', xml.indexOf('{{SEKIL_1_BASLIGI}}'));
+    entries.set(name, Buffer.from(xml.slice(0, at) + '<w:bookmarkStart w:id="750" w:name="Sekil"/><w:bookmarkEnd w:id="750"/>' + xml.slice(at)));
+    change(entries);
+  });
+}
+
+test('bağlantıdan yüz kısa metne aktarılan uyumluluk kuralı korunur, parça sınırını aşan genişleme reddedilir', () => {
+  const header = 'word/header2.xml';
+  const make = (uri) => referenceTemplate((entries) => {
+    entries.set(header, Buffer.from(text(entries, header).replace('</w:p>',
+      '<w:hyperlink w:anchor="Sekil" xmlns:m="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+      + ' xmlns:ext="' + uri + '" m:Ignorable="ext"><w:hyperlink w:anchor="Sekil">'
+      + '<w:r><w:t>Ş</w:t></w:r>'.repeat(100) + '</w:hyperlink></w:hyperlink></w:p>')));
+  });
+  const { parts } = render('S07', { reportTemplate: make('urn:ek&amp;ad') });
+  const runs = all(xmlOf(parts, header), 'w:r').filter((run) => run.textContent === 'Ş');
+  assert.equal(runs.length, 100);
+  for (const run of runs) assert.equal(run.lookupNamespaceURI(run.getAttribute('m:Ignorable')), 'urn:ek&ad');
+  assert.throws(() => render('S07', { reportTemplate: make('urn:' + 'ş'.repeat(45000)) }),
+    (error) => error.code === REPORT_DOCX_ERROR_CODES.TEMPLATE && error.reason === 'yer_isareti');
+});
+
+test('gövde, dipnot, sonnot ve yorumlarda yalnız atlanan yer işaretinin başvuruları kaldırılır', () => {
+  const stories = ['footnotes', 'endnotes', 'comments'];
+  const reportTemplate = referenceTemplate((entries) => {
+    const body = 'word/document.xml';
+    const xml = text(entries, body);
+    const at = xml.indexOf('</w:p>', xml.indexOf('{{G1_DEGER}}'));
+    entries.set(body, Buffer.from(xml.slice(0, at) + '<w:bookmarkStart w:id="751" w:name="Kalan"/><w:bookmarkEnd w:id="751"/>'
+      + '<w:fldSimple w:instr=" NOTEREF Sekil "><w:r><w:t>Eski not</w:t></w:r></w:fldSimple>' + xml.slice(at)));
+    for (const kind of stories) {
+      const rel = 'word/_rels/document.xml.rels';
+      const part = 'word/' + kind + '.xml';
+      const tag = kind.slice(0, -1);
+      entries.set(rel, Buffer.from(text(entries, rel).replace('</Relationships>',
+        '<Relationship Id="rId' + kind + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/' + kind
+        + '" Target="' + kind + '.xml"/></Relationships>')));
+      entries.set('[Content_Types].xml', Buffer.from(text(entries, '[Content_Types].xml').replace('</Types>',
+        '<Override PartName="/' + part + '" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.' + kind + '+xml"/></Types>')));
+      entries.set(part, Buffer.from('<w:' + kind + ' xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:' + tag + ' w:id="1"><w:p>'
+        + '<w:fldSimple w:instr=" PAGEREF Sekil "><w:r><w:t>Eski sayfa</w:t></w:r></w:fldSimple>'
+        + '<w:hyperlink w:anchor="Sekil"><w:r><w:rPr><w:b/></w:rPr><w:t>Bağlantı</w:t></w:r></w:hyperlink>'
+        + '<w:fldSimple w:instr=" NOTEREF Kalan "/><w:fldSimple w:instr=" NUMPAGES "/></w:p></w:' + tag + '></w:' + kind + '>'));
+    }
+  });
+  const omitted = render('S07', { reportTemplate }).parts;
+  const kept = renderFigure('S07', { reportTemplate }).parts;
+  assert.doesNotMatch(text(omitted, 'word/document.xml'), /NOTEREF Sekil|Eski not/u);
+  assert.match(text(kept, 'word/document.xml'), /NOTEREF Sekil/u);
+  for (const kind of stories) {
+    const name = 'word/' + kind + '.xml';
+    xmlOf(omitted, name);
+    assert.doesNotMatch(text(omitted, name), /Sekil|Eski sayfa/u);
+    assert.match(text(omitted, name), /<w:b\/>.*Bağlantı.*NOTEREF Kalan.*NUMPAGES/u);
+    assert.match(text(kept, name), /PAGEREF Sekil.*w:anchor="Sekil"/u);
   }
 });

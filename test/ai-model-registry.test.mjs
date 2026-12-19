@@ -16,6 +16,7 @@ import { createAiStack, runProbe } from './helpers/aiStack.mjs';
 const {
   AI_NO_PREPROCESSING,
   AI_PROFILES,
+  AI_REPORT_PROFILES,
   AI_PROFILE_RESOLUTION_FAILURES,
   aiProfileRequirements,
   describeModelRegistry,
@@ -125,7 +126,6 @@ for (const [source, document] of [['varsayılan', DEFAULT_AI_MODEL_REGISTRY], ['
       'chat.reasoning': 'Qwen4-35B-A3B',
       'chat.tools.reasoning': 'Qwen4-35B-A3B',
       'report.writer': 'DeepSeek-V4.1-Flash-1214',
-      'report.writer.quality': 'DeepSeek-V4.1-Flash-1214',
       vision: 'Qwen3-VL-8B-Instruct',
       embedding: 'intfloat/multilingual-e5-large',
       rerank: 'Qwen3-Reranker-8B',
@@ -554,4 +554,21 @@ test('kayıt dosyasında aynı nesnede yinelenen alan adı sessizce son değere 
   await assert.rejects(loadAiModelRegistry({ path: file }), (error) => error.code === 'AI_CONFIGURATION_ERROR'
     && error.details.reason === 'MODEL_REGISTRY_INVALID');
   assert.match(aiModelRegistryState().issues[0], /yinelenen alan adı: "maxConcurrency"/);
+});
+
+test('harici kayıtta eski profil kalsa bile tek rapor yazarı kaldırıldığında yedek kullanılmaz', async (t) => {
+  resetAiModelRegistryForTests();
+  t.after(resetAiModelRegistryForTests);
+  assert.deepEqual(Object.values(AI_REPORT_PROFILES), ['report.writer']);
+  const copy = structuredClone(operationalRegistry);
+  copy.profiles['report.writer.quality'] = copy.profiles['report.writer'];
+  for (const profile of Object.values(AI_REPORT_PROFILES)) delete copy.profiles[profile];
+  const file = await tempRegistryFile(t, copy);
+  const loaded = await loadAiModelRegistry({ path: file });
+  assert.equal(loaded.profiles.has('report.writer.quality'), false);
+  assert.equal(resolveModelProfile(loaded, 'report.writer.quality').ok, false);
+  for (const profile of Object.values(AI_REPORT_PROFILES)) {
+    assert.equal(resolveModelProfile(loaded, profile).reason, AI_PROFILE_RESOLUTION_FAILURES.PROFILE_NOT_CONFIGURED);
+  }
+  assert.equal(resolveModelProfile(loaded, AI_PROFILES.CHAT_FAST).ok, true);
 });

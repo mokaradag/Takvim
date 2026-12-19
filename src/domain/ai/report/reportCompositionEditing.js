@@ -424,68 +424,101 @@ export function reportMeasureCatalog(evidencePackage) {
   });
 }
 
-// Boşaltma ile çıkarılan yerleşimleri yalnız tutulan sürümler boyunca izle. Metin yazmak
-// kaydı tüketmez, aynı kaynağın aynı çizimle geri gelmesi ya da taşınması tüketir.
-export function clearedLayoutEntries(cleared, before, after, version, components = []) {
-  const key = (item) => layoutDerivationKey(item) + '/' + (item.cizim ?? (item.kaynak.tur === 'olcu' ? 'yatay_cubuk' : ''));
-  const all = (doc) => doc?.bolumler.flatMap((section) => section.bilesenler
-    ?? effectiveLayout(section, components.filter((item) => parseRichTextLayoutId(item.kimlik)?.bolum === section.kimlik))) ?? [];
-  const pending = [...cleared];
-  const removed = all(before);
-  const clearedSections = new Set((after?.bolumler ?? []).filter((part) => !part.bloklar?.length).map((part) => part.kimlik));
-  const wasCleared = (item) => clearedSections.has(parseRichTextLayoutId(item.kimlik)?.bolum);
-  const take = (records, match) => {
-    const i = records.findIndex(match);
-    if (i < 0) return false;
-    records.splice(i, 1);
-    return true;
+// Aynı kaynağın aynı çizimi için hem kayıt denetimi hem de geçmiş aynı tahsisi kullanır.
+// Her kayıt tek bir yerleşimi karşılar. Başlık ve boyut yalnızca eşit adayları ayırır.
+function allocateLayout(saved, added, prior, document, version) {
+  const section = (item) => parseRichTextLayoutId(item.kimlik)?.bolum;
+  const open = new Set(document?.bolumler.filter((part) => part.bloklar?.length).map((part) => part.kimlik));
+  const closed = new Set(document?.bolumler.filter((part) => !part.bloklar?.length).map((part) => part.kimlik));
+  const cleared = (item) => closed.has(section(item));
+  const same = (a, b) => a.baslik === b.baslik && a.boyut === b.boyut;
+  const identities = (record) => [record.item, ...(record.alternatives ?? [])];
+  const order = (a, b) => a.kimlik < b.kimlik ? -1 : a.kimlik > b.kimlik ? 1 : 0;
+  const live = saved.slice().sort((a, b) => Number(cleared(a)) - Number(cleared(b)) || order(a, b));
+  const pending = prior.slice().sort((a, b) => order(a.item, b.item));
+  const take = (list, match) => {
+    const index = list.findIndex(match);
+    return index < 0 ? null : list.splice(index, 1)[0];
   };
-  // Önce yerinde kalanları ve kendi kimliğiyle geri alınanları ayır. Net sayı aynı olsa da iki işlem birbirini silmez.
-  const moves = all(after).filter((item) => {
-    const exact = (old) => old.kimlik === item.kimlik && key(old) === key(item);
-    return !take(removed, exact) && !take(pending, (record) => exact(record.item))
-      && !take(pending, (record) => record.alternatives?.some(exact));
-  });
-  const transferred = [];
-  const samePresentation = (a, b) => a.baslik === b.baslik && a.boyut === b.boyut;
-  // Başlığı veya boyutu değişen bir taşıma, sunumu hâlâ eşleşen diğerinin kaynağını tüketmesin.
-  const unmatched = moves.filter((item) => {
-    const same = (old) => key(old) === key(item);
-    const matches = (old) => same(old) && samePresentation(old, item);
-    const from = removed.find(matches);
-    if (from) {
-      removed.splice(removed.indexOf(from), 1);
-      if (wasCleared(from)) transferred.push({ from, exact: true });
-      return false;
+  const fresh = added.slice().sort(order).filter((item) => !take(live, (old) => old.kimlik === item.kimlik))
+    .filter((item) => !take(pending, (record) => record.item.kimlik === item.kimlik));
+  // Aynı kaynağın kalan yerleşimleri için önce alternatif kimliği, sonra canlı taşımayı dene.
+  // Yeni kimlik ancak yeniden açılan farklı bir bölümün boşaltma kaydını kullanabilir.
+  const stillOpen = live.filter((old) => !cleared(old));
+  const options = fresh.map((item) => {
+    const alternate = pending.filter((record) => record.alternatives?.some((old) => old.kimlik === item.kimlik));
+    const moved = pending.filter((record) => open.has(section(record.item)) && section(record.item) !== section(item));
+    const matches = (old) => same(old, item);
+    const preferred = live.filter(matches);
+    const choices = new Set([...alternate, ...stillOpen.filter(matches), ...stillOpen, ...preferred, ...live, ...moved.filter((record) => identities(record).some(matches)), ...moved]);
+    return { item, choices: [...choices], priority: alternate.length ? 0 : preferred.length ? 1 : 2 };
+  }).sort((a, b) => a.priority - b.priority || a.choices.length - b.choices.length);
+  const used = new Map();
+  // Tek uygun kaynak doluysa önceki taşıma başka bir boş kaynağa sığabilir.
+  // Arama aynı çizimle sınırlıdır ve her kaynağı en çok bir kez ziyaret eder.
+  const assign = (placement, seen) => {
+    const free = placement.choices.find((source) => !used.has(source));
+    if (free) {
+      used.set(free, placement);
+      return true;
     }
-    // Önceki kaydın alternatif sunumu da aynı tek kullanımlık hakka bağlıdır.
-    const prior = pending.find((record) => [record.item, ...(record.alternatives ?? [])]
-      .some((old) => matches(old) && (!wasCleared(old) || removed.some(same))));
-    if (!prior) return true;
-    pending.splice(pending.indexOf(prior), 1);
-    // Canlı grafik taşınırken eski başlık ve boyutu almış da olabilir.
-    if (removed.some(same)) transferred.push({ from: prior.item, alternatives: prior.alternatives });
+    for (const source of placement.choices) {
+      if (seen.has(source)) continue;
+      seen.add(source);
+      if (assign(used.get(source), seen)) {
+        used.set(source, placement);
+        return true;
+      }
+    }
     return false;
+  };
+  const unmatched = options.filter((placement) => !assign(placement, new Set()));
+  const transferred = live.filter((from) => used.has(from) && cleared(from)).map((from) => {
+    const { item } = used.get(from);
+    return { from, item, exact: same(from, item) };
   });
-  for (const item of unmatched) {
-    const same = (old) => key(old) === key(item);
-    const from = removed.find(same);
-    if (from) {
-      removed.splice(removed.indexOf(from), 1);
-      if (wasCleared(from)) transferred.push({ from, exact: false });
-    } else take(pending, (record) => same(record.item) && !wasCleared(record.item));
+  const unused = pending.filter((record) => !used.has(record));
+  const present = new Set(added.map((item) => item.kimlik));
+  const recordFor = (item, possible, at) => {
+    const unique = new Map(possible.filter((old) => old.kimlik !== item.kimlik && !present.has(old.kimlik)).map((old) => [old.kimlik, old]));
+    return { item, version: at, ...(unique.size ? { alternatives: [...unique.values()] } : {}) };
+  };
+  // Yalnız boşaltılan kaynaktan taşıma eski sunumu aldıysa iki olası kimlik tek hakkı paylaşır.
+  const ambiguous = [];
+  for (const { from, item, exact } of transferred) {
+    if (exact) continue;
+    const priorMatch = take(unused, (record) => identities(record).some((old) => same(old, item)));
+    if (priorMatch) ambiguous.push(recordFor(from, identities(priorMatch), version));
   }
-  for (const item of removed) {
-    if (!wasCleared(item)) continue;
-    // Özdeş sunumlarda veya taşıma sırasında sunum değiştiğinde kaynak kimliği kesin değildir.
-    // Olası özgün kimlikler aynı tek kullanımlık kaydı paylaşır, ek geri alma hakkı oluşturmaz.
-    const alternatives = transferred.filter(({ from, exact }) => key(from) === key(item) && (!exact || samePresentation(from, item)))
-      .flatMap(({ from, alternatives = [] }) => [from, ...alternatives]);
-    const unique = new Map(alternatives.map((old) => [old.kimlik, old]));
-    unique.delete(item.kimlik);
-    pending.push({ item, version, ...(unique.size ? { alternatives: [...unique.values()] } : {}) });
+  const records = unused.map((record) => recordFor(record.item, record.alternatives ?? [], record.version)).concat(ambiguous);
+  for (const item of live.filter((old) => !used.has(old) && cleared(old))) {
+    const possible = transferred.filter(({ from, exact }) => !exact || same(from, item)).map(({ from }) => from);
+    records.push(recordFor(item, possible, version));
   }
-  return pending;
+  return { records, complete: unmatched.length === 0 };
+}
+
+function layoutDrawing(item, original) {
+  const type = parseRichTextLayoutId(item.kimlik)?.tur;
+  return type === 'grafik' ? item.cizim ?? original?.veri.cizim ?? 'yatay_cubuk' : type;
+}
+
+export function clearedLayoutEntries(cleared, before, after, version, components = []) {
+  const originals = new Map(components.map((item) => [item.kimlik, item]));
+  const groups = new Map();
+  const group = (item) => {
+    const key = layoutDerivationKey(item) + '/' + layoutDrawing(item, originals.get(item.kaynak.bilesen));
+    if (!groups.has(key)) groups.set(key, { saved: [], added: [], prior: [] });
+    return groups.get(key);
+  };
+  for (const record of cleared) group(record.item).prior.push(record);
+  for (const [doc, field] of [[before, 'saved'], [after, 'added']]) {
+    for (const section of doc?.bolumler ?? []) {
+      const entries = section.bilesenler ?? effectiveLayout(section, components.filter((item) => parseRichTextLayoutId(item.kimlik)?.bolum === section.kimlik));
+      for (const item of entries) group(item)[field].push(item);
+    }
+  }
+  return [...groups.values()].flatMap(({ saved, added, prior }) => allocateLayout(saved, added, prior, after, version).records);
 }
 
 // Taşıma aynı kaynağı tüketir. Yeni belgede kalan bir grafiğin muafiyeti kopyalanamaz.
@@ -497,37 +530,17 @@ function savedPresentation(entry, draftComponents, savedDocument, document, clea
     ?? (section.kimlik === source?.bolum && original && section.bloklar?.length ? defaultLayoutEntries([original], 0) : [])) ?? [];
   const before = entries(savedDocument);
   const same = (item) => layoutDerivationKey(item) === key;
-  const type = parseRichTextLayoutId(entry.kimlik).tur;
-  const drawing = (item) => type === 'grafik' ? item.cizim ?? original?.veri.cizim ?? 'yatay_cubuk' : type;
+  const drawing = (item) => layoutDrawing(item, original);
   const existing = before.find((item) => item.kimlik === entry.kimlik && same(item));
   if (existing) return drawing(existing);
   const after = entries(document);
   const matching = (item) => same(item) && drawing(item) === drawing(entry);
   const added = after.filter(matching);
   const saved = before.filter(matching);
-  // Aynı kaynaktan kaç yerleşim taşınmışsa en çok o kadarı korunur. Dönüşte bölüm aynı olabilir.
-  if (added.some((item) => item.kimlik === entry.kimlik) && added.length <= saved.length) return drawing(entry);
   if (added.length <= 1 && !saved.length && original?.kimlik === entry.kimlik) return original.veri.cizim;
   if (!added.some((item) => item.kimlik === entry.kimlik)) return null;
   const prior = clearedEntries?.filter(({ item }) => matching(item)) ?? [];
-  if (added.length > saved.length + prior.length) return null;
-  const section = parseRichTextLayoutId(entry.kimlik).bolum;
-  // Aynı bölümde özgün kimlik gerekir. Bölümler arası taşımada yeni kimlik verilir.
-  if (prior.some(({ item, alternatives }) => item.kimlik === entry.kimlik || alternatives?.some((old) => old.kimlik === entry.kimlik))) return drawing(entry);
-  const present = new Set(added.map((item) => item.kimlik));
-  // Geri alınan alternatif, tek kullanımlık kaydını tüketir ve yeni bir taşıma değildir.
-  const known = new Set(saved.map((item) => item.kimlik));
-  const unused = prior.filter(({ item, alternatives = [] }) => {
-    const restored = [item, ...alternatives].find((old) => present.has(old.kimlik) && !known.has(old.kimlik));
-    if (restored) known.add(restored.kimlik);
-    return !restored;
-  });
-  const fresh = added.filter((item) => !known.has(item.kimlik));
-  const moved = saved.filter((item) => !present.has(item.kimlik)).length;
-  const available = unused.filter(({ item }) => document.bolumler.some((part) => part.kimlik === parseRichTextLayoutId(item.kimlik).bolum && part.bloklar?.length));
-  if (fresh.length > moved + available.length) return null;
-  const here = (item) => parseRichTextLayoutId(item.kimlik).bolum === section;
-  return fresh.filter(here).length <= moved + available.filter(({ item }) => !here(item)).length ? drawing(entry) : null;
+  return allocateLayout(saved, added, prior, document).complete ? drawing(entry) : null;
 }
 
 // ------------------------------------------------------------------ Düzenden bileşene

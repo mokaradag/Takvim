@@ -76,7 +76,7 @@ import {
   removeStudioDraft,
   STUDIO_DRAFT_LIMITS
 } from './reportStudioStore.js';
-import { assessReportWriterModelIdentity, notifyReportProgress, REPORT_WRITER_QUALITY, REPORT_WRITER_SAMPLING, throwIfAbnormalFinishReason, writeExecutiveReportDraft } from './reportWriter.js';
+import { assessReportWriterModelIdentity, notifyReportProgress, REPORT_WRITER_SAMPLING, throwIfAbnormalFinishReason, writeExecutiveReportDraft } from './reportWriter.js';
 
 /**
  * Bilgin Aşama 4I-D — Yönetici Rapor Stüdyosu sunucu düzenlemesi.
@@ -102,9 +102,6 @@ const MAX_ROSTER_OPTIONS = REPORT_SCOPE_ROSTER_MAX_ROWS;
 const REFINEMENT_REASONING_HEADROOM_TOKENS = 8192;
 const REFINEMENT_MAX_OUTPUT_TOKENS = 24576;
 const OPTIONS_TIMEOUT_MS = 20000;
-
-const PROFILE_BY_CHOICE = Object.freeze({ otomatik: AI_REPORT_PROFILES.WRITER, yuksek_kalite: AI_REPORT_PROFILES.WRITER_QUALITY });
-const QUALITY_BY_CHOICE = Object.freeze({ otomatik: REPORT_WRITER_QUALITY.AUTOMATIC, yuksek_kalite: REPORT_WRITER_QUALITY.HIGH });
 
 const STUDIO_ERROR_STATUS = Object.freeze({
   STUDIO_DISABLED: 503,
@@ -216,7 +213,7 @@ function requireStudio(deps) {
 }
 
 /**
- * Yalnızca rapor profiline eşlenmiş (dolayısıyla nitelendirme sürecinden geçmiş) model seçenekleri. Eşlenmemiş
+ * Profil çözümlemesi bağlantıyı veya kurumsal nitelendirmeyi doğrulamaz. Eşlenmemiş
  * profil hiçbir zaman başka bir modele sessizce çevrilmez; teknik model ayarı gösterilmez.
  */
 async function modelChoices(config, deps) {
@@ -226,10 +223,8 @@ async function modelChoices(config, deps) {
   } catch {
     return [];
   }
-  return Object.entries(PROFILE_BY_CHOICE).flatMap(([choice, profile]) => {
-    const resolved = resolveModelProfile(registry, profile);
-    return resolved.ok ? [{ kimlik: choice, etiket: STUDIO_LABELS.model[choice], profil: profile }] : [];
-  });
+  const profil = AI_REPORT_PROFILES.WRITER;
+  return resolveModelProfile(registry, profil).ok ? [{ kimlik: 'otomatik', etiket: STUDIO_LABELS.model.otomatik, profil }] : [];
 }
 
 // ------------------------------------------------------------------ seçenekler
@@ -1220,7 +1215,7 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   }
   const choices = await modelChoices(config, deps);
   if (!choices.some((choice) => choice.kimlik === studio.yazim.model)) {
-    throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Bu kurulumda yönetici raporu yazmak için nitelendirilmiş bir model tanımlı değil.', { model: studio.yazim.model });
+    throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Rapor yazarı kullanılamıyor.', { model: studio.yazim.model });
   }
   const assets = structureAssets ?? await requireStudioAssets(deps);
   if (studio.yapi) requireStructuredStudioTemplate(assets, {
@@ -1296,7 +1291,6 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
       gateway: deps.gateway(),
       revalidate: revalidateForWriter,
       revalidationTimeoutMs: REPORT_EVIDENCE_TIMEOUT_MS,
-      quality: QUALITY_BY_CHOICE[studio.yazim.model],
       kapaliBolumler: [...studio.yazim.kapali_bolumler],
       editoryal: studio.yazim.editoryal,
       ...(sources ? { sourcePackage: sources.paket } : {}),
@@ -1666,9 +1660,9 @@ export async function refineStudioDraft({ draftId, body, signal = null, deps: ov
   const choices = await modelChoices(config, deps);
   lookup(draftId, sicil, deps);
   requireVersion(entry, body);
-  const profile = PROFILE_BY_CHOICE[entry.yazim.model];
-  if (!choices.some((choice) => choice.profil === profile)) {
-    throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Bu kurulumda nitelendirilmiş rapor modeli tanımlı değil.');
+  const profile = AI_REPORT_PROFILES.WRITER;
+  if (!choices.some((choice) => choice.kimlik === entry.yazim.model && choice.profil === profile)) {
+    throw new StudioError('STUDIO_MODEL_UNAVAILABLE', 'Rapor yazarı kullanılamıyor.');
   }
   const refinement = acquireStudioRefinement(entry.id);
   if (!refinement) throw new StudioError('STUDIO_REFINEMENT_BUSY', 'Bu taslak için süren bir düzeltme isteği var.');

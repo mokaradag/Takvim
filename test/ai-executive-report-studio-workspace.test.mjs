@@ -2795,14 +2795,38 @@ test('kayıtlı çizgide çakışan etiketlerden biri gizlenir, liste ve erişil
   } };
   const view = mountDom(ReportComponent, { component, captions: new Map([[component.kimlik, { numara: 1 }]]) });
   try {
-    const labels = () => [...view.host.querySelectorAll('.ers-line-label')].map((item) => item.textContent);
+    const labels = () => [...view.host.querySelectorAll('.ers-line-label')].filter((item) => item.style.visibility !== 'hidden').map((item) => item.textContent);
     act(() => resize(167));
     assert.deepEqual(labels(), ['100', '70', '60']);
     act(() => resize(127));
     assert.deepEqual(labels(), ['100', '70']);
+    const nodes = [...view.host.querySelectorAll('.ers-line-label')];
+    for (const [index, node] of nodes.entries()) node.getBoundingClientRect = () => ({ left: index % 2 * 45, top: 5, width: 68, height: 13.2 });
+    act(() => resize(167));
+    assert.deepEqual(labels(), ['100']);
+    assert.equal(view.host.querySelectorAll('.ers-line-point').length, 4);
     for (const value of ['100', '99', '70', '60']) {
       assert.ok(view.host.querySelector('.ers-line-values').textContent.includes(value));
       assert.ok(view.host.querySelector('[role="img"]').getAttribute('aria-label').includes(value));
     }
+  } finally { view.unmount(); }
+});
+
+test('boyut gözlemcisi olmayan tarayıcıda çizgi grafiği ve eksik değer listesi açılır', async (t) => {
+  const observer = globalThis.ResizeObserver;
+  t.after(() => { globalThis.ResizeObserver = observer; });
+  globalThis.ResizeObserver = undefined;
+  const { ReportComponent } = await import('../src/features/ai/reports/executive/StudioComponents.jsx');
+  const series = (ad, deger) => ({ ad, noktalar: [
+    { etiket: 'Ekim', olcu: { tur: 'deger', birim: 'adet', deger, donem: { baslangic: '2026-10-01', bitis: '2026-10-31' }, kanitlar: ['E1'] } }, { etiket: 'Kasım', olcu: { tur: 'bos' } }
+  ] });
+  const component = { kimlik: 'riskler:grafik.1', tur: 'grafik', kaynaklar: ['E1'], veri: {
+    cizim: 'cizgi', baslik: 'Görevler', birim: 'adet', seriler: [series('A', 100), series('B', 88)]
+  } };
+  const view = mountDom(ReportComponent, { component, captions: new Map([[component.kimlik, { numara: 1 }]]) });
+  try {
+    assert.equal(view.host.querySelectorAll('.ers-line-point').length, 2);
+    assert.match(view.host.querySelector('.ers-line-values').textContent, /Veri yok/u);
+    for (const node of view.host.querySelectorAll('.ers-line-label')) assert.notEqual(node.style.visibility, 'hidden');
   } finally { view.unmount(); }
 });

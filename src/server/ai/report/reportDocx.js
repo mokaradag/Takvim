@@ -5,7 +5,7 @@ import { SaxesParser } from 'saxes';
 import {
   composeReportDraft, reportSourceLabel, REPORT_DATA_COMPONENTS, reportVisualFacts, openTaskRemainder, formatReportMeasure, REPORT_COMPOSITION_SCHEMA_V3, REPORT_HIGHLIGHT_LABELS,
   reportChartDescription, reportComponentSourceNote, reportMeasureNote, reportPartialMeasureRefs, REPORT_CARD_VARIANT_LABELS, REPORT_CHART_SHAPES, reportCardVariant,
-  sameScope, displayPercent, formatReportShare, reportChartEvidenceLabels, reportChartLayout, reportChartPartTones, reportLineChartLabelled, reportChartShares, reportChangeSuffix, reportMeasureChangeText, reportShareParts
+  sameScope, displayPercent, formatReportShare, reportChartEvidenceLabels, reportChartLayout, reportChartPartTones, reportLineChartLabelled, reserveLineLabel, reportChartShares, reportChangeSuffix, reportMeasureChangeText, reportShareParts
 } from '../../../domain/ai/report/reportComponentComposition.js';
 import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
 import {
@@ -30,7 +30,7 @@ import {
   ORGANIZATION_PATH_SEPARATOR, UNASSIGNED_DIRECTORATE, UNASSIGNED_DIRECTORATE_LABEL
 } from '../../../domain/organization/organizationHierarchy.js';
 import { foldText } from '../tools/rota/taskFacts.js';
-import { OoxmlPackageError, readOoxmlPackage, writeOoxmlPackage } from './ooxmlPackage.js';
+import { OOXML_PACKAGE_LIMITS, OoxmlPackageError, readOoxmlPackage, writeOoxmlPackage } from './ooxmlPackage.js';
 
 /**
  * Bilgin Aşama 4I-C — kurumsal yönetici raporu DOCX üreticisi (belirlenimci, ağsız, model çağrısız).
@@ -1316,7 +1316,11 @@ function cardFormat(documentNamespaces, styles) {
   const margins = (id, firstRow) => {
     let style = id ? byId.get(id) : tables.find(({ attributes }) => ['1', 'true', 'on'].includes(attributes['w:default']));
     const seen = new Set();
-    const sides = [];
+    const cells = [], rowCells = [], rowDefaults = [], defaults = [];
+    const collect = (list, xml, children, name, margin) => {
+      const property = children.find((child) => child.name === name);
+      if (property) list.push(cardSides(elementXml(xml, property), margin, property.ns));
+    };
     while (style && !seen.has(style)) {
       seen.add(style);
       const xml = elementXml(styles, style);
@@ -1325,17 +1329,15 @@ function cardFormat(documentNamespaces, styles) {
       if (row) {
         const fragment = elementXml(xml, row);
         const conditional = wordChildren(fragment, null, row.ns);
-        for (const [name, margin] of [['w:tcPr', 'w:tcMar'], ['w:tblPr', 'w:tblCellMar']]) {
-          const property = conditional.find((child) => child.name === name);
-          if (property) sides.push(cardSides(elementXml(fragment, property), margin, property.ns));
-        }
+        collect(rowCells, fragment, conditional, 'w:tcPr', 'w:tcMar');
+        collect(rowDefaults, fragment, conditional, 'w:tblPr', 'w:tblCellMar');
       }
-      const props = children.find(({ name }) => name === 'w:tblPr');
-      if (props) sides.push(cardSides(elementXml(xml, props), 'w:tblCellMar', props.ns));
+      collect(cells, xml, children, 'w:tcPr', 'w:tcMar');
+      collect(defaults, xml, children, 'w:tblPr', 'w:tblCellMar');
       const parent = children.find(({ name }) => name === 'w:basedOn')?.attributes['w:val'];
       style = parent && byId.get(parent);
     }
-    return sides;
+    return { cells: [...rowCells, ...cells], tables: [...rowDefaults, ...defaults] };
   };
   return { ns, margins };
 }
@@ -2054,7 +2056,7 @@ function templateBookmarkPositions(xml, namespaces, links, targets) {
   const parts = [];
   const fields = links && wordFieldScan(parser, (instruction, tag, result) => {
     const internal = /^\s*HYPERLINK\s+\\l\s+/iu.test(instruction);
-    const explicit = /^\s*(?:(?:PAGE)?REF|HYPERLINK\s+\\l)\s+(?:"([^"]+)"|([^\s"]+))(?=\s|$)/iu.exec(instruction);
+    const explicit = /^\s*(?:(?:PAGE|NOTE)?REF|HYPERLINK\s+\\l)\s+(?:"([^"]+)"|([^\s"]+))(?=\s|$)/iu.exec(instruction);
     const target = explicit ?? /^\s*(?:"([^"]+)"|([^\s"]+))\s*(?:\\.*)?$/iu.exec(instruction);
     if (!target || (!explicit && WORD_FIELD_COMMANDS.has((target[1] ?? target[2]).toUpperCase()))) return;
     tag.name = (target[1] ?? target[2]).toLowerCase();
@@ -2062,7 +2064,8 @@ function templateBookmarkPositions(xml, namespaces, links, targets) {
     if (tag.local === 'fldChar') links.push({ name: tag.name, start: tag.start, end: parser.position, field: true,
       result: internal ? result : undefined, closing: xml.lastIndexOf('<', parser.position - 1) });
   });
-  let budget = xml.length;
+  // Atılacak etiketlerin alanını peşinen harcamadan, kaçışlanmış ek yükü UTF-8 baytlarıyla sınırla.
+  let budget = links ? OOXML_PACKAGE_LIMITS.maxEntryBytes - Buffer.byteLength(xml) : 0;
   parser.on('opentag', ({ uri, local, attributes, ns, name, prefix, isSelfClosing }) => {
     if (links) {
       const parent = stack.at(-1);
@@ -2116,7 +2119,7 @@ function templateBookmarkPositions(xml, namespaces, links, targets) {
           const declarations = namespaceDeclarations(needed) + (rules ? namespaceDeclarations([
             ...rules.extra, ...rules.merged.map((attr) => [attr.name, attr.value])
           ]) : '');
-          budget -= Math.max(0, declarations.length - (end - at));
+          budget -= Math.max(0, Buffer.byteLength(declarations) - Buffer.byteLength(xml.slice(at, end)));
           if (budget < 0) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'yer_isareti');
           links.push({ name: parent.owner, start: at, end, replacement: declarations });
         }
@@ -2507,7 +2510,7 @@ function insertShareBar(cell, width, share, style, tblPr, format, ns, first) {
   let inner = width;
   for (const names of [['w:start', 'w:left'], ['w:end', 'w:right']]) {
     const side = (items) => names.map((key) => items.find(({ name }) => name === key)?.attributes).find(Boolean);
-    const margin = [side(margins), side(defaults), ...inherited.map(side)].find((item) => item && ['dxa', 'nil'].includes(item['w:type'] ?? 'dxa'));
+    const margin = [side(margins), ...inherited.cells.map(side), side(defaults), ...inherited.tables.map(side)].find((item) => item && ['dxa', 'nil'].includes(item['w:type'] ?? 'dxa'));
     const border = side(borders);
     inner -= Number(margin?.['w:type'] === 'nil' ? 0 : margin?.['w:w'] ?? 0) + (!border?.['w:val'] || ['nil', 'none'].includes(border['w:val']) ? 0 : Math.ceil((border?.['w:sz'] ?? 0) * 2.5));
   }
@@ -2610,6 +2613,15 @@ function componentChartXml(chart, style, tones = null) {
     + `<c:spPr>${background ? '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>' : '<a:noFill/>'}<a:ln><a:noFill/></a:ln></c:spPr>${text(850, colour, true)}`
     + (position ? `<c:dLblPos val="${position}"/>` : '')
     + '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>';
+  // Word yerleşimi yazı tipine göre değişir. Çizim kutusunu puntoya çevirip 8,5 puntoluk değerleri karşılaştır.
+  const visible = [];
+  const extent = lineLabels && componentChartExtent(chart);
+  const max = lineLabels && Math.max(1, ...chart.seriler.flatMap((row) => row.noktalar.map(({ olcu }) => olcu.deger ?? 0)));
+  const hiddenLineLabels = (row) => row.noktalar.map(({ olcu }, index) => {
+    if (olcu.tur !== 'deger') return '';
+    const width = formatReportMeasure(olcu).length * 8.5 * 0.55;
+    return reserveLineLabel(visible, { x: index * extent.cx / (12700 * count), y: olcu.deger / max * extent.cy / 12700, width, height: 8.5 * 1.2 }) ? '' : hide(index);
+  }).join('');
   const series = chart.seriler.map((entry, seriesIndex) => {
     const column = String.fromCharCode(66 + seriesIndex);
     const colour = (shape.yigin && toneColour(seriesIndex)) || paletteHex(style, COMPONENT_SERIES_COLOURS[seriesIndex]);
@@ -2623,7 +2635,7 @@ function componentChartXml(chart, style, tones = null) {
         + border + '</c:spPr></c:dPt>').join('');
       body = points + labelsXml(neutral, chart.cizim === 'halka' ? null : 'outEnd', chart.cizim === 'halka', hidden);
     } else if (line) {
-      body = `<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/>${fill(colour)}</c:marker>${lineLabels ? labelsXml(neutral, 't') : ''}`;
+      body = `<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="${colour}"/></a:solidFill><a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="6"/>${fill(colour)}</c:marker>${lineLabels ? labelsXml(neutral, 't', false, hiddenLineLabels(entry)) : ''}`;
     } else {
       body = `${fill(colour)}<c:invertIfNegative val="0"/>${shape.yigin ? labelsXml(labelInk(colour, neutral), 'ctr', false, hiddenLabels(seriesIndex)) : labelsXml(neutral, 'outEnd')}`;
     }
@@ -3124,6 +3136,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   // Yalnızca çıkarılan şekil ve başlığının eşlerini sil. Kalan çiftlerin sırası yine doğrulanır.
   const targets = new Set(omittedBookmarks.size ? templateBookmarkPositions(documentXml)
     .filter((mark) => mark.name && omittedBookmarks.has(mark.value[1])).map((mark) => mark.name.toLowerCase()) : []);
+  let remainingBytes = OOXML_PACKAGE_LIMITS.maxTotalBytes;
   function cleanReferences(xml, main = false) {
     if (!omittedBookmarks.size) return xml;
     const links = [];
@@ -3137,7 +3150,10 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
       cursor = mark.end;
     }
     pieces.push(xml.slice(cursor));
-    return pieces.join('');
+    const result = pieces.join('');
+    remainingBytes -= Buffer.byteLength(result);
+    if (remainingBytes < 0) fail(REPORT_DOCX_ERROR_CODES.TOO_LARGE, 'boyut');
+    return result;
   }
   finalDocument = cleanReferences(finalDocument, true);
   if (plan.yapi) validateBookmarkOrder(templateBookmarkPositions(finalDocument).map(({ value }) => value));
@@ -3206,10 +3222,11 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     ['word/header1.xml', Buffer.from(cleanReferences(header))]
   ]);
   if (targets.size) {
-    const margins = new Set(retainedDocumentRels.filter(({ type }) => type === NS_R + '/header' || type === NS_R + '/footer')
+    const storyTypes = new Set(['header', 'footer', 'footnotes', 'endnotes', 'comments'].map((kind) => NS_R + '/' + kind));
+    const stories = new Set(retainedDocumentRels.filter(({ type }) => storyTypes.has(type))
       .map(({ target }) => relationshipTarget(DOCUMENT_REL_PART, target)));
     for (const name of entries.keys()) {
-      if (!replaced.has(name) && margins.has('/' + name.toLowerCase())) replaced.set(name, Buffer.from(cleanReferences(textPart(name))));
+      if (!replaced.has(name) && stories.has('/' + name.toLowerCase())) replaced.set(name, Buffer.from(cleanReferences(textPart(name))));
     }
   }
   const numberingXml = numbering.xml();
@@ -3218,7 +3235,9 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   for (const [name, content] of entries) {
     const key = name.toLowerCase();
     if (dropped.has(name) || (headerLogo && key === headerRelPath)) continue;
-    output.push([name, replaced.get(key === DOCUMENT_REL_PART ? key : name) ?? content]);
+    // Okuyucu ilişki parçasını ana belgenin tam adıyla arar.
+    const path = key === DOCUMENT_REL_PART ? DOCUMENT_REL_PART : name;
+    output.push([path, replaced.get(path) ?? content]);
   }
   if (headerLogo) output.push([headerRelPath, Buffer.from(relationshipsXml(headerRels))]);
   output.push(...extraParts);

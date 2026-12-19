@@ -80,11 +80,9 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
     request.karsilastirma && request.karsilastirma !== 'yok' ? 1 : 0,
     request.notlar === 'dahil' ? 1 : 0,
     config.yazim.yonetici_istegi ? 1 : 0,
-    config.yazim.model !== 'otomatik' ? 1 : 0,
     config.yazim.hedef_kitle && config.yazim.hedef_kitle !== REPORT_EDITORIAL_DEFAULTS.hedef_kitle ? 1 : 0,
     config.yazim.uslup && config.yazim.uslup !== REPORT_EDITORIAL_DEFAULTS.uslup ? 1 : 0
   ].reduce((sum, value) => sum + value, 0);
-  const noModel = modelChoices.length === 0;
   // 4I-E1: ek kaynak yüklenirken ya da ek bilgi geçersizken rapor oluşturulmaz (metin sessizce kırpılmaz).
   const sourcesOpen = Boolean(sources && onSourcesChange && options.kaynaklar?.durum === 'acik');
   const availability = structureSourceAvailability(config, sources, sourcesOpen, placementSession, performance.now());
@@ -150,7 +148,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
           <span className="ers-advanced-icon" aria-hidden="true"><Icons.Settings size={15} /></span>
           <span className="ers-advanced-copy">
             <strong>Gelişmiş seçenekler</strong>
-            <small>Görev seçimi, anlatı odağı, bölümler, karşılaştırma, görev notları ve model</small>
+            <small>Görev seçimi, anlatı odağı, bölümler, karşılaştırma ve görev notları</small>
           </span>
           {advancedCount > 0 && <span className="ers-count" aria-label={`${advancedCount} özelleştirme`}>{advancedCount}</span>}
           <Icons.ChevronDown size={16} className="ers-advanced-chevron" aria-hidden="true" />
@@ -160,7 +158,6 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
           <NarrativeField config={config} onChange={onChange} />
           <SectionsField loadingDraft={loadingDraft} config={config} availability={availability} onChange={onChange} structureHeadings={structureHeadings} error={!check.ok && check.field === 'karsilastirma' ? check.message : null} />
           <NotesField config={config} onChange={onChange} />
-          <ModelField choices={modelChoices} config={config} onChange={onChange} />
         </div>}
       </section>
     </fieldset>
@@ -178,8 +175,7 @@ export function StudioConfigure({ options, config, onChange, onPreset, onGenerat
           {placementSummary && <div><dt>Kaynak yerleşimi</dt><dd>{placementSummary}</dd></div>}
         </dl>
         {!check.ok && <p className="ers-field-error" role="status"><Icons.Alert size={13} aria-hidden="true" /> {check.message}</p>}
-        {noModel && <p className="ers-field-error" role="status"><Icons.Shield size={13} aria-hidden="true" /> Bu kurulumda yönetici raporu yazmak için nitelendirilmiş bir model tanımlı değil. Sistem yöneticiniz rapor modelini nitelendirip etkinleştirdiğinde rapor oluşturabilirsiniz.</p>}
-        {!noModel && !selectedModelAvailable && <p className="ers-field-error" role="status">Oluşturmak için Gelişmiş seçenekler bölümünden kullanılabilir bir yazım modeli seçin.</p>}
+        {!selectedModelAvailable && <p className="ers-field-error" role="status"><Icons.Shield size={13} aria-hidden="true" /> Kullanılabilir rapor yazarı profili bulunamadı. Sistem yöneticinize başvurun.</p>}
         {staleIds.length > 0 && <p className="ers-field-error" role="status"><Icons.Alert size={13} aria-hidden="true" /> Kaynak yerleşiminde artık bulunmayan kaynak var. Rapor yapısı kartında bu kararları kaldırın.</p>}
         {sourcesOpen && sources.yukleniyor && <p className="ers-hint" role="status">Kaynak işlemi tamamlandığında rapor oluşturabilir veya taslağa dönebilirsiniz.</p>}
         <button ref={generateButton} type="button" className="ers-generate" onClick={onGenerate} disabled={busy || !check.ok || !selectedModelAvailable || sourcesBlocked || staleIds.length > 0}>
@@ -597,26 +593,6 @@ function ReportPlanCard({ plan, loading, scopeMissing, structureError }) {
       })}
     </ol>
   </section>;
-}
-
-function ModelField({ choices, config, onChange }) {
-  const id = useId();
-  if (!choices.length) {
-    return <fieldset className="ers-group"><legend>Yapay zekâ modeli</legend>
-      <p className="ers-group-note"><Icons.Shield size={13} aria-hidden="true" /> Nitelendirilmiş rapor modeli tanımlı değil. Etkin olmak nitelik değildir; modeller kıyas eşiklerini geçtikten sonra listelenir.</p>
-    </fieldset>;
-  }
-  return <fieldset className="ers-group">
-    <legend>Yapay zekâ modeli</legend>
-    <div className="ers-option-cards" role="radiogroup" aria-labelledby={id}>
-      <span id={id} className="ers-visually-hidden">Yapay zekâ modeli</span>
-      {choices.map((choice) => <label key={choice.kimlik} className={`ers-option-card${config.yazim.model === choice.kimlik ? ' is-active' : ''}`}>
-        <input type="radio" name={`${id}-m`} value={choice.kimlik} checked={config.yazim.model === choice.kimlik} onChange={() => onChange(update(config, ['yazim', 'model'], choice.kimlik))} />
-        <strong>{choice.etiket}</strong>
-        <small>{choice.kimlik === 'otomatik' ? 'Kalite ve süre dengesi için nitelendirilmiş varsayılan yazar.' : 'En yüksek kaliteli nitelendirilmiş yazar; daha uzun sürebilir.'}</small>
-      </label>)}
-    </div>
-  </fieldset>;
 }
 
 /**

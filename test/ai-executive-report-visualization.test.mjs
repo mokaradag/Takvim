@@ -522,6 +522,17 @@ test('çizgi grafik yalnızca en az üç ardışık dönemin eğilimidir; iki d�
       const chart = parseDocxXml(componentChartXml(trend.veri, style), 'chart.xml');
       assert.equal(all(chart, 'c:lineChart').length, 1);
       checkChartWorkbook(chart, readZipEntries(componentChartWorkbook(trend.veri)), trend.veri.seriler);
+      const nearby = structuredClone(trend.veri);
+      nearby.seriler.push({ ...structuredClone(nearby.seriler[0]), ad: 'İkinci' });
+      for (const [i, value] of [100, 100, 100].entries()) {
+        nearby.seriler[0].noktalar[i].olcu.deger = value;
+        nearby.seriler[1].noktalar[i].olcu.deger = [99, 88, 50][i];
+      }
+      const lines = parseDocxXml(componentChartXml(nearby, style), 'chart.xml');
+      const hidden = all(lines, 'c:dLbl');
+      assert.deepEqual(hidden.map((node) => all(node, 'c:idx')[0].getAttribute('val')), ['0']);
+      assert.equal(all(hidden[0], 'c:delete')[0].getAttribute('val'), '1');
+      checkChartWorkbook(lines, readZipEntries(componentChartWorkbook(nearby)), nearby.seriler);
       const sample = structuredClone(trend.veri);
       sample.cizim = 'cubuk';
       const [row] = sample.seriler;

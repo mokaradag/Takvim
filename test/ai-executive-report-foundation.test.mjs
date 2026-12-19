@@ -153,7 +153,7 @@ test('stil belgesi: dört iddia sınıfı ve insan incelemesi politikası tanım
   assert.ok(spec.insan_incelemesi.sonlandirma_kosullari.includes('yonetici_maddi_iddialari_inceledi_ve_onayladi'));
   assert.ok(spec.insan_incelemesi.sonlandirma_kosullari.includes('yapay_zeka_destegi_bildirimi_kaynak_notunda'));
   assert.deepEqual(Object.keys(spec.model_politikasi.roller),
-    ['rapor_yazari_otomatik', 'rapor_yazari_yuksek_kalite', 'rapor_yazari_kullanici_secimi'], 'denetçi ve yeniden sıralayıcı rolü yoktur');
+    ['rapor_yazari_otomatik'], 'denetçi ve yeniden sıralayıcı rolü yoktur');
 });
 
 test('stil belgesi: logo politikası mevcut ayarı korur, uydurmayı ve ağ kaynağını yasaklar, yeni uç eklemez', async () => {
@@ -2629,7 +2629,7 @@ test('model rolleri: adaylar iki kayıtta da etkin, gerekli yetenekli ve yeterli
     const models = validated.registry.models;
     for (const id of [...policy.katalogda_gorulmeyen, ...policy.canli_dogrulama_bekleyen]) assert.ok(models.has(id), `${source}: ${id}`);
     for (const [role, entry] of Object.entries(policy.roller)) {
-      assert.ok(entry.adaylar.length > 0, role);
+      assert.deepEqual(entry.adaylar, ['DeepSeek-V4.1-Flash-1214'], role);
       for (const id of entry.adaylar) {
         const model = models.get(id);
         assert.ok(model?.enabled, `${source}: ${role} → ${id}`);
@@ -2650,23 +2650,18 @@ function checkModelQualification(policy, measurements = []) {
       assert.equal(entry.secili, null, role);
     } else {
       assert.ok(Array.isArray(measurements) && measurements.length > 0, `${role}: tamamlanan nitelendirme için ölçüm kaydı zorunludur`);
-      // Yönetici listesi rol ölçümlerinden türetilir ve aşağıda iki yazar rolüyle mutabık tutulur.
-      if (role === 'rapor_yazari_kullanici_secimi') continue;
       for (const id of entry.nitelikli_modeller) {
         const record = measurements.find((item) => item?.rol === role && item?.model === id && item?.sonuc === 'gecer');
         assert.ok(record, `${role}: ${id} için geçen ölçüm kaydı zorunludur`);
       }
     }
   }
-  const writerRoles = ['rapor_yazari_otomatik', 'rapor_yazari_yuksek_kalite'];
-  const manual = policy.roller.rapor_yazari_kullanici_secimi;
-  assert.equal(manual.secili, null, 'yönetici seçimi rapor bazındadır');
+  assert.deepEqual(Object.keys(policy.roller), ['rapor_yazari_otomatik']);
   if (policy.nitelendirme.durum === 'tamamlandi') {
     const autoWriter = policy.roller.rapor_yazari_otomatik.secili;
     assert.ok(typeof autoWriter === 'string' && autoWriter.length > 0,
       'tamamlanan nitelendirmede rapor_yazari_otomatik rolü seçili olmalıdır');
-    const writerModels = new Set(writerRoles.flatMap((role) => policy.roller[role].nitelikli_modeller));
-    assert.deepEqual(new Set(manual.nitelikli_modeller), writerModels, 'yöneticiye yalnızca nitelikli yazarlar sunulur');
+    assert.deepEqual(policy.roller.rapor_yazari_otomatik.nitelikli_modeller, [autoWriter]);
   }
   assert.equal(policy.nitelendirme.kiyas, 'test/fixtures/bilgin-executive-report-benchmark.json');
 }
@@ -2686,21 +2681,12 @@ test('model rolleri: ölçüm olmadan hiçbir model nitelikli ya da seçili ilan
   completedPolicy.roller.rapor_yazari_otomatik.nitelikli_modeller = ['DeepSeek-V4.1-Flash-1214'];
   completedPolicy.roller.rapor_yazari_otomatik.secili = 'DeepSeek-V4.1-Flash-1214';
   assert.throws(() => checkModelQualification(completedPolicy, []), /ölçüm kaydı zorunludur/);
-  // Yalnızca yüksek kalite yazarı seçilip zorunlu otomatik yazar boş bırakılarak tamamlanan nitelendirme kabul edilmez.
-  const missingAutoWriter = structuredClone(emptyPolicy);
-  missingAutoWriter.nitelendirme.durum = 'tamamlandi';
-  missingAutoWriter.roller.rapor_yazari_yuksek_kalite.nitelikli_modeller = ['DeepSeek-V4.1-Flash-1214'];
-  missingAutoWriter.roller.rapor_yazari_yuksek_kalite.secili = 'DeepSeek-V4.1-Flash-1214';
-  assert.throws(() => checkModelQualification(missingAutoWriter, [
-    { rol: 'rapor_yazari_yuksek_kalite', model: 'DeepSeek-V4.1-Flash-1214', sonuc: 'gecer' }
-  ]), /rapor_yazari_otomatik rolü seçili olmalıdır/);
-  // Ayrı ölçüm kaydında geçen sonuç varsa tamamlanan nitelendirme geçer.
   const measured = [{ rol: 'rapor_yazari_otomatik', model: 'DeepSeek-V4.1-Flash-1214', sonuc: 'gecer' }];
-  assert.throws(() => checkModelQualification(completedPolicy, measured), /yalnızca nitelikli yazarlar/);
-  completedPolicy.roller.rapor_yazari_kullanici_secimi.nitelikli_modeller = ['DeepSeek-V4.1-Flash-1214'];
+  const missingAutoWriter = structuredClone(completedPolicy);
+  missingAutoWriter.roller.rapor_yazari_otomatik.secili = null;
+  assert.throws(() => checkModelQualification(missingAutoWriter, measured), /rapor_yazari_otomatik rolü seçili olmalıdır/);
+  assert.throws(() => checkModelQualification(completedPolicy, [{ ...measured[0], sonuc: 'gecmez' }]), /geçen ölçüm/);
   checkModelQualification(completedPolicy, measured);
-  completedPolicy.roller.rapor_yazari_kullanici_secimi.secili = 'DeepSeek-V4.1-Flash-1214';
-  assert.throws(() => checkModelQualification(completedPolicy, measured), /yönetici seçimi rapor bazındadır/);
 });
 
 // ------------------------------------------------------------------ belgeler ve 4I-0 sınırı

@@ -1292,6 +1292,7 @@ function HighlightEditor({ value, readOnly, onChange, onFocus, match, onUndo, fl
       node.style.height = node.scrollHeight + 'px';
     };
     resize();
+    if (typeof ResizeObserver !== 'function') return;
     let width = node.getBoundingClientRect().width;
     const observer = new ResizeObserver(() => {
       const nextWidth = node.getBoundingClientRect().width;

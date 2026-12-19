@@ -406,7 +406,7 @@ ozellestirme:
     karsilastirma: [onceki_donem, ozel_donem, yok]
     destekleyici_belgeler: [yok, var]
     gorseller: [temel, ayrintili, duzyazi_agirlikli]
-    model: [otomatik, nitelikli_model]
+    model: [otomatik]
     # 4I-D: anlatı görev seçimi yalnızca ayrıntılı anlatılan görev alt kümesini daraltır; toplu ölçüler değişmez.
     gorev_secimi_oncelik: [tum, orta_ve_uzeri, yuksek_ve_uzeri, kritik]
     gorev_secimi_odaklari: [tamamlanan, suren, geciken, yaklasan, kilometre_tasi]
@@ -458,21 +458,7 @@ model_politikasi:
       amac: "Varsayılan yönetici raporu yazarı"
       gerekli_yetenekler: [chat]
       en_az_baglam: 131072
-      adaylar: [DeepSeek-V4.1-Flash-1214, Qwen3.8-Flash-Next-FP8, Qwen4-35B-A3B, openai/gpt-oss-120b, Qwen3-Next-80B-A3B-Instruct]
-      nitelikli_modeller: []
-      secili: null
-    rapor_yazari_yuksek_kalite:
-      amac: "En yüksek kaliteli yazar (daha uzun süre kabul edilir)"
-      gerekli_yetenekler: [chat]
-      en_az_baglam: 131072
-      adaylar: [DeepSeek-V4.1-Flash-1214, Qwen3.8-Flash-Next-FP8, Qwen4-35B-A3B, openai/gpt-oss-120b, Qwen3-Next-80B-A3B-Instruct]
-      nitelikli_modeller: []
-      secili: null
-    rapor_yazari_kullanici_secimi:
-      amac: "Yöneticinin seçebileceği nitelikli yazarlar (yalnızca nitelikli olanlar listelenir)"
-      gerekli_yetenekler: [chat]
-      en_az_baglam: 131072
-      adaylar: [DeepSeek-V4.1-Flash-1214, Qwen3.8-Flash-Next-FP8, Qwen4-35B-A3B, openai/gpt-oss-120b, Qwen3-Next-80B-A3B-Instruct]
+      adaylar: [DeepSeek-V4.1-Flash-1214]
       nitelikli_modeller: []
       secili: null
   # 18.12.2026 katalog görüntülerinde görünmeyen modeller kayıtta kalır ama aday olamaz.

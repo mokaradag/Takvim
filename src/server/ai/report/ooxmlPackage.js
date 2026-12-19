@@ -17,7 +17,7 @@ const EOCD_SIGNATURE = 0x06054b50;
 const CENTRAL_SIGNATURE = 0x02014b50;
 const LOCAL_SIGNATURE = 0x04034b50;
 /** Okunan paket için üst sınırlar (kanonik şablon ve üretilen rapor bu sınırların çok altındadır). */
-const OOXML_PACKAGE_LIMITS = Object.freeze({
+export const OOXML_PACKAGE_LIMITS = Object.freeze({
   maxArchiveBytes: 16 * 1024 * 1024,
   maxEntryBytes: 8 * 1024 * 1024,
   maxTotalBytes: 32 * 1024 * 1024,

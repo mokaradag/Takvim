@@ -34,13 +34,12 @@ export const AI_PROFILES = Object.freeze({
 });
 
 /**
- * Yönetici raporu yazar profilleri (Aşama 4I-B). Sohbet profillerinden bilinçli olarak ayrıdır: sohbet
- * uçları bunları kullanmaz, rapor yazarı sohbet profillerini kullanmaz. Eşleme tek başına kıyas sonucu sayılmaz.
+ * Yönetici raporu yazar profili (Aşama 4I-B). Sohbet profillerinden bilinçli olarak ayrıdır: sohbet
+ * uçları bunu kullanmaz, rapor yazarı sohbet profillerini kullanmaz. Eşleme tek başına kıyas sonucu sayılmaz.
  * Dış kayıtta eşlenmemiş profil `PROFILE_NOT_CONFIGURED` ile kullanılamaz kalır.
  */
 export const AI_REPORT_PROFILES = Object.freeze({
-  WRITER: 'report.writer',
-  WRITER_QUALITY: 'report.writer.quality'
+  WRITER: 'report.writer'
 });
 
 /** Kayıttaki modellerin bağlanabileceği sağlayıcılar. */
@@ -62,8 +61,7 @@ const PROFILE_DEFINITIONS = Object.freeze({
   [AI_PROFILES.TEXT_TO_SPEECH_FAST]: { label: 'Metinden konuşmaya (hızlı)', requires: [AI_CAPABILITIES.TEXT_TO_SPEECH] },
   [AI_PROFILES.TEXT_TO_SPEECH_QUALITY]: { label: 'Metinden konuşmaya (yüksek kalite)', requires: [AI_CAPABILITIES.TEXT_TO_SPEECH] },
   [AI_PROFILES.IMAGE_GENERATION]: { label: 'Görsel üretimi', requires: [AI_CAPABILITIES.IMAGE_GENERATION] },
-  [AI_REPORT_PROFILES.WRITER]: { label: 'Yönetici raporu yazarı', requires: [AI_CAPABILITIES.CHAT] },
-  [AI_REPORT_PROFILES.WRITER_QUALITY]: { label: 'Yönetici raporu yazarı (yüksek kalite)', requires: [AI_CAPABILITIES.CHAT] }
+  [AI_REPORT_PROFILES.WRITER]: { label: 'Yönetici raporu yazarı', requires: [AI_CAPABILITIES.CHAT] }
 });
 
 const KNOWN_CAPABILITIES = new Set(Object.values(AI_CAPABILITIES));
@@ -301,7 +299,9 @@ function validateProfiles(entries, models, add) {
     return profiles;
   }
   for (const [profileId, entry] of Object.entries(entries)) {
-    if (!isKnownAiProfile(profileId)) {
+    // Eski harici dosyadaki ikinci eşlemeyi de doğrula, ancak yönlendirmeye veya yedek seçimine açma.
+    const retired = profileId === 'report.writer.quality';
+    if (!retired && !isKnownAiProfile(profileId)) {
       add('profiles', `tanınmayan profil ${safeName(profileId)}`);
       continue;
     }
@@ -325,7 +325,7 @@ function validateProfiles(entries, models, add) {
     }
     const profileEnabled = enabled.value !== false;
     if (profileEnabled && !model.enabled) add(`${path}.model`, 'etkin profil kapalı bir modele bağlanamaz');
-    const missing = aiProfileRequirements(profileId).filter((capability) => !model.capabilities.includes(capability));
+    const missing = aiProfileRequirements(retired ? AI_REPORT_PROFILES.WRITER : profileId).filter((capability) => !model.capabilities.includes(capability));
     if (profileEnabled && missing.length) add(`${path}.model`, `model gerekli yeteneği taşımıyor (${missing.join(', ')})`);
     // Çıktı sınırı modelin bağlam penceresine sığmayan etkin profil, her
     // isteği sağlayıcıya reddettirirdi; çelişki kayıtta yakalanır.
@@ -333,6 +333,7 @@ function validateProfiles(entries, models, add) {
       && maxOutputTokens.value > model.contextTokens) {
       add(`${path}.maxOutputTokens`, 'modelin bağlam penceresinden (contextTokens) büyük olamaz');
     }
+    if (retired) continue;
     profiles.set(profileId, Object.freeze({
       id: profileId,
       model: modelId,

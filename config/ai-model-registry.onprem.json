@@ -250,11 +250,6 @@
       "maxOutputTokens": 65536,
       "timeoutMs": 240000
     },
-    "report.writer.quality": {
-      "model": "DeepSeek-V4.1-Flash-1214",
-      "maxOutputTokens": 65536,
-      "timeoutMs": 600000
-    },
     "vision": {
       "model": "Qwen3-VL-8B-Instruct",
       "maxOutputTokens": 1024

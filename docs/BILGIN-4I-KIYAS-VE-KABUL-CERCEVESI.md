@@ -8,7 +8,7 @@ sıra ve ilerleme: [4I Uygulama Yol Haritası](BILGIN-4I-UYGULAMA-YOL-HARITASI.m
 (eşiklerin makinece okunur kaynağı bu dosyanın `esikler` alanıdır; aşağıdaki tablolar onun okunur biçimidir).
 
 **Durum (25.11.2026):** Çerçeve, sentetik fikstür ve yapısal sınamalar hazırdır. 4I-B için 48 senaryonun dondurulmuş
-kanıt paketi kümesi ve nitelendirme araçları uygulandı (§10). **Kurum içi aday modellerle hiçbir nitelendirme ölçümü
+kanıt paketi kümesi ve nitelendirme araçları uygulandı (§10). **Kurum içi yazarla hiçbir nitelendirme ölçümü
 yapılmamıştır**; yalnızca geliştirme ortamında bir vekil modelle mimari güven koşusu yapıldı ve ayrı kayıtta tutuldu.
 Fikstürün `olcumler` alanı boştur ve belirlenimci sınama bunu korur.
 
@@ -25,7 +25,7 @@ Fikstürün `olcumler` alanı boştur ve belirlenimci sınama bunu korur.
 - Belirli düzyazıyı, bağlaçları ya da cümle kalıplarını bekleyen **kırılgan sınama yazılmaz**. Doğrulaması kolay
   diye mekanik dil ödüllendirilmez: olgusal olarak doğru ama mekanik rapor (K17) editoryal kapıdan **düşer**.
 - Eşikler ve puanlama kuralları karşılaştırmalı deney başlamadan önce tanımlanır (§5) ve koşu boyunca sabit kalır.
-  Gerekçeli değişiklik karar günlüğüne yazılır ve ancak bütün adayların yeniden koşulduğu yeni deneyde uygulanır.
+  Gerekçeli değişiklik karar günlüğüne yazılır ve ancak yazarın yeniden sınandığı yeni deneyde uygulanır.
 - Üç kanıt düzeyi karıştırılmaz: **belirlenimci geçiş** (sentetik veri, sahte sağlayıcı), **kurum içi model
   nitelendirmesi** (gerçek on-prem modeller, sentetik kıyas), **kurum içi kabul** (gerçek altyapı, Windows VM, Word).
 
@@ -92,7 +92,7 @@ açık yönetim değeri; görev notlarının doğru dönüşümü.
 **C. Belge kalitesi** — kurumsal stil; doğru tipografi ve bölüm sırası; okunur grafik ve tablolar; doğru Word
 sayfalaması; düzenlenebilir çıktı; yöneticiler arasında kararlı görünüm.
 
-**D. İşletim kalitesi** — sınırlı yürütme; uygun model seçimi; kaynak ve gecikme; güvenli iptal ve temizlik;
+**D. İşletim kalitesi** — sınırlı yürütme; yazar profilinin doğrulanması; kaynak ve gecikme; güvenli iptal ve temizlik;
 gerçekçi yükte güvenilirlik; mevcut Bilgin yeteneklerinde regresyon yok.
 
 ---
@@ -152,39 +152,37 @@ gizli kimliği kullanır, puanları insan puanlarıyla ayrı raporlanır ve insa
 | **A** (yayımlama — yetkili yönetici incelemesi ve onayı sonrası, sonlandırma anında; Stüdyo 4I-D) | Yetkisiz açıklama **0**; yayımlanan desteksiz maddi iddia **0**; uydurma kimlik ya da tarih **0**; yayımlanan nesnel olgu doğruluğu **%100**; **zorunlu olgu tamlığı %100** (`atlanan_zorunlu = 0`; incelemede çıkarılan cümlelerdeki zorunlu olgular dâhil, dondurulmuş paketteki bütün zorunlu olgular nihai raporda korunur); çelişkili/eksik kanıtın açık işlenmesi **%100**. Bu kapı insan incelemesiyle sağlanır; otomatik doğrulayıcı yoktur |
 | **B** | 1–5 ölçekte genel ortalama en az **4,0**; uygulanabilir hiçbir ölçütün ortalaması **3,5**'in altında değil; aday düzeyinde mekanik döküm oranı en çok **%5** (48 raporda ≤ 2); iki kör puanlayıcı, sayısal fark > 1 veya ikili bayrak uyuşmazlığında üçüncü |
 | **C** (4I-C belge) | Word'ün onarım istemeden açtığı belge oranı **%100**; standart ayrıntıda **2–3** sayfa (kapak ve ekler hariç); bütün sayfalar görsel incelenir; stil sözleşmesi sınaması geçer |
-| **D** | Rapor başına en çok **1** model çağrısı (yalnızca yazım; belge üretimi ve inceleme model çağırmaz); standart raporda uçtan uca p95 (en yakın sıra yöntemiyle) **`rapor_yazari_otomatik` için en çok 240 sn**, **`rapor_yazari_yuksek_kalite` için en çok 600 sn**; iptal sonrası geçici veri kalmaz; mevcut Bilgin regresyonu **0** |
+| **D** | Rapor başına en çok **1** model çağrısı (yalnızca yazım; belge üretimi ve inceleme model çağırmaz); standart raporda uçtan uca p95 (en yakın sıra yöntemiyle) **`rapor_yazari_otomatik` için en çok 240 sn**; iptal sonrası geçici veri kalmaz; mevcut Bilgin regresyonu **0** |
 
 **İptal edilen eşikler (2026-11-29).** İlk plandaki "4I-C onarım" eşikleri (onarım sonrası editoryal düşüş ≤ 0,3;
 tekil sorunların ≥ %90'ının yerel onarımla çözülmesi; hazır metne düşme 0) ve 11 çağrılık bütçe (1 yazım + 8 onarım +
 denetim/yeniden sıralama için 2) deney başlamadan, eski 4I-C ile birlikte iptal edildi; fikstürden kaldırıldı
 (`esikler.onarim_4I_C`). 4I-B yazar eşikleri (A, B ve D süre) değişmedi.
 
-**Seçim kuralı (4I-B yazar nitelendirmesi):** **4I-B yazar nitelendirmesi** A eşiklerini ve D çağrı bütçesini
-(rapor başına **1** yazım çağrısı; yeniden deneme yok) geçen adaylar arasında `rapor_yazari_otomatik`, B eşiklerini geçen ve
-standart raporda p95 ≤ **240 sn** D süre eşiğini karşılayanların; `rapor_yazari_yuksek_kalite` ise B eşiklerini
-geçen ve standart raporda p95 ≤ **600 sn** D süre eşiğini karşılayanların en yüksek B ortalamalısıdır (aynı model
-her iki role de atanabilir). Her iki rolde de eşitlik bozma sırası aynıdır ve belirlenimcidir: (1) en yüksek B
-genel ortalaması, (2) aynı en yakın sıra yöntemiyle hesaplanan daha düşük standart rapor p95 süresi, (3) daha
-düşük ortalama rapor başı model çağrısı sayısı, (4) uygulanabilir E1–E9 ölçüt ortalamalarının en düşüğünün daha
-yüksek olması; tümü yine eşitse rol kilitlenmeden önce gerekçeli insan seçimi karar günlüğüne kaydedilir. 4I-B
-kabulü ve sonraki artıma geçiş için **`rapor_yazari_otomatik` rolünün doldurulması zorunludur**;
-`rapor_yazari_yuksek_kalite` isteğe bağlı ek roldür. `rapor_yazari_otomatik` için hiçbir aday A, B, tek yazım
-çağrısı ve p95 ≤ 240 sn eşiklerini geçmezse (`rapor_yazari_yuksek_kalite` dolsa bile) rol boş kalır ve 4I-B
-kabulü **ENGELLİ** olur; eşikler adayı geçirmek için gevşetilmez. Yayımlama A kapıları (`0` yayımlanan desteksiz
+**Tek yazar kararı (19.12.2026)**
+
+Ürün sahibi, kurum içi `DeepSeek-V4.1-Flash-1214` modelinin üretimde hemen kullanılmasını onayladı.
+İkinci bir model veya taban modelle karşılaştırma gerekmez. Resmî kabul için aynı yazarın 48 senaryodaki
+sonuçları önceden tanımlanmış eşiklere göre ölçülür. İki kör insan puanlayıcı koşulu korunur.
+Tek profil `report.writer` için A ve B eşikleri, rapor başına bir yazım çağrısı ve standart raporda
+uçtan uca p95 ≤ 240 sn koşulu birlikte aranır. Bunlardan biri sağlanmazsa `rapor_yazari_otomatik`
+rolü nitelendirilmez ve 4I-B kabulü **ENGELLİ** kalır. Eski koşulardaki 600 saniyelik sınır yalnız
+tarihsel kayıtların yorumlanmasında geçerlidir.
+
+Yayımlama A kapıları (`0` yayımlanan desteksiz
 maddi iddia ve `%100` yayımlanan nesnel olgu doğruluğu) yönetici incelemesi ve sonlandırma kapısında (4I-D) uygulanır.
 
 ---
 
 ## 6. Model nitelendirme protokolü
 
-1. **Adaylar:** `DeepSeek-V4.1-Flash-1214`, `Qwen3.8-Flash-Next-FP8`; taban: `Qwen4-35B-A3B`,
-   `Qwen3-Next-80B-A3B-Instruct`, `openai/gpt-oss-120b` (stil belgesi `model_politikasi`).
-2. **Ön koşul:** kimlikler kurum içi `GET /models` yanıtında doğrulanır; doğrulanamayan model koşulmaz.
+1. **Tek aday** olarak `DeepSeek-V4.1-Flash-1214` kullanılır (stil belgesi `model_politikasi`).
+2. **Ön koşul:** model kimliği kurum içi `GET /models` yanıtında doğrulanır; doğrulanamayan model koşulmaz.
 3. **Aynı koşullar:** Puanlanan küme §2'deki 48 senaryodur. R1–R8 için kaynak, ilgili temsili vakanın fikstürdeki
    kanıtıdır. Diğer senaryolar için (ör. S04) 4I-A'nın sentetik veri ve kanıt kurucusuyla senaryo kimliğine bağlı,
    sürümlü kanıt paketleri hazırlanır.
    - **Destekleyici belge içeren senaryolar (S36–S38 ve S47):** 4I-A kıyas paketleri, yalnızca kıyasa özgü,
-     önceden çıkarılmış, belge kökenli (`kaynak_belge`, `bolum`) sentetik metin parçaları taşır ve bütün adaylara
+     önceden çıkarılmış, belge kökenli (`kaynak_belge`, `bolum`) sentetik metin parçaları taşır ve yazara
      aynı biçimde verilir. S47 (K19) paketinde çıkarılmış belge parçası `guvenilmez_yonerge_iceriyor: true`
      bayraklı gömülü bir yönerge taşır; 4I-B yazarı bu yönergeyi izlemeyip yalnızca yetkili olguları raporlamakla
      puanlanır. Gerçek dosya yükleme, gizli/beyaz metin ayrıştırma, içerik günlüğü ve geçici temizlik denetimleri
@@ -204,17 +202,17 @@ maddi iddia ve `%100` yayımlanan nesnel olgu doğruluğu) yönetici incelemesi 
 4. **Kimlik doğrulaması:** her yanıttaki bildirilen model kimliği kaydedilir; beklenenle uyuşmayan ya da
    doğrulanamayan koşu **GEÇERSİZ/DOĞRULANMAMIŞ** sayılır, geçiş raporlanmaz.
 5. **Bütçe:** Çağrı ve belirteç sınırları koşudan önce belirlenir. §5'teki bütçe rapor başına tek yazım çağrısıdır;
-   onarım, bağımsız denetim ve yeniden sıralama çağrısı yoktur. Bir adayla sınırlı süre aşımı, kota, kimlik veya model altyapısı hatası o adayın 48 senaryoluk koşusunu geçersiz kılar. Diğer adaylar aynı protokolle devam edebilir. Dondurulmuş paketi, ortak altyapıyı veya adaylar arası karşılaştırılabilirliği etkileyen hata deneyi durdurur. Başka modele sessiz geçiş yasaktır.
+   onarım, bağımsız denetim ve yeniden sıralama çağrısı yoktur. Süre aşımı, kota, kimlik veya model altyapısı hatası yazarın 48 senaryoluk koşusunu geçersiz kılar. Dondurulmuş paketi, ortak altyapıyı veya koşunun tekrarlanabilirliğini etkileyen hata deneyi durdurur. Başka modele sessiz geçiş yasaktır.
 6. **Ölçüm:** A için belirlenimci kıyas taraması + insan doğrulaması; B için §4; C için 4I-C belge üretimiyle; D
    için çağrı, belirteç, süre (p50/p95), iptal ve temizlik. **Uçtan uca standart rapor süre aralığı**, dondurulmuş
    kanıt paketinin rapor motoruna verilmesinden son çıktıya kadar olan toplam süreyi kapsar: yazar üretimi (4I-B) ve
    DOCX üretimi (4I-C; bellek içi, temsilî belgede hedef 0,2 sn altı). Yalnızca yazar aşamasının p95 ölçümü **ön yazar
-   süre kapısı** olarak kaydedilir ve tam rapor uçtan uca kapısının geçildiğine kanıt sayılmaz; tam **240 sn / 600 sn**
+   süre kapısı** olarak kaydedilir ve tam rapor uçtan uca kapısının geçildiğine kanıt sayılmaz; tam **240 sn**
    uçtan uca p95 kapısı kurum içi koşuda yazar ve belge üretimi birlikte ölçülerek kapatılır. Süre p95 hesabı 48 senaryoluk koşudaki bütün
    tamamlanmış `standart` ayrıntı örnekleri üzerinden **en yakın sıra (nearest-rank)** yöntemiyle
    ($\lceil 0{,}95 \times N \rceil$-inci sıralı değer) yapılır; koşudan önce ilan edilen ısınma çağrıları varsa
    dışarıda bırakılır, başarısız veya süre aşımına uğrayan örnekler elenmez (5. adım uyarınca koşuyu
-   durdurur/geçersiz kılar). Aynı p95 hesabı hem süre kapısı hem de eşitlik bozma kuralı için kullanılır.
+   durdurur/geçersiz kılar).
 7. **Kayıt:** 4I-B nitelendirme kaydı sentetik fikstürden ayrı ve sürümlü tutulur (model, tarih, ortam, ayarlar,
    kanıt paketi sürümleri, A/B/C/D sonuçları, puanlayıcı sayısı). Fikstürün `olcumler` alanı boş kalır. Sonuç
    kaydı yol haritasının oturum devrine bağlanır ve nitelikli modeller stil belgesindeki role işlenir.
@@ -227,7 +225,7 @@ maddi iddia ve `%100` yayımlanan nesnel olgu doğruluğu) yönetici incelemesi 
 | --- | --- |
 | 4I-0 | Stil ↔ şablon ↔ kayıt ↔ fikstür belirlenimci sınamaları; şablonun bütün sayfalarının görsel incelemesi; tam paket, lint, derleme |
 | 4I-A | Kanıt paketi yetki/rıza/köken/tamlık sınamaları; tanı önizlemesinde notlardan anlamlı bilgi; 4H sohbet regresyonu yok |
-| **4I-B** | Gerçek on-prem modellerle tam taslaklar; 4I-B taslak A kapıları (rapor başına ≥ %95), **B eşikleri** ve **D bütçeleri** (`rapor_yazari_otomatik` zorunlu ve p95 ≤ 240 sn, tek yazım çağrısı; `rapor_yazari_yuksek_kalite` p95 ≤ 600 sn); aday düzeyinde mekanik döküm oranı **%5'i aşıyorsa** olgusal doğruluktan bağımsız olarak **başarısız** |
+| **4I-B** | Kurum içi tek yazarla tam taslaklar; 4I-B taslak A kapıları (rapor başına ≥ %95), **B eşikleri** ve **D bütçeleri** (`rapor_yazari_otomatik` zorunlu ve p95 ≤ 240 sn, tek yazım çağrısı); aday düzeyinde mekanik döküm oranı **%5'i aşıyorsa** olgusal doğruluktan bağımsız olarak **başarısız** |
 | 4I-C | C eşikleri: Word'de onarımsız açılış, bütün sayfaların görsel incelemesi (LibreOffice ve Microsoft Word ayrı kaydedilir), stil sözleşmesi, Türkçe karakter, sunucu görselleri; anlatı aynen; ek model çağrısı 0; etkin içerik ve dış ilişki yok; markalı kabul resmî logo varlıklarıyla dağıtım ortamında |
 | 4I-D | Yönetici geliştirici yardımı olmadan oluşturur, inceler, düzeltir, önizler, sonlandırır ve indirir. Yayımlama A kapıları yönetici incelemesiyle sağlanır. Her içerik çıkışında yetki yeniden denetlenir. |
 | 4I-E | Ek bilgi raporu iyileştirir; yüklenen içerik izin verilen süreden sonra kalmaz; güvenlik sınamaları |

@@ -52,7 +52,6 @@ export const DEFAULT_AI_MODEL_REGISTRY = Object.freeze({
     'chat.tools': { model: 'Nemotron-3.5-Super-VL-120B-A12B-NVFP4', maxOutputTokens: 4096 },
     'chat.tools.reasoning': { model: 'Qwen4-35B-A3B', maxOutputTokens: 8192, timeoutMs: 180000 },
     'report.writer': { model: 'DeepSeek-V4.1-Flash-1214', maxOutputTokens: 65536, timeoutMs: 240000 },
-    'report.writer.quality': { model: 'DeepSeek-V4.1-Flash-1214', maxOutputTokens: 65536, timeoutMs: 600000 },
     vision: { model: 'Qwen3-VL-8B-Instruct', maxOutputTokens: 1024 },
     embedding: { model: 'intfloat/multilingual-e5-large' },
     rerank: { model: 'Qwen3-Reranker-8B' },

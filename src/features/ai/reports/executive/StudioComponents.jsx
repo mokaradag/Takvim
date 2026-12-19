@@ -14,7 +14,7 @@ import {
   reportChartEvidenceLabels, reportChartLayout,
   reportChartPartTones,
   formatReportShare, reportChartShares,
-  reportLineChartLabelled,
+  reportLineChartLabelled, reserveLineLabel,
   reportMeasureChange,
   reportMeasureChangeText,
   reportShareParts,
@@ -296,23 +296,27 @@ function LineChart({ chart, max }) {
   const y = (value) => 100 - (value / max) * 88 - 4;
   const labelled = reportLineChartLabelled(chart);
   const area = React.useRef(null);
-  // İlk ölçüme kadar en dar çizim alanını kullan. Etiket yüksekliği 11px × 1,2.
-  const [plotHeight, setPlotHeight] = React.useState(127);
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!labelled) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.height > 0) setPlotHeight(entry.contentRect.height);
-    });
-    observer.observe(area.current);
+    const node = area.current;
+    const measure = ([entry] = []) => {
+      const height = entry?.contentRect.height || node.clientHeight || 127;
+      const visible = [];
+      // Gizlenen etiketin kutusu da ölçülebilir. Genişleyen alanda yeniden gösterilebilir.
+      const labels = [...node.querySelectorAll('.ers-line-label')];
+      const boxes = labels.map((label) => {
+        const rect = label.getBoundingClientRect();
+        return rect.width ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, width: rect.width, height: rect.height }
+          : { x: parseFloat(label.style.left), y: parseFloat(label.style.top) * height / 100, width: 1, height: 13.2 };
+      });
+      labels.forEach((label, index) => { label.style.visibility = reserveLineLabel(visible, boxes[index]) ? '' : 'hidden'; });
+    };
+    measure();
+    if (typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
     return () => observer.disconnect();
-  }, [labelled]);
-  const positions = labels.map(() => []);
-  const fits = (index, value) => {
-    const top = y(value);
-    if (positions[index].some((other) => Math.abs(other - top) * plotHeight / 100 < 13.2)) return false;
-    positions[index].push(top);
-    return true;
-  };
+  }, [labelled, chart, valueOf]);
   return <div className="ers-vchart is-line" style={{ '--ers-vchart-cols': labels.length }}>
     <div className="ers-vchart-plot"><div ref={area} className="ers-line-area">
       <svg className="ers-line-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
@@ -333,8 +337,8 @@ function LineChart({ chart, max }) {
         <span key={JSON.stringify([series.ad, index])} className="ers-line-point"
           style={{ left: `${x(index)}%`, top: `${y(point.olcu.deger)}%`, '--ers-series': SERIES_COLOURS[seriesIndex] }} />
       )))}
-      {/* Aynı dönemde çakışan değerler şekil açıklamasında ve listede kalır. */}
-      {labelled && chart.seriler.map((series) => series.noktalar.map((point, index) => point.olcu.tur === 'deger' && fits(index, point.olcu.deger) && (
+      {/* Çakışan değerler şekil açıklamasında ve listede kalır. */}
+      {labelled && chart.seriler.map((series) => series.noktalar.map((point, index) => point.olcu.tur === 'deger' && (
         <span key={JSON.stringify(['d', series.ad, index])} className="ers-line-label" aria-hidden="true"
           style={{ left: `${x(index)}%`, top: `${y(point.olcu.deger)}%` }}>{formatReportMeasure(point.olcu, reportShareParts(point.olcu, valueOf))}</span>
       )))}
@@ -375,7 +379,10 @@ function ChartScroll({ chart, vertical, children }) {
   const [overflow, setOverflow] = React.useState(false);
   React.useEffect(() => {
     const node = region.current;
-    const observer = new ResizeObserver(() => setOverflow(node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight));
+    const measure = () => setOverflow(node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight);
+    measure();
+    if (typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(measure);
     observer.observe(node);
     observer.observe(node.firstElementChild);
     return () => observer.disconnect();

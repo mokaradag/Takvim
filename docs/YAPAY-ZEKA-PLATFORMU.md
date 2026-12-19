@@ -333,7 +333,6 @@ bağlıdır ve bilinmedikçe boş bırakılır.
 | `speech.tts.quality` | Metinden konuşmaya (yüksek kalite) | `speech.tts` |
 | `image.generation` | Görsel üretimi | `image.generation` |
 | `report.writer` | Yönetici raporu yazarı | `chat` |
-| `report.writer.quality` | Yönetici raporu yazarı (yüksek kalite) | `chat` |
 
 Aşama 1'de yalnızca `chat.fast` kullanılır (bağlantı sınaması). Aşama 4B'de
 `embedding` ve `rerank` anlamsal aday keşfinde kullanılır. Aşama 2'de
@@ -343,9 +342,10 @@ düşünme `chat.tools.reasoning` ile çalışır; kipin araç profili yoksa o k
 Rota verisi seçiliyken `unavailable` verir; kullanıcı Genel sohbet seçerse
 genel sohbet profilini kullanır. Diğer profiller sonraki aşamaların sözleşmesidir.
 
-Yönetici raporu için `report.writer` (otomatik) ve `report.writer.quality` (yüksek kalite) profilleri
-sohbetten ayrı tutulur (`AI_REPORT_PROFILES`). İkisi de `DeepSeek-V4.1-Flash-1214` kullanır.
-Çıktı üst sınırı düşünme payıyla birlikte 65.536 belirteçtir. Süre sınırı sırasıyla 240 ve 600 saniyedir.
+Rapor oluşturma ve düzeltme için tek profil `report.writer`, tek model `DeepSeek-V4.1-Flash-1214`.
+Çıktı üst sınırı düşünme payıyla birlikte 65.536 belirteç, süre sınırı 240 saniyedir.
+Ürün sahibi 19.12.2026 tarihinde üretimde kullanımı onayladı. Canlı erişim ve kurumsal kabul bekliyor.
+Eski harici kayıtlardaki `report.writer.quality` doğrulanır ve devre dışı bırakılır. Bu satırı kaldırın.
 Dış kayıtta bir profil eksikse ağ geçidi `AI_CONFIGURATION_ERROR` ve `PROFILE_NOT_CONFIGURED` döndürür.
 Yönlendirme kararı, [4I kıyas ve kabul ölçümlerinin](BILGIN-4I-KIYAS-VE-KABUL-CERCEVESI.md) yerini tutmaz.
 
@@ -368,7 +368,7 @@ değişmez; JSON güncellenir ve Rota yeniden başlatılır.
 | --- | --- | --- | ---: |
 | Standart Bilgin | `chat.fast`, `chat.general`, `chat.tools` | `Nemotron-3.5-Super-VL-120B-A12B-NVFP4` | 114688 |
 | Derin düşünme | `chat.reasoning`, `chat.tools.reasoning` | `Qwen4-35B-A3B` | 262144 |
-| Rapor yazımı | `report.writer`, `report.writer.quality` | `DeepSeek-V4.1-Flash-1214` | 524288 |
+| Rapor yazımı | `report.writer` | `DeepSeek-V4.1-Flash-1214` | 524288 |
 
 Katalog ekranındaki 112K ve 256K değerleri 1024 tabanıyla çevrildi. DeepSeek için ekrandaki 524K
 önceki kayıtla aynı 524288 belirteç olarak yorumlandı. Üç modelde araç ve görsel girdi simgeleri var.
@@ -1587,8 +1587,7 @@ Bu şart, süreç içi üretim hakkı ve silme iptalinin aynı yerde uygulanmas�
 çok örnekli destek için önce paylaşılan üretim kirası ve iptal koordinasyonu gerekir.
 
 **Yönetici Rapor Stüdyosu (Aşama 4I-D).** `MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED=true` ve etkin bir
-`report.writer` veya `report.writer.quality` profil eşlemesiyle açılır. `Otomatik` seçimi `report.writer` gerektirir.
-Yalnızca kalite profili eşliyse Gelişmiş seçenekler bölümünden `Yüksek kalite` seçilir.
+`report.writer` eşlemesi gerektirir. Yönetici model seçmez.
 Uçları `/api/mergen-rota/ai/reports/executive/*` altındadır (seçenekler,
 taslak üretimi ve kendi taslak listesi, taslak okuma/kaydetme/silme, düzeltme, onay, belge). Taslaklar kalıcı
 saklanmaz: süreç belleğinde kullanıcı başına en çok 3, süreç başına en çok 64 taslak, en çok 60 dakika tutulur ve

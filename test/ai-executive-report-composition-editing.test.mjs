@@ -1114,3 +1114,132 @@ test('taşınan grafik eski başlığı alınca iki olası kaynaktan yalnız bir
   ] };
   assert.deepEqual(editing.clearedLayoutEntries([other, ...records], after, next, 3), [other]);
 });
+
+test('metni kalan bölümden başlığı ve boyutu değiştirilerek taşınan grafik önceki boşaltmayı tüketmez', async () => {
+  const { findStudioDraft } = await import('../src/server/ai/report/reportStudioStore.js');
+  const { REPORT_BENCH_USERS } = await import('./helpers/executiveReportBenchmarkSeed.mjs');
+  for (const reopen of [false, true]) await withStudioStack({}, async ({ deps }) => {
+    const body = config();
+    body.istek.kapsam = { tur: 'projeler', kimlikler: ['PRJ-PUSULA'] };
+    let view = await generate(deps, body);
+    const stored = findStudioDraft(view.kimlik, REPORT_BENCH_USERS.YONETICI, deps.now().getTime()).entry;
+    const doc = structuredClone(view.belge);
+    const section = (id) => doc.bolumler.find((part) => part.kimlik === id);
+    const a = { ...entry('oncelikler:grafik.1', 0, { tur: 'olcu', olculer: ['E3', 'E4'] }), cizim: 'cubuk', baslik: 'İşler', boyut: 'kompakt' };
+    const b = { ...a, kimlik: 'riskler:grafik.1', baslik: 'Riskler', boyut: 'tam' };
+    for (const item of [a, b]) {
+      section(item.kimlik.split(':')[0]).bilesenler = [item];
+      stored.duzenKimlikleri.set(item.kimlik, editing.layoutDerivationKey(item));
+    }
+    stored.belge = stored.revizyonlar[0].belge = structuredClone(doc);
+    const first = view.surum;
+    const commit = async () => { view = await save(deps, view, structuredClone(doc)); };
+    const blocks = section('oncelikler').bloklar;
+    Object.assign(section('oncelikler'), { bloklar: [], bilesenler: [] });
+    await commit();
+    if (reopen) {
+      section('oncelikler').bloklar = blocks;
+      await commit();
+    }
+    section('riskler').bilesenler = [];
+    section('faaliyetler').bilesenler = [{ ...a, kimlik: 'faaliyetler:grafik.9' }];
+    await commit();
+    Object.assign(section('oncelikler'), { bloklar: blocks, bilesenler: [a] });
+    await commit();
+    assert.equal(freeOf(view, 'oncelikler')[0].veri.cizim, 'cubuk');
+    await rejectsCode(save(deps, view, withLayout({ belge: doc }, 'riskler', [b])));
+    view = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: { surum: view.surum, incelemeSurumu: view.incelemeSurumu, geriYukle: first } });
+    view = await svc.readStudioDraft({ draftId: view.kimlik, deps });
+    const changed = { ...b, baslik: 'Değişen riskler', boyut: 'standart' };
+    const later = await save(deps, view, withLayout(view, 'riskler', [changed]));
+    assert.equal(freeOf(later, 'riskler')[0].veri.baslik, changed.baslik);
+  });
+});
+
+test('canlı taşıma, ayrı boşaltmalar ve ortak alternatifler belge sırasından bağımsız tüketilir', () => {
+  const measures = new Map(['E1', 'E2'].map((kimlik) => [kimlik, { kimlik, etiket: kimlik, olcu: cell(3, kimlik) }]));
+  const a = { ...entry('faaliyetler:grafik.1', 0, { tur: 'olcu', olculer: ['E1', 'E2'] }), baslik: 'İşler' };
+  const b = { ...a, kimlik: 'riskler:grafik.1', baslik: 'Riskler' };
+  const c = { ...a, kimlik: 'oncelikler:grafik.1', baslik: 'Plan' };
+  const d = { ...a, kimlik: 'genel_sonuc:grafik.1', baslik: 'Yeni' };
+  for (const reverse of [false, true]) {
+    const order = (list) => reverse ? [...list].reverse() : list;
+    const layout = (items, open = []) => ({ bolumler: order([a, b, c, d]).map((source) => {
+      const kimlik = source.kimlik.split(':')[0];
+      const bilesenler = order(items.filter((item) => item.kimlik.startsWith(kimlik + ':')));
+      return { kimlik, bilesenler, bloklar: bilesenler.length || open.includes(source) ? [paragraph('Metin')] : [] };
+    }) });
+    const replay = (...docs) => docs.reduce((rights, doc, i) => i ? editing.clearedLayoutEntries(rights, docs[i - 1], doc, i) : rights, []);
+    const original = layout([a, b, c]);
+    const cleared = layout([b, c]);
+    const moved = { ...d, baslik: a.baslik };
+    const separate = layout([moved], [b]);
+    assert.deepEqual(new Set(replay(original, cleared, separate).map((r) => r.item.kimlik)), new Set([a.kimlik, c.kimlik]));
+    assert.deepEqual(replay(original, cleared, separate, layout([moved, c]), layout([moved, a, c])), []);
+    const similar = { ...c, baslik: a.baslik };
+    const sameTitle = replay(layout([a, b, similar]), layout([b, similar]), separate);
+    assert.deepEqual(new Set(sameTitle.map((r) => r.item.kimlik)), new Set([a.kimlik, c.kimlik]));
+    const shared = layout([d]);
+    const records = replay(original, shared);
+    assert.equal(records.length, 2);
+    const alternative = records[0].alternatives[0];
+    const restored = layout([alternative, records[0].item, d]);
+    assert.deepEqual(replay(original, shared, restored), []);
+    const once = layout([alternative, d]);
+    const twice = layout([d, { ...d, kimlik: 'genel_sonuc:grafik.2', baslik: alternative.baslik }], [alternative]);
+    const remaining = replay(original, shared, once, twice);
+    assert.equal(remaining.length, 1);
+    assert.ok(!remaining[0].alternatives?.some((item) => item.kimlik === alternative.kimlik));
+    const pair = replay(original, cleared, shared);
+    assert.equal(pair.length, 2);
+    for (const item of [b, c]) assert.throws(() => editing.materializeLayoutEntry(item, {
+      measures, savedDocument: shared, document: layout([b, c, d]), clearedEntries: pair
+    }), editing.ReportLayoutError);
+  }
+});
+
+test('örtüşen geri alma kayıtları gerçek boşaltma ve taşımalardan kurulur, her grafik ayrı hak kullanır', () => {
+  const measures = new Map(['E1', 'E2'].map((kimlik) => [kimlik, { kimlik, etiket: kimlik, olcu: cell(3, kimlik) }]));
+  const chart = (kimlik, baslik) => ({ ...entry(kimlik, 0, { tur: 'olcu', olculer: ['E1', 'E2'] }), baslik });
+  const p = chart('oncelikler:grafik.1', 'Geçmiş');
+  const b = chart('oncelikler:grafik.2', 'Ortak');
+  const d = chart('riskler:grafik.1', 'Ortak');
+  const c = chart('riskler:grafik.2', 'Plan');
+  const s = chart('faaliyetler:grafik.1', 'Ortak');
+  const t = chart('faaliyetler:grafik.2', 'Yeni');
+  const layout = (items, open = []) => ({ bolumler: ['riskler', 'oncelikler', 'faaliyetler', 'genel_sonuc'].map((kimlik) => {
+    const bilesenler = items.filter((item) => item.kimlik.startsWith(kimlik + ':'));
+    return { kimlik, bilesenler, bloklar: bilesenler.length || open.includes(kimlik) ? [paragraph('Metin')] : [] };
+  }) });
+  const verify = (prior, savedDocument, document) => {
+    for (const item of document.bolumler.flatMap((part) => part.bilesenler)) {
+      const data = editing.materializeLayoutEntry(item, { measures, savedDocument, document, clearedEntries: prior });
+      assert.equal(data.veri.seriler[0].noktalar.length, 2);
+    }
+    assert.deepEqual(editing.clearedLayoutEntries(prior, savedDocument, document, 3), []);
+  };
+  // İki taşımanın biri sunumunu korur. Diğeri iki kaydın da olası kaynağıdır.
+  const saved = layout([s, t]);
+  const rights = editing.clearedLayoutEntries([], layout([b, c, d, p]), saved, 1);
+  assert.deepEqual(rights.map((r) => [r.item.kimlik, r.alternatives.map((item) => item.kimlik).sort()]),
+    [[d.kimlik, [p.kimlik, b.kimlik]], [c.kimlik, [p.kimlik]]]);
+  const moved = { ...s, kimlik: 'genel_sonuc:grafik.1', boyut: 'tam', baslik: 'Son durum' };
+  verify(rights, saved, layout([p, b, moved, t]));
+  verify([...rights].reverse(), saved, layout([t, moved, b, p]));
+  // Eski başlığın geri geldiği taşımada B hem birincil hem alternatif kimliktir.
+  const old = { ...p, kimlik: 'riskler:grafik.1' };
+  const source = { ...c, kimlik: 'faaliyetler:grafik.2' };
+  const first = layout([b, c]);
+  const second = layout([{ ...s, baslik: p.baslik }]);
+  const empty = layout([source, b]);
+  const cleared = editing.clearedLayoutEntries([], layout([old, b, source]), empty, 1);
+  const pending = editing.clearedLayoutEntries(cleared, empty, first, 2);
+  const competing = editing.clearedLayoutEntries(pending, first, second, 2);
+  assert.ok(competing.some((r) => r.item.kimlik === b.kimlik));
+  assert.ok(competing.some((r) => r.alternatives?.some((item) => item.kimlik === b.kimlik)));
+  verify(competing, second, layout([b, { ...moved, kimlik: 'oncelikler:grafik.3' }, s], ['riskler']));
+  // Canlı grafik aynı bölüme taşınabilir. Boşaltılmış grafik yalnız başka bölüme taşınabilir.
+  const before = layout([s]);
+  const previous = editing.clearedLayoutEntries([], layout([s, { ...p, kimlik: 'riskler:grafik.1' }]), before, 1);
+  verify(previous, before, layout([{ ...s, kimlik: 'oncelikler:grafik.2' }, { ...p, kimlik: 'riskler:grafik.3' }]));
+});

@@ -233,7 +233,7 @@ Kurum içi aday nitelendirmesi, kör insan puanlaması ve dolayısıyla `rapor_y
 2. **İşlevsel kapsam** — Rapor yazarı (`4i-yazim-1`): stil belgesinden doğrulanan sistem yönergesi (`yazar-istemi-5`),
    belirlenimci bölüm planı (bölümler, ayrıntı ve odak, sözcük bütçesi, kaldırılamaz bütünlük açıklamaları), ≤ 32 KiB
    kanıt iletileri, yapılandırılmış çıktı (bölüm → paragraf → serbest metin + iddia eki) ve kapalı şemalı ayrıştırıcı;
-   sunucu yazarı; rapor profilleri (18.12.2026 itibarıyla DeepSeek); 48 senaryonun dondurulmuş kanıt paketi kümesi; nitelendirme,
+   sunucu yazarı; tek rapor profili (`report.writer` → DeepSeek); 48 senaryonun dondurulmuş kanıt paketi kümesi; nitelendirme,
    vekil koşu, özet, kör puanlama paketi ve anlatı önizleme araçları.
 3. **Yeniden kullanılan altyapı** — Ağ geçidi `completeChat` (kimlik, kapasite, süre, iptal, profil çözümü), model
    kaydı doğrulayıcısı, 4I-A kanıt kurucusu ve sözleşmesi (`validateEvidencePackageContract`), sentetik SQL ikizi,
@@ -251,7 +251,7 @@ Kurum içi aday nitelendirmesi, kör insan puanlaması ve dolayısıyla `rapor_y
    `test/fixtures/bilgin-executive-report-writer-packages.json`; kayıtlar `docs/kayitlar/4i-b-vekil-kosusu-2026-11-25/`.
 6. **Gözlenebilir çıktılar** — Gerçek yazar hattının ürettiği değiştirilmemiş taslaklar (haftalık, aylık, başarı ve
    risk odaklı, dönem karşılaştırmalı, zengin not sentezi, çelişkili/eksik kanıt) `anlati-ornekleri.md` içinde; 48
-   senaryonun ham koşu kaydı; kör puanlama paketi. DeepSeek, Qwen ve taban model taslakları **bekliyor**.
+   senaryonun ham koşu kaydı; kör puanlama paketi. Kurum içi DeepSeek taslakları **bekliyor**.
 7. **Gerekli referans görüntüleri ve varlıklar** — Model kataloğu görüntüleri (aday kimlikleri); insan dili örnek
    rapor (editoryal hedef; bu oturumda erişilemedi, kabul çerçevesindeki ayar örnekleri kullanıldı).
 8. **İşlevsel ve işlevsel olmayan kabul ölçütleri** — Kabul çerçevesi §5: 4I-B taslak A kapıları (rapor başına
@@ -270,20 +270,29 @@ Kurum içi aday nitelendirmesi, kör insan puanlaması ve dolayısıyla `rapor_y
 11. **Regresyon gereksinimleri** — Sohbet profilleri, yönergesi ve kıyas kapıları değişmedi; ağ geçidi sınırları
     yükseltilmedi; planlayıcı köprüsünün varsayılanları (4096 belirteç, düşünme kapalı, tek API çağrısı) aynen geçerli.
 12. **Başarım ve kaynak** — Taslak başına 1 yazım çağrısı; çıktı isteği akıl yürütme payı içerir (profil sınırıyla
-    daraltılır); ön yazar süre kapısı `rapor_yazari_otomatik` için p95 ≤ 240 sn, `rapor_yazari_yuksek_kalite` için
-    ≤ 600 sn (kurum içinde ölçülecek; vekil süresi kurum içi başarımı öngörmez).
+    daraltılır); ön yazar süre kapısı `rapor_yazari_otomatik` için p95 ≤ 240 sn (kurum içinde ölçülecek; vekil süresi kurum içi başarımı öngörmez).
 13. **Bağımlılıklar** — 4I-A; canlı model kataloğu doğrulaması; kurum içi model erişimi; iki kör insan puanlayıcı.
-14. **Riskler ve geri alma** — `rapor_yazari_otomatik` için hiçbir aday A, B ve p95 ≤ 240 sn eşiklerini geçmezse
+14. **Riskler ve geri alma** — `rapor_yazari_otomatik` için DeepSeek A, B ve p95 ≤ 240 sn eşiklerini geçmezse
     4I-B kabulü **ENGELLİ** olur (eşik gevşetilmez). İskeletsiz istem sürümlerinde vekil modelin sözleşme dışı yanıtları
     (%4–15, tamamına yakını düşünmesiz yanıtlar) üretimde tek çağrı bütçesiyle raporun düşmesi demektir; kurum içi
-    adaylarda bu oran ayrıca ölçülmelidir (otomatik onarım katmanı yoktur; sözleşme dışı yanıt raporu üretmez). Geri almak için dış kayıttan iki yazar
-    eşlemesini kaldırıp uygulamayı yeniden başlatın.
+    yazarda bu oran ayrıca ölçülmelidir (otomatik onarım katmanı yoktur; sözleşme dışı yanıt raporu üretmez). 19.12.2026 kararıyla DeepSeek
+    üretimde hemen kullanılabilir. Oluşturma ve düzeltme çağrılarını durdurmak için etkin kayıt türünü doğrulayın.
+    - `MERGEN_ROTA_AI_MODEL_REGISTRY_PATH` tanımlıysa etkin harici JSON kaydından `report.writer`
+      eşlemesini kaldırıp yeniden başlatın. Profil `PROFILE_NOT_CONFIGURED` döndürür. Yerleşik modele geçilmez.
+      Eski dosyada `report.writer.quality` kalmışsa onu da kaldırın. Bu sürümde yönlendirmeye katılmaz,
+      ancak eski koda dönülürse tekrar etkinleşebilir.
+    - Yol tanımlı değilse yerleşik kayıt kullanılır. Kullanılmayan JSON dosyasını değiştirmek etkisizdir.
+      `MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED=false` ile Stüdyoyu kapatın veya yukarıdaki yolu
+      yazarı eşlemeyen geçerli bir harici kayda ayarlayın ve yeniden başlatın. Bir başka seçenek,
+      sahibinin onayıyla uygulamayı önceki eşlemelerin bulunduğu sürüme döndürmektir.
+    - Harici kayıt kod geri alındığında yerinde kalır. Etkin dosyayı ayrıca doğrulayın.
+      Yeni çağrıları durdurmak sağlayıcıya gönderilmiş istekleri geri almaz.
 15. **Kapsam dışı** — DOCX (4I-C), arayüz ve uçlar (4I-D), gerçek belge yükleme (4I-E). Onarım döngüsü ve üretim
     nesnel doğrulayıcısı ilk planda 4I-C idi; o artım iptal edildi (karar günlüğü 2026-11-29).
 16. **Durum ve doğrulama kanıtı** — Ayrı durumlar: (1) mühendislik uygulaması **TAMAMLANDI**; (2) belirlenimci
     doğrulama **DOĞRULANDI**; (3) vekil canlı doğrulama **YAPILDI** (vekil model, nitelendirme değildir); (4) kör insan
-    editoryal puanlaması **BEKLİYOR** (paket hazır); (5) kurum içi DeepSeek/Qwen/taban nitelendirmesi **BEKLİYOR**
-    (`GET /models` ve kurum içi erişim yok); (6) üretim kabulü **BEKLİYOR**. Sayılar §Oturum devri'ndedir.
+    editoryal puanlaması **BEKLİYOR** (paket hazır); (5) kurum içi DeepSeek nitelendirmesi **BEKLİYOR**
+    (`GET /models` ve kurum içi erişim yok); (6) üretimde kullanım **ONAYLANDI**, kurumsal kalite kabulü **BEKLİYOR**. Sayılar §Oturum devri'ndedir.
 
 ---
 
@@ -359,7 +368,7 @@ tamamlandı; kurum içi Microsoft Word görsel kabulü, resmî logo varlıkları
 1. **Amaç ve kullanıcı değeri** — Yöneticinin geliştirici yardımı olmadan rapor oluşturması, düzeltmesi,
    sonlandırması ve indirmesi.
 2. **İşlevsel kapsam** — Varsayılan görünüm (tür, dönem, kapsam, ayrıntı, Rapor Oluştur); gelişmiş panel (odak,
-   bölümler, notlar, karşılaştırma, görseller, nitelikli model; belge zenginleştirme seçeneği 4I-D'de yer almaz,
+   bölümler, notlar, karşılaştırma, görseller; belge zenginleştirme seçeneği 4I-D'de yer almaz,
    4I-E'de eklenir); ilerleme ve iptal; önizleme; maddi iddiaların yönetici incelemesi; bölüm düzeltme isteği; metin
    düzenleme; sonlandırma; 4I-C üreticisiyle DOCX indirme.
 3. **Yeniden kullanılan altyapı** — Uygulama tasarım değişkenleri ve bileşenleri, kimlik/oturum, mevcut rapor
@@ -376,8 +385,8 @@ tamamlandı; kurum içi Microsoft Word görsel kabulü, resmî logo varlıkları
    `test/helpers/executiveStudioSeed.mjs` (`UI_SEED=studio`).
 6. **Gözlenebilir çıktılar** — Bir yöneticinin uçtan uca rapor oluşturup düzelttiği ve indirdiği ekran kayıtları;
    masaüstü/dar, açık/koyu görünümler.
-7. **Gerekli referans görüntüleri ve varlıklar** — Kurumsal palet ve tasarım dili; model kataloğu (yalnızca
-   nitelikli seçenekler).
+7. **Gerekli referans görüntüleri ve varlıklar** — Kurumsal palet ve tasarım dili; model kataloğu (tek rapor yazarı,
+   resmî kabul için zorunlu nitelendirme).
 8. **İşlevsel ve işlevsel olmayan kabul ölçütleri** — Varsayılan görünüm sade; gelişmiş seçenekler göze batmaz;
    kurumsal biçim seçeneklerden bağımsız; erişilebilirlik ve klavye; dar ekranda okunur; önizleme → veri değişimi →
    sonlandırma akışında metin, tablo, grafik ve kapak `VERI_ANI` tek bir tutarlı kesite bağlı kalır.
@@ -544,6 +553,7 @@ Aşağıdakiler **Aşama 4J**'ye aittir ve 4I'ye sessizce taşınmaz:
 | 2026-12-10 | 4I-E3 üç alt artıma ayrıldı (E3A sözleşme ve sunum tercihleri, E3B üretim ve sayısal çözüm, E3C dinamik DOCX); E3A yeni üretim sürümü açmaz, `4i-kompozisyon-3` E3B'dedir | Tek değişiklikte yakınsama ve onay eşliği riski; v1/v2 ve 48 senaryo eşitliği sessizce değişmez (4I-E yol haritası §13.1, §22) |
 | 2026-12-11 | PR #139 birleştirildi. v2.3 ile B ve C aynı E3B/C işlevsel PR'ının iç iş paketleri olarak planlandı | E3A sözleşmeleri ortak tabandır. Stüdyo ve Word birlikte teslim edilerek eksik çıktı, geçici onay kuralları ve ek inceleme turları önlenir (4I-E yol haritası §4 ve §22) |
 | 2026-12-18 | İki rapor profili `DeepSeek-V4.1-Flash-1214` kullanıyor | Kurum içi kıyas, p95 ölçümü ve kör puanlama bekliyor. Nitelendirme kaydı değişmedi. |
+| 2026-12-19 | Ürün sahibi tek kurum içi yazar olarak DeepSeek’in üretimde hemen kullanımını onayladı. | Yalnız `report.writer` kullanılır. Model seçimi ve ikinci modelle kıyas yoktur. Resmî nitelendirme ve kabul ölçütleri korunur. |
 
 ---
 
@@ -630,11 +640,11 @@ dondurulmuş sentetik kanıt paketi kümesi ve nitelendirme/vekil/önizleme ara�
   bölümler arası tekrar ve küçük modelin akıcılığıdır. Değerlendirici üç taslağı daha mekaniğe yakın buldu (ikinci bir
   puanlayıcı birini ya da ikisini işaretleyebilir; oran eşiğe yaklaşır). S25'te değer düzeyi taramanın yakalayamadığı
   ilişkisel bir hata (4 Kasım işi 6 Kasım işinden sonra anlatılmış) ve iki dayanaksız yargı saptandı; bu tür hatalar 4I-C
-  anlamsal destek denetiminin kapsamıdır. Formal B kapısı kurum içi adaylar ve iki kör insan puanlayıcıyla kapanır.
+  anlamsal destek denetiminin kapsamıdır. Formal B kapısı kurum içi tek yazar ve iki kör insan puanlayıcıyla kapanır.
   İki kör insan puanlayıcı için paket `kor-puanlama-paketi.md` + `kor-puanlama-cizelgesi.csv` hazır (**bekliyor**).
-- **Bekleyen dış ön koşullar:** kurum içi `GET /models` ile aday kimliklerinin doğrulanması; DeepSeek, Qwen ve taban
-  modellerle 48 senaryonun koşulması (`node scripts/report-writer-qualification.mjs kosu --tasiyici kurum-ici --model <katalog_kimliği> --dagitim-ortami <ortam> --dusunme-kipi <ör. kapali> --nicemleme <ör. fp8> --cikti <kosu.jsonl>`, doğrulanan her aday için ayrı; bu üç üst veri bayrağından herhangi biri verilmezse `ozet` süre kapısını `eksik_ayar_bekliyor` olarak bırakır); iki kör insan
-  puanlayıcı; kurum içi p95; nitelikli model çıkarsa `report.writer` eşlemesi ve stil belgesinde rol kaydı.
+- **Bekleyen dış ön koşullar:** kurum içi `GET /models` ile DeepSeek kimliğinin doğrulanması ve bu modelle
+  48 senaryonun koşulması (`node scripts/report-writer-qualification.mjs kosu --tasiyici kurum-ici --model <katalog_kimliği> --dagitim-ortami <ortam> --dusunme-kipi <ör. kapali> --nicemleme <ör. fp8> --cikti <kosu.jsonl>`, bu üç üst veri bayrağından herhangi biri verilmezse `ozet` süre kapısını `eksik_ayar_bekliyor` olarak bırakır); iki kör insan
+  puanlayıcı; kurum içi p95; eşikler geçilirse stil belgesinde nitelendirme kaydı.
 - **Sonraki giriş noktası:** 4I-B nitelendirmesi (kurum içi). 4I-C, 4I-B kabulünden sonra başlar.
   _(Not, 2026-11-29: bu satırdaki "4I-C" iptal edilen eski 4I-C'dir; yeni 4I-C belge üretimi 4I-B kabulünü
   beklemeden sentetik taslaklarla uygulandı, üretim kabulü 4I-B nitelendirmesine bağlıdır.)_
@@ -670,7 +680,7 @@ Taban: `main` (PR #129 ve PR #130 birleştirilmiş durumda). Taban tam paket **7
 Uygulandı: beş aşamalı Stüdyo (Yapılandır → Oluştur → Düzenle → İncele ve Onayla → İndir); `4i-studyo-1` yapılandırma
 sözleşmesi (hazır ayarlar, dönem kısayolları, yetkili kapsam, ayrıntı düzeyinin kanıt sınırına gerçek etkisi, kanonik
 görev seçimi ve risk tabanı, hedef kitle ve üslup, güvenilmez kısa yönetici isteği, isteğe bağlı bölümler, karşılaştırma,
-açık not rızası, görsel sunum, açık/lacivert kapak, künye, nitelikli model seçimi); gerçek evreli SSE üretimi ve iptal;
+açık not rızası, görsel sunum, açık/lacivert kapak, künye); gerçek evreli SSE üretimi ve iptal;
 ProseMirror tabanlı bölüm düzenleyicileri (alt başlık, madde, numara, kalın, italik, altı çizili, geri al/yinele,
 kısayollar, Bul/Değiştir, güvenli yapıştırma, anahat, odak kipi), sunucuya ait korumalı bloklar; sınırlı geçici sürüm
 geçmişi; tek çağrılı Bilgin ile düzeltme ve karşılaştırma; bölüm incelemesi ve açık onay; zengin metinli kurumsal DOCX
