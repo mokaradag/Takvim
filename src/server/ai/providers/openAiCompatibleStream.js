@@ -107,6 +107,11 @@ export function completionFinishReason(value) {
   return reason === 'max_tokens' || reason === 'max_output_tokens' ? 'length' : reason.slice(0, 40);
 }
 
+function hasReasoningContent(part) {
+  if (!['reasoning', 'reasoning_content', 'thinking'].includes(part.type)) return false;
+  return [part.text, part[part.type]].some((value) => typeof value === 'string' && value.length > 0);
+}
+
 /** Yalnız açık metin parçaları görünür. Akıl yürütmeden yalnızca varlık bilgisi alınır. */
 export function completionContent(message, errorReason = 'STREAM_EVENT_MALFORMED') {
   const hidden = [message?.reasoning_content, message?.reasoning];
@@ -121,9 +126,7 @@ export function completionContent(message, errorReason = 'STREAM_EVENT_MALFORMED
     if (part.type === 'text' || part.type === 'output_text') {
       if (typeof part.text !== 'string') throw invalid(errorReason);
       parts.push(part.text);
-    } else if (part.type === 'reasoning' || part.type === 'reasoning_content' || part.type === 'thinking') {
-      if ([part.text, part[part.type]].some((value) => typeof value === 'string' && value.length > 0)) reasoning = true;
-    }
+    } else if (hasReasoningContent(part)) reasoning = true;
   }
   return { content: parts.join(''), reasoning };
 }
