@@ -609,3 +609,68 @@ for (const [label, interruption] of [['kesik', lengthSelection], ['boş', emptyS
     assert.match(retry.messages.at(-1).content, /"kind":"unavailable"/);
   });
 }
+
+for (const scenario of ['süre aşımı', 'dolu kuyruk', 'iptal']) {
+  test(`Derin kabulünde ${scenario} durumunda ortak süre, kira ve tek onarım sınırı korunur`, async (t) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'bilgin-kapasite-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const file = path.join(directory, 'modeller.json');
+    await writeFile(file, JSON.stringify({ ...DEFAULT_AI_MODEL_REGISTRY,
+      models: DEFAULT_AI_MODEL_REGISTRY.models.map(model => model.id === DEEP ? { ...model, maxConcurrency: 1 } : model) }));
+    const stack = stackFor(t, { env: { MERGEN_ROTA_AI_MODEL_REGISTRY_PATH: file,
+      MERGEN_ROTA_AI_QUEUE_TIMEOUT_MS: scenario === 'süre aşımı' ? '100' : '20000',
+      MERGEN_ROTA_AI_MAX_QUEUED_PER_USER: scenario === 'dolu kuyruk' ? '0' : '1' } });
+    const logs = captureConsole(t);
+    const { getAiGateway } = await import('../src/server/ai/aiRuntime.js');
+    const gateway = getAiGateway();
+    const slot = Promise.withResolvers();
+    const admitted = Promise.withResolvers();
+    const occupied = gateway.runToolSession({ profile: 'chat.tools.reasoning', run: () => {
+      admitted.resolve();
+      return slot.promise;
+    } });
+    t.after(async () => { slot.resolve(); await occupied; });
+    await Promise.race([admitted.promise, occupied]);
+    const sessions = t.mock.method(gateway, 'runToolSession');
+    const cancelled = scenario === 'iptal';
+    stack.provider.enqueue(lengthSelection, ...cancelled ? [] : [countPlan]);
+    const controller = new AbortController();
+    const pending = sendTurn({ turnId: randomUUID(), message: QUESTION }, { signal: controller.signal });
+    if (cancelled) {
+      await until(() => aiRuntimeLoad()?.queued === 1, 100000);
+      controller.abort();
+      await pending.catch(() => null);
+      await until(() => aiRuntimeLoad()?.queued === 0 && activeAssistantGenerationCountForTests() === 0);
+      assert.deepEqual(stack.db.aiConversationMessages.map(row => row.Role), ['user']);
+      assert.equal(stack.provider.calls.length, 1);
+      assert.equal(sessions.mock.callCount(), 2);
+    } else {
+      const answer = doneOf(await pending)?.assistantMessage;
+      assert.equal(answer?.finishReason, 'stop');
+      const attempts = sessions.mock.calls.map(call => call.arguments[0]);
+      assert.deepEqual(attempts.map(item => item.profile), ['chat.tools', 'chat.tools.reasoning', 'chat.tools']);
+      assert.ok(attempts[0].lifecycle.deadline);
+      assert.ok(attempts.every(item => item.lifecycle === attempts[0].lifecycle));
+      assert.deepEqual(stack.provider.calls.map(call => call.model), [STANDARD, STANDARD]);
+      const [{ context }] = logLines(logs, 'ai.grounded.turn');
+      assert.deepEqual([context.modelRounds, context.repairs, context.toolCalls], [2, 1, 1]);
+      assert.equal(context.rounds[1].purpose, 'repair');
+      assert.equal(context.escalation.outcome, scenario === 'süre aşımı' ? 'timeout' : 'error');
+    }
+    slot.resolve();
+    await occupied;
+    assert.equal(aiRuntimeLoad().active, 0);
+  });
+}
+
+test('Derin model başladıktan sonra kapasite hatası Standart plana geri dönmez', async (t) => {
+  const stack = stackFor(t);
+  const logs = captureConsole(t);
+  stack.provider.enqueue(lengthSelection, { type: 'script', respond: () => { throw new AiError('AI_BUSY'); } });
+  const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: QUESTION }))?.assistantMessage;
+  assert.equal(answer?.finishReason, 'grounding_failed');
+  assert.deepEqual(stack.provider.calls.map(call => call.model), [STANDARD, DEEP]);
+  const [{ context }] = logLines(logs, 'ai.grounded.turn');
+  assert.deepEqual([context.repairs, context.toolCalls], [0, 0]);
+  assert.equal(aiRuntimeLoad().active, 0);
+});

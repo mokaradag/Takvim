@@ -562,3 +562,32 @@ for (const ranked of [false, true]) {
     }
   });
 }
+
+for (const [label, finishReason, revoked] of [['boş', 'stop', false], ['kesik', 'length', false], ['yetkisi geri alınan', 'stop', true]]) {
+  test(`son açıklama denemesi de ${label} olduğunda yalnız güncel adaylar teslim edilir`, async (t) => {
+    const stack = stackFor(t);
+    const logs = captureConsole(t);
+    const text = 'Okuma görevi';
+    const request = { operation: 'value', metrics: ['task.status'], population: { tool: 'rota_task_detail' }, entities: [{ type: 'task', text }] };
+    const interrupted = { ...emptyRound, finishReason };
+    stack.provider.enqueue(nativePlan(request, [{ name: 'rota_task_search', arguments: { text } }]), interrupted, { type: 'script', respond: () => {
+      if (revoked) stack.db.tasks = stack.db.tasks.filter(task => !task.Title.startsWith(text));
+      return interrupted;
+    } });
+    const response = await sendTurn({ turnId: randomUUID(), message: 'Okuma görevinin durumu nedir?' });
+    const answer = doneOf(response)?.assistantMessage;
+    assert.equal(answer?.finishReason, revoked ? 'unavailable' : 'clarification');
+    if (revoked) {
+      assert.doesNotMatch(JSON.stringify(response.events), /Okuma görevi (bir|iki)/);
+      assert.equal(stack.db.aiMessageEvidence.length, 0);
+    } else {
+      assert.match(answer.content, /Okuma görevi bir/);
+      assert.match(answer.content, /Okuma görevi iki/);
+      assert.equal(stack.db.aiMessageEvidence.length, 1);
+    }
+    const [{ context }] = turnTraces(logs);
+    assert.deepEqual([context.modelRounds, context.escalated, context.repairs, context.toolCalls], [3, false, Number(finishReason === 'length'), 1]);
+    assert.equal(stack.provider.calls.at(-1).toolChoice, 'none');
+    drained(stack.provider);
+  });
+}

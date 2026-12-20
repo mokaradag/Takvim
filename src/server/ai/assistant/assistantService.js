@@ -1018,6 +1018,10 @@ async function escalateGroundedTurn(turn, request, { signal, onText, runIn }) {
     // doğrulanmış yanıt hazırdır; teslim kendi yetki denetimiyle yine denenir.
     if (timedOut && request.kind !== 'narrate') { request.traceError?.(error); throw error; }
     try {
+      // Derin oturum açılmadıysa aynı süre ve kabul denetimiyle yalnız kalan plan onarımını dene.
+      if ([AI_ERROR_CODES.AI_QUEUE_TIMEOUT, AI_ERROR_CODES.AI_BUSY].includes(error.code) && request.canRepairPlan?.()) {
+        return await runIn(turn.profile, { resume: request.resume, repairPlan: true });
+      }
       // Doğrulanmış yanıtın teslimi, süresi dolmuş model oturumuna değil isteğin kendi iptal sinyaline bağlıdır.
       return await request.fallback(onText, signal);
     } catch (fallbackError) {
