@@ -254,7 +254,9 @@ export function AssistantThread({ conversationKey, turns, phase = null, topic = 
   }, [conversationKey, turns.length]);
 
   useEffect(() => {
-    if (followingRef.current) scrollToEnd(scrollRef.current, lastTopRef);
+    const node = scrollRef.current;
+    // Tarayıcı yukarı hareketi uygulamış ancak kaydırma olayını henüz iletmemiş olabilir.
+    if (followingRef.current && node && node.scrollTop >= lastTopRef.current) scrollToEnd(node, lastTopRef);
   }, [growth]);
 
   const onScroll = (event) => {

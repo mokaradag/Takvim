@@ -2890,3 +2890,23 @@ test('kısa konuşmaya geçişte programlı konum korunur ve ilk yukarı hareket
   assert.ok(findElement(view.output, element => element.props?.className === 'rota-assistant-jump'));
   view.unmount();
 });
+
+test('kaydırma olayı beklerken gelen akış parçası okuru aşağı çekmez', () => {
+  const turns = [{ key: 'tur', user: { content: 'Soru' }, answer: { status: 'streaming', content: 'İlk' } }];
+  const view = mountComponent(AssistantThread, { conversationKey: 'a', turns });
+  const node = { scrollTop: 800, scrollHeight: 1000, clientHeight: 200, scrollTo() { this.scrollTop = this.scrollHeight - this.clientHeight; } };
+  const scroll = findElement(view.output, element => element.props?.className === 'rota-assistant-thread');
+  scroll.ref.current = node;
+  scroll.props.onScroll({ currentTarget: node });
+  node.scrollTop -= 16;
+  node.scrollHeight += 58;
+  turns[0].answer.content += ' parça';
+  view.render({ conversationKey: 'a', turns });
+  assert.equal(node.scrollTop, 784);
+  scroll.props.onScroll({ currentTarget: node });
+  turns[0].answer.content += ' devam';
+  view.render({ conversationKey: 'a', turns });
+  assert.equal(node.scrollTop, 784);
+  assert.ok(findElement(view.output, element => element.props?.className === 'rota-assistant-jump'));
+  view.unmount();
+});
