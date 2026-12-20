@@ -7,11 +7,13 @@ const { RotaAssistantPanel } = await import('../src/features/ai/assistant/RotaAs
 const { createAssistantController } = await import('../src/features/ai/assistant/assistantController.js');
 const { useModalFocusTrap } = await import('../src/hooks/useModalFocusTrap.js');
 
-function panelFor(t, focused) {
+function panelFor(t, focused, listing) {
   const requests = [];
+  const sent = [];
   const controller = createAssistantController({ api: {
+    streamAssistantTurnRequest: ({ message }) => { sent.push(message); return new Promise(() => {}); },
     loadAssistantReadinessRequest: () => new Promise(resolve => requests.push(resolve)),
-    listAssistantConversationsRequest: async () => ({ ok: true, conversations: [], nextCursor: null })
+    listAssistantConversationsRequest: async () => listing ?? { ok: true, conversations: [], nextCursor: null }
   } });
   const assistant = { controller, open: true, actual: true, focused, focusRequest: 1, launcherRef: { current: null }, close() {} };
   const panel = mountDom(RotaAssistantPanel, { assistant });
@@ -24,8 +26,10 @@ function panelFor(t, focused) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   return {
-    host: panel.host,
-    fail: () => act(async () => requests.shift()({ ok: false, code: 'DATABASE_UNAVAILABLE' })),
+    host: panel.host, sent, controller,
+    fail: (code = 'DATABASE_UNAVAILABLE') => act(async () => requests.shift()({ ok: false, code })),
+    unavailable: () => act(async () => requests.shift()({ ok: true, assistant: { available: false, modes: [] } })),
+    refresh: () => act(() => { void controller.activate({ refresh: true }); }),
     succeed: () => act(async () => requests.shift()({ ok: true, assistant: { available: true, modes: [{ id: 'standard', available: true }] } }))
   };
 }
@@ -71,3 +75,67 @@ test('kullanıcının geçtiği uygulama düğmesi hazırlık reddinde odağı k
   await fail();
   assert.equal(document.activeElement, target);
 });
+
+test('hazırlık sırasında basılı Enter göndermez, tuş bırakılıp yeniden basıldığında yalnızca bir istek çıkar', async (t) => {
+  const { host, succeed, sent } = panelFor(t, false);
+  const input = host.querySelector('textarea');
+  const enter = (options = {}, type = 'keydown') => {
+    const event = new KeyboardEvent(type, { key: 'Enter', bubbles: true, cancelable: true, ...options });
+    act(() => { input.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  assert.ok(enter());
+  await succeed();
+  assert.ok(enter({ repeat: true }));
+  assert.equal(enter({ shiftKey: true, repeat: true }), false);
+  assert.equal(enter({ isComposing: true }), false);
+  assert.deepEqual(sent, []);
+  assert.equal(input.value, 'Haftalık özet');
+  enter({}, 'keyup');
+  assert.ok(enter());
+  assert.deepEqual(sent, ['Haftalık özet']);
+});
+
+for (const code of ['SESSION_REQUIRED', 'UNAUTHORIZED']) {
+  test(`${code} reddinde yerel taslak yalnız kopyalanabilir ve oturumla birlikte silinir`, async (t) => {
+    const { host, controller, fail, sent } = panelFor(t, false);
+    await fail(code);
+    const copy = host.querySelector('textarea[readonly]');
+    assert.equal(copy?.value, 'Haftalık özet');
+    copy.select();
+    assert.equal(copy.selectionEnd, copy.value.length);
+    assert.equal(host.querySelector('form, [aria-label="Geçmiş konuşmalar"], .rota-assistant-source'), null);
+    assert.equal(controller.send('deneme').ok, false);
+    assert.deepEqual(sent, []);
+    act(() => controller.dispose());
+    assert.equal(host.querySelector('textarea').value, '');
+  });
+}
+
+for (const moved of [false, true]) {
+  test(`hazırlık düzelince odak ${moved ? 'kullanıcının seçtiği düğmede kalır' : 'bildirimden taslağa geçer'}`, async (t) => {
+    const { host, unavailable, refresh, succeed } = panelFor(t, false);
+    await unavailable();
+    assert.equal(document.activeElement, host.querySelector('[role="alert"]'));
+    refresh();
+    const close = host.querySelector('[aria-label="Bilgin’i kapat"]');
+    if (moved) close.focus();
+    await succeed();
+    assert.ok(document.activeElement === (moved ? close : host.querySelector('textarea')));
+  });
+}
+
+for (const first of [false, true]) {
+  test(`geçmiş oturumu hazırlıktan ${first ? 'önce' : 'sonra'} reddederse ilk taslak yalnızca kopyalanabilir`, async (t) => {
+    let rejectSession;
+    const listing = new Promise(resolve => { rejectSession = () => resolve({ ok: false, code: 'SESSION_REQUIRED' }); });
+    const { host, controller, succeed, sent } = panelFor(t, false, listing);
+    if (first) await act(async () => rejectSession());
+    await succeed();
+    if (!first) await act(async () => rejectSession());
+    assert.equal(host.querySelector('textarea[readonly]')?.value, 'Haftalık özet');
+    assert.equal(host.querySelector('form, [aria-label="Geçmiş konuşmalar"], .rota-assistant-source'), null);
+    assert.equal(controller.send('deneme').ok, false);
+    assert.deepEqual(sent, []);
+  });
+}

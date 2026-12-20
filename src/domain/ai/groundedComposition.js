@@ -405,6 +405,8 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
     // Tam nüfus olgusu (true) kişi önermelerinin önkoşuludur ve grupta kalır.
     const shown = presentation.facts.filter((item) => !((item.fact?.field === 'data.populationComplete' && item.fact.value === false)
       || (['data.unassignedOpenTasks', 'data.unrepresentedOpenTasks'].includes(item.fact?.field) && item.fact.value === 0)));
+    // Bir projenin başlığı aynı bölümdeki diğer nüfusları kapsayamaz.
+    const mixedProjects = new Set(shown.map(item => item.fact.semantic?.filters?.projectId?.toLowerCase() ?? null)).size > 1;
     for (const group of narrativeGroups(shown)) {
       // Yalnızca zarf sayısından oluşan ayrıntının sayımı bir önermedir; önerme söylenirse ayrıntı yinelenmez.
       const totalFact = group.envelope.find((fact) => fact.field === 'totalCount');
@@ -436,7 +438,7 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
           ? propose(ordinal, { kind: 'count', tone: 'info', evidenceId: group.evidenceId, ...noteListLead(locale, { shown: noteRows.length, total: cover.total, evidenceId: group.evidenceId, taskIds: noteTaskIds }) })
         : !cover && envelopeOnlyGroup(group, presentation.layout)
           ? propose(ordinal, countProposition(group, totalFact, locale, countFallback)) : null;
-      if (totalFact) entitle(ordinal, group, [totalFact]);
+      if (totalFact && !mixedProjects) entitle(ordinal, group, [totalFact]);
       const multi = new Set(narrativeRowCollections(group, presentation.layout));
       for (const collection of multi) {
         if (tables.size >= COMPOSITION_LIMITS.maxTables) { overflow = true; continue; }
@@ -455,7 +457,7 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
           ...(criteria ? { criteria: clip(criteria, COMPOSITION_LIMITS.maxValueChars) } : {}), columns, complete });
         const partition = group.tool === 'rota_task_analytics' && collection.endsWith('groups');
         const rowFacts = described.rows.flatMap((row) => row.entries.map(({ fact }) => fact));
-        entitle(ordinal, group, rowFacts, partition ? rowFacts[0]?.semantic?.groupBy || null : null);
+        if (!mixedProjects) entitle(ordinal, group, rowFacts, partition ? rowFacts[0]?.semantic?.groupBy || null : null);
         // Sayım ölçüsü seçilmemiş listede nüfusun tamamı kanıttaysa sayım, aynı kanıtın zarfından önerme olur.
         const population = populations.get(group.evidenceId) ?? null;
         if (!cover && !countId && !totalFact && population === described.rows.length) {
@@ -1365,6 +1367,7 @@ export function defaultComposition(composition) {
     .sort((a, b) => a - b);
   const blocks = [];
   const limits = render.limits || COMPOSITION_LIMITS;
+  let visualsLeft = contract.visuals;
   for (const part of parts.slice(0, limits.maxSayBlocks)) {
     const title = [...render.titles.values()].find((item) => item.part === part);
     if (title) blocks.push({ type: 'title', source: title.id });
@@ -1374,18 +1377,21 @@ export function defaultComposition(composition) {
     const preferred = tabled && available.filter((item) => item.kind !== 'breakdown').length >= Math.min(contract.minNarrated, available.length)
       ? available.filter((item) => item.kind !== 'breakdown') : available;
     // Bütçe önce analist sonuçlarına ayrılır (türetilmiş önermeler onları düşüremez); paragraf sırası önerme sırasıdır.
-    const budget = Math.min(contract.maxNarrated, COMPOSITION_LIMITS.maxSayItems);
+    const budget = contract.maxNarrated;
     // Sunucu çekincesi (required) bütçeden önce gelir: eksik nüfus notu hiçbir ayrıntı düzeyinde düşmez.
     const kept = new Set([...preferred.filter((item) => item.required), ...preferred.filter((item) => item.analyst && !item.required),
       ...preferred.filter((item) => !item.analyst && !item.required)].slice(0, budget).map((item) => item.id));
     const said = [...preferred.filter((item) => !item.analyst && !item.required), ...preferred.filter((item) => item.analyst), ...preferred.filter((item) => item.required)]
       .filter((item) => kept.has(item.id)).map((item) => item.id);
     // Analitik genel görünümün göstergeleri (KPI) ayrıntılı yanıtta ya da görselleştirme isteğinde gösterilir.
-    const kpi = !chart && normalizeAnswerDetail(render.detail) === 'detailed' ? [...render.charts.values()].find((item) => item.part === part && item.types[0] === 'kpi') : null;
+    const kpi = !chart && visualsLeft > 0 && normalizeAnswerDetail(render.detail) === 'detailed' ? [...render.charts.values()].find((item) => item.part === part && item.types[0] === 'kpi') : null;
+    if (kpi) visualsLeft -= 1;
     const partChart = chart && render.charts.get(chart.id).part === part ? chart : kpi ? { id: kpi.id, style: 'kpi' } : null;
     const tabledPart = [...render.tables.values()].some((table) => table.part === part);
-    if (said.length) blocks.push({ type: 'say', items: said });
-    else if (!tabledPart) {
+    for (let start = 0; start < said.length; start += COMPOSITION_LIMITS.maxSayItems) {
+      blocks.push({ type: 'say', items: said.slice(start, start + COMPOSITION_LIMITS.maxSayItems) });
+    }
+    if (!said.length && !tabledPart) {
       // Önermesi ve tablosu olmayan bölüm (başlığı boş kalmaz): önce bölümün sunucu ayrıntısı, o da yoksa grafiğe yönlendiren
       // sunucu cümlesi (yalnızca gösterge kartı olan bölüm).
       const lead = [...render.details.values()].find((item) => item.part === part && ![...render.tables.values()].some((table) => table.detail === item.id));

@@ -186,7 +186,7 @@ export function AssistantComposer({
       altKey: event.altKey,
       keyCode: event.keyCode,
       isComposing: event.nativeEvent?.isComposing
-    }, { canSubmit: !generating && !disabled && !submitDisabled });
+    }, { canSubmit: !event.repeat && !generating && !disabled && !submitDisabled });
     if (action === 'send') {
       event.preventDefault();
       submit();

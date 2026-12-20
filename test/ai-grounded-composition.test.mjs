@@ -14,7 +14,7 @@ import { AYSE, PROJECTS, TASKS, callRotaTool, callRotaTools, rotaToolSeed } from
 import { coveringBlocks } from './helpers/compositionScenario.mjs';
 import { verifyRequested } from './helpers/requestScenario.mjs';
 
-const { buildComposition, hasCompositionChoice, COMPOSITION_LIMITS, parseCompositionResponse, renderComposition, validateComposition } = await import('../src/domain/ai/groundedComposition.js');
+const { buildComposition, defaultComposition, hasCompositionChoice, COMPOSITION_LIMITS, parseCompositionResponse, renderComposition, validateComposition } = await import('../src/domain/ai/groundedComposition.js');
 const { ANSWER_CHART_FENCE, answerChartFence, answerChartLabel, answerChartText, normalizeAnswerChart, parseAnswerChart } = await import('../src/domain/ai/answerChart.js');
 const { compositionMessages, compositionSystemPrompt } = await import('../src/server/ai/assistant/groundedPrompt.js');
 const { parseAssistantMarkdown } = await import('../src/features/ai/assistant/assistantMarkdown.js');
@@ -807,4 +807,49 @@ test('nitelendirme varsayılan ve açık seçilmiş modeli aynı katı kimlik de
       }
     }
   }
+});
+
+test('ayrıntılı sunucu düzeninde üç bölümün tüm sayıları kalır, otomatik grafik sayısı ikiyi aşmaz', async (t) => {
+  const stack = stackFor(t);
+  const args = ['2026-08', '2026-09', '2026-10'].map(month => ({ dateFrom: month + '-01', dateTo: month + '-28' }));
+  const { ledger } = await callRotaTools(stack, AYSE, args.map(filters => ['rota_task_analytics', { groupBy: 'status', ...filters }]));
+  const parts = args.map((filters, index) => {
+    const metrics = ['total', 'open', 'done'];
+    const verdict = verifyRequested(ledger, metrics.map(key => 'R' + (index + 1) + ':data.totals.' + key), {
+      operation: 'value', metrics: metrics.map(key => 'tasks.' + key), population: { tool: 'rota_task_analytics', groupBy: 'status' }, filters
+    });
+    assert.ok(verdict.ok, JSON.stringify(verdict.issues));
+    return { index, presentation: verdict.presentation };
+  });
+  const composition = buildComposition({ parts, detail: 'detailed' });
+  assert.equal(composition.render.charts.size, 3);
+  const rendered = renderComposition(composition, defaultComposition(composition));
+  assert.deepEqual(rendered.citedIds, ['R1', 'R2', 'R3']);
+  assert.equal(rendered.charts, 2);
+});
+
+test('dokuz önerme aynı bölümde iki kısa paragrafta doğrulanır', async (t) => {
+  const stack = stackFor(t);
+  stack.db.tasks.forEach((row, index) => {
+    const day = String(index % 27 + 1).padStart(2, '0');
+    for (const key of ['PlannedStart', 'PlannedFinish', 'ActualStart', 'ActualFinish']) row[key] = '2026-08-' + day;
+  });
+  const { ledger } = await callRotaTool(stack, AYSE, 'rota_task_search', { deadline: 'overdue', assignee: 'me' });
+  const dates = ['plannedStart', 'plannedFinish', 'actualStart', 'actualFinish'];
+  const verdict = verifyRequested(ledger, ['totalCount', 'data.tasks.*.title', ...dates.map(key => 'data.tasks.*.' + key)], {
+    ...OVERDUE_LIST, metrics: ['tasks.total', ...dates.map(key => 'task.' + key)]
+  });
+  assert.ok(verdict.ok, JSON.stringify(verdict.issues));
+  const composition = buildComposition({ parts: [{ index: 0, presentation: verdict.presentation }], detail: 'detailed' });
+  const ids = composition.view.propositions.map(item => item.id);
+  assert.ok(ids.length >= 9, String(ids.length));
+  const paragraph = items => ({ type: 'say', text: items.map(id => '{' + id + '}').join(' ') });
+  const rows = { type: 'rows', source: 'T1' };
+  const checked = check(composition, { blocks: [paragraph(ids.slice(0, 5)), paragraph(ids.slice(5, 9)), rows] });
+  assert.ok(checked.ok, JSON.stringify(checked.issues));
+  assert.equal(renderComposition(composition, checked).said, 9);
+  const automatic = defaultComposition(composition);
+  assert.equal(renderComposition(composition, automatic).said, ids.length);
+  assert.equal(automatic.blocks.filter(block => block.type === 'say').length, 2);
+  assert.match(compositionSystemPrompt(), /say.text.*8.*yeni say/);
 });

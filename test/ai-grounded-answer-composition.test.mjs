@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { captureConsole, createAiStack, readSse, sendTurn } from './helpers/aiStack.mjs';
-import { AYSE, LEAD, NOW, rotaToolSeed } from './helpers/aiToolFixtures.mjs';
+import { AYSE, LEAD, NOW, PROJECTS, rotaToolSeed } from './helpers/aiToolFixtures.mjs';
 import { composer, compositionView, coveringBlocks, isCompositionCall } from './helpers/compositionScenario.mjs';
 import { declared } from './helpers/evidenceScenario.mjs';
 
@@ -806,4 +806,26 @@ test('anlatım sınırında yetkisi kaldırılan kaydın metni ve kanıtı tesli
   assert.deepEqual(answer.evidence, []);
   assert.equal(stack.provider.calls.length, 2);
   assert.equal(stack.db.aiMessageEvidence.length, 0);
+});
+
+test('iki proje aynı bölümde tek projeye ait başlık almaz ve anlatım devrinin tanısı korunur', async (t) => {
+  const stack = stackFor(t);
+  const logs = captureConsole(t);
+  const entities = [PROJECTS.FULL, PROJECTS.READ].map(id => ({ type: 'project', id }));
+  const request = { operation: 'value', metrics: ['tasks.total'], population: { tool: 'rota_task_search' }, entities,
+    bindings: entities.map((_, entity) => ({ metric: 'tasks.total', entity })) };
+  stack.provider.enqueue(plan(request), { type: 'answer', native: true, text: 'geçersiz düzen' },
+    { type: 'answer', native: true, reasoning: 1, chunks: [], finishReason: 'length' });
+  const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: entities.map(item => item.id).join(' ve ') + ' projelerinde kaçar görev var?' })).assistantMessage;
+  const [{ context }] = turnLines(logs);
+  assert.equal(answer.finishReason, 'stop');
+  assert.deepEqual(answer.evidence.map(entry => entry.id), ['R1', 'R2']);
+  assert.match(answer.content, /Radar Modernizasyonu.*【R1】/);
+  assert.match(answer.content, /Okuma Projesi.*【R2】/);
+  assert.doesNotMatch(answer.content, /^#### .*projesi/im);
+  assert.equal(context.toolCalls, 2);
+  assert.equal(context.modelRounds, 3);
+  const { server, reason, rejected, ms } = context.presentation;
+  assert.deepEqual([server, reason, rejected], [true, 'LENGTH', 'SHAPE_INVALID']);
+  assert.ok(Number.isFinite(ms));
 });

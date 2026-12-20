@@ -595,3 +595,17 @@ test('boş ilk plandan sonra ikinci bölümün model seçimi yalnızca güncel i
   const [{ context }] = logLines(logs, 'ai.grounded.turn');
   assert.deepEqual([context.parts, context.modelRounds, context.toolCalls], [2, 3, 2]);
 });
+
+for (const [label, interruption] of [['kesik', lengthSelection], ['boş', emptySelection]]) {
+  test(`okuma bütçesi erişim hatalarıyla bittiğinde ${label} seçimin tekrarı unavailable ister`, async (t) => {
+    const stack = stackFor(t);
+    stack.db.aiToolFailure = { 'task-facts': Object.assign(new Error('bağlantı yok'), { code: 'ESOCKET' }) };
+    stack.provider.enqueue(countPlan, interruption, { type: 'answer', text: '{"kind":"unavailable"}' });
+    const response = await sendTurn({ turnId: randomUUID(), message: QUESTION });
+    const retry = stack.provider.calls.at(-1);
+    assert.equal(doneOf(response).assistantMessage.finishReason, 'unavailable');
+    assert.equal(stack.provider.calls.length, 3);
+    assert.equal(retry.toolChoice, 'none');
+    assert.match(retry.messages.at(-1).content, /"kind":"unavailable"/);
+  });
+}

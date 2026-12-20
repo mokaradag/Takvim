@@ -355,8 +355,9 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   useVisualViewportFit(panelRef, open && sheet);
 
   // İlk açılışta yalnızca yerel taslağa izin ver. Kaynak ve gönderim hazırlık sonucunu bekler.
-  const drafting = actual && (state.status === 'idle' || state.status === 'loading') && !state.readiness
-    && state.view === 'chat' && !state.active.id && !state.active.turns.length && !state.active.failure;
+  // Geçmiş isteği oturumu reddettiğinde hazırlık yanıtı daha önce veya daha sonra gelebilir.
+  const localDraft = actual && state.view === 'chat' && !state.active.id && !state.active.turns.length && !state.active.failure;
+  const drafting = localDraft && !state.readiness && (state.status === 'idle' || state.status === 'loading');
   const composerAvailable = drafting || (actual && state.status === 'ready' && !state.refreshing && !state.active.loading && state.readiness?.available
     && state.view !== 'history' && !state.active.failure);
   const pendingFocusRef = useRef(false);
@@ -368,6 +369,10 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
       pendingFocusRef.current = true;
     }
   }, [controller]);
+  const noticeRef = useCallback((node) => {
+    if (!node && failureRef.current?.contains(globalThis.document?.activeElement)) pendingFocusRef.current = true;
+    failureRef.current = node;
+  }, []);
   useEffect(() => { pendingFocusRef.current = open; }, [open, focusRequest]);
   useEffect(() => {
     if (!open || !pendingFocusRef.current) return;
@@ -506,7 +511,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     body = <p className="rota-assistant-state"><Spinner size={14} /> Bilgin hazırlanıyor…</p>;
   } else if (state.status === 'error') {
     body = (
-      <div className="rota-assistant-scroll" role="alert" tabIndex={-1} ref={failureRef}>
+      <div className="rota-assistant-scroll" role="alert" tabIndex={-1} ref={noticeRef}>
         <Notice notice={state.failure} onAction={runAction}>
           {state.failure?.action !== 'reload' && (
             <button type="button" className="btn ghost sm" onClick={() => { pendingFocusRef.current = true; controller.activate(); }}>
@@ -514,6 +519,13 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
             </button>
           )}
         </Notice>
+        {localDraft && draft && state.failure?.action === 'reload' && (
+          <label>Yenilemeden önce taslağınızı kopyalayabilirsiniz.
+            <span className="rota-assistant-composer-box">
+              <textarea className="rota-assistant-input" readOnly value={draft} rows={4} />
+            </span>
+          </label>
+        )}
       </div>
     );
   } else if (historyView) {
@@ -549,7 +561,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     const notice = readinessNotice(readiness);
     body = (
       <div className="rota-assistant-scroll">
-        {notice && <div role="alert" tabIndex={-1} ref={failureRef}><Notice notice={notice} onAction={runAction} /></div>}
+        {notice && <div role="alert" tabIndex={-1} ref={noticeRef}><Notice notice={notice} onAction={runAction} /></div>}
         <Welcome
           readiness={readiness}
           mode={state.mode}

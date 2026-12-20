@@ -38,6 +38,10 @@ export const AI_STREAM_LIMITS = Object.freeze({
 
 const TOOL_CALL_ID_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/;
 
+function validToolId(id) {
+  return typeof id === 'string' && TOOL_CALL_ID_PATTERN.test(id);
+}
+
 const MAX_REPORTED_MODEL_LENGTH = 512;
 const THINK_OPEN = '<think>';
 const THINK_CLOSE = '</think>';
@@ -109,14 +113,14 @@ export function completionFinishReason(value) {
 
 function hasReasoningContent(part) {
   if (!['reasoning', 'reasoning_content', 'thinking'].includes(part.type)) return false;
-  return [part.text, part[part.type]].some((value) => typeof value === 'string' && value.length > 0);
+  return [part.text, part[part.type]].some((value) => typeof value === 'string' && value.trim().length > 0);
 }
 
 /** Yalnız açık metin parçaları görünür. Akıl yürütmeden yalnızca varlık bilgisi alınır. */
 export function completionContent(message, errorReason = 'STREAM_EVENT_MALFORMED') {
   const hidden = [message?.reasoning_content, message?.reasoning];
   if (hidden.some((value) => value != null && typeof value !== 'string')) throw invalid(errorReason);
-  const result = { content: message?.content ?? '', reasoning: hidden.some(Boolean) };
+  const result = { content: message?.content ?? '', reasoning: hidden.some(value => value?.trim()) };
   if (typeof result.content === 'string') return result;
   if (!Array.isArray(result.content)) throw invalid(errorReason);
   const parts = [];
@@ -152,16 +156,6 @@ export function createLeadingThinkFilter() {
   let sawThinking = false;
   let buffer = '';
 
-  function visible(text) {
-    if (phase === 'leading') {
-      const trimmed = text.replace(/^\s+/, '');
-      if (!trimmed) return '';
-      phase = 'open';
-      return trimmed;
-    }
-    return text;
-  }
-
   return {
     get sawThinking() { return sawThinking; },
     get thinking() {
@@ -173,32 +167,36 @@ export function createLeadingThinkFilter() {
     },
 
     push(text) {
-      if (phase === 'open' || phase === 'leading') return visible(text);
-      if (phase === 'start') {
-        buffer = (buffer + text).replace(/^\s+/, '');
-        if (!buffer) return '';
-        if (buffer.length < THINK_OPEN.length && THINK_OPEN.startsWith(buffer)) return '';
-        if (!buffer.startsWith(THINK_OPEN)) {
-          const opened = buffer;
-          buffer = '';
-          phase = 'open';
-          return opened;
-        }
-        phase = 'thinking';
-        sawThinking = true;
-        buffer = buffer.slice(THINK_OPEN.length);
-      } else {
-        buffer += text;
-      }
-      const close = buffer.indexOf(THINK_CLOSE);
-      if (close < 0) {
-        buffer = buffer.slice(-(THINK_CLOSE.length - 1));
-        return '';
-      }
-      const rest = buffer.slice(close + THINK_CLOSE.length);
+      if (phase === 'open') return text;
+      const input = buffer + text;
       buffer = '';
-      phase = 'leading';
-      return visible(rest);
+      let offset = 0;
+      // İlk görünür karaktere kadar art arda blokları tek geçişte atla.
+      while (offset < input.length) {
+        if (phase === 'start') {
+          while (offset < input.length && /\s/.test(input[offset])) offset += 1;
+          if (!input.startsWith(THINK_OPEN, offset)) {
+            const rest = input.slice(offset);
+            if (!THINK_OPEN.startsWith(rest)) {
+              phase = 'open';
+              return rest;
+            }
+            buffer = rest;
+            return '';
+          }
+          phase = 'thinking';
+          sawThinking = true;
+          offset += THINK_OPEN.length;
+        }
+        const close = input.indexOf(THINK_CLOSE, offset);
+        if (close < 0) {
+          buffer = input.slice(Math.max(offset, input.length - THINK_CLOSE.length + 1));
+          return '';
+        }
+        offset = close + THINK_CLOSE.length;
+        phase = 'start';
+      }
+      return '';
     },
 
     /** Akış sonu: yalnızca `<think` önekine benzeyen ama tamamlanmayan baş metin görünürdür. */
@@ -227,7 +225,7 @@ function accumulateToolCalls(fragments, state, limits) {
     if (!isPlainObject(fragment)) throw invalid('STREAM_EVENT_MALFORMED');
     if (fragment.type != null && fragment.type !== 'function') throw invalid('STREAM_TOOL_CALL_MALFORMED');
     const id = fragment.id == null || fragment.id === '' ? null : fragment.id;
-    if (id != null && (typeof id !== 'string' || !TOOL_CALL_ID_PATTERN.test(id))) throw invalid('STREAM_TOOL_CALL_MALFORMED');
+    if (id != null && !validToolId(id)) throw invalid('STREAM_TOOL_CALL_MALFORMED');
     let slot;
     if (Number.isSafeInteger(fragment.index) && fragment.index >= 0) {
       slot = state.toolCalls.find((entry) => entry.index === fragment.index);
@@ -281,15 +279,16 @@ function accumulateToolCalls(fragments, state, limits) {
 }
 
 function completionToolFragment(call, index, truncated) {
-  if (!isPlainObject(call) || !isPlainObject(call.function)) throw invalid('STREAM_TOOL_CALL_MALFORMED');
-  const fn = call.function;
-  if (!truncated && (typeof fn.name !== 'string' || !fn.name.trim())) throw invalid('STREAM_TOOL_CALL_MALFORMED');
+  if (!isPlainObject(call)) throw invalid('STREAM_TOOL_CALL_MALFORMED');
+  const fn = truncated && call.function === undefined && call.type === 'function' ? {} : call.function;
+  if (!isPlainObject(fn) || (!truncated && typeof fn.name !== 'string')) throw invalid('STREAM_TOOL_CALL_MALFORMED');
   if (call.index != null && (!Number.isSafeInteger(call.index) || call.index < 0)) throw invalid('STREAM_TOOL_CALL_MALFORMED');
   // Bazı ağ geçitleri tek yanıtta bağımsız değişkenleri nesne olarak bildirir.
   let args = fn.arguments;
   if (args == null) args = '{}';
   else if (isPlainObject(args)) args = JSON.stringify(args);
-  return { index, id: call.id, type: call.type, function: { name: fn.name, arguments: args } };
+  const id = validToolId(call.id) ? call.id : null;
+  return { index, id, type: call.type, function: { name: fn.name, arguments: args } };
 }
 
 /** Tek JSON yanıtında her dizi öğesi ayrı bir çağrıdır. Kesilen çağrının yalnızca başlangıcı bildirilir. */
@@ -337,7 +336,7 @@ function interpretChunk(payload, state) {
   let usage = false;
   if (payload.usage != null) {
     if (!isPlainObject(payload.usage)) throw invalid('STREAM_EVENT_MALFORMED');
-    const reasoningTokens = reportedReasoningTokens(payload.usage);
+    const reasoningTokens = reportedReasoningTokens(payload.usage) ?? state.usage?.reasoningTokens;
     const previous = JSON.stringify(state.usage);
     state.usage = {
       promptTokens: tokenCount(payload.usage.prompt_tokens),
@@ -369,6 +368,9 @@ function interpretChunk(payload, state) {
   if (delta?.role) state.roleSeen = true;
   const finishReason = completionFinishReason(choice.finish_reason);
   const finished = Boolean(finishReason) && !state.finishReason;
+  if (state.collectTools && finishReason && state.finishReason && finishReason !== state.finishReason) {
+    throw invalid('CONFLICTING_FINISH_REASON');
+  }
   if (finished) state.finishReason = finishReason;
   // Üretim ilerlemesi akışın durumunu değiştiren parçadır: ilk rol, metin, akıl yürütme, büyüyen araç çağrısı, ilk bitiş
   // ya da belirteç sayısı. Boş ya da yinelenen parça ilerleme değildir.
@@ -486,7 +488,7 @@ export async function* readChatCompletionStream(body, { signal = null, limits = 
     yield* emit(think.end(), false);
     yield state.collectTools
       ? { type: 'done', finishReason: state.finishReason, model: state.model, usage: state.usage,
-        toolCalls: state.finishReason === 'length' ? [] : finalizeToolCalls(state.toolCalls) }
+        toolCalls: ['length', 'content_filter'].includes(state.finishReason) ? [] : finalizeToolCalls(state.toolCalls) }
       : { type: 'done', finishReason: state.finishReason, model: state.model, usage: state.usage };
   } finally {
     // Erken bitişte (DONE, sınır aşımı, iptal) sağlayıcı bağlantısı bırakılır.

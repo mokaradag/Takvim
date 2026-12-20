@@ -11,10 +11,11 @@ import {
   completionToolCalls,
   primaryChoice,
   readChatCompletionStream,
-  reportedReasoningTokens
+  reportedReasoningTokens,
+  streamInterrupted
 } from './openAiCompatibleStream.js';
 
-export { streamInterrupted } from './openAiCompatibleStream.js';
+export { streamInterrupted };
 
 /**
  * OpenAI uyumlu sağlayıcı bağdaştırıcısı (kurum içi yapay zekâ ağ geçidi).
@@ -189,6 +190,7 @@ function assertCompletionMetadata(payload, choice, reason) {
 }
 
 export function parseChatCompletion(payload, { streaming = false } = {}) {
+  if (payload?.error != null) throw streamInterrupted('STREAM_ERROR_EVENT');
   const choice = Array.isArray(payload?.choices) ? primaryChoice(payload.choices) : null;
   const message = choice?.message;
   if (!message || typeof message !== 'object') throw invalidResponse('MISSING_CHOICE');
@@ -466,7 +468,7 @@ export function createOpenAiCompatibleProvider({
       if (type === 'application/json') {
         const payload = await readBoundedJson(response, maxResponseBytes, signal);
         const completion = parseChatCompletion(payload, { streaming: true });
-        const toolCalls = completionToolCalls(primaryChoice(payload.choices).message.tool_calls, limits, completion.finishReason === 'length');
+        const toolCalls = completionToolCalls(primaryChoice(payload.choices).message.tool_calls, limits, ['length', 'content_filter'].includes(completion.finishReason));
         return { events: completionAsStream(completion, limits, toolCalls) };
       }
       if (type !== 'text/event-stream') {

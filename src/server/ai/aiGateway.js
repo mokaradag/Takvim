@@ -1131,7 +1131,7 @@ export function createAiGateway({
             const reasoningOnly = !text && !toolStarted && !toolCalls.length && (thinking || final.usage?.reasoningTokens > 0);
             if (!text && !toolCalls.length) {
               recordEmptyCompletion({ profile: route.profile, model: route.model, diagnostics: emptyCompletionDiagnostics({
-                final, startedAt: providerStartedAt, at: now(), firstEventAt, reasoning: thinking, textChars: chunks.join('').length
+                final, startedAt: providerStartedAt, at: now(), firstEventAt, reasoning: thinking, toolCalls: Number(toolStarted), textChars: chunks.join('').length
               }) });
             }
             // Uzunluk sınırında boş biten tur (ör. bütçe akıl yürütmeye harcandı)

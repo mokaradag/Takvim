@@ -486,6 +486,15 @@ for (const format of ['JSON', 'SSE']) {
     }
   });
 
+  test(`${format} işlevden önce kesilen çağrı ve filtrelenen plan yürütülmez`, async () => {
+    const call = { id: 'call_a', type: 'function' };
+    for (const provider of [wire([call]), wire([{ ...call, function: { name: 'rota_plan', arguments: '{}' } }], 'content_filter')]) {
+      const events = await collect(await toolStream(provider));
+      assert.equal(events.some(event => event.type === 'tool_call_started'), true);
+      assert.deepEqual(events.at(-1).toolCalls, []);
+    }
+  });
+
   test(`${format} uzunluk bildirimi bozuk çağrı yapısını geçerli kılmaz`, async () => {
     for (const call of [{ type: 'custom', function: { name: 'rota_a' } }, { function: [] }, { function: { name: 1 } },
       { function: { name: 'x'.repeat(65) } }, { function: { arguments: 42 } }]) {
@@ -496,3 +505,70 @@ for (const format of ['JSON', 'SSE']) {
     }
   });
 }
+
+test('tek JSON opak kimliği yeniler, akışta biçim denetimi sürer', async () => {
+  const call = { id: 'gateway/42', type: 'function', function: { name: 'rota_plan', arguments: '{}' } };
+  for (const finish_reason of ['tool_calls', 'length']) {
+    const message = { role: 'assistant', tool_calls: [call] };
+    const { provider } = providerWith(() => Response.json({ choices: [{ message, finish_reason }] }));
+    const events = await collect(await toolStream(provider));
+    assert.deepEqual(events.at(-1).toolCalls.map(item => item.id), finish_reason === 'length' ? [] : ['call_1']);
+    assert.doesNotMatch(JSON.stringify(events), /gateway/);
+  }
+  const { provider } = providerWith(() => sseResponse([chunk({ tool_calls: [call] }, { finish_reason: 'tool_calls' })]));
+  await rejectsWithReason(collect(await toolStream(provider)), 'STREAM_TOOL_CALL_MALFORMED');
+});
+
+test('boşluklar düşünme sayılmaz, son geçerli birikimli sayaç tek başına yeterlidir', async (t) => {
+  const blank = { reasoning_content: ' \n ', reasoning: ' ', content: [{ type: 'thinking', text: '\t' }] };
+  for (const count of [0, 42]) {
+    const usage = { reasoning_tokens: count };
+    const json = { choices: [{ message: { role: 'assistant', ...blank }, finish_reason: 'length' }], usage };
+    const events = [chunk(blank, { finish_reason: 'length' }), sse({ usage: { reasoning_tokens: 0 } }),
+      sse({ usage }), sse({ usage }), sse({ choices: [], usage: { total_tokens: 64 } })];
+    for (const respond of [() => Response.json(json), () => sseResponse(events)]) {
+      const { provider } = providerWith(respond);
+      const { gateway } = gatewayFor(t, { provider });
+      const result = await gateway.runToolSession({ profile: 'chat.tools', run: session => session.round({ messages: TRANSCRIPT.slice(0, 2), tools: TOOLS }) });
+      assert.equal(Boolean(result.reasoningOnly), count > 0);
+      assert.equal(result.usage.reasoningTokens, count);
+    }
+  }
+});
+
+test('ardışık bölünmüş düşünme blokları gizlenir, yanıt içindeki etiket korunur', async () => {
+  const texts = ['<thi', 'nk>bir</thi', 'nk> \n <th', 'ink>iki</think> Yanıt <think>örnek</think>'];
+  const message = { role: 'assistant', content: texts.map(text => ({ type: 'output_text', text })) };
+  const { provider } = providerWith(() => Response.json({ choices: [{ message }] }));
+  const options = { messages: TRANSCRIPT };
+  const wanted = 'Yanıt <think>örnek</think>';
+  assert.equal((await provider.chatCompletion(options)).text, wanted);
+  const stream = providerWith(() => sseResponse([...texts.map(content => chunk({ content })), chunk({}, { finish_reason: 'stop' })]));
+  for (const adapter of [provider, stream.provider]) {
+    const events = await collect(await adapter.streamChatCompletion(options));
+    assert.equal(events.filter(event => event.type === 'text').map(event => event.text).join(''), wanted);
+  }
+});
+
+test('hata gövdesi kısmi seçenekle birlikte gelse de hiçbir JSON yolunda teslim edilmez', async () => {
+  const message = { role: 'assistant', content: [{ type: 'text', text: 'kısmi' }], tool_calls: [{ function: { name: 'rota_plan' } }] };
+  const { provider } = providerWith(() => Response.json({ error: { message: 'özel' }, choices: [{ message, finish_reason: 'tool_calls' }] }));
+  const received = [];
+  for (const method of ['chatCompletion', 'streamChatCompletion', 'streamToolCompletion']) {
+    await assert.rejects(async () => {
+      const result = await provider[method]({ messages: TRANSCRIPT, tools: TOOLS });
+      if (result.events) for await (const event of result.events) received.push(event);
+    }, error => error.details?.reason === 'STREAM_ERROR_EVENT' && !/özel|kısmi/.test(JSON.stringify(error)));
+  }
+  assert.deepEqual(received, []);
+});
+
+test('çelişen araç bitişleri iki sırada da reddedilir, aynı neden yinelenebilir', async () => {
+  const delta = { tool_calls: [{ function: { name: 'rota_plan', arguments: '{}' } }] };
+  for (const reasons of [['tool_calls', 'max_tokens'], ['length', 'tool_calls'], ['tool_calls', 'content_filter'], ['tool_calls', 'tool_calls']]) {
+    const { provider } = providerWith(() => sseResponse([chunk(delta), ...reasons.map(finish_reason => chunk({}, { finish_reason }))]));
+    const events = collect(await toolStream(provider));
+    if (reasons[0] !== reasons[1]) await rejectsWithReason(events, 'CONFLICTING_FINISH_REASON');
+    else assert.equal((await events).at(-1).toolCalls.length, 1);
+  }
+});

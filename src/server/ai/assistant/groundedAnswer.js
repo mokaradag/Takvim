@@ -1411,6 +1411,7 @@ function startTurn({ messages, catalog, context, limits, allowedTextFields, clar
     repairsLeft: limits.maxRepairRounds,
     emptyRetried: false,
     escalated: false,
+    planReasoningExhausted: false,
     // Model, araç ya da oturum işinin sayacı; yetki yalnızca bu değişince yeniden okunur.
     work: 0,
     revalidatedAt: null,
@@ -1954,8 +1955,7 @@ export async function presentVerdict(turn, verdict, compose) {
     turn.renderedRowParts = rendered.rowParts;
     turn.renderedEvidence = rendered.citedIds;
     // Model düzeninin ret kodu (varsa) telemetride kalır: sunucu düzeni onun yerine geçti.
-    const issue = turn.trace.presentation?.issue ?? null;
-    turn.trace.presentation = { mode: 'composed', server: true, reason, ...(issue ? { issue } : {}), blocks: rendered.blocks, chart: rendered.chart, charts: rendered.charts, said: rendered.said,
+    turn.trace.presentation = { ...turn.trace.presentation, mode: 'composed', server: true, reason, blocks: rendered.blocks, chart: rendered.chart, charts: rendered.charts, said: rendered.said,
       ...(rendered.suppressed ? { suppressed: rendered.suppressed } : {}), tables: rendered.tables, notes: rendered.notes, titled: rendered.titled, ...(rendered.findings ? { findings: rendered.findings } : {}) };
     const laidOut = { ...verdict, normalized: presentationNotes(rendered, [...input.notes, ...chartTypeNote(turn, composition, rendered)]) };
     // Analitik düzen grafiksiz kurulduysa açık grafik isteği yine sessizce düşmez.
@@ -2635,11 +2635,19 @@ export async function runGroundedTurn(session, {
 }
 
 /** Geçici not yalnızca izleyen isteğe eklenir, bölüm veya devir dökümüne yazılmaz. */
-function retryInstruction(empty, planning, canCallTools) {
+function retryInstruction(turn, empty, planning, canCallTools, clarification = false) {
   const reason = empty ? 'Önceki tur boş bitti.' : 'Çıktı sınırına ulaştın.';
   if (planning) return `${reason} Kapsamı değiştirmeden yalnızca tam rota_plan çağrısını ver. Okumaları sunucu kurabiliyorsa calls yazma.`;
+  if (clarification) return `${reason} Adayları yeniden arama. kind olarak "clarification", evidence olarak adayların kanıt kimliğini içeren JSON ver.`;
   if (canCallTools) return `${reason} Bildirilen isteği koru. Yalnızca eksik kanıt için izinli aracı çağır, kanıt yeterliyse kısa olgu seçimi JSON’u ver.`;
-  return `${reason} Okunan veriyi yeniden isteme. En fazla 8 iddiayla yalnızca kanıt seçimi JSON nesnesini ver. Listenin tüm satırları için * kullan.`;
+  if (!turn.partEvidence.size) {
+    const unavailable = '{"kind":"unavailable"}';
+    return analyze(unavailable, verdictInput(turn)).ok ? `${reason} Yalnızca ${unavailable} ver.` : `${reason} Yeni araç çağırmadan geçerli yanıt biçimini koru.`;
+  }
+  const selection = `${reason} Tüm zorunlu varlık ve ölçü eşleşmelerini koruyan en kısa geçerli facts seçimini JSON olarak ver.`;
+  if (turn.request?.operation === 'rank') return `${selection} Yalnızca istenen sıraya kadar, sınırdaki eşitler dahil satır indislerini kullan.`;
+  if (turn.request?.operation === 'list') return `${selection} Boş listede doğrulanmış totalCount veya complete alanını seç. * yalnızca dolu listenin tüm satırları gerekiyorsa kullanılır.`;
+  return selection;
 }
 
 async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
@@ -2657,6 +2665,8 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
   const restartable = () => turn.readStarted && ledger.ids().length > 0 && !turn.answers.length && !turn.toolFailureCodes.size
     && limits.maxTotalCalls - executor.stats().attempted >= RESTART_MIN_CALLS && turn.toolRounds < roundLimit(turn)
     && executor.phaseSpentMs() < limits.maxToolPhaseMs && !evidenceReady();
+  const canClarify = () => turn.partEvidence.size > 0 && !evidenceReady()
+    && analyzeClarification({ kind: 'clarification' }, verdictInput(turn)).ok;
   const deepCanHelp = () => canEscalate() && (frozen() ? evidenceReady() || restartable() : toolsAvailable());
   let missingPreviousResult = null;
   let clarificationFallback = null;
@@ -2670,7 +2680,7 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
     }
     if (missingPreviousResult) return plannerChoice(turn, missingPreviousResult, onText);
     if (safeClarification()) return plannerChoice(turn, clarificationFallback, onText);
-    if (deepCanHelp()) return escalation(turn, reason);
+    if (deepCanHelp() && !canClarify()) return escalation(turn, reason);
     if (turn.partCount > 1 && !ledger.revoked()) {
       const outcome = settlePart(turn, { ok: true, kind: 'unavailable', normalized: renderPartUnavailable({ locale: turn.locale }), citedIds: [], issues: [] }, 'server');
       if (outcome) return finish(turn, outcome.verdict, onText, outcome.selectedBy);
@@ -2833,11 +2843,13 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
       if (!turn.emptyRetried && (session.remainingMs?.() ?? 0) >= EMPTY_COMPLETION_RETRY_MIN_MS) {
         turn.emptyRetried = true;
         turn.trace.pending = 'retry';
-        retryNote = retryInstruction(true, planning, canCallTools);
+        const clarification = canClarify();
+        if (clarification) allowTools = false;
+        retryNote = retryInstruction(turn, true, planning, canCallTools, clarification);
         continue;
       }
       if (safeClarification()) return plannerChoice(turn, clarificationFallback, onText);
-      if (deepCanHelp()) return escalation(turn, 'EMPTY_COMPLETION', { error });
+      if (deepCanHelp() && !canClarify()) return escalation(turn, 'EMPTY_COMPLETION', { error });
       throw error;
     }
     turn.work += 1;
@@ -2849,14 +2861,21 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
     if (result.finishReason === 'length') {
       // İki profil de plan üretemediyse dur. Okunmuş kanıtla yapılan seçimde
       // ise devirden sonra bile kalan tek onarım hakkı kullanılabilir.
-      if (result.reasoningOnly && (deepCanHelp() || turn.escalated && planning)) return fallback('LENGTH');
+      const clarification = canClarify();
+      if (result.reasoningOnly && !clarification && !safeClarification() && !missingPreviousResult && !turn.textFieldsRequired) {
+        if (planning && turn.planReasoningExhausted) return fallback('LENGTH');
+        if (deepCanHelp()) {
+          turn.planReasoningExhausted = planning;
+          return escalation(turn, 'LENGTH');
+        }
+      }
       if (turn.repairsLeft > 0) {
         turn.repairsLeft -= 1;
         turn.repaired = true;
         turn.trace.repairs += 1;
         turn.trace.pending = 'repair';
-        allowTools = canCallTools && !evidenceReady();
-        retryNote = retryInstruction(false, planning, allowTools);
+        allowTools = canCallTools && !clarification && !evidenceReady();
+        retryNote = retryInstruction(turn, false, planning, allowTools, clarification);
         continue;
       }
       return fallback('LENGTH');
