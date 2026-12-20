@@ -223,10 +223,11 @@ export function AssistantTurn({ turn, phase = null, topic = null, canRetry = fal
   );
 }
 
-function scrollToEnd(node, smooth = false) {
+function scrollToEnd(node, lastTopRef, smooth = false) {
   if (!node) return;
   if (typeof node.scrollTo === 'function') node.scrollTo({ top: node.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
   else node.scrollTop = node.scrollHeight;
+  lastTopRef.current = node.scrollTop;
 }
 
 /**
@@ -249,11 +250,11 @@ export function AssistantThread({ conversationKey, turns, phase = null, topic = 
   useEffect(() => {
     followingRef.current = followState({ following: followingRef.current, reason: 'open' });
     setFollowing(followingRef.current);
-    scrollToEnd(scrollRef.current);
+    scrollToEnd(scrollRef.current, lastTopRef);
   }, [conversationKey, turns.length]);
 
   useEffect(() => {
-    if (followingRef.current) scrollToEnd(scrollRef.current);
+    if (followingRef.current) scrollToEnd(scrollRef.current, lastTopRef);
   }, [growth]);
 
   const onScroll = (event) => {
@@ -291,7 +292,7 @@ export function AssistantThread({ conversationKey, turns, phase = null, topic = 
           className="rota-assistant-jump"
           onClick={() => {
             setFollow(followState({ following: false, reason: 'jump' }));
-            scrollToEnd(scrollRef.current, !reducedMotion);
+            scrollToEnd(scrollRef.current, lastTopRef, !reducedMotion);
           }}
         >
           <Icons.ArrowDown size={13} aria-hidden="true" /> En yeni

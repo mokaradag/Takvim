@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { createAiStack } from './helpers/aiStack.mjs';
-import { AYSE, PROJECTS, TASKS, callRotaTool, callRotaTools, rotaToolSeed } from './helpers/aiToolFixtures.mjs';
+import { AYSE, ZEYNEP, PROJECTS, TASKS, callRotaTool, callRotaTools, rotaToolSeed } from './helpers/aiToolFixtures.mjs';
 import { coveringBlocks } from './helpers/compositionScenario.mjs';
 import { verifyRequested } from './helpers/requestScenario.mjs';
 
@@ -226,6 +226,8 @@ test('geçerli yuvalarla yanlış sıralama, çapraz kayıt ve ters karşılaşt
     return { index, presentation: verdict.presentation };
   });
   const records = buildComposition({ parts, question: 'İkisinin önceliğini karşılaştır' });
+  assert.deepEqual(records.view.propositions, []);
+  assert.match(compositionSystemPrompt(), /Önermesiz bölümde details veya rows yeterlidir/);
   const ordered = check(records, { blocks: [{ type: 'details', source: 'D2' }, { type: 'details', source: 'D1' }] });
   assert.equal(ordered.ok, true);
   assert.deepEqual(renderComposition(records, ordered).citedIds, ['R2', 'R1']);
@@ -849,7 +851,34 @@ test('dokuz önerme aynı bölümde iki kısa paragrafta doğrulanır', async (t
   assert.ok(checked.ok, JSON.stringify(checked.issues));
   assert.equal(renderComposition(composition, checked).said, 9);
   const automatic = defaultComposition(composition);
+  const paragraphText = renderComposition(composition, automatic).text.split('“Gerçekleşen bitiş”')[1].split('【')[0];
+  assert.equal(paragraphText.match(/\b1 Ağustos 2026/g)?.length, 1);
+  assert.equal(paragraphText.match(/\b11 Ağustos 2026/g)?.length, 1);
+  assert.match(paragraphText, /1 Ağustos 2026.*en geç tarih ise .*11 Ağustos 2026/);
   assert.equal(renderComposition(composition, automatic).said, ids.length);
   assert.equal(automatic.blocks.filter(block => block.type === 'say').length, 2);
   assert.match(compositionSystemPrompt(), /say.text.*8.*yeni say/);
 });
+
+for (const person of [true, false]) {
+  test(`aynı bölümde iki ${person ? 'kişinin' : 'bağımlı projenin'} sayıları tek özne başlığı almaz`, async t => {
+    const stack = stackFor(t);
+    const ids = person ? [AYSE, ZEYNEP] : [PROJECTS.FULL, PROJECTS.READ];
+    const { ledger } = await callRotaTools(stack, AYSE, ids.map(id => ['rota_task_search', person ? { personSicil: id } : { projectId: id }]));
+    const parts = ids.map((id, position) => {
+      const verdict = verifyRequested(ledger, ['R' + (position + 1) + ':totalCount'], {
+        operation: 'value', metrics: ['tasks.total'], population: { tool: 'rota_task_search' },
+        entities: [{ type: person ? 'person' : 'project', id: String(id) }]
+      });
+      assert.ok(verdict.ok, JSON.stringify(verdict.issues));
+      return { index: 0, presentation: verdict.presentation };
+    });
+    assert.ok(buildComposition({ parts: parts.slice(0, 1) }).view.titles.length);
+    if (person) parts[0].presentation = { ...parts[0].presentation, facts: parts.flatMap(part => part.presentation.facts) };
+    const sheet = buildComposition({ parts: person ? parts.slice(0, 1) : parts, detail: 'detailed' });
+    assert.deepEqual(sheet.view.titles.map(title => title.text), ['Görevler']);
+    const answer = renderComposition(sheet, defaultComposition(sheet));
+    assert.deepEqual(answer.citedIds, ['R1', 'R2']);
+    for (const entry of ledger.requestEntries()) assert.ok(answer.text.includes('**' + entry.payload.totalCount + '**'), answer.text);
+  });
+}

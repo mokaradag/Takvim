@@ -2864,3 +2864,29 @@ test('akış sürerken alt kenardan az miktarda yukarı kaydırmak da izlemeyi d
   assert.ok(findElement(view.output, (element) => element.props?.className === 'rota-assistant-jump'));
   view.unmount();
 });
+
+test('kısa konuşmaya geçişte programlı konum korunur ve ilk yukarı hareket izlemeyi keser', () => {
+  const turns = [{ key: 'tur', user: { content: 'Soru' }, answer: { status: 'streaming', content: 'İlk' } }];
+  const view = mountComponent(AssistantThread, { conversationKey: 'uzun', turns });
+  const node = { scrollTop: 2000, scrollHeight: 2500, clientHeight: 500, scrollTo() { this.scrollTop = this.scrollHeight - this.clientHeight; } };
+  const scroll = findElement(view.output, element => element.props?.className === 'rota-assistant-thread');
+  scroll.ref.current = node;
+  const move = () => scroll.props.onScroll({ currentTarget: node });
+  move();
+  node.scrollHeight = 900;
+  view.render({ conversationKey: 'kısa', turns });
+  assert.equal(node.scrollTop, 400);
+  node.scrollHeight += 12;
+  move();
+  turns[0].answer.content += ' parça';
+  view.render({ conversationKey: 'kısa', turns });
+  assert.equal(node.scrollTop, 412);
+  node.scrollTop -= 6.5;
+  move();
+  node.scrollHeight += 20;
+  turns[0].answer.content += ' son';
+  view.render({ conversationKey: 'kısa', turns });
+  assert.equal(node.scrollTop, 405.5);
+  assert.ok(findElement(view.output, element => element.props?.className === 'rota-assistant-jump'));
+  view.unmount();
+});

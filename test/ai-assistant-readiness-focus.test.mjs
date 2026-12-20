@@ -7,10 +7,11 @@ const { RotaAssistantPanel } = await import('../src/features/ai/assistant/RotaAs
 const { createAssistantController } = await import('../src/features/ai/assistant/assistantController.js');
 const { useModalFocusTrap } = await import('../src/hooks/useModalFocusTrap.js');
 
-function panelFor(t, focused, listing) {
+function panelFor(t, focused, listing, detail) {
   const requests = [];
   const sent = [];
   const controller = createAssistantController({ api: {
+    loadAssistantConversationRequest: async () => detail,
     streamAssistantTurnRequest: ({ message }) => { sent.push(message); return new Promise(() => {}); },
     loadAssistantReadinessRequest: () => new Promise(resolve => requests.push(resolve)),
     listAssistantConversationsRequest: async () => listing ?? { ok: true, conversations: [], nextCursor: null }
@@ -28,7 +29,7 @@ function panelFor(t, focused, listing) {
   return {
     host: panel.host, sent, controller,
     fail: (code = 'DATABASE_UNAVAILABLE') => act(async () => requests.shift()({ ok: false, code })),
-    unavailable: () => act(async () => requests.shift()({ ok: true, assistant: { available: false, modes: [] } })),
+    unavailable: (reason = 'PROFILE_UNAVAILABLE') => act(async () => requests.shift()({ ok: true, assistant: { available: false, reason, modes: [] } })),
     refresh: () => act(() => { void controller.activate({ refresh: true }); }),
     succeed: () => act(async () => requests.shift()({ ok: true, assistant: { available: true, modes: [{ id: 'standard', available: true }] } }))
   };
@@ -40,6 +41,9 @@ for (const focused of [false, true]) {
     for (let i = 0; i < 2; i++) {
       await fail();
       assert.equal(document.activeElement, host.querySelector('[role="alert"]'));
+      assert.equal(host.querySelector('textarea').readOnly, false);
+      assert.equal(host.querySelector('textarea').disabled, false);
+      assert.equal(button('Gönder', host).disabled, true);
       click(button('Yeniden dene', host));
       assert.equal(document.activeElement, host.querySelector('textarea'));
       assert.equal(document.activeElement.value, 'Haftalık özet');
@@ -84,8 +88,12 @@ test('hazırlık sırasında basılı Enter göndermez, tuş bırakılıp yenide
     act(() => { input.dispatchEvent(event); });
     return event.defaultPrevented;
   };
+  const hint = () => input.getAttribute('aria-describedby').split(' ').map(id => document.getElementById(id).textContent).join(' ');
+  assert.match(hint(), /Gönderim şu anda kapalı/);
+  assert.doesNotMatch(hint(), /Enter gönderir/);
   assert.ok(enter());
   await succeed();
+  assert.match(hint(), /Enter gönderir/);
   assert.ok(enter({ repeat: true }));
   assert.equal(enter({ shiftKey: true, repeat: true }), false);
   assert.equal(enter({ isComposing: true }), false);
@@ -117,10 +125,13 @@ for (const moved of [false, true]) {
     const { host, unavailable, refresh, succeed } = panelFor(t, false);
     await unavailable();
     assert.equal(document.activeElement, host.querySelector('[role="alert"]'));
+    assert.equal(host.querySelector('textarea[readonly]').value, 'Haftalık özet');
     refresh();
     const close = host.querySelector('[aria-label="Bilgin’i kapat"]');
     if (moved) close.focus();
     await succeed();
+    assert.equal(host.querySelectorAll('textarea').length, 1);
+    assert.equal(host.querySelector('textarea:not([readonly])').value, 'Haftalık özet');
     assert.ok(document.activeElement === (moved ? close : host.querySelector('textarea')));
   });
 }
@@ -139,3 +150,60 @@ for (const first of [false, true]) {
     assert.deepEqual(sent, []);
   });
 }
+
+test('geçici hazırlık hatası daha önce reddedilen oturumu yeniden açmaz', async t => {
+  const { host, fail, controller } = panelFor(t, false, { ok: false, code: 'SESSION_REQUIRED' });
+  await act(async () => {});
+  await fail();
+  assert.equal(controller.getState().failure.action, 'reload');
+  assert.equal(host.querySelector('textarea[readonly]').value, 'Haftalık özet');
+  assert.equal(controller.canSend(), false);
+});
+
+test('geçmiş görünümünde oturum reddedilirse etkin taslak kopyalanır', async t => {
+  const list = Promise.withResolvers();
+  const { host, succeed, controller } = panelFor(t, false, list.promise);
+  await succeed();
+  click(button('Geçmiş konuşmalar', host));
+  await act(async () => list.resolve({ ok: false, code: 'SESSION_REQUIRED' }));
+  assert.equal(host.querySelector('textarea[readonly]').value, 'Haftalık özet');
+  assert.equal(controller.canSend(), false);
+});
+
+const conversation = { id: 'a', title: 'Önceki konu', updatedAt: new Date().toISOString() };
+const history = { ok: true, conversations: [conversation] };
+for (const code of ['SESSION_REQUIRED', 'DATABASE_UNAVAILABLE']) {
+  test(`kayıtlı konuşma açılırken ${code} aktarılmış taslağı göndermeden korur`, async t => {
+    const { host, succeed, controller } = panelFor(t, false, history, { ok: false, code });
+    await succeed();
+    click(host.querySelector('.rota-assistant-history-title'));
+    await act(async () => {});
+    assert.equal(host.querySelector('textarea[readonly]').value, 'Haftalık özet');
+    assert.equal(controller.canSend(), false);
+    assert.equal(host.querySelector('form'), null);
+  });
+}
+
+test('konuşma içindeki gönder düğmesinden uyarıya ve ayarlar eyleminden yazı alanına odak geçer', async t => {
+  const messages = [{ role: 'user', id: 'u', turnId: 't', content: 'Soru' },
+    { role: 'assistant', id: 'a', replyToId: 'u', content: 'Yanıt', finishReason: 'stop' }];
+  const { host, controller, succeed, refresh, unavailable } = panelFor(t, false, history, { ok: true, conversation, messages });
+  await succeed();
+  await act(async () => controller.openConversation('a'));
+  const input = host.querySelector('textarea');
+  act(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(input, 'Yeni soru');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  button('Gönder', host).focus();
+  assert.equal(document.activeElement, button('Gönder', host));
+  refresh();
+  await unavailable('AI_KEY_MISSING');
+  const alert = host.querySelector('.rota-assistant-thread [role="alert"]');
+  assert.equal(document.activeElement, alert);
+  alert.querySelector('button').focus();
+  refresh();
+  await succeed();
+  assert.equal(document.activeElement, host.querySelector('textarea'));
+  assert.equal(document.activeElement.value, 'Yeni soru');
+});

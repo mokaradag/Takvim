@@ -19,7 +19,7 @@ import { parseEvidenceResponse } from '../../../domain/ai/evidenceVerification.j
 import { invalidArguments, isTurnFatal, TOOL_ERROR_CODES, ToolError } from '../tools/toolErrors.js';
 import { TOOL_LIMITS } from '../tools/toolLimits.js';
 import { containmentText, createToolScope, rowIdentityPath } from '../tools/toolScope.js';
-import { bindRequestEntities, declarationHints, parseRequestDeclaration, requestEvidence, requestEvidenceReady, requestRepairHint, requestSelections, requestSummary, requestWindow,
+import { bindRequestEntities, clarificationEvidenceIds, declarationHints, parseRequestDeclaration, requestEvidence, requestEvidenceReady, requestRepairHint, requestSelections, requestSummary, requestWindow,
   dependentEntity, droppedNameHint, droppedNames, instantiateDependent, metricIdHints, namedScope, nameProbes, requestSchema, unmatchedEntities } from '../tools/requestDeclaration.js';
 import { parseToolArguments } from '../tools/toolArguments.js';
 import { createCallIds, planShapeHints, prepareExecutionSet, rejectionFor, typedPlanningTool, unpackTypedPlan } from '../tools/executionSet.js';
@@ -176,16 +176,22 @@ function clarifiableEvidence(item) {
   return { id: item.id, candidates, references, confirmation: resolution === 'partial', truncated: data.candidatesTruncated === true || pool.length > candidates.length };
 }
 
+function clarificationOptions({ request, entries, selection, evidencePayloads }) {
+  const ids = clarificationEvidenceIds(request, entries, selection);
+  return evidencePayloads.filter(item => ids.has(item.id)).map(clarifiableEvidence).filter(Boolean);
+}
+
 /**
  * Açıklama SUNUCUYA AİTTİR: model yalnızca açıklama istediğini (ve gerekirse
  * hangi kanıtın) bildirir; adayların tamamı, sırası ve kalıcı kimlikleri
  * sunucunun kanıt kaydından gelir. Model aday atamaz ya da seçemez.
  */
-function analyzeClarification(response, { evidenceIds, evidencePayloads, locale }) {
+function analyzeClarification(response, input) {
+  const { evidenceIds, evidencePayloads, locale } = input;
   const invalid = { ok: false, issues: [{ code: 'CLARIFICATION_CANDIDATES_REQUIRED' }] };
   const keys = Object.keys(response).filter((key) => key !== 'kind');
   if (keys.some((key) => !['evidence', 'claims'].includes(key)) || keys.length > 1) return invalid;
-  const clarifiable = evidencePayloads.map(clarifiableEvidence).filter(Boolean);
+  const clarifiable = clarificationOptions(input);
   let target = null;
   if (typeof response.evidence === 'string') {
     target = clarifiable.find((item) => item.id === response.evidence) || null;
@@ -229,7 +235,7 @@ function analyze(text, { evidenceIds, evidencePayloads, toolsAttempted, toolsReq
   }
   if (evidenceIds.length) {
     if (response?.kind === 'clarification' && response && typeof response === 'object' && !Array.isArray(response)) {
-      return analyzeClarification(response, { evidenceIds, evidencePayloads, locale });
+      return analyzeClarification(response, { evidenceIds, evidencePayloads, locale, request, entries, selection });
     }
     return { kind: 'grounded', ...analyzeRequested(text, { evidenceIds, evidencePayloads, locale, request, entries, selection, today }) };
   }
@@ -2640,18 +2646,20 @@ export async function runGroundedTurn(session, {
 }
 
 /** Geçici not yalnızca izleyen isteğe eklenir, bölüm veya devir dökümüne yazılmaz. */
-function retryInstruction(turn, empty, planning, canCallTools, clarification = false) {
+function retryInstruction(turn, empty, planning, canCallTools, candidates = []) {
   const reason = empty ? 'Önceki tur boş bitti.' : 'Çıktı sınırına ulaştın.';
   if (planning) return `${reason} Kapsamı değiştirmeden yalnızca tam rota_plan çağrısını ver. Okumaları sunucu kurabiliyorsa calls yazma.`;
-  if (clarification) return `${reason} Adayları yeniden arama. kind olarak "clarification", evidence olarak adayların kanıt kimliğini içeren JSON ver.`;
+  if (candidates.length) return `${reason} Adayları yeniden arama. kind olarak "clarification", evidence olarak yalnız bir aday kümesinin kimliğini (${candidates.join(', ')}) içeren JSON ver.`;
   if (canCallTools) return `${reason} Bildirilen isteği koru. Yalnızca eksik kanıt için izinli aracı çağır, kanıt yeterliyse kısa olgu seçimi JSON’u ver.`;
   if (!turn.partEvidence.size) {
     const unavailable = '{"kind":"unavailable"}';
     return analyze(unavailable, verdictInput(turn)).ok ? `${reason} Yalnızca ${unavailable} ver.` : `${reason} Yeni araç çağırmadan geçerli yanıt biçimini koru.`;
   }
   const selection = `${reason} Tüm zorunlu varlık ve ölçü eşleşmelerini koruyan en kısa geçerli facts seçimini JSON olarak ver.`;
-  if (turn.request?.operation === 'rank') return `${selection} Yalnızca istenen sıraya kadar, sınırdaki eşitler dahil satır indislerini kullan.`;
-  if (turn.request?.operation === 'list') return `${selection} Boş listede doğrulanmış totalCount veya complete alanını seç. * yalnızca dolu listenin tüm satırları gerekiyorsa kullanılır.`;
+  if (['rank', 'list'].includes(turn.request?.operation)) {
+    const rank = turn.request.operation === 'rank' ? ' Sınırdaki eşitleri dahil et.' : '';
+    return `${selection} Tam ve boş sonuçta satır seçme. Koleksiyon sayısı istenmişse sayım alanını (ör. totalCount), aksi halde complete seç.${rank} Tüm satırlar gerekiyorsa alan başına * kullan, alt küme için yalnız somut indisleri yaz.`;
+  }
   return selection;
 }
 
@@ -2679,10 +2687,16 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed, repair
   const restartable = () => turn.readStarted && ledger.ids().length > 0 && !turn.answers.length && !turn.toolFailureCodes.size
     && limits.maxTotalCalls - executor.stats().attempted >= RESTART_MIN_CALLS && turn.toolRounds < roundLimit(turn)
     && executor.phaseSpentMs() < limits.maxToolPhaseMs && !evidenceReady();
-  const verifiedClarification = () => {
-    if (!turn.partEvidence.size || ledger.revoked() || evidenceReady()) return null;
-    const verdict = analyzeClarification({ kind: 'clarification' }, verdictInput(turn));
-    return verdict.ok ? verdict : null;
+  const clarificationCandidates = () => {
+    if (!turn.request || !turn.partEvidence.size || ledger.revoked() || evidenceReady()) return [];
+    return clarificationOptions(verdictInput(turn)).map(item => item.id);
+  };
+  // Doğrulayıcının bildirdiği açık ölçü eksikliği, aynı onarımın boş yanıt tekrarında da geçerlidir.
+  let missingMetric = false;
+  const retryTools = (allowed, candidates) => {
+    if (!allowed || candidates.length || (!missingMetric && evidenceReady())) return false;
+    const terminal = !turn.partEvidence.size && turn.toolFailureCodes.size === 1 && turn.toolFailureCodes.has(TOOL_ERROR_CODES.NOT_FOUND);
+    return !terminal || derivedCalls(turn, turn.request).length > 0;
   };
   const deepCanHelp = () => canEscalate() && (frozen() ? evidenceReady() || restartable() : toolsAvailable());
   let missingPreviousResult = null;
@@ -2697,10 +2711,11 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed, repair
     }
     if (!error && missingPreviousResult) return plannerChoice(turn, missingPreviousResult, onText);
     if (safeClarification()) return plannerChoice(turn, clarificationFallback, onText);
-    const candidates = verifiedClarification();
-    if (!candidates && deepCanHelp()) return escalation(turn, reason, { error });
-    // Yalnız boş veya kesilmiş yanıt tamamlanır. Geçersiz kanıt seçimi açıklamaya dönüştürülmez.
-    const clarification = reason === 'LENGTH' || reason === 'EMPTY_COMPLETION' ? candidates : null;
+    // Seçim hakkı kalmadığında yalnız tek bir doğrulanmış küme doğrudan sunulabilir.
+    const candidate = (reason === 'LENGTH' || reason === 'EMPTY_COMPLETION') && turn.partEvidence.size && !ledger.revoked() && !evidenceReady()
+      ? analyzeClarification({ kind: 'clarification' }, verdictInput(turn)) : null;
+    const clarification = candidate?.ok ? candidate : null;
+    if (!clarification && deepCanHelp()) return escalation(turn, reason, { error });
     if (error && !clarification) throw error;
     if (clarification || (turn.partCount > 1 && !ledger.revoked())) {
       const outcome = settlePart(turn, clarification || { ok: true, kind: 'unavailable', normalized: renderPartUnavailable({ locale: turn.locale }), citedIds: [], issues: [] }, 'server');
@@ -2868,9 +2883,9 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed, repair
       if (!turn.emptyRetried && (session.remainingMs?.() ?? 0) >= EMPTY_COMPLETION_RETRY_MIN_MS) {
         turn.emptyRetried = true;
         turn.trace.pending = 'retry';
-        const clarification = verifiedClarification();
-        if (clarification) allowTools = false;
-        retryNote = retryInstruction(turn, true, planning, canCallTools, clarification);
+        const candidates = clarificationCandidates();
+        allowTools = retryTools(canCallTools, candidates);
+        retryNote = retryInstruction(turn, true, planning, allowTools, candidates);
         continue;
       }
       return fallback('EMPTY_COMPLETION', error);
@@ -2884,8 +2899,8 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed, repair
     if (result.finishReason === 'length') {
       // İki profil de plan üretemediyse dur. Okunmuş kanıtla yapılan seçimde
       // ise devirden sonra bile kalan tek onarım hakkı kullanılabilir.
-      const clarification = verifiedClarification();
-      if (result.reasoningOnly && !clarification && !safeClarification() && !missingPreviousResult && !turn.textFieldsRequired) {
+      const candidates = clarificationCandidates();
+      if (result.reasoningOnly && !candidates.length && !safeClarification() && !missingPreviousResult && !turn.textFieldsRequired) {
         if (planning && turn.planReasoningExhausted) return fallback('LENGTH');
         if (deepCanHelp()) {
           turn.planReasoningExhausted = planning;
@@ -2893,8 +2908,8 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed, repair
         }
       }
       if (beginRepair(turn)) {
-        allowTools = canCallTools && !clarification && !evidenceReady();
-        retryNote = retryInstruction(turn, false, planning, allowTools, clarification);
+        allowTools = retryTools(canCallTools, candidates);
+        retryNote = retryInstruction(turn, false, planning, allowTools, candidates);
         continue;
       }
       return fallback('LENGTH');
@@ -3056,6 +3071,7 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed, repair
           continue;
         }
       }
+      missingMetric = false;
       await executeRound(turn, prepared.calls);
       const done = await readAndSettle();
       if (done) return done;
@@ -3074,6 +3090,7 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed, repair
       const outcome = settlePart(turn, verdict, 'model');
       if (outcome) return finish(turn, outcome.verdict, onText, outcome.selectedBy);
       // Sıradaki bölüm: okumaları sunucu kurar, seçimi önce sunucu dener.
+      missingMetric = false;
       allowTools = true;
       const done = await readAndSettle();
       if (done) return done;
@@ -3087,7 +3104,8 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed, repair
       instruct(turn, groundingRepairInstruction(verdict.issues, hint), { repair: true });
       // Kanıt varken düzeltme yeniden seçimdir; kanıt yoksa ya da bildirilen
       // ölçü/nüfus eldeki kanıtta yoksa model gereken aracı çağırabilir (araç turu sınırı sürer).
-      allowTools = ledger.ids().length === 0 || evidenceGap;
+      missingMetric = verdict.issues.some(issue => issue?.code === 'METRIC_MISSING');
+      allowTools = retryTools(!turn.partEvidence.size || evidenceGap, clarificationCandidates());
       continue;
     }
 

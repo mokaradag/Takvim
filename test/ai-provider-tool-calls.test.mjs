@@ -488,7 +488,8 @@ for (const format of ['JSON', 'SSE']) {
 
   test(`${format} işlevden önce kesilen çağrı ve filtrelenen plan yürütülmez`, async () => {
     const call = { id: 'call_a', type: 'function' };
-    for (const provider of [wire([call]), wire([{ ...call, function: { name: 'rota_plan', arguments: '{}' } }], 'content_filter')]) {
+    for (const provider of [wire([call]), wire([{ id: call.id }]), wire([{ ...call, function: null }]),
+      wire([{ ...call, function: { name: 'rota_plan', arguments: '{}' } }], 'content_filter')]) {
       const events = await collect(await toolStream(provider));
       assert.equal(events.some(event => event.type === 'tool_call_started'), true);
       assert.deepEqual(events.at(-1).toolCalls, []);
@@ -537,7 +538,7 @@ test('boşluklar düşünme sayılmaz, son geçerli birikimli sayaç tek başın
 });
 
 test('ardışık bölünmüş düşünme blokları gizlenir, yanıt içindeki etiket korunur', async () => {
-  const texts = ['<thi', 'nk>bir</thi', 'nk> \n <th', 'ink>iki</think> Yanıt <think>örnek</think>'];
+  const texts = [...'<think>bir<think>iç</think>gizli son</think> \n <think>iki</think> Yanıt <think>örnek</think>'];
   const message = { role: 'assistant', content: texts.map(text => ({ type: 'output_text', text })) };
   const { provider } = providerWith(() => Response.json({ choices: [{ message }] }));
   const options = { messages: TRANSCRIPT };
@@ -570,5 +571,33 @@ test('çelişen araç bitişleri iki sırada da reddedilir, aynı neden yinelene
     const events = collect(await toolStream(provider));
     if (reasons[0] !== reasons[1]) await rejectsWithReason(events, 'CONFLICTING_FINISH_REASON');
     else assert.equal((await events).at(-1).toolCalls.length, 1);
+  }
+});
+
+test('boş ve iç içe düşünme etiketleri tek başına akıl yürütme değildir', async (t) => {
+  const content = '<think>\n<think> </think>\t</think><think></think>';
+  for (const respond of [
+    () => Response.json({ choices: [{ message: { role: 'assistant', content }, finish_reason: 'max_tokens' }] }),
+    () => sseResponse([...content].map(text => chunk({ content: text })).concat(chunk({}, { finish_reason: 'max_tokens' })))
+  ]) {
+    const { gateway } = gatewayFor(t, { provider: providerWith(respond).provider });
+    const result = await gateway.runToolSession({ profile: 'chat.tools', run: session => session.round({ messages: TRANSCRIPT.slice(0, 2), tools: TOOLS }) });
+    assert.equal(Boolean(result.reasoningOnly), false);
+    assert.equal(result.finishReason, 'length');
+  }
+});
+
+test('bilinen gizli parçanın bozuk alanı araç teslimini bitişten sonra da engeller', async () => {
+  const calls = { tool_calls: [{ function: { name: 'rota_plan', arguments: '{}' } }] };
+  const finish_reason = 'tool_calls';
+  for (const part of [{ type: 'reasoning', text: 42 }, { type: 'thinking', text: 'gizli', thinking: [] }]) {
+    const content = [part];
+    for (const respond of [
+      () => Response.json({ choices: [{ message: { role: 'assistant', ...calls, content }, finish_reason }] }),
+      () => sseResponse([chunk({ ...calls, content }, { finish_reason })]),
+      () => sseResponse([chunk(calls, { finish_reason }), chunk({ content })])
+    ]) {
+      await assert.rejects(async () => collect(await toolStream(providerWith(respond).provider)), { code: 'AI_PROVIDER_RESPONSE_INVALID' });
+    }
   }
 });

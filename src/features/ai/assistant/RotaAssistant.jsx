@@ -356,26 +356,25 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
 
   // İlk açılışta yalnızca yerel taslağa izin ver. Kaynak ve gönderim hazırlık sonucunu bekler.
   // Geçmiş isteği oturumu reddettiğinde hazırlık yanıtı daha önce veya daha sonra gelebilir.
-  const localDraft = actual && state.view === 'chat' && !state.active.id && !state.active.turns.length && !state.active.failure;
-  const drafting = localDraft && !state.readiness && (state.status === 'idle' || state.status === 'loading');
+  const localDraft = actual && !state.active.id && !state.active.turns.length && !state.active.failure;
+  const drafting = localDraft && state.view === 'chat' && !state.readiness
+    && (state.status === 'idle' || state.status === 'loading' || (state.status === 'error' && state.failure?.retryable));
   const composerAvailable = drafting || (actual && state.status === 'ready' && !state.refreshing && !state.active.loading && state.readiness?.available
     && state.view !== 'history' && !state.active.failure);
   const pendingFocusRef = useRef(false);
-  // Form kaldırılırken textarea hâlâ DOM'dadır. Yalnızca kaybolan odağı mevcut yönetime devret.
+  const composerNodeRef = useRef(null);
   const composerRef = useCallback((form) => {
-    if (form || !inputRef.current || inputRef.current !== globalThis.document?.activeElement) return;
-    const current = controller.getState();
-    if (current.status === 'error' || (current.status === 'ready' && !current.readiness?.available)) {
-      pendingFocusRef.current = true;
-    }
-  }, [controller]);
+    if (!form && composerNodeRef.current?.contains(globalThis.document?.activeElement)) pendingFocusRef.current = true;
+    composerNodeRef.current = form;
+  }, []);
   const noticeRef = useCallback((node) => {
     if (!node && failureRef.current?.contains(globalThis.document?.activeElement)) pendingFocusRef.current = true;
     failureRef.current = node;
   }, []);
   useEffect(() => { pendingFocusRef.current = open; }, [open, focusRequest]);
   useEffect(() => {
-    if (!open || !pendingFocusRef.current) return;
+    const rejected = state.status === 'error' && composerNodeRef.current?.contains(globalThis.document?.activeElement);
+    if (!open || (!pendingFocusRef.current && !rejected)) return;
     // Üstte açık bir kipli pencere klavyenin sahibiyse (panelin kendi tuzağı
     // değilse) bekleyen odak iptal edilir; yazma alanı o pencerenin arkasında
     // odak almaz. Etkin öge gövdede kalsa bile sahiplik tuzaklardan okunur.
@@ -389,7 +388,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
       pendingFocusRef.current = false;
       return;
     }
-    focusTargetRef.current?.focus?.();
+    (rejected ? failureRef.current : focusTargetRef.current)?.focus?.();
     if ((composerAvailable && focusTargetRef.current) || state.status === 'error' || (state.status === 'ready' && !state.readiness?.available) || !actual) pendingFocusRef.current = false;
   }, [open, focusRequest, focusTargetRef, composerAvailable, state.status, state.readiness, actual, launcherRef]);
 
@@ -411,7 +410,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
 
   const { readiness, active, list } = state;
   const ready = actual && state.status === 'ready';
-  const available = ready && !state.refreshing && Boolean(readiness?.available);
+  const available = ready && !state.refreshing && !state.failure && Boolean(readiness?.available);
   const running = state.running[active.key] || null;
   const generating = Boolean(running);
   const rotaData = rotaDataAvailability(readiness, state.mode);
@@ -419,6 +418,8 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   // Karşılama (boş konuşma) durumu: yalnız bu durumda yedigen kesiti ve ortam ışığı çizilir.
   const welcoming = drafting || (ready && !historyView && !active.loading && !active.failure && !active.turns.length);
   const canCompose = drafting || (ready && Boolean(readiness?.available) && !historyView && !active.failure);
+  const copyDraft = actual && draft && !canCompose && !generating
+    && (state.status === 'error' || (!historyView && (active.failure || (ready && !readiness?.available))));
   const retryKey = available && !generating && !active.loading && !active.closed
     && !state.deleting[active.id] ? retryableTurnKey(active.turns) : null;
   const capacityFull = (active.messageCount || 0) > (readiness?.limits?.maxConversationMessages || controller.limits.maxConversationMessages) - 2;
@@ -496,7 +497,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   let body;
   if (!actual) {
     body = <div className="rota-assistant-scroll"><Notice notice={DEMO_NOTICE} onAction={runAction} /></div>;
-  } else if (drafting) {
+  } else if (drafting && state.status !== 'error') {
     body = (
       <div className="rota-assistant-scroll">
         <div className="rota-assistant-welcome">
@@ -519,13 +520,6 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
             </button>
           )}
         </Notice>
-        {localDraft && draft && state.failure?.action === 'reload' && (
-          <label>Yenilemeden önce taslağınızı kopyalayabilirsiniz.
-            <span className="rota-assistant-composer-box">
-              <textarea className="rota-assistant-input" readOnly value={draft} rows={4} />
-            </span>
-          </label>
-        )}
       </div>
     );
   } else if (historyView) {
@@ -594,7 +588,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
         }}
         onAction={runAction}
       >
-        {!available && readinessNotice(readiness) && <Notice notice={readinessNotice(readiness)} onAction={runAction} />}
+        {!available && readinessNotice(readiness) && <div role="alert" tabIndex={-1} ref={noticeRef}><Notice notice={readinessNotice(readiness)} onAction={runAction} /></div>}
       </AssistantThread>
     );
   }
@@ -681,6 +675,13 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
           </Notice>
         )}
         <EvidenceCardActionsContext.Provider value={cardActions}>{body}</EvidenceCardActionsContext.Provider>
+        {copyDraft && (
+          <label className="rota-assistant-composer">Taslağınızı kopyalayabilirsiniz.
+            <span className="rota-assistant-composer-box">
+              <textarea className="rota-assistant-input" readOnly value={draft} rows={4} />
+            </span>
+          </label>
+        )}
       </div>
       {(canCompose || (actual && generating)) && (
         <AssistantComposer
@@ -692,7 +693,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
             focusInput();
           }}
           generating={generating}
-          submitDisabled={drafting || state.refreshing || Boolean(state.reconciling[active.key]) || Boolean(retryableTurnKey(active.turns))}
+          submitDisabled={!available || Boolean(state.reconciling[active.key]) || Boolean(retryableTurnKey(active.turns))}
           disabled={!canCompose || capacityFull || active.loading || Boolean(active.closed)
             || Boolean(state.deleting[active.id])}
           mode={state.mode}

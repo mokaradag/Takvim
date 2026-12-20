@@ -477,6 +477,19 @@ function searchedNone(entries, type, query, projectId = null) {
     && (args.projectId == null || (projectId != null && canonicalActualId(args.projectId) === canonicalActualId(projectId))) && payload.data[field] === 'none');
 }
 
+// Metin süzgeci tek başına adlı varlık değildir. Yalnız aynı kapsamdaki ad araması ve doğrulanmış yoklaması aday sunabilir.
+export function clarificationEvidenceIds(request, entries, selection) {
+  const bound = bindRequestEntities(request, entries, selection);
+  const probes = nameProbes(request, entries, selection);
+  return new Set(entries.filter(({ tool, args }) => bound.some(entity => {
+    if (entity.bound || !entity.text || NAME_SEARCHES[entity.type]?.[0] !== tool) return false;
+    const project = resolutionProject(request, bound, entity);
+    if ((project && !project.bound) || !sameScope(args.projectId, project?.bound)) return false;
+    return sameSearch(args.text, entity.query) || probes.some(probe => probe.name === tool
+      && sameScope(args.projectId, probe.args.projectId) && sameSearch(args.text, probe.args.text));
+  })).map(entry => entry.id));
+}
+
 /** Varlığın adının çözüldüğü proje kimliği (requestPopulation.resolutionProject); yoksa null. */
 const resolutionProjectId = (request, bound, entity) => resolutionProject(request, bound, entity)?.bound ?? null;
 

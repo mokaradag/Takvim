@@ -111,9 +111,11 @@ export function completionFinishReason(value) {
   return reason === 'max_tokens' || reason === 'max_output_tokens' ? 'length' : reason.slice(0, 40);
 }
 
-function hasReasoningContent(part) {
+function hasReasoningContent(part, errorReason) {
   if (!['reasoning', 'reasoning_content', 'thinking'].includes(part.type)) return false;
-  return [part.text, part[part.type]].some((value) => typeof value === 'string' && value.trim().length > 0);
+  const fields = [part.text, part[part.type]];
+  if (fields.some(value => value != null && typeof value !== 'string')) throw invalid(errorReason);
+  return fields.some(value => value?.trim());
 }
 
 /** Yalnız açık metin parçaları görünür. Akıl yürütmeden yalnızca varlık bilgisi alınır. */
@@ -129,7 +131,7 @@ export function completionContent(message, errorReason = 'STREAM_EVENT_MALFORMED
     if (part.type === 'text' || part.type === 'output_text') {
       if (typeof part.text !== 'string') throw invalid(errorReason);
       parts.push(part.text);
-    } else if (hasReasoningContent(part)) result.reasoning = true;
+    } else if (hasReasoningContent(part, errorReason)) result.reasoning = true;
   }
   result.content = parts.join('');
   return result;
@@ -143,7 +145,7 @@ export function createSseEventParser({ maxEventChars = AI_STREAM_LIMITS.maxEvent
 /**
  * Yanıtın BAŞINDAKİ `<think>…</think>` bloğunu ayıklar (akıl yürütmeyi metin
  * içinde gönderen modeller). Etiketler parçalar arasında bölünebilir; bellek
- * sınırlıdır (blok içinde yalnızca kapanış etiketini yakalayacak kadar metin
+ * sınırlıdır (iç içe bloklarda yalnızca derinlik ve olası etiket öneki
  * tutulur). Görünür yanıtın baştaki boşlukları atılır.
  *
  * Baştaki boşluk hiçbir zaman görünmez ve geldiği anda atılır: başlangıçta
@@ -152,14 +154,15 @@ export function createSseEventParser({ maxEventChars = AI_STREAM_LIMITS.maxEvent
  * girmeden önce paylaşılan olay döngüsünde karesel iş oluşuyordu.
  */
 export function createLeadingThinkFilter() {
-  let phase = 'start';
+  let depth = 0;
+  let visible = false;
   let sawThinking = false;
   let buffer = '';
 
   return {
     get sawThinking() { return sawThinking; },
     get thinking() {
-      return phase === 'thinking';
+      return depth > 0;
     },
     /** Henüz çözülmemiş, tutulan metnin uzunluğu (yalnızca etiket önekleri kadar). */
     get retainedLength() {
@@ -167,44 +170,41 @@ export function createLeadingThinkFilter() {
     },
 
     push(text) {
-      if (phase === 'open') return text;
+      if (visible) return text;
       const input = buffer + text;
       buffer = '';
       let offset = 0;
       // İlk görünür karaktere kadar art arda blokları tek geçişte atla.
       while (offset < input.length) {
-        if (phase === 'start') {
-          while (offset < input.length && /\s/.test(input[offset])) offset += 1;
-          if (!input.startsWith(THINK_OPEN, offset)) {
-            const rest = input.slice(offset);
-            if (!THINK_OPEN.startsWith(rest)) {
-              phase = 'open';
-              return rest;
-            }
-            buffer = rest;
-            return '';
-          }
-          phase = 'thinking';
-          sawThinking = true;
+        if (/\s/.test(input[offset])) {
+          offset += 1;
+        } else if (input.startsWith(THINK_OPEN, offset)) {
+          depth += 1;
           offset += THINK_OPEN.length;
-        }
-        const close = input.indexOf(THINK_CLOSE, offset);
-        if (close < 0) {
-          buffer = input.slice(Math.max(offset, input.length - THINK_CLOSE.length + 1));
+        } else if (depth && input.startsWith(THINK_CLOSE, offset)) {
+          depth -= 1;
+          offset += THINK_CLOSE.length;
+        } else if (input[offset] === '<' && input.length - offset < THINK_CLOSE.length
+          && (THINK_OPEN.startsWith(input.slice(offset)) || (depth && THINK_CLOSE.startsWith(input.slice(offset))))) {
+          buffer = input.slice(offset);
           return '';
+        } else if (depth) {
+          sawThinking = true;
+          offset += 1;
+        } else {
+          visible = true;
+          return input.slice(offset);
         }
-        offset = close + THINK_CLOSE.length;
-        phase = 'start';
       }
       return '';
     },
 
     /** Akış sonu: yalnızca `<think` önekine benzeyen ama tamamlanmayan baş metin görünürdür. */
     end() {
-      if (phase !== 'start') return '';
+      if (depth || visible) return '';
       const trimmed = buffer.replace(/^\s+/, '');
       buffer = '';
-      phase = 'open';
+      visible = true;
       return trimmed;
     }
   };
@@ -280,7 +280,7 @@ function accumulateToolCalls(fragments, state, limits) {
 
 function completionToolFragment(call, index, truncated) {
   if (!isPlainObject(call)) throw invalid('STREAM_TOOL_CALL_MALFORMED');
-  const fn = truncated && call.function === undefined && call.type === 'function' ? {} : call.function;
+  const fn = truncated && ((call.function === undefined && call.type === 'function') || (call.function == null && validToolId(call.id))) ? {} : call.function;
   if (!isPlainObject(fn) || (!truncated && typeof fn.name !== 'string')) throw invalid('STREAM_TOOL_CALL_MALFORMED');
   if (call.index != null && (!Number.isSafeInteger(call.index) || call.index < 0)) throw invalid('STREAM_TOOL_CALL_MALFORMED');
   // Bazı ağ geçitleri tek yanıtta bağımsız değişkenleri nesne olarak bildirir.
@@ -339,9 +339,9 @@ function interpretChunk(payload, state) {
     const reasoningTokens = reportedReasoningTokens(payload.usage) ?? state.usage?.reasoningTokens;
     const previous = JSON.stringify(state.usage);
     state.usage = {
-      promptTokens: tokenCount(payload.usage.prompt_tokens),
-      completionTokens: tokenCount(payload.usage.completion_tokens),
-      totalTokens: tokenCount(payload.usage.total_tokens),
+      promptTokens: tokenCount(payload.usage.prompt_tokens) ?? state.usage?.promptTokens ?? null,
+      completionTokens: tokenCount(payload.usage.completion_tokens) ?? state.usage?.completionTokens ?? null,
+      totalTokens: tokenCount(payload.usage.total_tokens) ?? state.usage?.totalTokens ?? null,
       ...(reasoningTokens != null ? { reasoningTokens } : {})
     };
     usage = JSON.stringify(state.usage) !== previous && Object.values(state.usage).some((count) => count != null);

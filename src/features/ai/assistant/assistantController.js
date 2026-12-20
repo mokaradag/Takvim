@@ -696,7 +696,7 @@ export function createAssistantController({
   /* ── Dışa açık işlemler ─────────────────────────────────────── */
 
   function canSend({ retry = false } = {}) {
-    return state.status === 'ready' && !state.refreshing && Boolean(state.readiness?.available)
+    return state.status === 'ready' && !state.refreshing && !state.failure && Boolean(state.readiness?.available)
       && (retry || (state.active.messageCount || 0) <= (state.readiness?.limits?.maxConversationMessages || ASSISTANT_LIMITS.maxConversationMessages) - 2)
       && !state.active.loading && !state.active.failure && !state.active.closed && !state.running[state.active.key]
       && (retry || !retryableTurnKey(state.active.turns))
@@ -1019,7 +1019,7 @@ export function createAssistantController({
     // Panel yeniden açıldığında veya sekme uykudan döndüğünde süresi dolmuş kanıt kartları hemen temizlenir.
     pruneActiveEvidenceCards();
     if (!refresh && state.status === 'loading') return;
-    if (!refresh && state.status === 'ready' && state.readiness?.available) return;
+    if (!refresh && state.status === 'ready' && !state.failure && state.readiness?.available) return;
     const ownSession = session;
     const firstLoad = state.status !== 'ready';
     const token = ++readinessToken;
@@ -1032,6 +1032,10 @@ export function createAssistantController({
     load.done();
     if (ownSession !== session || token !== readinessToken) return;
     readinessLoad = null;
+    if (state.failure?.action === 'reload') {
+      update(current => ({ ...current, refreshing: false }));
+      return;
+    }
     if (!readiness.ok) {
       const failure = assistantFailureView(readiness);
       // Çalışan panelin yenilemesi geçici olarak başarısızsa açık konuşma ve
@@ -1039,13 +1043,13 @@ export function createAssistantController({
       // hata yalnızca ilk yüklemede ya da oturum hatasında gösterilir.
       update((current) => (firstLoad || isSessionFailure(readiness)
         ? { ...current, status: 'error', refreshing: false, failure }
-        : { ...current, refreshing: false, active: { ...current.active, notice: { ...failure, readiness: true } } }));
+        : { ...current, refreshing: false, failure, active: { ...current.active, notice: { ...failure, readiness: true } } }));
       return;
     }
     const modes = readiness.assistant.modes;
     update((current) => ({
       ...current,
-      status: current.failure?.action === 'reload' ? 'error' : 'ready',
+      status: 'ready',
       refreshing: false,
       readiness: readiness.assistant,
       mode: modes.find((item) => item.id === current.mode)?.available ? current.mode : modes.find((item) => item.available)?.id || ASSISTANT_MODES.STANDARD,

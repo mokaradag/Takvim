@@ -666,6 +666,21 @@ test('Bildirim penceresi açıkken Bilgin yazma alanına bekleyen odak verilmez'
   assert.ok(document.activeElement === composer, 'pencere kapandıktan sonraki istek yazma alanına odak verir');
 });
 
+function prepareAssistantShell(t) {
+  const preferences = {
+    mergen_rota_mode_selected_v1: '1',
+    mp_seen_welcome_v2: '1',
+    [TWEAKS_STORAGE_KEY]: JSON.stringify({ landingView: 'yardim' }),
+    [SIDEBAR_PREFERENCE_KEY]: null
+  };
+  for (const [name, value] of Object.entries(preferences)) {
+    const previous = localStorage.getItem(name);
+    if (value === null) localStorage.removeItem(name);
+    else localStorage.setItem(name, value);
+    t.after(() => previous === null ? localStorage.removeItem(name) : localStorage.setItem(name, previous));
+  }
+}
+
 async function loadAppShell() {
   // Node, Next'in uzantısız paket yolunu ve biçim içe aktarmasını kendisi çözmez.
   const hooks = registerHooks({
@@ -696,18 +711,7 @@ async function loadAppShell() {
 test('AppShell komut paleti kısayolunu dar Bilgin sayfasında ve odak görünümünde engeller', async (t) => {
   const AppShell = await loadAppShell();
 
-  const preferences = {
-    mergen_rota_mode_selected_v1: '1',
-    mp_seen_welcome_v2: '1',
-    [TWEAKS_STORAGE_KEY]: JSON.stringify({ landingView: 'yardim' }),
-    [SIDEBAR_PREFERENCE_KEY]: null
-  };
-  for (const [name, value] of Object.entries(preferences)) {
-    const previous = localStorage.getItem(name);
-    if (value === null) localStorage.removeItem(name);
-    else localStorage.setItem(name, value);
-    t.after(() => previous === null ? localStorage.removeItem(name) : localStorage.setItem(name, previous));
-  }
+  prepareAssistantShell(t);
   const media = Object.assign(new window.EventTarget(), { matches: false });
   const originalMatchMedia = window.matchMedia;
   window.matchMedia = (query) => query === ASSISTANT_SHEET_QUERY ? media : { matches: false };
@@ -1072,4 +1076,58 @@ test('Gizlenen açan atlanır; odak gerçekten geçebilen sonraki yedeğe verili
   act(() => root.render(React.createElement(TrapProbe, { open: false })));
   await nextFrame();
   assert.ok(document.activeElement === fallback, 'gizli açan atlanır, odak yedeğe geçer');
+});
+
+test('kabukta kullanıcı değişince eski Bilgin portalı, taslak ve bekleyen okumalar kaldırılır', async t => {
+  const AppShell = await loadAppShell();
+  prepareAssistantShell(t);
+  const { DataModeContext } = await import('../src/components/shell/DataModeContext.jsx');
+  const { state } = notificationState({ currentUser: { employeeNo: '1001' } });
+  const workspace = { mode: 'portfolio', tasks: [], people: [], projects: [], wbs: [] };
+  Object.assign(state, workspace, { workspace });
+  const loads = [];
+  const id = '10000000-0000-4000-8000-000000000001';
+  const conversation = { id, title: 'İlk kullanıcının konuşması', updatedAt: new Date().toISOString(), messageCount: 1 };
+  let pending = false;
+  t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+    if (!url.includes('/ai/assistant')) return Response.json({});
+    if (!pending) {
+      if (url.endsWith('/conversations')) return Response.json({ conversations: [conversation] });
+      if (url.endsWith(id)) return Response.json({ conversation, messages: [{ id, sequence: 1, turnId: id, role: 'user', content: 'Özel soru' }] });
+      return Response.json({ assistant: { available: true, modes: [{ id: 'standard', label: 'Standart', available: true }],
+        limits: { maxMessageChars: 2000, maxConversationMessages: 40 } } });
+    }
+    loads.push(signal);
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  });
+  const Shell = () => React.createElement(DataModeContext.Provider, { value: { dataMode: 'actual' } }, React.createElement(AppShell));
+  let view;
+  await act(async () => { view = mountDom(Shell, {}, state); });
+  t.after(() => view.unmount());
+  click(button('Bilgin'));
+  const panel = document.querySelector('.rota-assistant');
+  await act(async () => {});
+  click(panel.querySelector('.rota-assistant-history-open'));
+  await act(async () => {});
+  assert.match(panel.textContent, /Özel soru/);
+  const input = panel.querySelector('textarea');
+  act(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(input, 'İlk kullanıcının taslağı');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  assert.equal(input.value, 'İlk kullanıcının taslağı');
+  pending = true;
+  act(() => window.dispatchEvent(new Event('mergen-rota-ai-credential-changed')));
+  assert.ok(loads.length >= 2 && loads.some(signal => !signal.aborted));
+  state.currentUser = { employeeNo: '1002' };
+  await act(async () => view.render());
+  assert.ok(loads.every(signal => signal.aborted));
+  assert.equal(panel.isConnected, false);
+  assert.equal(document.querySelectorAll('.rota-assistant-launcher').length, 1);
+  assert.equal(document.querySelectorAll('.rota-assistant').length, 0);
+  click(button('Bilgin'));
+  assert.equal(document.querySelectorAll('.rota-assistant').length, 1);
+  assert.doesNotMatch(document.body.textContent, /Özel soru|İlk kullanıcının konuşması/);
+  assert.equal(document.querySelector('.rota-assistant textarea').value, '');
+  assert.equal(button('Gönder').disabled, true);
 });

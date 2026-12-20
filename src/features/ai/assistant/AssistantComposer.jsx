@@ -151,7 +151,8 @@ export function AssistantComposer({
   const normalizedLength = normalizedValue.length;
   const overLimit = normalizedLength > maxChars;
   const blank = !normalizedValue;
-  const canSubmit = !disabled && !submitDisabled && !generating && !blank && !overLimit;
+  const submissionEnabled = !disabled && !submitDisabled && !generating;
+  const canSubmit = submissionEnabled && !blank && !overLimit;
   const counter = characterCountLabel(normalizedLength, maxChars);
 
   // Alan içeriğe göre büyür; üst sınır CSS'tedir (sonrası kendi içinde kayar).
@@ -249,7 +250,7 @@ export function AssistantComposer({
             />
           )}
           <span id={counterId} className="rota-assistant-composer-counter">
-            {counter && !overLimit ? counter : <span className="sr-only">Enter gönderir, Shift+Enter yeni satır ekler.</span>}
+            {counter && !overLimit ? counter : null}
           </span>
           <ModeToggle mode={mode} modes={modes} onChange={onModeChange} disabled={disabled || generating} helpId={modeHelpId} />
           {/* Gönder ile Durdur aynı boyutta ve aynı sabit yuvada yer değiştirir; öteki denetimler kaymaz. */}
@@ -270,7 +271,9 @@ export function AssistantComposer({
       <span id={textHelpId} className="sr-only">{INCLUDE_TEXT_HELP}</span>
       <span id={modeHelpId} className="sr-only">{DEEP_MODE_HELP}</span>
       <p id={hintId} className={`rota-assistant-composer-hint${hint || overLimit ? ' is-warn' : ''}`} aria-live="polite">
-        {hint || (overLimit ? `İleti en fazla ${maxChars.toLocaleString('tr-TR')} karakter olabilir.` : '')}
+        {hint || (overLimit ? `İleti en fazla ${maxChars.toLocaleString('tr-TR')} karakter olabilir.` : (
+          <span className="sr-only">{submissionEnabled ? 'Enter gönderir, Shift+Enter yeni satır ekler.' : 'Gönderim şu anda kapalı. Shift+Enter yeni satır ekler.'}</span>
+        ))}
       </p>
       {dataEnabled && dataUnavailableMessage && <p className="rota-assistant-composer-note" role="status">{dataUnavailableMessage}</p>}
     </form>

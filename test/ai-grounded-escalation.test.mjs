@@ -656,6 +656,9 @@ for (const scenario of ['süre aşımı', 'dolu kuyruk', 'iptal']) {
       assert.deepEqual([context.modelRounds, context.repairs, context.toolCalls], [2, 1, 1]);
       assert.equal(context.rounds[1].purpose, 'repair');
       assert.equal(context.escalation.outcome, scenario === 'süre aşımı' ? 'timeout' : 'error');
+      assert.equal(context.outcome, 'grounded');
+      assert.deepEqual(context.escalation.models, [STANDARD]);
+      assert.equal(aiTelemetrySnapshot().grounding.escalations.total, 1);
     }
     slot.resolve();
     await occupied;
@@ -674,3 +677,35 @@ test('Derin model başladıktan sonra kapasite hatası Standart plana geri dönm
   assert.deepEqual([context.repairs, context.toolCalls], [0, 0]);
   assert.equal(aiRuntimeLoad().active, 0);
 });
+
+for (const code of ['AI_BUSY', 'AI_QUEUE_TIMEOUT', 'AI_TIMEOUT', 'AI_UNAUTHORIZED']) {
+  test(`Derin kabul edilmediğinde Standart onarımın ${code} sonucu tek devirle kaydedilir`, async t => {
+    const stack = stackFor(t);
+    const logs = captureConsole(t);
+    const { getAiGateway } = await import('../src/server/ai/aiRuntime.js');
+    const gateway = getAiGateway();
+    const run = gateway.runToolSession.bind(gateway);
+    const sessions = t.mock.method(gateway, 'runToolSession', async options => {
+      if (options.profile === 'chat.tools.reasoning') throw new AiError('AI_QUEUE_TIMEOUT');
+      if (sessions.mock.callCount() > 1) throw new AiError(code);
+      return run(options);
+    });
+    stack.provider.enqueue(lengthSelection);
+    const response = await sendTurn({ turnId: randomUUID(), message: QUESTION });
+    const capacity = ['AI_BUSY', 'AI_QUEUE_TIMEOUT'].includes(code);
+    if (capacity) assert.equal(doneOf(response)?.assistantMessage.finishReason, 'grounding_failed');
+    else {
+      assert.equal(eventsOf(response, 'error')[0]?.data.code, code);
+      assert.equal(doneOf(response), undefined);
+      assert.deepEqual(stack.db.aiConversationMessages.map(row => row.Role), ['user']);
+    }
+    const traces = logLines(logs, 'ai.grounded.turn');
+    assert.equal(traces.length, 1);
+    assert.equal(traces[0].context.outcome, capacity ? 'failed' : 'error');
+    assert.equal(traces[0].context.escalation.outcome, 'timeout');
+    assert.deepEqual(traces[0].context.escalation.models, [STANDARD]);
+    assert.equal(aiTelemetrySnapshot().grounding.escalations.total, 1);
+    assert.equal(sessions.mock.callCount(), 3);
+    assert.equal(stack.provider.calls.length, 1);
+  });
+}

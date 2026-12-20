@@ -662,3 +662,11 @@ test("atılan büyük araç argüman parçaları anlamlı ilerlemeyi yenileyemez
   assert.equal(events.at(-1).toolCalls[0].oversize, true);
   assert.equal(events.at(-1).toolCalls[0].arguments, '');
 });
+
+test('boş ve kısmi kullanım sayaçları önceki değerleri silmez ve sahte ilerleme üretmez', async () => {
+  const values = [{ prompt_tokens: 21, completion_tokens: 10, total_tokens: 31, reasoning_tokens: 9 }, {}, { total_tokens: 31 }];
+  const chunks = values.map(usage => sse({ choices: [], usage }));
+  const events = await collect(readChatCompletionStream(bodyFrom([...chunks, finish(), 'data: [DONE]\n\n']).stream));
+  assert.deepEqual(events.map(item => item.type), ['progress', 'progress', 'done']);
+  assert.deepEqual(events.at(-1).usage, { promptTokens: 21, completionTokens: 10, totalTokens: 31, reasoningTokens: 9 });
+});

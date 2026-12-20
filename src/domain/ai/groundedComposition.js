@@ -376,6 +376,16 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
       text: clip(proposition.plain, COMPOSITION_LIMITS.maxValueChars * 2) });
     return id;
   };
+  // Bağımlı okumalar aynı bölüm indisini paylaşır. Başlık tüm bölümün kapsamına uymalıdır.
+  const scopes = new Map();
+  for (const { index, presentation } of parts) {
+    const subjects = scopes.get(index) || new Set();
+    for (const { fact } of presentation?.facts || []) {
+      const filters = fact.semantic?.filters;
+      subjects.add(JSON.stringify([filters?.projectId?.toLowerCase(), filters?.personSicil == null ? null : String(filters.personSicil)]));
+    }
+    scopes.set(index, subjects);
+  }
   // Başlık adayı nüfusu adlandırır (olgu taşımaz); her kanıt grubunda en çok bir aday.
   const entitle = (ordinal, group, facts, groupBy = null) => {
     if (titles.size >= limits.maxTitles || !facts.length) return;
@@ -405,8 +415,7 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
     // Tam nüfus olgusu (true) kişi önermelerinin önkoşuludur ve grupta kalır.
     const shown = presentation.facts.filter((item) => !((item.fact?.field === 'data.populationComplete' && item.fact.value === false)
       || (['data.unassignedOpenTasks', 'data.unrepresentedOpenTasks'].includes(item.fact?.field) && item.fact.value === 0)));
-    // Bir projenin başlığı aynı bölümdeki diğer nüfusları kapsayamaz.
-    const mixedProjects = new Set(shown.map(item => item.fact.semantic?.filters?.projectId?.toLowerCase() ?? null)).size > 1;
+    const singleScope = scopes.get(part.index).size === 1;
     for (const group of narrativeGroups(shown)) {
       // Yalnızca zarf sayısından oluşan ayrıntının sayımı bir önermedir; önerme söylenirse ayrıntı yinelenmez.
       const totalFact = group.envelope.find((fact) => fact.field === 'totalCount');
@@ -438,7 +447,7 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
           ? propose(ordinal, { kind: 'count', tone: 'info', evidenceId: group.evidenceId, ...noteListLead(locale, { shown: noteRows.length, total: cover.total, evidenceId: group.evidenceId, taskIds: noteTaskIds }) })
         : !cover && envelopeOnlyGroup(group, presentation.layout)
           ? propose(ordinal, countProposition(group, totalFact, locale, countFallback)) : null;
-      if (totalFact && !mixedProjects) entitle(ordinal, group, [totalFact]);
+      if (totalFact && singleScope) entitle(ordinal, group, [totalFact]);
       const multi = new Set(narrativeRowCollections(group, presentation.layout));
       for (const collection of multi) {
         if (tables.size >= COMPOSITION_LIMITS.maxTables) { overflow = true; continue; }
@@ -457,7 +466,7 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
           ...(criteria ? { criteria: clip(criteria, COMPOSITION_LIMITS.maxValueChars) } : {}), columns, complete });
         const partition = group.tool === 'rota_task_analytics' && collection.endsWith('groups');
         const rowFacts = described.rows.flatMap((row) => row.entries.map(({ fact }) => fact));
-        if (!mixedProjects) entitle(ordinal, group, rowFacts, partition ? rowFacts[0]?.semantic?.groupBy || null : null);
+        if (singleScope) entitle(ordinal, group, rowFacts, partition ? rowFacts[0]?.semantic?.groupBy || null : null);
         // Sayım ölçüsü seçilmemiş listede nüfusun tamamı kanıttaysa sayım, aynı kanıtın zarfından önerme olur.
         const population = populations.get(group.evidenceId) ?? null;
         if (!cover && !countId && !totalFact && population === described.rows.length) {
@@ -1388,8 +1397,15 @@ export function defaultComposition(composition) {
     if (kpi) visualsLeft -= 1;
     const partChart = chart && render.charts.get(chart.id).part === part ? chart : kpi ? { id: kpi.id, style: 'kpi' } : null;
     const tabledPart = [...render.tables.values()].some((table) => table.part === part);
-    for (let start = 0; start < said.length; start += COMPOSITION_LIMITS.maxSayItems) {
-      blocks.push({ type: 'say', items: said.slice(start, start + COMPOSITION_LIMITS.maxSayItems) });
+    for (let start = 0; start < said.length;) {
+      let end = start + COMPOSITION_LIMITS.maxSayItems;
+      const last = render.propositions.get(said[end - 1]);
+      const next = render.propositions.get(said[end]);
+      // Aynı sütunun iki ucu yalnız aynı paragrafta tek cümleye dönüşür.
+      if (last?.fluent?.pair && next?.fluent?.pair && last.table === next.table && last.column === next.column
+        && last.fluent.pair.role !== next.fluent.pair.role) end -= 1;
+      blocks.push({ type: 'say', items: said.slice(start, end) });
+      start = end;
     }
     if (!said.length && !tabledPart) {
       // Önermesi ve tablosu olmayan bölüm (başlığı boş kalmaz): önce bölümün sunucu ayrıntısı, o da yoksa grafiğe yönlendiren

@@ -177,13 +177,13 @@ test('zorunlu şema reddi yavaş kanıtı beklemez ve sonraki gözlem korunur', 
     await until(() => Boolean(refused));
     assert.equal(db.queryBarrier.entered, 1, 'başarısız hazırlık ikinci bir kanıt sorgusu açmaz');
     db.aiConversationSchemaMissing = false;
-    await checkAssistantConversationSchema();
-    assert.equal(conversationSchemaState().ready, true);
   } finally {
     resolve();
     await Promise.all([independent, pending]);
   }
   assert.equal(refused.body.error.details.reason, 'CONVERSATION_SCHEMA_MISSING');
+  assert.equal(conversationSchemaState().ready, false);
+  await checkAssistantConversationSchema();
   assert.equal(conversationSchemaState().ready, true);
 });
 

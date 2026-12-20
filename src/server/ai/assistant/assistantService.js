@@ -1007,21 +1007,33 @@ async function escalateGroundedTurn(turn, request, { signal, onText, runIn }) {
     result = await runIn(turn.escalationProfile, { resume: request.resume }, request.queueTimeoutMs ? { queueTimeoutMs: request.queueTimeoutMs } : {});
   } catch (error) {
     // Yalnızca yapay zekâ hizmetinin hatası Standart sonucuna döner; iptal, kimlik ve veri hataları turu bitirir.
-    if (signal?.aborted || !isAiError(error) || error.code === AI_ERROR_CODES.AI_CANCELLED) {
+    if (signal?.aborted || !isAiError(error) || [AI_ERROR_CODES.AI_CANCELLED, AI_ERROR_CODES.AI_UNAUTHORIZED,
+      AI_ERROR_CODES.AI_KEY_INVALID, AI_ERROR_CODES.AI_KEY_MISSING].includes(error.code)) {
       telemetry('error');
       request.traceError?.(error);
       throw error;
     }
     const timedOut = error.code === AI_ERROR_CODES.AI_TIMEOUT;
-    telemetry(timedOut || error.code === AI_ERROR_CODES.AI_QUEUE_TIMEOUT ? 'timeout' : 'error');
+    const admissionOutcome = timedOut || error.code === AI_ERROR_CODES.AI_QUEUE_TIMEOUT ? 'timeout' : 'error';
+    const capacityError = code => code === AI_ERROR_CODES.AI_QUEUE_TIMEOUT || code === AI_ERROR_CODES.AI_BUSY;
     // Süre aşımı doğrulama hatası değildir: sağlayıcının yoğunluğu güvenli iletiyle gizlenmez. Anlatım devrinde
     // doğrulanmış yanıt hazırdır; teslim kendi yetki denetimiyle yine denenir.
+    if (capacityError(error.code) && request.canRepairPlan?.()) {
+      try {
+        result = await runIn(turn.profile, { resume: request.resume, repairPlan: true });
+      } catch (repairError) {
+        if (signal?.aborted || !isAiError(repairError) || !capacityError(repairError.code)) {
+          telemetry(admissionOutcome, request.resume.models);
+          request.traceError?.(repairError);
+          throw repairError;
+        }
+      }
+    }
+    // Devir sayacı Derin kabulünü, turun kendi sonucu ise varsa Standart onarımın teslimini gösterir.
+    telemetry(admissionOutcome, result?.models ?? request.resume.models);
+    if (result) return result;
     if (timedOut && request.kind !== 'narrate') { request.traceError?.(error); throw error; }
     try {
-      // Derin oturum açılmadıysa aynı süre ve kabul denetimiyle yalnız kalan plan onarımını dene.
-      if ([AI_ERROR_CODES.AI_QUEUE_TIMEOUT, AI_ERROR_CODES.AI_BUSY].includes(error.code) && request.canRepairPlan?.()) {
-        return await runIn(turn.profile, { resume: request.resume, repairPlan: true });
-      }
       // Doğrulanmış yanıtın teslimi, süresi dolmuş model oturumuna değil isteğin kendi iptal sinyaline bağlıdır.
       return await request.fallback(onText, signal);
     } catch (fallbackError) {
