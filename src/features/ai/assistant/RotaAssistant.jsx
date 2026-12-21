@@ -427,7 +427,14 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const title = historyView ? 'Geçmiş konuşmalar' : (active.id ? active.title : ASSISTANT_DEFAULT_TITLE);
   const announcement = state.announcement ? `${state.announcement.text}${state.announcement.id % 2 ? '\u200b' : ''}` : '';
 
-  const focusInput = () => (globalThis.requestAnimationFrame || setTimeout)(() => inputRef.current?.focus?.());
+  const focusInput = () => {
+    const source = globalThis.document?.activeElement;
+    (globalThis.requestAnimationFrame || setTimeout)(() => {
+      const current = globalThis.document?.activeElement;
+      if (current !== source && current !== globalThis.document?.body) return;
+      if (!keyboardOwnedElsewhere(panelRef.current)) inputRef.current?.focus?.();
+    });
+  };
 
   const runAction = (action) => {
     if (action === 'settings') {
@@ -655,7 +662,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
       </header>
       <div className="rota-assistant-body">
         {ready && state.failure && (
-          <Notice notice={state.failure} onAction={runAction}>{retryReadiness}</Notice>
+          <div role="alert"><Notice notice={state.failure} onAction={runAction}>{retryReadiness}</Notice></div>
         )}
         {!active.notice?.readiness && (active.notice || capacityNotice) && <Notice notice={active.notice || capacityNotice} onAction={runAction} />}
         {taskOpenFailed && (

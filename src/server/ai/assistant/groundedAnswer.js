@@ -2882,13 +2882,14 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed, resume
     } catch (error) {
       turn.work += 1;
       traceRound(turn, { purpose, startedAt, error });
-      if (isFailedCompletion(error)) throw error;
+      // Hatalı seçimden veri alınmaz. Önceki doğrulanmış bölümler yalnız son yetki denetiminden sonra teslim edilir.
+      const failed = isFailedCompletion(error);
       // Geçici sağlayıcı hatası ilk güvenli açıklamayı kaybettirmez; veri/yetki kararı taşınmaz.
-      if (safeClarification() && [AI_ERROR_CODES.AI_RATE_LIMITED, AI_ERROR_CODES.AI_PROVIDER_UNAVAILABLE].includes(error?.code)) {
+      if (!failed && safeClarification() && [AI_ERROR_CODES.AI_RATE_LIMITED, AI_ERROR_CODES.AI_PROVIDER_UNAVAILABLE].includes(error?.code)) {
         return plannerChoice(turn, clarificationFallback, onText);
       }
       if (turn.answers.length && !session.signal?.aborted
-        && ([AI_ERROR_CODES.AI_PROVIDER_UNAVAILABLE, AI_ERROR_CODES.AI_BUSY, AI_ERROR_CODES.AI_RATE_LIMITED].includes(error?.code)
+        && (failed || [AI_ERROR_CODES.AI_PROVIDER_UNAVAILABLE, AI_ERROR_CODES.AI_BUSY, AI_ERROR_CODES.AI_RATE_LIMITED].includes(error?.code)
           || error?.code === AI_ERROR_CODES.AI_TIMEOUT && error.details?.reason === 'PROVIDER_STALLED')) {
         if (await revalidate(turn) || ledger.revoked()) return finish(turn, unavailableVerdict(turn.locale), onText);
         return failTurn(turn, onText);

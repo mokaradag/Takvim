@@ -145,10 +145,15 @@ test('düzenin her başarısızlığı aynı doğrulanmış anlatıma döner; ya
     assert.deepEqual([line.context.escalation.kind, line.context.escalation.reason, line.context.escalation.outcome], ['narrate', 'NARRATION_FAILED', 'grounded']);
     assert.deepEqual(aiTelemetrySnapshot().grounding.escalations.byReason, { NARRATION_FAILED: 1 });
   });
-  await t.test('sağlayıcı hatası devredilmez', async (inner) => {
+  const { AiError } = await import('../src/server/ai/aiErrors.js');
+  for (const [name, behavior] of [
+    ['sağlayıcı hatası', { type: 'status', status: 503 }],
+    ['süzülen düzen', { type: 'answer', text: 'gösterilmemeli', finishReason: 'content_filter' }],
+    ['akış hata olayı', { type: 'script', respond() { throw new AiError('AI_PROVIDER_UNAVAILABLE', { details: { reason: 'STREAM_ERROR_EVENT' } }); } }]
+  ]) await t.test(`${name} devredilmez, doğrulanmış anlatım korunur`, async (inner) => {
     const stack = stackFor(inner);
     const logs = captureConsole(inner);
-    stack.provider.enqueue(plan(), { type: 'status', status: 503 });
+    stack.provider.enqueue(plan(), behavior);
     const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: QUESTION })).assistantMessage;
     assert.equal(answer.content, baseline);
     assert.equal(stack.provider.calls.length, 2, 'ikinci düzen turu, düzeltme ya da devir yok');
@@ -573,7 +578,9 @@ test('çok bölümlü son teslim: kısmi yanıt kümesi korunur; LENGTH_UNAVAILA
   const { AiError } = await import('../src/server/ai/aiErrors.js');
   const { TASKS } = await import('./helpers/aiToolFixtures.mjs');
   const { ASSISTANT_LIMITS } = await import('../src/domain/ai/assistantContract.js');
-  for (const exhausted of [false, true]) await t.test(`davranış durumu: ${exhausted ? 'son metin sınırı' : 'gerçek kısmi yanıt'}`, async (inner) => {
+  for (const reason of ['uzunluk', 'sınır', 'STREAM_ERROR_EVENT', 'COMPLETION_FAILED']) await t.test(`kısmi teslim durumu ${reason}`, async (inner) => {
+    const exhausted = reason === 'sınır';
+    const failed = reason === 'STREAM_ERROR_EVENT' || reason === 'COMPLETION_FAILED';
     stackFor(inner, { composition: false });
     const logs = captureConsole(inner);
     const signal = new AbortController().signal;
@@ -592,13 +599,14 @@ test('çok bölümlü son teslim: kısmi yanıt kümesi korunur; LENGTH_UNAVAILA
       const part = first.resume.answers[0];
       assert.ok(part, 'önceki bölüm doğrulanıp biriktirildi');
       assert.equal(part.verdict.kind, 'grounded');
+      if (failed) throw new AiError(reason === 'STREAM_ERROR_EVENT' ? 'AI_PROVIDER_UNAVAILABLE' : 'AI_PROVIDER_RESPONSE_INVALID', { details: { reason } });
       // Ayrı ayrı doğrulanmış bölümlerin birleşimi son teslim sınırını aşabilir.
       if (exhausted) part.verdict.normalized = 'Görünmemesi gereken bölüm. '.repeat(Math.ceil(ASSISTANT_LIMITS.maxAnswerChars / 25));
       return { text: '{', finishReason: 'length', toolCalls: [] };
     } };
     const delivered = [];
     const result = await runGroundedTurn(session, { ...options, resume: first.resume, onText: async (text) => delivered.push(text) });
-    assert.equal(rounds, 3);
+    assert.equal(rounds, failed ? 2 : 3);
     assert.equal(result.outcome, 'unavailable');
     assert.deepEqual(delivered, [result.text], 'yalnızca nihai yanıt teslim edilir');
     const trace = turnLines(logs)[0].context;

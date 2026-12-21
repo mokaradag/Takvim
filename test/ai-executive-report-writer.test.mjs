@@ -3846,7 +3846,11 @@ test('Windows kipinde vekil iptali bağdaştırıcı ağacını kabuksuz durduru
   }
 });
 
-test('kurum içi koşu vekil defterine dokunmaz ve başarısız satırın kaynak commitini saklar', async (t) => {
+for (const [durum, content] of [
+  ['hizmet hatası', null],
+  ['gizli ön ek', '<think>özel</think>{}'],
+  ['parçalı belge', [{ type: 'text', text: '{}' }]]
+]) test(`kurum içi koşuda ${durum} ham yanıta ve vekil defterine yazılmaz, kaynak sürümü korunur`, async (t) => {
   const { execFile, execFileSync } = await import('node:child_process');
   const { createServer } = await import('node:http');
   const { tmpdir } = await import('node:os');
@@ -3859,6 +3863,7 @@ test('kurum içi koşu vekil defterine dokunmaz ve başarısız satırın kaynak
     request.resume();
     response.setHeader('Content-Type', 'application/json');
     if (request.url === '/v1/models') response.end(JSON.stringify({ data: [{ id: 'yerel-deneme' }] }));
+    else if (content) response.end(JSON.stringify({ model: 'yerel-deneme', choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }] }));
     else {
       response.statusCode = 503;
       response.end('{}');
@@ -3888,6 +3893,8 @@ test('kurum içi koşu vekil defterine dokunmaz ve başarısız satırın kaynak
   } catch { /* Git yok ya da çalışma kopyası değil. */ }
   assert.equal(record.kaynak_commit, source);
   assert.equal(record.durum, 'altyapi_hatasi');
+  assert.equal(record.ham_yanit, undefined);
+  if (content) assert.equal(record.hata_kodu, 'AI_PROVIDER_RESPONSE_INVALID');
   assert.match(fs.readFileSync(output, 'utf8'), /"senaryo":"S01"/u);
   await assert.rejects(promisify(execFile)(process.execPath, [command, ...common, '--tasiyici', 'vekil'], { timeout: 5000 }),
     /Çıktı dosyası işçi defteriyle aynı olamaz/u);

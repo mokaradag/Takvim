@@ -251,13 +251,15 @@ test('yenileme hatasında yeni konuşma da gönderimi engeller ve yeniden deneme
   await succeed();
   refresh();
   await fail('NETWORK');
-  assert.ok(button('Yeniden dene', host));
+  assert.ok(button('Yeniden dene', host).closest('[role="alert"]'));
+  assert.ok(document.activeElement === host.querySelector('textarea'));
   click(button('Yeni konuşma', host));
   assert.equal(controller.canSend(), false);
   click(button('Yeniden dene', host));
   assert.equal(controller.canSend(), false);
   const close = host.querySelector('[aria-label="Bilgin’i kapat"]');
   close.focus();
+  await new Promise(resolve => requestAnimationFrame(resolve));
   await succeed();
   assert.ok(document.activeElement === close);
   assert.equal(controller.canSend(), true);
