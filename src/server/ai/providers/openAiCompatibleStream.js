@@ -279,17 +279,21 @@ function accumulateToolCalls(fragments, state, limits) {
   return { started, grew: grew || started > 0 };
 }
 
+// Tek JSON yanıtında nesne doğrudan gelebilir. Plan dizisini de mevcut şema denetimi reddeder.
+function completionArguments(fn, truncated) {
+  const args = fn.arguments;
+  if (args == null) return '{}';
+  if (isPlainObject(args) || (Array.isArray(args) && fn.name === 'rota_plan' && !truncated)) return JSON.stringify(args);
+  return args;
+}
+
 function completionToolFragment(call, index, truncated) {
   if (!isPlainObject(call)) throw invalid('STREAM_TOOL_CALL_MALFORMED');
   const fn = truncated && call.function == null && (call.type === 'function' || validToolId(call.id)) ? {} : call.function;
   if (!isPlainObject(fn) || (!truncated && typeof fn.name !== 'string')) throw invalid('STREAM_TOOL_CALL_MALFORMED');
   if (call.index != null && (!Number.isSafeInteger(call.index) || call.index < 0)) throw invalid('STREAM_TOOL_CALL_MALFORMED');
-  // Bazı ağ geçitleri tek yanıtta bağımsız değişkenleri nesne olarak bildirir.
-  let args = fn.arguments;
-  if (args == null) args = '{}';
-  else if (isPlainObject(args) || (Array.isArray(args) && fn.name === 'rota_plan' && !truncated)) args = JSON.stringify(args);
   const id = validToolId(call.id) ? call.id : null;
-  return { index, id, type: call.type, function: { name: fn.name, arguments: args } };
+  return { index, id, type: call.type, function: { name: fn.name, arguments: completionArguments(fn, truncated) } };
 }
 
 /** Tek JSON yanıtında her dizi öğesi ayrı bir çağrıdır. Kesilen çağrının yalnızca başlangıcı bildirilir. */

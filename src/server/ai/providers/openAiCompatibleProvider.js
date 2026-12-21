@@ -189,6 +189,29 @@ function assertCompletionMetadata(payload, choice, reason) {
   }
 }
 
+function samplingParameters(sampling) {
+  if (sampling == null) return {};
+  if (typeof sampling !== 'object' || Array.isArray(sampling)) {
+    throw new AiError(AI_ERROR_CODES.AI_REQUEST_INVALID, { details: { reason: 'SAMPLING_INVALID' } });
+  }
+  const temperature = Object.hasOwn(sampling, 'temperature') ? sampling.temperature : undefined;
+  const topP = Object.hasOwn(sampling, 'topP') ? sampling.topP : undefined;
+  if ((temperature !== undefined && (!Number.isFinite(temperature) || temperature < 0 || temperature > 2))
+    || (topP !== undefined && (!Number.isFinite(topP) || topP <= 0 || topP > 1))) {
+    throw new AiError(AI_ERROR_CODES.AI_REQUEST_INVALID, { details: { reason: 'SAMPLING_INVALID' } });
+  }
+  return { temperature, top_p: topP };
+}
+
+function completionMessage(message, streaming, strictDocument) {
+  const { content, reasoning } = completionContent(message, streaming ? 'STREAM_EVENT_MALFORMED' : 'INVALID_CONTENT');
+  // Raporun tek belge sözleşmesi dizi birleştirmeyi ve gizli ön ek çıkarmayı kabul etmez.
+  if (strictDocument && (Array.isArray(message.content) || content.trimStart().startsWith('<think>'))) throw invalidResponse('INVALID_CONTENT');
+  const think = createLeadingThinkFilter();
+  const text = strictDocument ? content : think.push(content) + think.end();
+  return { text, ...(reasoning || think.sawThinking ? { reasoningReceived: true } : {}) };
+}
+
 export function parseChatCompletion(payload, { streaming = false, strictDocument = false } = {}) {
   if (payload?.error != null) throw streamInterrupted('STREAM_ERROR_EVENT');
   const choice = Array.isArray(payload?.choices) ? primaryChoice(payload.choices) : null;
@@ -196,15 +219,9 @@ export function parseChatCompletion(payload, { streaming = false, strictDocument
   if (!message || typeof message !== 'object') throw invalidResponse('MISSING_CHOICE');
   if (message.role !== 'assistant') throw invalidResponse('INVALID_ROLE');
   assertCompletionMetadata(payload, choice, streaming ? 'STREAM_EVENT_MALFORMED' : 'COMPLETION_METADATA_INVALID');
-  const { content, reasoning } = completionContent(message, streaming ? 'STREAM_EVENT_MALFORMED' : 'INVALID_CONTENT');
-  // Raporun tek belge sözleşmesi dizi birleştirmeyi ve gizli ön ek çıkarmayı kabul etmez.
-  if (strictDocument && (Array.isArray(message.content) || content.trimStart().startsWith('<think>'))) throw invalidResponse('INVALID_CONTENT');
-  const think = createLeadingThinkFilter();
-  const text = strictDocument ? content : think.push(content) + think.end();
   const reasoningTokens = reportedReasoningTokens(payload.usage);
   return {
-    text,
-    ...(reasoning || think.sawThinking ? { reasoningReceived: true } : {}),
+    ...completionMessage(message, streaming, strictDocument),
     finishReason: completionFinishReason(choice.finish_reason),
     // Sağlayıcı modeli bildirmediyse `null` kalır; yapılandırılan model yerine konmaz.
     model: reportedModel(payload.model),
@@ -374,24 +391,7 @@ export function createOpenAiCompatibleProvider({
     kind: 'openai-compatible',
 
     async chatCompletion({ baseUrl, apiKey, model, messages, maxOutputTokens = null, sampling = null, strictDocument = false, signal }) {
-      const samplingFields = {};
-      if (sampling !== null && sampling !== undefined) {
-        if (typeof sampling !== 'object' || Array.isArray(sampling)) {
-          throw new AiError(AI_ERROR_CODES.AI_REQUEST_INVALID, { details: { reason: 'SAMPLING_INVALID' } });
-        }
-        if (Object.hasOwn(sampling, 'temperature') && sampling.temperature !== undefined) {
-          if (typeof sampling.temperature !== 'number' || !Number.isFinite(sampling.temperature) || sampling.temperature < 0 || sampling.temperature > 2) {
-            throw new AiError(AI_ERROR_CODES.AI_REQUEST_INVALID, { details: { reason: 'SAMPLING_INVALID' } });
-          }
-          samplingFields.temperature = sampling.temperature;
-        }
-        if (Object.hasOwn(sampling, 'topP') && sampling.topP !== undefined) {
-          if (typeof sampling.topP !== 'number' || !Number.isFinite(sampling.topP) || sampling.topP <= 0 || sampling.topP > 1) {
-            throw new AiError(AI_ERROR_CODES.AI_REQUEST_INVALID, { details: { reason: 'SAMPLING_INVALID' } });
-          }
-          samplingFields.top_p = sampling.topP;
-        }
-      }
+      const samplingFields = samplingParameters(sampling);
       const response = await send(`${baseUrl}/chat/completions`, {
         method: 'POST',
         headers: requestHeaders(apiKey, { json: true }),

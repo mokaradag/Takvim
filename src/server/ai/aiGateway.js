@@ -123,7 +123,7 @@ async function untilCancelled(work, signal) {
  * Görünür çıktı üretmeden biten çağrının İÇERİK TAŞIMAYAN tanısı: bitiş nedeni,
  * bildirilen belirteç sayıları, süreler ve hangi olay türlerinin geldiği.
  */
-function emptyCompletionDiagnostics({ final, startedAt, at, firstEventAt = null, reasoning = false, reasoningOnly = null, textChars = 0, toolCalls = 0 }) {
+function emptyCompletionDiagnostics({ final, startedAt, at, firstEventAt, reasoning, reasoningOnly, textChars, toolCalls }) {
   const usage = final?.usage || {};
   const reasoningCount = usage.reasoningTokens ?? null;
   const completionCount = usage.completionTokens ?? null;
