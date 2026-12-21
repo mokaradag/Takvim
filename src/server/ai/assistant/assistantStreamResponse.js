@@ -71,7 +71,8 @@ function messageView(message, { includeContent = true } = {}) {
     length: message.content.length,
     ...(message.rotaData === true ? { rotaData: true } : {}),
     // Kanıta dayalı yanıtın kanıt özetleri (yalnızca güvenli künye; bkz. evidenceContract).
-    ...(Array.isArray(message.evidence) ? { evidence: message.evidence } : {})
+    ...(Array.isArray(message.evidence) ? { evidence: message.evidence } : {}),
+    ...(message.rotaData === true && Array.isArray(message.sourceLinks) ? { sourceLinks: message.sourceLinks } : {})
   };
   return includeContent ? { ...view, content: message.content } : view;
 }

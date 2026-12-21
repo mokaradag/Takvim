@@ -374,6 +374,7 @@ Aşama 4E (analitik özet, önermeler, düzen) ve PR #114 (geçmiş konuşma kan
 - *Geri alma*: veri, şema, SQL ve yetki değişikliği yoktur; değişiklikler sunum ve plan genişletme katmanındadır. Sorun
   durumunda dağıtılan geçmişe göre PR bütünü geri alınır: squash dağıtımında squash commit, merge dağıtımında merge commit (`git revert -m 1 <merge>`), doğrusal geçmişte PR commitlerinin tamamı en yeniden eskiye geri alınır. Sonra yeniden derlenip dağıtılır; ayrı bir işletim anahtarı gerekmez.
 - *Sürüm geçişi*: yeni `charts` alanını tanımayan eski sunucularla aynı konuşmayı dönüşümlü işleyen karma sürüm dağıtımı desteklenmez. Trafik durdurulup bütün örnekler birlikte güncellenir. Eski katı okuyucu bu commit ile geriye dönük değiştirilemez; geri almada yeni çoklu grafik bağlamı eski okuyucu tarafından kullanılmayabilir. Yeni sürüm önceki tek grafik bağlamlarını okumayı sürdürür; kapalı doğrulama gevşetilmez.
+- Dağıtım ve geri alma sonrasında açık sekmeleri yenileyin. Eski istemciler yeni grafik türlerini gösteremeyebilir veya kopyalayamayabilir. Yeni sunucu eski geçerli grafikleri okur. Yeni grafik tercihleri aynı kaydın isteğe bağlı özetinde tutulduğundan eski sunucu bunları yok saysa da tanıdığı özne ve kapsamı okuyabilir. Eski sürümün tanımadığı dönemler (örneğin son 90 gün) için geri almada takip bağlamı garanti edilmez.
 
 ### F.16 Çıktılar
 

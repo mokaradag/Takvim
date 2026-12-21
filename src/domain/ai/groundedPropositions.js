@@ -1,4 +1,5 @@
 import { canonicalGroupLabel, escapedFactText } from './evidenceFacts.js';
+import { BURN_TYPES, chartFamily } from './answerChart.js';
 import { turkishPossessiveSuffix } from './evidenceNarrative.js';
 import { stripBindingMarks } from './evidenceCards.js';
 import { calcBind, entitiesBind, factEntityBind, factEvidenceId, factOperand, factTaskBind, operand, taskSetBind } from './evidenceBindings.js';
@@ -828,12 +829,13 @@ export function noteLabel(tone, locale) {
 /** Sonraki bloğa yönlendiren düzen cümlesi: olgu değil, sunucunun çizdiği bloğun varlığıdır. */
 export function pointerSentence({ type, style, distribution = false, chartType = null }, locale) {
   const en = locale === 'en';
-  if (type === 'chart' && chartType === 'kpi') return en ? 'The key figures are shown below.' : 'Öne çıkan göstergeleri aşağıda görebilirsiniz.';
-  // Zaman çizelgesi gecikmiş (geçmiş) terminleri de gösterebilir: cümle tarihleri "yaklaşan" diye nitelemez.
-  if (type === 'chart' && chartType === 'timeline') return en ? 'The timeline below shows these dates.' : 'Tarihleri aşağıdaki zaman çizelgesinde görebilirsiniz.';
-  if (type === 'chart' && chartType === 'line') return en ? 'The chart below shows the change over time.' : 'Zaman içindeki değişimi aşağıdaki grafikte görebilirsiniz.';
-  if (type === 'chart' && chartType === 'stacked') return en ? 'The chart below shows the status breakdown.' : 'Durum kırılımını aşağıdaki grafikte görebilirsiniz.';
   if (type === 'chart') {
+    const family = chartFamily(chartType);
+    if (family === 'kpi') return en ? 'The key figures are shown below.' : 'Öne çıkan göstergeleri aşağıda görebilirsiniz.';
+    // Zaman çizelgesi gecikmiş (geçmiş) terminleri de gösterebilir.
+    if (['timeline', 'milestone', 'gantt'].includes(family)) return en ? 'The timeline below shows these dates.' : 'Tarihleri aşağıdaki zaman çizelgesinde görebilirsiniz.';
+    if (family === 'line' || BURN_TYPES.includes(family)) return en ? 'The chart below shows the change over time.' : 'Zaman içindeki değişimi aşağıdaki grafikte görebilirsiniz.';
+    if (family === 'stacked') return en ? 'The chart below shows the status breakdown.' : 'Durum kırılımını aşağıdaki grafikte görebilirsiniz.';
     return distribution ? (en ? 'The chart below shows the distribution.' : 'Dağılımı aşağıdaki grafikte görebilirsiniz.')
       : (en ? 'The chart below compares the values.' : 'Değerleri aşağıdaki grafikte karşılaştırabilirsiniz.');
   }

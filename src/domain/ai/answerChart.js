@@ -18,8 +18,10 @@ export const ANSWER_CHART_FENCE = 'rota-chart';
  * (sıralı dönemler); stacked = kategori × bölüm (birbirini dışlayan ve toplamı veren bölümler); kpi = başlık
  * ölçüleri (kart); timeline = yaklaşan tarihler (sıralı kayıt/tarih). Çok ölçülü türler aynı satırların ortak serilerini kullanır.
  */
-export const STACK_TYPES = Object.freeze(['stacked', 'stackedColumn', 'percentStacked', 'percentColumn']);
-export const MATRIX_TYPES = Object.freeze([...STACK_TYPES, 'heatmap', 'scatter', 'bubble', 'multiLine', 'area', 'burndown', 'burnup']);
+export const PERCENT_STACK_TYPES = Object.freeze(['percentStacked', 'percentColumn']);
+export const BURN_TYPES = Object.freeze(['burndown', 'burnup']);
+export const STACK_TYPES = Object.freeze(['stacked', 'stackedColumn', ...PERCENT_STACK_TYPES]);
+export const MATRIX_TYPES = Object.freeze([...STACK_TYPES, 'heatmap', 'scatter', 'bubble', 'multiLine', 'area', ...BURN_TYPES]);
 export const ANSWER_CHART_TYPES = Object.freeze(['bar', 'column', 'pie', 'donut', 'line', ...MATRIX_TYPES, 'kpi', 'timeline', 'gantt', 'milestone']);
 
 /** Okuma ihtiyacı aynıdır. Sunum türü planda, geçmişte ve çizimde ayrı kalır. */
@@ -89,7 +91,15 @@ function amountOf(amount, unit) {
   return amount;
 }
 
-const ITEM_LIMITS = Object.freeze({ bar: 'maxBarItems', donut: 'maxDonutItems', line: 'maxLineItems', stacked: 'maxStackedItems', kpi: 'maxKpiItems', timeline: 'maxTimelineItems' });
+const ITEM_LIMITS = Object.freeze({ bar: 'maxBarItems', donut: 'maxDonutItems', kpi: 'maxKpiItems', timeline: 'maxTimelineItems' });
+
+/** Aday ve doğrulayıcı aynı öğe sınırını uygular. */
+export function answerChartItemLimit(type) {
+  if (['gantt', 'milestone'].includes(type)) return ANSWER_CHART_LIMITS.maxTimelineItems;
+  if (BURN_TYPES.includes(type) || chartFamily(type) === 'line') return ANSWER_CHART_LIMITS.maxLineItems;
+  if (MATRIX_TYPES.includes(type)) return ANSWER_CHART_LIMITS.maxStackedItems;
+  return ANSWER_CHART_LIMITS[ITEM_LIMITS[chartFamily(type)]];
+}
 
 /** Türün kapalı öğe biçimi; uymuyorsa `null`. */
 function normalizeItem(type, item, spec, seriesCount) {
@@ -131,15 +141,13 @@ export function normalizeAnswerChart(value) {
     if (!evidence || !evidence.every(isEvidenceId) || new Set(evidence).size !== evidence.length) return null;
     let series = null;
     if (MATRIX_TYPES.includes(type)) {
-      series = denseArray(value.series, 2, ANSWER_CHART_LIMITS.maxSeries);
+      series = denseArray(value.series, type === 'area' ? 1 : 2, ANSWER_CHART_LIMITS.maxSeries);
       if (!series || !series.every((label) => boundedText(label, ANSWER_CHART_LIMITS.maxLabelChars)) || new Set(series).size !== series.length) return null;
     }
-    if (['scatter', 'burndown', 'burnup'].includes(type) && series.length !== 2 || type === 'bubble' && series.length !== 3) return null;
+    if ((type === 'scatter' || BURN_TYPES.includes(type)) && series.length !== 2 || type === 'bubble' && series.length !== 3) return null;
     if (series && !STACK_TYPES.includes(type) && value.unit !== 'count') return null;
-    const dated = ['gantt', 'milestone'].includes(type);
-    const limit = dated ? 'maxTimelineItems' : ['multiLine', 'area', 'burnup', 'burndown'].includes(type) ? 'maxLineItems'
-      : series ? 'maxStackedItems' : ITEM_LIMITS[chartFamily(type)];
-    const items = denseArray(value.items, dated ? 1 : ANSWER_CHART_LIMITS.minItems, ANSWER_CHART_LIMITS[limit]);
+    const singleDay = ['gantt', 'milestone'].includes(type) || BURN_TYPES.includes(type);
+    const items = denseArray(value.items, singleDay ? 1 : ANSWER_CHART_LIMITS.minItems, answerChartItemLimit(type));
     if (!items) return null;
     const normalized = [];
     for (const item of items) {
@@ -147,14 +155,13 @@ export function normalizeAnswerChart(value) {
       if (!next) return null;
       normalized.push(next);
     }
-    // Pasta dilimleri bir bütünün parçalarıdır: toplamı sıfır olan dağılım çizilmez.
-    if (['percentColumn', 'percentStacked'].includes(type) && normalized.some(item => !item.values.some(Boolean))) return null;
+    // Boş satırlar sayılarıyla korunur, ancak grafik için en az bir dağılım gerekir.
+    if (PERCENT_STACK_TYPES.includes(type) && !normalized.some(item => item.values.some(Boolean))) return null;
     if (type === 'bubble' && !normalized.some(item => item.values[2])) return null;
     if (['multiLine', 'area'].includes(type) && normalized.length < 3) return null;
-    if (['burnup', 'burndown'].includes(type) && normalized.some((item, i) => !isIsoDay(item.label)
+    if (BURN_TYPES.includes(type) && normalized.some((item, i) => !isIsoDay(item.label)
       || i > 0 && (normalized[i - 1].label >= item.label || item.values.some((v, j) => type === 'burnup'
         ? v < normalized[i - 1].values[j] : v > normalized[i - 1].values[j])))) return null;
-    if (type === 'pie' && normalized.filter(item => item.value > 0).length < 2) return null;
     if (chartFamily(type) === 'donut' && !normalized.some((item) => item.value > 0)) return null;
     // Zaman çizelgesi tarih sırasındadır (sunucu sıralar; bozuk sıra bir başka anlam taşıyamaz).
     if (['timeline', 'milestone'].includes(type) && normalized.some((item, index) => index && item.date < normalized[index - 1].date)) return null;
@@ -203,13 +210,34 @@ export function answerChartDate(day, locale = 'tr') {
   return new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${day}T00:00:00Z`));
 }
 
+/** Yuvarlama ile tam pay izlenimi oluşmasın. */
+export function answerChartShare(ratio, locale) {
+  const text = answerChartValue(ratio * 100, 'percent', locale);
+  return ratio < 1 && text === (locale === 'en' ? '100%' : '%100') ? `<${text}` : text;
+}
+
+/** İpucu, erişilebilir satır ve düz metinde aynı tarih ve paylar yer alır. */
+export function answerChartSeriesRow({ type, unit, locale }, item) {
+  const label = BURN_TYPES.includes(type) ? answerChartDate(item.label, locale) : item.label;
+  const total = PERCENT_STACK_TYPES.includes(type) ? item.values.reduce((sum, value) => sum + value, 0) : null;
+  const values = item.values.map(value => {
+    const text = answerChartValue(value, unit, locale);
+    if (total === null) return text;
+    return `${text} (${total > 0 ? answerChartShare(value / total, locale) : '—'})`;
+  });
+  return { label, values };
+}
+
 /** Grafiğin düz metin karşılığı (kopyalama ve erişilebilir özet). */
 export function answerChartText(spec) {
   const normalized = normalizeAnswerChart(spec);
   if (!normalized) return '';
   const { locale, unit } = normalized;
   const lines = normalized.series
-    ? [['', ...normalized.series].join('\t'), ...normalized.items.map((item) => [item.label, ...item.values.map((value) => answerChartValue(value, unit, locale))].join('\t'))]
+    ? [['', ...normalized.series].join('\t'), ...normalized.items.map(item => {
+      const { label, values } = answerChartSeriesRow(normalized, item);
+      return [label, ...values].join('\t');
+    })]
     : normalized.type === 'kpi' ? normalized.items.map((item) => `${item.label}\t${answerChartValue(item.value, item.unit, locale)}`)
       : normalized.type === 'gantt' ? normalized.items.map(item => `${item.label}\t${answerChartDate(item.start, locale)} – ${answerChartDate(item.date, locale)}`)
       : ['timeline', 'milestone'].includes(normalized.type) ? normalized.items.map((item) => `${answerChartDate(item.date, locale)}\t${item.label}`)

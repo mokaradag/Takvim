@@ -297,7 +297,10 @@ export function temporalFindings(groups, context = null) {
     if (horizons?.collectionComplete) {
       // Özetin dönemi, kendi tarihleriyle bildirilen ayrı bir okumanın terminlerine uygulanmaz.
       const separate = Number.isInteger(context?.analysisParts) && horizons.part > context.analysisParts;
-      const req = !separate && !context?.defaulted ? (context?.window || context?.requested || null) : null;
+      // Karma özette aynı kapsamın geçmiş dönemi kendi olay okumalarına aittir. Bağımsız bir istek bu sınırı kaldıramaz.
+      const historyWindow = Number.isInteger(context?.analysisParts) && context.window && periodReads.some(read => read.part <= context.analysisParts
+        && rangeKey(read.range) === rangeKey(context.window));
+      const req = !separate && !historyWindow && !context?.defaulted ? (context?.window || context?.requested || null) : null;
       const horizonMismatch = Boolean(req && ((req.dateFrom && req.dateFrom !== horizons.filters?.dateFrom) || (req.dateTo && horizons.filters?.dateTo && req.dateTo !== horizons.filters.dateTo)));
       findings.push({ kind: 'horizonSpread', interpretation: 'distribution', scope: entry.scope, filters: horizons.filters, today, bands: horizons.rows.map((row) => row.value), rows: horizons.rows,
         ...(horizonMismatch ? { requestedRange: req } : {}),

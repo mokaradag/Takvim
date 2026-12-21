@@ -1,8 +1,9 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { DONUT_EMPHASIS, donutSegments, donutSlicePath } from '../../../components/charts/donutGeometry.js';
 import { Tooltip } from '../../../components/ui-extras';
-import { answerChartDate, answerChartValue } from '../../../domain/ai/answerChart.js';
+import { answerChartDate, answerChartSeriesRow, answerChartShare, answerChartValue, PERCENT_STACK_TYPES } from '../../../domain/ai/answerChart.js';
+import { scheduleGeometry, seriesGeometry } from './grafikGeometrisi.js';
 
 /**
  * Kanıta dayalı yanıttaki grafik — sunucunun doğruladığı kapalı tanımdan uygulamanın kendi bileşeniyle
@@ -13,17 +14,32 @@ import { answerChartDate, answerChartValue } from '../../../domain/ai/answerChar
  */
 
 const COPY = Object.freeze({
-  tr: { rank: 'Sıra', share: 'Pay', total: 'Toplam', values: 'değer', source: 'Kaynak', verified: 'Doğrulanmış Rota verisi' },
-  en: { rank: 'Rank', share: 'Share', total: 'Total', values: 'values', source: 'Source', verified: 'Verified Rota data' }
+  tr: { rank: 'Sıra', share: 'Pay', total: 'Toplam', value: 'değer', values: 'değer', source: 'Kaynak', verified: 'Doğrulanmış Rota verisi' },
+  en: { rank: 'Rank', share: 'Share', total: 'Total', value: 'value', values: 'values', source: 'Source', verified: 'Verified Rota data' }
 });
 /** Dizi renkleri yalnızca tema belirteçleridir; ipucunun vurgu çizgisi de aynı rengi alır. */
 const SERIES_COLORS = Object.freeze(['var(--accent)', 'var(--c-purple)', 'var(--c-cyan)', 'var(--c-emerald)', 'var(--c-amber)', 'var(--c-rose)']);
 const series = (index) => `assistant-chart-series-${(index % SERIES_COLORS.length) + 1}`;
 const seriesColor = (index) => SERIES_COLORS[index % SERIES_COLORS.length];
 
+/** Aynı başlıklı satırlarda doğrulanmış değerler, özdeş satırlarda tekrar sırası ayırt edicidir. */
+function chartRowKeys(items) {
+  const seen = new Map();
+  return items.map(item => {
+    const key = JSON.stringify(item);
+    const occurrence = seen.get(key) || 0;
+    seen.set(key, occurrence + 1);
+    return key + occurrence;
+  });
+}
+
 /** Satırlar arasında ok tuşlarıyla gezinme: liste tek sekme durağıdır. */
-function useRovingFocus(count) {
-  const [active, setActive] = useState(0);
+function useRovingFocus(items) {
+  const keys = useMemo(() => chartRowKeys(items), [items]);
+  const [selected, select] = useState(null);
+  const active = Math.max(0, keys.indexOf(selected));
+  const setActive = index => select(keys[index]);
+  const count = items.length;
   const refs = useRef([]);
   const move = (event, index) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -34,11 +50,7 @@ function useRovingFocus(count) {
     setActive(target);
     refs.current[target]?.focus();
   };
-  return { active, setActive, refs, move };
-}
-
-function percentText(value, locale) {
-  return answerChartValue(value * 100, 'percent', locale);
+  return { active, setActive, refs, move, keys };
 }
 
 /** Değerin büyükten küçüğe sırası (eşit değerler aynı sırayı alır). */
@@ -53,7 +65,7 @@ function TipBody({ spec, item, ratio, copy }) {
   return (
     <>
       <div className="rt-row"><span className="rt-label">{spec.title}</span><span className="rt-val">{answerChartValue(item.value, spec.unit, spec.locale)}</span></div>
-      <div className="rt-row"><span className="rt-label">{donut ? copy.share : copy.rank}</span><span className="rt-val">{donut ? percentText(ratio, spec.locale) : `${rankOf(spec.items, item.value)} / ${spec.items.length}`}</span></div>
+      <div className="rt-row"><span className="rt-label">{donut ? copy.share : copy.rank}</span><span className="rt-val">{donut ? answerChartShare(ratio, spec.locale) : `${rankOf(spec.items, item.value)} / ${spec.items.length}`}</span></div>
       <div className="rt-bar"><div style={{ width: `${Math.max(0, Math.min(1, ratio)) * 100}%` }} /></div>
       <div className="rt-foot">{`${copy.source}: ${spec.evidence.join(', ')} · ${copy.verified}`}</div>
     </>
@@ -64,14 +76,14 @@ const Swatch = ({ index = 0 }) => <span className={`assistant-chart-swatch ${ser
 
 function BarChart({ spec, copy }) {
   const max = Math.max(...spec.items.map((item) => item.value));
-  const roving = useRovingFocus(spec.items.length);
+  const roving = useRovingFocus(spec.items);
   return (
     <ol className="assistant-chart-bars">
       {spec.items.map((item, index) => {
         const value = answerChartValue(item.value, spec.unit, spec.locale);
         const ratio = max > 0 ? item.value / max : 0;
         return (
-          <li key={`${index}-${item.label}`}>
+          <li key={roving.keys[index]}>
             <Tooltip asChild title={item.label} icon={<Swatch />} content={<TipBody spec={spec} item={item} ratio={ratio} copy={copy} />}>
               <div
                 ref={(node) => { roving.refs.current[index] = node; }}
@@ -99,9 +111,10 @@ function BarChart({ spec, copy }) {
 const RING = Object.freeze({ size: 132, thickness: 18 });
 
 function DonutChart({ spec, copy }) {
-  const segments = donutSegments(spec.items);
+  const pie = spec.type === 'pie';
+  const segments = donutSegments(spec.items, pie ? { gapDegrees: 0 } : undefined);
   const total = segments.reduce((sum, segment) => sum + segment.value, 0);
-  const roving = useRovingFocus(spec.items.length);
+  const roving = useRovingFocus(spec.items);
   const [hoveredSlice, setHoveredSlice] = useState(null);
   const [hoveredLegend, setHoveredLegend] = useState(null);
   const [focusedLegend, setFocusedLegend] = useState(null);
@@ -109,7 +122,6 @@ function DonutChart({ spec, copy }) {
   const activeLegend = hoveredLegend ?? focusedLegend;
   const active = activeLegend ?? hoveredSlice;
   const center = RING.size / 2;
-  const pie = spec.type === 'pie';
   const inner = pie ? 0 : center - RING.thickness;
   const tip = (index) => ({
     title: spec.items[index].label,
@@ -123,7 +135,7 @@ function DonutChart({ spec, copy }) {
         <path className="assistant-chart-ring-track" d={donutSlicePath(center, center, center, inner, -90, 270)} fillRule="evenodd" />
         <g className="assistant-chart-slices">
           {segments.map((segment) => (
-            <Tooltip key={segment.index} asChild disabled={activeLegend !== null} {...tip(segment.index)}>
+            <Tooltip key={roving.keys[segment.index]} asChild disabled={activeLegend !== null} {...tip(segment.index)}>
               <path
                 className={`assistant-chart-slice ${series(segment.index)}${active === segment.index ? ' is-active' : ''}`}
                 d={donutSlicePath(center, center, center, !pie && active === segment.index ? inner - DONUT_EMPHASIS : inner, segment.startAngle, segment.endAngle)}
@@ -142,7 +154,7 @@ function DonutChart({ spec, copy }) {
         {spec.items.map((item, index) => {
           const value = answerChartValue(item.value, spec.unit, spec.locale);
           return (
-            <li key={`${index}-${item.label}`}>
+            <li key={roving.keys[index]}>
               <Tooltip asChild disabled={activeLegend !== index} {...tip(index)}
                 onFocusOwnershipChange={(owned) => {
                   if (owned) setHoveredLegend(null);
@@ -180,7 +192,7 @@ const LINE = Object.freeze({ width: 320, height: 120, pad: 10 });
  */
 function LineChart({ spec, copy }) {
   const max = Math.max(...spec.items.map((item) => item.value), 0);
-  const roving = useRovingFocus(spec.items.length);
+  const roving = useRovingFocus(spec.items);
   const step = spec.items.length > 1 ? (LINE.width - 2 * LINE.pad) / (spec.items.length - 1) : 0;
   const y = (value) => LINE.height - LINE.pad - (max > 0 ? (value / max) * (LINE.height - 2 * LINE.pad) : 0);
   const points = spec.items.map((item, index) => [LINE.pad + index * step, y(item.value)]);
@@ -191,7 +203,7 @@ function LineChart({ spec, copy }) {
         <polyline className="assistant-chart-line-path" points={points.map(([px, py]) => `${px},${py}`).join(' ')} />
         {/* Nokta, uzunluğu sıfır yuvarlak uçlu çizgidir: ölçeklenmeyen çizgi kalınlığıyla geniş kapsayıcıda elipse dönüşmez. */}
         {points.map(([px, py], index) => (
-          <g key={index} className={`assistant-chart-line-point${roving.active === index ? ' is-active' : ''}`}>
+          <g key={roving.keys[index]} className={`assistant-chart-line-point${roving.active === index ? ' is-active' : ''}`}>
             <path className="assistant-chart-line-point-ring" d={`M${px} ${py}h0`} />
             <path className="assistant-chart-line-point-core" d={`M${px} ${py}h0`} />
           </g>
@@ -201,7 +213,7 @@ function LineChart({ spec, copy }) {
         {spec.items.map((item, index) => {
           const value = answerChartValue(item.value, spec.unit, spec.locale);
           return (
-            <li key={`${index}-${item.label}`}>
+            <li key={roving.keys[index]}>
               <Tooltip asChild title={item.label} content={<TipBody spec={spec} item={item} ratio={max > 0 ? item.value / max : 0} copy={copy} />}>
                 <div ref={(node) => { roving.refs.current[index] = node; }} className="assistant-chart-line-value" role="group" tabIndex={roving.active === index ? 0 : -1}
                   aria-label={`${item.label}: ${value}`} onFocus={() => roving.setActive(index)} onKeyDown={(event) => roving.move(event, index)}>
@@ -219,10 +231,10 @@ function LineChart({ spec, copy }) {
 
 /** Kategori × bölüm: her satır birbirini dışlayan bölümlerin yığılmış çubuğudur; açıklama dizileri adlandırır. */
 function StackedChart({ spec }) {
-  const percent = ['percentStacked', 'percentColumn'].includes(spec.type);
+  const percent = PERCENT_STACK_TYPES.includes(spec.type);
   const totals = spec.items.map((item) => item.values.reduce((sum, value) => sum + value, 0));
   const max = Math.max(...totals, 0);
-  const roving = useRovingFocus(spec.items.length);
+  const roving = useRovingFocus(spec.items);
   return (
     <div className="assistant-chart-stacked">
       <ul className="assistant-chart-series-legend" aria-hidden="true">
@@ -230,19 +242,20 @@ function StackedChart({ spec }) {
       </ul>
       <ol className="assistant-chart-bars">
         {spec.items.map((item, index) => {
-          const parts = item.values.map((value, position) => `${spec.series[position]} ${answerChartValue(value, spec.unit, spec.locale)}${percent ? ` (${percentText(value / totals[index], spec.locale)})` : ''}`).join(', ');
+          const { values } = answerChartSeriesRow(spec, item);
+          const parts = values.map((value, position) => `${spec.series[position]} ${value}`).join(', ');
           return (
-            <li key={`${index}-${item.label}`}>
+            <li key={roving.keys[index]}>
               <Tooltip asChild title={item.label} content={parts}>
               <div ref={(node) => { roving.refs.current[index] = node; }} className="assistant-chart-row" role="group" tabIndex={roving.active === index ? 0 : -1}
                 aria-label={`${item.label}: ${parts}`} onFocus={() => roving.setActive(index)} onKeyDown={(event) => roving.move(event, index)}>
                 <span className="assistant-chart-label">{item.label}</span>
-                <span className="assistant-chart-track assistant-chart-stack" aria-hidden="true" style={{ '--chart-ratio': percent ? 1 : max > 0 ? totals[index] / max : 0 }}>
+                <span className="assistant-chart-track assistant-chart-stack" aria-hidden="true" style={{ '--chart-ratio': totals[index] > 0 ? (percent ? 1 : totals[index] / max) : 0 }}>
                   {item.values.map((value, position) => (
-                    <span key={position} className={`assistant-chart-stack-part ${series(position)}`} style={{ flexGrow: totals[index] > 0 && Number.isFinite(value) && value > 0 ? value / totals[index] : 0 }} />
+                    <span key={spec.series[position]} className={`assistant-chart-stack-part ${series(position)}`} style={{ flexGrow: totals[index] > 0 && Number.isFinite(value) && value > 0 ? value / totals[index] : 0 }} />
                   ))}
                 </span>
-                <span className="assistant-chart-value" aria-hidden="true">{answerChartValue(totals[index], spec.unit, spec.locale)}</span>
+                <span className="assistant-chart-value" aria-hidden="true">{answerChartValue(totals[index], spec.unit, spec.locale)}{percent && !totals[index] && ' (—)'}</span>
               </div>
               </Tooltip>
             </li>
@@ -288,69 +301,67 @@ function Timeline({ spec }) {
   );
 }
 
-/** Türün bileşeni (doğrudan öğe: figür yalnızca türün kendi bileşenini taşır). */
 /** Aynı doğrulanmış değerler çizimi, odak ipuçlarını ve sayısal karşılığı besler. */
 function SeriesPlot({ spec }) {
   const { items, type, locale, series: names } = spec;
-  const points = type === 'scatter' || type === 'bubble';
-  const burn = type === 'burnup' || type === 'burndown';
-  const max = Math.max(1, ...items.flatMap(item => points ? [item.values[1]] : item.values));
-  const maxX = Math.max(1, ...items.map(item => item.values[0]));
-  const maxSize = type === 'bubble' ? Math.max(...items.map(item => item.values[2])) : 1;
-  const days = burn ? items.map(item => Date.parse(item.label)) : null;
-  const x = i => 28 + 284 * (points ? items[i].values[0] / maxX : burn ? (days[i] - days[0]) / (days.at(-1) - days[0]) : i / (items.length - 1));
-  const y = value => 134 - value / max * 112;
+  const { max, maxX, points, lines } = useMemo(() => seriesGeometry(spec), [spec]);
+  const rows = useMemo(() => spec.items.map(item => answerChartSeriesRow(spec, item)), [spec]);
   const number = value => answerChartValue(value, spec.unit, locale);
-  const roving = useRovingFocus(items.length);
+  const roving = useRovingFocus(items);
+  const [hovered, setHovered] = useState(null);
+  const active = hovered ?? roving.active;
+  // Tek günde plan ve gerçekleşen çakışırsa iki renk de görünür kalır.
+  const coincident = items.length === 1 && items[0].values[0] === items[0].values[1];
   return <div className="assistant-chart-stacked">
-    <ul className="assistant-chart-series-legend">
+    {type !== 'heatmap' && <ul className="assistant-chart-series-legend">
       {names.map((name, j) => <li key={name}>{points ? ['X', 'Y', locale === 'en' ? 'Size' : 'Alan'][j] : <Swatch index={j} />} {name}</li>)}
-    </ul>
+    </ul>}
     {type !== 'heatmap' && <svg viewBox="0 0 340 162" aria-hidden="true" className="assistant-chart-plot">
       <path d="M28 22V134H312" fill="none" stroke="currentColor" />
       <text x="26" y="12">{number(max)}</text><text x="22" y="137" textAnchor="end">0</text>
-      <text x="28" y="154">{points ? '0' : items[0].label.slice(0, 18)}</text>
-      <text x="312" y="154" textAnchor="end">{points ? number(maxX) : items.at(-1).label.slice(0, 18)}</text>
-      {points ? items.map((item, i) => type === 'bubble' && item.values[2] === 0
-        ? <path key={i} d={`M${x(i) - 3},${y(item.values[1])}h6m-3,-3v6`} stroke="currentColor" />
-        : <circle key={i} cx={x(i)} cy={y(item.values[1])}
-        r={type === 'bubble' ? 14 * Math.sqrt(item.values[2] / maxSize) : 4}
-        fill={seriesColor(0)} fillOpacity={roving.active === i ? 1 : 0.45} stroke="currentColor" />)
-        : names.map((name, j) => {
-          const path = items.map((item, i) => `${x(i)},${y(item.values[j])}`).join(' ');
-          return <g key={name}>
+      {rows.length === 1 ? <text x="170" y="154" textAnchor="middle">{rows[0].label}</text> : <>
+        <text x="28" y="154">{points ? '0' : rows[0].label.slice(0, 18)}</text>
+        <text x="312" y="154" textAnchor="end">{points ? number(maxX) : rows.at(-1).label.slice(0, 18)}</text>
+      </>}
+      {points ? points.map(({ x, y, radius }, i) => radius === 0
+        ? <path key={roving.keys[i]} d={`M${x - 3},${y}h6m-3,-3v6`} stroke="currentColor" strokeWidth={active === i ? 2 : 1} />
+        : <circle key={roving.keys[i]} cx={x} cy={y} r={radius}
+          fill={seriesColor(0)} fillOpacity={active === i ? 1 : 0.45} stroke="currentColor" />)
+        : lines.map(({ name, points: markers, path }, j) => (
+          <g key={name}>
             {type === 'area' && <polygon points={`28,134 ${path} 312,134`} fill={seriesColor(j)} fillOpacity="0.18" />}
-            <polyline points={path} stroke={seriesColor(j)} strokeWidth="2" fill="none" />
-            {items.map((item, i) => <circle key={i} cx={x(i)} cy={y(item.values[j])} r={roving.active === i ? 4 : 2} fill={seriesColor(j)} />)}
-          </g>;
-        })}
+            {markers.length > 1 && <polyline points={path} stroke={seriesColor(j)} strokeWidth="2" fill="none" />}
+            {markers.map(({ x, y }, i) => <circle key={roving.keys[i]} cx={x} cy={y} r={coincident && j === 0 ? 6 : active === i ? 4 : 2} fill={seriesColor(j)} />)}
+          </g>
+        ))}
     </svg>}
     <div className="assistant-chart-matrix" style={{ '--series-count': names.length }}>
       <div className="assistant-chart-measures"><span />{names.map(name => <strong key={name}>{name}</strong>)}</div>
-      {items.map((item, i) => <div key={i} role="group" tabIndex={roving.active === i ? 0 : -1}
-        ref={node => { roving.refs.current[i] = node; }} onKeyDown={event => roving.move(event, i)} onFocus={() => roving.setActive(i)}
-        onMouseEnter={() => roving.setActive(i)} className="assistant-chart-measures"
-        aria-label={[item.label, ...names.map((name, j) => `${name} ${number(item.values[j])}`)].join(', ')}>
-        <span>{item.label}</span>{item.values.map((value, j) => <span key={j} style={type === 'heatmap'
-          ? { background: `color-mix(in srgb, var(--accent) ${value / max * 36}%, transparent)` } : undefined}>{number(value)}</span>)}
+      {rows.map(({ label, values }, i) => <div key={roving.keys[i]} role="group" tabIndex={roving.active === i ? 0 : -1}
+        ref={node => { roving.refs.current[i] = node; }} onKeyDown={event => roving.move(event, i)}
+        onFocus={() => { setHovered(null); roving.setActive(i); }}
+        onMouseEnter={() => setHovered(i)} onMouseLeave={() => setHovered(null)} className="assistant-chart-measures"
+        aria-label={[label, ...names.map((name, j) => `${name} ${values[j]}`)].join(', ')}>
+        <span>{label}</span>{values.map((value, j) => <span key={names[j]} style={type === 'heatmap'
+          ? { background: `color-mix(in srgb, var(--accent) ${items[i].values[j] / max * 36}%, transparent)` } : undefined}>{value}</span>)}
       </div>)}
     </div>
   </div>;
 }
 
 function ScheduleChart({ spec }) {
-  const first = Math.min(...spec.items.map(item => Date.parse(item.start)));
-  const last = Math.max(...spec.items.map(item => Date.parse(item.date)));
-  const width = Math.max(86400000, last - first);
+  const spans = scheduleGeometry(spec.items);
+  const keys = chartRowKeys(spec.items);
   const date = day => answerChartDate(day, spec.locale);
-  return <ol className="assistant-chart-stacked">{spec.items.map((item, i) => <li key={i}>
+  return <ol className="assistant-chart-gantt">{spec.items.map((item, i) => <li key={keys[i]}>
     <strong>{item.label}</strong> · {date(item.start)} – {date(item.date)}
     <div className="assistant-chart-track" aria-hidden="true"><span className="assistant-chart-span" style={{
-      left: `min(${(Date.parse(item.start) - first) / width * 100}%, calc(100% - 2px))`, width: `${(Date.parse(item.date) - Date.parse(item.start)) / width * 100}%`
+      left: `min(${spans[i].left}%, calc(100% - 2px))`, width: `${spans[i].width}%`
     }} /></div>
   </li>)}</ol>;
 }
 
+/** Türün bileşeni (doğrudan öğe: figür yalnızca türün kendi bileşenini taşır). */
 function chartBody(spec, copy) {
   switch (spec.type) {
     case 'gantt': return <ScheduleChart spec={spec} />;
@@ -382,11 +393,12 @@ export function AnswerChart({ spec }) {
     <figure className={`assistant-chart is-${spec.type}`} role="group" aria-label={spec.title}>
       <figcaption className="assistant-chart-head">
         <span className="assistant-chart-title">{spec.title}</span>
-        <span className="assistant-chart-meta">{`${spec.items.length} ${copy.values} · ${copy.source} ${spec.evidence.join(', ')}`}</span>
+        <span className="assistant-chart-meta">{`${spec.items.length} ${spec.items.length === 1 ? copy.value : copy.values} · ${copy.source} ${spec.evidence.join(', ')}`}</span>
       </figcaption>
       {chartBody(spec, copy)}
-      {['percentColumn', 'percentStacked'].includes(spec.type) && <small>{spec.locale === 'en'
-        ? 'Each group represents 100%. Labels show task totals.' : 'Her grup %100’dür. Etiketler görev toplamını gösterir.'}</small>}
+      {PERCENT_STACK_TYPES.includes(spec.type) && <small>{spec.locale === 'en'
+        ? 'Labels show totals. Each nonempty group represents 100%. A dash indicates an undefined share.'
+        : 'Etiketler toplamı gösterir. Boş olmayan her grup %100’dür. Çizgi, payın hesaplanamadığını gösterir.'}</small>}
     </figure>
   );
 }

@@ -150,6 +150,21 @@ function earliestEvidenceDeadline(turns = []) {
   return Number.isFinite(earliest) ? earliest : null;
 }
 
+function completedAnswer(message, mode = null) {
+  return {
+    id: message.id,
+    content: message.content,
+    status: 'complete',
+    mode: message.mode || mode,
+    finishReason: message.finishReason || null,
+    createdAt: message.createdAt,
+    evidence: Array.isArray(message.evidence) ? message.evidence : null,
+    ...(message.rotaData === true && Array.isArray(message.sourceLinks) ? { sourceLinks: message.sourceLinks } : {}),
+    rotaData: message.rotaData === true,
+    error: null
+  };
+}
+
 /** Kayıtlı iletileri turlara çevirir; yanıtı olmayan kullanıcı iletisi yanıtsız turdur. */
 export function turnsFromMessages(messages = []) {
   const turns = [];
@@ -168,18 +183,7 @@ export function turnsFromMessages(messages = []) {
     } else {
       const turn = byUserMessage.get(message.replyToId);
       if (turn) {
-        turn.answer = {
-          id: message.id,
-          content: message.content,
-          status: 'complete',
-          mode: message.mode || null,
-          finishReason: message.finishReason || null,
-          createdAt: message.createdAt,
-          evidence: Array.isArray(message.evidence) ? message.evidence : null,
-          ...(message.rotaData === true && Array.isArray(message.sourceLinks) ? { sourceLinks: message.sourceLinks } : {}),
-          rotaData: message.rotaData === true,
-          error: null
-        };
+        turn.answer = completedAnswer(message);
         turn.contextTrimmed = Boolean(message.contextTrimmed);
       }
     }
@@ -446,7 +450,8 @@ export function createAssistantController({
       const { assistantMessage, conversation } = result.done;
       run.messageCount = conversation.messageCount;
       // ICE: yalnızca bu üretimin doğrulanmış Rota yanıtının geçici kartları; kayıtlı iletiye ya da tarayıcı deposuna yazılmaz.
-      const cards = assistantMessage.rotaData === true ? normalizeEvidenceCards(result.done.evidenceCards) : null;
+      const cards = assistantMessage.rotaData === true && !result.done.replayed && !result.done.reconciled
+        ? normalizeEvidenceCards(result.done.evidenceCards) : null;
       const receivedAt = Date.now();
       const elapsed = monotonicNow();
       update((current) => {
@@ -454,17 +459,10 @@ export function createAssistantController({
           ...turn,
           user: { ...turn.user, pending: false },
           answer: {
-            id: assistantMessage.id,
+            ...completedAnswer(assistantMessage, run.mode),
             // Sunucunun kayıtlı metni (uzlaştırma ya da kanıta dayalı yanıt) esastır.
             content: typeof assistantMessage.content === 'string' ? assistantMessage.content : text.trim(),
-            status: 'complete',
-            mode: assistantMessage.mode || run.mode,
-            finishReason: assistantMessage.finishReason || null,
-            createdAt: assistantMessage.createdAt,
-            evidence: Array.isArray(assistantMessage.evidence) ? assistantMessage.evidence : null,
-            rotaData: assistantMessage.rotaData === true,
-            ...(cards ? { evidenceCards: { value: cards, receivedAt, expiresAt: elapsed + EVIDENCE_CARD_LIMITS.ttlMs } } : {}),
-            error: null
+            ...(cards ? { evidenceCards: { value: cards, receivedAt, expiresAt: elapsed + EVIDENCE_CARD_LIMITS.ttlMs } } : {})
           }
         }));
         return {
@@ -606,17 +604,7 @@ export function createAssistantController({
           messageCount: result.conversation?.messageCount ?? current.active.messageCount,
           turns: current.active.turns.map((turn) => (turn.key === run.turnKey && turn.answer?.status !== 'complete' ? {
             ...turn,
-            answer: {
-              id: answer.id,
-              content: answer.content,
-              status: 'complete',
-              mode: answer.mode || run.mode,
-              finishReason: answer.finishReason || null,
-              createdAt: answer.createdAt,
-              evidence: Array.isArray(answer.evidence) ? answer.evidence : null,
-              rotaData: answer.rotaData === true,
-              error: null
-            }
+            answer: completedAnswer(answer, run.mode)
           } : turn))
         },
         announcement: announce('Yanıt tamamlanmış ve kaydedilmiş.')

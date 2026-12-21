@@ -6,7 +6,7 @@ import { invalidArguments } from './toolErrors.js';
 import { parseToolArguments } from './toolArguments.js';
 import { TOOL_ERROR_CODES } from './toolErrors.js';
 import { addDays } from './rota/taskFacts.js';
-import { COMPARE_WINDOWS, defaultBucket, previousWindow, resolveWindow, SERIES_BUCKETS, seriesBuckets, shiftDay, TEMPORAL_WINDOWS } from '../../../domain/ai/temporalWindow.js';
+import { COMPARE_WINDOWS, defaultBucket, PAST_WINDOWS, previousWindow, resolveWindow, SERIES_BUCKETS, seriesBuckets, shiftDay, TEMPORAL_WINDOWS } from '../../../domain/ai/temporalWindow.js';
 
 /**
  * Aşama 4E — ANALİTİK İSTEK ÖZETİ (`rota_plan.analysis`).
@@ -155,7 +155,7 @@ export function normalizedBrief(raw) {
     if (out.compare === 'next_30_days' && out.focus.includes('horizons') && out.focus.some(item => TEMPORAL_FOCUS.includes(item))
       && out.focus.every(item => item === 'horizons' || TEMPORAL_FOCUS.includes(item))
       && !out.compareFrom && !out.compareTo && !out.also && !['previous', 'row'].includes(out.scope)
-      && PAST_WINDOWS.includes(out.relativeWindow)) delete out.compare;
+      && (out.relativeWindow === 'today' || PAST_WINDOWS.includes(out.relativeWindow))) delete out.compare;
   }
   if (out.act != null && !ANALYSIS_ACTS.includes(out.act)) delete out.act;
   // Aşama G: "kendimi X ile karşılaştır" kendi kapsamı + tek kişi adı + withSelf olarak da yazılır; tek anlamı kişi ile kendinin
@@ -468,8 +468,6 @@ const peopleScopes = new Set(['team', 'all', 'project', 'projects']);
 /** Termin ufkunu (dateFrom/dateTo) okumasına uygulayan yönler. */
 const WINDOW_FOCUS = new Set(['upcoming', 'critical', 'schedule', 'status']);
 const DONE = Object.freeze(['done']);
-/** Son günü bugün ya da öncesi olan adlı dönemler. */
-const PAST_WINDOWS = Object.freeze(['yesterday', 'last_week', 'last_month', 'last_7_days', 'last_14_days', 'last_30_days', 'last_90_days']);
 
 /**
  * Aşama H — özetin SOMUT dönemleri (türlü değerlerden, bugüne göre belirlenimci): birincil dönem, karşılaştırma dönemi ve dönemin
@@ -633,7 +631,10 @@ function completedList(base, analysis) {
 /** Kaydedilen hareketlerin haftalık veya aylık dizisi. */
 function activitySeries(base, analysis, bucket) {
   const window = historyRangeOf(analysis);
-  return request({ operation: 'list', metrics: ['activity.events', 'activity.completionEvents'], layout: 'table', population: { tool: 'rota_activity_search', collection: 'series' },
+  // Toplam hareket, dönem anlatımı ve kayıt kapsamı için korunur. İki seride oluşturma ve tamamlama olayları karşılaştırılır.
+  const metrics = ['activity.events', 'activity.completionEvents'];
+  if (analysis.charts.some(type => type === 'multiLine' || type === 'area')) metrics.push('activity.creationEvents');
+  return request({ operation: 'list', metrics, layout: 'table', population: { tool: 'rota_activity_search', collection: 'series' },
     ...(selectable(base).length ? { entities: selectable(base) } : {}), filters: activityFilters(base, window, bucket) });
 }
 
@@ -939,8 +940,9 @@ function upcomingFrom(window, today, { replayPinned = false } = {}) {
  * Sonuç modelin yazacağı ham istek nesneleridir (`request` + `additionalRequests`), doğrulama sonrasındadır.
  */
 export function expandAnalysis(analysis, { previous = null, today = null, detail = null, chart = null, charts = null, reserve = 0, optionalFits = () => true } = {}) {
+  const requestedCharts = [chart, ...(charts || [])];
   chart = chartFamily(chart);
-  charts = charts?.map(chartFamily);
+  charts = charts && [...new Set(charts.map(chartFamily))];
   analysis = resolveAnalysisBrief(analysis, { previous, today });
   // Aşama H: adlı dönem ve karşılaştırma dönemi somut günlere çevrilir; açılımın geri kalanı yalnızca tarih çiftleriyle çalışır.
   const windows = analysisWindows(analysis, today);
@@ -951,7 +953,7 @@ export function expandAnalysis(analysis, { previous = null, today = null, detail
   const stateComparison = Boolean(windows.compare) && ![analysis, ...(analysis.also || [])].some((layer) => (layer.focus || []).some((focus) => TEMPORAL_FOCUS.includes(focus)));
   // Örtük geçmiş kapanışı yalnızca olay okumalarına uygulanır. Termin okumaları bildirilen uçları taşır.
   const deadlineRange = stateComparison || windows.defaulted ? {} : windows.inferredEnd ? { dateFrom: windows.range.dateFrom } : windows.range;
-  analysis = { ...undated, ...deadlineRange, ...(windows.range ? { historyRange: windows.range } : {}), ...(windows.compare ? { compareRange: windows.compare } : {}), ...(stateComparison ? { stateComparison: true } : {}) };
+  analysis = { ...undated, charts: requestedCharts, ...deadlineRange, ...(windows.range ? { historyRange: windows.range } : {}), ...(windows.compare ? { compareRange: windows.compare } : {}), ...(stateComparison ? { stateComparison: true } : {}) };
   // Takip: önceki öznenin kapsamı; yön, ufuk ve görselleştirme yeni sorunundur (model yeniden bildirir). `within` kapsamı
   // DARALTIR (kesişim): kapsam zaten bir projeyle sınırlıysa ikinci proje onun yerine geçmez, plan reddedilir.
   const narrowed = (base) => {
@@ -1149,7 +1151,7 @@ function expandLayers(analysis, today, { chart = null, charts = null, reserve = 
     const items = (Array.isArray(produced) ? produced : [produced]).filter(Boolean).filter((item) => !seen.has(JSON.stringify(item)));
     if (!items.length) continue;
     if (parts.length + items.length > budget || !optionalFits([...parts, ...items])) { omitted.push(Object.freeze({ layer: 0, focus })); continue; }
-    add(items, { layer: 0, focus, required: false, optional: type === 'line' });
+    add(items, { layer: 0, focus, required: false, optional: true });
   }
   // Bölüm ya da direktörlük düzeyindeki ekip kapsamının doğal kırılımı alt örgüt birimleridir (tek kapsamlı özetteki kuralın aynısı):
   // `org` yazılmadıysa kalan bütçeyle o kapsamın kendi nüfusu ve yetkisiyle eklenir. İsteğe bağlıdır: yer yoksa eklenmez ve
@@ -1412,11 +1414,14 @@ function expandWith(analysis, base, today = null, detail = null, chart = null, c
     // Aşama G: kişilere göre iş yükü istendiyse (projeler değil) yığılmış grafik başka bir varlıktan (projeler) çizilmez: kişi
     // sayıları örtüşür; sunum notu nedenini söyler.
     const peopleOnly = declared.includes('workload') && !declared.includes('projects') && ['team', 'all', 'projects', 'project'].includes(analysis.scope);
-    if (chart === 'stacked' && peopleOnly && declared.includes('status') && declared.every(item => ['status', 'workload', 'overview'].includes(item))
+    // Yalnızca ekip süzgecinin üye kümesi iş yükü tablosuyla ortaktır. Tüm görünür işlerde
+    // kişi kimlikleri ve sıralama başı bu kırılımla aynı nüfusu garanti etmez.
+    if (chart === 'stacked' && peopleOnly && base.filters.assignee === 'team' && declared.includes('status') && declared.every(item => ['status', 'workload', 'overview'].includes(item))
       && !analysis.compareRange && !analysis.dateFrom && !analysis.dateTo && parts.length < optionalBudget) {
       const byPerson = groups(base, 'assignee', { split: true });
       if (!seen.has(JSON.stringify(byPerson)) && optionalFits([...parts, byPerson])) {
         seen.add(JSON.stringify(byPerson));
+        optionalParts.push(parts.length);
         parts.push(byPerson);
       }
     }
@@ -1432,7 +1437,7 @@ function expandWith(analysis, base, today = null, detail = null, chart = null, c
       const undatedSide = (side) => (analysis.compareRange ? { ...side, filters: Object.fromEntries(Object.entries(side.filters).filter(([key]) => !['dateFrom', 'dateTo'].includes(key))) } : side);
       const splits = bases.map((side) => groups(undatedSide(side), 'project', { split: true, future: futureWindow(analysis, today) })).filter((split) => !seen.has(JSON.stringify(split)));
       if (parts.length + splits.length <= optionalBudget && optionalFits([...parts, ...splits])) {
-        for (const split of splits) { seen.add(JSON.stringify(split)); parts.push(split); }
+        for (const split of splits) { seen.add(JSON.stringify(split)); optionalParts.push(parts.length); parts.push(split); }
       }
     }
     const timelineReady = (part) => part.population?.tool === 'rota_task_search' && part.metrics?.includes('task.targetFinish')
@@ -1462,7 +1467,7 @@ function expandWith(analysis, base, today = null, detail = null, chart = null, c
       if (items.length && parts.length + items.length <= optionalBudget && optionalFits([...parts, ...items])) {
         for (const item of items) {
           seen.add(JSON.stringify(item));
-          if (chart === 'line') optionalParts.push(parts.length);
+          optionalParts.push(parts.length);
           parts.push(item);
         }
       }

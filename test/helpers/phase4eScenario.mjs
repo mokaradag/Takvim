@@ -1,3 +1,4 @@
+import { restoredAnalysisContext } from '../../src/domain/ai/analysisContext.js';
 import { inlineText, parseAssistantMarkdown, parseInline } from '../../src/features/ai/assistant/assistantMarkdown.js';
 import { parseAnswerChart } from '../../src/domain/ai/answerChart.js';
 /**
@@ -65,9 +66,12 @@ export function phase4eConversation(t, { sicil = AYSE, seed = rotaToolSeed(), en
     state.id = done.conversation.id;
     state.turns += 1;
     const log = (stack.db.aiToolLog || []).slice(before);
-    const evidence = (stack.db.aiMessageEvidence || []).slice(evidenceBefore).map((row) => JSON.parse(row.EvidenceJson));
+    const saved = (stack.db.aiMessageEvidence || []).slice(evidenceBefore);
+    const evidence = saved.map((row) => JSON.parse(row.EvidenceJson));
+    const index = evidence.findIndex(row => row.analysisContext);
+    const analysisContext = index < 0 ? null : restoredAnalysisContext(evidence[index].analysisContext, saved[index].SummaryJson);
     const views = compositionViews.slice(viewBefore);
-    return { done, answer: done.assistantMessage, log, evidence, locale: views.at(-1)?.language || turn.plan?.language || 'tr', compositionViews: views, inputs: inputs.slice(inputBefore), analysisContext: evidence.find((row) => row.analysisContext)?.analysisContext || null };
+    return { done, answer: done.assistantMessage, log, evidence, locale: views.at(-1)?.language || turn.plan?.language || 'tr', compositionViews: views, inputs: inputs.slice(inputBefore), analysisContext };
   }
   return { stack, ask };
 }

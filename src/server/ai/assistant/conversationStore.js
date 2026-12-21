@@ -1,9 +1,9 @@
 import 'server-only';
 import { setImmediate } from 'node:timers/promises';
 import { taskResultScope } from '../../../domain/ai/requestContract.js';
-import { normalizeAnalysisContext } from '../../../domain/ai/analysisContext.js';
+import { restoredAnalysisContext } from '../../../domain/ai/analysisContext.js';
 import { sql } from '../../db/pool.js';
-import { normalizeEvidenceSummary } from '../../../domain/ai/evidenceContract.js';
+import { evidenceIdFor, normalizeEvidenceSummary } from '../../../domain/ai/evidenceContract.js';
 import { decodeAuthorizationPopulation, legacyWbsPathEvidence, MAX_ANSWER_INFLATED_POPULATION_BYTES, PAYLOAD_POPULATION_TOOLS } from '../tools/evidenceAuthorization.js';
 import { TOOL_LIMITS } from '../tools/toolLimits.js';
 import {
@@ -94,17 +94,25 @@ export function isMissingEvidenceSchema(error) {
     && String(entry.message || '').includes(EVIDENCE_TABLE));
 }
 
-function evidenceByMessage(rows = []) {
+// Bir yanıtta tek konum kaydı vardır. Çelişkili kayıtlar özetleri etkilemeden bağları geçersiz kılar.
+function collectPositions(positions, messageId, value) {
+  if (value !== undefined) positions.set(messageId, positions.has(messageId) ? null : value);
+}
+
+function evidenceByMessage(rows = [], positions = null) {
   const byMessage = new Map();
   for (const row of rows) {
-    let summary = null;
+    if (row.Ordinal == null) continue;
+    let raw, summary;
     try {
-      summary = normalizeEvidenceSummary(JSON.parse(String(row.SummaryJson || 'null')));
+      raw = JSON.parse(String(row.SummaryJson || 'null'));
+      summary = normalizeEvidenceSummary(raw);
     } catch {
       summary = null;
     }
-    if (!summary) continue;
     const messageId = idOrNull(row.MessageId);
+    if (positions) collectPositions(positions, messageId, summary?.id === evidenceIdFor(row.Ordinal) ? raw.sourcePositions : null);
+    if (!summary) continue;
     if (!byMessage.has(messageId)) byMessage.set(messageId, []);
     byMessage.get(messageId).push(summary);
   }
@@ -287,6 +295,7 @@ export async function loadConversationEvidence(executor, sicil, { conversationId
   const analysisByMessage = new Map();
   const authorizationByMessage = new Map();
   const deferredMessages = new Set();
+  const positions = new Map();
   // Çok iletili sayfa ortak bütçeyle sınırlıdır; tek ileti sayfası yalnız o yanıtın yazıcı sözleşmesindeki
   // en büyük açılımını karşılar. Böylece kendi sınırları içinde yazılmış yanıt kalıcı olarak ertelenmez.
   const budget = { remainingBytes: messageId ? MAX_ANSWER_INFLATED_POPULATION_BYTES : TOOL_LIMITS.maxHistoryInflatedBytes };
@@ -308,6 +317,8 @@ export async function loadConversationEvidence(executor, sicil, { conversationId
     let legacyFormat = false;
     try {
       stored = JSON.parse(row.EvidenceJson || '{}');
+      // Önceki kayıt biçiminde konumlar kanıt yükündeydi.
+      collectPositions(positions, id, stored.sourcePositions);
       authorizationEpoch = stored.authorizationEpoch ?? null;
       scopedAuthorization = stored.scopedAuthorization ?? null;
       const population = stored.authorizationPopulation;
@@ -339,7 +350,7 @@ export async function loadConversationEvidence(executor, sicil, { conversationId
       if (scope && authorizationEpoch && !unverifiable) resultScopeByMessage.set(id, scope);
     } catch { /* Bozuk sonuç kapsamı kullanılmaz. */ }
     try {
-      const context = normalizeAnalysisContext(stored.analysisContext);
+      const context = restoredAnalysisContext(stored.analysisContext, row.SummaryJson);
       if (context && authorizationEpoch && !unverifiable) analysisByMessage.set(id, context);
     } catch { /* Bozuk analiz bağlamı kullanılmaz (takip göndergesizdir). */ }
     try {
@@ -357,7 +368,8 @@ export async function loadConversationEvidence(executor, sicil, { conversationId
     clarificationByMessage,
     resultScopeByMessage,
     analysisByMessage,
-    byMessage: evidenceByMessage(rows)
+    positions,
+    byMessage: evidenceByMessage(rows, positions)
   };
 }
 

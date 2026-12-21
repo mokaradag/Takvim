@@ -20,6 +20,8 @@ import { isIsoDay } from './isoDay.js';
 /** Dönem sözlüğü: geçmiş, içinde bulunulan ve gelecek pencereler. `all_time` dönem değildir ("dönem yok"). */
 export const TEMPORAL_WINDOWS = Object.freeze(['today', 'yesterday', 'this_week', 'last_week', 'this_month', 'last_month',
   'last_7_days', 'last_14_days', 'last_30_days', 'last_90_days', 'next_7_days', 'next_14_days', 'next_30_days']);
+// Yalnızca geçmişe bakan pencereler yaklaşan teslimlerle birleşmez. Bugün iki yönde de kullanılabilir.
+export const PAST_WINDOWS = Object.freeze(TEMPORAL_WINDOWS.filter(name => name === 'yesterday' || name.startsWith('last_')));
 /** Karşılaştırma dönemi olarak yazılabilen değerler: adlı pencere ya da "bir önceki eşdeğer dönem". */
 export const COMPARE_WINDOWS = Object.freeze(['previous', ...TEMPORAL_WINDOWS]);
 /** Dizinin kova boyu. */

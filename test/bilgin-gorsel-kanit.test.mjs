@@ -39,7 +39,11 @@ test('akıl yürütme sınırında iki farklı grafik ve doğrulanmış bağlar 
     assert.equal(strongTexts(saved.content)[link.index], link.text);
     assert.ok(link.ids.every(id => saved.evidence.some(source => source.id === id)));
   }
-  const data = result.evidence.find(entry => entry.sourcePositions).sourcePositions;
+  const preview = result.done.evidenceCards.cards.find(card => card.kind === 'tasks' && card.items.length).items[0];
+  assert.ok(preview.title);
+  assert.equal(JSON.stringify(saved).includes(preview.title), false);
+  assert.equal(JSON.stringify(stack.db.aiMessageEvidence).includes(preview.title), false);
+  const data = stack.db.aiMessageEvidence.map(row => JSON.parse(row.SummaryJson)).find(entry => entry.sourcePositions).sourcePositions;
   assert.equal(restoredSources(saved.content + '!', saved.evidence, data), null);
   assert.equal(restoredSources(saved.content, [], data), null);
   stack.db.projectAccess = [];
@@ -47,11 +51,14 @@ test('akıl yürütme sınırında iki farklı grafik ve doğrulanmış bağlar 
   assert.equal((await load()).sourceLinks, undefined);
 });
 
-test('yüzde yığını tanımsız satırı ve eksik hücreyi reddeder, sıfırı korur', () => {
+test('yüzde yığını tümü boş dağılımı ve eksik hücreyi reddeder, sıfırı korur', () => {
   const spec = { version: 1, locale: 'tr', title: 'Projeler', unit: 'count', evidence: ['R1'], type: 'percentColumn', series: ['Açık', 'Biten'],
     items: [{ label: 'A', values: [0, 2] }, { label: 'B', values: [2, 3] }] };
   assert.deepEqual(normalizeAnswerChart(spec), spec);
-  for (const values of [[0, 0], [null, 1], [1], [-1, 2]]) assert.equal(normalizeAnswerChart({ ...spec, items: [spec.items[0], { label: 'B', values }] }), null);
+  const empty = spec.items.map(item => ({ ...item, values: [0, 0] }));
+  assert.equal(normalizeAnswerChart({ ...spec, items: empty }), null);
+  assert.deepEqual(normalizeAnswerChart({ ...spec, items: [empty[0], spec.items[1]] }).items, [empty[0], spec.items[1]]);
+  for (const values of [[null, 1], [1], [-1, 2]]) assert.equal(normalizeAnswerChart({ ...spec, items: [spec.items[0], { label: 'B', values }] }), null);
   assert.equal(normalizeAnswerChart({ ...spec, html: '<b>' }), null);
   assert.equal(normalizeAnswerChart({ ...spec, evidence: ['X1'] }), null);
 });
@@ -94,6 +101,7 @@ test('kişi içindeki açık ve biten görevler yığılır, gecikme ikinci kez 
     analysis: { scope: 'team', focus: ['workload', 'status'] } }) });
   const chart = renderedCharts(result.answer.content).find(item => item.type === 'stackedColumn');
   assert.ok(chart, result.answer.content);
+  assert.doesNotMatch(result.answer.content, /Kişilere göre dağılım|eşleşen işi olmayan üyeler/);
   const groups = result.evidence.find(item => item.data?.groupBy === 'assignee').data.groups;
   assert.deepEqual(chart.items.map(item => item.values), groups.map(row => [row.open, row.done]));
 });
@@ -212,7 +220,94 @@ test('portföy özeti altı açık yönü korur ve sığmayan ek proje dökümü
   assert.equal(expanded.length, 6);
   assert.deepEqual(expanded.omitted, [{ layer: 0, focus: 'projects' }]);
   const result = await ask({ text: 'Portföyün genel durumunu yönetim için değerlendir.', plan: plan({ analysis, table: true, charts: ['kpi', 'bar', 'stackedColumn'] }) });
-  assert.match(result.answer.content, /okuma sınırına sığmadığı/);
+  assert.match(result.answer.content, /erişebildiğiniz projelerdeki işler için proje dağılımı .*okuma sınırına sığmadığı/iu);
+  assert.doesNotMatch(result.answer.content, /Her kapsamın temel göstergeleri/);
+  assert.equal(result.analysisContext?.scope, 'projects');
+  const follow = await ask({ text: 'Aynı kapsamdaki genel durum nedir?', plan: plan({ analysis: { scope: 'previous', focus: ['overview'] } }) });
+  assert.equal(follow.analysisContext?.scope, 'projects', follow.answer.content);
   assert.ok(result.done.evidenceCards?.anchors.length, result.answer.content);
   assert.ok(renderedCharts(result.answer.content).length);
+});
+
+test('yeni ve üçlü grafik tercihi eski okuyucunun öznesini korur, bozuk tercih kimliği değiştiremez', async t => {
+  const { analysisStorage, restoredAnalysisContext } = await import('../src/domain/ai/analysisContext.js');
+  const { ask } = phase4eConversation(t);
+  const charts = ['pie', 'bar', 'donut'];
+  const result = await ask({ text: 'Görev durumumu grafiklerle göster.', plan: plan({ charts, analysis: { scope: 'self', focus: ['status'] } }) });
+  const core = result.evidence.find(row => row.analysisContext).analysisContext;
+  assert.equal(core.scope, 'self');
+  assert.equal(core.chart, undefined);
+  assert.equal(core.charts, undefined);
+  assert.deepEqual(result.analysisContext.charts, charts);
+  const next = await ask({ text: 'Aynı kapsamdaki öncelikler?', plan: plan({ analysis: { scope: 'previous', focus: ['priority'] } }) });
+  assert.equal(next.analysisContext.scope, 'self');
+  const pending = { language: 'tr', scope: 'project', names: ['Kuzey'], focus: ['status'], visual: true, chart: 'gantt' };
+  const stored = analysisStorage({ ...core, pending });
+  assert.equal(stored.core.pending.chart, undefined);
+  const restore = (value, preferences) => restoredAnalysisContext(value, JSON.stringify({ chartPreferences: preferences }));
+  assert.deepEqual(restore(stored.core, stored.preferences).pending, pending);
+  assert.equal(restore(core, { current: ['bozuk'], scope: 'team' }).scope, 'self');
+  assert.equal(restore({ ...core, subjects: [{ type: 'person', id: '9' }] }, stored.preferences), null);
+});
+
+for (const chart of ['stacked', 'percentColumn']) test(`tüm görünür işlerde filtresiz kişi grafiği zorunlu kanıtı düşürmez — ${chart}`, async t => {
+  const { ask } = phase4eConversation(t);
+  const focus = chart === 'stacked' ? ['status', 'workload'] : ['status', 'workload', 'overview'];
+  const result = await ask({ text: 'Görebildiğim işlerin durumu ve kişi yükleri', plan: plan({ chart, analysis: { scope: 'all', focus } }) });
+  assert.equal(result.answer.finishReason, 'stop', result.answer.content);
+  assert.ok(result.evidence.some(row => row.tool === 'rota_workload_summary'));
+  assert.ok(result.evidence.some(row => row.data?.groupBy === 'status'));
+  assert.ok(!result.evidence.some(row => row.data?.groupBy === 'assignee'));
+  assert.equal(result.analysisContext.scope, 'all');
+});
+
+for (const code of ['ETIMEOUT', 'DATABASE_UNAVAILABLE', 'NOT_FOUND']) test(`ekipte yalnız grafik okuması başarısız olunca doğrulanmış bağlamla takip sürer — ${code}`, async t => {
+  const { analysisBenchmarkSeed, BENCH_PROFILES } = await import('./helpers/analysisBenchmarkSeed.mjs');
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const seed = analysisBenchmarkSeed();
+  t.mock.timers.reset();
+  const { ask, stack } = phase4eConversation(t, { seed, sicil: BENCH_PROFILES.B });
+  const analysis = { scope: 'team', focus: ['status', 'workload'] };
+  const reads = expandAnalysis(parseAnalysis(analysis), { chart: 'stacked' });
+  assert.deepEqual(reads.optionalParts, [2]);
+  assert.equal(reads[2].filters.assignee, 'team');
+  const failure = Object.assign(new Error('Ek okuma tamamlanamadı'), { code });
+  stack.db.aiToolFailure = { get 'task-facts'() {
+    return stack.db.aiToolLog.filter(row => row.query === 'task-facts').length >= 3 ? failure : null;
+  } };
+  const result = await ask({ text: 'Ekip durumunu ve yükü yığılmış grafikte göster.', plan: plan({ analysis, chart: 'stacked' }) });
+  assert.ok(result.log.some(row => row.query === 'task-facts' && !row.ok));
+  assert.equal(result.answer.finishReason, 'stop', result.answer.content);
+  assert.equal(result.analysisContext?.scope, 'team');
+  assert.equal(result.inputs.length, 1);
+  assert.ok(result.evidence.some(row => row.tool === 'rota_workload_summary'));
+  assert.ok(!renderedCharts(result.answer.content).some(item => item.type === 'stacked'));
+  stack.db.aiToolFailure = {};
+  const next = await ask({ text: 'Peki öncelikler?', plan: plan({ analysis: { scope: 'previous', focus: ['priority'] } }) });
+  assert.equal(next.analysisContext?.scope, 'team', next.answer.content);
+});
+
+test('çok kapsamlı analiz aynı ailedeki iki grafik için bir tek eksik yön bildirir', async () => {
+  const { analysisLayers } = await import('../src/server/ai/tools/analysisPlan.js');
+  const { renderLayerOmissions } = await import('../src/domain/ai/plannerOutcome.js');
+  const analysis = parseAnalysis({ scope: 'self', focus: ['overdue', 'upcoming'], also: [{ scope: 'team' }] });
+  const parts = expandAnalysis(analysis, { today: '2026-09-30', chart: 'bar', charts: ['bar', 'stacked', 'percentStacked'] });
+  assert.deepEqual(parts.omitted, [{ layer: 0, focus: 'projects' }]);
+  assert.equal(parts.sections.length, parts.length);
+  const note = locale => renderLayerOmissions({ layers: analysisLayers(analysis), omitted: parts.omitted, locale });
+  assert.equal(note('tr').match(/proje dağılımı/g)?.length, 1);
+  assert.match(note('en'), /ask for it /);
+});
+
+test('tek görevli ekipte çizilmeyen kişi grafiğinin kaynağı metne taşınmaz', async t => {
+  const { analysisBenchmarkSeed, BENCH_PROFILES } = await import('./helpers/analysisBenchmarkSeed.mjs');
+  const seed = analysisBenchmarkSeed('2026-09-30');
+  seed.tasks = seed.tasks.slice(-1);
+  seed.taskAssignees = seed.taskAssignees.filter(row => row.TaskId === seed.tasks[0].TaskId);
+  const { ask } = phase4eConversation(t, { seed, sicil: BENCH_PROFILES.B });
+  const result = await ask({ text: 'Ekibin durumunu ve yükünü yığılmış grafikte göster.', plan: plan({ chart: 'stacked', analysis: { scope: 'team', focus: ['workload', 'status'] } }) });
+  assert.equal(result.analysisContext?.scope, 'team', result.answer.content);
+  assert.ok(result.evidence.some(row => row.tool === 'rota_workload_summary'));
+  assert.ok(!renderedCharts(result.answer.content).some(item => item.type === 'stacked'));
+  assert.ok(!result.evidence.some(row => row.data?.groupBy === 'assignee'));
 });

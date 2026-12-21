@@ -2545,3 +2545,18 @@ test('gecikmeli projelerde tamamlanma yarının altındaysa yalnız tam kayıtla
     assert.ok(!find(changed).some(item => item.kind === 'completionBelowHalf'));
   }
 });
+
+test('tek gecikmeli proje adıyla belirtilir, tam tek proje sıralama üretmez', () => {
+  const focus = ['status', 'overdue'];
+  const delayed = ['Kuzey', 3, 1, 1, 0];
+  const find = facts => analyticalFindings([part(0, facts)], { focus });
+  for (const rows of [[delayed], [delayed, ['Güney', 3, 0, 0, 4]]]) {
+    const findings = find(portfolio(rows));
+    if (rows.length === 1) assert.deepEqual(findings.map(item => item.kind), ['completionBelowHalf']);
+    assert.match(synthesisNarrative(findings, { focus }).intro.plain, /Kuzey.*yarısından azı/);
+    assert.match(synthesisNarrative(findings, { focus, locale: 'en' }).intro.plain, /Kuzey.*fewer than half/);
+  }
+  const partial = portfolio([delayed, ['Güney', 1, 1, 0, 0]]).slice(0, 5);
+  assert.deepEqual(find(partial), []);
+  for (const values of [[0, 1, 0, 0], [3, 1, 1, null], [2, 1, 1, 2]]) assert.deepEqual(find(portfolio([['Kuzey', ...values]])), []);
+});

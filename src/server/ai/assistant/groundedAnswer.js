@@ -1,5 +1,5 @@
 import 'server-only';
-import { STACK_TYPES } from '../../../domain/ai/answerChart.js';
+import { chartFamily, STACK_TYPES } from '../../../domain/ai/answerChart.js';
 import { isFailedCompletion } from '../aiErrors.js';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { parseSicil } from '../../identity/sicil.js';
@@ -1207,11 +1207,18 @@ function settlePart(turn, verdict, selectedBy) {
     acceptPart(turn, instances[0]);
     return null;
   }
+  // İsteğe bağlı ek okumanın yokluğu zorunlu bölümün sonucu değildir. Kapsam reddi
+  // ve açık istekle birleşmiş okumalar kendi doğrulama sonucunu korur.
+  const optional = turn.presentationIntent?.analysis?.optionalParts;
+  if (optional && turn.answers.some(item => !optional.includes(item.index) && item.verdict.kind === 'grounded')) {
+    turn.answers = turn.answers.filter(item => !optional.includes(item.index) || item.verdict.scopeDenied || item.verdict.kind === 'grounded');
+  }
   turn.answers.sort((a, b) => a.index - b.index);
   const clarifications = turn.answers.filter((answer) => answer.verdict.clarification);
   const unavailableShown = new Set();
   // Kalıcı aday sözleşmesi bölüm kimliği taşımaz; çok bölümlü yanıtta küresel numaralı seçim üretilmez.
   const texts = turn.answers.flatMap((answer, position) => {
+    if (assigneeChartPart(turn, answer)) return [];
     const unavailable = answer.verdict.kind === 'unavailable' && answer.selectedBy === 'server';
     const repeated = unavailable && unavailableShown.has(answer.index);
     if (unavailable) unavailableShown.add(answer.index);
@@ -1712,6 +1719,7 @@ function completedAnalysisContext(turn, verdict) {
   // kapsamın daraltması ya da öznesi sayılamaz. Saklanan bağlam yetki değildir: takip güncel yetkiyle yeniden okur.
   const layered = Boolean(intent.layers);
   const ownedBy = (answer) => {
+    if (assigneeChartPart(turn, answer)) return false;
     const index = answer.index ?? 0;
     if (Number.isInteger(intent.analysisParts) && index >= intent.analysisParts) return false;
     return !layered || intent.sections?.[index]?.layer === 0;
@@ -1829,14 +1837,25 @@ function layerTopic(filters, locale) {
   return ({ unit: ['Biriminiz', 'Your unit'], department: ['Bölümünüz', 'Your department'], directorate: ['Direktörlüğünüz', 'Your directorate'] }[filters.teamLevel] || ['Ekibiniz', 'Your team'])[lang];
 }
 
+// Ek kişi kırılımı yalnızca grafiğin ölçülerini sağlar. Açıkça istenen aynı okuma
+// birleştirilirken optionalParts dışına çıkar ve olağan bölüm olarak kalır.
+function assigneeChartPart(turn, answer) {
+  return turn.presentationIntent?.analysis?.optionalParts?.includes(answer.index)
+    && answer.request?.population?.groupBy === 'assignee' && answer.request.metrics.includes('tasks.done')
+    && answer.verdict.kind === 'grounded';
+}
+
 /** Doğal yanıt düzeninin girdisi: doğrulanmış bölümler, tamamlanamayan bölümler ve sunucu notları. */
 function compositionInput(turn, verdict) {
   if (!['grounded', 'unavailable'].includes(verdict.kind)) return null;
   const answers = turn.partCount === 1 && !turn.answers.length ? [{ index: 0, verdict, request: turn.request }] : turn.answers;
   if (answers.some((answer) => answer.verdict.clarification || answer.verdict.kind === 'clarification')) return null;
   // Aşama F: bölümün sunucuda doğrulanmış sıralaması (ölçü ve yön) bulgu motorunun "listenin başı" önkoşuludur.
-  const parts = answers.filter((answer) => answer.verdict.kind === 'grounded' && answer.verdict.presentation)
+  const split = answers.find(answer => assigneeChartPart(turn, answer));
+  const workload = split && answers.find(answer => answer.request?.population?.tool === 'rota_workload_summary');
+  const parts = answers.filter((answer) => answer !== split && answer.verdict.kind === 'grounded' && answer.verdict.presentation)
     .map((answer) => ({ index: answer.index, presentation: answer.verdict.presentation,
+      ...(answer === workload && split.verdict.presentation ? { assigneeSplit: split.verdict.presentation.facts } : {}),
       ...(answer.request?.rank?.metric ? { ranking: Object.freeze({ metric: answer.request.rank.metric, order: answer.request.rank.order,
         ...(Number.isInteger(answer.request.rank.limit) ? { limit: answer.request.rank.limit } : {}),
         indexes: Object.freeze([...new Set(answer.verdict.presentation.facts.flatMap((item) => { const match = /^data\.tasks\.(\d+)\./.exec(item.fact?.field || ''); return match ? [Number(match[1])] : []; }))]) }) } : {}) }));
@@ -1962,7 +1981,7 @@ export async function presentVerdict(turn, verdict, compose) {
   if (route === 'verdict') return boundNarrative();
   // Sunucunun düzeni: model düzeni yoksa ya da kurulamadıysa açık grafik/tablo isteği yine karşılanır.
   const serverLayout = (reason, preferLayout = false) => {
-    const validated = (visual && composition.render.charts.size) || analytical || table || preferLayout ? defaultComposition(composition) : null;
+    const validated = (visual && (composition.render.charts.size || composition.render.chartIssues?.size)) || analytical || table || preferLayout ? defaultComposition(composition) : null;
     if (!validated) {
       turn.trace.presentation = { ...(turn.trace.presentation || {}), mode: 'narrative', reason };
       // ICE: belirlenimci anlatımın görev sayımı cümlesi de (yalnızca kanıt grubunun kendi tam cümlesiyse) karta bağlanır.
@@ -2059,9 +2078,17 @@ export function chartTypeNote(turn, composition, rendered) {
   for (const type of types) {
     if (rendered.chartTypes?.includes(type)) continue;
     turn.trace.presentation = { ...(turn.trace.presentation || {}), chartTypeUnavailable: type };
-    notes.push(STACK_TYPES.includes(type) && overlapping ? renderOverlappingSeries({ substituted: workloadChart, locale: turn.locale })
-      : chartTypeSupported({ ...composition.render, chartType: type }) ? renderChartUnavailable({ type, substituted: rendered.chart, locale: turn.locale })
-        : renderChartTypeUnavailable({ type, substituted: rendered.chart, locale: turn.locale, reason: type === 'line' && composition.render.unverifiedActivitySeries ? 'coverage' : null,
+    // Yalnızca aynı grafik adayının başka bir biçimi aynı satır ve ölçüleri temsil eder.
+    const substituted = rendered.chartTypes?.find((style, index) => {
+      const source = rendered.chartSources?.[index];
+      const matches = [...(composition.render.charts?.values() || [])].filter(candidate =>
+        candidate.types.includes(style) && (!source || candidate.id === source));
+      return matches.length && matches.every(candidate => candidate.types.includes(type));
+    });
+    const reason = composition.render.chartIssues?.get(type) || (chartFamily(type) === 'line' && composition.render.unverifiedActivitySeries ? 'coverage' : null);
+    notes.push(STACK_TYPES.includes(type) && overlapping && !reason ? renderOverlappingSeries({ substituted: workloadChart, locale: turn.locale })
+      : chartTypeSupported({ ...composition.render, chartType: type }) ? renderChartUnavailable({ type, substituted, locale: turn.locale })
+        : renderChartTypeUnavailable({ type, locale: turn.locale, reason,
           observedCounts: composition.render.unverifiedActivityObserved !== false }));
   }
   return [...new Set(notes)];
@@ -2113,6 +2140,16 @@ async function finish(turn, settled, onText, selectedBy = 'model', { compose = t
     turn.trace.presentation = { mode: 'unavailable', reason: 'AUTHORIZATION' };
   }
   const { ledger, locale } = turn;
+  // Çizilmeyen kişi grafiğinin özel kaynağı düz metnin kanıtı değildir.
+  // Başka bir bölümün de kullandığı kanıt kimliklerini her iki sunumda tut.
+  const split = turn.answers.find(answer => assigneeChartPart(turn, answer));
+  if (split) {
+    const shared = new Set(turn.answers.filter(answer => answer !== split).flatMap(answer => answer.verdict.citedIds));
+    const exclusive = split.verdict.citedIds.filter(id => !shared.has(id));
+    const retain = (value, shown = []) => ({ ...value, citedIds: value.citedIds.filter(id => !exclusive.includes(id) || shown.includes(id)) });
+    verdict = retain(verdict, turn.renderedEvidence || []);
+    settled = retain(settled);
+  }
   const deliveredTable = turn.trace.presentation?.mode === 'composed' ? turn.trace.presentation.tables > 0 : /(?:^|\n)\|[^\n]+\|\n\|[- :|]+\|/u.test(verdict.normalized);
   // Aşama G: çok kapsamlı özette okuma tavanına sığmayan dağılım yönleri sessizce düşmez; hangi kapsamın hangi yönünün bu
   // yanıtta ayrıca okunmadığı adıyla söylenir. Not kısmi yanıtta da (bir kapsam yetkisiz ya da tamamlanamadıysa) ve uzunluk
@@ -2120,13 +2157,13 @@ async function finish(turn, settled, onText, selectedBy = 'model', { compose = t
   // kapsamlar okunmadıysa "her kapsamın göstergeleri okundu" denmez.
   const withOmissions = (value) => {
     const intent = turn.presentationIntent?.analysis;
-    if (!intent?.omitted?.length || !intent.layers || !(value.kind === 'grounded' || value.kind === 'unavailable' && value.citedIds?.length)) return value;
+    if (!intent?.omitted?.length || !(value.kind === 'grounded' || value.kind === 'unavailable' && value.citedIds?.length)) return value;
     const layerOf = (answer) => intent.sections?.[answer.index ?? 0]?.layer;
     const failed = new Set(turn.answers.filter((answer) => answer.verdict.kind !== 'grounded').map(layerOf).filter((layer) => layer != null));
     // Yönü not edilmeyen kapsam yalnızca BÜTÜN bölümleri tamamlanamayan kapsamdır; kısmen okunan kapsamın okunmayan yönü yine söylenir.
     const lost = new Set([...failed].filter((layer) => turn.answers.filter((answer) => layerOf(answer) === layer).every((answer) => answer.verdict.kind !== 'grounded')));
     const omitted = intent.omitted.filter((item) => !lost.has(item.layer));
-    const note = renderLayerOmissions({ omitted, layers: intent.layers, complete: value.kind === 'grounded' && !failed.size, locale });
+    const note = renderLayerOmissions({ omitted, layers: intent.layers || [intent.scope === 'previous' ? turn.previousAnalysis : intent], complete: value.kind === 'grounded' && !failed.size, locale });
     return note ? { ...value, normalized: `${value.normalized}\n\n${note}` } : value;
   };
   verdict = withOmissions(verdict);
@@ -2321,7 +2358,7 @@ function presentationIntent(plan, today) {
       ...Object.fromEntries(['relativeWindow', 'dateFrom', 'dateTo', 'compare', 'compareFrom', 'compareTo', 'bucket'].filter((key) => analysis[key] != null).map((key) => [key, analysis[key]])),
       ...(analysis.withSelf ? { withSelf: true } : {}), ...(analysis.level ? { level: analysis.level } : {}), ...(analysis.rows ? { rows: analysis.rows } : {}), ...(analysis.act ? { act: analysis.act } : {}),
       // Aşama G: çok kapsamlı özetin kapsamları (adlar kullanıcının iletisinden; kimlik yok) ve bütçeye sığmayan dağılım yönleri.
-      ...(analysis.also?.length || analysis.omitted?.length ? { layers: Object.freeze(analysisLayers(analysis).map((layer) => Object.freeze(layer))) } : {}),
+      ...(analysis.also?.length ? { layers: Object.freeze(analysisLayers(analysis).map((layer) => Object.freeze(layer))) } : {}),
       ...(analysis.omitted?.length ? { omitted: analysis.omitted } : {}),
       // Bölümlerin özet sahipliği: ilk `analysisParts` bölüm özetin okumalarıdır (sonrakiler açık istek); çok kapsamlı özette her
       // okumanın kapsamı ve yönü (`sections`). Sunum başlıkları ve takip bağlamı kanıt süzgecinden tahmin yürütmez.
@@ -2837,7 +2874,8 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed, resume
       const settled = await serverSelection(turn);
       if (ledger.revoked()) return finish(turn, unavailableVerdict(turn.locale), onText);
       if (!settled) {
-        if (!toolsAvailable() && turn.partCount > 1 && !evidenceReady()) {
+        if (turn.presentationIntent?.analysis?.optionalParts?.includes(turn.partIndex)
+          || !toolsAvailable() && turn.partCount > 1 && !evidenceReady()) {
           const outcome = settlePart(turn, { ok: true, kind: 'unavailable', normalized: renderPartUnavailable({ locale: turn.locale }), citedIds: [], issues: [] }, 'server');
           if (outcome) return finish(turn, outcome.verdict, onText, outcome.selectedBy);
           continue;

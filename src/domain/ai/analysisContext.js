@@ -196,3 +196,37 @@ export function analysisContextSummary(context) {
     ...(context.chart ? { chart: context.chart } : {}), ...(context.charts ? { charts: context.charts } : {}), ...(context.table ? { table: true } : {}), ...(rows ? { rows } : {}),
     ...temporalFields(context) };
 }
+
+// Eski v2 okuyucu yalnızca bu altı biçimi ve iki tercihi tanır. Yeni biçimler
+// aynı kanıt satırının isteğe bağlı özetinde kalır, özneyi geçersiz kılamaz.
+const PREVIOUS_CHARTS = new Set(['bar', 'donut', 'line', 'stacked', 'kpi', 'timeline']);
+
+export function analysisStorage(context) {
+  const preferences = {};
+  const separate = (value, key) => {
+    const { chart, charts, ...core } = value;
+    const types = charts || (chart ? [chart] : []);
+    if (types.length <= 2 && types.every(type => PREVIOUS_CHARTS.has(type))) return value;
+    preferences[key] = types;
+    return core;
+  };
+  const core = separate(context, 'current');
+  return { core: core.pending ? { ...core, pending: separate(core.pending, 'pending') } : core, preferences };
+}
+
+export function restoredAnalysisContext(value, summaryJson) {
+  const core = normalizeAnalysisContext(value);
+  if (!core || !summaryJson) return core;
+  try {
+    const preferences = JSON.parse(summaryJson)?.chartPreferences;
+    if (!preferences) return core;
+    const restore = (context, types) => {
+      if (!context.visual || context.chart || !Array.isArray(types) || !types.length) return context;
+      return { ...context, chart: types[0], ...(types.length > 1 ? { charts: types } : {}) };
+    };
+    return normalizeAnalysisContext({ ...restore(core, preferences.current),
+      ...(core.pending ? { pending: restore(core.pending, preferences.pending) } : {}) }) || core;
+  } catch {
+    return core;
+  }
+}

@@ -1,8 +1,8 @@
 import 'server-only';
-import { ANSWER_CHART_TYPES } from '../../../domain/ai/answerChart.js';
+import { ANSWER_CHART_TYPES, chartFamily } from '../../../domain/ai/answerChart.js';
 import { NOTE_SAMPLE } from '../../../domain/ai/requestContract.js';
 import { isIsoDay } from '../../../domain/ai/isoDay.js';
-import { previousWindow, resolveWindow, TEMPORAL_WINDOWS } from '../../../domain/ai/temporalWindow.js';
+import { PAST_WINDOWS, previousWindow, resolveWindow, TEMPORAL_WINDOWS } from '../../../domain/ai/temporalWindow.js';
 import { randomBytes } from 'node:crypto';
 import { ABSTAIN_REASONS, CLARIFY_REASONS, PLANNER_INTENTS, PLANNER_LIMITS } from '../../../domain/ai/plannerOutcome.js';
 import { parseToolArguments } from './toolArguments.js';
@@ -249,7 +249,11 @@ export function unpackTypedPlan(result, { onDecoded = () => {}, previousAnalysis
   let charts = null;
   const chartList = decodedJson(plan.charts ?? plan.chart);
   // Geçerli ilk tür örtük birincildir; sonraki öğe hatalı olsa da onarım bu tercihi ve görsel niyeti korur.
-  if (plan.charts != null && plan.chart == null && Array.isArray(chartList) && PLAN_CHART_TYPES.includes(chartList[0])) plan = { ...plan, chart: chartList[0] };
+  if (plan.charts != null && Array.isArray(chartList) && PLAN_CHART_TYPES.includes(chartList[0])) {
+    // Yalnız eski eşdeğer yazımlarda dizinin ilk türü önceliklidir. Dizideki ayrı çizimler birleştirilmez.
+    const family = chartFamily(chartList[0]);
+    if (plan.chart == null || (['bar', 'donut'].includes(family) && chartFamily(plan.chart) === family)) plan = { ...plan, chart: chartList[0] };
+  }
   onDecoded(plan);
   const explicitCharts = plan.charts != null || Array.isArray(chartList);
   if (plan.charts != null && (!Array.isArray(chartList) || plan.chart != null && plan.chart !== chartList[0])) throw invalidArguments(['$.charts:enum']);
@@ -562,7 +566,6 @@ function layeredAnalysis(plan, today = null) {
     return { ...plan, ...(plan.language == null ? { language } : {}), analysis: only };
   }
   const [primary, ...rest] = items;
-  const PAST = new Set(['yesterday', 'last_week', 'last_month', 'last_7_days', 'last_14_days', 'last_30_days', 'last_90_days']);
   const VALID_WINDOWS = new Set([...TEMPORAL_WINDOWS, 'all_time']);
   // Ek katmanların dönem alanları katlanmadan ÖNCE doğrulanır: geçersiz tür, bilinmeyen ad, tarihle çakışan `all_time` ya da
   // odakla uyumsuz adlı dönem (ör. tamamlanan işler için `next_7_days`) tarih eşitliğiyle sessizce düşürülemez.
@@ -575,7 +578,7 @@ function layeredAnalysis(plan, today = null) {
     if (item.relativeWindow === 'all_time' && dated) throw invalidArguments([index === 0 ? '$.analysis.relativeWindow:conflict' : `$.analysis.also[${index - 1}].relativeWindow:conflict`]);
     const focus = effectiveFocusOf(item);
     if (/^next_/.test(item.relativeWindow) && focus.some((entry) => TEMPORAL_FOCUS.includes(entry))) throw invalidArguments([index === 0 ? '$.analysis.focus:futureWindow' : '$.analysis.also[' + (index - 1) + '].relativeWindow:futureWindow']);
-    if (PAST.has(item.relativeWindow) && focus.includes('upcoming')) throw invalidArguments(['$.analysis.dateTo:past']);
+    if (PAST_WINDOWS.includes(item.relativeWindow) && focus.includes('upcoming')) throw invalidArguments(['$.analysis.dateTo:past']);
   });
   // Dönemler eşdeğer yazımları normalleştirildikten sonra karşılaştırılır: adlı dönemle aynı günleri gösteren tarih çifti ad sayılır
   // (ör. bugün 30 Eylül iken `this_month` + 1–30 Eylül ile yalnızca `this_month`). Farklı günleri kapsayan katmanlar reddedilir.
@@ -711,7 +714,7 @@ export function planShapeHints(problems) {
     '$.plan:single': 'Yanıtta TEK bir rota_plan çağrısı olmalı: soruyu tek bir karar olarak bildir (birden çok okuma gerekiyorsa analysis.focus ya da additionalRequests)',
     '$.intent': `intent (zorunlu): ${Object.values(PLANNER_INTENTS).join('|')}`,
     '$.language': 'language (zorunlu): tr|en',
-    '$.charts': `charts: 1-3 farklı tür içeren dizi; ilk öğe birincildir (${PLAN_CHART_TYPES.join('|')})`,
+    '$.charts': `charts: 1-3 farklı tür içeren dizi. İlk öğe birincildir. chart da yazılıyorsa chart = charts[0] (${PLAN_CHART_TYPES.join('|')})`,
     '$.chart': `chart: ${PLAN_CHART_TYPES.join('|')}`,
     '$.table': 'table: true|false',
     '$.request:required': 'intent rota için request ya da (geniş/değerlendirme sorusunda) analysis zorunludur',

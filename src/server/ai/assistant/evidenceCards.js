@@ -1,5 +1,6 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
+import { isEvidenceId } from '../../../domain/ai/evidenceContract.js';
 import { entityKind } from '../../../domain/ai/evidenceBindings.js';
 import { canonicalActualId } from '../../../domain/identity/actualId.js';
 import {
@@ -647,21 +648,39 @@ export function sourcePositions(built, text) {
   return { digest: textFingerprint(text), positions };
 }
 
+function sourceLink(item, labels, known) {
+  if (!Array.isArray(item) || ![2, 3].includes(item.length)) return null;
+  const [index, ...ids] = item;
+  if (!Number.isSafeInteger(index) || index < 0 || index > 4000) return null;
+  const text = labels[index];
+  if (!text || text.length > EVIDENCE_CARD_LIMITS.maxAnchorTextChars) return null;
+  if (new Set(ids).size !== ids.length || !ids.every(id => known.has(id))) return null;
+  return { index, text, ids };
+}
+
+function sourceIds(summaries) {
+  if (!Array.isArray(summaries) || !summaries.length) return null;
+  const ids = new Set();
+  for (const item of summaries) {
+    const id = item?.id;
+    if (typeof id !== 'string' || !isEvidenceId(id) || ids.has(id)) return null;
+    ids.add(id);
+  }
+  return ids;
+}
+
 /** Yalnız yeniden yetkilendirilen yanıtta, o yanıtın kendi kaynak özetlerini göster. */
 export function restoredSources(text, summaries, saved) {
-  if (!Array.isArray(saved?.positions) || saved.positions.length > EVIDENCE_CARD_LIMITS.maxAnchors
-    || saved.digest !== textFingerprint(text)) return null;
+  if (!Array.isArray(saved?.positions) || !saved.positions.length || saved.positions.length > EVIDENCE_CARD_LIMITS.maxAnchors) return null;
+  if (typeof text !== 'string' || saved.digest !== textFingerprint(text)) return null;
+  const known = sourceIds(summaries);
+  if (!known) return null;
   const labels = strongTexts(text);
-  const known = new Set(summaries.map(item => item.id));
-  const seen = new Set();
-  const links = [];
+  const links = new Map();
   for (const item of saved.positions) {
-    if (!Array.isArray(item) || item.length < 2 || item.length > 3) return null;
-    const [index, ...ids] = item;
-    if (!Number.isSafeInteger(index) || index < 0 || index > 4000 || !labels[index] || seen.has(index)
-      || !ids.every(id => known.has(id)) || new Set(ids).size !== ids.length) return null;
-    links.push({ index, text: labels[index], ids });
-    seen.add(index);
+    const link = sourceLink(item, labels, known);
+    if (!link || links.has(link.index)) return null;
+    links.set(link.index, link);
   }
-  return links.length ? links : null;
+  return [...links.values()];
 }

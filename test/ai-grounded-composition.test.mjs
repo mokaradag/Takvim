@@ -411,7 +411,7 @@ test('grafik tanımı kapalıdır: biçim dışı, sınır dışı ve okunurken 
   const base = { version: 1, type: 'bar', locale: 'tr', title: 'Açık görev', unit: 'count', evidence: ['R1'], items: [{ label: 'Ayşe', value: 3 }, { label: 'Mehmet', value: 0 }] };
   assert.ok(normalizeAnswerChart(base));
   const invalid = [
-    { ...base, version: 2 }, { ...base, type: 'pie' }, { ...base, type: 'heatmap' }, { ...base, type: 'stacked' }, { ...base, type: 'kpi' }, { ...base, locale: 'de' }, { ...base, unit: 'eur' }, { ...base, title: '' }, { ...base, title: 'x'.repeat(81) },
+    { ...base, version: 2 }, { ...base, type: 'pie', items: base.items.map(item => ({ ...item, value: 0 })) }, { ...base, type: 'heatmap' }, { ...base, type: 'stacked' }, { ...base, type: 'kpi' }, { ...base, locale: 'de' }, { ...base, unit: 'eur' }, { ...base, title: '' }, { ...base, title: 'x'.repeat(81) },
     { ...base, title: 'a\u202eb' }, { ...base, evidence: [] }, { ...base, evidence: ['X1'] }, { ...base, evidence: ['R1', 'R1'] },
     { ...base, items: [base.items[0]] }, { ...base, items: Array.from({ length: 13 }, (_, index) => ({ label: `K${index}`, value: index })) },
     { ...base, items: [{ label: 'Ayşe', value: -1 }, base.items[1]] }, { ...base, items: [{ label: 'Ayşe', value: Number.NaN }, base.items[1]] },

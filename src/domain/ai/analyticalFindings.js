@@ -196,8 +196,26 @@ function workloadTopShare(table) {
     evidenceIds: [table.evidenceId], completeness: 'complete' }];
 }
 
+// Eksik durum veya daraltılmış görev kümesi projenin tamamlanma payını vermez.
+function hasCompletionMeasures({ filters, rows }) {
+  const statuses = Array.isArray(filters?.statuses) ? filters.statuses : [];
+  return (!statuses.length || ['todo', 'in_progress', 'done'].every(status => statuses.includes(status)))
+    && filters?.milestone == null && ['text', 'wbsId', 'createdByMe'].every(key => neutral(filters?.[key], key) && filters?.[key] !== 'any')
+    && rows.every(row => count(row.done) != null && count(row.open) != null && count(row.overdue) != null);
+}
+
 function tableFindings(table, focus) {
   const findings = [];
+  // Tek projede de eşik anlamlıdır. Sıralama ve yoğunlaşma yine çok satırlı tam tablo ister.
+  if (table.completeRows && table.tool === 'rota_portfolio_summary' && focus.includes('status') && focus.includes('overdue')
+    && table.rows.every(row => row.name) && hasCompletionMeasures(table)) {
+    const delayed = table.rows.filter(row => row.overdue > 0);
+    if (delayed.length && delayed.every(row => row.overdue <= row.open && row.done < row.open)) {
+      findings.push({ kind: 'completionBelowHalf', interpretation: 'comparison', entityType: 'project',
+        comparison: { population: table.rows.length, basis: 'complete-table' }, evidenceIds: [table.evidenceId], completeness: 'complete',
+        filters: table.filters, today: table.today, keys: delayed.map(row => row.key), metrics: { entities: delayed.length }, refs: { table, rows: delayed } });
+    }
+  }
   if (!table.complete) return findings;
   const { rows } = table;
   const leader = uniqueTop(rows, 'overdue');
@@ -230,7 +248,7 @@ function tableFindings(table, focus) {
     findings.push({ kind: 'openWorkLeader', interpretation: 'priority', entity: { type: table.entity, name: openLeader.name, key: String(openLeader.key) },
       metrics: { open: openLeader.open }, comparison: { population: rows.length, basis: 'complete-table' }, evidenceIds: [table.evidenceId], completeness: 'complete', refs: { table, row: openLeader } });
   }
-  findings.push(...gTableFindings(table, findings, focus));
+  findings.push(...gTableFindings(table, findings));
   return findings.map((item) => ({ ...item, filters: table.filters, today: table.today }));
 }
 
@@ -258,7 +276,7 @@ const compareRatio = (a, b, c, d) => a * d - c * b;
  *   - yüksek tamamlanmaya karşın süren gecikme (proje): görevlerin en az yarısı tamamlanmış ve gecikmiş işi olan projeler;
  *   - görev sayısı ≠ baskı (proje): daha çok açık işi olan projenin daha az gecikmesi (en belirgin çift).
  */
-function gTableFindings(table, prior, focus) {
+function gTableFindings(table, prior) {
   const findings = [];
   const { rows } = table;
   const base = { comparison: { population: rows.length, basis: 'complete-table' }, evidenceIds: [table.evidenceId], completeness: 'complete' };
@@ -310,21 +328,10 @@ function gTableFindings(table, prior, focus) {
     }
   }
   if (table.entity === 'project' && rows.every((row) => count(row.open) != null && count(row.overdue) != null)) {
-    // Anlatımın taşımadığı daraltma (metin, düğüm, oluşturan, kilometre taşı veya eksik durum kümesi) bütün projenin tamamlanma payı değildir.
-    const statuses = Array.isArray(table.filters?.statuses) ? table.filters.statuses : [];
-    const allStatuses = !statuses.length || ['todo', 'in_progress', 'done'].every((status) => statuses.includes(status));
-    if (allStatuses && table.filters?.milestone == null && ['text', 'wbsId', 'createdByMe'].every((key) => neutral(table.filters?.[key], key) && table.filters?.[key] !== 'any')
-      && rows.every((row) => count(row.done) != null)) {
+    if (hasCompletionMeasures(table)) {
       const despite = rows.filter((row) => row.open + row.done >= FINDING_LIMITS.minCompletionTotal && row.done * 2 >= row.open + row.done && row.overdue > 0)
         .map((row) => ({ name: row.name, key: String(row.key).toLowerCase(), overdue: row.overdue, share: sharePercent(row.done, row.open + row.done), row }))
         .sort((left, right) => right.share - left.share || right.overdue - left.overdue || left.name.localeCompare(right.name, 'tr'));
-      // Eşik hiçbir projede aşılmadığında da tam portföyün karşılaştırmasını yanıtla.
-      const delayed = rows.filter(row => row.overdue > 0);
-      if (table.tool === 'rota_portfolio_summary' && focus.includes('status') && focus.includes('overdue')
-        && delayed.length && delayed.every(row => row.overdue <= row.open && row.done < row.open)) {
-        findings.push({ kind: 'completionBelowHalf', interpretation: 'comparison', entityType: 'project', ...base,
-          keys: delayed.map(row => row.key), metrics: { entities: delayed.length }, refs: { table, rows: delayed } });
-      }
       if (despite.length) {
         // Satır olguları (kart bağı) maddelerden ayrılır: bulgunun maddeleri ve anahtarı yalnızca ad ve sayıdır.
         findings.push({ kind: 'completionDespiteOverdue', interpretation: 'tradeoff', entity: null, entityType: 'project', items: despite.slice(0, 2).map(({ row: _row, ...item }) => item),
@@ -1226,10 +1233,18 @@ function gIntroSentences(findings, locale) {
         entityPlace(rate.entityType, locale), ' ise bu oran ', s(formatPercent(leader.share, locale), rateOf(countLeader, leader.share)), '.']);
   }
   for (const low of findings.filter(item => item.kind === 'completionBelowHalf')) {
+    if (low.metrics.entities === 1) {
+      const [row] = low.refs.rows;
+      const name = s(row.name, rowEntity(row));
+      add(low, en(locale)
+        ? [name, ' has overdue work and fewer than half of its visible tasks are complete.']
+        : ['Gecikmiş işi olan ', name, ' projesinde görünür görevlerin yarısından azı tamamlanmış.']);
+      continue;
+    }
     const title = tr(locale, 'Gecikmiş işi olan projeler', 'Projects with overdue tasks');
     const amount = s(formatCount(low.metrics.entities, locale), rowsBind(low.refs.table, low.refs.rows, title, locale));
     add(low, en(locale)
-      ? ['Of the ', amount, low.metrics.entities === 1 ? ' project' : ' projects', ' with overdue tasks, none has completed half of its visible tasks.']
+      ? ['Of the ', amount, ' projects with overdue tasks, none has completed half of its visible tasks.']
       : ['Gecikmiş işi olan ', amount, ' projenin hiçbirinde görünür görevlerin yarısı bile tamamlanmamış.']);
   }
   for (const despite of findings.filter((item) => item.kind === 'completionDespiteOverdue')) {
