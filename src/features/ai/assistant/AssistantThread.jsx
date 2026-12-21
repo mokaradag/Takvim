@@ -192,7 +192,7 @@ export function AssistantTurn({ turn, phase = null, topic = null, canRetry = fal
             <span className="rota-assistant-skeleton" aria-hidden="true"><i /><i /><i /></span>
           </>
         )}
-        {hasText && <AssistantMarkdown text={answer.content} evidence={answer.evidence} rotaData={answer.rotaData}
+        {hasText && <AssistantMarkdown sourceLinks={status === 'complete' ? answer.sourceLinks : null} text={answer.content} evidence={answer.evidence} rotaData={answer.rotaData}
           cards={status === 'complete' && answer.rotaData === true ? answer.evidenceCards || null : null} />}
         {(reconciling || (hasText && (status === 'stopped' || status === 'interrupted' || status === 'failed'))) && (
           <p className="rota-assistant-partial-note">

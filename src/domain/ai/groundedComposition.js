@@ -1,4 +1,5 @@
-import { ANSWER_CHART_LIMITS, answerChartFence, answerChartLabel } from './answerChart.js';
+import { isIsoDay } from './isoDay.js';
+import { ANSWER_CHART_TYPES, STACK_TYPES, MATRIX_TYPES, chartFamily, ANSWER_CHART_LIMITS, answerChartFence, answerChartLabel } from './answerChart.js';
 import {
   describeRowCollection,
   envelopeOnlyGroup,
@@ -70,7 +71,7 @@ export function compositionLimits(detail = null) {
 }
 
 /** Grafik türleri (istenen görselleştirme biçimi); sunucunun aday türleriyle aynı kapalı sözlük. */
-export const COMPOSITION_CHART_TYPES = Object.freeze(['bar', 'donut', 'line', 'stacked', 'kpi', 'timeline']);
+export const COMPOSITION_CHART_TYPES = ANSWER_CHART_TYPES;
 
 const BLOCK_KEYS = Object.freeze({
   title: [['type', 'source'], []],
@@ -134,9 +135,9 @@ function monthLabel(key, locale) {
 /** Adayın türüne göre kapalı grafik tanımı (doğrulama ve çizim aynı tanımı kullanır). */
 function chartSpec(candidate, type, locale) {
   const base = { version: 1, type, locale, title: candidate.title, unit: candidate.unit, evidence: [...(candidate.evidenceIds || [candidate.evidenceId])] };
-  if (type === 'stacked') return { ...base, series: candidate.series, items: candidate.stacked };
+  if (MATRIX_TYPES.includes(type)) return { ...base, series: candidate.series, items: candidate.stacked };
   if (type === 'kpi') return { ...base, items: candidate.kpi };
-  if (type === 'timeline') return { ...base, items: candidate.timeline };
+  if (type === 'timeline' || type === 'milestone') return { ...base, items: candidate.timeline };
   return { ...base, items: candidate.items };
 }
 
@@ -157,11 +158,11 @@ function comparisonChartTitle(metric, locale) {
 function tableCharts({ group, described, collection, complete, labels, locale, table, nearest = false }) {
   const out = [];
   const rows = described.rows;
-  if (!labels || rows.length < ANSWER_CHART_LIMITS.minItems) return out;
+  if (!labels || !rows.length) return out;
   const single = (index) => rows.every((row) => row.cells[index]?.length === 1);
   const metricOf = (index) => rows[0].cells[index]?.[0]?.semantic?.metric;
   const numeric = described.columns.map((column, index) => (column.numeric && single(index) ? index : -1)).filter((index) => index >= 0);
-  const partition = complete && PARTITIONS.find((set) => set.every((metric) => numeric.some((index) => metricOf(index) === metric))
+  const partition = rows.length >= ANSWER_CHART_LIMITS.minItems && complete && PARTITIONS.find((set) => set.every((metric) => numeric.some((index) => metricOf(index) === metric))
     && (set !== OPEN_ONLY_PARTITION || rows.every((row) => openOnly(row.cells[numeric.find((index) => metricOf(index) === 'tasks.todo')]?.[0]))));
   if (partition && rows.length <= ANSWER_CHART_LIMITS.maxStackedItems) {
     const indexes = partition.map((metric) => numeric.find((index) => metricOf(index) === metric));
@@ -170,7 +171,7 @@ function tableCharts({ group, described, collection, complete, labels, locale, t
     if (valid) {
       // Aşama G: başlık satırların neye göre gruplandığını söyler ("Projelere göre durum"); grup bilinmiyorsa genel başlık.
       const groupBy = rows.flatMap((row) => row.cells.flat()).find((fact) => fact?.semantic?.groupBy)?.semantic.groupBy;
-      const titled = STACKED_TITLES[groupBy] || ['Durum kırılımı', 'Status breakdown'];
+      const titled = STACKED_TITLES[group.tool === 'rota_portfolio_summary' ? 'project' : groupBy] || ['Durum kırılımı', 'Status breakdown'];
       out.push({ table, column: indexes[0], columns: indexes, title: answerChartLabel(titled[locale === 'en' ? 1 : 0], ANSWER_CHART_LIMITS.maxTitleChars),
         unit: 'count', evidenceId: group.evidenceId, types: ['stacked'],
         series: indexes.map((index) => answerChartLabel(described.columns[index].label)),
@@ -190,6 +191,65 @@ function tableCharts({ group, described, collection, complete, labels, locale, t
     const title = head ? (locale === 'en' ? `Earliest ${rows.length} deadlines` : `En erken ${rows.length} termin`) : described.columns[index].label;
     out.push({ table, column: index, title: answerChartLabel(title, ANSWER_CHART_LIMITS.maxTitleChars), unit: 'number',
       evidenceId: group.evidenceId, types: ['timeline'], timeline });
+  }
+  return out;
+}
+
+/** Aynı tablonun doğrulanmış satırlarından, yalnız istenen çok ölçülü biçimler.
+ * Hiçbir satır veya boş hücre doldurulmaz. Eksenler sütun adlarını ve tablo sırasını korur. */
+export function analyticalCharts({ group, described, complete, table, labels, locale, requested, dated, today }) {
+  const out = [];
+  const { rows, columns } = described;
+  if (!complete || !labels || rows.length !== labels.length || !rows.length || !requested.length) return out;
+  const en = locale === 'en';
+  const base = { table, evidenceId: group.evidenceId, unit: 'count' };
+  const facts = index => rows.map(row => row.cells[index]?.length === 1 ? row.cells[index][0] : null);
+  const indices = columns.map((_, index) => index);
+  const metric = index => rows[0].cells[index]?.[0]?.semantic?.metric;
+  const measures = indices.filter(i => columns[i].numeric && metric(i) && facts(i).every(f => f?.semantic?.metric === metric(i)
+    && ['tasks', 'events'].includes(f.semantic.measure) && f.semantic.measure === rows[0].cells[i][0].semantic.measure
+    && f.semantic.unit === rows[0].cells[i][0].semantic.unit && Number.isSafeInteger(f.value) && f.value >= 0));
+  const emit = (type, candidate) => {
+    if (requested.includes(type)) out.push({ ...base, ...candidate, types: [type] });
+  };
+  for (const type of requested) {
+    if (!['heatmap', 'scatter', 'bubble', 'multiLine', 'area'].includes(type)) continue;
+    const temporal = type === 'multiLine' || type === 'area';
+    if (temporal !== dated || rows.length < (temporal ? 3 : 2)) continue;
+    const chosen = measures.slice(0, type === 'scatter' ? 2 : 3);
+    if (chosen.length < (type === 'bubble' ? 3 : 2) || new Set(chosen.map(metric)).size !== chosen.length
+      || new Set(chosen.map(i => facts(i)[0].semantic.measure)).size !== 1) continue;
+    const series = chosen.map(i => answerChartLabel(columns[i].label));
+    const points = rows.map((row, i) => ({ label: labels[i], values: chosen.map(j => row.cells[j][0].value) }));
+    if (temporal) {
+      const keys = rows.map(row => row.entries.map(({ fact }) => fact.semantic?.series?.key ?? fact.semantic?.group?.key).find(Boolean));
+      if (keys.some(key => typeof key !== 'string') || new Set(keys).size !== keys.length) continue;
+      const ordered = keys.map((key, i) => ({ key, point: points[i] })).sort((a, b) => a.key.localeCompare(b.key));
+      points.splice(0, points.length, ...ordered.map(item => item.point));
+    }
+    emit(type, { column: chosen[0], columns: chosen, title: answerChartLabel(series.join(' · ')), series, stacked: points });
+  }
+  if (group.tool !== 'rota_task_search') return out;
+  const dateColumn = name => indices.find(i => facts(i).every(f => f?.semantic?.metric === name && isIsoDay(f.value)));
+  const start = dateColumn('task.plannedStart');
+  const finish = dateColumn('task.plannedFinish');
+  const actual = dateColumn('task.actualFinish');
+  if (start != null && finish != null) {
+    emit('gantt', { unit: 'number', title: en ? 'Planned schedule' : 'Planlanan takvim', column: start, columns: [start, finish],
+      items: rows.map((row, i) => ({ label: labels[i], start: row.cells[start][0].value, date: row.cells[finish][0].value })) });
+  }
+  // Sabit ve tam bir kapanmış görev kümesi. Gerçekleşen bitişler olmadan geçmiş durum üretilmez.
+  if (finish != null && actual != null && isIsoDay(today) && facts(actual).every(f => f.value <= today
+    && f.semantic.filters?.statuses?.length === 1 && f.semantic.filters.statuses[0] === 'done')) {
+    const plans = facts(finish).map(f => f.value);
+    const dates = facts(actual).map(f => f.value);
+    const days = [...new Set([...plans, ...dates])].sort();
+    for (const type of ['burnup', 'burndown']) {
+      const up = type === 'burnup';
+      const title = up ? (en ? 'Completed in this set' : 'Bu kümede tamamlanan işler') : (en ? 'Remaining in this set' : 'Bu kümede kalan işler');
+      emit(type, { column: finish, columns: [finish, actual], title, series: en ? ['Plan', 'Actual'] : ['Plan', 'Gerçekleşen'],
+        stacked: days.filter(day => day <= today).map(label => ({ label, values: [plans, dates].map(list => list.filter(day => up ? day <= label : day > label).length) })) });
+    }
   }
   return out;
 }
@@ -318,9 +378,9 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
   const answerDetail = normalizeAnswerDetail(detail);
   const limits = compositionLimits(detail);
   const requestedChart = COMPOSITION_CHART_TYPES.includes(chartType) ? chartType : null;
-  // Aşama F: istenen bütün türler (en çok iki; ilk tür birincil). Her istenen tür için aday yeri ayrılır.
+  // Aşama F: istenen bütün türler (en çok üç; ilk tür birincil). Her istenen tür için aday yeri ayrılır.
   const requestedCharts = requestedChart ? [requestedChart, ...(Array.isArray(chartTypes) ? chartTypes : [])]
-    .filter((type, index, all) => COMPOSITION_CHART_TYPES.includes(type) && all.indexOf(type) === index).slice(0, 2) : [];
+    .filter((type, index, all) => COMPOSITION_CHART_TYPES.includes(type) && all.indexOf(type) === index).slice(0, 3) : [];
   // Çok kapsamlı özette yalnızca ikincil kapsam bölümleri grafiksizdir; özetin bölüm listesinin (`sections`) ötesindeki açık istek
   // bölümleri kendi grafik adaylarını korur.
   const chartAllowed = (part) => allowCharts && (!(outline?.layers?.length > 1) || outline.sections?.[part - 1]?.layer === 0
@@ -483,6 +543,9 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
         // Grafik adayı: satır başına tek, sonlu ve negatif olmayan sayı taşıyan sütun.
         const addChart = (candidate, viewExtra = {}) => {
           // İstenen yeni grafik türüne yer açılır; karşılaştırma için ayrılan yuvalar korunur.
+          const variants = requestedCharts.filter(type => candidate.types.includes(chartFamily(type)) && !candidate.types.includes(type)
+            && !['multiLine', 'area'].includes(type) && answerChartFence(chartSpec(candidate, type, locale)));
+          if (variants.length) candidate = { ...candidate, types: [...candidate.types, ...variants] };
           if (!chartAllowed(ordinal) || !hasChartRoom(candidate.types)) return;
           const chartId = `G${charts.size + 1}`;
           if (!candidate.types.every((type) => answerChartFence(chartSpec(candidate, type, locale)))) return;
@@ -553,16 +616,27 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
             items: months ? described.rows.map((row, position) => ({ label: monthLabel(row.title, locale), value: values[position][0].value })) : chronological || items, types },
           { column: columns[index].id });
         });
+        if (!partialActivitySeries && requestedCharts.length && observed.length === described.rows.length) {
+          for (const candidate of analyticalCharts({ group, described, complete, labels, table: id, requested: requestedCharts,
+            dated: dated || monthly, locale, today })) addChart(candidate);
+        }
         // Çok sütunlu (yığılmış) ve tarih (zaman çizelgesi) adayları tek sütun adaylarından sonra gelir; kimlikleri kaymaz.
         const nearest = part.ranking?.metric === 'task.targetFinish' && part.ranking.order === 'asc'
           || part.ranking?.metric === 'task.overdueDays' && part.ranking.order === 'desc'
           && presentation.facts.some(({ evidenceId, fact }) => evidenceId === group.evidenceId && fact.semantic?.filters?.deadline === 'overdue');
+        // Aynı görev birden çok kişiye atanabilir. Kişi içi durum bölümleri ayrıdır, kişiler arası toplam çıkarılmaz.
+        const perPerson = pageComplete && group.tool === 'rota_task_analytics' && described.rows.every(row =>
+          row.entries.some(({ fact }) => fact.semantic?.groupBy === 'assignee'));
         for (const candidate of tableCharts({ group, described: { ...described, rows: observed.map((index) => described.rows[index]) },
-          collection, complete, labels: labels && observed.map((index) => labels[index]), locale, table: id, nearest })) {
+          collection, complete: complete || perPerson, labels: labels && observed.map((index) => labels[index]), locale, table: id, nearest })) {
           // Gelecek dönem grafiği dönem dışı bugünkü gecikme listesinden çizilmez.
           const filters = described.rows[0]?.cells.flat().find((fact) => fact.semantic?.filters)?.semantic.filters;
           if (candidate.types.includes('timeline') && outline?.dateFrom && today && outline.dateFrom >= today
             && (filters?.dateFrom !== outline.dateFrom || filters?.dateTo !== outline.dateTo)) continue;
+          if (candidate.timeline && requestedCharts.includes('milestone') && described.rows.every(row =>
+            row.entries.some(({ fact }) => fact.semantic?.filters?.milestone === true))) {
+            candidate.types = candidate.timeline.length === 1 ? ['milestone'] : ['timeline', 'milestone'];
+          }
           addChart(candidate, Number.isInteger(candidate.column) ? { column: columns[candidate.column].id } : {});
         }
       }
@@ -619,12 +693,33 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
   // İki öznenin karşılaştırması: her karşılaştırılan ölçü için iki öznenin doğrulanmış değerlerinden çubuk grafik adayı (en çok iki).
   for (const compared of (synthesis?.findings || []).filter((item) => item.kind === 'subjectComparison' && allowCharts)) {
     const owner = parts.find((item) => item.presentation?.facts?.some((entry) => entry.evidenceId === compared.evidenceIds[0]));
+    // İki adlandırılmış öznenin durum karşılaştırmasında her satırı tek bir doğrulanmış okumadan kur.
+    const stack = requestedCharts.filter(type => STACK_TYPES.includes(type));
+    if (stack.length && owner && chartAllowed(owner.index + 1) && compared.refs?.facts?.done?.length === 2
+      && charts.size < COMPOSITION_LIMITS.maxCharts + requestedCharts.length - periodReserve) {
+      const selected = parts.flatMap(part => part.presentation?.facts || []);
+      const ids = compared.refs.facts.done.map(done => selected.find(item => item.fact === done)?.evidenceId);
+      const stacked = compared.subjects.map((subject, i) => ({
+        label: answerChartLabel(subject.type === 'self' ? (locale === 'en' ? 'You' : 'Siz') : subject.name),
+        values: ['todo', 'inProgress', 'done'].map(key => selected.find(item => item.evidenceId === ids[i]
+          && item.fact.field === `data.totals.${key}` && item.fact.semantic?.complete === true)?.fact.value)
+      }));
+      const candidate = { table: null, column: null, comparison: true, evidenceId: ids[0], evidenceIds: ids, stacked,
+        title: locale === 'en' ? 'Task status' : 'Görev durumları', unit: 'count',
+        series: locale === 'en' ? ['To do', 'In progress', 'Done'] : ['Yapılacak', 'Devam ediyor', 'Tamamlandı'] };
+      const types = stack.filter(type => answerChartFence(chartSpec(candidate, type, locale)));
+      if (types.length) {
+        const id = `G${charts.size + 1}`;
+        charts.set(id, Object.freeze({ id, part: owner.index + 1, ...candidate, types }));
+        viewCharts.push({ id, part: owner.index + 1, title: candidate.title, types });
+      }
+    }
     const ordered = Object.entries(compared.metrics).sort(([, left], [, right]) => Math.abs(right[0] - right[1]) - Math.abs(left[0] - left[1])).slice(0, 2);
     for (const [metric, values] of ordered) {
       if (!owner || charts.size >= COMPOSITION_LIMITS.maxCharts + requestedCharts.length - periodReserve) break;
       const items = compared.subjects.map((subject, index) => ({ label: answerChartLabel(subject.type === 'self' ? (locale === 'en' ? 'You' : 'Siz') : subject.name), value: values[index] }));
       const candidate = { table: null, column: null, title: answerChartLabel([comparisonChartTitle(metric, locale), findingScope(compared, locale)].filter(Boolean).join(' · '), ANSWER_CHART_LIMITS.maxTitleChars), unit: 'count',
-        evidenceId: compared.evidenceIds[0], evidenceIds: [...compared.evidenceIds], items, types: ['bar'], comparison: true };
+        evidenceId: compared.evidenceIds[0], evidenceIds: [...compared.evidenceIds], items, types: requestedCharts.includes('column') ? ['bar', 'column'] : ['bar'], comparison: true };
       if (!answerChartFence(chartSpec(candidate, 'bar', locale))) continue;
       const chartId = `G${charts.size + 1}`;
       if (!chartAllowed(owner.index + 1)) continue;
@@ -638,7 +733,7 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
     const owner = parts.find((item) => item.presentation?.facts?.some((entry) => entry.evidenceId === period.evidenceIds[1]));
     if (!owner || charts.size >= COMPOSITION_LIMITS.maxCharts + requestedCharts.length || !chartAllowed(owner.index + 1)) continue;
     const candidate = { table: null, column: null, title: answerChartLabel(period.title, ANSWER_CHART_LIMITS.maxTitleChars), unit: 'count', evidenceId: period.evidenceIds[1],
-      evidenceIds: [...period.evidenceIds], items: period.items.map((item) => ({ label: answerChartLabel(item.label), value: item.value })), types: ['bar'], comparison: true };
+      evidenceIds: [...period.evidenceIds], items: period.items.map((item) => ({ label: answerChartLabel(item.label), value: item.value })), types: requestedCharts.includes('column') ? ['bar', 'column'] : ['bar'], comparison: true };
     if (!answerChartFence(chartSpec(candidate, 'bar', locale))) continue;
     const chartId = `G${charts.size + 1}`;
     charts.set(chartId, Object.freeze({ id: chartId, part: owner.index + 1, ...candidate }));
@@ -805,6 +900,9 @@ export function hasCompositionChoice(composition) {
   // Aşama H: sunucunun girişi bütün sayımları söylediyse (anlatılacak önerme kalmadı) model düzeni yalnızca blok sırasıdır; zayıf
   // model önermesiz sayfada düzen yerine açıklama yazıp reddediliyordu. Sunucu düzeni kullanılır (model çağrısı yapılmaz).
   if (!propositions.size && synthesis?.intro) return false;
+  // Tek sıralama bulgusu ve biçimi belirlenmiş tek tabloda modelin seçeceği içerik yoktur.
+  if (!composition.render.visual && tables.size === 1 && !details.size && propositions.size === 1
+    && tables.values().next().value.layout === 'table' && propositions.values().next().value.kind === 'leader') return false;
   return charts.size > 0 || details.size > 1 || tables.size > 1 || propositions.size > 1 || (propositions.size > 0 && tables.size > 0)
     || [...tables.values()].some((table) => !['table', 'list', 'prose'].includes(table.layout));
 }
@@ -1300,10 +1398,13 @@ export function ensureChart(composition, validated) {
   if (!render.visual || !validated?.ok) return validated;
   const primary = ensureChartType(composition, validated, render.chartType);
   // Aşama F: ikinci istenen tür; birincil türün grafiği korunur (biçimi çevrilmez, yerine geçilmez).
-  const second = (render.chartTypes || []).find((type) => type !== render.chartType);
+  const others = (render.chartTypes || []).filter(type => type !== render.chartType);
   if (!primary?.ok) return primary;
-  const kept = primary.blocks.filter((block) => block.type === 'chart' && block.style === render.chartType).map((block) => block.source);
-  let result = second ? ensureChartType({ ...composition, render: { ...render, chartType: second } }, primary, second, { secondary: true, protect: kept }) : primary;
+  let result = primary;
+  for (const type of others) {
+    const kept = result.blocks.filter(block => block.type === 'chart' && render.chartTypes.includes(block.style)).map(block => block.source);
+    result = ensureChartType(composition, result, type, { secondary: true, protect: kept });
+  }
   if ((render.chartTypes || []).includes('timeline')) {
     for (const candidate of render.charts.values()) {
       if (!candidate.types.includes('timeline') || result.blocks.some((block) => block.type === 'chart' && block.style === 'timeline'
@@ -1343,7 +1444,7 @@ function ensureChartType(composition, validated, chartType, { secondary = false,
     const spare = blocks.findIndex((block) => block.type === 'chart' && block.source !== choice.id && !protect.includes(block.source));
     if (spare >= 0) blocks.splice(spare, 1);
   }
-  const chartCap = ANSWER_DETAIL_CONTRACT[normalizeAnswerDetail(render.detail)].visuals + 1;
+  const chartCap = Math.max(ANSWER_DETAIL_CONTRACT[normalizeAnswerDetail(render.detail)].visuals + 1, render.chartTypes?.length || 0);
   // İstenen grafik için hem blok hem çizim bütçesi ayrılır; eklenen aday yeniden doğrulamada düşemez.
   while (blocks.filter((block) => block.type === 'chart').length > chartCap) {
     const spare = blocks.findIndex((block) => block.type === 'chart' && block.source !== choice.id && !protect.includes(block.source));

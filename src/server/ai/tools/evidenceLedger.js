@@ -207,7 +207,7 @@ export function createEvidenceLedger({ maxEntries = EVIDENCE_LIMITS.maxEvidenceO
      * yanıtında sunucunun aday kimlikleri (sıra → proje/görev/Sicil) ilgili
      * kanıtla birlikte saklanır; sonraki turdaki numaralı seçim bunlara bağlanır.
      */
-    persistable(ids, { clarification = null, resultScope = null, analysisContext = null } = {}) {
+    persistable(ids, { clarification = null, resultScope = null, analysisContext = null, sourcePositions = null } = {}) {
       const wanted = new Set(ids);
       let scopeStored = false;
       let deferredScope = null;
@@ -282,6 +282,15 @@ export function createEvidenceLedger({ maxEntries = EVIDENCE_LIMITS.maxEvidenceO
             row.evidenceJson = candidate;
             break;
           }
+        }
+      }
+      // Bağlar hiçbir zaman yetki nüfusunun, kanıtın veya takip bilgisinin yerini almaz.
+      if (sourcePositions) {
+        for (const row of rows) {
+          const candidate = JSON.stringify({ ...JSON.parse(row.evidenceJson), sourcePositions });
+          if (candidate.length > MAX_EVIDENCE_JSON_CHARS) continue;
+          row.evidenceJson = candidate;
+          break;
         }
       }
       return rows;

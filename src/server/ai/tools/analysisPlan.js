@@ -1,4 +1,5 @@
 import 'server-only';
+import { chartFamily } from '../../../domain/ai/answerChart.js';
 import { NOTE_SAMPLE } from '../../../domain/ai/requestContract.js';
 import { PLANNER_LIMITS } from '../../../domain/ai/plannerOutcome.js';
 import { invalidArguments } from './toolErrors.js';
@@ -122,7 +123,7 @@ export function analysisSchema() {
       dateFrom: { ...DATE, description: 'Termin ufkunun başı.' },
       dateTo: { ...DATE, description: 'Ufkun sonu.' },
       relativeWindow: { type: 'string', enum: [...TEMPORAL_WINDOWS, 'all_time'], description: 'Adlı dönem (hafta pazartesi–pazar; last_N/next_N bugün dâhil); all_time dönem yok. Tarihlerle birlikte verilmez.' },
-      compare: { type: 'string', enum: [...COMPARE_WINDOWS], description: 'Kıyaslanan ikinci dönem; previous: bir önceki eşdeğer dönem.' },
+      compare: { type: 'string', enum: [...COMPARE_WINDOWS], description: 'Geçmiş dönem kıyası. Gelecek teslimatlar için compare değil horizons kullan.' },
       compareFrom: DATE,
       compareTo: DATE,
       bucket: { type: 'string', enum: [...SERIES_BUCKETS] },
@@ -149,6 +150,12 @@ export function normalizedBrief(raw) {
   if (Array.isArray(out.focus)) {
     out.focus = out.focus.map(canonicalFocus);
     out.focus = out.focus.filter((item, index) => out.focus.indexOf(item) === index);
+    // Ufuk zaten bugün dahil 30 gündür. Geçmiş hareketlerle birlikte istendiğinde
+    // aynı gelecek aralığı ikinci bir hareket dönemi değildir.
+    if (out.compare === 'next_30_days' && out.focus.includes('horizons') && out.focus.some(item => TEMPORAL_FOCUS.includes(item))
+      && out.focus.every(item => item === 'horizons' || TEMPORAL_FOCUS.includes(item))
+      && !out.compareFrom && !out.compareTo && !out.also && !['previous', 'row'].includes(out.scope)
+      && PAST_WINDOWS.includes(out.relativeWindow)) delete out.compare;
   }
   if (out.act != null && !ANALYSIS_ACTS.includes(out.act)) delete out.act;
   // Aşama G: "kendimi X ile karşılaştır" kendi kapsamı + tek kişi adı + withSelf olarak da yazılır; tek anlamı kişi ile kendinin
@@ -462,7 +469,7 @@ const peopleScopes = new Set(['team', 'all', 'project', 'projects']);
 const WINDOW_FOCUS = new Set(['upcoming', 'critical', 'schedule', 'status']);
 const DONE = Object.freeze(['done']);
 /** Son günü bugün ya da öncesi olan adlı dönemler. */
-const PAST_WINDOWS = Object.freeze(['yesterday', 'last_week', 'last_month', 'last_7_days', 'last_14_days', 'last_30_days']);
+const PAST_WINDOWS = Object.freeze(['yesterday', 'last_week', 'last_month', 'last_7_days', 'last_14_days', 'last_30_days', 'last_90_days']);
 
 /**
  * Aşama H — özetin SOMUT dönemleri (türlü değerlerden, bugüne göre belirlenimci): birincil dönem, karşılaştırma dönemi ve dönemin
@@ -826,7 +833,7 @@ function focusRequest(focus, analysis, base, today = null) {
   switch (focus) {
     case 'overview':
       if (analysis.scope === 'projects' && portfolioWide(base)) {
-        return request({ operation: 'value', metrics: ['projects.total', 'tasks.open', 'tasks.overdue', 'tasks.dueNext7Days', 'projects.withOverdue'],
+        return request({ operation: 'value', metrics: ['projects.total', 'tasks.open', 'tasks.overdue', 'tasks.dueNext7Days', 'projects.withOverdue', 'tasks.done'],
           population: { tool: 'rota_portfolio_summary' } });
       }
       return request({ operation: 'value', metrics: ['tasks.total', 'tasks.open', 'tasks.done', 'tasks.overdue', 'tasks.dueNext7Days', 'tasks.completionRatePercent'],
@@ -932,6 +939,8 @@ function upcomingFrom(window, today, { replayPinned = false } = {}) {
  * Sonuç modelin yazacağı ham istek nesneleridir (`request` + `additionalRequests`), doğrulama sonrasındadır.
  */
 export function expandAnalysis(analysis, { previous = null, today = null, detail = null, chart = null, charts = null, reserve = 0, optionalFits = () => true } = {}) {
+  chart = chartFamily(chart);
+  charts = charts?.map(chartFamily);
   analysis = resolveAnalysisBrief(analysis, { previous, today });
   // Aşama H: adlı dönem ve karşılaştırma dönemi somut günlere çevrilir; açılımın geri kalanı yalnızca tarih çiftleriyle çalışır.
   const windows = analysisWindows(analysis, today);
@@ -1390,12 +1399,21 @@ function expandWith(analysis, base, today = null, detail = null, chart = null, c
     // Aşama H: yalnızca geçmiş dönem sorulan özette bugünkü durumdan (durum dağılımı, proje kırılımı, termin çizelgesi) grafik okuması
     // eklenmez; dönem grafikleri (karşılaştırma çubuğu, eğilim çizgisi) dönem okumalarından kurulur. Çizgi türü eğilim dizisini ister.
     if (historical && chart !== 'line') return;
-    // Portföy kapsamında "projelere göre" okuması portföy sıralamasıdır (bölüntü değil): yığılmış çubuk için proje başına
-    // açık/tamamlanan bölüntüsü ayrıca okunur.
+    // Portföy tablosu açık ve biten görevleri aynı proje satırında getirir. Aynı kırılımı ikinci kez okuma.
     // Aşama G: kişilere göre iş yükü istendiyse (projeler değil) yığılmış grafik başka bir varlıktan (projeler) çizilmez: kişi
     // sayıları örtüşür; sunum notu nedenini söyler.
     const peopleOnly = declared.includes('workload') && !declared.includes('projects') && ['team', 'all', 'projects', 'project'].includes(analysis.scope);
-    const splitMissing = chart === 'stacked' && !peopleOnly && !parts.some((part) => part.population?.groupBy === 'project' && part.metrics?.includes('tasks.done'))
+    if (chart === 'stacked' && peopleOnly && declared.includes('status') && declared.every(item => ['status', 'workload', 'overview'].includes(item))
+      && !analysis.compareRange && !analysis.dateFrom && !analysis.dateTo && parts.length < optionalBudget) {
+      const byPerson = groups(base, 'assignee', { split: true });
+      if (!seen.has(JSON.stringify(byPerson)) && optionalFits([...parts, byPerson])) {
+        seen.add(JSON.stringify(byPerson));
+        parts.push(byPerson);
+      }
+    }
+    const splitMissing = chart === 'stacked' && !peopleOnly && !parts.some(part =>
+      (part.population?.groupBy === 'project' || part.population?.tool === 'rota_portfolio_summary' && part.population.collection === 'projects')
+      && part.metrics?.includes('tasks.open') && part.metrics.includes('tasks.done'))
       && analysis.scope !== 'project';
     if (splitMissing) {
       const people = base.entities.filter((entity) => entity.type === 'person');

@@ -26,7 +26,7 @@ import { calcBind, entitiesBind, factEntityBind, factEvidenceId, factOperand, fa
  */
 
 export const FINDING_KINDS = Object.freeze(['subjectComparison', 'levelComparison', 'attentionLeader', 'openWorkLeader', 'overdueConcentration', 'simultaneousPressure', 'windowPressure',
-  'overdueProjectShare', 'workloadTopShare', 'longestOverdue', 'nearestDelivery', 'overdueShare', 'workloadSpread', 'overdueLeader', 'overdueRateLeader', 'completionDespiteOverdue', 'volumeVsDelay',
+  'overdueProjectShare', 'workloadTopShare', 'longestOverdue', 'nearestDelivery', 'overdueShare', 'workloadSpread', 'overdueLeader', 'overdueRateLeader', 'completionDespiteOverdue', 'completionBelowHalf', 'volumeVsDelay',
   'milestoneStatus', 'orgSpread']);
 /** İzin verilen yorumlar (kapalı küme): bulgunun anlatımı bu yorumun dışına çıkamaz. */
 export const FINDING_INTERPRETATIONS = Object.freeze(['comparison', 'attention', 'concentration', 'simultaneous', 'priority', 'distribution', 'tradeoff', 'milestone']);
@@ -196,7 +196,7 @@ function workloadTopShare(table) {
     evidenceIds: [table.evidenceId], completeness: 'complete' }];
 }
 
-function tableFindings(table) {
+function tableFindings(table, focus) {
   const findings = [];
   if (!table.complete) return findings;
   const { rows } = table;
@@ -230,7 +230,7 @@ function tableFindings(table) {
     findings.push({ kind: 'openWorkLeader', interpretation: 'priority', entity: { type: table.entity, name: openLeader.name, key: String(openLeader.key) },
       metrics: { open: openLeader.open }, comparison: { population: rows.length, basis: 'complete-table' }, evidenceIds: [table.evidenceId], completeness: 'complete', refs: { table, row: openLeader } });
   }
-  findings.push(...gTableFindings(table, findings));
+  findings.push(...gTableFindings(table, findings, focus));
   return findings.map((item) => ({ ...item, filters: table.filters, today: table.today }));
 }
 
@@ -244,7 +244,7 @@ function topRows(rows, field) {
 }
 
 /** Aşama G'nin tablo bulguları: aynı nüfusun yinelenen tablosundan bir kez kurulur. */
-const G_TABLE_KINDS = new Set(['workloadSpread', 'overdueLeader', 'overdueRateLeader', 'completionDespiteOverdue', 'volumeVsDelay', 'orgSpread']);
+const G_TABLE_KINDS = new Set(['workloadSpread', 'overdueLeader', 'overdueRateLeader', 'completionDespiteOverdue', 'completionBelowHalf', 'volumeVsDelay', 'orgSpread']);
 
 /** a/b ile c/d'nin tam karşılaştırması (kayan nokta yok): pozitif → a/b büyük. */
 const compareRatio = (a, b, c, d) => a * d - c * b;
@@ -258,7 +258,7 @@ const compareRatio = (a, b, c, d) => a * d - c * b;
  *   - yüksek tamamlanmaya karşın süren gecikme (proje): görevlerin en az yarısı tamamlanmış ve gecikmiş işi olan projeler;
  *   - görev sayısı ≠ baskı (proje): daha çok açık işi olan projenin daha az gecikmesi (en belirgin çift).
  */
-function gTableFindings(table, prior) {
+function gTableFindings(table, prior, focus) {
   const findings = [];
   const { rows } = table;
   const base = { comparison: { population: rows.length, basis: 'complete-table' }, evidenceIds: [table.evidenceId], completeness: 'complete' };
@@ -318,6 +318,13 @@ function gTableFindings(table, prior) {
       const despite = rows.filter((row) => row.open + row.done >= FINDING_LIMITS.minCompletionTotal && row.done * 2 >= row.open + row.done && row.overdue > 0)
         .map((row) => ({ name: row.name, key: String(row.key).toLowerCase(), overdue: row.overdue, share: sharePercent(row.done, row.open + row.done), row }))
         .sort((left, right) => right.share - left.share || right.overdue - left.overdue || left.name.localeCompare(right.name, 'tr'));
+      // Eşik hiçbir projede aşılmadığında da tam portföyün karşılaştırmasını yanıtla.
+      const delayed = rows.filter(row => row.overdue > 0);
+      if (table.tool === 'rota_portfolio_summary' && focus.includes('status') && focus.includes('overdue')
+        && delayed.length && delayed.every(row => row.overdue <= row.open && row.done < row.open)) {
+        findings.push({ kind: 'completionBelowHalf', interpretation: 'comparison', entityType: 'project', ...base,
+          keys: delayed.map(row => row.key), metrics: { entities: delayed.length }, refs: { table, rows: delayed } });
+      }
       if (despite.length) {
         // Satır olguları (kart bağı) maddelerden ayrılır: bulgunun maddeleri ve anahtarı yalnızca ad ve sayıdır.
         findings.push({ kind: 'completionDespiteOverdue', interpretation: 'tradeoff', entity: null, entityType: 'project', items: despite.slice(0, 2).map(({ row: _row, ...item }) => item),
@@ -626,7 +633,7 @@ export function analyticalFindings(parts, context = null) {
   const compared = comparisonFindings(groups).filter((item) => !leveled.some((level) => item.subjects?.every((subject) => level.layers.some((layer) => layer.key === subject.key))
     && item.evidenceIds.every((id) => level.evidenceIds.includes(id))
     && Object.keys(item.metrics).every((metric) => ['open', 'overdue', 'done', 'total', 'completionRatePercent'].includes(metric))));
-  const findings = [...leveled, ...compared, ...tables.flatMap(tableFindings), ...(context?.focus?.includes('workload') ? tables.flatMap(workloadTopShare) : []), ...windowPressureFindings(tables, lists), ...lists.flatMap(listFindings),
+  const findings = [...leveled, ...compared, ...tables.flatMap(table => tableFindings(table, context?.focus || [])), ...(context?.focus?.includes('workload') ? tables.flatMap(workloadTopShare) : []), ...windowPressureFindings(tables, lists), ...lists.flatMap(listFindings),
     ...(compared.length || leveled.length ? [] : overdueShareFindings(groups))];
   // Aynı varlığın aynı gecikme payı tablo ve listeden iki kez söylenmez.
   const tablePlaces = findings.filter((item) => item.kind === 'overdueConcentration');
@@ -779,7 +786,7 @@ export function findingScope(finding, locale = 'tr') {
  * soruluyorsa "tamamlanmaya karşın gecikme", kilometre taşları soruluyorsa kilometre taşı durumu, iş yükü soruluyorsa yayılım.
  * Bulgu kümesi değişmez; yalnızca sıra.
  */
-const LEADING_KINDS = Object.freeze({ milestones: ['milestoneStatus'], status: ['completionDespiteOverdue'], workload: ['workloadSpread', 'workloadTopShare', 'overdueLeader'], org: ['orgSpread', 'attentionLeader', 'overdueRateLeader'],
+const LEADING_KINDS = Object.freeze({ milestones: ['milestoneStatus'], status: ['completionDespiteOverdue', 'completionBelowHalf'], workload: ['workloadSpread', 'workloadTopShare', 'overdueLeader'], org: ['orgSpread', 'attentionLeader', 'overdueRateLeader'],
   projects: ['attentionLeader', 'overdueLeader', 'overdueConcentration'] });
 
 /**
@@ -789,7 +796,8 @@ const LEADING_KINDS = Object.freeze({ milestones: ['milestoneStatus'], status: [
 function leadFirst(out, findings, focus) {
   // Karşılaştırma sorusunda (iki özne ya da birden çok kapsam) asıl yanıt karşılaştırmanın kendisidir; diğer bulgular onu izler.
   const compared = ['levelComparison', 'subjectComparison'].find((kind) => findings.some((item) => item.kind === kind));
-  const leading = compared ? [compared] : focus.flatMap((item) => LEADING_KINDS[item] || []);
+  const completion = focus.includes('status') && focus.includes('overdue') && focus.every(item => ['projects', 'status', 'overdue'].includes(item));
+  const leading = compared ? [compared] : completion ? LEADING_KINDS.status : focus.flatMap((item) => LEADING_KINDS[item] || []);
   const first = leading.map((kind) => out.find((item) => item.finding.kind === kind)).find(Boolean);
   if (!first) return out;
   return [...out.filter((item) => item.finding === first.finding), ...out.filter((item) => item.finding !== first.finding)];
@@ -1216,6 +1224,13 @@ function gIntroSentences(findings, locale) {
       : ['Açık işe oranla bakıldığında tablo değişiyor', ...among, ': gecikme oranı en yüksek ', ...names, tied > 1 ? entityPlaces(rate.entityType) : entityPlace(rate.entityType, locale), ' (', s(formatPercent(share, locale), rateOf(single, share)),
         ...(tied > 1 ? [] : [', ', s(formatCount(open, locale), rowTask(single, 'open', locale)), ' açık görevin ', s(possessiveCount(overdue, locale), rowTask(single, 'overdue', locale))]), '); en çok gecikmiş işi taşıyan ', s(leader.name, rowEntity(countLeader)),
         entityPlace(rate.entityType, locale), ' ise bu oran ', s(formatPercent(leader.share, locale), rateOf(countLeader, leader.share)), '.']);
+  }
+  for (const low of findings.filter(item => item.kind === 'completionBelowHalf')) {
+    const title = tr(locale, 'Gecikmiş işi olan projeler', 'Projects with overdue tasks');
+    const amount = s(formatCount(low.metrics.entities, locale), rowsBind(low.refs.table, low.refs.rows, title, locale));
+    add(low, en(locale)
+      ? ['Of the ', amount, low.metrics.entities === 1 ? ' project' : ' projects', ' with overdue tasks, none has completed half of its visible tasks.']
+      : ['Gecikmiş işi olan ', amount, ' projenin hiçbirinde görünür görevlerin yarısı bile tamamlanmamış.']);
   }
   for (const despite of findings.filter((item) => item.kind === 'completionDespiteOverdue')) {
     const [first, second] = despite.items;

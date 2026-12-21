@@ -1,4 +1,5 @@
 import 'server-only';
+import { STACK_TYPES } from '../../../domain/ai/answerChart.js';
 import { isFailedCompletion } from '../aiErrors.js';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { parseSicil } from '../../identity/sicil.js';
@@ -23,7 +24,7 @@ import { containmentText, createToolScope, rowIdentityPath } from '../tools/tool
 import { bindRequestEntities, clarificationEvidenceIds, declarationHints, parseRequestDeclaration, requestEvidence, requestEvidenceReady, requestRepairHint, requestSelections, requestSummary, requestWindow,
   dependentEntity, droppedNameHint, droppedNames, instantiateDependent, metricIdHints, namedScope, nameProbes, requestSchema, unmatchedEntities } from '../tools/requestDeclaration.js';
 import { parseToolArguments } from '../tools/toolArguments.js';
-import { createCallIds, planShapeHints, prepareExecutionSet, rejectionFor, typedPlanningTool, unpackTypedPlan } from '../tools/executionSet.js';
+import { createCallIds, planShapeHints, prepareExecutionSet, rejectionFor, planningTools, unpackTypedPlan } from '../tools/executionSet.js';
 import { completeRequest, derivedReads, readKey, requestBoundCall, requestTextFields, declaredFacets, requestDimensions, requestScopeForTool } from '../tools/requestPopulation.js';
 import { parseTurnLanguage, parseTurnRequest, parseTurnRoute, TURN_ROUTES } from '../../../domain/ai/evidenceIntent.js';
 import { CLARIFICATION_LIMITS, clarificationReference } from '../../../domain/ai/clarification.js';
@@ -42,7 +43,7 @@ import { ANALYSIS_CONTEXT_VERSION, analysisContextSummary, normalizeAnalysisCont
 import { composeGroundedAnswer, compositionWindowMs } from './answerComposition.js';
 import { plannerCandidateNote } from './groundedPrompt.js';
 import { addDays } from '../tools/rota/taskFacts.js';
-import { buildEvidenceCards, cardPopulationSources, settleEvidenceBindings } from './evidenceCards.js';
+import { sourcePositions, buildEvidenceCards, cardPopulationSources, settleEvidenceBindings } from './evidenceCards.js';
 
 /**
  * Rota verisine dayanan yanıtın SINIRLI döngüsü.
@@ -1940,7 +1941,7 @@ export async function presentVerdict(turn, verdict, compose) {
   const analytical = Boolean(turn.presentationIntent?.analysis);
   const table = turn.presentationIntent?.table === true;
   const route = presentationRoute({ compose, composeAnswers: turn.composeAnswers, visual, analytical, table });
-  if (route === 'verdict' || !turn.session || turn.ledger.revoked() || turn.session.signal?.aborted) return verdict;
+  if ((route === 'verdict' && !turn.composeAnswers) || !turn.session || turn.ledger.revoked() || turn.session.signal?.aborted) return verdict;
   const input = compositionInput(turn, verdict);
   if (!input) return visual ? withChartNote(turn, verdict) : verdict;
   // "Biraz daha aç" takibi bu turun sunumunu bir düzey ayrıntılı yapar (kullanıcının ayarı değişmez).
@@ -1952,14 +1953,20 @@ export async function presentVerdict(turn, verdict, compose) {
     turn.trace.presentation = { mode: 'narrative', reason: 'SHEET_LIMIT' };
     return visual ? withChartNote(turn, verdict) : verdict;
   }
+  // Model turu yapılamadığında doğrulanmış metindeki bağları yine aynı olgulardan kur.
+  const boundNarrative = () => {
+    if (!turn.composeAnswers) return verdict;
+    const narrative = bindNarrativeLeads(composition, verdict.normalized);
+    return narrative ? settleEvidenceBindings({ ...verdict, normalized: narrative.text }, narrative.bindings) : verdict;
+  };
+  if (route === 'verdict') return boundNarrative();
   // Sunucunun düzeni: model düzeni yoksa ya da kurulamadıysa açık grafik/tablo isteği yine karşılanır.
   const serverLayout = (reason, preferLayout = false) => {
     const validated = (visual && composition.render.charts.size) || analytical || table || preferLayout ? defaultComposition(composition) : null;
     if (!validated) {
       turn.trace.presentation = { ...(turn.trace.presentation || {}), mode: 'narrative', reason };
       // ICE: belirlenimci anlatımın görev sayımı cümlesi de (yalnızca kanıt grubunun kendi tam cümlesiyse) karta bağlanır.
-      const narrative = turn.composeAnswers && verdict.kind === 'grounded' ? bindNarrativeLeads(composition, verdict.normalized) : null;
-      const bound = narrative ? settleEvidenceBindings({ ...verdict, normalized: narrative.text }, narrative.bindings) : verdict;
+      const bound = boundNarrative();
       return visual ? withChartNote(turn, bound) : bound;
     }
     // ICE-2: konum işaretleri belirlenimcidir ve modele gitmez; model düzeni kapalı yapılandırmada da sunucu düzeni bağları taşır.
@@ -1981,7 +1988,7 @@ export async function presentVerdict(turn, verdict, compose) {
   if (route === 'server') return serverLayout(compose ? 'DISABLED' : 'NO_MODEL');
   if (!hasCompositionChoice(composition)) {
     turn.trace.presentation = { mode: 'narrative', reason: 'NO_CHOICE' };
-    return serverLayout('NO_CHOICE');
+    return serverLayout('NO_CHOICE', composition.render.propositions.size === 1 && composition.render.tables.size === 1);
   }
   if (compositionWindowMs(turn.session) == null) {
     turn.trace.presentation = { mode: 'narrative', reason: 'BUDGET' };
@@ -2005,6 +2012,10 @@ export async function presentVerdict(turn, verdict, compose) {
     // Düzen turu yalnızca akıl yürütmeyle bitti. Doğrulanmış sayfayı
     // aynı istek içinde sunucu düzenler, ikinci modele ve yeni okumaya gerek yoktur.
     if (result.reasoningOnly) return serverLayout(result.reason, true);
+    // Doğrulanmış çok parçalı analizde salt düzen hatası için ikinci modele gitme.
+    if (analytical && turn.partCount > 1 && !result.ok && result.reason === 'INVALID' && defaultComposition(composition)) {
+      return serverLayout(result.reason);
+    }
     if (!result.ok && narrationEscalationAllowed(turn, result.reason)) {
       turn.trace.narrationRejected = result.issue || result.reason;
       return NARRATE_DEEP;
@@ -2048,7 +2059,7 @@ export function chartTypeNote(turn, composition, rendered) {
   for (const type of types) {
     if (rendered.chartTypes?.includes(type)) continue;
     turn.trace.presentation = { ...(turn.trace.presentation || {}), chartTypeUnavailable: type };
-    notes.push(type === 'stacked' && overlapping ? renderOverlappingSeries({ substituted: workloadChart, locale: turn.locale })
+    notes.push(STACK_TYPES.includes(type) && overlapping ? renderOverlappingSeries({ substituted: workloadChart, locale: turn.locale })
       : chartTypeSupported({ ...composition.render, chartType: type }) ? renderChartUnavailable({ type, substituted: rendered.chart, locale: turn.locale })
         : renderChartTypeUnavailable({ type, substituted: rendered.chart, locale: turn.locale, reason: type === 'line' && composition.render.unverifiedActivitySeries ? 'coverage' : null,
           observedCounts: composition.render.unverifiedActivityObserved !== false }));
@@ -2144,7 +2155,7 @@ async function finish(turn, settled, onText, selectedBy = 'model', { compose = t
   // ICE: son yetki yeniden doğrulamasından sonra, yalnızca düzen yanıtı aynen korunduysa (geri dönüş ya da kullanılamaz yanıt
   // konmadıysa) atfedilen kanıtlardan geçici kart tanımlayıcısı kurulur. Kart isteğe bağlıdır: hata yanıtı etkilemez.
   let evidenceCards = null;
-  if (verdict.kind === 'grounded' && verdict.evidenceBindings && !bounded.overflow && !bounded.exhausted && !ledger.revoked()) {
+  if (['grounded', 'unavailable'].includes(verdict.kind) && verdict.citedIds.length && verdict.evidenceBindings && !bounded.overflow && !bounded.exhausted && !ledger.revoked()) {
     await turn.executor.loadCardPopulations(cardPopulationSources(verdict.evidenceBindings, verdict.citedIds), {
       parentSignal: disclosureSignal,
       remainingMs: () => (turn.session.remainingMs?.() ?? Infinity) - turn.limits.callTimeoutMs
@@ -2164,7 +2175,7 @@ async function finish(turn, settled, onText, selectedBy = 'model', { compose = t
   const analysisContext = verdict.clarification && turn.presentationIntent?.analysis
     ? withPendingAnalysis(turn.previousAnalysis, turn.presentationIntent.pending)
     : completedAnalysisContext(turn, verdict);
-  const evidenceRows = ledger.persistable(verdict.citedIds, { clarification: verdict.clarification || null, resultScope, analysisContext });
+  const evidenceRows = ledger.persistable(verdict.citedIds, { clarification: verdict.clarification || null, resultScope, analysisContext, sourcePositions: sourcePositions(evidenceCards, finalText) });
   const resultScopeOmitted = Boolean(resultScope) && !evidenceRows.some(row => JSON.parse(row.evidenceJson).resultScope);
   const completeDisclosure = (deliveredOutcome, code = null, { replaced = false } = {}) => {
     if (turn.trace.recorded) return;
@@ -2247,7 +2258,7 @@ async function serverSelection(turn) {
   }
   if (!local.evidenceIds.length) return null;
   const startedAt = Date.now();
-  const input = verdictInput(turn);
+  const input = local;
   // Analitik özetin adlı kaydı tek kesin sonuca çözülmediyse (belirsiz ya da kısmi ad) adayları sunucu sorar: zayıf modelin
   // ayrı bir açıklama turuna gerek yoktur; bütün bölümler aynı kayda dayandığından tur tek bölümlü açıklamaya döner.
   if (turn.presentationIntent?.analysis && !turn.answers.length && bindRequestEntities(turn.request, input.entries, input.selection).some((entity) => !entity.bound && entity.text)
@@ -2264,7 +2275,18 @@ async function serverSelection(turn) {
     return { ok: true, normalized: turn.locale === 'en' ? 'The record was not found or is not accessible.' : 'Kayıt bulunamadı ya da bu kaydı görüntüleme yetkiniz yok.',
       kind: 'not_found', citedIds: [], issues: [] };
   }
-  let verified = requestSelections(turn.request, input.entries, input.selection, input.today, (candidate) => analyze(candidate, input).ok);
+  // Seçim ve teslim arasında okuma veya bekleme yoktur. Aynı adayın aynı kanıtla
+  // doğrulanmış hükmünü kullan; yedek isteğe geçerken eski hükmü taşıma.
+  let accepted = null;
+  const select = (request, context) => {
+    accepted = null;
+    return requestSelections(request, context.entries, context.selection, context.today, candidate => {
+      const verdict = analyze(candidate, context);
+      if (verdict.ok) accepted = { candidate, verdict };
+      return verdict.ok;
+    });
+  };
+  let verified = select(turn.request, input);
   // Aşama G: özetin tam liste bölümü (ekip iş yükü, portföy) aracın sayfasından büyük nüfusta tam liste olarak kanıtlanamaz. Bölüm
   // düşmez: AYNI kanıttan (ek okuma yok) aracın kendi sırasıyla sınırlı bir sıralama başı olarak doğrulanır; tam liste olmadığı için
   // nüfus geneli bulgular kurulmaz ve sunum sıralama başını söyler.
@@ -2275,17 +2297,15 @@ async function serverSelection(turn) {
   if (fallback) {
     turn.request = fallback;
     const ranked = verdictInput(turn);
-    verified = requestSelections(fallback, ranked.entries, ranked.selection, ranked.today, (candidate) => analyze(candidate, ranked).ok);
+    verified = select(fallback, ranked);
   }
   turn.trace.verificationMs += Date.now() - startedAt;
   if (verified.length !== 1) { turn.request = original; return null; }
   const [selected] = verified;
   turn.status(ASSISTANT_STREAM_PHASES.VERIFYING);
-  const checkedAt = Date.now();
-  const verdict = analyze(selected, verdictInput(turn));
-  turn.trace.verificationMs += Date.now() - checkedAt;
-  if (!verdict.ok) turn.request = original;
-  return verdict.ok ? verdict : null;
+  if (accepted?.candidate === selected) return accepted.verdict;
+  turn.request = original;
+  return null;
 }
 
 /**
@@ -2870,7 +2890,7 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed, resume
         // bozulmaz); anlamsal danışmanlık yalnızca sistem notundaki aday sırasıdır.
         tools: turn.decision === PLANNER_INTENTS.GENERAL ? []
           : usedTools ? catalog.filter((tool) => usedTools.has(tool.name) && (!turn.permittedTools || turn.permittedTools.has(tool.name)))
-          : !frozen() ? [typedPlanningTool(catalog), ...catalog] : turn.permittedTools ? catalog.filter((tool) => turn.permittedTools.has(tool.name)) : catalog,
+          : !frozen() ? planningTools(catalog) : turn.permittedTools ? catalog.filter((tool) => turn.permittedTools.has(tool.name)) : catalog,
         // İstek kabul edilene dek (düzeltme turları dâhil) yanıt yalnızca plan çağrısı olabilir: zayıf model düz metne kaçamaz.
         toolChoice: !canCallTools ? 'none' : planning ? PLAN_TOOL_CHOICE : 'auto',
         onEvent: async (event) => {

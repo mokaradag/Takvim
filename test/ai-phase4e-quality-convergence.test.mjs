@@ -486,7 +486,9 @@ test('karşılaştırma takibi kanonik önceki kapsamı kullanır; satır numara
 
 test('portföy kapsamında yığılmış grafik proje başına açık/tamamlanan bölüntüsünü okur; Ayrıntılı portföy bölümleri başlıklıdır', async (t) => {
   const parts = expandAnalysis(parseAnalysis({ scope: 'projects', focus: ['overview', 'overdue'] }), { today: '2026-09-30', chart: 'stacked' });
-  assert.ok(parts.some((part) => part.population.groupBy === 'project' && part.metrics.includes('tasks.done')), 'bölüntü okuması eklenir');
+  const splits = parts.filter(part => part.population.groupBy === 'project' || part.population.collection === 'projects');
+  assert.equal(splits.length, 1, 'aynı kırılım iki kez okunmaz');
+  assert.ok(['tasks.open', 'tasks.done'].every(metric => splits[0].metrics.includes(metric)));
   assert.ok(parts.length <= 4);
   let page = null;
   const { ask } = phase4eConversation(t, { compose: () => composer((view) => { page = view; return proseLayout(view); }) });

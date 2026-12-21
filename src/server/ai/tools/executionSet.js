@@ -1,4 +1,5 @@
 import 'server-only';
+import { ANSWER_CHART_TYPES } from '../../../domain/ai/answerChart.js';
 import { NOTE_SAMPLE } from '../../../domain/ai/requestContract.js';
 import { isIsoDay } from '../../../domain/ai/isoDay.js';
 import { previousWindow, resolveWindow, TEMPORAL_WINDOWS } from '../../../domain/ai/temporalWindow.js';
@@ -42,9 +43,8 @@ export function createCallIds() {
  * belirteç yükü yarıya iner). Doğrulama değişmez: bildirim her zaman tam `requestSchema()` ile ayrıştırılır.
  */
 /** Kullanıcının adlandırdığı grafik türü (sunucunun grafik adaylarıyla aynı kapalı sözlük). */
-export const PLAN_CHART_TYPES = Object.freeze(['bar', 'donut', 'line', 'stacked', 'kpi', 'timeline']);
-/** Aynı görsel ailedeki tür yazımları: pasta halkanın, sütun çubuğun yazımıdır. Başka değer eşlenmez. */
-const CHART_ALIASES = Object.freeze({ pie: 'donut', column: 'bar' });
+export const PLAN_CHART_TYPES = ANSWER_CHART_TYPES;
+
 
 function modelRequestSchema() {
   const schema = requestSchema();
@@ -71,6 +71,12 @@ function withoutDescriptions(schema) {
     .map(([key, value]) => [key, key === 'enum' ? value : withoutDescriptions(value)]));
 }
 
+// Plan çağrısında alanların açıklamaları yerine tür, sınır ve kapalı değerler yeterli.
+// Asıl araç kataloğu yürütme ve doğrulama için eksiksiz kalır.
+export function planningTools(catalog) {
+  return [typedPlanningTool(catalog), ...catalog.map(tool => ({ ...tool, parameters: withoutDescriptions(tool.parameters) }))];
+}
+
 export function typedPlanningTool(catalog) {
   const names = catalog.map((tool) => tool.name);
   const base = modelRequestSchema();
@@ -86,7 +92,7 @@ export function typedPlanningTool(catalog) {
       analysis: analysisSchema(),
       visual: { type: 'boolean', description: 'Açık grafik isteği.' },
       chart: { type: 'string', enum: [...PLAN_CHART_TYPES], description: 'Söylenen grafik türü.' },
-      charts: { type: 'array', minItems: 1, maxItems: 2, uniqueItems: true, items: { type: 'string', enum: [...PLAN_CHART_TYPES] }, description: 'İlk tür birincil. Yalnız tek tür: tek öğeli dizi önceki listeyi değiştirir.' },
+      charts: { type: 'array', minItems: 1, maxItems: 3, uniqueItems: true, items: { type: 'string', enum: [...PLAN_CHART_TYPES] }, description: 'İlk tür birincil. Yalnız tek tür: tek öğeli dizi önceki listeyi değiştirir.' },
       table: { type: 'boolean', description: 'Açık tablo isteği.' },
       request,
       additionalRequests: { type: 'array', minItems: 1, maxItems: PLANNER_LIMITS.maxRequests - 1, description: 'Ayrı okuma gerektiren ek sorular; öğeler request ile aynı alanları taşır. Bölüm sırası: 0=request, 1=ilk ek istek. Önceki bölümün satırlarına gönderme: {"type":"task|project","from":<bölüm sırası>}. additionalRequests ile calls verilmez',
@@ -198,11 +204,10 @@ function normalizePlan(plan) {
 
 /** Grafik tercihlerinin yalnızca eşdeğer yazımlarını birleştirir; desteklenmeyen tercih doğrulamada kalır. */
 function chartPreferences(plan) {
-  const canonical = (type) => typeof type === 'string' ? CHART_ALIASES[type] || type : type;
   const chart = decodedJson(plan.chart);
   const charts = decodedJson(plan.charts);
-  const list = (value) => Array.isArray(value) ? [...new Set(value.map(canonical))] : typeof value === 'string' ? [canonical(value)] : value;
-  return { ...plan, ...(plan.chart != null ? { chart: Array.isArray(chart) ? list(chart) : canonical(chart) } : {}),
+  const list = (value) => Array.isArray(value) ? [...new Set(value)] : typeof value === 'string' ? [value] : value;
+  return { ...plan, ...(plan.chart != null ? { chart: Array.isArray(chart) ? list(chart) : chart } : {}),
     ...(plan.charts != null ? { charts: list(charts) } : {}) };
 }
 
@@ -237,7 +242,7 @@ export function unpackTypedPlan(result, { onDecoded = () => {}, previousAnalysis
     }
   }
   plan = chartPreferences(plan);
-  // En çok iki farklı tür; eski chart dizisi de aynı kapalı doğrulamadan geçer.
+  // En çok üç farklı tür; eski chart dizisi de aynı kapalı doğrulamadan geçer.
   // Zayıf model diziyi JSON metni olarak da yazar (`"[\"donut\", \"stacked\"]"`): iç içe alanlardaki gibi yalnızca geçerli
   // JSON dizisi çözülür; anlam yorumlanmaz, tür denetimi aynen uygulanır.
   // İlk yakalama hatalı grafiklerde niyeti, sonraki yakalama geçerli grafiklerin kanonik yazımını korur.
@@ -250,7 +255,7 @@ export function unpackTypedPlan(result, { onDecoded = () => {}, previousAnalysis
   if (plan.charts != null && (!Array.isArray(chartList) || plan.chart != null && plan.chart !== chartList[0])) throw invalidArguments(['$.charts:enum']);
   if (Array.isArray(chartList)) {
     const list = chartList;
-    if (list.length >= 1 && list.length <= 2 && new Set(list).size === list.length && list.every((type) => PLAN_CHART_TYPES.includes(type))) {
+    if (list.length >= 1 && list.length <= 3 && new Set(list).size === list.length && list.every((type) => PLAN_CHART_TYPES.includes(type))) {
       charts = list.length > 1 ? Object.freeze([...list]) : null;
       plan = { ...plan, chart: list[0], ...(charts ? { charts } : {}) };
       if (!charts) delete plan.charts;
@@ -557,7 +562,7 @@ function layeredAnalysis(plan, today = null) {
     return { ...plan, ...(plan.language == null ? { language } : {}), analysis: only };
   }
   const [primary, ...rest] = items;
-  const PAST = new Set(['yesterday', 'last_week', 'last_month', 'last_7_days', 'last_14_days', 'last_30_days']);
+  const PAST = new Set(['yesterday', 'last_week', 'last_month', 'last_7_days', 'last_14_days', 'last_30_days', 'last_90_days']);
   const VALID_WINDOWS = new Set([...TEMPORAL_WINDOWS, 'all_time']);
   // Ek katmanların dönem alanları katlanmadan ÖNCE doğrulanır: geçersiz tür, bilinmeyen ad, tarihle çakışan `all_time` ya da
   // odakla uyumsuz adlı dönem (ör. tamamlanan işler için `next_7_days`) tarih eşitliğiyle sessizce düşürülemez.
@@ -706,7 +711,7 @@ export function planShapeHints(problems) {
     '$.plan:single': 'Yanıtta TEK bir rota_plan çağrısı olmalı: soruyu tek bir karar olarak bildir (birden çok okuma gerekiyorsa analysis.focus ya da additionalRequests)',
     '$.intent': `intent (zorunlu): ${Object.values(PLANNER_INTENTS).join('|')}`,
     '$.language': 'language (zorunlu): tr|en',
-    '$.charts': `charts: 1-2 farklı tür içeren dizi; ilk öğe birincildir (${PLAN_CHART_TYPES.join('|')})`,
+    '$.charts': `charts: 1-3 farklı tür içeren dizi; ilk öğe birincildir (${PLAN_CHART_TYPES.join('|')})`,
     '$.chart': `chart: ${PLAN_CHART_TYPES.join('|')}`,
     '$.table': 'table: true|false',
     '$.request:required': 'intent rota için request ya da (geniş/değerlendirme sorusunda) analysis zorunludur',

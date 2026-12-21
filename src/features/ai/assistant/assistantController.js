@@ -176,6 +176,7 @@ export function turnsFromMessages(messages = []) {
           finishReason: message.finishReason || null,
           createdAt: message.createdAt,
           evidence: Array.isArray(message.evidence) ? message.evidence : null,
+          ...(message.rotaData === true && Array.isArray(message.sourceLinks) ? { sourceLinks: message.sourceLinks } : {}),
           rotaData: message.rotaData === true,
           error: null
         };

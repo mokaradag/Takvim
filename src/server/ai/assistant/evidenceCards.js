@@ -1,4 +1,5 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 import { entityKind } from '../../../domain/ai/evidenceBindings.js';
 import { canonicalActualId } from '../../../domain/identity/actualId.js';
 import {
@@ -633,4 +634,34 @@ export function buildEvidenceCards({ evidenceBindings, finalText, entries = [], 
     return [card.id, { evidenceIds: ids, previews: ids.flatMap(id => previewRequirements(card, entryById.get(id))) }];
   }));
   return { descriptor: normalized, evidenceIds, requirements };
+}
+
+// Geçmişe kart ya da önizleme satırı yazılmaz. Yalnız doğrulanmış bağların konumu ve
+// tüm kaynakları saklanır. Metin değiştiğinde aynı sıradaki farklı iddiaya bağ kurulmaz.
+const textFingerprint = text => createHash('sha256').update(text).digest('hex');
+
+export function sourcePositions(built, text) {
+  if (!built) return null;
+  const positions = built.descriptor.anchors.map(({ strong, card }) =>
+    [strong, ...new Set(built.requirements.get(card).evidenceIds)]);
+  return { digest: textFingerprint(text), positions };
+}
+
+/** Yalnız yeniden yetkilendirilen yanıtta, o yanıtın kendi kaynak özetlerini göster. */
+export function restoredSources(text, summaries, saved) {
+  if (!Array.isArray(saved?.positions) || saved.positions.length > EVIDENCE_CARD_LIMITS.maxAnchors
+    || saved.digest !== textFingerprint(text)) return null;
+  const labels = strongTexts(text);
+  const known = new Set(summaries.map(item => item.id));
+  const seen = new Set();
+  const links = [];
+  for (const item of saved.positions) {
+    if (!Array.isArray(item) || item.length < 2 || item.length > 3) return null;
+    const [index, ...ids] = item;
+    if (!Number.isSafeInteger(index) || index < 0 || index > 4000 || !labels[index] || seen.has(index)
+      || !ids.every(id => known.has(id)) || new Set(ids).size !== ids.length) return null;
+    links.push({ index, text: labels[index], ids });
+    seen.add(index);
+  }
+  return links.length ? links : null;
 }

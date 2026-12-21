@@ -672,7 +672,7 @@ function summarySentences(finding, locale) {
     const createdStates = created.total === 0 ? ['tasks.total', 'tasks.done', 'tasks.open']
       : ['tasks.total', ...(split ? ['tasks.done'] : []), ...(split && (created.done > 0 || created.open === created.total) ? ['tasks.open'] : [])];
     out.push({ ...factSentence(created.total === 0
-      ? (lang ? [...lead(), 'no task created in this period is still present today.'] : [...lead(), 'bu dönemde oluşturulmuş ve bugün kayıtlı yeni görev yok.'])
+      ? (lang ? [...lead(), 'no task created in this period is still present today.'] : [...lead(), 'oluşturulmuş ve bugün kayıtlı yeni görev yok.'])
       : (lang ? [...lead(), n(created.total, locale, readBind(created, 'total', created.total, locale, 'Created in the period and still present')), created.total === 1 ? ' new task was created and is still present today' : ' new tasks were created and are still present today', ...tail, '.']
         : [...lead(), n(created.total, locale, readBind(created, 'total', created.total, locale, 'Dönemde oluşturulan ve bugün kayıtlı görevler')), ' yeni görev oluşturuldu ve bugün hâlâ kayıtlı', ...tail, '.'])),
     states: states(created.evidenceId, createdStates) });

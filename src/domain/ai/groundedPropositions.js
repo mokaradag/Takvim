@@ -1126,8 +1126,8 @@ export function caveatPropositions(parts, locale = 'tr') {
         if (!seen.has(key)) {
           seen.add(key);
           out.push({ part: part.index + 1, proposition: { kind: 'completeness', tone: 'info', evidenceId: item.evidenceId, ...sentence(en
-            ? ['this distribution shows mutually exclusive deadline-related categories; it does not compare cumulative delivery counts across periods of different lengths.']
-            : ['bu dağılım, terminle ilişkili ve birbirini dışlayan kategorileri gösterir; farklı uzunluktaki dönemlerin birikimli teslimat sayıları burada karşılaştırılmıyor.']) } });
+            ? ['this distribution shows mutually exclusive deadline-related categories; it does not compare cumulative delivery counts across periods of different lengths. A future deadline alone does not establish that work is on track.']
+            : ['bu dağılım, terminle ilişkili ve birbirini dışlayan kategorileri gösterir; farklı uzunluktaki dönemlerin birikimli teslimat sayıları burada karşılaştırılmıyor. Terminin geçmemiş olması tek başına işin planlandığı gibi ilerlediğini göstermez.']) } });
         }
         continue;
       }

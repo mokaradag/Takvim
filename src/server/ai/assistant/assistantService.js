@@ -1,4 +1,5 @@
 import 'server-only';
+import { restoredSources } from './evidenceCards.js';
 import { randomUUID } from 'node:crypto';
 import { AI_CREDENTIAL_SOURCES } from '../../../domain/ai/aiCredentialPolicy.js';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
@@ -483,7 +484,11 @@ export async function loadAssistantConversation({ conversationId, signal = null 
   if (!evidence.conversationPresent) throw conversationNotFound();
   return {
     conversation: result.conversation,
-    messages: discloseSavedMessages(result.messages, evidence)
+    messages: discloseSavedMessages(result.messages, evidence).map(message => {
+      if (!message.rotaData || !message.evidence?.length) return message;
+      const links = restoredSources(message.content, message.evidence, evidence.positions?.get(message.id));
+      return links ? { ...message, sourceLinks: links } : message;
+    })
   };
 }
 
@@ -513,6 +518,7 @@ async function optionalEvidence(sicil, signal, target, { revalidate = true, card
       // harcanmış süre yeni bir zamanlayıcıyla sıfırlanmaz.
       const deadline = createAiDeadline({ timeoutMs: context.limits.maxCumulativeSqlMs, parentSignal: signal });
       const visible = new Map();
+      evidence.positions = new Map();
       evidence.unavailableMessages = new Set();
       try {
         await context.revalidateAuthorization(deadline.signal);
@@ -547,6 +553,10 @@ async function optionalEvidence(sicil, signal, target, { revalidate = true, card
             if (!owned.every(entry => checked.entries.has(entry))) {
               visible.delete(id);
               continue;
+            }
+            if (!target.messageId) {
+              const stored = owned.find(entry => entry.parsedPayload?.sourcePositions);
+              if (stored) evidence.positions.set(id, stored.parsedPayload.sourcePositions);
             }
             if (requirements) evidence.authorizedCards = checked.cards;
             if (page) {

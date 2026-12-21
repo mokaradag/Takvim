@@ -9,6 +9,7 @@
  * (ve açıklamada en çok dört yetenek konusu) seçer.
  */
 
+import { chartFamily } from './answerChart.js';
 import { escapedFactText } from './evidenceFacts.js';
 
 export const PLANNER_INTENTS = Object.freeze({ ROTA: 'rota', GENERAL: 'general', CLARIFY: 'clarify', ABSTAIN: 'abstain' });
@@ -134,6 +135,15 @@ export function renderChartUnavailable({ locale = 'tr', substituted = null, type
 }
 
 const CHART_TYPE_NEEDS = Object.freeze({
+  gantt: ['başlangıç ve bitişi doğrulanmış plan satırları', 'verified planned start and finish dates'],
+  milestone: ['terminli kilometre taşları', 'dated milestones'],
+  heatmap: ['ortak ölçülü tam satırlar', 'complete rows with comparable measures'],
+  scatter: ['aynı satırlarda iki sayısal ölçü', 'two measures for the same rows'],
+  bubble: ['iki ölçü ve en az bir pozitif balon büyüklüğü', 'two measures and at least one positive size'],
+  multiLine: ['en az üç ardışık dönemde doğrulanmış seriler', 'verified series over at least three consecutive periods'],
+  area: ['en az üç ardışık dönemde doğrulanmış seriler', 'verified series over at least three consecutive periods'],
+  burnup: ['tam bir görev kümesinin plan ve gerçekleşen bitiş tarihleri', 'planned and actual finish dates for a complete cohort'],
+  burndown: ['tam bir görev kümesinin plan ve gerçekleşen bitiş tarihleri', 'planned and actual finish dates for a complete cohort'],
   bar: ['karşılaştırılabilir en az iki değer', 'at least two comparable values'],
   donut: ['birbirini dışlayan tam bir dağılım', 'a complete, mutually exclusive distribution'],
   // Çizgi en az üç ardışık kova ister (bkz. groundedComposition dizi adayı): iki kovalı dizi "dizi yok" diye anlatılmaz.
@@ -142,7 +152,14 @@ const CHART_TYPE_NEEDS = Object.freeze({
   kpi: ['en az üç başlık göstergesi', 'at least three headline figures'],
   timeline: ['tarihli görev satırları', 'dated task rows']
 });
-const CHART_TYPE_NAMES = Object.freeze({ bar: ['çubuk grafik', 'bar chart'], donut: ['halka grafik', 'donut chart'], line: ['çizgi grafik', 'line chart'],
+const CHART_TYPE_NAMES = Object.freeze({
+  column: ['sütun grafik', 'column chart'], pie: ['pasta grafik', 'pie chart'], stackedColumn: ['yığılmış sütun grafik', 'stacked column chart'],
+  percentStacked: ['%100 yığılmış çubuk grafik', '100% stacked bar chart'], percentColumn: ['%100 yığılmış sütun grafik', '100% stacked column chart'],
+  multiLine: ['çok serili çizgi grafik', 'multi-series line chart'], area: ['alan grafiği', 'area chart'],
+  heatmap: ['ısı haritası', 'heatmap'], scatter: ['saçılım grafiği', 'scatter plot'], bubble: ['balon grafiği', 'bubble chart'],
+  gantt: ['Gantt grafiği', 'Gantt chart'], milestone: ['kilometre taşı grafiği', 'milestone chart'],
+  burnup: ['tamamlanan iş eğrisi', 'burnup chart'], burndown: ['kalan iş eğrisi', 'burndown chart'],
+  bar: ['çubuk grafik', 'bar chart'], donut: ['halka grafik', 'donut chart'], line: ['çizgi grafik', 'line chart'],
   stacked: ['yığılmış çubuk grafik', 'stacked bar chart'], kpi: ['gösterge kartları', 'KPI card set'], timeline: ['zaman çizelgesi', 'timeline'] });
 
 /**
@@ -156,7 +173,7 @@ export function renderChartTypeUnavailable({ type, substituted = null, locale = 
       ? `_A line chart could not be drawn because recording coverage for the activity series could not be verified; ${observedCounts ? 'the observed counts are shown in the results' : 'the results show no-record entries for the buckets'}._`
       : `_Hareket dizisinin kayıt kapsamı doğrulanamadığı için çizgi grafik çizilemedi; ${observedCounts ? 'gözlenen sayılar sonuçlarda gösterildi' : 'sonuçlarda kovalar için kayıt yok bilgisi gösterildi'}._`;
   }
-  const need = CHART_TYPE_NEEDS[type];
+  const need = CHART_TYPE_NEEDS[type] || CHART_TYPE_NEEDS[chartFamily(type)];
   const name = CHART_TYPE_NAMES[type];
   if (!need || !name) return renderChartUnavailable({ locale });
   const other = substituted && CHART_TYPE_NAMES[substituted] ? CHART_TYPE_NAMES[substituted][en ? 1 : 0] : null;
