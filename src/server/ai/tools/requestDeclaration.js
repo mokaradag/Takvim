@@ -365,16 +365,6 @@ export function droppedNameHint(names) {
 export const SERVER_EXPANDED_METRICS = Object.freeze(['activity.completionEvents', 'activity.creationEvents', 'activity.createdTasks', 'activity.deletedTasks',
   'activity.updatedTasks', 'activity.reopenedTasks', 'tasks.undatedDone', 'task.note']);
 
-/** Modele verilen kapalı ölçü sözlüğü: kimlikler öneklerine göre gruplanır. */
-export function metricVocabulary() {
-  const groups = new Map();
-  for (const metric of Object.keys(METRICS).filter((id) => !SERVER_EXPANDED_METRICS.includes(id))) {
-    const [head, ...rest] = metric.split('.');
-    groups.set(head, [...(groups.get(head) || []), rest.join('.')]);
-  }
-  return [...groups].map(([head, names]) => `${head}.{${names.join(',')}}`).join(' ');
-}
-
 /** Bildirilen dönem, hareket ve takvim takiplerinin güvenilir penceresidir. */
 export function requestWindow(request) {
   const { period, dateFrom, dateTo } = request?.filters || {};
@@ -485,6 +475,19 @@ function searchedNone(entries, type, query, projectId = null) {
   return entries.some(({ tool, args = {}, payload }) => tool === search && payload?.data && payload.complete !== false
     && sameSearch(args.text, query) && Object.keys(args).every((key) => ['text', 'limit', 'projectId'].includes(key))
     && (args.projectId == null || (projectId != null && canonicalActualId(args.projectId) === canonicalActualId(projectId))) && payload.data[field] === 'none');
+}
+
+// Metin süzgeci tek başına adlı varlık değildir. Yalnız aynı kapsamdaki ad araması ve doğrulanmış yoklaması aday sunabilir.
+export function clarificationEvidenceIds(request, entries, selection) {
+  const bound = bindRequestEntities(request, entries, selection);
+  const probes = nameProbes(request, entries, selection);
+  return new Set(entries.filter(({ tool, args }) => bound.some(entity => {
+    if (entity.bound || !entity.text || NAME_SEARCHES[entity.type]?.[0] !== tool) return false;
+    const project = resolutionProject(request, bound, entity);
+    if ((project && !project.bound) || !sameScope(args.projectId, project?.bound)) return false;
+    return sameSearch(args.text, entity.query) || probes.some(probe => probe.name === tool
+      && sameScope(args.projectId, probe.args.projectId) && sameSearch(args.text, probe.args.text));
+  })).map(entry => entry.id));
 }
 
 /** Varlığın adının çözüldüğü proje kimliği (requestPopulation.resolutionProject); yoksa null. */

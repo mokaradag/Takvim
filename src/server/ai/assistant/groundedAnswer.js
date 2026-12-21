@@ -1,4 +1,5 @@
 import 'server-only';
+import { isFailedCompletion } from '../aiErrors.js';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { parseSicil } from '../../identity/sicil.js';
 import { canonicalActualId } from '../../../domain/identity/actualId.js';
@@ -19,7 +20,7 @@ import { parseEvidenceResponse } from '../../../domain/ai/evidenceVerification.j
 import { invalidArguments, isTurnFatal, TOOL_ERROR_CODES, ToolError } from '../tools/toolErrors.js';
 import { TOOL_LIMITS } from '../tools/toolLimits.js';
 import { containmentText, createToolScope, rowIdentityPath } from '../tools/toolScope.js';
-import { bindRequestEntities, declarationHints, parseRequestDeclaration, requestEvidence, requestEvidenceReady, requestRepairHint, requestSelections, requestSummary, requestWindow,
+import { bindRequestEntities, clarificationEvidenceIds, declarationHints, parseRequestDeclaration, requestEvidence, requestEvidenceReady, requestRepairHint, requestSelections, requestSummary, requestWindow,
   dependentEntity, droppedNameHint, droppedNames, instantiateDependent, metricIdHints, namedScope, nameProbes, requestSchema, unmatchedEntities } from '../tools/requestDeclaration.js';
 import { parseToolArguments } from '../tools/toolArguments.js';
 import { createCallIds, planShapeHints, prepareExecutionSet, rejectionFor, typedPlanningTool, unpackTypedPlan } from '../tools/executionSet.js';
@@ -144,8 +145,8 @@ export function toolsForInitialCalls(calls, catalog, toolMessages = null) {
 }
 
 /** Sistem ve güncel isteği korur; önce eski geçmişi, sonra tam araç kümelerini atar. */
-function boundTranscript(transcript) {
-  while (transcript.length > 96) {
+function boundTranscript(transcript, reserved = 0) {
+  while (transcript.length + reserved > 96) {
     const currentUserIndex = transcript.findLastIndex((message) => message.role === 'user');
     const historyIndex = transcript.findIndex((message, index) => index < currentUserIndex && message.role !== 'system');
     if (historyIndex >= 0) { transcript.splice(historyIndex, 1); continue; }
@@ -176,16 +177,31 @@ function clarifiableEvidence(item) {
   return { id: item.id, candidates, references, confirmation: resolution === 'partial', truncated: data.candidatesTruncated === true || pool.length > candidates.length };
 }
 
+function clarificationOptions({ request, entries, selection, evidencePayloads }, explicit = false) {
+  const ids = clarificationEvidenceIds(request, entries, selection);
+  const options = evidencePayloads.filter(item => ids.has(item.id)).map(clarifiableEvidence).filter(Boolean);
+  if (explicit || options.length < 2) return options;
+  // Yalnız sayfa büyüklüğü farklıysa aynı sıralı seçimi en son geçerli kanıt temsil eder.
+  const unique = new Map();
+  for (const { id, ...choice } of options) {
+    const { tool, args } = entries.find(entry => entry.id === id);
+    const { limit, ...scope } = args;
+    unique.set(JSON.stringify([tool, scope, choice]), { id, ...choice });
+  }
+  return [...unique.values()];
+}
+
 /**
  * Açıklama SUNUCUYA AİTTİR: model yalnızca açıklama istediğini (ve gerekirse
  * hangi kanıtın) bildirir; adayların tamamı, sırası ve kalıcı kimlikleri
  * sunucunun kanıt kaydından gelir. Model aday atamaz ya da seçemez.
  */
-function analyzeClarification(response, { evidenceIds, evidencePayloads, locale }) {
+function analyzeClarification(response, input) {
+  const { evidenceIds, evidencePayloads, locale } = input;
   const invalid = { ok: false, issues: [{ code: 'CLARIFICATION_CANDIDATES_REQUIRED' }] };
   const keys = Object.keys(response).filter((key) => key !== 'kind');
   if (keys.some((key) => !['evidence', 'claims'].includes(key)) || keys.length > 1) return invalid;
-  const clarifiable = evidencePayloads.map(clarifiableEvidence).filter(Boolean);
+  const clarifiable = clarificationOptions(input, keys.length > 0);
   let target = null;
   if (typeof response.evidence === 'string') {
     target = clarifiable.find((item) => item.id === response.evidence) || null;
@@ -229,7 +245,7 @@ function analyze(text, { evidenceIds, evidencePayloads, toolsAttempted, toolsReq
   }
   if (evidenceIds.length) {
     if (response?.kind === 'clarification' && response && typeof response === 'object' && !Array.isArray(response)) {
-      return analyzeClarification(response, { evidenceIds, evidencePayloads, locale });
+      return analyzeClarification(response, { evidenceIds, evidencePayloads, locale, request, entries, selection });
     }
     return { kind: 'grounded', ...analyzeRequested(text, { evidenceIds, evidencePayloads, locale, request, entries, selection, today }) };
   }
@@ -1411,6 +1427,7 @@ function startTurn({ messages, catalog, context, limits, allowedTextFields, clar
     repairsLeft: limits.maxRepairRounds,
     emptyRetried: false,
     escalated: false,
+    planReasoningExhausted: false,
     // Model, araç ya da oturum işinin sayacı; yetki yalnızca bu değişince yeniden okunur.
     work: 0,
     revalidatedAt: null,
@@ -1936,8 +1953,8 @@ export async function presentVerdict(turn, verdict, compose) {
     return visual ? withChartNote(turn, verdict) : verdict;
   }
   // Sunucunun düzeni: model düzeni yoksa ya da kurulamadıysa açık grafik/tablo isteği yine karşılanır.
-  const serverLayout = (reason) => {
-    const validated = (visual && composition.render.charts.size) || analytical || table ? defaultComposition(composition) : null;
+  const serverLayout = (reason, preferLayout = false) => {
+    const validated = (visual && composition.render.charts.size) || analytical || table || preferLayout ? defaultComposition(composition) : null;
     if (!validated) {
       turn.trace.presentation = { ...(turn.trace.presentation || {}), mode: 'narrative', reason };
       // ICE: belirlenimci anlatımın görev sayımı cümlesi de (yalnızca kanıt grubunun kendi tam cümlesiyse) karta bağlanır.
@@ -1954,8 +1971,7 @@ export async function presentVerdict(turn, verdict, compose) {
     turn.renderedRowParts = rendered.rowParts;
     turn.renderedEvidence = rendered.citedIds;
     // Model düzeninin ret kodu (varsa) telemetride kalır: sunucu düzeni onun yerine geçti.
-    const issue = turn.trace.presentation?.issue ?? null;
-    turn.trace.presentation = { mode: 'composed', server: true, reason, ...(issue ? { issue } : {}), blocks: rendered.blocks, chart: rendered.chart, charts: rendered.charts, said: rendered.said,
+    turn.trace.presentation = { ...turn.trace.presentation, mode: 'composed', server: true, reason, blocks: rendered.blocks, chart: rendered.chart, charts: rendered.charts, said: rendered.said,
       ...(rendered.suppressed ? { suppressed: rendered.suppressed } : {}), tables: rendered.tables, notes: rendered.notes, titled: rendered.titled, ...(rendered.findings ? { findings: rendered.findings } : {}) };
     const laidOut = { ...verdict, normalized: presentationNotes(rendered, [...input.notes, ...chartTypeNote(turn, composition, rendered)]) };
     // Analitik düzen grafiksiz kurulduysa açık grafik isteği yine sessizce düşmez.
@@ -1986,6 +2002,9 @@ export async function presentVerdict(turn, verdict, compose) {
   const rejected = turn.trace.narrationRejected || null;
   if (!result.ok || !result.citedIds.every((id) => verdict.citedIds.includes(id))) {
     turn.trace.presentation = { mode: 'narrative', reason: result.ok ? 'CITATION_SCOPE' : result.reason, issue: result.issue ?? null, ms: composedMs, rejected };
+    // Düzen turu yalnızca akıl yürütmeyle bitti. Doğrulanmış sayfayı
+    // aynı istek içinde sunucu düzenler, ikinci modele ve yeni okumaya gerek yoktur.
+    if (result.reasoningOnly) return serverLayout(result.reason, true);
     if (!result.ok && narrationEscalationAllowed(turn, result.reason)) {
       turn.trace.narrationRejected = result.issue || result.reason;
       return NARRATE_DEEP;
@@ -2469,13 +2488,17 @@ function escalation(turn, reason, { error = null } = {}) {
   if (select) {
     turn.transcript = [...turn.baseline];
     instruct(turn, EVIDENCE_READY_NOTE);
-  } else restartPlanning(turn, reason);
+  } else if (!turn.planReasoningExhausted) restartPlanning(turn, reason);
+  // Derin kabul edilmeden önce Standart planın kapsamını ve kalan onarımını koru.
+  const standard = turn.session;
   return {
     outcome: 'escalate',
     reason,
     kind: select ? 'select' : 'plan',
     resume: turn,
     toolsReused: select,
+    canRepair: () => (turn.planReasoningExhausted || (select && reason === 'LENGTH')) && turn.session === standard
+      && !standard.signal?.aborted && !turn.ledger.revoked() && turn.repairsLeft > 0,
     // Devrin içeriksiz özeti ayrı günlük satırı değil, turun tek tamamlanma kaydının parçasıdır.
     noteEscalation: (summary) => { turn.trace.escalation = summary; },
     traceError: (error) => traceTurn(turn, 'error', { code: error?.code }),
@@ -2598,6 +2621,7 @@ export async function runGroundedTurn(session, {
   onText,
   escalation: escalationAvailable = false,
   resume = null,
+  resumeRepair = false,
   deferDisclosure = false,
   planning = null,
   onPlanned = null,
@@ -2624,14 +2648,42 @@ export async function runGroundedTurn(session, {
       turn.pendingNarration = null;
       return await finish(turn, settled, onText, selectedBy);
     }
-    return await continueTurn(turn, { escalationAvailable, onText, resumed: Boolean(resume) });
+    if (resume && turn.planReasoningExhausted && !resumeRepair) restartPlanning(turn, 'LENGTH');
+    return await continueTurn(turn, { escalationAvailable, onText, resumed: Boolean(resume), resumeRepair });
   } catch (error) {
     if (!resume) traceTurn(turn, 'error', { code: typeof error?.code === 'string' ? error.code : null });
     throw error;
   }
 }
 
-async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
+/** Geçici not yalnızca izleyen isteğe eklenir, bölüm veya devir dökümüne yazılmaz. */
+function retryInstruction(turn, empty, planning, canCallTools, candidates = []) {
+  const reason = empty ? 'Önceki tur boş bitti.' : 'Çıktı sınırına ulaştın.';
+  if (planning) return `${reason} Kapsamı değiştirmeden yalnızca tam rota_plan çağrısını ver. Okumaları sunucu kurabiliyorsa calls yazma.`;
+  if (candidates.length) return `${reason} Adayları yeniden arama. kind olarak "clarification", evidence olarak yalnız bir aday kümesinin kimliğini (${candidates.join(', ')}) içeren JSON ver.`;
+  if (canCallTools) return `${reason} Bildirilen isteği koru. Yalnızca eksik kanıt için izinli aracı çağır, kanıt yeterliyse kısa olgu seçimi JSON’u ver.`;
+  if (!turn.partEvidence.size) {
+    const unavailable = '{"kind":"unavailable"}';
+    return analyze(unavailable, verdictInput(turn)).ok ? `${reason} Yalnızca ${unavailable} ver.` : `${reason} Yeni araç çağırmadan geçerli yanıt biçimini koru.`;
+  }
+  const selection = `${reason} Tüm zorunlu varlık ve ölçü eşleşmelerini koruyan en kısa geçerli facts seçimini JSON olarak ver.`;
+  if (['rank', 'list'].includes(turn.request?.operation)) {
+    const rank = turn.request.operation === 'rank' ? ' Sınırdaki eşitleri dahil et.' : '';
+    return `${selection} Tam ve boş sonuçta satır seçme. Koleksiyon sayısı istenmişse sayım alanını (ör. totalCount), aksi halde complete seç.${rank} Tüm satırlar gerekiyorsa alan başına * kullan, alt küme için yalnız somut indisleri yaz.`;
+  }
+  return selection;
+}
+
+function beginRepair(turn) {
+  if (turn.repairsLeft <= 0) return false;
+  turn.repairsLeft -= 1;
+  turn.repaired = true;
+  turn.trace.repairs += 1;
+  turn.trace.pending = 'repair';
+  return true;
+}
+
+async function continueTurn(turn, { escalationAvailable, onText, resumed, resumeRepair = false }) {
   const { ledger, executor, containment, status, catalog, limits, session } = turn;
   // İlk okuma girişimi niyeti dondurur; boş kanıt defteri yürütmeyi geri almaz.
   const frozen = () => Boolean(turn.decision && turn.decision !== PLANNER_INTENTS.ROTA) || turn.readStarted;
@@ -2646,22 +2698,41 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
   const restartable = () => turn.readStarted && ledger.ids().length > 0 && !turn.answers.length && !turn.toolFailureCodes.size
     && limits.maxTotalCalls - executor.stats().attempted >= RESTART_MIN_CALLS && turn.toolRounds < roundLimit(turn)
     && executor.phaseSpentMs() < limits.maxToolPhaseMs && !evidenceReady();
+  const clarificationCandidates = () => {
+    if (!turn.request || !turn.partEvidence.size || ledger.revoked() || evidenceReady()) return [];
+    return clarificationOptions(verdictInput(turn)).map(item => item.id);
+  };
+  // Doğrulayıcının bildirdiği açık ölçü eksikliği, aynı onarımın boş yanıt tekrarında da geçerlidir.
+  let missingMetric = false;
+  const retryTools = (allowed, candidates) => {
+    if (!allowed || candidates.length || (!missingMetric && evidenceReady())) return false;
+    if (!turn.request || missingMetric) return true;
+    const reads = derivedCalls(turn, turn.request);
+    const validateCall = requestCallValidator(turn, turn.request, reads);
+    return reads.some(call => prepareExecutionSet([call], { catalog, permitted: turn.permittedTools, validateCall, limits,
+      attempted: executor.stats().attempted, callId: () => call.id, today: turn.context.today }).ok);
+  };
   const deepCanHelp = () => canEscalate() && (frozen() ? evidenceReady() || restartable() : toolsAvailable());
   let missingPreviousResult = null;
   let clarificationFallback = null;
   // Yalnızca doğrulanmış ilk açıklama, kabul edilmiş karar ya da okuma yokken kullanılabilir.
   const safeClarification = () => clarificationFallback && !session.signal?.aborted && !turn.request && !turn.decision
     && !turn.readStarted && !ledger.ids().length && !ledger.revoked();
-  const fallback = async (reason) => {
-    if (turn.textFieldsRequired) {
+  const fallback = async (reason, error = null) => {
+    if (!error && turn.textFieldsRequired) {
       emitPlanned(turn, { intent: 'text_fields' });
       return finish(turn, { ok: true, kind: 'clarification', normalized: renderTextFieldsRequired({ locale: turn.locale }), citedIds: [], issues: [] }, onText);
     }
-    if (missingPreviousResult) return plannerChoice(turn, missingPreviousResult, onText);
+    if (!error && missingPreviousResult) return plannerChoice(turn, missingPreviousResult, onText);
     if (safeClarification()) return plannerChoice(turn, clarificationFallback, onText);
-    if (deepCanHelp()) return escalation(turn, reason);
-    if (turn.partCount > 1 && !ledger.revoked()) {
-      const outcome = settlePart(turn, { ok: true, kind: 'unavailable', normalized: renderPartUnavailable({ locale: turn.locale }), citedIds: [], issues: [] }, 'server');
+    // Seçim hakkı kalmadığında yalnız tek bir doğrulanmış küme doğrudan sunulabilir.
+    const candidate = (reason === 'LENGTH' || reason === 'EMPTY_COMPLETION') && turn.partEvidence.size && !ledger.revoked() && !evidenceReady()
+      ? analyzeClarification({ kind: 'clarification' }, verdictInput(turn)) : null;
+    const clarification = candidate?.ok ? candidate : null;
+    if (!clarification && deepCanHelp()) return escalation(turn, reason, { error });
+    if (error && !clarification) throw error;
+    if (clarification || (turn.partCount > 1 && !ledger.revoked())) {
+      const outcome = settlePart(turn, clarification || { ok: true, kind: 'unavailable', normalized: renderPartUnavailable({ locale: turn.locale }), citedIds: [], issues: [] }, 'server');
       if (outcome) return finish(turn, outcome.verdict, onText, outcome.selectedBy);
       const done = await readAndSettle();
       return done || continueTurn(turn, { escalationAvailable, onText, resumed: false });
@@ -2757,6 +2828,11 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
       if (outcome) return finish(turn, outcome.verdict, onText, outcome.selectedBy);
     }
   };
+  let retryNote = null;
+  if (resumeRepair) {
+    if (!beginRepair(turn)) return failTurn(turn, onText);
+    retryNote = retryInstruction(turn, false, !frozen(), !frozen());
+  }
   let allowTools = resumed ? !frozen() : true;
   for (;;) {
     // Geçerliliğini yitiren kanıt dökümdedir: başka bir sağlayıcı turu ya da görünür yanıt olamaz.
@@ -2766,14 +2842,15 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
       if (await revalidate(turn) || ledger.revoked()) return finish(turn, unavailableVerdict(turn.locale), onText);
     }
     const canCallTools = allowTools && toolsAvailable();
+    const planning = canCallTools && !frozen() && !turn.decision && !turn.request;
     status(ASSISTANT_STREAM_PHASES.GENERATING);
     turn.modelRounds += 1;
-    boundTranscript(turn.transcript);
+    boundTranscript(turn.transcript, retryNote ? 1 : 0);
     const purpose = roundPurpose(turn, canCallTools);
     turn.trace.pending = null;
     const startedAt = Date.now();
     let result;
-    if (turn.serverPlan && !frozen() && !turn.decision && !turn.request && canCallTools) {
+    if (turn.serverPlan && planning) {
       // Seçilen adayla özgün analitik plan: model turu açılmaz (zayıf modelin niyeti yeniden kurması gerekmez).
       const replay = turn.serverPlan;
       turn.serverPlan = null;
@@ -2781,14 +2858,21 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
       turn.trace.replayed = true;
       result = { text: '', toolCalls: [{ id: 'server_replay', name: 'rota_plan', arguments: JSON.stringify(replay) }], finishReason: 'tool_calls', model: null, replayed: true };
     } else try {
+      // Salt seçimde yalnızca dökümdeki araç sonuçlarını açıklayan şemalar gerekir.
+      // Çağrı iznini toolChoice ve aşağıdaki yürütme denetimi ayrı ayrı kapatır.
+      const usedTools = canCallTools ? null : new Set(turn.transcript.flatMap((message) => (message.toolCalls || []).map((call) => call.name)));
+      const messages = retryNote ? [...turn.transcript, { role: 'system', content: retryNote }] : turn.transcript;
+      retryNote = null;
       result = await session.round({
-        messages: turn.transcript,
+        messages,
         // Plan aracı salt okunur araçlarla birlikte sunulur: plan çağrıları kendi içinde ya da yanında taşıyabilir.
         // Veri okunmadan araç kümesi kayıt defterinin tamamıdır ve sırası sabittir (önek önbelleği soruya göre
         // bozulmaz); anlamsal danışmanlık yalnızca sistem notundaki aday sırasıdır.
-        tools: turn.decision === PLANNER_INTENTS.GENERAL ? [] : !frozen() ? [typedPlanningTool(catalog), ...catalog] : turn.permittedTools ? catalog.filter((tool) => turn.permittedTools.has(tool.name)) : catalog,
+        tools: turn.decision === PLANNER_INTENTS.GENERAL ? []
+          : usedTools ? catalog.filter((tool) => usedTools.has(tool.name) && (!turn.permittedTools || turn.permittedTools.has(tool.name)))
+          : !frozen() ? [typedPlanningTool(catalog), ...catalog] : turn.permittedTools ? catalog.filter((tool) => turn.permittedTools.has(tool.name)) : catalog,
         // İstek kabul edilene dek (düzeltme turları dâhil) yanıt yalnızca plan çağrısı olabilir: zayıf model düz metne kaçamaz.
-        toolChoice: !canCallTools ? 'none' : !frozen() && !turn.decision && !turn.request ? PLAN_TOOL_CHOICE : 'auto',
+        toolChoice: !canCallTools ? 'none' : planning ? PLAN_TOOL_CHOICE : 'auto',
         onEvent: async (event) => {
           turn.progress();
           if (event.type === 'thinking') status(ASSISTANT_STREAM_PHASES.THINKING);
@@ -2798,12 +2882,14 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
     } catch (error) {
       turn.work += 1;
       traceRound(turn, { purpose, startedAt, error });
+      // Hatalı seçimden veri alınmaz. Önceki doğrulanmış bölümler yalnız son yetki denetiminden sonra teslim edilir.
+      const failed = isFailedCompletion(error);
       // Geçici sağlayıcı hatası ilk güvenli açıklamayı kaybettirmez; veri/yetki kararı taşınmaz.
-      if (safeClarification() && [AI_ERROR_CODES.AI_RATE_LIMITED, AI_ERROR_CODES.AI_PROVIDER_UNAVAILABLE].includes(error?.code)) {
+      if (!failed && safeClarification() && [AI_ERROR_CODES.AI_RATE_LIMITED, AI_ERROR_CODES.AI_PROVIDER_UNAVAILABLE].includes(error?.code)) {
         return plannerChoice(turn, clarificationFallback, onText);
       }
       if (turn.answers.length && !session.signal?.aborted
-        && ([AI_ERROR_CODES.AI_PROVIDER_UNAVAILABLE, AI_ERROR_CODES.AI_BUSY, AI_ERROR_CODES.AI_RATE_LIMITED].includes(error?.code)
+        && (failed || [AI_ERROR_CODES.AI_PROVIDER_UNAVAILABLE, AI_ERROR_CODES.AI_BUSY, AI_ERROR_CODES.AI_RATE_LIMITED].includes(error?.code)
           || error?.code === AI_ERROR_CODES.AI_TIMEOUT && error.details?.reason === 'PROVIDER_STALLED')) {
         if (await revalidate(turn) || ledger.revoked()) return finish(turn, unavailableVerdict(turn.locale), onText);
         return failTurn(turn, onText);
@@ -2813,11 +2899,12 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
       if (!turn.emptyRetried && (session.remainingMs?.() ?? 0) >= EMPTY_COMPLETION_RETRY_MIN_MS) {
         turn.emptyRetried = true;
         turn.trace.pending = 'retry';
+        const candidates = clarificationCandidates();
+        allowTools = retryTools(canCallTools, candidates);
+        retryNote = retryInstruction(turn, true, planning, allowTools, candidates);
         continue;
       }
-      if (safeClarification()) return plannerChoice(turn, clarificationFallback, onText);
-      if (deepCanHelp()) return escalation(turn, 'EMPTY_COMPLETION', { error });
-      throw error;
+      return fallback('EMPTY_COMPLETION', error);
     }
     turn.work += 1;
     if (!result.replayed) {
@@ -2826,13 +2913,19 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
       if (reported) turn.models.push(reported);
     }
     if (result.finishReason === 'length') {
-      if (turn.repairsLeft > 0) {
-        turn.repairsLeft -= 1;
-        turn.repaired = true;
-        turn.trace.repairs += 1;
-        turn.trace.pending = 'repair';
-        allowTools = !frozen();
-        instruct(turn, 'Çıktı sağlayıcı sınırında kesildi. Önceki kesik JSON geçersizdir. En fazla 8 iddiayla daha kısa ve tam bir JSON üret; gerekli ise listeyi daralt.', { repair: true });
+      // İki profil de plan üretemediyse dur. Okunmuş kanıtla yapılan seçimde
+      // ise devirden sonra bile kalan tek onarım hakkı kullanılabilir.
+      const candidates = clarificationCandidates();
+      if (result.reasoningOnly && !candidates.length && !safeClarification() && !missingPreviousResult && !turn.textFieldsRequired) {
+        if (planning && turn.planReasoningExhausted) return fallback('LENGTH');
+        if (deepCanHelp()) {
+          turn.planReasoningExhausted = planning;
+          return escalation(turn, 'LENGTH');
+        }
+      }
+      if (beginRepair(turn)) {
+        allowTools = retryTools(canCallTools, candidates);
+        retryNote = retryInstruction(turn, false, planning, allowTools, candidates);
         continue;
       }
       return fallback('LENGTH');
@@ -2994,6 +3087,7 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
           continue;
         }
       }
+      missingMetric = false;
       await executeRound(turn, prepared.calls);
       const done = await readAndSettle();
       if (done) return done;
@@ -3012,24 +3106,22 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed }) {
       const outcome = settlePart(turn, verdict, 'model');
       if (outcome) return finish(turn, outcome.verdict, onText, outcome.selectedBy);
       // Sıradaki bölüm: okumaları sunucu kurar, seçimi önce sunucu dener.
+      missingMetric = false;
       allowTools = true;
       const done = await readAndSettle();
       if (done) return done;
       continue;
     }
 
-    if (turn.repairsLeft > 0) {
+    if (beginRepair(turn)) {
       const evidenceGap = verdict.issues.some((issue) => EVIDENCE_GAP_CODES.has(issue?.code));
       // Eksik kanıt önce mevcut araç bütçesiyle tamamlanır.
-      turn.repairsLeft -= 1;
-      turn.repaired = true;
-      turn.trace.repairs += 1;
-      turn.trace.pending = 'repair';
       const hint = turn.request && verdict.kind === 'grounded' ? requestRepairHint(turn.request, ledger.requestEntries()) : '';
       instruct(turn, groundingRepairInstruction(verdict.issues, hint), { repair: true });
       // Kanıt varken düzeltme yeniden seçimdir; kanıt yoksa ya da bildirilen
       // ölçü/nüfus eldeki kanıtta yoksa model gereken aracı çağırabilir (araç turu sınırı sürer).
-      allowTools = ledger.ids().length === 0 || evidenceGap;
+      missingMetric = verdict.issues.some(issue => issue?.code === 'METRIC_MISSING');
+      allowTools = retryTools(!turn.partEvidence.size || evidenceGap, clarificationCandidates());
       continue;
     }
 

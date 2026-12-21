@@ -82,6 +82,7 @@ test("bildirilmiş sentez aynı kanıtla Derin düşünmede bir kez sonuçlanır
   assert.equal(response.status, 200);
   assert.deepEqual(stack.provider.calls.map((call) => call.model), [STANDARD, DEEP, DEEP], JSON.stringify(response.events));
   assert.equal(stack.provider.calls[1].toolChoice, 'none', 'kanıt varken Derin düşünme yalnızca yanıtı yazar');
+  assert.deepEqual(stack.provider.calls[1].tools.map((tool) => tool.name), ['rota_task_search'], 'seçim turunda yalnızca okunan aracın şeması kalır');
   // Devir temiz dökümle yapılır ama bu turun yetkili kanıtını (araç çağrısı ve sonucu) taşır.
   const handedOver = toolResultsOf(stack.provider.calls[1]);
   assert.deepEqual(handedOver.map((result) => [result.ok, result.evidenceId]), [[true, 'R1']]);
@@ -526,4 +527,266 @@ test("Derin devir dahil her sağlayıcı oturumu ilk turdan önce üretim ilerle
   }]), { ...options, resume: standard.resume });
   assert.equal(seen[1], before + 1, 'Derin devri kendi kurulumundan sonra yeni ilerlemeyle başlar; Standart turun ilerlemesini tüketmez');
   assert.equal(deep.outcome, 'grounded');
+});
+
+const emptySelection = { type: 'answer', text: '', chunks: [], reasoning: 1 };
+const lengthSelection = { ...emptySelection, finishReason: 'length' };
+
+for (const [label, interrupted] of [['boş', emptySelection], ['kesik', { type: 'answer', text: '{', finishReason: 'length' }]]) {
+  test(`${label} planın geçici notu aynı oturumdaki model seçimine taşınmaz`, async (t) => {
+    const stack = stackFor(t);
+    stack.provider.enqueue(interrupted, synthesizeNamed, statusAnswer());
+    const response = await sendTurn({ turnId: randomUUID(), message: NAMED_QUESTION, mode: 'deep' });
+    assert.match(doneOf(response).assistantMessage.content, NAMED_ANSWER);
+    const [, repair, selection] = stack.provider.calls;
+    assert.match(systemText(repair.messages), /rota_plan çağrısını ver/);
+    assert.doesNotMatch(systemText(selection.messages), /rota_plan çağrısını ver/);
+    assert.equal(selection.tools.some(tool => tool.name === 'rota_plan'), false);
+    assert.equal(toolResultsOf(selection)[0].evidenceId, 'R1');
+  });
+}
+
+for (const mode of ['standard', 'deep']) {
+  test(`${mode} kipinde salt akıl yürütmeyle kesilen sentez aynı kanıtla bir kez onarılır`, async (t) => {
+    const stack = stackFor(t);
+    const logs = captureConsole(t);
+    stack.provider.enqueue(synthesizeNamed, lengthSelection, statusAnswer());
+    const response = await sendTurn({ turnId: randomUUID(), message: NAMED_QUESTION, mode });
+    assert.match(doneOf(response).assistantMessage.content, NAMED_ANSWER);
+    assert.equal(stack.provider.calls[2].toolChoice, 'none');
+    const [{ context }] = logLines(logs, 'ai.grounded.turn');
+    assert.deepEqual([context.modelRounds, context.toolCalls, context.repairs, context.escalated], [3, 1, 1, mode === 'standard']);
+  });
+}
+
+for (const exhausted of [false, true]) {
+  test(`eksik ölçü onarımında ${exhausted ? 'kesilme yeni hak açmaz' : 'boş yanıt izinli okumayı yasaklamaz'}`, async (t) => {
+    const stack = stackFor(t);
+    stack.provider.enqueue(synthesizeNamed, { type: 'answer', text: JSON.stringify({ kind: 'rota', facts: ['R1:data.tasks.0.status'] }) },
+      exhausted ? lengthSelection : emptySelection, ...exhausted ? [] : [statusAnswer()]);
+    const response = await sendTurn({ turnId: randomUUID(), message: NAMED_QUESTION, mode: 'deep' });
+    const [, , repair, retry] = stack.provider.calls;
+    assert.match(systemText(repair.messages), /METRIC_MISSING/);
+    assert.equal(repair.toolChoice, 'auto');
+    if (exhausted) {
+      assert.equal(retry, undefined);
+      assert.notEqual(doneOf(response).assistantMessage.finishReason, 'stop');
+    } else {
+      assert.equal(retry.toolChoice, 'auto');
+      assert.deepEqual(retry.tools, repair.tools);
+      assert.doesNotMatch(systemText(retry.messages), /Okunan veriyi yeniden isteme|rota_plan çağrısını ver/);
+      assert.match(doneOf(response).assistantMessage.content, NAMED_ANSWER);
+    }
+  });
+}
+
+test('boş ilk plandan sonra ikinci bölümün model seçimi yalnızca güncel isteği görür', async (t) => {
+  const stack = stackFor(t);
+  const logs = captureConsole(t);
+  const plan = { intent: 'rota', language: 'tr', request: countFull,
+    additionalRequests: [{ ...statusNamed, population: { tool: 'rota_task_search' } }] };
+  stack.provider.enqueue(emptySelection, { type: 'tool-calls', calls: [{ name: 'rota_plan', arguments: plan }] },
+    { type: 'answer', text: JSON.stringify({ kind: 'rota', facts: ['R2:data.tasks.0.status', 'R2:data.tasks.0.project.name'] }) });
+  const response = await sendTurn({ turnId: randomUUID(), message: QUESTION + ' ' + NAMED_QUESTION, mode: 'deep' });
+  const selection = stack.provider.calls.at(-1);
+  assert.match(systemText(selection.messages), /2\/2\. bölümü/);
+  assert.doesNotMatch(systemText(selection.messages), /rota_plan çağrısını ver/);
+  assert.match(doneOf(response).assistantMessage.content, NAMED_ANSWER);
+  const [{ context }] = logLines(logs, 'ai.grounded.turn');
+  assert.deepEqual([context.parts, context.modelRounds, context.toolCalls], [2, 3, 2]);
+});
+
+for (const [label, interruption] of [['kesik', lengthSelection], ['boş', emptySelection]]) {
+  test(`okuma bütçesi erişim hatalarıyla bittiğinde ${label} seçimin tekrarı unavailable ister`, async (t) => {
+    const stack = stackFor(t);
+    stack.db.aiToolFailure = { 'task-facts': Object.assign(new Error('bağlantı yok'), { code: 'ESOCKET' }) };
+    stack.provider.enqueue(countPlan, interruption, { type: 'answer', text: '{"kind":"unavailable"}' });
+    const response = await sendTurn({ turnId: randomUUID(), message: QUESTION });
+    const retry = stack.provider.calls.at(-1);
+    assert.equal(doneOf(response).assistantMessage.finishReason, 'unavailable');
+    assert.equal(stack.provider.calls.length, 3);
+    assert.equal(retry.toolChoice, 'none');
+    assert.match(retry.messages.at(-1).content, /"kind":"unavailable"/);
+  });
+}
+
+for (const scenario of ['süre aşımı', 'dolu kuyruk', 'iptal']) {
+  test(`Derin kabulünde ${scenario} durumunda ortak süre, kira ve tek onarım sınırı korunur`, async (t) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'bilgin-kapasite-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const file = path.join(directory, 'modeller.json');
+    await writeFile(file, JSON.stringify({ ...DEFAULT_AI_MODEL_REGISTRY,
+      models: DEFAULT_AI_MODEL_REGISTRY.models.map(model => model.id === DEEP ? { ...model, maxConcurrency: 1 } : model) }));
+    const stack = stackFor(t, { env: { MERGEN_ROTA_AI_MODEL_REGISTRY_PATH: file,
+      MERGEN_ROTA_AI_QUEUE_TIMEOUT_MS: scenario === 'süre aşımı' ? '100' : '20000',
+      MERGEN_ROTA_AI_MAX_QUEUED_PER_USER: scenario === 'dolu kuyruk' ? '0' : '1' } });
+    const logs = captureConsole(t);
+    const { getAiGateway } = await import('../src/server/ai/aiRuntime.js');
+    const gateway = getAiGateway();
+    const slot = Promise.withResolvers();
+    const admitted = Promise.withResolvers();
+    const occupied = gateway.runToolSession({ profile: 'chat.tools.reasoning', run: () => {
+      admitted.resolve();
+      return slot.promise;
+    } });
+    t.after(async () => { slot.resolve(); await occupied; });
+    await Promise.race([admitted.promise, occupied]);
+    const sessions = t.mock.method(gateway, 'runToolSession');
+    const cancelled = scenario === 'iptal';
+    stack.provider.enqueue(lengthSelection, ...cancelled ? [] : [countPlan]);
+    const controller = new AbortController();
+    const pending = sendTurn({ turnId: randomUUID(), message: QUESTION }, { signal: controller.signal });
+    if (cancelled) {
+      await until(() => aiRuntimeLoad()?.queued === 1, 100000);
+      controller.abort();
+      await pending.catch(() => null);
+      await until(() => aiRuntimeLoad()?.queued === 0 && activeAssistantGenerationCountForTests() === 0);
+      assert.deepEqual(stack.db.aiConversationMessages.map(row => row.Role), ['user']);
+      assert.equal(stack.provider.calls.length, 1);
+      assert.equal(sessions.mock.callCount(), 2);
+    } else {
+      const answer = doneOf(await pending)?.assistantMessage;
+      assert.equal(answer?.finishReason, 'stop');
+      const attempts = sessions.mock.calls.map(call => call.arguments[0]);
+      assert.deepEqual(attempts.map(item => item.profile), ['chat.tools', 'chat.tools.reasoning', 'chat.tools']);
+      assert.ok(attempts[0].lifecycle.deadline);
+      assert.ok(attempts.every(item => item.lifecycle === attempts[0].lifecycle));
+      assert.deepEqual(stack.provider.calls.map(call => call.model), [STANDARD, STANDARD]);
+      const [{ context }] = logLines(logs, 'ai.grounded.turn');
+      assert.deepEqual([context.modelRounds, context.repairs, context.toolCalls], [2, 1, 1]);
+      assert.equal(context.rounds[1].purpose, 'repair');
+      assert.equal(context.escalation.outcome, scenario === 'süre aşımı' ? 'timeout' : 'error');
+      assert.equal(context.outcome, 'grounded');
+      assert.deepEqual(context.escalation.models, [STANDARD]);
+      assert.equal(aiTelemetrySnapshot().grounding.escalations.total, 1);
+    }
+    slot.resolve();
+    await occupied;
+    assert.equal(aiRuntimeLoad().active, 0);
+  });
+}
+
+test('Derin model başladıktan sonra kapasite hatası Standart plana geri dönmez', async (t) => {
+  const stack = stackFor(t);
+  const logs = captureConsole(t);
+  stack.provider.enqueue(lengthSelection, { type: 'script', respond: () => { throw new AiError('AI_BUSY'); } });
+  const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: QUESTION }))?.assistantMessage;
+  assert.equal(answer?.finishReason, 'grounding_failed');
+  assert.deepEqual(stack.provider.calls.map(call => call.model), [STANDARD, DEEP]);
+  const [{ context }] = logLines(logs, 'ai.grounded.turn');
+  assert.deepEqual([context.repairs, context.toolCalls], [0, 0]);
+  assert.equal(aiRuntimeLoad().active, 0);
+});
+
+for (const code of ['AI_BUSY', 'AI_QUEUE_TIMEOUT', 'AI_TIMEOUT', 'AI_UNAUTHORIZED']) {
+  test(`Derin kabul edilmediğinde Standart onarımın ${code} sonucu tek devirle kaydedilir`, async t => {
+    const stack = stackFor(t);
+    const logs = captureConsole(t);
+    const { getAiGateway } = await import('../src/server/ai/aiRuntime.js');
+    const gateway = getAiGateway();
+    const run = gateway.runToolSession.bind(gateway);
+    const sessions = t.mock.method(gateway, 'runToolSession', async options => {
+      if (options.profile === 'chat.tools.reasoning') throw new AiError('AI_QUEUE_TIMEOUT');
+      if (sessions.mock.callCount() > 1) throw new AiError(code);
+      return run(options);
+    });
+    stack.provider.enqueue(lengthSelection);
+    const response = await sendTurn({ turnId: randomUUID(), message: QUESTION });
+    const capacity = ['AI_BUSY', 'AI_QUEUE_TIMEOUT'].includes(code);
+    if (capacity) assert.equal(doneOf(response)?.assistantMessage.finishReason, 'grounding_failed');
+    else {
+      assert.equal(eventsOf(response, 'error')[0]?.data.code, code);
+      assert.equal(doneOf(response), undefined);
+      assert.deepEqual(stack.db.aiConversationMessages.map(row => row.Role), ['user']);
+    }
+    const traces = logLines(logs, 'ai.grounded.turn');
+    assert.equal(traces.length, 1);
+    assert.equal(traces[0].context.outcome, capacity ? 'failed' : 'error');
+    assert.equal(traces[0].context.escalation.outcome, 'timeout');
+    assert.deepEqual(traces[0].context.escalation.models, [STANDARD]);
+    assert.equal(aiTelemetrySnapshot().grounding.escalations.total, 1);
+    assert.equal(sessions.mock.callCount(), 3);
+    assert.equal(stack.provider.calls.length, 1);
+  });
+}
+
+for (const finishReason of ['content_filter', 'error']) {
+  test(`Sağlayıcı ${finishReason} ile durduğunda okuma, tekrar ve kayıt yapılmaz`, async t => {
+    const stack = stackFor(t);
+    stack.provider.enqueue({ ...searchFull, finishReason });
+    const response = await sendTurn({ turnId: randomUUID(), message: QUESTION });
+    assert.equal(doneOf(response), undefined);
+    assert.equal(stack.provider.calls.length, 1);
+    assert.equal(toolQueries(stack), 0);
+    assert.deepEqual(stack.db.aiConversationMessages.map(row => row.Role), ['user']);
+    assert.equal(aiTelemetrySnapshot().grounding.escalations.total, 0);
+  });
+}
+for (const started of [true, false]) {
+  test(`Boş yanıt özetinde ${started ? 'kesik plan' : 'yalnız düşünme sayacı'} tur kararıyla uyumludur`, async t => {
+    const stack = stackFor(t, { env: { MERGEN_ROTA_LOG_FORMAT: 'both' } });
+    const logs = captureConsole(t);
+    stack.provider.enqueue(started ? { ...searchFull, preface: [], reasoning: 1, finishReason: 'length' }
+      : { ...lengthSelection, reasoning: 0, usage: { reasoningTokens: 10 } }, searchFull);
+    await sendTurn({ turnId: randomUUID(), message: QUESTION, mode: 'deep' });
+    const [entry] = logLines(logs, 'ai.provider.empty_completion');
+    assert.equal(entry.context.toolCalls, started);
+    assert.equal(logs.find(line => line.includes('AI WARN empty completion')).includes('reasoning only'), !started);
+  });
+}
+
+test('Derin kuyruğu ikinci seçimi reddederse Standart aynı iki kanıtla araçsız onarır', async t => {
+  const stack = stackFor(t);
+  const logs = captureConsole(t);
+  const { getAiGateway } = await import('../src/server/ai/aiRuntime.js');
+  const gateway = getAiGateway();
+  const run = gateway.runToolSession.bind(gateway);
+  const sessions = t.mock.method(gateway, 'runToolSession', async options => {
+    if (options.profile === 'chat.tools.reasoning') throw new AiError('AI_QUEUE_TIMEOUT');
+    return run(options);
+  });
+  const text = 'Okuma görevi';
+  const request = { operation: 'value', metrics: ['task.status'], population: { tool: 'rota_task_detail' }, entities: [{ type: 'task', text }] };
+  const plan = { intent: 'rota', language: 'tr', request, additionalRequests: [{ ...statusNamed, population: { tool: 'rota_task_search' } }] };
+  stack.provider.enqueue({ type: 'tool-calls', calls: [{ name: 'rota_plan', arguments: plan }] },
+    { type: 'answer', text: '{"kind":"clarification","evidence":"R1"}' }, lengthSelection,
+    { type: 'answer', text: '{"kind":"rota","facts":["R2:data.tasks.0.status","R2:data.tasks.0.project.name"]}' });
+  const response = await sendTurn({ turnId: randomUUID(), message: 'Okuma görevinin durumu nedir? ' + NAMED_QUESTION });
+  const answer = doneOf(response).assistantMessage;
+  assert.match(answer.content, NAMED_ANSWER);
+  assert.deepEqual(answer.evidence.map(item => item.id), ['R1', 'R2']);
+  assert.equal(stack.provider.calls.at(-1).toolChoice, 'none');
+  assert.equal(sessions.mock.callCount(), 3);
+  const [{ context }] = logLines(logs, 'ai.grounded.turn');
+  assert.deepEqual([context.repairs, context.toolCalls, context.modelRounds], [1, 2, 4]);
+});
+
+for (const filtered of [true, false]) {
+  test(`Derin seçimde ${filtered ? 'süzülen geçerli olgular' : 'sağlayıcı hata olayı'} başarı olarak saklanmaz`, async t => {
+    const stack = stackFor(t);
+    stack.provider.enqueue(synthesizeNamed, { type: 'script', respond(call) {
+      if (!filtered) throw new AiError('AI_PROVIDER_UNAVAILABLE', { details: { reason: 'STREAM_ERROR_EVENT' } });
+      return { ...statusAnswer().respond(call), finishReason: 'content_filter' };
+    } });
+    const response = await sendTurn({ turnId: randomUUID(), message: NAMED_QUESTION });
+    assert.equal(doneOf(response), undefined);
+    assert.deepEqual(stack.provider.calls.map(call => call.model), [STANDARD, DEEP]);
+    assert.deepEqual(stack.db.aiConversationMessages.map(row => row.Role), ['user']);
+    assert.equal(stack.db.aiMessageEvidence.length, 0);
+  });
+}
+
+test('dizi biçimli plan veri okumadan reddedilir ve yalnız düzeltilen plan yürür', async t => {
+  const stack = stackFor(t);
+  const logs = captureConsole(t);
+  stack.provider.enqueue({ type: 'tool-calls', calls: [{ name: 'rota_plan', arguments: '[]' }] },
+    { type: 'script', respond() {
+      assert.equal(toolQueries(stack), 0);
+      return countPlan;
+    } });
+  const response = await sendTurn({ turnId: randomUUID(), message: QUESTION });
+  assert.match(doneOf(response).assistantMessage.content, /\*\*8\*\*/);
+  assert.deepEqual(stack.provider.calls.map(call => call.model), [STANDARD, STANDARD]);
+  const [{ context }] = logLines(logs, 'ai.grounded.turn');
+  assert.equal(context.toolCalls, 1);
 });

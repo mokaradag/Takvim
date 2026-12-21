@@ -308,3 +308,16 @@ test('sahte ağ geçidi varsayılan olarak anahtarsız isteği reddeder; her ana
   // Kapanmayan bağlantı beklemesi sınırlıdır: gerileme testi askıda bırakmaz.
   await assert.rejects(guarded.waitForClosedRequests(1, { limitMs: 50 }), /kapanmadı: kapanan 0, beklenen 1/);
 });
+
+test('örnekleme sınırları korunur ve yalnız tanımlı alanlar sağlayıcıya iletilir', async t => {
+  const server = await fakeServer(t);
+  const provider = createOpenAiCompatibleProvider();
+  for (const sampling of [[], 0, { temperature: -1 }, { temperature: 2.1 }, { topP: 0 }, { topP: 1.1 }, { topP: '1' }, { temperature: NaN }]) {
+    await assert.rejects(chat(provider, server, { sampling }), error => error.details?.reason === 'SAMPLING_INVALID');
+  }
+  assert.equal(server.state.requests.length, 0);
+  for (const temperature of [0, 2]) {
+    await chat(provider, server, { strictDocument: true, sampling: { temperature, topP: 1, extra: true } });
+    assert.deepEqual(server.state.requests.at(-1).body, { model: 'hizli-model', messages: MESSAGES, stream: false, max_tokens: 64, temperature, top_p: 1 });
+  }
+});

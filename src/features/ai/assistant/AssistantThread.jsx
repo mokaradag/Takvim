@@ -223,10 +223,15 @@ export function AssistantTurn({ turn, phase = null, topic = null, canRetry = fal
   );
 }
 
-function scrollToEnd(node, smooth = false) {
+function atBottom(node) {
+  return node.scrollHeight - node.clientHeight - node.scrollTop < 1;
+}
+
+function scrollToEnd(node, lastTopRef, smooth = false) {
   if (!node) return;
   if (typeof node.scrollTo === 'function') node.scrollTo({ top: node.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
   else node.scrollTop = node.scrollHeight;
+  lastTopRef.current = node.scrollTop;
 }
 
 /**
@@ -249,19 +254,21 @@ export function AssistantThread({ conversationKey, turns, phase = null, topic = 
   useEffect(() => {
     followingRef.current = followState({ following: followingRef.current, reason: 'open' });
     setFollowing(followingRef.current);
-    scrollToEnd(scrollRef.current);
+    scrollToEnd(scrollRef.current, lastTopRef);
   }, [conversationKey, turns.length]);
 
   useEffect(() => {
-    if (followingRef.current) scrollToEnd(scrollRef.current);
+    const node = scrollRef.current;
+    // Tarayıcı yukarı hareketi uygulamış ancak kaydırma olayını henüz iletmemiş olabilir.
+    if (followingRef.current && node && (node.scrollTop >= lastTopRef.current || atBottom(node))) scrollToEnd(node, lastTopRef);
   }, [growth]);
 
   const onScroll = (event) => {
     const node = event.currentTarget;
     const scrolledUp = node.scrollTop < lastTopRef.current;
     lastTopRef.current = node.scrollTop;
-    const near = followState({ following: followingRef.current, reason: 'scroll', metrics: node });
-    const next = near || (!scrolledUp && followingRef.current);
+    // Okur yalnız alt kenara ulaştığında izlemeye döner. İçerik kısalınca da tarayıcı burada durur.
+    const next = atBottom(node) || (!scrolledUp && followingRef.current);
     if (next !== followingRef.current) setFollow(next);
   };
 
@@ -289,7 +296,7 @@ export function AssistantThread({ conversationKey, turns, phase = null, topic = 
           className="rota-assistant-jump"
           onClick={() => {
             setFollow(followState({ following: false, reason: 'jump' }));
-            scrollToEnd(scrollRef.current, !reducedMotion);
+            scrollToEnd(scrollRef.current, lastTopRef, !reducedMotion);
           }}
         >
           <Icons.ArrowDown size={13} aria-hidden="true" /> En yeni

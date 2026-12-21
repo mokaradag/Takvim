@@ -20,7 +20,7 @@ import { logEvent } from '../../observability/structuredLogger.js';
 import { readAiConfig, requireAiAvailable } from '../aiConfig.js';
 import { assertAiDirectoryMember, loadAiCredentialStatus } from '../aiCredentialService.js';
 import { abortableDelay, AI_DIRECTORY_PREFLIGHT_TIMEOUT_MS, createAiDeadline, raceWithAbort } from '../aiDeadline.js';
-import { AiError, isAiError } from '../aiErrors.js';
+import { AiError, isAiError, isFailedCompletion } from '../aiErrors.js';
 import { getAiGateway } from '../aiRuntime.js';
 import { recordGroundedEscalation } from '../aiTelemetry.js';
 import { createAiSqlGate } from '../aiSqlGate.js';
@@ -194,13 +194,14 @@ function verifyDirectoryMember(sicil, signal) {
  * Konuşma SQL işi: havuz kapıya girmeden (yer tutmadan) alınır, iş kapıdan ve
  * süre sınırıyla geçer; yer, sürücüdeki sorgu GERÇEKTEN bitene kadar tutulur.
  */
-function withConversationSql(sicil, signal, work, { trackLifecycle = null } = {}) {
+function withConversationSql(sicil, signal, work, { trackLifecycle = null, evidenceProbe = false } = {}) {
   return withinDeadline(AI_CONVERSATION_SQL_TIMEOUT_MS, signal, (scoped) => {
     const lifecycle = (async () => {
       const pool = await getSqlPool();
       try {
         const result = await conversationGate.run(sicil, scoped, (track) => work({ pool, track, signal: scoped }));
-        noteConversationSchema(true);
+        // Kanıt yoklaması tek başına konuşma şemasının çalıştığını doğrulamaz.
+        if (!evidenceProbe) noteConversationSchema(true);
         return result;
       } catch (error) {
         if (isMissingConversationSchema(error)) {
@@ -265,7 +266,7 @@ async function evidenceSchemaReady(sicil, signal, { force = false } = {}) {
   if (!force && state.ready === false && age < EVIDENCE_SCHEMA_MISSING_TTL_MS) return false;
   const probe = await withConversationSql(sicil, signal, (scope) => loadConversationEvidence(directExecutor(scope), sicil, {
     conversationId: PROBE_CONVERSATION_ID, maxEvidence: 0
-  }));
+  }), { evidenceProbe: true });
   if (!probe.knownSicil) throw unknownSicil();
   noteEvidenceSchema(probe.ready);
   return probe.ready;
@@ -342,7 +343,10 @@ export async function loadAssistantReadiness({ signal = null } = {}) {
     label: assistantModeLabel(mode),
     available: routeAvailable(registry, mode)
   }));
+  // Geçmiş listesi de aynı kapıdadır. İsteğe bağlı yoklama zorunlu denetimin
+  // sıra yerini veya süresini tüketmez. İkisi de isteğin iptal sinyaline bağlıdır.
   await checkAssistantConversationSchema({ signal });
+  const rotaData = config.toolsEnabled ? await rotaDataReadiness({ config, registry, signal }) : null;
   const available = modes.some((mode) => mode.available);
   return {
     available,
@@ -350,7 +354,7 @@ export async function loadAssistantReadiness({ signal = null } = {}) {
     credentialSource: status.effectiveSource,
     modes,
     limits: READINESS_LIMITS,
-    ...(config.toolsEnabled ? { rotaData: await rotaDataReadiness({ config, registry, signal }) } : {})
+    ...(config.toolsEnabled ? { rotaData } : {})
   };
 }
 
@@ -387,7 +391,6 @@ export async function checkAssistantConversationSchema({ signal = null } = {}) {
     conversationId: '00000000-0000-0000-0000-000000000000', maxMessages: 0
   }));
   if (!schema.knownSicil) throw unknownSicil();
-  noteConversationSchema(true);
 }
 
 /* ── Konuşma listesi, okuma ve silme ─────────────────────────── */
@@ -1004,15 +1007,31 @@ async function escalateGroundedTurn(turn, request, { signal, onText, runIn }) {
     result = await runIn(turn.escalationProfile, { resume: request.resume }, request.queueTimeoutMs ? { queueTimeoutMs: request.queueTimeoutMs } : {});
   } catch (error) {
     // Yalnızca yapay zekâ hizmetinin hatası Standart sonucuna döner; iptal, kimlik ve veri hataları turu bitirir.
-    if (signal?.aborted || !isAiError(error) || error.code === AI_ERROR_CODES.AI_CANCELLED) {
+    if (signal?.aborted || !isAiError(error) || isFailedCompletion(error) || [AI_ERROR_CODES.AI_CANCELLED, AI_ERROR_CODES.AI_UNAUTHORIZED,
+      AI_ERROR_CODES.AI_KEY_INVALID, AI_ERROR_CODES.AI_KEY_MISSING].includes(error.code)) {
       telemetry('error');
       request.traceError?.(error);
       throw error;
     }
     const timedOut = error.code === AI_ERROR_CODES.AI_TIMEOUT;
-    telemetry(timedOut || error.code === AI_ERROR_CODES.AI_QUEUE_TIMEOUT ? 'timeout' : 'error');
+    const admissionOutcome = timedOut || error.code === AI_ERROR_CODES.AI_QUEUE_TIMEOUT ? 'timeout' : 'error';
+    const capacityError = code => code === AI_ERROR_CODES.AI_QUEUE_TIMEOUT || code === AI_ERROR_CODES.AI_BUSY;
     // Süre aşımı doğrulama hatası değildir: sağlayıcının yoğunluğu güvenli iletiyle gizlenmez. Anlatım devrinde
     // doğrulanmış yanıt hazırdır; teslim kendi yetki denetimiyle yine denenir.
+    if (capacityError(error.code) && request.canRepair?.()) {
+      try {
+        result = await runIn(turn.profile, { resume: request.resume, resumeRepair: true });
+      } catch (repairError) {
+        if (signal?.aborted || !isAiError(repairError) || !capacityError(repairError.code)) {
+          telemetry(admissionOutcome, request.resume.models);
+          request.traceError?.(repairError);
+          throw repairError;
+        }
+      }
+    }
+    // Devir sayacı Derin kabulünü, turun kendi sonucu ise varsa Standart onarımın teslimini gösterir.
+    telemetry(admissionOutcome, result?.models ?? request.resume.models);
+    if (result) return result;
     if (timedOut && request.kind !== 'narrate') { request.traceError?.(error); throw error; }
     try {
       // Doğrulanmış yanıtın teslimi, süresi dolmuş model oturumuna değil isteğin kendi iptal sinyaline bağlıdır.

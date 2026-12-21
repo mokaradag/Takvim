@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { captureConsole, createAiStack, readSse, sendTurn } from './helpers/aiStack.mjs';
-import { AYSE, LEAD, NOW, rotaToolSeed } from './helpers/aiToolFixtures.mjs';
+import { AYSE, LEAD, NOW, PROJECTS, rotaToolSeed } from './helpers/aiToolFixtures.mjs';
 import { composer, compositionView, coveringBlocks, isCompositionCall } from './helpers/compositionScenario.mjs';
 import { declared } from './helpers/evidenceScenario.mjs';
 
@@ -145,10 +145,15 @@ test('düzenin her başarısızlığı aynı doğrulanmış anlatıma döner; ya
     assert.deepEqual([line.context.escalation.kind, line.context.escalation.reason, line.context.escalation.outcome], ['narrate', 'NARRATION_FAILED', 'grounded']);
     assert.deepEqual(aiTelemetrySnapshot().grounding.escalations.byReason, { NARRATION_FAILED: 1 });
   });
-  await t.test('sağlayıcı hatası devredilmez', async (inner) => {
+  const { AiError } = await import('../src/server/ai/aiErrors.js');
+  for (const [name, behavior] of [
+    ['sağlayıcı hatası', { type: 'status', status: 503 }],
+    ['süzülen düzen', { type: 'answer', text: 'gösterilmemeli', finishReason: 'content_filter' }],
+    ['akış hata olayı', { type: 'script', respond() { throw new AiError('AI_PROVIDER_UNAVAILABLE', { details: { reason: 'STREAM_ERROR_EVENT' } }); } }]
+  ]) await t.test(`${name} devredilmez, doğrulanmış anlatım korunur`, async (inner) => {
     const stack = stackFor(inner);
     const logs = captureConsole(inner);
-    stack.provider.enqueue(plan(), { type: 'status', status: 503 });
+    stack.provider.enqueue(plan(), behavior);
     const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: QUESTION })).assistantMessage;
     assert.equal(answer.content, baseline);
     assert.equal(stack.provider.calls.length, 2, 'ikinci düzen turu, düzeltme ya da devir yok');
@@ -573,7 +578,9 @@ test('çok bölümlü son teslim: kısmi yanıt kümesi korunur; LENGTH_UNAVAILA
   const { AiError } = await import('../src/server/ai/aiErrors.js');
   const { TASKS } = await import('./helpers/aiToolFixtures.mjs');
   const { ASSISTANT_LIMITS } = await import('../src/domain/ai/assistantContract.js');
-  for (const exhausted of [false, true]) await t.test(`davranış durumu: ${exhausted ? 'son metin sınırı' : 'gerçek kısmi yanıt'}`, async (inner) => {
+  for (const reason of ['uzunluk', 'sınır', 'STREAM_ERROR_EVENT', 'COMPLETION_FAILED']) await t.test(`kısmi teslim durumu ${reason}`, async (inner) => {
+    const exhausted = reason === 'sınır';
+    const failed = reason === 'STREAM_ERROR_EVENT' || reason === 'COMPLETION_FAILED';
     stackFor(inner, { composition: false });
     const logs = captureConsole(inner);
     const signal = new AbortController().signal;
@@ -592,13 +599,14 @@ test('çok bölümlü son teslim: kısmi yanıt kümesi korunur; LENGTH_UNAVAILA
       const part = first.resume.answers[0];
       assert.ok(part, 'önceki bölüm doğrulanıp biriktirildi');
       assert.equal(part.verdict.kind, 'grounded');
+      if (failed) throw new AiError(reason === 'STREAM_ERROR_EVENT' ? 'AI_PROVIDER_UNAVAILABLE' : 'AI_PROVIDER_RESPONSE_INVALID', { details: { reason } });
       // Ayrı ayrı doğrulanmış bölümlerin birleşimi son teslim sınırını aşabilir.
       if (exhausted) part.verdict.normalized = 'Görünmemesi gereken bölüm. '.repeat(Math.ceil(ASSISTANT_LIMITS.maxAnswerChars / 25));
       return { text: '{', finishReason: 'length', toolCalls: [] };
     } };
     const delivered = [];
     const result = await runGroundedTurn(session, { ...options, resume: first.resume, onText: async (text) => delivered.push(text) });
-    assert.equal(rounds, 3);
+    assert.equal(rounds, failed ? 2 : 3);
     assert.equal(result.outcome, 'unavailable');
     assert.deepEqual(delivered, [result.text], 'yalnızca nihai yanıt teslim edilir');
     const trace = turnLines(logs)[0].context;
@@ -771,4 +779,62 @@ test('düzyazı düzeni: yumuşak işlemin bütün öğelerini düşürdüğü p
   const presentation = turnLines(logs)[0].context.presentation;
   assert.equal(presentation.mode, 'composed', JSON.stringify(presentation));
   assert.equal(answer.content.split('Şu anda **3** gecikmiş göreviniz var').length - 1, 1, 'yinelenen önerme ikinci kez çizilmez');
+});
+
+for (const [finishReason, reason] of [['length', 'LENGTH'], ['stop', 'EMPTY']]) {
+  test(`yalnız akıl yürütmeyle biten anlatımda doğrulanmış tablo tek denemede teslim edilir (${finishReason})`, async (t) => {
+    const stack = stackFor(t);
+    const logs = captureConsole(t);
+    stack.provider.enqueue(plan(), { type: 'answer', native: true, reasoning: 1, chunks: [], finishReason });
+    const response = await sendTurn({ turnId: randomUUID(), message: QUESTION });
+    const answer = doneOf(response).assistantMessage;
+    assert.equal(answer.finishReason, 'stop');
+    assert.doesNotMatch(answer.content, /^#### /m);
+    assert.deepEqual(answer.evidence.map((entry) => entry.id), ['R1']);
+    assert.match(answer.content, /\*\*3\*\* gecikmiş/);
+    assert.match(answer.content, /\|.*Termin.*\|/);
+    assert.equal(stack.db.aiMessageEvidence.length, 1);
+    assert.equal(stack.provider.calls.length, 2);
+    const [{ context }] = turnLines(logs);
+    assert.equal(context.escalated, false);
+    assert.deepEqual([context.toolCalls, context.repairs, context.presentation.reason], [1, 0, reason]);
+    assert.equal(aiTelemetrySnapshot().emptyCompletions, 1);
+  });
+}
+
+test('anlatım sınırında yetkisi kaldırılan kaydın metni ve kanıtı teslim edilmez', async (t) => {
+  const stack = stackFor(t);
+  stack.provider.enqueue(plan(), { type: 'script', respond: () => {
+    stack.db.projectAccess = [];
+    stack.db.taskAssignees = [];
+    return { type: 'answer', native: true, reasoning: 1, chunks: [], finishReason: 'length' };
+  } });
+  const result = await sendTurn({ turnId: randomUUID(), message: QUESTION });
+  const answer = doneOf(result).assistantMessage;
+  assert.notEqual(answer.finishReason, 'stop');
+  assert.deepEqual(answer.evidence, []);
+  assert.equal(stack.provider.calls.length, 2);
+  assert.equal(stack.db.aiMessageEvidence.length, 0);
+});
+
+test('iki proje aynı bölümde tek projeye ait başlık almaz ve anlatım devrinin tanısı korunur', async (t) => {
+  const stack = stackFor(t);
+  const logs = captureConsole(t);
+  const entities = [PROJECTS.FULL, PROJECTS.READ].map(id => ({ type: 'project', id }));
+  const request = { operation: 'value', metrics: ['tasks.total'], population: { tool: 'rota_task_search' }, entities,
+    bindings: entities.map((_, entity) => ({ metric: 'tasks.total', entity })) };
+  stack.provider.enqueue(plan(request), { type: 'answer', native: true, text: 'geçersiz düzen' },
+    { type: 'answer', native: true, reasoning: 1, chunks: [], finishReason: 'length' });
+  const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: entities.map(item => item.id).join(' ve ') + ' projelerinde kaçar görev var?' })).assistantMessage;
+  const [{ context }] = turnLines(logs);
+  assert.equal(answer.finishReason, 'stop');
+  assert.deepEqual(answer.evidence.map(entry => entry.id), ['R1', 'R2']);
+  assert.match(answer.content, /Radar Modernizasyonu.*【R1】/);
+  assert.match(answer.content, /Okuma Projesi.*【R2】/);
+  assert.doesNotMatch(answer.content, /^#### .*projesi/im);
+  assert.equal(context.toolCalls, 2);
+  assert.equal(context.modelRounds, 3);
+  const { server, reason, rejected, ms } = context.presentation;
+  assert.deepEqual([server, reason, rejected], [true, 'LENGTH', 'SHAPE_INVALID']);
+  assert.ok(Number.isFinite(ms));
 });

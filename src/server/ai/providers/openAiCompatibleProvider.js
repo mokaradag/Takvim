@@ -5,14 +5,17 @@ import { SEMANTIC_LIMITS } from '../../../domain/ai/semanticContract.js';
 import { AiError } from '../aiErrors.js';
 import {
   AI_STREAM_LIMITS,
+  completionContent,
+  completionFinishReason,
   createLeadingThinkFilter,
-  finalizeToolCalls,
+  completionToolCalls,
   primaryChoice,
   readChatCompletionStream,
-  reportedReasoningTokens
+  reportedReasoningTokens,
+  streamInterrupted
 } from './openAiCompatibleStream.js';
 
-export { streamInterrupted } from './openAiCompatibleStream.js';
+export { streamInterrupted };
 
 /**
  * OpenAI uyumlu sağlayıcı bağdaştırıcısı (kurum içi yapay zekâ ağ geçidi).
@@ -186,17 +189,40 @@ function assertCompletionMetadata(payload, choice, reason) {
   }
 }
 
-export function parseChatCompletion(payload) {
+function samplingParameters(sampling) {
+  if (sampling == null) return {};
+  if (typeof sampling !== 'object' || Array.isArray(sampling)) {
+    throw new AiError(AI_ERROR_CODES.AI_REQUEST_INVALID, { details: { reason: 'SAMPLING_INVALID' } });
+  }
+  const temperature = Object.hasOwn(sampling, 'temperature') ? sampling.temperature : undefined;
+  const topP = Object.hasOwn(sampling, 'topP') ? sampling.topP : undefined;
+  if ((temperature !== undefined && (!Number.isFinite(temperature) || temperature < 0 || temperature > 2))
+    || (topP !== undefined && (!Number.isFinite(topP) || topP <= 0 || topP > 1))) {
+    throw new AiError(AI_ERROR_CODES.AI_REQUEST_INVALID, { details: { reason: 'SAMPLING_INVALID' } });
+  }
+  return { temperature, top_p: topP };
+}
+
+function completionMessage(message, streaming, strictDocument) {
+  const { content, reasoning } = completionContent(message, streaming ? 'STREAM_EVENT_MALFORMED' : 'INVALID_CONTENT');
+  // Raporun tek belge sözleşmesi dizi birleştirmeyi ve gizli ön ek çıkarmayı kabul etmez.
+  if (strictDocument && (Array.isArray(message.content) || content.trimStart().startsWith('<think>'))) throw invalidResponse('INVALID_CONTENT');
+  const think = createLeadingThinkFilter();
+  const text = strictDocument ? content : think.push(content) + think.end();
+  return { text, ...(reasoning || think.sawThinking ? { reasoningReceived: true } : {}) };
+}
+
+export function parseChatCompletion(payload, { streaming = false, strictDocument = false } = {}) {
+  if (payload?.error != null) throw streamInterrupted('STREAM_ERROR_EVENT');
   const choice = Array.isArray(payload?.choices) ? primaryChoice(payload.choices) : null;
   const message = choice?.message;
   if (!message || typeof message !== 'object') throw invalidResponse('MISSING_CHOICE');
   if (message.role !== 'assistant') throw invalidResponse('INVALID_ROLE');
-  if (message.content != null && typeof message.content !== 'string') throw invalidResponse('INVALID_CONTENT');
-  assertCompletionMetadata(payload, choice, 'COMPLETION_METADATA_INVALID');
+  assertCompletionMetadata(payload, choice, streaming ? 'STREAM_EVENT_MALFORMED' : 'COMPLETION_METADATA_INVALID');
   const reasoningTokens = reportedReasoningTokens(payload.usage);
   return {
-    text: message.content ?? '',
-    finishReason: typeof choice.finish_reason === 'string' ? choice.finish_reason.slice(0, 40) : null,
+    ...completionMessage(message, streaming, strictDocument),
+    finishReason: completionFinishReason(choice.finish_reason),
     // Sağlayıcı modeli bildirmediyse `null` kalır; yapılandırılan model yerine konmaz.
     model: reportedModel(payload.model),
     usage: {
@@ -282,27 +308,20 @@ function mediaType(response) {
 }
 
 /**
- * Tek JSON yanıtın akıl yürütme alanları (`reasoning_content`, `reasoning`)
- * var mı? Metni okunmaz, yalnızca "düşünüyor" evresi için varlığı bildirilir.
- */
-function completionReasoning(payload) {
-  const message = primaryChoice(payload.choices)?.message;
-  const values = [message?.reasoning_content, message?.reasoning];
-  if (values.some((value) => value != null && typeof value !== 'string')) throw invalidResponse('STREAM_EVENT_MALFORMED');
-  return values.some((value) => typeof value === 'string' && value.length > 0);
-}
-
-/**
  * `stream: true` isteğini yok sayıp tek JSON yanıt dönen uyumlu ağ geçidi:
- * yanıt aynı olay biçimine çevrilir (akıl yürütme bloğu yine ayıklanır).
+ * ayıklanmış yanıt aynı olay biçimine çevrilir.
  */
-async function* completionAsStream(completion, limits, { reasoning = false } = {}) {
-  const think = createLeadingThinkFilter();
-  const text = `${think.push(completion.text)}${think.end()}`;
+async function* completionAsStream(completion, limits, toolCalls = null) {
+  const { text, reasoningReceived, finishReason, model, usage } = completion;
   if (text.length > limits.maxTextChars) throw invalidResponse('STREAM_TEXT_TOO_LARGE');
-  if (reasoning || think.sawThinking) yield { type: 'reasoning' };
+  if (reasoningReceived) yield { type: 'reasoning' };
   if (text) yield { type: 'text', text };
-  yield { type: 'done', finishReason: completion.finishReason, model: completion.model, usage: completion.usage };
+  const done = { type: 'done', finishReason, model, usage };
+  if (toolCalls) {
+    for (let index = 0; index < toolCalls.started; index += 1) yield { type: 'tool_call_started' };
+    done.toolCalls = toolCalls.calls;
+  }
+  yield done;
 }
 
 /**
@@ -353,39 +372,6 @@ function wireTools(tools) {
   }));
 }
 
-/** Tek JSON yanıttaki (akışı yok sayan ağ geçidi) araç çağrıları; biçim akıştakiyle aynı sınırlardan geçer. */
-function completionToolCalls(payload, limits) {
-  const calls = primaryChoice(payload.choices)?.message?.tool_calls;
-  if (calls == null) return [];
-  if (!Array.isArray(calls) || calls.length > limits.maxToolCalls) throw invalidResponse('STREAM_TOOL_CALLS_TOO_MANY');
-  return finalizeToolCalls(calls.map((call, index) => {
-    const fn = call?.function;
-    if (call == null || typeof call !== 'object' || fn == null || typeof fn !== 'object' || typeof fn.name !== 'string'
-      || fn.name.length > limits.maxToolNameChars) {
-      throw invalidResponse('STREAM_TOOL_CALL_MALFORMED');
-    }
-    const args = typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments ?? {});
-    const oversize = args.length > limits.maxToolArgumentChars;
-    return {
-      index,
-      id: typeof call.id === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(call.id) ? call.id : null,
-      name: fn.name,
-      arguments: oversize ? '' : args,
-      oversize
-    };
-  }));
-}
-
-async function* toolCompletionAsStream(completion, toolCalls, limits, { reasoning = false } = {}) {
-  const think = createLeadingThinkFilter();
-  const text = `${think.push(completion.text)}${think.end()}`;
-  if (text.length > limits.maxTextChars) throw invalidResponse('STREAM_TEXT_TOO_LARGE');
-  if (reasoning || think.sawThinking) yield { type: 'reasoning' };
-  if (text) yield { type: 'text', text };
-  for (let index = 0; index < toolCalls.length; index += 1) yield { type: 'tool_call_started' };
-  yield { type: 'done', finishReason: completion.finishReason, model: completion.model, usage: completion.usage, toolCalls };
-}
-
 export function createOpenAiCompatibleProvider({
   fetchImpl = null,
   maxResponseBytes = MAX_RESPONSE_BYTES,
@@ -404,25 +390,8 @@ export function createOpenAiCompatibleProvider({
   return {
     kind: 'openai-compatible',
 
-    async chatCompletion({ baseUrl, apiKey, model, messages, maxOutputTokens = null, sampling = null, signal }) {
-      const samplingFields = {};
-      if (sampling !== null && sampling !== undefined) {
-        if (typeof sampling !== 'object' || Array.isArray(sampling)) {
-          throw new AiError(AI_ERROR_CODES.AI_REQUEST_INVALID, { details: { reason: 'SAMPLING_INVALID' } });
-        }
-        if (Object.hasOwn(sampling, 'temperature') && sampling.temperature !== undefined) {
-          if (typeof sampling.temperature !== 'number' || !Number.isFinite(sampling.temperature) || sampling.temperature < 0 || sampling.temperature > 2) {
-            throw new AiError(AI_ERROR_CODES.AI_REQUEST_INVALID, { details: { reason: 'SAMPLING_INVALID' } });
-          }
-          samplingFields.temperature = sampling.temperature;
-        }
-        if (Object.hasOwn(sampling, 'topP') && sampling.topP !== undefined) {
-          if (typeof sampling.topP !== 'number' || !Number.isFinite(sampling.topP) || sampling.topP <= 0 || sampling.topP > 1) {
-            throw new AiError(AI_ERROR_CODES.AI_REQUEST_INVALID, { details: { reason: 'SAMPLING_INVALID' } });
-          }
-          samplingFields.top_p = sampling.topP;
-        }
-      }
+    async chatCompletion({ baseUrl, apiKey, model, messages, maxOutputTokens = null, sampling = null, strictDocument = false, signal }) {
+      const samplingFields = samplingParameters(sampling);
       const response = await send(`${baseUrl}/chat/completions`, {
         method: 'POST',
         headers: requestHeaders(apiKey, { json: true }),
@@ -432,7 +401,7 @@ export function createOpenAiCompatibleProvider({
         await discardBody(response);
         throw classifyProviderStatus(response.status, response.headers.get('retry-after'));
       }
-      return parseChatCompletion(await readBoundedJson(response, maxResponseBytes, signal));
+      return parseChatCompletion(await readBoundedJson(response, maxResponseBytes, signal), { strictDocument });
     },
 
     /**
@@ -457,10 +426,8 @@ export function createOpenAiCompatibleProvider({
       const type = mediaType(response);
       if (type === 'application/json') {
         const payload = await readBoundedJson(response, maxResponseBytes, signal);
-        const choice = Array.isArray(payload?.choices) ? primaryChoice(payload.choices) : null;
-        assertCompletionMetadata(payload, choice, 'STREAM_EVENT_MALFORMED');
-        const completion = parseChatCompletion(payload);
-        return { events: completionAsStream(completion, streamLimits, { reasoning: completionReasoning(payload) }) };
+        const completion = parseChatCompletion(payload, { streaming: true });
+        return { events: completionAsStream(completion, streamLimits) };
       }
       // İçerik türü bildirilmeyen 2xx yanıt da (ör. vekilin varsayılan sayfası) akış değildir.
       if (type !== 'text/event-stream') {
@@ -502,11 +469,9 @@ export function createOpenAiCompatibleProvider({
       const type = mediaType(response);
       if (type === 'application/json') {
         const payload = await readBoundedJson(response, maxResponseBytes, signal);
-        const choice = Array.isArray(payload?.choices) ? primaryChoice(payload.choices) : null;
-        assertCompletionMetadata(payload, choice, 'STREAM_EVENT_MALFORMED');
-        const completion = parseChatCompletion(payload);
-        const toolCalls = completionToolCalls(payload, limits);
-        return { events: toolCompletionAsStream(completion, toolCalls, limits, { reasoning: completionReasoning(payload) }) };
+        const completion = parseChatCompletion(payload, { streaming: true });
+        const toolCalls = completionToolCalls(primaryChoice(payload.choices).message.tool_calls, limits, ['length', 'content_filter'].includes(completion.finishReason));
+        return { events: completionAsStream(completion, limits, toolCalls) };
       }
       if (type !== 'text/event-stream') {
         await discardBody(response);

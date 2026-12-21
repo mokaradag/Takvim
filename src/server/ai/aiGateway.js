@@ -6,6 +6,7 @@ import {
   AI_EMBEDDING_PURPOSES,
   AI_MAX_OUTPUT_TOKENS,
   AI_PROFILES,
+  AI_REPORT_PROFILES,
   AI_NO_PREPROCESSING,
   resolveModelProfile
 } from '../../domain/ai/aiModelRegistry.js';
@@ -88,6 +89,13 @@ function assertOutsideSqlTransaction() {
   }
 }
 
+// Genel sohbet süzülmüş kısmi metni kendi bitiş nedeni ile gösterebilir. Yapılandırılmış çıktı bunu kullanamaz.
+function assertCompletion(final, partialChat = false) {
+  if (final.finishReason === 'error' || (final.finishReason === 'content_filter' && !partialChat)) {
+    throw new AiError(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, { details: { reason: 'COMPLETION_FAILED' } });
+  }
+}
+
 function directoryTimeout() {
   return new ServerPersistenceError(
     'DATABASE_UNAVAILABLE',
@@ -115,7 +123,7 @@ async function untilCancelled(work, signal) {
  * Görünür çıktı üretmeden biten çağrının İÇERİK TAŞIMAYAN tanısı: bitiş nedeni,
  * bildirilen belirteç sayıları, süreler ve hangi olay türlerinin geldiği.
  */
-function emptyCompletionDiagnostics({ final, startedAt, at, firstEventAt = null, reasoning = false, textChars = 0, toolCalls = 0 }) {
+function emptyCompletionDiagnostics({ final, startedAt, at, firstEventAt, reasoning, reasoningOnly, textChars, toolCalls }) {
   const usage = final?.usage || {};
   const reasoningCount = usage.reasoningTokens ?? null;
   const completionCount = usage.completionTokens ?? null;
@@ -130,6 +138,7 @@ function emptyCompletionDiagnostics({ final, startedAt, at, firstEventAt = null,
     toolCalls: toolCalls > 0,
     firstEventMs: firstEventAt == null ? null : Math.max(0, firstEventAt - startedAt),
     providerMs: Math.max(0, at - startedAt),
+    reasoningOnly: reasoningOnly ?? (!toolCalls && (Boolean(reasoning) || reasoningCount > 0)),
     reasoningReceived: Boolean(reasoning),
     textReceived: textChars > 0
   };
@@ -492,6 +501,7 @@ export function createAiGateway({
               model: route.model,
               messages: safeMessages,
               maxOutputTokens: outputLimit,
+              ...(profile === AI_REPORT_PROFILES.WRITER ? { strictDocument: true } : {}),
               ...(sampling != null ? { sampling } : {}),
               signal: attemptSignal
             });
@@ -501,9 +511,10 @@ export function createAiGateway({
               && Number.isInteger(error.details?.providerStatus)) throw fixedRequestRejected(error);
             throw error;
           }
+          assertCompletion(completion);
           if (requireText && !String(completion.text ?? '').trim()) {
             recordEmptyCompletion({ profile: route.profile, model: route.model, diagnostics: emptyCompletionDiagnostics({
-              final: completion, startedAt: attemptStartedAt, at: now(), textChars: String(completion.text ?? '').length
+              final: completion, reasoning: completion.reasoningReceived, startedAt: attemptStartedAt, at: now(), textChars: String(completion.text ?? '').length
             }) });
             const normalizedFinish = typeof completion.finishReason === 'string'
               ? completion.finishReason.trim().toLowerCase()
@@ -895,6 +906,7 @@ export function createAiGateway({
       if (!final && (deadline.failure() || watch.failure())) throw deadline.failure() || watch.failure();
       if (!final) throw streamInterrupted('STREAM_TRUNCATED');
       const text = chunks.join('').trim();
+      assertCompletion(final, Boolean(text));
       if (!text) {
         recordEmptyCompletion({ profile: route.profile, model: route.model, diagnostics: emptyCompletionDiagnostics({
           final, startedAt: providerStartedAt, at: now(), firstEventAt, reasoning: progress.reasoning, textChars: chunks.join('').length
@@ -1086,6 +1098,7 @@ export function createAiGateway({
             const chunks = [];
             let final = null;
             let thinking = false;
+            let toolStarted = false;
             let firstEventAt = null;
             const iterator = opened.events[Symbol.asyncIterator]();
             try {
@@ -1108,6 +1121,7 @@ export function createAiGateway({
                   thinking = true;
                   notify(onEvent, { type: 'thinking' });
                 } else if (event.type === 'tool_call_started') {
+                  toolStarted = true;
                   notify(onEvent, { type: 'tool_call_started' });
                 } else if (event.type === 'done') {
                   final = event;
@@ -1122,11 +1136,15 @@ export function createAiGateway({
             }
             if (!final && (deadline.failure() || watch.failure())) throw deadline.failure() || watch.failure();
             if (!final) throw streamInterrupted('STREAM_TRUNCATED');
+            assertCompletion(final);
             const text = chunks.join('').trim();
             const toolCalls = Array.isArray(final.toolCalls) ? final.toolCalls : [];
+            // Gizli akıl yürütme metni taşınmaz. Kullanım sayacı göndermeyen uçlarda da akış olayı yeterlidir.
+            // Kesik araç çağrısı yürütülemez ama planın başladığını gösterir.
+            const reasoningOnly = !text && !toolStarted && !toolCalls.length && (thinking || final.usage?.reasoningTokens > 0);
             if (!text && !toolCalls.length) {
               recordEmptyCompletion({ profile: route.profile, model: route.model, diagnostics: emptyCompletionDiagnostics({
-                final, startedAt: providerStartedAt, at: now(), firstEventAt, reasoning: thinking, textChars: chunks.join('').length
+                final, startedAt: providerStartedAt, at: now(), firstEventAt, reasoning: thinking, reasoningOnly, toolCalls: Number(toolStarted), textChars: chunks.join('').length
               }) });
             }
             // Uzunluk sınırında boş biten tur (ör. bütçe akıl yürütmeye harcandı)
@@ -1135,7 +1153,7 @@ export function createAiGateway({
               const empty = new AiError(AI_ERROR_CODES.AI_PROVIDER_RESPONSE_INVALID, {
                 details: { reason: 'EMPTY_COMPLETION' }
               });
-              empty.roundMeasurements = { model: reportedModel(final.model), modelMismatch: typeof final.model === 'string' && final.model !== route.model,
+              empty.roundMeasurements = { reasoningOnly, model: reportedModel(final.model), modelMismatch: typeof final.model === 'string' && final.model !== route.model,
                 usage: final.usage ?? null, finishReason: final.finishReason ?? null,
                 durationMs: Math.max(0, now() - roundStartedAt), firstEventMs: firstEventAt == null ? null : Math.max(0, firstEventAt - roundStartedAt) };
               recordProviderCall({ operation: 'ai.provider.stream', latencyMs: now() - providerStartedAt,
@@ -1146,7 +1164,7 @@ export function createAiGateway({
             recordProviderCall({ operation: 'ai.provider.stream', latencyMs: now() - providerStartedAt, source: credential.source });
             progress.recorded = true;
             const verifiedModel = reportedModel(final.model);
-            return { text, toolCalls, finishReason: final.finishReason ?? null, model: verifiedModel, configuredModel: route.model,
+            return { text, toolCalls, ...(reasoningOnly ? { reasoningOnly: true } : {}), finishReason: final.finishReason ?? null, model: verifiedModel, configuredModel: route.model,
               modelMismatch: typeof final.model === 'string' && final.model !== route.model, usage: final.usage ?? null,
               durationMs: Math.max(0, now() - roundStartedAt), firstEventMs: firstEventAt == null ? null : Math.max(0, firstEventAt - roundStartedAt) };
           } catch (error) {

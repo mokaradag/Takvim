@@ -199,6 +199,54 @@ test('akıl yürütme alanları ve baştaki <think> bloğu görünür metne girm
   assert.doesNotMatch(JSON.stringify(events), /gizli düşünce|iç ses/);
 });
 
+test('tek JSON, JSON akış yedeği ve SSE yalnızca açık metin parçalarını aynı sırayla gösterir', async () => {
+  const request = { baseUrl: 'http://local', model: 'm', messages: MESSAGES };
+  const mixed = [
+    { type: 'reasoning', text: 'gizli hesap' },
+    { type: 'text', text: '<thi' },
+    { type: 'output_text', text: 'nk>gizli not</think> Görünür ' },
+    { type: 'bilinmeyen', text: 'gizli ek' },
+    { type: 'text', text: 'yanıt.' }
+  ];
+  for (const [fields, expected] of [
+    [{ content: mixed }, 'Görünür yanıt.'],
+    [{ content: '<think>gizli not</think> Yanıt', reasoning: 'gizli hesap' }, 'Yanıt'],
+    [{ content: null, reasoning_content: 'gizli not' }, ''],
+    [{ content: '<think>gizli not' }, ''],
+    [{ content: [{ type: 'thinking', text: 'gizli not' }] }, '']
+  ]) {
+    const message = { role: 'assistant', ...fields };
+    const json = { choices: [{ message, finish_reason: 'stop' }] };
+    const provider = createOpenAiCompatibleProvider({ fetchImpl: async () => Response.json(json) });
+    const completion = await provider.chatCompletion(request);
+    assert.equal(completion.text, expected);
+    assert.equal(completion.reasoningReceived, true);
+    assert.doesNotMatch(JSON.stringify(completion), /gizli/);
+    const raw = sse({ choices: [{ delta: message }] }) + finish();
+    for (const events of [
+      await collect((await provider.streamChatCompletion(request)).events),
+      await collect(readChatCompletionStream(bodyFrom(byteChunks(raw, 3)).stream))
+    ]) {
+      assert.equal(textOf(events), expected);
+      assert.equal(events.filter((event) => event.type === 'reasoning').length, 1);
+      assert.equal(events.at(-1).finishReason, 'stop');
+      assert.doesNotMatch(JSON.stringify(events), /gizli/);
+    }
+  }
+});
+
+test('bozuk metin parçası reddedilir ve bitişten sonra parça dizisiyle metin eklenemez', async () => {
+  const content = [{ type: 'text', text: 42 }];
+  const payload = { choices: [{ message: { role: 'assistant', content } }] };
+  const provider = createOpenAiCompatibleProvider({ fetchImpl: async () => Response.json(payload) });
+  await rejectsWithReason(provider.chatCompletion({ baseUrl: 'http://local', model: 'm', messages: MESSAGES }),
+    'AI_PROVIDER_RESPONSE_INVALID', 'INVALID_CONTENT');
+  await rejectsWithReason(collect(readChatCompletionStream(bodyFrom([delta(content), finish()]).stream)),
+    'AI_PROVIDER_RESPONSE_INVALID', 'STREAM_EVENT_MALFORMED');
+  await rejectsWithReason(collect(readChatCompletionStream(bodyFrom([finish(), delta([{ type: 'text', text: 'geç' }])]).stream)),
+    'AI_PROVIDER_RESPONSE_INVALID', 'CONTENT_AFTER_FINISH');
+});
+
 test('<think> süzgeci: yanıtın ORTASINDAKİ etiket metindir; kapanmayan blok görünür metin üretmez', () => {
   const middle = createLeadingThinkFilter();
   assert.equal(middle.push('Önce yanıt ') + middle.push('<think>bu görünür</think>'), 'Önce yanıt <think>bu görünür</think>');
@@ -552,10 +600,17 @@ test('bitiş nedeninden sonra akıl yürütme çıktısı kabul edilmez', async 
   }
 });
 
-test('ilk bitiş nedeni daha sonraki bitiş olayıyla değiştirilmez', async () => {
+test('kesilmiş yanıt sonraki durma bildirimiyle başarıya dönmez', async () => {
   const body = bodyFrom([delta('Kesilmiş yanıt') + finish('length') + finish('stop') + 'data: [DONE]\n\n']);
-  const events = await collect(readChatCompletionStream(body.stream));
-  assert.equal(events.at(-1).finishReason, 'length');
+  await rejectsWithReason(collect(readChatCompletionStream(body.stream)), 'AI_PROVIDER_RESPONSE_INVALID', 'CONFLICTING_FINISH_REASON');
+});
+
+test('kapanmamış dış düşünme bloğunda etiket anılması gizli devamı açığa çıkarmaz', () => {
+  for (const text of ['<think>İçeride <think> etiketi</think>belirsiz', '<think>gizli</thi']) {
+    const filter = createLeadingThinkFilter();
+    assert.equal([...text].map(c => filter.push(c)).join('') + filter.end(), '');
+    assert.ok(filter.retainedLength < 8);
+  }
 });
 
 test('son boş satırı olmayan hata olayı DONE verisiyle başarıya dönüşmez', async () => {
@@ -613,4 +668,12 @@ test("atılan büyük araç argüman parçaları anlamlı ilerlemeyi yenileyemez
     'yalnızca ilk aşım ve bitiş durumu değiştirir; atılan parçalar ilerleme değildir');
   assert.equal(events.at(-1).toolCalls[0].oversize, true);
   assert.equal(events.at(-1).toolCalls[0].arguments, '');
+});
+
+test('boş ve kısmi kullanım sayaçları önceki değerleri silmez ve sahte ilerleme üretmez', async () => {
+  const values = [{ prompt_tokens: 21, completion_tokens: 10, total_tokens: 31, reasoning_tokens: 9 }, {}, { total_tokens: 31 }];
+  const chunks = values.map(usage => sse({ choices: [], usage }));
+  const events = await collect(readChatCompletionStream(bodyFrom([...chunks, finish(), 'data: [DONE]\n\n']).stream));
+  assert.deepEqual(events.map(item => item.type), ['progress', 'progress', 'done']);
+  assert.deepEqual(events.at(-1).usage, { promptTokens: 21, completionTokens: 10, totalTokens: 31, reasoningTokens: 9 });
 });

@@ -213,6 +213,7 @@ test("boş tamamlama süre ve kullanımı korur; bir ucuz denemeden sonra türl�
   assert.equal(typeof empty.firstEventMs, 'number');
   assert.equal(typeof empty.ms, 'number');
   assert.equal(retry.purpose, 'retry');
+  assert.notDeepEqual(stack.provider.calls[0].messages, stack.provider.calls[1].messages);
   assert.equal(trace.context.escalated, false);
   drained(stack.provider);
 });
@@ -411,4 +412,298 @@ test('hata sonlanan tur teslim edilmeyen sunumu saymaz; düzen turunun iş ölç
   assert.equal(trace.context.presentation, null);
   assert.equal(trace.context.rounds[0].purpose, 'compose');
   assert.deepEqual(aiTelemetrySnapshot().grounding.presentation, before);
+});
+
+test('görünür plan olmadan sınır dolduğunda aynı bütçeyle iddia onarımı yapılmaz', async (t) => {
+  const stack = stackFor(t);
+  const logs = captureConsole(t);
+  stack.provider.enqueue({ ...emptyRound, reasoning: 0, finishReason: 'length' }, nativePlan());
+  const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: QUESTION })).assistantMessage;
+  assert.equal(answer.finishReason, 'stop');
+  const [{ context }] = turnTraces(logs);
+  assert.deepEqual(context.rounds.map((round) => round.profile), ['chat.tools', 'chat.tools.reasoning']);
+  assert.deepEqual([context.escalation.reason, context.repairs, context.toolCalls], ['LENGTH', 0, 1]);
+  assert.equal(stack.db.aiMessageEvidence.length, 1);
+  drained(stack.provider);
+});
+
+test('devirden sonra yarım kalan plan çağrısı salt akıl yürütme sayılmaz ve bir kez onarılır', async (t) => {
+  const stack = stackFor(t);
+  const logs = captureConsole(t);
+  stack.provider.enqueue({ ...emptyRound, finishReason: 'length' }, {
+    type: 'tool-calls', reasoning: 1, finishReason: 'length', calls: [{ name: 'rota_plan', arguments: '{"intent":' }]
+  }, nativePlan());
+  const response = await sendTurn({ turnId: randomUUID(), message: QUESTION });
+  assert.equal(doneOf(response).assistantMessage.finishReason, 'stop');
+  const [{ context }] = turnTraces(logs);
+  assert.deepEqual(context.rounds.map((round) => round.purpose), ['plan', 'plan', 'repair']);
+  assert.deepEqual([context.repairs, context.toolCalls, context.rounds[1].calls], [1, 1, 0]);
+  drained(stack.provider);
+});
+
+test('iki profil de yalnız akıl yürütmeyle sınırı doldurursa kanıtsız başarı üretilmez', async (t) => {
+  const stack = stackFor(t);
+  const exhausted = { ...emptyRound, finishReason: 'length' };
+  stack.provider.enqueue(exhausted, exhausted);
+  const response = await sendTurn({ turnId: randomUUID(), message: QUESTION });
+  assert.notEqual(doneOf(response).assistantMessage.finishReason, 'stop');
+  assert.equal(stack.provider.calls.length, 2);
+  assert.equal(stack.db.aiMessageEvidence.length, 0);
+  drained(stack.provider);
+});
+
+for (const format of ['JSON', 'SSE']) {
+  for (const variant of ['adı oluşmadan kesilen', 'adı boş', 'yalnız kimliği gelen', 'boş düşünme etiketli']) test(`${format} ${variant} plan gerçek bağdaştırıcıyla tek okumada kurtarılır`, async (t) => {
+    const emptyName = variant === 'adı boş';
+    t.mock.timers.enable({ apis: ['Date'], now: NOW });
+    const { createOpenAiCompatibleProvider } = await import('../src/server/ai/providers/openAiCompatibleProvider.js');
+    const [plan] = nativePlan().calls;
+    const complete = { name: plan.name, arguments: JSON.stringify(plan.arguments) };
+    let calls = 0;
+    const provider = createOpenAiCompatibleProvider({ fetchImpl: async (url) => {
+      if (!url.endsWith('/chat/completions')) return new Response(null, { status: 503 });
+      const partial = ++calls === 1;
+      const fn = partial && emptyName ? { name: ' ', arguments: '{}' } : partial ? { arguments: '{"intent":' } : complete;
+      const message = { role: 'assistant', content: null, reasoning_content: 'özel düşünce', tool_calls: [{ type: 'function', function: fn }] };
+      if (partial && variant === 'yalnız kimliği gelen') message.tool_calls = [{ id: 'call_a' }];
+      if (partial && variant === 'boş düşünme etiketli') {
+        delete message.tool_calls;
+        delete message.reasoning_content;
+        message.content = '<think> </think>';
+      }
+      const finish_reason = partial && !emptyName ? 'length' : 'tool_calls';
+      if (format === 'JSON') return Response.json({ choices: [{ message, finish_reason }] });
+      const event = JSON.stringify({ choices: [{ index: 0, delta: message, finish_reason }] });
+      return new Response(['data: ' + event, 'data: [DONE]', ''].join('\n\n'),
+        { headers: { 'content-type': 'text/event-stream' } });
+    } });
+    const stack = createAiStack(t, { sicil: AYSE, env: { MERGEN_ROTA_AI_TOOLS_ENABLED: 'true' }, seed: rotaToolSeed(), provider });
+    const logs = captureConsole(t);
+    const response = await sendTurn({ turnId: randomUUID(), message: QUESTION });
+    assert.match(doneOf(response).assistantMessage.content, /\*\*3\*\* gecikmiş/);
+    const [{ context }] = turnTraces(logs);
+    assert.deepEqual([calls, context.repairs, context.toolCalls, context.escalated], [2, emptyName ? 0 : 1, 1, false]);
+    if (!emptyName) {
+      const line = logs.find(item => item.includes('"operation":"ai.provider.empty_completion"'));
+      assert.equal(JSON.parse(line.slice(line.indexOf('{'))).context.toolCalls, variant !== 'boş düşünme etiketli');
+    }
+    assert.doesNotMatch(JSON.stringify([logs, response, stack.db.aiConversationMessages]), /özel düşünce/);
+  });
+}
+
+for (const confirm of [false, true]) {
+  test(`${confirm ? 'açıklama doğrulamasında' : 'boş yanıttan sonraki devirde'} ilk düşünme kesintisi kalan onarımı tüketmeden bitirmez`, async (t) => {
+    const stack = stackFor(t);
+    const logs = captureConsole(t);
+    const clarify = { type: 'tool-calls', calls: [{ name: 'rota_plan', arguments: { intent: 'clarify', language: 'tr', clarify: { reason: 'missing_referent' } } }] };
+    stack.provider.enqueue(...(confirm ? [clarify] : [emptyRound, emptyRound]), { ...emptyRound, finishReason: 'length' }, nativePlan());
+    const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: QUESTION })).assistantMessage;
+    assert.equal(answer.finishReason, 'stop');
+    const [{ context }] = turnTraces(logs);
+    assert.deepEqual([context.modelRounds, context.escalated, context.repairs, context.toolCalls], [confirm ? 3 : 4, !confirm, 1, 1]);
+    drained(stack.provider);
+  });
+}
+
+test('belirsiz görevde kesilen açıklama aynı adaylarla tek okumada tamamlanır', async (t) => {
+  const stack = stackFor(t);
+  const logs = captureConsole(t);
+  const text = 'Okuma görevi';
+  const request = { operation: 'value', metrics: ['task.status'], population: { tool: 'rota_task_detail' }, entities: [{ type: 'task', text }] };
+  stack.provider.enqueue(nativePlan(request, [{ name: 'rota_task_search', arguments: { text } }]),
+    { ...emptyRound, finishReason: 'length' }, { type: 'answer', text: '{"kind":"clarification","evidence":"R1"}' });
+  const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: 'Okuma görevinin durumu nedir?' })).assistantMessage;
+  assert.equal(answer.finishReason, 'clarification');
+  assert.match(answer.content, /Okuma görevi bir/);
+  assert.match(answer.content, /Okuma görevi iki/);
+  assert.equal(stack.provider.calls.at(-1).toolChoice, 'none');
+  const [{ context }] = turnTraces(logs);
+  assert.deepEqual([context.modelRounds, context.escalated, context.repairs, context.toolCalls], [3, false, 1, 1]);
+});
+
+test('boş seçim sonrası iki projenin beşer ölçüsü tek seçimde korunur', async (t) => {
+  const stack = stackFor(t);
+  const logs = captureConsole(t);
+  const fields = ['total', 'open', 'done', 'overdue', 'todo'];
+  const metrics = fields.map(field => 'tasks.' + field);
+  const entities = [PROJECTS.FULL, PROJECTS.READ].map(id => ({ type: 'project', id }));
+  const request = { operation: 'value', reasoning: 'synthesis', metrics, population: { tool: 'rota_project_detail' }, entities,
+    bindings: metrics.flatMap(metric => entities.map((_, entity) => ({ metric, entity }))) };
+  const facts = ['R1', 'R2'].flatMap(id => fields.map(field => id + ':data.visibleTasks.' + field));
+  stack.provider.enqueue(nativePlan(request, entities.map(({ id }) => ({ name: 'rota_project_detail', arguments: { projectId: id } }))),
+    emptyRound, { type: 'answer', text: JSON.stringify({ kind: 'rota', facts }) });
+  const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: entities.map(item => item.id).join(' ve ') + ' projelerinin görev sayılarını karşılaştır.' })).assistantMessage;
+  const [{ context }] = turnTraces(logs);
+  assert.equal(answer.finishReason, 'stop', JSON.stringify(context.rounds));
+  assert.deepEqual(answer.evidence.map(entry => entry.id), ['R1', 'R2']);
+  assert.deepEqual([context.modelRounds, context.repairs, context.toolCalls], [3, 0, 2]);
+  assert.doesNotMatch(stack.provider.calls.at(-1).messages.at(-1).content, /En fazla 8/);
+});
+
+for (const ranked of [false, true]) {
+  test(`seçim onarımı ${ranked ? 'sınırdaki eşit terminleri' : 'boş listenin sayımını'} korur`, async (t) => {
+    const stack = stackFor(t, ranked ? AYSE : LEAD);
+    if (ranked) {
+      const rows = stack.db.tasks.filter(row => [TASKS.OVERDUE, TASKS.LITERAL].includes(row.TaskId));
+      assert.equal(rows.length, 2);
+      rows.find(row => row.TaskId === TASKS.LITERAL).Title = 'Eşit termin';
+      for (const row of rows) row.TargetFinish = '2026-08-01';
+    }
+    const request = { ...OVERDUE_LIST, reasoning: 'synthesis', ...(ranked ? {
+      operation: 'rank', metrics: ['task.title', 'task.overdueDays'], rank: { metric: 'task.overdueDays', order: 'desc', limit: 1 }
+    } : {}) };
+    const facts = ranked ? [0, 1].flatMap(index => ['title', 'overdueDays'].map(field => 'R1:data.tasks.' + index + '.' + field)) : ['R1:totalCount'];
+    stack.provider.enqueue(nativePlan(request), { ...emptyRound, finishReason: 'length' }, { type: 'answer', text: JSON.stringify({ kind: 'rota', facts }) });
+    const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: QUESTION })).assistantMessage;
+    assert.equal(answer.finishReason, 'stop');
+    assert.equal(stack.provider.calls.length, 3);
+    const retry = stack.provider.calls.at(-1);
+    assert.equal(retry.toolChoice, 'none');
+    if (ranked) {
+      assert.match(answer.content, /Radar test planı/);
+      assert.match(answer.content, /Eşit termin/);
+      assert.match(retry.messages.at(-1).content, /eşit/);
+    } else {
+      assert.match(answer.content, /yok/);
+      assert.match(retry.messages.at(-1).content, /totalCount/);
+    }
+  });
+}
+
+for (const [label, finishReason, revoked] of [['boş', 'stop', false], ['kesik', 'length', false], ['yetkisi geri alınan', 'stop', true]]) {
+  test(`son açıklama denemesi de ${label} olduğunda yalnız güncel adaylar teslim edilir`, async (t) => {
+    const stack = stackFor(t);
+    const logs = captureConsole(t);
+    const text = 'Okuma görevi';
+    const request = { operation: 'value', metrics: ['task.status'], population: { tool: 'rota_task_detail' }, entities: [{ type: 'task', text }] };
+    const interrupted = { ...emptyRound, finishReason };
+    stack.provider.enqueue(nativePlan(request, [{ name: 'rota_task_search', arguments: { text } }]), interrupted, { type: 'script', respond: () => {
+      if (revoked) stack.db.tasks = stack.db.tasks.filter(task => !task.Title.startsWith(text));
+      return interrupted;
+    } });
+    const response = await sendTurn({ turnId: randomUUID(), message: 'Okuma görevinin durumu nedir?' });
+    const answer = doneOf(response)?.assistantMessage;
+    assert.equal(answer?.finishReason, revoked ? 'unavailable' : 'clarification');
+    if (revoked) {
+      assert.doesNotMatch(JSON.stringify(response.events), /Okuma görevi (bir|iki)/);
+      assert.equal(stack.db.aiMessageEvidence.length, 0);
+    } else {
+      assert.match(answer.content, /Okuma görevi bir/);
+      assert.match(answer.content, /Okuma görevi iki/);
+      assert.equal(stack.db.aiMessageEvidence.length, 1);
+    }
+    const [{ context }] = turnTraces(logs);
+    assert.deepEqual([context.modelRounds, context.escalated, context.repairs, context.toolCalls], [3, false, Number(finishReason === 'length'), 1]);
+    assert.equal(stack.provider.calls.at(-1).toolChoice, 'none');
+    drained(stack.provider);
+  });
+}
+
+test('iki belirsiz proje kesilen seçimde korunur ve tek onarım aramasız küme seçer', async t => {
+  const stack = stackFor(t);
+  const entities = ['Radar', 'Okuma'].map(text => ({ type: 'project', text }));
+  const request = { operation: 'value', metrics: ['tasks.total'], population: { tool: 'rota_task_search' }, entities,
+    bindings: entities.map((_, entity) => ({ metric: 'tasks.total', entity })) };
+  stack.provider.enqueue(nativePlan(request, entities.map(({ text }) => ({ name: 'rota_project_search', arguments: { text } }))),
+    { ...emptyRound, finishReason: 'length' }, { type: 'answer', text: '{"kind":"clarification","evidence":"R2"}' });
+  const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: 'Radar ve Okuma projelerinde kaçar görev var?' })).assistantMessage;
+  assert.equal(answer.finishReason, 'clarification');
+  assert.match(answer.content, /Okuma Projesi/);
+  assert.deepEqual(answer.evidence.map(item => item.id), ['R2']);
+  const calls = stack.provider.calls;
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].toolChoice, 'none');
+  assert.equal(calls[2].model, calls[0].model);
+  assert.match(calls[2].messages.at(-1).content, /R1, R2/);
+});
+
+test('adaylı seçim iki kez doğrulanamazsa kalan tek Derin devir kullanılır', async t => {
+  const stack = stackFor(t);
+  const logs = captureConsole(t);
+  const text = 'Okuma görevi';
+  const request = { operation: 'value', metrics: ['task.status'], population: { tool: 'rota_task_detail' }, entities: [{ type: 'task', text }] };
+  const plan = nativePlan(request, [{ name: 'rota_task_search', arguments: { text } }]);
+  const invalid = { type: 'answer', text: 'Doğrulanmamış metin' };
+  stack.provider.enqueue(plan, invalid, invalid, plan, { type: 'answer', text: '{"kind":"clarification","evidence":"R1"}' });
+  const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: 'Okuma görevinin durumu nedir?' })).assistantMessage;
+  assert.equal(answer.finishReason, 'clarification');
+  assert.doesNotMatch(answer.content, /Doğrulanmamış/);
+  const [{ context }] = turnTraces(logs);
+  assert.deepEqual([context.escalation.reason, context.escalation.kind, context.modelRounds], ['VERIFICATION_FAILED', 'plan', 5]);
+});
+
+test('metin süzgeçli eksik liste tek görev seçimine dönüşmez', async t => {
+  const stack = stackFor(t);
+  const text = 'Okuma görevi';
+  const task = stack.db.tasks.find(row => row.TaskId === TASKS.READ_1);
+  for (let i = 0; i < 30; i++) stack.db.tasks.push({ ...task, TaskId: randomUUID(), Title: text + ' ' + i });
+  const request = { operation: 'list', metrics: ['task.title'], population: { tool: 'rota_task_search', collection: 'tasks' }, filters: { text } };
+  const cut = { type: 'answer', text: '{', finishReason: 'length' };
+  stack.provider.enqueue(nativePlan(request, [{ name: 'rota_task_search', arguments: { text } }]), cut, cut);
+  const answer = doneOf(await sendTurn({ turnId: randomUUID(), mode: 'deep', message: 'Başlığında Okuma görevi geçen tüm görevleri listele.' })).assistantMessage;
+  assert.equal(answer.finishReason, 'grounding_failed');
+  assert.doesNotMatch(answer.content, /Hangi adayı/);
+  assert.ok(stack.provider.calls[1].messages.some(item => item.role === 'tool' && JSON.parse(item.content).totalCount === 32));
+  assert.equal(stack.provider.calls[2].toolChoice, 'none');
+  assert.doesNotMatch(stack.provider.calls[2].messages.at(-1).content, /clarification|izinli aracı çağır/);
+});
+
+test('bulunmayan tek görev için kesilen seçim kalan araç bütçesini tüketmez', async t => {
+  const stack = stackFor(t);
+  const taskId = TASKS.HIDDEN;
+  const request = { operation: 'value', metrics: ['task.status'], population: { tool: 'rota_task_detail' }, entities: [{ type: 'task', id: taskId }] };
+  stack.provider.enqueue(nativePlan(request, [{ name: 'rota_task_detail', arguments: { taskId } }]),
+    { type: 'answer', text: '{', finishReason: 'length' }, { type: 'answer', text: '{"kind":"unavailable"}' });
+  const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: taskId + ' görevinin durumu nedir?' })).assistantMessage;
+  assert.equal(answer.finishReason, 'not_found');
+  const retry = stack.provider.calls[2];
+  assert.equal(retry.toolChoice, 'none');
+  assert.match(retry.messages.at(-1).content, /unavailable/);
+});
+
+for (const operation of ['list', 'rank']) {
+  test(`boş ${operation} seçiminde sayım istenmediyse tamlık kanıtı yeterlidir`, async t => {
+    const stack = stackFor(t, LEAD);
+    const request = { ...OVERDUE_LIST, operation, metrics: ['task.title', 'task.overdueDays'], reasoning: 'synthesis',
+      ...(operation === 'rank' ? { rank: { metric: 'task.overdueDays', order: 'desc', limit: 1 } } : {}) };
+    stack.provider.enqueue(nativePlan(request), emptyRound, { type: 'answer', text: '{"kind":"rota","facts":["R1:complete"]}' });
+    const answer = doneOf(await sendTurn({ turnId: randomUUID(), mode: 'deep', message: QUESTION })).assistantMessage;
+    assert.equal(answer.finishReason, 'stop');
+    const retry = stack.provider.calls[2];
+    assert.equal(retry.toolChoice, 'none');
+    assert.deepEqual(retry.tools.map(item => item.name), ['rota_task_search']);
+    assert.match(retry.messages.at(-1).content, /sayısı istenmişse.*aksi halde complete/);
+  });
+}
+
+test('sınırdaki on eşit görev yedi alan için yıldızla seçilebilir', async t => {
+  const stack = stackFor(t);
+  const task = stack.db.tasks.find(row => row.TaskId === TASKS.OVERDUE);
+  const text = 'Ortak termin';
+  for (let i = 0; i < 10; i++) stack.db.tasks.push({ ...task, TaskId: randomUUID(), Title: text + ' ' + i });
+  const fields = ['title', 'status', 'priority', 'plannedStart', 'plannedFinish', 'targetFinish', 'overdueDays'];
+  const request = { operation: 'rank', reasoning: 'synthesis', metrics: fields.map(field => 'task.' + field),
+    population: { tool: 'rota_task_search', collection: 'tasks', sort: 'overdue_days_desc' }, filters: { text, deadline: 'overdue' },
+    rank: { metric: 'task.overdueDays', order: 'desc', limit: 1 } };
+  const facts = fields.map(field => 'R1:data.tasks.*.' + field);
+  stack.provider.enqueue(nativePlan(request, [{ name: 'rota_task_search', arguments: { ...request.filters, sort: 'overdue_days_desc' } }]),
+    { ...emptyRound, finishReason: 'length' }, { type: 'answer', text: JSON.stringify({ kind: 'rota', facts }) });
+  const answer = doneOf(await sendTurn({ turnId: randomUUID(), mode: 'deep', message: 'Ortak termin içeren en gecikmiş görevler hangileri?' })).assistantMessage;
+  assert.equal(answer.finishReason, 'stop');
+  assert.equal(answer.content.match(/Ortak termin \d/g)?.length, 10);
+  assert.match(stack.provider.calls[2].messages.at(-1).content, /eşitleri.*alan başına \*.*somut indis/);
+});
+
+test('sayfa boyutu değişince yinelenen aynı adaylar son geçerli kanıtla açıklanır', async t => {
+  const stack = stackFor(t);
+  const text = 'Okuma görevi';
+  const request = { operation: 'value', metrics: ['task.status'], population: { tool: 'rota_task_detail' }, entities: [{ type: 'task', text }] };
+  const cut = { ...emptyRound, finishReason: 'length' };
+  stack.provider.enqueue(nativePlan(request, [{ name: 'rota_task_search', arguments: { text, limit: 1 } }]), cut, cut);
+  const answer = doneOf(await sendTurn({ turnId: randomUUID(), mode: 'deep', message: 'Okuma görevinin durumu nedir?' })).assistantMessage;
+  assert.equal(answer.finishReason, 'clarification');
+  assert.deepEqual(answer.evidence.map(item => item.id), ['R2']);
+  assert.match(answer.content, /Okuma görevi bir/);
+  assert.match(answer.content, /Okuma görevi iki/);
+  drained(stack.provider);
 });

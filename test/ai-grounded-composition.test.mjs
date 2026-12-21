@@ -10,11 +10,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { createAiStack } from './helpers/aiStack.mjs';
-import { AYSE, PROJECTS, TASKS, callRotaTool, callRotaTools, rotaToolSeed } from './helpers/aiToolFixtures.mjs';
+import { AYSE, ZEYNEP, PROJECTS, TASKS, callRotaTool, callRotaTools, rotaToolSeed } from './helpers/aiToolFixtures.mjs';
 import { coveringBlocks } from './helpers/compositionScenario.mjs';
 import { verifyRequested } from './helpers/requestScenario.mjs';
 
-const { buildComposition, hasCompositionChoice, COMPOSITION_LIMITS, parseCompositionResponse, renderComposition, validateComposition } = await import('../src/domain/ai/groundedComposition.js');
+const { buildComposition, defaultComposition, hasCompositionChoice, COMPOSITION_LIMITS, parseCompositionResponse, renderComposition, validateComposition } = await import('../src/domain/ai/groundedComposition.js');
 const { ANSWER_CHART_FENCE, answerChartFence, answerChartLabel, answerChartText, normalizeAnswerChart, parseAnswerChart } = await import('../src/domain/ai/answerChart.js');
 const { compositionMessages, compositionSystemPrompt } = await import('../src/server/ai/assistant/groundedPrompt.js');
 const { parseAssistantMarkdown } = await import('../src/features/ai/assistant/assistantMarkdown.js');
@@ -226,6 +226,8 @@ test('geçerli yuvalarla yanlış sıralama, çapraz kayıt ve ters karşılaşt
     return { index, presentation: verdict.presentation };
   });
   const records = buildComposition({ parts, question: 'İkisinin önceliğini karşılaştır' });
+  assert.deepEqual(records.view.propositions, []);
+  assert.match(compositionSystemPrompt(), /Önermesiz bölümde details veya rows yeterlidir/);
   const ordered = check(records, { blocks: [{ type: 'details', source: 'D2' }, { type: 'details', source: 'D1' }] });
   assert.equal(ordered.ok, true);
   assert.deepEqual(renderComposition(records, ordered).citedIds, ['R2', 'R1']);
@@ -808,3 +810,79 @@ test('nitelendirme varsayılan ve açık seçilmiş modeli aynı katı kimlik de
     }
   }
 });
+
+test('ayrıntılı sunucu düzeninde üç bölümün tüm sayıları kalır, otomatik grafik sayısı ikiyi aşmaz', async (t) => {
+  const stack = stackFor(t);
+  const args = ['2026-08', '2026-09', '2026-10'].map(month => ({ dateFrom: month + '-01', dateTo: month + '-28' }));
+  const { ledger } = await callRotaTools(stack, AYSE, args.map(filters => ['rota_task_analytics', { groupBy: 'status', ...filters }]));
+  const parts = args.map((filters, index) => {
+    const metrics = ['total', 'open', 'done'];
+    const verdict = verifyRequested(ledger, metrics.map(key => 'R' + (index + 1) + ':data.totals.' + key), {
+      operation: 'value', metrics: metrics.map(key => 'tasks.' + key), population: { tool: 'rota_task_analytics', groupBy: 'status' }, filters
+    });
+    assert.ok(verdict.ok, JSON.stringify(verdict.issues));
+    return { index, presentation: verdict.presentation };
+  });
+  const composition = buildComposition({ parts, detail: 'detailed' });
+  assert.equal(composition.render.charts.size, 3);
+  const rendered = renderComposition(composition, defaultComposition(composition));
+  assert.deepEqual(rendered.citedIds, ['R1', 'R2', 'R3']);
+  assert.equal(rendered.charts, 2);
+});
+
+test('dokuz önerme aynı bölümde iki kısa paragrafta doğrulanır', async (t) => {
+  const stack = stackFor(t);
+  stack.db.tasks.forEach((row, index) => {
+    const day = String(index % 27 + 1).padStart(2, '0');
+    for (const key of ['PlannedStart', 'PlannedFinish', 'ActualStart', 'ActualFinish']) row[key] = '2026-08-' + day;
+  });
+  const { ledger } = await callRotaTool(stack, AYSE, 'rota_task_search', { deadline: 'overdue', assignee: 'me' });
+  const dates = ['plannedStart', 'plannedFinish', 'actualStart', 'actualFinish'];
+  const verdict = verifyRequested(ledger, ['totalCount', 'data.tasks.*.title', ...dates.map(key => 'data.tasks.*.' + key)], {
+    ...OVERDUE_LIST, metrics: ['tasks.total', ...dates.map(key => 'task.' + key)]
+  });
+  assert.ok(verdict.ok, JSON.stringify(verdict.issues));
+  const composition = buildComposition({ parts: [{ index: 0, presentation: verdict.presentation }], detail: 'detailed' });
+  const ids = composition.view.propositions.map(item => item.id);
+  assert.ok(ids.length >= 9, String(ids.length));
+  const paragraph = items => ({ type: 'say', text: items.map(id => '{' + id + '}').join(' ') });
+  const rows = { type: 'rows', source: 'T1' };
+  const checked = check(composition, { blocks: [paragraph(ids.slice(0, 5)), paragraph(ids.slice(5, 9)), rows] });
+  assert.ok(checked.ok, JSON.stringify(checked.issues));
+  assert.equal(renderComposition(composition, checked).said, 9);
+  const automatic = defaultComposition(composition);
+  const paragraphText = renderComposition(composition, automatic).text.split('“Gerçekleşen bitiş”')[1].split('【')[0];
+  assert.equal(paragraphText.match(/\b1 Ağustos 2026/g)?.length, 1);
+  assert.equal(paragraphText.match(/\b11 Ağustos 2026/g)?.length, 1);
+  assert.match(paragraphText, /1 Ağustos 2026.*en geç tarih ise .*11 Ağustos 2026/);
+  assert.equal(renderComposition(composition, automatic).said, ids.length);
+  assert.equal(automatic.blocks.filter(block => block.type === 'say').length, 2);
+  const limited = { ...composition, render: { ...composition.render, limits: { ...composition.render.limits, maxSayBlocks: 1 } } };
+  const compact = defaultComposition(limited);
+  assert.equal(compact?.blocks.filter(block => block.type === "say").length, 1);
+  assert.ok(renderComposition(limited, compact).said >= 6);
+  assert.match(compositionSystemPrompt(), /say.text.*8.*yeni say/);
+});
+
+for (const person of [true, false]) {
+  test(`aynı bölümde iki ${person ? 'kişinin' : 'bağımlı projenin'} sayıları tek özne başlığı almaz`, async t => {
+    const stack = stackFor(t);
+    const ids = person ? [AYSE, ZEYNEP] : [PROJECTS.FULL, PROJECTS.READ];
+    const { ledger } = await callRotaTools(stack, AYSE, ids.map(id => ['rota_task_search', person ? { personSicil: id } : { projectId: id }]));
+    const parts = ids.map((id, position) => {
+      const verdict = verifyRequested(ledger, ['R' + (position + 1) + ':totalCount'], {
+        operation: 'value', metrics: ['tasks.total'], population: { tool: 'rota_task_search' },
+        entities: [{ type: person ? 'person' : 'project', id: String(id) }]
+      });
+      assert.ok(verdict.ok, JSON.stringify(verdict.issues));
+      return { index: 0, presentation: verdict.presentation };
+    });
+    assert.ok(buildComposition({ parts: parts.slice(0, 1) }).view.titles.length);
+    if (person) parts[0].presentation = { ...parts[0].presentation, facts: parts.flatMap(part => part.presentation.facts) };
+    const sheet = buildComposition({ parts: person ? parts.slice(0, 1) : parts, detail: 'detailed' });
+    assert.deepEqual(sheet.view.titles.map(title => title.text), ['Görevler']);
+    const answer = renderComposition(sheet, defaultComposition(sheet));
+    assert.deepEqual(answer.citedIds, ['R1', 'R2']);
+    for (const entry of ledger.requestEntries()) assert.ok(answer.text.includes('**' + entry.payload.totalCount + '**'), answer.text);
+  });
+}

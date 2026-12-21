@@ -197,6 +197,7 @@
 /* Başlık ve yazma alanı sığmadığında panel kayar; konuşma alanı sıfırlanmaz. */
 .rota-assistant-body { position: relative; flex: 1 1 auto; min-height: min(5lh, 35%); display: flex; flex-direction: column; }
 .rota-assistant-scroll {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
@@ -307,6 +308,13 @@
 .rota-assistant-suggestion:focus-visible > .rota-assistant-suggestion-go { opacity: 1; transform: none; }
 .rota-assistant-suggestion:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-sm); }
 .rota-assistant-recent { display: flex; flex-direction: column; gap: 4px; margin-top: 28px; }
+/* Kısa pencerelerde çift iç boşluğu azalt, düğmelerin hedef boyutunu koru. */
+@media (max-height: 800px) {
+  .rota-assistant-welcome { padding-block: 6px 0; }
+  .rota-assistant-suggestions, .rota-assistant-recent { margin-top: 14px; }
+  .rota-assistant-scope { margin-top: 12px; padding-top: 10px; }
+  .rota-assistant.is-focused .rota-assistant-body .rota-assistant-scroll { padding-block: 12px; }
+}
 .rota-assistant-recent-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
 /* ── Konuşma geçmişi ───────────────────────────────────────────── */
@@ -348,6 +356,8 @@
 /* ── Konuşma akışı ─────────────────────────────────────────────── */
 .rota-assistant-thread-wrap { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .rota-assistant-thread {
+  /* Mutlak konumlu ekran okuyucu etiketleri de konuşma ile kayar. */
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;

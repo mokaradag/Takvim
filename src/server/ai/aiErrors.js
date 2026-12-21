@@ -35,6 +35,11 @@ export function isAiError(error) {
   return error instanceof AiError;
 }
 
+// Açık başarısızlık, geçici bağlantı kaybına uygulanan yedek yanıta dönüşmemeli.
+export function isFailedCompletion(error) {
+  return error?.details?.reason === 'COMPLETION_FAILED' || error?.details?.reason === 'STREAM_ERROR_EVENT';
+}
+
 /** Oturum/yetki/veritabanı hataları kodunu korur; geri kalan her şey AI_INTERNAL_ERROR olur. */
 export function toAiFailure(error) {
   if (error instanceof ServerPersistenceError) return error;

@@ -229,13 +229,14 @@ test("tek çalışanı kaldırmak yönetici durumu sürse de yetki dönemini de�
   assert.equal(result.outcome, 'unavailable');
 });
 
-test("çıktı kesilmesi daha az iddiayla toparlanır; kısmi JSON yeniden oynatılmaz", async (t) => {
+test("çıktı kesilmesi zorunlu eşleşmeleri koruyan kısa seçimle toparlanır; kısmi JSON yeniden oynatılmaz", async (t) => {
   const named = { operation: 'value', metrics: ['task.status', 'task.project'], entities: [{ type: 'task', text: 'Radar test planı' }] };
   const { result, inputs } = await turn(t, [calls('rota_task_search', { text: 'Radar test planı' }, 'call', named), reply('{"kind":"rota","claims":[', 'length'),
     (input) => reply(evidenceReply(claimFor(results(input)[0], 'data.tasks.0.status'), claimFor(results(input)[0], 'data.tasks.0.project.name')))], { user: 'Radar test planı görevinin durumu ve projesi nedir?' });
   assert.equal(result.outcome, 'grounded');
   assert.equal(result.repaired, true);
-  assert.match(systemText(inputs[2].messages), /En fazla 8 iddia/);
+  assert.match(inputs[2].messages.at(-1).content, /zorunlu varlık ve ölçü eşleşmelerini koruyan en kısa geçerli facts/);
+  assert.doesNotMatch(systemText(inputs[2].messages), /En fazla 8 iddia/);
   assert.equal(inputs[2].messages.some((message) => message.content === '{"kind":"rota","claims":['), false);
 });
 

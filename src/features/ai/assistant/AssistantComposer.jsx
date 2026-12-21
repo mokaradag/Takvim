@@ -133,10 +133,12 @@ export function AssistantComposer({
   includeText = false,
   onIncludeTextChange,
   maxChars,
+  formRef,
   inputRef
 }) {
   const inputId = useId();
   const hintId = useId();
+  const keyboardId = useId();
   const counterId = useId();
   const textHelpId = useId();
   const modeHelpId = useId();
@@ -150,7 +152,8 @@ export function AssistantComposer({
   const normalizedLength = normalizedValue.length;
   const overLimit = normalizedLength > maxChars;
   const blank = !normalizedValue;
-  const canSubmit = !disabled && !submitDisabled && !generating && !blank && !overLimit;
+  const submissionEnabled = !disabled && !submitDisabled && !generating;
+  const canSubmit = submissionEnabled && !blank && !overLimit;
   const counter = characterCountLabel(normalizedLength, maxChars);
 
   // Alan içeriğe göre büyür; üst sınır CSS'tedir (sonrası kendi içinde kayar).
@@ -185,7 +188,7 @@ export function AssistantComposer({
       altKey: event.altKey,
       keyCode: event.keyCode,
       isComposing: event.nativeEvent?.isComposing
-    }, { canSubmit: !generating && !disabled && !submitDisabled });
+    }, { canSubmit: !event.repeat && !generating && !disabled && !submitDisabled });
     if (action === 'send') {
       event.preventDefault();
       submit();
@@ -197,6 +200,7 @@ export function AssistantComposer({
 
   return (
     <form
+      ref={formRef}
       className="rota-assistant-composer"
       onSubmit={(event) => {
         event.preventDefault();
@@ -214,8 +218,8 @@ export function AssistantComposer({
           placeholder="Bilgin’e sorun…"
           disabled={disabled}
           aria-invalid={overLimit || undefined}
-          aria-describedby={`${hintId} ${counterId}`}
-          enterKeyHint="send"
+          aria-describedby={`${hintId} ${counterId} ${keyboardId}`}
+          enterKeyHint={canSubmit ? 'send' : undefined}
           onChange={(event) => {
             onChange(event.target.value);
             if (hint) setHint(null);
@@ -247,7 +251,7 @@ export function AssistantComposer({
             />
           )}
           <span id={counterId} className="rota-assistant-composer-counter">
-            {counter && !overLimit ? counter : <span className="sr-only">Enter gönderir, Shift+Enter yeni satır ekler.</span>}
+            {counter && !overLimit ? counter : null}
           </span>
           <ModeToggle mode={mode} modes={modes} onChange={onModeChange} disabled={disabled || generating} helpId={modeHelpId} />
           {/* Gönder ile Durdur aynı boyutta ve aynı sabit yuvada yer değiştirir; öteki denetimler kaymaz. */}
@@ -268,8 +272,9 @@ export function AssistantComposer({
       <span id={textHelpId} className="sr-only">{INCLUDE_TEXT_HELP}</span>
       <span id={modeHelpId} className="sr-only">{DEEP_MODE_HELP}</span>
       <p id={hintId} className={`rota-assistant-composer-hint${hint || overLimit ? ' is-warn' : ''}`} aria-live="polite">
-        {hint || (overLimit ? `İleti en fazla ${maxChars.toLocaleString('tr-TR')} karakter olabilir.` : '')}
+        {hint || (overLimit ? `İleti en fazla ${maxChars.toLocaleString('tr-TR')} karakter olabilir.` : null)}
       </p>
+      <span id={keyboardId} className="sr-only">{submissionEnabled ? 'Enter gönderir, Shift+Enter yeni satır ekler.' : 'Gönderim şu anda kapalı. Shift+Enter yeni satır ekler.'}</span>
       {dataEnabled && dataUnavailableMessage && <p className="rota-assistant-composer-note" role="status">{dataUnavailableMessage}</p>}
     </form>
   );
