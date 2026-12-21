@@ -116,5 +116,6 @@ uygulamanın ilk yüküne girmez.
 
 | Dosya | İçerik |
 | --- | --- |
-| `gorseller/*.png` | Seçilmiş ekran görüntüleri (palet sıkıştırmalı) ve bir belge sayfa görünümü |
 | `canli-model-kullanimi.json` | Canlı çağrının içeriksiz kullanım kaydı ve bütçe tavanları |
+
+Seçilmiş ekran görüntüleri ve belge sayfa görünümü, depo boyutunu azaltmak için kaldırılmıştır.

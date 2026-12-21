@@ -8,3 +8,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Görsel kabul kayıtları geçici çıktıdır; depoya eklenmez.
+/docs/kayitlar/**/*.png
