@@ -1377,9 +1377,9 @@ export function defaultComposition(composition) {
   const blocks = [];
   const limits = render.limits || COMPOSITION_LIMITS;
   let visualsLeft = contract.visuals;
-  for (const part of parts.slice(0, limits.maxSayBlocks)) {
+  for (const part of parts) {
     const title = [...render.titles.values()].find((item) => item.part === part);
-    if (title) blocks.push({ type: 'title', source: title.id });
+    if (title && render.sectioned) blocks.push({ type: 'title', source: title.id });
     // Tablosu çizilen bölümde döküm cümlesi tabloyu yineler: yalnızca bölümün asgari anlatımı için gerekiyorsa söylenir.
     const tabled = [...render.tables.values()].some((table) => table.part === part);
     const available = [...render.propositions.values()].filter((item) => item.part === part);
@@ -1388,25 +1388,16 @@ export function defaultComposition(composition) {
     // Bütçe önce analist sonuçlarına ayrılır (türetilmiş önermeler onları düşüremez); paragraf sırası önerme sırasıdır.
     const budget = contract.maxNarrated;
     // Sunucu çekincesi (required) bütçeden önce gelir: eksik nüfus notu hiçbir ayrıntı düzeyinde düşmez.
-    const kept = new Set([...preferred.filter((item) => item.required), ...preferred.filter((item) => item.analyst && !item.required),
+    const kept = new Set([...available.filter((item) => item.required), ...available.filter((item) => item.analyst && !item.required),
       ...preferred.filter((item) => !item.analyst && !item.required)].slice(0, budget).map((item) => item.id));
-    const said = [...preferred.filter((item) => !item.analyst && !item.required), ...preferred.filter((item) => item.analyst), ...preferred.filter((item) => item.required)]
+    const said = [...preferred.filter((item) => !item.analyst && !item.required), ...available.filter((item) => item.analyst && !item.required), ...available.filter((item) => item.required)]
       .filter((item) => kept.has(item.id)).map((item) => item.id);
     // Analitik genel görünümün göstergeleri (KPI) ayrıntılı yanıtta ya da görselleştirme isteğinde gösterilir.
     const kpi = !chart && visualsLeft > 0 && normalizeAnswerDetail(render.detail) === 'detailed' ? [...render.charts.values()].find((item) => item.part === part && item.types[0] === 'kpi') : null;
     if (kpi) visualsLeft -= 1;
     const partChart = chart && render.charts.get(chart.id).part === part ? chart : kpi ? { id: kpi.id, style: 'kpi' } : null;
     const tabledPart = [...render.tables.values()].some((table) => table.part === part);
-    for (let start = 0; start < said.length;) {
-      let end = start + COMPOSITION_LIMITS.maxSayItems;
-      const last = render.propositions.get(said[end - 1]);
-      const next = render.propositions.get(said[end]);
-      // Aynı sütunun iki ucu yalnız aynı paragrafta tek cümleye dönüşür.
-      if (last?.fluent?.pair && next?.fluent?.pair && last.table === next.table && last.column === next.column
-        && last.fluent.pair.role !== next.fluent.pair.role) end -= 1;
-      blocks.push({ type: 'say', items: said.slice(start, end) });
-      start = end;
-    }
+    if (said.length) blocks.push({ type: 'say', items: said });
     if (!said.length && !tabledPart) {
       // Önermesi ve tablosu olmayan bölüm (başlığı boş kalmaz): önce bölümün sunucu ayrıntısı, o da yoksa grafiğe yönlendiren
       // sunucu cümlesi (yalnızca gösterge kartı olan bölüm).
@@ -1420,6 +1411,31 @@ export function defaultComposition(composition) {
       if (partChart && render.charts.get(partChart.id).table === table.id) blocks.push({ type: 'chart', source: partChart.id, style: partChart.style });
     }
     if (partChart && render.charts.get(partChart.id).table == null) blocks.push({ type: 'chart', source: partChart.id, style: partChart.style });
+  }
+  // Her bölümün ilk paragrafı ve grafiğe yönlendirmeler yerini aldıktan sonra kalan alanı bölüştür.
+  const paragraphs = blocks.filter(block => block.type === 'say');
+  let extra = Math.min(limits.maxSayBlocks - paragraphs.length, limits.maxBlocks - blocks.length);
+  if (extra < 0) return null;
+  const paired = (left, right) => left?.fluent?.pair && right?.fluent?.pair && left.table === right.table
+    && left.column === right.column && left.fluent.pair.role !== right.fluent.pair.role;
+  for (const block of paragraphs) {
+    const items = block.items.map(id => render.propositions.get(id));
+    if (items.length <= limits.maxSayItems) continue;
+    if (extra > 0) {
+      // İki uç aynı cümleye dönüşür. Ayrıntılı sözleşmede tek ek paragraf yeterlidir.
+      const end = limits.maxSayItems - Number(Boolean(paired(items[limits.maxSayItems - 1], items[limits.maxSayItems])));
+      blocks.splice(blocks.indexOf(block) + 1, 0, { type: 'say', items: block.items.splice(end) });
+      extra -= 1;
+    } else {
+      // Sadece isteğe bağlı türetmeleri çıkar. Çekinceyi, analist sonucunu ya da bir çiftin tek ucunu düşürme.
+      for (let i = items.length - 1; i >= 0 && items.length > limits.maxSayItems; i--) {
+        const end = i + 1;
+        if (paired(items[i - 1], items[i])) i -= 1;
+        if (!items.slice(i, end).some(item => item.required || item.analyst)) items.splice(i, end - i);
+      }
+      if (items.length > limits.maxSayItems) return null;
+      block.items = items.map(item => item.id);
+    }
   }
   if (!blocks.length || blocks.length > limits.maxBlocks) return null;
   const checked = validateComposition(composition, { blocks });

@@ -20,7 +20,7 @@ import { logEvent } from '../../observability/structuredLogger.js';
 import { readAiConfig, requireAiAvailable } from '../aiConfig.js';
 import { assertAiDirectoryMember, loadAiCredentialStatus } from '../aiCredentialService.js';
 import { abortableDelay, AI_DIRECTORY_PREFLIGHT_TIMEOUT_MS, createAiDeadline, raceWithAbort } from '../aiDeadline.js';
-import { AiError, isAiError } from '../aiErrors.js';
+import { AiError, isAiError, isFailedCompletion } from '../aiErrors.js';
 import { getAiGateway } from '../aiRuntime.js';
 import { recordGroundedEscalation } from '../aiTelemetry.js';
 import { createAiSqlGate } from '../aiSqlGate.js';
@@ -1007,7 +1007,7 @@ async function escalateGroundedTurn(turn, request, { signal, onText, runIn }) {
     result = await runIn(turn.escalationProfile, { resume: request.resume }, request.queueTimeoutMs ? { queueTimeoutMs: request.queueTimeoutMs } : {});
   } catch (error) {
     // Yalnızca yapay zekâ hizmetinin hatası Standart sonucuna döner; iptal, kimlik ve veri hataları turu bitirir.
-    if (signal?.aborted || !isAiError(error) || [AI_ERROR_CODES.AI_CANCELLED, AI_ERROR_CODES.AI_UNAUTHORIZED,
+    if (signal?.aborted || !isAiError(error) || isFailedCompletion(error) || [AI_ERROR_CODES.AI_CANCELLED, AI_ERROR_CODES.AI_UNAUTHORIZED,
       AI_ERROR_CODES.AI_KEY_INVALID, AI_ERROR_CODES.AI_KEY_MISSING].includes(error.code)) {
       telemetry('error');
       request.traceError?.(error);
@@ -1018,9 +1018,9 @@ async function escalateGroundedTurn(turn, request, { signal, onText, runIn }) {
     const capacityError = code => code === AI_ERROR_CODES.AI_QUEUE_TIMEOUT || code === AI_ERROR_CODES.AI_BUSY;
     // Süre aşımı doğrulama hatası değildir: sağlayıcının yoğunluğu güvenli iletiyle gizlenmez. Anlatım devrinde
     // doğrulanmış yanıt hazırdır; teslim kendi yetki denetimiyle yine denenir.
-    if (capacityError(error.code) && request.canRepairPlan?.()) {
+    if (capacityError(error.code) && request.canRepair?.()) {
       try {
-        result = await runIn(turn.profile, { resume: request.resume, repairPlan: true });
+        result = await runIn(turn.profile, { resume: request.resume, resumeRepair: true });
       } catch (repairError) {
         if (signal?.aborted || !isAiError(repairError) || !capacityError(repairError.code)) {
           telemetry(admissionOutcome, request.resume.models);

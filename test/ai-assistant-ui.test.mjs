@@ -2910,3 +2910,36 @@ test('kaydırma olayı beklerken gelen akış parçası okuru aşağı çekmez',
   assert.ok(findElement(view.output, element => element.props?.className === 'rota-assistant-jump'));
   view.unmount();
 });
+
+test('aynı yanıt kısalınca sıkışan alt kenar izlenir, okur yalnız en altta takibe döner', () => {
+  const turns = [{ key: 'tur', user: { content: 'Soru' }, answer: { status: 'failed', content: 'Kısmi' } }];
+  const view = mountComponent(AssistantThread, { conversationKey: 'a', turns });
+  const node = { scrollTop: 800, scrollHeight: 1000, clientHeight: 200, scrollTo() { this.scrollTop = this.scrollHeight - this.clientHeight; } };
+  const scroll = findElement(view.output, element => element.props?.className === 'rota-assistant-thread');
+  scroll.ref.current = node;
+  const move = () => scroll.props.onScroll({ currentTarget: node });
+  const update = (content, status) => {
+    turns[0].answer = { content, status };
+    view.render({ conversationKey: 'a', turns });
+  };
+  move();
+  node.scrollTop = 100;
+  node.scrollHeight = 300;
+  update('', 'waiting');
+  node.scrollHeight += 90;
+  update('Yeni', 'streaming');
+  assert.equal(node.scrollTop, 190);
+  node.scrollTop -= 16;
+  move();
+  node.scrollTop += 1;
+  move();
+  node.scrollHeight += 20;
+  update('Yeni parça', 'streaming');
+  assert.equal(node.scrollTop, 175);
+  node.scrollTop = 210;
+  move();
+  node.scrollHeight += 40;
+  update('Yeni parça geldi', 'streaming');
+  assert.equal(node.scrollTop, 250);
+  view.unmount();
+});

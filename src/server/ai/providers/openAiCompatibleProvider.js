@@ -189,7 +189,7 @@ function assertCompletionMetadata(payload, choice, reason) {
   }
 }
 
-export function parseChatCompletion(payload, { streaming = false } = {}) {
+export function parseChatCompletion(payload, { streaming = false, strictDocument = false } = {}) {
   if (payload?.error != null) throw streamInterrupted('STREAM_ERROR_EVENT');
   const choice = Array.isArray(payload?.choices) ? primaryChoice(payload.choices) : null;
   const message = choice?.message;
@@ -197,8 +197,10 @@ export function parseChatCompletion(payload, { streaming = false } = {}) {
   if (message.role !== 'assistant') throw invalidResponse('INVALID_ROLE');
   assertCompletionMetadata(payload, choice, streaming ? 'STREAM_EVENT_MALFORMED' : 'COMPLETION_METADATA_INVALID');
   const { content, reasoning } = completionContent(message, streaming ? 'STREAM_EVENT_MALFORMED' : 'INVALID_CONTENT');
+  // Raporun tek belge sözleşmesi dizi birleştirmeyi ve gizli ön ek çıkarmayı kabul etmez.
+  if (strictDocument && (Array.isArray(message.content) || content.trimStart().startsWith('<think>'))) throw invalidResponse('INVALID_CONTENT');
   const think = createLeadingThinkFilter();
-  const text = think.push(content) + think.end();
+  const text = strictDocument ? content : think.push(content) + think.end();
   const reasoningTokens = reportedReasoningTokens(payload.usage);
   return {
     text,
@@ -371,7 +373,7 @@ export function createOpenAiCompatibleProvider({
   return {
     kind: 'openai-compatible',
 
-    async chatCompletion({ baseUrl, apiKey, model, messages, maxOutputTokens = null, sampling = null, signal }) {
+    async chatCompletion({ baseUrl, apiKey, model, messages, maxOutputTokens = null, sampling = null, strictDocument = false, signal }) {
       const samplingFields = {};
       if (sampling !== null && sampling !== undefined) {
         if (typeof sampling !== 'object' || Array.isArray(sampling)) {
@@ -399,7 +401,7 @@ export function createOpenAiCompatibleProvider({
         await discardBody(response);
         throw classifyProviderStatus(response.status, response.headers.get('retry-after'));
       }
-      return parseChatCompletion(await readBoundedJson(response, maxResponseBytes, signal));
+      return parseChatCompletion(await readBoundedJson(response, maxResponseBytes, signal), { strictDocument });
     },
 
     /**

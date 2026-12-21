@@ -4,7 +4,7 @@ import { AI_CAPABILITIES } from '../../../domain/ai/aiModelRegistry.js';
 import { ANSWER_DETAIL_CONTRACT, normalizeAnswerDetail } from '../../../domain/ai/answerDetail.js';
 import { COMPOSITION_LIMITS, defaultComposition, ensureChart, parseCompositionResponse, renderComposition, validateComposition } from '../../../domain/ai/groundedComposition.js';
 import { TOOL_LIMITS } from '../tools/toolLimits.js';
-import { AiError, isAiError } from '../aiErrors.js';
+import { AiError, isAiError, isFailedCompletion } from '../aiErrors.js';
 import { compositionMessages } from './groundedPrompt.js';
 
 /**
@@ -71,7 +71,7 @@ export async function composeGroundedAnswer({ session, composition, onStart = nu
   } catch (error) {
     onRound?.({ startedAt, budget, error });
     // Turun kendisi bittiyse (kullanıcı iptali, oturum süre sınırı) düzen beklenmez; hata turu sonlandırır.
-    if (session.signal?.aborted || !isAiError(error)) throw error;
+    if (session.signal?.aborted || !isAiError(error) || isFailedCompletion(error)) throw error;
     if (controller.signal.aborted) return { ok: false, reason: 'TIMEOUT' };
     if (error.code === AI_ERROR_CODES.AI_CANCELLED) throw error;
     if (error.code === AI_ERROR_CODES.AI_TIMEOUT) return { ok: false, reason: 'TIMEOUT' };

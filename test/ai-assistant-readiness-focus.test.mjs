@@ -36,16 +36,18 @@ function panelFor(t, focused, listing, detail) {
 }
 
 for (const focused of [false, true]) {
-  test(`${focused ? 'kipli' : 'yan'} panelde hazırlık reddi odağı bildirime, yeniden deneme taslağa taşır`, async (t) => {
+  test(`${focused ? 'kipli' : 'yan'} panelde geçici hazırlık hatası duyurulur, yazma odağı ve yeniden deneme korunur`, async (t) => {
     const { host, fail, succeed } = panelFor(t, focused);
     for (let i = 0; i < 2; i++) {
       await fail();
-      assert.equal(document.activeElement, host.querySelector('[role="alert"]'));
+      assert.ok(host.querySelector('[role="alert"]'));
+      assert.ok(!host.querySelector('.is-welcome, .rota-assistant-motif'));
+      assert.ok(document.activeElement === host.querySelector('textarea'));
       assert.equal(host.querySelector('textarea').readOnly, false);
       assert.equal(host.querySelector('textarea').disabled, false);
       assert.equal(button('Gönder', host).disabled, true);
       click(button('Yeniden dene', host));
-      assert.equal(document.activeElement, host.querySelector('textarea'));
+      assert.ok(document.activeElement === host.querySelector('textarea'));
       assert.equal(document.activeElement.value, 'Haftalık özet');
     }
     await succeed();
@@ -89,10 +91,15 @@ test('hazırlık sırasında basılı Enter göndermez, tuş bırakılıp yenide
     return event.defaultPrevented;
   };
   const hint = () => input.getAttribute('aria-describedby').split(' ').map(id => document.getElementById(id).textContent).join(' ');
+  const live = () => host.querySelector('.rota-assistant-composer-hint').textContent;
+  assert.equal(live(), '');
+  assert.equal(input.getAttribute('enterkeyhint'), null);
   assert.match(hint(), /Gönderim şu anda kapalı/);
   assert.doesNotMatch(hint(), /Enter gönderir/);
   assert.ok(enter());
   await succeed();
+  assert.equal(live(), '');
+  assert.equal(input.getAttribute('enterkeyhint'), 'send');
   assert.match(hint(), /Enter gönderir/);
   assert.ok(enter({ repeat: true }));
   assert.equal(enter({ shiftKey: true, repeat: true }), false);
@@ -102,6 +109,8 @@ test('hazırlık sırasında basılı Enter göndermez, tuş bırakılıp yenide
   enter({}, 'keyup');
   assert.ok(enter());
   assert.deepEqual(sent, ['Haftalık özet']);
+  assert.equal(live(), '');
+  assert.equal(input.getAttribute('enterkeyhint'), null);
 });
 
 for (const code of ['SESSION_REQUIRED', 'UNAUTHORIZED']) {
@@ -120,19 +129,20 @@ for (const code of ['SESSION_REQUIRED', 'UNAUTHORIZED']) {
   });
 }
 
-for (const moved of [false, true]) {
-  test(`hazırlık düzelince odak ${moved ? 'kullanıcının seçtiği düğmede kalır' : 'bildirimden taslağa geçer'}`, async (t) => {
+for (const moved of [false, true, 'taslak']) {
+  test(`hazırlık düzelince odak ${moved === 'taslak' ? 'kopyalama alanından yazma alanına geçer' : moved ? 'kullanıcının seçtiği düğmede kalır' : 'bildirimden taslağa geçer'}`, async (t) => {
     const { host, unavailable, refresh, succeed } = panelFor(t, false);
     await unavailable();
     assert.equal(document.activeElement, host.querySelector('[role="alert"]'));
     assert.equal(host.querySelector('textarea[readonly]').value, 'Haftalık özet');
     refresh();
     const close = host.querySelector('[aria-label="Bilgin’i kapat"]');
-    if (moved) close.focus();
+    if (moved === 'taslak') host.querySelector('textarea[readonly]').focus();
+    else if (moved) close.focus();
     await succeed();
     assert.equal(host.querySelectorAll('textarea').length, 1);
     assert.equal(host.querySelector('textarea:not([readonly])').value, 'Haftalık özet');
-    assert.ok(document.activeElement === (moved ? close : host.querySelector('textarea')));
+    assert.ok(document.activeElement === (moved === true ? close : host.querySelector('textarea')));
   });
 }
 
@@ -204,6 +214,52 @@ test('konuşma içindeki gönder düğmesinden uyarıya ve ayarlar eyleminden ya
   alert.querySelector('button').focus();
   refresh();
   await succeed();
-  assert.equal(document.activeElement, host.querySelector('textarea'));
+  assert.ok(document.activeElement === host.querySelector('textarea'));
   assert.equal(document.activeElement.value, 'Yeni soru');
+});
+
+test('silinmiş kaydın uyarısından yeni konuşmaya geçince ilk taslak bir kez taşınır', async t => {
+  const { host, succeed, sent } = panelFor(t, false, history, { ok: false, code: 'NOT_FOUND' });
+  await succeed();
+  click(host.querySelector('.rota-assistant-history-title'));
+  await act(async () => {});
+  click(button('Yeni konuşma başlat', host.querySelector('.rota-assistant-notice')));
+  assert.equal(host.querySelector('textarea:not([readonly])').value, 'Haftalık özet');
+  assert.deepEqual(sent, []);
+});
+
+test('oturum reddi yenileme ve ağ hatası boyunca yetkili hazırlığa kadar sürer', async t => {
+  const { host, fail, refresh, controller, succeed, sent } = panelFor(t, false);
+  await fail('SESSION_REQUIRED');
+  const locked = () => {
+    assert.equal(controller.getState().failure?.action, 'reload');
+    assert.equal(host.querySelector('textarea[readonly]')?.value, 'Haftalık özet');
+    assert.equal(controller.canSend(), false);
+  };
+  refresh();
+  locked();
+  await fail('NETWORK');
+  locked();
+  refresh();
+  await succeed();
+  assert.equal(host.querySelector('textarea:not([readonly])').value, 'Haftalık özet');
+  assert.deepEqual(sent, []);
+});
+
+test('yenileme hatasında yeni konuşma da gönderimi engeller ve yeniden denemeyi gösterir', async t => {
+  const { host, fail, refresh, controller, succeed, sent } = panelFor(t, false);
+  await succeed();
+  refresh();
+  await fail('NETWORK');
+  assert.ok(button('Yeniden dene', host));
+  click(button('Yeni konuşma', host));
+  assert.equal(controller.canSend(), false);
+  click(button('Yeniden dene', host));
+  assert.equal(controller.canSend(), false);
+  const close = host.querySelector('[aria-label="Bilgin’i kapat"]');
+  close.focus();
+  await succeed();
+  assert.ok(document.activeElement === close);
+  assert.equal(controller.canSend(), true);
+  assert.deepEqual(sent, []);
 });

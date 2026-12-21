@@ -781,6 +781,7 @@ for (const [finishReason, reason] of [['length', 'LENGTH'], ['stop', 'EMPTY']]) 
     const response = await sendTurn({ turnId: randomUUID(), message: QUESTION });
     const answer = doneOf(response).assistantMessage;
     assert.equal(answer.finishReason, 'stop');
+    assert.doesNotMatch(answer.content, /^#### /m);
     assert.deepEqual(answer.evidence.map((entry) => entry.id), ['R1']);
     assert.match(answer.content, /\*\*3\*\* gecikmiş/);
     assert.match(answer.content, /\|.*Termin.*\|/);

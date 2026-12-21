@@ -488,7 +488,7 @@ for (const format of ['JSON', 'SSE']) {
 
   test(`${format} işlevden önce kesilen çağrı ve filtrelenen plan yürütülmez`, async () => {
     const call = { id: 'call_a', type: 'function' };
-    for (const provider of [wire([call]), wire([{ id: call.id }]), wire([{ ...call, function: null }]),
+    for (const provider of [wire([call]), wire([{ type: 'function', function: null }]), wire([{ id: call.id }]), wire([{ ...call, function: null }]),
       wire([{ ...call, function: { name: 'rota_plan', arguments: '{}' } }], 'content_filter')]) {
       const events = await collect(await toolStream(provider));
       assert.equal(events.some(event => event.type === 'tool_call_started'), true);
@@ -599,5 +599,52 @@ test('bilinen gizli parçanın bozuk alanı araç teslimini bitişten sonra da e
     ]) {
       await assert.rejects(async () => collect(await toolStream(providerWith(respond).provider)), { code: 'AI_PROVIDER_RESPONSE_INVALID' });
     }
+  }
+});
+
+for (const finish_reason of ['content_filter', 'error']) {
+  test(`JSON ve SSE için ${finish_reason} planı ve dolu seçimi tekrarsız sonlandırır`, async t => {
+    for (const delta of [
+      { tool_calls: [{ function: { name: 'rota_plan', arguments: '{}' } }] },
+      { content: [{ type: 'text', text: '{"kind":' }, { type: 'output_text', text: '"rota"}' }] }
+    ]) {
+      for (const respond of [
+        () => Response.json({ choices: [{ message: { role: 'assistant', ...delta }, finish_reason }] }),
+        () => sseResponse([chunk(delta), chunk({}, { finish_reason })])
+      ]) {
+        const { provider, requests } = providerWith(respond);
+        const { gateway } = gatewayFor(t, { provider });
+        await assert.rejects(gateway.runToolSession({ profile: 'chat.tools', run: session =>
+          session.round({ messages: TRANSCRIPT.slice(0, 2), tools: TOOLS }) }),
+        error => error.details?.reason === 'COMPLETION_FAILED');
+        assert.equal(requests.length, 1);
+        assert.equal(aiTelemetrySnapshot().emptyCompletions, 0);
+      }
+    }
+  });
+}
+
+test('tek JSON dizi biçimindeki planı doğrulayıcıya metin olarak verir', async () => {
+  const message = { role: 'assistant', tool_calls: [{ function: { name: 'rota_plan', arguments: [] } }] };
+  const { provider } = providerWith(() => Response.json({ choices: [{ message, finish_reason: 'tool_calls' }] }));
+  assert.equal((await collect(await toolStream(provider))).at(-1).toolCalls[0].arguments, '[]');
+});
+
+test('araçsız akış çelişen bitişi reddeder', async () => {
+  const { provider } = providerWith(() => sseResponse([chunk({ content: 'metin' }, { finish_reason: 'stop' }), chunk({}, { finish_reason: 'length' })]));
+  await rejectsWithReason(collect(await provider.streamChatCompletion({ messages: TRANSCRIPT })), 'CONFLICTING_FINISH_REASON');
+});
+
+test('rapor yazarı yalnız değişmemiş belge dizesini alır, sohbet açık parçaları birleştirir', async t => {
+  const doc = '  {"blocks":[]}';
+  for (const content of [doc, '<think>özel</think>' + doc, '<think></think>' + doc,
+    [{ type: 'text', text: '  {"blocks":' }, { type: 'output_text', text: '[]}' }]]) {
+    const message = { role: 'assistant', content, reasoning_content: 'özel' };
+    const { provider } = providerWith(() => Response.json({ choices: [{ message, finish_reason: 'stop' }] }));
+    const { gateway } = gatewayFor(t, { provider });
+    const report = gateway.completeChat({ profile: 'report.writer', messages: TRANSCRIPT.slice(0, 2), requireText: true });
+    if (content === doc) assert.equal((await report).text, doc);
+    else await assert.rejects(report, error => error.details?.reason === 'INVALID_CONTENT' && !JSON.stringify(error).includes('özel'));
+    assert.equal((await provider.chatCompletion({ messages: TRANSCRIPT })).text, doc.trim());
   }
 });

@@ -108,6 +108,7 @@ export function primaryChoice(choices) {
 export function completionFinishReason(value) {
   const reason = value?.trim().toLowerCase();
   if (!reason) return null;
+  if (reason === 'error') throw invalid('COMPLETION_FAILED');
   return reason === 'max_tokens' || reason === 'max_output_tokens' ? 'length' : reason.slice(0, 40);
 }
 
@@ -280,13 +281,13 @@ function accumulateToolCalls(fragments, state, limits) {
 
 function completionToolFragment(call, index, truncated) {
   if (!isPlainObject(call)) throw invalid('STREAM_TOOL_CALL_MALFORMED');
-  const fn = truncated && ((call.function === undefined && call.type === 'function') || (call.function == null && validToolId(call.id))) ? {} : call.function;
+  const fn = truncated && call.function == null && (call.type === 'function' || validToolId(call.id)) ? {} : call.function;
   if (!isPlainObject(fn) || (!truncated && typeof fn.name !== 'string')) throw invalid('STREAM_TOOL_CALL_MALFORMED');
   if (call.index != null && (!Number.isSafeInteger(call.index) || call.index < 0)) throw invalid('STREAM_TOOL_CALL_MALFORMED');
   // Bazı ağ geçitleri tek yanıtta bağımsız değişkenleri nesne olarak bildirir.
   let args = fn.arguments;
   if (args == null) args = '{}';
-  else if (isPlainObject(args)) args = JSON.stringify(args);
+  else if (isPlainObject(args) || (Array.isArray(args) && fn.name === 'rota_plan' && !truncated)) args = JSON.stringify(args);
   const id = validToolId(call.id) ? call.id : null;
   return { index, id, type: call.type, function: { name: fn.name, arguments: args } };
 }
@@ -368,7 +369,7 @@ function interpretChunk(payload, state) {
   if (delta?.role) state.roleSeen = true;
   const finishReason = completionFinishReason(choice.finish_reason);
   const finished = Boolean(finishReason) && !state.finishReason;
-  if (state.collectTools && finishReason && state.finishReason && finishReason !== state.finishReason) {
+  if (finishReason && state.finishReason && finishReason !== state.finishReason) {
     throw invalid('CONFLICTING_FINISH_REASON');
   }
   if (finished) state.finishReason = finishReason;

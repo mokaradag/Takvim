@@ -644,7 +644,8 @@ test('metin süzgeçli eksik liste tek görev seçimine dönüşmez', async t =>
   assert.equal(answer.finishReason, 'grounding_failed');
   assert.doesNotMatch(answer.content, /Hangi adayı/);
   assert.ok(stack.provider.calls[1].messages.some(item => item.role === 'tool' && JSON.parse(item.content).totalCount === 32));
-  assert.doesNotMatch(stack.provider.calls[2].messages.at(-1).content, /clarification/);
+  assert.equal(stack.provider.calls[2].toolChoice, 'none');
+  assert.doesNotMatch(stack.provider.calls[2].messages.at(-1).content, /clarification|izinli aracı çağır/);
 });
 
 test('bulunmayan tek görev için kesilen seçim kalan araç bütçesini tüketmez', async t => {
@@ -691,4 +692,18 @@ test('sınırdaki on eşit görev yedi alan için yıldızla seçilebilir', asyn
   assert.equal(answer.finishReason, 'stop');
   assert.equal(answer.content.match(/Ortak termin \d/g)?.length, 10);
   assert.match(stack.provider.calls[2].messages.at(-1).content, /eşitleri.*alan başına \*.*somut indis/);
+});
+
+test('sayfa boyutu değişince yinelenen aynı adaylar son geçerli kanıtla açıklanır', async t => {
+  const stack = stackFor(t);
+  const text = 'Okuma görevi';
+  const request = { operation: 'value', metrics: ['task.status'], population: { tool: 'rota_task_detail' }, entities: [{ type: 'task', text }] };
+  const cut = { ...emptyRound, finishReason: 'length' };
+  stack.provider.enqueue(nativePlan(request, [{ name: 'rota_task_search', arguments: { text, limit: 1 } }]), cut, cut);
+  const answer = doneOf(await sendTurn({ turnId: randomUUID(), mode: 'deep', message: 'Okuma görevinin durumu nedir?' })).assistantMessage;
+  assert.equal(answer.finishReason, 'clarification');
+  assert.deepEqual(answer.evidence.map(item => item.id), ['R2']);
+  assert.match(answer.content, /Okuma görevi bir/);
+  assert.match(answer.content, /Okuma görevi iki/);
+  drained(stack.provider);
 });

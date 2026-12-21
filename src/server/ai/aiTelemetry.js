@@ -591,7 +591,7 @@ export function recordEmptyCompletion({ profile, model = null, diagnostics = {} 
     // Aşama F: sağlayıcının bildirdiği çıktı belirteci sayısı (içeriksiz). "out 0 tok" modelin hemen durduğunu, "out N tok" ise
     // modelin belirteç üretip ağ geçidinin görünür metin ya da araç çağrısı teslim etmediğini (ör. araç ayrıştırıcısı kaybı) ayırır.
     summary: `AI WARN empty completion | ${isKnownAiProfile(profile) ? profile : '-'} ${safeModel(model) || '-'} | finish ${safeFinishReason(diagnostics.finishReason) || '-'}`
-      + ` | out ${safeCount(diagnostics.usage?.completion) ?? '?'} tok | ${seconds(millis(diagnostics.providerMs))}${diagnostics.reasoningReceived === true ? ' | reasoning only' : ''}`,
+      + ` | out ${safeCount(diagnostics.usage?.completion) ?? '?'} tok | ${seconds(millis(diagnostics.providerMs))}${diagnostics.reasoningOnly === true ? ' | reasoning only' : ''}`,
     context: {
       profile: isKnownAiProfile(profile) ? profile : null,
       model: safeModel(model),

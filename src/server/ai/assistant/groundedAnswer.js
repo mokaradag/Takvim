@@ -1,4 +1,5 @@
 import 'server-only';
+import { isFailedCompletion } from '../aiErrors.js';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
 import { parseSicil } from '../../identity/sicil.js';
 import { canonicalActualId } from '../../../domain/identity/actualId.js';
@@ -176,9 +177,18 @@ function clarifiableEvidence(item) {
   return { id: item.id, candidates, references, confirmation: resolution === 'partial', truncated: data.candidatesTruncated === true || pool.length > candidates.length };
 }
 
-function clarificationOptions({ request, entries, selection, evidencePayloads }) {
+function clarificationOptions({ request, entries, selection, evidencePayloads }, explicit = false) {
   const ids = clarificationEvidenceIds(request, entries, selection);
-  return evidencePayloads.filter(item => ids.has(item.id)).map(clarifiableEvidence).filter(Boolean);
+  const options = evidencePayloads.filter(item => ids.has(item.id)).map(clarifiableEvidence).filter(Boolean);
+  if (explicit || options.length < 2) return options;
+  // Yalnız sayfa büyüklüğü farklıysa aynı sıralı seçimi en son geçerli kanıt temsil eder.
+  const unique = new Map();
+  for (const { id, ...choice } of options) {
+    const { tool, args } = entries.find(entry => entry.id === id);
+    const { limit, ...scope } = args;
+    unique.set(JSON.stringify([tool, scope, choice]), { id, ...choice });
+  }
+  return [...unique.values()];
 }
 
 /**
@@ -191,7 +201,7 @@ function analyzeClarification(response, input) {
   const invalid = { ok: false, issues: [{ code: 'CLARIFICATION_CANDIDATES_REQUIRED' }] };
   const keys = Object.keys(response).filter((key) => key !== 'kind');
   if (keys.some((key) => !['evidence', 'claims'].includes(key)) || keys.length > 1) return invalid;
-  const clarifiable = clarificationOptions(input);
+  const clarifiable = clarificationOptions(input, keys.length > 0);
   let target = null;
   if (typeof response.evidence === 'string') {
     target = clarifiable.find((item) => item.id === response.evidence) || null;
@@ -2487,7 +2497,8 @@ function escalation(turn, reason, { error = null } = {}) {
     kind: select ? 'select' : 'plan',
     resume: turn,
     toolsReused: select,
-    canRepairPlan: () => turn.planReasoningExhausted && turn.session === standard && !standard.signal?.aborted && turn.repairsLeft > 0,
+    canRepair: () => (turn.planReasoningExhausted || (select && reason === 'LENGTH')) && turn.session === standard
+      && !standard.signal?.aborted && !turn.ledger.revoked() && turn.repairsLeft > 0,
     // Devrin içeriksiz özeti ayrı günlük satırı değil, turun tek tamamlanma kaydının parçasıdır.
     noteEscalation: (summary) => { turn.trace.escalation = summary; },
     traceError: (error) => traceTurn(turn, 'error', { code: error?.code }),
@@ -2610,7 +2621,7 @@ export async function runGroundedTurn(session, {
   onText,
   escalation: escalationAvailable = false,
   resume = null,
-  repairPlan = false,
+  resumeRepair = false,
   deferDisclosure = false,
   planning = null,
   onPlanned = null,
@@ -2637,8 +2648,8 @@ export async function runGroundedTurn(session, {
       turn.pendingNarration = null;
       return await finish(turn, settled, onText, selectedBy);
     }
-    if (resume && turn.planReasoningExhausted && !repairPlan) restartPlanning(turn, 'LENGTH');
-    return await continueTurn(turn, { escalationAvailable, onText, resumed: Boolean(resume), repairPlan });
+    if (resume && turn.planReasoningExhausted && !resumeRepair) restartPlanning(turn, 'LENGTH');
+    return await continueTurn(turn, { escalationAvailable, onText, resumed: Boolean(resume), resumeRepair });
   } catch (error) {
     if (!resume) traceTurn(turn, 'error', { code: typeof error?.code === 'string' ? error.code : null });
     throw error;
@@ -2672,7 +2683,7 @@ function beginRepair(turn) {
   return true;
 }
 
-async function continueTurn(turn, { escalationAvailable, onText, resumed, repairPlan = false }) {
+async function continueTurn(turn, { escalationAvailable, onText, resumed, resumeRepair = false }) {
   const { ledger, executor, containment, status, catalog, limits, session } = turn;
   // İlk okuma girişimi niyeti dondurur; boş kanıt defteri yürütmeyi geri almaz.
   const frozen = () => Boolean(turn.decision && turn.decision !== PLANNER_INTENTS.ROTA) || turn.readStarted;
@@ -2695,8 +2706,11 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed, repair
   let missingMetric = false;
   const retryTools = (allowed, candidates) => {
     if (!allowed || candidates.length || (!missingMetric && evidenceReady())) return false;
-    const terminal = !turn.partEvidence.size && turn.toolFailureCodes.size === 1 && turn.toolFailureCodes.has(TOOL_ERROR_CODES.NOT_FOUND);
-    return !terminal || derivedCalls(turn, turn.request).length > 0;
+    if (!turn.request || missingMetric) return true;
+    const reads = derivedCalls(turn, turn.request);
+    const validateCall = requestCallValidator(turn, turn.request, reads);
+    return reads.some(call => prepareExecutionSet([call], { catalog, permitted: turn.permittedTools, validateCall, limits,
+      attempted: executor.stats().attempted, callId: () => call.id, today: turn.context.today }).ok);
   };
   const deepCanHelp = () => canEscalate() && (frozen() ? evidenceReady() || restartable() : toolsAvailable());
   let missingPreviousResult = null;
@@ -2815,9 +2829,9 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed, repair
     }
   };
   let retryNote = null;
-  if (repairPlan) {
+  if (resumeRepair) {
     if (!beginRepair(turn)) return failTurn(turn, onText);
-    retryNote = retryInstruction(turn, false, true, true);
+    retryNote = retryInstruction(turn, false, !frozen(), !frozen());
   }
   let allowTools = resumed ? !frozen() : true;
   for (;;) {
@@ -2868,6 +2882,7 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed, repair
     } catch (error) {
       turn.work += 1;
       traceRound(turn, { purpose, startedAt, error });
+      if (isFailedCompletion(error)) throw error;
       // Geçici sağlayıcı hatası ilk güvenli açıklamayı kaybettirmez; veri/yetki kararı taşınmaz.
       if (safeClarification() && [AI_ERROR_CODES.AI_RATE_LIMITED, AI_ERROR_CODES.AI_PROVIDER_UNAVAILABLE].includes(error?.code)) {
         return plannerChoice(turn, clarificationFallback, onText);

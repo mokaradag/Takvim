@@ -373,8 +373,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   }, []);
   useEffect(() => { pendingFocusRef.current = open; }, [open, focusRequest]);
   useEffect(() => {
-    const rejected = state.status === 'error' && composerNodeRef.current?.contains(globalThis.document?.activeElement);
-    if (!open || (!pendingFocusRef.current && !rejected)) return;
+    if (!open || !pendingFocusRef.current) return;
     // Üstte açık bir kipli pencere klavyenin sahibiyse (panelin kendi tuzağı
     // değilse) bekleyen odak iptal edilir; yazma alanı o pencerenin arkasında
     // odak almaz. Etkin öge gövdede kalsa bile sahiplik tuzaklardan okunur.
@@ -388,8 +387,9 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
       pendingFocusRef.current = false;
       return;
     }
-    (rejected ? failureRef.current : focusTargetRef.current)?.focus?.();
-    if ((composerAvailable && focusTargetRef.current) || state.status === 'error' || (state.status === 'ready' && !state.readiness?.available) || !actual) pendingFocusRef.current = false;
+    const target = focusTargetRef.current;
+    target?.focus?.();
+    if ((target && (target === inputRef.current || composerAvailable)) || state.status === 'error' || (state.status === 'ready' && !state.readiness?.available) || !actual) pendingFocusRef.current = false;
   }, [open, focusRequest, focusTargetRef, composerAvailable, state.status, state.readiness, actual, launcherRef]);
 
   useEffect(() => {
@@ -416,7 +416,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const rotaData = rotaDataAvailability(readiness, state.mode);
   const historyView = ready && state.view === 'history';
   // Karşılama (boş konuşma) durumu: yalnız bu durumda yedigen kesiti ve ortam ışığı çizilir.
-  const welcoming = drafting || (ready && !historyView && !active.loading && !active.failure && !active.turns.length);
+  const welcoming = !state.failure && (drafting || (ready && readiness?.available && !historyView && !active.loading && !active.failure && !active.turns.length));
   const canCompose = drafting || (ready && Boolean(readiness?.available) && !historyView && !active.failure);
   const copyDraft = actual && draft && !canCompose && !generating
     && (state.status === 'error' || (!historyView && (active.failure || (ready && !readiness?.available))));
@@ -436,7 +436,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
       onOpenSettings?.();
     } else if (action === 'new-conversation') {
       // Kapanmış/dolmuş, yanıtsız son turla kilitlenmiş konuşmanın ya da geri alınmayı bekleyen iletinin metni taşınır.
-      const carry = Boolean(!active.id || active.closed || held || capacityFull || retryKey);
+      const carry = Boolean(!active.id || active.closed || active.failure?.action === 'new-conversation' || held || capacityFull || retryKey);
       const carried = carry ? [held?.text, draft].filter(Boolean).join('\n\n') : '';
       const sourceKey = draftKey;
       if (controller.newConversation() === false) return;
@@ -494,6 +494,11 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     </div>
   ) : null;
 
+  const retryReadiness = state.failure && state.failure.action !== 'reload' && (
+    <button type="button" className="btn ghost sm" onClick={() => { pendingFocusRef.current = true; controller.activate(); }}>
+      <Icons.Refresh size={12} aria-hidden="true" /> Yeniden dene
+    </button>
+  );
   let body;
   if (!actual) {
     body = <div className="rota-assistant-scroll"><Notice notice={DEMO_NOTICE} onAction={runAction} /></div>;
@@ -514,11 +519,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     body = (
       <div className="rota-assistant-scroll" role="alert" tabIndex={-1} ref={noticeRef}>
         <Notice notice={state.failure} onAction={runAction}>
-          {state.failure?.action !== 'reload' && (
-            <button type="button" className="btn ghost sm" onClick={() => { pendingFocusRef.current = true; controller.activate(); }}>
-              <Icons.Refresh size={12} aria-hidden="true" /> Yeniden dene
-            </button>
-          )}
+          {retryReadiness}
         </Notice>
       </div>
     );
@@ -653,7 +654,10 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
         </div>
       </header>
       <div className="rota-assistant-body">
-        {(active.notice || capacityNotice) && <Notice notice={active.notice || capacityNotice} onAction={runAction} />}
+        {ready && state.failure && (
+          <Notice notice={state.failure} onAction={runAction}>{retryReadiness}</Notice>
+        )}
+        {!active.notice?.readiness && (active.notice || capacityNotice) && <Notice notice={active.notice || capacityNotice} onAction={runAction} />}
         {taskOpenFailed && (
           <div role="alert"><Notice notice={{ tone: 'error', title: 'Görev açılamadı',
             message: 'Görev bulunamadı veya görüntülenemiyor.' }} /></div>
@@ -676,7 +680,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
         )}
         <EvidenceCardActionsContext.Provider value={cardActions}>{body}</EvidenceCardActionsContext.Provider>
         {copyDraft && (
-          <label className="rota-assistant-composer">Taslağınızı kopyalayabilirsiniz.
+          <label ref={composerRef} className="rota-assistant-composer">Taslağınızı kopyalayabilirsiniz.
             <span className="rota-assistant-composer-box">
               <textarea className="rota-assistant-input" readOnly value={draft} rows={4} />
             </span>

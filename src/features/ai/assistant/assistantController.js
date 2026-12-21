@@ -1024,7 +1024,9 @@ export function createAssistantController({
     const firstLoad = state.status !== 'ready';
     const token = ++readinessToken;
     readinessLoad?.abort();
-    update((current) => ({ ...current, status: firstLoad ? 'loading' : current.status, refreshing: true, failure: null }));
+    // Önceki oturum reddini yalnız başarılı hazırlık kaldırır. Bu sırada gelen yeni ret önceliklidir.
+    const rejected = state.failure?.action === 'reload' ? state.failure : null;
+    update((current) => ({ ...current, status: firstLoad && !rejected ? 'loading' : current.status, refreshing: true, failure: rejected }));
     const load = trackLoad();
     readinessLoad = load;
     const listing = (firstLoad || refresh) ? loadList() : Promise.resolve();
@@ -1032,7 +1034,7 @@ export function createAssistantController({
     load.done();
     if (ownSession !== session || token !== readinessToken) return;
     readinessLoad = null;
-    if (state.failure?.action === 'reload') {
+    if (state.failure?.action === 'reload' && (state.failure !== rejected || !readiness.ok)) {
       update(current => ({ ...current, refreshing: false }));
       return;
     }
@@ -1051,6 +1053,7 @@ export function createAssistantController({
       ...current,
       status: 'ready',
       refreshing: false,
+      failure: null,
       readiness: readiness.assistant,
       mode: modes.find((item) => item.id === current.mode)?.available ? current.mode : modes.find((item) => item.available)?.id || ASSISTANT_MODES.STANDARD,
       active: (() => {

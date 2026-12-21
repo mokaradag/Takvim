@@ -223,6 +223,10 @@ export function AssistantTurn({ turn, phase = null, topic = null, canRetry = fal
   );
 }
 
+function atBottom(node) {
+  return node.scrollHeight - node.clientHeight - node.scrollTop < 1;
+}
+
 function scrollToEnd(node, lastTopRef, smooth = false) {
   if (!node) return;
   if (typeof node.scrollTo === 'function') node.scrollTo({ top: node.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
@@ -256,17 +260,15 @@ export function AssistantThread({ conversationKey, turns, phase = null, topic = 
   useEffect(() => {
     const node = scrollRef.current;
     // Tarayıcı yukarı hareketi uygulamış ancak kaydırma olayını henüz iletmemiş olabilir.
-    if (followingRef.current && node && node.scrollTop >= lastTopRef.current) scrollToEnd(node, lastTopRef);
+    if (followingRef.current && node && (node.scrollTop >= lastTopRef.current || atBottom(node))) scrollToEnd(node, lastTopRef);
   }, [growth]);
 
   const onScroll = (event) => {
     const node = event.currentTarget;
     const scrolledUp = node.scrollTop < lastTopRef.current;
     lastTopRef.current = node.scrollTop;
-    const near = followState({ following: followingRef.current, reason: 'scroll', metrics: node });
-    // Alt kenara yakınken bile yukarı kaydıran okurun yerini koru.
-    const atEnd = node.scrollHeight - node.clientHeight - node.scrollTop <= 1;
-    const next = atEnd || (!scrolledUp && (near || followingRef.current));
+    // Okur yalnız alt kenara ulaştığında izlemeye döner. İçerik kısalınca da tarayıcı burada durur.
+    const next = atBottom(node) || (!scrolledUp && followingRef.current);
     if (next !== followingRef.current) setFollow(next);
   };
 

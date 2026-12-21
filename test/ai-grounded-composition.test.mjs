@@ -857,6 +857,10 @@ test('dokuz önerme aynı bölümde iki kısa paragrafta doğrulanır', async (t
   assert.match(paragraphText, /1 Ağustos 2026.*en geç tarih ise .*11 Ağustos 2026/);
   assert.equal(renderComposition(composition, automatic).said, ids.length);
   assert.equal(automatic.blocks.filter(block => block.type === 'say').length, 2);
+  const limited = { ...composition, render: { ...composition.render, limits: { ...composition.render.limits, maxSayBlocks: 1 } } };
+  const compact = defaultComposition(limited);
+  assert.equal(compact?.blocks.filter(block => block.type === "say").length, 1);
+  assert.ok(renderComposition(limited, compact).said >= 6);
   assert.match(compositionSystemPrompt(), /say.text.*8.*yeni say/);
 });
 

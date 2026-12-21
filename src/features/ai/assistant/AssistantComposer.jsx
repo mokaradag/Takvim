@@ -138,6 +138,7 @@ export function AssistantComposer({
 }) {
   const inputId = useId();
   const hintId = useId();
+  const keyboardId = useId();
   const counterId = useId();
   const textHelpId = useId();
   const modeHelpId = useId();
@@ -217,8 +218,8 @@ export function AssistantComposer({
           placeholder="Bilgin’e sorun…"
           disabled={disabled}
           aria-invalid={overLimit || undefined}
-          aria-describedby={`${hintId} ${counterId}`}
-          enterKeyHint="send"
+          aria-describedby={`${hintId} ${counterId} ${keyboardId}`}
+          enterKeyHint={canSubmit ? 'send' : undefined}
           onChange={(event) => {
             onChange(event.target.value);
             if (hint) setHint(null);
@@ -271,10 +272,9 @@ export function AssistantComposer({
       <span id={textHelpId} className="sr-only">{INCLUDE_TEXT_HELP}</span>
       <span id={modeHelpId} className="sr-only">{DEEP_MODE_HELP}</span>
       <p id={hintId} className={`rota-assistant-composer-hint${hint || overLimit ? ' is-warn' : ''}`} aria-live="polite">
-        {hint || (overLimit ? `İleti en fazla ${maxChars.toLocaleString('tr-TR')} karakter olabilir.` : (
-          <span className="sr-only">{submissionEnabled ? 'Enter gönderir, Shift+Enter yeni satır ekler.' : 'Gönderim şu anda kapalı. Shift+Enter yeni satır ekler.'}</span>
-        ))}
+        {hint || (overLimit ? `İleti en fazla ${maxChars.toLocaleString('tr-TR')} karakter olabilir.` : null)}
       </p>
+      <span id={keyboardId} className="sr-only">{submissionEnabled ? 'Enter gönderir, Shift+Enter yeni satır ekler.' : 'Gönderim şu anda kapalı. Shift+Enter yeni satır ekler.'}</span>
       {dataEnabled && dataUnavailableMessage && <p className="rota-assistant-composer-note" role="status">{dataUnavailableMessage}</p>}
     </form>
   );

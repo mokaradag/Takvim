@@ -600,10 +600,17 @@ test('bitiş nedeninden sonra akıl yürütme çıktısı kabul edilmez', async 
   }
 });
 
-test('ilk bitiş nedeni daha sonraki bitiş olayıyla değiştirilmez', async () => {
+test('kesilmiş yanıt sonraki durma bildirimiyle başarıya dönmez', async () => {
   const body = bodyFrom([delta('Kesilmiş yanıt') + finish('length') + finish('stop') + 'data: [DONE]\n\n']);
-  const events = await collect(readChatCompletionStream(body.stream));
-  assert.equal(events.at(-1).finishReason, 'length');
+  await rejectsWithReason(collect(readChatCompletionStream(body.stream)), 'AI_PROVIDER_RESPONSE_INVALID', 'CONFLICTING_FINISH_REASON');
+});
+
+test('kapanmamış dış düşünme bloğunda etiket anılması gizli devamı açığa çıkarmaz', () => {
+  for (const text of ['<think>İçeride <think> etiketi</think>belirsiz', '<think>gizli</thi']) {
+    const filter = createLeadingThinkFilter();
+    assert.equal([...text].map(c => filter.push(c)).join('') + filter.end(), '');
+    assert.ok(filter.retainedLength < 8);
+  }
 });
 
 test('son boş satırı olmayan hata olayı DONE verisiyle başarıya dönüşmez', async () => {
