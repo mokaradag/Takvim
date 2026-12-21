@@ -2321,7 +2321,7 @@ function presentationIntent(plan, today) {
       ...Object.fromEntries(['relativeWindow', 'dateFrom', 'dateTo', 'compare', 'compareFrom', 'compareTo', 'bucket'].filter((key) => analysis[key] != null).map((key) => [key, analysis[key]])),
       ...(analysis.withSelf ? { withSelf: true } : {}), ...(analysis.level ? { level: analysis.level } : {}), ...(analysis.rows ? { rows: analysis.rows } : {}), ...(analysis.act ? { act: analysis.act } : {}),
       // Aşama G: çok kapsamlı özetin kapsamları (adlar kullanıcının iletisinden; kimlik yok) ve bütçeye sığmayan dağılım yönleri.
-      ...(analysis.also?.length ? { layers: Object.freeze(analysisLayers(analysis).map((layer) => Object.freeze(layer))) } : {}),
+      ...(analysis.also?.length || analysis.omitted?.length ? { layers: Object.freeze(analysisLayers(analysis).map((layer) => Object.freeze(layer))) } : {}),
       ...(analysis.omitted?.length ? { omitted: analysis.omitted } : {}),
       // Bölümlerin özet sahipliği: ilk `analysisParts` bölüm özetin okumalarıdır (sonrakiler açık istek); çok kapsamlı özette her
       // okumanın kapsamı ve yönü (`sections`). Sunum başlıkları ve takip bağlamı kanıt süzgecinden tahmin yürütmez.

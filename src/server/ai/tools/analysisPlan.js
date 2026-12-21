@@ -1293,7 +1293,16 @@ function expandWith(analysis, base, today = null, detail = null, chart = null, c
   const seen = new Set();
   // Yalnızca geçmiş dönem (ve ufuk) yönleri soruluyorsa bugünkü durumun bütünleyici okumaları eklenmez: soru dönemi sorar.
   const historical = declared.every((focus) => TEMPORAL_FOCUS.includes(focus) || ['horizons', 'notes'].includes(focus) || (HISTORY_GROUP_FOCUS.includes(focus) && Boolean(historyGroups(focus, analysis, base, declared))));
+  let omitted = null;
   for (const focus of declared) {
+    // Altı açık yönün içinde portföy toplamları zaten varsa yalnız sunucunun eklediği
+    // proje dökümü ertelenebilir. Bildirilen yönleri ve karşılaştırmaları bölme.
+    if (focus === 'projects' && !analysis.focus.includes(focus) && !analysis.compareRange
+      && parts.length === ANALYSIS_LIMITS.maxParts && parts.some(part =>
+        part.operation === 'value' && part.population.tool === 'rota_portfolio_summary')) {
+      omitted = Object.freeze([Object.freeze({ layer: 0, focus })]);
+      continue;
+    }
     const produced = produce(focus);
     if (!produced) throw invalidArguments(['$.analysis.focus:unsupported']);
     // Karşılaştırmanın kayıt başına bölümleri bütün olarak eklenir (yarım karşılaştırma okunmaz); bölüm bütçesi aşılmaz.
@@ -1390,8 +1399,8 @@ function expandWith(analysis, base, today = null, detail = null, chart = null, c
       parts.push(...items);
     }
   }
-  return unsupportedHistory || optionalParts.length
-    ? Object.assign(parts, { ...(unsupportedHistory ? { unsupportedHistory } : {}), ...(optionalParts.length ? { optionalParts: Object.freeze(optionalParts) } : {}) })
+  return unsupportedHistory || optionalParts.length || omitted
+    ? Object.assign(parts, { ...(omitted ? { omitted } : {}), ...(unsupportedHistory ? { unsupportedHistory } : {}), ...(optionalParts.length ? { optionalParts: Object.freeze(optionalParts) } : {}) })
     : parts;
 
   /** Adı verilen grafik türünün gerektirdiği okuma; yer yoksa eklenmez (grafik notu türün neden çizilemediğini söyler). */

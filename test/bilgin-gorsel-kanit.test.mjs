@@ -200,3 +200,19 @@ test('iki adlı projenin durum sütunları kendi doğrulanmış görev sayılar�
   assert.deepEqual(chart.items.map(item => item.values), result.evidence.filter(item => item.tool === 'rota_task_analytics')
     .map(({ data: { totals } }) => [totals.todo, totals.inProgress, totals.done]));
 });
+
+test('portföy özeti altı açık yönü korur ve sığmayan ek proje dökümünü bildirir', async t => {
+  const { analysisBenchmarkSeed, BENCH_PROFILES } = await import('./helpers/analysisBenchmarkSeed.mjs');
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const seed = analysisBenchmarkSeed();
+  t.mock.timers.reset();
+  const { ask } = phase4eConversation(t, { seed, sicil: BENCH_PROFILES.B });
+  const analysis = { scope: 'projects', focus: ['overview', 'workload', 'overdue', 'upcoming', 'critical', 'milestones'] };
+  const expanded = expandAnalysis(parseAnalysis(analysis), { today: '2026-09-30' });
+  assert.equal(expanded.length, 6);
+  assert.deepEqual(expanded.omitted, [{ layer: 0, focus: 'projects' }]);
+  const result = await ask({ text: 'Portföyün genel durumunu yönetim için değerlendir.', plan: plan({ analysis, table: true, charts: ['kpi', 'bar', 'stackedColumn'] }) });
+  assert.match(result.answer.content, /okuma sınırına sığmadığı/);
+  assert.ok(result.done.evidenceCards?.anchors.length, result.answer.content);
+  assert.ok(renderedCharts(result.answer.content).length);
+});
