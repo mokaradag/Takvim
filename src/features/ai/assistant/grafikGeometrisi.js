@@ -1,10 +1,9 @@
 import { BURN_TYPES } from '../../../domain/ai/answerChart.js';
-
-const DAY = 86400000;
+import { CALENDAR_DAY_MS } from '../../../domain/calendar/businessDate.js';
 
 /** Planın ilk ve son günü süreye dahildir. */
 export function scheduleGeometry(items) {
-  const ranges = items.map(item => ({ start: Date.parse(item.start), end: Date.parse(item.date) + DAY }));
+  const ranges = items.map(item => ({ start: Date.parse(item.start), end: Date.parse(item.date) + CALENDAR_DAY_MS }));
   const first = Math.min(...ranges.map(range => range.start));
   const span = Math.max(...ranges.map(range => range.end)) - first;
   return ranges.map(({ start, end }) => ({ left: (start - first) / span * 100, width: (end - start) / span * 100 }));
@@ -29,7 +28,7 @@ export function seriesGeometry({ type, items, series }) {
       y: y(values[1]),
       radius: type === 'bubble' ? 14 * Math.sqrt(values[2] / maxSize) : 4
     }));
-    return { max, maxX, points };
+    return Object.freeze({ max, maxX, points });
   }
   const stepped = BURN_TYPES.includes(type);
   const ticks = items.map((item, i) => stepped ? Date.parse(item.label) : i);
@@ -39,5 +38,5 @@ export function seriesGeometry({ type, items, series }) {
     const points = items.map((item, i) => ({ x: positions[i], y: y(item.values[j]) }));
     return { name, points, path: seriesPath(points, stepped) };
   });
-  return { max, lines };
+  return Object.freeze({ max, lines });
 }

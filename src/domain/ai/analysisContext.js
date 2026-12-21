@@ -210,8 +210,9 @@ export function analysisStorage(context) {
     preferences[key] = types;
     return core;
   };
-  const core = separate(context, 'current');
-  return { core: core.pending ? { ...core, pending: separate(core.pending, 'pending') } : core, preferences };
+  const current = separate(context, 'current');
+  const core = current.pending ? { ...current, pending: separate(current.pending, 'pending') } : current;
+  return Object.freeze({ core, preferences });
 }
 
 export function restoredAnalysisContext(value, summaryJson) {

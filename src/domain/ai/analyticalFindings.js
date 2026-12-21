@@ -204,18 +204,20 @@ function hasCompletionMeasures({ filters, rows }) {
     && rows.every(row => count(row.done) != null && count(row.open) != null && count(row.overdue) != null);
 }
 
+// Tek projede de eşik anlamlıdır. Sıralama ve yoğunlaşma yine çok satırlı tam tablo ister.
+function completionBelowHalf(table, focus) {
+  if (!table.completeRows || table.tool !== 'rota_portfolio_summary' || !focus.includes('status') || !focus.includes('overdue')
+    || !table.rows.every(row => row.name) || !hasCompletionMeasures(table)) return null;
+  const delayed = table.rows.filter(row => row.overdue > 0);
+  if (!delayed.length || !delayed.every(row => row.overdue <= row.open && row.done < row.open)) return null;
+  return { kind: 'completionBelowHalf', interpretation: 'comparison', entityType: 'project',
+    comparison: { population: table.rows.length, basis: 'complete-table' }, evidenceIds: [table.evidenceId], completeness: 'complete',
+    filters: table.filters, today: table.today, keys: delayed.map(row => row.key), metrics: { entities: delayed.length }, refs: { table, rows: delayed } };
+}
+
 function tableFindings(table, focus) {
-  const findings = [];
-  // Tek projede de eşik anlamlıdır. Sıralama ve yoğunlaşma yine çok satırlı tam tablo ister.
-  if (table.completeRows && table.tool === 'rota_portfolio_summary' && focus.includes('status') && focus.includes('overdue')
-    && table.rows.every(row => row.name) && hasCompletionMeasures(table)) {
-    const delayed = table.rows.filter(row => row.overdue > 0);
-    if (delayed.length && delayed.every(row => row.overdue <= row.open && row.done < row.open)) {
-      findings.push({ kind: 'completionBelowHalf', interpretation: 'comparison', entityType: 'project',
-        comparison: { population: table.rows.length, basis: 'complete-table' }, evidenceIds: [table.evidenceId], completeness: 'complete',
-        filters: table.filters, today: table.today, keys: delayed.map(row => row.key), metrics: { entities: delayed.length }, refs: { table, rows: delayed } });
-    }
-  }
+  const threshold = completionBelowHalf(table, focus);
+  const findings = threshold ? [threshold] : [];
   if (!table.complete) return findings;
   const { rows } = table;
   const leader = uniqueTop(rows, 'overdue');

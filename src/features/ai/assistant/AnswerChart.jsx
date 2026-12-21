@@ -26,7 +26,7 @@ const seriesColor = (index) => SERIES_COLORS[index % SERIES_COLORS.length];
 function chartRowKeys(items) {
   const seen = new Map();
   return items.map(item => {
-    const key = JSON.stringify(item);
+    const key = JSON.stringify([item.label, item.values, item.value, item.start, item.date]);
     const occurrence = seen.get(key) || 0;
     seen.set(key, occurrence + 1);
     return key + occurrence;
@@ -353,7 +353,7 @@ function ScheduleChart({ spec }) {
   const spans = scheduleGeometry(spec.items);
   const keys = chartRowKeys(spec.items);
   const date = day => answerChartDate(day, spec.locale);
-  return <ol className="assistant-chart-gantt">{spec.items.map((item, i) => <li key={keys[i]}>
+  return <ol className="assistant-chart-gantt">{spec.items.map((item, i) => <li key={keys.at(i)}>
     <strong>{item.label}</strong> · {date(item.start)} – {date(item.date)}
     <div className="assistant-chart-track" aria-hidden="true"><span className="assistant-chart-span" style={{
       left: `min(${spans[i].left}%, calc(100% - 2px))`, width: `${spans[i].width}%`

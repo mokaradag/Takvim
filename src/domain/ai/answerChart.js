@@ -225,7 +225,7 @@ export function answerChartSeriesRow({ type, unit, locale }, item) {
     if (total === null) return text;
     return `${text} (${total > 0 ? answerChartShare(value / total, locale) : '—'})`;
   });
-  return { label, values };
+  return Object.freeze({ label, values });
 }
 
 /** Grafiğin düz metin karşılığı (kopyalama ve erişilebilir özet). */
@@ -235,8 +235,8 @@ export function answerChartText(spec) {
   const { locale, unit } = normalized;
   const lines = normalized.series
     ? [['', ...normalized.series].join('\t'), ...normalized.items.map(item => {
-      const { label, values } = answerChartSeriesRow(normalized, item);
-      return [label, ...values].join('\t');
+      const row = answerChartSeriesRow(normalized, item);
+      return [row.label, ...row.values].join('\t');
     })]
     : normalized.type === 'kpi' ? normalized.items.map((item) => `${item.label}\t${answerChartValue(item.value, item.unit, locale)}`)
       : normalized.type === 'gantt' ? normalized.items.map(item => `${item.label}\t${answerChartDate(item.start, locale)} – ${answerChartDate(item.date, locale)}`)

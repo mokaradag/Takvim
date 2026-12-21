@@ -249,14 +249,15 @@ export function unpackTypedPlan(result, { onDecoded = () => {}, previousAnalysis
   let charts = null;
   const chartList = decodedJson(plan.charts ?? plan.chart);
   // Geçerli ilk tür örtük birincildir; sonraki öğe hatalı olsa da onarım bu tercihi ve görsel niyeti korur.
-  if (plan.charts != null && Array.isArray(chartList) && PLAN_CHART_TYPES.includes(chartList[0])) {
+  const firstChart = Array.isArray(chartList) ? chartList.at(0) : null;
+  if (plan.charts != null && PLAN_CHART_TYPES.includes(firstChart)) {
     // Yalnız eski eşdeğer yazımlarda dizinin ilk türü önceliklidir. Dizideki ayrı çizimler birleştirilmez.
-    const family = chartFamily(chartList[0]);
-    if (plan.chart == null || (['bar', 'donut'].includes(family) && chartFamily(plan.chart) === family)) plan = { ...plan, chart: chartList[0] };
+    const family = chartFamily(firstChart);
+    if (plan.chart == null || (['bar', 'donut'].includes(family) && chartFamily(plan.chart) === family)) plan = { ...plan, chart: firstChart };
   }
   onDecoded(plan);
   const explicitCharts = plan.charts != null || Array.isArray(chartList);
-  if (plan.charts != null && (!Array.isArray(chartList) || plan.chart != null && plan.chart !== chartList[0])) throw invalidArguments(['$.charts:enum']);
+  if (plan.charts != null && (!Array.isArray(chartList) || plan.chart != null && plan.chart !== firstChart)) throw invalidArguments(['$.charts:enum']);
   if (Array.isArray(chartList)) {
     const list = chartList;
     if (list.length >= 1 && list.length <= 3 && new Set(list).size === list.length && list.every((type) => PLAN_CHART_TYPES.includes(type))) {

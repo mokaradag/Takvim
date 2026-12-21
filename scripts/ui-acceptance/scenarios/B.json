@@ -429,7 +429,8 @@
     {
      "outcome": "grounded",
      "requires": [
-      "Tamamlanmış"
+      "tamamlanmış 2 görevin gerçekleşen bitiş tarihi kayıtlı olmadığından",
+      "hiçbir döneme yerleştirilemedi ve sayılara girmedi"
      ],
      "periodDays": 90,
      "chartTitle": "Haftalara göre tamamlanan görev",

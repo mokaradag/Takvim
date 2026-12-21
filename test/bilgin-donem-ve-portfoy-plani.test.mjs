@@ -72,17 +72,17 @@ test('oluşturma ve tamamlama hareketlerinin karşılaştırmasında toplam hare
     const result = unpack({ analysis, chart });
     const read = result.additionalRequests.find(item => item.population.collection === 'series');
     assert.equal(read.filters.activityView, 'month');
-    const values = { 'activity.events': 20, 'activity.creationEvents': 2, 'activity.completionEvents': 4 };
+    const values = new Map([['activity.events', 20], ['activity.creationEvents', 2], ['activity.completionEvents', 4]]);
     const labels = ['2026-07', '2026-08', '2026-09'];
     const columns = read.metrics.map(label => ({ label, numeric: true }));
     const rows = labels.map((key, i) => {
-      const cells = read.metrics.map(metric => [{ value: values[metric] + i, semantic: { metric, measure: 'events', series: { key } } }]);
+      const cells = read.metrics.map(metric => [{ value: values.get(metric) + i, semantic: { metric, measure: 'events', series: { key } } }]);
       return { cells, entries: cells.map(([fact]) => ({ fact })) };
     });
     const candidates = () => analyticalCharts({ group: { tool: read.population.tool, evidenceId: 'R2' }, described: { columns, rows },
       labels, complete: true, dated: true, requested: [chart] });
     assert.deepEqual(candidates()[0].stacked.map(item => item.values), [[2, 4], [3, 5], [4, 6]]);
-    rows[1].cells[read.metrics.indexOf('activity.creationEvents')] = [];
+    rows.at(1).cells.at(read.metrics.indexOf('activity.creationEvents')).pop();
     assert.deepEqual(candidates(), []);
   }
 });
