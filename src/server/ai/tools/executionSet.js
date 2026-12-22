@@ -382,7 +382,7 @@ export function unpackTypedPlan(result, { onDecoded = () => {}, previousAnalysis
         // Açık istekteki eksen ve balon sırasını, aynı okumanın ek ölçülerinden önce tut.
         const metrics = visual && !merged.has(index) && Array.isArray(item.metrics) && [chart, ...(requested || [])].some(type => ['scatter', 'bubble', 'heatmap'].includes(type))
           ? [...new Set([...item.metrics, ...part.metrics])] : part.metrics;
-        parts[index] = { ...part, metrics, ...(layout ? { layout } : {}), ...(limit ? { rank: { ...part.rank, limit } } : {}) };
+        parts.splice(index, 1, { ...part, metrics, ...(layout ? { layout } : {}), ...(limit ? { rank: { ...part.rank, limit } } : {}) });
         merged.add(index);
       }
       return { parts, kept, merged: [...merged].sort((a, b) => a - b) };

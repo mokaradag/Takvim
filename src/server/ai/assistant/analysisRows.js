@@ -41,7 +41,7 @@ export function matchedWorkload(answers, split) {
   const keys = people.map(person => 'sicil:' + person.sicil);
   const match = people.length && keys.length === groups.length && counts.size === keys.length
     && people.every((person, i) => counts.get(keys[i]) === person.openTasks);
-  const issue = groups.length === 1 ? 'onePerson' : keys.length !== groups.length ? 'roster' : 'people';
-  const matchedKeys = match ? keys : null;
-  return { workload, keys: matchedKeys, issue };
+  const result = { workload, keys: match ? keys : null };
+  result.issue = groups.length === 1 ? 'onePerson' : keys.length !== groups.length ? 'roster' : 'people';
+  return result;
 }

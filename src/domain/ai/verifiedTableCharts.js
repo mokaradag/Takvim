@@ -39,36 +39,35 @@ export function monthLabel(key, locale) {
 
 // Tekil hücreli sütunları sınıflandır. Bir tarih bütün satırlarda aynı ölçüyü göstermelidir.
 function tableColumns({ rows, columns }) {
-  const numeric = new Map();
-  const dates = [];
+  const columnsByType = { numeric: new Map(), dates: [] };
   for (const [index, column] of columns.entries()) {
     if (!rows.every(row => row.cells[index]?.length === 1)) continue;
     const first = rows[0].cells[index][0].semantic;
-    if (column.numeric && first?.metric) numeric.set(first.metric, index);
+    if (column.numeric && first?.metric) columnsByType.numeric.set(first.metric, index);
     if (first?.valueType === 'date' && rows.every(row => row.cells[index][0].semantic?.metric === first.metric
-      && isIsoDay(row.cells[index][0].value))) dates.push(index);
+      && isIsoDay(row.cells[index][0].value))) columnsByType.dates.push(index);
   }
-  return { numeric, dates };
+  return columnsByType;
 }
 
-function statusChart({ group, described, locale, table }, labels, numeric) {
-  const { rows, columns } = described;
+function statusChart({ group, described: { rows, columns }, locale, table }, labels, numeric) {
   const partition = PARTITIONS.find(set => set.every(metric => numeric.has(metric))
     && (set !== OPEN_ONLY_PARTITION || rows.every(row => openOnly(row.cells[numeric.get('tasks.todo')][0]))));
   if (!partition) return null;
   const indexes = partition.map(metric => numeric.get(metric));
   for (const [i, index] of indexes.entries()) {
     for (const row of rows) {
-      const { value, semantic } = row.cells[index][0];
-      if (!Number.isSafeInteger(value) || value < 0 || semantic?.metric !== partition[i]) return null;
+      const fact = row.cells[index][0];
+      if (!Number.isSafeInteger(fact.value) || fact.value < 0 || fact.semantic?.metric !== partition[i]) return null;
     }
   }
   const groupBy = rows.flatMap(row => row.cells.flat()).find(fact => fact?.semantic?.groupBy)?.semantic.groupBy;
   const titled = STACKED_TITLES[group.tool === 'rota_portfolio_summary' ? 'project' : groupBy] || ['Durum kırılımı', 'Status breakdown'];
-  return { table, column: indexes[0], columns: indexes, title: answerChartLabel(titled[locale === 'en' ? 1 : 0], ANSWER_CHART_LIMITS.maxTitleChars),
-    unit: 'count', evidenceId: group.evidenceId, types: ['stacked'],
-    series: indexes.map(index => answerChartLabel(columns[index].label)),
-    stacked: rows.map((row, position) => ({ label: labels[position], values: indexes.map(index => row.cells[index][0].value) })) };
+  const title = answerChartLabel(titled[locale === 'en' ? 1 : 0], ANSWER_CHART_LIMITS.maxTitleChars);
+  const chart = { table, column: indexes[0], columns: indexes, title, unit: 'count', evidenceId: group.evidenceId, types: ['stacked'] };
+  chart.series = indexes.map(index => answerChartLabel(columns[index].label));
+  chart.stacked = rows.map((row, position) => ({ label: labels[position], values: indexes.map(index => row.cells[index][0].value) }));
+  return chart;
 }
 
 function deadlineTitle(count, latest, locale) {
@@ -93,17 +92,18 @@ function timelineChart({ collection, described, group, table, complete, nearest,
 }
 
 export function tableCharts(options) {
-  const { described, complete, nearest, latest, milestone, locale } = options;
-  const { rows } = described;
+  const rows = options.described.rows;
   if (!rows.length) return [];
-  const { numeric, dates } = tableColumns(described);
-  const deadline = dates.find(index => rows[0].cells[index][0].semantic.metric === 'task.targetFinish');
+  const columns = tableColumns(options.described);
+  const deadline = columns.dates.find(index => rows[0].cells[index][0].semantic.metric === 'task.targetFinish');
   let labels = options.labels;
-  if (!labels && deadline != null && (milestone || nearest || latest)) {
-    labels = chartLabels(rows.map(row => ({ ...row, context: { date: row.cells[deadline][0].value, ...row.context } })), locale);
+  if (!labels && deadline != null && (options.milestone || options.nearest || options.latest)) {
+    labels = chartLabels(rows.map(row => ({ ...row, context: { date: row.cells[deadline][0].value, ...row.context } })), options.locale);
   }
   if (!labels) return [];
-  return [complete && statusChart(options, labels, numeric), timelineChart(options, labels, deadline, dates)].filter(Boolean);
+  const status = options.complete && statusChart(options, labels, columns.numeric);
+  const timeline = timelineChart(options, labels, deadline, columns.dates);
+  return [status, timeline].filter(Boolean);
 }
 
 export function taskCountColumn(tool, facts) {
@@ -200,22 +200,23 @@ function burnCharts({ complete, today, locale }, finish, actual, facts, emit) {
 /** Aynı tablonun doğrulanmış satırlarından, yalnız istenen çok ölçülü biçimler.
  * Hiçbir satır veya boş hücre doldurulmaz. Eksenler sütun adlarını ve tablo sırasını korur. */
 export function analyticalCharts(options) {
-  const { group, described, complete, table, labels, requested, ranked } = options;
-  const { rows, columns } = described;
-  if ((!complete && !ranked) || (labels && rows.length !== labels.length) || !rows.length || !requested.length) return [];
+  const rows = options.described.rows;
+  const requested = options.requested;
+  const labels = options.labels;
+  if ((!options.complete && !options.ranked) || (labels && rows.length !== labels.length) || !rows.length || !requested.length) return [];
   const out = [];
-  const base = { table, evidenceId: group.evidenceId, unit: 'count' };
+  const base = { table: options.table, evidenceId: options.group.evidenceId, unit: 'count' };
   const facts = index => rows.map(row => row.cells[index]?.length === 1 ? row.cells[index][0] : null);
   const emit = (type, candidate) => {
     if (requested.includes(type)) out.push({ ...base, ...candidate, types: [type] });
   };
   const { order = options.dated ? calendarOrder(rows) : null } = options;
-  const measures = countMeasures(described, facts);
+  const measures = countMeasures(options.described, facts);
   for (const type of requested) {
     if (labels && ['heatmap', 'scatter', 'bubble', 'multiLine', 'area'].includes(type)) seriesChart(type, options, order, measures, facts, emit);
   }
-  if (group.tool !== 'rota_task_search') return out;
-  const indices = [...columns.keys()];
+  if (options.group.tool !== 'rota_task_search') return out;
+  const indices = [...options.described.columns.keys()];
   const dateColumn = name => indices.find(i => facts(i).every(f => f?.semantic?.metric === name && isIsoDay(f.value)));
   const finish = dateColumn('task.plannedFinish');
   ganttChart(options, dateColumn('task.plannedStart'), finish, emit);
