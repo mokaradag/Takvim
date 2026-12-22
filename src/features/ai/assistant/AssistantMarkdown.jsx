@@ -1,5 +1,5 @@
 'use client';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { cloneElement, memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Tooltip } from '../../../components/ui-extras';
 import { Icons } from '../../../components/icons';
 import { EVIDENCE_CARD_LIMITS, evidenceCardsExpired } from '../../../domain/ai/evidenceCards.js';
@@ -46,6 +46,33 @@ function CodeBlock({ language, text }) {
   );
 }
 
+// Aynı anda yalnız son etkileşimin kaynağı görünür. Çıpa kaydırma alanından çıkınca bağı bırak.
+function SourceTooltip({ children, content }) {
+  const [anchor, setAnchor] = useState(null);
+  useEffect(() => {
+    if (!anchor) return;
+    const release = event => { if (event.target !== anchor) setAnchor(null); };
+    const observer = typeof IntersectionObserver === 'function' && new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) setAnchor(null);
+    });
+    observer?.observe?.(anchor);
+    document.addEventListener('rota-source-focus', release);
+    return () => {
+      observer?.disconnect?.();
+      document.removeEventListener('rota-source-focus', release);
+    };
+  }, [anchor]);
+  const claim = event => {
+    event.currentTarget.dispatchEvent(new Event('rota-source-focus', { bubbles: true }));
+    setAnchor(event.currentTarget);
+  };
+  return <Tooltip asChild disabled={!anchor} title="Doğrulanmış Rota kaynağı" content={content}>
+    {cloneElement(children, { onFocus: claim, onMouseEnter: claim, onMouseLeave: e => {
+      if (e.currentTarget !== document.activeElement) setAnchor(null);
+    }, onBlur: () => setAnchor(null) })}
+  </Tooltip>;
+}
+
 const sourceDescription = source => [source.id, source.label, evidenceTimeLabel(source.generatedAt)].filter(Boolean).join(' · ');
 
 /**
@@ -69,9 +96,9 @@ export function renderInline(nodes = [], keyPrefix = 'i', evidenceIds = null, bi
         const element = <strong key={key}>{renderInline(node.children, key, evidenceIds, bindings)}</strong>;
         const link = bindings?.sources?.get(ordinal);
         if (link && inlineText(node.children) === link.text) {
-          return <Tooltip key={key} asChild title="Doğrulanmış Rota kaynağı" content={link.description}>
+          return <SourceTooltip key={key} content={link.description}>
             <span className="ice-ref" tabIndex={0}>{element}</span>
-          </Tooltip>;
+          </SourceTooltip>;
         }
         const anchor = bindings?.anchors.get(ordinal);
         const card = anchor ? bindings.cards.get(anchor.card) : null;
@@ -96,9 +123,9 @@ export function renderInline(nodes = [], keyPrefix = 'i', evidenceIds = null, bi
         if (!evidenceIds?.has(node.id)) return `【${node.id}】`;
         // Sayı içermeyen kapsam ve kayıt eksikliği cümlelerinde de gerçek atıf açılabilir.
         if (evidenceIds.get?.(node.id)?.label) {
-          return <Tooltip key={key} asChild title="Doğrulanmış Rota kaynağı" content={sourceDescription(evidenceIds.get(node.id))}>
+          return <SourceTooltip key={key} content={sourceDescription(evidenceIds.get(node.id))}>
             <sup tabIndex={0} className="assistant-md-cite" aria-label={`Kaynak ${node.id}`}>{node.id}</sup>
-          </Tooltip>;
+          </SourceTooltip>;
         }
         return <sup key={key} className="assistant-md-cite" title={`Kaynak ${node.id}`} aria-label={`Kaynak ${node.id}`}>{node.id}</sup>;
       default:

@@ -2556,7 +2556,7 @@ test('tek gecikmeli proje adıyla belirtilir, tam tek proje sıralama üretmez',
     assert.match(synthesisNarrative(findings, { focus }).intro.plain, /Kuzey.*yarısından azı/);
     assert.match(synthesisNarrative(findings, { focus, locale: 'en' }).intro.plain, /Kuzey.*fewer than half/);
   }
-  const partial = portfolio([delayed, ['Güney', 1, 1, 0, 0]]).slice(0, 5);
-  assert.deepEqual(find(partial), []);
-  for (const values of [[0, 1, 0, 0], [3, 1, 1, null], [2, 1, 1, 2]]) assert.deepEqual(find(portfolio([['Kuzey', ...values]])), []);
+  assert.deepEqual(find(portfolio([delayed, ['Güney', 1, 1, 0, 0]]).slice(0, 5)), []);
+  for (const values of [[0, 1, 0, 0], [3, 1, 1, null]]) assert.deepEqual(find(portfolio([['Kuzey', ...values]])), []);
+  assert.deepEqual(find(portfolio([['Kuzey', 2, 1, 1, 2]])).map(item => item.kind), ['completionDespiteOverdue']);
 });

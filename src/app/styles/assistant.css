@@ -878,8 +878,7 @@
 .assistant-chart-row:focus-visible,
 .assistant-chart-legend-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .assistant-chart-label { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.assistant-chart-row:hover .assistant-chart-label,
-.assistant-chart-row:focus-visible .assistant-chart-label { color: var(--text); }
+.assistant-chart-row:is(:hover, :focus-visible) .assistant-chart-label { color: var(--text); }
 .assistant-chart-track { position: relative; height: 14px; overflow: hidden; border-radius: 4px; background: var(--bg-elev-2); }
 .assistant-chart-fill {
   position: absolute;
@@ -893,7 +892,7 @@
 }
 .assistant-chart-row:hover .assistant-chart-fill,
 .assistant-chart-row:focus-visible .assistant-chart-fill { filter: saturate(1.15) brightness(1.06); }
-.assistant-chart-value { min-width: 28px; color: var(--text); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.assistant-chart-value { min-width: var(--total-width, 28px); color: var(--text); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .assistant-chart-donut { display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: center; gap: 18px; }
 .assistant-chart-ring { display: block; width: 132px; height: 132px; overflow: visible; }
 .assistant-chart-ring-track { fill: var(--bg-elev-2); }
@@ -945,6 +944,7 @@
 .assistant-chart-kpi-value { color: var(--text); font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
 .assistant-chart-kpi-label { color: var(--text-muted); font-size: 11.5px; overflow-wrap: anywhere; }
 .assistant-chart-timeline { position: relative; display: grid; gap: 6px; }
+.assistant-chart-timeline .assistant-chart-label { white-space: normal; overflow-wrap: anywhere; }
 .assistant-chart-timeline::before { content: ''; position: absolute; top: 4px; bottom: 4px; left: 4px; width: 2px; border-radius: 1px; background: var(--border); }
 .assistant-chart-timeline-item { position: relative; display: grid; grid-template-columns: minmax(96px, auto) minmax(0, 1fr); align-items: baseline; gap: 10px; padding-left: 20px; }
 .assistant-chart-timeline-dot { position: absolute; top: 4px; left: 0; width: 10px; height: 10px; border: 2px solid var(--accent); border-radius: 50%; background: var(--bg-elev); }

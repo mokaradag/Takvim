@@ -103,7 +103,13 @@ test('kişi içindeki açık ve biten görevler yığılır, gecikme ikinci kez 
   assert.ok(chart, result.answer.content);
   assert.doesNotMatch(result.answer.content, /Kişilere göre dağılım|eşleşen işi olmayan üyeler/);
   const groups = result.evidence.find(item => item.data?.groupBy === 'assignee').data.groups;
-  assert.deepEqual(chart.items.map(item => item.values), groups.map(row => [row.open, row.done]));
+  assert.deepEqual(chart.items.map(item => item.values), result.analysisContext.rows.map(({ id }) => {
+    const row = groups.find(group => group.key === 'sicil:' + id);
+    return [row.open, row.done];
+  }));
+  assert.match(chart.items[2].label, /Hakan Polat/);
+  const follow = await ask({ text: 'Üçüncü kişinin işleri?', plan: plan({ analysis: { scope: 'row', rows: [3], focus: ['overdue'] } }) });
+  assert.match(follow.answer.content, /Hakan Polat/);
 });
 
 test('bir kilometre taşı için de doğrulanmış termin gösterilir', async t => {
@@ -309,5 +315,6 @@ test('tek görevli ekipte çizilmeyen kişi grafiğinin kaynağı metne taşınm
   assert.equal(result.analysisContext?.scope, 'team', result.answer.content);
   assert.ok(result.evidence.some(row => row.tool === 'rota_workload_summary'));
   assert.ok(!renderedCharts(result.answer.content).some(item => item.type === 'stacked'));
+  assert.match(result.answer.content, /yalnız bir kişi/);
   assert.ok(!result.evidence.some(row => row.data?.groupBy === 'assignee'));
 });

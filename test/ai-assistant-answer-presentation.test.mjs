@@ -57,7 +57,7 @@ test('grafik yalnızca geçerli tanım ve bu yanıtın kanıtıyla çizilir; aks
 test('kopyalanan metin grafiği çizimle aynı kuralla düz veri olarak taşır', () => {
   const evidenceIds = new Set(['R1']);
   assert.equal(assistantMarkdownText(answer(), { evidenceIds }),
-    'Şu anda 3 gecikmiş göreviniz var. [R1]\n\nGecikme (gün)\nHaftalık durum toplantısı\t23 gün\nRadar test planı\t10 gün\nKısmi kendi görevim\t1 gün\n\nKaynak: [R1]');
+    'Şu anda 3 gecikmiş göreviniz var. [R1]\n\nGecikme (gün)\nHaftalık durum toplantısı\t23 gün\nRadar test planı\t10 gün\nKısmi kendi görevim\t1 gün\n[R1]\n\nKaynak: [R1]');
   assert.equal(assistantMarkdownText(answer(), { evidenceIds: new Set(['R9']) }), 'Şu anda 3 gecikmiş göreviniz var. [R1]\n\nKaynak: [R1]', 'çizilmeyen grafik kopyalanmaz');
   assert.equal(assistantMarkdownText(answer()), 'Şu anda 3 gecikmiş göreviniz var. [R1]\n\nKaynak: [R1]', 'kanıtsız yanıtta grafik tanımı kopyalanmaz');
   assert.equal(assistantMarkdownText(answer(), { evidenceIds: new Set() }), 'Şu anda 3 gecikmiş göreviniz var. [R1]\n\nKaynak: [R1]');

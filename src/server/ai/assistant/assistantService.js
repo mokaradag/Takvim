@@ -638,7 +638,7 @@ function discloseSavedMessages(messages, evidence) {
     if (saved?.length) {
       const rotaData = message.source !== 'general' && message.finishReason !== 'general';
       const sourceLinks = rotaData && restoredSources(message.content, saved, evidence.positions?.get(message.id));
-      return { ...message, evidence: saved, rotaData, ...(sourceLinks ? { sourceLinks } : {}) };
+      return { ...message, evidence: saved, rotaData: rotaData && (!evidence.positions?.has(message.id) || Boolean(sourceLinks)), ...(sourceLinks ? { sourceLinks } : {}) };
     }
     if (evidence?.epochsByMessage?.has(message.id) || citedWithoutKnownEvidence(message, evidence)) {
       if (evidence?.unavailable || evidence?.ready === false || evidence?.unavailableMessages?.has(message.id)) {

@@ -135,3 +135,16 @@ test('satırlar sıralanınca odaklanan ölçüm ve tek sekme durağı korunur',
   assert.deepEqual(rows().map(row => row.tabIndex), [0, -1]);
   assert.match(last.getAttribute('aria-label'), /Açık 4/);
 });
+
+test('örtüşen plan çizgisi, kaydırılabilir ölçüler ve kısmi dönem adı erişilebilir kalır', t => {
+  const items = ['2026-01-01', '2026-01-03'].map((label, i) => ({ label, values: [i, i] }));
+  const host = draw(t, { ...base, type: 'burnup', items, series: ['Plan', 'Gerçekleşen'] });
+  const lines = host.querySelectorAll('polyline');
+  assert.equal(lines[0].getAttribute('points'), lines[1].getAttribute('points'));
+  assert.ok(lines[1].getAttribute('stroke-dasharray'));
+  assert.equal(host.querySelector('.assistant-chart-matrix').tabIndex, 0);
+  const labels = ['29–31 Ekim 2026 (kısmi)', 'Kasım', '1–3 Aralık 2026 (kısmi)'];
+  const area = draw(t, { ...base, type: 'area', series: ['Biten'], items: labels.map((label, i) => ({ label, values: [i] })) });
+  assert.ok(area.querySelector('svg').textContent.includes(labels[0]));
+  assert.ok(area.querySelector('svg').textContent.includes(labels[2]));
+});

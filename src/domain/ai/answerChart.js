@@ -146,8 +146,8 @@ export function normalizeAnswerChart(value) {
     }
     if ((type === 'scatter' || BURN_TYPES.includes(type)) && series.length !== 2 || type === 'bubble' && series.length !== 3) return null;
     if (series && !STACK_TYPES.includes(type) && value.unit !== 'count') return null;
-    const singleDay = ['gantt', 'milestone'].includes(type) || BURN_TYPES.includes(type);
-    const items = denseArray(value.items, singleDay ? 1 : ANSWER_CHART_LIMITS.minItems, answerChartItemLimit(type));
+    const singleton = ['gantt', 'milestone', 'pie'].includes(type) || BURN_TYPES.includes(type) || PERCENT_STACK_TYPES.includes(type);
+    const items = denseArray(value.items, singleton ? 1 : ANSWER_CHART_LIMITS.minItems, answerChartItemLimit(type));
     if (!items) return null;
     const normalized = [];
     for (const item of items) {

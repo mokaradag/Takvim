@@ -40,9 +40,12 @@ test('aynı turun teslimi güncel yetki, yanıt metni ve doğrulanan kaynak konu
   stored.Content += '!';
   assert.equal((await replay()).sourceLinks, undefined);
   assert.equal((await history()).sourceLinks, undefined);
+  stored.Content = original.replace('【R2】', '【R1】');
+  assert.notEqual(stored.Content, original);
+  assert.equal((await history()).rotaData, false);
   stored.Content = original;
   const [first] = sourcePositions.positions;
-  for (const positions of [[first, first], [[-1, 'R1']], [[0, 'R16']], [[0, 'R1', 'R1']]]) {
+  for (const positions of [[[first[0], first[1] === 'R1' ? 'R2' : 'R1'], ...sourcePositions.positions.slice(1)], [first, first], [[-1, 'R1']], [[0, 'R16']], [[0, 'R1', 'R1']]]) {
     row.SummaryJson = JSON.stringify({ ...summary, sourcePositions: { ...sourcePositions, positions } });
     const invalid = await replay();
     assert.equal(invalid.sourceLinks, undefined);

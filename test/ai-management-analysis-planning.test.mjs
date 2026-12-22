@@ -54,8 +54,10 @@ test('altı yön model şemasından fiziksel okuma tavanına (6) kadar korunur; 
   const portfolio = expand({ scope: 'projects', focus: ['status', 'overdue', 'workload', 'upcoming'] });
   assert.equal(portfolio.length, 5);
   assert.ok(portfolio.some((item) => item.population.tool === 'rota_portfolio_summary' && item.population.collection === 'projects'));
-  // Altı yön + zorunlu portföy okuması (7) tavanı aşar: hiçbir yön düşürülmez, kullanıcıdan öncelik istenir.
-  assert.deepEqual(reject({ scope: 'projects', focus: ['status', 'overdue', 'workload', 'upcoming', 'priority', 'schedule'] }), ['$.analysis.focus:requestBudget']);
+  // Altı açık yönün hepsi okunur, yalnız sunucunun örtük proje dökümü ertelenir.
+  const full = expand({ scope: 'projects', focus: ['status', 'overdue', 'workload', 'upcoming', 'priority', 'schedule'] });
+  assert.equal(full.length, 6);
+  assert.deepEqual(full.omitted, [{ layer: 0, focus: 'projects' }]);
   assert.ok(analysisHints(['$.analysis.focus:requestBudget']).some((hint) => hint.includes('açıklamasını iste')));
   // Karşılaştırmada da yön daraltılmaz (özne de): iki kişinin dört dağılım yönü (8 okuma) kullanıcıya sorulur.
   assert.deepEqual(reject({ scope: 'person', names: ['Ayşe Yılmaz', 'Zeynep Kaya'], focus: ['priority', 'deadlines', 'schedule', 'projects'] }), ['$.analysis.focus:requestBudget']);

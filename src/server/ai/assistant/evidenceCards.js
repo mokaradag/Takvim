@@ -639,13 +639,13 @@ export function buildEvidenceCards({ evidenceBindings, finalText, entries = [], 
 
 // Geçmişe kart ya da önizleme satırı yazılmaz. Yalnız doğrulanmış bağların konumu ve
 // tüm kaynakları saklanır. Metin değiştiğinde aynı sıradaki farklı iddiaya bağ kurulmaz.
-const textFingerprint = text => createHash('sha256').update(text).digest('hex');
+const textFingerprint = (text, positions) => createHash('sha256').update(JSON.stringify([text, positions])).digest('hex');
 
 export function sourcePositions(built, text) {
   if (!built) return null;
   const positions = built.descriptor.anchors.map(({ strong, card }) =>
     [strong, ...new Set(built.requirements.get(card).evidenceIds)]);
-  return { digest: textFingerprint(text), positions };
+  return { digest: textFingerprint(text, positions), positions };
 }
 
 function sourceLink(item, labels, known) {
@@ -672,7 +672,7 @@ function sourceIds(summaries) {
 /** Yalnız yeniden yetkilendirilen yanıtta, o yanıtın kendi kaynak özetlerini göster. */
 export function restoredSources(text, summaries, saved) {
   if (!Array.isArray(saved?.positions) || !saved.positions.length || saved.positions.length > EVIDENCE_CARD_LIMITS.maxAnchors) return null;
-  if (typeof text !== 'string' || saved.digest !== textFingerprint(text)) return null;
+  if (typeof text !== 'string' || saved.digest !== textFingerprint(text, saved.positions)) return null;
   const known = sourceIds(summaries);
   if (!known) return null;
   const labels = strongTexts(text);

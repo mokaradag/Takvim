@@ -48,7 +48,9 @@ function useRovingFocus(items) {
     event.preventDefault();
     const target = Math.max(0, Math.min(count - 1, next));
     setActive(target);
-    refs.current[target]?.focus();
+    const node = refs.current[target];
+    node?.focus();
+    node?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   };
   return { active, setActive, refs, move, keys };
 }
@@ -234,13 +236,15 @@ function StackedChart({ spec }) {
   const percent = PERCENT_STACK_TYPES.includes(spec.type);
   const totals = spec.items.map((item) => item.values.reduce((sum, value) => sum + value, 0));
   const max = Math.max(...totals, 0);
+  const typeWidth = spec.type === 'percentStacked' ? { '--total-width': Math.max(4, ...totals.map(total =>
+    total ? answerChartValue(total, spec.unit, spec.locale).length : 5)) + 'ch' } : undefined;
   const roving = useRovingFocus(spec.items);
   return (
     <div className="assistant-chart-stacked">
       <ul className="assistant-chart-series-legend" aria-hidden="true">
         {spec.series.map((label, index) => <li key={label}><Swatch index={index} /><span>{label}</span></li>)}
       </ul>
-      <ol className="assistant-chart-bars">
+      <ol className="assistant-chart-bars" style={typeWidth}>
         {spec.items.map((item, index) => {
           const { values } = answerChartSeriesRow(spec, item);
           const parts = values.map((value, position) => `${spec.series[position]} ${value}`).join(', ');
@@ -310,8 +314,8 @@ function SeriesPlot({ spec }) {
   const roving = useRovingFocus(items);
   const [hovered, setHovered] = useState(null);
   const active = hovered ?? roving.active;
-  // Tek günde plan ve gerçekleşen çakışırsa iki renk de görünür kalır.
-  const coincident = items.length === 1 && items[0].values[0] === items[0].values[1];
+  // Gerçekleşen seri kesikli çizilince ortak aralıklarda plan da okunur.
+  const progress = type === 'burnup' || type === 'burndown';
   return <div className="assistant-chart-stacked">
     {type !== 'heatmap' && <ul className="assistant-chart-series-legend">
       {names.map((name, j) => <li key={name}>{points ? ['X', 'Y', locale === 'en' ? 'Size' : 'Alan'][j] : <Swatch index={j} />} {name}</li>)}
@@ -320,8 +324,8 @@ function SeriesPlot({ spec }) {
       <path d="M28 22V134H312" fill="none" stroke="currentColor" />
       <text x="26" y="12">{number(max)}</text><text x="22" y="137" textAnchor="end">0</text>
       {rows.length === 1 ? <text x="170" y="154" textAnchor="middle">{rows[0].label}</text> : <>
-        <text x="28" y="154">{points ? '0' : rows[0].label.slice(0, 18)}</text>
-        <text x="312" y="154" textAnchor="end">{points ? number(maxX) : rows.at(-1).label.slice(0, 18)}</text>
+        <text x="28" y="154">{points ? '0' : rows[0].label}</text>
+        <text x="312" y="154" textAnchor="end">{points ? number(maxX) : rows.at(-1).label}</text>
       </>}
       {points ? points.map(({ x, y, radius }, i) => radius === 0
         ? <path key={roving.keys[i]} d={`M${x - 3},${y}h6m-3,-3v6`} stroke="currentColor" strokeWidth={active === i ? 2 : 1} />
@@ -330,12 +334,12 @@ function SeriesPlot({ spec }) {
         : lines.map(({ name, points: markers, path }, j) => (
           <g key={name}>
             {type === 'area' && <polygon points={`28,134 ${path} 312,134`} fill={seriesColor(j)} fillOpacity="0.18" />}
-            {markers.length > 1 && <polyline points={path} stroke={seriesColor(j)} strokeWidth="2" fill="none" />}
-            {markers.map(({ x, y }, i) => <circle key={roving.keys[i]} cx={x} cy={y} r={coincident && j === 0 ? 6 : active === i ? 4 : 2} fill={seriesColor(j)} />)}
+            {markers.length > 1 && <polyline points={path} stroke={seriesColor(j)} strokeWidth="2" strokeDasharray={progress && j === 1 ? '5 4' : undefined} fill="none" />}
+            {markers.map(({ x, y }, i) => <circle key={roving.keys[i]} cx={x} cy={y} r={progress && j === 0 && items[i].values[0] === items[i].values[1] ? 6 : active === i ? 4 : 2} fill={seriesColor(j)} />)}
           </g>
         ))}
     </svg>}
-    <div className="assistant-chart-matrix" style={{ '--series-count': names.length }}>
+    <div className="assistant-chart-matrix" tabIndex={0} role="region" aria-label={spec.title} style={{ '--series-count': names.length }}>
       <div className="assistant-chart-measures"><span />{names.map(name => <strong key={name}>{name}</strong>)}</div>
       {rows.map(({ label, values }, i) => <div key={roving.keys[i]} role="group" tabIndex={roving.active === i ? 0 : -1}
         ref={node => { roving.refs.current[i] = node; }} onKeyDown={event => roving.move(event, i)}

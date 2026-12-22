@@ -378,7 +378,10 @@ export function unpackTypedPlan(result, { onDecoded = () => {}, previousAnalysis
         const layout = item.layout && item.layout !== 'auto' ? item.layout : null;
         const limit = Number.isInteger(item.rank?.limit) ? item.rank.limit : null;
         if (merged.has(index) && limit !== null && parts[index].rank?.limit !== limit || layout && parts[index].layout !== 'auto' && parts[index].layout !== layout) { kept.push(item); continue; }
-        parts[index] = { ...parts[index], ...(layout ? { layout } : {}), ...(limit ? { rank: { ...parts[index].rank, limit } } : {}) };
+        // Açık istekteki eksen ve balon sırasını, aynı okumanın ek ölçülerinden önce tut.
+        const metrics = visual && !merged.has(index) && Array.isArray(item.metrics) && [chart, ...(requested || [])].some(type => ['scatter', 'bubble', 'heatmap'].includes(type))
+          ? [...new Set([...item.metrics, ...parts[index].metrics])] : parts[index].metrics;
+        parts[index] = { ...parts[index], metrics, ...(layout ? { layout } : {}), ...(limit ? { rank: { ...parts[index].rank, limit } } : {}) };
         merged.add(index);
       }
       return { parts, kept, merged: [...merged].sort((a, b) => a - b) };
@@ -687,11 +690,10 @@ function equivalentAnalysisSpelling(plan, today, previousAnalysis) {
     delete out.compareTo;
   }
   const follow = ['previous', 'row'].includes(out.scope);
-  const isDate = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
   const canonical = normalizedBrief(out);
   // Gecikme yönünün "dönem yok" yinelemesi (yalnızca gelecek dönemde; bkz. yukarıdaki açıklama).
   // Birincil dönemin başı: tarih çifti ya da (çift aynı günleri gösterip düşürüldüyse veya hiç yazılmadıysa) adlı dönemin çözümü.
-  const start = isDate(out.dateFrom) ? out.dateFrom : resolved?.dateFrom ?? null;
+  const start = isIsoDay(out.dateFrom) ? out.dateFrom : resolved?.dateFrom ?? null;
   if (!follow && today && start && start >= today && Array.isArray(out.also) && Array.isArray(out.focus)) {
     const sameScope = (layer) => layer && typeof layer === 'object' && !Array.isArray(layer) && layer.scope === out.scope
       && (layer.level ?? null) === (out.level ?? null) && JSON.stringify(layer.names ?? null) === JSON.stringify(out.names ?? null)
@@ -792,8 +794,6 @@ export function prepareExecutionSet(rawCalls, { catalog, permitted = null, valid
 
 /** Reddedilen kümenin her çağrısının güvenli hatası: kendi sorunu ya da geçersiz kardeşi nedeniyle yürütülmedi. */
 export function rejectionFor(problems, index) {
-  const own = problems.find((problem) => problem.index === index);
-  if (own) return own.error;
-  const shared = problems.find((problem) => problem.index < 0);
-  return shared ? shared.error : new ToolError(TOOL_ERROR_CODES.INVALID_ARGUMENTS, { details: ['$.round:rejected'] });
+  const problem = problems.find(item => item.index === index) ?? problems.find(item => item.index < 0);
+  return problem ? problem.error : new ToolError(TOOL_ERROR_CODES.INVALID_ARGUMENTS, { details: ['$.round:rejected'] });
 }

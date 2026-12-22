@@ -176,6 +176,14 @@ export function renderChartTypeUnavailable({ type, substituted = null, locale = 
   const name = CHART_TYPE_NAMES[type];
   if (!name) return renderChartUnavailable({ locale });
   const title = name[0].charAt(0).toLocaleUpperCase('tr-TR') + name[0].slice(1);
+  if (reason === 'onePerson') return en ? '_The breakdown returned only one person, so it cannot show a comparison across the team._'
+    : '_Kişi bazındaki durum kırılımında yalnız bir kişi bulunduğu için ekip karşılaştırması çizilemedi._';
+  if (reason === 'roster') return en ? '_The status breakdown and team roster cover different people. Missing figures were not counted as zero._'
+    : '_Kişi bazındaki durum kırılımı ile ekip kadrosu farklı kişileri kapsıyor. Eksik sayılar sıfır kabul edilmedi._';
+  if (reason === 'people') return en ? '_The status breakdown could not be verified against the team workload._'
+    : '_Kişi bazındaki durum kırılımı ekip iş yüküyle doğrulanamadığı için istenen grafik çizilemedi._';
+  if (reason === 'zero') return en ? '_All totals are zero, so percentages are undefined._'
+    : '_Tüm toplamlar sıfır olduğundan yüzde hesaplanamıyor._';
   if (reason === 'limit') {
     const limit = answerChartItemLimit(type);
     return en

@@ -2,8 +2,7 @@ import 'server-only';
 import { chartFamily, STACK_TYPES } from '../../../domain/ai/answerChart.js';
 import { isFailedCompletion } from '../aiErrors.js';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
-import { parseSicil } from '../../identity/sicil.js';
-import { canonicalActualId } from '../../../domain/identity/actualId.js';
+import { analysisRows, matchedWorkload } from './analysisRows.js';
 import { ASSISTANT_LIMITS, ASSISTANT_STREAM_PHASES } from '../../../domain/ai/assistantContract.js';
 import {
   analyzeGroundedAnswer,
@@ -1211,6 +1210,7 @@ function settlePart(turn, verdict, selectedBy) {
   // ve açık istekle birleşmiş okumalar kendi doğrulama sonucunu korur.
   const optional = turn.presentationIntent?.analysis?.optionalParts;
   if (optional && turn.answers.some(item => !optional.includes(item.index) && item.verdict.kind === 'grounded')) {
+    turn.splitIssue = turn.answers.some(item => optional.includes(item.index) && item.request?.population?.groupBy === 'assignee' && item.verdict.kind !== 'grounded') ? 'people' : null;
     turn.answers = turn.answers.filter(item => !optional.includes(item.index) || item.verdict.scopeDenied || item.verdict.kind === 'grounded');
   }
   turn.answers.sort((a, b) => a.index - b.index);
@@ -1681,15 +1681,12 @@ function completedResultScope(turn, verdict) {
 function requestAnalysisContext(turn, verdict) {
   if (verdict.kind !== 'grounded' || turn.partCount !== 1 || turn.answers.length) return null;
   const request = turn.request;
-  if (request?.population?.tool !== 'rota_task_search' || !['list', 'rank'].includes(request.operation) || request.entities?.length) return null;
+  const portfolio = request?.population?.tool === 'rota_portfolio_summary' && request.operation === 'rank';
+  if ((!portfolio && request?.population?.tool !== 'rota_task_search') || request.entities?.length) return null;
   const assignee = request.filters?.assignee;
-  const scope = assignee === 'me' ? 'self' : assignee === 'team' ? 'team' : assignee == null ? 'all' : null;
+  const scope = portfolio ? 'projects' : assignee === 'me' ? 'self' : assignee === 'team' ? 'team' : assignee == null ? 'all' : null;
   if (!scope) return null;
-  const entry = partEntries(turn).find((item) => item.tool === 'rota_task_search' && verdict.citedIds.includes(item.id));
-  const items = entry?.payload?.data?.tasks || [];
-  const order = request.operation === 'rank' ? (rankedRowIndexes(request, entry?.tool, entry?.payload, 'tasks', 'tasks') || []) : items.map((_, index) => index);
-  const rows = order.slice(0, 10).map((index) => items[index]?.project?.projectId)
-    .map((id) => id && canonicalActualId(id) ? { type: 'project', id: String(id) } : null);
+  const rows = analysisRows({ request, verdict, entries: partEntries(turn) }, turn.chronological?.has(1));
   if (!rows.length) return null;
   // Yalnızca satır göndergesi: isteğin süzgeçleri (ör. gecikmiş) özetle temsil edilmediğinden "previous" nüfusu genişletirdi.
   return normalizeAnalysisContext({ v: ANALYSIS_CONTEXT_VERSION, scope, ...(scope === 'team' && request.filters?.teamLevel ? { level: request.filters.teamLevel } : {}), subjects: [], focus: [],
@@ -1755,25 +1752,7 @@ function completedAnalysisContext(turn, verdict) {
   rowAnswers = [...rowAnswers.filter((answer) => answer.request.population?.tool !== 'rota_task_search'), ...rowAnswers.filter((answer) => answer.request.population?.tool === 'rota_task_search')];
   for (const answer of rowAnswers) {
     const { request } = answer;
-    const tool = request.population?.tool;
-    const projectGroups = tool === 'rota_task_analytics' && request.population?.groupBy === 'project';
-    const peopleGroups = tool === 'rota_task_analytics' && request.population?.groupBy === 'assignee';
-    // Görev satırlarının analiz öznesi kendi projesidir ("2. satırdaki görevin projesi"): satır sırası gösterilen sıradır.
-    const collection = tool === 'rota_workload_summary' ? 'people' : tool === 'rota_portfolio_summary' ? 'projects' : projectGroups || peopleGroups ? 'groups'
-      : tool === 'rota_task_search' ? 'tasks' : null;
-    if (!collection || !['list', 'rank'].includes(request.operation)) continue;
-    for (const entry of answer.entries || []) {
-      if (entry.tool !== tool || !answer.verdict.citedIds.includes(entry.id)) continue;
-      const items = entry.payload?.data?.[collection] || [];
-      const order = request.operation === 'rank' ? (rankedRowIndexes(request, tool, entry.payload, collection, collection) || []) : items.map((_, index) => index);
-      const projectOf = (row) => (collection === 'groups' ? row?.key : collection === 'tasks' ? row?.project?.projectId : row?.projectId);
-      const personOf = (row) => peopleGroups ? (typeof row?.key === 'string' && row.key.startsWith('sicil:') ? parseSicil(row.key.slice(6)) : null) : row?.sicil;
-      rows = order.map((index) => items[index]).map((row) => (collection === 'people' || peopleGroups ? { type: 'person', id: personOf(row) == null ? null : String(personOf(row)) }
-        : { type: 'project', id: projectOf(row) ? String(projectOf(row)) : null }))
-        // Yalnızca kanonik kişi/proje kimliği gönderge olur; özel ve toplu gruplar konumsal boşluk olarak kalır.
-        .slice(0, 10).map((row) => row.id && (row.type === 'person' ? parseSicil(row.id) != null : canonicalActualId(row.id)) ? row : null);
-      break;
-    }
+    rows = analysisRows(answer, turn.chronological?.has((answer.index ?? 0) + 1));
     if (rows.length) {
       if (rows.find(Boolean)?.type === 'project') {
         const people = bindRequestEntities(request, entries, turn.containment.boundSelection()).filter((entity) => entity.type === 'person' && entity.bound != null)
@@ -1851,11 +1830,15 @@ function compositionInput(turn, verdict) {
   const answers = turn.partCount === 1 && !turn.answers.length ? [{ index: 0, verdict, request: turn.request }] : turn.answers;
   if (answers.some((answer) => answer.verdict.clarification || answer.verdict.kind === 'clarification')) return null;
   // Aşama F: bölümün sunucuda doğrulanmış sıralaması (ölçü ve yön) bulgu motorunun "listenin başı" önkoşuludur.
+  const intent = turn.presentationIntent?.analysis;
   const split = answers.find(answer => assigneeChartPart(turn, answer));
-  const workload = split && answers.find(answer => answer.request?.population?.tool === 'rota_workload_summary');
-  const parts = answers.filter((answer) => answer !== split && answer.verdict.kind === 'grounded' && answer.verdict.presentation)
-    .map((answer) => ({ index: answer.index, presentation: answer.verdict.presentation,
-      ...(answer === workload && split.verdict.presentation ? { assigneeSplit: split.verdict.presentation.facts } : {}),
+  const match = matchedWorkload(answers, split);
+  const workload = match?.workload;
+  if (match && !match.keys) turn.splitIssue = match.issue;
+  const parts = answers.filter((answer) => (!workload || answer !== split) && answer.verdict.kind === 'grounded' && answer.verdict.presentation)
+    .map((answer) => ({ index: answer.index, explicit: Number.isInteger(intent?.analysisParts) && answer.index >= intent.analysisParts,
+      focus: intent?.layers?.[intent.sections?.[answer.index]?.layer]?.focus, presentation: answer.verdict.presentation,
+      ...(answer === workload && match.keys && split.verdict.presentation ? { assigneeSplit: split.verdict.presentation.facts, personKeys: match.keys } : {}),
       ...(answer.request?.rank?.metric ? { ranking: Object.freeze({ metric: answer.request.rank.metric, order: answer.request.rank.order,
         ...(Number.isInteger(answer.request.rank.limit) ? { limit: answer.request.rank.limit } : {}),
         indexes: Object.freeze([...new Set(answer.verdict.presentation.facts.flatMap((item) => { const match = /^data\.tasks\.(\d+)\./.exec(item.fact?.field || ''); return match ? [Number(match[1])] : []; }))]) }) } : {}) }));
@@ -1885,7 +1868,6 @@ function compositionInput(turn, verdict) {
     || answer.request?.entities?.some((entity) => entity.type === 'task' && priorIds.has(entity.id)));
   // Analiz takibinde (önceki özneyle süren ya da eylem bildiren) önceki kullanıcı sorusu anlatımın bağlamıdır: "Neden?" neyin
   // nedenini sorduğunu kullanıcının kendi önceki sorusundan bilir. Önceki asistan metni hiçbir zaman taşınmaz.
-  const intent = turn.presentationIntent?.analysis;
   const followScope = Boolean(intent && ['previous', 'row'].includes(intent.scope));
   const rowRequest = intent?.scope === 'row' ? answers.find((answer) => answer.request)?.request : null;
   const rowScope = rowRequest?.entities?.some((entity) => entity.type === 'person') ? 'person'
@@ -2062,6 +2044,8 @@ export function chartTypeNote(turn, composition, rendered) {
   // Aşama F: iki tür istendiyse her tür ayrı denetlenir; çizilemeyen tür için türe özgü not verilir.
   const types = [composition.render.chartType, ...(composition.render.chartTypes || [])].filter((type, index, all) => type && all.indexOf(type) === index);
   if (!types.length || !composition.render.visual) return [];
+  turn.chronological = new Set(rendered.chartSources?.filter((_, index) => ['timeline', 'milestone'].includes(rendered.chartTypes[index]))
+    .map(id => composition.render.charts.get(id)?.part));
   const notes = [];
   // Aşama G: kişi başına açık, gecikmiş ve yakın terminli sayılar birbirini kapsar (gecikmiş ⊂ açık): yığılmış sütun bu serilerden
   // kurulmaz; not nedenini söyler (yanlış toplam gösterilmez, başka varlık grafiği istenen grafiğin yerine geçmez).
@@ -2076,7 +2060,13 @@ export function chartTypeNote(turn, composition, rendered) {
   const workloadIndex = (rendered.chartTables || []).findIndex((id) => id != null && composition.render.tables.get(id)?.group?.tool === 'rota_workload_summary');
   const workloadChart = workloadIndex >= 0 ? rendered.chartTypes?.[workloadIndex] || null : null;
   for (const type of types) {
-    if (rendered.chartTypes?.includes(type)) continue;
+    if (rendered.chartTypes?.includes(type)) {
+      const source = rendered.chartSources?.[rendered.chartTypes.indexOf(type)];
+      const omitted = composition.render.charts?.get(source)?.omitted;
+      if (omitted?.length) notes.push(turn.locale === 'en' ? `_Measures shown only in the table: ${omitted.join(', ')}._`
+        : `_Yalnız tabloda gösterilen ölçüler: ${omitted.join(', ')}._`);
+      continue;
+    }
     turn.trace.presentation = { ...(turn.trace.presentation || {}), chartTypeUnavailable: type };
     // Yalnızca aynı grafik adayının başka bir biçimi aynı satır ve ölçüleri temsil eder.
     const substituted = rendered.chartTypes?.find((style, index) => {
@@ -2085,7 +2075,7 @@ export function chartTypeNote(turn, composition, rendered) {
         candidate.types.includes(style) && (!source || candidate.id === source));
       return matches.length && matches.every(candidate => candidate.types.includes(type));
     });
-    const reason = composition.render.chartIssues?.get(type) || (chartFamily(type) === 'line' && composition.render.unverifiedActivitySeries ? 'coverage' : null);
+    const reason = (STACK_TYPES.includes(type) && turn.splitIssue) || composition.render.chartIssues?.get(type) || (chartFamily(type) === 'line' && composition.render.unverifiedActivitySeries ? 'coverage' : null);
     notes.push(STACK_TYPES.includes(type) && overlapping && !reason ? renderOverlappingSeries({ substituted: workloadChart, locale: turn.locale })
       : chartTypeSupported({ ...composition.render, chartType: type }) ? renderChartUnavailable({ type, substituted, locale: turn.locale })
         : renderChartTypeUnavailable({ type, locale: turn.locale, reason,
@@ -2337,7 +2327,14 @@ async function serverSelection(turn) {
     verified = select(fallback, ranked);
   }
   turn.trace.verificationMs += Date.now() - startedAt;
-  if (verified.length !== 1) { turn.request = original; return null; }
+  if (verified.length !== 1) {
+    turn.request = original;
+    if (original.operation === 'rank' && original.population?.tool === 'rota_portfolio_summary'
+      && input.entries.some(entry => entry.tool === original.population.tool && entry.payload?.truncated === true)) {
+      return { ...unavailableVerdict(turn.locale), normalized: turn.locale === 'en' ? 'The available project page cannot verify this ranking.' : 'Proje okuma sınırı içinde bu sıralama doğrulanamadı.' };
+    }
+    return null;
+  }
   const [selected] = verified;
   turn.status(ASSISTANT_STREAM_PHASES.VERIFYING);
   if (accepted?.candidate === selected) return accepted.verdict;
@@ -2638,7 +2635,8 @@ async function executeRound(turn, executed) {
   const toolMessages = await executor.runRound(executed);
   executed.forEach((call, index) => {
     const code = toolMessageBody(toolMessages[index])?.error?.code;
-    if (![TOOL_ERROR_CODES.TIMEOUT, TOOL_ERROR_CODES.BUSY, TOOL_ERROR_CODES.DATABASE_UNAVAILABLE].includes(code)) {
+    // Çok bölümlü analizde aynı başarısız okumayı yineleyerek bağımsız bölümlerin bütçesini tüketme.
+    if (turn.presentationIntent?.analysis && turn.partCount > 1 || ![TOOL_ERROR_CODES.TIMEOUT, TOOL_ERROR_CODES.BUSY, TOOL_ERROR_CODES.DATABASE_UNAVAILABLE].includes(code)) {
       turn.attemptedReads.add(readKey(call.name, call.args, turn.context.today));
     }
   });
