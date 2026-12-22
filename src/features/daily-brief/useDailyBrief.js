@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
+import { DEFAULT_CALENDAR } from '../../scheduling/calendars';
 import { parseDate } from '../../scheduling/dates';
 import { useAppState } from '../../state/AppStateProvider';
 import {
@@ -22,9 +23,10 @@ export function useDailyBrief({ enabled }) {
   const assignmentScopeSicils = useAssignmentScopeSicils();
   const scheduleSummary = useScheduleRequestSummary();
   const notificationSummary = useNotificationSummary();
-  const { currentUser, isExecutive } = useAppState();
-  const todayKey = useTodayKey();
-  const [due, setDue] = useState(() => enabled && dailyBriefDue(todayKey));
+  const { currentUser, isExecutive, session } = useAppState();
+  const mode = session?.dataMode;
+  const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
+  const [due, setDue] = useState(() => enabled && dailyBriefDue(todayKey, undefined, mode));
 
   const brief = useMemo(() => (due ? buildDailyBrief({
     tasks,
@@ -39,9 +41,9 @@ export function useDailyBrief({ enabled }) {
   const close = useCallback(() => setDue(false), []);
   useEffect(() => {
     if (!due) return;
-    if (brief) markDailyBriefShown(todayKey);
+    if (brief) markDailyBriefShown(todayKey, undefined, mode);
     else setDue(false);
-  }, [brief, due, todayKey]);
+  }, [brief, due, todayKey, mode]);
 
   return { brief, close };
 }

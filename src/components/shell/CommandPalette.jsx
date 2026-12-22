@@ -55,7 +55,10 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
     if (q) {
       // Türkçe büyük/küçük harf kuralı: `İ` ve `I` aramada karşılığını bulur.
       const Q = q.toLocaleLowerCase('tr-TR');
-      all = all.filter((i) => `${i.label} ${i.sub || ''}`.toLocaleLowerCase('tr-TR').includes(Q));
+      all = all.filter((i) => {
+        const text = `${i.label} ${i.sub || ''}`;
+        return text.toLocaleLowerCase('tr-TR').includes(Q) || text.toLowerCase().includes(q.toLowerCase());
+      });
     } else {
       all = [...nav, ...commands, ...taskItems.slice(0, 5)];
     }

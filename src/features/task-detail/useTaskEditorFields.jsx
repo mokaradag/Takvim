@@ -235,6 +235,7 @@ export function useTaskEditorFields({
   };
 
   const changeProject = (projectId) => {
+    if (String(projectId ?? '') === String(task.projectId ?? '')) return;
     const project = findProject(projectId) || creatableProjects.find((item) => item.id === projectId) || null;
     const tags = tagsForProject(project, tasks);
     const roots = allWbs.filter((node) => node.projectId === projectId && node.parentId == null);

@@ -22,9 +22,12 @@ function browserStorage() {
 }
 
 function readInitialDataMode() {
-  const storage = browserStorage();
-  const value = storage?.getItem(DATA_MODE_STORAGE_KEY);
-  return value === DATA_MODES.DEMO || value === DATA_MODES.ACTUAL ? value : null;
+  try {
+    const value = browserStorage()?.getItem(DATA_MODE_STORAGE_KEY);
+    return value === DATA_MODES.DEMO || value === DATA_MODES.ACTUAL ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 function CorporateSessionGate({ children, onUseDemo }) {

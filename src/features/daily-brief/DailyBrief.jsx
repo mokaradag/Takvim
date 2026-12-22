@@ -5,13 +5,13 @@ import { Avatar } from '../../components/ui';
 import { Stage, StageTitle } from '../../components/shell/Stage.jsx';
 import { greetingForHour, welcomeFirstName } from '../../components/shell/welcomeGreeting.js';
 import { resolveUserDisplayName } from '../../domain/identity/sessionUser.js';
-import { TR_DAYS, diffDays, today } from '../../scheduling/dates';
+import { TR_DAYS, diffDays } from '../../scheduling/dates';
 import { dailyBriefSentence } from './dailyBrief.js';
 
 const TITLE_ID = 'gunun-ozeti-baslik';
 
-function dueText(task) {
-  const days = -diffDays(task.targetFinish, today());
+function dueText(task, today) {
+  const days = -diffDays(task.targetFinish, today);
   return days > 0 ? `${days} gün gecikti` : 'Bugün';
 }
 
@@ -58,6 +58,14 @@ function TeamAttention({ rows, onOpenPerson }) {
 export function DailyBrief({ brief, currentUser, onClose, onOpenTask, onOpenRequests, onOpenPerson, onTurnOff }) {
   const firstName = welcomeFirstName(resolveUserDisplayName(currentUser, { fallback: '' }));
   const [greeting] = useState(() => `${greetingForHour(new Date().getHours())}${firstName ? ` ${firstName}` : ''}`);
+  const [error, setError] = useState('');
+  const open = async (task) => {
+    try {
+      const result = await onOpenTask(task);
+      if (result?.ok !== false) { onClose(); return; }
+    } catch { /* Hata özetin içinde bildirilir. */ }
+    setError('Görev açılamadı. Artık erişiminiz olmayabilir. Yeniden deneyin.');
+  };
   const leave = (action) => () => { onClose(); action(); };
 
   return (
@@ -71,6 +79,7 @@ export function DailyBrief({ brief, currentUser, onClose, onOpenTask, onOpenRequ
       footer={<button type="button" className="stage-next" onClick={onClose}>Güne başla</button>}
     >
       <StageTitle id={TITLE_ID}>{greeting}, {dailyBriefSentence(brief)}.</StageTitle>
+      {error && <p role="alert">{error}</p>}
       <div className="brief-columns">
         {(brief.first.length > 0 || brief.pendingDecisions > 0) && (
           <section aria-label="Önce bunlar">
@@ -78,9 +87,9 @@ export function DailyBrief({ brief, currentUser, onClose, onOpenTask, onOpenRequ
             <ul className="brief-list">
               {brief.first.map((task) => (
                 <li key={task.id}>
-                  <button type="button" onClick={leave(() => onOpenTask(task))}>
+                  <button type="button" onClick={() => open(task)}>
                     <span>{task.task}</span>
-                    <small className={dueText(task) === 'Bugün' ? '' : 'is-late'}>{dueText(task)}</small>
+                    <small className={dueText(task, brief.today) === 'Bugün' ? '' : 'is-late'}>{dueText(task, brief.today)}</small>
                     <em>{task.proje}</em>
                   </button>
                 </li>

@@ -1,7 +1,7 @@
 'use client';
 import { Icons } from '../../components/icons';
 import { SearchableSelect } from '../../components/SearchableSelect';
-import { findProjectTag } from '../../domain/tags';
+import { comparableTagName, findProjectTag } from '../../domain/tags';
 import { COLOR_MAP } from '../../lib/colors';
 import { canWriteProject } from '../../state/projectWritePolicy.js';
 
@@ -32,7 +32,7 @@ export function TaskTagSelect({ value, project, tags, onChange, disabled = false
   if (current && !known) {
     options.unshift({ value: current, label: current, description: 'Katalogda yok', keywords: [current], icon: <Icons.Flag size={13} /> });
   }
-  const createOption = (query) => (findProjectTag(tags, query) ? null : {
+  const createOption = (query) => (comparableTagName(current) === comparableTagName(query) || findProjectTag(tags, query) ? null : {
     value: query,
     label: extendsCatalog ? `“${query}” etiketini kataloğa ekle` : `“${query}” etiketini yalnız bu görevde kullan`,
     icon: <Icons.Plus size={13} />

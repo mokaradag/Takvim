@@ -18,6 +18,7 @@ import { STATUS_DISTRIBUTION_BUCKETS, selectStatusDistribution } from './statusD
 import { CORE_HYGIENE_CHECK_IDS, selectOverdueAging, selectPlanHygiene } from './planHealth.js';
 import { HOME_FOCUSES, focusTasks, homeHeadline, homeTeamIds, resolveHomeFocus } from './homeFocus.js';
 import { Horizon } from './Horizon.jsx';
+import { DEFAULT_CALENDAR } from '../../scheduling/calendars';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { selectDashboardWorkload } from './workloadProjection.js';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
@@ -54,7 +55,7 @@ export function DashboardView({ focusPreference = 'auto', onFocusChange, planDet
   // yarısını açık geçtiğinde dünün sınıflandırmasında kalırdı.
   // Gün sınırı İZLENİR: sayfa gece yarısını açık geçtiğinde yeniden çizilir
   // ve tarihe duyarlı bütün memolar tazelenir.
-  const todayKey = useTodayKey();
+  const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const today_ = useMemo(() => parseDate(todayKey), [todayKey]);
   const [detailCategory, setDetailCategory] = useState(null);
   const [detailOpener, setDetailOpener] = useState(null);
@@ -72,7 +73,7 @@ export function DashboardView({ focusPreference = 'auto', onFocusChange, planDet
     () => resolveDateRangeSelection(dateRange, today_),
     [dateRange, today_]
   );
-  const [dateField, setDateField] = useState('activity');
+  const [dateField, setDateField] = useState('target');
   const tasks = useMemo(
     () => filterTasksByDateRange(allTasks, activeRange, DATE_RANGE_FIELDS.find((item) => item.id === dateField).window),
     [allTasks, activeRange, dateField]
@@ -123,9 +124,9 @@ export function DashboardView({ focusPreference = 'auto', onFocusChange, planDet
   // Fotoğraf kimliği genel kişi dizininden ada göre yeniden çözülmez. Görev
   // kapsamında yetkili olarak gelen Sicil iş yükü satırına kadar korunur.
   const workload = useMemo(
-    () => selectDashboardWorkload(tasks, people, today_, workloadLimit)
+    () => selectDashboardWorkload(tasks, people, today_, workloadLimit, focus === 'team' ? teamIds : null)
       .map((row) => ({ ...row, color: personColorVar(row.name) })),
-    [tasks, people, today_, workloadLimit]
+    [tasks, people, today_, workloadLimit, focus, teamIds]
   );
 
   // Birikimli tamamlanma: bir görevin tamamlandığı gün GERÇEKLEŞEN bitiştir.
@@ -163,7 +164,7 @@ export function DashboardView({ focusPreference = 'auto', onFocusChange, planDet
   // rakamdı ("3 bekleyen bağımlılık" derken yalnızca biri bekliyor olabiliyordu).
   const risks = useMemo(() => {
     if (!planDetails) return [];
-    const byId = new Map(tasks.map((task) => [task.id, task]));
+    const byId = new Map(workspaceTasks.map((task) => [task.id, task]));
     return tasks
       .map((task) => {
         if (task.status === 'done') return null;
@@ -176,7 +177,7 @@ export function DashboardView({ focusPreference = 'auto', onFocusChange, planDet
       .filter(Boolean)
       .sort((left, right) => right.blockingCount - left.blockingCount)
       .slice(0, 4);
-  }, [tasks, planDetails]);
+  }, [tasks, workspaceTasks, planDetails]);
 
   // Proje RAG (red/amber/green) sağlık göstergeleri.
   const portfolioHealth = useMemo(() => {
@@ -290,7 +291,7 @@ export function DashboardView({ focusPreference = 'auto', onFocusChange, planDet
         today={today_}
         onOpenTask={onOpenTask}
         onShowAll={() => (focus === 'mine'
-          ? onNavigate('veri', { assigneeId: currentUser?.id })
+          ? onNavigate('veri', { assigneeId: currentUser?.id, openOnly: true })
           : onNavigate(focus === 'team' ? 'kisi' : 'wbs'))}
       />
 

@@ -186,7 +186,7 @@ export function SearchableSelect({
       setActiveIndex(Math.max(visible.length - 1, 0));
       return;
     }
-    if (event.key === 'Enter' && visible[activeIndex]) {
+    if (event.key === 'Enter' && event.target === inputRef.current && !event.nativeEvent.isComposing && !event.repeat && visible[activeIndex]) {
       event.preventDefault();
       select(visible[activeIndex]);
     }
@@ -243,7 +243,7 @@ export function SearchableSelect({
           aria-label={searchPlaceholder}
         />
         {query && (
-          <button type="button" className="icon-btn" style={{ width: 24, height: 24 }} onClick={() => setQuery('')} aria-label="Aramayı temizle">
+          <button type="button" className="icon-btn" style={{ width: 24, height: 24 }} onClick={() => { setQuery(''); inputRef.current?.focus(); }} aria-label="Aramayı temizle">
             <Icons.Close size={11} />
           </button>
         )}

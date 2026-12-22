@@ -66,7 +66,7 @@ import { completeWelcome, readWelcomeState } from './welcomeState.js';
 import { DailyBrief } from '../../features/daily-brief/DailyBrief.jsx';
 import { markDailyBriefShown } from '../../features/daily-brief/dailyBrief.js';
 import { useDailyBrief } from '../../features/daily-brief/useDailyBrief.js';
-import { fmtISO, today } from '../../scheduling/dates';
+import { businessDate } from '../../domain/calendar/businessDate.js';
 import { useSignOut } from './useSignOut.js';
 import { resolveActualTaskId } from '../../data/api/activeActualIdAliases.js';
 import { assistantEnabledInDocument } from '../../lib/runtimeFeatures.js';
@@ -121,7 +121,7 @@ export default function AppShell() {
     selectWorkspace
   } = workspace;
   const currentUser = useCurrentUser();
-  const { isSystemAdmin, session, workspaceRestored, defaultTaskFinishOffset, setDefaultTaskFinishOffset,
+  const { isSystemAdmin, session, workspaceRestored, selectedTask, defaultTaskFinishOffset, setDefaultTaskFinishOffset,
     actions: { flushPendingChanges } } = useAppState();
   const reminderMode = useDataModeTransition(flushPendingChanges);
   // Nabız YALNIZCA Gerçek Sistem kipinde ve uygulama açıkken gönderilir; olağan
@@ -167,36 +167,66 @@ export default function AppShell() {
   const showArchivedProjects = Boolean(t.showArchivedProjects);
   const newTask = useNewTask();
   // Karşılama bir kez açılır; Ayarlar ve Kullanım Rehberi'nden yeniden açılabilir.
-  const [welcome, setWelcome] = useState(readWelcomeState);
+  const [welcome, setWelcome] = useState(() => {
+    const state = readWelcomeState();
+    // Bağlantı bu açılışın sahibidir. Karşılama olağan ziyarete kalır.
+    return session?.dataMode === 'actual' && reminderNavigation(window.location.search)
+      ? { ...state, open: false } : state;
+  });
+  const calendarMonth = useRef(null);
+  const welcomeOpener = useRef(null);
+  const [showRestriction, setShowRestriction] = useState(false);
   const closeWelcome = useCallback(() => {
     completeWelcome();
     // Karşılamadan geçen kişiye aynı gün ikinci bir açılış sayfası gösterilmez.
-    markDailyBriefShown(fmtISO(today()));
+    markDailyBriefShown(businessDate(), undefined, session?.dataMode);
     setWelcome((current) => ({ ...current, open: false }));
+  }, [session?.dataMode]);
+  const openWelcome = useCallback((event) => {
+    welcomeOpener.current = event?.currentTarget?.id;
+    setWelcome({ open: true, returning: false });
   }, []);
-  const openWelcome = useCallback(() => setWelcome({ open: true, returning: false }), []);
+  useEffect(() => {
+    if (welcome.open || !welcomeOpener.current) return;
+    if (!selectedTask && !newTask.projectDialogOpen) document.getElementById(welcomeOpener.current)?.focus();
+    welcomeOpener.current = null;
+  }, [welcome.open, selectedTask, newTask.projectDialogOpen]);
   // Hatırlatma bağlantısıyla gelen kişi doğrudan görevine gider; özet araya girmez.
   const { brief, close: closeBrief } = useDailyBrief({
     enabled: t.dailyBrief && !welcome.open && !reminderNavigation(window.location.search)
   });
   const stageOpen = welcome.open || Boolean(brief);
 
+  const openingReminder = useRef(false);
   useEffect(() => {
-    setDemoReminderLink(session?.dataMode === 'demo' && Boolean(reminderNavigation(window.location.search)));
-    if (session?.dataMode !== 'actual' || !workspaceRestored || welcome.open) return;
-    const destination = consumeReminderNavigation(window.location, window.history, { canOpenTaskList: currentUser?.id != null });
-    if (!destination) return;
-    if (!destination.hasTask) {
-      selectWorkspace(null);
-      navigate('veri', { assigneeId: currentUser.id });
+    const destination = reminderNavigation(window.location.search);
+    setDemoReminderLink(session?.dataMode === 'demo' && Boolean(destination));
+    if (!destination || session?.dataMode !== 'actual' || !workspaceRestored || stageOpen
+      || newTask.projectDialogOpen || reminderUnavailable) return;
+    if (!new URLSearchParams(window.location.search).has('gorev')) {
+      if (currentUser?.id == null || selectedTask) return;
+      if (workspaceMode !== 'portfolio') selectWorkspace(null);
+      if (view !== 'veri' || viewIntent?.assigneeId !== currentUser.id) navigate('veri', { assigneeId: currentUser.id });
+      else if (workspaceMode === 'portfolio') consumeReminderNavigation(window.location, window.history);
       return;
     }
-    navigate('veri');
-    // Görev bağlantısı yalnızca yetkili anlık görüntüde bulunan satırı açabilir.
+    if (selectedTask) {
+      if (destination.taskId && resolveActualTaskId(selectedTask.id) === destination.taskId) {
+        consumeReminderNavigation(window.location, window.history);
+      }
+      return;
+    }
+    if (openingReminder.current) return;
     const task = destination.taskId && allTasks.find((item) => resolveActualTaskId(item.id) === destination.taskId);
-    if (task) openTask(task);
-    else setReminderUnavailable(true);
-  }, [allTasks, currentUser?.id, navigate, openTask, selectWorkspace, session?.dataMode, welcome.open, workspaceRestored]);
+    navigate('veri');
+    if (!task) { setReminderUnavailable(true); return; }
+    openingReminder.current = true;
+    // URL yalnızca seçili görev sonraki çizimde doğrulanınca temizlenir.
+    Promise.resolve(openTask(task)).then((result) => {
+      if (!result?.ok) setReminderUnavailable(true);
+    }).catch(() => setReminderUnavailable(true)).finally(() => { openingReminder.current = false; });
+  }, [allTasks, currentUser?.id, navigate, newTask.projectDialogOpen, openTask, reminderUnavailable, selectedTask,
+    selectWorkspace, session?.dataMode, stageOpen, view, viewIntent, workspaceMode, workspaceRestored]);
 
   const toggleSidebarPin = () => {
     setSidebarPreference((current) => current.pinned
@@ -274,13 +304,14 @@ export default function AppShell() {
       );
       case 'veri': return (
         <TasksView
+          openOnly={viewIntent?.openOnly}
           hiddenColumns={t.hiddenTaskColumns}
           onHiddenColumnsChange={(value) => setTweak('hiddenTaskColumns', value)}
         />
       );
       case 'wbs': return <ProjectWorkspaceView key="wbs" onNavigate={navigate} />;
       case 'yapi': return <ProjectWorkspaceView key="yapi" tree onNavigate={navigate} />;
-      case 'takvim': return <CalendarView t={t} setTweak={setTweak} />;
+      case 'takvim': return <CalendarView monthRef={calendarMonth} t={t} setTweak={setTweak} />;
       case 'gantt': return <WorkspaceGanttView />;
       case 'kanban': return <KanbanView />;
       case 'rapor': return <ReportsView />;
@@ -326,8 +357,7 @@ export default function AppShell() {
 
   // Karşılama ya da günün özeti açıkken ana uygulama hiç çizilmez: üst çubuk,
   // kenar çubuğu ya da başka bir sayfa parçası arkadan görünmez.
-  if (welcome.open) {
-    return (
+  const stage = welcome.open ? (
       <WelcomeFlow
         t={t}
         setTweak={setTweak}
@@ -337,10 +367,7 @@ export default function AppShell() {
         onClose={closeWelcome}
         newTask={newTask}
       />
-    );
-  }
-  if (brief) {
-    return (
+    ) : brief ? (
       <DailyBrief
         brief={brief}
         currentUser={currentUser}
@@ -350,10 +377,11 @@ export default function AppShell() {
         onOpenPerson={(assigneeId) => { selectWorkspace(null); navigate('veri', { assigneeId }); }}
         onTurnOff={() => setTweak('dailyBrief', false)}
       />
-    );
-  }
+    ) : null;
 
   return (
+    <TaskOrganizationFilterProvider assigneeId={view === 'veri' ? viewIntent?.assigneeId : undefined}>
+    {stage || (
     <div className={`app sidebar-is-${sidebarPinned ? 'pinned' : 'unpinned'} sidebar-is-${sidebarCollapsed ? 'collapsed' : 'expanded'}${narrowSidebar ? ' sidebar-is-mobile' : ''}`} data-view={view}>
       {/* Kişi dizini bağlamı DOM düğümü üretmez: ızgara çocukları değişmez. */}
       <PeopleDirectoryProvider people={directoryPeople}>
@@ -492,12 +520,17 @@ export default function AppShell() {
             <button
               type="button"
               className="topbar-new-task"
-              onClick={() => newTask.open()}
-              disabled={!newTask.available}
+              onClick={() => newTask.available ? newTask.open() : setShowRestriction(true)}
+              onFocus={() => setShowRestriction(!newTask.available)}
+              onBlur={() => setShowRestriction(false)}
+              onKeyDown={(event) => { if (event.key === 'Escape') setShowRestriction(false); }}
+              aria-disabled={!newTask.available}
+              aria-describedby={newTask.available ? undefined : 'gorev-kisiti'}
               title={newTask.available ? undefined : newTask.unavailableReason}
             >
               <Icons.Plus size={15} aria-hidden="true" /> <span className="topbar-new-task-label">Yeni görev</span>
             </button>
+            {!newTask.available && <span id="gorev-kisiti" className={showRestriction ? 'task-restriction' : 'sr-only'}>{newTask.unavailableReason}</span>}
             {assistant.enabled && <AssistantShell key={`bilgin:${currentUser?.employeeNo ?? currentUser?.id}`} onChange={setAssistantActions} onOpenSettings={() => navigate('ayarlar')} answerDetail={t.assistantDetail} />}
             <ScheduleRequestCenter key={currentUser?.employeeNo ?? currentUser?.id} onNavigate={navigate} />
             <DataRefreshControl />
@@ -513,10 +546,9 @@ export default function AppShell() {
             {!logoInSidebar && <CompanyLogo className="topbar-company-logo" {...companyLogo} />}
           </div>
         </header>
-        {isPlanView(view) && <PlanViewTabs active={view} onSelect={navigate} />}
+        {isPlanView(view) && <PlanViewTabs focusActive={viewIntent?.focusPlan} active={view} onSelect={navigate} />}
         {/* Sağlayıcı anahtar verilen içerik alanının DIŞINDADIR: çalışma alanı
             değişse de geçerli kurumsal görev kapsamı yeniden kurulmaz. */}
-        <TaskOrganizationFilterProvider assigneeId={view === 'veri' ? viewIntent?.assigneeId : undefined}>
           {/* GENEL sayfalar çalışma alanı anahtarına bağlanmaz: proje
               değişimi Sistem Yönetimi'ni yeniden bağlayıp açık sekmeyi, çekmeceyi
               ve süren isteği düşürürdü. */}
@@ -533,11 +565,10 @@ export default function AppShell() {
             </div>}
             {view === 'veri' && reminderUnavailable && <div className="card" role="status">
               Bağlantıdaki görev görüntülenemiyor.{' '}
-              <button type="button" className="btn sm" onClick={() => setReminderUnavailable(false)}>Kapat</button>
+              <button type="button" className="btn sm" onClick={() => { consumeReminderNavigation(window.location, window.history); setReminderUnavailable(false); }}>Kapat</button>
             </div>}
             {renderView()}
           </main>
-        </TaskOrganizationFilterProvider>
       </div>
 
       <TaskDetailOverlay
@@ -560,5 +591,7 @@ export default function AppShell() {
       )}
       </PeopleDirectoryProvider>
     </div>
+    )}
+    </TaskOrganizationFilterProvider>
   );
 }

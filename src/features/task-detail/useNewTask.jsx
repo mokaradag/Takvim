@@ -1,7 +1,6 @@
 'use client';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ProjectCreateDialog } from '../../components/shell/ProjectCreateDialog';
-import { canResolveTaskAssignee } from '../../state/appState.js';
 import { useAppState } from '../../state/AppStateProvider';
 import { useAllPeople, useTaskActions, useTaskAssignableProjects } from '../../state/hooks';
 import { newTaskProjectId } from './newTaskProject.js';
@@ -17,20 +16,15 @@ import { newTaskProjectId } from './newTaskProject.js';
 export function useNewTask() {
   const appState = useAppState();
   const people = useAllPeople();
-  const assignable = useTaskAssignableProjects();
+  const projects = useTaskAssignableProjects();
   const { beginTaskDraft, addProject } = useTaskActions();
   const [projectDialogOpen, setProjectDialogOpen] = useState(false);
   const lastProjectId = useRef(null);
   // Açık bir görev taslağı varken oluşturulan proje o taslağa seçilir.
   const onProjectCreated = useRef(null);
 
-  // Eylem, isteğin KABUL EDİLEBİLİR bir sorumluyla gidebildiği en az bir proje
-  // varken açıktır. Atama kapsamındaki projede varsayılan sorumlu oturum sahibi
-  // olduğunda istek panel açılmadan reddedilirdi.
-  const projects = useMemo(
-    () => assignable.filter((project) => canResolveTaskAssignee(appState, project)),
-    [assignable, appState]
-  );
+  const pendingInput = useRef(null);
+  const [createdId, setCreatedId] = useState(null);
   const canCreateProjects = Boolean(appState.canCreateProjects);
   const workspaceProjectId = appState.workspaceMode === 'project' ? appState.selectedProjectId : null;
 
@@ -41,7 +35,11 @@ export function useNewTask() {
 
   const open = useCallback(async (input = null) => {
     if (!projects.length) {
-      if (canCreateProjects) openProject();
+      if (canCreateProjects) {
+        pendingInput.current = input;
+        openProject();
+        return { ok: false, pending: true };
+      }
       return { ok: false };
     }
     const projectId = input?.projectId
@@ -55,17 +53,26 @@ export function useNewTask() {
   const createProject = async (input) => {
     // Çalışma alanı değiştirilmez: kullanıcı bulunduğu sayfada kalır, yeni proje
     // yalnızca görev taslağında seçilir.
-    const result = await addProject(input, { focusWorkspace: false });
-    if (result?.ok) {
-      if (onProjectCreated.current) onProjectCreated.current(result.value.id);
-      else await beginTaskDraft({ task: '', projectId: result.value.id });
+    let projectId = createdId;
+    if (!projectId) {
+      const result = await addProject(input, { focusWorkspace: false });
+      if (!result?.ok) return result;
+      projectId = result.value.id;
+      if (onProjectCreated.current) {
+        onProjectCreated.current(projectId);
+        return result;
+      }
+      // Proje kalıcıdır. Yeniden deneme yalnızca bekleyen görev içindir.
+      setCreatedId(projectId);
     }
-    return result;
+    const draft = await beginTaskDraft({ task: '', ...pendingInput.current, projectId });
+    return draft?.ok ? draft : { ok: false, error: { message: draft?.error?.message || 'Proje oluşturuldu. Görev taslağını yeniden açmayı deneyin.' } };
   };
 
   return {
     open,
     openProject,
+    projectDialogOpen,
     remember,
     canCreateProjects,
     available: projects.length > 0 || canCreateProjects,
@@ -75,7 +82,12 @@ export function useNewTask() {
         open={projectDialogOpen}
         people={people}
         onCreate={createProject}
-        onClose={() => setProjectDialogOpen(false)}
+        projectCreated={Boolean(createdId)}
+        onClose={() => {
+          pendingInput.current = null;
+          setCreatedId(null);
+          setProjectDialogOpen(false);
+        }}
       />
     )
   };

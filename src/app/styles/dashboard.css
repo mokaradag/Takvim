@@ -3,9 +3,25 @@
 .dashboard { gap: 20px; }
 
 /* ── Ana sayfa başlığı ve odak ─────────────────────────────── */
-.home-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; }
-.home-head h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.015em; text-wrap: balance; }
-.home-head p { margin: 3px 0 0; color: var(--text-muted); font-size: 13px; }
+.home-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 24px;
+}
+.home-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -.015em;
+  text-wrap: balance;
+}
+.home-head p {
+  margin: 3px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
 .date-range-field { width: auto; font-size: 12.5px; font-weight: 600; }
 
 /* ── Zaman şeridi ──────────────────────────────────────────────

@@ -1037,7 +1037,7 @@ export function HoverListCard({
           }
         }}
       >
-        {children}
+        {childIsTrigger ? React.cloneElement(children, { 'aria-expanded': show }) : children}
       </span>
       {card}
     </>

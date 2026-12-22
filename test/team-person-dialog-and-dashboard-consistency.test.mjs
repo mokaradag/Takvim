@@ -145,7 +145,10 @@ test('tarihe duyarlı memolar referans günü bağımlılık olarak taşır', ()
   // sınıflandırmasında kalıyordu.
   for (const file of ['src/features/dashboard/DashboardView.jsx', 'src/features/reports/ReportsView.jsx']) {
     const source = read(file);
-    assert.match(source, /const todayKey = useTodayKey\(\)/, `${file} kararlı referans gün kullanmalı`);
+    const reference = file.endsWith('DashboardView.jsx')
+      ? /const todayKey = useTodayKey\(DEFAULT_CALENDAR\.timezone\)/
+      : /const todayKey = useTodayKey\(\)/;
+    assert.match(source, reference, `${file} kararlı referans gün kullanmalı`);
     assert.match(source, /parseDate\(todayKey\), \[todayKey\]\)/, `${file} referans günü memolamalı`);
     // Anahtar gece yarısında kendiliğinden tazelenir; sayfa açık kalsa bile
     // dünün sınıflandırmasında donmaz.

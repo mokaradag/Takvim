@@ -148,7 +148,7 @@ function Summary({ onOpenWelcome }) {
       <section className="help-hero-card">
         <h2>MERGEN Rota’ya başlangıç</h2>
         <p>Görev yazmak için proje planı bilmeniz gerekmez. Görevi ekleyin; tarihleri, iş dağılım ağacını ve ilişkileri ihtiyaç duydukça tamamlayın.</p>
-        <button type="button" className="btn" onClick={onOpenWelcome}>Karşılama adımlarını aç</button>
+        <button type="button" id="rehber-karsilama" className="btn" onClick={onOpenWelcome}>Karşılama adımlarını aç</button>
       </section>
       <section className="card help-section-card">
         <div className="band-head"><h3 className="band-title">Bir işin yolu</h3></div>

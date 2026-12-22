@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { act } from 'react';
 
 import {
   DAILY_BRIEF_STORAGE_KEY, buildDailyBrief, dailyBriefDue, dailyBriefSentence, markDailyBriefShown
@@ -24,7 +25,8 @@ test('önce en uzun süredir geciken, sonra bugünkü işler gelir; liste beş s
   assert.deepEqual(brief.first.map((item) => item.id), ['eski', 'yeni', 'bugun']);
   assert.deepEqual(brief.counts, { open: 4, overdue: 2, today: 1, week: 1 });
   assert.deepEqual(brief.week.map((day) => [day.key, day.count, day.today]), [
-    ['2026-09-14', 0, false], ['2026-09-15', 1, false], ['2026-09-16', 1, true], ['2026-09-17', 0, false], ['2026-09-18', 1, false]
+    ['2026-09-14', 0, false], ['2026-09-15', 1, false], ['2026-09-16', 1, true], ['2026-09-17', 0, false], ['2026-09-18', 1, false],
+    ['2026-09-19', 0, false], ['2026-09-20', 0, false]
   ]);
   const many = Array.from({ length: 9 }, (_, index) => task(String(index), '1', `2026-09-0${index + 1}`));
   assert.equal(build(many).first.length, 5);
@@ -69,7 +71,7 @@ test('özet günde bir kez açılır; tarayıcıda yalnızca gün saklanır', ()
   assert.doesNotThrow(() => markDailyBriefShown('2026-09-16', blocked));
 });
 
-test('satır kaydını açar; Escape, Enter ve Güne başla özeti kapatır; gösterme tercihi kapatılabilir', (t) => {
+test('satır kaydını açar; Escape, Enter ve Güne başla özeti kapatır; gösterme tercihi kapatılabilir', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 16, 9) });
   const calls = [];
   const brief = build([task('eski', '1', '2026-09-14'), task('bugun', '1', '2026-09-16')], { pendingDecisions: 1 });
@@ -85,9 +87,28 @@ test('satır kaydını açar; Escape, Enter ve Güne başla özeti kapatır; gö
     assert.equal(document.activeElement, heading);
     const rows = [...view.host.querySelectorAll('.brief-list button')];
     assert.match(rows[0].textContent, /İş eski.*2 gün gecikti/);
-    click(rows[0]); click(rows[2]);
+    await act(async () => { click(rows[0]); });
+    click(rows[2]);
     key('Escape'); key('Enter', heading);
     click(button('Güne başla')); click(button('Bir daha gösterme'));
-    assert.deepEqual(calls, ['kapat', 'eski', 'kapat', 'talepler', 'kapat', 'kapat', 'kapat', 'kapat', 'gösterme']);
+    assert.deepEqual(calls, ['eski', 'kapat', 'kapat', 'talepler', 'kapat', 'kapat', 'kapat', 'kapat', 'gösterme']);
   } finally { view.unmount(); }
+});
+
+test('özetten açılamayan görev için uyarı kalır ve yeniden denenebilir', async (t) => {
+  let closed = 0;
+  let attempts = 0;
+  const view = mountDom(DailyBrief, {
+    brief: build([task('bugun', '1', '2026-09-16')]),
+    currentUser: { id: '1', name: 'Ada' },
+    onClose: () => { closed++; },
+    onOpenTask: async () => ({ ok: ++attempts > 1 })
+  });
+  t.after(() => view.unmount());
+  const open = () => act(async () => { click(view.host.querySelector('.brief-list button')); });
+  await open();
+  assert.match(view.host.querySelector('[role="alert"]').textContent, /Görev açılamadı/);
+  assert.equal(closed, 0);
+  await open();
+  assert.equal(closed, 1);
 });

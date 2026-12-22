@@ -96,6 +96,8 @@ export function TaskDrawer({
   onPrepareSeries = null,
   creatorFallback = null,
   initialNotifyAssignees = false,
+  restoreFocusRef,
+  selfOnly = false,
   planDetailsOpen = true,
   onPlanDetailsChange = null
 }) {
@@ -130,7 +132,7 @@ export function TaskDrawer({
     advisoryReturnFocus.current = null;
     if (!keyboardOwnedElsewhere(drawerRef.current)) target.current?.focus();
   }, [wbsAdvisory]);
-  useModalFocusTrap({ containerRef: drawerRef, initialFocusRef: drawerRef, priority: 310, onClose, blocked: isSaving, enabled: !scheduleDialogOpen });
+  useModalFocusTrap({ containerRef: drawerRef, initialFocusRef: drawerRef, restoreFocusRef, priority: 310, blocksCommandPalette: true, onClose, blocked: isSaving, enabled: !scheduleDialogOpen });
   const titleDraft = local.task || '';
   const titleValid = Boolean(titleDraft.trim());
 
@@ -400,7 +402,7 @@ export function TaskDrawer({
                 {/* HEDEF bitiş ayrı yetkiyle korunur: sorumlu kendi plan
                     tarihlerini yönetir ama taahhüt edilen hedefi yalnızca görev
                     oluşturucusu ya da tam proje yetkisi değiştirebilir. */}
-                <DateField label="Termin (hedef bitiş)" value={local.targetFinish} onChange={(v) => save({ targetFinish: v })} accent={overdue ? 'var(--status-overdue)' : null} nullable disabled={!canEditTargetFinish} />
+                <DateField label="Termin (hedef bitiş)" value={local.targetFinish} onChange={(v) => save({ targetFinish: v })} accent={overdue ? 'var(--status-overdue)' : null} nullable={!selfOnly} disabled={!canEditTargetFinish} />
               </div>
               <CalendarWarnings warnings={calendarWarnings.filter((warning) => warning.field === 'targetFinish')} />
               {!canControlSchedule && (
@@ -1219,7 +1221,7 @@ function RelEditor({ task, tasks, wbs = [], onChange, onUpdateTask, allowSuccess
     // yaklaşmaz; temizleme etkisi taslağı düşüremez, panel hiç kaydedilmemiş
     // bir bağı gösterir ve döngü doğrulaması o hayalet kenara göre çalışırdı.
     const dropDraft = () => setSuccessorDrafts((current) => {
-      if (!current.has(plan.successorId)) return current;
+      if (current.get(plan.successorId) !== plan.patch.deps) return current;
       const next = new Map(current);
       next.delete(plan.successorId);
       return next;

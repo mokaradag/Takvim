@@ -1,6 +1,7 @@
 'use client';
+import { useMemo } from 'react';
 import { useAppState, useDataLifecycleState } from '../AppStateProvider';
-import { selectAssignableProjects } from '../appState';
+import { canResolveTaskAssignee, selectAssignableProjects } from '../appState';
 import { taskAssignableProjects } from '../projectWritePolicy.js';
 import { selectPrimaryBaselineForProject, selectTaskBaselineSnapshot } from '../selectors/baselineSelectors';
 import { selectProjectSchedule, selectTaskSchedule } from '../selectors/scheduleSelectors';
@@ -16,7 +17,19 @@ export function useAllProjects() { return useAppState().projects; }
  * oluşturma projeleridir. Direktör/müdür/birim yöneticisinde ek olarak bütün
  * etkin CN43N projeleri gelir; görünürlük ve çalışma alanı seçicisi değişmez.
  */
-export function useTaskAssignableProjects() { return taskAssignableProjects(useAppState()); }
+export function useTaskAssignableProjects() {
+  const { projects, assignableProjects, tasks, people, currentUser, session, isExecutive, isSystemAdmin, assignmentScopeSicils } = useAppState();
+  return useMemo(() => {
+    const state = { people, currentUser, session, isExecutive, isSystemAdmin, assignmentScopeSicils };
+    // Kişi kapsamını projeden yalnız erişim düzeyi belirler (taskPersonnelScope).
+    const eligibility = new Map();
+    return taskAssignableProjects({ projects, assignableProjects, tasks }).filter((project) => {
+      const level = project.accessLevel;
+      if (!eligibility.has(level)) eligibility.set(level, canResolveTaskAssignee(state, project));
+      return eligibility.get(level);
+    });
+  }, [projects, assignableProjects, tasks, people, currentUser, session, isExecutive, isSystemAdmin, assignmentScopeSicils]);
+}
 /** Yalnızca görev atama kapsamıyla gelen (görünür olmayan) projeler. */
 export function useAssignmentScopeProjects() { return selectAssignableProjects(useAppState()); }
 /**

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { act } from 'react';
 
 import { TWEAK_DEFAULTS } from '../src/lib/tweaks-defaults.js';
 import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
@@ -21,7 +22,7 @@ function openFlow(t, { returning = false, demoData = false, tasks = [task], stat
     t: tweaks, currentUser: person, demoData, returning,
     setTweak: (name, value) => { written.push([name, value]); tweaks = { ...tweaks, [name]: value }; },
     onClose: () => { closed += 1; },
-    newTask: { available, unavailableReason: 'Yazılabilir proje yok.', open: (input) => opened.push(input) }
+    newTask: { available, unavailableReason: 'Yazılabilir proje yok.', open: (input) => { opened.push(input); return { ok: true }; } }
   });
   const view = mountDom(WelcomeFlow, props(), {
     tasks, projects: [], people: [person], currentUser: person, assignmentScopeSicils: [], isExecutive: false, actions: {}, ...state
@@ -86,12 +87,12 @@ test('kurum kaydına göre önerilen odak işaretlenir; öneri yetki vermez', (t
   assert.deepEqual(flow.written, []);
 });
 
-test('ilk görev başlığı olağan yeni görev penceresine taşınır; burada kayıt yapılmaz', (t) => {
+test('ilk görev başlığı olağan yeni görev penceresine taşınır; burada kayıt yapılmaz', async (t) => {
   const flow = openFlow(t);
   for (let step = 0; step < 3; step += 1) click(button('Devam'));
   assert.ok(button('Başla'));
   enter(flow.view.host.querySelector('.stage-task'), '  Raporu gönder ');
-  key('Enter', flow.view.host.querySelector('.stage-task'));
+  await act(async () => { key('Enter', flow.view.host.querySelector('.stage-task')); });
   assert.deepEqual(flow.opened, [{ task: 'Raporu gönder' }]);
   assert.equal(flow.closed(), 1);
 });

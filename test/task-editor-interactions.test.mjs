@@ -276,6 +276,17 @@ test('yeni görevde Ardıllar etkin; ekleme, gecikme ve kaldırma Kaydet öncesi
     assert.ok(input(relations.output, (node) => node.props?.placeholder === '+ Ardıl görev seçin...').props.options.some((option) => option.value === 't1'));
     add();
     relations.render();
+    input(relations.output, (node) => node.props?.className === 'input rel-type-select').props.onChange({ target: { value: 'SS' } });
+    view.sync();
+    relations.unmount();
+    view.drawer.render({ ...view.editor.output.props, planDetailsOpen: false });
+    assert.equal(findElement(view.drawer.output, (node) => node.props?.onUpdateTask), null);
+    view.sync();
+    const reopened = input(view.drawer.output, (node) => typeof node.type === 'function' && node.props?.onUpdateTask);
+    relations = mountComponent(reopened.type, reopened.props);
+    input(relations.output, (node) => node.props?.role === 'tab' && String(node.props.children).includes('Ardıllar')).props.onClick();
+    relations.render();
+    assert.equal(input(relations.output, (node) => node.props?.className === 'input rel-type-select').props.value, 'SS');
     input(relations.output, (node) => node.type === 'input' && node.props.type === 'number').props.onChange({ target: { value: '3' } });
     view.sync();
     await input(view.drawer.output, (node) => node.type === 'button' && node.props.className === 'btn primary').props.onClick();
@@ -284,6 +295,7 @@ test('yeni görevde Ardıllar etkin; ekleme, gecikme ve kaldırma Kaydet öncesi
     assert.equal(saved[0][0].id, 'new');
     assert.equal(saved[0][1].relatedEdits[0].id, 't1');
     assert.equal(saved[0][1].relatedEdits[0].patch.deps[0].predecessorId, 'new');
+    assert.equal(saved[0][1].relatedEdits[0].patch.deps[0].type, 'SS');
     assert.equal(saved[0][1].relatedEdits[0].patch.deps[0].lagValue, 3);
     assert.equal(cancelled, 0);
   } finally { relations?.unmount(); view.close(); delete globalThis[CLIENT_STATE]; }

@@ -64,7 +64,7 @@ export const DATE_RANGE_FIELDS = Object.freeze([
 export function taskMatchesDateRange(task, range, taskWindow = taskActivityWindow) {
   if (!range?.start || !range?.end) return true;
   const window = taskWindow(task);
-  if (!window) return true;
+  if (!window) return taskWindow !== taskTargetWindow;
   return window.start <= range.end && window.end >= range.start;
 }
 

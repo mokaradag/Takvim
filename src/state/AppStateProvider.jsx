@@ -220,8 +220,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     }
     if (isCurrent && !isCurrent()) return { ok: false };
     if (!task) return { ok: false, error: { message: 'Görev bulunamadı veya artık görüntüleme yetkiniz yok.' } };
-    taskCreationDraftRef.current = null;
-    setTaskCreationDraft(null);
+    if (taskCreationDraftRef.current) return { ok: false, error: { message: 'Önce açık görev taslağını tamamlayın.' } };
     if (stateRef.current.workspaceMode === 'project' && stateRef.current.selectedProjectId !== task.projectId) {
       applyStateAction({ type: 'workspace/select', selectedProjectId: task.projectId, workspaceMode: 'project' });
     }
@@ -411,6 +410,9 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       }
     });
     if (!result.ok || !created) return result;
+    if (taskCreationDraftRef.current || editorDraftsRef.current.hasPendingChanges() || stateRef.current.selectedTaskId !== current.selectedTaskId) {
+      return { ok: false, error: { message: 'Önce açık görev penceresini kapatın.' } };
+    }
     const draft = { task: created, scope, createdAt: new Date().toISOString() };
     taskCreationDraftRef.current = draft;
     setTaskCreationDraft(draft);

@@ -1,3 +1,4 @@
+import { isWorkingDay, resolveTaskCalendar } from '../../scheduling/calendars/index.js';
 import { TR_MONTHS, addDays, diffDays, endOfWeek, parseDate, startOfWeek } from '../../scheduling/dates/index.js';
 
 /**
@@ -146,7 +147,7 @@ export function projectRows(tasks, today) {
       overdue: owned.filter((task) => isOverdue(task, today)).length,
       start: starts[0] || null,
       finish: finishes[finishes.length - 1] || null,
-      milestones: owned.filter((task) => task.milestone && task.targetFinish)
+      milestones: owned.filter((task) => (task.milestone || task.isMilestone) && (task.plannedStart || task.plannedFinish))
     };
   }).sort((left, right) => right.overdue - left.overdue
     || String(left.finish || '9999').localeCompare(String(right.finish || '9999')));
@@ -156,15 +157,16 @@ export function projectRows(tasks, today) {
  * Kişinin iş günü başına taşıdığı açık görev sayısı. Görev, planlandığı her gün
  * sayılır; planı olmayan görev yalnızca termin gününde sayılır.
  */
-export function dailyLoad(tasks, frame) {
+export function dailyLoad(tasks, frame, projects = [], calendars = []) {
   const load = new Array(frame.days).fill(0);
   for (const task of tasks) {
     const span = taskSpan(task, frame);
     const from = span.from ?? (span.due == null ? null : span.due - 1);
     const to = span.to ?? span.due;
     if (from == null) continue;
+    const calendar = resolveTaskCalendar(task, projects, calendars);
     for (let day = Math.max(0, from); day < Math.min(frame.days, to); day += 1) {
-      if (day % 7 < 5) load[day] += 1;
+      if (isWorkingDay(addDays(frame.start, day), calendar)) load[day] += 1;
     }
   }
   return load;

@@ -52,7 +52,7 @@ body.high-contrast .sidebar {
   --control-border: var(--border-strong);
   --control-border-hover: white;
   --text-muted: white;
-  --text-dim: oklch(90% 0.012 262);
+  --text-dim: oklch(90% 0.012 262deg);
 }
 /* Ayırıcı çizgi üst çubuğun altından başlar: ürün kimliği ile sayfa başlığı
    arasında kesintisiz tek bir kurumsal mavi şerit kalır. */
@@ -67,6 +67,7 @@ body.high-contrast .sidebar {
   pointer-events: none;
   z-index: 2;
 }
+
 /* Özgün yedigen amblem: sol alt köşeden taşan, dönmeyen tek kontur kümesi.
    Kenar çubuğu yığın bağlamı oluşturduğundan negatif katman, zeminin üstünde
    ama tüm içeriğin altında kalır; ray genişliği onu kendiliğinden kırpar. */
@@ -617,8 +618,22 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   line-height: 1;
   white-space: nowrap;
 }
-.topbar-new-task:hover:not(:disabled) { background: var(--brand-grey); }
-.topbar-new-task:disabled { opacity: .55; cursor: not-allowed; }
+.topbar-new-task:hover:not([aria-disabled="true"]) { background: var(--brand-grey); }
+.task-restriction {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 8px;
+  z-index: var(--z-popover);
+  width: min(300px, calc(var(--app-viewport-w, 100vw) - 16px));
+  padding: 10px;
+  background: var(--bg-elev);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  white-space: normal;
+}
+.topbar-new-task[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
 
 /* Yenileme denetimi: veri güncelken yalnız simgedir. Veri eskidiğinde, istek
    sürerken ya da hata olduğunda etiket görünür. Canlandırmaya bağlı değildir. */
@@ -735,7 +750,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   gap: 2px;
   padding-inline: 18px;
   overflow: auto hidden;
-  scrollbar-width: none;
+  scrollbar-width: thin;
   background: var(--bg-elev);
   border-bottom: 1px solid var(--border);
 }

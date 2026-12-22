@@ -68,7 +68,7 @@ kurumsal süzgeçten beslenir. Üzerine gelince ilk görevler, **Tüm görevleri
 pencere açılır. Pencerenin sütunları: Görev, Proje, Etiket, Sorumlu, Durum, Öncelik, Başlangıç, Bitiş, Termin. İlk
 sıralama terminin eskiden yeniye sırasıdır; termini olmayan görev sonda kalır.
 
-**Tarih aralığı** varsayılan olarak planlanan ve gerçekleşen tarihleri okur; kullanıcı bunu termin gününe
+**Tarih aralığı** varsayılan olarak termin gününü okur; kullanıcı bunu tüm görev tarihlerine
 çevirebilir. Hangi tarihin okunduğu denetimin içinde yazar.
 
 **Plan bütünlüğü** kartı, plan ayrıntıları kapalıyken yalnızca sorumlusuz ve terminsiz görevleri denetler; açıkken
@@ -87,7 +87,7 @@ Durum tek kaynaktan, `getStatus` üzerinden `statusDistribution.js` kovalarıyla
 ## Günün özeti
 
 Kullanıcı günün ilk açılışında tam ekran bir özet görür: günü anlatan tek cümle, **Önce bunlar** başlığında en çok beş
-satır (en uzun süredir geciken, bugün teslim edilecek, kararı beklenen talep) ve pazartesi–cuma teslim şeridi.
+satır (en uzun süredir geciken, bugün teslim edilecek, kararı beklenen talep) ve pazartesi–pazar teslim şeridi.
 Yönetici, şerit yerine ekibinde dikkat isteyen kişileri görür. Her satır kaydını açar.
 
 - Bakılacak bir şey yoksa ve hatırlatma bağlantısıyla gelindiyse açılmaz.
@@ -531,7 +531,6 @@ Gerçek Sistem kipinde kurumsal projelerin İş Dağılım Ağacı sekmesi düze
 
 Kaydetme bildirimi artık sabit "Kaydetme hatası" metni yerine sunucunun gerçek iletisini, hata kodunu ve varsa alan/yol bilgisini gösterir. Sürüm/eşzamanlılık hatalarında (`CONFLICT`, `UPSERT_CREATE_COLLISION`, `UPSERT_TARGET_MISSING`) **Verileri yeniden yükle** eylemi sunulur.
 
-
 ## Windows VM üzerindeki `npm run build` uyarıları
 
 ### React Hook bağımlılık uyarısı
@@ -567,11 +566,9 @@ Kurum içi npm registry/proxy yapılandırması kullanılıyorsa ayarı silmeden
 
 `npm install` sırasında görülen `deprecated` satırları da tek başına build hatası değildir. Bunlar doğrudan veya geçişli bağımlılıkların eski sürümlerine ilişkin bildirimlerdir. Uygulamanın çalışan sürümünü bozma riski nedeniyle, paket güncellemeleri bu arayüz düzeltmesinden ayrı bir bakım çalışmasında `npm test` ve `npm run build` ile doğrulanarak yapılmalıdır.
 
-
 ## Stil sahipliği
 
 Yeni görev penceresi `src/app/styles/task-editor.css`, karşılama ve günün özeti `src/app/styles/stage.css` içinde sahiplenilir. Üst çubuk `shell.css`, Özet `dashboard.css` tarafından yönetilir. Yerel bir görsel sorun için yeni bir genel `fixes` veya `polish` katmanı eklenmemelidir; ilgili yetkili stil sahibi düzeltilmelidir. Ayrıntılar için `ARAYUZ-BICIMLENDIRME-MIMARISI.md` dosyasına bakın.
-
 
 ## Proje seçimi, ölçek ve Takvim görünümü
 
@@ -597,11 +594,9 @@ Yeni görev oluştururken de **Öncüller** ve **Ardıllar** tanımlanabilir. Ar
 
 Bağımlılık seçeneklerinde görev adı baskındır; küçük ikinci satırda mevcut WBS kodu/adı ve plan başlangıç → bitiş tarihleri gösterilir. Eksik WBS/tarihler boş ayırıcı veya yer tutucu üretmez. Tarihler uygulamanın gösterim tercihini canlı izler; yıl bilgisi de korunur. Mevcut arama görev adı, WBS kodu/adı ve etiketi kapsar. FS/SS/FF/SF seçicisi 76 px genişliğindedir; dar ekranda mevcut dikey yerleşim korunur. Bağımlılık düzenleme yetkisi main ile aynıdır; normal/PARTIAL kullanıcılar yeni bağımlılık yönetimi yetkisi kazanmaz.
 
-
 Kaydedilmemiş görev taslakları sekme kapatma/yenileme korumasına katılır. Demo/Gerçek Sistem geçişi açık taslak varken durur ve Kaydet veya kapatarak vazgeçme yönlendirmesi gösterir. Yerel taslak varken hatırlatma e-postası gönderilemez; önce Kaydet gerekir. Tekrar hazırlama ve ardıl düzenlemeleri de bu korumaya dahildir.
 
 Taslakta proje değişince alan yetkileri birikmiş düzenlemeye göre yeniden hesaplanır. Kaydet, düzenlenen görevlerin önceki gecikmeli yazmalarını önce tamamlar; eski değerler yeni taslağın üzerine yazılmaz. Başarılı yerel yazmanın sürümü ilerletilir, gerçek dış sürüm çakışmaları reddedilir. FULL erişimi olan yöneticiler de son sorumluyu kaldıramaz; dar sorumlu oluşturma kapsamındaki kişi yalnızca kendisini seçebilir.
-
 
 ## Talepler ve bildirim önizlemesi
 
@@ -622,7 +617,6 @@ Tablonun altındaki tek satırda solda **✓ Gerçekleşen tarih · İşaretsiz 
 ## Yazarken imleç ve taslak eşitleme
 
 Görev başlığı, Notlar ve diğer alanlar iki kez kopyalanan yerel durum yerine üst görev düzenleyicisinin aynı taslağından doğrudan çizilir. Her tuştan sonra etkiyle eski kontrollü değeri geri yazma yoktur; ortada yazma, seçim değiştirme, silme ve Türkçe karakterler normal alan davranışını izler. Taslak halen yalnızca **Kaydet** ile kalıcılaşır. Dışarıdan gelen görev, dokunulmayan alanları yeniler; yerel yamalar korunur ve başladıkları sürümle kaydedilir. Gerçek dış sürüm çakışması reddedilir.
-
 
 ### Raporlar sekmeleri
 

@@ -17,7 +17,7 @@ export function activeTitleToken(text = '', caret = text.length) {
     kind: TOKEN_KINDS[match[2]],
     query: match[3],
     start: match.index + match[1].length,
-    end: caret
+    end: caret + /^[^\s@#!]*/u.exec(text.slice(caret))[0].length
   };
 }
 
@@ -55,5 +55,5 @@ export function titleTokenSuggestions(token, { people = [], projectOptions = [],
   return people
     .filter((person) => includesQuery([person.name, assigneeNumber(person)], query))
     .slice(0, SUGGESTION_LIMIT)
-    .map((person) => ({ kind: 'person', value: person.id, label: person.name, description: person.role || null }));
+    .map((person) => ({ kind: 'person', value: person.id, label: person.name, description: [person.role, assigneeNumber(person)].filter(Boolean).join(' · ') }));
 }

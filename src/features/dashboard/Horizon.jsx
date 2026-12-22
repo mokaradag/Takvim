@@ -1,9 +1,10 @@
 'use client';
 import { useMemo, useState } from 'react';
+import { useAllProjects, useCalendars } from '../../state/hooks';
 import { Icons } from '../../components/icons';
 import { Avatar, StatusIcon } from '../../components/ui';
 import { projectColorVar } from '../../lib/colors';
-import { fmt, fmtAxisDate } from '../../scheduling/dates';
+import { diffDays, fmt, fmtAxisDate } from '../../scheduling/dates';
 import { getStatus } from '../../scheduling/metrics';
 import {
   clipToFrame, dailyLoad, dueGroups, horizonDate, horizonFrame, personRows, projectRows, sortByDue, taskSpan
@@ -45,6 +46,9 @@ function TaskTrack({ task, frame }) {
       {outside && !span.lateDays && (span.from >= frame.days
         ? <span className="horizon-outside is-after">{fmtAxisDate(task.plannedStart)} →</span>
         : <span className="horizon-outside">← {fmtAxisDate(task.plannedFinish)}</span>)}
+      {!bar && span.due > frame.days && (
+        <span className="horizon-outside is-after">Termin {fmtAxisDate(task.targetFinish)} →</span>
+      )}
       {span.due != null && span.due > 0 && span.due <= frame.days && (
         <span className={`horizon-due${span.lateDays ? ' is-late' : ''}`} style={{ left: pct((span.due / frame.days) * 100) }} />
       )}
@@ -67,9 +71,7 @@ function TaskRow({ task, frame, today, onOpenTask, nested = false }) {
   );
 }
 
-function LoadTrack({ row, frame }) {
-  const load = dailyLoad(row.tasks, frame);
-  const scale = Math.max(4, ...load);
+function LoadTrack({ load, frame, scale }) {
   return (
     <div className="horizon-track horizon-load" aria-hidden="true">
       {load.map((count, day) => (count > 0 ? (
@@ -87,24 +89,31 @@ function ProjectTrack({ row, frame, onOpenTask }) {
   const span = row.start && row.finish ? taskSpan({ plannedStart: row.start, plannedFinish: row.finish }, frame) : null;
   const bar = span?.from == null ? null : clipToFrame(span.from, span.to, frame);
   const oldest = sortByDue(row.tasks)[0];
+  const slots = new Map();
+  const markers = row.milestones.flatMap((task) => {
+    const date = task.plannedStart || task.plannedFinish;
+    const at = diffDays(date, frame.start) + 0.5;
+    if (at < 0 || at >= frame.days) return [];
+    const slot = slots.get(at) || 0;
+    slots.set(at, slot + 1);
+    return [{ task, date, at, slot }];
+  });
+  const lanes = Math.max(1, ...slots.values());
   return (
-    <div className="horizon-track">
+    <div className="horizon-track" style={{ minHeight: lanes * 26 }}>
       {bar?.width > 0 && <span className="horizon-bar is-wide" aria-hidden="true" style={{ left: pct(bar.left), width: pct(bar.width) }} />}
       {row.overdue > 0 && <Overdue span={taskSpan(oldest, frame)} frame={frame} label={false} />}
-      {row.milestones.map((task) => {
-        const at = taskSpan(task, frame).due - 0.5;
-        return at > 0 && at < frame.days ? (
+      {markers.map(({ task, date, at, slot }) => (
           <button
             key={task.id}
             type="button"
             className="horizon-milestone"
-            style={{ left: pct((at / frame.days) * 100) }}
-            title={`${task.task} · ${fmt(task.targetFinish)}`}
-            aria-label={`Kilometre taşı: ${task.task}, ${fmt(task.targetFinish)}`}
+            style={{ left: pct((at / frame.days) * 100), top: pct(((slot + 0.5) / slots.get(at)) * 100) }}
+            title={`${task.task} · ${fmt(date)}`}
+            aria-label={`Kilometre taşı: ${task.task}, ${fmt(date)}`}
             onClick={() => onOpenTask(task)}
           />
-        ) : null;
-      })}
+      ))}
     </div>
   );
 }
@@ -115,15 +124,15 @@ function GroupRow({ row, icon, note, track, frame, today, onOpenTask }) {
   return (
     <li>
       <div className="horizon-row is-group">
-        <button type="button" className="horizon-name" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        <button type="button" className="horizon-name" disabled={!row.tasks.length} aria-expanded={open && row.tasks.length > 0} onClick={() => setOpen((value) => !value)}>
           <Icons.ChevronRight size={13} aria-hidden="true" />
           {icon}
           <span>{row.name}</span>
-          <small className={row.overdue ? 'is-late' : ''}>{note}</small>
+          <small className={row.overdue ? 'is-late' : ''}>{row.tasks.length ? note : 'Açık iş yok'}</small>
         </button>
         {track}
       </div>
-      {open && (
+      {open && row.tasks.length > 0 && (
         <ul>
           {sortByDue(row.tasks).map((task) => (
             <TaskRow key={task.id} task={task} frame={frame} today={today} onOpenTask={onOpenTask} nested />
@@ -154,7 +163,14 @@ export function Horizon({ focus, tasks, people, teamIds, today, onOpenTask, onSh
     if (focus === 'projects') return projectRows(tasks, today);
     return tasks.filter((task) => task.status !== 'done');
   }, [focus, people, tasks, teamIds, today]);
-  const limit = expanded ? rows.length : preview ? PREVIEW_LIMIT : ROW_LIMIT[focus];
+  const projects = useAllProjects();
+  const calendars = useCalendars();
+  const defaultLimit = preview ? PREVIEW_LIMIT : ROW_LIMIT[focus];
+  const limit = expanded ? rows.length : defaultLimit;
+  const loads = useMemo(() => focus === 'team'
+    ? rows.slice(0, limit).map((row) => dailyLoad(row.tasks, frame, projects, calendars)) : [],
+  [focus, rows, limit, frame, projects, calendars]);
+  const scale = loads.reduce((peak, load) => Math.max(peak, ...load), 4);
   const hiddenCount = Math.max(0, rows.length - limit);
   const rowProps = { frame, today, onOpenTask };
 
@@ -184,13 +200,13 @@ export function Horizon({ focus, tasks, people, teamIds, today, onOpenTask, onSh
         ))}
         {focus !== 'mine' && (
           <ul>
-            {rows.slice(0, limit).map((row) => (focus === 'team' ? (
+            {rows.slice(0, limit).map((row, index) => (focus === 'team' ? (
               <GroupRow
                 key={row.id}
                 row={row}
                 icon={<Avatar name={row.name} person={row.person} size="sm" />}
                 note={row.overdue ? `${row.tasks.length} iş, ${row.overdue} geciken` : `${row.tasks.length} iş`}
-                track={<LoadTrack row={row} frame={frame} />}
+                track={<LoadTrack load={loads[index]} scale={scale} frame={frame} />}
                 {...rowProps}
               />
             ) : (
@@ -215,7 +231,7 @@ export function Horizon({ focus, tasks, people, teamIds, today, onOpenTask, onSh
           {focus !== 'team' && <span><i className="is-late" />Gecikme</span>}
           {focus === 'projects' && <span><i className="is-milestone" />Kilometre taşı</span>}
         </div>
-        {(hiddenCount > 0 || expanded) && (
+        {(rows.length > defaultLimit) && (
           <button type="button" className="btn ghost sm" onClick={() => setExpanded((value) => !value)}>
             {expanded ? 'Daha az göster' : `${hiddenCount} satır daha`}
           </button>

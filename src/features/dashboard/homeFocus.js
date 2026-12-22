@@ -1,3 +1,4 @@
+import { directorateKey, unitKey } from '../../domain/organization/organizationHierarchy.js';
 import { diffDays, endOfWeek } from '../../scheduling/dates/index.js';
 
 /**
@@ -27,9 +28,11 @@ export function homeTeamIds({ currentUser, people = [], assignmentScopeSicils = 
   const ownId = currentUser?.id == null ? null : String(currentUser.id);
   const scope = Array.from(assignmentScopeSicils, String);
   if (scope.some((id) => id !== ownId)) return new Set(scope);
-  const unit = people.find((person) => String(person.id) === ownId)?.organization?.unit;
+  const identity = (person) => unitKey(person) || (person?.organization?.unit
+    ? JSON.stringify([directorateKey(person), person.organization.unit]) : null);
+  const unit = identity(people.find((person) => String(person.id) === ownId));
   return unit
-    ? new Set(people.filter((person) => person.organization?.unit === unit).map((person) => String(person.id)))
+    ? new Set(people.filter((person) => identity(person) === unit).map((person) => String(person.id)))
     : null;
 }
 

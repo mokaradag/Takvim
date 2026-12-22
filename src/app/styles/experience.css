@@ -36,18 +36,32 @@
   cursor: pointer;
 }
 .data-mode-indicator button:hover { background: color-mix(in oklab, var(--accent) 22%, transparent); }
-.data-mode-indicator button:disabled { opacity: .6; cursor: wait; }
+.data-mode-indicator button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
 /* Veri kipi denetimi dar Ayarlar kartında iki satıra geçebilir. */
-.data-mode-variant-settings { flex-wrap: wrap; justify-content: space-between; gap: 12px; background: var(--bg-elev); min-width: min(320px, 100%); }
+.data-mode-variant-settings {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--bg-elev);
+  min-width: min(320px, 100%);
+}
 .data-mode-variant-settings strong { font-size: 11.5px; }
 .data-mode-variant-settings small { font-size: 10px; overflow-wrap: anywhere; }
-.data-mode-variant-settings button { max-width: 100%; white-space: normal; }
+.data-mode-variant-settings button {
+  max-width: 100%;
+  white-space: normal;
+}
 
 /* Ayarlar çalışma kipi kartları. */
 
 /* ── Ayarlar · Yapay zekâ erişimi ───────────────────────────────────
    Kart ayar ızgarasının tam genişliğini kullanır; renkler yalnızca tema
    belirteçlerinden gelir, iki temada da aynı sözleşme geçerlidir. */
+
 /* Metin olarak kullanılan durum renkleri kendi belirteçlerinden gelir: süsleme
    renkleri (ör. amber) açık zeminde okunur karşıtlık vermez. Karşılıklar
    seçili vurgu rengini koruyarak koyulaştırılır/açılır ve iki temada, yüksek
@@ -57,21 +71,25 @@
   --ai-fg-fail: var(--status-overdue);
   --ai-fg-warn: var(--c-amber);
   --ai-fg-accent: var(--accent);
+
   grid-column: 1 / -1; display: flex; flex-direction: column; gap: 12px;
 }
 .theme-dark .ai-access-card { --ai-fg-fail: color-mix(in oklab, var(--status-overdue) 88%, white); }
+
 .theme-light .ai-access-card {
   --ai-fg-ok: color-mix(in oklab, var(--status-done) 72%, black);
   --ai-fg-fail: color-mix(in oklab, var(--status-overdue) 72%, black);
   --ai-fg-warn: color-mix(in oklab, var(--c-amber) 72%, black);
   --ai-fg-accent: color-mix(in oklab, var(--accent) 72%, black);
 }
+
 body.high-contrast.theme-light .ai-access-card {
   --ai-fg-ok: color-mix(in oklab, var(--status-done) 60%, black);
   --ai-fg-fail: color-mix(in oklab, var(--status-overdue) 60%, black);
   --ai-fg-warn: color-mix(in oklab, var(--c-amber) 60%, black);
   --ai-fg-accent: color-mix(in oklab, var(--accent) 60%, black);
 }
+
 body.high-contrast.theme-dark .ai-access-card {
   --ai-fg-ok: color-mix(in oklab, var(--status-done) 75%, white);
   --ai-fg-fail: color-mix(in oklab, var(--status-overdue) 75%, white);
@@ -79,11 +97,36 @@ body.high-contrast.theme-dark .ai-access-card {
   --ai-fg-accent: color-mix(in oklab, var(--accent) 75%, white);
 }
 .ai-access-card:focus { outline: none; }
-.ai-access-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.ai-access-heading { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ai-access-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ai-access-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
 .ai-access-heading .card-sub { margin: 0; }
-.ai-status-chip { flex: 0 0 auto; display: inline-flex; align-items: center; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--bg-elev-2); color: var(--text-muted); font-size: 11px; font-weight: 700; }
-.ai-status-chip.is-accent { border-color: color-mix(in oklab, var(--accent) 40%, var(--border)); background: var(--accent-soft); color: var(--ai-fg-accent); }
+.ai-status-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg-elev-2);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.ai-status-chip.is-accent {
+  border-color: color-mix(in oklab, var(--accent) 40%, var(--border));
+  background: var(--accent-soft);
+  color: var(--ai-fg-accent);
+}
 .ai-status-chip.is-warn { border-color: color-mix(in oklab, var(--c-amber) 45%, var(--border)); color: var(--ai-fg-warn); }
 .ai-status-chip.is-muted { color: var(--text-dim); }
 .ai-access-note { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.55; }
@@ -159,7 +202,6 @@ body.high-contrast.theme-dark .ai-access-card {
 .help-checks { display: grid; gap: 9px; }
 .help-checks > div { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border-radius: var(--r-md); background: var(--bg-elev-2); }
 .help-checks p { margin: 2px 0 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.55; }
-
 
 
 @media (max-width: 760px) {

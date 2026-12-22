@@ -357,7 +357,10 @@ test('kişi dizini bağlamı DOM düğümü eklemez ve kabuk ızgarasını bozma
   assert.match(context, /<PeopleDirectoryContext\.Provider value=\{lookup\}>\{children\}<\/PeopleDirectoryContext\.Provider>/);
 
   const shell = read('src/components/shell/AppShell.jsx');
-  const gridIndex = shell.indexOf('return (\n    <div className={`app sidebar-is-');
+  const scopeIndex = shell.indexOf('<TaskOrganizationFilterProvider ');
+  const gridIndex = shell.indexOf('<div className={`app sidebar-is-');
+  assert.ok(scopeIndex > 0 && scopeIndex < gridIndex);
+  assert.ok(shell.indexOf('</TaskOrganizationFilterProvider>') > shell.indexOf('</PeopleDirectoryProvider>'));
   const providerIndex = shell.indexOf('<PeopleDirectoryProvider people={directoryPeople}>');
   assert.ok(gridIndex > 0 && providerIndex > gridIndex, 'sağlayıcı .app ızgarasının içinde olmalıdır');
 });

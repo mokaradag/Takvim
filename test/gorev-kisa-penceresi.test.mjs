@@ -190,3 +190,93 @@ test('plan ayrıntıları kapalıyken kaydedilen mevcut görevin planı değişm
   await act(async () => { click(button('Kaydet', view.host)); });
   assert.deepEqual(edits, [[{ id: 'eski', version: 'v1', patch: { priority: 'high' } }]]);
 });
+
+test('imleç ortadayken tüm kısayol çıkar, aynı adlı adaylar sicilleriyle ayrılır', () => {
+  const text = 'Rapor @ayşe bugün';
+  const token = activeTitleToken(text, 9);
+  assert.equal(token.query, 'ay');
+  assert.equal(removeTitleToken(text, token).text, 'Rapor bugün');
+  const matches = titleTokenSuggestions(token, { people: [people[0], { ...people[0], id: '210', employeeNo: '210' }] });
+  assert.deepEqual(matches.map((item) => item.description), ['Mühendis · 100', 'Mühendis · 210']);
+});
+
+test('öneride bileşim, sağ tık, ters sekme ve basılı Enter görev kaydetmez', (t) => {
+  const { title, saved, view } = openNewTask(t);
+  enter(title(), 'Rapor !');
+  key('ArrowUp', title());
+  assert.equal(view.host.querySelector('[role="option"]:last-child').getAttribute('aria-selected'), 'true');
+  enter(title(), 'Rapor !kri');
+  key('Enter', title(), { isComposing: true });
+  key('Tab', title(), { shiftKey: true });
+  act(() => view.host.querySelector('[role="option"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 })));
+  assert.equal(title().value, 'Rapor !kri');
+  key('Enter', title());
+  assert.equal(title().value, 'Rapor ');
+  key('Enter', title(), { repeat: true });
+  assert.equal(saved.length, 0);
+});
+
+test('geçersiz termin kayıt, ardışık kayıt ve çekmeceye geçişi engeller', (t) => {
+  const { view, title, saved } = openNewTask(t);
+  enter(title(), 'Rapor');
+  const date = view.host.querySelector('input[aria-label="Termin"]');
+  enter(date, '31/02/2026');
+  for (const action of [button('Oluştur'), button('Oluştur ve yenisine geç'), view.host.querySelector('.composer-details')]) {
+    click(action);
+    assert.equal(document.activeElement, date);
+  }
+  key('Enter', title());
+  assert.equal(saved.length, 0);
+  assert.ok(view.host.querySelector('.task-composer'));
+});
+
+test('aynı projeyi başlıktan seçmek etiketi ve alt iş paketini sıfırlamaz', async (t) => {
+  const { title, saved } = openNewTask(t, { task: { ...draft, keyword: 'Analiz', wbsId: 'paket' } });
+  enter(title(), 'İş #test');
+  key('Enter', title());
+  await act(async () => { key('Enter', title()); });
+  assert.equal(saved[0][0].keyword, 'Analiz');
+  assert.equal(saved[0][0].wbsId, 'paket');
+});
+
+test('başlıksız görevde termin değişikliği dış tıklamayla kaybolmaz', (t) => {
+  let cancelled = false;
+  const { view } = openNewTask(t, { actions: { cancelTaskDraft: () => { cancelled = true; } } });
+  click(button('Haftaya'));
+  click(view.host.querySelector('.composer-backdrop'));
+  assert.equal(cancelled, false);
+});
+
+test('yıl aşan kapalı plan iki yılı da gösterir', () => {
+  setAppDateDisplayFormat('pattern');
+  assert.match(planDetailsSummary({ plannedStart: '2026-12-30', plannedFinish: '2027-01-04' }), /2026.*2027/);
+});
+
+test('eski etiket yinelenmez ve arama temizleme tuşu yeni etiket seçmez', (t) => {
+  const { view } = openNewTask(t, { task: { ...draft, keyword: 'Eski etiket' } });
+  const trigger = view.host.querySelector('[aria-label="Etiket"]');
+  trigger.getBoundingClientRect = () => new window.DOMRect(120, 80, 240, 30);
+  click(trigger);
+  const input = document.querySelector('.searchable-select-search input');
+  enter(input, 'eski etiket');
+  assert.equal(document.querySelectorAll('[role="option"]').length, 1);
+  enter(input, 'Yeni etiket');
+  const clear = document.querySelector('[aria-label="Aramayı temizle"]');
+  clear.focus();
+  key('Enter', clear);
+  assert.match(trigger.textContent, /Eski etiket/);
+  click(clear);
+  assert.equal(input.value, '');
+  assert.equal(document.activeElement, input);
+});
+
+test('İstanbul gece yarısını geçtiğinde termin kısayolları takvim gününü izler', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-31T21:15:00Z') });
+  const { saved, title } = openNewTask(t);
+  enter(title(), 'Yeni yıl');
+  for (const [label, date] of [['Bugün', '2027-01-01'], ['Yarın', '2027-01-02'], ['Haftaya', '2027-01-08']]) {
+    click(button(label));
+    await act(async () => { key('Enter', title()); });
+    assert.equal(saved.at(-1)[0].targetFinish, date);
+  }
+});

@@ -6,9 +6,10 @@ import { resolveUserDisplayName } from '../../domain/identity/sessionUser.js';
 import { HOME_FOCUSES, focusTasks, homeHeadline, homeTeamIds, resolveHomeFocus } from '../../features/dashboard/homeFocus.js';
 import { Horizon } from '../../features/dashboard/Horizon.jsx';
 import { parseDate } from '../../scheduling/dates';
+import { DEFAULT_CALENDAR } from '../../scheduling/calendars';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { useAppState } from '../../state/AppStateProvider';
-import { useAllPeople, useAllTasks, useAssignmentScopeSicils } from '../../state/hooks';
+import { useAllPeople, useAssignmentScopeSicils } from '../../state/hooks';
 import { Stage, StageTitle } from './Stage.jsx';
 import { greetingForHour, welcomeFirstName } from './welcomeGreeting.js';
 
@@ -152,20 +153,32 @@ function FirstTaskStep({ title, onTitleChange, available, unavailableReason }) {
  * görev penceresine taşınır, yetki ve alan denetimleri orada yapılır.
  */
 export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onClose, newTask }) {
-  const { isExecutive } = useAppState();
+  const { isExecutive, workspace, tasks: allTasks } = useAppState();
   const [step, setStep] = useState(0);
   const [title, setTitle] = useState('');
   const firstName = welcomeFirstName(resolveUserDisplayName(currentUser, { fallback: '' }));
   const [greeting] = useState(() => `${greetingForHour(new Date().getHours())}${firstName ? ` ${firstName}` : ''}`);
   const recommended = resolveHomeFocus('auto', { isExecutive });
-  const tasks = useAllTasks();
-  const todayKey = useTodayKey();
+  const tasks = workspace?.tasks ?? allTasks;
+  const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const today = useMemo(() => parseDate(todayKey), [todayKey]);
   const taskState = homeHeadline('mine', focusTasks(tasks, 'mine', { currentUserId: currentUser?.id }), today);
 
-  const finish = () => {
-    onClose();
-    if (title.trim()) newTask.open({ task: title.trim() });
+  const [error, setError] = useState('');
+  const [opening, setOpening] = useState(false);
+  const finish = async () => {
+    if (opening) return;
+    if (!title.trim()) { onClose(); return; }
+    setOpening(true);
+    try {
+      const result = await newTask.open({ task: title.trim() });
+      if (result?.ok || result?.pending) onClose();
+      else setError(result?.error?.message || 'Görev taslağı açılamadı. Yeniden deneyin.');
+    } catch {
+      setError('Görev taslağı açılamadı. Yeniden deneyin.');
+    } finally {
+      setOpening(false);
+    }
   };
   const next = () => (step < LAST_STEP ? setStep(step + 1) : finish());
 
@@ -175,8 +188,9 @@ export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onC
       // İlk adımda iki hat, sonraki her adımda bir hat daha çizilir.
       rings={step + 2}
       className={step === 1 || step === 2 ? 'has-preview' : ''}
-      action={<button type="button" className="stage-skip" onClick={onClose}>Atla</button>}
+      action={<button type="button" className="stage-skip" disabled={opening} onClick={onClose}>Atla</button>}
       onKeyDown={(event) => {
+        if (opening || event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === 'Escape') onClose();
         if (event.key === 'Enter' && event.target.matches('h1, input')) { event.preventDefault(); next(); }
       }}
@@ -186,12 +200,13 @@ export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onC
             {Array.from({ length: LAST_STEP + 1 }, (_, index) => <li key={index} className={index <= step ? 'is-done' : ''} aria-current={index === step ? 'step' : undefined} />)}
           </ol>
           {step > 0 && <button type="button" className="btn ghost" onClick={() => setStep(step - 1)}>Geri</button>}
-          <button type="button" className="stage-next" onClick={next}>
+          <button type="button" className="stage-next" disabled={opening} onClick={next}>
             {step < LAST_STEP ? 'Devam' : title.trim() ? 'Görevi aç' : 'Başla'}
           </button>
         </>
       )}
     >
+      {error && <p role="alert">{error}</p>}
       {step === 0 && <IntroStep greeting={greeting} returning={returning} demoData={demoData} taskState={taskState} />}
       {step === 1 && <FocusStep focus={resolveHomeFocus(t.homeFocus, { isExecutive })} recommended={recommended} onFocusChange={(focus) => setTweak('homeFocus', focus)} theme={t.theme} tasks={tasks} currentUser={currentUser} today={today} />}
       {step === 2 && <AppearanceStep t={t} setTweak={setTweak} />}

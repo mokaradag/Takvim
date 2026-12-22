@@ -315,7 +315,7 @@ test('haftalık tamamlama gerçekleşen bitişten sayılır ve gün değişimini
   // Referans gün kararlıdır: memo her çizimde yeniden hesaplanmaz. Gün sınırı
   // ayrıca İZLENİR; hiçbir görev değişmese bile gece yarısında yeniden çizim
   // planlanır (bkz. hooks/useTodayKey.js).
-  assert.match(dashboard, /const todayKey = useTodayKey\(\);/);
+  assert.match(dashboard, /const todayKey = useTodayKey\(DEFAULT_CALENDAR\.timezone\);/);
   assert.match(dashboard, /selectStatusDistribution\(tasks, today_\), \[tasks, today_\]/);
 });
 

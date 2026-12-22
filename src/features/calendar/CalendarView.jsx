@@ -22,7 +22,7 @@ import { useTaskOrganizationFilter } from '../tasks/useTaskOrganizationFilter.js
 import { createEmptyOrgFilter, hasOrgSelection } from '../../domain/organization/organizationHierarchy.js';
 
 /* Takvim görünümü.*/
-export function CalendarView({ t, setTweak }) {
+export function CalendarView({ t, setTweak, monthRef }) {
   const tasks = useTasks();
   const people = usePeople();
   const { selection, setSelection } = useSharedTaskOrganizationFilter();
@@ -30,7 +30,8 @@ export function CalendarView({ t, setTweak }) {
   const { openTask: onOpenTask } = useTaskActions();
   const today_ = today();
   const calLarge = !!(t && t.calLarge);
-  const [month, setMonth] = useState(new Date(today_.getFullYear(), today_.getMonth(), 1));
+  const [month, setMonth] = useState(() => monthRef?.current ?? new Date(today_.getFullYear(), today_.getMonth(), 1));
+  useEffect(() => { if (monthRef) monthRef.current = month; }, [month, monthRef]);
   const [dayOpen, setDayOpen] = useState(null); // ISO tarih metni.
   const [jumpOpen, setJumpOpen] = useState(false);
   const jumpAnchorRef = useRef(null);
@@ -54,7 +55,7 @@ export function CalendarView({ t, setTweak }) {
 
   useEffect(() => {
     const onKey = (e) => {
-      if (dayOpen || jumpOpen || e.defaultPrevented) return;
+      if (dayOpen || jumpOpen || e.defaultPrevented || e.target?.closest?.('.plan-views')) return;
       if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
       if (e.key === 'ArrowLeft') goPrev();
       else if (e.key === 'ArrowRight') goNext();

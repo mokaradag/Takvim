@@ -50,6 +50,7 @@ function taskAssigneeEntries(task, indexes) {
       ? { ...(directoryPerson || {}), name, employeeNo: resolvedEmployeeNo }
       : directoryPerson;
     return {
+      id: assigneeId,
       key: resolvedEmployeeNo ? `sicil:${resolvedEmployeeNo}` : assigneeId ? `kimlik:${assigneeId}` : `ad:${name}`,
       name,
       person
@@ -58,11 +59,12 @@ function taskAssigneeEntries(task, indexes) {
 }
 
 /** Görev kapsamlı Sicil kimliğini koruyarak ekip iş yükü satırlarını üretir. */
-export function selectDashboardWorkload(tasks = [], people = [], referenceDay, limit = 5) {
+export function selectDashboardWorkload(tasks = [], people = [], referenceDay, limit = 5, teamIds = null) {
   const indexes = personIndexes(people);
   const rows = new Map();
   for (const task of tasks || []) {
     for (const assignee of taskAssigneeEntries(task, indexes)) {
+      if (teamIds && !teamIds.has(assignee.id)) continue;
       if (!rows.has(assignee.key)) {
         rows.set(assignee.key, {
           id: assignee.key,

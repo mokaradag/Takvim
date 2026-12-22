@@ -134,9 +134,11 @@ test('termin aralığı yalnızca Termin penceresini okur', () => {
       `${hidden} görevi aralığa SOKMAMALIDIR`
     );
   }
-  // Termin'in kendisi üyeliği değiştirir; terminsiz görev ise kaybolmaz.
+  // Etkin Termin aralığı teslim tarihi gerektirir.
   assert.equal(filterTasksByDateRange([{ ...base, targetFinish: '2026-07-01' }], range, taskTargetWindow).length, 0);
-  assert.equal(filterTasksByDateRange([{ id: 't3' }], range, taskTargetWindow).length, 1);
+  assert.equal(filterTasksByDateRange([{ id: 't3' }], range, taskTargetWindow).length, 0);
+  assert.equal(filterTasksByDateRange([{ id: 't3' }], null, taskTargetWindow).length, 1);
+  assert.equal(filterTasksByDateRange([{ id: 't3' }], range).length, 1);
   // Kurumsal kapsam Termin aralığıyla birlikte çalışır ve önce daraltır.
   const scoped = { ...range, organizationTaskIds: ['t1'] };
   assert.deepEqual(

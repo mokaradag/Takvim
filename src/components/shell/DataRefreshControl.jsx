@@ -64,9 +64,10 @@ export function DataRefreshControl() {
   };
 
   const labelParts = dataRefreshLabelParts(lastRefreshedAt);
-  const labelVisible = busy || Boolean(outcome || refreshFailure) || dataRefreshStale(lastRefreshedAt, now);
+  const stale = dataRefreshStale(lastRefreshedAt, now);
+  const labelVisible = busy || Boolean(outcome || refreshFailure) || stale;
   const status = refreshing ? 'Yenileniyor…'
-    : outcome ? (outcome.failure || dataRefreshCompletedLabel(lastRefreshedAt)) : '';
+    : outcome ? (outcome.failure || dataRefreshCompletedLabel(lastRefreshedAt)) : stale ? dataRefreshLabel(lastRefreshedAt) : '';
 
   return (
     <span className="data-refresh">
@@ -76,6 +77,7 @@ export function DataRefreshControl() {
         onClick={refresh}
         disabled={busy}
         aria-busy={busy}
+        aria-label={busy || refreshFailure || labelParts ? `Verileri yenile · ${busy ? 'Yenileniyor…' : refreshFailure || dataRefreshLabel(lastRefreshedAt)}` : 'Verileri yenile'}
         title={refreshFailure || dataRefreshTitle(lastRefreshedAt)}
       >
         <Icons.Refresh size={18} aria-hidden="true" className={busy ? 'is-spinning' : ''} />

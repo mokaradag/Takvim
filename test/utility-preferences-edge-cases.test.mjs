@@ -49,8 +49,11 @@ test('kısa geçişler ilk boyamada açıktır ve kayıtlı seçim korunur', () 
     ['{"animations":null}', true],
     ['{"animations":"false"}', true],
     ['{"animations":0}', true],
-    // Kaldırılan ayarın eski kaydı yok sayılır; geçişler bir kez herkes için açılır.
-    ['{"reduceMotion":true}', true],
+    // Yeni tercih yoksa kayıtlı eski hareket kısıtı korunur.
+    ['{"reduceMotion":true}', false],
+    ['{"reduceMotion":false}', true],
+    ['{"reduceMotion":true,"animations":true}', true],
+    ['{"reduceMotion":false,"animations":false}', false],
     ['bozuk JSON', true],
     ['null', true],
     ['[]', true],

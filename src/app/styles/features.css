@@ -28,13 +28,17 @@
   flex: 1 1 0;
   overflow: auto;
 }
-.project-browser-head { flex: 0 0 auto; overflow-wrap: anywhere; }
+.project-browser-head {
+  flex: 0 0 auto;
+  overflow-wrap: anywhere;
+}
 .project-browser-types {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
   gap: 9px;
   margin-top: 16px;
 }
+
 /* Tür süzgeci bir seçim denetimidir, eylem düğmesi değil: seçili tür turuncu
    birincil düğme yerine diğer süzgeçlerdeki mavi seçim dilini kullanır. */
 .project-type-filter { min-width: 0; white-space: normal; background: var(--bg-elev); }

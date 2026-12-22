@@ -20,6 +20,7 @@ function TaskEditor({
   planDetailsOpen, onPlanDetailsChange, newTask
 }) {
   const { closeTask, saveTaskEdits, deleteTask, submitScheduleChange, updateTaskDraft, cancelTaskDraft, saveTaskDraft, registerTaskEditorDraft, reloadData } = useTaskActions();
+  const restoreFocusRef = useRef(typeof document === 'undefined' ? null : document.activeElement);
   const [displayTask, setDisplayTask] = useState(task);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
@@ -183,6 +184,7 @@ function TaskEditor({
   const canManageDraft = creationScope === 'FULL' || creationScope === 'ASSIGNMENT';
   const common = {
     task: isCreating ? task : displayTask,
+    restoreFocusRef,
     onClose: () => {
       if (saveRef.current) return;
       pendingRef.current.clear();
@@ -218,8 +220,8 @@ function TaskEditor({
         {...common}
         tasks={tasks}
         newTask={newTask}
-        canChooseWbs={editorAccess.canChooseWbs}
         selfOnly={creationScope === 'ASSIGNEE_CREATE'}
+        canChooseWbs={editorAccess.canChooseWbs}
         planDetailsOpen={planDetailsOpen}
         onCreateNext={async (input, options) => {
           const result = await onSave(input, options);
@@ -234,7 +236,11 @@ function TaskEditor({
   return <TaskDrawer
     {...common}
     {...editorAccess}
-    tasks={tasks}
+    selfOnly={creationScope === 'ASSIGNEE_CREATE'}
+    tasks={pendingRef.current.size ? tasks.map((item) => {
+      const edit = pendingRef.current.get(item.id);
+      return edit ? { ...item, ...edit.patch } : item;
+    }) : tasks}
     savedTask={task}
     onUpdateRelatedTask={onUpdate}
     generateSeries={generateSeries}

@@ -17,7 +17,7 @@ import { TaskKeyword } from '../../components/TaskKeyword';
 import { InfoButton, FilterableTH } from '../../components/ui-extras';
 import { TaskReminderButton } from '../reminders/TaskReminderButton';
 import { useAppState } from '../../state/AppStateProvider';
-import { useTasks, useProjects, usePeople, useTaskActions, useTaskAssignableProjects } from '../../state/hooks';
+import { useTasks, useProjects, usePeople, useTaskActions, useTaskAssignmentScope } from '../../state/hooks';
 import { resolveTaskDeleteAccess } from '../../state/projectWritePolicy.js';
 import { taskProgressValue, taskSortValue, compareAssigneesBySicil } from './taskDisplayValues.js';
 import { usePersonLookup } from '../../components/PeopleDirectoryContext.jsx';
@@ -45,7 +45,7 @@ function projectLabel(project) {
  * Liste: görev tablosunu hızlı süzgeçler, sıralama ve sütun filtreleriyle gösterir.
  * Sorumlular Sicile göre sayısal sıralanır; filtre seçeneklerinin sırası korunur.
  */
-export function TasksView({ hiddenColumns = '', onHiddenColumnsChange }) {
+export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly = false }) {
   const tasks = useTasks();
   const todayKey = useTodayKey();
   const projects = useProjects();
@@ -53,9 +53,10 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange }) {
   const { openTask: onOpenTask, deleteTask: onDeleteTask, deleteTasks } = useTaskActions();
   const { selection: organizationFilter, setSelection: onOrganizationFilterChange, assigneeId } = useSharedTaskOrganizationFilter();
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState({ key: 'plannedStart', dir: 'asc' });
+  const [sort, setSort] = useState(() => ({ key: parseHiddenColumns(hiddenColumns).has('plannedStart') ? 'targetFinish' : 'plannedStart', dir: 'asc' }));
   const [colFilter, setColFilter] = useState({
     ...EMPTY_TASK_FILTERS,
+    ...(openOnly ? { status: TASK_STATUS_FILTER_OPTIONS.filter((option) => option.value !== 'done').map((option) => option.value) } : {}),
     sorumlu: assigneeId == null ? [] : [String(assigneeId)]
   });
   useTaskAssigneeIntent(assigneeId, setColFilter);
@@ -70,7 +71,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange }) {
   const appState = useAppState();
   // Görev yazma yetkisi görev ATAMA kapsamını da içerir; silme kararı ayrıca
   // görev oluşturucusu ve kalıcı sorumlu listesiyle sınırlandırılır.
-  const assignableProjects = useTaskAssignableProjects();
+  const assignableProjects = useTaskAssignmentScope();
   const { assignmentScopeSicils, currentUser } = appState;
   const taskMutationState = useMemo(
     () => ({ tasks, projects, assignableProjects, assignmentScopeSicils, currentUser }),
@@ -255,7 +256,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange }) {
             })}
           </div>
           <span className="muted tabular tasks-count" role="status">{filtered.length} / {tasks.length} görev</span>
-          <TaskColumnMenu hidden={hidden} onChange={onHiddenColumnsChange} />
+          <TaskColumnMenu filters={colFilter} hidden={hidden} onChange={onHiddenColumnsChange} />
         </div>
       </div>
 

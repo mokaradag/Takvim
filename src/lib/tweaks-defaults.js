@@ -51,6 +51,9 @@ export function carryOverRetiredMode(stored) {
 export function mergeTweakPreferences(defaults, overrides) {
   const values = { ...defaults };
   if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) return values;
+  if (!Object.hasOwn(overrides, 'animations') && typeof overrides.reduceMotion === 'boolean' && 'animations' in defaults) {
+    values.animations = !overrides.reduceMotion;
+  }
   for (const key of Object.keys(defaults)) {
     if (!Object.prototype.hasOwnProperty.call(overrides, key)) continue;
     const value = overrides[key];

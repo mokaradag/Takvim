@@ -1,4 +1,5 @@
 'use client';
+import { useLayoutEffect, useRef } from 'react';
 import { Icons } from '../icons';
 import { PLAN_VIEWS } from './navigation';
 
@@ -8,15 +9,35 @@ import { PLAN_VIEWS } from './navigation';
  * Her öğe ayrı bir sayfa açtığı için sekme listesi değil gezinme bölgesidir;
  * etkin görünüm `aria-current` ile duyurulur ve her öğeye Sekme tuşuyla ulaşılır.
  */
-export function PlanViewTabs({ active, onSelect }) {
+export function PlanViewTabs({ active, onSelect, focusActive }) {
+  const activeRef = useRef(null);
+  const navRef = useRef(null);
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return undefined;
+    // Fare tekerleğini yalnız şerit kayabildiği sürece yataya çevir.
+    const scroll = (event) => {
+      if (event.ctrlKey || event.shiftKey || event.deltaX || !event.deltaY) return;
+      const before = nav.scrollLeft;
+      nav.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+      if (before !== nav.scrollLeft) event.preventDefault();
+    };
+    nav.addEventListener('wheel', scroll, { passive: false });
+    return () => nav.removeEventListener('wheel', scroll);
+  }, []);
+  useLayoutEffect(() => {
+    activeRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    if (focusActive) activeRef.current?.focus();
+  }, [active, focusActive]);
   return (
-    <nav className="plan-views" aria-label="Plan görünümleri">
+    <nav ref={navRef} className="plan-views" aria-label="Plan görünümleri">
       {PLAN_VIEWS.map((item) => {
         const Icon = Icons[item.icon];
         const current = item.id === active;
         return (
           <button
             key={item.id}
+            ref={current ? activeRef : null}
             type="button"
             className={`plan-view${current ? ' active' : ''}`}
             aria-current={current ? 'page' : undefined}

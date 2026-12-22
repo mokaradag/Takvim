@@ -291,7 +291,7 @@ export function SettingsView({
           </div>
 
           <SettingsRow title="Karşılama adımları" desc="Ana sayfa odağı ve görünüm seçimlerini adım adım yeniden yapın.">
-            <button className="btn sm" type="button" onClick={onOpenWelcome}>Aç</button>
+            <button className="btn sm" type="button" id="ayar-karsilama" onClick={onOpenWelcome}>Aç</button>
           </SettingsRow>
 
           <div className="set-sep" />

@@ -8,12 +8,16 @@ const PERSON_LIMIT = 5;
 /** Son gösterildiği gün; yalnızca bir tarih saklanır, görev ya da kişi verisi değil. */
 export const DAILY_BRIEF_STORAGE_KEY = 'mergen_rota_brief_day_v1';
 
-export function dailyBriefDue(todayKey, storage = globalThis.localStorage) {
-  try { return storage.getItem(DAILY_BRIEF_STORAGE_KEY) !== todayKey; } catch { return false; }
+function dayKey(mode) {
+  return mode === 'actual' ? `${DAILY_BRIEF_STORAGE_KEY}_actual` : DAILY_BRIEF_STORAGE_KEY;
 }
 
-export function markDailyBriefShown(todayKey, storage = globalThis.localStorage) {
-  try { storage.setItem(DAILY_BRIEF_STORAGE_KEY, todayKey); } catch { /* depolama kapalı olabilir */ }
+export function dailyBriefDue(todayKey, storage, mode) {
+  try { return (storage ?? globalThis.localStorage).getItem(dayKey(mode)) !== todayKey; } catch { return false; }
+}
+
+export function markDailyBriefShown(todayKey, storage, mode) {
+  try { (storage ?? globalThis.localStorage).setItem(dayKey(mode), todayKey); } catch { /* depolama kapalı olabilir */ }
 }
 
 /**
@@ -25,7 +29,7 @@ export function markDailyBriefShown(todayKey, storage = globalThis.localStorage)
 export function buildDailyBrief({ tasks, people, currentUserId, teamIds, manager, pendingDecisions = 0, today }) {
   const own = focusTasks(tasks, 'mine', { currentUserId }).filter((task) => task.status !== 'done');
   const counts = dueCounts(own, today);
-  const first = sortByDue(own.filter((task) => task.targetFinish && diffDays(task.targetFinish, today) <= 0)).slice(0, TASK_LIMIT);
+  const first = sortByDue(own.filter((task) => task.targetFinish && diffDays(task.targetFinish, today) <= 0)).slice(0, pendingDecisions > 0 ? TASK_LIMIT - 1 : TASK_LIMIT);
 
   const rows = manager
     ? personRows(tasks, people, today, teamIds).filter((row) => row.id !== String(currentUserId))
@@ -44,11 +48,12 @@ export function buildDailyBrief({ tasks, people, currentUserId, teamIds, manager
   const monday = startOfWeek(today);
   return {
     counts,
+    today,
     first,
     pendingDecisions,
     team: rows.slice(0, PERSON_LIMIT),
     teamOverdueCount: teamOverdue.length,
-    week: manager ? null : Array.from({ length: 5 }, (_, index) => {
+    week: manager ? null : Array.from({ length: 7 }, (_, index) => {
       const day = addDays(monday, index);
       const key = fmtISO(day);
       return { key, day, today: diffDays(day, today) === 0, count: own.filter((task) => String(task.targetFinish || '').slice(0, 10) === key).length };

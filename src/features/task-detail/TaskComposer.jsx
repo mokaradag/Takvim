@@ -7,7 +7,11 @@ import { SearchableSelect } from '../../components/SearchableSelect';
 import { Avatar } from '../../components/ui';
 import { PRIORITIES, normalizePriorityId } from '../../domain/constants/index.js';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
-import { addDays, fmtISO, today } from '../../scheduling/dates';
+import { useTodayKey } from '../../hooks/useTodayKey.js';
+import { taskEditorPatch } from '../../state/taskEditorCommit.js';
+import { useCalendars } from '../../state/hooks';
+import { resolveTaskCalendar } from '../../scheduling/calendars';
+import { addDays, fmtISO } from '../../scheduling/dates';
 import { AssigneeMailToggle } from '../assignment-coordination/AssigneeMailToggle.jsx';
 import { TaskTagSelect } from './TaskTagSelect.jsx';
 import { planDetailsSummary } from './planDetailsSummary.js';
@@ -17,8 +21,7 @@ import { useTaskEditorFields } from './useTaskEditorFields.jsx';
 const SUGGESTIONS_ID = 'yeni-gorev-onerileri';
 
 /** Terminde en sık seçilen üç gün; diğerleri takvimden seçilir. */
-function dueShortcuts() {
-  const base = today();
+function dueShortcuts(base) {
   return [['Bugün', 0], ['Yarın', 1], ['Haftaya', 7]]
     .map(([label, days]) => ({ label, value: fmtISO(addDays(base, days)) }));
 }
@@ -57,13 +60,17 @@ export function TaskComposer({
 }) {
   const dialogRef = useRef(null);
   const titleRef = useRef(null);
-  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: titleRef, priority: 310, onClose, blocked: isSaving });
+  const assigneeRef = useRef(null);
+  const initialTask = useRef(task);
+  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: titleRef, priority: 310, blocksCommandPalette: true, onClose, blocked: isSaving });
 
   const {
     allWbs, selectedProject, projectTags, projectOptions, wbsOptions, wbsAdvisoryRoot,
     selectedAssignees, candidatePeople, personOptions, lastAssigneeLocked,
     changeProject, addAssignee, removeAssignee
   } = useTaskEditorFields({ task, tasks, onUpdate, isCreating: true, canManageAssignees, canChooseWbs });
+  const calendar = resolveTaskCalendar(task, selectedProject ? [selectedProject] : [], useCalendars());
+  const todayKey = useTodayKey(calendar.timezone);
   const save = (patch) => onUpdate(task.id, patch);
 
   const [notifyAssignees, setNotifyAssignees] = useState(false);
@@ -78,9 +85,15 @@ export function TaskComposer({
   // Harf yazılmadan Enter kaydeder; kısayol harfi yazıldığında ilk öneri etkindir.
   const activeIndex = suggestionIndex ?? (token?.query ? 0 : -1);
   const activeSuggestion = suggestions[activeIndex] || null;
+  const activeValue = activeSuggestion?.value;
+
+  useLayoutEffect(() => {
+    if (activeValue != null) document.getElementById(`${SUGGESTIONS_ID}-${activeIndex}`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeIndex, activeValue, title]);
 
   const trackCaret = (event) => {
-    setCaret(event.currentTarget.selectionStart);
+    const { selectionStart, selectionEnd } = event.currentTarget;
+    setCaret(selectionStart === selectionEnd ? selectionStart : null);
     setSuggestionIndex(null);
   };
   // Kısayol metni çıkınca imleç yazının sonuna atlamaz, bulunduğu yerde kalır.
@@ -102,8 +115,16 @@ export function TaskComposer({
     titleRef.current?.focus();
   };
 
+  const dateValid = () => {
+    const invalid = dialogRef.current?.querySelector('.date-input-shell input:invalid');
+    if (!invalid) return true;
+    invalid.focus();
+    invalid.reportValidity();
+    return false;
+  };
+
   const submit = (action) => {
-    if (isSaving) return;
+    if (isSaving || !dateValid()) return;
     if (!title.trim()) {
       setTitleMissing(true);
       titleRef.current?.focus();
@@ -114,11 +135,17 @@ export function TaskComposer({
   };
 
   const onTitleKeyDown = (event) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Enter' && event.repeat) {
+      event.preventDefault();
+      return;
+    }
     if (suggestions.length) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         const step = event.key === 'ArrowDown' ? 1 : -1;
-        setSuggestionIndex((activeIndex + step + suggestions.length) % suggestions.length);
+        const start = activeIndex < 0 && step < 0 ? 0 : activeIndex;
+        setSuggestionIndex((start + step + suggestions.length) % suggestions.length);
         return;
       }
       if (event.key === 'Escape') {
@@ -127,7 +154,7 @@ export function TaskComposer({
         setCaret(null);
         return;
       }
-      if ((event.key === 'Enter' || event.key === 'Tab') && activeSuggestion) {
+      if ((event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey)) && activeSuggestion) {
         event.preventDefault();
         applySuggestion(activeSuggestion);
         return;
@@ -153,8 +180,11 @@ export function TaskComposer({
 
   return (
     <div className="composer-layer">
-      {/* Yazılmış başlık veya not, dışarı tıklamayla kaybolmaz. */}
-      <div className="composer-backdrop" onClick={() => { if (!isSaving && !title.trim() && !task.description?.trim()) onClose(); }} />
+      <div className="composer-backdrop" onClick={() => {
+        if (!isSaving && !notifyAssignees && !title.trim() && !task.description?.trim()
+          && !Object.keys(taskEditorPatch({ description: '', ...initialTask.current }, task)).length
+          && dateValid()) onClose();
+      }} />
       <section ref={dialogRef} className="task-composer" role="dialog" aria-modal="true" aria-labelledby="yeni-gorev-baslik">
         <header className="composer-head">
           <h2 id="yeni-gorev-baslik">Yeni görev</h2>
@@ -168,6 +198,12 @@ export function TaskComposer({
               value={title}
               onChange={(event) => { setTitleMissing(false); save({ task: event.target.value }); trackCaret(event); }}
               onClick={trackCaret}
+              onSelect={(event) => {
+                if (event.currentTarget.selectionStart !== caret && caret != null) trackCaret(event);
+              }}
+              onKeyUp={(event) => {
+                if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) trackCaret(event);
+              }}
               onKeyDown={onTitleKeyDown}
               onBlur={() => setCaret(null)}
               placeholder="Yapılacak işi yazın"
@@ -190,7 +226,7 @@ export function TaskComposer({
                   aria-selected={index === activeIndex}
                   className={index === activeIndex ? 'is-active' : ''}
                   // Odak başlıkta kalır; tıklama odağı almadan seçer.
-                  onMouseDown={(event) => { event.preventDefault(); applySuggestion(suggestion); }}
+                  onMouseDown={(event) => { event.preventDefault(); if (event.button === 0) applySuggestion(suggestion); }}
                 >
                   <span>{suggestion.label}</span>
                   {suggestion.description && <small>{suggestion.description}</small>}
@@ -247,7 +283,7 @@ export function TaskComposer({
               style={{ width: 168 }}
             />
             <div className="composer-due" role="group" aria-label="Termin kısayolları">
-              {dueShortcuts().map((shortcut) => (
+              {dueShortcuts(todayKey).map((shortcut) => (
                 <button
                   key={shortcut.label}
                   type="button"
@@ -266,13 +302,16 @@ export function TaskComposer({
               {selectedAssignees.map((record) => (
                 <span key={record.key} className="composer-person">
                   <Avatar name={record.name} person={record.person} size="sm" />
-                  <span>{record.name}</span>
+                  <span>{record.name}{record.id != null && canManageAssignees && (
+                    selectedAssignees.some((other) => other !== record && other.name === record.name)
+                    || candidatePeople.some((other) => other.name === record.name)
+                  ) && ` · ${record.id}`}</span>
                   {canManageAssignees && record.id != null && (
                     <button
                       type="button"
-                      onClick={() => removeAssignee(record)}
+                      onClick={() => { removeAssignee(record); assigneeRef.current?.focus(); }}
                       disabled={lastAssigneeLocked}
-                      aria-label={`${record.name} kaldır`}
+                      aria-label={`${record.name}${selectedAssignees.some((other) => other !== record && other.name === record.name) ? ' · ' + record.id : ''} kaldır`}
                       title={lastAssigneeLocked ? 'Görevde en az bir sorumlu kalmalıdır.' : undefined}
                     >
                       <Icons.Close size={11} />
@@ -283,6 +322,7 @@ export function TaskComposer({
               {canManageAssignees && (
                 <SearchableSelect
                   value=""
+                  buttonRef={assigneeRef}
                   options={personOptions}
                   onChange={addAssignee}
                   ariaLabel="Sorumlu ekle"
@@ -336,7 +376,7 @@ export function TaskComposer({
         {saveError && <div className="drawer-save-error" role="alert">{saveError}</div>}
 
         <footer className="composer-foot">
-          <button type="button" className="btn ghost composer-details" onClick={() => onShowDetails(notifyAssignees)} disabled={isSaving}>
+          <button type="button" className="btn ghost composer-details" onClick={() => dateValid() && onShowDetails(notifyAssignees)} disabled={isSaving}>
             <Icons.Maximize size={13} />
             <span>Tüm ayrıntılar</span>
             <small>Plan: {planDetailsSummary(task, allWbs)}</small>

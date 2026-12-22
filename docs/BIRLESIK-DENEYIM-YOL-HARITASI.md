@@ -322,8 +322,8 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 **Seçimle birlikte geçerli olacak varsayılanlar** (itiraz edilirse değişir):
 
 - Yeni kullanıcıda vurgu rengi kurumsal mavidir; saklanmış vurgu tercihleri korunur.
-- Hareket, işletim sistemi tercihine uyar. Bugünkü `reduceMotion: true` varsayılanı bilinçli seçimden ayırt
-  edilemediğinden, kısa geçişler ve karşılama hareketi bir kez herkes için açılır; Ayarlar'dan kapatılabilir.
+- Hareket, işletim sistemi tercihine uyar. Kayıtlı `animations` tercihi önceliklidir. Yoksa eski
+  `reduceMotion` tercihi ters çevrilerek korunur. Tercih yoksa kısa geçişler açıktır.
 - Veri güncelken yenileme denetimi yalnız simgedir, zaman ipucundadır; bayat, hatalı veya yeni yenilenmiş durumda üst
   çubukta yazılır.
 

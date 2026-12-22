@@ -303,10 +303,20 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
   const type = projectTypeMeta(project.projectTypeCode, project.projectTypeName);
   const TypeIcon = Icons[type.icon] || Icons.Layers;
 
+  const previous = useRef({ id: project.id, defaults });
   useEffect(() => {
-    setForm(defaults);
-    setMessage(null);
-  }, [defaults]);
+    const prior = previous.current;
+    previous.current = { id: project.id, defaults };
+    if (prior.id !== project.id) {
+      setForm(defaults);
+      setMessage(null);
+      return;
+    }
+    // Görev eklenince türetilen katalog yenilenir, düzenlenmiş alanlar korunur.
+    setForm((current) => Object.fromEntries(Object.entries(defaults).map(([key, value]) => [
+      key, JSON.stringify(current[key]) === JSON.stringify(prior.defaults[key]) ? value : current[key]
+    ])));
+  }, [defaults, project.id]);
 
   // Kullanım sayısı harf duyarsız KANONİK adla tutulur: `Analiz` ve `analiz`
   // aynı etikettir, ayrı sayılırsa kullanılan bir etiket "kullanılmıyor" görünür
@@ -686,7 +696,7 @@ export function ProjectWorkspaceView({ tree = false, onNavigate }) {
         )}
         <div style={{ flex: 1 }} />
         {project && (
-          <button type="button" className="btn" onClick={() => onNavigate('yapi')}>
+          <button type="button" className="btn" onClick={() => onNavigate('yapi', { focusPlan: true })}>
             <Icons.Hierarchy size={14} /> İş dağılım ağacı
           </button>
         )}

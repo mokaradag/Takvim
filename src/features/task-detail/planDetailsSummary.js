@@ -4,7 +4,7 @@ import { describeRecurrenceRule, normalizeRecurrenceRule } from '../../schedulin
 function dateRange(start, finish) {
   if (!start && !finish) return 'Plan tarihi yok';
   if (!start || !finish || start === finish) return fmt(start || finish, 'dd MMM yyyy');
-  return `${fmt(start, 'dd MMM')} – ${fmt(finish, 'dd MMM yyyy')}`;
+  return `${fmt(start, String(start).slice(0, 4) === String(finish).slice(0, 4) ? 'dd MMM' : 'dd MMM yyyy')} – ${fmt(finish, 'dd MMM yyyy')}`;
 }
 
 /**
