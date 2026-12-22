@@ -375,13 +375,14 @@ export function unpackTypedPlan(result, { onDecoded = () => {}, previousAnalysis
       for (const item of explicit) {
         const index = transferable(item) ? parts.findIndex((part) => coveredRequest(part, item)) : -1;
         if (index < 0) { kept.push(item); continue; }
+        const part = parts.at(index);
         const layout = item.layout && item.layout !== 'auto' ? item.layout : null;
         const limit = Number.isInteger(item.rank?.limit) ? item.rank.limit : null;
-        if (merged.has(index) && limit !== null && parts[index].rank?.limit !== limit || layout && parts[index].layout !== 'auto' && parts[index].layout !== layout) { kept.push(item); continue; }
+        if (merged.has(index) && limit !== null && part.rank?.limit !== limit || layout && part.layout !== 'auto' && part.layout !== layout) { kept.push(item); continue; }
         // Açık istekteki eksen ve balon sırasını, aynı okumanın ek ölçülerinden önce tut.
         const metrics = visual && !merged.has(index) && Array.isArray(item.metrics) && [chart, ...(requested || [])].some(type => ['scatter', 'bubble', 'heatmap'].includes(type))
-          ? [...new Set([...item.metrics, ...parts[index].metrics])] : parts[index].metrics;
-        parts[index] = { ...parts[index], metrics, ...(layout ? { layout } : {}), ...(limit ? { rank: { ...parts[index].rank, limit } } : {}) };
+          ? [...new Set([...item.metrics, ...part.metrics])] : part.metrics;
+        parts[index] = { ...part, metrics, ...(layout ? { layout } : {}), ...(limit ? { rank: { ...part.rank, limit } } : {}) };
         merged.add(index);
       }
       return { parts, kept, merged: [...merged].sort((a, b) => a - b) };

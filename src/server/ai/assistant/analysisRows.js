@@ -5,7 +5,8 @@ import { rankedRowIndexes } from '../../../domain/ai/requestContract.js';
 
 // Doğrudan istek ve analiz aynı sıralı, yetkili koleksiyondan gönderge çıkarır.
 export function analysisRows({ request, entries, verdict }, chronological) {
-  const { tool, groupBy } = request.population || {};
+  if (!request.population) return [];
+  const { tool, groupBy } = request.population;
   const grouped = tool === 'rota_task_analytics' && ['project', 'assignee'].includes(groupBy);
   const collection = grouped ? 'groups' : { rota_workload_summary: 'people', rota_portfolio_summary: 'projects', rota_task_search: 'tasks' }[tool];
   if (!collection || !['list', 'rank'].includes(request.operation)) return [];
@@ -41,5 +42,6 @@ export function matchedWorkload(answers, split) {
   const match = people.length && keys.length === groups.length && counts.size === keys.length
     && people.every((person, i) => counts.get(keys[i]) === person.openTasks);
   const issue = groups.length === 1 ? 'onePerson' : keys.length !== groups.length ? 'roster' : 'people';
-  return { workload, keys: match ? keys : null, issue };
+  const matchedKeys = match ? keys : null;
+  return { workload, keys: matchedKeys, issue };
 }
