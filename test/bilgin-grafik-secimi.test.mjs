@@ -208,3 +208,37 @@ test('portföy çubuğu eksik başlangıçlı görev takviminin yerini tutmaz', 
   assert.match(answer.content, /Gantt grafiği/);
   assert.doesNotMatch(answer.content, /çubuk grafik olarak gösterildi/);
 });
+
+test('ayrıntısı atlanan başlığın iki grafiği sonraki bölümün önünde kalır', async () => {
+  const { ensureChart, validateComposition } = await import('../src/domain/ai/groundedComposition.js');
+  const titles = new Map([['H1', { part: 1 }], ['H2', { part: 2 }]]);
+  const details = new Map([['D1', { id: 'D1', part: 1 }], ['D2', { id: 'D2', part: 2 }]]);
+  const charts = new Map([['G1', { id: 'G1', part: 1, types: ['gantt'] }], ['G2', { id: 'G2', part: 1, types: ['burnup'] }]]);
+  const sheet = { view: {}, render: { detail: 'detailed', visual: true, chartType: 'gantt', chartTypes: ['gantt', 'burnup'],
+    tables: new Map(), propositions: new Map(), titles, details, charts } };
+  const blocks = [{ type: 'title', source: 'H1' }, { type: 'title', source: 'H2' }, { type: 'details', source: 'D2' }];
+  const original = validateComposition(sheet, { blocks });
+  assert.equal(original.ok, true);
+  const chosen = ensureChart(sheet, original);
+  assert.deepEqual(chosen.blocks.map(block => block.source), ['H1', 'G1', 'G2', 'H2', 'D2']);
+  assert.deepEqual(validateComposition(sheet, { blocks: [...blocks, { type: 'chart', source: 'G2' }] }).issues, ['PART_SCOPE']);
+});
+
+test('grafik sınırında kaldırılan çizgiye yönlendirme düşer, geçerli hedef değişmez', async () => {
+  const { ensureChart, validateComposition } = await import('../src/domain/ai/groundedComposition.js');
+  const charts = new Map([['G1', { id: 'G1', part: 1, types: ['bar', 'donut'] }], ['G2', { id: 'G2', part: 2, types: ['line', 'bar'] }]]);
+  const sheet = { view: {}, render: { detail: 'balanced', visual: true, chartType: 'bar', chartTypes: ['bar', 'donut'],
+    tables: new Map(), propositions: new Map(), titles: new Map(), details: new Map([['D1', { id: 'D1', part: 1 }]]), charts } };
+  const blocks = [{ type: 'say', items: ['G1'] }, { type: 'details', source: 'D1' }, { type: 'chart', source: 'G1', style: 'bar' },
+    { type: 'say', items: ['G2'] }, { type: 'chart', source: 'G2', style: 'line' }];
+  assert.deepEqual(validateComposition(sheet, { blocks: blocks.slice(0, -1) }).issues, ['POINTER_TARGET']);
+  const prose = blocks.map(block => block.type === 'say' ? { type: 'say', text: '{' + block.items[0] + '}' } : block);
+  for (const layout of [blocks, prose, blocks.slice(1).filter(block => block.source !== 'G1')]) {
+    const original = validateComposition(sheet, { blocks: layout });
+    assert.equal(original.ok, true);
+    const chosen = ensureChart(sheet, original);
+    assert.deepEqual(chosen.blocks.filter(block => block.type === 'chart').map(block => block.style), ['bar', 'donut']);
+    assert.deepEqual(chosen.blocks.flatMap(block => block.items || []), layout[0].type === 'say' ? ['G1'] : []);
+    assert.equal(validateComposition(sheet, { blocks: chosen.blocks.map(block => block.prose ? { type: 'say', text: block.text } : block) }).ok, true);
+  }
+});

@@ -387,7 +387,7 @@ export function unpackTypedPlan(result, { onDecoded = () => {}, previousAnalysis
       }
       return { parts, kept, merged: [...merged].sort((a, b) => a - b) };
     };
-    const expand = (reserve) => expandAnalysis(replayed ? { ...analysis, replayPinned: true } : analysis, { previous: previousAnalysis, today, detail: expansionDetail, chart: visual ? chart : null, charts: requested, reserve, optionalFits: (parts) => {
+    const expand = (reserve) => expandAnalysis(replayed ? { ...analysis, replayPinned: true } : parsed, { previous: previousAnalysis, today, detail: expansionDetail, chart: visual ? chart : null, charts: requested, reserve, optionalFits: (parts) => {
       // Bütçe, son plandakiyle aynı sınır ve düzen uyuşmazlıklarını sayar; zorunlu istekler yerinden edilmez.
       const merged = merge(parts);
       return optionalFits([...merged.parts, ...merged.kept]);
@@ -416,7 +416,9 @@ export function unpackTypedPlan(result, { onDecoded = () => {}, previousAnalysis
     // Ayrılan yer yüzünden okunmayan yön, ayrı bölüm olarak kalan eşdeğer açık istekle zaten okunuyorsa "gösterilmedi" denmez:
     // yer ayrılmamış açılımda o yönün bütün okumaları kalan açık isteklerce karşılanıyorsa not düşer.
     const satisfied = (item) => {
-      const reads = initial.filter((part, position) => initial.sections?.[position]?.layer === item.layer && initial.sections[position].focus === item.focus);
+      const reads = initial.filter((part, position) => initial.sections
+        ? initial.sections[position]?.layer === item.layer && initial.sections[position].focus === item.focus
+        : item.layer === 0 && item.focus === 'projects' && part.population.tool === 'rota_portfolio_summary' && part.population.collection === 'projects');
       return reads.length > 0 && reads.every((part) => kept.some((other) => coveredRequest(other, part) && (part.rank?.limit == null || other.rank?.limit >= part.rank.limit)));
     };
     const notRead = (expanded.omitted || []).filter((item) => !satisfied(item));

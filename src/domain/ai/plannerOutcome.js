@@ -46,8 +46,8 @@ const ABSTAIN_TEXT = Object.freeze({
     'Bilgin can only read Rota data: it cannot create, edit or assign tasks, change a status or date, decide a request or mark notifications as read. Please use the Rota screens for this action.'
   ],
   calculation: [
-    'Bu hesap Rota araçlarının ürettiği sonuçlardan biri değil (ör. kritik yol, bolluk süresi ya da kapasite); Bilgin bunu hesaplayamaz ya da tahmin edemez.',
-    'This calculation is not produced by the Rota tools (for example critical path, float or capacity); Bilgin cannot calculate or estimate it.'
+    'İstenen hesap desteklenmiyor. Bilgin ilk N sıralamasında 1 ile 10 arasındaki değerleri kabul eder. Kritik yol, bolluk süresi ve kapasite hesabı yapamaz.',
+    'This calculation is not supported. Bilgin accepts top-N rankings from 1 to 10 and cannot calculate critical path, float or capacity.'
   ],
   outside_data: [
     "Bu bilgi Rota'da tutulmuyor. Bilgin yalnızca Rota'daki görev, proje, iş akışı ve takvim verisini, görmeye yetkili olduğunuz ölçüde okuyabilir.",

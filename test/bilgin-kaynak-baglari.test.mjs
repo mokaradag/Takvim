@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import { captureConsole, loadAssistantConversation, sendTurn } from './helpers/aiStack.mjs';
 import { phase4eConversation } from './helpers/phase4eScenario.mjs';
 
@@ -51,8 +52,29 @@ test('aynı turun teslimi güncel yetki, yanıt metni ve doğrulanan kaynak konu
     assert.equal(invalid.sourceLinks, undefined);
     assert.deepEqual(invalid.evidence, saved.evidence);
   }
-  // Önceki biçimdeki konumlar da aynı son yetki denetimine tabidir.
+  for (const invalid of [null, {}, { positions: [first], digest: 'bozuk' }]) {
+    row.SummaryJson = JSON.stringify({ ...summary, sourcePositions: invalid });
+    for (const answer of [await replay(), await history()]) {
+      assert.notEqual(answer.rotaData, true);
+      assert.equal(answer.sourceLinks, undefined);
+      assert.deepEqual(answer.evidence, saved.evidence);
+    }
+  }
+  for (const [positions, expected] of [[[[4000, 'R1']], true], [[[0, 'R16']], false]]) {
+    const digest = createHash('sha256').update(JSON.stringify([original, positions])).digest('hex');
+    row.SummaryJson = JSON.stringify({ ...summary, sourcePositions: { positions, digest } });
+    for (const answer of [await replay(), await history()]) {
+      assert.equal(answer.rotaData === true, expected);
+      assert.equal(answer.sourceLinks, undefined);
+      assert.deepEqual(answer.evidence, saved.evidence);
+    }
+  }
   row.SummaryJson = JSON.stringify(summary);
+  for (const answer of [await replay(), await history()]) {
+    assert.equal(answer.rotaData, true);
+    assert.equal(answer.sourceLinks, undefined);
+  }
+  // Önceki biçimdeki konumlar da aynı son yetki denetimine tabidir.
   row.EvidenceJson = JSON.stringify({ ...JSON.parse(row.EvidenceJson), sourcePositions });
   assert.deepEqual((await replay()).sourceLinks, saved.sourceLinks);
   stack.db.projectAccess = [];
@@ -111,6 +133,20 @@ test('kaynak konumları ortak kanıt bütçesi tam doluyken eski yanıt için ek
   for (const [index, saved] of answers.entries()) {
     assert.equal(saved.content, turns[index].answer.content);
     assert.ok(saved.sourceLinks?.length);
+  }
+  // Tek bayt çifti fazlası en eski yanıtı kendi sayfasına taşır.
+  const row = rows.find(item => item.MessageId.toLowerCase() === answers[0].id && JSON.parse(item.SummaryJson).sourcePositions);
+  const { sourcePositions, ...plain } = JSON.parse(row.SummaryJson);
+  rows[0].EvidenceJson += ' ';
+  for (const [summary, grounded, linked] of [[plain, true, false], [{ ...plain, sourcePositions: null }, false, false], [{ ...plain, sourcePositions }, true, true]]) {
+    pages = 0;
+    row.SummaryJson = JSON.stringify(summary);
+    const loaded = await loadAssistantConversation(turns[0].done.conversation.id);
+    const answer = loaded.body.messages.find(item => item.id === answers[0].id);
+    assert.equal(pages, 2);
+    assert.equal(answer.rotaData, grounded);
+    assert.equal(Boolean(answer.sourceLinks?.length), linked);
+    assert.deepEqual(answer.evidence, answers[0].evidence);
   }
 });
 

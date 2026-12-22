@@ -1833,12 +1833,11 @@ function compositionInput(turn, verdict) {
   const intent = turn.presentationIntent?.analysis;
   const split = answers.find(answer => assigneeChartPart(turn, answer));
   const match = matchedWorkload(answers, split);
-  const workload = match?.workload;
-  if (match && !match.keys) turn.splitIssue = match.issue;
-  const parts = answers.filter((answer) => (!workload || answer !== split) && answer.verdict.kind === 'grounded' && answer.verdict.presentation)
+  if (match?.issue) turn.splitIssue = match.issue;
+  const parts = answers.filter((answer) => !assigneeChartPart(turn, answer) && answer.verdict.kind === 'grounded' && answer.verdict.presentation)
     .map((answer) => ({ index: answer.index, explicit: Number.isInteger(intent?.analysisParts) && answer.index >= intent.analysisParts,
       focus: intent?.layers?.[intent.sections?.[answer.index]?.layer]?.focus, presentation: answer.verdict.presentation,
-      ...(answer === workload && match.keys && split.verdict.presentation ? { assigneeSplit: split.verdict.presentation.facts, personKeys: match.keys } : {}),
+      ...(answer === match?.owner && match.keys && split.verdict.presentation ? { assigneeSplit: split.verdict.presentation.facts, personKeys: match.keys } : {}),
       ...(answer.request?.rank?.metric ? { ranking: Object.freeze({ metric: answer.request.rank.metric, order: answer.request.rank.order,
         ...(Number.isInteger(answer.request.rank.limit) ? { limit: answer.request.rank.limit } : {}),
         indexes: Object.freeze([...new Set(answer.verdict.presentation.facts.flatMap((item) => { const match = /^data\.tasks\.(\d+)\./.exec(item.fact?.field || ''); return match ? [Number(match[1])] : []; }))]) }) } : {}) }));
@@ -2175,7 +2174,7 @@ async function finish(turn, settled, onText, selectedBy = 'model', { compose = t
   });
   verdict = bounded.verdict;
   const disclosure = bounded.disclosure;
-  if (bounded.presentation) { turn.trace.presentation = bounded.presentation; turn.renderedRowParts = null; turn.renderedEvidence = verdict.citedIds; }
+  if (bounded.presentation) { turn.trace.presentation = bounded.presentation; turn.renderedRowParts = null; turn.chronological = null; turn.renderedEvidence = verdict.citedIds; }
   const cited = ledger.summaries(verdict.citedIds);
   turn.trace.evidence = cited.length;
   const finalText = disclosure.text;
@@ -2816,6 +2815,13 @@ async function continueTurn(turn, { escalationAvailable, onText, resumed, resume
       const mapped = analysisDetails([detail]);
       return owner?.layer > 0 ? mapped.map((path) => path.replace('$.analysis.names:', `$.analysis.also[${owner.layer - 1}].names:`)) : mapped;
     })), ...explicitDetails] : rawDetails || [];
+    // Sınırın üzerindeki ilk N isteği onarımda tüm listeye dönüşmemeli.
+    if ([rejectedPlan?.request, ...[].concat(rejectedPlan?.additionalRequests || [])].some(item =>
+      item?.operation === 'rank' && item.population?.tool === 'rota_portfolio_summary'
+      && Number.isInteger(item.rank?.limit) && item.rank.limit > REQUEST_LIMITS.maxRankLimit)) {
+      missingPreviousResult = { intent: PLANNER_INTENTS.ABSTAIN, language: rejectedPlan.language, abstain: { reason: 'calculation' } };
+      return false;
+    }
     if (analysisPlan && details.some((detail) => ['$.analysis.focus:requestBudget', '$.analysis.focus:maxItems'].includes(detail))) {
       missingPreviousResult = { intent: PLANNER_INTENTS.CLARIFY, language: rejectedPlan?.language, clarify: { reason: 'analysis_budget' } };
       return false;

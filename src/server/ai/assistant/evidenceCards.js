@@ -648,13 +648,10 @@ export function sourcePositions(built, text) {
   return { digest: textFingerprint(text, positions), positions };
 }
 
-function sourceLink(item, labels, known) {
-  if (!Array.isArray(item) || ![2, 3].includes(item.length)) return null;
+function sourceLink(item, labels) {
   const [index, ...ids] = item;
-  if (!Number.isSafeInteger(index) || index < 0 || index > 4000) return null;
   const text = labels[index];
   if (!text || text.length > EVIDENCE_CARD_LIMITS.maxAnchorTextChars) return null;
-  if (new Set(ids).size !== ids.length || !ids.every(id => known.has(id))) return null;
   return { index, text, ids };
 }
 
@@ -675,11 +672,18 @@ export function restoredSources(text, summaries, saved) {
   if (typeof text !== 'string' || saved.digest !== textFingerprint(text, saved.positions)) return null;
   const known = sourceIds(summaries);
   if (!known) return null;
+  // null: metin veya kaynak doğrulanamadı. Boş dizi: yalnız konumlar kullanılamıyor.
+  for (const item of saved.positions) {
+    if (!Array.isArray(item) || ![2, 3].includes(item.length)) return null;
+    const [index, ...ids] = item;
+    if (!Number.isSafeInteger(index) || index < 0 || index > 4000) return null;
+    if (new Set(ids).size !== ids.length || !ids.every(id => known.has(id))) return null;
+  }
   const labels = strongTexts(text);
   const links = new Map();
   for (const item of saved.positions) {
-    const link = sourceLink(item, labels, known);
-    if (!link || links.has(link.index)) return null;
+    const link = sourceLink(item, labels);
+    if (!link || links.has(link.index)) return [];
     links.set(link.index, link);
   }
   return [...links.values()];

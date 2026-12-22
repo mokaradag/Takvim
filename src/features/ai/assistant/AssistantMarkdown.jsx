@@ -67,7 +67,9 @@ function SourceTooltip({ children, content }) {
     setAnchor(event.currentTarget);
   };
   return <Tooltip asChild disabled={!anchor} title="Doğrulanmış Rota kaynağı" content={content}>
-    {cloneElement(children, { onFocus: claim, onMouseEnter: claim, onMouseLeave: e => {
+    {cloneElement(children, { onFocus: claim, onMouseEnter: claim, onKeyDown: e => {
+      if (!anchor && e.key !== 'Escape' && e.key !== 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) claim(e);
+    }, onMouseLeave: e => {
       if (e.currentTarget !== document.activeElement) setAnchor(null);
     }, onBlur: () => setAnchor(null) })}
   </Tooltip>;

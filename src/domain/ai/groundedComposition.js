@@ -462,9 +462,8 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
           charts.set(chartId, Object.freeze({ id: chartId, part: ordinal, ...candidate }));
           viewCharts.push({ id: chartId, part: ordinal, ...(candidate.table ? { table: candidate.table, ...viewExtra } : {}), title: candidate.title, types: candidate.types });
         };
-        // Ek dağılımın tek sahibi iş yükü bölümüdür. Kanıtı kendi kaynağından
-        // gelir, kadro tablosu ve tamlık yorumu ikinci kez üretilmez.
-        if (part.assigneeSplit && group.tool === 'rota_workload_summary') {
+        // Kişi grafiği kendi kanıtını kullanır, ikinci bir tablo oluşturmaz.
+        if (part.assigneeSplit && (group.tool === 'rota_workload_summary' || dimension === 'status')) {
           for (const split of narrativeGroups(part.assigneeSplit)) {
             for (const key of narrativeRowCollections(split, 'table')) {
               const data = describeRowCollection(split, key, locale);
@@ -474,7 +473,8 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
               const people = new Map();
               for (const row of data.rows) people.set(row.entries[0]?.fact.semantic.group?.key, row);
               const ordered = part.personKeys.map(id => people.get(id));
-              if (!ordered.every(Boolean) || ordered.length !== data.rows.length) continue;
+              if (!ordered.every(Boolean) || ordered.length !== data.rows.length || people.size !== data.rows.length
+                || !ordered.every(row => row.entries.some(({ fact }) => fact.semantic?.row?.collectionSize === ordered.length))) continue;
               for (const candidate of tableCharts({ group: split, described: { ...data, rows: ordered }, complete: true, collection: key,
                 labels: chartLabels(ordered, locale), locale, table: null })) addChart(candidate);
             }
@@ -546,13 +546,14 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
             && described.rows.every((row) => row.cells[position]?.length === 1 && /(^|\.)(?:groups\.\d+\.count|series\.\d+\.events)$/.test(row.cells[position][0].field || '')));
           if (sequence && index !== seriesColumn) return;
           // Dağılım ve zaman dizisi grafiği nüfusun sunucu başlığını taşır (ör. "Görevlerinizin durum dağılımı"); diğerleri sütun adını.
-          const partTitle = distribution || months ? [...titles.values()].find((item) => item.part === ordinal)?.text : null;
+          const partTitle = distribution || months ? [...titles.values()].find(item => item.part === ordinal && item.evidenceId === group.evidenceId)?.text : null;
           // Görev gruplarının kayıt sayısı grafikte "Görev sayısı" adını taşır ("Kayıt sayısı" teknik alan adıdır).
           const taskCount = taskCountColumn(group.tool, values.flat());
           const measure = taskCount ? (locale === 'en' ? 'Task count' : 'Görev sayısı') : column.label;
           // Ufuk başlığı yalnızca açık görev sayısını çizen sütunundur; başka ölçü (ör. gecikmiş) kendi sütun adını taşır.
           const title = answerChartLabel(sequence ? seriesChartTitle(cover, locale, sample.semantic?.filters) : cover?.kind === 'horizons' && /\.(?:count|open)$/.test(sample.field) ? (locale === 'en' ? 'Open tasks by delivery horizon' : 'Teslim ufkuna göre açık görev')
-            : partTitle && taskCount ? partTitle : measure, ANSWER_CHART_LIMITS.maxTitleChars);
+            : portfolio ? (locale === 'en' ? 'Open tasks by project' : 'Projelere göre açık görev')
+              : partTitle && taskCount ? partTitle : partTitle && dimension === 'project' ? `${measure} · ${partTitle}` : measure, ANSWER_CHART_LIMITS.maxTitleChars);
           // Birden fazla doğrulanmış ölçü varsa alan grafiği hepsini korur.
           if (types.includes('line') && requestedCharts.includes('area') && !activityPair && (chronological || items).length >= 3
             && !analytical.some(candidate => candidate.types.includes('area'))) types.push('area');
@@ -1391,9 +1392,11 @@ function ensureChartType(composition, validated, choice, kept) {
   });
   const tableAt = candidate.table ? blocks.findIndex(block => block.type === 'rows' && block.source === candidate.table) : -1;
   const anchor = blocks.findLastIndex(block => block.type === 'chart' && protectedBlock(block) && render.charts.get(block.source)?.part === candidate.part);
-  const partAt = blocks.findLastIndex(block => block.type === 'details' ? render.details.get(block.source)?.part === candidate.part
-    : block.type === 'say' && block.items.some(id => render.propositions.get(id)?.part === candidate.part));
-  const after = Math.max(anchor, tableAt >= 0 ? tableAt : partAt);
+  const partAt = blocks.findLastIndex(block => block.type === 'title' ? render.titles.get(block.source)?.part === candidate.part
+    : block.type === 'details' ? render.details.get(block.source)?.part === candidate.part
+      : block.type === 'say' && block.items.some(id => render.propositions.get(id)?.part === candidate.part));
+  const pointerAt = blocks.findLastIndex(block => block.type === 'say' && block.items.includes(choice.id));
+  const after = Math.max(anchor, pointerAt, tableAt >= 0 ? tableAt : partAt);
   const inserted = { type: 'chart', source: choice.id, style: choice.style };
   blocks.splice(after < 0 ? blocks.length : after + 1, 0, inserted);
   const limit = (render.limits || COMPOSITION_LIMITS).maxBlocks;
@@ -1403,7 +1406,15 @@ function ensureChartType(composition, validated, choice, kept) {
     if (spare < 0) return validated;
     blocks.splice(spare, 1);
   }
-  const checked = validateComposition(composition, { blocks: blocks.map(responseBlock) });
+  // Yalnızca kaldırılan grafiğin sunucu yönlendirmesini çıkar. Kalan hedefleri doğrulayıcı denetler.
+  const drawn = new Set(blocks.filter(block => block.type === 'chart').map(block => block.source));
+  const layout = blocks.flatMap(block => {
+    if (block.type !== 'say') return [responseBlock(block)];
+    const items = block.items.filter(id => !render.charts.has(id) || drawn.has(id));
+    if (!items.length) return [];
+    return [block.prose ? { type: 'say', text: proseText(items) } : { type: 'say', items }];
+  });
+  const checked = validateComposition(composition, { blocks: layout });
   return checked.ok && checked.blocks.some((block) => block.type === 'chart' && block.source === choice.id && block.style === choice.style)
     ? { ...checked, chartInserted: true } : validated;
 }

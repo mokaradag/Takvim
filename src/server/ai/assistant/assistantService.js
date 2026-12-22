@@ -552,9 +552,8 @@ async function optionalEvidence(sicil, signal, target, { revalidate = true, card
             if (requirements) evidence.authorizedCards = checked.cards;
             if (page) {
               visible.set(id, page.byMessage.get(id));
-              evidence.positions.set(id, page.positions.get(id));
               evidence.epochsByMessage.set(id, page.epochsByMessage.get(id));
-              for (const key of ['clarificationByMessage', 'resultScopeByMessage', 'analysisByMessage']) {
+              for (const key of ['positions', 'clarificationByMessage', 'resultScopeByMessage', 'analysisByMessage']) {
                 if (page[key]?.has(id)) evidence[key].set(id, page[key].get(id));
                 else evidence[key]?.delete(id);
               }
@@ -636,9 +635,10 @@ function discloseSavedMessages(messages, evidence) {
     }
     const saved = evidence?.byMessage?.get(message.id);
     if (saved?.length) {
-      const rotaData = message.source !== 'general' && message.finishReason !== 'general';
-      const sourceLinks = rotaData && restoredSources(message.content, saved, evidence.positions?.get(message.id));
-      return { ...message, evidence: saved, rotaData: rotaData && (!evidence.positions?.has(message.id) || Boolean(sourceLinks)), ...(sourceLinks ? { sourceLinks } : {}) };
+      const grounded = message.source !== 'general' && message.finishReason !== 'general';
+      const sourceLinks = grounded && evidence.positions?.has(message.id)
+        ? restoredSources(message.content, saved, evidence.positions.get(message.id)) : [];
+      return { ...message, evidence: saved, rotaData: grounded && sourceLinks !== null, ...(sourceLinks?.length ? { sourceLinks } : {}) };
     }
     if (evidence?.epochsByMessage?.has(message.id) || citedWithoutKnownEvidence(message, evidence)) {
       if (evidence?.unavailable || evidence?.ready === false || evidence?.unavailableMessages?.has(message.id)) {

@@ -121,8 +121,12 @@ function DonutChart({ spec, copy }) {
   const [hoveredLegend, setHoveredLegend] = useState(null);
   const [focusedLegend, setFocusedLegend] = useState(null);
   // Açıklamanın ipucu ve dilim vurgusu aynı öğeyi izler; fare ayrılınca odak geri gelir.
-  const activeLegend = hoveredLegend ?? focusedLegend;
-  const active = activeLegend ?? hoveredSlice;
+  const indexOf = key => {
+    const index = roving.keys.indexOf(key);
+    return index < 0 ? null : index;
+  };
+  const activeLegend = indexOf(hoveredLegend) ?? indexOf(focusedLegend);
+  const active = activeLegend ?? indexOf(hoveredSlice);
   const center = RING.size / 2;
   const inner = pie ? 0 : center - RING.thickness;
   const tip = (index) => ({
@@ -141,7 +145,7 @@ function DonutChart({ spec, copy }) {
               <path
                 className={`assistant-chart-slice ${series(segment.index)}${active === segment.index ? ' is-active' : ''}`}
                 d={donutSlicePath(center, center, center, !pie && active === segment.index ? inner - DONUT_EMPHASIS : inner, segment.startAngle, segment.endAngle)}
-                onMouseEnter={() => setHoveredSlice(segment.index)}
+                onMouseEnter={() => setHoveredSlice(roving.keys[segment.index])}
                 onMouseLeave={() => setHoveredSlice(null)}
                 // Dokunmatik ekranda dilime dokunmak açıklamadaki karşılığını odaklar: aynı ipucu klavye ve dokunuşla da açılır.
                 onClick={() => roving.refs.current[segment.index]?.focus()}
@@ -160,7 +164,8 @@ function DonutChart({ spec, copy }) {
               <Tooltip asChild disabled={activeLegend !== index} {...tip(index)}
                 onFocusOwnershipChange={(owned) => {
                   if (owned) setHoveredLegend(null);
-                  setFocusedLegend(current => owned ? index : current === index ? null : current);
+                  const key = roving.keys[index];
+                  setFocusedLegend(current => owned ? key : current === key ? null : current);
                 }}>
                 <div
                   ref={(node) => { roving.refs.current[index] = node; }}
@@ -169,7 +174,7 @@ function DonutChart({ spec, copy }) {
                   tabIndex={roving.active === index ? 0 : -1}
                   aria-label={`${item.label}: ${value}`}
                   onFocus={() => roving.setActive(index)}
-                  onMouseEnter={() => setHoveredLegend(index)}
+                  onMouseEnter={() => setHoveredLegend(roving.keys[index])}
                   onMouseLeave={() => setHoveredLegend(null)}
                   onKeyDown={(event) => roving.move(event, index)}
                 >

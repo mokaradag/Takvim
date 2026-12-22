@@ -148,3 +148,48 @@ test('örtüşen plan çizgisi, kaydırılabilir ölçüler ve kısmi dönem ad�
   assert.ok(area.querySelector('svg').textContent.includes(labels[0]));
   assert.ok(area.querySelector('svg').textContent.includes(labels[2]));
 });
+
+test('halka ve pasta açıklaması sıralamada odağı izler, silinen satırın vurgusunu kaldırır', t => {
+  for (const type of ['donut', 'pie']) {
+    const items = ['Bir', 'İki', 'Üç'].map((label, i) => ({ label, value: i + 1 }));
+    const spec = normalizeAnswerChart({ ...base, items, type });
+    const { host, render, unmount } = mountDom(AnswerChart, { spec });
+    t.after(unmount);
+    const rows = () => [...host.querySelectorAll('.assistant-chart-legend-item')];
+    const active = () => [...host.querySelectorAll('.assistant-chart-slice')].map(item => item.classList.contains('is-active'));
+    const last = rows()[2];
+    act(() => last.focus());
+    assert.deepEqual(active(), [false, false, true]);
+    render({ spec: { ...spec, items: [items[2], items[1], items[0]] } });
+    assert.equal(document.activeElement, last);
+    assert.equal(rows()[0], last);
+    assert.deepEqual(active(), [true, false, false]);
+    render({ spec: { ...spec, items: items.slice(0, 2) } });
+    assert.deepEqual(active(), [false, false]);
+    assert.equal(rows().filter(row => row.tabIndex === 0).length, 1);
+  }
+});
+
+test('odaklanan kaynak başka bir kaynağın üzerine gelindikten sonra klavyeyle ipucunu geri alır', async t => {
+  const { AssistantMarkdown } = await import('../src/features/ai/assistant/AssistantMarkdown.jsx');
+  const evidence = ['R1', 'R2'].map(id => ({ id, label: 'Doğrulanmış kayıt ' + id }));
+  const { host, unmount } = mountDom(AssistantMarkdown, { text: 'Bir 【R1】 ve iki 【R2】', evidence, rotaData: true });
+  t.after(unmount);
+  const [a, b] = host.querySelectorAll('.assistant-md-cite');
+  const wait = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 120)); });
+  act(() => a.focus());
+  await wait();
+  assert.ok(a.hasAttribute('aria-describedby'));
+  act(() => b.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+  await wait();
+  assert.ok(b.hasAttribute('aria-describedby'));
+  assert.ok(!a.hasAttribute('aria-describedby'));
+  act(() => b.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })));
+  key('Enter', a);
+  await wait();
+  assert.equal(document.activeElement, a);
+  assert.ok(a.hasAttribute('aria-describedby'));
+  assert.equal(document.querySelectorAll('[role="tooltip"]').length, 1);
+  key('Escape', a);
+  assert.equal(document.querySelectorAll('[role="tooltip"]').length, 0);
+});

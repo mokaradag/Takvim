@@ -82,6 +82,8 @@ for (const index of [2, 3]) test(`kişi tablosu ve grafik birbirinden bağımsı
     const chart = chartsOf(result).find(chart => chart.type === 'stackedColumn');
     assert.deepEqual(chart?.items.slice(0, 2).map(item => item.values), [[9, 3], [8, 2]], result.answer.content);
     assert.deepEqual(chart.evidence, ['R2']);
+    assert.doesNotMatch(result.answer.content, /\| Kişi \||Kişilere göre görev|\| Mehmet Kaya \|/);
+    assert.ok(result.compositionViews.every(view => view.tables.every(table => table.part !== 3)));
     assert.ok(!result.evidence.some(row => row.tool === 'rota_workload_summary'));
     assert.match(result.answer.content, /yeniden deneyin/);
   } else assert.match(result.answer.content, /Kişi bazındaki durum kırılımı/);
@@ -346,4 +348,77 @@ test('haftalık termin ölçüleri kronolojik gelir ve eksik ölçünün yerine 
   const result = await ask(turn({ request, charts: ['multiLine', 'area'] }));
   assert.equal(chartsOf(result).length, 2, result.answer.content);
   for (const chart of chartsOf(result)) assert.deepEqual(chart.items.map(item => item.values.slice(1)), [[0, 1], [1, 0], [2, 0], [1, 1]]);
+});
+
+test('tam aylık gruplarda saçılım ve balon aynı doğrulanmış ölçüleri kullanır', async t => {
+  const seed = rotaToolSeed();
+  for (const [i, row] of seed.tasks.entries()) row.TargetFinish = '2026-' + [11, 11, 10, 12][i % 4] + '-15';
+  const { ask } = phase4eConversation(t, { seed });
+  const request = groups('target_month', ['tasks.total', 'tasks.open', 'tasks.done']);
+  const result = await ask(turn({ request, charts: ['scatter', 'bubble'] }));
+  const [scatter, bubble] = chartsOf(result);
+  assert.deepEqual([scatter?.type, bubble?.type], ['scatter', 'bubble'], result.answer.content);
+  assert.equal(bubble.items.length, 3);
+  assert.deepEqual(scatter.items, bubble.items.map(({ label, values }) => ({ label, values: values.slice(0, 2) })));
+  assert.ok(bubble.items.every(({ values: [total, open, done] }) => total === open + done));
+});
+
+test('tek kişilik kadro eşleştiğinde çizilemeyen karşılaştırmanın nedenini açıklar', async t => {
+  const options = team();
+  options.seed.executiveScope = options.seed.executiveScope.filter(row => row.EmployeeSicil === BENCH_PROFILES.A);
+  const { ask } = phase4eConversation(t, options);
+  const result = await ask(turn({ analysis: workload, chart: 'stackedColumn' }));
+  assert.equal(result.evidence.find(row => row.data.people).data.people.length, 1);
+  assert.match(result.answer.content, /yalnız bir kişi/);
+  assert.equal(chartsOf(result).length, 0);
+});
+
+test('aynı kişi ve açık sayı farklı proje veya ekip nüfuslarını birleştirmez', async () => {
+  const { matchedWorkload } = await import('../src/server/ai/assistant/analysisRows.js');
+  const project = '12000000-0000-4000-8000-00000000000a';
+  const part = (split, projectId, filters = { assignee: 'team' }) => {
+    const tool = split ? 'rota_task_analytics' : 'rota_workload_summary';
+    const data = { filters: { ...filters, projectId }, ...(split ? { groups: [{ key: 'sicil:123', open: 4 }] } : { people: [{ sicil: 123, openTasks: 4 }] }) };
+    return { request: { population: { tool }, filters, entities: projectId ? [{ type: 'project', id: projectId }] : [] },
+      entries: [{ tool, id: 'R1', payload: { data } }], verdict: { kind: 'grounded', presentation: {}, citedIds: ['R1'] } };
+  };
+  const scoped = part(false, project), all = part(false);
+  assert.equal(matchedWorkload([scoped], part(true)), null);
+  assert.equal(matchedWorkload([all], part(true, project)), null);
+  assert.equal(matchedWorkload([all], part(true, null, { assignee: 'team', teamLevel: 'unit' })), null);
+  assert.equal(matchedWorkload([all], part(true, null, { assignee: 'team', dateFrom: today })), null);
+  assert.equal(matchedWorkload([scoped, all], part(true)).owner, all);
+  assert.deepEqual(matchedWorkload([all, scoped], part(true, project.toUpperCase())).keys, ['sicil:123']);
+});
+
+test('dokuz projede genel halka durumu gösterir, açık proje dağılımının yerine geçmez', async t => {
+  const { ask } = phase4eConversation(t, team());
+  for (const focus of [['overview'], ['upcoming'], ['milestones'], ['critical'], ['overdue'], ['upcoming', 'milestones'], ['status'], ['projects']]) {
+    const result = await ask(turn({ analysis: { scope: 'projects', focus }, chart: 'donut' }));
+    const [ring] = chartsOf(result);
+    assert.equal(result.evidence.find(row => row.data.projects).data.projects.length, 9);
+    if (focus.includes('projects')) {
+      assert.equal(ring, undefined);
+      assert.match(result.answer.content, /6 öğelik/);
+      assert.ok(!result.evidence.some(row => row.data.groupBy === 'status'));
+    } else {
+      assert.equal(ring?.type, 'donut', result.answer.content);
+      assert.match(ring.title, /durum dağılımı/);
+      assert.equal(ring.items.length, 3);
+      assert.equal(result.evidence.filter(row => row.data.groupBy === 'status').length, 1);
+    }
+  }
+});
+
+test('küçük portföy halkası ile kişisel proje grafiği nüfusu ve ölçüyü iki dilde adlandırır', async t => {
+  const { ask } = phase4eConversation(t);
+  for (const language of ['tr', 'en']) {
+    for (const subject of [{ scope: 'projects', focus: ['overview'] }, { scope: 'self', focus: ['projects', 'status'] }]) {
+      const result = await ask(turn({ language, analysis: subject, chart: 'donut' }));
+      const [ring] = chartsOf(result);
+      assert.equal(ring.type, 'donut');
+      assert.match(ring.title, language === 'tr' ? /proje/i : /project/i);
+      assert.match(ring.title, language === 'tr' ? /açık/i : /open/i);
+    }
+  }
 });

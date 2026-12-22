@@ -151,9 +151,8 @@ function seriesColumns(type, tool, temporal, measures, rows) {
 
 function seriesChart(type, { described: { rows, columns }, locale, group, labels, dated = false, monthly }, order, measures, facts, emit) {
   const temporal = type === 'multiLine' || type === 'area';
-  if (type !== 'heatmap' && temporal !== dated) return;
+  if (temporal && (!dated || !order)) return;
   if (rows.length < (temporal ? 3 : 2)) return;
-  if (temporal && !order) return;
   const chosen = seriesColumns(type, group.tool, temporal, measures, rows);
   if (!chosen) return;
   const countLabel = locale === 'en' ? 'Task count' : 'Görev sayısı';

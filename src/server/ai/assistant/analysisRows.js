@@ -1,4 +1,5 @@
 import 'server-only';
+import { declaredFacets } from '../tools/requestPopulation.js';
 import { parseSicil } from '../../identity/sicil.js';
 import { canonicalActualId } from '../../../domain/identity/actualId.js';
 import { rankedRowIndexes } from '../../../domain/ai/requestContract.js';
@@ -30,18 +31,30 @@ export function analysisRows({ request, entries, verdict }, chronological) {
 // Ek okuma yalnız aynı ekip ve aynı kişi sayımlarıyla birleştirilir.
 export function matchedWorkload(answers, split) {
   if (!split) return null;
-  const workload = answers.find(item => item.request?.population?.tool === 'rota_workload_summary'
-    && item.verdict.kind === 'grounded' && item.verdict.presentation
-    && item.request.filters?.assignee === 'team' && item.request.filters.teamLevel === split.request.filters?.teamLevel);
-  if (!workload) return null;
   const data = answer => answer.entries.find(entry => entry.tool === answer.request.population.tool && answer.verdict.citedIds.includes(entry.id))?.payload?.data;
-  const people = data(workload)?.people || [];
-  const groups = data(split)?.groups || [];
+  const breakdown = data(split);
+  const scope = answer => {
+    const filters = data(answer)?.filters;
+    if (filters?.assignee !== 'team' || filters.personSicil != null || filters.wbsId != null) return null;
+    const project = filters.projectId == null ? null : canonicalActualId(filters.projectId);
+    if (!project && (filters.projectId != null || answer.request.entities?.length)) return null;
+    return JSON.stringify([project, filters.teamLevel ?? null, declaredFacets('rota_task_analytics', answer.request.filters)]);
+  };
+  const target = scope(split);
+  if (!target) return null;
+  const eligible = item => item.verdict.kind === 'grounded' && item.verdict.presentation && scope(item) === target;
+  const workload = answers.find(item => item.request?.population?.tool === 'rota_workload_summary' && eligible(item));
+  const groups = breakdown.groups || [];
   const counts = new Map(groups.map(row => [row.key, row.open]));
+  if (!workload) {
+    // Kadro okunamadığında bağımsız grafik yalnız aynı ekibin durum bölümünde kalır.
+    const status = answers.find(item => item.request?.population?.groupBy === 'status' && eligible(item));
+    return status && counts.size === groups.length ? { owner: status, keys: [...counts.keys()] } : null;
+  }
+  const people = data(workload)?.people || [];
   const keys = people.map(person => 'sicil:' + person.sicil);
-  const match = people.length && keys.length === groups.length && counts.size === keys.length
-    && people.every((person, i) => counts.get(keys[i]) === person.openTasks);
-  const result = { workload, keys: match ? keys : null };
-  result.issue = groups.length === 1 ? 'onePerson' : keys.length !== groups.length ? 'roster' : 'people';
-  return result;
+  const match = people.length && keys.length === groups.length && counts.size === keys.length && new Set(keys).size === keys.length
+    && people.every((person, i) => counts.has(keys[i]) && counts.get(keys[i]) === person.openTasks);
+  const issue = groups.length === 1 ? 'onePerson' : match ? null : keys.length !== groups.length ? 'roster' : 'people';
+  return { owner: workload, keys: match ? keys : null, issue };
 }

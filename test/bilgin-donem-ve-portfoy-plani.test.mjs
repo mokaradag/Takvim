@@ -105,3 +105,54 @@ test('ilk beş proje örneği 26 görünür projede yalnız doğrulanmış ilk b
   const rows = result.answer.content.split('\n').filter(line => line.startsWith('| Ek proje'));
   assert.deepEqual(rows, [22, 21, 20, 19, 18].map(i => `| Ek proje ${i} | ${i} |`));
 });
+
+test('geçmiş kıyastan teslimlere geçerken sekizinci ile otuzuncu gün arasındaki işler korunur', async t => {
+  const seed = rotaToolSeed();
+  seed.tasks[0].TargetFinish = '2026-10-29';
+  const { ask } = phase4eConversation(t, { seed });
+  const analysis = { scope: 'self', focus: ['completed', 'horizons'], relativeWindow: 'last_30_days', compare: 'previous' };
+  const first = await ask({ text: 'Kapanışları karşılaştır ve teslim ufuklarını göster.', plan: plan({ analysis }) });
+  assert.equal(first.analysisContext.compare, 'previous');
+  const follow = { scope: 'previous', focus: ['upcoming'] };
+  const next = await ask({ text: 'Yaklaşan teslimler hangileri?', plan: plan({ analysis: follow }) });
+  const { filters, tasks } = next.evidence.find(item => item.data.tasks).data;
+  assert.deepEqual([filters.dateFrom, filters.dateTo], ['2026-09-30', '2026-10-29']);
+  assert.ok(tasks.some(task => task.targetFinish >= '2026-10-07'));
+  assert.equal(next.analysisContext.compare, undefined);
+  const { resolveAnalysisBrief } = await import('../src/server/ai/tools/analysisPlan.js');
+  const options = { today: '2026-10-01', previous: first.analysisContext };
+  assert.equal(resolveAnalysisBrief(follow, options).relativeWindow, 'next_30_days');
+  assert.equal(resolveAnalysisBrief({ ...follow, compare: 'previous' }, options).compare, 'previous');
+  assert.equal(resolveAnalysisBrief({ ...follow, relativeWindow: 'next_7_days' }, options).relativeWindow, 'next_7_days');
+  assert.equal(resolveAnalysisBrief({ ...follow, focus: ['completed'] }, options).compare, 'previous');
+});
+
+test('bütçede açık portföy listesi yalnız aynı nüfusun tüm gerekli ölçülerini karşılıyorsa not düşer', () => {
+  const analysis = { scope: 'projects', focus: ['overview', 'workload', 'overdue', 'upcoming', 'critical'] };
+  const original = unpack({ analysis });
+  const list = original.additionalRequests.find(item => item.population.collection === 'projects');
+  const extra = { ...list, metrics: [...list.metrics, 'tasks.total'] };
+  for (const [request, omitted] of [[list, false], [extra, false], [{ ...extra, filters: { source: 'corporate' } }, true],
+    [{ ...extra, metrics: ['project.name', 'tasks.total'] }, true]]) {
+    const result = unpack({ analysis, request });
+    assert.equal(result.analysis.sections, undefined);
+    assert.equal(Boolean(result.analysis.omitted), omitted);
+    assert.equal(result.additionalRequests.length, 5);
+  }
+  const layered = unpack({ analysis: { ...analysis, focus: ['overview', 'overdue', 'upcoming', 'critical', 'projects'], also: [{ scope: 'self', focus: ['overview'] }] }, request: extra });
+  assert.ok(layered.analysis.sections.length);
+  assert.equal(layered.analysis.omitted, undefined);
+});
+
+test('ilk on beş proje isteği tam listeye dönüşmez ve ek model turu açmaz', async t => {
+  const { ask } = phase4eConversation(t);
+  const [, sample] = plannerExamples(NOW).find(([, item]) => item.request?.population?.tool === 'rota_portfolio_summary');
+  const request = { ...sample.request, rank: { ...sample.request.rank, limit: 15 } };
+  for (const fields of [{ request }, { intent: 'abstain', abstain: { reason: 'calculation' } }]) {
+    const result = await ask({ text: 'Açık iş sayısına göre ilk 15 proje', plan: plan(fields) });
+    assert.equal(result.inputs.length, 1);
+    assert.equal(result.evidence.length, 0);
+    assert.match(result.answer.content, /1 ile 10/);
+    assert.ok(result.inputs[0].messages.some(message => message.content?.includes('İlk N isteğini tam listeye (list) çevirme')));
+  }
+});
