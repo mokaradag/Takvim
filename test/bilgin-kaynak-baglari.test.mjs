@@ -137,7 +137,7 @@ test('kaynak konumları ortak kanıt bütçesi tam doluyken eski yanıt için ek
   // Tek bayt çifti fazlası en eski yanıtı kendi sayfasına taşır.
   const row = rows.find(item => item.MessageId.toLowerCase() === answers[0].id && JSON.parse(item.SummaryJson).sourcePositions);
   const { sourcePositions, ...plain } = JSON.parse(row.SummaryJson);
-  rows[0].EvidenceJson += ' ';
+  row.EvidenceJson += ' ';
   for (const [summary, grounded, linked] of [[plain, true, false], [{ ...plain, sourcePositions: null }, false, false], [{ ...plain, sourcePositions }, true, true]]) {
     pages = 0;
     row.SummaryJson = JSON.stringify(summary);

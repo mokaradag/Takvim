@@ -1,4 +1,5 @@
 import 'server-only';
+import { isDeepStrictEqual } from 'node:util';
 import { declaredFacets } from '../tools/requestPopulation.js';
 import { parseSicil } from '../../identity/sicil.js';
 import { canonicalActualId } from '../../../domain/identity/actualId.js';
@@ -38,11 +39,11 @@ export function matchedWorkload(answers, split) {
     if (filters?.assignee !== 'team' || filters.personSicil != null || filters.wbsId != null) return null;
     const project = filters.projectId == null ? null : canonicalActualId(filters.projectId);
     if (!project && (filters.projectId != null || answer.request.entities?.length)) return null;
-    return JSON.stringify([project, filters.teamLevel ?? null, declaredFacets('rota_task_analytics', answer.request.filters)]);
+    return [project, filters.teamLevel ?? null, declaredFacets('rota_task_analytics', answer.request.filters)];
   };
   const target = scope(split);
   if (!target) return null;
-  const eligible = item => item.verdict.kind === 'grounded' && item.verdict.presentation && scope(item) === target;
+  const eligible = item => item.verdict.kind === 'grounded' && item.verdict.presentation && isDeepStrictEqual(scope(item), target);
   const workload = answers.find(item => item.request?.population?.tool === 'rota_workload_summary' && eligible(item));
   const groups = breakdown.groups || [];
   const counts = new Map(groups.map(row => [row.key, row.open]));
@@ -53,8 +54,9 @@ export function matchedWorkload(answers, split) {
   }
   const people = data(workload)?.people || [];
   const keys = people.map(person => 'sicil:' + person.sicil);
-  const match = people.length && keys.length === groups.length && counts.size === keys.length && new Set(keys).size === keys.length
-    && people.every((person, i) => counts.has(keys[i]) && counts.get(keys[i]) === person.openTasks);
-  const issue = groups.length === 1 ? 'onePerson' : match ? null : keys.length !== groups.length ? 'roster' : 'people';
-  return { owner: workload, keys: match ? keys : null, issue };
+  const match = people.length > 0 && [keys.length, new Set(keys).size, counts.size].every(size => size === groups.length)
+    && people.every((person, i) => Number.isSafeInteger(person.openTasks) && counts.get(keys.at(i)) === person.openTasks);
+  const result = { owner: workload, keys: match ? keys : null };
+  result.issue = groups.length === 1 ? 'onePerson' : match ? null : keys.length !== groups.length ? 'roster' : 'people';
+  return result;
 }

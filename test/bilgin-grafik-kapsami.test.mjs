@@ -389,6 +389,12 @@ test('aynı kişi ve açık sayı farklı proje veya ekip nüfuslarını birleş
   assert.equal(matchedWorkload([all], part(true, null, { assignee: 'team', dateFrom: today })), null);
   assert.equal(matchedWorkload([scoped, all], part(true)).owner, all);
   assert.deepEqual(matchedWorkload([all, scoped], part(true, project.toUpperCase())).keys, ['sicil:123']);
+  const split = part(true);
+  for (const count of [null, 0]) {
+    all.entries.at(0).payload.data.people.at(0).openTasks = count;
+    split.entries.at(0).payload.data.groups.at(0).open = count;
+    assert.equal(Boolean(matchedWorkload([all], split).keys), count === 0);
+  }
 });
 
 test('dokuz projede genel halka durumu gösterir, açık proje dağılımının yerine geçmez', async t => {

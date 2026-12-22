@@ -648,11 +648,11 @@ export function sourcePositions(built, text) {
   return { digest: textFingerprint(text, positions), positions };
 }
 
-function sourceLink(item, labels) {
+function validSourcePosition(item, known) {
+  if (!Array.isArray(item) || ![2, 3].includes(item.length)) return false;
   const [index, ...ids] = item;
-  const text = labels[index];
-  if (!text || text.length > EVIDENCE_CARD_LIMITS.maxAnchorTextChars) return null;
-  return { index, text, ids };
+  return Number.isSafeInteger(index) && index >= 0 && index <= 4000
+    && new Set(ids).size === ids.length && ids.every(id => known.has(id));
 }
 
 function sourceIds(summaries) {
@@ -671,20 +671,14 @@ export function restoredSources(text, summaries, saved) {
   if (!Array.isArray(saved?.positions) || !saved.positions.length || saved.positions.length > EVIDENCE_CARD_LIMITS.maxAnchors) return null;
   if (typeof text !== 'string' || saved.digest !== textFingerprint(text, saved.positions)) return null;
   const known = sourceIds(summaries);
-  if (!known) return null;
   // null: metin veya kaynak doğrulanamadı. Boş dizi: yalnız konumlar kullanılamıyor.
-  for (const item of saved.positions) {
-    if (!Array.isArray(item) || ![2, 3].includes(item.length)) return null;
-    const [index, ...ids] = item;
-    if (!Number.isSafeInteger(index) || index < 0 || index > 4000) return null;
-    if (new Set(ids).size !== ids.length || !ids.every(id => known.has(id))) return null;
-  }
+  if (!known || !saved.positions.every(item => validSourcePosition(item, known))) return null;
   const labels = strongTexts(text);
   const links = new Map();
-  for (const item of saved.positions) {
-    const link = sourceLink(item, labels);
-    if (!link || links.has(link.index)) return [];
-    links.set(link.index, link);
+  for (const [index, ...ids] of saved.positions) {
+    const label = labels.at(index);
+    if (!label || label.length > EVIDENCE_CARD_LIMITS.maxAnchorTextChars || links.has(index)) return [];
+    links.set(index, { index, text: label, ids });
   }
   return [...links.values()];
 }
