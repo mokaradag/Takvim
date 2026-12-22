@@ -9,6 +9,7 @@
  * (ve açıklamada en çok dört yetenek konusu) seçer.
  */
 
+import { answerChartItemLimit, chartFamily } from './answerChart.js';
 import { escapedFactText } from './evidenceFacts.js';
 
 export const PLANNER_INTENTS = Object.freeze({ ROTA: 'rota', GENERAL: 'general', CLARIFY: 'clarify', ABSTAIN: 'abstain' });
@@ -45,8 +46,8 @@ const ABSTAIN_TEXT = Object.freeze({
     'Bilgin can only read Rota data: it cannot create, edit or assign tasks, change a status or date, decide a request or mark notifications as read. Please use the Rota screens for this action.'
   ],
   calculation: [
-    'Bu hesap Rota araçlarının ürettiği sonuçlardan biri değil (ör. kritik yol, bolluk süresi ya da kapasite); Bilgin bunu hesaplayamaz ya da tahmin edemez.',
-    'This calculation is not produced by the Rota tools (for example critical path, float or capacity); Bilgin cannot calculate or estimate it.'
+    'İstenen hesap desteklenmiyor. Bilgin ilk N sıralamasında 1 ile 10 arasındaki değerleri kabul eder. Kritik yol, bolluk süresi ve kapasite hesabı yapamaz.',
+    'This calculation is not supported. Bilgin accepts top-N rankings from 1 to 10 and cannot calculate critical path, float or capacity.'
   ],
   outside_data: [
     "Bu bilgi Rota'da tutulmuyor. Bilgin yalnızca Rota'daki görev, proje, iş akışı ve takvim verisini, görmeye yetkili olduğunuz ölçüde okuyabilir.",
@@ -121,19 +122,33 @@ export function renderScopeUnavailable({ locale = 'tr' } = {}) {
     : 'Bu ekip ya da kurumsal düzey için yönetim kapsamınız bulunmuyor; Bilgin bu kapsamı analiz edemez. Kendi görevleriniz ya da erişiminiz olan projeler hakkında sorabilirsiniz.';
 }
 
+function englishChart(name, initial = false) {
+  const article = name === 'area chart' ? 'an' : 'a';
+  return `${initial ? article.charAt(0).toUpperCase() + article.slice(1) : article} ${name}`;
+}
+
 /** Açık görselleştirme isteği doğrulanmış veriden güvenle karşılanamadığında kısa sunucu notu. */
 export function renderChartUnavailable({ locale = 'tr', substituted = null, type = null } = {}) {
   const requested = CHART_TYPE_NAMES[type]?.[locale === 'en' ? 1 : 0];
   const other = CHART_TYPE_NAMES[substituted]?.[locale === 'en' ? 1 : 0];
-  if (requested) return locale === 'en' ? `_The requested ${requested} could not be drawn safely; ${other ? `the data is shown as a ${other} instead` : 'the results are shown as text and tables'}._`
+  if (requested) return locale === 'en' ? `_The requested ${requested} could not be drawn safely; ${other ? `the data is shown as ${englishChart(other)} instead` : 'the results are shown as text and tables'}._`
     : `_İstenen ${requested} güvenle çizilemedi; ${other ? `veri ${other} olarak gösterildi` : 'sonuçlar metin ve tablo olarak gösterildi'}._`;
-  if (other) return locale === 'en' ? `_The requested chart could not be drawn safely; the data is shown as a ${other} instead._`
+  if (other) return locale === 'en' ? `_The requested chart could not be drawn safely; the data is shown as ${englishChart(other)} instead._`
     : `_İstenen grafik güvenle çizilemedi; veri ${other} olarak gösterildi._`;
   return locale === 'en' ? '_A chart could not be drawn safely from this verified data; the results are shown as text and tables._'
     : '_Bu doğrulanmış veriden güvenle grafik çizilemedi; sonuçlar metin ve tablo olarak gösterildi._';
 }
 
 const CHART_TYPE_NEEDS = Object.freeze({
+  gantt: ['başlangıç ve bitişi doğrulanmış plan satırları', 'verified planned start and finish dates'],
+  milestone: ['terminli kilometre taşları', 'dated milestones'],
+  heatmap: ['ortak ölçülü tam satırlar', 'complete rows with comparable measures'],
+  scatter: ['aynı satırlarda iki sayısal ölçü', 'two measures for the same rows'],
+  bubble: ['iki ölçü ve en az bir pozitif balon büyüklüğü', 'two measures and at least one positive size'],
+  multiLine: ['en az üç ardışık dönemin her birinde doğrulanmış en az iki ölçü', 'at least two verified measures for each of at least three consecutive periods'],
+  area: ['en az üç ardışık dönemde doğrulanmış bir seri', 'a verified series over at least three consecutive periods'],
+  burnup: ['tam bir görev kümesinin plan ve gerçekleşen bitiş tarihleri', 'planned and actual finish dates for a complete cohort'],
+  burndown: ['tam bir görev kümesinin plan ve gerçekleşen bitiş tarihleri', 'planned and actual finish dates for a complete cohort'],
   bar: ['karşılaştırılabilir en az iki değer', 'at least two comparable values'],
   donut: ['birbirini dışlayan tam bir dağılım', 'a complete, mutually exclusive distribution'],
   // Çizgi en az üç ardışık kova ister (bkz. groundedComposition dizi adayı): iki kovalı dizi "dizi yok" diye anlatılmaz.
@@ -142,7 +157,14 @@ const CHART_TYPE_NEEDS = Object.freeze({
   kpi: ['en az üç başlık göstergesi', 'at least three headline figures'],
   timeline: ['tarihli görev satırları', 'dated task rows']
 });
-const CHART_TYPE_NAMES = Object.freeze({ bar: ['çubuk grafik', 'bar chart'], donut: ['halka grafik', 'donut chart'], line: ['çizgi grafik', 'line chart'],
+const CHART_TYPE_NAMES = Object.freeze({
+  column: ['sütun grafik', 'column chart'], pie: ['pasta grafik', 'pie chart'], stackedColumn: ['yığılmış sütun grafik', 'stacked column chart'],
+  percentStacked: ['%100 yığılmış çubuk grafik', '100% stacked bar chart'], percentColumn: ['%100 yığılmış sütun grafik', '100% stacked column chart'],
+  multiLine: ['çok serili çizgi grafik', 'multi-series line chart'], area: ['alan grafiği', 'area chart'],
+  heatmap: ['ısı haritası', 'heatmap'], scatter: ['saçılım grafiği', 'scatter plot'], bubble: ['balon grafiği', 'bubble chart'],
+  gantt: ['Gantt grafiği', 'Gantt chart'], milestone: ['kilometre taşı grafiği', 'milestone chart'],
+  burnup: ['tamamlanan iş eğrisi', 'burnup chart'], burndown: ['kalan iş eğrisi', 'burndown chart'],
+  bar: ['çubuk grafik', 'bar chart'], donut: ['halka grafik', 'donut chart'], line: ['çizgi grafik', 'line chart'],
   stacked: ['yığılmış çubuk grafik', 'stacked bar chart'], kpi: ['gösterge kartları', 'KPI card set'], timeline: ['zaman çizelgesi', 'timeline'] });
 
 /**
@@ -151,22 +173,44 @@ const CHART_TYPE_NAMES = Object.freeze({ bar: ['çubuk grafik', 'bar chart'], do
  */
 export function renderChartTypeUnavailable({ type, substituted = null, locale = 'tr', reason = null, observedCounts = true } = {}) {
   const en = locale === 'en';
-  if (type === 'line' && reason === 'coverage') {
-    return en
-      ? `_A line chart could not be drawn because recording coverage for the activity series could not be verified; ${observedCounts ? 'the observed counts are shown in the results' : 'the results show no-record entries for the buckets'}._`
-      : `_Hareket dizisinin kayıt kapsamı doğrulanamadığı için çizgi grafik çizilemedi; ${observedCounts ? 'gözlenen sayılar sonuçlarda gösterildi' : 'sonuçlarda kovalar için kayıt yok bilgisi gösterildi'}._`;
-  }
-  const need = CHART_TYPE_NEEDS[type];
   const name = CHART_TYPE_NAMES[type];
-  if (!need || !name) return renderChartUnavailable({ locale });
+  if (!name) return renderChartUnavailable({ locale });
+  const title = name[0].charAt(0).toLocaleUpperCase('tr-TR') + name[0].slice(1);
+  if (reason === 'onePerson') return en ? '_The breakdown returned only one person, so it cannot show a comparison across the team._'
+    : '_Kişi bazındaki durum kırılımında yalnız bir kişi bulunduğu için ekip karşılaştırması çizilemedi._';
+  if (reason === 'roster') return en ? '_The status breakdown and team roster cover different people. Missing figures were not counted as zero._'
+    : '_Kişi bazındaki durum kırılımı ile ekip kadrosu farklı kişileri kapsıyor. Eksik sayılar sıfır kabul edilmedi._';
+  if (reason === 'people') return en ? '_The status breakdown could not be verified against the team workload._'
+    : '_Kişi bazındaki durum kırılımı ekip iş yüküyle doğrulanamadığı için istenen grafik çizilemedi._';
+  if (reason === 'zero') return en ? '_All totals are zero, so percentages are undefined._'
+    : '_Tüm toplamlar sıfır olduğundan yüzde hesaplanamıyor._';
+  if (reason === 'limit') {
+    const limit = answerChartItemLimit(type);
+    return en
+      ? `_The requested ${name[1]} exceeds the display limit of ${limit} items. No subset was plotted._`
+      : `_${title} için ${limit} öğelik gösterim sınırı aşıldı. Verinin yalnızca bir kısmını göstermemek için grafik çizilmedi._`;
+  }
+  if (reason === 'activityPair') {
+    return en ? `_The ${name[1]} requires separate creation and completion counts verified for each period._`
+      : `_${title} için her dönemde oluşturma ve tamamlama sayılarının ayrı ayrı doğrulanması gerekir._`;
+  }
+  if (chartFamily(type) === 'line' && reason === 'coverage') {
+    const series = type === 'line' ? (en ? 'the activity series' : 'Hareket dizisinin')
+      : (en ? 'creation and completion events' : 'Görev oluşturma ve tamamlama hareketlerinin');
+    return en
+      ? `_${englishChart(name[1], true)} could not be drawn because recording coverage for ${series} could not be verified; ${observedCounts ? 'the observed counts are shown in the results' : 'the results show no-record entries for the buckets'}._`
+      : `_${series} kayıt kapsamı doğrulanamadığı için ${name[0]} çizilemedi; ${observedCounts ? 'gözlenen sayılar sonuçlarda gösterildi' : 'sonuçlarda kovalar için kayıt yok bilgisi gösterildi'}._`;
+  }
+  const need = CHART_TYPE_NEEDS[type] || CHART_TYPE_NEEDS[chartFamily(type)];
+  if (!need) return renderChartUnavailable({ locale });
   const other = substituted && CHART_TYPE_NAMES[substituted] ? CHART_TYPE_NAMES[substituted][en ? 1 : 0] : null;
   return en
-    ? `_A ${name[1]} needs ${need[1]}, which this verified result does not contain${other ? `; the data is shown as a ${other} instead` : ''}._`
-    : `_${name[0].charAt(0).toLocaleUpperCase('tr-TR')}${name[0].slice(1)} için ${need[0]} gerekir; bu doğrulanmış sonuçta bu veri yok${other ? `, bu yüzden veri ${other} olarak gösterildi` : ''}._`;
+    ? `_${englishChart(name[1], true)} needs ${need[1]}, which this verified result does not contain${other ? `; the data is shown as ${englishChart(other)} instead` : ''}._`
+    : `_${title} için ${need[0]} gerekir; bu doğrulanmış sonuçta bu veri yok${other ? `, bu yüzden veri ${other} olarak gösterildi` : ''}._`;
 }
 
 const LAYER_OWNERS = Object.freeze({ self: ['kendi işleriniz', 'your own work'], team: ['ekibinizin işleri', "your team's work"], unit: ['biriminizin işleri', "your unit's work"],
-  department: ['bölümünüzün işleri', "your department's work"], directorate: ['direktörlüğünüzün işleri', "your directorate's work"], projects: ['görebildiğiniz bütün işler', 'all the work you can see'],
+  department: ['bölümünüzün işleri', "your department's work"], directorate: ['direktörlüğünüzün işleri', "your directorate's work"], projects: ['erişebildiğiniz projelerdeki işler', 'work in the projects you can access'],
   all: ['görebildiğiniz bütün işler', 'all the work you can see'] });
 const LAYER_ASPECTS = Object.freeze({ workload: ['kişilere göre iş yükü', 'workload by person'], projects: ['proje dağılımı', 'project breakdown'], org: ['alt birimlere göre dağılım', 'breakdown by sub-unit'],
   milestones: ['kilometre taşları', 'milestones'], priority: ['öncelik dağılımı', 'priority breakdown'], deadlines: ['termin dağılımı', 'deadline spread'], schedule: ['aylara göre terminler', 'deadlines by month'],
@@ -206,7 +250,7 @@ export function renderLayerOmissions({ omitted = [], layers = [], complete = tru
   });
   const many = kept.length > 1;
   // "Her kapsamın göstergeleri okundu" yalnızca bütün kapsamlar gerçekten okunduysa söylenir (kısmi yanıtta söylenmez).
-  const lead = complete ? (en ? "every scope's headline figures were read; " : 'Her kapsamın temel göstergeleri okundu; ') : '';
+  const lead = complete && layers.length > 1 ? (en ? "every scope's headline figures were read; " : 'Her kapsamın temel göstergeleri okundu; ') : '';
   const body = en ? `${join(byLayer)} did not fit within one answer's read limit and ${many ? 'are' : 'is'} not shown separately`
     : `${join(byLayer)} tek yanıtın okuma sınırına sığmadığı için ayrıca gösterilmedi`;
   return en ? `_Note: ${lead}${body}. You can ask for ${many ? 'them' : 'it'} in a follow-up question._`
@@ -220,7 +264,7 @@ export function renderLayerOmissions({ omitted = [], layers = [], complete = tru
 export function renderOverlappingSeries({ substituted = null, locale = 'tr' } = {}) {
   const other = substituted && CHART_TYPE_NAMES[substituted] ? CHART_TYPE_NAMES[substituted][locale === 'en' ? 1 : 0] : null;
   return locale === 'en'
-    ? `_Open, overdue and soon-due counts overlap (overdue and soon-due tasks are part of the open tasks), so stacking them would show a wrong total; ${other ? `the counts are shown in a ${other} instead` : 'the counts are shown in the table'}._`
+    ? `_Open, overdue and soon-due counts overlap (overdue and soon-due tasks are part of the open tasks), so stacking them would show a wrong total; ${other ? `the counts are shown in ${englishChart(other)} instead` : 'the counts are shown in the table'}._`
     : `_Açık, gecikmiş ve yakın terminli görev sayıları birbirini kapsar (gecikmiş ve yakın terminli işler açık işlerin içindedir); üst üste yığıldığında toplam yanlış görünür. Bu yüzden ${other ? `sayılar ${other} olarak` : 'sayılar tabloda'} gösterildi._`;
 }
 

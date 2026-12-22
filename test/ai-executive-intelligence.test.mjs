@@ -2533,3 +2533,30 @@ test('kişi yönü aynı Sicil ve proje nüfusunun kanıtını gerektirir; başk
   assert.deepEqual(turnViolations(result([evidence(123, { projectId: 'p1' })], [123], 'p1'), { ...expect, projectIds: ['p1'] }), []);
   assert.ok(turnViolations(result([evidence(123)], [123, 456]), { ...expect, people: [123, 456] }).includes('yön kanıtı yok: workload'), 'iki kişinin her yönü ayrı ayrı doğrulanır');
 });
+
+test('gecikmeli projelerde tamamlanma yarının altındaysa yalnız tam kayıtlarla karşılaştırma yapılır', () => {
+  const focus = ['projects', 'status', 'overdue'];
+  const rows = [['Kuzey', 6, 1, 1, 3], ['Doğu', 4, 2, 1, 0], ['Batı', 1, 0, 1, 8]];
+  const find = data => analyticalFindings([part(0, portfolio(data))], { focus });
+  const findings = find(rows);
+  assert.match(synthesisNarrative(findings, { focus }).intro.plain, /2 projenin hiçbirinde/);
+  for (const done of [null, 4, 5]) {
+    const changed = [rows[0], ['Doğu', 4, 2, 1, done], rows[2]];
+    assert.ok(!find(changed).some(item => item.kind === 'completionBelowHalf'));
+  }
+});
+
+test('tek gecikmeli proje adıyla belirtilir, tam tek proje sıralama üretmez', () => {
+  const focus = ['status', 'overdue'];
+  const delayed = ['Kuzey', 3, 1, 1, 0];
+  const find = facts => analyticalFindings([part(0, facts)], { focus });
+  for (const rows of [[delayed], [delayed, ['Güney', 3, 0, 0, 4]]]) {
+    const findings = find(portfolio(rows));
+    if (rows.length === 1) assert.deepEqual(findings.map(item => item.kind), ['completionBelowHalf']);
+    assert.match(synthesisNarrative(findings, { focus }).intro.plain, /Kuzey.*yarısından azı/);
+    assert.match(synthesisNarrative(findings, { focus, locale: 'en' }).intro.plain, /Kuzey.*fewer than half/);
+  }
+  assert.deepEqual(find(portfolio([delayed, ['Güney', 1, 1, 0, 0]]).slice(0, 5)), []);
+  for (const values of [[0, 1, 0, 0], [3, 1, 1, null]]) assert.deepEqual(find(portfolio([['Kuzey', ...values]])), []);
+  assert.deepEqual(find(portfolio([['Kuzey', 2, 1, 1, 2]])).map(item => item.kind), ['completionDespiteOverdue']);
+});

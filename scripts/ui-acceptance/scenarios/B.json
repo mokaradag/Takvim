@@ -428,8 +428,9 @@
    "expectedTurns": [
     {
      "outcome": "grounded",
+     "matches": ["[Tt]amamlanmış 2 görevin gerçekleşen bitiş tarihi kayıtlı olmadığından"],
      "requires": [
-      "Tamamlanmış"
+      "hiçbir döneme yerleştirilemedi ve sayılara girmedi"
      ],
      "periodDays": 90,
      "chartTitle": "Haftalara göre tamamlanan görev",

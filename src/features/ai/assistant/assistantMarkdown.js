@@ -675,7 +675,7 @@ export function assistantMarkdownText(text, { evidenceIds = null, rotaData = fal
     // Kanıtlı yanıtın grafiği çizimle aynı kuralla verisinin düz metin karşılığı olarak kopyalanır; çizilmeyen grafik kopyalanmaz.
     if (block.type === 'code' && block.language === ANSWER_CHART_FENCE) {
       const spec = parseAnswerChart(block.text);
-      return spec && evidenceIds && spec.evidence.every((id) => evidenceIds.has(id)) ? answerChartText(spec) : null;
+      return spec && evidenceIds && spec.evidence.every((id) => evidenceIds.has(id)) ? [answerChartText(spec), spec.evidence.map(id => `[${id}]`).join(' ')].join('\n') : null;
     }
     if (block.type === 'code') return block.text;
     if (block.type === 'quote') return blocks(block.children);

@@ -1,7 +1,8 @@
 import 'server-only';
+import { ANSWER_CHART_TYPES, chartFamily } from '../../../domain/ai/answerChart.js';
 import { NOTE_SAMPLE } from '../../../domain/ai/requestContract.js';
 import { isIsoDay } from '../../../domain/ai/isoDay.js';
-import { previousWindow, resolveWindow, TEMPORAL_WINDOWS } from '../../../domain/ai/temporalWindow.js';
+import { PAST_WINDOWS, previousWindow, resolveWindow, TEMPORAL_WINDOWS } from '../../../domain/ai/temporalWindow.js';
 import { randomBytes } from 'node:crypto';
 import { ABSTAIN_REASONS, CLARIFY_REASONS, PLANNER_INTENTS, PLANNER_LIMITS } from '../../../domain/ai/plannerOutcome.js';
 import { parseToolArguments } from './toolArguments.js';
@@ -42,9 +43,8 @@ export function createCallIds() {
  * belirteç yükü yarıya iner). Doğrulama değişmez: bildirim her zaman tam `requestSchema()` ile ayrıştırılır.
  */
 /** Kullanıcının adlandırdığı grafik türü (sunucunun grafik adaylarıyla aynı kapalı sözlük). */
-export const PLAN_CHART_TYPES = Object.freeze(['bar', 'donut', 'line', 'stacked', 'kpi', 'timeline']);
-/** Aynı görsel ailedeki tür yazımları: pasta halkanın, sütun çubuğun yazımıdır. Başka değer eşlenmez. */
-const CHART_ALIASES = Object.freeze({ pie: 'donut', column: 'bar' });
+export const PLAN_CHART_TYPES = ANSWER_CHART_TYPES;
+
 
 function modelRequestSchema() {
   const schema = requestSchema();
@@ -71,6 +71,12 @@ function withoutDescriptions(schema) {
     .map(([key, value]) => [key, key === 'enum' ? value : withoutDescriptions(value)]));
 }
 
+// Plan çağrısında alanların açıklamaları yerine tür, sınır ve kapalı değerler yeterli.
+// Asıl araç kataloğu yürütme ve doğrulama için eksiksiz kalır.
+export function planningTools(catalog) {
+  return [typedPlanningTool(catalog), ...catalog.map(tool => ({ ...tool, parameters: withoutDescriptions(tool.parameters) }))];
+}
+
 export function typedPlanningTool(catalog) {
   const names = catalog.map((tool) => tool.name);
   const base = modelRequestSchema();
@@ -86,7 +92,7 @@ export function typedPlanningTool(catalog) {
       analysis: analysisSchema(),
       visual: { type: 'boolean', description: 'Açık grafik isteği.' },
       chart: { type: 'string', enum: [...PLAN_CHART_TYPES], description: 'Söylenen grafik türü.' },
-      charts: { type: 'array', minItems: 1, maxItems: 2, uniqueItems: true, items: { type: 'string', enum: [...PLAN_CHART_TYPES] }, description: 'İlk tür birincil. Yalnız tek tür: tek öğeli dizi önceki listeyi değiştirir.' },
+      charts: { type: 'array', minItems: 1, maxItems: 3, uniqueItems: true, items: { type: 'string', enum: [...PLAN_CHART_TYPES] }, description: 'İlk tür birincil. Yalnız tek tür: tek öğeli dizi önceki listeyi değiştirir.' },
       table: { type: 'boolean', description: 'Açık tablo isteği.' },
       request,
       additionalRequests: { type: 'array', minItems: 1, maxItems: PLANNER_LIMITS.maxRequests - 1, description: 'Ayrı okuma gerektiren ek sorular; öğeler request ile aynı alanları taşır. Bölüm sırası: 0=request, 1=ilk ek istek. Önceki bölümün satırlarına gönderme: {"type":"task|project","from":<bölüm sırası>}. additionalRequests ile calls verilmez',
@@ -198,11 +204,10 @@ function normalizePlan(plan) {
 
 /** Grafik tercihlerinin yalnızca eşdeğer yazımlarını birleştirir; desteklenmeyen tercih doğrulamada kalır. */
 function chartPreferences(plan) {
-  const canonical = (type) => typeof type === 'string' ? CHART_ALIASES[type] || type : type;
   const chart = decodedJson(plan.chart);
   const charts = decodedJson(plan.charts);
-  const list = (value) => Array.isArray(value) ? [...new Set(value.map(canonical))] : typeof value === 'string' ? [canonical(value)] : value;
-  return { ...plan, ...(plan.chart != null ? { chart: Array.isArray(chart) ? list(chart) : canonical(chart) } : {}),
+  const list = (value) => Array.isArray(value) ? [...new Set(value)] : typeof value === 'string' ? [value] : value;
+  return { ...plan, ...(plan.chart != null ? { chart: Array.isArray(chart) ? list(chart) : chart } : {}),
     ...(plan.charts != null ? { charts: list(charts) } : {}) };
 }
 
@@ -237,20 +242,25 @@ export function unpackTypedPlan(result, { onDecoded = () => {}, previousAnalysis
     }
   }
   plan = chartPreferences(plan);
-  // En çok iki farklı tür; eski chart dizisi de aynı kapalı doğrulamadan geçer.
+  // En çok üç farklı tür; eski chart dizisi de aynı kapalı doğrulamadan geçer.
   // Zayıf model diziyi JSON metni olarak da yazar (`"[\"donut\", \"stacked\"]"`): iç içe alanlardaki gibi yalnızca geçerli
   // JSON dizisi çözülür; anlam yorumlanmaz, tür denetimi aynen uygulanır.
   // İlk yakalama hatalı grafiklerde niyeti, sonraki yakalama geçerli grafiklerin kanonik yazımını korur.
   let charts = null;
   const chartList = decodedJson(plan.charts ?? plan.chart);
   // Geçerli ilk tür örtük birincildir; sonraki öğe hatalı olsa da onarım bu tercihi ve görsel niyeti korur.
-  if (plan.charts != null && plan.chart == null && Array.isArray(chartList) && PLAN_CHART_TYPES.includes(chartList[0])) plan = { ...plan, chart: chartList[0] };
+  const firstChart = Array.isArray(chartList) ? chartList.at(0) : null;
+  if (plan.charts != null && PLAN_CHART_TYPES.includes(firstChart)) {
+    // Yalnız eski eşdeğer yazımlarda dizinin ilk türü önceliklidir. Dizideki ayrı çizimler birleştirilmez.
+    const family = chartFamily(firstChart);
+    if (plan.chart == null || (['bar', 'donut'].includes(family) && chartFamily(plan.chart) === family)) plan = { ...plan, chart: firstChart };
+  }
   onDecoded(plan);
   const explicitCharts = plan.charts != null || Array.isArray(chartList);
-  if (plan.charts != null && (!Array.isArray(chartList) || plan.chart != null && plan.chart !== chartList[0])) throw invalidArguments(['$.charts:enum']);
+  if (plan.charts != null && (!Array.isArray(chartList) || plan.chart != null && plan.chart !== firstChart)) throw invalidArguments(['$.charts:enum']);
   if (Array.isArray(chartList)) {
     const list = chartList;
-    if (list.length >= 1 && list.length <= 2 && new Set(list).size === list.length && list.every((type) => PLAN_CHART_TYPES.includes(type))) {
+    if (list.length >= 1 && list.length <= 3 && new Set(list).size === list.length && list.every((type) => PLAN_CHART_TYPES.includes(type))) {
       charts = list.length > 1 ? Object.freeze([...list]) : null;
       plan = { ...plan, chart: list[0], ...(charts ? { charts } : {}) };
       if (!charts) delete plan.charts;
@@ -365,15 +375,19 @@ export function unpackTypedPlan(result, { onDecoded = () => {}, previousAnalysis
       for (const item of explicit) {
         const index = transferable(item) ? parts.findIndex((part) => coveredRequest(part, item)) : -1;
         if (index < 0) { kept.push(item); continue; }
+        const part = parts.at(index);
         const layout = item.layout && item.layout !== 'auto' ? item.layout : null;
         const limit = Number.isInteger(item.rank?.limit) ? item.rank.limit : null;
-        if (merged.has(index) && limit !== null && parts[index].rank?.limit !== limit || layout && parts[index].layout !== 'auto' && parts[index].layout !== layout) { kept.push(item); continue; }
-        parts[index] = { ...parts[index], ...(layout ? { layout } : {}), ...(limit ? { rank: { ...parts[index].rank, limit } } : {}) };
+        if (merged.has(index) && limit !== null && part.rank?.limit !== limit || layout && part.layout !== 'auto' && part.layout !== layout) { kept.push(item); continue; }
+        // Açık istekteki eksen ve balon sırasını, aynı okumanın ek ölçülerinden önce tut.
+        const metrics = visual && !merged.has(index) && Array.isArray(item.metrics) && [chart, ...(requested || [])].some(type => ['scatter', 'bubble', 'heatmap'].includes(type))
+          ? [...new Set([...item.metrics, ...part.metrics])] : part.metrics;
+        parts.splice(index, 1, { ...part, metrics, ...(layout ? { layout } : {}), ...(limit ? { rank: { ...part.rank, limit } } : {}) });
         merged.add(index);
       }
       return { parts, kept, merged: [...merged].sort((a, b) => a - b) };
     };
-    const expand = (reserve) => expandAnalysis(replayed ? { ...analysis, replayPinned: true } : analysis, { previous: previousAnalysis, today, detail: expansionDetail, chart: visual ? chart : null, charts: requested, reserve, optionalFits: (parts) => {
+    const expand = (reserve) => expandAnalysis(replayed ? { ...analysis, replayPinned: true } : parsed, { previous: previousAnalysis, today, detail: expansionDetail, chart: visual ? chart : null, charts: requested, reserve, optionalFits: (parts) => {
       // Bütçe, son plandakiyle aynı sınır ve düzen uyuşmazlıklarını sayar; zorunlu istekler yerinden edilmez.
       const merged = merge(parts);
       return optionalFits([...merged.parts, ...merged.kept]);
@@ -402,7 +416,9 @@ export function unpackTypedPlan(result, { onDecoded = () => {}, previousAnalysis
     // Ayrılan yer yüzünden okunmayan yön, ayrı bölüm olarak kalan eşdeğer açık istekle zaten okunuyorsa "gösterilmedi" denmez:
     // yer ayrılmamış açılımda o yönün bütün okumaları kalan açık isteklerce karşılanıyorsa not düşer.
     const satisfied = (item) => {
-      const reads = initial.filter((part, position) => initial.sections?.[position]?.layer === item.layer && initial.sections[position].focus === item.focus);
+      const reads = initial.filter((part, position) => initial.sections
+        ? initial.sections[position]?.layer === item.layer && initial.sections[position].focus === item.focus
+        : item.layer === 0 && item.focus === 'projects' && part.population.tool === 'rota_portfolio_summary' && part.population.collection === 'projects');
       return reads.length > 0 && reads.every((part) => kept.some((other) => coveredRequest(other, part) && (part.rank?.limit == null || other.rank?.limit >= part.rank.limit)));
     };
     const notRead = (expanded.omitted || []).filter((item) => !satisfied(item));
@@ -557,7 +573,6 @@ function layeredAnalysis(plan, today = null) {
     return { ...plan, ...(plan.language == null ? { language } : {}), analysis: only };
   }
   const [primary, ...rest] = items;
-  const PAST = new Set(['yesterday', 'last_week', 'last_month', 'last_7_days', 'last_14_days', 'last_30_days']);
   const VALID_WINDOWS = new Set([...TEMPORAL_WINDOWS, 'all_time']);
   // Ek katmanların dönem alanları katlanmadan ÖNCE doğrulanır: geçersiz tür, bilinmeyen ad, tarihle çakışan `all_time` ya da
   // odakla uyumsuz adlı dönem (ör. tamamlanan işler için `next_7_days`) tarih eşitliğiyle sessizce düşürülemez.
@@ -570,7 +585,7 @@ function layeredAnalysis(plan, today = null) {
     if (item.relativeWindow === 'all_time' && dated) throw invalidArguments([index === 0 ? '$.analysis.relativeWindow:conflict' : `$.analysis.also[${index - 1}].relativeWindow:conflict`]);
     const focus = effectiveFocusOf(item);
     if (/^next_/.test(item.relativeWindow) && focus.some((entry) => TEMPORAL_FOCUS.includes(entry))) throw invalidArguments([index === 0 ? '$.analysis.focus:futureWindow' : '$.analysis.also[' + (index - 1) + '].relativeWindow:futureWindow']);
-    if (PAST.has(item.relativeWindow) && focus.includes('upcoming')) throw invalidArguments(['$.analysis.dateTo:past']);
+    if (PAST_WINDOWS.includes(item.relativeWindow) && focus.includes('upcoming')) throw invalidArguments(['$.analysis.dateTo:past']);
   });
   // Dönemler eşdeğer yazımları normalleştirildikten sonra karşılaştırılır: adlı dönemle aynı günleri gösteren tarih çifti ad sayılır
   // (ör. bugün 30 Eylül iken `this_month` + 1–30 Eylül ile yalnızca `this_month`). Farklı günleri kapsayan katmanlar reddedilir.
@@ -678,11 +693,10 @@ function equivalentAnalysisSpelling(plan, today, previousAnalysis) {
     delete out.compareTo;
   }
   const follow = ['previous', 'row'].includes(out.scope);
-  const isDate = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
   const canonical = normalizedBrief(out);
   // Gecikme yönünün "dönem yok" yinelemesi (yalnızca gelecek dönemde; bkz. yukarıdaki açıklama).
   // Birincil dönemin başı: tarih çifti ya da (çift aynı günleri gösterip düşürüldüyse veya hiç yazılmadıysa) adlı dönemin çözümü.
-  const start = isDate(out.dateFrom) ? out.dateFrom : resolved?.dateFrom ?? null;
+  const start = isIsoDay(out.dateFrom) ? out.dateFrom : resolved?.dateFrom ?? null;
   if (!follow && today && start && start >= today && Array.isArray(out.also) && Array.isArray(out.focus)) {
     const sameScope = (layer) => layer && typeof layer === 'object' && !Array.isArray(layer) && layer.scope === out.scope
       && (layer.level ?? null) === (out.level ?? null) && JSON.stringify(layer.names ?? null) === JSON.stringify(out.names ?? null)
@@ -706,7 +720,7 @@ export function planShapeHints(problems) {
     '$.plan:single': 'Yanıtta TEK bir rota_plan çağrısı olmalı: soruyu tek bir karar olarak bildir (birden çok okuma gerekiyorsa analysis.focus ya da additionalRequests)',
     '$.intent': `intent (zorunlu): ${Object.values(PLANNER_INTENTS).join('|')}`,
     '$.language': 'language (zorunlu): tr|en',
-    '$.charts': `charts: 1-2 farklı tür içeren dizi; ilk öğe birincildir (${PLAN_CHART_TYPES.join('|')})`,
+    '$.charts': `charts: 1-3 farklı tür içeren dizi. İlk öğe birincildir. chart da yazılıyorsa chart = charts[0] (${PLAN_CHART_TYPES.join('|')})`,
     '$.chart': `chart: ${PLAN_CHART_TYPES.join('|')}`,
     '$.table': 'table: true|false',
     '$.request:required': 'intent rota için request ya da (geniş/değerlendirme sorusunda) analysis zorunludur',
@@ -783,8 +797,6 @@ export function prepareExecutionSet(rawCalls, { catalog, permitted = null, valid
 
 /** Reddedilen kümenin her çağrısının güvenli hatası: kendi sorunu ya da geçersiz kardeşi nedeniyle yürütülmedi. */
 export function rejectionFor(problems, index) {
-  const own = problems.find((problem) => problem.index === index);
-  if (own) return own.error;
-  const shared = problems.find((problem) => problem.index < 0);
-  return shared ? shared.error : new ToolError(TOOL_ERROR_CODES.INVALID_ARGUMENTS, { details: ['$.round:rejected'] });
+  const problem = problems.find(item => item.index === index) ?? problems.find(item => item.index < 0);
+  return problem ? problem.error : new ToolError(TOOL_ERROR_CODES.INVALID_ARGUMENTS, { details: ['$.round:rejected'] });
 }

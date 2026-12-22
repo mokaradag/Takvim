@@ -121,7 +121,11 @@ for (const shape of ['plan', 'düzen']) test(`nitelendirme ilk altyapı hatasın
 });
 
 test('iki grafik türü şemada, takipte ve kapalı bağlamda korunur', () => {
-  assert.equal(typedPlanningTool([]).parameters.properties.charts.maxItems, 2);
+  assert.equal(typedPlanningTool([]).parameters.properties.charts.maxItems, 3);
+  const base = { intent: 'rota', language: 'tr', analysis: { scope: 'self', focus: ['status'] } };
+  assert.equal(unpack({ ...base, charts: 'pie' }).chart, 'pie');
+  assert.deepEqual(unpack({ ...base, charts: ['column', 'pie', 'kpi'] }).charts, ['column', 'pie', 'kpi']);
+  assert.throws(() => unpack({ ...base, charts: 'radar' }));
   const plan = unpack({ intent: 'rota', language: 'tr', charts: ['bar', 'donut'], analysis: { scope: 'self', focus: ['status'] } });
   assert.deepEqual(plan.charts, ['bar', 'donut']);
   const context = normalizeAnalysisContext({ v: 2, scope: 'self', focus: ['status'], visual: true, chart: 'bar', charts: ['bar', 'donut'] });
@@ -135,7 +139,7 @@ test('iki grafik türü şemada, takipte ve kapalı bağlamda korunur', () => {
 
 test('çoğul grafik alanının onarım ipucu dizi sözleşmesini tekil türden ayırır', async () => {
   const { analysisDetails } = await import('../src/server/ai/tools/analysisPlan.js');
-  assert.match(planShapeHints(['$.charts:enum'])[0], /^charts:.*1.*2.*farklı/);
+  assert.match(planShapeHints(['$.charts:enum'])[0], /^charts:.*1.*3.*farklı/);
   assert.match(planShapeHints(['$.chart:enum'])[0], /^chart:/);
   assert.deepEqual(analysisDetails(['$.charts:enum']), ['$.charts:enum']);
 });

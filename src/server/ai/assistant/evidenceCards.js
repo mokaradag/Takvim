@@ -1,4 +1,6 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
+import { isEvidenceId } from '../../../domain/ai/evidenceContract.js';
 import { entityKind } from '../../../domain/ai/evidenceBindings.js';
 import { canonicalActualId } from '../../../domain/identity/actualId.js';
 import {
@@ -633,4 +635,50 @@ export function buildEvidenceCards({ evidenceBindings, finalText, entries = [], 
     return [card.id, { evidenceIds: ids, previews: ids.flatMap(id => previewRequirements(card, entryById.get(id))) }];
   }));
   return { descriptor: normalized, evidenceIds, requirements };
+}
+
+// Geçmişe kart ya da önizleme satırı yazılmaz. Yalnız doğrulanmış bağların konumu ve
+// tüm kaynakları saklanır. Metin değiştiğinde aynı sıradaki farklı iddiaya bağ kurulmaz.
+const textFingerprint = (text, positions) => createHash('sha256').update(JSON.stringify([text, positions])).digest('hex');
+
+export function sourcePositions(built, text) {
+  if (!built) return null;
+  const positions = built.descriptor.anchors.map(({ strong, card }) =>
+    [strong, ...new Set(built.requirements.get(card).evidenceIds)]);
+  return { digest: textFingerprint(text, positions), positions };
+}
+
+function validSourcePosition(item, known) {
+  if (!Array.isArray(item) || ![2, 3].includes(item.length)) return false;
+  const [index, ...ids] = item;
+  return Number.isSafeInteger(index) && index >= 0 && index <= 4000
+    && new Set(ids).size === ids.length && ids.every(id => known.has(id));
+}
+
+function sourceIds(summaries) {
+  if (!Array.isArray(summaries) || !summaries.length) return null;
+  const ids = new Set();
+  for (const item of summaries) {
+    const id = item?.id;
+    if (typeof id !== 'string' || !isEvidenceId(id) || ids.has(id)) return null;
+    ids.add(id);
+  }
+  return ids;
+}
+
+/** Yalnız yeniden yetkilendirilen yanıtta, o yanıtın kendi kaynak özetlerini göster. */
+export function restoredSources(text, summaries, saved) {
+  if (!Array.isArray(saved?.positions) || !saved.positions.length || saved.positions.length > EVIDENCE_CARD_LIMITS.maxAnchors) return null;
+  if (typeof text !== 'string' || saved.digest !== textFingerprint(text, saved.positions)) return null;
+  const known = sourceIds(summaries);
+  // null: metin veya kaynak doğrulanamadı. Boş dizi: yalnız konumlar kullanılamıyor.
+  if (!known || !saved.positions.every(item => validSourcePosition(item, known))) return null;
+  const labels = strongTexts(text);
+  const links = new Map();
+  for (const [index, ...ids] of saved.positions) {
+    const label = labels.at(index);
+    if (!label || label.length > EVIDENCE_CARD_LIMITS.maxAnchorTextChars || links.has(index)) return [];
+    links.set(index, { index, text: label, ids });
+  }
+  return [...links.values()];
 }

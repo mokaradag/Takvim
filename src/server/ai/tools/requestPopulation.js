@@ -946,7 +946,7 @@ export function derivedReads(request, bound, { today, attempted = new Set() } = 
   // İş yükü sayfası açık görev sayısına göre azalan sıralıdır; başka sıralamalar için tam kadro gerekir.
   const needsFullRoster = tool.name === 'rota_workload_summary' && request.operation === 'rank'
     && (request.rank.order !== 'desc' || request.rank.metric !== 'tasks.open');
-  if ((request.operation === 'list' || needsFullRoster || (request.operation === 'value' && tool.name === 'rota_portfolio_summary'))
+  if ((request.operation === 'list' || needsFullRoster || (['value', 'rank'].includes(request.operation) && tool.name === 'rota_portfolio_summary'))
     && properties.limit?.maximum) base.limit = properties.limit.maximum;
   const selectors = new Map();
   for (const entity of bound) {

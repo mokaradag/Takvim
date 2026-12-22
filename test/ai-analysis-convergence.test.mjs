@@ -622,17 +622,17 @@ for (const composition of [true, false]) test(`İngilizce durum yanıtının dil
   assert.deepEqual(turnViolations(result, { focus: ['status'], finish: 'stop' }), [], result.answer.content);
 });
 
-for (const charts of [['bar', 'pie'], JSON.stringify(['bar', 'pie'])]) test(`aynı görsel ailedeki tür yazımı ilk turda kabul edilir; geçerli ilk tür korunur: ${Array.isArray(charts) ? 'dizi' : 'JSON metni'}`, async (t) => {
+for (const charts of [['bar', 'pie'], JSON.stringify(['bar', 'pie'])]) test(`çubuk ve pasta türleri ilk turda kabul edilir; geçerli ilk tür korunur: ${Array.isArray(charts) ? 'dizi' : 'JSON metni'}`, async (t) => {
   const { phase4eConversation, renderedCharts } = await import('./helpers/phase4eScenario.mjs');
   const analysis = { scope: 'self', focus: ['status'] };
-  // Pasta halkanın yazımıdır: düzeltme turu harcanmaz, çubuk birincil kalır.
+  // Pasta ayrı türdür: düzeltme turu harcanmaz, çubuk birincil kalır.
   const queue = [{ intent: 'rota', language: 'tr', charts, analysis }];
   const { ask } = phase4eConversation(t, { planner: () => ({ type: 'tool-calls', calls: [{ name: 'rota_plan', arguments: queue.shift() }] }) });
-  const result = await ask({ text: 'görev durumumu çubuk ve halka grafikle göster' });
+  const result = await ask({ text: 'görev durumumu çubuk ve pasta grafikle göster' });
   assert.equal(result.inputs.length, 1);
   assert.equal(result.answer.finishReason, 'stop', result.answer.content);
-  assert.deepEqual(new Set(renderedCharts(result.answer.content).map((chart) => chart.type)), new Set(['bar', 'donut']));
-  assert.deepEqual(result.analysisContext.charts, ['bar', 'donut']);
+  assert.deepEqual(new Set(renderedCharts(result.answer.content).map((chart) => chart.type)), new Set(['bar', 'pie']));
+  assert.deepEqual(result.analysisContext.charts, ['bar', 'pie']);
 });
 
 for (const change of [{ chart: 'line', charts: ['line', 'donut'] }, { analysis: { scope: 'all', focus: ['status'] } }]) test(`grafik listesi onarımı geçerli türü veya kapsamı değiştiremez: ${change.chart ? 'tür' : 'kapsam'}`, async (t) => {

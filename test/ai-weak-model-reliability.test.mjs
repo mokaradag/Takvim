@@ -104,7 +104,7 @@ test('düz metin ilk yanıtın ipucu isteğin son kullanıcı iletisi olduğunu 
 
 test('sözlük dışı veya fazla grafik tercihi onarım için reddedilir', () => {
   const analysis = { scope: 'projects', focus: ['overview', 'status', 'overdue'] };
-  for (const fields of [{ chart: 'scatter' }, { charts: ['kpi', 'bar', 'stacked'] }, { visual: false, chart: 'scatter' }]) {
+  for (const fields of [{ chart: 'radar' }, { charts: ['kpi', 'bar', 'stacked', 'area'] }, { visual: false, chart: 'radar' }]) {
     assert.throws(() => unpack({ intent: 'rota', language: 'tr', ...fields, analysis }));
   }
 });

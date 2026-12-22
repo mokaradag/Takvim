@@ -684,10 +684,13 @@ test('arayüz kabulü iki dönemin ölçüsünü, yanıt dilini ve geçmiş duru
   assert.deepEqual(score('H2-donem-kiyasi', turkish + ' Ayrıca 5 Eylül 2026 tarihli iş açık.'), []);
   assert.ok(score('H2-gecmis-durum-siniri', 'Geçen haftanın durumu yeniden kurulamıyor.').length);
   // H3-egilim-cizgisi hareket çizgi grafiğini tamamlanma eğilimi olarak kabul etmez.
-  const trendText = 'Tamamlanmış görevler 3 Temmuz – 30 Eylül 2026 döneminde haftalık tamamlanma hızı en yüksek 14–20 Eylül 2026 haftasındaydı.';
+  const trendSummary = 'Tamamlanmış görevler 3 Temmuz – 30 Eylül 2026 döneminde haftalık tamamlanma hızı en yüksek 14–20 Eylül 2026 haftasındaydı.';
+  const trendText = trendSummary + ' Her iki okumada da tamamlanmış 2 görevin gerçekleşen bitiş tarihi kayıtlı olmadığından bu görevler hiçbir döneme yerleştirilemedi ve sayılara girmedi.';
   const items12 = Array.from({ length: 12 }, (_, i) => `H${i + 1}`);
-  assert.ok(score('H3-egilim-cizgisi', trendText, [{ type: 'line', visible: true, title: 'Haftalara göre hareket', items: items12 }]).length);
-  assert.deepEqual(score('H3-egilim-cizgisi', trendText, [{ type: 'line', visible: true, title: 'Haftalara göre tamamlanan görev', items: items12 }]), []);
+  const line = [{ type: 'line', visible: true, title: 'Haftalara göre tamamlanan görev', items: items12 }];
+  for (const invalid of [trendSummary, trendText.replace('2 görevin', '3 görevin')]) assert.ok(score('H3-egilim-cizgisi', invalid, line).length);
+  assert.ok(score('H3-egilim-cizgisi', trendText, [{ ...line[0], title: 'Haftalara göre hareket' }]).length);
+  for (const text of [trendText, trendText.replace('tamamlanmış', 'Tamamlanmış')]) assert.deepEqual(score('H3-egilim-cizgisi', text, line), []);
 });
 
 test('kabul tohumları tek Türkiye gününü paylaşır ve geçersiz takvim gününü reddeder', async (t) => {

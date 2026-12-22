@@ -136,8 +136,8 @@ test('açık liste ve sıralama işlemleri özetin yanında silinmez', () => {
   assert.equal(unpack({ analysis: { scope: 'self', focus: ['status'] }, operation: 'value' }).analysis.scope, 'self');
 });
 
-test('desteklenmeyen grafik türü ve üçüncü tür sessizce değiştirilmez', () => {
-  for (const preference of [{ chart: 'scatter' }, { charts: ['bar', 'scatter'] }, { charts: ['bar', 'donut', 'line'] }]) {
+test('desteklenmeyen grafik türü ve dördüncü tür sessizce değiştirilmez', () => {
+  for (const preference of [{ chart: 'radar' }, { charts: ['bar', 'radar'] }, { charts: ['bar', 'donut', 'line', 'area'] }]) {
     assert.throws(() => unpack({ analysis: { scope: 'self', focus: ['status'] }, ...preference }));
   }
 });

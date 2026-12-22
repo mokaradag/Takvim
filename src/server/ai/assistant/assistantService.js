@@ -1,4 +1,5 @@
 import 'server-only';
+import { restoredSources } from './evidenceCards.js';
 import { randomUUID } from 'node:crypto';
 import { AI_CREDENTIAL_SOURCES } from '../../../domain/ai/aiCredentialPolicy.js';
 import { AI_ERROR_CODES } from '../../../domain/ai/aiErrorCatalog.js';
@@ -304,7 +305,7 @@ async function loadEvidenceFor(sicil, signal, { conversationId, messageId = null
   if (!result.knownSicil) throw unknownSicil();
   noteEvidenceSchema(result.ready);
   return { ready: result.ready, presentMessages: result.presentMessages, byMessage: result.byMessage, epochsByMessage: result.epochsByMessage,
-    authorizationByMessage: result.authorizationByMessage, deferredMessages: result.deferredMessages,
+    authorizationByMessage: result.authorizationByMessage, deferredMessages: result.deferredMessages, positions: result.positions,
     clarificationByMessage: result.clarificationByMessage, resultScopeByMessage: result.resultScopeByMessage,
     analysisByMessage: result.analysisByMessage };
 }
@@ -552,7 +553,7 @@ async function optionalEvidence(sicil, signal, target, { revalidate = true, card
             if (page) {
               visible.set(id, page.byMessage.get(id));
               evidence.epochsByMessage.set(id, page.epochsByMessage.get(id));
-              for (const key of ['clarificationByMessage', 'resultScopeByMessage', 'analysisByMessage']) {
+              for (const key of ['positions', 'clarificationByMessage', 'resultScopeByMessage', 'analysisByMessage']) {
                 if (page[key]?.has(id)) evidence[key].set(id, page[key].get(id));
                 else evidence[key]?.delete(id);
               }
@@ -624,14 +625,21 @@ const LEGACY_FORMAT_SAVED_ANSWER_TEXT = 'Bu kayıtlı yanıt önceki bir kayıt 
 function discloseSavedMessages(messages, evidence) {
   return messages.filter((message) => message.role === 'assistant' || !savedMessageMissing(message, evidence)).map((message) => {
     if (message.role !== 'assistant') return message;
-    message = { ...message, rotaData: false };
+    // Uzlaştırılan yanıt daha önce açıklanmış olabilir. Eski bağlar yeni denetimin sonucunu geçemez.
+    const { sourceLinks: _previousLinks, ...savedMessage } = message;
+    message = { ...savedMessage, rotaData: false };
     if (savedMessageMissing(message, evidence)) return { ...message, content: 'Kayıt bulunamadı ya da bu kaydı görüntüleme yetkiniz yok.', evidence: [], finishReason: 'not_found' };
     if (evidence?.unverifiable?.has(message.id)) {
       const content = evidence.legacyFormat?.has(message.id) ? LEGACY_FORMAT_SAVED_ANSWER_TEXT : UNVERIFIABLE_SAVED_ANSWER_TEXT;
       return { ...message, content, evidence: [], finishReason: 'unavailable' };
     }
     const saved = evidence?.byMessage?.get(message.id);
-    if (saved?.length) return { ...message, evidence: saved, rotaData: message.source !== 'general' && message.finishReason !== 'general' };
+    if (saved?.length) {
+      const grounded = message.source !== 'general' && message.finishReason !== 'general';
+      const sourceLinks = grounded && evidence.positions?.has(message.id)
+        ? restoredSources(message.content, saved, evidence.positions.get(message.id)) : [];
+      return { ...message, evidence: saved, rotaData: grounded && sourceLinks !== null, ...(sourceLinks?.length ? { sourceLinks } : {}) };
+    }
     if (evidence?.epochsByMessage?.has(message.id) || citedWithoutKnownEvidence(message, evidence)) {
       if (evidence?.unavailable || evidence?.ready === false || evidence?.unavailableMessages?.has(message.id)) {
         return { ...message, content: 'Rota verisine şu anda ulaşılamıyor. Daha sonra yeniden deneyin.', evidence: [], finishReason: 'unavailable' };
@@ -1154,7 +1162,7 @@ async function generateGroundedAssistantAnswer(turn, { signal, onStatus, onProgr
       if (!presence.conversationPresent) throw conversationNotFound();
       answer = liveAuthorized && !savedMessageMissing(stored.message, presence)
         ? { ...stored.message, evidence: grounded.evidence, rotaData: true }
-        : discloseSavedMessages([stored.message], { ...evidence, ...presence })[0];
+        : discloseSavedMessages([stored.message], { ...evidence, ...presence, positions: own ? null : evidence.positions })[0];
       // Kartın önizleme alanları, sayısal kanıttan daha dar yetki gerektirebilir.
       const delivered = new Set((answer.evidence || []).map((item) => item?.id));
       let evidenceCards = null;

@@ -1,4 +1,5 @@
 import 'server-only';
+import { analysisStorage } from '../../../domain/ai/analysisContext.js';
 import { randomBytes } from 'node:crypto';
 import { claimableContract } from '../../../domain/ai/claimableEvidence.js';
 import { canonicalActualId } from '../../../domain/identity/actualId.js';
@@ -80,6 +81,81 @@ function persistedEvidenceJson(entry, payload, clarificationContext, resultScope
   if (compact.length <= MAX_EVIDENCE_JSON_CHARS) return compact;
   return JSON.stringify({ ...envelope, data: null, dataOmitted: 'size', authorizationEpoch: entry.authorizationEpoch,
     authorizationPopulation: unverifiableAuthorizationPopulation(), ...clarification });
+}
+
+function prepareRow(entry, clarification) {
+  const summaryJson = JSON.stringify(entry.summary);
+  const payload = JSON.parse(entry.payload);
+  const clarificationContext = clarification?.evidenceId === entry.id ? clarification.references : null;
+  const row = {
+    ordinal: evidenceOrdinal(entry.id),
+    toolName: entry.tool,
+    evidenceType: entry.kind,
+    label: entry.summary.label,
+    entityType: entry.summary.entity?.type ?? null,
+    entityId: entry.summary.entity?.id ?? null,
+    generatedAt: entry.summary.generatedAt,
+    isComplete: entry.summary.complete,
+    isTruncated: entry.summary.truncated,
+    summaryJson: summaryJson.length <= MAX_SUMMARY_JSON_CHARS
+      ? summaryJson
+      : JSON.stringify({ ...entry.summary, highlights: [] }),
+    evidenceJson: persistedEvidenceJson(entry, payload, clarificationContext, null)
+  };
+  return { entry, payload, clarificationContext, row };
+}
+
+// Kapsam için önce veriyi koruyan bir satır aranır. Sıkıştırılmış yedek yalnız analiz bağlamı yoksa kullanılır.
+function storeResultScope(prepared, resultScope, allowCompressed) {
+  let fallback = null;
+  for (const { entry, payload, clarificationContext, row } of prepared) {
+    const candidate = persistedEvidenceJson(entry, payload, clarificationContext, resultScope);
+    const stored = JSON.parse(candidate);
+    if (stored.resultScope == null || decodeAuthorizationPopulation(stored.authorizationPopulation) === null) continue;
+    if (stored.dataOmitted === JSON.parse(row.evidenceJson).dataOmitted) {
+      row.evidenceJson = candidate;
+      return;
+    }
+    if (allowCompressed && stored.dataOmitted === 'size' && stored.authorizationPopulation.v === 2) {
+      fallback ??= { row, candidate };
+    }
+  }
+  if (fallback) fallback.row.evidenceJson = fallback.candidate;
+}
+
+// Takip bağlamı hiçbir satıra veri kaybı olmadan sığmıyorsa ilk tam yetki nüfuslu aday kullanılır.
+function storeAnalysisContext(prepared, context) {
+  const { core: analysisContext, preferences } = analysisStorage(context);
+  const save = ({ row, candidate }) => {
+    row.evidenceJson = candidate;
+    if (!Object.keys(preferences).length) return;
+    const summary = JSON.stringify({ ...JSON.parse(row.summaryJson), chartPreferences: preferences });
+    if (summary.length <= MAX_SUMMARY_JSON_CHARS) row.summaryJson = summary;
+  };
+  let fallback = null;
+  for (const { entry, payload, clarificationContext, row } of prepared) {
+    const current = JSON.parse(row.evidenceJson);
+    const candidate = persistedEvidenceJson(entry, payload, clarificationContext, current.resultScope || null, analysisContext);
+    const stored = JSON.parse(candidate);
+    if (!stored.analysisContext || decodeAuthorizationPopulation(stored.authorizationPopulation) === null) continue;
+    if (stored.dataOmitted === current.dataOmitted) {
+      save({ row, candidate });
+      return;
+    }
+    fallback ??= { row, candidate };
+  }
+  if (fallback) save(fallback);
+}
+
+// Konumlar yalnızca mevcut özette boş yer varsa yazılır. Böylece konuşma genelindeki
+// EvidenceJson bayt bütçesinden eski yanıtların yetki nüfusunu çıkaramazlar.
+function storePositions(prepared, sourcePositions) {
+  for (const { row } of prepared) {
+    const candidate = JSON.stringify({ ...JSON.parse(row.summaryJson), sourcePositions });
+    if (candidate.length > MAX_SUMMARY_JSON_CHARS) continue;
+    row.summaryJson = candidate;
+    return;
+  }
 }
 
 export function createEvidenceLedger({ maxEntries = EVIDENCE_LIMITS.maxEvidenceOrdinal } = {}) {
@@ -207,84 +283,17 @@ export function createEvidenceLedger({ maxEntries = EVIDENCE_LIMITS.maxEvidenceO
      * yanıtında sunucunun aday kimlikleri (sıra → proje/görev/Sicil) ilgili
      * kanıtla birlikte saklanır; sonraki turdaki numaralı seçim bunlara bağlanır.
      */
-    persistable(ids, { clarification = null, resultScope = null, analysisContext = null } = {}) {
+    persistable(ids, { clarification = null, resultScope = null, analysisContext = null, sourcePositions = null } = {}) {
       const wanted = new Set(ids);
-      let scopeStored = false;
-      let deferredScope = null;
-      let analysisStored = false;
-      const prepared = [];
-      const rows = entries
+      const prepared = entries
         .filter((entry) => entry.valid && wanted.has(entry.id) && entry.payload)
         .slice(0, EVIDENCE_LIMITS.maxEvidencePerAnswer)
-        .map((entry) => {
-          const summaryJson = JSON.stringify(entry.summary);
-          const payload = JSON.parse(entry.payload);
-          const clarificationContext = clarification?.evidenceId === entry.id ? clarification.references : null;
-          let evidenceJson = persistedEvidenceJson(entry, payload, clarificationContext, null);
-          if (resultScope && !scopeStored && entry.authorizationEpoch) {
-            const candidate = persistedEvidenceJson(entry, payload, clarificationContext, resultScope);
-            const stored = JSON.parse(candidate);
-            if (stored.resultScope != null && decodeAuthorizationPopulation(stored.authorizationPopulation) !== null) {
-              if (stored.dataOmitted === JSON.parse(evidenceJson).dataOmitted) {
-                evidenceJson = candidate;
-                scopeStored = true;
-              } else if (!analysisContext && !deferredScope && stored.dataOmitted === 'size'
-                && stored.authorizationPopulation.v === 2) {
-                // Başka kanıtta veri kaybetmeden saklanabilecek kapsam için bu aday bekletilir.
-                deferredScope = { index: prepared.length, evidenceJson: candidate };
-              }
-            }
-          }
-          // Takip analiz bağlamı (Aşama 4E) tek kanıtta, kanıtın kendi kalıcı biçimini değiştirmeden saklanır.
-          if (analysisContext && !analysisStored && entry.authorizationEpoch) {
-            const current = JSON.parse(evidenceJson);
-            const candidate = persistedEvidenceJson(entry, payload, clarificationContext, current.resultScope || null, analysisContext);
-            const stored = JSON.parse(candidate);
-            if (stored.dataOmitted === current.dataOmitted && decodeAuthorizationPopulation(stored.authorizationPopulation) !== null) {
-              evidenceJson = candidate;
-              analysisStored = true;
-            }
-          }
-          const row = {
-            ordinal: evidenceOrdinal(entry.id),
-            toolName: entry.tool,
-            evidenceType: entry.kind,
-            label: entry.summary.label,
-            entityType: entry.summary.entity?.type ?? null,
-            entityId: entry.summary.entity?.id ?? null,
-            generatedAt: entry.summary.generatedAt,
-            isComplete: entry.summary.complete,
-            isTruncated: entry.summary.truncated,
-            summaryJson: summaryJson.length <= MAX_SUMMARY_JSON_CHARS
-              ? summaryJson
-              : JSON.stringify({ ...entry.summary, highlights: [] }),
-            evidenceJson
-          };
-          prepared.push({ entry, payload, clarificationContext, row });
-          return row;
-        });
-      // Veri kaybı gerektirmeyen bütün kanıtlar denendikten sonra sıkıştırılmış aday kullanılır.
-      if (!scopeStored && deferredScope) {
-        prepared[deferredScope.index].row.evidenceJson = deferredScope.evidenceJson;
-        scopeStored = true;
-      }
-      // Küçük takip bağlamı, büyük kanıtın kendi kalıcı biçimi uğruna sessizce düşmez: hiçbir kanıta biçimi değişmeden
-      // sığmadıysa yetki nüfusu korunarak ilk yetkili kanıtın sıkıştırılmış biçimine yazılır (yeniden açılışta veri
-      // gösterilmeyen kanıt; yetki ve takip yine güncel yetkiyle doğrulanır).
-      // Satır göndergesi de aynı sınırlı kalıcı bağlamdır; yetki nüfusu sığmazsa yine saklanmaz.
-      if (analysisContext && !analysisStored) {
-        for (const { entry, payload, clarificationContext, row } of prepared) {
-          if (!entry.authorizationEpoch) continue;
-          const current = JSON.parse(row.evidenceJson);
-          const candidate = persistedEvidenceJson(entry, payload, clarificationContext, current.resultScope || null, analysisContext);
-          const stored = JSON.parse(candidate);
-          if (stored.analysisContext && decodeAuthorizationPopulation(stored.authorizationPopulation) !== null) {
-            row.evidenceJson = candidate;
-            break;
-          }
-        }
-      }
-      return rows;
+        .map((entry) => prepareRow(entry, clarification));
+      const authorized = prepared.filter(({ entry }) => entry.authorizationEpoch);
+      if (resultScope) storeResultScope(authorized, resultScope, !analysisContext);
+      if (analysisContext) storeAnalysisContext(authorized, analysisContext);
+      if (sourcePositions) storePositions(prepared, sourcePositions);
+      return prepared.map(({ row }) => row);
     }
   });
 }

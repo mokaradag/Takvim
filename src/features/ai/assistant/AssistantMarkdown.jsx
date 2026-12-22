@@ -1,5 +1,6 @@
 'use client';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { cloneElement, memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Tooltip } from '../../../components/ui-extras';
 import { Icons } from '../../../components/icons';
 import { EVIDENCE_CARD_LIMITS, evidenceCardsExpired } from '../../../domain/ai/evidenceCards.js';
 import { ANSWER_CHART_FENCE, parseAnswerChart } from '../../../domain/ai/answerChart.js';
@@ -7,6 +8,7 @@ import { AnswerChart } from './AnswerChart.jsx';
 import { copyTextToClipboard } from './assistantInteraction.js';
 import { createAssistantMarkdownParser, inlineText } from './assistantMarkdown.js';
 import { blockStrongStarts } from './evidenceCardAnchors.js';
+import { evidenceTimeLabel } from './assistantPresentation.js';
 import { EvidenceReference } from './EvidenceCard.jsx';
 
 /**
@@ -44,6 +46,37 @@ function CodeBlock({ language, text }) {
   );
 }
 
+// Aynı anda yalnız son etkileşimin kaynağı görünür. Çıpa kaydırma alanından çıkınca bağı bırak.
+function SourceTooltip({ children, content }) {
+  const [anchor, setAnchor] = useState(null);
+  useEffect(() => {
+    if (!anchor) return;
+    const release = event => { if (event.target !== anchor) setAnchor(null); };
+    const observer = typeof IntersectionObserver === 'function' && new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) setAnchor(null);
+    });
+    observer?.observe?.(anchor);
+    document.addEventListener('rota-source-focus', release);
+    return () => {
+      observer?.disconnect?.();
+      document.removeEventListener('rota-source-focus', release);
+    };
+  }, [anchor]);
+  const claim = event => {
+    event.currentTarget.dispatchEvent(new Event('rota-source-focus', { bubbles: true }));
+    setAnchor(event.currentTarget);
+  };
+  return <Tooltip asChild disabled={!anchor} title="Doğrulanmış Rota kaynağı" content={content}>
+    {cloneElement(children, { onFocus: claim, onMouseEnter: claim, onKeyDown: e => {
+      if (!anchor && e.key !== 'Escape' && e.key !== 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) claim(e);
+    }, onMouseLeave: e => {
+      if (e.currentTarget !== document.activeElement) setAnchor(null);
+    }, onBlur: () => setAnchor(null) })}
+  </Tooltip>;
+}
+
+const sourceDescription = source => [source.id, source.label, evidenceTimeLabel(source.generatedAt)].filter(Boolean).join(' · ');
+
 /**
  * Satır içi düğümler → React öğeleri. `bindings` (yalnızca geçici kanıt kartı olan canlı yanıtta) kalın düğümleri çizim
  * sırasıyla sayar; sunucunun bağladığı sıradaki düğüm, görünen metni bağın metniyle birebir aynıysa kart tetikleyicisine
@@ -63,6 +96,12 @@ export function renderInline(nodes = [], keyPrefix = 'i', evidenceIds = null, bi
         // Sıra, çocuklardan ÖNCE alınır (sunucunun gezintisiyle aynı: önce düğüm, sonra çocukları).
         const ordinal = bindings ? bindings.counter.next++ : -1;
         const element = <strong key={key}>{renderInline(node.children, key, evidenceIds, bindings)}</strong>;
+        const link = bindings?.sources?.get(ordinal);
+        if (link && inlineText(node.children) === link.text) {
+          return <SourceTooltip key={key} content={link.description}>
+            <span className="ice-ref" tabIndex={0}>{element}</span>
+          </SourceTooltip>;
+        }
         const anchor = bindings?.anchors.get(ordinal);
         const card = anchor ? bindings.cards.get(anchor.card) : null;
         if (!card || inlineText(node.children) !== anchor.text) return element;
@@ -84,6 +123,12 @@ export function renderInline(nodes = [], keyPrefix = 'i', evidenceIds = null, bi
       case 'cite':
         // Yalnızca sunucunun bu yanıta bağladığı kanıt kimliği kaynak rozeti olur.
         if (!evidenceIds?.has(node.id)) return `【${node.id}】`;
+        // Sayı içermeyen kapsam ve kayıt eksikliği cümlelerinde de gerçek atıf açılabilir.
+        if (evidenceIds.get?.(node.id)?.label) {
+          return <SourceTooltip key={key} content={sourceDescription(evidenceIds.get(node.id))}>
+            <sup tabIndex={0} className="assistant-md-cite" aria-label={`Kaynak ${node.id}`}>{node.id}</sup>
+          </SourceTooltip>;
+        }
         return <sup key={key} className="assistant-md-cite" title={`Kaynak ${node.id}`} aria-label={`Kaynak ${node.id}`}>{node.id}</sup>;
       default:
         return null;
@@ -182,12 +227,12 @@ const MarkdownBlock = memo(
  * `cards`: yalnızca bu oturumda yeni üretilmiş kanıta dayalı yanıtın geçici kanıt kartları (`{ value, receivedAt }`).
  * Kart yoksa çizim yolu eskisiyle aynıdır.
  */
-export function AssistantMarkdown({ text, evidence = null, rotaData = false, cards = null }) {
+export function AssistantMarkdown({ text, evidence = null, rotaData = false, cards = null, sourceLinks = null }) {
   const parse = useMemo(() => createAssistantMarkdownParser({ rotaData }), [rotaData]);
   const blocks = useMemo(() => parse(text), [parse, text]);
   const evidenceIds = useMemo(
-    () => new Set((Array.isArray(evidence) ? evidence : []).map((item) => item?.id).filter(Boolean)),
-    [evidence]
+    () => new Map((Array.isArray(evidence) ? evidence : []).filter(item => item?.id).map(item => [item.id, rotaData ? item : null])),
+    [evidence, rotaData]
   );
   const focusFallbackRef = useRef(null);
   const [expiredAt, setExpiredAt] = useState(null);
@@ -210,11 +255,24 @@ export function AssistantMarkdown({ text, evidence = null, rotaData = false, car
       document.removeEventListener('visibilitychange', check);
     };
   }, [expired, expiresAt, receivedAt]);
+  // Geçmişte yalnızca bu yanıta yeniden teslim edilen özetler kullanılabilir.
+  const history = useMemo(() => {
+    if (!rotaData || !Array.isArray(sourceLinks) || sourceLinks.length > EVIDENCE_CARD_LIMITS.maxAnchors || !Array.isArray(evidence)) return null;
+    const known = evidenceIds;
+    const sources = new Map();
+    for (const link of sourceLinks) {
+      if (!Number.isSafeInteger(link?.index) || sources.has(link.index) || !Array.isArray(link.ids)
+        || !link.ids.length || link.ids.length > 2 || !link.ids.every(id => known.get(id)?.label)) return null;
+      const description = link.ids.map(id => sourceDescription(known.get(id))).join(' / ');
+      sources.set(link.index, { text: link.text, description });
+    }
+    return { sources, anchors: new Map() };
+  }, [evidence, evidenceIds, sourceLinks, rotaData]);
   const bindings = useMemo(() => (!expired && cards?.value ? {
     anchors: new Map(cards.value.anchors.map((anchor) => [anchor.strong, anchor])),
     cards: new Map(cards.value.cards.map((card) => [card.id, card])),
     receivedAt, expiresAt, focusFallbackRef
-  } : null), [cards, expired, expiresAt, receivedAt]);
+  } : history), [cards, expired, expiresAt, receivedAt, history]);
   const starts = useMemo(() => (bindings ? blockStrongStarts(blocks) : null), [bindings, blocks]);
   return (
     <div className="assistant-md" ref={focusFallbackRef} tabIndex={-1}>

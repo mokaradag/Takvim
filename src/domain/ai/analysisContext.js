@@ -1,3 +1,4 @@
+import { ANSWER_CHART_TYPES } from './answerChart.js';
 import { canonicalActualId } from '../identity/actualId.js';
 import { isIsoDay } from './isoDay.js';
 import { COMPARE_WINDOWS, SERIES_BUCKETS, TEMPORAL_WINDOWS } from './temporalWindow.js';
@@ -28,7 +29,7 @@ const TEMPORAL_KEYS = Object.freeze(['compare', 'compareFrom', 'compareTo', 'buc
 const KEYS = new Set(['v', 'scope', 'level', 'subjects', 'within', 'focus', 'dateFrom', 'dateTo', 'historicalDateTo', 'visual', 'chart', 'charts', 'table', 'rows', 'rowPopulation', 'pending', 'rowsOnly', 'withSelf', 'relativeWindow',
   'windowDay', 'windowDefaulted', 'windowRolling', ...TEMPORAL_KEYS]);
 const VERSION_ONE_KEYS = new Set([...KEYS].filter((key) => !['withSelf', 'relativeWindow', 'windowDay', 'windowDefaulted', 'windowRolling', 'historicalDateTo', 'charts', ...TEMPORAL_KEYS].includes(key)));
-const CHARTS = Object.freeze(['bar', 'donut', 'line', 'stacked', 'kpi', 'timeline']);
+const CHARTS = ANSWER_CHART_TYPES;
 const PENDING_SCOPES = Object.freeze([...ANALYSIS_CONTEXT_SCOPES, 'previous', 'row']);
 const PENDING_KEYS = new Set(['language', 'scope', 'focus', 'names', 'level', 'within', 'dateFrom', 'dateTo', 'historicalDateTo', 'windowDefaulted', 'windowRolling', 'visual', 'chart', 'charts', 'table', 'withSelf', 'relativeWindow', 'rows', 'act', 'requests',
   ...TEMPORAL_KEYS]);
@@ -49,7 +50,7 @@ function validTemporal(value) {
 const temporalFields = (value) => ({ ...(value.compare ? { compare: value.compare } : {}), ...(value.compareFrom ? { compareFrom: value.compareFrom, compareTo: value.compareTo } : {}),
   ...(value.bucket ? { bucket: value.bucket } : {}) });
 const shortText = (value) => typeof value === 'string' && value.trim().length >= 2 && value.length <= 120;
-const validCharts = (value) => value.charts == null || value.visual === true && Array.isArray(value.charts) && value.charts.length >= 1 && value.charts.length <= 2
+const validCharts = (value) => value.charts == null || value.visual === true && Array.isArray(value.charts) && value.charts.length >= 1 && value.charts.length <= 3
   && new Set(value.charts).size === value.charts.length && value.charts.every((type) => CHARTS.includes(type)) && value.chart === value.charts[0];
 
 /**
@@ -194,4 +195,39 @@ export function analysisContextSummary(context) {
     ...(context.dateFrom ? { dateFrom: context.dateFrom } : {}), ...(context.dateTo ? { dateTo: context.dateTo } : {}), ...(context.visual ? { visual: true } : {}),
     ...(context.chart ? { chart: context.chart } : {}), ...(context.charts ? { charts: context.charts } : {}), ...(context.table ? { table: true } : {}), ...(rows ? { rows } : {}),
     ...temporalFields(context) };
+}
+
+// Eski v2 okuyucu yalnızca bu altı biçimi ve iki tercihi tanır. Yeni biçimler
+// aynı kanıt satırının isteğe bağlı özetinde kalır, özneyi geçersiz kılamaz.
+const PREVIOUS_CHARTS = new Set(['bar', 'donut', 'line', 'stacked', 'kpi', 'timeline']);
+
+export function analysisStorage(context) {
+  const preferences = {};
+  const separate = (value, key) => {
+    const { chart, charts, ...core } = value;
+    const types = charts || (chart ? [chart] : []);
+    if (types.length <= 2 && types.every(type => PREVIOUS_CHARTS.has(type))) return value;
+    preferences[key] = types;
+    return core;
+  };
+  const current = separate(context, 'current');
+  const core = current.pending ? { ...current, pending: separate(current.pending, 'pending') } : current;
+  return Object.freeze({ core, preferences });
+}
+
+export function restoredAnalysisContext(value, summaryJson) {
+  const core = normalizeAnalysisContext(value);
+  if (!core || !summaryJson) return core;
+  try {
+    const preferences = JSON.parse(summaryJson)?.chartPreferences;
+    if (!preferences) return core;
+    const restore = (context, types) => {
+      if (!context.visual || context.chart || !Array.isArray(types) || !types.length) return context;
+      return { ...context, chart: types[0], ...(types.length > 1 ? { charts: types } : {}) };
+    };
+    return normalizeAnalysisContext({ ...restore(core, preferences.current),
+      ...(core.pending ? { pending: restore(core.pending, preferences.pending) } : {}) }) || core;
+  } catch {
+    return core;
+  }
 }

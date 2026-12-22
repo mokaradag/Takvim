@@ -54,8 +54,10 @@ test('altı yön model şemasından fiziksel okuma tavanına (6) kadar korunur; 
   const portfolio = expand({ scope: 'projects', focus: ['status', 'overdue', 'workload', 'upcoming'] });
   assert.equal(portfolio.length, 5);
   assert.ok(portfolio.some((item) => item.population.tool === 'rota_portfolio_summary' && item.population.collection === 'projects'));
-  // Altı yön + zorunlu portföy okuması (7) tavanı aşar: hiçbir yön düşürülmez, kullanıcıdan öncelik istenir.
-  assert.deepEqual(reject({ scope: 'projects', focus: ['status', 'overdue', 'workload', 'upcoming', 'priority', 'schedule'] }), ['$.analysis.focus:requestBudget']);
+  // Altı açık yönün hepsi okunur, yalnız sunucunun örtük proje dökümü ertelenir.
+  const full = expand({ scope: 'projects', focus: ['status', 'overdue', 'workload', 'upcoming', 'priority', 'schedule'] });
+  assert.equal(full.length, 6);
+  assert.deepEqual(full.omitted, [{ layer: 0, focus: 'projects' }]);
   assert.ok(analysisHints(['$.analysis.focus:requestBudget']).some((hint) => hint.includes('açıklamasını iste')));
   // Karşılaştırmada da yön daraltılmaz (özne de): iki kişinin dört dağılım yönü (8 okuma) kullanıcıya sorulur.
   assert.deepEqual(reject({ scope: 'person', names: ['Ayşe Yılmaz', 'Zeynep Kaya'], focus: ['priority', 'deadlines', 'schedule', 'projects'] }), ['$.analysis.focus:requestBudget']);
@@ -68,7 +70,7 @@ test('altı yön model şemasından fiziksel okuma tavanına (6) kadar korunur; 
   assert.deepEqual(values.entities.map((item) => item.text), ['Ayşe Yılmaz', 'Zeynep Kaya']);
 });
 
-test('iki grafik türü dizisi kabul edilir; eşdeğer türler birleşir, desteklenmeyen tercihler reddedilir', () => {
+test('üç görsel tercihi korunur, yalnız yinelenen türler birleşir ve desteklenmeyenler reddedilir', () => {
   const { plan } = unpack({ intent: 'rota', language: 'tr', chart: ['donut', 'stacked'], analysis: { scope: 'self', focus: ['status'] } });
   assert.equal(plan.chart, 'donut');
   assert.deepEqual(plan.charts, ['donut', 'stacked']);
@@ -76,15 +78,15 @@ test('iki grafik türü dizisi kabul edilir; eşdeğer türler birleşir, destek
   const reads = [plan.request, ...(plan.additionalRequests || [])];
   assert.ok(reads.some((part) => part.population.groupBy === 'status'), 'halka için durum dağılımı');
   assert.ok(reads.some((part) => part.population.groupBy === 'project' && part.metrics.includes('tasks.done')), 'yığılmış için proje başına açık/tamamlanan');
-  // Yalnızca aynı tercihin eşdeğer yazımları birleşir; üçüncü veya desteklenmeyen tür atılarak başka tercihe çevrilmez.
+  // Yalnızca aynı tercihin eşdeğer yazımları birleşir; dördüncü veya desteklenmeyen tür atılarak başka tercihe çevrilmez.
   const shaped = (chart) => unpack({ intent: 'rota', language: 'tr', chart, analysis: { scope: 'self', focus: ['status'] } }).plan;
-  for (const [chart, primary, list] of [[['donut', 'donut'], 'donut', undefined], [['donut', 'pie'], 'donut', undefined], ['pie', 'donut', undefined]]) {
+  for (const [chart, primary, list] of [[['donut', 'donut'], 'donut', undefined], [['donut', 'pie'], 'donut', ['donut', 'pie']], ['pie', 'pie', undefined], [['column', 'bubble', 'scatter'], 'column', ['column', 'bubble', 'scatter']]]) {
     const result = shaped(chart);
     assert.equal(result.chart, primary, JSON.stringify(chart));
     assert.deepEqual(result.charts, list, JSON.stringify(chart));
     assert.equal(result.visual, true, `${JSON.stringify(chart)}: görsel niyet korunur`);
   }
-  for (const chart of [[], ['bar', 'donut', 'line'], ['scatter', 'stacked'], 'scatter']) assert.throws(() => shaped(chart));
+  for (const chart of [[], ['bar', 'donut', 'line', 'area'], ['radar', 'stacked'], 'radar']) assert.throws(() => shaped(chart));
   // Zayıf modelin JSON metni olarak yazdığı dizi (canlı Haiku gözlemi) aynı kurallarla çözülür.
   assert.deepEqual(unpack({ intent: 'rota', language: 'tr', chart: '["donut", "stacked"]', analysis: { scope: 'self', focus: ['status'] } }).plan.charts, ['donut', 'stacked']);
   assert.equal(shaped('["donut", "pie"]').chart, 'donut');

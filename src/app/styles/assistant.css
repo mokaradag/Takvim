@@ -488,6 +488,12 @@
   vertical-align: super;
   line-height: 1;
 }
+.assistant-md-cite[tabindex] {
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.assistant-md-cite:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rota-assistant-jump {
   position: absolute;
   bottom: 10px;
@@ -872,8 +878,7 @@
 .assistant-chart-row:focus-visible,
 .assistant-chart-legend-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .assistant-chart-label { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.assistant-chart-row:hover .assistant-chart-label,
-.assistant-chart-row:focus-visible .assistant-chart-label { color: var(--text); }
+.assistant-chart-row:is(:hover, :focus-visible) .assistant-chart-label { color: var(--text); }
 .assistant-chart-track { position: relative; height: 14px; overflow: hidden; border-radius: 4px; background: var(--bg-elev-2); }
 .assistant-chart-fill {
   position: absolute;
@@ -887,7 +892,7 @@
 }
 .assistant-chart-row:hover .assistant-chart-fill,
 .assistant-chart-row:focus-visible .assistant-chart-fill { filter: saturate(1.15) brightness(1.06); }
-.assistant-chart-value { min-width: 28px; color: var(--text); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.assistant-chart-value { min-width: var(--total-width, 28px); color: var(--text); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .assistant-chart-donut { display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: center; gap: 18px; }
 .assistant-chart-ring { display: block; width: 132px; height: 132px; overflow: visible; }
 .assistant-chart-ring-track { fill: var(--bg-elev-2); }
@@ -912,8 +917,8 @@
 .assistant-chart-swatch { flex: 0 0 auto; display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--series, var(--accent)); }
 /* Aşama 4E görselleştirme dilbilgisi: çizgi, yığılmış çubuk, gösterge kartları ve zaman çizelgesi. Hepsi tema
    belirteçleriyle; erişilebilir karşılık metin düğümleridir (SVG yalnızca görseldir). */
-.assistant-chart :is(.assistant-chart-line-values, .assistant-chart-series-legend, .assistant-chart-kpis, .assistant-chart-timeline) { margin: 0; padding: 0; list-style: none; }
-.assistant-chart :is(.assistant-chart-line-values, .assistant-chart-series-legend, .assistant-chart-kpis, .assistant-chart-timeline) > li { margin: 0; }
+.assistant-chart :is(.assistant-chart-line-values, .assistant-chart-series-legend, .assistant-chart-kpis, .assistant-chart-timeline, .assistant-chart-gantt) { margin: 0; padding: 0; list-style: none; }
+.assistant-chart :is(.assistant-chart-line-values, .assistant-chart-series-legend, .assistant-chart-kpis, .assistant-chart-timeline, .assistant-chart-gantt) > li { margin: 0; }
 .assistant-chart-line { display: grid; gap: 8px; }
 .assistant-chart-line-plot { display: block; width: 100%; height: 120px; overflow: visible; }
 .assistant-chart-line-axis { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
@@ -927,6 +932,7 @@
 .assistant-chart-line-value:hover,
 .assistant-chart-line-value:focus-visible { background: var(--bg-hover); }
 .assistant-chart-line-value:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.assistant-chart-gantt,
 .assistant-chart-stacked { display: grid; gap: 8px; }
 .assistant-chart-series-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-muted); font-size: 11.5px; }
 .assistant-chart-series-legend > li { display: inline-flex; align-items: center; gap: 6px; }
@@ -938,6 +944,7 @@
 .assistant-chart-kpi-value { color: var(--text); font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
 .assistant-chart-kpi-label { color: var(--text-muted); font-size: 11.5px; overflow-wrap: anywhere; }
 .assistant-chart-timeline { position: relative; display: grid; gap: 6px; }
+.assistant-chart-timeline .assistant-chart-label { white-space: normal; overflow-wrap: anywhere; }
 .assistant-chart-timeline::before { content: ''; position: absolute; top: 4px; bottom: 4px; left: 4px; width: 2px; border-radius: 1px; background: var(--border); }
 .assistant-chart-timeline-item { position: relative; display: grid; grid-template-columns: minmax(96px, auto) minmax(0, 1fr); align-items: baseline; gap: 10px; padding-left: 20px; }
 .assistant-chart-timeline-dot { position: absolute; top: 4px; left: 0; width: 10px; height: 10px; border: 2px solid var(--accent); border-radius: 50%; background: var(--bg-elev); }
@@ -1512,3 +1519,50 @@ body.reduce-motion .rota-assistant-launcher.is-generating .rota-assistant-launch
   .rota-assistant,
   .rota-assistant-launcher { display: none; }
 }
+
+/* Sütunların tabanı ve ölçeği ortaktır. Dar görünümde etiketler için yatay kaydırma korunur. */
+.assistant-chart:is(.is-column, .is-stackedColumn, .is-percentColumn) .assistant-chart-bars {
+  display: flex;
+  overflow-x: auto;
+  padding: 4px;
+  align-items: stretch;
+}
+.assistant-chart:is(.is-column, .is-stackedColumn, .is-percentColumn) .assistant-chart-bars > li {
+  flex: 1 0 74px;
+  min-width: 0;
+}
+.assistant-chart:is(.is-column, .is-stackedColumn, .is-percentColumn) .assistant-chart-row {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 22px 140px auto;
+  gap: 5px;
+  justify-items: center;
+  margin: 0;
+}
+.assistant-chart:is(.is-column, .is-stackedColumn, .is-percentColumn) .assistant-chart-label {
+  grid-row: 3;
+  align-self: start;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.assistant-chart:is(.is-column, .is-stackedColumn, .is-percentColumn) .assistant-chart-track {
+  width: min(62%, 52px);
+  grid-row: 2;
+  align-self: end;
+  height: calc(var(--chart-ratio, 1) * 100%);
+  flex-direction: column-reverse;
+}
+.assistant-chart.is-column .assistant-chart-fill {
+  inset: auto 0 0;
+  width: 100%;
+  height: calc(var(--chart-ratio) * 100%);
+  animation: none;
+}
+.assistant-chart:is(.is-column, .is-stackedColumn, .is-percentColumn) .assistant-chart-value { grid-row: 1; text-align: center; }
+.assistant-chart-plot { width: 100%; max-height: 300px; fill: var(--text); font-size: 10px; }
+.assistant-chart-matrix { overflow-x: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+.assistant-chart-measures { display: grid; grid-template-columns: minmax(90px, 2fr) repeat(var(--series-count), minmax(62px, 1fr)); }
+.assistant-chart-measures > * { overflow-wrap: anywhere; padding: 5px; text-align: right; }
+.assistant-chart-measures > :first-child { text-align: left; }
+.assistant-chart-measures:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.assistant-chart-span { position: absolute; inset-block: 0; min-width: 2px; background: var(--accent); }

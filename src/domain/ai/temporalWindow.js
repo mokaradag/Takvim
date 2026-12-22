@@ -19,7 +19,9 @@ import { isIsoDay } from './isoDay.js';
 
 /** Dönem sözlüğü: geçmiş, içinde bulunulan ve gelecek pencereler. `all_time` dönem değildir ("dönem yok"). */
 export const TEMPORAL_WINDOWS = Object.freeze(['today', 'yesterday', 'this_week', 'last_week', 'this_month', 'last_month',
-  'last_7_days', 'last_14_days', 'last_30_days', 'next_7_days', 'next_14_days', 'next_30_days']);
+  'last_7_days', 'last_14_days', 'last_30_days', 'last_90_days', 'next_7_days', 'next_14_days', 'next_30_days']);
+// Yalnızca geçmişe bakan pencereler yaklaşan teslimlerle birleşmez. Bugün iki yönde de kullanılabilir.
+export const PAST_WINDOWS = Object.freeze(TEMPORAL_WINDOWS.filter(name => name === 'yesterday' || name.startsWith('last_')));
 /** Karşılaştırma dönemi olarak yazılabilen değerler: adlı pencere ya da "bir önceki eşdeğer dönem". */
 export const COMPARE_WINDOWS = Object.freeze(['previous', ...TEMPORAL_WINDOWS]);
 /** Dizinin kova boyu. */
@@ -28,7 +30,7 @@ export const SERIES_BUCKETS = Object.freeze(['week', 'month']);
 export const SERIES_LIMITS = Object.freeze({ maxBuckets: 24, maxRangeDays: 366, weekRangeDays: 92 });
 
 const DAY_MS = 86400000;
-const ROLLING = Object.freeze({ last_7_days: -7, last_14_days: -14, last_30_days: -30, next_7_days: 7, next_14_days: 14, next_30_days: 30 });
+const ROLLING = Object.freeze({ last_7_days: -7, last_14_days: -14, last_30_days: -30, last_90_days: -90, next_7_days: 7, next_14_days: 14, next_30_days: 30 });
 
 const time = (day) => Date.parse(`${day}T00:00:00Z`);
 const iso = (value) => new Date(value).toISOString().slice(0, 10);
@@ -229,14 +231,14 @@ export function englishBucketLabel(label) {
 const WINDOW_NAMES = Object.freeze({
   today: ['bugün', 'today'], yesterday: ['dün', 'yesterday'], this_week: ['bu hafta', 'this week'], last_week: ['geçen hafta', 'last week'],
   this_month: ['bu ay', 'this month'], last_month: ['geçen ay', 'last month'], last_7_days: ['son 7 gün', 'the last 7 days'],
-  last_14_days: ['son 14 gün', 'the last 14 days'], last_30_days: ['son 30 gün', 'the last 30 days'], next_7_days: ['önümüzdeki 7 gün', 'the next 7 days'],
+  last_14_days: ['son 14 gün', 'the last 14 days'], last_30_days: ['son 30 gün', 'the last 30 days'], last_90_days: ['son 90 gün', 'the last 90 days'], next_7_days: ['önümüzdeki 7 gün', 'the next 7 days'],
   next_14_days: ['önümüzdeki 14 gün', 'the next 14 days'], next_30_days: ['önümüzdeki 30 gün', 'the next 30 days']
 });
 
 const WINDOW_ADVERBS = Object.freeze({
   today: ['bugün', 'today'], yesterday: ['dün', 'yesterday'], this_week: ['bu hafta', 'this week'], last_week: ['geçen hafta', 'last week'],
   this_month: ['bu ay', 'this month'], last_month: ['geçen ay', 'last month'], last_7_days: ['son 7 günde', 'in the last 7 days'],
-  last_14_days: ['son 14 günde', 'in the last 14 days'], last_30_days: ['son 30 günde', 'in the last 30 days'], next_7_days: ['önümüzdeki 7 günde', 'in the next 7 days'],
+  last_14_days: ['son 14 günde', 'in the last 14 days'], last_30_days: ['son 30 günde', 'in the last 30 days'], last_90_days: ['son 90 günde', 'in the last 90 days'], next_7_days: ['önümüzdeki 7 günde', 'in the next 7 days'],
   next_14_days: ['önümüzdeki 14 günde', 'in the next 14 days'], next_30_days: ['önümüzdeki 30 günde', 'in the next 30 days']
 });
 

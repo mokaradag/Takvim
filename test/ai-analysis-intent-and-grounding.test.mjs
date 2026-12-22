@@ -36,7 +36,10 @@ for (const [name, analysis, chart, detail] of [
     assert.notEqual(part.population.tool, 'rota_portfolio_summary', 'dönemsiz portföy okuması eklenmez');
     assert.notEqual(part.population.tool, 'rota_workload_summary', 'dönem desteklemeyen iş yükü aracı eklenmez');
   }
-  if (chart === 'stacked' && analysis.scope === 'person') assert.equal(parts.filter((part) => part.population.groupBy === 'project').length, 2);
+  if (chart === 'stacked' && analysis.scope === 'person') {
+    assert.equal(parts.filter(part => part.population.groupBy === 'project').length, 0);
+    assert.ok(parts.every(part => part.metrics.includes('tasks.done') && part.metrics.includes('tasks.todo')));
+  }
   if (chart === 'donut') assert.equal(parts.filter((part) => part.population.groupBy === 'status').length, 2);
 });
 
@@ -764,4 +767,19 @@ test('dönemi kaldıran proje açıklaması seçilince eski tarihler geri gelmez
   const reads = populationReads(result.log);
   assert.ok(reads.length > 0);
   assert.ok(reads.every(({ params }) => params.personSicil === ZEYNEP && params.projectId && params.dateFrom == null && params.dateTo == null));
+});
+
+test('aynı kaynakta istenmeyen çubuk üç açık biçimden birini yerinden etmez', async t => {
+  const chartTypes = ['pie', 'donut', 'column'];
+  const { page } = await groupedPage(t, { visual: true, chartType: 'pie', chartTypes, detail: 'detailed' });
+  const blocks = page.view.tables.flatMap(table => [
+    { type: 'say', text: page.view.propositions.filter(item => item.part === table.part).map(item => `{${item.id}}.`).join(' ') },
+    { type: 'rows', source: table.id }
+  ]);
+  const source = page.view.charts[0].id;
+  blocks.splice(2, 0, { type: 'chart', source, style: 'bar' }, { type: 'chart', source, style: 'pie' });
+  const checked = validateComposition(page, { blocks });
+  assert.equal(checked.ok, true, JSON.stringify(checked.issues));
+  const result = ensureChart(page, checked);
+  assert.deepEqual(charts(renderComposition(page, result).text).map(chart => chart.type), chartTypes);
 });

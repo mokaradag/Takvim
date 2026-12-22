@@ -1865,6 +1865,35 @@ test('Durdur ya da kopan akıştan sonra konuşma sunucuyla uzlaştırılır; ka
   }
 });
 
+test('kayıtlı kaynak bağları kesilen akışta, yeniden teslimde ve geçmişte aynı kalır', async () => {
+  for (const interrupted of [true, false]) {
+    const { controller, state, api } = await readyController();
+    controller.send('Görevler');
+    const [run] = api.turns;
+    const data = acceptedData(CONVERSATION_A, run, 'Görevler');
+    run.emit('accepted', data);
+    const sourceLinks = [{ index: 0, text: '12 görev', ids: ['R1'] }];
+    const answer = { id: createId(), role: 'assistant', sequence: 2, replyToId: data.userMessage.id, mode: 'standard',
+      content: '**12 görev**', rotaData: true, evidence: [{ id: 'R1', label: 'Görev listesi' }], sourceLinks };
+    const messages = [{ ...data.userMessage, role: 'user', sequence: 1 }, answer];
+    if (interrupted) {
+      run.emit('delta', { text: 'Kısmi' });
+      api.loadAssistantConversationRequest = async () => ({ ok: true, conversation: data.conversation, messages });
+      run.resolve({ ok: false, code: 'STREAM_INTERRUPTED', retryable: true, partial: true });
+    } else {
+      run.emit('delta', { text: answer.content });
+      run.resolve({ ok: true, done: { conversation: data.conversation, replayed: true, assistantMessage: { ...answer, content: undefined } } });
+    }
+    await drain();
+    const restored = state().active.turns[0].answer;
+    assert.deepEqual(restored.sourceLinks, sourceLinks);
+    assert.deepEqual(restored, turnsFromMessages(messages)[0].answer);
+    assert.equal(restored.evidenceCards, undefined);
+    assert.equal(turnsFromMessages([messages[0], { ...answer, rotaData: false }])[0].answer.sourceLinks, undefined);
+    controller.dispose();
+  }
+});
+
 test('uzlaştırma yanıt bulamazsa kısmi metin ve yeniden deneme korunur', async () => {
   const { controller, api, state } = await readyController();
   controller.send('Soru');
