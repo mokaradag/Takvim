@@ -77,18 +77,19 @@ function deadlineTitle(count, latest, locale) {
   return en ? `Earliest ${count} deadlines` : `En erken ${count} termin`;
 }
 
-function timelineChart({ collection, described, group, table, complete, nearest, latest, milestone, locale }, labels, deadline, dates) {
+function timelineChart({ collection, described: { rows, columns }, group, table, complete, nearest, latest, milestone, locale }, labels, deadline, dates) {
   if (!/(^|\.)tasks$/.test(collection)) return null;
   // Kilometre taşının tarihi yalnızca doğrulanmış termindir. Plan tarihleri onun yerini tutmaz.
   if (!complete && (!(nearest || latest) || deadline == null)) return null;
   const index = deadline ?? (!milestone && dates.length === 1 ? dates[0] : null);
   if (index == null) return null;
-  const { rows, columns } = described;
   const timeline = rows.map((row, position) => ({ label: labels[position], date: row.cells[index][0].value }))
     .sort((left, right) => left.date.localeCompare(right.date));
   const title = complete ? columns[index].label : deadlineTitle(rows.length, latest, locale);
-  return { table, column: index, title: answerChartLabel(title, ANSWER_CHART_LIMITS.maxTitleChars), unit: 'number',
-    evidenceId: group.evidenceId, types: ['timeline'], timeline };
+  const chart = { table, column: index, title: answerChartLabel(title, ANSWER_CHART_LIMITS.maxTitleChars),
+    unit: 'number', evidenceId: group.evidenceId, types: ['timeline'] };
+  chart.timeline = timeline;
+  return chart;
 }
 
 export function tableCharts(options) {
@@ -148,8 +149,7 @@ function seriesColumns(type, tool, temporal, measures, rows) {
   return chosen;
 }
 
-function seriesChart(type, { described, locale, group, labels, dated = false, monthly }, order, measures, facts, emit) {
-  const { rows, columns } = described;
+function seriesChart(type, { described: { rows, columns }, locale, group, labels, dated = false, monthly }, order, measures, facts, emit) {
   const temporal = type === 'multiLine' || type === 'area';
   if (type !== 'heatmap' && temporal !== dated) return;
   if (rows.length < (temporal ? 3 : 2)) return;
@@ -167,9 +167,8 @@ function seriesChart(type, { described, locale, group, labels, dated = false, mo
   emit(type, { omitted, column: chosen[0], columns: chosen, title: answerChartLabel(series.join(' · ')), series, stacked: points });
 }
 
-function ganttChart({ described, labels, locale, ranked, complete }, start, finish, emit) {
+function ganttChart({ described: { rows }, labels, locale, ranked, complete }, start, finish, emit) {
   if (start == null || finish == null) return;
-  const { rows } = described;
   const en = locale === 'en';
   // Aynı adlı görevler doğrulanmış plan aralığıyla ayırt edilebilir. Diğer grafiklerin etiket denetimi değişmez.
   const taskLabels = labels || chartLabels(rows.map(row => ({ ...row, context: {
@@ -210,7 +209,7 @@ export function analyticalCharts(options) {
   const emit = (type, candidate) => {
     if (requested.includes(type)) out.push({ ...base, ...candidate, types: [type] });
   };
-  const { order = options.dated ? calendarOrder(rows) : null } = options;
+  const order = options.dated && options.order === undefined ? calendarOrder(rows) : options.order;
   const measures = countMeasures(options.described, facts);
   for (const type of requested) {
     if (labels && ['heatmap', 'scatter', 'bubble', 'multiLine', 'area'].includes(type)) seriesChart(type, options, order, measures, facts, emit);
