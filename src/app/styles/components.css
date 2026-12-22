@@ -250,7 +250,7 @@ input:disabled + .switch-track { opacity: .5; }
 
 body.high-contrast :is(.seg, .switch-track) { box-shadow: inset 0 0 0 1px var(--border-strong); }
 @media (forced-colors: active) {
-  .seg > button.active, .seg > label.is-active > span, .quick-filter[aria-pressed="true"] {
+  .seg > button.active, .seg > label.is-active, .quick-filter[aria-pressed="true"] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
