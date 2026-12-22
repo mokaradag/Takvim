@@ -227,5 +227,5 @@ test("komut paleti asistanı yalnızca açıkken sunar", () => {
   assert.match(shell, /const openAssistantPanel = useCallback\(async \(\) => \{\s*await closeTask\(\);\s*assistantActions\.openPanel\?\.\(\);\s*\}, \[closeTask, assistantActions\]\);/);
   const palette = read('src/components/shell/CommandPalette.jsx');
   assert.match(palette, /\.\.\.\(onOpenAssistant \? \[\{ kind: 'cmd', icon: 'Sparkles', label: 'Bilgin’e sor'/);
-  assert.match(palette, /\}, \[q, tasks, navItems, onOpenAssistant\]\);/);
+  assert.match(palette, /\}, \[q, tasks, navItems, onOpenAssistant, onNewTask\]\);/);
 });

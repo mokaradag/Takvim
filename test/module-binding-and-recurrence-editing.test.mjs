@@ -402,7 +402,7 @@ test('sayfa başlıkları degrade doldurulmuş metin kullanmaz', () => {
 
 test('arayüz metinlerinde yabancı sözcük kullanılmaz', () => {
   const views = ['src/features/dashboard/DashboardView.jsx', 'src/features/reports/ReportsView.jsx',
-    'src/components/shell/WelcomeScreen.jsx'];
+    'src/features/dashboard/Horizon.jsx'];
   for (const file of views) {
     const source = read(file);
     // Kullanıcıya görünen metinler: `title`, `subtitle`, `label`, `desc`.

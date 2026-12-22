@@ -6,9 +6,7 @@
  * aynı işlevi çağırır. İkinci bir kopya, birinde düzeltilen bir davranışın
  * ötekinde kalmasına yol açardı.
  *
- * Temel Kip ile Kapsamlı Kip arasında AYRIM YOKTUR: Temel Kip planı terminle
- * birlikte yazar (bkz. SimpleTaskDrawer), Kapsamlı Kip ayrı bir termin taşır ve
- * her ikisinde de görünen gün budur.
+ * Görünen gün termindir; termin girilmemişse planlanan bitiş kullanılır.
  */
 export function taskCalendarDate(task = {}) {
   return task?.targetFinish || task?.plannedFinish || null;

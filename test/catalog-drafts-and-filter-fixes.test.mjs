@@ -68,8 +68,8 @@ test('boş katalog yetkilidir; yalnızca alan hiç yoksa anahtar sözcüklerden 
 
   const view = read('src/features/project/ProjectWorkspaceView.jsx');
   assert.match(view, /Array\.isArray\(project\?\.tagCatalog\) \|\| Array\.isArray\(project\?\.tags\)/);
-  const drawer = read('src/features/task-detail/TaskDrawer.jsx');
-  assert.match(drawer, /const hasCatalog = Array\.isArray\(project\.tagCatalog\) \|\| Array\.isArray\(project\.tags\);/);
+  const fields = read('src/features/task-detail/useTaskEditorFields.jsx');
+  assert.match(fields, /const hasCatalog = Array\.isArray\(project\.tagCatalog\) \|\| Array\.isArray\(project\.tags\);/);
 });
 
 test('anlık görüntü etiketleri hem eski hem yeni istemciye uygun döner', () => {
@@ -94,13 +94,14 @@ test('düz metin etiket yazması saklanan renk ve simgeyi silmez', () => {
   assert.equal(explicit[0].icon, 'Target');
 });
 
-test('hızlı giriş kataloğun kanonik adını kullanır ve öksüz etiket bırakmaz', () => {
-  const panel = read('src/features/simple/SimpleModePanel.jsx');
-  assert.match(panel, /if \(existing\) return \{ ok: true, project, keyword: existing\.name \};/);
-  // Kataloğa ekleme başarısızsa görev etiketsiz oluşturulur; aksi hâlde
-  // katalogda karşılığı olmayan kalıcı bir anahtar sözcük doğardı.
-  assert.match(panel, /taskKeyword = '';/);
-  assert.match(panel, /keyword: taskKeyword,/);
+test('görev etiketi katalogdan seçilir; yeni ad kayıtla aynı işlemde kataloğa yazılır', () => {
+  const select = read('src/features/task-detail/TaskTagSelect.jsx');
+  // Serbest metin alanı değil açılır listedir ve kataloğun kanonik adını kullanır.
+  assert.match(select, /<SearchableSelect/);
+  assert.match(select, /value=\{known\?\.name \|\| current\}/);
+  assert.doesNotMatch(select, /<input/);
+  // Etiket ile görev tek işlemde yazılır; katalogda karşılığı olmayan etiket doğmaz.
+  assert.equal((read('src/features/task-detail/TaskDetailOverlay.jsx').match(/syncKeywordCatalog: true/g) || []).length, 2);
 });
 
 test('etiketin rengi ve simgesi görev rozetlerinde de kullanılır', () => {
@@ -323,20 +324,13 @@ test('rapor görünümü planlanan/gerçekleşen saat veya kapasite deneyimi sun
   assert.doesNotMatch(reports, /plannedHours|actualHours|Kalan saat|Kapasite.*sa|Kaynak kullanımı/);
 });
 
-test('karşılama ekranı portföyü özetler, saati tarayıcıdan okur ve ağacı açar', () => {
-  const welcome = read('src/components/shell/WelcomeScreen.jsx');
-  // Sunucu ön-render'ı farklı saat diliminde çalışır: selamlama bağlanana kadar
-  // dilimden bağımsızdır.
-  assert.match(welcome, /const \[browserNow, setBrowserNow\] = useState\(now\);/);
-  assert.match(welcome, /browserNow \? greetingForHour\(browserNow\.getHours\(\)\) : 'Hoş geldiniz'/);
-  assert.match(welcome, /intent: 'tree'/);
-  assert.match(welcome, /onNavigate\(f\.view, f\.intent \|\| null\)/);
-
+test('karşılama saati tarayıcıdan okur; Projeler ile Yapı ayrı sayfalardır', () => {
+  // Karşılama yalnızca tarayıcıda, veri hazır olduktan sonra çizilir; sunucunun
+  // saat dilimi selamlamaya karışamaz.
+  assert.match(read('src/components/shell/WelcomeFlow.jsx'), /useState\(\(\) => `\$\{greetingForHour\(new Date\(\)\.getHours\(\)\)\}/);
   const shell = read('src/components/shell/AppShell.jsx');
-  assert.match(shell, /stats=\{portfolioStats\}/);
-  assert.match(shell, /initialTab=\{viewIntent\}/);
-  const workspace = read('src/features/project/ProjectWorkspaceView.jsx');
-  assert.match(workspace, /useState\(initialTab === 'tree' \? 'tree' : 'definition'\)/);
+  assert.match(shell, /case 'wbs': return <ProjectWorkspaceView key="wbs" onNavigate=\{navigate\} \/>;/);
+  assert.match(shell, /case 'yapi': return <ProjectWorkspaceView key="yapi" tree onNavigate=\{navigate\} \/>;/);
 });
 
 test('dışa aktarım tekrar kuralını ve seri ilişkisini taşır', () => {

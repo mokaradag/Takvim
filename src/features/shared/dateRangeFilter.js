@@ -49,17 +49,17 @@ export function taskActivityWindow(task) {
   return { start: candidates[0], end: candidates[candidates.length - 1] };
 }
 
-/**
- * Temel Kipin TERMİN penceresi.
- *
- * Etkinlik penceresi planlanan/gerçekleşen tarihleri de tarar; bu alanlar Temel
- * Kipte hiç gösterilmediği için kullanıcı, göremediği bir tarih yüzünden
- * listeden düşen görevi açıklayamazdı. Temel aralığı yalnızca Termin'i okur.
- */
+/** Yalnızca termini okuyan pencere: "bu aralıkta teslim edilecekler". */
 export function taskTargetWindow(task) {
   const day = isoDay(task?.targetFinish);
   return day ? { start: day, end: day } : null;
 }
+
+/** Ana sayfada aralığın hangi tarihe bakacağı. */
+export const DATE_RANGE_FIELDS = Object.freeze([
+  Object.freeze({ id: 'activity', label: 'Tüm görev tarihleri', window: taskActivityWindow }),
+  Object.freeze({ id: 'target', label: 'Termin', window: taskTargetWindow })
+]);
 
 export function taskMatchesDateRange(task, range, taskWindow = taskActivityWindow) {
   if (!range?.start || !range?.end) return true;

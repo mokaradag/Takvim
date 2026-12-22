@@ -72,7 +72,7 @@ test("pano yapısı kart konumu veya DOM çıkarımı yerine anlamsal sınıf ku
     'dashboard-status-legend',
     'dashboard-bottom-grid'
   ]) {
-    assert.match(dashboard, new RegExp(`className="[^"]*${className}[^"]*"`));
+    assert.match(dashboard, new RegExp(`className=(?:"|\\{\`)[^"\`]*${className}`));
   }
 });
 

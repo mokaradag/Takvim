@@ -2,7 +2,7 @@
 import { useEffect, useMemo } from 'react';
 import { DateInput } from './DateInput';
 import { Icons } from './icons';
-import { DATE_RANGE_PRESETS } from '../features/shared/dateRangeFilter.js';
+import { DATE_RANGE_FIELDS, DATE_RANGE_PRESETS } from '../features/shared/dateRangeFilter.js';
 import { useAllPeople, useTasks } from '../state/hooks';
 import { createEmptyOrgFilter, hasOrgSelection } from '../domain/organization/organizationHierarchy.js';
 import { TaskOrganizationFilterControls } from '../features/tasks/TaskOrganizationFilterControls.jsx';
@@ -18,9 +18,10 @@ function sameIds(left, right) {
 /**
  * Özet ve Raporlar sayfalarının ortak tarih + kurumsal kapsam denetimi.
  * Kurumsal seçim Görevler ile aynı oturumluk seçimi kullanır ve yalnızca
- * kullanıcının zaten görebildiği görev kümesini daraltır.
+ * kullanıcının zaten görebildiği görev kümesini daraltır. `onFieldChange` verilen
+ * sayfada aralığın hangi tarihe bakacağı da seçilir.
  */
-export function DateRangeFilter({ value, onChange, label = 'Tarih aralığı', summary = null, sticky = false }) {
+export function DateRangeFilter({ value, onChange, label = 'Tarih aralığı', summary = null, sticky = false, field = null, onFieldChange = null }) {
   const preset = value?.preset || 'all';
   const keys = DATE_RANGE_PRESETS.map((item) => item.id);
   const allTasks = useTasks();
@@ -62,9 +63,15 @@ export function DateRangeFilter({ value, onChange, label = 'Tarih aralığı', s
 
   return (
     <div className={`date-range-filter${sticky ? ' workspace-sticky' : ''}`}>
-      <span className="date-range-filter-label">
-        <Icons.Calendar size={12} /> {label}
-      </span>
+      {onFieldChange ? (
+        <select className="input date-range-field" value={field} onChange={(event) => onFieldChange(event.target.value)} aria-label="Aralığın uygulanacağı tarih">
+          {DATE_RANGE_FIELDS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select>
+      ) : (
+        <span className="date-range-filter-label">
+          <Icons.Calendar size={12} /> {label}
+        </span>
+      )}
       <div className="date-range-presets" role="radiogroup" aria-label={label}>
         {DATE_RANGE_PRESETS.map((item, index) => {
           const selected = preset === item.id;

@@ -5,12 +5,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { filterTaskAssigneeCandidates } from '../src/features/task-detail/taskAssigneeDisplay.js';
 import { computePopoverPlacement } from '../src/components/searchableSelectPlacement.js';
 import { describeSaveError } from '../src/components/shell/persistenceStatusMessage.js';
-import {
-  MANUAL_PROJECT_OPTION_VALUE,
-  withManualProjectOption
-} from '../src/features/simple/simpleModePolicy.js';
 import { normalizeActualChanges } from '../src/data/api/createApiRepository.js';
 import { appStateReducer, createInitialState } from '../src/state/appState.js';
 import { findUpsertIntentIssue } from '../src/server/repository/upsertIntentPolicy.js';
@@ -108,35 +105,17 @@ test('çalışma alanı seçimi geri alınabilir', () => {
   assert.match(shell, /onClick=\{\(\) => selectWorkspace\(null\)\}/);
 });
 
-/* ── #4 · Temel Kipte serbest proje tanımlama ────────────── */
+/* ── #4 · Görev açarken serbest proje tanımlama ──────────── */
 
-test('serbest proje seçeneği kurumsal katalogdan önce listelenir', () => {
-  const corporate = Array.from({ length: 500 }, (_, index) => ({ value: `p-${index}`, label: `Proje ${index}` }));
-  const options = withManualProjectOption(corporate, true, { value: MANUAL_PROJECT_OPTION_VALUE, label: 'Serbest proje tanımla' });
-
-  assert.equal(options[0].value, MANUAL_PROJECT_OPTION_VALUE);
-  assert.equal(options.length, 501);
-  // Görünür pencere ilk N sonuçla sınırlıdır: seçenek sona eklenirse hiç görünmez.
-  assert.ok(options.slice(0, 70).some((option) => option.value === MANUAL_PROJECT_OPTION_VALUE));
-});
-
-test('proje oluşturma yetkisi olmayan oturumda serbest proje seçeneği eklenmez', () => {
-  const options = withManualProjectOption([{ value: 'p-1' }], false);
-  assert.deepEqual(options.map((option) => option.value), ['p-1']);
-});
-
-test('Temel Kipte serbest proje tanımından kurumsal listeye dönüş vardır', () => {
-  const source = read('src/features/simple/SimpleModePanel.jsx');
-  assert.match(source, /Kurumsal proje listesine dön/);
-  assert.match(source, /const returnToProjectList = \(\) => \{/);
-});
-
-test('Temel Kipte proje oluşturmak hızlı görev formunu yeniden monte etmez', () => {
-  const panel = read('src/features/simple/SimpleModePanel.jsx');
+test('görev penceresinden proje oluşturmak bulunulan sayfayı ve taslağı değiştirmez', () => {
+  const newTask = read('src/features/task-detail/useNewTask.jsx');
+  const composer = read('src/features/task-detail/TaskComposer.jsx');
   const provider = read('src/state/AppStateProvider.jsx');
 
-  assert.match(panel, /\{ focusWorkspace: false \}/);
-  assert.doesNotMatch(panel, /selectWorkspace\(null\)/, 'çalışma alanı gidip gelmesi formu sıfırlıyordu');
+  assert.match(newTask, /\{ focusWorkspace: false \}/);
+  assert.doesNotMatch(newTask, /selectWorkspace\(/, 'çalışma alanı gidip gelmesi formu sıfırlıyordu');
+  // Proje oluşturma eylemi yalnızca yetkisi olan oturumda sunulur.
+  assert.match(composer, /\{newTask\?\.canCreateProjects && \(/);
   assert.match(provider, /async \(input, \{ focusWorkspace = true \} = \{\}\)/);
   assert.match(provider, /if \(focusWorkspace\) \{/);
 });
@@ -226,10 +205,12 @@ test('son sorumlu kaldırıldığında atama listesi boşalır', () => {
   assert.deepEqual(cleared.tasks[0].sorumlu, []);
 });
 
-test('görev çekmecesi aynı adlı ikinci çalışanı seçenek listesinden düşürmez', () => {
-  const source = read('src/features/task-detail/TaskDrawer.jsx');
-  assert.match(source, /const legacyNames = new Set\(selectedAssignees\.filter\(\(record\) => !record\.person\)/);
-  assert.doesNotMatch(source, /!selectedNames\.has\(person\.name\)/);
+test('görev düzenleyicileri aynı adlı ikinci çalışanı seçenek listesinden düşürmez', () => {
+  const people = [{ id: '100', name: 'Aynı Ad' }, { id: '200', name: 'Aynı Ad' }, { id: '300', name: 'Başka Ad' }];
+  // Kimliği bilinen sorumlu yalnızca kendi kaydını düşürür.
+  assert.deepEqual(filterTaskAssigneeCandidates(people, [{ id: '100', name: 'Aynı Ad', person: people[0] }])
+    .map((person) => person.id), ['200', '300']);
+  assert.match(read('src/features/task-detail/useTaskEditorFields.jsx'), /filterTaskAssigneeCandidates\(people, selectedAssignees\)/);
 });
 
 /* ── #1 · Kaydetme hatasının görünürlüğü ─────────────────── */
@@ -294,7 +275,7 @@ test('veri kipi anahtarı Ayarlar sayfasında yaşar', () => {
 
 test('proje seçildikten sonra proje listesine dönülebilir', () => {
   const source = read('src/features/project/ProjectWorkspaceView.jsx');
-  assert.match(source, /const backToProjectList = \(\) => \{\s*setTab\('definition'\);\s*workspace\.selectWorkspace\(null\);/s);
+  assert.match(source, /onClick=\{\(\) => workspace\.selectWorkspace\(null\)\}/);
   assert.match(source, /Proje listesi/);
 });
 
@@ -315,7 +296,7 @@ test('proje, personel, WBS ve öncül görev seçimleri canlı arama kullanır',
   assert.doesNotMatch(drawer, /value=\{local\.wbsId \|\| ''\}\s*\n\s*onChange[\s\S]{0,40}<option/);
   assert.match(drawer, /options=\{wbsOptions\}/);
   assert.match(drawer, /options=\{predecessorOptions\}/);
-  assert.match(drawer, /options=\{projectTags\.map/);
+  assert.match(read('src/features/task-detail/TaskTagSelect.jsx'), /<SearchableSelect/);
   assert.match(wbsView, /options=\{wbsOptions\}/);
   assert.match(wbsView, /import \{ SearchableSelect \}/);
 });

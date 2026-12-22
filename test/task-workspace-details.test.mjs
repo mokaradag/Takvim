@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 import { taskTableMatches } from '../src/features/tasks/taskTableFacets.js';
-import { simpleTaskMatches } from '../src/features/tasks/simpleTaskFacets.js';
 import { effectiveTaskDate, taskSortValue } from '../src/features/tasks/taskDisplayValues.js';
 import { selectStatusDistribution } from '../src/features/dashboard/statusDistribution.js';
 import { navigationItems } from '../src/components/shell/navigation.js';
@@ -23,18 +22,16 @@ const tasks = [
   { id: 'done', status: 'done', targetFinish: '2026-09-07' }
 ];
 
-for (const matches of [taskTableMatches, simpleTaskMatches]) {
-  test(`${matches.name}: durumlar birbirini dışlar, çoklu seçim birleşimdir ve Özetle aynıdır`, () => {
-    const expected = { todo: ['todo'], in_progress: ['progress'], overdue: ['late-todo', 'late-progress'], done: ['done'] };
-    const distribution = selectStatusDistribution(tasks, day);
-    for (const [status, ids] of Object.entries(expected)) {
-      const found = tasks.filter((task) => matches(task, { filters: { status: [status] } }, null, day));
-      assert.deepEqual(found.map((task) => task.id), ids);
-      assert.equal(found.length, distribution.segments.find((segment) => segment.id === status).value);
-    }
-    assert.deepEqual(tasks.filter((task) => matches(task, { filters: { status: ['todo', 'overdue'] } }, null, day)).map((task) => task.id), ['todo', 'late-todo', 'late-progress']);
-  });
-}
+test('Liste durumları birbirini dışlar, çoklu seçim birleşimdir ve Özetle aynıdır', () => {
+  const expected = { todo: ['todo'], in_progress: ['progress'], overdue: ['late-todo', 'late-progress'], done: ['done'] };
+  const distribution = selectStatusDistribution(tasks, day);
+  for (const [status, ids] of Object.entries(expected)) {
+    const found = tasks.filter((task) => taskTableMatches(task, { filters: { status: [status] } }, null, day));
+    assert.deepEqual(found.map((task) => task.id), ids);
+    assert.equal(found.length, distribution.segments.find((segment) => segment.id === status).value);
+  }
+  assert.deepEqual(tasks.filter((task) => taskTableMatches(task, { filters: { status: ['todo', 'overdue'] } }, null, day)).map((task) => task.id), ['todo', 'late-todo', 'late-progress']);
+});
 
 for (const [planned, actual, label] of [['plannedStart', 'actualStart', 'Gerçekleşen başlangıç'], ['plannedFinish', 'actualFinish', 'Gerçekleşen bitiş']]) {
   test(`${planned}: hücre, süzgeç ve sıralama aynı gerçekleşen tarihi kullanır`, () => {
@@ -72,20 +69,19 @@ test('tek alt satırdaki İlk/Önceki/Sonraki/Son ve uç sayfa kilitleri', () =>
   }
 });
 
-test('Temel Kip komutları Gantt ve diğer kapsamlı sayfaları içermez; yönetici süzgeci korunur', () => {
-  const simple = navigationItems(true, false).map((item) => item.id);
-  assert.deepEqual(simple, ['ozet', 'veri', 'talepler', 'takvim', 'yardim', 'ayarlar']);
-  assert.ok(navigationItems(false, false).some((item) => item.id === 'gantt'));
-  // Yönetim sayfası Temel Kipte de sistem yöneticisine açıktır; hatırlatma
-  // yapılandırması artık bu sayfanın bir sekmesidir.
-  assert.ok(navigationItems(true, true).some((item) => item.id === 'sistem'));
-  assert.equal(navigationItems(true, false).some((item) => item.id === 'sistem'), false);
+test('komut paleti plan görünümlerini adıyla bulur; yönetim sayfası yalnızca yöneticide görünür', () => {
+  assert.deepEqual(navigationItems(false).map((item) => item.id), [
+    'ozet', 'veri', 'gantt', 'kanban', 'takvim', 'yapi', 'talepler', 'rapor', 'kisi', 'wbs', 'yardim', 'ayarlar'
+  ]);
+  assert.ok(navigationItems(true).some((item) => item.id === 'sistem'));
   const listeners = new Map();
   globalThis.window = { addEventListener: (type, handler) => listeners.set(type, handler), removeEventListener() {} };
-  const view = mountComponent(CommandPalette, { navItems: navigationItems(true, false), tasks: [], onClose() {}, onNavigate() {}, onSetTheme() {} });
+  const view = mountComponent(CommandPalette, { navItems: navigationItems(false), tasks: [], onClose() {}, onNavigate() {}, onSetTheme() {} });
   try {
     const search = findElement(view.output, (node) => node.type === 'input');
     search.props.onChange({ target: { value: 'Gantt' } }); view.render();
+    assert.ok(findElement(view.output, (node) => node.type === 'button'));
+    search.props.onChange({ target: { value: 'Sistem Yönetimi' } }); view.render();
     assert.equal(findElement(view.output, (node) => node.type === 'button'), null);
     search.props.onChange({ target: { value: 'Talepler' } }); view.render();
     assert.ok(findElement(view.output, (node) => node.type === 'button'));

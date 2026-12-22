@@ -42,7 +42,7 @@ const GANTT_COL_DEFS = [
       const overdue = t.status !== 'done' && t.targetFinish && diffDays(t.targetFinish, today_) < 0;
       return <span style={{ color: overdue ? 'var(--status-overdue)' : 'inherit', fontWeight: overdue ? 600 : 500 }}>{fmtMaybe(t.plannedFinish, 'dd MMM')}</span>;
   } },
-  { key: 'hedef', label: 'Hedef', width: 78, align: 'right', render: (t) => t.targetFinish ? fmt(t.targetFinish, 'dd MMM') : '—' },
+  { key: 'hedef', label: 'Termin', width: 78, align: 'right', render: (t) => t.targetFinish ? fmt(t.targetFinish, 'dd MMM') : '—' },
   { key: 'duration', label: 'Süre', width: 56, align: 'right', render: (t) => {
       const d = ganttColumnValue(t, 'duration');
       return d == null ? <span className="muted">—</span> : <span className="tabular">{d}g</span>;
@@ -723,7 +723,7 @@ export function GanttView() {
         </div>
 
         {/* Sağ çizim alanı.*/}
-        <div className="gantt-right" ref={rightRef}>
+        <div className="gantt-right" ref={rightRef} role="region" aria-label="Zaman çizelgesi" tabIndex={0}>
           <div className="gantt-right-inner" style={{ width: totalWidth, position: 'relative', height: HEAD_H + rowTops.total }}>
             {/* Gün şeridi.*/}
             <div className="gantt-day-strip" style={{ gridTemplateColumns: `repeat(${days.length}, ${zoom}px)` }}>
@@ -884,7 +884,7 @@ export function GanttView() {
                         <div className="rt-row"><span className="rt-label">Proje</span><span className="rt-val">{t.proje}</span></div>
                         <div className="rt-row"><span className="rt-label">Başlangıç</span><span className="rt-val">{fmt(t.plannedStart, 'dd MMM yyyy')}</span></div>
                         <div className="rt-row"><span className="rt-label">Bitiş</span><span className="rt-val">{fmt(t.plannedFinish, 'dd MMM yyyy')}</span></div>
-                        <div className="rt-row"><span className="rt-label">Hedef</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue-ink)' } : null}>{t.targetFinish ? fmt(t.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
+                        <div className="rt-row"><span className="rt-label">Termin</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue-ink)' } : null}>{t.targetFinish ? fmt(t.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
                         <div className="rt-sep" />
                         <div className="rt-row"><span className="rt-label">Durum</span><span className="rt-val">{status.label}</span></div>
                         <div className="rt-row"><span className="rt-label">İlerleme</span><span className="rt-val">{pct}%</span></div>

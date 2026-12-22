@@ -361,11 +361,9 @@ test('büyük görev tabloları tüm satırları aynı anda render etmek yerine 
   assert.equal(last.page, 2, 'geçersiz/eski sayfa numarası güvenle son sayfaya sıkıştırılmalıdır');
   assert.equal(last.rows.length, 7);
 
-  const advanced = read('src/features/tasks/TasksView.jsx');
-  const simple = read('src/features/tasks/SimpleTasksView.jsx');
+  const view = read('src/features/tasks/TasksView.jsx');
   const control = read('src/features/tasks/TaskTablePagination.jsx');
-  assert.match(advanced, /paged\.rows\.map/);
-  assert.match(simple, /paged\.rows\.map/);
+  assert.match(view, /paged\.rows\.map/);
   assert.match(control, /label = 'Görev sayfaları'/);
   assert.match(control, /aria-label=\{label\}/);
 });

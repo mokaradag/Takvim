@@ -35,13 +35,12 @@ test('ürün başlığı ve açıklaması Görev Yönetimi olarak görünür', (
   assert.doesNotMatch(boundary, new RegExp('>' + ['Proje', 'Yönetimi'].join(' ') + '<'));
   assert.match(boundary, />Görev Yönetimi</);
   for (const component of [
+    'src/components/shell/Stage.jsx',
     'src/components/shell/DataModeChooser.jsx',
-    'src/components/shell/ModeChooser.jsx',
-    'src/components/shell/WelcomeScreen.jsx'
+    'src/components/shell/WelcomeFlow.jsx'
   ]) {
     const source = readFileSync(path.join(root, component), 'utf8');
-    assert.doesNotMatch(source, new RegExp('>\\s*' + ['Proje', 'Yönetimi'].join(' ') + '(?:\\s*·|\\s*<)'), component);
-    assert.match(source, />\s*Görev Yönetimi(?:\s*·|\s*<)/, component);
+    assert.doesNotMatch(source, new RegExp(['Proje', 'Yönetimi'].join(' ')), component);
   }
   assert.match(readme, /^# MERGEN Rota — Görev Yönetimi/m);
   assert.match(readme, /görev yönetimi uygulaması/);

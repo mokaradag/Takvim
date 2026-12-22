@@ -13,7 +13,9 @@ import {
   reconcileTaskDraft,
   taskDraftValuesEqual
 } from '../src/features/task-detail/taskDraft.js';
-import { NAV_ITEMS, PAGE_META } from '../src/components/shell/navigation.js';
+import { PAGE_META, isPlanView, navigationItems } from '../src/components/shell/navigation.js';
+
+const NAV_ITEMS = navigationItems(true);
 
 function seed() {
   return {
@@ -428,10 +430,7 @@ test("her sayfa üstverisinde dolu başlık ve alt başlık vardır", () => {
 
 test("gezinme etiketi ve sayfa başlığı uyumlu kalır", () => {
   for (const item of NAV_ITEMS) {
-    assert.equal(PAGE_META[item.id].title, item.label);
+    // Beş plan görünümü aynı sayfa başlığını taşır; hangisinin açık olduğu sekmeden okunur.
+    assert.equal(PAGE_META[item.id].title, isPlanView(item.id) ? 'Plan' : item.label);
   }
-});
-
-test("ekip sayfası açık ekip sekme kimliğini korur", () => {
-  assert.equal(PAGE_META.kisi.tab, 'kisi');
 });

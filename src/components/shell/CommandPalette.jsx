@@ -5,7 +5,7 @@ import { Icons } from '../icons';
 import { navigationItems, PAGE_META } from './navigation';
 
 /* Komut paleti: Cmd+K.*/
-export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, onOpenAssistant = null, tasks, navItems = navigationItems(false, false) }) {
+export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, onOpenAssistant = null, onNewTask = null, tasks, navItems = navigationItems(false) }) {
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const inputRef = useRef(null);
@@ -40,7 +40,8 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
       kind: 'nav', icon: n.icon, label: n.label, sub: `${PAGE_META[n.id].sub}`,
       action: () => { onNavigate(n.id); onClose(); }
     }));
-    const themes = [
+    const commands = [
+      ...(onNewTask ? [{ kind: 'cmd', icon: 'Plus', label: 'Yeni görev', sub: 'Görev taslağı aç', action: () => { onClose(); onNewTask(); } }] : []),
       // Paleti kapatmak odağı açana geri verir; panel odağı yazma alanına kendisi taşır.
       ...(onOpenAssistant ? [{ kind: 'cmd', icon: 'Sparkles', label: 'Bilgin’e sor', sub: 'Yardımcı paneli aç', action: () => { onClose(); onOpenAssistant(); } }] : []),
       { kind: 'cmd', icon: 'Sun', label: 'Tema: Açık', action: () => { onSetTheme('light'); onClose(); } },
@@ -50,16 +51,17 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
       kind: 'task', icon: 'Target', label: t.task, sub: `${t.proje} · ${t.keyword}`,
       action: () => { onOpenTask(t); onClose(); }
     }));
-    let all = [...nav, ...themes, ...taskItems];
+    let all = [...nav, ...commands, ...taskItems];
     if (q) {
-      const Q = q.toLowerCase();
-      all = all.filter((i) => i.label.toLowerCase().includes(Q) || (i.sub || '').toLowerCase().includes(Q));
+      // Türkçe büyük/küçük harf kuralı: `İ` ve `I` aramada karşılığını bulur.
+      const Q = q.toLocaleLowerCase('tr-TR');
+      all = all.filter((i) => `${i.label} ${i.sub || ''}`.toLocaleLowerCase('tr-TR').includes(Q));
     } else {
-      all = [...nav, ...themes, ...taskItems.slice(0, 5)];
+      all = [...nav, ...commands, ...taskItems.slice(0, 5)];
     }
     return all;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, tasks, navItems, onOpenAssistant]);
+  }, [q, tasks, navItems, onOpenAssistant, onNewTask]);
 
   // Sayaç RENDER İÇİNDE değil, işlemeden sonra güncellenir: render saf kalır
   // (React yarıda kesilen bir render'ı atabilir ya da yeniden oynatabilir).

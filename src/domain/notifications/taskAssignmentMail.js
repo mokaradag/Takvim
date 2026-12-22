@@ -39,7 +39,6 @@ export function buildTaskAssignmentMail(payload = {}) {
   const many = taskCount > 1;
   const projectLabel = [payload.projectCode, payload.projectName].filter(Boolean).join(' · ');
   const priority = payload.priority ? resolvePriority(payload.priority).label : null;
-  const targetLabel = payload.simpleMode ? 'Termin' : 'Hedef';
   const action = payload.kind === 'TASK_UNASSIGNED' ? 'kaldırıldı' : 'atandı';
 
   let subject;
@@ -64,7 +63,7 @@ export function buildTaskAssignmentMail(payload = {}) {
     [payload.kind === 'TASK_UNASSIGNED' ? 'Kaldıran' : 'Atayan', payload.actorName],
     ...(many ? [] : [
       ['Öncelik', priority],
-      [targetLabel, payload.targetFinish ? formatDate(payload.targetFinish) : null]
+      ['Termin', payload.targetFinish ? formatDate(payload.targetFinish) : null]
     ]),
     ['Değişiklik', payload.changeSummary]
   ]);
@@ -83,7 +82,7 @@ export function buildTaskAssignmentMail(payload = {}) {
     payload.actorName ? `${payload.kind === 'TASK_UNASSIGNED' ? 'Kaldıran' : 'Atayan'}: ${payload.actorName}` : null,
     ...(many ? [] : [
       priority ? `Öncelik: ${priority}` : null,
-      payload.targetFinish ? `${targetLabel}: ${formatDate(payload.targetFinish)}` : null
+      payload.targetFinish ? `Termin: ${formatDate(payload.targetFinish)}` : null
     ]),
     payload.changeSummary ? `Değişiklik: ${payload.changeSummary}` : null,
     link

@@ -222,17 +222,14 @@ for (const mode of ['throw', 'reject']) {
   });
 }
 
-test('iki görev düzenleyicisi başlığı yalnızca Kaydet ile gönderir', () => {
-  for (const file of [
-    'src/features/task-detail/TaskDrawer.jsx',
-    'src/features/task-detail/SimpleTaskDrawer.jsx'
-  ]) {
-    const source = read(file);
-    assert.match(source, /value=\{titleDraft\}/);
-    assert.match(source, /const primaryAction = \((?:wbsId = local\.wbsId)?\) => onSave/);
-    assert.match(source, /disabled=\{isSaving \|\| !titleValid\}/);
-    assert.doesNotMatch(source, /onBlur=\{flushTitle\}|useTaskTitleDraft\(/);
-  }
+test('görev düzenleyicileri başlığı yalnızca Kaydet ya da Oluştur ile gönderir', () => {
+  const drawer = read('src/features/task-detail/TaskDrawer.jsx');
+  assert.match(drawer, /value=\{titleDraft\}/);
+  assert.match(drawer, /const primaryAction = \(wbsId = local\.wbsId\) => onSave/);
+  assert.match(drawer, /disabled=\{isSaving \|\| !titleValid\}/);
+  assert.doesNotMatch(drawer, /onBlur=\{flushTitle\}|useTaskTitleDraft\(/);
+  // Kısa pencerede boş başlık kaydedilmez, alanın yanında açıklanır.
+  assert.match(read('src/features/task-detail/TaskComposer.jsx'), /if \(!title\.trim\(\)\)/);
 });
 
 test('boş başlık kaydetmeye uygun değildir', () => {

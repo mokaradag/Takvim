@@ -438,7 +438,7 @@ test('Gantt Bugün süzgeci gece yarısında satırları, çubukları, sayacı v
 
 const { calendarTasks } = await import('./helpers/columnFilterFixtures.mjs');
 for (const [label, field] of [
-  ['Başlangıç', 'plannedStart'], ['Bitiş', 'plannedFinish'], ['Hedef', 'targetFinish'],
+  ['Başlangıç', 'plannedStart'], ['Bitiş', 'plannedFinish'], ['Termin', 'targetFinish'],
   ['Erken Başlangıç', 'earlyStart'], ['Erken Bitiş', 'earlyFinish'],
   ['Geç Başlangıç', 'lateStart'], ['Geç Bitiş', 'lateFinish']
 ])

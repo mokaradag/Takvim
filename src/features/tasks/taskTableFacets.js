@@ -6,7 +6,7 @@ import { today } from '../../scheduling/dates/index.js';
 import { effectiveTaskDate, taskProgressValue } from './taskDisplayValues.js';
 
 /**
- * Kapsamlı Kip · Görevler ve Gantt tablolarının ÇAPRAZ süzgeç fasetleri.
+ * Görevler ve Gantt tablolarının ÇAPRAZ süzgeç fasetleri.
  *
  * Bir sütuna süzgeç uygulandığında öteki sütunların seçenek listesi de daralır:
  * listede yalnızca O AN görünen satırlarda bulunan değerler kalır. Seçenekler

@@ -153,7 +153,7 @@ test("CSV ve Excel dışa aktarımı yapısal proje verisini ve biçimli tarihi 
   assert.match(tasksSheet, /state="frozen"/);
 });
 
-test("proje oluşturma ve etiket yönetimi Proje Yapısı içinde yer alır", () => {
+test("proje oluşturma ve etiket yönetimi Projeler sayfasında yer alır", () => {
   const shell = fs.readFileSync(path.join(ROOT, 'src/components/shell/AppShell.jsx'), 'utf8');
   const sidebar = fs.readFileSync(path.join(ROOT, 'src/components/shell/SidebarUserPanel.jsx'), 'utf8');
   const projectView = fs.readFileSync(path.join(ROOT, 'src/features/project/ProjectWorkspaceView.jsx'), 'utf8');
@@ -169,10 +169,10 @@ test("proje oluşturma ve etiket yönetimi Proje Yapısı içinde yer alır", ()
   assert.match(sidebar, /Sürüm 1\.0/);
   assert.match(projectView, /Etiket kataloğu/);
   assert.match(projectView, /Yeni Proje/);
-  assert.match(taskDrawer, /kontrollü etiket kataloğundan açıkça seçilir/);
+  assert.match(taskDrawer, /<TaskTagSelect/);
   assert.match(taskDrawer, /Lead \/ Lag/);
   assert.match(navigation, /Kullanım Rehberi/);
-  assert.match(help, /Kapsamlı Kip akışı/);
+  assert.match(help, /Bir işin yolu/);
   assert.match(css, /\.gantt-left \{ z-index: 30; \}/);
   assert.match(fs.readFileSync(path.join(ROOT, 'src/app/styles/components.css'), 'utf8'), /\.col-filter-pop,\s*\n\.gantt-cols-pop/);
 });

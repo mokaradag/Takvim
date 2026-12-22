@@ -12,7 +12,9 @@ import { assertAppRepository } from '../src/data/contracts/appRepository.js';
 import { DEFAULT_CALENDAR } from '../src/scheduling/calendars/index.js';
 import { ACCENT_PRESETS } from '../src/lib/tweaksBootstrap.js';
 import { TWEAK_DEFAULTS } from '../src/lib/tweaks-defaults.js';
-import { NAV_ITEMS, PAGE_META } from '../src/components/shell/navigation.js';
+import { navigationItems, PAGE_META } from '../src/components/shell/navigation.js';
+
+const NAV_ITEMS = navigationItems(true);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -180,15 +182,18 @@ test("sahte takvim varsayılan koleksiyonları eşlemek yerine kopyalar", () => 
 test("ince ayar varsayılanı uygulamanın tükettiği ayarları tam sunar", () => {
   assert.deepEqual(Object.keys(TWEAK_DEFAULTS).sort(), [
     'accent',
-    'appMode',
+    'animations',
     'assistantDetail',
     'calLarge',
+    'dailyBrief',
     'dateFormat',
     'density',
     'fontScale',
+    'hiddenTaskColumns',
     'highContrast',
+    'homeFocus',
     'landingView',
-    'reduceMotion',
+    'planDetails',
     'showArchivedProjects',
     'showEmblem',
     'theme'
@@ -345,7 +350,7 @@ test("ince ayar uygulama kancası her kalıcı görsel tercihi uygular", () => {
     'tweaks.accent',
     'tweaks.density',
     'tweaks.fontScale',
-    'tweaks.reduceMotion',
+    'tweaks.animations',
     'tweaks.showEmblem'
   ]) {
     assert.ok(source.includes(token), token);

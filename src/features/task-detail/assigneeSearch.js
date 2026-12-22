@@ -1,16 +1,20 @@
-export const SIMPLE_ASSIGNEE_RESULT_LIMIT = 8;
-
-export function simpleAssigneeNumber(person = {}) {
+/** Kişinin Sicil numarası; kaynak görünüme göre alan adı değişebilir. */
+export function assigneeNumber(person = {}) {
   return person.sicil || person.Sicil || person.employeeNo || person.SicilNo || person.PersonelNo || person.id;
 }
 
-export function simpleAssignmentCandidates(people = [], assignmentScopeSicils = null) {
+/**
+ * Atama kapsamındaki adaylar. Kapsam yoksa (`null`) liste olduğu gibi döner;
+ * sunucu her kapsamı yeniden doğrular.
+ */
+export function assigneeCandidates(people = [], assignmentScopeSicils = null) {
   if (!assignmentScopeSicils) return people;
   const allowed = new Set(Array.from(assignmentScopeSicils, String));
-  return people.filter((person) => allowed.has(String(simpleAssigneeNumber(person))));
+  return people.filter((person) => allowed.has(String(assigneeNumber(person))));
 }
 
-export function searchSimpleAssignees(people = [], queryValue = '', selectedIds = [], limit = Infinity) {
+/** Ad, Sicil, unvan ve birim üzerinde Türkçe harf kuralıyla arama. */
+export function searchAssignees(people = [], queryValue = '', selectedIds = [], limit = Infinity) {
   const query = String(queryValue).trim().toLocaleLowerCase('tr-TR');
   if (!query) return [];
   const selected = new Set(selectedIds.map(String));
@@ -18,7 +22,7 @@ export function searchSimpleAssignees(people = [], queryValue = '', selectedIds 
     if (selected.has(String(person.id))) return false;
     return [
       person.name,
-      simpleAssigneeNumber(person),
+      assigneeNumber(person),
       person.role,
       person.team,
       person.organization?.directorate,

@@ -3,7 +3,6 @@ import { Icons } from '../../components/icons.jsx';
 
 export function DashboardResultLimit({ label, value, onChange }) {
   return <label className="dashboard-result-limit">
-    <span>Göster</span>
     <select aria-label={`${label} sonuç sayısı`} value={value} onChange={(event) => onChange(Number(event.target.value))}>
       {[5, 10, 20, 50].map((count) => <option key={count} value={count}>İlk {count}</option>)}
     </select>

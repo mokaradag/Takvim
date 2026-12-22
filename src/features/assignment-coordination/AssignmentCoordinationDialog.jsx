@@ -187,7 +187,7 @@ export function AssignmentCoordinationDialog({
             <dd><strong>{record.projectName || '—'}</strong>{record.projectCode && <small className="muted">{record.projectCode}</small>}</dd>
           </div>
           <div>
-            <dt>Hedef</dt>
+            <dt>Termin</dt>
             <dd><strong className="tabular">{record.targetFinish ? fmt(record.targetFinish, 'dd MMM yyyy') : '—'}</strong></dd>
           </div>
           <div>

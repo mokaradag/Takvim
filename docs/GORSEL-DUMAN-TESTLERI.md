@@ -14,13 +14,15 @@ Yüksek riskli denetimleri hem **Koyu Tema** hem **Açık Tema** ile şu boyutla
 
 Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve görünüm boyutlarını kaydedin.
 
-## Açılış ve kipler
+## Açılış ve karşılama
 
-- İlk kip seçici, alttaki uygulama kabuğu görünmeden açılır.
-- Temel Kip başarıyla açılır.
-- Temel Kip Takvim, **Takvim** sekmesinde açılır; **Hızlı Görev Tanımı** ayrı sekme olarak kalır.
-- Temel Kip **Yeni proje** düğmesi görevsiz proje oluşturur ve proje alanında seçer.
-- Kapsamlı Kip başarıyla açılır; kip değiştirmek proje/görev verisini değiştirmez.
+- İlk açılışta veri kaynağı seçimi, alttaki uygulama kabuğu görünmeden gelir; seçim dört adımlı karşılamaya geçer.
+- Karşılamada **Atla**, Escape, **Geri** ve **Devam** çalışır; tema, renk, yazı ve yoğunluk seçimi anında uygulanır.
+- Yedigenin yalnızca bir çeyreği görünür. Adım değişince yeni hat çizilir, şekil yer değiştirmez.
+- Son adımda yazılan başlık yeni görev penceresine taşınır; vazgeçmek kayıt oluşturmaz.
+- İkinci açılışta karşılama gelmez. Bakılacak iş varsa **Günün özeti** günde bir kez açılır; satırlar kaydını açar.
+- Hatırlatma bağlantısıyla (`?gorunum=gorevler&gorev=…`) açılışta özet araya girmez, görev açılır.
+- Eski sürümde Temel Kip kullanan tarayıcıda plan ayrıntıları kapalı, tarih ve ilerleme sütunları gizli başlar.
 
 ## Kabuk, çalışma alanı ve üst çubuk
 
@@ -34,7 +36,7 @@ Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve gör�
 - Dekoratif amblem işaretçi olaylarını engellemez.
 - `Dışa aktar`, üst çubuğun altında kesilmeden açılır ve klavyeyle erişilebilir kalır.
 - Zilden açılan tarih talebi ve atama koordinasyonu pencerelerinde Özet tarih/bölüm şeridi, Proje Yapısı sekmeleri, Raporlar sekmeleri ve tarih şeridi ile kenar çubuğu arka perdenin altında tekdüze bulanıklaşır; pencere başlığı ve kapatma düğmesi şeritlerin altında kalmaz. Pencere kapanınca odak zile döner ve şeritler yapışkan kalır.
-- Tema, bölümlü Temel Kip/Kapsamlı Kip seçici ve çıkış kenar çubuğu altlığındadır; üst çubukta yinelenmez.
+- Tema düğmesi ve çıkış kenar çubuğu altlığındadır; üst çubukta yinelenmez.
 - Klavyeyle erişilen denetimlerde odak göstergeleri görünürdür.
 
 ## Özet
@@ -80,7 +82,6 @@ Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve gör�
 - Aylık takvim iki temada da çizilir.
 - Tarih süzgeci/gün ayrıntısı pencereleri doğru katmanlanır.
 - Hafta sonu/tatil sunumu okunabilir kalır.
-- Temel Kip hızlı giriş görevleri mevcut takvim akışında görünür.
 
 ## Proje Yapısı
 
@@ -140,28 +141,27 @@ Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve gör�
 - Uzun bölüm adı küçük yazıyla birden çok satıra bölünür; kenar çubuğundan taşmaz.
 - Uzun tam ad `MEHMET O…` diye kesilmek yerine ikinci satıra geçer.
 - Altlıkta `Kullanım rehberi` kısayolu yoktur; Yardım gezinme öğesi yardım sayfasını açar.
-- Altlık tek denetim satırında tema, bölümlü Temel Kip/Kapsamlı Kip seçici ve çıkışı sıralar; üst çubukta yinelenmez.
+- Altlık tek denetim satırında tema düğmesini ve çıkışı sıralar; üst çubukta yinelenmez.
 - Kenar çubuğu sabitlenmiş ve açık başlar. Sabitlemeyi kaldırmak ana içeriği 72 px şeride göre boyutlandırır. Üzerine gelme ve klavye gezinmesi genişletir. Sayfaya tıklayıp görüntülenen kenar çubuğunun dışına çıkın: tıklanan düğme odaklı kalsa da kapanır. Tab gezinmesi çalışır; sabitleme ve yeniden yükleme tercihi korur.
-- Altlık sürüm satırı yalnızca `MERGEN Rota · Sürüm 1.0` yazar; kipi anahtar gösterir.
+- Altlık sürüm satırı yalnızca `MERGEN Rota · Sürüm 1.0` yazar.
 - Sol altta dönen yedigen altlık denetimleriyle yarışmadan gözle görülür daha büyük çeyrek alan gösterir.
 - Tema düğmesi çalışır; Gerçek Sistem'de kompakt çıkış düğmesi bulunur. Çıkış doğrulanmamış duruma döndürür.
-- Avatarlar Görevler, Takvim, Kanban, Ekip, görev çekmeceleri, Özet, Gantt, raporlar, proje çalışma alanı ve Temel Kipte fotoğraf, yedek olarak baş harf gösterir.
+- Avatarlar Görevler, Takvim, Kanban, Ekip, görev çekmeceleri, Özet, Gantt, raporlar, proje çalışma alanı ve zaman şeridinde fotoğraf, yedek olarak baş harf gösterir.
 - Doğrudan sorumlu, açık **Görevi tanımlayan** etiketi altında oluşturucunun avatarını, tam adını, oluşturma tarih/saatini görür; oluşturucu aynı görevi açtığında aynı kimliği görür.
-- Kapsamlı Kipte **Yeni Görev**, kaydedilmemiş çekmece açar. Kapatmak kayıt oluşturmaz; yalnızca **Kaydet** görevi kalıcı saklar.
+- **Projeler** sayfasındaki **Yeni proje**, görevsiz proje oluşturur ve onu seçili çalışma alanı yapar.
 
-## Temel Kip
+## Plan ve yeni görev
 
-- Kenar çubuğu Görevler, Takvim, Gantt, Kullanım Rehberi ve Ayarlar sunar.
-- Gantt, Kapsamlı Kip portföy Gantt'ıyla özdeş portföy zaman çizgisini çizer.
-- Görevler yalnızca sade tabloyu gösterir: Proje, Görev, Kısa açıklama, Sorumlular, Öncelik, Durum, Termin. Sayfanın hiçbir yerinde ilerleme çubuğu, efor/saat, başlangıç tarihi, baz plan, bağımlılık veya WBS sütunu bulunmaz.
-- Arama, durum bölümleri, öncelik süzgeci ve sıralama seçicisi listeyi daraltır/sıralar; temizlemek tam listeyi geri getirir.
-- Satıra tıklamak aynı alanları düzenleyen ve gelişmiş planlama verisine dokunmadan kaydeden sade görev panelini açar.
-- Öncelik, Hızlı Görev Tanımı, tablo, panel ve süzgeçte Kapsamlı Kip ile aynı dört etiket ve rozet rengiyle görünür.
-- Kapsamlı Kipe geçmek tam Görevler tablosunu değişmeden gösterir.
+- Plan öğesi son kullanılan görünümü açar; Liste, Gantt, Kanban, Takvim ve Yapı sekmeleri seçili projeyi korur.
+- Hızlı süzgeçler sütun süzgeçleriyle birlikte çalışır; sayı, uygulandığında kalacak görev sayısıdır.
+- **Sütunlar** menüsünde kapatılan sütun yenilemeden sonra da kapalıdır; süzgeci etkin sütun görünür kalır.
+- **Yeni görev** düğmesi ve komut paletindeki aynı komut kısa pencereyi açar; başlıkta `@`, `#` ve `!` öneri listesi klavyeyle kullanılır.
+- Etiket proje kataloğundan seçilir. Katalogda olmayan kayıtlı etiket görünür kalır.
+- **Tüm ayrıntılar** aynı taslağı çekmecede açar. Kapatmak kayıt oluşturmaz; yalnızca kaydetmek görevi saklar.
 
 ## Görev hatırlatma
 
-- Her iki kipte görev satırlarında Sil yanında ve görev paneli altlığında, bilgi kutusu ve aria-label içeren kompakt zarf düğmesi bulunur.
+- Görev satırlarında Sil yanında ve görev paneli altlığında, bilgi kutusu ve aria-label içeren kompakt zarf düğmesi bulunur.
 - Basmak bekleme, sonra alıcı sayılı başarı iletisi veya açık hata gösterir; kabul edilmiş gönderim olmadan başarı bildirmez.
 - Gönderim sürerken düğme kapalıdır; çift tıklama iki ileti üretemez.
 - Gönderim görevi değiştirmez veya silmez; sonrasında satır değerleri aynıdır.
@@ -176,7 +176,7 @@ Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve gör�
 - Raporlar yerleşim regresyonu olmadan çizilir; CFD eksen etiketleri açıklamaların üzerine binmek yerine üstünde bulunur, `Gecikme yaşlandırması` Özet kartı toplamlarıyla uyuşur.
 - Ayarlar denetimleri iki temada okunabilir kalır.
 - Vurgu rengi kataloğu `Kehribar` yazar (`Amber` değil).
-- **Tarih biçimi**, **düzenlenebilir tarih alanları dahil**, ekrandaki bütün tarihleri yeniden yüklemeden `gg/aa/yyyy` ve `18 Ağu 2026` arasında değiştirir. Görev Ayrıntısı/Hızlı Görev Tanımı kutuları seçili biçimi gösterir; yer tutucu ve doğrulama iletisi ona uyar. `18 Ağu 2026` ve `18/08/2026` girmek iki kipte de doğru kaydedilir.
+- **Tarih biçimi**, **düzenlenebilir tarih alanları dahil**, ekrandaki bütün tarihleri yeniden yüklemeden `gg/aa/yyyy` ve `18 Ağu 2026` arasında değiştirir. Görev çekmecesi ve yeni görev penceresinin kutuları seçili biçimi gösterir; yer tutucu ve doğrulama iletisi ona uyar. `18 Ağu 2026` ve `18/08/2026` girmek doğru kaydedilir.
 - **Yüksek karşıtlık**, iki temada kenarlıkları ve ikincil metni belirgin koyulaştırır.
 - Görünüm/amblem/kip ayarları beklendiği gibi görünür uygulanır.
 - %90–%140 bütün yazı ölçeklerinde, hiçbir sayfada düğme, açılır liste, bilgi kutusu veya pencere görünür alan dışında çizilmez.
@@ -210,11 +210,9 @@ Elle duman testi otomatik testleri tamamlar; yerine geçmez. Görsel regresyon, 
 
 - Yeni ve mevcut görev pencerelerinde künye çerçevesizdir; ad ile oluşturma
   tarihi/saat okunur. Kaydet simgesi ve kayıt sırasında bekleme göstergesi
-  her iki kipte görünür. Dar ekranda uzun ad ve tarih taşmaz.
+  görünür. Dar ekranda uzun ad ve tarih taşmaz.
 - Kenar çubuğunda fazladan ok, Aktif çalışma alanı ve Çalışma alanı başlıkları
   bulunmaz; proje seçicisi marka bloğunun hemen altındadır.
-- Temel Kip ve Kapsamlı Kip seçimi mevcut tercihi korur; Ayarlar, karşılama,
-  yardım ve veri seçimi ekranları kip ve görev yönetimi ifadelerini kullanır.
 - Kanban aramasını bir proje kodu ve Türkçe sorumlu adıyla deneyin. Direktörlük,
   müdürlük ve birim seçimlerini birlikte uygulayın; kolon sayıları, boş sonuç,
   temizleme ve filtreli sürükleme doğru çalışır. Görevler sayfasına geçince
@@ -229,10 +227,10 @@ Elle duman testi otomatik testleri tamamlar; yerine geçmez. Görsel regresyon, 
 
 Açık/koyu tema, normal/büyütülmüş yazı ve dar ekran için kontrol edin:
 
-- Her iki kipte Talepler düz menü öğesidir; dört sekme ok tuşlarıyla ve Home/End ile değişir. Arama/süzgeç sonrası sayfa başa döner.
+- Talepler düz menü öğesidir; dört sekme ok tuşlarıyla ve Home/End ile değişir. Arama/süzgeç sonrası sayfa başa döner.
 - Zilde en fazla sekiz kart vardır; karar gerekenler belirgindir. Okundu/temizle geçmişi silmez; açık karar ve dikkat noktası kalır. Yeni karar yeniden okunmamış görünür.
 - Özetin beş KPI kartında zengin liste ve Tüm görevleri gör çalışır; pencere doğru küme/sayı ile açılır. Sorumlular Sicil ile ayrılır. Görev paneli kapanınca liste durumu, liste kapanınca Özet bağlamı korunur.
-- Temel Kipte Ctrl/Cmd+K ve arama düğmesi çalışır; Gantt sonucu yoktur. Kapsamlı Kipte Gantt vardır.
+- Ctrl/Cmd+K ve arama düğmesi çalışır; Plan görünümleri kendi adlarıyla bulunur.
 - Başlık ve Notlar içinde Home/ok tuşlarıyla ortaya gidip Türkçe karakter yazın, seçim yapıp değiştirin, yapıştırın ve silin; imleç sona atlamamalıdır. Kaydet öncesinde kalıcı görev değişmez.
 - Geciken todo/in_progress yalnızca Geciken durumunda görünür. Başlangıç/Bitişte gerçekleşen tarih varsa ✓ ile gösterilir; tarih süzgeci ve sıralama aynı değeri izler.
 - Tarih açıklaması ve İlk/Önceki/Sonraki/Son tek alt satırı paylaşır. İlk/son sayfa düğmeleri doğru kilitlenir.
@@ -262,7 +260,7 @@ Açık/koyu tema, normal/büyütülmüş yazı ve dar/geniş pencere için:
 - Projeler (sayfada 5) ve Portföy sağlığı (sayfada 6) listelerini bağımsız sayfalayın; son sayfada süzerek geçerli aralığı/kapalı denetimleri doğrulayın.
 - İki sonuç seçicisini 5'ten 10/20/50'ye değiştirin. Bağımsız sonuçları, değişmeyen sırayı ve boş durumları doğrulayın.
 - Proje Tanımı tarayıcısı ve açılmış WBS ağacı kullanılabilir alt boşluğa ulaşır; kısa pencerelerde denetimler erişilebilir kalır.
-- Temel Kipte görev başlığı geniş, sorumlu/öncelik/termin sütunları dardır. Uzun Türkçe adları, çok sorumluyu ve eylem düğmelerini denetleyin.
+- Liste tablosunda uzun Türkçe adları, çok sorumluyu ve eylem düğmelerini denetleyin.
 
 ## Sekme simgesi ve marka
 

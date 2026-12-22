@@ -53,7 +53,7 @@ Proje her zaman kararlı kimlikle seçilir; görüntüleme adıyla seçilmez. Sa
 
 Son seçim, yerel arayüz tercihi anahtarı `mergen-rota.workspace.v1` altında saklanır. Bu localStorage değeri yalnızca çalışma alanı tercihidir; proje verisi veya uygulama kalıcılığı değildir. Dolayısıyla depo yüklemesi bu tercihten bağımsızdır; tercih ancak proje verisi hazır olup doğrulanabildiğinde geri yüklenir.
 
-Proje değiştirildiğinde seçili görev başka projeye aitse temizlenir. Kabuk, yeni çalışma alanı için özellik yerel görünüm durumunu da yeniden kurar; eski projeye ait tablo süzgeçleri alan değişiminden sonra kalmaz. Görevler kurumsal seçimi, Temel/Kapsamlı kip değişimlerinde ve anlık görüntü yenilemelerinde korunabilmesi için bilinçli olarak kabuğa aittir. Çalışma alanı değişince yalnızca yeni alanın projekte edilen görev sorumlularına göre doğrulanır ve geçersiz alt yol budanır.
+Proje değiştirildiğinde seçili görev başka projeye aitse temizlenir. Kabuk, yeni çalışma alanı için özellik yerel görünüm durumunu da yeniden kurar; eski projeye ait tablo süzgeçleri alan değişiminden sonra kalmaz. Görevler kurumsal seçimi, plan görünümü değişimlerinde ve anlık görüntü yenilemelerinde korunabilmesi için bilinçli olarak kabuğa aittir. Çalışma alanı değişince yalnızca yeni alanın projekte edilen görev sorumlularına göre doğrulanır ve geçersiz alt yol budanır.
 
 Depo yeniden yüklemesi aynı uzlaştırma kurallarını kullanır: seçili proje yoksa Portföy kipine dönülür; artık var olmayan veya etkin projeye ait olmayan seçili görev temizlenir.
 

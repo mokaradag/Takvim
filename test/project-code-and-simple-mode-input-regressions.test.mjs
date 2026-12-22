@@ -134,17 +134,7 @@ test("temel kip görev girdisi seçili kimlikleri ve proje rengini korur", () =>
   assert.equal(normalized.wbsId, 'w-2');
 });
 
-test("temel kip son görevi tek korumalı değişimle oluşturur ve proje üstverisini korur", async () => {
-  const simple = read('src/features/simple/SimpleModePanel.jsx');
-
-  assert.doesNotMatch(simple, /updateTask/);
-  // Hızlı giriş etiketi kataloğa kanonik üçlü olarak ekler (ad + varsayılan renk/simge).
-  assert.match(simple, /updateProject\(project\.id, \{ tags: \[\.\.\.tags, \{ name: requested \}\] \}\)/);
-  assert.match(simple, /const createdTask = await addTask\(\{/);
-  assert.match(simple, /projectId: project\.id/);
-  assert.match(simple, /color: project\.color \|\| 'blue'/);
-  assert.match(simple, /assigneeIds: \[\.\.\.assigneeIds\]/);
-
+test("yeni görev tek korumalı değişimle oluşturulur ve proje üstverisi korunur", async () => {
   const currentUser = { id: '1001', name: 'Ada' };
   const project = {
     id: 'p-restricted', code: 'SAFE', name: 'Yetkili proje', color: 'blue', accessLevel: 'PARTIAL'

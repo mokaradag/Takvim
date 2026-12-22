@@ -36,17 +36,6 @@ function hexToLinear(hex) {
   return [0, 2, 4].map((i) => toLinear(parseInt(full.slice(i, i + 2), 16) / 255));
 }
 
-function linearToOklab([r, g, b]) {
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  return [
-    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
-    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
-    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
-  ];
-}
-
 function oklabToLinear([L, a, b]) {
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
@@ -70,13 +59,6 @@ function parseColor(value) {
     return oklabToLinear([L, C * Math.cos(H), C * Math.sin(H)]);
   }
   throw new Error(`Çözümlenemeyen renk: ${text}`);
-}
-
-/** CSS color-mix(in oklab, A p%, B) karşılığı. */
-function mixOklab(a, b, weightA) {
-  const la = linearToOklab(a);
-  const lb = linearToOklab(b);
-  return oklabToLinear(la.map((v, i) => v * weightA + lb[i] * (1 - weightA)));
 }
 
 const luminance = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -140,19 +122,19 @@ test('kurumsal sabit renkler belirteç olarak tanımlıdır ve kullanıcı vurgu
   assert.equal(token(rootBlock, '--topbar-bg'), 'var(--brand-blue)');
   // Kabuk yüzeyleri vurgudan türetilmez: vurgu değişince üst çubuk ve kenar çubuğu aynı kalır.
   for (const block of [dark, light]) {
-    for (const name of ['--chrome-bg', '--sidebar-bg', '--header-band-bg']) {
+    for (const name of ['--chrome-bg', '--sidebar-bg']) {
       assert.doesNotMatch(token(block, name), /--accent/, `${name} vurguya bağlı olmamalı`);
     }
   }
   assert.equal(bildirimDegeri(shellCss, '.topbar', 'background'), 'var(--topbar-bg)');
 });
 
-test('altı vurgu ailesi kurumsal turuncuyla başlar; önceki ön ayarlar korunur ve her aileye iki tema tonu vardır', () => {
+test('yedi vurgu ailesi kurumsal maviyle başlar; önceki ön ayarlar korunur ve her aileye iki tema tonu vardır', () => {
   assert.deepEqual(ACCENT_FAMILIES.map(({ value, name }) => [value, name]), [
-    ['#ff5620', 'Turuncu'], ['#3b82f6', 'Mavi'], ['#077780', 'Petrol Mavisi'],
+    ['#003087', 'Kurumsal Mavi'], ['#ff5620', 'Turuncu'], ['#3b82f6', 'Mavi'], ['#077780', 'Petrol Mavisi'],
     ['#f59e0b', 'Kehribar'], ['#8b5cf6', 'Mor'], ['#f43f5e', 'Gül']
   ]);
-  assert.equal(TWEAK_DEFAULTS.accent, ACCENT_FAMILIES[0].value, 'varsayılan vurgu kurumsal turuncudur');
+  assert.equal(TWEAK_DEFAULTS.accent, ACCENT_FAMILIES[0].value, 'varsayılan vurgu kurumsal mavidir');
   // Önceki sürümlerde saklanan Zümrüt ve Camgöbeği sıfırlanmaz; aynı özenle çizilir.
   assert.deepEqual(LEGACY_ACCENT_FAMILIES.map(({ value, name }) => [value, name]), [['#10b981', 'Zümrüt'], ['#0ea5e9', 'Camgöbeği']]);
   assert.equal(accentFamilyFor(' #10B981 ')?.name, 'Zümrüt');
@@ -165,8 +147,8 @@ test('altı vurgu ailesi kurumsal turuncuyla başlar; önceki ön ayarlar korunu
     }
   }
   // Ayarlar yalnız listelenen aileleri gösterir; katalog tek kaynaktır.
-  const settings = read('src/features/settings/SettingsView.jsx');
-  assert.match(settings, /ACCENT_FAMILIES\.map\(/);
+  const swatches = read('src/components/AccentSwatches.jsx');
+  assert.match(swatches, /ACCENT_FAMILIES\.map\(/);
   // Kök yalnız ham değeri ve tema tonlarını taşır; --accent'i CSS türetir.
   const properties = new Map();
   applyAccent({ setProperty: (name, value) => properties.set(name, value) }, '#3B82F6', ACCENT_PRESETS, TWEAK_DEFAULTS.accent);
@@ -233,50 +215,35 @@ test('seçim göstergesi ve form kenarlığı iki temada da kart yüzeyinde en a
   assert.ok(contrast(parseColor(token(dark, '--control-border')), darkCard) >= 3, 'koyu tema form kenarlığı');
 });
 
-test('kurumsal mavi üst çubuk ve tablo başlığında beyaz metin iki temada da en az 4.5:1 okunur', () => {
-  assert.ok(contrast(WHITE, brandBlue) >= 7, 'üst çubuk metni AAA düzeyindedir');
-  assert.equal(token(light, '--table-head-bg'), 'var(--brand-blue)');
-  assert.equal(token(light, '--table-head-fg'), '#fff');
-  assert.equal(token(dark, '--table-head-fg'), '#fff');
-  assert.match(token(dark, '--table-head-bg'), /^color-mix\(in oklab, var\(--brand-blue\) 62%, var\(--bg-elev\)\)$/);
-  const darkHead = mixOklab(brandBlue, parseColor(token(dark, '--bg-elev')), 0.62);
-  assert.ok(contrast(WHITE, darkHead) >= 4.5, `koyu tema tablo başlığı ${contrast(WHITE, darkHead).toFixed(2)}:1`);
-});
-
-test('tablo başlığındaki "tümünü seç" kutusu beyaz delik bırakmaz; kenarı şeritte en az 3:1 seçilir', () => {
-  const components = read('src/app/styles/components.css');
-  const rule = components.slice(components.indexOf('.tbl thead th .tasks-select-box {'));
-  const box = rule.slice(0, rule.indexOf('}'));
-  assert.match(box, /appearance: none;/);
-  assert.match(box, /border: 1\.5px solid color-mix\(in oklab, white 78%, var\(--table-head-bg\)\);/);
-  assert.match(box, /background: color-mix\(in oklab, white 14%, var\(--table-head-bg\)\);/);
-  assert.match(components, /\.tbl thead th \.tasks-select-box:is\(:checked, :indeterminate\) \{[^}]*background: var\(--brand-orange-support\);/s);
-  assert.match(components, /\.tbl thead th \.tasks-select-box:indeterminate::before \{/);
-  // WCAG 1.4.11: denetim kenarı bitişik şerit rengine karşı en az 3:1.
-  const darkHead = mixOklab(brandBlue, parseColor(token(dark, '--bg-elev')), 0.62);
-  for (const [label, head] of [['açık', brandBlue], ['koyu', darkHead]]) {
-    const edge = mixOklab(WHITE, head, 0.78);
-    assert.ok(contrast(edge, head) >= 3, `${label} tema kutu kenarı ${contrast(edge, head).toFixed(2)}:1`);
+test('kurumsal mavi yalnız üst çubuktadır; tablo başlığı sakin yüzeydedir ve metni en az 4.5:1 okunur', () => {
+  assert.equal(token(rootBlock, '--topbar-bg'), 'var(--brand-blue)');
+  assert.ok(contrast(WHITE, brandBlue) >= 4.5);
+  for (const [label, theme] of [['açık', light], ['koyu', dark]]) {
+    assert.equal(token(theme, '--table-head-bg'), 'var(--bg-elev-2)');
+    assert.equal(token(theme, '--table-head-fg'), 'var(--text-muted)');
+    const ratio = contrast(parseColor(token(theme, '--text-muted')), parseColor(token(theme, '--bg-elev-2')));
+    assert.ok(ratio >= 4.5, `${label} tema tablo başlığı ${ratio.toFixed(2)}:1`);
   }
 });
 
-test('kart başlık şeridi kurumsal mavi adadır; başlık ve alt başlık metni iki temada da en az 4.5:1 okunur', () => {
+test('kart, grafik, tablo, Kanban ve takvim başlıklarında dolgulu mavi şerit yoktur', () => {
   const components = read('src/app/styles/components.css');
-  for (const block of [light, dark]) {
-    assert.equal(token(block, '--header-band-bg'), 'var(--table-head-bg)');
-    assert.equal(token(block, '--header-band-ink'), '#fff');
+  for (const secici of ['.card-head-wrap', '.card > .row:first-child:has(.card-title)', '.band-head', '.kanban-col-head', '.stat .label']) {
+    for (const css of [globals, components]) assert.equal(bildirimDegeri(css, secici, 'background'), undefined, secici);
   }
-  // Şerit yerel bir koyu adadır: soluk metinler beyazın yarı saydam tonlarıdır.
-  const island = components.slice(components.indexOf('.gantt-day-strip {'), components.indexOf('}', components.indexOf('.gantt-day-strip {')));
-  assert.match(island, /--text-muted: rgb\(255 255 255 \/ 0\.88\);/);
-  assert.match(island, /--text-dim: rgb\(255 255 255 \/ 0\.78\);/);
-  const darkHead = mixOklab(brandBlue, parseColor(token(dark, '--bg-elev')), 0.62);
-  for (const [label, band] of [['açık', brandBlue], ['koyu', darkHead]]) {
-    assert.ok(contrast(WHITE, band) >= 4.5, `${label} tema kart başlığı`);
-    // Tarayıcı alfa karışımını gama sRGB'de yapar; aynı hesap burada da kullanılır.
-    const toGamma = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
-    const dim = band.map((channel) => toLinear(toGamma(channel) * 0.22 + 0.78));
-    assert.ok(contrast(dim, band) >= 4.5, `${label} tema alt başlık ${contrast(dim, band).toFixed(2)}:1`);
+  for (const secici of ['.tbl thead th', '.cal-head', '.gantt-left-head', '.gantt-day-strip']) {
+    assert.equal(bildirimDegeri(globals, secici, 'background'), 'var(--table-head-bg)', secici);
+  }
+  // Başlık yerel bir koyu yüzey değildir: tema belirteçlerini yeniden tanımlamaz.
+  postcss.parse(components).walkDecls('--text', (bildirim) => assert.notEqual(bildirim.value, '#fff', bildirim.parent.selector));
+});
+
+test('kart alt başlığı ve ipucu metni kart yüzeyinde en az 4.5:1 okunur', () => {
+  assert.equal(bildirimDegeri(read('src/app/styles/components.css'), '.card-head-sub', 'color'), 'var(--text-muted)');
+  for (const theme of [light, dark]) {
+    for (const ink of ['--text', '--text-muted', '--text-dim']) {
+      assert.ok(contrast(parseColor(token(theme, ink)), parseColor(token(theme, '--bg-elev'))) >= 4.5, ink);
+    }
   }
 });
 
@@ -347,8 +314,7 @@ function bildirimDegeri(css, secici, ozellik) {
   return deger;
 }
 
-test('Gantt sütun süzgeci başlık adasından ayrılır ve arama metni iki temada da okunur', () => {
-  assert.match(read('src/components/ui-extras.jsx'), /className="col-filter-pop chrome-popover"/);
+test('sütun süzgecinin arama metni iki temada da okunur', () => {
   assert.equal(bildirimDegeri(globals, '.col-filter-pop', 'color'), 'var(--text)');
   assert.equal(bildirimDegeri(globals, '.col-filter-search', 'background'), 'var(--bg)');
   assert.equal(bildirimDegeri(globals, '.col-filter-search input', 'color'), 'var(--text)');
@@ -382,13 +348,11 @@ test('ayar ve anımsatma anahtarlarının seçili düğmeleri kehribar izinden a
   }
 });
 
-test('başlık seçim işareti normal ve karışık durumda turuncu zeminden ayırt edilir', () => {
+test('başlıktaki seçim kutusu satırlardakiyle aynı yerel kutudur ve karşıtlığı korunan göstergeyi kullanır', () => {
   const css = read('src/app/styles/components.css');
-  const kutu = '.tbl thead th .tasks-select-box';
-  assert.equal(bildirimDegeri(css, `${kutu}::before`, 'background'), 'currentColor');
-  assert.equal(bildirimDegeri(css, `${kutu}::before`, 'color'), 'var(--brand-blue)');
-  assert.equal(bildirimDegeri(css, `${kutu}:is(:checked, :indeterminate)`, 'background'), 'var(--brand-orange-support)');
-  assert.ok(contrast(brandBlue, parseColor(token(rootBlock, '--brand-orange-support'))) >= 3);
+  assert.equal(bildirimDegeri(css, "input[type='checkbox']", 'accent-color'), 'var(--accent-indicator)');
+  assert.equal(bildirimDegeri(css, '.tasks-select-box', 'accent-color'), undefined);
+  assert.doesNotMatch(css, /\.tbl thead th \.tasks-select-box/);
 });
 
 test('hatırlatma e-postasının beyaz düzenleme alanında odak çizgisi okunur', () => {
@@ -401,17 +365,10 @@ test('hatırlatma e-postasının beyaz düzenleme alanında odak çizgisi okunur
   }
 });
 
-test('yönetim başlığındaki iki uyarı ortak başlık mürekkebini kullanır', () => {
+test('yönetim başlığındaki uyarılar kart yüzeyinde okunur', () => {
   const css = read('src/app/styles/system-admin.css');
-  assert.equal(bildirimDegeri(css, '.band-head :is(.sysadmin-stale-note, .sysadmin-confirm-text)', 'color'),
-    'var(--status-blocked-ink)');
-  const components = read('src/app/styles/components.css');
-  const tone = bildirimDegeri(components, '.band-head', '--status-blocked-ink');
-  assert.equal(tone, 'color-mix(in oklab, var(--status-blocked) 42%, white)');
+  assert.equal(bildirimDegeri(css, '.band-head :is(.sysadmin-stale-note, .sysadmin-confirm-text)', 'color'), 'var(--status-blocked-ink)');
   for (const theme of [light, dark]) {
-    const band = theme === light ? brandBlue
-      : mixOklab(brandBlue, parseColor(token(theme, '--bg-elev')), 0.62);
-    const ink = mixOklab(parseColor(token(rootBlock, '--status-blocked')), WHITE, 0.42);
-    assert.ok(contrast(ink, band) >= 4.5);
+    assert.ok(contrast(parseColor(token(theme, '--status-blocked-ink')), parseColor(token(theme, '--bg-elev'))) >= 4.5);
   }
 });

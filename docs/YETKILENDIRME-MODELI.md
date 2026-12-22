@@ -29,7 +29,7 @@ Gezinmeyi gizlemek sunumdur; sınır değildir. `/api/mergen-rota/admin/system/*
 
 Bu yüzeyde üç ek kural vardır:
 
-- Sayfa, Temel Kip gezinme süzgecinden muaftır (`ADMIN_NAV_IDS`): rolle sınırlandırılmış sayfa kullanıcı daha basit kip seçti diye erişilemez olmamalıdır.
+- Gezinmede yalnızca sistem yöneticisine gösterilir (`ADMIN_NAV_IDS`) ve açılış sayfası olamaz. Gizleme yetki sınırı değildir; sınır sunucudadır.
 - Sayfa açıkken rol kaybolursa kullanıcı güvenle **Özet** sayfasına yönlendirilir; yönetim görünümü rol olmadan hiçbir şey çizmez.
 - Sayfa proje kapsamlı değil geneldir; etkin olduğunda kabuk seçili proje rozetini ve dışa aktarma denetimini gizler (`GLOBAL_NAV_IDS`).
 
@@ -133,13 +133,13 @@ Sunucu, görev oluşturma SQL işleminde etkin projeyle birleştirilmiş `MR_Tas
 - yeni görev aynı etkin projede kalır;
 - işlemi yapan, görevin başlangıçtaki tek sorumlusudur;
 - aynı projede mevcut WBS düğümü seçilebilir; WBS oluşturulamaz, yeniden adlandırılamaz, taşınamaz veya silinemez;
-- planlanan başlangıç, bitiş ve hedef bitiş verilebilir; Temel Kip yeni görevde zorunlu Termin tarihini üç alana da eşler;
+- planlanan başlangıç, bitiş ve hedef bitiş verilebilir; kısa yeni görev penceresi yalnızca Termini değiştirir, plan tarihleri kapalı bölümde özetlenir;
 - kendine atanmış iş için gerçekleşen tarihler ve tekrar kuralı verilebilir; yaşam döngüsü normalleştirmesi diğer yetkili güncellemelerle aynıdır;
 - bağımlılık, kilometre taşı, sıralama, göreve özgü takvim, saat ve mali alanlar bu kapsamla eklenemez; üretilen oluşumlar şablonun yetkili yapısını ve sorumlu olarak yalnızca işlemi yapanı devralır;
 - proje üst verisi, proje erişimi, WBS, baz plan, bağımlılık ve proje silme izinleri değişmez;
 - ilgisiz proje ve görevler yetki süzgeçli anlık görüntüde bulunmaz.
 
-Aynı `taskCreationScopeInProject` ilkesi Kapsamlı Kipi, Temel Kipi ve hızlı giriş sorumlu seçicisini besler. Temel Kipte `ASSIGNEE_CREATE` projesi ilk sorumlu olarak yalnızca güncel kullanıcıyı sunar. Bunlar istemcide kullanılabilirlik kısıtlarıdır; güvenlik sınırı sunucunun işlem içi denetimidir.
+Aynı `taskCreationScopeInProject` ilkesi yeni görev penceresini ve çekmecedeki sorumlu seçicisini besler. `ASSIGNEE_CREATE` projesi ilk sorumlu olarak yalnızca güncel kullanıcıyı sunar. Bunlar istemcide kullanılabilirlik kısıtlarıdır; güvenlik sınırı sunucunun işlem içi denetimidir.
 
 Genişletme bilinçli olarak dardır. Sunucu kararı proje düzeyi (`assertTaskProjectScope`) ve sorumlu düzeyi (`assertAssigneeScope`) denetimlerine ayırır; atama kapsamı yazmasına yalnızca *şunların tamamı* geçerliyse izin verir:
 
@@ -287,7 +287,7 @@ Oturum yanıtı yetki verisinin yanında güvenli görüntüleme alanları taş�
 
 ### Görev görünümlerindeki kurumsal süzgeç yetki değildir
 
-Her iki kipte Görevler ve Takvim, ayrıca Kapsamlı Kipte Kanban araç çubuğundaki **Direktörlük → Müdürlük → Birim** seçimi yalnızca istemci tarafı kullanım kolaylığıdır. Sunucu önce mevcut oturum, proje erişimi ve görev görünürlüğü kurallarıyla yetkili anlık görüntüyü üretir; istemci çalışma alanı/proje seçimini uygular; kurumsal süzgeç ancak bundan sonra bu kümeyi daraltır. Seçili bir kurumsal yol yeni görev, proje veya kişi kaydı görünür kılamaz ve yazma/silme/atama kararlarına katılmaz. Takvimde gün kutuları, ek görev sayıları ve genişletilmiş gün penceresi aynı süzülmüş kümeyi kullanır.
+Liste, Takvim ve Kanban araç çubuğundaki **Direktörlük → Müdürlük → Birim** seçimi yalnızca istemci tarafı kullanım kolaylığıdır. Sunucu önce mevcut oturum, proje erişimi ve görev görünürlüğü kurallarıyla yetkili anlık görüntüyü üretir; istemci çalışma alanı/proje seçimini uygular; kurumsal süzgeç ancak bundan sonra bu kümeyi daraltır. Seçili bir kurumsal yol yeni görev, proje veya kişi kaydı görünür kılamaz ve yazma/silme/atama kararlarına katılmaz. Takvimde gün kutuları, ek görev sayıları ve genişletilmiş gün penceresi aynı süzülmüş kümeyi kullanır.
 
 Eşleşme görev oluşturucusu, proje sorumlusu veya oturum kullanıcısı üzerinden değil görevin mevcut projeksiyondaki sorumluları üzerinden yapılır. Kararlı `assigneeIds` varsa ad eşlemesi kullanılmaz. Eski bir kayıtta kimlik hiç yoksa yalnızca mevcut kişi projeksiyonundaki tekil ad güvenli yedektir; aynı adlı iki kişi varsa tahmin yapılmaz. Çok sorumlulu görevde en az bir görünür sorumlunun seçili kurumsal yolda bulunması yeterlidir. Projeksiyon dışındaki veya gizli sorumlular için kurumsal bilgi türetilmez; kişi dizini genişletilmez.
 
@@ -306,7 +306,7 @@ Kaydet işleminde görev/ardıl yamaları tek veritabanı işlemi ile uygulanır
 
 ### Talep geçmişi ve bildirim yetkisi
 
-Talepler GET sorguları ve bildirim okuma/temizleme işlemleri yalnızca oturum Sicilinin talep eden veya belirlenmiş karar sahibi olduğu kayıtlarla sınırlıdır. Atama koordinasyonunda katılım talep edenden, alıcı satırından ve CANLI yetkiden (güncel `MR_V_ExecutiveScope` ilişkisi veya görevin güncel projesindeki FULL yetki) türetilir; alıcı satırı bir posta kutusu kaydıdır, yetki belgesi değildir. Talep edilen kişi, atama yürürlüğe girene kadar kaydı görmez. Zil bildirimi göreve erişim vermez; "Görevi aç" olağan yetkili görev yükleme yolundan geçer ve yetki orada yeniden doğrulanır. Kullanıcı kimliği ve rolü istemci parametresi değildir. Kişi/proje kataloğu genişletilmez. Kalıcı geçmiş silinen görevin künyesini taşıyabilir; bu, göreve güncel erişim vermez. Karar işlemi halen güncel görev/proje yetkisini ve sürümünü doğrular. Komut araması kenar çubuğuyla ortak kip/rol süzgecini kullanır; Temel Kipte Gantt gösterilmez. Ayrıntılar: [Talepler](TALEPLER-VE-BILDIRIMLER.md).
+Talepler GET sorguları ve bildirim okuma/temizleme işlemleri yalnızca oturum Sicilinin talep eden veya belirlenmiş karar sahibi olduğu kayıtlarla sınırlıdır. Atama koordinasyonunda katılım talep edenden, alıcı satırından ve CANLI yetkiden (güncel `MR_V_ExecutiveScope` ilişkisi veya görevin güncel projesindeki FULL yetki) türetilir; alıcı satırı bir posta kutusu kaydıdır, yetki belgesi değildir. Talep edilen kişi, atama yürürlüğe girene kadar kaydı görmez. Zil bildirimi göreve erişim vermez; "Görevi aç" olağan yetkili görev yükleme yolundan geçer ve yetki orada yeniden doğrulanır. Kullanıcı kimliği ve rolü istemci parametresi değildir. Kişi/proje kataloğu genişletilmez. Kalıcı geçmiş silinen görevin künyesini taşıyabilir; bu, göreve güncel erişim vermez. Karar işlemi halen güncel görev/proje yetkisini ve sürümünü doğrular. Komut araması kenar çubuğuyla ortak rol süzgecini kullanır. Ayrıntılar: [Talepler](TALEPLER-VE-BILDIRIMLER.md).
 
 
 ### Görev Hareketleri gizlilik sınırı

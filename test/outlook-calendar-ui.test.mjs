@@ -16,7 +16,6 @@ const { OutlookCalendarAction } = await import('../src/features/outlook/OutlookC
 const { OutlookBulkAction } = await import('../src/features/outlook/OutlookBulkAction.jsx');
 const { ReadOnlyTaskDrawer } = await import('../src/features/task-detail/ReadOnlyTaskDrawer.jsx');
 const { TaskDrawer } = await import('../src/features/task-detail/TaskDrawer.jsx');
-const { SimpleTaskDrawer } = await import('../src/features/task-detail/SimpleTaskDrawer.jsx');
 const store = await import('../src/features/outlook/outlookSubscriptionStore.js');
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -369,11 +368,8 @@ test('düzenlenebilir paneller Outlook eylemini kaydedilmemiş değişiklik uyar
   };
   try {
     await withActualDataMode(async () => {
-      for (const [Drawer, extraProps] of [
-        [TaskDrawer, { tasks: [editableTask] }],
-        [SimpleTaskDrawer, {}]
-      ]) {
-        const view = mountComponent(Drawer, {
+      for (const planDetailsOpen of [true, false]) {
+        const view = mountComponent(TaskDrawer, {
           task: editableTask,
           onClose() {},
           onUpdate() {},
@@ -381,11 +377,12 @@ test('düzenlenebilir paneller Outlook eylemini kaydedilmemiş değişiklik uyar
           canDelete: false,
           canManageAssignees: false,
           hasUnsavedChanges: true,
-          ...extraProps
+          tasks: [editableTask],
+          planDetailsOpen
         });
         try {
           const action = findElement(view.output, (node) => node.type === OutlookCalendarAction);
-          assert.ok(action, `${Drawer.name} Outlook eylemini taşımalıdır`);
+          assert.ok(action, 'Görev çekmecesi Outlook eylemini taşımalıdır');
           assert.match(action.props.disabledReason, /Kaydet ile kaydedin/);
         } finally { view.unmount(); }
       }
@@ -395,19 +392,18 @@ test('düzenlenebilir paneller Outlook eylemini kaydedilmemiş değişiklik uyar
   }
 });
 
-test('iki görev tablosu Outlook ile aynı seçim ve eylem bileşenlerini kullanır', () => {
+test('Liste Outlook ile aynı seçim ve eylem bileşenlerini kullanır', () => {
   const toolbar = read('src/features/tasks/TaskBulkActions.jsx');
   const checkbox = read('src/features/tasks/TaskTableSelectionCheckboxes.jsx');
   assert.match(toolbar, /<OutlookBulkAction tasks=\{selectedTasks\}/);
   assert.match(checkbox, /aria-label="Sayfadaki görevleri seç"/);
   assert.match(checkbox, /görevini seç/);
-  for (const name of ['TasksView', 'SimpleTasksView']) {
-    const source = read(`src/features/tasks/${name}.jsx`);
-    assert.match(source, /<TaskBulkActions/);
-    assert.match(source, /<PageSelectionCheckbox/);
-    assert.match(source, /className="tasks-select-cell" onClick=\{\(\w+\) => \w+\.stopPropagation\(\)\}/);
-    assert.match(source, /colSpan=\{(?:13|SIMPLE_TASK_COLUMNS.length \+ 2)\}/);
-  }
+  const source = read('src/features/tasks/TasksView.jsx');
+  assert.match(source, /<TaskBulkActions/);
+  assert.match(source, /<PageSelectionCheckbox/);
+  assert.match(source, /className="tasks-select-cell" onClick=\{\(\w+\) => \w+\.stopPropagation\(\)\}/);
+  // Boş durum satırı görünen sütunlar kadar yayılır; seçim ve eylem sütunları eklidir.
+  assert.match(source, /colSpan=\{columns\.size \+ \d\}/);
 });
 
 test('istemci katmanı SMTP yapılandırmasını ve alıcı adresini hiç görmez', () => {

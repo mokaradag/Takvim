@@ -203,7 +203,7 @@ export function KanbanView() {
                       <div className="rt-row"><span className="rt-label">Sorumlu</span><span className="rt-val">{Array.isArray(t.sorumlu) ? t.sorumlu.join(', ') || '—' : '—'}</span></div>
                       <div className="rt-row"><span className="rt-label">Başlangıç</span><span className="rt-val">{fmt(t.plannedStart, 'dd MMM yyyy')}</span></div>
                       <div className="rt-row"><span className="rt-label">Bitiş</span><span className="rt-val">{fmt(t.plannedFinish, 'dd MMM yyyy')}</span></div>
-                      <div className="rt-row"><span className="rt-label">Hedef</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue-ink)' } : null}>{t.targetFinish ? fmt(t.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
+                      <div className="rt-row"><span className="rt-label">Termin</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue-ink)' } : null}>{t.targetFinish ? fmt(t.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
                       {t.progress != null && t.progress > 0 && (
                         <>
                           <div className="rt-row"><span className="rt-label">İlerleme</span><span className="rt-val">{t.progress}%</span></div>
@@ -253,7 +253,7 @@ export function KanbanView() {
                     <div className="k-bottom">
                       <span className={`k-date${overdue ? ' late' : ''}`}>
                         <Icons.Clock size={11} />
-                        {days == null ? 'Hedef yok' : overdue ? `${Math.abs(days)} gün geçti` : days === 0 ? 'Bugün' : days <= 7 ? `${days} gün` : fmt(t.targetFinish)}
+                        {days == null ? 'Termin yok' : overdue ? `${Math.abs(days)} gün geçti` : days === 0 ? 'Bugün' : days <= 7 ? `${days} gün` : fmt(t.targetFinish)}
                       </span>
                       <AvatarStack names={t.sorumlu} personIds={t.assigneeIds} people={t.assigneeAvatarIdentities} max={3} size="sm" />
                     </div>

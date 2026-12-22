@@ -29,8 +29,6 @@
   overflow: auto;
 }
 .project-browser-head { flex: 0 0 auto; overflow-wrap: anywhere; }
-.project-browser-head .topbar-search,
-.project-browser-head .topbar-search input { min-width: 0; }
 .project-browser-types {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
@@ -70,13 +68,12 @@
 }
 
 /* ── WBS ───────────────────────────────────────────────────── */
-/* Sekmeler kalan yüksekliği listeye ve ağaca devreder. */
-.content-wbs { min-height: 0; padding-bottom: 16px; }
+/* Kalan yükseklik proje listesine ve ağaca devredilir. */
+.content-wbs, .content-yapi { min-height: 0; padding-bottom: 16px; }
 .project-workspace-page { gap: 16px; min-height: 100%; }
 .project-workspace-page:has(> .project-browser) { height: 100%; }
-.project-workspace-page > .project-workspace-tabs { flex: 0 0 auto; }
+.project-workspace-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 8px; }
 .project-workspace-page.tree { height: 100%; min-height: 0; }
-.project-workspace-page.tree > .project-workspace-tabs { flex: 0 0 auto; }
 .project-workspace-page.tree > .wbs-page { flex: 1 1 0; min-height: 0; height: auto; }
 
 /* ── Proje Yapısı · iş dağılım ağacı ──────────────────────────────
@@ -512,39 +509,23 @@
 }
 
 /* ── Görev paneli bölümleri ──────────────────────────────────────
-   Her bölüm kendi vurgu rengini (`--section-tone`) taşır. Başlıklar daha önce
-   tek tip gri ve BÜYÜK HARFLİ idi; panel tek bir metin bloğu gibi okunuyordu. */
+   Bölümler kutu ya da renk şeridi taşımaz; ince bir çizgi ve boşlukla ayrılır.
+   Renk yalnızca durum ve öncelik gibi anlam taşıyan denetimlerde kullanılır. */
 .task-section {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 13px 14px 14px;
-  border: 1px solid var(--border);
-  border-left: 3px solid color-mix(in oklab, var(--section-tone) 65%, transparent);
-  border-radius: var(--r-md);
-  background: linear-gradient(
-    180deg,
-    color-mix(in oklab, var(--section-tone) 5%, var(--bg-elev-2)),
-    var(--bg-elev-2)
-  );
+  padding: 16px 0 18px;
+  border-top: 1px solid var(--border);
 }
+.task-section:first-child { padding-top: 0; border-top: 0; }
 .task-section-head {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-.task-section-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 auto;
-  border-radius: var(--r-sm);
-  color: var(--section-tone);
-  background: color-mix(in oklab, var(--section-tone) 14%, transparent);
-  border: 1px solid color-mix(in oklab, var(--section-tone) 28%, transparent);
-}
+.task-section-icon { display: inline-grid; place-items: center; flex: 0 0 auto; color: var(--text-muted); }
 /* Cümle düzeni: başlıklar büyük harfe zorlanmaz. */
 .task-section-title {
   font-size: 13.5px;
@@ -553,7 +534,6 @@
   color: var(--text);
   text-transform: none;
 }
-.task-section-hint { margin-left: auto; font-size: 11px; color: var(--text-dim); }
 .task-section-body { display: flex; flex-direction: column; gap: 9px; }
 
 /* ── Öncelik seçimi ─────────────────────────────────────────── */
@@ -895,7 +875,6 @@
 .task-reminder-result.warning { color: var(--c-amber); }
 .task-reminder-result.error { color: var(--status-overdue-ink); }
 .tasks-actions-cell:has(.task-reminder-result) { z-index: 3; }
-.simple-tasks-table .tasks-actions-cell:has(.task-reminder-result) { position: relative; }
 
 /* ── Outlook takvim eylemi ───────────────────────────────────── */
 /* Eylem, MERGEN Rota'nın kendi düğme dilini kullanır: ayrı bir kart, marka
@@ -1596,7 +1575,6 @@ fieldset.drawer-body { border: 0; margin: 0; min-width: 0; }
   white-space: nowrap;
   cursor: pointer;
 }
-.assignee-mail-toggle input { accent-color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) {
   .switch-track, .switch-thumb { transition: none; }
@@ -1651,8 +1629,8 @@ fieldset.drawer-body { border: 0; margin: 0; min-width: 0; }
   top: 0;
   z-index: var(--z-chrome);
   flex-shrink: 0;
-  background: var(--bg-elev);
-  box-shadow: 0 1px 0 var(--border-strong);
+  background: var(--bg);
+  box-shadow: 0 1px 0 var(--border);
 }
 .workspace-sticky::before {
   content: '';
@@ -1660,14 +1638,13 @@ fieldset.drawer-body { border: 0; margin: 0; min-width: 0; }
   /* Üst dolgunun tamamını örter; içerik şeridin üstünden sızmaz. */
   inset: calc(-1 * var(--workspace-padding-top, 24px)) calc(-1 * var(--workspace-padding-inline, 28px)) -10px;
   top: calc(-1 * var(--workspace-padding-top, 24px) - 1px);
-  background: var(--bg-elev);
+  background: var(--bg);
   z-index: -1;
   pointer-events: none;
 }
 .stagger > .workspace-sticky { animation: none; }
-/* Tarih süzgeci donuk şeritte de ortak süzgeç dilinin tonlu yüzeyini korur;
-   arkasındaki tam genişlikli zemin yüzey rengi kalır. */
-.date-range-filter.workspace-sticky { background: var(--table-subhead-bg); box-shadow: none; }
+/* Donuk şerit, altından geçen içeriği örtecek kadar opaktır; zemini sayfadır. */
+.date-range-filter.workspace-sticky { box-shadow: none; }
 
 /* Rapor sekmeleri de donar ve tarih şeridi sekmelerin ALTINA yapışır.
    Sekme yüksekliği yazı ölçeğiyle değiştiği için JavaScript ölçer
@@ -1676,7 +1653,7 @@ fieldset.drawer-body { border: 0; margin: 0; min-width: 0; }
 .reports-module > .request-tabs.workspace-sticky {
   top: 0;
   z-index: calc(var(--z-chrome) + 1);
-  background: var(--bg-elev);
+  background: var(--bg);
 }
 .reports-module .workspace-sticky:not(.request-tabs) { top: calc(var(--reports-tabs-height) + 12px); }
 .reports-module .workspace-sticky:not(.request-tabs)::before { top: -12px; }
@@ -1692,7 +1669,7 @@ fieldset.drawer-body { border: 0; margin: 0; min-width: 0; }
 .reports-module[data-report-tab="activities"] > [role="tabpanel"]:not([hidden]) { flex: 1 1 0; min-height: 0; display: flex; }
 .task-activities-view { flex: 1; min-height: 0; }
 .task-activities-view > :not(.activity-scroll) { flex: 0 0 auto; }
-.activity-scroll { flex: 1 1 0; min-height: var(--workspace-scroll-min); overflow: auto; border: 1px solid var(--border-strong); border-radius: var(--r-md); }
+.activity-scroll { flex: 1 1 0; min-height: var(--workspace-scroll-min); overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
 .activity-table { border-collapse: separate; border-spacing: 0; }
 .activity-table thead th { position: sticky; top: 0; z-index: 2; }
 
@@ -1707,34 +1684,10 @@ fieldset.drawer-body { border: 0; margin: 0; min-width: 0; }
 .request-tabs button { border-radius: 0; border-bottom: 3px solid transparent; color: var(--text-muted); }
 .request-tabs button:hover { background: var(--enterprise-hover); color: var(--text); }
 .request-tabs button[aria-selected="true"] { background: transparent; border-bottom-color: var(--selection-line); color: var(--selection-ink); font-weight: 650; }
-.request-tabs button span { background: var(--table-subhead-bg); color: var(--table-subhead-fg); }
-.requests-panel { border-color: var(--border-strong); }
-/* Talepler süzgeci kartın üst kenarına yaslanan tam genişlikli tonlu şerittir;
-   kartın içinde ikinci bir kutu oluşmaz. */
-.requests-panel > .request-filters {
-  margin: 0 -18px 12px;
-  padding: 12px 18px;
-  background: var(--table-subhead-bg);
-  border-bottom: 1px solid var(--border);
-}
-/* Proje Yapısı sekmeleri de alt çizgili sekmedir; "Yeni Proje" birincil eylem kalır. */
-.project-workspace-tabs [role="tab"] {
-  border: 0;
-  border-bottom: 3px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text-muted);
-  box-shadow: none;
-}
-.project-workspace-tabs [role="tab"]:hover:not(:disabled) { color: var(--text); background: var(--enterprise-hover, color-mix(in oklab, var(--selection-line) 6%, transparent)); }
-.project-workspace-tabs [role="tab"][aria-selected="true"] {
-  border-bottom-color: var(--selection-line);
-  background: transparent;
-  color: var(--selection-ink);
-  font-weight: 650;
-}
-/* Talep ve hareket tablolarının başlığı da Görevler tablosuyla aynı kurumsal şerittir. */
-.enterprise-table thead th { color: var(--table-head-fg); background: var(--table-head-bg); font-weight: 650; border-bottom-color: color-mix(in oklab, black 22%, var(--table-head-bg)); box-shadow: none; }
+.request-tabs button span { background: var(--bg-hover); color: var(--text-muted); }
+.requests-panel > .request-filters { margin: 0 0 14px; padding: 14px 0 0; }
+/* Talep ve hareket tablolarının başlığı Liste tablosuyla aynıdır. */
+.enterprise-table thead th { color: var(--table-head-fg); background: var(--table-head-bg); font-weight: 600; box-shadow: none; }
 .enterprise-table tbody tr:hover, .enterprise-table tbody tr:focus-within { background: var(--enterprise-hover); }
 .enterprise-table tbody tr[aria-selected="true"] { background: var(--enterprise-selected); }
 

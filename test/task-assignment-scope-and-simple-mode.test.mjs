@@ -1,5 +1,5 @@
 /**
- * CN43N görev atama kapsamı ve Temel Kip Görevler sayfası.
+ * CN43N görev atama kapsamı ve tek arayüzdeki görev düzenleyicileri.
  *
  * Kapsanan sözleşmeler:
  *   1. Sıradan kullanıcının proje seçicisi YALNIZCA "corporateprojectaccess"
@@ -8,8 +8,8 @@
  *      ama bu, görev görünürlüğü ya da yönetici yetkisi vermez.
  *   3. Görev görünürlüğü hiçbir kullanıcı için değişmez; herkes kendi atanmış
  *      görevlerini görmeye devam eder.
- *   4. Temel Kip Görevler sayfası yalnızca Hızlı Görev Tanımı alanlarını
- *      gösterir; Kapsamlı Kip tablosu değişmeden durur.
+ *   4. Kısa pencere yalnızca görevi açmak için gereken alanları gösterir;
+ *      öncelik her yüzeyde aynı katalogdan seçilir.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,12 +28,6 @@ import {
 } from '../src/state/projectWritePolicy.js';
 import { selectAssignableProjects } from '../src/state/appState.js';
 import { hasTaskAssignmentScope } from '../src/server/authorization/authorization.js';
-import {
-  ADVANCED_ONLY_TASK_FIELDS,
-  SIMPLE_TASK_COLUMNS,
-  isSimpleTaskColumn,
-  simpleTaskProjection
-} from '../src/features/tasks/simpleTaskColumns.js';
 import { PRIORITIES } from '../src/domain/constants/index.js';
 
 function read(relativePath) {
@@ -242,89 +236,39 @@ test('anlık görüntü sorgusu görünürlüğü değil yalnızca SEÇİLEBİL�
   assert.match(scopeBlock, /FROM #ExecutiveScope es\s+WHERE @canAssignAllCorporate = 1/);
 });
 
-/* ── 2. Temel Kip Görevler ──────────────────────────────────────── */
+/* ── 2. Görev düzenleyicileri ───────────────────────────────────── */
 
-test('Görevler sayfası Temel Kipte ulaşılabilir', () => {
-  const shell = read('src/components/shell/AppShell.jsx');
-  assert.match(read('src/components/shell/navigation.js'), /SIMPLE_NAV_IDS = new Set\(\['ozet', 'veri',/);
-  assert.match(shell, /<SimpleTasksView onNewTask=/);
-});
-
-test('Temel Kip tablosu yalnızca hızlı görev tanımı alanlarını gösterir', () => {
-  const fields = SIMPLE_TASK_COLUMNS.map((column) => column.field);
-  assert.deepEqual(fields, ['proje', 'task', 'keyword', 'sorumlu', 'priority', 'status', 'targetFinish']);
-  for (const field of ADVANCED_ONLY_TASK_FIELDS) {
-    assert.equal(isSimpleTaskColumn(field), false, `${field} Temel Kipte gösterilmemelidir`);
-  }
-  // İzdüşüm yalnızca sade alanları taşır.
-  const projection = simpleTaskProjection({
-    proje: 'Proje', task: 'İş', keyword: 'Teklif', sorumlu: ['Ayşe'],
-    priority: 'high', status: 'todo', targetFinish: '2026-08-20',
-    progress: 40, plannedHours: 12, plannedStart: '2026-08-01', deps: [{ predecessorId: 'x' }]
-  });
-  assert.deepEqual(Object.keys(projection).sort(), fields.slice().sort());
-});
-
-test('Temel Kip görünümü gelişmiş alanları okumaz', () => {
-  const view = read('src/features/tasks/SimpleTasksView.jsx');
-  // Kapsamlı kipe ait alanlar tablo hücrelerinde HİÇ okunmaz.
-  for (const field of ADVANCED_ONLY_TASK_FIELDS) {
-    assert.equal(
-      view.includes(`task.${field}`),
-      false,
-      `task.${field} Temel Kip tablosunda okunmamalıdır`
-    );
-  }
-  // Kapsamlı Kipin sütun başlıkları da yoktur.
-  for (const label of ['Saat (P)', 'İlerleme<', '>Başlangıç<']) {
-    assert.equal(view.includes(label), false, `${label} sütunu Temel Kipte olmamalıdır`);
-  }
-  // Buna karşılık öncelik ve termin gösterilir.
-  assert.match(view, /resolvePriority\(task\.priority\)/);
-  assert.match(view, /fmt\(task\.targetFinish\)/);
-});
-
-test('Kapsamlı Kip tablosu ilerlemeyi korur ve efor saatini göstermez', () => {
+test('Liste ilerlemeyi ve plan tarihlerini korur efor saatini göstermez', () => {
   const view = read('src/features/tasks/TasksView.jsx');
-  for (const label of ['İlerleme', 'Başlangıç', 'Bitiş', 'Hedef']) {
-    assert.ok(view.includes(label), `${label} sütunu Kapsamlı Kipte kalmalıdır`);
+  for (const label of ['İlerleme', 'Başlangıç', 'Bitiş', 'Termin']) {
+    assert.ok(view.includes(`label="${label}"`), `${label} sütunu Listede kalmalıdır`);
   }
   assert.doesNotMatch(view, /Saat \(P\)|plannedHours|actualHours/);
 });
 
-test('Öncelik Temel Kipte tanımlanır, listelenir ve düzenlenir', () => {
-  const panel = read('src/features/simple/SimpleModePanel.jsx');
-  const drawer = read('src/features/task-detail/SimpleTaskDrawer.jsx');
-  const view = read('src/features/tasks/SimpleTasksView.jsx');
-
-  // Hızlı görev tanımında seçilir ve göreve YAZILIR.
-  assert.match(panel, /aria-label="Görev önceliği"/);
-  assert.match(panel, /priority: normalizePriorityId\(priority\)/);
-  // Sade tabloda hem gösterilir hem süzülür.
-  assert.match(view, /<FilterableTH label="Öncelik"/);
-  assert.match(view, /filter=\{filters\.priority\}/);
-  // Basit görev düzenleyicisinde değiştirilir.
-  assert.match(drawer, /aria-label="Görev önceliği"/);
-  assert.match(drawer, /save\(\{ priority: option\.id \}\)/);
-
-  // Katalog Kapsamlı Kiple AYNIDIR: ikinci bir öncelik modeli yoktur.
-  for (const file of [panel, drawer, view]) {
-    assert.match(file, /from '\.\.\/\.\.\/domain\/constants'/);
+test('öncelik kısa pencerede seçilir, çekmecede düzenlenir, Listede süzülür', () => {
+  const composer = read('src/features/task-detail/TaskComposer.jsx');
+  const drawer = read('src/features/task-detail/TaskDrawer.jsx');
+  const view = read('src/features/tasks/TasksView.jsx');
+  for (const editor of [composer, drawer]) {
+    assert.match(editor, /aria-label="Görev önceliği"/);
+    assert.match(editor, /save\(\{ priority: (?:option|priority)\.id \}\)/);
   }
+  assert.match(view, /<FilterableTH label="Öncelik"/);
+  // Katalog tektir: ikinci bir öncelik modeli yoktur.
+  for (const file of [composer, drawer, view]) assert.match(file, /from '\.\.\/\.\.\/domain\/constants(?:\/index\.js)?'/);
   assert.deepEqual(Object.keys(PRIORITIES), ['critical', 'high', 'medium', 'low']);
 });
 
-test('Temel Kip düzenleyicisi gelişmiş alanları açmaz', () => {
-  const drawer = read('src/features/task-detail/SimpleTaskDrawer.jsx');
-  // Yalnızca hızlı görev tanımı alanları düzenlenir; gelişmiş alanlar
-  // düzenleyiciye hiç girmez.
-  for (const field of ['progress', 'plannedHours', 'actualHours', 'deps', 'recurrence', 'wbsId', 'budget']) {
-    assert.equal(drawer.includes(`local.${field}`), false, `local.${field} Temel Kip düzenleyicisinde olmamalıdır`);
+test('kısa pencere plan alanlarını açmaz; çekmece hepsini korur', () => {
+  const composer = read('src/features/task-detail/TaskComposer.jsx');
+  for (const component of ['RecurrenceEditor', 'RelEditor', 'Baz plan']) {
+    assert.equal(composer.includes(component), false, `${component} kısa pencerede kullanılmamalıdır`);
   }
-  for (const component of ['RecurrenceEditor', 'RelEditor', 'BaselineSection']) {
-    assert.equal(drawer.includes(component), false, `${component} Temel Kipte kullanılmamalıdır`);
+  const drawer = read('src/features/task-detail/TaskDrawer.jsx');
+  for (const component of ['RecurrenceEditor', 'RelEditor', 'Baz plan']) {
+    assert.ok(drawer.includes(component), `${component} çekmecede kalmalıdır`);
   }
-  // Buna karşılık hatırlatma eylemi her iki kipte de bulunur.
   assert.match(drawer, /<TaskReminderButton task=\{task\}/);
 });
 

@@ -427,7 +427,7 @@ export function WbsGanttView() {
           })}
         </div>
 
-        <div className="gantt-right" ref={rightRef}>
+        <div className="gantt-right" ref={rightRef} role="region" aria-label="Zaman çizelgesi" tabIndex={0}>
           <div className="gantt-right-inner" style={{ width: totalWidth, position: 'relative', height: HEAD_H + rowTops.total }}>
             <div className="gantt-day-strip" style={{ gridTemplateColumns: `repeat(${days.length}, ${zoom}px)` }}>
               {days.map((day, index) => {
@@ -519,7 +519,7 @@ export function WbsGanttView() {
                   <Tooltip title={task.task} icon={<span style={{ width: 12, height: 8, borderRadius: 2, background: projectColor, display: 'inline-block' }} />} content={<>
                     <div className="rt-row"><span className="rt-label">Başlangıç</span><span className="rt-val">{fmt(task.plannedStart, 'dd MMM yyyy')}</span></div>
                     <div className="rt-row"><span className="rt-label">Bitiş</span><span className="rt-val">{fmt(task.plannedFinish, 'dd MMM yyyy')}</span></div>
-                    <div className="rt-row"><span className="rt-label">Hedef</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue-ink)' } : null}>{task.targetFinish ? fmt(task.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
+                    <div className="rt-row"><span className="rt-label">Termin</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue-ink)' } : null}>{task.targetFinish ? fmt(task.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
                     <div className="rt-sep" />
                     <div className="rt-row"><span className="rt-label">Durum</span><span className="rt-val">{status.label}</span></div>
                     <div className="rt-row"><span className="rt-label">İlerleme</span><span className="rt-val">{progress}%</span></div>

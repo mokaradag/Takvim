@@ -9,8 +9,7 @@ import { sendTaskReminderRequest } from './reminderClient.js';
 /**
  * "Hatırlatma e-postası gönder" eylemi.
  *
- * Silme simgesinin YANINDA durur ve hem Temel hem Kapsamlı Kipte aynı biçimde
- * çalışır. Üç davranış bilinçlidir:
+ * Silme simgesinin YANINDA durur. Üç davranış bilinçlidir:
  *
  *  - İstek sürerken düğme kapatılır: art arda tıklamak kopya ileti üretmez.
  *  - Başarı yalnızca SUNUCU iletiyi kabul ettiğinde bildirilir; istemci

@@ -127,7 +127,7 @@ test('yenileme durumu canlandırmaya bağlı olmadan görünür; son güncelleme
   const { dataRefreshCompletedLabel, dataRefreshLabel, dataRefreshLabelParts } = await import('../src/components/shell/dataRefreshLabel.js');
   // Geniş görünümde etiket görünürdür (görsel olarak gizlenmez).
   assert.match(shell, /\.topbar \.data-refresh-control \.data-refresh-label \{[^}]*position: static;[^}]*clip-path: none;/);
-  assert.match(control, /\{busy \? 'Yenileniyor…' : outcome\?\.failure \? 'Yenileme başarısız' : labelParts/);
+  assert.match(control, /\{busy \? 'Yenileniyor…' : refreshFailure \? 'Yenileme başarısız' : labelParts/);
   // Orta genişlikte yalnız önek görsel olarak gizlenir; saat görünür kalır ve
   // erişilebilir ad tam metni taşımaya devam eder (display: none kullanılmaz).
   assert.match(control, /<span className="data-refresh-label-prefix">\{`\$\{labelParts\.prefix\} `\}<\/span>\{labelParts\.time\}/);

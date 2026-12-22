@@ -120,7 +120,7 @@ Başarısız yenileme güncellik penceresini ilerletmez ve isteği başarısız 
 
 ## Demo ve Gerçek Sistem kipleri
 
-Demo kipi kalıcı değildir ve mevcut zengin örnek veri kümesini kullanır. SQL Server'ı veya Gerçek Sistem API'sini hiç çağırmaz. Gerçek Sistem kipi Demo başlangıç kayıtlarını içe aktarmaz veya birleştirmez. Depo değiştirmek uygulama durum sınırını yeniden kurar; sürekli `DEMO` göstergesi örnek verinin canlı sanılmasını önler. Temel/Kapsamlı ayrı bir kullanım kipi seçimidir.
+Demo kipi kalıcı değildir ve mevcut zengin örnek veri kümesini kullanır. SQL Server'ı veya Gerçek Sistem API'sini hiç çağırmaz. Gerçek Sistem kipi Demo başlangıç kayıtlarını içe aktarmaz veya birleştirmez. Depo değiştirmek uygulama durum sınırını yeniden kurar; sürekli `DEMO` göstergesi örnek verinin canlı sanılmasını önler.
 
 Gerçek Sistem hataları sessizce Demo'ya dönmez. Kullanıcı Gerçek Sistem hatasını görür ve isterse bilinçli olarak Demo'ya geçer.
 

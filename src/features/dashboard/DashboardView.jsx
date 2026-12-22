@@ -2,7 +2,7 @@
 import { DashboardPagination, DashboardResultLimit } from './DashboardListControls.jsx';
 import { useTaskTablePagination } from '../tasks/TaskTablePagination.jsx';
 import { KpiTaskModal } from './KpiTaskModal.jsx';
-import { useState as useState1, useMemo as useMemo1 } from 'react';
+import { useMemo, useState } from 'react';
 import { Icons } from '../../components/icons';
 import { parseDate, fmt, fmtAxisDate, addDays, diffDays } from '../../scheduling/dates';
 import { taskCompletionDate } from '../../scheduling/metrics';
@@ -12,31 +12,42 @@ import { AvatarStack, StatusPill, Donut, AreaChart } from '../../components/ui';
 import { TaskKeyword } from '../../components/TaskKeyword';
 import { Tooltip, CardHead, AnimatedNumber, HoverListCard } from '../../components/ui-extras';
 import { PeopleMetricTable, personUnitLabel } from '../../components/PeopleMetricTable';
-import { useAllPeople, useTasks, useTaskActions } from '../../state/hooks';
+import { useAppState } from '../../state/AppStateProvider';
+import { useAllPeople, useAssignmentScopeSicils, useTasks, useTaskActions } from '../../state/hooks';
 import { STATUS_DISTRIBUTION_BUCKETS, selectStatusDistribution } from './statusDistribution.js';
-import { selectOverdueAging, selectPlanHygiene } from './planHealth.js';
+import { CORE_HYGIENE_CHECK_IDS, selectOverdueAging, selectPlanHygiene } from './planHealth.js';
+import { HOME_FOCUSES, focusTasks, homeHeadline, homeTeamIds, resolveHomeFocus } from './homeFocus.js';
+import { Horizon } from './Horizon.jsx';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { selectDashboardWorkload } from './workloadProjection.js';
-import { resolveDashboardVariant } from './dashboardVariant.js';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import {
+  DATE_RANGE_FIELDS,
   DEFAULT_DATE_RANGE_PRESET,
   describeDateRange,
   filterTasksByDateRange,
   resolveDateRangeSelection
 } from '../shared/dateRangeFilter.js';
 
-/* ── Özet (Dashboard) ──────────────────────────────────── */
 /**
- * Tek pano, iki kip. Kartlar, hesaplar ve KPI penceresi ortaktır; Temel ve
- * Kapsamlı Kip farkı yalnızca `dashboardVariant.js` profilinden gelir.
+ * Ana sayfa: seçilen odağın (işlerim, ekibim, projeler) bugünü, zaman şeridi ve
+ * ölçümleri. Bütün kartlar aynı görev kümesinden hesaplanır.
  */
-export function DashboardView({ onNavigate, variant = 'advanced' }) {
-  const profile = resolveDashboardVariant(variant);
-  const copy = profile.text;
-  const allTasks = useTasks();
+export function DashboardView({ focusPreference = 'auto', onFocusChange, planDetails = true, onNavigate }) {
+  const workspaceTasks = useTasks();
   const people = useAllPeople();
+  const assignmentScopeSicils = useAssignmentScopeSicils();
+  const { currentUser, isExecutive } = useAppState();
   const { openTask: onOpenTask } = useTaskActions();
+  const focus = resolveHomeFocus(focusPreference, { isExecutive });
+  const teamIds = useMemo(
+    () => homeTeamIds({ currentUser, people, assignmentScopeSicils }),
+    [currentUser, people, assignmentScopeSicils]
+  );
+  const allTasks = useMemo(
+    () => focusTasks(workspaceTasks, focus, { currentUserId: currentUser?.id, teamIds }),
+    [workspaceTasks, focus, currentUser?.id, teamIds]
+  );
   // Referans gün KARARLI bir değerdir. `today()` her çizimde yeni bir `Date`
   // döndürür; doğrudan bağımlılık olarak kullanılsaydı tarihe duyarlı memolar
   // her çizimde yeniden hesaplanır, bağımlılıktan çıkarılsaydı pano gece
@@ -44,36 +55,41 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
   // Gün sınırı İZLENİR: sayfa gece yarısını açık geçtiğinde yeniden çizilir
   // ve tarihe duyarlı bütün memolar tazelenir.
   const todayKey = useTodayKey();
-  const today_ = useMemo1(() => parseDate(todayKey), [todayKey]);
-  const [detailCategory, setDetailCategory] = useState1(null);
-  const [detailOpener, setDetailOpener] = useState1(null);
+  const today_ = useMemo(() => parseDate(todayKey), [todayKey]);
+  const [detailCategory, setDetailCategory] = useState(null);
+  const [detailOpener, setDetailOpener] = useState(null);
   const showDetails = (id, opener) => { setDetailOpener(opener); setDetailCategory(id); };
-  const [workloadLimit, setWorkloadLimit] = useState1(5);
-  const [upcomingLimit, setUpcomingLimit] = useState1(5);
-  const [donutSel, setDonutSel] = useState1(null);
+  const [workloadLimit, setWorkloadLimit] = useState(5);
+  const [upcomingLimit, setUpcomingLimit] = useState(5);
+  const [donutSel, setDonutSel] = useState(null);
 
   // Pano bütün çalışma alanını özetliyordu: kurulum yaşlandıkça kartlar ve
   // tablolar yıllar önce kapanmış görevleri de sayıyor, "son dönemde ne oldu"
   // sorusu okunamaz hâle geliyordu. Aralık seçimi bütün türetilmiş ölçümlerin
   // ÖNÜNDE uygulanır ki her kart aynı kümeyi anlatsın.
-  const [dateRange, setDateRange] = useState1({ preset: DEFAULT_DATE_RANGE_PRESET, start: '', end: '' });
-  const activeRange = useMemo1(
+  const [dateRange, setDateRange] = useState({ preset: DEFAULT_DATE_RANGE_PRESET, start: '', end: '' });
+  const activeRange = useMemo(
     () => resolveDateRangeSelection(dateRange, today_),
     [dateRange, today_]
   );
-  // Hangi tarihin okunduğu kipe bağlıdır: Kapsamlı Kip görevin bütün etkinlik
-  // penceresini, Temel Kip yalnızca Termin'i tarar.
-  const tasks = useMemo1(
-    () => filterTasksByDateRange(allTasks, activeRange, profile.dateWindow),
-    [allTasks, activeRange, profile.dateWindow]
+  const [dateField, setDateField] = useState('activity');
+  const tasks = useMemo(
+    () => filterTasksByDateRange(allTasks, activeRange, DATE_RANGE_FIELDS.find((item) => item.id === dateField).window),
+    [allTasks, activeRange, dateField]
+  );
+  // Zaman şeridi bugüne bakar: kurumsal kapsamı izler, tarih aralığını izlemez.
+  const organizationTaskIds = dateRange.organizationTaskIds;
+  const horizonTasks = useMemo(
+    () => filterTasksByDateRange(allTasks, { organizationTaskIds }),
+    [allTasks, organizationTaskIds]
   );
 
   // Üst rozetler ve halka grafiği TEK kaynaktan beslenir: birbirini dışlayan
   // durum kovaları (bkz. statusDistribution.js). Daha önce kartlar durum
   // alanını doğrudan okuyordu; hem "devam eden" hem "geciken" sayılan bir görev
   // yüzünden kart "6 devam eden" derken halka aynı anda "3" gösteriyordu.
-  const distribution = useMemo1(() => selectStatusDistribution(tasks, today_), [tasks, today_]);
-  const bucketItems = useMemo1(() => {
+  const distribution = useMemo(() => selectStatusDistribution(tasks, today_), [tasks, today_]);
+  const bucketItems = useMemo(() => {
     const index = new Map(STATUS_DISTRIBUTION_BUCKETS.map((bucket) => [bucket.id, []]));
     for (const segment of distribution.segments) index.set(segment.id, segment.items || []);
     return index;
@@ -92,7 +108,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
   const todo = todoTasks.length;
   const compRate = distribution.completionRate;
 
-  const byProject = useMemo1(() => {
+  const byProject = useMemo(() => {
     const map = {};
     tasks.forEach(t => {
       map[t.proje] = map[t.proje] || { total: 0, done: 0 };
@@ -106,7 +122,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
 
   // Fotoğraf kimliği genel kişi dizininden ada göre yeniden çözülmez. Görev
   // kapsamında yetkili olarak gelen Sicil iş yükü satırına kadar korunur.
-  const workload = useMemo1(
+  const workload = useMemo(
     () => selectDashboardWorkload(tasks, people, today_, workloadLimit)
       .map((row) => ({ ...row, color: personColorVar(row.name) })),
     [tasks, people, today_, workloadLimit]
@@ -115,7 +131,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
   // Birikimli tamamlanma: bir görevin tamamlandığı gün GERÇEKLEŞEN bitiştir.
   // Planlanan bitişe bakmak, planı ileri bir tarihte olan ama bugün bitirilen
   // görevi eğriye hiç sokmuyordu.
-  const completionTrend = useMemo1(() => {
+  const completionTrend = useMemo(() => {
     const values = [];
     const labels = [];
     // Planlanan bitiş YEDEK DEĞİLDİR: gelecek aya planlanmış ama bugün bitirilen
@@ -136,7 +152,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
     return { values, labels };
   }, [tasks, today_]);
 
-  const upcoming = useMemo1(() => tasks
+  const upcoming = useMemo(() => tasks
     .filter(t => t.status !== 'done' && t.targetFinish && diffDays(t.targetFinish, today_) >= 0)
     .sort((a, b) => parseDate(a.targetFinish) - parseDate(b.targetFinish))
     .slice(0, upcomingLimit),
@@ -145,9 +161,8 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
   // Bağımlılık riski: bekleyen öncül SAYISI da burada hesaplanır. Kart daha
   // önce `deps.length` yazıyordu; bu, tamamlanmış öncülleri de sayan yanlış bir
   // rakamdı ("3 bekleyen bağımlılık" derken yalnızca biri bekliyor olabiliyordu).
-  // Bağımlılık Temel Kipte hiç yoktur: kart çizilmez ve `deps` okunmaz.
-  const risks = useMemo1(() => {
-    if (!profile.showDependencyRisks) return [];
+  const risks = useMemo(() => {
+    if (!planDetails) return [];
     const byId = new Map(tasks.map((task) => [task.id, task]));
     return tasks
       .map((task) => {
@@ -161,10 +176,10 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
       .filter(Boolean)
       .sort((left, right) => right.blockingCount - left.blockingCount)
       .slice(0, 4);
-  }, [tasks, profile.showDependencyRisks]);
+  }, [tasks, planDetails]);
 
   // Proje RAG (red/amber/green) sağlık göstergeleri.
-  const portfolioHealth = useMemo1(() => {
+  const portfolioHealth = useMemo(() => {
     const projHealth = {};
     tasks.forEach(t => {
       const overdue = t.status !== 'done' && t.targetFinish && diffDays(t.targetFinish, today_) < 0;
@@ -187,7 +202,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
   // bakmak, bugün biten ama planı daha eskiye düşen görevi saymıyor; buna
   // karşılık aylar önce bitmiş, planlanan bitişi bu haftaya düşen görevi
   // sayıyordu. Pencere son 7 günlük kayan aralıktır (bugün dahil).
-  const weeklyDelta = useMemo1(() => {
+  const weeklyDelta = useMemo(() => {
     const completedWithin = (fromDays, toDays) => tasks.filter((t) => {
       if (t.status !== 'done' || !t.actualFinish) return false;
       const gap = diffDays(parseDate(t.actualFinish), today_);
@@ -200,16 +215,16 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
 
   // Gecikme yaşlandırması ve plan bütünlüğü: tek bir "9 geciken" sayısı, dün
   // gecikmiş işle aylardır bekleyen işi aynı kefeye koyar.
-  const aging = useMemo1(() => selectOverdueAging(tasks, today_), [tasks, today_]);
+  const aging = useMemo(() => selectOverdueAging(tasks, today_), [tasks, today_]);
   // Sorumlu denetimi kişi dizinine göre ÇÖZÜLÜR: eşleşmeyen bir Sicil ya da
   // eski ad, alan dolu diye "sağlıklı" sayılmamalıdır (Ekip sayfası bu
   // referansları düşürür ve görev iş yükü tablosundan kaybolur).
-  const hygiene = useMemo1(
-    () => selectPlanHygiene(tasks, people, profile.hygieneCheckIds),
-    [tasks, people, profile.hygieneCheckIds]
+  const hygiene = useMemo(
+    () => selectPlanHygiene(tasks, people, planDetails ? null : CORE_HYGIENE_CHECK_IDS),
+    [tasks, people, planDetails]
   );
 
-  const cardScope = JSON.stringify(dateRange);
+  const cardScope = JSON.stringify([focus, dateField, dateRange]);
   const projectPage = useTaskTablePagination(byProject, cardScope, 5);
   const healthPage = useTaskTablePagination(portfolioHealth.portfolio, cardScope, 6);
   const statusDonut = distribution.segments;
@@ -225,7 +240,8 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
     <div className="col stagger dashboard">
       <DateRangeFilter
         sticky
-        label={profile.dateRangeLabel}
+        field={dateField}
+        onFieldChange={setDateField}
         value={dateRange}
         onChange={setDateRange}
         summary={activeRange
@@ -233,32 +249,50 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
           : `${allTasks.length} görev`}
       />
 
-      {/* Temel Kipte en sık istenen eylem: var olan Hızlı Görev Tanımı sekmesi. */}
-      {profile.showQuickTaskAction && (
-        <div className="dashboard-actions">
-          <button type="button" className="btn primary" onClick={() => onNavigate('takvim', 'entry')}>
-            <Icons.Plus size={14} /> Yeni Görev
-          </button>
+      <header className="home-head">
+        <div>
+          <h2>{homeHeadline(focus, horizonTasks, today_)}</h2>
+          <p>{longDate(today_)}</p>
         </div>
-      )}
+        <div className="seg" role="group" aria-label="Ana sayfa odağı">
+          {HOME_FOCUSES.map((item) => (
+            <button key={item.id} type="button" className={focus === item.id ? 'active' : ''} aria-pressed={focus === item.id} onClick={() => onFocusChange(item.id)}>
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </header>
 
       <div className="dashboard-kpi-grid">
         <Stat icon={<Icons.Briefcase size={16} />} label="Toplam görev" value={tasks.length} accent="var(--text)" trend={`${compRate}% tamamlandı`} items={tasks} onViewAll={(opener) => showDetails('all', opener)} onOpenTask={onOpenTask}
-          tip={copy.totalTip} />
+          tip="Seçili odaktaki açık ve tamamlanmış görevlerin sayısı. Tarih aralığı ve kurumsal süzgeç bu sayıyı daraltır." />
         {/* Haftalık değer uydurulmaz: son 7 günde tamamlananların gerçek sayısıdır. */}
         <Stat icon={<Icons.Check size={16} />} label="Tamamlanan" value={done} accent="var(--status-done)" trend={`+${weeklyDelta.thisWeekDone} bu hafta`} trendUp={weeklyDelta.thisWeekDone > 0} items={doneTasks} onViewAll={(opener) => showDetails('done', opener)} onOpenTask={onOpenTask}
-          tip={copy.doneTip} />
+          tip="Durumu 'Tamamlandı' olarak işaretlenmiş görev sayısı. Bu sayı tamamlanma oranını ve hız göstergelerini besler." />
         <Stat icon={<Icons.Clock size={16} />} label="Devam eden" value={progress} accent="var(--status-progress)" trend="aktif" items={progressTasks} onViewAll={(opener) => showDetails('in_progress', opener)} onOpenTask={onOpenTask}
-          tip={copy.progressTip} />
+          tip="Üzerinde çalışılan ve termini henüz geçmemiş görevler. Termini geçmiş olanlar “Geciken” kartında sayılır; Yapılacak, Devam eden, Geciken ve Tamamlanan kartlarının toplamı her zaman toplam görev sayısına eşittir." />
         <Stat icon={<Icons.Circle size={16} />} label="Yapılacak" value={todo} accent="var(--status-todo)" trend="başlanmadı" items={todoTasks} onViewAll={(opener) => showDetails('todo', opener)} onOpenTask={onOpenTask}
-          tip={copy.todoTip} />
-        <Stat icon={<Icons.Alert size={16} />} label="Geciken" value={overdue} accent="var(--status-overdue)" trend={overdue > 0 ? 'müdahale gerekli' : 'tertip'} trendDown={overdue > 0} items={overdueTasks} onViewAll={(opener) => showDetails('overdue', opener)} onOpenTask={onOpenTask}
+          tip="Henüz başlanmamış ve termini geçmemiş görevler. Halka grafiğindeki “Yapılacak” dilimiyle aynı kovadır." />
+        <Stat icon={<Icons.Alert size={16} />} label="Geciken" value={overdue} alert={overdue > 0} accent="var(--status-overdue)" trend={overdue > 0 ? 'müdahale gerekli' : 'tertip'} trendDown={overdue > 0} items={overdueTasks} onViewAll={(opener) => showDetails('overdue', opener)} onOpenTask={onOpenTask}
           tip={<>
-            <p>{copy.overdueTip}</p>
+            <p>Termini geçmiş ve hâlâ tamamlanmamış görevler.</p>
             <div className="rt-sep" />
             <div className="rt-row"><Icons.Alert size={12} className="rt-ico" /><span>Bu listeyi sıfırda tutmaya çalışın.</span></div>
           </>} />
       </div>
+
+      <Horizon
+        key={focus}
+        focus={focus}
+        tasks={horizonTasks}
+        people={people}
+        teamIds={teamIds}
+        today={today_}
+        onOpenTask={onOpenTask}
+        onShowAll={() => (focus === 'mine'
+          ? onNavigate('veri', { assigneeId: currentUser?.id })
+          : onNavigate(focus === 'team' ? 'kisi' : 'wbs'))}
+      />
 
       <div className="dashboard-main-grid">
         {/* Tamamlanma eğilimi */}
@@ -266,16 +300,18 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
           <CardHead
             icon={<Icons.TrendUp size={14} />}
             title="Tamamlanma eğilimi"
-            subtitle="Son 14 gün · birikimli"
+            subtitle={`Son 7 günde ${weeklyDelta.thisWeekDone} görev tamamlandı, ${weeklyDelta.delta === 0 ? 'önceki haftayla aynı' : `önceki haftadan ${Math.abs(weeklyDelta.delta)} ${weeklyDelta.delta > 0 ? 'fazla' : 'eksik'}`}`}
             infoAccent="var(--status-done)"
             infoIcon={<Icons.TrendUp size={12} />}
             info={<>
-              <p>{copy.completionTrendInfo}</p>
+              <p>Son 14 gün içinde tamamlanan görev sayısının birikimli değişimi. Bir görev, gerçekleşen bitiş tarihinde sayılır.</p>
               <div className="rt-sep" />
               <div className="rt-row"><span className="rt-label">Eğri dik</span><span className="rt-val" style={{ color: 'var(--status-done-ink)' }}>İvmelenme</span></div>
               <div className="rt-row"><span className="rt-label">Eğri yatay</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>Duraklama</span></div>
               <div className="rt-sep" />
               <div className="rt-row"><span className="rt-label">Toplam</span><span className="rt-val">{done} görev</span></div>
+              <div className="rt-row"><span className="rt-label">Son 7 gün</span><span className="rt-val">{weeklyDelta.thisWeekDone}</span></div>
+              <div className="rt-row"><span className="rt-label">Önceki 7 gün</span><span className="rt-val">{weeklyDelta.lastWeekDone}</span></div>
               <div className="rt-row"><span className="rt-label">Periyod</span><span className="rt-val">14 gün</span></div>
               <div className="rt-foot"><Icons.Sparkle size={11} /> İmleci eğri üzerinde gezdirerek günlük değeri görün.</div>
             </>}
@@ -341,6 +377,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
               {statusDonut.map((s) => (
                 <HoverListCard
                   key={s.id}
+                  childIsTrigger
                   title={s.label}
                   icon={<span style={{ width: 9, height: 9, borderRadius: 99, background: s.color, display: 'inline-block' }} />}
                   accent={s.color}
@@ -352,7 +389,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
                     <div className="rt-row"><span className="rt-label">Oran</span><span className="rt-val">{segmentShare(s.value)}%</span></div>
                     <div className="rt-bar"><div style={{ width: `${segmentShare(s.value)}%`, background: s.color }} /></div>
                     <div className="rt-sep" />
-                    <p>{(profile.simple && s.simpleExplain) || s.explain}</p>
+                    <p>{s.explain}</p>
                   </>}
                   renderItem={(t) => (
                     <button key={t.id} className="rt-list-item" onClick={() => onOpenTask(t)}>
@@ -388,7 +425,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
       </div>
 
       {/* Alt satırlar */}
-      <div className="dashboard-bottom-grid">
+      <div className={`dashboard-bottom-grid${focus === 'mine' ? ' is-pair' : ''}`}>
         <div className="card">
           <CardHead
             icon={<Icons.Briefcase size={14} />}
@@ -417,7 +454,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
                     <div className="rt-row"><span className="rt-label">Toplam görev</span><span className="rt-val">{p.value}</span></div>
                     <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done-ink)' }}>{p.done}</span></div>
                     <div className="rt-sep" />
-                    <div className="rt-row"><span className="rt-label">{profile.projectCompletionLabel}</span><span className="rt-val">{pct}%</span></div>
+                    <div className="rt-row"><span className="rt-label">İlerleme</span><span className="rt-val">{pct}%</span></div>
                   </>}
                 >
                   <div className="col" style={{ gap: 6, cursor: 'help', width: '100%' }}>
@@ -439,66 +476,70 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
           <DashboardPagination label="Projeler" {...projectPage} total={byProject.length} />
         </div>
 
-        <div className="card">
-          <CardHead
-            right={<DashboardResultLimit label="Ekip iş yükü" value={workloadLimit} onChange={setWorkloadLimit} />}
-            icon={<Icons.Users size={14} />}
-            title="Ekip iş yükü"
-            subtitle={`En yüklü ${workloadLimit} üye · görev kırılımı`}
-            infoAccent="var(--c-cyan)"
-            infoIcon={<Icons.Users size={12} />}
-            info={<>
-              <p>Görev sayısına göre en yüklü ekip üyeleri. Aşırı yüklenmiş bir kişiyi tespit etmek için bakın.</p>
-              <div className="rt-sep" />
-              <div className="rt-row"><span className="rt-label">Toplam</span><span className="rt-val">Kişiye atanmış tüm görevler</span></div>
-              <div className="rt-row"><span className="rt-label">Açık</span><span className="rt-val">Tamamlanmamış görevler</span></div>
-              <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>{copy.lateTaskLabel}</span></div>
-              <div className="rt-sep" />
-              <div className="rt-row"><Icons.Alert size={12} className="rt-ico" /><span>5+ açık görev: yük dengelemeyi düşünün</span></div>
-            </>}
-          />
-          <PeopleMetricTable
-            barLabel="Yük"
-            columns={[
-              { key: 'total', label: 'Toplam', title: 'Kişiye atanmış tüm görevler' },
-              { key: 'active', label: 'Açık', title: 'Tamamlanmamış görevler' },
-              { key: 'done', label: 'Biten', title: 'Tamamlanan görevler' },
-              { key: 'late', label: 'Geciken', title: copy.lateTaskLabel }
-            ]}
-            emptyText="Görev atanmış ekip üyesi yok."
-            rows={workload.map((row) => ({
-              id: row.id,
-              name: row.name,
-              person: row.person,
-              subtitle: personUnitLabel(row.person),
-              share: row.share,
-              barColor: row.late > 0 ? 'var(--status-overdue)' : row.color,
-              values: {
-                total: row.total,
-                active: { value: row.active, tone: 'muted' },
-                done: { value: row.done, tone: row.done > 0 ? 'done' : 'muted' },
-                late: { value: row.late, tone: row.late > 0 ? 'overdue' : 'muted' }
-              },
-              tooltip: <>
-                <div className="rt-row"><span className="rt-label">Toplam görev</span><span className="rt-val">{row.total}</span></div>
-                <div className="rt-row"><span className="rt-label">Açık</span><span className="rt-val">{row.active}</span></div>
-                <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done-ink)' }}>{row.done}</span></div>
-                {row.late > 0 && <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>{row.late}</span></div>}
-              </>
-            }))}
-          />
-        </div>
+        {/* Kendi işleriniz odaktayken iş arkadaşlarının yalnızca ortak görevleri
+            sayılırdı; eksik bir yük tablosu gösterilmez. */}
+        {focus !== 'mine' && (
+          <div className="card">
+            <CardHead
+              right={<DashboardResultLimit label="Ekip iş yükü" value={workloadLimit} onChange={setWorkloadLimit} />}
+              icon={<Icons.Users size={14} />}
+              title="Ekip iş yükü"
+              subtitle={`En yüklü ${workloadLimit} üye · görev kırılımı`}
+              infoAccent="var(--c-cyan)"
+              infoIcon={<Icons.Users size={12} />}
+              info={<>
+                <p>Görev sayısına göre en yüklü ekip üyeleri. Aşırı yüklenmiş bir kişiyi tespit etmek için bakın.</p>
+                <div className="rt-sep" />
+                <div className="rt-row"><span className="rt-label">Toplam</span><span className="rt-val">Kişiye atanmış tüm görevler</span></div>
+                <div className="rt-row"><span className="rt-label">Açık</span><span className="rt-val">Tamamlanmamış görevler</span></div>
+                <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>Termini geçmiş görevler</span></div>
+                <div className="rt-sep" />
+                <div className="rt-row"><Icons.Alert size={12} className="rt-ico" /><span>5+ açık görev: yük dengelemeyi düşünün</span></div>
+              </>}
+            />
+            <PeopleMetricTable
+              barLabel="Yük"
+              columns={[
+                { key: 'total', label: 'Toplam', title: 'Kişiye atanmış tüm görevler' },
+                { key: 'active', label: 'Açık', title: 'Tamamlanmamış görevler' },
+                { key: 'done', label: 'Biten', title: 'Tamamlanan görevler' },
+                { key: 'late', label: 'Geciken', title: 'Termini geçmiş görevler' }
+              ]}
+              emptyText="Görev atanmış ekip üyesi yok."
+              rows={workload.map((row) => ({
+                id: row.id,
+                name: row.name,
+                person: row.person,
+                subtitle: personUnitLabel(row.person),
+                share: row.share,
+                barColor: row.late > 0 ? 'var(--status-overdue)' : row.color,
+                values: {
+                  total: row.total,
+                  active: { value: row.active, tone: 'muted' },
+                  done: { value: row.done, tone: row.done > 0 ? 'done' : 'muted' },
+                  late: { value: row.late, tone: row.late > 0 ? 'overdue' : 'muted' }
+                },
+                tooltip: <>
+                  <div className="rt-row"><span className="rt-label">Toplam görev</span><span className="rt-val">{row.total}</span></div>
+                  <div className="rt-row"><span className="rt-label">Açık</span><span className="rt-val">{row.active}</span></div>
+                  <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done-ink)' }}>{row.done}</span></div>
+                  {row.late > 0 && <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>{row.late}</span></div>}
+                </>
+              }))}
+            />
+          </div>
+        )}
 
         <div className="card">
           <CardHead
             icon={<Icons.Clock size={14} />}
             title="Yaklaşan teslimler"
             right={<DashboardResultLimit label="Yaklaşan teslimler" value={upcomingLimit} onChange={setUpcomingLimit} />}
-            subtitle={copy.upcomingSubtitle(upcomingLimit)}
+            subtitle={`Termini en yakın ${upcomingLimit} görev`}
             infoAccent="var(--status-overdue)"
             infoIcon={<Icons.Clock size={12} />}
             info={<>
-              <p>{copy.upcomingInfo}</p>
+              <p>Termini en yakın olan, henüz tamamlanmamış görevler. Acil işlere bakmak için kullanın.</p>
               <div className="rt-sep" />
               <div className="rt-row"><span className="rt-label">Kırmızı sayı</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>≤ 3 gün</span></div>
               <div className="rt-row"><span className="rt-label">Tıklama</span><span className="rt-val">Detay panelini açar</span></div>
@@ -541,19 +582,17 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
       <div className="card">
         <CardHead
           icon={<Icons.Briefcase size={14} />}
-          title={profile.healthTitle}
-          subtitle={profile.healthSubtitle(portfolioHealth.portfolio.length)}
+          title="Portföy sağlığı"
+          subtitle={`${portfolioHealth.portfolio.length} proje · RAG değerlendirmesi`}
           infoAccent="var(--c-emerald)"
           infoIcon={<Icons.Briefcase size={12} />}
           info={<>
-            {profile.simple
-              ? <p>Projeler, geciken görev oranına göre renklendirilir.</p>
-              : <p><strong>RAG</strong> (Red-Amber-Green) projelerin sağlık durumunu öz olarak gösteren PMO standardıdır.</p>}
+            <p><strong>RAG</strong> (Red-Amber-Green) projelerin sağlık durumunu öz olarak gösteren PMO standardıdır.</p>
             <div className="rt-sep" />
             <div className="rt-row"><span style={{ width: 8, height: 8, borderRadius: 99, background: 'var(--status-done)' }} /><span><strong>Yeşil:</strong> &lt;%10 görev gecikmesi</span></div>
             <div className="rt-row"><span style={{ width: 8, height: 8, borderRadius: 99, background: 'var(--c-amber)' }} /><span><strong>Sarı:</strong> %10–30 görev gecikmesi</span></div>
             <div className="rt-row"><span style={{ width: 8, height: 8, borderRadius: 99, background: 'var(--status-overdue)' }} /><span><strong>Kırmızı:</strong> &gt;%30 görev gecikmesi</span></div>
-            {!profile.simple && <div className="rt-foot"><Icons.Sparkle size={11} /> Detaylar için Raporlar bölümüne bakın.</div>}
+            <div className="rt-foot"><Icons.Sparkle size={11} /> Detaylar için Raporlar bölümüne bakın.</div>
           </>}
           right={
             <div className="row" style={{ gap: 8 }}>
@@ -574,8 +613,8 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
                 accent={p.color}
                 icon={<span style={{ width: 10, height: 10, borderRadius: 2, background: p.color, display: 'inline-block' }} />}
                 content={<>
-                  <div className="rt-row"><span className="rt-label">{profile.healthStatusLabel}</span><span className="rt-val" style={{ color: ragColor }}>{p.rag === 'green' ? 'Yeşil' : p.rag === 'amber' ? 'Sarı' : 'Kırmızı'}</span></div>
-                  <div className="rt-row"><span className="rt-label">{profile.projectCompletionLabel}</span><span className="rt-val">{p.done} / {p.total} · {pct}%</span></div>
+                  <div className="rt-row"><span className="rt-label">RAG</span><span className="rt-val" style={{ color: ragColor }}>{p.rag === 'green' ? 'Yeşil' : p.rag === 'amber' ? 'Sarı' : 'Kırmızı'}</span></div>
+                  <div className="rt-row"><span className="rt-label">İlerleme</span><span className="rt-val">{p.done} / {p.total} · {pct}%</span></div>
                   {p.overdue > 0 && <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>{p.overdue}</span></div>}
                 </>}
               >
@@ -599,35 +638,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
             );
           })}
         </div>
-        <DashboardPagination label={profile.healthTitle} {...healthPage} total={portfolioHealth.portfolio.length} />
-      </div>
-
-      {/* Haftalık tamamlanma kesiti */}
-      <div className="dashboard-insights-grid">
-        <div className="card mini-kpi">
-          <CardHead
-            icon={<Icons.Check size={14} />}
-            title="Bu hafta tamamlanan"
-            infoAccent="var(--status-done)"
-            infoIcon={<Icons.Check size={12} />}
-            info={<>
-              <p>Son 7 günde tamamlanan görev sayısı ve önceki hafta ile karşılaştırma.</p>
-              <div className="rt-sep" />
-              <div className="rt-row"><span className="rt-label">Bu hafta</span><span className="rt-val">{weeklyDelta.thisWeekDone}</span></div>
-              <div className="rt-row"><span className="rt-label">Geçen hafta</span><span className="rt-val">{weeklyDelta.lastWeekDone}</span></div>
-            </>}
-          />
-          <div className="kpi-big" style={{ color: 'var(--status-done-ink)' }}>
-            <AnimatedNumber value={weeklyDelta.thisWeekDone} />
-          </div>
-          <div className="kpi-delta">
-            {weeklyDelta.delta > 0 && <><Icons.TrendUp size={11} style={{ color: 'var(--status-done-ink)' }} /> <span style={{ color: 'var(--status-done-ink)' }}>+{weeklyDelta.delta}</span></>}
-            {weeklyDelta.delta < 0 && <><Icons.TrendUp size={11} style={{ color: 'var(--status-overdue-ink)', transform: 'rotate(180deg)' }} /> <span style={{ color: 'var(--status-overdue-ink)' }}>{weeklyDelta.delta}</span></>}
-            {weeklyDelta.delta === 0 && <span>geçen hafta ile aynı</span>}
-            {weeklyDelta.delta !== 0 && <span style={{ color: 'var(--text-dim)' }}>· geçen haftaya kıyasla</span>}
-          </div>
-        </div>
-
+        <DashboardPagination label="Portföy sağlığı" {...healthPage} total={portfolioHealth.portfolio.length} />
       </div>
 
       <div className="dashboard-health-grid">
@@ -640,14 +651,14 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
             infoAccent="var(--status-overdue)"
             infoIcon={<Icons.Alert size={12} />}
             info={<>
-              <p>{copy.agingInfo}</p>
+              <p>Geciken görevler, termininin ÜZERİNDEN geçen gün sayısına göre gruplanır.</p>
               <div className="rt-sep" />
               <p>Tek bir gecikme sayısı, dün gecikmiş bir işle aylardır bekleyen bir işi aynı kefeye koyar. Yaşlandırma, önce hangi işe dönüleceğini gösterir.</p>
               <div className="rt-foot"><Icons.Sparkle size={11} /> Bir kovaya gelin: içindeki görevler listelenir.</div>
             </>}
           />
           {aging.total === 0 ? (
-            <div className="empty">{copy.agingEmpty}</div>
+            <div className="empty">Termini geçmiş görev yok.</div>
           ) : (
             <div className="col" style={{ gap: 8 }}>
               {aging.buckets.map((bucket) => (
@@ -690,19 +701,19 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
           )}
         </div>
 
-        {/* Eksik alan taşıyan görev hiçbir ölçüme girmez. Temel Kip aynı
-            denetimlerin yalnızca kendi gösterdiği alanlara bakanını açar. */}
+        {/* Eksik alan taşıyan görev hiçbir ölçüme girmez. Plan ayrıntılarını
+            kapatan kullanıcıya yalnızca gördüğü alanların denetimi gösterilir. */}
         <div className="card">
           <CardHead
             icon={<Icons.Check size={14} />}
-            title={profile.hygieneTitle}
+            title="Plan bütünlüğü"
             subtitle={`${hygiene.cleanCount} / ${hygiene.openCount} açık görev eksiksiz`}
             infoAccent="var(--c-emerald)"
             infoIcon={<Icons.Check size={12} />}
             info={<>
-              <p>{profile.hygieneIntro}</p>
+              <p>Açık görevlerde eksik kalan planlama alanları. Yalnızca tamamlanmamış görevler denetlenir.</p>
               <div className="rt-sep" />
-              <p>{profile.hygieneDetail}</p>
+              <p>Sorumlusu, termini veya planlanan tarihi olmayan bir görev iş yükü, gecikme ve kritik yol hesaplarının hiçbirine girmez; sessizce kaybolur.</p>
             </>}
             right={
               <span
@@ -729,7 +740,7 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
                   summary={<>
                     <div className="rt-row"><span className="rt-label">Eksik</span><span className="rt-val">{check.value}</span></div>
                     <div className="rt-sep" />
-                    <p>{(profile.simple && check.simpleExplain) || check.explain}</p>
+                    <p>{check.explain}</p>
                   </>}
                   renderItem={(t) => (
                     <button key={t.id} className="rt-list-item" onClick={() => onOpenTask(t)}>
@@ -790,7 +801,6 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
       )}
       {detailCategory && <KpiTaskModal
         referenceDay={today_}
-        variant={profile.id}
         title={detailCategory === 'all' ? 'Toplam görev' : STATUS_DISTRIBUTION_BUCKETS.find((bucket) => bucket.id === detailCategory)?.label}
         tasks={detailCategory === 'all' ? tasks : bucketItems.get(detailCategory) || []}
         onClose={() => setDetailCategory(null)} onOpenTask={onOpenTask} restoreFocusRef={detailOpener}
@@ -799,15 +809,17 @@ export function DashboardView({ onNavigate, variant = 'advanced' }) {
   );
 }
 
-export function Stat({ icon, label, value, accent, trend, trendUp, trendDown, tip, items, onOpenTask, onViewAll }) {
+function longDate(date) {
+  return date.toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+export function Stat({ icon, label, value, accent, alert = false, trend, trendUp, trendDown, tip, items, onOpenTask, onViewAll }) {
   const body = (
-    // Durum rengi yalnızca başlık şeridinin alt çizgisini ve değeri boyar;
-    // "Toplam görev" nötrdür ve şerit tonunda bir çizgi alır (bkz. globals.css · .stat).
-    <div className="stat" style={accent && accent !== 'var(--text)' ? { '--stat-color': accent } : undefined}>
-      {/* Etiket kart başlıklarıyla aynı mavi şerittir. Bilgi imi şeridin sağ
-          ucundadır; ipucu kartın tamamına bağlıdır, im yalnızca göstergedir. */}
+    // Durum rengini simge taşır; sayı yalnız dikkat isteyen kartta renklenir (bkz. globals.css · .stat).
+    <div className={`stat${alert ? ' is-alert' : ''}`} style={accent && accent !== 'var(--text)' ? { '--stat-color': accent } : undefined}>
+      {/* İpucu kartın tamamına bağlıdır; im yalnızca göstergedir. */}
       <div className="label">{icon}{label}{tip && <span className="info-btn" aria-hidden="true"><Icons.Info size={12} /></span>}</div>
-      <div className="value" style={{ color: accent }}><AnimatedNumber value={value} duration={900} /></div>
+      <div className="value"><AnimatedNumber value={value} duration={900} /></div>
       <div className={`delta ${trendUp ? 'up' : ''} ${trendDown ? 'down' : ''}`}>{trend}</div>
     </div>
   );

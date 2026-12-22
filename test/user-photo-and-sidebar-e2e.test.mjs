@@ -258,12 +258,11 @@ test('kenar çubuğu footer kısayolu kaldırıldı, Yardım sayfası ve gezinme
   }
   // Yardım sayfası ve gezinme öğesi yerinde.
   assert.match(navigation, /id: 'yardim'/);
-  assert.match(shell, /case 'yardim': return <HelpView \/>;/);
+  assert.match(shell, /case 'yardim': return <HelpView onOpenWelcome=\{openWelcome\} \/>;/);
 
-  // Tema, kip ve oturum kapatma denetimleri alt araç alanında korunur.
+  // Tema ve oturum kapatma denetimleri alt araç alanında korunur.
   assert.match(panel, /onToggleTheme/);
   assert.match(panel, /aria-label="Temayı değiştir"/);
-  assert.match(panel, /sidebar-mode-toggle/);
   assert.match(panel, /title="Oturumu kapat"/);
   assert.match(panel, /signOutState/);
   assert.doesNotMatch(panel, /useSignOut\(\)/);
@@ -310,7 +309,9 @@ test('tüm üretim Avatar/AvatarStack çağrıları kişi veya kanonik kimlik ta
     'src/components/shell/ProjectCreateDialog.jsx',
     'src/features/tasks/TasksView.jsx',
     'src/features/gantt/GanttView.jsx',
-    'src/features/simple/SimpleModePanel.jsx',
+    'src/features/task-detail/TaskComposer.jsx',
+    'src/features/dashboard/Horizon.jsx',
+    'src/features/daily-brief/DailyBrief.jsx',
     'src/features/project/ProjectWorkspaceView.jsx',
     // Raporlar "Kaynak kullanımı" ve Özet "Ekip iş yükü" kartları avatarı artık
     // ortak kişi ölçüm tablosu üzerinden çizer; kimlik güvencesi orada aranır.
@@ -356,7 +357,7 @@ test('kişi dizini bağlamı DOM düğümü eklemez ve kabuk ızgarasını bozma
   assert.match(context, /<PeopleDirectoryContext\.Provider value=\{lookup\}>\{children\}<\/PeopleDirectoryContext\.Provider>/);
 
   const shell = read('src/components/shell/AppShell.jsx');
-  const gridIndex = shell.indexOf('return (\n    <div className={`app app-mode-');
+  const gridIndex = shell.indexOf('return (\n    <div className={`app sidebar-is-');
   const providerIndex = shell.indexOf('<PeopleDirectoryProvider people={directoryPeople}>');
   assert.ok(gridIndex > 0 && providerIndex > gridIndex, 'sağlayıcı .app ızgarasının içinde olmalıdır');
 });

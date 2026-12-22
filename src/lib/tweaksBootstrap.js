@@ -5,9 +5,9 @@
  * `AppShell` monte edildikten sonra çalışır. `ApplicationRoot` ise ondan önce
  * Veri Kipi penceresini, kurumsal oturum kapısını ve yükleme ekranını çizer:
  * yüksek karşıtlığı açmış bir kullanıcı, bu uzun ömürlü ekranlar boyunca
- * erişilebilirlik ayarını kaybediyordu. "Hareketi azalt" ise daha da geç
- * uygulandığı için kip seçim penceresinin giriş animasyonu her açılışta bir kez
- * görünüyordu.
+ * erişilebilirlik ayarını kaybediyordu. Animasyon tercihi ise daha da geç
+ * uygulandığı için, animasyonları kapatmış kullanıcı giriş geçişini her
+ * açılışta bir kez görüyordu.
  *
  * Yazı ÖLÇEĞİ de aynı nedenle burada uygulanır: yalnızca `useApplyTweaks`
  * içinde yazıldığında, büyütülmüş yazı seçen kullanıcı bu ekranları %100'de
@@ -35,6 +35,9 @@ export const TWEAKS_STORAGE_KEY = 'mergen_rota_tweaks_v1';
 //          zemin, üzerine gelme ve seçim tonu üzerinde ≥ 4.5:1.
 // Ayarlar sayfası yalnızca ACCENT_FAMILIES listesini gösterir.
 export const ACCENT_FAMILIES = [
+  { value: '#003087', name: 'Kurumsal Mavi',
+    light: { fill: '#003087', fg: '#ffffff', ink: '#003087' },
+    dark: { fill: '#8fb1f5', fg: '#14161c', ink: '#a5c1f8' } },
   { value: '#ff5620', name: 'Turuncu',
     light: { fill: '#c2411c', fg: '#ffffff', ink: '#a33718' },
     dark: { fill: '#ff885e', fg: '#14161c', ink: '#ff9a76' } },
@@ -144,7 +147,7 @@ export function applyAccent(style, value, presets, defaultAccent, normalize = no
 export function bodyClassesForTweaks(tweaks = {}) {
   tweaks = mergeTweakPreferences(TWEAK_DEFAULTS, tweaks);
   const classes = [tweaks.theme === 'light' ? 'theme-light' : 'theme-dark'];
-  if (tweaks.reduceMotion) classes.push('reduce-motion');
+  if (!tweaks.animations) classes.push('reduce-motion');
   if (tweaks.highContrast) classes.push('high-contrast');
   if (tweaks.showEmblem === false) classes.push('no-emblem');
   return classes;
@@ -179,7 +182,7 @@ t=(${mergeTweakPreferences.toString()})(t,p);
 var c=document.body.classList;
 c.toggle('theme-light',t.theme==='light');
 c.toggle('theme-dark',t.theme!=='light');
-c.toggle('reduce-motion',!!t.reduceMotion);
+c.toggle('reduce-motion',!t.animations);
 c.toggle('high-contrast',!!t.highContrast);
 c.toggle('no-emblem',t.showEmblem===false);
 var s=Number(t.fontScale)||1;

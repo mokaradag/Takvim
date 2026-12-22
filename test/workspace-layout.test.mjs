@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import postcss from 'postcss';
 import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 
-const { NAV_ITEMS, contentClassName } = await import('../src/components/shell/navigation.js');
+const { contentClassName, navigationItems } = await import('../src/components/shell/navigation.js');
 const { DashboardView } = await import('../src/features/dashboard/DashboardView.jsx');
 const { ReportsView, PerformanceReportsView } = await import('../src/features/reports/ReportsView.jsx');
 const { TaskActivitiesView } = await import('../src/features/reports/TaskActivitiesView.jsx');
@@ -51,9 +51,10 @@ test('Özet başlık alanını kaldırır; Özet ve Performans filtreleri yapı�
   assert.equal(declaration('.stagger > .workspace-sticky', 'animation'), 'none');
 });
 
-test('Proje Yapısı sekmeleri ortak çalışma alanı sınırına yapışır', () => {
-  const source = read('src/features/project/ProjectWorkspaceView.jsx');
-  assert.match(source, /project-workspace-tabs workspace-sticky/);
+test('plan görünümlerinin sekmeleri kaydırılan içeriğin dışında durur', () => {
+  const shell = read('src/components/shell/AppShell.jsx');
+  const tabs = shell.indexOf('<PlanViewTabs');
+  assert.ok(tabs > 0 && tabs < shell.indexOf('className={contentClassName('), 'sekme şeridi içerikle birlikte kaymaz');
   assert.equal(declaration('.workspace-sticky', 'position'), 'sticky');
   assert.equal(declaration('.project-workspace-page', 'overflow'), undefined);
 });
@@ -81,7 +82,7 @@ test('Görev Hareketleri yalnız etkin paneli esnetir ve satırlar için kaydır
   // `rapor`'dur. Bağ kopar da sınıf başka bir adla üretilirse aşağıdaki CSS
   // kuralı hiçbir öğeyle eşleşmez ve tablo boş alan bırakır. Bu yüzden kimlik
   // ve seçici ayrı ayrı değil, kabuğun GERÇEK üreticisiyle birlikte denetlenir.
-  const reportsNavItem = NAV_ITEMS.find((item) => item.id === 'rapor');
+  const reportsNavItem = navigationItems(true).find((item) => item.id === 'rapor');
   assert.ok(reportsNavItem, 'rapor gezinme öğesi bulunmalıdır');
   assert.ok(contentClassName(reportsNavItem.id).split(' ').includes('content-rapor'));
   assert.match(read('src/components/shell/AppShell.jsx'), /className=\{contentClassName\(view,/);

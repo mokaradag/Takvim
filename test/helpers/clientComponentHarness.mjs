@@ -14,6 +14,7 @@ export function useDataLifecycleState() { return globalThis.${CLIENT_STATE}.data
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (/(^|\/)AppStateProvider(?:\.jsx)?$/.test(specifier)) return { url: stateModule, shortCircuit: true };
+    if (specifier === 'next/image') return { url: new URL('./nextImageStub.mjs', import.meta.url).href, shortCircuit: true };
     if (specifier.startsWith('.') && extname(specifier) === '' && context.parentURL?.startsWith('file:')) {
       const base = resolve(dirname(fileURLToPath(context.parentURL)), specifier);
       const file = [`${base}.js`, `${base}.jsx`, resolve(base, 'index.js'), resolve(base, 'index.jsx')].find(existsSync);

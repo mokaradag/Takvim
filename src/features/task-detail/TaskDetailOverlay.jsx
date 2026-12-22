@@ -11,11 +11,14 @@ import {
 import { projectWriteFailure, resolveTaskMutationAccess, taskCreationScopeInProject } from '../../state/projectWritePolicy.js';
 import { resolveTaskEditorAccess, taskEditorPatch } from '../../state/taskEditorCommit.js';
 import { ReadOnlyTaskDrawer } from './ReadOnlyTaskDrawer';
-import { SimpleTaskDrawer } from './SimpleTaskDrawer';
+import { TaskComposer } from './TaskComposer';
 import { TaskDrawer } from './TaskDrawer';
 import { normalizeTaskAssigneePatch } from './taskAssigneePatch.js';
 
-function TaskEditor({ task, simple, creationDraft, tasks, projects, assignableProjects, people, currentUser, scheduleRequests }) {
+function TaskEditor({
+  task, creationDraft, tasks, projects, assignableProjects, people, currentUser, scheduleRequests,
+  planDetailsOpen, onPlanDetailsChange, newTask
+}) {
   const { closeTask, saveTaskEdits, deleteTask, submitScheduleChange, updateTaskDraft, cancelTaskDraft, saveTaskDraft, registerTaskEditorDraft, reloadData } = useTaskActions();
   const [displayTask, setDisplayTask] = useState(task);
   const [saving, setSaving] = useState(false);
@@ -36,6 +39,9 @@ function TaskEditor({ task, simple, creationDraft, tasks, projects, assignablePr
       : pendingRef.current.has(id)
   )), [registerTaskEditorDraft, task.id]);
   const isCreating = creationDraft?.task?.id === task.id;
+  // Yeni görev önce kısa pencerede açılır; "Tüm ayrıntılar" AYNI taslağı çekmeceye taşır.
+  const [composing, setComposing] = useState(isCreating);
+  const [notifyFromComposer, setNotifyFromComposer] = useState(false);
   const calendars = useCalendars();
   const assignmentScopeSicils = useAssignmentScopeSicils();
   const writeState = { projects, tasks, assignableProjects, assignmentScopeSicils, currentUser, calendars };
@@ -116,13 +122,13 @@ function TaskEditor({ task, simple, creationDraft, tasks, projects, assignablePr
     const pending = (async () => {
       let result;
       if (isCreating) {
-        result = await saveTaskDraft(input, { generateSeries: seriesRef.current, ...saveOptions, syncKeywordCatalog: simple, relatedEdits: [...pendingRef.current.values()] });
+        result = await saveTaskDraft(input, { generateSeries: seriesRef.current, ...saveOptions, syncKeywordCatalog: true, relatedEdits: [...pendingRef.current.values()] });
       } else {
         const previous = pendingRef.current.get(task.id);
         const edits = new Map(pendingRef.current);
         edits.set(task.id, { id: task.id, version: previous?.version || task.version, patch: taskEditorPatch(task, input) });
         result = await saveTaskEdits([...edits.values()], {
-          generateSeries: seriesRef.current, ...saveOptions, taskId: task.id, syncKeywordCatalog: simple,
+          generateSeries: seriesRef.current, ...saveOptions, taskId: task.id, syncKeywordCatalog: true,
           onRebase: (rebased) => {
             for (const edit of rebased) {
               const staged = pendingRef.current.get(edit.id);
@@ -142,6 +148,7 @@ function TaskEditor({ task, simple, creationDraft, tasks, projects, assignablePr
         );
         if (!requestResult.ok) return { ok: false, error: { message: requestResult.message } };
         if (assignmentRequest) await reloadData?.({ preserveFailedTaskUpdates: true });
+        if (isCreating) newTask?.remember(input.projectId);
         if (mountedRef.current) await closeTask();
       } else {
         setSaveError(result?.error?.message || 'Görev kaydedilemedi.');
@@ -198,22 +205,55 @@ function TaskEditor({ task, simple, creationDraft, tasks, projects, assignablePr
     scheduleRequests: scheduleRequests.filter((request) => String(request.taskId) === String(task.id)),
     onProposeSchedule: submitScheduleChange
   };
-  return simple ? <SimpleTaskDrawer {...common} /> : <TaskDrawer
+  const editorAccess = {
+    canManageRecurrence: isCreating ? Boolean(creationScope) : draftAccess.canManageRecurrence,
+    canManageStructure: isCreating ? creationScope === 'FULL' : draftAccess.canManageStructure,
+    canChooseWbs: isCreating
+      ? Boolean(creationScope) && creationScope !== 'ASSIGNMENT'
+      : draftAccess.canChooseWbs
+  };
+  if (isCreating && composing) {
+    return (
+      <TaskComposer
+        {...common}
+        tasks={tasks}
+        newTask={newTask}
+        canChooseWbs={editorAccess.canChooseWbs}
+        selfOnly={creationScope === 'ASSIGNEE_CREATE'}
+        planDetailsOpen={planDetailsOpen}
+        onCreateNext={async (input, options) => {
+          const result = await onSave(input, options);
+          // Aynı projede ardışık görev girişi: yalnızca proje ve sorumlular sürer.
+          if (result?.ok) await newTask?.open({ projectId: input.projectId, assigneeIds: input.assigneeIds, sorumlu: input.sorumlu });
+          return result;
+        }}
+        onShowDetails={(notify) => { setNotifyFromComposer(notify); setComposing(false); }}
+      />
+    );
+  }
+  return <TaskDrawer
     {...common}
+    {...editorAccess}
     tasks={tasks}
     savedTask={task}
     onUpdateRelatedTask={onUpdate}
     generateSeries={generateSeries}
     onPrepareSeries={() => { seriesRef.current = true; setGenerateSeries(true); return { ok: true, staged: true }; }}
-    canManageRecurrence={isCreating ? Boolean(creationScope) : draftAccess.canManageRecurrence}
-    canManageStructure={isCreating ? creationScope === 'FULL' : draftAccess.canManageStructure}
-    canChooseWbs={isCreating
-      ? Boolean(creationScope) && creationScope !== 'ASSIGNMENT'
-      : draftAccess.canChooseWbs}
+    initialNotifyAssignees={notifyFromComposer}
+    planDetailsOpen={planDetailsOpen}
+    onPlanDetailsChange={onPlanDetailsChange}
   />;
 }
 
-export function TaskDetailOverlay({ simple = false }) {
+/**
+ * Seçili görevin ya da yeni görev taslağının penceresi.
+ *
+ * @param {object} props
+ * @param {boolean} [props.planDetailsOpen] çekmecede plan alanları açık mı (kalıcı tercih)
+ * @param {(open: boolean) => void} [props.onPlanDetailsChange]
+ * @param {object} [props.newTask] bkz. useNewTask.jsx
+ */
+export function TaskDetailOverlay({ planDetailsOpen = true, onPlanDetailsChange = null, newTask = null }) {
   const task = useSelectedTask();
   const creationDraft = useTaskCreationDraft();
   const tasks = useAllTasks();
@@ -225,5 +265,8 @@ export function TaskDetailOverlay({ simple = false }) {
   const requestQuery = useScheduleRequestQuery({ tab: 'sent', status: 'PENDING', taskId: task?.id }, Boolean(task?.id && creationDraft?.task?.id !== task.id));
   const scheduleRequests = scheduleRequestItems(previewRequests, requestQuery);
   if (!task) return null;
-  return <TaskEditor key={task.id} {...{ task, simple, creationDraft, tasks, projects, assignableProjects, people, currentUser, scheduleRequests }} />;
+  return <TaskEditor key={task.id} {...{
+    task, creationDraft, tasks, projects, assignableProjects, people, currentUser, scheduleRequests,
+    planDetailsOpen, onPlanDetailsChange, newTask
+  }} />;
 }

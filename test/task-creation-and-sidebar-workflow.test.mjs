@@ -70,14 +70,15 @@ test('localStorage özelliğine erişim reddedilirse varsayılan tercih güvenle
 });
 
 test('yeni görev düğmesi yalnızca taslak açar, kalıcı yazma Kaydet eylemine aittir', () => {
-  const tasksView = read('src/features/tasks/TasksView.jsx');
+  const newTask = read('src/features/task-detail/useNewTask.jsx');
   const provider = read('src/state/AppStateProvider.jsx');
   const detailOverlay = read('src/features/task-detail/TaskDetailOverlay.jsx');
-  const advancedDrawer = read('src/features/task-detail/TaskDrawer.jsx');
-  const simpleDrawer = read('src/features/task-detail/SimpleTaskDrawer.jsx');
+  const drawer = read('src/features/task-detail/TaskDrawer.jsx');
+  const composer = read('src/features/task-detail/TaskComposer.jsx');
 
-  assert.match(tasksView, /const createTask = \(\) => beginTaskDraft\(\);/);
-  assert.doesNotMatch(tasksView, /onAddTask/);
+  // Başlık boş açılır: varsayılan bir ad, yazılmadan kaydedilebilirdi.
+  assert.match(newTask, /return beginTaskDraft\(\{ task: '', \.\.\.input, projectId \}\);/);
+  assert.doesNotMatch(newTask, /addTask\(/);
 
   const draftStart = provider.indexOf('const beginTaskDraft');
   const draftEnd = provider.indexOf('const updateTaskDraft', draftStart);
@@ -95,14 +96,12 @@ test('yeni görev düğmesi yalnızca taslak açar, kalıcı yazma Kaydet eylemi
   assert.ok(activeDraftCheck > saveStart && draftClear > activeDraftCheck);
 
   assert.match(detailOverlay, /const canManageDraft = creationScope === 'FULL' \|\| creationScope === 'ASSIGNMENT'/);
-  assert.match(detailOverlay, /canChooseWbs=\{isCreating\s*\? Boolean\(creationScope\) && creationScope !== 'ASSIGNMENT'/);
+  assert.match(detailOverlay, /canChooseWbs: isCreating\s*\? Boolean\(creationScope\) && creationScope !== 'ASSIGNMENT'/);
 
-  assert.match(advancedDrawer, /const primaryAction = \(wbsId = local\.wbsId\) => onSave\?\.\(/);
-  assert.match(simpleDrawer, /const primaryAction = \(\) => onSave\?\.\(/);
-  for (const drawer of [advancedDrawer, simpleDrawer]) {
-    assert.match(drawer, /'Kaydet'/);
-    assert.doesNotMatch(drawer, /'Tamam'/);
-  }
+  assert.match(drawer, /const primaryAction = \(wbsId = local\.wbsId\) => onSave\?\.\(/);
+  assert.match(drawer, /'Kaydet'/);
+  assert.match(composer, /onClick=\{\(\) => submit\(onSave\)\}/);
+  for (const source of [drawer, composer]) assert.doesNotMatch(source, /'Tamam'/);
 });
 
 test('taslak sıfırlama onayı reddedilince sağlayıcı görevi değiştirmez', async (t) => {

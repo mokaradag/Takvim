@@ -104,7 +104,7 @@ test('rozetler ve halka aynı kovalardan beslenir: hiçbir görev iki kez sayıl
 
 test('Özet rozetleri kova listelerinden türetilir', () => {
   const dashboard = read('src/features/dashboard/DashboardView.jsx');
-  assert.match(dashboard, /const bucketItems = useMemo1\(/);
+  assert.match(dashboard, /const bucketItems = useMemo\(/);
   assert.match(dashboard, /const progressTasks = bucketItems\.get\('in_progress'\) \|\| \[\]/);
   assert.match(dashboard, /const overdueTasks = bucketItems\.get\('overdue'\) \|\| \[\]/);
   // Durum alanını doğrudan okuyan eski süzgeçler geri dönmemeli.

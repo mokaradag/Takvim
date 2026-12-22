@@ -1,37 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
-import {
-  ADMIN_NAV_IDS,
-  NAV_ITEMS,
-  SIMPLE_LANDING_VIEW,
-  SIMPLE_NAV_IDS,
-  navigationItems
-} from '../src/components/shell/navigation.js';
-import {
-  ADVANCED_ONLY_TASK_FIELDS,
-  SIMPLE_TASK_COLUMNS
-} from '../src/features/tasks/simpleTaskColumns.js';
 import {
   STATUS_DISTRIBUTION_BUCKETS,
   selectStatusDistribution
 } from '../src/features/dashboard/statusDistribution.js';
-import { SIMPLE_QUALITY_CHECK_IDS, selectPlanHygiene } from '../src/features/dashboard/planHealth.js';
-import { resolveDashboardVariant } from '../src/features/dashboard/dashboardVariant.js';
+import { CORE_HYGIENE_CHECK_IDS, selectPlanHygiene } from '../src/features/dashboard/planHealth.js';
 import { departmentKey, unitKey } from '../src/domain/organization/organizationHierarchy.js';
 
 const { KpiTaskModal } = await import('../src/features/dashboard/KpiTaskModal.jsx');
 const { DashboardView } = await import('../src/features/dashboard/DashboardView.jsx');
-const { TaskDate } = await import('../src/features/tasks/TaskDate.jsx');
 const { TaskTablePagination } = await import('../src/features/tasks/TaskTablePagination.jsx');
 const { TaskOrganizationFilterControls } = await import('../src/features/tasks/TaskOrganizationFilterControls.jsx');
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const read = (relativePath) => fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
 
 const REFERENCE_DAY = new Date(2026, 8, 20);
 
@@ -40,8 +21,6 @@ const people = [
   { id: '200', name: 'Aynı Ad', employeeNo: '200', organization: { directorate: 'D2', department: 'M2', unit: 'B2' } }
 ];
 
-// Gizli planlama alanları bilerek AYRIŞTIRILIR: Temel yüzeyde görünürlerse
-// tarihleri yılından tanınır.
 const tasks = [
   {
     id: 'a', projectId: 'p1', proje: 'Proje 1', task: 'İlk görev', keyword: 'Teklif',
@@ -62,47 +41,16 @@ const column = (view, label) => findElement(view.output, (node) => node.props?.l
 const headerLabels = (view) => findElement(view.output, (node) => node.type === 'thead')
   .props.children.props.children.map((cell) => cell.props.label);
 
-function withSimpleModal(run, props = {}) {
+function withModal(run, props = {}) {
   globalThis[CLIENT_STATE] = { selectedTask: null, people };
   const view = mountComponent(KpiTaskModal, {
-    title: 'Toplam görev', tasks, variant: 'simple',
+    title: 'Toplam görev', tasks,
     referenceDay: REFERENCE_DAY, onClose() {}, onOpenTask() {}, ...props
   });
   try { run(view); } finally { view.unmount(); delete globalThis[CLIENT_STATE]; }
 }
 
-/* ── 1. Gezinme ve açılış sayfası ───────────────────────────────── */
-
-test('Temel Kip gezinmesi Özet ile başlar ve Kapsamlı gezinme değişmez', () => {
-  assert.ok(SIMPLE_NAV_IDS.has('ozet'));
-  assert.equal(SIMPLE_LANDING_VIEW, 'ozet');
-  assert.deepEqual(
-    navigationItems(true, false).map((item) => item.label),
-    ['Özet', 'Görevler', 'Talepler', 'Takvim', 'Kullanım Rehberi', 'Ayarlar']
-  );
-  // Yönetici davranışı korunur: sayfa yalnızca sistem yöneticisine açılır.
-  assert.equal(navigationItems(true, false).some((item) => ADMIN_NAV_IDS.has(item.id)), false);
-  assert.ok(navigationItems(true, true).some((item) => item.id === 'sistem'));
-  // Kapsamlı gezinme yönetici sayfası dışında bütün sayfaları taşımaya devam eder.
-  assert.deepEqual(
-    navigationItems(false, false).map((item) => item.id),
-    NAV_ITEMS.filter((item) => !ADMIN_NAV_IDS.has(item.id)).map((item) => item.id)
-  );
-});
-
-test('Temel Kip seçimi Özet sayfasına iner ve Özet kip profiliyle çizilir', () => {
-  const shell = read('src/components/shell/AppShell.jsx');
-  assert.match(shell, /if \(mode === 'simple'\) \{[\s\S]*?navigate\(SIMPLE_LANDING_VIEW\);/);
-  assert.match(shell, /if \(!SIMPLE_NAV_IDS\.has\(view\) && !ADMIN_NAV_IDS\.has\(view\)\) navigate\(SIMPLE_LANDING_VIEW\);/);
-  assert.match(shell, /case 'ozet': return <DashboardView variant=\{simpleMode \? 'simple' : 'advanced'\} onNavigate=\{navigate\} \/>;/);
-  // Görev ayrıntısı Temel Kipte sade panelden açılır: pano ayrı bir bileşen
-  // kurmaz, ortak `openTask` eylemini kullanır.
-  assert.match(read('src/features/dashboard/DashboardView.jsx'), /const \{ openTask: onOpenTask \} = useTaskActions\(\);/);
-  assert.match(shell, /<TaskDetailOverlay simple=\{simpleMode\} \/>/);
-  assert.match(read('src/features/task-detail/TaskDetailOverlay.jsx'), /simple \? <SimpleTaskDrawer \{\.\.\.common\} \/>/);
-});
-
-/* ── 2. Durum sınıflandırması ────────────────────────────────────── */
+/* ── 1. Durum sınıflandırması ────────────────────────────────────── */
 
 test('Geciken kovası kanonik sınıflandırmayı kullanır ve kovalar birbirini dışlar', () => {
   const sample = [
@@ -136,51 +84,16 @@ test('Geciken kovası kanonik sınıflandırmayı kullanır ve kovalar birbirini
   );
 });
 
-/* ── 3. Temel KPI penceresi ──────────────────────────────────────── */
+/* ── 2. KPI penceresi ──────────────────────────────────────── */
 
-test('Temel KPI sütunları Görevler sayfasının sözleşmesinden türer', () => {
-  const simple = resolveDashboardVariant('simple');
-  assert.deepEqual(simple.kpiColumns.map((col) => col.key), SIMPLE_TASK_COLUMNS.map((col) => col.field));
-  assert.deepEqual(simple.kpiColumns.map((col) => col.label), SIMPLE_TASK_COLUMNS.map((col) => col.label));
-  for (const field of ADVANCED_ONLY_TASK_FIELDS) {
-    assert.equal(simple.kpiColumns.some((col) => col.key === field), false, `${field} Temel KPI penceresinde olmamalıdır`);
-  }
-  // Bilinmeyen değer Kapsamlı profile düşer; Temel sınırı kazayla açılmaz.
-  assert.equal(resolveDashboardVariant('bilinmeyen').id, 'advanced');
-  assert.equal(resolveDashboardVariant().id, 'advanced');
-});
-
-test('Temel KPI penceresi yalnızca Temel sütunlarını çizer', () => withSimpleModal((view) => {
-  assert.deepEqual(headerLabels(view), ['Proje', 'Görev', 'Kısa açıklama', 'Sorumlular', 'Öncelik', 'Durum', 'Termin']);
-  for (const label of ['Başlangıç', 'Bitiş', 'Hedef', 'İlerleme']) {
-    assert.equal(column(view, label), null, `${label} sütunu Temel Kipte çizilmemelidir`);
-  }
-  // Hücreler de sade alan kümesidir: gizli planlama alanı DOM'a hiç girmez.
-  const cellKeys = [...new Set(rows(view).flatMap((row) => row.props.children.map((cell) => cell.key)))];
-  assert.deepEqual(cellKeys, SIMPLE_TASK_COLUMNS.map((col) => col.field));
-  for (const field of ADVANCED_ONLY_TASK_FIELDS) assert.equal(cellKeys.includes(field), false, field);
-  // Tek tarih hücresi Termin'dir.
-  const dateFields = new Set();
-  const collectDates = (node) => {
-    if (Array.isArray(node)) { node.forEach(collectDates); return; }
-    if (!node || typeof node !== 'object') return;
-    if (node.type === TaskDate) dateFields.add(node.props.field);
-    collectDates(node.props?.children);
-  };
-  collectDates(rows(view));
-  assert.deepEqual([...dateFields], ['targetFinish']);
-  // Planlanan/gerçekleşen tarih açıklaması Temel Kipte anlamsızdır.
-  assert.equal(findElement(view.output, (node) => node.type === TaskTablePagination).props.showDateLegend, false);
-}));
-
-test('Temel KPI penceresi sütun süzgeçlerini, Sicil ayrımını ve sayfalamayı korur', () => withSimpleModal((view) => {
+test('KPI penceresi sütun süzgeçlerini, Sicil ayrımını ve sayfalamayı korur', () => withModal((view) => {
   // Varsayılan sıralama TERMİN alanına göre eskiden yeniye: 'b' (15 Eylül)
   // 'a'dan (25 Eylül) önce gelir.
   assert.deepEqual(rows(view).map((row) => row.key), ['b', 'a']);
 
-  column(view, 'Kısa açıklama').props.onFilter(['Teklif']); view.render();
+  column(view, 'Etiket').props.onFilter(['Teklif']); view.render();
   assert.deepEqual(rows(view).map((row) => row.key), ['a']);
-  column(view, 'Kısa açıklama').props.onFilter([]);
+  column(view, 'Etiket').props.onFilter([]);
 
   column(view, 'Öncelik').props.onFilter(['low']); view.render();
   assert.deepEqual(rows(view).map((row) => row.key), ['b']);
@@ -199,17 +112,17 @@ test('Temel KPI penceresi sütun süzgeçlerini, Sicil ayrımını ve sayfalamay
   column(view, 'Görev').props.onFilter(''); view.render();
 
   // Aynı adı taşıyan iki kişi Sicil ile ayrılır; ad eşleşmesi kullanılmaz.
-  assert.deepEqual(column(view, 'Sorumlular').props.filterOptions.map((option) => option.value), ['100', '200']);
-  column(view, 'Sorumlular').props.onFilter(['200']); view.render();
+  assert.deepEqual(column(view, 'Sorumlu').props.filterOptions.map((option) => option.value), ['100', '200']);
+  column(view, 'Sorumlu').props.onFilter(['200']); view.render();
   assert.deepEqual(rows(view).map((row) => row.key), ['b']);
-  column(view, 'Sorumlular').props.onFilter([]); view.render();
+  column(view, 'Sorumlu').props.onFilter([]); view.render();
 
   column(view, 'Proje').props.onFilter(['p1']); view.render();
   assert.deepEqual(rows(view).map((row) => row.key), ['a']);
   // Çapraz fasetler korunur: süzülen projede yalnızca o projenin sorumlusu kalır.
-  assert.deepEqual(column(view, 'Sorumlular').props.filterOptions.map((option) => option.value), ['100']);
+  assert.deepEqual(column(view, 'Sorumlu').props.filterOptions.map((option) => option.value), ['100']);
 
-  // Sıralama sade alanlarda da çalışır.
+  // Sıralama metin dışı alanlarda da çalışır.
   column(view, 'Proje').props.onFilter([]); view.render();
   column(view, 'Öncelik').props.onSort('asc'); view.render();
   assert.deepEqual(rows(view).map((row) => row.key), ['a', 'b']);
@@ -217,11 +130,11 @@ test('Temel KPI penceresi sütun süzgeçlerini, Sicil ayrımını ve sayfalamay
   assert.deepEqual(rows(view).map((row) => row.key), ['b', 'a']);
 }));
 
-test('Temel KPI penceresi kurumsal süzgeci, temizlemeyi ve görev açmayı korur', () => {
+test('KPI penceresi kurumsal süzgeci, temizlemeyi ve görev açmayı korur', () => {
   globalThis[CLIENT_STATE] = { selectedTask: null, people };
   let opened = null;
   const view = mountComponent(KpiTaskModal, {
-    title: 'Toplam görev', tasks, variant: 'simple', referenceDay: REFERENCE_DAY,
+    title: 'Toplam görev', tasks, referenceDay: REFERENCE_DAY,
     onClose() {}, onOpenTask: (task) => { opened = task; }
   });
   try {
@@ -245,14 +158,14 @@ test('Temel KPI penceresi kurumsal süzgeci, temizlemeyi ve görev açmayı koru
   } finally { view.unmount(); delete globalThis[CLIENT_STATE]; }
 });
 
-test('Temel KPI penceresi yüzlük sayfalanır', () => {
+test('KPI penceresi yüzlük sayfalanır', () => {
   const many = Array.from({ length: 125 }, (_, id) => ({
     id: String(id), task: `Görev ${id}`, proje: 'Proje', projectId: 'p1',
     sorumlu: ['Aynı Ad'], assigneeIds: ['100'], status: 'todo', targetFinish: '2026-12-01'
   }));
   globalThis[CLIENT_STATE] = { selectedTask: null, people };
   const view = mountComponent(KpiTaskModal, {
-    title: 'Toplam görev', tasks: many, variant: 'simple', referenceDay: REFERENCE_DAY, onClose() {}, onOpenTask() {}
+    title: 'Toplam görev', tasks: many, referenceDay: REFERENCE_DAY, onClose() {}, onOpenTask() {}
   });
   try {
     const pagination = () => findElement(view.output, (node) => node.type === TaskTablePagination);
@@ -263,13 +176,13 @@ test('Temel KPI penceresi yüzlük sayfalanır', () => {
   } finally { view.unmount(); delete globalThis[CLIENT_STATE]; }
 });
 
-test('Kapsamlı KPI penceresi zengin sütunlarını ve etkin tarih açıklamasını korur', () => {
+test('KPI penceresi zengin sütunlarını ve etkin tarih açıklamasını korur', () => {
   globalThis[CLIENT_STATE] = { selectedTask: null, people };
   const view = mountComponent(KpiTaskModal, {
     title: 'Toplam görev', tasks, referenceDay: REFERENCE_DAY, onClose() {}, onOpenTask() {}
   });
   try {
-    assert.deepEqual(headerLabels(view), ['Görev', 'Proje', 'Sorumlu', 'Durum', 'Öncelik', 'Başlangıç', 'Bitiş', 'Hedef']);
+    assert.deepEqual(headerLabels(view), ['Görev', 'Proje', 'Etiket', 'Sorumlu', 'Durum', 'Öncelik', 'Başlangıç', 'Bitiş', 'Termin']);
     assert.equal(findElement(view.output, (node) => node.type === TaskTablePagination).props.showDateLegend, true);
     // Gerçekleşen başlangıç planı ezer: etkin tarih davranışı sürer.
     column(view, 'Başlangıç').props.onFilter({ mode: 'range', from: '2013-03-07', to: '2013-03-07' }); view.render();
@@ -277,7 +190,7 @@ test('Kapsamlı KPI penceresi zengin sütunlarını ve etkin tarih açıklaması
   } finally { view.unmount(); delete globalThis[CLIENT_STATE]; }
 });
 
-/* ── 4. Pano sınırı ──────────────────────────────────────────────── */
+/* ── 3. Pano  ──────────────────────────────────────────────── */
 
 const NODE_PROPS = ['children', 'info', 'content', 'summary', 'tip', 'subtitle', 'right', 'title', 'label'];
 
@@ -290,72 +203,56 @@ function dashboardText(node, out = []) {
   return out;
 }
 
-function withDashboard(variant, run) {
+function withDashboard(props, run) {
   globalThis[CLIENT_STATE] = {
     workspace: { tasks },
     people,
     actions: {}
   };
   globalThis.document = { addEventListener() {}, removeEventListener() {} };
-  const view = mountComponent(DashboardView, { variant, onNavigate() {} });
+  const view = mountComponent(DashboardView, { focusPreference: 'projects', onNavigate() {}, ...props });
   try { run(view, dashboardText(view.output).join(' ')); }
   finally { view.unmount(); delete globalThis[CLIENT_STATE]; delete globalThis.document; }
 }
 
-test('Temel Özet kapsamlı planlama kavramlarını göstermez', () => withDashboard('simple', (view, text) => {
-  for (const forbidden of [
-    'Plan bütünlüğü', 'Bağımlılık riski', 'bağımlılık', 'Portföy sağlığı', 'RAG', 'PMO',
-    'İlerleme', 'planlanan', 'Planlanan', 'gerçekleşen bitiş', 'kritik yol', 'dağılım ağac', 'Raporlar', 'Hedef tarihi'
-  ]) {
-    assert.equal(text.includes(forbidden), false, `Temel Özet "${forbidden}" ifadesini içermemelidir`);
-  }
-  // Temel karşılıkları yerinde durur.
+test('Özet yönetim kartlarının tamamını korur ve her tarihe tek ad verir', () => withDashboard({}, (_view, text) => {
   for (const expected of [
-    'Termin aralığı', 'Yeni Görev', 'Proje durumu', 'Tamamlanma', 'Görev kalitesi',
-    'Termini geçmiş', 'tamamlandığı gün grafiğe eklenir', 'Gecikme yaşlandırması',
-    'Tamamlanma eğilimi', 'Bu hafta tamamlanan', 'Ekip iş yükü', 'Yaklaşan teslimler', 'Durum dağılımı'
+    'Toplam görev', 'Geciken', 'Plan bütünlüğü', 'Portföy sağlığı', 'RAG', 'Durum dağılımı', 'Gecikme yaşlandırması',
+    'Tamamlanma eğilimi', 'gerçekleşen bitiş tarihinde sayılır', 'Ekip iş yükü', 'Yaklaşan teslimler', 'Raporlar'
   ]) {
-    assert.ok(text.includes(expected), `Temel Özet "${expected}" içermelidir`);
+    assert.ok(text.includes(expected), `Özet "${expected}" içermelidir`);
   }
+  // Aynı alan bir kartta "Hedef", diğerinde "Termin" diye anılmaz.
+  assert.doesNotMatch(text, /Hedef tarihi|Hedef bitiş/);
 }));
 
-test('Temel Özet + Yeni Görev eylemi Hızlı Görev Tanımı sekmesine gider', () => {
-  globalThis[CLIENT_STATE] = { workspace: { tasks }, people, actions: {} };
-  globalThis.document = { addEventListener() {}, removeEventListener() {} };
-  const visited = [];
-  const view = mountComponent(DashboardView, { variant: 'simple', onNavigate: (...args) => visited.push(args) });
-  try {
-    findElement(view.output, (node) => node.props?.className === 'dashboard-actions')
-      .props.children.props.onClick();
-    assert.deepEqual(visited, [['takvim', 'entry']]);
-  } finally { view.unmount(); delete globalThis[CLIENT_STATE]; delete globalThis.document; }
+test('plan ayrıntıları kapalıyken plan bütünlüğü yalnızca temel alanları denetler', () => {
+  withDashboard({ planDetails: false }, (_view, text) => {
+    assert.ok(text.includes('Sorumlusuz görev'));
+    assert.ok(text.includes('Terminsiz görev'));
+    assert.doesNotMatch(text, /Tarihsiz görev|Dağılım ağacına bağlanmamış görev/);
+  });
+  withDashboard({ planDetails: true }, (_view, text) => {
+    assert.match(text, /Tarihsiz görev/);
+    assert.match(text, /Dağılım ağacına bağlanmamış görev/);
+  });
 });
 
-test('Kapsamlı Özet mevcut ileri kartlarını korur', () => withDashboard('advanced', (view, text) => {
-  for (const expected of [
-    'Plan bütünlüğü', 'Portföy sağlığı', 'RAG', 'Tarih aralığı', 'İlerleme',
-    'gerçekleşen bitiş tarihinde sayılır', 'Hedef tarihi', 'Raporlar'
-  ]) {
-    assert.ok(text.includes(expected), `Kapsamlı Özet "${expected}" içermelidir`);
-  }
-  assert.equal(findElement(view.output, (node) => node.props?.className === 'dashboard-actions'), null);
-}));
+/* ── 4. Plan bütünlüğü kartı ─────────────────────────────────────── */
 
-/* ── 5. Görev kalitesi kartı ─────────────────────────────────────── */
-
-test('Görev kalitesi yalnızca Temel Kipte görünen alanları denetler', () => {
+test('temel denetim kümesi sorumlu ve termini sayar', () => {
   const open = [
     { id: 'x', status: 'todo', assigneeIds: ['100'], targetFinish: '2026-10-01', keyword: '' },
     { id: 'y', status: 'todo', assigneeIds: [], targetFinish: '2026-10-02' },
     { id: 'z', status: 'todo', assigneeIds: ['200'] }
   ];
-  const quality = selectPlanHygiene(open, people, SIMPLE_QUALITY_CHECK_IDS);
+  const quality = selectPlanHygiene(open, people, CORE_HYGIENE_CHECK_IDS);
   assert.deepEqual(quality.checks.map((check) => check.id), ['assignee', 'targetFinish']);
   assert.deepEqual(quality.checks.map((check) => check.value), [1, 1]);
   assert.equal(quality.openCount, 3);
-  // Kısa açıklama isteğe bağlıdır: eksik sayılmaz.
+  // Etiket isteğe bağlıdır: eksik sayılmaz.
   assert.equal(quality.cleanCount, 1);
-  // Kapsamlı denetimler dokunulmadan durur.
+  // Küme verilmediğinde bütün denetimler çalışır.
   assert.deepEqual(
     selectPlanHygiene(open, people).checks.map((check) => check.id),
     ['assignee', 'targetFinish', 'schedule', 'wbs']

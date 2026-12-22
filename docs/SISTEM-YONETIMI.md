@@ -25,9 +25,9 @@ gösterilir (`ADMIN_NAV_IDS`). Gizleme tek başına güvenlik DEĞİLDİR:
   yetkiyi **her istekte** yeniden denetler ve yetkisiz kullanıcıya `FORBIDDEN`
   (`403`) döner (`server/observability/adminRequestContext.js` →
   `assertSystemAdmin`).
-- Yönetim sayfası **Temel Kip** ve **Kapsamlı Kip** ayrımından muaftır: rol
-  kapılı sayfa, kullanıcı Temel Kipte diye ulaşılamaz olmaz.
-- Kullanıcı sayfa açıkken rolünü kaybederse kabuk kullanıcıyı **Özet**'e
+- Yönetim sayfası gezinmede yalnızca bu yetkiye sahip kullanıcıya görünür;
+  gizleme güvenlik sınırı değildir.
+- Kullanıcı sayfa açıkken rolünü kaybederse kabuk kullanıcıyı **Ana sayfa**'ya
   güvenle geri alır.
 - Sayfa **projeye değil sisteme** aittir. Bu yüzden üst çubukta seçili proje
   künyesi ve dışa aktarma denetimi gösterilmez (`GLOBAL_NAV_IDS`).

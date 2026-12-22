@@ -739,12 +739,11 @@ test('WBS kataloğu görev kapsamlı projeleri satır başına görev sorgulamad
   assert.doesNotMatch(wbsStatement, /dbo\.MR_Tasks|dbo\.MR_TaskAssignees/);
 });
 
-test('Temel Kip tarih talebi eylemini ve ortak modal erişilebilirlik sınırını kullanır', () => {
+test('görev çekmecesi tarih talebi eylemini ve ortak modal erişilebilirlik sınırını kullanır', () => {
   const overlay = readFileSync(new URL('../src/features/task-detail/TaskDetailOverlay.jsx', import.meta.url), 'utf8');
-  const simpleDrawer = readFileSync(new URL('../src/features/task-detail/SimpleTaskDrawer.jsx', import.meta.url), 'utf8');
-  const advancedDrawer = readFileSync(new URL('../src/features/task-detail/TaskDrawer.jsx', import.meta.url), 'utf8');
-  // Odak tuzağı PAYLAŞIMLI kancaya taşındı: aynı davranışı karşılama ekranı ve
-  // veri kipi seçici de kullanır (`src/features/schedule-change/useModalFocusTrap.js`
+  const drawer = readFileSync(new URL('../src/features/task-detail/TaskDrawer.jsx', import.meta.url), 'utf8');
+  // Odak tuzağı PAYLAŞIMLI kancaya taşındı: aynı davranışı görev
+  // penceresi de kullanır (`src/features/schedule-change/useModalFocusTrap.js`
   // artık yalnızca yeniden dışa aktarır).
   const focusTrap = readFileSync(new URL('../src/hooks/useModalFocusTrap.js', import.meta.url), 'utf8');
   const focusTrapReExport = readFileSync(new URL('../src/features/schedule-change/useModalFocusTrap.js', import.meta.url), 'utf8');
@@ -754,8 +753,8 @@ test('Temel Kip tarih talebi eylemini ve ortak modal erişilebilirlik sınırın
   const requestCenter = readFileSync(new URL('../src/features/schedule-change/ScheduleRequestCenter.jsx', import.meta.url), 'utf8');
 
   assert.match(overlay, /canProposeSchedule: !isCreating && draftAccess\.canProposeSchedule/);
-  assert.match(simpleDrawer, /<ScheduleChangeDialog/);
-  assert.match(advancedDrawer, /request\.status === 'PENDING' && request\.isRequester/);
+  assert.match(drawer, /<ScheduleChangeDialog/);
+  assert.match(drawer, /request\.status === 'PENDING' && request\.isRequester/);
   assert.match(focusTrap, /event\.key !== 'Tab'/);
   assert.match(focusTrap, /restoreFocusRef/);
   assert.match(focusTrap, /useEffect\(\(\) => \{\s*closeRef\.current = onClose;\s*blockedRef\.current = blocked;\s*\}, \[onClose, blocked\]\);/);

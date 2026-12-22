@@ -64,7 +64,7 @@ export function enter(input, value) {
   assert.ok(input, 'Giriş alanı bulunmalıdır');
   act(() => input.focus());
   act(() => {
-    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(
       input,
       value
     );

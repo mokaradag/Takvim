@@ -65,30 +65,6 @@ test("proje oluşturma isteğe bağlı kodu saklar; yinelenen dolu kodu reddeder
   assert.deepEqual(created.project.tags.map((tag) => tag.name), ['Teslim']);
 });
 
-test("temel kip mevcut görev ve proje altyapısıyla hızlı giriş alanlarını sunar", () => {
-  const defaults = read('src/lib/tweaks-defaults.js');
-  const shell = read('src/components/shell/AppShell.jsx');
-  const simple = read('src/features/simple/SimpleModePanel.jsx');
-  const settings = read('src/features/settings/SettingsView.jsx');
-  const help = read('src/features/help/HelpView.jsx');
-
-  assert.match(defaults, /appMode:\s*'advanced'/);
-  assert.match(shell, /SimpleModePanel/);
-  assert.match(shell, /SIMPLE_NAV_IDS/);
-  assert.match(settings, /Temel Kip/);
-  assert.match(settings, /Kapsamlı Kip/);
-  assert.match(help, /Çalışma Kipleri/);
-
-  for (const expected of ['Proje', 'Görev', 'Anahtar sözcük / kısa açıklama', 'Sorumlular', 'Termin tarihi']) {
-    assert.match(simple, new RegExp(expected.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  }
-  assert.match(simple, /addProject/);
-  assert.match(simple, /addTask/);
-  assert.doesNotMatch(simple, /updateTask/);
-  assert.match(simple, /assigneeIds/);
-  assert.match(simple, /DateInput/);
-});
-
 test("görünür tarih gün ay yıl biçimindedir; eksik tarih bugün çizilmez", () => {
   assert.equal(fmtDisplayDate('2026-07-22'), '22/07/2026');
   assert.equal(fmt(null), '—');
@@ -123,17 +99,14 @@ test("üst çubuk proje bağlamını akışta tutar ve yedigen kendi başlık sa
   assert.match(css, /\.topbar\s*\{[^}]*overflow:\s*visible;/s);
 });
 
-test("karşılama ve ilk kip seçimi alttaki uygulama kabuğu olmadan çizilir", () => {
+test("karşılama ve günün özeti alttaki uygulama kabuğu olmadan çizilir", () => {
   const shell = read('src/components/shell/AppShell.jsx');
-  const modeReturn = shell.indexOf('if (modePickerOpen) return <ModeChooser');
-  const welcomeReturn = shell.indexOf('if (welcomeOpen && !simpleMode)');
-  const appReturn = shell.indexOf('return (\n    <div className={`app app-mode-');
+  const welcome = shell.indexOf('<WelcomeFlow');
+  const brief = shell.indexOf('<DailyBrief');
+  const app = shell.indexOf('<div className={`app');
 
-  assert.ok(modeReturn > 0);
-  assert.ok(welcomeReturn > modeReturn);
-  assert.ok(appReturn > welcomeReturn);
-  assert.doesNotMatch(shell.slice(appReturn), /<WelcomeScreen/);
-  assert.doesNotMatch(shell.slice(appReturn), /<ModeChooser/);
+  assert.ok(welcome > 0 && brief > welcome && app > brief);
+  assert.doesNotMatch(shell.slice(app), /<WelcomeFlow|<DailyBrief/);
 });
 
 test("görev ve Gantt iç kaydırıcıları dar çalışma alanında veri satırları için yer ayırır", () => {
@@ -141,9 +114,6 @@ test("görev ve Gantt iç kaydırıcıları dar çalışma alanında veri satır
   const features = read('src/app/styles/features.css');
   const gantt = read('src/features/gantt/WorkspaceGanttView.jsx');
 
-  // Başlık şeridinin sağ boşluğu yalnız yedigen motifi görünürken (geniş şerit) ayrılır.
-  assert.match(components, /--card-head-motif-gap:\s*clamp\(0px,[^;]*400px[^;]*38px\)/s);
-  assert.match(components, /\.card-head-wrap\s*\{[^}]*padding:[^;]*var\(--card-head-motif-gap\)/s);
   // Bilgi düğmesi köşeye değil, başlık metninin ardına yerleşir; köşe kuralı kalmaz.
   assert.match(components, /\.card-title \.info-btn\s*\{[^}]*margin-left:\s*2px/s);
   assert.doesNotMatch(components, /card-info-corner/);

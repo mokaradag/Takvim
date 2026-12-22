@@ -1,13 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { prepareProjectUpdateChanges } from '../src/state/projectCreation.js';
-import {
-  canWriteProject,
-  findProjectRootWbsId,
-  resolveSimpleProjectChoice,
-  writableSimpleModeProjects
-} from '../src/features/simple/simpleModePolicy.js';
+import { canWriteProject, writableProjects } from '../src/state/projectWritePolicy.js';
+import { newTaskProjectId } from '../src/features/task-detail/newTaskProject.js';
 
 const calendar = { id: 'calendar-1', name: 'Default' };
 const lead = { id: '900002', name: 'Project Lead' };
@@ -74,7 +69,7 @@ test("kısmi proje üstveri güncellemesi kalıcılıktan önce reddedilir", () 
   assert.equal(prepared.error.code, 'PROJECT_WRITE_FORBIDDEN');
 });
 
-test("temel kip yalnızca yazılabilir proje hedefi sunar", () => {
+test("yalnızca tam yetkili proje yazılabilir sayılır", () => {
   const projects = [
     { id: 'full', accessLevel: 'FULL' },
     { id: 'partial', accessLevel: 'PARTIAL' },
@@ -86,33 +81,15 @@ test("temel kip yalnızca yazılabilir proje hedefi sunar", () => {
   assert.equal(canWriteProject(projects[1]), false);
   assert.equal(canWriteProject(projects[2]), false);
   assert.equal(canWriteProject(projects[3]), true);
-  assert.deepEqual(writableSimpleModeProjects(projects).map((project) => project.id), ['full', 'demo']);
+  assert.deepEqual(writableProjects(projects).map((project) => project.id), ['full', 'demo']);
 });
 
-test("temel kip asenkron proje yüklemesi sonrası geçerli seçimi geri getirir", () => {
-  const projects = [{ id: 'full', accessLevel: 'FULL' }];
-  assert.equal(resolveSimpleProjectChoice('', projects, false), 'full');
-  assert.equal(resolveSimpleProjectChoice('partial', projects, false), 'full');
-  assert.equal(resolveSimpleProjectChoice('', [], true), '__manual_project__');
-  assert.equal(resolveSimpleProjectChoice('__manual_project__', projects, true), '__manual_project__');
-  assert.equal(resolveSimpleProjectChoice('', [], false), '');
-  const centrallyAuthorizedPartial = { id: 'partial', accessLevel: 'PARTIAL' };
-  assert.equal(
-    resolveSimpleProjectChoice('', [centrallyAuthorizedPartial], false, { alreadyAuthorized: true }),
-    'partial',
-    'merkezi yetkiden geçen dar proje ikinci kez accessLevel süzgecine girmemelidir'
-  );
-});
-
-test("temel kip görev oluşturma proje kök WBS kaydını çözer", () => {
-  assert.equal(findProjectRootWbsId([corporateRoot], corporateProject.id), corporateRoot.id);
-  assert.equal(findProjectRootWbsId([corporateRoot], 'missing-project'), null);
-
-  const source = fs.readFileSync(new URL('../src/features/simple/SimpleModePanel.jsx', import.meta.url), 'utf8');
-  assert.match(source, /wbsId:\s*targetWbsId/);
-  assert.match(source, /created\.changes\?\.wbsUpserts/);
-  // Serbest proje seçeneği artık listenin başına eklenir (bkz. withManualProjectOption).
-  assert.match(source, /withManualProjectOption\(options, canCreateProjects, \{[\s\S]*?value: MANUAL_PROJECT/);
-  assert.match(source, /<SearchableSelect[\s\S]*?options=\{projectOptions\}/);
-  assert.doesNotMatch(source, /wbsId:\s*null/);
+test('yeni görevin projesi yalnızca verilen yetkili kümeden seçilir', () => {
+  const projects = [{ id: 'ilk' }, { id: 'ikinci' }];
+  assert.equal(newTaskProjectId(projects), 'ilk');
+  assert.equal(newTaskProjectId(projects, { workspaceProjectId: 'ikinci', lastProjectId: 'ilk' }), 'ikinci');
+  assert.equal(newTaskProjectId(projects, { lastProjectId: 'ikinci' }), 'ikinci');
+  // Yetkisi kalmayan ya da silinen proje eski seçimle geri gelmez.
+  assert.equal(newTaskProjectId(projects, { workspaceProjectId: 'kaldirilan', lastProjectId: 'kaldirilan' }), 'ilk');
+  assert.equal(newTaskProjectId([], { lastProjectId: 'ilk' }), null);
 });

@@ -7,9 +7,6 @@ import { DATE_FILTER_PRESETS } from './dateMatchesFilter.js';
 import { DateInput } from './DateInput';
 import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
 import { Icons } from './icons';
-// Döngüsel içe aktarma yalnız çizim anında kullanılan bir işlev bildirimidir;
-// modül değerlendirmesi sırasında çağrılmaz.
-import { HeptagonContour } from './ui';
 import { appZoom } from '../lib/zoom';
 import { clampOverlayToViewport } from './overlayPlacement.js';
 import { anchorVisible, measureNaturalRect } from './overlayMeasurement.js';
@@ -254,21 +251,16 @@ export function InfoButton({ title, children, icon, size = 13, corner = false, a
   );
 }
 
-// CardHead: kart başlığı ve sağ üst bilgi düğmesi.
-// Başlık şeridinin sağ ucunda statik, kırpılmış yedigen hatları görünür;
-// şerit daraldıkça motif soldan kırpılır ve dar başlıklarda tamamen kaybolur
-// (bkz. components.css · .card-hept-clip).
+// CardHead: kart başlığı, bilgi düğmesi ve sağdaki denetimler.
 export function CardHead({ icon, title, subtitle, info, infoTitle, infoAccent, infoIcon, right, children }) {
   return (
     <div className="card-head-wrap" style={{ marginBottom: 14 }}>
-      <div className="card-hept-clip"><HeptagonContour variant="card" /></div>
       <div className="row card-head-row">
         <div className="col card-head-copy">
           <div className="card-title" style={{ margin: 0 }}>
             {icon}
             {/* Bilgi düğmesi başlık metninin içinde, son sözcüğün ardındadır:
-                başlık iki satıra kırılsa da metne bitişik kalır. Şeridin sağ
-                ucu denetimlere ve yedigen hatlarına bırakılır. */}
+                başlık iki satıra kırılsa da metne bitişik kalır. */}
             <span>{title}{info && <>{' '}<InfoButton title={infoTitle || title} icon={infoIcon} accent={infoAccent}>{info}</InfoButton></>}</span>
             {children}
           </div>
@@ -758,7 +750,7 @@ export function HoverListCard({
   children, title, icon, accent, summary, items = [], renderItem,
   listLabel = 'Görevler', listHint, onViewAll, emptyText = 'Kayıt yok.',
   wrapperStyle, wrapperClass = 'hovercard-trigger',
-  cardClass = '', cardLabel, scrollLabel, triggerLabel, manageFocus = false, closeOnScroll = false, hideListHead = false, hideList = false, canOpen, focusFallbackRef, footer = null
+  cardClass = '', cardLabel, scrollLabel, triggerLabel, childIsTrigger = false, manageFocus = false, closeOnScroll = false, hideListHead = false, hideList = false, canOpen, focusFallbackRef, footer = null
 }) {
   const [show, setShow] = useSx(false);
   const [pos, setPos] = useSx({ x: 0, y: 0, ready: false });
@@ -1004,17 +996,18 @@ export function HoverListCard({
       {/* Tetikleyici odaklanabilir ve tıklanabilirdir: eski `<span>` yalnızca
           `onMouseEnter` ile açılıyordu, dolayısıyla klavye kullanıcısı listeyi
           hiç açamıyor, dokunmatik kullanıcı ise ipucunun "Açmak için tıklayın"
-          yönergesini izleyemiyordu. */}
+          yönergesini izleyemiyordu. İçerik kendisi düğmeyse (`childIsTrigger`)
+          odağı ve Enter'ı o alır; iç içe iki düğme oluşmaz. */}
       <span
         ref={wrapRef}
         className={wrapperClass}
-        role="button"
-        tabIndex={0}
-        aria-expanded={show}
+        {...(childIsTrigger ? {} : { role: 'button', tabIndex: 0, 'aria-expanded': show })}
         {...(triggerLabel ? { 'aria-label': triggerLabel } : {})}
         {...(cardLabel ? { 'aria-haspopup': 'dialog' } : {})}
         style={{ display: 'block', ...wrapperStyle }}
-        onMouseEnter={open}
+        // Dokunmatik ekranda tarayıcı, dokunuştan sonra altta beliren öğeye yapay
+        // bir üzerine gelme olayı gönderir; kart orada yalnızca dokunuşla açılır.
+        onMouseEnter={() => { if (!window.matchMedia?.('(hover: none)').matches) open(); }}
         onMouseLeave={scheduleClose}
         onFocus={() => {
           if (suppressFocusOpen.current || (canOpen && !canOpen())) return;
@@ -1034,7 +1027,7 @@ export function HoverListCard({
         }}
         onClick={toggle}
         onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
+          if (!childIsTrigger && (event.key === 'Enter' || event.key === ' ')) {
             event.preventDefault();
             if (manageFocus && !pinned) focusIntoCard.current = true;
             toggle();

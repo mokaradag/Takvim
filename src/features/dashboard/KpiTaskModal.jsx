@@ -20,7 +20,6 @@ import { useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
 import { TaskDate } from '../tasks/TaskDate.jsx';
 import { TaskTablePagination, useTaskTablePagination } from '../tasks/TaskTablePagination.jsx';
 import { useSelectedTask, useAllPeople } from '../../state/hooks/index.js';
-import { resolveDashboardVariant } from './dashboardVariant.js';
 import { dataInk } from '../../lib/colors';
 
 export function filterKpiTasks(tasks, { search = '', project = '', assignee = '', filters = {}, dateMode = 'effective' }, referenceDay = today()) {
@@ -30,21 +29,32 @@ export function filterKpiTasks(tasks, { search = '', project = '', assignee = ''
 }
 
 /**
- * Varsayılan sıralama: kanonik hedef bitiş alanına göre ESKİDEN YENİYE.
- *
- * Alan iki kipte de aynıdır; yalnızca adı değişir (Kapsamlı "Hedef", Temel
- * "Termin"). Tarihi olmayan görev her yönde en altta kalır ve eşitlikte başlık
- * ile kimlik kararlı bir sıra üretir. Kullanıcı sıralamayı değiştirebilir.
+ * Varsayılan sıralama: termine göre ESKİDEN YENİYE. Termini olmayan görev her
+ * yönde en altta kalır. Kullanıcı sıralamayı değiştirebilir.
  */
 export const KPI_DEFAULT_SORT_KEY = 'targetFinish';
 
-export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRef, referenceDay = today(), variant = 'advanced' }) {
-  const profile = resolveDashboardVariant(variant);
-  const tableColumns = profile.kpiColumns;
+/** Tarih sütunları Liste ile aynıdır: gerçekleşen tarih varsa o gösterilir. */
+const DATE_MODE = 'effective';
+
+export const KPI_COLUMNS = Object.freeze([
+  Object.freeze({ key: 'task', label: 'Görev', filterType: 'text' }),
+  Object.freeze({ key: 'proje', label: 'Proje', filterType: 'multi' }),
+  Object.freeze({ key: 'keyword', label: 'Etiket', filterType: 'multi' }),
+  Object.freeze({ key: 'sorumlu', label: 'Sorumlu', filterType: 'multi' }),
+  Object.freeze({ key: 'status', label: 'Durum', filterType: 'multi' }),
+  Object.freeze({ key: 'priority', label: 'Öncelik', filterType: 'multi' }),
+  Object.freeze({ key: 'plannedStart', label: 'Başlangıç', filterType: 'date' }),
+  Object.freeze({ key: 'plannedFinish', label: 'Bitiş', filterType: 'date' }),
+  Object.freeze({ key: 'targetFinish', label: 'Termin', filterType: 'date' })
+]);
+const FACET_KEYS = KPI_COLUMNS.filter((column) => column.filterType === 'multi').map((column) => column.key);
+
+export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRef, referenceDay = today() }) {
   const [filters, setFilters] = useState({ search: '', project: '', assignee: '' });
   const [columnFilters, setColumnFilters] = useState({});
   const [organizationSelection, setOrganizationSelection] = useState(createEmptyOrgFilter);
-  const [sort, setSort] = useState({ key: profile.kpiDefaultSortKey || KPI_DEFAULT_SORT_KEY, dir: 'asc' });
+  const [sort, setSort] = useState({ key: KPI_DEFAULT_SORT_KEY, dir: 'asc' });
   const [error, setError] = useState(null);
   const selectedTask = useSelectedTask();
   const directory = useAllPeople();
@@ -64,19 +74,15 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
     return [...found.entries()];
   }, [tasks, directory]);
   const candidates = useMemo(
-    () => filterKpiTasks(organization.filteredTasks, { ...filters, dateMode: profile.kpiDateMode }, referenceDay),
-    [organization.filteredTasks, filters, profile.kpiDateMode, referenceDay]
-  );
-  const facetKeys = useMemo(
-    () => tableColumns.filter((column) => column.filterType === 'multi').map((column) => column.key),
-    [tableColumns]
+    () => filterKpiTasks(organization.filteredTasks, { ...filters, dateMode: DATE_MODE }, referenceDay),
+    [organization.filteredTasks, filters, referenceDay]
   );
   const facets = useMemo(() => {
-    const state = { filters: columnFilters, dateMode: profile.kpiDateMode };
-    return Object.fromEntries(facetKeys.map((key) => [key,
+    const state = { filters: columnFilters, dateMode: DATE_MODE };
+    return Object.fromEntries(FACET_KEYS.map((key) => [key,
       taskTableFacetValues(candidates, state, key, referenceDay)
     ]));
-  }, [candidates, columnFilters, facetKeys, profile.kpiDateMode, referenceDay]);
+  }, [candidates, columnFilters, referenceDay]);
   const filterOptions = (key) => {
     if (key === 'proje') return projects.filter(([id]) => facets.proje.has(id)).map(([id, label]) => ({ value: id, label }));
     if (key === 'sorumlu') return people.filter(([id]) => facets.sorumlu.has(id)).map(([id, name]) => ({ value: id, label: `${name} · ${id}` }));
@@ -90,12 +96,12 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
     return [];
   };
   const filtered = useMemo(() => {
-    const result = filterKpiTasks(candidates, { filters: columnFilters, dateMode: profile.kpiDateMode }, referenceDay);
+    const result = filterKpiTasks(candidates, { filters: columnFilters, dateMode: DATE_MODE }, referenceDay);
     const value = (task) => {
       if (sort.key === 'sorumlu') return (task.sorumlu || []).join(', ');
       if (sort.key === 'status') return getStatus(task, referenceDay).label;
       if (sort.key === 'priority') return resolvePriority(task.priority).order;
-      return taskSortValue(task, sort.key, profile.kpiDateMode);
+      return taskSortValue(task, sort.key, DATE_MODE);
     };
     // Sıralama KARARLIDIR: eşit değerler kaynak sıradaki (belirlenimci) yerini
     // korur, çünkü `Array.prototype.sort` ES2019'dan beri kararlıdır. Ek bir
@@ -108,7 +114,7 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
       const delta = typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'tr');
       return delta * (sort.dir === 'desc' ? -1 : 1);
     });
-  }, [candidates, columnFilters, profile.kpiDateMode, referenceDay, sort]);
+  }, [candidates, columnFilters, referenceDay, sort]);
   const paged = useTaskTablePagination(filtered, JSON.stringify([filters, columnFilters, organization.selection, sort]));
   const change = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
   const columnProps = (key) => ({
@@ -121,7 +127,7 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
     setFilters({ search: '', project: '', assignee: '' });
     setColumnFilters({});
     setOrganizationSelection(createEmptyOrgFilter());
-    setSort({ key: profile.kpiDefaultSortKey || KPI_DEFAULT_SORT_KEY, dir: 'asc' });
+    setSort({ key: KPI_DEFAULT_SORT_KEY, dir: 'asc' });
   };
   const openTask = async (task) => {
     setError(null);
@@ -135,7 +141,7 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
     if (key === 'sorumlu') return <><AvatarStack names={task.sorumlu || []} personIds={task.assigneeIds} people={task.assigneeAvatarIdentities} max={3} /><span className="detail-assignee-names">{(task.sorumlu || []).join(', ') || '—'}</span></>;
     if (key === 'priority') {
       const priority = resolvePriority(task.priority);
-      return <span className="simple-tasks-priority" style={{ color: dataInk(priority.color) }}><Icons.Flag size={11} /> {priority.label}</span>;
+      return <span className="kpi-task-priority" style={{ color: dataInk(priority.color) }}><Icons.Flag size={11} /> {priority.label}</span>;
     }
     if (key === 'status') return <StatusPill task={task} />;
     return <TaskDate task={task} field={key} />;
@@ -148,7 +154,7 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
         <button type="button" className="icon-btn" aria-label="Kapat" onClick={onClose}><Icons.Close size={15} /></button>
       </header>
       <div className="detail-list-filters">
-        <label><span>Görev ara</span><input ref={searchRef} className="input" type="search" value={filters.search} onChange={(event) => change('search', event.target.value)} placeholder={profile.kpiSearchPlaceholder} /></label>
+        <label><span>Görev ara</span><input ref={searchRef} className="input" type="search" value={filters.search} onChange={(event) => change('search', event.target.value)} placeholder="Görev, proje, sorumlu veya etiket…" /></label>
         <label><span>Proje</span><select className="input" value={filters.project} onChange={(event) => change('project', event.target.value)}><option value="">Tüm projeler</option>{projects.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
         <label><span>Sorumlu</span><select className="input" value={filters.assignee} onChange={(event) => change('assignee', event.target.value)}><option value="">Tüm sorumlular</option>{people.map(([id, name]) => <option key={id} value={id}>{name} · {id}</option>)}</select></label>
       </div>
@@ -161,18 +167,18 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
         <table className="table detail-list-table">
           <caption className="sr-only">{title} görevleri</caption>
           <thead><tr>
-            {tableColumns.map((column) => (column.filterType === 'date'
+            {KPI_COLUMNS.map((column) => (column.filterType === 'date'
               ? <DateFilterableTH key={column.key} label={column.label} {...columnProps(column.key)} />
               : <FilterableTH key={column.key} label={column.label} {...columnProps(column.key)}
                   filterType={column.filterType} filterOptions={column.filterType === 'multi' ? filterOptions(column.key) : undefined} />))}
           </tr></thead>
           <tbody>{paged.rows.map((task) => <tr key={task.id}>
-            {tableColumns.map((column) => <td key={column.key} className={column.filterType === 'date' ? 'tabular' : undefined}>{cell(column.key, task)}</td>)}
+            {KPI_COLUMNS.map((column) => <td key={column.key} className={column.filterType === 'date' ? 'tabular' : undefined}>{cell(column.key, task)}</td>)}
           </tr>)}</tbody>
         </table>
         {!filtered.length && <p className="empty">Bu filtrelerle eşleşen görev yok.</p>}
       </div>
-      <TaskTablePagination {...paged} showDateLegend={profile.kpiDateLegend} />
+      <TaskTablePagination {...paged} showDateLegend />
     </section>
   </div>;
 }

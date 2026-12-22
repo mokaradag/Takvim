@@ -172,7 +172,6 @@ for (const generic of [false, true]) {
 }
 
 const { TasksView } = await import('../src/features/tasks/TasksView.jsx');
-const { SimpleTasksView } = await import('../src/features/tasks/SimpleTasksView.jsx');
 const { KpiTaskModal } = await import('../src/features/dashboard/KpiTaskModal.jsx');
 const { TaskOrganizationFilterProvider } = await import(
   '../src/features/tasks/TaskOrganizationFilterContext.jsx'
@@ -211,127 +210,124 @@ test('iç tarih seçicisinden ileri sekme üst paneldeki hedefi kaydırarak gör
   }
 });
 
-function TasksScreen({ simple }) {
+function TasksScreen() {
   return React.createElement(
     TaskOrganizationFilterProvider,
     null,
-    React.createElement(simple ? SimpleTasksView : TasksView)
+    React.createElement(TasksView)
   );
 }
 
-for (const simple of [false, true])
-  for (const label of simple ? ['Termin'] : ['Başlangıç', 'Bitiş', 'Hedef']) {
-    test(`Görevler ${simple ? 'Temel' : 'Kapsamlı'} Kip ${label} takvim süzgeci gerçek satırları daraltır`, () => {
-      const view = mountDom(TasksScreen, { simple }, filterState());
-      try {
+for (const label of ['Başlangıç', 'Bitiş', 'Termin']) {
+  test(`Liste ${label} takvim süzgeci gerçek satırları daraltır`, () => {
+    const view = mountDom(TasksScreen, {}, filterState());
+    try {
+      click(button(label));
+      click(button('Arası'));
+      selectDay('2026-09-10');
+      selectDay('2026-09-20', 1);
+      click(button('Uygula'));
+      const rows = [...document.querySelectorAll('tbody tr')].map((row) => row.textContent);
+      const expected =
+        label === 'Başlangıç'
+          ? ['Çizelgesiz görev', 'Sıfır süreli görev']
+          : label === 'Bitiş'
+            ? ['Çizelgesiz görev', 'Gama görevi', 'Sıfır süreli görev']
+            : ['Alfa görevi', 'Çizelgesiz görev', 'Beta görevi', 'Sıfır süreli görev'];
+      assert.equal(rows.length, expected.length);
+      for (const name of expected)
+        assert.ok(
+          rows.some((row) => row.includes(name)),
+          name
+        );
+      click(button(label));
+      click(button('Temizle'));
+      assert.equal(document.querySelectorAll('tbody tr').length, tasks.length);
+    } finally {
+      view.unmount();
+    }
+  });
+}
+
+for (const category of ['Toplam Görev', 'Tamamlanan', 'Devam eden', 'Yapılacak', 'Geciken']) {
+  test(`${category} KPI penceresi tarihleri, odak tuzağı ve Escape sırasını korur`, (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 5, 12) });
+    let closed = 0;
+    const data = tasks.filter(
+      (task) =>
+        category === 'Toplam Görev' ||
+        (category === 'Tamamlanan'
+          ? task.status === 'done'
+          : category === 'Devam eden'
+            ? task.status === 'in_progress'
+            : category === 'Geciken'
+              ? task.status !== 'done' && task.targetFinish < todayIso()
+              : task.status === 'todo')
+    );
+    const view = mountDom(
+      KpiTaskModal,
+      {
+        title: category,
+        tasks: data,
+        onClose() {
+          closed++;
+        },
+        onOpenTask() {}
+      },
+      filterState()
+    );
+    try {
+      for (const label of ['Başlangıç', 'Bitiş', 'Termin']) {
         click(button(label));
         click(button('Arası'));
         selectDay('2026-09-10');
         selectDay('2026-09-20', 1);
         click(button('Uygula'));
-        const rows = [...document.querySelectorAll('tbody tr')].map((row) => row.textContent);
-        const expected =
+        const field =
           label === 'Başlangıç'
-            ? ['Çizelgesiz görev', 'Sıfır süreli görev']
+            ? 'plannedStart'
             : label === 'Bitiş'
-              ? ['Çizelgesiz görev', 'Gama görevi', 'Sıfır süreli görev']
-              : ['Alfa görevi', 'Çizelgesiz görev', 'Beta görevi', 'Sıfır süreli görev'];
-        assert.equal(rows.length, expected.length);
-        for (const name of expected)
-          assert.ok(
-            rows.some((row) => row.includes(name)),
-            name
-          );
+              ? 'plannedFinish'
+              : 'targetFinish';
+        const expected = data.filter(
+          (task) => task[field] >= '2026-09-10' && task[field] <= '2026-09-20'
+        );
+        assert.equal(document.querySelectorAll('tbody tr').length, expected.length);
+        for (const task of expected)
+          assert.ok(document.querySelector('tbody').textContent.includes(task.task));
         click(button(label));
         click(button('Temizle'));
-        assert.equal(document.querySelectorAll('tbody tr').length, tasks.length);
-      } finally {
-        view.unmount();
+        assert.equal(document.querySelectorAll('tbody tr').length, data.length);
       }
-    });
-  }
-
-for (const variant of ['advanced', 'simple'])
-  for (const category of ['Toplam Görev', 'Tamamlanan', 'Devam eden', 'Yapılacak', 'Geciken']) {
-    test(`${category} KPI penceresi ${variant === 'simple' ? 'Temel' : 'Kapsamlı'} Kip tarihleri, odak tuzağı ve Escape sırasını korur`, (t) => {
-      t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 5, 12) });
-      let closed = 0;
-      const data = tasks.filter(
-        (task) =>
-          category === 'Toplam Görev' ||
-          (category === 'Tamamlanan'
-            ? task.status === 'done'
-            : category === 'Devam eden'
-              ? task.status === 'in_progress'
-              : category === 'Geciken'
-                ? task.status !== 'done' && task.targetFinish < todayIso()
-                : task.status === 'todo')
+      const label = 'Başlangıç';
+      const anchor = button(label);
+      click(anchor);
+      click(button('Önce'));
+      click(button('Takvimden tarih seç'));
+      const panel = document.querySelector('.date-picker-panel');
+      assert.equal(
+        panel.getAttribute('data-modal-owner'),
+        document.querySelector('.kpi-task-modal').getAttribute('data-focus-scope')
       );
-      const view = mountDom(
-        KpiTaskModal,
-        {
-          title: category,
-          tasks: data,
-          variant,
-          onClose() {
-            closed++;
-          },
-          onOpenTask() {}
-        },
-        filterState()
-      );
-      try {
-        for (const label of variant === 'simple' ? ['Termin'] : ['Başlangıç', 'Bitiş', 'Hedef']) {
-          click(button(label));
-          click(button('Arası'));
-          selectDay('2026-09-10');
-          selectDay('2026-09-20', 1);
-          click(button('Uygula'));
-          const field =
-            label === 'Başlangıç'
-              ? 'plannedStart'
-              : label === 'Bitiş'
-                ? 'plannedFinish'
-                : 'targetFinish';
-          const expected = data.filter(
-            (task) => task[field] >= '2026-09-10' && task[field] <= '2026-09-20'
-          );
-          assert.equal(document.querySelectorAll('tbody tr').length, expected.length);
-          for (const task of expected)
-            assert.ok(document.querySelector('tbody').textContent.includes(task.task));
-          click(button(label));
-          click(button('Temizle'));
-          assert.equal(document.querySelectorAll('tbody tr').length, data.length);
-        }
-        const label = variant === 'simple' ? 'Termin' : 'Başlangıç';
-        const anchor = button(label);
-        click(anchor);
-        click(button('Önce'));
-        click(button('Takvimden tarih seç'));
-        const panel = document.querySelector('.date-picker-panel');
-        assert.equal(
-          panel.getAttribute('data-modal-owner'),
-          document.querySelector('.kpi-task-modal').getAttribute('data-focus-scope')
-        );
-        const last = [...panel.querySelectorAll('button')].at(-1);
-        last.focus();
-        key('Tab');
-        assert.equal(document.activeElement, panel.querySelector('button'));
-        key('Tab', document.activeElement, { shiftKey: true });
-        assert.equal(document.activeElement, last);
-        key('Escape');
-        assert.equal(closed, 0);
-        assert.ok(document.querySelector('.col-filter-pop'));
-        key('Escape');
-        assert.equal(closed, 0);
-        assert.equal(document.activeElement, anchor);
-        key('Escape');
-        assert.equal(closed, 1);
-      } finally {
-        view.unmount();
-      }
-    });
-  }
+      const last = [...panel.querySelectorAll('button')].at(-1);
+      last.focus();
+      key('Tab');
+      assert.equal(document.activeElement, panel.querySelector('button'));
+      key('Tab', document.activeElement, { shiftKey: true });
+      assert.equal(document.activeElement, last);
+      key('Escape');
+      assert.equal(closed, 0);
+      assert.ok(document.querySelector('.col-filter-pop'));
+      key('Escape');
+      assert.equal(closed, 0);
+      assert.equal(document.activeElement, anchor);
+      key('Escape');
+      assert.equal(closed, 1);
+    } finally {
+      view.unmount();
+    }
+  });
+}
 
 function SeparatePickers() {
   const [value, setValue] = useState('2026-09-10');
@@ -410,96 +406,93 @@ function DashboardScreen(props) {
   );
 }
 
-for (const variant of ['advanced', 'simple'])
-  for (const [category, initial, filtered] of [
-    ['Toplam Görev', 5, 2],
-    ['Tamamlanan', 2, 1],
-    ['Devam eden', 1, 0],
-    ['Yapılacak', 1, 0],
-    ['Geciken', 1, 1]
-  ])
-    test(`Özet ${category} kartından Tüm görevleri gör akışı ${variant === 'simple' ? 'Temel' : 'Kapsamlı'} Kipte tarih süzgecini kullanır`, () => {
-      const today = todayIso();
-      const data = ['done', 'done', 'in_progress', 'todo', 'todo'].map((status, index) => ({
-        ...tasks[0],
-        id: String(index),
-        task: `Özet görevi ${index}`,
-        status,
-        plannedStart: today,
-        plannedFinish: today,
-        targetFinish: fmtISO(addDays(today, [0, 3, 1, 2, -1][index])),
-        actualFinish: status === 'done' ? today : null
-      }));
-      const view = mountDom(DashboardScreen, { variant }, filterState(data));
-      try {
-        const label = [...document.querySelectorAll('.stat .label')].find(
-          (node) =>
-            node.textContent.trim() === (category === 'Toplam Görev' ? 'Toplam görev' : category)
-        );
-        assert.ok(label, `${category} kartı bulunmalıdır`);
-        click(label.closest('[role="button"]'));
-        click(button('Tüm görevleri gör'));
-        assert.equal(
-          document.querySelector('.kpi-task-modal h2').textContent,
-          category === 'Toplam Görev' ? 'Toplam görev' : category
-        );
-        assert.equal(document.querySelectorAll('.kpi-task-modal tbody tr').length, initial);
-        const dateLabel = variant === 'simple' ? 'Termin' : 'Hedef';
-        click(button(dateLabel));
-        click(button('Önce'));
-        selectDay(today);
-        click(button('Uygula'));
-        assert.equal(document.querySelectorAll('.kpi-task-modal tbody tr').length, filtered);
-        click(button(dateLabel));
-        click(button('Temizle'));
-        assert.equal(document.querySelectorAll('.kpi-task-modal tbody tr').length, initial);
-      } finally {
-        view.unmount();
-      }
-    });
+for (const [category, initial, filtered] of [
+  ['Toplam Görev', 5, 2],
+  ['Tamamlanan', 2, 1],
+  ['Devam eden', 1, 0],
+  ['Yapılacak', 1, 0],
+  ['Geciken', 1, 1]
+])
+  test(`Özet ${category} kartından Tüm görevleri gör akışı tarih süzgecini kullanır`, () => {
+    const today = todayIso();
+    const data = ['done', 'done', 'in_progress', 'todo', 'todo'].map((status, index) => ({
+      ...tasks[0],
+      id: String(index),
+      task: `Özet görevi ${index}`,
+      status,
+      plannedStart: today,
+      plannedFinish: today,
+      targetFinish: fmtISO(addDays(today, [0, 3, 1, 2, -1][index])),
+      actualFinish: status === 'done' ? today : null
+    }));
+    const view = mountDom(DashboardScreen, { focusPreference: 'projects' }, filterState(data));
+    try {
+      const label = [...document.querySelectorAll('.stat .label')].find(
+        (node) =>
+          node.textContent.trim() === (category === 'Toplam Görev' ? 'Toplam görev' : category)
+      );
+      assert.ok(label, `${category} kartı bulunmalıdır`);
+      click(label.closest('[role="button"]'));
+      click(button('Tüm görevleri gör'));
+      assert.equal(
+        document.querySelector('.kpi-task-modal h2').textContent,
+        category === 'Toplam Görev' ? 'Toplam görev' : category
+      );
+      assert.equal(document.querySelectorAll('.kpi-task-modal tbody tr').length, initial);
+      const dateLabel = 'Termin';
+      click(button(dateLabel));
+      click(button('Önce'));
+      selectDay(today);
+      click(button('Uygula'));
+      assert.equal(document.querySelectorAll('.kpi-task-modal tbody tr').length, filtered);
+      click(button(dateLabel));
+      click(button('Temizle'));
+      assert.equal(document.querySelectorAll('.kpi-task-modal tbody tr').length, initial);
+    } finally {
+      view.unmount();
+    }
+  });
 
-for (const simple of [false, true])
-  for (const modal of [false, true])
-    test(`${modal ? 'KPI' : 'Görevler'} ${simple ? 'Temel' : 'Kapsamlı'} Kip tarih süzgeci sayfayı sıfırlar ve Temizle tüm sayfaları geri getirir`, () => {
-      const data = Array.from({ length: 105 }, (_, index) => ({
-        ...tasks[0],
-        id: String(index),
-        task: `Sayfalı görev ${index}`,
-        targetFinish: index < 100 ? '2026-09-10' : '2026-09-20'
-      }));
-      const Component = modal ? KpiTaskModal : TasksScreen;
-      const props = modal
-        ? {
-            title: 'Sayfalı görevler',
-            tasks: data,
-            variant: simple ? 'simple' : 'advanced',
-            onClose() {},
-            onOpenTask() {}
-          }
-        : { simple };
-      const view = mountDom(Component, props, filterState(data));
-      try {
-        click(button('Sonraki görev sayfası'));
-        assert.equal(document.querySelectorAll('tbody tr').length, 5);
-        click(button(simple ? 'Termin' : 'Hedef'));
-        click(button('Önce'));
-        selectDay('2026-09-15');
-        click(button('Uygula'));
-        assert.equal(document.querySelectorAll('tbody tr').length, 100);
-        assert.ok(
-          document.querySelector('.task-table-pagination').textContent.includes('Sayfa 1 / 1')
-        );
-        click(button(simple ? 'Termin' : 'Hedef'));
-        click(button('Temizle'));
-        assert.ok(
-          document.querySelector('.task-table-pagination').textContent.includes('Sayfa 1 / 2')
-        );
-        click(button('Sonraki görev sayfası'));
-        assert.equal(document.querySelectorAll('tbody tr').length, 5);
-      } finally {
-        view.unmount();
-      }
-    });
+for (const modal of [false, true])
+  test(`${modal ? 'KPI' : 'Liste'} tarih süzgeci sayfayı sıfırlar ve Temizle tüm sayfaları geri getirir`, () => {
+    const data = Array.from({ length: 105 }, (_, index) => ({
+      ...tasks[0],
+      id: String(index),
+      task: `Sayfalı görev ${index}`,
+      targetFinish: index < 100 ? '2026-09-10' : '2026-09-20'
+    }));
+    const Component = modal ? KpiTaskModal : TasksScreen;
+    const props = modal
+      ? {
+          title: 'Sayfalı görevler',
+          tasks: data,
+          onClose() {},
+          onOpenTask() {}
+        }
+      : {};
+    const view = mountDom(Component, props, filterState(data));
+    try {
+      click(button('Sonraki görev sayfası'));
+      assert.equal(document.querySelectorAll('tbody tr').length, 5);
+      click(button('Termin'));
+      click(button('Önce'));
+      selectDay('2026-09-15');
+      click(button('Uygula'));
+      assert.equal(document.querySelectorAll('tbody tr').length, 100);
+      assert.ok(
+        document.querySelector('.task-table-pagination').textContent.includes('Sayfa 1 / 1')
+      );
+      click(button('Termin'));
+      click(button('Temizle'));
+      assert.ok(
+        document.querySelector('.task-table-pagination').textContent.includes('Sayfa 1 / 2')
+      );
+      click(button('Sonraki görev sayfası'));
+      assert.equal(document.querySelectorAll('tbody tr').length, 5);
+    } finally {
+      view.unmount();
+    }
+  });
 
 for (const generic of [false, true])
   test(`${generic ? 'Genel' : 'Tarih'} aralık süzgeci ters bitişi ve geçersiz günü reddeder`, () => {
@@ -580,42 +573,41 @@ for (const generic of [false, true]) {
 
 const { calendarTasks } = await import('./helpers/columnFilterFixtures.mjs');
 const { getStatus } = await import('../src/scheduling/metrics/index.js');
-for (const simple of [false, true])
-  for (const category of [null, 'Toplam Görev', 'Tamamlanan', 'Devam eden', 'Yapılacak', 'Geciken'])
-    test(`${category || 'Görevler'} ${simple ? 'Temel' : 'Kapsamlı'} Kipte geçen takvim dönemlerini tüm tarih sütunlarında uygular`, (t) => {
-      t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 5, 12) });
-      const status = { Tamamlanan: 'done', 'Devam eden': 'in_progress', Yapılacak: 'todo', Geciken: 'overdue' }[category];
-      const data = status ? calendarTasks.filter((task) => getStatus(task).id === status) : calendarTasks;
-      assert.ok(data.length, 'KPI başlangıç kümesi boş olmamalıdır');
-      const view = mountDom(category ? KpiTaskModal : TasksScreen, category ? {
-        title: category, tasks: data, variant: simple ? 'simple' : 'advanced', onClose() {}, onOpenTask() {}
-      } : { simple }, filterState(data));
-      try {
-        for (const [label, field] of simple ? [['Termin', 'targetFinish']] : [
-          ['Başlangıç', 'plannedStart'], ['Bitiş', 'plannedFinish'], ['Hedef', 'targetFinish']
-        ])
-          for (const [text, from, to] of [
-            ['Geçen hafta', '2026-10-26', '2026-11-01'],
-            ['Geçen ay', '2026-10-01', '2026-10-31']
-          ]) {
-            click(button(label));
-            click(button('Hızlı'));
-            click(button(text));
-            assert.ok(button(text).classList.contains('active'));
-            assert.equal(document.querySelectorAll('tbody tr').length, data.length, 'Uygula öncesi satırlar değişmemelidir');
-            click(button('Uygula'));
-            const expected = data.filter((task) => task[field] >= from && task[field] <= to);
-            assert.equal(document.querySelectorAll('tbody tr').length, expected.length);
-            for (const task of expected) assert.ok(document.querySelector('tbody').textContent.includes(task.task));
-            click(button(label));
-            assert.ok(button(text).classList.contains('active'), 'Seçili dönem yeniden açılınca korunmalıdır');
-            click(button('Temizle'));
-            assert.equal(document.querySelectorAll('tbody tr').length, data.length);
-          }
-      } finally {
-        view.unmount();
-      }
-    });
+for (const category of [null, 'Toplam Görev', 'Tamamlanan', 'Devam eden', 'Yapılacak', 'Geciken'])
+  test(`${category || 'Liste'} geçen takvim dönemlerini tüm tarih sütunlarında uygular`, (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 5, 12) });
+    const status = { Tamamlanan: 'done', 'Devam eden': 'in_progress', Yapılacak: 'todo', Geciken: 'overdue' }[category];
+    const data = status ? calendarTasks.filter((task) => getStatus(task).id === status) : calendarTasks;
+    assert.ok(data.length, 'KPI başlangıç kümesi boş olmamalıdır');
+    const view = mountDom(category ? KpiTaskModal : TasksScreen, category ? {
+      title: category, tasks: data, onClose() {}, onOpenTask() {}
+    } : {}, filterState(data));
+    try {
+      for (const [label, field] of [
+        ['Başlangıç', 'plannedStart'], ['Bitiş', 'plannedFinish'], ['Termin', 'targetFinish']
+      ])
+        for (const [text, from, to] of [
+          ['Geçen hafta', '2026-10-26', '2026-11-01'],
+          ['Geçen ay', '2026-10-01', '2026-10-31']
+        ]) {
+          click(button(label));
+          click(button('Hızlı'));
+          click(button(text));
+          assert.ok(button(text).classList.contains('active'));
+          assert.equal(document.querySelectorAll('tbody tr').length, data.length, 'Uygula öncesi satırlar değişmemelidir');
+          click(button('Uygula'));
+          const expected = data.filter((task) => task[field] >= from && task[field] <= to);
+          assert.equal(document.querySelectorAll('tbody tr').length, expected.length);
+          for (const task of expected) assert.ok(document.querySelector('tbody').textContent.includes(task.task));
+          click(button(label));
+          assert.ok(button(text).classList.contains('active'), 'Seçili dönem yeniden açılınca korunmalıdır');
+          click(button('Temizle'));
+          assert.equal(document.querySelectorAll('tbody tr').length, data.length);
+        }
+    } finally {
+      view.unmount();
+    }
+  });
 
 const { useModalFocusTrap } = await import('../src/hooks/useModalFocusTrap.js');
 function VisibilityTrap() {
@@ -666,31 +658,30 @@ for (const generic of [false, true])
       }
     });
 
-for (const simple of [false, true])
-  for (const dashboard of [false, true])
-    for (const [now, preset, before, after] of [
-      ['2026-11-08', 'Geçen hafta', 2, 3],
-      ['2026-11-30', 'Geçen ay', 1, 4]
-    ])
-      test(`${dashboard ? 'Özet KPI' : 'Görevler'} ${simple ? 'Temel' : 'Kapsamlı'} Kip ${preset} süzgeci açıkken dönem sınırını yeniler`, (t) => {
-        t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(`${now}T23:59:59`) });
-        const view = mountDom(dashboard ? DashboardScreen : TasksScreen, dashboard ? { variant: simple ? 'simple' : 'advanced' } : { simple }, filterState(calendarTasks));
-        try {
-          if (dashboard) {
-            const card = [...document.querySelectorAll('.stat .label')].find((node) => node.textContent.trim() === 'Toplam görev');
-            click(card.closest('[role="button"]'));
-            click(button('Tüm görevleri gör'));
-          }
-          click(button(simple ? 'Termin' : 'Hedef'));
-          click(button(preset));
-          click(button('Uygula'));
-          assert.equal(document.querySelectorAll('tbody tr').length, before);
-          React.act(() => t.mock.timers.tick(2000));
-          assert.equal(document.querySelectorAll('tbody tr').length, after);
-        } finally {
-          view.unmount();
+for (const dashboard of [false, true])
+  for (const [now, preset, before, after] of [
+    ['2026-11-08', 'Geçen hafta', 2, 3],
+    ['2026-11-30', 'Geçen ay', 1, 4]
+  ])
+    test(`${dashboard ? 'Özet KPI' : 'Liste'} ${preset} süzgeci açıkken dönem sınırını yeniler`, (t) => {
+      t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(`${now}T23:59:59`) });
+      const view = mountDom(dashboard ? DashboardScreen : TasksScreen, dashboard ? { focusPreference: 'projects' } : {}, filterState(calendarTasks));
+      try {
+        if (dashboard) {
+          const card = [...document.querySelectorAll('.stat .label')].find((node) => node.textContent.trim() === 'Toplam görev');
+          click(card.closest('[role="button"]'));
+          click(button('Tüm görevleri gör'));
         }
-      });
+        click(button('Termin'));
+        click(button(preset));
+        click(button('Uygula'));
+        assert.equal(document.querySelectorAll('tbody tr').length, before);
+        React.act(() => t.mock.timers.tick(2000));
+        assert.equal(document.querySelectorAll('tbody tr').length, after);
+      } finally {
+        view.unmount();
+      }
+    });
 
 const { CalendarView } = await import('../src/features/calendar/CalendarView.jsx');
 function CalendarScreen() {

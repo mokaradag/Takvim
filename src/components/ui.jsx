@@ -125,12 +125,6 @@ export function StatusIcon({ id, size = 12 }) {
 export function PriorityIcon({ color, size = 12 }) {
   return <Icons.Flag size={size} style={{ color }} />;
 }
-export function statusColorVar(id) {
-  return id === 'done' ? 'var(--status-done)'
-    : id === 'in_progress' ? 'var(--status-progress)'
-    : id === 'overdue' ? 'var(--status-overdue)'
-    : 'var(--status-todo)';
-}
 
 // Seçenekleri sıralayan select yerine geçer.
 export function SortedSelect({ options, value, onChange, placeholder, locale = 'tr', sortBy = 'label', ...rest }) {
@@ -441,9 +435,6 @@ export const HEPT_PATHS = [
  */
 export const HEPT_CONTOUR_VARIANTS = Object.freeze({
   masthead: { viewBox: '0 96 125 70', aspect: 'xMinYMid slice', tones: [0, 1, 2, 3, 4] },
-  // Kart ve grafik başlıklarının sağ ucunda kırpılmış köşe: dıştaki iki turuncu
-  // ve en büyük camgöbeği hat; sağ alt köşeye yaslanır (bkz. components.css).
-  card: { viewBox: '-125 200 100 74', aspect: 'xMaxYMax meet', tones: [2, 3, 4] },
   // Kenar çubuğunun sol alt köşesindeki özgün amblem: tam yedigen, dönmeden durur.
   sidebar: { viewBox: '-147.15 5.9 266.39 264.03', aspect: 'xMidYMid meet', tones: [0, 1, 2, 3, 4] },
   // Bilgin karşılama ekranı: yedigenin sol alt köşesinin kesiti, panel başlığının

@@ -16,7 +16,6 @@ import { parseDisplayDate } from '../src/components/dateInputFormat.js';
 import { resolveTaskTagForProject } from '../src/domain/tags/index.js';
 import { validateTaskSchedule } from '../src/domain/validation/index.js';
 import { createNewTask } from '../src/state/appState.js';
-import { simpleTaskRequiredFieldsError } from '../src/features/simple/simpleModePolicy.js';
 import {
   closeAfterTaskDrafts,
   finalTaskFieldPatch,
@@ -147,7 +146,7 @@ test('uzun Notlar metni yalnızca yerel taslak olur ve kaydı bitmeden panel kap
   assert.equal(closeCalls, 1);
 });
 
-test('Temel Kip kısa açıklama taslağı veri yenilenirken korunur', () => {
+test('yazılmakta olan etiket taslağı veri yenilenirken korunur', () => {
   const reconciled = reconcileTaskDraft(
     { id: 'task-1', task: 'Sunucu başlığı', keyword: 'Sunucu etiketi', status: 'done' },
     { id: 'task-1', task: 'Eski başlık', keyword: 'Yazılmakta olan etiket', status: 'todo' },
@@ -204,34 +203,10 @@ test('yeni görev açık seçim olmadan etiketsiz ve yapay kalan süresiz başla
   assert.doesNotMatch(drawer, /Kalan süre/);
 });
 
-test('Temel Kip boş etiketi zorunlu tutmaz ve göreve açıkça boş değer yollar', () => {
-  const panel = read('src/features/simple/SimpleModePanel.jsx');
-
-  assert.equal(simpleTaskRequiredFieldsError({
-    task: 'Dar görev',
-    dueDate: '2026-08-28',
-    assigneeIds: ['1001'],
-    creationScope: 'ASSIGNEE_CREATE'
-  }), null);
-  assert.match(simpleTaskRequiredFieldsError({
-    task: 'Dar görev',
-    dueDate: '',
-    assigneeIds: ['1001'],
-    creationScope: 'ASSIGNEE_CREATE'
-  }), /termin tarihi/);
-  assert.match(simpleTaskRequiredFieldsError({
-    task: 'Tam kapsamlı görev',
-    dueDate: '',
-    assigneeIds: ['1001'],
-    creationScope: 'FULL'
-  }), /termin tarihi/);
-  assert.equal(simpleTaskRequiredFieldsError({
-    task: 'Tam kapsamlı görev',
-    dueDate: '2026-08-28',
-    assigneeIds: ['1001'],
-    creationScope: 'FULL'
-  }), null);
-  assert.match(panel, /tags: keyword\.trim\(\) \? \[keyword\.trim\(\)\] : \[\]/);
-  assert.match(panel, /keyword: taskKeyword/);
-  assert.match(panel, /isteğe bağlı/);
+test('kısa pencere boş etiketi zorunlu tutmaz ve etiketi katalogdan seçtirir', () => {
+  const composer = read('src/features/task-detail/TaskComposer.jsx');
+  assert.match(composer, /<TaskTagSelect value=\{task\.keyword\}/);
+  // Kaydı yalnızca boş başlık durdurur; etiket serbest metne dönüşmez.
+  assert.match(composer, /if \(!title\.trim\(\)\) \{/);
+  assert.doesNotMatch(composer, /task\.keyword\s*\)?\.trim|!task\.keyword/);
 });

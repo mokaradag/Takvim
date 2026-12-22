@@ -239,6 +239,24 @@ test('kipli kart Tab sınırında pencereye döner ve ilk Esc yalnız kartı kap
   }
 });
 
+test('dokunmatik ekranda yapay üzerine gelme olayı kartı açmaz; dokunuş açar', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const onceki = window.matchMedia;
+  window.matchMedia = (sorgu) => ({ matches: sorgu === '(hover: none)', addEventListener() {}, removeEventListener() {} });
+  const view = mountDom(Harness, { receivedAt: Date.now(), openTask: () => {} });
+  try {
+    const tetik = view.host.querySelector('.ice-ref');
+    act(() => tetik.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+    act(() => t.mock.timers.tick(90));
+    assert.equal(cardNode(), null);
+    act(() => tetik.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    assert.ok(cardNode());
+  } finally {
+    view.unmount();
+    window.matchMedia = onceki;
+  }
+});
+
 test('fareye açık sabitlenmemiş kart Esc ile kapanır, dışarıdaki odak yerinde kalır', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const view = mountDom(Harness, { receivedAt: Date.now(), openTask: () => {} });

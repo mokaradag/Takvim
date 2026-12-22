@@ -29,6 +29,14 @@ export function dataRefreshLabel(value, now = new Date()) {
   return parts ? `${parts.prefix} ${parts.time}` : 'Verileri yenile';
 }
 
+/** Bu süre boyunca yenilenmeyen veri "eski" sayılır ve üst çubukta zamanı görünür. */
+export const DATA_STALE_AFTER_MS = 15 * 60 * 1000;
+
+export function dataRefreshStale(value, now = new Date()) {
+  const date = parsedDate(value);
+  return Boolean(date) && now.getTime() - date.getTime() >= DATA_STALE_AFTER_MS;
+}
+
 /** Kullanıcının başlattığı yenileme bittiğinde gösterilen kısa durum metni. */
 export function dataRefreshCompletedLabel(value, now = new Date()) {
   const date = parsedDate(value);

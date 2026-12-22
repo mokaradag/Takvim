@@ -563,9 +563,9 @@ test('KISMİ yönetici görünümü kapsam dışı eş sorumlu kimliğini veya a
 
 /* ── 6. Temel Kip planı ─────────────────────────────────────────── */
 
-test('Temel Kipte termin düzenlemesi tek günlük, çok günlük ve plansız görevlerin planını korur', async () => {
-  const { SimpleTaskDrawer } = await import('../src/features/task-detail/SimpleTaskDrawer.jsx');
-  globalThis[CLIENT_STATE] = { tasks: [], projects: [], people: [], assignmentScopeSicils: [], actions: {} };
+test('plan ayrıntıları kapalıyken termin düzenlemesi tek günlük, çok günlük ve plansız görevlerin planını korur', async () => {
+  const { TaskDrawer } = await import('../src/features/task-detail/TaskDrawer.jsx');
+  globalThis[CLIENT_STATE] = { tasks: [], projects: [], people: [], wbs: [], calendars: [], baselines: [], taskBaselineSnapshots: [], assignableProjects: [], assignmentScopeSicils: [], actions: {} };
   try {
     for (const plan of [
       { plannedStart: '2026-08-20', plannedFinish: '2026-08-20' },
@@ -574,9 +574,9 @@ test('Temel Kipte termin düzenlemesi tek günlük, çok günlük ve plansız g�
     ]) {
       const updates = [];
       const task = { id: 't1', task: 'Örnek görev', targetFinish: '2026-08-20', ...plan };
-      const drawer = mountComponent(SimpleTaskDrawer, { task, onUpdate: (_id, patch) => updates.push(patch) });
+      const drawer = mountComponent(TaskDrawer, { task, tasks: [task], planDetailsOpen: false, onUpdate: (_id, patch) => updates.push(patch) });
       try {
-        const input = findElement(drawer.output, (node) => node.props?.value === '2026-08-20' && node.props.allowEmpty);
+        const input = findElement(drawer.output, (node) => node.props?.value === '2026-08-20' && node.props.label?.startsWith('Termin'));
         assert.ok(input, 'Termin tarih alanı bulunmalıdır.');
         input.props.onChange('2026-08-24');
         assert.deepEqual(updates, [{ targetFinish: '2026-08-24' }]);

@@ -1,131 +1,107 @@
-# Temel Kip ve Arayüz Davranışları
+# Arayüz Davranışları
 
-Bu belge, MERGEN Rota'daki Temel Kip akışını ve uygulama kabuğu/Özet yerleşimine ilişkin arayüz sözleşmelerini açıklar.
+Bu belge, MERGEN Rota kabuğunun ve sayfalarının kullanıcıya görünen davranış sözleşmelerini açıklar. Dönüşümün
+kapsamı ve sırası [Birleşik Deneyim Yol Haritası](BIRLESIK-DENEYIM-YOL-HARITASI.md) belgesindedir.
 
-## Temel Kip Özet
+## Tek arayüz
 
-Temel Kip **Özet** sayfasıyla açılır (`SIMPLE_LANDING_VIEW`). Kip seçimi ve kapsamlı bir sayfadan geri düşüş de buraya iner; seçili portföy/proje çalışma alanı korunur.
+Kullanım kipi yoktur. Herkes aynı gezinmeyi, aynı sayfaları ve aynı görev düzenleyicisini kullanır; planlama
+ayrıntısı ihtiyaç duyulduğunda yerinde açılır. Erişim yetkisi sunucuda belirlenir, görünüm tercihi yetki vermez.
 
-Ayrı bir pano **yoktur**. Kapsamlı Kipteki `DashboardView` tek uygulamadır ve kip farkı `src/features/dashboard/dashboardVariant.js` profilinden gelir:
+### Eski kip tercihinin geçişi
 
-```jsx
-<DashboardView variant={simpleMode ? 'simple' : 'advanced'} />
-```
+Tarayıcıda `appMode: 'simple'` saklanmış kullanıcı güncellemeden sonra da az alanlı bir düzenle başlar.
+`carryOverRetiredMode` (`src/lib/tweaks-defaults.js`) bu tercihi şuna çevirir:
 
-Sayfanın sağ üstündeki **+ Yeni Görev** düğmesi yeni bir akış açmaz; var olan gezinme niyetiyle Takvim → **Hızlı Görev Tanımı** sekmesine geçer (`onNavigate('takvim', 'entry')`).
+| Tercih | Değer |
+| --- | --- |
+| Açılış sayfası (`landingView`) | Ana sayfa |
+| Plan ayrıntıları (`planDetails`) | Kapalı |
+| Gizli liste sütunları (`hiddenTaskColumns`) | Başlangıç, Bitiş, İlerleme |
 
-### Paylaşılan kartlar
+Çeviri yalnızca `planDetails` hiç yazılmamışsa uygulanır; kullanıcının sonraki seçimini geri almaz. Kapsamlı Kip
+kullanıcısının düzeni değişmez. Görev, proje ve etiket kayıtlarına dokunulmaz.
 
-Toplam görev, Tamamlanan, Devam eden, Yapılacak, Geciken, Durum dağılımı, Projeler, Ekip iş yükü, Yaklaşan teslimler, Gecikme yaşlandırması, Tamamlanma eğilimi, Bu hafta tamamlanan ve proje sağlığı iki kipte de aynı seçicilerden beslenir.
+### Gezinme
 
-Portföy sağlığı kartı Temel Kipte **Proje durumu** adıyla, RAG/PMO diliyle değil görev sayılarıyla anlatılır; oran **Tamamlanma** olarak adlandırılır ve tamamlanan/toplam görevden hesaplanır (gizli `progress` alanından değil). Temel metinde Raporlar'a yönlendirme yoktur; Raporlar Temel gezinmede yer almaz.
+Kenar çubuğunda üç küme vardır: Ana sayfa, Plan ve Talepler; Raporlar, Ekip ve Projeler; Kullanım Rehberi, Ayarlar
+ve (yalnız sistem yöneticisinde) Sistem Yönetimi. **Plan**, aynı görev kümesinin beş görünümünü taşır: Liste,
+Gantt, Kanban, Takvim ve Yapı. Plan öğesi son kullanılan görünümü açar; görünümler sayfanın üstündeki sekmelerden
+değişir. Komut arama (Ctrl+K) her görünümü adıyla bulur. Görünüm kimlikleri (`veri`, `gantt`, `kanban`, `takvim`,
+`yapi`) ve hatırlatma bağlantıları değişmemiştir.
 
-### Yalnızca Kapsamlı Kipte kalan kartlar
+## Yeni görev penceresi
 
-**Plan bütünlüğü**, **Bağımlılık riski olan görevler**, planlanan başlangıç/bitiş, temel plan, kritik yol/Gantt açıklamaları ve iş dağılım ağacı denetimleri Temel Kipte hiç çizilmez. Temel Kip aynı yerde, aynı hesaptan beslenen **Görev kalitesi** kartını gösterir: yalnızca *Sorumlusuz görev* ve *Terminsiz görev* denetlenir (`SIMPLE_QUALITY_CHECK_IDS`). Kısa açıklama isteğe bağlı olduğu için eksiklik sayılmaz.
+Üst çubuktaki **Yeni görev** düğmesi ve komut paletindeki (Ctrl/Cmd+K) aynı adlı komut kısa pencereyi
+(`TaskComposer`) açar: başlık, proje, termin, sorumlular, öncelik, etiket ve not. **Tüm ayrıntılar** aynı taslağı
+görev çekmecesine taşır; yazılanlar korunur. Kayıt iki yüzeyde de `saveTaskDraft` yolundan geçer.
+
+- Başlıkta `@` kişi, `#` proje, `!` öncelik önerir. Yalnızca var olan ve seçilebilen değerler önerilir; seçim ilgili
+  alana yazılır ve metinden çıkar. Kısayol boşluktan sonra başlar, bu yüzden `ayse@kurum.com` ve `C#` metin kalır.
+- **Etiket** proje kataloğundan seçilen açılır listedir. Katalogda bulunmayan kayıtlı etiket silinmez, "Katalogda yok"
+  notuyla görünür. Yeni etiket yalnızca açıkça eklenir.
+- Kapalı plan bölümü, taslağın taşıdığı plan tarihlerini, WBS düğümünü ve ilerlemeyi tek satırda özetler. Görünmeyen
+  alanların değeri değiştirilmez.
+- Yeni görev taslağında proje değişince hedef projeye atanamayan sorumlular taslaktan çıkar; kalan sorumlular
+  pencerede görünür. Kayıtlı görevin sorumluları proje değişikliğiyle değişmez.
+
+Proje listesi `useTaskAssignableProjects()` üzerinden gelir. Tam yetkili projelere ek olarak, kişinin yetkili
+sorumlusu olduğu görev bulunan proje yalnızca kendi görevini oluşturmak için seçilebilir; bu durumda sorumlu seçici
+sunulmaz. Kural ve sunucu sınırı: [Yetkilendirme Modeli](YETKILENDIRME-MODELI.md) · *Görev atama kapsamı*.
+
+**Plan ayrıntıları**, çekmecedeki planlama bölümlerinin açık ya da kapalı başlamasını belirleyen kalıcı tercihtir.
+Kapalıyken de aynı özet satırı görünür.
+
+## Ana sayfa
+
+Ana sayfa bir durum cümlesi, KPI kartları ve zaman şeridiyle açılır; grafikler ve sağlık kartları altındadır.
+
+**Odak** (`homeFocus`) üç seçeneklidir: İşlerim, Ekibim, Projeler. Seçim yapılmamışsa kurum kaydındaki yönetici
+bilgisine göre önerilir. Odak, kullanıcının zaten yetkili olduğu görevleri daraltır; hiçbir görev eklemez.
+
+**Zaman şeridi** (`Horizon`) geçen haftanın pazartesisinden başlayarak beş haftayı çizer. İşlerim'de termine göre
+gruplanmış görevleri, Ekibim'de kişi başına günlük yükü, Projeler'de proje sürelerini gösterir. Görev satırı
+görevi açar; kişi ve proje satırı yerinde genişleyip görevlerini listeler.
+
+**KPI kartları** (Toplam görev, Tamamlanan, Devam eden, Yapılacak, Geciken) seçili odaktan, tarih aralığından ve
+kurumsal süzgeçten beslenir. Üzerine gelince ilk görevler, **Tüm görevleri gör** ile sütunları süzülebilen geniş
+pencere açılır. Pencerenin sütunları: Görev, Proje, Etiket, Sorumlu, Durum, Öncelik, Başlangıç, Bitiş, Termin. İlk
+sıralama terminin eskiden yeniye sırasıdır; termini olmayan görev sonda kalır.
+
+**Tarih aralığı** varsayılan olarak planlanan ve gerçekleşen tarihleri okur; kullanıcı bunu termin gününe
+çevirebilir. Hangi tarihin okunduğu denetimin içinde yazar.
+
+**Plan bütünlüğü** kartı, plan ayrıntıları kapalıyken yalnızca sorumlusuz ve terminsiz görevleri denetler; açıkken
+planlanan tarih ve dağılım düğümünü de denetler.
 
 ### Termin temelli gecikme
 
-Temel Kip kendi durum algoritmasını kurmaz; uygulamanın tek doğruluk kaynağı olan `getStatus` üzerinden `statusDistribution.js` kovalarını kullanır:
+Durum tek kaynaktan, `getStatus` üzerinden `statusDistribution.js` kovalarıyla hesaplanır:
 
 | Koşul | Kova |
 | --- | --- |
-| `status === 'done'` | Tamamlanan |
-| Termin var ve bugünden önce | Geciken |
-| `status === 'in_progress'` | Devam eden |
-| diğer | Yapılacak |
+| Durum **Tamamlandı** | Tamamlanan (termini geçmiş olsa bile) |
+| Tamamlanmamış ve termini bugünden önce | Geciken (durumu Yapılacak veya Devam eden olsa bile) |
+| Termini bugün veya sonra, ya da termini yok | Kendi durum kovası |
 
-Termini **bugün** olan görev gecikmiş sayılmaz; tamamlanmış görev geçmiş terminle de Tamamlanan kalır; terminsiz görev hiçbir zaman Geciken olmaz. Dört kova birbirini dışlar ve toplamları aynı süzülmüş kümedeki toplam görev sayısına eşittir.
+## Günün özeti
 
-### Termin aralığı
+Kullanıcı günün ilk açılışında tam ekran bir özet görür: günü anlatan tek cümle, **Önce bunlar** başlığında en çok beş
+satır (en uzun süredir geciken, bugün teslim edilecek, kararı beklenen talep) ve pazartesi–cuma teslim şeridi.
+Yönetici, şerit yerine ekibinde dikkat isteyen kişileri görür. Her satır kaydını açar.
 
-Temel Kipte tarih denetimi **Termin aralığı** adını taşır ve yalnızca `targetFinish` gününü okur (`taskTargetWindow`). Kapsamlı Kip `plannedStart`, `actualStart`, `plannedFinish`, `actualFinish` ve `targetFinish` değerlerinden türeyen etkinlik penceresini (`taskActivityWindow`) kullanmaya devam eder. Yalnızca gizli bir planlama tarihinin değişmesi Temel sonucunu değiştiremez. Terminsiz görev hiçbir aralıkta kaybolmaz. Ön ayarlar (Son 30 gün, Son 90 gün, Bu yıl, Tümü, Özel) ortaktır.
+- Bakılacak bir şey yoksa ve hatırlatma bağlantısıyla gelindiyse açılmaz.
+- **Güne başla**, Enter ve Escape kapatır. **Bir daha gösterme** ve Ayarlar'daki anahtar özelliği kapatır.
+- Yalnızca o anda yüklü ve yetkili veriden hesaplanır. Tarayıcıda yalnız gösterildiği gün saklanır
+  (`mergen_rota_brief_day_v1`).
 
-Sıra şudur: yetkili/görünür görevler → çalışma alanı ve proje kapsamı → Direktörlük/Müdürlük/Birim → Termin aralığı → durum sınıflandırması ve pano ölçümleri. Kurumsal seçim yetkilendirme değildir; yalnızca daraltır.
+## Plan · Liste
 
-### KPI penceresi sütunları
-
-`KpiTaskModal` tek uygulamadır (`<KpiTaskModal variant="simple" />`). Arama, proje seçimi, Sicil temelli sorumlu seçimi, sütun süzgeçleri, sıralama, kurumsal zincir, sayfalama, süzgeç temizleme ve odak yönetimi iki kipte de aynıdır.
-
-| Kip | Sütunlar |
-| --- | --- |
-| Kapsamlı | Görev, Proje, Sorumlu, Durum, **Öncelik**, Başlangıç, Bitiş, Hedef |
-| Temel | Proje, Görev, Kısa açıklama, Sorumlular, Öncelik, Durum, Termin |
-
-**Öncelik** sütunu iki kipte de bulunur ve `domain/constants · PRIORITIES` kanonik kataloğunu kullanır; süzme ve sıralama Görevler tablosuyla aynı modeldir, ikinci bir öncelik uygulaması yoktur.
-
-Pencere **kanonik hedef bitiş alanına göre eskiden yeniye** açılır. Alan iki kipte aynıdır, yalnızca adı değişir (Kapsamlı **Hedef**, Temel **Termin**). Tarihi olmayan görev her iki yönde de en altta kalır, eşitlikte sıra kararlıdır ve kullanıcı istediği sütuna geçebilir. **Filtreleri Temizle** sıralamayı da bu varsayılana döndürür.
-
-Temel sütun kümesi `SIMPLE_TASK_COLUMNS` sözleşmesinden türetilir; Görevler sayfasıyla ayrışamaz. `ADVANCED_ONLY_TASK_FIELDS` alanlarının hiçbiri Temel DOM'una girmez — CSS ile gizlenmez, hiç çizilmez. Planlanan/gerçekleşen tarih açıklaması (**✓ Gerçekleşen tarih**) Temel Kipte gösterilmez.
-
-## Temel Kip Takvim akışı
-
-Temel Kipte **Takvim** sayfası açıldığında varsayılan görünüm aylık Takvimdir. Hızlı kayıt formu Takvim ile aynı anda gösterilmez.
-
-Takvim sayfasında iki sekme bulunur:
-
-1. **Takvim** — varsayılan görünüm; her görevi yalnızca Termin (`targetFinish`) gününde gösterir. Eski bir kayıtta hedef yoksa `plannedFinish` güvenli yedektir; süre `plannedStart`–`plannedFinish` aralığında çoğaltılmaz; ayrıntılı zaman çizelgesi Kapsamlı Kip Gantt görünümünde izlenir.
-2. **Hızlı Görev Tanımı** — proje, görev, isteğe bağlı kısa açıklama/etiket, sorumlular ve termin tarihi ile hızlı kayıt oluşturur.
-
-Kullanıcı başka bir sayfadan yeniden Takvim'e geçtiğinde Takvim sekmesi yeniden varsayılan görünüm olur. Temel Kipte oluşturulan kayıtlar mevcut Proje/Görev veri altyapısını kullanmaya devam eder ve Kapsamlı Kipte ayrıntılandırılabilir.
-
-## Kip sınırları ve komut arama
-
-Temel Kip gezinmesi Özet, Görevler, Talepler, Takvim, Kullanım Rehberi ve Ayarlar sayfalarını içerir. Gantt yalnızca Kapsamlı Kiptedir. Temel Kipte kenar çubuğu, komut sonuçları ve dolaylı yönlendirmeler Gantt veya diğer kapsamlı sayfaları açmaz. Rol kapılı yönetici sayfaları yalnızca sistem yöneticisine iki kipte de gösterilir.
-
-**Ara veya komut çalıştır...** düğmesi ile Ctrl/Cmd+K iki kipte de çalışır. Komut paleti kenar çubuğuyla aynı kip/rol listesini kullanır. Görev araması mevcut çalışma alanını daraltır. Tab odağı paletin içinde kalır, ok tuşları sonucu seçer, Enter çalıştırır, Escape kapatır ve odağı geri verir.
-
-## Temel Kipte Görevler
-
-Temel Kip gezinmesi `ozet` (Özet), `veri` (Görevler), `takvim`, `talepler`, `yardim` ve `ayarlar` sayfalarını içerir. Temel Kipte **Görevler** sayfası Kapsamlı Kipteki tabloyu göstermez; kendi sadeleştirilmiş görünümü vardır (`SimpleTasksView`).
-
-Sütun kümesi doğrudan **Hızlı Görev Tanımı** alanlarından türetilir (`src/features/tasks/simpleTaskColumns.js`):
-
-| Sütun | Kaynak alan |
-| --- | --- |
-| Proje | `projectId` |
-| Görev | `task` |
-| Kısa açıklama | `keyword` |
-| Sorumlular | `assigneeIds` |
-| Öncelik | `priority` |
-| Durum | `status` |
-| Termin | `targetFinish` |
-
-Kapsamlı Kipe ait planlama alanları Temel Kipte **hiç gösterilmez**: ilerleme yüzdesi, başlangıç tarihleri, baz plan, bağımlılıklar, tekrar kuralı, iş dağılım ağacı düğümü ve serbest zamanlama alanları. Saat/efor alanları ise ürünün hiçbir normal kullanıcı görünümünde gösterilmez; eski `plannedHours` / `actualHours` değerleri yalnızca veri uyumluluğu için korunur. Bu liste `ADVANCED_ONLY_TASK_FIELDS` sabitinde tutulur ve regresyon testleri alanların sızmadığını doğrular.
-
-Sayfa aynı sadeleştirilmiş alan kümesi üzerinde şu yetenekleri sunar:
-
-1. **Yeni Görev** — sağ üst düğme Takvim sayfasındaki mevcut **Hızlı Görev Tanımı** akışını açar; Kapsamlı görev düzenleyicisine yönlendirmez.
-2. **Kurumsal süzme** — aynı araç çubuğu satırındaki Direktörlük, Müdürlük ve Birim seçimleri Ekip sayfasının ortak yol-anahtarı semantiğini kullanır. Çok sorumlulu görevde sorumlulardan en az birinin eşleşmesi yeterlidir.
-3. **Arama** — görev adı, kısa açıklama, proje ve sorumlu üzerinde canlı süzme.
-4. **Sütun süzme** — Proje, Görev, Kısa açıklama, Sorumlular, Öncelik, Durum ve Termin başlıklarında ortak filtre bileşenlerini kullanır.
-5. **Süzgeçleri temizleme** — global arama, kurumsal seçim ve bütün sütun filtrelerini birlikte sıfırlar.
-6. **Sıralama** — sade sütun başlıklarından yapılır.
-7. **Düzenleme** — satıra tıklamak `SimpleTaskDrawer` panelini açar.
-
-İşlem sırası `yetkili anlık görüntü → çalışma alanı/proje → kurumsal kapsam → arama → sütun fasetleri → sıralama → sayfalama` biçimindedir. Direktörlük/Müdürlük/Birim bir yetkilendirme kuralı değildir ve görev/kişi görünürlüğünü genişletmez. Seçenekler yalnızca mevcut çalışma alanındaki görevlerin, mevcut kişi projeksiyonunda çözülebilen sorumlularından üretilir; geçici arama veya sütun süzgeci kurumsal seçeneği listeden düşürmez.
-
-`SimpleTaskDrawer`, Kapsamlı Kipteki `TaskDrawer` yerine yalnızca görev adı, kısa açıklama, sorumlular, öncelik, durum ve termin alanlarını düzenler. Her satırda silme eylemi bulunur; silme simgesi yetkisiz durumda açıklayıcı nedenle pasiftir, paneldeki büyük **Sil** düğmesi ise yalnızca sunucudaki kuralla uyumlu yetkili görevlerde gösterilir. Görev başlığı odaklanabilir bir düğmedir: satır tıklaması dışında klavyeyle de açılır.
-
-Dar `ASSIGNEE_CREATE` kapsamında yeni görev tanımlayan normal kullanıcı için Termin alanı etkin ve zorunludur; değer sunucuya `plannedStart`, `plannedFinish` ve `targetFinish` olarak aynı günle gönderilir. Böylece arayüzde seçilen tarih sessizce atılmaz. Başka birinin oluşturduğu mevcut görevde kontrollü planı doğrudan değiştiremeyen sorumlu için Termin salt okunurdur; tarih önerisi Temel ve Kapsamlı Kipteki aynı kalıcı talep akışından yapılır.
-
-Üç davranış Kapsamlı Kiple ortaktır ve bilinçlidir:
-
-- **Boş başlık kalıcılaştırılmaz.** Kullanıcı adı silip yeniden yazarken geçici boş metin yerel taslakta kalır; sunucu boş başlığı reddettiği için kuyruğa hiç girmez.
-- **Kısa açıklama/etiket isteğe bağlıdır.** Kullanıcı değer girerse proje etiket kataloğuyla eşleştirilir; değer yoksa görev etiketsiz oluşturulur. Girilen değer katalogda aranır, yoksa yazılabilir projelerde kataloğa eklenir. Proje üst verisi yazılamıyorsa (görev atama kapsamı) açıkça girilen etiket yine görevde saklanır.
-- **Gizli plan tarihleri ezilmez.** Temel Kip planı, başlangıç/bitiş/termin hâlâ aynı gün olduğunda "kendi kurduğu plan" sayar ve termin değişikliğiyle üçünü birlikte taşır. Tarihler ayrışmışsa plan Kapsamlı Kipte kurulmuştur; o zaman yalnızca `targetFinish` güncellenir ve görevin Gantt/CPM sonuçları korunur.
-
-`AppShell`, `simpleMode` bayrağına göre sade veya gelişmiş görev tablosunu seçer. Her iki görünüm aynı kalıcı görev modelini ve kabuğun anahtarlı içerik alanı dışında duran `TaskOrganizationFilterProvider` geçici durumunu kullanır; bu nedenle Temel → Kapsamlı ve Kapsamlı → Temel geçişinde seçim korunur. Durum sunucuya yazılmaz. Temel Kip düğmesi yalnızca var olan hızlı kayıt sekmesine geçer.
-
-### Öncelik Temel Kipte
-
-Öncelik, Temel Kipte daha önce hiç görünmüyordu; artık dört yüzeyde birden vardır: Hızlı Görev Tanımı formunda, sadeleştirilmiş tabloda, sadeleştirilmiş görev düzenlemede ve süzme/sıralamada.
-
-Yeni bir öncelik modeli **tanımlanmaz**. Kapsamlı Kipin `TASK_PRIORITIES` kataloğu, `normalizePriorityId` normalleştirmesi ve aynı rozet stilleri kullanılır; iki kip arasında geçiş yapan kullanıcı aynı değeri aynı adla görür.
-
-### Proje seçimi
-
-Hızlı Görev Tanımı ve sadeleştirilmiş görev düzenleme proje listesini `useTaskAssignableProjects()` üzerinden alır. Sıradan kullanıcı için tam yetkili projelere ek olarak, yetkili sorumlusu olduğu görev bulunan proje dar kendi-görev oluşturma kapsamında seçilebilir; müdür/direktör için buna kurumsal CN43N kataloğu eklenir. Bu genişleme proje veya WBS yönetim yetkisi vermez. Kural ve sunucu tarafı sınırı: `docs/YETKILENDIRME-MODELI.md` · *Görev atama kapsamı*.
+- **Hızlı süzgeçler** (Bana atanan, Devam eden, Geciken, Bu hafta, Yüksek öncelik) sütun süzgeçlerinin kısayoludur;
+  ayrı bir süzgeç durumu tutmaz. Sayı, öteki süzgeçler uygulandığında kalacak görev sayısıdır.
+- **Sütunlar** menüsü gizlenecek sütunları seçer (`hiddenTaskColumns`). Görev sütunu gizlenemez; süzgeci etkin olan
+  gizli sütun, neyin süzüldüğü görülebilsin diye görünür kalır.
+- Satır içi ve toplu işlemler, sütun süzgeçleri, sıralama, sayfalama ve kurumsal süzgeç aynı tablodadır.
 
 ## Açılış perdesi
 
@@ -244,7 +220,7 @@ sayılır; planlanmamış ve gecikmiş işin kalanı bugünün yüküdür.
 
 Ayarlar; tema, yoğunluk, vurgu rengi ve yazı boyutunun yanında açılış sayfası, tarih biçimi ve yüksek karşıtlık tercihlerini taşır. Tercihler tarayıcıda korunur.
 
-**Açılış sayfası**, Kapsamlı Kipte oturum açılışında ve tarayıcı yenilendiğinde uygulanır. `src/components/shell/navigation.js` içindeki `initialLandingView`, saklanan değer gezinmede yoksa veya role bağlı yönetim sayfasıysa Özet'e döner. Temel Kip kendi Özet açılışını kullanır.
+**Açılış sayfası**, oturum açılışında ve tarayıcı yenilendiğinde uygulanır. `src/components/shell/navigation.js` içindeki `initialLandingView`, saklanan değer gezinmede yoksa veya role bağlı yönetim sayfasıysa Ana sayfa'ya döner.
 
 **Yüksek karşıtlık**, sınırları ve ikincil metni belirginleştirerek açık temada ve parlak ortamda okunabilirliği artırır. Tercihlerin ilk boyamadan önce uygulanması [Biçimlendirme Mimarisi](ARAYUZ-BICIMLENDIRME-MIMARISI.md) belgesinde tanımlıdır.
 
@@ -261,33 +237,22 @@ Ayarlar sayfasındaki **Tarih biçimi** seçeneği (`gg/aa/yyyy` ↔ `18 Ağu 20
 
 Taslak durumu değerin yanı sıra biçim tercihine de bağlıdır: aksi hâlde değer aynı kalırken tercih değiştiğinde kutu eski biçimde donuyordu.
 
-## Karşılama ekranı
+## Karşılama
 
-Ekran, doğrulanmış oturumdan gelen kullanıcı fotoğrafı (yoksa baş harf yedeği),
-adı ve departmanıyla kişiselleştirilmiştir. Kimlik yalnızca **gösterim**
-amaçlıdır; hiçbir yetki kararı buradan türetilmez.
+İlk açılışta veri kaynağı seçilir, ardından dört kısa adım gelir: selamlama, ana sayfa odağı, görünüm (tema, renk,
+yazı boyutu, yoğunluk) ve ilk görev. Akış her adımda atlanabilir; seçimler anında tercihlere yazılır ve yarıda
+bırakılsa da korunur. İlk görev burada kaydedilmez, başlığı yeni görev penceresine taşınır.
 
-Saate göre selamlama **yalnızca tarayıcıda** hesaplanır. Bu istemci bileşeni
-sunucuda da önceden çizilebilir; `new Date()` orada sunucu saat diliminde
-okunur ve iki taraf farklı dilime düşerse hidrasyon uyuşmazlığı ve yanlış
-selamlama oluşurdu. Bağlanana kadar dilimden bağımsız bir metin gösterilir.
+Selamlama kişiyi adıyla ve o günkü iş durumuyla karşılar; sürüm haberi veya tarih içermez, bu yüzden zamanla
+eskimez. Kip birleşmesi notu yalnızca tarayıcısında eski kip kaydı bulunan kişiye, bir kez görünür. Akış bitince
+`mergen_rota_welcome_v3` yazılır, eski kip kayıtları silinir. Tarayıcı depolaması kapalıysa akış açılmaz.
 
-Ölçüm kartları **portföyün tamamını** özetler (`usePortfolioTaskStats`), çalışma
-alanı seçimini değil: başlık portföy özeti dediği hâlde, son çalışma alanı tek
-bir proje olan kullanıcıya o projenin sayıları gösteriliyordu.
-
-Özellik kartları bir **gezinme niyeti** taşıyabilir. "Sürükle-bırak iş dağılım
-ağacı" kartı `wbs` sayfasını `tree` sekmesiyle açar; niyet olmasaydı kart adını
-taşıdığı ağaca değil, Proje Tanımı sekmesine düşerdi.
+Sağ alttaki yedigenin yalnızca bir çeyreği görünür ve yeri değişmez. Her adım bir hat daha çizer; hareketi azaltma
+tercihinde hatlar çizilmiş hâlde gelir.
 
 ## Kenar çubuğu görünüm kontrolleri
 
-Tema, **Temel Kip / Kapsamlı Kip** seçimi ve oturum kapatma eylemleri
-`SidebarUserPanel` içindeki tek alt araç alanında yaşar. İki seçenekli kip
-seçicisi `role="group"` ve `aria-pressed` ile etkin tercihi bildirir; seçili
-kipe yeniden basmak gezinmeyi sıfırlamaz. İç kimlikler (`simple`, `advanced`,
-`appMode`) ve kaydedilmiş tercihler korunur. Üst çubuk bu kontrolleri yinelemez.
-Temel Kipe geçiş `AppShell.chooseMode` üzerinden seçili çalışma alanını koruyarak Özeti açar.
+Tema ve oturum kapatma eylemleri `SidebarUserPanel` içindeki alt araç alanında yaşar; üst çubuk bunları yinelemez.
 
 Kenar çubuğu ilk kullanımda **sabitlenmiş ve açık** başlar. Gereksiz çalışma
 alanı başlıkları ve daraltma oku yoktur; proje seçicisi markanın hemen altında
@@ -323,26 +288,20 @@ baş harf yedeği kullanılır; sunucunun görev kapsamlı kimlikleri yeterlidir
 ## Kayıt göstergeleri
 
 Görev tanımı ve düzenlemesi veritabanına yazılırken birkaç saniye sürebilir.
-`src/components/Loader.jsx` üç göstergeyi tek yerde toplar ve hepsi aynı
+`src/components/Loader.jsx` göstergeleri tek yerde toplar ve hepsi aynı
 hareket dilini kullanır; `reduce-motion` tercihinde animasyonlar CSS tarafında
 yavaşlar:
 
 - `Spinner` — düğme ve durum satırlarındaki dönen halka,
-- `ButtonSpinner` — kayıt sürerken düğmenin simgesinin yerini alır,
-- `SavingOverlay` — Hızlı Görev Tanımı kartının üzerine yayılan ve işaretçi
-  etkileşimini kesen perde. Klavye etkileşimini kendi başına kesmez: her çağıran
-  etkileşimli içerik ağacına kayıt boyunca `inert` uygulamalı, erişilebilir durum
-  bildirimini ise bu `inert` ağacının dışında tutmalıdır.
+- `ButtonSpinner` — kayıt sürerken düğmenin simgesinin yerini alır.
 
-Kullanıldığı yerler: Hızlı Görev Tanımı (`Takvime ekle`), iki kipteki görev
-panelinin **Kaydet** düğmesi, dışa aktarma
-menüsü ve sağ alttaki kalıcılaştırma şeridi (`Kaydediliyor…` + ilerleme
-süpürmesi).
+Kullanıldığı yerler: yeni görev penceresi ve görev çekmecesinin kayıt düğmeleri, dışa aktarma menüsü ve sağ alttaki
+kalıcılaştırma şeridi (`Kaydediliyor…` + ilerleme süpürmesi).
 
 ## Görev tablosu · çapraz sütun süzgeçleri
 
-Kapsamlı Kipteki **Görevler** tablosunda bir sütuna süzgeç uygulandığında öteki
-sütunların seçenek listesi de daralır: menüde yalnızca o an görünen satırlarda
+**Liste** tablosunda bir sütuna süzgeç uygulandığında öteki sütunların
+seçenek listesi de daralır: menüde yalnızca o an görünen satırlarda
 bulunan değerler kalır (`src/features/tasks/taskTableFacets.js`). Seçenekler
 süzülmemiş kümeden üretildiğinde kullanıcı, sonucu kesinlikle boş olan bir
 değeri seçebiliyordu — örneğin bir proje süzülüyken başka projenin sorumlusunu.
@@ -352,8 +311,7 @@ aksi hâlde seçili değerin dışındaki her seçenek listeden düşer ve ikinc
 değer eklenemezdi. Seçili değerler ayrıca listede tutulur: otomatik yenileme ya
 da kurumsal seçim satırları kaldırdığında kullanıcı o değeri işaretten
 çıkarabilmelidir. Satır süzmesi ile faset hesabı **aynı yüklemi** kullanır
-(`taskTableMatches`), böylece iki kopya arasında kural farkı oluşmaz. Temel Kip
-tablosu aynı davranışı `simpleTaskFacets.js` ile zaten uyguluyordu.
+(`taskTableMatches`), böylece iki kopya arasında kural farkı oluşmaz.
 
 ## Görev tablosu · büyük yazı tipinde yerleşim
 
@@ -366,8 +324,7 @@ gereğinden geniş duruyordu. Üç kural bunu düzeltir:
    sorumlu 150 → 96, öncelik 100 → 86); tablonun doğal genişliği ~1540
    pikselden ~1230 piksele indi.
 2. Eylem sütunu **sağa yapışıktır** (`position: sticky; right: 0`); tablo
-   kaydırılsa da posta ve silme düğmeleri her zaman erişilebilir kalır. Aynı
-   kural Temel Kip tablosunda da geçerlidir.
+   kaydırılsa da posta ve silme düğmeleri her zaman erişilebilir kalır.
 3. Kapsayıcı daraldığında sıra numarası sütunu düşer ve hücre boşluğu azalır.
    Ölçüt **kapsayıcı sorgusudur** (`@container`), ortam sorgusu değil: `zoom`
    pencere boyutunu değiştirmediği için `@media` bu daralmayı göremez.
@@ -447,21 +404,13 @@ Proje, personel, iş dağılım düğümü ve öncül görev gibi binlerce kayda
 
 Yeni bir uzun liste eklenirken ham `<select>` kullanılmamalıdır. Ham `<select>` yalnızca sabit ve kısa numaralandırmalar (ilişki türü, gecikme birimi, ay/yıl) için uygundur.
 
-## Temel Kipte serbest proje tanımlama
+## Proje oluşturma
 
-Kurumsal proje kataloğu binlerce kayıt içerebildiği ve açılır liste yalnızca ilk N sonucu gösterdiği için **Serbest proje tanımla** seçeneği listenin başına sabitlenir (`withManualProjectOption`). Seçenek yalnızca oturumun `canCreateProjects` yetkisi varsa eklenir.
+Yeni proje, Projeler sayfasındaki `ProjectCreateDialog` penceresiyle oluşturulur; düğme oturumun `canCreateProjects`
+yetkisi yoksa devre dışıdır. Yalnızca proje ve kök iş dağılım düğümü yazılır, görev üretilmez.
 
-Serbest proje tanımı ekranından kurumsal listeye **Kurumsal proje listesine dön** düğmesiyle geri dönülür.
-
-Temel Kipte proje oluşturmak etkin çalışma alanını **değiştirmez** (`addProject(input, { focusWorkspace: false })`). Çalışma alanı değiştiğinde uygulama kabuğu içerik alanını yeniden monte ettiği için hızlı görev formu kayıt tamamlanmadan sıfırlanıyor, kullanıcı ne sonucu ne de hatayı görebiliyordu.
-
-### Görev tanımlamadan yalnızca proje oluşturma
-
-Kullanıcı bir projeyi açıp görevleri **sonra** tanımlamak isteyebilir. Bu nedenle Temel Kipte, hızlı görev formundan bağımsız bir **Yeni proje** düğmesi bulunur; düğme Kapsamlı Kipteki `ProjectCreateDialog` penceresini açar ve yalnızca projeyi (ve kök iş dağılım düğümünü) oluşturur. Oluşturulan proje form üzerindeki proje seçiminde etkin hâle gelir, çalışma alanı değişmez ve hiçbir görev kaydı üretilmez. Düğme oturumun `canCreateProjects` yetkisi yoksa devre dışıdır.
-
-Pencere, hızlı görev formunun **dışında** çizilir: iç içe `<form>` öğeleri geçersiz HTML'dir ve tarayıcı iç formu yok sayar.
-
-Etiket kataloğuna yazma, görev kaydından **bağımsız ikincil bir işlemdir**. Proje satırı yazılamıyorsa görev yine oluşturulur ve kullanıcıya uyarı gösterilir; asıl işlem ikincil bir yazma yüzünden engellenmez.
+Etiket kataloğuna yazma, görev kaydından **bağımsız ikincil bir işlemdir**. Proje satırı yazılamıyorsa görev yine
+oluşturulur ve kullanıcıya uyarı gösterilir; asıl işlem ikincil bir yazma yüzünden engellenmez.
 
 ## Geri dönüş yolları
 
@@ -471,11 +420,10 @@ Her seçim yapılabilen yüzeyin geri dönüş yolu bulunmalıdır:
 | --- | --- |
 | Kenar çubuğu · Aktif çalışma alanı | Açılır listedeki **Portföye dön (tüm projeler)** satırı ve seçicinin altındaki **Portföye dön** düğmesi |
 | Proje Yapısı sayfası | Sekme çubuğundaki **Proje listesi** düğmesi (proje seçili olduğunda görünür) |
-| Temel Kip · Serbest proje tanımı | **Kurumsal proje listesine dön** düğmesi |
 
 ## Veri kipi anahtarı ve kaydetme bildirimi
 
-Sağ alt köşe yalnızca **kaydetme bildirimine** (`.persistence-status`) aittir. Demo/Gerçek Sistem anahtarı **Ayarlar** sayfasındaki *Veri kaynağı* kartında yaşar (`DataModeIndicator variant="settings"`). Kenar çubuğu ve veri sınırı ekranı bu veri kaynağı anahtarını göstermez; kenar çubuğu çalışma alanı, gezinme, kullanıcı bilgisi ve tema/kullanım kipi/oturum araçlarını taşır.
+Sağ alt köşe yalnızca **kaydetme bildirimine** (`.persistence-status`) aittir. Demo/Gerçek Sistem anahtarı **Ayarlar** sayfasındaki *Veri kaynağı* kartında yaşar (`DataModeIndicator variant="settings"`). Kenar çubuğu ve veri sınırı ekranı bu veri kaynağı anahtarını göstermez; kenar çubuğu çalışma alanı, gezinme, kullanıcı bilgisi ve tema/oturum araçlarını taşır.
 
 Ayarlar sayfasına yalnızca uygulama kabuğu üzerinden ulaşıldığı için **ilk** veri yüklemesi başarısız olduğunda hata ekranı ayrıca bir **Demo kipine geç** çıkışı sunar (`DemoModeEscape`). Bu tek düğme olmadan Gerçek Sistem erişilemediğinde uygulama tamamen kilitlenirdi.
 
@@ -588,7 +536,7 @@ Kaydetme bildirimi artık sabit "Kaydetme hatası" metni yerine sunucunun gerçe
 
 ### React Hook bağımlılık uyarısı
 
-Önceki sürümde `AppShell.jsx` içindeki Temel Kip `useEffect` bağımlılık listesi bütün `workspace` nesnesini dolaylı olarak kullanıyordu. Bu nedenle ESLint şu uyarıyı üretebiliyordu:
+Önceki sürümde `AppShell.jsx` içindeki bir `useEffect` bağımlılık listesi bütün `workspace` nesnesini dolaylı olarak kullanıyordu. Bu nedenle ESLint şu uyarıyı üretebiliyordu:
 
 ```text
 React Hook useEffect has a missing dependency: 'workspace'.
@@ -622,26 +570,24 @@ Kurum içi npm registry/proxy yapılandırması kullanılıyorsa ayarı silmeden
 
 ## Stil sahipliği
 
-Temel Kip arayüz stilleri `src/app/styles/simple-mode.css` içinde sahiplenilir. Üst çubuk `shell.css`, Özet `dashboard.css` tarafından yönetilir. Yerel bir görsel sorun için yeni bir genel `fixes` veya `polish` katmanı eklenmemelidir; ilgili yetkili stil sahibi düzeltilmelidir. Ayrıntılar için `ARAYUZ-BICIMLENDIRME-MIMARISI.md` dosyasına bakın.
+Yeni görev penceresi `src/app/styles/task-editor.css`, karşılama ve günün özeti `src/app/styles/stage.css` içinde sahiplenilir. Üst çubuk `shell.css`, Özet `dashboard.css` tarafından yönetilir. Yerel bir görsel sorun için yeni bir genel `fixes` veya `polish` katmanı eklenmemelidir; ilgili yetkili stil sahibi düzeltilmelidir. Ayrıntılar için `ARAYUZ-BICIMLENDIRME-MIMARISI.md` dosyasına bakın.
 
 
 ## Proje seçimi, ölçek ve Takvim görünümü
 
-Her iki kipte Takvimde ay/yıl seçimi ve Bugün düğmesinden sonra, Normal/Büyük denetiminden önce aynı araç çubuğu satırında Görevler ile aynı **Direktörlük → Müdürlük → Birim** seçicileri bulunur. Seçim Görevler, Kanban ve Takvim geçişlerinde korunur; gün kutuları ve genişletilmiş gün penceresi aynı süzülmüş görevleri gösterir. **Filtreleri temizle** tüm kurumsal seçimleri sıfırlar. Dar ekranda seçiciler ortak **Kurumsal filtre** menüsünde toplanır.
+Takvimde ay/yıl seçimi ve Bugün düğmesinden sonra, Normal/Büyük denetiminden önce aynı araç çubuğu satırında Görevler ile aynı **Direktörlük → Müdürlük → Birim** seçicileri bulunur. Seçim Görevler, Kanban ve Takvim geçişlerinde korunur; gün kutuları ve genişletilmiş gün penceresi aynı süzülmüş görevleri gösterir. **Filtreleri temizle** tüm kurumsal seçimleri sıfırlar. Dar ekranda seçiciler ortak **Kurumsal filtre** menüsünde toplanır.
 
-Birim yöneticisi dahil atama yetkisi bulunan görev oluşturucusu, kendi kurumsal görevinde kapsamındaki sorumluları ekleyip çıkarabilir. Görev silme kaynak projede FULL yetki gerektirir; kısmi görüntünün gizlediği bağımlılık veya yineleme ilişkileri için istemciden uzlaştırma kimliği istenmez. İki kipin liste ve panelleri aynı yetki kararını kullanır. Sorumlu değişikliği görevde en az bir kapsam içi sorumlu bırakmalıdır. Etiket, başlık ve tarih düzenlemeleri aynı görev kaydetme akışından geçer; başka bir kullanıcının güncel sürümü eski bir kayıtla ezilmez.
+Birim yöneticisi dahil atama yetkisi bulunan görev oluşturucusu, kendi kurumsal görevinde kapsamındaki sorumluları ekleyip çıkarabilir. Görev silme kaynak projede FULL yetki gerektirir; kısmi görüntünün gizlediği bağımlılık veya yineleme ilişkileri için istemciden uzlaştırma kimliği istenmez. Liste, yeni görev penceresi ve çekmece aynı yetki kararını kullanır. Sorumlu değişikliği görevde en az bir kapsam içi sorumlu bırakmalıdır. Etiket, başlık ve tarih düzenlemeleri aynı görev kaydetme akışından geçer; başka bir kullanıcının güncel sürümü eski bir kayıtla ezilmez.
 
-Her iki kipte kenar çubuğu aynı aranabilir proje/portföy seçicisini kullanır. Kip değişimi seçili projeyi sıfırlamaz; Görevler, Takvim ve Gantt bu kapsamı izler. **Tamamlanan ve kapatılanları göster** tercihi kenar çubuğundan **Ayarlar → Çalışma alanı** kartına taşınmıştır ve diğer görünüm tercihleriyle saklanır. Bu tercih seçicinin proje listesini etkiler; görev veya proje erişimini genişletmez.
-
-Temel Kip Görevler tablosu sabit sütun alt genişlikleri yerine oransal genişlikler kullanır. Proje adı, görev başlığı, durum ve başlıklar dar alanda satıra geçer. Ölçek büyüdüğünde tüm sütunlar kullanılabilir genişliğe sığar; içerik yüksekliği büyüyebilir. Eylemler gerektiğinde alt alta yerleşir ve hiçbir sütun gizlenmez.
+Kenar çubuğundaki aranabilir proje/portföy seçimini bütün Plan görünümleri izler; görünüm değişimi seçimi sıfırlamaz. **Tamamlanan ve kapatılanları göster** tercihi kenar çubuğundan **Ayarlar → Çalışma alanı** kartına taşınmıştır ve diğer görünüm tercihleriyle saklanır. Bu tercih seçicinin proje listesini etkiler; görev veya proje erişimini genişletmez.
 
 Koyu temada hafta sonları daha açık mavi zemin ve üst kenar çizgisiyle ayrılır. Takvim gün penceresi 800 piksele, Takvimden açılan görev paneli 860 piksele kadar genişler; ekran ve ölçek sınırları korunur. Kenar çubuğu genişliği ile etiketlerin görünürlüğü yumuşak geçiş yapar. Hareketi azalt tercihi bu geçişleri kapatır.
 
 ## Görev penceresinde açık kayıt
 
-Temel ve Kapsamlı Kipte yeni veya mevcut görevde yapılan değişiklikler **Kaydet** seçilene kadar yerel taslakta kalır. Sorumlu, başlık, kısa açıklama/etiket, not, tarih, durum, öncelik, ilerleme, proje/WBS, bağımlılık ve tekrar alanları yazarken, odak kaybında veya pencere kapatılırken sunucuya gönderilmez. Kapatma ve arka plana tıklama taslağı bırakır. Boş başlık kaydı engeller; pencere yine kapatılabilir.
+Yeni veya mevcut görevde yapılan değişiklikler **Kaydet** seçilene kadar yerel taslakta kalır. Sorumlu, başlık, kısa açıklama/etiket, not, tarih, durum, öncelik, ilerleme, proje/WBS, bağımlılık ve tekrar alanları yazarken, odak kaybında veya pencere kapatılırken sunucuya gönderilmez. Kapatma ve arka plana tıklama taslağı bırakır. Boş başlık kaydı engeller; pencere yine kapatılabilir.
 
-Kaydet, görev ve değişen ardıl bağlantılarını tek değişiklik kümesinde gönderir. Kayıt sürerken alanlar ve tekrar tıklama kilitlenir. Başarılı sonuçtan sonra pencere kapanır; hata taslağı açık tutar. Yeni yetkili anlık görüntü geldiğinde düzenlenen değerler korunur; eski sürüm güncel kaydı ezemez. Etiket kataloğuna ekleme yetkisi varsa Temel Kip kısa açıklaması aynı işlemde kataloğa eklenir. Başlık ve not için ayrı istek, kapanışta ek birleştirme gecikmesi ve değişmeyen sorumluların tekrar yazılması yoktur.
+Kaydet, görev ve değişen ardıl bağlantılarını tek değişiklik kümesinde gönderir. Kayıt sürerken alanlar ve tekrar tıklama kilitlenir. Başarılı sonuçtan sonra pencere kapanır; hata taslağı açık tutar. Yeni yetkili anlık görüntü geldiğinde düzenlenen değerler korunur; eski sürüm güncel kaydı ezemez. Etiket kataloğuna ekleme yetkisi varsa yeni etiket aynı işlemde kataloğa eklenir. Başlık ve not için ayrı istek, kapanışta ek birleştirme gecikmesi ve değişmeyen sorumluların tekrar yazılması yoktur.
 
 Sorumlu seçimi ve yazma `assigneeIds`/Sicil ile yapılır; adlar yalnızca gösterim içindir. Aynı adlı çalışanlar sicilleriyle ayrı ayrı seçilebilir, çıkarılabilir ve yeniden yüklenebilir. Yöneticiye ait manuel projeler ve yeni serbest proje formu da kurumsal atama kapsamıyla sınırlıdır; sistem yöneticisi istisnası korunur.
 
@@ -652,26 +598,26 @@ Yeni görev oluştururken de **Öncüller** ve **Ardıllar** tanımlanabilir. Ar
 Bağımlılık seçeneklerinde görev adı baskındır; küçük ikinci satırda mevcut WBS kodu/adı ve plan başlangıç → bitiş tarihleri gösterilir. Eksik WBS/tarihler boş ayırıcı veya yer tutucu üretmez. Tarihler uygulamanın gösterim tercihini canlı izler; yıl bilgisi de korunur. Mevcut arama görev adı, WBS kodu/adı ve etiketi kapsar. FS/SS/FF/SF seçicisi 76 px genişliğindedir; dar ekranda mevcut dikey yerleşim korunur. Bağımlılık düzenleme yetkisi main ile aynıdır; normal/PARTIAL kullanıcılar yeni bağımlılık yönetimi yetkisi kazanmaz.
 
 
-Kaydedilmemiş görev taslakları sekme kapatma/yenileme korumasına katılır. Demo/Gerçek Sistem geçişi açık taslak varken durur ve Kaydet veya kapatarak vazgeçme yönlendirmesi gösterir. Temel/Kapsamlı Kip değişimi aynı görev taslağını korur. Yerel taslak varken hatırlatma e-postası gönderilemez; önce Kaydet gerekir. Tekrar hazırlama ve ardıl düzenlemeleri de bu korumaya dahildir.
+Kaydedilmemiş görev taslakları sekme kapatma/yenileme korumasına katılır. Demo/Gerçek Sistem geçişi açık taslak varken durur ve Kaydet veya kapatarak vazgeçme yönlendirmesi gösterir. Yerel taslak varken hatırlatma e-postası gönderilemez; önce Kaydet gerekir. Tekrar hazırlama ve ardıl düzenlemeleri de bu korumaya dahildir.
 
 Taslakta proje değişince alan yetkileri birikmiş düzenlemeye göre yeniden hesaplanır. Kaydet, düzenlenen görevlerin önceki gecikmeli yazmalarını önce tamamlar; eski değerler yeni taslağın üzerine yazılmaz. Başarılı yerel yazmanın sürümü ilerletilir, gerçek dış sürüm çakışmaları reddedilir. FULL erişimi olan yöneticiler de son sorumluyu kaldıramaz; dar sorumlu oluşturma kapsamındaki kişi yalnızca kendisini seçebilir.
 
 
 ## Talepler ve bildirim önizlemesi
 
-Her iki kipte düz **Talepler** sayfasının Gelenler, Gönderdiklerim, Geçmiş ve **Atama Koordinasyonu** sekmeleri vardır; kurum dışı atama için ayrı bir kenar çubuğu sayfası açılmaz. Kalıcı geçmiş sunucuda sayfalanır; zil yalnızca sekiz önizleme ile okunmamış/bekleyen sayaçlarını taşır ve tarih talepleri, atama koordinasyonu ile atama bildirimlerini **tek listede** birleştirir — ikinci bir zil yoktur. Okuma veya görünenleri temizleme iş kaydını silmez; açık kararlar görünür kalır. Ayrıntılar ve dağıtım adımı: [Talepler ve bildirimler](TALEPLER-VE-BILDIRIMLER.md).
+Düz **Talepler** sayfasının Gelenler, Gönderdiklerim, Geçmiş ve **Atama Koordinasyonu** sekmeleri vardır; kurum dışı atama için ayrı bir kenar çubuğu sayfası açılmaz. Kalıcı geçmiş sunucuda sayfalanır; zil yalnızca sekiz önizleme ile okunmamış/bekleyen sayaçlarını taşır ve tarih talepleri, atama koordinasyonu ile atama bildirimlerini **tek listede** birleştirir — ikinci bir zil yoktur. Okuma veya görünenleri temizleme iş kaydını silmez; açık kararlar görünür kalır. Ayrıntılar ve dağıtım adımı: [Talepler ve bildirimler](TALEPLER-VE-BILDIRIMLER.md).
 
 ## Özet KPI ayrıntı penceresi
 
-Toplam görev, Tamamlanan, Devam eden, Yapılacak ve Geciken kartlarının mevcut zengin açılır listeleri korunur. İçlerindeki **Tüm görevleri gör**, kartın aynı görev kümesiyle geniş bir pencere açar. Özet tarih aralığı ve çalışma alanı kapsamı korunur. Pencere görev/proje/sorumlu araması, proje ve Sicil temelli sorumlu seçimi, 100 kayıtlık sayfalama, başlık ve toplam/eşleşen sayısı içerir. Kapsamlı Kipte Görev, Proje, Sorumlu, Durum, Başlangıç, Bitiş ve Hedef gösterilir; Temel Kipin sade sütun kümesi için [Temel Kip Özet](#temel-kip-özet) bölümüne bakın. Görev başlığı mevcut paneli açar; panel kapatılınca liste ve süzgeçler geri gelir. Pencere kapanınca Özet yerinde kalır. Escape, Tab/Shift+Tab odak sınırı ve çağırana odak dönüşü desteklenir. Açık/koyu tema ve yazı ölçeği ortak tasarım değişkenlerini izler.
+Toplam görev, Tamamlanan, Devam eden, Yapılacak ve Geciken kartlarının mevcut zengin açılır listeleri korunur. İçlerindeki **Tüm görevleri gör**, kartın aynı görev kümesiyle geniş bir pencere açar. Özet tarih aralığı ve çalışma alanı kapsamı korunur. Pencere görev/proje/sorumlu araması, proje ve Sicil temelli sorumlu seçimi, 100 kayıtlık sayfalama, başlık ve toplam/eşleşen sayısı içerir. Sütunlar [Ana sayfa](#ana-sayfa) bölümündedir. Görev başlığı mevcut paneli açar; panel kapatılınca liste ve süzgeçler geri gelir. Pencere kapanınca Özet yerinde kalır. Escape, Tab/Shift+Tab odak sınırı ve çağırana odak dönüşü desteklenir. Açık/koyu tema ve yazı ölçeği ortak tasarım değişkenlerini izler.
 
 ## Durum, etkin tarihler ve alt gezinme satırı
 
-Her iki kipte durum süzgeci Özetle aynı `getStatus` sonucunu kullanır: `done` → Tamamlandı; bitmemiş ve hedefi geçmiş → Geciken; gecikmemiş `in_progress` → Devam ediyor; gecikmemiş `todo` → Yapılacak. Çoklu seçim bu ayrık kümelerin birleşimidir. Tarihi bugün olan görev gecikmiş sayılmaz.
+Durum süzgeci Ana sayfayla aynı `getStatus` sonucunu kullanır: `done` → Tamamlandı; bitmemiş ve hedefi geçmiş → Geciken; gecikmemiş `in_progress` → Devam ediyor; gecikmemiş `todo` → Yapılacak. Çoklu seçim bu ayrık kümelerin birleşimidir. Tarihi bugün olan görev gecikmiş sayılmaz.
 
-Kapsamlı Kip Görevler tablosunda **Başlangıç** = `actualStart || plannedStart`, **Bitiş** = `actualFinish || plannedFinish`. Sıralama ve tarih süzgeci hücreyle aynı etkin değeri kullanır; ham plan saklanmaya devam eder. Gerçekleşen tarihin yanında nötr renkli küçük ✓ vardır; erişilebilir açıklaması **Gerçekleşen başlangıç** veya **Gerçekleşen bitiş**tir. İşaret bir başarı veya görev tamamlanması iddiası taşımaz. Temel Kip sade sütunlarını ve Termin anlamını korur.
+Liste tablosunda **Başlangıç** = `actualStart || plannedStart`, **Bitiş** = `actualFinish || plannedFinish`. Sıralama ve tarih süzgeci hücreyle aynı etkin değeri kullanır; ham plan saklanmaya devam eder. Gerçekleşen tarihin yanında nötr renkli küçük ✓ vardır; erişilebilir açıklaması **Gerçekleşen başlangıç** veya **Gerçekleşen bitiş**tir. İşaret bir başarı veya görev tamamlanması iddiası taşımaz.
 
-Tablonun altındaki tek satırda solda **✓ Gerçekleşen tarih · İşaretsiz tarih planlanandır**, sağda **İlk / Önceki / Sayfa n / N / Sonraki / Son** bulunur. İlk sayfada İlk/Önceki, son sayfada Sonraki/Son devre dışıdır. Temel Kip aynı gezinmeyi tarih açıklaması olmadan kullanır. Tek sayfada da konum anlaşılır kalır; dar ekranlarda satır gerektiğinde sarılır.
+Tablonun altındaki tek satırda solda **✓ Gerçekleşen tarih · İşaretsiz tarih planlanandır**, sağda **İlk / Önceki / Sayfa n / N / Sonraki / Son** bulunur. İlk sayfada İlk/Önceki, son sayfada Sonraki/Son devre dışıdır. Tek sayfada da konum anlaşılır kalır; dar ekranlarda satır gerektiğinde sarılır.
 
 ## Yazarken imleç ve taslak eşitleme
 
@@ -680,7 +626,7 @@ Görev başlığı, Notlar ve diğer alanlar iki kez kopyalanan yerel durum yeri
 
 ### Raporlar sekmeleri
 
-Kapsamlı Kipte Raporlar tek gezinme öğesi olarak kalır: Performans mevcut raporları, Görev Hareketleri ise kimin hangi görünür görevde ne değiştirdiğini gösterir. Sekmelerin tarih filtreleri bağımsızdır. Hareket raporu Bugün ve uygun kullanıcıda Ekibim ile açılır; Türkiye saatini, sunucu süzgeçlerini ve sayfalamayı kullanır. [Ayrıntılar](GOREV-HAREKET-RAPORU.md).
+Raporlar tek gezinme öğesidir: Performans mevcut raporları, Görev Hareketleri ise kimin hangi görünür görevde ne değiştirdiğini gösterir. Sekmelerin tarih filtreleri bağımsızdır. Hareket raporu Bugün ve uygun kullanıcıda Ekibim ile açılır; Türkiye saatini, sunucu süzgeçlerini ve sayfalamayı kullanır. [Ayrıntılar](GOREV-HAREKET-RAPORU.md).
 
 **Filtreleri Temizle** görünürlüğü rapora özeldir. Özet kendi tarih/kurumsal filtrelerinden en az biri etkin olduğunda; Performans kendi rapor filtrelerinden biri varsayılandan saptığında düğmeyi gösterir. Görev Hareketleri (`TaskActivitiesView`) ise `INITIAL` sorgusundaki herhangi bir alan değiştiğinde — kişi, proje, tür veya dönem dahil — düğmeyi gösterir. Temizleme Özet/Performans tarafında ilgili tarih ve kurumsal seçimleri varsayılanlarına döndürür; Görev Hareketleri sekmesinde dönem Bugün’e, kapsam sunucunun yetkili varsayılanına, kişi/proje/tür filtreleri boş seçime ve sayfa ilk sayfaya döner. Çalışma alanı ve yetki kümesi korunur; ek onay sorulmaz. Outlook menüsü etkin abonelik ile gönderim/bekleme/hata durumlarını ayırır; ayrıntılı tek yönlü bağlantı açıklaması Yardım → Outlook’tadır.
 
@@ -697,8 +643,6 @@ KPI kartlarındaki **Tüm görevleri gör** penceresinde her sütun Görevler ta
 Direktörlük/Müdürlük/Birim zinciri pencerenin mevcut görev kümesinden üretilir. **Filtreleri Temizle** arama, proje/sorumlu, sütun ve pencereye ait kurumsal seçimleri sıfırlar. Özet'in tarih/kurumsal kapsamı, seçilen KPI kategorisi ve görünürlük yetkileri korunur. Görev panelinden dönüşte pencere seçimleri ve sayfası korunur. Süzgeç/sıralama değişiminde ilk sayfaya dönülür; veri azalırsa geçerli son sayfaya alınır.
 
 **Projeler** kartı sayfada 5, **Portföy sağlığı** kartı 6 proje gösterir. Her birinin ilk/önceki/sonraki/son kontrolleri ve gösterilen kayıt aralığı bağımsızdır. RAG toplamları tüm süzülmüş portföyü kapsar. **Ekip iş yükü** ve **Yaklaşan teslimler** ayrı **Göster** seçimleriyle 5 (varsayılan), 10, 20 veya 50 sonuç sunar. Sıralama ve iş yükü hesapları korunur.
-
-Temel Kip görev tablosunda Görev sütunu alanın %34'ünü, Sorumlular %8, Öncelik %6 ve Termin %8'ini kullanır. Uzun metinler satıra sarılır; işlem düğmeleri kendi sütununda kalır.
 
 ## Atama koordinasyonu arayüzü
 

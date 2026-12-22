@@ -1,17 +1,11 @@
 'use client';
 import { keyboardOwnedElsewhere, useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
 import { TaskActionDialog } from '../tasks/TaskActionDialog.jsx';
-import { taskWbsAdvisoryRoot } from './taskWbsAdvisory.js';
-import { useAppState } from '../../state/AppStateProvider';
-import { taskPersonnelScope } from '../../state/taskPersonnelScope.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DateInput } from '../../components/DateInput';
 import { Icons } from '../../components/icons';
 import { Spinner } from '../../components/Loader';
 import { SearchableSelect } from '../../components/SearchableSelect';
-import { buildWbsTree, flattenWbsTree, formatWbsPath } from '../../domain/selectors/index.js';
-import { isArchivedProject, projectTypeMeta, visibleProjects } from '../../domain/projectTypes';
-import { normalizeProjectTags, projectTagCatalog, resolveTaskTagForProject } from '../../domain/tags';
 import {
   LAG_UNITS,
   REL_TYPES,
@@ -35,19 +29,11 @@ import {
 } from '../../scheduling/recurrence';
 import { getTaskCalendarWarnings } from '../../scheduling/calendarWarnings';
 import { MAX_WORKING_DAY_SPAN, resolveTaskCalendar } from '../../scheduling/calendars';
-import { COLOR_MAP, projectColorVar } from '../../lib/colors';
-import { Avatar, StatusIcon, statusColorVar } from '../../components/ui';
+import { projectColorVar } from '../../lib/colors';
+import { Avatar, StatusIcon } from '../../components/ui';
 import { TaskKeyword } from '../../components/TaskKeyword';
 import { InfoButton } from '../../components/ui-extras';
-import {
-  useAllPeople,
-  useAllProjects,
-  useAllWbs,
-  useAssignmentScopeProjects,
-  useAssignmentScopeSicils,
-  useCalendars,
-  useTaskPrimaryBaseline
-} from '../../state/hooks';
+import { useAllProjects, useCalendars, useTaskPrimaryBaseline } from '../../state/hooks';
 import {
   collectPredecessorClosure,
   collectSuccessorClosure,
@@ -58,47 +44,16 @@ import {
   selectSuccessors
 } from './taskSuccessorPolicy.js';
 import { planTemplateStartAlignment } from './recurrenceTemplateAlignment.js';
-import {
-  directoryPersonRecord,
-  resolveTaskAssigneeDisplayRecords,
-  taskAssigneeMutationPatch,
-  withDirectoryPeople
-} from './taskAssigneeDisplay.js';
-import { simpleAssigneeNumber } from '../simple/simpleAssigneeSearch.js';
 import { OutlookCalendarAction } from '../outlook/OutlookCalendarAction';
 import { TaskReminderButton } from '../reminders/TaskReminderButton';
 import { ScheduleChangeDialog } from '../schedule-change/ScheduleChangeDialog.jsx';
 import { scheduleDifferenceSummary, requestDates } from '../schedule-change/scheduleChangePresentation.js';
 import { ExternalAssigneePicker } from '../assignment-coordination/ExternalAssigneePicker.jsx';
-import { useAssignmentRequestDraft } from '../assignment-coordination/useAssignmentRequestDraft.js';
 import { AssigneeMailToggle } from '../assignment-coordination/AssigneeMailToggle.jsx';
 import { TaskCreatorByline } from './TaskCreatorByline.jsx';
-
-function legacyProjectTags(projectId, tasks) {
-  return Array.from(new Set(
-    tasks
-      .filter((item) => item.projectId === projectId && String(item.keyword || '').trim() && String(item.keyword).trim() !== 'Yeni')
-      .map((item) => String(item.keyword).trim())
-  )).sort((a, b) => a.localeCompare(b, 'tr'));
-}
-
-/**
- * Kanonik etiket kataloğu: `{name, color, icon}` üçlüleri.
- *
- * BOŞ katalog yetkilidir: projede bilinçli olarak etiket tanımlanmamış olabilir.
- * Yalnızca katalog alanı HİÇ yoksa (eski anlık görüntü) görev anahtar
- * sözcüklerinden türetilir.
- */
-function tagsForProject(project, tasks) {
-  if (!project) return [];
-  const hasCatalog = Array.isArray(project.tagCatalog) || Array.isArray(project.tags);
-  return hasCatalog ? projectTagCatalog(project) : normalizeProjectTags(legacyProjectTags(project.id, tasks));
-}
-
-function projectLabel(project) {
-  if (!project) return '';
-  return project.code ? `${project.code} · ${project.name}` : project.name;
-}
+import { TaskTagSelect } from './TaskTagSelect.jsx';
+import { planDetailsSummary } from './planDetailsSummary.js';
+import { projectLabel, useTaskEditorFields } from './useTaskEditorFields.jsx';
 
 /**
  * Kilometre taşı yaması.
@@ -112,11 +67,6 @@ function milestonePatch(date) {
   // ve görev modeli tarihleri ISO metin olarak taşır.
   const day = date || fmtISO(today());
   return { milestone: true, isMilestone: true, plannedStart: day, plannedFinish: day };
-}
-
-function personLabel(person) {
-  const employeeNo = person.employeeNo || person.SicilNo || person.PersonelNo || person.CalisanNo;
-  return employeeNo ? `${employeeNo} · ${person.name}` : person.name;
 }
 
 export function TaskDrawer({
@@ -144,15 +94,13 @@ export function TaskDrawer({
   onSave = null,
   generateSeries = false,
   onPrepareSeries = null,
-  creatorFallback = null
+  creatorFallback = null,
+  initialNotifyAssignees = false,
+  planDetailsOpen = true,
+  onPlanDetailsChange = null
 }) {
-  const people = useAllPeople();
-  const { isExecutive, isSystemAdmin } = useAppState();
   const projects = useAllProjects();
   const calendars = useCalendars();
-  const allWbs = useAllWbs();
-  const assignmentScopeProjects = useAssignmentScopeProjects();
-  const assignmentScopeSicils = useAssignmentScopeSicils();
   const { baseline, snapshot: baselineSnapshot } = useTaskPrimaryBaseline(task.id);
   // Üretilmiş yinelemelerin DEĞİŞMEZ seri kimlikleri. Sayı tek başına yetmez:
   // panel kaç yinelemenin daha oluşacağını söyleyebilmek için hangi günlerin
@@ -165,9 +113,13 @@ export function TaskDrawer({
     () => tasks.filter((item) => item.recurrenceParentId === task.id).length,
     [tasks, task.id]
   );
-  const local = task;
   const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
   const [wbsAdvisory, setWbsAdvisory] = useState(null);
+  const local = task;
+  const save = (patch) => {
+    if (isSaving || wbsAdvisory) return;
+    return onUpdate(task.id, patch);
+  };
   const drawerRef = useRef(null);
   const wbsButtonRef = useRef(null);
   const saveButtonRef = useRef(null);
@@ -182,13 +134,14 @@ export function TaskDrawer({
   const titleDraft = local.task || '';
   const titleValid = Boolean(titleDraft.trim());
 
-  const selectedProject = useMemo(
-    () => projects.find((project) => project.id === local.projectId)
-      || assignmentScopeProjects.find((project) => project.id === local.projectId)
-      || null,
-    [projects, assignmentScopeProjects, local.projectId]
-  );
-  const projectTags = useMemo(() => tagsForProject(selectedProject, tasks), [selectedProject, tasks]);
+  const {
+    people, allWbs, selectedProject, projectTags, projectOptions, wbsOptions, wbsAdvisoryRoot,
+    selectedAssignees, hiddenAssigneeCount, personOptions, lastAssigneeLocked, assignmentRequests,
+    changeProject, addAssignee, addDirectoryAssignee, removeAssignee
+  } = useTaskEditorFields({
+    task, savedTask, tasks, isCreating, canManageAssignees, canChooseWbs,
+    onUpdate: (_taskId, patch) => save(patch)
+  });
   const calendarWarnings = useMemo(
     () => getTaskCalendarWarnings(local, { projects, calendars }),
     [local, projects, calendars]
@@ -211,114 +164,8 @@ export function TaskDrawer({
     [local, projects, calendars]
   );
 
-  const projectWbsTree = useMemo(
-    () => buildWbsTree(allWbs.filter((node) => node.projectId === local.projectId)),
-    [allWbs, local.projectId]
-  );
-  const projectWbsRows = useMemo(() => flattenWbsTree(projectWbsTree), [projectWbsTree]);
-  // Büyük projelerde dağılım ağacı yüzlerce düğüm içerebilir; liste canlı aramayla sunulur.
-  const wbsOptions = useMemo(() => projectWbsRows.map(({ node, depth }) => ({
-    value: node.id,
-    label: `${'— '.repeat(depth)}${node.code} · ${node.name}`,
-    description: formatWbsPath(allWbs, node.id),
-    keywords: [node.code, node.name]
-  })), [projectWbsRows, allWbs]);
-
-  const projectOptions = useMemo(() => {
-    // Görev PROJESİ seçicisi görev atama kapsamını kullanır: yönetici, kendi
-    // personeline herhangi bir CN43N projesi altında iş tanımlayabilmelidir.
-    // Görünür proje listesi ve görev görünürlüğü bundan etkilenmez.
-    const listed = visibleProjects([
-      ...projects,
-      ...assignmentScopeProjects.filter((scoped) => !projects.some((project) => project.id === scoped.id))
-    ]);
-    if (selectedProject && !listed.some((project) => project.id === selectedProject.id)) listed.unshift(selectedProject);
-    return [
-      { value: '', label: 'Proje seçilmedi', icon: <Icons.Layers size={13} /> },
-      ...listed.map((project) => {
-        const type = projectTypeMeta(project.projectTypeCode, project.projectTypeName);
-        const ProjectIcon = Icons[type.icon] || Icons.Layers;
-        return {
-          value: project.id,
-          label: projectLabel(project),
-          group: `${type.code} · ${type.name}`,
-          description: isArchivedProject(project) ? 'Tamamlanan / kapatılan' : null,
-          keywords: [project.code, project.name, type.code, type.name],
-          icon: <ProjectIcon size={13} />
-        };
-      })
-    ];
-  }, [projects, assignmentScopeProjects, selectedProject]);
-
-  // Bu düzenlemede kurumsal dizinden DOĞRUDAN atanan kişiler. Anlık görüntü
-  // rehberinde bulunmadıkları için adları ve fotoğraf kimlikleri buradan gelir.
-  const [directoryPeople, setDirectoryPeople] = useState([]);
-  const displayPeople = useMemo(() => withDirectoryPeople(people, directoryPeople), [people, directoryPeople]);
-
-  const selectedAssignees = useMemo(() => {
-    // Fotoğraf kimlikleri de taşınır: rehberde çözülemeyen eş sorumlular için
-    // görev satırındaki `assigneeAvatarIdentities` tek fotoğraf kaynağıdır.
-    // Kırpılmış nesne bu alanı dışarıda bıraktığı için kartta herkes baş harfe
-    // düşüyordu (liste sütunu aynı veriyle fotoğrafı gösteriyordu).
-    return resolveTaskAssigneeDisplayRecords({
-      assigneeIds: local.assigneeIds,
-      assigneeCount: local.assigneeCount,
-      assigneeDisplayNames: local.assigneeDisplayNames,
-      assigneeAvatarIdentities: local.assigneeAvatarIdentities,
-      sorumlu: local.sorumlu
-    }, displayPeople, !canManageAssignees);
-  }, [
-    displayPeople,
-    local.assigneeIds,
-    local.assigneeCount,
-    local.assigneeDisplayNames,
-    local.assigneeAvatarIdentities,
-    local.sorumlu,
-    canManageAssignees
-  ]);
-  const hiddenAssigneeCount = Math.max(
-    0,
-    Number(local.assigneeCount || 0) - selectedAssignees.length
-  );
-
-  // Görev ATAMA kapsamıyla açılan projede sunucu, sorumluların tamamının
-  // yöneticinin kapsamında olmasını şart koşar. Seçici bütün rehberi
-  // gösterseydi (yöneticinin bir FULL projesi varsa rehber eksiksiz gelir),
-  // kapsam dışı bir kişi seçmek garanti reddedilen bir kayıt üretirdi.
-  const assignmentScopeOnly = useMemo(() => taskPersonnelScope({
-    project: selectedProject, isExecutive, isSystemAdmin, assignmentScopeSicils
-  }), [selectedProject, isExecutive, isSystemAdmin, assignmentScopeSicils]);
-
-  const personOptions = useMemo(() => {
-    const selectedIds = new Set(selectedAssignees.map((record) => record.id).filter(Boolean).map(String));
-    // Yalnızca Sicil kimliğiyle eşleşmeyen (eski ad tabanlı) kayıtlar için ad
-    // eşlemesi kullanılır. Aksi hâlde aynı ada sahip ikinci bir çalışan listeden
-    // düşer ve göreve hiçbir zaman atanamazdı.
-    const legacyNames = new Set(selectedAssignees.filter((record) => !record.person).map((record) => record.name));
-    return people
-      .filter((person) => !selectedIds.has(String(person.id)) && !legacyNames.has(person.name))
-      .filter((person) => !assignmentScopeOnly || assignmentScopeOnly.has(String(simpleAssigneeNumber(person))))
-      .slice()
-      .sort((left, right) => left.name.localeCompare(right.name, 'tr'))
-      .map((person) => ({
-        value: person.id,
-        label: personLabel(person),
-        description: person.role || null,
-        group: [person.organization?.directorate, person.organization?.department, person.organization?.unit].filter(Boolean).join(' / '),
-        keywords: [person.name, person.employeeNo, person.username, person.role, person.team],
-        icon: <Avatar name={person.name} person={person} size="sm" />
-      }));
-  }, [people, selectedAssignees, assignmentScopeOnly]);
-
-  const save = (patch) => {
-    if (isSaving || wbsAdvisory) return;
-    return onUpdate(task.id, patch);
-  };
-
-  // Kurum dışı personel seçimi ve isteğe bağlı e-posta bildirimi bu kayıt
-  // işlemine aittir; kalıcı bir tercih oluşturmazlar.
-  const assignmentRequests = useAssignmentRequestDraft({ assignmentScopeOnly, canManageAssignees });
-  const [notifyAssignees, setNotifyAssignees] = useState(false);
+  // İsteğe bağlı e-posta bildirimi bu kayıt işlemine aittir; kalıcı bir tercih oluşturmaz.
+  const [notifyAssignees, setNotifyAssignees] = useState(initialNotifyAssignees);
 
   const dismiss = () => { if (!wbsAdvisory) onClose(); };
   const primaryAction = (wbsId = local.wbsId) => onSave?.({ ...local, wbsId, task: titleDraft.trim() }, {
@@ -327,18 +174,13 @@ export function TaskDrawer({
     assignmentRequest: assignmentRequests.assignmentRequest
   });
 
-  const advisoryRoot = taskWbsAdvisoryRoot({
-    task: local,
-    savedTask: isCreating ? null : savedTask,
-    selectedProject,
-    projectWbsTree,
-    hasSelectedWbs: projectWbsRows.some(({ node }) => node.id === local.wbsId),
-    canChooseWbs
-  });
-  const advisoryScope = advisoryRoot == null ? null : JSON.stringify([local.projectId, advisoryRoot]);
+  const advisoryScope = wbsAdvisoryRoot == null ? null : JSON.stringify([local.projectId, wbsAdvisoryRoot]);
   const requestSave = () => {
     if (isSaving || !titleValid) return;
-    if (advisoryScope) setWbsAdvisory(advisoryScope);
+    // Plan ayrıntıları kapalıyken iş paketi alanı görünmez ve sorulmaz: yeni görev
+    // projenin kök düzeyinde açılır, kayıtlı görevin iş paketi olduğu gibi kalır.
+    if (!planDetailsOpen) primaryAction(isCreating ? wbsAdvisoryRoot ?? local.wbsId : local.wbsId);
+    else if (advisoryScope) setWbsAdvisory(advisoryScope);
     else primaryAction();
   };
   const closeAdvisory = () => {
@@ -355,59 +197,7 @@ export function TaskDrawer({
       return;
     }
     setWbsAdvisory(null);
-    if (titleValid && !isSaving) primaryAction(advisoryRoot ?? local.wbsId);
-  };
-
-  const changeProject = (projectId) => {
-    const project = projects.find((item) => item.id === projectId)
-      || assignmentScopeProjects.find((item) => item.id === projectId)
-      || null;
-    const tags = tagsForProject(project, tasks);
-    const roots = allWbs.filter((node) => node.projectId === projectId && node.parentId == null);
-    save({
-      projectId: projectId || null,
-      projectCode: project?.code || '',
-      proje: project?.name || '',
-      color: project?.color || local.color,
-      // Atama kapsamındaki projenin ağacı yüklenmez; kök düğüm kapsam kaydından gelir.
-      wbsId: roots.length === 1 ? roots[0].id : (project?.rootWbsId || null),
-      keyword: resolveTaskTagForProject(local.keyword, tags)
-    });
-  };
-
-  /**
-   * Sicil ile DOĞRUDAN ekleme.
-   *
-   * Kurum dışı kişi anlık görüntü dizininde bulunmaz (bkz. directoryClient.js:
-   * "Dizin uygulama anlık görüntüsüne KONULMAZ"). Rehber aramasına düşen yol
-   * kişiyi bulamayıp sessizce çıkıyor, kişi ne atanıyor ne de talep açılıyordu;
-   * kullanıcı hiçbir geri bildirim almıyordu. Temel Kip çekmecesi baştan beri
-   * sicili doğrudan yazar; iki çekmece artık aynı davranıştadır.
-   */
-  const addAssigneeSicil = (sicil, knownPeople = displayPeople) => {
-    const assigneeIds = [...new Set([...(local.assigneeIds || []).map(String), String(sicil)])];
-    save(taskAssigneeMutationPatch(local, knownPeople, assigneeIds));
-  };
-
-  /** Kurumsal dizinden doğrudan ekleme: kişinin görüntü kimliği de taşınır. */
-  const addDirectoryAssignee = (person) => {
-    const record = directoryPersonRecord(person);
-    if (!record) return;
-    setDirectoryPeople((current) => [...current.filter((entry) => entry.id !== record.id), record]);
-    addAssigneeSicil(record.id, withDirectoryPeople(displayPeople, [record]));
-  };
-
-  /** Anlık görüntüdeki kişi seçicisinden ekleme: kimlik yine Sicil'dir. */
-  const addAssignee = (personId) => {
-    const person = people.find((item) => String(item.id) === String(personId));
-    if (!person) return;
-    addAssigneeSicil(person.id);
-  };
-
-  const removeAssignee = (record) => {
-    if (record.id == null || (assignmentScopeOnly && (local.assigneeIds || []).length <= 1)) return;
-    const assigneeIds = (local.assigneeIds || []).filter((id) => String(id) !== String(record.id));
-    save(taskAssigneeMutationPatch(local, displayPeople, assigneeIds));
+    if (titleValid && !isSaving) primaryAction(wbsAdvisoryRoot ?? local.wbsId);
   };
 
   const today_ = today();
@@ -457,29 +247,31 @@ export function TaskDrawer({
         </div>
 
         <fieldset className="drawer-body" disabled={isSaving}>
-          <div className="col" style={{ gap: 12 }}>
-            <Section title="Durum" icon={<Icons.Check size={13} />} tone="var(--status-progress)">
-              <div className="seg" style={{ width: '100%' }}>
+          <div className="col">
+            <Section title="Durum" icon={<Icons.Check size={13} />}>
+              <div className="seg" role="group" aria-label="Görev durumu" style={{ width: '100%' }}>
                 {[
-                  ['todo', 'Yapılacak', statusColorVar('todo'), 'todo'],
-                  ['in_progress', 'Devam ediyor', statusColorVar('in_progress'), 'in_progress'],
-                  ['done', 'Tamamlandı', statusColorVar('done'), 'done']
-                ].filter(([id]) => !milestone || id !== 'in_progress').map(([id, label, statusColor, iconId]) => {
+                  ['todo', 'Yapılacak', 'todo'],
+                  ['in_progress', 'Devam ediyor', 'progress'],
+                  ['done', 'Tamamlandı', 'done']
+                ].filter(([id]) => !milestone || id !== 'in_progress').map(([id, label, tone]) => {
                   const isActive = (local.status || 'todo') === id;
                   return (
                     <button
                       key={id}
+                      type="button"
+                      aria-pressed={isActive}
                       className={isActive ? 'active' : ''}
                       onClick={() => save({ status: id })}
                       style={{
                         flex: 1,
                         display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-                        color: isActive ? statusColor : 'var(--text-muted)',
-                        background: isActive ? `color-mix(in oklab, ${statusColor} 14%, transparent)` : 'transparent',
+                        color: isActive ? `var(--status-${tone}-ink)` : 'var(--text-muted)',
+                        background: isActive ? `color-mix(in oklab, var(--status-${tone}) 14%, transparent)` : 'transparent',
                         fontWeight: 600
                       }}
                     >
-                      <StatusIcon id={iconId} size={12} /> {label}
+                      <StatusIcon id={id} size={12} /> {label}
                     </button>
                   );
                 })}
@@ -489,7 +281,7 @@ export function TaskDrawer({
             {/* Öncelik daha önce YALNIZCA listelerde gösteriliyor, hiçbir
                 ekrandan tanımlanamıyordu: Görevler, Gantt, Kanban ve Raporlar
                 sayfaları alanı okuyor ama değeri her zaman varsayılan kalıyordu. */}
-            <Section title="Öncelik" icon={<Icons.Flag size={13} />} tone={activePriority.color}>
+            <Section title="Öncelik" icon={<Icons.Flag size={13} />}>
               <div className="task-priority-picker" role="group" aria-label="Görev önceliği">
                 {Object.values(PRIORITIES).map((priority) => {
                   const isActive = activePriority.id === priority.id;
@@ -516,7 +308,7 @@ export function TaskDrawer({
               </div>
             </Section>
 
-            <Section title="Proje, dağılım ağacı ve etiket" icon={<Icons.Layers size={13} />} tone="var(--c-purple)">
+            <Section title="Proje ve etiket" icon={<Icons.Layers size={13} />}>
               <div className="task-project-wbs-grid">
                 <div className="col" style={{ gap: 6 }}>
                   <div className="label">Proje</div>
@@ -524,62 +316,32 @@ export function TaskDrawer({
                     value={local.projectId || ''}
                     options={projectOptions}
                     onChange={changeProject}
+                    ariaLabel="Proje"
                     placeholder="Proje seçilmedi"
                     searchPlaceholder="Proje kodu, adı veya türüyle ara"
                     maxVisible={60}
-                    disabled={!canManageStructure}
+                    disabled={!isCreating && !canManageStructure}
                   />
                 </div>
                 <div className="col" style={{ gap: 6 }}>
-                  <div className="label">WBS</div>
-                  <SearchableSelect
-                    value={local.wbsId || ''}
-                    ariaLabel="İş dağılım ağacı (WBS)"
-                    buttonRef={wbsButtonRef}
-                    options={wbsOptions}
-                    onChange={(wbsId) => save({ wbsId: wbsId || null })}
-                    placeholder="WBS seçilmedi"
-                    searchPlaceholder="WBS kodu veya adıyla ara"
-                    emptyText="Bu projede dağılım düğümü bulunamadı."
-                    disabled={!canChooseWbs || !local.projectId || projectWbsRows.length === 0}
-                    maxVisible={60}
+                  <div className="label">Etiket</div>
+                  <TaskTagSelect
+                    value={local.keyword}
+                    project={selectedProject}
+                    tags={projectTags}
+                    onChange={(keyword) => save({ keyword })}
                   />
-                </div>
-              </div>
-              <div className="col" style={{ gap: 6 }}>
-                <div className="label">Etiket</div>
-                <SearchableSelect
-                  value={local.keyword || ''}
-                  options={projectTags.map((tag) => {
-                    const TagIcon = Icons[tag.icon] || Icons.Flag;
-                    return {
-                      value: tag.name,
-                      label: tag.name,
-                      keywords: [tag.name],
-                      icon: <TagIcon size={13} style={{ color: COLOR_MAP[tag.color] || 'var(--c-blue)' }} />
-                    };
-                  })}
-                  onChange={(keyword) => save({ keyword })}
-                  placeholder={projectTags.length ? 'Etiket seçin' : 'Önce Proje Yapısı sayfasında etiket tanımlayın'}
-                  searchPlaceholder="Etiket adıyla ara"
-                  emptyText="Eşleşen etiket bulunamadı."
-                  disabled={!local.projectId || projectTags.length === 0}
-                  allowClear
-                  clearLabel="Etiketi kaldır"
-                />
-                <div className="muted" style={{ fontSize: 11.5 }}>
-                  Görev etiketi serbest metin değildir; seçili projenin kontrollü etiket kataloğundan açıkça seçilir.
                 </div>
               </div>
             </Section>
 
-            <Section title="Sorumlular" icon={<Icons.Users size={13} />} tone="var(--c-cyan)">
+            <Section title="Sorumlular" icon={<Icons.Users size={13} />}>
               <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
                 {selectedAssignees.map((record) => (
                   <span key={record.key} className="row" style={{ gap: 6, padding: '3px 8px 3px 4px', border: '1px solid var(--border)', borderRadius: 'var(--r-pill)', background: 'var(--bg-elev-2)' }}>
                     <Avatar name={record.name} person={record.person} size="sm" />
                     <span style={{ fontSize: 12 }}>{record.name}</span>
-                    {canManageAssignees && record.id != null && <button className="icon-btn" style={{ width: 18, height: 18 }} disabled={Boolean(assignmentScopeOnly && (local.assigneeIds || []).length <= 1)} title="Görevde en az bir sorumlu kalmalıdır." onClick={() => removeAssignee(record)}><Icons.Close size={10} /></button>}
+                    {canManageAssignees && record.id != null && <button className="icon-btn" style={{ width: 18, height: 18 }} disabled={lastAssigneeLocked} aria-label={`${record.name} kaldır`} title={lastAssigneeLocked ? 'Görevde en az bir sorumlu kalmalıdır.' : 'Sorumluyu kaldır'} onClick={() => removeAssignee(record)}><Icons.Close size={10} /></button>}
                   </span>
                 ))}
               </div>
@@ -618,7 +380,7 @@ export function TaskDrawer({
               />
             </Section>
 
-            <Section title="Güncel plan" icon={<Icons.Calendar size={13} />} tone="var(--accent)">
+            <Section title="Termin" icon={<Icons.Target size={13} />}>
               {pendingScheduleRequest && (
                 <div className="schedule-pending-indicator">
                   <Icons.Clock size={13} />
@@ -635,46 +397,12 @@ export function TaskDrawer({
                 </div>
               )}
               <div className="task-date-grid">
-                <DateField
-                  label={milestone ? 'Kilometre taşı tarihi' : 'Planlanan başlangıç'}
-                  value={local.plannedStart}
-                  onChange={(v) => save(milestone ? milestonePatch(v) : { plannedStart: v })}
-                  maxDate={milestone ? '' : local.plannedFinish}
-                  disabled={!canControlSchedule}
-                />
-                {/* Kilometre taşı SIFIR süreli tek bir gündür: bitiş alanı
-                    başlangıcı izler ve ayrıca düzenlenmez. */}
-                {!milestone && <DateField label="Planlanan bitiş" value={local.plannedFinish} onChange={(v) => save({ plannedFinish: v })} minDate={local.plannedStart} disabled={!canControlSchedule} />}
                 {/* HEDEF bitiş ayrı yetkiyle korunur: sorumlu kendi plan
                     tarihlerini yönetir ama taahhüt edilen hedefi yalnızca görev
                     oluşturucusu ya da tam proje yetkisi değiştirebilir. */}
-                <DateField label="Hedef bitiş" value={local.targetFinish} onChange={(v) => save({ targetFinish: v })} accent={overdue ? 'var(--status-overdue)' : null} disabled={!canEditTargetFinish} />
+                <DateField label="Termin (hedef bitiş)" value={local.targetFinish} onChange={(v) => save({ targetFinish: v })} accent={overdue ? 'var(--status-overdue)' : null} nullable disabled={!canEditTargetFinish} />
               </div>
-              {canManageStructure && (
-                <ToggleField
-                  label="Kilometre taşı"
-                  description="Sıfır süreli dönüm noktası. Gantt'ta çubuk yerine eşkenar dörtgen olarak çizilir."
-                  icon={<Icons.Diamond size={12} />}
-                  checked={milestone}
-                  // Anahtar PLAN tarihi yazar; bu yüzden yapı yetkisine değil,
-                  // yazdığı alanların yetkisine de bakar. Bugün yapı yetkisi
-                  // zaten tam proje yetkisi demek ve onu ima ediyor; kilit,
-                  // takvim yetkisi ileride daraltılırsa denetimin sessizce
-                  // atlanmasını engeller.
-                  disabled={!canControlSchedule}
-                  onChange={(next) => save(next
-                    // Yedek gün `milestonePatch` içindedir: buradaki `today()`
-                    // truthy bir `Date` üretip o yedeği atlıyor, tarihsiz bir
-                    // görevde sunucuya ISO metin yerine `Date` gidiyordu.
-                    ? milestonePatch(local.plannedStart || local.targetFinish)
-                    : { milestone: false, isMilestone: false })}
-                />
-              )}
-              <div className="muted" style={{ fontSize: 11.5 }}>
-                {milestone
-                  ? 'Kilometre taşı süresi sıfır çalışma günüdür.'
-                  : <>Planlanan süre: <span className="tabular">{local.plannedDurationDays ?? '—'}</span> çalışma günü</>}
-              </div>
+              <CalendarWarnings warnings={calendarWarnings.filter((warning) => warning.field === 'targetFinish')} />
               {!canControlSchedule && (
                 <div className="muted" style={{ fontSize: 11.5 }}>
                   Bu plan görev oluşturucusu tarafından yönetilir. Yeni bir tarih önerebilirsiniz.
@@ -686,130 +414,9 @@ export function TaskDrawer({
                   değiştirmek için <strong>Yeni tarih öner</strong> ile talep gönderin.
                 </div>
               )}
-              {calendarWarnings.length > 0 && (
-                <div className="calendar-warning">
-                  <strong>Çalışma takvimi uyarısı</strong>
-                  {calendarWarnings.map((warning) => (
-                    <div key={warning.field}>{warning.label}: {fmt(warning.date, 'dd MMM yyyy')} · {warning.reason}</div>
-                  ))}
-                </div>
-              )}
             </Section>
 
-            {canManageRecurrence && <Section
-              title="Tekrar"
-              icon={<Icons.Clock size={13} />}
-              tone="var(--c-amber)"
-              info={
-                <InfoButton title="Tekrarlayan görev" icon={<Icons.Clock size={12} />}>
-                  <p>Uzun süre boyunca aynı işin düzenli olarak yinelendiği durumlar için tekrar kuralı tanımlayın.</p>
-                  <div className="rt-sep" />
-                  <p>Kural, takvim uygulamalarının ortak standardı olan <strong>RFC 5545 RRULE</strong> biçiminde saklanır;
-                    dışa aktarıldığında başka bir sisteme olduğu gibi taşınabilir.</p>
-                  <div className="rt-sep" />
-                  <div className="rt-row"><span className="rt-label">Şablon</span><span className="rt-val">Kuralı taşıyan görev</span></div>
-                  <div className="rt-row"><span className="rt-label">Yineleme</span><span className="rt-val">Üretilen sıradan görev</span></div>
-                  <div className="rt-foot"><Icons.Sparkle size={11} /> Yinelemeler tek tek ilerletilebilir ve düzenlenebilir.</div>
-                </InfoButton>
-              }
-            >
-              <RecurrenceEditor
-                task={local}
-                calendar={taskCalendar}
-                occurrenceCount={occurrenceCount}
-                occurrenceDates={occurrenceDates}
-                onChange={(recurrence, alignment) => save(alignment
-                  ? { recurrence, ...alignment }
-                  : { recurrence })}
-                onGenerate={onPrepareSeries}
-                isSaving={isSaving}
-              />
-            </Section>}
-
-            <Section title={milestone ? "Gerçekleşen tarih" : "Gerçekleşen tarihler"} icon={<Icons.Clock size={13} />} tone="var(--c-emerald)">
-              {milestone ? (
-                <div className="task-date-grid"><DateField
-                  label="Gerçekleşen tarih"
-                  value={local.actualFinish}
-                  onChange={(date) => save({ actualFinish: date || null })}
-                  nullable
-                /></div>
-              ) : <div className="task-date-grid">
-                <DateField
-                  label="Gerçekleşen başlangıç"
-                  value={local.actualStart}
-                  onChange={(v) => save({ actualStart: v })}
-                  maxDate={local.actualFinish}
-                  nullable
-                  allowEmpty={!local.actualFinish}
-                />
-                <DateField
-                  label="Gerçekleşen bitiş"
-                  value={local.actualFinish}
-                  onChange={(v) => save({ actualFinish: v })}
-                  minDate={local.actualStart}
-                  nullable
-                />
-              </div>}
-            </Section>
-
-            {baselineSnapshot && (
-              <Section title={`Baz plan · ${baseline?.name || 'Birincil baz plan'}`} icon={<Icons.Table size={13} />} tone="var(--text-dim)">
-                <div className="task-date-grid">
-                  <ReadOnlyField label="Başlangıç" value={baselineSnapshot.plannedStart ? fmt(baselineSnapshot.plannedStart, 'dd MMM yyyy') : '—'} />
-                  <ReadOnlyField label="Bitiş" value={baselineSnapshot.plannedFinish ? fmt(baselineSnapshot.plannedFinish, 'dd MMM yyyy') : '—'} />
-                  <ReadOnlyField label="Süre" value={baselineSnapshot.plannedDurationDays == null ? '—' : `${baselineSnapshot.plannedDurationDays} gün`} />
-                </div>
-              </Section>
-            )}
-
-            {!milestone && <Section title="İlerleme" icon={<Icons.TrendUp size={13} />} tone="var(--status-done)">
-              <div className="row" style={{ gap: 12 }}>
-                <input
-                  type="range" min={0} max={100} step={5}
-                  aria-label="İlerleme"
-                  disabled={local.status === 'done'}
-                  value={local.progress || 0}
-                  onChange={(e) => save({ progress: parseInt(e.target.value) })}
-                  style={{ flex: 1, accentColor: 'var(--accent)' }}
-                />
-                <span className="tabular" style={{ fontWeight: 600, minWidth: 38, textAlign: 'right' }}>{local.progress || 0}%</span>
-              </div>
-            </Section>}
-
-            {canManageStructure && <Section
-              title="İlişkiler ve bağımlılıklar"
-              icon={<Icons.Link size={13} />}
-              tone="var(--status-overdue)"
-              info={
-                <InfoButton title="Görev ilişkileri" icon={<Icons.Link size={12} />}>
-                  <p><strong>Bağımlılık tipleri ve lead/lag:</strong></p>
-                  <div className="rt-sep" />
-                  {Object.values(REL_TYPES).map((rt) =>
-                    <div key={rt.code} style={{ marginBottom: 6 }}>
-                      <div className="rt-row">
-                        <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent-ink)', minWidth: 28 }}>{rt.code}</span>
-                        <span style={{ fontWeight: 600 }}>{rt.name}</span>
-                      </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', paddingLeft: 36, lineHeight: 1.45 }}>{rt.description}</div>
-                    </div>
-                  )}
-                  <div className="rt-sep" />
-                  <p>Pozitif değer gecikme (lag), negatif değer öne çekme (lead) oluşturur. Gün, hafta veya ay birimi seçilebilir.</p>
-                </InfoButton>
-              }
-            >
-              <RelEditor
-                key={local.projectId}
-                task={local}
-                tasks={tasks}
-                wbs={allWbs}
-                onChange={(deps) => save({ deps })}
-                onUpdateTask={onUpdateRelatedTask}
-              />
-            </Section>}
-
-            <Section title="Notlar" icon={<Icons.Info size={13} />} tone="var(--text-dim)">
+            <Section title="Notlar" icon={<Icons.Info size={13} />}>
               <textarea
                 className="input" rows={4}
                 value={local.description || ''}
@@ -818,6 +425,188 @@ export function TaskDrawer({
                 style={{ resize: 'vertical', fontFamily: 'inherit' }}
               />
             </Section>
+
+            {/* Planlama alanları tek bölümde toplanır. Kapalıyken kayıtlı değerler
+                özet satırında okunur; hiçbiri sıfırlanmaz ya da gizlice değişmez. */}
+            <button
+              type="button"
+              className={`plan-details-toggle${planDetailsOpen ? ' is-open' : ''}`}
+              aria-expanded={planDetailsOpen}
+              aria-controls="gorev-plan-ayrintilari"
+              onClick={() => onPlanDetailsChange?.(!planDetailsOpen)}
+            >
+              <Icons.ChevronRight size={14} aria-hidden="true" />
+              <span className="plan-details-title">Plan ayrıntıları</span>
+              {!planDetailsOpen && <span className="plan-details-summary">{planDetailsSummary(local, allWbs)}</span>}
+            </button>
+            {planDetailsOpen && <div className="plan-details" id="gorev-plan-ayrintilari">
+              <Section title="Güncel plan" icon={<Icons.Calendar size={13} />}>
+                <div className="col" style={{ gap: 6 }}>
+                  <div className="label">İş paketi (WBS)</div>
+                  <SearchableSelect
+                    value={local.wbsId || ''}
+                    ariaLabel="İş dağılım ağacı (WBS)"
+                    buttonRef={wbsButtonRef}
+                    options={wbsOptions}
+                    onChange={(wbsId) => save({ wbsId: wbsId || null })}
+                    placeholder="WBS seçilmedi"
+                    searchPlaceholder="WBS kodu veya adıyla ara"
+                    emptyText="Bu projede dağılım düğümü bulunamadı."
+                    disabled={!canChooseWbs || !local.projectId || wbsOptions.length === 0}
+                    maxVisible={60}
+                  />
+                </div>
+                <div className="task-date-grid">
+                  <DateField
+                    label={milestone ? 'Kilometre taşı tarihi' : 'Planlanan başlangıç'}
+                    value={local.plannedStart}
+                    onChange={(v) => save(milestone ? milestonePatch(v) : { plannedStart: v })}
+                    maxDate={milestone ? '' : local.plannedFinish}
+                    disabled={!canControlSchedule}
+                  />
+                  {/* Kilometre taşı SIFIR süreli tek bir gündür: bitiş alanı
+                      başlangıcı izler ve ayrıca düzenlenmez. */}
+                  {!milestone && <DateField label="Planlanan bitiş" value={local.plannedFinish} onChange={(v) => save({ plannedFinish: v })} minDate={local.plannedStart} disabled={!canControlSchedule} />}
+                </div>
+                {canManageStructure && (
+                  <ToggleField
+                    label="Kilometre taşı"
+                    description="Sıfır süreli dönüm noktası. Gantt'ta çubuk yerine eşkenar dörtgen olarak çizilir."
+                    icon={<Icons.Diamond size={12} />}
+                    checked={milestone}
+                    // Anahtar PLAN tarihi yazar; bu yüzden yapı yetkisine değil,
+                    // yazdığı alanların yetkisine de bakar. Bugün yapı yetkisi
+                    // zaten tam proje yetkisi demek ve onu ima ediyor; kilit,
+                    // takvim yetkisi ileride daraltılırsa denetimin sessizce
+                    // atlanmasını engeller.
+                    disabled={!canControlSchedule}
+                    onChange={(next) => save(next
+                      // Yedek gün `milestonePatch` içindedir: buradaki `today()`
+                      // truthy bir `Date` üretip o yedeği atlıyor, tarihsiz bir
+                      // görevde sunucuya ISO metin yerine `Date` gidiyordu.
+                      ? milestonePatch(local.plannedStart || local.targetFinish)
+                      : { milestone: false, isMilestone: false })}
+                  />
+                )}
+                <div className="muted" style={{ fontSize: 11.5 }}>
+                  {milestone
+                    ? 'Kilometre taşı süresi sıfır çalışma günüdür.'
+                    : <>Planlanan süre: <span className="tabular">{local.plannedDurationDays ?? '—'}</span> çalışma günü</>}
+                </div>
+                <CalendarWarnings warnings={calendarWarnings.filter((warning) => warning.field !== 'targetFinish')} />
+              </Section>
+
+              {canManageRecurrence && <Section
+                title="Tekrar"
+                icon={<Icons.Clock size={13} />}
+                info={
+                  <InfoButton title="Tekrarlayan görev" icon={<Icons.Clock size={12} />}>
+                    <p>Uzun süre boyunca aynı işin düzenli olarak yinelendiği durumlar için tekrar kuralı tanımlayın.</p>
+                    <div className="rt-sep" />
+                    <p>Kural, takvim uygulamalarının ortak standardı olan <strong>RFC 5545 RRULE</strong> biçiminde saklanır;
+                      dışa aktarıldığında başka bir sisteme olduğu gibi taşınabilir.</p>
+                    <div className="rt-sep" />
+                    <div className="rt-row"><span className="rt-label">Şablon</span><span className="rt-val">Kuralı taşıyan görev</span></div>
+                    <div className="rt-row"><span className="rt-label">Yineleme</span><span className="rt-val">Üretilen sıradan görev</span></div>
+                    <div className="rt-foot"><Icons.Sparkle size={11} /> Yinelemeler tek tek ilerletilebilir ve düzenlenebilir.</div>
+                  </InfoButton>
+                }
+              >
+                <RecurrenceEditor
+                  task={local}
+                  calendar={taskCalendar}
+                  occurrenceCount={occurrenceCount}
+                  occurrenceDates={occurrenceDates}
+                  onChange={(recurrence, alignment) => save(alignment
+                    ? { recurrence, ...alignment }
+                    : { recurrence })}
+                  onGenerate={onPrepareSeries}
+                  isSaving={isSaving}
+                />
+              </Section>}
+
+              <Section title={milestone ? "Gerçekleşen tarih" : "Gerçekleşen tarihler"} icon={<Icons.Clock size={13} />}>
+                {milestone ? (
+                  <div className="task-date-grid"><DateField
+                    label="Gerçekleşen tarih"
+                    value={local.actualFinish}
+                    onChange={(date) => save({ actualFinish: date || null })}
+                    nullable
+                  /></div>
+                ) : <div className="task-date-grid">
+                  <DateField
+                    label="Gerçekleşen başlangıç"
+                    value={local.actualStart}
+                    onChange={(v) => save({ actualStart: v })}
+                    maxDate={local.actualFinish}
+                    nullable
+                    allowEmpty={!local.actualFinish}
+                  />
+                  <DateField
+                    label="Gerçekleşen bitiş"
+                    value={local.actualFinish}
+                    onChange={(v) => save({ actualFinish: v })}
+                    minDate={local.actualStart}
+                    nullable
+                  />
+                </div>}
+              </Section>
+
+              {baselineSnapshot && (
+                <Section title={`Baz plan · ${baseline?.name || 'Birincil baz plan'}`} icon={<Icons.Table size={13} />}>
+                  <div className="task-date-grid">
+                    <ReadOnlyField label="Başlangıç" value={baselineSnapshot.plannedStart ? fmt(baselineSnapshot.plannedStart, 'dd MMM yyyy') : '—'} />
+                    <ReadOnlyField label="Bitiş" value={baselineSnapshot.plannedFinish ? fmt(baselineSnapshot.plannedFinish, 'dd MMM yyyy') : '—'} />
+                    <ReadOnlyField label="Süre" value={baselineSnapshot.plannedDurationDays == null ? '—' : `${baselineSnapshot.plannedDurationDays} gün`} />
+                  </div>
+                </Section>
+              )}
+
+              {!milestone && <Section title="İlerleme" icon={<Icons.TrendUp size={13} />}>
+                <div className="row" style={{ gap: 12 }}>
+                  <input
+                    type="range" min={0} max={100} step={5}
+                    aria-label="İlerleme"
+                    disabled={local.status === 'done'}
+                    value={local.progress || 0}
+                    onChange={(e) => save({ progress: parseInt(e.target.value) })}
+                    style={{ flex: 1, accentColor: 'var(--accent)' }}
+                  />
+                  <span className="tabular" style={{ fontWeight: 600, minWidth: 38, textAlign: 'right' }}>{local.progress || 0}%</span>
+                </div>
+              </Section>}
+
+              {canManageStructure && <Section
+                title="İlişkiler ve bağımlılıklar"
+                icon={<Icons.Link size={13} />}
+                info={
+                  <InfoButton title="Görev ilişkileri" icon={<Icons.Link size={12} />}>
+                    <p><strong>Bağımlılık tipleri ve lead/lag:</strong></p>
+                    <div className="rt-sep" />
+                    {Object.values(REL_TYPES).map((rt) =>
+                      <div key={rt.code} style={{ marginBottom: 6 }}>
+                        <div className="rt-row">
+                          <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent-ink)', minWidth: 28 }}>{rt.code}</span>
+                          <span style={{ fontWeight: 600 }}>{rt.name}</span>
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', paddingLeft: 36, lineHeight: 1.45 }}>{rt.description}</div>
+                      </div>
+                    )}
+                    <div className="rt-sep" />
+                    <p>Pozitif değer gecikme (lag), negatif değer öne çekme (lead) oluşturur. Gün, hafta veya ay birimi seçilebilir.</p>
+                  </InfoButton>
+                }
+              >
+                <RelEditor
+                  key={local.projectId}
+                  task={local}
+                  tasks={tasks}
+                  wbs={allWbs}
+                  onChange={(deps) => save({ deps })}
+                  onUpdateTask={onUpdateRelatedTask}
+                />
+              </Section>}
+            </div>}
           </div>
         </fieldset>
 
@@ -867,6 +656,19 @@ export function TaskDrawer({
         />
       )}
     </>
+  );
+}
+
+/** Hafta sonuna ya da tatile denk gelen tarihler, ait oldukları bölümde gösterilir. */
+function CalendarWarnings({ warnings }) {
+  if (!warnings.length) return null;
+  return (
+    <div className="calendar-warning">
+      <strong>Çalışma takvimi uyarısı</strong>
+      {warnings.map((warning) => (
+        <div key={warning.field}>{warning.label}: {fmt(warning.date, 'dd MMM yyyy')} · {warning.reason}</div>
+      ))}
+    </div>
   );
 }
 
@@ -1239,25 +1041,14 @@ function RecurrenceEditor({ task, calendar, occurrenceCount, occurrenceDates, on
   );
 }
 
-/**
- * Görev panelindeki bölüm başlığı.
- *
- * Başlıklar daha önce hepsi aynı gri, aynı büyük harfli `.label` biçimiydi;
- * panel tek bir metin bloğu gibi okunuyor ve bölümler birbirinden ayırt
- * edilemiyordu. Her bölüm artık kendi simgesini ve kendi vurgu rengini taşır,
- * başlıklar cümle düzeninde yazılır.
- *
- * `tone` bir CSS renk değişkenidir; bölüm şeridi, simge kutusu ve alt çizgi
- * bu renkten türetilir.
- */
-function Section({ title, icon, tone = 'var(--accent)', hint, info, children }) {
+/** Görev panelindeki bölüm: simge ve cümle düzeninde başlık. */
+function Section({ title, icon, info, children }) {
   return (
-    <section className="task-section" style={{ '--section-tone': tone }}>
+    <section className="task-section">
       <header className="task-section-head">
         {icon && <span className="task-section-icon">{icon}</span>}
         <span className="task-section-title">{title}</span>
         {info}
-        {hint && <span className="task-section-hint">{hint}</span>}
       </header>
       <div className="task-section-body">{children}</div>
     </section>

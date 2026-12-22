@@ -39,16 +39,18 @@ function createStorage(initial = {}) {
   };
 }
 
-test('hareket azaltma ilk boyamada varsayılandır ve kayıtlı seçim korunur', () => {
+test('kısa geçişler ilk boyamada açıktır ve kayıtlı seçim korunur', () => {
   for (const [raw, expected] of [
     [null, true],
     ['{}', true],
     ['{"theme":"light"}', true],
+    ['{"animations":true}', true],
+    ['{"animations":false}', false],
+    ['{"animations":null}', true],
+    ['{"animations":"false"}', true],
+    ['{"animations":0}', true],
+    // Kaldırılan ayarın eski kaydı yok sayılır; geçişler bir kez herkes için açılır.
     ['{"reduceMotion":true}', true],
-    ['{"reduceMotion":false}', false],
-    ['{"reduceMotion":null}', true],
-    ['{"reduceMotion":"false"}', true],
-    ['{"reduceMotion":0}', true],
     ['bozuk JSON', true],
     ['null', true],
     ['[]', true],
@@ -65,23 +67,23 @@ test('hareket azaltma ilk boyamada varsayılandır ve kayıtlı seçim korunur',
         documentElement: { style: { setProperty() {} } }
       }
     });
-    assert.equal(classes.has('reduce-motion'), expected, String(raw));
+    assert.equal(!classes.has('reduce-motion'), expected, String(raw));
     if (raw === '{"theme":"light"}') assert.equal(classes.has('theme-light'), true);
   }
-  assert.ok(bodyClassesForTweaks().includes('reduce-motion'));
-  assert.ok(bodyClassesForTweaks({ reduceMotion: undefined }).includes('reduce-motion'));
-  assert.equal(bodyClassesForTweaks({ reduceMotion: false }).includes('reduce-motion'), false);
+  assert.equal(bodyClassesForTweaks().includes('reduce-motion'), false);
+  assert.equal(bodyClassesForTweaks({ animations: undefined }).includes('reduce-motion'), false);
+  assert.ok(bodyClassesForTweaks({ animations: false }).includes('reduce-motion'));
 });
 
 test('tercih yükleme yalnızca doğru türdeki tanımlı değerleri kabul eder', () => {
   for (const invalid of [undefined, null, 'false', 0, [], {}]) {
     const values = mergeTweakPreferences(TWEAK_DEFAULTS, {
-      reduceMotion: invalid, highContrast: invalid, showEmblem: invalid
+      animations: invalid, highContrast: invalid, showEmblem: invalid
     });
-    assert.equal(values.reduceMotion, true);
+    assert.equal(values.animations, true);
     assert.equal(values.highContrast, false);
     assert.equal(values.showEmblem, true);
-    assert.ok(bodyClassesForTweaks({ reduceMotion: invalid }).includes('reduce-motion'));
+    assert.equal(bodyClassesForTweaks({ animations: invalid }).includes('reduce-motion'), false);
   }
   for (const invalid of [null, [], 'false', 0]) {
     assert.deepEqual(mergeTweakPreferences(TWEAK_DEFAULTS, invalid), TWEAK_DEFAULTS);
@@ -89,7 +91,7 @@ test('tercih yükleme yalnızca doğru türdeki tanımlı değerleri kabul eder'
   for (const invalid of [undefined, null, '1.25', NaN, Infinity]) {
     assert.equal(mergeTweakPreferences(TWEAK_DEFAULTS, { fontScale: invalid }).fontScale, 1);
   }
-  const overrides = { reduceMotion: false, highContrast: true, showEmblem: false, fontScale: 1.25, theme: 'light' };
+  const overrides = { animations: false, highContrast: true, showEmblem: false, fontScale: 1.25, theme: 'light' };
   assert.deepEqual(mergeTweakPreferences(TWEAK_DEFAULTS, overrides), { ...TWEAK_DEFAULTS, ...overrides });
   assert.deepEqual(mergeTweakPreferences(TWEAK_DEFAULTS, { theme: null, unknown: true }), TWEAK_DEFAULTS);
   assert.deepEqual(mergeTweakPreferences(TWEAK_DEFAULTS, Object.create(overrides)), TWEAK_DEFAULTS);
@@ -98,7 +100,7 @@ test('tercih yükleme yalnızca doğru türdeki tanımlı değerleri kabul eder'
 test('ilk boyama ve tercih yükleme bozuk alanlarda aynı varsayılanları kullanır', () => {
   for (const preferences of [
     { reduceMotion: null, highContrast: 'false', showEmblem: 0, fontScale: '1.25', theme: false },
-    { reduceMotion: false, highContrast: true, showEmblem: false, fontScale: 1.25, theme: 'light' }
+    { animations: false, highContrast: true, showEmblem: false, fontScale: 1.25, theme: 'light' }
   ]) {
     const classes = new Set();
     const style = {};

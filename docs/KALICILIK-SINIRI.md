@@ -198,7 +198,7 @@ Kuyruk kalıcı kayıt etkilerini sıralar; görev açma veya çalışma alanı 
 
 ## 9. Sık görev düzenlemeleri
 
-Güncel görev pencerelerinde alan değişiklikleri yalnızca **Kaydet** ile kalıcılaşır; kapatma taslağı bırakır, başarısız Kaydet taslağı açık tutar. Kullanıcıya görünen sözleşme [Görev penceresinde açık kayıt](TEMEL-KIP-VE-ARAYUZ.md#görev-penceresinde-açık-kayıt) bölümündedir. Aşağıdaki birleştirme ve gönderim kuralları alt düzey `src/state/persistence.js` görev yaması kuyruğuna aittir; görev pencerelerinin otomatik kayıt yaptığı anlamına gelmez.
+Güncel görev pencerelerinde alan değişiklikleri yalnızca **Kaydet** ile kalıcılaşır; kapatma taslağı bırakır, başarısız Kaydet taslağı açık tutar. Kullanıcıya görünen sözleşme [Görev penceresinde açık kayıt](ARAYUZ-DAVRANISLARI.md#görev-penceresinde-açık-kayıt) bölümündedir. Aşağıdaki birleştirme ve gönderim kuralları alt düzey `src/state/persistence.js` görev yaması kuyruğuna aittir; görev pencerelerinin otomatik kayıt yaptığı anlamına gelmez.
 
 Uyumlu görev alanı yamaları, görev başına kısa bir 250 ms pencerede birleştirilir. Aynı düzenleme serisindeki başlık, açıklama, ilerleme, durum, öncelik ve tarih değişiklikleri tek kanonik yamada birleşir ve aynı sıralı kuyruktan saklanır. Yapısal işlemler de sırayı korur: yıkıcı işlem, görev WBS taşıması veya uygulama yeniden yüklemesi ilerlemeden önce etkilenen görevin bekleyen yaması gönderilir. Bekleyen kayıt başarısızsa bağımlı işlem hatalı yazmanın üzerinden sessizce devam etmez.
 
@@ -231,7 +231,7 @@ Birleştirme `schedule()` işlevinin **iki** dalında da yapılır. Önceden yal
 
 Gerçek Sistem deposunun her isteği **30 saniyelik süre sınırı** taşır (`REQUEST_TIMEOUT_MS`). Sunucu bağlantıyı kabul edip yanıt vermediğinde sınırsız `fetch` sonuçlanmaz. Sıralı değişiklik kuyruğu dönen Promise'i beklediğinden tek takılmış istek sekmenin ömrü boyunca sonraki bütün değişiklikleri engelliyor, `whenIdle()` tamamlanmıyor ve kapatmadan önce bekleyen yazmaları bekleyen Görev panelinin `Kaydet` düğmesi de takılıyordu. İptal edilen istek, ayırt edici “zamanında yanıt vermedi” iletisiyle `DATABASE_UNAVAILABLE` olarak bildirilir.
 
-Kapsamlı Kip görev oluşturmanın ayrı bir kayıt öncesi aşaması vardır. `beginTaskDraft`, yerel görev oluşturup normalleştirir; değişiklik kuyruğuna girmez ve kanonik duruma eklemez. Alan değişiklikleri yalnızca `taskCreationDraft` günceller; `saveTaskDraft`, taslağın kararlı istemci kimliğiyle ilk `task/create` değişikliğini yapar. İptal veya çekmece kapatma taslağı temizler; **Yeni Görev** açmak hiçbir zaman boş kalıcı satır bırakamaz.
+Görev oluşturmanın ayrı bir kayıt öncesi aşaması vardır. `beginTaskDraft`, yerel görev oluşturup normalleştirir; değişiklik kuyruğuna girmez ve kanonik duruma eklemez. Alan değişiklikleri yalnızca `taskCreationDraft` günceller; `saveTaskDraft`, taslağın kararlı istemci kimliğiyle ilk `task/create` değişikliğini yapar. İptal veya çekmece kapatma taslağı temizler; **Yeni Görev** açmak hiçbir zaman boş kalıcı satır bırakamaz.
 
 Son sayfa boşaltma gönderimi `keepalive` kullanmayı sürdürür; süre sınırından muaftır (iptal etmek amacını bozar). Ancak Fetch standardı `keepalive` gövdesini 64 KiB ile sınırlar. Bu sınırı aşan değişiklik kümesi, yanıltıcı “sunucuya ulaşılamıyor” iletisiyle doğrudan reddedilmek yerine olağan isteğe döner.
 

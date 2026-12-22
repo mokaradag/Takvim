@@ -195,7 +195,6 @@
 /* ── Bölüm kartı ─────────────────────────────────────────── */
 .sysadmin-section { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
 /* Başlık şeridi kartın dolgusunu örter; bölüm aralığı flex boşluğundan gelir. */
-.sysadmin-section { --band-pad-y: 16px; --band-pad-x: 18px; }
 .card.sysadmin-section > .band-head { margin-bottom: 0; }
 .band-head :is(.sysadmin-stale-note, .sysadmin-confirm-text) { color: var(--status-blocked-ink); }
 .sysadmin-section-head {
@@ -204,7 +203,7 @@
   gap: 10px;
   flex-wrap: wrap;
 }
-.sysadmin-section-title { display: inline-flex; align-items: center; gap: 8px; color: var(--header-band-ink, var(--text)); }
+.sysadmin-section-title { display: inline-flex; align-items: center; gap: 8px; color: var(--text); }
 .sysadmin-section-title h3 { margin: 0; font-size: 13.5px; font-weight: 650; letter-spacing: 0.01em; }
 .sysadmin-section-desc {
   margin: 0;
@@ -669,7 +668,7 @@
 @media (max-width: 720px) {
   .sysadmin-strip-refresh { margin-left: 0; width: 100%; justify-content: space-between; }
   .sysadmin-hero-meta { gap: 14px; }
-  .sysadmin-section { padding: 14px; --band-pad-y: 14px; --band-pad-x: 14px; }
+  .sysadmin-section { padding: 14px; }
   .sysadmin-tile-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   .sysadmin-component-grid { grid-template-columns: 1fr; }
   .sysadmin-attention-state { margin-left: 0; }

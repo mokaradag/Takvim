@@ -538,10 +538,9 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     return persistence.mutate('task/series', { type: 'task/add-many', tasks });
   }, [persistence]);
 
-  // `focusWorkspace` yeni projeyi etkin çalışma alanı yapar. Temel Kip bunu kapatır:
-  // çalışma alanı değişimi uygulama kabuğunda içerik alanını yeniden monte ettiği
-  // için hızlı görev formu kayıt tamamlanmadan sıfırlanıyor, kullanıcı ne sonucu
-  // ne de hatayı görebiliyordu.
+  // `focusWorkspace` yeni projeyi etkin çalışma alanı yapar. Görev penceresinden
+  // açılan yeni proje bunu kapatır: çalışma alanı değişimi içerik alanını yeniden
+  // bağlar ve kullanıcı yazdığı görevden koparılırdı.
   const addProject = useCallback(async (input, { focusWorkspace = true } = {}) => {
     const flushResult = await persistence.flush();
     if (!flushResult.ok) return flushResult;

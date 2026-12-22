@@ -416,19 +416,21 @@ test('e-posta seçeneği varsayılan kapalıdır ve kalıcı tercih saklamaz', (
 });
 
 test('görev düzenleyicileri e-posta seçeneğini ve kurum dışı seçimi işlem başına taşır', () => {
-  for (const file of ['src/features/task-detail/TaskDrawer.jsx', 'src/features/task-detail/SimpleTaskDrawer.jsx']) {
-    const source = read(file);
-    assert.match(source, /<AssigneeMailToggle/, file);
-    assert.match(source, /<ExternalAssigneePicker/, file);
-    // Varsayılan KAPALI durum `notifyAssignees` ADINA bağlanır: dosyadaki başka
-    // bir `useState(false)` çağrısı (örneğin `scheduleDialogOpen`) bu savı
-    // karşılamamalı, durum silinirse sav düşmelidir.
-    assert.match(source, /\[notifyAssignees, setNotifyAssignees\] = useState\(false\)/, file);
-    assert.match(source, /<AssigneeMailToggle checked=\{notifyAssignees\}[^>]*onChange=\{setNotifyAssignees\}/, file);
-    // Seçim yalnızca BU kaydetme işlemine geçer.
-    assert.match(source, /notifyAssignees,\s*assignmentRequest: assignmentRequests\.assignmentRequest/, file);
-    assert.equal(/localStorage/.test(source), false, file);
+  const composer = read('src/features/task-detail/TaskComposer.jsx');
+  const drawer = read('src/features/task-detail/TaskDrawer.jsx');
+  // Varsayılan KAPALI durum `notifyAssignees` ADINA bağlanır; çekmece yalnızca
+  // kısa pencerede yapılmış seçimi devralır.
+  assert.match(composer, /\[notifyAssignees, setNotifyAssignees\] = useState\(false\)/);
+  assert.match(drawer, /initialNotifyAssignees = false/);
+  assert.match(drawer, /\[notifyAssignees, setNotifyAssignees\] = useState\(initialNotifyAssignees\)/);
+  for (const source of [composer, drawer]) {
+    assert.match(source, /<AssigneeMailToggle checked=\{notifyAssignees\}[^>]*onChange=\{setNotifyAssignees\}/);
+    assert.equal(/localStorage/.test(source), false);
   }
+  // Seçim yalnızca BU kaydetme işlemine geçer.
+  assert.match(composer, /\{ notifyAssignees \}/);
+  assert.match(drawer, /notifyAssignees,\s*assignmentRequest: assignmentRequests\.assignmentRequest/);
+  assert.match(drawer, /<ExternalAssigneePicker/);
   // Talep, görev kalıcılaştıktan SONRA ayrı uçtan gönderilir.
   const overlay = read('src/features/task-detail/TaskDetailOverlay.jsx');
   assert.match(overlay, /submitAssignmentRequest\(\s*isCreating \? result\.value\?\.id : task\.id/);
@@ -462,25 +464,19 @@ test('sorgu kısalınca SÜREN isteğin yanıtı temizlenmiş listeye düşmez',
   );
 });
 
-test('kurum dışı kişi Kapsamlı Kip çekmecesinde de doğrudan atanabilir', () => {
+test('kurum dışı kişi görev çekmecesinde doğrudan atanabilir', () => {
   // Kurum dışı kişi anlık görüntü dizininde YOKTUR: `addAssignee` rehber
   // aramasına düşüp sessizce çıkıyor, kişi ne atanıyor ne de talep açılıyordu.
   const drawer = read('src/features/task-detail/TaskDrawer.jsx');
   assert.match(drawer, /onAssignDirectly=\{addDirectoryAssignee\}/);
-  assert.match(drawer, /const addAssigneeSicil = \(sicil, knownPeople = displayPeople\) => \{/);
-  assert.match(drawer, /const addDirectoryAssignee = \(person\) => \{[\s\S]*?addAssigneeSicil\(record\.id, withDirectoryPeople\(displayPeople, \[record\]\)\);/);
+  const fields = read('src/features/task-detail/useTaskEditorFields.jsx');
+  assert.match(fields, /const addAssigneeSicil = \(sicil, knownPeople = displayPeople\) => \{/);
+  assert.match(fields, /const addDirectoryAssignee = \(person\) => \{[\s\S]*?addAssigneeSicil\(record\.id, withDirectoryPeople\(displayPeople, \[record\]\)\);/);
   // Anlık görüntüdeki seçici de aynı Sicil yolundan geçer.
-  assert.match(drawer, /const addAssignee = \(personId\) => \{[\s\S]*?addAssigneeSicil\(person\.id\);/);
-
-  // Temel Kip çekmecesi de aynı kuralı izler.
-  const simple = read('src/features/task-detail/SimpleTaskDrawer.jsx');
-  assert.match(simple, /onAssignDirectly=\{addDirectoryAssignee\}/);
-  assert.match(simple, /setAssignees\(\[\.\.\.\(local\.assigneeIds \|\| \[\]\), record\.id\], withDirectoryPeople\(displayPeople, \[record\]\)\)/);
+  assert.match(fields, /const addAssignee = \(personId\) => \{[\s\S]*?addAssigneeSicil\(person\.id\);/);
 
   // Sorumlu listesi ve adlar, kişi rehberde olmasa da kaydedilmeden görünür.
-  for (const source of [drawer, simple]) {
-    assert.match(source, /resolveTaskAssigneeDisplayRecords\(\{[\s\S]*?\}, displayPeople, !canManageAssignees\)/);
-  }
+  assert.match(fields, /resolveTaskAssigneeDisplayRecords\(\{[\s\S]*?\}, displayPeople, !canManageAssignees\)/);
 });
 
 test('dizinden doğrudan atanan kişi adı ve kimliğiyle hemen görünür', async () => {

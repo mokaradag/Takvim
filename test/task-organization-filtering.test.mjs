@@ -27,7 +27,7 @@ import {
   taskAssigneeOrganizationPeople,
   taskMatchesOrganization
 } from '../src/domain/organization/taskOrganizationFilter.js';
-import { simpleTaskMatches } from '../src/features/tasks/simpleTaskFacets.js';
+import { taskTableMatches } from '../src/features/tasks/taskTableFacets.js';
 import { paginateTaskRows } from '../src/features/tasks/taskTablePagination.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -175,13 +175,13 @@ test('proje çalışma alanı önce uygulanır ve kurumsal süzgeç yeni görev 
 
 test('kurumsal kapsam arama ve sorumlu süzgeciyle birlikte çalışır', () => {
   const scoped = filterTasksByOrganization(TASKS, directorateA, INDEX);
-  assert.deepEqual(scoped.filter((task) => simpleTaskMatches(task, { search: 'alfa' })).map((task) => task.id), ['t-a']);
-  assert.deepEqual(scoped.filter((task) => simpleTaskMatches(task, { filters: { sorumlu: ['c'] } })).map((task) => task.id), ['t-multi']);
+  assert.deepEqual(scoped.filter((task) => taskTableMatches(task, { search: 'alfa' })).map((task) => task.id), ['t-a']);
+  assert.deepEqual(scoped.filter((task) => taskTableMatches(task, { filters: { sorumlu: ['c'] } })).map((task) => task.id), ['t-multi']);
 });
 
 test('kurumsal kapsam durum ve öncelik süzgeçleriyle birlikte çalışır', () => {
   const scoped = filterTasksByOrganization(TASKS, directorateA, INDEX);
-  const result = scoped.filter((task) => simpleTaskMatches(task, { filters: { status: ['todo'], priority: ['high'] } }));
+  const result = scoped.filter((task) => taskTableMatches(task, { filters: { status: ['todo'], priority: ['high'] } }));
   assert.deepEqual(result.map((task) => task.id), ['t-a']);
 });
 
@@ -231,15 +231,13 @@ test('üst seçim değişikliği geçersiz alt seçimleri temizler', () => {
 });
 
 test('Görevler ve Kanban aynı kurumsal kapsamı davranışsal olarak uygular', async () => {
-  const [contextModule, advancedModule, simpleModule, kanbanModule] = await Promise.all([
+  const [contextModule, listModule, kanbanModule] = await Promise.all([
     import('../src/features/tasks/TaskOrganizationFilterContext.jsx'),
     import('../src/features/tasks/TasksView.jsx'),
-    import('../src/features/tasks/SimpleTasksView.jsx'),
     import('../src/features/kanban/KanbanView.jsx')
   ]);
   const { TaskOrganizationFilterProvider } = contextModule;
-  const { TasksView } = advancedModule;
-  const { SimpleTasksView } = simpleModule;
+  const { TasksView } = listModule;
   const { KanbanView } = kanbanModule;
   globalThis[TEST_APP_STATE_KEY] = {
     tasks: TASKS,
@@ -264,8 +262,7 @@ test('Görevler ve Kanban aynı kurumsal kapsamı davranışsal olarak uygular',
     createElement(
       TaskOrganizationFilterProvider,
       { initialSelection },
-      createElement('section', { 'data-mode': 'advanced' }, createElement(TasksView)),
-      createElement('section', { 'data-mode': 'simple' }, createElement(SimpleTasksView, { onNewTask() {} })),
+      createElement('section', { 'data-mode': 'liste' }, createElement(TasksView)),
       createElement('section', { 'data-mode': 'kanban' }, createElement(KanbanView))
     )
   );
@@ -289,7 +286,7 @@ test('Görevler ve Kanban aynı kurumsal kapsamı davranışsal olarak uygular',
     const unfilteredMarkup = renderViews(createEmptyOrgFilter());
     const filteredMarkup = renderViews(directorateA);
     const expectedIds = ['t-a', 't-multi', 't-p2', 't-legacy'];
-    for (const mode of ['advanced', 'simple', 'kanban']) {
+    for (const mode of ['liste', 'kanban']) {
       const unfiltered = section(unfilteredMarkup, mode);
       const filtered = section(filteredMarkup, mode);
       assert.equal(taskIds(unfiltered).length, TASKS.length, mode);
@@ -302,9 +299,8 @@ test('Görevler ve Kanban aynı kurumsal kapsamı davranışsal olarak uygular',
   }
 });
 
-test('iki görev listesi silme nedenini yöneticinin personel kapsamına göre gösterir', async (t) => {
+test('Liste silme nedenini yöneticinin personel kapsamına göre gösterir', async (t) => {
   const { TasksView } = await import('../src/features/tasks/TasksView.jsx');
-  const { SimpleTasksView } = await import('../src/features/tasks/SimpleTasksView.jsx');
   const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
   const tasks = TASKS.filter(({ id }) => id === 't-a' || id === 't-c').map((task) => ({ ...task, assigneeCount: 1 }));
   const projects = [{ ...PROJECTS[0], accessLevel: 'READ' }];
@@ -321,7 +317,7 @@ test('iki görev listesi silme nedenini yöneticinin personel kapsamına göre g
     originalConsoleError(message, ...args);
   });
   try {
-    for (const View of [TasksView, SimpleTasksView]) {
+    for (const View of [TasksView]) {
       const markup = renderToStaticMarkup(createElement(TaskOrganizationFilterProvider, null, createElement(View)));
       const { window } = new JSDOM(markup);
       t.after(() => window.close());
@@ -339,7 +335,8 @@ test('iki görev listesi silme nedenini yöneticinin personel kapsamına göre g
   } finally { delete globalThis[TEST_APP_STATE_KEY]; }
 });
 
-test('iki kipin ortak Takvim görünümü kurumsal seçimi günlere ve görev sayısına uygular', async () => {
+test('Takvim görünümü kurumsal seçimi günlere ve görev sayısına uygular', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 15, 12) });
   const { CalendarView } = await import('../src/features/calendar/CalendarView.jsx');
   const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
   const tasks = TASKS.map((task, index) => ({ ...task, proje: 'Birinci Proje', keyword: 'Takvim',
@@ -352,7 +349,7 @@ test('iki kipin ortak Takvim görünümü kurumsal seçimi günlere ve görev sa
   try {
     for (const selection of [createEmptyOrgFilter(), directorateA, departmentA, unitA]) {
       const markup = renderToStaticMarkup(createElement(TaskOrganizationFilterProvider,
-        { initialSelection: selection }, createElement(CalendarView, { t: {}, month: new Date(2026, 8, 1) })));
+        { initialSelection: selection }, createElement(CalendarView, { t: {} })));
       const expected = filterTasksByOrganization(tasks, selection, INDEX);
       assert.match(markup, new RegExp(`>${expected.length} / ${tasks.length} görev<`));
       for (const task of tasks) {
@@ -368,8 +365,8 @@ test('iki kipin ortak Takvim görünümü kurumsal seçimi günlere ve görev sa
   } finally { delete globalThis[TEST_APP_STATE_KEY]; }
 });
 
-test('filtreleri temizleme iki görünümde kurumsal seçimi de sıfırlar', () => {
-  for (const path of ['src/features/tasks/TasksView.jsx', 'src/features/tasks/SimpleTasksView.jsx']) {
+test('filtreleri temizleme kurumsal seçimi de sıfırlar', () => {
+  for (const path of ['src/features/tasks/TasksView.jsx']) {
     const source = read(path);
     assert.match(source, /onOrganizationFilterChange\(createEmptyOrgFilter\(\)\)/, path);
     assert.match(source, /Filtreleri temizle/, path);
@@ -436,7 +433,7 @@ test('masaüstü araç çubuğu tek satırdır, dar genişlikte kurumsal açıl�
   );
 
   // Satır başındaki kural: ortak filtre şeridinin :is() listesindeki geçiş değil.
-  const toolbarBlock = declarationBlock(styles, '\n.tasks-toolbar,\n.simple-tasks-toolbar {');
+  const toolbarBlock = declarationBlock(styles, '\n.tasks-toolbar-row {');
   assert.match(toolbarBlock, /flex-wrap:\s*nowrap;/);
   const compactMediaBlock = declarationBlock(styles, '@media (max-width: 1280px)');
   const directFiltersBlock = declarationBlock(compactMediaBlock, '.task-org-filters-direct');
@@ -451,7 +448,7 @@ test('Ekip ve Görevler aynı ortak kurumsal hiyerarşi modülünü tüketir', (
 });
 
 test('kurumsal alanlar görev tablolarına kalıcı sütun olarak eklenmez', () => {
-  for (const path of ['src/features/tasks/TasksView.jsx', 'src/features/tasks/SimpleTasksView.jsx']) {
+  for (const path of ['src/features/tasks/TasksView.jsx']) {
     const source = read(path);
     const tableStart = source.indexOf('<table');
     assert.notEqual(tableStart, -1, `${path} tablo oluşturmalıdır`);

@@ -1,0 +1,55 @@
+import { taskTableMatches } from './taskTableFacets.js';
+
+export const EMPTY_TASK_FILTERS = Object.freeze({
+  proje: [],
+  task: '',
+  keyword: [],
+  sorumlu: [],
+  status: [],
+  priority: [],
+  plannedStart: null,
+  plannedFinish: null,
+  targetFinish: null,
+  progress: null
+});
+
+const THIS_WEEK = Object.freeze({ mode: 'preset', preset: 'thisWeek' });
+
+/**
+ * Hızlı süzgeçler.
+ *
+ * Ayrı bir süzgeç durumu tutmazlar: her biri ilgili sütunun süzgecine bir değer
+ * ekler ya da çıkarır. Böylece hızlı süzgeç ile sütun başlığı aynı sonucu
+ * gösterir ve birinden açılan süzgeç ötekinden kapatılabilir.
+ */
+export function taskQuickFilters(currentUserId) {
+  return [
+    ...(currentUserId == null ? [] : [{ id: 'mine', label: 'Bana atanan', key: 'sorumlu', value: String(currentUserId) }]),
+    { id: 'overdue', label: 'Geciken', key: 'status', value: 'overdue' },
+    { id: 'week', label: 'Bu hafta', key: 'targetFinish', value: THIS_WEEK },
+    { id: 'in_progress', label: 'Devam eden', key: 'status', value: 'in_progress' },
+    { id: 'high', label: 'Yüksek öncelik', key: 'priority', value: 'high' }
+  ];
+}
+
+export function isQuickFilterActive(quick, filters) {
+  const current = filters[quick.key];
+  return Array.isArray(current) ? current.includes(quick.value) : current?.preset === quick.value.preset;
+}
+
+export function toggleQuickFilter(quick, filters) {
+  const active = isQuickFilterActive(quick, filters);
+  const current = filters[quick.key];
+  if (!Array.isArray(current)) return { ...filters, [quick.key]: active ? null : quick.value };
+  return {
+    ...filters,
+    [quick.key]: active ? current.filter((value) => value !== quick.value) : [...current, quick.value]
+  };
+}
+
+/** Süzgecin, diğer süzgeçler sabitken tek başına kaç görev göstereceği. */
+export function quickFilterCount(quick, tasks, { search, filters, dateMode }, referenceDay) {
+  const value = Array.isArray(filters[quick.key]) ? [quick.value] : quick.value;
+  const state = { search, filters: { ...filters, [quick.key]: value }, dateMode };
+  return tasks.reduce((count, task) => count + (taskTableMatches(task, state, null, referenceDay) ? 1 : 0), 0);
+}

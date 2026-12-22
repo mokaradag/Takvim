@@ -71,7 +71,7 @@ test('normal kullanıcı görünümleri efor saati alanlarını sunmaz, kalıcı
     'src/features/dashboard/DashboardView.jsx',
     'src/features/reports/ReportsView.jsx',
     'src/features/task-detail/TaskDrawer.jsx',
-    'src/features/task-detail/SimpleTaskDrawer.jsx'
+    'src/features/task-detail/TaskComposer.jsx'
   ];
   for (const path of visibleFiles) {
     assert.doesNotMatch(read(path), /plannedHours|actualHours|Saat \(P\)|Kalan saat|Planlanan saatler/);

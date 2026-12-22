@@ -22,22 +22,18 @@ test('zorunlu renk kipinde yerel seçim kutusu yerel oka döner; olağan temada 
   assert.match(components, /@media \(forced-colors: active\) \{\s*select\.input:not\(\[multiple\]\) \{\s*appearance: auto;[^}]*background-image: none;/s);
 });
 
-test('başlık bandındaki rozetler ham veri rengi değil bandın mürekkep belirteçlerini kullanır', () => {
+test('başlıktaki rozetler ham veri rengi değil mürekkep belirteçlerini kullanır', () => {
   const reports = read('src/features/reports/ReportsView.jsx');
   const dashboard = read('src/features/dashboard/DashboardView.jsx');
   assert.match(reports, /className="badge" style=\{\{ color: aging\.total \? 'var\(--status-overdue-ink\)' : 'var\(--status-done-ink\)' \}\}/);
   assert.match(dashboard, /'var\(--status-done-ink\)' : 'var\(--status-blocked-ink\)'/);
   assert.doesNotMatch(dashboard, /className="badge"\s*style=\{\{ color: [^}]*'var\(--c-amber\)'/);
-  // Yapay zekâ erişimi kartının başlığı banttır; çipler bandın açık mürekkebine geçer.
-  assert.match(experience, /\.ai-access-head\.band-head \{\s*--ai-fg-warn: color-mix\(in oklab, var\(--c-amber\) \d+%, white\);\s*--ai-fg-accent: #fff;/);
 });
 
-test('rapor ve karşılama durum metinleri okunabilir mürekkep belirteçlerini kullanır', () => {
+test('rapor durum metinleri okunabilir mürekkep belirteçlerini kullanır', () => {
   const reports = read('src/features/reports/ReportsView.jsx');
-  const welcome = read('src/components/shell/WelcomeScreen.jsx');
   assert.match(reports, /color: p\.late > 0 \? 'var\(--status-overdue-ink\)' : 'var\(--text-dim\)'/);
   assert.match(reports, /Ort\. fark<\/span><span[^\n]*var\(--status-done-ink\)[^\n]*var\(--status-overdue-ink\)/);
-  assert.match(welcome, /stats\.overdue > 0 \? 'var\(--status-overdue-ink\)' : 'var\(--text\)'/);
 });
 
 test('seçili tür süzgeci basılıyken dolgusunu korur; sayaç rozeti koyu tül kullanır', () => {

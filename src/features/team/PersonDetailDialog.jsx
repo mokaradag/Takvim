@@ -100,7 +100,7 @@ export function PersonDetailDialog({ member, onClose, onOpenTask }) {
             <Metric label="Açık" value={member.total - member.done} hint="Tamamlanmamış görevler" />
             <Metric label="Devam eden" value={member.active} tone="var(--status-progress)" hint="Üzerinde çalışılan görevler" />
             <Metric label="Tamamlanan" value={member.done} tone="var(--status-done)" hint="Tamamlanmış görevler" />
-            <Metric label="Geciken" value={member.late} tone={member.late > 0 ? 'var(--status-overdue)' : undefined} hint="Hedef tarihi geçmiş görevler" />
+            <Metric label="Geciken" value={member.late} tone={member.late > 0 ? 'var(--status-overdue)' : undefined} hint="Termini geçmiş görevler" />
           </div>
 
           <div className="person-dialog-details">

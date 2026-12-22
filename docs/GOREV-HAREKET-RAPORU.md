@@ -1,6 +1,6 @@
 # Raporlar: Performans ve Görev Hareketleri
 
-Raporlar, Kapsamlı Kipte tek gezinme öğesidir. İçindeki **Performans** sekmesi mevcut metrikleri, grafikleri ve görev tarih aralığını korur. **Görev Hareketleri**, görünür görevlerde kimin hangi kalıcı değişikliği yaptığını gösterir; çalışanları düzenleme sayısına göre sıralamaz. Sekmeler arasında geçiş yerel filtreleri korur. Performans tarih aralığı hareket raporunu etkilemez.
+Raporlar tek gezinme öğesidir. İçindeki **Performans** sekmesi mevcut metrikleri, grafikleri ve görev tarih aralığını korur. **Görev Hareketleri**, görünür görevlerde kimin hangi kalıcı değişikliği yaptığını gösterir; çalışanları düzenleme sayısına göre sıralamaz. Sekmeler arasında geçiş yerel filtreleri korur. Performans tarih aralığı hareket raporunu etkilemez.
 
 ## Kullanım
 

@@ -1,6 +1,6 @@
 # Talepler ve bildirimler
 
-MERGEN Rota Görev Yönetimi, kalıcı talebi kullanıcının geçici bildirim durumundan ayrı tutar. Bu özellik Gerçek Sistem kipinde çalışır; Temel Kip ve Kapsamlı Kip aynı iş akışını kullanır.
+MERGEN Rota Görev Yönetimi, kalıcı talebi kullanıcının geçici bildirim durumundan ayrı tutar. Bu özellik Gerçek Sistem kipinde çalışır.
 
 Zil TEKTİR ve üç kalıcı kaynağı aynı merkezde toplar:
 

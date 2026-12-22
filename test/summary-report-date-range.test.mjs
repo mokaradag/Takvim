@@ -106,17 +106,17 @@ test('Özet ve Raporlar aynı süzgeci ölçümlerin ÖNÜNDE uygular', async ()
   const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
   for (const path of ['src/features/dashboard/DashboardView.jsx', 'src/features/reports/ReportsView.jsx']) {
     const source = read(path);
-    // Ham liste `allTasks`'e alınır ve türetilmiş `tasks` süzülmüş kümedir;
-    // aksi hâlde kartların bir kısmı süzgeci yok sayardı.
-    assert.match(source, /const allTasks = useTasks\(\);/, path);
-    assert.match(source, /filterTasksByDateRange\(allTasks, activeRange[^)]*\)/, path);
+    // Ham liste doğrudan ölçülmez: `tasks` her sayfada süzülmüş kümedir; aksi
+    // hâlde kartların bir kısmı süzgeci yok sayardı.
+    assert.match(source, /const tasks = useMemo2?\(\s*\(\) => filterTasksByDateRange\(allTasks, activeRange/, path);
     assert.match(source, /<DateRangeFilter/, path);
   }
+  assert.match(read('src/features/reports/ReportsView.jsx'), /const allTasks = useTasks\(\);/);
+  assert.match(read('src/features/dashboard/DashboardView.jsx'), /const allTasks = useMemo\(\s*\(\) => focusTasks\(workspaceTasks, focus/);
 });
 
-test('Temel Kip aralığı yalnızca Termin penceresini okur', () => {
-  // Gizli planlama alanları Temel Kipte hiç gösterilmez; bir görevin listeden
-  // düşmesi kullanıcının GÖREBİLDİĞİ tek tarihe bağlı olmalıdır.
+test('termin aralığı yalnızca Termin penceresini okur', () => {
+  // Süzgeç "Termin" seçiliyken planlanan ve gerçekleşen tarihlere bakmaz.
   assert.deepEqual(taskTargetWindow({ targetFinish: '2026-05-10' }), { start: '2026-05-10', end: '2026-05-10' });
   assert.equal(taskTargetWindow({ plannedStart: '2026-05-01', plannedFinish: '2026-05-20' }), null);
 
@@ -126,12 +126,12 @@ test('Temel Kip aralığı yalnızca Termin penceresini okur', () => {
     assert.equal(
       filterTasksByDateRange([{ ...base, [hidden]: '2020-01-01' }], range, taskTargetWindow).length,
       1,
-      `${hidden} Temel üyeliği değiştirmemelidir`
+      `${hidden} üyeliği değiştirmemelidir`
     );
     assert.equal(
       filterTasksByDateRange([{ id: 't2', targetFinish: '2026-09-09', [hidden]: '2026-05-15' }], range, taskTargetWindow).length,
       0,
-      `${hidden} görevi Temel aralığa SOKMAMALIDIR`
+      `${hidden} görevi aralığa SOKMAMALIDIR`
     );
   }
   // Termin'in kendisi üyeliği değiştirir; terminsiz görev ise kaybolmaz.
@@ -153,7 +153,7 @@ test('Görevler sütun süzgeci ETKİN seçimi menüde tutar', async () => {
   // tutulmazsa, süzülen satırlar kaybolduğunda kullanıcı o değeri işaretten
   // çıkaramaz ve tabloyu geri getiremez — sütunu ya da tümünü temizlemeden
   // kurtulunamayan GİZLİ bir süzgeç kalır.
-  assert.match(source, /const withSelected = useCallback1\(/);
+  assert.match(source, /const withSelected = useCallback\(/);
   for (const [set, selection] of [
     ['facetValues.proje', 'colFilter.proje'],
     ['facetValues.sorumlu', 'colFilter.sorumlu'],

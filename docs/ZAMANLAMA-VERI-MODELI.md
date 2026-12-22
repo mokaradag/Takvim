@@ -280,7 +280,7 @@ Bu yetenekler artık çekirdek görev zamanlama modelini yeniden tanımlamadan; 
 
 ## Kilometre taşı gerçekleşmesi
 
-Kilometre taşı tek bir olaydır: **Gerçekleşen tarih** alanı iki eski SQL sütununa (`ActualStart`, `ActualFinish`) aynı değerle yazılır. Ayrı gerçekleşen başlangıç/bitiş veya ilerleme sürgüsü gösterilmez. Durumu **Yapılacak / Tamamlandı**, ilerlemesi **0 / 100** olur. Tamamlandı seçimi gerçekleşen tarihi damgalar; yeniden açma veya gerçekleşen tarihi temizleme, mevcut gerçekleşen bilgi varsa açık onaydan sonra iki sütunu birlikte boşaltır. Girilen gerçekleşen tarih değiştirildiğinde iki sütun birlikte güncellenir. Temel Kip ve salt okunur panel de ikili durumu kullanır.
+Kilometre taşı tek bir olaydır: **Gerçekleşen tarih** alanı iki eski SQL sütununa (`ActualStart`, `ActualFinish`) aynı değerle yazılır. Ayrı gerçekleşen başlangıç/bitiş veya ilerleme sürgüsü gösterilmez. Durumu **Yapılacak / Tamamlandı**, ilerlemesi **0 / 100** olur. Tamamlandı seçimi gerçekleşen tarihi damgalar; yeniden açma veya gerçekleşen tarihi temizleme, mevcut gerçekleşen bilgi varsa açık onaydan sonra iki sütunu birlikte boşaltır. Girilen gerçekleşen tarih değiştirildiğinde iki sütun birlikte güncellenir. Salt okunur panel de ikili durumu kullanır.
 
 Ortak `milestoneCompletion` kuralı istemci durum güncellemelerinde, kayıt normalleştirmesinde ve SQL yazma sınırında uygulanır. Eski kayıtlar ayrıca topluca dönüştürülmez; okunurken normalleştirilir, sonraki yetkili yazmada kalıcılaştırılır. Normal görevler de ortak yaşam döngüsü kuralını kullanır; kilometre taşının tek gün ve 0/100 davranışı korunur. SQL şeması yükseltmesi gerekmez.
 
@@ -293,4 +293,4 @@ Talep oluşturma ve karar işlemleri `READ_COMMITTED` kullanır; görev ve bekle
 
 ## Görevler tablosunda gerçekleşen tarih gösterimi
 
-Başlangıç ve Bitiş sütunları sırasıyla `actualStart || plannedStart` ve `actualFinish || plannedFinish` gösterir; süzme ve sıralama da aynı değeri kullanır. Bu görünüm planı veya CPM hesabını değiştirmez. Nötr ✓ ve alanın erişilebilir açıklaması gerçekleşen tarihi belirtir; açıklama alt sayfalama satırındadır. Temel Kip Termin alanı değişmez. Tarih talebi geçmişi ve bildirim durumu için [ayrı veri modeli](TALEPLER-VE-BILDIRIMLER.md) kullanılır.
+Başlangıç ve Bitiş sütunları sırasıyla `actualStart || plannedStart` ve `actualFinish || plannedFinish` gösterir; süzme ve sıralama da aynı değeri kullanır. Bu görünüm planı veya CPM hesabını değiştirmez. Nötr ✓ ve alanın erişilebilir açıklaması gerçekleşen tarihi belirtir; açıklama alt sayfalama satırındadır. Tarih talebi geçmişi ve bildirim durumu için [ayrı veri modeli](TALEPLER-VE-BILDIRIMLER.md) kullanılır.

@@ -35,7 +35,7 @@ async function setDetail(page, detail) {
   await page.waitForTimeout(400);
   const checked = await group.getByRole('button', { name: label, exact: true }).getAttribute('aria-pressed');
   if (checked !== 'true') throw new Error(`ayrıntı ayarı uygulanmadı: ${detail}`);
-  await page.getByRole('button', { name: 'Özet' }).first().click();
+  await page.getByRole('button', { name: 'Ana sayfa' }).first().click();
 }
 
 async function openBilgin(page) {
@@ -149,9 +149,8 @@ function scriptedQuestions() {
   ];
   try {
   await page.goto(`http://127.0.0.1:${scenario.port}/`, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: /Gerçek Sistemi aç/ }).click();
-  await page.getByRole('button', { name: /Kapsamlı Kip/ }).click();
-  await page.getByRole('button', { name: /Başlayalım/ }).click().catch(() => {});
+  await page.getByRole('button', { name: /^Gerçek Sistem/ }).click();
+  await page.getByRole('button', { name: 'Atla', exact: true }).click();
   await page.waitForTimeout(1500);
   // İsteğe bağlı görünüm (Aşama G görsel kabulü): UI_THEME=light|dark tema (kenar çubuğundaki tema düğmesi; tema zaten istenense
   // dokunulmaz), UI_VIEWPORT=mobile dar görünüm (390×844). Ayarlar geniş görünümde değiştirilir; turlar ve ekran görüntüsü istenen görünümdedir.

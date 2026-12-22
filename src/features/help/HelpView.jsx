@@ -3,16 +3,17 @@ import { useRef, useState } from 'react';
 import { Icons } from '../../components/icons';
 
 const SECTIONS = [
-  { id: 'summary', label: 'Başlangıç', icon: 'Dashboard' },
-  { id: 'modes', label: 'Çalışma Kipleri', icon: 'Sparkle' },
-  { id: 'ozet', label: 'Özet', icon: 'Dashboard' },
-  { id: 'veri', label: 'Görevler', icon: 'Table' },
-  { id: 'talepler', label: 'Talepler', icon: 'Bell' },
-  { id: 'wbs', label: 'Proje Yapısı', icon: 'Layers' },
-  { id: 'takvim', label: 'Takvim', icon: 'Calendar' },
-  { id: 'outlook', label: 'Outlook', icon: 'Mail' },
+  { id: 'summary', label: 'Başlangıç', icon: 'Help' },
+  { id: 'ozet', label: 'Ana sayfa', icon: 'Dashboard' },
+  { id: 'gorev', label: 'Görev oluşturma', icon: 'Plus' },
+  { id: 'veri', label: 'Liste', icon: 'Table' },
   { id: 'gantt', label: 'Gantt', icon: 'Gantt' },
   { id: 'kanban', label: 'Kanban', icon: 'Kanban' },
+  { id: 'takvim', label: 'Takvim', icon: 'Calendar' },
+  { id: 'yapi', label: 'Yapı', icon: 'Hierarchy' },
+  { id: 'wbs', label: 'Projeler', icon: 'Briefcase' },
+  { id: 'talepler', label: 'Talepler', icon: 'Inbox' },
+  { id: 'outlook', label: 'Outlook', icon: 'Mail' },
   { id: 'rapor', label: 'Raporlar', icon: 'Chart' },
   { id: 'kisi', label: 'Ekip', icon: 'Users' },
   { id: 'ayarlar', label: 'Ayarlar', icon: 'Settings' }
@@ -25,39 +26,82 @@ const CONTENT = {
     points: ["Outlook'a Ekle yalnızca seçtiğiniz görev için kişisel abonelik açar. Saat seçilmez; Takvim ile aynı termin günü tüm gün ve serbest gösterilir.", 'Outlook bağlantısı etkin, abonelik ve son SMTP gönderimini belirtir. Rota davetin kabul edildiğini, takvimde göründüğünü veya silinmediğini doğrulayamaz.', 'Daveti reddettiyseniz, sildiyseniz veya kaçırdıysanız Outlook davetini yeniden gönder eylemini kullanın.', 'Outlook’ta elle değiştirilen tarih veya başlık sonraki Rota güncellemesiyle değişebilir.', 'Bugün/gelecek terminli görev tamamlanınca iptal edilir; geçmiş kayıt tamamlanma nedeniyle değiştirilmez. Görev yeniden açıldığında etkin bağlantı aynı öğeyi geri getirir. Açıkça kaldırılan abonelik kendiliğinden açılmaz.', 'Her üretilmiş tekrar görevi ayrı takvim öğesidir; Outlook Tasks/To Do bu bağlantının kapsamı dışındadır.']
   },
   ozet: {
-    title: 'Özet',
-    intro: 'Seçili çalışma alanının genel durumunu tek bakışta izlemek için kullanılır. Proje seçildiğinde göstergeler yalnızca o projeyi, portföy seçildiğinde tüm projeleri temel alır. Özet, Temel Kipin de açılış sayfasıdır.',
-    points: ['Filtreleri Temizle tarih ve kurumsal seçimleri sıfırlar; çalışma alanınız ve görünürlük yetkileriniz korunur.', 'Görev, gecikme ve ilerleme göstergelerini izleyin.', 'KPI zengin listesindeki Tüm görevleri gör, sütun ve kurumsal süzgeçleriyle geniş görev penceresini açar. Penceredeki Filtreleri Temizle yalnızca pencere süzgeçlerini sıfırlar. Projeler ve Portföy sağlığı sayfalanır; iş yükü ve yaklaşan teslimlerde 5/10/20/50 sonuç seçilebilir. Görev panelinden dönünce liste durumunuz korunur.', 'Temel Kipte aralık seçimi Termin aralığıdır ve yalnızca Termin gününü okur; KPI penceresi Proje, Görev, Kısa açıklama, Sorumlular, Öncelik, Durum ve Termin sütunlarını gösterir. Plan bütünlüğü ve bağımlılık kartları Kapsamlı Kiptedir.', 'Temel Kipteki + Yeni Görev düğmesi Takvim sayfasındaki Hızlı Görev Tanımı sekmesini açar.', 'Grafiklerdeki eğilimleri ayrıntılı sayfalara geçmeden önce kontrol edin.', 'Bir gösterge beklenmedik görünüyorsa önce üstteki seçili proje bilgisini doğrulayın.']
+    title: 'Ana sayfa',
+    intro: 'Seçili çalışma alanının durumunu ve önünüzdeki haftaları gösterir. Proje seçildiğinde yalnızca o proje, portföy seçildiğinde görebildiğiniz bütün projeler hesaba katılır.',
+    points: [
+      'İşlerim, Ekibim ve Projeler düğmeleri sayfanın kimin işini özetlediğini seçer. Bu bir görünüm tercihidir, yetkinizi değiştirmez.',
+      'Zaman şeridi geçen haftadan başlar ve beş hafta sürer. Ekibim görünümünde sütun yüksekliği kişinin aynı gün taşıdığı iş sayısıdır; satırı açınca işler tek tek görünür. Tarihler Gantt’ta düzenlenir.',
+      'Açık iş, geciken ve tamamlanan kartlarının üzerine gelince görevler listelenir. KPI zengin listesindeki Tüm görevleri gör, sütun ve kurumsal süzgeçleriyle geniş görev penceresini açar. Penceredeki Filtreleri Temizle yalnızca pencere süzgeçlerini sıfırlar.',
+      'Tarih süzgecinde Tüm görev tarihleri planlanan ve gerçekleşen tarihlere, Termin yalnızca termin gününe bakar.',
+      'Projeler ve Portföy sağlığı sayfalanır; iş yükü ve yaklaşan teslimlerde 5/10/20/50 sonuç seçilebilir. Görev panelinden dönünce liste durumunuz korunur.',
+      'Filtreleri Temizle tarih ve kurumsal seçimleri sıfırlar; çalışma alanınız ve görünürlük yetkileriniz korunur.',
+      'Bir gösterge beklenmedik görünüyorsa önce üstteki seçili proje bilgisini doğrulayın.'
+    ]
+  },
+  gorev: {
+    title: 'Görev oluşturma ve düzenleme',
+    intro: 'Üst çubuktaki Yeni görev düğmesi her sayfada kısa bir pencere açar. Yalnızca görev adı zorunludur.',
+    points: [
+      'Görev adını yazarken @ kişi, # proje, ! öncelik önerir. Seçtiğiniz öneri ilgili alana yazılır ve addan silinir.',
+      'Etiket, projenin etiket listesinden seçilir. Yetkiniz varsa listede olmayan bir etiketi aynı yerden ekleyebilirsiniz.',
+      'Tüm ayrıntılar düğmesi yazdıklarınızı koruyarak planlanan tarihleri, tekrarı, gerçekleşen değerleri ve ilişkileri açar.',
+      'Oluştur ve yenisine geç, arka arkaya görev girerken proje seçiminizi korur.',
+      'Plan ayrıntıları kapalıyken bu alanlar silinmez; pencerede tek satırlık özetiyle durur.'
+    ]
   },
   veri: {
-    title: 'Görevler',
-    intro: 'Görevlerin ayrıntılı listesidir. Yeni görev oluşturma, filtreleme, sıralama ve görev ayrıntılarını düzenleme işlemleri burada yapılır.',
-    points: ['Yeni görev düğmesi seçili proje altında yeni kayıt oluşturur.', 'Geciken görevler Yapılacak veya Devam ediyor süzgecinde gösterilmez.', 'Kapsamlı Kipte Başlangıç/Bitiş, gerçekleşen tarih varsa onu gösterir; nötr ✓ bu tarihi belirtir. Sıralama ve süzme görünen tarihi izler.', 'Alt satırdaki İlk/Önceki/Sonraki/Son ile sayfalar arasında geçin; tarih açıklaması aynı satırdadır.', 'Sütun başlıklarındaki filtreler birden çok koşulu birlikte kullanabilir.', 'Göreve tıklayarak tarihleri, etiketi, sorumluları ve ilişkileri düzenleyin.', 'Devam ediyor eksik gerçekleşen başlangıcı, Tamamlandı eksik bitişi bugünün Rota takvim tarihiyle doldurur. Tamamlanmada ilerleme %100 olur; yalnız ilerlemeyi %100 yapmak görevi kapatmaz.', 'Gerçek başlangıç görevi başlatır; gerçek bitiş tamamlar. Yeniden açma bitişi temizler, başlangıç ve ilerlemeyi korur. Yapılacak durumuna dönüşte tarihleri temizlemek için onay istenir.', 'Kapsamlı Kipte yalnız kendinize atanmış yetkili göreviniz için Tekrar tanımlayabilirsiniz; oluşumlar üretildikten sonra kural kilitlenir.', 'Tatil veya hafta sonuna denk gelen plan tarihleri görev ayrıntısında uyarı olarak gösterilir.']
+    title: 'Plan · Liste',
+    intro: 'Görevlerin ayrıntılı listesidir. Süzme, sıralama, toplu işlem ve düzenleme burada yapılır.',
+    points: [
+      'Bana atanan, Geciken, Bu hafta, Devam eden ve Yüksek öncelik düğmeleri tek tıkla süzer. İkinci tıklama süzgeci kaldırır.',
+      'Sütun başlıklarındaki filtreler birden çok koşulu birlikte kullanabilir. Sütunlar düğmesiyle gereksiz sütunları gizleyin; etkin süzgeci olan sütun gizlenmez.',
+      'Geciken görevler Yapılacak veya Devam ediyor süzgecinde gösterilmez.',
+      'Başlangıç/Bitiş, gerçekleşen tarih varsa onu gösterir; nötr ✓ bu tarihi belirtir. Sıralama ve süzme görünen tarihi izler.',
+      'Alt satırdaki İlk/Önceki/Sonraki/Son ile sayfalar arasında geçin; tarih açıklaması aynı satırdadır.',
+      'Göreve tıklayarak tarihleri, etiketi, sorumluları ve ilişkileri düzenleyin.',
+      'Devam ediyor eksik gerçekleşen başlangıcı, Tamamlandı eksik bitişi bugünün Rota takvim tarihiyle doldurur. Tamamlanmada ilerleme %100 olur; yalnız ilerlemeyi %100 yapmak görevi kapatmaz.',
+      'Gerçek başlangıç görevi başlatır; gerçek bitiş tamamlar. Yeniden açma bitişi temizler, başlangıç ve ilerlemeyi korur. Yapılacak durumuna dönüşte tarihleri temizlemek için onay istenir.',
+      'Yalnız kendinize atanmış yetkili göreviniz için Tekrar tanımlayabilirsiniz; oluşumlar üretildikten sonra kural kilitlenir.',
+      'Tatil veya hafta sonuna denk gelen plan tarihleri görev ayrıntısında uyarı olarak gösterilir.'
+    ]
   },
   talepler: {
     title: 'Talepler',
-    intro: 'Her iki kipte tarih değişikliği taleplerini ve kalıcı karar geçmişini inceleyin.',
+    intro: 'Tarih değişikliği taleplerini, atama bildirimlerini ve kalıcı karar geçmişini inceleyin.',
     points: ['Bekleyenler kararınızı bekleyenleri, Gönderdiklerim kendi taleplerinizi, Geçmiş sonuçlanan kayıtları gösterir.', 'Görev/proje araması, talep eden, durum ve tarih süzgeçleriyle geçmişi daraltın; kayıtlar sayfalar halinde yüklenir.', 'Talebi açarak özgün/önerilen tarihleri ve notları karşılaştırın; yetkiniz varsa kabul veya reddedin.', 'Zil yalnızca son sekiz bildirimi gösterir. Okundu/temizle geçmişi silmez; açık kararlar görünür kalır. Tüm talepleri gör ile bu sayfaya geçin.']
   },
   wbs: {
-    title: 'Proje Yapısı',
-    intro: 'Projelerin oluşturulduğu, temel bilgilerinin ve kullanılabilir etiketlerin yönetildiği, iş dağılım ağacının düzenlendiği ana tanım alanıdır.',
-    points: ['Yeni Proje ile proje kaydı oluşturun; proje kodu kurumsal projelerde kullanılabilir, serbest projelerde isteğe bağlıdır.', 'Proje Tanımı bölümünde kod, ad, sorumlu, veri tarihi, renk ve etiketleri yönetin.', 'Etiketler görevlerde seçilebilir değerler olarak kullanılır.', 'İş Dağılım Ağacı sekmesinde WBS düğümlerini ekleyin, yeniden adlandırın ve hiyerarşiyi düzenleyin.']
+    title: 'Projeler',
+    intro: 'Projelerin oluşturulduğu, temel bilgilerinin ve kullanılabilir etiketlerin yönetildiği tanım alanıdır.',
+    points: [
+      'Yeni Proje ile proje kaydı oluşturun; proje kodu kurumsal projelerde kullanılabilir, serbest projelerde isteğe bağlıdır.',
+      'Kod, ad, sorumlu, veri tarihi, renk ve etiketleri yönetin.',
+      'Etiketler görevlerde seçilebilir değerler olarak kullanılır.'
+    ]
+  },
+  yapi: {
+    title: 'Plan · Yapı',
+    intro: 'Seçili projenin iş dağılım ağacıdır (WBS). Serbest projelerde ağacı siz kurarsınız; kurumsal projelerde ağaç CN43N kaynağından eşitlenir ve buradan değiştirilmez.',
+    points: [
+      'Serbest projede düğüm ekleyin, yeniden adlandırın ve sürükleyerek hiyerarşiyi düzenleyin.',
+      'Kurumsal projede görevlerinizi mevcut düğümlere bağlayabilirsiniz.',
+      'Portföy görünümündeyken önce bir proje seçin.'
+    ]
   },
   takvim: {
-    title: 'Takvim',
-    intro: 'Görevleri aylık takvim üzerinde görsel olarak izlemek için kullanılır. Temel Kipte Takvim varsayılan sekmedir; Hızlı Görev Tanımı ayrı bir sekmede açılır. Hafta sonları ve resmi tatiller çalışma takvimine göre ayırt edilir.',
-    points: ['Temel Kipte önce Takvim görünür; yeni kayıt için Hızlı Görev Tanımı sekmesine geçin.', 'Sorumluları ad veya personel numarasıyla arayın ve bir ya da daha çok kişiyi seçin.', 'Ay ve yıl seçerek dönemler arasında ilerleyin.', 'Görev kartına tıklayarak ayrıntı panelini açın.', 'Planlama yaparken çalışma günü dışı uyarılarını dikkate alın.']
+    title: 'Plan · Takvim',
+    intro: 'Görevleri aylık takvim üzerinde görsel olarak izlemek için kullanılır. Hafta sonları ve resmi tatiller çalışma takvimine göre ayırt edilir.',
+    points: ['Ay ve yıl seçerek dönemler arasında ilerleyin.', 'Görev kartına tıklayarak ayrıntı panelini açın.', 'Planlama yaparken çalışma günü dışı uyarılarını dikkate alın.']
   },
   gantt: {
-    title: 'Gantt',
-    intro: 'Yalnızca Kapsamlı Kipte sunulur. Zaman çizelgesini, WBS yapısını, sorumluları, bağımlılıkları ve kritik yolu birlikte incelemek için kullanılır.',
-    points: ['Tarih aralığını elle seçebilir veya Otomatik seçeneğiyle görevlerin kapsadığı döneme dönebilirsiniz.', 'Proje görünümünde WBS ile Sorumlu / Kritik Yol görünümleri arasında geçiş yapın.', 'FS, SS, FF ve SF ilişkileri ile pozitif gecikme (lag) veya negatif öne çekme (lead) tanımlanabilir.', 'Görev ipuçlarında sorumluların fotoğraf ve adlarını, Sorumluya göre görünümünde grup avatarlarını izleyin.', 'Gantt içeriği kendi alanında yatay ve dikey kaydırılır; sayfanın bütünü gereksiz yere kaymaz.']
+    title: 'Plan · Gantt',
+    intro: 'Zaman çizelgesini, WBS yapısını, sorumluları, bağımlılıkları ve kritik yolu birlikte incelemek için kullanılır.',
+    points: ['Çubuğa tıklayarak görevi açın; tarihleri, süreyi ve ilişkileri orada düzenleyin. Boş alanı sürüklemek zaman çizelgesini kaydırır.', 'Tarih aralığını elle seçebilir veya Otomatik seçeneğiyle görevlerin kapsadığı döneme dönebilirsiniz.', 'Proje görünümünde WBS ile Sorumlu / Kritik Yol görünümleri arasında geçiş yapın.', 'FS, SS, FF ve SF ilişkileri ile pozitif gecikme (lag) veya negatif öne çekme (lead) tanımlanabilir.', 'Görev ipuçlarında sorumluların fotoğraf ve adlarını, Sorumluya göre görünümünde grup avatarlarını izleyin.', 'Gantt içeriği kendi alanında yatay ve dikey kaydırılır; sayfanın bütünü gereksiz yere kaymaz.']
   },
   kanban: {
-    title: 'Kanban',
+    title: 'Plan · Kanban',
     intro: 'Görevlerin durum bazlı akışını izlemek ve işin hangi aşamada biriktiğini görmek için kullanılır.',
-    points: ['Görev, proje, sorumlu veya etiket arayın; Direktörlük → Müdürlük → Birim süzgeçleriyle daraltın.', 'Görevler ve Kanban aynı kurumsal seçimi paylaşır; Filtreleri temizle seçimi sıfırlar.', 'Görevleri durum kolonlarında izleyin.', 'Kartlara tıklayarak görev ayrıntılarını açın.', 'Proje seçimi değiştiğinde pano otomatik olarak seçili projenin görevlerine geçer.']
+    points: ['Görev, proje, sorumlu veya etiket arayın; Direktörlük → Müdürlük → Birim süzgeçleriyle daraltın.', 'Liste ve Kanban aynı kurumsal seçimi paylaşır; Filtreleri temizle seçimi sıfırlar.', 'Görevleri durum kolonlarında izleyin.', 'Kartlara tıklayarak görev ayrıntılarını açın.', 'Proje seçimi değiştiğinde pano otomatik olarak seçili projenin görevlerine geçer.']
   },
   rapor: {
     title: 'Raporlar',
@@ -71,8 +115,14 @@ const CONTENT = {
   },
   ayarlar: {
     title: 'Ayarlar',
-    intro: 'Temel / Kapsamlı Kip seçimi ile tema, vurgu rengi, yoğunluk, yazı boyutu ve hareket tercihlerini yönetir. Bu sayfa proje seçiminden bağımsızdır.',
-    points: ['Çalışma Kipi kartlarından Temel veya Kapsamlı Kipi seçin.', 'Kip değiştirmek veriyi dönüştürmez veya silmez; aynı kayıtlar kullanılmaya devam eder.', 'Yazı boyutunu büyüttüğünüzde kenar çubuğu alt alanı görünür kalır.', 'Hareketi azalt seçeneği açıkken grafik ve arayüz animasyonları sınırlandırılır; açılıştaki yıldızlar ve yükleme çubuğu durum geri bildirimi olarak çalışmaya devam eder.']
+    intro: 'Tema, vurgu rengi, yoğunluk, yazı boyutu ve açılış tercihlerini yönetir. Tercihler bu tarayıcıda saklanır ve proje seçiminden bağımsızdır.',
+    points: [
+      'Ana sayfa odağı açılışta İşlerim, Ekibim ya da Projeler görünümünü getirir.',
+      'Günün özeti, geciken, bugün teslim edilecek ya da kararınızı bekleyen bir iş varsa günün ilk açılışında gösterilir. Buradan kapatabilirsiniz.',
+      'Plan ayrıntıları görev penceresindeki planlama alanlarının açık mı kapalı mı geleceğini belirler; kapatmak veriyi silmez.',
+      'Yazı boyutunu büyüttüğünüzde kenar çubuğu alt alanı görünür kalır.',
+      'Animasyonlar kapalıyken ya da işletim sisteminizde hareketi azalt seçiliyken grafik ve arayüz geçişleri çalışmaz; yükleme göstergesi durum bildirimi olarak kalır.'
+    ]
   }
 };
 
@@ -92,85 +142,44 @@ function Flow({ steps }) {
   );
 }
 
-function ModeGuide() {
+function Summary({ onOpenWelcome }) {
   return (
     <div className="help-content-grid">
       <section className="help-hero-card">
-        <div className="help-kicker">İki deneyim · tek veri altyapısı</div>
-        <h2>İhtiyacınıza göre başlayın, istediğiniz zaman derinleşin</h2>
-        <p>Temel Kip ve Kapsamlı Kip ayrı uygulamalar değildir. İkisi de aynı proje, görev ve kişi kayıtlarını kullanır. Temel Kipte girilen bir kayıt daha sonra Kapsamlı Kipte WBS, plan tarihleri, iş gücü, ilişkiler ve diğer alanlarla zenginleştirilebilir.</p>
+        <h2>MERGEN Rota’ya başlangıç</h2>
+        <p>Görev yazmak için proje planı bilmeniz gerekmez. Görevi ekleyin; tarihleri, iş dağılım ağacını ve ilişkileri ihtiyaç duydukça tamamlayın.</p>
+        <button type="button" className="btn" onClick={onOpenWelcome}>Karşılama adımlarını aç</button>
       </section>
-      <div className="help-mode-grid">
-        <section className="card help-mode-card simple">
-          <div className="help-mode-card-head band-head"><Icons.Calendar size={20} /><div><small>Hızlı takip</small><h3>Temel Kip</h3></div></div>
-          <p className="muted">Özet, Görevler, Takvim ve Talepler ile çalışın. Ara veya komut çalıştır… ve Ctrl/Cmd+K kullanılabilir; Gantt Kapsamlı Kiptedir.</p>
-          <Flow steps={[
-            { title: 'Özeti gör', text: 'Temel Kip Özet sayfasıyla açılır; durum, gecikme ve ekip yükü buradadır.' },
-            { title: 'Hızlı tanıma geç', text: '+ Yeni Görev ile Hızlı Görev Tanımı sekmesini açın.' },
-            { title: 'Sorumluyu ara', text: 'Ad veya personel numarasıyla bir ya da daha çok kişi seçin.' },
-            { title: 'Termini ver', text: 'Termin tarihini belirleyip Takvime ekleyin.' }
-          ]} />
-        </section>
-        <section className="card help-mode-card advanced">
-          <div className="help-mode-card-head band-head"><Icons.Gantt size={20} /><div><small>Tam görev yönetimi</small><h3>Kapsamlı Kip</h3></div></div>
-          <Flow steps={[
-            { title: 'Projeyi yapılandır', text: 'Kod, tanımlar, etiket ve WBS yapısını yönetin.' },
-            { title: 'Planı ayrıntılandır', text: 'Tarih, süre, iş gücü ve sorumluları tamamlayın.' },
-            { title: 'İlişkileri kur', text: 'FS/SS/FF/SF ile lead/lag değerlerini tanımlayın.' },
-            { title: 'İzle ve raporla', text: 'Gantt, Kanban, Takvim ve raporlarla yönetin.' }
-          ]} />
-        </section>
-      </div>
       <section className="card help-section-card">
-        <div className="band-head"><h3 className="band-title">Kipler arasında geçiş</h3></div>
+        <div className="band-head"><h3 className="band-title">Bir işin yolu</h3></div>
+        <Flow steps={[
+          { title: 'Görevi yazın', text: 'Üst çubuktaki Yeni görev düğmesiyle adını, projesini ve terminini girin.' },
+          { title: 'Sorumluyu seçin', text: 'Ad veya personel numarasıyla bir ya da daha çok kişi ekleyin.' },
+          { title: 'Planı ayrıntılandırın', text: 'Gerekirse planlanan tarihleri, WBS düğümünü ve ilişkileri tamamlayın.' },
+          { title: 'İzleyin', text: 'Ana sayfada, Liste, Gantt, Kanban ve Takvim’de aynı kaydı takip edin.' }
+        ]} />
+      </section>
+      <section className="card help-section-card">
+        <div className="band-head"><h3 className="band-title">Daha az alanla çalışın</h3></div>
         <div className="help-checks">
-          <div><span>1</span><p><strong>Ayarlar</strong> sayfasını açın.</p></div>
-          <div><span>2</span><p>Üstteki çalışma kipi kartlarından istediğiniz kipi seçin.</p></div>
-          <div><span>3</span><p>Temel Kip seçildiğinde uygulama Özet sayfasıyla açılan sade görünüme geçer; Kapsamlı Kip seçildiğinde tüm görev yönetimi sayfaları yeniden açılır.</p></div>
+          <div><span>1</span><p><strong>Ayarlar</strong> sayfasında Plan ayrıntılarını kapatın; görev penceresi yalnızca temel alanlarla açılır. Kapatmak veriyi silmez.</p></div>
+          <div><span>2</span><p>Plan · Liste sayfasındaki <strong>Sütunlar</strong> düğmesiyle kullanmadığınız sütunları gizleyin.</p></div>
+          <div><span>3</span><p>Ana sayfayı <strong>İşlerim</strong> görünümünde tutun; yalnızca size atanan işler gösterilir.</p></div>
         </div>
       </section>
-    </div>
-  );
-}
-
-function Summary() {
-  return (
-    <div className="help-content-grid">
-      <section className="help-hero-card">
-        <div className="help-kicker">MERGEN Rota · Sürüm 1.0</div>
-        <h2>İki çalışma biçimiyle hızlı başlangıç</h2>
-        <p>Yalnızca proje, görev, kısa açıklama, sorumlu ve termin takibi gerekiyorsa Temel Kipi; WBS, bağımlılık, kritik yol, Kanban ve raporlama gerekiyorsa Kapsamlı Kipi kullanın. Ayarlar sayfasından iki kip arasında veri kaybı olmadan geçiş yapabilirsiniz.</p>
-      </section>
       <section className="card help-section-card">
-        <div className="band-head"><h3 className="band-title">Temel Kip akışı</h3></div>
-        <Flow steps={[
-          { title: 'Özet', text: 'Temel Kip Özet sayfasıyla başlar; durum, gecikme ve ekip yükü buradadır.' },
-          { title: 'Hızlı Görev Tanımı', text: '+ Yeni Görev düğmesiyle Takvim sayfasındaki sekmeye geçin.' },
-          { title: 'Proje ve görev', text: 'Projeyi belirleyip görevi ve kısa açıklamayı yazın.' },
-          { title: 'Sorumlu', text: 'Ad veya personel numarasıyla kişileri arayıp seçin.' },
-          { title: 'Termin', text: 'Termin tarihini girip kaydı Takvime ekleyin.' }
-        ]} />
-      </section>
-      <section className="card help-section-card">
-        <div className="band-head"><h3 className="band-title">Kapsamlı Kip akışı</h3></div>
-        <Flow steps={[
-          { title: 'Proje oluştur', text: 'Proje Yapısı sayfasında kod ve temel bilgileri girin.' },
-          { title: 'Etiket ve WBS', text: 'Etiketleri tanımlayın, iş dağılım ağacını kurun.' },
-          { title: 'Görevleri girin', text: 'Tarih, sorumlu ve etiket bilgilerini tamamlayın.' },
-          { title: 'İlişkileri kurun', text: 'FS/SS/FF/SF ve lead/lag değerlerini tanımlayın.' },
-          { title: 'Planı izleyin', text: 'Gantt, Takvim ve Raporlar içindeki Performans ve Görev Hareketleri ile kontrol edin.' }
-        ]} />
-      </section>
-      <section className="help-tip-grid">
-        <div><Icons.Sparkle size={18} /><strong>Tek veri altyapısı</strong><span>Temel Kip kayıtları Kapsamlı Kipte yeniden kullanılabilir ve zenginleştirilebilir.</span></div>
-        <div><Icons.Calendar size={18} /><strong>Hızlı takip</strong><span>Takvim varsayılan görünüm, hızlı görev tanımı ise aynı sayfadaki ayrı sekmedir.</span></div>
-        <div><Icons.Gantt size={18} /><strong>Derinleşen plan</strong><span>Gerektiğinde WBS, bağımlılık ve kritik yol araçlarına geçin.</span></div>
+        <div className="band-head"><h3 className="band-title">Kısayollar</h3></div>
+        <dl className="help-keys">
+          <div><dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Sayfa, görev ve komut arama</dd></div>
+          <div><dt><kbd>Esc</kbd></dt><dd>Açık paneli ya da pencereyi kapatma</dd></div>
+          <div><dt><kbd>@</kbd> <kbd>#</kbd> <kbd>!</kbd></dt><dd>Görev adında kişi, proje ve öncelik seçme</dd></div>
+        </dl>
       </section>
     </div>
   );
 }
 
-export function HelpView() {
+export function HelpView({ onOpenWelcome }) {
   const [section, setSection] = useState('summary');
   const page = CONTENT[section];
   const tabRefs = useRef(new Map());
@@ -236,10 +245,9 @@ export function HelpView() {
         })}
       </div>
       <div id="help-tabpanel" role="tabpanel" aria-labelledby={`help-tab-${section}`}>
-        {section === 'summary' ? <Summary /> : section === 'modes' ? <ModeGuide /> : (
+        {section === 'summary' ? <Summary onOpenWelcome={onOpenWelcome} /> : (
           <div className="help-content-grid">
             <section className="help-hero-card">
-              <div className="help-kicker">Sayfa rehberi</div>
               <h2>{page.title}</h2>
               <p>{page.intro}</p>
             </section>

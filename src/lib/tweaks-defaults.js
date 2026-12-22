@@ -1,15 +1,28 @@
 export const TWEAK_DEFAULTS = {
-  // Varsayılan vurgu ailesi Turuncu'dur (bkz. lib/tweaksBootstrap.js).
+  // Varsayılan vurgu ailesi kurumsal mavidir (bkz. lib/tweaksBootstrap.js).
   // Önceden kaydedilmiş tercihler saklanan değerleriyle korunur.
-  accent: '#ff5620',
+  accent: '#003087',
   density: 'balanced',
   theme: 'dark',
   fontScale: 1,
   landingView: 'ozet',
+  // Ana sayfanın odağı: auto (kurum kaydındaki role göre) | mine | team | projects.
+  // Yalnızca açılış görünümüdür; görülebilen görevleri sunucu yetkisi belirler.
+  homeFocus: 'auto',
+  // Günün özeti: günde bir kez, yalnızca bakılacak bir şey varsa açılır.
+  dailyBrief: true,
   showArchivedProjects: false,
-  appMode: 'advanced',
+  // Görev düzenleyicisindeki plan ayrıntıları (planlanan tarihler, tekrar,
+  // gerçekleşen, baz plan, ilişkiler) açık mı gelir? Kapalıyken alanlar silinmez,
+  // tek satırlık özetiyle durur.
+  planDetails: true,
+  // Listede gizlenen sütunlar: virgülle ayrılmış sütun kimlikleri
+  // (bkz. features/tasks/taskColumns.js).
+  hiddenTaskColumns: '',
   calLarge: false,
-  reduceMotion: true,
+  // Kısa ve amaçlı geçişler. İşletim sisteminin "hareketi azalt" tercihi her
+  // zaman önceliklidir.
+  animations: true,
   showEmblem: true,
   // Tarih gösterimi kurumsal alışkanlığa göre seçilir; varsayılan gg/aa/yyyy.
   dateFormat: 'dd/mm/yyyy',
@@ -19,6 +32,21 @@ export const TWEAK_DEFAULTS = {
   // Bilgin yanıt ayrıntısı (Aşama 4E): kısa | dengeli | ayrıntılı. Yalnızca sunum sözleşmesidir; sunucu da doğrular.
   assistantDetail: 'balanced',
 };
+
+/**
+ * Kaldırılan Temel Kip tercihini tek arayüzün ayarlarına taşır.
+ *
+ * Temel Kipi seçmiş kullanıcı güncellemeden sonra da az alanlı bir düzenleyici
+ * ve kısa bir liste görür: plan ayrıntıları kapalı, yalnızca planlamaya ait
+ * sütunlar gizli gelir. İşlev doğrudan saklanan kayda bakar; yeni ayarlardan
+ * biri bir kez kaydedildiyse hiçbir şeyi değiştirmez. Görev verisine dokunmaz.
+ */
+export function carryOverRetiredMode(stored) {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return stored;
+  if (stored.appMode !== 'simple' || Object.prototype.hasOwnProperty.call(stored, 'planDetails')) return stored;
+  // Temel Kip açılış sayfası tercihini hiç kullanmıyordu; açılış aynı kalır.
+  return { ...stored, landingView: 'ozet', planDetails: false, hiddenTaskColumns: 'plannedStart,plannedFinish,progress' };
+}
 
 export function mergeTweakPreferences(defaults, overrides) {
   const values = { ...defaults };

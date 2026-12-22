@@ -304,21 +304,19 @@ test('karşılama selamlaması saate göre değişir ve yalnızca ilk adı kulla
   assert.equal(welcomeFirstName(null), '');
 });
 
-test('karşılama ekranı doğrulanmış oturum kimliğini gösterir', () => {
-  const welcome = read('src/components/shell/WelcomeScreen.jsx');
+test('karşılama akışı doğrulanmış oturum adını kullanır ve uygulamayı arkada bırakmaz', () => {
+  const welcome = read('src/components/shell/WelcomeFlow.jsx');
   const shell = read('src/components/shell/AppShell.jsx');
 
-  assert.match(welcome, /<Avatar name=\{displayName \|\| 'Kullanıcı'\} employeeNo=\{employeeNo\}/);
   assert.match(welcome, /resolveUserDisplayName\(currentUser/);
-  assert.match(welcome, /resolveUserDepartmentLabel\(currentUser/);
-  assert.match(welcome, /role="dialog"/);
-  assert.match(welcome, /aria-modal="true"/);
-  // Esc modalı kapatır ve odak panelin İÇİNDE kalır: ikisi de paylaşımlı
-  // `useModalFocusTrap` kancasından gelir (`aria-modal` tek başına odağı
-  // kısıtlamaz, kullanıcı arkadaki kabuğa sekme ile geçebiliyordu).
-  assert.match(welcome, /useModalFocusTrap\(\{ containerRef: panelRef, initialFocusRef, onClose \}\)/);
-  assert.match(read('src/hooks/useModalFocusTrap.js'), /event\.key === 'Escape'/);
+  assert.match(welcome, /event\.key === 'Escape'/);
   assert.match(shell, /currentUser=\{currentUser\}/);
+  // Sahne bir pencere değil sayfanın kendisidir: arkada odaklanılacak kabuk
+  // kalmadığı için odak tuzağı gerekmez, başlık açılışta odağı alır.
+  const stage = read('src/components/shell/Stage.jsx');
+  assert.match(stage, /<main/);
+  assert.match(stage, /\.focus\(/);
+  assert.match(read('src/hooks/useModalFocusTrap.js'), /event\.key === 'Escape'/);
 });
 
 /* ── 4. Açılış yolu ───────────────────────────────────────────── */

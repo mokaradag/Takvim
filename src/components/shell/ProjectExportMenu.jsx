@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Icons } from '../icons';
 import { Spinner } from '../Loader';
 import {
@@ -8,6 +8,7 @@ import {
   buildProjectWorkbook,
   safeExportName
 } from '../../lib/exportProjectData';
+import { useDismissableMenu } from '../../hooks/useDismissableMenu.js';
 import { XLSX_CONTENT_TYPE } from '../../lib/xlsx/xlsxWorkbook';
 
 function download(content, filename, type) {
@@ -49,26 +50,7 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
     }
   }, [failure]);
 
-  useEffect(() => {
-    const menu = menuRef.current;
-    const disarida = (event) => {
-      if (menu.open && !menu.contains(event.target)) menu.open = false;
-    };
-    const klavye = (event) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || !menu.open) return;
-      event.preventDefault();
-      menu.open = false;
-      triggerRef.current?.focus({ preventScroll: true });
-    };
-    document.addEventListener('pointerdown', disarida, true);
-    document.addEventListener('focusin', disarida);
-    menu.addEventListener('keydown', klavye);
-    return () => {
-      document.removeEventListener('pointerdown', disarida, true);
-      document.removeEventListener('focusin', disarida);
-      menu.removeEventListener('keydown', klavye);
-    };
-  }, []);
+  useDismissableMenu(menuRef, triggerRef);
   // Yeniden girişi DURUM DEĞİL ref engeller: `busy` bir sonraki çizime kadar
   // güncellenmez ve arka arkaya iki tıklama iki kare kuyruğa girebilirdi.
   // Büyük bir portföyde bu, aynı çalışma kitabını iki kez kurup iki indirme

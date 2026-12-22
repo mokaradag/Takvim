@@ -1,11 +1,116 @@
 /* MERGEN Rota pano sahipliği */
 
 .dashboard { gap: 20px; }
-/* Temel Kip Özet: birincil eylem satırı. */
-.dashboard-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+/* ── Ana sayfa başlığı ve odak ─────────────────────────────── */
+.home-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; }
+.home-head h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.015em; text-wrap: balance; }
+.home-head p { margin: 3px 0 0; color: var(--text-muted); font-size: 13px; }
+.date-range-field { width: auto; font-size: 12.5px; font-weight: 600; }
+
+/* ── Zaman şeridi ──────────────────────────────────────────────
+   Sol sütun adı, sağ sütun beş haftalık şeridi taşır. Renk üç şey söyler:
+   mavi plan, turuncu bugün, kırmızı gecikme. */
+.horizon {
+  --horizon-name: clamp(240px, 32%, 400px);
+  --horizon-plan: color-mix(in oklab, var(--selection-line) 34%, var(--bg-elev));
+  --horizon-done: var(--selection-line);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-elev);
+}
+.horizon ul { margin: 0; padding: 0; list-style: none; }
+.horizon-head { display: flex; align-items: stretch; height: 40px; border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: 12.5px; }
+.horizon-head > span { flex: 0 0 var(--horizon-name); align-self: center; padding-left: 18px; font-weight: 650; }
+.horizon-track { position: relative; flex: 1; min-width: 0; }
+.horizon-head .horizon-track > span {
+  position: absolute;
+  inset-block: 0;
+  display: flex;
+  align-items: center;
+  padding-left: 9px;
+  overflow: hidden;
+  border-left: 1px solid var(--border);
+  white-space: nowrap;
+}
+.horizon-head .horizon-track > .is-current { color: var(--text); font-weight: 650; box-shadow: inset 0 -2px var(--brand-orange); }
+
+.horizon-body { position: relative; padding: 6px 0; }
+.horizon-grid { position: absolute; inset: 0; display: flex; padding-left: var(--horizon-name); pointer-events: none; }
+.horizon-grid i { position: absolute; inset-block: 0; border-right: 1px solid var(--border); background: color-mix(in oklab, var(--cal-weekend-bg) 70%, transparent); }
+.horizon-grid b { position: absolute; inset-block: 0; width: 2px; margin-left: -1px; background: var(--brand-orange); }
+.horizon-group h3 { position: relative; margin: 0; padding: 9px 18px 3px; color: var(--text-muted); font-size: 12px; font-weight: 650; }
+.horizon-group h3.is-late { color: var(--status-overdue-ink); }
+
+.horizon-row { position: relative; display: flex; align-items: center; min-height: 34px; }
+.horizon-row:hover { background: color-mix(in oklab, var(--selection-line) 8%, transparent); }
+.horizon-name {
+  display: flex;
+  flex: 0 0 var(--horizon-name);
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 14px 0 18px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+}
+.horizon-name > svg { flex: 0 0 auto; }
+.horizon-name > span:not(.avatar) { flex: 1 1 auto; min-width: 0; overflow: hidden; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.horizon-name > small { flex: 0 1 auto; max-width: 45%; overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.horizon-name > .is-late { color: var(--status-overdue-ink); font-weight: 600; }
+.horizon-name[aria-expanded] > svg:first-child { color: var(--text-muted); transition: transform .14s ease; }
+.horizon-name[aria-expanded="true"] > svg:first-child { transform: rotate(90deg); }
+.horizon-name:focus-visible { outline-offset: -2px; }
+.horizon-row.is-group { min-height: 42px; }
+.horizon-row.is-nested .horizon-name { padding-left: 46px; }
+.horizon-project { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 2px; }
+.horizon-row > .horizon-track { align-self: stretch; }
+
+.horizon-bar { position: absolute; top: 50%; height: 12px; margin-top: -6px; overflow: hidden; border-radius: 3px; background: var(--horizon-plan); }
+.horizon-bar > i { display: block; height: 100%; background: var(--horizon-done); }
+.horizon-bar.is-wide { height: 16px; margin-top: -8px; }
+.horizon-due { position: absolute; top: 50%; width: 3px; height: 20px; margin: -10px 0 0 -2px; border-radius: 1px; background: var(--text); }
+.horizon-due.is-late { background: var(--status-overdue); }
+.horizon-late { position: absolute; top: 50%; border-top: 2px dashed var(--status-overdue); }
+.horizon-late-text, .horizon-outside { position: absolute; top: 50%; padding-left: 9px; transform: translateY(-50%); font-size: 12px; white-space: nowrap; }
+.horizon-late-text { color: var(--status-overdue-ink); font-weight: 600; background: linear-gradient(90deg, transparent 6px, var(--bg-elev) 6px); }
+.horizon-outside { color: var(--text-muted); }
+.horizon-outside.is-after { right: 10px; }
+.horizon-load { min-height: 30px; margin-block: 6px; }
+.horizon-load > i { position: absolute; bottom: 0; border-right: 2px solid var(--bg-elev); border-radius: 2px 4px 0 0; background: var(--horizon-done); }
+.horizon-milestone { position: absolute; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; border: 0; background: none; }
+.horizon-milestone::before { content: ""; position: absolute; inset: 6px; border: 2px solid var(--bg-elev); outline: 1px solid var(--text); background: var(--text); transform: rotate(45deg); }
+
+.horizon-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px 8px 18px; border-top: 1px solid var(--border); }
+.horizon-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-right: auto; color: var(--text-muted); font-size: 12px; }
+.horizon-legend > span { display: inline-flex; align-items: center; gap: 7px; }
+.horizon-legend i { display: inline-block; width: 20px; height: 9px; }
+.horizon-legend .is-bar { border-radius: 2px; background: linear-gradient(90deg, var(--horizon-done) 55%, var(--horizon-plan) 55%); }
+.horizon.is-projects .horizon-legend .is-bar { background: var(--horizon-plan); }
+.horizon-legend .is-due { width: 3px; height: 14px; background: var(--text); }
+.horizon-legend .is-late { height: 0; border-top: 2px dashed var(--status-overdue); }
+.horizon-legend .is-load { width: 8px; height: 13px; border-radius: 2px 2px 0 0; background: var(--horizon-done); }
+.horizon-legend .is-milestone { width: 9px; height: 9px; background: var(--text); transform: rotate(45deg); }
+
+/* Dar ekranda şerit yerini korur, yalnızca bu haftanın başlığı kalır. */
+@media (max-width: 820px) {
+  .horizon { --horizon-name: 58%; }
+  .horizon-head .horizon-track > span:not(.is-current) { font-size: 0; }
+  .horizon-late-text { display: none; }
+  .horizon-name { padding-inline: 12px 8px; }
+  .horizon-row.is-nested .horizon-name { padding-left: 24px; }
+}
+@media (forced-colors: active) {
+  .horizon-bar, .horizon-load > i { background: CanvasText; forced-color-adjust: none; }
+}
 .dashboard-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(164px, 1fr));
   gap: 12px;
 }
 .dashboard-main-grid {
@@ -88,15 +193,13 @@
 }
 .pm-row:not(.pm-head):hover { background: var(--bg-hover); }
 .pm-head {
-  padding-block: 7px;
+  padding-block: 0 8px;
   margin-bottom: 4px;
-  border-radius: var(--r-sm);
-  background: var(--table-subhead-bg);
-  color: var(--table-subhead-fg);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
 }
 .pm-head .pm-metric-head { text-align: right; }
 .pm-person { display: flex; align-items: flex-start; gap: 9px; min-width: 0; }
@@ -145,7 +248,7 @@
   grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.35fr) minmax(0, 0.95fr);
   gap: 16px;
 }
-.dashboard-insights-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.dashboard-bottom-grid.is-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 @media (max-width: 1280px) {
   .dashboard-trend-card,
@@ -204,7 +307,6 @@
 .hygiene-row.has-gap .hygiene-value { color: var(--c-amber); }
 
 @media (max-width: 1100px) {
-  .dashboard-insights-grid { grid-template-columns: 1fr; }
   .dashboard-health-grid { grid-template-columns: 1fr; }
 }
 
@@ -215,7 +317,8 @@
 
 @media (max-width: 760px) {
   .dashboard-main-grid,
-  .dashboard-bottom-grid { grid-template-columns: 1fr; }
+  .dashboard-bottom-grid,
+  .dashboard-bottom-grid.is-pair { grid-template-columns: 1fr; }
   .dashboard-status-body {
     grid-template-columns: 1fr;
     justify-items: center;
@@ -262,3 +365,5 @@
 .dashboard-result-limit { display: inline-flex; align-items: center; gap: 5px; color: var(--text-dim); font-size: 11px; white-space: nowrap; }
 .dashboard-result-limit select { border: 1px solid var(--border); border-radius: var(--r-md); padding: 5px 7px; background: var(--bg-elev); color: var(--text); font: inherit; cursor: pointer; }
 .dashboard-result-limit select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Öncelik hücresi bayrak ve metni birlikte taşır. */
+.kpi-task-priority { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 650; }

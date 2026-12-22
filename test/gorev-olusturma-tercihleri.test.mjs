@@ -9,7 +9,7 @@ import { readTaskFinishOffset, subscribeToTaskFinishOffset, taskCreationPreferen
 import { memoryStorage } from './helpers/actualStack.mjs';
 import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 
-const { SimpleModePanel } = await import('../src/features/simple/SimpleModePanel.jsx');
+const { TaskComposer } = await import('../src/features/task-detail/TaskComposer.jsx');
 
 const projects = [
   { id: 'proje', name: 'Proje A', calendarId: 'takvim', accessLevel: 'FULL' },
@@ -154,67 +154,32 @@ test('yineleme üretimi şablon tarihlerini kullanır ve görev tercihinden bağ
   ]);
 });
 
-test('Temel Kip önceden gösterilen planı ve elle değiştirilen termini proje değişiminden sonra korur', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-01T21:20:00Z') });
-  const writes = [];
-  const state = {
-    projects, calendars: [calendar], people, wbs, tasks: [], currentUser: people[0],
-    canCreateProjects: false, defaultTaskFinishOffset: 3,
-    actions: {
-      addTask: async (input) => { writes.push(input); return { ok: true, value: { id: 'yeni' } }; },
-      closeTask: async () => ({ ok: true })
-    }
-  };
-  globalThis[CLIENT_STATE] = state;
-  const view = mountComponent(SimpleModePanel, {});
-  t.after(() => { view.unmount(); delete globalThis[CLIENT_STATE]; });
+test('kısa pencere gösterilen planı ve elle değiştirilen termini proje değişiminden sonra korur', () => {
+  const instant = new Date('2026-12-01T21:20:00Z');
+  const state = createInitialState({ projects, calendars: [calendar], people, wbs, tasks: [] });
+  let task = { ...createNewTask(state, instant, 'taslak', projects[0], { offset: 3 }), task: 'Deneme görevi', assigneeIds: ['10'], sorumlu: ['Ayşe Yılmaz'] };
+  assert.equal(task.targetFinish, '2026-12-04');
+  globalThis[CLIENT_STATE] = { ...state, assignableProjects: [], assignmentScopeSicils: [], currentUser: people[0], actions: {} };
+  const saved = [];
+  const props = () => ({
+    task, tasks: [], onClose() {}, onShowDetails() {}, onCreateNext() {},
+    onUpdate: (_id, patch) => { task = { ...task, ...patch }; },
+    onSave: (draft) => saved.push(draft)
+  });
+  const view = mountComponent(TaskComposer, props());
   const control = (match) => {
     const element = findElement(view.output, match);
-    assert.ok(element, 'İlgili hızlı giriş alanı bulunmalıdır.');
+    assert.ok(element, 'Kısa penceredeki alan bulunmalıdır.');
     return element;
   };
-  const due = () => control((node) => node.type?.name === 'DateInput');
-  assert.equal(due().props.value, '2026-12-04');
-  due().props.onChange('2026-12-06');
-  control((node) => node.props?.searchPlaceholder === 'Proje kodu, adı veya türüyle ara').props.onChange('diger');
-  control((node) => node.props?.placeholder === 'Yapılacak işi yazın').props.onChange({ target: { value: 'Deneme görevi' } });
-  control((node) => node.props?.['aria-label'] === 'Sorumlu ara').props.onChange({ target: { value: 'Ayşe' } });
-  view.render();
-  control((node) => node.type?.name === 'PersonChoice').props.onToggle(people[0].id);
-  view.render();
-  assert.equal(due().props.value, '2026-12-06');
-  await control((node) => node.type === 'form').props.onSubmit({ preventDefault() {} });
-  assert.equal(writes.length, 1);
-  assert.equal(writes[0].projectId, 'diger');
-  assert.deepEqual([writes[0].plannedStart, writes[0].plannedFinish, writes[0].targetFinish],
-    ['2026-12-01', '2026-12-04', '2026-12-06']);
-});
-
-test('Temel Kip elle düzenlenmeyen planı proje, takvim ve iş günü değiştiğinde tazeler', (t) => {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date('2026-12-01T21:20:00Z') });
-  const originalDocument = globalThis.document;
-  globalThis.document = new EventTarget();
-  globalThis[CLIENT_STATE] = {
-    projects, calendars: [calendar], people, wbs, tasks: [], currentUser: people[0],
-    canCreateProjects: false, defaultTaskFinishOffset: 3, actions: {}
-  };
-  const view = mountComponent(SimpleModePanel, {});
-  t.after(() => {
-    view.unmount();
-    globalThis.document = originalDocument;
-    delete globalThis[CLIENT_STATE];
-  });
-  const due = () => findElement(view.output, (node) => node.type?.name === 'DateInput').props.value;
-  const select = () => findElement(view.output, (node) => node.props?.searchPlaceholder === 'Proje kodu, adı veya türüyle ara').props.onChange;
-
-  assert.equal(due(), '2026-12-04');
-  select()('diger');
-  view.render();
-  assert.equal(due(), '2026-12-05');
-  globalThis[CLIENT_STATE].projects = [projects[0], { ...projects[1], calendarId: calendar.id }];
-  view.render();
-  assert.equal(due(), '2026-12-04');
-  t.mock.timers.tick(11 * 60 * 60 * 1000);
-  view.render();
-  assert.equal(due(), '2026-12-05');
+  try {
+    control((node) => node.props?.ariaLabel === 'Termin').props.onChange('2026-12-06'); view.render(props());
+    control((node) => node.props?.ariaLabel === 'Proje').props.onChange('diger'); view.render(props());
+    assert.equal(control((node) => node.props?.ariaLabel === 'Termin').props.value, '2026-12-06');
+    control((node) => node.type === 'button' && node.props.className === 'btn primary').props.onClick();
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].projectId, 'diger');
+    assert.deepEqual([saved[0].plannedStart, saved[0].plannedFinish, saved[0].targetFinish],
+      ['2026-12-01', '2026-12-04', '2026-12-06']);
+  } finally { view.unmount(); delete globalThis[CLIENT_STATE]; }
 });

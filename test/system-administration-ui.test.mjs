@@ -22,7 +22,6 @@ const read = (relativePath) => fs.readFileSync(path.join(ROOT, relativePath), 'u
 const {
   ADMIN_NAV_IDS,
   GLOBAL_NAV_IDS,
-  NAV_ITEMS,
   PAGE_META,
   navigationItems
 } = await import('../src/components/shell/navigation.js');
@@ -108,20 +107,18 @@ function overviewFixture(overrides = {}) {
 /* ── Gezinme ──────────────────────────────────────────────── */
 
 test('bağımsız Hatırlatma E-postaları gezinme öğesi kaldırıldı, Sistem Yönetimi eklendi', () => {
-  const ids = NAV_ITEMS.map((item) => item.id);
+  const ids = navigationItems(true).map((item) => item.id);
   assert.equal(ids.includes('hatirlatma'), false);
   assert.ok(ids.includes('sistem'));
-  assert.equal(NAV_ITEMS.find((item) => item.id === 'sistem').label, 'Sistem Yönetimi');
+  assert.equal(navigationItems(true).find((item) => item.id === 'sistem').label, 'Sistem Yönetimi');
   assert.equal(PAGE_META.sistem.title, 'Sistem Yönetimi');
   assert.equal(Object.hasOwn(PAGE_META, 'hatirlatma'), false);
   assert.deepEqual([...ADMIN_NAV_IDS], ['sistem']);
 });
 
-test('yönetim sayfası yalnızca sistem yöneticisine gösterilir ve her iki kipte açılır', () => {
-  assert.equal(navigationItems(false, false).some((item) => item.id === 'sistem'), false);
-  assert.equal(navigationItems(true, false).some((item) => item.id === 'sistem'), false);
-  assert.ok(navigationItems(false, true).some((item) => item.id === 'sistem'), 'Kapsamlı Kip');
-  assert.ok(navigationItems(true, true).some((item) => item.id === 'sistem'), 'Temel Kip');
+test('yönetim sayfası yalnızca sistem yöneticisine gösterilir', () => {
+  assert.equal(navigationItems(false).some((item) => item.id === 'sistem'), false);
+  assert.ok(navigationItems(true).some((item) => item.id === 'sistem'));
 });
 
 test('uygulama kabuğu yönetim sayfasını rol kapılı çizer ve rol kaybında çıkar', () => {
@@ -130,16 +127,14 @@ test('uygulama kabuğu yönetim sayfasını rol kapılı çizer ve rol kaybında
   assert.equal(shell.includes("case 'hatirlatma'"), false);
   // Rol kaybında güvenli yönlendirme korunur.
   assert.match(shell, /if \(ADMIN_NAV_IDS\.has\(view\) && !isSystemAdmin\) navigate\('ozet'\);/);
-  // Temel Kip yönlendirmesi yönetici sayfasını dışarıda bırakır.
-  assert.match(shell, /if \(!SIMPLE_NAV_IDS\.has\(view\) && !ADMIN_NAV_IDS\.has\(view\)\) navigate\(SIMPLE_LANDING_VIEW\);/);
 });
 
 test('genel sayfalarda proje künyesi ve dışa aktarma gösterilmez', () => {
   assert.ok(GLOBAL_NAV_IDS.has('sistem'));
   const shell = read('src/components/shell/AppShell.jsx');
   assert.match(shell, /const globalPage = GLOBAL_NAV_IDS\.has\(view\);/);
-  assert.match(shell, /const projectContextVisible = !simpleMode && selectedProject && !globalPage;/);
-  assert.match(shell, /const exportVisible = !simpleMode && !globalPage;/);
+  assert.match(shell, /const projectContextVisible = selectedProject && !globalPage;/);
+  assert.match(shell, /\{!globalPage && \(\s*<ProjectExportMenu/);
 });
 
 /* ── Sekme yapısı ve erişilebilirlik ──────────────────────── */

@@ -8,7 +8,7 @@ import { PRIORITIES, normalizePriorityId } from '../../domain/constants';
 import { parseDate, fmt, fmtAxisDate, addDays, diffDays, startOfWeek, endOfWeek, today } from '../../scheduling/dates';
 import { countUnknownCompletionDates, taskCompletionDate } from '../../scheduling/metrics';
 import { COLOR_MAP, projectColorVar } from '../../lib/colors';
-import { HeroHeader, AreaChart, HeptagonContour } from '../../components/ui';
+import { HeroHeader, AreaChart } from '../../components/ui';
 import { Tooltip, InfoButton, CardHead, AnimatedNumber } from '../../components/ui-extras';
 import { useTasks } from '../../state/hooks';
 import { selectOverdueAging } from '../dashboard/planHealth.js';
@@ -300,7 +300,7 @@ export function PerformanceReportsView() {
           tip="Tamamlanan görevlerin toplam görevlere oranı. Yüksek değer, takımın iş akışını verimli ilerlettiğini gösterir." />
         <Big label="Zamanında teslim" value={onTime} suffix="%" sub="tamamlanan görevlerin" accent={onTime >= 70 ? 'var(--status-done)' : 'var(--status-overdue)'}
           tip={<>
-            <p>Hedef tarihinden önce veya hedef tarihinde tamamlanan görevlerin oranı.</p>
+            <p>Termininden önce veya termin gününde tamamlanan görevlerin oranı.</p>
             <div className="rt-sep" />
             <div className="rt-row"><Icons.TrendUp size={12} className="rt-ico" /><span><strong>≥ %70</strong> sağlıklı ekip ritmi</span></div>
             <div className="rt-row"><Icons.Alert size={12} className="rt-ico" /><span><strong>&lt; %70</strong> planlama gözden geçirilmeli</span></div>
@@ -315,7 +315,6 @@ export function PerformanceReportsView() {
       {/* Tamamlanma eğilimi grafiği */}
       <div className="card">
         <div className="row" style={{ marginBottom: 14 }}>
-          <div className="card-hept-clip"><HeptagonContour variant="card" /></div>
           <div className="col">
             <div className="card-title" style={{ margin: 0 }}>
               <Icons.TrendUp size={14} /> 30 Günlük Tamamlama Eğrisi
@@ -397,7 +396,7 @@ export function PerformanceReportsView() {
           right={<span className="badge" style={{ color: aging.total ? 'var(--status-overdue-ink)' : 'var(--status-done-ink)' }}>{aging.total} görev</span>}
         />
         {aging.total === 0 ? (
-          <div className="empty">Hedef tarihi geçmiş görev yok.</div>
+          <div className="empty">Termini geçmiş görev yok.</div>
         ) : (
           <div className="aging-report-grid">
             {aging.buckets.map((bucket) => (

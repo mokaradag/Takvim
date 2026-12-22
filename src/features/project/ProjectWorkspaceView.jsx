@@ -274,7 +274,7 @@ function TagEditor({ values, usage, disabled, onChange, onBlockedRemove }) {
       <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.55 }}>
         Etiketler proje düzeyinde kontrollü bir katalog olarak yönetilir: ad, renk ve simge burada belirlenir ve görev listeleri,
         Kanban ile Gantt aynı görseli kullanır. Bir etiketin adını değiştirdiğinizde o etiketi taşıyan görevler de kaydetme
-        sırasında yeni ada taşınır. Temel Kipte girilen yeni kısa açıklamalar da bu kataloğa eklenir.
+        sırasında yeni ada taşınır. Görev açarken eklenen yeni etiketler de bu kataloğa yazılır.
       </div>
     </div>
   );
@@ -645,89 +645,65 @@ function PortfolioProjectBrowser({ projects, onSelect }) {
 }
 
 /**
- * @param {{initialTab?: 'definition'|'tree'}} props `initialTab` bir derin
- *   bağlantı niyetidir: karşılama ekranındaki "İş Dağılım Ağacı" kısayolu bu
- *   sayfayı açtığında Proje Tanımı sekmesine değil, adını taşıdığı ağaca düşer.
+ * Projeler sayfası (tanım) ve Plan · Yapı görünümü (iş dağılım ağacı).
+ *
+ * İkisi de seçili çalışma alanını gösterir; proje seçilmemişse aynı proje
+ * listesi açılır. Boş bir sayfa hiçbir yoldan görünmez.
+ *
+ * @param {{tree?: boolean, onNavigate: (view: string) => void}} props
  */
-export function ProjectWorkspaceView({ initialTab = 'definition' }) {
+export function ProjectWorkspaceView({ tree = false, onNavigate }) {
   const workspace = useWorkspace();
   const people = useAllPeople();
   const tasks = useAllTasks();
   const { canCreateProjects, isSystemAdmin } = useAppState();
   const { addProject, updateProject, deleteProject } = useTaskActions();
-  const [tab, setTab] = useState(initialTab === 'tree' ? 'tree' : 'definition');
   const [projectCreateOpen, setProjectCreateOpen] = useState(false);
 
   const project = workspace.selectedProject || null;
 
+  // Yeni proje çalışma alanını kendisi seçer; tanımı Projeler sayfasında açılır.
   const createProject = async (input) => {
     const result = await addProject(input);
-    if (result?.ok) setTab('definition');
+    if (result?.ok && tree) onNavigate('wbs');
     return result;
   };
 
-  const backToProjectList = () => {
-    setTab('definition');
-    workspace.selectWorkspace(null);
-  };
+  // Ağaçta dikey alan en değerli kaynaktır: sayfa yüksekliği tabloya devredilir.
+  if (tree && project) {
+    return <div className="col project-workspace-page tree"><WbsView /></div>;
+  }
 
   return (
-    /* İş dağılım ağacı sekmesinde sayfa yüksekliği ağaca devredilir: sekme
-       çubuğu sabit kalır, ağaç tablosu kalan alanın tamamını kullanır. */
-    <div className={`col project-workspace-page${tab === 'tree' ? ' tree' : ''}`}>
-      <div className="card project-workspace-tabs workspace-sticky" style={{ padding: 8 }}>
-        <div className="row" role="tablist" aria-label="Proje yapısı sekmeleri" style={{ gap: 6, flexWrap: 'wrap' }}>
-          {/* Seçili projeden proje listesine dönüş. Bu düğüm olmadan kullanıcı
-              proje seçtikten sonra karşılama/proje seçim ekranına hiç dönemiyordu. */}
-          {project && (
-            <button
-              type="button"
-              className="btn ghost"
-              onClick={backToProjectList}
-              title="Proje seçim ekranına dön"
-            >
-              <Icons.ArrowLeft size={14} /> Proje listesi
-            </button>
-          )}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'definition'}
-            className={`btn${tab === 'definition' ? ' primary' : ''}`}
-            onClick={() => setTab('definition')}
-          >
-            <Icons.Settings size={14} /> Proje Tanımı
+    <div className="col project-workspace-page">
+      <div className="project-workspace-actions">
+        {/* Seçili projeden proje listesine dönüş. Bu düğüm olmadan kullanıcı
+            proje seçtikten sonra proje seçim ekranına dönemezdi. */}
+        {project && (
+          <button type="button" className="btn ghost" onClick={() => workspace.selectWorkspace(null)}>
+            <Icons.ArrowLeft size={14} /> Proje listesi
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'tree'}
-            className={`btn${tab === 'tree' ? ' primary' : ''}`}
-            onClick={() => setTab('tree')}
-            disabled={!project}
-          >
-            <Icons.Layers size={14} /> İş Dağılım Ağacı
+        )}
+        <div style={{ flex: 1 }} />
+        {project && (
+          <button type="button" className="btn" onClick={() => onNavigate('yapi')}>
+            <Icons.Hierarchy size={14} /> İş dağılım ağacı
           </button>
-          <div style={{ flex: 1 }} />
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => setProjectCreateOpen(true)}
-            disabled={!canCreateProjects}
-            title={canCreateProjects
-              ? 'Kurumsal listede olmayan serbest bir proje tanımlayın'
-              : 'Bu oturumda manuel proje oluşturma yetkiniz bulunmuyor.'}
-          >
-            <Icons.Plus size={14} /> Yeni Proje
-          </button>
-        </div>
+        )}
+        <button
+          type="button"
+          className="btn primary"
+          onClick={() => setProjectCreateOpen(true)}
+          disabled={!canCreateProjects}
+          title={canCreateProjects
+            ? 'Kurumsal listede olmayan serbest bir proje tanımlayın'
+            : 'Bu oturumda manuel proje oluşturma yetkiniz bulunmuyor.'}
+        >
+          <Icons.Plus size={14} /> Yeni Proje
+        </button>
       </div>
 
-      {tab === 'definition' && !project && (
-        <PortfolioProjectBrowser projects={workspace.projects} onSelect={workspace.selectWorkspace} />
-      )}
-
-      {tab === 'definition' && project && (
+      {project ? (
         <ProjectDefinition
           project={project}
           people={people}
@@ -736,9 +712,9 @@ export function ProjectWorkspaceView({ initialTab = 'definition' }) {
           onDelete={deleteProject}
           isSystemAdmin={isSystemAdmin}
         />
+      ) : (
+        <PortfolioProjectBrowser projects={workspace.projects} onSelect={workspace.selectWorkspace} />
       )}
-
-      {tab === 'tree' && project && <WbsView />}
 
       <ProjectCreateDialog
         open={projectCreateOpen}

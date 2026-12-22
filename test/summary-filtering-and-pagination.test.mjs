@@ -40,9 +40,9 @@ test('KPI sütunları çapraz süzülür; aynı adlar Sicil ile ayrılır ve gö
   column(view, 'Bitiş').props.onFilter({ mode: 'after', from: '2026-09-14' }); view.render();
   assert.deepEqual(rows(view).map((row) => row.key), ['b']);
   column(view, 'Bitiş').props.onFilter(null);
-  column(view, 'Hedef').props.onFilter({ mode: 'before', to: '2026-09-13' }); view.render();
+  column(view, 'Termin').props.onFilter({ mode: 'before', to: '2026-09-13' }); view.render();
   assert.deepEqual(rows(view).map((row) => row.key), ['a']);
-  column(view, 'Hedef').props.onFilter(null);
+  column(view, 'Termin').props.onFilter(null);
   column(view, 'Durum').props.onFilter(['overdue']); view.render();
   assert.deepEqual(rows(view).map((row) => row.key), ['a']);
   column(view, 'Durum').props.onFilter([]);
@@ -104,7 +104,7 @@ test('Özet kartları ayrı sayfalanır ve sonuç sınırları birbirinden bağ�
   }));
   globalThis[CLIENT_STATE] = { workspace: { tasks: data }, people: data.map((task) => ({ id: task.id, name: task.sorumlu[0] })), actions: {} };
   globalThis.document = { addEventListener() {}, removeEventListener() {} };
-  const view = mountComponent(DashboardView, { onNavigate() {} });
+  const view = mountComponent(DashboardView, { focusPreference: 'projects', onNavigate() {} });
   const pager = (label) => findElement(view.output, (node) => node.type === DashboardPagination && node.props.label === label);
   const limit = (label) => findElement(view.output, (node) => node.props?.right?.type === DashboardResultLimit && node.props.right.props.label === label).props.right;
   const workload = () => findElement(view.output, (node) => node.type === PeopleMetricTable).props.rows;

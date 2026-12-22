@@ -21,8 +21,6 @@ import { useCurrentUser } from '../../state/hooks';
 export function SidebarUserPanel({
   theme,
   onToggleTheme,
-  simpleMode,
-  onChooseMode,
   sidebarPinned,
   showSidebarPin = true,
   onToggleSidebarPin,
@@ -38,8 +36,8 @@ export function SidebarUserPanel({
   const sidebarControlLabel = sidebarPinned ? 'Kenar çubuğu sabitlemesini kaldır' : 'Kenar çubuğunu açık sabitle';
   const SidebarIcon = sidebarPinned ? Icons.Pin : Icons.PinOff;
 
-  // Alt bilgi üç sakin satırdır: kimlik (ve varsa çıkış), tek yükseklikte kip
-  // seçimi ile çerçevesiz simge düğmeleri, en altta sürüm. Daraltılmış rayda
+  // Alt bilgi iki sakin satırdır: kimlik ile çerçevesiz simge düğmeleri ve
+  // sürüm. Daraltılmış rayda
   // yalnızca avatar ve sabitleme düğmesi kalır; diğer denetimler ray fareyle,
   // klavye odağıyla veya dar ekran menüsüyle genişlediğinde aynı yerde belirir.
   return (
@@ -52,14 +50,7 @@ export function SidebarUserPanel({
         </div>
       </div>
       <div className="sidebar-utility-row">
-        <div className="sidebar-mode-toggle" role="group" aria-label="Çalışma kipi">
-          <button type="button" aria-pressed={simpleMode} aria-label="Temel Kip" title="Temel Kip" onClick={() => { if (!simpleMode) onChooseMode('simple'); }}>
-            <span className="sidebar-mode-copy">Temel</span>
-          </button>
-          <button type="button" aria-pressed={!simpleMode} aria-label="Kapsamlı Kip" title="Kapsamlı Kip" onClick={() => { if (simpleMode) onChooseMode('advanced'); }}>
-            <span className="sidebar-mode-copy">Kapsamlı</span>
-          </button>
-        </div>
+        <div className="sidebar-version"><span>MERGEN Rota</span><span>· Sürüm 1.0</span></div>
         <button
           type="button"
           className="sidebar-utility-button"
@@ -94,7 +85,6 @@ export function SidebarUserPanel({
           </button>
         )}
       </div>
-      <div className="sidebar-version"><span>MERGEN Rota</span><span>· Sürüm 1.0</span></div>
       {signOutError && (
         <span role="alert" className="sidebar-signout-error">{signOutError}</span>
       )}
