@@ -73,7 +73,7 @@ test("görünür tarih gün ay yıl biçimindedir; eksik tarih bugün çizilmez"
   const project = read('src/features/project/ProjectWorkspaceView.jsx');
   const createProject = read('src/components/shell/ProjectCreateDialog.jsx');
   const wbs = read('src/features/wbs/WbsView.jsx');
-  const taskDrawer = read('src/features/task-detail/TaskDrawer.jsx');
+  const taskFields = read('src/features/task-detail/taskFields.jsx');
   const tasks = read('src/features/tasks/TasksView.jsx');
   const gantt = read('src/features/gantt/WorkspaceGanttView.jsx');
 
@@ -82,7 +82,7 @@ test("görünür tarih gün ay yıl biçimindedir; eksik tarih bugün çizilmez"
   assert.match(createProject, /<DateInput value=\{form\.dataDate\}/);
   assert.match(wbs, /fmtDisplayDate\(rollup\.plannedStart\)/);
   assert.match(wbs, /fmtDisplayDate\(rollup\.plannedFinish\)/);
-  assert.match(taskDrawer, /<DateInput/);
+  assert.match(taskFields, /<DateInput/);
   assert.match(tasks, /DateFilterableTH/);
   assert.match(gantt, /<DateInput value=\{rangeStart\}/);
 });
@@ -122,7 +122,7 @@ test("görev ve Gantt iç kaydırıcıları dar çalışma alanında veri satır
   assert.match(read('src/app/globals.css'), /\.content\s*\{[^}]*overflow:\s*auto/s);
   assert.match(features, /\.gantt-holiday-stripe\s*\{[^}]*z-index:\s*12/s);
   assert.match(features, /\.drawer\s*\{[^}]*z-index:\s*var\(--z-drawer\)/s);
-  assert.match(features, /\.rel-fields-grid/);
+  assert.match(read('src/app/styles/task-window.css'), /\.rel-item\s*\{[^}]*grid-template-columns/s);
   assert.match(features, /\.wbs-tree-table/);
   assert.match(gantt, /gantt-chart-host/);
 });

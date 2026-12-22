@@ -295,7 +295,7 @@ test('proje, personel, WBS ve öncül görev seçimleri canlı arama kullanır',
   // sabit ve kısa numaralandırmalardır (ilişki türü, gecikme birimi).
   assert.doesNotMatch(drawer, /value=\{local\.wbsId \|\| ''\}\s*\n\s*onChange[\s\S]{0,40}<option/);
   assert.match(drawer, /options=\{wbsOptions\}/);
-  assert.match(drawer, /options=\{predecessorOptions\}/);
+  assert.match(read('src/features/task-detail/RelEditor.jsx'), /options=\{predecessorOptions\}/);
   assert.match(read('src/features/task-detail/TaskTagSelect.jsx'), /<SearchableSelect/);
   assert.match(wbsView, /options=\{wbsOptions\}/);
   assert.match(wbsView, /import \{ SearchableSelect \}/);

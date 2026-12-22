@@ -233,13 +233,15 @@ test('faset yüklemi satır süzmesiyle aynı sonucu verir', () => {
 
 test('gelişmiş panel kilometre taşı anahtarı sunar ve süreyi sıfırlar', () => {
   const drawer = read('src/features/task-detail/TaskDrawer.jsx');
-  assert.match(drawer, /function milestonePatch\(date\)/);
-  assert.match(drawer, /\{ milestone: true, isMilestone: true, plannedStart: day, plannedFinish: day \}/);
+  const strip = read('src/features/task-detail/taskDateStrip.js');
+  assert.match(strip, /function milestonePatch\(date\)/);
+  assert.match(strip, /\{ milestone: true, isMilestone: true, plannedStart: day, plannedFinish: day \}/);
   assert.match(drawer, /label="Kilometre taşı"/);
   // Anahtar TEK bir düğmedir: `<label>` sarmalayıcısı tıklamayı ikinci kez
   // ileterek değeri geri alıyordu.
-  assert.match(drawer, /<button\s+type="button"\s+role="switch"/);
-  assert.doesNotMatch(drawer, /<label className=\{`toggle-field/);
+  const fields = read('src/features/task-detail/taskFields.jsx');
+  assert.match(fields, /<button\s+type="button"\s+role="switch"/);
+  assert.doesNotMatch(fields, /<label className=\{`toggle-field/);
   // Yedek günün TEK sahibi `milestonePatch`tir. Çağıran kendi `today()`
   // yedeğini eklerse truthy bir `Date` geçirir, kanonik yedek atlanır ve
   // tarihsiz bir görevde sunucuya ISO metin yerine `Date` giderdi.
@@ -566,7 +568,7 @@ test('inceleme bulguları: dışa aktarma menüsü ve erişilebilirlik', () => {
   assert.match(read('src/features/tasks/TasksView.jsx'), /aria-label="Görevler"/);
 
   // Kilometre taşı yedeği kanonik ISO gündür.
-  assert.match(read('src/features/task-detail/TaskDrawer.jsx'), /const day = date \|\| fmtISO\(today\(\)\);/);
+  assert.match(read('src/features/task-detail/taskDateStrip.js'), /const day = date \|\| fmtISO\(today\(\)\);/);
 
   // Arama önceliği kimliğiyle ve etiketiyle tarar (Gantt'ın eski davranışı).
   const facets = read('src/features/tasks/taskTableFacets.js');

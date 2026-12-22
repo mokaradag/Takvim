@@ -32,12 +32,16 @@ export function isFilterActive(value) {
   return Array.isArray(value) || typeof value === 'string' ? value.length > 0 : Boolean(value);
 }
 
+/** Görev penceresi listenin yanındayken kalan sütunlar. */
+export const COMPACT_COLUMNS = Object.freeze(['task', 'status', 'targetFinish']);
+
 /**
  * Tabloda çizilen sütunlar. Süzgeci etkin olan gizli sütun da görünür:
  * kullanıcı satırların neden azaldığını görür ve süzgeci başlıktan kaldırabilir.
+ * Yalnızca `only` verilirse geçici olarak daralır; kişinin seçimi değişmez.
  */
-export function visibleTaskColumns(hidden, filters = {}) {
+export function visibleTaskColumns(hidden, filters = {}, only = null) {
   return new Set(TASK_COLUMNS
-    .filter((column) => !hidden.has(column.id) || isFilterActive(filters[column.id]))
+    .filter((column) => (!hidden.has(column.id) && (!only || only.includes(column.id))) || isFilterActive(filters[column.id]))
     .map((column) => column.id));
 }

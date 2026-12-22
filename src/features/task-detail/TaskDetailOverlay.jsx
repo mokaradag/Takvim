@@ -13,14 +13,20 @@ import { resolveTaskEditorAccess, taskEditorPatch } from '../../state/taskEditor
 import { ReadOnlyTaskDrawer } from './ReadOnlyTaskDrawer';
 import { TaskComposer } from './TaskComposer';
 import { TaskDrawer } from './TaskDrawer';
+import { taskWindowLayout } from './taskWindowLayout.js';
 import { normalizeTaskAssigneePatch } from './taskAssigneePatch.js';
 
 function TaskEditor({
   task, creationDraft, tasks, projects, assignableProjects, people, currentUser, scheduleRequests,
-  planDetailsOpen, onPlanDetailsChange, newTask
+  planDetailsOpen, onPlanDetailsChange, newTask, windowPreference, windowPlace, sequence, openerRef, stepFocusRef
 }) {
-  const { closeTask, saveTaskEdits, deleteTask, submitScheduleChange, updateTaskDraft, cancelTaskDraft, saveTaskDraft, registerTaskEditorDraft, reloadData } = useTaskActions();
-  const restoreFocusRef = useRef(typeof document === 'undefined' ? null : document.activeElement);
+  const { openTask, closeTask, saveTaskEdits, deleteTask, submitScheduleChange, updateTaskDraft, cancelTaskDraft, saveTaskDraft, registerTaskEditorDraft, reloadData } = useTaskActions();
+  // Pencerenin içinden başka göreve geçildiğinde kapanış odağı ilk açan öğede kalır.
+  const [restoreFocusRef] = useState(() => {
+    const active = typeof document === 'undefined' ? null : document.activeElement;
+    if (!active?.closest?.('.task-window')) openerRef.current = active;
+    return openerRef;
+  });
   const [displayTask, setDisplayTask] = useState(task);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
@@ -180,7 +186,17 @@ function TaskEditor({
     }
   };
 
-  if (!isCreating && !initialAccess.ok) return <ReadOnlyTaskDrawer task={task} onClose={closeTask} />;
+  const windowProps = {
+    layout: taskWindowLayout(windowPreference, { ...windowPlace, creating: isCreating }),
+    sequence,
+    stepFocusRef,
+    onStep: async (id, step) => {
+      stepFocusRef.current = step;
+      const result = await openTask(id);
+      if (!result?.ok) stepFocusRef.current = null;
+    }
+  };
+  if (!isCreating && !initialAccess.ok) return <ReadOnlyTaskDrawer task={task} onClose={closeTask} restoreFocusRef={restoreFocusRef} {...windowProps} />;
   const canManageDraft = creationScope === 'FULL' || creationScope === 'ASSIGNMENT';
   const common = {
     task: isCreating ? task : displayTask,
@@ -236,7 +252,17 @@ function TaskEditor({
   return <TaskDrawer
     {...common}
     {...editorAccess}
+    {...windowProps}
     selfOnly={creationScope === 'ASSIGNEE_CREATE'}
+    onOpenTask={openTask}
+    onRevert={() => {
+      pendingRef.current.clear();
+      seriesRef.current = false;
+      setDirty(false);
+      setGenerateSeries(false);
+      setSaveError(null);
+      setDisplayTask(task);
+    }}
     tasks={pendingRef.current.size ? tasks.map((item) => {
       const edit = pendingRef.current.get(item.id);
       return edit ? { ...item, ...edit.patch } : item;
@@ -258,8 +284,15 @@ function TaskEditor({
  * @param {boolean} [props.planDetailsOpen] çekmecede plan alanları açık mı (kalıcı tercih)
  * @param {(open: boolean) => void} [props.onPlanDetailsChange]
  * @param {object} [props.newTask] bkz. useNewTask.jsx
+ * @param {string} [props.windowPreference] yan | orta | bolunmus (bkz. taskWindowLayout.js)
+ * @param {{plan: boolean, wide: boolean}} [props.windowPlace] bölünmüş biçime yer var mı
+ * @param {object} [props.sequence] açık listedeki görev sırası (bkz. taskSequence.js)
  */
-export function TaskDetailOverlay({ planDetailsOpen = true, onPlanDetailsChange = null, newTask = null }) {
+export function TaskDetailOverlay({
+  planDetailsOpen = true, onPlanDetailsChange = null, newTask = null, windowPreference = 'yan', windowPlace, sequence = null
+}) {
+  const openerRef = useRef(null);
+  const stepFocusRef = useRef(null);
   const task = useSelectedTask();
   const creationDraft = useTaskCreationDraft();
   const tasks = useAllTasks();
@@ -273,6 +306,6 @@ export function TaskDetailOverlay({ planDetailsOpen = true, onPlanDetailsChange 
   if (!task) return null;
   return <TaskEditor key={task.id} {...{
     task, creationDraft, tasks, projects, assignableProjects, people, currentUser, scheduleRequests,
-    planDetailsOpen, onPlanDetailsChange, newTask
+    planDetailsOpen, onPlanDetailsChange, newTask, windowPreference, windowPlace, sequence, openerRef, stepFocusRef
   }} />;
 }

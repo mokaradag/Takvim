@@ -366,7 +366,7 @@ test('dışa aktarım tekrar kuralını ve seri ilişkisini taşır', () => {
 });
 
 test('tekrar önizlemesi üretimle aynı planlayıcıyı kullanır', () => {
-  const drawer = read('src/features/task-detail/TaskDrawer.jsx');
+  const drawer = read('src/features/task-detail/RecurrenceEditor.jsx');
   // Ham açılım hafta sonunu gösterirken üretim iş gününe kaydırıp
   // tekilleştiriyordu: onay ekranı oluşacak görevlerle çelişiyordu. Özet de
   // aynı planlayıcıyı çağırır (bkz. summarizeRecurrencePlan).

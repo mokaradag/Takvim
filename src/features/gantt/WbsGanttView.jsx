@@ -103,7 +103,7 @@ function arrowPath({ fromX, fromY, toX, toY, fromSide, toSide }) {
   return `M ${fromX} ${fromY} H ${fromX - stub} V ${midY} H ${toX + stub} V ${toY} H ${toX}`;
 }
 
-export function WbsGanttView() {
+export function WbsGanttView({ compact = false }) {
   const workspace = useWorkspace();
   const tasks = useWorkspaceTasks();
   const wbs = useWorkspaceWbs();
@@ -328,8 +328,8 @@ export function WbsGanttView() {
 
   const projectColor = projectColorVar(workspace.selectedProject?.name || '');
   const wrapStyle = {
-    '--gantt-left-w': '360px',
-    '--gantt-left-cols': 'minmax(320px, 1fr)'
+    '--gantt-left-w': compact ? '230px' : '360px',
+    '--gantt-left-cols': compact ? 'minmax(190px, 1fr)' : 'minmax(320px, 1fr)'
   };
 
   return (

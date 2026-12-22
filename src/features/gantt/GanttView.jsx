@@ -14,6 +14,7 @@ import { ColumnHeading } from '../../components/ColumnHeading.jsx';
 import { Tooltip, InfoButton, ColumnFilter } from '../../components/ui-extras';
 import { useTasks, useProjects, usePeople, usePortfolioSchedule, useTaskActions } from '../../state/hooks';
 import { taskProgressValue, taskSortValue, compareAssigneesBySicil } from '../tasks/taskDisplayValues.js';
+import { isFilterActive } from '../tasks/taskColumns.js';
 import { TASK_TABLE_FACET_KEYS, taskTableFacetValues, taskTableMatches } from '../tasks/taskTableFacets.js';
 import { GanttOutlineControls } from './GanttOutlineControls.jsx';
 import { usePersonLookup } from '../../components/PeopleDirectoryContext.jsx';
@@ -116,8 +117,11 @@ function CpmTooltipRows({ schedule }) {
 /**
  * Görevleri Gantt zaman çizelgesinde proje veya sorumlu gruplarıyla gösterir.
  * Sorumlu sıralamasında sayısal Sicil karşılaştırmasını kullanır.
+ *
+ * @param {boolean} [props.compact] görev penceresi yandayken yalnızca görev adı
+ *   ve süzgeci etkin sütunlar kalır; kişinin sütun seçimi değişmez.
  */
-export function GanttView() {
+export function GanttView({ compact = false }) {
   const tasks = useTasks();
   const projects = useProjects();
   const people = usePeople();
@@ -185,8 +189,11 @@ export function GanttView() {
   const sortDirFor = (key) => sort.key === key ? sort.dir : null;
 
   // Görünür sütunlar.
-  const visibleCols = useMemo2(() => GANTT_COL_DEFS.filter(c => cols[c.key]), [cols]);
-  const totalLeftW = useMemo2(() => 220 + visibleCols.reduce((s, c) => s + c.width + 6, 0) + 40, [visibleCols]);
+  const visibleCols = useMemo2(
+    () => GANTT_COL_DEFS.filter((c) => cols[c.key] && (!compact || isFilterActive(colFilters[c.key]))),
+    [cols, colFilters, compact]
+  );
+  const totalLeftW = useMemo2(() => 220 + visibleCols.reduce((s, c) => s + c.width + 6, 0) + (compact ? 0 : 40), [compact, visibleCols]);
   // Sol satırların ızgara şablonu.
   const gridTemplate = useMemo2(() => {
     return `minmax(180px, 1fr) ${visibleCols.map(c => `${c.width}px`).join(' ')}`;
@@ -656,14 +663,14 @@ export function GanttView() {
                 </div>
               );
             })}
-            <div style={{ position: 'relative' }}>
+            {!compact && <div style={{ position: 'relative' }}>
               <button className="cols-btn" onClick={(e) => { e.stopPropagation(); setColsOpen(o => !o); }} title="Sütunları yönet">
                 <Icons.Columns size={13} />
               </button>
               {colsOpen && (
                 <ColsPopover cols={cols} onToggle={toggleCol} onClose={() => setColsOpen(false)} />
               )}
-            </div>
+            </div>}
           </div>
           {rows.map((r, i) => {
             if (r.type === 'group') {
@@ -682,7 +689,7 @@ export function GanttView() {
                     ? <Avatar name={r.assignee.name} person={r.assignee.person} lookupPerson={false} size="sm" />
                     : <span style={{ width: 8, height: 8, borderRadius: 2, background: groupBy === 'proje' ? projectColorVar(r.name) : personColorVar(r.name) }} />}
                   <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
-                  {s && (
+                  {s && !compact && (
                     <span className="muted tabular" style={{ fontSize: 10, fontWeight: 600 }}>
                       {s.done}/{s.items} · {s.progress}%
                       {projectSchedule?.status === 'valid' && ` · ${projectSchedule.criticalTaskIds.length} kritik · CPM ${fmt(projectSchedule.projectFinish, 'dd MMM')}`}

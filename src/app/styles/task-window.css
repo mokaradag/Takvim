@@ -1,0 +1,685 @@
+/* Görev penceresi: yan sayfa, ortada pencere ve listenin yanında bölünmüş biçim.
+   Üçü aynı başlık, sütun ve alt çubuğu kullanır; yalnızca çerçeve değişir. */
+
+.main-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.main-body > .content { min-width: 0; }
+
+.task-window {
+  z-index: var(--z-drawer);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--bg-elev);
+  outline: 0;
+}
+
+.task-window.is-yan {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: min(872px, var(--app-viewport-w, 100vw));
+  height: var(--app-viewport-h, 100vh);
+  border-left: 1px solid var(--border);
+  box-shadow: -30px 0 70px -20px rgb(8 14 34 / 32%);
+  animation: task-window-in .22s cubic-bezier(.2, .8, .2, 1);
+}
+
+.task-window.is-orta {
+  position: fixed;
+  top: calc((var(--app-viewport-h, 100vh) - min(740px, var(--app-viewport-h, 100vh) - 32px)) / 2);
+  left: calc((var(--app-viewport-w, 100vw) - min(980px, var(--app-viewport-w, 100vw) - 32px)) / 2);
+  width: min(980px, calc(var(--app-viewport-w, 100vw) - 32px));
+  height: min(740px, calc(var(--app-viewport-h, 100vh) - 32px));
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 40px 90px -20px rgb(4 8 24 / 60%);
+  animation: fadein .16s ease-out;
+}
+
+.task-window.is-bolunmus {
+  z-index: auto;
+  flex: 0 0 min(56%, 780px);
+  border-left: 1px solid var(--border);
+}
+
+@keyframes task-window-in {
+  from {
+    opacity: 0;
+    transform: translateX(40px);
+  }
+}
+
+.reduce-motion .task-window { animation: none; }
+
+.task-window-head {
+  flex: 0 0 auto;
+  padding: 14px 24px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.task-window-path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.task-window-path > i {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.task-window-path > :is(b, small) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-window-path > b { font-weight: 600; }
+
+.task-window-path > small {
+  flex: 0 10 auto;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.task-window-tools {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.task-window .icon-btn:disabled { opacity: .35; }
+
+.task-window-title {
+  display: block;
+  width: calc(100% + 16px);
+  max-height: 5.4lh;
+  margin: 4px -8px 10px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--text);
+  font: 640 21px/1.3 var(--font-sans);
+  letter-spacing: -.01em;
+  overflow-wrap: anywhere;
+  resize: none;
+  field-sizing: content;
+}
+
+textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
+
+.task-window-title + .drawer-title-warning { margin: -4px 0 10px; }
+
+.task-window-tabs {
+  display: flex;
+  gap: 22px;
+}
+
+.task-window-tabs > button {
+  padding: 8px 0 10px;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-weight: 580;
+}
+
+.task-window-tabs > button:hover { color: var(--text); }
+
+.task-window-tabs > [aria-current] {
+  box-shadow: inset 0 -2px var(--accent-ink);
+  color: var(--accent-ink);
+}
+
+.task-window-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) 338px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.task-window-main {
+  min-width: 0;
+  overflow-y: auto;
+  padding: 18px 24px 24px;
+}
+
+.task-window-side {
+  display: grid;
+  align-content: start;
+  gap: 15px;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 18px;
+  background: color-mix(in srgb, var(--accent-ink) 3.5%, transparent);
+}
+
+.task-window.is-bolunmus .task-window-body {
+  display: block;
+  overflow-y: auto;
+}
+
+.task-window.is-bolunmus .task-window-side {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 20px;
+  overflow: visible;
+  padding-inline: 24px;
+}
+
+.task-window.is-bolunmus .task-window-side > :is(.task-note, .task-byline, .schedule-pending-indicator, .calendar-warning) { grid-column: 1 / -1; }
+
+.task-window.is-bolunmus .task-window-main { overflow: visible; }
+
+.task-field {
+  min-width: 0;
+  margin: 0;
+}
+
+.task-field-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.task-field-label b { color: var(--text); }
+
+.task-field dd { margin: 0; }
+
+.task-window .date-input-shell { width: 100%; }
+
+.task-window-side .seg { flex-wrap: nowrap; }
+
+.task-window-side .seg > button {
+  flex: 1 1 auto;
+  gap: 4px;
+  min-width: 0;
+  padding-inline: 2px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.task-window-side .toggle-field {
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13.5px;
+}
+
+.task-window .task-byline { margin-top: 0; }
+
+/* Yapışık hücre altından kayan içeriği göstermesin: vurgu, kart renginin üstüne biner. */
+.tasks-table tr[aria-current] > td { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-elev); }
+
+/* Bölünmüş biçimde liste, görev penceresinin yanındaki gezinme sütunudur. */
+.main-body.is-split .tasks-quick-row { flex-wrap: wrap; }
+
+.main-body.is-split .quick-filters { flex: 1 1 100%; }
+
+.main-body.is-split .task-org-filters-direct { display: none; }
+
+.main-body.is-split .task-org-overflow { display: block; }
+
+.main-body.is-split .quick-filter { padding-inline: 8px; }
+
+.tasks-open-project {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.tasks-open-project > i {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+}
+
+.task-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.task-note b { color: var(--text); font-weight: 580; }
+
+.task-note.is-error { color: var(--status-overdue-ink); }
+
+.task-text {
+  margin: 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.task-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.task-people > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0 10px 0 3px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  font-size: 13px;
+}
+
+.task-people > li > span:not(.avatar) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-people .icon-btn {
+  width: 24px;
+  height: 24px;
+  margin-right: -6px;
+  border-radius: 50%;
+}
+
+/* Bölümler boşlukla ayrılır; kutu ve çizgi taşımaz. */
+.task-section + .task-section { margin-top: 24px; }
+
+.task-section > * + * { margin-top: 10px; }
+
+.task-section-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-height: 24px;
+}
+
+.task-section-head > h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 640;
+}
+
+.task-section-note {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.task-section-note > b { color: var(--status-overdue-ink); font-weight: 600; }
+
+.task-section textarea.input {
+  display: block;
+  width: 100%;
+  min-height: 78px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.task-window .plan-details-toggle { margin-top: 12px; }
+
+.task-window .plan-details { padding-top: 8px; }
+
+.task-date-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  margin: 0;
+}
+
+.task-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.task-section.task-pair > * { margin-top: 0; }
+
+.task-pair input[type="range"] {
+  width: 100%;
+  height: 34px;
+}
+
+.task-window-foot {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 11px 20px;
+  border-top: 1px solid var(--border);
+}
+
+.task-window-foot .is-danger:hover { color: var(--status-overdue-ink); }
+
+.task-window-save {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* Tarih şeridi: baz plan, plan ve gerçekleşen tek ölçekte. Satır adları soldadır. */
+.date-strip {
+  position: relative;
+  margin: 12px 0 52px 86px;
+  padding: 22px 0 6px;
+}
+
+.date-strip-scale > span {
+  position: absolute;
+  top: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.date-strip-scale > span::after {
+  content: '';
+  position: absolute;
+  top: 20px;
+  left: 0;
+  width: 1px;
+  height: 98px;
+  background: var(--border);
+}
+
+.date-strip-row {
+  position: relative;
+  height: 30px;
+}
+
+.date-strip-row > span {
+  position: absolute;
+  top: 6px;
+  right: calc(100% + 10px);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.date-strip-row > em {
+  position: relative;
+  z-index: 1;
+  display: inline-block;
+  padding: 6px 6px 6px 0;
+  background: var(--bg-elev);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-style: normal;
+}
+
+.date-strip-bar {
+  position: absolute;
+  top: 11px;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: var(--status-todo);
+}
+
+.date-strip-bar.is-plan {
+  top: 3px;
+  height: 24px;
+  background: var(--status-progress);
+}
+
+.date-strip-bar.is-done {
+  top: 9px;
+  height: 12px;
+  background: var(--status-done);
+}
+
+/* Süren iş: sağ ucu düz biter, bugüne dayanır. */
+.date-strip-bar.is-running { border-radius: 4px 0 0 4px; }
+
+.date-strip-row > button:not(:disabled) {
+  cursor: grab;
+  touch-action: none;
+}
+
+.date-strip-row > button:not(:disabled):active { cursor: grabbing; }
+
+/* Kilometre taşı üç satırda da aynı boyda karodur; tıklama alanı 24 pikseldir. */
+.date-strip-tile {
+  position: absolute;
+  top: 3px;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+}
+
+.date-strip-tile::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 2px;
+  background: var(--status-todo);
+  transform: rotate(45deg);
+  transition: transform .12s ease;
+}
+
+.date-strip-tile.is-plan { z-index: 2; }
+
+.date-strip-tile.is-plan::before { background: var(--status-progress); }
+
+.date-strip-tile.is-plan:not(:disabled):hover::before { transform: rotate(45deg) scale(1.2); }
+
+.date-strip-tile.is-done::before { background: var(--status-done); }
+
+.date-strip-tile.is-started::before {
+  background: var(--bg-elev);
+  box-shadow: inset 0 0 0 2px var(--status-done);
+}
+
+.reduce-motion .date-strip-tile::before { transition: none; }
+
+.date-strip-end {
+  position: absolute;
+  top: 3px;
+  width: 24px;
+  height: 24px;
+  margin-left: -14px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+}
+
+.date-strip-row > .date-strip-end:not(:disabled) { cursor: ew-resize; }
+
+.date-strip-end.is-finish { margin-left: -10px; }
+
+.date-strip-end:not(:disabled)::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 18px;
+  width: 2px;
+  border-radius: 1px;
+  background: rgb(255 255 255 / 75%);
+}
+
+.date-strip-end.is-finish::after { left: 4px; }
+
+.date-strip-today,
+.date-strip-due {
+  position: absolute;
+  top: 20px;
+  bottom: -14px;
+  z-index: 1;
+  width: 1px;
+  background: var(--line-today);
+  pointer-events: none;
+}
+
+.date-strip-due { background: var(--line-due); }
+
+.date-strip-due.is-late { background: var(--line-due-late); }
+
+.date-strip-today > span,
+.date-strip-due > span {
+  position: absolute;
+  bottom: -16px;
+  left: 50%;
+  padding: 0 3px;
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: 12px;
+  font-style: normal;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.date-strip-due > span { bottom: -31px; }
+
+/* İlişkiler: her satır bir görev; adı o görevi açar. */
+.rel-editor > * + * { margin-top: 8px; }
+
+.rel-tab-count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.rel-list {
+  margin-bottom: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rel-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px 142px 28px;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+}
+
+.rel-item + .rel-item { border-top: 1px solid var(--border); }
+
+.rel-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.rel-name > svg { flex: 0 0 auto; }
+
+.rel-name > span {
+  display: grid;
+  min-width: 0;
+}
+
+.rel-name b {
+  overflow: hidden;
+  font-weight: 580;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rel-name:not(:disabled):hover b { color: var(--accent-ink); text-decoration: underline; }
+
+.rel-name small {
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.rel-type-select { min-width: 0; }
+
+.rel-lag {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 6px;
+}
+
+.rel-add-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.rel-type-info {
+  display: grid;
+  gap: 2px;
+}
+
+@media (max-width: 860px) {
+  .task-window.is-orta {
+    top: 0;
+    left: 0;
+    width: var(--app-viewport-w, 100vw);
+    height: var(--app-viewport-h, 100vh);
+    border: 0;
+    border-radius: 0;
+  }
+
+  .task-window-body {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .task-window :is(.task-window-main, .task-window-side) {
+    overflow: visible;
+    padding-inline: 16px;
+  }
+
+  .task-window-head { padding-inline: 16px; }
+
+  .task-window-foot { padding-inline: 12px; }
+}
+
+@media (max-width: 560px) {
+  .task-window .rel-item { grid-template-columns: minmax(0, 1fr) 126px 28px; }
+
+  .task-window .rel-name { grid-column: 1 / 3; }
+
+  .task-window .rel-item > .icon-btn {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .task-window .task-pair { grid-template-columns: minmax(0, 1fr); }
+}

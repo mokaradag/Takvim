@@ -165,7 +165,7 @@ test('Tüm ayrıntılar aynı taslağı çekmecede sürdürür', async (t) => {
   const { view, saved, title } = openNewTask(t);
   enter(title(), 'Taşınan başlık');
   click(view.host.querySelector('.composer-details'));
-  const drawer = view.host.querySelector('.drawer');
+  const drawer = view.host.querySelector('.task-window');
   assert.ok(drawer);
   assert.equal(view.host.querySelector('.task-composer'), null);
   assert.ok([...drawer.querySelectorAll('input, textarea')].some((field) => field.value === 'Taşınan başlık'));

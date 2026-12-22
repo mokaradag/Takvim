@@ -138,6 +138,45 @@ test('taslak sıfırlama onayı reddedilince sağlayıcı görevi değiştirmez'
   assert.equal(writes, 0);
 });
 
+test('kaydedilmemiş görev taslağı başka göreve ya da projeye geçerken sorulmadan düşmez', async (t) => {
+  const repository = createMockRepository({
+    projects: ['p1', 'p2'].map((id) => ({ id, name: id, accessLevel: 'FULL' })),
+    tasks: ['a', 'b', 'c'].map((id) => ({ id, task: id, projectId: 'p1', status: 'todo', deps: [], assigneeIds: [] })),
+    wbs: [], people: [], calendars: [], baselines: [], taskBaselineSnapshots: []
+  });
+  const previousWindow = globalThis.window;
+  const answers = [false, true, false];
+  let asked = 0;
+  globalThis.window = { confirm() { asked += 1; return answers.shift(); } };
+  t.after(() => {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  });
+  const view = mountComponent(AppStateProvider, { repository });
+  t.after(() => view.unmount());
+  await setImmediate();
+  view.render();
+  const value = () => { view.render(); return view.output.props.value; };
+  await value().actions.openTask('a');
+  await value().actions.openTask('b');
+  assert.equal(value().selectedTaskId, 'b');
+  assert.equal(asked, 0, 'taslak yokken soru sorulmaz');
+
+  const release = value().actions.registerTaskEditorDraft(() => true);
+  assert.deepEqual(await value().actions.openTask('c'), { ok: false, cancelled: true });
+  assert.equal(value().selectedTaskId, 'b');
+  assert.equal((await value().actions.openTask('b')).ok, true);
+  assert.equal(asked, 1, 'aynı görev yeniden açılırken soru sorulmaz');
+  assert.equal((await value().actions.openTask('c')).ok, true);
+  value().actions.selectWorkspace('p2');
+  assert.equal(value().selectedTaskId, 'c');
+  assert.equal(value().workspaceMode, 'portfolio');
+  release?.();
+  value().actions.selectWorkspace('p2');
+  assert.equal(value().workspaceMode, 'project');
+  assert.equal(asked, 3);
+});
+
 test('Kapsamlı Kipte tercih ve proje sonradan değişse de Kaydet gösterilen ve düzenlenen tarihleri korur', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-02T09:00:00Z') });
   const storage = globalThis.localStorage;

@@ -417,7 +417,7 @@ test('masaüstü araç çubuğu tek satırdır, dar genişlikte kurumsal açıl�
   assert.match(controls, /Müdürlük filtresi/);
   assert.match(controls, /Birim filtresi/);
   assert.match(controls, /task-org-overflow/);
-  assert.match(controls, /useSyncExternalStore/);
+  assert.match(controls, /useMediaQuery\(COMPACT_LAYOUT_QUERY\)/);
   assert.match(controls, /if \(compactLayout\)/);
   assert.doesNotMatch(
     controls,

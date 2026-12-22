@@ -198,7 +198,7 @@ test('WBS seçimine dönmek taslağı ve bildirim tercihini korur, kökte kaydet
   t.after(() => view.unmount());
   // Yeni görev kısa pencerede açılır; aynı taslak çekmecede sürer.
   click(view.host.querySelector('.composer-details'));
-  const form = view.host.querySelector('.drawer');
+  const form = view.host.querySelector('.task-window');
   const notify = form.querySelector('.assignee-mail-toggle input');
   click(notify);
   const save = button('Kaydet', form);

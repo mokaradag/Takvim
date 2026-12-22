@@ -170,7 +170,7 @@ test("proje oluşturma ve etiket yönetimi Projeler sayfasında yer alır", () =
   assert.match(projectView, /Etiket kataloğu/);
   assert.match(projectView, /Yeni Proje/);
   assert.match(taskDrawer, /<TaskTagSelect/);
-  assert.match(taskDrawer, /Lead \/ Lag/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'src/features/task-detail/RelEditor.jsx'), 'utf8'), /Lead \/ Lag/);
   assert.match(navigation, /Kullanım Rehberi/);
   assert.match(help, /Bir işin yolu/);
   assert.match(css, /\.gantt-left \{ z-index: 30; \}/);

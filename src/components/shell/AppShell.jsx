@@ -1,7 +1,7 @@
 'use client';
 import { useDataModeTransition } from './DataModeContext.jsx';
 import { ScheduleRequestsView } from '../../features/schedule-change/ScheduleRequestsView.jsx';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Icons } from '../icons';
 import { HeptagonContour } from '../ui';
@@ -18,7 +18,10 @@ import { ReportsView } from '../../features/reports/ReportsView';
 import { TeamView } from '../../features/team/TeamView';
 import { HelpView } from '../../features/help/HelpView';
 import { SettingsView } from '../../features/settings/SettingsView';
+import { NewTaskButton } from '../../features/task-detail/NewTaskButton.jsx';
 import { TaskDetailOverlay } from '../../features/task-detail/TaskDetailOverlay';
+import { createTaskSequence } from '../../features/task-detail/taskSequence.js';
+import { SPLIT_WINDOW_QUERY, taskWindowLayout } from '../../features/task-detail/taskWindowLayout.js';
 import { useNewTask } from '../../features/task-detail/useNewTask.jsx';
 import { ScheduleRequestCenter } from '../../features/schedule-change/ScheduleRequestCenter.jsx';
 import {
@@ -34,6 +37,7 @@ import {
 } from '../../state/hooks';
 import { projectTypeMeta, visibleProjects, isArchivedProject } from '../../domain/projectTypes';
 import { useAppState } from '../../state/AppStateProvider';
+import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { useTweaks } from '../../hooks/useTweaks';
 import { useApplyTweaks } from '../../hooks/useApplyTweaks';
 import { usePresenceHeartbeat } from '../../hooks/usePresenceHeartbeat.js';
@@ -78,27 +82,7 @@ function projectDisplayName(project) {
 
 const COMPACT_SIDEBAR_QUERY = '(max-width: 640px)';
 
-function subscribeCompactSidebar(onChange) {
-  const media = globalThis.window?.matchMedia?.(COMPACT_SIDEBAR_QUERY);
-  media?.addEventListener?.('change', onChange);
-  return () => media?.removeEventListener?.('change', onChange);
-}
-
-function compactSidebar() {
-  return globalThis.window?.matchMedia?.(COMPACT_SIDEBAR_QUERY)?.matches ?? false;
-}
-
 const SIDEBAR_LOGO_QUERY = '(max-width: 760px)';
-
-function subscribeSidebarLogo(onChange) {
-  const media = globalThis.window?.matchMedia?.(SIDEBAR_LOGO_QUERY);
-  media?.addEventListener?.('change', onChange);
-  return () => media?.removeEventListener?.('change', onChange);
-}
-
-function sidebarHasLogo() {
-  return globalThis.window?.matchMedia?.(SIDEBAR_LOGO_QUERY)?.matches ?? false;
-}
 
 const AssistantShell = dynamic(() => import('./AssistantShell.jsx'), { ssr: false });
 
@@ -127,7 +111,7 @@ export default function AppShell() {
   // Nabız YALNIZCA Gerçek Sistem kipinde ve uygulama açıkken gönderilir; olağan
   // API istekleri varlık yazmaz (bkz. hooks/usePresenceHeartbeat.js).
   usePresenceHeartbeat(String(session?.dataMode || '').toLowerCase() === 'actual');
-  const { openTask, closeTask } = useTaskActions();
+  const { openTask, closeTask, confirmTaskLeave } = useTaskActions();
   const signOutState = useSignOut();
   const [assistant] = useState(() => ({ enabled: assistantEnabledInDocument() }));
   const [assistantActions, setAssistantActions] = useState({ enabled: false });
@@ -141,8 +125,8 @@ export default function AppShell() {
   const compactMenuRef = useRef(null);
   const workspacePickerRef = useRef(null);
   const compactMenuLabel = sidebarKeyboardOpen ? 'Kenar çubuğunu daralt' : 'Kenar çubuğunu genişlet';
-  const narrowSidebar = useSyncExternalStore(subscribeCompactSidebar, compactSidebar, () => false);
-  const logoInSidebar = useSyncExternalStore(subscribeSidebarLogo, sidebarHasLogo, () => false);
+  const narrowSidebar = useMediaQuery(COMPACT_SIDEBAR_QUERY);
+  const logoInSidebar = useMediaQuery(SIDEBAR_LOGO_QUERY);
   const companyLogo = useCompanyLogo();
   const sidebarPinned = narrowSidebar || sidebarPreference.pinned;
   const sidebarCollapsed = narrowSidebar ? !sidebarKeyboardOpen : sidebarPreference.collapsed;
@@ -157,12 +141,22 @@ export default function AppShell() {
   const [planView, setPlanView] = useState(() => (isPlanView(view) ? view : 'veri'));
   // Gezinme niyeti: bir sayfanın hangi süzgeçle açılacağını taşır.
   const [viewIntent, setViewIntent] = useState(null);
+  // Açık listedeki görev sırası; görev penceresinin önceki / sonraki düğmeleri okur.
+  const [taskSequence] = useState(createTaskSequence);
+  const wideScreen = useMediaQuery(SPLIT_WINDOW_QUERY);
+  const windowPlace = { plan: isPlanView(view), wide: wideScreen };
+  const taskDocked = Boolean(selectedTask) && taskWindowLayout(t.taskWindow, windowPlace) === 'bolunmus';
   const navigate = useCallback((nextView, intent = null) => {
+    // Bölünmüş pencere yalnızca Plan'da durur; başka sayfaya geçerken kapanır.
+    if (taskDocked && !isPlanView(nextView)) {
+      if (!confirmTaskLeave()) return;
+      void closeTask();
+    }
     setViewIntent(intent);
     setView(nextView);
     if (isPlanView(nextView)) setPlanView(nextView);
     if (narrowSidebar) setSidebarKeyboardOpen(false);
-  }, [narrowSidebar]);
+  }, [closeTask, confirmTaskLeave, narrowSidebar, taskDocked]);
   const [cmdOpen, setCmdOpen] = useState(false);
   const showArchivedProjects = Boolean(t.showArchivedProjects);
   const newTask = useNewTask();
@@ -175,7 +169,6 @@ export default function AppShell() {
   });
   const calendarMonth = useRef(null);
   const welcomeOpener = useRef(null);
-  const [showRestriction, setShowRestriction] = useState(false);
   const closeWelcome = useCallback(() => {
     completeWelcome();
     // Karşılamadan geçen kişiye aynı gün ikinci bir açılış sayfası gösterilmez.
@@ -312,12 +305,15 @@ export default function AppShell() {
           openOnly={viewIntent?.openOnly}
           hiddenColumns={t.hiddenTaskColumns}
           onHiddenColumnsChange={(value) => setTweak('hiddenTaskColumns', value)}
+          newTask={newTask}
+          compact={taskDocked}
+          sequence={taskSequence}
         />
       );
       case 'wbs': return <ProjectWorkspaceView key="wbs" onNavigate={navigate} />;
       case 'yapi': return <ProjectWorkspaceView key="yapi" tree onNavigate={navigate} />;
       case 'takvim': return <CalendarView monthRef={calendarMonth} t={t} setTweak={setTweak} />;
-      case 'gantt': return <WorkspaceGanttView />;
+      case 'gantt': return <WorkspaceGanttView compact={taskDocked} />;
       case 'kanban': return <KanbanView />;
       case 'rapor': return <ReportsView />;
       case 'kisi': return <TeamView />;
@@ -522,20 +518,7 @@ export default function AppShell() {
             </div>
           )}
           <div className="topbar-actions">
-            <button
-              type="button"
-              className="topbar-new-task"
-              onClick={() => newTask.available ? newTask.open() : setShowRestriction(true)}
-              onFocus={() => setShowRestriction(!newTask.available)}
-              onBlur={() => setShowRestriction(false)}
-              onKeyDown={(event) => { if (event.key === 'Escape') setShowRestriction(false); }}
-              aria-disabled={!newTask.available}
-              aria-describedby={newTask.available ? undefined : 'gorev-kisiti'}
-              title={newTask.available ? undefined : newTask.unavailableReason}
-            >
-              <Icons.Plus size={15} aria-hidden="true" /> <span className="topbar-new-task-label">Yeni görev</span>
-            </button>
-            {!newTask.available && <span id="gorev-kisiti" className={showRestriction ? 'task-restriction' : 'sr-only'}>{newTask.unavailableReason}</span>}
+            <NewTaskButton newTask={newTask} />
             {assistant.enabled && <AssistantShell key={`bilgin:${currentUser?.employeeNo ?? currentUser?.id}`} onChange={setAssistantActions} onOpenSettings={() => navigate('ayarlar')} answerDetail={t.assistantDetail} />}
             <ScheduleRequestCenter key={currentUser?.employeeNo ?? currentUser?.id} onNavigate={navigate} />
             <DataRefreshControl />
@@ -557,30 +540,36 @@ export default function AppShell() {
           {/* GENEL sayfalar çalışma alanı anahtarına bağlanmaz: proje
               değişimi Sistem Yönetimi'ni yeniden bağlayıp açık sekmeyi, çekmeceyi
               ve süren isteği düşürürdü. */}
-          <main
-            key={globalPage ? `global:${view}` : workspaceKey}
-            className={contentClassName(view, { calendarActive: view === 'takvim' })}
-          >
-            {demoReminderLink && <div className="card" role="status">
-              Hatırlatma bağlantısını açmak için Gerçek Sistem kipine geçin.
-              {' '}<button type="button" className="btn sm" disabled={reminderMode.switching} onClick={() => reminderMode.switchMode('actual')}>
-                {reminderMode.switching ? 'Geçiliyor…' : 'Gerçek Sistem kipine geç'}
-              </button>
-              {reminderMode.switchError && <span role="alert">{reminderMode.switchError}</span>}
-            </div>}
-            {view === 'veri' && reminderUnavailable && <div className="card" role="status">
-              Bağlantıdaki görev görüntülenemiyor.{' '}
-              <button type="button" className="btn sm" onClick={() => { consumeReminderNavigation(window.location, window.history); setReminderUnavailable(false); }}>Kapat</button>
-            </div>}
-            {renderView()}
-          </main>
+          {/* Bölünmüş görev penceresi içerikle yan yana durur. */}
+          <div className={`main-body${taskDocked ? ' is-split' : ''}`}>
+            <main
+              key={globalPage ? `global:${view}` : workspaceKey}
+              className={contentClassName(view, { calendarActive: view === 'takvim' })}
+            >
+              {demoReminderLink && <div className="card" role="status">
+                Hatırlatma bağlantısını açmak için Gerçek Sistem kipine geçin.
+                {' '}<button type="button" className="btn sm" disabled={reminderMode.switching} onClick={() => reminderMode.switchMode('actual')}>
+                  {reminderMode.switching ? 'Geçiliyor…' : 'Gerçek Sistem kipine geç'}
+                </button>
+                {reminderMode.switchError && <span role="alert">{reminderMode.switchError}</span>}
+              </div>}
+              {view === 'veri' && reminderUnavailable && <div className="card" role="status">
+                Bağlantıdaki görev görüntülenemiyor.{' '}
+                <button type="button" className="btn sm" onClick={() => { consumeReminderNavigation(window.location, window.history); setReminderUnavailable(false); }}>Kapat</button>
+              </div>}
+              {renderView()}
+            </main>
+            <TaskDetailOverlay
+              planDetailsOpen={t.planDetails}
+              onPlanDetailsChange={(open) => setTweak('planDetails', open)}
+              newTask={newTask}
+              windowPreference={t.taskWindow}
+              windowPlace={windowPlace}
+              sequence={taskSequence}
+            />
+          </div>
       </div>
 
-      <TaskDetailOverlay
-        planDetailsOpen={t.planDetails}
-        onPlanDetailsChange={(open) => setTweak('planDetails', open)}
-        newTask={newTask}
-      />
       {newTask.projectDialog}
       {cmdOpen && (
         <CommandPalette

@@ -1,28 +1,11 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
 import { SearchableSelect } from '../../components/SearchableSelect.jsx';
 import { Icons } from '../../components/icons.jsx';
+import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { UNASSIGNED_DIRECTORATE } from '../../domain/organization/organizationHierarchy.js';
 
 const COMPACT_LAYOUT_QUERY = '(max-width: 1280px)';
-
-function subscribeToLayoutChange(onChange) {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
-  const media = window.matchMedia(COMPACT_LAYOUT_QUERY);
-  if (typeof media.addEventListener === 'function') {
-    media.addEventListener('change', onChange);
-    return () => media.removeEventListener('change', onChange);
-  }
-  media.addListener?.(onChange);
-  return () => media.removeListener?.(onChange);
-}
-
-function compactLayoutSnapshot() {
-  return typeof window !== 'undefined'
-    && typeof window.matchMedia === 'function'
-    && window.matchMedia(COMPACT_LAYOUT_QUERY).matches;
-}
 
 function optionList(options, allLabel) {
   return [
@@ -44,17 +27,16 @@ function optionList(options, allLabel) {
  *   araç çubuğuna ikinci bir satır eklenmez.
  * @param {number} [props.extraActiveCount] dar ekranda özet rozeti için etkin
  *   ek süzgeç sayısı
+ * @param {boolean} [props.compact] görev penceresi yanda açıkken de katlı biçim
  */
 export function TaskOrganizationFilterControls({
   organization,
   extraControls = null,
-  extraActiveCount = 0
+  extraActiveCount = 0,
+  compact = false
 }) {
-  const compactLayout = useSyncExternalStore(
-    subscribeToLayoutChange,
-    compactLayoutSnapshot,
-    () => false
-  );
+  const narrowScreen = useMediaQuery(COMPACT_LAYOUT_QUERY);
+  const compactLayout = compact || narrowScreen;
   const activeCount = ['directorate', 'department', 'unit']
     .filter((level) => Boolean(organization.selection[level])).length
     + Math.max(0, Number(extraActiveCount) || 0);

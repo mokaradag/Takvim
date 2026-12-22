@@ -12,7 +12,7 @@ import { useWorkspace, useWorkspaceTasks } from '../../state/hooks';
 import { GanttView } from './GanttView';
 import { WbsGanttView } from './WbsGanttView';
 
-export function WorkspaceGanttView() {
+export function WorkspaceGanttView({ compact = false }) {
   const workspace = useWorkspace();
   const tasks = useWorkspaceTasks();
   const [mode, setMode] = useState('wbs');
@@ -132,10 +132,10 @@ export function WorkspaceGanttView() {
 
       <div className="gantt-chart-host">
         {workspace.mode === 'portfolio'
-          ? <GanttView key={chartKey} />
+          ? <GanttView key={chartKey} compact={compact} />
           : mode === 'wbs'
-            ? <WbsGanttView key={chartKey} />
-            : <GanttView key={chartKey} />}
+            ? <WbsGanttView key={chartKey} compact={compact} />
+            : <GanttView key={chartKey} compact={compact} />}
       </div>
     </div>
   );

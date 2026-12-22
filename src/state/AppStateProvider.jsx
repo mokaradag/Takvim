@@ -209,6 +209,16 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     });
   }, [workspaceReady, workspaceWriteReady, state.dataStatus, state.workspaceMode, state.selectedProjectId]);
 
+  /**
+   * Açık görevin taslağı bırakılacaksa kullanıcıya sorar.
+   *
+   * Kipli pencere açıkken başka göreve ya da projeye geçilemezdi. Önceki /
+   * sonraki düğmesi ve bölünmüş pencere bunu mümkün kılar; taslak sorulmadan
+   * düşmez.
+   */
+  const confirmTaskLeave = useCallback(() => !editorDraftsRef.current.hasPendingChanges()
+    || window.confirm('Görevde kaydedilmemiş değişiklikler var. Vazgeçip devam edilsin mi?'), []);
+
   const openTask = useCallback(async (taskOrId, { isCurrent } = {}) => {
     const rawId = typeof taskOrId === 'string' ? taskOrId : taskOrId?.id;
     const findTask = () => stateRef.current.tasks.find((item) => sameActualReference(item.id, rawId));
@@ -221,12 +231,13 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     if (isCurrent && !isCurrent()) return { ok: false };
     if (!task) return { ok: false, error: { message: 'Görev bulunamadı veya artık görüntüleme yetkiniz yok.' } };
     if (taskCreationDraftRef.current) return { ok: false, error: { message: 'Önce açık görev taslağını tamamlayın.' } };
+    if (stateRef.current.selectedTaskId !== task.id && !confirmTaskLeave()) return { ok: false, cancelled: true };
     if (stateRef.current.workspaceMode === 'project' && stateRef.current.selectedProjectId !== task.projectId) {
       applyStateAction({ type: 'workspace/select', selectedProjectId: task.projectId, workspaceMode: 'project' });
     }
     applyStateAction({ type: 'task/select', id: task.id });
     return { ok: true, value: task };
-  }, [applyStateAction, reloadData]);
+  }, [applyStateAction, confirmTaskLeave, reloadData]);
 
   /**
    * Görev panelini kapatır.
@@ -679,12 +690,14 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   }, [applyStateAction, persistence]);
 
   const selectWorkspace = useCallback((projectId) => {
+    const selected = projectId && stateRef.current.tasks.find((task) => task.id === stateRef.current.selectedTaskId);
+    if (selected && selected.projectId !== projectId && !confirmTaskLeave()) return;
     applyStateAction({
       type: 'workspace/select',
       workspaceMode: projectId ? WORKSPACE_MODE_PROJECT : 'portfolio',
       selectedProjectId: projectId || null
     });
-  }, [applyStateAction]);
+  }, [applyStateAction, confirmTaskLeave]);
 
   const addWbsChild = useCallback((parentId, name) => {
     const access = resolveWbsMutationAccess(stateRef.current, parentId);
@@ -746,6 +759,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   const actions = useMemo(() => ({
     openTask,
     closeTask,
+    confirmTaskLeave,
     updateTask,
     saveTaskEdits,
     registerTaskEditorDraft,
@@ -781,6 +795,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     clearPersistenceError,
     reloadData
   }), [
+    confirmTaskLeave,
     openTask,
     closeTask,
     updateTask,

@@ -52,7 +52,7 @@ test('kök stil yükleme sırası sorumluluk tabanlıdır ve rehber tek arayüz�
 
   assert.match(layout, /import '\.\/styles\/shell\.css';/);
   assert.match(layout, /import '\.\/styles\/dashboard\.css';/);
-  assert.match(layout, /import '\.\/styles\/task-editor\.css';\s*import '\.\/styles\/stage\.css';/);
+  assert.match(layout, /import '\.\/styles\/task-editor\.css';\s*import '\.\/styles\/task-window\.css';\s*import '\.\/styles\/stage\.css';/);
   assert.doesNotMatch(layout, /fixes\.css|followup-fixes\.css|topbar-dashboard-polish\.css/);
   assert.match(help, /Yeni görev düğmesi her sayfada kısa bir pencere açar/);
   assert.match(help, /ad veya personel numarasıyla/i);

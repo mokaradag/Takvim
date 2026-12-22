@@ -367,7 +367,7 @@ test('ardıl ilişkisinin gecikmesi güncellenince gün karşılığı yeniden h
 });
 
 test('ardıl düzenleyicisi ayrı bir alan tutmaz: kenar tek yerde saklanır', () => {
-  const drawer = read('src/features/task-detail/TaskDrawer.jsx');
+  const drawer = read('src/features/task-detail/RelEditor.jsx');
   const policy = read('src/features/task-detail/taskSuccessorPolicy.js');
   assert.doesNotMatch(drawer, /successors:\s*\[/);
   assert.doesNotMatch(policy, /task\.successors/);

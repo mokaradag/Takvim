@@ -535,9 +535,8 @@ const TRAP_LAYERS = {
   'src/features/schedule-change/ScheduleChangeDialog.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/schedule-change/ScheduleRequestCenter.jsx': [['--z-modal', 'schedule-modal-layer'], ['--z-popover', 'schedule-request-popover']],
   'src/features/system-admin/components/DetailDrawer.jsx': [['--z-drawer', 'drawer']],
-  'src/features/task-detail/ReadOnlyTaskDrawer.jsx': [['--z-drawer', 'drawer']],
   'src/features/task-detail/TaskComposer.jsx': [['--z-drawer', 'composer-layer']],
-  'src/features/task-detail/TaskDrawer.jsx': [['--z-drawer', 'drawer']],
+  'src/features/task-detail/TaskWindow.jsx': [['--z-drawer', 'task-window']],
   'src/features/tasks/TaskActionDialog.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/team/PersonDetailDialog.jsx': [['--z-modal', 'person-dialog-backdrop']]
 };

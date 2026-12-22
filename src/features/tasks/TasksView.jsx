@@ -1,6 +1,6 @@
 'use client';
 import { TaskDate } from './TaskDate.jsx';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { DateFilterableTH } from '../../components/DateFilterableTH';
 import { Icons } from '../../components/icons';
@@ -16,8 +16,9 @@ import { Avatar, AvatarStack, PriorityIcon, PriorityLabel, StatusPill, StatusIco
 import { TaskKeyword } from '../../components/TaskKeyword';
 import { InfoButton, FilterableTH } from '../../components/ui-extras';
 import { TaskReminderButton } from '../reminders/TaskReminderButton';
+import { NewTaskButton } from '../task-detail/NewTaskButton.jsx';
 import { useAppState } from '../../state/AppStateProvider';
-import { useTasks, useProjects, usePeople, useTaskActions, useTaskAssignmentScope } from '../../state/hooks';
+import { useTasks, useProjects, usePeople, useSelectedTask, useTaskActions, useTaskAssignmentScope } from '../../state/hooks';
 import { resolveTaskDeleteAccess } from '../../state/projectWritePolicy.js';
 import { taskProgressValue, taskSortValue, compareAssigneesBySicil } from './taskDisplayValues.js';
 import { usePersonLookup } from '../../components/PeopleDirectoryContext.jsx';
@@ -26,7 +27,7 @@ import { TASK_TABLE_FACET_KEYS, taskTableFacetValues, taskTableMatches } from '.
 import { TaskTablePagination, useTaskTablePagination } from './TaskTablePagination.jsx';
 import { createEmptyOrgFilter, hasOrgSelection } from '../../domain/organization/organizationHierarchy.js';
 import { TaskColumnMenu } from './TaskColumnMenu.jsx';
-import { isFilterActive, parseHiddenColumns, visibleTaskColumns } from './taskColumns.js';
+import { COMPACT_COLUMNS, isFilterActive, parseHiddenColumns, visibleTaskColumns } from './taskColumns.js';
 import { EMPTY_TASK_FILTERS, isQuickFilterActive, quickFilterCount, taskQuickFilters, toggleQuickFilter } from './taskQuickFilters.js';
 import { TaskOrganizationFilterControls } from './TaskOrganizationFilterControls.jsx';
 import { useSharedTaskOrganizationFilter, useTaskAssigneeIntent } from './TaskOrganizationFilterContext.jsx';
@@ -45,7 +46,7 @@ function projectLabel(project) {
  * Liste: görev tablosunu hızlı süzgeçler, sıralama ve sütun filtreleriyle gösterir.
  * Sorumlular Sicile göre sayısal sıralanır; filtre seçeneklerinin sırası korunur.
  */
-export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly = false }) {
+export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly = false, newTask = null, sequence = null, compact = false }) {
   const tasks = useTasks();
   const todayKey = useTodayKey();
   const projects = useProjects();
@@ -194,10 +195,15 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
   const paginationKey = `${JSON.stringify(organization.selection)}\u001f${search}\u001f${JSON.stringify(colFilter)}\u001f${sort.key}\u001f${sort.dir}`;
   const paged = useTaskTablePagination(filtered, paginationKey);
   const searchRef = useRef(null);
+  const openTaskId = useSelectedTask()?.id;
+  useEffect(() => {
+    sequence?.set(filtered.map((task) => task.id));
+    return () => sequence?.set([]);
+  }, [filtered, sequence]);
   const taskSelection = useTaskTableSelection(filtered, paged.rows, taskSelectionScope(appState));
 
   const hidden = useMemo(() => parseHiddenColumns(hiddenColumns), [hiddenColumns]);
-  const columns = visibleTaskColumns(hidden, colFilter);
+  const columns = visibleTaskColumns(hidden, colFilter, compact ? COMPACT_COLUMNS : null);
   const quickFilters = useMemo(() => taskQuickFilters(currentUser?.id).map((quick) => ({
     ...quick,
     count: quickFilterCount(quick, organization.filteredTasks, { search, filters: colFilter, dateMode: 'effective' }, parseDate(todayKey))
@@ -222,7 +228,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
             <input ref={searchRef} aria-label="Görev ara" placeholder="Görev, proje, sorumlu, etiket..." value={search} onChange={e => setSearch(e.target.value)} />
             {search && <button className="icon-btn" style={{ width: 22, height: 22 }} onClick={() => setSearch('')}><Icons.Close size={12} /></button>}
           </div>
-          <TaskOrganizationFilterControls organization={organization} />
+          <TaskOrganizationFilterControls organization={organization} compact={compact} />
           <InfoButton title="Görevler tablosu" icon={<Icons.Table size={12} />}>
             <p>Tüm görevlerin tek bakışta listesi.</p>
             <div className="rt-sep" />
@@ -257,6 +263,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
           </div>
           <span className="muted tabular tasks-count" role="status">{filtered.length} / {tasks.length} görev</span>
           <TaskColumnMenu filters={colFilter} hidden={hidden} onChange={onHiddenColumnsChange} />
+          {newTask && <NewTaskButton newTask={newTask} labelled />}
         </div>
       </div>
 
@@ -323,7 +330,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                   sortKey={sortDirFor('targetFinish')} onSort={setSortFor('targetFinish')}
                   filter={colFilter.targetFinish} onFilter={v => setCF('targetFinish', v)}
                 />}
-                <th className="tasks-actions-col" aria-label="İşlemler" />
+                {!compact && <th className="tasks-actions-col" aria-label="İşlemler" />}
               </tr>
             </thead>
             <tbody>
@@ -336,7 +343,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                 const prog = taskProgressValue(t);
                 const deleteAccess = resolveTaskDeleteAccess(taskMutationState, t.id);
                 return (
-                  <tr key={t.id} data-task-id={t.id} onClick={() => onOpenTask(t)} style={{ cursor: 'pointer' }}>
+                  <tr key={t.id} data-task-id={t.id} aria-current={t.id === openTaskId ? 'true' : undefined} onClick={() => onOpenTask(t)} style={{ cursor: 'pointer' }}>
                     {/* Seçim kutusu satır tıklamasını YUTAR: kutuyu işaretlemek
                         görev panelini açmaz. */}
                     <td className="tasks-select-cell" onClick={(e) => e.stopPropagation()}>
@@ -370,6 +377,9 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                           </span>
                         )}
                       </div>
+                      {compact && !columns.has('proje') && (
+                        <small className="tasks-open-project"><i style={{ background: projectColorVar(t.proje) }} aria-hidden="true" />{t.proje}</small>
+                      )}
                     </td>
                     {columns.has('keyword') && <td><TaskKeyword task={t} /></td>}
                     {columns.has('sorumlu') && <td><AvatarStack names={t.sorumlu || []} personIds={t.assigneeIds} people={t.assigneeAvatarIdentities} max={3} size="sm" /></td>}
@@ -391,7 +401,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                     {/* Eylem sütunu sağa YAPIŞIKTIR: yazı tipi büyütülüp tablo
                         yatay kaydırmaya girdiğinde bile posta ve silme düğmeleri
                         görünür kalır. */}
-                    <td className="tasks-actions-cell">
+                    {!compact && <td className="tasks-actions-cell">
                       <div className="row" style={{ gap: 4 }}>
                         <TaskReminderButton task={t} />
                         <button
@@ -405,7 +415,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                           <Icons.Trash size={13} />
                         </button>
                       </div>
-                    </td>
+                    </td>}
                   </tr>
                 );
               })}

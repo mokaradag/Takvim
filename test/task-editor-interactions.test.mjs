@@ -190,7 +190,7 @@ for (const planDetailsOpen of [false, true]) {
       input(view.drawer.output, (node) => ['input', 'textarea'].includes(node.type) && node.props.value === 'Başlangıç').props.onChange({ target: { value: ' ' } });
       view.sync();
       assert.equal(input(view.drawer.output, (node) => node.type === 'button' && node.props.className === 'btn primary').props.disabled, true);
-      await input(view.drawer.output, (node) => node.props?.className === 'drawer-backdrop').props.onClick();
+      await input(view.drawer.output, (node) => node.props?.onDismiss).props.onDismiss();
       assert.equal(closes, 1);
       assert.equal(saves, 0);
       assert.equal(state.tasks[0].task, 'Başlangıç');

@@ -350,7 +350,7 @@ test('UNTIL sınırı özetteki toplam sayıyı belirler', () => {
 });
 
 test('tekrar düzenleyicisi gün seçimini kullanıcıya bırakır, kuralı ise üretimden sonra kilitler', () => {
-  const drawer = read('src/features/task-detail/TaskDrawer.jsx');
+  const drawer = read('src/features/task-detail/RecurrenceEditor.jsx');
   assert.match(drawer, /className=\{`recurrence-day\$\{active \? ' active' : ''\}/);
   // Yineleme ÜRETİLDİKTEN sonra kural alanları kilitlenir: aksi hâlde tek seri
   // eski ve yeni takvimin karışımına dönüşüyordu.
@@ -368,7 +368,7 @@ test('görev paneli öncelik seçimi sunar', () => {
   // Öncelik Görevler, Gantt, Kanban ve Raporlar sayfalarında GÖSTERİLİYOR ama
   // hiçbir ekrandan TANIMLANAMIYORDU; değer her görevde varsayılan kalıyordu.
   const drawer = read('src/features/task-detail/TaskDrawer.jsx');
-  assert.match(drawer, /import \{ PRIORITIES, TASK_SERIES_BATCH_LIMIT, resolvePriority \} from '\.\.\/\.\.\/domain\/constants\/index\.js'/);
+  assert.match(drawer, /import \{ PRIORITIES, resolvePriority \} from '\.\.\/\.\.\/domain\/constants\/index\.js'/);
   // Zaten seçili öncelik yeniden yazma üretmez: anlamsız bir tıklama görev
   // sürümünü ilerletip başka bir kullanıcıya çakışma olarak dönüyordu.
   assert.match(drawer, /if \(!isActive\) save\(\{ priority: priority\.id \}\);/);

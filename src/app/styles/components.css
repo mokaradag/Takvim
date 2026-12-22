@@ -170,7 +170,6 @@
 }
 .seg.is-wide { display: flex; }
 .seg.is-wide > button { flex: 1; }
-.seg > .priority-segment > svg { color: var(--priority-color); }
 
 /* Aç/kapa anahtarı: iz ve düğme her yerde aynıdır. Durum, düğmenin yerinden ve
    izin renginden okunur. */

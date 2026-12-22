@@ -602,29 +602,28 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* "Yeni görev" üst çubuğun tek birincil eylemidir: kurumsal mavi şerit üzerinde
-   ters yüzey. Vurgu rengini izlemez, her iki temada aynıdır. */
-.topbar-new-task {
+/* "Yeni görev" üst çubukta diğer simgelerle aynı ağırlıktadır; adıyla yazan
+   düğme yalnızca Plan listesindedir. */
+.new-task {
+  position: relative;
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  margin-right: 8px;
-  padding: 0 14px 0 11px;
-  border: 0;
-  border-radius: var(--r-md);
-  background: #fff;
-  color: var(--brand-blue);
-  font-size: 13px;
-  font-weight: 650;
-  line-height: 1;
-  white-space: nowrap;
+  flex: 0 0 auto;
 }
-.topbar-new-task:hover:not([aria-disabled="true"]) { background: var(--brand-grey); }
+
+.new-task > .btn {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.new-task > .btn:hover:not([aria-disabled="true"]) { background: color-mix(in srgb, var(--accent-soft), var(--accent-ink) 10%); }
+
+.new-task > [aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+
 .task-restriction {
   position: absolute;
   top: calc(100% + 6px);
-  right: 8px;
+  right: 0;
   z-index: var(--z-popover);
   width: min(300px, calc(var(--app-viewport-w, 100vw) - 16px));
   padding: 10px;
@@ -635,7 +634,6 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   border-radius: var(--r-md);
   white-space: normal;
 }
-.topbar-new-task[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
 
 /* Yenileme denetimi: veri güncelken yalnız simgedir. Veri eskidiğinde, istek
    sürerken ya da hata olduğunda etiket görünür. Canlandırmaya bağlı değildir. */
@@ -822,19 +820,6 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 @media (max-width: 900px) {
   .topbar { --topbar-motif-w: 12px; }
   .topbar-emblem-clip .hept-contour-masthead { display: none; }
-}
-
-/* Telefonda düğme yalnız simgedir: eylemler üçüncü satıra taşarsa sayfaya
-   ayrılan yükseklik kısalır. Adı ekran okuyucuya açık kalır. */
-@media (max-width: 480px) {
-  .topbar-new-task { justify-content: center; width: 32px; margin-right: 4px; padding: 0; }
-  .topbar-new-task-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
 }
 
 @media (max-width: 760px) {

@@ -14,6 +14,8 @@ export const TWEAK_DEFAULTS = {
   homeLayout: '',
   // Bileşen biçimi: levha | karo | sayfa.
   widgetStyle: 'levha',
+  // Görev penceresi: yan | orta | bolunmus (bkz. features/task-detail/taskWindowLayout.js).
+  taskWindow: 'yan',
   // Günün özeti: günde bir kez, yalnızca bakılacak bir şey varsa açılır.
   dailyBrief: true,
   showArchivedProjects: false,
