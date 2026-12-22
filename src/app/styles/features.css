@@ -28,6 +28,7 @@
   flex: 1 1 0;
   overflow: auto;
 }
+
 .project-browser-head {
   flex: 0 0 auto;
   overflow-wrap: anywhere;
@@ -41,7 +42,11 @@
 
 /* Tür süzgeci bir seçim denetimidir, eylem düğmesi değil: seçili tür turuncu
    birincil düğme yerine diğer süzgeçlerdeki mavi seçim dilini kullanır. */
-.project-type-filter { min-width: 0; white-space: normal; background: var(--bg-elev); }
+.project-type-filter {
+  min-width: 0;
+  white-space: normal;
+  background: var(--bg-elev);
+}
 .project-type-filter > :is(svg, .badge) { flex-shrink: 0; }
 .project-type-filter:hover { border-color: var(--selection-line); }
 .project-type-filter.is-selected {

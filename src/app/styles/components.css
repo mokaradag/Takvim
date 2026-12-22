@@ -9,6 +9,7 @@
   gap: 10px;
   justify-content: space-between;
 }
+
 .card-head-copy {
   gap: 2px;
   flex: 1;
@@ -24,6 +25,7 @@
   letter-spacing: -0.005em;
   color: var(--text);
 }
+
 :is(.card-head-wrap, .band-head, .card > .row:first-child) .card-title > svg {
   flex: 0 0 auto;
   color: var(--text-dim);
@@ -44,6 +46,7 @@
 /* Sayfa kartlarının başlığı (Ayarlar, Ekip, Yapı, Kullanım Rehberi, Sistem
    Yönetimi): kart başlığıyla aynı dil. */
 :is(.card, .project-browser-head) > .band-head { margin: 0 0 16px; }
+
 .band-head .band-title {
   margin: 0;
   font-size: 14.5px;
@@ -51,6 +54,7 @@
   letter-spacing: -0.005em;
   color: var(--text);
 }
+
 .band-head .card-sub {
   margin: 3px 0 0;
   color: var(--text-muted);
@@ -64,6 +68,7 @@
   padding: 10px 12px 8px 14px;
   border-bottom: 0;
 }
+
 .kanban-col-icon {
   display: inline-grid;
   place-items: center;
@@ -72,12 +77,14 @@
   flex: 0 0 auto;
   color: var(--kanban-col-color, var(--text-dim));
 }
+
 .kanban-col-actions {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
   gap: 6px;
 }
+
 .kanban-col-title {
   flex: 1 1 5.5rem;
   min-width: 0;
@@ -87,6 +94,7 @@
   letter-spacing: -0.005em;
   color: var(--text);
 }
+
 .kanban-col-head .count {
   margin: 0;
   font-size: 13px;
@@ -105,8 +113,18 @@
    kurumsal mavi dolgudur (--selection-fill), etkin sekme mavi alt çizgi
    taşır (--selection-line). Turuncu vurgu birincil eylemlere (Yeni görev,
    Uygula) kalır; böylece turuncu alan maviye göre ikincil kalır. */
-.seg { border-color: var(--control-border); background: var(--bg-elev); padding: 2px; border-radius: 9px; }
-.seg button { color: var(--text-muted); font-weight: 550; border-radius: 7px; padding: 5px 12px; }
+.seg {
+  border-color: var(--control-border);
+  background: var(--bg-elev);
+  padding: 2px;
+  border-radius: 9px;
+}
+.seg button {
+  color: var(--text-muted);
+  font-weight: 550;
+  border-radius: 7px;
+  padding: 5px 12px;
+}
 .seg button:hover:not(.active) { color: var(--text); background: color-mix(in oklab, var(--selection-line) 9%, transparent); }
 .seg button.active {
   background: var(--selection-fill);

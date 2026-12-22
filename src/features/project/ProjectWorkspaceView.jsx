@@ -293,7 +293,9 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
       keywords: [person.name, person.employeeNo, person.username, person.role, person.team],
       icon: <Avatar name={person.name} person={person} size="sm" />
     })), [people]);
-  const [form, setForm] = useState(defaults);
+  // Görevler yenilendiğinde yalnızca kullanıcının düzenlediği alanlar önceliklidir.
+  const [edits, setEdits] = useState({});
+  const form = { ...defaults, ...edits };
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [message, setMessage] = useState(null);
@@ -302,21 +304,6 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
   const manager = people.find((person) => String(person.id) === String(form.leadId)) || null;
   const type = projectTypeMeta(project.projectTypeCode, project.projectTypeName);
   const TypeIcon = Icons[type.icon] || Icons.Layers;
-
-  const previous = useRef({ id: project.id, defaults });
-  useEffect(() => {
-    const prior = previous.current;
-    previous.current = { id: project.id, defaults };
-    if (prior.id !== project.id) {
-      setForm(defaults);
-      setMessage(null);
-      return;
-    }
-    // Görev eklenince türetilen katalog yenilenir, düzenlenmiş alanlar korunur.
-    setForm((current) => Object.fromEntries(Object.entries(defaults).map(([key, value]) => [
-      key, JSON.stringify(current[key]) === JSON.stringify(prior.defaults[key]) ? value : current[key]
-    ])));
-  }, [defaults, project.id]);
 
   // Kullanım sayısı harf duyarsız KANONİK adla tutulur: `Analiz` ve `analiz`
   // aynı etikettir, ayrı sayılırsa kullanılan bir etiket "kullanılmıyor" görünür
@@ -331,15 +318,22 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
     return counts;
   }, [tasks, project.id]);
 
-  const dirty = JSON.stringify(form) !== JSON.stringify(defaults);
-  const setField = (field) => (event) => {
-    setMessage(null);
-    setForm((current) => ({ ...current, [field]: event.target.value }));
-  };
+  const dirty = Object.keys(edits).length > 0;
   const setValue = (field, value) => {
     setMessage(null);
-    setForm((current) => ({ ...current, [field]: value }));
+    const original = defaults[field];
+    const unchanged = field === 'tags'
+      ? original.length === value.length && original.every((tag, index) =>
+        ['name', 'color', 'icon', 'origin'].every((key) => tag[key] === value[index][key]))
+      : original === value;
+    setEdits((current) => {
+      const next = { ...current };
+      if (unchanged) delete next[field];
+      else next[field] = value;
+      return next;
+    });
   };
+  const setField = (field) => (event) => setValue(field, event.target.value);
 
   const submit = async (event) => {
     event.preventDefault();
@@ -365,6 +359,7 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
       setMessage({ type: 'error', text: result?.error?.message || 'Proje bilgileri kaydedilemedi.' });
       return;
     }
+    setEdits({});
     setMessage({ type: 'success', text: 'Proje bilgileri ve etiket kataloğu kaydedildi.' });
   };
 
@@ -455,10 +450,7 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
 
         <ProjectColorPicker
           value={form.color}
-          onChange={(color) => {
-            setMessage(null);
-            setForm((current) => ({ ...current, color }));
-          }}
+          onChange={(color) => setValue('color', color)}
           disabled={saving}
         />
 
@@ -468,10 +460,7 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
             values={form.tags}
             usage={usage}
             disabled={saving}
-            onChange={(tags) => {
-              setMessage(null);
-              setForm((current) => ({ ...current, tags: sortCatalogEntries(tags) }));
-            }}
+            onChange={(tags) => setValue('tags', sortCatalogEntries(tags))}
             onBlockedRemove={(tag, count, reason) => setMessage({
               type: 'error',
               text: reason === 'duplicate'
@@ -519,7 +508,7 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
             {projectTaskCount > 0 && <small className="muted">{projectTaskCount} görev bulunduğu için proje silinemez.</small>}
           </div>
         )}
-        <button type="button" className="btn" disabled={!dirty || saving} onClick={() => setForm(defaults)}>Değişiklikleri geri al</button>
+        <button type="button" className="btn" disabled={!dirty || saving} onClick={() => setEdits({})}>Değişiklikleri geri al</button>
         <button type="submit" className="btn primary" disabled={!dirty || saving || (!isCorporate && !people.length)}>
           <Icons.Check size={14} /> {saving ? 'Kaydediliyor...' : 'Değişiklikleri kaydet'}
         </button>
@@ -715,6 +704,7 @@ export function ProjectWorkspaceView({ tree = false, onNavigate }) {
 
       {project ? (
         <ProjectDefinition
+          key={project.id}
           project={project}
           people={people}
           tasks={tasks}

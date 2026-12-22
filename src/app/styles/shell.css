@@ -78,6 +78,7 @@ body.high-contrast .sidebar {
   pointer-events: none;
   z-index: -1;
 }
+
 .sidebar-emblem {
   position: absolute;
   left: -150px;
@@ -157,6 +158,7 @@ body.high-contrast .sidebar {
 
 .nav {
   flex: 1 1 0;
+
   /* Başlık ve alt araçlar kalan alanı tüketirse kenar çubuğu da kayabilir.
      Gezinme alanı, boş bir şerit yerine en az bir denetimi gösterir. */
   min-height: calc(36px + 18px);
