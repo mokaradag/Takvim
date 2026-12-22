@@ -64,7 +64,7 @@ test('öncelik seçenekleri ortak renk ve simge üst verisini kullanır', () => 
 
   const list = read('src/features/tasks/TasksView.jsx');
   assert.match(list, /TASK_PRIORITY_FILTER_OPTIONS/);
-  assert.match(list, /<PriorityIcon color=\{priority\.color\} size=\{11\} \/>/);
+  assert.match(list, /<PriorityIcon id=\{priority\.id\} size=\{11\} \/>/);
 });
 
 test('durum süzgeci mevcut ortak durum simgesi anlamlarını korur', () => {

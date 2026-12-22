@@ -1,9 +1,9 @@
 'use client';
 import { useMemo, useRef } from 'react';
 import { Icons } from '../../components/icons';
-import { Avatar, StatusPill } from '../../components/ui';
+import { Avatar, PriorityIcon, PriorityLabel, StatusPill } from '../../components/ui';
 import { PRIORITIES, resolvePriority } from '../../domain/constants/index.js';
-import { projectColorVar, dataInk } from '../../lib/colors';
+import { projectColorVar } from '../../lib/colors';
 import { fmt, today } from '../../scheduling/dates';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
 import { organizationValue } from './teamDirectoryPolicy.js';
@@ -112,8 +112,8 @@ export function PersonDetailDialog({ member, onClose, onOpenTask }) {
           {priorityBreakdown.length > 0 && (
             <div className="person-priority-row">
               {priorityBreakdown.map((entry) => (
-                <span key={entry.id} className="person-priority-chip" style={{ '--priority-color': entry.color }}>
-                  <Icons.Flag size={11} /> {entry.label} · <strong>{entry.count}</strong>
+                <span key={entry.id} className="person-priority-chip">
+                  <PriorityIcon id={entry.id} size={12} /> {entry.label} · <strong>{entry.count}</strong>
                 </span>
               ))}
             </div>
@@ -135,7 +135,6 @@ export function PersonDetailDialog({ member, onClose, onOpenTask }) {
               <ul className="person-task-list">
                 {openTasks.map((task) => {
                   const due = dueTone(task, today_);
-                  const priority = resolvePriority(task.priority);
                   return (
                     <li key={task.id}>
                       <button type="button" className="person-task-item" onClick={() => onOpenTask?.(task)}>
@@ -145,7 +144,7 @@ export function PersonDetailDialog({ member, onClose, onOpenTask }) {
                           <span className="person-task-meta">
                             <span>{task.proje || 'Proje yok'}</span>
                             <span className="person-task-dot">·</span>
-                            <span style={{ color: dataInk(priority.color) }}>{priority.label}</span>
+                            <PriorityLabel value={task.priority} />
                             {task.progress > 0 && (
                               <>
                                 <span className="person-task-dot">·</span>

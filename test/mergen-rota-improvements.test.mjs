@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { selectStatusDistribution } from '../src/features/dashboard/statusDistribution.js';
+import { numberCards } from '../src/features/dashboard/homeMetrics.js';
 import { donutSegments, donutSlicePath } from '../src/components/charts/donutGeometry.js';
 import { resolveWbsDrop, wbsSiblings } from '../src/features/wbs/wbsDragPolicy.js';
 import { appStateReducer } from '../src/state/appState.js';
@@ -90,13 +91,13 @@ test('durum dağılımı boş listede çökmez ve sıfır değerli kovaları giz
   assert.equal(onlyDone.completionRate, 100);
 });
 
-test('her dilim kimlik taşır: seçim dilim sırasına göre saklanmaz', () => {
+test('her dilim kimlik taşır: vurgu dilim sırasına göre saklanmaz', () => {
   // Sıra numarası saklandığında görev listesi kısaldıkça seçim boşa düşüyor ve
   // merkez etiket `undefined.color` okumasıyla çöküyordu.
-  const dashboard = read('src/features/dashboard/DashboardView.jsx');
-  assert.match(dashboard, /statusDonut\.findIndex\(\(segment\) => segment\.id === donutSel\)/);
-  assert.match(dashboard, /const toggleSegment = \(id\)/);
-  assert.doesNotMatch(dashboard, /statusDonut\[donutSel\]/);
+  const charts = read('src/features/dashboard/widgets/charts.jsx');
+  assert.match(charts, /setFocused\(segment\.id\)/);
+  assert.match(charts, /VIZ_COLOR\[segment\.id\]/);
+  assert.doesNotMatch(charts, /segments\[focused\]/);
 });
 
 test('halka dilimleri tam 360 dereceyi paylaşır ve hiçbiri halkayı aşamaz', () => {
@@ -171,9 +172,10 @@ test('boş veri kümesi hiç dilim üretmez', () => {
 });
 
 test('tamamlanan görev rozetindeki haftalık değer uydurulmaz', () => {
-  const dashboard = read('src/features/dashboard/DashboardView.jsx');
-  assert.doesNotMatch(dashboard, /Math\.max\(0, done - 4\)/);
-  assert.match(dashboard, /trend=\{`\+\$\{weeklyDelta\.thisWeekDone\} bu hafta`\}/);
+  const today = new Date(2026, 8, 18);
+  const note = (tasks) => numberCards({ tasks, today }).find((card) => card.id === 'done').note;
+  assert.equal(note([]), 'Son 7 günde 0');
+  assert.equal(note(['2026-09-18', '2026-09-12', '2026-09-11', '2026-09-19', null].map((actualFinish, id) => ({ id, status: 'done', actualFinish }))), 'Son 7 günde 2');
 });
 
 /* ── 2. İş dağılım ağacı · sürükle-bırak ──────────────────────── */
@@ -916,22 +918,14 @@ test('görev ve Gantt süzgeçleri kişi/proje için arama anahtarları taşır'
 
 /* ── Kart düzenleri ───────────────────────────────────────────── */
 
-test('kişi ölçüm tablosu Özet sütunlarını korur, Raporlar saat ölçümlerini göstermez', () => {
-  const table = read('src/components/PeopleMetricTable.jsx');
-  const dashboard = read('src/features/dashboard/DashboardView.jsx');
+test('ekip iş yükü tablosu ölçümlerini korur, Raporlar saat ölçümlerini göstermez', () => {
   const reports = read('src/features/reports/ReportsView.jsx');
-  const css = read('src/app/styles/dashboard.css');
+  const views = read('src/features/dashboard/widgets/index.jsx');
+  const workload = views.slice(views.indexOf('  workload: {'), views.indexOf('  available: {'));
 
-  // Kişi sütunu okunabilir bir alt genişliği korur (ad hece hece kırılmaz) ama
-  // dar kartta yüzdeyle sınırlanır; önce dağılım çubuğu daralır.
-  assert.match(css, /\.pm-grid \{[^}]*grid-template-columns: minmax\(min\(8\.5rem, 34%\), 1\.25fr\) minmax\(36px, 1fr\)/s);
-  assert.match(css, /\.pm-row \{[^}]*grid-template-columns: subgrid/s);
-  assert.match(table, /className="pm-name"/);
-  assert.match(table, /className="pm-sub"/);
-  // Özet · Ekip iş yükü
-  assert.match(dashboard, /key: 'total'/);
-  assert.match(dashboard, /key: 'active'/);
-  assert.match(dashboard, /key: 'late'/);
+  // Ana sayfa · Ekip iş yükü: grafik ve tablo aynı satırlardan beslenir.
+  assert.match(workload, /teamLoad\(/);
+  for (const label of ['Kişi', 'Açık', 'Geciken']) assert.match(workload, new RegExp(`'${label}`), label);
   // Raporlar · saat/efor tabanlı kaynak kullanımı ürün yüzeyinden kaldırıldı.
   assert.doesNotMatch(reports, /key: 'free'/);
   assert.doesNotMatch(reports, /key: 'weekly'/);

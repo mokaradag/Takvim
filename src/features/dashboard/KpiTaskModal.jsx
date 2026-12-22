@@ -13,18 +13,34 @@ import { TaskOrganizationFilterControls } from '../tasks/TaskOrganizationFilterC
 import { taskTableMatches, taskTableFacetValues } from '../tasks/taskTableFacets.js';
 import { taskSortValue } from '../tasks/taskDisplayValues.js';
 import { getStatus } from '../../scheduling/metrics/index.js';
-import { today } from '../../scheduling/dates/index.js';
+import { diffDays, today } from '../../scheduling/dates/index.js';
 import { Icons } from '../../components/icons.jsx';
-import { StatusPill, AvatarStack } from '../../components/ui.jsx';
+import { AvatarStack, PriorityLabel, StatusIcon, StatusPill } from '../../components/ui.jsx';
+import { TaskKeyword } from '../../components/TaskKeyword.jsx';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
 import { TaskDate } from '../tasks/TaskDate.jsx';
 import { TaskTablePagination, useTaskTablePagination } from '../tasks/TaskTablePagination.jsx';
 import { useSelectedTask, useAllPeople } from '../../state/hooks/index.js';
-import { dataInk } from '../../lib/colors';
+import { OVERDUE_AGING_BUCKETS } from './planHealth.js';
+import { TaskBreakdown } from './TaskBreakdown.jsx';
 
-export function filterKpiTasks(tasks, { search = '', project = '', assignee = '', filters = {}, dateMode = 'effective' }, referenceDay = today()) {
+/** Sorumlusu olmayan işlerin kırılımdaki değeri; sicil olamayacak bir metindir. */
+const UNASSIGNED = 'sorumlusuz';
+const isUnassigned = (task) => !(task.assigneeIds || []).length && !(task.sorumlu || []).length;
+const matchesAssignee = (task, assignee) => (assignee === UNASSIGNED
+  ? isUnassigned(task)
+  : (task.assigneeIds || []).map(String).includes(assignee));
+
+function agingBucket(task, referenceDay) {
+  if (task.status === 'done' || !task.targetFinish) return null;
+  const lateBy = -diffDays(task.targetFinish, referenceDay);
+  return OVERDUE_AGING_BUCKETS.find((bucket) => lateBy >= bucket.min && lateBy <= bucket.max)?.id || null;
+}
+
+export function filterKpiTasks(tasks, { search = '', project = '', assignee = '', age = '', filters = {}, dateMode = 'effective' }, referenceDay = today()) {
   return tasks.filter((task) => (!project || String(task.projectId) === project)
-    && (!assignee || (task.assigneeIds || []).map(String).includes(assignee))
+    && (!assignee || matchesAssignee(task, assignee))
+    && (!age || agingBucket(task, referenceDay) === age)
     && taskTableMatches(task, { search, filters, dateMode }, null, referenceDay));
 }
 
@@ -48,10 +64,11 @@ export const KPI_COLUMNS = Object.freeze([
   Object.freeze({ key: 'plannedFinish', label: 'Bitiş', filterType: 'date' }),
   Object.freeze({ key: 'targetFinish', label: 'Termin', filterType: 'date' })
 ]);
+const EMPTY_FILTERS = Object.freeze({ search: '', project: '', assignee: '', age: '' });
 const FACET_KEYS = KPI_COLUMNS.filter((column) => column.filterType === 'multi').map((column) => column.key);
 
 export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRef, referenceDay = today() }) {
-  const [filters, setFilters] = useState({ search: '', project: '', assignee: '' });
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [columnFilters, setColumnFilters] = useState({});
   const [organizationSelection, setOrganizationSelection] = useState(createEmptyOrgFilter);
   const [sort, setSort] = useState({ key: KPI_DEFAULT_SORT_KEY, dir: 'asc' });
@@ -124,11 +141,48 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
     onFilter: (value) => setColumnFilters((current) => ({ ...current, [key]: value }))
   });
   const clearFilters = () => {
-    setFilters({ search: '', project: '', assignee: '' });
+    setFilters(EMPTY_FILTERS);
     setColumnFilters({});
     setOrganizationSelection(createEmptyOrgFilter());
     setSort({ key: KPI_DEFAULT_SORT_KEY, dir: 'asc' });
   };
+  const narrowed = Object.values(filters).some(Boolean)
+    || Object.values(columnFilters).some((value) => (Array.isArray(value) ? value.length : value))
+    || Boolean(organization.selection.directorate);
+  const reordered = sort.key !== KPI_DEFAULT_SORT_KEY || sort.dir !== 'asc';
+  // Kırılım, tablonun önündeki aynı süzgeçleri kullanır; sayılar kurumsal kapsamın bütünüdür.
+  const breakdown = useMemo(() => {
+    const scope = organization.filteredTasks;
+    const byId = new Map(directory.map((person) => [String(person.id), person]));
+    const count = (keysOf) => {
+      const counts = new Map();
+      for (const task of scope) for (const key of keysOf(task)) counts.set(key, (counts.get(key) || 0) + 1);
+      return counts;
+    };
+    const ranked = (counts, row) => [...counts].map(([value, total]) => ({ value, count: total, ...row(value) }))
+      .sort((left, right) => right.count - left.count || String(left.label).localeCompare(String(right.label), 'tr'));
+    const projectNames = new Map(projects);
+    const personNames = new Map(people);
+    const statuses = count((task) => [getStatus(task, referenceDay).id]);
+    const ages = count((task) => [agingBucket(task, referenceDay)].filter(Boolean));
+    const onlyLate = scope.length > 0 && statuses.size === 1 && statuses.has('overdue');
+    return {
+      age: onlyLate ? OVERDUE_AGING_BUCKETS.filter((bucket) => ages.has(bucket.id)).map((bucket) => ({ value: bucket.id, label: bucket.label, count: ages.get(bucket.id) })) : [],
+      status: statuses.size > 1 ? TASK_STATUS_FILTER_OPTIONS.filter((option) => statuses.has(option.value))
+        .map((option) => ({ value: option.value, label: option.label, count: statuses.get(option.value), icon: <StatusIcon id={option.value} /> })) : [],
+      project: ranked(count((task) => [String(task.projectId)]), (id) => ({ label: projectNames.get(id) || id })),
+      assignee: ranked(count((task) => (isUnassigned(task) ? [UNASSIGNED] : [...new Set((task.assigneeIds || []).map(String))])), (id) => (id === UNASSIGNED
+        ? { label: 'Sorumlusuz' }
+        : { label: personNames.get(id) || id, person: byId.get(id) || { name: personNames.get(id), employeeNo: id } }))
+    };
+  }, [organization.filteredTasks, directory, projects, people, referenceDay]);
+  const pickedStatus = columnFilters.status?.length === 1 ? columnFilters.status[0] : '';
+  const groups = [
+    { id: 'age', label: 'Gecikme', value: filters.age, onChange: (value) => change('age', value), rows: breakdown.age },
+    { id: 'status', label: 'Durum', value: pickedStatus, onChange: (value) => setColumnFilters((current) => ({ ...current, status: value ? [value] : [] })), rows: breakdown.status },
+    { id: 'project', label: 'Proje', value: filters.project, onChange: (value) => change('project', value), rows: breakdown.project },
+    { id: 'assignee', label: 'Sorumlu', value: filters.assignee, onChange: (value) => change('assignee', value), rows: breakdown.assignee }
+  ];
   const openTask = async (task) => {
     setError(null);
     try { const result = await onOpenTask(task); if (result?.ok === false) setError(result.error?.message || 'Görev açılamadı.'); }
@@ -137,48 +191,50 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
   const cell = (key, task) => {
     if (key === 'task') return <button type="button" className="detail-task-link" onClick={() => openTask(task)}>{task.task}</button>;
     if (key === 'proje') return task.proje || task.projectCode;
-    if (key === 'keyword') return <span className="muted">{task.keyword || '—'}</span>;
+    if (key === 'keyword') return task.keyword ? <TaskKeyword task={task} /> : '—';
     if (key === 'sorumlu') return <><AvatarStack names={task.sorumlu || []} personIds={task.assigneeIds} people={task.assigneeAvatarIdentities} max={3} /><span className="detail-assignee-names">{(task.sorumlu || []).join(', ') || '—'}</span></>;
-    if (key === 'priority') {
-      const priority = resolvePriority(task.priority);
-      return <span className="kpi-task-priority" style={{ color: dataInk(priority.color) }}><Icons.Flag size={11} /> {priority.label}</span>;
-    }
+    if (key === 'priority') return <PriorityLabel value={task.priority} />;
     if (key === 'status') return <StatusPill task={task} />;
     return <TaskDate task={task} field={key} />;
   };
-  return <div className="schedule-modal-layer kpi-modal-layer" hidden={Boolean(selectedTask)}>
-    <button type="button" className="schedule-modal-backdrop" aria-label="Görev listesini kapat" onClick={onClose} />
-    <section ref={dialogRef} className="schedule-modal kpi-task-modal" role="dialog" aria-modal="true" aria-labelledby="kpi-task-title" tabIndex={-1}>
-      <header className="schedule-modal-head">
-        <div><h2 id="kpi-task-title">{title}</h2><p>{tasks.length} görev · {filtered.length} eşleşme</p></div>
-        <button type="button" className="icon-btn" aria-label="Kapat" onClick={onClose}><Icons.Close size={15} /></button>
-      </header>
-      <div className="detail-list-filters">
-        <label><span>Görev ara</span><input ref={searchRef} className="input" type="search" value={filters.search} onChange={(event) => change('search', event.target.value)} placeholder="Görev, proje, sorumlu veya etiket…" /></label>
-        <label><span>Proje</span><select className="input" value={filters.project} onChange={(event) => change('project', event.target.value)}><option value="">Tüm projeler</option>{projects.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
-        <label><span>Sorumlu</span><select className="input" value={filters.assignee} onChange={(event) => change('assignee', event.target.value)}><option value="">Tüm sorumlular</option>{people.map(([id, name]) => <option key={id} value={id}>{name} · {id}</option>)}</select></label>
-      </div>
-      <div className="kpi-organization-filters">
-        <TaskOrganizationFilterControls organization={organization} />
-        <button type="button" className="btn ghost sm" onClick={clearFilters}><Icons.Close size={12} /> Filtreleri Temizle</button>
-      </div>
-      {error && <p role="alert" className="schedule-modal-error">{error}</p>}
-      <div className="detail-list-scroll">
-        <table className="table detail-list-table">
-          <caption className="sr-only">{title} görevleri</caption>
-          <thead><tr>
-            {KPI_COLUMNS.map((column) => (column.filterType === 'date'
-              ? <DateFilterableTH key={column.key} label={column.label} {...columnProps(column.key)} />
-              : <FilterableTH key={column.key} label={column.label} {...columnProps(column.key)}
-                  filterType={column.filterType} filterOptions={column.filterType === 'multi' ? filterOptions(column.key) : undefined} />))}
-          </tr></thead>
-          <tbody>{paged.rows.map((task) => <tr key={task.id}>
-            {KPI_COLUMNS.map((column) => <td key={column.key} className={column.filterType === 'date' ? 'tabular' : undefined}>{cell(column.key, task)}</td>)}
-          </tr>)}</tbody>
-        </table>
-        {!filtered.length && <p className="empty">Bu filtrelerle eşleşen görev yok.</p>}
-      </div>
-      <TaskTablePagination {...paged} showDateLegend />
-    </section>
-  </div>;
+  return (
+    <div className="schedule-modal-layer kpi-modal-layer" hidden={Boolean(selectedTask)}>
+      <button type="button" className="schedule-modal-backdrop" aria-label="Görev listesini kapat" tabIndex={-1} onClick={onClose} />
+      <section ref={dialogRef} className="kpi-task-modal" role="dialog" aria-modal="true" aria-labelledby="kpi-task-title" tabIndex={-1}>
+        <header className="kpi-task-head">
+          <h2 id="kpi-task-title">{title}</h2>
+          <p role="status">{narrowed ? `${tasks.length} görevin ${filtered.length} tanesi` : `${tasks.length} görev`}</p>
+          {(narrowed || reordered) && <button type="button" className="btn ghost sm" onClick={clearFilters}><Icons.Close size={12} aria-hidden="true" /> Filtreleri Temizle</button>}
+          <label className="kpi-task-search">
+            <Icons.Search size={15} aria-hidden="true" />
+            <input ref={searchRef} type="search" aria-label="Görev ara" value={filters.search} onChange={(event) => change('search', event.target.value)} placeholder="Görev, proje, sorumlu, etiket" />
+          </label>
+          <button type="button" className="icon-btn" aria-label="Kapat" onClick={onClose}><Icons.Close size={16} /></button>
+        </header>
+        <div className="kpi-task-body">
+          <TaskBreakdown groups={groups} />
+          <div className="kpi-task-list">
+            <div className="kpi-organization-filters"><TaskOrganizationFilterControls organization={organization} /></div>
+            {error && <p role="alert" className="schedule-modal-error">{error}</p>}
+            <div className="detail-list-scroll">
+              <table className="table detail-list-table">
+                <caption className="sr-only">{title} görevleri</caption>
+                <thead><tr>
+                  {KPI_COLUMNS.map((column) => (column.filterType === 'date'
+                    ? <DateFilterableTH key={column.key} label={column.label} {...columnProps(column.key)} />
+                    : <FilterableTH key={column.key} label={column.label} {...columnProps(column.key)}
+                        filterType={column.filterType} filterOptions={column.filterType === 'multi' ? filterOptions(column.key) : undefined} />))}
+                </tr></thead>
+                <tbody>{paged.rows.map((task) => <tr key={task.id}>
+                  {KPI_COLUMNS.map((column) => <td key={column.key} className={column.filterType === 'date' ? 'tabular' : undefined}>{cell(column.key, task)}</td>)}
+                </tr>)}</tbody>
+              </table>
+              {!filtered.length && <p className="empty">Bu filtrelerle eşleşen görev yok.</p>}
+            </div>
+            <TaskTablePagination {...paged} showDateLegend />
+          </div>
+        </div>
+      </section>
+    </div>
+  );
 }

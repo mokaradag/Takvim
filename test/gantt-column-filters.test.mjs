@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React from 'react';
-import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
+import { button, click, columnFilter, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
 import { filterState, tasks, people } from './helpers/columnFilterFixtures.mjs';
 import { calendarMonthLabel } from '../src/components/datePickerCalendar.js';
 import { parseDisplayDate } from '../src/components/dateInputFormat.js';
@@ -45,7 +45,7 @@ function showColumn(label) {
 }
 function openColumn(label, mode) {
   showColumn(label);
-  click(button(label, document.querySelector('.gantt-left-head')));
+  click(columnFilter(label, document.querySelector('.gantt-left-head')));
   if (mode) click(button(mode, document.querySelector('.col-filter-pop')));
 }
 function pick(iso, index = 0) {
@@ -111,11 +111,11 @@ for (const [label, before, after, range] of dateCases) {
         click(button('Uygula'));
         assertRows(ids);
         assert.ok(
-          button(label, document.querySelector('.gantt-left-head')).classList.contains('has-filter')
+          columnFilter(label, document.querySelector('.gantt-left-head')).classList.contains('has-filter')
         );
         clearColumn(label);
         assert.ok(
-          !button(label, document.querySelector('.gantt-left-head')).classList.contains(
+          !columnFilter(label, document.querySelector('.gantt-left-head')).classList.contains(
             'has-filter'
           )
         );
@@ -278,7 +278,7 @@ test('Gantt türetilmiş süzgeçler fasetler, arama, öncelik, sorumlu, durum, 
     assertRows(['c']);
     click(button('Filtreleri temizle'));
     assert.equal(rowNames().length, tasks.length);
-    assert.equal(document.querySelectorAll('.col-th-btn.has-filter').length, 0);
+    assert.equal(document.querySelectorAll('.col-th-filter.has-filter').length, 0);
     assert.equal(
       [...document.querySelectorAll('button')].some(
         (node) => node.textContent.trim() === 'Filtreleri temizle'

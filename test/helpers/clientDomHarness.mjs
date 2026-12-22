@@ -38,6 +38,14 @@ Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetParent', {
 });
 const { createRoot } = await import('react-dom/client');
 
+/** Sütun başlığının süzgeç hunisi: ada basmak sıralar, huni süzgeci açar. */
+export function columnFilter(label, root = document) {
+  const heading = [...root.querySelectorAll('.col-th')].find((node) => node.querySelector('.col-th-btn').textContent.trim() === label);
+  const funnel = heading?.querySelector('.col-th-filter');
+  assert.ok(funnel, `${label} sütununun süzgeci bulunmalıdır`);
+  return funnel;
+}
+
 export function button(text, scope = document) {
   const found = [...scope.querySelectorAll('button')].find(
     (node) => node.textContent.trim() === text || node.getAttribute('aria-label') === text

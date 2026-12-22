@@ -6,11 +6,16 @@ import {
   STATUS_DISTRIBUTION_BUCKETS,
   selectStatusDistribution
 } from '../src/features/dashboard/statusDistribution.js';
+import { createElement } from 'react';
+import { mountDom } from './helpers/clientDomHarness.mjs';
+import { filterState } from './helpers/columnFilterFixtures.mjs';
 import { CORE_HYGIENE_CHECK_IDS, selectPlanHygiene } from '../src/features/dashboard/planHealth.js';
 import { departmentKey, unitKey } from '../src/domain/organization/organizationHierarchy.js';
 
 const { KpiTaskModal } = await import('../src/features/dashboard/KpiTaskModal.jsx');
 const { DashboardView } = await import('../src/features/dashboard/DashboardView.jsx');
+const { WIDGET_VIEWS } = await import('../src/features/dashboard/widgets/index.jsx');
+const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
 const { TaskTablePagination } = await import('../src/features/tasks/TaskTablePagination.jsx');
 const { TaskOrganizationFilterControls } = await import('../src/features/tasks/TaskOrganizationFilterControls.jsx');
 
@@ -192,33 +197,18 @@ test('KPI penceresi zengin sütunlarını ve etkin tarih açıklamasını korur'
 
 /* ── 3. Pano  ──────────────────────────────────────────────── */
 
-const NODE_PROPS = ['children', 'info', 'content', 'summary', 'tip', 'subtitle', 'right', 'title', 'label'];
-
-function dashboardText(node, out = []) {
-  if (node == null || typeof node === 'boolean') return out;
-  if (typeof node === 'string' || typeof node === 'number') { out.push(String(node)); return out; }
-  if (Array.isArray(node)) { for (const item of node) dashboardText(item, out); return out; }
-  if (typeof node !== 'object' || !node.props) return out;
-  for (const key of NODE_PROPS) if (key in node.props) dashboardText(node.props[key], out);
-  return out;
-}
-
+// Bileşenlerin tamamı tarayıcıdaki gibi çizilir; yalnızca okunan metin sınanır.
 function withDashboard(props, run) {
-  globalThis[CLIENT_STATE] = {
-    workspace: { tasks },
-    people,
-    actions: {}
-  };
-  globalThis.document = { addEventListener() {}, removeEventListener() {} };
-  const view = mountComponent(DashboardView, { focusPreference: 'projects', onNavigate() {}, ...props });
-  try { run(view, dashboardText(view.output).join(' ')); }
-  finally { view.unmount(); delete globalThis[CLIENT_STATE]; delete globalThis.document; }
+  const Screen = (screenProps) => createElement(TaskOrganizationFilterProvider, null, createElement(DashboardView, screenProps));
+  const view = mountDom(Screen, { focusPreference: 'team', onFocusChange() {}, onNavigate() {}, ...props }, { ...filterState(tasks), people });
+  try { run(view.host.textContent); }
+  finally { view.unmount(); }
 }
 
-test('Özet yönetim kartlarının tamamını korur ve her tarihe tek ad verir', () => withDashboard({}, (_view, text) => {
+test('Özet yönetim kartlarının tamamını korur ve her tarihe tek ad verir', () => withDashboard({}, (text) => {
   for (const expected of [
-    'Toplam görev', 'Geciken', 'Plan bütünlüğü', 'Portföy sağlığı', 'RAG', 'Durum dağılımı', 'Gecikme yaşlandırması',
-    'Tamamlanma eğilimi', 'gerçekleşen bitiş tarihinde sayılır', 'Ekip iş yükü', 'Yaklaşan teslimler', 'Raporlar'
+    'Toplam görev', 'Geciken', 'Plan bütünlüğü', 'Portföy sağlığı', 'Durum dağılımı', 'Gecikme yaşlandırması',
+    'Tamamlanma eğilimi', 'Ekip iş yükü', 'Yaklaşan teslimler', 'Bağımlılık riski', 'Kararınızı bekleyenler'
   ]) {
     assert.ok(text.includes(expected), `Özet "${expected}" içermelidir`);
   }
@@ -226,13 +216,17 @@ test('Özet yönetim kartlarının tamamını korur ve her tarihe tek ad verir',
   assert.doesNotMatch(text, /Hedef tarihi|Hedef bitiş/);
 }));
 
+test('tamamlanma eğilimi tanımı gerçekleşen bitişi söyler', () => {
+  assert.match(WIDGET_VIEWS.trend.about({ unknown: 0 }), /gerçekleşen bitiş tarihinde sayılır/);
+});
+
 test('plan ayrıntıları kapalıyken plan bütünlüğü yalnızca temel alanları denetler', () => {
-  withDashboard({ planDetails: false }, (_view, text) => {
+  withDashboard({ planDetails: false }, (text) => {
     assert.ok(text.includes('Sorumlusuz görev'));
     assert.ok(text.includes('Terminsiz görev'));
     assert.doesNotMatch(text, /Tarihsiz görev|Dağılım ağacına bağlanmamış görev/);
   });
-  withDashboard({ planDetails: true }, (_view, text) => {
+  withDashboard({ planDetails: true }, (text) => {
     assert.match(text, /Tarihsiz görev/);
     assert.match(text, /Dağılım ağacına bağlanmamış görev/);
   });

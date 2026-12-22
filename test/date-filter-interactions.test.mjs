@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React, { useState } from 'react';
-import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
+import { button, click, columnFilter, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
 import { dateMatchesFilter } from '../src/components/dateMatchesFilter.js';
 import { calendarMonthLabel, todayIso } from '../src/components/datePickerCalendar.js';
 import { addDays, fmtISO, setAppDateDisplayFormat } from '../src/scheduling/dates/index.js';
@@ -71,7 +71,7 @@ for (const generic of [false, true])
   test(`${generic ? 'Genel' : 'Tarih'} sütun süzgeci takvim seçimini Uygula işlemine kadar korur`, () => {
     const view = mountDom(FilterTable, { generic });
     try {
-      click(button('Tarih'));
+      click(columnFilter('Tarih'));
       click(button('Önce'));
       selectDay(todayIso());
       assert.equal(document.querySelectorAll('tbody tr').length, 2);
@@ -95,19 +95,19 @@ for (const generic of [false, true]) {
     test(`${generic ? 'Genel' : 'Tarih'} süzgecinde ${mode} tarihleri ve kapsanan uçlar uygulanır, Temizle geri alır (${from})`, () => {
       const view = mountDom(FilterTable, { generic });
       try {
-        click(button('Tarih'));
+        click(columnFilter('Tarih'));
         click(button(mode));
         selectDay(from);
         if (to) selectDay(to, 1);
         click(button('Uygula'));
         assert.equal(document.querySelector('tbody').textContent, expected);
-        const anchor = button('Tarih');
+        const anchor = columnFilter('Tarih');
         assert.equal(document.activeElement, anchor);
         assert.ok(anchor.classList.contains('has-filter'));
         click(anchor);
         click(button('Temizle'));
         assert.equal(document.querySelectorAll('tbody tr').length, 2);
-        assert.ok(!button('Tarih').classList.contains('has-filter'));
+        assert.ok(!columnFilter('Tarih').classList.contains('has-filter'));
       } finally {
         view.unmount();
       }
@@ -116,7 +116,7 @@ for (const generic of [false, true]) {
   test(`${generic ? 'Genel' : 'Tarih'} süzgeci iç içe Escape, odak ve dış tıklamayı korur`, () => {
     const view = mountDom(FilterTable, { generic });
     try {
-      const anchor = button('Tarih');
+      const anchor = columnFilter('Tarih');
       click(anchor);
       click(button('Önce'));
       click(button('Takvimden tarih seç'));
@@ -143,7 +143,7 @@ for (const generic of [false, true]) {
     const view = mountDom(FilterTable, { generic });
     try {
       setAppDateDisplayFormat('dd/mm/yyyy');
-      click(button('Tarih'));
+      click(columnFilter('Tarih'));
       click(button('Önce'));
       const input = document.querySelector('.date-input-shell input');
       enter(input, '31/02/2026');
@@ -153,7 +153,7 @@ for (const generic of [false, true]) {
       // Uygula tıklamasındaki bulanıklık, taslağı uygulamadan önce işler.
       click(button('Uygula'));
       assert.equal(document.querySelector('tbody').textContent, '2026-09-10');
-      click(button('Tarih'));
+      click(columnFilter('Tarih'));
       click(button('Hızlı'));
       click(button('Bugün'));
       click(button('Uygula'));
@@ -161,7 +161,7 @@ for (const generic of [false, true]) {
         document.querySelectorAll('tbody tr').length,
         ['2026-09-10', '2026-09-20'].filter((day) => day === todayIso()).length
       );
-      click(button('Tarih'));
+      click(columnFilter('Tarih'));
       click(button('Temizle'));
       assert.equal(document.querySelectorAll('tbody tr').length, 2);
     } finally {
@@ -222,7 +222,7 @@ for (const label of ['Başlangıç', 'Bitiş', 'Termin']) {
   test(`Liste ${label} takvim süzgeci gerçek satırları daraltır`, () => {
     const view = mountDom(TasksScreen, {}, filterState());
     try {
-      click(button(label));
+      click(columnFilter(label));
       click(button('Arası'));
       selectDay('2026-09-10');
       selectDay('2026-09-20', 1);
@@ -240,7 +240,7 @@ for (const label of ['Başlangıç', 'Bitiş', 'Termin']) {
           rows.some((row) => row.includes(name)),
           name
         );
-      click(button(label));
+      click(columnFilter(label));
       click(button('Temizle'));
       assert.equal(document.querySelectorAll('tbody tr').length, tasks.length);
     } finally {
@@ -278,7 +278,7 @@ for (const category of ['Toplam Görev', 'Tamamlanan', 'Devam eden', 'Yapılacak
     );
     try {
       for (const label of ['Başlangıç', 'Bitiş', 'Termin']) {
-        click(button(label));
+        click(columnFilter(label));
         click(button('Arası'));
         selectDay('2026-09-10');
         selectDay('2026-09-20', 1);
@@ -295,12 +295,12 @@ for (const category of ['Toplam Görev', 'Tamamlanan', 'Devam eden', 'Yapılacak
         assert.equal(document.querySelectorAll('tbody tr').length, expected.length);
         for (const task of expected)
           assert.ok(document.querySelector('tbody').textContent.includes(task.task));
-        click(button(label));
+        click(columnFilter(label));
         click(button('Temizle'));
         assert.equal(document.querySelectorAll('tbody tr').length, data.length);
       }
       const label = 'Başlangıç';
-      const anchor = button(label);
+      const anchor = columnFilter(label);
       click(anchor);
       click(button('Önce'));
       click(button('Takvimden tarih seç'));
@@ -342,7 +342,7 @@ function SeparatePickers() {
 test('Başka tarih girdisinin portalı üst süzgecin içi sayılmaz; bağımsız alan klavyeyle çalışır', () => {
   const view = mountDom(SeparatePickers);
   try {
-    click(button('Tarih'));
+    click(columnFilter('Tarih'));
     click(button('Önce'));
     const separate = document.querySelector('[aria-label="Bağımsız tarih"]');
     click(button('Takvimden tarih seç', separate.parentElement));
@@ -384,7 +384,7 @@ test('Süzgeç ve takvim açılıp kapanınca yerel dinleyiciler temizlenir', ()
   const view = mountDom(FilterTable);
   try {
     for (let i = 0; i < 3; i++) {
-      click(button('Tarih'));
+      click(columnFilter('Tarih'));
       click(button('Önce'));
       click(button('Takvimden tarih seç'));
       key('Escape');
@@ -406,6 +406,13 @@ function DashboardScreen(props) {
   );
 }
 
+/** Sayı kartına basmak ayrıntı penceresini doğrudan açar. */
+function openNumberCard(name) {
+  const card = [...document.querySelectorAll('.number-card')].find((node) => node.querySelector('.number-card-label').textContent.trim() === name);
+  assert.ok(card, `${name} kartı bulunmalıdır`);
+  click(card);
+}
+
 for (const [category, initial, filtered] of [
   ['Toplam Görev', 5, 2],
   ['Tamamlanan', 2, 1],
@@ -413,7 +420,7 @@ for (const [category, initial, filtered] of [
   ['Yapılacak', 1, 0],
   ['Geciken', 1, 1]
 ])
-  test(`Özet ${category} kartından Tüm görevleri gör akışı tarih süzgecini kullanır`, () => {
+  test(`Özet ${category} kartından açılan ayrıntı penceresi tarih süzgecini kullanır`, () => {
     const today = todayIso();
     const data = ['done', 'done', 'in_progress', 'todo', 'todo'].map((status, index) => ({
       ...tasks[0],
@@ -425,27 +432,21 @@ for (const [category, initial, filtered] of [
       targetFinish: fmtISO(addDays(today, [0, 3, 1, 2, -1][index])),
       actualFinish: status === 'done' ? today : null
     }));
-    const view = mountDom(DashboardScreen, { focusPreference: 'projects' }, filterState(data));
+    const view = mountDom(DashboardScreen, { focusPreference: 'projects', layout: 'projects:counts' }, filterState(data));
     try {
-      const label = [...document.querySelectorAll('.stat .label')].find(
-        (node) =>
-          node.textContent.trim() === (category === 'Toplam Görev' ? 'Toplam görev' : category)
-      );
-      assert.ok(label, `${category} kartı bulunmalıdır`);
-      click(label.closest('[role="button"]'));
-      click(button('Tüm görevleri gör'));
+      openNumberCard(category === 'Toplam Görev' ? 'Toplam görev' : category);
       assert.equal(
         document.querySelector('.kpi-task-modal h2').textContent,
         category === 'Toplam Görev' ? 'Toplam görev' : category
       );
       assert.equal(document.querySelectorAll('.kpi-task-modal tbody tr').length, initial);
       const dateLabel = 'Termin';
-      click(button(dateLabel));
+      click(columnFilter(dateLabel));
       click(button('Önce'));
       selectDay(today);
       click(button('Uygula'));
       assert.equal(document.querySelectorAll('.kpi-task-modal tbody tr').length, filtered);
-      click(button(dateLabel));
+      click(columnFilter(dateLabel));
       click(button('Temizle'));
       assert.equal(document.querySelectorAll('.kpi-task-modal tbody tr').length, initial);
     } finally {
@@ -474,7 +475,7 @@ for (const modal of [false, true])
     try {
       click(button('Sonraki görev sayfası'));
       assert.equal(document.querySelectorAll('tbody tr').length, 5);
-      click(button('Termin'));
+      click(columnFilter('Termin'));
       click(button('Önce'));
       selectDay('2026-09-15');
       click(button('Uygula'));
@@ -482,7 +483,7 @@ for (const modal of [false, true])
       assert.ok(
         document.querySelector('.task-table-pagination').textContent.includes('Sayfa 1 / 1')
       );
-      click(button('Termin'));
+      click(columnFilter('Termin'));
       click(button('Temizle'));
       assert.ok(
         document.querySelector('.task-table-pagination').textContent.includes('Sayfa 1 / 2')
@@ -498,7 +499,7 @@ for (const generic of [false, true])
   test(`${generic ? 'Genel' : 'Tarih'} aralık süzgeci ters bitişi ve geçersiz günü reddeder`, () => {
     const view = mountDom(FilterTable, { generic });
     try {
-      click(button('Tarih'));
+      click(columnFilter('Tarih'));
       click(button('Arası'));
       selectDay('2026-09-20');
       const to = document.querySelectorAll('.date-input-shell input')[1];
@@ -530,7 +531,7 @@ for (const generic of [false, true]) {
         initialFilter: { mode: 'range', from: '2026-09-10', to: '2026-09-20' }
       });
       try {
-        click(button('Tarih'));
+        click(columnFilter('Tarih'));
         click(button(mode));
         const input = document.querySelectorAll('.date-input-shell input')[field];
         enter(input, draft);
@@ -553,7 +554,7 @@ for (const generic of [false, true]) {
   test(`${generic ? 'Genel' : 'Tarih'} süzgeci kiplerden taşınan ters aralığı reddeder ve Temizle çalışır`, () => {
     const view = mountDom(FilterTable, { generic });
     try {
-      click(button('Tarih'));
+      click(columnFilter('Tarih'));
       click(button('Sonra'));
       enter(document.querySelector('.date-input-shell input'), '20/09/2026');
       click(button('Önce'));
@@ -590,7 +591,7 @@ for (const category of [null, 'Toplam Görev', 'Tamamlanan', 'Devam eden', 'Yap�
           ['Geçen hafta', '2026-10-26', '2026-11-01'],
           ['Geçen ay', '2026-10-01', '2026-10-31']
         ]) {
-          click(button(label));
+          click(columnFilter(label));
           click(button('Hızlı'));
           click(button(text));
           assert.ok(button(text).classList.contains('active'));
@@ -599,7 +600,7 @@ for (const category of [null, 'Toplam Görev', 'Tamamlanan', 'Devam eden', 'Yap�
           const expected = data.filter((task) => task[field] >= from && task[field] <= to);
           assert.equal(document.querySelectorAll('tbody tr').length, expected.length);
           for (const task of expected) assert.ok(document.querySelector('tbody').textContent.includes(task.task));
-          click(button(label));
+          click(columnFilter(label));
           assert.ok(button(text).classList.contains('active'), 'Seçili dönem yeniden açılınca korunmalıdır');
           click(button('Temizle'));
           assert.equal(document.querySelectorAll('tbody tr').length, data.length);
@@ -645,7 +646,7 @@ for (const generic of [false, true])
     test(`${generic ? 'Genel' : 'Tarih'} süzgeci boş aralık uçlarının mevcut anlamını korur (${from}, ${to})`, () => {
       const view = mountDom(FilterTable, { generic });
       try {
-        click(button('Tarih'));
+        click(columnFilter('Tarih'));
         click(button('Arası'));
         const inputs = document.querySelectorAll('.date-input-shell input');
         enter(inputs[0], from);
@@ -666,14 +667,12 @@ for (const dashboard of [false, true])
     test(`${dashboard ? 'Özet KPI' : 'Liste'} ${preset} süzgeci açıkken dönem sınırını yeniler`, (t) => {
       // Ana sayfa kurum takviminin gününü, Liste bilgisayarın gününü izler; an her birinin kendi gece yarısından öncedir.
       t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(`${now}T23:59:59${dashboard ? '+03:00' : ''}`) });
-      const view = mountDom(dashboard ? DashboardScreen : TasksScreen, dashboard ? { focusPreference: 'projects' } : {}, filterState(calendarTasks));
+      const view = mountDom(dashboard ? DashboardScreen : TasksScreen, dashboard ? { focusPreference: 'projects', layout: 'projects:counts' } : {}, filterState(calendarTasks));
       try {
         if (dashboard) {
-          const card = [...document.querySelectorAll('.stat .label')].find((node) => node.textContent.trim() === 'Toplam görev');
-          click(card.closest('[role="button"]'));
-          click(button('Tüm görevleri gör'));
+          openNumberCard('Toplam görev');
         }
-        click(button('Termin'));
+        click(columnFilter('Termin'));
         click(button(preset));
         click(button('Uygula'));
         assert.equal(document.querySelectorAll('tbody tr').length, before);

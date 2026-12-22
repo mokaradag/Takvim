@@ -69,7 +69,7 @@ test('zaman şeridi geçen haftanın pazartesisinden beş hafta sürer', () => {
   assert.equal(fmtISO(frame.start), '2026-09-07');
   assert.equal(frame.days, 35);
   assert.equal(frame.today, 9);
-  assert.deepEqual(frame.weeks.map((week) => week.label), ['7–13 Eyl', 'Bu hafta', '21–27 Eyl', '28 Eyl–4 Eki', '5–11 Eki']);
+  assert.deepEqual(frame.weeks.map((week) => week.label), ['07 Eyl', 'Bu hafta', '21 Eyl', '28 Eyl', '05 Eki']);
   // Bitiş günü dahildir: çubuk ertesi günün sınırında biter.
   assert.deepEqual(taskSpan(tasks[0], frame), { done: false, from: 0, to: 5, due: 5, lateDays: 5, progress: 0 });
   assert.deepEqual(taskSpan(tasks[4], frame), { done: true, from: null, to: null, due: -5, lateDays: 0, progress: 0 });
@@ -124,17 +124,15 @@ test('ana sayfa odağı düğmeyle değişir ve özet seçilen kümeden hesaplan
   } finally { view.unmount(); }
 });
 
-test('durum dağılımı satırı tek düğmedir; seçimi yapar ve görev kartını açar', (t) => {
+test('durum dağılımı satırı tek düğmedir ve görev kartını açar', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 8, 16, 12) });
   const state = { ...filterState(tasks.map((task) => ({ sorumlu: [], ...task }))), people, currentUser: { id: '1' } };
-  const Screen = () => createElement(TaskOrganizationFilterProvider, null, createElement(DashboardView, { focusPreference: 'projects', onFocusChange() {}, onNavigate() {} }));
+  const Screen = () => createElement(TaskOrganizationFilterProvider, null, createElement(DashboardView, { focusPreference: 'projects', layout: 'projects:status', onFocusChange() {}, onNavigate() {} }));
   const view = mountDom(Screen, {}, state);
   try {
-    const legend = view.host.querySelector('.dashboard-status-legend');
-    assert.equal(legend.querySelectorAll('[role="button"], [tabindex]').length, 0, 'Düğme başka bir düğmenin içinde olmamalıdır.');
-    const row = [...legend.querySelectorAll('button')].find((item) => item.textContent.includes('Geciken'));
-    click(row);
-    assert.equal(row.getAttribute('aria-pressed'), 'true');
+    const legend = view.host.querySelector('.viz-legend-list');
+    assert.equal(legend.querySelectorAll('button button, [role="button"]').length, 0, 'Düğme başka bir düğmenin içinde olmamalıdır.');
+    click([...legend.querySelectorAll('button')].find((item) => item.textContent.includes('Geciken')));
     assert.match(document.querySelector('.rich-tip').textContent, /Geciken/);
   } finally { view.unmount(); }
 });

@@ -1,6 +1,5 @@
-import { diffDays } from '../../scheduling/dates/index.js';
-
-function personIndexes(people = []) {
+/** Kişi dizininin sicil ve kimlik anahtarları. */
+export function personIndexes(people = []) {
   const byEmployeeNo = new Map();
   const byId = new Map();
   for (const person of people || []) {
@@ -10,7 +9,14 @@ function personIndexes(people = []) {
   return { byEmployeeNo, byId };
 }
 
-function taskAssigneeEntries(task, indexes) {
+/** Kişinin iş yükü satırındaki anahtarı: önce sicil, sonra kimlik, en son ad. */
+export function assigneeKey({ employeeNo, id, name }) {
+  if (employeeNo != null) return `sicil:${employeeNo}`;
+  return id != null ? `kimlik:${id}` : `ad:${name}`;
+}
+
+/** Görevin sorumluları; adı görünen ama sicili kapalı olan kişi de satır alır. */
+export function taskAssigneeEntries(task, indexes) {
   const projectedNames = Array.isArray(task.assigneeDisplayNames) ? task.assigneeDisplayNames : [];
   const names = (projectedNames.length ? projectedNames : (task.sorumlu || []))
     .map((name) => String(name || '').trim());
@@ -51,41 +57,9 @@ function taskAssigneeEntries(task, indexes) {
       : directoryPerson;
     return {
       id: assigneeId,
-      key: resolvedEmployeeNo ? `sicil:${resolvedEmployeeNo}` : assigneeId ? `kimlik:${assigneeId}` : `ad:${name}`,
+      key: assigneeKey({ employeeNo: resolvedEmployeeNo, id: assigneeId, name }),
       name,
       person
     };
   });
-}
-
-/** Görev kapsamlı Sicil kimliğini koruyarak ekip iş yükü satırlarını üretir. */
-export function selectDashboardWorkload(tasks = [], people = [], referenceDay, limit = 5, teamIds = null) {
-  const indexes = personIndexes(people);
-  const rows = new Map();
-  for (const task of tasks || []) {
-    for (const assignee of taskAssigneeEntries(task, indexes)) {
-      if (teamIds && !teamIds.has(assignee.id)) continue;
-      if (!rows.has(assignee.key)) {
-        rows.set(assignee.key, {
-          id: assignee.key,
-          name: assignee.name,
-          person: assignee.person,
-          total: 0,
-          done: 0,
-          late: 0,
-          active: 0
-        });
-      }
-      const row = rows.get(assignee.key);
-      row.total += 1;
-      if (task.status === 'done') row.done += 1;
-      else row.active += 1;
-      if (task.status !== 'done' && task.targetFinish && diffDays(task.targetFinish, referenceDay) < 0) row.late += 1;
-    }
-  }
-  const selected = [...rows.values()]
-    .sort((left, right) => right.total - left.total || left.name.localeCompare(right.name, 'tr'))
-    .slice(0, limit);
-  const max = selected.reduce((peak, row) => Math.max(peak, row.total), 1);
-  return selected.map((row) => ({ ...row, share: row.total / max }));
 }

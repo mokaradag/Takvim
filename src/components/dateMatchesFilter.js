@@ -21,13 +21,16 @@ export const DATE_FILTER_PRESETS = [
   ['nextMonth', 'Gelecek ay'],
   ['last7', 'Son 7 gün'],
   ['last30', 'Son 30 gün'],
-  ['next30', 'Sonraki 30 gün']
+  ['next30', 'Sonraki 30 gün'],
+  ['none', 'Tarihsiz']
 ];
 
 export function dateMatchesFilter(iso, spec, referenceDay = today()) {
   if (!spec) return true;
+  if (spec.mode === 'preset' && spec.preset === 'none') return !iso;
   const t = referenceDay;
-  // EKSİK ya da çözülemeyen tarih hiçbir aralıkla eşleşmez.
+  // EKSİK ya da çözülemeyen tarih hiçbir aralıkla eşleşmez; onu yalnızca
+  // "Tarihsiz" ön ayarı gösterir.
   //
   // Ölçüt `parseDate`in SESSİZ YEDEĞİdir: `parseDate(value)` yalancı (falsy)
   // her değerde `new Date()` — yani BUGÜNÜ — döndürür. Elenmezlerse tarihsiz

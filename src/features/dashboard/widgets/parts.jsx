@@ -1,0 +1,151 @@
+'use client';
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { Icons } from '../../../components/icons.jsx';
+import { HoverListCard } from '../../../components/ui-extras.jsx';
+import { AvatarStack, StatusIcon } from '../../../components/ui.jsx';
+import { diffDays, fmt } from '../../../scheduling/dates/index.js';
+import { getStatus } from '../../../scheduling/metrics/index.js';
+import { isOpen } from '../homeMetrics.js';
+import { sortByDue } from '../horizon.js';
+
+/** Ana sayfa bileşenlerinin ortak verisi: süzülmüş görevler, gün, kişiler ve eylemler. */
+const HomeContext = createContext(null);
+export const HomeProvider = HomeContext.Provider;
+export const useHome = () => useContext(HomeContext);
+
+/** Öğenin iç ölçüsü; grafikler yerine göre çizilir. Ölçü gelene kadar 0'dır. */
+export function useSize() {
+  const observer = useRef(null);
+  const [size, setSize] = useState([0, 0]);
+  const ref = useCallback((element) => {
+    observer.current?.disconnect();
+    observer.current = null;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    observer.current = new ResizeObserver(() => setSize([element.clientWidth, element.clientHeight]));
+    observer.current.observe(element);
+  }, []);
+  return [ref, size[0], size[1]];
+}
+
+/** Listeye sığan satır sayısı; ölçü yokken `fallback`. */
+export function fitRows(height, rowHeight, fallback) {
+  return height ? Math.max(1, Math.floor(height / rowHeight)) : fallback;
+}
+
+/** Kart, sığmayan satır sayısını buradan öğrenir ve altına yazar. */
+export const HiddenRowsContext = createContext(null);
+
+/**
+ * Karta sığan satırlar. Sığmayanlar sessizce atılmaz: sayıları kartın altında
+ * yazar ve geniş görünümü açar. `reserved` satır olmayan bölümlerin yüksekliğidir.
+ */
+export function useFit(rows, { rowHeight, fallback, large = false, reserved = 0 }) {
+  const report = useContext(HiddenRowsContext);
+  const [ref, width, height] = useSize();
+  const count = large ? rows.length : Math.min(rows.length, fitRows(height ? Math.max(rowHeight, height - reserved) : 0, rowHeight, fallback));
+  const hidden = rows.length - count;
+  useLayoutEffect(() => {
+    report?.(hidden);
+    return () => report?.(0);
+  }, [report, hidden]);
+  return { ref, width, height, rows: rows.slice(0, count) };
+}
+
+export const VIZ_COLOR = Object.freeze({
+  done: 'var(--status-done)',
+  in_progress: 'var(--status-progress)',
+  todo: 'var(--viz-todo)',
+  overdue: 'var(--status-overdue)'
+});
+
+export function relativeDue(task, today) {
+  if (!isOpen(task)) return task.actualFinish ? fmt(task.actualFinish) : 'Tamamlandı';
+  if (!task.targetFinish) return 'Termin yok';
+  const days = diffDays(task.targetFinish, today);
+  if (days < 0) return `${-days} gün gecikti`;
+  if (days === 0) return 'Bugün';
+  return days === 1 ? 'Yarın' : `${days} gün`;
+}
+
+/** Görev satırı: durum simgesi, ad, proje ve sağda tek bir bilgi. */
+export function TaskLine({ task, note, people = false, meta }) {
+  const { today, openTask } = useHome();
+  const status = getStatus(task, today).id;
+  return (
+    <button type="button" className="task-line" onClick={() => openTask(task)}>
+      <StatusIcon id={status} />
+      <span className="task-line-main">
+        <b>{task.task}</b>
+        <small>{meta ?? task.proje}</small>
+      </span>
+      {people && <AvatarStack names={task.sorumlu} personIds={task.assigneeIds} people={task.assigneeAvatarIdentities} max={2} size="sm" />}
+      <em className={status === 'overdue' ? 'is-late' : undefined}>{note ?? relativeDue(task, today)}</em>
+    </button>
+  );
+}
+
+const HOVER_LIMIT = 8;
+
+/**
+ * Bir grafik işaretinin arkasındaki görevler. Üzerine gelince ya da tıklayınca
+ * liste açılır; listenin altındaki düğme ayrıntı penceresine götürür.
+ */
+export function TaskMark({ title, items, summary, label, className = '', style, buttonStyle, children }) {
+  const { openDetail } = useHome();
+  return (
+    <HoverListCard
+      childIsTrigger
+      wrapperClass={`viz-mark ${className}`}
+      wrapperStyle={style}
+      title={title}
+      items={sortByDue(items)}
+      limit={HOVER_LIMIT}
+      summary={summary}
+      hideListHead
+      emptyText="Bu kümede görev yok."
+      onViewAll={(opener) => openDetail(title, items, opener)}
+      renderItem={(task) => <TaskLine key={task.id} task={task} />}
+    >
+      <button type="button" aria-label={label} style={buttonStyle}>{children}</button>
+    </HoverListCard>
+  );
+}
+
+/** Yığılmış çubuk: her parça kendi görev listesini açar. */
+export function StackBar({ name, segments, scale = 1 }) {
+  return (
+    <span className="viz-stack" style={{ width: `${scale * 100}%` }}>
+      {segments.filter((segment) => segment.items.length).map((segment) => (
+        <TaskMark
+          key={segment.id}
+          title={`${name}: ${segment.label}`}
+          items={segment.items}
+          label={`${name}, ${segment.label}: ${segment.items.length} görev`}
+          style={{ flexGrow: segment.items.length, flexBasis: 0 }}
+          buttonStyle={{ '--mark': segment.color }}
+        />
+      ))}
+    </span>
+  );
+}
+
+export function NumberTip({ rows }) {
+  return (
+    <dl className="tip-rows">
+      {rows.map(([label, value, key]) => (
+        <div key={label}><dt>{key && <i className={`viz-key ${key}`} aria-hidden="true" />}{label}</dt><dd>{value}</dd></div>
+      ))}
+    </dl>
+  );
+}
+
+export function EmptyNote({ children }) {
+  return <p className="widget-empty"><Icons.Check size={16} aria-hidden="true" />{children}</p>;
+}
+
+/** Yük parçaları her kişi ve birim grafiğinde aynı sıradadır. */
+export const loadSegments = (row) => [
+  { id: 'late', label: 'geciken', items: row.late, color: VIZ_COLOR.overdue },
+  { id: 'week', label: 'bu hafta teslim', items: row.week, color: VIZ_COLOR.in_progress },
+  { id: 'rest', label: 'sonra', items: row.rest, color: VIZ_COLOR.todo }
+];

@@ -313,11 +313,12 @@ test('tüm üretim Avatar/AvatarStack çağrıları kişi veya kanonik kimlik ta
     'src/features/dashboard/Horizon.jsx',
     'src/features/daily-brief/DailyBrief.jsx',
     'src/features/project/ProjectWorkspaceView.jsx',
-    // Raporlar "Kaynak kullanımı" ve Özet "Ekip iş yükü" kartları avatarı artık
-    // ortak kişi ölçüm tablosu üzerinden çizer; kimlik güvencesi orada aranır.
-    'src/components/PeopleMetricTable.jsx',
+    // Ana sayfa bileşenleri avatarı kişi satırı ve görev satırı üzerinden çizer.
+    'src/features/dashboard/widgets/lists.jsx',
+    'src/features/dashboard/widgets/parts.jsx',
     'src/features/kanban/KanbanView.jsx',
-    'src/features/dashboard/DashboardView.jsx',
+    'src/features/dashboard/KpiTaskModal.jsx',
+    'src/features/dashboard/TaskBreakdown.jsx',
     'src/features/task-detail/TaskDrawer.jsx',
     'src/features/task-detail/ReadOnlyTaskDrawer.jsx',
     'src/features/calendar/CalendarView.jsx',

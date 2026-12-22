@@ -24,10 +24,14 @@ test('zorunlu renk kipinde yerel seçim kutusu yerel oka döner; olağan temada 
 
 test('başlıktaki rozetler ham veri rengi değil mürekkep belirteçlerini kullanır', () => {
   const reports = read('src/features/reports/ReportsView.jsx');
-  const dashboard = read('src/features/dashboard/DashboardView.jsx');
+  const widgets = read('src/app/styles/widgets.css');
   assert.match(reports, /className="badge" style=\{\{ color: aging\.total \? 'var\(--status-overdue-ink\)' : 'var\(--status-done-ink\)' \}\}/);
-  assert.match(dashboard, /'var\(--status-done-ink\)' : 'var\(--status-blocked-ink\)'/);
-  assert.doesNotMatch(dashboard, /className="badge"\s*style=\{\{ color: [^}]*'var\(--c-amber\)'/);
+  // Ana sayfada yazı yalnızca gecikmede renklenir ve mürekkep tonunu kullanır.
+  assert.match(widgets, /\.is-late \{ color: var\(--status-overdue-ink\); \}/);
+  // Ham durum rengi yalnızca simgede durur, yazıda değil.
+  const rawInk = [...widgets.matchAll(/([^{}]+)\{[^{}]*(?:^|[\s;])color:\s*var\(--(?:status-(?:overdue|done|progress|watch)|c-[a-z]+)\)/gm)]
+    .map((match) => match[1].trim());
+  assert.deepEqual(rawInk.filter((selector) => !/svg$/.test(selector)), []);
 });
 
 test('rapor durum metinleri okunabilir mürekkep belirteçlerini kullanır', () => {

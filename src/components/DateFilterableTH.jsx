@@ -4,35 +4,23 @@ import ReactDOM from 'react-dom';
 import { appZoom } from '../lib/zoom';
 import { clampOverlayToViewport } from './overlayPlacement.js';
 import { measureNaturalRect } from './overlayMeasurement.js';
+import { ColumnHeading, ariaSort } from './ColumnHeading.jsx';
 import { DateInput } from './DateInput';
 import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
 import { DATE_FILTER_PRESETS } from './dateMatchesFilter.js';
 import { Icons } from './icons';
 
-
-export function DateFilterableTH({ label, sortKey, onSort, filter, onFilter, style }) {
+export function DateFilterableTH({ label, title, align, sortKey, firstSort, onSort, filter, onFilter, style }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef(null);
   const active = !!filter;
 
   return (
-    <th className={`filterable-th${open ? ' is-filter-open' : ''}`} style={style}>
-      <button
-        type="button"
-        ref={anchorRef}
-        aria-expanded={open}
-        className={`col-th-btn${active ? ' has-filter' : ''}${sortKey ? ' is-sorted' : ''}`}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span>{label}</span>
-        {sortKey === 'asc' && <Icons.ChevronUp size={11} />}
-        {sortKey === 'desc' && <Icons.ChevronDown size={11} />}
-        {active && <span className="col-th-dot" />}
-        <Icons.Filter size={10} className="col-th-filter-ico" />
-      </button>
+    <th className={`filterable-th${open ? ' is-filter-open' : ''}`} style={style} scope="col" data-align={align} aria-sort={ariaSort(sortKey)}>
+      <ColumnHeading label={label} title={title} sort={sortKey} firstSort={firstSort} onSort={onSort} filtered={active} open={open} onToggle={() => setOpen((value) => !value)} anchorRef={anchorRef} />
       {open && (
         <DateColumnFilter
-          label={label}
+          label={title || label}
           anchor={anchorRef.current}
           value={filter}
           onChange={onFilter}
@@ -144,7 +132,7 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
       }}
     >
       <div className="col-filter-head">
-        <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.01em', color: 'var(--text-dim)' }}>{label}</span>
+        <strong>{label}</strong>
       </div>
       {onSort && (
         <div className="col-filter-sort">

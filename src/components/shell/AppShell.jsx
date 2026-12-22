@@ -300,6 +300,11 @@ export default function AppShell() {
           onFocusChange={(focus) => setTweak('homeFocus', focus)}
           planDetails={t.planDetails}
           onNavigate={navigate}
+          layout={t.homeLayout}
+          onLayoutChange={(layout) => setTweak('homeLayout', layout)}
+          widgetStyle={t.widgetStyle}
+          onWidgetStyleChange={(style) => setTweak('widgetStyle', style)}
+          dataMode={session?.dataMode}
         />
       );
       case 'veri': return (

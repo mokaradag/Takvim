@@ -192,11 +192,13 @@ test("ince ayar varsayılanı uygulamanın tükettiği ayarları tam sunar", () 
     'hiddenTaskColumns',
     'highContrast',
     'homeFocus',
+    'homeLayout',
     'landingView',
     'planDetails',
     'showArchivedProjects',
     'showEmblem',
-    'theme'
+    'theme',
+    'widgetStyle'
   ]);
 });
 

@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 
 import { dueTone } from '../src/features/team/upcomingTaskPolicy.js';
 import { selectStatusDistribution } from '../src/features/dashboard/statusDistribution.js';
+import { dependencyRisks, numberCards } from '../src/features/dashboard/homeMetrics.js';
 import { withCompletionStamp } from '../src/state/appState.js';
 
 function read(path) {
@@ -103,12 +104,9 @@ test('rozetler ve halka aynı kovalardan beslenir: hiçbir görev iki kez sayıl
 });
 
 test('Özet rozetleri kova listelerinden türetilir', () => {
-  const dashboard = read('src/features/dashboard/DashboardView.jsx');
-  assert.match(dashboard, /const bucketItems = useMemo\(/);
-  assert.match(dashboard, /const progressTasks = bucketItems\.get\('in_progress'\) \|\| \[\]/);
-  assert.match(dashboard, /const overdueTasks = bucketItems\.get\('overdue'\) \|\| \[\]/);
-  // Durum alanını doğrudan okuyan eski süzgeçler geri dönmemeli.
-  assert.doesNotMatch(dashboard, /tasks\.filter\(t => t\.status === 'in_progress'\)/);
+  const cards = new Map(numberCards({ tasks: board(), today: TODAY }).map((card) => [card.id, card.items.length]));
+  // Termini geçmiş devam eden görev yalnızca "Geciken" kartında sayılır.
+  assert.deepEqual([...cards], [['all', 5], ['overdue', 2], ['in_progress', 1], ['todo', 1], ['done', 1]]);
 });
 
 /* ── 3. Kanban ──────────────────────────────────────────────────── */
@@ -132,10 +130,17 @@ test('Kanban vurgu zamanlayıcısı sökülmede temizlenir', () => {
 test('risk kartı yalnızca BEKLEYEN öncülleri sayar', () => {
   // Kart daha önce `deps.length` yazıyordu: tamamlanmış öncülleri de sayan bir
   // rakamdı, "3 bekleyen bağımlılık" derken yalnızca biri bekliyor olabiliyordu.
-  const dashboard = read('src/features/dashboard/DashboardView.jsx');
-  assert.match(dashboard, /const blocking = \(task\.deps \|\| \[\]\)\.filter/);
-  assert.match(dashboard, /\{blockingCount\} bekleyen bağımlılık/);
-  assert.doesNotMatch(dashboard, /\{t\.deps\.length\} bekleyen bağımlılık/);
+  const network = [
+    { id: 'bitti', status: 'done', plannedFinish: '2026-08-10' },
+    { id: 'bekliyor', status: 'todo', plannedFinish: '2026-08-25' },
+    { id: 'iş', status: 'todo', plannedStart: '2026-08-24', deps: [{ id: 'bitti', type: 'FS' }, { id: 'bekliyor', type: 'FS' }, { id: 'görünmeyen', type: 'FS' }] }
+  ];
+  const [risk, ...rest] = dependencyRisks(network, network, TODAY);
+  assert.equal(rest.length, 0);
+  assert.equal(risk.blockingCount, 1);
+  assert.equal(risk.predecessor.id, 'bekliyor');
+  assert.equal(risk.gapDays, -2);
+  assert.match(read('src/features/dashboard/widgets/lists.jsx'), /\{risk\.blockingCount\} bekleyen bağımlılık/);
 });
 
 /* ── 5. Tarihe duyarlı hesaplar ─────────────────────────────────── */
@@ -161,7 +166,7 @@ test('tamamlanma kronolojisi YALNIZCA gerçekleşen bitişten okunur', () => {
   // görevi eğriye hiç sokmuyordu. Planlanan bitişi YEDEK saymak ise ters
   // yönde yanlıştı: gelecek aya planlanmış bir tamamlanma eğriye gelecek ay
   // giriyor, gecikmiş bir plan görevi geçmişte bitmiş gösteriyordu.
-  for (const file of ['src/features/dashboard/DashboardView.jsx', 'src/features/reports/ReportsView.jsx']) {
+  for (const file of ['src/features/dashboard/homeMetrics.js', 'src/features/reports/ReportsView.jsx']) {
     const source = read(file);
     assert.doesNotMatch(source, /actualFinish \|\| t?\.?plannedFinish/, `${file} planı gerçekleşen yerine koymamalı`);
     assert.match(source, /taskCompletionDate/, `${file} ortak tamamlanma seçicisini kullanmalı`);

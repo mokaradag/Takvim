@@ -102,12 +102,6 @@
   color: var(--text-muted);
 }
 
-/* Tablo sütun başlığındaki düğmeler. Etkin süzgeç vurgu mürekkebiyle belirir. */
-.tbl thead th .col-th-btn { color: inherit; }
-.tbl thead th .col-th-btn:is(:hover, .has-filter) { color: var(--text); }
-.tbl thead th .col-th-btn.has-filter .col-th-filter-ico { color: var(--accent-ink); }
-.tbl thead th .col-th-dot { background: var(--accent-ink); }
-
 /* ── Seçim denetimleri ─────────────────────────────────────────────
    Tek seçim: yumuşak iz üzerinde, seçili dilim açık bir yüzey olarak yükselir.
    Seçim yalnız renge dayanmaz; dilimin çevresindeki ince çizgi ve metin,
@@ -404,26 +398,18 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
 /* Grafik hareketlerini yalnızca veri görsellerinde yeniden etkinleştir. */
 .chart-area + polyline { stroke-dasharray: 2400; stroke-dashoffset: 2400; animation: drawLine 1s .05s cubic-bezier(.2,.8,.2,1) forwards; }
 .card svg[viewBox^='0 0 600 '] polygon { opacity: 0; animation: chartDataFade .65s cubic-bezier(.2,.8,.2,1) forwards; }
-.card .donut-slices { opacity: 0; animation: chartDataFade .55s cubic-bezier(.2,.8,.2,1) forwards; }
-.bar-row > div:nth-child(2) > div { transform-origin: left center; animation: chartGrowX .7s cubic-bezier(.2,.8,.2,1) both; }
 .velocity-bars .vel-bar { transform-origin: center bottom; animation: chartGrowY .7s cubic-bezier(.2,.8,.2,1) both; }
 @keyframes chartDataFade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes chartGrowX { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes chartGrowY { from { transform: scaleY(.05); } to { transform: scaleY(1); } }
 .reduce-motion .chart-area + polyline,
 .reduce-motion .card svg[viewBox^='0 0 600 '] polygon,
-.reduce-motion .card .donut-slices,
-.reduce-motion .bar-row > div:nth-child(2) > div,
 .reduce-motion .velocity-bars .vel-bar { animation: none !important; }
-/* Animasyon kapatılırken GÖRÜNÜRLÜK geri verilmelidir: dilimler ve alanlar
-   `opacity: 0` başlangıç durumundan `chartDataFade` ile çıkıyordu; animasyon
-   iptal edildiğinde "Hareketi azalt" açık olan her kullanıcıda halka grafiği
-   tamamen görünmez kalıyordu. Aynısı çizgi grafiğinin kesikli çizim durumu
+/* Animasyon kapatılırken GÖRÜNÜRLÜK geri verilmelidir: alanlar `opacity: 0`
+   başlangıç durumundan `chartDataFade` ile çıkar; animasyon iptal edildiğinde
+   grafik tamamen görünmez kalırdı. Aynısı çizgi grafiğinin kesikli çizim durumu
    ve ölçeklenerek büyüyen çubuklar için de geçerlidir. */
-.reduce-motion .card svg[viewBox^='0 0 600 '] polygon,
-.reduce-motion .card .donut-slices { opacity: 1 !important; }
+.reduce-motion .card svg[viewBox^='0 0 600 '] polygon { opacity: 1 !important; }
 .reduce-motion .chart-area + polyline { stroke-dashoffset: 0 !important; }
-.reduce-motion .bar-row > div:nth-child(2) > div { transform: scaleX(1) !important; }
 .reduce-motion .velocity-bars .vel-bar { transform: scaleY(1) !important; }
 
 /* Formlar ve DateInput. */

@@ -25,28 +25,25 @@ test('üst çubuk yedigeni ve proje kimliği tek shell sahibi altında kabul edi
   assert.match(css, /\.topbar-project-context strong\.topbar-project-name\s*\{[^}]*color:\s*var\(--text\)/s);
 });
 
-test('Özet hizalaması semantik grid ve kart sınıflarıyla tanımlanır', () => {
-  const css = read('src/app/styles/dashboard.css');
-  const dashboard = read('src/features/dashboard/DashboardView.jsx');
+test('Özet hizalaması semantik grid ve bileşen sınıflarıyla tanımlanır', () => {
+  const css = read('src/app/styles/widgets.css');
+  const board = read('src/features/dashboard/HomeBoard.jsx');
+  const card = read('src/features/dashboard/widgets/WidgetCard.jsx');
 
-  assert.match(dashboard, /className="dashboard-main-grid"/);
-  assert.match(dashboard, /className="card dashboard-trend-card"/);
-  assert.match(dashboard, /className="card dashboard-status-card"/);
-  assert.match(dashboard, /dashboard-bottom-grid/);
-  assert.match(css, /\.dashboard-main-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1\.1fr\) minmax\(0, 0\.9fr\) minmax\(0, 1fr\);/s);
-  assert.match(css, /\.dashboard-trend-card\s*\{\s*grid-column:\s*1 \/ 3;/s);
-  assert.match(css, /\.dashboard-status-card\s*\{[^}]*grid-column:\s*3;/s);
+  assert.match(board, /className="home-grid"/);
+  // Bileşenin yeri ve boyu kayıtlı düzenden gelir; sayfa kart sırasına biçim bağlamaz.
+  assert.match(card, /'--columns': columns, '--rows': rows/);
+  assert.match(css, /\.widget \{[^}]*grid-column:\s*span var\(--columns\);/s);
   assert.doesNotMatch(css, /\[style\*=/);
-  assert.doesNotMatch(css, /\.card:nth-child/);
+  assert.doesNotMatch(css, /\.(?:card|widget):nth-child/);
 });
 
-test('orta genişlikte trend ve durum kartlarının ikisi de tam satıra yayılır', () => {
-  const css = read('src/app/styles/dashboard.css');
+test('orta genişlikte bileşenler okunur kalacak kadar genişler', () => {
+  const css = read('src/app/styles/widgets.css');
+  const card = read('src/features/dashboard/widgets/WidgetCard.jsx');
 
-  assert.match(
-    css,
-    /@media \(max-width: 1280px\)[\s\S]*?\.dashboard-trend-card,[\s\S]*?\.dashboard-status-card\s*\{\s*grid-column:\s*1 \/ -1;/s
-  );
+  assert.match(card, /'--half': columns <= 4 \? 3 : 6/);
+  assert.match(css, /@media \(max-width: 1240px\) \{[\s\S]*?grid-column:\s*span calc\(var\(--half\) \* 2\);/);
 });
 
 test('kök stil yükleme sırası sorumluluk tabanlıdır ve rehber tek arayüzü açıklar', () => {

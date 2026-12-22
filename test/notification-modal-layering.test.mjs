@@ -531,6 +531,7 @@ const TRAP_LAYERS = {
   'src/features/assignment-coordination/AssignmentCoordinationDialog.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/calendar/CalendarView.jsx': [['--z-modal', 'day-expand-backdrop']],
   'src/features/dashboard/KpiTaskModal.jsx': [['--z-modal', 'schedule-modal-layer']],
+  'src/features/dashboard/widgets/WidgetCard.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/schedule-change/ScheduleChangeDialog.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/schedule-change/ScheduleRequestCenter.jsx': [['--z-modal', 'schedule-modal-layer'], ['--z-popover', 'schedule-request-popover']],
   'src/features/system-admin/components/DetailDrawer.jsx': [['--z-drawer', 'drawer']],

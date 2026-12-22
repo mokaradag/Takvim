@@ -295,7 +295,7 @@
 
 .stage-preview .horizon {
   margin: 0;
-  border: 0;
+  padding: 8px 16px 12px;
 }
 
 .stage-preview .tbl { width: 100%; }

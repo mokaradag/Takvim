@@ -11,8 +11,8 @@ import {
 } from '../../domain/constants';
 import { fmt, diffDays, parseDate, today } from '../../scheduling/dates';
 import { describeRecurrenceRule } from '../../scheduling/recurrence';
-import { projectColorVar, dataInk } from '../../lib/colors';
-import { Avatar, AvatarStack, PriorityIcon, StatusPill, StatusIcon } from '../../components/ui';
+import { projectColorVar } from '../../lib/colors';
+import { Avatar, AvatarStack, PriorityIcon, PriorityLabel, StatusPill, StatusIcon } from '../../components/ui';
 import { TaskKeyword } from '../../components/TaskKeyword';
 import { InfoButton, FilterableTH } from '../../components/ui-extras';
 import { TaskReminderButton } from '../reminders/TaskReminderButton';
@@ -161,7 +161,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
     .map((priority) => ({
       value: priority.id,
       label: priority.label,
-      icon: <PriorityIcon color={priority.color} size={11} />
+      icon: <PriorityIcon id={priority.id} size={11} />
     })), [priorityOptionValues]);
 
   const filtered = useMemo(() => {
@@ -333,7 +333,6 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
               {paged.rows.map((t, idx) => {
                 const today_ = today();
                 const overdue = t.status !== 'done' && t.targetFinish && diffDays(t.targetFinish, today_) < 0;
-                const prio = resolvePriority(t.priority);
                 const prog = taskProgressValue(t);
                 const deleteAccess = resolveTaskDeleteAccess(taskMutationState, t.id);
                 return (
@@ -375,7 +374,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                     {columns.has('keyword') && <td><TaskKeyword task={t} /></td>}
                     {columns.has('sorumlu') && <td><AvatarStack names={t.sorumlu || []} personIds={t.assigneeIds} people={t.assigneeAvatarIdentities} max={3} size="sm" /></td>}
                     {columns.has('status') && <td><StatusPill task={t} /></td>}
-                    {columns.has('priority') && <td><span style={{ fontSize: 11.5, fontWeight: 600, color: dataInk(prio.color) }}>{prio.label}</span></td>}
+                    {columns.has('priority') && <td><PriorityLabel value={t.priority} /></td>}
                     {columns.has('progress') && (
                       <td>
                         <div className="row" style={{ gap: 6, minWidth: 70 }}>

@@ -1,10 +1,9 @@
 'use client';
 import { useEffect as useEffect2, useMemo as useMemo2, useRef as useRef2, useState as useState2 } from 'react';
 import { Icons } from '../../components/icons';
-import { resolvePriority } from '../../domain/constants';
 import { fmt, diffDays, today } from '../../scheduling/dates';
-import { projectColorVar, dataInk } from '../../lib/colors';
-import { AvatarStack } from '../../components/ui';
+import { projectColorVar } from '../../lib/colors';
+import { AvatarStack, PriorityLabel } from '../../components/ui';
 import { TaskKeyword } from '../../components/TaskKeyword';
 import { Tooltip, InfoButton, AnimatedNumber } from '../../components/ui-extras';
 import { useTasks, usePeople, useTaskActions } from '../../state/hooks';
@@ -182,7 +181,6 @@ export function KanbanView() {
                 const days = t.targetFinish ? diffDays(t.targetFinish, today_) : null;
                 const overdue = t.status !== 'done' && days != null && days < 0;
                 const color = projectColorVar(t.proje);
-                const prio = resolvePriority(t.priority);
                 return (
                   <Tooltip
                     key={t.id}
@@ -192,7 +190,7 @@ export function KanbanView() {
                     content={<>
                       <div className="rt-row"><span className="rt-label">Proje</span><span className="rt-val">{t.proje}</span></div>
                       <div className="rt-row"><span className="rt-label">Etiket</span><span className="rt-val">{t.keyword}</span></div>
-                      <div className="rt-row"><span className="rt-label">Öncelik</span><span className="rt-val" style={{ color: dataInk(prio.color) }}>{prio.label}</span></div>
+                      <div className="rt-row"><span className="rt-label">Öncelik</span><span className="rt-val"><PriorityLabel value={t.priority} /></span></div>
                       <div className="rt-sep" />
                       {/* `sorumlu` her kayıtta dizi DEĞİLDİR (Gantt görünümü aynı alanı zaten
                           korumalı okur); korumasız `join`, sorumlusuz tek bir görev

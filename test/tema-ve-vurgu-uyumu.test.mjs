@@ -215,13 +215,13 @@ test('seçim göstergesi ve form kenarlığı iki temada da kart yüzeyinde en a
   assert.ok(contrast(parseColor(token(dark, '--control-border')), darkCard) >= 3, 'koyu tema form kenarlığı');
 });
 
-test('kurumsal mavi yalnız üst çubuktadır; tablo başlığı sakin yüzeydedir ve metni en az 4.5:1 okunur', () => {
+test('kurumsal mavi yalnız üst çubuktadır; tablo başlığı kendi yüzeyindedir ve metni en az 4.5:1 okunur', () => {
   assert.equal(token(rootBlock, '--topbar-bg'), 'var(--brand-blue)');
   assert.ok(contrast(WHITE, brandBlue) >= 4.5);
   for (const [label, theme] of [['açık', light], ['koyu', dark]]) {
-    assert.equal(token(theme, '--table-head-bg'), 'var(--bg-elev-2)');
-    assert.equal(token(theme, '--table-head-fg'), 'var(--text-muted)');
-    const ratio = contrast(parseColor(token(theme, '--text-muted')), parseColor(token(theme, '--bg-elev-2')));
+    assert.equal(token(theme, '--table-head-bg'), 'var(--bg-elev)');
+    assert.equal(token(theme, '--table-head-fg'), 'var(--text-dim)');
+    const ratio = contrast(parseColor(token(theme, '--text-dim')), parseColor(token(theme, '--bg-elev')));
     assert.ok(ratio >= 4.5, `${label} tema tablo başlığı ${ratio.toFixed(2)}:1`);
   }
 });

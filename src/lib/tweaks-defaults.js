@@ -9,6 +9,11 @@ export const TWEAK_DEFAULTS = {
   // Ana sayfanın odağı: auto (kurum kaydındaki role göre) | mine | team | projects.
   // Yalnızca açılış görünümüdür; görülebilen görevleri sunucu yetkisi belirler.
   homeFocus: 'auto',
+  // Ana sayfa düzeni: yalnızca değiştirilen odakların bileşenleri, kısa metin
+  // olarak (bkz. features/dashboard/homeLayout.js). Boşken hazır düzen gelir.
+  homeLayout: '',
+  // Bileşen biçimi: levha | karo | sayfa.
+  widgetStyle: 'levha',
   // Günün özeti: günde bir kez, yalnızca bakılacak bir şey varsa açılır.
   dailyBrief: true,
   showArchivedProjects: false,

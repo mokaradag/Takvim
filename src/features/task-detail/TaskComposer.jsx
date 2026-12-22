@@ -4,7 +4,7 @@ import { DateInput } from '../../components/DateInput';
 import { Icons } from '../../components/icons';
 import { Spinner } from '../../components/Loader';
 import { SearchableSelect } from '../../components/SearchableSelect';
-import { Avatar } from '../../components/ui';
+import { Avatar, PriorityIcon } from '../../components/ui';
 import { PRIORITIES, normalizePriorityId } from '../../domain/constants/index.js';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
@@ -344,12 +344,11 @@ export function TaskComposer({
                 <button
                   key={option.id}
                   type="button"
-                  className={`priority-segment${priority === option.id ? ' active' : ''}`}
+                  className={priority === option.id ? 'active' : undefined}
                   aria-pressed={priority === option.id}
-                  style={{ '--priority-color': option.color }}
                   onClick={() => { if (priority !== option.id) save({ priority: option.id }); }}
                 >
-                  <Icons.Flag size={12} aria-hidden="true" /> {option.label}
+                  <PriorityIcon id={option.id} size={12} /> {option.label}
                 </button>
               ))}
             </div>

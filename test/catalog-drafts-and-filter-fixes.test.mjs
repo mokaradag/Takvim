@@ -17,6 +17,7 @@ import {
 import { createTaskPatchCoalescer } from '../src/state/persistence.js';
 import { createWbsDropIndex, resolveWbsDrop } from '../src/features/wbs/wbsDragPolicy.js';
 import { matchesOptionQuery } from '../src/components/columnFilterSearch.js';
+import { numberCards } from '../src/features/dashboard/homeMetrics.js';
 import { buildExportRows, EXPORT_HEADERS } from '../src/lib/exportProjectData.js';
 
 function read(relativePath) {
@@ -111,7 +112,7 @@ test('etiketin rengi ve simgesi görev rozetlerinde de kullanılır', () => {
     'src/features/tasks/TasksView.jsx',
     'src/features/kanban/KanbanView.jsx',
     'src/features/calendar/CalendarView.jsx',
-    'src/features/dashboard/DashboardView.jsx',
+    'src/features/dashboard/KpiTaskModal.jsx',
     'src/features/task-detail/TaskDrawer.jsx',
     'src/features/task-detail/ReadOnlyTaskDrawer.jsx'
   ]) {
@@ -301,22 +302,27 @@ test('tek seçimli süzgeçte Enter aranan seçeneği uygular', () => {
   assert.match(extras, /if \(searchableOptions\.length !== 1\) return;/);
 });
 
-test('kişi ölçüm tablosu satırları ızgara öğesi olarak kalır ve uzun adlar sarar', () => {
-  const table = read('src/components/PeopleMetricTable.jsx');
-  assert.match(table, /asChild/);
-  const css = read('src/app/styles/dashboard.css');
-  assert.match(css, /\.pm-name \{[^}]*overflow-wrap: anywhere;/s);
-  assert.doesNotMatch(css, /\.pm-name \{[^}]*text-overflow: ellipsis;/s);
+test('iş yükü satırında kişi adı kırpılmaz, gerekirse alt satıra geçer', () => {
+  const css = read('src/app/styles/widgets.css');
+  assert.match(css, /\.person-head b \{[^}]*overflow-wrap: anywhere;[^}]*white-space: normal;/s);
+  assert.match(read('src/features/dashboard/widgets/lists.jsx'), /className="person-head"/);
 });
 
 test('haftalık tamamlama gerçekleşen bitişten sayılır ve gün değişimini izler', () => {
   const dashboard = read('src/features/dashboard/DashboardView.jsx');
-  assert.match(dashboard, /if \(t\.status !== 'done' \|\| !t\.actualFinish\) return false;/);
+  const today = new Date(2026, 8, 18);
+  const done = (id, fields) => ({ id, status: 'done', targetFinish: '2026-09-30', ...fields });
+  const tasks = [
+    done('bu-hafta', { actualFinish: '2026-09-15' }),
+    done('eski', { actualFinish: '2026-09-01', plannedFinish: '2026-09-17' }),
+    done('tarihsiz', { plannedFinish: '2026-09-16' })
+  ];
+  assert.equal(numberCards({ tasks, today }).find((card) => card.id === 'done').note, 'Son 7 günde 1');
   // Referans gün kararlıdır: memo her çizimde yeniden hesaplanmaz. Gün sınırı
   // ayrıca İZLENİR; hiçbir görev değişmese bile gece yarısında yeniden çizim
   // planlanır (bkz. hooks/useTodayKey.js).
   assert.match(dashboard, /const todayKey = useTodayKey\(DEFAULT_CALENDAR\.timezone\);/);
-  assert.match(dashboard, /selectStatusDistribution\(tasks, today_\), \[tasks, today_\]/);
+  assert.match(read('src/features/dashboard/widgets/index.jsx'), /select: \(\{ tasks, today \}\) => selectStatusDistribution\(tasks, today\)/);
 });
 
 test('rapor görünümü planlanan/gerçekleşen saat veya kapasite deneyimi sunmaz', () => {

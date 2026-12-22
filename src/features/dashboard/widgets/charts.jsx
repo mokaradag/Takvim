@@ -1,0 +1,416 @@
+'use client';
+import { useMemo, useState } from 'react';
+import { Icons } from '../../../components/icons.jsx';
+import { TR_DAYS, TR_MONTHS_LONG, fmt, fmtAxisDate } from '../../../scheduling/dates/index.js';
+import { HEALTH_LABELS, monthGrid, percent } from '../homeMetrics.js';
+import { EmptyNote, NumberTip, StackBar, TaskMark, VIZ_COLOR, loadSegments, useFit, useHome, useSize } from './parts.jsx';
+
+const roundedColumn = (x, y, width, height, radius) => {
+  const r = Math.min(radius, width / 2, height);
+  return `M${x} ${y + height}v${-(height - r)}q0 ${-r} ${r} ${-r}h${width - 2 * r}q${r} 0 ${r} ${r}v${height - r}z`;
+};
+
+/** Haftalık tamamlanan işler; ince çizgi aynı hafta termini gelen iş sayısıdır. */
+export function TrendChart({ model }) {
+  const { widgetStyle } = useHome();
+  const [ref, width, height] = useSize();
+  const weeks = model.weeks.slice(width && width < 420 ? -7 : -10);
+  const peak = Math.max(4, ...weeks.map((week) => Math.max(week.done.length, week.due.length)));
+  const top = 22;
+  const plot = Math.max(40, height - top - 24);
+  const step = width / weeks.length;
+  const y = (value) => top + plot - (value / peak) * plot;
+  const center = (index) => (index + 0.5) * step;
+  const line = weeks.map((week, index) => `${index ? 'L' : 'M'}${center(index)} ${y(week.done.length)}`).join('');
+  const asLine = widgetStyle === 'levha';
+  const bar = asLine ? Math.min(14, step * 0.3) : Math.min(34, step * 0.56);
+  return (
+    <div className="viz" ref={ref}>
+      {width > 0 && <>
+        <svg width={width} height={height} aria-hidden="true">
+          {[0, 0.5, 1].map((part) => <line key={part} x1="0" x2={width} y1={top + plot * part} y2={top + plot * part} className={part === 1 ? 'viz-base' : 'viz-grid'} />)}
+          {asLine && <>
+            <path d={`${line}L${center(weeks.length - 1)} ${top + plot}L${center(0)} ${top + plot}Z`} className="viz-area" />
+            <path d={line} className="viz-line" />
+          </>}
+          {weeks.map((week, index) => {
+            const last = index === weeks.length - 1;
+            const x = center(index);
+            const doneY = y(week.done.length);
+            const dueY = y(week.due.length);
+            const above = doneY - dueY < 24 && doneY >= dueY ? dueY : doneY;
+            return (
+              <g key={index}>
+                {asLine
+                  ? <circle cx={x} cy={doneY} r={last ? 4.5 : 3} className={`viz-dot${last ? ' is-last' : ''}`} />
+                  : week.done.length > 0 && <path d={roundedColumn(x - bar / 2, doneY, bar, top + plot - doneY, widgetStyle === 'karo' ? 7 : 2)} className={`viz-column${last ? ' is-last' : ''}`} />}
+                <line x1={x - bar / 2 - 4} x2={x + bar / 2 + 4} y1={dueY} y2={dueY} className="viz-target" />
+                {last && week.done.length > 0 && <text x={x} y={above - 8} className="viz-value">{week.done.length}</text>}
+                <text x={last ? width : x} y={height - 6} className={last ? 'is-last is-end' : undefined}>{last ? 'Son 7 gün' : (weeks.length - 1 - index) % 2 === 0 ? fmtAxisDate(week.end) : ''}</text>
+              </g>
+            );
+          })}
+        </svg>
+        {weeks.map((week, index) => (
+          <TaskMark
+            key={index}
+            className="is-band"
+            title={`${fmtAxisDate(week.start)}–${fmtAxisDate(week.end)} arasında tamamlanan`}
+            items={week.done}
+            label={`${fmtAxisDate(week.start)} – ${fmtAxisDate(week.end)}: ${week.done.length} görev tamamlandı, ${week.due.length} görevin termini vardı`}
+            style={{ left: index * step, width: step }}
+            summary={<NumberTip rows={[['Tamamlanan', week.done.length, 'is-done'], ['Termini gelen', week.due.length, 'is-target']]} />}
+          />
+        ))}
+      </>}
+    </div>
+  );
+}
+
+/** Durum dağılımı: Levha tek yığın çubuk, diğer biçimler her noktası bir iş olan alan. */
+export function StatusChart({ model }) {
+  const { widgetStyle, openTask } = useHome();
+  const [ref, width, height] = useSize();
+  const [focused, setFocused] = useState(null);
+  const { segments, total } = model;
+  const legend = (
+    <ul className="viz-legend-list">
+      {segments.map((segment) => (
+        <li key={segment.id}>
+          <TaskMark title={segment.label} items={segment.items} label={`${segment.label}: ${segment.value} görev, yüzde ${percent(segment.value, total)}`} summary={<p>{segment.explain}</p>}>
+            <i style={{ background: VIZ_COLOR[segment.id] }} aria-hidden="true" />
+            <span>{segment.label}</span>
+            <b>{segment.value}</b>
+            <em>%{percent(segment.value, total)}</em>
+          </TaskMark>
+        </li>
+      ))}
+    </ul>
+  );
+  if (widgetStyle === 'levha') {
+    return (
+      <div className="viz-status">
+        <span className="viz-stack is-tall">
+          {segments.map((segment) => (
+            <TaskMark key={segment.id} title={segment.label} items={segment.items} label={`${segment.label}: ${segment.value} görev`} style={{ flexGrow: segment.value, flexBasis: 0 }} buttonStyle={{ '--mark': VIZ_COLOR[segment.id] }} />
+          ))}
+        </span>
+        {legend}
+      </div>
+    );
+  }
+  let size = 22;
+  while (size > 6 && Math.floor((width + 4) / (size + 4)) * Math.floor((height + 4) / (size + 4)) < total) size -= 1;
+  const dense = size <= 6;
+  return (
+    <div className="viz-status is-dots">
+      <div className="viz-dots" ref={ref} style={{ '--dot': `${size}px` }} onMouseLeave={() => setFocused(null)}>
+        {width > 0 && !dense && segments.flatMap((segment) => segment.items.map((task) => (
+          <button
+            key={task.id}
+            type="button"
+            tabIndex={-1}
+            aria-hidden="true"
+            title={task.task}
+            className={focused && focused !== segment.id ? 'is-faint' : undefined}
+            style={{ background: VIZ_COLOR[segment.id] }}
+            onMouseEnter={() => setFocused(segment.id)}
+            onClick={() => openTask(task)}
+          />
+        )))}
+        {/* Noktalar sayılamayacak kadar çoksa oran çubuğu daha doğru anlatır. */}
+        {width > 0 && dense && <span className="viz-stack is-tall">{segments.map((segment) => <i key={segment.id} style={{ flexGrow: segment.value, background: VIZ_COLOR[segment.id] }} />)}</span>}
+      </div>
+      {legend}
+    </div>
+  );
+}
+
+/** Kişi ya da birim başına açık iş yükü. */
+export function LoadChart({ model, large, renderHead }) {
+  const { ref, rows } = useFit(model.rows, { rowHeight: 42, fallback: 6, large });
+  const peak = Math.max(1, ...rows.map((row) => row.items.length));
+  return (
+    <ul className="viz-rows" ref={ref}>
+      {rows.map((row) => (
+        <li key={row.id}>
+          {renderHead(row)}
+          <StackBar name={row.name} segments={loadSegments(row)} scale={row.items.length / peak} />
+          <b>{row.items.length}</b>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+let textContext;
+function textWidth(text) {
+  if (textContext === undefined) {
+    textContext = typeof document === 'undefined' ? null : document.createElement('canvas').getContext?.('2d') || null;
+    if (textContext) textContext.font = `12px ${getComputedStyle(document.body).fontFamily}`;
+  }
+  return textContext ? textContext.measureText(text).width : String(text).length * 6.5;
+}
+
+/** Ad, noktasının yanında dört yönden boş olana yazılır; yer yoksa ipucu ve tablo taşır. */
+function placeLabels(projects, { x, y, left, right, narrow }) {
+  const taken = projects.map((project) => ({ y: y(project.progress) + 4, from: x(project.expected) - 8, to: x(project.expected) + 8 }));
+  return projects.filter((project) => !narrow || project.health === 'risk').flatMap((project) => {
+    const cx = x(project.expected);
+    const cy = y(project.progress);
+    const width = textWidth(project.name) + 2;
+    const spots = [[cx + 12, 4], [cx - 12 - width, 4], [cx - width / 2, 22], [cx - width / 2, -14]];
+    const spot = spots.find(([from, dy]) => from > left && from + width <= right
+      && !taken.some((box) => Math.abs(box.y - cy - dy) < 14 && box.from < from + width && box.to > from));
+    if (!spot) return [];
+    taken.push({ y: cy + spot[1], from: spot[0], to: spot[0] + width });
+    return [{ project, x: spot[0], y: cy + spot[1] }];
+  });
+}
+
+/** Plana göre beklenen ile gerçekleşen tamamlanma. Köşegenin altı planın gerisidir. */
+export function HealthChart({ model }) {
+  const [ref, width, height] = useSize();
+  const { rows } = model;
+  const left = 38;
+  const plotWidth = width - left - 12;
+  const plotHeight = height - 36;
+  const peak = Math.min(100, Math.max(20, Math.ceil((Math.max(0, ...rows.map((row) => Math.max(row.expected, row.progress))) + 12) / 10) * 10));
+  const x = (value) => left + (value / peak) * plotWidth;
+  const y = (value) => 8 + plotHeight - (value / peak) * plotHeight;
+  const narrow = width < 380;
+  if (!rows.length) return <EmptyNote>Bu kapsamda proje yok.</EmptyNote>;
+  return (
+    <div className="viz" ref={ref}>
+      {width > 0 && <>
+        <svg width={width} height={height} aria-hidden="true">
+          <path d={`M${x(0)} ${y(0)}L${x(peak)} ${y(peak)}V${y(0)}Z`} className="viz-behind" />
+          <line x1={x(0)} y1={y(0)} x2={x(peak)} y2={y(peak)} className="viz-diagonal" />
+          <line x1={left} x2={width - 12} y1={y(0)} y2={y(0)} className="viz-base" />
+          {[0, peak / 2, peak].map((value) => <text key={value} x={left - 8} y={y(value) + 4} className="is-end">%{value}</text>)}
+          <text x={width - 12} y={height - 8} className="is-end">%{peak}</text>
+          <text x={x(0)} y={height - 8} className="is-start">Plana göre bitmesi gereken</text>
+          <text x={x(0) + 8} y={y(peak) + 6} className="is-start">Tamamlanan</text>
+          {placeLabels(rows, { x, y, left, right: width, narrow }).map((label) => <text key={label.project.id} x={label.x} y={label.y} className="is-start is-name">{label.project.name}</text>)}
+        </svg>
+        {rows.map((row) => (
+          <TaskMark
+            key={row.id}
+            className={`is-point is-${row.health}`}
+            title={row.name}
+            items={row.overdue.length ? row.overdue : row.open}
+            label={`${row.name}: tamamlanan yüzde ${row.progress}, plana göre yüzde ${row.expected}, ${HEALTH_LABELS[row.health]}`}
+            style={{ left: x(row.expected), top: y(row.progress) }}
+            summary={<NumberTip rows={[['Tamamlanan', `%${row.progress}`], ['Plana göre', `%${row.expected}`], ['Geciken', `${row.overdue.length} / ${row.items.length} görev`], ['Durum', HEALTH_LABELS[row.health]]]} />}
+          />
+        ))}
+      </>}
+    </div>
+  );
+}
+
+/** Eşit aralıklı sütunlar; değer sütunun üstünde yazılıdır. */
+export function ColumnRow({ columns }) {
+  const peak = Math.max(1, ...columns.map((column) => column.items.length));
+  return (
+    <ol className="viz-columns">
+      {columns.map((column) => (
+        <li key={column.id}>
+          <TaskMark title={column.title} items={column.items} label={`${column.title}: ${column.items.length} görev`} summary={column.summary}>
+            <b>{column.items.length}</b>
+            <span className="viz-column-track"><i style={{ height: `${(column.items.length / peak) * 100}%`, background: column.color, opacity: column.opacity }} /></span>
+            <small>{column.label}</small>
+          </TaskMark>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Teslim yoğunluğu: önümüzdeki dört haftanın iş günleri. */
+export function DensityChart({ model }) {
+  const [ref, width, height] = useSize();
+  const { days } = model;
+  const step = width / Math.max(1, days.length);
+  const peak = Math.max(4, ...days.map((day) => day.items.length));
+  const plot = Math.max(40, height - 46);
+  const bar = Math.min(26, step * 0.62);
+  return (
+    <div className="viz" ref={ref}>
+      {width > 0 && <>
+        <svg width={width} height={height} aria-hidden="true">
+          {[0.5, 1].map((part) => <line key={part} x1="0" x2={width} y1={22 + plot * part} y2={22 + plot * part} className={part === 1 ? 'viz-base' : 'viz-grid'} />)}
+          {days.map((day, index) => {
+            const x = (index + 0.5) * step;
+            const barHeight = (day.items.length / peak) * plot;
+            const busiest = model.busiest && day.items.length === model.busiest.items.length;
+            const monday = index === 0 || day.date.getDay() === 1;
+            return (
+              <g key={index}>
+                {monday && index > 0 && <line x1={index * step} x2={index * step} y1="8" y2={22 + plot} className="viz-grid" />}
+                {barHeight > 0 && <path d={roundedColumn(x - bar / 2, 22 + plot - barHeight, bar, barHeight, 4)} className={`viz-column is-plan${busiest ? ' is-last' : ''}`} />}
+                {busiest && <text x={x} y={16 + plot - barHeight} className="viz-value">{day.items.length}</text>}
+                {monday && <text x={index * step + 2} y={height - 6} className="is-start">{index === 0 ? 'Bugün' : fmtAxisDate(day.date)}</text>}
+              </g>
+            );
+          })}
+        </svg>
+        {days.map((day, index) => (
+          <TaskMark key={index} className="is-band" title={`${fmt(day.date)} teslimleri`} items={day.items} label={`${fmt(day.date)}: ${day.items.length} teslim`} style={{ left: index * step, width: step }} />
+        ))}
+      </>}
+    </div>
+  );
+}
+
+/** Plan eğrisi: planlanan ve gerçekleşen bitişlerin birikimli sayısı. */
+export function CurveChart({ model }) {
+  const [ref, width, height] = useSize();
+  const [active, setActive] = useState(null);
+  const { curve } = model;
+  if (!curve) return <EmptyNote>Eğri için en az iki görevin planlanan bitişi gerekir.</EmptyNote>;
+  const left = 34;
+  const right = width - 8;
+  const top = 12;
+  const plot = Math.max(40, height - top - 26);
+  const peak = Math.max(1, curve.plannedTotal, ...curve.points.map((point) => point.actual || 0));
+  const x = (offset) => left + (offset / curve.span) * (right - left);
+  const y = (value) => top + plot - (value / peak) * plot;
+  const path = (key) => curve.points.filter((point) => point[key] != null).map((point, index) => `${index ? 'L' : 'M'}${x(point.offset)} ${y(point[key])}`).join('');
+  const point = active == null ? null : curve.points[active];
+  const move = (event) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const offset = ((event.clientX - box.left) / box.width) * curve.span;
+    setActive(curve.points.reduce((best, item, index) => (Math.abs(item.offset - offset) < Math.abs(curve.points[best].offset - offset) ? index : best), 0));
+  };
+  const step = (event) => {
+    const direction = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    setActive((index) => Math.max(0, Math.min(curve.points.length - 1, (index ?? curve.points.findIndex((item) => item.offset === curve.todayOffset)) + direction)));
+  };
+  return (
+    <div className="viz" ref={ref}>
+      {width > 0 && <>
+        <svg width={width} height={height} aria-hidden="true">
+          {[0, 0.5, 1].map((part) => <line key={part} x1={left} x2={right} y1={top + plot * part} y2={top + plot * part} className={part === 1 ? 'viz-base' : 'viz-grid'} />)}
+          {[0, peak].map((value) => <text key={value} x={left - 8} y={y(value) + 4} className="is-end">{value}</text>)}
+          <text x={left} y={height - 6} className="is-start">{fmtAxisDate(curve.start)}</text>
+          <text x={right} y={height - 6} className="is-end">{fmtAxisDate(curve.end)}</text>
+          {curve.todayOffset > 0 && curve.todayOffset < curve.span && <line x1={x(curve.todayOffset)} x2={x(curve.todayOffset)} y1={top - 6} y2={top + plot} className="viz-today" />}
+          <path d={path('planned')} className="viz-line is-plan" />
+          <path d={path('actual')} className="viz-line" />
+          {point && <>
+            <line x1={x(point.offset)} x2={x(point.offset)} y1={top} y2={top + plot} className="viz-cross" />
+            <circle cx={x(point.offset)} cy={y(point.planned)} r="4" className="viz-dot is-plan" />
+            {point.actual != null && <circle cx={x(point.offset)} cy={y(point.actual)} r="4" className="viz-dot is-last" />}
+          </>}
+        </svg>
+        <div
+          className="viz-scrub"
+          role="slider"
+          tabIndex={0}
+          aria-label="Eğride gün seçin"
+          aria-valuemin={0}
+          aria-valuemax={curve.points.length - 1}
+          aria-valuenow={active ?? 0}
+          aria-valuetext={point ? `${fmt(point.date)}: planlanan ${point.planned}${point.actual == null ? '' : `, tamamlanan ${point.actual}`}` : 'Gün seçilmedi'}
+          style={{ left, right: 8 }}
+          onPointerMove={move}
+          onPointerDown={move}
+          onPointerLeave={() => setActive(null)}
+          onKeyDown={step}
+          onBlur={() => setActive(null)}
+        />
+        {point && (
+          <div className={`viz-tip${x(point.offset) > width / 2 ? ' is-left' : ''}`} style={{ left: x(point.offset) }} aria-hidden="true">
+            <strong>{fmt(point.date)}</strong>
+            <NumberTip rows={[['Planlanan', point.planned, 'is-plan'], ...(point.actual == null ? [] : [['Tamamlanan', point.actual, 'is-done']])]} />
+          </div>
+        )}
+      </>}
+    </div>
+  );
+}
+
+/** Ay ızgarası: teslim sayısı, tatil ve kilometre taşları. */
+export function MonthCalendar() {
+  const { horizonTasks, today, calendar } = useHome();
+  const [shift, setShift] = useState(0);
+  const month = new Date(today.getFullYear(), today.getMonth() + shift, 1);
+  const days = monthGrid(horizonTasks, month, today, calendar);
+  const holidays = days.filter((day) => day.inMonth && day.holiday);
+  return (
+    <div className="mini-month">
+      <div className="mini-month-nav">
+        <button type="button" aria-label="Önceki ay" onClick={() => setShift(shift - 1)}><Icons.ChevronLeft size={15} /></button>
+        <strong aria-live="polite">{TR_MONTHS_LONG[month.getMonth()]} {month.getFullYear()}</strong>
+        <button type="button" aria-label="Sonraki ay" onClick={() => setShift(shift + 1)}><Icons.ChevronRight size={15} /></button>
+        {shift !== 0 && <button type="button" className="is-text" onClick={() => setShift(0)}>Bugün</button>}
+      </div>
+      <div className="mini-month-week" aria-hidden="true">{TR_DAYS.map((day) => <span key={day}>{day}</span>)}</div>
+      <div className="mini-month-days" style={{ '--weeks': days.length / 7 }}>
+        {days.map((day) => {
+          const className = `mini-day${day.inMonth ? '' : ' is-out'}${day.today ? ' is-today' : ''}${day.working ? '' : ' is-off'}`;
+          const text = [fmt(day.date), day.holiday?.name, day.items.length ? `${day.items.length} teslim` : null].filter(Boolean).join(', ');
+          if (!day.items.length) return <span key={day.key} className={className} title={day.holiday?.name} aria-label={day.holiday || day.today ? text : undefined} role={day.holiday || day.today ? 'img' : undefined}>{day.date.getDate()}</span>;
+          return (
+            <TaskMark key={day.key} className={className} title={`${fmt(day.date)} teslimleri`} items={day.items} label={text} summary={day.holiday && <p>{day.holiday.name}</p>}>
+              {day.date.getDate()}
+              <i className={`${day.milestone ? 'is-milestone' : ''}${day.late ? ' is-late' : ''}`} aria-hidden="true">{day.milestone ? '' : day.items.length}</i>
+            </TaskMark>
+          );
+        })}
+      </div>
+      {holidays.length > 0 && <p className="mini-month-note">{holidays.map((day) => `${day.date.getDate()} ${day.holiday.short || day.holiday.name}`).join(' · ')}</p>}
+    </div>
+  );
+}
+
+/** Öncelik × aciliyet: koyuluk iş sayısını gösterir. */
+export function UrgencyMatrix({ model }) {
+  const peak = Math.max(1, ...model.rows.flatMap((row) => row.cells.map((cell) => cell.items.length)));
+  return (
+    <table className="viz-matrix">
+      <thead><tr><td />{model.rows[0].cells.map(({ band }) => <th key={band.id} scope="col">{band.label}</th>)}</tr></thead>
+      <tbody>
+        {model.rows.map(({ priority, cells }) => (
+          <tr key={priority.id}>
+            <th scope="row">{priority.label}</th>
+            {cells.map(({ band, items }) => (
+              <td key={band.id}>
+                {items.length
+                  ? <TaskMark title={`${priority.label} · ${band.label}`} items={items} label={`${priority.label} öncelik, ${band.label}: ${items.length} görev`} buttonStyle={{ '--level': `${Math.round(18 + (items.length / peak) * 82)}%` }} className={items.length / peak > 0.45 ? 'is-strong' : ''}>{items.length}</TaskMark>
+                  : <span aria-label="Görev yok">·</span>}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** Baz plana göre kayma: sağ geriye kalan, sol öne çekilen. */
+export function SlipChart({ model, large }) {
+  const { openTask } = useHome();
+  const slips = useMemo(() => model.slips.filter((row) => row.slipDays !== 0), [model.slips]);
+  const { ref, rows } = useFit(slips, { rowHeight: 40, fallback: 6, large });
+  const peak = Math.max(1, ...rows.map((row) => Math.abs(row.slipDays)));
+  if (!rows.length) return <EmptyNote>{model.slips.length ? 'Açık işler baz plana uygun.' : 'Karşılaştırılacak baz plan yok.'}</EmptyNote>;
+  return (
+    <ul className="viz-slips" ref={ref}>
+      {rows.map(({ task, slipDays, baseFinish }) => (
+        <li key={task.id}>
+          <button type="button" onClick={() => openTask(task)} title={`Baz ${fmt(baseFinish)}, plan ${fmt(task.plannedFinish)}`}>
+            <span><b>{task.task}</b><small>{task.proje}</small></span>
+            <span className="viz-slip-track" aria-hidden="true">
+              <i className={slipDays > 0 ? 'is-late' : 'is-early'} style={{ width: `${(Math.abs(slipDays) / peak) * 50}%`, [slipDays > 0 ? 'left' : 'right']: '50%' }} />
+            </span>
+            <em className={slipDays > 0 ? 'is-late' : undefined}>{slipDays > 0 ? `${slipDays} gün geride` : `${-slipDays} gün önde`}</em>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}

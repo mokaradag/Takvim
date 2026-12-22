@@ -35,10 +35,14 @@ function TaskTrack({ task, frame }) {
   const bar = span.from == null ? null : clipToFrame(span.from, span.to, frame);
   const outside = bar && !bar.width;
   const done = span.from == null ? null : clipToFrame(span.from, span.from + ((span.to - span.from) * span.progress) / 100, frame);
+  const milestone = task.milestone && bar?.width > 0;
   return (
     <div className="horizon-track" aria-hidden="true">
-      {bar?.width > 0 && (
-        <span className="horizon-bar" style={{ left: pct(bar.left), width: pct(bar.width) }}>
+      {milestone && (
+        <span className={`horizon-milestone${task.status === 'done' ? ' is-done' : ''}`} style={{ left: pct(bar.left + bar.width / 2) }} />
+      )}
+      {bar?.width > 0 && !milestone && (
+        <span className={`horizon-bar${span.lateDays ? ' is-late' : ''}`} style={{ left: pct(bar.left), width: pct(bar.width) }}>
           {done.width > 0 && <i style={{ width: pct((done.width / bar.width) * 100) }} />}
         </span>
       )}
@@ -63,8 +67,7 @@ function TaskRow({ task, frame, today, onOpenTask, nested = false }) {
     <li className={`horizon-row${nested ? ' is-nested' : ''}`}>
       <button type="button" className="horizon-name" onClick={() => onOpenTask(task)}>
         <StatusIcon id={getStatus(task, today).id} size={13} />
-        <span>{task.task}</span>
-        <small className={span.lateDays ? 'is-late' : ''}><span className="sr-only">{dueText(task, span)}, </span>{task.proje}</small>
+        <span className="horizon-label"><b>{task.task}</b><small><span className="sr-only">{dueText(task, span)}, </span>{task.proje}</small></span>
       </button>
       <TaskTrack task={task} frame={frame} />
     </li>
@@ -127,8 +130,7 @@ function GroupRow({ row, icon, note, track, frame, today, onOpenTask }) {
         <button type="button" className="horizon-name" disabled={!row.tasks.length} aria-expanded={open && row.tasks.length > 0} onClick={() => setOpen((value) => !value)}>
           <Icons.ChevronRight size={13} aria-hidden="true" />
           {icon}
-          <span>{row.name}</span>
-          <small className={row.overdue ? 'is-late' : ''}>{row.tasks.length ? note : 'Açık iş yok'}</small>
+          <span className="horizon-label"><b>{row.name}</b><small className={row.overdue ? 'is-late' : ''}>{row.tasks.length ? note : 'Açık iş yok'}</small></span>
         </button>
         {track}
       </div>
@@ -153,9 +155,10 @@ const EMPTY_TEXT = {
  * Ana sayfanın zaman şeridi: işlerim, ekibim ya da projeler.
  *
  * Şerit bakmak içindir; tarihler Gantt'ta düzenlenir. Satırdaki her görev kendi
- * kaydını açar. `preview` karşılama akışındaki kısa, düğmesiz örnektir.
+ * kaydını açar. `preview` karşılama akışındaki kısa, düğmesiz örnektir;
+ * `visibleRows` şeridin durduğu yere sığan satır sayısıdır.
  */
-export function Horizon({ focus, tasks, people, teamIds, today, onOpenTask, onShowAll, preview = false }) {
+export function Horizon({ focus, tasks, people, teamIds, today, onOpenTask, onShowAll, preview = false, visibleRows }) {
   const [expanded, setExpanded] = useState(false);
   const frame = useMemo(() => horizonFrame(today), [today]);
   const rows = useMemo(() => {
@@ -165,7 +168,7 @@ export function Horizon({ focus, tasks, people, teamIds, today, onOpenTask, onSh
   }, [focus, people, tasks, teamIds, today]);
   const projects = useAllProjects();
   const calendars = useCalendars();
-  const defaultLimit = preview ? PREVIEW_LIMIT : ROW_LIMIT[focus];
+  const defaultLimit = preview ? PREVIEW_LIMIT : (visibleRows ?? ROW_LIMIT[focus]);
   const limit = expanded ? rows.length : defaultLimit;
   const loads = useMemo(() => focus === 'team'
     ? rows.slice(0, limit).map((row) => dailyLoad(row.tasks, frame, projects, calendars)) : [],
@@ -188,7 +191,7 @@ export function Horizon({ focus, tasks, people, teamIds, today, onOpenTask, onSh
         {!rows.length && <p className="empty">{EMPTY_TEXT[focus]}</p>}
         {rows.length > 0 && <div className="horizon-grid" aria-hidden="true">
           <div className="horizon-track">
-            {frame.weeks.map((week) => <i key={week.offset} style={{ left: pct(((week.offset + 5) / frame.days) * 100), width: pct(200 / frame.days) }} />)}
+            {frame.weeks.map((week) => <i key={week.offset} style={{ left: pct((week.offset / frame.days) * 100) }} />)}
             <b style={{ left: pct(((frame.today + 0.5) / frame.days) * 100) }} />
           </div>
         </div>}
@@ -228,15 +231,15 @@ export function Horizon({ focus, tasks, people, teamIds, today, onOpenTask, onSh
             ? <span><i className="is-load" />Aynı gün taşınan iş</span>
             : <span><i className="is-bar" />{focus === 'mine' ? 'Plan ve ilerleme' : 'Proje süresi'}</span>}
           {focus === 'mine' && <span><i className="is-due" />Termin</span>}
-          {focus !== 'team' && <span><i className="is-late" />Gecikme</span>}
-          {focus === 'projects' && <span><i className="is-milestone" />Kilometre taşı</span>}
+          {focus !== 'team' && <span><i className="is-milestone" />Kilometre taşı</span>}
+          <span><i className="is-today" />Bugün</span>
         </div>
         {(rows.length > defaultLimit) && (
-          <button type="button" className="btn ghost sm" onClick={() => setExpanded((value) => !value)}>
+          <button type="button" className="widget-more" onClick={() => setExpanded((value) => !value)}>
             {expanded ? 'Daha az göster' : `${hiddenCount} satır daha`}
           </button>
         )}
-        <button type="button" className="btn ghost sm" onClick={onShowAll}>
+        <button type="button" className="widget-more" onClick={onShowAll}>
           {{ mine: 'Listede aç', team: 'Ekip sayfası', projects: 'Projeler sayfası' }[focus]} <Icons.ArrowRight size={12} aria-hidden="true" />
         </button>
       </footer>}

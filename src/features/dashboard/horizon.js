@@ -1,5 +1,5 @@
 import { isWorkingDay, resolveTaskCalendar } from '../../scheduling/calendars/index.js';
-import { TR_MONTHS, addDays, diffDays, endOfWeek, parseDate, startOfWeek } from '../../scheduling/dates/index.js';
+import { addDays, diffDays, endOfWeek, fmtAxisDate, parseDate, startOfWeek } from '../../scheduling/dates/index.js';
 
 /**
  * Ana sayfa zaman şeridinin saf hesabı.
@@ -10,15 +10,6 @@ import { TR_MONTHS, addDays, diffDays, endOfWeek, parseDate, startOfWeek } from 
  */
 const WEEKS = 5;
 
-/** "14–20 Ara", ay değişiyorsa "28 Ara–3 Oca". */
-function weekLabel(monday) {
-  const sunday = addDays(monday, 6);
-  const month = (date) => TR_MONTHS[date.getMonth()];
-  return month(monday) === month(sunday)
-    ? `${monday.getDate()}–${sunday.getDate()} ${month(sunday)}`
-    : `${monday.getDate()} ${month(monday)}–${sunday.getDate()} ${month(sunday)}`;
-}
-
 export function horizonFrame(today) {
   const start = startOfWeek(addDays(today, -7));
   return {
@@ -28,7 +19,7 @@ export function horizonFrame(today) {
     weeks: Array.from({ length: WEEKS }, (_, index) => {
       const monday = addDays(start, index * 7);
       const current = index === 1;
-      return { offset: index * 7, current, label: current ? 'Bu hafta' : weekLabel(monday) };
+      return { offset: index * 7, current, label: current ? 'Bu hafta' : fmtAxisDate(monday) };
     })
   };
 }

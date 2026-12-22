@@ -4,13 +4,13 @@ import React, { useCallback as useCb, useState as useSx, useEffect as useEx, use
 import ReactDOM from 'react-dom';
 import { FOCUSABLE_SELECTOR, keyboardOwnedElsewhere, modalTrapDepth } from '../hooks/useModalFocusTrap.js';
 import { DATE_FILTER_PRESETS } from './dateMatchesFilter.js';
+import { ColumnHeading, ariaSort } from './ColumnHeading.jsx';
 import { DateInput } from './DateInput';
 import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
 import { Icons } from './icons';
 import { appZoom } from '../lib/zoom';
 import { clampOverlayToViewport } from './overlayPlacement.js';
 import { anchorVisible, measureNaturalRect } from './overlayMeasurement.js';
-import { addDays, diffDays, endOfWeek, parseDate, startOfWeek, today } from '../scheduling/dates';
 import { OPTION_SEARCH_THRESHOLD, matchesOptionQuery } from './columnFilterSearch.js';
 
 export { OPTION_SEARCH_THRESHOLD, matchesOptionQuery };
@@ -450,7 +450,7 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
       }}
     >
       <div className="col-filter-head">
-        <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.01em', color: 'var(--text-dim)' }}>{label}</span>
+        <strong>{label}</strong>
       </div>
       {onSort && (
         <div className="col-filter-sort">
@@ -528,6 +528,7 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
                   />
                   {o.icon && <span style={{ display: 'inline-flex' }}>{o.icon}</span>}
                   <span>{o.label}</span>
+                  {o.count != null && <b>{o.count}</b>}
                 </label>
               );
             })}
@@ -672,30 +673,18 @@ export { numericMatchesFilter } from './numericMatchesFilter.js';
  * Sıralanabilir tablo başlığını ve sütuna özgü filtre menüsünü oluşturur.
  * Önceden sıralanmış filtre seçeneklerini gerektiğinde aynen aktarır.
  */
-export function FilterableTH({ label, sortKey, sortDir, onSort, filter, onFilter, filterType = 'text', filterOptions, preserveOptionOrder = false, style, numericMin, numericMax, numericUnit }) {
+export function FilterableTH({ label, title, align, sortKey, firstSort, onSort, filter, onFilter, filterType = 'text', filterOptions, preserveOptionOrder = false, style, numericMin, numericMax, numericUnit }) {
   const [open, setOpen] = useSx(false);
   const anchorRef = useRx(null);
   const active = (filterType === 'text' || filterType === 'single')
     ? !!filter
     : Array.isArray(filter) ? filter.length > 0 : !!filter;
   return (
-    <th className={`filterable-th${open ? ' is-filter-open' : ''}`} style={style}>
-      <button
-        type="button"
-        ref={anchorRef}
-        aria-expanded={open}
-        className={`col-th-btn${active ? ' has-filter' : ''}${sortKey ? ' is-sorted' : ''}`}
-        onClick={() => setOpen(o => !o)}
-      >
-        <span>{label}</span>
-        {sortKey === 'asc' && <Icons.ChevronUp size={11} />}
-        {sortKey === 'desc' && <Icons.ChevronDown size={11} />}
-        {active && <span className="col-th-dot" />}
-        <Icons.Filter size={10} className="col-th-filter-ico" />
-      </button>
+    <th className={`filterable-th${open ? ' is-filter-open' : ''}`} style={style} scope="col" data-align={align} aria-sort={ariaSort(sortKey)}>
+      <ColumnHeading label={label} title={title} sort={sortKey} firstSort={firstSort} onSort={onSort} filtered={active} open={open} onToggle={() => setOpen(o => !o)} anchorRef={anchorRef} />
       {open && (
         <ColumnFilter
-          label={label}
+          label={title || label}
           anchor={anchorRef.current}
           type={filterType}
           options={filterOptions || []}
@@ -712,22 +701,6 @@ export function FilterableTH({ label, sortKey, sortDir, onSort, filter, onFilter
       )}
     </th>
   );
-}
-
-// Çubuk satırları ve ilerleme için hareketli çubuk.
-export function useReveal() {
-  const ref = useRx(null);
-  const [visible, setVisible] = useSx(false);
-  useEx(() => {
-    if (!ref.current || visible) return;
-    const obs = new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting) { setVisible(true); obs.disconnect(); }
-    }, { threshold: 0.15 });
-    obs.observe(ref.current);
-    return () => obs.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  return [ref, visible];
 }
 
 // HoverListCard imlece bağlı olmayan etkileşimli karttır;
@@ -747,8 +720,8 @@ export function useReveal() {
 // - `hideList` (ICE-2): liste bölümü (başlık ve satırlar) hiç çizilmez; kart yalnızca özetten oluşur (ör. hesap kartı).
 // - `footer` (ICE-3): kaydırılabilir gövdenin sonundaki bilgi şeridi (ör. kanıtın kaynağı ve zamanı).
 export function HoverListCard({
-  children, title, icon, accent, summary, items = [], renderItem,
-  listLabel = 'Görevler', listHint, onViewAll, emptyText = 'Kayıt yok.',
+  children, title, icon, accent, summary, items = [], renderItem, limit = Infinity,
+  listLabel = 'Görevler', listHint, onViewAll, onActivate, emptyText = 'Kayıt yok.',
   wrapperStyle, wrapperClass = 'hovercard-trigger',
   cardClass = '', cardLabel, scrollLabel, triggerLabel, childIsTrigger = false, manageFocus = false, closeOnScroll = false, hideListHead = false, hideList = false, canOpen, focusFallbackRef, footer = null
 }) {
@@ -829,6 +802,8 @@ export function HoverListCard({
     closeT.current = setTimeout(() => setShow(false), 160);
   };
   const toggle = () => {
+    // Tetikleyicinin kendi eylemi varsa kart sabitlenmez; üzerine gelince yine açılır.
+    if (onActivate) { closeNow(); onActivate(wrapRef); return; }
     if (pinned || (canOpen && !canOpen())) { closeNow(); return; }
     setPinned(true);
     openNow();
@@ -967,6 +942,7 @@ export function HoverListCard({
         <div className="rich-tip-head">
           {icon && <span className="rich-tip-icon">{icon}</span>}
           {title && <span className="rich-tip-title">{title}</span>}
+          {onViewAll && <span className="rich-tip-count">{items.length} görev</span>}
         </div>
       )}
       <div className="rich-tip-body" {...(scrollLabel ? { role: 'region', tabIndex: 0, 'aria-label': scrollLabel } : {})}>
@@ -977,13 +953,18 @@ export function HoverListCard({
             {listHint && <span className="rt-list-hint">{listHint}</span>}
           </div>
         )}
-        {!hideList && onViewAll && <button type="button" className="btn ghost sm hover-list-detail" onClick={() => { closeNow(); onViewAll(wrapRef); }}>Tüm görevleri gör <Icons.ChevronRight size={12} /></button>}
         {!hideList && (
           <div className="rt-list">
             {items.length === 0
               ? <div className="rt-list-empty">{emptyText}</div>
-              : items.map((it, i) => renderItem(it, i, closeNow))}
+              : items.slice(0, limit).map((it, i) => renderItem(it, i, closeNow))}
           </div>
+        )}
+        {!hideList && onViewAll && items.length > 0 && (
+          <button type="button" className="hover-list-all" onClick={() => { closeNow(); onViewAll(wrapRef); }}>
+            <Icons.Maximize size={13} aria-hidden="true" />
+            {items.length > limit ? `${items.length} görevin tamamını aç` : 'Ayrıntılı listeyi aç'}
+          </button>
         )}
         {footer && <div className="rich-tip-foot">{footer}</div>}
       </div>
@@ -1004,7 +985,8 @@ export function HoverListCard({
         {...(childIsTrigger ? {} : { role: 'button', tabIndex: 0, 'aria-expanded': show })}
         {...(triggerLabel ? { 'aria-label': triggerLabel } : {})}
         {...(cardLabel ? { 'aria-haspopup': 'dialog' } : {})}
-        style={{ display: 'block', ...wrapperStyle }}
+        // Sınıfı olan sarmalayıcının yerleşimi stil dosyasındadır.
+        style={wrapperClass ? wrapperStyle : { display: 'block', ...wrapperStyle }}
         // Dokunmatik ekranda tarayıcı, dokunuştan sonra altta beliren öğeye yapay
         // bir üzerine gelme olayı gönderir; kart orada yalnızca dokunuşla açılır.
         onMouseEnter={() => { if (!window.matchMedia?.('(hover: none)').matches) open(); }}

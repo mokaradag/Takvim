@@ -8,7 +8,9 @@ import { navigationItems } from '../src/components/shell/navigation.js';
 const { TaskDate } = await import('../src/features/tasks/TaskDate.jsx');
 const { TaskTablePagination } = await import('../src/features/tasks/TaskTablePagination.jsx');
 const { KpiTaskModal, filterKpiTasks } = await import('../src/features/dashboard/KpiTaskModal.jsx');
-const { Stat } = await import('../src/features/dashboard/DashboardView.jsx');
+const { NumberCards } = await import('../src/features/dashboard/widgets/lists.jsx');
+const { HomeProvider } = await import('../src/features/dashboard/widgets/parts.jsx');
+const { numberCards } = await import('../src/features/dashboard/homeMetrics.js');
 const { CommandPalette } = await import('../src/components/shell/CommandPalette.jsx');
 const { ScheduleRequestCenter } = await import('../src/features/schedule-change/ScheduleRequestCenter.jsx');
 const { ScheduleRequestsView } = await import('../src/features/schedule-change/ScheduleRequestsView.jsx');
@@ -89,12 +91,25 @@ test('komut paleti plan görünümlerini adıyla bulur; yönetim sayfası yalnı
 });
 
 test('KPI zengin kartı korunur; detay eylemi aynı görev kümesini ve başlığı açar', () => {
-  let opened = false;
-  const stat = Stat({ label: 'Geciken', value: 2, items: tasks.slice(1, 3), onViewAll: () => { opened = true; } });
-  assert.equal(stat.props.title, 'Geciken');
-  assert.deepEqual(stat.props.items, tasks.slice(1, 3));
-  assert.equal(typeof stat.props.renderItem, 'function');
-  stat.props.onViewAll(); assert.equal(opened, true);
+  const opened = [];
+  const context = HomeProvider._context;
+  const previous = context._currentValue;
+  context._currentValue = { openDetail: (title, items, _opener, pick) => opened.push([title, items, pick({ tasks, today: day })]) };
+  const view = mountComponent(NumberCards, { model: { cards: numberCards({ tasks, today: day }) } });
+  try {
+    const card = findElement(view.output, (node) => node.props?.title === 'Geciken');
+    assert.deepEqual(card.props.items, tasks.filter((task) => task.id.startsWith('late')));
+    assert.equal(typeof card.props.renderItem, 'function');
+    // Karta basmak ve ipucundaki bağlantı aynı pencereyi açar; küme gün değişince yeniden kurulur.
+    card.props.onActivate();
+    card.props.onViewAll();
+    for (const [title, items, live] of opened) {
+      assert.equal(title, 'Geciken');
+      assert.deepEqual(items, card.props.items);
+      assert.deepEqual(live, items);
+    }
+    assert.equal(opened.length, 2);
+  } finally { view.unmount(); context._currentValue = previous; }
 });
 
 test('KPI detay listesi arama ve Sicil süzgeciyle daralır, yüzlük sayfalanır, görevi açar', async () => {

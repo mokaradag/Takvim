@@ -2,7 +2,7 @@
 import React, { useState as useState2, useMemo as useMemo2, useEffect as useEffect2, useRef as useRef2 } from 'react';
 import { GanttAssignees } from './GanttAssignees.jsx';
 import { Icons } from '../../components/icons';
-import { PRIORITIES, normalizePriorityId, resolvePriority } from '../../domain/constants';
+import { PRIORITIES, resolvePriority } from '../../domain/constants';
 import { TR_MONTHS_LONG, TR_DAYS, parseDate, fmtISO, fmt, diffDays, isSameDay, isWeekend, eachDay } from '../../scheduling/dates';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { holidayFor } from '../../scheduling/calendars';
@@ -10,6 +10,7 @@ import { depId, relTypeOf } from '../../scheduling/dependencies';
 import { getTaskDateRange, getGroupScheduleSummaries, getStatus } from '../../scheduling/metrics';
 import { projectColorVar, personColorVar, dataInk } from '../../lib/colors';
 import { Avatar, AvatarStack, StatusPill, StatusIcon } from '../../components/ui';
+import { ColumnHeading } from '../../components/ColumnHeading.jsx';
 import { Tooltip, InfoButton, ColumnFilter } from '../../components/ui-extras';
 import { useTasks, useProjects, usePeople, usePortfolioSchedule, useTaskActions } from '../../state/hooks';
 import { taskProgressValue, taskSortValue, compareAssigneesBySicil } from '../tasks/taskDisplayValues.js';
@@ -830,10 +831,16 @@ export function GanttView() {
               const t = r.task;
               const taskSchedule = schedule.tasks[t.id];
               const isCritical = !!taskSchedule?.isCritical;
+              // Termin çizgisi, termin gününün sonundadır.
+              const dueX = t.targetFinish ? xForDate(parseDate(t.targetFinish)) + zoom : null;
+              const dueLine = dueX > 0 && dueX <= totalWidth && (
+                <i className={`gantt-due${getStatus(t).id === 'overdue' ? ' is-late' : ''}`} aria-hidden="true" style={{ top: top + 3, left: dueX }} />
+              );
               if (!hasPlannedRange(t)) {
                 return (
                   <React.Fragment key={t.id}>
                     <div style={{ position: 'absolute', top, left: 0, right: 0, height: ROW_H, borderBottom: '1px solid var(--border)' }} />
+                    {dueLine}
                   </React.Fragment>
                 );
               }
@@ -843,6 +850,7 @@ export function GanttView() {
                 return (
                   <React.Fragment key={t.id}>
                     <div style={{ position: 'absolute', top, left: 0, right: 0, height: ROW_H, borderBottom: '1px solid var(--border)' }} />
+                    {dueLine}
                     <Tooltip
                       title={`${t.task} · Kilometre taşı`}
                       icon={<Icons.Diamond size={11} />}
@@ -876,6 +884,7 @@ export function GanttView() {
               return (
                 <React.Fragment key={t.id}>
                   <div style={{ position: 'absolute', top, left: 0, right: 0, height: ROW_H, borderBottom: '1px solid var(--border)' }} />
+                  {dueLine}
                   <Tooltip
                     title={t.task}
                     icon={<span style={{ width: 12, height: 8, borderRadius: 2, background: color, display: 'inline-block' }} />}
@@ -975,18 +984,7 @@ function GanttColHead({ label, filter, onFilter, onSort, sortKey, filterType, fi
   }
   return (
     <>
-      <button
-        ref={anchorRef}
-        className={`col-th-btn${active ? ' has-filter' : ''}${sortKey ? ' is-sorted' : ''}`}
-        onClick={() => setOpen(o => !o)}
-        style={{ width: '100%', justifyContent: align === 'right' ? 'flex-end' : 'flex-start' }}
-      >
-        <span>{label}</span>
-        {sortKey === 'asc' && <Icons.ChevronUp size={11} />}
-        {sortKey === 'desc' && <Icons.ChevronDown size={11} />}
-        {active && <span className="col-th-dot" />}
-        <Icons.Filter size={10} className="col-th-filter-ico" />
-      </button>
+      <ColumnHeading label={label} sort={sortKey} onSort={onSort} filtered={active} open={open} onToggle={() => setOpen(o => !o)} anchorRef={anchorRef} />
       {open && (
         <ColumnFilter
           label={label}

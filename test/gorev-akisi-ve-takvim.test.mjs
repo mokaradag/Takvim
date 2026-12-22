@@ -6,7 +6,7 @@ import { dailyBriefDue, markDailyBriefShown, buildDailyBrief } from '../src/feat
 import { taskTargetWindow, taskMatchesDateRange } from '../src/features/shared/dateRangeFilter.js';
 import { homeTeamIds } from '../src/features/dashboard/homeFocus.js';
 import { dailyLoad, horizonFrame, projectRows } from '../src/features/dashboard/horizon.js';
-import { selectDashboardWorkload } from '../src/features/dashboard/workloadProjection.js';
+import { teamLoad } from '../src/features/dashboard/homeMetrics.js';
 import { mergeTweakPreferences, TWEAK_DEFAULTS } from '../src/lib/tweaks-defaults.js';
 import { newTaskProjectId } from '../src/features/task-detail/newTaskProject.js';
 import { memoryStorage } from './helpers/actualStack.mjs';
@@ -82,8 +82,8 @@ test('birim yolu ve paylaşılan görevde kişi kapsamı sıralamadan önce uygu
   const team = homeTeamIds({ people, currentUser: people[0] });
   assert.deepEqual([...team], ['0', '2']);
   const tasks = [[1, 2], [1, 0], [0]].map((ids) => ({ assigneeIds: ids.map(String), sorumlu: ids.map((id) => people[id].name) }));
-  const rows = selectDashboardWorkload(tasks, people, today, 2, team);
-  assert.deepEqual(rows.map((row) => [row.name, row.total, row.share]), [['Kişi 0', 2, 1], ['Kişi 2', 1, 0.5]]);
+  const rows = teamLoad(tasks, people, today, team);
+  assert.deepEqual(rows.map((row) => [row.name, row.items.length]), [['Kişi 0', 2], ['Kişi 2', 1]]);
 });
 
 test('termin aralığı geçersiz ve eksik tarihi dışlar, plan günü işareti terminden bağımsızdır', () => {
