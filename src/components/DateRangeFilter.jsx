@@ -72,7 +72,7 @@ export function DateRangeFilter({ value, onChange, label = 'Tarih aralığı', s
           <Icons.Calendar size={12} /> {label}
         </span>
       )}
-      <div className="date-range-presets" role="radiogroup" aria-label={label}>
+      <div className="seg date-range-presets" role="radiogroup" aria-label={label}>
         {DATE_RANGE_PRESETS.map((item, index) => {
           const selected = preset === item.id;
           const tabStop = selected || (!keys.includes(preset) && index === 0);
@@ -83,7 +83,7 @@ export function DateRangeFilter({ value, onChange, label = 'Tarih aralığı', s
               role="radio"
               aria-checked={selected}
               tabIndex={tabStop ? 0 : -1}
-              className={`date-range-chip${selected ? ' active' : ''}`}
+              className={selected ? 'active' : ''}
               onKeyDown={onKeyDown}
               onClick={() => onChange({ ...value, preset: item.id })}
             >

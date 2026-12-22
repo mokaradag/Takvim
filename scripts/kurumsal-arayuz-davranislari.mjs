@@ -85,15 +85,16 @@ async function denetimKarsitligi(hedef, { kural = 'dolgu', yuzey } = {}) {
       Promise.all(gecisler.map((anim) => anim.finished.catch(() => {}))),
       new Promise((bitti) => setTimeout(bitti, 2000))
     ]);
-    const stil = getComputedStyle(el);
+    // Anahtarın düğmesi izin `::after` parçasıdır; zemini izin kendisidir.
+    const stil = getComputedStyle(el, kural === 'anahtar-dugmesi' ? '::after' : null);
     if (!el.getClientRects().length || stil.display === 'none' || stil.visibility !== 'visible') return 1;
     if (kural === 'odak' && (!el.matches(':focus-visible') || ['none', 'hidden'].includes(stil.outlineStyle)
       || parseFloat(stil.outlineWidth) <= 0)) return 1;
-    // Alt çizgi, içe dönük ve dikey kaydırmalı (veya yayılmalı) bir gölgedir;
+    // Seçim çizgisi, içe dönük ve dikey kaydırmalı (veya yayılmalı) bir gölgedir;
     // metin rengi değil gölgenin kendi rengi ölçülür. Saydam veya zeminle aynı
     // renkli gölge 1:1 verir.
     let cizgiRengi = null;
-    if (kural === 'alt-cizgi') {
+    if (kural === 'ic-cizgi') {
       const golgeler = [];
       let derinlik = 0; let parca = '';
       for (const harf of stil.boxShadow) {
@@ -110,11 +111,11 @@ async function denetimKarsitligi(hedef, { kural = 'dolgu', yuzey } = {}) {
       }
       if (!cizgiRengi) return 1;
     }
-    const zemin = yuzey ? el.closest(yuzey) : kural === 'metin' || kural === 'alt-cizgi' ? el : el.parentElement;
+    const zemin = yuzey ? el.closest(yuzey) : ['metin', 'ic-cizgi', 'anahtar-dugmesi'].includes(kural) ? el : el.parentElement;
     if (!zemin) return 1;
     const renk = kural === 'odak' ? stil.outlineColor
       : kural === 'secim' ? stil.accentColor
-      : kural === 'alt-cizgi' ? cizgiRengi
+      : kural === 'ic-cizgi' ? cizgiRengi
         : kural === 'metin' ? stil.color : stil.backgroundColor;
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     const parlaklik = (isaretli) => {
@@ -191,16 +192,17 @@ export async function ayarAnahtari(page) {
   const anahtar = page.getByRole('switch', { name: 'Tamamlanan ve kapatılanları göster' });
   await anahtar.click();
   assert.equal(await anahtar.getAttribute('aria-checked'), 'true');
-  const dugme = anahtar.locator('span');
-  await karsitligiDogrula(dugme, 'Ayar anahtarının düğmesi seçili izden ayrılmalı', 3);
+  const iz = anahtar.locator('.switch-track');
+  await karsitligiDogrula(iz, 'Açık anahtarın izi karttan ayrılmalı', 3);
+  await karsitligiDogrula(iz, 'Ayar anahtarının düğmesi seçili izden ayrılmalı', 3, { kural: 'anahtar-dugmesi' });
   const bozucular = [
-    '.settings-switch[aria-checked="true"] span { background: transparent !important; box-shadow: none !important; }',
-    '.settings-switch[aria-checked="true"] span { visibility: hidden !important; }'
+    '.switch-track::after { background: transparent !important; box-shadow: none !important; }',
+    '.switch-track::after { visibility: hidden !important; }'
   ];
   for (const content of bozucular) {
     const kural = await page.addStyleTag({ content });
     try {
-      await assert.rejects(karsitligiDogrula(dugme, 'Görünmeyen anahtar', 3), /Görünmeyen anahtar/);
+      await assert.rejects(karsitligiDogrula(iz, 'Görünmeyen anahtar', 3, { kural: 'anahtar-dugmesi' }), /Görünmeyen anahtar/);
     } finally {
       await kural.evaluate((el) => el.remove());
     }
@@ -761,11 +763,11 @@ export async function takvimKayarSecim(page) {
   for (const secili of [buyuk, normal]) {
     await secili.click();
     assert.equal(await secili.getAttribute('aria-pressed'), 'true');
-    await karsitligiDogrula(secili, 'Seçili Takvim boyutunun çizgisi ayrışmalı', 3, { kural: 'alt-cizgi' });
+    await karsitligiDogrula(secili, 'Seçili Takvim boyutunun çizgisi ayrışmalı', 3, { kural: 'ic-cizgi' });
   }
   const kural = await page.addStyleTag({ content: '.calendar-toolbar .seg button.active { box-shadow: none !important; }' });
   try {
-    assert.equal(await denetimKarsitligi(normal, { kural: 'alt-cizgi' }), 1);
+    assert.equal(await denetimKarsitligi(normal, { kural: 'ic-cizgi' }), 1);
   } finally {
     await kural.evaluate((el) => el.remove());
   }
@@ -1380,17 +1382,17 @@ export async function tabloVeRehberKarsitligi(page) {
   const sekmeler = page.locator('.help-page-switch').getByRole('tab');
   await sekmeler.nth(1).click();
   const secili = page.locator('.help-page-switch [aria-selected="true"]');
-  await karsitligiDogrula(secili, 'Rehberde seçili sekmenin alt çizgisi görünür olmalı', 3, { kural: 'alt-cizgi' });
+  await karsitligiDogrula(secili, 'Rehberde seçili bölümün çizgisi görünür olmalı', 3, { kural: 'ic-cizgi' });
   // Olumsuz denetimler: saydam, zeminle aynı renkli veya hiç olmayan çizgi geçemez.
   const bozucular = [
-    '.help-page-switch button.active { box-shadow: inset 0 -2px transparent !important; }',
-    '.help-page-switch button.active { box-shadow: inset 0 -2px var(--selection-fill) !important; background: var(--selection-fill) !important; }',
+    '.help-page-switch button.active { box-shadow: inset 0 0 0 1px transparent !important; }',
+    '.help-page-switch button.active { box-shadow: inset 0 0 0 1px var(--segment-thumb) !important; }',
     '.help-page-switch button.active { box-shadow: none !important; }'
   ];
   for (const content of bozucular) {
     const kural = await page.addStyleTag({ content });
     try {
-      await assert.rejects(karsitligiDogrula(secili, 'Görünmeyen alt çizgi', 3, { kural: 'alt-cizgi' }), /Görünmeyen alt çizgi/);
+      await assert.rejects(karsitligiDogrula(secili, 'Görünmeyen seçim çizgisi', 3, { kural: 'ic-cizgi' }), /Görünmeyen seçim çizgisi/);
     } finally {
       await kural.evaluate((el) => el.remove());
     }
@@ -1926,7 +1928,7 @@ async function yaklasimSec(page, etiket) {
 }
 
 async function kipSec(page, etiket) {
-  await yapiKarti(page).locator('label.ers-segment').filter({ hasText: etiket }).click();
+  await yapiKarti(page).locator('.seg > label').filter({ hasText: etiket }).click();
 }
 
 /** Kartın ve çalışma alanının yatay taşmadığını ve odaklanan denetimin görünür olduğunu doğrular. */
@@ -2192,7 +2194,7 @@ export async function raporYapisiKaynakAtama(page, { url, cikti, senaryo }) {
     const ozelBaslik = kart.getByRole('textbox', { name: /^Özel bölüm başlığı/u });
     await ozelBaslik.waitFor();
     await ozelBaslik.fill('Tedarik ve Entegrasyon Süreci');
-    assert.equal(await kart.locator('label.ers-segment.is-active').textContent(), 'Özelleştirilmiş', 'Bölüme atama özelleştirilmiş yapıya geçirmeli.');
+    assert.equal(await kart.locator('.seg > label.is-active').textContent(), 'Özelleştirilmiş', 'Bölüme atama özelleştirilmiş yapıya geçirmeli.');
     await kart.getByRole('combobox', { name: /^sentetik-rapor-chromium\.pdf.* yerleşimi$/u }).selectOption('haric');
     await kart.getByText('Kaynak bu rapora ve modele gönderilmez; kaynak oturumunda kalır.').waitFor();
     await kart.getByRole('combobox', { name: 'Ek bilgi yerleşimi' }).selectOption('ata');
@@ -2519,7 +2521,7 @@ export async function raporYapisiKipDonusu(page, { url, cikti, senaryo }) {
     const ozet = page.locator('dt').filter({ hasText: /^Rapor yapısı$/u }).locator('xpath=following-sibling::dd[1]');
     await ozet.filter({ hasText: 'Mevcut kurumsal yapı' }).waitFor();
     await page.emulateMedia({ forcedColors: 'active' });
-    const seciliKip = kart.locator('.ers-segment.is-active');
+    const seciliKip = kart.locator('.seg > label.is-active');
     assert.notEqual(await seciliKip.evaluate((el) => getComputedStyle(el).outlineStyle), 'none', 'Zorlanmış renklerde seçili kip dış çizgiyle görünür olmalı.');
     await yapiKartiSigiyor(page, senaryo.ad);
   });
@@ -2821,7 +2823,7 @@ export async function raporYapisiKlavye(page, { url, senaryo }) {
     const kart = yapiKarti(page);
     await tabIleOdaklan(page, kart.locator('input[data-ers-focus="kip:akilli"]'));
     await page.keyboard.press('ArrowRight');
-    await kart.locator('label.ers-segment.is-active').filter({ hasText: 'Özelleştirilmiş' }).waitFor();
+    await kart.locator('.seg > label.is-active').filter({ hasText: 'Özelleştirilmiş' }).waitFor();
     const yukari = kart.getByRole('button', { name: 'Önümüzdeki Dönem Öncelikleri bölümünü yukarı taşı' });
     await tabIleOdaklan(page, yukari);
     for (let adim = 0; adim < 2; adim++) await page.keyboard.press('Enter');
@@ -4884,7 +4886,7 @@ async function e4bPdfKapsami(page, kart, ad, giris, { goruntu, gecersiz = false,
   await pencere.locator('.ers-inspector-text').filter({ hasText: 'Kuzey hattı donanım teslimi' }).waitFor();
   const uygula = pencere.getByRole('button', { name: 'Kapsamı uygula…' });
   assert.equal(await uygula.getAttribute('aria-disabled'), 'true', 'Değişiklik yokken kapsam uygulanamaz.');
-  const aralik = pencere.locator('label.ers-segment').filter({ hasText: 'Sayfa aralığı' });
+  const aralik = pencere.locator('.seg > label').filter({ hasText: 'Sayfa aralığı' });
   if (giris.klavye) {
     await pencere.getByRole('radio', { name: 'Tüm belge' }).focus();
     await page.keyboard.press('ArrowRight');
@@ -4956,7 +4958,7 @@ async function e4bExcelKapsami(page, kart, ad, giris, { goruntu, gecersiz = fals
   assert.deepEqual(await hucreler.allTextContents(), [E4B_DIS_HUCRE, 'Değer', 'Teslim edilen paket', '12', 'Bekleyen paket', '', 'İptal edilen paket', '3']);
   assert.ok(await hucreler.nth(5).evaluate((el) => el.classList.contains('is-empty')), 'Eksik hücre boş gösterilmeli, sıfır değil.');
   await pencere.getByText(/Formüller çalıştırılmaz; boş hücre sıfır sayılmaz/u).waitFor();
-  const aralikKipi = pencere.locator('label.ers-segment').filter({ hasText: 'Bu sayfada aralık' });
+  const aralikKipi = pencere.locator('.seg > label').filter({ hasText: 'Bu sayfada aralık' });
   await e4bTikla(aralikKipi, giris);
   const yazi = pencere.getByRole('textbox', { name: 'Hücre aralığı' });
   if (gecersiz) {
@@ -5282,7 +5284,7 @@ export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
       await e4bTikla(kart.getByRole('button', { name: new RegExp(`^${e4bDosyalar[0].name}, belge \\d+, incele ve kapsam seç$`, 'u') }), giris);
       const pencere = e4bIncele(page);
       await pencere.locator('.ers-inspector-page').first().waitFor();
-      await e4bTikla(pencere.locator('label.ers-segment').filter({ hasText: 'Tüm belge' }), giris);
+      await e4bTikla(pencere.locator('.seg > label').filter({ hasText: 'Tüm belge' }), giris);
       await pencere.locator('.ers-inspector-consequence').filter({ hasText: 'Belgenin tamamı kullanılacak' }).waitFor();
       assert.match(await pencere.locator('.ers-inspector-consequence').textContent(), /rapor taslakları kullanılamaz olur/u);
       await e4bTikla(pencere.getByRole('button', { name: 'Kapsamı uygula…' }), giris);

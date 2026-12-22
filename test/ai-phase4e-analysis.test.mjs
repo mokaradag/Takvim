@@ -1316,7 +1316,7 @@ test('109 son: bölümlü ayarlar etiketli grup ve tam bir basılı seçenek bil
     return result;
   };
   const groups = visit(tree);
-  assert.deepEqual(groups.map((node) => node.props['aria-label']).sort(), ['Tema', 'Yoğunluk', 'Tarih biçimi', 'Yanıt ayrıntısı', 'Yazı tipi boyutu önayarları'].sort());
+  assert.deepEqual(groups.map((node) => node.props['aria-label']).sort(), ['Tema', 'Yoğunluk', 'Takvim gün kutuları', 'Tarih biçimi', 'Yanıt ayrıntısı', 'Yazı tipi boyutu önayarları'].sort());
   for (const group of groups) {
     const buttons = group.props.children;
     assert.equal(buttons.filter((button) => button.props['aria-pressed'] === true).length, 1);

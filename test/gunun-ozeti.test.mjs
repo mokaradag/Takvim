@@ -85,6 +85,8 @@ test('satır kaydını açar; Escape, Enter ve Güne başla özeti kapatır; gö
     const heading = view.host.querySelector('h1');
     assert.equal(heading.textContent, 'Günaydın Ada, 1 işiniz gecikti, bugün 1 teslim var ve 1 talep kararınızı bekliyor.');
     assert.equal(document.activeElement, heading);
+    assert.equal(view.host.querySelector('.stage-head button'), null);
+    assert.deepEqual([...view.host.querySelectorAll('.stage-foot > button')].map((node) => node.textContent), ['Güne başla', 'Bir daha gösterme']);
     const rows = [...view.host.querySelectorAll('.brief-list button')];
     assert.match(rows[0].textContent, /İş eski.*2 gün gecikti/);
     await act(async () => { click(rows[0]); });

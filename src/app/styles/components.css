@@ -108,31 +108,156 @@
 .tbl thead th .col-th-btn.has-filter .col-th-filter-ico { color: var(--accent-ink); }
 .tbl thead th .col-th-dot { background: var(--accent-ink); }
 
-/* ── Ortak süzgeç dili ─────────────────────────────────────────────
-   Süzgeç satırları doğrudan sayfa zeminindedir; seçili seçenek
-   kurumsal mavi dolgudur (--selection-fill), etkin sekme mavi alt çizgi
-   taşır (--selection-line). Turuncu vurgu birincil eylemlere (Yeni görev,
-   Uygula) kalır; böylece turuncu alan maviye göre ikincil kalır. */
+/* ── Seçim denetimleri ─────────────────────────────────────────────
+   Tek seçim: yumuşak iz üzerinde, seçili dilim açık bir yüzey olarak yükselir.
+   Seçim yalnız renge dayanmaz; dilimin çevresindeki ince çizgi ve metin,
+   `--segment-ink` renginin karşıtlığı ölçülmüş tonlarıdır. */
 .seg {
-  border-color: var(--control-border);
-  background: var(--bg-elev);
-  padding: 2px;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
   border-radius: 9px;
+  background: color-mix(in oklab, var(--text) 8%, transparent);
 }
-.seg button {
+.seg > button,
+.seg > label > span {
+  --segment-ink: var(--selection-ink);
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6.5px;
+  background: none;
   color: var(--text-muted);
-  font-weight: 550;
-  border-radius: 7px;
-  padding: 5px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .14s ease, color .14s ease, box-shadow .14s ease;
 }
-.seg button:hover:not(.active) { color: var(--text); background: color-mix(in oklab, var(--selection-line) 9%, transparent); }
-.seg button.active {
-  background: var(--selection-fill);
-  color: var(--selection-fg);
-  font-weight: 650;
-  box-shadow: inset 0 -2px var(--selection-fg);
+.seg > button:hover:not(.active, :disabled),
+.seg > label:not(.is-active, .is-disabled):hover > span {
+  color: var(--text);
+  background: color-mix(in oklab, var(--text) 6%, transparent);
 }
-.seg button:disabled { opacity: 0.45; cursor: not-allowed; }
+.seg > button.active,
+.seg > label.is-active > span {
+  background: var(--segment-thumb);
+  color: var(--segment-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--segment-ink) 58%, transparent), 0 1px 2px rgb(0 0 0 / 10%);
+}
+/* Seçili dilim yeniden yazma üretmesin diye kapatılabilir; görünümü değişmez. */
+.seg > button:disabled:not(.active),
+.seg > label.is-disabled > span {
+  opacity: .45;
+  cursor: not-allowed;
+}
+.seg > button:disabled.active { cursor: default; }
+.seg > label {
+  position: relative;
+  display: inline-flex;
+}
+/* Aşağıdaki input[type='radio']:disabled saydamlığı gizli düğmeyi geri getirmesin. */
+.seg > label > input,
+.seg > label > input[type]:disabled {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.seg > label > input:focus-visible + span {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.seg.is-wide { display: flex; }
+.seg.is-wide > button { flex: 1; }
+.seg > .priority-segment > svg { color: var(--priority-color); }
+
+/* Aç/kapa anahtarı: iz ve düğme her yerde aynıdır. Durum, düğmenin yerinden ve
+   izin renginden okunur. */
+.switch-track {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--switch-off);
+  transition: background-color .16s ease;
+}
+.switch-track::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgb(255 255 255);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 28%);
+  content: "";
+  transition: transform .16s cubic-bezier(.2, .8, .2, 1);
+}
+[role="switch"][aria-checked="true"] > .switch-track,
+input:checked + .switch-track { background: var(--switch-on); }
+[role="switch"][aria-checked="true"] > .switch-track::after,
+input:checked + .switch-track::after { transform: translateX(16px); }
+input:focus-visible + .switch-track {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+input:disabled + .switch-track { opacity: .5; }
+.switch {
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+}
+.switch-field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.switch-field:has(input:disabled) { cursor: default; }
+.switch-field > input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.reduce-motion .switch-track, .reduce-motion .switch-track::after { transition: none; }
+@media (prefers-reduced-motion: reduce) { .switch-track, .switch-track::after { transition: none; } }
+
+/* Süzgeç düğmeleri tek başına durur; seçili olan aynı mavi tonu taşır. */
+.quick-filter[aria-pressed="true"],
+.btn.project-type-filter.is-selected {
+  border-color: color-mix(in oklab, var(--selection-ink) 58%, transparent);
+  background: color-mix(in oklab, var(--selection-line) 12%, var(--bg-elev));
+  color: var(--selection-ink);
+}
+.quick-filter[aria-pressed="true"] > span { color: inherit; }
+
+body.high-contrast :is(.seg, .switch-track) { box-shadow: inset 0 0 0 1px var(--border-strong); }
+@media (forced-colors: active) {
+  .seg > button.active, .seg > label.is-active > span, .quick-filter[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .switch-track { border: 1px solid ButtonText; }
+  .switch-track::after { background: ButtonText; }
+  [role="switch"][aria-checked="true"] > .switch-track, input:checked + .switch-track { background: Highlight; }
+}
 
 /* Süzgeç satırı: arama, kurumsal seçim, tarih ve görünüm denetimleri kutu
    içine alınmaz ve aynı 34 piksellik yüksekliği paylaşır. */
@@ -445,7 +570,7 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
 .tasks-quick-row { gap: 12px; min-width: 0; }
 .tasks-count { margin-left: auto; font-size: 12.5px; white-space: nowrap; }
 
-/* Hızlı süzgeçler: seçili olan dolu, diğerleri yalnızca metin. */
+/* Hızlı süzgeçler: seçili olan yumuşak dolgulu, diğerleri yalnızca metin. */
 .quick-filters { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .quick-filter {
   display: inline-flex;
@@ -463,8 +588,6 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
 .quick-filter > span { color: var(--text-muted); font-weight: 600; }
 .quick-filter:hover:not(:disabled) { background: var(--bg-hover); }
 .quick-filter:disabled { color: var(--text-dim); cursor: default; }
-.quick-filter[aria-pressed="true"] { background: var(--selection-fill); color: var(--selection-fg); font-weight: 650; }
-.quick-filter[aria-pressed="true"] > span { color: inherit; }
 
 .column-menu { position: relative; flex: 0 0 auto; }
 .column-menu > summary { list-style: none; cursor: pointer; }
@@ -742,10 +865,6 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
   cursor: pointer;
   transition: border-color 0.14s ease, background 0.14s ease;
 }
-.toggle-field.is-on {
-  border-color: color-mix(in oklab, var(--accent) 45%, var(--border));
-  background: color-mix(in oklab, var(--accent) 8%, var(--bg-elev-2));
-}
 .toggle-field.is-disabled { opacity: 0.6; cursor: not-allowed; }
 .toggle-field-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .toggle-field-text strong {
@@ -756,35 +875,6 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
   font-weight: 600;
 }
 .toggle-field-text small { font-size: 11px; color: var(--text-muted); line-height: 1.45; }
-.toggle-switch {
-  position: relative;
-  display: block;
-  flex: 0 0 auto;
-  width: 38px;
-  height: 21px;
-  border: 1px solid var(--border-strong);
-  border-radius: 99px;
-  background: var(--bg-elev);
-  transition: background 0.16s ease, border-color 0.16s ease;
-}
-.toggle-field[aria-checked="true"] .toggle-switch {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-.toggle-knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: var(--text-dim);
-  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.16s ease;
-}
-.toggle-field[aria-checked="true"] .toggle-knob {
-  transform: translateX(17px);
-  background: var(--accent-fg, white);
-}
 
 /* ── Gantt anahat denetimleri ──────────────────────────────── */
 .gantt-outline-controls { display: inline-flex; align-items: center; gap: 6px; }

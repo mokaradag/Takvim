@@ -218,7 +218,7 @@ export function HelpView({ onOpenWelcome }) {
       {/* `role="tablist"` çocuklardan sekme anlamı bekler. Çocuklar düz düğme
           kaldığında ekran okuyucu "sekme içermeyen bir sekme listesi" duyuruyor
           ve seçili bölüm hiç bildirilmiyordu. */}
-      <div className="help-page-switch" role="tablist" aria-label="Kullanım rehberi bölümleri">
+      <div className="seg help-page-switch" role="tablist" aria-label="Kullanım rehberi bölümleri">
         {SECTIONS.map((item) => {
           const Icon = Icons[item.icon];
           const selected = section === item.id;

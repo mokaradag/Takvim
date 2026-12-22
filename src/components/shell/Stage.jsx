@@ -34,17 +34,17 @@ export function StageHeptagon({ rings = RINGS.length }) {
 /**
  * Uygulama açılmadan gösterilen tam ekran sahne: karşılama, veri kaynağı seçimi
  * ve günün özeti aynı lacivert zemini kullanır. Sahnenin tonu temadan
- * bağımsızdır.
+ * bağımsızdır. Kurum logosu, uygulamanın üst çubuğundaki gibi sağ üst
+ * köşededir; geçme ve kapatma seçenekleri ana düğmenin yanında durur.
  */
-export function Stage({ labelledBy, rings, action = null, footer = null, onKeyDown, children, className = '' }) {
+export function Stage({ labelledBy, rings, footer = null, onKeyDown, children, className = '' }) {
   const companyLogo = useCompanyLogo();
   return (
     <div className={`stage theme-dark${className ? ` ${className}` : ''}`} onKeyDown={onKeyDown}>
       <StageHeptagon rings={rings} />
       <header className="stage-head">
-        <CompanyLogo className="stage-company-logo" {...companyLogo} />
         <span className="stage-brand"><AppLogo size={26} /> MERGEN Rota</span>
-        {action}
+        <CompanyLogo className="stage-company-logo" {...companyLogo} />
       </header>
       <main className="stage-main" aria-labelledby={labelledBy}>{children}</main>
       {footer && <footer className="stage-foot">{footer}</footer>}

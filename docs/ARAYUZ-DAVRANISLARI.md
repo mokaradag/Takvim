@@ -243,6 +243,9 @@ Taslak durumu değerin yanı sıra biçim tercihine de bağlıdır: aksi hâlde 
 yazı boyutu, yoğunluk) ve ilk görev. Akış her adımda atlanabilir; seçimler anında tercihlere yazılır ve yarıda
 bırakılsa da korunur. İlk görev burada kaydedilmez, başlığı yeni görev penceresine taşınır.
 
+Bütün açılış ekranlarında kurum logosu, uygulamanın üst çubuğundaki gibi sağ üst köşededir. **Atla** ve **Bir daha
+gösterme** o köşede değil, ana düğmenin yanındadır.
+
 Selamlama kişiyi adıyla ve o günkü iş durumuyla karşılar; sürüm haberi veya tarih içermez, bu yüzden zamanla
 eskimez. Kip birleşmesi notu yalnızca tarayıcısında eski kip kaydı bulunan kişiye, bir kez görünür. Akış bitince
 `mergen_rota_welcome_v3` yazılır, eski kip kayıtları silinir. Tarayıcı depolaması kapalıysa akış açılmaz.

@@ -334,18 +334,55 @@ test('birincil düğme basılıyken dolgu karşıtlığını ve ayrı bir durum 
   assert.equal(bildirimDegeri(globals, '.btn.primary', 'color'), 'var(--accent-fg)');
 });
 
-test('ayar ve anımsatma anahtarlarının seçili düğmeleri kehribar izinden ayırt edilir', () => {
-  const css = read('src/app/styles/features.css');
-  const secili = '.reminder-switch input:checked + .reminder-switch-track';
-  assert.equal(bildirimDegeri(css, secili, 'background'), 'var(--accent-fill)');
-  assert.equal(bildirimDegeri(css, `${secili}::after`, 'background'), 'var(--accent-fg)');
-  const ayarAnahtari = '.settings-switch[aria-checked="true"]';
-  assert.equal(bildirimDegeri(css, ayarAnahtari, 'background'), 'var(--accent-fill)');
-  assert.equal(bildirimDegeri(css, `${ayarAnahtari} span`, 'background'), 'var(--accent-fg)');
-  for (const mode of ['light', 'dark']) {
-    const amber = ACCENT_PRESETS['#f59e0b'][mode];
-    assert.ok(contrast(parseColor(amber.fg), parseColor(amber.fill)) >= 3, `kehribar ${mode}`);
+function linearToOklab([r, g, b]) {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+  ];
+}
+
+// Koyu temanın anahtar izi, vurgunun renk açısını koruyup açıklığını sabitler.
+function koyuIz(tanim, dolgu) {
+  const [, aciklik, oran] = /^oklch\(from var\(--accent-dark-fill\) (\d+)% calc\(c \* ([\d.]+)\) h\)$/.exec(tanim) ?? [];
+  assert.ok(aciklik, `Beklenmeyen anahtar izi: ${tanim}`);
+  const [, a, b] = linearToOklab(parseColor(dolgu));
+  return oklabToLinear([Number(aciklik) / 100, a * oran, b * oran]);
+}
+
+test('aç/kapa anahtarının düğmesi izinden, izi karttan bütün vurgularda iki temada ayrılır', () => {
+  const beyaz = parseColor('#fff');
+  const destek = globals.slice(globals.indexOf('@supports (color: oklch(from red l c h))'));
+  assert.match(globals, /--switch-on: var\(--accent-light-fill\);/);
+  for (const [ad, tema] of [['light', light], ['dark', dark]]) {
+    const kart = parseColor(token(tema, '--bg-elev'));
+    const kapali = parseColor(token(tema, '--switch-off'));
+    assert.ok(contrast(beyaz, kapali) >= 3, `kapalı düğme ${ad}`);
+    assert.ok(contrast(kapali, kart) >= 3, `kapalı iz ${ad}: ${contrast(kapali, kart).toFixed(2)}`);
+    for (const [vurgu, tonlar] of Object.entries(ACCENT_PRESETS)) {
+      const iz = ad === 'light' ? parseColor(tonlar.light.fill) : koyuIz(token(destek, '--switch-on'), tonlar.dark.fill);
+      assert.ok(contrast(beyaz, iz) >= 3, `açık düğme ${vurgu} ${ad}: ${contrast(beyaz, iz).toFixed(2)}`);
+      assert.ok(contrast(iz, kart) >= 3, `açık iz ${vurgu} ${ad}: ${contrast(iz, kart).toFixed(2)}`);
+    }
   }
+});
+
+test('bölümlü seçim ve aç/kapa anahtarı tek yerde tanımlanır; ayar satırları gerçek anahtar kullanır', () => {
+  const css = read('src/app/styles/components.css');
+  assert.equal(bildirimDegeri(css, '.seg > button.active', 'background'), 'var(--segment-thumb)');
+  assert.equal(bildirimDegeri(css, '.seg > button.active', 'color'), 'var(--segment-ink)');
+  // Seçim yalnız renge dayanmaz: dilimin içinde kesintisiz bir çizgi de vardır.
+  assert.match(bildirimDegeri(css, '.seg > button.active', 'box-shadow'), /^inset 0 0 0 1px color-mix\(in oklab, var\(--segment-ink\) \d+%, transparent\)/);
+  assert.match(css, /\[role="switch"\]\[aria-checked="true"\] > \.switch-track,\s*input:checked \+ \.switch-track \{ background: var\(--switch-on\); \}/);
+  for (const dosya of ['src/app/globals.css', 'src/app/styles/features.css', 'src/app/styles/experience.css', 'src/app/styles/executive-report.css', 'src/app/styles/stage.css']) {
+    assert.doesNotMatch(read(dosya), /\.seg(?:mented)? button|-switch-track|\.switch-thumb|\.toggle-knob/, dosya);
+  }
+  const ayarlar = read('src/features/settings/SettingsView.jsx');
+  assert.doesNotMatch(ayarlar, />Açık<|'Kapalı'/);
+  for (const ad of ['Marka amblemi', 'Animasyonlar', 'Yüksek karşıtlık', 'Günün özeti']) assert.match(ayarlar, new RegExp(`<Switch label="${ad}"`));
 });
 
 test('başlıktaki seçim kutusu satırlardakiyle aynı yerel kutudur ve karşıtlığı korunan göstergeyi kullanır', () => {

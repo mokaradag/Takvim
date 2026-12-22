@@ -13,6 +13,7 @@
   --text-muted: rgb(198 209 234);
   --text-dim: rgb(174 187 219);
   --focus-ring: rgb(255 255 255);
+  --segment-thumb: rgb(42 69 138);
 
   position: fixed;
   inset: 0;
@@ -37,10 +38,15 @@
   min-height: 84px;
 }
 
+.stage-company-logo { margin-left: auto; }
+
 .stage-company-logo img {
   display: block;
   width: auto;
-  height: 32px;
+  max-width: 220px;
+  height: 36px;
+  object-fit: contain;
+  object-position: right center;
 }
 
 .stage-brand {
@@ -52,8 +58,8 @@
 }
 
 .stage-skip {
-  margin-left: auto;
-  padding: 8px 12px;
+  min-height: 42px;
+  padding: 0 12px;
   border: 0;
   border-radius: 6px;
   background: none;
@@ -241,29 +247,7 @@
 
 .stage-row > span { color: var(--text-muted); }
 
-.stage-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  margin-left: -10px;
-}
-
-.stage-tabs button {
-  padding: 6px 10px;
-  border: 0;
-  border-radius: 5px;
-  background: none;
-  color: var(--text-muted);
-  font-size: 14px;
-}
-
-.stage-tabs button:hover { color: var(--text); }
-
-.stage-tabs button[aria-pressed="true"] {
-  background: rgb(255 255 255 / 15%);
-  color: var(--text);
-  font-weight: 600;
-}
+.stage-row > .seg { justify-self: start; }
 
 .accent-dots {
   display: flex;
@@ -493,7 +477,10 @@
     align-content: space-between;
   }
 
-  .stage-company-logo { display: none; }
+  .stage-company-logo img {
+    height: 24px;
+    max-width: 132px;
+  }
 
   .stage-heptagon { width: 120px; }
 
@@ -503,7 +490,7 @@
 
   .stage-head {
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 4px 12px;
   }
 
   .stage-row {
@@ -532,11 +519,6 @@
 
 @media (forced-colors: active) {
   .accent-dots button::before { forced-color-adjust: none; }
-
-  .stage-tabs button[aria-pressed="true"] {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
 
   .stage-heptagon path { stroke: CanvasText; }
 

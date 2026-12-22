@@ -134,6 +134,9 @@
   --selection-fg: #fff;
   --selection-line: oklch(72% 0.13 256);
   --selection-ink: oklch(84% 0.08 256);
+  /* Seçim denetimleri: seçili dilimin yüzeyi ve kapalı anahtarın izi. */
+  --segment-thumb: oklch(36% 0.05 260);
+  --switch-off: oklch(54% 0.02 262);
   /* Girdi sınırları bitişik yüzeye karşı en az 3:1 karşıtlık sağlar. */
   --control-border: oklch(52% 0.022 262);
   --control-border-hover: oklch(62% 0.024 262);
@@ -174,6 +177,8 @@
   --selection-fg: #fff;
   --selection-line: var(--brand-blue);
   --selection-ink: var(--brand-blue);
+  --segment-thumb: var(--bg-elev);
+  --switch-off: oklch(62% 0.02 262);
   /* Girdi sınırları bitişik yüzeye karşı en az 3:1 karşıtlık sağlar. */
   --control-border: oklch(64% 0.022 262);
   --control-border-hover: oklch(52% 0.026 262);
@@ -197,6 +202,7 @@
   --accent-ink: var(--accent-light-ink);
   --accent-soft: color-mix(in srgb, var(--accent-light-ink) 10%, transparent);
   --accent-strong: color-mix(in oklab, var(--accent-light-fill) 84%, black);
+  --switch-on: var(--accent-light-fill);
   --focus-ring: var(--accent-light-ink);
 }
 .theme-dark,
@@ -209,7 +215,16 @@
   --accent-ink: var(--accent-dark-ink);
   --accent-soft: color-mix(in srgb, var(--accent-dark-fill) 16%, transparent);
   --accent-strong: color-mix(in oklab, var(--accent-dark-fill) 84%, white);
+  --switch-on: color-mix(in oklab, var(--accent-dark-fill) 72%, black);
   --focus-ring: var(--accent-dark-ink);
+}
+/* Açık anahtarın düğmesi iki temada da beyazdır; koyu temada vurgunun aynı
+   renk açısındaki orta tonu kullanılır. Eski tarayıcı üstteki karışımı görür. */
+@supports (color: oklch(from red l c h)) {
+  .theme-dark,
+  .theme-dark .chrome-popover {
+    --switch-on: oklch(from var(--accent-dark-fill) 60% calc(c * 1.35) h);
+  }
 }
 
 /* Sıfırlama ve temel */
@@ -1261,32 +1276,6 @@ img.avatar-photo {
   box-shadow: var(--shadow-md);
   pointer-events: none;
   max-width: 280px;
-}
-
-/* Bölümlü denetim */
-.seg {
-  display: inline-flex;
-  background: var(--bg-elev-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  padding: 2px;
-  gap: 1px;
-}
-.seg button {
-  background: transparent;
-  border: 0;
-  color: var(--text-muted);
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  border-radius: 5px;
-  transition: all 0.1s;
-}
-.seg button:hover { color: var(--text); }
-.seg button.active {
-  background: var(--bg-elev);
-  color: var(--text);
-  box-shadow: var(--shadow-sm);
 }
 
 /* Bilgi düğmesi */
@@ -2526,7 +2515,7 @@ img.avatar-photo {
 }
 .set-row-control { flex-shrink: 0; max-width: 100%; min-width: 0; }
 .settings-grid > .card { container: settings-card / inline-size; }
-.settings-grid .seg { flex-wrap: wrap; max-width: 100%; }
+.settings-grid .seg { max-width: 100%; }
 .set-row-control :is(select, .btn) { max-width: 100%; }
 .set-row-control .btn { white-space: normal; }
 .set-sep {

@@ -44,7 +44,7 @@ Stüdyo tarafından tembel yüklenen `src/app/styles/executive-report.css` dosya
 | Ortak bileşen çerçeveleri | `src/app/styles/components.css` |
 | AI erişim kartı (`.ai-*`) dahil ayarlar/yardım sunumu | `src/app/styles/experience.css` |
 | Yükleme göstergeleri (`.app-spinner`) | `src/app/styles/components.css` |
-| Açma/kapatma anahtarı (`.toggle-field`, `.toggle-switch`) | `src/app/styles/components.css` |
+| Tek seçim (`.seg`), aç/kapa anahtarı (`.switch-track`, `.toggle-field`) ve seçili süzgeç düğmeleri | `src/app/styles/components.css` |
 | Gantt ağaç denetimleri (`.gantt-outline-*`, `.gantt-level-*`) | `src/app/styles/components.css` |
 | Kenar çubuğunun fare/klavye ile genişlemesi, sabitleme | `src/app/styles/shell.css` |
 | Rota AI başlatıcısı, paneli, konuşması, ileti düzenleyicisi ve yanıt Markdown'ı (`.rota-assistant*`, `.assistant-md*`) | `src/app/styles/assistant.css` |

@@ -344,7 +344,7 @@ export function TaskComposer({
                 <button
                   key={option.id}
                   type="button"
-                  className={`composer-priority${priority === option.id ? ' active' : ''}`}
+                  className={`priority-segment${priority === option.id ? ' active' : ''}`}
                   aria-pressed={priority === option.id}
                   style={{ '--priority-color': option.color }}
                   onClick={() => { if (priority !== option.id) save({ priority: option.id }); }}

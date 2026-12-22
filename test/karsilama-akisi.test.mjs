@@ -63,6 +63,21 @@ test('dört adım ilerler ve geri döner; her adımda yedigene bir hat eklenir',
   assert.equal(document.activeElement, flow.view.host.querySelector('h1'));
 });
 
+test('kurum logosu her adımda sağ üsttedir; Atla ana düğmenin yanındadır', (t) => {
+  const flow = openFlow(t);
+  for (let step = 0; step < 4; step += 1) {
+    const head = flow.view.host.querySelector('.stage-head');
+    // Üst satırda yalnızca marka ve logo vardır; hiçbir eylem logoyla aynı köşeyi paylaşmaz.
+    assert.equal(head.lastElementChild.querySelector('img').alt, 'Kurum logosu');
+    assert.equal(head.querySelector('button'), null);
+    assert.deepEqual([...flow.view.host.querySelectorAll('.stage-foot > button')].map((node) => node.textContent).slice(-2),
+      [step < 3 ? 'Devam' : 'Başla', 'Atla']);
+    if (step < 3) click(button('Devam'));
+  }
+  click(button('Atla'));
+  assert.equal(flow.closed(), 1);
+});
+
 test('seçimler anında tercihlere yazılır; akış yarıda bırakılsa da korunur', (t) => {
   const flow = openFlow(t);
   click(button('Devam'));

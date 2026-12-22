@@ -6,6 +6,7 @@ import { DateInput } from '../../components/DateInput';
 import { Icons } from '../../components/icons';
 import { Spinner } from '../../components/Loader';
 import { SearchableSelect } from '../../components/SearchableSelect';
+import { SwitchTrack } from '../../components/Switch.jsx';
 import {
   LAG_UNITS,
   REL_TYPES,
@@ -251,7 +252,7 @@ export function TaskDrawer({
         <fieldset className="drawer-body" disabled={isSaving}>
           <div className="col">
             <Section title="Durum" icon={<Icons.Check size={13} />}>
-              <div className="seg" role="group" aria-label="Görev durumu" style={{ width: '100%' }}>
+              <div className="seg is-wide" role="group" aria-label="Görev durumu">
                 {[
                   ['todo', 'Yapılacak', 'todo'],
                   ['in_progress', 'Devam ediyor', 'progress'],
@@ -265,13 +266,7 @@ export function TaskDrawer({
                       aria-pressed={isActive}
                       className={isActive ? 'active' : ''}
                       onClick={() => save({ status: id })}
-                      style={{
-                        flex: 1,
-                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-                        color: isActive ? `var(--status-${tone}-ink)` : 'var(--text-muted)',
-                        background: isActive ? `color-mix(in oklab, var(--status-${tone}) 14%, transparent)` : 'transparent',
-                        fontWeight: 600
-                      }}
+                      style={{ '--segment-ink': `var(--status-${tone}-ink)` }}
                     >
                       <StatusIcon id={id} size={12} /> {label}
                     </button>
@@ -284,14 +279,14 @@ export function TaskDrawer({
                 ekrandan tanımlanamıyordu: Görevler, Gantt, Kanban ve Raporlar
                 sayfaları alanı okuyor ama değeri her zaman varsayılan kalıyordu. */}
             <Section title="Öncelik" icon={<Icons.Flag size={13} />}>
-              <div className="task-priority-picker" role="group" aria-label="Görev önceliği">
+              <div className="seg" role="group" aria-label="Görev önceliği">
                 {Object.values(PRIORITIES).map((priority) => {
                   const isActive = activePriority.id === priority.id;
                   return (
                     <button
                       key={priority.id}
                       type="button"
-                      className={`task-priority-option${isActive ? ' active' : ''}`}
+                      className={`priority-segment${isActive ? ' active' : ''}`}
                       aria-pressed={isActive}
                       style={{ '--priority-color': priority.color }}
                       // Zaten seçili önceliğe yeniden tıklamak YAZMA üretmez.
@@ -1452,11 +1447,11 @@ function ToggleField({ label, description, icon, checked, onChange, disabled = f
       type="button"
       role="switch"
       aria-checked={checked}
-      className={`toggle-field${checked ? ' is-on' : ''}${disabled ? ' is-disabled' : ''}`}
+      className={`toggle-field${disabled ? ' is-disabled' : ''}`}
       disabled={disabled}
       onClick={() => onChange(!checked)}
     >
-      <span className="toggle-switch" aria-hidden="true"><span className="toggle-knob" /></span>
+      <SwitchTrack />
       <span className="toggle-field-text">
         <strong>{icon}{label}</strong>
         {description && <small>{description}</small>}

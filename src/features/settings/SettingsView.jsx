@@ -1,6 +1,7 @@
 'use client';
 import { Icons } from '../../components/icons';
 import { DataModeIndicator } from '../../components/shell/DataModeIndicator';
+import { Switch } from '../../components/Switch.jsx';
 import { HeroHeader } from '../../components/ui';
 import { DEFAULT_TASK_FINISH_OFFSET, MAX_TASK_FINISH_OFFSET } from '../../domain/calendar/taskCreationDates.js';
 import { TWEAK_DEFAULTS } from '../../lib/tweaks-defaults';
@@ -29,7 +30,7 @@ function Segmented({ value, options, onChange, label, style }) {
       {options.map(([val, label]) => (
         <button
           key={String(val)}
-          className={`seg-btn${value === val ? ' active' : ''}`}
+          className={value === val ? 'active' : ''}
           aria-pressed={value === val}
           onClick={() => onChange(val)}
           type="button"
@@ -37,15 +38,6 @@ function Segmented({ value, options, onChange, label, style }) {
           {label}
         </button>
       ))}
-    </div>
-  );
-}
-
-function ToggleSeg({ value, onChange, on = 'Açık', off = 'Kapalı' }) {
-  return (
-    <div className="seg">
-      <button type="button" className={`seg-btn${value ? ' active' : ''}`} onClick={() => onChange(true)}>{on}</button>
-      <button type="button" className={`seg-btn${!value ? ' active' : ''}`} onClick={() => onChange(false)}>{off}</button>
     </div>
   );
 }
@@ -118,13 +110,13 @@ export function SettingsView({
           <div className="set-sep" />
 
           <SettingsRow title="Marka amblemi" desc="Üst çubuk ve kenar çubuğundaki yedigen konturları.">
-            <ToggleSeg value={t.showEmblem !== false} onChange={(v) => setTweak('showEmblem', v)} />
+            <Switch label="Marka amblemi" checked={t.showEmblem !== false} onChange={(v) => setTweak('showEmblem', v)} />
           </SettingsRow>
 
           <div className="set-sep" />
 
           <SettingsRow title="Animasyonlar" desc="Kısa geçişler. İşletim sisteminizde hareketi azalt seçiliyse her zaman kapalıdır; yükleme göstergesi çalışmaya devam eder.">
-            <ToggleSeg value={t.animations} onChange={(v) => setTweak('animations', v)} />
+            <Switch label="Animasyonlar" checked={!!t.animations} onChange={(v) => setTweak('animations', v)} />
           </SettingsRow>
 
           <div className="set-sep" />
@@ -133,7 +125,7 @@ export function SettingsView({
             title="Yüksek karşıtlık"
             desc="Sınırları ve ikincil metni koyulaştırır; parlak ortamda ve açık temada okunabilirliği artırır."
           >
-            <ToggleSeg value={!!t.highContrast} onChange={(v) => setTweak('highContrast', v)} />
+            <Switch label="Yüksek karşıtlık" checked={!!t.highContrast} onChange={(v) => setTweak('highContrast', v)} />
           </SettingsRow>
         </div>
 
@@ -169,8 +161,8 @@ export function SettingsView({
             </select>
           </SettingsRow>
           <div className="set-sep" />
-          <SettingsRow title="Plan ayrıntıları" desc="Görev penceresinde planlanan tarihler, tekrar, gerçekleşen değerler ve ilişkiler. Kapalıyken alanlar silinmez, özetiyle durur.">
-            <ToggleSeg value={t.planDetails} onChange={(value) => setTweak('planDetails', value)} on="Açık gelsin" off="Kapalı gelsin" />
+          <SettingsRow title="Plan ayrıntıları açık gelsin" desc="Görev penceresinde planlanan tarihler, tekrar, gerçekleşen değerler ve ilişkiler. Kapalıyken alanlar silinmez, özetiyle durur.">
+            <Switch label="Plan ayrıntıları açık gelsin" checked={!!t.planDetails} onChange={(value) => setTweak('planDetails', value)} />
           </SettingsRow>
         </section>
 
@@ -219,11 +211,7 @@ export function SettingsView({
           </div>
 
           <SettingsRow title="Tamamlanan ve kapatılanları göster" desc="Kenar çubuğunun proje seçicisine arşivlenmiş projeleri de ekler.">
-            <button type="button" role="switch" aria-checked={!!t.showArchivedProjects}
-              aria-label="Tamamlanan ve kapatılanları göster" className="settings-switch"
-              onClick={() => setTweak('showArchivedProjects', !t.showArchivedProjects)}>
-              <span />
-            </button>
+            <Switch label="Tamamlanan ve kapatılanları göster" checked={!!t.showArchivedProjects} onChange={(value) => setTweak('showArchivedProjects', value)} />
           </SettingsRow>
           <div className="set-sep" />
 
@@ -245,13 +233,13 @@ export function SettingsView({
           <div className="set-sep" />
 
           <SettingsRow title="Günün özeti" desc="Geciken, bugün teslim edilecek ya da kararınızı bekleyen bir iş varsa günün ilk açılışında gösterilir.">
-            <ToggleSeg value={t.dailyBrief} onChange={(value) => setTweak('dailyBrief', value)} />
+            <Switch label="Günün özeti" checked={!!t.dailyBrief} onChange={(value) => setTweak('dailyBrief', value)} />
           </SettingsRow>
 
           <div className="set-sep" />
 
           <SettingsRow title="Takvim gün kutuları" desc="Takvimde her güne daha fazla alan ve görev ayır.">
-            <ToggleSeg value={!!t.calLarge} onChange={(v) => setTweak('calLarge', v)} on="Büyük" off="Normal" />
+            <Segmented label="Takvim gün kutuları" value={!!t.calLarge} onChange={(v) => setTweak('calLarge', v)} options={[[false, 'Normal'], [true, 'Büyük']]} />
           </SettingsRow>
 
           <div className="set-sep" />

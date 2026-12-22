@@ -18,6 +18,7 @@ Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve gör�
 
 - İlk açılışta veri kaynağı seçimi, alttaki uygulama kabuğu görünmeden gelir; seçim dört adımlı karşılamaya geçer.
 - Karşılamada **Atla**, Escape, **Geri** ve **Devam** çalışır; tema, renk, yazı ve yoğunluk seçimi anında uygulanır.
+- Kurum logosu her açılış ekranında sağ üsttedir; **Atla** ve **Bir daha gösterme** ana düğmenin yanındadır.
 - Yedigenin yalnızca bir çeyreği görünür. Adım değişince yeni hat çizilir, şekil yer değiştirmez.
 - Son adımda yazılan başlık yeni görev penceresine taşınır; vazgeçmek kayıt oluşturmaz.
 - İkinci açılışta karşılama gelmez. Bakılacak iş varsa **Günün özeti** günde bir kez açılır; satırlar kaydını açar.

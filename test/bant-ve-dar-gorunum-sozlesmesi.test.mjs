@@ -36,10 +36,10 @@ test('rapor durum metinleri okunabilir mürekkep belirteçlerini kullanır', () 
   assert.match(reports, /Ort\. fark<\/span><span[^\n]*var\(--status-done-ink\)[^\n]*var\(--status-overdue-ink\)/);
 });
 
-test('seçili tür süzgeci basılıyken dolgusunu korur; sayaç rozeti koyu tül kullanır', () => {
-  assert.match(features, /\.btn\.project-type-filter\.is-selected:active:not\(:disabled\) \{\s*background: color-mix\(in oklab, black \d+%, var\(--selection-fill\)\);/);
-  assert.match(features, /\.project-type-filter\.is-selected \.badge \{[^}]*background: rgb\(0 0 0 \/ 0\.\d+\);/s);
-  assert.doesNotMatch(features, /\.project-type-filter\.is-selected \.badge \{[^}]*white/s);
+test('seçili tür süzgeci ve hızlı süzgeç aynı yumuşak seçim tonunu paylaşır', () => {
+  const css = read('src/app/styles/components.css');
+  assert.match(css, /\.quick-filter\[aria-pressed="true"\],\s*\.btn\.project-type-filter\.is-selected \{[^}]*background: color-mix\(in oklab, var\(--selection-line\) \d+%, var\(--bg-elev\)\);[^}]*color: var\(--selection-ink\);/s);
+  assert.doesNotMatch(features, /\.project-type-filter\.is-selected/);
 });
 
 test('veri mürekkebi oranı belirteçten gelir; açık yüksek karşıtlıkta düşürülür', async () => {
@@ -56,7 +56,8 @@ test('ayar satırları dar kartta sarar; ızgara denetimin asgari genişliğiyle
   const settings = read('src/features/settings/SettingsView.jsx');
   assert.match(globals, /\.settings-grid \{ grid-template-columns: minmax\(0, 1fr\); \}/);
   assert.match(globals, /\.set-row \{\s*display: flex;\s*flex-wrap: wrap;/);
-  assert.match(globals, /\.settings-grid \.seg \{ flex-wrap: wrap; max-width: 100%; \}/);
+  assert.match(globals, /\.settings-grid \.seg \{ max-width: 100%; \}/);
+  assert.match(read('src/app/styles/components.css'), /\.seg \{[^}]*flex-wrap: wrap;/s);
   assert.doesNotMatch(settings, /className="col" style=\{\{ gap: 3, flex: 1, minWidth: 0 \}\}/);
 });
 

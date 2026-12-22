@@ -31,9 +31,9 @@ function Choice({ label, options, value, onChange }) {
   return (
     <div className="stage-row">
       <span id={id}>{label}</span>
-      <div className="stage-tabs" role="group" aria-labelledby={id}>
+      <div className="seg" role="group" aria-labelledby={id}>
         {options.map(([option, text]) => (
-          <button key={option} type="button" aria-pressed={value === option} onClick={() => onChange(option)}>{text}</button>
+          <button key={option} type="button" className={value === option ? 'active' : ''} aria-pressed={value === option} onClick={() => onChange(option)}>{text}</button>
         ))}
       </div>
     </div>
@@ -188,7 +188,6 @@ export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onC
       // İlk adımda iki hat, sonraki her adımda bir hat daha çizilir.
       rings={step + 2}
       className={step === 1 || step === 2 ? 'has-preview' : ''}
-      action={<button type="button" className="stage-skip" disabled={opening} onClick={onClose}>Atla</button>}
       onKeyDown={(event) => {
         if (opening || event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === 'Escape') onClose();
@@ -203,6 +202,7 @@ export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onC
           <button type="button" className="stage-next" disabled={opening} onClick={next}>
             {step < LAST_STEP ? 'Devam' : title.trim() ? 'Görevi aç' : 'Başla'}
           </button>
+          <button type="button" className="stage-skip" disabled={opening} onClick={onClose}>Atla</button>
         </>
       )}
     >

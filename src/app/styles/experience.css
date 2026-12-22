@@ -202,19 +202,6 @@ body.high-contrast.theme-dark .ai-access-card {
 .ai-access-footnote svg { flex: 0 0 auto; margin-top: 2px; }
 
 .help-shell { display: flex; flex-direction: column; gap: 16px; }
-.help-page-switch { display: flex; flex-wrap: wrap; gap: 5px; padding: 0; border: 0; }
-.help-page-switch button { display: inline-flex; align-items: center; gap: 5px; border: 0; padding: 6px 9px; border-radius: 7px; background: transparent; color: var(--text-muted); font-size: 11.5px; }
-.help-page-switch button:hover { background: color-mix(in oklab, var(--selection-line) 9%, transparent); color: var(--text); }
-/* Seçili sekme yalnız renge dayanmaz: dolgunun içinde metin renginde alt çizgi. */
-.help-page-switch button.active {
-  background: var(--selection-fill);
-  color: var(--selection-fg);
-  font-weight: 650;
-  box-shadow: inset 0 -2px currentColor;
-}
-@media (forced-colors: active) {
-  .help-page-switch button.active { text-decoration: underline; }
-}
 .help-content-grid { display: grid; gap: 16px; }
 .help-hero-card { padding: 24px 26px; border: 1px solid var(--chrome-border); border-radius: var(--r-xl); background: linear-gradient(135deg, var(--chrome-bg), var(--bg-elev)); box-shadow: var(--shadow-sm); }
 .help-hero-card h2 { margin: 4px 0 8px; font-size: 24px; letter-spacing: -.03em; }

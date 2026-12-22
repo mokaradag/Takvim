@@ -1,7 +1,6 @@
 /* MERGEN Rota Gantt WBS ve görev ayrıntısı düzen sahipliği. */
 
 /* ── Gantt ─────────────────────────────────────────────────── */
-.gantt-mode-switch .seg { box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 10%, transparent); }
 .gantt-left { z-index: 30; }
 .gantt-left-head { z-index: 31; }
 .gantt-right { position: relative; z-index: 1; }
@@ -40,8 +39,8 @@
   margin-top: 16px;
 }
 
-/* Tür süzgeci bir seçim denetimidir, eylem düğmesi değil: seçili tür turuncu
-   birincil düğme yerine diğer süzgeçlerdeki mavi seçim dilini kullanır. */
+/* Tür süzgeci bir seçim denetimidir, eylem düğmesi değil; seçili görünümü
+   components.css içindeki ortak süzgeç kuralından gelir. */
 .project-type-filter {
   min-width: 0;
   white-space: normal;
@@ -49,23 +48,6 @@
 }
 .project-type-filter > :is(svg, .badge) { flex-shrink: 0; }
 .project-type-filter:hover { border-color: var(--selection-line); }
-.project-type-filter.is-selected {
-  border-color: var(--selection-fill);
-  background: var(--selection-fill);
-  color: var(--selection-fg);
-}
-/* Basılıyken seçili dolgu korunur ve biraz koyulaşır; ortak `.btn:active`
-   açık zemini beyaz etiketi okunmaz bırakmasın. */
-.btn.project-type-filter.is-selected:active:not(:disabled) {
-  background: color-mix(in oklab, black 12%, var(--selection-fill));
-}
-/* Seçili dolgudaki sayaç: beyaz yerine koyu yarı saydam zemin, beyaz rakamın
-   karşıtlığını iki temada da artırır (beyaz tül 4.5:1 altına düşürüyordu). */
-.project-type-filter.is-selected .badge {
-  border-color: transparent;
-  background: rgb(0 0 0 / 0.26);
-  color: inherit;
-}
 .project-browser-list {
   flex: 1 1 auto;
   min-height: 120px;
@@ -545,33 +527,6 @@
 }
 .task-section-body { display: flex; flex-direction: column; gap: 9px; }
 
-/* ── Öncelik seçimi ─────────────────────────────────────────── */
-.task-priority-picker { display: flex; flex-wrap: wrap; gap: 6px; }
-.task-priority-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 11px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  background: var(--bg-elev);
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
-  transition: border-color .14s ease, background .14s ease, color .14s ease;
-}
-.task-priority-option svg { color: var(--priority-color); }
-.task-priority-option:hover { border-color: var(--border-strong); color: var(--text); }
-.task-priority-option.active {
-  border-color: color-mix(in oklab, var(--priority-color) 60%, var(--border));
-  background: color-mix(in oklab, var(--priority-color) 14%, transparent);
-  color: var(--text);
-}
-/* Seçili öncelik yeniden yazma üretmesin diye kapatılır; görünümü DEĞİŞMEZ:
-   kapatılmış bir düğme soluk görünseydi seçili değer okunamaz hâle gelirdi. */
-.task-priority-option:disabled { cursor: default; opacity: 1; }
-.task-priority-option:disabled:hover { border-color: color-mix(in oklab, var(--priority-color) 60%, var(--border)); }
-
 /* ── Öncül / ardıl sekmeleri ────────────────────────────────── */
 .rel-tabs { width: 100%; }
 .rel-tabs > button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-weight: 600; }
@@ -1003,6 +958,7 @@
   grid-template-columns: repeat(auto-fit, minmax(min(156px, 100%), 1fr));
   gap: 8px 14px;
 }
+.task-creation-settings .set-row-control { justify-self: end; }
 .task-finish-offset { min-height: 34px; max-width: 100%; }
 
 /* Hatırlatma kartları ortak yönetim teması ve odak renklerini kullanır. */
@@ -1035,17 +991,6 @@
 .reminder-duration { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .reminder-duration > input { width: min(116px, 100%); }
 .reminder-duration > select { flex: 1 0 65px; }
-.reminder-switch { position: relative; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; }
-.reminder-switch:has(input:disabled) { opacity: .6; cursor: default; }
-.reminder-switch input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; margin: 0; }
-.reminder-switch-track {
-  inline-size: 32px; block-size: 18px; padding: 2px; display: inline-flex; align-items: center;
-  border: 1px solid var(--border-strong); border-radius: 999px; background: var(--bg-elev-2);
-}
-.reminder-switch-track::after { content: ''; width: 12px; height: 12px; border-radius: 50%; background: var(--text-muted); }
-.reminder-switch input:checked + .reminder-switch-track { background: var(--accent-fill); border-color: var(--accent-fill); }
-.reminder-switch input:checked + .reminder-switch-track::after { transform: translateX(13px); background: var(--accent-fg); }
-.reminder-switch input:focus-visible + .reminder-switch-track { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .reminder-summary {
   margin: 0; display: flex; align-items: center; gap: 7px; padding: 9px 11px;
   border: 1px solid var(--chrome-border); border-radius: var(--r-md); background: var(--accent-soft);
@@ -1271,35 +1216,6 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.date-range-presets {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--border) 45%, transparent);
-}
-.date-range-chip {
-  padding: 4px 11px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.5;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 120ms ease, color 120ms ease;
-}
-.date-range-chip:hover { color: var(--text); }
-.date-range-chip.active {
-  background: var(--selection-fill);
-  color: var(--selection-fg);
-  font-weight: 650;
-}
-.date-range-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .date-range-custom { display: inline-flex; align-items: center; gap: 6px; }
 .date-range-dash { color: var(--text-muted); }
 .date-range-summary {
@@ -1344,15 +1260,7 @@
 .theme-dark .cal-cell.weekend:not(.holiday) { box-shadow: inset 0 2px 0 oklch(58% 0.075 256 / .6); }
 .theme-dark .cal-cell.weekend:not(.today):not(.other):not(.holiday) .dnum { color: oklch(83% 0.08 256); }
 .day-expand-panel { width: min(800px, calc(var(--app-viewport-w, 100vw) - 40px)); }
-.settings-switch { width: 42px; height: 24px; padding: 3px; border: 1px solid var(--border-strong); border-radius: 20px; background: var(--bg-elev-2); flex-shrink: 0; transition: background .2s; }
-.settings-switch span { display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--text-muted); transition: transform .2s; }
-.settings-switch[aria-checked="true"] { background: var(--accent-fill); border-color: var(--accent-fill); }
-.settings-switch[aria-checked="true"] span { transform: translateX(18px); background: var(--accent-fg); box-shadow: 0 1px 2px rgb(0 0 0 / 0.35); }
-.settings-switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
-
 .app[data-view="takvim"] .drawer { width: min(860px, var(--app-viewport-w, 100vw)); }
-@media (prefers-reduced-motion: reduce) { .settings-switch, .settings-switch span { transition: none; } }
-.reduce-motion .settings-switch, .reduce-motion .settings-switch span { transition: none; }
 
 fieldset.drawer-body { border: 0; margin: 0; min-width: 0; }
 
@@ -1544,35 +1452,6 @@ fieldset.drawer-body { border: 0; margin: 0; min-width: 0; }
 .directory-result-sicil { color: var(--text-dim); font-size: 10.5px; }
 .directory-result-org { grid-column: 1 / -1; color: var(--text-dim); font-size: 10.5px; overflow-wrap: anywhere; }
 
-/* ── Anahtar (switch) ─────────────────────────────────────── */
-.switch-field { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
-.switch-field input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.switch-track {
-  position: relative;
-  width: 30px;
-  height: 17px;
-  flex: 0 0 auto;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-pill);
-  background: var(--bg-elev-2);
-  transition: background 140ms ease, border-color 140ms ease;
-}
-.switch-thumb {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--text-dim);
-  transition: transform 140ms ease, background 140ms ease;
-}
-.switch-field input:checked + .switch-track { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 30%, transparent); }
-.switch-field input:checked + .switch-track .switch-thumb { transform: translateX(13px); background: var(--accent); }
-.switch-field input:focus-visible + .switch-track { outline: 2px solid var(--accent); outline-offset: 2px; }
-.switch-field input:disabled + .switch-track { opacity: .5; }
-.switch-label { color: var(--text-muted); font-size: 11.5px; font-weight: 600; }
-
 /* ── Kaydet yanındaki e-posta seçeneği ────────────────────── */
 .assignee-mail-toggle {
   display: inline-flex;
@@ -1585,9 +1464,6 @@ fieldset.drawer-body { border: 0; margin: 0; min-width: 0; }
   cursor: pointer;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .switch-track, .switch-thumb { transition: none; }
-}
 .schedule-inbox-actions { display: flex; flex-wrap: wrap; gap: 5px; padding: 12px; border-top: 1px solid var(--border); }
 .schedule-inbox-actions > :last-child { width: 100%; justify-content: space-between; }
 .schedule-action-dot { position: absolute; bottom: 3px; right: 3px; width: 5px; height: 5px; background: var(--accent-ink); border-radius: 50%; }

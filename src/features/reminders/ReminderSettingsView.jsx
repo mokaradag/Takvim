@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../components/icons';
+import { SwitchTrack } from '../../components/Switch.jsx';
 import { DATA_MODES } from '../../data/dataMode.js';
 import { useDataMode } from '../../components/shell/DataModeContext.jsx';
 import {
@@ -75,9 +76,9 @@ function DurationField({ label, value, unit, max, onValue, onUnit, disabled }) {
 
 function PolicySwitch({ enabled, onChange, label, disabled }) {
   return (
-    <label className="reminder-switch">
+    <label className="switch-field">
       <input type="checkbox" role="switch" aria-label={label} checked={enabled} onChange={(event) => onChange(event.target.checked)} disabled={disabled} />
-      <span aria-hidden="true" className="reminder-switch-track" />
+      <SwitchTrack />
       <span>{enabled ? 'Açık' : 'Kapalı'}</span>
     </label>
   );

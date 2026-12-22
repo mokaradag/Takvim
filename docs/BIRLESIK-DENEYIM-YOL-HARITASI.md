@@ -229,15 +229,16 @@ Denetim, taban ölçümleri, prototip ve bu belge tamam. Karar 1, 2 ve 6 verildi
 - **Plan · Liste:** Hızlı süzgeçler, sütun seçimi, sıkı satırlar; sütun süzgeçleri, toplu işlemler ve sayfalama aynen.
 - **Yeni görev penceresi:** Kısa pencere ve aynı taslağı sürdüren çekmece.
 - **Kip ayrımının kaldırılması:** Tercih geçişi ve §8'deki silmeler.
+- **Seçim denetimleri:** Bölümlü seçim ve aç/kapa anahtarı bütün uygulamada tek tasarımdır; dolu mavi dilim kalktı.
 - **Ortak görsel dil:** Kart, grafik, tablo ve ipucu başlıkları sadeleşti (ürün sahibi isteği, 2026-12-22); bütün
   sayfalar ortak stilden aldığı ölçüde hafifledi. Sayfa sayfa tasarım sonraki aşamalardadır (bkz. yüzey listesi).
 - **Değişmeyen:** Sunucu, API, veritabanı, bağımlılıklar, yetki denetimleri ve Gantt/WBS/Kanban iç davranışı.
 
 Doğrulama özeti §10'dadır.
 
-### Aşama 2 — Günlük iş ve kişisel ana sayfa · PLANLANDI
+### Aşama 2 — Günlük iş ve kişisel ana sayfa · SEÇENEKLER HAZIRLANIYOR
 
-- **Kapsam:** Bileşen kataloğu ve düzenleme (sürükleme ve klavye eşdeğeri, genişlik, varsayılana dönüş); görev
+- **Kapsam:** Yeni bileşen dili (aşağıda), bileşen kataloğu ve düzenleme (sürükleme ve klavye eşdeğeri, genişlik, varsayılana dönüş); görev
   çekmecesinin yeni düzeni; daha yetenekli Ekip sayfası (kişi yükü, çakışma ve gecikme, doğrudan atama); Talepler ve
   koordinasyon.
 - **Bağımlılık:** Aşama 1. **Kapı:** Karar 3, 4, 5.
@@ -272,6 +273,13 @@ Doğrulama özeti §10'dadır.
 ### Aşama 7 — Onaylı ürün yönetimi yetenekleri · ERTELENDİ
 
 Karar 9 ve 10'dan önce tasarım veya kod yazılmaz. Adaylar §9'da.
+
+### Bileşen dili
+
+Ürün sahibi bugünkü kart, tablo ve grafikleri eskimiş buluyor (2026-12-22). Başlıkların sadeleşmesi yeterli sayılmaz:
+**her** kart, tablo, grafik ve gösterge kendi aşamasında yeni bileşen diliyle yeniden tasarlanır, yalnızca boyanmaz.
+Dil Aşama 2'de ana sayfa ve Ekip üzerinde seçilir; Aşama 3 ve 4 aynı dili Plan görünümlerine, Projeler'e ve Raporlar'a
+taşır. Veri türleri, hesaplar, düzenleme ve süzgeç yetenekleri değişmez.
 
 ### Yüzey listesi
 
@@ -313,6 +321,7 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | 3 | Role göre ana sayfa içerikleri | Aşama 2 başında sunulacak | — | 2 | — |
 | 4 | Birleşik görev düzenleyicisi | Yan sayfa · iki sütunlu pencere · sabit bölme | Yan sayfa | 2 | — |
 | 5 | Pano özelleştirme derinliği | Aşama 2 başında sunulacak | — | 2 | — |
+| 5b | Kart, tablo ve grafiklerin yeni bileşen dili | Aşama 2 başında sunulacak | — | 2–4 | — |
 | 6 | Yedigen hareketi | 1 Çizim, 2 Açılım, 3 Adımla | 3 | 1 | SEÇİLDİ: 1 ve 3 birlikte, tek çeyrek |
 | 7 | Bilgin deneyimi | Aşama 5 başında sunulacak | — | 5 | — |
 | 8 | Rapor Stüdyosu akışı | Aşama 4 başında sunulacak | — | 4 | — |
@@ -346,6 +355,7 @@ Bir satır, yerini alan yetenek doğrulanmadan kapanmaz.
 | Üst çubuktaki Görevler bilgi düğmesi | Liste araç çubuğundaki bilgi düğmesi | 1 | KALDIRILDI |
 | Kart, KPI, tablo, Gantt, Kanban ve takvim başlığındaki mavi şeritler (`--header-band-*`, `--table-subhead-*`) | Kart yüzeyinde sade başlık | 1 | KALDIRILDI |
 | Kart başlıklarındaki yedigen köşesi (`card` kesiti) | — | 1 | KALDIRILDI |
+| Dört ayrı aç/kapa anahtarı, altı ayrı bölümlü seçim biçimi, "Açık / Kapalı" düğme çiftleri | `.seg` ve `Switch` | 1 | KALDIRILDI |
 | `ReadOnlyTaskDrawer` | Çekmecenin salt okunur hâli | 2 | PLANLANDI |
 | `taskDraft.js`, `taskTitleDraft.js` | Yalnızca testlerin kullandığı eski taslak yardımcıları | 2 | PLANLANDI |
 
@@ -372,3 +382,4 @@ denetimi, ekran okuyucuyla elle geçiş, 1.000 görev üzerindeki projelerde Ufu
 | --- | --- | --- | --- |
 | 2026-12-22 | 0 | Denetim, taban ölçümleri, üç yönlü prototip, yol haritası | §2.1 ve §5 |
 | 2026-12-22 | 1 | Tek arayüz, kurumsal kabuk, karşılama, günün özeti, ana sayfa odağı ve zaman şeridi, Liste süzgeçleri ve sütunları, yeni görev penceresi, şeritsiz ortak görsel dil | `npm test`, lint ve üretim derlemesi temiz; 265 tarayıcı senaryosu ve 90 süzgeç senaryosu başarılı; 58 sahnelik WCAG 2.2 A/AA taramasında ihlal yok; `/rota` öneki arkasında bütün sayfalar açıldı; `main` ile aynı makinede dönüşümlü ölçüm: soğuk açılış 525–543 ms → 539–553 ms, JS 448 kB → 448 kB, CSS 55 kB → 54 kB |
+| 2026-12-22 | 1 | Açılış ekranlarında kurum logosu sağ üste, geçme seçenekleri ana düğmenin yanına alındı; seçim denetimleri tek tasarıma indi | Karşılama, günün özeti ve tema testleri; tarayıcı kabul kümeleri |

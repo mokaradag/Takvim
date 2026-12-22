@@ -664,7 +664,8 @@ for (const dashboard of [false, true])
     ['2026-11-30', 'Geçen ay', 1, 4]
   ])
     test(`${dashboard ? 'Özet KPI' : 'Liste'} ${preset} süzgeci açıkken dönem sınırını yeniler`, (t) => {
-      t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(`${now}T23:59:59`) });
+      // Ana sayfa kurum takviminin gününü, Liste bilgisayarın gününü izler; an her birinin kendi gece yarısından öncedir.
+      t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(`${now}T23:59:59${dashboard ? '+03:00' : ''}`) });
       const view = mountDom(dashboard ? DashboardScreen : TasksScreen, dashboard ? { focusPreference: 'projects' } : {}, filterState(calendarTasks));
       try {
         if (dashboard) {

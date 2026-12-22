@@ -72,11 +72,15 @@ export function DailyBrief({ brief, currentUser, onClose, onOpenTask, onOpenRequ
     <Stage
       labelledBy={TITLE_ID}
       className="is-brief"
-      action={<button type="button" className="stage-skip" onClick={leave(onTurnOff)}>Bir daha gösterme</button>}
       onKeyDown={(event) => {
         if (event.key === 'Escape' || (event.key === 'Enter' && event.target.matches('h1'))) onClose();
       }}
-      footer={<button type="button" className="stage-next" onClick={onClose}>Güne başla</button>}
+      footer={(
+        <>
+          <button type="button" className="stage-next" onClick={onClose}>Güne başla</button>
+          <button type="button" className="stage-skip" onClick={leave(onTurnOff)}>Bir daha gösterme</button>
+        </>
+      )}
     >
       <StageTitle id={TITLE_ID}>{greeting}, {dailyBriefSentence(brief)}.</StageTitle>
       {error && <p role="alert">{error}</p>}
