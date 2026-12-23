@@ -139,7 +139,7 @@ test('yenileme durumu canlandırmaya bağlı olmadan görünür; son güncelleme
   assert.match(control, /const COMPLETION_NOTICE_MS = 6000;/);
   const narrow = shell.slice(shell.indexOf('@media (max-width: 760px) {\n  .topbar .data-refresh-control .data-refresh-label'));
   assert.match(narrow, /\.data-refresh-status\.is-visible \{[^}]*clip-path: none;/);
-  assert.doesNotMatch(narrow.slice(0, narrow.indexOf('.topbar-project-name')), /animation/);
+  assert.doesNotMatch(narrow.slice(0, narrow.indexOf('.topbar-copy')), /animation/);
   // Yenileme davranışı değişmez: dokunmak yine veriyi yeniler.
   assert.match(control, /onClick=\{refresh\}/);
   const saat = new Date(2026, 11, 5, 12, 14);

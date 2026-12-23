@@ -527,19 +527,17 @@ export default function AppShell() {
       <div className="main" onPointerDownCapture={() => { if (narrowSidebar && sidebarKeyboardOpen) setSidebarKeyboardOpen(false); }}>
         <header className="topbar" ref={topbarRef}>
           <div className="topbar-emblem-clip"><HeptagonContour variant="masthead" /></div>
-          <div className="topbar-page-copy">
-            <div className="topbar-title">
+          <div className="topbar-copy">
+            <div className="topbar-page-copy">
               <h1 className="hero-title">{meta.title}</h1>
-              {projectContextVisible && (
-                <span className="topbar-project-name" title={projectDisplayName(selectedProject)}>
-                  <span className="sr-only">Seçili proje: </span>{selectedProject.name}
-                </span>
-              )}
+              <div className="sub">{meta.sub}</div>
             </div>
-            <div className="sub">
-              {projectContextVisible && selectedProject.code && <b className="topbar-project-code">{selectedProject.code}</b>}
-              <span>{meta.sub}</span>
-            </div>
+            {projectContextVisible && (
+              <div className="topbar-project" title={projectDisplayName(selectedProject)}>
+                <div className="topbar-project-name"><span className="sr-only">Seçili proje: </span>{selectedProject.name}</div>
+                {selectedProject.code && <div className="topbar-project-code">{selectedProject.code}</div>}
+              </div>
+            )}
           </div>
           <div className="topbar-actions">
             <NewTaskButton newTask={newTask} />

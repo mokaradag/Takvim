@@ -68,20 +68,20 @@ test("marka amblemi tercihi yedigen motiflerini gizler, kurum ve ürün logolar�
   assert.doesNotMatch(globalCss + shellCss, /no-emblem[^{]*(?:company-logo|brand-mark)/);
 });
 
-test("seçili proje kimliği başlık satırındadır, ayrı kutusu yoktur ve yalnız proje adı kısalır", () => {
+test("üst çubukta sayfa adı açıklamasıyla, proje adı koduyla birlikte durur", () => {
   const shell = read('src/components/shell/AppShell.jsx');
   const css = read('src/app/styles/shell.css');
 
-  assert.match(shell, /<div className="topbar-title">\s*<h1 className="hero-title">\{meta\.title\}<\/h1>\s*\{projectContextVisible/);
-  assert.match(shell, /<span className="sr-only">Seçili proje: <\/span>\{selectedProject\.name\}/);
-  assert.match(css, /\.topbar-project-name\s*\{[^}]*flex:\s*0 1000 auto;[^}]*text-overflow:\s*ellipsis;/s);
-  // Üst çubuk iki temada da kurumsal mavidir: kod ve ad vurgu rengine değil,
-  // mavi zemindeki beyaz metin belirtecine bağlıdır ve her vurguda okunur kalır.
-  for (const name of ['name', 'code']) {
-    const rule = css.match(new RegExp(`\\.topbar-project-${name}\\s*\\{([^}]*)\\}`))[1];
-    assert.match(rule, /color:\s*var\(--text\);/);
-    assert.doesNotMatch(rule, /background|border/);
-  }
+  assert.match(shell, /<div className="topbar-page-copy">\s*<h1 className="hero-title">\{meta\.title\}<\/h1>\s*<div className="sub">\{meta\.sub\}<\/div>\s*<\/div>/);
+  assert.match(shell, /<div className="topbar-project-name"><span className="sr-only">Seçili proje: <\/span>\{selectedProject\.name\}<\/div>\s*\{selectedProject\.code && <div className="topbar-project-code">/);
+  // Kurum logosu geldiğinde yalnız proje adı kısalır.
+  assert.match(css, /\.topbar-page-copy:not\(:only-child\)\s*\{\s*flex:\s*none;/);
+  assert.match(css, /\.topbar-project-name\s*\{[^}]*text-overflow:\s*ellipsis;/s);
+  // Üst çubuk iki temada da kurumsal mavidir: metin vurgu rengine değil, mavi
+  // zemindeki beyaz belirteçlere bağlıdır; kod ve ad ayrı bir kutuya konmaz.
+  assert.match(css, /\.topbar-project-name\s*\{[^}]*color:\s*var\(--text\);/s);
+  assert.match(css, /\.topbar-project-code\s*\{[^}]*color:\s*var\(--text-muted\);/s);
+  for (const [, rule] of css.matchAll(/\.topbar-project(?:-name|-code)?\s*\{([^}]*)\}/g)) assert.doesNotMatch(rule, /background|border-radius/);
   assert.doesNotMatch(css, /\.theme-light \.topbar-project/);
 });
 
