@@ -48,20 +48,6 @@ test('geciken ve bugün biten görevler gecikme rengini alır, uzak görevler n�
   assert.equal(dueTone({ targetFinish: '2026-10-01' }, TODAY).tone.color, 'var(--text-muted)');
 });
 
-test('personel penceresi kimlikle açılır: süzgeç değişince eski satır ekranda kalmaz', () => {
-  const view = read('src/features/team/TeamView.jsx');
-  assert.match(view, /const \[openPersonId, setOpenPersonId\] = useState\(null\)/);
-  assert.match(view, /stats\.find\(\(row\) => row\.person\.id === openPersonId\) \|\| null/);
-  assert.match(view, /onClick=\{\(\) => setOpenPersonId\(member\.person\.id\)\}/);
-});
-
-test('personel penceresi yalnızca AÇIK görevleri listeler ve Esc ile kapanır', () => {
-  const dialog = read('src/features/team/PersonDetailDialog.jsx');
-  assert.match(dialog, /\(member\?\.tasks \|\| \[\]\)\.filter\(\(task\) => task\.status !== 'done'\)/);
-  assert.match(dialog, /useModalFocusTrap\(\{ containerRef: dialogRef, initialFocusRef: closeRef, onClose, enabled: Boolean\(personId\) \}\)/);
-  assert.match(dialog, /aria-modal="true"/);
-});
-
 test('personel penceresi odağı içeride tutar ve kapanışta açana geri verir', () => {
   const dialog = read('src/features/team/PersonDetailDialog.jsx');
   assert.match(dialog, /useModalFocusTrap/);
@@ -74,9 +60,8 @@ test('personel penceresi odağı içeride tutar ve kapanışta açana geri verir
 });
 
 test('personel penceresi görünüm alanına sığar ve içeriği kendi içinde kayar', () => {
-  const css = read('src/app/styles/features.css');
-  assert.match(css, /\.person-dialog\s*\{[^}]*max-height:\s*calc\(var\(--app-viewport-h, 100vh\) - 48px\);/s);
-  assert.match(css, /\.person-dialog-body\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s);
+  const css = read('src/app/styles/team.css');
+  assert.match(css, /\.person-dialog\s*\{[^}]*max-height:\s*calc\(var\(--app-viewport-h, 100vh\) - 48px\);[^}]*overflow-y:\s*auto;/s);
 });
 
 /* ── 2. Özet tutarlılığı ────────────────────────────────────────── */

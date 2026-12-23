@@ -16,6 +16,8 @@ export const TWEAK_DEFAULTS = {
   widgetStyle: 'levha',
   // Görev penceresi: yan | orta | bolunmus (bkz. features/task-detail/taskWindowLayout.js).
   taskWindow: 'yan',
+  // Ekip: harita | masa | tablo (bkz. features/team/teamViews.js).
+  teamView: 'harita',
   // Günün özeti: günde bir kez, yalnızca bakılacak bir şey varsa açılır.
   dailyBrief: true,
   showArchivedProjects: false,

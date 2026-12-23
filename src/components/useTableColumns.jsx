@@ -30,6 +30,8 @@ export function useTableColumns(rows, columns, { initialSort = null, referenceDa
       filter: filters[key],
       onFilter: (value) => setFilters((current) => ({ ...current, [key]: value }))
     };
+    // Süzgeci tablonun dışında tutulan sütun (ör. araç çubuğundaki kurumsal düzey) aynı durumu paylaşır.
+    if (column.control) return <FilterableTH key={key} {...shared} filterType="single" filter={column.control.value} onFilter={column.control.onChange} filterOptions={column.control.options} />;
     if (!column.type) return <th key={key} scope="col" data-align={column.align} aria-sort={ariaSort(shared.sortKey)}><ColumnHeading label={column.label} title={column.title} sort={shared.sortKey} onSort={shared.onSort} /></th>;
     if (column.type === 'date') return <DateFilterableTH key={key} {...shared} />;
     return (

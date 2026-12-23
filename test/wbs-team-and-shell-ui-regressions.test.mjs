@@ -16,7 +16,7 @@ import {
   UNASSIGNED_DIRECTORATE,
   UNASSIGNED_DIRECTORATE_LABEL,
   matchesDirectorateFilter
-} from '../src/features/team/teamDirectoryPolicy.js';
+} from '../src/domain/organization/organizationHierarchy.js';
 
 function read(path) {
   return readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -144,14 +144,13 @@ test('direktörlüğü olmayan personel kendi süzgeç kümesinde görünür', (
   assert.equal(matchesDirectorateFilter(withoutDirectorate, 'Yazılım Direktörlüğü'), false);
 });
 
-test('Ekip dizini tanımsız direktörlük için özet kartı ve süzgeç seçeneği üretir', async () => {
-  const policy = read('src/features/team/teamDirectoryPolicy.js');
-  assert.match(policy, /export const UNASSIGNED_DIRECTORATE_LABEL = 'Direktörlük tanımsız';/);
+test('Ekip dizini tanımsız direktörlük için süzgeç seçeneği üretir', async () => {
+  assert.equal(UNASSIGNED_DIRECTORATE_LABEL, 'Direktörlük tanımsız');
 
   // Tanımsız direktörlük kümesi artık paylaşılan süzgeç ilkesinden üretilir:
   // hem üstteki dizin açılır listesi hem de tablo başlığı aynı seçeneği görür.
   const { orgLevelOptions, matchesOrgFilter, createEmptyOrgFilter } =
-    await import('../src/features/team/teamFilterPolicy.js');
+    await import('../src/domain/organization/organizationHierarchy.js');
   const people = [
     { id: '900001', name: 'Ada Yılmaz', organization: { directorate: 'Yazılım Direktörlüğü' } },
     { id: '900002', name: 'Bora Demir', organization: {} }
@@ -164,24 +163,13 @@ test('Ekip dizini tanımsız direktörlük için özet kartı ve süzgeç seçen
   const selection = { ...createEmptyOrgFilter(), directorate: UNASSIGNED_DIRECTORATE };
   assert.equal(matchesOrgFilter(people[1], selection), true);
   assert.equal(matchesOrgFilter(people[0], selection), false);
-
-  const source = read('src/features/team/TeamView.jsx');
-  assert.match(source, /directorateSummaries\.map/);
-  assert.match(source, /summary\.key === UNASSIGNED_DIRECTORATE/);
 });
 
-test('Ekip tablosunun başlığı ve dizin kartı kaydırmada görünür kalır', () => {
-  const source = read('src/features/team/TeamView.jsx');
-  assert.match(source, /className="team-page col"/);
-  assert.match(source, /className="card team-directory-card"/);
-  assert.match(source, /className="team-table-scroll"/);
-
-  const css = read('src/app/styles/features.css');
+test('Ekip sayfası kendi içinde kayar; başlık satırı opak ve yapışkandır', () => {
+  const css = read('src/app/styles/team.css');
   assert.match(css, /\.team-page \{[^}]*height: 100%/s);
-  assert.match(css, /\.team-directory-card \{ flex: 0 0 auto; \}/);
-  assert.match(css, /\.team-table-scroll \{[^}]*overflow: auto/s);
-  // Yapışkan başlık opak kalır: ortak kurumsal tablo başlığı belirtecini kullanır.
-  assert.match(css, /\.team-table-scroll \.tbl thead th \{[^}]*background: var\(--table-head-bg\)/s);
+  assert.match(css, /\.team-surface \{[^}]*overflow: auto/s);
+  assert.match(css, /\.team-surface > \.widget-table > thead th \{[^}]*position: sticky;[^}]*background: var\(--bg-elev\)/s);
 });
 
 /* ── Kabuk · açılış perdesi, Temel Kip Gantt, vurgu rengi ────────── */

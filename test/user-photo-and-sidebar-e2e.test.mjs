@@ -322,7 +322,10 @@ test('tüm üretim Avatar/AvatarStack çağrıları kişi veya kanonik kimlik ta
     'src/features/task-detail/TaskDrawer.jsx',
     'src/features/task-detail/ReadOnlyTaskDrawer.jsx',
     'src/features/calendar/CalendarView.jsx',
-    'src/features/team/TeamView.jsx'
+    // Ekip: harita ve tablo adı, kişi masası, kişi özeti.
+    'src/features/team/LoadMap.jsx',
+    'src/features/team/PersonDesk.jsx',
+    'src/features/team/PersonSummary.jsx'
   ];
 
   const pattern = /<Avatar(?:Stack)?\s[^>]*\/>/g;

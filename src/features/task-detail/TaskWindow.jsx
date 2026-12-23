@@ -67,10 +67,11 @@ export function TaskWindow({
       if (!state.current.blocked) state.current.onClose();
     };
     document.addEventListener('keydown', onKeyDown);
+    const opener = restoreFocusRef?.current;
     return () => {
       document.removeEventListener('keydown', onKeyDown);
       requestAnimationFrame(() => {
-        if (document.activeElement === document.body) restoreFocusRef?.current?.focus?.({ preventScroll: true });
+        if (document.activeElement === document.body) opener?.focus?.({ preventScroll: true });
       });
     };
   }, [docked, windowRef, restoreFocusRef]);

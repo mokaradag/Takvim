@@ -1,0 +1,870 @@
+/* MERGEN Rota Ekip sayfası
+
+   Araç çubuğu ve sayılar yerinde kalır; harita, liste ya da tablo ile kişi
+   özeti kendi içinde kayar. Yük tek renkle, koyulukla anlatılır; turuncu nokta
+   yalnızca aynı güne düşen teslimleri gösterir. */
+
+.team-page {
+  --load-0: var(--viz-grid);
+  --load-1: #e3eafa;
+  --load-2: #c3d2f3;
+  --load-3: #8fabe6;
+  --load-4: #4a74cd;
+  --load-5: #1c4a9f;
+  --load-ink-low: #0b1530;
+  --load-ink-mid: #0b1530;
+  --load-ink-high: #fff;
+
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+}
+
+.theme-dark .team-page {
+  --load-1: #26324d;
+  --load-2: #2f4577;
+  --load-3: #3b60ad;
+  --load-4: #6a92ee;
+  --load-5: #a5c1f8;
+  --load-ink-low: #eef2fb;
+  --load-ink-mid: #fff;
+  --load-ink-high: #0b1530;
+}
+
+/* ── Araç çubuğu ve sayılar ─────────────────────────────────── */
+.team-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.team-toolbar .topbar-search {
+  flex: 1 1 220px;
+  width: auto;
+  max-width: 300px;
+  min-height: 34px;
+}
+
+.team-toolbar .topbar-search .icon-btn {
+  width: 24px;
+  height: 24px;
+}
+
+.team-toolbar > .searchable-select {
+  flex: 0 1 176px;
+  min-width: 130px;
+}
+
+.team-toolbar > .seg { margin-left: auto; }
+
+.team-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 26px;
+}
+
+.team-fact,
+.team-fact > button {
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
+
+.team-fact > button:hover { color: var(--accent-ink); }
+
+.team-fact b {
+  margin-right: 5px;
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+}
+
+.team-fact.is-late b { color: var(--status-overdue-ink); }
+
+.team-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 6px 8px 6px 14px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  font-size: 13.5px;
+}
+
+.team-notice > span { flex: 1; }
+
+.team-notice.is-failed {
+  background: color-mix(in oklab, var(--status-overdue) 12%, transparent);
+  color: var(--status-overdue-ink);
+}
+
+/* ── Gövde ──────────────────────────────────────────────────── */
+.team-body {
+  display: flex;
+  flex: 1 1 0;
+  gap: 16px;
+  min-height: var(--workspace-scroll-min);
+}
+
+.team-surface {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  border-radius: 14px;
+  background: var(--bg-elev);
+}
+
+.team-panel {
+  flex: 0 0 372px;
+  scrollbar-gutter: stable;
+}
+
+.team-body.is-masa > .team-surface:first-child:not(:only-child) { flex: 0 0 330px; }
+.team-body.is-masa > .team-panel { flex: 1; }
+
+.team-surface > .widget-table > thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 42px;
+  background: var(--bg-elev);
+}
+
+/* Yatay kaydırmada kişi adı görünür kalır. */
+.team-surface > .widget-table :is(thead th, tr > td, .team-unit > th):first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  padding-left: 18px;
+  background: var(--bg-elev);
+}
+
+.team-surface > .widget-table > thead th:first-child { z-index: 4; }
+.team-surface > .widget-table :is(th, td):last-child { padding-right: 18px; }
+.team-surface > .widget-table tbody tr:hover > td:not(.team-load) { background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-elev); }
+.team-surface > .widget-table tr[aria-current] > td:not(.team-load) { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-elev); }
+.team-surface > .widget-table tr.team-unit:hover > td { background: none; }
+
+.team-person-button { min-height: 40px; }
+.team-more { margin: 14px 18px; }
+
+/* ── Yük haritası ───────────────────────────────────────────── */
+.team-map { min-width: 690px; }
+
+.team-map td:first-child { width: 190px; }
+
+.team-map td {
+  height: 46px;
+  padding-block: 2px;
+  border-bottom: 0;
+}
+
+.team-map th[data-align="center"] {
+  width: 8.6%;
+  padding-inline: 2px;
+  text-align: center;
+}
+
+.team-map th[data-align="center"] .col-th { justify-content: center; }
+
+/* Hafta sütunu dardır: huni, başlığın üzerine gelince adın üstünde belirir. */
+.team-map th[data-align="center"] .col-th-filter {
+  width: 18px;
+  margin-right: -18px;
+}
+
+.team-map .team-unit > :is(th, td) {
+  height: 38px;
+  padding-top: 12px;
+  border-bottom: 0;
+}
+
+.team-map .team-unit > th {
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 640;
+}
+
+.team-unit small {
+  margin-left: 8px;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 450;
+}
+
+.team-unit > td {
+  color: var(--text-dim);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.team-map td.team-load { padding: 2px; }
+.team-map td.team-load:last-child { padding-right: 18px; }
+
+.team-load > :is(.viz-mark, span:not(.sr-only)) { display: block; }
+
+.team-load > .viz-mark > button {
+  position: relative;
+  width: 100%;
+  height: 40px;
+  border-radius: 7px;
+  background: var(--load);
+  color: var(--load-ink);
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-load > .viz-mark > button:hover { box-shadow: inset 0 0 0 2px var(--text); }
+
+.team-load-empty {
+  display: block;
+  height: 40px;
+  border-radius: 7px;
+  background: var(--load-0);
+}
+
+[data-load="0"] {
+  --load: var(--load-0);
+  --load-ink: var(--text-muted);
+}
+
+[data-load="1"] {
+  --load: var(--load-1);
+  --load-ink: var(--load-ink-low);
+}
+
+[data-load="2"] {
+  --load: var(--load-2);
+  --load-ink: var(--load-ink-low);
+}
+
+[data-load="3"] {
+  --load: var(--load-3);
+  --load-ink: var(--load-ink-mid);
+}
+
+[data-load="4"] {
+  --load: var(--load-4);
+  --load-ink: var(--load-ink-high);
+}
+
+[data-load="5"] {
+  --load: var(--load-5);
+  --load-ink: var(--load-ink-high);
+}
+
+.team-load button i,
+.team-clash-key i {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--bg-elev);
+  border-radius: 50%;
+  background: var(--brand-orange);
+}
+
+.team-load button i {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+}
+
+.team-legend {
+  position: sticky;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 14px 18px;
+  color: var(--text-dim);
+  font-size: 12.5px;
+}
+
+.team-scale {
+  display: flex;
+  gap: 2px;
+}
+
+.team-scale i {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--load);
+  color: var(--load-ink);
+  font-size: 12px;
+  font-style: normal;
+}
+
+.team-clash-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* ── Sorumlusu olmayan işler ────────────────────────────────── */
+.team-pool {
+  position: sticky;
+  left: 0;
+  padding: 16px 18px 18px;
+  border-top: 1px solid var(--border);
+}
+
+.team-pool h2,
+.team-person h3 {
+  margin: 0 0 4px;
+  font-size: 14.5px;
+  font-weight: 640;
+}
+
+.team-pool ul,
+.team-person ul,
+.team-people {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:is(.team-pool, .team-person) li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+:is(.team-pool, .team-person) li + li { box-shadow: inset 0 1px var(--viz-grid); }
+
+.team-task {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 5px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+
+.team-task > .status-mark { flex: none; }
+
+.team-task > span:not(.team-track) {
+  flex: 1;
+  min-width: 0;
+}
+
+.team-task b {
+  display: block;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 570;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-task:hover b { color: var(--accent-ink); }
+
+/* Dar özette görev adı iki satıra kadar okunur, devretme tarihin altına iner. */
+@container kisi-ozeti (max-width: 460px) {
+  .team-task b {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.35;
+    white-space: normal;
+  }
+
+  .team-person-list li { display: grid; }
+
+  .team-person-list .team-task {
+    grid-area: 1 / 1;
+    align-items: flex-start;
+    padding-block: 9px;
+  }
+
+  .team-person-list .can-assign .team-task { min-height: 78px; }
+
+  .team-person-list .team-assign {
+    grid-area: 1 / 1;
+    place-self: end;
+    margin: 0 -7px 4px 0;
+  }
+}
+
+.team-task small {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 10px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.team-task small .priority-label { font-size: inherit; }
+
+.team-task em {
+  flex: none;
+  max-width: 112px;
+  font-size: 12.5px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.team-task em small { justify-content: flex-end; }
+.team-page .is-late:is(em, span) { color: var(--status-overdue-ink); }
+
+/* Atama seçicisi satırda sessiz bir düğmedir; üzerine gelince belirginleşir. */
+.team-assign {
+  flex: none;
+  width: 84px;
+}
+
+.team-assign .searchable-select-trigger {
+  min-height: 28px;
+  padding-inline: 10px 7px;
+  border-color: transparent;
+  background: none;
+  color: var(--accent-ink);
+  font-size: 12.5px;
+}
+
+.team-assign .searchable-select-trigger:hover:not(:disabled) { background: var(--accent-soft); }
+
+/* ── Kişi özeti ─────────────────────────────────────────────── */
+.team-person {
+  container: kisi-ozeti / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+}
+
+.team-person.is-wide { padding: 24px 28px; }
+
+.team-person > header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.team-person > header > div:not([class]) {
+  flex: 1;
+  min-width: 0;
+}
+
+.team-person > header .icon-btn { align-self: flex-start; }
+
+.team-person h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 640;
+  letter-spacing: -.01em;
+}
+
+.team-person header p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
+
+.team-person .team-person-org {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.team-person-numbers {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  max-width: 430px;
+  margin: 0;
+}
+
+.team-person-numbers dd {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  letter-spacing: -.03em;
+}
+
+.team-person-numbers dt {
+  color: var(--text-dim);
+  font-size: 12.5px;
+}
+
+.team-person-numbers .is-late dd { color: var(--status-overdue-ink); }
+
+.team-days {
+  display: flex;
+  gap: 2px;
+  padding-bottom: 18px;
+}
+
+.team-days > .viz-mark {
+  flex: 1;
+  min-width: 0;
+}
+
+.team-days button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 100%;
+  height: 66px;
+}
+
+.team-days button > i {
+  height: calc(var(--share) * 54px);
+  border-radius: 3px 3px 0 0;
+  background: var(--status-progress);
+}
+
+.team-days button > i:is([data-load="1"], [data-load="2"]) { background: color-mix(in oklab, var(--status-progress) 55%, var(--bg-elev)); }
+.team-days button:hover > i { filter: brightness(1.12); }
+
+.team-days button > small {
+  position: relative;
+  height: 10px;
+  border-top: 1px solid var(--border-strong);
+}
+
+.team-days .is-today button > small { border-top: 2px solid var(--brand-orange); }
+
+.team-days button > small.is-due::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  background: var(--brand-orange);
+}
+
+.team-days button > span {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  color: var(--text-dim);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.team-clash-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.team-clash-note > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--brand-orange);
+}
+
+.team-person h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+.team-person h3 > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 450;
+}
+
+.team-person-identity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 12.5px;
+}
+
+.team-person-identity > div {
+  display: flex;
+  gap: 6px;
+}
+
+.team-person-identity dd {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.team-track {
+  position: relative;
+  flex: 0 1 38%;
+  height: 24px;
+}
+
+.team-track > i {
+  position: absolute;
+  top: 7px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--status-progress);
+}
+
+.team-track > i.is-late { background: var(--status-overdue); }
+
+.team-track > i.is-milestone {
+  top: 6px;
+  width: 11px;
+  height: 11px;
+  margin-left: -6px;
+  border-radius: 2px;
+  rotate: 45deg;
+}
+
+.team-track > i.is-due {
+  top: 0;
+  width: 1px;
+  height: 24px;
+  border-radius: 0;
+  background: var(--line-due);
+}
+
+.team-track > i.is-due.is-late { background: var(--line-due-late); }
+
+/* ── Kişi masası ────────────────────────────────────────────── */
+.team-people { padding: 8px; }
+
+.team-people button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 54px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+
+.team-people button:hover { background: var(--bg-hover); }
+.team-people button[aria-current] { background: var(--accent-soft); }
+
+.team-people button > span:not(.team-spark) {
+  flex: 1;
+  min-width: 0;
+}
+
+.team-people :is(b, span > small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-people b {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.team-people small {
+  color: var(--text-dim);
+  font-size: 12.5px;
+}
+
+.team-people em {
+  min-width: 42px;
+  font-style: normal;
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.team-people em small {
+  display: block;
+  color: var(--status-overdue-ink);
+  font-weight: 500;
+}
+
+.team-spark {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 26px;
+}
+
+.team-spark i {
+  width: 5px;
+  height: 3px;
+  border-radius: 1.5px;
+  background: var(--status-progress);
+}
+
+.team-spark [data-load="1"] { height: 7px; }
+.team-spark [data-load="2"] { height: 12px; }
+.team-spark [data-load="3"] { height: 17px; }
+.team-spark [data-load="4"] { height: 21px; }
+.team-spark [data-load="5"] { height: 26px; }
+
+/* ── Zengin tablo ve direktörlükler ─────────────────────────── */
+.team-table { min-width: 1080px; }
+.team-table :is(th, td) { padding-inline: 7px; }
+.team-table th[data-align="number"] { width: 1%; }
+.team-table td { height: 54px; }
+
+.team-table td:not(:first-child) {
+  max-width: 300px;
+  color: var(--text-muted);
+}
+
+.team-table td > b { color: var(--text); }
+
+.team-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 32px;
+}
+
+.team-bars > .viz-mark {
+  display: flex;
+  align-items: flex-end;
+  width: 13px;
+  height: 100%;
+}
+
+.team-bars button {
+  position: relative;
+  width: 100%;
+  height: calc(3px + var(--share) * 27px);
+  border-radius: 2px 2px 0 0;
+  background: var(--status-progress);
+}
+
+.team-bars button:hover { filter: brightness(1.12); }
+
+/* Kısa sütun da bütün yüksekliğiyle seçilir. */
+.team-bars button::after {
+  content: "";
+  position: absolute;
+  inset: auto -1px 0;
+  height: 32px;
+}
+
+.team-upcoming { display: grid; }
+
+.team-upcoming button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 275px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: left;
+}
+
+.team-upcoming button:hover { color: var(--accent-ink); }
+
+.team-upcoming button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-upcoming em {
+  flex: none;
+  width: 92px;
+  color: var(--text-dim);
+  font-style: normal;
+}
+
+.team-directory td { height: 50px; }
+.team-directory .viz-mark.is-plain > button {
+  min-width: 26px;
+  min-height: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-directory .viz-mark.is-plain > button:hover { color: var(--accent-ink); }
+
+/* ── Kişi penceresi ─────────────────────────────────────────── */
+.person-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(8 12 26 / 46%);
+  animation: fadein .16s ease;
+}
+
+.person-dialog {
+  width: min(620px, 100%);
+  max-height: calc(var(--app-viewport-h, 100vh) - 48px);
+  overflow-y: auto;
+  border-radius: 16px;
+  background: var(--bg-elev);
+  box-shadow: var(--shadow-lg);
+  animation: person-dialog-in .22s cubic-bezier(.2, .8, .2, 1);
+}
+
+@keyframes person-dialog-in {
+  from { opacity: 0; transform: translateY(12px); }
+}
+
+.reduce-motion :is(.person-dialog, .person-dialog-backdrop) { animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .person-dialog,
+  .person-dialog-backdrop { animation: none; }
+}
+
+@media (max-width: 760px) {
+  /* Telefonda kişi adı daralır; haritanın ilk haftaları kaydırmadan görünür. */
+  .team-map { min-width: 560px; }
+  .team-map td:first-child { width: 132px; }
+  .team-map .team-person-button { gap: 8px; }
+  .team-map .team-person-button .avatar { display: none; }
+  .team-map :is(th, td)[data-align="number"] { padding-inline: 3px; }
+  .team-toolbar .topbar-search { max-width: none; }
+  .team-toolbar > .searchable-select { flex: 1 1 130px; }
+  .team-toolbar > .seg { flex: 1 1 100%; margin-left: 0; }
+  .team-facts { gap: 2px 18px; }
+  .team-body { min-height: 420px; }
+  .team-person { padding: 18px 16px; }
+
+  .person-dialog-backdrop {
+    place-items: end stretch;
+    padding: 0;
+  }
+
+  .person-dialog {
+    width: 100%;
+    max-height: calc(var(--app-viewport-h, 100vh) - 24px);
+    border-radius: 16px 16px 0 0;
+  }
+}

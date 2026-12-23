@@ -90,7 +90,7 @@ const HOVER_LIMIT = 8;
  * Bir grafik işaretinin arkasındaki görevler. Üzerine gelince ya da tıklayınca
  * liste açılır; listenin altındaki düğme ayrıntı penceresine götürür.
  */
-export function TaskMark({ title, items, summary, label, className = '', style, buttonStyle, children }) {
+export function TaskMark({ title, items, summary, label, className = '', style, buttonStyle, tabIndex, children }) {
   const { openDetail } = useHome();
   return (
     <HoverListCard
@@ -106,7 +106,7 @@ export function TaskMark({ title, items, summary, label, className = '', style, 
       onViewAll={(opener) => openDetail(title, items, opener)}
       renderItem={(task) => <TaskLine key={task.id} task={task} />}
     >
-      <button type="button" aria-label={label} style={buttonStyle}>{children}</button>
+      <button type="button" aria-label={label} tabIndex={tabIndex} style={buttonStyle}>{children}</button>
     </HoverListCard>
   );
 }

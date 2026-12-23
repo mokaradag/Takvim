@@ -198,6 +198,7 @@ test("ince ayar varsayılanı uygulamanın tükettiği ayarları tam sunar", () 
     'showArchivedProjects',
     'showEmblem',
     'taskWindow',
+    'teamView',
     'theme',
     'widgetStyle'
   ]);

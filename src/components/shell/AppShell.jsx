@@ -316,7 +316,7 @@ export default function AppShell() {
       case 'gantt': return <WorkspaceGanttView compact={taskDocked} />;
       case 'kanban': return <KanbanView />;
       case 'rapor': return <ReportsView />;
-      case 'kisi': return <TeamView />;
+      case 'kisi': return <TeamView view={t.teamView} onViewChange={(view) => setTweak('teamView', view)} />;
       case 'yardim': return <HelpView onOpenWelcome={openWelcome} />;
       case 'ayarlar': return (
         <SettingsView

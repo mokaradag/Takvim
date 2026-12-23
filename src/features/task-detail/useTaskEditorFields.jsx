@@ -59,6 +59,18 @@ function personLabel(person) {
   return employeeNo ? `${employeeNo} · ${person.name}` : person.name;
 }
 
+/** Kişinin sorumlu seçicisindeki satırı; görev penceresi ve Ekip sayfası aynısını kullanır. */
+export function assigneeOption(person) {
+  return {
+    value: person.id,
+    label: personLabel(person),
+    description: person.role || null,
+    group: [person.organization?.directorate, person.organization?.department, person.organization?.unit].filter(Boolean).join(' / '),
+    keywords: [person.name, person.employeeNo, person.username, person.role, person.team],
+    icon: <Avatar name={person.name} person={person} size="sm" />
+  };
+}
+
 function projectOption(project) {
   const type = projectTypeMeta(project.projectTypeCode, project.projectTypeName);
   const ProjectIcon = Icons[type.icon] || Icons.Layers;
@@ -199,14 +211,7 @@ export function useTaskEditorFields({
       .sort((left, right) => left.name.localeCompare(right.name, 'tr')),
     [people, selectedAssignees, assignmentScopeOnly]
   );
-  const personOptions = useMemo(() => candidatePeople.map((person) => ({
-    value: person.id,
-    label: personLabel(person),
-    description: person.role || null,
-    group: [person.organization?.directorate, person.organization?.department, person.organization?.unit].filter(Boolean).join(' / '),
-    keywords: [person.name, person.employeeNo, person.username, person.role, person.team],
-    icon: <Avatar name={person.name} person={person} size="sm" />
-  })), [candidatePeople]);
+  const personOptions = useMemo(() => candidatePeople.map(assigneeOption), [candidatePeople]);
 
   const save = (patch) => onUpdate(task.id, patch);
 

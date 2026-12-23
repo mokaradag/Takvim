@@ -1,0 +1,93 @@
+'use client';
+import { Avatar } from '../../components/ui';
+import { EmptyRow } from '../../components/useTableColumns.jsx';
+import { fmtAxisDate } from '../../scheduling/dates/index.js';
+import { TaskMark } from '../dashboard/widgets/parts.jsx';
+import { groupByUnit, unitWeeks } from './teamLoad.js';
+
+export const loadLevel = (count) => Math.min(5, count);
+
+/** Kişinin adı: ayrıntısını açar ya da kapatır. */
+export function PersonButton({ row, note, open, onOpen }) {
+  const { person } = row;
+  return (
+    <button type="button" className="table-name team-person-button" aria-expanded={open} onClick={(event) => onOpen(person.id, event.currentTarget)}>
+      <Avatar name={person.name} person={person} size="md" />
+      <span><b>{person.name}</b><small>{note}</small></span>
+    </button>
+  );
+}
+
+/** Geciken sayısı; sıfırdan büyükse listesini açar. */
+export function LateCount({ row }) {
+  if (!row.late.length) return <span className="is-quiet">0</span>;
+  return (
+    <TaskMark className="is-count" title={`${row.person.name}: geciken`} items={row.late} label={`${row.person.name}: ${row.late.length} geciken görev`}>
+      {row.late.length}
+    </TaskMark>
+  );
+}
+
+function LoadCell({ row, week }) {
+  const load = row.weeks[week.index];
+  const items = load.clash ? [...new Set([...load.items, ...load.clash.items])] : load.items;
+  if (!items.length) return <td className="team-load"><span className="team-load-empty"><span className="sr-only">0</span></span></td>;
+  const clash = load.clash && `${fmtAxisDate(load.clash.date)} günü ${load.clash.items.length} teslim birden var.`;
+  return (
+    <td className="team-load" data-load={loadLevel(load.peak)}>
+      <TaskMark
+        title={`${row.person.name}, ${week.title}`}
+        items={items}
+        label={`${row.person.name}, ${week.title}: aynı gün en çok ${load.peak} iş. ${clash || ''}`}
+        summary={<p>Aynı gün en çok {load.peak} iş. {clash}</p>}
+      >
+        {load.peak}
+        {clash && <i aria-hidden="true" />}
+      </TaskMark>
+    </td>
+  );
+}
+
+/**
+ * Yük haritası: satır kişi, sütun hafta. Hücredeki sayı o haftanın en dolu
+ * gününde taşınan açık iştir; renk aynı sayıyı koyulukla anlatır.
+ */
+export function LoadMap({ table, frame, limit, ownUnit, openId, onOpen }) {
+  let left = limit;
+  const groups = groupByUnit(table.rows, ownUnit).flatMap((group) => {
+    const rows = group.rows.slice(0, left);
+    left -= rows.length;
+    return rows.length ? [{ ...group, weeks: unitWeeks(group.rows), rows }] : [];
+  });
+  return (
+    <>
+      <table className="widget-table team-map">
+        <caption className="sr-only">Kişilerin önümüzdeki sekiz haftadaki yükü</caption>
+        <thead><tr>{['name', 'open', 'late', ...frame.weeks.map((week) => `week${week.index}`)].map(table.heading)}</tr></thead>
+        {groups.map((group) => (
+          <tbody key={group.id}>
+            <tr className="team-unit">
+              <th colSpan={3} scope="rowgroup">{group.name}{group.parent && <small>{group.parent}</small>}</th>
+              {group.weeks.map((items, index) => <td key={frame.weeks[index].label} title={`${group.name}, ${frame.weeks[index].title}: ${items.length} iş sürüyor`}>{items.length || ''}</td>)}
+            </tr>
+            {group.rows.map((row) => (
+              <tr key={row.person.id} aria-current={openId === row.person.id || undefined}>
+                <td><PersonButton row={row} note={row.person.role || row.person.employeeNo || row.person.id} open={openId === row.person.id} onOpen={onOpen} /></td>
+                <td data-align="number"><b>{row.open.length}</b></td>
+                <td data-align="number"><LateCount row={row} /></td>
+                {frame.weeks.map((week) => <LoadCell key={week.index} row={row} week={week} />)}
+              </tr>
+            ))}
+          </tbody>
+        ))}
+        {!groups.length && <tbody><EmptyRow table={table} columns={3 + frame.weeks.length}>Eşleşen personel bulunamadı.</EmptyRow></tbody>}
+      </table>
+      <div className="team-legend">
+        <span>Aynı gün taşınan en çok iş</span>
+        <span className="team-scale" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((level) => <i key={level} data-load={level}>{level === 5 ? '5+' : level}</i>)}</span>
+        <span className="team-clash-key"><i aria-hidden="true" />Aynı güne birden çok teslim</span>
+        <span>Birim satırı: o hafta süren iş</span>
+      </div>
+    </>
+  );
+}
