@@ -174,15 +174,14 @@ test('Ekip sayfası kendi içinde kayar; başlık satırı opak ve yapışkandı
 
 /* ── Kabuk · açılış perdesi, Temel Kip Gantt, vurgu rengi ────────── */
 
-test('açılış perdesi kabuk ızgarasını kullanmaz ve ekranın ortasında durur', () => {
-  const source = read('src/components/shell/AppDataBoundary.jsx');
-  assert.match(source, /className="app-boot"/);
-  assert.match(source, /className="app-boot-card"/);
-  assert.equal(/<div className="app">/.test(source), false, 'perde iki sütunlu kabuk ızgarasını kullanmamalıdır');
-
-  const css = read('src/app/styles/shell.css');
-  assert.match(css, /\.app-boot \{[^}]*position: fixed;[^}]*place-items: center/s);
-  assert.match(css, /\.app-boot-card \{/);
+test('açılış ekranı kabuk ızgarasını kullanmaz ve ekranın tamamını kaplar', () => {
+  for (const file of ['AppDataBoundary', 'ApplicationRoot']) {
+    const source = read(`src/components/shell/${file}.jsx`);
+    assert.match(source, /<BootScreen/);
+    assert.equal(/<div className="app">/.test(source), false, 'ekran iki sütunlu kabuk ızgarasını kullanmamalıdır');
+  }
+  const css = read('src/app/styles/stage.css');
+  assert.match(css, /\.stage \{[^}]*position: fixed;/s);
   assert.match(css, /@keyframes app-boot-sweep/);
 });
 

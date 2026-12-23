@@ -36,12 +36,15 @@ export function StageHeptagon({ rings = RINGS.length }) {
  * ve günün özeti aynı lacivert zemini kullanır. Sahnenin tonu temadan
  * bağımsızdır. Kurum logosu, uygulamanın üst çubuğundaki gibi sağ üst
  * köşededir; geçme ve kapatma seçenekleri ana düğmenin yanında durur.
+ * Açılış ekranı köşe yedigeni yerine kendi sahnesini `backdrop` ile verir.
  */
-export function Stage({ labelledBy, rings, footer = null, onKeyDown, children, className = '' }) {
+export function Stage({
+  labelledBy, rings, backdrop = <StageHeptagon rings={rings} />, footer = null, onKeyDown, children, className = '', ...rest
+}) {
   const companyLogo = useCompanyLogo();
   return (
-    <div className={`stage theme-dark${className ? ` ${className}` : ''}`} onKeyDown={onKeyDown}>
-      <StageHeptagon rings={rings} />
+    <div className={`stage theme-dark${className ? ` ${className}` : ''}`} onKeyDown={onKeyDown} {...rest}>
+      {backdrop}
       <header className="stage-head">
         <span className="stage-brand"><AppLogo size={26} /> MERGEN Rota</span>
         <CompanyLogo className="stage-company-logo" {...companyLogo} />

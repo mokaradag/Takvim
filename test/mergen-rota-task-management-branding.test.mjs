@@ -32,8 +32,7 @@ test('ürün başlığı ve açıklaması Görev Yönetimi olarak görünür', (
   const readme = readFileSync(path.join(root, 'README.md'), 'utf8');
   assert.match(layout, /title:\s*'MERGEN Rota — Görev Yönetimi'/);
   assert.match(layout, /endüstriyel görev yönetimi paneli/);
-  assert.doesNotMatch(boundary, new RegExp('>' + ['Proje', 'Yönetimi'].join(' ') + '<'));
-  assert.match(boundary, />Görev Yönetimi</);
+  assert.doesNotMatch(boundary, new RegExp(['Proje', 'Yönetimi'].join(' ')));
   for (const component of [
     'src/components/shell/Stage.jsx',
     'src/components/shell/DataModeChooser.jsx',

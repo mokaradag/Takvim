@@ -275,7 +275,7 @@ test("veri sınırında açık yükleme hata yeniden deneme ve hazır dalları v
   assert.match(source, /dataStatus\s*===\s*['"]loading['"]/);
   assert.match(source, /dataStatus\s*===\s*['"]error['"]/);
   assert.match(source, /onClick=\{reloadData\}/);
-  assert.match(source, /return children;/);
+  assert.match(source, /\{!waiting && children\}/);
 });
 
 test("veri sınırı kullanıcıya Türkçe durum iletisi sunar", () => {
@@ -286,19 +286,16 @@ test("veri sınırı kullanıcıya Türkçe durum iletisi sunar", () => {
 });
 
 test('ilk yükleme perdesi zoom-düzeltilmiş görünüm alanında ortalanır ve durum animasyonları canlı kalır', () => {
-  const css = read('src/app/styles/shell.css');
-  const root = read('src/components/shell/ApplicationRoot.jsx');
-  const bootRule = css.match(/\.app-boot\s*\{[^}]*\}/)?.[0] || '';
-  assert.match(bootRule, /position:\s*fixed/);
-  assert.match(bootRule, /width:\s*var\(--app-viewport-w,\s*100vw\)/);
-  assert.match(bootRule, /height:\s*var\(--app-viewport-h,\s*100vh\)/);
-  assert.match(bootRule, /place-items:\s*center/);
-  assert.doesNotMatch(bootRule, /inset:\s*0/);
-  assert.doesNotMatch(css, /\.reduce-motion\s+\.app-boot-stars(?:\s|\{|,)/);
+  const css = read('src/app/styles/stage.css');
+  // Ekran karşılama sahnesini kullanır: yakınlaştırılmış gövdede de görünüm
+  // alanının tamamını kaplar, içeriği ortalar.
+  assert.match(read('src/components/shell/BootScreen.jsx'), /<Stage\s+className=\{`app-boot/);
+  const stage = css.match(/^\.stage \{[^}]*\}/m)?.[0] || '';
+  assert.match(stage, /position:\s*fixed;\s*inset:\s*0;/);
+  assert.match(css.match(/^\.stage-main \{[^}]*\}/m)?.[0] || '', /align-content:\s*safe center/);
   assert.doesNotMatch(css, /\.reduce-motion\s+\.app-boot-progress\s*>\s*span/);
   assert.doesNotMatch(css, /\.reduce-motion\s+\.app-boot\s+\*/);
   assert.match(css, /\.app-boot-progress\s*>\s*span\s*\{[^}]*animation:\s*app-boot-sweep/s);
-  assert.match(root, /<div className="app-boot-stars"[^>]*\/>[\s\S]*<div className="app-boot-nebula"[^>]*\/>[\s\S]*<div className="app-boot-orbit"[^>]*\/>/);
 });
 
 test("kalıcılık durumu kayıt hata ve başarılı kaydı ayırır", () => {

@@ -300,8 +300,7 @@ test('ilk yükleme tamamlandıktan sonra tazeleme kabuğu söktürmez', () => {
 
 test('veri sınırı perdesi yalnızca ilk yüklemede gösterilir', () => {
   const boundary = read('src/components/shell/AppDataBoundary.jsx');
-  assert.match(boundary, /if \(dataStatus === 'loading' && !hasLoadedOnce\)/);
-  assert.match(boundary, /if \(dataStatus === 'error' && !hasLoadedOnce\)/);
+  assert.match(boundary, /const waiting = !hasLoadedOnce && \(dataStatus === 'loading' \|\| dataStatus === 'error'\);/);
   // Anahtar Ayarlar'da yaşadığı için ilk yükleme hatasında Demo çıkışı sunulmalıdır;
   // aksi hâlde Gerçek Sistem erişilemediğinde uygulama tamamen kilitlenir.
   assert.match(boundary, /function DemoModeEscape\(\)/);

@@ -463,6 +463,65 @@
   color: var(--text);
 }
 
+/* Açılış ekranı: arazi tek tuvaldir (bootTerrain.js), metin sol yanda durur.
+   Uygulama hazır olunca altta çalışır; ekran üzerinden çekilirken tıklamaları
+   geçirir ve karşılama sahnesinin üstünde kalır. */
+.app-boot-terrain {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(58% 62% at 68% 60%, rgb(43 86 190 / 50%), transparent 72%);
+}
+
+.app-boot .stage-copy { max-width: 400px; }
+
+.app-boot-progress {
+  position: relative;
+  width: min(260px, 100%);
+  height: 3px;
+  margin-top: 28px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 16%);
+}
+
+.app-boot-progress > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: rgb(255 112 58);
+  animation: app-boot-sweep 1.35s cubic-bezier(.65, 0, .35, 1) infinite;
+}
+
+.app-boot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 28px;
+}
+
+.app-boot-actions .btn {
+  min-height: 40px;
+  padding-inline: 16px;
+  font-size: 14px;
+}
+
+.app-boot.is-leaving {
+  z-index: calc(var(--z-modal) + 1);
+  pointer-events: none;
+  animation: app-boot-leave .56s ease-in both;
+}
+
+@keyframes app-boot-sweep {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(275%); }
+}
+
+@keyframes app-boot-leave {
+  35% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
 @media (max-width: 1000px) {
   .stage.has-preview .stage-main { grid-template-columns: minmax(0, 640px); }
 
@@ -505,6 +564,19 @@
   }
 
   .brief-list small { flex-wrap: wrap; }
+
+  .app-boot { grid-template-rows: auto minmax(0, 1fr); }
+
+  .app-boot .stage-main { align-content: start; }
+}
+
+/* Uygulama içi "Hareketi azalt" araziyi durdurur; ilerleme çubuğu ise
+   yüklemenin sürdüğünü bildirdiği için yalnız sistem tercihiyle durur. */
+@media (prefers-reduced-motion: reduce) {
+  .app-boot-progress > span {
+    left: 30%;
+    animation: none;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -521,6 +593,10 @@
   .accent-dots button::before { forced-color-adjust: none; }
 
   .stage-heptagon path { stroke: CanvasText; }
+
+  .app-boot-terrain { display: none; }
+
+  .app-boot-progress > span { background: Highlight; }
 
   .stage-steps .is-done { background: Highlight; }
 }

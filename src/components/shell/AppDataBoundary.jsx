@@ -1,50 +1,11 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Icons } from '../icons';
 import { useDataLifecycle } from '../../state/hooks';
-import Image from 'next/image';
-import { AppLogo } from './AppLogo';
 import { DATA_MODES } from '../../data/dataMode';
 import { corporateLoginHref } from './actualAuthBootstrap.js';
-import { publicRotaPath } from '../../lib/publicPath.js';
+import { BOOT_STEPS, BootScreen } from './BootScreen.jsx';
 import { useDataMode } from './DataModeContext';
-
-/**
- * Açılış perdesi kendi tam ekran düzenini kurar.
- *
- * Daha önce uygulama kabuğunun `.app` ızgarası kullanılıyordu. O ızgaranın ilk
- * sütunu 240 pikselle kenar çubuğuna ayrılmıştır; perde tek çocuk olduğu için
- * o dar sütuna düşüyor ve kart ekranın solunda kırpılmış görünüyordu. Buradaki
- * `.app-boot` düzeni ızgaradan bağımsızdır ve kartı her zaman ekranın ortasına
- * yerleştirir.
- */
-function DataMessage({ children }) {
-  const logoUrl = publicRotaPath('/api/mergen-rota/company-logo');
-  const [logoFailed, setLogoFailed] = useState(false);
-  return (
-    <div className="app-boot">
-      <div className="app-boot-stars" aria-hidden="true" />
-      <div className="app-boot-nebula" aria-hidden="true" />
-      <div className="app-boot-orbit" aria-hidden="true" />
-      {logoUrl && !logoFailed && <Image className="app-boot-company-logo" src={logoUrl}
-        alt="Kurum logosu" width={220} height={64} unoptimized onError={() => setLogoFailed(true)} />}
-      <div className="app-boot-card">{children}</div>
-    </div>
-  );
-}
-
-/** Perdenin marka bloğu; ürün adı her perdede aynı ağırlıkta görünür. */
-function BootBrand() {
-  return (
-    <div className="app-boot-brand">
-      <AppLogo size={54} />
-      <div className="app-boot-wordmark">
-        <span>MERGEN</span><strong>Rota</strong>
-        <small>Görev Yönetimi</small>
-      </div>
-    </div>
-  );
-}
 
 /**
  * Veri kipi anahtarı Ayarlar sayfasında yaşar; Ayarlar'a ise yalnızca uygulama
@@ -92,53 +53,41 @@ export function AppDataBoundary({ children }) {
     if (sessionRequired) window.location.replace(loginHref);
   }, [loginHref, sessionRequired]);
 
-  if (dataStatus === 'loading' && !hasLoadedOnce) {
-    return (
-      <DataMessage>
-        <BootBrand />
-        <h1 className="app-boot-title">Veriler yükleniyor</h1>
-        <p className="app-boot-sub">
-          Çalışma alanınız hazırlanıyor.
-        </p>
-        <div className="app-boot-progress" role="progressbar" aria-label="Veriler yükleniyor" aria-busy="true">
-          <span />
-        </div>
-      </DataMessage>
-    );
+  // Perde yalnızca burada gerçekten gösterildiyse uygulamanın üzerinden çekilir.
+  const waiting = !hasLoadedOnce && (dataStatus === 'loading' || dataStatus === 'error');
+  const [curtain, setCurtain] = useState(waiting);
+  const dropCurtain = useCallback(() => setCurtain(false), []);
+
+  let screen = {
+    title: 'Veriler yükleniyor',
+    message: 'Çalışma alanınız hazırlanıyor.',
+  };
+  if (waiting && dataStatus === 'error') {
+    screen = sessionRequired
+      ? {
+        title: 'Kurumsal oturum yenileniyor',
+        message: 'Oturum açma sayfasına yönlendiriliyorsunuz.',
+      }
+      : {
+        title: authenticationRejected ? 'Kimlik doğrulanamadı' : 'Veriler yüklenemedi',
+        message: authenticationRejected
+          ? (loadError?.message || 'Kurumsal kimliğiniz doğrulanamadı. Sistem yöneticinizle görüşün.')
+          : 'Proje verilerine şu anda erişilemiyor. Bağlantı yeniden kullanılabilir olduğunda tekrar deneyin.',
+        actions: (
+          <>
+            <button type="button" className="btn primary" onClick={reloadData}>Yeniden Dene</button>
+            <DemoModeEscape />
+          </>
+        ),
+      };
   }
 
-  if (dataStatus === 'error' && !hasLoadedOnce && sessionRequired) {
-    return (
-      <DataMessage>
-        <BootBrand />
-        <h1 className="app-boot-title">Kurumsal oturum yenileniyor</h1>
-        <p className="app-boot-sub">Oturum açma sayfasına yönlendiriliyorsunuz.</p>
-        <div className="app-boot-progress" role="progressbar" aria-label="Kurumsal oturum yenileniyor" aria-busy="true">
-          <span />
-        </div>
-      </DataMessage>
-    );
-  }
-
-  if (dataStatus === 'error' && !hasLoadedOnce) {
-    return (
-      <DataMessage>
-        <BootBrand />
-        <h1 className="app-boot-title">
-          {authenticationRejected ? 'Kimlik doğrulanamadı' : 'Veriler yüklenemedi'}
-        </h1>
-        <p className="app-boot-sub">
-          {authenticationRejected
-            ? (loadError?.message || 'Kurumsal kimliğiniz doğrulanamadı. Sistem yöneticinizle görüşün.')
-            : 'Proje verilerine şu anda erişilemiyor. Bağlantı yeniden kullanılabilir olduğunda tekrar deneyin.'}
-        </p>
-        <div className="app-boot-actions">
-          <button className="btn primary" onClick={reloadData}>Yeniden Dene</button>
-          <DemoModeEscape />
-        </div>
-      </DataMessage>
-    );
-  }
-
-  return children;
+  return (
+    <>
+      {!waiting && children}
+      {(waiting || curtain) && (
+        <BootScreen step={BOOT_STEPS.DATA} {...screen} leaving={!waiting} onLeft={dropCurtain} />
+      )}
+    </>
+  );
 }
