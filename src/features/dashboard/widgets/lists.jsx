@@ -298,7 +298,8 @@ export function HygieneList({ model }) {
   );
 }
 
-function gapText({ gapDays }) {
+function gapText({ gapDays, early }) {
+  if (early && gapDays === 0) return 'erken başlangıç';
   if (gapDays == null) return 'bekliyor';
   if (gapDays < 0) return `${-gapDays} iş günü çakışıyor`;
   return gapDays ? `${gapDays} iş günü pay` : 'boşluk yok';
@@ -317,7 +318,7 @@ export function DependencyChain({ model, large }) {
             <StatusPill task={risk.predecessor} />
             <b>{risk.predecessor.task}</b>
           </button>
-          <span className={`chain-link${risk.gapDays != null && risk.gapDays < 0 ? ' is-broken' : ''}`}><em>{gapText(risk)}</em></span>
+          <span className={`chain-link${risk.early ? ' is-broken' : ''}`}><em>{gapText(risk)}</em></span>
           <button type="button" onClick={() => openTask(risk.task)}>
             <small>{risk.blockingCount} bekleyen bağımlılık{risk.task.plannedStart ? ` · ${fmtAxisDate(risk.task.plannedStart)} başlangıç` : ''}</small>
             <b>{risk.task.task}</b>

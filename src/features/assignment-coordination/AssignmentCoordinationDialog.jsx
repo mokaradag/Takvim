@@ -40,7 +40,7 @@ export function AssignmentCoordinationDialog({
   onOpenTask,
   restoreFocusRef,
   loadRecord = fetchAssignmentCoordination,
-  inline = false, draft, changeDraft, locked = false,
+  inline = false, draft, changeDraft, locked: listedLocked = false, lockedFor,
   onNext = null
 }) {
   const [message, setMessage] = useState(draft?.message || '');
@@ -64,6 +64,7 @@ export function AssignmentCoordinationDialog({
   const { id } = recordProp;
   const { permissionKey, shouldVerify, record, verifying, verificationError, hideDetails, decisionsLocked, decisions } =
     assignmentCoordinationDialogPolicy(recordProp, { verification, revision, committedState, unconfirmed, rejected });
+  const locked = lockedFor ? lockedFor(record.version) : listedLocked;
   useEffect(() => {
     if (!shouldVerify) return undefined;
     const generation = ++lookupGeneration.current;

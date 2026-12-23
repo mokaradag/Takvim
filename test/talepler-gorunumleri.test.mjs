@@ -364,3 +364,47 @@ test('ayrıntıda sonucu belirsiz koordinasyon kararı satırdan yinelenemez', a
   click(view.host.querySelector('.detail-task-link'));
   assert.equal(view.host.querySelector('.request-quick'), null);
 });
+
+test('koordinasyon kararı beklerken diğer sekmede aynı sürüm için ikinci gönderim yapılamaz', async (t) => {
+  let finish;
+  const view = mountRequests(t, {
+    items: [coordination('2')], view: 'tablo',
+    actions: { decideAssignmentCoordination: () => new Promise((resolve) => { finish = resolve; }) }
+  });
+  await loaded();
+  click(button('Onayla: Görev 2', view.host));
+  click(view.host.querySelector('#requests-coordination-tab'));
+  await loaded();
+  assert.ok(view.host.querySelector('.detail-task-link'));
+  assert.equal(view.host.querySelector('.request-quick'), null);
+  await act(async () => finish({ ok: false, code: 'OUTCOME_UNKNOWN' }));
+  click(view.host.querySelector('.detail-task-link'));
+  await loaded();
+  assert.equal(view.host.querySelector('.request-quick'), null);
+  assert.equal([...view.host.querySelectorAll('.request-expanded button')].some((item) => item.textContent.includes('Reddet') && !item.disabled), false);
+});
+
+test('ayrıntının doğruladığı yeni sürüm belirsiz karardan sonra satırda kilitli kalır', async (t) => {
+  const verified = coordination('2', { version: 'v2' });
+  const sent = [];
+  const view = mountRequests(t, {
+    items: [coordination('2')], view: 'tablo', record: () => verified,
+    actions: { decideAssignmentCoordination: async (id, input) => {
+      sent.push(input.version);
+      view.server.items = [verified];
+      return { ok: false, code: 'OUTCOME_UNKNOWN' };
+    } }
+  });
+  await loaded();
+  click(view.host.querySelector('.detail-task-link'));
+  await loaded();
+  click(button('Onayla', view.host.querySelector('.request-expanded')));
+  await loaded();
+  assert.deepEqual(sent, ['v2']);
+  click(view.host.querySelector('.detail-task-link'));
+  assert.equal(view.host.querySelector('.request-quick'), null);
+  view.server.items = [coordination('2', { version: 'v3' })];
+  enter(view.host.querySelector('input[type="search"]'), 'test');
+  await loaded();
+  assert.ok(view.host.querySelector('.request-quick'));
+});

@@ -338,7 +338,7 @@ export const WIDGET_VIEWS = Object.freeze({
     fluid: true,
     select: ({ tasks, workspaceTasks, today, projects, calendars }) => ({ risks: dependencyRisks(tasks, workspaceTasks, today, projects, calendars) }),
     finding: ({ risks }) => {
-      const broken = risks.filter((risk) => risk.gapDays != null && risk.gapDays < 0).length;
+      const broken = risks.filter((risk) => risk.early).length;
       if (broken) return `${broken} geçiş çakışıyor`;
       return risks.length ? `${risks.length} iş başka işi bekliyor` : 'Bekleyen bağımlılık yok';
     },

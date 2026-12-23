@@ -105,10 +105,14 @@ export function dependencyRisks(tasks, workspaceTasks, today, projects = [], cal
       const comparable = relTypeOf(dependency) === 'FS' && task.plannedStart && predecessor.plannedFinish;
       const ready = comparable && diffDays(predecessor.plannedFinish, today) > 0 ? predecessor.plannedFinish : fmtISO(today);
       const bound = comparable && finishStartBound(ready, dependency, calendar);
-      return { predecessor, gapDays: bound ? diffWorkingDays(task.plannedStart, bound, calendar) : null };
-    }).sort((left, right) => (left.gapDays ?? Infinity) - (right.gapDays ?? Infinity));
+      return {
+        predecessor,
+        early: Boolean(bound && diffDays(task.plannedStart, bound) < 0),
+        gapDays: bound ? diffWorkingDays(task.plannedStart, bound, calendar) : null
+      };
+    }).sort((left, right) => Number(right.early) - Number(left.early) || (left.gapDays ?? Infinity) - (right.gapDays ?? Infinity));
     return [{ task, ...links[0], blockingCount: blocking.length }];
-  }).sort((left, right) => (left.gapDays ?? Infinity) - (right.gapDays ?? Infinity) || right.blockingCount - left.blockingCount);
+  }).sort((left, right) => Number(right.early) - Number(left.early) || (left.gapDays ?? Infinity) - (right.gapDays ?? Infinity) || right.blockingCount - left.blockingCount);
 }
 
 /** Bugünün işi: teslim, başlangıç ve bugün süren planlı işler. Bir görev tek grupta görünür. */

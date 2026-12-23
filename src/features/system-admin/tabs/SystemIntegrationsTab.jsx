@@ -54,7 +54,7 @@ export function SystemIntegrationsTab({ enabled = true }) {
           ? { ok: response.result?.ok, message: response.result?.message || 'Test tamamlandı.' }
           : { ok: false, message: response?.message || 'Test çalıştırılamadı.' }
       }));
-      await resource.refresh();
+      await resource.refresh(true);
     } catch (error) {
       if (controller.signal.aborted) return;
       setResults((current) => ({

@@ -14,7 +14,7 @@ import { requestInboxRow, sameRequestInboxItem, selectFresherRecord } from './re
 const INLINE_QUERY = '(min-width: 1080px)';
 const { SCHEDULE_REQUEST, ASSIGNMENT_COORDINATION, TASK_EVENT } = NOTIFICATION_SOURCES;
 
-const lockKey = (row) => `${row.key}@${row.item.version ?? ''}`;
+const lockKey = (row, version = row.item.version) => `${row.key}@${version ?? ''}`;
 
 /** Atama bildirimi karar istemez: kimin ne yaptığını söyler ve görevi açar. */
 function TaskEventNote({ row, onOpenTask }) {
@@ -125,21 +125,28 @@ export function RequestDesk({
   // Kararını veren kişi kaydı okumuştur.
   const keep = (item, source) => setSelected((current) => ({ scopeKey, item: { ...item, source, unread: false }, index: current?.index ?? 0 }));
   const decide = async (source, action, args) => {
-    const key = lockKey(shown);
+    const key = lockKey(shown, source === ASSIGNMENT_COORDINATION ? args[1].version : shown.item.version);
+    const listedKey = lockKey(shown);
+    const listedLocked = locks.has(listedKey);
     if (locks.has(key)) return { ok: false, message: 'Bu sürüm için karar zaten gönderildi.' };
     const sequence = openSequence.current;
     locks.add(key);
+    // Doğrulama daha yeni bir sürüm bulduysa eski satır da yeniden gönderilemez.
+    locks.add(listedKey);
     setQuick((current) => ({ ...current }));
     let result;
     try {
       result = await action(...args);
       const updated = result?.value?.request || result?.value?.record || result?.record;
       if (updated && sequence === openSequence.current) keep(updated, source);
-      if (result?.ok) drafts.delete(key);
+      if (result?.ok) { drafts.delete(listedKey); drafts.delete(key); }
       refresh();
       return result;
     } finally {
-      if (!result?.ok && result?.code !== 'OUTCOME_UNKNOWN') locks.delete(key);
+      if (!result?.ok && result?.code !== 'OUTCOME_UNKNOWN') {
+        locks.delete(key);
+        if (listedKey !== key && !listedLocked) locks.delete(listedKey);
+      }
       setQuick((current) => ({ ...current }));
     }
   };
@@ -189,7 +196,7 @@ export function RequestDesk({
       onNext: inline && !table && next ? () => { focusNext.current = true; open(next, null); } : null
     };
     if (shown.source === SCHEDULE_REQUEST) return <ScheduleRequestDetails key={shown.key} request={shown.item} onDecide={decideSchedule} {...shared} />;
-    if (shown.source === ASSIGNMENT_COORDINATION) return <AssignmentCoordinationDialog key={shown.key} record={shown.item} onDecide={decideCoordination} {...shared} />;
+    if (shown.source === ASSIGNMENT_COORDINATION) return <AssignmentCoordinationDialog key={shown.key} record={shown.item} onDecide={decideCoordination} {...shared} lockedFor={(version) => locks.has(lockKey(shown, version))} />;
     return <TaskEventNote key={shown.key} row={shown} onOpenTask={(id) => { void mark(shown); return openTask(id, { isCurrent: () => sequence === openSequence.current }); }} />;
   })();
   const body = <>

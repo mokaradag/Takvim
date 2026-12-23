@@ -37,7 +37,7 @@ const COLUMNS = [
  * uygulanır. Kapsam seçimi ikinci bir sekme katmanı açmaz; olağan süzgeçlerin
  * arasında durur.
  */
-export function AssignmentCoordinationView({ view = 'kutu', onTotalChange, focusFallback = () => null }) {
+export function AssignmentCoordinationView({ notes, decisions, view = 'kutu', onTotalChange, focusFallback = () => null }) {
   const [query, setQuery] = useState(INITIAL);
   const projects = useAllProjects();
   const bellCoordinations = useAssignmentCoordinations();
@@ -60,6 +60,8 @@ export function AssignmentCoordinationView({ view = 'kutu', onTotalChange, focus
 
   return (
     <RequestDesk
+      notes={notes}
+      decisions={decisions}
       scopeKey={JSON.stringify(query)}
       view={view}
       label="Atama koordinasyonu kayıtları"

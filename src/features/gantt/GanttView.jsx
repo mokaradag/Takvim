@@ -715,7 +715,8 @@ export function GanttView({ compact = false }) {
                           style={{
                             top: top + 9,
                             left: clampBar(s.start, s.end).x,
-                            width: Math.max(8, clampBar(s.start, s.end).w),
+                            overflow: zoom < 8 ? 'hidden' : undefined,
+                            width: clampBar(s.start, s.end).w,
                             pointerEvents: 'auto'
                           }}
                         >

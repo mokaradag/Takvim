@@ -1210,3 +1210,30 @@ test('kuyruk hatırlatma onayı ekranda görülen ayar sürümüne bağlanır', 
   view.render();
   assert.match(JSON.stringify(view.output), /sysadmin-action-warning/);
 });
+
+test('yönetim işlemi sürmekte olan elle yenilemenin arkasından güncel okumayı bekler', async (t) => {
+  const prior = Promise.withResolvers();
+  const next = Promise.withResolvers();
+  let count = 0;
+  const loader = async () => {
+    count += 1;
+    if (count === 2) await prior.promise;
+    if (count === 3) await next.promise;
+    return { ok: true };
+  };
+  const view = mountComponent(() => useAdminResource(loader, {}), {});
+  t.after(() => view.unmount());
+  await immediate();
+  const manual = view.output.refresh();
+  let completed = false;
+  const after = view.output.refresh(true).then(() => { completed = true; });
+  assert.equal(count, 2);
+  prior.resolve();
+  await manual;
+  await immediate();
+  assert.equal(count, 3);
+  assert.equal(completed, false);
+  next.resolve();
+  await after;
+  assert.equal(completed, true);
+});

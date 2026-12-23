@@ -389,7 +389,7 @@ export function WbsGanttView({ compact = false }) {
                           {scheduleAvailable && <div className="rt-row"><span className="rt-label">Kritik görev</span><span className="rt-val">{rollup.criticalTaskCount}</span></div>}
                         </>}
                       >
-                        <div className="gantt-summary-bar" style={{ top: top + 9, left: xForDate(parseDate(rollup.plannedStart)), width: Math.max(8, (diffDays(rollup.plannedFinish, rollup.plannedStart) + 1) * zoom), pointerEvents: 'auto' }}>
+                        <div className="gantt-summary-bar" style={{ top: top + 9, left: xForDate(parseDate(rollup.plannedStart)), overflow: zoom < 8 ? 'hidden' : undefined, width: (diffDays(rollup.plannedFinish, rollup.plannedStart) + 1) * zoom, pointerEvents: 'auto' }}>
                           <div className="summary-progress" style={{ width: `${Math.min(100, rollup.progress)}%` }} />
                         </div>
                       </Tooltip>

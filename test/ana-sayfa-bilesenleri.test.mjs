@@ -509,3 +509,11 @@ test('eksik geçmişte kritik kart sıfır kritik iş ilan etmez', () => {
   const card = WIDGET_VIEWS.critical;
   assert.match(card.finding(card.select({ tasks: [], historyMissing: true })), /eski görevleri yükleyin/);
 });
+
+test('en erken başlangıçtan önceki pazar sıfır iş günü farkında da ihlaldir', () => {
+  const tasks = [work('a', { plannedFinish: '2026-12-18' }), work('b', { plannedStart: '2026-12-20', deps: [{ id: 'a', type: 'FS' }] })];
+  const risks = dependencyRisks(tasks, tasks, new Date(2026, 11, 17));
+  assert.equal(risks[0].gapDays, 0);
+  assert.equal(risks[0].early, true);
+  assert.match(WIDGET_VIEWS.dependencies.finding({ risks }), /1 geçiş çakışıyor/);
+});

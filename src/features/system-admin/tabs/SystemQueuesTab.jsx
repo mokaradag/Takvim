@@ -122,7 +122,7 @@ export function SystemQueuesTab({ enabled = true }) {
       setMessage(response?.ok
         ? { type: response.warning ? 'warning' : 'success', text: response.message || 'İşlem tamamlandı.' }
         : { type: 'error', text: response?.message || 'İşlem tamamlanamadı.' });
-      await resource.refresh();
+      await resource.refresh(true);
     } catch (error) {
       // İstek REDDEDİLİRSE de eylem durumu temizlenmelidir: aksi halde düğme
       // kalıcı olarak "çalışıyor" kalır ve kullanıcı hiçbir hata görmez.

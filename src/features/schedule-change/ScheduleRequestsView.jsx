@@ -126,7 +126,7 @@ export function ScheduleRequestsView({ target, view: viewPreference = 'kutu', on
       aria-describedby="requests-panel-hint" aria-busy={coordinationActive ? undefined : loading}>
       <p id="requests-panel-hint" className="sr-only">{activeHint}</p>
       {!actual && <p className="empty"><Icons.Inbox size={22} aria-hidden="true" />Talepler ve bildirimler Gerçek Sistem kipinde kullanılabilir.</p>}
-      {coordinationActive && actual && <AssignmentCoordinationView view={view} onTotalChange={setCoordinationTotal} focusFallback={focusTab} />}
+      {coordinationActive && actual && <AssignmentCoordinationView notes={notes.current} decisions={decisions.current} view={view} onTotalChange={setCoordinationTotal} focusFallback={focusTab} />}
       {!coordinationActive && actual && (
         <RequestDesk
           // Sekme değişince açık ayrıntı kapanır; geri dönen kullanıcının önüne eski kayıt açılmaz.
