@@ -54,7 +54,16 @@ Kapalıyken de aynı özet satırı görünür.
 
 ## Ana sayfa
 
-Ana sayfa bir durum cümlesi, KPI kartları ve zaman şeridiyle açılır; grafikler ve sağlık kartları altındadır.
+Ana sayfa bir durum cümlesi ve bileşen panosudur. Varsayılan düzen durum sayıları, zaman şeridi ve yaklaşan
+teslimlerle başlar; sıradaki bileşenler odağa göre değişir.
+
+**Bileşen kataloğu** (`src/features/dashboard/homeLayout.js`) beş grupta 26 bileşen taşır. Her odağın üç hazır düzeni
+vardır: Sade, Standart ve Kapsamlı. **Düzenle** ile bileşen eklenir, kaldırılır, sürüklenir, boyu
+değiştirilir; tutamak ok tuşlarıyla da çalışır. Düzen odak başına, yalnızca bu tarayıcıdaki görünüm tercihlerinde
+saklanır ve okunurken katalogla doğrulanır. Bileşen eklemek yeni veri istemez.
+
+**Bileşen biçimi** Levha (varsayılan), Karo veya Sayfa'dır; düzenleme panelinden ve Ayarlar → Düzen'den seçilir.
+Her grafiğin tablo karşılığı vardır; bütün tablo başlıkları sıralama ve süzgeç taşır.
 
 **Odak** (`homeFocus`) üç seçeneklidir: İşlerim, Ekibim, Projeler. Seçim yapılmamışsa kurum kaydındaki yönetici
 bilgisine göre önerilir. Odak, kullanıcının zaten yetkili olduğu görevleri daraltır; hiçbir görev eklemez.
@@ -107,7 +116,13 @@ Yönetici, şerit yerine ekibinde dikkat isteyen kişileri görür. Her satır k
 
 İlk veri yüklemesi ve yükleme hatası perdesi (`AppDataBoundary`) uygulama kabuğunun `.app` ızgarasını **kullanmaz**. O ızgaranın ilk sütunu 240 piksellik kenar çubuğuna ayrılmıştır; perde tek çocuk olarak yerleştirildiğinde o dar sütuna düşüyor ve kart ekranın solunda kırpılmış görünüyordu.
 
-Perde artık `.app-boot` sınıfıyla tam ekran, ortalanmış kendi düzenini kurar: marka satırı, başlık, açıklama, belirsiz ilerleme çubuğu ve yükleme adımı rozetleri. Stil sahibi `src/app/styles/shell.css` dosyasıdır.
+Perde (`BootScreen`) karşılama ve günün özetiyle aynı sahneyi kullanır. Arka planda yedigen eş yükselti çizgilerinden
+oluşan bir arazi, üzerinde ilerleyen rota ve sahne sonunda kuzeyi bulan pusula tek bir tuvalde çizilir
+(`bootTerrain.js`). Oturum denetimi ile veri yükleme aynı ekranda sürer; çizim ikisi arasında baştan başlamaz.
+
+Süs yüklemeyi bekletmez: veri hazır olduğu anda uygulama perdenin altında kurulur, perde kısa bir geçişle ayrılır ve
+bu sırada tıklamaları engellemez. Hareketi azalt tercihinde tek durağan kare çizilir; durum ve hata iletileri
+aynen görünür. Stil sahibi `src/app/styles/stage.css` dosyasıdır.
 
 ## Sorumlu seçimi ve büyük kullanıcı listeleri
 
@@ -129,16 +144,11 @@ Proje çalışma alanında proje bağlamı üst çubuğun gerçek yatay ve dikey
 
 Üst sağ köşedeki dönen MERGEN yedigeni yalnızca `.topbar-emblem-clip` dekoratif katmanı tarafından kırpılır; topbarın kendisi dışa taşan menü ve popoverlar için `overflow: visible` kalır. Bu sözleşmenin sahibi `src/app/styles/shell.css` dosyasıdır.
 
-## Özet yerleşimi
+## Ana sayfa ızgarası
 
-Özet sayfasının grafik ve alt kart satırları aynı üç kolon izini kullanır. Böylece:
-
-- **Tamamlama Trendi** kartının sağ sınırı **Ekip İş Yükü** kartının sağ sınırıyla;
-- **Durum Dağılımı** kartının sol sınırı **Yaklaşan Teslimler** kartının sol sınırıyla
-
-hizalanır.
-
-Durum dağılımı halka grafiği ve açıklama yerleşimi, kabul edilen boyut ve 1280 px davranışını korur. Özet yapısı `dashboard-main-grid`, `dashboard-status-card`, `dashboard-status-body`, `dashboard-status-chart` ve `dashboard-status-legend` gibi semantik sınıflarla tanımlanır; satır içi biçim metni veya kart sırası üzerinden çıkarım yapılmaz. Bu sözleşmenin sahibi `src/app/styles/dashboard.css` dosyasıdır.
+Pano 12 sütunludur; bileşen yalnızca katalogda izin verilen sütun × satır boylarını alır. Dar ekranda bileşenler alt
+alta dizilir. Yerleşimin sahibi `src/app/styles/dashboard.css`, bileşenlerin sahibi `src/app/styles/widgets.css`
+dosyasıdır.
 
 ### Durum dağılımı kovaları birbirini dışlar
 
@@ -176,9 +186,8 @@ artık yalnızca iç yarıçapı değiştirir. Ayrıntı için bkz.
 
 ### Plan sağlığı kartları
 
-Özet iki eyleme dönük kart daha taşır (ikisi de
-`src/features/dashboard/planHealth.js` üzerinden beslenir, Raporlar sayfası
-yaşlandırmayı yeniden kullanır):
+Risk grubunun iki bileşeni `src/features/dashboard/planHealth.js` üzerinden beslenir; Raporlar yaşlandırmayı yeniden
+kullanır:
 
 - **Gecikme yaşlandırması** — geciken görevleri hedef tarihinin üzerinden geçen
   güne göre 1–7 / 8–30 / 31–90 / 90+ kovalarına ayırır. Tek bir "9 geciken"
@@ -193,32 +202,21 @@ Eksen etiketleri SVG'nin **dışında**, gerçek HTML metni olarak çizilir. SVG
 genişliğine göre ölçeklendiği için içine yazılan `font-size` de ölçekleniyordu ve
 geniş kartlarda etiketler neredeyse iki katı boyutta görünüyordu.
 
-### Kişi ölçüm tabloları
-
-Özet **Ekip iş yükü** ve Raporlar **Kaynak kullanımı** kartları ortak
-`PeopleMetricTable` bileşenini kullanır. Ad esnek sütunu alır ve altında birim
-bilgisi gösterilir; kartın kalan yatay alanı boş bırakılmak yerine sayısal
-sütunlara ayrılır (iş yükünde toplam/açık/biten/geciken, kaynak kullanımında
-kalan saat/görev/boşta kapasite/haftalık ortalama/doluluk). Önceki tek çubuklu
-düzen adı sabit 110 pikselik bir sütuna sıkıştırıyor, uzun kurumsal adlar üç
-noktaya kırpılıyordu.
-
-Ad **kırpılmaz**: gerekirse satıra sarar ve satır yüksekliği büyür. Tablonun
-varlık nedeni uzun kurumsal adların okunabilir olmasıdır; üç noktalı kırpma
-korunsaydı ilk sütun daraldığı anda aynı sorun geri gelirdi. Satır ipuçları
-`asChild` ile doğrudan satıra bağlanır: varsayılan sarmalayıcı satırı bir
-`inline-flex` `span` içine alıyor, `.pm-row` artık `.pm-table`'ın doğrudan
-çocuğu olmadığı için ızgara sütunları satırdan satıra kayıyordu.
-
-Kaynak kullanımındaki **haftalık ortalama** ve boşta kapasite yalnızca altı
-haftalık rapor ufkuna düşen işi sayar: kalan işin tamamı kapasiteyle
-karşılaştırılırsa, önümüzdeki bir yıla yayılmış 240 saatlik yük de "haftada 40
-saat" gibi görünüyordu. İş, planlanan aralığın ufukla kesişimi oranında
-sayılır; planlanmamış ve gecikmiş işin kalanı bugünün yüküdür.
-
 ## Görünüm tercihleri
 
-Ayarlar; tema, yoğunluk, vurgu rengi ve yazı boyutunun yanında açılış sayfası, tarih biçimi ve yüksek karşıtlık tercihlerini taşır. Tercihler tarayıcıda korunur.
+Ayarlar tek yüzeydir: solda altı bölüm (Görünüm, Düzen, Başlangıç, Görev ve takvim, Yapay zekâ, Veri kaynağı), sağda
+yalnızca seçili bölüm. Bölümler ok tuşları, Home ve End ile gezilir; bölüm değiştirmek yarım kalan bir girişi silmez.
+Dar ekranda liste üstte yatay bir şerit olur. **Varsayılanlara dön** önce onay ister. Tercihler tarayıcıda korunur.
+
+**Düzen** bölümü dört yerleşimi küçük önizlemelerle seçtirir. Aynı bilgi farklı yerleşimle gösterilir; yetki, alan ve
+kayıt davranışı değişmez.
+
+| Yüzey | Varsayılan | Öteki seçenekler |
+| --- | --- | --- |
+| Ana sayfa bileşenleri | Levha | Karo, Sayfa |
+| Görev penceresi | Yan sayfa | Ortada pencere, Bölünmüş (Plan sayfalarında, geniş ekranda) |
+| Ekip | Yük haritası | Kişi masası, Zengin tablo |
+| Talepler | Gelen kutusu | Karar tablosu |
 
 **Açılış sayfası**, oturum açılışında ve tarayıcı yenilendiğinde uygulanır. `src/components/shell/navigation.js` içindeki `initialLandingView`, saklanan değer gezinmede yoksa veya role bağlı yönetim sayfasıysa Ana sayfa'ya döner.
 
@@ -334,6 +332,18 @@ gereğinden geniş duruyordu. Üç kural bunu düzeltir:
 
 Başlıklar sarmalanmaz; uzun metin yalnızca gövde hücrelerinde sarılır.
 
+## Gantt · çizgiler, ölçek ve büyük projeler
+
+Gantt benzeri bütün görünümlerde **bugün** ince turuncu kesikli, **termin** ince noktalı çizgidir; geciken görevin
+termin noktaları kırmızıdır. Kilometre taşı her yerde aynı boyda elmastır.
+
+Görünüm, bugün süren işin satırında açılır. Ölçekler Yıl, Ay ve gün düzeylerini kapsar; **Açık** süzgeci tamamlanan
+işleri gizler. Çubuğu ekran dışında kalan satırda kenardaki tarih düğmesi çubuğa götürür.
+
+Büyük projede yalnızca ekrandaki satırlar çizilir (`useVisibleWindow`); toplamlar, süzgeçler ve kritik yol her zaman
+bütün görevlerle hesaplanır. Liste kısaltılmaz: Kanban sütunları ve Yapı ağacı kaydırdıkça uzar. Karar ve ölçümler:
+[yol haritası](BIRLESIK-DENEYIM-YOL-HARITASI.md#büyük-projeler).
+
 ## Gantt · anahat denetimleri ve kilometre taşları
 
 Gantt araç çubuğundaki İngilizce **Zoom** etiketi **Yakınlaştırma** oldu ve
@@ -426,7 +436,7 @@ Her seçim yapılabilen yüzeyin geri dönüş yolu bulunmalıdır:
 
 ## Veri kipi anahtarı ve kaydetme bildirimi
 
-Sağ alt köşe yalnızca **kaydetme bildirimine** (`.persistence-status`) aittir. Demo/Gerçek Sistem anahtarı **Ayarlar** sayfasındaki *Veri kaynağı* kartında yaşar (`DataModeIndicator variant="settings"`). Kenar çubuğu ve veri sınırı ekranı bu veri kaynağı anahtarını göstermez; kenar çubuğu çalışma alanı, gezinme, kullanıcı bilgisi ve tema/oturum araçlarını taşır.
+Sağ alt köşe yalnızca **kaydetme bildirimine** (`.persistence-status`) aittir. Demo/Gerçek Sistem anahtarı **Ayarlar** sayfasındaki *Veri kaynağı* bölümünde yaşar (`DataModeIndicator variant="settings"`). Kenar çubuğu ve veri sınırı ekranı bu veri kaynağı anahtarını göstermez; kenar çubuğu çalışma alanı, gezinme, kullanıcı bilgisi ve tema/oturum araçlarını taşır.
 
 Ayarlar sayfasına yalnızca uygulama kabuğu üzerinden ulaşıldığı için **ilk** veri yüklemesi başarısız olduğunda hata ekranı ayrıca bir **Demo kipine geç** çıkışı sunar (`DemoModeEscape`). Bu tek düğme olmadan Gerçek Sistem erişilemediğinde uygulama tamamen kilitlenirdi.
 
@@ -440,11 +450,14 @@ Veri zaten yüklüyken başarısız olan bir tazeleme kabuğu kapatmaz; kullanı
 
 Proje seçici kartında başlık, arama alanı, tamamlananları gösterme kutusu ve proje türü hızlı seçim düğmeleri donuk (`.project-browser-head`) kalır; yalnızca listelenen proje düğmeleri (`.project-browser-list`) dikey olarak kaydırılır. Kurumsal katalog yüzlerce proje içerdiği için süzgeçler daha önce listeyle birlikte görünüm alanının dışına kayıyordu. **Daha fazla göster** düğmesi de kaydırılan bölümün içindedir.
 
-## Ekip sayfası · donuk başlıklar ve tanımsız direktörlük
+## Ekip sayfası · görünümler ve tanımsız direktörlük
 
-Ekip sayfası kendi yüksekliğini yönetir: "Kurumsal ekip dizini" kartı sabit kalır ve yalnızca personel tablosu kayar, böylece tablo başlığı ile süzgeçler aşağı kaydırırken de görünür durur.
+Üç görünüm aynı süzgeç kümesini ve aynı yetkili kişileri kullanır. **Yük haritası** kişileri haftalara göre açık iş
+yoğunluğuyla gösterir. **Kişi masası** seçilen kişinin işlerini ve sırasını yan yana açar. **Zengin tablo** kişi
+başına bütün ölçüleri sıralanır ve süzülür sütunlarda verir. Atama yalnızca kullanıcının atama yetkisi olan görevlerde
+ve mevcut kayıt yoluyla yapılır.
 
-Kurumsal rehberde herkesin direktörlüğü tanımlı değildir; bir bölüm çalışanın yalnızca yöneticisi bilinir. Bu kişiler önceki sürümde hiçbir grupta görünmüyordu. Artık "Direktörlük tanımsız" hem özet kartı hem de süzgeç seçeneği olarak listelenir; süzgeç mantığı `src/features/team/teamDirectoryPolicy.js` içindeki `matchesDirectorateFilter` işlevindedir.
+Kurumsal rehberde herkesin direktörlüğü tanımlı değildir; bir bölüm çalışanın yalnızca yöneticisi bilinir. Bu kişiler önceki sürümde hiçbir grupta görünmüyordu. Artık "Direktörlük tanımsız" süzgeç seçeneği olarak listelenir; süzgeç mantığı `src/domain/organization/organizationHierarchy.js` içindeki `matchesDirectorateFilter` işlevindedir.
 
 Tablo sütunları Görevler sayfasıyla aynı süzgeç/sıralama bileşenini kullanır ve
 kurumsal düzey süzgeçleri üstteki dizin açılır listeleriyle tek durumu paylaşır.
@@ -571,7 +584,7 @@ Kurum içi npm registry/proxy yapılandırması kullanılıyorsa ayarı silmeden
 
 ## Stil sahipliği
 
-Yeni görev penceresi `src/app/styles/task-editor.css`, karşılama ve günün özeti `src/app/styles/stage.css` içinde sahiplenilir. Üst çubuk `shell.css`, Özet `dashboard.css` tarafından yönetilir. Yerel bir görsel sorun için yeni bir genel `fixes` veya `polish` katmanı eklenmemelidir; ilgili yetkili stil sahibi düzeltilmelidir. Ayrıntılar için `ARAYUZ-BICIMLENDIRME-MIMARISI.md` dosyasına bakın.
+Yeni görev penceresi `task-editor.css`, görev penceresi `task-window.css`, karşılama, günün özeti ve açılış perdesi `stage.css`, Ekip `team.css`, Talepler `requests.css` içinde sahiplenilir. Üst çubuk `shell.css`, ana sayfa ızgarası `dashboard.css`, bileşenler `widgets.css` tarafından yönetilir. Yerel bir görsel sorun için yeni bir genel `fixes` veya `polish` katmanı eklenmemelidir; ilgili yetkili stil sahibi düzeltilmelidir. Ayrıntılar için `ARAYUZ-BICIMLENDIRME-MIMARISI.md` dosyasına bakın.
 
 ## Proje seçimi, ölçek ve Takvim görünümü
 
@@ -603,7 +616,9 @@ Taslakta proje değişince alan yetkileri birikmiş düzenlemeye göre yeniden h
 
 ## Talepler ve bildirim önizlemesi
 
-Düz **Talepler** sayfasının Gelenler, Gönderdiklerim, Geçmiş ve **Atama Koordinasyonu** sekmeleri vardır; kurum dışı atama için ayrı bir kenar çubuğu sayfası açılmaz. Kalıcı geçmiş sunucuda sayfalanır; zil yalnızca sekiz önizleme ile okunmamış/bekleyen sayaçlarını taşır ve tarih talepleri, atama koordinasyonu ile atama bildirimlerini **tek listede** birleştirir — ikinci bir zil yoktur. Okuma veya görünenleri temizleme iş kaydını silmez; açık kararlar görünür kalır. Ayrıntılar ve dağıtım adımı: [Talepler ve bildirimler](TALEPLER-VE-BILDIRIMLER.md).
+**Talepler** iki görünümlüdür. **Gelen kutusu** listeyi solda, seçilen talebin etkisini ve karar düğmelerini sağda gösterir; **Karar tablosu** aynı kayıtları sütunlarda karşılaştırır. Talebin görevde, ardıllarda ve sorumlunun yükünde yapacağı değişiklik karardan önce yazılır.
+
+Gelenler, Gönderdiklerim, Geçmiş ve **Atama Koordinasyonu** sekmeleri iki görünümde de aynıdır; kurum dışı atama için ayrı bir kenar çubuğu sayfası açılmaz. Kalıcı geçmiş sunucuda sayfalanır; zil yalnızca sekiz önizleme ile okunmamış/bekleyen sayaçlarını taşır ve tarih talepleri, atama koordinasyonu ile atama bildirimlerini **tek listede** birleştirir — ikinci bir zil yoktur. Okuma veya görünenleri temizleme iş kaydını silmez; açık kararlar görünür kalır. Ayrıntılar ve dağıtım adımı: [Talepler ve bildirimler](TALEPLER-VE-BILDIRIMLER.md).
 
 ## Özet KPI ayrıntı penceresi
 
@@ -623,7 +638,7 @@ Görev başlığı, Notlar ve diğer alanlar iki kez kopyalanan yerel durum yeri
 
 ### Raporlar sekmeleri
 
-Raporlar tek gezinme öğesidir: Performans mevcut raporları, Görev Hareketleri ise kimin hangi görünür görevde ne değiştirdiğini gösterir. Sekmelerin tarih filtreleri bağımsızdır. Hareket raporu Bugün ve uygun kullanıcıda Ekibim ile açılır; Türkiye saatini, sunucu süzgeçlerini ve sayfalamayı kullanır. [Ayrıntılar](GOREV-HAREKET-RAPORU.md).
+Raporlar tek gezinme öğesidir: Performans mevcut raporları, Görev Hareketleri ise kimin hangi görünür görevde ne değiştirdiğini gösterir. Sekmelerin tarih filtreleri bağımsızdır. Hareket raporu Bugün ve uygun kullanıcıda Ekibim ile açılır; Türkiye saatini, sunucu süzgeçlerini ve sayfalamayı kullanır. Sütun başlıklarındaki süzgeçler üstteki denetimlerle aynı sorguyu yazar; Görev sütununun seçenekleri görünen sayfadan gelir, seçim bütün dönemi tarar. [Ayrıntılar](GOREV-HAREKET-RAPORU.md).
 
 **Filtreleri Temizle** görünürlüğü rapora özeldir. Özet kendi tarih/kurumsal filtrelerinden en az biri etkin olduğunda; Performans kendi rapor filtrelerinden biri varsayılandan saptığında düğmeyi gösterir. Görev Hareketleri (`TaskActivitiesView`) ise `INITIAL` sorgusundaki herhangi bir alan değiştiğinde — kişi, proje, tür veya dönem dahil — düğmeyi gösterir. Temizleme Özet/Performans tarafında ilgili tarih ve kurumsal seçimleri varsayılanlarına döndürür; Görev Hareketleri sekmesinde dönem Bugün’e, kapsam sunucunun yetkili varsayılanına, kişi/proje/tür filtreleri boş seçime ve sayfa ilk sayfaya döner. Çalışma alanı ve yetki kümesi korunur; ek onay sorulmaz. Outlook menüsü etkin abonelik ile gönderim/bekleme/hata durumlarını ayırır; ayrıntılı tek yönlü bağlantı açıklaması Yardım → Outlook’tadır.
 
@@ -639,7 +654,15 @@ KPI kartlarındaki **Tüm görevleri gör** penceresinde her sütun Görevler ta
 
 Direktörlük/Müdürlük/Birim zinciri pencerenin mevcut görev kümesinden üretilir. **Filtreleri Temizle** arama, proje/sorumlu, sütun ve pencereye ait kurumsal seçimleri sıfırlar. Özet'in tarih/kurumsal kapsamı, seçilen KPI kategorisi ve görünürlük yetkileri korunur. Görev panelinden dönüşte pencere seçimleri ve sayfası korunur. Süzgeç/sıralama değişiminde ilk sayfaya dönülür; veri azalırsa geçerli son sayfaya alınır.
 
-**Projeler** kartı sayfada 5, **Portföy sağlığı** kartı 6 proje gösterir. Her birinin ilk/önceki/sonraki/son kontrolleri ve gösterilen kayıt aralığı bağımsızdır. RAG toplamları tüm süzülmüş portföyü kapsar. **Ekip iş yükü** ve **Yaklaşan teslimler** ayrı **Göster** seçimleriyle 5 (varsayılan), 10, 20 veya 50 sonuç sunar. Sıralama ve iş yükü hesapları korunur.
+Ana sayfadaki liste bileşenleri boyuna sığan satırları çizer ve kalanın sayısını yazar; bu yazı ve büyütme düğmesi
+bütün satırları geniş pencerede açar. RAG toplamları tüm süzülmüş portföyü kapsar.
+
+### Tablo süzgeçleri
+
+Satırların tümü tarayıcıda olan tablolarda her sütun sıralanır ve süzülür (`DataTable`, `useTableColumns`). Sunucuda
+sayfalanan tablolarda başlık yalnızca sunucunun süzebildiği alanlarda süzgeç taşır: yalnızca görünen sayfayı süzmek
+eksik sonucu tam gösterirdi. Bu yüzden Olay geçmişinde **Yineleme**, hatırlatma **Gönderim geçmişi**nde Tetikleyici
+dışındaki sütunlar süzgeçsizdir.
 
 ## Atama koordinasyonu arayüzü
 

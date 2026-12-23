@@ -789,7 +789,7 @@ sabit istemi sağlayıcı reddeder ve bu ret yapılandırma hatası olarak bildi
 
 ## 11. Ayarlar ekranı
 
-**Ayarlar → Yapay zekâ erişimi** kartı:
+**Ayarlar → Yapay zekâ** bölümündeki **Yapay zekâ erişimi**:
 
 - Başlıktaki çip hangi anahtarın kullanılacağını söyler: *Kişisel anahtar*,
   *Kurumsal anahtar*, *Anahtar gerekli*, *Yapılandırılmadı* ya da *Kapalı*.

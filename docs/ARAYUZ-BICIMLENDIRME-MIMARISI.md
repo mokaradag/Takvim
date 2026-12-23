@@ -11,13 +11,14 @@ Mevcut kök yükleme sırası:
 1. `src/app/globals.css` — genel tasarım değişkenleri, sıfırlama/temel kurallar ve yerleşik ortak temel bileşenler.
 2. `src/app/styles/components.css` — ortak görsel bileşen çerçeveleri, formlar/girdiler, tablo davranışı ve ortak süzgeç açılır pencereleri.
 3. `src/app/styles/shell.css` — uygulama kabuğu, kenar çubuğu, üst çubuk, proje kimliği ve dışa aktarma menüsü.
-4. `src/app/styles/dashboard.css` — Özet yapısal yerleşimi ve durum halka grafiği sunumu.
+4. `src/app/styles/dashboard.css` ve `widgets.css` — ana sayfa ızgarası, zaman şeridi ve ortak bileşen dili.
 5. `src/app/styles/features.css` — Gantt, WBS ve Görev Ayrıntısı özelliklerinin yerleşim sözleşmeleri.
-6. `src/app/styles/system-admin.css` — Sistem Yönetimi konsolu: sağlık şeridi, sekmeler, bölüm kartları, ölçüm kutuları, grafikler ve ayrıntı çekmecesi.
+6. `src/app/styles/system-admin.css` — Sistem Yönetimi konsolu: sağlık şeridi, sekmeler, tek yüzeyde ince çizgiyle ayrılan bölümler, göstergeler, grafikler ve ayrıntı çekmecesi.
 7. `src/app/styles/assistant.css` — Rota AI (kullanıcıya “Bilgin” olarak gösterilir): üst çubuk başlatıcısı ve marka işareti, asistan paneli/tam ekran sayfası, konuşma, tek satırlı ileti düzenleyicisi ve güvenli Markdown yanıt sunumu.
 8. `src/app/styles/task-editor.css` — yeni görev penceresi ve plan ayrıntıları özeti.
-9. `src/app/styles/stage.css` — tam ekran sahne: karşılama, veri kaynağı seçimi ve günün özeti.
-10. `src/app/styles/experience.css` — ayarlar, veri kipi anahtarı ve yardım yüzeyleri.
+9. `src/app/styles/stage.css` — tam ekran sahne: açılış perdesi, karşılama, veri kaynağı seçimi ve günün özeti.
+10. `src/app/styles/settings.css` — Ayarlar yüzeyi, bölüm listesi ve ayar satırları.
+11. `src/app/styles/experience.css` — veri kipi anahtarı, yapay zekâ erişimi ve yardım yüzeyleri.
 
 Stüdyo tarafından tembel yüklenen `src/app/styles/executive-report.css` dosyası şunları kapsar. Adım göstergesi, yapılandırma, üretim deneyimi, belge tuvali ve zengin metin düzenleyici, korumalı sunucu blokları, inceleme/onay ve indirme. Kök yerleşime girmez; Stüdyo bileşeniyle birlikte tembel yüklenir. Bütün sınıflar `.ers-` önekini taşır, renkler `.ers-root` belirteçleridir; kipli düzeltme penceresi `--z-modal`, dar görünüm çekmeceleri `--z-drawer` katmanını kullanır ve odak tuzağı önceliği bu katmana eşittir (`test/notification-modal-layering.test.mjs`).
 
@@ -27,16 +28,19 @@ Stüdyo tarafından tembel yüklenen `src/app/styles/executive-report.css` dosya
 | --- | --- |
 | Genel tasarım değişkenleri/temel/sıfırlama | `src/app/globals.css` |
 | Uygulama kabuğu/üst çubuk/kenar çubuğu/dışa aktarma | `src/app/styles/shell.css` |
-| Açılış/veri yükleme perdesi (`.app-boot*`) | `src/app/styles/shell.css` |
-| Özet | `src/app/styles/dashboard.css` |
+| Açılış/veri yükleme perdesi (`.app-boot*`) | `src/app/styles/stage.css` |
+| Ana sayfa ızgarası | `src/app/styles/dashboard.css` |
+| Bileşen dili (Levha, Karo, Sayfa) ve `.widget-*` | `src/app/styles/widgets.css` |
 | Formlar/girdiler/DateInput | `src/app/styles/components.css` |
 | Tablolar/ortak süzgeç açılır pencereleri | `src/app/styles/components.css` |
 | Görevler/Kanban araç çubuğu ve kurumsal süzgeç taşması | `src/app/styles/components.css` |
 | Kanban sayfa boyutları ve Gantt sorumlu listeleri | `src/app/styles/features.css` |
 | Gantt | `src/app/styles/features.css` (`Gantt` bölümü) |
 | WBS (araç çubuğu, ağaç denetimleri, ağaç tablosu) | `src/app/styles/features.css` (`Proje Yapısı` bölümü) |
-| Ekip dizini (`.team-*`) | `src/app/styles/features.css` (`Ekip` bölümü) |
-| Görev Ayrıntısı çekmecesi | `src/app/styles/features.css` (`Task Detail` bölümü) |
+| Ekip görünümleri (`.team-*`) | `src/app/styles/team.css` |
+| Talepler görünümleri (`.request-*`) | `src/app/styles/requests.css` |
+| Görev penceresi | `src/app/styles/task-window.css` |
+| Ayarlar (`.settings*`, `.set-row*`, `.layout-options`) | `src/app/styles/settings.css` |
 | Sistem Yönetimi konsolu (`.sysadmin-*`) | `src/app/styles/system-admin.css` |
 | Yapışkan çalışma alanı şeritleri (`.workspace-sticky`) | `src/app/styles/features.css` |
 | Yeni görev penceresi (`.task-composer`, `.composer-*`) | `src/app/styles/task-editor.css` |
@@ -226,7 +230,7 @@ Yeniden kullanılabilir temel bileşenler `src/components/ui.jsx`, `src/componen
 
 **Kabul ölçümleri.** `denetimKarsitligi` ölçmeden önce süren CSS geçişlerinin bitmesini bekler (hareket azaltma geçişleri kapatmaz); denetimin ve atalarının opaklığını çizim sırasıyla hesaba katar; alt çizgi kuralında metin rengini değil içe dönük gölgenin kendi rengini ölçer. Saydam, zeminle aynı renkli ve hiç olmayan alt çizgi için olumsuz denetimler vardır. Kabuk ölçümü belge taşmasının yanında çalışma alanının (`.main .content`) kendi yatay taşmasını da raporlar; `.app` ve `.main` taşmayı kestiği için belge taşması 0 iken çalışma alanı kayabilir. Gantt ve tablo gibi amaçlanan iç kaydırıcılar bu ölçüte katılmaz; `yatay-tasma-olcumu` senaryosu taşan sentetik içeriği yakaladığını ve yalnız iç kaydırıcısı taşan içeriği saymadığını doğrular. Kabul betiği doğrudan çalıştırıldığını `import.meta.main` olmayan Node sürümlerinde de giriş dosyasının gerçek yolundan saptar; içe aktarma yan etkisizdir.
 
-Özet'e özgü halka grafiği boyutları ve yerleşimi `.dashboard-status-chart` ile ilgili anlamsal Özet sınıflarına aittir; `Donut` temel bileşeni yalnızca halkanın nasıl çizildiğinden sorumludur.
+Durum dağılımı bileşeni halkayı ve açıklamasını `widgets.css` içinde yerleştirir; geometri aşağıdaki ortak modüldedir.
 
 **Halka dilimleri kesik çizgiler değil, kapalı yollardır.** Önceki uygulama her dilimi `stroke-dasharray` ve negatif `stroke-dashoffset` ile tam çember olarak çiziyordu. Kesik çizgi deseni çevre boyunca **tekrarlandığından**, toplamı az farkla `2πr` üzerine çıkaran yuvarlama artığı deseni başa sarıyor ve bir dilimi halkanın farklı yerlerinde iki parça gibi gösteriyordu. Seçili dilimi öteleme ile dışarı taşımak da halkadan ayırarak aynı “bölünmüş” algısını üretiyordu.
 
@@ -295,7 +299,7 @@ Uygulama amblemi (`components/shell/AppLogo.jsx`) kutusuz bir pusuladır: gövde
 
 Sekme simgesi `src/lib/appFavicon.js` içinde aynı pusulanın sadeleştirilmiş biçimidir: gövde çemberi, kuzeyi gösteren iki renkli iğne ve merkez korunur; 16 ve 32 pikselde okunaklı olması için derece çizgileri ve gölge kullanılmaz. Sekme çubuğunun rengi bilinmediğinden kendi kurumsal mavi zemini vardır. `src/app/layout.js`, SVG simgesini ve PNG `alternate icon` / `apple-touch-icon` yedeğini veri URI'si olarak gömer; ek ağ isteği, ayrı simge dosyası veya derleme adımı gerekmez.
 
-Açılış ekranı koyu lacivert zemin, hafif ışık geçişleri, birbirinden bağımsız hareket eden yıldız katmanları ve sade bir marka kartı kullanır. Hareket ilk saniyelerden itibaren görülebilir. İşletim sistemi veya uygulamanın hareket azaltma tercihi yıldızları, arka planı ve ilerleme animasyonunu durdurur.
+Açılış ekranı koyu lacivert zeminde yedigen eş yükselti çizgilerinden bir arazi çizer; rota kamp kamp ilerler, pusula kuzeyi bulur. Çizim tek tuvaldedir ve harici kaynak kullanmaz. İşletim sistemi veya uygulamanın hareket azaltma tercihinde durağan tek kare çizilir.
 
 Kurum logosu `/api/mergen-rota/company-logo` üzerinden alınır. `MERGEN_ROTA_COMPANY_LOGO_PATH` sunucunun erişebildiği UNC, Windows veya mutlak SVG yoludur. Node hizmet hesabının paylaşım ve dosya okuma yetkisi bulunmalıdır; Linux kurulumunda paylaşım bağlanıp yerel bağlama yolu kullanılmalıdır. Eski `NEXT_PUBLIC_MERGEN_ROTA_COMPANY_LOGO_URL` ayarı HTTPS adresi veya UNC SVG yolu içeriyorsa da çalışır. Yeni dosya yolu ayarı sunucuda okunur ve tarayıcıya gönderilmez. Ayar değişince hizmet yeniden başlatılır; değişen görsel beş dakikaya kadar önbellekte kalabilir. Logo 220 × 64 piksel alanda `object-fit: contain` ile gösterilir. Ayar boş veya dosya okunamıyorsa logo gizlenir; açılış engellenmez.
 
@@ -304,7 +308,7 @@ Daralan kenar çubuğunda kullanıcı metni ve kip etiketlerinin gizli satırlar
 
 ## Talepler ve KPI ayrıntı listesi
 
-Yeni liste stilleri `features.css` içindedir; renkler mevcut tasarım değişkenlerini kullanır. KPI penceresi ölçekli görünüm ölçülerini izler ve kendi tablosunu kaydırır. Görev paneli açılınca alttaki KPI penceresi gizlenir ve odak tuzağı askıya alınır; kapanınca durumu korunarak geri gelir. Gerçekleşen tarih işareti nötr `--text-muted` rengindedir. Tarih açıklaması ve gezinme `.task-table-footer` içinde tek esnek satırdır; dar ekranda sarılır.
+Talepler görünümleri `requests.css`, liste tabloları `features.css` içindedir; renkler mevcut tasarım değişkenlerini kullanır. Durumlar `StatusIcon`, öncelik `PriorityLabel` ile çizilir: renk simgededir, yazıyı yalnızca Geciken, Riskli ve Reddedildi renklendirir. KPI penceresi ölçekli görünüm ölçülerini izler ve kendi tablosunu kaydırır. Görev paneli açılınca alttaki KPI penceresi gizlenir ve odak tuzağı askıya alınır; kapanınca durumu korunarak geri gelir. Gerçekleşen tarih işareti nötr `--text-muted` rengindedir. Tarih açıklaması ve gezinme `.task-table-footer` içinde tek esnek satırdır; dar ekranda sarılır.
 
 
 Raporlar iki küçük sekmeyle aynı modül içinde kalır. Hareket filtreleri ortak SearchableSelect/DateInput ve kurumsal yol denetimlerini, tablo mevcut tema değişkenlerini kullanır. Paylaşılan modal odak kancası yalnızca en üst pencerenin Escape olayını işler; tarih/seçim portalları ait oldukları pencerenin odak kapsamını taşır.

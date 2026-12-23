@@ -33,14 +33,15 @@ const CONTENT = {
       'Zaman şeridi geçen haftadan başlar ve beş hafta sürer. Ekibim görünümünde sütun yüksekliği kişinin aynı gün taşıdığı iş sayısıdır; satırı açınca işler tek tek görünür. Tarihler Gantt’ta düzenlenir.',
       'Açık iş, geciken ve tamamlanan kartlarının üzerine gelince görevler listelenir. KPI zengin listesindeki Tüm görevleri gör, sütun ve kurumsal süzgeçleriyle geniş görev penceresini açar. Penceredeki Filtreleri Temizle yalnızca pencere süzgeçlerini sıfırlar.',
       'Tarih süzgecinde Tüm görev tarihleri planlanan ve gerçekleşen tarihlere, Termin yalnızca termin gününe bakar.',
-      'Projeler ve Portföy sağlığı sayfalanır; iş yükü ve yaklaşan teslimlerde 5/10/20/50 sonuç seçilebilir. Görev panelinden dönünce liste durumunuz korunur.',
+      'Düzenle ile bileşen ekleyin, sürükleyin, boyunu değiştirin ya da kaldırın; tutamak ok tuşlarıyla da çalışır. Hazır düzenler Sade, Standart ve Kapsamlı’dır.',
+      'Bir bileşenin üzerine gelince tanımı, tablosu ve geniş görünümü açılır. Sığmayan satırların sayısı altta yazar; tıklayınca hepsi listelenir.',
       'Filtreleri Temizle tarih ve kurumsal seçimleri sıfırlar; çalışma alanınız ve görünürlük yetkileriniz korunur.',
       'Bir gösterge beklenmedik görünüyorsa önce üstteki seçili proje bilgisini doğrulayın.'
     ]
   },
   gorev: {
     title: 'Görev oluşturma ve düzenleme',
-    intro: 'Üst çubuktaki Yeni görev düğmesi her sayfada kısa bir pencere açar. Yalnızca görev adı zorunludur.',
+    intro: 'Üst çubuktaki artı simgesi her sayfada, Liste araç çubuğundaki Yeni görev düğmesi listede kısa bir pencere açar. Yalnızca görev adı zorunludur.',
     points: [
       'Görev adını yazarken @ kişi, # proje, ! öncelik önerir. Seçtiğiniz öneri ilgili alana yazılır ve addan silinir.',
       'Etiket, projenin etiket listesinden seçilir. Yetkiniz varsa listede olmayan bir etiketi aynı yerden ekleyebilirsiniz.',
@@ -68,7 +69,7 @@ const CONTENT = {
   talepler: {
     title: 'Talepler',
     intro: 'Tarih değişikliği taleplerini, atama bildirimlerini ve kalıcı karar geçmişini inceleyin.',
-    points: ['Bekleyenler kararınızı bekleyenleri, Gönderdiklerim kendi taleplerinizi, Geçmiş sonuçlanan kayıtları gösterir.', 'Görev/proje araması, talep eden, durum ve tarih süzgeçleriyle geçmişi daraltın; kayıtlar sayfalar halinde yüklenir.', 'Talebi açarak özgün/önerilen tarihleri ve notları karşılaştırın; yetkiniz varsa kabul veya reddedin.', 'Zil yalnızca son sekiz bildirimi gösterir. Okundu/temizle geçmişi silmez; açık kararlar görünür kalır. Tüm talepleri gör ile bu sayfaya geçin.']
+    points: ['Gelen kutusu listeyi ve seçili talebi yan yana, Karar tablosu bütün talepleri sütunlarda gösterir. Kararın görevde ve ardıllarda neyi değiştireceği düğmelerden önce yazar.', 'Bekleyenler kararınızı bekleyenleri, Gönderdiklerim kendi taleplerinizi, Geçmiş sonuçlanan kayıtları gösterir.', 'Görev/proje araması, talep eden, durum ve tarih süzgeçleriyle geçmişi daraltın; kayıtlar sayfalar halinde yüklenir.', 'Talebi açarak özgün/önerilen tarihleri ve notları karşılaştırın; yetkiniz varsa kabul veya reddedin.', 'Zil yalnızca son sekiz bildirimi gösterir. Okundu/temizle geçmişi silmez; açık kararlar görünür kalır. Tüm talepleri gör ile bu sayfaya geçin.']
   },
   wbs: {
     title: 'Projeler',
@@ -96,7 +97,7 @@ const CONTENT = {
   gantt: {
     title: 'Plan · Gantt',
     intro: 'Zaman çizelgesini, WBS yapısını, sorumluları, bağımlılıkları ve kritik yolu birlikte incelemek için kullanılır.',
-    points: ['Çubuğa tıklayarak görevi açın; tarihleri, süreyi ve ilişkileri orada düzenleyin. Boş alanı sürüklemek zaman çizelgesini kaydırır.', 'Tarih aralığını elle seçebilir veya Otomatik seçeneğiyle görevlerin kapsadığı döneme dönebilirsiniz.', 'Proje görünümünde WBS ile Sorumlu / Kritik Yol görünümleri arasında geçiş yapın.', 'FS, SS, FF ve SF ilişkileri ile pozitif gecikme (lag) veya negatif öne çekme (lead) tanımlanabilir.', 'Görev ipuçlarında sorumluların fotoğraf ve adlarını, Sorumluya göre görünümünde grup avatarlarını izleyin.', 'Gantt içeriği kendi alanında yatay ve dikey kaydırılır; sayfanın bütünü gereksiz yere kaymaz.']
+    points: ['Çubuğa tıklayarak görevi açın; tarihleri, süreyi ve ilişkileri orada düzenleyin. Boş alanı sürüklemek zaman çizelgesini kaydırır.', 'Turuncu kesikli çizgi bugünü, noktalı çizgi termini gösterir; geciken görevin terminindeki noktalar kırmızıdır. Elmas, kilometre taşıdır.', 'Uzun projelerde Yıl ve Ay ölçeğini kullanın, Açık ile biten işleri gizleyin. Çubuk ekran dışındaysa satırın kenarındaki tarih sizi oraya götürür.', 'Tarih aralığını elle seçebilir veya Otomatik seçeneğiyle görevlerin kapsadığı döneme dönebilirsiniz.', 'Proje görünümünde WBS ile Sorumlu / Kritik Yol görünümleri arasında geçiş yapın.', 'FS, SS, FF ve SF ilişkileri ile pozitif gecikme (lag) veya negatif öne çekme (lead) tanımlanabilir.', 'Görev ipuçlarında sorumluların fotoğraf ve adlarını, Sorumluya göre görünümünde grup avatarlarını izleyin.', 'Gantt içeriği kendi alanında yatay ve dikey kaydırılır; sayfanın bütünü gereksiz yere kaymaz.']
   },
   kanban: {
     title: 'Plan · Kanban',
@@ -106,17 +107,18 @@ const CONTENT = {
   rapor: {
     title: 'Raporlar',
     intro: 'Performans ve Görev Hareketleri sekmelerinde raporları ve kalıcı görev değişikliklerini inceleyin.',
-    points: ['Filtreleri Temizle etkin sekmenin filtrelerini varsayılana döndürür; hareketlerde bağımlı seçimler ve sayfa da sıfırlanır.', 'Performans mevcut metrikleri ve görev tarih aralığını korur.', 'Görev Hareketleri, Bugün ve uygun kullanıcıda Ekibim ile açılır; güncelleyen kişi denetim kaydından alınır.', 'Kişi, proje, hareket türü, tarih ve kurumsal yol filtreleri yalnızca yetkili görevleri daraltır; Türkiye saati kullanılır.', 'Bir kaydetmedeki alan değişiklikleri birlikte gösterilir. Görev adına tıklayarak ayrıntıları açın; silinen görevler tarihsel adlarıyla kalır.', 'Grafikler sayfa açıldığında ve veri değiştiğinde hareketli olarak görünür.', 'Gösterge açıklamaları için bilgi simgelerini kullanın.', 'Dışa Aktar menüsünden seçili proje veya portföy için biçimlendirilmiş Excel raporu ve CSV alın.']
+    points: ['Filtreleri Temizle etkin sekmenin filtrelerini varsayılana döndürür; hareketlerde bağımlı seçimler ve sayfa da sıfırlanır.', 'Performans mevcut metrikleri ve görev tarih aralığını korur.', 'Görev Hareketleri, Bugün ve uygun kullanıcıda Ekibim ile açılır; güncelleyen kişi denetim kaydından alınır.', 'Tablo başlıklarındaki huni sütunu süzer, sütun adı sıralar.', 'Kişi, proje, hareket türü, tarih ve kurumsal yol filtreleri yalnızca yetkili görevleri daraltır; Türkiye saati kullanılır.', 'Bir kaydetmedeki alan değişiklikleri birlikte gösterilir. Görev adına tıklayarak ayrıntıları açın; silinen görevler tarihsel adlarıyla kalır.', 'Grafikler sayfa açıldığında ve veri değiştiğinde hareketli olarak görünür.', 'Gösterge açıklamaları için bilgi simgelerini kullanın.', 'Dışa Aktar menüsünden seçili proje veya portföy için biçimlendirilmiş Excel raporu ve CSV alın.']
   },
   kisi: {
     title: 'Ekip',
     intro: 'Ekip üyelerinin görev dağılımını ve iş yükünü incelemek için kullanılır. Veritabanı entegrasyonunda kişi adıyla birlikte çalışan numarası da saklanabilir.',
-    points: ['Proje çalışma alanında yalnızca ilgili kişiler ve görevler gösterilir.', 'İş yükü dengesini raporlarla birlikte değerlendirin.', 'Görev sorumlularını görev ayrıntı panelinden güncelleyin.']
+    points: ['Yük haritası önümüzdeki sekiz haftayı kişi kişi gösterir; bir kare, o haftanın en dolu günündeki açık iş sayısıdır.', 'Kişi masası seçtiğiniz kişinin işlerini, Zengin tablo bütün kişileri süzülebilir sütunlarla açar.', 'Proje çalışma alanında yalnızca ilgili kişiler ve görevler gösterilir.', 'Yetkiniz olan görevlerde sorumluyu buradan ya da görev penceresinden değiştirin.']
   },
   ayarlar: {
     title: 'Ayarlar',
     intro: 'Tema, vurgu rengi, yoğunluk, yazı boyutu ve açılış tercihlerini yönetir. Tercihler bu tarayıcıda saklanır ve proje seçiminden bağımsızdır.',
     points: [
+      'Düzen, ana sayfa bileşenlerinin, görev penceresinin, Ekip ve Talepler sayfalarının yerleşimini seçer. Bilgi ve yetki aynı kalır.',
       'Ana sayfa odağı açılışta İşlerim, Ekibim ya da Projeler görünümünü getirir.',
       'Günün özeti, geciken, bugün teslim edilecek ya da kararınızı bekleyen bir iş varsa günün ilk açılışında gösterilir. Buradan kapatabilirsiniz.',
       'Plan ayrıntıları görev penceresindeki planlama alanlarının açık mı kapalı mı geleceğini belirler; kapatmak veriyi silmez.',
@@ -153,7 +155,7 @@ function Summary({ onOpenWelcome }) {
       <section className="card help-section-card">
         <div className="band-head"><h3 className="band-title">Bir işin yolu</h3></div>
         <Flow steps={[
-          { title: 'Görevi yazın', text: 'Üst çubuktaki Yeni görev düğmesiyle adını, projesini ve terminini girin.' },
+          { title: 'Görevi yazın', text: 'Üst çubuktaki artı simgesiyle adını, projesini ve terminini girin.' },
           { title: 'Sorumluyu seçin', text: 'Ad veya personel numarasıyla bir ya da daha çok kişi ekleyin.' },
           { title: 'Planı ayrıntılandırın', text: 'Gerekirse planlanan tarihleri, WBS düğümünü ve ilişkileri tamamlayın.' },
           { title: 'İzleyin', text: 'Ana sayfada, Liste, Gantt, Kanban ve Takvim’de aynı kaydı takip edin.' }

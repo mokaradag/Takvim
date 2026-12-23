@@ -100,35 +100,41 @@ Kritik > Dikkat > Bilinmiyor > Sağlıklı
 | **Kritik** | Genel Durum → *Dikkat Gerektirenler*'in en üstündeki kaydı açın; önerilen eylemi uygulayın. |
 | **Dikkat** | Aynı listeyi inceleyin; çoğu koşul kuyruk yaşı ya da eşik aşımıdır. |
 | **Bilinmiyor** | Ölçülemeyen bileşeni Entegrasyonlar sekmesinden **Bağlantıyı Test Et** ile deneyin. |
-| **Bayat** | Sağlık şeridindeki **Yenile**'yi kullanın; sürüyorsa sunucu/ağ erişimini denetleyin. |
+| **Bayat** | Sağlık şeridindeki yenileme düğmesini kullanın; sürüyorsa sunucu/ağ erişimini denetleyin. |
 
 ---
 
 ## 4. Kalıcı sağlık şeridi
 
-Hangi sekme açık olursa olsun sayfanın üstünde durur ve şunları söyler: genel
-durum, çekirdek bileşenlerin (SQL · CN43N · SMTP · Outlook · Kimlik) tek tek
-durumu, kritik/uyarı sayısı, son başarılı yenileme anı ve bilginin bayatlayıp
-bayatlamadığı. Sorunlu bir bileşene tıklamak ilgili sekmeye götürür.
+Hangi sekme açık olursa olsun sayfanın üstünde tek satır olarak durur ve şunları söyler:
+genel durum ve kısa açıklaması (dikkat isteyen bileşen ve açık uyarı sayısı),
+çekirdek bileşenlerin (SQL · CN43N · SMTP · Outlook · Kimlik) tek tek durumu, son
+başarılı yenileme anı ve bilginin bayatlayıp bayatlamadığı. Bir bileşene tıklamak
+ilgili sekmeye götürür.
+
+Sayfada **tek yenileme düğmesi** vardır; hem şeridi hem açık sekmeyi tazeler
+(`AdminRefreshContext`). Sekmelerin kendi yenileme düğmesi yoktur; bayat veri
+uyarısı ise sekmenin içinde yazılır.
 
 ---
 
 ## 5. Genel Durum sekmesi
 
-1. **Sağlık özeti** — durum, kısa açıklama, son yenileme, çalışma süresi.
-2. **Dikkat Gerektirenler** — açık uyarılar ve henüz uyarıya dönüşmemiş
+Sağlık özeti üstteki şerittedir; burada yinelenmez.
+
+1. **Dikkat Gerektirenler** — açık uyarılar ve henüz uyarıya dönüşmemiş
    sağlıksız bileşenler; ağırlığa ve tazeliğe göre sıralı. Her kayıt ne
    olduğunu, ağırlığını, bileşenini, ilk/son görülme anını, hâlâ sürüp
    sürmediğini ve **önerilen eylemi** söyler.
-3. **Bileşen sağlığı** — uygulama, ana SQL Server, CN43N/kurumsal WBS, kurumsal
+2. **Bileşen sağlığı** — uygulama, ana SQL Server, CN43N/kurumsal WBS, kurumsal
    personel/proje kaynağı, kimlik doğrulama, SMTP, Outlook teslimatı, hatırlatma
-   hizmeti, yapay zekâ hizmeti ve süreç kaynakları. Kart tıklanınca güvenli
-   teknik künye açılır.
-4. **İşletim göstergeleri** — API P95, hata oranı, bekleyen/hatalı Outlook
+   hizmeti, yapay zekâ hizmeti ve süreç kaynakları. Her biri bir satırdır; tıklanınca
+   güvenli teknik künye açılır.
+3. **İşletim göstergeleri** — API P95, hata oranı, bekleyen/hatalı Outlook
    teslimatı, en eski bekleyen kayıt, son CN43N eşitlemesi, son hatırlatma turu,
-   süreç belleği, çalışma süresi.
-5. **Mini eğilimler** — gecikme, hata oranı, bellek ve kuyruk derinliği.
-6. **Son işletim olayları** — bu sunucunun belleğindeki en yeni satırlar.
+   süreç belleği, çalışma süresi. Gecikme, hata oranı, bellek ve kuyruk
+   derinliğinin küçük eğilimi değerin yanındadır.
+4. **Son işletim olayları** — bu sunucunun belleğindeki en yeni satırlar.
 
 Genel Durum isteği bilinçli olarak **hafiftir**: birkaç küçük yoklama sorgusu,
 dizinli bir uyarı okuması ve süreç belleğindeki toplamlar. 30 günlük geçmiş bu
@@ -413,11 +419,11 @@ Tarayıcı kapanışı, ağ kesintisi ve oturum düşmesi ayrıca ele alınmaz: 
 
 ### Ekran
 
-Üstte kompakt KPI kartları durur: **Şu anda aktif**, **Son 15 dk aktif**, **Aktif direktörlük**, **Aktif müdürlük**. Kurumsal sayaçlar aktif kümenin **tamamı** üzerinden veritabanında çözülür; satır sınırı yalnızca tabloya uygulanır, böylece sınırın ötesinde kalan bir direktörlük ya da müdürlük doğru toplamın yanında eksik sayılmaz. Altındaki tablo Ad Soyad, Sicil, Direktörlük, Müdürlük, Birim, aktif olduğu süre ve son görülme sütunlarını taşır; yalnızca sistem yöneticisinin zaten görmeye yetkili olduğu künye gösterilir. Tablo kabı klavyeyle odaklanabilir: içinde etkileşimli öğe yoktur, uzun liste yalnızca böyle kaydırılabilir. Satırdaki aktiflik noktası ve aktif süre, tarayıcı saatiyle değil yanıtın **sunucu** başvuru anıyla (`generatedAt`, SQL Server saati) hesaplanır: saati sapmış bir yönetici bilgisayarında liste, sunucuda hesaplanan KPI kartlarıyla çelişmez.
+Üstte dört gösterge durur: **Şu anda aktif**, **Son 15 dakikada aktif**, **Aktif direktörlük**, **Aktif müdürlük**. Kurumsal sayaçlar aktif kümenin **tamamı** üzerinden veritabanında çözülür; satır sınırı yalnızca tabloya uygulanır, böylece sınırın ötesinde kalan bir direktörlük ya da müdürlük doğru toplamın yanında eksik sayılmaz. Altındaki tablo Ad Soyad, Sicil, Direktörlük, Müdürlük, Birim, aktif olduğu süre ve son görülme sütunlarını taşır; yalnızca sistem yöneticisinin zaten görmeye yetkili olduğu künye gösterilir. Tablo kabı klavyeyle odaklanabilir: içinde etkileşimli öğe yoktur, uzun liste yalnızca böyle kaydırılabilir. Satırdaki aktiflik noktası ve aktif süre, tarayıcı saatiyle değil yanıtın **sunucu** başvuru anıyla (`generatedAt`, SQL Server saati) hesaplanır: saati sapmış bir yönetici bilgisayarında liste, sunucuda hesaplanan göstergelerle çelişmez.
 
 Demo Kipinde varlık sorgusu **hiç çalışmaz**; sekme sıfır aktif kullanıcı bildirmek yerine verinin okunmadığını açıkça söyler.
 
-Yerleşim kalan yüksekliği doldurur: kartlar üstte sabit kalır, tablo alanı kalan alanı kaplar, altta kullanılmayan boşluk bırakılmaz, yalnızca tablo gövdesi kaydırılır ve tablo başlığı satırlar kayarken görünür kalır. Davranış var olan sabit sağlık şeridi / sekme yerleşimiyle uyumludur.
+Yerleşim kalan yüksekliği doldurur: göstergeler üstte sabit kalır, tablo alanı kalan alanı kaplar, altta kullanılmayan boşluk bırakılmaz, yalnızca tablo gövdesi kaydırılır ve tablo başlığı satırlar kayarken görünür kalır. Davranış var olan sabit sağlık şeridi / sekme yerleşimiyle uyumludur.
 
 ### Başarım
 
@@ -444,15 +450,15 @@ Kartlar tek soruyu yanıtlar: **MERGEN Rota bağımlılıklarına ulaşabiliyor 
 > Outlook tümleştirmesi Microsoft Graph ya da EWS **değildir**; davetler kurum
 > içi SMTP üzerinden iCalendar (`METHOD:REQUEST`/`CANCEL`) olarak gönderilir.
 
-Her kart durumu, yapılandırma bilgisini (**Yapılandırılmış** /
+Her satır durumu, yapılandırma bilgisini (**Yapılandırılmış** /
 **Yapılandırılmamış**), son başarılı etkileşimi, son hatayı ve gecikmeyi
 gösterir.
 
 **Yapılandırmanın eksiksizliği erişilebilirlik değildir.** Yoklamayla
-denetlenemeyen kartlar (Kimlik, SMTP, Outlook) yalnızca yakın zamanda **başarılı
+denetlenemeyen bağımlılıklar (Kimlik, SMTP, Outlook) yalnızca yakın zamanda **başarılı
 bir yoklama** varsa *Sağlıklı* olur; hiç denenmemişse ya da son başarı
 bayatlamışsa durum *Bilinmiyor*, son deneme başarısızsa *Dikkat* olur. Aksi
-halde bağımlılık erişilemez hale geldikten sonra da kart sağlıklı kalırdı.
+halde bağımlılık erişilemez hale geldikten sonra da satır sağlıklı kalırdı.
 
 **Bağlantıyı Test Et** eylemi **yıkıcı değildir**:
 

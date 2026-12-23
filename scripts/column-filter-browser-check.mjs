@@ -89,8 +89,10 @@ try {
     assert.equal(await panel.count(), 0);
     assert.equal(await popup.count(), 1);
   };
+  // Sütunun adı sıralar, yanındaki huni süzgeci açar.
+  const funnel = (scope, label) => scope.getByRole('button', { name: new RegExp(`^${label} sütununu süz`) });
   const open = async (label, scope, mode) => {
-    await scope.getByRole('button', { name: label, exact: true }).click();
+    await funnel(scope, label).click();
     if (mode) await popup.getByRole('button', { name: mode, exact: true }).click();
   };
   const apply = async () => popup.getByRole('button', { name: 'Uygula', exact: true }).click();
@@ -123,7 +125,7 @@ try {
   };
   const verifyTablePresets = async (table, label) => {
     const header = table.locator('thead');
-    const index = await header.getByRole('button', { name: label, exact: true }).evaluate((node) => node.closest('th').cellIndex);
+    const index = await funnel(header, label).evaluate((node) => node.closest('th').cellIndex);
     await verifyPresets(label, header, () => table.locator('tbody tr:not(:has(td.empty[colspan]))').evaluateAll((rows, index) => rows.map((row) => ({
       id: row.dataset.taskId ?? null,
       cells: Array.from(row.cells)
@@ -137,7 +139,7 @@ try {
   await page.getByRole('button', { name: 'Liste', exact: true }).click();
   const headers = page.locator('thead');
   for (const label of ['Başlangıç', 'Bitiş', 'Termin']) {
-    const index = await headers.getByRole('button', { name: label, exact: true }).evaluate((node) => node.closest('th').cellIndex);
+    const index = await funnel(headers, label).evaluate((node) => node.closest('th').cellIndex);
     const original = await page
       .locator('tbody tr')
       .evaluateAll(
@@ -309,11 +311,9 @@ try {
   await page.getByRole('button', { name: 'Ana sayfa', exact: true }).click();
   for (const category of ['Toplam görev', 'Tamamlanan', 'Devam eden', 'Yapılacak', 'Geciken']) {
     await page
-      .locator('.stat .label')
-      .and(page.getByText(category, { exact: true }))
-      .locator('..')
-      .locator('..')
-      .click();
+      .locator('.number-card')
+      .filter({ has: page.getByText(category, { exact: true }) })
+      .hover();
     const categoryCard = page.locator('.rich-tip.interactive').filter({
       has: page.locator('.rich-tip-title').and(page.getByText(category, { exact: true }))
     });

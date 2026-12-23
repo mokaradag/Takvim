@@ -189,6 +189,7 @@ export async function sayfayiAc(page, id, etiket) {
 }
 
 export async function ayarAnahtari(page) {
+  await ayarBolumu(page, 'Görev ve takvim');
   const anahtar = page.getByRole('switch', { name: 'Tamamlanan ve kapatılanları göster' });
   await anahtar.click();
   assert.equal(await anahtar.getAttribute('aria-checked'), 'true');
@@ -312,7 +313,7 @@ export async function darGorevler(page) {
   await erisVeTikla(page, page.locator('.column-menu > summary'));
   const menu = page.locator('.column-menu-pop');
   await alanIcineSigiyor(page.locator('.app'), menu);
-  const sutun = page.locator('.tbl thead').getByRole('button', { name: 'Etiket', exact: true });
+  const sutun = suzgecHunisi(page.locator('.tbl thead'), 'Etiket');
   await sutun.waitFor({ state: 'attached' });
   await erisVeTikla(page, menu.getByText('Etiket', { exact: true }));
   await sutun.waitFor({ state: 'detached' });
@@ -439,28 +440,43 @@ export async function takvimTarihPaneliIsaretci(page) {
   await panel.waitFor({ state: 'hidden' });
 }
 
-// Dar Ayarlar: Tema ve Yoğunluk denetimleri yatay kaydırma olmadan bütünüyle
-// görünür; bir denetimin asgari genişliği ızgarayı genişletmez.
+// Dar Ayarlar: altı bölümün her denetimi yatay kaydırma olmadan bütünüyle
+// görünür; bir denetimin asgari genişliği yüzeyi genişletmez.
 export async function ayarlarDarTasmaz(page) {
-  const izgara = page.locator('.settings-grid');
-  await izgara.waitFor();
-  const sonuc = await izgara.evaluate((el) => {
-    const kaydirici = el.closest('.main-scroll, .content, main') || document.scrollingElement;
-    const tasan = [...el.querySelectorAll('button, select, input')]
-      .filter((d) => d.getClientRects().length)
-      .filter((d) => { const r = d.getBoundingClientRect(); return r.right > innerWidth + 0.5 || r.left < -0.5; })
-      .map((d) => (d.textContent || d.getAttribute('aria-label') || d.tagName).trim().slice(0, 24));
-    return { tasan, yatay: kaydirici.scrollWidth - kaydirici.clientWidth, izgara: el.scrollWidth - el.clientWidth };
-  });
-  assert.deepEqual(sonuc.tasan, [], `Ayarlar denetimleri ekrana sığmalı: ${sonuc.tasan.join(', ')}`);
-  assert.ok(sonuc.izgara <= 1 && sonuc.yatay <= 1, `Ayarlar yatay kaydırma gerektirmemeli (${sonuc.izgara}px / ${sonuc.yatay}px).`);
-  for (const ad of ['Açık', 'Koyu']) {
-    await page.getByRole('button', { name: ad, exact: true }).first().waitFor();
+  const yuzey = page.locator('.settings');
+  const bolumler = yuzey.getByRole('tablist', { name: 'Ayar bölümleri' }).getByRole('tab');
+  await bolumler.first().waitFor();
+  const adlar = await bolumler.allTextContents();
+  assert.equal(adlar.length, 6, 'Ayarlar altı bölüm göstermeli.');
+  for (const ad of adlar) {
+    await ayarBolumu(page, ad);
+    const sonuc = await yuzey.evaluate((el) => {
+      const kaydirici = el.closest('.main-scroll, .content, main') || document.scrollingElement;
+      const tasan = [...el.querySelectorAll('.settings-body :is(button, select, input)')]
+        .filter((d) => d.getClientRects().length)
+        .filter((d) => { const r = d.getBoundingClientRect(); return r.right > innerWidth + 0.5 || r.left < -0.5; })
+        .map((d) => (d.textContent || d.getAttribute('aria-label') || d.tagName).trim().slice(0, 24));
+      return { tasan, yatay: kaydirici.scrollWidth - kaydirici.clientWidth, yuzey: el.scrollWidth - el.clientWidth };
+    });
+    assert.deepEqual(sonuc.tasan, [], `${ad} denetimleri ekrana sığmalı: ${sonuc.tasan.join(', ')}`);
+    assert.ok(sonuc.yuzey <= 1 && sonuc.yatay <= 1, `${ad} yatay kaydırma gerektirmemeli (${sonuc.yuzey}px / ${sonuc.yatay}px).`);
   }
-  const yazi = izgara.locator('.card').filter({ has: page.getByText('Yazı tipi boyutu', { exact: true }) });
+  const gorunum = await ayarBolumu(page, 'Görünüm');
+  for (const ad of ['Açık', 'Koyu']) await gorunum.getByRole('button', { name: ad, exact: true }).waitFor();
+  const yazi = gorunum.locator('.set-row').filter({ has: page.getByText('Yazı tipi boyutu', { exact: true }) });
   for (const ad of ['Küçük', 'Normal', 'Büyük', 'Çok büyük']) {
     await alanIcineSigiyor(yazi, yazi.getByRole('button', { name: ad, exact: true }));
   }
+}
+
+/** Ayarlar bölümünü adıyla açar ve görünen paneli döndürür. */
+async function ayarBolumu(page, ad) {
+  const sekme = page.getByRole('tab', { name: ad, exact: true });
+  await sekme.click();
+  assert.equal(await sekme.getAttribute('aria-selected'), 'true');
+  const panel = page.getByRole('tabpanel', { name: ad, exact: true });
+  await panel.waitFor();
+  return panel;
 }
 
 // Çalışma alanının kendi yatay taşması: `.app` ve `.main` taşmayı keser,
@@ -504,22 +520,25 @@ export async function darRapor(page) {
   assert.ok(await altBaslik.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1),
     'Gecikme ölçümleri ipucuna gerek kalmadan okunabilmeli.');
   await sayfayiAc(page, 'ozet', 'Ana sayfa');
-  const tablo = page.locator('.pm-table').first();
+  await page.locator('.home-head').getByRole('button', { name: 'Ekibim' }).click();
+  const kart = page.locator('[data-widget="projects"]');
+  const tablo = kart.locator('table');
   await tablo.waitFor();
   for (const width of [390, 490, 510]) {
     await page.setViewportSize({ width, height: 844 });
-    const [baslik, ...satirlar] = await tablo.locator('.pm-row').evaluateAll((satirlar) => satirlar.map((satir) => ({
-      tasma: satir.scrollWidth - satir.clientWidth,
-      basliklar: Array.from(satir.querySelectorAll('.pm-metric-head'), (hucre) => hucre.textContent.trim()),
-      kenarlar: Array.from(satir.querySelectorAll('.pm-metric, .pm-metric-head'), (hucre) => hucre.getBoundingClientRect().right)
-    })));
-    assert.ok(satirlar.length, 'Kişi ölçüm tablosunda değerler bulunmalı.');
-    assert.deepEqual(baslik.basliklar, ['Toplam', 'Açık', 'Biten', 'Geciken'], 'Beklenen iş yükü ölçütleri çizilmeli.');
-    assert.equal(baslik.kenarlar.length, baslik.basliklar.length);
-    for (const satir of satirlar) {
-      assert.ok(satir.tasma <= 1, 'Kişi ölçüm sütunları dar karta sığmalı.');
-      assert.deepEqual(satir.kenarlar, baslik.kenarlar, 'Başlıkla değerler aynı sütun izlerini paylaşmalı.');
-    }
+    const olcum = await tablo.evaluate((el) => {
+      const kenarlar = (satir) => Array.from(satir.cells, (hucre) => hucre.getBoundingClientRect().right);
+      return {
+        tasma: el.getBoundingClientRect().right - el.closest('[data-widget]').getBoundingClientRect().right,
+        basliklar: Array.from(el.tHead.rows[0].cells, (hucre) => hucre.textContent.trim()),
+        baslik: kenarlar(el.tHead.rows[0]),
+        satirlar: Array.from(el.tBodies[0].rows, kenarlar)
+      };
+    });
+    assert.ok(olcum.satirlar.length, 'Proje tablosunda değerler bulunmalı.');
+    assert.deepEqual(olcum.basliklar, ['Proje', 'İlerleme', 'Geciken'], 'Dar kartta beklenen sütunlar çizilmeli.');
+    assert.ok(olcum.tasma <= 0, 'Proje sütunları dar karta sığmalı.');
+    for (const satir of olcum.satirlar) assert.deepEqual(satir, olcum.baslik, 'Başlıkla değerler aynı sütun izlerini paylaşmalı.');
   }
 }
 
@@ -538,7 +557,7 @@ export async function tabloSecimi(page) {
   assert.ok(!bos.equals(kismi) && !bos.equals(tam) && !kismi.equals(tam), 'Üç seçim durumu farklı görünmeli.');
 
   await page.emulateMedia({ forcedColors: 'none' });
-  const proje = page.locator('.tbl').getByRole('button', { name: 'Proje', exact: true });
+  const proje = suzgecHunisi(page.locator('.tbl'), 'Proje');
   await proje.click();
   const panel = page.locator('.col-filter-pop');
   const secenek = panel.getByRole('checkbox').first();
@@ -687,6 +706,11 @@ async function erisVeTikla(page, hedef) {
   await page.mouse.click(nokta.x, nokta.y);
 }
 
+/** Sütunun süzgeç hunisi; adın kendisi sıralar. */
+export function suzgecHunisi(kok, sutun) {
+  return kok.getByRole('button', { name: new RegExp(`^${sutun} sütununu süz`) });
+}
+
 async function gorevAyrintisi(page) {
   await page.getByRole('dialog', { name: 'Görev ayrıntısı', exact: true }).waitFor();
 }
@@ -699,16 +723,18 @@ export async function kisaGorevTablosu(page) {
 
 export async function kisaHareketler(page) {
   await page.getByRole('tab', { name: 'Görev Hareketleri' }).click();
-  const gorev = page.locator('.activity-scroll').getByRole('button').first();
+  const gorev = page.locator('.activity-scroll tbody').getByRole('button').first();
   await erisVeTikla(page, gorev);
   await gorevAyrintisi(page);
 }
 
 export async function kisaEkip(page) {
   await page.getByRole('textbox', { name: 'Personel ara' }).fill('Ahmet');
-  const kisi = page.getByRole('button', { name: /Ahmet.*ayrıntılarını aç/ }).first();
+  const kisi = page.locator('.team-page table .team-person-button').filter({ hasText: /Ahmet/ }).first();
   await erisVeTikla(page, kisi);
-  await page.getByRole('dialog').filter({ hasText: /Ahmet/ }).waitFor();
+  assert.equal(await kisi.getAttribute('aria-expanded'), 'true');
+  const ozet = page.getByRole('complementary', { name: 'Kişi özeti' }).or(page.getByRole('dialog'));
+  await ozet.filter({ hasText: /Ahmet/ }).waitFor();
 }
 
 export async function kisaKanban(page) {
@@ -1183,14 +1209,14 @@ export async function ozelVurguBildirimKarsitligi(page) {
   const kart = page.getByRole('dialog', { name: 'Bildirimler' }).locator('.schedule-request-card').first();
   await kart.hover();
   await karsitligiDogrula(kart.getByText('Yeni', { exact: true }), 'Özel renkli Yeni etiketi okunmalı', 4.5, { kural: 'metin' });
-  await karsitligiDogrula(kart.locator(':scope > span:not(.schedule-status)'), 'Özel renkli bildirim ayrıntısı okunmalı', 4.5, { kural: 'metin' });
+  await karsitligiDogrula(kart.locator(':scope > span:not(.request-status)'), 'Özel renkli bildirim ayrıntısı okunmalı', 4.5, { kural: 'metin' });
 }
 
 export async function saklananVurguSecimi(page, { senaryo }) {
-  const secili = page.locator('.swatch[aria-pressed="true"]');
+  const secili = page.locator('.accent-dots [aria-pressed="true"]');
   await secili.waitFor();
   assert.equal(await secili.getAttribute('title'), senaryo.beklenenVurgu);
-  assert.equal(await page.locator('.swatch').count(), senaryo.beklenenVurgu === 'Özel renk' ? 8 : 7);
+  assert.equal(await page.locator('.accent-dots button').count(), senaryo.beklenenVurgu === 'Özel renk' ? 8 : 7);
 }
 
 // Açılış salınımı sayfaya girişte başlar; gezinme onu beklemeden olayları kaydet.
@@ -1356,15 +1382,16 @@ export async function tabloVeRehberKarsitligi(page) {
   const tam = await cizim();
   assert.ok(!bos.equals(karisik) && !karisik.equals(tam) && !bos.equals(tam), 'Boş, karışık ve tam seçim birbirinden ayırt edilmeli.');
 
-  const proje = page.locator('.tbl').getByRole('button', { name: 'Proje', exact: true });
+  const proje = suzgecHunisi(page.locator('.tbl'), 'Proje');
   await proje.click();
   const suzgec = page.locator('.col-filter-pop');
   await suzgec.getByRole('checkbox').first().check();
   await suzgec.getByRole('button', { name: 'Uygula', exact: true }).click();
   await proje.click();
   await suzgec.getByRole('button', { name: /Artan/ }).click();
+  assert.equal(await page.locator('.tbl').getByRole('columnheader').filter({ has: suzgecHunisi(page, 'Proje') }).getAttribute('aria-sort'), 'ascending');
   await proje.hover();
-  await karsitligiDogrula(proje.locator('.col-th-dot'), 'Sıralı sütunda etkin süzgeç işareti görünür kalmalı', 3);
+  await karsitligiDogrula(proje, 'Sıralı sütunda etkin süzgeç işareti görünür kalmalı', 3, { kural: 'metin' });
 
   if (await page.locator('body.theme-dark').count()) {
     await proje.click();
@@ -1407,14 +1434,17 @@ export async function yonetimOdakHalkasi(page) {
   await tabIleOdaklan(page, sirala);
   const secenek = { kural: 'odak', yuzey: 'th' };
   await karsitligiDogrula(sirala, 'Tablo başlığında sıralama odağı görünür olmalı', 3, secenek);
-  const kural = await page.addStyleTag({ content: '.sysadmin-sort-btn:focus-visible { opacity: .15 !important; }' });
+  const kural = await page.addStyleTag({ content: '.col-th-btn:focus-visible { opacity: .15 !important; }' });
   try {
     assert.ok(await denetimKarsitligi(sirala, secenek) < 3, 'Kısmen saydam halka karşıtlığı sağlamamalı.');
   } finally {
     await kural.evaluate((el) => el.remove());
   }
+  const sutun = tablo.getByRole('columnheader').first();
   await page.keyboard.press('Enter');
-  assert.equal(await sirala.locator('..').getAttribute('aria-sort'), 'descending');
+  assert.equal(await sutun.getAttribute('aria-sort'), 'ascending');
+  await page.keyboard.press('Enter');
+  assert.equal(await sutun.getAttribute('aria-sort'), 'descending');
 }
 
 export async function gezinmeIsaretciDenetimi(page) {

@@ -6,7 +6,7 @@ sözleşmelerini yinelemez. Çelişkide güvenlik ve yetki için [Yetkilendirme 
 biçimlendirme için [Biçimlendirme Mimarisi](ARAYUZ-BICIMLENDIRME-MIMARISI.md), bugünkü davranış için
 [Arayüz Davranışları](ARAYUZ-DAVRANISLARI.md) geçerlidir.
 
-**Güncel durum:** Aşama 1 doğrulandı ve ürün sahibinin incelemesinde. Aşama 2 henüz başlamadı.
+**Güncel durum:** Aşama 1 ve 2 doğrulandı, aynı istekte ürün sahibinin incelemesinde. Sıradaki: Aşama 3.
 
 **Durum sözlüğü:** PLANLANDI · KARAR BEKLİYOR · SÜRÜYOR · UYGULANDI (kod var, kapılar koşmadı) ·
 DOĞRULANDI (kapılar geçti) · ERTELENDİ · DENENMEDİ.
@@ -236,7 +236,7 @@ Denetim, taban ölçümleri, prototip ve bu belge tamam. Karar 1, 2 ve 6 verildi
 
 Doğrulama özeti §10'dadır.
 
-### Aşama 2 — Günlük iş ve kişisel ana sayfa · SEÇENEKLER HAZIRLANIYOR
+### Aşama 2 — Günlük iş ve kişisel ana sayfa · DOĞRULANDI
 
 - **Kapsam:** Yeni bileşen dili (aşağıda), bileşen kataloğu ve düzenleme (sürükleme ve klavye eşdeğeri, genişlik, varsayılana dönüş); görev
   çekmecesinin yeni düzeni; daha yetenekli Ekip sayfası (kişi yükü, çakışma ve gecikme, doğrudan atama); Talepler ve
@@ -245,6 +245,45 @@ Doğrulama özeti §10'dadır.
 - **Güvenlik:** Sınırlı atama, salt okunur ve yönetici kapsamı için var olan testler korunur, yeni düzenleyiciye bağlanır.
 - **Kabul:** Üç tarih kuralının (§4) gerileme testleri; aynı görevin eski ve yeni düzenleyicide aynı kaydı üretmesi;
   §8'de kip satırlarının kapanması.
+- **Aynı değişiklikte öne alınanlar:** açılış ekranı, büyük proje başarımı, Gantt çizgi dili ve ölçekleri, bütün
+  tablolarda sütun süzgeçleri, Ayarlar ve Sistem Yönetimi'nin sadeleşmesi.
+
+Seçenek sunulan yüzeylerde önerilen biçim varsayılandır, ötekiler Ayarlar → Düzen'den seçilir (§7, karar 3–5b).
+Prototip üzerindeki yorumlardan çıkan ortak kurallar:
+
+- Kilometre taşı her yerde aynı boyda elmastır.
+- Durum renkli simgeyle, öncelik çubuk işaretiyle okunur; yazıyı yalnızca Geciken, Riskli ve Reddedildi renklendirir.
+- Bugün ince turuncu kesikli, termin ince noktalı çizgidir (gecikende kırmızı); aralıklar sıktır.
+- Her tablonun her sütunu süzülür. Sunucuda sayfalanan üç tablonun sınırı
+  [Arayüz Davranışları](ARAYUZ-DAVRANISLARI.md#tablo-süzgeçleri) belgesindedir.
+- **Yeni görev** üst çubukta sade bir "+", Liste araç çubuğunun sonunda sakin tonlu bir düğmedir.
+
+### Büyük projeler
+
+Üretimde bir proje üç ayda 1.800 göreve ulaştı; uzun projelerde on binlercesi beklenir. İlke dört cümledir:
+**yalnız ekrandakini çiz, ucuz ve bir kez hesapla, veriyi sessizce kırpma, bugünkü işle aç.**
+
+- Gantt, Kanban, Liste ve listeli bileşenler yalnız görünen satırları çizer (`useVisibleWindow`). Bağımlılık oku, iki
+  ucundan en az biri çizilen banttaysa çizilir. Toplam, süzgeç, dışa aktarma ve kritik yol her zaman bütün veriden gelir.
+- Kritik yol, tatilli takvimde uzun projelerde iş sınırına takılıp sonuçsuz kalıyordu (1.800 görev, 10 yıl:
+  2.285 ms ve hata). Artık 63 ms'de tamamlanır; eski ve yeni sonuç 62.712 rastgele karşılaştırmada aynıdır.
+
+| Görünüm | 2.000 görev: önce → şimdi | 10.000 görev: önce → şimdi |
+| --- | --- | --- |
+| Gantt, açılış | 2.544 → 907 ms | 11.309 → 1.739 ms |
+| Gantt, sayfadaki öğe | 41.428 → 1.646 | 166.546 → 1.532 |
+| Gantt, arama kutusunda bir tuş | 320 → 55 ms | 1.461 → 186 ms |
+| Kanban, açılış | 2.632 → 1.035 ms | 12.463 → 1.542 ms |
+| Ana sayfa, açılış | 1.011 → 919 ms | 3.566 → 1.531 ms |
+| Liste, açılış | 1.139 → 941 ms | 3.535 → 1.639 ms |
+| Ekip, açılış | 905 → 930 ms | 3.282 → 1.304 ms |
+| Raporlar, açılış | 979 → 871 ms | 3.604 → 1.614 ms |
+
+Ölçüm: üretim derlemesi, yapay veri, aynı makine. 10.000 görevli Gantt'ta 800 piksellik bir kaydırma adımı yaklaşık
+40 ms sürer; oklar ekrandakilerle sınırlanmadan önce 543 ms idi.
+
+**Karar bekleyen sonraki adım:** ilk yüklemede her 1.000 görev yaklaşık 1 MB JSON taşır. On binlerce görevde, uzun
+süre önce kapanmış işlerin istenince yüklenmesi önerilir; sunucu ve API değişikliği gerektirdiği için onaysız başlanmaz.
 
 ### Aşama 3 — Profesyonel planlama · PLANLANDI
 
@@ -267,7 +306,7 @@ Doğrulama özeti §10'dadır.
 
 ### Aşama 6 — Kalan yüzeyler ve bütünlük · PLANLANDI
 
-- **Kapsam:** Ayarlar, rehber, Sistem Yönetimi, bildirimler, kalan pencereler, erişilebilirlik ve başarım geçişi,
+- **Kapsam:** Rehber, bildirimler, kalan pencereler, erişilebilirlik ve başarım geçişi,
   §8'in kapatılması.
 
 ### Aşama 7 — Onaylı ürün yönetimi yetenekleri · ERTELENDİ
@@ -289,14 +328,14 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | Yüzey | Sekmeler, pencereler ve ipuçları | Aşama | Durum |
 | --- | --- | --- | --- |
 | Kabuk | Üst çubuk, kenar çubuğu, proje seçici, dışa aktarma menüsü, veri yenileme, kalıcılık bildirimi | 1 | TAMAM |
-| Açılış | Veri kaynağı, karşılama (dört adım), günün özeti | 1 | TAMAM |
+| Açılış | Açılış perdesi, veri kaynağı, karşılama (dört adım), günün özeti | 1–2 | TAMAM |
 | Ana sayfa | Odaklar, zaman şeridi, KPI kartları ve ipuçları, KPI görev penceresi | 1 | TAMAM |
-| Ana sayfa | Grafik, iş yükü, teslim, portföy sağlığı ve baz plan kartları; kişiselleştirme | 2 | ORTAK STİL |
+| Ana sayfa | 26 bileşenlik katalog, üç biçim, hazır düzenler, yerinde düzenleme, geniş görünüm | 2 | TAMAM |
 | Plan · Liste | Hızlı süzgeçler, sütun menüsü ve süzgeçleri, toplu işlemler, sayfalama | 1 | TAMAM |
 | Yeni görev | Kısa pencere | 1 | TAMAM |
-| Görev | Çekmece, salt okunur çekmece, plan ayrıntıları, tekrar, Outlook ve e-posta denetimleri, silme onayı | 2 | ORTAK STİL |
-| Ekip | Dizin, birim kartları, kişi tablosu, kişi ayrıntısı penceresi | 2 | ORTAK STİL |
-| Talepler | Gelenler, Gönderdiklerim, Geçmiş, Atama Koordinasyonu; bildirim merkezi; tarih değişikliği ve atama pencereleri | 2 | ORTAK STİL |
+| Görev | Yan sayfa, ortada ve bölünmüş pencere; salt okunur pencere, tarih şeridi, plan ayrıntıları, tekrar, Outlook ve e-posta denetimleri | 2 | TAMAM |
+| Ekip | Yük haritası, Kişi masası, Zengin tablo, kişi ayrıntısı penceresi | 2 | TAMAM |
+| Talepler | Gelen kutusu ve Karar tablosu; dört sekme, bildirim merkezi, tarih değişikliği ve atama pencereleri | 2 | TAMAM |
 | Plan · Gantt | Portföy ve proje Gantt'ı, sütun menüsü, çubuk ipucu, bağımlılıklar, sürükleyerek düzenleme | 3 | ORTAK STİL |
 | Plan · Kanban, Takvim | Sütunlar ve kartlar; ay görünümü, günün görevleri penceresi | 3 | ORTAK STİL |
 | Plan · Yapı | Dağılım ağacı, ad/taşı/sil pencereleri, proje düzeyinde ağaç | 3 | ORTAK STİL |
@@ -305,9 +344,9 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | Yönetici Raporu Stüdyosu | Çalışma alanı, bileşen, dönüşüm, yapı ve kaynak panelleri, belge önizleme | 4 | SIRADA |
 | Bilgin | Karşılama, sohbet, geçmiş, yazım alanı, kanıt kartları | 5 | SIRADA |
 | Komut paleti | Arama ve sonuçlar | 6 | ORTAK STİL |
-| Ayarlar | Bütün bölümler, yapay zekâ erişimi | 6 | ORTAK STİL |
+| Ayarlar | Altı bölüm, yapay zekâ erişimi | 2 | TAMAM |
 | Kullanım Rehberi | On dört konu | 6 | ORTAK STİL |
-| Sistem Yönetimi | Yedi sekme ve ayrıntı çekmecesi | 6 | ORTAK STİL |
+| Sistem Yönetimi | Yedi sekme ve ayrıntı çekmecesi | 2 | TAMAM |
 
 ---
 
@@ -317,11 +356,16 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | --- | --- | --- | --- | --- | --- |
 | 1 | Tasarım yönü ve kabuk | A, B, C | A | 1 | SEÇİLDİ: A, koşullarıyla (§5) |
 | 2 | Karşılama akışı | Üç adım · yalnız öncelik seçimi · yok | Üç adım | 1 | SEÇİLDİ: üç adım ve görünüm adımı |
-| 2b | Geri dönen kullanıcıya günün özeti | Tam ekran günde bir kez · ana sayfada bant · yok | Tam ekran | 1 | UYGULANDI, incelemede |
-| 3 | Role göre ana sayfa içerikleri | Aşama 2 başında sunulacak | — | 2 | — |
-| 4 | Birleşik görev düzenleyicisi | Yan sayfa · iki sütunlu pencere · sabit bölme | Yan sayfa | 2 | — |
-| 5 | Pano özelleştirme derinliği | Aşama 2 başında sunulacak | — | 2 | — |
-| 5b | Kart, tablo ve grafiklerin yeni bileşen dili | Aşama 2 başında sunulacak | — | 2–4 | — |
+| 2b | Geri dönen kullanıcıya günün özeti | Tam ekran günde bir kez · ana sayfada bant · yok | Tam ekran | 1 | UYGULANDI |
+| 3 | Role göre ana sayfa içerikleri | Odak başına Sade, Standart, Kapsamlı düzen | Standart | 2 | SEÇİLDİ: geniş katalog, sade varsayılanlar |
+| 4 | Birleşik görev düzenleyicisi | Yan sayfa · ortada pencere · bölünmüş | Yan sayfa | 2 | SEÇİLDİ: yan sayfa; ötekiler tercihte |
+| 4b | Ekip görünümü | Yük haritası · Kişi masası · Zengin tablo | Yük haritası | 2 | SEÇİLDİ: yük haritası; ötekiler tercihte |
+| 4c | Talepler görünümü | Gelen kutusu · Karar tablosu | Gelen kutusu | 2 | SEÇİLDİ: gelen kutusu; öteki tercihte |
+| 5 | Pano özelleştirme derinliği | Hazır düzen · yerinde düzenleme · ikisi | İkisi | 2 | SEÇİLDİ: ikisi |
+| 5b | Kart, tablo ve grafiklerin yeni bileşen dili | Levha · Karo · Sayfa | Levha | 2–4 | SEÇİLDİ: Levha; ötekiler tercihte |
+| 5c | Açılış ekranı | Yıldızlar kalsın · yeniden tasarlansın | Yeniden | 2 | SEÇİLDİ: yeniden tasarlandı |
+| 5d | Binlerce görevli projeler | [Büyük projeler](#büyük-projeler) | Yalnız görüneni çiz | 2 | UYGULANDI; sunucu adımı karar bekliyor |
+| 5e | Ayarlar ve Sistem Yönetimi | Kart yığını · tek yüzey | Tek yüzey | 2 | SEÇİLDİ: ürün sahibi isteği |
 | 6 | Yedigen hareketi | 1 Çizim, 2 Açılım, 3 Adımla | 3 | 1 | SEÇİLDİ: 1 ve 3 birlikte, tek çeyrek |
 | 7 | Bilgin deneyimi | Aşama 5 başında sunulacak | — | 5 | — |
 | 8 | Rapor Stüdyosu akışı | Aşama 4 başında sunulacak | — | 4 | — |
@@ -356,8 +400,15 @@ Bir satır, yerini alan yetenek doğrulanmadan kapanmaz.
 | Kart, KPI, tablo, Gantt, Kanban ve takvim başlığındaki mavi şeritler (`--header-band-*`, `--table-subhead-*`) | Kart yüzeyinde sade başlık | 1 | KALDIRILDI |
 | Kart başlıklarındaki yedigen köşesi (`card` kesiti) | — | 1 | KALDIRILDI |
 | Dört ayrı aç/kapa anahtarı, altı ayrı bölümlü seçim biçimi, "Açık / Kapalı" düğme çiftleri | `.seg` ve `Switch` | 1 | KALDIRILDI |
-| `ReadOnlyTaskDrawer` | Çekmecenin salt okunur hâli | 2 | PLANLANDI |
-| `taskDraft.js`, `taskTitleDraft.js` | Yalnızca testlerin kullandığı eski taslak yardımcıları | 2 | PLANLANDI |
+| Salt okunur çekmecenin ayrı düzeni | Görev penceresinin salt okunur hâli (`ReadOnlyTaskDrawer` aynı kabuğu kullanır) | 2 | KALDIRILDI |
+| `taskDraft.js`, `taskTitleDraft.js` ve yalnızca onları sınayan testler | Düzenleyicinin tek taslağı | 2 | KALDIRILDI |
+| Ana sayfadaki sabit kartlar: `Donut`, `BarRows`, `SortedSelect`, `Empty`, `useReveal`, `DashboardListControls`, `selectDashboardWorkload`, `PeopleMetricTable` | Bileşen kataloğu ve ortak grafikler | 2 | KALDIRILDI |
+| `teamFilterPolicy.js`, `teamDirectoryPolicy.js`, birim kartları | `teamColumns.js`, `teamLoad.js`, ortak kurumsal süzgeç | 2 | KALDIRILDI |
+| `.schedule-status`, `.detail-list-filters`, eski çekmece biçimleri, `.topbar-new-task` | `StatusIcon`, sütun süzgeçleri, `task-window.css`, yeni görev düğmesi | 2 | KALDIRILDI |
+| Açılıştaki yıldız, bulutsu ve yörünge katmanları | `BootScreen` ve `bootTerrain.js` | 2 | KALDIRILDI |
+| Başarım tablosunun kendine özgü sıralaması (`.sysadmin-sort-btn`) | `DataTable` | 2 | KALDIRILDI |
+| Ayarlar'daki on kart, `AccentSwatches`, yazı önizlemesi, kısayol listesi (rehberdedir) | Altı bölümlü tek yüzey, `AccentDots`, `SettingsRow` | 2 | KALDIRILDI |
+| Sistem Yönetimi'nde şeridi yineleyen durum başlığı, bölüm kartları ve simgeleri, sekme başına yenileme düğmesi | Sağlık satırı, tek yüzey, sayfanın tek yenileme düğmesi | 2 | KALDIRILDI |
 
 ---
 
@@ -372,7 +423,7 @@ karşılaştırma; paylaşılan görünümler; tercihlerin cihazlar arası eşit
 Bunların çoğu veri modeli, kalıcılık veya yetki sınırını genişletir.
 
 **Henüz denenmeyenler:** kurumsal kimlik doğrulama ile gerçek SQL Server verisi, Windows'ta Segoe UI ile piksel
-denetimi, ekran okuyucuyla elle geçiş, 1.000 görev üzerindeki projelerde Ufuk.
+denetimi, ekran okuyucuyla elle geçiş. Büyük proje ölçümleri yapay veriyle yapıldı.
 
 ---
 
@@ -383,3 +434,4 @@ denetimi, ekran okuyucuyla elle geçiş, 1.000 görev üzerindeki projelerde Ufu
 | 2026-12-22 | 0 | Denetim, taban ölçümleri, üç yönlü prototip, yol haritası | §2.1 ve §5 |
 | 2026-12-22 | 1 | Tek arayüz, kurumsal kabuk, karşılama, günün özeti, ana sayfa odağı ve zaman şeridi, Liste süzgeçleri ve sütunları, yeni görev penceresi, şeritsiz ortak görsel dil | `npm test`, lint ve üretim derlemesi temiz; 265 tarayıcı senaryosu ve 90 süzgeç senaryosu başarılı; 58 sahnelik WCAG 2.2 A/AA taramasında ihlal yok; `/rota` öneki arkasında bütün sayfalar açıldı; `main` ile aynı makinede dönüşümlü ölçüm: soğuk açılış 525–543 ms → 539–553 ms, JS 448 kB → 448 kB, CSS 55 kB → 54 kB |
 | 2026-12-22 | 1 | Açılış ekranlarında kurum logosu sağ üste, geçme seçenekleri ana düğmenin yanına alındı; seçim denetimleri tek tasarıma indi | Karşılama, günün özeti ve tema testleri; tarayıcı kabul kümeleri |
+| 2026-12-23 | 2 | Bileşen kataloğu ve yerinde düzenleme; görev penceresi, Ekip ve Talepler'in yeni biçimleri; açılış ekranı; bütün tablolarda sütun süzgeçleri; büyük proje başarımı ve kritik yol sınırı; Ayarlar ve Sistem Yönetimi'nin sadeleşmesi | @@KANIT@@ |

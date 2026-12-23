@@ -530,7 +530,7 @@ async function etkilesimler(page, s, kayit, outDir) {
   await secenekler.waitFor({ state: 'hidden' });
   if (await kurumsalFiltre.isVisible()) await kurumsalFiltre.click();
 
-  await page.locator('.tbl thead th .col-th-btn').first().click();
+  await page.locator('.tbl thead th .col-th-filter').first().click();
   const suzgec = page.locator('.col-filter-pop');
   await cek('sutun-suzgeci', suzgec);
   await page.keyboard.press('Escape');

@@ -52,7 +52,7 @@ Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve gör�
 - **Tamamlanma eğilimi eksen etiketleri her kart genişliğinde olağan metin boyutundadır**; kartla büyümemelidir.
 - `Gecikme yaşlandırması` ve `Plan bütünlüğü` kartları çizilir; dilim veya denetimin üzerine gelmek ilgili görevleri listeler, göreve tıklamak çekmecesini açar.
 - Dar yerleşim yatay kesilmeden alt alta dizilir.
-- Alt Özet kartları amaçlanan hizalamayı korur.
+- Izgaradaki bileşenlerin üst ve alt kenarları hizalıdır.
 
 ## Görevler ve DateInput
 
@@ -110,26 +110,28 @@ Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve gör�
 - Sütun süzgeçleri ve Gantt sütun pencereleri çizim üstünde kesilmeden açılır.
 - Tatil şeritleri ve bağımlılık katmanları amaçlanan yerel çizim sırasını korur.
 - WBS Gantt ve sorumlu/CPM görünümleri kullanılabilir kalır.
-- Araç çubuğu etiketleri Türkçedir: **Yakınlaştırma**, `Dar / Orta / Geniş`.
+- Araç çubuğu etiketleri Türkçedir; Yıl ve Ay ölçekleri dahil her ölçekte başlıklar okunur.
+- Görünüm bugün süren işte açılır; bugün ince turuncu kesikli, termin ince noktalı çizgidir (gecikende kırmızı).
+- Binlerce görevli projede kaydırma akıcıdır, boş satır görünmez; ekran dışı çubuğun kenar tarihi çubuğa götürür.
 - **Genişlet / Daralt**, her grubu (portföy) veya dalı (WBS) açar/kapatır. **Seviye** düğmeleri yalnızca WBS Gantt'ta görünür; hiyerarşiyi seçilen düzeye açar. Elle genişletme sonrasında hiçbir düzey vurgulanmaz.
 - Kilometre taşı görev çubuk yerine elmas çizilir.
 
 ## Açılış perdesi (ilk veri yüklemesi)
 
-- İlk anlık görüntü yüklenirken kart, %100 dışı yazı ölçekleri dahil, yatay/dikey ortalanır; dar sütuna sıkışmaz veya görünür merkezin altına kaymaz.
-- Marka satırı, başlık, açıklama ve ilerleme hareketi iki temada çizilir.
-- `MERGEN Rota`, küçük açıklama yerine kartın kimliği olarak okunur (logo ve tam boy marka yazısı). Veri Kipi ve Nasıl çalışmak istersiniz? pencereleri de böyledir.
-- Uygulama düzeyi `Hareketi azalt` tercihi açılış yıldızlarını veya ilerleme hareketini dondurmaz; bunlar yükleme/durum geri bildirimidir. İşletim sisteminin `prefers-reduced-motion` tercihi açılış animasyonunu yine bastırır.
+- Eş yükselti çizgileri, rota ve pusula ekranı doldurur; metin %100 dışı yazı ölçeklerinde de okunur ve kırpılmaz.
+- Oturum denetiminden veri yüklemeye geçerken çizim baştan başlamaz.
+- Veri gelince uygulama hemen kullanılabilir; ayrılan perde tıklamayı engellemez.
+- Hareketi azalt tercihinde (uygulama veya işletim sistemi) durağan kare görünür; ilerleme iletisi okunur.
 - Yükleme hatası `Yeniden Dene` ve Demo kipi dışında Demo'ya geçiş düğmesi gösterir.
 
 ## Ekip
 
-- Kişi listesi kayarken `Kurumsal ekip dizini` kartı ve tablo başlığı görünür kalır.
-- Böyle kişiler varsa varsayılan özet `Direktörlük tanımsız` kartını içerir; tıklamak tam o kişileri süzer.
+- Kişi listesi kayarken süzgeçler ve tablo başlığı görünür kalır.
 - Direktörlük seçicisi adlandırılmış direktörlüklerin yanında `Direktörlük tanımsız` sunar.
-- Üst kartta direktörlük seçmek `Direktörlük` sütun başlığını hemen süzülmüş işaretler; tersi de geçerlidir. Aynı kural `Müdürlük`, `Birim` için geçerlidir.
+- Yük haritası, Kişi masası ve Zengin tablo arasında geçince süzgeçler korunur.
+- Üst seçicide direktörlük seçmek `Direktörlük` sütun başlığını hemen süzülmüş işaretler; tersi de geçerlidir. Aynı kural `Müdürlük`, `Birim` için geçerlidir.
 - Her kurum düzeyinde tek değer etkin olabilir; farklı direktörlük seçmek öncekini değiştirir, artık geçersiz müdürlük/birimi temizler.
-- Her sütun başlığı sıralama/süzgeç penceresi açar: Personel, Unvan, Direktörlük, Müdürlük, Birim, Toplam, Devam, Geciken, Yakın görevler.
+- Zengin tabloda her sütun başlığı sıralama ve süzgeç taşır.
 - Temizleme eylemi **Filtreleri temizle** yazar (`Süzgeçleri temizle` değil); arama, seçiciler ve başlık süzgeçlerini birlikte sıfırlar.
 - Personel satırları kurumsal fotoğrafı, yoksa baş harfleri gösterir; tablo dar masaüstünde okunabilir kalır.
 - Kişi adına tıklamak kimlik, iş yükü ölçüleri, öncelik dağılımı ve tam `Yakın görevler` listesini içeren ayrıntı penceresini açar. `Esc` ve arka perde kapatır; göreve tıklamak pencereyi kapatıp görev çekmecesini açar.
@@ -175,13 +177,13 @@ Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve gör�
 
 - Kanban sütun/kartları çizilir ve kaydırılabilir kalır; kartı geldiği sütuna bırakmak kayıt isteği üretmez.
 - Raporlar yerleşim regresyonu olmadan çizilir; CFD eksen etiketleri açıklamaların üzerine binmek yerine üstünde bulunur, `Gecikme yaşlandırması` Özet kartı toplamlarıyla uyuşur.
-- Ayarlar denetimleri iki temada okunabilir kalır.
+- Ayarlar'ın altı bölümünü iki temada, 1440 ve 390 piksel genişlikte ve %140 yazıda açın: yalnız seçili bölüm görünür, hiçbir satır yatay taşmaz, ok tuşları bölümler arasında gezer.
 - Vurgu rengi kataloğu `Kehribar` yazar (`Amber` değil).
 - **Tarih biçimi**, **düzenlenebilir tarih alanları dahil**, ekrandaki bütün tarihleri yeniden yüklemeden `gg/aa/yyyy` ve `18 Ağu 2026` arasında değiştirir. Görev çekmecesi ve yeni görev penceresinin kutuları seçili biçimi gösterir; yer tutucu ve doğrulama iletisi ona uyar. `18 Ağu 2026` ve `18/08/2026` girmek doğru kaydedilir.
 - **Yüksek karşıtlık**, iki temada kenarlıkları ve ikincil metni belirgin koyulaştırır.
 - Görünüm/amblem/kip ayarları beklendiği gibi görünür uygulanır.
 - %90–%140 bütün yazı ölçeklerinde, hiçbir sayfada düğme, açılır liste, bilgi kutusu veya pencere görünür alan dışında çizilmez.
-- Gerçek Sistem / Demo anahtarı Ayarlar **Veri kaynağı** kartında vardır, kenar çubuğunda yoktur.
+- Gerçek Sistem / Demo anahtarı Ayarlar **Veri kaynağı** bölümünde vardır, kenar çubuğunda yoktur.
 - Mevcut test/geliştirme mekanizmalarıyla kayıt/hata/kaydedildi durumu benzetildiğinde kalıcılık göstergesi olağan içeriğin üstünde görünür.
 
 ## Dışa aktarma çıktısı
@@ -248,7 +250,7 @@ Açık/koyu tema, normal/büyütülmüş yazı ve dar/geniş pencere için:
 
 - Özet ve Proje Yapısı → Proje Tanımı'nı ortasına ve sonuna kaydırın. Üst çubuk ile sabit şerit arasında grafik/metin görünmemeli; şeridin altındaki 10 piksel boşluk korunmalı. Kurumsal filtre açılır menüleri ve proje sekmeleri tıklanabilmeli.
 - Raporlar → Performans'ta sekmeler ve tarih/organizasyon şeridi sabit kalmalı; aralarındaki 12 piksel boşlukta kaydırılan içerik görünmemeli. Özel tarih aralığında satır yüksekliği değişince sekmeler çakışmamalı. Görev Hareketleri'ne geçip sekme gezinmesini ve tablo kaydırmasını doğrulayın.
-- Sistem Yönetimi'nin yedi sekmesinde sağlık şeridi ve sekmeler sabit kalmalı; yalnız alt panel kaymalı. Sekme değişince panel baştan açılmalı; Tab ve PageDown ile panel kaydırılabilmeli. Hatırlatma E-postaları'nın son düğmelerine ulaşılabilmeli.
+- Sistem Yönetimi'nin yedi sekmesinde sağlık şeridi ve sekmeler sabit kalmalı; yalnız alt panel kaymalı. Sekme değişince panel baştan açılmalı; Tab ve PageDown ile panel kaydırılabilmeli. Hatırlatma E-postaları'nın son düğmelerine ulaşılabilmeli. Şeritteki tek yenileme düğmesi açık sekmeyi de tazelemeli; süzgeç seçilmeden **Süzgeçleri temizle** görünmemeli.
 - Her iki Görevler kipinde, yetkili bir test görevinin hatırlatma sonucunu orta ve son satırlarda gösterin. Komşu zarf/silme simgeleri metni örtmemeli; yatay kaydırma ve tablo başlığı davranışı korunmalı. Demo Kip gerçek posta göndermemeli.
 - Kurumsal test posta kutusunda bir daveti iptal edin: tek takvim iletisi, önceki görev başlığı/tarihi, aynı UID ve yükselen SEQUENCE doğrulanmalı; `not supported calendar message.ics` görülmemeli. SMTP sonrası Outlook görünümü ayrıca kontrol edilmeli.
 
@@ -258,8 +260,8 @@ Açık/koyu tema, normal/büyütülmüş yazı ve dar/geniş pencere için:
 - Metin, çoklu seçim, tarih ve kurum süzgeçlerini birleştirin; temizleyince üst özet kapsamı/kategorisinin korunduğunu doğrulayın.
 - Modal üstünde sütun/tarih süzgeçlerini açın. Tab açılır pencerede kalır; Escape önce onu, ikinci Escape modalı kapatır.
 - Görev açıp dönün: süzgeç, sıra ve sayfa korunur. Açık/koyu tema ve 1440/1280/760 px genişlikte tekrarlayın.
-- Projeler (sayfada 5) ve Portföy sağlığı (sayfada 6) listelerini bağımsız sayfalayın; son sayfada süzerek geçerli aralığı/kapalı denetimleri doğrulayın.
-- İki sonuç seçicisini 5'ten 10/20/50'ye değiştirin. Bağımsız sonuçları, değişmeyen sırayı ve boş durumları doğrulayın.
+- **Sayfayı düzenle** ile bileşen ekleyin, taşıyın (fare ve ok tuşları), boyunu değiştirin, kaldırın ve hazır düzene dönün; yenilemeden sonra düzen korunmalı.
+- Ayarlar → Düzen'de dört seçimi değiştirip her yüzeyi iki temada açın.
 - Proje Tanımı tarayıcısı ve açılmış WBS ağacı kullanılabilir alt boşluğa ulaşır; kısa pencerelerde denetimler erişilebilir kalır.
 - Liste tablosunda uzun Türkçe adları, çok sorumluyu ve eylem düğmelerini denetleyin.
 
@@ -310,7 +312,7 @@ Açık/koyu tema, normal/büyütülmüş yazı ve 1440/1280/760 piksel genişlik
 - Sekme kalan dikey alanı doldurmalı: sayfa gövdesi kaymamalı, yalnızca tablo
   kaymalı ve sütun başlıkları sabit kalmalı. 760 piksel genişlikte de yatay
   taşma olmamalı.
-- "Aktif" tanımı (son 3 dakika) ekranda yazmalı. KPI kartları ile tablo satır
+- "Aktif" tanımı (son 3 dakika) ekranda yazmalı. Göstergeler ile tablo satır
   sayısı tutarlı olmalı.
 - Aynı kullanıcıyla ikinci bir sekme açın: ağ sekmesinde nabzın yalnızca **bir**
   sekmeden gittiğini ve tabloda kişinin **tek** satır olduğunu doğrulayın.

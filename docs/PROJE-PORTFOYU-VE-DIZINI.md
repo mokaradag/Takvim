@@ -71,7 +71,7 @@ Ekip görünümü tüm personel için büyük kartlar oluşturmaz. Başlangıç 
 
 Görev sayıları tek geçişte personel kimliğine göre dizinlenir. Böylece eski `personel × görev` taraması yerine yaklaşık `personel + atama` maliyetli hesaplama kullanılır. Personel sonuçları artımlı yüklenir.
 
-Direktörlüğü tanımlı olmayan personel de dizinde yer alır. Kurumsal rehberde bazı çalışanların yalnızca yöneticisi bilinir; önceki sürümde başlangıç görünümü yalnızca direktörlük değeri dolu olanları grupladığı için bu kişiler hiçbir kartta görünmüyordu. Artık "Direktörlük tanımsız" ayrı bir özet kartı ve ayrı bir süzgeç seçeneğidir. Eşleşme kuralı ortak `src/domain/organization/organizationHierarchy.js` modülünde tanımlıdır; eski `teamDirectoryPolicy.js` içe aktarma yolu geriye uyumluluk için bu ortak işlevi yeniden dışa aktarır.
+Direktörlüğü tanımlı olmayan personel de dizinde yer alır. Kurumsal rehberde bazı çalışanların yalnızca yöneticisi bilinir; önceki sürümde başlangıç görünümü yalnızca direktörlük değeri dolu olanları grupladığı için bu kişiler hiçbir kartta görünmüyordu. Artık "Direktörlük tanımsız" ayrı bir süzgeç seçeneğidir. Eşleşme kuralı ortak `src/domain/organization/organizationHierarchy.js` modülünde tanımlıdır.
 
 Dizin kartı ile tablo başlığı sayfa kaydırılırken sabit kalır: sayfa `.content` yüksekliğini doldurur, kaydırma yalnızca personel tablosuna aittir.
 
@@ -111,7 +111,7 @@ düğmesinin metni **"Filtreleri temizle"** olup her iki konumdaki tüm süzgeç
 ve genel aramayı sıfırlar.
 
 Ortak hiyerarşi kuralları `src/domain/organization/organizationHierarchy.js`, Ekip
-sıralama kuralları `src/features/team/teamFilterPolicy.js` içindedir ve
+sütunları `src/features/team/teamColumns.js` içindedir ve
 `test/team-directory-filtering-e2e.test.mjs` ile tek başına sınanır.
 
 ## Görev sorumlusu ataması
