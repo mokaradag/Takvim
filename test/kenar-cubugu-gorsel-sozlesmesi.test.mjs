@@ -58,7 +58,7 @@ test('daraltılmış ray gizli blokları yerleşimden tümüyle kaldırır; yaln
 });
 
 test('kısa görünümlerde satırlar sıkışır ama dokunma hedefi 28px altına inmez', () => {
-  const heights = [...css.matchAll(/@media \(max-height: (\d+)px\) \{[^@]*?\.sidebar \.nav-item \{ min-height: (\d+)px;/gs)]
+  const heights = [...css.matchAll(/@media \(max-height: (\d+)px\) \{[^@]*?\.sidebar \.nav-item \{\s+min-height: (\d+)px;/gs)]
     .map(([, viewport, row]) => [Number(viewport), Number(row)]);
   assert.deepEqual(heights, [[800, 32], [660, 28]]);
   for (const [, row] of heights) assert.ok(row >= 24, 'WCAG 2.5.8 hedef boyutu');
@@ -101,7 +101,7 @@ test('logo geniş ekranda üst çubuğun en sağında, dar ekranda yalnız açı
   const topbar = shell.slice(shell.indexOf('<header className="topbar"'), shell.indexOf('</header>'));
   assert.ok(topbar.indexOf('topbar-actions') < topbar.indexOf('<CompanyLogo className="topbar-company-logo"'), 'logo eylemlerden sonra, en sağdadır');
   assert.match(shell, /\{logoInSidebar && <CompanyLogo className="sidebar-company-logo"/);
-  assert.match(css, /\.sidebar-company-logo \{ display: none;/);
+  assert.match(css, /\.sidebar-company-logo \{\s+display: none;/);
   assert.match(css, /@media \(max-width: 760px\) \{[^@]*?:is\(\.sidebar-is-expanded \.sidebar, \.sidebar-is-unpinned \.sidebar:is\(:hover, \[data-keyboard-open="true"\]\)\) \.sidebar-company-logo \{ display: block; \}/s);
   // Logo yeniden renklendirilmez veya kırpılmaz; en-boy oranı korunur.
   assert.match(css, /\.topbar-company-logo img \{[^}]*width: auto;[^}]*object-fit: contain;/s);

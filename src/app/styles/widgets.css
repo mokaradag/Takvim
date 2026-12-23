@@ -414,7 +414,10 @@
   list-style: none;
 }
 
-.agenda { overflow: hidden; }
+.agenda {
+  container: yaklasan / inline-size;
+  overflow: hidden;
+}
 
 .agenda > li {
   display: grid;
@@ -439,6 +442,11 @@
 }
 
 .agenda .is-today .agenda-day :is(b, small) { color: var(--status-overdue-ink); }
+
+/* Dar kartta başlığa yer açılır: kalan süreyi soldaki tarih zaten söyler. */
+@container yaklasan (width <= 260px) {
+  .agenda .task-line :is(.avatar-stack, em) { display: none; }
+}
 
 .line-groups {
   display: flex;
@@ -629,6 +637,7 @@
 button.person-head:hover b { color: var(--accent-ink); }
 
 .free-list {
+  container: bos-gunler / inline-size;
   display: grid;
   align-content: start;
   overflow: hidden;
@@ -658,6 +667,16 @@ button.person-head:hover b { color: var(--accent-ink); }
 
 .free-days .is-busy { background: color-mix(in oklab, var(--status-progress) 52%, var(--bg-elev)); }
 .free-days .is-full { background: var(--status-progress); }
+
+/* Dar kartta gün kutuları çekilir; ad ve boş gün sayısı okunur kalır. */
+@container bos-gunler (width <= 320px) {
+  .free-list li { grid-template-columns: minmax(0, 1fr) 78px; }
+  .free-days { display: none; }
+}
+
+@container bos-gunler (width <= 230px) {
+  .free-list .person-head small { display: none; }
+}
 
 .milestone-list { overflow: hidden; }
 
@@ -1963,8 +1982,6 @@ button.person-head:hover b { color: var(--accent-ink); }
     order: -1;
   }
 
-  .free-list li { grid-template-columns: minmax(0, 1fr) 78px; }
-  .free-days { display: none; }
 
   .home-edit {
     position: static;

@@ -422,8 +422,8 @@ test('Aktif Kullanıcılar sekmesi kalan yüksekliği doldurur ve başlığı sa
 
   const css = read('src/app/styles/system-admin.css');
   // Normal yükseklikte yalnızca tablo kayar; kısa görünümde panel de erişilebilir kalır.
-  assert.match(css, /\.sysadmin-panel\.is-filled \{ overflow: auto; display: flex; flex-direction: column; \}/);
-  assert.match(css, /\.sysadmin-presence-section \{ flex: 1 1 0; min-height: 240px; overflow: hidden; \}/);
+  assert.match(css, /\.sysadmin-panel\.is-filled \{\s+overflow: auto;\s+display: flex;\s+flex-direction: column;\s+\}/);
+  assert.match(css, /\.sysadmin-presence-section \{\s+flex: 1 1 0;\s+min-height: 240px;\s+overflow: hidden;\s+\}/);
   const scroll = css.slice(css.indexOf('.sysadmin-presence-scroll'), css.indexOf('.sysadmin-presence-table'));
   assert.match(scroll, /overflow: auto/);
   assert.match(scroll, /flex: 1 1 0/);

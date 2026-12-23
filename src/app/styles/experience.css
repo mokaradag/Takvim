@@ -306,23 +306,117 @@ body.high-contrast.theme-dark .ai-access-card {
   overflow-wrap: anywhere;
 }
 
-.ai-access-footnote { display: flex; align-items: flex-start; gap: 7px; margin: 0; color: var(--text-dim); font-size: 11.5px; line-height: 1.5; }
-.ai-access-footnote svg { flex: 0 0 auto; margin-top: 2px; }
+.ai-access-footnote {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
 
-.help-shell { display: flex; flex-direction: column; gap: 16px; }
-.help-content-grid { display: grid; gap: 16px; }
-.help-hero-card { padding: 24px 26px; border: 1px solid var(--chrome-border); border-radius: var(--r-xl); background: linear-gradient(135deg, var(--chrome-bg), var(--bg-elev)); box-shadow: var(--shadow-sm); }
-.help-hero-card h2 { margin: 4px 0 8px; font-size: 24px; letter-spacing: -.03em; }
-.help-hero-card p { max-width: 900px; margin: 0; color: var(--text-muted); line-height: 1.7; }
-.help-section-card h3 { margin: 0 0 15px; font-size: 14px; }
-.help-flow { display: flex; align-items: stretch; gap: 7px; overflow-x: auto; padding-bottom: 4px; }
-.help-flow-part { display: flex; align-items: center; gap: 7px; flex: 1 0 180px; }
-.help-flow-step { min-height: 72px; flex: 1; display: flex; gap: 9px; align-items: center; padding: 11px; border: 1px solid var(--border); background: var(--bg-elev-2); border-radius: var(--r-md); }
-.help-flow-step > span, .help-checks > div > span { flex: 0 0 auto; width: 25px; height: 25px; border-radius: 99px; display: grid; place-items: center; background: var(--accent); color: var(--accent-fg); font-size: 10.5px; font-weight: 800; }
-.help-flow-step div { display: flex; flex-direction: column; gap: 3px; }
+.ai-access-footnote svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.help-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.help-content-grid {
+  display: grid;
+  gap: 16px;
+}
+
+.help-hero-card {
+  padding: 24px 26px;
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-xl);
+  background: linear-gradient(135deg, var(--chrome-bg), var(--bg-elev));
+  box-shadow: var(--shadow-sm);
+}
+
+.help-hero-card h2 {
+  margin: 4px 0 8px;
+  font-size: 24px;
+  letter-spacing: -.03em;
+}
+
+.help-hero-card p {
+  max-width: 900px;
+  margin: 0;
+  color: var(--text-muted);
+  line-height: 1.7;
+}
+
+.help-section-card h3 {
+  margin: 0 0 15px;
+  font-size: 14px;
+}
+
+.help-flow {
+  display: flex;
+  align-items: stretch;
+  gap: 7px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.help-flow-part {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 0 180px;
+}
+
+.help-flow-step {
+  min-height: 72px;
+  flex: 1;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding: 11px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev-2);
+  border-radius: var(--r-md);
+}
+
+.help-flow-step > span, .help-checks > div > span {
+  flex: 0 0 auto;
+  width: 25px;
+  height: 25px;
+  border-radius: 99px;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.help-flow-step div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
 .help-flow-step strong { font-size: 11.5px; }
-.help-flow-step small { color: var(--text-dim); font-size: 10.5px; line-height: 1.35; }
-.help-flow-arrow { color: var(--accent-ink); font-size: 18px; }
+
+.help-flow-step small {
+  color: var(--text-dim);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.help-flow-arrow {
+  color: var(--accent-ink);
+  font-size: 18px;
+}
+
 .help-hero-card .btn { margin-top: 16px; }
 
 .help-keys {
@@ -388,13 +482,16 @@ body.high-contrast.theme-light .chrome-popover {
   --text-dim: oklch(41% 0.018 270);
   --bg-elev-2: oklch(95% 0.008 270);
   --bg-hover: oklch(90% 0.014 270);
+
   /* Ortak girdi ve seçici sınırları da koyulaşır (normal temada 3:1 üstündedir;
      tercih bunlara ek karşıtlık verir). Mavi adalar kendi belirteçlerini korur. */
   --control-border: oklch(46% 0.026 262);
   --control-border-hover: oklch(36% 0.03 262);
+
   /* Veri mürekkebi (öncelik vb.) koyulaşan üzerine gelme zemininde de 4.5:1 kalır. */
   --data-ink-mix: 48%;
 }
+
 body.high-contrast.theme-dark,
 body.high-contrast.theme-dark .chrome-popover {
   --border: oklch(45% 0.02 270);
@@ -405,4 +502,8 @@ body.high-contrast.theme-dark .chrome-popover {
   --control-border-hover: oklch(78% 0.02 262);
 }
 body.high-contrast .muted { color: var(--text-muted); }
-body.high-contrast .card { border-width: 1px; box-shadow: var(--shadow-sm); }
+
+body.high-contrast .card {
+  border-width: 1px;
+  box-shadow: var(--shadow-sm);
+}

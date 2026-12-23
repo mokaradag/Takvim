@@ -7,7 +7,12 @@
    tanımlanır.
    ============================================================ */
 
-.content-sistem { overflow: hidden; min-height: 0; padding-bottom: 16px; }
+.content-sistem {
+  overflow: hidden;
+  min-height: 0;
+  padding-bottom: 16px;
+}
+
 .sysadmin-page {
   --sys-ok: var(--status-done);
   --sys-warn: var(--status-blocked);
@@ -173,6 +178,7 @@
   white-space: nowrap;
   border: 0;
 }
+
 .sysadmin-strip-refresh {
   display: flex;
   flex-wrap: wrap;
@@ -643,7 +649,11 @@
   font-size: 13px;
 }
 
-.sysadmin-table thead th { background: var(--table-head-bg); z-index: var(--z-sticky); }
+.sysadmin-table thead th {
+  background: var(--table-head-bg);
+  z-index: var(--z-sticky);
+}
+
 .sysadmin-table-caption {
   caption-side: top;
   text-align: left;
@@ -653,9 +663,15 @@
 }
 
 /* ── Aktif Kullanıcılar ──────────────────────────────────── */
+
 /* Sekme kalan yüksekliği DOLDURUR: kartlar üstte sabit kalır, yalnızca tablo
    gövdesi kaydırılır ve altta kullanılmayan boşluk bırakılmaz. */
-.sysadmin-panel.is-filled { overflow: auto; display: flex; flex-direction: column; }
+.sysadmin-panel.is-filled {
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
 .sysadmin-presence {
   display: flex;
   flex: 1 1 0;
@@ -669,16 +685,26 @@
   border-bottom: 1px solid var(--border);
 }
 
-.sysadmin-presence-section { flex: 1 1 0; min-height: 240px; overflow: hidden; }
+.sysadmin-presence-section {
+  flex: 1 1 0;
+  min-height: 240px;
+  overflow: hidden;
+}
+
 .sysadmin-presence-scroll {
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
 }
+
 /* Kap klavyeyle odaklanabilir: içinde etkileşimli öğe yoktur, odak halkası
    kullanıcıya listeyi kaydırabileceğini söyler. */
-.sysadmin-presence-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sysadmin-presence-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 /* Başlık satırı satırlar kayarken görünür kalır. */
 .sysadmin-presence-table thead th {
   position: sticky;
@@ -686,7 +712,13 @@
   background: var(--table-head-bg);
   z-index: var(--z-sticky);
 }
-.sysadmin-presence-name { display: inline-flex; align-items: center; gap: 7px; }
+
+.sysadmin-presence-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
 .sysadmin-presence-table tbody tr.is-idle { color: var(--text-muted); }
 .sysadmin-dot-idle { background: var(--sys-idle); }
 
@@ -837,8 +869,18 @@
 .sysadmin-test-result.is-fail { color: var(--status-overdue-ink); }
 
 /* ── Çekmece ─────────────────────────────────────────────── */
-.sysadmin-drawer-title { margin: 0; font-size: 15px; font-weight: 650; }
-.sysadmin-drawer-subtitle { margin: 0; font-size: 11.5px; color: var(--text-dim); }
+.sysadmin-drawer-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.sysadmin-drawer-subtitle {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
 .sysadmin-drawer-field {
   display: flex;
   justify-content: space-between;
@@ -848,9 +890,24 @@
   font-size: 12px;
 }
 .sysadmin-drawer-field span { color: var(--text-dim); }
-.sysadmin-drawer-field strong { text-align: right; overflow-wrap: anywhere; }
-.sysadmin-drawer-message { margin: 0; font-size: 12.5px; color: var(--text-muted); }
-.sysadmin-drawer-action { display: flex; align-items: center; gap: 6px; }
+
+.sysadmin-drawer-field strong {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.sysadmin-drawer-message {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.sysadmin-drawer-action {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .sysadmin-drawer-json {
   margin: 0;
   padding: 10px 12px;
@@ -879,6 +936,7 @@
 
 /* ── Hareket ─────────────────────────────────────────────── */
 .sysadmin-spin { animation: sysadmin-rotate 900ms linear infinite; }
+
 @keyframes sysadmin-rotate { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {

@@ -4,6 +4,7 @@
   height: var(--app-viewport-h, 100vh);
   transition: grid-template-columns .32s cubic-bezier(.4, 0, .2, 1);
 }
+
 .app.sidebar-is-collapsed,
 .app.sidebar-is-unpinned { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
 
@@ -46,6 +47,7 @@
   transition: width .32s cubic-bezier(.4, 0, .2, 1), box-shadow .32s ease;
   z-index: calc(var(--z-chrome) + 1);
 }
+
 body.high-contrast .sidebar {
   --border: color-mix(in oklab, white 43%, var(--sidebar-bg));
   --border-strong: color-mix(in oklab, white 60%, var(--sidebar-bg));
@@ -54,6 +56,7 @@ body.high-contrast .sidebar {
   --text-muted: white;
   --text-dim: oklch(90% 0.012 262deg);
 }
+
 /* Ayırıcı çizgi üst çubuğun altından başlar: ürün kimliği ile sayfa başlığı
    arasında kesintisiz tek bir kurumsal mavi şerit kalır. */
 .sidebar::after {
@@ -90,19 +93,39 @@ body.high-contrast .sidebar {
 }
 .sidebar-emblem .hept-p { stroke-width: 1.8; }
 .sidebar-is-unpinned .sidebar, .sidebar-is-collapsed.sidebar-is-pinned .sidebar { width: var(--rail-w); }
+
 .sidebar-is-unpinned .sidebar:hover,
 .sidebar-is-unpinned .sidebar[data-keyboard-open="true"] {
   width: 240px;
   box-shadow: 18px 0 36px -22px rgb(0 0 0 / 0.55);
 }
+
 /* Dar görünümde menü genişlediğinde görev tablosunun genişliği değişmez. */
-.app.sidebar-is-mobile { --rail-w: 58px; grid-template-columns: var(--rail-w) minmax(0, 1fr); }
+.app.sidebar-is-mobile {
+  --rail-w: 58px;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+}
+
 .sidebar-is-mobile.sidebar-is-collapsed .sidebar { width: var(--rail-w); }
 .sidebar-is-mobile .sidebar { max-width: calc(var(--app-viewport-w, 100vw) - 24px); }
-.sidebar-is-mobile .sidebar[data-keyboard-open="true"] { width: 240px; box-shadow: 18px 0 36px -22px rgb(0 0 0 / 0.55); }
-.sidebar-is-mobile .topbar { padding-inline: 10px; gap: 8px; }
+
+.sidebar-is-mobile .sidebar[data-keyboard-open="true"] {
+  width: 240px;
+  box-shadow: 18px 0 36px -22px rgb(0 0 0 / 0.55);
+}
+
+.sidebar-is-mobile .topbar {
+  padding-inline: 10px;
+  gap: 8px;
+}
+
 .sidebar-is-mobile .topbar-page-copy { min-width: 0; }
-.sidebar-is-mobile .content { --workspace-padding-inline: 10px; --workspace-padding-top: 14px; }
+
+.sidebar-is-mobile .content {
+  --workspace-padding-inline: 10px;
+  --workspace-padding-top: 14px;
+}
+
 .sidebar .sidebar-compact-menu {
   width: 36px;
   height: 36px;
@@ -135,13 +158,36 @@ body.high-contrast .sidebar {
   gap: 6px;
   padding: 12px 12px 8px;
 }
-.sidebar .searchable-select-trigger { padding-left: 13px; font-size: 12.5px; }
-.sidebar-workspace-meta { padding-left: 2px; font-size: 10.5px; white-space: nowrap; }
+
+.sidebar .searchable-select-trigger {
+  padding-left: 13px;
+  font-size: 12.5px;
+}
+
+.sidebar-workspace-meta {
+  padding-left: 2px;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
 /* Dar ekran menüsü açıkken kurum logosu menünün başında görünür. */
+
 /* Kurum logosu geniş ekranda üst çubuğun sağındadır. Dar ekranda (≤760px,
    %200 yakınlaştırma dahil) üst çubuktan kalkar ve yalnızca açık menüde görünür. */
-.sidebar-company-logo { display: none; flex: 0 0 auto; padding: 12px 16px 0; }
-.sidebar-company-logo img { display: block; height: 26px; width: auto; max-width: 100%; object-fit: contain; object-position: left center; }
+.sidebar-company-logo {
+  display: none;
+  flex: 0 0 auto;
+  padding: 12px 16px 0;
+}
+
+.sidebar-company-logo img {
+  display: block;
+  height: 26px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  object-position: left center;
+}
 
 .sidebar .cmd-trigger {
   height: 34px;
@@ -154,7 +200,12 @@ body.high-contrast .sidebar {
   color: var(--text-muted);
 }
 .sidebar .cmd-trigger > svg { flex: 0 0 auto; }
-.cmd-trigger-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.cmd-trigger-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .nav {
   flex: 1 1 0;
@@ -193,8 +244,13 @@ body.high-contrast .sidebar {
   stroke-width: 1.6;
 }
 
-.sidebar .nav-item:hover { background: color-mix(in srgb, white 7%, transparent); color: var(--text); }
+.sidebar .nav-item:hover {
+  background: color-mix(in srgb, white 7%, transparent);
+  color: var(--text);
+}
+
 .sidebar .nav-item:hover .nav-icon { color: var(--text); }
+
 /* Seçili sayfa: vurgu ailesinin koyu yüzey tonuyla hafif zemin, ince ve
    yuvarlatılmış sol gösterge, vurgu renkli simge ve yarı kalın etiket.
    Durum yalnızca renge dayanmaz (gösterge + yazı ağırlığı + aria-current). */
@@ -203,6 +259,7 @@ body.high-contrast .sidebar {
   color: var(--text);
   font-weight: 600;
 }
+
 .sidebar .nav-item.active::before {
   content: '';
   position: absolute;
@@ -214,17 +271,24 @@ body.high-contrast .sidebar {
   background: var(--accent-indicator);
 }
 .sidebar .nav-item.active .nav-icon { color: var(--accent-ink); }
+
 @media (forced-colors: active) {
   .sidebar .nav-item .nav-icon,
   .sidebar .nav-item:hover .nav-icon,
   .sidebar .nav-item.active .nav-icon { color: ButtonText; }
+
   .sidebar .nav-item.active::before {
     background: transparent;
     border-inline-start: 3px solid ButtonText;
   }
 }
 .sidebar .nav-item:focus-visible { outline-offset: -2px; }
-.nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.nav-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 /* Üç sakin küme: günlük iş, izleme ve destek. Destek kümesi yer varsa alta
    yaslanır; kısa ekranda diğerlerinin hemen altından devam eder. */
@@ -245,12 +309,17 @@ body.high-contrast .sidebar {
   white-space: nowrap;
 }
 
-.sidebar .nav-count { color: var(--text-dim); font-size: 11px; font-weight: 400; }
+.sidebar .nav-count {
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 400;
+}
 
 .sidebar-footer {
   flex: 0 0 auto;
   margin-top: 0;
   padding: 10px 12px 8px;
+
   /* Yarı saydam zemin: sol alt köşedeki amblem alt bilginin arkasından seçilir. */
   background: color-mix(in oklab, black 14%, transparent);
   border-top: 1px solid var(--border);
@@ -260,21 +329,39 @@ body.high-contrast .sidebar {
   align-items: stretch;
   gap: 6px;
 }
-.sidebar-user-panel { display: grid; grid-auto-rows: max-content; gap: 8px; min-width: 0; }
+
+.sidebar-user-panel {
+  display: grid;
+  grid-auto-rows: max-content;
+  gap: 8px;
+  min-width: 0;
+}
+
 .sidebar .user-chip {
   min-height: 40px;
   flex: 0 0 auto;
   align-items: center;
   padding: 0;
   gap: 10px;
+
   /* Avatar rayın ortasındadır: 40 piksellik avatar rayda da genişlemede de aynı yerde kalır. */
   margin-left: calc((var(--rail-w) - 40px) / 2 - 12px);
 }
-:where(.sidebar) .user-chip .col { max-height: 76px; overflow: hidden; }
+
+:where(.sidebar) .user-chip .col {
+  max-height: 76px;
+  overflow: hidden;
+}
 
 /* Denetim satırı: sürüm bilgisi solda, simge düğmeleri sağda durur. Simge
    düğmeleri çerçevesizdir; yalnız üzerine gelince ve odakta belirginleşir. */
-.sidebar-utility-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.sidebar-utility-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
 .sidebar-utility-button,
 .sidebar-pin-button {
   width: 30px;
@@ -289,14 +376,30 @@ body.high-contrast .sidebar {
   border-radius: var(--r-md);
   transition: color .16s ease, background .16s ease;
 }
+
 .sidebar-utility-button:hover,
 .sidebar-pin-button:hover { color: var(--text); background: var(--bg-hover); }
 .sidebar-pin-button.active { color: var(--accent-ink); }
-.sidebar-utility-button:disabled { opacity: .5; cursor: progress; }
+
+.sidebar-utility-button:disabled {
+  opacity: .5;
+  cursor: progress;
+}
+
 /* Oturum kapatma hatası: kullanıcı çıkış yaptığını sanmamalıdır. */
-.sidebar-signout-error { flex: 1 0 100%; color: color-mix(in oklab, var(--status-overdue) 50%, white); font-size: 11px; line-height: 1.35; }
+.sidebar-signout-error {
+  flex: 1 0 100%;
+  color: color-mix(in oklab, var(--status-overdue) 50%, white);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
 /* Portföye dönüş, proje çalışma alanı seçiliyken kenar çubuğunda görünür. */
-.workspace-back-btn { width: 100%; justify-content: center; gap: 6px; }
+.workspace-back-btn {
+  width: 100%;
+  justify-content: center;
+  gap: 6px;
+}
 
 .sidebar-version {
   display: flex;
@@ -318,7 +421,11 @@ body.high-contrast .sidebar {
   opacity: 1;
   transition: opacity .2s ease .06s;
 }
-:where(.sidebar) .brand-copy { white-space: nowrap; min-width: 0; }
+
+:where(.sidebar) .brand-copy {
+  white-space: nowrap;
+  min-width: 0;
+}
 
 /* ── Daraltılmış ray (dinlenme durumu) ─────────────────────────
    Gizlenen metin yer kaplamaz: yükseklik taşıyan bloklar (sayaç satırı,
@@ -333,11 +440,14 @@ body.high-contrast .sidebar {
 :where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) :is(.user-chip-copy, .sidebar-workspace-meta, .workspace-back-btn, .sidebar-utility-row > :not(.sidebar-pin-button), .sidebar-version, .sidebar-section-title, .sidebar-company-logo) {
   display: none;
 }
+
 /* Rayda denetim satırında yalnız sabitleme düğmesi kalır ve avatarın altında ortalanır. */
 :where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) .sidebar-utility-row { justify-content: center; }
+
 :where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) .sidebar-workspace-context {
   padding-bottom: 6px;
 }
+
 :where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) :is(.searchable-select-trigger, .cmd-trigger) {
   width: calc(var(--rail-w) - 24px);
   min-width: 0;
@@ -347,16 +457,28 @@ body.high-contrast .sidebar {
 .sidebar-is-mobile.sidebar-is-collapsed .sidebar-footer { padding-block: 8px; }
 
 /* Kısa ekranlar: satır yüksekliği gerçek görünüm yüksekliğine göre sıkışır. */
+
 /* Kısa görünümlerde satırlar sıkışır; 1366×768 gibi yaygın ekranlarda açık
    kenar çubuğu kaydırma gerektirmez. Satırlar 28px'in altına inmez (WCAG 2.5.8). */
 @media (max-height: 800px) {
-  .sidebar .nav-item { min-height: 32px; padding-block: 6px; margin-bottom: 1px; }
+  .sidebar .nav-item {
+    min-height: 32px;
+    padding-block: 6px;
+    margin-bottom: 1px;
+  }
+
   .sidebar-workspace-context { padding-top: 10px; }
   .sidebar .cmd-trigger { margin-bottom: 8px; }
   .sidebar-footer { padding-block: 8px; }
 }
+
 @media (max-height: 660px) {
-  .sidebar .nav-item { min-height: 28px; padding-block: 4px; margin-bottom: 0; }
+  .sidebar .nav-item {
+    min-height: 28px;
+    padding-block: 4px;
+    margin-bottom: 0;
+  }
+
   .sidebar .cmd-trigger { margin-bottom: 6px; }
   .sidebar-user-panel { gap: 6px; }
 }
@@ -381,6 +503,7 @@ body.high-contrast .sidebar {
   --mark-north: #ff7a4d;
   --mark-south: #fff;
 }
+
 /* Ürün adının ikinci sözcüğü kurumsal destek turuncusudur: mavi üzerinde
    4.5:1 karşıtlık sağlar ve turuncu alanı çok küçük tutar. */
 .sidebar .brand-name .brand-accent { color: var(--brand-orange-support); }
@@ -423,14 +546,17 @@ body.high-contrast .sidebar {
   border-bottom: 1px solid color-mix(in oklab, black 25%, var(--topbar-bg));
   background: var(--topbar-bg);
 }
+
 .topbar:has(.export-menu[open]) {
   z-index: var(--z-popover);
 }
+
 /* Bildirim paneli üst çubuğun yığılma bağlamındadır; açıkken üst çubuk da açılır
    panel katmanına çıkar ki Rota AI paneli (`--z-assistant`) onu örtmesin. */
 .topbar:has(.schedule-request-popover) {
   z-index: var(--z-popover);
 }
+
 .topbar h1 {
   margin: 0;
   font-size: 17px;
@@ -443,7 +569,16 @@ body.high-contrast .sidebar {
   text-overflow: ellipsis;
 }
 .topbar h1.hero-title { letter-spacing: -0.01em; }
-.topbar .sub { font-size: 12px; line-height: 1.3; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.topbar .sub {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .topbar-search {
   display: flex;
   align-items: center;
@@ -458,6 +593,7 @@ body.high-contrast .sidebar {
   transition: border-color 0.12s ease;
 }
 .topbar-search:focus-within { border-color: var(--focus-ring); }
+
 .topbar-search input {
   min-width: 0;
   border: none;
@@ -479,6 +615,7 @@ body.high-contrast .sidebar {
   pointer-events: none;
   z-index: -1;
 }
+
 .topbar-emblem-clip .hept-contour-masthead {
   position: absolute;
   top: 0;
@@ -490,7 +627,13 @@ body.high-contrast .sidebar {
 .topbar-emblem-clip .hept-teal { stroke: color-mix(in oklab, var(--brand-motif-teal) 85%, var(--topbar-bg)); }
 .topbar-emblem-clip .hept-orange { stroke: color-mix(in oklab, var(--brand-motif-orange) 82%, var(--topbar-bg)); }
 body.no-emblem .topbar { --topbar-motif-w: 12px; }
-.topbar-page-copy { min-width: 0; flex: 1 0 min(100%, 10rem); overflow: hidden; }
+
+.topbar-page-copy {
+  min-width: 0;
+  flex: 1 0 min(100%, 10rem);
+  overflow: hidden;
+}
+
 .topbar-project-context {
   flex: 0 1 auto;
   min-width: 0;
@@ -509,6 +652,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   text-align: center;
   pointer-events: none;
 }
+
 .topbar-project-code {
   align-self: stretch;
   flex: 0 1 auto;
@@ -526,6 +670,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   letter-spacing: 0.03em;
   white-space: nowrap;
 }
+
 .topbar-project-separator {
   width: 1px;
   height: 15px;
@@ -536,6 +681,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   font-size: 0;
   flex: 0 0 1px;
 }
+
 /* Proje adı kurumsal mavi üzerinde beyazdır; vurgu rengiyle boyanmaz. */
 .topbar-project-context strong.topbar-project-name {
   min-width: 0;
@@ -550,6 +696,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .topbar-actions {
   display: flex;
   align-items: center;
@@ -560,9 +707,11 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   min-width: 0;
   max-width: 100%;
 }
+
 /* Panel genişliği ve hizası zilin konumundan bağımsız olarak çalışma alanına bağlıdır. */
 .topbar .schedule-request-center,
 .topbar .export-menu { position: static; }
+
 .topbar .schedule-request-popover,
 .topbar .export-menu-pop {
   --panel-gap: 8px;
@@ -573,8 +722,18 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   overflow: auto;
   overscroll-behavior: contain;
 }
-.topbar .btn { background: var(--bg-elev); border-color: var(--border-strong); color: var(--text); }
-.topbar .btn:hover { background: var(--bg-hover); border-color: var(--control-border-hover); }
+
+.topbar .btn {
+  background: var(--bg-elev);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.topbar .btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--control-border-hover);
+}
+
 /* Üst çubuk araçları (Bilgin, bildirimler, yenileme, dışa aktarma) tek ve
    sakin bir simge dilini paylaşır: dinlenmede çerçeve, zemin ve gölge yoktur;
    üzerine gelince yarı saydam beyaz yüzey, basılı/açıkken biraz daha belirgin
@@ -606,6 +765,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   transform: none;
   transition: background-color .12s ease, color .12s ease;
 }
+
 .topbar :is(.topbar-tool, .schedule-request-toggle, .data-refresh-control):hover:not(:disabled) {
   background: rgb(255 255 255 / 0.12);
   color: #fff;
@@ -613,22 +773,26 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   box-shadow: none;
   transform: none;
 }
+
 .topbar :is(.topbar-tool, .schedule-request-toggle, .data-refresh-control):active:not(:disabled),
 .topbar :is(.schedule-request-toggle, .topbar-tool)[aria-expanded="true"],
 .topbar .export-menu[open] > .topbar-tool {
   background: rgb(255 255 255 / 0.18);
   color: #fff;
 }
+
 .topbar :is(.topbar-tool, .schedule-request-toggle, .data-refresh-control):focus-visible {
   outline: 2px solid #fff;
   outline-offset: 1px;
 }
+
 .topbar :is(.topbar-tool, .schedule-request-toggle, .data-refresh-control) svg {
   flex: 0 0 auto;
   width: 18px;
   height: 18px;
   stroke-width: 1.6;
 }
+
 .topbar .topbar-tool-label {
   position: absolute;
   width: 1px;
@@ -676,7 +840,13 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 
 /* Yenileme denetimi: veri güncelken yalnız simgedir. Veri eskidiğinde, istek
    sürerken ya da hata olduğunda etiket görünür. Canlandırmaya bağlı değildir. */
-.topbar .data-refresh { position: relative; display: inline-flex; flex: 0 1 auto; min-width: 0; }
+.topbar .data-refresh {
+  position: relative;
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 .topbar .data-refresh-control .data-refresh-label {
   position: static;
   width: auto;
@@ -695,6 +865,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   height: 1px;
   clip-path: inset(50%);
 }
+
 /* Orta genişliklerde (büyük yazı ve açık kenar çubuğuyla da) eylem satırı
    ikinci kez kırılmasın diye "Son güncelleme" öneki yalnız görsel olarak
    gizlenir; saat görünür kalır, erişilebilir ad tam metni taşır (WCAG 2.5.3). */
@@ -708,6 +879,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
     white-space: nowrap;
   }
 }
+
 /* Durum bölgesi her zaman erişilebilir duyurudur; görsel balon yalnız dar
    görünümde, kullanıcının başlattığı yenilemede belirir. */
 .data-refresh-status {
@@ -718,12 +890,34 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.topbar .schedule-request-badge { top: 3px; right: 2px; border-color: var(--topbar-bg); }
-.topbar .schedule-action-dot { bottom: 7px; right: 7px; background: #fff; }
+
+.topbar .schedule-request-badge {
+  top: 3px;
+  right: 2px;
+  border-color: var(--topbar-bg);
+}
+
+.topbar .schedule-action-dot {
+  bottom: 7px;
+  right: 7px;
+  background: #fff;
+}
+
 .topbar .data-refresh-control.is-error { color: var(--topbar-error-ink); }
-.topbar .data-refresh-control:disabled { cursor: wait; opacity: 1; }
+
+.topbar .data-refresh-control:disabled {
+  cursor: wait;
+  opacity: 1;
+}
+
 .topbar .icon-btn { color: var(--text-muted); }
-.topbar .icon-btn:hover { color: var(--text); background: var(--bg-hover); border-color: var(--border); }
+
+.topbar .icon-btn:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
+
 /* Kurum logosu: en sağda, ince ayraçla işlevsel denetimlerden ayrılır. */
 .topbar-company-logo {
   flex: 0 0 auto;
@@ -734,6 +928,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   border-left: 1px solid var(--border);
   height: 30px;
 }
+
 .topbar-company-logo img {
   display: block;
   height: 30px;
@@ -741,6 +936,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   max-width: 172px;
   object-fit: contain;
 }
+
 .data-refresh-control {
   display: inline-flex;
   align-items: center;
@@ -757,25 +953,38 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   white-space: nowrap;
 }
 .data-refresh-control svg { flex: 0 0 auto; }
-.data-refresh-control span { overflow: hidden; text-overflow: ellipsis; }
+
+.data-refresh-control span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .data-refresh-control:hover:not(:disabled) {
   border-color: var(--control-border-hover);
   background: var(--bg-hover);
   color: var(--text);
 }
-.data-refresh-control:disabled { cursor: wait; opacity: .72; }
+
+.data-refresh-control:disabled {
+  cursor: wait;
+  opacity: .72;
+}
+
 .data-refresh-control.is-error {
   /* Lacivert şerit üzerinde okunabilir kalması için durum rengi beyaza doğru açılır. */
   border-color: color-mix(in oklab, var(--status-overdue) 60%, white);
   color: color-mix(in oklab, var(--status-overdue) 35%, white);
 }
+
 .data-refresh-control .is-spinning {
   transform-box: view-box;
   transform-origin: center;
   animation: data-refresh-spin .8s linear infinite;
   will-change: transform;
 }
+
 @keyframes data-refresh-spin { to { transform: rotate(360deg); } }
+
 @media (prefers-reduced-motion: reduce) {
   .data-refresh-control .is-spinning { animation: none; }
 }
@@ -830,6 +1039,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 }
 .plan-view:focus-visible { outline-offset: -3px; }
 .sidebar-is-mobile .plan-views { padding-inline: 0; }
+
 @media (forced-colors: active) {
   .plan-view.active::after { background: Highlight; }
 }
@@ -837,6 +1047,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 .export-menu { position: relative; }
 .export-menu > summary { list-style: none; }
 .export-menu > summary::-webkit-details-marker { display: none; }
+
 .export-menu-pop {
   position: absolute;
   top: calc(100% + 7px);
@@ -849,21 +1060,54 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
 }
-.export-menu-pop button { width: 100%; border: 0; background: transparent; color: var(--text); display: flex; gap: 10px; padding: 10px; border-radius: var(--r-md); text-align: left; }
+
+.export-menu-pop button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  display: flex;
+  gap: 10px;
+  padding: 10px;
+  border-radius: var(--r-md);
+  text-align: left;
+}
+
 .export-menu-pop button:hover { background: var(--accent-soft); }
-.export-menu-pop button > span { display: flex; flex-direction: column; gap: 2px; }
+
+.export-menu-pop button > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .export-menu-pop strong { font-size: 12.5px; }
-.export-menu-pop small { color: var(--text-dim); font-size: 10.5px; line-height: 1.35; }
+
+.export-menu-pop small {
+  color: var(--text-dim);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
 
 /* Dar alanda önce süsleme küçülür, sonra logo; işlevsel denetimler korunur. */
 @media (max-width: 1280px) {
-  .topbar { --topbar-motif-w: 84px; padding-right: 16px; }
+  .topbar {
+    --topbar-motif-w: 84px;
+    padding-right: 16px;
+  }
+
   .topbar-company-logo { padding-left: 12px; }
-  .topbar-company-logo img { height: 26px; max-width: 132px; }
+
+  .topbar-company-logo img {
+    height: 26px;
+    max-width: 132px;
+  }
 }
+
 @media (max-width: 1080px) {
   .topbar-project-context { max-width: calc(var(--app-viewport-w, 100vw) * 0.3); }
 }
+
 @media (max-width: 900px) {
   .topbar { --topbar-motif-w: 12px; }
   .topbar-emblem-clip .hept-contour-masthead { display: none; }
@@ -876,10 +1120,12 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
     height: 1px;
     clip-path: inset(50%);
   }
+
   /* Durum balonu yalnız burada görünür; üst çubuk da yalnız o sırada açılır
      panel katmanına çıkar (geniş görünümde Rota AI panelini örtmez). */
   .topbar:has(.data-refresh-status.is-visible) { z-index: var(--z-popover); }
   .topbar .data-refresh { position: static; }
+
   .data-refresh-status.is-visible {
     top: calc(100% + 8px);
     right: 8px;
@@ -901,6 +1147,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
     font-weight: 600;
     line-height: 1.3;
   }
+
   .data-refresh-status.is-visible.is-error {
     border-color: color-mix(in oklab, var(--status-overdue) 55%, var(--border));
     color: var(--topbar-error-ink);
@@ -924,11 +1171,20 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
 }
+
 .persistence-status.is-error {
   border-color: color-mix(in oklab, var(--status-overdue) 55%, var(--border));
   background: color-mix(in oklab, var(--status-overdue) 7%, var(--bg-elev));
 }
-.persistence-status-line { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; }
+
+.persistence-status-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
 .persistence-status-head {
   display: flex;
   align-items: center;
@@ -937,6 +1193,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   font-size: 12.5px;
 }
 .persistence-status-head strong { flex: 1; }
+
 .persistence-status-message {
   margin: 0;
   color: var(--text);
@@ -944,11 +1201,23 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
-.persistence-status-meta { display: flex; flex-wrap: wrap; gap: 5px; }
-.persistence-status-meta .badge { font-size: 9.5px; letter-spacing: 0.04em; }
+
+.persistence-status-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.persistence-status-meta .badge {
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+}
 
 @media (max-width: 760px) {
-  .persistence-status { right: 10px; bottom: 10px; }
+  .persistence-status {
+    right: 10px;
+    bottom: 10px;
+  }
 }
 
 .export-menu-error {
@@ -962,10 +1231,19 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   font-size: 11.5px;
   line-height: 1.45;
 }
-.export-menu-error:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.export-menu-pop button[aria-disabled="true"] { opacity: 0.55; cursor: progress; }
+
+.export-menu-error:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.export-menu-pop button[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: progress;
+}
 
 .reduce-motion .app, .reduce-motion .sidebar, .reduce-motion .sidebar * { transition: none !important; }
+
 @media (prefers-reduced-motion: reduce) { .sidebar * { transition: none !important; } }
 
 /* Yüklenmemiş eski görev bildirimi: sayfanın üstünde sessiz tek satır. */

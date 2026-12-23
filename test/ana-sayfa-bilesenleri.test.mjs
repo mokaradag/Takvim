@@ -477,3 +477,10 @@ test('bugün ve termin çizgileri bir piksel ince ve sık aralıklıdır; her ş
   assert.match(horizon, /\.horizon-grid b \{[^}]*background: var\(--line-today\);/s);
   assert.match(horizon, /\.horizon-due \{[^}]*width: 1px;[^}]*background: var\(--line-due\);/s);
 });
+
+test('müsait kişiler ve yaklaşan teslimler pencereye değil kartın genişliğine uyar; adlar ezilmez', () => {
+  const css = read('src/app/styles/widgets.css');
+  assert.match(css, /\.free-list \{\s+container: bos-gunler \/ inline-size;/);
+  assert.match(css, /@container bos-gunler \(width <= 320px\) \{\s+\.free-list li \{ grid-template-columns: minmax\(0, 1fr\) 78px; \}\s+\.free-days \{ display: none; \}/);
+  assert.match(css, /@container yaklasan \(width <= 260px\) \{\s+\.agenda \.task-line :is\(\.avatar-stack, em\) \{ display: none; \}/);
+});
