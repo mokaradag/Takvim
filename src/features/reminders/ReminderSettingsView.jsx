@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../components/icons';
 import { SwitchTrack } from '../../components/Switch.jsx';
 import { ColumnHead } from '../../components/useTableColumns.jsx';
@@ -16,6 +16,7 @@ import {
 import { DEFAULT_REMINDER_SUBJECT, DEFAULT_REMINDER_BODY, REMINDER_PLACEHOLDERS } from '../../domain/reminders/reminderTemplate.js';
 import { renderReminderPreview, INDIVIDUAL_REMINDER_PREVIEW_SCENARIOS, REMINDER_PREVIEW_SCENARIOS } from '../../domain/reminders/reminderPreview.js';
 import { reminderFailureMessage } from '../../domain/reminders/reminderRunOutcome.js';
+import { AdminRefreshContext } from '../system-admin/AdminRefreshContext.js';
 import { AdminSection } from '../system-admin/components/AdminSection.jsx';
 import { testIntegrationRequest } from '../system-admin/systemAdminClient.js';
 import { TaskActionDialog } from '../tasks/TaskActionDialog.jsx';
@@ -86,7 +87,7 @@ function PolicySwitch({ enabled, onChange, label, disabled }) {
 }
 
 function metric(label, value, detail) {
-  return <div key={label}><dt>{label}</dt><dd>{value}</dd>{detail && <small>{detail}</small>}</div>;
+  return <div key={label}><dt>{label}</dt><dd>{value}{detail && <small>{detail}</small>}</dd></div>;
 }
 
 function smtpLabel(smtp, configured) {
@@ -98,16 +99,14 @@ function smtpLabel(smtp, configured) {
   return 'Yapılandırıldı · Henüz doğrulanmadı';
 }
 
-function Operations({ status, policies, refresh, busy, run, canDeliver, modern, runButton }) {
+function Operations({ status, policies, busy, run, canDeliver, modern, runButton }) {
   const { smtp, smtpConfigured, schedulerKeyConfigured, operations } = status;
   const stats = operations?.stats;
   const firstFailure = smtp?.lastProbeOk === false ? smtp.lastFailureAt : null;
   const check = firstFailure || smtp?.lastSuccessAt || smtp?.lastFailureAt;
   const policiesEnabled = policies?.automaticEnabled || policies?.overdueEnabled;
   return (
-    <AdminSection title="Gönderim durumu" icon="Activity" className="reminder-overview"
-      description="Her alıcı, sorumluluğundaki uygun görevleri tek bir kişiselleştirilmiş e-postada görür."
-      actions={<button type="button" className="btn sm" onClick={refresh}><Icons.Refresh size={13} /> Yenile</button>}>
+    <AdminSection title="Gönderim durumu" description="Her alıcı, görevlerini tek bir e-postada görür.">
       <dl className="reminder-metrics">
         {metric('SMTP posta sunucusu', smtpLabel(smtp, smtpConfigured), check
           ? `Bu isteği yanıtlayan sunucudaki son test · ${dateLabel(check)}` : 'Bu isteği yanıtlayan sunucunun durumu')}
@@ -122,9 +121,8 @@ function Operations({ status, policies, refresh, busy, run, canDeliver, modern, 
         <button type="button" className="btn sm" disabled={Boolean(busy) || !smtpConfigured} onClick={() => run('connection')}>SMTP bağlantısını test et</button>
         <button type="button" className="btn sm" disabled={Boolean(busy) || !modern || !smtpConfigured} onClick={() => run('test-self')}>Kendime test e-postası gönder</button>
         <button type="button" className="btn primary sm" ref={runButton} disabled={Boolean(busy) || !canDeliver}
-          onClick={() => run('confirm')}><Icons.Mail size={14} /> Gerçek gönderimi başlat</button>
+          onClick={() => run('confirm')}>Gerçek gönderimi başlat</button>
       </div>
-      <p className="muted reminder-note">Görev atama bildirimleri ve Outlook takvim teslimatının durumu Kuyruklar ve İşler sekmesinde izlenir.</p>
     </AdminSection>
   );
 }
@@ -132,7 +130,7 @@ function Operations({ status, policies, refresh, busy, run, canDeliver, modern, 
 function SimulationResults({ result }) {
   if (!result) return null;
   return (
-    <AdminSection title="Gönderim benzetimi" icon="Search" description="Kayıtlı ayarlar kullanıldı. Benzetimde e-posta gönderilmez ve gönderim aralığı ayrılmaz.">
+    <AdminSection title="Gönderim benzetimi" description="Kayıtlı ayarlar kullanıldı. Benzetimde e-posta gönderilmez ve gönderim aralığı ayrılmaz.">
       {result.scanIncomplete && <p className="muted reminder-note">Tarama tamamlanamadı. Aşağıdaki sayılar değerlendirilen kayıtları gösterir.</p>}
       <dl className="reminder-metrics">
         {metric('Uygun görev', numeric(result.eligibleTasks), `${numeric(result.evaluated)} aday incelendi`)}
@@ -186,7 +184,7 @@ function History({ status, query, setQuery, error }) {
     { key: 'result', label: 'Sonuç' }
   ];
   return (
-    <AdminSection title="Gönderim geçmişi" icon="Table"
+    <AdminSection title="Gönderim geçmişi"
       description="SMTP kabulü, iletinin posta sunucusunca alındığını gösterir."
       actions={status.consolidationReady && <select className="input" aria-label="Gönderim tetikleyicisi" value={query.trigger}
         onChange={(event) => setTrigger(event.target.value)}>
@@ -302,6 +300,7 @@ export function ReminderSettingsView() {
   }, []);
 
   const hasSaved = saved != null;
+  const refreshSignal = useContext(AdminRefreshContext);
   useEffect(() => {
     if (!actual || !hasSaved || loading) return;
     const controller = new AbortController();
@@ -316,7 +315,7 @@ export function ReminderSettingsView() {
       clearTimeout(timeout);
       refreshSequence.current += 1;
     };
-  }, [actual, hasSaved, loading, query, refresh]);
+  }, [actual, hasSaved, loading, query, refresh, refreshSignal]);
 
   const previewScenarios = mode === 'individual' ? INDIVIDUAL_REMINDER_PREVIEW_SCENARIOS : REMINDER_PREVIEW_SCENARIOS;
   const activeScenario = previewScenarios.some(([value]) => value === scenario) ? scenario : 'upcoming';
@@ -389,9 +388,11 @@ export function ReminderSettingsView() {
     }
   };
 
-  if (!actual) return <div className="card muted">Hatırlatma ayarları Gerçek Sistem kipinde kullanılabilir.</div>;
+  if (!actual) return (
+    <AdminSection title="Hatırlatma e-postaları" empty emptyMessage="Hatırlatma ayarları Gerçek Sistem kipinde kullanılabilir." />
+  );
   if (loading || !saved) return (
-    <AdminSection title="Hatırlatma e-postaları" icon="Mail" loading={loading} error={loadError}
+    <AdminSection title="Hatırlatma e-postaları" loading={loading} error={loadError}
       actions={loadError && <button type="button" className="btn sm" disabled={loading} onClick={() => load()}>Yeniden dene</button>} />
   );
 
@@ -408,7 +409,7 @@ export function ReminderSettingsView() {
 
   return (
     <div className="reminder-settings-page">
-      <Operations status={status} policies={policies} refresh={() => refresh()} busy={busy} run={run}
+      <Operations status={status} policies={policies} busy={busy} run={run}
         canDeliver={canDeliver} modern={modern} runButton={runButton} />
       {!reviewedVersionCurrent && <p role="status" className="reminder-summary">
         Ayarlar başka bir oturumda değişti. Gönderimden önce güncel ayarları inceleyin.{' '}
@@ -427,7 +428,7 @@ export function ReminderSettingsView() {
         Temel yapılandırma için <code>database/MR_Upgrade_0005_Task_Reminders.sql</code> betiğini çalıştırın.</p>
         : !modern && <p className="reminder-summary"><Icons.Info size={14} /> Birleştirilmiş gönderim ve gecikme ilkesi için 0021 veritabanı yükseltmesini uygulayın.</p>}
       <div className="reminder-policies">
-        <AdminSection title="Termini yaklaşan görevler" icon="Calendar" description="Termin günü ayrı bir hatırlatma aralığı içerir."
+        <AdminSection title="Termini yaklaşan görevler" description="Termin günü ayrı bir hatırlatma aralığı içerir."
           actions={<PolicySwitch label="Yaklaşan görevler için otomatik hatırlatma" enabled={form.automaticEnabled}
             disabled={formDisabled} onChange={(value) => setField('automaticEnabled', value)} />}>
           <div className="reminder-grid">
@@ -440,7 +441,7 @@ export function ReminderSettingsView() {
           </div>
           <p className="reminder-summary">{describeReminderSchedule(form)}</p>
         </AdminSection>
-        <AdminSection title="Geciken görevler" icon="Clock" description="Termin gününü tamamlamış açık görevler kapsama girer."
+        <AdminSection title="Geciken görevler" description="Termin gününü tamamlamış açık görevler kapsama girer."
           actions={<PolicySwitch label="Geciken görevler için otomatik hatırlatma" enabled={form.overdueEnabled}
             disabled={formDisabled || !modern} onChange={(value) => setField('overdueEnabled', value)} />}>
           <DurationField label="Geciken görev yineleme sıklığı" unit="day" value={form.overdueFrequencyDays}
@@ -448,7 +449,7 @@ export function ReminderSettingsView() {
           <p className="reminder-summary">{describeOverdueSchedule(form)}</p>
         </AdminSection>
       </div>
-      <AdminSection title="E-posta şablonları" icon="Mail"
+      <AdminSection title="E-posta şablonları"
         actions={<select className="input" aria-label="E-posta şablonu türü" value={mode} onChange={(event) => {
           const type = event.target.value;
           setMode(type);

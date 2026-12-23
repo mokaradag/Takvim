@@ -72,7 +72,6 @@ export function SystemIntegrationsTab({ enabled = true }) {
     return (
       <AdminSection
         title="Entegrasyonlar"
-        icon="Link"
         empty
         emptyMessage="Demo Kipinde bağımlılık durumu okunmaz."
         emptyHint="Gerçek Sistem verisine geçerek SQL, CN43N, kurumsal kaynaklar, kimlik doğrulama ve SMTP durumunu görüntüleyin."
@@ -84,23 +83,12 @@ export function SystemIntegrationsTab({ enabled = true }) {
   const notice = stalenessNotice({ stale: resource.stale, lastUpdatedAt: resource.lastUpdatedAt, error: resource.error });
 
   return (
-    <div className="col" style={{ gap: 14 }}>
-      <div className="sysadmin-toolbar">
-        <span className="sysadmin-toolbar-title" role="status" aria-live="polite">
-          {resource.data?.generatedAt ? `Durum ${formatRelativeTime(resource.data.generatedAt)} alındı.` : resource.error ? 'Bağımlılık durumu alınamadı.' : 'Bağımlılık durumu yükleniyor…'}
-        </span>
-        <div className="sysadmin-toolbar-right">
-          {notice && <span className="sysadmin-stale-note">{notice}</span>}
-          <button type="button" className="btn ghost sm" onClick={resource.refresh} disabled={resource.refreshing}>
-            <Icons.Refresh size={13} className={resource.refreshing ? 'sysadmin-spin' : ''} /> Yenile
-          </button>
-        </div>
-      </div>
+    <div className="sysadmin-sheet">
+      <p className="sysadmin-notice" role="status" aria-live="polite">{notice}</p>
 
       <AdminSection
         title="Bağımlılıklar"
-        icon="Link"
-        description="Bağlantı testleri yıkıcı değildir; SMTP testi ileti göndermeden yalnızca el sıkışmayı dener."
+        description="Bağlantı testleri veriyi değiştirmez; SMTP testi ileti göndermeden yapılır."
         loading={resource.loading}
         error={!resource.data && resource.error ? `Entegrasyon bilgisi alınamadı (${resource.error.code}).` : null}
         empty={!resource.loading && !resource.error && integrations.length === 0}
@@ -112,12 +100,22 @@ export function SystemIntegrationsTab({ enabled = true }) {
             return (
               <li key={integration.id} className="sysadmin-integration">
                 <div className="sysadmin-integration-main">
-                  <HealthDot state={integration.state} size={13} />
-                  <div className="col" style={{ gap: 2, minWidth: 0 }}>
-                    <strong>{integration.label}</strong>
-                    <span className="sysadmin-integration-kind">{integration.kind}</span>
-                    <span className="sysadmin-integration-message">{integration.message}</span>
-                  </div>
+                  <strong>{integration.label}</strong>
+                  <span>{integration.kind}</span>
+                </div>
+                <div className="sysadmin-integration-state">
+                  <HealthDot state={integration.state} size={14} />
+                  <span>{integration.message}</span>
+                  {integration.detail?.missing?.length > 0 && (
+                    <span className="sysadmin-integration-missing">
+                      Eksik ayarlar: <span className="tabular">{integration.detail.missing.join(', ')}</span>
+                    </span>
+                  )}
+                  {result && (
+                    <span className={`sysadmin-test-result ${result.ok ? 'is-ok' : 'is-fail'}`} role="status">
+                      {result.ok ? <Icons.Check size={12} aria-hidden="true" /> : <Icons.Alert size={12} aria-hidden="true" />} {result.message}
+                    </span>
+                  )}
                 </div>
                 <dl className="sysadmin-integration-meta">
                   <div>
@@ -139,23 +137,11 @@ export function SystemIntegrationsTab({ enabled = true }) {
                     <dd>{integration.durationMs != null ? formatDuration(integration.durationMs) : '—'}</dd>
                   </div>
                 </dl>
-                {integration.detail?.missing?.length > 0 && (
-                  <p className="sysadmin-integration-missing">
-                    Eksik ayarlar: <span className="tabular">{integration.detail.missing.join(', ')}</span>
-                  </p>
+                {integration.testable && (
+                  <button type="button" className="btn sm" disabled={testing != null} onClick={() => runTest(integration.id)}>
+                    {testing === integration.id ? 'Deneniyor…' : 'Bağlantıyı Test Et'}
+                  </button>
                 )}
-                <div className="sysadmin-integration-actions">
-                  {integration.testable && (
-                    <button type="button" className="btn sm" disabled={testing != null} onClick={() => runTest(integration.id)}>
-                      <Icons.Link size={12} /> {testing === integration.id ? 'Deneniyor…' : 'Bağlantıyı Test Et'}
-                    </button>
-                  )}
-                  {result && (
-                    <span className={`sysadmin-test-result ${result.ok ? 'is-ok' : 'is-fail'}`} role="status">
-                      {result.ok ? <Icons.Check size={12} /> : <Icons.Alert size={12} />} {result.message}
-                    </span>
-                  )}
-                </div>
               </li>
             );
           })}

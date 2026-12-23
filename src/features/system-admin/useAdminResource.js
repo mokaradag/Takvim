@@ -1,5 +1,6 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { AdminRefreshContext } from './AdminRefreshContext.js';
 import { isDataStale, mergeResourceState, shouldRefreshOnReturn } from './adminPolling.js';
 
 /**
@@ -32,6 +33,8 @@ export function useAdminResource(loader, { intervalMs = 10000, enabled = true } 
   const lastUpdatedRef = useRef(null);
   const refreshRef = useRef(() => Promise.resolve());
   const refresh = useCallback(() => refreshRef.current(), []);
+  const refreshSignal = useContext(AdminRefreshContext);
+  const seenSignalRef = useRef(refreshSignal);
 
   useEffect(() => {
     lastUpdatedRef.current = state.lastUpdatedAt;
@@ -137,6 +140,13 @@ export function useAdminResource(loader, { intervalMs = 10000, enabled = true } 
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [enabled, intervalMs, run]);
+
+  // Kancayı kuran istek zaten günceldir; yalnızca sonraki basışlar yeni istek gönderir.
+  useEffect(() => {
+    if (seenSignalRef.current === refreshSignal) return;
+    seenSignalRef.current = refreshSignal;
+    refresh();
+  }, [refresh, refreshSignal]);
 
   return {
     data: state.data,

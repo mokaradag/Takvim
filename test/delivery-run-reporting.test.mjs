@@ -12,6 +12,7 @@ registerServerOnlyShim();
 const { ReminderSettingsView } = await import('../src/features/reminders/ReminderSettingsView.jsx');
 const { BulkReminderAction } = await import('../src/features/reminders/BulkReminderAction.jsx');
 const { DataModeContext, useDataModeTransition } = await import('../src/components/shell/DataModeContext.jsx');
+const { AdminRefreshContext } = await import('../src/features/system-admin/AdminRefreshContext.js');
 const { DEFAULT_REMINDER_SETTINGS } = await import('../src/domain/reminders/reminderPolicy.js');
 const { GET: loadAdminReminderSettings, POST: adminReminderAction, PUT: saveReminderSettings } = await import('../src/app/api/mergen-rota/admin/reminder-settings/route.js');
 const { POST, GET } = await import('../src/app/api/mergen-rota/reminders/run/route.js');
@@ -752,7 +753,7 @@ test('ayar isteği beklenmedik biçimde reddedilirse yükleme ve kaydetme yenide
 
 test('0021 sonrasında durum yenilemesi açık taslağı ve modern işlemleri korur', async (t) => {
   const oldFetch = globalThis.fetch, oldMode = DataModeContext._currentValue;
-  t.after(() => { globalThis.fetch = oldFetch; DataModeContext._currentValue = oldMode; });
+  t.after(() => { globalThis.fetch = oldFetch; DataModeContext._currentValue = oldMode; AdminRefreshContext._currentValue = 0; });
   DataModeContext._currentValue = { dataMode: 'actual' };
   let migrated = false;
   globalThis.fetch = async (input) => {
@@ -770,7 +771,9 @@ test('0021 sonrasında durum yenilemesi açık taslağı ve modern işlemleri ko
   subject().props.onChange({ target: { value: 'Açık taslak' } });
   view.render();
   migrated = true;
-  await operations().props.refresh(); view.render();
+  // Sayfanın tek Yenile düğmesi sayacı artırır; hatırlatma sekmesi de bu sayacı izler.
+  AdminRefreshContext._currentValue += 1;
+  view.render(); await immediate(); view.render();
   assert.equal(operations().props.modern, true);
   assert.equal(subject().props.value, 'Açık taslak');
 });

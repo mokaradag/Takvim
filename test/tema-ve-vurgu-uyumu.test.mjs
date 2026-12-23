@@ -147,7 +147,7 @@ test('yedi vurgu ailesi kurumsal maviyle başlar; önceki ön ayarlar korunur ve
     }
   }
   // Ayarlar yalnız listelenen aileleri gösterir; katalog tek kaynaktır.
-  const swatches = read('src/components/AccentSwatches.jsx');
+  const swatches = read('src/components/AccentDots.jsx');
   assert.match(swatches, /ACCENT_FAMILIES\.map\(/);
   // Kök yalnız ham değeri ve tema tonlarını taşır; --accent'i CSS türetir.
   const properties = new Map();
@@ -404,7 +404,9 @@ test('hatırlatma e-postasının beyaz düzenleme alanında odak çizgisi okunur
 
 test('yönetim başlığındaki uyarılar kart yüzeyinde okunur', () => {
   const css = read('src/app/styles/system-admin.css');
-  assert.equal(bildirimDegeri(css, '.band-head :is(.sysadmin-stale-note, .sysadmin-confirm-text)', 'color'), 'var(--status-blocked-ink)');
+  for (const secici of ['.sysadmin-notice', '.sysadmin-stale-note', '.sysadmin-confirm-text']) {
+    assert.equal(bildirimDegeri(css, secici, 'color'), 'var(--status-blocked-ink)', secici);
+  }
   for (const theme of [light, dark]) {
     assert.ok(contrast(parseColor(token(theme, '--status-blocked-ink')), parseColor(token(theme, '--bg-elev'))) >= 4.5);
   }

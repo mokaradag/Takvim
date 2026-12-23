@@ -34,6 +34,7 @@ const { SystemIntegrationsTab } = await import('../src/features/system-admin/tab
 const { SystemEventsTab } = await import('../src/features/system-admin/tabs/SystemEventsTab.jsx');
 const { SystemPerformanceTab } = await import('../src/features/system-admin/tabs/SystemPerformanceTab.jsx');
 const { TrendChart } = await import('../src/features/system-admin/components/TrendChart.jsx');
+const { AdminRefreshContext } = await import('../src/features/system-admin/AdminRefreshContext.js');
 const { useAdminResource } = await import('../src/features/system-admin/useAdminResource.js');
 const { DataModeContext } = await import('../src/components/shell/DataModeContext.jsx');
 const { HEALTH_STATES } = await import('../src/domain/observability/healthModel.js');
@@ -55,7 +56,7 @@ function findButtonWithText(tree, text) {
 
 /** Görünür etiketiyle eşleşen süzgeç alanının denetimi (`select` / `input`). */
 function findFilterControl(tree, label, type) {
-  const field = findElement(tree, (node) => String(node.props?.className || '').startsWith('sysadmin-filter')
+  const field = findElement(tree, (node) => /^sysadmin-filter(?!s)/.test(String(node.props?.className || ''))
     && JSON.stringify(node.props?.children ?? '').includes(label));
   assert.ok(field, `"${label}" süzgeci bulunmalıdır`);
   const control = findElement(field.props.children, (node) => node.type === type);
@@ -234,9 +235,9 @@ test('Demo Kipinde üretim uçları çağrılmaz ve durum açıkça söylenir', 
   view.render();
 
   assert.deepEqual(calls, [], 'Demo Kipinde yönetim ucu çağrılmamalıdır');
-  const serialized = JSON.stringify(view.output);
-  assert.match(serialized, /Demo Kipi/);
-  assert.match(serialized, /CANLI veri okumaz/);
+  const notice = findElement(view.output, (node) => node.props?.className === 'sysadmin-demo-notice');
+  assert.equal(notice.props.role, 'status');
+  assert.match(JSON.stringify(notice.props.children), /Demo Kipinde canlı veri okunmaz/);
 
   // Sağlık şeridine yenileme işleyicisi VERİLMEZ: şerit `onRefresh`'i doğrudan
   // çağırır ve kaynağın `enabled` bayrağını atlayıp canlı istek gönderirdi.
@@ -244,6 +245,19 @@ test('Demo Kipinde üretim uçları çağrılmaz ve durum açıkça söylenir', 
     && node.type.name === 'SystemHealthStrip');
   assert.ok(strip, 'sağlık şeridi çizilmelidir');
   assert.equal(strip.props.onRefresh, undefined);
+});
+
+test('tek Yenile düğmesi genel durumu ve açık sekmeyi birer kez yeniden okur', async (t) => {
+  t.after(() => { AdminRefreshContext._currentValue = 0; });
+  const loads = [];
+  const loader = async () => { loads.push('okundu'); return { ok: true }; };
+  const view = mountComponent(() => useAdminResource(loader, {}), {});
+  t.after(() => view.unmount());
+  await immediate(); view.render();
+  assert.equal(loads.length, 1, 'ilk okuma tektir');
+  AdminRefreshContext._currentValue = 1;
+  view.render(); await immediate(); view.render(); await immediate();
+  assert.equal(loads.length, 2, 'her basış tek okuma yapar');
 });
 
 test('Gerçek Sistem kipinde genel durum ucu çağrılır', async (t) => {

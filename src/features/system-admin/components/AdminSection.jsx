@@ -2,14 +2,14 @@
 import { Icons } from '../../../components/icons';
 
 /**
- * Yönetim konsolunun bölüm kartı.
+ * Yönetim konsolunun bir bölümü: ortak yüzeyde başlık ve içerik.
  *
  * Yükleme, boş ve hata durumları TEK yerde tanımlanır: her sekme aynı iskelet,
- * aynı boşluk ve aynı başlık hiyerarşisini kullanır.
+ * aynı boşluk ve aynı başlık hiyerarşisini kullanır. Sorun olmaması tek satırdır;
+ * bölümün yerini kaplamaz.
  */
 export function AdminSection({
   title,
-  icon = 'Activity',
   description = null,
   actions = null,
   loading = false,
@@ -21,14 +21,10 @@ export function AdminSection({
   children,
   className = ''
 }) {
-  const Icon = Icons[icon] || Icons.Activity;
   return (
-    <section className={`card sysadmin-section ${className}`.trim()}>
-      <header className="sysadmin-section-head band-head">
-        <div className="sysadmin-section-title">
-          <Icon size={14} aria-hidden="true" />
-          <h3>{title}</h3>
-        </div>
+    <section className={`sysadmin-section ${className}`.trim()}>
+      <header className="sysadmin-section-head">
+        <h3>{title}</h3>
         {description && <p className="sysadmin-section-desc">{description}</p>}
         {actions && <div className="sysadmin-section-actions">{actions}</div>}
       </header>
@@ -40,7 +36,6 @@ export function AdminSection({
         )
           : empty ? (
             <div className="sysadmin-empty">
-              <Icons.Check size={18} aria-hidden="true" />
               <p>{emptyMessage}</p>
               {emptyHint && <small>{emptyHint}</small>}
             </div>

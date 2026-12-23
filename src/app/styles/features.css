@@ -472,9 +472,6 @@
   max-height: var(--app-viewport-h, 100vh);
   width: min(720px, var(--app-viewport-w, 100vw));
 }
-.rel-fields-grid {
-  grid-template-columns: minmax(210px, 1.7fr) minmax(105px, .7fr) minmax(100px, .7fr);
-}
 .task-project-wbs-grid {
   display: grid;
   grid-template-columns: minmax(0, .95fr) minmax(0, 1.35fr);
@@ -626,121 +623,26 @@
   color: var(--text-muted);
 }
 .tasks-bulk-actions .btn:focus-visible,
-.task-action-dialog button:focus-visible,
-.task-finish-offset:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.task-action-dialog button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* Ayarlar · Düzen: her seçenek küçük çizimiyle görünür */
-.layout-settings { grid-column: 1 / -1; }
+/* Hatırlatma bölümleri Sistem Yönetimi yüzeyini ve ince çizgilerini kullanır. */
+.reminder-settings-page > :is(.reminder-summary, .reminder-message, .reminder-result) { padding: 14px 26px; }
 
-.layout-settings .card-title { margin: 0 0 4px; }
+.reminder-metrics { margin: 0; }
 
-.layout-settings .card-sub { margin: 0; }
+.reminder-metrics dt { color: var(--text-muted); font-size: 12.5px; }
 
-.layout-choices {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
-  gap: 26px 40px;
-  padding-top: 14px;
-}
+.reminder-metrics dd { margin: 3px 0 0; font-size: 15px; font-weight: 600; line-height: 1.35; }
 
-.layout-options {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 116px));
-  gap: 14px;
-  margin-top: 12px;
-}
+.reminder-metrics small { display: block; margin-top: 3px; color: var(--text-muted); font-size: 12px; font-weight: 400; line-height: 1.4; }
 
-.layout-options button {
-  display: grid;
-  justify-items: start;
-  align-content: start;
-  gap: 7px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-muted);
-  font-size: 12.5px;
-  font-weight: 550;
-  text-align: left;
-}
-
-.layout-options svg {
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: 6px;
-  outline: 1px solid var(--control-border);
-  background: var(--bg-elev-2);
-}
-
-.layout-options button:hover { color: var(--text); }
-
-.layout-options button:hover svg { outline-color: var(--control-border-hover); }
-
-.layout-options [aria-pressed="true"] {
-  color: var(--selection-ink);
-  font-weight: 650;
-}
-
-.layout-options [aria-pressed="true"] svg, .layout-options [aria-pressed="true"]:hover svg { outline: 2px solid var(--selection-line); }
-
-.layout-options button:focus-visible { outline: none; }
-
-.layout-options button:focus-visible svg {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 3px;
-}
-
-.layout-options .is-sheet {
-  fill: var(--bg-elev);
-  stroke: var(--border-strong);
-  stroke-width: .7;
-}
-
-.layout-options .is-rule { fill: var(--border-strong); }
-
-.layout-options .is-line { fill: color-mix(in oklab, var(--text-dim) 45%, transparent); }
-
-.layout-options .is-mark { fill: var(--selection-ink); }
-
-.layout-options .is-soft { fill: color-mix(in oklab, var(--selection-ink) 28%, transparent); }
-
-.layout-options .is-none { fill: color-mix(in oklab, var(--text-dim) 14%, transparent); }
-
-.task-creation-settings .card-title { margin: 0 0 4px; }
-.task-creation-settings .card-sub { margin-top: 0; }
-.task-creation-settings .set-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(156px, 100%), 1fr));
-  gap: 8px 14px;
-}
-.task-creation-settings .set-row-control { justify-self: end; }
-.task-finish-offset { min-height: 34px; max-width: 100%; }
-
-/* Hatırlatma kartları ortak yönetim teması ve odak renklerini kullanır. */
-.reminder-settings-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; min-height: 0; }
-.reminder-settings-page > .sysadmin-section { min-width: 0; }
-.reminder-overview { border-top: 2px solid var(--accent); }
-.reminder-metrics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1px;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--border);
-  overflow: hidden;
-}
-.reminder-metrics > div { padding: 13px 14px; background: var(--bg-elev-2); min-width: 0; }
-.reminder-metrics dt { color: var(--text-muted); font-size: 11.5px; font-weight: 650; }
-.reminder-metrics dd { margin: 5px 0 0; font-size: 15px; font-weight: 680; line-height: 1.35; }
-.reminder-metrics small { color: var(--text-muted); display: block; margin-top: 4px; line-height: 1.4; }
 .reminder-operation-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .reminder-operation-actions .primary { margin-inline-start: auto; }
 .reminder-note { margin: 0; font-size: 12px; line-height: 1.5; }
-.reminder-policies { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.reminder-policies > section { min-width: 0; }
+.reminder-policies { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.reminder-policies > section + section { border-left: 1px solid var(--border); }
+
 .reminder-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .reminder-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .reminder-field-label { font-size: 12px; font-weight: 650; color: var(--text-muted); }
@@ -748,20 +650,24 @@
 .reminder-duration > input { width: min(116px, 100%); }
 .reminder-duration > select { flex: 1 0 65px; }
 .reminder-summary {
-  margin: 0; display: flex; align-items: center; gap: 7px; padding: 9px 11px;
-  border: 1px solid var(--chrome-border); border-radius: var(--r-md); background: var(--accent-soft);
-  font-size: 12px; line-height: 1.55;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
 }
+
 .reminder-warning-inline { margin: 0; font-size: 12px; color: var(--c-amber); }
 .reminder-message { font-size: 12.5px; }
 .reminder-message.success { color: var(--status-done-ink); }
 .reminder-message.warning { color: color-mix(in oklab, var(--status-overdue) 60%, var(--text)); }
 .reminder-message.error { color: var(--status-overdue-ink); }
-.reminder-result { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); white-space: pre-line; }
-.reminder-counts { display: flex; gap: 6px; flex-wrap: wrap; padding: 0; margin: 0; list-style: none; }
-.reminder-counts li { padding: 4px 8px; background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: var(--r-sm); font-size: 12px; }
+.reminder-result { margin: 0; white-space: pre-line; }
+.reminder-counts { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; padding: 0; color: var(--text-muted); font-size: 13px; list-style: none; }
 .reminder-counts strong { margin-inline-start: 4px; }
-.reminder-template-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px; }
+.reminder-template-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 28px; }
 .reminder-template-edit, .reminder-email-preview { min-width: 0; display: flex; flex-direction: column; gap: 9px; }
 .reminder-restore { align-self: flex-start; }
 .reminder-preview-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
@@ -770,14 +676,21 @@
 .reminder-preview-subject strong { margin-inline-end: 5px; }
 .reminder-email-preview iframe { width: 100%; height: 410px; border: 1px solid var(--border); border-radius: var(--r-md); background: #f0f4f9; }
 .reminder-save-bar {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-  padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md);
-  background: var(--bg-elev-2); color: var(--text-muted); font-size: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 26px;
+  background: var(--bg-elev);
+  color: var(--text-muted);
+  font-size: 13px;
 }
+
 .reminder-save-bar.is-dirty { position: sticky; bottom: 0; z-index: var(--z-sticky); }
 .reminder-history-scroll {
   max-height: clamp(96px, calc(var(--app-viewport-h, 100vh) - 260px), 380px);
-  overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md);
+  overflow: auto;
 }
 .reminder-history-scroll .tbl { min-width: 655px; }
 .reminder-history-scroll .tbl thead th { background: var(--table-head-bg); z-index: var(--z-sticky); }
@@ -788,16 +701,14 @@
   .reminder-template-workspace { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
-  .reminder-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .reminder-policies { grid-template-columns: minmax(0, 1fr); }
+  .reminder-policies > section + section { border-top: 1px solid var(--border); border-left: 0; }
+  .reminder-settings-page > :is(.reminder-summary, .reminder-message, .reminder-result), .reminder-save-bar { padding-inline: 16px; }
   .reminder-operation-actions .primary { margin-inline-start: 0; }
-  .reminder-settings-page .sysadmin-section-head { flex-wrap: wrap; }
   .reminder-settings-page .sysadmin-section-desc { order: 2; flex: 1 1 100%; }
 }
 @media (max-width: 440px) {
-  .reminder-settings-page > .sysadmin-section, .reminder-policies > .sysadmin-section { padding-inline: 11px; }
   .reminder-grid { grid-template-columns: minmax(0, 1fr); }
-  .reminder-metrics > div { padding: 8px; }
   .reminder-operation-actions > button { flex: 1 1 100%; }
 }
 

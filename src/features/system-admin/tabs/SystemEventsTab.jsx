@@ -108,7 +108,6 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
     return (
       <AdminSection
         title="İşletim olayları"
-        icon="Alert"
         empty
         emptyMessage="Demo Kipinde işletim olayları okunmaz."
         emptyHint="Gerçek Sistem verisine geçerek uyarıları, olay geçmişini ve ilişkilendirme kimliklerini görüntüleyin."
@@ -118,6 +117,7 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
 
   const alerts = data?.alerts || [];
   const events = data?.events || [];
+  const filtered = Object.entries(EMPTY_FILTERS).some(([key, value]) => filters[key] !== value);
   // Çekmece HER render'da güncel listeden çözülür: onay ve yoklama sonrası
   // ekranda kaydın son durumu durur.
   const detail = selection
@@ -147,37 +147,47 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
   ];
 
   return (
-    <div className="col" style={{ gap: 14 }}>
-      <div className="card sysadmin-filters" role="search">
+    <div className="sysadmin-sheet">
+      <div className="sysadmin-filters" role="search">
+        <label className="sysadmin-filter sysadmin-filter-grow">
+          <span className="sr-only">Ara</span>
+          <input
+            className="input"
+            type="search"
+            value={filters.search}
+            placeholder="Özet ya da olay kodu ara"
+            onChange={(event) => setFilter('search', event.target.value)}
+          />
+        </label>
         <label className="sysadmin-filter">
-          <span>Ağırlık</span>
+          <span className="sr-only">Ağırlık</span>
           <select className="input" value={filters.severity} onChange={(event) => setFilter('severity', event.target.value)}>
-            <option value="">Tümü</option>
+            <option value="">Tüm ağırlıklar</option>
             {(data?.filters?.severities || []).map((option) => (
               <option key={option.id} value={option.id}>{option.label}</option>
             ))}
           </select>
         </label>
         <label className="sysadmin-filter">
-          <span>Bileşen</span>
+          <span className="sr-only">Bileşen</span>
           <select className="input" value={filters.component} onChange={(event) => setFilter('component', event.target.value)}>
-            <option value="">Tümü</option>
+            <option value="">Tüm bileşenler</option>
             {(data?.filters?.components || []).map((option) => (
               <option key={option.id} value={option.id}>{option.label}</option>
             ))}
           </select>
         </label>
         <label className="sysadmin-filter">
-          <span>Olay kodu</span>
+          <span className="sr-only">Olay kodu</span>
           <select className="input" value={filters.code} onChange={(event) => setFilter('code', event.target.value)}>
-            <option value="">Tümü</option>
+            <option value="">Tüm kodlar</option>
             {(data?.filters?.codes || []).map((option) => (
               <option key={option.id} value={option.id}>{option.id}</option>
             ))}
           </select>
         </label>
         <label className="sysadmin-filter">
-          <span>Zaman aralığı</span>
+          <span className="sr-only">Zaman aralığı</span>
           <select className="input" value={filters.range} onChange={(event) => setFilter('range', event.target.value)}>
             {Object.values(TIME_RANGES).map((option) => (
               <option key={option.id} value={option.id}>{option.label}</option>
@@ -185,31 +195,21 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
           </select>
         </label>
         <label className="sysadmin-filter">
-          <span>Uyarı durumu</span>
+          <span className="sr-only">Uyarı durumu</span>
           <select className="input" value={filters.state} onChange={(event) => setFilter('state', event.target.value)}>
-            <option value="active">Yalnızca açık</option>
-            <option value="all">Çözülenler dâhil</option>
+            <option value="active">Açık uyarılar</option>
+            <option value="all">Çözülen uyarılar dâhil</option>
           </select>
         </label>
-        <label className="sysadmin-filter sysadmin-filter-grow">
-          <span>Ara</span>
-          <input
-            className="input"
-            type="search"
-            value={filters.search}
-            placeholder="Özet ya da olay kodu"
-            onChange={(event) => setFilter('search', event.target.value)}
-          />
-        </label>
-        <button type="button" className="btn ghost sm" onClick={() => { setFilters({ ...EMPTY_FILTERS }); setOffset(0); }}>
-          <Icons.Close size={12} /> Süzgeçleri temizle
+        <button type="button" className="btn ghost sm" hidden={!filtered} onClick={() => { setFilters({ ...EMPTY_FILTERS }); setOffset(0); }}>
+          Süzgeçleri temizle
         </button>
       </div>
 
-      {notice && <p className="sysadmin-stale-note" role="status">{notice}</p>}
+      <p className="sysadmin-notice" role="status" aria-live="polite">{notice}</p>
 
       {data?.schemaReady === false && (
-        <div className="card sysadmin-warning" role="status">
+        <div className="sysadmin-warning" role="status">
           <Icons.Database size={14} aria-hidden="true" />
           Olay ve uyarı tabloları bulunamadı. <code>database/MR_Upgrade_0012_System_Observability.sql</code> betiği
           çalıştırılmadan kalıcı olay geçmişi tutulmaz.
@@ -218,8 +218,6 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
 
       <AdminSection
         title="Uyarılar"
-        icon="Bell"
-        description="Aynı koşul tek uyarıda toplanır; sayaç yinelemeyi gösterir. Çözme kararını sağlık değerlendirmesi verir."
         loading={resource.loading}
         error={requestError}
         empty={!resource.loading && !requestError && alerts.length === 0}
@@ -230,22 +228,24 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
             <Icons.Alert size={13} aria-hidden="true" /> {acknowledgeError}
           </p>
         )}
-        <ul className="sysadmin-alert-list">
+        <ul className="sysadmin-issues">
           {alerts.map((alert) => (
-            <li key={alert.id} className={`sysadmin-alert sysadmin-alert-${severityTone(alert.severity)}`}>
-              <div className="sysadmin-alert-head">
-                <span className={`sysadmin-badge sysadmin-badge-${severityTone(alert.severity)}`}>{severityLabel(alert.severity)}</span>
+            <li key={alert.id} className="sysadmin-issue">
+              <span className={`sysadmin-badge sysadmin-badge-${severityTone(alert.severity)}`}>{severityLabel(alert.severity)}</span>
+              <div className="sysadmin-issue-copy">
                 <strong>{alert.summary}</strong>
-                <span className="sysadmin-chip">{alertStateLabel(alert.state)}</span>
-                {alert.occurrenceCount > 1 && <span className="sysadmin-chip">×{alert.occurrenceCount}</span>}
+                <span className="sysadmin-issue-meta">
+                  {[
+                    alert.component,
+                    alert.code,
+                    alertStateLabel(alert.state),
+                    alert.occurrenceCount > 1 && `${alert.occurrenceCount} kez`,
+                    `İlk ${formatRelativeTime(alert.firstSeenAt)}`,
+                    `Son ${formatRelativeTime(alert.lastSeenAt)}`
+                  ].filter(Boolean).join(' · ')}
+                </span>
               </div>
-              <div className="sysadmin-alert-meta">
-                <span className="tabular">{alert.code}</span>
-                <span>{alert.component}</span>
-                <span>İlk: {formatRelativeTime(alert.firstSeenAt)}</span>
-                <span>Son: {formatRelativeTime(alert.lastSeenAt)}</span>
-              </div>
-              <div className="sysadmin-alert-actions">
+              <div className="sysadmin-issue-actions">
                 <button type="button" className="btn ghost sm" onClick={() => selectDetail({ kind: 'alert', id: alert.id })}>
                   Ayrıntı
                 </button>
@@ -257,7 +257,7 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
                     disabled={acknowledging != null}
                     onClick={() => acknowledge(alert.id)}
                   >
-                    <Icons.Check size={12} /> {acknowledging === alert.id ? 'Onaylanıyor…' : 'Onayla'}
+                    {acknowledging === alert.id ? 'Onaylanıyor…' : 'Onayla'}
                   </button>
                 )}
               </div>
@@ -268,8 +268,7 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
 
       <AdminSection
         title="Olay geçmişi"
-        icon="Table"
-        description={`Toplam ${total} kayıt. Özdeş olaylar yazılırken tek satırda toplanır.`}
+        description={`${total} kayıt`}
         loading={resource.loading}
         error={requestError}
         empty={!resource.loading && !requestError && events.length === 0}

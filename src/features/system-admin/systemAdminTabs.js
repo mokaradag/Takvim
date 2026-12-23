@@ -7,13 +7,13 @@ import { ADMIN_TABS } from '../../domain/observability/eventModel.js';
  * ayrılır, ikinci bir sekme katmanı açılmaz.
  */
 export const SYSTEM_ADMIN_TABS = Object.freeze([
-  { id: ADMIN_TABS.OVERVIEW, label: 'Genel Durum', icon: 'Dashboard' },
-  { id: ADMIN_TABS.PERFORMANCE, label: 'Performans', icon: 'Chart' },
-  { id: ADMIN_TABS.QUEUES, label: 'Kuyruklar ve İşler', icon: 'Layers' },
-  { id: ADMIN_TABS.EVENTS, label: 'Hatalar ve Olaylar', icon: 'Alert' },
-  { id: ADMIN_TABS.INTEGRATIONS, label: 'Entegrasyonlar', icon: 'Link' },
-  { id: ADMIN_TABS.PRESENCE, label: 'Aktif Kullanıcılar', icon: 'Users' },
-  { id: ADMIN_TABS.REMINDERS, label: 'Hatırlatma E-postaları', icon: 'Mail' }
+  { id: ADMIN_TABS.OVERVIEW, label: 'Genel Durum' },
+  { id: ADMIN_TABS.PERFORMANCE, label: 'Performans' },
+  { id: ADMIN_TABS.QUEUES, label: 'Kuyruklar ve İşler' },
+  { id: ADMIN_TABS.EVENTS, label: 'Hatalar ve Olaylar' },
+  { id: ADMIN_TABS.INTEGRATIONS, label: 'Entegrasyonlar' },
+  { id: ADMIN_TABS.PRESENCE, label: 'Aktif Kullanıcılar' },
+  { id: ADMIN_TABS.REMINDERS, label: 'Hatırlatma E-postaları' }
 ]);
 
 export const DEFAULT_SYSTEM_ADMIN_TAB = ADMIN_TABS.OVERVIEW;

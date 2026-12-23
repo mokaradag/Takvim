@@ -1,7 +1,6 @@
 'use client';
 import { useCallback, useMemo } from 'react';
 import { DataTable } from '../../../components/DataTable.jsx';
-import { Icons } from '../../../components/icons';
 import { PRESENCE_ACTIVE_WINDOW_MS, isPresenceActive } from '../../../domain/presence/presenceModel.js';
 import { AdminSection } from '../components/AdminSection.jsx';
 import { MetricTile } from '../components/MetricTile.jsx';
@@ -88,7 +87,6 @@ export function SystemPresenceTab({ enabled = true }) {
     return (
       <AdminSection
         title="Aktif kullanıcılar"
-        icon="Users"
         empty
         emptyMessage="Demo Kipinde varlık verisi okunmaz."
         emptyHint="Gerçek Sistem verisine geçerek son üç dakikada nabız görülen kullanıcıları izleyin."
@@ -100,36 +98,22 @@ export function SystemPresenceTab({ enabled = true }) {
   return (
     <div className="sysadmin-presence">
       <div className="sysadmin-tile-grid sysadmin-presence-metrics">
-        <MetricTile label="Şu anda aktif" value={metrics.activeCount} icon="Users" tone="ok"
-          hint={`Son ${activeMinutes} dakikada nabız görülen kullanıcı`} />
-        <MetricTile label="Son 15 dk aktif" value={metrics.recentCount} icon="Clock"
-          hint="Kısa süre önce uygulamayı kullanan kişi sayısı" />
-        <MetricTile label="Aktif direktörlük" value={metrics.directorateCount} icon="Layers"
-          hint="Şu anda aktif kullanıcıların direktörlük sayısı" />
-        <MetricTile label="Aktif müdürlük" value={metrics.departmentCount} icon="Briefcase"
-          hint="Şu anda aktif kullanıcıların müdürlük sayısı" />
+        <MetricTile label="Şu anda aktif" value={metrics.activeCount} />
+        <MetricTile label="Son 15 dakikada aktif" value={metrics.recentCount} />
+        <MetricTile label="Aktif direktörlük" value={metrics.directorateCount} />
+        <MetricTile label="Aktif müdürlük" value={metrics.departmentCount} />
       </div>
 
       <AdminSection
         title="Aktif kullanıcılar"
-        icon="Users"
-        description={`Aktif = son ${activeMinutes} dakika içinde kimliği doğrulanmış nabız. Liste son 15 dakikayı kapsar.`}
+        description={`Son ${activeMinutes} dakikada etkin olanlar “aktif” sayılır; liste son 15 dakikayı kapsar.`}
         loading={presence.loading}
         error={!data && presence.error ? (presence.error.message || presence.error.code) : null}
         empty={!presence.loading && Boolean(data) && users.length === 0}
         emptyMessage="Şu anda etkin kullanıcı görünmüyor."
         emptyHint={data?.enabled === false ? 'Varlık tablosu bu kurulumda henüz oluşturulmamış.' : null}
         className="sysadmin-presence-section"
-        actions={(notice || presence.lastUpdatedAt) && (
-          <>
-            {notice && <span className="sysadmin-stale-note">{notice}</span>}
-            {presence.lastUpdatedAt && (
-              <span className="sysadmin-updated tabular">
-                <Icons.Refresh size={11} aria-hidden="true" /> {new Date(presence.lastUpdatedAt).toLocaleTimeString('tr-TR')}
-              </span>
-            )}
-          </>
-        )}
+        actions={notice && <span className="sysadmin-stale-note" role="status">{notice}</span>}
       >
         {/* Kaydırma `.sysadmin-presence-scroll` üzerindedir ve içinde
             satırlar etkileşimli değildir: kap odaklanabilir olmazsa klavye
