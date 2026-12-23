@@ -317,7 +317,7 @@ try {
     const categoryCard = page.locator('.rich-tip.interactive').filter({
       has: page.locator('.rich-tip-title').and(page.getByText(category, { exact: true }))
     });
-    await categoryCard.getByRole('button', { name: 'Tüm görevleri gör', exact: true }).click();
+    await categoryCard.getByRole('button', { name: /görevin tamamını aç$|^Ayrıntılı listeyi aç$/ }).click();
     const modal = page.locator('.kpi-task-modal');
     const original = await modal
       .locator('tbody tr')
