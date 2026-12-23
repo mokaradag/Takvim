@@ -11,6 +11,7 @@ const { DataModeIndicator } = await import('../src/components/shell/DataModeIndi
 const { UnsavedChangesGuard } = await import('../src/components/shell/UnsavedChangesGuard.jsx');
 const { TaskDetailOverlay } = await import('../src/features/task-detail/TaskDetailOverlay.jsx');
 const { ScheduleRequestCenter } = await import('../src/features/schedule-change/ScheduleRequestCenter.jsx');
+const { RequestTask } = await import('../src/features/schedule-change/requestParts.jsx');
 
 function fixture() {
   const task = { id: 't1', version: 'v1', task: 'Başlangıç', projectId: 'p1', wbsId: 'w1', assigneeIds: ['100'], sorumlu: ['Aynı Ad'], status: 'todo', priority: 'medium', description: 'Not', deps: [] };
@@ -238,7 +239,7 @@ test('bildirim ayrıntısındaki Görevi aç doğru kimliği çağırır ve eri�
     center.render();
     const selected = input(center.output, (node) => typeof node.type === 'function' && node.props?.request);
     details = mountComponent(selected.type, selected.props);
-    await input(details.output, (node) => node.type === 'button' && String(node.props.children).includes('Görevi aç')).props.onClick();
+    await input(details.output, (node) => node.type === RequestTask).props.onOpen();
     details.render();
     assert.deepEqual(opened, ['t1']);
     assert.ok(findElement(details.output, (node) => node.props?.role === 'alert'));

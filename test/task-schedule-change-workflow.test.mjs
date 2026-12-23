@@ -750,7 +750,9 @@ test('görev çekmecesi tarih talebi eylemini ve ortak modal erişilebilirlik s�
   assert.match(focusTrapReExport, /export \{ useModalFocusTrap \} from '\.\.\/\.\.\/hooks\/useModalFocusTrap\.js'/);
   const provider = readFileSync(new URL('../src/state/AppStateProvider.jsx', import.meta.url), 'utf8');
   const dialog = readFileSync(new URL('../src/features/schedule-change/ScheduleChangeDialog.jsx', import.meta.url), 'utf8');
-  const requestCenter = readFileSync(new URL('../src/features/schedule-change/ScheduleRequestCenter.jsx', import.meta.url), 'utf8');
+  const details = readFileSync(new URL('../src/features/schedule-change/ScheduleRequestDetails.jsx', import.meta.url), 'utf8');
+  // Karşılaştırma tablosu öneri ve karar pencerelerinde ortaktır.
+  const parts = readFileSync(new URL('../src/features/schedule-change/requestParts.jsx', import.meta.url), 'utf8');
 
   assert.match(overlay, /canProposeSchedule: !isCreating && draftAccess\.canProposeSchedule/);
   assert.match(drawer, /<ScheduleChangeDialog/);
@@ -760,13 +762,12 @@ test('görev çekmecesi tarih talebi eylemini ve ortak modal erişilebilirlik s�
   assert.match(focusTrap, /useEffect\(\(\) => \{\s*closeRef\.current = onClose;\s*blockedRef\.current = blocked;\s*\}, \[onClose, blocked\]\);/);
   assert.match(dialog, /<DateInput[\s\S]*?disabled=\{busy\}/);
   assert.match(dialog, /name="scheduleChangeReason"[\s\S]*?disabled=\{busy\}/);
-  assert.match(requestCenter, /name="scheduleDecisionNote"[\s\S]*?disabled=\{busy\}/);
-  assert.match(dialog, /<table className="schedule-compare">[\s\S]*<thead>[\s\S]*<tbody>/);
-  assert.match(requestCenter, /<table className="schedule-compare">[\s\S]*<thead>[\s\S]*<tbody>/);
-  assert.doesNotMatch(dialog, /role="table"/);
-  assert.doesNotMatch(requestCenter, /role="table"/);
-  const styles = readFileSync(new URL('../src/app/styles/features.css', import.meta.url), 'utf8');
-  assert.match(styles, /\.schedule-status\.modified/);
+  assert.match(details, /name="scheduleDecisionNote"[\s\S]*?disabled=\{busy\}/);
+  assert.match(parts, /<table className=\{`schedule-compare[\s\S]*<thead>[\s\S]*<tbody>/);
+  for (const source of [dialog, details]) {
+    assert.match(source, /<DateComparison/);
+    assert.doesNotMatch(source, /role="table"/);
+  }
   assert.match(provider, /refreshError: reloadResult\.error \|\| reloadResult/);
   assert.match(provider, /projectWriteFailure\('schedule-change\/decide',[\s\S]*ACTUAL_MODE_REQUIRED/);
   const decideStart = provider.indexOf('const decideScheduleChange');

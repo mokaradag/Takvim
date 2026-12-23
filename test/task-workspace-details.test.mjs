@@ -65,10 +65,11 @@ test('tek alt satırdaki İlk/Önceki/Sonraki/Son ve uç sayfa kilitleri', () =>
   button('Sonraki görev sayfası').props.onClick(); assert.equal(page, 2);
   button('İlk sayfa').props.onClick(); assert.equal(page, 0);
   assert.ok(findElement(render(), (node) => node.props?.className === 'task-date-legend'));
-  const single = TaskTablePagination({ page: 0, pageCount: 1, setPage });
-  for (const label of ['İlk sayfa', 'Önceki görev sayfası', 'Sonraki görev sayfası', 'Son sayfa']) {
-    assert.equal(findElement(single, (node) => node.props?.['aria-label'] === label).props.disabled, true);
-  }
+  // Tek sayfada gidilecek yer yoktur: devre dışı düğmeler yerine şerit çizilmez.
+  assert.equal(TaskTablePagination({ page: 0, pageCount: 1, setPage }), null);
+  const legendOnly = TaskTablePagination({ page: 0, pageCount: 1, setPage, showDateLegend: true });
+  assert.ok(findElement(legendOnly, (node) => node.props?.className === 'task-date-legend'));
+  assert.equal(findElement(legendOnly, (node) => node.type === 'button'), null);
 });
 
 test('komut paleti plan görünümlerini adıyla bulur; yönetim sayfası yalnızca yöneticide görünür', () => {

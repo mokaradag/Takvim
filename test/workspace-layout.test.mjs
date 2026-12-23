@@ -9,11 +9,13 @@ const { DashboardView } = await import('../src/features/dashboard/DashboardView.
 const { ReportsView, PerformanceReportsView } = await import('../src/features/reports/ReportsView.jsx');
 const { TaskActivitiesView } = await import('../src/features/reports/TaskActivitiesView.jsx');
 const { ScheduleRequestsView } = await import('../src/features/schedule-change/ScheduleRequestsView.jsx');
+const { RequestDesk } = await import('../src/features/schedule-change/RequestDesk.jsx');
+const { RequestTable } = await import('../src/features/schedule-change/RequestList.jsx');
 const { AssignmentCoordinationView } = await import('../src/features/assignment-coordination/AssignmentCoordinationView.jsx');
 const { DateRangeFilter } = await import('../src/components/DateRangeFilter.jsx');
 const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-const css = postcss.parse(read('src/app/styles/features.css'));
+const css = postcss.parse(read('src/app/styles/features.css') + read('src/app/styles/requests.css'));
 function declaration(selector, property) {
   let value;
   css.walkRules(selector, (rule) => rule.walkDecls(property, (decl) => { value = decl.value; }));
@@ -95,22 +97,23 @@ test('Görev Hareketleri yalnız etkin paneli esnetir ve satırlar için kaydır
 
 test('Talepler bütün sekmelerinde Görev Hareketleri ile aynı tema tablosunu korur', (t) => {
   state(t);
+  globalThis[CLIENT_STATE].session = { dataMode: 'actual' };
   const requests = mountComponent(ScheduleRequestsView, {});
   const activities = mountComponent(TaskActivitiesView, {});
   t.after(() => { requests.unmount(); activities.unmount(); });
   const tabs = findElement(requests.output, (node) => node.props?.role === 'tablist').props.children;
   for (const tab of tabs) {
     tab.props.onClick(); requests.render();
-    // Atama Koordinasyonu sekmesi kendi görünümünü çizer; sığ çizimde ayrı
-    // bileşen olarak görünür ve aynı tema tablosu orada doğrulanır.
-    const table = findElement(requests.output, (node) => node.type === 'table');
-    if (table) assert.ok(table.props.className.split(' ').includes('enterprise-table'));
-    else assert.ok(findElement(requests.output, (node) => node.type === AssignmentCoordinationView));
+    // Atama Koordinasyonu sekmesi kendi sorgusunu taşır; liste ve tablo dört
+    // sekmede de aynı ortak yüzeydedir.
+    assert.ok(findElement(requests.output, (node) => [RequestDesk, AssignmentCoordinationView].includes(node.type)));
   }
   const coordination = mountComponent(AssignmentCoordinationView, {});
   t.after(() => coordination.unmount());
-  assert.ok(findElement(coordination.output, (node) => node.type === 'table')
-    .props.className.split(' ').includes('enterprise-table'));
+  const desk = findElement(coordination.output, (node) => node.type === RequestDesk);
+  const table = mountComponent(RequestTable, { rows: [], columns: desk.props.columns });
+  t.after(() => table.unmount());
+  assert.ok(findElement(table.output, (node) => node.type === 'table').props.className.split(' ').includes('enterprise-table'));
   assert.ok(findElement(activities.output, (node) => node.type === 'table').props.className.split(' ').includes('enterprise-table'));
   // Tablo başlığı ortak kurumsal başlık belirtecini, seçim dili ise kurumsal mavi
   // seçim belirteçlerini kullanır; vurgu ailesi değişse de tablo dili değişmez.

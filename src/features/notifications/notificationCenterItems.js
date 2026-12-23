@@ -23,6 +23,18 @@ export const SCHEDULE_STATUS_LABELS = Object.freeze({
   STALE: 'Güncelliğini yitirdi'
 });
 
+/** Talep ve atama durumlarının ortak simgesi (bkz. ui.jsx · StatusIcon). */
+const REQUEST_STATUS_ICONS = Object.freeze({
+  PENDING: 'in_progress',
+  ACCEPTED: 'done',
+  APPROVED: 'done',
+  REJECTED: 'rejected',
+  CHANGE_REQUESTED: 'changed',
+  CANCELLATION_REQUESTED: 'changed'
+});
+
+export const requestStatusIcon = (status) => REQUEST_STATUS_ICONS[status] || 'cancelled';
+
 function scheduleItem(request) {
   const actionable = Boolean(request.isDecisionOwner) && request.status === 'PENDING'
     && request.taskAvailable !== false;
@@ -32,7 +44,7 @@ function scheduleItem(request) {
     sortAt: request.decidedAt || request.createdAt || null,
     actionable,
     statusLabel: SCHEDULE_STATUS_LABELS[request.status] || request.status,
-    statusClass: String(request.status || '').toLowerCase(),
+    statusIcon: requestStatusIcon(request.status),
     headline: actionable
       ? 'Kararınız bekleniyor'
       : request.status === 'PENDING'
@@ -49,7 +61,7 @@ function coordinationItem(record) {
   return {
     ...record,
     statusLabel: COORDINATION_STATUS_LABELS[record.status] || record.status,
-    statusClass: `coordination-${String(record.status || '').toLowerCase()}`,
+    statusIcon: requestStatusIcon(record.status),
     headline: record.actionable
       ? 'Kararınız bekleniyor'
       : notice
@@ -66,7 +78,7 @@ function taskEventItem(notification) {
   return {
     ...notification,
     statusLabel: assigned ? 'Görev atandı' : 'Sorumluluk kaldırıldı',
-    statusClass: assigned ? 'coordination-approved' : 'coordination-cancelled',
+    statusIcon: assigned ? 'done' : 'cancelled',
     headline: many
       ? `${notification.taskCount} görev ${assigned ? 'atandı' : 'sorumluluğunuzdan çıkarıldı'}`
       : assigned ? 'Size görev atandı' : 'Görev sorumluluğunuz kaldırıldı',

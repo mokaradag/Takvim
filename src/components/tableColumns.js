@@ -8,7 +8,7 @@ import { numericMatchesFilter } from './numericMatchesFilter.js';
  * `type`: text | multi | number | date. `value(row)` süzülen değerdir; çoklu
  * sütunda dizi de olabilir. `options` değerin görünen adı ve simgesidir,
  * `order` seçeneklerin sabit sırası (ör. durum sırası).
- * `control: { value, onChange, options }` süzgeci dışarıda tutulan tek seçimli sütundur;
+ * `control: { type?, value, onChange, options? }` süzgeci dışarıda tutulan sütundur (varsayılan: tek seçim);
  * satırlar tabloya zaten süzülmüş gelir.
  */
 const list = (value) => (Array.isArray(value) ? value : [value ?? '']);

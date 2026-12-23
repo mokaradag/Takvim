@@ -2,7 +2,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icons } from '../../components/icons.jsx';
-import { fmt } from '../../scheduling/dates/index.js';
 import {
   useAssignmentCoordinations,
   useNotificationSummary,
@@ -14,157 +13,14 @@ import {
 import { AssignmentCoordinationDialog } from '../assignment-coordination/AssignmentCoordinationDialog.jsx';
 import {
   NOTIFICATION_SOURCES,
-  SCHEDULE_STATUS_LABELS,
   notificationCenterCounts,
   notificationCenterItems
 } from '../notifications/notificationCenterItems.js';
-import { SCHEDULE_DATE_ROWS, requestDates, scheduleDifferenceSummary } from './scheduleChangePresentation.js';
+import { ScheduleRequestDetails } from './ScheduleRequestDetails.jsx';
+import { RequestStatus } from './requestParts.jsx';
+import { requestDates, scheduleDifferenceSummary } from './scheduleChangePresentation.js';
 import { reduceScheduleRequestCenterOpen, scheduleRequestCenterViewState } from './scheduleRequestCenterState.js';
-import { selectFresherRecord } from './requestInboxPresentation.js';
 import { useModalFocusTrap } from './useModalFocusTrap.js';
-
-export const STATUS_LABELS = SCHEDULE_STATUS_LABELS;
-
-function requestHeadline(request) {
-  if (request.status === 'PENDING') return 'Tarih değişikliği talebi';
-  return `Tarih değişikliği ${STATUS_LABELS[request.status]?.toLocaleLowerCase('tr-TR') || 'sonuçlandı'}`;
-}
-
-export function ScheduleRequestDetails({ request: requestProp, onClose, onDecide, onOpenTask, restoreFocusRef }) {
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  const [notice, setNotice] = useState(null);
-  const [committedState, setCommittedState] = useState(null);
-  const request = selectFresherRecord(requestProp, committedState?.record, { supersededVersion: committedState?.baseVersion });
-  const decisionAvailable = request.isDecisionOwner && request.status === 'PENDING' && request.taskAvailable !== false;
-  const current = requestDates(request, 'original');
-  const proposed = requestDates(request, 'proposed');
-  const summary = scheduleDifferenceSummary(current, proposed);
-  const closeRef = useRef(null);
-  const dialogRef = useRef(null);
-
-  useModalFocusTrap({
-    containerRef: dialogRef,
-    initialFocusRef: closeRef,
-    restoreFocusRef,
-    onClose,
-    blocked: busy
-  });
-
-  const decide = async (decision) => {
-    const submittedVersion = request.version ?? null;
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    let result;
-    try {
-      result = await onDecide(request.id, decision, message.trim());
-    } catch (decisionError) {
-      setError(decisionError?.message || 'Talep kararı kaydedilemedi.');
-      return;
-    } finally {
-      setBusy(false);
-    }
-    if (!result?.ok) {
-      setError(result?.error?.message || result?.message || 'Talep kararı kaydedilemedi.');
-      return;
-    }
-    if (result.value?.request) setCommittedState({ record: result.value.request, baseVersion: submittedVersion });
-    if (result.value?.outcome === 'STALE') {
-      setError(result.value.message);
-      return;
-    }
-    // Karar kaydedildi ama görünüm yenilenemedi: kullanıcıya açıkça bildirilir.
-    if (result.refreshError) {
-      setNotice(`Karar kaydedildi. Ancak görünüm yenilenemedi: ${result.refreshError.message || 'bilinmeyen hata'}. Verileri yenileyin.`);
-      return;
-    }
-    onClose();
-  };
-
-  return (
-    <div className="schedule-modal-layer">
-      <button className="schedule-modal-backdrop" type="button" aria-label="Talep ayrıntısını kapat" onClick={onClose} disabled={busy} />
-      <section ref={dialogRef} className="schedule-modal schedule-request-details" role="dialog" aria-modal="true" aria-labelledby="schedule-request-title" tabIndex={-1}>
-        <header className="schedule-modal-head">
-          <div>
-            <span className={`schedule-status ${request.status.toLowerCase()}`}>{STATUS_LABELS[request.status] || request.status}</span>
-            <h2 id="schedule-request-title">{requestHeadline(request)}</h2>
-            <p>{request.requesterName} · {request.projectCode ? `${request.projectCode} · ` : ''}{request.taskTitle}</p>
-          </div>
-          <button ref={closeRef} className="icon-btn" type="button" onClick={onClose} aria-label="Kapat" disabled={busy}><Icons.Close size={15} /></button>
-        </header>
-
-        <table className="schedule-compare">
-          <caption className="sr-only">Talep tarih karşılaştırması</caption>
-          <thead>
-            <tr className="schedule-compare-head">
-              <th scope="col"><span className="sr-only">Tarih alanı</span></th>
-              <th scope="col">Mevcut</th>
-              <th scope="col">Önerilen</th>
-            </tr>
-          </thead>
-          <tbody>
-            {SCHEDULE_DATE_ROWS.map(({ key, label }) => (
-              <tr className="schedule-compare-row" key={key}>
-                <th scope="row">{label}</th>
-                {/* Bkz. ScheduleChangeDialog: iki hücre de kullanıcının tarih
-                    biçimiyle çizilir. */}
-                <td className="tabular">{current[key] ? fmt(current[key], 'dd MMM yyyy') : '—'}</td>
-                <td className="tabular schedule-proposed-date">{proposed[key] ? fmt(proposed[key], 'dd MMM yyyy') : '—'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {summary.length > 0 && <div className="schedule-difference-summary">{summary.map((item) => <span key={item}>{item}</span>)}</div>}
-
-        <div className="schedule-request-message">
-          <strong>Talep notu</strong>
-          <p>{request.requesterMessage || 'Açıklama eklenmedi.'}</p>
-        </div>
-        {request.decisionMessage && (
-          <div className="schedule-request-message decision">
-            <strong>Karar notu</strong>
-            <p>{request.decisionMessage}</p>
-          </div>
-        )}
-        {decisionAvailable && (
-          <label className="schedule-message-field">
-            <span>Yanıt notu <small>(isteğe bağlı)</small></span>
-            <textarea className="input" rows={2} maxLength={2000} name="scheduleDecisionNote" value={message} disabled={busy} onChange={(event) => setMessage(event.target.value)} />
-          </label>
-        )}
-        {error && <div className="schedule-modal-error" role="alert"><Icons.Alert size={13} /> {error}</div>}
-        {notice && <div className="schedule-modal-error" role="status"><Icons.Alert size={13} /> {notice}</div>}
-        <footer className="schedule-modal-actions">
-          <button className="btn" type="button" disabled={busy || request.taskAvailable === false} title={request.taskAvailable === false ? 'Görev silinmiş veya proje kapatılmış.' : undefined} onClick={async () => {
-            setBusy(true);
-            setError(null);
-            try {
-              const result = await onOpenTask(request.taskId);
-              if (result?.ok === false) setError(result.error?.message || 'Görev açılamadı.');
-              else onClose();
-            } catch (openError) {
-              setError(openError.message || 'Görev açılamadı.');
-            } finally { setBusy(false); }
-          }}>
-            Görevi aç
-          </button>
-          <div style={{ flex: 1 }} />
-          {decisionAvailable ? <>
-            <button className="btn schedule-reject" type="button" disabled={busy} onClick={() => decide('REJECT')}>
-              Reddet
-            </button>
-            <button className="btn primary" type="button" disabled={busy} aria-busy={busy} onClick={() => decide('ACCEPT')}>
-              <Icons.Check size={13} /> {busy ? 'Kaydediliyor…' : 'Kabul et'}
-            </button>
-          </> : <button className="btn primary" type="button" onClick={onClose} disabled={busy}>Tamam</button>}
-        </footer>
-      </section>
-    </div>
-  );
-}
 
 /**
  * Bildirimden açılan kipli pencereler gövdeye taşınır.
@@ -317,7 +173,7 @@ export function ScheduleRequestCenter({ onNavigate }) {
                     await mark([item]);
                     if (openFailure) setNotificationError(openFailure);
                   }}>
-                    <span className={`schedule-status ${item.statusClass}`}>{item.statusLabel}</span>
+                    <RequestStatus icon={item.statusIcon} label={item.statusLabel} />
                     <strong>{item.headline}{item.unread && <span className="schedule-new-label">Yeni</span>}</strong>
                     <small>{item.subtitle}</small>
                     {/* Yedek metin YALNIZCA tarih talebine aittir: künyesi boş

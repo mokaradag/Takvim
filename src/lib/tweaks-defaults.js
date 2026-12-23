@@ -18,6 +18,8 @@ export const TWEAK_DEFAULTS = {
   taskWindow: 'yan',
   // Ekip: harita | masa | tablo (bkz. features/team/teamViews.js).
   teamView: 'harita',
+  // Talepler: kutu | tablo (bkz. features/schedule-change/requestsViews.js).
+  requestsView: 'kutu',
   // Günün özeti: günde bir kez, yalnızca bakılacak bir şey varsa açılır.
   dailyBrief: true,
   showArchivedProjects: false,

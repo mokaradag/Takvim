@@ -286,7 +286,7 @@ export default function AppShell() {
 
   const renderView = () => {
     switch (view) {
-      case 'talepler': return <ScheduleRequestsView key={currentUser?.employeeNo ?? currentUser?.id} />;
+      case 'talepler': return <ScheduleRequestsView key={currentUser?.employeeNo ?? currentUser?.id} view={t.requestsView} onViewChange={(view) => setTweak('requestsView', view)} />;
       case 'ozet': return (
         <DashboardView
           focusPreference={t.homeFocus}

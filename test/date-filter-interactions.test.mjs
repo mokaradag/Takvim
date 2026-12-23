@@ -480,9 +480,7 @@ for (const modal of [false, true])
       selectDay('2026-09-15');
       click(button('Uygula'));
       assert.equal(document.querySelectorAll('tbody tr').length, 100);
-      assert.ok(
-        document.querySelector('.task-table-pagination').textContent.includes('Sayfa 1 / 1')
-      );
+      assert.equal(document.querySelector('.task-table-pagination'), null, 'tek sayfada gezinme gösterilmez');
       click(columnFilter('Termin'));
       click(button('Temizle'));
       assert.ok(

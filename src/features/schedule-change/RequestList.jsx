@@ -1,0 +1,125 @@
+'use client';
+import { Fragment } from 'react';
+import { ColumnHead } from '../../components/useTableColumns.jsx';
+import { Icons } from '../../components/icons.jsx';
+import { Avatar } from '../../components/ui.jsx';
+import { RequestStatus } from './requestParts.jsx';
+import { dateTime, requestTime } from './requestInboxPresentation.js';
+
+const ROW_ICONS = { SCHEDULE_REQUEST: Icons.Calendar, ASSIGNMENT_COORDINATION: Icons.UserPlus };
+
+function Unread({ row }) {
+  return row.unread ? <span className="request-unread" title="Yeni"><span className="sr-only">Yeni</span></span> : null;
+}
+
+function InboxRow({ row, current, onOpen }) {
+  const Mark = ROW_ICONS[row.source];
+  return (
+    <li>
+      <button type="button" className="request-row" data-unread={row.unread || undefined} aria-current={current || undefined} onClick={(event) => onOpen(row, event.currentTarget)}>
+        {row.own && Mark ? <span className="request-mark" aria-hidden="true"><Mark size={16} /></span> : <Avatar name={row.actorName || 'Bilinmeyen'} employeeNo={row.actorSicil} lookupPerson={false} size="md" />}
+        <span>
+          <b>{row.own ? row.taskTitle : row.actorName || '—'}</b>
+          <small>{row.ask}</small>
+          <small>{row.own ? row.projectLabel : row.taskTitle}</small>
+        </span>
+        <em>
+          <time dateTime={row.createdAt || undefined} title={dateTime(row.createdAt)}>{requestTime(row.createdAt)}</time>
+          <Unread row={row} />
+          {!row.actionable && <RequestStatus icon={row.statusIcon} label={row.statusLabel} />}
+        </em>
+      </button>
+    </li>
+  );
+}
+
+/** Gelen kutusunun sol sütunu. `grouped`: karar bekleyenler bildirimlerden ayrılır. */
+export function RequestList({ rows, openKey, onOpen, label, grouped = false }) {
+  const waiting = grouped ? rows.filter((row) => row.actionable) : [];
+  const rest = grouped ? rows.filter((row) => !row.actionable) : rows;
+  const list = (items) => items.map((row) => <InboxRow key={row.key} row={row} current={row.key === openKey} onOpen={onOpen} />);
+  return (
+    <div className="request-list" role="group" aria-label={label}>
+      {waiting.length > 0 && <><h3>Kararınızı bekliyor</h3><ul>{list(waiting)}</ul></>}
+      {waiting.length > 0 && rest.length > 0 && <h3>Bildirimler</h3>}
+      {rest.length > 0 && <ul>{list(rest)}</ul>}
+    </div>
+  );
+}
+
+function TitleCell({ row, open, expandable, onOpen }) {
+  return (
+    <td>
+      <button type="button" className="detail-task-link" aria-expanded={expandable ? open : undefined} onClick={(event) => onOpen(row, event.currentTarget)}>
+        {row.taskTitle} {expandable && open ? <Icons.ChevronDown size={12} /> : <Icons.ChevronRight size={12} />}
+      </button>
+      <Unread row={row} />
+      <small>{row.projectLabel}</small>
+    </td>
+  );
+}
+
+function PersonCell({ name, sicil, note }) {
+  return (
+    <td>
+      <span className="request-person">
+        <Avatar name={name || 'Bilinmeyen'} employeeNo={sicil} lookupPerson={false} size="sm" />
+        <span>{name || '—'}<small className="tabular">{[sicil, note].filter(Boolean).join(' · ')}</small></span>
+      </span>
+    </td>
+  );
+}
+
+const CELLS = {
+  ask: ({ row }) => <td>{row.category}{row.detail && <small className="request-lines">{row.detail}</small>}</td>,
+  actor: ({ row }) => <PersonCell name={row.actorName} sicil={row.actorSicil} />,
+  assignee: ({ row }) => <PersonCell name={row.item.assigneeName} sicil={row.item.assigneeSicil} />,
+  organization: ({ row }) => <td>{row.item.assigneeOrganization || '—'}</td>,
+  date: ({ row }) => <td className="tabular">{dateTime(row.createdAt)}</td>,
+  // Satır açıkken karar düğmeleri ayrıntıdadır; aynı karar iki yerde sunulmaz.
+  status: ({ row, open, decide, busy }) => (
+    <td>
+      {row.quick.length > 0 && !open ? (
+        <span className="request-quick">
+          {row.quick.map((option) => (
+            <button key={option.decision} type="button" className={`btn sm${option.primary ? ' primary' : ''}`} disabled={busy}
+              aria-label={`${option.label}: ${row.taskTitle}`} onClick={() => decide(row, option)}>{option.label}</button>
+          ))}
+        </span>
+      ) : <>
+        <RequestStatus icon={row.statusIcon} label={row.statusLabel} />
+        {row.decidedAt && <small className="tabular">{dateTime(row.decidedAt)}</small>}
+        {!row.taskAvailable && <small>Görev silinmiş veya proje kapalı</small>}
+      </>}
+    </td>
+  )
+};
+
+/** Karar tablosu: her sütun kendi başlığından süzülür; satır açılınca karar altında durur. */
+export function RequestTable({ rows, columns, openKey, onOpen, label, expandable, detail, decide, busy }) {
+  return (
+    <div className="detail-list-scroll">
+      <table className="table detail-list-table enterprise-table">
+        <caption className="sr-only">{label}</caption>
+        <thead><tr>{columns.map((column) => <ColumnHead key={column.key} column={column} />)}</tr></thead>
+        <tbody>
+          {rows.map((row) => {
+            const open = row.key === openKey;
+            return (
+              <Fragment key={row.key}>
+                <tr data-unread={row.unread || undefined} aria-current={open || undefined}>
+                  {columns.map(({ key }) => {
+                    if (key === 'title') return <TitleCell key={key} row={row} open={open} expandable={expandable && row.source !== 'TASK_EVENT'} onOpen={onOpen} />;
+                    const Cell = CELLS[key];
+                    return <Cell key={key} row={row} open={open && Boolean(detail)} decide={decide} busy={busy} />;
+                  })}
+                </tr>
+                {open && detail && <tr className="request-expanded"><td colSpan={columns.length}>{detail}</td></tr>}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

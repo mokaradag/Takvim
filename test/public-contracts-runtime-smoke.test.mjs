@@ -195,6 +195,7 @@ test("ince ayar varsayılanı uygulamanın tükettiği ayarları tam sunar", () 
     'homeLayout',
     'landingView',
     'planDetails',
+    'requestsView',
     'showArchivedProjects',
     'showEmblem',
     'taskWindow',

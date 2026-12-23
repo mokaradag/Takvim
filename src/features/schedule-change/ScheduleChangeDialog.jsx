@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DateInput } from '../../components/DateInput.jsx';
-import { fmt } from '../../scheduling/dates/index.js';
 import { Icons } from '../../components/icons.jsx';
+import { DateComparison, PlanShift } from './requestParts.jsx';
 import {
   reconcileScheduleProposal,
   scheduleDifferenceSummary,
@@ -25,8 +25,8 @@ export function ScheduleChangeDialog({ task, onCancel, onSubmit, fields = null }
   const messageRef = useRef(null);
   const dialogRef = useRef(null);
   const dirtyDateFieldsRef = useRef(new Set());
-  // Özet de yalnızca sorulan alanları karşılaştırır: gizli bir alan farklı
-  // görünse bile kullanıcı onu önermiyor.
+  // Yalnızca sorulan alanlar karşılaştırılır: gizli bir alan farklı görünse
+  // bile kullanıcı onu önermiyor.
   const summary = useMemo(
     () => scheduleDifferenceSummary(current, proposed, rows),
     [current, proposed, rows]
@@ -95,7 +95,6 @@ export function ScheduleChangeDialog({ task, onCancel, onSubmit, fields = null }
       <form ref={dialogRef} className="schedule-modal" role="dialog" aria-modal="true" aria-labelledby="schedule-change-title" onSubmit={submit} tabIndex={-1}>
         <header className="schedule-modal-head">
           <div>
-            <span className="schedule-modal-eyebrow"><Icons.Calendar size={12} /> Plan onayı</span>
             <h2 id="schedule-change-title">Yeni tarih öner</h2>
             <p>
               {targetOnly
@@ -106,46 +105,25 @@ export function ScheduleChangeDialog({ task, onCancel, onSubmit, fields = null }
           <button className="icon-btn" type="button" onClick={onCancel} aria-label="Kapat" disabled={busy}><Icons.Close size={15} /></button>
         </header>
 
-        <table className="schedule-compare">
-          <caption className="sr-only">Mevcut ve önerilen görev tarihleri</caption>
-          <thead>
-            <tr className="schedule-compare-head">
-              <th scope="col"><span className="sr-only">Tarih alanı</span></th>
-              <th scope="col">Mevcut</th>
-              <th scope="col">Önerilen</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ key, label }) => (
-              <tr className="schedule-compare-row" key={key}>
-                <th scope="row">{label}</th>
-                {/* Tarih, kullanıcının biçim tercihiyle çizilir. Ham saklanan
-                    değer yazıldığında aynı iletişim kutusunda iki farklı tarih
-                    biçimi görünüyordu (`scheduleDifferenceSummary` zaten `fmt`
-                    kullanır). */}
-                <td className="tabular">{current[key] ? fmt(current[key], 'dd MMM yyyy') : '—'}</td>
-                <td>
-                  <DateInput
-                    value={proposed[key] || ''}
-                    onChange={(value) => {
-                      dirtyDateFieldsRef.current.add(key);
-                      setProposed((dates) => ({ ...dates, [key]: value || null }));
-                    }}
-                    ariaLabel={`${label} önerisi`}
-                    allowEmpty
-                    disabled={busy}
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
-        {summary.length > 0 && (
-          <div className="schedule-difference-summary">
-            {summary.map((item) => <span key={item}>{item}</span>)}
-          </div>
-        )}
+        <PlanShift current={current} proposed={{ ...current, ...proposed }} />
+        <DateComparison
+          caption="Mevcut ve önerilen görev tarihleri"
+          current={current}
+          proposed={proposed}
+          rows={rows}
+          renderProposed={(key, label) => (
+            <DateInput
+              value={proposed[key] || ''}
+              onChange={(value) => {
+                dirtyDateFieldsRef.current.add(key);
+                setProposed((dates) => ({ ...dates, [key]: value || null }));
+              }}
+              ariaLabel={`${label} önerisi`}
+              allowEmpty
+              disabled={busy}
+            />
+          )}
+        />
 
         <label className="schedule-message-field">
           <span>Değişiklik gerekçesi</span>
@@ -165,7 +143,7 @@ export function ScheduleChangeDialog({ task, onCancel, onSubmit, fields = null }
         <footer className="schedule-modal-actions">
           <button className="btn" type="button" onClick={onCancel} disabled={busy}>Vazgeç</button>
           <button className="btn primary" type="submit" disabled={busy} aria-busy={busy}>
-            <Icons.Calendar size={13} /> {busy ? 'Gönderiliyor…' : 'Değişiklik öner'}
+            {busy ? 'Gönderiliyor…' : 'Değişiklik öner'}
           </button>
         </footer>
       </form>

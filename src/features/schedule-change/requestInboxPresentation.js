@@ -1,4 +1,6 @@
 import {
+  COORDINATION_DECISIONS,
+  COORDINATION_DECISION_LABELS,
   COORDINATION_MODES,
   COORDINATION_STATUS_LABELS
 } from '../../domain/assignment/assignmentCoordination.js';
@@ -8,7 +10,9 @@ import {
   REQUEST_INBOX_CATEGORIES,
   REQUEST_INBOX_CATEGORY_LABELS
 } from '../../domain/notifications/requestInbox.js';
-import { SCHEDULE_STATUS_LABELS } from '../notifications/notificationCenterItems.js';
+import { fmt } from '../../scheduling/dates/index.js';
+import { SCHEDULE_STATUS_LABELS, requestStatusIcon } from '../notifications/notificationCenterItems.js';
+import { SCHEDULE_DATE_ROWS, dateDifference, requestDates, scheduleDifferenceSummary } from './scheduleChangePresentation.js';
 
 /**
  * Talepler birleşik tablosunun satır sunumu — SAF dönüşüm.
@@ -180,18 +184,44 @@ export function selectFresherRecord(incoming, retained, { supersededVersion = nu
   return incoming;
 }
 
+/** Talebin en belirleyici kayması: önce hedef bitiş, sonra planlanan bitiş ve başlangıç. */
+function scheduleShift(item) {
+  const current = requestDates(item, 'original');
+  const proposed = requestDates(item, 'proposed');
+  const changed = [...SCHEDULE_DATE_ROWS].reverse().find(({ key }) => current[key] !== proposed[key]);
+  return changed ? dateDifference(current[changed.key], proposed[changed.key]) : '';
+}
+
+/** Listede kısa zaman: bugün saat, dün, bu hafta gün adı, daha eskisi tarih. */
+export function requestTime(value, now = new Date()) {
+  if (!value) return '';
+  const at = new Date(value);
+  const day = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const days = Math.round((day(now) - day(at)) / 86_400_000);
+  if (days === 0) return at.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  if (days === 1) return 'Dün';
+  if (days > 1 && days < 7) return at.toLocaleDateString('tr-TR', { weekday: 'long' });
+  return fmt(day(at));
+}
+
+export function dateTime(value) {
+  return value ? new Date(value).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+}
+
 function scheduleRow(item) {
   const actionable = Boolean(item.isDecisionOwner) && item.status === 'PENDING' && item.taskAvailable !== false;
   return {
     category: REQUEST_INBOX_CATEGORY_LABELS.SCHEDULE_REQUEST,
     statusLabel: SCHEDULE_STATUS_LABELS[item.status] || item.status,
-    statusClass: String(item.status || '').toLowerCase(),
+    statusIcon: requestStatusIcon(item.status),
     actorName: item.requesterName,
     actorSicil: item.requesterSicil,
-    detail: '',
+    ask: ['Tarih değişikliği', scheduleShift(item)].filter(Boolean).join(', '),
+    detail: scheduleDifferenceSummary(requestDates(item, 'original'), requestDates(item, 'proposed')).join('\n'),
     createdAt: item.createdAt,
     decidedAt: item.decidedAt,
-    actionable
+    actionable,
+    quick: actionable ? [{ decision: 'REJECT', label: 'Reddet' }, { decision: 'ACCEPT', label: 'Kabul et', primary: true }] : []
   };
 }
 
@@ -200,31 +230,40 @@ function coordinationRow(item) {
   return {
     category: notice ? REQUEST_INBOX_CATEGORY_LABELS.ASSIGNMENT_NOTICE : REQUEST_INBOX_CATEGORY_LABELS.ASSIGNMENT_REQUEST,
     statusLabel: COORDINATION_STATUS_LABELS[item.status] || item.status,
-    statusClass: `coordination-${String(item.status || '').toLowerCase()}`,
+    statusIcon: requestStatusIcon(item.status),
     actorName: item.requesterName,
     actorSicil: item.requesterSicil,
+    ask: `${item.assigneeName || 'Personel'} için atama${notice ? ' bildirimi' : ''}`,
     detail: item.assigneeName ? `Görevlendirilen: ${item.assigneeName}` : '',
     createdAt: item.createdAt,
     decidedAt: item.decidedAt,
-    actionable: Boolean(item.actionable)
+    actionable: Boolean(item.actionable),
+    // Satırdan yalnızca ilk talebin onayı ve reddi verilir; not isteyen kararlar ayrıntıdadır.
+    quick: item.actionable && item.status === 'PENDING'
+      ? [COORDINATION_DECISIONS.REJECT, COORDINATION_DECISIONS.APPROVE].filter((decision) => item.allowedDecisions?.includes(decision))
+        .map((decision) => ({ decision, label: COORDINATION_DECISION_LABELS[decision], primary: decision === COORDINATION_DECISIONS.APPROVE }))
+      : []
   };
 }
 
 function taskEventRow(item) {
   const assigned = item.kind === TASK_NOTIFICATION_KINDS.TASK_ASSIGNED;
   const count = Number(item.taskCount || 1);
+  const category = count > 1
+    ? `${count} görev ${assigned ? 'atandı' : 'sorumluluğunuzdan çıkarıldı'}`
+    : REQUEST_INBOX_CATEGORY_LABELS[assigned ? 'TASK_ASSIGNED' : 'TASK_UNASSIGNED'];
   return {
-    category: count > 1
-      ? `${count} görev ${assigned ? 'atandı' : 'sorumluluğunuzdan çıkarıldı'}`
-      : REQUEST_INBOX_CATEGORY_LABELS[assigned ? 'TASK_ASSIGNED' : 'TASK_UNASSIGNED'],
+    category,
+    ask: category,
     statusLabel: assigned ? 'Görev atandı' : 'Sorumluluk kaldırıldı',
-    statusClass: assigned ? 'coordination-approved' : 'coordination-cancelled',
+    statusIcon: assigned ? 'done' : 'cancelled',
     actorName: item.actorName,
     actorSicil: item.actorSicil,
     detail: '',
     createdAt: item.occurredAt,
     decidedAt: null,
-    actionable: false
+    actionable: false,
+    quick: []
   };
 }
 
@@ -235,8 +274,10 @@ export function requestInboxRow(item) {
     : source === NOTIFICATION_SOURCES.TASK_EVENT ? taskEventRow(item) : scheduleRow(item);
   return {
     ...row,
+    item,
     key: requestInboxKey(item),
     source,
+    own: Boolean(item?.isRequester),
     unread: Boolean(item?.unread),
     taskAvailable: item?.taskAvailable !== false,
     taskTitle: item?.taskTitle || (source === NOTIFICATION_SOURCES.TASK_EVENT ? 'Görev' : 'Silinen görev'),

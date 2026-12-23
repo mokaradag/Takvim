@@ -26,6 +26,7 @@ import {
 import { APP_FAVICON_DATA_URI, APP_FAVICON_PNG_DATA_URI } from '../src/lib/appFavicon.js';
 
 const { ScheduleRequestCenter } = await import('../src/features/schedule-change/ScheduleRequestCenter.jsx');
+const { RequestHead } = await import('../src/features/schedule-change/requestParts.jsx');
 const { AssignmentCoordinationDialog } = await import('../src/features/assignment-coordination/AssignmentCoordinationDialog.jsx');
 const { ExternalAssigneePicker } = await import('../src/features/assignment-coordination/ExternalAssigneePicker.jsx');
 const { DirectoryPersonSearch } = await import('../src/features/assignment-coordination/DirectoryPersonSearch.jsx');
@@ -43,7 +44,7 @@ test('bölüm dışı atama bildirimi zil ve ayrıntı penceresinde aynı başl�
   assert.equal(notificationCenterItems({ assignmentCoordinations: [record] })[0].headline, 'Bölüm dışı atama bildirimi');
   const dialog = mountComponent(AssignmentCoordinationDialog, { record, onClose() {} });
   try {
-    assert.equal(findElement(dialog.output, (node) => node.type === 'h2').props.children, 'Bölüm dışı atama bildirimi');
+    assert.equal(findElement(dialog.output, (node) => node.type === RequestHead).props.title, 'Bölüm dışı atama bildirimi');
     for (const file of ['src/features/notifications/notificationCenterItems.js', 'src/features/assignment-coordination/AssignmentCoordinationDialog.jsx']) {
       assert.doesNotMatch(read(file), /Kurum dışı atama bildirimi/);
     }
@@ -236,6 +237,8 @@ test('koordinasyon penceresi izin verilen eylemleri ve Sicil künyesini gösteri
     assert.equal(labels.some((label) => label.includes('Reddet')), true);
     assert.equal(labels.some((label) => label.includes('Atamanın Kaldırılmasını İste')), false);
     // Alternatif öneri Sicil ile seçilir; ad eşleşmesi kullanılmaz.
+    findElement(view.output, (node) => node.type === 'button' && /Başka kişi öner/.test(JSON.stringify(node.props.children))).props.onClick();
+    view.render();
     assert.ok(findElement(view.output, (node) => node.type === DirectoryPersonSearch));
     const facts = findElement(view.output, (node) => node.props?.className === 'coordination-facts');
     assert.match(JSON.stringify(facts), /"Sicil ","900"/);
@@ -559,7 +562,9 @@ test('sekme değişimi açık talep çekmecesini kapatır', () => {
   // önüne çekmece kendiliğinden yeniden açılıyordu.
   const source = read('src/features/schedule-change/ScheduleRequestsView.jsx');
   const selectTab = source.slice(source.indexOf('const selectTab = (id) => {'), source.indexOf('const tabCount'));
-  assert.match(selectTab, /setSelected\(null\);/);
+  assert.match(selectTab, /setActiveTab\(id\);/);
+  // Seçim ortak yüzeyin durumudur; yüzey sekmeyle birlikte yeniden kurulur.
+  assert.match(source, /<RequestDesk[\s\S]*?key=\{activeTab\}/);
 });
 
 /* ── Marka ───────────────────────────────────────────────────── */

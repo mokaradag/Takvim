@@ -533,7 +533,8 @@ const TRAP_LAYERS = {
   'src/features/dashboard/KpiTaskModal.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/dashboard/widgets/WidgetCard.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/schedule-change/ScheduleChangeDialog.jsx': [['--z-modal', 'schedule-modal-layer']],
-  'src/features/schedule-change/ScheduleRequestCenter.jsx': [['--z-modal', 'schedule-modal-layer'], ['--z-popover', 'schedule-request-popover']],
+  'src/features/schedule-change/ScheduleRequestCenter.jsx': [['--z-popover', 'schedule-request-popover']],
+  'src/features/schedule-change/ScheduleRequestDetails.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/system-admin/components/DetailDrawer.jsx': [['--z-drawer', 'drawer']],
   'src/features/task-detail/TaskComposer.jsx': [['--z-drawer', 'composer-layer']],
   'src/features/task-detail/TaskWindow.jsx': [['--z-drawer', 'task-window']],
@@ -963,7 +964,7 @@ test('Görevi aç ile açılan görev çekmecesi odağı alır; kapanan pencere 
   lower.render(false);
 
   await openNotification(toggle, /Kararınız bekleniyor.*Mehmet Kaya/);
-  await act(async () => { click(button('Görevi aç', document.querySelector('.schedule-modal-layer'))); });
+  await act(async () => { click(document.querySelector('.schedule-modal-layer .request-task')); });
   assert.equal(modalLayers().length, 0, 'görev açılınca pencere kapanır');
   await nextFrame();
   assert.ok(lower.host.contains(document.activeElement), 'odak açılan görev çekmecesindedir');

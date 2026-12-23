@@ -259,14 +259,13 @@ body.high-contrast :is(.seg, .switch-track) { box-shadow: inset 0 0 0 1px var(--
   border: 0;
   background: none;
 }
-:is(.date-range-filter, .tasks-toolbar, .calendar-toolbar, .gantt-page-controls, .gantt-toolbar, .activity-filters, .request-filters, .sysadmin-filters, .kpi-organization-filters)
+:is(.date-range-filter, .tasks-toolbar, .calendar-toolbar, .gantt-page-controls, .gantt-toolbar, .activity-filters, .sysadmin-filters, .kpi-organization-filters)
   :is(.input, .searchable-select-trigger, .topbar-search, .date-input-shell, .btn) { min-height: 34px; }
-:is(.date-range-filter, .activity-filters, .request-filters) label > span,
-.request-filters .request-project-filter > span,
+:is(.date-range-filter, .activity-filters) label > span,
 .date-range-filter-label { color: var(--text-muted); font-weight: 600; }
 /* Yalnız metin olan ikincil düğmeler (Filtreleri temizle, Yenile) şeritte
    düğme olarak okunur: ince çerçeveli yüzey. */
-:is(.tasks-toolbar, .calendar-toolbar, .activity-filters, .request-filters, .sysadmin-filters) .btn.ghost {
+:is(.tasks-toolbar, .calendar-toolbar, .activity-filters, .sysadmin-filters) .btn.ghost {
   border-color: var(--control-border);
   background: var(--bg-elev);
 }

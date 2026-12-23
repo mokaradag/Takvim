@@ -10,7 +10,8 @@ import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
 import { DATE_FILTER_PRESETS } from './dateMatchesFilter.js';
 import { Icons } from './icons';
 
-export function DateFilterableTH({ label, title, align, sortKey, firstSort, onSort, filter, onFilter, style }) {
+/** `presets`: gösterilecek hazır seçimler; verilmezse hepsi. */
+export function DateFilterableTH({ label, title, align, sortKey, firstSort, onSort, filter, onFilter, style, presets }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef(null);
   const active = !!filter;
@@ -27,13 +28,14 @@ export function DateFilterableTH({ label, title, align, sortKey, firstSort, onSo
           onClose={() => setOpen(false)}
           sort={sortKey}
           onSort={onSort}
+          presets={presets}
         />
       )}
     </th>
   );
 }
 
-function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSort }) {
+function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSort, presets }) {
   const initial = value && typeof value === 'object' ? value : {};
   const [mode, setMode] = useState(initial.mode || 'preset');
   const [preset, setPreset] = useState(initial.preset || '');
@@ -155,7 +157,7 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
 
           {mode === 'preset' && (
             <div className="date-filter-preset">
-              {DATE_FILTER_PRESETS.map(([key, text]) => (
+              {DATE_FILTER_PRESETS.filter(([key]) => !presets || presets.includes(key)).map(([key, text]) => (
                 <button key={key} className={preset === key ? 'active' : ''} onClick={() => setPreset(preset === key ? '' : key)}>{text}</button>
               ))}
             </div>

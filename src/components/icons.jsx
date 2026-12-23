@@ -55,6 +55,8 @@ export const Icons = {
   // Yükleme: yukarı ok ve tepsi.
   Upload: (p) => <Icon {...p} d='<path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>' />,
   Chart: (p) => <Icon {...p} d='<path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-7"/>' />,
+  UserPlus: (p) => <Icon {...p} d='<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>' />,
+  Send: (p) => <Icon {...p} d='<path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4z"/>' />,
   Users: (p) => <Icon {...p} d='<path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>' />,
   Search: (p) => <Icon {...p} d='<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>' />,
   Plus: (p) => <Icon {...p} d='<path d="M12 5v14M5 12h14"/>' />,
