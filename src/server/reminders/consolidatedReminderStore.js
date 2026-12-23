@@ -12,7 +12,7 @@ import { decodeRowVersion } from './reminderStore.js';
 import { readRecipientProgress } from './reminderRecipientProgress.js';
 import {
   reminderCandidatePageSql, SELECTED_REMINDER_TASKS_SQL, RECORDED_REMINDER_OCCURRENCES_SQL,
-  FINISH_CONSOLIDATED_MESSAGE_SQL, RELEASE_CONSOLIDATED_CLAIMS_SQL, REMINDER_OPERATIONS_SQL, REMINDER_SCHEDULER_COLUMNS, consolidatedRecipientRowsSql,
+  FINISH_CONSOLIDATED_MESSAGE_SQL, RELEASE_CONSOLIDATED_CLAIMS_SQL, reminderOperationsSql, REMINDER_SCHEDULER_COLUMNS, consolidatedRecipientRowsSql,
   claimConsolidatedMessageSql, reminderTestRecipientSql, reserveReminderTestSql, startConsolidatedMessageSql
 } from './consolidatedReminderQueries.js';
 
@@ -249,7 +249,6 @@ function operationCounts(stats = {}) {
 }
 
 const HISTORY_COUNTS = ['emails', 'tasks', 'recipients'];
-const MAX_INT = 2147483647;
 
 /** Adresten gelen süzgeçler; tanınmayan değer süzgeç sayılmaz. */
 function historyFilters({ from, to, category, result, ...counts } = {}) {
@@ -287,9 +286,8 @@ export async function loadReminderOperations(executor, { page = 1, trigger = nul
   request.input('offset', sql.Int, offset);
   request.input('take', sql.Int, HISTORY_PAGE_SIZE + 1);
   const narrowed = historyFilters(filters);
-  // Süzgeç yokken her kaynaktan yalnızca sayfa kadar satır okunur; süzülen sonuç
-  // hesaplanan alanlara bakar ve bütün geçmişi tarar.
-  request.input('historyBound', sql.Int, Object.values(narrowed).some((value) => value != null) ? MAX_INT : offset + HISTORY_PAGE_SIZE + 1);
+  const calculated = [narrowed.result, narrowed.emailsMin, narrowed.emailsMax].some((value) => value != null);
+  if (!calculated) request.input('historyBound', sql.Int, offset + HISTORY_PAGE_SIZE + 1);
   for (const name of ['firstDay', 'lastDay']) request.input(name, sql.Date, narrowed[name]);
   request.input('categoryMask', sql.TinyInt, narrowed.categoryMask);
   request.input('result', sql.VarChar(20), narrowed.result);
@@ -297,7 +295,7 @@ export async function loadReminderOperations(executor, { page = 1, trigger = nul
   request.input('beforeAt', sql.DateTime2(3), before?.at ?? null);
   request.input('beforeTrigger', sql.VarChar(12), before?.trigger ?? null);
   request.input('beforeId', sql.BigInt, before?.id ?? null);
-  const result = await request.query(REMINDER_OPERATIONS_SQL);
+  const result = await request.query(reminderOperationsSql(calculated));
   const [entries = [], totals = []] = result.recordsets || [];
   return { ...reminderHistoryPage(entries, currentPage), stats: operationCounts(totals[0]) };
 }

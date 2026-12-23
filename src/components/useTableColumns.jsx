@@ -72,7 +72,13 @@ export function EmptyRow({ table, columns, children = 'Kayıt yok.' }) {
   return (
     <tr className="table-empty">
       <td colSpan={columns}>
-        {table.active ? <>Süzgeçlerle eşleşen satır yok. <button type="button" className="btn ghost sm" onClick={table.clear}>Süzgeçleri temizle</button></> : children}
+        {table.active ? <>Süzgeçlerle eşleşen satır yok. <button type="button" className="btn ghost sm" onClick={(event) => {
+          const owner = event.currentTarget.closest('table');
+          const heading = owner?.querySelector('thead button:not(:disabled)');
+          if (heading) heading.focus();
+          else if (owner) { owner.tabIndex = -1; owner.focus(); }
+          table.clear();
+        }}>Süzgeçleri temizle</button></> : children}
       </td>
     </tr>
   );

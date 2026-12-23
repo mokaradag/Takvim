@@ -490,6 +490,13 @@ for (const invalidBody of [false, true]) {
     const section = history();
     assert.ok(section.props.error);
     assert.equal(findElement(section.type(section.props), (node) => node.props?.children === 'Sonraki').props.disabled, true);
+    const action = (label) => findElement(section.type(section.props), (node) => node.props?.children === label);
+    assert.ok(action('Yeniden dene'));
+    action('Süzgeçleri temizle').props.onClick();
+    view.render(); await immediate();
+    pending.at(-1)(Response.json({ consolidationReady: true, operations: { page: 1, history: [] } }));
+    await immediate(); view.render();
+    assert.ok(table());
   });
 }
 
@@ -1084,7 +1091,7 @@ test('eski kurtarma hatasının geçmişi günlük kabulü korur, başarısız d
   assert.equal(stats.emailsToday, 1);
 });
 
-test('geçmiş sorgusunun her değişkeni bir kez tanımlanır; süzülen sorgu bütün geçmişi tarar', async () => {
+test('geçmiş sorgusunda değişkenler benzersizdir ve erken sınır yalnız kaynakta süzülebilen alanlara uygulanır', async () => {
   const { loadReminderOperations } = await import('../src/server/reminders/consolidatedReminderStore.js');
   const run = async (filters) => {
     const inputs = new Map();
@@ -1106,7 +1113,14 @@ test('geçmiş sorgusunun her değişkeni bir kez tanımlanır; süzülen sorgu 
   const narrowed = (await run({ from: '2026-12-01', to: '2026-02-30', category: 'TODAY', result: 'PARTIAL', emails: '2-', tasks: 'x' })).inputs;
   assert.deepEqual(['firstDay', 'lastDay', 'categoryMask', 'result', 'emailsMin', 'emailsMax', 'tasksMin'].map((name) => narrowed.get(name)),
     ['2026-12-01', null, 2, 'PARTIAL', 2, null, null]);
-  assert.equal(narrowed.get('historyBound'), 2147483647);
+  assert.equal(narrowed.has('historyBound'), false);
+  const computed = await run({ emails: '1-' });
+  assert.doesNotMatch(computed.statement, /TOP \(@historyBound\)|ORDER BY occurrence.RecordedAt/);
+  const dated = await run({ from: '2026-12-01', tasks: '1-' });
+  assert.equal(dated.inputs.get('historyBound'), 21);
+  assert.equal(dated.statement.match(/occurrence.RecordedAt >= CAST/g).length, 2);
+  assert.equal((await run({ to: '9999-12-30' })).inputs.get('lastDay'), '9999-12-30');
+  await assert.rejects(run({ to: '9999-12-31' }), /geçerli bir tarih/);
 });
 
 test('süresi dolan eski ilerlemede kesin SMTP kabulleri geçmişte korunur', async () => {
@@ -1185,4 +1199,16 @@ test('günlük hata sayacı eski otomatik teslimatın ilk aralık kapanışını
   const counts = REMINDER_OPERATIONS_SQL.slice(REMINDER_OPERATIONS_SQL.indexOf('AS Pending,'));
   assert.match(counts, /DATEDIFF_BIG\(minute, CreatedAt, dueClock\.Utc\)/);
   assert.match(counts, /FailureCode = 'RECIPIENTS_PENDING' AND ReminderKind = 'AUTOMATIC'\s+AND legacyWindow\.Expired = 1 AND legacyExpiry\.At >= @today AND legacyExpiry\.At <= @now/);
+});
+
+test('İstanbul günü değişince yalnız aralığı değişen geçmiş imleçleri sıfırlanır', async () => {
+  const { currentHistoryQuery } = await import('../src/features/reminders/reminderClient.js');
+  for (const preset of ['today', 'last7', 'last30', 'thisWeek', 'thisMonth']) {
+    const initial = currentHistoryQuery({ filters: { at: { mode: 'preset', preset } } }, '2026-05-31');
+    const page = { ...initial, page: 3, previous: [null, 'a'], cursor: 'b' };
+    assert.equal(currentHistoryQuery(page, '2026-05-31'), page);
+    const next = currentHistoryQuery(page, '2026-06-01');
+    assert.deepEqual([next.page, next.previous, next.cursor], [1, [], null]);
+    assert.notDeepEqual(next.days, initial.days);
+  }
 });

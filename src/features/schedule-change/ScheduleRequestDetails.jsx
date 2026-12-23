@@ -24,12 +24,13 @@ function ImpactNotes({ request, onOpenTask, busy }) {
   const { successors, deliveries } = impact;
   return (
     <ul className="request-impact">
-      {successors && (
+      {impact.incomplete && <li>Bazı ardıl görevlerin tarih sınırları değerlendirilemedi.</li>}
+      {successors && (!impact.incomplete || successors.length > 0) && (
         <li className={successors.length ? 'is-late' : undefined}>
           {successors.length ? <Icons.Alert size={14} aria-hidden="true" /> : <Icons.Check size={14} aria-hidden="true" />}
           {successors.length ? (
             <span>
-              Yeni bitiş, ardıl görevin başlangıcını geçiyor: <button type="button" disabled={busy} onClick={() => onOpenTask(successors[0].id)}>{successors[0].task}</button>
+              Öneri ardıl görevin bağımlılık sınırını aşıyor: <button type="button" disabled={busy} onClick={() => onOpenTask(successors[0].id)}>{successors[0].task}</button>
               {successors.length > 1 && ` ve ${successors.length - 1} görev daha`}
             </span>
           ) : 'Görebildiğiniz ardıl görevlerle çakışmıyor'}
@@ -52,13 +53,14 @@ function ImpactNotes({ request, onOpenTask, busy }) {
  * sayfasında ise listenin yanında (`inline`). Karar akışı ikisinde de aynıdır.
  */
 export function ScheduleRequestDetails({ request: requestProp, onClose, onDecide, onOpenTask, restoreFocusRef, inline = false, draft, changeDraft, locked = false, onNext = null }) {
-  const [message, setMessage] = useState(draft?.message || '');
+  const [localDraft, setLocalDraft] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [committedState, setCommittedState] = useState(null);
   const titleId = useId();
   const request = selectFresherRecord(requestProp, committedState?.record, { supersededVersion: committedState?.baseVersion });
+  const message = localDraft && localDraft.version === request.version ? localDraft.message : draft?.message || '';
   const decisionAvailable = request.isDecisionOwner && request.status === 'PENDING' && request.taskAvailable !== false;
   const current = requestDates(request, 'original');
   const proposed = requestDates(request, 'proposed');
@@ -138,7 +140,7 @@ export function ScheduleRequestDetails({ request: requestProp, onClose, onDecide
       {decisionAvailable && (
         <label className="schedule-message-field">
           <span>Yanıt notu <small>(isteğe bağlı)</small></span>
-          <textarea className="input" rows={2} maxLength={2000} name="scheduleDecisionNote" value={message} disabled={busy || locked} onChange={(event) => { setMessage(event.target.value); changeDraft?.({ message: event.target.value }); }} />
+          <textarea className="input" rows={2} maxLength={2000} name="scheduleDecisionNote" value={message} disabled={busy || locked} onChange={(event) => { setLocalDraft({ version: request.version, message: event.target.value }); changeDraft?.({ message: event.target.value }, request.version); }} />
         </label>
       )}
       {error && <div className="schedule-modal-error" role="alert"><Icons.Alert size={13} /> {error}</div>}

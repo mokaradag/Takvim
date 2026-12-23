@@ -218,3 +218,38 @@ test('geçmiş ayrıldığında kendi atamasından doğan oluşturma hakkı ve y
     assert.equal((await snapshot()).tasks.length, 501);
   } finally { await stack.dispose(); }
 });
+
+test('dar okuma sırasında seçilen görev yalnız tam yetkili yanıttan alınır', async () => {
+  for (const visible of [true, false]) {
+    const state = { selectedTaskId: null };
+    const reads = [];
+    const actions = [];
+    const run = createDataReloadOperation({
+      repository: { async loadSnapshot(options) {
+        reads.push(Boolean(options.recentTasksOnly));
+        if (options.recentTasksOnly) {
+          state.selectedTaskId = 'eski';
+          return { tasks: [], unloadedTasks: { projects: [{ projectId: 'a', count: 500 }] }, session: {} };
+        }
+        return { tasks: visible ? [{ id: 'eski' }] : [], session: {} };
+      } },
+      persistence: { flush: async () => ({ ok: true }), runSerialized: (work) => work() },
+      getState: () => state, applyStateAction: (action) => actions.push(action), requestGuard: createDataRefreshRequestGuard()
+    });
+    await run({ recentTasksOnly: true });
+    assert.deepEqual(reads, [true, false]);
+    assert.deepEqual(actions.filter((action) => action.snapshot).map((action) => action.snapshot.tasks), [visible ? [{ id: 'eski' }] : []]);
+  }
+});
+
+test('saklanan yama dar yanıt üzerinde yeniden temellendirilmez', async () => {
+  const run = createDataReloadOperation({
+    repository: { async loadSnapshot(options) { return { tasks: options.recentTasksOnly ? [] : [{ id: 'eski' }], session: {} }; } },
+    persistence: {
+      flush: async () => ({ ok: true }), runSerialized: (work) => work(), hasFailedTaskUpdates: () => true,
+      rebaseFailedTaskUpdates: (snapshot) => ({ snapshot, missingTaskIds: snapshot.tasks.length ? [] : ['eski'] })
+    },
+    getState: () => ({}), applyStateAction() {}, requestGuard: createDataRefreshRequestGuard()
+  });
+  assert.equal((await run({ recentTasksOnly: true, preserveFailedTaskUpdates: true })).ok, true);
+});

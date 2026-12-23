@@ -306,3 +306,12 @@ test('görev kaydı proje taslağını korur, proje kaydı etiket düzenlemesini
   assert.ok(state.workspace.selectedProject.tags.some((tag) => tag.name === 'Yönetim'));
   assert.equal(save.disabled, true);
 });
+
+test('proje kodunda ASCII harfleri eşleşir, kişi adında Türkçe ayrımı korunur', () => {
+  const context = { people: [{ id: '1', name: 'Işık' }], projectOptions: [{ value: 'p', label: 'API · Ağ', keywords: ['API'] }] };
+  assert.equal(titleTokenSuggestions(activeTitleToken('#api'), context)[0].value, 'p');
+  assert.equal(titleTokenSuggestions(activeTitleToken('#i'), context)[0].value, 'p');
+  assert.deepEqual(titleTokenSuggestions(activeTitleToken('#p'), { projectOptions: [{ value: 'p', label: 'Ağ' }] }), []);
+  assert.deepEqual(titleTokenSuggestions(activeTitleToken('@i'), context), []);
+  assert.equal(titleTokenSuggestions(activeTitleToken('@ı'), context)[0].value, '1');
+});

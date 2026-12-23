@@ -1,3 +1,4 @@
+import { matchesOptionQuery } from '../../components/columnFilterSearch.js';
 import { PRIORITIES } from '../../domain/constants/index.js';
 import { assigneeNumber } from './assigneeSearch.js';
 
@@ -47,13 +48,13 @@ export function titleTokenSuggestions(token, { people = [], projectOptions = [],
   }
   if (token.kind === 'project') {
     return projectOptions
-      .filter((option) => includesQuery([option.label, ...(option.keywords || [])], query))
+      .filter((option) => matchesOptionQuery({ label: option.label, keywords: option.keywords }, token.query))
       .slice(0, SUGGESTION_LIMIT)
       .map((option) => ({ kind: 'project', value: option.value, label: option.label }));
   }
   if (!canManageAssignees) return [];
   return people
-    .filter((person) => includesQuery([person.name, assigneeNumber(person)], query))
+    .filter((person) => includesQuery([person.name], query) || matchesOptionQuery({ value: assigneeNumber(person) }, token.query))
     .slice(0, SUGGESTION_LIMIT)
     .map((person) => ({ kind: 'person', value: person.id, label: person.name, description: [person.role, assigneeNumber(person)].filter(Boolean).join(' · ') }));
 }

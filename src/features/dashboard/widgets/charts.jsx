@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { Icons } from '../../../components/icons.jsx';
 import { TR_DAYS, TR_MONTHS_LONG, fmt, fmtAxisDate } from '../../../scheduling/dates/index.js';
-import { HEALTH_LABELS, monthGrid, percent } from '../homeMetrics.js';
+import { HEALTH_LABELS, monthGrid, percent, weeklyDeliveries } from '../homeMetrics.js';
 import { EmptyNote, NumberTip, StackBar, TaskMark, VIZ_COLOR, loadSegments, rowSegment, useFit, useHome, useSize } from './parts.jsx';
 
 const roundedColumn = (x, y, width, height, radius) => {
@@ -57,7 +57,7 @@ export function TrendChart({ model }) {
             className="is-band"
             title={`${fmtAxisDate(week.start)}–${fmtAxisDate(week.end)} arasında tamamlanan`}
             items={week.done}
-            find={(next) => next.weeks.find((item) => +item.end === +week.end)?.done}
+            find={(_, home) => weeklyDeliveries(home.tasks, week.end, 1)[0].done}
             label={`${fmtAxisDate(week.start)} – ${fmtAxisDate(week.end)}: ${week.done.length} görev tamamlandı, ${week.due.length} görevin termini vardı`}
             style={{ left: index * step, width: step }}
             summary={<NumberTip rows={[['Tamamlanan', week.done.length, 'is-done'], ['Termini gelen', week.due.length, 'is-target']]} />}
@@ -220,7 +220,7 @@ export function HealthChart({ model }) {
             className={`is-point is-${row.health}`}
             title={row.name}
             items={healthItems(row)}
-            find={(next) => { const current = healthPoints(next.rows).find((item) => item.members.some((member) => member.id === row.id)); return current && healthItems(current); }}
+            find={(next) => { const ids = new Set(row.members.map((item) => item.id)); return healthItems({ members: next.rows.filter((item) => ids.has(item.id)) }); }}
             label={`${row.name}: tamamlanan yüzde ${row.progress}, plana göre yüzde ${row.expected}, ${HEALTH_LABELS[row.health]}`}
             style={{ left: x(row.expected), top: y(row.progress) }}
             summary={<NumberTip rows={[['Tamamlanan', `%${row.progress}`], ['Plana göre', `%${row.expected}`], ['Geciken', `${row.overdue.length} / ${row.items.length} görev`], ['Durum', HEALTH_LABELS[row.health]]]} />}
@@ -289,7 +289,7 @@ export function DensityChart({ model }) {
 /** Plan eğrisi: planlanan ve gerçekleşen bitişlerin birikimli sayısı. */
 export function CurveChart({ model }) {
   const [ref, width, height] = useSize();
-  const [active, setActive] = useState(null);
+  const [activeDate, setActive] = useState(null);
   const { curve } = model;
   if (!curve) return <EmptyNote>Eğri için en az iki görevin planlanan bitişi gerekir.</EmptyNote>;
   const left = 34;
@@ -300,17 +300,21 @@ export function CurveChart({ model }) {
   const x = (offset) => left + (offset / curve.span) * (right - left);
   const y = (value) => top + plot - (value / peak) * plot;
   const path = (key) => curve.points.filter((point) => point[key] != null).map((point, index) => `${index ? 'L' : 'M'}${x(point.offset)} ${y(point[key])}`).join('');
+  const selected = activeDate == null ? -1 : curve.points.findIndex((item) => +item.date === activeDate);
+  const active = selected < 0 ? null : selected;
   const point = active == null ? null : curve.points[active];
   const move = (event) => {
     const box = event.currentTarget.getBoundingClientRect();
     const offset = ((event.clientX - box.left) / box.width) * curve.span;
-    setActive(curve.points.reduce((best, item, index) => (Math.abs(item.offset - offset) < Math.abs(curve.points[best].offset - offset) ? index : best), 0));
+    const closest = curve.points.reduce((best, item) => Math.abs(item.offset - offset) < Math.abs(best.offset - offset) ? item : best);
+    setActive(+closest.date);
   };
   const step = (event) => {
     const direction = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
     if (!direction) return;
     event.preventDefault();
-    setActive((index) => Math.max(0, Math.min(curve.points.length - 1, (index ?? curve.points.findIndex((item) => item.offset === curve.todayOffset)) + direction)));
+    const index = active ?? Math.max(0, curve.points.findIndex((item) => item.offset === curve.todayOffset));
+    setActive(+curve.points[Math.max(0, Math.min(curve.points.length - 1, index + direction))].date);
   };
   return (
     <div className="viz" ref={ref}>

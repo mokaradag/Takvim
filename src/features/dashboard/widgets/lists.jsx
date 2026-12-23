@@ -1,4 +1,5 @@
 'use client';
+import { useMediaQuery } from '../../../hooks/useMediaQuery.js';
 import { useMemo } from 'react';
 import { Avatar, StatusIcon, StatusPill } from '../../../components/ui.jsx';
 import { Icons } from '../../../components/icons.jsx';
@@ -107,10 +108,11 @@ export function UpcomingList({ model, large }) {
 
 export function TodayList({ model, large }) {
   const lines = model.groups.flatMap((group) => group.tasks.map((task) => ({ group, task })));
-  const { ref, rows } = useFit(lines, { rowHeight: 46, fallback: 6, large, reserved: model.groups.length * 28 });
+  const autoHeight = useMediaQuery('(max-width: 760px)');
+  const { ref, rows } = useFit(lines, { autoHeight, rowHeight: 46, fallback: 6, large, reserved: model.groups.length * 28 });
   if (!lines.length) return <EmptyNote>Bugün için planlı iş yok.</EmptyNote>;
   return (
-    <div className="line-groups" ref={ref}>
+    <div className="line-groups" ref={autoHeight ? null : ref}>
       {model.groups.map((group) => {
         const shown = rows.filter((row) => row.group === group);
         return shown.length > 0 && (

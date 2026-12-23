@@ -1,4 +1,5 @@
 'use client';
+import { DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
 import { useMemo } from 'react';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { parseDate } from '../../scheduling/dates/index.js';
@@ -12,7 +13,7 @@ export function AssigneeLoad({ sicil }) {
   const tasks = useAllTasks();
   const projects = useAllProjects();
   const calendars = useCalendars();
-  const todayKey = useTodayKey();
+  const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const row = useMemo(() => {
     const person = people?.find((item) => String(item.employeeNo ?? item.id) === String(sicil));
     if (!person || !tasks?.length) return null;

@@ -28,10 +28,12 @@ export function matchesOptionQuery(option, query) {
   const raw = String(query || '').trim();
   if (!raw) return true;
   const [turkishNeedle, invariantNeedle] = folds(raw);
-  return [option?.label, option?.value, option?.description, ...(option?.keywords || [])]
+  const identifiers = [option?.value, ...(option?.keywords || [])];
+  return [option?.label, option?.description, ...identifiers]
     .filter((value) => value != null && value !== '')
     .some((value) => {
       const [turkish, invariant] = folds(value);
-      return turkish.includes(turkishNeedle) || (raw.length > 1 && invariant.includes(invariantNeedle));
+      const asciiIdentifier = identifiers.includes(value) && /^[a-z0-9._/-]+$/i.test(String(value));
+      return turkish.includes(turkishNeedle) || ((raw.length > 1 || asciiIdentifier) && invariant.includes(invariantNeedle));
     });
 }

@@ -50,7 +50,7 @@ function PlanMarks({ plan: { milestone, plannedStart: start, plannedFinish: fini
  * Planı sürüklemek ya da ok tuşlarıyla kaydırmak yalnızca planlanan tarihleri
  * değiştirir. Sürükleme bitene kadar taslağa yazılmaz.
  */
-export function TaskDateStrip({ task, timezone = DEFAULT_CALENDAR.timezone, baseline = null, onChange = null }) {
+export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = calendar.timezone, baseline = null, onChange = null }) {
   const [preview, setPreview] = useState(null);
   const [message, setMessage] = useState('');
   const area = useRef(null);
@@ -85,7 +85,7 @@ export function TaskDateStrip({ task, timezone = DEFAULT_CALENDAR.timezone, base
         const days = Math.round(((point.clientX - from) / width) * frame.days);
         if (days === moved) return;
         moved = days;
-        patch = days ? movePlan({ ...task, milestone }, part, days) : null;
+        patch = days ? movePlan({ ...task, milestone }, part, days, calendar) : null;
         setPreview(patch || {});
       };
       const end = (point) => {
@@ -103,7 +103,8 @@ export function TaskDateStrip({ task, timezone = DEFAULT_CALENDAR.timezone, base
       const days = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
       if (!days) return;
       event.preventDefault();
-      const patch = movePlan({ ...task, milestone }, part, days);
+      const patch = movePlan({ ...task, milestone }, part, days, calendar);
+      if (!patch) return;
       onChange(patch);
       const next = { ...task, ...patch };
       setMessage(milestone ? `Kilometre taşı ${fmt(next.plannedStart)}` : `Plan ${fmt(next.plannedStart)} – ${fmt(next.plannedFinish)}`);

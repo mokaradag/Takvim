@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icons } from '../../components/icons.jsx';
 import { NOTIFICATION_SOURCES } from '../../domain/notifications/notificationInbox.js';
 import { useMediaQuery } from '../../hooks/useMediaQuery.js';
@@ -43,12 +43,12 @@ export function RequestDesk({
   const localNotes = useRef(new Map());
   const localDecisions = useRef(new Set());
   const drafts = notes || localNotes.current;
-  const locks = decisions || localDecisions.current;
+  const locks = decisions?.locks || localDecisions.current;
   const [selected, setSelected] = useState(null);
   const [read, setRead] = useState([]);
   const [targetPending, setTargetPending] = useState(Boolean(target));
   const [taskError, setTaskError] = useState(null);
-  const [quick, setQuick] = useState({ busy: false, locked: [] });
+  const [quick, setQuick] = useState({ busy: false });
   const [done, setDone] = useState(null);
   const doneRef = useRef(null);
   const openerRef = useRef(null);
@@ -67,15 +67,15 @@ export function RequestDesk({
   }, [items, target, targetPending, targetReady, scopeKey]);
   const listed = selected ? items.find((item) => sameRequestInboxItem(item, selected.item)) : null;
   const record = selected && (listed ? selectFresherRecord(listed, selected.item) : selected.scopeKey === scopeKey ? selected.item : null);
-  const rows = useMemo(() => {
+  const rows = (() => {
     const list = items.map(requestInboxRow);
     // Okununca ya da karara bağlanınca listeden çıkan kayıt, açık kaldığı sürece yerinde durur.
     if (inline && record && !listed) list.splice(Math.min(selected.index, list.length), 0, requestInboxRow(record));
     return list.map((row) => ({
       ...row, unread: row.unread && !read.includes(lockKey(row)),
-      quick: locks.has(lockKey(row)) || quick.locked.includes(lockKey(row)) ? [] : row.quick
+      quick: locks.has(lockKey(row)) ? [] : row.quick
     }));
-  }, [items, inline, record, listed, selected, quick, locks, read]);
+  })();
   // Kararı verilen satır listeden çıkar; odak sonucu söyleyen satıra geçer.
   useEffect(() => { if (done) doneRef.current?.focus(); }, [done]);
   const chosen = record && requestInboxRow(record);
@@ -88,7 +88,7 @@ export function RequestDesk({
   }, [shown?.key]);
   const mark = async (row) => {
     if (!row.unread || read.includes(lockKey(row))) return;
-    if (await markRead(row.item)) setRead((keys) => [...keys, lockKey(row)]);
+    await markRead(row.item, () => setRead((keys) => [...keys, lockKey(row)]));
   };
   const pin = (row) => setSelected({ scopeKey, item: row.item, index: Math.max(0, rows.findIndex((entry) => entry.key === row.key)) });
 
@@ -130,6 +130,7 @@ export function RequestDesk({
     const listedLocked = locks.has(listedKey);
     if (locks.has(key)) return { ok: false, message: 'Bu sürüm için karar zaten gönderildi.' };
     const sequence = openSequence.current;
+    decisions?.report(null);
     locks.add(key);
     // Doğrulama daha yeni bir sürüm bulduysa eski satır da yeniden gönderilemez.
     locks.add(listedKey);
@@ -139,11 +140,12 @@ export function RequestDesk({
       result = await action(...args);
       const updated = result?.value?.request || result?.value?.record || result?.record;
       if (updated && sequence === openSequence.current) keep(updated, source);
-      if (result?.ok) { drafts.delete(listedKey); drafts.delete(key); }
+      if (result?.ok && result.value?.outcome !== 'STALE') drafts.delete(key);
       refresh();
       return result;
     } finally {
       if (!result?.ok && result?.code !== 'OUTCOME_UNKNOWN') {
+        decisions?.report(result?.message || result?.error?.message || 'Karar kaydedilemedi.');
         locks.delete(key);
         if (listedKey !== key && !listedLocked) locks.delete(listedKey);
       }
@@ -158,6 +160,15 @@ export function RequestDesk({
     setTaskError(null);
     setDone(null);
     if (locks.has(lockKey(row))) return;
+    const hasDraft = [...drafts].some(([key, draft]) => (key === lockKey(row) || draft.listedKey === lockKey(row))
+      && (draft.message?.trim() || draft.suggested));
+    if (hasDraft) {
+      openSequence.current += 1;
+      pin(row);
+      setTaskError('Yanıt taslağınız var. Kararı ayrıntıdan gönderin.');
+      return;
+    }
+    decisions?.report(null);
     locks.add(lockKey(row));
     setQuick({ ...quick, busy: true });
     let result;
@@ -172,9 +183,9 @@ export function RequestDesk({
     const settled = result?.ok && result.value?.outcome !== 'STALE';
     if (settled) drafts.delete(lockKey(row));
     else if (result?.code !== 'OUTCOME_UNKNOWN') locks.delete(lockKey(row));
-    setQuick({ busy: false, locked: [...quick.locked, lockKey(row)] });
+    setQuick({ busy: false });
     if (!settled) {
-      setTaskError(result?.value?.message || result?.message || result?.error?.message || 'Karar kaydedilemedi.');
+      (decisions?.report || setTaskError)(result?.value?.message || result?.message || result?.error?.message || 'Karar kaydedilemedi.');
       return;
     }
     const updated = result.value?.request || result.value?.record;
@@ -190,9 +201,13 @@ export function RequestDesk({
       restoreFocusRef: openerRef,
       onClose: () => { if (openSequence.current === sequence) close(); },
       draft: drafts.get(lockKey(shown)),
-      changeDraft: (values) => drafts.set(lockKey(shown), { ...drafts.get(lockKey(shown)), ...values }),
+      draftFor: (version) => drafts.get(lockKey(shown, version)),
+      changeDraft: (values, version) => {
+        const key = lockKey(shown, version);
+        drafts.set(key, { ...drafts.get(key), ...values, listedKey: lockKey(shown) });
+      },
       locked: locks.has(lockKey(shown)),
-      onOpenTask: openTask,
+      onOpenTask: (id) => openTask(id, { isCurrent: () => sequence === openSequence.current }),
       onNext: inline && !table && next ? () => { focusNext.current = true; open(next, null); } : null
     };
     if (shown.source === SCHEDULE_REQUEST) return <ScheduleRequestDetails key={shown.key} request={shown.item} onDecide={decideSchedule} {...shared} />;

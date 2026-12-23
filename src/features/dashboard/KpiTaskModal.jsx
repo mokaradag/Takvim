@@ -78,7 +78,7 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
   const organization = useTaskOrganizationFilter(tasks, directory, organizationSelection, setOrganizationSelection);
   const dialogRef = useRef(null);
   const searchRef = useRef(null);
-  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: searchRef, restoreFocusRef, onClose, enabled: !selectedTask });
+  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: searchRef, restoreFocusRef, onClose, blocked: Boolean(selectedTask) });
   const projects = useMemo(() => [...new Map(tasks.map((task) => [String(task.projectId), task.proje || task.projectCode])).entries()], [tasks]);
   const people = useMemo(() => {
     const found = new Map();

@@ -2,7 +2,7 @@ import { ORGANIZATION_PATH_SEPARATOR, directorateKey, orgKeyLabel, organizationV
 import { resolvePriority, PRIORITIES } from '../../domain/constants/index.js';
 import { depId, finishStartBound, relTypeOf } from '../../scheduling/dependencies/index.js';
 import { addDays, diffDays, endOfWeek, fmtISO, parseDate, startOfWeek } from '../../scheduling/dates/index.js';
-import { diffWorkingDays, holidayFor, isWorkingDay, resolveTaskCalendar, DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
+import { meterCalendarScans, diffWorkingDays, holidayFor, isWorkingDay, resolveTaskCalendar, DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
 import { taskCompletionDate } from '../../scheduling/metrics/index.js';
 import { normalizeRecurrenceRule } from '../../scheduling/recurrence/index.js';
 import { loadDayReader } from '../team/teamLoad.js';
@@ -94,6 +94,11 @@ export function projectHealth(tasks, today) {
  * Gün payı yalnızca "bitince başla" ilişkisinde ve iki tarih de varken hesaplanır.
  */
 export function dependencyRisks(tasks, workspaceTasks, today, projects = [], calendars = []) {
+  return meterCalendarScans({ weeklyArithmetic: true, remainingDays: Infinity },
+    () => indexedRisks(tasks, workspaceTasks, today, projects, calendars));
+}
+
+function indexedRisks(tasks, workspaceTasks, today, projects, calendars) {
   const byId = new Map(workspaceTasks.map((task) => [task.id, task]));
   return tasks.filter(isOpen).flatMap((task) => {
     const blocking = (task.deps || [])
@@ -305,10 +310,10 @@ export function teamLoad(tasks, people, today, teamIds = null) {
   for (const task of tasks.filter(isOpen)) {
     for (const assignee of taskAssigneeEntries(task, indexes)) {
       if (teamIds && !teamIds.has(assignee.id)) continue;
-      if (!rows.has(assignee.key)) rows.set(assignee.key, { id: assignee.key, personId: assignee.id, name: assignee.name, person: assignee.person, items: [] });
+      if (!rows.has(assignee.key)) rows.set(assignee.key, { id: assignee.key, personId: assignee.id, name: assignee.name, person: assignee.person, items: new Set() });
       const row = rows.get(assignee.key);
       row.personId ??= assignee.id;
-      if (!row.items.includes(task)) row.items.push(task);
+      row.items.add(task);
     }
   }
   for (const personId of teamIds || []) {
@@ -318,9 +323,14 @@ export function teamLoad(tasks, people, today, teamIds = null) {
     if (!rows.has(key)) rows.set(key, { id: key, personId, name: person.name, person, items: [] });
   }
   return [...rows.values()].map((row) => {
-    const late = row.items.filter((task) => isLate(task, today));
-    const week = row.items.filter((task) => !late.includes(task) && task.targetFinish && diffDays(task.targetFinish, today) <= weekEnd);
-    return { ...row, late, week, rest: row.items.filter((task) => !late.includes(task) && !week.includes(task)) };
+    const items = [...row.items];
+    const late = [], week = [], rest = [];
+    for (const task of items) {
+      if (isLate(task, today)) late.push(task);
+      else if (task.targetFinish && diffDays(task.targetFinish, today) <= weekEnd) week.push(task);
+      else rest.push(task);
+    }
+    return { ...row, items, late, week, rest };
   }).sort((left, right) => right.items.length - left.items.length || byText(left.name, right.name));
 }
 
@@ -347,8 +357,10 @@ export function availablePeople(load, today, projects, calendars, calendar = hom
     const daily = Array(days).fill(0);
     const masks = new Set([mask(calendar)]);
     for (const task of row.items) {
+      const contributing = daysOf(task);
+      if (!contributing.length) continue;
       masks.add(mask(resolveTaskCalendar(task, projects, calendars, calendar)));
-      for (const day of daysOf(task)) daily[day] += 1;
+      for (const day of contributing) daily[day] += 1;
     }
     const shared = [...masks];
     const free = daily.map((count, day) => count === 0 && shared.every((mask) => mask[day]));

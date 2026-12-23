@@ -119,7 +119,8 @@ export function personRows(tasks, people, today, teamIds = null) {
 }
 
 /** Projeler: önce gecikeni olan, sonra bitişi en yakın olan. */
-export function projectRows(tasks, today) {
+export function projectRows(tasks, today, unloadedTasks) {
+  const partial = new Set((unloadedTasks?.projects || []).filter((entry) => entry.count > 0).map((entry) => String(entry.projectId)));
   const byProject = new Map();
   for (const task of tasks) {
     const id = String(task.projectId);
@@ -133,6 +134,7 @@ export function projectRows(tasks, today) {
       id,
       name: owned[0].proje || owned[0].projectCode || id,
       tasks: owned.filter(isOpen),
+      partial: partial.has(id),
       total: owned.length,
       done: owned.filter((task) => !isOpen(task)).length,
       overdue: owned.filter((task) => isOverdue(task, today)).length,

@@ -1,7 +1,9 @@
 'use client';
+import { DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
+import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { Icons } from '../../components/icons.jsx';
 import { Avatar, StatusIcon, StatusPill } from '../../components/ui.jsx';
-import { addDays, diffDays, fmt } from '../../scheduling/dates/index.js';
+import { addDays, diffDays, fmt, parseDate } from '../../scheduling/dates/index.js';
 import { useAllTasks } from '../../state/hooks/index.js';
 import { requestStatusIcon } from '../notifications/notificationCenterItems.js';
 import { requestedTask } from './requestImpact.js';
@@ -30,6 +32,7 @@ export function RequestHead({ name, sicil, title, titleId, headingRef, sentAt, s
 
 /** Talebin görevi; basınca olağan yetkili yolla görev penceresi açılır. */
 export function RequestTask({ request, disabled, onOpen }) {
+  const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const task = requestedTask(request, useAllTasks());
   const missing = request.taskAvailable === false;
   const title = request.taskTitle || 'Silinen görev';
@@ -41,7 +44,7 @@ export function RequestTask({ request, disabled, onOpen }) {
         <b>{title}</b>
         <small>{missing ? 'Görev silinmiş veya proje kapatılmış.' : project}</small>
       </span>
-      {task && <StatusPill task={task} />}
+      {task && <StatusPill task={task} referenceDay={parseDate(todayKey)} />}
       {!missing && <Icons.ChevronRight size={15} aria-hidden="true" />}
     </button>
   );

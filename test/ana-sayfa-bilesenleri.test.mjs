@@ -431,12 +431,12 @@ test('son bileşen kaldırılınca odak boş sayfanın açıklamasına geçer', 
 test('sürükleme tutamaç yer değiştirse de belgede biter ve dinleyici bırakmaz', () => {
   const home = mountHome({ layout: 'projects:counts,status' });
   const event = (type, fields = {}) => Object.assign(new MouseEvent(type, { bubbles: true, clientX: 10, clientY: 10 }), { pointerId: 7, ...fields });
-  const { elementFromPoint } = document;
+  const { elementsFromPoint } = document;
   try {
     click(button('Düzenle', home.host));
     const grip = home.host.querySelector('[data-widget="status"] .widget-grip');
     grip.setPointerCapture = () => {};
-    document.elementFromPoint = () => home.host.querySelector('[data-widget="counts"]');
+    document.elementsFromPoint = () => [home.host.querySelector('[data-widget="counts"]')];
     act(() => grip.dispatchEvent(event('pointerdown')));
     assert.ok(home.host.querySelector('[data-widget="status"].is-dragging'));
     // Bırakma olayı artık tutamağa değil belgeye gelir; başka parmağın olayı sürüklemeyi bitirmez.
@@ -447,7 +447,14 @@ test('sürükleme tutamaç yer değiştirse de belgede biter ve dinleyici bırak
     const { length } = home.saved;
     act(() => document.dispatchEvent(event('pointermove')));
     assert.equal(home.saved.length, length);
-  } finally { document.elementFromPoint = elementFromPoint; home.unmount(); }
+    act(() => grip.dispatchEvent(event('pointerdown')));
+    assert.ok(home.host.querySelector('.is-dragging'));
+    click(button('Bitti', home.host));
+    act(() => document.dispatchEvent(event('pointermove')));
+    act(() => document.dispatchEvent(event('pointerup')));
+    assert.equal(home.saved.length, length);
+    assert.equal(home.host.querySelector('.is-dragging'), null);
+  } finally { document.elementsFromPoint = elementsFromPoint; home.unmount(); }
 });
 
 test('kırılım satırı süzer, ikinci basış kaldırır; uzun kırılım kısaltılmış açılır', () => {
@@ -516,4 +523,67 @@ test('en erken başlangıçtan önceki pazar sıfır iş günü farkında da ihl
   assert.equal(risks[0].gapDays, 0);
   assert.equal(risks[0].early, true);
   assert.match(WIDGET_VIEWS.dependencies.finding({ risks }), /1 geçiş çakışıyor/);
+});
+
+test('çerçeve dışındaki görev müsait günleri azaltmaz ve aynı görev iki defa sayılmaz', () => {
+  const today = new Date(2026, 0, 5);
+  const task = { id: 'g', assigneeIds: ['1'], sorumlu: ['Ada'], calendarId: 'dar', plannedStart: '2027-01-05', plannedFinish: '2027-01-06' };
+  const rows = teamLoad([task, task], [{ id: '1', name: 'Ada' }], today);
+  assert.deepEqual(rows[0].rest, [task]);
+  const calendars = [{ id: 'ana', isDefault: true, workingDays: [1, 2, 3, 4, 5] }, { id: 'dar', workingDays: [1] }];
+  assert.equal(availablePeople(rows, today, [], calendars)[0].freeDays, 10);
+});
+
+test('proje toplamı yalnız geçmişi ertelenen proje için kısmi gösterilir', async () => {
+  const { projectRows } = await import('../src/features/dashboard/horizon.js');
+  const rows = [{ projectId: 'a', status: 'done' }, { projectId: 'b', status: 'todo' }];
+  const visible = projectRows(rows, TODAY, { projects: [{ projectId: 'b', count: 500 }] });
+  assert.deepEqual(visible.map((row) => [row.id, row.partial]), [['a', false], ['b', true]]);
+  assert.ok(projectRows(rows, TODAY).every((row) => !row.partial));
+});
+
+test('grafik ayrıntısı açıldığı projeleri ve tarih aralığını, plan eğrisi seçilen günü izler', async (t) => {
+  const { HomeProvider } = await import('../src/features/dashboard/widgets/parts.jsx');
+  const { CurveChart, HealthChart, TrendChart } = await import('../src/features/dashboard/widgets/charts.jsx');
+  const previous = globalThis.ResizeObserver;
+  t.after(() => { if (previous) globalThis.ResizeObserver = previous; else delete globalThis.ResizeObserver; });
+  globalThis.ResizeObserver = class {
+    constructor(change) { this.change = change; }
+    observe(node) {
+      Object.defineProperties(node, { clientWidth: { value: 330 }, clientHeight: { value: 220 } });
+      this.change();
+    }
+    disconnect() {}
+  };
+  let pick;
+  const home = { today: TODAY, openDetail: (_title, _tasks, _opener, select) => { pick = select; } };
+  const Screen = ({ chart, model }) => createElement(HomeProvider, { value: home }, createElement(chart, { model }));
+  const project = (id, progress) => {
+    const items = [{ id, task: id, status: 'todo' }];
+    return { id, name: id, items, open: items, overdue: [], progress, expected: 40, health: 'good' };
+  };
+  const view = mountDom(Screen, { chart: HealthChart, model: { rows: [project('a', 10), project('b', 10)] } });
+  t.after(view.unmount);
+  const open = () => {
+    pick = null;
+    key('Enter', view.host.querySelector('.viz-mark button'));
+    click(document.querySelector('.hover-list-all'));
+    assert.equal(typeof pick, 'function');
+  };
+  open();
+  assert.deepEqual(ids(pick({ rows: [project('a', 20), project('b', 30), project('c', 20)] })), ['a', 'b']);
+  assert.deepEqual(pick({ rows: [project('c', 10)] }), []);
+  const done = (day) => ({ id: day, task: day, status: 'done', actualFinish: '2026-09-' + day });
+  view.render({ chart: TrendChart, model: { weeks: weeklyDeliveries([done('10')], TODAY, 1) } });
+  open();
+  assert.deepEqual(ids(pick({ today: new Date(2026, 8, 17), tasks: [done('10'), done('16'), done('17')] })), ['10', '16']);
+  const curve = (last) => view.render({ chart: CurveChart, model: { curve: planCurve([{ plannedFinish: '2026-09-16' }, { plannedFinish: last }], TODAY) } });
+  curve('2026-09-30');
+  const slider = view.host.querySelector('[role="slider"]');
+  for (let n = 0; n < 8; n += 1) key('ArrowRight', slider);
+  curve('2026-09-17');
+  assert.ok(Number(slider.getAttribute('aria-valuenow')) <= Number(slider.getAttribute('aria-valuemax')));
+  assert.equal(slider.getAttribute('aria-valuetext'), 'Gün seçilmedi');
+  key('ArrowLeft', slider);
+  assert.match(slider.getAttribute('aria-valuetext'), /planlanan/);
 });

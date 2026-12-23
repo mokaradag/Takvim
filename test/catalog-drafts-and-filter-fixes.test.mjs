@@ -274,6 +274,7 @@ test('seçenek araması hem Türkçe hem değişmez katlamayla eşleşir', () =>
   assert.equal(matchesOptionQuery({ label: 'İzmir Projesi' }, 'izmir'), true);
   // ASCII tanımlayıcı: `MIR` Türkçe katlamada `mır` olur ve `mir` eşleşmezdi.
   assert.equal(matchesOptionQuery({ label: 'Proje', keywords: ['MIR'] }, 'mir'), true);
+  assert.equal(matchesOptionQuery({ label: 'Proje', keywords: ['MIR'] }, 'i'), true);
   assert.equal(matchesOptionQuery({ label: 'Proje', keywords: ['MIR'] }, 'xyz'), false);
   assert.equal(matchesOptionQuery({ label: 'Proje' }, '   '), true);
 });

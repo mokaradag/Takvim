@@ -326,7 +326,7 @@ export function TaskDrawer({
           <Icons.Clock size={13} />
           <span>
             <strong>Tarih değişikliği bekliyor</strong>
-            <small>{pendingScheduleRequest.requesterName} · {new Date(pendingScheduleRequest.createdAt).toLocaleString('tr-TR')}</small>
+            <small>{pendingScheduleRequest.requesterName} · {new Date(pendingScheduleRequest.createdAt).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}</small>
           </span>
           <span className="schedule-pending-summary">
             {scheduleDifferenceSummary(
@@ -414,7 +414,7 @@ export function TaskDrawer({
         {overrun > 0 && <b> · plan termini {overrun} gün aşıyor</b>}
       </>}
     >
-      <TaskDateStrip task={local} timezone={taskCalendar.timezone} baseline={baselineSnapshot} onChange={canControlSchedule && !isSaving ? save : null} />
+      <TaskDateStrip task={local} calendar={taskCalendar} baseline={baselineSnapshot} onChange={canControlSchedule && !isSaving ? save : null} />
       <div className="task-date-grid">
         <DateField
           label={milestone ? 'Kilometre taşı tarihi' : 'Planlanan başlangıç'}

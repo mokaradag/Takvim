@@ -84,8 +84,8 @@ export function DashboardView({
   );
 
   const selection = useTaskOrganizationSelection();
-  const availableTeam = useMemo(() => teamIds && new Set(people.filter((person) =>
-    teamIds.has(String(person.id)) && (!selection || matchesOrgFilter(person, selection))).map((person) => String(person.id))), [people, selection, teamIds]);
+  const availableTeam = useMemo(() => new Set(people.filter((person) =>
+    (!teamIds || teamIds.has(String(person.id))) && (!selection || matchesOrgFilter(person, selection))).map((person) => String(person.id))), [people, selection, teamIds]);
   const [shift, setShift] = useState(0);
   const [editing, setEditing] = useState(false);
   const [detail, setDetail] = useState(null);

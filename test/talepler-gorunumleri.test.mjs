@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { act } from 'react';
+import { act, createElement, Fragment } from 'react';
 import { button, click, columnFilter, enter, mountDom } from './helpers/clientDomHarness.mjs';
 
+const { ScheduleRequestCenter } = await import('../src/features/schedule-change/ScheduleRequestCenter.jsx');
+const { createNotificationActions } = await import('../src/state/notificationActions.js');
+function RequestsWithBell(props) {
+  return createElement(Fragment, null, createElement(ScheduleRequestsView, props), createElement(ScheduleRequestCenter));
+}
 const { ScheduleRequestsView } = await import('../src/features/schedule-change/ScheduleRequestsView.jsx');
 const { resolveRequestsView } = await import('../src/features/schedule-change/requestsViews.js');
 const { scheduleImpact } = await import('../src/features/schedule-change/requestImpact.js');
@@ -19,7 +24,7 @@ const dateRequest = (id, extra = {}) => ({ id, source: 'SCHEDULE_REQUEST', statu
 const coordination = (id, extra = {}) => ({ id, source: 'ASSIGNMENT_COORDINATION', mode: 'REQUEST', status: 'PENDING', version: 'v1', allowedDecisions: ['APPROVE', 'REQUEST_CHANGE', 'REJECT'], actionable: true, taskAvailable: true, taskId: `t-${id}`, taskTitle: `Görev ${id}`, requesterName: `Kişi ${id}`, requesterSicil: '100', assigneeName: 'Dış Personel', assigneeSicil: '900', createdAt: '2026-10-01T09:00:00Z', unread: true, ...extra });
 
 /** Talepler sayfası; `wide` listeyle kararı yan yana koyan ekranı taklit eder. */
-function mountRequests(t, { items, view = 'kutu', wide = true, actions = {}, tasks = [], record, target } = {}) {
+function mountRequests(t, { items, view = 'kutu', wide = true, bell = false, actions = {}, tasks = [], record, target } = {}) {
   const server = { items, calls: [], marked: [] };
   window.matchMedia = () => ({ matches: wide, addEventListener() {}, removeEventListener() {} });
   t.mock.method(globalThis, 'fetch', async (address) => {
@@ -29,7 +34,8 @@ function mountRequests(t, { items, view = 'kutu', wide = true, actions = {}, tas
     if (url.searchParams.has('coordinationId')) return response({ record: record?.(url.searchParams.get('coordinationId')) ?? server.items.find((item) => item.id === url.searchParams.get('coordinationId')) ?? null });
     return response({ items: server.items, total: server.items.length, page: 0, pageSize: 25, hasNext: false, counts: { all: server.items.length, pending: server.items.length, sent: 0, history: 0, coordination: 0 } });
   });
-  const mounted = mountDom(ScheduleRequestsView, { view, target }, {
+  const mounted = mountDom(bell ? RequestsWithBell : ScheduleRequestsView, { view, target }, {
+    assignmentCoordinations: bell ? items : [],
     projects: [], people: [], tasks, calendars: [], workspace: { tasks, projects: [], wbs: [] }, session: { dataMode: 'actual' },
     dataLifecycle: {},
     actions: { markNotifications: async (list) => { server.marked.push(...list.map((item) => item.id)); return { ok: true }; }, ...actions }
@@ -407,4 +413,95 @@ test('ayrıntının doğruladığı yeni sürüm belirsiz karardan sonra satırd
   enter(view.host.querySelector('input[type="search"]'), 'test');
   await loaded();
   assert.ok(view.host.querySelector('.request-quick'));
+});
+
+test('öneri başlangıç ve bitiş bağımlılıklarını ardıl takviminde ayrı değerlendirir', () => {
+  const request = dateRequest('1', { proposedPlannedStart: '2026-10-09' });
+  const task = { id: request.taskId };
+  const others = ['FF', 'SS', 'SF', 'FS'].map((type) => ({
+    id: type, deps: [{ id: task.id, type, lagDays: 1 }], plannedStart: '2026-10-10', plannedFinish: '2026-10-11'
+  }));
+  assert.deepEqual(scheduleImpact(request, [task, ...others]).successors, others);
+  assert.equal(scheduleImpact(request, [task, { ...others[0], plannedFinish: null }]).incomplete, true);
+});
+
+test('sekme değişiminden sonra kesin ret görünür ve kilit kalkar', async (t) => {
+  let finish;
+  const view = mountRequests(t, { items: [coordination('2')], view: 'tablo',
+    actions: { decideAssignmentCoordination: () => new Promise((resolve) => { finish = resolve; }) } });
+  await loaded();
+  click(button('Onayla: Görev 2', view.host));
+  click(view.host.querySelector('#requests-coordination-tab'));
+  await loaded();
+  await act(async () => finish({ ok: false, message: 'Kayıt başlamadı.' }));
+  assert.match(view.host.textContent, /Kayıt başlamadı/);
+  assert.ok(view.host.querySelector('.request-quick'));
+});
+
+test('doğrulanan sürümdeki not korunur, hızlı karar notu atlayamaz', async (t) => {
+  let calls = 0;
+  const verified = coordination('2', { version: 'v2' });
+  const view = mountRequests(t, { items: [coordination('2')], view: 'tablo', record: () => verified,
+    actions: { decideAssignmentCoordination: async () => { calls += 1; } } });
+  await loaded();
+  click(view.host.querySelector('.detail-task-link'));
+  await loaded();
+  enter(view.host.querySelector('textarea'), 'Korunacak not');
+  click(view.host.querySelector('.detail-task-link'));
+  view.server.items = [verified];
+  enter(view.host.querySelector('input[type="search"]'), 'test');
+  await loaded();
+  click(button('Onayla: Görev 2', view.host));
+  await loaded();
+  assert.equal(calls, 0);
+  assert.equal(view.host.querySelector('textarea').value, 'Korunacak not');
+});
+
+test('zil ile karar tablosu aynı sürüm için yalnız bir yazma başlatır', async (t) => {
+  let finish;
+  let writes = 0;
+  const { decideAssignmentCoordination } = createNotificationActions({
+    isActualMode: () => true, flush: async () => ({ ok: true }),
+    decideCoordination: () => new Promise((resolve) => { writes += 1; finish = resolve; })
+  });
+  const view = mountRequests(t, { items: [coordination('2')], view: 'tablo', bell: true, actions: { decideAssignmentCoordination } });
+  await loaded();
+  click(button('Onayla: Görev 2', view.host));
+  click(view.host.querySelector('.schedule-request-toggle'));
+  click(view.host.querySelector('.schedule-request-card'));
+  await loaded();
+  click(button('Onayla', document.querySelector('[role="dialog"]')));
+  await wait(0);
+  assert.match(document.body.textContent, /zaten gönderildi/);
+  assert.equal(writes, 1);
+  await act(async () => finish({ ok: false, message: 'Yazılmadı.' }));
+});
+
+test('geç gelen görev açılışı yeni talep seçimini değiştiremez', async (t) => {
+  let finish;
+  let current;
+  const view = mountRequests(t, { items: [dateRequest('1'), dateRequest('2')], actions: {
+    openTask: (_, options) => new Promise((resolve) => { current = options.isCurrent; finish = resolve; })
+  } });
+  await loaded();
+  click(view.pane().querySelector('.request-task'));
+  assert.equal(current(), true);
+  click(view.rows()[1]);
+  assert.equal(current(), false);
+  await act(async () => finish({ ok: false, cancelled: true }));
+  assert.match(view.pane().textContent, /Görev 2/);
+});
+
+test('okundu yinelemesi başarılı olunca yalnız ilgili satırın işareti kalkar', async (t) => {
+  let writes = 0;
+  const view = mountRequests(t, { items: [dateRequest('1'), dateRequest('2')], actions: {
+    markNotifications: async () => ({ ok: ++writes === 2 })
+  } });
+  await loaded();
+  click(view.rows()[0]);
+  await wait(0);
+  assert.ok(view.rows()[0].hasAttribute('data-unread'));
+  click(button('Okundu işaretini yinele', view.host));
+  await loaded();
+  assert.deepEqual(view.rows().map((row) => row.hasAttribute('data-unread')), [false, true]);
 });

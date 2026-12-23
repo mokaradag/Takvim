@@ -228,8 +228,8 @@ export default function AppShell() {
     openingReminder.current = true;
     // URL yalnızca seçili görev sonraki çizimde doğrulanınca temizlenir.
     Promise.resolve(openTask(task || destination.taskId)).then((result) => {
-      if (!result?.ok && !result?.cancelled) setReminderUnavailable(true);
-    }).catch(() => setReminderUnavailable(true)).finally(() => { openingReminder.current = false; });
+      if (!result?.ok && !result?.cancelled) setReminderUnavailable(result?.readFailed ? 'retry' : true);
+    }).catch(() => setReminderUnavailable('retry')).finally(() => { openingReminder.current = false; });
   }, [allTasks, currentUser?.id, navigate, newTask.projectDialogOpen, openTask, reminderUnavailable, selectedTask,
     selectWorkspace, session?.dataMode, stageOpen, view, viewIntent, workspaceMode, workspaceRestored]);
 
@@ -568,8 +568,11 @@ export default function AppShell() {
                 </button>
                 {reminderMode.switchError && <span role="alert">{reminderMode.switchError}</span>}
               </div>}
-              {view === 'veri' && reminderUnavailable && <div className="card" role="status">
-                Bağlantıdaki görev görüntülenemiyor.{' '}
+              {session?.dataMode === 'actual' && view === 'veri' && reminderUnavailable && <div className="card" role="status">
+                {reminderUnavailable === 'retry' ? <>
+                  Görevler yüklenemedi.{' '}
+                  <button type="button" className="btn sm" onClick={() => setReminderUnavailable(false)}>Yeniden dene</button>
+                </> : 'Bağlantıdaki görev görüntülenemiyor.'}{' '}
                 <button type="button" className="btn sm" onClick={() => { consumeReminderNavigation(window.location, window.history); setReminderUnavailable(false); }}>Kapat</button>
               </div>}
               {renderView()}

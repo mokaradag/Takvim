@@ -139,3 +139,20 @@ test('sonraki otuz gün bugünle başlar, otuz birinci gün dışarıda kalır',
   assert.ok(matches('2026-12-01') && matches('2026-12-30'));
   assert.equal(matches('2026-12-31'), false);
 });
+
+test('açık işlerimden gelince açık durumlar korunur, açıkça temizlenince geri gelmez', () => {
+  const rows = tasks.map((task) => ({ ...task, task: task.id, projectId: 'p1', proje: 'Proje', sorumlu: [] }));
+  const Screen = () => createElement(TaskOrganizationFilterProvider, null, createElement(TasksView, { openOnly: true }));
+  const view = mountDom(Screen, {}, filterState(rows));
+  const done = () => view.host.querySelector('tr[data-task-id="d"]');
+  const toggle = () => click([...view.host.querySelectorAll('.quick-filters button')].find((node) => node.textContent.includes('Geciken')));
+  try {
+    assert.equal(done(), null);
+    toggle(); toggle();
+    assert.equal(done(), null);
+    click([...view.host.querySelectorAll('button')].find((node) => node.textContent.includes('Filtreleri temizle')));
+    assert.ok(done());
+    toggle(); toggle();
+    assert.ok(done());
+  } finally { view.unmount(); }
+});

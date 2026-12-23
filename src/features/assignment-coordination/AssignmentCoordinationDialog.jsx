@@ -40,12 +40,10 @@ export function AssignmentCoordinationDialog({
   onOpenTask,
   restoreFocusRef,
   loadRecord = fetchAssignmentCoordination,
-  inline = false, draft, changeDraft, locked: listedLocked = false, lockedFor,
+  inline = false, draft, draftFor, changeDraft, locked: listedLocked = false, lockedFor,
   onNext = null
 }) {
-  const [message, setMessage] = useState(draft?.message || '');
-  const [suggested, setSuggested] = useState(draft?.suggested || null);
-  const [suggesting, setSuggesting] = useState(Boolean(draft?.suggested));
+  const [localDraft, setLocalDraft] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -64,6 +62,13 @@ export function AssignmentCoordinationDialog({
   const { id } = recordProp;
   const { permissionKey, shouldVerify, record, verifying, verificationError, hideDetails, decisionsLocked, decisions } =
     assignmentCoordinationDialogPolicy(recordProp, { verification, revision, committedState, unconfirmed, rejected });
+  const version = record.version;
+  const currentDraft = localDraft?.version === version ? localDraft : (draftFor ? draftFor(version) : draft);
+  const { message = '', suggested = null, suggesting = Boolean(suggested) } = currentDraft || {};
+  const updateDraft = (values) => {
+    setLocalDraft({ ...currentDraft, ...values, version });
+    changeDraft?.(values, version);
+  };
   const locked = lockedFor ? lockedFor(record.version) : listedLocked;
   useEffect(() => {
     if (!shouldVerify) return undefined;
@@ -237,7 +242,7 @@ export function AssignmentCoordinationDialog({
           <label className="schedule-message-field">
             <span>Yanıt notu {canSuggest ? <small>(değişiklik isteğinde zorunlu)</small> : <small>(isteğe bağlı)</small>}</span>
             <textarea className="input" rows={2} maxLength={2000} name="coordinationDecisionNote"
-              value={message} disabled={busy || locked} onChange={(event) => { setMessage(event.target.value); changeDraft?.({ message: event.target.value }); }} />
+              value={message} disabled={busy || locked} onChange={(event) => { updateDraft({ message: event.target.value }); }} />
           </label>
         )}
         {canSuggest && (suggesting ? (
@@ -249,12 +254,12 @@ export function AssignmentCoordinationDialog({
               placeholder="Ad veya sicil ile ara"
               selected={suggested}
               disabled={busy || locked}
-              onSelect={(value) => { setSuggested(value); changeDraft?.({ suggested: value }); }}
+              onSelect={(value) => { updateDraft({ suggested: value }); }}
             />
             <p className="muted">Yalnızca kendi personelinizi önerebilirsiniz.</p>
           </div>
         ) : (
-          <button type="button" className="btn ghost sm coordination-suggest" disabled={busy || locked} onClick={() => setSuggesting(true)}>
+          <button type="button" className="btn ghost sm coordination-suggest" disabled={busy || locked} onClick={() => updateDraft({ suggesting: true })}>
             <Icons.UserPlus size={13} /> Başka kişi öner
           </button>
         ))}

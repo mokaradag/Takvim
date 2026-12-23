@@ -25,7 +25,7 @@ import { TaskActionDialog } from '../tasks/TaskActionDialog.jsx';
 import { deliveryRunMessage } from './deliveryRunPresentation.js';
 import { RichTextEditor } from './RichTextEditor.jsx';
 import {
-  loadReminderOperationsRequest, loadReminderSettingsRequest, runReminderActionRequest, saveReminderSettingsRequest
+  currentHistoryQuery, loadReminderOperationsRequest, loadReminderSettingsRequest, runReminderActionRequest, saveReminderSettingsRequest
 } from './reminderClient.js';
 
 const TRIGGERS = {
@@ -192,7 +192,10 @@ function History({ status, query, setQuery, error }) {
         onChange={(event) => setTrigger(event.target.value)}>
         {TRIGGER_CHOICES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
       </select>}>
-      {error && <p className="reminder-message error" role="status">{error}</p>}
+      {error && <div className="reminder-message error" role="status">{error}{' '}
+        <button type="button" className="btn ghost sm" onClick={() => setQuery({ ...query })}>Yeniden dene</button>
+        {narrowed && <button type="button" className="btn ghost sm" onClick={() => setQuery(INITIAL_HISTORY_QUERY)}>Süzgeçleri temizle</button>}
+      </div>}
       {!error && <div className="reminder-history-scroll" tabIndex={0} role="region" aria-label="Gönderim geçmişi tablosu">
           <table className="tbl" aria-label="Gönderim geçmişi">
             <thead><tr>{columns.map((column) => <ColumnHead key={column.key} column={column} />)}</tr></thead>
@@ -284,18 +287,26 @@ export function ReminderSettingsView() {
   }, [load]);
 
   const refresh = useCallback(async (signal, polling = false) => {
-    const appliedQuery = currentQuery.current;
+    const appliedQuery = currentHistoryQuery(currentQuery.current);
+    if (appliedQuery !== currentQuery.current) {
+      currentQuery.current = appliedQuery;
+      refreshSequence.current += 1;
+      updateQuery(appliedQuery);
+      return;
+    }
     if (polling && refreshing.current?.query === appliedQuery && !refreshing.current.signal?.aborted) return;
     const id = ++refreshSequence.current;
     refreshing.current = { id, query: appliedQuery, signal };
     const { page, trigger, filters, cursor } = appliedQuery;
     try {
-      const response = await loadReminderOperationsRequest(page, trigger, { cursor, filters, signal });
+      const response = await loadReminderOperationsRequest(page, trigger, { cursor, filters: appliedQuery.days ? { ...filters, at: appliedQuery.days } : filters, signal });
       if (signal?.aborted || id !== refreshSequence.current) return;
       if (response.ok) {
         setStatus((current) => ({ ...current, ...response, historyQuery: appliedQuery }));
         setActivityError(null);
       } else setActivityError(response.message || 'Gönderim geçmişi yenilenemedi.');
+    } catch {
+      if (!signal?.aborted && id === refreshSequence.current) setActivityError('Gönderim geçmişi yenilenemedi.');
     } finally {
       if (refreshing.current?.id === id) refreshing.current = null;
     }

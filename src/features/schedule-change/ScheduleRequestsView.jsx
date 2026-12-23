@@ -40,7 +40,9 @@ const INITIAL = { tab: 'pending', search: '', projectId: '', requester: '', cate
 export function ScheduleRequestsView({ target, view: viewPreference = 'kutu', onViewChange }) {
   const view = resolveRequestsView(viewPreference);
   const notes = useRef(new Map());
-  const decisions = useRef(new Set());
+  const locks = useRef(new Set());
+  const [decisionError, report] = useState(null);
+  const decisions = { locks: locks.current, report };
   const [query, setQuery] = useState(INITIAL);
   const [pageCursors, setPageCursors] = useState({});
   const [activeTab, setActiveTab] = useState('pending');
@@ -125,8 +127,9 @@ export function ScheduleRequestsView({ target, view: viewPreference = 'kutu', on
     <section className="requests-panel" id="requests-panel" role="tabpanel" aria-labelledby={`requests-${activeTab}-tab`}
       aria-describedby="requests-panel-hint" aria-busy={coordinationActive ? undefined : loading}>
       <p id="requests-panel-hint" className="sr-only">{activeHint}</p>
+      {actual && decisionError && <p role="alert" className="schedule-modal-error">{decisionError}</p>}
       {!actual && <p className="empty"><Icons.Inbox size={22} aria-hidden="true" />Talepler ve bildirimler Gerçek Sistem kipinde kullanılabilir.</p>}
-      {coordinationActive && actual && <AssignmentCoordinationView notes={notes.current} decisions={decisions.current} view={view} onTotalChange={setCoordinationTotal} focusFallback={focusTab} />}
+      {coordinationActive && actual && <AssignmentCoordinationView notes={notes.current} decisions={decisions} view={view} onTotalChange={setCoordinationTotal} focusFallback={focusTab} />}
       {!coordinationActive && actual && (
         <RequestDesk
           // Sekme değişince açık ayrıntı kapanır; geri dönen kullanıcının önüne eski kayıt açılmaz.
@@ -134,7 +137,7 @@ export function ScheduleRequestsView({ target, view: viewPreference = 'kutu', on
           target={query === INITIAL ? target : null}
           targetReady={!loading && !error}
           notes={notes.current}
-          decisions={decisions.current}
+          decisions={decisions}
           view={view}
           label="Talepler ve bildirimler"
           items={data.items}

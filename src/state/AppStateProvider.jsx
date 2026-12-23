@@ -172,7 +172,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     const selected = selectedTaskId && tasks.find((task) => task.id === selectedTaskId);
     const keepSelection = selected?.status === 'done' && selected.actualFinish &&
       selected.actualFinish < recentTaskCutoff();
-    const request = { ...options, refreshMode, recentTasksOnly: !allTasksRef.current && !keepSelection };
+    const request = { ...options, refreshMode, recentTasksOnly: !allTasksRef.current && !keepSelection && !options.requireHistory };
     return loadSingleFlightRef.current.run(
       () => runDataReload(request),
       dataReloadSingleFlightOptions(refreshMode, request)
@@ -254,8 +254,8 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     const findTask = () => stateRef.current.tasks.find((item) => sameActualReference(item.id, rawId));
     let task = findTask();
     if (!task) {
-      const refreshed = await (stateRef.current.unloadedTasks ? loadOldTasks() : reloadData({ refreshMode: 'manual' }));
-      if (refreshed?.ok === false) return refreshed;
+      const refreshed = await (stateRef.current.unloadedTasks ? loadOldTasks() : reloadData({ refreshMode: 'manual', requireHistory: true }));
+      if (refreshed?.ok === false || refreshed?.superseded) return { ...refreshed, ok: false, readFailed: true };
       task = findTask();
     }
     if (opening !== taskOpeningRef.current || (isCurrent && !isCurrent())) return { ok: false, cancelled: true };

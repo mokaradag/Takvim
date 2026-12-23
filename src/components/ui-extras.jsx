@@ -781,6 +781,9 @@ export function HoverListCard({
     openPending.current = false;
     setShow(true);
   };
+  const triggerRef = useCb(() => childIsTrigger
+    ? { current: wrapRef.current?.querySelector('button, a[href], [tabindex]') }
+    : wrapRef, [childIsTrigger]);
   const closeNow = useCb(({ restoreFocus = true } = {}) => {
     clearTimeout(openT.current);
     clearTimeout(closeT.current);
@@ -791,10 +794,10 @@ export function HoverListCard({
     setShow(false);
     if (inside && restoreFocus && wrapRef.current?.isConnected) {
       suppressFocusOpen.current = true;
-      wrapRef.current.focus({ preventScroll: true });
+      triggerRef().current?.focus({ preventScroll: true });
       suppressFocusOpen.current = false;
     }
-  }, [manageFocus]);
+  }, [manageFocus, triggerRef]);
   const scheduleClose = () => {
     clearTimeout(openT.current);
     openPending.current = false;
@@ -803,7 +806,7 @@ export function HoverListCard({
   };
   const toggle = () => {
     // Tetikleyicinin kendi eylemi varsa kart sabitlenmez; üzerine gelince yine açılır.
-    if (onActivate) { closeNow(); onActivate(wrapRef); return; }
+    if (onActivate) { closeNow(); onActivate(triggerRef()); return; }
     if (pinned || (canOpen && !canOpen())) { closeNow(); return; }
     setPinned(true);
     openNow();
@@ -961,7 +964,7 @@ export function HoverListCard({
           </div>
         )}
         {!hideList && onViewAll && items.length > 0 && (
-          <button type="button" className="hover-list-all" onClick={() => { closeNow(); onViewAll(childIsTrigger ? { current: wrapRef.current?.querySelector('button, a[href], [tabindex]') } : wrapRef); }}>
+          <button type="button" className="hover-list-all" onClick={() => { closeNow(); onViewAll(triggerRef()); }}>
             <Icons.Maximize size={13} aria-hidden="true" />
             {items.length > limit ? `${items.length} görevin tamamını aç` : 'Ayrıntılı listeyi aç'}
           </button>
@@ -1009,8 +1012,10 @@ export function HoverListCard({
         }}
         onClick={toggle}
         onKeyDown={(event) => {
-          if (!childIsTrigger && (event.key === 'Enter' || event.key === ' ')) {
+          if ((!childIsTrigger || (manageFocus && !onActivate)) && (event.key === 'Enter' || event.key === ' ')) {
+            if (event.defaultPrevented) return;
             event.preventDefault();
+            if (event.repeat) return;
             if (manageFocus && !pinned) focusIntoCard.current = true;
             toggle();
           } else if (event.key === 'Escape' && (show || openPending.current)) {

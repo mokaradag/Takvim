@@ -64,7 +64,7 @@ test('liste daralınca kişinin sütun seçimi korunur ve süzgeçli sütun gör
 
 test('plan kaydırması yalnızca planlanan tarihleri değiştirir ve uçlar birbirini aşmaz', () => {
   const plan = { plannedStart: '2026-12-21', plannedFinish: '2026-12-24' };
-  assert.deepEqual(movePlan(plan, 'whole', 3), { plannedStart: '2026-12-24', plannedFinish: '2026-12-27' });
+  assert.deepEqual(movePlan(plan, 'whole', 3), { plannedStart: '2026-12-24', plannedFinish: '2026-12-29' });
   assert.deepEqual(movePlan(plan, 'start', 9), { plannedStart: '2026-12-24' });
   assert.deepEqual(movePlan(plan, 'finish', -9), { plannedFinish: '2026-12-21' });
   assert.deepEqual(movePlan({ ...plan, milestone: true }, 'whole', 1), milestonePatch('2026-12-22'));
@@ -227,4 +227,13 @@ test('bekleyen atama talebi kaydedilmemiş değişikliktir ve geri alınır', as
   assert.equal(unsaved('b'), false);
   assert.equal(revert(), undefined);
   assert.equal(calls.saved.length, 0);
+});
+
+test('planın tamamı taşınırken tatiller ve hafta sonları iş günü süresini değiştirmez', () => {
+  const plan = { plannedStart: '2026-01-05', plannedFinish: '2026-01-09' };
+  assert.deepEqual(movePlan(plan, 'whole', 1), { plannedStart: '2026-01-06', plannedFinish: '2026-01-12' });
+  assert.deepEqual(movePlan(plan, 'whole', -1), { plannedStart: '2026-01-02', plannedFinish: '2026-01-08' });
+  const calendar = { workingDays: [1, 3], holidays: [{ date: '2026-01-07' }] };
+  assert.deepEqual(movePlan({ ...plan, plannedFinish: plan.plannedStart }, 'whole', 1, calendar),
+    { plannedStart: '2026-01-12', plannedFinish: '2026-01-12' });
 });

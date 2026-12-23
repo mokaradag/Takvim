@@ -461,7 +461,14 @@ const HISTORY_ACCEPTED = `CASE
     WHEN Status = 'FAILED' AND ISNULL(FailureCode, '') <> 'RECIPIENTS_EXPIRED' AND ISNULL(LEFT(RecipientDigest, 10), '') <> 'delivery2:' THEN ${RAW_ACCEPTED}
     WHEN RecipientCount >= ${RAW_ACCEPTED} THEN RecipientCount ELSE ${RAW_ACCEPTED} END`;
 
-export const REMINDER_OPERATIONS_SQL = [ `
+// Hesaplanan sonuçlar süzülürken erken TOP kayıt kaybettirir. Bu yolda
+// iki kaynağı ayrı sıralamadan yalnızca son sayfa için sıralıyoruz.
+export function reminderOperationsSql(calculated) {
+  const top = calculated ? '' : 'TOP (@historyBound)';
+  const order = calculated ? '' : 'ORDER BY occurrence.RecordedAt DESC, TriggerCode, EntryId DESC';
+  const dates = `(@firstDay IS NULL OR occurrence.RecordedAt >= ${dayStart('@firstDay')})
+      AND (@lastDay IS NULL OR occurrence.RecordedAt < ${dayStart('DATEADD(day, 1, @lastDay)')})`;
+  return [ `
   DECLARE @now datetime2(3) = SYSUTCDATETIME();
   DECLARE @nowMinute datetime2(3) = DATEADD(second, -DATEPART(second, @now), DATEADD(millisecond, -DATEPART(millisecond, @now), @now));
   DECLARE @businessDay date = CONVERT(date, @now AT TIME ZONE 'UTC' AT TIME ZONE 'Turkey Standard Time');
@@ -471,16 +478,20 @@ export const REMINDER_OPERATIONS_SQL = [ `
   DECLARE @staleBefore datetime2(3) = DATEADD(minute, -30, @now);
   DECLARE @unstartedBefore datetime2(3) = DATEADD(second, -90, @now);
   WITH RecentMessages AS (
-    SELECT TOP (@historyBound) ReminderMessageId AS EntryId, TriggerCode, Status, TaskCount,
+    SELECT ${top} ReminderMessageId AS EntryId, TriggerCode, Status, TaskCount,
       CAST(1 AS int) AS RecipientCount, CategoryMask, FailureCode, CreatedAt, CompletedAt, CAST(NULL AS varchar(400)) AS RecipientDigest,
       CASE WHEN Status = 'PENDING' THEN CreatedAt END AS ActiveSince, occurrence.RecordedAt AS HistoryAt, 0 AS LegacyExpired
     FROM dbo.MR_ReminderMessages
     CROSS APPLY (VALUES (COALESCE(CompletedAt, CreatedAt))) occurrence(RecordedAt)
     WHERE TriggerCode <> 'TEST' AND (@trigger IS NULL OR TriggerCode = @trigger)
+      AND ${dates}
+      AND (@categoryMask IS NULL OR CategoryMask & @categoryMask <> 0)
+      AND (@tasksMin IS NULL OR TaskCount >= @tasksMin) AND (@tasksMax IS NULL OR TaskCount <= @tasksMax)
+      AND (@recipientsMin IS NULL OR @recipientsMin <= 1) AND (@recipientsMax IS NULL OR @recipientsMax >= 1)
       AND ${historyAfter('TriggerCode', 'ReminderMessageId', 'occurrence.RecordedAt')}
-    ORDER BY occurrence.RecordedAt DESC, TriggerCode, EntryId DESC
+    ${order}
   ), Legacy AS (
-    SELECT TOP (@historyBound) TaskReminderLogId AS EntryId, kind.TriggerCode,
+    SELECT ${top} TaskReminderLogId AS EntryId, kind.TriggerCode,
       Status, 1 AS TaskCount, RecipientCount, CAST(0 AS tinyint) AS CategoryMask, FailureCode, CreatedAt,
       CASE WHEN active.Since IS NULL THEN CompletedAt END AS CompletedAt, RecipientDigest, active.Since AS ActiveSince,
       occurrence.RecordedAt AS HistoryAt, legacyWindow.Expired AS LegacyExpired
@@ -492,8 +503,11 @@ export const REMINDER_OPERATIONS_SQL = [ `
     WHERE ReminderMessageId IS NULL AND (@trigger IS NULL
         OR (@trigger = 'INDIVIDUAL' AND ReminderKind = 'MANUAL')
         OR (@trigger = 'LEGACY' AND ReminderKind = 'AUTOMATIC'))
+      AND ${dates} AND @categoryMask IS NULL
+      AND (@tasksMin IS NULL OR @tasksMin <= 1) AND (@tasksMax IS NULL OR @tasksMax >= 1)
+      AND (@recipientsMin IS NULL OR RecipientCount >= @recipientsMin) AND (@recipientsMax IS NULL OR RecipientCount <= @recipientsMax)
       AND ${historyAfter('kind.TriggerCode', 'TaskReminderLogId', 'occurrence.RecordedAt')}
-    ORDER BY occurrence.RecordedAt DESC, TriggerCode, EntryId DESC
+    ${order}
   ), Entries AS (
     SELECT * FROM RecentMessages UNION ALL SELECT * FROM Legacy
   ), History AS (
@@ -571,3 +585,6 @@ export const REMINDER_OPERATIONS_SQL = [ `
           AND (${LEGACY_ACTIVE_SINCE}) >= DATEADD(minute, -30, @today)))) AS Unsuccessful,`,
   REMINDER_SCHEDULER_COLUMNS, ';'
 ].join('\n');
+}
+
+export const REMINDER_OPERATIONS_SQL = reminderOperationsSql(false);

@@ -321,14 +321,15 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
   }, [tasks, project.id]);
 
   const dirty = Object.keys(edits).length > 0;
+  const sameValue = (field, original, value) => field === 'tags'
+    ? original.length === value.length && original.every((tag, index) =>
+      ['name', 'color', 'icon', 'origin'].every((key) => tag[key] === value[index][key]))
+    : original === value;
   const setValue = (field, value) => {
     setMessage(null);
     const original = defaults[field];
     if (!Object.hasOwn(edits, field)) originals.current[field] = original;
-    const unchanged = field === 'tags'
-      ? original.length === value.length && original.every((tag, index) =>
-        ['name', 'color', 'icon', 'origin'].every((key) => tag[key] === value[index][key]))
-      : original === value;
+    const unchanged = sameValue(field, original, value);
     setEdits((current) => {
       const next = { ...current };
       if (unchanged) delete next[field];
@@ -341,7 +342,7 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
   const submit = async (event) => {
     event.preventDefault();
     if (saving || !dirty || incomplete) return;
-    if (Object.keys(edits).some((field) => JSON.stringify(originals.current[field]) !== JSON.stringify(defaults[field]))) {
+    if (Object.keys(edits).some((field) => !sameValue(field, originals.current[field], defaults[field]))) {
       setMessage({ type: 'error', text: 'Düzenlenen alan başka bir işlemle değişti. Değişiklikleri geri alıp güncel değerleri inceleyin.' });
       return;
     }

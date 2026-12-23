@@ -1,4 +1,5 @@
 'use client';
+import { DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
 import { TaskDate } from './TaskDate.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
@@ -9,7 +10,7 @@ import {
   TASK_STATUS_FILTER_OPTIONS,
   resolvePriority
 } from '../../domain/constants';
-import { fmt, diffDays, parseDate, today } from '../../scheduling/dates';
+import { fmt, diffDays, parseDate } from '../../scheduling/dates';
 import { describeRecurrenceRule } from '../../scheduling/recurrence';
 import { projectColorVar } from '../../lib/colors';
 import { Avatar, AvatarStack, PriorityIcon, PriorityLabel, StatusPill, StatusIcon } from '../../components/ui';
@@ -48,7 +49,7 @@ function projectLabel(project) {
  */
 export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly = false, newTask = null, sequence = null, compact = false }) {
   const tasks = useTasks();
-  const todayKey = useTodayKey();
+  const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const projects = useProjects();
   const people = usePeople();
   const { openTask: onOpenTask, deleteTask: onDeleteTask, deleteTasks } = useTaskActions();
@@ -68,7 +69,11 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
     onOrganizationFilterChange
   );
 
-  const setCF = (key, value) => setColFilter(f => ({ ...f, [key]: value }));
+  const [restoreOpen, setRestoreOpen] = useState(openOnly);
+  const setCF = (key, value) => {
+    if (key === 'status') setRestoreOpen(false);
+    setColFilter(f => ({ ...f, [key]: value }));
+  };
   const appState = useAppState();
   // Görev yazma yetkisi görev ATAMA kapsamını da içerir; silme kararı ayrıca
   // görev oluşturucusu ve kalıcı sorumlu listesiyle sınırlandırılır.
@@ -228,6 +233,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
   const hiddenSort = columns.has(sort.key) ? null : TASK_COLUMNS.find((column) => column.id === sort.key).label;
 
   const clearAll = () => {
+    setRestoreOpen(false);
     setSearch('');
     setColFilter({ ...EMPTY_TASK_FILTERS });
     onOrganizationFilterChange(createEmptyOrgFilter());
@@ -269,7 +275,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                   className="quick-filter"
                   aria-pressed={active}
                   disabled={!active && quick.count === 0}
-                  onClick={() => setColFilter((current) => toggleQuickFilter(quick, current, openOnly))}
+                  onClick={() => setColFilter((current) => toggleQuickFilter(quick, current, restoreOpen))}
                 >
                   {quick.label} <span className="tabular">{quick.count}</span>
                 </button>
@@ -365,7 +371,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                 <tr><td colSpan={columns.size + 3} className="empty">Eşleşen görev bulunamadı.</td></tr>
               )}
               {paged.rows.map((t, idx) => {
-                const today_ = today();
+                const today_ = parseDate(todayKey);
                 const overdue = t.status !== 'done' && t.targetFinish && diffDays(t.targetFinish, today_) < 0;
                 const prog = taskProgressValue(t);
                 const deleteAccess = resolveTaskDeleteAccess(taskMutationState, t.id);
@@ -410,7 +416,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                     </td>
                     {columns.has('keyword') && <td><TaskKeyword task={t} /></td>}
                     {columns.has('sorumlu') && <td><AvatarStack names={t.sorumlu || []} personIds={t.assigneeIds} people={t.assigneeAvatarIdentities} max={3} size="sm" /></td>}
-                    {columns.has('status') && <td><StatusPill task={t} /></td>}
+                    {columns.has('status') && <td><StatusPill task={t} referenceDay={today_} /></td>}
                     {columns.has('priority') && <td><PriorityLabel value={t.priority} /></td>}
                     {columns.has('progress') && (
                       <td>

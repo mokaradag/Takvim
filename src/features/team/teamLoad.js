@@ -69,9 +69,10 @@ function deliveryClashes(tasks, today) {
   for (const task of tasks) {
     if (!task.targetFinish || diffDays(task.targetFinish, today) < 0) continue;
     const date = String(task.targetFinish).slice(0, 10);
-    byDay.set(date, [...(byDay.get(date) || []), task]);
+    if (!byDay.has(date)) byDay.set(date, []);
+    byDay.get(date).push(task);
   }
-  return [...byDay].filter(([, items]) => items.length > 1).sort().map(([date, items]) => ({ date, items }));
+  return [...byDay].filter(([, items]) => items.length > 1).sort(([left], [right]) => byText(left, right)).map(([date, items]) => ({ date, items }));
 }
 
 /** Kişi başına gün gün yük, haftaların en dolu günü ve teslim çakışmaları. */

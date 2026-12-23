@@ -1870,3 +1870,21 @@ test('proje listesi erişimi olmayan çapraz birim yöneticisi görmeye yetkili 
     await stack.dispose();
   }
 });
+
+test('zil ve talepler aynı koordinasyon sürümüne tek karar gönderir, kesin ret yeniden denenebilir', async () => {
+  const gate = deferred();
+  const { actions, calls } = actionsHarness({ decide: () => gate.promise });
+  const send = (version) => actions.decideAssignmentCoordination('c1', { decision: 'APPROVE', version });
+  const first = send('v1');
+  assert.equal((await send('v1')).code, 'ALREADY_SUBMITTED');
+  gate.resolve({ ok: false, code: 'VALIDATION_FAILED' });
+  await first;
+  await send('v1');
+  assert.equal(calls.decide, 2);
+  const uncertain = actionsHarness({ decide: async () => ({ ok: false, code: 'NETWORK' }) });
+  const decide = (version) => uncertain.actions.decideAssignmentCoordination('c1', { version });
+  assert.equal((await decide('v1')).code, 'OUTCOME_UNKNOWN');
+  assert.equal((await decide('v1')).code, 'ALREADY_SUBMITTED');
+  await decide('v2');
+  assert.equal(uncertain.calls.decide, 2);
+});

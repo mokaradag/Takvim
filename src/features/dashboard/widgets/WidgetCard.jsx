@@ -48,7 +48,7 @@ function Tools({ id, name, about, view, table, onTable, onEnlarge }) {
     <span className="widget-tools">
       {about && <InfoButton title={name} size={16}><p>{about}</p></InfoButton>}
       {view.table && (
-        <button type="button" aria-pressed={table} aria-label={`${name}: ${table ? 'grafiği' : 'tabloyu'} göster`} title={table ? 'Grafiği göster' : 'Tabloyu göster'} onClick={onTable}>
+        <button type="button" aria-label={`${name}: ${table ? 'grafiği' : 'tabloyu'} göster`} title={table ? 'Grafiği göster' : 'Tabloyu göster'} onClick={onTable}>
           {table ? <Icons.Chart size={15} /> : <Icons.Table size={15} />}
         </button>
       )}
@@ -100,7 +100,7 @@ export function WidgetWindow({ id, opener, onClose, blocked = false }) {
   const ref = useRef(null);
   const restoreFocusRef = useRef(opener);
   const selectedTask = useSelectedTask();
-  useModalFocusTrap({ containerRef: ref, initialFocusRef: ref, restoreFocusRef, onClose, enabled: !selectedTask && !blocked });
+  useModalFocusTrap({ containerRef: ref, initialFocusRef: ref, restoreFocusRef, onClose, blocked: Boolean(selectedTask || blocked) });
   const { View } = view;
   const more = view.more?.(model);
   return (

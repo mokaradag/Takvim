@@ -116,7 +116,10 @@ export function HomeBoard({ items, scope, editing, onChange, widgetStyle, onWidg
   const [previous, setPrevious] = useState(null);
   const [message, setMessage] = useState('');
   const cleanup = useRef(null);
-  useLayoutEffect(() => () => cleanup.current?.(), []);
+  useLayoutEffect(() => {
+    if (!editing) setDraggingId(null);
+    return () => cleanup.current?.();
+  }, [editing]);
   const latest = useRef(items);
   latest.current = items;
   const visible = items.filter((item) => widgetAvailable(widgetById(item.id), scope));
@@ -131,7 +134,7 @@ export function HomeBoard({ items, scope, editing, onChange, widgetStyle, onWidg
   const focusGrip = (id) => requestAnimationFrame(() => grid.current?.querySelector(`[data-widget="${id}"] .widget-grip`)?.focus());
 
   const startDrag = (id) => (event) => {
-    if (event.button || cleanup.current) return;
+    if (!editing || event.button || cleanup.current) return;
     const handle = event.currentTarget;
     const { pointerId } = event;
     const before = latest.current;
@@ -166,6 +169,7 @@ export function HomeBoard({ items, scope, editing, onChange, widgetStyle, onWidg
     };
     cleanup.current = () => {
       active = false;
+      if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture(pointerId);
       document.removeEventListener('pointermove', move);
       document.removeEventListener('pointerup', end);
       document.removeEventListener('pointercancel', end);
@@ -222,7 +226,9 @@ export function HomeBoard({ items, scope, editing, onChange, widgetStyle, onWidg
             change(addWidget(items, id));
             requestAnimationFrame(() => grid.current?.querySelector(`[data-widget="${id}"]`)?.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' }));
           }}
-          onUndo={previous && (() => { onChange(previous); setPrevious(null); setMessage('Son değişiklik geri alındı.'); })}
+          onUndo={previous && ((event) => {
+            event.currentTarget.closest('aside')?.querySelector('.ready-layouts button[aria-pressed="true"], .ready-layouts button')?.focus();
+            onChange(previous); setPrevious(null); setMessage('Son değişiklik geri alındı.'); })}
           widgetStyle={widgetStyle}
           onWidgetStyleChange={onWidgetStyleChange}
         />

@@ -1,5 +1,6 @@
 'use client';
 import { useMemo, useState } from 'react';
+import { useAppState } from '../../state/AppStateProvider';
 import { useAllProjects, useCalendars } from '../../state/hooks';
 import { Icons } from '../../components/icons';
 import { Avatar, StatusIcon } from '../../components/ui';
@@ -160,12 +161,13 @@ const EMPTY_TEXT = {
  */
 export function Horizon({ focus, tasks, people, teamIds, today, onOpenTask, onShowAll, preview = false, visibleRows }) {
   const [expanded, setExpanded] = useState(false);
+  const { unloadedTasks } = useAppState();
   const frame = useMemo(() => horizonFrame(today), [today]);
   const rows = useMemo(() => {
     if (focus === 'team') return personRows(tasks, people, today, teamIds);
-    if (focus === 'projects') return projectRows(tasks, today);
+    if (focus === 'projects') return projectRows(tasks, today, unloadedTasks);
     return tasks.filter((task) => task.status !== 'done');
-  }, [focus, people, tasks, teamIds, today]);
+  }, [focus, people, tasks, teamIds, today, unloadedTasks]);
   const projects = useAllProjects();
   const calendars = useCalendars();
   const defaultLimit = preview ? PREVIEW_LIMIT : (visibleRows ?? ROW_LIMIT[focus]);
@@ -217,7 +219,7 @@ export function Horizon({ focus, tasks, people, teamIds, today, onOpenTask, onSh
                 key={row.id}
                 row={row}
                 icon={<i className="horizon-project" style={{ background: projectColorVar(row.name) }} aria-hidden="true" />}
-                note={row.overdue ? `${row.overdue} geciken` : `${row.done}/${row.total}`}
+                note={row.overdue ? `${row.overdue} geciken` : `${row.done}/${row.total}${row.partial ? " (kısmi)" : ""}`}
                 track={<ProjectTrack row={row} frame={frame} onOpenTask={onOpenTask} />}
                 {...rowProps}
               />

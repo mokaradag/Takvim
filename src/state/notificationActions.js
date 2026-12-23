@@ -1,3 +1,4 @@
+import { extractActualId } from '../domain/identity/actualId.js';
 import { NOTIFICATION_SOURCES } from '../domain/notifications/notificationInbox.js';
 
 /**
@@ -40,6 +41,7 @@ export function createNotificationActions({
   // Örtüşen okundu/temizlendi istekleri sıraya alınır: istemci başlangıç
   // sırasının sunucu işleme sırasından ayrışması engellenir.
   let markQueue = Promise.resolve();
+  const submitted = new Set();
 
   async function refreshAfterWrite() {
     try {
@@ -103,6 +105,19 @@ export function createNotificationActions({
    * kalan veya listede gözlenemeyen bir okuma kesin uzlaştırma sayılmaz.
    */
   async function decideAssignmentCoordination(coordinationId, input) {
+    const key = JSON.stringify([extractActualId(coordinationId) ?? coordinationId, input?.version]);
+    if (submitted.has(key)) return { ok: false, code: 'ALREADY_SUBMITTED', message: 'Bu sürüm için karar zaten gönderildi.' };
+    submitted.add(key);
+    let result;
+    try {
+      result = await submitCoordination(coordinationId, input);
+      return result;
+    } finally {
+      if (!result?.ok && result?.code !== 'OUTCOME_UNKNOWN') submitted.delete(key);
+    }
+  }
+
+  async function submitCoordination(coordinationId, input) {
     if (!isActualMode()) {
       return actualModeFailure('assignment-coordination/decide', 'Atama koordinasyonu yalnızca Gerçek Sistem kipinde kullanılabilir.');
     }
@@ -110,14 +125,21 @@ export function createNotificationActions({
     if (flushed && flushed.ok === false) {
       return { ok: false, code: flushed.error?.code || 'FLUSH_FAILED', message: flushed.error?.message || 'Bekleyen değişiklikler kaydedilemedi.' };
     }
-    const result = await decideCoordination(coordinationId, input);
+    let result;
+    try {
+      result = await decideCoordination(coordinationId, input);
+    } catch {
+      result = { ok: false, code: 'NETWORK' };
+    }
     if (!result?.ok) {
       const ambiguous = AMBIGUOUS_OUTCOME_CODES.has(result?.code);
       if (ambiguous || result?.code === 'CONFLICT' || result?.code === 'FORBIDDEN') {
         // Zil önizlemesi sınırlıdır. Önce kaydı kendi yetki yüklemiyle kimliğinden
         // oku; ardından anlık görüntüyü yenile ki uzlaştırılan kayıttan daha eski
         // bir görev sorumlusu görünümü kalmasın.
-        const lookup = await readCoordination(coordinationId);
+        let lookup;
+        try { lookup = await readCoordination(coordinationId); }
+        catch { lookup = null; }
         const reload = await refreshAfterWrite();
         const observed = lookup?.ok ? lookup.value?.record : null;
         // Aynı sürüm, kararın henüz işlenmediği anlamına da gelebilir.

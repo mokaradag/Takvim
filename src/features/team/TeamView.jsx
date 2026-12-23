@@ -56,6 +56,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
   const orgFilter = useMemo(() => pruneOrgSelectionForPeople(orgSelection, people), [orgSelection, people]);
   // Açık kişi KİMLİKLE tutulur: görev kaydedilince özet de tazelenir.
   const [openPersonId, setOpenPersonId] = useState(null);
+  const searchRef = useRef(null);
   const openerRef = useRef(null);
   const [detail, setDetail] = useState(null);
 
@@ -141,6 +142,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
     <HomeProvider value={context}>
       <div className="team-page">
         <TeamToolbar
+          searchRef={searchRef}
           query={query}
           onQuery={setQuery}
           orgFilter={orgFilter}
@@ -164,7 +166,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
 
         <div className={`team-body is-${view}`}>
           <div className="team-surface">
-            {showDirectory && <TeamDirectory table={directory} onSelect={selectOrgLevel('directorate')} />}
+            {showDirectory && <TeamDirectory table={directory} onSelect={(value) => { selectOrgLevel('directorate')(value); searchRef.current?.focus(); }} />}
             {!showDirectory && view === 'harita' && <LoadMap table={table} frame={frame} limit={limit} ownUnit={teamUnitId(people.find((person) => String(person.id) === String(currentUser?.id)))} openId={openRow?.person.id} onOpen={openPerson} />}
             {!showDirectory && view === 'masa' && <PersonDesk rows={listed.slice(0, limit)} openId={openRow?.person.id} onOpen={openPerson} />}
             {!showDirectory && view === 'tablo' && <PeopleTable table={table} columns={columns} frame={frame} limit={limit} openId={openRow?.person.id} onOpen={openPerson} />}
@@ -189,7 +191,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
           <KpiTaskModal
             referenceDay={today}
             title={detail.title}
-            tasks={detail.pick?.(team) ?? tasks.filter((task) => detail.ids.has(task.id))}
+            tasks={detail.pick ? detail.pick(team) ?? [] : tasks.filter((task) => detail.ids.has(task.id))}
             onClose={() => setDetail(null)}
             onOpenTask={context.openTask}
             restoreFocusRef={detail.opener}

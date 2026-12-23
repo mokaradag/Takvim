@@ -49,6 +49,10 @@ const EVIDENCE_ACTIVITY_DETAIL_APPLY = `CROSS APPLY (SELECT TOP (@activityDetail
     JOIN dbo.MR_AuditLog detail ON detail.AuditId = s.AuditId
     WHERE s.DetailFirst = 1 OR s.DetailLast = 1 ORDER BY s.AuditId) e`;
 
+// Yalnızca sabit SQL alanları kullanılır. Arama metni parametredir.
+const titleMatches = (field) => `(CHARINDEX(@taskText, ${field} COLLATE Turkish_100_CI_AS) > 0
+  OR CHARINDEX(@taskText, ${field} COLLATE Latin1_General_100_CI_AS) > 0)`;
+
 export const TASK_ACTIVITY_SQL = `
   DROP TABLE IF EXISTS #TaskActivityPage, #TaskActivityGroups, #TaskActivityScope;
   SELECT a.AuditId, a.OccurredAt, a.ActorSicil, a.ActorDisplayName, a.ActionCode, a.EntityId, a.ProjectId,
@@ -96,6 +100,7 @@ export const TASK_ACTIVITY_SQL = `
   SELECT DISTINCT ProjectId, ProjectName, ProjectCode FROM #TaskActivityScope WHERE ProjectId IS NOT NULL ORDER BY ProjectName, ProjectId;
 
   SELECT ActionGroup, EntityId, ActorSicil, ProjectId, MAX(OccurredAt) AS OccurredAt, MAX(AuditId) AS LastAuditId, COUNT(*) AS EventCount,
+    MAX(CASE WHEN LEN(@taskText) > 0 AND ${titleMatches('CurrentTitle')} THEN 1 ELSE 0 END) AS CurrentNameMatch,
     MAX(CompletionEvent) AS Completed,
     MAX(CASE WHEN Kind = 'deleted' THEN 1 ELSE 0 END) AS Deleted,
     MAX(CASE WHEN Kind = 'created' THEN 1 ELSE 0 END) AS Created
@@ -110,13 +115,13 @@ export const TASK_ACTIVITY_SQL = `
   -- Görev adı araması yetkisi doğrulanmış kümede çalışır. İşlemin bütünü birlikte
   -- kalır; adı değişmiş görev eski adıyla da bulunur.
   IF LEN(@taskText) > 0
-    DELETE g FROM #TaskActivityGroups g WHERE NOT EXISTS (
+    DELETE g FROM #TaskActivityGroups g WHERE g.CurrentNameMatch = 0 AND NOT EXISTS (
       SELECT 1 FROM #TaskActivityScope s JOIN dbo.MR_AuditLog named ON named.AuditId = s.AuditId
+      CROSS APPLY (VALUES (COALESCE(JSON_VALUE(named.AfterJson, '$.Title'), JSON_VALUE(named.AfterJson, '$.task'))),
+        (COALESCE(JSON_VALUE(named.BeforeJson, '$.Title'), JSON_VALUE(named.BeforeJson, '$.task')))) historical(Title)
       WHERE s.ActionGroup = g.ActionGroup AND s.EntityId = g.EntityId AND s.ActorSicil = g.ActorSicil
         AND (s.ProjectId = g.ProjectId OR (s.ProjectId IS NULL AND g.ProjectId IS NULL))
-        AND CHARINDEX(@taskText, CONCAT(s.CurrentTitle, CHAR(31),
-          COALESCE(JSON_VALUE(named.AfterJson, '$.Title'), JSON_VALUE(named.AfterJson, '$.task')), CHAR(31),
-          COALESCE(JSON_VALUE(named.BeforeJson, '$.Title'), JSON_VALUE(named.BeforeJson, '$.task'))) COLLATE Turkish_100_CI_AS) > 0);
+        AND ${titleMatches('historical.Title')});
   DECLARE @total int = (SELECT COUNT(*) FROM #TaskActivityGroups);
   DECLARE @lastPage int = CASE WHEN @total = 0 THEN 0 ELSE (@total - 1) / @pageSize END;
   DECLARE @safePage int = CASE WHEN @page > @lastPage THEN @lastPage ELSE @page END;

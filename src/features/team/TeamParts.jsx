@@ -20,13 +20,13 @@ function Fact({ title, items, find, value = items.length, late = false, children
 }
 
 /** Arama, kurumsal düzey süzgeçleri ve görünüm seçimi. */
-export function TeamToolbar({ query, onQuery, orgFilter, options, onSelectLevel, view, onView }) {
+export function TeamToolbar({ searchRef, query, onQuery, orgFilter, options, onSelectLevel, view, onView }) {
   return (
     <div className="team-toolbar">
       <label className="topbar-search">
         <Icons.Search size={14} aria-hidden="true" />
-        <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder="Ad, sicil, unvan veya birim" aria-label="Personel ara" />
-        {query && <button type="button" className="icon-btn" aria-label="Aramayı temizle" onClick={() => onQuery('')}><Icons.Close size={11} /></button>}
+        <input ref={searchRef} value={query} onChange={(event) => onQuery(event.target.value)} placeholder="Ad, sicil, unvan veya birim" aria-label="Personel ara" />
+        {query && <button type="button" className="icon-btn" aria-label="Aramayı temizle" onClick={() => { onQuery(''); searchRef?.current?.focus(); }}><Icons.Close size={11} /></button>}
       </label>
       {ORG_LEVELS.map(([level, label, all]) => (
         <SearchableSelect

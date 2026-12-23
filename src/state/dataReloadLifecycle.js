@@ -60,7 +60,16 @@ export function createDataReloadOperation({
       // yenidir ve anlık görüntü onu geri almamalıdır (bkz. appState ·
       // notifications/inbox-refreshed).
       const inboxSequence = typeof beginInboxRead === 'function' ? beginInboxRead() : null;
-      const result = await loadApplicationData(repository, { refreshMode, recentTasksOnly });
+      const retain = preserveFailedTaskUpdates && persistence.hasFailedTaskUpdates?.();
+      let result = await loadApplicationData(repository, { refreshMode, recentTasksOnly: recentTasksOnly && !retain });
+      if (!request.isCurrent()) return request.settle(result);
+
+      // Seçim okuma sırasında değişebilir. Eksik satırın yetkisini bellekteki kopyadan çıkaramayız.
+      const selected = getState().selectedTaskId;
+      if (result.ok && result.snapshot.unloadedTasks && selected
+        && !result.snapshot.tasks.some((task) => task.id === selected)) {
+        result = await loadApplicationData(repository, { refreshMode });
+      }
       if (!request.isCurrent()) return request.settle(result);
 
       if (result.ok) {

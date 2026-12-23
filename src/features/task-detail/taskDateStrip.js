@@ -1,3 +1,4 @@
+import { addWorkingDays, countWorkingDays, moveToWorkingDay, DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
 import { addDays, diffDays, fmtISO, parseDate, startOfWeek, today } from '../../scheduling/dates/index.js';
 
 const MIN_DAYS = 21;
@@ -49,7 +50,7 @@ const shift = (value, days) => fmtISO(addDays(parseDate(value), days));
  * Planı gün gün kaydıran yama. Yalnızca PLANLANAN tarihler değişir; termin,
  * gerçekleşen tarihler ve baz plan yerinde kalır. Uçlardan biri ötekini aşamaz.
  */
-export function movePlan({ plannedStart, plannedFinish, milestone }, part, days) {
+export function movePlan({ plannedStart, plannedFinish, milestone }, part, days, calendar = DEFAULT_CALENDAR) {
   if (milestone) return milestonePatch(shift(plannedStart || plannedFinish, days));
   if (part === 'start') {
     const next = shift(plannedStart, days);
@@ -59,5 +60,8 @@ export function movePlan({ plannedStart, plannedFinish, milestone }, part, days)
     const next = shift(plannedFinish, days);
     return { plannedFinish: next < plannedStart ? plannedStart : next };
   }
-  return { plannedStart: shift(plannedStart, days), plannedFinish: shift(plannedFinish, days) };
+  const duration = countWorkingDays(plannedStart, plannedFinish, calendar, { byWeeks: true });
+  const start = moveToWorkingDay(shift(plannedStart, days), calendar, Math.sign(days) || 1);
+  const finish = start && addWorkingDays(start, Math.max(0, duration - 1), calendar);
+  return finish ? { plannedStart: fmtISO(start), plannedFinish: fmtISO(finish) } : null;
 }

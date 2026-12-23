@@ -37,7 +37,10 @@ export function useSize() {
     observer.current?.disconnect();
     observer.current = null;
     if (!element || typeof ResizeObserver === 'undefined') return;
-    observer.current = new ResizeObserver(() => setSize([element.clientWidth, element.clientHeight]));
+    observer.current = new ResizeObserver(() => {
+      const { clientWidth, clientHeight } = element;
+      setSize((size) => size[0] === clientWidth && size[1] === clientHeight ? size : [clientWidth, clientHeight]);
+    });
     observer.current.observe(element);
   }, []);
   return [ref, size[0], size[1]];
@@ -55,10 +58,10 @@ export const HiddenRowsContext = createContext(null);
  * Karta sığan satırlar. Sığmayanlar sessizce atılmaz: sayıları kartın altında
  * yazar ve geniş görünümü açar. `reserved` satır olmayan bölümlerin yüksekliğidir.
  */
-export function useFit(rows, { rowHeight, fallback, large = false, reserved = 0 }) {
+export function useFit(rows, { rowHeight, fallback, large = false, reserved = 0, autoHeight = false }) {
   const report = useContext(HiddenRowsContext);
   const [ref, width, height] = useSize();
-  const count = large ? rows.length : Math.min(rows.length, fitRows(height ? Math.max(rowHeight, height - reserved) : 0, rowHeight, fallback));
+  const count = large ? rows.length : Math.min(rows.length, fitRows(height && !autoHeight ? Math.max(rowHeight, height - reserved) : 0, rowHeight, fallback));
   const hidden = rows.length - count;
   useLayoutEffect(() => {
     report?.(hidden);
@@ -112,6 +115,8 @@ export function TaskMark({ title, items, find, summary, label, className = '', s
   return (
     <HoverListCard
       childIsTrigger
+      manageFocus
+      cardLabel={title}
       wrapperClass={`viz-mark ${className}`}
       wrapperStyle={style}
       title={title}
