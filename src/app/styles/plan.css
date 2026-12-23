@@ -594,6 +594,8 @@ button.plan-fold:hover { background: var(--bg-hover); color: var(--text); }
 }
 
 /* ── Kenardaki yön işaretleri ───────────────────────────────── */
+.gantt-jumps { position: absolute; left: 0; }
+
 .gantt-jump {
   position: absolute;
   left: var(--gantt-table);

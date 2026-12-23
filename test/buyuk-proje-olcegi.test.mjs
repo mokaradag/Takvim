@@ -154,6 +154,8 @@ test('çubuğu ekran dışında kalan satır tarihini yazar ve çubuğa götür�
   scroll(right, 0);
   const jump = host.querySelector('.gantt-jump button');
   assert.match(jump.getAttribute('aria-label'), /^Görev eski-0: çubuğa git, /);
+  assert.equal(Boolean(jump.closest('[role="treegrid"]')), false, 'işaret tablonun satır düzenine karışmaz');
+  assert.equal(jump.closest('.gantt-jumps').style.top, '50px', 'işaretler başlığın altından başlar');
   click(jump);
   assert.ok(target.left < right.scrollLeft, 'eski işin çubuğu soldadır');
 
@@ -163,6 +165,22 @@ test('çubuğu ekran dışında kalan satır tarihini yazar ve çubuğa götür�
     right.dispatchEvent(new window.Event('scroll'));
   });
   assert.equal([...host.querySelectorAll('.gantt-jump button')].some((node) => node.getAttribute('aria-label').startsWith('Görev eski-0:')), false);
+});
+
+test('yapışkan başlıktaki düğmeye odak geçince çizelge bulunduğu yerde kalır', (t) => {
+  sizePanes(t);
+  const host = mountGantt(t, oldAndCurrent());
+  const pane = host.querySelector('.gantt-scroll');
+  act(() => {
+    pane.scrollTop = 900;
+    pane.scrollLeft = 700;
+    pane.dispatchEvent(new window.Event('scroll'));
+  });
+  // Tarayıcı kabı başa kaydırır, odak olayını sonra bildirir.
+  pane.scrollTop = 0;
+  pane.scrollLeft = 0;
+  act(() => host.querySelector('.gantt-head button').focus());
+  assert.deepEqual([pane.scrollLeft, pane.scrollTop], [700, 900]);
 });
 
 test('Açık seçimi biten işleri gizler; ölçek değişince ekranın ortasındaki gün korunur', (t) => {

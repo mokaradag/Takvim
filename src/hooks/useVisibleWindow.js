@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 
 const STEP = 400;
 const EVERYTHING = Object.freeze({ top: 0, bottom: Infinity, left: 0, right: Infinity });
@@ -51,6 +51,32 @@ export function useVisibleWindow(ref, { enabled = true, ready = true } = {}) {
   }, [ref, enabled, ready, measure]);
 
   return [enabled ? view : EVERYTHING, measure];
+}
+
+/**
+ * Yapışkan başlıktaki düğmeye klavyeyle geçilince tarayıcı kabı, başlığın akıştaki
+ * yerine, yani başa kaydırır ve odak olayını ancak ondan sonra bildirir. Başlık zaten
+ * görünür olduğundan kap, son kaydırma olayındaki konumuna döner.
+ */
+export function useSteadyHead(ref, ready = true) {
+  useEffect(() => {
+    const element = ref.current;
+    if (!ready || !element) return undefined;
+    let left = element.scrollLeft;
+    let top = element.scrollTop;
+    const remember = () => { left = element.scrollLeft; top = element.scrollTop; };
+    const hold = (event) => {
+      if (!event.target.closest('[aria-rowindex="1"]')) return;
+      element.scrollLeft = left;
+      element.scrollTop = top;
+    };
+    element.addEventListener('scroll', remember, { passive: true });
+    element.addEventListener('focusin', hold);
+    return () => {
+      element.removeEventListener('scroll', remember);
+      element.removeEventListener('focusin', hold);
+    };
+  }, [ref, ready]);
 }
 
 /** Sabit yükseklikli satırlardan aralığa düşenler: `[ilk, son)`. */

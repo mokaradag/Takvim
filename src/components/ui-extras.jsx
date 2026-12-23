@@ -332,7 +332,8 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
   const ref = useRx(null);
   const closeAndRestoreFocus = useCb(() => {
     onClose();
-    anchor?.focus();
+    // Başlık yapışkandır; kaydırmalı odak tabloyu başa götürürdü.
+    anchor?.focus({ preventScroll: true });
   }, [anchor, onClose]);
 
   useEx(() => {

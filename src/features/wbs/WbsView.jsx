@@ -8,7 +8,7 @@ import { isCorporateProject } from '../../domain/projectTypes';
 import { buildWbsTree, flattenWbsTree, selectWbsDescendantIds, selectWbsRollupIndex } from '../../domain/selectors/index.js';
 import { validateWbsStructure } from '../../domain/validation/index.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
-import { revealRow, rowsInView, useVisibleWindow } from '../../hooks/useVisibleWindow.js';
+import { revealRow, rowsInView, useSteadyHead, useVisibleWindow } from '../../hooks/useVisibleWindow.js';
 import { resolveProjectCalendar } from '../../scheduling/calendars';
 import { diffDays, fmt } from '../../scheduling/dates';
 import { getStatus } from '../../scheduling/metrics';
@@ -127,6 +127,7 @@ function WbsBoard({ view, onViewChange }) {
   const notes = useMemo(() => structureNotes(validateWbsStructure(wbs), dropIndex.byId), [wbs, dropIndex]);
 
   // ── Kaydırma ──────────────────────────────────────────────
+  useSteadyHead(scrollRef, drawnRows.length > 0);
   const [seen, measure] = useVisibleWindow(scrollRef, { enabled: drawnRows.length > LARGE_ROW_COUNT, ready: drawnRows.length > 0 });
   const [first, last] = rowsInView(seen, drawnRows.length, layout.row);
   const go = (id) => { setActiveId(id); reveal.current = id; };

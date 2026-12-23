@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { revealRow, rowsInView, useVisibleWindow } from '../../hooks/useVisibleWindow.js';
+import { revealRow, rowsInView, useSteadyHead, useVisibleWindow } from '../../hooks/useVisibleWindow.js';
 import { appZoom } from '../../lib/zoom.js';
 import { diffDays } from '../../scheduling/dates/index.js';
 
@@ -26,6 +26,7 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
   // Ekranın ortasındaki gün; ölçek ya da aralık değişince aynı gün ortada kalır.
   const centre = useRef(null);
   const placed = useRef(false);
+  useSteadyHead(scrollRef, ready);
   const [view, measure] = useVisibleWindow(scrollRef, { ready, enabled: rowCount > LARGE_ROW_COUNT || dayCount > LARGE_DAY_COUNT });
   const timeWidth = (element) => Math.max(0, element.clientWidth - latest.current.tableWidth);
 

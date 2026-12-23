@@ -45,7 +45,8 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
   const ref = useRef(null);
   const closeAndRestoreFocus = useCallback(() => {
     onClose();
-    anchor?.focus();
+    // Başlık yapışkandır; kaydırmalı odak tabloyu başa götürürdü.
+    anchor?.focus({ preventScroll: true });
   }, [anchor, onClose]);
 
   // Yerleşim kutunun GERÇEK ölçüsüyle yapılır: sayfanın altına yakın açılan

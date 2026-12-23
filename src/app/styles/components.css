@@ -1138,6 +1138,12 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
   color: var(--status-overdue-ink);
 }
 
+/* Aynı sonuç iki kez yazılmaz: sayfa kaydı kendisi bildirdiyse genel "Kaydedildi"
+   satırı, açık panel hatayı gösteriyorsa genel hata kutusu görünmez. Panel
+   kapanınca kutu, yeniden yükleme seçeneğiyle geri gelir. */
+:root:has(.action-notice) .persistence-status:has(> .persistence-status-line),
+:root:has(.plan-editor-error) .persistence-status.is-error { display: none; }
+
 /* ── Bağlı açılır panel ve eylem menüsü ─────────────────────── */
 .anchored-popover {
   position: fixed;

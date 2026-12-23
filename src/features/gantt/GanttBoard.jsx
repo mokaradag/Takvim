@@ -439,8 +439,10 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
                       />
                     );
                   })}
-                  <GanttEdgeJumps paneRef={scrollRef} bars={edgeBars} width={axis.width} height={layout.row} tableWidth={tableWidth} />
                 </div>
+              </div>
+              <div className="gantt-jumps" style={{ top: GANTT_HEAD }}>
+                <GanttEdgeJumps paneRef={scrollRef} bars={edgeBars} width={axis.width} height={layout.row} tableWidth={tableWidth} />
               </div>
               {!rows.length && (
                 <p className="plan-empty">
