@@ -287,8 +287,6 @@ test("proje oluşturma ve düzenleme tek kurumsal takvim ve Projeler sayfasını
   assert.match(projectView, /<ProjectDefinition/);
   assert.match(projectView, /<WbsView /);
   assert.match(projectView, /ProjectCreateDialog/);
-  assert.match(projectView, /Yeni Proje/);
-  assert.match(projectView, /Etiket kataloğu/);
   assert.match(navigation, /id: 'wbs', label: 'Projeler'/);
 });
 

@@ -18,6 +18,8 @@ export const TWEAK_DEFAULTS = {
   taskWindow: 'yan',
   // Gantt ve Proje Yapısı: cizelge | cetvel | odak (bkz. features/gantt/planViews.js).
   planView: 'cizelge',
+  // Proje listesi: cizelge | cetvel | odak.
+  projectView: 'cizelge',
   // Gantt tablosunda düzen başına ad genişliği ve sütunlar; boşken hazır düzen
   // gelir (bkz. features/gantt/ganttTable.js).
   ganttColumns: '',

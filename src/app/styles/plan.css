@@ -13,7 +13,7 @@
   min-height: 0;
 }
 
-.content-gantt { padding-bottom: 16px; }
+:is(.content-gantt, .content-wbs, .content-yapi) { padding-bottom: 16px; }
 
 /* ── Araç çubuğu ────────────────────────────────────────────── */
 .plan-toolbar {

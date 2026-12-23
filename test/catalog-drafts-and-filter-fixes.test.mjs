@@ -48,19 +48,6 @@ test('katalog değişikliği canlı görev anahtar sözcüklerine kurallı yans�
   );
 });
 
-test('yeniden adlandırma kimliği ada değil, girdinin kendisine bağlıdır', () => {
-  const view = read('src/features/project/ProjectWorkspaceView.jsx');
-  // `A → B` yapıp yeni bir `A` ekleyip onu `C` yapmak, ada dayalı günlükte iki
-  // kaydı da `from: A` ile yazıyor ve görevleri yanlış etikete taşıyordu.
-  assert.match(view, /function catalogRenames\(entries\)/);
-  assert.match(view, /entry\.origin && comparableTagName\(entry\.origin\) !== comparableTagName\(entry\.name\)/);
-  // Ayrı bir günlük tutulmaz: formu geri almak eşlemeleri de temizler.
-  assert.doesNotMatch(view, /setTagRenames/);
-  // Kullanım sayısı girdinin YÜKLENDİĞİ addan sayılır; yeniden adlandırma
-  // kullanımı sıfıra düşürüp silmeyi serbest bırakmamalıdır.
-  assert.match(view, /const usageFor = \(entry\) => usage\.get\(comparableTagName\(entry\.origin \|\| entry\.name\)\) \|\| 0;/);
-});
-
 test('boş katalog yetkilidir; yalnızca alan hiç yoksa anahtar sözcüklerden türetilir', () => {
   assert.deepEqual(projectTagCatalog({ tagCatalog: [] }), []);
   assert.deepEqual(projectTagCatalog({ tags: [] }), []);
@@ -68,8 +55,6 @@ test('boş katalog yetkilidir; yalnızca alan hiç yoksa anahtar sözcüklerden 
   // Eski sözleşme (düz metin) hâlâ okunur.
   assert.deepEqual(projectTagCatalog({ tags: ['Analiz'] }).map((tag) => tag.name), ['Analiz']);
 
-  const view = read('src/features/project/ProjectWorkspaceView.jsx');
-  assert.match(view, /Array\.isArray\(project\?\.tagCatalog\) \|\| Array\.isArray\(project\?\.tags\)/);
   const fields = read('src/features/task-detail/useTaskEditorFields.jsx');
   assert.match(fields, /const hasCatalog = Array\.isArray\(project\.tagCatalog\) \|\| Array\.isArray\(project\.tags\);/);
 });
@@ -293,7 +278,7 @@ test('karşılama saati tarayıcıdan okur; Projeler ile Yapı ayrı sayfalardı
   // saat dilimi selamlamaya karışamaz.
   assert.match(read('src/components/shell/WelcomeFlow.jsx'), /useState\(\(\) => `\$\{greetingForHour\(new Date\(\)\.getHours\(\)\)\}/);
   const shell = read('src/components/shell/AppShell.jsx');
-  assert.match(shell, /case 'wbs': return <ProjectWorkspaceView key="wbs" onNavigate=\{navigate\} \/>;/);
+  assert.match(shell, /case 'wbs': return <ProjectWorkspaceView key="wbs" \{\.\.\.projectList\} onNavigate=\{navigate\} \/>;/);
   assert.match(shell, /case 'yapi': return <ProjectWorkspaceView key="yapi" tree view=\{t\.planView\}/);
 });
 

@@ -3,12 +3,14 @@ import { useEffect, useState } from 'react';
 import { Icons } from '../../components/icons';
 import { useReducedMotion } from '../../hooks/useReducedMotion.js';
 import { fmt, fmtAxisDate } from '../../scheduling/dates';
+import { LABEL_ROOM } from './GanttRow.jsx';
 
 /**
  * Çubuğu görünen zamanın dışında kalan satırın kenar işareti: çubuğun hangi
  * yönde ve hangi tarihte olduğunu yazar, basınca oraya kaydırır.
  *
- * Kaydırmayı kendi dinler; işaretlerin değişmesi çizelgeyi yeniden çizdirmez.
+ * Çubuğun yanındaki ad hâlâ görünüyorsa solda işaret çıkmaz; ikisi üst üste
+ * binerdi. Kaydırmayı kendi dinler; işaretlerin değişmesi çizelgeyi yeniden çizdirmez.
  * @param {{id: string, top: number, from: number, to: number, start: *, finish: *, name: string}[]} props.bars
  */
 export function GanttEdgeJumps({ paneRef, bars, width, height, tableWidth }) {
@@ -21,7 +23,7 @@ export function GanttEdgeJumps({ paneRef, bars, width, height, tableWidth }) {
     const measure = () => {
       const left = pane.scrollLeft;
       const right = left + pane.clientWidth - tableWidth;
-      setSides(bars.map((bar) => (bar.to <= bar.from || bar.to <= 0 || bar.from >= width ? '-' : bar.to <= left ? '<' : bar.from >= right ? '>' : '-')).join(''));
+      setSides(bars.map((bar) => (bar.to <= bar.from || bar.to <= 0 || bar.from >= width ? '-' : bar.to + LABEL_ROOM <= left ? '<' : bar.from >= right ? '>' : '-')).join(''));
     };
     measure();
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;

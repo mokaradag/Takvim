@@ -312,7 +312,9 @@ test('tüm üretim Avatar/AvatarStack çağrıları kişi veya kanonik kimlik ta
     'src/features/task-detail/ComposerPeople.jsx',
     'src/features/dashboard/Horizon.jsx',
     'src/features/daily-brief/DailyBrief.jsx',
-    'src/features/project/ProjectWorkspaceView.jsx',
+    'src/features/project/ProjectDefinition.jsx',
+    'src/features/project/ProjectList.jsx',
+    'src/features/project/ProjectOverview.jsx',
     // Ana sayfa bileşenleri avatarı kişi satırı ve görev satırı üzerinden çizer.
     'src/features/dashboard/widgets/lists.jsx',
     'src/features/dashboard/widgets/parts.jsx',

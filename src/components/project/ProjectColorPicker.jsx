@@ -47,7 +47,7 @@ export function ProjectColorPicker({ value, onChange, disabled = false }) {
         aria-label="Proje rengi"
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(112px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(max(112px, 30%), 1fr))',
           gap: 8
         }}
       >

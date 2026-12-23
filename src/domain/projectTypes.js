@@ -92,15 +92,3 @@ export function visibleProjects(projects = [], { showArchived = false, query = '
     .slice()
     .sort(compareProjects);
 }
-
-export function groupProjectsByType(projects = []) {
-  const groups = new Map();
-  for (const project of projects) {
-    const meta = projectTypeMeta(project?.projectTypeCode, project?.projectTypeName);
-    if (!groups.has(meta.code)) groups.set(meta.code, { ...meta, projects: [] });
-    groups.get(meta.code).projects.push(project);
-  }
-  return [...groups.values()]
-    .map((group) => ({ ...group, projects: group.projects.slice().sort(compareProjects) }))
-    .sort((left, right) => left.order - right.order || left.name.localeCompare(right.name, 'tr'));
-}

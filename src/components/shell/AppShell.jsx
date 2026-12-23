@@ -296,6 +296,8 @@ export default function AppShell() {
   const navGroups = navigationGroups(isSystemAdmin);
   const paletteItems = navigationItems(isSystemAdmin);
 
+  const projectList = { listView: t.projectView, onListViewChange: (view) => setTweak('projectView', view) };
+
   const renderView = () => {
     switch (view) {
       case 'talepler': return <ScheduleRequestsView target={viewIntent?.request} key={currentUser?.employeeNo ?? currentUser?.id} view={t.requestsView} onViewChange={(view) => setTweak('requestsView', view)} />;
@@ -322,8 +324,8 @@ export default function AppShell() {
           sequence={taskSequence}
         />
       );
-      case 'wbs': return <ProjectWorkspaceView key="wbs" onNavigate={navigate} />;
-      case 'yapi': return <ProjectWorkspaceView key="yapi" tree view={t.planView} onViewChange={(view) => setTweak('planView', view)} onNavigate={navigate} />;
+      case 'wbs': return <ProjectWorkspaceView key="wbs" {...projectList} onNavigate={navigate} />;
+      case 'yapi': return <ProjectWorkspaceView key="yapi" tree view={t.planView} onViewChange={(view) => setTweak('planView', view)} nodeId={viewIntent?.nodeId} {...projectList} onNavigate={navigate} />;
       case 'takvim': return <CalendarView monthRef={calendarMonth} t={t} setTweak={setTweak} />;
       case 'gantt': return (
         <WorkspaceGanttView

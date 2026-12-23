@@ -5,6 +5,7 @@ import './styles/dashboard.css';
 import './styles/widgets.css';
 import './styles/features.css';
 import './styles/plan.css';
+import './styles/project.css';
 import './styles/reports.css';
 import './styles/system-admin.css';
 import './styles/task-editor.css';

@@ -42,10 +42,9 @@ test('rapor durum metinleri okunabilir mürekkep belirteçlerini kullanır', () 
   assert.match(reports, /Ort\. fark<\/span><span[^\n]*var\(--status-done-ink\)[^\n]*var\(--status-overdue-ink\)/);
 });
 
-test('seçili tür süzgeci ve hızlı süzgeç aynı yumuşak seçim tonunu paylaşır', () => {
+test('seçili hızlı süzgeç yumuşak seçim tonunu taşır', () => {
   const css = read('src/app/styles/components.css');
-  assert.match(css, /\.quick-filter\[aria-pressed="true"\],\s*\.btn\.project-type-filter\.is-selected \{[^}]*background: color-mix\(in oklab, var\(--selection-line\) \d+%, var\(--bg-elev\)\);[^}]*color: var\(--selection-ink\);/s);
-  assert.doesNotMatch(features, /\.project-type-filter\.is-selected/);
+  assert.match(css, /\.quick-filter\[aria-pressed="true"\] \{[^}]*background: color-mix\(in oklab, var\(--selection-line\) \d+%, var\(--bg-elev\)\);[^}]*color: var\(--selection-ink\);/s);
 });
 
 test('veri mürekkebi oranı belirteçten gelir; açık yüksek karşıtlıkta düşürülür', async () => {

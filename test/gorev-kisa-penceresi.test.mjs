@@ -284,7 +284,7 @@ test('İstanbul gece yarısını geçtiğinde termin kısayolları takvim günü
 test('görev kaydı proje taslağını korur, proje kaydı etiket düzenlemesini tamamlar', async (t) => {
   const { ProjectWorkspaceView } = await import('../src/features/project/ProjectWorkspaceView.jsx');
   const state = {
-    workspace: { selectedProject: { ...project, source: 'manual' } }, people, tasks: [],
+    workspace: { selectedProject: { ...project, source: 'manual' }, projects: [{ ...project, source: 'manual' }] }, people, tasks: [], wbs: [], schedule: null, calendars: [], baselines: [], taskBaselineSnapshots: [],
     actions: { updateProject: async (id, form) => {
       state.workspace.selectedProject = { ...state.workspace.selectedProject, name: form.name, tags: form.tags };
       return { ok: true, value: state.workspace.selectedProject };
@@ -292,6 +292,7 @@ test('görev kaydı proje taslağını korur, proje kaydı etiket düzenlemesini
   };
   const view = mountDom(ProjectWorkspaceView, {}, state);
   t.after(() => view.unmount());
+  click(view.host.querySelector('#project-tab-tanim'));
   const name = view.host.querySelectorAll('form input')[1];
   enter(name, 'Bekleyen ad');
   enter(view.host.querySelector('[placeholder="Yeni etiket adı"]'), 'Yönetim');

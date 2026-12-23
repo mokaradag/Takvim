@@ -20,6 +20,7 @@ const PREVIEWS = {
   cizelge: [...rows(5, 14, 14, 4, 8), ['rule', 24, 0, 1, 46], ['rule', 0, 8, 72, 1], ['mark', 29, 13, 16, 4], ['soft', 38, 21, 18, 4], ['mark', 46, 29, 12, 4], ['soft', 56, 37, 12, 4]],
   cetvel: [...[0, 1, 2, 3, 4, 5].flatMap((row) => [['line', 4, 11 + row * 5, 12, 2], ['line', 20, 11 + row * 5, 6, 2], ['line', 29, 11 + row * 5, 6, 2], [row % 2 ? 'soft' : 'mark', 42 + row * 4, 11 + row * 5, 9, 2]]), ['rule', 38, 0, 1, 40], ['rule', 0, 8, 72, 1], ['rule', 0, 40, 72, 1], ['line', 4, 42, 20, 2]],
   odak: [...rows(5, 5, 14, 3, 7), ['rule', 24, 0, 1, 25], ['soft', 29, 4, 14, 4], ['mark', 36, 11, 16, 4], ['soft', 48, 18, 16, 4], ['rule', 0, 25, 72, 1], ['mark', 5, 30, 14, 4], ...rows(5, 37, 16, 1), ...rows(29, 30, 14, 2, 6), ...rows(51, 30, 16, 2, 6)],
+  proje: [['line', 5, 4, 16, 2], ['rule', 0, 9, 72, 1], ...[0, 1, 2, 3].flatMap((row) => [['mark', 5, 14 + row * 8, 3, 3], ['line', 10, 14 + row * 8, 15, 2], ['line', 30, 14 + row * 8, 4, 2], ['soft', 40 + row * 5, 13 + row * 8, 12 + row * 3, 4]])],
   harita: [0, 1, 2, 3].flatMap((row) => [['line', 5, 8 + row * 9, 12, 3], ...[0, 1, 2, 3, 4].map((column) => [
     ['soft', 'mark', 'soft', 'none', 'soft'][(row * 2 + column) % 5], 22 + column * 9, 6 + row * 9, 8, 7,
   ])]),
@@ -66,6 +67,16 @@ const CHOICES = [
     desc: 'Sayfa içinden de değiştirilir.',
     options: PLAN_VIEWS,
     current: resolvePlanView,
+  },
+  {
+    key: 'projectView',
+    icon: Icons.Briefcase,
+    tone: 'teal',
+    title: 'Proje listesi',
+    desc: 'Sayfa içinden de değiştirilir.',
+    options: PLAN_VIEWS,
+    current: resolvePlanView,
+    preview: { cizelge: 'proje', cetvel: 'tablo', odak: 'masa' },
   },
   {
     key: 'teamView',

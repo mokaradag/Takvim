@@ -271,19 +271,6 @@ test('veri kipi anahtarı Ayarlar sayfasında yaşar', () => {
   assert.match(settings, /DataModeIndicator/);
 });
 
-/* ── #10 · Proje yapısı sayfasında geri dönüş ────────────── */
-
-test('proje seçildikten sonra proje listesine dönülebilir', () => {
-  const source = read('src/features/project/ProjectWorkspaceView.jsx');
-  assert.match(source, /onClick=\{\(\) => workspace\.selectWorkspace\(null\)\}/);
-  assert.match(source, /Proje listesi/);
-});
-
-test('manuel proje oluşturma yetkisi arayüzde uygulanır', () => {
-  const source = read('src/features/project/ProjectWorkspaceView.jsx');
-  assert.match(source, /disabled=\{!canCreateProjects\}/);
-});
-
 /* ── #6 · Uzun listelerde canlı arama ────────────────────── */
 
 test('proje, personel, WBS ve öncül görev seçimleri canlı arama kullanır', () => {

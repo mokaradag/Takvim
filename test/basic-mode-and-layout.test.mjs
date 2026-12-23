@@ -70,7 +70,7 @@ test("görünür tarih gün ay yıl biçimindedir; eksik tarih bugün çizilmez"
   assert.equal(fmt(null), '—');
 
   const page = read('src/app/page.js');
-  const project = read('src/features/project/ProjectWorkspaceView.jsx');
+  const project = read('src/features/project/ProjectDefinition.jsx');
   const createProject = read('src/components/shell/ProjectCreateDialog.jsx');
   const taskFields = read('src/features/task-detail/taskFields.jsx');
   const tasks = read('src/features/tasks/TasksView.jsx');

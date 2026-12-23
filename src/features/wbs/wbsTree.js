@@ -19,6 +19,17 @@ export function expandedIdsForDepth(rows, depth) {
 
 export const openingIds = (rows) => expandedIdsForDepth(rows, rows.length <= SMALL_TREE ? Infinity : DEFAULT_WBS_DEPTH);
 
+/** Düğümün üst dalları; düğüm görünsün diye açılır. `rows` derinlik sırasındadır. */
+export function ancestorIds(rows, id) {
+  const path = [];
+  for (const { node, depth } of rows) {
+    path.length = depth;
+    if (node.id === id) return path;
+    path.push(node.id);
+  }
+  return [];
+}
+
 const nodeText = (node) => [node.code, node.name, node.outlineCode].filter(Boolean).join('\n').toLocaleLowerCase('tr-TR');
 
 /** Aramaya uyan düğümler ve onların üst dalları; arama boşsa `null`. */

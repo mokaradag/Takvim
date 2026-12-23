@@ -3,7 +3,7 @@ import { Icons } from '../../components/icons';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import { InfoButton } from '../../components/ui-extras';
 import { fmtAxisDate } from '../../scheduling/dates';
-import { TaskMark } from '../dashboard/widgets/parts.jsx';
+import { TaskMark, useHome } from '../dashboard/widgets/parts.jsx';
 import { AssignSelect } from './AssignSelect.jsx';
 import { TEAM_VIEWS } from './teamViews.js';
 
@@ -75,7 +75,8 @@ export function TeamFacts({ open, late, unowned, uncertain, clashes, peopleCount
 }
 
 /** Sorumlusu olmayan açık işler; kişi buradan atanır. */
-export function UnownedPool({ tasks, quickAssign, openTask, openDetail }) {
+export function UnownedPool({ tasks, quickAssign, openTask }) {
+  const { openDetail } = useHome();
   if (!tasks.length) return null;
   return (
     <section className="team-pool" aria-labelledby="team-pool-title">

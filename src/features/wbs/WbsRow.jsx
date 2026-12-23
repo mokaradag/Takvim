@@ -62,7 +62,8 @@ export const Meter = ({ value }) => (value == null ? null : (
   <><span className="wbs-meter" aria-hidden="true"><i style={{ width: `${value}%` }} /></span>%{value}</>
 ));
 
-function Span({ span, figures, today }) {
+/** Planın tarih aralığı, ortak ölçekte; dolan bölüm ilerlemedir. */
+export function PlanSpan({ span, figures, today }) {
   const place = figures.start && spanPlace(span, figures.start, figures.finish);
   return (
     <>
@@ -75,7 +76,7 @@ function Span({ span, figures, today }) {
 function cell(key, figures, span, today) {
   if (key === 'meter') return <Meter value={figures.progress} />;
   if (key === 'progress') return figures.progress == null ? '' : `%${figures.progress}`;
-  if (key === 'span') return span && <Span span={span} figures={figures} today={today} />;
+  if (key === 'span') return span && <PlanSpan span={span} figures={figures} today={today} />;
   if (key === 'start' || key === 'finish') return day(figures[key]);
   if (key === 'variance') return figures.variance == null ? '' : figures.variance > 0 ? `+${figures.variance} g` : `${figures.variance} g`;
   if (key === 'late' || key === 'critical') return figures[key] || '';

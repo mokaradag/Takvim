@@ -15,7 +15,7 @@ import { axisSpan, dueLine, overdueSpan, taskMark } from './ganttTimeline.js';
 import { GanttBranchTip, GanttTaskTip } from './GanttTaskTip.jsx';
 
 /** Yazının çubuğun sağına sığmadığı uzaklık; eksenin sonunda yazı sola geçer. */
-const LABEL_ROOM = 170;
+export const LABEL_ROOM = 170;
 /** Sağ uçtan çıkan okun dönüşü yazının ilk harfine değmesin diye bırakılan pay. */
 const LINK_ROOM = 12;
 const day = (value) => (value ? fmt(value, 'dd MMM yyyy') : '');

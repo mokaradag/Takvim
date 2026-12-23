@@ -4,7 +4,8 @@
    özeti kendi içinde kayar. Yük tek renkle, koyulukla anlatılır; turuncu nokta
    yalnızca aynı güne düşen teslimleri gösterir. */
 
-.team-page {
+.team-page,
+.project-team {
   --load-0: var(--viz-grid);
   --load-1: #e3eafa;
   --load-2: #c3d2f3;
@@ -14,7 +15,9 @@
   --load-ink-low: #0b1530;
   --load-ink-mid: #0b1530;
   --load-ink-high: #fff;
+}
 
+.team-page {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -22,7 +25,7 @@
   min-height: 0;
 }
 
-.theme-dark .team-page {
+.theme-dark :is(.team-page, .project-team) {
   --load-1: #26324d;
   --load-2: #2f4577;
   --load-3: #3b60ad;

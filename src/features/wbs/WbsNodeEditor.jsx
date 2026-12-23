@@ -1,38 +1,12 @@
 'use client';
 import { useMemo, useState } from 'react';
-import { AnchoredPopover } from '../../components/AnchoredPopover.jsx';
+import { ActionPanel, useSubmit } from '../../components/ActionPanel.jsx';
 import { Icons } from '../../components/icons';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import { StatusIcon } from '../../components/ui';
 import { nextWbsChild } from '../../domain/wbsCodes.js';
 import { fmt } from '../../scheduling/dates';
 import { getStatus } from '../../scheduling/metrics';
-
-/** Kaydı bekler; başarısızsa panel açık kalır ve nedeni yazılır. */
-function useSubmit(onClose) {
-  const [error, setError] = useState('');
-  const submit = async (write) => {
-    setError('');
-    const result = await write();
-    if (result?.ok) onClose();
-    else if (!result?.busy) setError(result?.error?.message || 'Kayıt tamamlanamadı.');
-  };
-  return [error, submit];
-}
-
-function Panel({ anchor, label, title, busy, error, action, icon: Icon, danger, disabled, restoreFocusRef, onSubmit, onClose, children }) {
-  return (
-    <AnchoredPopover anchor={anchor} label={label} className="plan-editor" onClose={onClose} locked={busy} restoreFocusRef={restoreFocusRef}>
-      <h3>{title}</h3>
-      {children}
-      {error && <p className="plan-editor-error" role="alert">{error}</p>}
-      <footer>
-        <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>Vazgeç</button>
-        <button type="button" className={`btn ${danger ? 'danger' : 'primary'}`} disabled={busy || disabled} aria-busy={busy} onClick={onSubmit}><Icon size={14} aria-hidden="true" /> {busy ? 'Kaydediliyor…' : action}</button>
-      </footer>
-    </AnchoredPopover>
-  );
-}
 
 /**
  * Düğümü başka bir dalın altına taşır. Sürükleme de buraya düşer: üst düğüm
@@ -47,7 +21,7 @@ export function WbsMoveNode({ node, figures, childCount, options, wbs, drop, onM
   const code = parent && nextWbsChild(wbs.filter((item) => item.id !== node.id), parent).code;
   const together = [childCount && `${childCount} alt düğüm`, figures.total && `${figures.total} görev`].filter(Boolean).join(' ve ');
   return (
-    <Panel
+    <ActionPanel
       {...panel} label={`${node.name}: üst düğüm`} title={`“${node.name}” nereye taşınsın?`} icon={Icons.Hierarchy} action="Taşı" error={error}
       disabled={!parent} onClose={onClose} onSubmit={() => submit(() => onMove(node, parent, placed?.index))}
     >
@@ -61,19 +35,19 @@ export function WbsMoveNode({ node, figures, childCount, options, wbs, drop, onM
           {together && <li>{together} birlikte taşınır; tarihleri değişmez.</li>}
         </ul>
       )}
-    </Panel>
+    </ActionPanel>
   );
 }
 
 export function WbsDeleteNode({ node, onDelete, onClose, ...panel }) {
   const [error, submit] = useSubmit(onClose);
   return (
-    <Panel
+    <ActionPanel
       {...panel} label={`${node.name}: sil`} title={`“${node.name}” silinsin mi?`} icon={Icons.Trash} action="Sil" danger error={error}
       onClose={onClose} onSubmit={() => submit(() => onDelete(node))}
     >
       <ul className="plan-editor-notes"><li>Düğüm boş; görev ya da alt düğüm silinmez. Bu işlem geri alınamaz.</li></ul>
-    </Panel>
+    </ActionPanel>
   );
 }
 
@@ -92,7 +66,7 @@ export function WbsMoveTasks({ node, tasks, options, todayKey, onMove, onClose, 
   });
   const option = options.find((item) => item.value === target);
   return (
-    <Panel
+    <ActionPanel
       {...panel} label="Görevleri taşı" title={node ? `“${node.name}” görevlerini taşı` : 'Düğümü olmayan görevler'} icon={Icons.Hierarchy}
       action={selected.length ? `${selected.length} görevi taşı` : 'Taşı'} error={error} disabled={!option || !selected.length} onClose={onClose}
       onSubmit={() => submit(() => onMove(selected.map((task) => task.id), node, { id: option.value, name: option.keywords[1] }))}
@@ -113,6 +87,6 @@ export function WbsMoveTasks({ node, tasks, options, todayKey, onMove, onClose, 
           </li>
         ))}
       </ul>
-    </Panel>
+    </ActionPanel>
   );
 }

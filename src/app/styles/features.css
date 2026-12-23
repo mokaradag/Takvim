@@ -1,61 +1,4 @@
-/* MERGEN Rota Proje Yapısı, Kanban ve görev ayrıntısı düzen sahipliği. */
-
-/* ── Proje Yapısı · proje seçici ────────────────────────────── */
-/* Uzun katalog normalde kendi içinde kayar. Kısa kart, başlık ve listenin
-   asgari yüksekliği birlikte sığmadığında dikey olarak kayabilir. */
-.project-browser {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  flex: 1 1 0;
-  overflow: auto;
-}
-
-.project-browser-head {
-  flex: 0 0 auto;
-  overflow-wrap: anywhere;
-}
-.project-browser-types {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
-  gap: 9px;
-  margin-top: 16px;
-}
-
-/* Tür süzgeci bir seçim denetimidir, eylem düğmesi değil; seçili görünümü
-   components.css içindeki ortak süzgeç kuralından gelir. */
-.project-type-filter {
-  min-width: 0;
-  white-space: normal;
-  background: var(--bg-elev);
-}
-.project-type-filter > :is(svg, .badge) { flex-shrink: 0; }
-.project-type-filter:hover { border-color: var(--selection-line); }
-.project-browser-list {
-  flex: 1 1 auto;
-  min-height: 120px;
-  margin-top: 16px;
-  padding-top: 12px;
-  padding-right: 4px;
-  border-top: 1px solid var(--border);
-  overflow-y: auto;
-}
-
-/* Kalan yükseklik proje listesine devredilir. */
-.content-wbs, .content-yapi {
-  min-height: 0;
-  padding-bottom: 16px;
-}
-
-.project-workspace-page { gap: 16px; min-height: 100%; }
-.project-workspace-page:has(> .project-browser) { height: 100%; }
-
-.project-workspace-actions {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  gap: 8px;
-}
+/* MERGEN Rota Kanban ve görev ayrıntısı düzen sahipliği. */
 
 /* ── Tekrarlayan görev düzenleyicisi ───────────────────────────
    Kural formu ve RFC 5545 karşılığı yan yana gösterilir: kullanıcı ne
@@ -937,8 +880,3 @@
 .enterprise-table tbody tr[aria-selected="true"] { background: var(--enterprise-selected); }
 
 .col-filter-pop[data-modal-owner] { z-index: calc(var(--z-modal) + 10); }
-@media (max-height: 600px), (max-width: 760px) {
-  .project-workspace-page:has(> .project-browser) { height: auto; }
-  .project-browser { flex: 0 0 auto; }
-  .project-browser-list { max-height: calc(var(--app-viewport-h, 100vh) * .6); }
-}

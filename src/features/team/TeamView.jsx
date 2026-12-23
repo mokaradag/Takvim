@@ -11,8 +11,7 @@ import { useTodayKey } from '../../hooks/useTodayKey';
 import { DEFAULT_CALENDAR } from '../../scheduling/calendars';
 import { parseDate } from '../../scheduling/dates';
 import { useAllProjects, useCalendars, useCurrentUser, usePeople, useTaskActions, useTasks } from '../../state/hooks';
-import { KpiTaskModal } from '../dashboard/KpiTaskModal.jsx';
-import { HomeProvider } from '../dashboard/widgets/parts.jsx';
+import { TaskListHost } from '../dashboard/TaskListHost.jsx';
 import { LoadMap } from './LoadMap.jsx';
 import { PeopleTable } from './PeopleTable.jsx';
 import { PersonDesk } from './PersonDesk.jsx';
@@ -59,7 +58,6 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
   const [openPersonId, setOpenPersonId] = useState(null);
   const searchRef = useRef(null);
   const openerRef = useRef(null);
-  const [detail, setDetail] = useState(null);
 
   const rows = useMemo(() => teamRows({ people, tasks, projects, calendars, today }), [people, tasks, projects, calendars, today]);
   const scoped = useMemo(() => {
@@ -126,12 +124,10 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
     setOpenPersonId(null);
     openerRef.current?.focus();
   };
-  const openDetail = useCallback((title, items, opener, pick = null) => setDetail({ title, opener, pick, ids: new Set(items.map((task) => task.id)) }), []);
-  const context = useMemo(() => ({ today, openTask: (task) => {
+  const openListed = useCallback((task) => {
     if (!panel) setOpenPersonId(null);
-    setDetail(null);
     return openTask(task);
-  }, openDetail }), [today, openTask, openDetail, panel]);
+  }, [openTask, panel]);
   const team = {
     open, late, unowned, uncertain, rows, frame,
     clashes: [...new Set(clashes.flatMap((clash) => clash.items))],
@@ -140,7 +136,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
   const summary = openRow && { row: openRow, frame, quickAssign };
 
   return (
-    <HomeProvider value={context}>
+    <TaskListHost today={today} tasks={tasks} model={team} onOpenTask={openListed}>
       <div className="team-page">
         <TeamToolbar
           searchRef={searchRef}
@@ -176,7 +172,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
                 <Icons.Plus size={13} /> Daha fazla göster ({Math.min(PERSON_PAGE_SIZE, listed.length - limit)})
               </button>
             )}
-            {!showDirectory && view === 'harita' && <UnownedPool tasks={unowned} quickAssign={quickAssign} openTask={openTask} openDetail={openDetail} />}
+            {!showDirectory && view === 'harita' && <UnownedPool tasks={unowned} quickAssign={quickAssign} openTask={openTask} />}
           </div>
           {!showDirectory && panel && summary && (
             <aside className="team-surface team-panel" aria-label="Kişi özeti">
@@ -188,17 +184,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
         {!panel && summary && (
           <PersonDetailDialog {...summary} onClose={() => setOpenPersonId(null)} onOpenTask={(task) => { setOpenPersonId(null); openTask(task); }} />
         )}
-        {detail && (
-          <KpiTaskModal
-            referenceDay={today}
-            title={detail.title}
-            tasks={detail.pick ? detail.pick(team) ?? [] : tasks.filter((task) => detail.ids.has(task.id))}
-            onClose={() => setDetail(null)}
-            onOpenTask={context.openTask}
-            restoreFocusRef={detail.opener}
-          />
-        )}
       </div>
-    </HomeProvider>
+    </TaskListHost>
   );
 }

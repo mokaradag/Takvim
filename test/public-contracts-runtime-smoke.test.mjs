@@ -197,6 +197,7 @@ test("ince ayar varsayılanı uygulamanın tükettiği ayarları tam sunar", () 
     'landingView',
     'planDetails',
     'planView',
+    'projectView',
     'requestsView',
     'showArchivedProjects',
     'showEmblem',

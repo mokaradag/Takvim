@@ -249,7 +249,7 @@ test('veri tarihi zorunlu değildir ama geçersiz tarih reddedilir', () => {
 });
 
 test('veri tarihi alanı ilerleme kesim tarihi olarak açıklanır', () => {
-  for (const relativePath of ['src/components/shell/ProjectCreateDialog.jsx', 'src/features/project/ProjectWorkspaceView.jsx']) {
+  for (const relativePath of ['src/components/shell/ProjectCreateDialog.jsx', 'src/features/project/ProjectDefinition.jsx']) {
     const source = read(relativePath);
     assert.match(source, /İlerleme kesim tarihi/);
     assert.match(source, /Veri tarihi <span className="muted">\(isteğe bağlı\)<\/span>/);
@@ -299,23 +299,4 @@ test('veri sınırı perdesi yalnızca ilk yüklemede gösterilir', () => {
   // Başarısız tazeleme, kabuk açık kalırken bildirim alanında görünür.
   assert.match(status, /const refreshFailed = dataStatus === 'error' && hasLoadedOnce;/);
   assert.match(status, /Veriler yenilenemedi/);
-});
-
-/* ── Proje Yapısı · yalnızca liste kaydırılır ────────────────── */
-
-test('proje seçici başlığı ve tür süzgeçleri donuk kalır, liste kaydırılır', () => {
-  const view = read('src/features/project/ProjectWorkspaceView.jsx');
-  assert.match(view, /<div className="card project-browser">/);
-  assert.match(view, /<div className="project-browser-head">/);
-  assert.match(view, /<div className="project-browser-types">/);
-  assert.match(view, /className="col project-browser-list"/);
-  assert.ok(
-    view.indexOf('project-browser-types') < view.indexOf('project-browser-list'),
-    'tür süzgeçleri listeden önce ve donuk bölümde yer alır'
-  );
-
-  const css = read('src/app/styles/features.css');
-  assert.match(css, /\.project-browser \{[^}]*display: flex;[^}]*\}/s);
-  assert.match(css, /\.project-browser-head \{[^}]*flex: 0 0 auto;[^}]*\}/);
-  assert.match(css, /\.project-browser-list \{[^}]*overflow-y: auto;[^}]*\}/s);
 });

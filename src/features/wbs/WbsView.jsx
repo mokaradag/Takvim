@@ -26,7 +26,7 @@ import { wbsLayout } from './wbsColumns.js';
 import { createWbsDropIndex, wbsIndexChildren, wbsSiblingPlacement } from './wbsDragPolicy.js';
 import { treeSpan, wbsNodeFigures } from './wbsNodeFigures.js';
 import { wbsNodeOptions } from './wbsNodeOptions.js';
-import { expandedIdsForDepth, openingIds, searchTree, treeLevel, treeRows } from './wbsTree.js';
+import { ancestorIds, expandedIdsForDepth, openingIds, searchTree, treeLevel, treeRows } from './wbsTree.js';
 import { structureNotes } from './wbsStructureNotes.js';
 
 /** Yapışkan başlığın yüksekliği; CSS `.wbs-head` ile aynıdır. */
@@ -42,7 +42,7 @@ export function WbsView(props) {
   return <WbsBoard key={selectedProjectId} {...props} />;
 }
 
-function WbsBoard({ view, onViewChange }) {
+function WbsBoard({ view, onViewChange, nodeId = null }) {
   const { selectedProject: project } = useWorkspace();
   const { session, calendars, baselines, taskBaselineSnapshots } = useAppState();
   const tasks = useWorkspaceTasks();
@@ -62,21 +62,21 @@ function WbsBoard({ view, onViewChange }) {
   const [folds, setFolds] = useState(() => new Map());
   const [search, setSearch] = useState('');
   const query = useDeferredValue(search);
-  const [activeId, setActiveId] = useState(null);
+  const [activeId, setActiveId] = useState(nodeId);
   const [naming, setNaming] = useState(null);
   const [menu, setMenu] = useState(null);
   const [editor, setEditor] = useState(null);
   const [notesAnchor, setNotesAnchor] = useState(null);
   const scrollRef = useRef(null);
   const treeRef = useRef(null);
-  const reveal = useRef(null);
+  const reveal = useRef(nodeId);
 
   // ── Ağaç ve satırlar ──────────────────────────────────────
   // Dizin ağaç değeri başına bir kez kurulur; sürükleme ve menüler ondan okur.
   const dropIndex = useMemo(() => createWbsDropIndex(wbs), [wbs]);
   const tree = useMemo(() => buildWbsTree(wbs), [wbs]);
   const ordered = useMemo(() => flattenWbsTree(tree), [tree]);
-  if (!expandedIds && ordered.length) setExpandedIds(openingIds(ordered));
+  if (!expandedIds && ordered.length) setExpandedIds(new Set([...openingIds(ordered), ...ancestorIds(ordered, nodeId)]));
   const expanded = expandedIds || CLOSED;
   const found = useMemo(() => searchTree(ordered, query), [ordered, query]);
   const rows = useMemo(() => treeRows(tree, { expanded, search: found, folds }), [tree, expanded, found, folds]);
