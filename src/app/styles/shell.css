@@ -919,3 +919,29 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 
 .reduce-motion .app, .reduce-motion .sidebar, .reduce-motion .sidebar * { transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .sidebar * { transition: none !important; } }
+
+/* Yüklenmemiş eski görev bildirimi: sayfanın üstünde sessiz tek satır. */
+.old-tasks-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px 28px 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.sidebar-is-mobile .old-tasks-notice { padding-inline: 10px; }
+
+.old-tasks-notice button {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}

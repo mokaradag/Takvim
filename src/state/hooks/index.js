@@ -4,6 +4,7 @@ import { actualIdComparisonKey } from '../../domain/identity/actualId.js';
 import { useAppState, useDataLifecycleState } from '../AppStateProvider';
 import { canResolveTaskAssignee, selectAssignableProjects } from '../appState';
 import { canWriteProject, taskAssignableProjects } from '../projectWritePolicy.js';
+import { WORKSPACE_MODE_PROJECT } from '../selectors/workspaceSelectors.js';
 import { selectPrimaryBaselineForProject, selectTaskBaselineSnapshot } from '../selectors/baselineSelectors';
 import { selectProjectSchedule, selectTaskSchedule } from '../selectors/scheduleSelectors';
 
@@ -94,6 +95,15 @@ export function useTaskPrimaryBaseline(taskId) {
   const baseline = selectPrimaryBaselineForProject(state.baselines, task?.projectId);
   const snapshot = selectTaskBaselineSnapshot(state.taskBaselineSnapshots, taskId, baseline?.id);
   return { baseline, snapshot };
+}
+/** Seçili kapsamda yüklenmemiş eski bitmiş görevlerin sayısı ve yükleme eylemi. */
+export function useUnloadedTasks() {
+  const { unloadedTasks, workspace, actions } = useAppState();
+  const projectId = workspace.mode === WORKSPACE_MODE_PROJECT ? workspace.selectedProjectId : null;
+  const count = (unloadedTasks?.projects || [])
+    .filter((entry) => !projectId || String(entry.projectId) === String(projectId))
+    .reduce((total, entry) => total + entry.count, 0);
+  return { count, load: actions.loadOldTasks };
 }
 export function useDataLifecycle() {
   return useDataLifecycleState();

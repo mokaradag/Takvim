@@ -68,7 +68,7 @@ async function loadDefaultCalendarId(executor) {
 export function createProjectedSqlAppRepository() {
   const baseRepository = createBaseSqlAppRepository();
 
-  async function readProjectedSnapshot({ catalogSync = 'blocking-before' } = {}) {
+  async function readProjectedSnapshot({ catalogSync = 'blocking-before', recentTasksOnly = false } = {}) {
     // Kurumsal katalog tazelemesi bilinçli olarak işlemin DIŞINDA çalışır.
     // Aynı işlemin içinde çalıştığında CN43N birleştirmesi SERIALIZABLE
     // yalıtımını devralıyor, 38 bin satırlık MR_WBS üzerinde aralık kilitleri
@@ -78,7 +78,7 @@ export function createProjectedSqlAppRepository() {
       await observePhase('phase.snapshot.catalog', () => baseRepository.refreshCorporateCatalog({ waitForColdStart: true }));
     }
     const projected = await observePhase('phase.snapshot.transaction', () => withSqlTransaction(async (transaction) => {
-      const { snapshot, auth } = await baseRepository.readSnapshotWithAuthorization(transaction);
+      const { snapshot, auth } = await baseRepository.readSnapshotWithAuthorization(transaction, { recentTasksOnly });
       const defaultCalendarId = await loadDefaultCalendarId(transaction);
       const scheduleInbox = await observePhase('phase.snapshot.schedule-inbox', () => loadScheduleChanges(transaction, auth));
       // Zil ikinci bir altyapı değildir: atama koordinasyonu ve görev bildirimi

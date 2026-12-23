@@ -410,9 +410,9 @@ function defaultSessionContext(repository) {
  * oturum bağlamını anlık görüntü yanıtının içinde taşır ve `loadSessionContext`
  * ikinci bir ağ isteği yapmadan bunu döndürür (bkz. createApiRepository).
  */
-export async function loadApplicationData(repository, { refreshMode = 'initial' } = {}) {
+export async function loadApplicationData(repository, { refreshMode = 'initial', recentTasksOnly = false } = {}) {
   try {
-    const { session: embeddedSession, ...snapshot } = await repository.loadSnapshot({ refreshMode });
+    const { session: embeddedSession, ...snapshot } = await repository.loadSnapshot({ refreshMode, ...(recentTasksOnly ? { recentTasksOnly } : {}) });
     // Gerçek Sistem deposu oturumu anlık görüntüyle birlikte döndürür; ayrı bir
     // istek yalnızca bağlam gömülü gelmediğinde yapılır.
     const session = embeddedSession

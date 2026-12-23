@@ -9,8 +9,11 @@ export const revalidate = 0;
 export async function loadSnapshotForRequest(request, repository) {
   const refreshMode = request?.headers?.get('x-mergen-rota-refresh-mode');
   const backgroundCatalogRefresh = refreshMode === 'manual' || refreshMode === 'automatic';
+  // Başlığı göndermeyen (eski) istemci eksik listeyi fark edemez; ona hep bütün görevler döner.
+  const recentTasksOnly = request?.headers?.get('x-mergen-rota-finished-tasks') === 'recent';
   return repository.loadSnapshotWithSession({
-    catalogSync: backgroundCatalogRefresh ? 'background-after' : 'blocking-before'
+    catalogSync: backgroundCatalogRefresh ? 'background-after' : 'blocking-before',
+    ...(recentTasksOnly ? { recentTasksOnly } : {})
   });
 }
 

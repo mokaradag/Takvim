@@ -278,7 +278,23 @@ function recordSnapshotSqlStages(row, at) {
   }
 }
 
-async function loadSnapshotFrom(executor, auth) {
+/**
+ * Uzun süre önce bitmiş görevler (bkz. `recentTasksOnly`).
+ *
+ * Yıllar süren projelerde açılış verisinin çoğu yıllar önce bitmiş görevlerdir.
+ * İstemci isterse bunlar yanıttan çıkarılır ve SAYILARI bildirilir. Birikim
+ * azken ayırmanın yararı yoktur; o durumda bütün görevler döner.
+ */
+const OLD_TASK_AGE_DAYS = 365;
+const OLD_TASK_MINIMUM = 500;
+
+function dayBefore(day, count) {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - count);
+  return date.toISOString().slice(0, 10);
+}
+
+async function loadSnapshotFrom(executor, auth, { recentTasksOnly = false } = {}) {
   const req = request(executor);
   req.input('sicil', sql.Int, auth.sicil);
   req.input('isAdmin', sql.Bit, auth.isSystemAdmin);
@@ -290,6 +306,9 @@ async function loadSnapshotFrom(executor, auth) {
   // Görev atama kapsamı yalnızca SEÇİLEBİLİR proje listesini genişletir; görev,
   // WBS ve kişi görünürlüğü sorguları bu bayrağa hiç bakmaz.
   req.input('canAssignAllCorporate', sql.Bit, Boolean(auth.canAssignAllCorporateProjects));
+  const finishedBefore = recentTasksOnly ? dayBefore(businessDate(), OLD_TASK_AGE_DAYS) : null;
+  req.input('finishedBefore', sql.Date, finishedBefore);
+  req.input('oldTaskMinimum', sql.Int, OLD_TASK_MINIMUM);
   const sqlStartedAt = Date.now();
   const result = await observePhase('phase.snapshot.main-query.sql', () => req.query(`
     SET NOCOUNT ON;
@@ -306,7 +325,7 @@ async function loadSnapshotFrom(executor, auth) {
 
     DROP TABLE IF EXISTS #VisibleProjects, #ReadGrantedProjects, #ExecutiveScope,
       #ScopedTasks, #OwnScopedProjects, #ScopeAssignedProjects, #VisibleTasks,
-      #TaskAssigneeFacts, #RequiredPartialWbs, #DirectorySicils, #Directory;
+      #TaskAssigneeFacts, #RequiredPartialWbs, #DirectorySicils, #Directory, #OldTasks;
 
     -- Proje yetkisi satırın KENDİSİNDE taşınır: READ hibesi ve kendi görev
     -- kapsamı ayrı geçici tablolar olarak tutulduğunda görev ve WBS seçimleri
@@ -345,6 +364,7 @@ async function loadSnapshotFrom(executor, auth) {
     CREATE TABLE #TaskAssigneeFacts(TaskId uniqueidentifier PRIMARY KEY, AssigneeCount int NOT NULL);
     CREATE TABLE #RequiredPartialWbs(WbsId uniqueidentifier PRIMARY KEY);
     CREATE TABLE #DirectorySicils(Sicil int PRIMARY KEY, IsPublished bit NOT NULL);
+    CREATE TABLE #OldTasks(TaskId uniqueidentifier PRIMARY KEY, ProjectId uniqueidentifier NOT NULL);
 
     -- Aynı Sicil birden fazla yönetim kademesinde bulunabilir.
     IF @isExecutive = 1
@@ -568,6 +588,24 @@ async function loadSnapshotFrom(executor, auth) {
        OR EXISTS (SELECT 1 FROM #DirectorySicils ds WHERE ds.Sicil = pd.Sicil);
     CREATE CLUSTERED INDEX IX_Directory_Sicil ON #Directory(Sicil);
 
+    -- Yetki ve rehber kararları yukarıda BÜTÜN görünür görevlerle verilmiştir;
+    -- burada yalnızca yanıt küçülür. Bağımlılığı ya da yinelemesi olan görev
+    -- ayrılmaz: çizelge ve seri hesabı eksik görevle yanlış sonuç verirdi.
+    IF @finishedBefore IS NOT NULL
+    BEGIN
+      INSERT #OldTasks(TaskId, ProjectId)
+      SELECT t.TaskId, t.ProjectId
+      FROM dbo.MR_Tasks t
+      JOIN #VisibleTasks visible ON visible.TaskId = t.TaskId
+      WHERE t.Status = 'done' AND t.ActualFinish < @finishedBefore
+        AND t.RecurrenceRule IS NULL AND t.RecurrenceParentTaskId IS NULL
+        AND NOT EXISTS (SELECT 1 FROM dbo.MR_TaskDependencies d WHERE d.ProjectId = t.ProjectId AND d.TaskId = t.TaskId)
+        AND NOT EXISTS (SELECT 1 FROM dbo.MR_TaskDependencies d WHERE d.ProjectId = t.ProjectId AND d.PredecessorTaskId = t.TaskId);
+
+      IF @@ROWCOUNT < @oldTaskMinimum DELETE FROM #OldTasks;
+      DELETE visible FROM #VisibleTasks visible JOIN #OldTasks old ON old.TaskId = visible.TaskId;
+    END
+
     SET @DirectoryResolvedAt = SYSUTCDATETIME();
 
     SELECT p.*, v.AccessLevel
@@ -648,7 +686,8 @@ async function loadSnapshotFrom(executor, auth) {
     FROM dbo.MR_TaskBaselineSnapshots s
     JOIN dbo.MR_Baselines b ON b.BaselineId = s.BaselineId
     JOIN #VisibleProjects v ON v.ProjectId = b.ProjectId
-    WHERE v.AccessLevel = 'FULL';
+    WHERE v.AccessLevel = 'FULL'
+      AND NOT EXISTS (SELECT 1 FROM #OldTasks old WHERE old.TaskId = s.TaskId);
 
     SELECT c.*, wd.Weekday, h.HolidayDate, h.Name AS HolidayName, h.ShortName
     FROM dbo.MR_Calendars c
@@ -708,23 +747,32 @@ async function loadSnapshotFrom(executor, auth) {
       DATEDIFF(millisecond, @TaskScopeResolvedAt, @DirectoryResolvedAt) AS DirectoryMs,
       DATEDIFF(millisecond, @DirectoryResolvedAt, SYSUTCDATETIME()) AS ResultSetsMs;
 
+    SELECT ProjectId, COUNT(*) AS TaskCount FROM #OldTasks GROUP BY ProjectId;
+
     DROP TABLE #VisibleProjects, #ReadGrantedProjects, #ExecutiveScope,
       #ScopedTasks, #OwnScopedProjects, #ScopeAssignedProjects, #VisibleTasks,
-      #TaskAssigneeFacts, #RequiredPartialWbs, #DirectorySicils, #Directory;
+      #TaskAssigneeFacts, #RequiredPartialWbs, #DirectorySicils, #Directory, #OldTasks;
   `));
 
   const [projectRows, tagRows, wbsRows, taskRows, assigneeRows, dependencyRows, baselineRows,
     snapshotRows, calendarRows, peopleRows, assignableRows, assignmentScopeRows,
-    sqlStageRows] = result.recordsets;
+    sqlStageRows, oldTaskRows] = result.recordsets;
   recordSnapshotSqlStages(sqlStageRows?.[0], sqlStartedAt);
 
-  return observePhase(
+  const snapshot = await observePhase(
     'phase.snapshot.main-query.projection',
     async () => projectSnapshotRecordsets({
       projectRows, tagRows, wbsRows, taskRows, assigneeRows, dependencyRows,
       baselineRows, snapshotRows, calendarRows, peopleRows, assignableRows, assignmentScopeRows
     })
   );
+  return oldTaskRows?.length ? {
+    ...snapshot,
+    unloadedTasks: {
+      finishedBefore,
+      projects: oldTaskRows.map((row) => ({ projectId: id(row.ProjectId), count: Number(row.TaskCount) }))
+    }
+  } : snapshot;
 }
 
 /**
@@ -2963,10 +3011,10 @@ async function refreshCorporateCatalog({ waitForColdStart = true } = {}) {
  * kişi/rol/proje erişimi ile görev-atama kapsamını hesaplayan (büyük veri
  * kümesinde pahalı) yetki sorgusu tek bir istekte İKİ kez çalışmaz.
  */
-async function readSnapshotWithAuthorization(executor = null) {
+async function readSnapshotWithAuthorization(executor = null, options = {}) {
   const connection = executor || await getSqlPool();
   const auth = await observePhase('phase.snapshot.authorization', () => loadAuthorizationContext(connection));
-  const snapshot = await observePhase('phase.snapshot.main-query', () => loadSnapshotFrom(connection, auth));
+  const snapshot = await observePhase('phase.snapshot.main-query', () => loadSnapshotFrom(connection, auth, options));
   return { snapshot, auth };
 }
 

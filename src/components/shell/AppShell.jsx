@@ -32,6 +32,7 @@ import {
   usePeople,
   useTaskActions,
   useTasks,
+  useUnloadedTasks,
   useWbs,
   useWorkspace
 } from '../../state/hooks';
@@ -62,6 +63,7 @@ import {
   reminderNavigation
 } from './navigation';
 import { PlanViewTabs } from './PlanViewTabs';
+import { OldTasksNotice } from './OldTasksNotice';
 import { ProjectExportMenu } from './ProjectExportMenu';
 import { SidebarUserPanel } from './SidebarUserPanel';
 import { readSidebarPreference, writeSidebarPreference } from './sidebarPreference.js';
@@ -90,6 +92,7 @@ export default function AppShell() {
   const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
   useApplyTweaks(t);
   const tasks = useTasks();
+  const oldTasks = useUnloadedTasks();
   const allTasks = useAllTasks();
   const people = usePeople();
   // Avatar fotoğrafı çözümü çalışma alanı kapsamına değil, tüm kişi dizinine
@@ -529,12 +532,14 @@ export default function AppShell() {
                 tasks={tasks}
                 wbs={wbs}
                 people={directoryPeople}
+                oldTasks={oldTasks}
               />
             )}
             {!logoInSidebar && <CompanyLogo className="topbar-company-logo" {...companyLogo} />}
           </div>
         </header>
         {isPlanView(view) && <PlanViewTabs focusActive={viewIntent?.focusPlan} active={view} onSelect={navigate} />}
+        <OldTasksNotice view={view} />
         {/* Sağlayıcı anahtar verilen içerik alanının DIŞINDADIR: çalışma alanı
             değişse de geçerli kurumsal görev kapsamı yeniden kurulmaz. */}
           {/* GENEL sayfalar çalışma alanı anahtarına bağlanmaz: proje
@@ -581,6 +586,7 @@ export default function AppShell() {
           onSetTheme={(theme) => setTweak('theme', theme)}
           onOpenAssistant={assistantActions.enabled ? openAssistantPanel : null}
           tasks={tasks}
+          oldTasks={oldTasks}
         />
       )}
       </PeopleDirectoryProvider>

@@ -249,6 +249,7 @@ export function restoreActualSnapshotIds(body, map) {
   }) : items;
   return {
     ...body,
+    ...(body.unloadedTasks ? { unloadedTasks: { ...body.unloadedTasks, projects: restoreInboxReferences(body.unloadedTasks.projects) } } : {}),
     ...Object.fromEntries(['scheduleRequests', 'assignmentCoordinations', 'taskNotifications']
       .filter((key) => Object.hasOwn(body, key)).map((key) => [key, restoreInboxReferences(body[key])])),
     projects: Array.isArray(body.projects) ? body.projects.map((project) => ({
@@ -592,12 +593,15 @@ export function createApiRepository({
      * yükleme birbirinin oturumunu tüketebilir ve A anlık görüntüsü B'nin proje
      * erişimiyle eşleşebilirdi.
      */
-    async loadSnapshot({ refreshMode = 'initial' } = {}) {
+    async loadSnapshot({ refreshMode = 'initial', recentTasksOnly = false } = {}) {
       const requestMode = ['manual', 'automatic'].includes(refreshMode) ? refreshMode : 'initial';
       const observed = accountStamp();
       const body = await requestJson(`${basePath}/snapshot`, {
         method: 'GET',
-        headers: { 'x-mergen-rota-refresh-mode': requestMode }
+        headers: {
+          'x-mergen-rota-refresh-mode': requestMode,
+          ...(recentTasksOnly ? { 'x-mergen-rota-finished-tasks': 'recent' } : {})
+        }
       }, 'loadSnapshot');
       const { session, ...snapshot } = body || {};
       acceptSession(session, observed);

@@ -238,6 +238,8 @@ function emptyApplicationData() {
     tasks: [],
     baselines: [],
     taskBaselineSnapshots: [],
+    // Yanıta alınmayan uzun süre önce bitmiş görevlerin proje başına sayısı; hepsi yüklüyse `null`.
+    unloadedTasks: null,
     scheduleRequests: [],
     scheduleRequestSummary: { unreadCount: 0, pendingCount: 0 },
     // Zil merkezinin öteki iki kaynağı. Her ikisi de yalnızca SINIRLI önizleme
@@ -315,6 +317,7 @@ function createStateFromSnapshot(snapshot = {}, previous = createLoadingState())
       snapshot.taskBaselineSnapshots,
       (value) => value?.id || `${value?.baselineId || ''}:${value?.taskId || ''}`
     ),
+    unloadedTasks: reuseSnapshotValue(previous.unloadedTasks, snapshot.unloadedTasks || null),
     scheduleRequestSummary: snapshot.scheduleRequestSummary || { unreadCount: 0, pendingCount: 0 },
     scheduleRequests: reconcileSnapshotCollection(previous.scheduleRequests, snapshot.scheduleRequests),
     // Kimlik, sayaçlar değişmedikçe korunur: `useAssignmentCoordinationQuery`

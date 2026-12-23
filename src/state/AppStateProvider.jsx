@@ -99,6 +99,8 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   const taskCreationDraftRef = useRef(null);
   const editorDraftsRef = useRef(createTaskEditorDraftRegistry());
   const taskOpeningRef = useRef(0);
+  // Eski bitmiş görevler bir kez istenince oturum boyunca yenilemelere de katılır.
+  const allTasksRef = useRef(false);
   const loadRequestGuardRef = useRef(createDataRefreshRequestGuard());
   const loadSingleFlightRef = useRef(createDataRefreshSingleFlight());
   // Zil kutusu okumalarının gönderim sırası (bkz. appState ·
@@ -163,11 +165,26 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
 
   const reloadData = useCallback((options = {}) => {
     const refreshMode = options.refreshMode || 'manual';
+    // Açık görev ayrılan aralığa düşüyorsa hepsi istenir; yenileme pencereyi kapatmamalıdır.
+    const { selectedTaskId, tasks, unloadedTasks } = stateRef.current;
+    const selected = unloadedTasks && selectedTaskId && tasks.find((task) => task.id === selectedTaskId);
+    if (selected?.status === 'done' && selected.actualFinish < unloadedTasks.finishedBefore) allTasksRef.current = true;
+    const request = { ...options, refreshMode, recentTasksOnly: !allTasksRef.current };
     return loadSingleFlightRef.current.run(
-      () => runDataReload({ ...options, refreshMode }),
-      dataReloadSingleFlightOptions(refreshMode, options)
+      () => runDataReload(request),
+      dataReloadSingleFlightOptions(refreshMode, request)
     );
   }, [runDataReload]);
+
+  /** Açılışta ayrılan, uzun süre önce bitmiş görevleri de yükler. */
+  const loadOldTasks = useCallback(async () => {
+    if (!stateRef.current.unloadedTasks) return { ok: true };
+    allTasksRef.current = true;
+    const result = await reloadData({ refreshMode: 'manual', preserveFailedTaskUpdates: true });
+    if (!stateRef.current.unloadedTasks) return result;
+    allTasksRef.current = false;
+    return result.ok === false ? result : { ok: false, error: { message: 'Eski görevler yüklenemedi.' } };
+  }, [reloadData]);
 
   useEffect(() => {
     if (initialLoadStartedRef.current) return;
@@ -226,7 +243,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     const findTask = () => stateRef.current.tasks.find((item) => sameActualReference(item.id, rawId));
     let task = findTask();
     if (!task) {
-      const refreshed = await reloadData({ refreshMode: 'manual' });
+      const refreshed = await (stateRef.current.unloadedTasks ? loadOldTasks() : reloadData({ refreshMode: 'manual' }));
       if (refreshed?.ok === false) return refreshed;
       task = findTask();
     }
@@ -240,7 +257,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     taskOpeningRef.current += 1;
     applyStateAction({ type: 'task/select', id: task.id });
     return { ok: true, value: task };
-  }, [applyStateAction, confirmTaskLeave, reloadData]);
+  }, [applyStateAction, confirmTaskLeave, loadOldTasks, reloadData]);
 
   /**
    * Görev panelini kapatır.
@@ -801,6 +818,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     deleteWbs,
     clearWbsError,
     clearPersistenceError,
+    loadOldTasks,
     reloadData
   }), [
     confirmTaskLeave,
@@ -839,6 +857,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     deleteWbs,
     clearWbsError,
     clearPersistenceError,
+    loadOldTasks,
     reloadData
   ]);
   // Yenileme durumunu büyük uygulama bağlamından ayırır. `data/load-start`
@@ -855,6 +874,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       tasks: state.tasks,
       baselines: state.baselines,
       taskBaselineSnapshots: state.taskBaselineSnapshots,
+      unloadedTasks: state.unloadedTasks,
       scheduleRequests: state.scheduleRequests,
       scheduleRequestSummary: state.scheduleRequestSummary,
       // Zilin öteki iki kaynağı ve birleşik sayaç da bağlama TAŞINIR. Alanlar
@@ -893,6 +913,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     state.tasks,
     state.baselines,
     state.taskBaselineSnapshots,
+    state.unloadedTasks,
     state.scheduleRequests,
     state.scheduleRequestSummary,
     state.assignmentCoordinations,
