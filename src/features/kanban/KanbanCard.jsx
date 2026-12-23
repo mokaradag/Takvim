@@ -75,9 +75,11 @@ export const KanbanCard = memo(function KanbanCard({ task, look, schedule, block
           )}
           {blockers?.length > 0 && <div className="k-wait"><Icons.Link size={12} className="tone-amber" aria-hidden="true" /><span title={blockers.map((item) => item.task).join(', ')}>{blockers[0].task}</span>{blockers.length > 1 && <small>+{blockers.length - 1}</small>}</div>}
           <div className="k-bottom">
-            {look !== 'renkli' && open && (flow || ranked) && <Priority task={task} />}
-            <CardDate task={task} todayKey={todayKey} compact={flow} />
-            {look !== 'renkli' && running && <span className="k-progress"><Meter value={task.progress || 0} /></span>}
+            <div className="k-facts">
+              {look !== 'renkli' && open && (flow || ranked) && <Priority task={task} />}
+              <CardDate task={task} todayKey={todayKey} compact={flow} />
+              {look !== 'renkli' && running && <span className="k-progress"><Meter value={task.progress || 0} /></span>}
+            </div>
             {!(laneId && people.length === 1 && String(people[0]) === laneId) && <AvatarStack names={task.sorumlu} personIds={people} people={task.assigneeAvatarIdentities} max={flow ? 2 : 3} size="sm" />}
           </div>
         </div>

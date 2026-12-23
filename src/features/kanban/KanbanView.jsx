@@ -222,7 +222,7 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
     onSort: (id) => setSortState((current) => toggleKanbanSort({ ...current, [id]: stageSort[id] }, id)),
     onOpenStage: (id) => changeFlow({ closed: flow.closed.filter((item) => item !== id) })
   };
-  const grid = stages.map((stage) => (flowing && flow.closed.includes(stage.id) ? '44px' : flowing ? 'minmax(208px, 1fr)' : 'minmax(0, 1fr)')).join(' ');
+  const grid = stages.map((stage) => (flowing && flow.closed.includes(stage.id) ? '44px' : flowing ? 'minmax(208px, 1fr)' : 'minmax(220px, 1fr)')).join(' ');
   const late = flowing ? countLate(shown, todayKey) : 0;
   const finished = flowing ? shown.filter((task) => task.status === 'done' && task.actualFinish && diffDays(todayKey, task.actualFinish) >= 0 && diffDays(todayKey, task.actualFinish) < RECENT_DAYS).length : 0;
 

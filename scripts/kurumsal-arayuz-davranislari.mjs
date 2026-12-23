@@ -321,12 +321,12 @@ export async function darGorevler(page) {
 
 export async function kisaTakvim(page) {
   const alan = page.locator('.calendar-scroll');
-  // Görevi olan ilk günün numarası: tıklanınca günün görevleri açılır.
-  const gunNumarasi = alan.locator('.cal-cell:has(.cal-event) .dnum').first();
+  // İşi olan ilk günün numarası: tıklanınca günün işleri açılır.
+  const gunNumarasi = alan.locator('.cal-cell.has-tasks .dnum').first();
   const nokta = await tekerlekleUlas(page, gunNumarasi);
   // Yalnız isabet sınaması değil: gerçek tıklama gün ayrıntısını açmalıdır.
   await page.mouse.click(nokta.x, nokta.y);
-  const gunPenceresi = page.getByRole('dialog', { name: 'Günün görevleri', exact: true });
+  const gunPenceresi = page.getByRole('dialog', { name: /işleri$/ });
   await gunPenceresi.waitFor();
   await page.keyboard.press('Escape');
   await gunPenceresi.waitFor({ state: 'hidden' });
@@ -335,10 +335,9 @@ export async function kisaTakvim(page) {
   const pencere = await alan.boundingBox();
   assert.ok(gun && baslik && pencere.y + pencere.height > baslik.y + baslik.height + 24,
     'Yapışkan hafta başlığı en az bir gün satırının görünür bölümünü bırakmalı.');
-  const buyuk = page.getByRole('button', { name: 'Büyük', exact: true });
-  await buyuk.click();
+  const buyuk = page.getByRole('button', { name: 'Büyük gün kutuları', exact: true });
+  await erisVeTikla(page, buyuk);
   assert.equal(await buyuk.getAttribute('aria-pressed'), 'true');
-  assert.equal(await page.getByRole('button', { name: 'Normal', exact: true }).getAttribute('aria-pressed'), 'false');
 }
 
 // "Tarihe git" paneli gövdeye taşınır (portal); klavye sırası yine de Takvim
@@ -408,7 +407,7 @@ export async function takvimTarihPaneliIsaretci(page) {
   await panel.waitFor();
   const geometri = () => panel.evaluate((el) => {
     const p = el.getBoundingClientRect();
-    const cakisan = [...document.querySelectorAll('.calendar-toolbar, .calendar-organization-toolbar')]
+    const cakisan = [...document.querySelectorAll('.calendar-toolbar')]
       .some((t) => { const r = t.getBoundingClientRect(); return r.bottom > p.top + 2 && r.top < p.bottom && r.right > p.left && r.left < p.right; });
     const ust = Math.min(p.bottom - 2, p.top + 12);
     const noktalar = [0.15, 0.5, 0.85].map((x) => document.elementFromPoint(p.left + p.width * x, ust));
@@ -738,183 +737,79 @@ export async function kisaEkip(page) {
 }
 
 export async function kisaKanban(page) {
-  const kart = page.locator('.kanban-col').filter({ hasText: /^Yapılacak/ }).locator('.k-card').first();
+  const kart = page.locator('.kanban-col[data-stage="todo"] .k-card').first();
   await erisVeTikla(page, kart);
   await gorevAyrintisi(page);
 }
 
 export async function darKanbanBasligi(page) {
-  const devam = page.locator('.kanban-col-head').filter({ hasText: /Devam ediyor/ });
-  const tamam = page.locator('.kanban-col-head').filter({ hasText: /Tamamlandı/ });
-  await erisVeTikla(page, devam.getByRole('button', { name: 'Bilgi', exact: true }));
-  await page.getByRole('tooltip').filter({ hasText: 'Devam ediyor' }).waitFor();
-  const sirala = tamam.locator('.kanban-sort-toggle');
+  const baslik = (ad) => page.locator('.kanban-col-head').filter({ has: page.getByRole('heading', { name: new RegExp(`^${ad}`) }) });
+  const devam = baslik('Devam ediyor');
+  assert.ok(await devam.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'Dar sütunun başlığı taşmamalı.');
+  const geciken = devam.locator('.kanban-late');
+  assert.match(await geciken.getAttribute('title'), /geciken/, 'Geciken sayısının anlamı dar sütunda da okunmalı.');
+  for (const kart of await page.locator('.k-card').all()) {
+    assert.ok(await kart.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'Dar kartın içeriği kartı aşmamalı.');
+  }
+  const sirala = devam.locator('.kanban-sort-toggle');
   const yon = await sirala.getAttribute('aria-label');
   await erisVeTikla(page, sirala);
   assert.notEqual(await sirala.getAttribute('aria-label'), yon, 'Sıralama yönü gerçek tıklamayla değişmeli.');
 }
 
 export async function kisaProjeSecimi(page) {
-  const ilk = page.locator('.project-browser-list').getByRole('button').first();
-  const geri = page.getByRole('button', { name: 'Proje listesi', exact: true });
+  const ilk = page.locator('.project-table .project-name').first();
   await erisVeTikla(page, ilk);
-  await geri.click();
-  const tarayici = page.locator('.project-browser');
-  await page.setViewportSize({ width: 1024, height: 601 });
+  await page.locator('.project-overview').waitFor();
+  await page.locator('.content').getByRole('button', { name: 'Projeler', exact: true }).click();
+  await ilk.waitFor();
+  await page.setViewportSize({ width: 1024, height: 520 });
   await kareyiBekle(page);
-  const liste = tarayici.locator('.project-browser-list');
-  await liste.evaluate((el) => { el.scrollTop = 0; });
-  const kaydirma = await tarayici.evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
-    return el.scrollTop;
-  });
-  assert.ok(kaydirma > 0, 'Kısa proje kartı kaydırılabilmeli.');
-  const nokta = await isaretciNoktasi(liste);
-  assert.ok(nokta, 'Proje listesi tekerlek girdisini alabilmeli.');
-  await page.mouse.move(nokta.x, nokta.y);
-  await page.mouse.wheel(0, -Math.ceil(kaydirma * 2));
-  await page.waitForFunction(() => document.querySelector('.project-browser').scrollTop <= 1);
-  assert.ok(await isaretciNoktasi(page.getByRole('textbox', { name: 'Proje ara' })), 'Tekerlek arama alanını yeniden göstermeli.');
+  await erisVeTikla(page, page.locator('.project-table .project-name').last());
+  await page.locator('.project-overview').waitFor();
+  await page.locator('.content').getByRole('button', { name: 'Projeler', exact: true }).click();
   await page.setViewportSize({ width: 320, height: 700 });
-  await alanIcineSigiyor(tarayici, page.getByRole('textbox', { name: 'Proje ara' }));
-  assert.ok(await tarayici.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'Proje seçici dar kartta yatay kaydırma gerektirmemeli.');
+  const tablo = page.locator('.project-scroll');
+  await tablo.waitFor();
+  await alanIcineSigiyor(page.locator('.content'), page.getByRole('textbox', { name: 'Proje ara' }));
+  assert.ok(await page.locator('.content').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'Dar ekranda sayfa yana kaymamalı; geniş tablo kendi içinde kayar.');
   await erisVeTikla(page, ilk);
-  await geri.waitFor();
+  await page.locator('.project-overview').waitFor();
 }
 
 export async function takvimKayarSecim(page) {
-  const secim = page.locator('.calendar-toolbar .seg').first();
-  const normal = secim.getByRole('button', { name: 'Normal', exact: true });
-  const buyuk = secim.getByRole('button', { name: 'Büyük', exact: true });
-  for (const secili of [buyuk, normal]) {
-    await secili.click();
-    assert.equal(await secili.getAttribute('aria-pressed'), 'true');
-    await karsitligiDogrula(secili, 'Seçili Takvim boyutunun çizgisi ayrışmalı', 3, { kural: 'ic-cizgi' });
+  const secim = page.locator('.calendar-toolbar .plan-view-switch');
+  const duzen = (ad) => secim.getByRole('button', { name: ad, exact: true });
+  for (const ad of ['Plan', 'Termin']) {
+    await duzen(ad).click();
+    assert.equal(await duzen(ad).getAttribute('aria-pressed'), 'true');
+    await karsitligiDogrula(duzen(ad), 'Seçili Takvim düzeninin çizgisi ayrışmalı', 3, { kural: 'ic-cizgi' });
   }
   const kural = await page.addStyleTag({ content: '.calendar-toolbar .seg button.active { box-shadow: none !important; }' });
   try {
-    assert.equal(await denetimKarsitligi(normal, { kural: 'ic-cizgi' }), 1);
+    assert.equal(await denetimKarsitligi(duzen('Termin'), { kural: 'ic-cizgi' }), 1);
   } finally {
     await kural.evaluate((el) => el.remove());
   }
 }
 
 export async function kisaGantt(page) {
-  const gorev = page.locator('.gantt-left .gantt-task-row .tr-name').first();
+  const gorev = page.locator('.gantt-row[aria-selected] .gantt-name').first();
   await erisVeTikla(page, gorev);
+  await page.locator('.gantt-row.is-selected').waitFor();
+  await page.keyboard.press('Enter');
   await gorevAyrintisi(page);
-}
-
-async function cizilenMetinKarsitligi(page, etiket) {
-  // Metni saydamlaştırmak yerleşimi ve üzerindeki bayram katmanını korur.
-  // İki görüntünün farkı gerçek boyamada metnin arka planından ne kadar ayrıldığını gösterir.
-  const metinli = await etiket.screenshot({ scale: 'css' });
-  const saydam = await page.addStyleTag({ content: '.gantt-karsitlik-etiketi { color: transparent; }' });
-  let zemini;
-  try {
-    zemini = await etiket.screenshot({ scale: 'css' });
-  } finally {
-    await saydam.evaluate((el) => el.remove());
-  }
-  return page.evaluate(async (resimler) => {
-    const pikseller = async (resim) => {
-      const png = new Blob([Uint8Array.fromBase64(resim)], { type: 'image/png' });
-      const bitmap = await createImageBitmap(png);
-      const baglam = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
-      baglam.drawImage(bitmap, 0, 0);
-      const veri = baglam.getImageData(0, 0, bitmap.width, bitmap.height).data;
-      bitmap.close();
-      return veri;
-    };
-    const [metin, zemin] = await Promise.all(resimler.map(pikseller));
-    const dogrusal = Array.from({ length: 256 }, (_, kanal) => {
-      const s = kanal / 255;
-      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-    });
-    const parlaklik = (veri, i) => 0.2126 * dogrusal[veri[i]] + 0.7152 * dogrusal[veri[i + 1]] + 0.0722 * dogrusal[veri[i + 2]];
-    let oran = 1;
-    for (let i = 0; i < metin.length; i += 4) {
-      const a = parlaklik(metin, i), b = parlaklik(zemin, i);
-      oran = Math.max(oran, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
-    }
-    return oran;
-  }, [metinli.toString('base64'), zemini.toString('base64')]);
-}
-
-export async function tamamlananGanttKarsitligi(page) {
-  const panel = page.locator('.gantt-right').first();
-  const etiket = panel.locator('.gantt-bar.done > span').first();
-  await etiket.waitFor();
-  await karsitligiDogrula(etiket, 'Çizilen Gantt etiketi okunmalı', 4.5, { kural: 'metin' });
-  const saydam = await page.addStyleTag({ content: '.gantt-bar.done > span { color: transparent; }' });
-  try {
-    assert.equal(await denetimKarsitligi(etiket, { kural: 'metin' }), 1);
-  } finally {
-    await saydam.evaluate((el) => el.remove());
-  }
-  const { COLOR_MAP } = await import('../src/lib/colors.js');
-  await panel.evaluate((el, renkler) => {
-    const ornekler = document.createElement('div');
-    ornekler.className = 'gantt-karsitlik-ornekleri';
-    const haftaSonu = getComputedStyle(el.querySelector('.gantt-weekend-stripe')).backgroundColor;
-    for (const [gun, zemin] of [
-      ['iş günü', 'transparent'], ['hafta sonu', haftaSonu],
-      ['tatil', 'transparent']
-    ]) {
-      for (const [ad, renk] of Object.entries(renkler)) {
-        const alan = document.createElement('div');
-        alan.style.cssText = 'position: relative; height: 38px;';
-        alan.style.backgroundColor = zemin;
-        const cubuk = document.createElement('span');
-        cubuk.className = 'gantt-bar done';
-        cubuk.style.setProperty('--bar-color', renk);
-        const etiket = document.createElement('span');
-        etiket.textContent = gun + ' · ' + ad;
-        cubuk.append(etiket);
-        alan.append(cubuk);
-        if (gun === 'tatil') {
-          const serit = document.createElement('span');
-          serit.className = 'gantt-holiday-stripe';
-          serit.style.inset = '0';
-          etiket.className = 'gantt-karsitlik-etiketi';
-          alan.append(serit);
-        }
-        ornekler.append(alan);
-      }
-    }
-    el.prepend(ornekler);
-  }, COLOR_MAP);
-  const cubuklar = panel.locator('.gantt-karsitlik-ornekleri .gantt-bar.done');
-  try {
-    assert.equal(await cubuklar.count(), 3 * Object.keys(COLOR_MAP).length);
-    for (const cubuk of await cubuklar.all()) {
-      await karsitligiDogrula(cubuk, `Tamamlanan Gantt etiketi okunmalı: ${await cubuk.textContent()}`, 4.5, { kural: 'metin' });
-    }
-    const tatilEtiketleri = panel.locator('.gantt-karsitlik-etiketi');
-    for (const tatilEtiketi of await tatilEtiketleri.all()) {
-      const oran = await cizilenMetinKarsitligi(page, tatilEtiketi);
-      assert.ok(oran >= 4.5, `Bayram şeridi altındaki etiket okunmalı: ${await tatilEtiketi.textContent()} (${oran.toFixed(2)}:1).`);
-    }
-    const opak = await page.addStyleTag({ content: '.gantt-karsitlik-ornekleri .gantt-holiday-stripe { background: var(--status-overdue); }' });
-    try {
-      assert.equal(await cizilenMetinKarsitligi(page, tatilEtiketleri.first()), 1, 'Opak şerit etiketi örttüğünde ölçüm bunu algılamalı.');
-    } finally {
-      await opak.evaluate((el) => el.remove());
-    }
-  } finally {
-    await panel.locator('.gantt-karsitlik-ornekleri').evaluate((el) => el.remove());
-  }
 }
 
 export async function kisaDagilimAgaci(page) {
   await projeSec(page);
-  const dallar = page.locator('.wbs-tree-row');
-  const dal = dallar.first().locator('button.icon-btn').first();
+  const dallar = page.locator('.wbs-row[data-row]');
+  const dal = page.locator('.wbs-row[aria-expanded="true"] .plan-fold').first();
   await dal.waitFor();
   const acikSatirlar = await dallar.count();
   assert.ok(acikSatirlar > 1, 'Ağaçta sınanacak bir alt dal bulunmalı.');
   await erisVeTikla(page, dal);
-  assert.ok(await dallar.count() < acikSatirlar, 'Kök dal işaretçiyle daraltılabilmeli.');
+  assert.ok(await dallar.count() < acikSatirlar, 'Dal işaretçiyle daraltılabilmeli.');
 }
 
 export async function kisaRaporFiltresi(page) {

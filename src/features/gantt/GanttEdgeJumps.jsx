@@ -12,8 +12,9 @@ import { LABEL_ROOM } from './GanttRow.jsx';
  * Çubuğun yanındaki ad hâlâ görünüyorsa solda işaret çıkmaz; ikisi üst üste
  * binerdi. Kaydırmayı kendi dinler; işaretlerin değişmesi çizelgeyi yeniden çizdirmez.
  * @param {{id: string, top: number, from: number, to: number, start: *, finish: *, name: string}[]} props.bars
+ * @param {Set<string>} props.reached çubuğuna bağlantı çizgisi giden görevler; çizgi sağdaki tarihin altında kesilir
  */
-export function GanttEdgeJumps({ paneRef, bars, width, height, tableWidth }) {
+export function GanttEdgeJumps({ paneRef, bars, reached, width, height, tableWidth }) {
   const reducedMotion = useReducedMotion();
   const [sides, setSides] = useState('');
 
@@ -48,7 +49,7 @@ export function GanttEdgeJumps({ paneRef, bars, width, height, tableWidth }) {
     const before = side === '<';
     const date = before ? bar.finish : bar.start;
     return (
-      <div key={bar.id} className={`gantt-jump${before ? '' : ' is-after'}`} style={{ top: bar.top, width, height }}>
+      <div key={bar.id} className={`gantt-jump${before ? '' : ' is-after'}${!before && reached.has(String(bar.id)) ? ' is-reached' : ''}`} style={{ top: bar.top, width, height }}>
         {/* Bölme klavyeyle kaydırılır; işaretler sekme sırasını uzatmaz. */}
         <button type="button" tabIndex={-1} aria-label={`${bar.name}: çubuğa git, ${fmt(date, 'dd MMM yyyy')}`} onClick={() => jump(bar, before)}>
           {before && <Icons.ChevronLeft size={12} aria-hidden="true" />}

@@ -255,6 +255,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
     mode: show.links ? 'all' : layout.links === 'all' ? 'critical' : layout.links, selectedId: selected?.id, chain
   }), [rows, firstRow, lastRow, rowIndex, layout, axis, successors, criticalSets, show.links, selected?.id, chain]);
   const rightLinked = useMemo(() => rightLinkedTasks(links), [links]);
+  const reachedIds = useMemo(() => new Set(links.map(({ to }) => to)), [links]);
   const edgeBars = useMemo(() => rows.slice(firstRow, lastRow).flatMap(({ task }, offset) => {
     const mark = task && taskMark(axis, task);
     return mark ? [{ id: task.id, name: task.task, start: task.plannedStart, finish: task.plannedFinish, from: mark.x, to: mark.x + (mark.w || 1), top: (firstRow + offset) * layout.row }] : [];
@@ -444,7 +445,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
                 </div>
               </div>
               <div className="gantt-jumps" style={{ top: GANTT_HEAD }}>
-                <GanttEdgeJumps paneRef={scrollRef} bars={edgeBars} width={axis.width} height={layout.row} tableWidth={tableWidth} />
+                <GanttEdgeJumps paneRef={scrollRef} bars={edgeBars} reached={reachedIds} width={axis.width} height={layout.row} tableWidth={tableWidth} />
               </div>
               {!rows.length && (
                 <p className="plan-empty">

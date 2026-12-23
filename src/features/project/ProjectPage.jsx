@@ -46,8 +46,10 @@ export function ProjectPage({ row, todayKey, definition, onBack, onOpenView }) {
           ))}
         </div>
         <span className="plan-toolbar-gap" />
-        <button type="button" className="btn" onClick={() => onOpenView('gantt')}><Icons.Gantt size={14} className="tone-blue" aria-hidden="true" /> Gantt</button>
-        <button type="button" className="btn" onClick={() => onOpenView('yapi')}><Icons.Hierarchy size={14} className="tone-violet" aria-hidden="true" /> Yapı</button>
+        <div className="project-links">
+          <button type="button" className="btn" onClick={() => onOpenView('gantt')}><Icons.Gantt size={14} className="tone-blue" aria-hidden="true" /> Gantt</button>
+          <button type="button" className="btn" onClick={() => onOpenView('yapi')}><Icons.Hierarchy size={14} className="tone-violet" aria-hidden="true" /> Yapı</button>
+        </div>
       </div>
       {TABS.map(({ id }) => (
         <div key={id} role="tabpanel" id={`project-panel-${id}`} aria-labelledby={`project-tab-${id}`} className={`plan-sheet project-panel is-${id}`} hidden={tab !== id}>{visited.has(id) && content[id]}</div>

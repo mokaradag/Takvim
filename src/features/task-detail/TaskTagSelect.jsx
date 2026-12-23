@@ -2,7 +2,7 @@
 import { Icons } from '../../components/icons';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import { comparableTagName, findProjectTag } from '../../domain/tags';
-import { COLOR_MAP } from '../../lib/colors';
+import { COLOR_MAP, dataInk } from '../../lib/colors';
 import { canWriteProject } from '../../state/projectWritePolicy.js';
 
 function tagOption(tag) {
@@ -11,7 +11,7 @@ function tagOption(tag) {
     value: tag.name,
     label: tag.name,
     keywords: [tag.name],
-    icon: <TagIcon size={13} style={{ color: COLOR_MAP[tag.color] || 'var(--c-blue)' }} />
+    icon: <TagIcon size={13} style={{ color: dataInk(COLOR_MAP[tag.color] || 'var(--c-blue)') }} />
   };
 }
 

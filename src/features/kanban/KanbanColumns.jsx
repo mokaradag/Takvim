@@ -23,9 +23,7 @@ function StageHead({ stage, items, todayKey, sort, onSort, compact }) {
   return (
     <header className="kanban-col-head">
       <h3 id={`kanban-${stage.id}`} title={stage.help}><StageIcon stage={stage} /> {stage.title} <span className="count">{items.length}</span></h3>
-      {late > 0 && (compact
-        ? <span className="kanban-late" title={`${late} geciken`}><Icons.Alert size={12} aria-hidden="true" />{late}<span className="sr-only"> geciken</span></span>
-        : <span className="kanban-late">{late} geciken</span>)}
+      {late > 0 && <span className="kanban-late" title={`${late} geciken`}><Icons.Alert size={12} aria-hidden="true" />{late}<span className={compact ? 'sr-only' : undefined}> geciken</span></span>}
       <button type="button" className="icon-btn kanban-sort-toggle" aria-label={sortLabel} title={sortLabel} onClick={() => onSort(stage.id)}>
         {sort === 'desc' ? <Icons.ArrowDown size={13} aria-hidden="true" /> : <Icons.ArrowUp size={13} aria-hidden="true" />}
       </button>

@@ -79,6 +79,7 @@
 
 /* ── Çizelge ────────────────────────────────────────────────── */
 .plan-sheet {
+  position: relative;
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
@@ -626,6 +627,7 @@ button.plan-fold:hover { background: var(--bg-hover); color: var(--text); }
 }
 
 .gantt-jump.is-after button { right: 6px; left: auto; }
+.gantt-jump.is-reached button { background: var(--bg-elev); }
 .gantt-jump button:hover { background: var(--bg-hover); color: var(--text); }
 
 /* ── Tablo ile zaman arasındaki çizgi ───────────────────────── */
@@ -1342,6 +1344,7 @@ button.plan-fold:hover { background: var(--bg-hover); color: var(--text); }
   .plan-page:not(.kanban-page, .calendar-view) .plan-view-switch,
   .plan-toolbar-gap { display: none; }
   .gantt-table { column-gap: 8px; padding-left: 6px; font-size: 12.5px; }
+  .gantt-name > .plan-code { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
