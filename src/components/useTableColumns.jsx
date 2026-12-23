@@ -53,7 +53,7 @@ export function ColumnHead({ column, sort = null, onSort, filter, onFilter, opti
     onFilter: control ? control.onChange : onFilter
   };
   if (!type) return <th scope="col" data-align={column.align} aria-sort={ariaSort(sort)}><ColumnHeading label={column.label} title={column.title} sort={sort} onSort={onSort} /></th>;
-  if (type === 'date') return <DateFilterableTH {...shared} presets={control?.presets} />;
+  if (type === 'date') return <DateFilterableTH {...shared} presets={column.presets ?? control?.presets} />;
   return (
     <FilterableTH
       {...shared}

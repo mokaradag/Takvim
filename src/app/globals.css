@@ -1578,7 +1578,8 @@ button.col-th-btn:hover,
 .col-th-filter.has-filter svg { fill: currentColor; }
 
 th[data-align="number"],
-td[data-align="number"] {
+td[data-align="number"],
+.tbl thead th[data-align="number"] {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }

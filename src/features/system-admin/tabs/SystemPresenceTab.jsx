@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useMemo } from 'react';
+import { DataTable } from '../../../components/DataTable.jsx';
 import { Icons } from '../../../components/icons';
 import { PRESENCE_ACTIVE_WINDOW_MS, isPresenceActive } from '../../../domain/presence/presenceModel.js';
 import { AdminSection } from '../components/AdminSection.jsx';
@@ -19,12 +20,47 @@ import { presenceDuration, presenceReferenceMs, presenceTimestamp, stalenessNoti
  */
 const REFRESH_INTERVAL_MS = 30000;
 
+function minutesSince(value, referenceMs) {
+  const time = value ? Date.parse(value) : NaN;
+  return Number.isFinite(time) && time <= referenceMs ? Math.round((referenceMs - time) / 60000) : null;
+}
+
+const organization = (key, label) => ({ key, label, type: 'multi', value: (user) => user[key] || '—' });
+
+function presenceColumns(referenceMs) {
+  return [
+    {
+      key: 'name',
+      label: 'Ad Soyad',
+      type: 'text',
+      value: (user) => user.name,
+      render: (user) => (
+        <span className="sysadmin-presence-name">
+          <span className={`sysadmin-dot ${user.active ? 'sysadmin-dot-ok' : 'sysadmin-dot-idle'}`} aria-hidden="true" />
+          {user.name}
+        </span>
+      )
+    },
+    { key: 'sicil', label: 'Sicil', type: 'text', className: 'tabular', value: (user) => user.sicil },
+    organization('directorate', 'Direktörlük'),
+    organization('department', 'Müdürlük'),
+    organization('unit', 'Birim'),
+    {
+      key: 'sessionMinutes', label: 'Aktif süre', type: 'number', unit: ' dk', className: 'tabular',
+      value: (user) => user.sessionMinutes, render: (user) => presenceDuration(user.sessionStartedAt, referenceMs)
+    },
+    {
+      key: 'idleMinutes', label: 'Son görülme', title: 'Son görülme (dakika önce)', type: 'number', unit: ' dk', className: 'tabular',
+      value: (user) => user.idleMinutes, render: (user) => presenceTimestamp(user.lastSeenAt)
+    }
+  ];
+}
+
 export function SystemPresenceTab({ enabled = true }) {
   const load = useCallback((options) => loadSystemPresenceRequest(options), []);
   const presence = useAdminResource(load, { intervalMs: REFRESH_INTERVAL_MS, enabled });
   const data = presence.data;
   const metrics = data?.metrics || {};
-  const users = useMemo(() => data?.users || [], [data]);
   const activeWindowMs = data?.definition?.activeWindowMs || PRESENCE_ACTIVE_WINDOW_MS;
   const activeMinutes = Math.round(activeWindowMs / 60000);
   // Başvuru anı SUNUCUNUN yanıt anıdır (bkz. SystemQueuesTab). Tarayıcı saati
@@ -32,6 +68,13 @@ export function SystemPresenceTab({ enabled = true }) {
   // boşta görünüyor, geri saatte yeni oturumun süresi "—" yazıyordu; "Şu anda
   // aktif" kutusu ise sunucuda hesaplandığı için liste ile çelişiyordu.
   const referenceMs = presenceReferenceMs(data?.generatedAt);
+  const users = useMemo(() => (data?.users || []).map((user) => ({
+    ...user,
+    active: isPresenceActive(user.lastSeenAt, referenceMs, activeWindowMs),
+    sessionMinutes: minutesSince(user.sessionStartedAt, referenceMs),
+    idleMinutes: minutesSince(user.lastSeenAt, referenceMs)
+  })), [data, referenceMs, activeWindowMs]);
+  const columns = useMemo(() => presenceColumns(referenceMs), [referenceMs]);
   const notice = stalenessNotice({
     stale: presence.stale,
     lastUpdatedAt: presence.lastUpdatedAt,
@@ -89,44 +132,13 @@ export function SystemPresenceTab({ enabled = true }) {
         )}
       >
         {/* Kaydırma `.sysadmin-presence-scroll` üzerindedir ve içinde
-            etkileşimli öğe yoktur: kap odaklanabilir olmazsa klavye kullanan
-            biri listenin kalan satırlarına ulaşamaz. */}
+            satırlar etkileşimli değildir: kap odaklanabilir olmazsa klavye
+            kullanan biri listenin kalan satırlarına ulaşamaz. */}
         <div className="sysadmin-presence-scroll" tabIndex={0} role="region" aria-label="Aktif kullanıcılar listesi">
-          <table className="table sysadmin-table sysadmin-presence-table">
+          <DataTable className="tbl sysadmin-table sysadmin-presence-table" rows={users} columns={columns} rowKey={(user) => user.sicil}
+            rowClass={(user) => (user.active ? undefined : 'is-idle')}>
             <caption className="sr-only">Aktif kullanıcılar</caption>
-            <thead>
-              <tr>
-                <th scope="col">Ad Soyad</th>
-                <th scope="col">Sicil</th>
-                <th scope="col">Direktörlük</th>
-                <th scope="col">Müdürlük</th>
-                <th scope="col">Birim</th>
-                <th scope="col">Aktif süre</th>
-                <th scope="col">Son görülme</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((user) => {
-                const stale = !isPresenceActive(user.lastSeenAt, referenceMs, activeWindowMs);
-                return (
-                  <tr key={user.sicil} className={stale ? 'is-idle' : undefined}>
-                    <td>
-                      <span className="sysadmin-presence-name">
-                        <span className={`sysadmin-dot ${stale ? 'sysadmin-dot-idle' : 'sysadmin-dot-ok'}`} aria-hidden="true" />
-                        {user.name}
-                      </span>
-                    </td>
-                    <td className="tabular">{user.sicil}</td>
-                    <td>{user.directorate || '—'}</td>
-                    <td>{user.department || '—'}</td>
-                    <td>{user.unit || '—'}</td>
-                    <td className="tabular">{presenceDuration(user.sessionStartedAt, referenceMs)}</td>
-                    <td className="tabular">{presenceTimestamp(user.lastSeenAt)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          </DataTable>
         </div>
       </AdminSection>
     </div>

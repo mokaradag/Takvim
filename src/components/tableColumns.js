@@ -4,7 +4,7 @@ import { numericMatchesFilter } from './numericMatchesFilter.js';
 /**
  * Sütun tanımına göre süzme ve sıralama.
  *
- * Sütun: `{ key, label, type, value, options?, order?, sortValue?, firstSort?, align?, unit? }`.
+ * Sütun: `{ key, label, type, value, options?, order?, sortValue?, firstSort?, align?, unit?, presets? }`.
  * `type`: text | multi | number | date. `value(row)` süzülen değerdir; çoklu
  * sütunda dizi de olabilir. `options` değerin görünen adı ve simgesidir,
  * `order` seçeneklerin sabit sırası (ör. durum sırası).

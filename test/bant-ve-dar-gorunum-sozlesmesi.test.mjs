@@ -36,7 +36,9 @@ test('başlıktaki rozetler ham veri rengi değil mürekkep belirteçlerini kull
 
 test('rapor durum metinleri okunabilir mürekkep belirteçlerini kullanır', () => {
   const reports = read('src/features/reports/ReportsView.jsx');
-  assert.match(reports, /color: p\.late > 0 \? 'var\(--status-overdue-ink\)' : 'var\(--text-dim\)'/);
+  // Geciken sayısı yalnızca sıfırdan büyükse renklenir; biçim sınıftan gelir.
+  assert.match(reports, /row\.late > 0 \? <span className="report-late">/);
+  assert.match(read('src/app/styles/reports.css'), /\.report-late \{ color: var\(--status-overdue-ink\); \}/);
   assert.match(reports, /Ort\. fark<\/span><span[^\n]*var\(--status-done-ink\)[^\n]*var\(--status-overdue-ink\)/);
 });
 

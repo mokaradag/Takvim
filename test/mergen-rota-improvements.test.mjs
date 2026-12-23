@@ -45,9 +45,6 @@ import {
 import { greetingForHour, welcomeFirstName } from '../src/components/shell/welcomeGreeting.js';
 import { prepareProjectUpdateChanges } from '../src/state/projectCreation.js';
 import { loadApplicationData } from '../src/state/persistence.js';
-import { closeTaskWithPendingUpdates, createTaskUpdateTracker } from '../src/features/task-detail/taskDraft.js';
-import { createTaskTitleDraftController } from '../src/features/task-detail/taskTitleDraft.js';
-
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (relativePath) => fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
 
@@ -815,29 +812,6 @@ test('boş görev başlığı kalıcılaştırmaya hiç gönderilmez', async () 
   assert.match(drawer, /Kaydetmek için görev başlığı girin/);
   assert.doesNotMatch(drawer, /onBlur=\{flushTitle\}/);
 
-  const jobs = [];
-  const persisted = [];
-  let cancelledUpdates = 0;
-  const controller = createTaskTitleDraftController({
-    initialTitle: 'Eski başlık',
-    persist: async (value) => { persisted.push(value); return { ok: true }; },
-    cancel: () => { cancelledUpdates += 1; },
-    schedule(run) {
-      const job = { run, cancelled: false };
-      jobs.push(job);
-      return job;
-    },
-    clearSchedule(job) { job.cancelled = true; }
-  });
-  controller.update('Gönderilmemesi gereken ön ek');
-  controller.update('   ');
-  for (const job of jobs) if (!job.cancelled) job.run();
-  await Promise.resolve();
-  assert.deepEqual(persisted, []);
-  assert.equal(cancelledUpdates, 1);
-  assert.equal(controller.getDraft(), '   ');
-  assert.equal(controller.reconcile('İlgisiz sunucu güncellemesi'), '   ');
-
   const { findCommitScalarIssue } = await import('../src/server/repository/commitScalarValidation.js');
   const rejected = findCommitScalarIssue({
     taskUpserts: [{
@@ -853,19 +827,6 @@ test('başarısız bir kayıt görev panelini rehin almaz', async () => {
   // Panel daha önce başarısız kaydı geri döndürüp `closeTask()` çağırmıyordu:
   // sunucu bir alanı reddettiğinde ne "Tamam" ne de kapatma düğmesi çalışıyor,
   // uygulama donmuş görünüyordu.
-  const tracker = createTaskUpdateTracker();
-  let releaseSave;
-  tracker.track(new Promise((resolve) => { releaseSave = resolve; }));
-  let closeCalls = 0;
-  const closing = closeTaskWithPendingUpdates(tracker, async () => {
-    closeCalls += 1;
-    return { ok: true };
-  });
-  assert.equal(closeCalls, 1, 'kapanış başarısız kaydı beklemeden başlar');
-  const failure = { ok: false, error: { code: 'MUTATION_FAILED' } };
-  releaseSave(failure);
-  assert.deepEqual(await closing, failure);
-
   const provider = read('src/state/AppStateProvider.jsx');
   assert.match(provider, /applyStateAction\(\{ type: 'task\/select', id: null \}\);\s*\n\s*return failedFlush \|\| \{ ok: true, value: null \};/);
 

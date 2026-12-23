@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../components/icons';
 import { SwitchTrack } from '../../components/Switch.jsx';
+import { ColumnHead } from '../../components/useTableColumns.jsx';
 import { DATA_MODES } from '../../data/dataMode.js';
 import { useDataMode } from '../../components/shell/DataModeContext.jsx';
 import {
@@ -172,27 +173,37 @@ function History({ status, query, setQuery, error }) {
   const rows = operations?.history || (waiting ? [] : status.history || []).map((row) => ({
     ...row, trigger: row.kind === 'AUTOMATIC' ? 'LEGACY' : 'INDIVIDUAL', taskCount: 1
   }));
+  const setTrigger = (trigger) => setQuery({ ...INITIAL_HISTORY_QUERY, trigger: trigger || '' });
+  const triggers = [{ value: '', label: 'Tüm tetikleyiciler' }, ...Object.entries(TRIGGERS).map(([value, label]) => ({ value, label }))];
+  // Geçmiş sunucuda sayfalanır; sunucunun süzebildiği tek sütun tetikleyicidir.
+  const columns = [
+    { key: 'at', label: 'Zaman' },
+    { key: 'trigger', label: 'Tetikleyici', control: status.consolidationReady ? { value: query.trigger, options: triggers, onChange: setTrigger } : null },
+    { key: 'category', label: 'Kategori' },
+    { key: 'emails', label: 'E-posta', align: 'number' },
+    { key: 'tasks', label: 'Görev', align: 'number' },
+    { key: 'recipients', label: 'Alıcı', align: 'number' },
+    { key: 'result', label: 'Sonuç' }
+  ];
   return (
     <AdminSection title="Gönderim geçmişi" icon="Table"
       description="SMTP kabulü, iletinin posta sunucusunca alındığını gösterir."
       actions={status.consolidationReady && <select className="input" aria-label="Gönderim tetikleyicisi" value={query.trigger}
-        onChange={(event) => setQuery({ ...INITIAL_HISTORY_QUERY, trigger: event.target.value })}>
-        <option value="">Tüm tetikleyiciler</option>
-        {Object.entries(TRIGGERS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        onChange={(event) => setTrigger(event.target.value)}>
+        {triggers.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
       </select>}>
       {error && <p className="reminder-message error" role="status">{error}</p>}
       {rows.length ? (
         <div className="reminder-history-scroll" tabIndex={0} role="region" aria-label="Gönderim geçmişi tablosu">
           <table className="tbl" aria-label="Gönderim geçmişi">
-            <thead><tr><th scope="col">Zaman</th><th scope="col">Tetikleyici</th><th scope="col">Kategori</th>
-              <th scope="col">E-posta</th><th scope="col">Görev</th><th scope="col">Alıcı</th><th scope="col">Sonuç</th></tr></thead>
+            <thead><tr>{columns.map((column) => <ColumnHead key={column.key} column={column} />)}</tr></thead>
             <tbody>{rows.map((item) => {
               const result = reminderHistoryStatus(item);
               const emails = item.acceptedCount ?? (item.status === 'FAILED' ? 0 : item.recipientCount);
               const reason = item.failureCode && item.failureCode !== 'DELIVERY_IN_PROGRESS' ? reminderFailureMessage(item.failureCode) : null;
               return <tr key={item.id}><td className="tabular">{dateLabel(item.completedAt || item.createdAt)}</td>
                 <td>{TRIGGERS[item.trigger] || '—'}</td><td>{reminderCategoryLabels(item.categoryMask).join(', ') || '—'}</td>
-                <td>{emails}</td><td>{item.taskCount}</td><td>{item.recipientCount}</td>
+                <td data-align="number">{emails}</td><td data-align="number">{item.taskCount}</td><td data-align="number">{item.recipientCount}</td>
                 <td><strong>{result}</strong>{reason && <small className="reminder-history-reason">{reason.replace(/^[A-Z_]+: /, '')}</small>}</td></tr>;
             })}</tbody>
           </table>

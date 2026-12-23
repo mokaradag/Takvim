@@ -465,19 +465,6 @@
   font-size: 11px;
   color: var(--text-dim);
 }
-.sysadmin-sort-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-  cursor: pointer;
-  padding: 0;
-}
 /* ── Aktif Kullanıcılar ──────────────────────────────────── */
 /* Sekme kalan yüksekliği DOLDURUR: kartlar üstte sabit kalır, yalnızca tablo
    gövdesi kaydırılır ve altta kullanılmayan boşluk bırakılmaz. */

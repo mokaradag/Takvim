@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Icons } from '../../../components/icons';
+import { ColumnHead } from '../../../components/useTableColumns.jsx';
 import { ALERT_STATES, severityLabel } from '../../../domain/observability/eventModel.js';
 import { TIME_RANGES, formatRelativeTime } from '../../../domain/observability/metrics.js';
 import { AdminSection } from '../components/AdminSection.jsx';
@@ -128,6 +129,22 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
   const requestError = !data && resource.error
     ? `Olaylar alınamadı (${resource.error.code}). ${resource.error.message}`
     : null;
+
+  // Olaylar sunucuda sayfalanır: başlıklar yukarıdaki süzgeçlerle aynı sorguyu yazar.
+  const choice = (key, options, initial = '') => ({
+    value: filters[key] === initial ? '' : filters[key],
+    onChange: (value) => setFilter(key, value || initial),
+    options: [{ value: '', label: 'Tümü' }, ...options]
+  });
+  const named = (options) => (options || []).map((option) => ({ value: option.id, label: option.label || option.id }));
+  const columns = [
+    { key: 'occurredAt', label: 'Zaman', control: { ...choice('range', [], EMPTY_FILTERS.range), options: named(Object.values(TIME_RANGES)).map((option) => (option.value === EMPTY_FILTERS.range ? { ...option, value: '' } : option)) } },
+    { key: 'severity', label: 'Ağırlık', control: choice('severity', named(data?.filters?.severities)) },
+    { key: 'component', label: 'Bileşen', control: choice('component', named(data?.filters?.components)) },
+    { key: 'code', label: 'Kod', control: choice('code', (data?.filters?.codes || []).map(({ id }) => ({ value: id, label: id }))) },
+    { key: 'summary', label: 'Özet', control: { type: 'text', value: filters.search, onChange: (value) => setFilter('search', value || '') } },
+    { key: 'occurrenceCount', label: 'Yineleme', align: 'number' }
+  ];
 
   return (
     <div className="col" style={{ gap: 14 }}>
@@ -265,12 +282,7 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
             <caption id={eventsTableId} className="sr-only">Olay geçmişi</caption>
             <thead>
               <tr>
-                <th>Zaman</th>
-                <th>Ağırlık</th>
-                <th>Bileşen</th>
-                <th>Kod</th>
-                <th>Özet</th>
-                <th style={{ textAlign: 'right' }}>Yineleme</th>
+                {columns.map((column) => <ColumnHead key={column.key} column={column} />)}
                 {/* Boş başlık, ayrıntı düğmesi sütununun amacını duyurmazdı. */}
                 <th><span className="sr-only">İşlemler</span></th>
               </tr>
@@ -287,7 +299,7 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
                   <td className="tabular sysadmin-ref">{event.component}</td>
                   <td className="tabular sysadmin-ref">{event.code}</td>
                   <td>{event.summary}</td>
-                  <td className="tabular" style={{ textAlign: 'right' }}>{event.occurrenceCount}</td>
+                  <td className="tabular" data-align="number">{event.occurrenceCount}</td>
                   <td style={{ textAlign: 'right' }}>
                     <button type="button" className="btn ghost sm" onClick={() => selectDetail({ kind: 'event', id: event.id })}
                       aria-label={`${event.summary} ayrıntısını aç`}>

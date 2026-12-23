@@ -11,8 +11,8 @@ import { parseDate, fmtISO, fmt, diffDays, eachDay } from '../../scheduling/date
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { depId, relTypeOf } from '../../scheduling/dependencies';
 import { getTaskDateRange, getGroupScheduleSummaries, getStatus } from '../../scheduling/metrics';
-import { projectColorVar, personColorVar, dataInk } from '../../lib/colors';
-import { Avatar, AvatarStack, StatusPill, StatusIcon } from '../../components/ui';
+import { projectColorVar, personColorVar } from '../../lib/colors';
+import { Avatar, AvatarStack, PriorityLabel, StatusPill, StatusIcon } from '../../components/ui';
 import { ColumnHeading } from '../../components/ColumnHeading.jsx';
 import { Tooltip, InfoButton, ColumnFilter } from '../../components/ui-extras';
 import { useTasks, useProjects, usePeople, usePortfolioSchedule, useTaskActions } from '../../state/hooks';
@@ -68,10 +68,7 @@ const GANTT_COL_DEFS = [
   } },
   { key: 'status', label: 'Durum', width: 110, align: 'left', render: (t) => <StatusPill task={t} size={10.5} /> },
   { key: 'sorumlu', label: 'Sorumlu', width: 80, align: 'right', render: (t) => <AvatarStack names={t.sorumlu} personIds={t.assigneeIds} people={t.assigneeAvatarIdentities} max={2} size="sm" /> },
-  { key: 'priority', label: 'Öncelik', width: 76, align: 'left', render: (t) => {
-      const p = resolvePriority(t.priority);
-      return <span style={{ fontSize: 11, fontWeight: 600, color: dataInk(p.color) }}>{p.label}</span>;
-  } }
+  { key: 'priority', label: 'Öncelik', width: 76, align: 'left', render: (t) => <PriorityLabel value={t.priority} /> }
 ];
 
 const CPM_WARNING_LABELS = {

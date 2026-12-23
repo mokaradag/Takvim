@@ -1,6 +1,6 @@
 'use client';
 import { createContext, useContext } from 'react';
-import { Avatar } from '../../../components/ui';
+import { Avatar, StatusIcon } from '../../../components/ui';
 import { Icons } from '../../../components/icons';
 import { HoverListCard } from '../../../components/ui-extras';
 import { evidenceCardsExpired } from '../../../domain/ai/evidenceCards.js';
@@ -52,15 +52,15 @@ const barWidth = (value, max) => {
 
 /** Kanıttaki durumun rozeti (Özet'in `status-pill` sınıflarıyla; bugünün tarihiyle yeniden hesaplanmaz). */
 export function evidenceStatus(item) {
-  if (item.status === 'done') return { cls: 'status-done', label: 'Tamamlandı', Icon: Icons.Check };
-  if (item.overdue) return { cls: 'status-overdue', label: 'Geciken', Icon: Icons.Alert };
-  if (item.status === 'in_progress') return { cls: 'status-progress', label: 'Devam ediyor', Icon: Icons.Clock };
-  return { cls: 'status-todo', label: 'Yapılacak', Icon: Icons.Circle };
+  if (item.status === 'done') return { id: 'done', label: 'Tamamlandı' };
+  if (item.overdue) return { id: 'overdue', label: 'Geciken' };
+  if (item.status === 'in_progress') return { id: 'in_progress', label: 'Devam ediyor' };
+  return { id: 'todo', label: 'Yapılacak' };
 }
 
 function EvidenceStatusPill({ item }) {
-  const { cls, label, Icon } = evidenceStatus(item);
-  return <span className={`status-pill ice-status-pill ${cls}`}><Icon size={10} aria-hidden="true" />{label}</span>;
+  const { id, label } = evidenceStatus(item);
+  return <span className={`status-pill ice-status-pill status-${id}`}><StatusIcon id={id} size={12} />{label}</span>;
 }
 
 function assigneeLabels(item, preview = false) {

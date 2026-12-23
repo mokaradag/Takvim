@@ -25,6 +25,9 @@ export const DATE_FILTER_PRESETS = [
   ['none', 'Tarihsiz']
 ];
 
+/** Kayıt zamanı geçmiştir; gelecek günlerin hazır seçimleri orada anlamsızdır. */
+export const PAST_DATE_PRESETS = ['today', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'last7', 'last30'];
+
 export function dateMatchesFilter(iso, spec, referenceDay = today()) {
   if (!spec) return true;
   if (spec.mode === 'preset' && spec.preset === 'none') return !iso;
@@ -75,6 +78,12 @@ export function dateMatchesFilter(iso, spec, referenceDay = today()) {
     return (!range.from || day >= range.from) && (!range.to || day <= range.to);
   }
   return true;
+}
+
+/** Zaman damgasının yerel takvim günü; tarih süzgeci günlerle karşılaştırır. */
+export function timestampDay(value) {
+  const time = value ? new Date(value) : null;
+  return time && !Number.isNaN(time.getTime()) ? fmtISO(time) : '';
 }
 
 /** Hazır seçimin kapsadığı günler (uçlar dahil); sunucuda süzülen tablolar da bunu gönderir. */

@@ -1,5 +1,7 @@
 'use client';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { DataTable } from '../../../components/DataTable.jsx';
+import { PAST_DATE_PRESETS, timestampDay } from '../../../components/dateMatchesFilter.js';
 import { Icons } from '../../../components/icons';
 import { GAUGE_KEYS, GAUGE_LABELS, TIME_RANGES, formatBytes, formatDuration, formatPercent, formatRelativeTime } from '../../../domain/observability/metrics.js';
 import { AdminSection } from '../components/AdminSection.jsx';
@@ -18,16 +20,6 @@ import { useAdminResource } from '../useAdminResource.js';
  * ölçülü sıklıkta okunur.
  */
 const PERFORMANCE_REFRESH_MS = 60000;
-
-const SORTABLE_COLUMNS = [
-  { id: 'operation', label: 'İşlem', align: 'left' },
-  { id: 'count', label: 'Sayı', align: 'right' },
-  { id: 'p50Ms', label: 'P50', align: 'right' },
-  { id: 'p95Ms', label: 'P95', align: 'right' },
-  { id: 'p99Ms', label: 'P99', align: 'right' },
-  { id: 'errorRate', label: 'Hata oranı', align: 'right' },
-  { id: 'lastSeenAt', label: 'Son görülme', align: 'right' }
-];
 
 function gaugePoints(gauges, key) {
   return (gauges?.[key] || []).map((point) => ({ bucketStart: point.bucketStart, value: point.value }));
@@ -71,43 +63,48 @@ function percentileText(value, approximate) {
   return approximate && text !== '—' ? `≈ ${text}` : text;
 }
 
-/** Metin ve tarih dışındaki sütunlar sayısal karşılaştırılır. */
-const TEXT_SORT_COLUMNS = new Set(['operation']);
-const DATE_SORT_COLUMNS = new Set(['lastSeenAt']);
+const measured = (key, label, render, extra = {}) => ({
+  key,
+  label,
+  type: 'number',
+  align: 'number',
+  className: 'tabular',
+  // ÖLÇÜLEMEYEN değer sıfır sayılmaz; iki yönde de en sonda kalır.
+  value: (row) => (row[key] == null || row[key] === '' ? null : Number(row[key])),
+  render,
+  ...extra,
+});
 
-function sortableNumber(key, row) {
-  const value = row?.[key];
-  if (value == null || value === '') return null;
-  const numeric = DATE_SORT_COLUMNS.has(key) ? new Date(value).getTime() : Number(value);
-  return Number.isFinite(numeric) ? numeric : null;
-}
+const OPERATION_COLUMNS = [
+  { key: 'operation', label: 'İşlem', type: 'text', className: 'sysadmin-op-name', value: (row) => row.operation },
+  measured('count', 'Sayı', (row) => row.count),
+  ...['50', '95', '99'].map((rank) => measured(`p${rank}Ms`, `P${rank}`, (row) => percentileText(row[`p${rank}Ms`], row.percentilesApproximate), { unit: ' ms' })),
+  measured('errorRate', 'Hata oranı', (row) => formatPercent(row.errorRate), {
+    unit: ' %',
+    value: (row) => (row.errorRate == null ? null : row.errorRate * 100),
+  }),
+  {
+    key: 'lastSeenAt',
+    label: 'Son görülme',
+    type: 'date',
+    align: 'number',
+    className: 'muted',
+    presets: PAST_DATE_PRESETS,
+    value: (row) => timestampDay(row.lastSeenAt),
+    sortValue: (row) => row.lastSeenAt,
+    render: (row) => (row.lastSeenAt ? formatRelativeTime(row.lastSeenAt) : '—'),
+  },
+];
+const SLOWEST_FIRST = { key: 'p95Ms', dir: 'desc' };
 
 export function SystemPerformanceTab({ enabled = true }) {
   const [range, setRange] = useState('24h');
-  const [sort, setSort] = useState({ key: 'p95Ms', direction: 'desc' });
 
   const loader = useCallback((options) => loadSystemPerformanceRequest(range, options), [range]);
   const resource = useAdminResource(loader, { intervalMs: PERFORMANCE_REFRESH_MS, enabled });
   const data = resource.data?.range?.id === range ? resource.data : null;
 
-  const operations = useMemo(() => {
-    const rows = [...(data?.operations || [])];
-    const factor = sort.direction === 'asc' ? 1 : -1;
-    return rows.sort((left, right) => {
-      if (TEXT_SORT_COLUMNS.has(sort.key)) {
-        return String(left[sort.key] ?? '').localeCompare(String(right[sort.key] ?? ''), 'tr') * factor;
-      }
-      const a = sortableNumber(sort.key, left);
-      const b = sortableNumber(sort.key, right);
-      // ÖLÇÜLEMEYEN değer sıfır sayılmaz: artan sıralamada ölçümsüz satırlar
-      // gerçekten hızlı işlemlerin önüne geçerdi. Eksik değer her iki yönde de
-      // sonda kalır.
-      if (a == null && b == null) return 0;
-      if (a == null) return 1;
-      if (b == null) return -1;
-      return (a - b) * factor;
-    });
-  }, [data, sort]);
+  const operations = data?.operations || [];
 
   if (!enabled) {
     return (
@@ -278,7 +275,7 @@ export function SystemPerformanceTab({ enabled = true }) {
       <AdminSection
         title="Yavaş İşlemler"
         icon="Table"
-        description="Ortalama gecikmeye göre en yavaş işlemler. Başlığa tıklayarak sıralayın."
+        description="Ortalama gecikmeye göre en yavaş işlemler. Sütun başlıklarından sıralayın ve süzün."
         loading={resource.loading}
         error={requestError}
         empty={!resource.loading && !requestError && operations.length === 0}
@@ -287,40 +284,8 @@ export function SystemPerformanceTab({ enabled = true }) {
         <div className="sysadmin-table-wrap">
           {/* Tabloya ERİŞİLEBİLİR AD verilir; ekran okuyucu kullanıcısı sayfadaki
               öteki tablolardan ayırabilmelidir. */}
-          <table className="tbl sysadmin-table" aria-label="Yavaş işlemler">
-            <thead>
-              <tr>
-                {SORTABLE_COLUMNS.map((column) => (
-                  <th key={column.id} style={{ textAlign: column.align }} aria-sort={sort.key === column.id ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                    <button
-                      type="button"
-                      className="sysadmin-sort-btn"
-                      onClick={() => setSort((current) => ({
-                        key: column.id,
-                        direction: current.key === column.id && current.direction === 'desc' ? 'asc' : 'desc'
-                      }))}
-                    >
-                      {column.label}
-                      {sort.key === column.id && (sort.direction === 'asc' ? <Icons.ChevronUp size={11} /> : <Icons.ChevronDown size={11} />)}
-                    </button>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {operations.map((row) => (
-                <tr key={row.operation}>
-                  <td className="sysadmin-op-name">{row.operation}</td>
-                  <td className="tabular" style={{ textAlign: 'right' }}>{row.count}</td>
-                  <td className="tabular" style={{ textAlign: 'right' }}>{percentileText(row.p50Ms, row.percentilesApproximate)}</td>
-                  <td className="tabular" style={{ textAlign: 'right' }}>{percentileText(row.p95Ms, row.percentilesApproximate)}</td>
-                  <td className="tabular" style={{ textAlign: 'right' }}>{percentileText(row.p99Ms, row.percentilesApproximate)}</td>
-                  <td className="tabular" style={{ textAlign: 'right' }}>{formatPercent(row.errorRate)}</td>
-                  <td className="muted" style={{ textAlign: 'right' }}>{row.lastSeenAt ? formatRelativeTime(row.lastSeenAt) : '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <DataTable className="tbl sysadmin-table" aria-label="Yavaş işlemler" rows={operations} columns={OPERATION_COLUMNS}
+            rowKey={(row) => row.operation} initialSort={SLOWEST_FIRST} />
         </div>
       </AdminSection>
 

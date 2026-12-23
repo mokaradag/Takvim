@@ -1,5 +1,7 @@
 'use client';
 import { useCallback, useState } from 'react';
+import { DataTable } from '../../../components/DataTable.jsx';
+import { PAST_DATE_PRESETS, timestampDay } from '../../../components/dateMatchesFilter.js';
 import { Icons } from '../../../components/icons';
 import { formatDuration, formatRelativeTime } from '../../../domain/observability/metrics.js';
 import { outlookFailureMessage } from '../../../domain/outlook/outlookFailures.js';
@@ -68,6 +70,43 @@ function workerState(worker) {
   if (worker.lastResult?.ok === false || worker.lastResult?.reason) return HEALTH_STATES.WARNING;
   return HEALTH_STATES.HEALTHY;
 }
+
+const timeColumn = (key, label, read, empty = '—') => ({
+  key,
+  label,
+  type: 'date',
+  align: 'number',
+  className: 'muted',
+  value: (row) => timestampDay(read(row)),
+  sortValue: read,
+  render: (row) => (read(row) ? formatRelativeTime(read(row)) : empty)
+});
+
+const OUTLOOK_COLUMNS = [
+  { key: 'id', label: 'Kayıt', type: 'text', className: 'tabular', value: (item) => `#${item.id}`, sortValue: (item) => Number(item.id) },
+  { key: 'taskId', label: 'Görev', type: 'text', className: 'tabular sysadmin-ref', value: (item) => String(item.taskId || ''), render: (item) => String(item.taskId || '').slice(0, 8) },
+  { key: 'operation', label: 'İşlem', type: 'multi', value: (item) => (item.operation === 'CANCEL' ? 'İPTAL' : 'DAVET') },
+  { key: 'attemptCount', label: 'Deneme', type: 'number', align: 'number', className: 'tabular', value: (item) => item.attemptCount },
+  { ...timeColumn('lastChangedAt', 'Son değişiklik', (item) => item.lastChangedAt), presets: PAST_DATE_PRESETS },
+  timeColumn('nextAttemptAt', 'Sonraki deneme', (item) => item.nextAttemptAt, 'hazır'),
+  {
+    key: 'failureCode', label: 'Son hata', type: 'multi', value: (item) => item.failureCode || '—',
+    render: (item) => (item.failureCode ? <span className="sysadmin-chip sysadmin-chip-warn">{item.failureCode}</span> : '—')
+  }
+];
+
+const runStatus = (entry) => (entry.status === 'SENT' ? 'Gönderildi' : entry.status === 'FAILED' ? 'Başarısız' : 'Sürüyor');
+
+const REMINDER_RUN_COLUMNS = [
+  { key: 'kind', label: 'Tür', type: 'multi', value: (entry) => (entry.kind === 'AUTOMATIC' ? 'Otomatik' : 'Elle') },
+  {
+    key: 'status', label: 'Durum', type: 'multi', value: runStatus,
+    render: (entry) => (entry.status === 'FAILED' ? `Başarısız (${entry.failureCode || '—'})` : runStatus(entry))
+  },
+  { key: 'recipientCount', label: 'Alıcı', type: 'number', align: 'number', className: 'tabular', value: (entry) => entry.recipientCount },
+  { key: 'slotKey', label: 'Aralık', type: 'text', className: 'muted sysadmin-ref', value: (entry) => entry.slotKey },
+  { ...timeColumn('at', 'Zaman', (entry) => entry.completedAt || entry.createdAt), presets: PAST_DATE_PRESETS }
+];
 
 export function SystemQueuesTab({ enabled = true }) {
   const loader = useCallback((options) => loadSystemQueuesRequest(options), []);
@@ -215,35 +254,11 @@ export function SystemQueuesTab({ enabled = true }) {
 
             {(outlook.items || []).length > 0 && (
               <div className="sysadmin-table-wrap">
-                <table className="tbl sysadmin-table">
+                <DataTable className="tbl sysadmin-table" rows={outlook.items} columns={OUTLOOK_COLUMNS} rowKey={(item) => item.id}>
                   <caption className="sysadmin-table-caption">
                     Bekleyen teslimatlar (en çok {outlook.itemLimit} kayıt). Alıcı adresi ve ileti içeriği gösterilmez.
                   </caption>
-                  <thead>
-                    <tr>
-                      <th>Kayıt</th>
-                      <th>Görev</th>
-                      <th>İşlem</th>
-                      <th style={{ textAlign: 'right' }}>Deneme</th>
-                      <th style={{ textAlign: 'right' }}>Son değişiklik</th>
-                      <th style={{ textAlign: 'right' }}>Sonraki deneme</th>
-                      <th>Son hata</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {outlook.items.map((item) => (
-                      <tr key={item.id}>
-                        <td className="tabular">#{item.id}</td>
-                        <td className="tabular sysadmin-ref">{String(item.taskId || '').slice(0, 8)}</td>
-                        <td>{item.operation === 'CANCEL' ? 'İPTAL' : 'DAVET'}</td>
-                        <td className="tabular" style={{ textAlign: 'right' }}>{item.attemptCount}</td>
-                        <td className="muted" style={{ textAlign: 'right' }}>{item.lastChangedAt ? formatRelativeTime(item.lastChangedAt) : '—'}</td>
-                        <td className="muted" style={{ textAlign: 'right' }}>{item.nextAttemptAt ? formatRelativeTime(item.nextAttemptAt) : 'hazır'}</td>
-                        <td>{item.failureCode ? <span className="sysadmin-chip sysadmin-chip-warn">{item.failureCode}</span> : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                </DataTable>
               </div>
             )}
           </>
@@ -289,22 +304,8 @@ export function SystemQueuesTab({ enabled = true }) {
               <div className="sysadmin-table-wrap">
                 {/* Sayfada birden çok tablo var; ekran okuyucu kullanıcısı bu
                     tabloyu Outlook kuyruğundan ADIYLA ayırabilmelidir. */}
-                <table className="tbl sysadmin-table" aria-label="Hatırlatma turu geçmişi">
-                  <thead>
-                    <tr><th>Tür</th><th>Durum</th><th style={{ textAlign: 'right' }}>Alıcı</th><th>Aralık</th><th style={{ textAlign: 'right' }}>Zaman</th></tr>
-                  </thead>
-                  <tbody>
-                    {reminders.history.map((entry) => (
-                      <tr key={entry.id}>
-                        <td>{entry.kind === 'AUTOMATIC' ? 'Otomatik' : 'Elle'}</td>
-                        <td>{entry.status === 'SENT' ? 'Gönderildi' : entry.status === 'FAILED' ? `Başarısız (${entry.failureCode || '—'})` : 'Sürüyor'}</td>
-                        <td className="tabular" style={{ textAlign: 'right' }}>{entry.recipientCount}</td>
-                        <td className="muted sysadmin-ref">{entry.slotKey}</td>
-                        <td className="muted" style={{ textAlign: 'right' }}>{formatRelativeTime(entry.completedAt || entry.createdAt)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <DataTable className="tbl sysadmin-table" aria-label="Hatırlatma turu geçmişi" rows={reminders.history} columns={REMINDER_RUN_COLUMNS}
+                  rowKey={(entry) => entry.id} />
               </div>
             ) : <p className="muted">Henüz hatırlatma turu kaydı yok.</p>)}
           </>

@@ -2,7 +2,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Icons } from '../../../components/icons.jsx';
 import { InfoButton } from '../../../components/ui-extras.jsx';
-import { EmptyRow, useTableColumns } from '../../../components/useTableColumns.jsx';
+import { DataTable } from '../../../components/DataTable.jsx';
 import { useModalFocusTrap } from '../../../hooks/useModalFocusTrap.js';
 import { useSelectedTask } from '../../../state/hooks/index.js';
 import { sizeOf, widgetById } from '../homeLayout.js';
@@ -10,20 +10,11 @@ import { WIDGET_VIEWS } from './index.jsx';
 import { HiddenRowsContext, useHome } from './parts.jsx';
 
 /** Grafiğin tablosu; aynı sayılar, her sütunda sıralama ve süzgeçle. */
-function DataTable({ rows, columns }) {
+function ChartTable({ rows, columns }) {
   const { today } = useHome();
-  const table = useTableColumns(rows, columns, { referenceDay: today });
   return (
     <div className="widget-scroll" role="region" tabIndex={0} aria-label="Tablo">
-      <table className="widget-table">
-        <thead><tr>{columns.map((column) => table.heading(column.key))}</tr></thead>
-        <tbody>
-          {table.rows.map((row, index) => (
-            <tr key={index}>{columns.map((column) => <td key={column.key} data-align={column.align}>{column.render ? column.render(row) : column.value(row)}</td>)}</tr>
-          ))}
-          {!table.rows.length && <EmptyRow table={table} columns={columns.length} />}
-        </tbody>
-      </table>
+      <DataTable className="widget-table" rows={rows} columns={columns} referenceDay={today} />
     </div>
   );
 }
@@ -94,7 +85,7 @@ export function WidgetCard({ id, size, onEnlarge, editing = false, dragging = fa
         </header>
       )}
       <div className="widget-body" inert={editing ? '' : undefined}>
-        {table ? <DataTable {...view.table(model)} /> : <HiddenRowsContext.Provider value={setHidden}><View model={model} /></HiddenRowsContext.Provider>}
+        {table ? <ChartTable {...view.table(model)} /> : <HiddenRowsContext.Provider value={setHidden}><View model={model} /></HiddenRowsContext.Provider>}
       </div>
       {!table && <Foot legend={view.legend} hidden={editing ? 0 : hidden} name={name} onMore={(event) => onEnlarge(id, event.currentTarget)} />}
       {controls}
@@ -122,7 +113,7 @@ export function WidgetWindow({ id, opener, onClose, blocked = false }) {
           <Tools {...{ id, name, about, view, table }} onTable={() => setTable((value) => !value)} />
           <button type="button" className="icon-btn" aria-label="Kapat" onClick={onClose}><Icons.Close size={16} /></button>
         </header>
-        <div className="widget-body">{table ? <DataTable {...view.table(model)} /> : <View model={model} large />}</div>
+        <div className="widget-body">{table ? <ChartTable {...view.table(model)} /> : <View model={model} large />}</div>
         {!table && <Foot legend={view.legend} />}
       </section>
     </div>

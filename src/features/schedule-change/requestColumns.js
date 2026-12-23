@@ -1,9 +1,6 @@
-import { datePresetRange } from '../../components/dateMatchesFilter.js';
+import { PAST_DATE_PRESETS, datePresetRange } from '../../components/dateMatchesFilter.js';
 import { COORDINATION_STATUS_LABELS } from '../../domain/assignment/assignmentCoordination.js';
 import { REQUEST_CATEGORY_FILTER_OPTIONS, REQUEST_STATUS_FILTER_OPTIONS } from './requestInboxPresentation.js';
-
-/** Kayıt tarihi geçmiştir; gelecek günlerin hazır seçimleri burada anlamsızdır. */
-const PAST_PRESETS = ['today', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'last7', 'last30'];
 
 /**
  * Sunucuda süzülen talep listelerinin süzgeçleri. Aynı tanım gelen kutusunda
@@ -55,7 +52,7 @@ export function fieldColumn(key, label, field, query, change) {
   const control = field.type === 'date'
     ? {
       type: 'date',
-      presets: PAST_PRESETS,
+      presets: PAST_DATE_PRESETS,
       value: dateSpec(query),
       onChange: (spec) => {
         const range = spec?.mode === 'preset' ? datePresetRange(spec.preset) : spec;
