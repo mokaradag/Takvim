@@ -1,22 +1,22 @@
 'use client';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GanttAssignees } from './GanttAssignees.jsx';
+import { GanttDays } from './GanttDays.jsx';
+import { GanttEdgeJumps } from './GanttEdgeJumps.jsx';
+import { DEFAULT_GANTT_ZOOM, GanttZoom, barBox } from './GanttZoom.jsx';
+import { arrowPath, isArrowVisible } from './ganttArrows.js';
+import { ganttEdgeBars, useGanttPanes } from './useGanttPanes.js';
 import { Icons } from '../../components/icons';
 import { InfoButton, Tooltip } from '../../components/ui-extras';
-import { buildWbsTree, selectWbsTaskRollup } from '../../domain/selectors/index.js';
+import { buildWbsTree, selectWbsRollupIndex } from '../../domain/selectors/index.js';
 import { GanttOutlineControls } from './GanttOutlineControls.jsx';
 import { allWbsIds, expandedIdsForLevel, levelForExpandedIds, wbsTreeDepth } from './ganttOutlineLevels.js';
 import { projectColorVar } from '../../lib/colors';
-import { holidayFor } from '../../scheduling/calendars';
 import { depId, relTypeOf } from '../../scheduling/dependencies';
 import {
-  TR_DAYS,
-  TR_MONTHS_LONG,
   diffDays,
   eachDay,
   fmt,
-  isSameDay,
-  isWeekend,
   parseDate,
   today
 } from '../../scheduling/dates';
@@ -34,7 +34,7 @@ const ROW_H = 38;
 const GROUP_H = 32;
 const HEAD_H = 56;
 
-function buildRows(tree, tasks, wbs, expanded, scheduleTasks) {
+function buildRows(tree, tasks, expanded, rollups) {
   const directTasks = new Map();
   for (const task of tasks) {
     const bucket = directTasks.get(task.wbsId) || [];
@@ -55,7 +55,7 @@ function buildRows(tree, tasks, wbs, expanded, scheduleTasks) {
       id: `wbs:${node.id}`,
       node,
       depth,
-      rollup: selectWbsTaskRollup(wbs, tasks, node.id, scheduleTasks)
+      rollup: rollups.get(node.id) || null
     });
     if (!expanded.has(node.id)) return;
     for (const task of directTasks.get(node.id) || []) {
@@ -82,38 +82,16 @@ function CriticalPathDetails({ schedule }) {
   );
 }
 
-function arrowPath({ fromX, fromY, toX, toY, fromSide, toSide }) {
-  const stub = 10;
-  if (fromSide === 'R' && toSide === 'L') {
-    if (toX <= fromX) {
-      const midY = fromY + (toY - fromY) / 2;
-      return `M ${fromX} ${fromY} h ${stub} V ${midY} H ${toX - stub} V ${toY} H ${toX}`;
-    }
-    return `M ${fromX} ${fromY} h ${stub} V ${toY} H ${toX}`;
-  }
-  if (fromSide === 'L' && toSide === 'L') {
-    const leftX = Math.min(fromX, toX) - stub;
-    return `M ${fromX} ${fromY} H ${leftX} V ${toY} H ${toX}`;
-  }
-  if (fromSide === 'R' && toSide === 'R') {
-    const rightX = Math.max(fromX, toX) + stub;
-    return `M ${fromX} ${fromY} H ${rightX} V ${toY} H ${toX}`;
-  }
-  const midY = fromY + (toY - fromY) / 2;
-  return `M ${fromX} ${fromY} H ${fromX - stub} V ${midY} H ${toX + stub} V ${toY} H ${toX}`;
-}
-
-export function WbsGanttView() {
+export function WbsGanttView({ compact = false }) {
   const workspace = useWorkspace();
   const tasks = useWorkspaceTasks();
   const wbs = useWorkspaceWbs();
   const projectSchedule = useProjectSchedule(workspace.selectedProjectId);
   const { openTask } = useTaskActions();
   const [expanded, setExpanded] = useState(() => new Set());
-  const [zoom, setZoom] = useState(28);
+  const [zoom, setZoom] = useState(DEFAULT_GANTT_ZOOM);
+  const [openOnly, setOpenOnly] = useState(false);
   const [hotTaskId, setHotTaskId] = useState(null);
-  const leftRef = useRef(null);
-  const rightRef = useRef(null);
   // Daha önce görülen düğümler: "yeni eklenen dal açık başlasın" kuralı, ancak
   // gerçekten YENİ olan düğümler için uygulanır.
   const seenWbsIdsRef = useRef(new Set());
@@ -155,9 +133,12 @@ export function WbsGanttView() {
 
   const tree = useMemo(() => buildWbsTree(wbs), [wbs]);
   const scheduleTasks = scheduleAvailable ? projectSchedule.tasks : EMPTY_SCHEDULE_TASKS;
+  const rollups = useMemo(() => selectWbsRollupIndex(wbs, tasks, scheduleTasks), [wbs, tasks, scheduleTasks]);
+  // Yalnızca satırlar süzülür; paket toplamları ve zaman aralığı bütün görevlerden gelir.
+  const shownTasks = useMemo(() => (openOnly ? tasks.filter((task) => task.status !== 'done') : tasks), [tasks, openOnly]);
   const rows = useMemo(
-    () => buildRows(tree, tasks, wbs, expanded, scheduleTasks),
-    [tree, tasks, wbs, expanded, scheduleTasks]
+    () => buildRows(tree, shownTasks, expanded, rollups),
+    [tree, shownTasks, expanded, rollups]
   );
   // Seviye düğmeleri açık dal kümesinden türetilir; kullanıcı dalları tek tek
   // açtıysa hiçbir seviye etkin görünmez (bkz. ganttOutlineLevels.js).
@@ -165,8 +146,8 @@ export function WbsGanttView() {
   const activeOutlineLevel = useMemo(() => levelForExpandedIds(tree, expanded), [tree, expanded]);
   const knownWbsIds = useMemo(() => new Set(wbs.map((node) => node.id)), [wbs]);
   const unassignedTasks = useMemo(
-    () => tasks.filter((task) => !task.wbsId || !knownWbsIds.has(task.wbsId)),
-    [tasks, knownWbsIds]
+    () => shownTasks.filter((task) => !task.wbsId || !knownWbsIds.has(task.wbsId)),
+    [shownTasks, knownWbsIds]
   );
   const visibleRows = useMemo(() => {
     if (!unassignedTasks.length) return rows;
@@ -178,7 +159,7 @@ export function WbsGanttView() {
   }, [rows, unassignedTasks]);
 
   const scheduledTasks = useMemo(
-    () => tasks.filter((task) => task.plannedStart && task.plannedFinish),
+    () => tasks.filter((task) => task.targetFinish || (task.plannedStart && task.plannedFinish)),
     [tasks]
   );
   const range = useMemo(
@@ -198,6 +179,26 @@ export function WbsGanttView() {
     }
     return { tops, total };
   }, [visibleRows]);
+
+  const todayX = xForDate(today_) + zoom / 2;
+  const barAt = useCallback((index) => {
+    const task = visibleRows[index]?.task;
+    if (!task?.plannedStart || !task.plannedFinish) return null;
+    const left = xForDate(parseDate(task.plannedStart));
+    return [left, left + (diffDays(task.plannedFinish, task.plannedStart) + 1) * zoom];
+  }, [visibleRows, xForDate, zoom]);
+
+  const { leftRef, rightRef, goToday, view, arrowLayer, rows: [firstRow, lastRow], days: visibleDays, before, after } = useGanttPanes({
+    rowTops,
+    dayCount: days.length,
+    zoom,
+    start: range.start,
+    todayX,
+    barAt,
+    resetKey: `${workspace.selectedProjectId}|${openOnly}`,
+    ready: hasWbs
+  });
+  const edgeBars = useMemo(() => ganttEdgeBars(visibleRows, [firstRow, lastRow], rowTops.tops, barAt), [visibleRows, firstRow, lastRow, rowTops, barAt]);
 
   const taskRowIndex = useMemo(() => {
     const index = new Map();
@@ -234,84 +235,20 @@ export function WbsGanttView() {
 
         result.push({
           id: `${predecessorId}-${row.task.id}-${type}`,
+          fromTaskId: predecessorId,
+          toTaskId: row.task.id,
           fromX,
           toX,
           fromSide,
           toSide,
           fromY: rowTops.tops[predecessorIndex] + ROW_H / 2,
           toY: rowTops.tops[rowIndex] + ROW_H / 2,
-          hot: hotTaskId === predecessorId || hotTaskId === row.task.id,
           critical: scheduleAvailable && criticalDependencySet.has(`${predecessorId}::${row.task.id}`)
         });
       }
     });
     return result;
-  }, [visibleRows, taskRowIndex, rowTops, xForDate, zoom, hotTaskId, scheduleAvailable, criticalDependencySet]);
-
-  useEffect(() => {
-    if (!hasWbs) return undefined;
-    const left = leftRef.current;
-    const right = rightRef.current;
-    if (!left || !right) return undefined;
-    let syncing = false;
-    const syncFromLeft = () => {
-      if (syncing) return;
-      syncing = true;
-      right.scrollTop = left.scrollTop;
-      syncing = false;
-    };
-    const syncFromRight = () => {
-      if (syncing) return;
-      syncing = true;
-      left.scrollTop = right.scrollTop;
-      syncing = false;
-    };
-    left.addEventListener('scroll', syncFromLeft);
-    right.addEventListener('scroll', syncFromRight);
-    return () => {
-      left.removeEventListener('scroll', syncFromLeft);
-      right.removeEventListener('scroll', syncFromRight);
-    };
-  }, [hasWbs]);
-
-  useEffect(() => {
-    if (!hasWbs) return undefined;
-    const element = rightRef.current;
-    if (!element) return undefined;
-    let dragging = false;
-    let startX = 0;
-    let startScroll = 0;
-    const onDown = (event) => {
-      if (event.button !== 0 || event.target.closest('.gantt-bar') || event.target.closest('.gantt-milestone')) return;
-      dragging = true;
-      startX = event.clientX;
-      startScroll = element.scrollLeft;
-      element.classList.add('is-panning');
-    };
-    const onMove = (event) => {
-      if (!dragging) return;
-      element.scrollLeft = startScroll - (event.clientX - startX);
-    };
-    const onUp = () => {
-      dragging = false;
-      element.classList.remove('is-panning');
-    };
-    element.addEventListener('mousedown', onDown);
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-    return () => {
-      element.removeEventListener('mousedown', onDown);
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-  }, [hasWbs]);
-
-  useEffect(() => {
-    if (!hasWbs) return;
-    const element = rightRef.current;
-    if (!element) return;
-    element.scrollLeft = Math.max(0, xForDate(today_) + zoom / 2 - element.clientWidth / 3);
-  }, [hasWbs, today_, xForDate, zoom]);
+  }, [visibleRows, taskRowIndex, rowTops, xForDate, zoom, scheduleAvailable, criticalDependencySet]);
 
   const toggle = (id) => {
     setExpanded((current) => {
@@ -328,8 +265,8 @@ export function WbsGanttView() {
 
   const projectColor = projectColorVar(workspace.selectedProject?.name || '');
   const wrapStyle = {
-    '--gantt-left-w': '360px',
-    '--gantt-left-cols': 'minmax(320px, 1fr)'
+    '--gantt-left-w': compact ? '230px' : '360px',
+    '--gantt-left-cols': compact ? 'minmax(190px, 1fr)' : 'minmax(320px, 1fr)'
   };
 
   return (
@@ -340,6 +277,10 @@ export function WbsGanttView() {
           <div className="muted" style={{ fontSize: 11.5 }}>WBS hiyerarşisi ve görevler aynı zaman ekseninde gösterilir. Kullanılabilir olduğunda kritik yol ve bağımlılık vurguları da eklenir.</div>
         </div>
         <div className="row gantt-toolbar-right" style={{ marginLeft: 'auto', gap: 6 }}>
+          <div className="seg" role="group" aria-label="Gösterilen işler">
+            <button type="button" className={openOnly ? '' : 'active'} aria-pressed={!openOnly} onClick={() => setOpenOnly(false)}>Tümü</button>
+            <button type="button" className={openOnly ? 'active' : ''} aria-pressed={openOnly} onClick={() => setOpenOnly(true)}>Açık</button>
+          </div>
           {/* Anahat denetimleri: tümünü genişlet/daralt ve seviye seçimi. */}
           <GanttOutlineControls
             onExpandAll={() => setExpanded(allWbsIds(tree))}
@@ -348,12 +289,7 @@ export function WbsGanttView() {
             activeLevel={activeOutlineLevel}
             onSelectLevel={(level) => setExpanded(expandedIdsForLevel(tree, level))}
           />
-          <span className="muted gantt-control-label">Yakınlaştırma</span>
-          <div className="seg">
-            <button className={zoom === 22 ? 'active' : ''} onClick={() => setZoom(22)} title="Dar gün genişliği">Dar</button>
-            <button className={zoom === 28 ? 'active' : ''} onClick={() => setZoom(28)} title="Orta gün genişliği">Orta</button>
-            <button className={zoom === 40 ? 'active' : ''} onClick={() => setZoom(40)} title="Geniş gün genişliği">Geniş</button>
-          </div>
+          <GanttZoom zoom={zoom} onZoom={setZoom} onToday={goToday} />
           <InfoButton title="Kritik Yol" icon={<Icons.Gantt size={12} />} corner accent="var(--c-purple)">
             <p>Kritik Yol Yöntemi (CPM), proje bitişini doğrudan etkileyen görev zincirini gösterir. Kırmızı çerçeveli görevlerde gecikme proje bitişini geciktirebilir.</p>
             <div className="rt-sep" />
@@ -375,13 +311,15 @@ export function WbsGanttView() {
         <span className="row" style={{ gap: 6 }}><span style={{ width: 10, height: 6, background: 'linear-gradient(180deg, var(--text) 0%, color-mix(in oklab, var(--text) 80%, black) 100%)', borderRadius: 1 }} /> WBS özeti</span>
         {scheduleAvailable && <span className="row" style={{ gap: 6 }}><span style={{ width: 12, height: 7, border: '2px solid var(--status-overdue)', borderRadius: 2 }} /> Kritik görev</span>}
         {scheduleAvailable && <span className="row" style={{ gap: 6 }}><span style={{ width: 16, height: 2, background: 'var(--status-overdue)' }} /> Kritik ilişki</span>}
-        <span className="row" style={{ gap: 6 }}><span style={{ width: 1, height: 12, background: 'var(--accent)' }} /> Bugün</span>
+        <span className="row" style={{ gap: 6 }}><span style={{ width: 1, height: 12, background: 'var(--line-today)' }} /> Bugün</span>
+        <span className="row" style={{ gap: 6 }}><span style={{ width: 1, height: 12, background: 'var(--line-due)' }} /> Termin</span>
       </div>
 
       <div className="gantt-wrap" style={wrapStyle}>
         <div className="gantt-left" ref={leftRef}>
           <div className="gantt-left-head" style={{ display: 'flex', alignItems: 'center', padding: '0 12px', fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>WBS / GÖREV</div>
-          {visibleRows.map((row) => {
+          <div style={{ height: before }} />
+          {visibleRows.slice(firstRow, lastRow).map((row) => {
             if (row.type !== 'task') {
               const unassigned = row.type === 'wbs-unassigned';
               const collapsed = !unassigned && !expanded.has(row.node.id);
@@ -396,7 +334,7 @@ export function WbsGanttView() {
                   <span style={{ width: 8, height: 8, borderRadius: 2, background: unassigned ? 'var(--status-overdue)' : projectColor }} />
                   <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{unassigned ? row.label : `${row.node.code} ${row.node.name}`}</span>
                   {!unassigned && row.rollup && (
-                    <span className="muted tabular" style={{ marginLeft: 'auto', fontSize: 10, fontWeight: 600 }}>
+                    <span className="muted tabular" style={{ marginLeft: 'auto', flexShrink: 0, whiteSpace: 'nowrap', fontSize: 10, fontWeight: 600 }}>
                       {row.rollup.taskCount} görev · {row.rollup.progress}%{scheduleAvailable ? ` · ${row.rollup.criticalTaskCount} kritik` : ''}
                     </span>
                   )}
@@ -425,40 +363,15 @@ export function WbsGanttView() {
               </div>
             );
           })}
+          <div style={{ height: after }} />
         </div>
 
-        <div className="gantt-right" ref={rightRef}>
+        <div className="gantt-right" ref={rightRef} role="region" aria-label="Zaman çizelgesi" tabIndex={0}>
           <div className="gantt-right-inner" style={{ width: totalWidth, position: 'relative', height: HEAD_H + rowTops.total }}>
-            <div className="gantt-day-strip" style={{ gridTemplateColumns: `repeat(${days.length}, ${zoom}px)` }}>
-              {days.map((day, index) => {
-                const weekend = isWeekend(day);
-                const holiday = holidayFor(day);
-                const current = isSameDay(day, today_);
-                const showMonth = index === 0 || day.getDate() === 1;
-                return (
-                  <div key={index} className={`gantt-day-cell${weekend ? ' weekend' : ''}${holiday ? ' holiday' : ''}${current ? ' today' : ''}`}>
-                    {showMonth && <div className="dmon">{TR_MONTHS_LONG[day.getMonth()]} {day.getFullYear()}</div>}
-                    <div className="ddow">{TR_DAYS[(day.getDay() + 6) % 7][0]}</div>
-                    <div className="dnum">{day.getDate()}</div>
-                  </div>
-                );
-              })}
-            </div>
+            <GanttDays days={days} range={visibleDays} zoom={zoom} today={today_} />
 
-            {days.map((day, index) => (!isWeekend(day) || holidayFor(day)) ? null : <div key={`weekend-${index}`} className="gantt-weekend-stripe" style={{ left: index * zoom, width: zoom }} />)}
-
-            {days.map((day, index) => {
-              const holiday = holidayFor(day);
-              if (!holiday) return null;
-              return (
-                <Tooltip key={`holiday-${index}`} title={holiday.name} icon={<Icons.Gift size={12} />} content={<div className="rt-row"><span className="rt-label">Resmi tatil</span><span className="rt-val">{holiday.short}</span></div>}>
-                  <span className="gantt-holiday-stripe" style={{ position: 'absolute', left: index * zoom, width: zoom }} />
-                </Tooltip>
-              );
-            })}
-
-            {visibleRows.map((row, index) => {
-              const top = HEAD_H + rowTops.tops[index];
+            {visibleRows.slice(firstRow, lastRow).map((row, offset) => {
+              const top = HEAD_H + rowTops.tops[firstRow + offset];
               if (row.type !== 'task') {
                 const rollup = row.type === 'wbs' ? row.rollup : null;
                 return (
@@ -476,7 +389,7 @@ export function WbsGanttView() {
                           {scheduleAvailable && <div className="rt-row"><span className="rt-label">Kritik görev</span><span className="rt-val">{rollup.criticalTaskCount}</span></div>}
                         </>}
                       >
-                        <div className="gantt-summary-bar" style={{ top: top + 9, left: xForDate(parseDate(rollup.plannedStart)), width: Math.max(8, (diffDays(rollup.plannedFinish, rollup.plannedStart) + 1) * zoom), pointerEvents: 'auto' }}>
+                        <div className="gantt-summary-bar" style={{ top: top + 9, left: xForDate(parseDate(rollup.plannedStart)), overflow: zoom < 8 ? 'hidden' : undefined, width: (diffDays(rollup.plannedFinish, rollup.plannedStart) + 1) * zoom, pointerEvents: 'auto' }}>
                           <div className="summary-progress" style={{ width: `${Math.min(100, rollup.progress)}%` }} />
                         </div>
                       </Tooltip>
@@ -491,7 +404,16 @@ export function WbsGanttView() {
               const status = getStatus(task, today_);
               const overdue = task.status !== 'done' && task.targetFinish && diffDays(task.targetFinish, today_) < 0;
               const progress = task.progress != null ? task.progress : (task.status === 'done' ? 100 : 0);
-              const rowLine = <div style={{ position: 'absolute', top, left: 0, right: 0, height: ROW_H, borderBottom: '1px solid var(--border)' }} />;
+              // Termin çizgisi, termin gününün sonundadır.
+              const dueX = task.targetFinish ? xForDate(parseDate(task.targetFinish)) + zoom : null;
+              const rowLine = (
+                <>
+                  <div style={{ position: 'absolute', top, left: 0, right: 0, height: ROW_H, borderBottom: '1px solid var(--border)' }} />
+                  {dueX > 0 && dueX <= totalWidth && (
+                    <i className={`gantt-due${status.id === 'overdue' ? ' is-late' : ''}`} aria-hidden="true" style={{ top: top + 3, left: dueX }} />
+                  )}
+                </>
+              );
               if (!task.plannedStart || !task.plannedFinish) return <React.Fragment key={`canvas-${row.id}`}>{rowLine}</React.Fragment>;
 
               if (task.milestone) {
@@ -512,49 +434,55 @@ export function WbsGanttView() {
               }
 
               const left = xForDate(parseDate(task.plannedStart));
-              const width = (diffDays(task.plannedFinish, task.plannedStart) + 1) * zoom;
+              const bar = barBox((diffDays(task.plannedFinish, task.plannedStart) + 1) * zoom, zoom);
               return (
                 <React.Fragment key={`canvas-${row.id}`}>
                   {rowLine}
                   <Tooltip title={task.task} icon={<span style={{ width: 12, height: 8, borderRadius: 2, background: projectColor, display: 'inline-block' }} />} content={<>
                     <div className="rt-row"><span className="rt-label">Başlangıç</span><span className="rt-val">{fmt(task.plannedStart, 'dd MMM yyyy')}</span></div>
                     <div className="rt-row"><span className="rt-label">Bitiş</span><span className="rt-val">{fmt(task.plannedFinish, 'dd MMM yyyy')}</span></div>
-                    <div className="rt-row"><span className="rt-label">Hedef</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue-ink)' } : null}>{task.targetFinish ? fmt(task.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
+                    <div className="rt-row"><span className="rt-label">Termin</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue-ink)' } : null}>{task.targetFinish ? fmt(task.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
                     <div className="rt-sep" />
                     <div className="rt-row"><span className="rt-label">Durum</span><span className="rt-val">{status.label}</span></div>
                     <div className="rt-row"><span className="rt-label">İlerleme</span><span className="rt-val">{progress}%</span></div>
                     <GanttAssignees task={task} />
                     <CriticalPathDetails schedule={taskSchedule} />
                   </>}>
-                    <div className={`gantt-bar${task.status === 'done' ? ' done' : ''}`} style={{ '--bar-color': projectColor, position: 'absolute', left: left + 2, width: Math.max(20, width - 4), top: top + 8, boxShadow: critical ? '0 0 0 2px var(--status-overdue)' : undefined }} onClick={() => openTask(task)} onMouseEnter={() => setHotTaskId(task.id)} onMouseLeave={() => setHotTaskId(null)}>
+                    <div className={`gantt-bar${task.status === 'done' ? ' done' : ''}`} style={{ '--bar-color': projectColor, position: 'absolute', left: left + bar.inset, paddingInline: bar.labelled ? undefined : 0, width: Math.min(bar.width, totalWidth - left), display: left >= totalWidth || left + bar.width <= 0 ? 'none' : undefined, top: top + 8, boxShadow: critical ? '0 0 0 2px var(--status-overdue)' : undefined }} onClick={() => openTask(task)} onMouseEnter={() => setHotTaskId(task.id)} onMouseLeave={() => setHotTaskId(null)}>
                       {progress > 0 && progress < 100 && <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(to right, color-mix(in oklab, ${projectColor} 58%, black) ${progress}%, transparent ${progress}%)`, borderRadius: 'inherit' }} />}
-                      <span style={{ position: 'relative', zIndex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{task.keyword || task.task}</span>
+                      {bar.labelled && <span style={{ position: 'relative', zIndex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{task.keyword || task.task}</span>}
                     </div>
                   </Tooltip>
                 </React.Fragment>
               );
             })}
 
-            <svg style={{ position: 'absolute', top: HEAD_H, left: 0, width: totalWidth, height: rowTops.total, pointerEvents: 'none', zIndex: 4 }} width={totalWidth} height={rowTops.total}>
+            <svg {...arrowLayer}>
               <defs>
                 <marker id="wbs-arrowhead" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="var(--text-muted)" /></marker>
                 <marker id="wbs-arrowhead-hot" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="var(--accent)" /></marker>
                 <marker id="wbs-arrowhead-critical" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="var(--status-overdue)" /></marker>
               </defs>
-              {arrows.map((arrow) => (
+              {arrows.filter((arrow) => isArrowVisible(arrow, view)).map((arrow) => {
+                const hot = hotTaskId === arrow.fromTaskId || hotTaskId === arrow.toTaskId;
+                return (
                 <path
                   key={arrow.id}
-                  d={arrowPath(arrow)}
+                  d={arrowPath(arrow, view)}
                   fill="none"
-                  stroke={arrow.critical ? 'var(--status-overdue)' : arrow.hot ? 'var(--accent)' : 'var(--text-muted)'}
-                  strokeWidth={arrow.critical || arrow.hot ? 1.8 : 1.1}
-                  opacity={arrow.critical || arrow.hot ? 0.95 : 0.55}
-                  markerEnd={`url(#${arrow.critical ? 'wbs-arrowhead-critical' : arrow.hot ? 'wbs-arrowhead-hot' : 'wbs-arrowhead'})`}
+                  stroke={arrow.critical ? 'var(--status-overdue)' : hot ? 'var(--accent)' : 'var(--text-muted)'}
+                  strokeWidth={arrow.critical || hot ? 1.8 : 1.1}
+                  opacity={arrow.critical || hot ? 0.95 : 0.55}
+                  markerEnd={`url(#${arrow.critical ? 'wbs-arrowhead-critical' : hot ? 'wbs-arrowhead-hot' : 'wbs-arrowhead'})`}
                 />
-              ))}
+                );
+              })}
             </svg>
 
-            {days.map((day, index) => isSameDay(day, today_) ? <div key={`today-${index}`} style={{ position: 'absolute', top: HEAD_H, bottom: 0, left: index * zoom + zoom / 2, width: 1, background: 'var(--accent)', zIndex: 3, pointerEvents: 'none' }} /> : null)}
+            {todayX >= 0 && todayX <= totalWidth && (
+              <div className="gantt-today-marker" style={{ left: todayX, height: HEAD_H + rowTops.total }} />
+            )}
+            <GanttEdgeJumps paneRef={rightRef} bars={edgeBars} width={totalWidth} height={ROW_H} />
           </div>
         </div>
       </div>

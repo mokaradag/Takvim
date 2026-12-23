@@ -422,8 +422,8 @@ test('Aktif Kullanıcılar sekmesi kalan yüksekliği doldurur ve başlığı sa
 
   const css = read('src/app/styles/system-admin.css');
   // Normal yükseklikte yalnızca tablo kayar; kısa görünümde panel de erişilebilir kalır.
-  assert.match(css, /\.sysadmin-panel\.is-filled \{ overflow: auto; display: flex; flex-direction: column; \}/);
-  assert.match(css, /\.sysadmin-presence-section \{ flex: 1 1 0; min-height: 240px; overflow: hidden; \}/);
+  assert.match(css, /\.sysadmin-panel\.is-filled \{\s+overflow: auto;\s+display: flex;\s+flex-direction: column;\s+\}/);
+  assert.match(css, /\.sysadmin-presence-section \{\s+flex: 1 1 0;\s+min-height: 240px;\s+overflow: hidden;\s+\}/);
   const scroll = css.slice(css.indexOf('.sysadmin-presence-scroll'), css.indexOf('.sysadmin-presence-table'));
   assert.match(scroll, /overflow: auto/);
   assert.match(scroll, /flex: 1 1 0/);
@@ -452,7 +452,9 @@ test('Aktif Kullanıcılar sekmesi Demo Kipinde sıfır aktif kullanıcı İDDİ
 });
 
 test('Aktif Kullanıcılar tablosu tarayıcı saatini değil SUNUCU başvuru anını kullanır', async (t) => {
-  const { CLIENT_STATE, findElement, mountComponent } = await import('./helpers/clientComponentHarness.mjs');
+  const React = await import('react');
+  const { mountDom } = await import('./helpers/clientDomHarness.mjs');
+  const { DataModeContext } = await import('../src/components/shell/DataModeContext.jsx');
   const { SystemPresenceTab } = await import('../src/features/system-admin/tabs/SystemPresenceTab.jsx');
   // Sunucu saati tarayıcıdan günler öncesini gösterir: tarayıcı saati ileride.
   const serverNow = Date.parse('2020-01-01T12:00:00.000Z');
@@ -473,19 +475,18 @@ test('Aktif Kullanıcılar tablosu tarayıcı saatini değil SUNUCU başvuru an�
   globalThis.fetch = async () => new Response(JSON.stringify(payload), {
     status: 200, headers: { 'content-type': 'application/json' }
   });
-  globalThis[CLIENT_STATE] = { actions: {} };
-  const view = mountComponent(SystemPresenceTab, { enabled: true });
-  t.after(() => { view.unmount(); delete globalThis[CLIENT_STATE]; globalThis.fetch = previousFetch; });
-  for (let index = 0; index < 10; index += 1) await new Promise((resolve) => setImmediate(resolve));
-  view.render({ enabled: true });
+  const Host = () => React.createElement(DataModeContext.Provider, { value: { dataMode: 'actual' } },
+    React.createElement(SystemPresenceTab, { enabled: true }));
+  const view = mountDom(Host, {}, { actions: {} });
+  t.after(() => { view.unmount(); globalThis.fetch = previousFetch; });
+  await React.act(() => new Promise((resolve) => { setTimeout(resolve, 20); }));
 
-  const row = findElement(view.output, (node) => node.type === 'tr' && node.key === String(USER));
+  const row = [...document.querySelectorAll('.sysadmin-presence-table tbody tr')].find((node) => node.textContent.includes(String(USER)));
   assert.ok(row, 'kullanıcı satırı çizilmelidir');
-  const rendered = JSON.stringify(row);
   // Sunucuya göre bir dakika önce görülen kullanıcı ETKİNDİR ve süresi 15 dk'dır.
-  assert.equal(row.props.className, undefined, 'satır boşta gösterilmemelidir');
-  assert.match(rendered, /sysadmin-dot-ok/);
-  assert.match(rendered, /15 dk/);
+  assert.equal(row.className, '', 'satır boşta gösterilmemelidir');
+  assert.ok(row.querySelector('.sysadmin-dot-ok'));
+  assert.match(row.textContent, /15 dk/);
 });
 
 test('varlık başvuru anı sunucu yanıtından gelir; yoksa tarayıcı saatine düşer', async () => {

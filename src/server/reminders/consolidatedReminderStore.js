@@ -1,14 +1,18 @@
 import 'server-only';
+import { ServerPersistenceError } from '../errors.js';
 import { snapshotOperations } from '../observability/telemetryRegistry.js';
 import { sql } from '../db/pool.js';
 import { canonicalActualId } from '../../domain/identity/actualId.js';
+import { parseCountRange } from '../../domain/numbers/countRange.js';
+import { REMINDER_CATEGORY_BITS } from '../../domain/reminders/consolidatedReminderTemplate.js';
+import { REMINDER_HISTORY_RESULTS } from '../../domain/reminders/reminderHistoryResult.js';
 import { safeReminderFailureCode } from '../../domain/reminders/reminderRunOutcome.js';
 import { normalizeReminderSettings, reminderBusinessClock } from '../../domain/reminders/reminderPolicy.js';
 import { decodeRowVersion } from './reminderStore.js';
 import { readRecipientProgress } from './reminderRecipientProgress.js';
 import {
   reminderCandidatePageSql, SELECTED_REMINDER_TASKS_SQL, RECORDED_REMINDER_OCCURRENCES_SQL,
-  FINISH_CONSOLIDATED_MESSAGE_SQL, RELEASE_CONSOLIDATED_CLAIMS_SQL, REMINDER_OPERATIONS_SQL, REMINDER_SCHEDULER_COLUMNS, consolidatedRecipientRowsSql,
+  FINISH_CONSOLIDATED_MESSAGE_SQL, RELEASE_CONSOLIDATED_CLAIMS_SQL, reminderOperationsSql, REMINDER_SCHEDULER_COLUMNS, consolidatedRecipientRowsSql,
   claimConsolidatedMessageSql, reminderTestRecipientSql, reserveReminderTestSql, startConsolidatedMessageSql
 } from './consolidatedReminderQueries.js';
 
@@ -244,7 +248,32 @@ function operationCounts(stats = {}) {
   };
 }
 
-export async function loadReminderOperations(executor, { page = 1, trigger = null, cursor = null, settings } = {}) {
+const HISTORY_COUNTS = ['emails', 'tasks', 'recipients'];
+
+/** Adresten gelen süzgeçler; tanınmayan değer süzgeç sayılmaz. */
+function historyFilters({ from, to, category, result, ...counts } = {}) {
+  const day = (value) => {
+    if (!value) return null;
+    const parsed = new Date(value);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(parsed.getTime())
+      || parsed.toISOString().slice(0, 10) !== value) return null;
+    if (value < '0001-01-02' || value > '9999-12-30') {
+      throw new ServerPersistenceError('MUTATION_FAILED', 'Gönderim geçmişi için geçerli bir tarih girin.');
+    }
+    return value;
+  };
+  return {
+    firstDay: day(from), lastDay: day(to),
+    categoryMask: REMINDER_CATEGORY_BITS.get(category) ?? null,
+    result: REMINDER_HISTORY_RESULTS.has(result) ? result : null,
+    ...Object.fromEntries(HISTORY_COUNTS.flatMap((name) => {
+      const { min, max } = parseCountRange(counts[name]);
+      return [[`${name}Min`, min], [`${name}Max`, max]];
+    }))
+  };
+}
+
+export async function loadReminderOperations(executor, { page = 1, trigger = null, cursor = null, filters = {}, settings } = {}) {
   const currentPage = Math.max(1, Math.min(HISTORY_PAGE_LIMIT, Math.trunc(Number(page) || 1)));
   const selected = HISTORY_TRIGGERS.includes(trigger) ? trigger : null;
   const before = currentPage > 1 ? historyCursor(cursor, selected) : null;
@@ -256,11 +285,17 @@ export async function loadReminderOperations(executor, { page = 1, trigger = nul
   request.input('trigger', sql.VarChar(12), selected);
   request.input('offset', sql.Int, offset);
   request.input('take', sql.Int, HISTORY_PAGE_SIZE + 1);
-  request.input('historyBound', sql.Int, offset + HISTORY_PAGE_SIZE + 1);
+  const narrowed = historyFilters(filters);
+  const calculated = [narrowed.result, narrowed.emailsMin, narrowed.emailsMax].some((value) => value != null);
+  if (!calculated) request.input('historyBound', sql.Int, offset + HISTORY_PAGE_SIZE + 1);
+  for (const name of ['firstDay', 'lastDay']) request.input(name, sql.Date, narrowed[name]);
+  request.input('categoryMask', sql.TinyInt, narrowed.categoryMask);
+  request.input('result', sql.VarChar(20), narrowed.result);
+  for (const name of HISTORY_COUNTS) for (const end of ['Min', 'Max']) request.input(name + end, sql.Int, narrowed[name + end]);
   request.input('beforeAt', sql.DateTime2(3), before?.at ?? null);
   request.input('beforeTrigger', sql.VarChar(12), before?.trigger ?? null);
   request.input('beforeId', sql.BigInt, before?.id ?? null);
-  const result = await request.query(REMINDER_OPERATIONS_SQL);
+  const result = await request.query(reminderOperationsSql(calculated));
   const [entries = [], totals = []] = result.recordsets || [];
   return { ...reminderHistoryPage(entries, currentPage), stats: operationCounts(totals[0]) };
 }

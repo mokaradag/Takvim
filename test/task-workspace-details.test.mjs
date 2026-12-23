@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 import { taskTableMatches } from '../src/features/tasks/taskTableFacets.js';
-import { simpleTaskMatches } from '../src/features/tasks/simpleTaskFacets.js';
 import { effectiveTaskDate, taskSortValue } from '../src/features/tasks/taskDisplayValues.js';
 import { selectStatusDistribution } from '../src/features/dashboard/statusDistribution.js';
 import { navigationItems } from '../src/components/shell/navigation.js';
 const { TaskDate } = await import('../src/features/tasks/TaskDate.jsx');
 const { TaskTablePagination } = await import('../src/features/tasks/TaskTablePagination.jsx');
 const { KpiTaskModal, filterKpiTasks } = await import('../src/features/dashboard/KpiTaskModal.jsx');
-const { Stat } = await import('../src/features/dashboard/DashboardView.jsx');
+const { NumberCards } = await import('../src/features/dashboard/widgets/lists.jsx');
+const { HomeProvider } = await import('../src/features/dashboard/widgets/parts.jsx');
+const { numberCards } = await import('../src/features/dashboard/homeMetrics.js');
 const { CommandPalette } = await import('../src/components/shell/CommandPalette.jsx');
 const { ScheduleRequestCenter } = await import('../src/features/schedule-change/ScheduleRequestCenter.jsx');
 const { ScheduleRequestsView } = await import('../src/features/schedule-change/ScheduleRequestsView.jsx');
@@ -23,18 +24,16 @@ const tasks = [
   { id: 'done', status: 'done', targetFinish: '2026-09-07' }
 ];
 
-for (const matches of [taskTableMatches, simpleTaskMatches]) {
-  test(`${matches.name}: durumlar birbirini dışlar, çoklu seçim birleşimdir ve Özetle aynıdır`, () => {
-    const expected = { todo: ['todo'], in_progress: ['progress'], overdue: ['late-todo', 'late-progress'], done: ['done'] };
-    const distribution = selectStatusDistribution(tasks, day);
-    for (const [status, ids] of Object.entries(expected)) {
-      const found = tasks.filter((task) => matches(task, { filters: { status: [status] } }, null, day));
-      assert.deepEqual(found.map((task) => task.id), ids);
-      assert.equal(found.length, distribution.segments.find((segment) => segment.id === status).value);
-    }
-    assert.deepEqual(tasks.filter((task) => matches(task, { filters: { status: ['todo', 'overdue'] } }, null, day)).map((task) => task.id), ['todo', 'late-todo', 'late-progress']);
-  });
-}
+test('Liste durumları birbirini dışlar, çoklu seçim birleşimdir ve Özetle aynıdır', () => {
+  const expected = { todo: ['todo'], in_progress: ['progress'], overdue: ['late-todo', 'late-progress'], done: ['done'] };
+  const distribution = selectStatusDistribution(tasks, day);
+  for (const [status, ids] of Object.entries(expected)) {
+    const found = tasks.filter((task) => taskTableMatches(task, { filters: { status: [status] } }, null, day));
+    assert.deepEqual(found.map((task) => task.id), ids);
+    assert.equal(found.length, distribution.segments.find((segment) => segment.id === status).value);
+  }
+  assert.deepEqual(tasks.filter((task) => taskTableMatches(task, { filters: { status: ['todo', 'overdue'] } }, null, day)).map((task) => task.id), ['todo', 'late-todo', 'late-progress']);
+});
 
 for (const [planned, actual, label] of [['plannedStart', 'actualStart', 'Gerçekleşen başlangıç'], ['plannedFinish', 'actualFinish', 'Gerçekleşen bitiş']]) {
   test(`${planned}: hücre, süzgeç ve sıralama aynı gerçekleşen tarihi kullanır`, () => {
@@ -66,26 +65,26 @@ test('tek alt satırdaki İlk/Önceki/Sonraki/Son ve uç sayfa kilitleri', () =>
   button('Sonraki görev sayfası').props.onClick(); assert.equal(page, 2);
   button('İlk sayfa').props.onClick(); assert.equal(page, 0);
   assert.ok(findElement(render(), (node) => node.props?.className === 'task-date-legend'));
-  const single = TaskTablePagination({ page: 0, pageCount: 1, setPage });
-  for (const label of ['İlk sayfa', 'Önceki görev sayfası', 'Sonraki görev sayfası', 'Son sayfa']) {
-    assert.equal(findElement(single, (node) => node.props?.['aria-label'] === label).props.disabled, true);
-  }
+  // Tek sayfada gidilecek yer yoktur: devre dışı düğmeler yerine şerit çizilmez.
+  assert.equal(TaskTablePagination({ page: 0, pageCount: 1, setPage }), null);
+  const legendOnly = TaskTablePagination({ page: 0, pageCount: 1, setPage, showDateLegend: true });
+  assert.ok(findElement(legendOnly, (node) => node.props?.className === 'task-date-legend'));
+  assert.equal(findElement(legendOnly, (node) => node.type === 'button'), null);
 });
 
-test('Temel Kip komutları Gantt ve diğer kapsamlı sayfaları içermez; yönetici süzgeci korunur', () => {
-  const simple = navigationItems(true, false).map((item) => item.id);
-  assert.deepEqual(simple, ['ozet', 'veri', 'talepler', 'takvim', 'yardim', 'ayarlar']);
-  assert.ok(navigationItems(false, false).some((item) => item.id === 'gantt'));
-  // Yönetim sayfası Temel Kipte de sistem yöneticisine açıktır; hatırlatma
-  // yapılandırması artık bu sayfanın bir sekmesidir.
-  assert.ok(navigationItems(true, true).some((item) => item.id === 'sistem'));
-  assert.equal(navigationItems(true, false).some((item) => item.id === 'sistem'), false);
+test('komut paleti plan görünümlerini adıyla bulur; yönetim sayfası yalnızca yöneticide görünür', () => {
+  assert.deepEqual(navigationItems(false).map((item) => item.id), [
+    'ozet', 'veri', 'gantt', 'kanban', 'takvim', 'yapi', 'talepler', 'rapor', 'kisi', 'wbs', 'yardim', 'ayarlar'
+  ]);
+  assert.ok(navigationItems(true).some((item) => item.id === 'sistem'));
   const listeners = new Map();
   globalThis.window = { addEventListener: (type, handler) => listeners.set(type, handler), removeEventListener() {} };
-  const view = mountComponent(CommandPalette, { navItems: navigationItems(true, false), tasks: [], onClose() {}, onNavigate() {}, onSetTheme() {} });
+  const view = mountComponent(CommandPalette, { navItems: navigationItems(false), tasks: [], onClose() {}, onNavigate() {}, onSetTheme() {} });
   try {
     const search = findElement(view.output, (node) => node.type === 'input');
     search.props.onChange({ target: { value: 'Gantt' } }); view.render();
+    assert.ok(findElement(view.output, (node) => node.type === 'button'));
+    search.props.onChange({ target: { value: 'Sistem Yönetimi' } }); view.render();
     assert.equal(findElement(view.output, (node) => node.type === 'button'), null);
     search.props.onChange({ target: { value: 'Talepler' } }); view.render();
     assert.ok(findElement(view.output, (node) => node.type === 'button'));
@@ -93,12 +92,25 @@ test('Temel Kip komutları Gantt ve diğer kapsamlı sayfaları içermez; yönet
 });
 
 test('KPI zengin kartı korunur; detay eylemi aynı görev kümesini ve başlığı açar', () => {
-  let opened = false;
-  const stat = Stat({ label: 'Geciken', value: 2, items: tasks.slice(1, 3), onViewAll: () => { opened = true; } });
-  assert.equal(stat.props.title, 'Geciken');
-  assert.deepEqual(stat.props.items, tasks.slice(1, 3));
-  assert.equal(typeof stat.props.renderItem, 'function');
-  stat.props.onViewAll(); assert.equal(opened, true);
+  const opened = [];
+  const context = HomeProvider._context;
+  const previous = context._currentValue;
+  context._currentValue = { openDetail: (title, items, _opener, pick) => opened.push([title, items, pick({ tasks, today: day })]) };
+  const view = mountComponent(NumberCards, { model: { cards: numberCards({ tasks, today: day }) } });
+  try {
+    const card = findElement(view.output, (node) => node.props?.title === 'Geciken');
+    assert.deepEqual(card.props.items, tasks.filter((task) => task.id.startsWith('late')));
+    assert.equal(typeof card.props.renderItem, 'function');
+    // Karta basmak ve ipucundaki bağlantı aynı pencereyi açar; küme gün değişince yeniden kurulur.
+    card.props.onActivate();
+    card.props.onViewAll();
+    for (const [title, items, live] of opened) {
+      assert.equal(title, 'Geciken');
+      assert.deepEqual(items, card.props.items);
+      assert.deepEqual(live, items);
+    }
+    assert.equal(opened.length, 2);
+  } finally { view.unmount(); context._currentValue = previous; }
 });
 
 test('KPI detay listesi arama ve Sicil süzgeciyle daralır, yüzlük sayfalanır, görevi açar', async () => {

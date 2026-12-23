@@ -238,6 +238,8 @@ function emptyApplicationData() {
     tasks: [],
     baselines: [],
     taskBaselineSnapshots: [],
+    // Yanıta alınmayan uzun süre önce bitmiş görevlerin proje başına sayısı; hepsi yüklüyse `null`.
+    unloadedTasks: null,
     scheduleRequests: [],
     scheduleRequestSummary: { unreadCount: 0, pendingCount: 0 },
     // Zil merkezinin öteki iki kaynağı. Her ikisi de yalnızca SINIRLI önizleme
@@ -315,6 +317,7 @@ function createStateFromSnapshot(snapshot = {}, previous = createLoadingState())
       snapshot.taskBaselineSnapshots,
       (value) => value?.id || `${value?.baselineId || ''}:${value?.taskId || ''}`
     ),
+    unloadedTasks: reuseSnapshotValue(previous.unloadedTasks, snapshot.unloadedTasks || null),
     scheduleRequestSummary: snapshot.scheduleRequestSummary || { unreadCount: 0, pendingCount: 0 },
     scheduleRequests: reconcileSnapshotCollection(previous.scheduleRequests, snapshot.scheduleRequests),
     // Kimlik, sayaçlar değişmedikçe korunur: `useAssignmentCoordinationQuery`
@@ -337,7 +340,7 @@ function createStateFromSnapshot(snapshot = {}, previous = createLoadingState())
   const previousTasks = new Map((previous.tasks || []).map((task) => [task.id, task]));
   const tasks = reconcileSnapshotCollection(
     previous.tasks,
-    meterCalendarScans({ remainingDays: 5_000_000 }, () => (Array.isArray(snapshot.tasks) ? snapshot.tasks : []).map((task) => {
+    meterCalendarScans({ remainingDays: 5_000_000, weeklyArithmetic: true }, () => (Array.isArray(snapshot.tasks) ? snapshot.tasks : []).map((task) => {
       const previousTask = previousTasks.get(task.id);
       return normalizeTaskRecord(task, { ...context, taskScopedAssigneeIds: task.assigneeIds, countByWeeks: true, previousTask,
         previousCalendar: previousTask ? resolveTaskCalendar(previousTask, previous.projects, previous.calendars) : null });

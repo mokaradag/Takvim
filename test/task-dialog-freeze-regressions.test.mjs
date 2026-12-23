@@ -34,8 +34,6 @@ import { fmtISO, isValidDate, parseDate } from '../src/scheduling/dates/index.js
 import { MAX_CRITICAL_PATH_STEPS, calculateCpm } from '../src/scheduling/cpm/engine.js';
 import { createNewTask } from '../src/state/appState.js';
 import { buildPortfolioSchedule } from '../src/state/selectors/scheduleSelectors.js';
-import { createTaskUpdateTracker } from '../src/features/task-detail/taskDraft.js';
-
 /** Sunucunun çalışma günü satırı olmayan takvim için ürettiği biçim. */
 const emptyWorkingDayCalendar = {
   id: 'calendar-empty',
@@ -267,28 +265,3 @@ test('meşru çok uzun tek kritik zincir kesilmeden ve yığın taşmadan listel
   assert.deepEqual(result.criticalPaths[0], tasks.map((task) => task.id));
 });
 
-/* ── "Tamam" düğmesinin bekleme zinciri ─────────────────────────── */
-
-test('bekleyen kayıt izleyicisi boşa düştüğünde "Tamam" serbest kalır', async () => {
-  const tracker = createTaskUpdateTracker();
-  let resolveSave;
-  tracker.track(new Promise((resolve) => { resolveSave = resolve; }));
-
-  let released = false;
-  const idle = tracker.waitForIdle().then((result) => {
-    released = true;
-    return result;
-  });
-
-  assert.equal(released, false);
-  resolveSave({ ok: true, value: null });
-  assert.deepEqual(await idle, { ok: true, value: null });
-  assert.equal(tracker.getPendingCount(), 0);
-});
-
-test('reddedilen kayıt paneli rehin almaz', async () => {
-  const tracker = createTaskUpdateTracker();
-  tracker.track(Promise.reject(new Error('sunucu reddetti')));
-  const result = await tracker.waitForIdle();
-  assert.equal(result.ok, false);
-});

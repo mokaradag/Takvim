@@ -75,8 +75,8 @@ export async function projeSec(page) {
   await page.locator('.workspace-back-btn').waitFor();
 }
 
-async function denetimKarsitligi(hedef, { kural = 'dolgu', yuzey, sozde } = {}) {
-  return hedef.evaluate(async (el, { kural, yuzey, sozde }) => {
+async function denetimKarsitligi(hedef, { kural = 'dolgu', yuzey } = {}) {
+  return hedef.evaluate(async (el, { kural, yuzey }) => {
     // Hover veya seçim sonrası CSS geçişi sürüyorsa ara renk değil son renk
     // ölçülür ("hareketi azalt" geçişleri kapatmaz). Sonsuz canlandırmalar
     // geçiş değildir ve beklenmez; en fazla 2 sn beklenir.
@@ -85,17 +85,16 @@ async function denetimKarsitligi(hedef, { kural = 'dolgu', yuzey, sozde } = {}) 
       Promise.all(gecisler.map((anim) => anim.finished.catch(() => {}))),
       new Promise((bitti) => setTimeout(bitti, 2000))
     ]);
-    const stil = getComputedStyle(el, sozde);
+    // Anahtarın düğmesi izin `::after` parçasıdır; zemini izin kendisidir.
+    const stil = getComputedStyle(el, kural === 'anahtar-dugmesi' ? '::after' : null);
     if (!el.getClientRects().length || stil.display === 'none' || stil.visibility !== 'visible') return 1;
-    if (sozde && (['none', 'normal'].includes(stil.content)
-      || !(parseFloat(stil.width) > 0) || !(parseFloat(stil.height) > 0))) return 1;
     if (kural === 'odak' && (!el.matches(':focus-visible') || ['none', 'hidden'].includes(stil.outlineStyle)
       || parseFloat(stil.outlineWidth) <= 0)) return 1;
-    // Alt çizgi, içe dönük ve dikey kaydırmalı (veya yayılmalı) bir gölgedir;
+    // Seçim çizgisi, içe dönük ve dikey kaydırmalı (veya yayılmalı) bir gölgedir;
     // metin rengi değil gölgenin kendi rengi ölçülür. Saydam veya zeminle aynı
     // renkli gölge 1:1 verir.
     let cizgiRengi = null;
-    if (kural === 'alt-cizgi') {
+    if (kural === 'ic-cizgi') {
       const golgeler = [];
       let derinlik = 0; let parca = '';
       for (const harf of stil.boxShadow) {
@@ -112,19 +111,18 @@ async function denetimKarsitligi(hedef, { kural = 'dolgu', yuzey, sozde } = {}) 
       }
       if (!cizgiRengi) return 1;
     }
-    const zemin = yuzey ? el.closest(yuzey) : kural === 'metin' || kural === 'alt-cizgi' || sozde ? el : el.parentElement;
+    const zemin = yuzey ? el.closest(yuzey) : ['metin', 'ic-cizgi', 'anahtar-dugmesi'].includes(kural) ? el : el.parentElement;
     if (!zemin) return 1;
     const renk = kural === 'odak' ? stil.outlineColor
-      : kural === 'alt-cizgi' ? cizgiRengi
+      : kural === 'secim' ? stil.accentColor
+      : kural === 'ic-cizgi' ? cizgiRengi
         : kural === 'metin' ? stil.color : stil.backgroundColor;
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     const parlaklik = (isaretli) => {
       context.clearRect(0, 0, 1, 1);
       context.globalCompositeOperation = 'source-over';
       context.fillStyle = isaretli ? renk : 'transparent';
-      context.globalAlpha = isaretli && sozde ? Number(stil.opacity) : 1;
       context.fillRect(0, 0, 1, 1);
-      context.globalAlpha = 1;
       let zemineUlasti = false;
       for (let katman = el; katman; katman = katman.parentElement) {
         const gorunum = getComputedStyle(katman);
@@ -151,7 +149,7 @@ async function denetimKarsitligi(hedef, { kural = 'dolgu', yuzey, sozde } = {}) 
     const a = parlaklik(true);
     const b = parlaklik(false);
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-  }, { kural, yuzey, sozde });
+  }, { kural, yuzey });
 }
 
 async function karsitligiDogrula(hedef, mesaj, enAz, secenekler) {
@@ -167,32 +165,45 @@ async function tabIleOdaklan(page, hedef) {
   assert.fail('Denetime Tab ile odaklanılamadı.');
 }
 
+const PLAN_GORUNUMLERI = new Set(['veri', 'gantt', 'kanban', 'takvim', 'yapi']);
+
 export async function sayfayiAc(page, id, etiket) {
   const menu = page.locator('.sidebar-compact-menu');
   const dokunmatik = await page.evaluate(() => navigator.maxTouchPoints > 0);
   if (await menu.isVisible() && await menu.getAttribute('aria-expanded') === 'false') {
     await (dokunmatik ? menu.tap() : menu.click());
   }
-  const dugme = page.locator('.sidebar .nav').getByRole('button', { name: etiket, exact: true });
+  const gezinme = page.locator('.sidebar .nav');
+  let dugme = gezinme.getByRole('button', { name: etiket, exact: true });
+  // Plan görünümleri kenar çubuğunda tek öğedir; görünüm üst sekmeden seçilir.
+  if (PLAN_GORUNUMLERI.has(id)) {
+    const plan = gezinme.getByRole('button', { name: 'Plan', exact: true });
+    await (dokunmatik ? plan.tap() : plan.click());
+    // Geçici genişleyen kenar çubuğu işaretçi üzerindeyken sekmeleri örter; kullanıcı gibi dışarı çıkılır.
+    if (!dokunmatik) await page.mouse.move(page.viewportSize().width / 2, 20);
+    dugme = page.getByRole('navigation', { name: 'Plan görünümleri' }).getByRole('button', { name: etiket, exact: true });
+  }
   await (dokunmatik ? dugme.tap() : dugme.click());
   await page.locator(`.app[data-view="${id}"] .content-${id}`).waitFor();
   assert.equal(await dugme.getAttribute('aria-current'), 'page');
 }
 
 export async function ayarAnahtari(page) {
+  await ayarBolumu(page, 'Görev ve takvim');
   const anahtar = page.getByRole('switch', { name: 'Tamamlanan ve kapatılanları göster' });
   await anahtar.click();
   assert.equal(await anahtar.getAttribute('aria-checked'), 'true');
-  const dugme = anahtar.locator('span');
-  await karsitligiDogrula(dugme, 'Ayar anahtarının düğmesi seçili izden ayrılmalı', 3);
+  const iz = anahtar.locator('.switch-track');
+  await karsitligiDogrula(iz, 'Açık anahtarın izi karttan ayrılmalı', 3);
+  await karsitligiDogrula(iz, 'Ayar anahtarının düğmesi seçili izden ayrılmalı', 3, { kural: 'anahtar-dugmesi' });
   const bozucular = [
-    '.settings-switch[aria-checked="true"] span { background: transparent !important; box-shadow: none !important; }',
-    '.settings-switch[aria-checked="true"] span { visibility: hidden !important; }'
+    '.switch-track::after { background: transparent !important; box-shadow: none !important; }',
+    '.switch-track::after { visibility: hidden !important; }'
   ];
   for (const content of bozucular) {
     const kural = await page.addStyleTag({ content });
     try {
-      await assert.rejects(karsitligiDogrula(dugme, 'Görünmeyen anahtar', 3), /Görünmeyen anahtar/);
+      await assert.rejects(karsitligiDogrula(iz, 'Görünmeyen anahtar', 3, { kural: 'anahtar-dugmesi' }), /Görünmeyen anahtar/);
     } finally {
       await kural.evaluate((el) => el.remove());
     }
@@ -295,9 +306,17 @@ export async function klavyeRayi(page) {
 }
 
 export async function darGorevler(page) {
-  const info = page.locator('.topbar .info-btn');
-  await alanIcineSigiyor(page.locator('.topbar'), info);
-  await info.tap({ trial: true });
+  const suzgec = page.locator('.quick-filter').filter({ hasText: 'Geciken' });
+  await suzgec.evaluate((el) => el.scrollIntoView({ inline: 'center', block: 'nearest' }));
+  await erisVeTikla(page, suzgec);
+  assert.equal(await suzgec.getAttribute('aria-pressed'), 'true');
+  await erisVeTikla(page, page.locator('.column-menu > summary'));
+  const menu = page.locator('.column-menu-pop');
+  await alanIcineSigiyor(page.locator('.app'), menu);
+  const sutun = suzgecHunisi(page.locator('.tbl thead'), 'Etiket');
+  await sutun.waitFor({ state: 'attached' });
+  await erisVeTikla(page, menu.getByText('Etiket', { exact: true }));
+  await sutun.waitFor({ state: 'detached' });
 }
 
 export async function kisaTakvim(page) {
@@ -421,28 +440,43 @@ export async function takvimTarihPaneliIsaretci(page) {
   await panel.waitFor({ state: 'hidden' });
 }
 
-// Dar Ayarlar: Tema ve Yoğunluk denetimleri yatay kaydırma olmadan bütünüyle
-// görünür; bir denetimin asgari genişliği ızgarayı genişletmez.
+// Dar Ayarlar: altı bölümün her denetimi yatay kaydırma olmadan bütünüyle
+// görünür; bir denetimin asgari genişliği yüzeyi genişletmez.
 export async function ayarlarDarTasmaz(page) {
-  const izgara = page.locator('.settings-grid');
-  await izgara.waitFor();
-  const sonuc = await izgara.evaluate((el) => {
-    const kaydirici = el.closest('.main-scroll, .content, main') || document.scrollingElement;
-    const tasan = [...el.querySelectorAll('button, select, input')]
-      .filter((d) => d.getClientRects().length)
-      .filter((d) => { const r = d.getBoundingClientRect(); return r.right > innerWidth + 0.5 || r.left < -0.5; })
-      .map((d) => (d.textContent || d.getAttribute('aria-label') || d.tagName).trim().slice(0, 24));
-    return { tasan, yatay: kaydirici.scrollWidth - kaydirici.clientWidth, izgara: el.scrollWidth - el.clientWidth };
-  });
-  assert.deepEqual(sonuc.tasan, [], `Ayarlar denetimleri ekrana sığmalı: ${sonuc.tasan.join(', ')}`);
-  assert.ok(sonuc.izgara <= 1 && sonuc.yatay <= 1, `Ayarlar yatay kaydırma gerektirmemeli (${sonuc.izgara}px / ${sonuc.yatay}px).`);
-  for (const ad of ['Açık', 'Koyu']) {
-    await page.getByRole('button', { name: ad, exact: true }).first().waitFor();
+  const yuzey = page.locator('.settings');
+  const bolumler = yuzey.getByRole('tablist', { name: 'Ayar bölümleri' }).getByRole('tab');
+  await bolumler.first().waitFor();
+  const adlar = await bolumler.allTextContents();
+  assert.equal(adlar.length, 6, 'Ayarlar altı bölüm göstermeli.');
+  for (const ad of adlar) {
+    await ayarBolumu(page, ad);
+    const sonuc = await yuzey.evaluate((el) => {
+      const kaydirici = el.closest('.main-scroll, .content, main') || document.scrollingElement;
+      const tasan = [...el.querySelectorAll('.settings-body :is(button, select, input)')]
+        .filter((d) => d.getClientRects().length)
+        .filter((d) => { const r = d.getBoundingClientRect(); return r.right > innerWidth + 0.5 || r.left < -0.5; })
+        .map((d) => (d.textContent || d.getAttribute('aria-label') || d.tagName).trim().slice(0, 24));
+      return { tasan, yatay: kaydirici.scrollWidth - kaydirici.clientWidth, yuzey: el.scrollWidth - el.clientWidth };
+    });
+    assert.deepEqual(sonuc.tasan, [], `${ad} denetimleri ekrana sığmalı: ${sonuc.tasan.join(', ')}`);
+    assert.ok(sonuc.yuzey <= 1 && sonuc.yatay <= 1, `${ad} yatay kaydırma gerektirmemeli (${sonuc.yuzey}px / ${sonuc.yatay}px).`);
   }
-  const yazi = izgara.locator('.card').filter({ has: page.getByText('Yazı tipi boyutu', { exact: true }) });
+  const gorunum = await ayarBolumu(page, 'Görünüm');
+  for (const ad of ['Açık', 'Koyu']) await gorunum.getByRole('button', { name: ad, exact: true }).waitFor();
+  const yazi = gorunum.locator('.set-row').filter({ has: page.getByText('Yazı tipi boyutu', { exact: true }) });
   for (const ad of ['Küçük', 'Normal', 'Büyük', 'Çok büyük']) {
     await alanIcineSigiyor(yazi, yazi.getByRole('button', { name: ad, exact: true }));
   }
+}
+
+/** Ayarlar bölümünü adıyla açar ve görünen paneli döndürür. */
+async function ayarBolumu(page, ad) {
+  const sekme = page.getByRole('tab', { name: ad, exact: true });
+  await sekme.click();
+  assert.equal(await sekme.getAttribute('aria-selected'), 'true');
+  const panel = page.getByRole('tabpanel', { name: ad, exact: true });
+  await panel.waitFor();
+  return panel;
 }
 
 // Çalışma alanının kendi yatay taşması: `.app` ve `.main` taşmayı keser,
@@ -485,23 +519,26 @@ export async function darRapor(page) {
   await altBaslik.waitFor();
   assert.ok(await altBaslik.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1),
     'Gecikme ölçümleri ipucuna gerek kalmadan okunabilmeli.');
-  await sayfayiAc(page, 'ozet', 'Özet');
-  const tablo = page.locator('.pm-table').first();
+  await sayfayiAc(page, 'ozet', 'Ana sayfa');
+  await page.locator('.home-head').getByRole('button', { name: 'Ekibim' }).click();
+  const kart = page.locator('[data-widget="projects"]');
+  const tablo = kart.locator('table');
   await tablo.waitFor();
   for (const width of [390, 490, 510]) {
     await page.setViewportSize({ width, height: 844 });
-    const [baslik, ...satirlar] = await tablo.locator('.pm-row').evaluateAll((satirlar) => satirlar.map((satir) => ({
-      tasma: satir.scrollWidth - satir.clientWidth,
-      basliklar: Array.from(satir.querySelectorAll('.pm-metric-head'), (hucre) => hucre.textContent.trim()),
-      kenarlar: Array.from(satir.querySelectorAll('.pm-metric, .pm-metric-head'), (hucre) => hucre.getBoundingClientRect().right)
-    })));
-    assert.ok(satirlar.length, 'Kişi ölçüm tablosunda değerler bulunmalı.');
-    assert.deepEqual(baslik.basliklar, ['Toplam', 'Açık', 'Biten', 'Geciken'], 'Beklenen iş yükü ölçütleri çizilmeli.');
-    assert.equal(baslik.kenarlar.length, baslik.basliklar.length);
-    for (const satir of satirlar) {
-      assert.ok(satir.tasma <= 1, 'Kişi ölçüm sütunları dar karta sığmalı.');
-      assert.deepEqual(satir.kenarlar, baslik.kenarlar, 'Başlıkla değerler aynı sütun izlerini paylaşmalı.');
-    }
+    const olcum = await tablo.evaluate((el) => {
+      const kenarlar = (satir) => Array.from(satir.cells, (hucre) => hucre.getBoundingClientRect().right);
+      return {
+        tasma: el.getBoundingClientRect().right - el.closest('[data-widget]').getBoundingClientRect().right,
+        basliklar: Array.from(el.tHead.rows[0].cells, (hucre) => hucre.textContent.trim()),
+        baslik: kenarlar(el.tHead.rows[0]),
+        satirlar: Array.from(el.tBodies[0].rows, kenarlar)
+      };
+    });
+    assert.ok(olcum.satirlar.length, 'Proje tablosunda değerler bulunmalı.');
+    assert.deepEqual(olcum.basliklar, ['Proje', 'İlerleme', 'Geciken'], 'Dar kartta beklenen sütunlar çizilmeli.');
+    assert.ok(olcum.tasma <= 0, 'Proje sütunları dar karta sığmalı.');
+    for (const satir of olcum.satirlar) assert.deepEqual(satir, olcum.baslik, 'Başlıkla değerler aynı sütun izlerini paylaşmalı.');
   }
 }
 
@@ -520,7 +557,7 @@ export async function tabloSecimi(page) {
   assert.ok(!bos.equals(kismi) && !bos.equals(tam) && !kismi.equals(tam), 'Üç seçim durumu farklı görünmeli.');
 
   await page.emulateMedia({ forcedColors: 'none' });
-  const proje = page.locator('.tbl').getByRole('button', { name: 'Proje', exact: true });
+  const proje = suzgecHunisi(page.locator('.tbl'), 'Proje');
   await proje.click();
   const panel = page.locator('.col-filter-pop');
   const secenek = panel.getByRole('checkbox').first();
@@ -669,6 +706,11 @@ async function erisVeTikla(page, hedef) {
   await page.mouse.click(nokta.x, nokta.y);
 }
 
+/** Sütunun süzgeç hunisi; adın kendisi sıralar. */
+export function suzgecHunisi(kok, sutun) {
+  return kok.getByRole('button', { name: new RegExp(`^${sutun} sütununu süz`) });
+}
+
 async function gorevAyrintisi(page) {
   await page.getByRole('dialog', { name: 'Görev ayrıntısı', exact: true }).waitFor();
 }
@@ -681,16 +723,18 @@ export async function kisaGorevTablosu(page) {
 
 export async function kisaHareketler(page) {
   await page.getByRole('tab', { name: 'Görev Hareketleri' }).click();
-  const gorev = page.locator('.activity-scroll').getByRole('button').first();
+  const gorev = page.locator('.activity-scroll tbody').getByRole('button').first();
   await erisVeTikla(page, gorev);
   await gorevAyrintisi(page);
 }
 
 export async function kisaEkip(page) {
   await page.getByRole('textbox', { name: 'Personel ara' }).fill('Ahmet');
-  const kisi = page.getByRole('button', { name: /Ahmet.*ayrıntılarını aç/ }).first();
+  const kisi = page.locator('.team-page table .team-person-button').filter({ hasText: /Ahmet/ }).first();
   await erisVeTikla(page, kisi);
-  await page.getByRole('dialog').filter({ hasText: /Ahmet/ }).waitFor();
+  assert.equal(await kisi.getAttribute('aria-expanded'), 'true');
+  const ozet = page.getByRole('complementary', { name: 'Kişi özeti' }).or(page.getByRole('dialog'));
+  await ozet.filter({ hasText: /Ahmet/ }).waitFor();
 }
 
 export async function kisaKanban(page) {
@@ -745,11 +789,11 @@ export async function takvimKayarSecim(page) {
   for (const secili of [buyuk, normal]) {
     await secili.click();
     assert.equal(await secili.getAttribute('aria-pressed'), 'true');
-    await karsitligiDogrula(secili, 'Seçili Takvim boyutunun çizgisi ayrışmalı', 3, { kural: 'alt-cizgi' });
+    await karsitligiDogrula(secili, 'Seçili Takvim boyutunun çizgisi ayrışmalı', 3, { kural: 'ic-cizgi' });
   }
   const kural = await page.addStyleTag({ content: '.calendar-toolbar .seg button.active { box-shadow: none !important; }' });
   try {
-    assert.equal(await denetimKarsitligi(normal, { kural: 'alt-cizgi' }), 1);
+    assert.equal(await denetimKarsitligi(normal, { kural: 'ic-cizgi' }), 1);
   } finally {
     await kural.evaluate((el) => el.remove());
   }
@@ -864,7 +908,6 @@ export async function tamamlananGanttKarsitligi(page) {
 
 export async function kisaDagilimAgaci(page) {
   await projeSec(page);
-  await page.getByRole('tab', { name: 'İş Dağılım Ağacı', exact: true }).click();
   const dallar = page.locator('.wbs-tree-row');
   const dal = dallar.first().locator('button.icon-btn').first();
   await dal.waitFor();
@@ -1025,8 +1068,9 @@ async function yenilemeyiBaslat(page) {
 }
 
 // Hareket azaltılmışken yenileme: istek sürerken ve tamamlanınca durum,
-// canlandırmaya bağlı olmadan görünür. Geniş görünümde son güncelleme zamanı
-// yeni bir yenileme başlatmadan okunur; dar görünümde durum balonu belirir.
+// canlandırmaya bağlı olmadan görünür. Veri güncelken geniş görünümde yalnız
+// simge vardır, son güncelleme zamanı ipucundadır; yenileme sürerken ve bitince
+// etiket açılır. Dar görünümde durum balonu belirir.
 export async function yenilemeDurumuGorunur(page) {
   const dar = page.viewportSize().width <= 760;
   const dugme = page.locator('.topbar .data-refresh-control');
@@ -1071,10 +1115,8 @@ export async function yenilemeDurumuGorunur(page) {
   await etiket.filter({ hasText: /^Son güncelleme / }).waitFor();
   const eskiSaat = (await etiket.textContent()).trim().replace(/^Son güncelleme /, '');
   if (!dar) {
-    assert.ok(await gorunur(etiket), 'Son güncelleme zamanı yenilemeden okunmalı.');
-    // Önek yalnız geniş görünümde görünür; orta genişlikte saat tek başına kalır.
-    const genis = page.viewportSize().width >= 1180;
-    assert.equal(await gorunur(etiket.locator('.data-refresh-label-prefix')), genis);
+    assert.equal(await gorunur(etiket), false, 'Veri güncelken üst çubukta yalnız simge görünmeli.');
+    assert.ok((await dugme.getAttribute('title')).includes(eskiSaat), 'Son güncelleme zamanı ipucunda okunmalı.');
   }
   const birak = await yenilemeyiBeklet(page);
   // Yalnız duvar saatini değiştir; otomatik yenileme zamanlayıcısını çalıştırma.
@@ -1118,6 +1160,8 @@ export async function yenilemeDurumuGorunur(page) {
   await durum.filter({ hasText: beklenen }).waitFor();
   assert.equal((await durum.textContent()).trim(), beklenen);
   await gorunurluguDogrula('Tamamlanan yenilemenin yeni zamanı görünür olmalı.');
+  // Önek yalnız geniş görünümde görünür; orta genişlikte saat tek başına kalır.
+  if (!dar) assert.equal(await gorunur(etiket.locator('.data-refresh-label-prefix')), page.viewportSize().width >= 1180);
   const kural = await page.addStyleTag({ content: '.topbar { opacity: 0 !important; }' });
   try {
     assert.equal(await gorunur(durum), false, 'Saydam bir atanın içindeki durum görünür sayılmamalı.');
@@ -1165,14 +1209,14 @@ export async function ozelVurguBildirimKarsitligi(page) {
   const kart = page.getByRole('dialog', { name: 'Bildirimler' }).locator('.schedule-request-card').first();
   await kart.hover();
   await karsitligiDogrula(kart.getByText('Yeni', { exact: true }), 'Özel renkli Yeni etiketi okunmalı', 4.5, { kural: 'metin' });
-  await karsitligiDogrula(kart.locator(':scope > span:not(.schedule-status)'), 'Özel renkli bildirim ayrıntısı okunmalı', 4.5, { kural: 'metin' });
+  await karsitligiDogrula(kart.locator(':scope > span:not(.request-status)'), 'Özel renkli bildirim ayrıntısı okunmalı', 4.5, { kural: 'metin' });
 }
 
 export async function saklananVurguSecimi(page, { senaryo }) {
-  const secili = page.locator('.swatch[aria-pressed="true"]');
+  const secili = page.locator('.accent-dots [aria-pressed="true"]');
   await secili.waitFor();
   assert.equal(await secili.getAttribute('title'), senaryo.beklenenVurgu);
-  assert.equal(await page.locator('.swatch').count(), senaryo.beklenenVurgu === 'Özel renk' ? 7 : 6);
+  assert.equal(await page.locator('.accent-dots button').count(), senaryo.beklenenVurgu === 'Özel renk' ? 8 : 7);
 }
 
 // Açılış salınımı sayfaya girişte başlar; gezinme onu beklemeden olayları kaydet.
@@ -1326,35 +1370,28 @@ export async function onbellektekiLogo(page, { url, logo }) {
 }
 
 export async function tabloVeRehberKarsitligi(page) {
+  // İşareti tarayıcı çizer: dolgu rengi ölçülür, üç durumun çizimi karşılaştırılır.
   const secim = page.getByRole('checkbox', { name: 'Sayfadaki görevleri seç' });
+  const cizim = async () => { await page.mouse.move(page.viewportSize().width / 2, 10); return secim.screenshot(); };
+  const bos = await cizim();
   await page.locator('.tbl tbody .tasks-select-box').first().check();
   assert.equal(await secim.evaluate((el) => el.indeterminate), true);
-  await secim.hover();
-  await karsitligiDogrula(secim, 'Karışık seçimin çizgisi görünür kalmalı', 3, { sozde: '::before' });
+  await karsitligiDogrula(secim, 'Seçim kutusunun dolgusu başlıkta görünür kalmalı', 3, { kural: 'secim', yuzey: 'th' });
+  const karisik = await cizim();
   await secim.check();
-  await secim.hover();
-  await karsitligiDogrula(secim, 'Tam seçimin işareti görünür kalmalı', 3, { sozde: '::before' });
+  const tam = await cizim();
+  assert.ok(!bos.equals(karisik) && !karisik.equals(tam) && !bos.equals(tam), 'Boş, karışık ve tam seçim birbirinden ayırt edilmeli.');
 
-  const isaretli = await secim.screenshot();
-  for (const ozellik of ["content: none", "width: 0"]) {
-    const kural = await page.addStyleTag({ content: `.tbl thead th .tasks-select-box:checked::before { ${ozellik} !important; }` });
-    try {
-      assert.equal(await denetimKarsitligi(secim, { sozde: '::before' }), 1);
-      assert.ok(!isaretli.equals(await secim.screenshot()), 'Çizilen seçim işareti ekran görüntüsünde ayırt edilmeli.');
-    } finally {
-      await kural.evaluate((el) => el.remove());
-    }
-  }
-
-  const proje = page.locator('.tbl').getByRole('button', { name: 'Proje', exact: true });
+  const proje = suzgecHunisi(page.locator('.tbl'), 'Proje');
   await proje.click();
   const suzgec = page.locator('.col-filter-pop');
   await suzgec.getByRole('checkbox').first().check();
   await suzgec.getByRole('button', { name: 'Uygula', exact: true }).click();
   await proje.click();
   await suzgec.getByRole('button', { name: /Artan/ }).click();
+  assert.equal(await page.locator('.tbl').getByRole('columnheader').filter({ has: suzgecHunisi(page, 'Proje') }).getAttribute('aria-sort'), 'ascending');
   await proje.hover();
-  await karsitligiDogrula(proje.locator('.col-th-dot'), 'Sıralı sütunda etkin süzgeç işareti görünür kalmalı', 3);
+  await karsitligiDogrula(proje, 'Sıralı sütunda etkin süzgeç işareti görünür kalmalı', 3, { kural: 'metin' });
 
   if (await page.locator('body.theme-dark').count()) {
     await proje.click();
@@ -1372,17 +1409,17 @@ export async function tabloVeRehberKarsitligi(page) {
   const sekmeler = page.locator('.help-page-switch').getByRole('tab');
   await sekmeler.nth(1).click();
   const secili = page.locator('.help-page-switch [aria-selected="true"]');
-  await karsitligiDogrula(secili, 'Rehberde seçili sekmenin alt çizgisi görünür olmalı', 3, { kural: 'alt-cizgi' });
+  await karsitligiDogrula(secili, 'Rehberde seçili bölümün çizgisi görünür olmalı', 3, { kural: 'ic-cizgi' });
   // Olumsuz denetimler: saydam, zeminle aynı renkli veya hiç olmayan çizgi geçemez.
   const bozucular = [
-    '.help-page-switch button.active { box-shadow: inset 0 -2px transparent !important; }',
-    '.help-page-switch button.active { box-shadow: inset 0 -2px var(--selection-fill) !important; background: var(--selection-fill) !important; }',
+    '.help-page-switch button.active { box-shadow: inset 0 0 0 1px transparent !important; }',
+    '.help-page-switch button.active { box-shadow: inset 0 0 0 1px var(--segment-thumb) !important; }',
     '.help-page-switch button.active { box-shadow: none !important; }'
   ];
   for (const content of bozucular) {
     const kural = await page.addStyleTag({ content });
     try {
-      await assert.rejects(karsitligiDogrula(secili, 'Görünmeyen alt çizgi', 3, { kural: 'alt-cizgi' }), /Görünmeyen alt çizgi/);
+      await assert.rejects(karsitligiDogrula(secili, 'Görünmeyen seçim çizgisi', 3, { kural: 'ic-cizgi' }), /Görünmeyen seçim çizgisi/);
     } finally {
       await kural.evaluate((el) => el.remove());
     }
@@ -1396,22 +1433,25 @@ export async function yonetimOdakHalkasi(page) {
   const sirala = tablo.locator('thead button').first();
   await tabIleOdaklan(page, sirala);
   const secenek = { kural: 'odak', yuzey: 'th' };
-  await karsitligiDogrula(sirala, 'Mavi tablo başlığında sıralama odağı görünür olmalı', 3, secenek);
-  const kural = await page.addStyleTag({ content: '.sysadmin-sort-btn:focus-visible { opacity: .15 !important; }' });
+  await karsitligiDogrula(sirala, 'Tablo başlığında sıralama odağı görünür olmalı', 3, secenek);
+  const kural = await page.addStyleTag({ content: '.col-th-btn:focus-visible { opacity: .15 !important; }' });
   try {
     assert.ok(await denetimKarsitligi(sirala, secenek) < 3, 'Kısmen saydam halka karşıtlığı sağlamamalı.');
   } finally {
     await kural.evaluate((el) => el.remove());
   }
+  const sutun = tablo.getByRole('columnheader').first();
   await page.keyboard.press('Enter');
-  assert.equal(await sirala.locator('..').getAttribute('aria-sort'), 'descending');
+  assert.equal(await sutun.getAttribute('aria-sort'), 'ascending');
+  await page.keyboard.press('Enter');
+  assert.equal(await sutun.getAttribute('aria-sort'), 'descending');
 }
 
 export async function gezinmeIsaretciDenetimi(page) {
   const cdp = await page.context().newCDPSession(page);
   try {
     const { root } = await cdp.send('DOM.getDocument');
-    for (const [ad, sayacli] of [['Görevler', true], ['Ayarlar', false]]) {
+    for (const [ad, sayacli] of [['Plan', true], ['Ayarlar', false]]) {
       const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: `.nav-item[aria-label="${ad}"]` });
       const { nodes: [dugme] } = await cdp.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
       assert.equal(dugme.name.value, ad);
@@ -1422,18 +1462,18 @@ export async function gezinmeIsaretciDenetimi(page) {
     await cdp.detach();
   }
   const kural = await page.addStyleTag({
-    content: '.sidebar .nav-item[aria-label="Görevler"] { pointer-events: none; }'
+    content: '.sidebar .nav-item[aria-label="Plan"] { pointer-events: none; }'
   });
   const context = page.context();
   context.setDefaultTimeout(900);
   try {
-    await assert.rejects(sayfayiAc(page, 'veri', 'Görevler'), /intercepts pointer events/);
+    await assert.rejects(sayfayiAc(page, 'veri', 'Liste'), /intercepts pointer events/);
     assert.equal(await page.locator('.app').getAttribute('data-view'), 'ozet');
   } finally {
     context.setDefaultTimeout(8000);
     await kural.evaluate((el) => el.remove());
   }
-  await sayfayiAc(page, 'veri', 'Görevler');
+  await sayfayiAc(page, 'veri', 'Liste');
 }
 
 export async function darTakvimOdakVeKonum(page) {
@@ -1918,7 +1958,7 @@ async function yaklasimSec(page, etiket) {
 }
 
 async function kipSec(page, etiket) {
-  await yapiKarti(page).locator('label.ers-segment').filter({ hasText: etiket }).click();
+  await yapiKarti(page).locator('.seg > label').filter({ hasText: etiket }).click();
 }
 
 /** Kartın ve çalışma alanının yatay taşmadığını ve odaklanan denetimin görünür olduğunu doğrular. */
@@ -2184,7 +2224,7 @@ export async function raporYapisiKaynakAtama(page, { url, cikti, senaryo }) {
     const ozelBaslik = kart.getByRole('textbox', { name: /^Özel bölüm başlığı/u });
     await ozelBaslik.waitFor();
     await ozelBaslik.fill('Tedarik ve Entegrasyon Süreci');
-    assert.equal(await kart.locator('label.ers-segment.is-active').textContent(), 'Özelleştirilmiş', 'Bölüme atama özelleştirilmiş yapıya geçirmeli.');
+    assert.equal(await kart.locator('.seg > label.is-active').textContent(), 'Özelleştirilmiş', 'Bölüme atama özelleştirilmiş yapıya geçirmeli.');
     await kart.getByRole('combobox', { name: /^sentetik-rapor-chromium\.pdf.* yerleşimi$/u }).selectOption('haric');
     await kart.getByText('Kaynak bu rapora ve modele gönderilmez; kaynak oturumunda kalır.').waitFor();
     await kart.getByRole('combobox', { name: 'Ek bilgi yerleşimi' }).selectOption('ata');
@@ -2511,7 +2551,7 @@ export async function raporYapisiKipDonusu(page, { url, cikti, senaryo }) {
     const ozet = page.locator('dt').filter({ hasText: /^Rapor yapısı$/u }).locator('xpath=following-sibling::dd[1]');
     await ozet.filter({ hasText: 'Mevcut kurumsal yapı' }).waitFor();
     await page.emulateMedia({ forcedColors: 'active' });
-    const seciliKip = kart.locator('.ers-segment.is-active');
+    const seciliKip = kart.locator('.seg > label.is-active');
     assert.notEqual(await seciliKip.evaluate((el) => getComputedStyle(el).outlineStyle), 'none', 'Zorlanmış renklerde seçili kip dış çizgiyle görünür olmalı.');
     await yapiKartiSigiyor(page, senaryo.ad);
   });
@@ -2534,7 +2574,7 @@ export async function raporYapisiEskimisYerlesim(page, { url, cikti, senaryo }) 
     assert.ok(await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))),
       'Gönderilmemiş dışlama tarayıcı ayrılma uyarısını etkinleştirmeli.');
     const studyoyaDon = async () => {
-      await sayfayiAc(page, 'ozet', 'Özet');
+      await sayfayiAc(page, 'ozet', 'Ana sayfa');
       await sayfayiAc(page, 'rapor', 'Raporlar');
       await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
     };
@@ -2713,7 +2753,7 @@ export async function raporYapisiOncekiTaslak(page, { url, cikti, senaryo }) {
     const panel = kart.locator('.ers-structure-resolve');
     const uygula = panel.getByRole('button', { name: 'Uygula ve bölümü kapat' });
     try {
-      await sayfayiAc(page, 'ozet', 'Özet');
+      await sayfayiAc(page, 'ozet', 'Ana sayfa');
       await sayfayiAc(page, 'rapor', 'Raporlar');
       await Promise.all([
         page.waitForRequest((request) => request.method() === 'GET' && eski.test(request.url())),
@@ -2813,7 +2853,7 @@ export async function raporYapisiKlavye(page, { url, senaryo }) {
     const kart = yapiKarti(page);
     await tabIleOdaklan(page, kart.locator('input[data-ers-focus="kip:akilli"]'));
     await page.keyboard.press('ArrowRight');
-    await kart.locator('label.ers-segment.is-active').filter({ hasText: 'Özelleştirilmiş' }).waitFor();
+    await kart.locator('.seg > label.is-active').filter({ hasText: 'Özelleştirilmiş' }).waitFor();
     const yukari = kart.getByRole('button', { name: 'Önümüzdeki Dönem Öncelikleri bölümünü yukarı taşı' });
     await tabIleOdaklan(page, yukari);
     for (let adim = 0; adim < 2; adim++) await page.keyboard.press('Enter');
@@ -4876,7 +4916,7 @@ async function e4bPdfKapsami(page, kart, ad, giris, { goruntu, gecersiz = false,
   await pencere.locator('.ers-inspector-text').filter({ hasText: 'Kuzey hattı donanım teslimi' }).waitFor();
   const uygula = pencere.getByRole('button', { name: 'Kapsamı uygula…' });
   assert.equal(await uygula.getAttribute('aria-disabled'), 'true', 'Değişiklik yokken kapsam uygulanamaz.');
-  const aralik = pencere.locator('label.ers-segment').filter({ hasText: 'Sayfa aralığı' });
+  const aralik = pencere.locator('.seg > label').filter({ hasText: 'Sayfa aralığı' });
   if (giris.klavye) {
     await pencere.getByRole('radio', { name: 'Tüm belge' }).focus();
     await page.keyboard.press('ArrowRight');
@@ -4948,7 +4988,7 @@ async function e4bExcelKapsami(page, kart, ad, giris, { goruntu, gecersiz = fals
   assert.deepEqual(await hucreler.allTextContents(), [E4B_DIS_HUCRE, 'Değer', 'Teslim edilen paket', '12', 'Bekleyen paket', '', 'İptal edilen paket', '3']);
   assert.ok(await hucreler.nth(5).evaluate((el) => el.classList.contains('is-empty')), 'Eksik hücre boş gösterilmeli, sıfır değil.');
   await pencere.getByText(/Formüller çalıştırılmaz; boş hücre sıfır sayılmaz/u).waitFor();
-  const aralikKipi = pencere.locator('label.ers-segment').filter({ hasText: 'Bu sayfada aralık' });
+  const aralikKipi = pencere.locator('.seg > label').filter({ hasText: 'Bu sayfada aralık' });
   await e4bTikla(aralikKipi, giris);
   const yazi = pencere.getByRole('textbox', { name: 'Hücre aralığı' });
   if (gecersiz) {
@@ -5274,7 +5314,7 @@ export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
       await e4bTikla(kart.getByRole('button', { name: new RegExp(`^${e4bDosyalar[0].name}, belge \\d+, incele ve kapsam seç$`, 'u') }), giris);
       const pencere = e4bIncele(page);
       await pencere.locator('.ers-inspector-page').first().waitFor();
-      await e4bTikla(pencere.locator('label.ers-segment').filter({ hasText: 'Tüm belge' }), giris);
+      await e4bTikla(pencere.locator('.seg > label').filter({ hasText: 'Tüm belge' }), giris);
       await pencere.locator('.ers-inspector-consequence').filter({ hasText: 'Belgenin tamamı kullanılacak' }).waitFor();
       assert.match(await pencere.locator('.ers-inspector-consequence').textContent(), /rapor taslakları kullanılamaz olur/u);
       await e4bTikla(pencere.getByRole('button', { name: 'Kapsamı uygula…' }), giris);

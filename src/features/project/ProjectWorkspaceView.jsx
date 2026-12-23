@@ -24,7 +24,7 @@ import {
 } from '../../domain/tags';
 import { COLOR_MAP } from '../../lib/colors';
 import { useAppState } from '../../state/AppStateProvider';
-import { useAllPeople, useAllTasks, useTaskActions, useWorkspace } from '../../state/hooks';
+import { useAllPeople, useAllTasks, useUnloadedTasks, useTaskActions, useWorkspace } from '../../state/hooks';
 import { WbsView } from '../wbs/WbsView';
 
 const INITIAL_PROJECT_LIMIT = 60;
@@ -274,7 +274,7 @@ function TagEditor({ values, usage, disabled, onChange, onBlockedRemove }) {
       <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.55 }}>
         Etiketler proje düzeyinde kontrollü bir katalog olarak yönetilir: ad, renk ve simge burada belirlenir ve görev listeleri,
         Kanban ile Gantt aynı görseli kullanır. Bir etiketin adını değiştirdiğinizde o etiketi taşıyan görevler de kaydetme
-        sırasında yeni ada taşınır. Temel Kipte girilen yeni kısa açıklamalar da bu kataloğa eklenir.
+        sırasında yeni ada taşınır. Görev açarken eklenen yeni etiketler de bu kataloğa yazılır.
       </div>
     </div>
   );
@@ -293,7 +293,11 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
       keywords: [person.name, person.employeeNo, person.username, person.role, person.team],
       icon: <Avatar name={person.name} person={person} size="sm" />
     })), [people]);
-  const [form, setForm] = useState(defaults);
+  // Görevler yenilendiğinde yalnızca kullanıcının düzenlediği alanlar önceliklidir.
+  const [edits, setEdits] = useState({});
+  const originals = useRef({});
+  const incomplete = useUnloadedTasks().count > 0 || project.accessLevel === 'PARTIAL';
+  const form = { ...defaults, ...edits };
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [message, setMessage] = useState(null);
@@ -302,11 +306,6 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
   const manager = people.find((person) => String(person.id) === String(form.leadId)) || null;
   const type = projectTypeMeta(project.projectTypeCode, project.projectTypeName);
   const TypeIcon = Icons[type.icon] || Icons.Layers;
-
-  useEffect(() => {
-    setForm(defaults);
-    setMessage(null);
-  }, [defaults]);
 
   // Kullanım sayısı harf duyarsız KANONİK adla tutulur: `Analiz` ve `analiz`
   // aynı etikettir, ayrı sayılırsa kullanılan bir etiket "kullanılmıyor" görünür
@@ -321,19 +320,32 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
     return counts;
   }, [tasks, project.id]);
 
-  const dirty = JSON.stringify(form) !== JSON.stringify(defaults);
-  const setField = (field) => (event) => {
-    setMessage(null);
-    setForm((current) => ({ ...current, [field]: event.target.value }));
-  };
+  const dirty = Object.keys(edits).length > 0;
+  const sameValue = (field, original, value) => field === 'tags'
+    ? original.length === value.length && original.every((tag, index) =>
+      ['name', 'color', 'icon', 'origin'].every((key) => tag[key] === value[index][key]))
+    : original === value;
   const setValue = (field, value) => {
     setMessage(null);
-    setForm((current) => ({ ...current, [field]: value }));
+    const original = defaults[field];
+    if (!Object.hasOwn(edits, field)) originals.current[field] = original;
+    const unchanged = sameValue(field, original, value);
+    setEdits((current) => {
+      const next = { ...current };
+      if (unchanged) delete next[field];
+      else next[field] = value;
+      return next;
+    });
   };
+  const setField = (field) => (event) => setValue(field, event.target.value);
 
   const submit = async (event) => {
     event.preventDefault();
-    if (saving || !dirty) return;
+    if (saving || !dirty || incomplete) return;
+    if (Object.keys(edits).some((field) => !sameValue(field, originals.current[field], defaults[field]))) {
+      setMessage({ type: 'error', text: 'Düzenlenen alan başka bir işlemle değişti. Değişiklikleri geri alıp güncel değerleri inceleyin.' });
+      return;
+    }
     setSaving(true);
     setMessage(null);
     // Yeniden adlandırma kümesi form durumundan TÜRETİLİR; ayrı bir günlükte
@@ -355,11 +367,12 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
       setMessage({ type: 'error', text: result?.error?.message || 'Proje bilgileri kaydedilemedi.' });
       return;
     }
+    setEdits({});
     setMessage({ type: 'success', text: 'Proje bilgileri ve etiket kataloğu kaydedildi.' });
   };
 
   const removeProject = async () => {
-    if (deleting || isCorporate || projectTaskCount > 0) return;
+    if (incomplete || deleting || isCorporate || projectTaskCount > 0) return;
     if (!confirm('Boş manuel proje silinsin mi? Proje normal görünümlerden kaldırılacaktır.')) return;
     setDeleting(true);
     setMessage(null);
@@ -445,30 +458,24 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
 
         <ProjectColorPicker
           value={form.color}
-          onChange={(color) => {
-            setMessage(null);
-            setForm((current) => ({ ...current, color }));
-          }}
+          onChange={(color) => setValue('color', color)}
           disabled={saving}
         />
 
         <div className="col" style={{ gap: 7 }}>
           <div className="label">Etiket kataloğu</div>
-          <TagEditor
+          {incomplete ? <p role="status">Görevlerin tamamı görünmediği için etiket kullanımı doğrulanamıyor ve proje değiştirilemiyor.</p> : <TagEditor
             values={form.tags}
             usage={usage}
             disabled={saving}
-            onChange={(tags) => {
-              setMessage(null);
-              setForm((current) => ({ ...current, tags: sortCatalogEntries(tags) }));
-            }}
+            onChange={(tags) => setValue('tags', sortCatalogEntries(tags))}
             onBlockedRemove={(tag, count, reason) => setMessage({
               type: 'error',
               text: reason === 'duplicate'
                 ? `“${tag}” adında bir etiket katalogda zaten var. Farklı bir ad seçin.`
                 : `“${tag}” etiketi ${count} görevde kullanılıyor. Katalogdan kaldırmadan önce bu görevleri başka bir etikete taşıyın.`
             })}
-          />
+          />}
         </div>
 
         <div className="project-source-note">
@@ -484,7 +491,7 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
               padding: '10px 12px',
               borderRadius: 'var(--r-md)',
               border: `1px solid color-mix(in oklab, ${message.type === 'success' ? 'var(--status-done)' : 'var(--status-overdue)'} 45%, var(--border))`,
-              color: message.type === 'success' ? 'var(--status-done)' : 'var(--status-overdue)',
+              color: message.type === 'success' ? 'var(--status-done-ink)' : 'var(--status-overdue-ink)',
               background: `color-mix(in oklab, ${message.type === 'success' ? 'var(--status-done)' : 'var(--status-overdue)'} 8%, var(--bg-elev))`,
               fontSize: 12.5
             }}
@@ -501,7 +508,7 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
               type="button"
               className="btn"
               onClick={removeProject}
-              disabled={saving || deleting || projectTaskCount > 0}
+              disabled={incomplete || saving || deleting || projectTaskCount > 0}
               title={projectTaskCount > 0 ? 'Görev içeren proje silinemez.' : 'Boş manuel projeyi kaldır'}
             >
               <Icons.Trash size={13} /> {deleting ? 'Siliniyor…' : 'Projeyi sil'}
@@ -509,8 +516,8 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
             {projectTaskCount > 0 && <small className="muted">{projectTaskCount} görev bulunduğu için proje silinemez.</small>}
           </div>
         )}
-        <button type="button" className="btn" disabled={!dirty || saving} onClick={() => setForm(defaults)}>Değişiklikleri geri al</button>
-        <button type="submit" className="btn primary" disabled={!dirty || saving || (!isCorporate && !people.length)}>
+        <button type="button" className="btn" disabled={!dirty || saving} onClick={() => setEdits({})}>Değişiklikleri geri al</button>
+        <button type="submit" className="btn primary" disabled={incomplete || !dirty || saving || (!isCorporate && !people.length)}>
           <Icons.Check size={14} /> {saving ? 'Kaydediliyor...' : 'Değişiklikleri kaydet'}
         </button>
       </div>
@@ -645,90 +652,67 @@ function PortfolioProjectBrowser({ projects, onSelect }) {
 }
 
 /**
- * @param {{initialTab?: 'definition'|'tree'}} props `initialTab` bir derin
- *   bağlantı niyetidir: karşılama ekranındaki "İş Dağılım Ağacı" kısayolu bu
- *   sayfayı açtığında Proje Tanımı sekmesine değil, adını taşıdığı ağaca düşer.
+ * Projeler sayfası (tanım) ve Plan · Yapı görünümü (iş dağılım ağacı).
+ *
+ * İkisi de seçili çalışma alanını gösterir; proje seçilmemişse aynı proje
+ * listesi açılır. Boş bir sayfa hiçbir yoldan görünmez.
+ *
+ * @param {{tree?: boolean, onNavigate: (view: string) => void}} props
  */
-export function ProjectWorkspaceView({ initialTab = 'definition' }) {
+export function ProjectWorkspaceView({ tree = false, onNavigate }) {
   const workspace = useWorkspace();
   const people = useAllPeople();
   const tasks = useAllTasks();
   const { canCreateProjects, isSystemAdmin } = useAppState();
   const { addProject, updateProject, deleteProject } = useTaskActions();
-  const [tab, setTab] = useState(initialTab === 'tree' ? 'tree' : 'definition');
   const [projectCreateOpen, setProjectCreateOpen] = useState(false);
 
   const project = workspace.selectedProject || null;
 
+  // Yeni proje çalışma alanını kendisi seçer; tanımı Projeler sayfasında açılır.
   const createProject = async (input) => {
     const result = await addProject(input);
-    if (result?.ok) setTab('definition');
+    if (result?.ok && result.focused && tree) onNavigate('wbs');
     return result;
   };
 
-  const backToProjectList = () => {
-    setTab('definition');
-    workspace.selectWorkspace(null);
-  };
+  // Ağaçta dikey alan en değerli kaynaktır: sayfa yüksekliği tabloya devredilir.
+  if (tree && project) {
+    return <div className="col project-workspace-page tree"><WbsView /></div>;
+  }
 
   return (
-    /* İş dağılım ağacı sekmesinde sayfa yüksekliği ağaca devredilir: sekme
-       çubuğu sabit kalır, ağaç tablosu kalan alanın tamamını kullanır. */
-    <div className={`col project-workspace-page${tab === 'tree' ? ' tree' : ''}`}>
-      <div className="card project-workspace-tabs workspace-sticky" style={{ padding: 8 }}>
-        <div className="row" role="tablist" aria-label="Proje yapısı sekmeleri" style={{ gap: 6, flexWrap: 'wrap' }}>
-          {/* Seçili projeden proje listesine dönüş. Bu düğüm olmadan kullanıcı
-              proje seçtikten sonra karşılama/proje seçim ekranına hiç dönemiyordu. */}
-          {project && (
-            <button
-              type="button"
-              className="btn ghost"
-              onClick={backToProjectList}
-              title="Proje seçim ekranına dön"
-            >
-              <Icons.ArrowLeft size={14} /> Proje listesi
-            </button>
-          )}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'definition'}
-            className={`btn${tab === 'definition' ? ' primary' : ''}`}
-            onClick={() => setTab('definition')}
-          >
-            <Icons.Settings size={14} /> Proje Tanımı
+    <div className="col project-workspace-page">
+      <div className="project-workspace-actions">
+        {/* Seçili projeden proje listesine dönüş. Bu düğüm olmadan kullanıcı
+            proje seçtikten sonra proje seçim ekranına dönemezdi. */}
+        {project && (
+          <button type="button" className="btn ghost" onClick={() => workspace.selectWorkspace(null)}>
+            <Icons.ArrowLeft size={14} /> Proje listesi
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'tree'}
-            className={`btn${tab === 'tree' ? ' primary' : ''}`}
-            onClick={() => setTab('tree')}
-            disabled={!project}
-          >
-            <Icons.Layers size={14} /> İş Dağılım Ağacı
+        )}
+        <div style={{ flex: 1 }} />
+        {project && (
+          <button type="button" className="btn" onClick={() => onNavigate('yapi', { focusPlan: true })}>
+            <Icons.Hierarchy size={14} /> İş dağılım ağacı
           </button>
-          <div style={{ flex: 1 }} />
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => setProjectCreateOpen(true)}
-            disabled={!canCreateProjects}
-            title={canCreateProjects
-              ? 'Kurumsal listede olmayan serbest bir proje tanımlayın'
-              : 'Bu oturumda manuel proje oluşturma yetkiniz bulunmuyor.'}
-          >
-            <Icons.Plus size={14} /> Yeni Proje
-          </button>
-        </div>
+        )}
+        <button
+          type="button"
+          className="btn primary"
+          onClick={() => setProjectCreateOpen(true)}
+          disabled={!canCreateProjects}
+          title={canCreateProjects
+            ? 'Kurumsal listede olmayan serbest bir proje tanımlayın'
+            : 'Bu oturumda manuel proje oluşturma yetkiniz bulunmuyor.'}
+        >
+          <Icons.Plus size={14} /> Yeni Proje
+        </button>
       </div>
 
-      {tab === 'definition' && !project && (
-        <PortfolioProjectBrowser projects={workspace.projects} onSelect={workspace.selectWorkspace} />
-      )}
-
-      {tab === 'definition' && project && (
+      {project ? (
         <ProjectDefinition
+          key={project.id}
           project={project}
           people={people}
           tasks={tasks}
@@ -736,9 +720,9 @@ export function ProjectWorkspaceView({ initialTab = 'definition' }) {
           onDelete={deleteProject}
           isSystemAdmin={isSystemAdmin}
         />
+      ) : (
+        <PortfolioProjectBrowser projects={workspace.projects} onSelect={workspace.selectWorkspace} />
       )}
-
-      {tab === 'tree' && project && <WbsView />}
 
       <ProjectCreateDialog
         open={projectCreateOpen}

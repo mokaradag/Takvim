@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React from 'react';
-import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
+import { button, click, columnFilter, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
 import { filterState, tasks, people } from './helpers/columnFilterFixtures.mjs';
 import { calendarMonthLabel } from '../src/components/datePickerCalendar.js';
 import { parseDisplayDate } from '../src/components/dateInputFormat.js';
@@ -45,7 +45,7 @@ function showColumn(label) {
 }
 function openColumn(label, mode) {
   showColumn(label);
-  click(button(label, document.querySelector('.gantt-left-head')));
+  click(columnFilter(label, document.querySelector('.gantt-left-head')));
   if (mode) click(button(mode, document.querySelector('.col-filter-pop')));
 }
 function pick(iso, index = 0) {
@@ -111,11 +111,11 @@ for (const [label, before, after, range] of dateCases) {
         click(button('Uygula'));
         assertRows(ids);
         assert.ok(
-          button(label, document.querySelector('.gantt-left-head')).classList.contains('has-filter')
+          columnFilter(label, document.querySelector('.gantt-left-head')).classList.contains('has-filter')
         );
         clearColumn(label);
         assert.ok(
-          !button(label, document.querySelector('.gantt-left-head')).classList.contains(
+          !columnFilter(label, document.querySelector('.gantt-left-head')).classList.contains(
             'has-filter'
           )
         );
@@ -278,7 +278,7 @@ test('Gantt türetilmiş süzgeçler fasetler, arama, öncelik, sorumlu, durum, 
     assertRows(['c']);
     click(button('Filtreleri temizle'));
     assert.equal(rowNames().length, tasks.length);
-    assert.equal(document.querySelectorAll('.col-th-btn.has-filter').length, 0);
+    assert.equal(document.querySelectorAll('.col-th-filter.has-filter').length, 0);
     assert.equal(
       [...document.querySelectorAll('button')].some(
         (node) => node.textContent.trim() === 'Filtreleri temizle'
@@ -422,7 +422,7 @@ test('Gantt Bugün süzgeci gece yarısında satırları, çubukları, sayacı v
   const view = mountDom(GanttScreen, {}, state);
   try {
     openColumn('Erken Başlangıç', 'Hızlı');
-    click(button('Bugün'));
+    click(button('Bugün', document.querySelector('.col-filter-pop')));
     click(button('Uygula'));
     assertRows(['a']);
     React.act(() => t.mock.timers.tick(2000));
@@ -438,7 +438,7 @@ test('Gantt Bugün süzgeci gece yarısında satırları, çubukları, sayacı v
 
 const { calendarTasks } = await import('./helpers/columnFilterFixtures.mjs');
 for (const [label, field] of [
-  ['Başlangıç', 'plannedStart'], ['Bitiş', 'plannedFinish'], ['Hedef', 'targetFinish'],
+  ['Başlangıç', 'plannedStart'], ['Bitiş', 'plannedFinish'], ['Termin', 'targetFinish'],
   ['Erken Başlangıç', 'earlyStart'], ['Erken Bitiş', 'earlyFinish'],
   ['Geç Başlangıç', 'lateStart'], ['Geç Bitiş', 'lateFinish']
 ])
@@ -484,8 +484,8 @@ for (const [now, preset, first, second, beforeIds, afterIds] of [
   ['2026-11-30', 'Bu ay', '2026-11-01', '2026-12-01', ['a'], ['b']],
   ['2026-12-31', 'Gelecek ay', '2027-01-01', '2027-02-01', ['a'], ['b']],
   ['2026-12-31', 'Geçen ay', '2026-11-01', '2026-12-01', ['a'], ['b']],
-  ['2026-11-05', 'Son 7 gün', '2026-10-29', '2026-11-05', ['a', 'b'], ['b']],
-  ['2026-11-05', 'Son 30 gün', '2026-10-06', '2026-11-05', ['a', 'b'], ['b']],
+  ['2026-11-05', 'Son 7 gün', '2026-10-30', '2026-11-05', ['a', 'b'], ['b']],
+  ['2026-11-05', 'Son 30 gün', '2026-10-07', '2026-11-05', ['a', 'b'], ['b']],
   ['2026-11-05', 'Sonraki 30 gün', '2026-11-05', '2026-11-06', ['a', 'b'], ['b']]
 ])
   test(`Gantt ${preset} dönemi ${now} gece yarısında yeniden hesaplanır`, (t) => {
@@ -507,7 +507,7 @@ for (const [now, preset, first, second, beforeIds, afterIds] of [
 
 test('Gantt tarihsiz görevlerde yedek gün aralığını gece yarısında ileri taşır', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 10, 30, 23, 59, 59) });
-  const data = [{ ...tasks[4], plannedStart: null, plannedFinish: null }];
+  const data = [{ ...tasks[4], plannedStart: null, plannedFinish: null, targetFinish: null }];
   const view = mountDom(GanttScreen, {}, filterState(data));
   try {
     assert.equal(document.querySelector('.gantt-day-cell .dnum').textContent, '30');
@@ -562,12 +562,12 @@ for (const delayed of ['derived', 'planned', 'both'])
     try {
       if (delayed !== 'planned') {
         openColumn('Erken Başlangıç', 'Hızlı');
-        click(button('Bugün'));
+        click(button('Bugün', document.querySelector('.col-filter-pop')));
         click(button('Uygula'));
       }
       if (delayed !== 'derived') {
         openColumn('Başlangıç', 'Hızlı');
-        click(button('Bugün'));
+        click(button('Bugün', document.querySelector('.col-filter-pop')));
         click(button('Uygula'));
       }
       assertRows(['a']);

@@ -3,15 +3,16 @@
  *
  * "Kurumsal ekip dizini" açılır listeleri ile tablo başlığı süzgeçlerinin TEK
  * bir durumu paylaştığı, hiyerarşinin bozulmadığı ve sıralamanın Türkçe yerel
- * ayarla çalıştığı doğrulanır. Test, görünümün kullandığı gerçek ilke modülünü
- * çalıştırır; kaynak metni yalnızca arayüz sözleşmesi için okunur.
+ * ayarla çalıştığı doğrulanır. Test gerçek ilke modülünü, gerçek sütun
+ * tanımlarını ve gerçek sayfayı çalıştırır.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 
-import { UNASSIGNED_DIRECTORATE } from '../src/features/team/teamDirectoryPolicy.js';
+import { sortByColumn } from '../src/components/tableColumns.js';
 import {
+  UNASSIGNED_DIRECTORATE,
   applyOrgSelection,
   createEmptyOrgFilter,
   departmentKey,
@@ -22,9 +23,14 @@ import {
   orgKeyParentLabel,
   orgLevelOptions,
   pruneOrgSelection,
-  sortTeamRows,
   unitKey
-} from '../src/features/team/teamFilterPolicy.js';
+} from '../src/domain/organization/organizationHierarchy.js';
+import { peopleColumns } from '../src/features/team/teamColumns.js';
+import { teamRows } from '../src/features/team/teamLoad.js';
+import { TWEAK_DEFAULTS } from '../src/lib/tweaks-defaults.js';
+import { button, click, columnFilter, enter, mountDom } from './helpers/clientDomHarness.mjs';
+
+const { TeamView } = await import('../src/features/team/TeamView.jsx');
 
 const read = (relativePath) => readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
 
@@ -50,8 +56,11 @@ function person(employeeNo, name, directorate, department, unit, role) {
 }
 
 function row(personRecord, overrides = {}) {
-  return { person: personRecord, total: 0, active: 0, late: 0, tasks: [], upcomingSortValue: '', upcomingText: '', ...overrides };
+  return { person: personRecord, total: 0, open: [], active: [], late: [], peak: 0, upcomingSort: '', ...overrides };
 }
+
+const COLUMNS = peopleColumns(createEmptyOrgFilter(), () => ({}));
+const sortRows = (rows, sort) => sortByColumn(rows, COLUMNS, sort);
 
 const ROWS = PEOPLE.map((item) => row(item));
 const keyFor = (name, level) => {
@@ -178,10 +187,10 @@ test('direktörlüğü tanımsız personel birinci sınıf seçenek olarak kalı
 /* ── Sıralama ───────────────────────────────────────────── */
 
 test('personel adı Türkçe yerel ayarla sıralanır', () => {
-  const sorted = sortTeamRows(ROWS, { key: 'name', dir: 'asc' }).map((item) => item.person.name);
+  const sorted = sortRows(ROWS, { key: 'name', dir: 'asc' }).map((item) => item.person.name);
   assert.deepEqual(sorted, ['Ahmet Öztürk', 'Bora Şen', 'Çiğdem Arslan', 'Işıl Yaman', 'Ömer Kaya', 'Zeki Bulut']);
 
-  const descending = sortTeamRows(ROWS, { key: 'name', dir: 'desc' }).map((item) => item.person.name);
+  const descending = sortRows(ROWS, { key: 'name', dir: 'desc' }).map((item) => item.person.name);
   assert.deepEqual(descending, [...sorted].reverse());
 });
 
@@ -191,37 +200,37 @@ test('sayısal sütunlar sayısal olarak sıralanır', () => {
     row(PEOPLE[1], { total: 10 }),
     row(PEOPLE[2], { total: 2 })
   ];
-  assert.deepEqual(sortTeamRows(rows, { key: 'total', dir: 'asc' }).map((item) => item.total), [2, 9, 10]);
-  assert.deepEqual(sortTeamRows(rows, { key: 'total', dir: 'desc' }).map((item) => item.total), [10, 9, 2]);
+  assert.deepEqual(sortRows(rows, { key: 'total', dir: 'asc' }).map((item) => item.total), [2, 9, 10]);
+  assert.deepEqual(sortRows(rows, { key: 'total', dir: 'desc' }).map((item) => item.total), [10, 9, 2]);
 });
 
 test('eksik değerler yön ne olursa olsun sona gider', () => {
   const rows = [
-    row(PEOPLE[0], { upcomingSortValue: '' }),
-    row(PEOPLE[1], { upcomingSortValue: '2026-01-10|Görev' }),
-    row(PEOPLE[2], { upcomingSortValue: '2026-02-01|Görev' })
+    row(PEOPLE[0], { upcomingSort: '' }),
+    row(PEOPLE[1], { upcomingSort: '2026-01-10|Görev' }),
+    row(PEOPLE[2], { upcomingSort: '2026-02-01|Görev' })
   ];
   for (const dir of ['asc', 'desc']) {
-    const sorted = sortTeamRows(rows, { key: 'upcoming', dir });
+    const sorted = sortRows(rows, { key: 'upcoming', dir });
     assert.equal(sorted[sorted.length - 1].person.name, 'Çiğdem Arslan', `eksik değer sonda kalmalı (${dir})`);
   }
 });
 
 test('eşit değerlerde ad ve sicil ile kararlı ikincil sıralama uygulanır', () => {
   const duplicated = [
-    row(person('900101', 'Aynı Ad', 'D', 'M', 'B', 'Uzman'), { total: 5 }),
-    row(person('900100', 'Aynı Ad', 'D', 'M', 'B', 'Uzman'), { total: 5 }),
-    row(person('900099', 'Başka Ad', 'D', 'M', 'B', 'Uzman'), { total: 5 })
+    person('900101', 'Aynı Ad', 'D', 'M', 'B', 'Uzman'),
+    person('900100', 'Aynı Ad', 'D', 'M', 'B', 'Uzman'),
+    person('900099', 'Başka Ad', 'D', 'M', 'B', 'Uzman')
   ];
-  const first = sortTeamRows(duplicated, { key: 'total', dir: 'asc' }).map((item) => item.person.employeeNo);
-  const second = sortTeamRows([...duplicated].reverse(), { key: 'total', dir: 'asc' }).map((item) => item.person.employeeNo);
-  assert.deepEqual(first, second, 'aynı değere sahip satırlar sıçramamalıdır');
-  assert.deepEqual(first, ['900100', '900101', '900099']);
+  const order = (people) => sortRows(teamRows({ people, tasks: [], projects: [], calendars: [], today: new Date(2026, 11, 22) }), { key: 'total', dir: 'desc' })
+    .map((item) => item.person.employeeNo);
+  assert.deepEqual(order(duplicated), order([...duplicated].reverse()), 'aynı değere sahip satırlar sıçramamalıdır');
+  assert.deepEqual(order(duplicated), ['900100', '900101', '900099']);
 });
 
 test('sıralama kaynak veriyi değiştirmez', () => {
   const original = ROWS.map((item) => item.person.name);
-  sortTeamRows(ROWS, { key: 'name', dir: 'desc' });
+  sortRows(ROWS, { key: 'name', dir: 'desc' });
   assert.deepEqual(ROWS.map((item) => item.person.name), original);
 });
 
@@ -233,83 +242,108 @@ test('süzgeçleme kaynak kişi verisini değiştirmez', () => {
   assert.equal(JSON.stringify(PEOPLE), snapshot);
 });
 
-/* ── Görünüm sözleşmesi ─────────────────────────────────── */
+/* ── Sayfa davranışı ────────────────────────────────────── */
 
-test('Ekip görünümü açılır listeler ile başlık süzgeçlerini aynı duruma bağlar', () => {
-  const view = read('src/features/team/TeamView.jsx');
+const gorev = (id, assignee, patch = {}) => ({
+  id, task: `Görev ${id}`, projectId: 'p1', proje: 'Proje', status: 'todo', priority: 'medium', progress: 0, deps: [],
+  assigneeIds: [assignee], sorumlu: [PEOPLE.find((item) => item.id === assignee).name], ...patch
+});
+const GOREVLER = [
+  gorev('a', '900001', { status: 'in_progress', targetFinish: '2020-01-10' }),
+  gorev('b', '900001'),
+  gorev('c', '900003', { status: 'done' })
+];
 
-  // Tek durum: her iki konum da aynı seçiciyi çağırır.
-  assert.match(view, /const \[orgFilter, setOrgFilter\] = useState\(createEmptyOrgFilter\)/);
-  assert.match(view, /const selectOrgLevel = \(level\) => \(value\) => \{/);
-  assert.match(view, /setOrgFilter\(\(current\) => applyOrgSelection\(current, level, value\)\)/);
+function mountTeam(t, { people = PEOPLE, tasks = GOREVLER, view = 'tablo' } = {}) {
+  const state = {
+    workspace: { tasks, people }, tasks, people, projects: [{ id: 'p1', name: 'Proje' }], calendars: [],
+    currentUser: null, assignableProjects: [], assignmentScopeSicils: [], actions: { openTask() {}, saveTaskEdits: async () => ({ ok: true }) }
+  };
+  const mounted = mountDom(TeamView, { view, onViewChange() {} }, state);
+  t.after(() => mounted.unmount());
+  return mounted.host;
+}
+const names = (host) => [...host.querySelectorAll('.team-person-button b')].map((node) => node.textContent);
+const trigger = (host, label) => {
+  const node = host.querySelector(`[aria-label="${label} süzgeci"]`);
+  return node.matches('button') ? node : node.querySelector('button');
+};
+const option = (text) => [...document.querySelectorAll('.col-filter-opt')].find((node) => node.textContent.trim().startsWith(text));
 
-  for (const level of ['directorate', 'department', 'unit']) {
-    const uses = view.match(new RegExp(`selectOrgLevel\\('${level}'\\)`, 'g')) || [];
-    assert.ok(uses.length >= 2, `${level} hem açılır listede hem tablo başlığında kullanılmalıdır`);
-    assert.match(view, new RegExp(`value=\\{orgFilter\\.${level}\\}`));
-    assert.match(view, new RegExp(`filter=\\{orgFilter\\.${level}\\}`));
-  }
+test('Ekip araç çubuğu ile sütun süzgeci aynı kurumsal seçimi değiştirir', (t) => {
+  const host = mountTeam(t);
+  // Kapsam seçilmeden direktörlükler gösterilir; tanımsız olan da kendi satırıyla.
+  assert.equal(host.querySelectorAll('.team-directory tbody tr').length, 3);
+  assert.match(host.querySelector('.team-directory').textContent, /Direktörlük tanımsız/);
 
-  // Kurumsal düzeyler tek seçimlidir.
-  assert.equal((view.match(/filterType="single"/g) || []).length, 3);
-  assert.doesNotMatch(view, /filterType="multi" filterOptions=\{orgOptionList/);
+  click(button('Yazılım Direktörlüğü', host.querySelector('.team-directory')));
+  assert.deepEqual(names(host).sort(), ['Ahmet Öztürk', 'Işıl Yaman', 'Çiğdem Arslan'].sort());
+  assert.match(trigger(host, 'Direktörlük').textContent, /Yazılım Direktörlüğü/);
+
+  // Sütun başlığından birim seçimi müdürlüğü araç çubuğunda da doldurur.
+  click(columnFilter('Birim', host));
+  click(option('Otomasyon Birimi'));
+  assert.deepEqual(names(host), ['Işıl Yaman']);
+  assert.match(trigger(host, 'Müdürlük').textContent, /Test Müdürlüğü/);
+  assert.match(trigger(host, 'Birim').textContent, /Otomasyon Birimi/);
+
+  click(button('Filtreleri temizle', host));
+  assert.equal(host.querySelectorAll('.team-directory tbody tr').length, 3);
+  assert.equal(trigger(host, 'Birim').textContent.includes('Otomasyon'), false);
 });
 
-test('Ekip tablosunun tüm anlamlı sütunları sıralanabilir ve süzgeçlenebilir', () => {
-  const view = read('src/features/team/TeamView.jsx');
-  const columns = [
-    ['Personel', 'name'],
-    ['Unvan', 'role'],
-    ['Direktörlük', 'directorate'],
-    ['Müdürlük', 'department'],
-    ['Birim', 'unit'],
-    ['Toplam', 'total'],
-    ['Devam', 'active'],
-    ['Geciken', 'late'],
-    ['Yakın görevler', 'upcoming']
-  ];
-  for (const [label, key] of columns) {
-    assert.match(view, new RegExp(`FilterableTH label="${label}"`), `${label} sütunu FilterableTH kullanmalıdır`);
-    assert.match(view, new RegExp(`sortDirFor\\('${key}'\\)`), `${label} sıralanabilir olmalıdır`);
-    assert.match(view, new RegExp(`setSortFor\\('${key}'\\)`), `${label} sıralama işleyicisi bağlanmalıdır`);
+test('Ekip tablosunun her sütunu sıralanır ve süzülür', (t) => {
+  const host = mountTeam(t, { people: PEOPLE.slice(0, 3) });
+  const headings = [...host.querySelectorAll('.team-table .col-th')];
+  assert.deepEqual(headings.map((node) => node.querySelector('.col-th-btn').textContent.trim()), [
+    'Personel', 'Unvan', 'Direktörlük', 'Müdürlük', 'Birim', '8 haftalık yük', 'Açık', 'Devam', 'Geciken', 'Toplam', 'Yakın görevler'
+  ]);
+  for (const heading of headings) {
+    assert.ok(heading.querySelector('.col-th-btn'), 'ada basmak sıralar');
+    assert.ok(heading.querySelector('.col-th-filter'), 'huni süzgeci açar');
   }
-  // Müdürlük ve Birim ayrı sütunlara bölündü.
-  assert.doesNotMatch(view, /Müdürlük \/ Birim/);
   // Sicil personel adının altında görünmeye devam eder.
-  assert.match(view, /member\.person\.employeeNo \|\| member\.person\.id/);
+  assert.match(host.querySelector('.team-person-button small').textContent, /^9000\d\d$/);
 });
 
-test('süzgeçleme ve sıralama sayfalamadan önce uygulanır', () => {
-  const view = read('src/features/team/TeamView.jsx');
-  const filteredIndex = view.indexOf('const filtered = useMemo(');
-  const sortIndex = view.indexOf('return sortTeamRows(rows, sort);');
-  const sliceIndex = view.indexOf('const visiblePeople = filtered.slice(0, limit);');
-
-  assert.ok(filteredIndex > 0 && sortIndex > filteredIndex, 'sıralama süzgeçten sonra yapılır');
-  assert.ok(sliceIndex > sortIndex, 'sayfalama sıralamadan sonra yapılır');
-  // Süzgeç değiştiğinde görünür satır sınırı sıfırlanır.
-  assert.match(view, /setLimit\(PERSON_PAGE_SIZE\);/);
+test('hiç kimsede bilgisi olmayan kurumsal düzey tabloda boş sütun açmaz', (t) => {
+  const people = PEOPLE.slice(0, 2).map((item) => ({ ...item, organization: {} }));
+  const host = mountTeam(t, { people });
+  const labels = [...host.querySelectorAll('.team-table .col-th-btn')].map((node) => node.textContent.trim());
+  assert.equal(labels.includes('Direktörlük'), false);
+  assert.equal(labels.includes('Müdürlük'), false);
+  assert.ok(labels.includes('Birim'));
 });
 
-test('genel arama başlık süzgeçleriyle birlikte çalışır', () => {
-  const view = read('src/features/team/TeamView.jsx');
-  assert.match(view, /personSearchText\(person\)\.includes\(needle\)/);
-  assert.match(view, /matchesOrgFilter\(person, orgFilter\)/);
-  assert.match(view, /numericMatchesFilter\(row\.total, colFilter\.total\)/);
-  assert.match(view, /numericMatchesFilter\(row\.active, colFilter\.active\)/);
-  assert.match(view, /numericMatchesFilter\(row\.late, colFilter\.late\)/);
+test('genel arama ve sütun süzgeci birlikte daraltır; temizleme ikisini de kaldırır', (t) => {
+  const host = mountTeam(t, { people: PEOPLE.slice(0, 3) });
+  const search = host.querySelector('[aria-label="Personel ara"]');
+  enter(search, 'planlama');
+  assert.deepEqual(names(host).sort(), ['Ahmet Öztürk', 'Çiğdem Arslan'].sort());
+
+  click(columnFilter('Yakın görevler', host));
+  enter(document.querySelector('.col-filter-pop input'), 'görev b');
+  click(button('Uygula', document.querySelector('.col-filter-pop')));
+  assert.deepEqual(names(host), ['Çiğdem Arslan']);
+
+  click(button('Filtreleri temizle', host));
+  assert.equal(names(host).length, 3);
+  assert.equal(search.value, '');
 });
 
-test('temizleme düğmesi "Filtreleri temizle" metnini kullanır ve tüm durumu sıfırlar', () => {
-  const view = read('src/features/team/TeamView.jsx');
-  assert.match(view, /Filtreleri temizle/);
-  assert.doesNotMatch(view, /Süzgeçleri temizle/);
+test('uzun kadroda önce süzülür ve sıralanır, sonra sayfalanır', (t) => {
+  const people = Array.from({ length: 95 }, (_, index) => person(String(910000 + index), `Kişi ${String(index).padStart(3, '0')}`, 'D', 'M', 'B', 'Uzman'));
+  const host = mountTeam(t, { people, tasks: [{ ...gorev('z', '900001'), assigneeIds: ['910094'], sorumlu: ['Kişi 094'] }] });
+  assert.equal(names(host).length, 80);
+  assert.equal(names(host)[0], 'Kişi 094', 'en çok açık işi olan kişi sıranın sonunda da olsa ilk sayfadadır');
+  click(button('Daha fazla göster (15)', host));
+  assert.equal(names(host).length, 95);
+  enter(host.querySelector('[aria-label="Personel ara"]'), 'kişi 09');
+  assert.equal(names(host).length, 5);
+});
 
-  const clear = view.slice(view.indexOf('const clearAllFilters'), view.indexOf('return (\n'));
-  assert.match(clear, /setQuery\(''\)/);
-  assert.match(clear, /setOrgFilter\(createEmptyOrgFilter\(\)\)/);
-  assert.match(clear, /setColFilter\(createEmptyColumnFilter\(\)\)/);
-  assert.match(clear, /setLimit\(PERSON_PAGE_SIZE\)/);
+test('Ekip görünümü varsayılan olarak yük haritasıdır', () => {
+  assert.equal(TWEAK_DEFAULTS.teamView, 'harita');
 });
 
 test('paylaşılan sütun süzgeci tek seçimli türü destekler ve erişilebilir kalır', () => {

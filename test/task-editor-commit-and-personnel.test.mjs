@@ -4,7 +4,6 @@ import { createActualStack, DEFAULT_CALENDAR_ID } from './helpers/actualStack.mj
 import { executeTaskCreation } from '../src/state/taskCreationPolicy.js';
 import { commitTaskEditorEdits, prepareTaskCreationCommit, prepareTaskEditorCommit } from '../src/state/taskEditorCommit.js';
 import { taskPersonnelScope } from '../src/state/taskPersonnelScope.js';
-import { simpleAssignmentScope } from '../src/features/simple/simpleModePolicy.js';
 import { normalizeTaskAssigneePatch } from '../src/domain/identity/taskAssigneePatch.js';
 import { resolveTaskAssigneeDisplayRecords, taskAssigneeMutationPatch } from '../src/features/task-detail/taskAssigneeDisplay.js';
 
@@ -124,7 +123,6 @@ test('tüm seçiciler FULL manuel proje ve yeni serbest proje için yönetici ka
   for (const project of [null, { accessLevel: 'FULL', source: 'manual' }, { accessLevel: 'FULL', source: 'corporate' }]) {
     const options = { isExecutive: true, assignmentScopeSicils: employees.map(String) };
     assert.deepEqual([...taskPersonnelScope({ ...options, project })], employees.map(String));
-    assert.deepEqual([...simpleAssignmentScope({ ...options, selectedProject: project, creationScope: 'FULL' })], employees.map(String));
     assert.equal(taskPersonnelScope({ ...options, project, isSystemAdmin: true }), null);
   }
 });
@@ -180,14 +178,6 @@ test('yeni görevin ardılında döngü veya eski sürüm varsa hiçbir değişi
   } finally { await stack.dispose(); }
 });
 
-
-test('yönetici dar sorumlu oluşturma kapsamında yalnızca kendisini seçebilir', () => {
-  for (const currentUserId of [String(manager), null]) {
-    const scope = simpleAssignmentScope({ selectedProject: { accessLevel: 'PARTIAL' }, creationScope: 'ASSIGNEE_CREATE',
-      currentUserId, isExecutive: true, assignmentScopeSicils: employees.map(String) });
-    assert.deepEqual([...scope], currentUserId ? [currentUserId] : []);
-  }
-});
 
 test('FULL yönetici son sorumluyu kaldıramaz ve aynı işlemdeki içerik yazılmaz', async () => {
   const stack = await createActualStack(seed(), { sicil: manager, corporateWbsSource: false });

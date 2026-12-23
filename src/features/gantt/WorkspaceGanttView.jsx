@@ -12,7 +12,7 @@ import { useWorkspace, useWorkspaceTasks } from '../../state/hooks';
 import { GanttView } from './GanttView';
 import { WbsGanttView } from './WbsGanttView';
 
-export function WorkspaceGanttView() {
+export function WorkspaceGanttView({ compact = false }) {
   const workspace = useWorkspace();
   const tasks = useWorkspaceTasks();
   const [mode, setMode] = useState('wbs');
@@ -124,7 +124,7 @@ export function WorkspaceGanttView() {
             aralığın kırpılması `rangeError` ile ayrıca bildirilir. */}
         {rangeMode === 'auto' && automaticRange.truncated && (
           <span style={{ marginLeft: 10, color: 'var(--status-overdue-ink)', fontWeight: 600 }}>
-            {`Görüntü aralığı ${MAX_GANTT_RANGE_DAYS} güne kısaltıldı; planda çok uzak tarihli görevler var.`}
+            {`${MAX_GANTT_RANGE_DAYS} günlük sınır nedeniyle bazı plan veya termin tarihleri eksen dışında kaldı.`}
           </span>
         )}
         {rangeError && <span style={{ marginLeft: 10, color: 'var(--status-overdue-ink)', fontWeight: 600 }}>{rangeError}</span>}
@@ -132,10 +132,10 @@ export function WorkspaceGanttView() {
 
       <div className="gantt-chart-host">
         {workspace.mode === 'portfolio'
-          ? <GanttView key={chartKey} />
+          ? <GanttView key={chartKey} compact={compact} />
           : mode === 'wbs'
-            ? <WbsGanttView key={chartKey} />
-            : <GanttView key={chartKey} />}
+            ? <WbsGanttView key={chartKey} compact={compact} />
+            : <GanttView key={chartKey} compact={compact} />}
       </div>
     </div>
   );

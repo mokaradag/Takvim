@@ -1,7 +1,10 @@
 'use client';
+import { useMemo } from 'react';
+import { actualIdComparisonKey } from '../../domain/identity/actualId.js';
 import { useAppState, useDataLifecycleState } from '../AppStateProvider';
-import { selectAssignableProjects } from '../appState';
-import { taskAssignableProjects } from '../projectWritePolicy.js';
+import { canResolveTaskAssignee, selectAssignableProjects } from '../appState';
+import { canWriteProject, taskAssignableProjects } from '../projectWritePolicy.js';
+import { WORKSPACE_MODE_PROJECT } from '../selectors/workspaceSelectors.js';
 import { selectPrimaryBaselineForProject, selectTaskBaselineSnapshot } from '../selectors/baselineSelectors';
 import { selectProjectSchedule, selectTaskSchedule } from '../selectors/scheduleSelectors';
 
@@ -16,7 +19,22 @@ export function useAllProjects() { return useAppState().projects; }
  * oluşturma projeleridir. Direktör/müdür/birim yöneticisinde ek olarak bütün
  * etkin CN43N projeleri gelir; görünürlük ve çalışma alanı seçicisi değişmez.
  */
-export function useTaskAssignableProjects() { return taskAssignableProjects(useAppState()); }
+export function useTaskAssignableProjects() {
+  const { projects, assignableProjects, tasks, people, currentUser, session, isExecutive, isSystemAdmin, assignmentScopeSicils } = useAppState();
+  return useMemo(() => {
+    const assignable = new Set((assignableProjects || []).map((project) => actualIdComparisonKey(project?.id)));
+    const state = { people, currentUser, session, isExecutive, isSystemAdmin, assignmentScopeSicils };
+    // Kişi kapsamını projeden yalnız erişim düzeyi belirler (taskPersonnelScope).
+    const eligibility = new Map();
+    return taskAssignableProjects({ projects, assignableProjects, tasks }).filter((project) => {
+      // Yalnızca kendine görev açabilen kullanıcıda sorumlu bellidir; kapsamda kişi aranmaz.
+      if (!canWriteProject(project) && !assignable.has(actualIdComparisonKey(project.id))) return currentUser?.id != null;
+      const level = project.accessLevel;
+      if (!eligibility.has(level)) eligibility.set(level, canResolveTaskAssignee(state, project));
+      return eligibility.get(level);
+    });
+  }, [projects, assignableProjects, tasks, people, currentUser, session, isExecutive, isSystemAdmin, assignmentScopeSicils]);
+}
 /** Yalnızca görev atama kapsamıyla gelen (görünür olmayan) projeler. */
 export function useAssignmentScopeProjects() { return selectAssignableProjects(useAppState()); }
 /**
@@ -77,6 +95,15 @@ export function useTaskPrimaryBaseline(taskId) {
   const baseline = selectPrimaryBaselineForProject(state.baselines, task?.projectId);
   const snapshot = selectTaskBaselineSnapshot(state.taskBaselineSnapshots, taskId, baseline?.id);
   return { baseline, snapshot };
+}
+/** Seçili kapsamda yüklenmemiş eski bitmiş görevlerin sayısı ve yükleme eylemi. */
+export function useUnloadedTasks() {
+  const { unloadedTasks, workspace, actions } = useAppState();
+  const projectId = workspace.mode === WORKSPACE_MODE_PROJECT ? workspace.selectedProjectId : null;
+  const count = (unloadedTasks?.projects || [])
+    .filter((entry) => !projectId || String(entry.projectId) === String(projectId))
+    .reduce((total, entry) => total + entry.count, 0);
+  return { count, load: actions.loadOldTasks };
 }
 export function useDataLifecycle() {
   return useDataLifecycleState();

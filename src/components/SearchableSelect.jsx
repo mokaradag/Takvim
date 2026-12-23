@@ -20,6 +20,12 @@ function matches(option, query) {
   ].filter(Boolean).join(' ')).includes(query);
 }
 
+/**
+ * @param {object} props
+ * @param {(query: string) => ({value: string, label: string, icon?: object}|null)} [props.createOption]
+ *   Aranan ad listede yoksa sona eklenen AÇIK "ekle" seçeneğini üretir. Yazılan
+ *   metin tek başına değer olmaz; kullanıcı bu satırı ayrıca seçer.
+ */
 export function SearchableSelect({
   value = '',
   options = [],
@@ -37,7 +43,8 @@ export function SearchableSelect({
   clearLabel = 'Seçimi temizle',
   clearValue = '',
   buttonRef = null,
-  popoverRef = null
+  popoverRef = null,
+  createOption = null
 }) {
   const rootRef = useRef(null);
   const internalTriggerRef = useRef(null);
@@ -59,7 +66,8 @@ export function SearchableSelect({
     const needle = normalized(query.trim());
     return options.filter((option) => matches(option, needle));
   }, [options, query]);
-  const visible = useMemo(() => filtered.slice(0, maxVisible), [filtered, maxVisible]);
+  const created = createOption && query.trim() ? createOption(query.trim()) : null;
+  const visible = created ? [...filtered.slice(0, maxVisible), created] : filtered.slice(0, maxVisible);
   const hasSelection = Boolean(selected) && String(value) !== String(clearValue);
 
   const measure = useCallback(() => {
@@ -178,7 +186,7 @@ export function SearchableSelect({
       setActiveIndex(Math.max(visible.length - 1, 0));
       return;
     }
-    if (event.key === 'Enter' && visible[activeIndex]) {
+    if (event.key === 'Enter' && event.target === inputRef.current && !event.nativeEvent.isComposing && !event.repeat && visible[activeIndex]) {
       event.preventDefault();
       select(visible[activeIndex]);
     }
@@ -235,7 +243,7 @@ export function SearchableSelect({
           aria-label={searchPlaceholder}
         />
         {query && (
-          <button type="button" className="icon-btn" style={{ width: 24, height: 24 }} onClick={() => setQuery('')} aria-label="Aramayı temizle">
+          <button type="button" className="icon-btn" style={{ width: 24, height: 24 }} onClick={() => { setQuery(''); inputRef.current?.focus(); }} aria-label="Aramayı temizle">
             <Icons.Close size={11} />
           </button>
         )}

@@ -22,15 +22,7 @@ import { useTaskOrganizationFilter } from '../tasks/useTaskOrganizationFilter.js
 import { createEmptyOrgFilter, hasOrgSelection } from '../../domain/organization/organizationHierarchy.js';
 
 /* Takvim görünümü.*/
-export function CalendarView({
-  t,
-  setTweak,
-  leadingControls = null,
-  month: controlledMonth = null,
-  onMonthChange = null,
-  panelId = null,
-  panelLabelledBy = null
-}) {
+export function CalendarView({ t, setTweak, monthRef }) {
   const tasks = useTasks();
   const people = usePeople();
   const { selection, setSelection } = useSharedTaskOrganizationFilter();
@@ -38,13 +30,8 @@ export function CalendarView({
   const { openTask: onOpenTask } = useTaskActions();
   const today_ = today();
   const calLarge = !!(t && t.calLarge);
-  const [localMonth, setLocalMonth] = useState(new Date(today_.getFullYear(), today_.getMonth(), 1));
-  const month = controlledMonth ?? localMonth;
-  const setMonth = (nextMonth) => {
-    const next = typeof nextMonth === 'function' ? nextMonth(month) : nextMonth;
-    if (controlledMonth == null) setLocalMonth(next);
-    onMonthChange?.(next);
-  };
+  const [month, setMonth] = useState(() => monthRef?.current ?? new Date(today_.getFullYear(), today_.getMonth(), 1));
+  useEffect(() => { if (monthRef) monthRef.current = month; }, [month, monthRef]);
   const [dayOpen, setDayOpen] = useState(null); // ISO tarih metni.
   const [jumpOpen, setJumpOpen] = useState(false);
   const jumpAnchorRef = useRef(null);
@@ -68,7 +55,7 @@ export function CalendarView({
 
   useEffect(() => {
     const onKey = (e) => {
-      if (dayOpen || jumpOpen || e.defaultPrevented) return;
+      if (dayOpen || jumpOpen || e.defaultPrevented || e.target?.closest?.('.plan-views, .task-window')) return;
       if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
       if (e.key === 'ArrowLeft') goPrev();
       else if (e.key === 'ArrowRight') goNext();
@@ -79,15 +66,9 @@ export function CalendarView({
   }, [month, dayOpen, jumpOpen]);
 
   return (
-    <div
-      id={panelId || undefined}
-      className="calendar-view"
-      role={panelId ? 'tabpanel' : undefined}
-      aria-labelledby={panelLabelledBy || undefined}
-    >
+    <div className="calendar-view">
       <div className="calendar-toolbar">
         <div className="calendar-toolbar-main">
-          {leadingControls}
           <div className="calendar-navigation">
           <button className="icon-btn" onClick={goPrev} title="Önceki ay (←)"><Icons.ChevronLeft size={16} /></button>
           <button className="icon-btn" onClick={goNext} title="Sonraki ay (→)"><Icons.ChevronRight size={16} /></button>
@@ -107,10 +88,9 @@ export function CalendarView({
               aria-label="Yıl"
             >
               {/* Seçenek aralığı `month` değerini de KAPSAR. Sabit ±5 yıllık
-                  pencere, ok tuşlarıyla ya da denetimli bir `month` prop'uyla
-                  aşılabiliyor; hiçbir seçenek değere uymadığında tarayıcı ilk
-                  seçeneği gösteriyor ve ızgara doğru ayı çizerken açılır kutu
-                  yanlış yılı bildiriyordu. */}
+                  pencere ok tuşlarıyla aşılabiliyor; hiçbir seçenek değere
+                  uymadığında tarayıcı ilk seçeneği gösteriyor ve ızgara doğru
+                  ayı çizerken açılır kutu yanlış yılı bildiriyordu. */}
               {/* Pencere SINIRLI kalır: aradaki her yıl için seçenek üretmek,
                   uzak ama geçerli bir `month` değerinde yüz binlerce DOM
                   düğümü oluşturup görünümü kilitlerdi. Pencere dışındaki

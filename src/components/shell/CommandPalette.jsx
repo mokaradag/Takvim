@@ -5,8 +5,9 @@ import { Icons } from '../icons';
 import { navigationItems, PAGE_META } from './navigation';
 
 /* Komut paleti: Cmd+K.*/
-export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, onOpenAssistant = null, tasks, navItems = navigationItems(false, false) }) {
+export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, onOpenAssistant = null, onNewTask = null, tasks, oldTasks = null, navItems = navigationItems(false) }) {
   const [q, setQ] = useState('');
+  const [failure, setFailure] = useState('');
   const [active, setActive] = useState(0);
   const inputRef = useRef(null);
   const dialogRef = useRef(null);
@@ -40,7 +41,12 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
       kind: 'nav', icon: n.icon, label: n.label, sub: `${PAGE_META[n.id].sub}`,
       action: () => { onNavigate(n.id); onClose(); }
     }));
-    const themes = [
+    const commands = [
+      ...(onNewTask ? [{ kind: 'cmd', icon: 'Plus', label: 'Yeni görev', sub: 'Görev taslağı aç', action: async () => {
+        const result = await onNewTask();
+        if (result?.ok === false && !result.pending) setFailure(result.error?.message || 'Görev taslağı açılamadı.');
+        else onClose();
+      } }] : []),
       // Paleti kapatmak odağı açana geri verir; panel odağı yazma alanına kendisi taşır.
       ...(onOpenAssistant ? [{ kind: 'cmd', icon: 'Sparkles', label: 'Bilgin’e sor', sub: 'Yardımcı paneli aç', action: () => { onClose(); onOpenAssistant(); } }] : []),
       { kind: 'cmd', icon: 'Sun', label: 'Tema: Açık', action: () => { onSetTheme('light'); onClose(); } },
@@ -50,16 +56,25 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
       kind: 'task', icon: 'Target', label: t.task, sub: `${t.proje} · ${t.keyword}`,
       action: () => { onOpenTask(t); onClose(); }
     }));
-    let all = [...nav, ...themes, ...taskItems];
+    let all = [...nav, ...commands, ...taskItems];
     if (q) {
-      const Q = q.toLowerCase();
-      all = all.filter((i) => i.label.toLowerCase().includes(Q) || (i.sub || '').toLowerCase().includes(Q));
+      // Türkçe büyük/küçük harf kuralı: `İ` ve `I` aramada karşılığını bulur.
+      const Q = q.toLocaleLowerCase('tr-TR');
+      all = all.filter((i) => {
+        const text = `${i.label} ${i.sub || ''}`;
+        return text.toLocaleLowerCase('tr-TR').includes(Q) || text.toLowerCase().includes(q.toLowerCase());
+      });
+      if (oldTasks?.count) all.push({ kind: 'old-tasks', icon: 'Search', label: 'Bir yıldan eski tamamlanmış görevlerde de ara', sub: `${oldTasks.count.toLocaleString('tr-TR')} görev yüklenir`, action: async () => {
+        setFailure('');
+        const result = await oldTasks.load();
+        if (result?.ok === false) setFailure(result.error?.message || 'Eski görevler yüklenemedi.');
+      } });
     } else {
-      all = [...nav, ...themes, ...taskItems.slice(0, 5)];
+      all = [...nav, ...commands, ...taskItems.slice(0, 5)];
     }
     return all;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, tasks, navItems, onOpenAssistant]);
+  }, [q, tasks, oldTasks?.count, oldTasks?.load, navItems, onOpenAssistant, onNewTask]);
 
   // Sayaç RENDER İÇİNDE değil, işlemeden sonra güncellenir: render saf kalır
   // (React yarıda kesilen bir render'ı atabilir ya da yeniden oynatabilir).
@@ -104,6 +119,7 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
             style={{ borderBottom: 0, padding: '14px 14px 14px 10px' }}
           />
         </div>
+        {failure && <p role="alert">{failure}</p>}
         <div className="cmd-results">
           {items.length === 0 && <div className="empty" style={{ padding: 28, fontSize: 13 }}>Eşleşme yok.</div>}
           {Object.entries(grouped).map(([group, list]) => {

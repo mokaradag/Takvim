@@ -4,7 +4,6 @@ import test from 'node:test';
 
 import { appStateReducer, createInitialState } from '../src/state/appState.js';
 import { createStateMutationOrchestrator } from '../src/state/persistence.js';
-import { closeTaskWithPendingUpdates, createTaskUpdateTracker } from '../src/features/task-detail/taskDraft.js';
 import {
   CORPORATE_PROJECT_ID,
   CORPORATE_ROOT_WBS_ID,
@@ -69,19 +68,9 @@ test('çok alanlı görev düzenlemesi ve kapanış boşaltması tek commit üre
   persistence.dispose();
 });
 
-test('kapanış başarılı kaydı yeniden commit etmez ve etkin kaydı bildirir', async () => {
+test('pencere etkin kaydı bildirir; istek süresi sınırlıdır', () => {
   const drawer = readFileSync(new URL('../src/features/task-detail/TaskDrawer.jsx', import.meta.url), 'utf8');
   assert.match(drawer, /Kaydediliyor…/);
-
-  const tracker = createTaskUpdateTracker();
-  tracker.track(Promise.resolve({ ok: true, value: 'saved' }));
-  let closeCalls = 0;
-  const result = await closeTaskWithPendingUpdates(tracker, async () => {
-    closeCalls += 1;
-    return { ok: true, value: 'closed' };
-  });
-  assert.equal(closeCalls, 1);
-  assert.equal(result.value, 'closed');
 
   const api = readFileSync(new URL('../src/data/api/createApiRepository.js', import.meta.url), 'utf8');
   assert.match(api, /REQUEST_TIMEOUT_MS = 30000/);

@@ -14,7 +14,7 @@ export function useNotificationRead(markNotifications, refresh, refreshInbox = n
     markSequence.current += 1;
     setFailedMark(null);
   };
-  const sendMark = async (item) => {
+  const sendMark = async (item, onRead) => {
     const sequence = ++markSequence.current;
     setFailedMark(null);
     let message;
@@ -32,8 +32,10 @@ export function useNotificationRead(markNotifications, refresh, refreshInbox = n
     } catch (error) {
       message = error?.message || 'Bildirim güncellenemedi.';
     }
-    if (message && sequence === markSequence.current) setFailedMark({ item, message, refreshOnly });
+    if (message && sequence === markSequence.current) setFailedMark({ item, message, refreshOnly, onRead });
+    if (!message || refreshOnly) onRead?.();
     refresh();
+    return !message || refreshOnly;
   };
   const retryRefresh = async () => {
     const sequence = ++markSequence.current;
@@ -56,9 +58,9 @@ export function useNotificationRead(markNotifications, refresh, refreshInbox = n
   };
 
   return {
-    markRead: (item) => item.unread ? sendMark(item) : undefined,
+    markRead: (item, onRead) => item.unread ? sendMark(item, onRead) : undefined,
     markError: failedMark?.message,
-    retryMark: () => failedMark && (failedMark.refreshOnly ? retryRefresh() : sendMark(failedMark.item)),
+    retryMark: () => failedMark && (failedMark.refreshOnly ? retryRefresh() : sendMark(failedMark.item, failedMark.onRead)),
     clearMarkError
   };
 }

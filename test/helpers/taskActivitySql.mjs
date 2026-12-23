@@ -70,6 +70,12 @@ export function taskActivityRecordsets(db, params) {
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group).push(row);
   }
+  const fold = (value) => String(value ?? '').toLocaleLowerCase('tr');
+  if (params.taskText) for (const [group, events] of groups) {
+    const named = events.some((row) => [row.CurrentTitle, json(row.AfterJson).Title, json(row.BeforeJson).Title].some((title) => fold(title).includes(fold(params.taskText))
+      || String(title ?? '').toLowerCase().includes(params.taskText.toLowerCase())));
+    if (!named) groups.delete(group);
+  }
   // Zaman karşılaştırması sayısal anlıktır (Date ya da ISO metni): grubun anı üretimdeki gibi MAX(OccurredAt), kimliği en büyük AuditId'dir.
   const instant = (value) => new Date(value).getTime();
   const earliest = (values) => values.reduce((first, value) => (instant(value) < instant(first) ? value : first));

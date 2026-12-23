@@ -45,14 +45,14 @@ export function disDizin(dizin, { yol = path, varMi = existsSync, gercekYol = re
   return gercek;
 }
 
-/** Ayarlar sayfasındaki altı vurgu ailesiyle birebir aynıdır (bkz. lib/tweaksBootstrap.js · ACCENT_FAMILIES). */
+/** Ayarlar sayfasındaki yedi vurgu ailesiyle birebir aynıdır (bkz. lib/tweaksBootstrap.js · ACCENT_FAMILIES). */
 const VURGU_RENKLERI = {
-  turuncu: '#ff5620', mavi: '#3b82f6', petrol: '#077780', kehribar: '#f59e0b', mor: '#8b5cf6', gul: '#f43f5e'
+  kurumsal: '#003087', turuncu: '#ff5620', mavi: '#3b82f6', petrol: '#077780', kehribar: '#f59e0b', mor: '#8b5cf6', gul: '#f43f5e'
 };
 
 const SAYFALAR = [
-  ['ozet', 'Özet'], ['veri', 'Görevler'], ['talepler', 'Talepler'], ['wbs', 'Proje Yapısı'], ['takvim', 'Takvim'],
-  ['gantt', 'Gantt'], ['kanban', 'Kanban'], ['rapor', 'Raporlar'], ['kisi', 'Ekip'],
+  ['ozet', 'Ana sayfa'], ['veri', 'Liste'], ['gantt', 'Gantt'], ['kanban', 'Kanban'], ['takvim', 'Takvim'], ['yapi', 'Yapı'],
+  ['talepler', 'Talepler'], ['rapor', 'Raporlar'], ['kisi', 'Ekip'], ['wbs', 'Projeler'],
   ['yardim', 'Kullanım Rehberi'], ['ayarlar', 'Ayarlar'], ['sistem', 'Sistem Yönetimi']
 ];
 
@@ -78,7 +78,6 @@ function senaryo(ad, ayar) {
     gorunum: 'kurumsal',
     tema: 'dark',
     vurgu: 'turuncu',
-    kip: 'advanced',
     kenar: 'sabit',
     sayfalar: ['ozet'],
     ...ayar
@@ -90,7 +89,7 @@ const KUMELER = {
     for (const tema of ['dark', 'light']) {
       liste.push(senaryo(`sayfalar-${tema}`, { tema, gorunum: 'masaustu', sayfalar: SAYFALAR.map(([id]) => id) }));
       liste.push(senaryo(`daraltilmis-${tema}`, { tema, kenar: 'daraltilmis', sayfalar: ['ozet', 'veri'] }));
-      liste.push(senaryo(`temel-kip-${tema}`, { tema, kip: 'simple', sayfalar: ['ozet', 'veri', 'takvim'] }));
+      liste.push(senaryo(`plan-ayrintisiz-${tema}`, { tema, tweaks: { planDetails: false, homeFocus: 'mine', hiddenTaskColumns: 'plannedStart,plannedFinish,progress' }, sayfalar: ['ozet', 'veri', 'takvim'] }));
     }
   },
   vurgular(liste) {
@@ -131,7 +130,7 @@ const KUMELER = {
     liste.push(senaryo('varyant-sik-yogunluk', { tweaks: { density: 'compact' }, sayfalar: ['ozet', 'veri'] }));
     // 1366×768 ekranda %200 yakınlaştırmaya karşılık gelen CSS görünümü ve piksel yoğunluğu.
     liste.push(senaryo('varyant-yakinlastirma-200', { gorunum: 'yakinlastirma200', tema: 'light', deviceScaleFactor: 2, sayfalar: ['ozet', 'veri'] }));
-    liste.push(senaryo('varyant-temel-ray', { kip: 'simple', kenar: 'daraltilmis', tema: 'light', sayfalar: ['ozet', 'takvim'] }));
+    liste.push(senaryo('varyant-plan-ayrintisiz-ray', { tweaks: { planDetails: false }, kenar: 'daraltilmis', tema: 'light', sayfalar: ['ozet', 'takvim'] }));
     for (const [gorunum, tema] of [['panel', 'light'], ['tablet', 'dark'], ['kucuk', 'dark'], ['yatay', 'light']]) {
       liste.push(senaryo(`bildirim-${gorunum}`, { gorunum, tema, vurgu: 'mor', sentetik: true, logo: true, tweaks: { highContrast: true }, dogrula: ustCubuk }));
     }
@@ -149,7 +148,7 @@ const KUMELER = {
       ['ekip-sonucu', [1024, 650], 'kisi', kisaEkip],
       ['kanban-karti', [761, 350], 'kanban', kisaKanban],
       ['gantt-satiri', [1024, 650], 'gantt', kisaGantt],
-      ['dagilim-dugumu', [1024, 740], 'wbs', kisaDagilimAgaci],
+      ['dagilim-dugumu', [1024, 740], 'yapi', kisaDagilimAgaci],
       ['takvim-gunu', [761, 421], 'takvim', kisaTakvim],
       ['tarih-secici', [390, 500], 'takvim', kisaTarihSecici, { saat: '2026-12-01T09:00:00Z' }],
       ['rapor-suzgeci', [1024, 390], 'rapor', kisaRaporFiltresi],
@@ -182,9 +181,9 @@ const KUMELER = {
         { gorunum, sayfalar: ['rapor'], sentetik: true, tweaks: { fontScale: 1.4 }, dogrula }));
     }
     // 4I-E1 ek kaynak kartı: masaüstü/açık ve mobil/koyu; hareket azaltma açık ve kapalı.
-    for (const [ad, gorunum, tema, reduceMotion] of [['masaustu', [1366, 768], 'light', true], ['mobil', [390, 844], 'dark', false]]) {
+    for (const [ad, gorunum, tema, animations] of [['masaustu', [1366, 768], 'light', false], ['mobil', [390, 844], 'dark', true]]) {
       liste.push(senaryo(`rapor-studyosu-ek-kaynaklar-${ad}`,
-        { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', tweaks: { reduceMotion }, dogrula: raporStudyosuEkKaynaklari }));
+        { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', tweaks: { animations }, dogrula: raporStudyosuEkKaynaklari }));
     }
     for (const genislik of [1016, 1024]) {
       liste.push(senaryo(`rapor-grafik-odagi-${genislik}`,
@@ -200,7 +199,7 @@ const KUMELER = {
     liste.push(senaryo('yenileme-hatasi-dar', { tema: 'light', gorunum: [320, 760], sentetik: true, sayfalar: ['veri'], dogrula: mobilYenilemeHatasi }));
     liste.push(senaryo('ozel-vurgu-bildirim', { tema: 'light', sentetik: true, tweaks: { accent: '#777', highContrast: true }, uygulananVurgu: '#777777', dogrula: ozelVurguBildirimKarsitligi }));
     for (const [ad, accent, beklenenVurgu, uygulananVurgu] of [
-      ['gecersiz', 'mavi', 'Turuncu', VURGU_RENKLERI.turuncu], ['kisa', ' #777 ', 'Özel renk', '#777777']
+      ['gecersiz', 'mavi', 'Kurumsal Mavi', '#003087'], ['kisa', ' #777 ', 'Özel renk', '#777777']
     ]) {
       liste.push(senaryo(`saklanan-vurgu-${ad}`, { beklenenVurgu, uygulananVurgu, tweaks: { accent }, sayfalar: ['ayarlar'], dogrula: saklananVurguSecimi }));
     }
@@ -210,7 +209,7 @@ const KUMELER = {
     for (const [ad, gorunum, dokunmatik] of [['dar', [390, 844], true], ['tablet', [1024, 768], true], ['masaustu', [1440, 900], false]]) {
       liste.push(senaryo(`yenileme-durumu-${ad}`, { gorunum, dokunmatik, sentetik: true, sayfalar: ['veri'], dogrula: yenilemeDurumuGorunur }));
     }
-    liste.push(senaryo('pusula-yenileme-sonrasi', { sentetik: true, pusula: true, tweaks: { reduceMotion: false }, sayfalar: ['veri'], dogrula: pusulaYenilemeSonrasiDurur }));
+    liste.push(senaryo('pusula-yenileme-sonrasi', { sentetik: true, pusula: true, tweaks: { animations: true }, sayfalar: ['veri'], dogrula: pusulaYenilemeSonrasiDurur }));
     for (const height of [419, 420]) {
       liste.push(senaryo(`takvim-gunu-${height}`, {
         gorunum: [761, height], sayfalar: ['takvim'], tweaks: { fontScale: 1.4 }, dogrula: kisaTakvim
@@ -247,11 +246,11 @@ const KUMELER = {
       ['secenek-yenileme', [1366, 768], 'light', raporYapisiSecenekYenileme],
       ['buyuk-yazi', [1440, 900], 'light', raporYapisiBuyukYazi, { tweaks: { fontScale: 1.25 } }],
       ['yakinlastirma-200', [960, 540], 'dark', raporYapisiYakinlastirma, { deviceScaleFactor: 2 }],
-      ['klavye', [1366, 768], 'light', raporYapisiKlavye, { tweaks: { reduceMotion: true } }],
-      ['geriye-uyum', [1366, 768], 'dark', raporYapisiGeriyeUyum, { tweaks: { reduceMotion: false } }],
+      ['klavye', [1366, 768], 'light', raporYapisiKlavye, { tweaks: { animations: false } }],
+      ['geriye-uyum', [1366, 768], 'dark', raporYapisiGeriyeUyum, { tweaks: { animations: true } }],
       ['portfoy', [768, 1024], 'light', raporYapisiPortfoy],
       ['isaretli-iddia', [1440, 900], 'light', raporYapisiIsaretliIddia, { dokunmatik: true }],
-      ['isaretli-iddia-koyu', [1366, 768], 'dark', raporYapisiIsaretliIddia, { tweaks: { reduceMotion: true }, ilkKorumaYanitsiz: true }]
+      ['isaretli-iddia-koyu', [1366, 768], 'dark', raporYapisiIsaretliIddia, { tweaks: { animations: false }, ilkKorumaYanitsiz: true }]
     ]) {
       liste.push(senaryo(`rapor-yapisi-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', dogrula, ...ek }));
     }
@@ -274,7 +273,7 @@ const KUMELER = {
       ['mobil-320-uzun-baslik', [320, 640], 'light', { gorsel: 'temel', ozelYapi: true, ozelBaslik: uzunBaslik }],
       ['buyuk-yazi', [1440, 900], 'light', { gorsel: 'ayrintili', ozelYapi: true, ozelBaslik: uzunBaslik }, { tweaks: { fontScale: 1.25 } }],
       ['yakinlastirma-200', [960, 540], 'dark', { gorsel: 'ayrintili', ayrinti: 'kapsamli' }, { deviceScaleFactor: 2 }],
-      ['klavye', [1366, 768], 'light', { gorsel: 'ayrintili', ayrinti: 'kapsamli', klavye: true }, { tweaks: { reduceMotion: true } }],
+      ['klavye', [1366, 768], 'light', { gorsel: 'ayrintili', ayrinti: 'kapsamli', klavye: true }, { tweaks: { animations: false } }],
       ['zorunlu-renk', [1366, 768], 'dark', { gorsel: 'ayrintili', zorunluRenk: true }],
       ['stil-yuklenemedi', [1366, 768], 'light', { gorsel: 'ayrintili', stilYok: true }, { vurgu: 'kehribar' }],
       ['dokunmatik-tablet', [768, 1024], 'light', { gorsel: 'duzyazi_agirlikli', riskleriKapat: true }, { dokunmatik: true, vurgu: 'gul' }]
@@ -299,7 +298,7 @@ const KUMELER = {
       ['bilesenler-kapali', [1366, 768], 'light', { eski: true }],
       ['buyuk-yazi', [1440, 900], 'light', { gorsel: 'ayrintili' }, { tweaks: { fontScale: 1.25 } }],
       ['yakinlastirma-200', [960, 540], 'dark', { gorsel: 'ayrintili' }, { deviceScaleFactor: 2 }],
-      ['klavye-hareket-azaltma', [1366, 768], 'light', { gorsel: 'ayrintili', klavye: true }, { tweaks: { reduceMotion: true }, vurgu: 'gul' }]
+      ['klavye-hareket-azaltma', [1366, 768], 'light', { gorsel: 'ayrintili', klavye: true }, { tweaks: { animations: false }, vurgu: 'gul' }]
     ]) {
       liste.push(senaryo(`rapor-bilesenleri-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', dogrula: raporBilesenleri, bilesenAyari, ...ek }));
     }
@@ -321,7 +320,7 @@ KUMELER.kompozisyon = function kompozisyon(liste) {
     ['mobil-320-koyu', [320, 640], 'dark', { dugmeyleTasi: true }],
     ['yakinlastirma-125', [1536, 864], 'light', {}, { deviceScaleFactor: 1.25 }],
     ['yakinlastirma-200', [960, 540], 'dark', {}, { deviceScaleFactor: 2 }],
-    ['klavye-hareket-azaltma', [1366, 768], 'light', { klavye: true, ozelYapi: true }, { tweaks: { reduceMotion: true }, vurgu: 'mavi' }],
+    ['klavye-hareket-azaltma', [1366, 768], 'light', { klavye: true, ozelYapi: true }, { tweaks: { animations: false }, vurgu: 'mavi' }],
     ['buyuk-yazi', [1440, 900], 'light', {}, { tweaks: { fontScale: 1.25 } }],
     ['zorunlu-renkler', [1366, 768], 'light', {}, { forcedColors: true }]
   ]) {
@@ -353,8 +352,8 @@ KUMELER.kaynakDonusum = function kaynakDonusum(liste) {
     ['mobil-320-koyu', [320, 640], 'dark', {}, { vurgu: 'gul' }],
     ['yakinlastirma-125', [1536, 864], 'light', { gorsel: 'ayrintili' }, { deviceScaleFactor: 1.25 }],
     ['yakinlastirma-200-koyu', [960, 540], 'dark', {}, { deviceScaleFactor: 2 }],
-    ['klavye-hareket-azaltma', [1366, 768], 'light', { klavye: true }, { tweaks: { reduceMotion: true }, vurgu: 'mavi' }],
-    ['klavye-koyu', [1920, 1080], 'dark', { klavye: true, kapak: 'acik' }, { tweaks: { reduceMotion: true }, vurgu: 'petrol' }],
+    ['klavye-hareket-azaltma', [1366, 768], 'light', { klavye: true }, { tweaks: { animations: false }, vurgu: 'mavi' }],
+    ['klavye-koyu', [1920, 1080], 'dark', { klavye: true, kapak: 'acik' }, { tweaks: { animations: false }, vurgu: 'petrol' }],
     ['buyuk-yazi', [1440, 900], 'light', { ayrinti: 'kapsamli' }, { tweaks: { fontScale: 1.25 } }],
     ['zorunlu-renkler', [1366, 768], 'light', {}, { forcedColors: true }],
     ['zorunlu-renkler-koyu', [1366, 768], 'dark', { gorsel: 'ayrintili' }, { forcedColors: true }],
@@ -373,7 +372,7 @@ KUMELER.gorsellestirme = function gorsellestirme(liste) {
   for (const [ad, gorunum, tema, gorselAyari, ek] of [
     ['masaustu-1920', [1920, 1080], 'light', { ayrinti: 'kapsamli', kume: 'rapor' }],
     ['dizustu-1440-koyu', [1440, 900], 'dark', { kume: 'katalog-a' }, { vurgu: 'mor' }],
-    ['dizustu-1366-klavye', [1366, 768], 'light', { klavye: true, kume: 'rapor' }, { tweaks: { reduceMotion: true }, vurgu: 'petrol' }],
+    ['dizustu-1366-klavye', [1366, 768], 'light', { klavye: true, kume: 'rapor' }, { tweaks: { animations: false }, vurgu: 'petrol' }],
     ['tablet-1024-koyu', [1024, 768], 'dark', { kume: 'katalog-b' }, { vurgu: 'kehribar' }],
     ['tablet-768', [768, 1024], 'light', { kume: 'katalog-c' }, { vurgu: 'gul' }],
     ['mobil-390', [390, 844], 'light', { kume: 'katalog-d' }],
@@ -433,14 +432,14 @@ async function kabukOlcumu(page) {
 }
 
 async function hazirla(context, s, url, hatalar) {
-  const tweaks = { appMode: s.kip, reduceMotion: true, theme: s.tema, accent: VURGU_RENKLERI[s.vurgu], ...(s.tweaks || {}) };
+  // Karşılama ve günün özeti kabuğu örter; bu koşu sayfaların kendisini ölçer.
+  const tweaks = { animations: false, dailyBrief: false, homeFocus: 'projects', theme: s.tema, accent: VURGU_RENKLERI[s.vurgu], ...(s.tweaks || {}) };
   if (s.sentetik) await sentetikOturum(context);
   if (s.logo) await sentetikLogo(context);
   if (s.pusula) await pusulaAcilisiniKaydet(context);
   await context.addInitScript(({ tweaks, kenar, sentetik }) => {
     localStorage.setItem('mergen_rota_data_mode_v1', sentetik ? 'actual' : 'demo');
-    localStorage.setItem('mergen_rota_mode_selected_v1', '1');
-    localStorage.setItem('mp_seen_welcome_v2', '1');
+    localStorage.setItem('mergen_rota_welcome_v3', '1');
     localStorage.setItem('mergen_rota_tweaks_v1', JSON.stringify(tweaks));
     localStorage.setItem('mergen_rota_sidebar_v1', JSON.stringify({ pinned: kenar !== 'gecici', collapsed: kenar !== 'sabit' }));
   }, { tweaks, kenar: s.kenar, sentetik: Boolean(s.sentetik) });
@@ -531,7 +530,7 @@ async function etkilesimler(page, s, kayit, outDir) {
   await secenekler.waitFor({ state: 'hidden' });
   if (await kurumsalFiltre.isVisible()) await kurumsalFiltre.click();
 
-  await page.locator('.tbl thead th .col-th-btn').first().click();
+  await page.locator('.tbl thead th .col-th-filter').first().click();
   const suzgec = page.locator('.col-filter-pop');
   await cek('sutun-suzgeci', suzgec);
   await page.keyboard.press('Escape');
@@ -635,7 +634,7 @@ async function calistir(outDir, suite, senaryolar) {
       signal.throwIfAborted();
       const gorunum = Array.isArray(s.gorunum) ? s.gorunum : GORUNUMLER[s.gorunum] || EK_GORUNUMLER[s.gorunum];
       const [width, height] = gorunum;
-      const kayit = { senaryo: s.ad, gorunum, tema: s.tema, vurgu: s.vurgu, kip: s.kip, kenar: s.kenar, sayfalar: {}, sayfaHatalari: [] };
+      const kayit = { senaryo: s.ad, gorunum, tema: s.tema, vurgu: s.vurgu, kenar: s.kenar, sayfalar: {}, sayfaHatalari: [] };
       rapor.push(kayit);
       let context;
       try {

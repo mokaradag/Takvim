@@ -1552,10 +1552,10 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
       {!refine.proposal && <div className="ers-modal-body">
         <fieldset className="ers-group">
           <legend>Kapsam</legend>
-          <div className="ers-segmented">
-            <label className={`ers-segment${refine.scope === 'bolum' ? ' is-active' : ''}${wholeDisabled ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'bolum'} onChange={() => chooseScope('bolum')} disabled={wholeDisabled} /><span>Bölümün tamamı</span></label>
-            <label className={`ers-segment${refine.scope === 'blok' ? ' is-active' : ''}${blockDisabled ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'blok'} disabled={blockDisabled} onChange={() => chooseScope('blok')} /><span>{blockScopeLabel(refine.blocks)}</span></label>
-            <label className={`ers-segment${refine.scope === 'secim' ? ' is-active' : ''}${!refine.selection || loading ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'secim'} disabled={!refine.selection || loading} onChange={() => chooseScope('secim')} /><span>Seçili metin</span></label>
+          <div className="seg">
+            <label className={`${refine.scope === 'bolum' ? ' is-active' : ''}${wholeDisabled ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'bolum'} onChange={() => chooseScope('bolum')} disabled={wholeDisabled} /><span>Bölümün tamamı</span></label>
+            <label className={`${refine.scope === 'blok' ? ' is-active' : ''}${blockDisabled ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'blok'} disabled={blockDisabled} onChange={() => chooseScope('blok')} /><span>{blockScopeLabel(refine.blocks)}</span></label>
+            <label className={`${refine.scope === 'secim' ? ' is-active' : ''}${!refine.selection || loading ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'secim'} disabled={!refine.selection || loading} onChange={() => chooseScope('secim')} /><span>Seçili metin</span></label>
           </div>
           {!sectionFits && <p className="ers-hint">Bölüm metni düzeltme boyutu sınırını (32 KiB ileti) aşıyor. Tek paragraftan bir pasaj seçin.</p>}
           {!refine.selection && !refine.blocks && <p className="ers-hint">Pasajı ya da birkaç paragrafı düzenlemek için önce metinde seçim yapın; imleç bir paragraftaysa o paragraf da seçilebilir.</p>}

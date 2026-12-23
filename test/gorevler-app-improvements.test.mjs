@@ -38,21 +38,6 @@ function read(relativePath) {
   return readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
 }
 
-function assertSimpleEntrySavingBoundary(source) {
-  const shellStart = source.indexOf('<div className="simple-entry-shell">');
-  const formStart = source.indexOf('<form className="simple-entry-card"', shellStart);
-  const formTagEnd = source.indexOf('>', formStart);
-  const formEnd = source.indexOf('</form>', formTagEnd);
-  const overlayStart = source.indexOf('<SavingOverlay active={saving}', formEnd);
-  const shellEnd = source.indexOf('</div>', overlayStart);
-
-  assert.ok(shellStart >= 0 && formStart > shellStart, 'etkileşimli form kayıt kabının içinde olmalıdır');
-  assert.match(source.slice(formStart, formTagEnd + 1), /inert=\{saving \? '' : undefined\}/);
-  assert.ok(formEnd > formTagEnd && overlayStart > formEnd, 'kayıt perdesi inert formdan sonra gelmelidir');
-  assert.ok(shellEnd > overlayStart, 'kayıt perdesi aynı kayıt kabının içinde kalmalıdır');
-  assert.doesNotMatch(source.slice(formStart, formEnd), /<SavingOverlay/);
-}
-
 /* ── 1 · Sorumlu kendi plan ve gerçekleşen tarihlerini yönetir ── */
 
 function assigneeState({ accessLevel = 'PARTIAL', assignable = [] } = {}) {
@@ -113,33 +98,23 @@ test('tarih talebi penceresi yalnızca doğrudan yazılamayan alanı sorar', () 
   assert.deepEqual(scheduleProposalRows([]), SCHEDULE_DATE_ROWS);
 });
 
-test('paneller talep penceresine yalnızca yazılamayan alanı geçirir', () => {
-  for (const path of [
-    'src/features/task-detail/TaskDrawer.jsx',
-    'src/features/task-detail/SimpleTaskDrawer.jsx'
-  ]) {
-    const source = read(path);
-    assert.match(source, /canControlSchedule && !canEditTargetFinish \? \['targetFinish'\] : null/);
-    assert.match(source, /fields=\{proposableScheduleFields\}/);
-  }
+test('çekmece talep penceresine yalnızca yazılamayan alanı geçirir', () => {
+  const source = read('src/features/task-detail/TaskDrawer.jsx');
+  assert.match(source, /canControlSchedule && !canEditTargetFinish \? \['targetFinish'\] : null/);
+  assert.match(source, /fields=\{proposableScheduleFields\}/);
 });
 
 /* ── 2 · Kayıt göstergeleri ─────────────────────────────────── */
 
-test('kayıt sürerken dönen halka ve perde gösterilir', () => {
+test('kayıt sürerken dönen halka gösterilir ve alanlar kapanır', () => {
   const loader = read('src/components/Loader.jsx');
   assert.match(loader, /export function Spinner/);
   assert.match(loader, /export function ButtonSpinner/);
-  assert.match(loader, /export function SavingOverlay/);
 
-  const panel = read('src/features/simple/SimpleModePanel.jsx');
-  assert.match(panel, /<SavingOverlay active=\{saving\}/);
-  assert.match(panel, /<ButtonSpinner busy=\{saving\}/);
-  assertSimpleEntrySavingBoundary(panel);
-
-  const tasksView = read('src/features/tasks/TasksView.jsx');
-  assert.match(tasksView, /beginTaskDraft/);
-  assert.doesNotMatch(tasksView, /<ButtonSpinner/);
+  // Kayıt sürerken alanlar hem fareye hem klavyeye kapalıdır.
+  const composer = read('src/features/task-detail/TaskComposer.jsx');
+  assert.match(composer, /<fieldset className="composer-body" disabled=\{isSaving\}>/);
+  assert.match(composer, /isSaving \? <Spinner size=\{13\} \/>/);
 
   const drawer = read('src/features/task-detail/TaskDrawer.jsx');
   assert.match(drawer, /isSaving \? <Spinner size=\{13\} \/> : <Icons.Save size=\{14\} \/>/);
@@ -150,7 +125,6 @@ test('kayıt sürerken dönen halka ve perde gösterilir', () => {
   const css = read('src/app/styles/components.css');
   assert.match(css, /\.app-spinner \{/);
   assert.match(css, /@keyframes app-spin/);
-  assert.match(css, /\.saving-overlay \{/);
 });
 
 test('kalıcılaştırma kuyruğu yeniden bağlanmada diriltilir', async () => {
@@ -190,19 +164,13 @@ test('görev künyesi oluşturanın adını görev satırından okur', () => {
   assert.match(repository, /createdBySicil: row\.VisibleCreatedBySicil == null/);
 });
 
-test('paneldeki sorumlu kartı görev kapsamlı fotoğraf kimliklerini taşır', () => {
-  for (const path of [
-    'src/features/task-detail/TaskDrawer.jsx',
-    'src/features/task-detail/SimpleTaskDrawer.jsx'
-  ]) {
-    const source = read(path);
-    assert.match(source, /assigneeAvatarIdentities: local\.assigneeAvatarIdentities/);
-  }
+test('görev penceresindeki sorumlu kartı görev kapsamlı fotoğraf kimliklerini taşır', () => {
+  assert.match(read('src/features/task-detail/useTaskEditorFields.jsx'), /assigneeAvatarIdentities: task\.assigneeAvatarIdentities/);
 });
 
 /* ── 4 · Kenar çubuğu hızlı eylemleri ───────────────────────── */
 
-test('kip, tema ve oturum eylemleri kenar çubuğunun altında yer alır', () => {
+test('tema ve oturum eylemleri kenar çubuğunun altında yer alır', () => {
   const shell = read('src/components/shell/AppShell.jsx');
   assert.doesNotMatch(shell, /QuickActions/);
   assert.match(shell, /const signOutState = useSignOut\(\);/);
@@ -210,10 +178,6 @@ test('kip, tema ve oturum eylemleri kenar çubuğunun altında yer alır', () =>
 
   const sidebar = read('src/components/shell/SidebarUserPanel.jsx');
   assert.match(sidebar, /signOutState/);
-  assert.match(sidebar, /sidebar-mode-toggle/);
-  assert.match(sidebar, /role="group" aria-label="Çalışma kipi"/);
-  assert.match(sidebar, /aria-pressed=\{simpleMode\}/);
-  assert.match(sidebar, /aria-pressed=\{!simpleMode\}/);
   assert.match(sidebar, /onToggleTheme/);
   assert.match(sidebar, /onClick=\{signOut\}/);
   assert.doesNotMatch(sidebar, /useSignOut\(\)/);
@@ -269,13 +233,15 @@ test('faset yüklemi satır süzmesiyle aynı sonucu verir', () => {
 
 test('gelişmiş panel kilometre taşı anahtarı sunar ve süreyi sıfırlar', () => {
   const drawer = read('src/features/task-detail/TaskDrawer.jsx');
-  assert.match(drawer, /function milestonePatch\(date\)/);
-  assert.match(drawer, /\{ milestone: true, isMilestone: true, plannedStart: day, plannedFinish: day \}/);
+  const strip = read('src/features/task-detail/taskDateStrip.js');
+  assert.match(strip, /function milestonePatch\(date\)/);
+  assert.match(strip, /\{ milestone: true, isMilestone: true, plannedStart: day, plannedFinish: day \}/);
   assert.match(drawer, /label="Kilometre taşı"/);
   // Anahtar TEK bir düğmedir: `<label>` sarmalayıcısı tıklamayı ikinci kez
   // ileterek değeri geri alıyordu.
-  assert.match(drawer, /<button\s+type="button"\s+role="switch"/);
-  assert.doesNotMatch(drawer, /<label className=\{`toggle-field/);
+  const fields = read('src/features/task-detail/taskFields.jsx');
+  assert.match(fields, /<button\s+type="button"\s+role="switch"/);
+  assert.doesNotMatch(fields, /<label className=\{`toggle-field/);
   // Yedek günün TEK sahibi `milestonePatch`tir. Çağıran kendi `today()`
   // yedeğini eklerse truthy bir `Date` geçirir, kanonik yedek atlanır ve
   // tarihsiz bir görevde sunucuya ISO metin yerine `Date` giderdi.
@@ -364,10 +330,11 @@ test('Gantt denetimleri Türkçedir ve toplu genişlet/daralt sunar', () => {
   assert.match(controls, /Genişlet/);
   assert.match(controls, /Daralt/);
   assert.match(controls, /Seviye/);
+  assert.match(read('src/features/gantt/GanttZoom.jsx'), /Yakınlaştırma/);
 
   for (const path of ['src/features/gantt/GanttView.jsx', 'src/features/gantt/WbsGanttView.jsx']) {
     const source = read(path);
-    assert.match(source, /Yakınlaştırma/);
+    assert.match(source, /<GanttZoom/);
     assert.match(source, /<GanttOutlineControls/);
     assert.doesNotMatch(source, />Zoom</);
   }
@@ -588,7 +555,7 @@ test('inceleme bulguları: dışa aktarma türleri, yerel gün ve proje sorumlus
   assert.doesNotMatch(source, /new Date\(\)\.toISOString\(\)/);
 });
 
-test('inceleme bulguları: dışa aktarma menüsü, kayıt perdesi ve erişilebilirlik', () => {
+test('inceleme bulguları: dışa aktarma menüsü ve erişilebilirlik', () => {
   const menu = read('src/components/shell/ProjectExportMenu.jsx');
   // Yeniden giriş engellenir ve düğmeler kapanır: iki tıklama iki çalışma
   // kitabı kurup iki indirme başlatıyordu.
@@ -598,15 +565,11 @@ test('inceleme bulguları: dışa aktarma menüsü, kayıt perdesi ve erişilebi
   assert.match(menu, /catch \(error\)/);
   assert.match(menu, /setFailure\(/);
 
-  // Kayıt sürerken form klavyeye de kapanır.
-  const panel = read('src/features/simple/SimpleModePanel.jsx');
-  assertSimpleEntrySavingBoundary(panel);
-
   // Görev tablosunun erişilebilir adı vardır.
   assert.match(read('src/features/tasks/TasksView.jsx'), /aria-label="Görevler"/);
 
   // Kilometre taşı yedeği kanonik ISO gündür.
-  assert.match(read('src/features/task-detail/TaskDrawer.jsx'), /const day = date \|\| fmtISO\(today\(\)\);/);
+  assert.match(read('src/features/task-detail/taskDateStrip.js'), /const day = date \|\| fmtISO\(today\(\)\);/);
 
   // Arama önceliği kimliğiyle ve etiketiyle tarar (Gantt'ın eski davranışı).
   const facets = read('src/features/tasks/taskTableFacets.js');
@@ -618,14 +581,11 @@ test('görev tablosunun eylem sütunu sağa yapışır ve sütunlar daraltıldı
   assert.match(css, /\.tasks-actions-col,\s*\n\.tasks-actions-cell \{[^}]*position: sticky/);
   assert.match(css, /\.tasks-actions-col,\s*\n\.tasks-actions-cell \{[^}]*right: 0/);
   assert.match(css, /\.tasks-table thead th \{ white-space: nowrap; \}/);
-  assert.match(css, /@container gorevler-tablosu \(max-width: 1150px\)/);
+  assert.match(css, /@container gorevler-tablosu \(max-width: 1180px\)/);
 
   const view = read('src/features/tasks/TasksView.jsx');
   assert.match(view, /className="tasks-actions-cell"/);
   assert.match(view, /className="tasks-actions-col"/);
   // Tarih sütunları eski 130 piksellik alt sınırı taşımaz.
   assert.doesNotMatch(view, /label="Başlangıç" style=\{\{ minWidth: 130 \}\}/);
-
-  const simple = read('src/features/tasks/SimpleTasksView.jsx');
-  assert.match(simple, /className="tasks-actions-cell"/);
 });

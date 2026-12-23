@@ -258,12 +258,11 @@ test('kenar çubuğu footer kısayolu kaldırıldı, Yardım sayfası ve gezinme
   }
   // Yardım sayfası ve gezinme öğesi yerinde.
   assert.match(navigation, /id: 'yardim'/);
-  assert.match(shell, /case 'yardim': return <HelpView \/>;/);
+  assert.match(shell, /case 'yardim': return <HelpView onOpenWelcome=\{openWelcome\} \/>;/);
 
-  // Tema, kip ve oturum kapatma denetimleri alt araç alanında korunur.
+  // Tema ve oturum kapatma denetimleri alt araç alanında korunur.
   assert.match(panel, /onToggleTheme/);
   assert.match(panel, /aria-label="Temayı değiştir"/);
-  assert.match(panel, /sidebar-mode-toggle/);
   assert.match(panel, /title="Oturumu kapat"/);
   assert.match(panel, /signOutState/);
   assert.doesNotMatch(panel, /useSignOut\(\)/);
@@ -310,17 +309,23 @@ test('tüm üretim Avatar/AvatarStack çağrıları kişi veya kanonik kimlik ta
     'src/components/shell/ProjectCreateDialog.jsx',
     'src/features/tasks/TasksView.jsx',
     'src/features/gantt/GanttView.jsx',
-    'src/features/simple/SimpleModePanel.jsx',
+    'src/features/task-detail/ComposerPeople.jsx',
+    'src/features/dashboard/Horizon.jsx',
+    'src/features/daily-brief/DailyBrief.jsx',
     'src/features/project/ProjectWorkspaceView.jsx',
-    // Raporlar "Kaynak kullanımı" ve Özet "Ekip iş yükü" kartları avatarı artık
-    // ortak kişi ölçüm tablosu üzerinden çizer; kimlik güvencesi orada aranır.
-    'src/components/PeopleMetricTable.jsx',
+    // Ana sayfa bileşenleri avatarı kişi satırı ve görev satırı üzerinden çizer.
+    'src/features/dashboard/widgets/lists.jsx',
+    'src/features/dashboard/widgets/parts.jsx',
     'src/features/kanban/KanbanView.jsx',
-    'src/features/dashboard/DashboardView.jsx',
+    'src/features/dashboard/KpiTaskModal.jsx',
+    'src/features/dashboard/TaskBreakdown.jsx',
     'src/features/task-detail/TaskDrawer.jsx',
     'src/features/task-detail/ReadOnlyTaskDrawer.jsx',
     'src/features/calendar/CalendarView.jsx',
-    'src/features/team/TeamView.jsx'
+    // Ekip: harita ve tablo adı, kişi masası, kişi özeti.
+    'src/features/team/LoadMap.jsx',
+    'src/features/team/PersonDesk.jsx',
+    'src/features/team/PersonSummary.jsx'
   ];
 
   const pattern = /<Avatar(?:Stack)?\s[^>]*\/>/g;
@@ -356,7 +361,10 @@ test('kişi dizini bağlamı DOM düğümü eklemez ve kabuk ızgarasını bozma
   assert.match(context, /<PeopleDirectoryContext\.Provider value=\{lookup\}>\{children\}<\/PeopleDirectoryContext\.Provider>/);
 
   const shell = read('src/components/shell/AppShell.jsx');
-  const gridIndex = shell.indexOf('return (\n    <div className={`app app-mode-');
+  const scopeIndex = shell.indexOf('<TaskOrganizationFilterProvider ');
+  const gridIndex = shell.indexOf('<div className={`app sidebar-is-');
+  assert.ok(scopeIndex > 0 && scopeIndex < gridIndex);
+  assert.ok(shell.indexOf('</TaskOrganizationFilterProvider>') > shell.indexOf('</PeopleDirectoryProvider>'));
   const providerIndex = shell.indexOf('<PeopleDirectoryProvider people={directoryPeople}>');
   assert.ok(gridIndex > 0 && providerIndex > gridIndex, 'sağlayıcı .app ızgarasının içinde olmalıdır');
 });

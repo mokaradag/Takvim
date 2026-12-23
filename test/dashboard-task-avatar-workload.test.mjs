@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { selectDashboardWorkload } from '../src/features/dashboard/workloadProjection.js';
+import { teamLoad } from '../src/features/dashboard/homeMetrics.js';
 import { parseDate } from '../src/scheduling/dates/index.js';
 
 test('pano iş yükü görev kapsamlı Sicil kimliğini ve fotoğrafı genel dizin olmadan korur', () => {
-  const rows = selectDashboardWorkload([{
+  const rows = teamLoad([{
     id: 'task-1',
     status: 'in_progress',
     targetFinish: '2026-09-03',
@@ -19,7 +19,7 @@ test('pano iş yükü görev kapsamlı Sicil kimliğini ve fotoğrafı genel diz
 });
 
 test('aynı adlı çalışanlar Sicil ile ayrılır ve yanlış dizin fotoğrafı kullanılmaz', () => {
-  const rows = selectDashboardWorkload([{
+  const rows = teamLoad([{
     id: 'task-1',
     status: 'planned',
     targetFinish: '2026-09-03',
@@ -40,7 +40,7 @@ test('aynı adlı çalışanlar Sicil ile ayrılır ve yanlış dizin fotoğraf�
 
 test('boş görev projeksiyonu eski sorumlu adlarına düşer ve karma kimlikler tek Sicil satırında birleşir', () => {
   const people = [{ id: 'person-1', name: 'Ayşe Demir', employeeNo: '940002', photoUrl: '/photo/ayse' }];
-  const rows = selectDashboardWorkload([
+  const rows = teamLoad([
     {
       id: 'task-1',
       status: 'planned',
@@ -60,13 +60,13 @@ test('boş görev projeksiyonu eski sorumlu adlarına düşer ve karma kimlikler
 
   assert.equal(rows.length, 1);
   assert.equal(rows[0].id, 'sicil:940002');
-  assert.equal(rows[0].total, 2);
+  assert.equal(rows[0].items.length, 2);
   assert.equal(rows[0].person.photoUrl, '/photo/ayse');
 });
 
 test('boş sorumlu adları elenirken izleyen sorumlunun kimlik sırası korunur', () => {
   const people = [{ id: 'person-2', name: 'Ayşe Demir', employeeNo: '940002', photoUrl: '/photo/ayse' }];
-  const rows = selectDashboardWorkload([{
+  const rows = teamLoad([{
     id: 'task-1',
     status: 'planned',
     targetFinish: '2026-09-03',

@@ -88,7 +88,8 @@ function isPartialProject(project) {
   return project?.accessLevel === 'PARTIAL' || project?.schedulingCapability === 'SUPPRESSED_PARTIAL';
 }
 
-export function buildPortfolioSchedule({ tasks = [], projects = [], calendars = [] } = {}) {
+export function buildPortfolioSchedule({ tasks = [], projects = [], calendars = [], unloadedTasks } = {}) {
+  const missing = new Set(unloadedTasks?.projects?.map((entry) => projectKey(entry.projectId)));
   const projectsById = new Map(projects.map((project) => [projectKey(project.id), project]));
   const tasksById = new Map(tasks.filter((task) => task?.id).map((task) => [taskKey(task.id), task]));
   const tasksByProjectId = new Map(projects.map((project) => [projectKey(project.id), []]));
@@ -116,8 +117,11 @@ export function buildPortfolioSchedule({ tasks = [], projects = [], calendars = 
 
   for (const project of projects) {
     const projectTasks = tasksByProjectId.get(projectKey(project.id)) || [];
-    if (isPartialProject(project)) {
+    if (isPartialProject(project) || missing.has(projectKey(project.id))) {
       const suppressed = suppressedProjectSchedule(project.id);
+      if (!isPartialProject(project)) suppressed.error = {
+        code: 'HISTORY_REQUIRED', message: 'Kritik yol için eski tamamlanmış görevleri yükleyin.'
+      };
       projectSchedules[project.id] = suppressed;
       warnings.push({ scope: 'project', projectId: project.id, ...suppressed.error });
       continue;

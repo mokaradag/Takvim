@@ -24,8 +24,10 @@ export function normalizeActivityQuery(input = {}, actor, now) {
   const taskId = input.taskId ? canonicalActualId(input.taskId) : null;
   if (input.taskId && !taskId) invalid('Görev filtresi geçersiz.');
   const kind = input.kind || '';
+  const taskText = String(input.taskText || '').trim();
+  if (taskText.length > 200) invalid('Görev süzgeci en fazla 200 karakter olabilir.');
   if (!['', 'created', 'updated', 'completed', 'deleted'].includes(kind)) invalid('Hareket türü geçersiz.');
-  return { ...range, scope, page, pageSize, projectId, taskId, person, kind,
+  return { ...range, scope, page, pageSize, projectId, taskId, taskText, person, kind,
     ...Object.fromEntries(['directorate', 'department', 'unit'].map((field) => [field, String(input[field] || '').slice(0, 1000)])) };
 }
 
@@ -46,6 +48,10 @@ const EVIDENCE_ACTIVITY_DETAIL_APPLY = `CROSS APPLY (SELECT TOP (@activityDetail
     ) s
     JOIN dbo.MR_AuditLog detail ON detail.AuditId = s.AuditId
     WHERE s.DetailFirst = 1 OR s.DetailLast = 1 ORDER BY s.AuditId) e`;
+
+// Yalnızca sabit SQL alanları kullanılır. Arama metni parametredir.
+const titleMatches = (field) => `(CHARINDEX(@taskText, ${field} COLLATE Turkish_100_CI_AS) > 0
+  OR CHARINDEX(@taskText, ${field} COLLATE Latin1_General_100_CI_AS) > 0)`;
 
 export const TASK_ACTIVITY_SQL = `
   DROP TABLE IF EXISTS #TaskActivityPage, #TaskActivityGroups, #TaskActivityScope;
@@ -94,6 +100,7 @@ export const TASK_ACTIVITY_SQL = `
   SELECT DISTINCT ProjectId, ProjectName, ProjectCode FROM #TaskActivityScope WHERE ProjectId IS NOT NULL ORDER BY ProjectName, ProjectId;
 
   SELECT ActionGroup, EntityId, ActorSicil, ProjectId, MAX(OccurredAt) AS OccurredAt, MAX(AuditId) AS LastAuditId, COUNT(*) AS EventCount,
+    MAX(CASE WHEN LEN(@taskText) > 0 AND ${titleMatches('CurrentTitle')} THEN 1 ELSE 0 END) AS CurrentNameMatch,
     MAX(CompletionEvent) AS Completed,
     MAX(CASE WHEN Kind = 'deleted' THEN 1 ELSE 0 END) AS Deleted,
     MAX(CASE WHEN Kind = 'created' THEN 1 ELSE 0 END) AS Created
@@ -105,6 +112,16 @@ export const TASK_ACTIVITY_SQL = `
   GROUP BY ActionGroup, EntityId, ActorSicil, ProjectId;
   DELETE FROM #TaskActivityGroups WHERE @kind <> '' AND @kind <> CASE WHEN Deleted = 1 THEN 'deleted'
     WHEN Created = 1 THEN 'created' WHEN Completed = 1 THEN 'completed' ELSE 'updated' END;
+  -- Görev adı araması yetkisi doğrulanmış kümede çalışır. İşlemin bütünü birlikte
+  -- kalır; adı değişmiş görev eski adıyla da bulunur.
+  IF LEN(@taskText) > 0
+    DELETE g FROM #TaskActivityGroups g WHERE g.CurrentNameMatch = 0 AND NOT EXISTS (
+      SELECT 1 FROM #TaskActivityScope s JOIN dbo.MR_AuditLog named ON named.AuditId = s.AuditId
+      CROSS APPLY (VALUES (COALESCE(JSON_VALUE(named.AfterJson, '$.Title'), JSON_VALUE(named.AfterJson, '$.task'))),
+        (COALESCE(JSON_VALUE(named.BeforeJson, '$.Title'), JSON_VALUE(named.BeforeJson, '$.task')))) historical(Title)
+      WHERE s.ActionGroup = g.ActionGroup AND s.EntityId = g.EntityId AND s.ActorSicil = g.ActorSicil
+        AND (s.ProjectId = g.ProjectId OR (s.ProjectId IS NULL AND g.ProjectId IS NULL))
+        AND ${titleMatches('historical.Title')});
   DECLARE @total int = (SELECT COUNT(*) FROM #TaskActivityGroups);
   DECLARE @lastPage int = CASE WHEN @total = 0 THEN 0 ELSE (@total - 1) / @pageSize END;
   DECLARE @safePage int = CASE WHEN @page > @lastPage THEN @lastPage ELSE @page END;
@@ -199,6 +216,7 @@ export async function readTaskActivityReport(executor, actor, input = {}, now, {
   for (const key of ['page', 'pageSize', 'person']) request.input(key, sql.Int, key === 'pageSize' && evidenceSnapshotLimit != null ? evidenceSnapshotLimit + 1 : key === 'page' && evidenceSnapshotLimit != null ? 0 : query[key]);
   request.input('projectId', sql.UniqueIdentifier, query.projectId);
   request.input('taskIdText', sql.NVarChar(36), query.taskId);
+  request.input('taskText', sql.NVarChar(200), query.taskText);
   for (const key of ['scope', 'kind', 'directorate', 'department', 'unit']) request.input(key, sql.NVarChar(1000), query[key]);
   let statement = TASK_ACTIVITY_SQL;
   if (analyzedActivityLimit != null) {

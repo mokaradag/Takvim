@@ -26,8 +26,8 @@ export function toggleKanbanSort(state, boardId) {
 }
 
 export const KANBAN_SORT_LABELS = Object.freeze({
-  asc: 'Hedef: eskiden yeniye',
-  desc: 'Hedef: yeniden eskiye'
+  asc: 'Termin: eskiden yeniye',
+  desc: 'Termin: yeniden eskiye'
 });
 
 /**

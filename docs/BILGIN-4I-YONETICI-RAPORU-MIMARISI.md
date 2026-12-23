@@ -808,7 +808,7 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
 
 > **Varsayılanda sade. Gerektiğinde güçlü. Her yerde özenli.**
 
-Stüdyo, Raporlar sayfasında "Yönetici Raporu" sekmesidir (yalnızca Kapsamlı Kip, Bilgin etkinse görünür; Demo Kipinde
+Stüdyo, Raporlar sayfasında "Yönetici Raporu" sekmesidir (Bilgin etkinse görünür; Demo Kipinde
 gerçek sistem gerektirdiğini söyler). Yeni bir rapor motoru değildir: 4I-A kanıt kurucusunu, 4I-B yazarını ve 4I-C belge
 üreticisini mevcut sözleşmeleriyle düzenler. Özellik bayrağı `MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED` (varsayılan
 kapalı); ayrıca Bilgin etkin olmalı ve `report.writer` etkin bir modele eşlenmiş olmalıdır.

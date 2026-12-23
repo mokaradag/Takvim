@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createElement } from 'react';
+import { click, mountDom } from './helpers/clientDomHarness.mjs';
+import { filterState } from './helpers/columnFilterFixtures.mjs';
 import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 import { departmentKey, unitKey } from '../src/domain/organization/organizationHierarchy.js';
 const { KpiTaskModal } = await import('../src/features/dashboard/KpiTaskModal.jsx');
@@ -40,9 +43,9 @@ test('KPI sütunları çapraz süzülür; aynı adlar Sicil ile ayrılır ve gö
   column(view, 'Bitiş').props.onFilter({ mode: 'after', from: '2026-09-14' }); view.render();
   assert.deepEqual(rows(view).map((row) => row.key), ['b']);
   column(view, 'Bitiş').props.onFilter(null);
-  column(view, 'Hedef').props.onFilter({ mode: 'before', to: '2026-09-13' }); view.render();
+  column(view, 'Termin').props.onFilter({ mode: 'before', to: '2026-09-13' }); view.render();
   assert.deepEqual(rows(view).map((row) => row.key), ['a']);
-  column(view, 'Hedef').props.onFilter(null);
+  column(view, 'Termin').props.onFilter(null);
   column(view, 'Durum').props.onFilter(['overdue']); view.render();
   assert.deepEqual(rows(view).map((row) => row.key), ['a']);
   column(view, 'Durum').props.onFilter([]);
@@ -94,33 +97,25 @@ for (const pageSize of [5, 6]) test(`${pageSize} satırlık kart sayfası küç�
 });
 
 const { DashboardView } = await import('../src/features/dashboard/DashboardView.jsx');
-const { DashboardPagination, DashboardResultLimit } = await import('../src/features/dashboard/DashboardListControls.jsx');
-const { PeopleMetricTable } = await import('../src/components/PeopleMetricTable.jsx');
+const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
 
-test('Özet kartları ayrı sayfalanır ve sonuç sınırları birbirinden bağımsız değişir', () => {
+test('Ana sayfada sığmayan satırlar kaybolmaz; büyütülen bileşen ötekileri değiştirmez', () => {
   const data = Array.from({ length: 24 }, (_, id) => ({
     ...tasks[0], id: String(id), projectId: `p${id}`, proje: `Proje ${id}`, task: `Görev ${id}`,
     targetFinish: '2099-12-31', sorumlu: [`Kişi ${id}`], assigneeIds: [String(id)]
   }));
-  globalThis[CLIENT_STATE] = { workspace: { tasks: data }, people: data.map((task) => ({ id: task.id, name: task.sorumlu[0] })), actions: {} };
-  globalThis.document = { addEventListener() {}, removeEventListener() {} };
-  const view = mountComponent(DashboardView, { onNavigate() {} });
-  const pager = (label) => findElement(view.output, (node) => node.type === DashboardPagination && node.props.label === label);
-  const limit = (label) => findElement(view.output, (node) => node.props?.right?.type === DashboardResultLimit && node.props.right.props.label === label).props.right;
-  const workload = () => findElement(view.output, (node) => node.type === PeopleMetricTable).props.rows;
+  const state = { ...filterState(data), people: data.map((task) => ({ id: task.id, name: task.sorumlu[0] })) };
+  const Screen = () => createElement(TaskOrganizationFilterProvider, null,
+    createElement(DashboardView, { focusPreference: 'projects', layout: 'projects:projects,available', onFocusChange() {}, onNavigate() {} }));
+  const view = mountDom(Screen, {}, state);
+  const widget = (id) => view.host.querySelector(`[data-widget="${id}"]`);
   try {
-    assert.equal(pager('Projeler').props.rows.length, 5);
-    assert.equal(pager('Portföy sağlığı').props.rows.length, 6);
-    pager('Projeler').props.setPage(1); view.render();
-    assert.equal(pager('Projeler').props.page, 1);
-    assert.equal(pager('Portföy sağlığı').props.page, 0);
-    assert.equal(workload().length, 5);
-    limit('Ekip iş yükü').props.onChange(20); view.render();
-    assert.equal(workload().length, 20);
-    assert.equal(limit('Yaklaşan teslimler').props.value, 5);
-    limit('Yaklaşan teslimler').props.onChange(10); view.render();
-    assert.equal(limit('Yaklaşan teslimler').props.value, 10);
-    assert.equal(workload().length, 20);
-    assert.equal(data.length, 24);
-  } finally { view.unmount(); delete globalThis[CLIENT_STATE]; delete globalThis.document; }
+    assert.equal(widget('projects').querySelectorAll('tbody tr').length, 5);
+    assert.equal(widget('available').querySelectorAll('li').length, 5);
+    assert.equal(widget('available').querySelector('.widget-more').textContent, '19 satır daha');
+    click(widget('projects').querySelector('.widget-more'));
+    const dialog = document.querySelector('.widget-window');
+    assert.equal(dialog.querySelectorAll('tbody tr').length, 24);
+    assert.equal(widget('available').querySelectorAll('li').length, 5);
+  } finally { view.unmount(); }
 });

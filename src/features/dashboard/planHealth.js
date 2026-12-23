@@ -111,8 +111,7 @@ export const PLAN_HYGIENE_CHECKS = Object.freeze([
   Object.freeze({
     id: 'targetFinish',
     label: 'Terminsiz görev',
-    explain: 'Hedef bitişi olmayan görev ne gecikebilir ne de yaklaşan teslimlerde listelenebilir.',
-    simpleExplain: 'Termini olmayan görev ne gecikebilir ne de yaklaşan teslimlerde listelenebilir.',
+    explain: 'Termini olmayan görev ne gecikebilir ne de yaklaşan teslimlerde listelenebilir.',
     isMissing: (task) => !task.targetFinish
   }),
   Object.freeze({
@@ -129,14 +128,8 @@ export const PLAN_HYGIENE_CHECKS = Object.freeze([
   })
 ]);
 
-/**
- * Temel Kipin "Görev kalitesi" kartına giren denetimler.
- *
- * Temel Kip planlanan tarihleri ve dağılım ağacını hiç göstermez; kullanıcının
- * düzeltebileceği tek eksik, gördüğü iki alandır. Kısa açıklama isteğe bağlı
- * olduğu için denetlenmez.
- */
-export const SIMPLE_QUALITY_CHECK_IDS = Object.freeze(['assignee', 'targetFinish']);
+/** Plan ayrıntılarını kapatan kullanıcıya gösterilen denetimler: gördüğü iki alan. */
+export const CORE_HYGIENE_CHECK_IDS = Object.freeze(['assignee', 'targetFinish']);
 
 /**
  * Açık (tamamlanmamış) görevler üzerinde plan bütünlüğü denetimlerini uygular.
@@ -164,8 +157,6 @@ export function selectPlanHygiene(tasks, people = null, checkIds = null) {
       id: check.id,
       label: check.label,
       explain: check.explain,
-      // Dili farklı olan denetimler Temel karşılığını taşır (bkz. simpleExplain).
-      simpleExplain: check.simpleExplain,
       value: items.length,
       items
     };

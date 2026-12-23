@@ -8,12 +8,9 @@ import {
   normalizeRepositoryError
 } from '../src/data/contracts/appRepository.js';
 import { createMockRepository } from '../src/data/mock/createMockRepository.js';
-import {
-  createTaskUpdateTracker,
-  reconcileTaskDraft,
-  taskDraftValuesEqual
-} from '../src/features/task-detail/taskDraft.js';
-import { NAV_ITEMS, PAGE_META } from '../src/components/shell/navigation.js';
+import { PAGE_META, isPlanView, navigationItems } from '../src/components/shell/navigation.js';
+
+const NAV_ITEMS = navigationItems(true);
 
 function seed() {
   return {
@@ -289,118 +286,6 @@ test("sahte depo failLoad sıralı deneme numarası alır", async () => {
   assert.deepEqual(attempts, [1, 2]);
 });
 
-test("görev taslak eşitliği ilkel değer için Object.is kullanır", () => {
-  assert.equal(taskDraftValuesEqual(Number.NaN, Number.NaN), true);
-  assert.equal(taskDraftValuesEqual(0, -0), false);
-  assert.equal(taskDraftValuesEqual('x', 'x'), true);
-  assert.equal(taskDraftValuesEqual('x', 'y'), false);
-});
-
-test("görev taslak eşitliği iç diziyi özyinelemeli karşılaştırır", () => {
-  assert.equal(taskDraftValuesEqual([1, ['x', { a: 2 }]], [1, ['x', { a: 2 }]]), true);
-  assert.equal(taskDraftValuesEqual([1, ['x', { a: 2 }]], [1, ['x', { a: 3 }]]), false);
-});
-
-test("görev taslak eşitliği dizi ve dizi olmayan uyuşmazlığını reddeder", () => {
-  assert.equal(taskDraftValuesEqual([], {}), false);
-  assert.equal(taskDraftValuesEqual([], null), false);
-});
-
-test("görev taslak eşitliği farklı uzunluklu diziyi reddeder", () => {
-  assert.equal(taskDraftValuesEqual([1], [1, 2]), false);
-});
-
-test("görev taslak eşitliği nesne anahtarı eklenme sırasını yok sayar", () => {
-  assert.equal(taskDraftValuesEqual({ a: 1, b: 2 }, { b: 2, a: 1 }), true);
-});
-
-test("görev taslak eşitliği farklı anahtar kümeli nesneyi reddeder", () => {
-  assert.equal(taskDraftValuesEqual({ a: 1 }, { a: 1, b: undefined }), false);
-});
-
-test("görev taslak eşitliği kayıt ve ilkel değer uyuşmazlığını reddeder", () => {
-  assert.equal(taskDraftValuesEqual({ a: 1 }, 1), false);
-});
-
-test("reconcileTaskDraft eksik yerel taslağı kanonik veriye döndürür", () => {
-  const canonical = { id: 't1', task: 'Canonical' };
-  const result = reconcileTaskDraft(canonical, null, new Set(['task']));
-  assert.deepEqual(result.task, canonical);
-  assert.equal(result.dirtyFields.size, 0);
-});
-
-test("reconcileTaskDraft eksik kanonik görevi boş kayda döndürür", () => {
-  const result = reconcileTaskDraft(null, { task: 'Local' }, new Set(['task']));
-  assert.equal(result.task.task, 'Local');
-  assert.deepEqual([...result.dirtyFields], ['task']);
-});
-
-test("reconcileTaskDraft yalnızca değişmiş işaretli yerel alanı korur", () => {
-  const result = reconcileTaskDraft(
-    { task: 'Server', status: 'done', description: 'Server note' },
-    { task: 'Local', status: 'todo', description: 'Local note' },
-    new Set(['task', 'description'])
-  );
-  assert.deepEqual(result.task, { task: 'Local', status: 'done', description: 'Local note' });
-});
-
-test("reconcileTaskDraft kanonik değerle eşleşen değişmiş alanı temizler", () => {
-  const result = reconcileTaskDraft({ task: 'Same' }, { task: 'Same' }, new Set(['task']));
-  assert.equal(result.dirtyFields.size, 0);
-});
-
-test("reconcileTaskDraft verilen değişmiş alan kümesini değiştirmez", () => {
-  const dirty = new Set(['task']);
-  reconcileTaskDraft({ task: 'Same' }, { task: 'Same' }, dirty);
-  assert.deepEqual([...dirty], ['task']);
-});
-
-test("reconcileTaskDraft eksik yerel alanı değer uydurmadan değişmiş tutar", () => {
-  const result = reconcileTaskDraft({ task: 'Server' }, {}, new Set(['task']));
-  assert.equal(result.task.task, 'Server');
-  assert.deepEqual([...result.dirtyFields], ['task']);
-});
-
-test("görev güncelleme izleyicisi boş ve başarılı başlar", async () => {
-  const tracker = createTaskUpdateTracker();
-  assert.equal(tracker.getPendingCount(), 0);
-  assert.equal(tracker.getFailure(), null);
-  assert.deepEqual(await tracker.waitForIdle(), { ok: true, value: null });
-});
-
-test("görev güncelleme izleyicisi Promise olmayan sonucu kabul eder", async () => {
-  const tracker = createTaskUpdateTracker();
-  const result = await tracker.track({ ok: true, value: 42 });
-  assert.deepEqual(result, { ok: true, value: 42 });
-  assert.equal(tracker.getPendingCount(), 0);
-});
-
-test("görev güncelleme izleyicisi reddedilen sözü yapısal hata sonucuna çevirir", async () => {
-  const tracker = createTaskUpdateTracker();
-  const error = new Error('save failed');
-  const result = await tracker.track(Promise.reject(error));
-  assert.equal(result.ok, false);
-  assert.strictEqual(result.error, error);
-  assert.deepEqual(tracker.getFailure(), result);
-});
-
-test("görev güncelleme izleyicisi çok hatada ilkini korur", async () => {
-  const tracker = createTaskUpdateTracker();
-  const first = { ok: false, error: { code: 'FIRST' } };
-  const second = { ok: false, error: { code: 'SECOND' } };
-  await tracker.track(first);
-  await tracker.track(second);
-  assert.equal(tracker.getFailure().error.code, 'FIRST');
-});
-
-test("görev izleyicisi clearFailure başarılı boş sonucu geri getirir", async () => {
-  const tracker = createTaskUpdateTracker();
-  await tracker.track({ ok: false, error: { code: 'X' } });
-  tracker.clearFailure();
-  assert.equal(tracker.getFailure(), null);
-  assert.deepEqual(await tracker.waitForIdle(), { ok: true, value: null });
-});
-
 test("gezinme öğesi kimlikleri tekildir", () => {
   const ids = NAV_ITEMS.map((item) => item.id);
   assert.equal(new Set(ids).size, ids.length);
@@ -428,10 +313,7 @@ test("her sayfa üstverisinde dolu başlık ve alt başlık vardır", () => {
 
 test("gezinme etiketi ve sayfa başlığı uyumlu kalır", () => {
   for (const item of NAV_ITEMS) {
-    assert.equal(PAGE_META[item.id].title, item.label);
+    // Beş plan görünümü aynı sayfa başlığını taşır; hangisinin açık olduğu sekmeden okunur.
+    assert.equal(PAGE_META[item.id].title, isPlanView(item.id) ? 'Plan' : item.label);
   }
-});
-
-test("ekip sayfası açık ekip sekme kimliğini korur", () => {
-  assert.equal(PAGE_META.kisi.tab, 'kisi');
 });

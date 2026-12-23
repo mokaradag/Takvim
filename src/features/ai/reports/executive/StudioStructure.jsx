@@ -240,8 +240,8 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
 
     <div className="ers-field">
       <div className="ers-field-head"><span className="ers-field-label" id={`${id}-kip`}>Oluşturma biçimi</span></div>
-      <div className="ers-segmented" role="radiogroup" aria-labelledby={`${id}-kip`}>
-        {MODE_ITEMS.map((item) => <label key={item.value} className={`ers-segment${raw.kip === item.value ? ' is-active' : ''}`}>
+      <div className="seg" role="radiogroup" aria-labelledby={`${id}-kip`}>
+        {MODE_ITEMS.map((item) => <label key={item.value} className={raw.kip === item.value ? 'is-active' : ''}>
           <input type="radio" name={`${id}-kip-r`} value={item.value} checked={raw.kip === item.value} data-ers-focus={`kip:${item.value}`}
             disabled={loadingDraft && item.value === 'akilli' && editable} onChange={() => setMode(item.value)} />
           <span>{item.label}</span>

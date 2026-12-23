@@ -32,7 +32,9 @@ const { AssignmentCoordinationView } = await import('../src/features/assignment-
 const { AssignmentCoordinationDialog } = await import('../src/features/assignment-coordination/AssignmentCoordinationDialog.jsx');
 const { assignmentCoordinationDialogPolicy } = await import('../src/features/assignment-coordination/assignmentCoordinationDialogPolicy.js');
 const { useAssignmentCoordinationQuery } = await import('../src/features/assignment-coordination/useAssignmentCoordinationQuery.js');
-const { ScheduleRequestDetails } = await import('../src/features/schedule-change/ScheduleRequestCenter.jsx');
+const { ScheduleRequestDetails } = await import('../src/features/schedule-change/ScheduleRequestDetails.jsx');
+const { RequestDesk } = await import('../src/features/schedule-change/RequestDesk.jsx');
+const { RequestHead } = await import('../src/features/schedule-change/requestParts.jsx');
 const { ScheduleRequestsView } = await import('../src/features/schedule-change/ScheduleRequestsView.jsx');
 const { TaskTablePagination } = await import('../src/features/tasks/TaskTablePagination.jsx');
 const { useRequestInboxQuery } = await import('../src/features/schedule-change/useRequestInboxQuery.js');
@@ -44,6 +46,9 @@ const inbox = await import('../src/server/notifications/requestInboxQueries.js')
 const notificationQueries = await import('../src/server/notifications/notificationInboxQueries.js');
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+/** Kararın ortak başlığı ve listenin ortak yüzeyi: sığ çizimde ayrı bileşen olarak durur. */
+const heading = (view) => findElement(view.output, (node) => node.type === RequestHead).props;
+const desk = (view) => findElement(view.output, (node) => node.type === RequestDesk).props;
 
 /* ── Ortak düzenek ──────────────────────────────────────────── */
 
@@ -608,14 +613,14 @@ test('Atama Koordinasyonu aynı zil sayısıyla yenilenir, hatada son geçerli s
   lifecycle.lastRefreshedAt = 'ikinci';
   view.render();
   view.render();
-  assert.equal(findElement(view.output, (node) => node.props?.role === 'status'), null);
+  assert.equal(findElement(desk(view).messages, (node) => node.props?.role === 'status'), null);
   await showResponse();
-  assert.ok(findElement(view.output, (node) => node.props?.role === 'alert'));
+  assert.ok(findElement(desk(view).messages, (node) => node.props?.role === 'alert'));
   assert.deepEqual(counts, [40]);
   lifecycle.lastRefreshedAt = 'üçüncü';
   view.render();
   await showResponse();
-  assert.equal(findElement(view.output, (node) => node.props?.role === 'alert'), null);
+  assert.equal(findElement(desk(view).messages, (node) => node.props?.role === 'alert'), null);
   assert.deepEqual(counts, [40, 41]);
   assert.equal(responses.length, 0);
 });
@@ -637,11 +642,11 @@ test('karar penceresi yenileme hatasında açık kalır ve sunucunun döndürdü
   assert.equal(closed, false, 'uzlaştırılamayan karar pencereyi başarıyla kapatmaz');
   const status = findElement(view.output, (node) => node.props?.role === 'status');
   assert.match(JSON.stringify(status.props.children), /görünüm yenilenemedi/);
-  assert.equal(findElement(view.output, (node) => node.type === 'h2').props.children, 'Atama talebi · Atandı');
+  assert.equal(heading(view).title, 'Atama talebi · Atandı');
   assert.equal(findElement(view.output, (node) => node.type === 'button' && /Reddet/.test(JSON.stringify(node.props.children))), null, 'eski karar düğmeleri gösterilmez');
 });
 
-const css = postcss.parse(read('src/app/styles/features.css'));
+const css = postcss.parse(read('src/app/styles/features.css') + read('src/app/styles/requests.css'));
 function declaration(selector, property) {
   let value;
   // Ortam sorgusu içindeki yedek kurallar ayrı denetlenir.
@@ -652,15 +657,17 @@ function declaration(selector, property) {
   return value;
 }
 
-test('Talepler dört sekmede tablo kabuğunu tek dikey kaydırma alanı yapar ve başlığı yapışkan tutar', () => {
+test('Talepler dört sekmede listeyi ya da tablo kabuğunu tek dikey kaydırma alanı yapar ve başlığı yapışkan tutar', () => {
   assert.equal(declaration('.content-talepler', 'overflow'), 'hidden');
   assert.equal(declaration('.content-talepler', 'padding-bottom'), '16px', 'alt nefes payı');
   assert.equal(declaration('.requests-view', 'height'), '100%');
   assert.equal(declaration('.requests-view > .requests-panel', 'flex'), '1 1 0');
   assert.equal(declaration('.requests-view > .requests-panel', 'min-height'), '0');
-  assert.equal(declaration('.requests-panel > .coordination-panel', 'min-height'), '0');
-  assert.equal(declaration('.requests-panel > .detail-list-scroll,\n.coordination-panel > .detail-list-scroll', 'overflow'), 'auto');
-  assert.equal(declaration('.requests-panel > .detail-list-scroll,\n.coordination-panel > .detail-list-scroll', 'flex'), '1 1 0');
+  // Yükseklik panelden yüzeye, yüzeyden listeye ya da tablo kabuğuna devredilir; karar bölmesi kendi içinde kayar.
+  for (const selector of ['.request-inbox', '.request-surface', '.request-pane']) assert.equal(declaration(selector, 'min-height'), '0');
+  assert.equal(declaration('.request-surface > :is(.request-list, .detail-list-scroll)', 'overflow'), 'auto');
+  assert.equal(declaration('.request-surface > :is(.request-list, .detail-list-scroll)', 'flex'), '1 1 0');
+  assert.equal(declaration('.request-pane', 'overflow'), 'auto');
   assert.equal(declaration('.detail-list-table th', 'position'), 'sticky');
   // Paylaşılan kabuk (KPI penceresi vb.) değişmez.
   assert.equal(declaration('.detail-list-scroll', 'overflow'), 'auto');
@@ -668,13 +675,13 @@ test('Talepler dört sekmede tablo kabuğunu tek dikey kaydırma alanı yapar ve
   // Kısa/dar görünümde sayfa yeniden kayar, tablo üst sınırı ölçekli görünüm yüksekliğidir.
   let fallback = null;
   css.walkAtRules('media', (rule) => {
-    if (rule.params.includes('max-height: 600px') && rule.toString().includes('.content-talepler')) fallback = rule.toString();
+    if (rule.params.includes('height <= 600px') && rule.toString().includes('.content-talepler')) fallback = rule.toString();
   });
   assert.ok(fallback, 'dar görünüm kuralı bulunmalı');
   assert.match(fallback, /var\(--app-viewport-h, 100vh\) \* \.65/);
   // Sabit piksel yükseklikleri yerine ölçekli görünüm değişkeni kullanılır.
   const start = css.nodes.findIndex((node) => node.type === 'comment' && node.text.includes('Talepler · tam yükseklikli'));
-  const end = css.nodes.findIndex((node) => node.type === 'rule' && node.selector === '.coordination-modal');
+  const end = css.nodes.findIndex((node) => node.type === 'comment' && node.text.includes('Arama ve süzgeçler'));
   assert.ok(start >= 0 && end > start, 'Talepler yerleşim bölümünün iki sınırı bulunmalı');
   assert.doesNotMatch(css.nodes.slice(start, end).map(String).join('\n'), /100vh\s*-/);
   assert.equal(declaration('.requests-view > .requests-panel', 'overflow'), 'auto');
@@ -872,9 +879,9 @@ test('karar penceresi elde tutulan kopyayı daha yeni sunucu sürümüyle deği�
   const approve = findElement(view.output, (node) => node.type === 'button' && node.props.className?.includes('primary'));
   await approve.props.onClick();
   view.render();
-  assert.equal(findElement(view.output, (node) => node.type === 'h2').props.children, 'Atama talebi · Atandı', 'eski v1 kopyası yetkili v2 kaydını ezmez');
+  assert.equal(heading(view).title, 'Atama talebi · Atandı', 'eski v1 kopyası yetkili v2 kaydını ezmez');
   view.render({ ...props, record: cancelled });
-  assert.equal(findElement(view.output, (node) => node.type === 'h2').props.children, 'Atama talebi · İptal edildi', 'daha yeni sunucu sürümü v3 elde tutulan v2 kopyasının yerini alır');
+  assert.equal(heading(view).title, 'Atama talebi · İptal edildi', 'daha yeni sunucu sürümü v3 elde tutulan v2 kopyasının yerini alır');
 
   // 2) Doğrulanmamış OUTCOME_UNKNOWN yanıtında karar düğmeleri gizlenir; aynı sürümle ikinci karar sunulamaz.
   const unknownView = mountComponent(AssignmentCoordinationDialog, {
@@ -907,7 +914,7 @@ test('tarih talebi ayrıntı penceresi yenileme hatasında kapanmaz ve yetkili k
   assert.equal(closed, false, 'yenileme hatasında pencere sessizce kapanmaz');
   const status = findElement(view.output, (node) => node.props?.role === 'status');
   assert.match(JSON.stringify(status.props.children), /görünüm yenilenemedi/);
-  assert.ok(findElement(view.output, (node) => node.props?.className === 'schedule-status accepted'));
+  assert.equal(heading(view).status.props.status, 'ACCEPTED');
   assert.equal(selectFresherRecord(req, resolved).status, 'ACCEPTED', 'bayat PENDING satırı yetkili karar yanıtını ezmez');
   assert.equal(requestInboxKey(req), requestInboxKey(resolved));
   assert.equal(selectFresherRecord(req, { ...resolved, source: 'ASSIGNMENT_COORDINATION' }), req);
@@ -1255,7 +1262,7 @@ test('önceden okunan koordinasyon açılırken eski karar düğmeleri gösteril
   lookup.resolve(readResponse({ record: { ...record, status: 'REJECTED', version: 'v2', allowedDecisions: [] } }));
   await settleRead();
   modal.render();
-  assert.equal(findElement(modal.output, (node) => node.type === 'h2').props.children, 'Atama talebi · Reddedildi');
+  assert.equal(heading(modal).title, 'Atama talebi · Reddedildi');
   assert.equal(approve(modal.output), null);
 });
 
@@ -1328,7 +1335,7 @@ test('Talepler gezinmesi imleçte kayıt varsa toplam küçülse de ilerler ve b
     view.render();
   }
   const navigate = () => {
-    const pagination = findElement(view.output, (node) => node.type === TaskTablePagination);
+    const pagination = findElement(desk(view).footer, (node) => node.type === TaskTablePagination);
     const controls = mountComponent(TaskTablePagination, pagination.props);
     const next = findElement(controls.output, (node) => node.props?.['aria-label'] === 'Sonraki talep sayfası');
     assert.equal(next.props.disabled, false);
@@ -1396,135 +1403,6 @@ test('bozuk başarılı gelen kutusu yanıtı INVALID_RESPONSE olarak reddedilir
   view.render({ query });
   assert.equal(latest.data.items.length, 1, 'geçici hata son geçerli satırları silmez');
   assert.ok(latest.error, 'hata iletisi yine gösterilir');
-});
-
-test('okundu hatası asıl işlemi yineler ve kaldırılan satır kapatıldığında odağı etkin sekmeye verir', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const item = { id: 'c1', source: 'ASSIGNMENT_COORDINATION', mode: 'NOTICE', status: 'APPROVED', unread: true, version: 'v1', taskTitle: 'Görev' };
-  let unread = true;
-  const writes = [];
-  t.mock.method(globalThis, 'fetch', async () => readResponse({
-    items: unread ? [item] : [], total: unread ? 1 : 0, page: 0, pageSize: 25,
-    hasNext: false, counts: { pending: unread ? 1 : 0, history: 1 }
-  }));
-  globalThis[CLIENT_STATE] = {
-    projects: [], session: { dataMode: 'actual' }, actions: { markNotifications: async (items) => {
-      writes.push(items);
-      if (writes.length === 1) return { ok: false, message: 'İşaret kaydedilemedi' };
-      unread = false;
-      return { ok: true };
-    } }
-  };
-  let focusedTarget;
-  const activeTab = { isConnected: true, focus() { focusedTarget = 'sekme'; } };
-  const row = { isConnected: true, focus() { focusedTarget = 'satır'; } };
-  const documentStub = { addEventListener() {}, removeEventListener() {}, activeElement: row, body: {} };
-  const originalRaf = globalThis.requestAnimationFrame;
-  let rafCallback;
-  globalThis.requestAnimationFrame = (fn) => { rafCallback = fn; return 1; };
-  globalThis.document = documentStub;
-  t.after(() => {
-    globalThis.requestAnimationFrame = originalRaf;
-    delete globalThis.document;
-    delete globalThis[CLIENT_STATE];
-  });
-  const view = mountComponent(ScheduleRequestsView, {});
-  t.after(() => view.unmount());
-  t.mock.timers.tick(250);
-  await settleRead();
-  view.render();
-  const tabs = findElement(view.output, (node) => node.props?.role === 'tablist');
-  tabs.ref.current = { querySelector: () => activeTab };
-  const rowButton = findElement(view.output, (node) => node.props?.className === 'detail-task-link');
-  await rowButton.props.onClick({ currentTarget: row });
-  view.render();
-  const dialogElement = findElement(view.output, (node) => node.type === AssignmentCoordinationDialog);
-  const dialog = mountComponent(dialogElement.type, dialogElement.props);
-  const retry = findElement(view.output, (node) => node.type === 'button' && node.props?.children === 'Okundu işaretini yinele');
-  assert.ok(retry);
-  await retry.props.onClick();
-  assert.deepEqual(writes, [[item], [item]]);
-  view.render();
-  t.mock.timers.tick(250);
-  await settleRead();
-  view.render();
-  assert.equal(findElement(view.output, (node) => node.props?.role === 'alert'), null);
-  assert.equal(findElement(view.output, (node) => node.props?.className === 'detail-task-link'), null);
-  row.isConnected = false;
-  findElement(dialog.output, (node) => node.props?.['aria-label'] === 'Kapat').props.onClick();
-  view.render();
-  assert.equal(findElement(view.output, (node) => node.type === AssignmentCoordinationDialog), null);
-  dialog.unmount();
-  assert.equal(typeof rafCallback, 'function');
-  rafCallback();
-  assert.equal(focusedTarget, 'sekme');
-});
-
-test('başarılı okundu işaretinin zil yenilemesi düşerse hata gösterilir ve yineleme işareti tekrarlamadan yalnız okumayı yeniler', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const item = { id: 'c1', source: 'ASSIGNMENT_COORDINATION', mode: 'NOTICE', status: 'APPROVED', unread: true, version: 'v1', taskTitle: 'Görev' };
-  const writes = [];
-  let reloadCalls = 0;
-  let fetchCalls = 0;
-  t.mock.method(globalThis, 'fetch', async () => {
-    fetchCalls += 1;
-    return readResponse({
-      items: [fetchCalls === 1 ? item : { ...item, unread: false }], total: 1, page: 0, pageSize: 25,
-      hasNext: false, counts: { pending: fetchCalls === 1 ? 1 : 0, history: 1 }
-    });
-  });
-  globalThis[CLIENT_STATE] = {
-    projects: [], session: { dataMode: 'actual' },
-    dataLifecycle: {
-      reloadData: async () => {
-        reloadCalls += 1;
-        return reloadCalls === 1
-          ? { ok: false, error: { message: 'Zil kutusu yenilenemedi' } }
-          : { ok: true };
-      }
-    },
-    actions: {
-      markNotifications: async (items) => {
-        writes.push(items);
-        return { ok: true, refreshError: { message: 'Zil uzlaştırması başarısız' } };
-      }
-    }
-  };
-  globalThis.document = { addEventListener() {}, removeEventListener() {}, activeElement: null };
-  t.after(() => {
-    delete globalThis.document;
-    delete globalThis[CLIENT_STATE];
-  });
-  const view = mountComponent(ScheduleRequestsView, {});
-  t.after(() => view.unmount());
-  t.mock.timers.tick(250);
-  await settleRead();
-  view.render();
-
-  const rowButton = findElement(view.output, (node) => node.props?.className === 'detail-task-link');
-  await rowButton.props.onClick({ currentTarget: { isConnected: true } });
-  view.render();
-  assert.equal(writes.length, 1, 'okundu işareti bir kez gönderilir');
-  const alert = findElement(view.output, (node) => node.props?.role === 'alert');
-  assert.ok(alert, 'okundu başarılı olsa da zil yenileme hatası kullanıcıya gösterilir');
-  assert.match(JSON.stringify(alert.props.children), /Zil uzlaştırması başarısız/);
-
-  const retry = findElement(view.output, (node) => node.type === 'button' && node.props?.children === 'Okundu işaretini yinele');
-  await retry.props.onClick();
-  view.render();
-  assert.equal(writes.length, 1, 'yineleme mutasyonu ikinci kez göndermez');
-  assert.equal(reloadCalls, 1, 'yalnız zil/anlık görüntü okuması yeniden denenir');
-  assert.ok(findElement(view.output, (node) => node.props?.role === 'alert'), 'okuma yine düşerse hata korunur');
-
-  await retry.props.onClick();
-  view.render();
-  t.mock.timers.tick(250);
-  await settleRead();
-  view.render();
-  assert.equal(writes.length, 1, 'mutasyon hâlâ tek seferdir');
-  assert.equal(reloadCalls, 2);
-  assert.ok(fetchCalls >= 2);
-  assert.equal(findElement(view.output, (node) => node.props?.role === 'alert'), null, 'okuma başarılı olunca hata kalkar');
 });
 
 test('sayfalar arasında başka yönetici tarafından karara bağlanan talep sonraki sayfada yeniden görünmez veya kayıt atlatmaz', async () => {
@@ -1768,7 +1646,8 @@ test('etkin Atama Koordinasyonu sekmesine yeniden tıklamak süzgeçli toplam sa
   view.render();
 
   const coordTab = () => findElement(view.output, (node) => node.props?.id === 'requests-coordination-tab');
-  assert.equal(coordTab().props.children[1].props.children, 20, 'sekme açılmadan önce gelen kutusu toplamı gösterilir');
+  const tabTotal = () => findElement(coordTab(), (node) => node.type === 'span').props.children;
+  assert.equal(tabTotal(), 20, 'sekme açılmadan önce gelen kutusu toplamı gösterilir');
 
   // Atama Koordinasyonu sekmesine geçilir; alt görünüm süzgeçli toplamı (3) yayınlar.
   coordTab().props.onClick();
@@ -1777,12 +1656,12 @@ test('etkin Atama Koordinasyonu sekmesine yeniden tıklamak süzgeçli toplam sa
   assert.ok(child);
   child.props.onTotalChange(3);
   view.render();
-  assert.equal(coordTab().props.children[1].props.children, 3, 'koordinasyon görünümünün onaylı toplamı (3) gösterilir');
+  assert.equal(tabTotal(), 3, 'koordinasyon görünümünün onaylı toplamı (3) gösterilir');
 
   // Zaten etkin olan sekmeye yeniden tıklanır; alt bileşen sökülmediği hâlde sayaç 20’ye dönmemelidir.
   coordTab().props.onClick();
   view.render();
-  assert.equal(coordTab().props.children[1].props.children, 3, 'etkin sekmeye yeniden tıklamak süzgeçli toplamı korur');
+  assert.equal(tabTotal(), 3, 'etkin sekmeye yeniden tıklamak süzgeçli toplamı korur');
 });
 
 test('kabul edilen en yüksek 9999-12-31 bitiş tarihi sınır hatası üretmeden sorgulanır', async () => {
@@ -1978,13 +1857,34 @@ test('proje listesi erişimi olmayan çapraz birim yöneticisi görmeye yetkili 
     requestsView.render();
     coordView.render();
 
-    const inboxSelect = findElement(requestsView.output, (node) => node.props?.ariaLabel === 'Proje filtresi');
-    const coordSelect = findElement(coordView.output, (node) => node.props?.ariaLabel === 'Proje filtresi');
-    assert.ok(inboxSelect.props.options.some((opt) => opt.value === CROSS_PROJECT_ID && opt.label === 'Çapraz Birim Projesi'));
-    assert.ok(coordSelect.props.options.some((opt) => opt.value === CROSS_PROJECT_ID && opt.label === 'Çapraz Birim Projesi'));
-    assert.equal(inboxSelect.props.options.some((opt) => opt.value === UNRELATED_PROJECT_ID), false);
-    assert.equal(coordSelect.props.options.some((opt) => opt.value === UNRELATED_PROJECT_ID), false);
+    // Aynı proje seçenekleri gelen kutusunda süzgeç bölmesini, karar tablosunda Görev sütununu besler.
+    for (const view of [requestsView, coordView]) {
+      const panel = desk(view).controls.props.fields.find((field) => field.key === 'projectId');
+      const column = desk(view).columns.find((item) => item.key === 'title').control;
+      for (const { options } of [panel, column]) {
+        assert.ok(options.some((opt) => opt.value === CROSS_PROJECT_ID && opt.label === 'Çapraz Birim Projesi'));
+        assert.equal(options.some((opt) => opt.value === UNRELATED_PROJECT_ID), false);
+      }
+    }
   } finally {
     await stack.dispose();
   }
+});
+
+test('zil ve talepler aynı koordinasyon sürümüne tek karar gönderir, kesin ret yeniden denenebilir', async () => {
+  const gate = deferred();
+  const { actions, calls } = actionsHarness({ decide: () => gate.promise });
+  const send = (version) => actions.decideAssignmentCoordination('c1', { decision: 'APPROVE', version });
+  const first = send('v1');
+  assert.equal((await send('v1')).code, 'ALREADY_SUBMITTED');
+  gate.resolve({ ok: false, code: 'VALIDATION_FAILED' });
+  await first;
+  await send('v1');
+  assert.equal(calls.decide, 2);
+  const uncertain = actionsHarness({ decide: async () => ({ ok: false, code: 'NETWORK' }) });
+  const decide = (version) => uncertain.actions.decideAssignmentCoordination('c1', { version });
+  assert.equal((await decide('v1')).code, 'OUTCOME_UNKNOWN');
+  assert.equal((await decide('v1')).code, 'ALREADY_SUBMITTED');
+  await decide('v2');
+  assert.equal(uncertain.calls.decide, 2);
 });

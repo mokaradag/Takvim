@@ -48,8 +48,8 @@ export function useApplyTweaks(tweaks) {
   }, [tweaks.fontScale]);
 
   useEffect(() => {
-    document.body.classList.toggle('reduce-motion', !!tweaks.reduceMotion);
-  }, [tweaks.reduceMotion]);
+    document.body.classList.toggle('reduce-motion', !tweaks.animations);
+  }, [tweaks.animations]);
 
   useEffect(() => {
     document.body.classList.toggle('high-contrast', !!tweaks.highContrast);

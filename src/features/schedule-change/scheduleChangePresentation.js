@@ -21,14 +21,22 @@ export function scheduleProposalRows(fields = null) {
   return rows.length ? rows : SCHEDULE_DATE_ROWS;
 }
 
+/** İki tarih arasındaki farkın kısa adı; değişmeyen satır "aynı"dır. */
+export function dateDifference(before, after) {
+  if ((before || null) === (after || null)) return 'aynı';
+  if (!before) return 'eklendi';
+  if (!after) return 'kaldırıldı';
+  const days = diffDays(after, before);
+  return `${days > 0 ? '+' : ''}${days} gün`;
+}
+
 export function scheduleDifferenceSummary(current = {}, proposed = {}, rows = SCHEDULE_DATE_ROWS) {
   return (rows || SCHEDULE_DATE_ROWS).flatMap(({ key, label }) => {
     const before = current[key] || null;
     const after = proposed[key] || null;
     if (before === after) return [];
-    const delta = before && after ? diffDays(after, before) : null;
-    const deltaText = delta == null || delta === 0 ? '' : ` · ${delta > 0 ? '+' : ''}${delta} gün`;
-    return [`${label}: ${before ? fmt(before, 'dd MMM') : '—'} → ${after ? fmt(after, 'dd MMM') : '—'}${deltaText}`];
+    const delta = before && after ? ` · ${dateDifference(before, after)}` : '';
+    return [`${label}: ${before ? fmt(before, 'dd MMM') : '—'} → ${after ? fmt(after, 'dd MMM') : '—'}${delta}`];
   });
 }
 

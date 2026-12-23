@@ -5,7 +5,7 @@ import { DATA_MODES, DATA_MODE_STORAGE_KEY, createRepositoryForDataMode } from '
 import { Icons } from '../icons';
 import AppShell from './AppShell';
 import { AppDataBoundary } from './AppDataBoundary';
-import { AppLogo } from './AppLogo';
+import { BOOT_STEPS, BootScreen } from './BootScreen.jsx';
 import { DataModeChooser } from './DataModeChooser';
 import { DataModeContext } from './DataModeContext';
 import { PersistenceStatus } from './PersistenceStatus';
@@ -22,9 +22,12 @@ function browserStorage() {
 }
 
 function readInitialDataMode() {
-  const storage = browserStorage();
-  const value = storage?.getItem(DATA_MODE_STORAGE_KEY);
-  return value === DATA_MODES.DEMO || value === DATA_MODES.ACTUAL ? value : null;
+  try {
+    const value = browserStorage()?.getItem(DATA_MODE_STORAGE_KEY);
+    return value === DATA_MODES.DEMO || value === DATA_MODES.ACTUAL ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 function CorporateSessionGate({ children, onUseDemo }) {
@@ -58,46 +61,34 @@ function CorporateSessionGate({ children, onUseDemo }) {
 
   if (status === 'ready') return children;
 
+  if (status === 'error') {
+    return (
+      <BootScreen
+        step={BOOT_STEPS.SESSION}
+        title="Kurumsal oturum denetlenemedi"
+        message={error?.message || 'Oturum sunucusuna ulaşılamadı.'}
+        actions={(
+          <>
+            <button className="btn primary" type="button" onClick={() => setAttempt((value) => value + 1)}>
+              Yeniden Dene
+            </button>
+            <button className="btn" type="button" onClick={onUseDemo}>
+              <Icons.Sparkle size={13} /> Demo kipine geç
+            </button>
+          </>
+        )}
+      />
+    );
+  }
+
   return (
-    <div className="app-boot">
-      <div className="app-boot-stars" aria-hidden="true" />
-      <div className="app-boot-nebula" aria-hidden="true" />
-      <div className="app-boot-orbit" aria-hidden="true" />
-      <div className="app-boot-card">
-        <div className="app-boot-brand">
-          <AppLogo size={46} />
-          <div className="app-boot-wordmark">
-            <span>MERGEN</span><strong>Rota</strong>
-          </div>
-        </div>
-        <h1 className="app-boot-title">
-          {status === 'error' ? 'Kurumsal oturum denetlenemedi' : 'Kurumsal oturum hazırlanıyor'}
-        </h1>
-        <p className="app-boot-sub">
-          {status === 'error'
-            ? (error?.message || 'Oturum sunucusuna ulaşılamadı.')
-            : status === 'redirecting'
-              ? 'Oturum açma sayfasına yönlendiriliyorsunuz.'
-              : 'Kurumsal oturumunuz denetleniyor. Lütfen bekleyin.'}
-        </p>
-        {status === 'error'
-          ? (
-            <div className="app-boot-actions">
-              <button className="btn primary" type="button" onClick={() => setAttempt((value) => value + 1)}>
-                Yeniden Dene
-              </button>
-              <button className="btn" type="button" onClick={onUseDemo}>
-                <Icons.Sparkle size={13} /> Demo kipine geç
-              </button>
-            </div>
-          )
-          : (
-            <div className="app-boot-progress" role="progressbar" aria-label="Kurumsal oturum hazırlanıyor" aria-busy="true">
-              <span />
-            </div>
-          )}
-      </div>
-    </div>
+    <BootScreen
+      step={BOOT_STEPS.SESSION}
+      title="Kurumsal oturum hazırlanıyor"
+      message={status === 'redirecting'
+        ? 'Oturum açma sayfasına yönlendiriliyorsunuz.'
+        : 'Kurumsal oturumunuz denetleniyor. Lütfen bekleyin.'}
+    />
   );
 }
 

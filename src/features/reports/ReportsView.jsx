@@ -2,13 +2,14 @@
 import { TaskActivitiesView } from './TaskActivitiesView.jsx';
 import React, { useMemo as useMemo2, useState as useState2 } from 'react';
 import { studioEnabledInDocument } from '../../lib/runtimeFeatures.js';
+import { DataTable } from '../../components/DataTable.jsx';
 import { Icons } from '../../components/icons';
 import { appZoom } from '../../lib/zoom';
 import { PRIORITIES, normalizePriorityId } from '../../domain/constants';
 import { parseDate, fmt, fmtAxisDate, addDays, diffDays, startOfWeek, endOfWeek, today } from '../../scheduling/dates';
 import { countUnknownCompletionDates, taskCompletionDate } from '../../scheduling/metrics';
 import { COLOR_MAP, projectColorVar } from '../../lib/colors';
-import { HeroHeader, AreaChart, HeptagonContour } from '../../components/ui';
+import { HeroHeader, AreaChart } from '../../components/ui';
 import { Tooltip, InfoButton, CardHead, AnimatedNumber } from '../../components/ui-extras';
 import { useTasks } from '../../state/hooks';
 import { selectOverdueAging } from '../dashboard/planHealth.js';
@@ -98,6 +99,29 @@ export function ReportsView() {
     </div>}
   </div>;
 }
+
+const countColumn = (key, label, render = (row) => row[key]) => ({
+  key, label, type: 'number', align: 'number', className: 'tabular', value: (row) => row[key], render
+});
+
+const PROJECT_COLUMNS = [
+  {
+    key: 'name', label: 'Proje', type: 'multi', value: (row) => row.name,
+    render: (row) => <span className="with-mark"><i className="report-project-key" style={{ background: row.color }} aria-hidden="true" />{row.name}</span>
+  },
+  countColumn('total', 'Toplam'),
+  countColumn('done', 'Tamamlanan'),
+  countColumn('late', 'Geciken', (row) => (row.late > 0 ? <span className="report-late">{row.late}</span> : 0)),
+  {
+    key: 'progress', label: 'İlerleme', type: 'number', unit: '%', value: (row) => row.progress,
+    render: (row) => (
+      <span className="report-progress">
+        <span className="bar-track"><span className="bar-fill" style={{ width: `${row.progress}%`, background: row.color }} /></span>
+        <span className="tabular">%{row.progress}</span>
+      </span>
+    )
+  }
+];
 
 export function PerformanceReportsView() {
   const allTasks = useTasks();
@@ -215,7 +239,9 @@ export function PerformanceReportsView() {
       if (t.status === 'done') map[t.proje].done++;
       if (t.status !== 'done' && t.targetFinish && diffDays(t.targetFinish, today_) < 0) map[t.proje].late++;
     });
-    return Object.entries(map).map(([name, v]) => ({ name, ...v, color: projectColorVar(name) }));
+    return Object.entries(map).map(([name, v]) => ({
+      name, ...v, color: projectColorVar(name), progress: v.total ? Math.round((v.done / v.total) * 100) : 0
+    }));
   }, [tasks, today_]);
 
   const cycle = useMemo2(() => {
@@ -300,7 +326,7 @@ export function PerformanceReportsView() {
           tip="Tamamlanan görevlerin toplam görevlere oranı. Yüksek değer, takımın iş akışını verimli ilerlettiğini gösterir." />
         <Big label="Zamanında teslim" value={onTime} suffix="%" sub="tamamlanan görevlerin" accent={onTime >= 70 ? 'var(--status-done)' : 'var(--status-overdue)'}
           tip={<>
-            <p>Hedef tarihinden önce veya hedef tarihinde tamamlanan görevlerin oranı.</p>
+            <p>Termininden önce veya termin gününde tamamlanan görevlerin oranı.</p>
             <div className="rt-sep" />
             <div className="rt-row"><Icons.TrendUp size={12} className="rt-ico" /><span><strong>≥ %70</strong> sağlıklı ekip ritmi</span></div>
             <div className="rt-row"><Icons.Alert size={12} className="rt-ico" /><span><strong>&lt; %70</strong> planlama gözden geçirilmeli</span></div>
@@ -315,7 +341,6 @@ export function PerformanceReportsView() {
       {/* Tamamlanma eğilimi grafiği */}
       <div className="card">
         <div className="row" style={{ marginBottom: 14 }}>
-          <div className="card-hept-clip"><HeptagonContour variant="card" /></div>
           <div className="col">
             <div className="card-title" style={{ margin: 0 }}>
               <Icons.TrendUp size={14} /> 30 Günlük Tamamlama Eğrisi
@@ -397,7 +422,7 @@ export function PerformanceReportsView() {
           right={<span className="badge" style={{ color: aging.total ? 'var(--status-overdue-ink)' : 'var(--status-done-ink)' }}>{aging.total} görev</span>}
         />
         {aging.total === 0 ? (
-          <div className="empty">Hedef tarihi geçmiş görev yok.</div>
+          <div className="empty">Termini geçmiş görev yok.</div>
         ) : (
           <div className="aging-report-grid">
             {aging.buckets.map((bucket) => (
@@ -519,59 +544,7 @@ export function PerformanceReportsView() {
               <p>Her projenin toplam görev, tamamlanan ve geciken görev sayıları ile yüzdesel ilerlemesi.</p>
             </InfoButton>
           </div>
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>Proje</th>
-                <th style={{ textAlign: 'right' }}>Toplam</th>
-                <th style={{ textAlign: 'right' }}>Tamamlanan</th>
-                <th style={{ textAlign: 'right' }}>Geciken</th>
-                <th style={{ width: 160 }}>İlerleme</th>
-              </tr>
-            </thead>
-            <tbody>
-              {projThroughput.map(p => {
-                const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
-                return (
-                  <tr key={p.name}>
-                    <td>
-                      <Tooltip
-                        title={p.name}
-                        icon={<span style={{ width: 10, height: 10, borderRadius: 2, background: p.color, display: 'inline-block' }} />}
-                        content={
-                          <>
-                            <div className="rt-row"><span className="rt-label">Toplam</span><span className="rt-val">{p.total}</span></div>
-                            <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done-ink)' }}>{p.done}</span></div>
-                            <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={p.late > 0 ? { color: 'var(--status-overdue-ink)' } : null}>{p.late}</span></div>
-                            <div className="rt-sep" />
-                            <div className="rt-row"><span className="rt-label">İlerleme</span><span className="rt-val">{pct}%</span></div>
-                          </>
-                        }
-                      >
-                        <div className="row" style={{ gap: 8 }}>
-                          <span style={{ width: 8, height: 8, borderRadius: 2, background: p.color }} />
-                          <span style={{ fontWeight: 500 }}>{p.name}</span>
-                        </div>
-                      </Tooltip>
-                    </td>
-                    <td className="tabular" style={{ textAlign: 'right' }}><AnimatedNumber value={p.total} /></td>
-                    <td className="tabular" style={{ textAlign: 'right', color: 'var(--status-done-ink)' }}><AnimatedNumber value={p.done} /></td>
-                    <td className="tabular" style={{ textAlign: 'right', color: p.late > 0 ? 'var(--status-overdue-ink)' : 'var(--text-dim)' }}><AnimatedNumber value={p.late} /></td>
-                    <td>
-                      <div className="row" style={{ gap: 8 }}>
-                        <div className="bar-track" style={{ flex: 1 }}>
-                          <div className="bar-fill" style={{ width: `${pct}%`, background: p.color }} />
-                        </div>
-                        <span className="tabular" style={{ fontSize: 11.5, color: 'var(--text-muted)', minWidth: 32, textAlign: 'right' }}>
-                          <AnimatedNumber value={pct} />%
-                        </span>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <DataTable className="tbl" aria-label="Proje bazında ilerleme" rows={projThroughput} columns={PROJECT_COLUMNS} rowKey={(row) => row.name} referenceDay={today_} />
         </div>
 
         <div className="card">

@@ -5,7 +5,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useReducer,
   useRef,
   useState
 } from 'react';
@@ -32,6 +31,7 @@ import { commitTaskDeletions, taskDeletionTarget } from './taskDeletion.js';
 import { normalizeTaskFinishOffset } from '../domain/calendar/taskCreationDates.js';
 import { readTaskFinishOffset, subscribeToTaskFinishOffset, taskCreationPreferenceKey, writeTaskFinishOffset } from './taskCreationPreference.js';
 import { commitTaskEditorEdits, prepareTaskCreationCommit } from './taskEditorCommit.js';
+import { recentTaskCutoff } from '../domain/calendar/businessDate.js';
 import { createTaskEditorDraftRegistry, unsavedTaskEditorResult } from './taskEditorDrafts.js';
 import { sameActualReference } from '../domain/identity/actualId.js';
 import {
@@ -72,7 +72,7 @@ function rejectedWrite(operation, issue) {
 }
 
 export function AppStateProvider({ children, repository = getAppRepository() }) {
-  const [state, dispatch] = useReducer(appStateReducer, undefined, createLoadingState);
+  const [state, setState] = useState(createLoadingState);
   const [taskCreationDraft, setTaskCreationDraft] = useState(null);
   const stateRef = useRef(state);
   const [taskFinishPreference, setTaskFinishPreference] = useState(null);
@@ -99,6 +99,10 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   }, [taskPreferenceKey]);
   const taskCreationDraftRef = useRef(null);
   const editorDraftsRef = useRef(createTaskEditorDraftRegistry());
+  const taskOpeningRef = useRef(0);
+  // Eski bitmiş görevler bir kez istenince oturum boyunca yenilemelere de katılır.
+  const allTasksRef = useRef(false);
+  const historyLoad = useRef(null);
   const loadRequestGuardRef = useRef(createDataRefreshRequestGuard());
   const loadSingleFlightRef = useRef(createDataRefreshSingleFlight());
   // Zil kutusu okumalarının gönderim sırası (bkz. appState ·
@@ -130,8 +134,10 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   }, [state.projects]);
 
   const applyStateAction = useCallback((action) => {
+    // Sonraki durum bir kez hesaplanır: aynı eylem ayrıca React'in indirgeyicisine
+    // verildiğinde büyük portföyün yüklenmesi ve her düzenleme iki kez işleniyordu.
     stateRef.current = appStateReducer(stateRef.current, action);
-    dispatch(action);
+    setState(stateRef.current);
     return stateRef.current;
   }, []);
 
@@ -161,11 +167,34 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
 
   const reloadData = useCallback((options = {}) => {
     const refreshMode = options.refreshMode || 'manual';
+    // Açık görev ayrılan aralığa düşüyorsa hepsi istenir; yenileme pencereyi kapatmamalıdır.
+    const { selectedTaskId, tasks } = stateRef.current;
+    const selected = selectedTaskId && tasks.find((task) => task.id === selectedTaskId);
+    const keepSelection = selected?.status === 'done' && selected.actualFinish &&
+      selected.actualFinish < recentTaskCutoff();
+    const request = { ...options, refreshMode, recentTasksOnly: !allTasksRef.current && !keepSelection && !options.requireHistory };
     return loadSingleFlightRef.current.run(
-      () => runDataReload({ ...options, refreshMode }),
-      dataReloadSingleFlightOptions(refreshMode, options)
+      () => runDataReload(request),
+      dataReloadSingleFlightOptions(refreshMode, request)
     );
   }, [runDataReload]);
+
+  /** Açılışta ayrılan, uzun süre önce bitmiş görevleri de yükler. */
+  const loadOldTasks = useCallback(async () => {
+    if (!stateRef.current.unloadedTasks) return { ok: true };
+    if (!historyLoad.current) {
+      allTasksRef.current = true;
+      historyLoad.current = Promise.resolve().then(() => reloadData({ refreshMode: 'manual', preserveFailedTaskUpdates: true }))
+        .then((result) => !stateRef.current.unloadedTasks || result?.ok === false ? result
+          : { ok: false, error: { message: 'Eski görevler yüklenemedi.' } })
+        .catch(() => ({ ok: false, error: { message: 'Eski görevler yüklenemedi.' } }))
+        .finally(() => {
+          allTasksRef.current = !stateRef.current.unloadedTasks;
+          historyLoad.current = null;
+        });
+    }
+    return historyLoad.current;
+  }, [reloadData]);
 
   useEffect(() => {
     if (initialLoadStartedRef.current) return;
@@ -209,25 +238,36 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     });
   }, [workspaceReady, workspaceWriteReady, state.dataStatus, state.workspaceMode, state.selectedProjectId]);
 
+  /**
+   * Açık görevin taslağı bırakılacaksa kullanıcıya sorar.
+   *
+   * Kipli pencere açıkken başka göreve ya da projeye geçilemezdi. Önceki /
+   * sonraki düğmesi ve bölünmüş pencere bunu mümkün kılar; taslak sorulmadan
+   * düşmez.
+   */
+  const confirmTaskLeave = useCallback(() => !editorDraftsRef.current.hasPendingChanges()
+    || window.confirm('Görevde kaydedilmemiş değişiklikler var. Vazgeçip devam edilsin mi?'), []);
+
   const openTask = useCallback(async (taskOrId, { isCurrent } = {}) => {
+    const opening = ++taskOpeningRef.current;
     const rawId = typeof taskOrId === 'string' ? taskOrId : taskOrId?.id;
     const findTask = () => stateRef.current.tasks.find((item) => sameActualReference(item.id, rawId));
     let task = findTask();
     if (!task) {
-      const refreshed = await reloadData({ refreshMode: 'manual' });
-      if (refreshed?.ok === false) return refreshed;
+      const refreshed = await (stateRef.current.unloadedTasks ? loadOldTasks() : reloadData({ refreshMode: 'manual', requireHistory: true }));
+      if (refreshed?.ok === false || refreshed?.superseded) return { ...refreshed, ok: false, readFailed: true };
       task = findTask();
     }
-    if (isCurrent && !isCurrent()) return { ok: false };
+    if (opening !== taskOpeningRef.current || (isCurrent && !isCurrent())) return { ok: false, cancelled: true };
     if (!task) return { ok: false, error: { message: 'Görev bulunamadı veya artık görüntüleme yetkiniz yok.' } };
-    taskCreationDraftRef.current = null;
-    setTaskCreationDraft(null);
+    if (taskCreationDraftRef.current) return { ok: false, error: { message: 'Önce açık görev taslağını tamamlayın.' } };
+    if (stateRef.current.selectedTaskId !== task.id && !confirmTaskLeave()) return { ok: false, cancelled: true };
     if (stateRef.current.workspaceMode === 'project' && stateRef.current.selectedProjectId !== task.projectId) {
       applyStateAction({ type: 'workspace/select', selectedProjectId: task.projectId, workspaceMode: 'project' });
     }
     applyStateAction({ type: 'task/select', id: task.id });
     return { ok: true, value: task };
-  }, [applyStateAction, reloadData]);
+  }, [applyStateAction, confirmTaskLeave, loadOldTasks, reloadData]);
 
   /**
    * Görev panelini kapatır.
@@ -242,21 +282,29 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
    * ve kalıcılaştırma şeridindeki "Yeniden dene" ile gönderilebilir. Vazgeçme
    * yalnızca açık bir "Verileri yeniden yükle" kararıyla olur.
    */
-  const closeTask = useCallback(async () => {
+  const closeTask = useCallback(async ({ keepOnFailure = false } = {}) => {
     if (taskCreationDraftRef.current) {
       taskCreationDraftRef.current = null;
       setTaskCreationDraft(null);
       return { ok: true, value: null };
     }
     const selectedTaskId = stateRef.current.selectedTaskId;
+    const opening = ++taskOpeningRef.current;
     const failedFlush = selectedTaskId
       ? firstFailedResult(await persistence.flushTaskUpdates([selectedTaskId]))
       : null;
-    applyStateAction({ type: 'task/select', id: null });
+    if (keepOnFailure && failedFlush) return failedFlush;
+    if (keepOnFailure && opening !== taskOpeningRef.current) return { ok: false, cancelled: true };
+    // Kapanış kendi açtığı göreve aittir: yazma sürerken açılan başka bir görevi
+    // ve oradaki taslağı kapatmaz.
+    if (opening === taskOpeningRef.current && stateRef.current.selectedTaskId === selectedTaskId) {
+      applyStateAction({ type: 'task/select', id: null });
+    }
     return failedFlush || { ok: true, value: null };
   }, [applyStateAction, persistence]);
 
   const updateTask = useCallback((id, patch) => {
+    if (editorDraftsRef.current.hasPendingChanges(id)) return Promise.resolve(unsavedTaskEditorResult());
     let stamped;
     try {
       stamped = prepareTaskLifecycleIntent(stateRef.current, id, patch, (message) => window.confirm(message));
@@ -269,6 +317,8 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     return persistence.updateTask(id, stamped);
   }, [persistence]);
   const saveTaskEdits = useCallback((edits, options = {}) => (
+    options.external && edits.some(({ id }) => editorDraftsRef.current.hasPendingChanges(id))
+      ? Promise.resolve(unsavedTaskEditorResult()) :
     commitTaskEditorEdits(persistence, () => stateRef.current, edits, options)
       .catch((error) => ({ ok: false, error: { code: error.code || 'MUTATION_FAILED', message: error.message } }))
   ), [persistence]);
@@ -308,16 +358,19 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   const moveTaskToWbs = useCallback(async (id, wbsId) => {
     const access = resolveTaskWbsMoveAccess(stateRef.current, [id], wbsId);
     if (!access.ok) return projectWriteFailure('task/move-wbs', access);
-    const failedFlush = firstFailedResult(await persistence.flushTaskUpdates([id]));
-    if (failedFlush) return failedFlush;
+    const flushed = await flushTaskEdits(id);
+    if (!flushed.ok) return flushed;
     return persistence.mutate('task/move-wbs', { type: 'task/move-wbs', id, wbsId });
-  }, [persistence]);
+  }, [flushTaskEdits, persistence]);
 
   const moveTasksToWbs = useCallback(async (ids, wbsId) => {
     const access = resolveTaskWbsMoveAccess(stateRef.current, ids, wbsId);
     if (!access.ok) return projectWriteFailure('task/bulk-move-wbs', access);
+    const pending = () => ids.some((id) => editorDraftsRef.current.hasPendingChanges(id));
+    if (pending()) return unsavedTaskEditorResult();
     const failedFlush = firstFailedResult(await persistence.flushTaskUpdates(ids));
     if (failedFlush) return failedFlush;
+    if (pending()) return unsavedTaskEditorResult();
     return persistence.mutate('task/bulk-move-wbs', { type: 'task/bulk-move-wbs', ids, wbsId });
   }, [persistence]);
 
@@ -411,6 +464,9 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       }
     });
     if (!result.ok || !created) return result;
+    if (taskCreationDraftRef.current || editorDraftsRef.current.hasPendingChanges() || stateRef.current.selectedTaskId !== current.selectedTaskId) {
+      return { ok: false, error: { message: 'Önce açık görev penceresini kapatın.' } };
+    }
     const draft = { task: created, scope, createdAt: new Date().toISOString() };
     taskCreationDraftRef.current = draft;
     setTaskCreationDraft(draft);
@@ -538,11 +594,12 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     return persistence.mutate('task/series', { type: 'task/add-many', tasks });
   }, [persistence]);
 
-  // `focusWorkspace` yeni projeyi etkin çalışma alanı yapar. Temel Kip bunu kapatır:
-  // çalışma alanı değişimi uygulama kabuğunda içerik alanını yeniden monte ettiği
-  // için hızlı görev formu kayıt tamamlanmadan sıfırlanıyor, kullanıcı ne sonucu
-  // ne de hatayı görebiliyordu.
+  // `focusWorkspace` yeni projeyi etkin çalışma alanı yapar. Görev penceresinden
+  // açılan yeni proje bunu kapatır: çalışma alanı değişimi içerik alanını yeniden
+  // bağlar ve kullanıcı yazdığı görevden koparılırdı.
   const addProject = useCallback(async (input, { focusWorkspace = true } = {}) => {
+    if (focusWorkspace && !confirmTaskLeave()) return { ok: false, cancelled: true };
+    const opening = taskOpeningRef.current;
     const flushResult = await persistence.flush();
     if (!flushResult.ok) return flushResult;
 
@@ -583,7 +640,9 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       (node) => node.projectId === storedProject.id && node.parentId == null
     ) || null;
 
-    if (focusWorkspace) {
+    const focused = focusWorkspace && opening === taskOpeningRef.current && !taskCreationDraftRef.current;
+    if (focused) {
+      taskOpeningRef.current += 1;
       applyStateAction({
         type: 'workspace/select',
         workspaceMode: WORKSPACE_MODE_PROJECT,
@@ -591,14 +650,19 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       });
     }
 
-    return { ok: true, value: storedProject, rootWbs, changes: result.value };
-  }, [applyStateAction, persistence, reloadData]);
+    return { ok: true, value: storedProject, rootWbs, focused, changes: result.value };
+  }, [applyStateAction, confirmTaskLeave, persistence, reloadData]);
 
   const updateProject = useCallback(async (projectId, input) => {
+    const version = stateRef.current.projects.find((item) => item.id === projectId)?.version;
     const flushResult = await persistence.flush();
     if (!flushResult.ok) return flushResult;
 
     const current = stateRef.current;
+    if (current.unloadedTasks?.projects.some((entry) => entry.projectId === projectId)
+      || current.projects.find((item) => item.id === projectId)?.version !== version) {
+      return { ok: false, error: { message: 'Proje değişti veya geçmiş eksik. Güncel veriyi kontrol edin.' } };
+    }
     const prepared = prepareProjectUpdateChanges(projectId, input, {
       projects: current.projects,
       people: current.people,
@@ -660,6 +724,9 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
         code: 'CORPORATE_PROJECT_DELETE_FORBIDDEN', field: 'projectId', message: 'Kurumsal/CN43N projeleri uygulamadan silinemez.'
       });
     }
+    if (current.unloadedTasks?.projects.some((entry) => entry.projectId === projectId)) {
+      return { ok: false, error: { message: 'Geçmiş yüklenmeden proje silinemez.' } };
+    }
     const taskCount = current.tasks.filter((task) => String(task.projectId) === String(projectId)).length;
     if (taskCount > 0) {
       return projectWriteFailure('project/delete', {
@@ -678,12 +745,15 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   }, [applyStateAction, persistence]);
 
   const selectWorkspace = useCallback((projectId) => {
+    const selected = projectId && stateRef.current.tasks.find((task) => task.id === stateRef.current.selectedTaskId);
+    if (selected && selected.projectId !== projectId && !confirmTaskLeave()) return;
+    taskOpeningRef.current += 1;
     applyStateAction({
       type: 'workspace/select',
       workspaceMode: projectId ? WORKSPACE_MODE_PROJECT : 'portfolio',
       selectedProjectId: projectId || null
     });
-  }, [applyStateAction]);
+  }, [applyStateAction, confirmTaskLeave]);
 
   const addWbsChild = useCallback((parentId, name) => {
     const access = resolveWbsMutationAccess(stateRef.current, parentId);
@@ -739,12 +809,13 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   // ölçümleri son seçilen projeye daralmış olabilir, ikisi ayrı tutulur.
   const portfolioTaskStats = useMemo(() => selectTaskStats(state.tasks), [state.tasks]);
   const schedule = useMemo(
-    () => buildPortfolioSchedule({ tasks: state.tasks, projects: state.projects, calendars: state.calendars }),
-    [state.tasks, state.projects, state.calendars]
+    () => buildPortfolioSchedule({ tasks: state.tasks, projects: state.projects, calendars: state.calendars, unloadedTasks: state.unloadedTasks }),
+    [state.tasks, state.projects, state.calendars, state.unloadedTasks]
   );
   const actions = useMemo(() => ({
     openTask,
     closeTask,
+    confirmTaskLeave,
     updateTask,
     saveTaskEdits,
     registerTaskEditorDraft,
@@ -778,8 +849,10 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     deleteWbs,
     clearWbsError,
     clearPersistenceError,
+    loadOldTasks,
     reloadData
   }), [
+    confirmTaskLeave,
     openTask,
     closeTask,
     updateTask,
@@ -815,6 +888,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     deleteWbs,
     clearWbsError,
     clearPersistenceError,
+    loadOldTasks,
     reloadData
   ]);
   // Yenileme durumunu büyük uygulama bağlamından ayırır. `data/load-start`
@@ -831,6 +905,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       tasks: state.tasks,
       baselines: state.baselines,
       taskBaselineSnapshots: state.taskBaselineSnapshots,
+      unloadedTasks: state.unloadedTasks,
       scheduleRequests: state.scheduleRequests,
       scheduleRequestSummary: state.scheduleRequestSummary,
       // Zilin öteki iki kaynağı ve birleşik sayaç da bağlama TAŞINIR. Alanlar
@@ -869,6 +944,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     state.tasks,
     state.baselines,
     state.taskBaselineSnapshots,
+    state.unloadedTasks,
     state.scheduleRequests,
     state.scheduleRequestSummary,
     state.assignmentCoordinations,

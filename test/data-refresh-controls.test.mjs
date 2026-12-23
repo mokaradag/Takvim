@@ -117,6 +117,21 @@ test('elle yenileme başarısızsa veri durumunun değişmesi başarı duyurusun
   }
 });
 
+test('eskiyen veri düğmede yazar, durum balonu yalnızca yenilemenin sonucunu taşır', async (t) => {
+  const { DataRefreshControl } = await import('../src/components/shell/DataRefreshControl.jsx');
+  const onceki = globalThis[CLIENT_STATE];
+  t.after(() => { globalThis[CLIENT_STATE] = onceki; });
+  globalThis[CLIENT_STATE] = { dataLifecycle: { dataStatus: 'ready', lastRefreshedAt: new Date(Date.now() - 6 * 3600 * 1000), reloadData: async () => ({ ok: true }) } };
+  const denetim = mountComponent(DataRefreshControl, {});
+  t.after(() => denetim.unmount());
+  const dugme = findElement(denetim.output, (el) => el.type === 'button');
+  assert.doesNotMatch(dugme.props.className, /is-quiet/);
+  assert.match(dugme.props['aria-label'], /Son güncelleme/);
+  const bildirim = findElement(denetim.output, (el) => el.props.role === 'status');
+  assert.equal(bildirim.props.children, '');
+  assert.doesNotMatch(bildirim.props.className, /is-visible/);
+});
+
 test('daha yeni yenilemenin gerisinde kalan hata çağırana başarısızlık olarak dönmez', () => {
   const requests = createDataRefreshRequestGuard();
   const first = requests.begin();
@@ -242,7 +257,7 @@ test('yenileme yaşam döngüsü büyük uygulama bağlamından ve pahalı seçi
   assert.doesNotMatch(applicationState[1], /dataStatus|hasLoadedOnce|loadError|lastRefreshedAt/);
   assert.match(provider, /const workspace = useMemo\(\(\) => selectWorkspaceContext\(\{/);
   assert.doesNotMatch(provider, /selectWorkspaceContext\(state\), \[state\]/);
-  assert.match(provider, /buildPortfolioSchedule[\s\S]*?\[state\.tasks, state\.projects, state\.calendars\]/);
+  assert.match(provider, /buildPortfolioSchedule[\s\S]*?\[state\.tasks, state\.projects, state\.calendars, state\.unloadedTasks\]/);
   assert.match(hooks, /return useDataLifecycleState\(\)/);
 });
 
@@ -361,11 +376,9 @@ test('büyük görev tabloları tüm satırları aynı anda render etmek yerine 
   assert.equal(last.page, 2, 'geçersiz/eski sayfa numarası güvenle son sayfaya sıkıştırılmalıdır');
   assert.equal(last.rows.length, 7);
 
-  const advanced = read('src/features/tasks/TasksView.jsx');
-  const simple = read('src/features/tasks/SimpleTasksView.jsx');
+  const view = read('src/features/tasks/TasksView.jsx');
   const control = read('src/features/tasks/TaskTablePagination.jsx');
-  assert.match(advanced, /paged\.rows\.map/);
-  assert.match(simple, /paged\.rows\.map/);
+  assert.match(view, /paged\.rows\.map/);
   assert.match(control, /label = 'Görev sayfaları'/);
   assert.match(control, /aria-label=\{label\}/);
 });

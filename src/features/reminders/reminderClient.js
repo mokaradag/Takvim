@@ -1,3 +1,7 @@
+import { businessDate } from '../../domain/calendar/businessDate.js';
+import { parseDate } from '../../scheduling/dates/index.js';
+import { datePresetRange } from '../../components/dateMatchesFilter.js';
+import { countRangeText } from '../../domain/numbers/countRange.js';
 import { requestJson } from '../shared/jsonRequest.js';
 
 const settingsPath = '/api/mergen-rota/admin/reminder-settings';
@@ -28,10 +32,27 @@ export function loadReminderSettingsRequest(options = {}) {
   return requestJson(settingsPath, { method: 'GET' }, options);
 }
 
-export async function loadReminderOperationsRequest(page = 1, trigger = '', { cursor, ...options } = {}) {
+export function reminderHistoryDays(at, today = businessDate()) {
+  return at?.mode === 'preset' ? datePresetRange(at.preset, parseDate(today)) : at;
+}
+
+export function currentHistoryQuery(query, today = businessDate()) {
+  if (query.filters?.at?.mode !== 'preset') return query;
+  const days = reminderHistoryDays(query.filters.at, today);
+  if (query.days?.from === days?.from && query.days?.to === days?.to) return query;
+  return { ...query, days, page: 1, previous: [], cursor: null };
+}
+
+export async function loadReminderOperationsRequest(page = 1, trigger = '', { cursor, filters = {}, ...options } = {}) {
   const query = new URLSearchParams({ durum: '1', sayfa: String(page) });
   if (trigger) query.set('tetikleyici', trigger);
   if (cursor) query.set('imlec', cursor);
+  const days = reminderHistoryDays(filters.at);
+  const narrowed = {
+    ilk: days?.from, son: days?.to, kategori: filters.category, sonuc: filters.result,
+    eposta: countRangeText(filters.emails), gorev: countRangeText(filters.tasks), alici: countRangeText(filters.recipients)
+  };
+  for (const [name, value] of Object.entries(narrowed)) if (value) query.set(name, value);
   const response = await requestJson(`${settingsPath}?${query}`, { method: 'GET' }, options);
   const history = response.consolidationReady === true ? response.operations?.history : response.history;
   return requireReminderResult(response, typeof response.consolidationReady === 'boolean' && Array.isArray(history));

@@ -43,18 +43,17 @@ anlatım doğrulanamazsa doğrulanmış belirlenimci anlatım gösterilir
 görünümüne genişletilebilir. Kurulum ve sınırlar için [AI platformu](docs/YAPAY-ZEKA-PLATFORMU.md)
 ve [anlamsal katman](docs/YAPAY-ZEKA-ANLAMSAL-KATMAN.md) belgelerine bakın.
 
-## Kullanım kipleri
+## Arayüz
 
-**Temel Kip**, hızlı görev tanımı ve termin takibi içindir. Sade Özet,
-Görevler, Talepler ve Takvim üzerinden çalışılır; ileri planlama alanları
-bu kipte gösterilmez.
+Herkes aynı arayüzü kullanır; ayrı bir kullanım kipi yoktur. **Ana sayfa** kişinin
+işlerini, ekibini veya projelerini öne alır. **Plan** aynı görev kümesini Liste,
+Gantt, Kanban, Takvim ve Yapı görünümleriyle gösterir. Yeni görev kısa pencerede
+açılır; planlama ayrıntıları gerektiğinde yerinde açılır. Güncel plan, termin ve
+gerçekleşen tarihler ayrı izlenir. Görünüm tercihleri veri erişim yetkisini
+değiştirmez.
 
-**Kapsamlı Kip**, bunlara Proje Yapısı, WBS, Gantt, CPM, Kanban, Raporlar ve
-Ekip araçlarını ekler. Güncel plan, hedef ve gerçekleşen tarihler ayrı izlenir.
-Kip seçimi kullanıcının veri erişim yetkisini değiştirmez.
-
-İki kipte de Ayarlar, Kullanım Rehberi ve komut arama bulunur. Ayrıntılar:
-[Temel Kip ve arayüz](docs/TEMEL-KIP-VE-ARAYUZ.md).
+Ayrıntılar: [Arayüz davranışları](docs/ARAYUZ-DAVRANISLARI.md) ·
+[Birleşik Deneyim Yol Haritası](docs/BIRLESIK-DENEYIM-YOL-HARITASI.md).
 
 ## Veri kipleri
 
@@ -63,8 +62,7 @@ Kip seçimi kullanıcının veri erişim yetkisini değiştirmez.
 | **Demo Kipi** | Örnek verili bellek deposu; tarayıcı yenilendiğinde değişiklikler korunmaz. SQL Server'a veya Gerçek Sistem veri API'sine kayıt göndermez. |
 | **Gerçek Sistem** | Kurumsal oturum ve sunucu yetkilendirmesi üzerinden SQL Server'da kalıcı veri. |
 
-Veri kipi, Temel/Kapsamlı kullanım seçiminden bağımsızdır. **Demo ve Gerçek
-Sistem verileri karışmaz.** Gerçek Sistem hatasında sessizce Demo'ya dönülmez.
+**Demo ve Gerçek Sistem verileri karışmaz.** Gerçek Sistem hatasında sessizce Demo'ya dönülmez.
 Tarayıcı SQL Server'a doğrudan bağlanmaz.
 
 Gerçek Sistem verisi görünür sekmede otomatik yenilenir. Yenileme, bekleyen
@@ -229,7 +227,8 @@ Türkçe ASCII düzenini, teknik tanımlayıcılar özgün yazımını korur.
 | AI planlama, anlamsal erişim ve nitelendirme | [AI Anlamsal Katmanı](docs/YAPAY-ZEKA-ANLAMSAL-KATMAN.md) |
 | Bilgin yönetim analizi yol haritası (Aşama F–K) | [Yol Haritası](docs/BILGIN-YONETIM-ANALIZI-YOL-HARITASI.md) · [Kabul Matrisi](docs/BILGIN-ANALIZ-KABUL-MATRISI.md) |
 | Bilgin yönetici raporları ve Stüdyo (Aşama 4I) | [Mimari](docs/BILGIN-4I-YONETICI-RAPORU-MIMARISI.md) · [Yol Haritası](docs/BILGIN-4I-UYGULAMA-YOL-HARITASI.md) |
-| Kullanım kipleri ve arayüz | [Temel Kip ve Arayüz](docs/TEMEL-KIP-VE-ARAYUZ.md) · [Biçimlendirme Mimarisi](docs/ARAYUZ-BICIMLENDIRME-MIMARISI.md) |
+| Arayüz davranışları | [Arayüz Davranışları](docs/ARAYUZ-DAVRANISLARI.md) · [Biçimlendirme Mimarisi](docs/ARAYUZ-BICIMLENDIRME-MIMARISI.md) |
+| Arayüz dönüşümü, karar kapıları ve aşamalar | [Birleşik Deneyim Yol Haritası](docs/BIRLESIK-DENEYIM-YOL-HARITASI.md) |
 | SSO ve oturum açılışı | [Keycloak SSO](docs/KEYCLOAK-SSO.md) · [Otomatik Oturum Önyüklemesi](docs/OTOMATIK-KURUMSAL-OTURUM-ONYUKLEMESI.md) |
 | Ters vekil ve üretim yolu | [NGINX Dağıtımı](docs/NGINX-ROTA-ON-EKI.md) |
 | Elle arayüz doğrulaması | [Görsel Duman Testleri](docs/GORSEL-DUMAN-TESTLERI.md) |

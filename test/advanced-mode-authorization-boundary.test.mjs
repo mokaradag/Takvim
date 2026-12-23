@@ -171,13 +171,13 @@ test("yasak yazma kalıcılığa girmeden kararlı alan hatası döndürür", ()
   });
 });
 
-test("kapsamlı kip görünümleri ortak yetenek sınırını kullanır", () => {
+test("görev görünümleri ortak yetenek sınırını kullanır", () => {
   const tasksView = fs.readFileSync(new URL('../src/features/tasks/TasksView.jsx', import.meta.url), 'utf8');
   const detailOverlay = fs.readFileSync(new URL('../src/features/task-detail/TaskDetailOverlay.jsx', import.meta.url), 'utf8');
   const wbsView = fs.readFileSync(new URL('../src/features/wbs/WbsView.jsx', import.meta.url), 'utf8');
 
-  assert.match(tasksView, /disabled=\{!canAddTask\}/);
-  assert.match(tasksView, /beginTaskDraft/);
+  // Yeni görev yalnızca kabuktaki tek eylemden, yetkili proje varken açılır.
+  assert.doesNotMatch(tasksView, /beginTaskDraft/);
   assert.match(tasksView, /resolveTaskDeleteAccess\(taskMutationState, t\.id\)/);
   assert.match(detailOverlay, /ReadOnlyTaskDrawer/);
   assert.match(wbsView, /canEdit\s*&&/);

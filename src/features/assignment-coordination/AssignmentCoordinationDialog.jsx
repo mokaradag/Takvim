@@ -1,7 +1,8 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { fetchAssignmentCoordination } from '../../data/api/assignmentCoordinationClient.js';
 import { Icons } from '../../components/icons.jsx';
+import { Avatar } from '../../components/ui.jsx';
 import {
   COORDINATION_DECISIONS,
   COORDINATION_DECISION_LABELS,
@@ -9,15 +10,19 @@ import {
   COORDINATION_STATUS_LABELS
 } from '../../domain/assignment/assignmentCoordination.js';
 import { fmt } from '../../scheduling/dates/index.js';
+import { dateTime } from '../schedule-change/requestInboxPresentation.js';
+import { RequestHead, RequestQuote, RequestStatus, RequestTask, openRequestTask } from '../schedule-change/requestParts.jsx';
 import { useModalFocusTrap } from '../schedule-change/useModalFocusTrap.js';
 import { assignmentCoordinationDialogPolicy } from './assignmentCoordinationDialogPolicy.js';
+import { AssigneeLoad } from './AssigneeLoad.jsx';
 import { DirectoryPersonSearch } from './DirectoryPersonSearch.jsx';
 
 /**
- * Atama koordinasyonu ayrıntı penceresi.
+ * Atama koordinasyonunun ayrıntısı ve kararı.
  *
- * Yerleşim ve klavye davranışı tarih talebi penceresiyle aynıdır: odak içeride
- * tutulur, Escape kapatır, karar kaydı sürerken kapatma engellenir.
+ * Yerleşim ve klavye davranışı tarih talebiyle aynıdır: pencerede odak içeride
+ * tutulur, Escape kapatır, karar kaydı sürerken kapatma engellenir; Talepler
+ * sayfasında aynı içerik listenin yanında (`inline`) durur.
  */
 
 function headline(record) {
@@ -34,10 +39,11 @@ export function AssignmentCoordinationDialog({
   onDecide,
   onOpenTask,
   restoreFocusRef,
-  loadRecord = fetchAssignmentCoordination
+  loadRecord = fetchAssignmentCoordination,
+  inline = false, draft, draftFor, changeDraft, locked: listedLocked = false, lockedFor,
+  onNext = null
 }) {
-  const [message, setMessage] = useState('');
-  const [suggested, setSuggested] = useState(null);
+  const [localDraft, setLocalDraft] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -56,6 +62,14 @@ export function AssignmentCoordinationDialog({
   const { id } = recordProp;
   const { permissionKey, shouldVerify, record, verifying, verificationError, hideDetails, decisionsLocked, decisions } =
     assignmentCoordinationDialogPolicy(recordProp, { verification, revision, committedState, unconfirmed, rejected });
+  const version = record.version;
+  const currentDraft = localDraft?.version === version ? localDraft : (draftFor ? draftFor(version) : draft);
+  const { message = '', suggested = null, suggesting = Boolean(suggested) } = currentDraft || {};
+  const updateDraft = (values) => {
+    setLocalDraft({ ...currentDraft, ...values, version });
+    changeDraft?.(values, version);
+  };
+  const locked = lockedFor ? lockedFor(record.version) : listedLocked;
   useEffect(() => {
     if (!shouldVerify) return undefined;
     const generation = ++lookupGeneration.current;
@@ -76,9 +90,15 @@ export function AssignmentCoordinationDialog({
     return () => { if (generation === lookupGeneration.current) lookupGeneration.current += 1; };
   }, [id, loadRecord, permissionKey, revision, shouldVerify]);
 
+  const titleId = useId();
   const closeRef = useRef(null);
   const dialogRef = useRef(null);
-  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: closeRef, restoreFocusRef, onClose, blocked: busy });
+  const headingRef = useRef(null);
+  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: closeRef, restoreFocusRef, onClose, blocked: busy, enabled: !inline });
+  // Sayfa içi kararda düğmeler kalkar; odak sonucu söyleyen başlığa geçer.
+  useEffect(() => {
+    if (inline && committedState) headingRef.current?.focus({ preventScroll: true });
+  }, [inline, committedState]);
 
   const verifyAgain = () => { setError(null); setRevision((value) => value + 1); };
   const canSuggest = decisions.includes(COORDINATION_DECISIONS.REQUEST_CHANGE);
@@ -141,38 +161,57 @@ export function AssignmentCoordinationDialog({
         + `${result.refreshError.message || 'bilinmeyen hata'}. Verileri yenileyin.`);
       return;
     }
-    onClose();
+    if (!inline) onClose();
+  };
+  const openTask = async () => {
+    if (await openRequestTask(onOpenTask, record.taskId, { setBusy, setError }) && !inline) onClose();
   };
 
-  return (
-    <div className="schedule-modal-layer">
-      <button className="schedule-modal-backdrop" type="button" aria-label="Atama koordinasyonunu kapat" onClick={onClose} disabled={busy} />
-      <section ref={dialogRef} className="schedule-modal coordination-modal" role="dialog" aria-modal="true" aria-labelledby="coordination-title" tabIndex={-1}>
-        <header className="schedule-modal-head">
-          {hideDetails ? <h2 id="coordination-title">Atama koordinasyonu</h2> : <div>
-            <span className={`schedule-status coordination-${record.status.toLowerCase()}`}>
-              {COORDINATION_STATUS_LABELS[record.status] || record.status}
-            </span>
-            <h2 id="coordination-title">{headline(record)}</h2>
-            <p>{record.projectCode ? `${record.projectCode} · ` : ''}{record.taskTitle || 'Silinen görev'}</p>
-          </div>}
-          <button ref={closeRef} className="icon-btn" type="button" onClick={onClose} aria-label="Kapat" disabled={busy}>
-            <Icons.Close size={15} />
-          </button>
+  const close = !inline && (
+    <button ref={closeRef} className="icon-btn" type="button" onClick={onClose} aria-label="Kapat" disabled={busy}>
+      <Icons.Close size={15} />
+    </button>
+  );
+  const statusLabel = COORDINATION_STATUS_LABELS[record.status] || record.status;
+  const body = (
+    <>
+      {hideDetails ? (
+        <header className="request-head">
+          <div><h2 id={titleId}>Atama koordinasyonu</h2></div>
+          {close}
         </header>
+      ) : (
+        <RequestHead
+          name={record.requesterName}
+          sicil={record.requesterSicil}
+          title={headline(record)}
+          titleId={titleId}
+          headingRef={headingRef}
+          sentAt={record.createdAt}
+          status={record.status !== 'PENDING' && <RequestStatus status={record.status} label={statusLabel} />}
+        >
+          {close}
+        </RequestHead>
+      )}
 
-        {verifying && <p role="status">Güncel kayıt yükleniyor…</p>}
-        {verificationError && <p role="alert" className="schedule-modal-error">{verificationError}
-          <button type="button" className="btn ghost sm" onClick={verifyAgain}>Kaydı yenile</button>
-        </p>}
-        {!hideDetails && <>
+      {verifying && <p role="status" className="muted">Güncel kayıt yükleniyor…</p>}
+      {verificationError && <p role="alert" className="schedule-modal-error">{verificationError}
+        <button type="button" className="btn ghost sm" onClick={verifyAgain}>Kaydı yenile</button>
+      </p>}
+      {!hideDetails && <>
+        <RequestTask request={record} disabled={busy || locked} onOpen={openTask} />
+        <RequestQuote>{record.requesterMessage}</RequestQuote>
         <dl className="coordination-facts">
-          <div>
+          <div className="is-person">
             <dt>Görevlendirilen</dt>
             <dd>
-              <strong>{record.assigneeName}</strong>
-              <small className="tabular">Sicil {record.assigneeSicil}</small>
-              {record.assigneeOrganization && <small className="muted">{record.assigneeOrganization}</small>}
+              <Avatar name={record.assigneeName} employeeNo={record.assigneeSicil} lookupPerson={false} size="md" />
+              <span>
+                <strong>{record.assigneeName}</strong>
+                <small className="tabular">Sicil {record.assigneeSicil}</small>
+                {record.assigneeOrganization && <small>{record.assigneeOrganization}</small>}
+              </span>
+              <AssigneeLoad sicil={record.assigneeSicil} />
             </dd>
           </div>
           <div>
@@ -183,98 +222,75 @@ export function AssignmentCoordinationDialog({
             </dd>
           </div>
           <div>
-            <dt>Proje</dt>
-            <dd><strong>{record.projectName || '—'}</strong>{record.projectCode && <small className="muted">{record.projectCode}</small>}</dd>
-          </div>
-          <div>
-            <dt>Hedef</dt>
+            <dt>Termin</dt>
             <dd><strong className="tabular">{record.targetFinish ? fmt(record.targetFinish, 'dd MMM yyyy') : '—'}</strong></dd>
           </div>
-          <div>
-            <dt>Oluşturma</dt>
-            <dd><strong className="tabular">{record.createdAt ? new Date(record.createdAt).toLocaleString('tr-TR') : '—'}</strong></dd>
-          </div>
-          <div>
-            <dt>Son yanıt</dt>
-            <dd><strong className="tabular">{record.decidedAt ? new Date(record.decidedAt).toLocaleString('tr-TR') : '—'}</strong>
-              {record.decisionByName && <small className="muted">{record.decisionByName}</small>}</dd>
-          </div>
+          {record.decidedAt && (
+            <div>
+              <dt>Son yanıt</dt>
+              <dd><strong className="tabular">{dateTime(record.decidedAt)}</strong>
+                {record.decisionByName && <small>{record.decisionByName}</small>}</dd>
+            </div>
+          )}
         </dl>
-
-        {record.requesterMessage && (
-          <div className="schedule-request-message">
-            <strong>Talep notu</strong>
-            <p>{record.requesterMessage}</p>
-          </div>
-        )}
-        {record.decisionMessage && (
-          <div className="schedule-request-message decision">
-            <strong>Yanıt notu</strong>
-            <p>{record.decisionMessage}</p>
-          </div>
-        )}
-        {record.suggestedAssigneeName && (
-          <div className="schedule-request-message decision">
-            <strong>Alternatif öneri</strong>
-            <p>{record.suggestedAssigneeName} · Sicil {record.suggestedAssigneeSicil}</p>
-          </div>
-        )}
+        <RequestQuote label="Yanıt notu">{record.decisionMessage}</RequestQuote>
+        <RequestQuote label="Alternatif öneri">
+          {record.suggestedAssigneeName && `${record.suggestedAssigneeName} · Sicil ${record.suggestedAssigneeSicil}`}
+        </RequestQuote>
 
         {decisions.length > 0 && (
           <label className="schedule-message-field">
             <span>Yanıt notu {canSuggest ? <small>(değişiklik isteğinde zorunlu)</small> : <small>(isteğe bağlı)</small>}</span>
             <textarea className="input" rows={2} maxLength={2000} name="coordinationDecisionNote"
-              value={message} disabled={busy} onChange={(event) => setMessage(event.target.value)} />
+              value={message} disabled={busy || locked} onChange={(event) => { updateDraft({ message: event.target.value }); }} />
           </label>
         )}
-        {canSuggest && (
+        {canSuggest && (suggesting ? (
           <div className="coordination-suggestion">
             <span className="label">Bunun yerine önerilecek personel <small>(isteğe bağlı)</small></span>
             <DirectoryPersonSearch
+              autoFocus
               ariaLabel="Alternatif personel ara"
               placeholder="Ad veya sicil ile ara"
               selected={suggested}
-              disabled={busy}
-              onSelect={setSuggested}
+              disabled={busy || locked}
+              onSelect={(value) => { updateDraft({ suggested: value }); }}
             />
-            <p className="muted">Yalnızca kendi personelinizi önerebilirsiniz; öneri sicil ile kaydedilir.</p>
+            <p className="muted">Yalnızca kendi personelinizi önerebilirsiniz.</p>
           </div>
-        )}
+        ) : (
+          <button type="button" className="btn ghost sm coordination-suggest" disabled={busy || locked} onClick={() => updateDraft({ suggesting: true })}>
+            <Icons.UserPlus size={13} /> Başka kişi öner
+          </button>
+        ))}
 
         {error && <div className="schedule-modal-error" role="alert"><Icons.Alert size={13} /> {error}</div>}
         {notice && <div className="schedule-modal-error" role="status"><Icons.Alert size={13} /> {notice}</div>}
         {decisionsLocked && shouldVerify && <button type="button" className="btn ghost sm" onClick={verifyAgain}>Kaydı yenile</button>}
 
         <footer className="schedule-modal-actions">
-          <button className="btn" type="button" disabled={busy || record.taskAvailable === false}
-            title={record.taskAvailable === false ? 'Görev silinmiş veya proje kapatılmış.' : undefined}
-            onClick={async () => {
-              setBusy(true);
-              setError(null);
-              try {
-                const result = await onOpenTask(record.taskId);
-                if (result?.ok === false) setError(result.error?.message || 'Görev açılamadı.');
-                else onClose();
-              } catch (openError) {
-                setError(openError.message || 'Görev açılamadı.');
-              } finally { setBusy(false); }
-            }}>
-            Görevi aç
-          </button>
-          <div style={{ flex: 1 }} />
-          {decisions.length ? decisions.map((decision) => (
+          {[...decisions].sort((left, right) => PRIMARY_DECISIONS.has(left) - PRIMARY_DECISIONS.has(right)).map((decision) => (
             <button key={decision} type="button" aria-busy={busy}
-              disabled={busy || (decision === COORDINATION_DECISIONS.REQUEST_CHANGE && noteMissing)}
+              disabled={busy || locked || (decision === COORDINATION_DECISIONS.REQUEST_CHANGE && noteMissing)}
               title={decision === COORDINATION_DECISIONS.REQUEST_CHANGE && noteMissing
                 ? 'Değişiklik isteğinde yanıt notu zorunludur.' : undefined}
-              className={`btn${PRIMARY_DECISIONS.has(decision) ? ' primary' : ''}${decision === COORDINATION_DECISIONS.REJECT ? ' schedule-reject' : ''}`}
+              className={`btn${PRIMARY_DECISIONS.has(decision) ? ' primary' : ''}`}
               onClick={() => decide(decision)}>
               {PRIMARY_DECISIONS.has(decision) && <Icons.Check size={13} />} {COORDINATION_DECISION_LABELS[decision]}
             </button>
-          )) : <button className="btn primary" type="button" onClick={onClose} disabled={busy}>Tamam</button>}
+          ))}
+          {!decisions.length && !inline && <button className="btn primary" type="button" onClick={onClose} disabled={busy}>Tamam</button>}
+          {!decisions.length && onNext && <button className="btn" type="button" onClick={onNext}>Sıradaki talep <Icons.ChevronRight size={13} /></button>}
         </footer>
-        </>}
-      </section>
+      </>}
+    </>
+  );
+
+  if (inline) return <article className="request-detail" aria-labelledby={titleId}>{body}</article>;
+  return (
+    <div className="schedule-modal-layer">
+      <button className="schedule-modal-backdrop" type="button" aria-label="Atama koordinasyonunu kapat" onClick={onClose} disabled={busy} />
+      <section ref={dialogRef} className="schedule-modal coordination-modal request-detail" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>{body}</section>
     </div>
   );
 }

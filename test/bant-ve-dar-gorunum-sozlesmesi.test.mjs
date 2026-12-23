@@ -22,28 +22,30 @@ test('zorunlu renk kipinde yerel seçim kutusu yerel oka döner; olağan temada 
   assert.match(components, /@media \(forced-colors: active\) \{\s*select\.input:not\(\[multiple\]\) \{\s*appearance: auto;[^}]*background-image: none;/s);
 });
 
-test('başlık bandındaki rozetler ham veri rengi değil bandın mürekkep belirteçlerini kullanır', () => {
+test('başlıktaki rozetler ham veri rengi değil mürekkep belirteçlerini kullanır', () => {
   const reports = read('src/features/reports/ReportsView.jsx');
-  const dashboard = read('src/features/dashboard/DashboardView.jsx');
+  const widgets = read('src/app/styles/widgets.css');
   assert.match(reports, /className="badge" style=\{\{ color: aging\.total \? 'var\(--status-overdue-ink\)' : 'var\(--status-done-ink\)' \}\}/);
-  assert.match(dashboard, /'var\(--status-done-ink\)' : 'var\(--status-blocked-ink\)'/);
-  assert.doesNotMatch(dashboard, /className="badge"\s*style=\{\{ color: [^}]*'var\(--c-amber\)'/);
-  // Yapay zekâ erişimi kartının başlığı banttır; çipler bandın açık mürekkebine geçer.
-  assert.match(experience, /\.ai-access-head\.band-head \{\s*--ai-fg-warn: color-mix\(in oklab, var\(--c-amber\) \d+%, white\);\s*--ai-fg-accent: #fff;/);
+  // Ana sayfada yazı yalnızca gecikmede renklenir ve mürekkep tonunu kullanır.
+  assert.match(widgets, /\.is-late \{ color: var\(--status-overdue-ink\); \}/);
+  // Ham durum rengi yalnızca simgede durur, yazıda değil.
+  const rawInk = [...widgets.matchAll(/([^{}]+)\{[^{}]*(?:^|[\s;])color:\s*var\(--(?:status-(?:overdue|done|progress|watch)|c-[a-z]+)\)/gm)]
+    .map((match) => match[1].trim());
+  assert.deepEqual(rawInk.filter((selector) => !/svg$/.test(selector)), []);
 });
 
-test('rapor ve karşılama durum metinleri okunabilir mürekkep belirteçlerini kullanır', () => {
+test('rapor durum metinleri okunabilir mürekkep belirteçlerini kullanır', () => {
   const reports = read('src/features/reports/ReportsView.jsx');
-  const welcome = read('src/components/shell/WelcomeScreen.jsx');
-  assert.match(reports, /color: p\.late > 0 \? 'var\(--status-overdue-ink\)' : 'var\(--text-dim\)'/);
+  // Geciken sayısı yalnızca sıfırdan büyükse renklenir; biçim sınıftan gelir.
+  assert.match(reports, /row\.late > 0 \? <span className="report-late">/);
+  assert.match(read('src/app/styles/reports.css'), /\.report-late \{ color: var\(--status-overdue-ink\); \}/);
   assert.match(reports, /Ort\. fark<\/span><span[^\n]*var\(--status-done-ink\)[^\n]*var\(--status-overdue-ink\)/);
-  assert.match(welcome, /stats\.overdue > 0 \? 'var\(--status-overdue-ink\)' : 'var\(--text\)'/);
 });
 
-test('seçili tür süzgeci basılıyken dolgusunu korur; sayaç rozeti koyu tül kullanır', () => {
-  assert.match(features, /\.btn\.project-type-filter\.is-selected:active:not\(:disabled\) \{\s*background: color-mix\(in oklab, black \d+%, var\(--selection-fill\)\);/);
-  assert.match(features, /\.project-type-filter\.is-selected \.badge \{[^}]*background: rgb\(0 0 0 \/ 0\.\d+\);/s);
-  assert.doesNotMatch(features, /\.project-type-filter\.is-selected \.badge \{[^}]*white/s);
+test('seçili tür süzgeci ve hızlı süzgeç aynı yumuşak seçim tonunu paylaşır', () => {
+  const css = read('src/app/styles/components.css');
+  assert.match(css, /\.quick-filter\[aria-pressed="true"\],\s*\.btn\.project-type-filter\.is-selected \{[^}]*background: color-mix\(in oklab, var\(--selection-line\) \d+%, var\(--bg-elev\)\);[^}]*color: var\(--selection-ink\);/s);
+  assert.doesNotMatch(features, /\.project-type-filter\.is-selected/);
 });
 
 test('veri mürekkebi oranı belirteçten gelir; açık yüksek karşıtlıkta düşürülür', async () => {
@@ -56,11 +58,15 @@ test('koyu temada Gantt çubuğu açık tonlu dış çizgiyle zaman çizelgesind
   assert.match(globals, /\.theme-dark \.gantt-bar \{\s*outline: 1px solid color-mix\(in oklab, var\(--bar-color\) \d+%, white\);\s*outline-offset: -1px;/);
 });
 
-test('ayar satırları dar kartta sarar; ızgara denetimin asgari genişliğiyle büyümez', () => {
+test('ayar satırları dar yerde sarar; yüzey denetimin asgari genişliğiyle büyümez', () => {
   const settings = read('src/features/settings/SettingsView.jsx');
-  assert.match(globals, /\.settings-grid \{ grid-template-columns: minmax\(0, 1fr\); \}/);
-  assert.match(globals, /\.set-row \{\s*display: flex;\s*flex-wrap: wrap;/);
-  assert.match(globals, /\.settings-grid \.seg \{ flex-wrap: wrap; max-width: 100%; \}/);
+  const css = read('src/app/styles/settings.css');
+  assert.match(css, /\.settings \{\s*display: grid;\s*grid-template-columns: 216px minmax\(0, 1fr\);/);
+  assert.match(css, /@media \(width <= \d+px\) \{\s*\.settings \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
+  assert.match(css, /\.set-row \{\s*display: flex;\s*flex-wrap: wrap;/);
+  assert.match(css, /\.set-row-control \.seg \{ max-width: 100%; \}/);
+  assert.match(css, /\.set-row-text \{\s*flex: 1 1 220px;\s*min-width: 0;/);
+  assert.match(read('src/app/styles/components.css'), /\.seg \{[^}]*flex-wrap: wrap;/s);
   assert.doesNotMatch(settings, /className="col" style=\{\{ gap: 3, flex: 1, minWidth: 0 \}\}/);
 });
 

@@ -36,11 +36,10 @@ try {
   const to = '2026-11-20';
   await page.addInitScript(() => {
     localStorage.setItem('mergen_rota_data_mode_v1', 'demo');
-    localStorage.setItem('mergen_rota_mode_selected_v1', '1');
-    localStorage.setItem('mp_seen_welcome_v2', '1');
+    localStorage.setItem('mergen_rota_welcome_v3', '1');
     localStorage.setItem(
       'mergen_rota_tweaks_v1',
-      JSON.stringify({ appMode: 'advanced', reduceMotion: true })
+      JSON.stringify({ animations: false, dailyBrief: false, homeFocus: 'projects' })
     );
   });
   await page.goto(`http://127.0.0.1:${port}`);
@@ -90,8 +89,10 @@ try {
     assert.equal(await panel.count(), 0);
     assert.equal(await popup.count(), 1);
   };
+  // Sütunun adı sıralar, yanındaki huni süzgeci açar.
+  const funnel = (scope, label) => scope.locator(`button[aria-label^="${label} sütununu süz"]`);
   const open = async (label, scope, mode) => {
-    await scope.getByRole('button', { name: label, exact: true }).click();
+    await funnel(scope, label).click();
     if (mode) await popup.getByRole('button', { name: mode, exact: true }).click();
   };
   const apply = async () => popup.getByRole('button', { name: 'Uygula', exact: true }).click();
@@ -124,7 +125,7 @@ try {
   };
   const verifyTablePresets = async (table, label) => {
     const header = table.locator('thead');
-    const index = await header.getByRole('button', { name: label, exact: true }).evaluate((node) => node.closest('th').cellIndex);
+    const index = await funnel(header, label).evaluate((node) => node.closest('th').cellIndex);
     await verifyPresets(label, header, () => table.locator('tbody tr:not(:has(td.empty[colspan]))').evaluateAll((rows, index) => rows.map((row) => ({
       id: row.dataset.taskId ?? null,
       cells: Array.from(row.cells)
@@ -134,13 +135,11 @@ try {
     })), index));
   };
 
-  await page.getByRole('button', { name: 'Görevler', exact: true }).click();
+  await page.getByRole('button', { name: 'Plan', exact: true }).click();
+  await page.getByRole('button', { name: 'Liste', exact: true }).click();
   const headers = page.locator('thead');
-  for (const [label, index] of [
-    ['Başlangıç', 9],
-    ['Bitiş', 10],
-    ['Hedef', 11]
-  ]) {
+  for (const label of ['Başlangıç', 'Bitiş', 'Termin']) {
+    const index = await funnel(headers, label).evaluate((node) => node.closest('th').cellIndex);
     const original = await page
       .locator('tbody tr')
       .evaluateAll(
@@ -175,12 +174,12 @@ try {
       checks++;
     }
   }
-  for (const label of ['Başlangıç', 'Bitiş', 'Hedef']) await verifyTablePresets(page.locator('table.tbl'), label);
+  for (const label of ['Başlangıç', 'Bitiş', 'Termin']) await verifyTablePresets(page.locator('table.tbl'), label);
   await page.getByRole('button', { name: 'Gantt', exact: true }).click();
   await page.locator('.gantt-task-row').first().waitFor();
   await page.getByRole('button', { name: 'Sütunları yönet', exact: true }).click();
   for (const label of [
-    'Hedef',
+    'Termin',
     'Erken Başlangıç',
     'Erken Bitiş',
     'Geç Başlangıç',
@@ -240,7 +239,7 @@ try {
       checks++;
     }
   }
-  for (const label of ['Başlangıç', 'Bitiş', 'Hedef', 'Erken Başlangıç', 'Erken Bitiş', 'Geç Başlangıç', 'Geç Bitiş']) {
+  for (const label of ['Başlangıç', 'Bitiş', 'Termin', 'Erken Başlangıç', 'Erken Bitiş', 'Geç Başlangıç', 'Geç Bitiş']) {
     const labels = await ganttHead.locator('.col-th-btn > span:first-child').allTextContents();
     const index = labels.indexOf(label) - 1;
     await verifyPresets(label, ganttHead, () => page.locator('.gantt-task-row').evaluateAll((rows, index) => rows.map((row) => ({
@@ -309,49 +308,39 @@ try {
   assert.equal(await popup.count(), 0);
   assert.equal(await page.locator('.date-picker-panel').count(), 0);
   checks++;
-  for (const simple of [false, true]) {
-    if (simple) {
-      await page.getByRole('button', { name: 'Temel Kip', exact: true }).click();
-      await page.getByRole('button', { name: 'Görevler', exact: true }).click();
-      await verifyTablePresets(page.locator('table.tbl'), 'Termin');
-    }
-    await page.getByRole('button', { name: 'Özet', exact: true }).click();
-    for (const category of ['Toplam görev', 'Tamamlanan', 'Devam eden', 'Yapılacak', 'Geciken']) {
-      await page
-        .locator('.stat .label')
-        .and(page.getByText(category, { exact: true }))
-        .locator('..')
-        .locator('..')
-        .click();
-      const categoryCard = page.locator('.rich-tip.interactive').filter({
-        has: page.locator('.rich-tip-title').and(page.getByText(category, { exact: true }))
-      });
-      await categoryCard.getByRole('button', { name: 'Tüm görevleri gör', exact: true }).click();
-      const modal = page.locator('.kpi-task-modal');
-      const original = await modal
-        .locator('tbody tr')
-        .evaluateAll((rows) => rows.map((row) => row.lastElementChild.textContent.trim()));
-      const label = simple ? 'Termin' : 'Hedef';
-      await open(label, modal.locator('thead'), 'Önce');
-      await pick(from);
-      await apply();
-      assert.equal(
-        await modal.locator('tbody tr').count(),
-        original.filter((value) => {
-          const day = isoDate(value);
-          return day && day <= from;
-        }).length,
-        category
-      );
-      await open(label, modal.locator('thead'));
-      await popup.getByRole('button', { name: 'Temizle', exact: true }).click();
-      assert.equal(await modal.locator('tbody tr').count(), original.length);
-      for (const dateLabel of simple ? ['Termin'] : ['Başlangıç', 'Bitiş', 'Hedef'])
-        await verifyTablePresets(modal.locator('table'), dateLabel);
-      await page.keyboard.press('Escape');
-      assert.equal(await modal.count(), 0);
-      checks++;
-    }
+  await page.getByRole('button', { name: 'Ana sayfa', exact: true }).click();
+  for (const category of ['Toplam görev', 'Tamamlanan', 'Devam eden', 'Yapılacak', 'Geciken']) {
+    await page
+      .locator('.number-card')
+      .filter({ has: page.getByText(category, { exact: true }) })
+      .hover();
+    const categoryCard = page.locator('.rich-tip.interactive').filter({
+      has: page.locator('.rich-tip-title').and(page.getByText(category, { exact: true }))
+    });
+    await categoryCard.getByRole('button', { name: /görevin tamamını aç$|^Ayrıntılı listeyi aç$/ }).click();
+    const modal = page.locator('.kpi-task-modal');
+    const original = await modal
+      .locator('tbody tr')
+      .evaluateAll((rows) => rows.map((row) => row.lastElementChild.textContent.trim()));
+    await open('Termin', modal.locator('thead'), 'Önce');
+    await pick(from);
+    await apply();
+    assert.equal(
+      await modal.locator('tbody tr').count(),
+      original.filter((value) => {
+        const day = isoDate(value);
+        return day && day <= from;
+      }).length,
+      category
+    );
+    await open('Termin', modal.locator('thead'));
+    await popup.getByRole('button', { name: 'Temizle', exact: true }).click();
+    assert.equal(await modal.locator('tbody tr').count(), original.length);
+    for (const dateLabel of ['Başlangıç', 'Bitiş', 'Termin'])
+      await verifyTablePresets(modal.locator('table'), dateLabel);
+    await page.keyboard.press('Escape');
+    assert.equal(await modal.count(), 0);
+    checks++;
   }
   assert.deepEqual(errors, [], 'Tarayıcı çalışma zamanı hatası olmamalıdır.');
   console.log(`Üretim Chromium doğrulaması: ${checks} süzgeç senaryosu başarılı.`);

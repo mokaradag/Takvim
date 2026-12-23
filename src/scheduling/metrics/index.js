@@ -1,5 +1,5 @@
 import { taskCompletionRate } from './taskCompletionRate.js';
-import { addDays, diffDays, parseDate, today } from '../dates/index.js';
+import { addDays, diffDays, fmtISO, isValidDate, parseDate, today } from '../dates/index.js';
 
 let ganttDateRangeOverride = null;
 
@@ -51,19 +51,49 @@ export function taskPlannedDurationDays(task) {
 export const taskDurationDays = taskPlannedDurationDays;
 
 export function calculateTaskDateRange(tasks, { paddingDays = 3, fallbackStart = today(), fallbackDays = 30 } = {}) {
-  const scheduled = (tasks || []).filter((task) => task?.plannedStart && task?.plannedFinish);
-  if (!scheduled.length) {
-    return { start: fallbackStart, end: addDays(fallbackStart, fallbackDays), truncated: false };
+  // Plan aralığı önceliklidir. Uzak bir termin planı görünümden çıkaramaz.
+  const dates = new Map();
+  const read = (value) => {
+    if (!value) return null;
+    if (!dates.has(value)) {
+      const day = parseDate(value);
+      const valid = isValidDate(day) && (typeof value !== 'string' || fmtISO(day) === value.slice(0, 10));
+      dates.set(value, valid ? day : null);
+    }
+    return dates.get(value);
+  };
+  let min = null;
+  let max = null;
+  const deadlines = new Set();
+  for (const task of tasks || []) {
+    const start = read(task?.plannedStart);
+    const end = read(task?.plannedFinish);
+    if (start && end && end >= start) {
+      if (!min || start < min) min = start;
+      if (!max || end > max) max = end;
+    }
+    if (task?.targetFinish) deadlines.add(task.targetFinish);
   }
-  let min = parseDate(scheduled[0].plannedStart);
-  let max = parseDate(scheduled[0].plannedFinish);
-  scheduled.forEach((task) => {
-    const start = parseDate(task.plannedStart);
-    const end = parseDate(task.plannedFinish);
-    if (start < min) min = start;
-    if (end > max) max = end;
-  });
-  return boundedRange(addDays(min, -paddingDays), addDays(max, paddingDays));
+  const start = min ? addDays(min, -paddingDays) : parseDate(fallbackStart);
+  const end = max ? addDays(max, paddingDays) : addDays(fallbackStart, fallbackDays);
+  const range = boundedRange(start, end);
+  if (range.truncated) return range;
+  const earliest = addDays(end, 1 - MAX_GANTT_RANGE_DAYS);
+  const latest = addDays(start, MAX_GANTT_RANGE_DAYS - 1);
+  let first = start;
+  let last = end;
+  let truncated = false;
+  for (const value of deadlines) {
+    const due = read(value);
+    if (!due) continue;
+    if (due < earliest || due > latest) { truncated = true; continue; }
+    if (due < first) first = due;
+    if (due > last) last = due;
+  }
+  if (diffDays(last, first) >= MAX_GANTT_RANGE_DAYS) return { ...range, truncated: true };
+  if (first !== start && diffDays(last, first) + paddingDays < MAX_GANTT_RANGE_DAYS) first = addDays(first, -paddingDays);
+  if (last !== end && diffDays(last, first) + paddingDays < MAX_GANTT_RANGE_DAYS) last = addDays(last, paddingDays);
+  return { start: first, end: last, truncated };
 }
 
 export function getTaskDateRange(tasks, options = {}) {
@@ -79,8 +109,8 @@ export function getGroupScheduleSummaries(groups) {
       summaries[groupName] = null;
       return;
     }
-    let start = parseDate(scheduled[0].plannedStart);
-    let end = parseDate(scheduled[0].plannedFinish);
+    let start = parseDate(scheduled[0].plannedStart || scheduled[0].targetFinish);
+    let end = parseDate(scheduled[0].plannedFinish || scheduled[0].targetFinish);
     let totalDuration = 0;
     let weightedProgress = 0;
     scheduled.forEach((task) => {

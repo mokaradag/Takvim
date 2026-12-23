@@ -1,6 +1,9 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../components/icons';
+import { PAST_DATE_PRESETS } from '../../components/dateMatchesFilter.js';
+import { SwitchTrack } from '../../components/Switch.jsx';
+import { ColumnHead } from '../../components/useTableColumns.jsx';
 import { DATA_MODES } from '../../data/dataMode.js';
 import { useDataMode } from '../../components/shell/DataModeContext.jsx';
 import {
@@ -13,14 +16,16 @@ import {
 } from '../../domain/reminders/consolidatedReminderTemplate.js';
 import { DEFAULT_REMINDER_SUBJECT, DEFAULT_REMINDER_BODY, REMINDER_PLACEHOLDERS } from '../../domain/reminders/reminderTemplate.js';
 import { renderReminderPreview, INDIVIDUAL_REMINDER_PREVIEW_SCENARIOS, REMINDER_PREVIEW_SCENARIOS } from '../../domain/reminders/reminderPreview.js';
+import { REMINDER_HISTORY_RESULTS, reminderHistoryResult } from '../../domain/reminders/reminderHistoryResult.js';
 import { reminderFailureMessage } from '../../domain/reminders/reminderRunOutcome.js';
+import { AdminRefreshContext } from '../system-admin/AdminRefreshContext.js';
 import { AdminSection } from '../system-admin/components/AdminSection.jsx';
 import { testIntegrationRequest } from '../system-admin/systemAdminClient.js';
 import { TaskActionDialog } from '../tasks/TaskActionDialog.jsx';
 import { deliveryRunMessage } from './deliveryRunPresentation.js';
 import { RichTextEditor } from './RichTextEditor.jsx';
 import {
-  loadReminderOperationsRequest, loadReminderSettingsRequest, runReminderActionRequest, saveReminderSettingsRequest
+  currentHistoryQuery, loadReminderOperationsRequest, loadReminderSettingsRequest, runReminderActionRequest, saveReminderSettingsRequest
 } from './reminderClient.js';
 
 const TRIGGERS = {
@@ -37,7 +42,11 @@ const SKIP_LABELS = {
 const TS = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Istanbul' });
 const dateLabel = (value) => value ? TS.format(new Date(value)) : '—';
 const numeric = (value) => value == null ? '—' : Number(value).toLocaleString('tr-TR');
-const INITIAL_HISTORY_QUERY = { page: 1, trigger: '', cursor: null, previous: [] };
+const INITIAL_HISTORY_QUERY = { page: 1, trigger: '', filters: {}, cursor: null, previous: [] };
+const choices = (all, entries) => [{ value: '', label: all }, ...entries.map(([value, label]) => ({ value, label }))];
+const CATEGORY_CHOICES = choices('Tüm kategoriler', Object.entries(REMINDER_CATEGORY_LABELS));
+const RESULT_CHOICES = choices('Tüm sonuçlar', [...REMINDER_HISTORY_RESULTS]);
+const TRIGGER_CHOICES = choices('Tüm tetikleyiciler', Object.entries(TRIGGERS));
 
 function formFrom(settings = {}) {
   const policy = normalizeReminderSettings(settings);
@@ -75,16 +84,16 @@ function DurationField({ label, value, unit, max, onValue, onUnit, disabled }) {
 
 function PolicySwitch({ enabled, onChange, label, disabled }) {
   return (
-    <label className="reminder-switch">
+    <label className="switch-field">
       <input type="checkbox" role="switch" aria-label={label} checked={enabled} onChange={(event) => onChange(event.target.checked)} disabled={disabled} />
-      <span aria-hidden="true" className="reminder-switch-track" />
+      <SwitchTrack />
       <span>{enabled ? 'Açık' : 'Kapalı'}</span>
     </label>
   );
 }
 
 function metric(label, value, detail) {
-  return <div key={label}><dt>{label}</dt><dd>{value}</dd>{detail && <small>{detail}</small>}</div>;
+  return <div key={label}><dt>{label}</dt><dd>{value}{detail && <small>{detail}</small>}</dd></div>;
 }
 
 function smtpLabel(smtp, configured) {
@@ -96,16 +105,14 @@ function smtpLabel(smtp, configured) {
   return 'Yapılandırıldı · Henüz doğrulanmadı';
 }
 
-function Operations({ status, policies, refresh, busy, run, canDeliver, modern, runButton }) {
+function Operations({ status, policies, busy, run, canDeliver, modern, runButton }) {
   const { smtp, smtpConfigured, schedulerKeyConfigured, operations } = status;
   const stats = operations?.stats;
   const firstFailure = smtp?.lastProbeOk === false ? smtp.lastFailureAt : null;
   const check = firstFailure || smtp?.lastSuccessAt || smtp?.lastFailureAt;
   const policiesEnabled = policies?.automaticEnabled || policies?.overdueEnabled;
   return (
-    <AdminSection title="Gönderim durumu" icon="Activity" className="reminder-overview"
-      description="Her alıcı, sorumluluğundaki uygun görevleri tek bir kişiselleştirilmiş e-postada görür."
-      actions={<button type="button" className="btn sm" onClick={refresh}><Icons.Refresh size={13} /> Yenile</button>}>
+    <AdminSection title="Gönderim durumu" description="Her alıcı, görevlerini tek bir e-postada görür.">
       <dl className="reminder-metrics">
         {metric('SMTP posta sunucusu', smtpLabel(smtp, smtpConfigured), check
           ? `Bu isteği yanıtlayan sunucudaki son test · ${dateLabel(check)}` : 'Bu isteği yanıtlayan sunucunun durumu')}
@@ -120,9 +127,8 @@ function Operations({ status, policies, refresh, busy, run, canDeliver, modern, 
         <button type="button" className="btn sm" disabled={Boolean(busy) || !smtpConfigured} onClick={() => run('connection')}>SMTP bağlantısını test et</button>
         <button type="button" className="btn sm" disabled={Boolean(busy) || !modern || !smtpConfigured} onClick={() => run('test-self')}>Kendime test e-postası gönder</button>
         <button type="button" className="btn primary sm" ref={runButton} disabled={Boolean(busy) || !canDeliver}
-          onClick={() => run('confirm')}><Icons.Mail size={14} /> Gerçek gönderimi başlat</button>
+          onClick={() => run('confirm')}>Gerçek gönderimi başlat</button>
       </div>
-      <p className="muted reminder-note">Görev atama bildirimleri ve Outlook takvim teslimatının durumu Kuyruklar ve İşler sekmesinde izlenir.</p>
     </AdminSection>
   );
 }
@@ -130,7 +136,7 @@ function Operations({ status, policies, refresh, busy, run, canDeliver, modern, 
 function SimulationResults({ result }) {
   if (!result) return null;
   return (
-    <AdminSection title="Gönderim benzetimi" icon="Search" description="Kayıtlı ayarlar kullanıldı. Benzetimde e-posta gönderilmez ve gönderim aralığı ayrılmaz.">
+    <AdminSection title="Gönderim benzetimi" description="Kayıtlı ayarlar kullanıldı. Benzetimde e-posta gönderilmez ve gönderim aralığı ayrılmaz.">
       {result.scanIncomplete && <p className="muted reminder-note">Tarama tamamlanamadı. Aşağıdaki sayılar değerlendirilen kayıtları gösterir.</p>}
       <dl className="reminder-metrics">
         {metric('Uygun görev', numeric(result.eligibleTasks), `${numeric(result.evaluated)} aday incelendi`)}
@@ -154,50 +160,59 @@ function SimulationResults({ result }) {
   );
 }
 
-export function reminderHistoryStatus(entry) {
-  if (entry.failureCode === 'DELIVERY_NOT_SUBMITTED') return 'SMTP kabulü gerçekleşmedi';
-  if (entry.failureCode === 'RECIPIENTS_EXPIRED') return 'Devam süresi doldu';
-  if (entry.status === 'UNCERTAIN' || entry.failureCode === 'MAIL_DELIVERY_UNCERTAIN') return 'Teslimat belirsiz';
-  if (entry.failureCode === 'PARTIAL_RECIPIENTS') return 'Kısmi kabul';
-  if (entry.failureCode === 'RECIPIENTS_PENDING') return 'Devam bekliyor';
-  if (entry.status === 'SENT') return 'SMTP kabul etti';
-  if (entry.status === 'FAILED') return 'Başarısız';
-  return 'İşleniyor';
-}
-
 function History({ status, query, setQuery, error }) {
   const operations = status.historyQuery === query ? status.operations : null;
   const waiting = status.consolidationReady && !operations;
   const rows = operations?.history || (waiting ? [] : status.history || []).map((row) => ({
     ...row, trigger: row.kind === 'AUTOMATIC' ? 'LEGACY' : 'INDIVIDUAL', taskCount: 1
   }));
+  const narrow = (change) => setQuery({ ...INITIAL_HISTORY_QUERY, trigger: query.trigger, filters: query.filters, ...change });
+  const setTrigger = (trigger) => narrow({ trigger: trigger || '' });
+  const narrowed = Boolean(query.trigger) || Object.values(query.filters).some(Boolean);
+  // Geçmiş sunucuda sayfalanır; süzgeçler de görünen sayfada değil sunucuda çalışır.
+  const column = (key, label, control, align) => ({
+    key, label, align,
+    control: status.consolidationReady ? {
+      ...control, value: query.filters[key], onChange: (value) => narrow({ filters: { ...query.filters, [key]: value || null } })
+    } : null
+  });
+  const columns = [
+    column('at', 'Zaman', { type: 'date', presets: PAST_DATE_PRESETS }),
+    { key: 'trigger', label: 'Tetikleyici', control: status.consolidationReady ? { value: query.trigger, options: TRIGGER_CHOICES, onChange: setTrigger } : null },
+    column('category', 'Kategori', { options: CATEGORY_CHOICES }),
+    column('emails', 'E-posta', { type: 'number' }, 'number'),
+    column('tasks', 'Görev', { type: 'number' }, 'number'),
+    column('recipients', 'Alıcı', { type: 'number' }, 'number'),
+    column('result', 'Sonuç', { options: RESULT_CHOICES })
+  ];
   return (
-    <AdminSection title="Gönderim geçmişi" icon="Table"
+    <AdminSection title="Gönderim geçmişi"
       description="SMTP kabulü, iletinin posta sunucusunca alındığını gösterir."
       actions={status.consolidationReady && <select className="input" aria-label="Gönderim tetikleyicisi" value={query.trigger}
-        onChange={(event) => setQuery({ ...INITIAL_HISTORY_QUERY, trigger: event.target.value })}>
-        <option value="">Tüm tetikleyiciler</option>
-        {Object.entries(TRIGGERS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        onChange={(event) => setTrigger(event.target.value)}>
+        {TRIGGER_CHOICES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
       </select>}>
-      {error && <p className="reminder-message error" role="status">{error}</p>}
-      {rows.length ? (
-        <div className="reminder-history-scroll" tabIndex={0} role="region" aria-label="Gönderim geçmişi tablosu">
+      {error && <div className="reminder-message error" role="status">{error}{' '}
+        <button type="button" className="btn ghost sm" onClick={() => setQuery({ ...query })}>Yeniden dene</button>
+        {narrowed && <button type="button" className="btn ghost sm" onClick={() => setQuery(INITIAL_HISTORY_QUERY)}>Süzgeçleri temizle</button>}
+      </div>}
+      {!error && <div className="reminder-history-scroll" tabIndex={0} role="region" aria-label="Gönderim geçmişi tablosu">
           <table className="tbl" aria-label="Gönderim geçmişi">
-            <thead><tr><th scope="col">Zaman</th><th scope="col">Tetikleyici</th><th scope="col">Kategori</th>
-              <th scope="col">E-posta</th><th scope="col">Görev</th><th scope="col">Alıcı</th><th scope="col">Sonuç</th></tr></thead>
+            <thead><tr>{columns.map((column) => <ColumnHead key={column.key} column={column} />)}</tr></thead>
             <tbody>{rows.map((item) => {
-              const result = reminderHistoryStatus(item);
+              const result = REMINDER_HISTORY_RESULTS.get(reminderHistoryResult(item));
               const emails = item.acceptedCount ?? (item.status === 'FAILED' ? 0 : item.recipientCount);
               const reason = item.failureCode && item.failureCode !== 'DELIVERY_IN_PROGRESS' ? reminderFailureMessage(item.failureCode) : null;
               return <tr key={item.id}><td className="tabular">{dateLabel(item.completedAt || item.createdAt)}</td>
                 <td>{TRIGGERS[item.trigger] || '—'}</td><td>{reminderCategoryLabels(item.categoryMask).join(', ') || '—'}</td>
-                <td>{emails}</td><td>{item.taskCount}</td><td>{item.recipientCount}</td>
+                <td data-align="number">{emails}</td><td data-align="number">{item.taskCount}</td><td data-align="number">{item.recipientCount}</td>
                 <td><strong>{result}</strong>{reason && <small className="reminder-history-reason">{reason.replace(/^[A-Z_]+: /, '')}</small>}</td></tr>;
             })}</tbody>
           </table>
-        </div>
-      ) : !error && <div className="sysadmin-empty"><p>{waiting ? 'Gönderim geçmişi yükleniyor…'
-        : query.trigger ? 'Bu filtreye uyan gönderim yok.' : 'Henüz hatırlatma gönderim kaydı yok.'}</p></div>}
+        </div>}
+      {!rows.length && !error && <div className="sysadmin-empty"><p>{waiting ? 'Gönderim geçmişi yükleniyor…'
+        : narrowed ? 'Bu filtreye uyan gönderim yok.' : 'Henüz hatırlatma gönderim kaydı yok.'}</p>
+        {narrowed && !waiting && <button type="button" className="btn ghost sm" onClick={() => setQuery(INITIAL_HISTORY_QUERY)}>Süzgeçleri temizle</button>}</div>}
       {status.consolidationReady && <div className="reminder-pagination">
         <button type="button" className="btn sm" disabled={query.page <= 1}
           onClick={() => setQuery({ ...query, page: query.page - 1, cursor: query.previous.at(-1), previous: query.previous.slice(0, -1) })}>Önceki</button>
@@ -272,24 +287,33 @@ export function ReminderSettingsView() {
   }, [load]);
 
   const refresh = useCallback(async (signal, polling = false) => {
-    const appliedQuery = currentQuery.current;
+    const appliedQuery = currentHistoryQuery(currentQuery.current);
+    if (appliedQuery !== currentQuery.current) {
+      currentQuery.current = appliedQuery;
+      refreshSequence.current += 1;
+      updateQuery(appliedQuery);
+      return;
+    }
     if (polling && refreshing.current?.query === appliedQuery && !refreshing.current.signal?.aborted) return;
     const id = ++refreshSequence.current;
     refreshing.current = { id, query: appliedQuery, signal };
-    const { page, trigger, cursor } = appliedQuery;
+    const { page, trigger, filters, cursor } = appliedQuery;
     try {
-      const response = await loadReminderOperationsRequest(page, trigger, { cursor, signal });
+      const response = await loadReminderOperationsRequest(page, trigger, { cursor, filters: appliedQuery.days ? { ...filters, at: appliedQuery.days } : filters, signal });
       if (signal?.aborted || id !== refreshSequence.current) return;
       if (response.ok) {
         setStatus((current) => ({ ...current, ...response, historyQuery: appliedQuery }));
         setActivityError(null);
       } else setActivityError(response.message || 'Gönderim geçmişi yenilenemedi.');
+    } catch {
+      if (!signal?.aborted && id === refreshSequence.current) setActivityError('Gönderim geçmişi yenilenemedi.');
     } finally {
       if (refreshing.current?.id === id) refreshing.current = null;
     }
   }, []);
 
   const hasSaved = saved != null;
+  const refreshSignal = useContext(AdminRefreshContext);
   useEffect(() => {
     if (!actual || !hasSaved || loading) return;
     const controller = new AbortController();
@@ -304,7 +328,7 @@ export function ReminderSettingsView() {
       clearTimeout(timeout);
       refreshSequence.current += 1;
     };
-  }, [actual, hasSaved, loading, query, refresh]);
+  }, [actual, hasSaved, loading, query, refresh, refreshSignal]);
 
   const previewScenarios = mode === 'individual' ? INDIVIDUAL_REMINDER_PREVIEW_SCENARIOS : REMINDER_PREVIEW_SCENARIOS;
   const activeScenario = previewScenarios.some(([value]) => value === scenario) ? scenario : 'upcoming';
@@ -377,9 +401,11 @@ export function ReminderSettingsView() {
     }
   };
 
-  if (!actual) return <div className="card muted">Hatırlatma ayarları Gerçek Sistem kipinde kullanılabilir.</div>;
+  if (!actual) return (
+    <AdminSection title="Hatırlatma e-postaları" empty emptyMessage="Hatırlatma ayarları Gerçek Sistem kipinde kullanılabilir." />
+  );
   if (loading || !saved) return (
-    <AdminSection title="Hatırlatma e-postaları" icon="Mail" loading={loading} error={loadError}
+    <AdminSection title="Hatırlatma e-postaları" loading={loading} error={loadError}
       actions={loadError && <button type="button" className="btn sm" disabled={loading} onClick={() => load()}>Yeniden dene</button>} />
   );
 
@@ -396,7 +422,7 @@ export function ReminderSettingsView() {
 
   return (
     <div className="reminder-settings-page">
-      <Operations status={status} policies={policies} refresh={() => refresh()} busy={busy} run={run}
+      <Operations status={status} policies={policies} busy={busy} run={run}
         canDeliver={canDeliver} modern={modern} runButton={runButton} />
       {!reviewedVersionCurrent && <p role="status" className="reminder-summary">
         Ayarlar başka bir oturumda değişti. Gönderimden önce güncel ayarları inceleyin.{' '}
@@ -415,7 +441,7 @@ export function ReminderSettingsView() {
         Temel yapılandırma için <code>database/MR_Upgrade_0005_Task_Reminders.sql</code> betiğini çalıştırın.</p>
         : !modern && <p className="reminder-summary"><Icons.Info size={14} /> Birleştirilmiş gönderim ve gecikme ilkesi için 0021 veritabanı yükseltmesini uygulayın.</p>}
       <div className="reminder-policies">
-        <AdminSection title="Termini yaklaşan görevler" icon="Calendar" description="Termin günü ayrı bir hatırlatma aralığı içerir."
+        <AdminSection title="Termini yaklaşan görevler" description="Termin günü ayrı bir hatırlatma aralığı içerir."
           actions={<PolicySwitch label="Yaklaşan görevler için otomatik hatırlatma" enabled={form.automaticEnabled}
             disabled={formDisabled} onChange={(value) => setField('automaticEnabled', value)} />}>
           <div className="reminder-grid">
@@ -428,7 +454,7 @@ export function ReminderSettingsView() {
           </div>
           <p className="reminder-summary">{describeReminderSchedule(form)}</p>
         </AdminSection>
-        <AdminSection title="Geciken görevler" icon="Clock" description="Termin gününü tamamlamış açık görevler kapsama girer."
+        <AdminSection title="Geciken görevler" description="Termin gününü tamamlamış açık görevler kapsama girer."
           actions={<PolicySwitch label="Geciken görevler için otomatik hatırlatma" enabled={form.overdueEnabled}
             disabled={formDisabled || !modern} onChange={(value) => setField('overdueEnabled', value)} />}>
           <DurationField label="Geciken görev yineleme sıklığı" unit="day" value={form.overdueFrequencyDays}
@@ -436,7 +462,7 @@ export function ReminderSettingsView() {
           <p className="reminder-summary">{describeOverdueSchedule(form)}</p>
         </AdminSection>
       </div>
-      <AdminSection title="E-posta şablonları" icon="Mail"
+      <AdminSection title="E-posta şablonları"
         actions={<select className="input" aria-label="E-posta şablonu türü" value={mode} onChange={(event) => {
           const type = event.target.value;
           setMode(type);

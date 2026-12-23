@@ -401,6 +401,10 @@ test('özdeş olaylar tek satırda toplanır ve süzgeçlerle sayfalanır', asyn
   const searched = await (await eventsRoute.GET(request('http://localhost/events?search=SMTP'))).json();
   assert.equal(searched.total, 1);
 
+  const repeated = await (await eventsRoute.GET(request('http://localhost/events?occurrences=20-'))).json();
+  assert.deepEqual(repeated.events.map((event) => event.occurrenceCount), [25]);
+  assert.equal(repeated.total, 1);
+
   const paged = await (await eventsRoute.GET(request('http://localhost/events?limit=1&offset=1'))).json();
   assert.equal(paged.events.length, 1);
   assert.equal(paged.total, 2);

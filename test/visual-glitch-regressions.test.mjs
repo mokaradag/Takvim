@@ -147,7 +147,8 @@ test('yapışkan çalışma alanı şeridi uygulama katmanındadır ve kaydırı
   assert.equal(sticky.top, '0');
   // Şerit içerik katmanının ÜSTÜNDEDİR: kart, grafik ve tablo üstüne binemez.
   assert.equal(sticky['z-index'], 'var(--z-chrome)');
-  assert.equal(sticky.background, 'var(--bg-elev)');
+  // Zemin sayfanınkidir ve opaktır; şerit ayrı bir kutu gibi görünmez.
+  assert.equal(sticky.background, 'var(--bg)');
 
   // Tam genişlikli zemin `.content` yatay dolgusunu kapatır; alt/üst nefes payı
   // kaydırılan içeriğin şeride yapışmasını önler.
@@ -156,8 +157,7 @@ test('yapışkan çalışma alanı şeridi uygulama katmanındadır ve kaydırı
   // bile zemin çizilmez ve kaydırılan içerik şeridin altından görünür.
   assert.equal(backdrop.content, "''");
   assert.equal(backdrop.position, 'absolute');
-  // Yığılma bağlamında bu zemin şeridin üstüne boyanır; yükseltilmiş tonu korur.
-  assert.equal(backdrop.background, 'var(--bg-elev)');
+  assert.equal(backdrop.background, 'var(--bg)');
   assert.equal(backdrop['z-index'], '-1');
   assert.equal(backdrop.inset, 'calc(-1 * var(--workspace-padding-top, 24px)) calc(-1 * var(--workspace-padding-inline, 28px)) -10px');
   // Üst kenar 1 px bindirilir; ölçeklemede saç teli boşluğu kalmaz.
@@ -207,7 +207,6 @@ test('hatırlatma sonucu satır akışına girmez; görev satırının yüksekli
   const cell = declarationsFor(features, '.tasks-actions-cell:has(.task-reminder-result)');
   const ordinaryCell = declarationsFor(read('src/app/styles/components.css'), '.tasks-actions-cell');
   assert.ok(Number(cell['z-index']) > Number(ordinaryCell['z-index']));
-  assert.equal(declarationsFor(features, '.simple-tasks-table .tasks-actions-cell:has(.task-reminder-result)').position, 'relative');
 });
 
 test('Sistem Yönetimi şeridi ve sekmeleri kaydırma alanının dışında kalır', () => {

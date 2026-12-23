@@ -22,7 +22,6 @@ const read = (relativePath) => fs.readFileSync(path.join(ROOT, relativePath), 'u
 const {
   ADMIN_NAV_IDS,
   GLOBAL_NAV_IDS,
-  NAV_ITEMS,
   PAGE_META,
   navigationItems
 } = await import('../src/components/shell/navigation.js');
@@ -35,6 +34,7 @@ const { SystemIntegrationsTab } = await import('../src/features/system-admin/tab
 const { SystemEventsTab } = await import('../src/features/system-admin/tabs/SystemEventsTab.jsx');
 const { SystemPerformanceTab } = await import('../src/features/system-admin/tabs/SystemPerformanceTab.jsx');
 const { TrendChart } = await import('../src/features/system-admin/components/TrendChart.jsx');
+const { AdminRefreshContext } = await import('../src/features/system-admin/AdminRefreshContext.js');
 const { useAdminResource } = await import('../src/features/system-admin/useAdminResource.js');
 const { DataModeContext } = await import('../src/components/shell/DataModeContext.jsx');
 const { HEALTH_STATES } = await import('../src/domain/observability/healthModel.js');
@@ -56,7 +56,7 @@ function findButtonWithText(tree, text) {
 
 /** Görünür etiketiyle eşleşen süzgeç alanının denetimi (`select` / `input`). */
 function findFilterControl(tree, label, type) {
-  const field = findElement(tree, (node) => String(node.props?.className || '').startsWith('sysadmin-filter')
+  const field = findElement(tree, (node) => /^sysadmin-filter(?!s)/.test(String(node.props?.className || ''))
     && JSON.stringify(node.props?.children ?? '').includes(label));
   assert.ok(field, `"${label}" süzgeci bulunmalıdır`);
   const control = findElement(field.props.children, (node) => node.type === type);
@@ -108,20 +108,18 @@ function overviewFixture(overrides = {}) {
 /* ── Gezinme ──────────────────────────────────────────────── */
 
 test('bağımsız Hatırlatma E-postaları gezinme öğesi kaldırıldı, Sistem Yönetimi eklendi', () => {
-  const ids = NAV_ITEMS.map((item) => item.id);
+  const ids = navigationItems(true).map((item) => item.id);
   assert.equal(ids.includes('hatirlatma'), false);
   assert.ok(ids.includes('sistem'));
-  assert.equal(NAV_ITEMS.find((item) => item.id === 'sistem').label, 'Sistem Yönetimi');
+  assert.equal(navigationItems(true).find((item) => item.id === 'sistem').label, 'Sistem Yönetimi');
   assert.equal(PAGE_META.sistem.title, 'Sistem Yönetimi');
   assert.equal(Object.hasOwn(PAGE_META, 'hatirlatma'), false);
   assert.deepEqual([...ADMIN_NAV_IDS], ['sistem']);
 });
 
-test('yönetim sayfası yalnızca sistem yöneticisine gösterilir ve her iki kipte açılır', () => {
-  assert.equal(navigationItems(false, false).some((item) => item.id === 'sistem'), false);
-  assert.equal(navigationItems(true, false).some((item) => item.id === 'sistem'), false);
-  assert.ok(navigationItems(false, true).some((item) => item.id === 'sistem'), 'Kapsamlı Kip');
-  assert.ok(navigationItems(true, true).some((item) => item.id === 'sistem'), 'Temel Kip');
+test('yönetim sayfası yalnızca sistem yöneticisine gösterilir', () => {
+  assert.equal(navigationItems(false).some((item) => item.id === 'sistem'), false);
+  assert.ok(navigationItems(true).some((item) => item.id === 'sistem'));
 });
 
 test('uygulama kabuğu yönetim sayfasını rol kapılı çizer ve rol kaybında çıkar', () => {
@@ -130,16 +128,14 @@ test('uygulama kabuğu yönetim sayfasını rol kapılı çizer ve rol kaybında
   assert.equal(shell.includes("case 'hatirlatma'"), false);
   // Rol kaybında güvenli yönlendirme korunur.
   assert.match(shell, /if \(ADMIN_NAV_IDS\.has\(view\) && !isSystemAdmin\) navigate\('ozet'\);/);
-  // Temel Kip yönlendirmesi yönetici sayfasını dışarıda bırakır.
-  assert.match(shell, /if \(!SIMPLE_NAV_IDS\.has\(view\) && !ADMIN_NAV_IDS\.has\(view\)\) navigate\(SIMPLE_LANDING_VIEW\);/);
 });
 
 test('genel sayfalarda proje künyesi ve dışa aktarma gösterilmez', () => {
   assert.ok(GLOBAL_NAV_IDS.has('sistem'));
   const shell = read('src/components/shell/AppShell.jsx');
   assert.match(shell, /const globalPage = GLOBAL_NAV_IDS\.has\(view\);/);
-  assert.match(shell, /const projectContextVisible = !simpleMode && selectedProject && !globalPage;/);
-  assert.match(shell, /const exportVisible = !simpleMode && !globalPage;/);
+  assert.match(shell, /const projectContextVisible = selectedProject && !globalPage;/);
+  assert.match(shell, /\{!globalPage && \(\s*<ProjectExportMenu/);
 });
 
 /* ── Sekme yapısı ve erişilebilirlik ──────────────────────── */
@@ -239,9 +235,9 @@ test('Demo Kipinde üretim uçları çağrılmaz ve durum açıkça söylenir', 
   view.render();
 
   assert.deepEqual(calls, [], 'Demo Kipinde yönetim ucu çağrılmamalıdır');
-  const serialized = JSON.stringify(view.output);
-  assert.match(serialized, /Demo Kipi/);
-  assert.match(serialized, /CANLI veri okumaz/);
+  const notice = findElement(view.output, (node) => node.props?.className === 'sysadmin-demo-notice');
+  assert.equal(notice.props.role, 'status');
+  assert.match(JSON.stringify(notice.props.children), /Demo Kipinde canlı veri okunmaz/);
 
   // Sağlık şeridine yenileme işleyicisi VERİLMEZ: şerit `onRefresh`'i doğrudan
   // çağırır ve kaynağın `enabled` bayrağını atlayıp canlı istek gönderirdi.
@@ -249,6 +245,19 @@ test('Demo Kipinde üretim uçları çağrılmaz ve durum açıkça söylenir', 
     && node.type.name === 'SystemHealthStrip');
   assert.ok(strip, 'sağlık şeridi çizilmelidir');
   assert.equal(strip.props.onRefresh, undefined);
+});
+
+test('tek Yenile düğmesi genel durumu ve açık sekmeyi birer kez yeniden okur', async (t) => {
+  t.after(() => { AdminRefreshContext._currentValue = 0; });
+  const loads = [];
+  const loader = async () => { loads.push('okundu'); return { ok: true }; };
+  const view = mountComponent(() => useAdminResource(loader, {}), {});
+  t.after(() => view.unmount());
+  await immediate(); view.render();
+  assert.equal(loads.length, 1, 'ilk okuma tektir');
+  AdminRefreshContext._currentValue = 1;
+  view.render(); await immediate(); view.render(); await immediate();
+  assert.equal(loads.length, 2, 'her basış tek okuma yapar');
 });
 
 test('Gerçek Sistem kipinde genel durum ucu çağrılır', async (t) => {
@@ -1200,4 +1209,31 @@ test('kuyruk hatırlatma onayı ekranda görülen ayar sürümüne bağlanır', 
   assert.equal(requests.at(-1).settingsVersion, nextVersion);
   view.render();
   assert.match(JSON.stringify(view.output), /sysadmin-action-warning/);
+});
+
+test('yönetim işlemi sürmekte olan elle yenilemenin arkasından güncel okumayı bekler', async (t) => {
+  const prior = Promise.withResolvers();
+  const next = Promise.withResolvers();
+  let count = 0;
+  const loader = async () => {
+    count += 1;
+    if (count === 2) await prior.promise;
+    if (count === 3) await next.promise;
+    return { ok: true };
+  };
+  const view = mountComponent(() => useAdminResource(loader, {}), {});
+  t.after(() => view.unmount());
+  await immediate();
+  const manual = view.output.refresh();
+  let completed = false;
+  const after = view.output.refresh(true).then(() => { completed = true; });
+  assert.equal(count, 2);
+  prior.resolve();
+  await manual;
+  await immediate();
+  assert.equal(count, 3);
+  assert.equal(completed, false);
+  next.resolve();
+  await after;
+  assert.equal(completed, true);
 });

@@ -24,9 +24,8 @@ Tek doğruluk kaynağı `src/domain/tags/index.js`'tir. Hem istemci formu hem
 sunucu doğrulaması aynı listeleri kullanır; renk ve simge için ikinci bir liste
 tanımlanmamalıdır.
 
-`normalizeProjectTags` düz metinleri de kabul eder. Eski anlık görüntülerde ve
-Temel Kip'un hızlı giriş akışında etiketler metin olarak geldiği için bu
-tolerans bilinçlidir; katalog her durumda kanonik üçlülere yükseltilir.
+`normalizeProjectTags` düz metinleri de kabul eder. Eski anlık görüntülerde
+etiketler metin olarak bulunabildiği için bu tolerans bilinçlidir; katalog her durumda kanonik üçlülere yükseltilir.
 
 ### 1.2 Yeniden adlandırma
 
@@ -276,12 +275,12 @@ yalnızca bir kez yazar.
 
 ### Yeni görevde tekrarları oluşturma
 
-Kapsamlı Kipte **Tekrarları hazırla**, yeni veya mevcut görevin tekrar üretim isteğini yerel taslağa ekler. Şablon ve ilk tekrar partisi yalnızca **Kaydet** ile tek kalıcı değişiklik kümesinde yazılır. Önce kaydedip görevi yeniden açmak gerekmez. Başlık, açıklama ve diğer alanlar aynı işlemde yer alır; SQL katmanında bir kayıt reddedilirse tüm küme geri alınır ve taslak açık kalır. Tekrar tıklama aynı kaydı çoğaltmaz.
+**Tekrarları hazırla**, yeni veya mevcut görevin tekrar üretim isteğini yerel taslağa ekler. Şablon ve ilk tekrar partisi yalnızca **Kaydet** ile tek kalıcı değişiklik kümesinde yazılır. Önce kaydedip görevi yeniden açmak gerekmez. Başlık, açıklama ve diğer alanlar aynı işlemde yer alır; SQL katmanında bir kayıt reddedilirse tüm küme geri alınır ve taslak açık kalır. Tekrar tıklama aynı kaydı çoğaltmaz.
 
 Yeni ve mevcut şablonlar `src/state/recurringTaskCreation.js` içindeki ortak planlayıcıyı kullanır. İş takvimi, 60 görevlik parti sınırı, değişmez yineleme kimlikleri ve daha önce üretilmiş günlerin tekilleştirilmesi korunur. Sorumluya tanınan dar görev oluşturma yetkisi yapısal tekrar yetkisine dönüşmez.
 
 ## Kendi görevinde tekrar yetkisi
 
-Kapsamlı Kipte **Tekrar**, genel yapı yönetiminden ayrı `canManageRecurrence` yeteneğiyle gösterilir. Normal kullanıcı, zaten görev oluşturabildiği projede yalnız kendisine atanmış görev için kural tanımlayabilir ve oluşumları hazırlayabilir. Gizli veya başka bir sorumlusu bulunan görev bu dar haktan yararlanamaz; kimlik denetimi yalnız Sicil üzerinden yapılır. Oluşturma ve üretim SQL işlemi içinde yeniden yetkilendirilir; proje/WBS yönetimi veya başka kişiye atama yetkisi verilmez.
+**Tekrar**, genel yapı yönetiminden ayrı `canManageRecurrence` yeteneğiyle gösterilir. Normal kullanıcı, zaten görev oluşturabildiği projede yalnız kendisine atanmış görev için kural tanımlayabilir ve oluşumları hazırlayabilir. Gizli veya başka bir sorumlusu bulunan görev bu dar haktan yararlanamaz; kimlik denetimi yalnız Sicil üzerinden yapılır. Oluşturma ve üretim SQL işlemi içinde yeniden yetkilendirilir; proje/WBS yönetimi veya başka kişiye atama yetkisi verilmez.
 
 Şablonun yeni kuralı ve oluşumları aynı kayıt isteğindeyse şablon önce yazılır. Oluşumlar geçerli aynı proje, WBS, takvim ve sorumlu kapsamını devralır. Oluşum üretildikten sonra kural kilitlidir; mevcut oluşum sınırı, COUNT, RFC 5545, iş takvimi ve değişmez tekrar günüyle kopya önleme korunur.

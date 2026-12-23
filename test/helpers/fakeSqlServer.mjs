@@ -1445,8 +1445,27 @@ function runQuery(db, statement, params, { database }) {
         .sort((left, right) => String(left.TaskId).localeCompare(String(right.TaskId))
           || Number(left.AvatarEmployeeNo ?? left.Sicil) - Number(right.AvatarEmployeeNo ?? right.Sicil));
     }
+    // Uzun süre önce bitmiş görevler, sorgudaki koşullarla yanıttan ayrılır.
+    const kept = new Map();
+    if (params.finishedBefore && sqlText.includes('witness.TaskId IS NULL')) {
+      for (const task of rows[3]) {
+        if (task.AccessLevel !== 'PARTIAL' || !task.IsCurrentUserAssignee) continue;
+        const id = kept.get(task.ProjectId);
+        if (!id || task.TaskId < id) kept.set(task.ProjectId, task.TaskId);
+      }
+    }
+    const old = params.finishedBefore ? rows[3].filter((task) => task.Status === 'done'
+      && task.TaskId !== kept.get(task.ProjectId)
+      && task.ActualFinish && new Date(task.ActualFinish) < new Date(params.finishedBefore)
+      && !task.RecurrenceRule && !task.RecurrenceParentTaskId
+      && !db.taskDependencies.some((row) => sameGuid(row.TaskId, task.TaskId) || sameGuid(row.PredecessorTaskId, task.TaskId))) : [];
+    const oldIds = new Set(old.length < params.oldTaskMinimum ? [] : old.map((task) => guid(task.TaskId)));
+    for (const index of [3, 4, 7]) rows[index] = rows[index].filter((row) => !oldIds.has(guid(row.TaskId)));
+    const oldCounts = new Map();
+    for (const task of old.filter((row) => oldIds.has(guid(row.TaskId)))) oldCounts.set(task.ProjectId, (oldCounts.get(task.ProjectId) || 0) + 1);
     // On üçüncü küme SQL içi aşama süreleridir; yalnızca milisaniye taşır.
-    return result([...rows, [{ ScopeMs: 0, TaskScopeMs: 0, DirectoryMs: 0, ResultSetsMs: 0 }]]);
+    return result([...rows, [{ ScopeMs: 0, TaskScopeMs: 0, DirectoryMs: 0, ResultSetsMs: 0 }],
+      [...oldCounts].map(([ProjectId, TaskCount]) => ({ ProjectId, TaskCount }))]);
   }
   if (sqlText.includes("THROW 51001") && params.evidenceSnapshotLimit == null) {
     const before = new Map(db.projects.map((row) => [row.ProjectId, JSON.stringify(row)]));
@@ -2450,6 +2469,11 @@ function runQuery(db, statement, params, { database }) {
       && task.RecurrenceOccurrenceDate === nullableDate(params.occurrenceDate)
       && !sameGuid(task.TaskId, params.taskId));
     return result([duplicate ? [{ TaskId: duplicate.TaskId }] : []]);
+  }
+  if (sqlText.includes('SELECT TOP (1) 1 AS Used FROM dbo.MR_Tasks')) {
+    const used = db.tasks.some((task) => sameGuid(task.ProjectId, params.projectId)
+      && task.Keyword?.toLocaleLowerCase('tr-TR') === params.from.toLocaleLowerCase('tr-TR'));
+    return result([used ? [{ Used: 1 }] : []]);
   }
   if (sqlText.includes('UPDATE dbo.MR_Tasks') && sqlText.includes('SET Keyword = @to')) {
     // Ad eşleşmesi harf duyarsızdır (veritabanı harmanlaması); yalnızca birebir

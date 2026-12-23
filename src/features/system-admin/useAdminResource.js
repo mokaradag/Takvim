@@ -1,5 +1,6 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { AdminRefreshContext } from './AdminRefreshContext.js';
 import { isDataStale, mergeResourceState, shouldRefreshOnReturn } from './adminPolling.js';
 
 /**
@@ -31,7 +32,9 @@ export function useAdminResource(loader, { intervalMs = 10000, enabled = true } 
   const mountedRef = useRef(true);
   const lastUpdatedRef = useRef(null);
   const refreshRef = useRef(() => Promise.resolve());
-  const refresh = useCallback(() => refreshRef.current(), []);
+  const refresh = useCallback((afterWrite = false) => refreshRef.current(afterWrite === true), []);
+  const refreshSignal = useContext(AdminRefreshContext);
+  const seenSignalRef = useRef(refreshSignal);
 
   useEffect(() => {
     lastUpdatedRef.current = state.lastUpdatedAt;
@@ -109,9 +112,9 @@ export function useAdminResource(loader, { intervalMs = 10000, enabled = true } 
       });
       return polling;
     };
-    const explicitRefresh = () => {
+    const explicitRefresh = (afterWrite = false) => {
       if (cancelled) return Promise.resolve();
-      if (refreshing) return refreshing;
+      if (refreshing) return afterWrite ? refreshing.then(() => explicitRefresh()) : refreshing;
       clearTimeout(timer);
       // Elle yenileme, mutasyondan önce başlamış yanıtla tamamlanmaz.
       refreshing = load(true).finally(() => {
@@ -137,6 +140,13 @@ export function useAdminResource(loader, { intervalMs = 10000, enabled = true } 
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [enabled, intervalMs, run]);
+
+  // Kancayı kuran istek zaten günceldir; yalnızca sonraki basışlar yeni istek gönderir.
+  useEffect(() => {
+    if (seenSignalRef.current === refreshSignal) return;
+    seenSignalRef.current = refreshSignal;
+    refreshRef.current();
+  }, [refreshSignal]);
 
   return {
     data: state.data,

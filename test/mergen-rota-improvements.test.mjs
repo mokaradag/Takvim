@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { selectStatusDistribution } from '../src/features/dashboard/statusDistribution.js';
+import { numberCards } from '../src/features/dashboard/homeMetrics.js';
 import { donutSegments, donutSlicePath } from '../src/components/charts/donutGeometry.js';
 import { resolveWbsDrop, wbsSiblings } from '../src/features/wbs/wbsDragPolicy.js';
 import { appStateReducer } from '../src/state/appState.js';
@@ -44,9 +45,6 @@ import {
 import { greetingForHour, welcomeFirstName } from '../src/components/shell/welcomeGreeting.js';
 import { prepareProjectUpdateChanges } from '../src/state/projectCreation.js';
 import { loadApplicationData } from '../src/state/persistence.js';
-import { closeTaskWithPendingUpdates, createTaskUpdateTracker } from '../src/features/task-detail/taskDraft.js';
-import { createTaskTitleDraftController } from '../src/features/task-detail/taskTitleDraft.js';
-
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (relativePath) => fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
 
@@ -90,13 +88,13 @@ test('durum dağılımı boş listede çökmez ve sıfır değerli kovaları giz
   assert.equal(onlyDone.completionRate, 100);
 });
 
-test('her dilim kimlik taşır: seçim dilim sırasına göre saklanmaz', () => {
+test('her dilim kimlik taşır: vurgu dilim sırasına göre saklanmaz', () => {
   // Sıra numarası saklandığında görev listesi kısaldıkça seçim boşa düşüyor ve
   // merkez etiket `undefined.color` okumasıyla çöküyordu.
-  const dashboard = read('src/features/dashboard/DashboardView.jsx');
-  assert.match(dashboard, /statusDonut\.findIndex\(\(segment\) => segment\.id === donutSel\)/);
-  assert.match(dashboard, /const toggleSegment = \(id\)/);
-  assert.doesNotMatch(dashboard, /statusDonut\[donutSel\]/);
+  const charts = read('src/features/dashboard/widgets/charts.jsx');
+  assert.match(charts, /setFocused\(segment\.id\)/);
+  assert.match(charts, /VIZ_COLOR\[segment\.id\]/);
+  assert.doesNotMatch(charts, /segments\[focused\]/);
 });
 
 test('halka dilimleri tam 360 dereceyi paylaşır ve hiçbiri halkayı aşamaz', () => {
@@ -171,9 +169,10 @@ test('boş veri kümesi hiç dilim üretmez', () => {
 });
 
 test('tamamlanan görev rozetindeki haftalık değer uydurulmaz', () => {
-  const dashboard = read('src/features/dashboard/DashboardView.jsx');
-  assert.doesNotMatch(dashboard, /Math\.max\(0, done - 4\)/);
-  assert.match(dashboard, /trend=\{`\+\$\{weeklyDelta\.thisWeekDone\} bu hafta`\}/);
+  const today = new Date(2026, 8, 18);
+  const note = (tasks) => numberCards({ tasks, today }).find((card) => card.id === 'done').note;
+  assert.equal(note([]), 'Son 7 günde 0');
+  assert.equal(note(['2026-09-18', '2026-09-12', '2026-09-11', '2026-09-19', null].map((actualFinish, id) => ({ id, status: 'done', actualFinish }))), 'Son 7 günde 2');
 });
 
 /* ── 2. İş dağılım ağacı · sürükle-bırak ──────────────────────── */
@@ -304,21 +303,19 @@ test('karşılama selamlaması saate göre değişir ve yalnızca ilk adı kulla
   assert.equal(welcomeFirstName(null), '');
 });
 
-test('karşılama ekranı doğrulanmış oturum kimliğini gösterir', () => {
-  const welcome = read('src/components/shell/WelcomeScreen.jsx');
+test('karşılama akışı doğrulanmış oturum adını kullanır ve uygulamayı arkada bırakmaz', () => {
+  const welcome = read('src/components/shell/WelcomeFlow.jsx');
   const shell = read('src/components/shell/AppShell.jsx');
 
-  assert.match(welcome, /<Avatar name=\{displayName \|\| 'Kullanıcı'\} employeeNo=\{employeeNo\}/);
   assert.match(welcome, /resolveUserDisplayName\(currentUser/);
-  assert.match(welcome, /resolveUserDepartmentLabel\(currentUser/);
-  assert.match(welcome, /role="dialog"/);
-  assert.match(welcome, /aria-modal="true"/);
-  // Esc modalı kapatır ve odak panelin İÇİNDE kalır: ikisi de paylaşımlı
-  // `useModalFocusTrap` kancasından gelir (`aria-modal` tek başına odağı
-  // kısıtlamaz, kullanıcı arkadaki kabuğa sekme ile geçebiliyordu).
-  assert.match(welcome, /useModalFocusTrap\(\{ containerRef: panelRef, initialFocusRef, onClose \}\)/);
-  assert.match(read('src/hooks/useModalFocusTrap.js'), /event\.key === 'Escape'/);
+  assert.match(welcome, /event\.key === 'Escape'/);
   assert.match(shell, /currentUser=\{currentUser\}/);
+  // Sahne bir pencere değil sayfanın kendisidir: arkada odaklanılacak kabuk
+  // kalmadığı için odak tuzağı gerekmez, başlık açılışta odağı alır.
+  const stage = read('src/components/shell/Stage.jsx');
+  assert.match(stage, /<main/);
+  assert.match(stage, /\.focus\(/);
+  assert.match(read('src/hooks/useModalFocusTrap.js'), /event\.key === 'Escape'/);
 });
 
 /* ── 4. Açılış yolu ───────────────────────────────────────────── */
@@ -815,29 +812,6 @@ test('boş görev başlığı kalıcılaştırmaya hiç gönderilmez', async () 
   assert.match(drawer, /Kaydetmek için görev başlığı girin/);
   assert.doesNotMatch(drawer, /onBlur=\{flushTitle\}/);
 
-  const jobs = [];
-  const persisted = [];
-  let cancelledUpdates = 0;
-  const controller = createTaskTitleDraftController({
-    initialTitle: 'Eski başlık',
-    persist: async (value) => { persisted.push(value); return { ok: true }; },
-    cancel: () => { cancelledUpdates += 1; },
-    schedule(run) {
-      const job = { run, cancelled: false };
-      jobs.push(job);
-      return job;
-    },
-    clearSchedule(job) { job.cancelled = true; }
-  });
-  controller.update('Gönderilmemesi gereken ön ek');
-  controller.update('   ');
-  for (const job of jobs) if (!job.cancelled) job.run();
-  await Promise.resolve();
-  assert.deepEqual(persisted, []);
-  assert.equal(cancelledUpdates, 1);
-  assert.equal(controller.getDraft(), '   ');
-  assert.equal(controller.reconcile('İlgisiz sunucu güncellemesi'), '   ');
-
   const { findCommitScalarIssue } = await import('../src/server/repository/commitScalarValidation.js');
   const rejected = findCommitScalarIssue({
     taskUpserts: [{
@@ -853,21 +827,9 @@ test('başarısız bir kayıt görev panelini rehin almaz', async () => {
   // Panel daha önce başarısız kaydı geri döndürüp `closeTask()` çağırmıyordu:
   // sunucu bir alanı reddettiğinde ne "Tamam" ne de kapatma düğmesi çalışıyor,
   // uygulama donmuş görünüyordu.
-  const tracker = createTaskUpdateTracker();
-  let releaseSave;
-  tracker.track(new Promise((resolve) => { releaseSave = resolve; }));
-  let closeCalls = 0;
-  const closing = closeTaskWithPendingUpdates(tracker, async () => {
-    closeCalls += 1;
-    return { ok: true };
-  });
-  assert.equal(closeCalls, 1, 'kapanış başarısız kaydı beklemeden başlar');
-  const failure = { ok: false, error: { code: 'MUTATION_FAILED' } };
-  releaseSave(failure);
-  assert.deepEqual(await closing, failure);
-
   const provider = read('src/state/AppStateProvider.jsx');
-  assert.match(provider, /applyStateAction\(\{ type: 'task\/select', id: null \}\);\s*\n\s*return failedFlush \|\| \{ ok: true, value: null \};/);
+  // Seçim kayıt sonucuna bakılmadan düşer; yalnızca başka görev açıldıysa korunur (bkz. gorev-kapanisi.test.mjs).
+  assert.match(provider, /selectedTaskId === selectedTaskId\) \{\s*\n\s*applyStateAction\(\{ type: 'task\/select', id: null \}\);\s*\n\s*\}\s*\n\s*return failedFlush \|\| \{ ok: true, value: null \};/);
 
   // Davranış: başarısız temizleme sonrasında bile seçim düşer.
   const { appStateReducer: reducer } = await import('../src/state/appState.js');
@@ -918,22 +880,14 @@ test('görev ve Gantt süzgeçleri kişi/proje için arama anahtarları taşır'
 
 /* ── Kart düzenleri ───────────────────────────────────────────── */
 
-test('kişi ölçüm tablosu Özet sütunlarını korur, Raporlar saat ölçümlerini göstermez', () => {
-  const table = read('src/components/PeopleMetricTable.jsx');
-  const dashboard = read('src/features/dashboard/DashboardView.jsx');
+test('ekip iş yükü tablosu ölçümlerini korur, Raporlar saat ölçümlerini göstermez', () => {
   const reports = read('src/features/reports/ReportsView.jsx');
-  const css = read('src/app/styles/dashboard.css');
+  const views = read('src/features/dashboard/widgets/index.jsx');
+  const workload = views.slice(views.indexOf('  workload: {'), views.indexOf('  available: {'));
 
-  // Kişi sütunu okunabilir bir alt genişliği korur (ad hece hece kırılmaz) ama
-  // dar kartta yüzdeyle sınırlanır; önce dağılım çubuğu daralır.
-  assert.match(css, /\.pm-grid \{[^}]*grid-template-columns: minmax\(min\(8\.5rem, 34%\), 1\.25fr\) minmax\(36px, 1fr\)/s);
-  assert.match(css, /\.pm-row \{[^}]*grid-template-columns: subgrid/s);
-  assert.match(table, /className="pm-name"/);
-  assert.match(table, /className="pm-sub"/);
-  // Özet · Ekip iş yükü
-  assert.match(dashboard, /key: 'total'/);
-  assert.match(dashboard, /key: 'active'/);
-  assert.match(dashboard, /key: 'late'/);
+  // Ana sayfa · Ekip iş yükü: grafik ve tablo aynı satırlardan beslenir.
+  assert.match(workload, /teamLoad\(/);
+  for (const label of ['Kişi', 'Açık', 'Geciken']) assert.ok(workload.includes(`'${label}`), label);
   // Raporlar · saat/efor tabanlı kaynak kullanımı ürün yüzeyinden kaldırıldı.
   assert.doesNotMatch(reports, /key: 'free'/);
   assert.doesNotMatch(reports, /key: 'weekly'/);

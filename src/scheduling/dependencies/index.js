@@ -1,4 +1,4 @@
-import { addWorkingDays, DEFAULT_CALENDAR } from '../calendars/index.js';
+import { addWorkingDays, DEFAULT_CALENDAR, moveToWorkingDay } from '../calendars/index.js';
 
 export const REL_TYPES = Object.freeze({
   FS: {
@@ -111,4 +111,11 @@ export function formatDependencyLag(dependency) {
 
 export function applyDependencyLag(value, dependency, calendar = DEFAULT_CALENDAR) {
   return addWorkingDays(value, dependencyLagDays(dependency, calendar), calendar);
+}
+
+/** Ardıl takviminde bitişe gecikme uygulanır, ardından ilk çalışma gününe geçilir. */
+export function finishStartBound(finish, dependency, calendar) {
+  const lagged = applyDependencyLag(finish, dependency, calendar);
+  const next = lagged == null ? null : addWorkingDays(lagged, 1, calendar);
+  return next == null ? null : moveToWorkingDay(next, calendar, 1);
 }

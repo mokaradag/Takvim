@@ -151,8 +151,14 @@ test('yetki kararları görev satırında bir kez verilir; MR_Tasks yeniden birl
   // görünür görev kümesinin iki dalı ve görev sonuç kümesi. Ata zinciri,
   // rehber kümesi, sorumlu sayımı ve sorumlu satırları hazır #VisibleTasks
   // kümesinden çözülür; önceki biçimde bunlar da tabloyu yeniden birleştiriyor
-  // ve başvuru sayısı ona çıkıyordu.
-  assert.equal((batch.match(/dbo\.MR_Tasks\b/g) || []).length, 6);
+  // ve başvuru sayısı ona çıkıyordu. Yedinci okuma yalnızca istemci eski
+  // bitmiş görevleri ayırmayı istediğinde çalışır ve görünür kümeyle sınırlıdır.
+  const [always, conditional] = batch.split('IF @finishedBefore IS NOT NULL');
+  const separation = conditional.slice(0, conditional.indexOf('    END'));
+  const count = (text) => (text.match(/dbo\.MR_Tasks\b/g) || []).length;
+  assert.equal(count(separation), 1);
+  assert.match(separation, /FROM dbo\.MR_Tasks t\s+JOIN #VisibleTasks visible ON visible\.TaskId = t\.TaskId/);
+  assert.equal(count(always) + count(conditional) - count(separation), 6);
   const taskSelect = statementStartingWith('SELECT t.*, visible.AccessLevel,');
   assert.match(taskSelect, /JOIN #VisibleTasks visible ON visible\.TaskId = t\.TaskId/);
   assert.doesNotMatch(taskSelect, /#VisibleProjects|#ReadGrantedProjects|CROSS APPLY/);
@@ -254,13 +260,14 @@ test('anlık görüntü toplu işi on iki sonuç kümesini aynı sırada döndü
     'SELECT pd.Sicil, pd.DisplayName, pd.Username, pd.JobTitle, pd.Team, pd.Sector, pd.Directorate, pd.Department, pd.Unit',
     'SELECT p.ProjectId, p.ProjectCode, p.ProjectName, p.ProjectTypeCode, p.ProjectTypeName,',
     'SELECT es.EmployeeSicil',
-    'SELECT DATEDIFF(millisecond, @BatchStartedAt, @ScopeResolvedAt) AS ScopeMs,'
+    'SELECT DATEDIFF(millisecond, @BatchStartedAt, @ScopeResolvedAt) AS ScopeMs,',
+    'SELECT ProjectId, COUNT(*) AS TaskCount FROM #OldTasks GROUP BY ProjectId'
   ]);
-  // JavaScript tarafı aynı sırayı konum konum çözer; tanı kümesi SONDADIR ve
-  // yükün on iki kümesinin yerini değiştirmez.
+  // JavaScript tarafı aynı sırayı konum konum çözer; tanı ve ayrılan görev
+  // sayısı SONDADIR, yükün on iki kümesinin yerini değiştirmez.
   assert.match(
     snapshotBatch(),
-    /const \[projectRows, tagRows, wbsRows, taskRows, assigneeRows, dependencyRows, baselineRows,\s+snapshotRows, calendarRows, peopleRows, assignableRows, assignmentScopeRows,\s+sqlStageRows\] = result\.recordsets;/
+    /const \[projectRows, tagRows, wbsRows, taskRows, assigneeRows, dependencyRows, baselineRows,\s+snapshotRows, calendarRows, peopleRows, assignableRows, assignmentScopeRows,\s+sqlStageRows, oldTaskRows\] = result\.recordsets;/
   );
 });
 
@@ -270,7 +277,7 @@ test('SQL beklemesi ile JavaScript izdüşümü ayrı ölçülür ve kişisel ve
   const repository = read('src/server/repository/sqlAppRepository.js');
   const observe = read('src/server/observability/observeOperation.js');
   // Var olan üretim ölçümü korunur; yeni adlar onun ALTINDADIR.
-  assert.match(repository, /observePhase\('phase.snapshot.main-query', \(\) => loadSnapshotFrom\(connection, auth\)\)/);
+  assert.match(repository, /observePhase\('phase.snapshot.main-query', \(\) => loadSnapshotFrom\(connection, auth, options\)\)/);
   assert.match(repository, /observePhase\('phase.snapshot.main-query.sql', \(\) => req\.query\(/);
   assert.match(repository, /'phase.snapshot.main-query.projection'/);
   // Alt ölçümler var olan kaydediciyi kullanır; ayrı bir telemetri yolu yoktur.

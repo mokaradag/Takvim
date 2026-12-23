@@ -319,14 +319,8 @@ test('rehber adı bulunmayan kapsam dışı eş sorumlunun Sicili ad yerine aç�
     assert.deepEqual(task.assigneeDisplayNames, ['Ayşe Görevli']);
     assert.equal(JSON.stringify(task).includes(String(CO_ASSIGNEE)), false);
     assert.equal(task.assigneeCount, 2);
-    for (const drawerPath of [
-      'src/features/task-detail/TaskDrawer.jsx',
-      'src/features/task-detail/SimpleTaskDrawer.jsx'
-    ]) {
-      const drawer = read(drawerPath);
-      assert.match(drawer, /Number\(local\.assigneeCount \|\| 0\) - selectedAssignees\.length/);
-      assert.match(drawer, /sorumlunun adı personel kaydında bulunamadığı için gösterilemiyor/);
-    }
+    assert.match(read('src/features/task-detail/useTaskEditorFields.jsx'), /Number\(task\.assigneeCount \|\| 0\) - selectedAssignees\.length/);
+    assert.match(read('src/features/task-detail/TaskDrawer.jsx'), /sorumlunun adı personel kaydında bulunamadığı için gösterilemiyor/);
   } finally {
     await stack.dispose();
   }

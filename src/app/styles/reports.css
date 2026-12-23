@@ -1,3 +1,23 @@
 .reports-module > .hero-head {
   display: none;
 }
+
+.report-project-key {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+
+.report-late { color: var(--status-overdue-ink); }
+
+.report-progress {
+  display: grid;
+  grid-template-columns: minmax(60px, 1fr) 36px;
+  align-items: center;
+  gap: 8px;
+}
+
+.report-progress > :last-child { text-align: right; }
+
+.report-progress .bar-fill { display: block; }

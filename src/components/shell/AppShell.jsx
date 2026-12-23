@@ -1,17 +1,14 @@
 'use client';
-import { SIMPLE_LANDING_VIEW, SIMPLE_NAV_IDS, navigationItems, consumeReminderNavigation, reminderNavigation } from './navigation.js';
 import { useDataModeTransition } from './DataModeContext.jsx';
 import { ScheduleRequestsView } from '../../features/schedule-change/ScheduleRequestsView.jsx';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Icons } from '../icons';
 import { HeptagonContour } from '../ui';
-import { InfoButton } from '../ui-extras';
 import { PeopleDirectoryProvider } from '../PeopleDirectoryContext.jsx';
 import { SearchableSelect } from '../SearchableSelect';
 import { DashboardView } from '../../features/dashboard/DashboardView';
 import { TasksView } from '../../features/tasks/TasksView';
-import { SimpleTasksView } from '../../features/tasks/SimpleTasksView';
 import { SystemAdministrationView } from '../../features/system-admin/SystemAdministrationView';
 import { ProjectWorkspaceView } from '../../features/project/ProjectWorkspaceView';
 import { CalendarView } from '../../features/calendar/CalendarView';
@@ -21,8 +18,11 @@ import { ReportsView } from '../../features/reports/ReportsView';
 import { TeamView } from '../../features/team/TeamView';
 import { HelpView } from '../../features/help/HelpView';
 import { SettingsView } from '../../features/settings/SettingsView';
-import { SimpleModePanel } from '../../features/simple/SimpleModePanel';
+import { NewTaskButton } from '../../features/task-detail/NewTaskButton.jsx';
 import { TaskDetailOverlay } from '../../features/task-detail/TaskDetailOverlay';
+import { createTaskSequence } from '../../features/task-detail/taskSequence.js';
+import { SPLIT_WINDOW_QUERY, taskWindowLayout } from '../../features/task-detail/taskWindowLayout.js';
+import { useNewTask } from '../../features/task-detail/useNewTask.jsx';
 import { ScheduleRequestCenter } from '../../features/schedule-change/ScheduleRequestCenter.jsx';
 import {
   useAllPeople,
@@ -32,13 +32,13 @@ import {
   usePeople,
   useTaskActions,
   useTasks,
-  usePortfolioTaskStats,
-  useTaskStats,
+  useUnloadedTasks, useTaskCreationDraft,
   useWbs,
   useWorkspace
 } from '../../state/hooks';
 import { projectTypeMeta, visibleProjects, isArchivedProject } from '../../domain/projectTypes';
 import { useAppState } from '../../state/AppStateProvider';
+import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { useTweaks } from '../../hooks/useTweaks';
 import { useApplyTweaks } from '../../hooks/useApplyTweaks';
 import { usePresenceHeartbeat } from '../../hooks/usePresenceHeartbeat.js';
@@ -48,108 +48,43 @@ import { AppLogo } from './AppLogo';
 import { CompanyLogo, useCompanyLogo } from './CompanyLogo.jsx';
 import { hasBlockingModal } from '../../hooks/useModalFocusTrap.js';
 import { CommandPalette } from './CommandPalette';
-import { ModeChooser } from './ModeChooser';
 import { DataRefreshControl } from './DataRefreshControl';
 import {
   ADMIN_NAV_IDS,
   GLOBAL_NAV_IDS,
   PAGE_META,
+  PLAN_NAV_ID,
+  consumeReminderNavigation,
   contentClassName,
   initialLandingView,
-  nextSimpleCalendarTab,
-  simpleCalendarPanelId,
-  simpleCalendarTabForIntent,
-  simpleCalendarTabId
+  isPlanView,
+  navigationGroups,
+  navigationItems,
+  reminderNavigation
 } from './navigation';
+import { PlanViewTabs } from './PlanViewTabs';
+import { OldTasksNotice } from './OldTasksNotice';
 import { ProjectExportMenu } from './ProjectExportMenu';
 import { SidebarUserPanel } from './SidebarUserPanel';
 import { readSidebarPreference, writeSidebarPreference } from './sidebarPreference.js';
-import { WelcomeScreen } from './WelcomeScreen';
+import { WelcomeFlow } from './WelcomeFlow';
+import { completeWelcome, readWelcomeState } from './welcomeState.js';
+import { DailyBrief } from '../../features/daily-brief/DailyBrief.jsx';
+import { markDailyBriefShown } from '../../features/daily-brief/dailyBrief.js';
+import { useDailyBrief } from '../../features/daily-brief/useDailyBrief.js';
+import { businessDate } from '../../domain/calendar/businessDate.js';
 import { useSignOut } from './useSignOut.js';
 import { resolveActualTaskId } from '../../data/api/activeActualIdAliases.js';
 import { assistantEnabledInDocument } from '../../lib/runtimeFeatures.js';
-
-// Temel Kip, Kapsamlı Kip ile aynı Gantt görünümünü paylaşır: hızlı görev
-// tanımı yapan kullanıcı da planı zaman çizelgesinde görebilmelidir.
-//
-// Görevler sayfası da Temel Kipte bulunur; ancak Kapsamlı Kipin tam tablosu
-// DEĞİL, Hızlı Görev Tanımı'yla toplanan alanları listeleyen sade sürümü
-// gösterilir (bkz. features/tasks/SimpleTasksView.jsx).
-//
-// Özet, Temel Kipin açılış sayfasıdır ve aynı panoyu sade profille çizer
-// (bkz. features/dashboard/dashboardVariant.js).
-const MODE_STORAGE_KEY = 'mergen_rota_mode_selected_v1';
 
 function projectDisplayName(project) {
   if (!project) return '';
   return project.code ? `${project.code} · ${project.name}` : project.name;
 }
 
-function SimpleCalendarTabs({ active, onChange }) {
-  const onKeyDown = (event) => {
-    const next = nextSimpleCalendarTab(active, event.key);
-    if (!next) return;
-    event.preventDefault();
-    event.stopPropagation();
-    onChange(next);
-    requestAnimationFrame(() => document.getElementById(simpleCalendarTabId(next))?.focus());
-  };
-
-  return (
-    <div className="simple-calendar-tabs seg" role="tablist" aria-label="Temel Kip Takvim görünümü">
-      <button
-        type="button"
-        id={simpleCalendarTabId('calendar')}
-        role="tab"
-        aria-selected={active === 'calendar'}
-        aria-controls={simpleCalendarPanelId('calendar')}
-        tabIndex={active === 'calendar' ? 0 : -1}
-        className={active === 'calendar' ? 'active' : ''}
-        onClick={() => onChange('calendar')}
-        onKeyDown={onKeyDown}
-      >
-        <Icons.Calendar size={13} /> Takvim
-      </button>
-      <button
-        type="button"
-        id={simpleCalendarTabId('entry')}
-        role="tab"
-        aria-selected={active === 'entry'}
-        aria-controls={simpleCalendarPanelId('entry')}
-        tabIndex={active === 'entry' ? 0 : -1}
-        className={active === 'entry' ? 'active' : ''}
-        onClick={() => onChange('entry')}
-        onKeyDown={onKeyDown}
-      >
-        <Icons.Plus size={13} /> Hızlı Görev Tanımı
-      </button>
-    </div>
-  );
-}
-
 const COMPACT_SIDEBAR_QUERY = '(max-width: 640px)';
 
-function subscribeCompactSidebar(onChange) {
-  const media = globalThis.window?.matchMedia?.(COMPACT_SIDEBAR_QUERY);
-  media?.addEventListener?.('change', onChange);
-  return () => media?.removeEventListener?.('change', onChange);
-}
-
-function compactSidebar() {
-  return globalThis.window?.matchMedia?.(COMPACT_SIDEBAR_QUERY)?.matches ?? false;
-}
-
 const SIDEBAR_LOGO_QUERY = '(max-width: 760px)';
-
-function subscribeSidebarLogo(onChange) {
-  const media = globalThis.window?.matchMedia?.(SIDEBAR_LOGO_QUERY);
-  media?.addEventListener?.('change', onChange);
-  return () => media?.removeEventListener?.('change', onChange);
-}
-
-function sidebarHasLogo() {
-  return globalThis.window?.matchMedia?.(SIDEBAR_LOGO_QUERY)?.matches ?? false;
-}
 
 const AssistantShell = dynamic(() => import('./AssistantShell.jsx'), { ssr: false });
 
@@ -157,6 +92,8 @@ export default function AppShell() {
   const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
   useApplyTweaks(t);
   const tasks = useTasks();
+  const oldTasks = useUnloadedTasks();
+  const creationDraft = useTaskCreationDraft();
   const allTasks = useAllTasks();
   const people = usePeople();
   // Avatar fotoğrafı çözümü çalışma alanı kapsamına değil, tüm kişi dizinine
@@ -171,32 +108,31 @@ export default function AppShell() {
     selectedProject,
     selectWorkspace
   } = workspace;
-  const stats = useTaskStats();
-  const portfolioStats = usePortfolioTaskStats();
   const currentUser = useCurrentUser();
-  const { isSystemAdmin, session, workspaceRestored, defaultTaskFinishOffset, setDefaultTaskFinishOffset,
+  const { isSystemAdmin, session, workspaceRestored, selectedTask, defaultTaskFinishOffset, setDefaultTaskFinishOffset,
     actions: { flushPendingChanges } } = useAppState();
   const reminderMode = useDataModeTransition(flushPendingChanges);
   // Nabız YALNIZCA Gerçek Sistem kipinde ve uygulama açıkken gönderilir; olağan
   // API istekleri varlık yazmaz (bkz. hooks/usePresenceHeartbeat.js).
   usePresenceHeartbeat(String(session?.dataMode || '').toLowerCase() === 'actual');
-  const { openTask, closeTask } = useTaskActions();
+  const { openTask, closeTask, confirmTaskLeave } = useTaskActions();
   const signOutState = useSignOut();
   const [assistant] = useState(() => ({ enabled: assistantEnabledInDocument() }));
   const [assistantActions, setAssistantActions] = useState({ enabled: false });
   // Komut paletinin öğe listesi bu geri çağrının kimliğine bakar; her çizimde yenisi üretilmez.
   const openAssistantPanel = useCallback(async () => {
-    await closeTask();
+    if (!confirmTaskLeave()) return;
+    const result = await closeTask({ keepOnFailure: true });
+    if (result?.ok === false) return;
     assistantActions.openPanel?.();
-  }, [closeTask, assistantActions]);
-  const simpleMode = t.appMode === 'simple';
+  }, [closeTask, confirmTaskLeave, assistantActions]);
   const [sidebarPreference, setSidebarPreference] = useState(readSidebarPreference);
   const [sidebarKeyboardOpen, setSidebarKeyboardOpen] = useState(false);
   const compactMenuRef = useRef(null);
   const workspacePickerRef = useRef(null);
   const compactMenuLabel = sidebarKeyboardOpen ? 'Kenar çubuğunu daralt' : 'Kenar çubuğunu genişlet';
-  const narrowSidebar = useSyncExternalStore(subscribeCompactSidebar, compactSidebar, () => false);
-  const logoInSidebar = useSyncExternalStore(subscribeSidebarLogo, sidebarHasLogo, () => false);
+  const narrowSidebar = useMediaQuery(COMPACT_SIDEBAR_QUERY);
+  const logoInSidebar = useMediaQuery(SIDEBAR_LOGO_QUERY);
   const companyLogo = useCompanyLogo();
   const sidebarPinned = narrowSidebar || sidebarPreference.pinned;
   const sidebarCollapsed = narrowSidebar ? !sidebarKeyboardOpen : sidebarPreference.collapsed;
@@ -207,66 +143,95 @@ export default function AppShell() {
   const [reminderUnavailable, setReminderUnavailable] = useState(false);
   const [demoReminderLink, setDemoReminderLink] = useState(false);
   const [view, setView] = useState(() => initialLandingView(t));
-  // Gezinme niyeti: bir sayfanın hangi alt görünümle açılacağını taşır.
+  // Plan öğesi kullanıcıyı bu oturumda en son baktığı plan görünümüne götürür.
+  const [planView, setPlanView] = useState(() => (isPlanView(view) ? view : 'veri'));
+  // Gezinme niyeti: bir sayfanın hangi süzgeçle açılacağını taşır.
   const [viewIntent, setViewIntent] = useState(null);
+  // Açık listedeki görev sırası; görev penceresinin önceki / sonraki düğmeleri okur.
+  const [taskSequence] = useState(createTaskSequence);
+  const wideScreen = useMediaQuery(SPLIT_WINDOW_QUERY);
+  const windowPlace = { plan: isPlanView(view), wide: wideScreen };
+  const taskDocked = Boolean(selectedTask) && taskWindowLayout(t.taskWindow, { ...windowPlace, creating: Boolean(creationDraft) }) === 'bolunmus';
   const navigate = useCallback((nextView, intent = null) => {
+    // Bölünmüş pencere yalnızca Plan'da durur; başka sayfaya geçerken kapanır.
+    if (taskDocked && !isPlanView(nextView)) {
+      if (!confirmTaskLeave()) return;
+      void closeTask();
+    }
     setViewIntent(intent);
     setView(nextView);
+    if (isPlanView(nextView)) setPlanView(nextView);
     if (narrowSidebar) setSidebarKeyboardOpen(false);
-  }, [narrowSidebar]);
-  const [simpleCalendarTab, setSimpleCalendarTab] = useState('calendar');
-  const [simpleCalendarMonth, setSimpleCalendarMonth] = useState(() => {
-    const current = new Date();
-    return new Date(current.getFullYear(), current.getMonth(), 1);
-  });
+  }, [closeTask, confirmTaskLeave, narrowSidebar, taskDocked]);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const commandOpener = useRef(null);
+  const openCommands = useCallback(() => {
+    const active = document.activeElement;
+    if (!active?.closest('.cmd-panel')) commandOpener.current = active === document.body ? document.querySelector('.cmd-trigger') : active;
+    setCmdOpen(true);
+  }, []);
   const showArchivedProjects = Boolean(t.showArchivedProjects);
-  const [modePickerOpen, setModePickerOpen] = useState(() => {
-    try { return localStorage.getItem(MODE_STORAGE_KEY) !== '1'; }
-    catch { return false; }
+  const newTask = useNewTask();
+  // Karşılama bir kez açılır; Ayarlar ve Kullanım Rehberi'nden yeniden açılabilir.
+  const [welcome, setWelcome] = useState(() => {
+    const state = readWelcomeState();
+    // Bağlantı bu açılışın sahibidir. Karşılama olağan ziyarete kalır.
+    return session?.dataMode === 'actual' && reminderNavigation(window.location.search)
+      ? { ...state, open: false } : state;
   });
-  const [welcomeOpen, setWelcomeOpen] = useState(() => {
-    try { return localStorage.getItem('mp_seen_welcome_v2') !== '1'; }
-    catch { return true; }
-  });
-  const [hideWelcome, setHideWelcome] = useState(() => {
-    try { return localStorage.getItem('mp_seen_welcome_v2') === '1'; }
-    catch { return false; }
-  });
-
-  const closeWelcome = () => {
-    setWelcomeOpen(false);
-    try { if (hideWelcome) localStorage.setItem('mp_seen_welcome_v2', '1'); }
-    catch {}
-  };
-
-  const chooseMode = (mode) => {
-    setTweak('appMode', mode);
-    try { localStorage.setItem(MODE_STORAGE_KEY, '1'); } catch {}
-    setModePickerOpen(false);
-    if (mode === 'simple') {
-      setSimpleCalendarTab('calendar');
-      navigate(SIMPLE_LANDING_VIEW);
-    }
-  };
-
-  const welcomeVisible = welcomeOpen && !simpleMode;
+  const calendarMonth = useRef(null);
+  const welcomeOpener = useRef(null);
+  const closeWelcome = useCallback(() => {
+    completeWelcome();
+    // Karşılamadan geçen kişiye aynı gün ikinci bir açılış sayfası gösterilmez.
+    markDailyBriefShown(businessDate(), undefined, session?.dataMode);
+    setWelcome((current) => ({ ...current, open: false }));
+  }, [session?.dataMode]);
+  const openWelcome = useCallback((event) => {
+    welcomeOpener.current = event?.currentTarget?.id;
+    setWelcome({ open: true, returning: false });
+  }, []);
   useEffect(() => {
-    setDemoReminderLink(session?.dataMode === 'demo' && Boolean(reminderNavigation(window.location.search)));
-    if (session?.dataMode !== 'actual' || !workspaceRestored || modePickerOpen || welcomeVisible) return;
-    const destination = consumeReminderNavigation(window.location, window.history, { canOpenTaskList: currentUser?.id != null });
-    if (!destination) return;
-    if (!destination.hasTask) {
-      selectWorkspace(null);
-      navigate('veri', { assigneeId: currentUser.id });
+    if (welcome.open || !welcomeOpener.current) return;
+    if (!selectedTask && !newTask.projectDialogOpen) document.getElementById(welcomeOpener.current)?.focus();
+    welcomeOpener.current = null;
+  }, [welcome.open, selectedTask, newTask.projectDialogOpen]);
+  // Hatırlatma bağlantısıyla gelen kişi doğrudan görevine gider; özet araya girmez.
+  const { brief, close: closeBrief } = useDailyBrief({
+    enabled: t.dailyBrief && !welcome.open && !reminderNavigation(window.location.search)
+  });
+  const stageOpen = welcome.open || Boolean(brief);
+
+  const openingReminder = useRef(false);
+  useEffect(() => {
+    const destination = reminderNavigation(window.location.search);
+    setDemoReminderLink(session?.dataMode === 'demo' && Boolean(destination));
+    if (!destination || session?.dataMode !== 'actual' || !workspaceRestored || stageOpen
+      || newTask.projectDialogOpen || reminderUnavailable) return;
+    if (!new URLSearchParams(window.location.search).has('gorev')) {
+      if (currentUser?.id == null || selectedTask) return;
+      if (workspaceMode !== 'portfolio') selectWorkspace(null);
+      if (view !== 'veri' || viewIntent?.assigneeId !== currentUser.id) navigate('veri', { assigneeId: currentUser.id });
+      else if (workspaceMode === 'portfolio') consumeReminderNavigation(window.location, window.history);
       return;
     }
-    navigate('veri');
-    // Görev bağlantısı yalnızca yetkili anlık görüntüde bulunan satırı açabilir.
+    if (selectedTask) {
+      if (destination.taskId && resolveActualTaskId(selectedTask.id) === destination.taskId) {
+        consumeReminderNavigation(window.location, window.history);
+      }
+      return;
+    }
+    if (openingReminder.current) return;
     const task = destination.taskId && allTasks.find((item) => resolveActualTaskId(item.id) === destination.taskId);
-    if (task) openTask(task);
-    else setReminderUnavailable(true);
-  }, [allTasks, currentUser?.id, modePickerOpen, navigate, openTask, selectWorkspace, session?.dataMode, welcomeVisible, workspaceRestored]);
+    navigate('veri');
+    if (!task && !destination.taskId) { setReminderUnavailable(true); return; }
+    openingReminder.current = true;
+    // URL yalnızca seçili görev sonraki çizimde doğrulanınca temizlenir.
+    Promise.resolve(openTask(task || destination.taskId)).then((result) => {
+      if (!result?.ok && !result?.cancelled) setReminderUnavailable(result?.readFailed ? 'retry' : true);
+    }).catch(() => setReminderUnavailable('retry')).finally(() => { openingReminder.current = false; });
+  }, [allTasks, currentUser?.id, navigate, newTask.projectDialogOpen, openTask, reminderUnavailable, selectedTask,
+    selectWorkspace, session?.dataMode, stageOpen, view, viewIntent, workspaceMode, workspaceRestored]);
 
   const toggleSidebarPin = () => {
     setSidebarPreference((current) => current.pinned
@@ -278,14 +243,6 @@ export default function AppShell() {
     writeSidebarPreference(sidebarPreference);
   }, [sidebarPreference]);
 
-  useEffect(() => {
-    if (!simpleMode) return;
-    // Rol kapılı yönetici sayfaları Temel Kip yönlendirmesinden MUAFTIR:
-    // yalnızca sistem yöneticisine açılan yapılandırma ekranı, kullanıcı Temel
-    // Kipte diye ulaşılamaz olmamalıdır.
-    if (!SIMPLE_NAV_IDS.has(view) && !ADMIN_NAV_IDS.has(view)) navigate(SIMPLE_LANDING_VIEW);
-  }, [navigate, simpleMode, view]);
-
   // Yönetici sayfasında yetki kaybı (oturum tazelenmesi, rol kaldırılması)
   // kullanıcıyı boş bir ekranda bırakmaz.
   useEffect(() => {
@@ -293,21 +250,15 @@ export default function AppShell() {
   }, [isSystemAdmin, navigate, view]);
 
   useEffect(() => {
-    if (simpleMode && view === 'takvim') {
-      setSimpleCalendarTab(simpleCalendarTabForIntent(viewIntent));
-    }
-  }, [simpleMode, view, viewIntent]);
-
-  useEffect(() => {
     const onKey = (event) => {
       if ((event.metaKey || event.ctrlKey) && event.key?.toLowerCase() === 'k') {
         event.preventDefault();
-        if (!hasBlockingModal()) setCmdOpen(true);
+        if (!stageOpen && !hasBlockingModal()) openCommands();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [simpleMode]);
+  }, [stageOpen, openCommands]);
 
   const workspaceProjectOptions = useMemo(() => {
     const listed = visibleProjects(projects, { showArchived: showArchivedProjects });
@@ -335,69 +286,58 @@ export default function AppShell() {
     ];
   }, [projects, selectedProject, showArchivedProjects]);
 
-  const totalsByView = useMemo(() => ({
-    ozet: tasks.length,
-    veri: tasks.length,
-    wbs: workspaceMode === 'project' ? wbs.length : projects.length,
-    takvim: null,
-    gantt: tasks.length,
-    kanban: tasks.length,
-    rapor: null,
+  // Sayaç yalnızca listelenen kayıt sayısının bir anlam taşıdığı öğelerde durur.
+  const totalsByNavItem = useMemo(() => ({
+    [PLAN_NAV_ID]: tasks.length,
     kisi: people.length,
-    yardim: null,
-    ayarlar: null,
-    sistem: null
-  }), [tasks.length, wbs.length, projects.length, people.length, workspaceMode]);
+    wbs: projects.length
+  }), [tasks.length, projects.length, people.length]);
 
-  const visibleNavItems = navigationItems(simpleMode, isSystemAdmin);
+  const navGroups = navigationGroups(isSystemAdmin);
+  const paletteItems = navigationItems(isSystemAdmin);
 
   const renderView = () => {
-    if (simpleMode && !SIMPLE_NAV_IDS.has(view) && !ADMIN_NAV_IDS.has(view)) return null;
     switch (view) {
-      case 'talepler': return <ScheduleRequestsView key={currentUser?.employeeNo ?? currentUser?.id} />;
-      case 'ozet': return <DashboardView variant={simpleMode ? 'simple' : 'advanced'} onNavigate={navigate} />;
-      case 'veri': return simpleMode
-        ? <SimpleTasksView onNewTask={() => navigate('takvim', 'entry')} />
-        : <TasksView />;
-      // Sekme niyeti anahtar olarak taşınır: karşılama kısayolu ağacı açar,
-      // sıradan gezinme Proje Tanımı ile başlar.
-      case 'wbs': return <ProjectWorkspaceView key={`wbs:${viewIntent || 'definition'}`} initialTab={viewIntent} />;
-      case 'takvim': return simpleMode ? (
-        <div className="simple-calendar-workspace">
-          {simpleCalendarTab === 'calendar' ? (
-            <CalendarView
-              t={t}
-              setTweak={setTweak}
-              month={simpleCalendarMonth}
-              onMonthChange={setSimpleCalendarMonth}
-              panelId={simpleCalendarPanelId('calendar')}
-              panelLabelledBy={simpleCalendarTabId('calendar')}
-              leadingControls={<SimpleCalendarTabs active={simpleCalendarTab} onChange={setSimpleCalendarTab} />}
-            />
-          ) : (
-            <div
-              id={simpleCalendarPanelId('entry')}
-              className="simple-calendar-tab-panel"
-              role="tabpanel"
-              aria-labelledby={simpleCalendarTabId('entry')}
-            >
-              <SimpleCalendarTabs active={simpleCalendarTab} onChange={setSimpleCalendarTab} />
-              <SimpleModePanel />
-            </div>
-          )}
-        </div>
-      ) : <CalendarView t={t} setTweak={setTweak} />;
-      case 'gantt': return simpleMode ? null : <WorkspaceGanttView />;
+      case 'talepler': return <ScheduleRequestsView target={viewIntent?.request} key={currentUser?.employeeNo ?? currentUser?.id} view={t.requestsView} onViewChange={(view) => setTweak('requestsView', view)} />;
+      case 'ozet': return (
+        <DashboardView
+          focusPreference={t.homeFocus}
+          onFocusChange={(focus) => setTweak('homeFocus', focus)}
+          planDetails={t.planDetails}
+          onNavigate={navigate}
+          layout={t.homeLayout}
+          onLayoutChange={(layout) => setTweak('homeLayout', layout)}
+          widgetStyle={t.widgetStyle}
+          onWidgetStyleChange={(style) => setTweak('widgetStyle', style)}
+          dataMode={session?.dataMode}
+        />
+      );
+      case 'veri': return (
+        <TasksView
+          openOnly={viewIntent?.openOnly}
+          hiddenColumns={t.hiddenTaskColumns}
+          onHiddenColumnsChange={(value) => setTweak('hiddenTaskColumns', value)}
+          newTask={newTask}
+          compact={taskDocked}
+          sequence={taskSequence}
+        />
+      );
+      case 'wbs': return <ProjectWorkspaceView key="wbs" onNavigate={navigate} />;
+      case 'yapi': return <ProjectWorkspaceView key="yapi" tree onNavigate={navigate} />;
+      case 'takvim': return <CalendarView monthRef={calendarMonth} t={t} setTweak={setTweak} />;
+      case 'gantt': return <WorkspaceGanttView compact={taskDocked} />;
       case 'kanban': return <KanbanView />;
       case 'rapor': return <ReportsView />;
-      case 'kisi': return <TeamView />;
-      case 'yardim': return <HelpView />;
+      case 'kisi': return <TeamView view={t.teamView} onViewChange={(view) => setTweak('teamView', view)} />;
+      case 'yardim': return <HelpView onOpenWelcome={openWelcome} />;
       case 'ayarlar': return (
         <SettingsView
+          initialSection={welcomeOpener.current === 'ayar-karsilama' ? 'baslangic' : undefined}
           t={t}
           setTweak={setTweak}
           defaultTaskFinishOffset={defaultTaskFinishOffset}
           onDefaultTaskFinishOffsetChange={setDefaultTaskFinishOffset}
+          onOpenWelcome={openWelcome}
         />
       );
       // Yönetici sayfası: gezinme öğesi gizlense bile doğrudan geçiş
@@ -408,13 +348,11 @@ export default function AppShell() {
   };
 
   const meta = PAGE_META[view] || PAGE_META.ozet;
-  const workspaceKey = `${workspaceMode}:${selectedProjectId || 'all'}:${simpleMode ? 'simple' : 'advanced'}`;
+  const workspaceKey = `${workspaceMode}:${selectedProjectId || 'all'}`;
   // Genel (proje kapsamı olmayan) sayfalarda proje künyesi ve dışa aktarma
   // GÖSTERİLMEZ: Sistem Yönetimi bütün sisteme aittir, seçili projeye değil.
   const globalPage = GLOBAL_NAV_IDS.has(view);
-  const projectContextVisible = !simpleMode && selectedProject && !globalPage;
-  const exportVisible = !simpleMode && !globalPage;
-  const calendarContentActive = view === 'takvim' && (!simpleMode || simpleCalendarTab === 'calendar');
+  const projectContextVisible = selectedProject && !globalPage;
 
   const topbarRef = useRef(null);
   useEffect(() => {
@@ -429,27 +367,36 @@ export default function AppShell() {
       observer?.disconnect();
       style.removeProperty('--topbar-actual-h');
     };
-  }, [modePickerOpen, welcomeOpen, simpleMode]);
+  }, [stageOpen]);
 
-  // İlk açılış akışlarında ana uygulama hiç render edilmez. Böylece Özet üst çubuğu,
-  // sidebar veya başka bir sayfa parçası karşılama/kip seçim ekranının arkasından görünmez.
-  if (modePickerOpen) return <ModeChooser onChoose={chooseMode} />;
-
-  if (welcomeOpen && !simpleMode) {
-    return (
-      <WelcomeScreen
-        stats={portfolioStats}
+  // Karşılama ya da günün özeti açıkken ana uygulama hiç çizilmez: üst çubuk,
+  // kenar çubuğu ya da başka bir sayfa parçası arkadan görünmez.
+  const stage = welcome.open ? (
+      <WelcomeFlow
+        t={t}
+        setTweak={setTweak}
         currentUser={currentUser}
+        demoData={session?.dataMode === 'demo'}
+        returning={welcome.returning}
         onClose={closeWelcome}
-        onNavigate={navigate}
-        showAgain={!hideWelcome}
-        onShowAgainChange={(show) => setHideWelcome(!show)}
+        newTask={newTask}
       />
-    );
-  }
+    ) : brief ? (
+      <DailyBrief
+        brief={brief}
+        currentUser={currentUser}
+        onClose={closeBrief}
+        onOpenTask={openTask}
+        onOpenRequests={() => navigate('talepler')}
+        onOpenPerson={(assigneeId) => { selectWorkspace(null); navigate('veri', { assigneeId }); }}
+        onTurnOff={() => setTweak('dailyBrief', false)}
+      />
+    ) : null;
 
   return (
-    <div className={`app app-mode-${simpleMode ? 'simple' : 'advanced'} sidebar-is-${sidebarPinned ? 'pinned' : 'unpinned'} sidebar-is-${sidebarCollapsed ? 'collapsed' : 'expanded'}${narrowSidebar ? ' sidebar-is-mobile' : ''}`} data-view={view}>
+    <TaskOrganizationFilterProvider assigneeId={view === 'veri' ? viewIntent?.assigneeId : undefined}>
+    {stage || (
+    <div className={`app sidebar-is-${sidebarPinned ? 'pinned' : 'unpinned'} sidebar-is-${sidebarCollapsed ? 'collapsed' : 'expanded'}${narrowSidebar ? ' sidebar-is-mobile' : ''}`} data-view={view}>
       {/* Kişi dizini bağlamı DOM düğümü üretmez: ızgara çocukları değişmez. */}
       <PeopleDirectoryProvider people={directoryPeople}>
       <aside
@@ -521,36 +468,39 @@ export default function AppShell() {
           </div>
         </div>
 
-        <button type="button" className="cmd-trigger" aria-label="Ara veya komut çalıştır (Ctrl K)" onClick={() => { if (!hasBlockingModal()) setCmdOpen(true); }}>
+        <button type="button" className="cmd-trigger" aria-label="Ara veya komut çalıştır (Ctrl K)" onClick={() => { if (!hasBlockingModal()) openCommands(); }}>
           <Icons.Search size={14} />
           <span className="cmd-trigger-label">Ara veya komut çalıştır...</span>
           <span className="kbd" aria-hidden="true">Ctrl K</span>
         </button>
 
-        <nav className="nav">
-          {visibleNavItems.map((item) => {
-            const Icon = Icons[item.icon];
-            const count = totalsByView[item.id];
-            const countId = count == null ? undefined : `nav-count-${item.id}`;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-label={item.label}
-                aria-describedby={countId}
-                aria-current={view === item.id ? 'page' : undefined}
-                className={`nav-item${view === item.id ? ' active' : ''}`}
-                onClick={() => {
-                  if (simpleMode && item.id === 'takvim') setSimpleCalendarTab('calendar');
-                  navigate(item.id);
-                }}
-              >
-                <Icon className="nav-icon" size={18} />
-                <span className="nav-label">{item.label}</span>
-                {countId && <span className="nav-count" id={countId}><span className="sr-only">Toplam </span>{count}</span>}
-              </button>
-            );
-          })}
+        <nav className="nav" aria-label="Ana gezinme">
+          {navGroups.map((group) => (
+            <div className="nav-group" role="group" aria-label={group.label} key={group.id}>
+              {!group.labelHidden && <div className="sidebar-section-title" aria-hidden="true">{group.label}</div>}
+              {group.items.map((item) => {
+                const Icon = Icons[item.icon];
+                const active = item.id === PLAN_NAV_ID ? isPlanView(view) : view === item.id;
+                const count = totalsByNavItem[item.id];
+                const countId = count == null ? undefined : `nav-count-${item.id}`;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-label={item.label}
+                    aria-describedby={countId}
+                    aria-current={active ? 'page' : undefined}
+                    className={`nav-item${active ? ' active' : ''}`}
+                    onClick={() => navigate(item.id === PLAN_NAV_ID ? planView : item.id)}
+                  >
+                    <Icon className="nav-icon" size={18} />
+                    <span className="nav-label">{item.label}</span>
+                    {countId && <span className="nav-count" id={countId}><span className="sr-only">Toplam </span>{count}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         {/* Kullanıcı, görünüm ve oturum kontrolleri tek alt araç alanında yaşar. */}
@@ -558,8 +508,6 @@ export default function AppShell() {
           <SidebarUserPanel
             theme={t.theme}
             onToggleTheme={() => setTweak('theme', t.theme === 'light' ? 'dark' : 'light')}
-            simpleMode={simpleMode}
-            onChooseMode={chooseMode}
             sidebarPinned={sidebarPreference.pinned}
             showSidebarPin={!narrowSidebar}
             onToggleSidebarPin={toggleSidebarPin}
@@ -583,65 +531,81 @@ export default function AppShell() {
             </div>
           )}
           <div className="topbar-actions">
+            <NewTaskButton newTask={newTask} />
             {assistant.enabled && <AssistantShell key={`bilgin:${currentUser?.employeeNo ?? currentUser?.id}`} onChange={setAssistantActions} onOpenSettings={() => navigate('ayarlar')} answerDetail={t.assistantDetail} />}
             <ScheduleRequestCenter key={currentUser?.employeeNo ?? currentUser?.id} onNavigate={navigate} />
             <DataRefreshControl />
-            {exportVisible && (
+            {!globalPage && (
               <ProjectExportMenu
                 project={selectedProject}
                 projects={projects}
                 tasks={tasks}
                 wbs={wbs}
                 people={directoryPeople}
+                oldTasks={oldTasks}
               />
-            )}
-            {view === 'veri' && (
-              <InfoButton title="Görevler" icon={<Icons.Table size={12} />}>
-                <p>Görevleri listele, filtrele ve düzenle. Proje çalışma alanında liste seçili proje ile otomatik olarak sınırlandırılır.</p>
-              </InfoButton>
             )}
             {!logoInSidebar && <CompanyLogo className="topbar-company-logo" {...companyLogo} />}
           </div>
         </header>
-        {/* Sağlayıcı anahtar verilen içerik alanının DIŞINDADIR: çalışma alanı veya
-            kip değişse de geçerli kurumsal görev kapsamı yeniden kurulmaz. */}
-        <TaskOrganizationFilterProvider assigneeId={view === 'veri' ? viewIntent?.assigneeId : undefined}>
-          {/* GENEL sayfalar çalışma alanı anahtarına bağlanmaz: proje ya da kip
+        {isPlanView(view) && <PlanViewTabs focusActive={viewIntent?.focusPlan} active={view} onSelect={navigate} />}
+        <OldTasksNotice view={view} />
+        {/* Sağlayıcı anahtar verilen içerik alanının DIŞINDADIR: çalışma alanı
+            değişse de geçerli kurumsal görev kapsamı yeniden kurulmaz. */}
+          {/* GENEL sayfalar çalışma alanı anahtarına bağlanmaz: proje
               değişimi Sistem Yönetimi'ni yeniden bağlayıp açık sekmeyi, çekmeceyi
               ve süren isteği düşürürdü. */}
-          <main
-            key={globalPage ? `global:${view}` : workspaceKey}
-            className={contentClassName(view, { calendarActive: calendarContentActive })}
-          >
-            {demoReminderLink && <div className="card" role="status">
-              Hatırlatma bağlantısını açmak için Gerçek Sistem kipine geçin.
-              {' '}<button type="button" className="btn sm" disabled={reminderMode.switching} onClick={() => reminderMode.switchMode('actual')}>
-                {reminderMode.switching ? 'Geçiliyor…' : 'Gerçek Sistem kipine geç'}
-              </button>
-              {reminderMode.switchError && <span role="alert">{reminderMode.switchError}</span>}
-            </div>}
-            {view === 'veri' && reminderUnavailable && <div className="card" role="status">
-              Bağlantıdaki görev görüntülenemiyor.{' '}
-              <button type="button" className="btn sm" onClick={() => setReminderUnavailable(false)}>Kapat</button>
-            </div>}
-            {renderView()}
-          </main>
-        </TaskOrganizationFilterProvider>
+          {/* Bölünmüş görev penceresi içerikle yan yana durur. */}
+          <div className={`main-body${taskDocked ? ' is-split' : ''}`}>
+            <main
+              key={globalPage ? `global:${view}` : workspaceKey}
+              className={contentClassName(view, { calendarActive: view === 'takvim' })}
+            >
+              {demoReminderLink && <div className="card" role="status">
+                Hatırlatma bağlantısını açmak için Gerçek Sistem kipine geçin.
+                {' '}<button type="button" className="btn sm" disabled={reminderMode.switching} onClick={() => reminderMode.switchMode('actual')}>
+                  {reminderMode.switching ? 'Geçiliyor…' : 'Gerçek Sistem kipine geç'}
+                </button>
+                {reminderMode.switchError && <span role="alert">{reminderMode.switchError}</span>}
+              </div>}
+              {session?.dataMode === 'actual' && view === 'veri' && reminderUnavailable && <div className="card" role="status">
+                {reminderUnavailable === 'retry' ? <>
+                  Görevler yüklenemedi.{' '}
+                  <button type="button" className="btn sm" onClick={() => setReminderUnavailable(false)}>Yeniden dene</button>
+                </> : 'Bağlantıdaki görev görüntülenemiyor.'}{' '}
+                <button type="button" className="btn sm" onClick={() => { consumeReminderNavigation(window.location, window.history); setReminderUnavailable(false); }}>Kapat</button>
+              </div>}
+              {renderView()}
+            </main>
+            <TaskDetailOverlay
+              commandOpener={cmdOpen ? commandOpener : null}
+              planDetailsOpen={t.planDetails}
+              onPlanDetailsChange={(open) => setTweak('planDetails', open)}
+              newTask={newTask}
+              windowPreference={t.taskWindow}
+              windowPlace={windowPlace}
+              sequence={taskSequence}
+            />
+          </div>
       </div>
 
-      <TaskDetailOverlay simple={simpleMode} />
+      {newTask.projectDialog}
       {cmdOpen && (
         <CommandPalette
-          navItems={visibleNavItems}
+          navItems={paletteItems}
           onClose={() => setCmdOpen(false)}
           onNavigate={navigate}
           onOpenTask={openTask}
+          onNewTask={newTask.available ? newTask.open : null}
           onSetTheme={(theme) => setTweak('theme', theme)}
           onOpenAssistant={assistantActions.enabled ? openAssistantPanel : null}
           tasks={tasks}
+          oldTasks={oldTasks}
         />
       )}
       </PeopleDirectoryProvider>
     </div>
+    )}
+    </TaskOrganizationFilterProvider>
   );
 }

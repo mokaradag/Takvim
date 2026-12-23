@@ -43,7 +43,7 @@ test('ray simgeleri ray genişliğinden hesaplanan tek dikey eksende hizalanır'
 
 test('daraltılmış ray gizli blokları yerleşimden tümüyle kaldırır; yalnızca gerçek taşmada kayar', () => {
   const removed = railRule(':is(.user-chip-copy');
-  for (const name of ['.user-chip-copy', '.sidebar-workspace-meta', '.workspace-back-btn', '.sidebar-utility-row > :not(.sidebar-pin-button)', '.sidebar-version', '.sidebar-simple-mode', '.sidebar-section-title', '.sidebar-company-logo']) {
+  for (const name of ['.user-chip-copy', '.sidebar-workspace-meta', '.workspace-back-btn', '.sidebar-utility-row > :not(.sidebar-pin-button)', '.sidebar-version', '.sidebar-section-title', '.sidebar-company-logo']) {
     assert.ok(removed.includes(name), `${name} rayda yer kaplamamalı`);
   }
   assert.match(removed, /display: none;/);
@@ -58,28 +58,25 @@ test('daraltılmış ray gizli blokları yerleşimden tümüyle kaldırır; yaln
 });
 
 test('kısa görünümlerde satırlar sıkışır ama dokunma hedefi 28px altına inmez', () => {
-  const heights = [...css.matchAll(/@media \(max-height: (\d+)px\) \{[^@]*?\.sidebar \.nav-item \{ min-height: (\d+)px;/gs)]
+  const heights = [...css.matchAll(/@media \(height <= (\d+)px\) \{[^@]*?\.sidebar \.nav-item \{\s+min-height: (\d+)px;/gs)]
     .map(([, viewport, row]) => [Number(viewport), Number(row)]);
   assert.deepEqual(heights, [[800, 32], [660, 28]]);
   for (const [, row] of heights) assert.ok(row >= 24, 'WCAG 2.5.8 hedef boyutu');
-  assert.match(css, /@media \(max-height: 480px\) \{[^@]*\.sidebar-workspace-meta,\s*\.sidebar-version \{ display: none; \}/s);
+  assert.match(css, /@media \(height <= 480px\) \{[^@]*\.sidebar-workspace-meta,\s*\.sidebar-version \{ display: none; \}/s);
 });
 
-test('çalışma alanı, arama, tema, kip ve çıkış denetimleri erişilebilir adlarla korunur', () => {
+test('çalışma alanı, arama, tema ve çıkış denetimleri erişilebilir adlarla korunur', () => {
   assert.match(shell, /className="cmd-trigger"[^>]*type="button"|type="button"[^>]*className="cmd-trigger"/);
   assert.match(shell, /aria-label="Ara veya komut çalıştır \(Ctrl K\)"/);
-  assert.match(shell, /aria-current=\{view === item\.id \? 'page' : undefined\}/);
+  assert.match(shell, /aria-current=\{active \? 'page' : undefined\}/);
   assert.match(panel, /aria-label="Temayı değiştir"/);
-  assert.match(panel, /sidebar-mode-toggle/);
   assert.match(panel, /title="Oturumu kapat"/);
-  // Alt bilgi: kip seçimi ve çerçevesiz simge düğmeleri tek 30px'lik satırı paylaşır;
-  // sürüm en altta tek başına durur. Sabitleme düğmesi rayda görünür kalır ve
+  // Alt bilgi: sürüm üstte tek başına durur; çerçevesiz simge düğmeleri 30px'lik
+  // tek satırı paylaşır. Sabitleme düğmesi rayda görünür kalır ve
   // ortalanır: dokunmatik tablette menüye ulaşmanın yoludur.
-  assert.ok(panel.indexOf('sidebar-mode-toggle') < panel.indexOf('onClick={onToggleTheme}'));
   assert.ok(panel.indexOf('onClick={onToggleTheme}') < panel.indexOf('sidebar-pin-button'));
-  assert.ok(panel.indexOf('sidebar-pin-button') < panel.indexOf('className="sidebar-version"'));
+  assert.ok(panel.indexOf('className="sidebar-version"') < panel.indexOf('onClick={onToggleTheme}'));
   assert.match(css, /\.sidebar-utility-button,\n\.sidebar-pin-button \{[^}]*width: 30px;[^}]*height: 30px;[^}]*background: transparent;[^}]*border: 1px solid transparent;/s);
-  assert.match(css, /\.sidebar-mode-toggle \{[^}]*height: 30px;/s);
   assert.match(railRule('.sidebar-utility-row {'), /justify-content: center;/);
   assert.doesNotMatch(css, /sidebar-meta-row/);
   // Etkin gezinme öğesi yalnız renge değil, yarı kalın yazıya ve yuvarlatılmış sol
@@ -104,7 +101,7 @@ test('logo geniş ekranda üst çubuğun en sağında, dar ekranda yalnız açı
   const topbar = shell.slice(shell.indexOf('<header className="topbar"'), shell.indexOf('</header>'));
   assert.ok(topbar.indexOf('topbar-actions') < topbar.indexOf('<CompanyLogo className="topbar-company-logo"'), 'logo eylemlerden sonra, en sağdadır');
   assert.match(shell, /\{logoInSidebar && <CompanyLogo className="sidebar-company-logo"/);
-  assert.match(css, /\.sidebar-company-logo \{ display: none;/);
+  assert.match(css, /\.sidebar-company-logo \{\s+display: none;/);
   assert.match(css, /@media \(max-width: 760px\) \{[^@]*?:is\(\.sidebar-is-expanded \.sidebar, \.sidebar-is-unpinned \.sidebar:is\(:hover, \[data-keyboard-open="true"\]\)\) \.sidebar-company-logo \{ display: block; \}/s);
   // Logo yeniden renklendirilmez veya kırpılmaz; en-boy oranı korunur.
   assert.match(css, /\.topbar-company-logo img \{[^}]*width: auto;[^}]*object-fit: contain;/s);

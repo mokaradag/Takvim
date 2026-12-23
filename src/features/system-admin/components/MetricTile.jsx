@@ -1,12 +1,11 @@
 'use client';
 import { Sparkline } from '../../../components/ui';
-import { Icons } from '../../../components/icons';
 import { formatMetricValue } from '../systemAdminPresentation.js';
 
 /**
- * İşletim göstergesi kutucuğu.
+ * İşletim göstergesi: adı, değeri ve varsa eğilimi.
  *
- * Kutucuk KOMPAKTTIR: tek sayı için koca bir kart ayrılmaz. Eğilim yalnızca
+ * Tek sayı için kart çizilmez. Eğilim yalnızca
  * anlamlı olduğunda (en az iki ölçüm) çizilir; ölçülemeyen değer "—" gösterilir
  * ve sıfır gibi okunmaz.
  */
@@ -18,10 +17,8 @@ export function MetricTile({
   tone = 'neutral',
   trend = null,
   trendColor = 'var(--accent)',
-  icon = null,
   onClick = null
 }) {
-  const Icon = icon ? Icons[icon] : null;
   // Ölçülmemiş kovalar eğilimden DÜŞÜRÜLÜR; sıfır olarak çizilmez.
   const points = (trend || [])
     .filter((point) => point?.value != null && String(point.value).trim() !== '')
@@ -29,10 +26,7 @@ export function MetricTile({
     .filter(Number.isFinite);
   const content = (
     <>
-      <span className="sysadmin-tile-label">
-        {Icon && <Icon size={12} aria-hidden="true" />}
-        {label}
-      </span>
+      <span className="sysadmin-tile-label">{label}</span>
       <span className="sysadmin-tile-value">{formatMetricValue(value, unit)}</span>
       {points.length > 1 && (
         <span className="sysadmin-tile-trend" aria-hidden="true">

@@ -70,14 +70,15 @@ test('localStorage özelliğine erişim reddedilirse varsayılan tercih güvenle
 });
 
 test('yeni görev düğmesi yalnızca taslak açar, kalıcı yazma Kaydet eylemine aittir', () => {
-  const tasksView = read('src/features/tasks/TasksView.jsx');
+  const newTask = read('src/features/task-detail/useNewTask.jsx');
   const provider = read('src/state/AppStateProvider.jsx');
   const detailOverlay = read('src/features/task-detail/TaskDetailOverlay.jsx');
-  const advancedDrawer = read('src/features/task-detail/TaskDrawer.jsx');
-  const simpleDrawer = read('src/features/task-detail/SimpleTaskDrawer.jsx');
+  const drawer = read('src/features/task-detail/TaskDrawer.jsx');
+  const composer = read('src/features/task-detail/TaskComposer.jsx');
 
-  assert.match(tasksView, /const createTask = \(\) => beginTaskDraft\(\);/);
-  assert.doesNotMatch(tasksView, /onAddTask/);
+  // Başlık boş açılır: varsayılan bir ad, yazılmadan kaydedilebilirdi.
+  assert.match(newTask, /return beginTaskDraft\(\{ task: '', \.\.\.input, projectId \}\);/);
+  assert.doesNotMatch(newTask, /addTask\(/);
 
   const draftStart = provider.indexOf('const beginTaskDraft');
   const draftEnd = provider.indexOf('const updateTaskDraft', draftStart);
@@ -95,14 +96,12 @@ test('yeni görev düğmesi yalnızca taslak açar, kalıcı yazma Kaydet eylemi
   assert.ok(activeDraftCheck > saveStart && draftClear > activeDraftCheck);
 
   assert.match(detailOverlay, /const canManageDraft = creationScope === 'FULL' \|\| creationScope === 'ASSIGNMENT'/);
-  assert.match(detailOverlay, /canChooseWbs=\{isCreating\s*\? Boolean\(creationScope\) && creationScope !== 'ASSIGNMENT'/);
+  assert.match(detailOverlay, /canChooseWbs: isCreating\s*\? Boolean\(creationScope\) && creationScope !== 'ASSIGNMENT'/);
 
-  assert.match(advancedDrawer, /const primaryAction = \(wbsId = local\.wbsId\) => onSave\?\.\(/);
-  assert.match(simpleDrawer, /const primaryAction = \(\) => onSave\?\.\(/);
-  for (const drawer of [advancedDrawer, simpleDrawer]) {
-    assert.match(drawer, /'Kaydet'/);
-    assert.doesNotMatch(drawer, /'Tamam'/);
-  }
+  assert.match(drawer, /const primaryAction = \(wbsId = local\.wbsId\) => onSave\?\.\(/);
+  assert.match(drawer, /'Kaydet'/);
+  assert.match(composer, /onClick=\{\(\) => submit\(onSave\)\}/);
+  for (const source of [drawer, composer]) assert.doesNotMatch(source, /'Tamam'/);
 });
 
 test('taslak sıfırlama onayı reddedilince sağlayıcı görevi değiştirmez', async (t) => {
@@ -137,6 +136,45 @@ test('taslak sıfırlama onayı reddedilince sağlayıcı görevi değiştirmez'
   assert.equal(confirmations, 1);
   assert.deepEqual(view.output.props.value.taskCreationDraft, before);
   assert.equal(writes, 0);
+});
+
+test('kaydedilmemiş görev taslağı başka göreve ya da projeye geçerken sorulmadan düşmez', async (t) => {
+  const repository = createMockRepository({
+    projects: ['p1', 'p2'].map((id) => ({ id, name: id, accessLevel: 'FULL' })),
+    tasks: ['a', 'b', 'c'].map((id) => ({ id, task: id, projectId: 'p1', status: 'todo', deps: [], assigneeIds: [] })),
+    wbs: [], people: [], calendars: [], baselines: [], taskBaselineSnapshots: []
+  });
+  const previousWindow = globalThis.window;
+  const answers = [false, true, false];
+  let asked = 0;
+  globalThis.window = { confirm() { asked += 1; return answers.shift(); } };
+  t.after(() => {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  });
+  const view = mountComponent(AppStateProvider, { repository });
+  t.after(() => view.unmount());
+  await setImmediate();
+  view.render();
+  const value = () => { view.render(); return view.output.props.value; };
+  await value().actions.openTask('a');
+  await value().actions.openTask('b');
+  assert.equal(value().selectedTaskId, 'b');
+  assert.equal(asked, 0, 'taslak yokken soru sorulmaz');
+
+  const release = value().actions.registerTaskEditorDraft(() => true);
+  assert.deepEqual(await value().actions.openTask('c'), { ok: false, cancelled: true });
+  assert.equal(value().selectedTaskId, 'b');
+  assert.equal((await value().actions.openTask('b')).ok, true);
+  assert.equal(asked, 1, 'aynı görev yeniden açılırken soru sorulmaz');
+  assert.equal((await value().actions.openTask('c')).ok, true);
+  value().actions.selectWorkspace('p2');
+  assert.equal(value().selectedTaskId, 'c');
+  assert.equal(value().workspaceMode, 'portfolio');
+  release?.();
+  value().actions.selectWorkspace('p2');
+  assert.equal(value().workspaceMode, 'project');
+  assert.equal(asked, 3);
 });
 
 test('Kapsamlı Kipte tercih ve proje sonradan değişse de Kaydet gösterilen ve düzenlenen tarihleri korur', async (t) => {

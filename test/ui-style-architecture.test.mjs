@@ -57,22 +57,17 @@ test("ana üst çubuk seçicilerinin tek yetkili biçim sahibi vardır", () => {
 });
 
 test("pano yapısı kart konumu veya DOM çıkarımı yerine anlamsal sınıf kullanır", () => {
-  const dashboardCss = read('src/app/styles/dashboard.css');
-  const dashboard = read('src/features/dashboard/DashboardView.jsx');
+  const views = ['HomeBoard.jsx', 'widgets/WidgetCard.jsx', 'widgets/charts.jsx', 'widgets/lists.jsx']
+    .map((name) => read(`src/features/dashboard/${name}`)).join('\n');
 
-  assert.doesNotMatch(dashboardCss, /:has\(/);
-  assert.doesNotMatch(dashboardCss, /nth-child\(/);
-  assert.doesNotMatch(dashboardCss, /\[style\*=/);
-  for (const className of [
-    'dashboard-main-grid',
-    'dashboard-trend-card',
-    'dashboard-status-card',
-    'dashboard-status-body',
-    'dashboard-status-chart',
-    'dashboard-status-legend',
-    'dashboard-bottom-grid'
-  ]) {
-    assert.match(dashboard, new RegExp(`className="[^"]*${className}[^"]*"`));
+  for (const sheet of ['src/app/styles/dashboard.css', 'src/app/styles/widgets.css']) {
+    const css = read(sheet);
+    assert.doesNotMatch(css, /:has\(/, sheet);
+    assert.doesNotMatch(css, /nth-child\(/, sheet);
+    assert.doesNotMatch(css, /\[style\*=/, sheet);
+  }
+  for (const className of ['home-grid', 'widget', 'widget-head', 'widget-body', 'number-cards', 'viz-status', 'chain', 'widget-table']) {
+    assert.match(views, new RegExp(`className=(?:"|\\{\`)[^"\`]*${className}`), className);
   }
 });
 

@@ -37,8 +37,12 @@ test("WBS kullanılabilirliği değişince Gantt kaydırma ve sürükleme dinley
   const source = read('src/features/gantt/WbsGanttView.jsx');
 
   assert.match(source, /const hasWbs = wbs\.length > 0/);
-  assert.ok((source.match(/\}, \[hasWbs\]\);/g) || []).length >= 2);
-  assert.match(source, /\}, \[hasWbs, today_, xForDate, zoom\]\);/);
+  assert.match(source, /useGanttPanes\(\{[\s\S]*?ready: hasWbs\s*\}\)/);
+  // Kaydırma, sürükleme ve görünen bölge ölçümü iki Gantt'ta aynı kancadadır.
+  const panes = read('src/features/gantt/useGanttPanes.js');
+  assert.match(panes, /if \(!ready \|\| !left \|\| !right\) return undefined;/);
+  assert.match(panes, /\}, \[ready\]\);/);
+  assert.match(panes, /\}, \[ready, zoom, startTime, resetKey, goToday, measure\]\);/);
   assert.match(source, /if \(!hasWbs\) \{\s*return <div className="card muted">/);
 });
 
@@ -135,7 +139,7 @@ test('Gantt ok üretimi kalıtsal proje adlarında çökmez ve olağan kritik ok
   // Bileşenin gerçek memo ve ok üretim gövdelerini çalıştır; JSX/DOM bu
   // hesapta yer almaz ve test üretim aramasını yeniden yazmaz.
   const lookup = source.slice(source.indexOf('  const criticalDependencySets ='), source.indexOf('  const { openTask:'));
-  const arrows = source.slice(source.indexOf('  const depArrows ='), source.indexOf('  function buildArrowPath('));
+  const arrows = source.slice(source.indexOf('  const depArrows ='), source.indexOf('  const toggleCol ='));
   const rangeCheck = source.slice(source.indexOf('function hasPlannedRange('), source.indexOf('\nfunction fmtMaybe('));
   const task = (id, projectId, deps = []) => ({ id, projectId, deps, plannedStart: '2026-07-01', plannedFinish: '2026-07-02' });
   const rows = [task('a', 'ordinary'), task('b', 'ordinary', ['a']), task('c', 'constructor', ['a']), task('d', 'ordinary', ['a']),

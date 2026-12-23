@@ -16,15 +16,6 @@ import { parseDisplayDate } from '../src/components/dateInputFormat.js';
 import { resolveTaskTagForProject } from '../src/domain/tags/index.js';
 import { validateTaskSchedule } from '../src/domain/validation/index.js';
 import { createNewTask } from '../src/state/appState.js';
-import { simpleTaskRequiredFieldsError } from '../src/features/simple/simpleModePolicy.js';
-import {
-  closeAfterTaskDrafts,
-  finalTaskFieldPatch,
-  keywordDirtyFields,
-  reconcileTaskDraft,
-  runCurrentKeywordCommit
-} from '../src/features/task-detail/taskDraft.js';
-
 function read(relativePath) {
   return readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
 }
@@ -122,60 +113,10 @@ test('tarih seçici yerel takvim kullanır ve tarayıcının yerel date girişin
   assert.doesNotMatch(read('src/hooks/useApplyTweaks.js'), /input\[type="date"\]|en-GB/);
 });
 
-test('uzun Notlar metni yalnızca yerel taslak olur ve kaydı bitmeden panel kapanmaz', async () => {
+test('Notlar metni pencerenin taslağında kalır', () => {
   const drawer = read('src/features/task-detail/TaskDrawer.jsx');
   assert.match(drawer, /onChange=\{\(e\) => save\(\{ description: e\.target\.value \}\)\}/);
   assert.doesNotMatch(drawer, /onUpdateTask=\{isCreating \? null : updateTask\}/);
-
-  const longNote = 'Uzun not '.repeat(10000);
-  const patch = finalTaskFieldPatch({ description: 'Eski' }, { description: longNote }, 'description');
-  assert.deepEqual(patch, { description: longNote });
-  assert.equal(finalTaskFieldPatch({ description: longNote }, { description: longNote }, 'description'), null);
-
-  let releaseDescription;
-  const descriptionResult = new Promise((resolve) => { releaseDescription = resolve; });
-  let closeCalls = 0;
-  const closing = closeAfterTaskDrafts({
-    flushTitle: async () => ({ ok: true }),
-    persistDescription: () => descriptionResult,
-    close: async () => { closeCalls += 1; return { ok: true }; }
-  });
-  await Promise.resolve();
-  assert.equal(closeCalls, 0);
-  releaseDescription({ ok: true });
-  assert.equal((await closing).ok, true);
-  assert.equal(closeCalls, 1);
-});
-
-test('Temel Kip kısa açıklama taslağı veri yenilenirken korunur', () => {
-  const reconciled = reconcileTaskDraft(
-    { id: 'task-1', task: 'Sunucu başlığı', keyword: 'Sunucu etiketi', status: 'done' },
-    { id: 'task-1', task: 'Eski başlık', keyword: 'Yazılmakta olan etiket', status: 'todo' },
-    new Set(['keyword'])
-  );
-  assert.equal(reconciled.task.task, 'Sunucu başlığı');
-  assert.equal(reconciled.task.status, 'done');
-  assert.equal(reconciled.task.keyword, 'Yazılmakta olan etiket');
-
-  assert.deepEqual([...keywordDirtyFields(null)], []);
-  assert.deepEqual([...keywordDirtyFields('Yazılmakta olan etiket')], ['keyword']);
-});
-
-test('geciken etiket kataloğu yazması daha yeni kısa açıklama taslağını ezmez', async () => {
-  let currentDraft = 'İlk etiket';
-  let release;
-  const pending = new Promise((resolve) => { release = resolve; });
-  const settlement = runCurrentKeywordCommit({
-    draftAtCommit: currentDraft,
-    getCurrentDraft: () => currentDraft,
-    commit: () => pending
-  });
-
-  currentDraft = 'Daha yeni etiket';
-  release({ ok: true });
-  const result = await settlement;
-  assert.equal(result.current, false);
-  assert.equal(result.result.ok, true);
 });
 
 test('proje değişiminde yalnızca aynı geçerli etiket korunur, ilk etiket seçilmez', () => {
@@ -204,34 +145,10 @@ test('yeni görev açık seçim olmadan etiketsiz ve yapay kalan süresiz başla
   assert.doesNotMatch(drawer, /Kalan süre/);
 });
 
-test('Temel Kip boş etiketi zorunlu tutmaz ve göreve açıkça boş değer yollar', () => {
-  const panel = read('src/features/simple/SimpleModePanel.jsx');
-
-  assert.equal(simpleTaskRequiredFieldsError({
-    task: 'Dar görev',
-    dueDate: '2026-08-28',
-    assigneeIds: ['1001'],
-    creationScope: 'ASSIGNEE_CREATE'
-  }), null);
-  assert.match(simpleTaskRequiredFieldsError({
-    task: 'Dar görev',
-    dueDate: '',
-    assigneeIds: ['1001'],
-    creationScope: 'ASSIGNEE_CREATE'
-  }), /termin tarihi/);
-  assert.match(simpleTaskRequiredFieldsError({
-    task: 'Tam kapsamlı görev',
-    dueDate: '',
-    assigneeIds: ['1001'],
-    creationScope: 'FULL'
-  }), /termin tarihi/);
-  assert.equal(simpleTaskRequiredFieldsError({
-    task: 'Tam kapsamlı görev',
-    dueDate: '2026-08-28',
-    assigneeIds: ['1001'],
-    creationScope: 'FULL'
-  }), null);
-  assert.match(panel, /tags: keyword\.trim\(\) \? \[keyword\.trim\(\)\] : \[\]/);
-  assert.match(panel, /keyword: taskKeyword/);
-  assert.match(panel, /isteğe bağlı/);
+test('kısa pencere boş etiketi zorunlu tutmaz ve etiketi katalogdan seçtirir', () => {
+  const composer = read('src/features/task-detail/TaskComposer.jsx');
+  assert.match(composer, /<TaskTagSelect value=\{task\.keyword\}/);
+  // Kaydı yalnızca boş başlık durdurur; etiket serbest metne dönüşmez.
+  assert.match(composer, /if \(!title\.trim\(\)\) \{/);
+  assert.doesNotMatch(composer, /task\.keyword\s*\)?\.trim|!task\.keyword/);
 });

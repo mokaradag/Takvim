@@ -7,7 +7,7 @@
  * sınanabiliyordu; öyle bir sınama kuralın kendisini değil, yazılışını
  * sabitler ve ilk yeniden düzenlemede yanlış yerde kırılır.
  */
-import { addDays, diffDays, endOfWeek, fmtISO, parseDate, startOfWeek, today } from '../scheduling/dates/index.js';
+import { addDays, endOfWeek, fmtISO, parseDate, startOfWeek, today } from '../scheduling/dates/index.js';
 
 export const DATE_FILTER_PRESETS = [
   ['overdue', 'Geciken'],
@@ -21,13 +21,19 @@ export const DATE_FILTER_PRESETS = [
   ['nextMonth', 'Gelecek ay'],
   ['last7', 'Son 7 gün'],
   ['last30', 'Son 30 gün'],
-  ['next30', 'Sonraki 30 gün']
+  ['next30', 'Sonraki 30 gün'],
+  ['none', 'Tarihsiz']
 ];
+
+/** Kayıt zamanı geçmiştir; gelecek günlerin hazır seçimleri orada anlamsızdır. */
+export const PAST_DATE_PRESETS = ['today', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'last7', 'last30'];
 
 export function dateMatchesFilter(iso, spec, referenceDay = today()) {
   if (!spec) return true;
+  if (spec.mode === 'preset' && spec.preset === 'none') return !iso;
   const t = referenceDay;
-  // EKSİK ya da çözülemeyen tarih hiçbir aralıkla eşleşmez.
+  // EKSİK ya da çözülemeyen tarih hiçbir aralıkla eşleşmez; onu yalnızca
+  // "Tarihsiz" ön ayarı gösterir.
   //
   // Ölçüt `parseDate`in SESSİZ YEDEĞİdir: `parseDate(value)` yalancı (falsy)
   // her değerde `new Date()` — yani BUGÜNÜ — döndürür. Elenmezlerse tarihsiz
@@ -66,43 +72,41 @@ export function dateMatchesFilter(iso, spec, referenceDay = today()) {
     return true;
   }
   if (spec.mode === 'preset') {
-    const days = diffDays(d, t);
-    switch (spec.preset) {
-      case 'overdue': return days < 0;
-      case 'today': return days === 0;
-      case 'tomorrow': return days === 1;
-      case 'lastWeek': {
-        const previous = addDays(t, -7);
-        const day = addDays(d, 0);
-        return day >= startOfWeek(previous) && day <= endOfWeek(previous);
-      }
-      case 'thisWeek': {
-        const ws = startOfWeek(t);
-        const we = endOfWeek(t);
-        return d >= ws && d <= we;
-      }
-      case 'nextWeek': {
-        const ws = addDays(startOfWeek(t), 7);
-        const we = addDays(endOfWeek(t), 7);
-        return d >= ws && d <= we;
-      }
-      case 'thisMonth': {
-        return d.getMonth() === t.getMonth() && d.getFullYear() === t.getFullYear();
-      }
-      case 'lastMonth': {
-        const previous = new Date(t.getFullYear(), t.getMonth() - 1, 1);
-        return d.getMonth() === previous.getMonth() && d.getFullYear() === previous.getFullYear();
-      }
-      case 'nextMonth': {
-        const next = new Date(t.getFullYear(), t.getMonth() + 1, 1);
-        return d.getMonth() === next.getMonth() && d.getFullYear() === next.getFullYear();
-      }
-      case 'last7': return days >= -7 && days <= 0;
-      case 'last30': return days >= -30 && days <= 0;
-      case 'next30': return days >= 0 && days <= 30;
-      default: return true;
-    }
+    const range = datePresetRange(spec.preset, t);
+    if (!range) return true;
+    const day = fmtISO(d);
+    return (!range.from || day >= range.from) && (!range.to || day <= range.to);
   }
   return true;
 }
 
+/** Zaman damgasının yerel takvim günü; tarih süzgeci günlerle karşılaştırır. */
+export function timestampDay(value) {
+  const time = value ? new Date(value) : null;
+  return time && !Number.isNaN(time.getTime()) ? fmtISO(time) : '';
+}
+
+/** Hazır seçimin kapsadığı günler (uçlar dahil); sunucuda süzülen tablolar da bunu gönderir. */
+export function datePresetRange(preset, referenceDay = today()) {
+  const t = referenceDay;
+  const month = (offset) => [new Date(t.getFullYear(), t.getMonth() + offset, 1), new Date(t.getFullYear(), t.getMonth() + offset + 1, 0)];
+  const week = (offset) => [startOfWeek(addDays(t, offset * 7)), endOfWeek(addDays(t, offset * 7))];
+  const ranges = new Map([
+    ['overdue', () => [null, addDays(t, -1)]],
+    ['today', () => [t, t]],
+    ['tomorrow', () => [addDays(t, 1), addDays(t, 1)]],
+    ['lastWeek', () => week(-1)],
+    ['thisWeek', () => week(0)],
+    ['nextWeek', () => week(1)],
+    ['lastMonth', () => month(-1)],
+    ['thisMonth', () => month(0)],
+    ['nextMonth', () => month(1)],
+    ['last7', () => [addDays(t, -6), t]],
+    ['last30', () => [addDays(t, -29), t]],
+    ['next30', () => [t, addDays(t, 29)]]
+  ]);
+  const range = ranges.get(preset);
+  if (!range) return null;
+  const [from, to] = range();
+  return { from: from ? fmtISO(from) : '', to: to ? fmtISO(to) : '' };
+}

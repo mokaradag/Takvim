@@ -4,7 +4,7 @@ import { HEALTH_STATES, healthLabel, normalizeHealthState } from '../../domain/o
 import { COMPONENTS } from '../../domain/observability/eventModel.js';
 import { formatRelativeTime } from '../../domain/observability/metrics.js';
 import { HealthDot } from './components/HealthDot.jsx';
-import { healthNarrative, healthTone, stalenessNotice } from './systemAdminPresentation.js';
+import { healthNarrative, stalenessNotice } from './systemAdminPresentation.js';
 
 /**
  * Kalıcı sistem sağlığı şeridi.
@@ -34,14 +34,13 @@ export function SystemHealthStrip({
 }) {
   const state = normalizeHealthState(overview?.state);
   const counts = overview?.counts || {};
-  const alertCounts = counts.alerts || {};
   const notice = stalenessNotice({ stale, lastUpdatedAt, error });
   const byKey = new Map((overview?.components || []).map((component) => [component.key, component]));
 
   return (
-    <div className={`sysadmin-strip sysadmin-strip-${healthTone(state)}`} data-state={state}>
+    <div className="sysadmin-strip" data-state={state}>
       <div className="sysadmin-strip-main">
-        <HealthDot state={overview ? state : HEALTH_STATES.UNKNOWN} size={15} />
+        <HealthDot state={overview ? state : HEALTH_STATES.UNKNOWN} size={17} />
         {/* Yalnızca durum DEĞİŞİMİ duyurulur; her yenileme okuyucuyu meşgul etmez. */}
         <span className="sysadmin-strip-narrative" role="status" aria-live="polite">
           {overview ? healthNarrative({ state, counts, attentionCount: overview.attention?.length || 0 })
@@ -62,7 +61,7 @@ export function SystemHealthStrip({
             <button
               key={key}
               type="button"
-              className={`sysadmin-strip-chip sysadmin-strip-chip-${healthTone(componentState)}`}
+              className="sysadmin-strip-chip"
               onClick={() => { if (destination) onNavigate?.(destination, key); }}
               disabled={!destination}
               title={component ? `${component.label}: ${component.message}` : `${short}: durum bilinmiyor`}
@@ -74,26 +73,17 @@ export function SystemHealthStrip({
               {/* Sıkışık kipte durum metni gizlidir. Kritik ile dikkat farkı
                   yalnızca RENGE kalmaz: `HealthDot` iki durum için ayrı simge
                   çizer, durum adı da yukarıdaki `aria-label` ile duyurulur. */}
-              <HealthDot state={componentState} label={short} size={11} compact />
+              <HealthDot state={componentState} label={short} size={13} compact />
             </button>
           );
         })}
-        <span className="sysadmin-strip-counts">
-          <span className="sysadmin-strip-count sysadmin-strip-count-crit">{counts.critical || 0} kritik bileşen</span>
-          <span className="sysadmin-strip-count sysadmin-strip-count-warn">{counts.warning || 0} dikkat bileşeni</span>
-          {alertCounts.total > 0 && (
-            <span className={`sysadmin-strip-count sysadmin-strip-count-${alertCounts.critical ? 'crit' : 'warn'}`}>
-              {alertCounts.total} açık uyarı
-            </span>
-          )}
-        </span>
       </div>
 
       <div className="sysadmin-strip-refresh" role="status" aria-live="polite">
         {notice
           ? <span className="sysadmin-strip-stale"><Icons.Alert size={12} aria-hidden="true" /> {notice}</span>
           : <span className="sysadmin-strip-updated">
-            Son yenileme: {lastUpdatedAt ? formatRelativeTime(lastUpdatedAt) : 'henüz yok'}
+            Son yenileme {lastUpdatedAt ? formatRelativeTime(lastUpdatedAt) : 'henüz yok'}
           </span>}
         <button
           type="button"
@@ -102,9 +92,9 @@ export function SystemHealthStrip({
           // Yenileme işleyicisi verilmediğinde (Demo Kipi) düğme EYLEMSİZDİR.
           disabled={refreshing || typeof onRefresh !== 'function'}
           aria-label="Sistem durumunu şimdi yenile"
+          title="Sistem durumunu ve açık sekmeyi yenile"
         >
-          <Icons.Refresh size={13} className={refreshing ? 'sysadmin-spin' : ''} />
-          {refreshing ? 'Yenileniyor' : 'Yenile'}
+          <Icons.Refresh size={14} className={refreshing ? 'sysadmin-spin' : ''} aria-hidden="true" />
         </button>
       </div>
     </div>

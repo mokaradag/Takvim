@@ -267,7 +267,7 @@ test("proje kayıt hatası projeyi veya kök ağacı kısmen eklemez", async () 
   persistence.dispose();
 });
 
-test("proje oluşturma ve düzenleme tek kurumsal takvim ve birleşik yapı sayfası kullanır", () => {
+test("proje oluşturma ve düzenleme tek kurumsal takvim ve Projeler sayfasını kullanır", () => {
   const shell = fs.readFileSync(path.join(ROOT, 'src/components/shell/AppShell.jsx'), 'utf8');
   const dialog = fs.readFileSync(path.join(ROOT, 'src/components/shell/ProjectCreateDialog.jsx'), 'utf8');
   const projectView = fs.readFileSync(path.join(ROOT, 'src/features/project/ProjectWorkspaceView.jsx'), 'utf8');
@@ -284,12 +284,12 @@ test("proje oluşturma ve düzenleme tek kurumsal takvim ve birleşik yapı sayf
   assert.match(provider, /prepareProjectUpdateChanges/);
   assert.match(provider, /setProjectColorOverrides\(state\.projects\)/);
   assert.match(provider, /commitChanges\('project\/update'/);
-  assert.match(projectView, /Proje Tanımı/);
-  assert.match(projectView, /İş Dağılım Ağacı/);
+  assert.match(projectView, /<ProjectDefinition/);
+  assert.match(projectView, /<WbsView \/>/);
   assert.match(projectView, /ProjectCreateDialog/);
   assert.match(projectView, /Yeni Proje/);
   assert.match(projectView, /Etiket kataloğu/);
-  assert.match(navigation, /Proje Yapısı/);
+  assert.match(navigation, /id: 'wbs', label: 'Projeler'/);
 });
 
 test("ortak çizgi grafik net kalır bütün noktaları bağlar ve ipucunu görünür tutar", () => {

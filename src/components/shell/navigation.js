@@ -1,21 +1,52 @@
 import { extractActualId } from '../../domain/identity/actualId.js';
-export const NAV_ITEMS = [
-  { id: 'ozet', label: 'Özet', icon: 'Dashboard' },
-  { id: 'veri', label: 'Görevler', icon: 'Table' },
-  { id: 'talepler', label: 'Talepler', icon: 'Inbox' },
-  { id: 'wbs', label: 'Proje Yapısı', icon: 'Hierarchy' },
-  { id: 'takvim', label: 'Takvim', icon: 'Calendar' },
-  { id: 'gantt', label: 'Gantt', icon: 'Gantt' },
-  { id: 'kanban', label: 'Kanban', icon: 'Kanban' },
-  { id: 'rapor', label: 'Raporlar', icon: 'Chart' },
-  { id: 'kisi', label: 'Ekip', icon: 'Users' },
-  { id: 'yardim', label: 'Kullanım Rehberi', icon: 'Help' },
-  { id: 'ayarlar', label: 'Ayarlar', icon: 'Settings' },
-  // Yönetici sayfası: gezinmede YALNIZCA sistem yöneticisine gösterilir
-  // (bkz. ADMIN_NAV_IDS). Asıl sınır sunucudadır; gizleme güvenlik değildir.
-  // Hatırlatma yapılandırması bu sayfanın bir sekmesidir.
-  { id: 'sistem', label: 'Sistem Yönetimi', icon: 'Activity' }
-];
+
+/**
+ * Plan şemsiyesinin görünümleri: aynı görev kümesinin beş ayrı çizimi.
+ *
+ * Kimlikler gezinme sözleşmesidir; saklanan açılış sayfası tercihi, sayfa
+ * sınıfları ve derin bağlantılar bu kimliklere bağlıdır.
+ */
+export const PLAN_VIEWS = Object.freeze([
+  Object.freeze({ id: 'veri', label: 'Liste', icon: 'Table' }),
+  Object.freeze({ id: 'gantt', label: 'Gantt', icon: 'Gantt' }),
+  Object.freeze({ id: 'kanban', label: 'Kanban', icon: 'Kanban' }),
+  Object.freeze({ id: 'takvim', label: 'Takvim', icon: 'Calendar' }),
+  Object.freeze({ id: 'yapi', label: 'Yapı', icon: 'Hierarchy' })
+]);
+
+const PLAN_VIEW_IDS = new Set(PLAN_VIEWS.map((item) => item.id));
+
+export function isPlanView(view) {
+  return PLAN_VIEW_IDS.has(view);
+}
+
+/** Kenar çubuğundaki Plan öğesi bir sayfa değil, son kullanılan plan görünümüdür. */
+export const PLAN_NAV_ID = 'plan';
+
+/**
+ * Kenar çubuğu üç sakin kümedir: günlük iş, izleme ve destek.
+ *
+ * Yönetici sayfası gezinmede YALNIZCA sistem yöneticisine gösterilir
+ * (bkz. ADMIN_NAV_IDS). Asıl sınır sunucudadır; gizleme güvenlik değildir.
+ */
+export const NAV_GROUPS = Object.freeze([
+  Object.freeze({ id: 'gunluk', label: 'Günlük iş', labelHidden: true, items: [
+    { id: 'ozet', label: 'Ana sayfa', icon: 'Dashboard' },
+    { id: PLAN_NAV_ID, label: 'Plan', icon: 'Layers' },
+    { id: 'talepler', label: 'Talepler', icon: 'Inbox' }
+  ] }),
+  Object.freeze({ id: 'izle', label: 'İzle', items: [
+    { id: 'rapor', label: 'Raporlar', icon: 'Chart' },
+    { id: 'kisi', label: 'Ekip', icon: 'Users' },
+    { id: 'wbs', label: 'Projeler', icon: 'Briefcase' }
+  ] }),
+  Object.freeze({ id: 'destek', label: 'Destek ve ayarlar', labelHidden: true, items: [
+    { id: 'yardim', label: 'Kullanım Rehberi', icon: 'Help' },
+    { id: 'ayarlar', label: 'Ayarlar', icon: 'Settings' },
+    // Hatırlatma yapılandırması bu sayfanın bir sekmesidir.
+    { id: 'sistem', label: 'Sistem Yönetimi', icon: 'Activity' }
+  ] })
+]);
 
 /** Yalnızca sistem yöneticisine gösterilen sayfalar. */
 export const ADMIN_NAV_IDS = new Set(['sistem']);
@@ -23,50 +54,44 @@ export const ADMIN_NAV_IDS = new Set(['sistem']);
 /** Yönetim sayfası projeye değil, SİSTEME aittir: proje bağlamı gösterilmez. */
 export const GLOBAL_NAV_IDS = new Set(['sistem', 'ayarlar', 'yardim']);
 
-const SIMPLE_CALENDAR_TABS = ['calendar', 'entry'];
-
-export function simpleCalendarTabId(tab) {
-  return `simple-calendar-${tab}-tab`;
-}
-
-export function simpleCalendarPanelId(tab) {
-  return `simple-calendar-${tab}-panel`;
-}
-
-/** Sekme ok tuşları uçlarda sarar; diğer tuşlar seçimi değiştirmez. */
-export function nextSimpleCalendarTab(active, key) {
-  if (!['ArrowLeft', 'ArrowRight'].includes(key)) return null;
-  const currentIndex = Math.max(0, SIMPLE_CALENDAR_TABS.indexOf(active));
-  const direction = key === 'ArrowRight' ? 1 : -1;
-  return SIMPLE_CALENDAR_TABS[
-    (currentIndex + direction + SIMPLE_CALENDAR_TABS.length) % SIMPLE_CALENDAR_TABS.length
-  ];
-}
-
-/** Temel Kip Takvim'e giriş niyetini açılacak alt sekmeye dönüştürür. */
-export function simpleCalendarTabForIntent(intent = null) {
-  return intent === 'entry' ? 'entry' : 'calendar';
-}
-
 export const PAGE_META = {
-  ozet: { title: 'Özet', sub: 'Genel görünüm ve metrikler' },
-  veri: { title: 'Görevler', sub: 'Görevleri listele ve düzenle' },
+  ozet: { title: 'Ana sayfa', sub: 'Bugün, bu hafta ve genel gidişat' },
+  veri: { title: 'Plan', sub: 'Görevleri listele, süz ve düzenle' },
+  gantt: { title: 'Plan', sub: 'Zaman çizelgesi ve bağımlılıklar' },
+  kanban: { title: 'Plan', sub: 'Durum panosu' },
+  takvim: { title: 'Plan', sub: 'Aylık görünüm' },
+  yapi: { title: 'Plan', sub: 'Proje yapısı ve iş dağılım ağacı' },
   talepler: { title: 'Talepler', sub: 'Talepler, atama bildirimleri ve karar geçmişi' },
-  wbs: { title: 'Proje Yapısı', sub: 'Proje tanımları, etiketler ve iş dağılım ağacı' },
-  takvim: { title: 'Takvim', sub: 'Aylık görünüm' },
-  gantt: { title: 'Gantt', sub: 'Zaman çizelgesi ve bağımlılıklar' },
-  kanban: { title: 'Kanban', sub: 'Durum panosu' },
   rapor: { title: 'Raporlar', sub: 'Çevrim süresi, performans ve eğilimler' },
-  kisi: { title: 'Ekip', tab: 'kisi', sub: 'Ekip üyeleri ve iş yükü' },
+  kisi: { title: 'Ekip', sub: 'Ekip üyeleri ve iş yükü' },
+  wbs: { title: 'Projeler', sub: 'Proje tanımları, sorumlular ve etiketler' },
   yardim: { title: 'Kullanım Rehberi', sub: 'MERGEN Rota kullanım adımları ve sayfa açıklamaları' },
   ayarlar: { title: 'Ayarlar', sub: 'Görünüm ve tercihler' },
   sistem: { title: 'Sistem Yönetimi', sub: 'Sistem sağlığı, başarım, kuyruklar, olaylar ve entegrasyonlar' }
 };
 
-export const SIMPLE_NAV_IDS = new Set(['ozet', 'veri', 'takvim', 'talepler', 'yardim', 'ayarlar']);
+/** Kenar çubuğu kümeleri; yetkisi olmayan kullanıcıda yönetici sayfası yer almaz. */
+export function navigationGroups(isSystemAdmin) {
+  return NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => !ADMIN_NAV_IDS.has(item.id) || isSystemAdmin)
+  }));
+}
 
-/** Temel Kipin açılış sayfası ve kapsamlı bir sayfadan dönüş hedefi. */
-export const SIMPLE_LANDING_VIEW = 'ozet';
+/**
+ * Doğrudan açılabilen bütün sayfaların düz listesi.
+ *
+ * Komut paleti ve açılış sayfası seçimi bunu kullanır: Plan öğesi yerine beş
+ * görünümü ayrı ayrı yer alır, böylece "Gantt" ya da "Kanban" arayan kullanıcı
+ * sayfayı doğrudan bulur.
+ */
+export function navigationItems(isSystemAdmin) {
+  return navigationGroups(isSystemAdmin).flatMap((group) => group.items.flatMap((item) => (
+    item.id === PLAN_NAV_ID
+      ? PLAN_VIEWS.map((view) => ({ ...view, label: `${item.label} · ${view.label}` }))
+      : [item]
+  )));
+}
 
 /** Saklanan tercih kullanılamadığında açılacak sayfa. */
 const LANDING_FALLBACK_VIEW = 'ozet';
@@ -74,25 +99,14 @@ const LANDING_FALLBACK_VIEW = 'ozet';
 /**
  * Uygulamanın ilk karesinde açılacak sayfa.
  *
- * Kabuk daha önce bu değeri `TWEAK_DEFAULTS` üzerinden okuyordu: kullanıcının
- * Ayarlar · Açılış sayfası seçimi kalıcılaşıyor, ama her açılışta ve her
- * yenilemede yok sayılıyor, uygulama her zaman Özet ile açılıyordu. Seçim artık
- * SAKLANAN tercihten türetilir.
- *
- * Temel Kip bu tercihi kullanmaz — ayarın açıklaması da Kapsamlı Kip der — ve
- * yönetici sayfası hiçbir koşulda açılış hedefi olamaz: rol kaybedilmiş olabilir
- * ve gezinme gizlemesi yetki sınırı değildir.
+ * Seçim `TWEAK_DEFAULTS` üzerinden değil, SAKLANAN tercihten türetilir; aksi
+ * hâlde Ayarlar · Açılış sayfası her yenilemede yok sayılırdı. Yönetici sayfası
+ * hiçbir koşulda açılış hedefi olamaz: rol kaybedilmiş olabilir ve gezinme
+ * gizlemesi yetki sınırı değildir.
  */
 export function initialLandingView(tweaks = {}) {
-  if (tweaks.appMode === 'simple') return SIMPLE_LANDING_VIEW;
   const landing = String(tweaks.landingView || '').trim();
-  const known = NAV_ITEMS.some((item) => item.id === landing) && !ADMIN_NAV_IDS.has(landing);
-  return known ? landing : LANDING_FALLBACK_VIEW;
-}
-
-export function navigationItems(simple, isSystemAdmin) {
-  return NAV_ITEMS.filter((item) => (!simple || SIMPLE_NAV_IDS.has(item.id) || ADMIN_NAV_IDS.has(item.id))
-    && (!ADMIN_NAV_IDS.has(item.id) || isSystemAdmin));
+  return navigationItems(false).some((item) => item.id === landing) ? landing : LANDING_FALLBACK_VIEW;
 }
 
 /**

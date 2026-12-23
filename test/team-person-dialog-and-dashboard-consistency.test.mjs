@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 
 import { dueTone } from '../src/features/team/upcomingTaskPolicy.js';
 import { selectStatusDistribution } from '../src/features/dashboard/statusDistribution.js';
+import { dependencyRisks, numberCards } from '../src/features/dashboard/homeMetrics.js';
 import { withCompletionStamp } from '../src/state/appState.js';
 
 function read(path) {
@@ -47,20 +48,6 @@ test('geciken ve bugün biten görevler gecikme rengini alır, uzak görevler n�
   assert.equal(dueTone({ targetFinish: '2026-10-01' }, TODAY).tone.color, 'var(--text-muted)');
 });
 
-test('personel penceresi kimlikle açılır: süzgeç değişince eski satır ekranda kalmaz', () => {
-  const view = read('src/features/team/TeamView.jsx');
-  assert.match(view, /const \[openPersonId, setOpenPersonId\] = useState\(null\)/);
-  assert.match(view, /stats\.find\(\(row\) => row\.person\.id === openPersonId\) \|\| null/);
-  assert.match(view, /onClick=\{\(\) => setOpenPersonId\(member\.person\.id\)\}/);
-});
-
-test('personel penceresi yalnızca AÇIK görevleri listeler ve Esc ile kapanır', () => {
-  const dialog = read('src/features/team/PersonDetailDialog.jsx');
-  assert.match(dialog, /\(member\?\.tasks \|\| \[\]\)\.filter\(\(task\) => task\.status !== 'done'\)/);
-  assert.match(dialog, /useModalFocusTrap\(\{ containerRef: dialogRef, initialFocusRef: closeRef, onClose, enabled: Boolean\(personId\) \}\)/);
-  assert.match(dialog, /aria-modal="true"/);
-});
-
 test('personel penceresi odağı içeride tutar ve kapanışta açana geri verir', () => {
   const dialog = read('src/features/team/PersonDetailDialog.jsx');
   assert.match(dialog, /useModalFocusTrap/);
@@ -73,9 +60,8 @@ test('personel penceresi odağı içeride tutar ve kapanışta açana geri verir
 });
 
 test('personel penceresi görünüm alanına sığar ve içeriği kendi içinde kayar', () => {
-  const css = read('src/app/styles/features.css');
-  assert.match(css, /\.person-dialog\s*\{[^}]*max-height:\s*calc\(var\(--app-viewport-h, 100vh\) - 48px\);/s);
-  assert.match(css, /\.person-dialog-body\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s);
+  const css = read('src/app/styles/team.css');
+  assert.match(css, /\.person-dialog\s*\{[^}]*max-height:\s*calc\(var\(--app-viewport-h, 100vh\) - 48px\);[^}]*overflow-y:\s*auto;/s);
 });
 
 /* ── 2. Özet tutarlılığı ────────────────────────────────────────── */
@@ -103,12 +89,9 @@ test('rozetler ve halka aynı kovalardan beslenir: hiçbir görev iki kez sayıl
 });
 
 test('Özet rozetleri kova listelerinden türetilir', () => {
-  const dashboard = read('src/features/dashboard/DashboardView.jsx');
-  assert.match(dashboard, /const bucketItems = useMemo1\(/);
-  assert.match(dashboard, /const progressTasks = bucketItems\.get\('in_progress'\) \|\| \[\]/);
-  assert.match(dashboard, /const overdueTasks = bucketItems\.get\('overdue'\) \|\| \[\]/);
-  // Durum alanını doğrudan okuyan eski süzgeçler geri dönmemeli.
-  assert.doesNotMatch(dashboard, /tasks\.filter\(t => t\.status === 'in_progress'\)/);
+  const cards = new Map(numberCards({ tasks: board(), today: TODAY }).map((card) => [card.id, card.items.length]));
+  // Termini geçmiş devam eden görev yalnızca "Geciken" kartında sayılır.
+  assert.deepEqual([...cards], [['all', 5], ['overdue', 2], ['in_progress', 1], ['todo', 1], ['done', 1]]);
 });
 
 /* ── 3. Kanban ──────────────────────────────────────────────────── */
@@ -132,10 +115,17 @@ test('Kanban vurgu zamanlayıcısı sökülmede temizlenir', () => {
 test('risk kartı yalnızca BEKLEYEN öncülleri sayar', () => {
   // Kart daha önce `deps.length` yazıyordu: tamamlanmış öncülleri de sayan bir
   // rakamdı, "3 bekleyen bağımlılık" derken yalnızca biri bekliyor olabiliyordu.
-  const dashboard = read('src/features/dashboard/DashboardView.jsx');
-  assert.match(dashboard, /const blocking = \(task\.deps \|\| \[\]\)\.filter/);
-  assert.match(dashboard, /\{blockingCount\} bekleyen bağımlılık/);
-  assert.doesNotMatch(dashboard, /\{t\.deps\.length\} bekleyen bağımlılık/);
+  const network = [
+    { id: 'bitti', status: 'done', plannedFinish: '2026-08-10' },
+    { id: 'bekliyor', status: 'todo', plannedFinish: '2026-08-25' },
+    { id: 'iş', status: 'todo', plannedStart: '2026-08-24', deps: [{ id: 'bitti', type: 'FS' }, { id: 'bekliyor', type: 'FS' }, { id: 'görünmeyen', type: 'FS' }] }
+  ];
+  const [risk, ...rest] = dependencyRisks(network, network, TODAY);
+  assert.equal(rest.length, 0);
+  assert.equal(risk.blockingCount, 1);
+  assert.equal(risk.predecessor.id, 'bekliyor');
+  assert.equal(risk.gapDays, -2);
+  assert.match(read('src/features/dashboard/widgets/lists.jsx'), /\{risk\.blockingCount\} bekleyen bağımlılık/);
 });
 
 /* ── 5. Tarihe duyarlı hesaplar ─────────────────────────────────── */
@@ -145,7 +135,10 @@ test('tarihe duyarlı memolar referans günü bağımlılık olarak taşır', ()
   // sınıflandırmasında kalıyordu.
   for (const file of ['src/features/dashboard/DashboardView.jsx', 'src/features/reports/ReportsView.jsx']) {
     const source = read(file);
-    assert.match(source, /const todayKey = useTodayKey\(\)/, `${file} kararlı referans gün kullanmalı`);
+    const reference = file.endsWith('DashboardView.jsx')
+      ? /const todayKey = useTodayKey\(DEFAULT_CALENDAR\.timezone\)/
+      : /const todayKey = useTodayKey\(\)/;
+    assert.match(source, reference, `${file} kararlı referans gün kullanmalı`);
     assert.match(source, /parseDate\(todayKey\), \[todayKey\]\)/, `${file} referans günü memolamalı`);
     // Anahtar gece yarısında kendiliğinden tazelenir; sayfa açık kalsa bile
     // dünün sınıflandırmasında donmaz.
@@ -158,7 +151,7 @@ test('tamamlanma kronolojisi YALNIZCA gerçekleşen bitişten okunur', () => {
   // görevi eğriye hiç sokmuyordu. Planlanan bitişi YEDEK saymak ise ters
   // yönde yanlıştı: gelecek aya planlanmış bir tamamlanma eğriye gelecek ay
   // giriyor, gecikmiş bir plan görevi geçmişte bitmiş gösteriyordu.
-  for (const file of ['src/features/dashboard/DashboardView.jsx', 'src/features/reports/ReportsView.jsx']) {
+  for (const file of ['src/features/dashboard/homeMetrics.js', 'src/features/reports/ReportsView.jsx']) {
     const source = read(file);
     assert.doesNotMatch(source, /actualFinish \|\| t?\.?plannedFinish/, `${file} planı gerçekleşen yerine koymamalı`);
     assert.match(source, /taskCompletionDate/, `${file} ortak tamamlanma seçicisini kullanmalı`);

@@ -8,6 +8,7 @@ import {
   buildProjectWorkbook,
   safeExportName
 } from '../../lib/exportProjectData';
+import { useDismissableMenu } from '../../hooks/useDismissableMenu.js';
 import { XLSX_CONTENT_TYPE } from '../../lib/xlsx/xlsxWorkbook';
 
 function download(content, filename, type) {
@@ -22,7 +23,7 @@ function download(content, filename, type) {
   URL.revokeObjectURL(url);
 }
 
-export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = [], people = [] }) {
+export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = [], people = [], oldTasks = null }) {
   const baseName = safeExportName(project?.name || 'MERGEN_Rota_Portfoy');
   // Kişi dizini proje sorumlusunun ADINI çözmek için taşınır: Gerçek Sistem
   // anlık görüntüsü projede yalnızca `leadId` (Sicil) tutar.
@@ -49,42 +50,62 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
     }
   }, [failure]);
 
-  useEffect(() => {
-    const menu = menuRef.current;
-    const disarida = (event) => {
-      if (menu.open && !menu.contains(event.target)) menu.open = false;
-    };
-    const klavye = (event) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || !menu.open) return;
-      event.preventDefault();
-      menu.open = false;
-      triggerRef.current?.focus({ preventScroll: true });
-    };
-    document.addEventListener('pointerdown', disarida, true);
-    document.addEventListener('focusin', disarida);
-    menu.addEventListener('keydown', klavye);
-    return () => {
-      document.removeEventListener('pointerdown', disarida, true);
-      document.removeEventListener('focusin', disarida);
-      menu.removeEventListener('keydown', klavye);
-    };
-  }, []);
+  useDismissableMenu(menuRef, triggerRef);
   // Yeniden girişi DURUM DEĞİL ref engeller: `busy` bir sonraki çizime kadar
   // güncellenmez ve arka arkaya iki tıklama iki kare kuyruğa girebilirdi.
   // Büyük bir portföyde bu, aynı çalışma kitabını iki kez kurup iki indirme
   // başlatıyordu.
   const runningRef = useRef(false);
 
-  const run = (kind, produce) => (event) => {
+  // Dosya bütün geçmişi taşır: yüklenmemiş eski görev varsa önce o yüklenir ve
+  // dışa aktarma, tam liste çizime ulaştığında buradan sürer.
+  const [waiting, setWaiting] = useState(null);
+  const unloadedCount = oldTasks?.count || 0;
+  const writeRef = useRef(null);
+  useEffect(() => { writeRef.current = write; });
+  useEffect(() => {
+    if (!waiting) return;
+    if (waiting.projectId !== project?.id) {
+      runningRef.current = false;
+      setWaiting(null);
+      setBusy(null);
+      setFailure('Proje değiştiği için dışa aktarma iptal edildi.');
+      return;
+    }
+    if (unloadedCount) return;
+    setWaiting(null);
+    runningRef.current = true;
+    writeRef.current(waiting.kind, waiting.menu);
+  }, [waiting, unloadedCount, project?.id]);
+
+  const run = (kind) => (event) => {
     const menu = event.currentTarget.closest('details');
     if (runningRef.current) return;
     runningRef.current = true;
     setBusy(kind);
     setFailure('');
+    if (!unloadedCount) {
+      write(kind, menu);
+      return;
+    }
+    const request = { kind, menu, projectId: project?.id };
+    runningRef.current = request;
+    setWaiting(request);
+    Promise.resolve().then(() => oldTasks.load()).catch(() => ({ ok: false })).then((result) => {
+      if (runningRef.current !== request) return;
+      if (result?.ok !== false) return;
+      runningRef.current = false;
+      setWaiting(null);
+      setBusy(null);
+      setFailure('Eski tamamlanmış görevler yüklenemediği için dosya hazırlanmadı. Yeniden deneyin.');
+    });
+  };
+
+  const write = (kind, menu) => {
     // Çizim, indirme başlamadan ÖNCE güncellensin diye bir kare beklenir.
     requestAnimationFrame(() => {
       try {
-        produce();
+        produce[kind]();
         if (menu?.open) {
           menu.open = false;
           triggerRef.current?.focus({ preventScroll: true });
@@ -101,23 +122,23 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
     });
   };
 
-  const exportExcel = run('excel', () => download(
-    buildProjectWorkbook(payload),
-    `${baseName}_Raporu.xlsx`,
-    XLSX_CONTENT_TYPE
-  ));
-
-  const exportCsvBundle = run('csv-bundle', () => download(
-    buildProjectCsvBundle(payload, { baseName }),
-    `${baseName}_CSV.zip`,
-    'application/zip'
-  ));
-
-  const exportCsv = run('csv', () => download(
-    `﻿${buildProjectCsv(payload)}`,
-    `${baseName}_Gorevler.csv`,
-    'text/csv;charset=utf-8'
-  ));
+  const produce = {
+    excel: () => download(
+      buildProjectWorkbook(payload),
+      `${baseName}_Raporu.xlsx`,
+      XLSX_CONTENT_TYPE
+    ),
+    'csv-bundle': () => download(
+      buildProjectCsvBundle(payload, { baseName }),
+      `${baseName}_CSV.zip`,
+      'application/zip'
+    ),
+    csv: () => download(
+      `﻿${buildProjectCsv(payload)}`,
+      `${baseName}_Gorevler.csv`,
+      'text/csv;charset=utf-8'
+    )
+  };
 
   return (
     <details className="export-menu" ref={menuRef}>
@@ -127,15 +148,15 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
       </summary>
       <div ref={panelRef} className="export-menu-pop chrome-popover">
         {failure && <p ref={failureRef} className="export-menu-error" role="alert" tabIndex={-1}>{failure}</p>}
-        <button type="button" onClick={exportExcel} aria-disabled={Boolean(busy)}>
+        <button type="button" onClick={run('excel')} aria-disabled={Boolean(busy)}>
           <Icons.Table size={14} />
           <span><strong>Excel çalışma kitabı</strong><small>Özet, görevler, dağılım ağacı · süzgeçli ve dondurulmuş başlık</small></span>
         </button>
-        <button type="button" onClick={exportCsvBundle} aria-disabled={Boolean(busy)}>
+        <button type="button" onClick={run('csv-bundle')} aria-disabled={Boolean(busy)}>
           <Icons.Layers size={14} />
           <span><strong>CSV paketi (ZIP)</strong><small>Her sayfa ayrı CSV dosyası</small></span>
         </button>
-        <button type="button" onClick={exportCsv} aria-disabled={Boolean(busy)}>
+        <button type="button" onClick={run('csv')} aria-disabled={Boolean(busy)}>
           <Icons.ArrowRight size={14} />
           <span><strong>Görev listesi (CSV)</strong><small>Tek dosya · veri aktarımı için</small></span>
         </button>

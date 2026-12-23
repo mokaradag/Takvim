@@ -9,14 +9,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { NAV_ITEMS, SIMPLE_LANDING_VIEW, initialLandingView } from '../src/components/shell/navigation.js';
+import { initialLandingView, navigationItems } from '../src/components/shell/navigation.js';
 import { buildWbsTree, flattenWbsTree, selectWbsRollupIndex, selectWbsTaskRollup } from '../src/domain/selectors/index.js';
 import { DEFAULT_WBS_DEPTH, WBS_DEPTH_OPTIONS, expandedIdsForDepth } from '../src/features/wbs/wbsTreeViewPolicy.js';
 import {
   UNASSIGNED_DIRECTORATE,
   UNASSIGNED_DIRECTORATE_LABEL,
   matchesDirectorateFilter
-} from '../src/features/team/teamDirectoryPolicy.js';
+} from '../src/domain/organization/organizationHierarchy.js';
 
 function read(path) {
   return readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -144,14 +144,13 @@ test('direktörlüğü olmayan personel kendi süzgeç kümesinde görünür', (
   assert.equal(matchesDirectorateFilter(withoutDirectorate, 'Yazılım Direktörlüğü'), false);
 });
 
-test('Ekip dizini tanımsız direktörlük için özet kartı ve süzgeç seçeneği üretir', async () => {
-  const policy = read('src/features/team/teamDirectoryPolicy.js');
-  assert.match(policy, /export const UNASSIGNED_DIRECTORATE_LABEL = 'Direktörlük tanımsız';/);
+test('Ekip dizini tanımsız direktörlük için süzgeç seçeneği üretir', async () => {
+  assert.equal(UNASSIGNED_DIRECTORATE_LABEL, 'Direktörlük tanımsız');
 
   // Tanımsız direktörlük kümesi artık paylaşılan süzgeç ilkesinden üretilir:
   // hem üstteki dizin açılır listesi hem de tablo başlığı aynı seçeneği görür.
   const { orgLevelOptions, matchesOrgFilter, createEmptyOrgFilter } =
-    await import('../src/features/team/teamFilterPolicy.js');
+    await import('../src/domain/organization/organizationHierarchy.js');
   const people = [
     { id: '900001', name: 'Ada Yılmaz', organization: { directorate: 'Yazılım Direktörlüğü' } },
     { id: '900002', name: 'Bora Demir', organization: {} }
@@ -164,48 +163,26 @@ test('Ekip dizini tanımsız direktörlük için özet kartı ve süzgeç seçen
   const selection = { ...createEmptyOrgFilter(), directorate: UNASSIGNED_DIRECTORATE };
   assert.equal(matchesOrgFilter(people[1], selection), true);
   assert.equal(matchesOrgFilter(people[0], selection), false);
-
-  const source = read('src/features/team/TeamView.jsx');
-  assert.match(source, /directorateSummaries\.map/);
-  assert.match(source, /summary\.key === UNASSIGNED_DIRECTORATE/);
 });
 
-test('Ekip tablosunun başlığı ve dizin kartı kaydırmada görünür kalır', () => {
-  const source = read('src/features/team/TeamView.jsx');
-  assert.match(source, /className="team-page col"/);
-  assert.match(source, /className="card team-directory-card"/);
-  assert.match(source, /className="team-table-scroll"/);
-
-  const css = read('src/app/styles/features.css');
+test('Ekip sayfası kendi içinde kayar; başlık satırı opak ve yapışkandır', () => {
+  const css = read('src/app/styles/team.css');
   assert.match(css, /\.team-page \{[^}]*height: 100%/s);
-  assert.match(css, /\.team-directory-card \{ flex: 0 0 auto; \}/);
-  assert.match(css, /\.team-table-scroll \{[^}]*overflow: auto/s);
-  // Yapışkan başlık opak kalır: ortak kurumsal tablo başlığı belirtecini kullanır.
-  assert.match(css, /\.team-table-scroll \.tbl thead th \{[^}]*background: var\(--table-head-bg\)/s);
+  assert.match(css, /\.team-surface \{[^}]*overflow: auto/s);
+  assert.match(css, /\.team-surface > \.widget-table > thead th \{[^}]*position: sticky;[^}]*background: var\(--bg-elev\)/s);
 });
 
 /* ── Kabuk · açılış perdesi, Temel Kip Gantt, vurgu rengi ────────── */
 
-test('açılış perdesi kabuk ızgarasını kullanmaz ve ekranın ortasında durur', () => {
-  const source = read('src/components/shell/AppDataBoundary.jsx');
-  assert.match(source, /className="app-boot"/);
-  assert.match(source, /className="app-boot-card"/);
-  assert.equal(/<div className="app">/.test(source), false, 'perde iki sütunlu kabuk ızgarasını kullanmamalıdır');
-
-  const css = read('src/app/styles/shell.css');
-  assert.match(css, /\.app-boot \{[^}]*position: fixed;[^}]*place-items: center/s);
-  assert.match(css, /\.app-boot-card \{/);
+test('açılış ekranı kabuk ızgarasını kullanmaz ve ekranın tamamını kaplar', () => {
+  for (const file of ['AppDataBoundary', 'ApplicationRoot']) {
+    const source = read(`src/components/shell/${file}.jsx`);
+    assert.match(source, /<BootScreen/);
+    assert.equal(/<div className="app">/.test(source), false, 'ekran iki sütunlu kabuk ızgarasını kullanmamalıdır');
+  }
+  const css = read('src/app/styles/stage.css');
+  assert.match(css, /\.stage \{[^}]*position: fixed;/s);
   assert.match(css, /@keyframes app-boot-sweep/);
-});
-
-test('Temel Kip gezinmesi Görevler ve Talepleri içerir, Gantt yalnızca Kapsamlı Kiptedir', () => {
-  const source = read('src/components/shell/AppShell.jsx');
-  assert.match(read('src/components/shell/navigation.js'), /SIMPLE_NAV_IDS = new Set\(\['ozet', 'veri', 'takvim', 'talepler', 'yardim', 'ayarlar'\]\);/);
-  assert.match(source, /case 'gantt': return simpleMode \? null : <WorkspaceGanttView \/>;/);
-  // Görevler sayfası Temel Kipte SADE sürümle açılır; Kapsamlı Kip tablosu değişmez.
-  const tasksCase = source.match(/case 'veri':([\s\S]*?)(?=\n\s*case 'wbs':)/)?.[1] || '';
-  assert.match(tasksCase, /return\s+simpleMode\s*\?\s*<SimpleTasksView\b[^>]*onNewTask=/);
-  assert.match(tasksCase, /:\s*<TasksView\s*\/>/);
 });
 
 /* ── Kabuk · Ayarlar'daki açılış sayfası ─────────────────────────── */
@@ -213,17 +190,15 @@ test('Temel Kip gezinmesi Görevler ve Talepleri içerir, Gantt yalnızca Kapsam
 test('açılış sayfası SAKLANAN tercihten gelir; Özet\'e sabitlenmez', () => {
   // Kabuk `TWEAK_DEFAULTS.landingView` okuyordu: kullanıcı Ayarlar'dan başka
   // bir sayfa seçse de her açılış ve her yenileme Özet ile başlıyordu.
-  assert.equal(initialLandingView({ appMode: 'advanced', landingView: 'kanban' }), 'kanban');
-  assert.equal(initialLandingView({ appMode: 'advanced', landingView: 'gantt' }), 'gantt');
-  assert.equal(initialLandingView({ appMode: 'advanced', landingView: 'kisi' }), 'kisi');
+  assert.equal(initialLandingView({ landingView: 'kanban' }), 'kanban');
+  assert.equal(initialLandingView({ landingView: 'gantt' }), 'gantt');
+  assert.equal(initialLandingView({ landingView: 'kisi' }), 'kisi');
 });
 
 test('açılış sayfası tercihi geçersiz, boş ya da yönetici sayfasıysa Özet\'e düşer', () => {
   for (const landingView of ['', null, undefined, 'bilinmeyen', 'sistem']) {
-    assert.equal(initialLandingView({ appMode: 'advanced', landingView }), 'ozet');
+    assert.equal(initialLandingView({ landingView }), 'ozet');
   }
-  // Temel Kip bu tercihi kullanmaz; ayarın açıklaması da Kapsamlı Kip der.
-  assert.equal(initialLandingView({ appMode: 'simple', landingView: 'gantt' }), SIMPLE_LANDING_VIEW);
   assert.equal(initialLandingView(), 'ozet');
 });
 
@@ -234,18 +209,12 @@ test('kabuk ilk görünümü saklanan tercihten türetir', () => {
     'açılış sayfası varsayılandan değil, saklanan tercihten okunmalıdır');
 });
 
-test('Ayarlar\'daki açılış sayfası seçenekleri gezinmede gerçekten bulunur', () => {
-  const options = read('src/features/settings/SettingsView.jsx')
-    .match(/const landingOpts = \[([\s\S]*?)\];/)?.[1] || '';
-  // Her tırnaklı kimlik yakalanır: `foo-bar` gibi bir kimlik dar bir desenle
-  // atlanıp hem gezinme hem açılış denetiminden kaçabilirdi.
-  const ids = [...options.matchAll(/\['([^']+)',/g)].map((match) => match[1]);
-  assert.equal(ids.length, (options.match(/\[/g) || []).length, 'her seçenek satırı bir kimlik taşımalıdır');
-  assert.ok(ids.length >= 7);
-  for (const id of ids) {
-    assert.equal(NAV_ITEMS.some((item) => item.id === id), true, id);
-    assert.equal(initialLandingView({ appMode: 'advanced', landingView: id }), id);
-  }
+test('Ayarlar\'daki açılış sayfası seçenekleri gezinmeden türetilir ve açılışta kabul edilir', () => {
+  // Elle tutulan ikinci bir liste gezinmeyle uyuşmazlığa düşebilirdi.
+  assert.match(read('src/features/settings/SettingsView.jsx'), /const landingOptions = navigationItems\(false\)/);
+  const items = navigationItems(false);
+  assert.ok(items.length >= 7);
+  for (const { id } of items) assert.equal(initialLandingView({ landingView: id }), id);
 });
 
 test('vurgu rengi kataloğu Türkçe "Kehribar" adını kullanır', () => {

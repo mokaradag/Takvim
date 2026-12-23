@@ -44,7 +44,7 @@ test("görüntü API sorumluları yalnızca yetkili görünür görev kimlikleri
   const repositorySource = read('src/server/repository/projectedSqlAppRepository.js');
   const routeSource = read('src/app/api/mergen-rota/snapshot/route.js');
 
-  assert.match(repositorySource, /const \{ snapshot, auth \} = await baseRepository\.readSnapshotWithAuthorization\(transaction\);/);
+  assert.match(repositorySource, /const \{ snapshot, auth \} = await baseRepository\.readSnapshotWithAuthorization\(transaction, \{ recentTasksOnly \}\);/);
   const snapshotSource = read('src/server/repository/sqlAppRepository.js')
     .split('async function loadSnapshotFrom(')[1].split('async function loadAuthoritativeMutationRows(')[0];
   assert.doesNotMatch(repositorySource, /loadVisibleTaskAssignees|STRING_SPLIT|taskIds/);

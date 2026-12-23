@@ -1,18 +1,24 @@
 'use client';
 import React, { useState as useState2, useMemo as useMemo2, useEffect as useEffect2, useRef as useRef2 } from 'react';
 import { GanttAssignees } from './GanttAssignees.jsx';
+import { GanttDays } from './GanttDays.jsx';
+import { GanttEdgeJumps } from './GanttEdgeJumps.jsx';
+import { DEFAULT_GANTT_ZOOM, GanttZoom, barBox } from './GanttZoom.jsx';
+import { arrowLabel, arrowPath, isArrowVisible } from './ganttArrows.js';
+import { ganttEdgeBars, useGanttPanes } from './useGanttPanes.js';
 import { Icons } from '../../components/icons';
-import { PRIORITIES, normalizePriorityId, resolvePriority } from '../../domain/constants';
-import { TR_MONTHS_LONG, TR_DAYS, parseDate, fmtISO, fmt, diffDays, isSameDay, isWeekend, eachDay } from '../../scheduling/dates';
+import { PRIORITIES, resolvePriority } from '../../domain/constants';
+import { parseDate, fmtISO, fmt, diffDays, eachDay } from '../../scheduling/dates';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
-import { holidayFor } from '../../scheduling/calendars';
 import { depId, relTypeOf } from '../../scheduling/dependencies';
 import { getTaskDateRange, getGroupScheduleSummaries, getStatus } from '../../scheduling/metrics';
-import { projectColorVar, personColorVar, dataInk } from '../../lib/colors';
-import { Avatar, AvatarStack, StatusPill, StatusIcon } from '../../components/ui';
+import { projectColorVar, personColorVar } from '../../lib/colors';
+import { Avatar, AvatarStack, PriorityLabel, StatusPill, StatusIcon } from '../../components/ui';
+import { ColumnHeading } from '../../components/ColumnHeading.jsx';
 import { Tooltip, InfoButton, ColumnFilter } from '../../components/ui-extras';
 import { useTasks, useProjects, usePeople, usePortfolioSchedule, useTaskActions } from '../../state/hooks';
 import { taskProgressValue, taskSortValue, compareAssigneesBySicil } from '../tasks/taskDisplayValues.js';
+import { isFilterActive } from '../tasks/taskColumns.js';
 import { TASK_TABLE_FACET_KEYS, taskTableFacetValues, taskTableMatches } from '../tasks/taskTableFacets.js';
 import { GanttOutlineControls } from './GanttOutlineControls.jsx';
 import { usePersonLookup } from '../../components/PeopleDirectoryContext.jsx';
@@ -40,9 +46,9 @@ const GANTT_COL_DEFS = [
   { key: 'start', label: 'Başlangıç', width: 78, align: 'right', render: (t) => fmtMaybe(t.plannedStart, 'dd MMM') },
   { key: 'end', label: 'Bitiş', width: 78, align: 'right', render: (t, today_) => {
       const overdue = t.status !== 'done' && t.targetFinish && diffDays(t.targetFinish, today_) < 0;
-      return <span style={{ color: overdue ? 'var(--status-overdue)' : 'inherit', fontWeight: overdue ? 600 : 500 }}>{fmtMaybe(t.plannedFinish, 'dd MMM')}</span>;
+      return <span style={{ color: overdue ? 'var(--status-overdue-ink)' : 'inherit', fontWeight: overdue ? 600 : 500 }}>{fmtMaybe(t.plannedFinish, 'dd MMM')}</span>;
   } },
-  { key: 'hedef', label: 'Hedef', width: 78, align: 'right', render: (t) => t.targetFinish ? fmt(t.targetFinish, 'dd MMM') : '—' },
+  { key: 'hedef', label: 'Termin', width: 78, align: 'right', render: (t) => t.targetFinish ? fmt(t.targetFinish, 'dd MMM') : '—' },
   { key: 'duration', label: 'Süre', width: 56, align: 'right', render: (t) => {
       const d = ganttColumnValue(t, 'duration');
       return d == null ? <span className="muted">—</span> : <span className="tabular">{d}g</span>;
@@ -54,7 +60,7 @@ const GANTT_COL_DEFS = [
   { key: 'totalFloat', label: 'Toplam Bolluk', width: 88, align: 'right', render: (t, today_, schedule) => {
       if (!schedule) return <span className="muted">—</span>;
       const critical = schedule.totalFloatDays <= 0;
-      return <span className="tabular" style={{ color: critical ? 'var(--status-overdue)' : 'inherit', fontWeight: critical ? 700 : 500 }}>{schedule.totalFloatDays}g</span>;
+      return <span className="tabular" style={{ color: critical ? 'var(--status-overdue-ink)' : 'inherit', fontWeight: critical ? 700 : 500 }}>{schedule.totalFloatDays}g</span>;
   } },
   { key: 'freeFloat', label: 'Serbest Bolluk', width: 88, align: 'right', render: (t, today_, schedule) => schedule ? <span className="tabular">{schedule.freeFloatDays}g</span> : <span className="muted">—</span> },
   { key: 'progress', label: '%', width: 56, align: 'right', render: (t) => {
@@ -63,10 +69,7 @@ const GANTT_COL_DEFS = [
   } },
   { key: 'status', label: 'Durum', width: 110, align: 'left', render: (t) => <StatusPill task={t} size={10.5} /> },
   { key: 'sorumlu', label: 'Sorumlu', width: 80, align: 'right', render: (t) => <AvatarStack names={t.sorumlu} personIds={t.assigneeIds} people={t.assigneeAvatarIdentities} max={2} size="sm" /> },
-  { key: 'priority', label: 'Öncelik', width: 76, align: 'left', render: (t) => {
-      const p = resolvePriority(t.priority);
-      return <span style={{ fontSize: 11, fontWeight: 600, color: dataInk(p.color) }}>{p.label}</span>;
-  } }
+  { key: 'priority', label: 'Öncelik', width: 76, align: 'left', render: (t) => <PriorityLabel value={t.priority} /> }
 ];
 
 const CPM_WARNING_LABELS = {
@@ -96,6 +99,8 @@ function fmtMaybe(value, pattern) {
   return value ? fmt(value, pattern) : <span className="muted">—</span>;
 }
 
+const GANTT_SCOPES = [['all', 'Tümü'], ['open', 'Açık'], ['critical', 'Kritik']];
+
 function CpmTooltipRows({ schedule }) {
   if (!schedule) return null;
   return (
@@ -115,8 +120,11 @@ function CpmTooltipRows({ schedule }) {
 /**
  * Görevleri Gantt zaman çizelgesinde proje veya sorumlu gruplarıyla gösterir.
  * Sorumlu sıralamasında sayısal Sicil karşılaştırmasını kullanır.
+ *
+ * @param {boolean} [props.compact] görev penceresi yandayken yalnızca görev adı
+ *   ve süzgeci etkin sütunlar kalır; kişinin sütun seçimi değişmez.
  */
-export function GanttView() {
+export function GanttView({ compact = false }) {
   const tasks = useTasks();
   const projects = useProjects();
   const people = usePeople();
@@ -128,8 +136,8 @@ export function GanttView() {
   const todayKey = useTodayKey();
   const today_ = useMemo2(() => parseDate(todayKey), [todayKey]);
   const [groupBy, setGroupBy] = useState2('proje');
-  const [criticalOnly, setCriticalOnly] = useState2(false);
-  const [zoom, setZoom] = useState2(28); // Gün başına piksel.
+  const [scope, setScope] = useState2('all'); // all | open | critical
+  const [zoom, setZoom] = useState2(DEFAULT_GANTT_ZOOM); // Gün başına piksel.
   const [hotTaskId, setHotTaskId] = useState2(null);
   const [cols, setCols] = useState2(GANTT_DEFAULT_COLS);
   const [colsOpen, setColsOpen] = useState2(false);
@@ -137,22 +145,21 @@ export function GanttView() {
   const [collapsed, setCollapsed] = useState2(() => new Set()); // Daraltılmış grupların adları.
   const [colFilters, setColFilters] = useState2(createGanttColumnFilters);
   const [sort, setSort] = useState2({ key: null, dir: 'asc' });
-  const rightRef = useRef2(null);
-  const leftRef = useRef2(null);
 
   const projectById = useMemo2(() => new Map(projects.map((project) => [project.id, project])), [projects]);
   const projectByName = useMemo2(() => new Map(projects.map((project) => [project.name, project])), [projects]);
 
-  // Kritik süzgeci sütun süzgeçlerinden ÖNCE uygulanır: sütun seçenekleri de bu
-  // daraltılmış kümeden türetilir.
-  const criticalScopedTasks = useMemo2(
-    () => (criticalOnly ? tasks.filter((t) => schedule.tasks[t.id]?.isCritical) : tasks),
-    [tasks, criticalOnly, schedule]
-  );
+  // Açık/kritik seçimi sütun süzgeçlerinden ÖNCE uygulanır: sütun seçenekleri de
+  // bu daraltılmış kümeden türetilir.
+  const scopedTasks = useMemo2(() => {
+    if (scope === 'open') return tasks.filter((task) => task.status !== 'done');
+    if (scope === 'critical') return tasks.filter((task) => schedule.tasks[task.id]?.isCritical);
+    return tasks;
+  }, [tasks, scope, schedule]);
 
   const derivedScopedTasks = useMemo2(
-    () => criticalScopedTasks.filter((task) => ganttMatchesDerivedFilters(task, colFilters, schedule.tasks[task.id], today_)),
-    [criticalScopedTasks, colFilters, schedule.tasks, today_]
+    () => scopedTasks.filter((task) => ganttMatchesDerivedFilters(task, colFilters, schedule.tasks[task.id], today_)),
+    [scopedTasks, colFilters, schedule.tasks, today_]
   );
 
   // Arama ve sütun süzgeçleri Görevler tablosuyla AYNI yüklemi kullanır
@@ -170,10 +177,10 @@ export function GanttView() {
     taskTableFacetValues(derivedScopedTasks, { search: globalSearch, filters: colFilters }, key, today_)
   ])), [derivedScopedTasks, globalSearch, colFilters, today_]);
 
-  const hasFilters = !!(criticalOnly || globalSearch || colFilters.task || colFilters.proje.length || colFilters.sorumlu.length || colFilters.priority.length || colFilters.status.length || colFilters.progress || colFilters.plannedStart || colFilters.plannedFinish || colFilters.targetFinish
+  const hasFilters = !!(scope !== 'all' || globalSearch || colFilters.task || colFilters.proje.length || colFilters.sorumlu.length || colFilters.priority.length || colFilters.status.length || colFilters.progress || colFilters.plannedStart || colFilters.plannedFinish || colFilters.targetFinish
     || [...GANTT_CPM_DATE_KEYS, ...GANTT_NUMERIC_KEYS].some((key) => colFilters[key]));
   const clearAllFilters = () => {
-    setCriticalOnly(false);
+    setScope('all');
     setGlobalSearch('');
     setColFilters(createGanttColumnFilters());
   };
@@ -184,12 +191,15 @@ export function GanttView() {
   const sortDirFor = (key) => sort.key === key ? sort.dir : null;
 
   // Görünür sütunlar.
-  const visibleCols = useMemo2(() => GANTT_COL_DEFS.filter(c => cols[c.key]), [cols]);
-  const totalLeftW = useMemo2(() => 220 + visibleCols.reduce((s, c) => s + c.width + 6, 0) + 40, [visibleCols]);
+  const visibleCols = useMemo2(
+    () => GANTT_COL_DEFS.filter((c) => (cols[c.key] && !compact) || isFilterActive(colFilters[{ start: 'plannedStart', end: 'plannedFinish', hedef: 'targetFinish' }[c.key] || c.key])),
+    [cols, colFilters, compact]
+  );
+  const totalLeftW = useMemo2(() => 220 + visibleCols.reduce((s, c) => s + c.width + 6, 0) + (compact ? 0 : 40), [compact, visibleCols]);
   // Sol satırların ızgara şablonu.
   const gridTemplate = useMemo2(() => {
-    return `minmax(180px, 1fr) ${visibleCols.map(c => `${c.width}px`).join(' ')}`;
-  }, [visibleCols]);
+    return `minmax(180px, 1fr) ${visibleCols.map(c => `${c.width}px`).join(' ')}${compact ? '' : ' 28px'}`;
+  }, [visibleCols, compact]);
 
   // CSS değişkenleri atanır.
   const wrapStyle = {
@@ -322,72 +332,26 @@ export function GanttView() {
 
   // Bugünün yatay konumu gün sütununun merkezidir.
   const todayX = xForDate(today_) + zoom / 2;
+  const barAt = (index) => {
+    const task = rows[index]?.task;
+    if (!task || !hasPlannedRange(task)) return null;
+    const { x, w } = clampBar(task.plannedStart, task.plannedFinish);
+    return [x, x + w];
+  };
 
-  // Açılışta ve yakınlaştırma değişince bugüne otomatik kaydırılır.
-  useEffect2(() => {
-    if (!rightRef.current) return;
-    const el = rightRef.current;
-    const target = Math.max(0, todayX - el.clientWidth / 3);
-    el.scrollLeft = target;
+  const { leftRef, rightRef, goToday, view, arrowLayer, rows: [firstRow, lastRow], days: visibleDays, before, after } = useGanttPanes({
+    rowTops,
+    dayCount: days.length,
+    zoom,
+    start: range.start,
+    todayX,
+    barAt,
+    resetKey: `${scope}|${groupBy}`
+  });
+  const edgeBars = useMemo2(() => ganttEdgeBars(rows, [firstRow, lastRow], rowTops.tops, barAt),
+    // `barAt` her çizimde yeniden kurulur; okuduğu değerler aşağıdadır.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Sol ve sağ dikey kaydırma eşitlenir.
-  useEffect2(() => {
-    const l = leftRef.current;
-    const r = rightRef.current;
-    if (!l || !r) return;
-    let syncing = false;
-    const onL = () => {
-      if (syncing) return;
-      syncing = true; r.scrollTop = l.scrollTop; syncing = false;
-    };
-    const onR = () => {
-      if (syncing) return;
-      syncing = true; l.scrollTop = r.scrollTop; syncing = false;
-    };
-    l.addEventListener('scroll', onL);
-    r.addEventListener('scroll', onR);
-    return () => {
-      l.removeEventListener('scroll', onL);
-      r.removeEventListener('scroll', onR);
-    };
-  }, []);
-
-  // Sürükleyerek yalnızca yatay kaydırma.
-  useEffect2(() => {
-    const el = rightRef.current;
-    if (!el) return;
-    let dragging = false;
-    let startX = 0;
-    let startScroll = 0;
-
-    const down = (e) => {
-      if (e.target.closest('.gantt-bar') || e.target.closest('.gantt-milestone')) return;
-      if (e.button !== 0) return;
-      dragging = true;
-      startX = e.clientX;
-      startScroll = el.scrollLeft;
-      el.classList.add('is-panning');
-    };
-    const move = (e) => {
-      if (!dragging) return;
-      const dx = e.clientX - startX;
-      el.scrollLeft = startScroll - dx;
-    };
-    const up = () => {
-      dragging = false;
-      el.classList.remove('is-panning');
-    };
-    el.addEventListener('mousedown', down);
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
-    return () => {
-      el.removeEventListener('mousedown', down);
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('mouseup', up);
-    };
-  }, []);
+    [rows, firstRow, lastRow, rowTops, range, zoom]);
 
   // Bağımlılık okları FS SS FF ve SF için uygun yolu izler.
   const depArrows = useMemo2(() => {
@@ -424,46 +388,13 @@ export function GanttView() {
           id: `${dId}-${r.task.id}-${type}`,
           type, fromX, fromY, toX, toY, fromSide, toSide,
           fromTaskId: dId, toTaskId: r.task.id,
-          critical,
-          hot: hotTaskId === dId || hotTaskId === r.task.id
+          critical
         });
       });
     });
     return arrows;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, range, zoom, hotTaskId, rowTops, criticalDependencySets]);
-
-  function buildArrowPath(a) {
-    const { fromX, fromY, toX, toY, fromSide, toSide } = a;
-    const STUB = 10;
-    if (fromSide === 'R' && toSide === 'L') {
-      if (toX <= fromX) {
-        const midY = fromY + (toY - fromY) / 2;
-        return `M ${fromX} ${fromY} h ${STUB} V ${midY} H ${toX - STUB} V ${toY} H ${toX}`;
-      }
-      return `M ${fromX} ${fromY} h ${STUB} V ${toY} H ${toX}`;
-    }
-    if (fromSide === 'L' && toSide === 'L') {
-      const leftX = Math.min(fromX, toX) - STUB;
-      return `M ${fromX} ${fromY} H ${leftX} V ${toY} H ${toX}`;
-    }
-    if (fromSide === 'R' && toSide === 'R') {
-      const rightX = Math.max(fromX, toX) + STUB;
-      return `M ${fromX} ${fromY} H ${rightX} V ${toY} H ${toX}`;
-    }
-    const midY = fromY + (toY - fromY) / 2;
-    return `M ${fromX} ${fromY} H ${fromX - STUB} V ${midY} H ${toX + STUB} V ${toY} H ${toX}`;
-  }
-
-  const holidayRanges = useMemo2(() => {
-    const list = [];
-    days.forEach((d, i) => {
-      const h = holidayFor(d);
-      if (h) list.push({ x: i * zoom, w: zoom, h, isToday: isSameDay(d, today_) });
-    });
-    return list;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [days, zoom]);
+  }, [rows, range, zoom, rowTops, criticalDependencySets]);
 
   const toggleCol = (k) => setCols(c => ({ ...c, [k]: !c[k] }));
 
@@ -485,8 +416,9 @@ export function GanttView() {
           <button className={groupBy === 'sorumlu' ? 'active' : ''} onClick={() => setGroupBy('sorumlu')}>Sorumluya göre</button>
         </div>
         <div className="seg">
-          <button className={!criticalOnly ? 'active' : ''} onClick={() => setCriticalOnly(false)}>Tümü</button>
-          <button className={criticalOnly ? 'active' : ''} onClick={() => setCriticalOnly(true)}>Kritik</button>
+          {GANTT_SCOPES.map(([id, label]) => (
+            <button key={id} type="button" className={scope === id ? 'active' : ''} aria-pressed={scope === id} onClick={() => setScope(id)}>{label}</button>
+          ))}
         </div>
         <span className="muted tabular" style={{ fontSize: 12 }}>{filteredTasks.length} / {tasks.length} görev</span>
         {hasFilters && (
@@ -497,12 +429,7 @@ export function GanttView() {
         <div className="row gantt-toolbar-right" style={{ marginLeft: 'auto', gap: 6 }}>
           {/* Grup satırları tek tıkla topluca açılıp kapanır. */}
           <GanttOutlineControls onExpandAll={expandAllGroups} onCollapseAll={collapseAllGroups} />
-          <span className="muted gantt-control-label">Yakınlaştırma</span>
-          <div className="seg">
-            <button className={zoom === 22 ? 'active' : ''} onClick={() => setZoom(22)} title="Dar gün genişliği">Dar</button>
-            <button className={zoom === 28 ? 'active' : ''} onClick={() => setZoom(28)} title="Orta gün genişliği">Orta</button>
-            <button className={zoom === 40 ? 'active' : ''} onClick={() => setZoom(40)} title="Geniş gün genişliği">Geniş</button>
-          </div>
+          <GanttZoom zoom={zoom} onZoom={setZoom} onToday={goToday} />
           <InfoButton title="Gantt görünümü" icon={<Icons.Gantt size={12} />} corner accent="var(--c-purple)">
             <p>Görev çubukları kayıtlı başlangıç ve bitiş tarihlerine göre konumlanır. CPM sonuçları kritik görevleri ve ilişkileri vurgular; hesaplanan tarihler ayrı sütun ve bilgi alanlarında gösterilir.</p>
             <div className="rt-sep" />
@@ -515,6 +442,7 @@ export function GanttView() {
             <div className="rt-row"><Icons.Filter size={12} className="rt-ico" /><span>Sütun başlığına tıkla: filtre & sıralama</span></div>
             <div className="rt-row"><Icons.ChevronDown size={12} className="rt-ico" /><span>Grup başlığına tıkla: daralt/genişlet</span></div>
             <div className="rt-row"><Icons.Grip size={12} className="rt-ico" /><span>Boş alana basılı tut: yatay kaydır</span></div>
+            <div className="rt-row"><Icons.ChevronLeft size={12} className="rt-ico" /><span>Kenardaki tarih: ekran dışındaki çubuğa git</span></div>
             <div className="rt-row"><Icons.Link size={12} className="rt-ico" /><span>FS, SS, FF, SF ilişki tipleri</span></div>
           </InfoButton>
         </div>
@@ -549,7 +477,10 @@ export function GanttView() {
           <span style={{ width: 12, height: 10, borderRadius: 2, background: 'repeating-linear-gradient(135deg, color-mix(in oklab, var(--status-overdue) 25%, transparent) 0 3px, transparent 3px 6px)' }} /> Resmi tatil
         </span>
         <span className="row" style={{ gap: 6 }}>
-          <span style={{ width: 1, height: 12, background: 'var(--accent)' }} /> Bugün
+          <span style={{ width: 1, height: 12, background: 'var(--line-today)' }} /> Bugün
+        </span>
+        <span className="row" style={{ gap: 6 }}>
+          <span style={{ width: 1, height: 12, background: 'var(--line-due)' }} /> Termin
         </span>
         <span className="row" style={{ gap: 6 }}>
           <span style={{ width: 10, height: 6, background: 'linear-gradient(180deg, var(--text) 0%, color-mix(in oklab, var(--text) 80%, black) 100%)', borderRadius: 1 }} /> Özet (rollup)
@@ -655,16 +586,18 @@ export function GanttView() {
                 </div>
               );
             })}
-            <div style={{ position: 'relative' }}>
+            {!compact && <div style={{ position: 'relative' }}>
               <button className="cols-btn" onClick={(e) => { e.stopPropagation(); setColsOpen(o => !o); }} title="Sütunları yönet">
                 <Icons.Columns size={13} />
               </button>
               {colsOpen && (
                 <ColsPopover cols={cols} onToggle={toggleCol} onClose={() => setColsOpen(false)} />
               )}
-            </div>
+            </div>}
           </div>
-          {rows.map((r, i) => {
+          <div style={{ height: before }} />
+          {rows.slice(firstRow, lastRow).map((r, offset) => {
+            const i = firstRow + offset;
             if (r.type === 'group') {
               const s = r.summary;
               const projectSchedule = r.projectSchedule;
@@ -681,7 +614,7 @@ export function GanttView() {
                     ? <Avatar name={r.assignee.name} person={r.assignee.person} lookupPerson={false} size="sm" />
                     : <span style={{ width: 8, height: 8, borderRadius: 2, background: groupBy === 'proje' ? projectColorVar(r.name) : personColorVar(r.name) }} />}
                   <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
-                  {s && (
+                  {s && !compact && (
                     <span className="muted tabular" style={{ fontSize: 10, fontWeight: 600 }}>
                       {s.done}/{s.items} · {s.progress}%
                       {projectSchedule?.status === 'valid' && ` · ${projectSchedule.criticalTaskIds.length} kritik · CPM ${fmt(projectSchedule.projectFinish, 'dd MMM')}`}
@@ -720,51 +653,17 @@ export function GanttView() {
               </div>
             );
           })}
+          <div style={{ height: after }} />
         </div>
 
         {/* Sağ çizim alanı.*/}
-        <div className="gantt-right" ref={rightRef}>
+        <div className="gantt-right" ref={rightRef} role="region" aria-label="Zaman çizelgesi" tabIndex={0}>
           <div className="gantt-right-inner" style={{ width: totalWidth, position: 'relative', height: HEAD_H + rowTops.total }}>
-            {/* Gün şeridi.*/}
-            <div className="gantt-day-strip" style={{ gridTemplateColumns: `repeat(${days.length}, ${zoom}px)` }}>
-              {days.map((d, i) => {
-                const isToday_ = isSameDay(d, today_);
-                const w = isWeekend(d);
-                const hol = holidayFor(d);
-                const showMonth = i === 0 || d.getDate() === 1;
-                return (
-                  <div key={i} className={`gantt-day-cell${w ? ' weekend' : ''}${hol ? ' holiday' : ''}${isToday_ ? ' today' : ''}`}>
-                    {showMonth && <div className="dmon">{TR_MONTHS_LONG[d.getMonth()]} {d.getFullYear()}</div>}
-                    <div className="ddow">{TR_DAYS[(d.getDay() + 6) % 7][0]}</div>
-                    <div className="dnum">{d.getDate()}</div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Hafta sonu şeritleri.*/}
-            {days.map((d, i) => {
-              if (!isWeekend(d) || holidayFor(d)) return null;
-              return <div key={`w-${i}`} className="gantt-weekend-stripe" style={{ left: i * zoom, width: zoom }} />;
-            })}
-
-            {/* Tatil şeritleri.*/}
-            {holidayRanges.map((h, i) => (
-              <Tooltip
-                key={`h-${i}`}
-                title={h.h.name}
-                icon={<Icons.Gift size={12} />}
-                content={<div className="rt-row"><span className="rt-label">Resmi tatil</span><span className="rt-val">{h.h.short}</span></div>}
-              >
-                <span
-                  className="gantt-holiday-stripe"
-                  style={{ position: 'absolute', left: h.x, width: h.w }}
-                />
-              </Tooltip>
-            ))}
+            <GanttDays days={days} range={visibleDays} zoom={zoom} today={today_} />
 
             {/* Satır arka planı çubuk özet ve kilometre taşı.*/}
-            {rows.map((r, i) => {
+            {rows.slice(firstRow, lastRow).map((r, offset) => {
+              const i = firstRow + offset;
               const top = HEAD_H + rowTops.tops[i];
               if (r.type === 'group') {
                 const s = r.summary;
@@ -816,7 +715,8 @@ export function GanttView() {
                           style={{
                             top: top + 9,
                             left: clampBar(s.start, s.end).x,
-                            width: Math.max(8, clampBar(s.start, s.end).w),
+                            overflow: zoom < 8 ? 'hidden' : undefined,
+                            width: clampBar(s.start, s.end).w,
                             pointerEvents: 'auto'
                           }}
                         >
@@ -830,10 +730,16 @@ export function GanttView() {
               const t = r.task;
               const taskSchedule = schedule.tasks[t.id];
               const isCritical = !!taskSchedule?.isCritical;
+              // Termin çizgisi, termin gününün sonundadır.
+              const dueX = t.targetFinish ? xForDate(parseDate(t.targetFinish)) + zoom : null;
+              const dueLine = dueX > 0 && dueX <= totalWidth && (
+                <i className={`gantt-due${getStatus(t).id === 'overdue' ? ' is-late' : ''}`} aria-hidden="true" style={{ top: top + 3, left: dueX }} />
+              );
               if (!hasPlannedRange(t)) {
                 return (
                   <React.Fragment key={t.id}>
                     <div style={{ position: 'absolute', top, left: 0, right: 0, height: ROW_H, borderBottom: '1px solid var(--border)' }} />
+                    {dueLine}
                   </React.Fragment>
                 );
               }
@@ -843,6 +749,7 @@ export function GanttView() {
                 return (
                   <React.Fragment key={t.id}>
                     <div style={{ position: 'absolute', top, left: 0, right: 0, height: ROW_H, borderBottom: '1px solid var(--border)' }} />
+                    {dueLine}
                     <Tooltip
                       title={`${t.task} · Kilometre taşı`}
                       icon={<Icons.Diamond size={11} />}
@@ -868,6 +775,7 @@ export function GanttView() {
                 );
               }
               const { x, w } = clampBar(t.plannedStart, t.plannedFinish);
+              const bar = barBox(w, zoom);
               const color = projectColorVar(t.proje);
               const done = t.status === 'done';
               const pct = t.progress != null ? t.progress : (done ? 100 : 0);
@@ -876,6 +784,7 @@ export function GanttView() {
               return (
                 <React.Fragment key={t.id}>
                   <div style={{ position: 'absolute', top, left: 0, right: 0, height: ROW_H, borderBottom: '1px solid var(--border)' }} />
+                  {dueLine}
                   <Tooltip
                     title={t.task}
                     icon={<span style={{ width: 12, height: 8, borderRadius: 2, background: color, display: 'inline-block' }} />}
@@ -884,7 +793,7 @@ export function GanttView() {
                         <div className="rt-row"><span className="rt-label">Proje</span><span className="rt-val">{t.proje}</span></div>
                         <div className="rt-row"><span className="rt-label">Başlangıç</span><span className="rt-val">{fmt(t.plannedStart, 'dd MMM yyyy')}</span></div>
                         <div className="rt-row"><span className="rt-label">Bitiş</span><span className="rt-val">{fmt(t.plannedFinish, 'dd MMM yyyy')}</span></div>
-                        <div className="rt-row"><span className="rt-label">Hedef</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue-ink)' } : null}>{t.targetFinish ? fmt(t.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
+                        <div className="rt-row"><span className="rt-label">Termin</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue-ink)' } : null}>{t.targetFinish ? fmt(t.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
                         <div className="rt-sep" />
                         <div className="rt-row"><span className="rt-label">Durum</span><span className="rt-val">{status.label}</span></div>
                         <div className="rt-row"><span className="rt-label">İlerleme</span><span className="rt-val">{pct}%</span></div>
@@ -898,8 +807,10 @@ export function GanttView() {
                       style={{
                         '--bar-color': color,
                         position: 'absolute',
-                        left: x + 2,
-                        width: Math.max(20, w - 4),
+                        left: x + bar.inset,
+                        paddingInline: bar.labelled ? undefined : 0,
+                        display: w > 0 ? undefined : 'none',
+                        width: bar.width,
                         top: top + 8,
                         boxShadow: isCritical ? '0 0 0 2px var(--status-overdue)' : undefined
                       }}
@@ -910,7 +821,7 @@ export function GanttView() {
                       {pct > 0 && pct < 100 && (
                         <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(to right, color-mix(in oklab, ${color} 58%, black) ${pct}%, transparent ${pct}%)`, borderRadius: 'inherit' }} />
                       )}
-                      <span style={{ position: 'relative', zIndex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.keyword}</span>
+                      {bar.labelled && <span style={{ position: 'relative', zIndex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.keyword}</span>}
                     </div>
                   </Tooltip>
                 </React.Fragment>
@@ -918,10 +829,7 @@ export function GanttView() {
             })}
 
             {/* Bağımlılık okları.*/}
-            <svg
-              style={{ position: 'absolute', top: HEAD_H, left: 0, width: totalWidth, height: rowTops.total, pointerEvents: 'none', zIndex: 4 }}
-              width={totalWidth} height={rowTops.total}
-            >
+            <svg {...arrowLayer}>
               <defs>
                 <marker id="arrowhead" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
                   <path d="M0,0 L0,6 L6,3 z" fill="var(--text-muted)" />
@@ -933,22 +841,24 @@ export function GanttView() {
                   <path d="M0,0 L0,6 L6,3 z" fill="var(--status-overdue)" />
                 </marker>
               </defs>
-              {depArrows.map((a) => {
-                const d = buildArrowPath(a);
-                const midX = (a.fromX + a.toX) / 2;
-                const midY = (a.fromY + a.toY) / 2;
-                const markerId = a.hot ? 'arrowhead-hot' : a.critical ? 'arrowhead-critical' : 'arrowhead';
+              {depArrows.filter((a) => isArrowVisible(a, view)).map((a) => {
+                const hot = hotTaskId === a.fromTaskId || hotTaskId === a.toTaskId;
+                const label = arrowLabel(a, view);
+                const markerId = hot ? 'arrowhead-hot' : a.critical ? 'arrowhead-critical' : 'arrowhead';
                 return (
-                  <g key={a.id} className={`dep-arrow${a.hot ? ' hot' : ''}`}>
+                  <g key={a.id} className={`dep-arrow${hot ? ' hot' : ''}`}>
                     <path
-                      d={d}
-                      stroke={a.hot ? 'var(--accent)' : a.critical ? 'var(--status-overdue)' : undefined}
-                      strokeWidth={a.critical ? 1.8 : undefined}
-                      strokeDasharray={a.hot || a.critical ? '0' : '3 3'}
+                      d={arrowPath(a, view)}
+                      stroke={hot ? 'var(--accent)' : a.critical ? 'var(--status-overdue)' : undefined}
+                      strokeWidth={hot || a.critical ? 1.8 : undefined}
                       markerEnd={`url(#${markerId})`}
                     />
-                    <rect className="lbl-bg" x={midX - 11} y={midY - 7} width="22" height="13" rx="3" />
-                    <text className="lbl" x={midX} y={midY + 3} textAnchor="middle" style={a.critical && !a.hot ? { fill: 'var(--status-overdue)', fontWeight: 700 } : undefined}>{a.type}</text>
+                    {label && (
+                      <>
+                        <rect className="lbl-bg" x={label.x - 11} y={label.y - 7} width="22" height="13" rx="3" />
+                        <text className="lbl" x={label.x} y={label.y + 3} textAnchor="middle" style={a.critical && !hot ? { fill: 'var(--status-overdue)', fontWeight: 700 } : undefined}>{a.type}</text>
+                      </>
+                    )}
                   </g>
                 );
               })}
@@ -958,6 +868,7 @@ export function GanttView() {
             {todayX >= 0 && todayX <= totalWidth && (
               <div className="gantt-today-marker" style={{ left: todayX, height: HEAD_H + rowTops.total }} />
             )}
+            <GanttEdgeJumps paneRef={rightRef} bars={edgeBars} width={totalWidth} height={ROW_H} />
           </div>
         </div>
       </div>
@@ -975,18 +886,7 @@ function GanttColHead({ label, filter, onFilter, onSort, sortKey, filterType, fi
   }
   return (
     <>
-      <button
-        ref={anchorRef}
-        className={`col-th-btn${active ? ' has-filter' : ''}${sortKey ? ' is-sorted' : ''}`}
-        onClick={() => setOpen(o => !o)}
-        style={{ width: '100%', justifyContent: align === 'right' ? 'flex-end' : 'flex-start' }}
-      >
-        <span>{label}</span>
-        {sortKey === 'asc' && <Icons.ChevronUp size={11} />}
-        {sortKey === 'desc' && <Icons.ChevronDown size={11} />}
-        {active && <span className="col-th-dot" />}
-        <Icons.Filter size={10} className="col-th-filter-ico" />
-      </button>
+      <ColumnHeading label={label} sort={sortKey} onSort={onSort} filtered={active} open={open} onToggle={() => setOpen(o => !o)} anchorRef={anchorRef} />
       {open && (
         <ColumnFilter
           label={label}

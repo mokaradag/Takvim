@@ -24,7 +24,7 @@ Outlook’ta değiştirilen tarih veya başlık Rota’ya yazılmaz. Rota’dan 
 
 Rota **gün düzeyinde** planlama yapar; saat/dakika, başlangıç saati, bitiş saati, randevu süresi veya zaman dilimi seçimi toplanmaz. Outlook'a Ekle sırasında saat sorulmaz; 09:00 veya 17:00 gibi bir saat atanmaz.
 
-Rota’nın planlanan başlangıç–bitiş dönemi Outlook’a çok günlük bir şerit olarak aktarılmaz. Outlook, **Takvim ile aynı `taskCalendarDate()` yardımcısını** kullanır: geçerli `targetFinish`/Termin, yoksa `plannedFinish`. Basit/Kapsamlı Kip için ayrı Outlook tarih yorumu yoktur.
+Rota’nın planlanan başlangıç–bitiş dönemi Outlook’a çok günlük bir şerit olarak aktarılmaz. Outlook, **Takvim ile aynı `taskCalendarDate()` yardımcısını** kullanır: geçerli `targetFinish`/Termin, yoksa `plannedFinish`.
 
 Örneğin 15 Eylül 2026 terminli öğe:
 

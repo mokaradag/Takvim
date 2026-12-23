@@ -270,16 +270,15 @@ test('veri tarihi alanı ilerleme kesim tarihi olarak açıklanır', () => {
 
 /* ── Temel Kip · yalnızca proje oluşturma ────────────────────── */
 
-test('Temel Kip görev tanımlamadan proje oluşturma yolu sunar', () => {
-  const panel = read('src/features/simple/SimpleModePanel.jsx');
-  assert.match(panel, /const createProjectOnly = async \(input\) => \{/);
-  assert.match(panel, /addProject\(input, \{ focusWorkspace: false \}\)/);
-  assert.match(panel, /<ProjectCreateDialog/);
-  assert.match(panel, /Yeni proje/);
-  assert.match(panel, /className="simple-entry-actions"/);
-  assert.match(read('src/app/styles/simple-mode.css'), /\.simple-entry-actions \{/);
-  // Pencere form ağacının dışında durur: iç içe <form> geçersizdir.
-  assert.ok(panel.indexOf('</form>') < panel.indexOf('<ProjectCreateDialog'));
+test('yeni görev penceresi görevden ayrılmadan proje oluşturma yolu sunar', () => {
+  const composer = read('src/features/task-detail/TaskComposer.jsx');
+  assert.match(composer, /Yeni proje/);
+  // Proje penceresi görev penceresinin DIŞINDA, kabukta tek kez çizilir; yeni
+  // proje bulunulan sayfayı ve yazılan görevi değiştirmez.
+  assert.doesNotMatch(composer, /<ProjectCreateDialog/);
+  const newTask = read('src/features/task-detail/useNewTask.jsx');
+  assert.match(newTask, /<ProjectCreateDialog/);
+  assert.match(newTask, /addProject\(input, \{ focusWorkspace: false \}\)/);
 });
 
 /* ── Uygulama kabuğu yeniden yüklemede sökülmez ──────────────── */
@@ -301,8 +300,7 @@ test('ilk yükleme tamamlandıktan sonra tazeleme kabuğu söktürmez', () => {
 
 test('veri sınırı perdesi yalnızca ilk yüklemede gösterilir', () => {
   const boundary = read('src/components/shell/AppDataBoundary.jsx');
-  assert.match(boundary, /if \(dataStatus === 'loading' && !hasLoadedOnce\)/);
-  assert.match(boundary, /if \(dataStatus === 'error' && !hasLoadedOnce\)/);
+  assert.match(boundary, /const waiting = !hasLoadedOnce && \(dataStatus === 'loading' \|\| dataStatus === 'error'\);/);
   // Anahtar Ayarlar'da yaşadığı için ilk yükleme hatasında Demo çıkışı sunulmalıdır;
   // aksi hâlde Gerçek Sistem erişilemediğinde uygulama tamamen kilitlenir.
   assert.match(boundary, /function DemoModeEscape\(\)/);

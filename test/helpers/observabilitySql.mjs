@@ -134,6 +134,8 @@ function matchesEventFilters(event, params) {
   if (params.severity && event.Severity !== params.severity) return false;
   if (params.component && event.Component !== params.component) return false;
   if (params.eventCode && event.EventCode !== params.eventCode) return false;
+  if (params.occurrenceMin != null && event.OccurrenceCount < params.occurrenceMin) return false;
+  if (params.occurrenceMax != null && event.OccurrenceCount > params.occurrenceMax) return false;
   if (params.search) {
     const needle = normalizedSearch(params.search);
     const haystack = `${event.Summary} ${event.EventCode}`.toLowerCase();

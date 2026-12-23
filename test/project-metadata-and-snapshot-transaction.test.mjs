@@ -148,7 +148,7 @@ test("görüntü ve ortak sorumlu izdüşümü tek serileştirilebilir SQL işle
   assert.match(poolSource, /const activeTransaction = transactionContext\.getStore\(\);\s*if \(activeTransaction\) return activeTransaction;/s);
   assert.match(poolSource, /withSqlTransaction\(work, \{\s*isolationLevel = sql\.ISOLATION_LEVEL\.READ_COMMITTED,\s*deadlockRetries = 0\s*\} = \{\}\)/);
   assert.match(projectionSource, /const projected = await observePhase\('phase\.snapshot\.transaction', \(\) => withSqlTransaction\(async \(transaction\) => \{/);
-  assert.match(projectionSource, /const \{ snapshot, auth \} = await baseRepository\.readSnapshotWithAuthorization\(transaction\);/);
+  assert.match(projectionSource, /const \{ snapshot, auth \} = await baseRepository\.readSnapshotWithAuthorization\(transaction, \{ recentTasksOnly \}\);/);
   // Kurumsal katalog tazelemesi bilinçli olarak serileştirilebilir işlemin dışındadır.
   assert.match(projectionSource, /refreshCorporateCatalog\(\{ waitForColdStart: true \}\)[\s\S]*const projected = await observePhase\('phase\.snapshot\.transaction'/);
   assert.match(projectionSource, /const projected = await observePhase[\s\S]*if \(catalogSync === 'background-after'\) \{\s*await observePhase\('phase\.snapshot\.catalog'[\s\S]*refreshCorporateCatalog\(\{ waitForColdStart: false \}\)/);

@@ -1,14 +1,12 @@
 'use client';
 /* Temel arayüz öğeleri: Avatar, Badge, grafikler, sayfa başlığı ve yedigen.*/
 import React from 'react';
-import { Icons } from './icons';
 import { COLOR_MAP, personColorVar, personInitials, projectColorVar } from '../lib/colors';
+import { resolvePriority } from '../domain/constants/index.js';
 import { getStatus } from '../scheduling/metrics';
 import { personPhotoUrl } from '../lib/userPhoto';
 import { resolveAvatarEntries } from './avatarIdentity.js';
 import { usePersonLookup } from './PeopleDirectoryContext.jsx';
-import { Tooltip } from './ui-extras';
-import { DONUT_EMPHASIS, donutSegments, donutSlicePath } from './charts/donutGeometry.js';
 
 // Kişi simgesi.
 const AVATAR_SIZE_CLASS = { xl: 'avatar xl', lg: 'avatar lg', sm: 'avatar sm', md: 'avatar' };
@@ -101,61 +99,49 @@ export function Kw({ children, projectName, color }) {
   return <span className="kw" style={{ '--kw-color': c }}>{children}</span>;
 }
 
-// Durum rozeti simge ve renkle kodlanır.
-const STATUS_ICONS = {
-  todo: (p) => <Icons.Circle {...p} />,
-  in_progress: (p) => <Icons.Clock {...p} />,
-  done: (p) => <Icons.Check {...p} />,
-  overdue: (p) => <Icons.Alert {...p} />
+// Durum simgesi: rengin yanında biçimi de ayırır (dolu ünlem geciken, saat süren, boş halka bekleyen, dolu onay biten).
+const STATUS_MARKS = {
+  overdue: ['late', <><circle cx="12" cy="12" r="10" className="is-solid" /><path className="is-cut" d="M12 7v6M12 16.8h.01" /></>],
+  done: ['done', <><circle cx="12" cy="12" r="10" className="is-solid" /><path className="is-cut" d="m7.6 12.4 3 3 5.8-6.2" /></>],
+  in_progress: ['progress', <><circle cx="12" cy="12" r="9" /><path d="M12 7.2V12l3.2 2" /></>],
+  todo: ['todo', <><circle cx="12" cy="12" r="9" /></>],
+  risk: ['late', <><path className="is-solid" d="M12 3 22 20.5H2z" /><path className="is-cut" d="M12 9.6v4.8M12 17.6h.01" /></>],
+  watch: ['watch', <><path d="M12 3.6 21.2 20H2.8z" /><path d="M12 10v4.4M12 17.2h.01" /></>],
+  rejected: ['late', <><circle cx="12" cy="12" r="10" className="is-solid" /><path className="is-cut" d="m8.6 8.6 6.8 6.8M15.4 8.6l-6.8 6.8" /></>],
+  changed: ['progress', <><path d="M20 7v5h-5M4 17v-5h5" /><path d="M6.1 8a7 7 0 0 1 11.4-2L20 8M17.9 16a7 7 0 0 1-11.4 2L4 16" /></>],
+  cancelled: ['todo', <><circle cx="12" cy="12" r="9" /><path d="M7.5 12h9" /></>]
 };
-export function StatusPill({ task, size = 11.5 }) {
-  const s = getStatus(task);
-  const I = STATUS_ICONS[s.id] || STATUS_ICONS.todo;
+STATUS_MARKS.good = STATUS_MARKS.done;
+export function StatusIcon({ id, size = 14 }) {
+  const [tone, shape] = STATUS_MARKS[id] || STATUS_MARKS.todo;
+  return <svg className={`status-mark is-${tone}`} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">{shape}</svg>;
+}
+export function StatusPill({ task, size = 12.5, label, referenceDay }) {
+  const s = getStatus(task, referenceDay);
   return (
     <span className={`status-pill ${s.cls}`} style={{ fontSize: size }}>
-      <I size={11} />
-      {s.label}
+      <StatusIcon id={s.id} />
+      {label ?? s.label}
     </span>
   );
 }
-export function StatusIcon({ id, size = 12 }) {
-  const I = STATUS_ICONS[id] || STATUS_ICONS.todo;
-  return <I size={size} />;
-}
-export function PriorityIcon({ color, size = 12 }) {
-  return <Icons.Flag size={size} style={{ color }} />;
-}
-export function statusColorVar(id) {
-  return id === 'done' ? 'var(--status-done)'
-    : id === 'in_progress' ? 'var(--status-progress)'
-    : id === 'overdue' ? 'var(--status-overdue)'
-    : 'var(--status-todo)';
-}
+const PRIORITY_BARS = { low: 1, medium: 2, high: 3, critical: 3 };
 
-// Seçenekleri sıralayan select yerine geçer.
-export function SortedSelect({ options, value, onChange, placeholder, locale = 'tr', sortBy = 'label', ...rest }) {
-  const sorted = React.useMemo(() => {
-    return [...options].sort((a, b) => {
-      const al = (sortBy === 'label' ? (a.label ?? a) : (a.value ?? a));
-      const bl = (sortBy === 'label' ? (b.label ?? b) : (b.value ?? b));
-      return String(al).localeCompare(String(bl), locale);
-    });
-  }, [options, locale, sortBy]);
+/** Öncelik, yükseldikçe dolan üç çubukla okunur; kritik ayrıca turuncudur. */
+export function PriorityIcon({ id, size = 13 }) {
   return (
-    <select value={value} onChange={onChange} {...rest}>
-      {placeholder && <option value="">{placeholder}</option>}
-      {sorted.map(o => {
-        const v = (typeof o === 'object') ? o.value : o;
-        const l = (typeof o === 'object') ? o.label : o;
-        return <option key={v} value={v}>{l}</option>;
-      })}
-    </select>
+    <svg className={`priority-mark is-${id}`} width={size} height={size} viewBox="0 0 12 12" aria-hidden="true">
+      {[[0, 6], [4.5, 3], [9, 0]].map(([x, y], index) => (
+        <rect key={x} x={x} y={y} width="3" height={12 - y} rx="1" className={index < PRIORITY_BARS[id] ? 'is-on' : undefined} />
+      ))}
+    </svg>
   );
 }
 
-// Boş durum.
-export function Empty({ children = 'Henüz veri yok.' }) {
-  return <div className="empty">{children}</div>;
+/** Tabloda öncelik: çubuklar ve adı. Metin nötrdür; aciliyet yalnızca kritikte renklenir. */
+export function PriorityLabel({ value }) {
+  const { id, label } = resolvePriority(value);
+  return <span className={`with-mark priority-label is-${id}`}><PriorityIcon id={id} />{label}</span>;
 }
 
 // Basit SVG küçük eğilim grafiği.
@@ -182,119 +168,6 @@ export function Sparkline({ values, color = 'var(--accent)', width = 100, height
       <polygon points={area} fill={`url(#spark-${color.replace(/[^a-z0-9]/gi, '')})`} />
       <polyline points={polyline} fill="none" stroke={color} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
-  );
-}
-
-// SVG halka grafiği.
-/**
- * Halka grafiği.
- *
- * Her dilim kendi yay YOLU olarak çizilir (bkz. charts/donutGeometry.js).
- * Kesik-desenli (`stroke-dasharray`) çizimde desen çevre boyunca tekrarlandığı
- * için yuvarlama artığı aynı dilimi halkanın iki yerinde parça parça
- * gösterebiliyordu; seçili dilimi dışarı ötelemek de dilimi halkadan kopararak
- * aynı bölünmüş görüntüyü üretiyordu. Yol tabanlı çizimde dilimler birbirinden
- * bağımsızdır, aradaki boşluk eşit ve bilinçlidir.
- */
-export function Donut({ data, size = 180, thickness = 22, onSegmentClick, selected = null, label = 'Dağılım grafiği' }) {
-  const [hover, setHover] = React.useState(null);
-  const center = size / 2;
-  const outer = center;
-  const inner = Math.max(2, center - thickness);
-  const segments = donutSegments(data);
-  const total = segments.reduce((sum, segment) => sum + segment.value, 0);
-
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox={`0 0 ${size} ${size}`}
-      style={{ display: 'block' }}
-      role="img"
-      aria-label={label}
-    >
-      {/* Zemin halkası: hiç veri yokken de grafiğin çerçevesi durur. */}
-      <path
-        d={donutSlicePath(center, center, outer, inner, -90, 270)}
-        fill="var(--bg-elev-2)"
-        fillRule="evenodd"
-      />
-      {/* Giriş animasyonu SARMALAYICIDA durur: dilimin kendi `opacity`
-          değeri seçim sönümlemesini taşır, animasyon onu ezmemelidir. */}
-      <g className="donut-slices">
-      {segments.map((segment) => {
-        const item = data[segment.index];
-        const isSelected = selected === segment.index;
-        const emphasised = hover === segment.index || isSelected;
-        // Vurgu YALNIZCA kalınlığı içe doğru büyütür: dilim dış çapı aşmadığı
-        // için ne kırpılır ne de komşusunun üstüne biner.
-        const emphasisedInner = Math.max(2, inner - DONUT_EMPHASIS);
-        return (
-          <path
-            key={item?.id ?? item?.label ?? segment.index}
-            d={donutSlicePath(center, center, outer, emphasised ? emphasisedInner : inner, segment.startAngle, segment.endAngle)}
-            fill={item?.color}
-            className="donut-slice"
-            style={{
-              cursor: onSegmentClick ? 'pointer' : 'default',
-              opacity: selected != null && !isSelected ? 0.42 : 1
-            }}
-            onMouseEnter={() => setHover(segment.index)}
-            onMouseLeave={() => setHover(null)}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (onSegmentClick) onSegmentClick(segment.index, item);
-            }}
-          >
-            <title>{`${item?.label}: ${segment.value} (${Math.round(segment.share * 100)}%)`}</title>
-          </path>
-        );
-      })}
-      </g>
-      {total === 0 && (
-        <text x={center} y={center} textAnchor="middle" dominantBaseline="middle" fontSize="11" fill="var(--text-dim)">
-          Veri yok
-        </text>
-      )}
-    </svg>
-  );
-}
-
-// Yatay çubuk grafiği.
-export function BarRows({ data, maxLabel = 110, animated = false, tipFormat }) {
-  const max = Math.max(...data.map(d => d.value), 1);
-  return (
-    <div className={`col${animated ? ' stagger' : ''}`} style={{ gap: 10 }}>
-      {data.map((d, i) => {
-        const row = (
-          <div className="row bar-row" style={{ gap: 12 }}>
-            <div style={{ width: maxLabel, fontSize: 12.5, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={d.label}>{d.label}</div>
-            <div style={{ flex: 1, background: 'var(--bg-elev-2)', borderRadius: 4, height: 18, position: 'relative', overflow: 'hidden' }}>
-              <div style={{ width: `${(d.value / max) * 100}%`, height: '100%', background: d.color || 'var(--accent)', borderRadius: 'inherit', transition: 'width 0.9s cubic-bezier(0.2, 0.8, 0.2, 1)' }} />
-            </div>
-            <div className="tabular" style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', minWidth: 28, textAlign: 'right' }}>{d.value}</div>
-          </div>
-        );
-        const tip = tipFormat ? tipFormat(d) : (
-          <>
-            <div className="rt-row"><span className="rt-label">Değer</span><span className="rt-val">{d.value}</span></div>
-            <div className="rt-row"><span className="rt-label">Oran</span><span className="rt-val">{Math.round(d.value / max * 100)}%</span></div>
-            {d.done != null && <div className="rt-row"><span className="rt-label">Tamamlanan</span><span className="rt-val" style={{ color: 'var(--status-done-ink)' }}>{d.done}</span></div>}
-            {d.late != null && d.late > 0 && <div className="rt-row"><span className="rt-label">Geciken</span><span className="rt-val" style={{ color: 'var(--status-overdue-ink)' }}>{d.late}</span></div>}
-          </>
-        );
-        return (
-          <Tooltip
-            key={i}
-            title={d.label}
-            icon={<span style={{ width: 10, height: 10, borderRadius: 2, background: d.color || 'var(--accent)', display: 'inline-block' }} />}
-            content={tip}
-          >
-            {row}
-          </Tooltip>
-        );
-      })}
-    </div>
   );
 }
 
@@ -441,9 +314,6 @@ export const HEPT_PATHS = [
  */
 export const HEPT_CONTOUR_VARIANTS = Object.freeze({
   masthead: { viewBox: '0 96 125 70', aspect: 'xMinYMid slice', tones: [0, 1, 2, 3, 4] },
-  // Kart ve grafik başlıklarının sağ ucunda kırpılmış köşe: dıştaki iki turuncu
-  // ve en büyük camgöbeği hat; sağ alt köşeye yaslanır (bkz. components.css).
-  card: { viewBox: '-125 200 100 74', aspect: 'xMaxYMax meet', tones: [2, 3, 4] },
   // Kenar çubuğunun sol alt köşesindeki özgün amblem: tam yedigen, dönmeden durur.
   sidebar: { viewBox: '-147.15 5.9 266.39 264.03', aspect: 'xMidYMid meet', tones: [0, 1, 2, 3, 4] },
   // Bilgin karşılama ekranı: yedigenin sol alt köşesinin kesiti, panel başlığının

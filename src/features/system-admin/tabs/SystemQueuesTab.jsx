@@ -1,5 +1,7 @@
 'use client';
 import { useCallback, useState } from 'react';
+import { DataTable } from '../../../components/DataTable.jsx';
+import { PAST_DATE_PRESETS, timestampDay } from '../../../components/dateMatchesFilter.js';
 import { Icons } from '../../../components/icons';
 import { formatDuration, formatRelativeTime } from '../../../domain/observability/metrics.js';
 import { outlookFailureMessage } from '../../../domain/outlook/outlookFailures.js';
@@ -69,6 +71,43 @@ function workerState(worker) {
   return HEALTH_STATES.HEALTHY;
 }
 
+const timeColumn = (key, label, read, empty = '—') => ({
+  key,
+  label,
+  type: 'date',
+  align: 'number',
+  className: 'muted',
+  value: (row) => timestampDay(read(row)),
+  sortValue: read,
+  render: (row) => (read(row) ? formatRelativeTime(read(row)) : empty)
+});
+
+const OUTLOOK_COLUMNS = [
+  { key: 'id', label: 'Kayıt', type: 'text', className: 'tabular', value: (item) => `#${item.id}`, sortValue: (item) => Number(item.id) },
+  { key: 'taskId', label: 'Görev', type: 'text', className: 'tabular sysadmin-ref', value: (item) => String(item.taskId || ''), render: (item) => String(item.taskId || '').slice(0, 8) },
+  { key: 'operation', label: 'İşlem', type: 'multi', value: (item) => (item.operation === 'CANCEL' ? 'İPTAL' : 'DAVET') },
+  { key: 'attemptCount', label: 'Deneme', type: 'number', align: 'number', className: 'tabular', value: (item) => item.attemptCount },
+  { ...timeColumn('lastChangedAt', 'Son değişiklik', (item) => item.lastChangedAt), presets: PAST_DATE_PRESETS },
+  timeColumn('nextAttemptAt', 'Sonraki deneme', (item) => item.nextAttemptAt, 'hazır'),
+  {
+    key: 'failureCode', label: 'Son hata', type: 'multi', value: (item) => item.failureCode || '—',
+    render: (item) => (item.failureCode ? <span className="sysadmin-chip sysadmin-chip-warn">{item.failureCode}</span> : '—')
+  }
+];
+
+const runStatus = (entry) => (entry.status === 'SENT' ? 'Gönderildi' : entry.status === 'FAILED' ? 'Başarısız' : 'Sürüyor');
+
+const REMINDER_RUN_COLUMNS = [
+  { key: 'kind', label: 'Tür', type: 'multi', value: (entry) => (entry.kind === 'AUTOMATIC' ? 'Otomatik' : 'Elle') },
+  {
+    key: 'status', label: 'Durum', type: 'multi', value: runStatus,
+    render: (entry) => (entry.status === 'FAILED' ? `Başarısız (${entry.failureCode || '—'})` : runStatus(entry))
+  },
+  { key: 'recipientCount', label: 'Alıcı', type: 'number', align: 'number', className: 'tabular', value: (entry) => entry.recipientCount },
+  { key: 'slotKey', label: 'Aralık', type: 'text', className: 'muted sysadmin-ref', value: (entry) => entry.slotKey },
+  { ...timeColumn('at', 'Zaman', (entry) => entry.completedAt || entry.createdAt), presets: PAST_DATE_PRESETS }
+];
+
 export function SystemQueuesTab({ enabled = true }) {
   const loader = useCallback((options) => loadSystemQueuesRequest(options), []);
   const resource = useAdminResource(loader, { intervalMs: QUEUES_REFRESH_MS, enabled });
@@ -83,7 +122,7 @@ export function SystemQueuesTab({ enabled = true }) {
       setMessage(response?.ok
         ? { type: response.warning ? 'warning' : 'success', text: response.message || 'İşlem tamamlandı.' }
         : { type: 'error', text: response?.message || 'İşlem tamamlanamadı.' });
-      await resource.refresh();
+      await resource.refresh(true);
     } catch (error) {
       // İstek REDDEDİLİRSE de eylem durumu temizlenmelidir: aksi halde düğme
       // kalıcı olarak "çalışıyor" kalır ve kullanıcı hiçbir hata görmez.
@@ -100,7 +139,6 @@ export function SystemQueuesTab({ enabled = true }) {
     return (
       <AdminSection
         title="Kuyruklar ve arka plan işleri"
-        icon="Layers"
         empty
         emptyMessage="Demo Kipinde kuyruk durumu okunmaz."
         emptyHint="Gerçek Sistem verisine geçerek Outlook kuyruğunu, hatırlatma turlarını ve CN43N eşitlemesini izleyin."
@@ -131,32 +169,19 @@ export function SystemQueuesTab({ enabled = true }) {
   const actionBusy = busyAction != null;
 
   return (
-    <div className="col" style={{ gap: 14 }}>
-      <div className="sysadmin-toolbar">
-        <span className="sysadmin-toolbar-title">
-          {data?.generatedAt
-            ? `Durum ${formatRelativeTime(data.generatedAt)} alındı.`
-            : requestError || 'Kuyruk durumu yükleniyor…'}
-        </span>
-        <div className="sysadmin-toolbar-right">
-          {notice && <span className="sysadmin-stale-note">{notice}</span>}
-          <button type="button" className="btn ghost sm" onClick={resource.refresh} disabled={resource.refreshing}>
-            <Icons.Refresh size={13} className={resource.refreshing ? 'sysadmin-spin' : ''} /> Yenile
-          </button>
-        </div>
-      </div>
+    <div className="sysadmin-sheet">
+      <p className="sysadmin-notice" role="status" aria-live="polite">{notice}</p>
 
       {message && (
-        <div className={`card sysadmin-action-result sysadmin-action-${message.type}`} role="status">
-          {message.type === 'success' ? <Icons.Check size={14} /> : <Icons.Alert size={14} />}
+        <div className={`sysadmin-action-result sysadmin-action-${message.type}`} role="status">
+          {message.type === 'success' ? <Icons.Check size={14} aria-hidden="true" /> : <Icons.Alert size={14} aria-hidden="true" />}
           <span style={{ whiteSpace: 'pre-line' }}>{message.text}</span>
         </div>
       )}
 
       <AdminSection
         title="Outlook takvim teslimatı"
-        icon="Mail"
-        description="Davetler SMTP + iCalendar ile gönderilir. Dolu kuyruk sorun değildir; yaşlanan kuyruk sorundur."
+        description="Dolu kuyruk sorun değildir; yaşlanan kuyruk sorundur."
         loading={resource.loading}
         error={requestError}
         actions={outlook?.enabled ? (
@@ -201,49 +226,25 @@ export function SystemQueuesTab({ enabled = true }) {
             </div>
 
             <div className="sysadmin-tile-grid">
-              <MetricTile label="Bekleyen" value={queue?.pending} unit="count" icon="Clock" />
-              <MetricTile label="İşlenmeye hazır" value={queue?.due} unit="count" icon="Play" />
-              <MetricTile label="İşleniyor" value={queue?.inFlight} unit="count" icon="Activity" />
-              <MetricTile label="Hatalı" value={queue?.failed} unit="count" icon="Alert" tone={queue?.failed ? 'warn' : 'neutral'} />
-              <MetricTile label="Deneme eşiğini aşan" value={queue?.exhausted} unit="count" icon="Alert" tone={queue?.exhausted ? 'crit' : 'neutral'} />
-              <MetricTile label="En eski bekleyen" value={oldestMinutes} unit="minutes" hint="dakika (hiç denenmemiş)" icon="Clock"
+              <MetricTile label="Bekleyen" value={queue?.pending} unit="count" />
+              <MetricTile label="İşlenmeye hazır" value={queue?.due} unit="count" />
+              <MetricTile label="İşleniyor" value={queue?.inFlight} unit="count" />
+              <MetricTile label="Hatalı" value={queue?.failed} unit="count" tone={queue?.failed ? 'warn' : 'neutral'} />
+              <MetricTile label="Deneme eşiğini aşan" value={queue?.exhausted} unit="count" tone={queue?.exhausted ? 'crit' : 'neutral'} />
+              <MetricTile label="En eski bekleyen" value={oldestMinutes} unit="minutes" hint="dakika (hiç denenmemiş)"
                 tone={oldestMinutes != null && oldestMinutes > data?.configuration?.thresholds?.queueAgeMinutes ? 'warn' : 'neutral'} />
-              <MetricTile label="En yüksek deneme" value={age?.maxAttemptCount} unit="count" icon="Refresh"
+              <MetricTile label="En yüksek deneme" value={age?.maxAttemptCount} unit="count"
                 hint={`eşik ${outlook.maxAttempts}`} />
-              <MetricTile label="Son başarılı teslimat" value={age?.lastDeliveredAt ? formatRelativeTime(age.lastDeliveredAt) : '—'} unit="raw" icon="MailCheck" />
+              <MetricTile label="Son başarılı teslimat" value={age?.lastDeliveredAt ? formatRelativeTime(age.lastDeliveredAt) : '—'} unit="raw" />
             </div>
 
             {(outlook.items || []).length > 0 && (
               <div className="sysadmin-table-wrap">
-                <table className="tbl sysadmin-table">
+                <DataTable className="tbl sysadmin-table" rows={outlook.items} columns={OUTLOOK_COLUMNS} rowKey={(item) => item.id}>
                   <caption className="sysadmin-table-caption">
                     Bekleyen teslimatlar (en çok {outlook.itemLimit} kayıt). Alıcı adresi ve ileti içeriği gösterilmez.
                   </caption>
-                  <thead>
-                    <tr>
-                      <th>Kayıt</th>
-                      <th>Görev</th>
-                      <th>İşlem</th>
-                      <th style={{ textAlign: 'right' }}>Deneme</th>
-                      <th style={{ textAlign: 'right' }}>Son değişiklik</th>
-                      <th style={{ textAlign: 'right' }}>Sonraki deneme</th>
-                      <th>Son hata</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {outlook.items.map((item) => (
-                      <tr key={item.id}>
-                        <td className="tabular">#{item.id}</td>
-                        <td className="tabular sysadmin-ref">{String(item.taskId || '').slice(0, 8)}</td>
-                        <td>{item.operation === 'CANCEL' ? 'İPTAL' : 'DAVET'}</td>
-                        <td className="tabular" style={{ textAlign: 'right' }}>{item.attemptCount}</td>
-                        <td className="muted" style={{ textAlign: 'right' }}>{item.lastChangedAt ? formatRelativeTime(item.lastChangedAt) : '—'}</td>
-                        <td className="muted" style={{ textAlign: 'right' }}>{item.nextAttemptAt ? formatRelativeTime(item.nextAttemptAt) : 'hazır'}</td>
-                        <td>{item.failureCode ? <span className="sysadmin-chip sysadmin-chip-warn">{item.failureCode}</span> : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                </DataTable>
               </div>
             )}
           </>
@@ -252,7 +253,6 @@ export function SystemQueuesTab({ enabled = true }) {
 
       <AdminSection
         title="Hatırlatma turları"
-        icon="MailCheck"
         description="Şablon ve plan Hatırlatma E-postaları sekmesinde yönetilir."
         loading={resource.loading}
         error={requestError}
@@ -289,22 +289,8 @@ export function SystemQueuesTab({ enabled = true }) {
               <div className="sysadmin-table-wrap">
                 {/* Sayfada birden çok tablo var; ekran okuyucu kullanıcısı bu
                     tabloyu Outlook kuyruğundan ADIYLA ayırabilmelidir. */}
-                <table className="tbl sysadmin-table" aria-label="Hatırlatma turu geçmişi">
-                  <thead>
-                    <tr><th>Tür</th><th>Durum</th><th style={{ textAlign: 'right' }}>Alıcı</th><th>Aralık</th><th style={{ textAlign: 'right' }}>Zaman</th></tr>
-                  </thead>
-                  <tbody>
-                    {reminders.history.map((entry) => (
-                      <tr key={entry.id}>
-                        <td>{entry.kind === 'AUTOMATIC' ? 'Otomatik' : 'Elle'}</td>
-                        <td>{entry.status === 'SENT' ? 'Gönderildi' : entry.status === 'FAILED' ? `Başarısız (${entry.failureCode || '—'})` : 'Sürüyor'}</td>
-                        <td className="tabular" style={{ textAlign: 'right' }}>{entry.recipientCount}</td>
-                        <td className="muted sysadmin-ref">{entry.slotKey}</td>
-                        <td className="muted" style={{ textAlign: 'right' }}>{formatRelativeTime(entry.completedAt || entry.createdAt)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <DataTable className="tbl sysadmin-table" aria-label="Hatırlatma turu geçmişi" rows={reminders.history} columns={REMINDER_RUN_COLUMNS}
+                  rowKey={(entry) => entry.id} />
               </div>
             ) : <p className="muted">Henüz hatırlatma turu kaydı yok.</p>)}
           </>
@@ -313,8 +299,7 @@ export function SystemQueuesTab({ enabled = true }) {
 
       <AdminSection
         title="Atama bildirimi postaları"
-        icon="Mail"
-        description="Yalnızca görev panelindeki e-posta kutusu işaretlenerek kaydedilen işler kuyruğa girer; görev kaydı SMTP'yi beklemez."
+        description="Yalnızca e-posta kutusu işaretlenerek kaydedilen görevler kuyruğa girer."
         loading={resource.loading}
         error={requestError}
       >
@@ -335,16 +320,16 @@ export function SystemQueuesTab({ enabled = true }) {
             </div>
             {assignmentMail.queue ? (
               <div className="sysadmin-tile-grid">
-                <MetricTile label="Bekleyen" value={assignmentMail.queue.pending} unit="count" icon="Clock"
+                <MetricTile label="Bekleyen" value={assignmentMail.queue.pending} unit="count"
                   tone={assignmentMail.queue.pending > 0 ? 'warn' : 'neutral'} />
                 {/* BAŞARISIZ kayıt kendiliğinden yeniden denenmez; sayının
                     görünür kalması tek uyarı yoludur. */}
-                <MetricTile label="Başarısız" value={assignmentMail.queue.failed} unit="count" icon="Alert"
+                <MetricTile label="Başarısız" value={assignmentMail.queue.failed} unit="count"
                   tone={assignmentMail.queue.failed > 0 ? 'crit' : 'neutral'}
                   hint={`${assignmentMail.queue.maxAttempts} denemeden sonra`} />
-                <MetricTile label="Gönderilen" value={assignmentMail.queue.sent} unit="count" icon="Mail" />
-                <MetricTile label="Sıradaki deneme" value={assignmentMail.queue.nextAttemptAt ? formatRelativeTime(assignmentMail.queue.nextAttemptAt) : '—'} unit="raw" icon="Refresh" />
-                <MetricTile label="Son gönderim" value={assignmentMail.queue.lastSentAt ? formatRelativeTime(assignmentMail.queue.lastSentAt) : 'henüz yok'} unit="raw" icon="Activity" />
+                <MetricTile label="Gönderilen" value={assignmentMail.queue.sent} unit="count" />
+                <MetricTile label="Sıradaki deneme" value={assignmentMail.queue.nextAttemptAt ? formatRelativeTime(assignmentMail.queue.nextAttemptAt) : '—'} unit="raw" />
+                <MetricTile label="Son gönderim" value={assignmentMail.queue.lastSentAt ? formatRelativeTime(assignmentMail.queue.lastSentAt) : 'henüz yok'} unit="raw" />
               </div>
             ) : <p className="muted">{assignmentMail.failureCode
               ? 'Posta kuyruğu şu anda okunamadı; öteki kuyruk bölümleri etkilenmez.'
@@ -355,8 +340,6 @@ export function SystemQueuesTab({ enabled = true }) {
 
       <AdminSection
         title="CN43N / kurumsal WBS eşitlemesi"
-        icon="Database"
-        description="Başarılı eşitleme turu tazeliği ile gerçek WBS içerik değişikliği ayrı izlenir."
         loading={resource.loading}
         error={requestError}
         actions={wbs?.configured ? (
@@ -374,11 +357,11 @@ export function SystemQueuesTab({ enabled = true }) {
         {wbs && (
           wbs.configured ? (
             <div className="sysadmin-tile-grid">
-              <MetricTile label="Son başarılı eşitleme" value={wbs.lastSuccessfulSyncAt ? formatRelativeTime(wbs.lastSuccessfulSyncAt) : 'henüz yok'} unit="raw" icon="Clock" />
-              <MetricTile label="Son içerik değişikliği" value={wbs.lastContentChangeAt ? formatRelativeTime(wbs.lastContentChangeAt) : 'henüz yok'} unit="raw" icon="Activity" />
-              <MetricTile label="Eşitlenen proje" value={wbs.projectCount} unit="count" icon="Layers" />
-              <MetricTile label="Düğüm sayısı" value={wbs.nodeCount} unit="count" icon="Table" />
-              <MetricTile label="Tazelik penceresi" value={formatDuration(wbs.ttlMs)} unit="raw" icon="Refresh"
+              <MetricTile label="Son başarılı eşitleme" value={wbs.lastSuccessfulSyncAt ? formatRelativeTime(wbs.lastSuccessfulSyncAt) : 'henüz yok'} unit="raw" />
+              <MetricTile label="Son içerik değişikliği" value={wbs.lastContentChangeAt ? formatRelativeTime(wbs.lastContentChangeAt) : 'henüz yok'} unit="raw" />
+              <MetricTile label="Eşitlenen proje" value={wbs.projectCount} unit="count" />
+              <MetricTile label="Düğüm sayısı" value={wbs.nodeCount} unit="count" />
+              <MetricTile label="Tazelik penceresi" value={formatDuration(wbs.ttlMs)} unit="raw"
                 hint={wbs.fresh ? 'pencere açık' : 'pencere doldu'} />
             </div>
           ) : <p className="muted">CN43N kaynağı yapılandırılmamış; eşitleme çalışmaz.</p>

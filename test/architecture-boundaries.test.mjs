@@ -4,10 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { NAV_ITEMS, PAGE_META } from '../src/components/shell/navigation.js';
+import { navigationItems, PAGE_META } from '../src/components/shell/navigation.js';
 import { COLOR_MAP } from '../src/lib/colors.js';
 import { ACCENT_PRESETS } from '../src/lib/tweaksBootstrap.js';
 import { TWEAK_DEFAULTS } from '../src/lib/tweaks-defaults.js';
+
+const NAV_ITEMS = navigationItems(true);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = path.join(ROOT, 'src');
@@ -308,7 +310,7 @@ test("ince ayar varsayılanları desteklenen gezinme ve temaya işaret eder", ()
   assert.ok(TWEAK_DEFAULTS.fontScale > 0);
   assert.match(TWEAK_DEFAULTS.accent, /^#[0-9a-f]{6}$/i);
   assert.equal(typeof TWEAK_DEFAULTS.calLarge, 'boolean');
-  assert.equal(TWEAK_DEFAULTS.reduceMotion, true);
+  assert.equal(TWEAK_DEFAULTS.animations, true);
   assert.equal(TWEAK_DEFAULTS.showEmblem, true);
 });
 

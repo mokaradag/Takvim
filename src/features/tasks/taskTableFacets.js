@@ -6,7 +6,7 @@ import { today } from '../../scheduling/dates/index.js';
 import { effectiveTaskDate, taskProgressValue } from './taskDisplayValues.js';
 
 /**
- * Kapsamlı Kip · Görevler ve Gantt tablolarının ÇAPRAZ süzgeç fasetleri.
+ * Görevler ve Gantt tablolarının ÇAPRAZ süzgeç fasetleri.
  *
  * Bir sütuna süzgeç uygulandığında öteki sütunların seçenek listesi de daralır:
  * listede yalnızca O AN görünen satırlarda bulunan değerler kalır. Seçenekler
@@ -30,26 +30,38 @@ export function taskStatusFilterValues(task, referenceDay) {
   return [getStatus(task, referenceDay).id];
 }
 
-function matchesSearch(task, query) {
-  if (!query) return true;
+const searchTexts = new WeakMap();
+
+/**
+ * Görevin aranan metni, küçük harfle; görev nesnesi başına bir kez kurulur.
+ *
+ * Aynı arama satır süzgecinde ve her sütunun seçenek listesinde sınanır. Türkçe
+ * küçük harf dönüşümü her tuşta ve her sütunda yinelendiğinde on bin görevde
+ * yazmak yaklaşık bir saniye takılıyordu. Görev kaydı değişince nesnesi de değişir.
+ */
+function searchText(task) {
+  let text = searchTexts.get(task);
+  if (text != null) return text;
   const priority = normalizePriorityId(task.priority);
   // Öncelik hem kanonik kimliğiyle hem görünen etiketiyle aranır: Gantt eskiden
   // ham kimliği tarıyordu ("high"), kullanıcılar ise etiketi yazar ("Yüksek").
-  const haystack = [
+  text = [
     task.task, task.proje, task.projectCode, task.keyword,
     priority, resolvePriority(priority)?.label,
     ...(Array.isArray(task.sorumlu) ? task.sorumlu : [])
-  ].map((value) => String(value || '').toLocaleLowerCase('tr-TR'));
-  return haystack.some((value) => value.includes(query));
+  ].map((value) => String(value || '')).join('\n').toLocaleLowerCase('tr-TR');
+  searchTexts.set(task, text);
+  return text;
 }
 
 export function taskTableMatches(task, { search = '', filters = {}, dateMode = 'planned' } = {}, ignoredKey = null, referenceDay = today()) {
-  if (!matchesSearch(task, String(search || '').trim().toLocaleLowerCase('tr-TR'))) return false;
+  const query = search ? String(search).trim().toLocaleLowerCase('tr-TR') : '';
+  if (query && !searchText(task).includes(query)) return false;
 
   if (ignoredKey !== 'proje' && filters.proje?.length && !filters.proje.includes(String(task.projectId))) return false;
   if (ignoredKey !== 'task' && filters.task) {
-    const query = String(filters.task).toLocaleLowerCase('tr-TR');
-    if (!String(task.task || '').toLocaleLowerCase('tr-TR').includes(query)) return false;
+    const title = String(filters.task).toLocaleLowerCase('tr-TR');
+    if (!String(task.task || '').toLocaleLowerCase('tr-TR').includes(title)) return false;
   }
   // Seçenek listesi kırpılmış etiket değerleri saklar; ham `keyword` ile
   // karşılaştırma, baştaki/sondaki boşluk taşıyan etiketlerde eşleşmiyordu.
@@ -65,7 +77,7 @@ export function taskTableMatches(task, { search = '', filters = {}, dateMode = '
   for (const key of DATE_KEYS) {
     if (ignoredKey === key || !filters[key]) continue;
     const value = dateMode === 'effective' ? effectiveTaskDate(task, key) : task?.[key];
-    if (!value || !dateMatchesFilter(value, filters[key], referenceDay)) return false;
+    if (!dateMatchesFilter(value, filters[key], referenceDay)) return false;
   }
   if (ignoredKey !== 'progress' && filters.progress
     && !numericMatchesFilter(taskProgressValue(task), filters.progress)) return false;

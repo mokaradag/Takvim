@@ -16,6 +16,7 @@ const { RotaAssistantPanel } = await import('../src/features/ai/assistant/RotaAs
 const { createAssistantController } = await import('../src/features/ai/assistant/assistantController.js');
 const { ASSISTANT_SHEET_QUERY } = await import('../src/features/ai/assistant/assistantInteraction.js');
 const { TWEAKS_STORAGE_KEY } = await import('../src/lib/tweaksBootstrap.js');
+const { WELCOME_STORAGE_KEY } = await import('../src/components/shell/welcomeState.js');
 const { SIDEBAR_PREFERENCE_KEY } = await import('../src/components/shell/sidebarPreference.js');
 const { createRoot } = await import('react-dom/client');
 
@@ -522,9 +523,7 @@ test('Bağlamlı ya da koşullu bir geçersiz kılma da katman denetiminden kaç
  */
 const TRAP_LAYERS = {
   'src/components/shell/CommandPalette.jsx': [['--z-command', 'cmd-backdrop']],
-  'src/components/shell/DataModeChooser.jsx': [['--z-modal', 'mode-picker-backdrop']],
   'src/components/shell/ProjectCreateDialog.jsx': [['--z-modal', null]],
-  'src/components/shell/WelcomeScreen.jsx': [['--z-modal', 'welcome-backdrop']],
   'src/features/ai/assistant/RotaAssistant.jsx': [['--z-drawer', 'rota-assistant']],
   'src/features/ai/reports/executive/StudioSourceInspector.jsx': [['--z-modal', 'ers-modal-backdrop']],
   'src/features/ai/reports/executive/StudioStructure.jsx': [[null, 'ers-structure-confirm']],
@@ -532,12 +531,13 @@ const TRAP_LAYERS = {
   'src/features/assignment-coordination/AssignmentCoordinationDialog.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/calendar/CalendarView.jsx': [['--z-modal', 'day-expand-backdrop']],
   'src/features/dashboard/KpiTaskModal.jsx': [['--z-modal', 'schedule-modal-layer']],
+  'src/features/dashboard/widgets/WidgetCard.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/schedule-change/ScheduleChangeDialog.jsx': [['--z-modal', 'schedule-modal-layer']],
-  'src/features/schedule-change/ScheduleRequestCenter.jsx': [['--z-modal', 'schedule-modal-layer'], ['--z-popover', 'schedule-request-popover']],
+  'src/features/schedule-change/ScheduleRequestCenter.jsx': [['--z-popover', 'schedule-request-popover']],
+  'src/features/schedule-change/ScheduleRequestDetails.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/system-admin/components/DetailDrawer.jsx': [['--z-drawer', 'drawer']],
-  'src/features/task-detail/ReadOnlyTaskDrawer.jsx': [['--z-drawer', 'drawer']],
-  'src/features/task-detail/SimpleTaskDrawer.jsx': [['--z-drawer', 'drawer']],
-  'src/features/task-detail/TaskDrawer.jsx': [['--z-drawer', 'drawer']],
+  'src/features/task-detail/TaskComposer.jsx': [['--z-drawer', 'composer-layer']],
+  'src/features/task-detail/TaskWindow.jsx': [['--z-drawer', 'task-window']],
   'src/features/tasks/TaskActionDialog.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/team/PersonDetailDialog.jsx': [['--z-modal', 'person-dialog-backdrop']]
 };
@@ -668,9 +668,8 @@ test('Bildirim penceresi açıkken Bilgin yazma alanına bekleyen odak verilmez'
 
 function prepareAssistantShell(t) {
   const preferences = {
-    mergen_rota_mode_selected_v1: '1',
-    mp_seen_welcome_v2: '1',
-    [TWEAKS_STORAGE_KEY]: JSON.stringify({ landingView: 'yardim' }),
+    [WELCOME_STORAGE_KEY]: '1',
+    [TWEAKS_STORAGE_KEY]: JSON.stringify({ landingView: 'yardim', dailyBrief: false }),
     [SIDEBAR_PREFERENCE_KEY]: null
   };
   for (const [name, value] of Object.entries(preferences)) {
@@ -762,9 +761,8 @@ test('AppShell komut paleti kısayolunu dar Bilgin sayfasında ve odak görünü
 test('dar kenar çubuğunda Tab sırası ve portal odağı erişilebilir kalır', async (t) => {
   const AppShell = await loadAppShell();
   const storage = {
-    mergen_rota_mode_selected_v1: '1',
-    mp_seen_welcome_v2: '1',
-    [TWEAKS_STORAGE_KEY]: JSON.stringify({ landingView: 'yardim' })
+    [WELCOME_STORAGE_KEY]: '1',
+    [TWEAKS_STORAGE_KEY]: JSON.stringify({ landingView: 'yardim', dailyBrief: false })
   };
   for (const [name, value] of Object.entries(storage)) {
     const previous = localStorage.getItem(name);
@@ -966,7 +964,7 @@ test('Görevi aç ile açılan görev çekmecesi odağı alır; kapanan pencere 
   lower.render(false);
 
   await openNotification(toggle, /Kararınız bekleniyor.*Mehmet Kaya/);
-  await act(async () => { click(button('Görevi aç', document.querySelector('.schedule-modal-layer'))); });
+  await act(async () => { click(document.querySelector('.schedule-modal-layer .request-task')); });
   assert.equal(modalLayers().length, 0, 'görev açılınca pencere kapanır');
   await nextFrame();
   assert.ok(lower.host.contains(document.activeElement), 'odak açılan görev çekmecesindedir');

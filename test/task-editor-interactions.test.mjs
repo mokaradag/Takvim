@@ -11,18 +11,26 @@ const { DataModeIndicator } = await import('../src/components/shell/DataModeIndi
 const { UnsavedChangesGuard } = await import('../src/components/shell/UnsavedChangesGuard.jsx');
 const { TaskDetailOverlay } = await import('../src/features/task-detail/TaskDetailOverlay.jsx');
 const { ScheduleRequestCenter } = await import('../src/features/schedule-change/ScheduleRequestCenter.jsx');
+const { RequestTask } = await import('../src/features/schedule-change/requestParts.jsx');
 
 function fixture() {
   const task = { id: 't1', version: 'v1', task: 'Başlangıç', projectId: 'p1', wbsId: 'w1', assigneeIds: ['100'], sorumlu: ['Aynı Ad'], status: 'todo', priority: 'medium', description: 'Not', deps: [] };
   return { selectedTask: task, tasks: [task], projects: [{ id: 'p1', name: 'Proje', accessLevel: 'FULL', tags: [] }], people: [{ id: '100', employeeNo: '100', name: 'Aynı Ad' }, { id: '200', employeeNo: '200', name: 'Aynı Ad' }],
     currentUser: { id: '1' }, assignmentScopeSicils: [], assignableProjects: [], wbs: [{ id: 'w1', projectId: 'p1', name: 'Kök', code: '1', parentId: null }], calendars: [], baselines: [], taskBaselineSnapshots: [], scheduleRequests: [], actions: {} };
 }
-function editorFor(simple) {
-  const outer = mountComponent(TaskDetailOverlay, { simple });
+/** Yeni görev kısa pencerede açılır; bu sınamalar aynı taslağı çekmecede sürdürür. */
+function editorFor(planDetailsOpen) {
+  const outer = mountComponent(TaskDetailOverlay, { planDetailsOpen });
   const editor = mountComponent(outer.output.type, outer.output.props);
+  if (editor.output.props.onShowDetails) {
+    editor.output.props.onShowDetails(false);
+    editor.render();
+  }
   const drawer = mountComponent(editor.output.type, editor.output.props);
   return { editor, drawer, sync() { editor.render(); drawer.render(editor.output.props); }, close() { drawer.unmount(); editor.unmount(); outer.unmount(); } };
 }
+/** Kaydet düğmesi sözü beklemez; kayıt ve kapanış sonraki turda tamamlanır. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 function input(tree, predicate) {
   const element = findElement(tree, predicate);
   assert.ok(element, 'İstenen denetim bulunmalıdır.');
@@ -39,7 +47,7 @@ test('bağımlılık seçenekleri aynı adlı görevleri WBS ve tarihle ayırır
   );
   state.wbs.push({ id: 'w2', projectId: 'p1', code: '2.3.1', name: 'Satınalma', parentId: 'w1' });
   globalThis[CLIENT_STATE] = state;
-  const view = editorFor(false);
+  const view = editorFor(true);
   let relations;
   let select;
   try {
@@ -93,7 +101,7 @@ test('açık öncül ve ardıl seçicileri gerçek tarih tercihi değişimini ay
   globalThis[CLIENT_STATE] = state;
   const style = { setProperty() {}, removeProperty() {} };
   globalThis.document = { body: { style, classList: { toggle() {} } }, documentElement: { style }, addEventListener() {}, removeEventListener() {} };
-  const view = editorFor(false);
+  const view = editorFor(true);
   let relations;
   let setPreference;
   try {
@@ -132,21 +140,21 @@ test('PARTIAL sorumlu main gibi bağımlılık düzenleyicisini açamaz', () => 
   state.projects[0].accessLevel = 'PARTIAL';
   state.selectedTask.isCurrentUserAssignee = true;
   globalThis[CLIENT_STATE] = state;
-  const view = editorFor(false);
+  const view = editorFor(true);
   try {
     assert.equal(view.editor.output.props.canManageStructure, false);
     assert.equal(findElement(view.drawer.output, (node) => typeof node.type === 'function' && node.props?.onUpdateTask), null);
   } finally { view.close(); delete globalThis[CLIENT_STATE]; }
 });
-for (const simple of [true, false]) {
-  test(`${simple ? 'Temel' : 'Kapsamlı'} Kipte alan ve sorumlu düzenlemeleri yalnızca Kaydet ile gönderilir`, async () => {
+for (const planDetailsOpen of [false, true]) {
+  test(`plan ayrıntıları ${planDetailsOpen ? 'açıkken' : 'kapalıyken'} alan ve sorumlu düzenlemeleri yalnızca Kaydet ile gönderilir`, async () => {
     const state = fixture();
     const calls = [];
     let finish;
     let closeCalls = 0;
     state.actions = { saveTaskEdits: (edits) => { calls.push(edits); return new Promise((resolve) => { finish = resolve; }); }, closeTask: () => { closeCalls++; return { ok: true }; } };
     globalThis[CLIENT_STATE] = state;
-    const view = editorFor(simple);
+    const view = editorFor(planDetailsOpen);
     try {
       input(view.drawer.output, (node) => ['input', 'textarea'].includes(node.type) && node.props.value === 'Başlangıç').props.onChange({ target: { value: 'Düzenlenmiş başlık' } });
       view.sync();
@@ -167,22 +175,34 @@ for (const simple of [true, false]) {
       assert.equal(closeCalls, 0);
       finish({ ok: true });
       await Promise.all([first, repeated]);
+      await settle();
       assert.equal(closeCalls, 1);
     } finally { view.close(); delete globalThis[CLIENT_STATE]; }
   });
 
-  test(`${simple ? 'Temel' : 'Kapsamlı'} Kipte kapanış ve boş başlık kalıcı yazma başlatmaz`, async () => {
+  test(`plan ayrıntıları ${planDetailsOpen ? 'açıkken' : 'kapalıyken'} kapanış ve boş başlık kalıcı yazma başlatmaz`, async () => {
     const state = fixture();
     let saves = 0;
     let closes = 0;
     state.actions = { saveTaskEdits: () => { saves++; }, closeTask: () => { closes++; } };
     globalThis[CLIENT_STATE] = state;
-    const view = editorFor(simple);
+    const view = editorFor(planDetailsOpen);
     try {
       input(view.drawer.output, (node) => ['input', 'textarea'].includes(node.type) && node.props.value === 'Başlangıç').props.onChange({ target: { value: ' ' } });
       view.sync();
       assert.equal(input(view.drawer.output, (node) => node.type === 'button' && node.props.className === 'btn primary').props.disabled, true);
-      await input(view.drawer.output, (node) => node.props?.className === 'drawer-backdrop').props.onClick();
+      const dismiss = input(view.drawer.output, (node) => node.props?.onDismiss).props.onDismiss;
+      const previous = globalThis.window;
+      try {
+        globalThis.window = { confirm: () => false };
+        await dismiss();
+        assert.equal(closes, 0);
+        globalThis.window.confirm = () => true;
+        await dismiss();
+      } finally {
+        if (previous === undefined) delete globalThis.window;
+        else globalThis.window = previous;
+      }
       assert.equal(closes, 1);
       assert.equal(saves, 0);
       assert.equal(state.tasks[0].task, 'Başlangıç');
@@ -196,16 +216,18 @@ test('başarısız Kaydet taslağı açık tutar; yeniden deneme aynı değişik
   let closes = 0;
   state.actions = { saveTaskEdits: async (edits) => { calls.push(edits); return calls.length === 1 ? { ok: false, error: { message: 'Kayıt reddedildi' } } : { ok: true }; }, closeTask: () => { closes++; } };
   globalThis[CLIENT_STATE] = state;
-  const view = editorFor(true);
+  const view = editorFor(false);
   try {
     input(view.drawer.output, (node) => ['input', 'textarea'].includes(node.type) && node.props.value === 'Başlangıç').props.onChange({ target: { value: 'Taslağım' } });
     view.sync();
     await input(view.drawer.output, (node) => node.type === 'button' && node.props.className === 'btn primary').props.onClick();
+    await settle();
     view.sync();
     assert.equal(closes, 0);
     assert.equal(view.editor.output.props.saveError, 'Kayıt reddedildi');
     assert.equal(view.editor.output.props.task.task, 'Taslağım');
     await input(view.drawer.output, (node) => node.type === 'button' && node.props.className === 'btn primary').props.onClick();
+    await settle();
     assert.deepEqual(calls[1], calls[0]);
     assert.equal(closes, 1);
   } finally { view.close(); delete globalThis[CLIENT_STATE]; }
@@ -228,7 +250,7 @@ test('bildirim ayrıntısındaki Görevi aç doğru kimliği çağırır ve eri�
     center.render();
     const selected = input(center.output, (node) => typeof node.type === 'function' && node.props?.request);
     details = mountComponent(selected.type, selected.props);
-    await input(details.output, (node) => node.type === 'button' && String(node.props.children).includes('Görevi aç')).props.onClick();
+    await input(details.output, (node) => node.type === RequestTask).props.onOpen();
     details.render();
     assert.deepEqual(opened, ['t1']);
     assert.ok(findElement(details.output, (node) => node.props?.role === 'alert'));
@@ -245,7 +267,7 @@ test('yeni görevde Ardıllar etkin; ekleme, gecikme ve kaldırma Kaydet öncesi
   let cancelled = 0;
   state.actions = { saveTaskDraft: async (...args) => { saved.push(args); return { ok: true }; }, cancelTaskDraft: () => { cancelled++; }, closeTask: () => {} };
   globalThis[CLIENT_STATE] = state;
-  const view = editorFor(false);
+  const view = editorFor(true);
   let relations;
   try {
     const relationElement = input(view.drawer.output, (node) => typeof node.type === 'function' && node.props?.onUpdateTask);
@@ -266,26 +288,39 @@ test('yeni görevde Ardıllar etkin; ekleme, gecikme ve kaldırma Kaydet öncesi
     assert.ok(input(relations.output, (node) => node.props?.placeholder === '+ Ardıl görev seçin...').props.options.some((option) => option.value === 't1'));
     add();
     relations.render();
+    input(relations.output, (node) => node.props?.className === 'input rel-type-select').props.onChange({ target: { value: 'SS' } });
+    view.sync();
+    relations.unmount();
+    view.drawer.render({ ...view.editor.output.props, planDetailsOpen: false });
+    assert.equal(findElement(view.drawer.output, (node) => node.props?.onUpdateTask), null);
+    view.sync();
+    const reopened = input(view.drawer.output, (node) => typeof node.type === 'function' && node.props?.onUpdateTask);
+    relations = mountComponent(reopened.type, reopened.props);
+    input(relations.output, (node) => node.props?.role === 'tab' && String(node.props.children).includes('Ardıllar')).props.onClick();
+    relations.render();
+    assert.equal(input(relations.output, (node) => node.props?.className === 'input rel-type-select').props.value, 'SS');
     input(relations.output, (node) => node.type === 'input' && node.props.type === 'number').props.onChange({ target: { value: '3' } });
     view.sync();
     await input(view.drawer.output, (node) => node.type === 'button' && node.props.className === 'btn primary').props.onClick();
+    await settle();
     assert.equal(saved.length, 1);
     assert.equal(saved[0][0].id, 'new');
     assert.equal(saved[0][1].relatedEdits[0].id, 't1');
     assert.equal(saved[0][1].relatedEdits[0].patch.deps[0].predecessorId, 'new');
+    assert.equal(saved[0][1].relatedEdits[0].patch.deps[0].type, 'SS');
     assert.equal(saved[0][1].relatedEdits[0].patch.deps[0].lagValue, 3);
     assert.equal(cancelled, 0);
   } finally { relations?.unmount(); view.close(); delete globalThis[CLIENT_STATE]; }
 });
 
 
-for (const simple of [true, false]) {
-  test(`${simple ? 'Temel' : 'Kapsamlı'} Kipte son kapsam içi sorumlu kaldırılamaz`, async () => {
+for (const planDetailsOpen of [false, true]) {
+  test(`plan ayrıntıları ${planDetailsOpen ? 'açıkken' : 'kapalıyken'} son kapsam içi sorumlu kaldırılamaz`, async () => {
     const state = fixture();
     state.isExecutive = true;
     state.assignmentScopeSicils = ['100', '200'];
     globalThis[CLIENT_STATE] = state;
-    const view = editorFor(simple);
+    const view = editorFor(planDetailsOpen);
     try {
       const remove = input(view.drawer.output, (node) => node.type === 'button' &&
         (node.props['aria-label']?.endsWith(' kaldır') || node.props.style?.width === 18));
@@ -296,7 +331,7 @@ for (const simple of [true, false]) {
     } finally { view.close(); delete globalThis[CLIENT_STATE]; }
   });
 
-  test(`${simple ? 'Temel' : 'Kapsamlı'} Kip taslağı hatırlatma, veri kipi ve sekme kapanışını korur`, async () => {
+  test(`plan ayrıntıları ${planDetailsOpen ? 'açıkken' : 'kapalıyken'} taslak hatırlatma, veri kipi ve sekme kapanışını korur`, async () => {
     const state = fixture();
     const registry = createTaskEditorDraftRegistry();
     let saves = 0;
@@ -310,7 +345,7 @@ for (const simple of [true, false]) {
     const listeners = new Map();
     globalThis.window = { addEventListener: (type, handler) => listeners.set(type, handler), removeEventListener: (type) => listeners.delete(type) };
     globalThis.document = { ...globalThis.window, visibilityState: 'visible' };
-    const view = editorFor(simple);
+    const view = editorFor(planDetailsOpen);
     const guard = mountComponent(UnsavedChangesGuard, {});
     const indicator = mountComponent(DataModeIndicator, {});
     let reminder;
@@ -357,7 +392,7 @@ test('birikmiş proje taşıması tarih ve bağımlılık yetkilerini hemen dara
   state.projects.push({ id: 'p2', name: 'Atama projesi', accessLevel: 'PARTIAL' });
   state.assignableProjects = [{ id: 'p2', name: 'Atama projesi' }];
   globalThis[CLIENT_STATE] = state;
-  const view = editorFor(false);
+  const view = editorFor(true);
   try {
     assert.equal(view.editor.output.props.canManageStructure, true);
     assert.equal((await view.editor.output.props.onUpdate('t1', { projectId: 'p2', wbsId: null })).ok, true);
@@ -385,7 +420,7 @@ test('yalnızca tekrar üretimi ve ardıl düzenlemesi de kaydedilmemiş taslak 
   const registry = createTaskEditorDraftRegistry();
   state.actions.registerTaskEditorDraft = registry.register;
   globalThis[CLIENT_STATE] = state;
-  const view = editorFor(false);
+  const view = editorFor(true);
   try {
     await view.editor.output.props.onUpdateRelatedTask('t2', { deps: [{ id: 't1', type: 'FS', lagDays: 0 }] });
     assert.equal(registry.hasPendingChanges('t1'), true);
@@ -401,14 +436,14 @@ test('yalnızca tekrar üretimi ve ardıl düzenlemesi de kaydedilmemiş taslak 
   assert.equal(registry.hasPendingChanges(), false);
 });
 
-for (const simple of [true, false]) {
-  for (const field of simple ? ['task', 'keyword'] : ['task', 'description']) {
-    test(`${simple ? 'Temel' : 'Kapsamlı'} Kip ${field}: ortada yazarken hiçbir çizim eski kontrollü değeri geri vermez`, () => {
+for (const planDetailsOpen of [false, true]) {
+  for (const field of ['task', 'description']) {
+    test(`plan ayrıntıları ${planDetailsOpen ? 'açıkken' : 'kapalıyken'} ${field}: ortada yazarken hiçbir çizim eski kontrollü değeri geri vermez`, () => {
       const state = fixture();
       const original = 'Başlangıç ve sonuç';
       state.selectedTask[field] = original;
       globalThis[CLIENT_STATE] = state;
-      const view = editorFor(simple);
+      const view = editorFor(planDetailsOpen);
       try {
         let value = original;
         let caret = 9;
@@ -435,14 +470,14 @@ test('dış görev güncellemesi dokunulmamış alanı yeniler; başlık taslağ
   let saved;
   state.actions.saveTaskEdits = async (edits) => { saved = edits; return { ok: false, error: { message: 'Sürüm çakışması' } }; };
   globalThis[CLIENT_STATE] = state;
-  const view = editorFor(false);
+  const view = editorFor(true);
   try {
     await view.editor.output.props.onUpdate('t1', { task: 'Başlığa ekledim' });
     view.sync();
     const external = { ...state.selectedTask, version: 'v2', description: 'Dışarıdan gelen not' };
     state.tasks = [external];
     view.editor.render({ ...view.editor.output.props, task: external, tasks: [external], projects: state.projects,
-      assignableProjects: [], people: state.people, currentUser: state.currentUser, scheduleRequests: [], simple: false });
+      assignableProjects: [], people: state.people, currentUser: state.currentUser, scheduleRequests: [] });
     view.drawer.render(view.editor.output.props);
     assert.equal(view.editor.output.props.task.task, 'Başlığa ekledim');
     assert.equal(view.editor.output.props.task.description, 'Dışarıdan gelen not');

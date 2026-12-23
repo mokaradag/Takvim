@@ -1,5 +1,7 @@
 'use client';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { DataTable } from '../../../components/DataTable.jsx';
+import { PAST_DATE_PRESETS, timestampDay } from '../../../components/dateMatchesFilter.js';
 import { Icons } from '../../../components/icons';
 import { GAUGE_KEYS, GAUGE_LABELS, TIME_RANGES, formatBytes, formatDuration, formatPercent, formatRelativeTime } from '../../../domain/observability/metrics.js';
 import { AdminSection } from '../components/AdminSection.jsx';
@@ -18,16 +20,6 @@ import { useAdminResource } from '../useAdminResource.js';
  * ölçülü sıklıkta okunur.
  */
 const PERFORMANCE_REFRESH_MS = 60000;
-
-const SORTABLE_COLUMNS = [
-  { id: 'operation', label: 'İşlem', align: 'left' },
-  { id: 'count', label: 'Sayı', align: 'right' },
-  { id: 'p50Ms', label: 'P50', align: 'right' },
-  { id: 'p95Ms', label: 'P95', align: 'right' },
-  { id: 'p99Ms', label: 'P99', align: 'right' },
-  { id: 'errorRate', label: 'Hata oranı', align: 'right' },
-  { id: 'lastSeenAt', label: 'Son görülme', align: 'right' }
-];
 
 function gaugePoints(gauges, key) {
   return (gauges?.[key] || []).map((point) => ({ bucketStart: point.bucketStart, value: point.value }));
@@ -71,49 +63,53 @@ function percentileText(value, approximate) {
   return approximate && text !== '—' ? `≈ ${text}` : text;
 }
 
-/** Metin ve tarih dışındaki sütunlar sayısal karşılaştırılır. */
-const TEXT_SORT_COLUMNS = new Set(['operation']);
-const DATE_SORT_COLUMNS = new Set(['lastSeenAt']);
+const measured = (key, label, render, extra = {}) => ({
+  key,
+  label,
+  type: 'number',
+  align: 'number',
+  className: 'tabular',
+  // ÖLÇÜLEMEYEN değer sıfır sayılmaz; iki yönde de en sonda kalır.
+  value: (row) => (row[key] == null || row[key] === '' ? null : Number(row[key])),
+  render,
+  ...extra,
+});
 
-function sortableNumber(key, row) {
-  const value = row?.[key];
-  if (value == null || value === '') return null;
-  const numeric = DATE_SORT_COLUMNS.has(key) ? new Date(value).getTime() : Number(value);
-  return Number.isFinite(numeric) ? numeric : null;
-}
+const OPERATION_COLUMNS = [
+  { key: 'operation', label: 'İşlem', type: 'text', className: 'sysadmin-op-name', value: (row) => row.operation },
+  measured('count', 'Sayı', (row) => row.count),
+  ...['50', '95', '99'].map((rank) => measured(`p${rank}Ms`, `P${rank}`, (row) => percentileText(row[`p${rank}Ms`], row.percentilesApproximate), { unit: ' ms' })),
+  measured('errorRate', 'Hata oranı', (row) => formatPercent(row.errorRate), {
+    unit: ' %',
+    value: (row) => (row.errorRate == null ? null : Number((row.errorRate * 100).toFixed(1))),
+  }),
+  {
+    key: 'lastSeenAt',
+    label: 'Son görülme',
+    type: 'date',
+    align: 'number',
+    className: 'muted',
+    presets: PAST_DATE_PRESETS,
+    value: (row) => timestampDay(row.lastSeenAt),
+    sortValue: (row) => row.lastSeenAt,
+    render: (row) => (row.lastSeenAt ? formatRelativeTime(row.lastSeenAt) : '—'),
+  },
+];
+const SLOWEST_FIRST = { key: 'p95Ms', dir: 'desc' };
 
 export function SystemPerformanceTab({ enabled = true }) {
   const [range, setRange] = useState('24h');
-  const [sort, setSort] = useState({ key: 'p95Ms', direction: 'desc' });
 
   const loader = useCallback((options) => loadSystemPerformanceRequest(range, options), [range]);
   const resource = useAdminResource(loader, { intervalMs: PERFORMANCE_REFRESH_MS, enabled });
   const data = resource.data?.range?.id === range ? resource.data : null;
 
-  const operations = useMemo(() => {
-    const rows = [...(data?.operations || [])];
-    const factor = sort.direction === 'asc' ? 1 : -1;
-    return rows.sort((left, right) => {
-      if (TEXT_SORT_COLUMNS.has(sort.key)) {
-        return String(left[sort.key] ?? '').localeCompare(String(right[sort.key] ?? ''), 'tr') * factor;
-      }
-      const a = sortableNumber(sort.key, left);
-      const b = sortableNumber(sort.key, right);
-      // ÖLÇÜLEMEYEN değer sıfır sayılmaz: artan sıralamada ölçümsüz satırlar
-      // gerçekten hızlı işlemlerin önüne geçerdi. Eksik değer her iki yönde de
-      // sonda kalır.
-      if (a == null && b == null) return 0;
-      if (a == null) return 1;
-      if (b == null) return -1;
-      return (a - b) * factor;
-    });
-  }, [data, sort]);
+  const operations = data?.operations || [];
 
   if (!enabled) {
     return (
       <AdminSection
         title="Başarım ölçümleri"
-        icon="Chart"
         empty
         emptyMessage="Demo Kipinde üretim başarım verisi okunmaz."
         emptyHint="Gerçek Sistem verisine geçerek P50/P95/P99, hata oranı ve kaynak eğilimlerini görüntüleyin."
@@ -132,7 +128,7 @@ export function SystemPerformanceTab({ enabled = true }) {
   const bucketSeconds = Math.round((data?.range?.bucketMs || 300000) / 1000);
 
   return (
-    <div className="col" style={{ gap: 14 }}>
+    <div className="sysadmin-sheet">
       <div className="sysadmin-toolbar">
         <div className="seg sysadmin-range" role="group" aria-label="Zaman aralığı">
           {Object.values(TIME_RANGES).map((option) => (
@@ -147,16 +143,11 @@ export function SystemPerformanceTab({ enabled = true }) {
             </button>
           ))}
         </div>
-        <div className="sysadmin-toolbar-right">
-          {notice && <span className="sysadmin-stale-note">{notice}</span>}
-          <button type="button" className="btn ghost sm" onClick={resource.refresh} disabled={resource.refreshing}>
-            <Icons.Refresh size={13} className={resource.refreshing ? 'sysadmin-spin' : ''} /> Yenile
-          </button>
-        </div>
+        <span className="sysadmin-stale-note" role="status" aria-live="polite">{notice}</span>
       </div>
 
       {data?.schemaReady === false && (
-        <div className="card sysadmin-warning" role="status">
+        <div className="sysadmin-warning" role="status">
           <Icons.Database size={14} aria-hidden="true" />
           Telemetri tabloları bulunamadı. <code>database/MR_Upgrade_0012_System_Observability.sql</code> betiği
           çalıştırılana kadar geçmiş eğilim saklanmaz; yalnızca bu sürecin belleğindeki özet gösterilir.
@@ -165,33 +156,30 @@ export function SystemPerformanceTab({ enabled = true }) {
 
       <AdminSection
         title="Özet"
-        icon="Activity"
         loading={resource.loading}
         error={requestError}
         description={approximate
-          ? 'Yüzdelikler birden çok kovanın ağırlıklı ortalamasıdır; “≈” ile işaretli değerler yaklaşıktır.'
+          ? '“≈” işaretli yüzdelikler ağırlıklı ortalamadır; kesin değer güncel penceredekidir.'
           : null}
       >
         <div className="sysadmin-tile-grid">
-          <MetricTile label="İstek sayısı" value={summary.count} unit="count" icon="Table" />
-          <MetricTile label="Hata oranı" value={summary.errorRate} unit="ratio" icon="Alert"
+          <MetricTile label="İstek sayısı" value={summary.count} unit="count" />
+          <MetricTile label="Hata oranı" value={summary.errorRate} unit="ratio"
             tone={summary.errorRate > 0 ? 'warn' : 'neutral'}
             hint={baselineNarrative(data?.baseline?.errorRate, { unit: 'ratio' })} />
-          <MetricTile label="Ortalama süre" value={summary.avgMs} unit="ms" icon="Clock" />
-          <MetricTile label="P50" value={percentileText(summary.p50Ms, approximate)} unit="raw" icon="Clock" />
-          <MetricTile label="P95" value={percentileText(summary.p95Ms, approximate)} unit="raw" icon="Clock"
+          <MetricTile label="Ortalama süre" value={summary.avgMs} unit="ms" />
+          <MetricTile label="P50" value={percentileText(summary.p50Ms, approximate)} unit="raw" />
+          <MetricTile label="P95" value={percentileText(summary.p95Ms, approximate)} unit="raw"
             hint={baselineNarrative(data?.baseline?.p95, { unit: 'ms' })} />
-          <MetricTile label="P99" value={percentileText(summary.p99Ms, approximate)} unit="raw" icon="Clock" />
-          <MetricTile label="En yavaş gözlem" value={summary.maxMs} unit="ms" icon="TrendUp" />
-          <MetricTile label="Güncel pencere" value={data?.live?.p95Ms} unit="ms" icon="Activity"
+          <MetricTile label="P99" value={percentileText(summary.p99Ms, approximate)} unit="raw" />
+          <MetricTile label="En yavaş gözlem" value={summary.maxMs} unit="ms" />
+          <MetricTile label="Güncel pencere" value={data?.live?.p95Ms} unit="ms"
             hint={data?.live?.count ? `${data.live.count} istek (son 15 dk)` : 'son 15 dakikada istek yok'} />
         </div>
       </AdminSection>
 
       <AdminSection
         title="Yanıt süresi dağılımı"
-        icon="Chart"
-        description="Kovalar arası yüzdelikler ağırlıklı ortalamadır; kesin değer güncel pencerede hesaplanır."
         loading={resource.loading}
       >
         <TrendChart
@@ -207,7 +195,7 @@ export function SystemPerformanceTab({ enabled = true }) {
       </AdminSection>
 
       <div className="sysadmin-chart-grid">
-        <AdminSection title="Hata oranı" icon="Alert" loading={resource.loading}>
+        <AdminSection title="Hata oranı" loading={resource.loading}>
           <TrendChart
             label="Hata oranı eğilimi"
             unit="ratio"
@@ -215,7 +203,7 @@ export function SystemPerformanceTab({ enabled = true }) {
             series={[{ id: 'error', label: 'Hata oranı', color: 'var(--status-overdue-ink)', points: (data?.series || []).map((row) => ({ bucketStart: row.bucketStart, value: row.errorRate })) }]}
           />
         </AdminSection>
-        <AdminSection title="İstek hacmi" icon="TrendUp" loading={resource.loading}>
+        <AdminSection title="İstek hacmi" loading={resource.loading}>
           <TrendChart
             label="İstek hacmi eğilimi"
             unit="count"
@@ -223,7 +211,7 @@ export function SystemPerformanceTab({ enabled = true }) {
             series={[{ id: 'count', label: 'İstek', color: 'var(--c-cyan)', points: (data?.series || []).map((row) => ({ bucketStart: row.bucketStart, value: row.count })) }]}
           />
         </AdminSection>
-        <AdminSection title={GAUGE_LABELS[GAUGE_KEYS.PROCESS_HEAP_USED]} icon="Layers" loading={resource.loading}>
+        <AdminSection title={GAUGE_LABELS[GAUGE_KEYS.PROCESS_HEAP_USED]} loading={resource.loading}>
           {/* Değerler BAYT'tır: birimsiz sayı olarak yazılırsa eksen ve nokta
               etiketleri okunamaz büyüklükte tam sayılar gösterir. */}
           <TrendChart
@@ -236,7 +224,7 @@ export function SystemPerformanceTab({ enabled = true }) {
         {/* Kuyruk DERİNLİĞİ (kayıt) ile kuyruk YAŞI (dakika) aynı eksene
             çizilemez: ölçekleri birbirini bastırır ve eksen iki ayrı birimi
             temsil etmiş olurdu. İki ayrı grafik kullanılır. */}
-        <AdminSection title={GAUGE_LABELS[GAUGE_KEYS.OUTLOOK_QUEUE_PENDING]} icon="Mail" loading={resource.loading}>
+        <AdminSection title={GAUGE_LABELS[GAUGE_KEYS.OUTLOOK_QUEUE_PENDING]} loading={resource.loading}>
           <TrendChart
             label="Outlook kuyruk derinliği"
             unit="count"
@@ -246,7 +234,7 @@ export function SystemPerformanceTab({ enabled = true }) {
             ]}
           />
         </AdminSection>
-        <AdminSection title={GAUGE_LABELS[GAUGE_KEYS.OUTLOOK_QUEUE_OLDEST_MINUTES]} icon="Clock" loading={resource.loading}>
+        <AdminSection title={GAUGE_LABELS[GAUGE_KEYS.OUTLOOK_QUEUE_OLDEST_MINUTES]} loading={resource.loading}>
           <TrendChart
             label="Outlook kuyruğunda en eski bekleyen kaydın yaşı"
             unit="minutes"
@@ -259,7 +247,6 @@ export function SystemPerformanceTab({ enabled = true }) {
         {/* Etkin ve sıradaki yapay zekâ istekleri aynı birimi (istek) taşır. */}
         <AdminSection
           title="Yapay zekâ yükü"
-          icon="Sparkles"
           loading={resource.loading}
           description={aiLoadDescription(gaugeInstanceCount(data?.gauges, [GAUGE_KEYS.AI_ACTIVE_REQUESTS, GAUGE_KEYS.AI_QUEUED_REQUESTS]))}
         >
@@ -277,8 +264,6 @@ export function SystemPerformanceTab({ enabled = true }) {
 
       <AdminSection
         title="Yavaş İşlemler"
-        icon="Table"
-        description="Ortalama gecikmeye göre en yavaş işlemler. Başlığa tıklayarak sıralayın."
         loading={resource.loading}
         error={requestError}
         empty={!resource.loading && !requestError && operations.length === 0}
@@ -287,47 +272,13 @@ export function SystemPerformanceTab({ enabled = true }) {
         <div className="sysadmin-table-wrap">
           {/* Tabloya ERİŞİLEBİLİR AD verilir; ekran okuyucu kullanıcısı sayfadaki
               öteki tablolardan ayırabilmelidir. */}
-          <table className="tbl sysadmin-table" aria-label="Yavaş işlemler">
-            <thead>
-              <tr>
-                {SORTABLE_COLUMNS.map((column) => (
-                  <th key={column.id} style={{ textAlign: column.align }} aria-sort={sort.key === column.id ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                    <button
-                      type="button"
-                      className="sysadmin-sort-btn"
-                      onClick={() => setSort((current) => ({
-                        key: column.id,
-                        direction: current.key === column.id && current.direction === 'desc' ? 'asc' : 'desc'
-                      }))}
-                    >
-                      {column.label}
-                      {sort.key === column.id && (sort.direction === 'asc' ? <Icons.ChevronUp size={11} /> : <Icons.ChevronDown size={11} />)}
-                    </button>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {operations.map((row) => (
-                <tr key={row.operation}>
-                  <td className="sysadmin-op-name">{row.operation}</td>
-                  <td className="tabular" style={{ textAlign: 'right' }}>{row.count}</td>
-                  <td className="tabular" style={{ textAlign: 'right' }}>{percentileText(row.p50Ms, row.percentilesApproximate)}</td>
-                  <td className="tabular" style={{ textAlign: 'right' }}>{percentileText(row.p95Ms, row.percentilesApproximate)}</td>
-                  <td className="tabular" style={{ textAlign: 'right' }}>{percentileText(row.p99Ms, row.percentilesApproximate)}</td>
-                  <td className="tabular" style={{ textAlign: 'right' }}>{formatPercent(row.errorRate)}</td>
-                  <td className="muted" style={{ textAlign: 'right' }}>{row.lastSeenAt ? formatRelativeTime(row.lastSeenAt) : '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <DataTable className="tbl sysadmin-table" aria-label="Yavaş işlemler" rows={operations} columns={OPERATION_COLUMNS}
+            rowKey={(row) => row.operation} initialSort={SLOWEST_FIRST} />
         </div>
       </AdminSection>
 
       <AdminSection
         title="Süreç ve sunucu kaynakları"
-        icon="Server"
-        description="Bu platformda ölçülemeyen değerler uydurulmaz; açıkça “ölçülemiyor” yazar."
         loading={resource.loading}
       >
         <div className="sysadmin-resource-grid">

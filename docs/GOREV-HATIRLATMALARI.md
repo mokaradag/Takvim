@@ -1,6 +1,6 @@
 # Görev hatırlatma e-postaları
 
-Hatırlatmalar Temel Kip ve Kapsamlı Kipte Gerçek Sistem verisi üzerinden çalışır. Demo kipinde gönderim eylemleri sunulmaz. Sistem Yönetimi → **Hatırlatma E-postaları** sekmesinde zamanlama, şablonlar, gönderim işlemleri ve geçmiş yönetilir.
+Hatırlatmalar Gerçek Sistem verisi üzerinden çalışır. Demo kipinde gönderim eylemleri sunulmaz. Sistem Yönetimi → **Hatırlatma E-postaları** sekmesinde zamanlama, şablonlar, gönderim işlemleri ve geçmiş yönetilir.
 
 ## Gönderim yolları
 

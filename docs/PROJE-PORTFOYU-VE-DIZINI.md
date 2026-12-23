@@ -6,19 +6,19 @@ Bu belge, MERGEN Rota'nın yüzlerce proje ve binlerce personel bulunan Gerçek 
 
 Proje veya personel seçen uzun listeler yerel HTML `select` alanları yerine canlı arama destekli `SearchableSelect` bileşenini kullanır. Arama Türkçe yerel ayarına göre çalışır ve proje kodu, proje adı, proje türü; personelde ise ad, sicil, unvan ve organizasyon alanlarını tarar. Sonuç listesi sınırlı sayıda kayıt oluşturur; daha ayrıntılı arama yapıldıkça liste daralır.
 
-`Aktif çalışma alanı`, Temel Kip proje seçimi, Yeni Proje sorumlusu, Proje Tanımı içindeki manuel proje sorumlusu, görev çekmecesindeki proje/sorumlu/WBS/etiket/öncül görev seçimleri, Görevler sayfasındaki kurumsal seçimler ve iş dağılım ağacındaki taşıma/üst düğüm seçimleri bu ortak davranışı kullanır.
+`Aktif çalışma alanı`, yeni görev penceresindeki proje seçimi, Yeni Proje sorumlusu, Proje Tanımı içindeki manuel proje sorumlusu, görev çekmecesindeki proje/sorumlu/WBS/etiket/öncül görev seçimleri, Görevler sayfasındaki kurumsal seçimler ve iş dağılım ağacındaki taşıma/üst düğüm seçimleri bu ortak davranışı kullanır.
 
 Ham `<select>` yalnızca sabit ve kısa numaralandırmalar için kalır: ilişki türü (FS/SS/FF/SF), gecikme birimi ve takvimdeki ay/yıl seçimi.
 
-Açılır panelin yerleşim ve katman sözleşmesi `TEMEL-KIP-VE-ARAYUZ.md` içinde tanımlanır. Panel `document.body` altına taşınır; bu sayede daraltılmış veya geçici açılmış kenar çubuğunun boyutu ve yığın bağlamı listeyi etkilemez.
+Açılır panelin yerleşim ve katman sözleşmesi `ARAYUZ-DAVRANISLARI.md` içinde tanımlanır. Panel `document.body` altına taşınır; bu sayede daraltılmış veya geçici açılmış kenar çubuğunun boyutu ve yığın bağlamı listeyi etkilemez.
 
 ## Görevler sayfasında kurumsal daraltma
 
-Temel ve Kapsamlı Kipteki Görevler ile Kapsamlı Kipteki Kanban araç çubuğu **Direktörlük → Müdürlük → Birim** seçimlerini taşır. Görünen ad kimlik değildir: müdürlük anahtarı direktörlük yolunu, birim anahtarı direktörlük ve müdürlük yolunu birlikte taşır. Bu nedenle farklı dallardaki aynı adlı müdürlükler ve birimler çakışmaz. Alt düzey seçimi üst yolu türetir; üst düzey değişikliği artık geçersiz alt seçimi temizler.
+Liste, Takvim ve Kanban araç çubuğu **Direktörlük → Müdürlük → Birim** seçimlerini taşır. Görünen ad kimlik değildir: müdürlük anahtarı direktörlük yolunu, birim anahtarı direktörlük ve müdürlük yolunu birlikte taşır. Bu nedenle farklı dallardaki aynı adlı müdürlükler ve birimler çakışmaz. Alt düzey seçimi üst yolu türetir; üst düzey değişikliği artık geçersiz alt seçimi temizler.
 
 Kurumsal yol semantiğinin sahibi `src/domain/organization/organizationHierarchy.js` dosyasıdır; Ekip ve Görevler aynı işlevleri kullanır. Görev-sorumlu eşleşmesi `src/domain/organization/taskOrganizationFilter.js` içinde kişi kimliğine göre bir kez indekslenir. Çok sorumlulu görev, sorumlulardan **en az biri** seçili yolda olduğunda eşleşir. Seçenek listesi geçici tablo fasetlerinden değil mevcut yetkili çalışma alanı görevlerinin projekte edilmiş sorumlularından üretilir.
 
-Bu bölüm bir yetkilendirme kuralı tanımlamaz. İşlem sırası yetkili anlık görüntü ve çalışma alanı/proje seçiminden sonra başlar; kurumsal seçim yalnızca eldeki görevleri azaltabilir. Temel/Kapsamlı Kip ve Görevler/Kanban aynı oturumluk seçimi paylaşır. Kanban araması kurumsal süzgeçten geçen görevleri daraltır; sürükleme ve kolon sayıları yalnızca bu sonuçları kullanır. Otomatik veri yenilemesi geçerli yolu korur; yeni projeksiyonda bir alt yol kaybolursa seçim en yakın geçerli üst kapsama indirilir.
+Bu bölüm bir yetkilendirme kuralı tanımlamaz. İşlem sırası yetkili anlık görüntü ve çalışma alanı/proje seçiminden sonra başlar; kurumsal seçim yalnızca eldeki görevleri azaltabilir. Liste, Takvim ve Kanban aynı oturumluk seçimi paylaşır. Kanban araması kurumsal süzgeçten geçen görevleri daraltır; sürükleme ve kolon sayıları yalnızca bu sonuçları kullanır. Otomatik veri yenilemesi geçerli yolu korur; yeni projeksiyonda bir alt yol kaybolursa seçim en yakın geçerli üst kapsama indirilir.
 
 ## Proje türleri
 
@@ -71,7 +71,7 @@ Ekip görünümü tüm personel için büyük kartlar oluşturmaz. Başlangıç 
 
 Görev sayıları tek geçişte personel kimliğine göre dizinlenir. Böylece eski `personel × görev` taraması yerine yaklaşık `personel + atama` maliyetli hesaplama kullanılır. Personel sonuçları artımlı yüklenir.
 
-Direktörlüğü tanımlı olmayan personel de dizinde yer alır. Kurumsal rehberde bazı çalışanların yalnızca yöneticisi bilinir; önceki sürümde başlangıç görünümü yalnızca direktörlük değeri dolu olanları grupladığı için bu kişiler hiçbir kartta görünmüyordu. Artık "Direktörlük tanımsız" ayrı bir özet kartı ve ayrı bir süzgeç seçeneğidir. Eşleşme kuralı ortak `src/domain/organization/organizationHierarchy.js` modülünde tanımlıdır; eski `teamDirectoryPolicy.js` içe aktarma yolu geriye uyumluluk için bu ortak işlevi yeniden dışa aktarır.
+Direktörlüğü tanımlı olmayan personel de dizinde yer alır. Kurumsal rehberde bazı çalışanların yalnızca yöneticisi bilinir; önceki sürümde başlangıç görünümü yalnızca direktörlük değeri dolu olanları grupladığı için bu kişiler hiçbir kartta görünmüyordu. Artık "Direktörlük tanımsız" ayrı bir süzgeç seçeneğidir. Eşleşme kuralı ortak `src/domain/organization/organizationHierarchy.js` modülünde tanımlıdır.
 
 Dizin kartı ile tablo başlığı sayfa kaydırılırken sabit kalır: sayfa `.content` yüksekliğini doldurur, kaydırma yalnızca personel tablosuna aittir.
 
@@ -111,7 +111,7 @@ düğmesinin metni **"Filtreleri temizle"** olup her iki konumdaki tüm süzgeç
 ve genel aramayı sıfırlar.
 
 Ortak hiyerarşi kuralları `src/domain/organization/organizationHierarchy.js`, Ekip
-sıralama kuralları `src/features/team/teamFilterPolicy.js` içindedir ve
+sütunları `src/features/team/teamColumns.js` içindedir ve
 `test/team-directory-filtering-e2e.test.mjs` ile tek başına sınanır.
 
 ## Görev sorumlusu ataması
@@ -146,6 +146,6 @@ Gerçek Sistem kayıtları için şu korumalar uygulanır:
 - Var olan proje, WBS ve görev nesnelerinde arayüzün düşürdüğü `version` alanı, kayıttan önce mevcut durumdan geri yüklenir. Böylece güncelleme işlemi yanlışlıkla oluşturma olarak yorumlanmaz ve “Kayıt kimliği zaten kullanılıyor” çatışması oluşmaz.
 - Kayıt yanıtındaki yetkili satırlar **proje kayıtları dâhil** duruma uygulanır. Aksi hâlde proje sürüm anahtarı eskir ve aynı projenin ikinci güncellemesi (örneğin `Proje rengi` değişikliği) oluşturma çakışması olarak reddedilir. Depo projeyi hiç yankılamazsa sürümsüz yerel kopya saklanmaz; yetkili anlık görüntü yeniden yüklenir.
 - Gerçek Sistem istemcisi proje, WBS, görev, takvim ve bağımlılık kimliklerini API isteğinden önce UUID olarak doğrular. İstemci ön ekli kimliklerin sonundaki UUID güvenli biçimde ayrıştırılır. Doğrulama başarısız olduğunda ileti hangi alanın hatalı olduğunu ve **alınan değeri** açıkça belirtir; genel bir “geçerli UUID olmalıdır” uyarısı sorunlu kaydın bulunmasını imkânsız kılıyordu.
-- İkincil yazmalar asıl işlemi engellemez. Temel Kipte etiket kataloğuna ekleme başarısız olsa bile görev kaydı oluşturulur ve kullanıcıya uyarı gösterilir.
+- İkincil yazmalar asıl işlemi engellemez. Etiket kataloğuna ekleme başarısız olsa bile görev kaydı oluşturulur ve kullanıcıya uyarı gösterilir.
 
 Görev oluşturma eylemine yanlışlıkla React tıklama olayı geçirilmesi de eylem kancasında ayıklanır.

@@ -73,7 +73,7 @@ Mevcut Görev/WBS değişiklikleri kanonik durumda kötümser yaklaşım kullan�
 
 Bütün depo değişiklikleri tek sıralı kuyruktan geçer; gecikmiş yanıtlar yeni düzenlemeyi ezemez, yapısal işlemler sıra dışında tamamlanamaz. Sık Görev Ayrıntısı yamaları kayıttan önce görev başına birleştirilir; ayrık ve yıkıcı işlemler önce bağımlı bekleyen yamaları gönderir.
 
-Her yenileme de sıralı kalıcılık sınırından geçer. Önce bekleyen yamalar gönderilir; çözülmemiş başarısız görev yamaları atılmadan otomatik yenilemeyi engeller; ortak etkin yük koruması manuel/otomatik yarışını önler. Otomatik yükleme sırasında gelen manuel talep, sessiz arka plan hatası anlamını devralmak yerine bir kez arkasına alınır. Başarılı anlık görüntüler yapısal paylaşımla uzlaştırılır; değişmeyen iş verisi özellik ağaçlarını gereksiz yenilemez, arayüz durumunu sıfırlamaz. Görevler kurumsal seçiminin (`directorate → department → unit`) sahibi `TaskOrganizationFilterProvider` olup `AppShell` tarafından anahtarlı kipe özgü görünüm dışında kurulur; otomatik yenileme ve Temel/Kapsamlı geçişleri seçimi korur. Yenilenen yetkili projeksiyon seçili alt yolu yalnızca artık görünür görev sorumlusu tarafından temsil edilmiyorsa budar.
+Her yenileme de sıralı kalıcılık sınırından geçer. Önce bekleyen yamalar gönderilir; çözülmemiş başarısız görev yamaları atılmadan otomatik yenilemeyi engeller; ortak etkin yük koruması manuel/otomatik yarışını önler. Otomatik yükleme sırasında gelen manuel talep, sessiz arka plan hatası anlamını devralmak yerine bir kez arkasına alınır. Başarılı anlık görüntüler yapısal paylaşımla uzlaştırılır; değişmeyen iş verisi özellik ağaçlarını gereksiz yenilemez, arayüz durumunu sıfırlamaz. Görevler kurumsal seçiminin (`directorate → department → unit`) sahibi `TaskOrganizationFilterProvider` olup `AppShell` tarafından anahtarlı sayfa görünümünün dışında kurulur; otomatik yenileme ve plan görünümleri arasındaki geçiş seçimi korur. Yenilenen yetkili projeksiyon seçili alt yolu yalnızca artık görünür görev sorumlusu tarafından temsil edilmiyorsa budar.
 
 Çalışma alanı düzenlemesinin tek kesin kaynağı vardır:
 
@@ -108,7 +108,7 @@ CPM, `src/state/selectors/scheduleSelectors.js` içindeki türetilmiş uygulama 
 
 Özet, Görevler, Takvim, Kanban, Raporlar ve Ekip çalışma alanı kapsamlı kancaları kullanır. Ayarlar genel kalır. WBS ağırlıkla proje odaklıdır ve ortak alan hiyerarşi seçicilerini kullanır.
 
-Yeniden kullanılabilir saf kurallar büyük `.jsx` çizim gövdeleri dışında bulunur; yalın Node testleri bunları sınayabilir. `domain/organization/organizationHierarchy.js`, Ekip ve Görevler'in ortak kararlı hiyerarşik yol anahtarları, seçenek üretimi, eşleştirme ve seçim budamasını yönetir. `domain/organization/taskOrganizationFilter.js`, Ekip özellik mantığını almadan kararlı sorumlu kimliği dizinleme, korumalı eski ad uyumluluğu ve herhangi bir sorumlunun eşleşmesiyle görev eşleştirme ekler. Yalnızca Ekip sıralaması `features/team/teamFilterPolicy.js` içinde kalır; `features/wbs/wbsTreeViewPolicy.js` ile `features/simple/simpleModePolicy.js` özelliklerine özgü kuralları korur.
+Yeniden kullanılabilir saf kurallar büyük `.jsx` çizim gövdeleri dışında bulunur; yalın Node testleri bunları sınayabilir. `domain/organization/organizationHierarchy.js`, Ekip ve Görevler'in ortak kararlı hiyerarşik yol anahtarları, seçenek üretimi, eşleştirme ve seçim budamasını yönetir. `domain/organization/taskOrganizationFilter.js`, Ekip özellik mantığını almadan kararlı sorumlu kimliği dizinleme, korumalı eski ad uyumluluğu ve herhangi bir sorumlunun eşleşmesiyle görev eşleştirme ekler. Ekip sütunları ve yük hesabı `features/team/teamColumns.js` ile `teamLoad.js`, ana sayfa bileşen kataloğu `features/dashboard/homeLayout.js`, Yapı ağacı kuralları `features/wbs/wbsTreeViewPolicy.js` içindedir.
 
 Portföy Gantt mevcut portföy odaklı uygulamayı korur. Proje çalışma alanı varsayılan WBS hiyerarşisidir; özet satırları/çubukları yapay görev değil, türetilmiş görünüm verisidir. Sorumlu/CPM ayrıntısı için mevcut Gantt kullanılabilir. İki Gantt yolu da doğrudan `calculateCpm()` çağırmaz.
 
@@ -118,7 +118,7 @@ Görev Ayrıntısı güncel plan, hedef, gerçekleşen, kalan süre, Proje ve WB
 
 `components/shell`; uygulama çerçevesi, asenkron yükleme/hata sınırı, kalıcılık durum göstergesi, kararlı kimlikli çalışma alanı seçici, gezinme, komut paleti, karşılama ekranı, logo ve doğrulanmış kenar çubuğu kullanıcı panelini içerir. Kenar çubuğu genişlik/sabitleme durumu yerel kalıcı sunum tercihidir; yetkilendirme veya depo durumuna girmez. `components/ui.jsx` ve `components/ui-extras.jsx` yeniden kullanılabilir görsel temel bileşenler olarak kalır.
 
-`components/Loader.jsx`, görev oluşturma, çekmeceler, dışa aktarma menüsü ve kalıcılık şeridinin kullandığı ortak yükleme göstergelerini (`Spinner`, `ButtonSpinner`, `SavingOverlay`) yönetir; hiçbir özellik kendi dönen göstergesini tanımlamaz.
+`components/Loader.jsx`, görev oluşturma, çekmeceler, dışa aktarma menüsü ve kalıcılık şeridinin kullandığı ortak yükleme göstergelerini (`Spinner`, `ButtonSpinner`) yönetir; hiçbir özellik kendi dönen göstergesini tanımlamaz.
 
 `Avatar`/`AvatarStack`, güvenilir baş harf yedeğiyle kurumsal fotoğrafları gösterir. Uygulama durumunu içe aktarmamalıdır; bu nedenle kabuk kişi dizinini `components/PeopleDirectoryContext.jsx` üzerinden sağlar. Saf çözümleme kuralları `components/avatarIdentity.js`, tek URL kurucu `lib/userPhoto.js` içindedir. Kimlik çözümü önce verilen kişiyi, sonra kanonik id/Sicil'i, en son görüntüleme adını tercih eder; belirsiz ad iki personel arasında tahmin yapmaz.
 
@@ -156,7 +156,7 @@ Yönetici çalıştırma ucu hatırlatma ve Outlook turlarını bağımsız baş
 
 ### Sunum ve biçimlendirme sorumluluğu
 
-Sunum da alan, zamanlama, veri ve durum mimarisiyle aynı sorumluluk kuralını izler: güncel davranışı zamana dayalı geçersiz kılma zinciri değil, sahibi bileşen/özellik tanımlar. `src/app/globals.css` genel tasarım değişkenleri/temel bileşenleri; `src/app/styles/shell.css` uygulama çerçevesini; `dashboard.css` Özet yapısını; `components.css` ortak görsel/bileşen, form ve tablo sözleşmelerini; `features.css` Gantt, WBS ve Görev Ayrıntısı yerleşim bölümlerini; `simple-mode.css` Temel Kipi; `experience.css` kip/ayarlar/yardım sunumunu yönetir.
+Sunum da alan, zamanlama, veri ve durum mimarisiyle aynı sorumluluk kuralını izler: güncel davranışı zamana dayalı geçersiz kılma zinciri değil, sahibi bileşen/özellik tanımlar. `src/app/globals.css` genel tasarım değişkenleri/temel bileşenleri; `src/app/styles/shell.css` uygulama çerçevesini; `dashboard.css` Özet yapısını; `components.css` ortak görsel/bileşen, form ve tablo sözleşmelerini; `features.css` Gantt, WBS ve Görev Ayrıntısı yerleşim bölümlerini; `task-editor.css` yeni görev penceresini; `stage.css` karşılama ve günün özetini; `experience.css` ayarlar/yardım sunumunu yönetir.
 
 Genel görsel temel bileşenler `src/components` altında; kabuk sunumu kabuk sorumluluğunda; özelliğe özgü yerleşim ilgili özellik biçim kaynağında bulunur. Kök genel biçimler `fixes`/`followup`/`polish` katmanları dizisine dönüşmemelidir. Statik uygulama yapısı satır içi biçim metni veya çocuk konumundan çıkarılmak yerine anlamsal sınıflarla sunulmalıdır. Renk ve hesaplanan genişlik gibi dinamik çalışma zamanı değerleri satır içinde kalabilir.
 
@@ -245,7 +245,7 @@ Kalıcı şema Proje → WBS → Aktivite ilişkilerini ayrı kararlı kimlikler
 
 ## Talep geçmişi ve görev ayrıntı katmanı
 
-Genel anlık görüntü `scheduleRequests` içinde en fazla sekiz önizleme, `scheduleRequestSummary` içinde sayaçlar taşır. Talepler sayfası ve görevdeki bekleyen öneri `schedule-changes` GET sorgularıyla ayrı yüklenir; geçmiş büyüklüğü uygulama bağlamını büyütmez. SQL okuma/temizleme ayrı bildirim tablosuna gider. KPI modalı zaten yetkilendirilmiş ve Özet tarafından daraltılmış görevleri yerel olarak arar/sayfalar. İki görev panelinde ikinci bir alan kopyası bulunmaz; `TaskEditor` taslağı tek kaynaktır. [Akış ve API](TALEPLER-VE-BILDIRIMLER.md), [arayüz sözleşmesi](TEMEL-KIP-VE-ARAYUZ.md).
+Genel anlık görüntü `scheduleRequests` içinde en fazla sekiz önizleme, `scheduleRequestSummary` içinde sayaçlar taşır. Talepler sayfası ve görevdeki bekleyen öneri `schedule-changes` GET sorgularıyla ayrı yüklenir; geçmiş büyüklüğü uygulama bağlamını büyütmez. SQL okuma/temizleme ayrı bildirim tablosuna gider. KPI modalı zaten yetkilendirilmiş ve Özet tarafından daraltılmış görevleri yerel olarak arar/sayfalar. İki görev panelinde ikinci bir alan kopyası bulunmaz; `TaskEditor` taslağı tek kaynaktır. [Akış ve API](TALEPLER-VE-BILDIRIMLER.md), [arayüz sözleşmesi](ARAYUZ-DAVRANISLARI.md).
 
 
 ### Atama koordinasyonu ve birleşik bildirim mimarisi

@@ -1,10 +1,10 @@
 'use client';
 import { useEffect as useEffect2, useMemo as useMemo2, useRef as useRef2, useState as useState2 } from 'react';
 import { Icons } from '../../components/icons';
-import { resolvePriority } from '../../domain/constants';
 import { fmt, diffDays, today } from '../../scheduling/dates';
-import { projectColorVar, dataInk } from '../../lib/colors';
-import { AvatarStack } from '../../components/ui';
+import { projectColorVar } from '../../lib/colors';
+import { AvatarStack, PriorityLabel } from '../../components/ui';
+import { GrowingList } from '../../components/GrowingList.jsx';
 import { TaskKeyword } from '../../components/TaskKeyword';
 import { Tooltip, InfoButton, AnimatedNumber } from '../../components/ui-extras';
 import { useTasks, usePeople, useTaskActions } from '../../state/hooks';
@@ -88,7 +88,8 @@ export function KanbanView() {
 
   const onDragStart = (id) => setDragId(id);
   const onDragEnd = () => { setDragId(null); setDragOver(null); };
-  const onDropTo = (colId) => {
+  const [moveError, setMoveError] = useState2(null);
+  const onDropTo = async (colId) => {
     if (!dragId) return;
     const id = dragId;
     // Aynı sütuna bırakmak bir DEĞİŞİKLİK değildir: yama gönderilirse sunucuya
@@ -99,7 +100,12 @@ export function KanbanView() {
     setDragOver(null);
     if (!current) return;
     if (unchanged) return;
-    onUpdateTask(id, { status: colId });
+    setMoveError(null);
+    const result = await onUpdateTask(id, { status: colId });
+    if (result?.ok === false) {
+      setMoveError(result.error?.message || null);
+      return;
+    }
     setFlashId(id);
     clearTimeout(flashTimer.current);
     flashTimer.current = setTimeout(() => setFlashId(null), 700);
@@ -107,6 +113,7 @@ export function KanbanView() {
 
   return (
     <div className="kanban-page col">
+      {moveError && <div role="alert">{moveError}</div>}
       <div className="row tasks-toolbar">
         <div className="topbar-search tasks-toolbar-search">
           <Icons.Search size={14} />
@@ -177,12 +184,11 @@ export function KanbanView() {
               onDragLeave={() => setDragOver(null)}
               onDrop={() => onDropTo(c.id)}
             >
-              {items.map((t, i) => {
+              <GrowingList items={items}>{(t, i) => {
                 const today_ = today();
                 const days = t.targetFinish ? diffDays(t.targetFinish, today_) : null;
                 const overdue = t.status !== 'done' && days != null && days < 0;
                 const color = projectColorVar(t.proje);
-                const prio = resolvePriority(t.priority);
                 return (
                   <Tooltip
                     key={t.id}
@@ -192,7 +198,7 @@ export function KanbanView() {
                     content={<>
                       <div className="rt-row"><span className="rt-label">Proje</span><span className="rt-val">{t.proje}</span></div>
                       <div className="rt-row"><span className="rt-label">Etiket</span><span className="rt-val">{t.keyword}</span></div>
-                      <div className="rt-row"><span className="rt-label">Öncelik</span><span className="rt-val" style={{ color: dataInk(prio.color) }}>{prio.label}</span></div>
+                      <div className="rt-row"><span className="rt-label">Öncelik</span><span className="rt-val"><PriorityLabel value={t.priority} /></span></div>
                       <div className="rt-sep" />
                       {/* `sorumlu` her kayıtta dizi DEĞİLDİR (Gantt görünümü aynı alanı zaten
                           korumalı okur); korumasız `join`, sorumlusuz tek bir görev
@@ -203,7 +209,7 @@ export function KanbanView() {
                       <div className="rt-row"><span className="rt-label">Sorumlu</span><span className="rt-val">{Array.isArray(t.sorumlu) ? t.sorumlu.join(', ') || '—' : '—'}</span></div>
                       <div className="rt-row"><span className="rt-label">Başlangıç</span><span className="rt-val">{fmt(t.plannedStart, 'dd MMM yyyy')}</span></div>
                       <div className="rt-row"><span className="rt-label">Bitiş</span><span className="rt-val">{fmt(t.plannedFinish, 'dd MMM yyyy')}</span></div>
-                      <div className="rt-row"><span className="rt-label">Hedef</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue-ink)' } : null}>{t.targetFinish ? fmt(t.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
+                      <div className="rt-row"><span className="rt-label">Termin</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue-ink)' } : null}>{t.targetFinish ? fmt(t.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
                       {t.progress != null && t.progress > 0 && (
                         <>
                           <div className="rt-row"><span className="rt-label">İlerleme</span><span className="rt-val">{t.progress}%</span></div>
@@ -253,14 +259,14 @@ export function KanbanView() {
                     <div className="k-bottom">
                       <span className={`k-date${overdue ? ' late' : ''}`}>
                         <Icons.Clock size={11} />
-                        {days == null ? 'Hedef yok' : overdue ? `${Math.abs(days)} gün geçti` : days === 0 ? 'Bugün' : days <= 7 ? `${days} gün` : fmt(t.targetFinish)}
+                        {days == null ? 'Termin yok' : overdue ? `${Math.abs(days)} gün geçti` : days === 0 ? 'Bugün' : days <= 7 ? `${days} gün` : fmt(t.targetFinish)}
                       </span>
                       <AvatarStack names={t.sorumlu} personIds={t.assigneeIds} people={t.assigneeAvatarIdentities} max={3} size="sm" />
                     </div>
                   </div>
                   </Tooltip>
                 );
-              })}
+              }}</GrowingList>
               {items.length === 0 && (
                 <div className="empty" style={{ padding: 24, fontSize: 12 }}>{hasFilters ? 'Eşleşen görev bulunamadı.' : 'Buraya sürükle'}</div>
               )}

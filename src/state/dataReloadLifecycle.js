@@ -10,12 +10,13 @@ import { shouldSurfaceAutomaticRefreshFailure } from './automaticDataRefresh.js'
  */
 export function dataReloadSingleFlightOptions(refreshMode = 'manual', {
   discardFailedTaskUpdates = false,
-  preserveFailedTaskUpdates = false
+  preserveFailedTaskUpdates = false,
+  recentTasksOnly = false
 } = {}) {
   return {
     skipIfBusy: refreshMode === 'automatic',
     operationKind: refreshMode,
-    requestKey: `${refreshMode}:${discardFailedTaskUpdates ? 1 : 0}:${preserveFailedTaskUpdates ? 1 : 0}`
+    requestKey: `${refreshMode}:${discardFailedTaskUpdates ? 1 : 0}:${preserveFailedTaskUpdates ? 1 : 0}${recentTasksOnly ? ':recent' : ''}`
   };
 }
 
@@ -37,7 +38,8 @@ export function createDataReloadOperation({
   return async function runDataReload({
     discardFailedTaskUpdates = false,
     preserveFailedTaskUpdates = false,
-    refreshMode = 'manual'
+    refreshMode = 'manual',
+    recentTasksOnly = false
   } = {}) {
     const flushResult = await persistence.flush();
     if (!flushResult.ok) return flushResult;
@@ -58,7 +60,16 @@ export function createDataReloadOperation({
       // yenidir ve anlık görüntü onu geri almamalıdır (bkz. appState ·
       // notifications/inbox-refreshed).
       const inboxSequence = typeof beginInboxRead === 'function' ? beginInboxRead() : null;
-      const result = await loadApplicationData(repository, { refreshMode });
+      const retain = preserveFailedTaskUpdates && persistence.hasFailedTaskUpdates?.();
+      let result = await loadApplicationData(repository, { refreshMode, recentTasksOnly: recentTasksOnly && !retain });
+      if (!request.isCurrent()) return request.settle(result);
+
+      // Seçim okuma sırasında değişebilir. Eksik satırın yetkisini bellekteki kopyadan çıkaramayız.
+      const selected = getState().selectedTaskId;
+      if (result.ok && result.snapshot.unloadedTasks && selected
+        && !result.snapshot.tasks.some((task) => task.id === selected)) {
+        result = await loadApplicationData(repository, { refreshMode });
+      }
       if (!request.isCurrent()) return request.settle(result);
 
       if (result.ok) {

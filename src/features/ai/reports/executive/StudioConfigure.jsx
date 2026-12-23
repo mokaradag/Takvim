@@ -3,6 +3,7 @@ import React, { useId, useMemo, useRef, useState } from 'react';
 import { ReportRequestError, resolveReportPeriod } from '../../../../domain/ai/report/reportRequest.js';
 import { businessDate } from '../../../../domain/calendar/businessDate.js';
 import { Icons } from '../../../../components/icons';
+import { SwitchTrack } from '../../../../components/Switch.jsx';
 import { SearchableSelect } from '../../../../components/SearchableSelect';
 import {
   normalizeUntrustedShortText,
@@ -203,8 +204,8 @@ function Field({ label, hint, children, id, error = null }) {
 }
 
 function Segmented({ labelledBy, value, items, onChange, name }) {
-  return <div className="ers-segmented" role="radiogroup" aria-labelledby={labelledBy}>
-    {items.map((item) => <label key={item.value} className={`ers-segment${value === item.value ? ' is-active' : ''}`}>
+  return <div className="seg" role="radiogroup" aria-labelledby={labelledBy}>
+    {items.map((item) => <label key={item.value} className={value === item.value ? 'is-active' : ''}>
       <input type="radio" name={name} value={item.value} checked={value === item.value} onChange={() => onChange(item.value)} />
       <span>{item.label}</span>
     </label>)}
@@ -634,8 +635,8 @@ function SmartComponentsField({ config, onChange, structureHeadings, loadingDraf
 function ToggleField({ label, description, checked, onChange, disabled = false }) {
   const id = useId();
   return <button type="button" role="switch" aria-checked={checked} aria-labelledby={id}
-    aria-describedby={description ? `${id}-aciklama` : undefined} disabled={disabled} className={`toggle-field ers-toggle${checked ? ' is-on' : ''}`} onClick={() => onChange(!checked)}>
-    <span className="toggle-switch" aria-hidden="true"><span className="toggle-knob" /></span>
+    aria-describedby={description ? `${id}-aciklama` : undefined} disabled={disabled} className="toggle-field ers-toggle" onClick={() => onChange(!checked)}>
+    <SwitchTrack />
     <span className="toggle-field-text"><strong id={id}>{label}</strong>{description && <small id={`${id}-aciklama`}>{description}</small>}</span>
   </button>;
 }

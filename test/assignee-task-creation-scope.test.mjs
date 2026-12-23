@@ -110,14 +110,11 @@ test('istemci tek merkezi modelle PARTIAL projede dar sorumlu oluşturma kapsam�
   assert.deepEqual(taskAssignableProjects(removed), []);
 });
 
-test('Temel ve Kapsamlı Kip aynı merkezi görev oluşturma uygunluk listesini kullanır', () => {
-  const advanced = read('src/features/tasks/TasksView.jsx');
-  const simpleTasks = read('src/features/tasks/SimpleTasksView.jsx');
-  const quickEntry = read('src/features/simple/SimpleModePanel.jsx');
-  assert.match(advanced, /useTaskAssignableProjects\(\)/);
-  assert.match(simpleTasks, /useTaskAssignableProjects\(\)/);
-  assert.match(quickEntry, /useTaskAssignableProjects\(\)/);
-  assert.match(quickEntry, /selectedCreationScope === 'ASSIGNEE_CREATE'/);
+test('yeni görev penceresi ve proje seçicisi aynı merkezi uygunluk listesini kullanır', () => {
+  assert.match(read('src/features/task-detail/useNewTask.jsx'), /useTaskAssignableProjects\(\)/);
+  assert.match(read('src/features/task-detail/useTaskEditorFields.jsx'), /useTaskAssignableProjects\(\)/);
+  // Yalnızca kendine görev açılabilen projede sorumlu seçimi kapalıdır.
+  assert.match(read('src/features/task-detail/TaskDetailOverlay.jsx'), /selfOnly=\{creationScope === 'ASSIGNEE_CREATE'\}/);
 });
 
 test('yetkili görev sorumlusu doğrudan sunucu isteğiyle aynı projede kendisine görev oluşturabilir', async () => {

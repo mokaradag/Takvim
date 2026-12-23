@@ -195,7 +195,7 @@ test('sorumlu SQL işi ana faza taşınır; ölçüm sınırları ve hata anlam�
   const main = read('../src/server/repository/sqlAppRepository.js');
   const projected = read('../src/server/repository/projectedSqlAppRepository.js');
   const route = read('../src/app/api/mergen-rota/snapshot/route.js');
-  assert.match(main, /observePhase\('phase.snapshot.main-query', \(\) => loadSnapshotFrom\(connection, auth\)\)/);
+  assert.match(main, /observePhase\('phase.snapshot.main-query', \(\) => loadSnapshotFrom\(connection, auth, options\)\)/);
   assert.match(main, /observePhase\('phase.snapshot.authorization'/);
   for (const phase of ['transaction', 'default-calendar', 'schedule-inbox', 'session', 'catalog']) {
     assert.ok(projected.includes(`phase.snapshot.${phase}`));

@@ -85,24 +85,19 @@ test("seçili proje kimliği ayrı kod ve ad biçimini kullanır ve denetimlerle
   assert.doesNotMatch(css, /\.theme-light \.topbar-project-context strong\.topbar-project-name/);
 });
 
-test("durum dağılımı kabul edilmiş tam boyutlarla anlamsal pano yapısını kullanır", () => {
-  const css = read('src/app/styles/dashboard.css');
-  const dashboard = read('src/features/dashboard/DashboardView.jsx');
-  const ui = read('src/components/ui.jsx');
+test("durum dağılımı anlamsal sınıflarla çizilir ve kart konumuna bağlı değildir", () => {
+  const css = read('src/app/styles/widgets.css');
+  const charts = read('src/features/dashboard/widgets/charts.jsx');
+  const answers = read('src/features/ai/assistant/AnswerChart.jsx');
   const allCss = readAppCss();
 
-  assert.match(dashboard, /className="dashboard-main-grid"/);
-  assert.match(dashboard, /className="card dashboard-status-card"/);
-  assert.match(dashboard, /className="dashboard-status-body"/);
-  assert.match(dashboard, /className="dashboard-status-chart"/);
-  assert.match(dashboard, /className="col dashboard-status-legend"/);
-  assert.match(dashboard, /\{tasks\.length > 0 && \(\s*<div className="dashboard-status-center">/s);
-
-  assert.match(css, /\.dashboard-status-body\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(168px, 1fr\) minmax\(132px, 188px\);[^}]*min-height:\s*214px;/s);
-  assert.match(css, /\.dashboard-status-chart\s*\{[^}]*width:\s*clamp\(174px, 13vw, 190px\);[^}]*height:\s*clamp\(174px, 13vw, 190px\);/s);
-  assert.match(css, /\.dashboard-status-chart > svg\s*\{[^}]*width:\s*100%;[^}]*height:\s*100%;/s);
-  assert.match(css, /\.dashboard-status-legend\s*\{[^}]*max-width:\s*188px;/s);
-  assert.match(css, /\.dashboard-status-card \.donut-leg-row\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) auto;[^}]*gap:\s*12px;[^}]*padding:\s*5px 6px;/s);
+  assert.match(charts, /className="viz-status"/);
+  assert.match(charts, /className="viz-stack is-tall"/);
+  assert.match(charts, /className="viz-legend-list"/);
+  // Dilim, payını kendi sayısından alır; elle verilmiş ölçü yoktur.
+  assert.match(charts, /style=\{\{ flexGrow: segment\.value, flexBasis: 0 \}\}/);
+  assert.match(css, /\.viz-status\s*\{/);
+  assert.match(css, /\.viz-legend-list/);
 
   assert.doesNotMatch(css, /\[style\*=/);
   assert.doesNotMatch(css, /\.card:nth-child/);
@@ -111,29 +106,23 @@ test("durum dağılımı kabul edilmiş tam boyutlarla anlamsal pano yapısını
   // Halka dilimleri kapalı YOL olarak çizilir. Kesik desenli çizim (dash) ve
   // seçili dilimi dışarı öteleyen "patlatma" kaldırıldı: ikisi de dilimi
   // halkadan koparıp bölünmüş gösteriyordu.
-  assert.match(ui, /donutSlicePath\(/);
-  assert.match(ui, /donutSegments\(data\)/);
-  assert.doesNotMatch(ui, /strokeDasharray=\{dash\}/);
-  assert.doesNotMatch(ui, /DONUT_LIFT/);
+  assert.match(answers, /donutSlicePath\(/);
+  assert.match(answers, /donutSegments\(/);
+  assert.doesNotMatch(answers, /strokeDasharray=\{dash\}/);
+  assert.doesNotMatch(answers, /DONUT_LIFT/);
   // Vurgu yalnızca İÇ yarıçapı değiştirir; dış çap sabit kaldığı için dilim
   // ne kırpılır ne de komşusunun üstüne biner.
-  assert.match(ui, /const emphasisedInner = Math\.max\(2, inner - DONUT_EMPHASIS\);/);
+  assert.match(answers, /inner - DONUT_EMPHASIS/);
 
   // Reddedilmiş zorunlu bölüm sabitlemesi veya SVG genişlik değişimi geri gelemez.
   assert.doesNotMatch(allCss, /> svg > g\s*\{[^}]*transform:\s*none\s*!important;/s);
   assert.doesNotMatch(allCss, /> div:first-child > svg\s*\{[^}]*width:\s*214px\s*!important;/s);
 });
 
-test("sıkı pano kabul edilmiş durum kartı eşik genişliğini korur", () => {
-  const css = read('src/app/styles/dashboard.css');
+test("ana sayfa ızgarası dar kapta yarım, telefonda tam genişlik kullanır", () => {
+  const css = read('src/app/styles/widgets.css');
 
-  assert.match(
-    css,
-    /@media \(max-width: 1280px\)[\s\S]*?\.dashboard-trend-card,[\s\S]*?\.dashboard-status-card\s*\{\s*grid-column:\s*1 \/ -1;/s
-  );
-  assert.match(
-    css,
-    /@media \(max-width: 1280px\)[\s\S]*?\.dashboard-status-body\s*\{[^}]*grid-template-columns:\s*minmax\(184px, 220px\) minmax\(160px, 220px\);[^}]*gap:\s*28px;/s
-  );
-  assert.doesNotMatch(css, /@media \(max-width: 1500px\)[\s\S]*?donut-leg-row/s);
+  assert.match(css, /\.home-grid\s*\{[^}]*grid-template-columns:\s*repeat\(12, minmax\(0, 1fr\)\);/s);
+  assert.match(css, /@media \(width <= 1240px\) \{[\s\S]*?var\(--half\)/);
+  assert.match(css, /@media \(width <= 760px\) \{[\s\S]*?\.home-grid \{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/s);
 });

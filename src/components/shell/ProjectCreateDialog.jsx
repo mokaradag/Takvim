@@ -23,7 +23,7 @@ function personLabel(person) {
   return person.employeeNo ? `${person.employeeNo} · ${person.name}` : person.name;
 }
 
-export function ProjectCreateDialog({ open, people = [], onClose, onCreate }) {
+export function ProjectCreateDialog({ open, people = [], onClose, onCreate, projectCreated = false }) {
   const defaults = useMemo(() => initialForm(people), [people]);
   const personOptions = useMemo(() => people
     .slice()
@@ -138,10 +138,10 @@ export function ProjectCreateDialog({ open, people = [], onClose, onCreate }) {
       >
         <div className="row" style={{ gap: 12, alignItems: 'flex-start' }}>
           <div className="col" style={{ gap: 3, flex: 1 }}>
-            <div id="new-project-title" style={{ fontSize: 18, fontWeight: 750 }}>Yeni proje</div>
-            <div className="muted" style={{ fontSize: 12 }}>
+            <div id="new-project-title" style={{ fontSize: 18, fontWeight: 750 }}>{projectCreated ? 'Proje oluşturuldu' : 'Yeni proje'}</div>
+            {!projectCreated && <div className="muted" style={{ fontSize: 12 }}>
               Kurumsal proje kodunu girebilir veya serbest çalışma için kod alanını boş bırakabilirsiniz. Kök iş dağılım ağacı düğümü otomatik oluşturulur.
-            </div>
+            </div>}
           </div>
           <button type="button" className="icon-btn" onClick={onClose} disabled={saving} aria-label="Pencereyi kapat">
             <Icons.Close size={14} />
@@ -149,70 +149,72 @@ export function ProjectCreateDialog({ open, people = [], onClose, onCreate }) {
         </div>
 
         <div className="col" style={{ gap: 16, marginTop: 20 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(150px, .7fr) minmax(260px, 1.3fr)', gap: 12 }}>
-            <label className="col" style={{ gap: 6 }}>
-              <span style={{ fontSize: 12, fontWeight: 650 }}>Proje kodu <span className="muted">(isteğe bağlı)</span></span>
-              <input ref={initialFocusRef}
-                className="input"
-                value={form.code}
-                onChange={setField('code')}
-                placeholder="Örn. PRJ-2026-041"
-                disabled={saving}
-              />
-            </label>
-            <label className="col" style={{ gap: 6 }}>
-              <span style={{ fontSize: 12, fontWeight: 650 }}>Proje adı</span>
-              <input
-                className="input"
-                value={form.name}
-                onChange={setField('name')}
-                placeholder="Örn. Radar Modernizasyonu"
-                disabled={saving}
-              />
-            </label>
-          </div>
+          {!projectCreated && <>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(150px, .7fr) minmax(260px, 1.3fr)', gap: 12 }}>
+              <label className="col" style={{ gap: 6 }}>
+                <span style={{ fontSize: 12, fontWeight: 650 }}>Proje kodu <span className="muted">(isteğe bağlı)</span></span>
+                <input ref={initialFocusRef}
+                  className="input"
+                  value={form.code}
+                  onChange={setField('code')}
+                  placeholder="Örn. PRJ-2026-041"
+                  disabled={saving}
+                />
+              </label>
+              <label className="col" style={{ gap: 6 }}>
+                <span style={{ fontSize: 12, fontWeight: 650 }}>Proje adı</span>
+                <input
+                  className="input"
+                  value={form.name}
+                  onChange={setField('name')}
+                  placeholder="Örn. Radar Modernizasyonu"
+                  disabled={saving}
+                />
+              </label>
+            </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
-            <label className="col" style={{ gap: 6 }}>
-              <span style={{ fontSize: 12, fontWeight: 650 }}>Proje sorumlusu</span>
-              <SearchableSelect
-                value={form.leadId}
-                options={personOptions}
-                onChange={(leadId) => setValue('leadId', leadId)}
-                placeholder={people.length ? 'Proje sorumlusu seçin' : 'Kişi bulunamadı'}
-                searchPlaceholder="Ad, sicil, unvan veya birimle ara"
-                emptyText="Eşleşen personel bulunamadı."
-                disabled={saving || !people.length}
-                maxVisible={60}
-              />
-            </label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
+              <label className="col" style={{ gap: 6 }}>
+                <span style={{ fontSize: 12, fontWeight: 650 }}>Proje sorumlusu</span>
+                <SearchableSelect
+                  value={form.leadId}
+                  options={personOptions}
+                  onChange={(leadId) => setValue('leadId', leadId)}
+                  placeholder={people.length ? 'Proje sorumlusu seçin' : 'Kişi bulunamadı'}
+                  searchPlaceholder="Ad, sicil, unvan veya birimle ara"
+                  emptyText="Eşleşen personel bulunamadı."
+                  disabled={saving || !people.length}
+                  maxVisible={60}
+                />
+              </label>
 
-            <label className="col" style={{ gap: 6 }}>
-              <span style={{ fontSize: 12, fontWeight: 650 }}>Veri tarihi <span className="muted">(isteğe bağlı)</span></span>
-              <DateInput value={form.dataDate} onChange={(value) => setValue('dataDate', value)} allowEmpty disabled={saving} />
-              {/* "Veri tarihi" bir kayıt zaman damgası DEĞİLDİR; ilerleme kesim tarihidir. */}
-              <span className="muted" style={{ fontSize: 10.5, lineHeight: 1.45 }}>
-                İlerleme kesim tarihi: raporlanan gerçekleşmelerin hangi güne kadar geçerli olduğunu belirtir.
-                Kaydın oluşturulma zamanı ayrı olarak tutulur.
-              </span>
-            </label>
-          </div>
+              <label className="col" style={{ gap: 6 }}>
+                <span style={{ fontSize: 12, fontWeight: 650 }}>Veri tarihi <span className="muted">(isteğe bağlı)</span></span>
+                <DateInput value={form.dataDate} onChange={(value) => setValue('dataDate', value)} allowEmpty disabled={saving} />
+                {/* "Veri tarihi" bir kayıt zaman damgası DEĞİLDİR; ilerleme kesim tarihidir. */}
+                <span className="muted" style={{ fontSize: 10.5, lineHeight: 1.45 }}>
+                  İlerleme kesim tarihi: raporlanan gerçekleşmelerin hangi güne kadar geçerli olduğunu belirtir.
+                  Kaydın oluşturulma zamanı ayrı olarak tutulur.
+                </span>
+              </label>
+            </div>
 
-          <ProjectColorPicker
-            value={form.color}
-            onChange={(color) => {
-              setError(null);
-              setForm((current) => ({ ...current, color }));
-            }}
-            disabled={saving}
-          />
+            <ProjectColorPicker
+              value={form.color}
+              onChange={(color) => {
+                setError(null);
+                setForm((current) => ({ ...current, color }));
+              }}
+              disabled={saving}
+            />
 
-          <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5 }}>
-            Veritabanı entegrasyonunda kurumsal proje listesi <strong>ProjeKodu</strong> ve <strong>ProjeAdi</strong> alanlarından beslenebilir. Kullanıcı tarafından oluşturulan serbest projeler aynı modelde <strong>source: manual</strong> bilgisiyle tutulur.
-          </div>
+            <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5 }}>
+              Veritabanı entegrasyonunda kurumsal proje listesi <strong>ProjeKodu</strong> ve <strong>ProjeAdi</strong> alanlarından beslenebilir. Kullanıcı tarafından oluşturulan serbest projeler aynı modelde <strong>source: manual</strong> bilgisiyle tutulur.
+            </div>
 
+          </>}
           {error && (
-            <div style={{ padding: '10px 12px', borderRadius: 'var(--r-md)', border: '1px solid color-mix(in oklab, var(--status-overdue) 45%, var(--border))', background: 'color-mix(in oklab, var(--status-overdue) 8%, var(--bg-elev))', color: 'var(--status-overdue-ink)', fontSize: 12.5 }}>
+            <div role="alert" style={{ padding: '10px 12px', borderRadius: 'var(--r-md)', border: '1px solid color-mix(in oklab, var(--status-overdue) 45%, var(--border))', background: 'color-mix(in oklab, var(--status-overdue) 8%, var(--bg-elev))', color: 'var(--status-overdue-ink)', fontSize: 12.5 }}>
               {error}
             </div>
           )}
@@ -221,7 +223,7 @@ export function ProjectCreateDialog({ open, people = [], onClose, onCreate }) {
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 22 }}>
           <button type="button" className="btn ghost" onClick={onClose} disabled={saving}>Vazgeç</button>
           <button type="submit" className="btn primary" disabled={saving || !people.length}>
-            <Icons.Plus size={14} /> {saving ? 'Oluşturuluyor...' : 'Projeyi oluştur'}
+            <Icons.Plus size={14} /> {saving ? 'Oluşturuluyor...' : projectCreated ? 'Görevi yeniden aç' : 'Projeyi oluştur'}
           </button>
         </div>
       </form>

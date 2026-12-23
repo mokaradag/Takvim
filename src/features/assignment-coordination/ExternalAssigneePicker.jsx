@@ -1,6 +1,7 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { Icons } from '../../components/icons.jsx';
+import { SwitchTrack } from '../../components/Switch.jsx';
 import { organizationPath } from '../../domain/assignment/assignmentCoordination.js';
 import { DirectoryPersonSearch } from './DirectoryPersonSearch.jsx';
 
@@ -57,8 +58,8 @@ export function ExternalAssigneePicker({
           disabled={disabled}
           onChange={(event) => { setOpen(event.target.checked); if (!event.target.checked) setNotice(null); }}
         />
-        <span className="switch-track" aria-hidden="true"><span className="switch-thumb" /></span>
-        <span className="switch-label">Diğer birimlerden personel göster</span>
+        <SwitchTrack />
+        <span>Diğer birimlerden personel göster</span>
       </label>
 
       {open && (

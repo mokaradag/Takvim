@@ -408,9 +408,8 @@ export function AiAccessSettings() {
 
         {(status.available || configured) && (
           <div className="ai-key-panel">
-            <span className="ai-key-icon" aria-hidden="true"><Icons.Key size={16} /></span>
             <div className="ai-key-main">
-              <strong>Kişisel API anahtarı</strong>
+              <div className="set-row-title">Kişisel API anahtarı</div>
               {configured ? (
                 <span className="ai-key-meta">
                   <span className="mono" aria-label={`Son dört karakter ${credential.hint}`}>••••{credential.hint}</span>
@@ -508,7 +507,6 @@ export function AiAccessSettings() {
 
         {status.available && (
           <>
-            <div className="set-sep" />
             <div className="ai-probe">
               <div className="ai-probe-copy">
                 <div className="set-row-title">Bağlantı denemesi</div>
@@ -552,12 +550,9 @@ export function AiAccessSettings() {
   }
 
   return (
-    <section ref={sectionRef} tabIndex={-1} className="card ai-access-card" aria-labelledby={titleId}>
-      <div className="ai-access-head band-head">
-        <div className="ai-access-heading">
-          <div className="card-title" id={titleId}><Icons.Sparkles size={14} /><span>Yapay zekâ erişimi</span></div>
-          <div className="card-sub">Yapay zekâ isteklerinde kullanılacak API anahtarı ve bağlantı denemesi.</div>
-        </div>
+    <section ref={sectionRef} tabIndex={-1} className="ai-access-card" aria-labelledby={titleId}>
+      <div className="ai-access-head">
+        <div className="set-row-title" id={titleId}>Yapay zekâ erişimi</div>
         {chip && <span className={`ai-status-chip is-${chip.tone}`}>{chip.label}</span>}
       </div>
       {body}

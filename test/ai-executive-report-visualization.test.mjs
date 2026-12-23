@@ -54,7 +54,7 @@ function contrast(a, b) {
 }
 /** `oklch(L% C h)` → #rrggbb (koyu tema kâğıdı); OKLab → doğrusal sRGB → sRGB. */
 function oklchHex(value) {
-  const [l, c, h] = value.match(/oklch\(([\d.]+)%\s+([\d.]+)\s+([\d.]+)\)/u).slice(1).map(Number);
+  const [l, c, h] = value.match(/oklch\(([\d.]+)%\s+([\d.]+)\s+([\d.]+)(?:deg)?\)/u).slice(1).map(Number);
   const L = l / 100;
   const a = c * Math.cos((h * Math.PI) / 180);
   const b = c * Math.sin((h * Math.PI) / 180);

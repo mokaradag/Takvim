@@ -439,7 +439,36 @@ const LEGACY_EXPIRY = `
       WHEN CreatedAt >= dueClock.Utc AND CreatedAt < dueClock.EndUtc THEN dueClock.EndUtc
     END)) legacyExpiry(At)`;
 
-export const REMINDER_OPERATIONS_SQL = [ `
+const dayStart = (day) => `CAST(CONVERT(datetime2(3), ${day}) AT TIME ZONE 'Turkey Standard Time' AT TIME ZONE 'UTC' AS datetime2(3))`;
+
+// Ekrandaki sonuç etiketinin kodu (bkz. domain/reminders/reminderHistoryResult.js); iki sıra birlikte değişir.
+const HISTORY_RESULT = `CASE
+    WHEN FailureCode = 'DELIVERY_NOT_SUBMITTED' THEN 'NOT_SUBMITTED'
+    WHEN FailureCode = 'RECIPIENTS_EXPIRED' THEN 'EXPIRED'
+    WHEN Status = 'UNCERTAIN' OR FailureCode = 'MAIL_DELIVERY_UNCERTAIN' THEN 'UNCERTAIN'
+    WHEN FailureCode = 'PARTIAL_RECIPIENTS' THEN 'PARTIAL'
+    WHEN FailureCode = 'RECIPIENTS_PENDING' THEN 'WAITING'
+    WHEN Status = 'SENT' THEN 'SENT'
+    WHEN Status = 'FAILED' THEN 'FAILED'
+    ELSE 'PROCESSING' END`;
+
+// Kabul edilen e-posta sayısı `historyEntry` ile aynı kuralı izler: ham ilerleme
+// (delivery1) alıcı başına bir basamaktır; tarihli ilerlemede sayı RecipientCount'tadır.
+const RAW_ACCEPTED = `CASE WHEN LEFT(RecipientDigest, 10) = 'delivery1:'
+      THEN LEN(SUBSTRING(RecipientDigest, 76, 400)) - LEN(REPLACE(SUBSTRING(RecipientDigest, 76, 400), '2', '')) ELSE 0 END`;
+const HISTORY_ACCEPTED = `CASE
+    WHEN TriggerCode NOT IN ('INDIVIDUAL', 'LEGACY') THEN CASE WHEN Status = 'SENT' THEN 1 ELSE 0 END
+    WHEN Status = 'FAILED' AND ISNULL(FailureCode, '') <> 'RECIPIENTS_EXPIRED' AND ISNULL(LEFT(RecipientDigest, 10), '') <> 'delivery2:' THEN ${RAW_ACCEPTED}
+    WHEN RecipientCount >= ${RAW_ACCEPTED} THEN RecipientCount ELSE ${RAW_ACCEPTED} END`;
+
+// Hesaplanan sonuçlar süzülürken erken TOP kayıt kaybettirir. Bu yolda
+// iki kaynağı ayrı sıralamadan yalnızca son sayfa için sıralıyoruz.
+export function reminderOperationsSql(calculated) {
+  const top = calculated ? '' : 'TOP (@historyBound)';
+  const order = calculated ? '' : 'ORDER BY occurrence.RecordedAt DESC, TriggerCode, EntryId DESC';
+  const dates = `(@firstDay IS NULL OR occurrence.RecordedAt >= ${dayStart('@firstDay')})
+      AND (@lastDay IS NULL OR occurrence.RecordedAt < ${dayStart('DATEADD(day, 1, @lastDay)')})`;
+  return [ `
   DECLARE @now datetime2(3) = SYSUTCDATETIME();
   DECLARE @nowMinute datetime2(3) = DATEADD(second, -DATEPART(second, @now), DATEADD(millisecond, -DATEPART(millisecond, @now), @now));
   DECLARE @businessDay date = CONVERT(date, @now AT TIME ZONE 'UTC' AT TIME ZONE 'Turkey Standard Time');
@@ -449,16 +478,20 @@ export const REMINDER_OPERATIONS_SQL = [ `
   DECLARE @staleBefore datetime2(3) = DATEADD(minute, -30, @now);
   DECLARE @unstartedBefore datetime2(3) = DATEADD(second, -90, @now);
   WITH RecentMessages AS (
-    SELECT TOP (@historyBound) ReminderMessageId AS EntryId, TriggerCode, Status, TaskCount,
+    SELECT ${top} ReminderMessageId AS EntryId, TriggerCode, Status, TaskCount,
       CAST(1 AS int) AS RecipientCount, CategoryMask, FailureCode, CreatedAt, CompletedAt, CAST(NULL AS varchar(400)) AS RecipientDigest,
       CASE WHEN Status = 'PENDING' THEN CreatedAt END AS ActiveSince, occurrence.RecordedAt AS HistoryAt, 0 AS LegacyExpired
     FROM dbo.MR_ReminderMessages
     CROSS APPLY (VALUES (COALESCE(CompletedAt, CreatedAt))) occurrence(RecordedAt)
     WHERE TriggerCode <> 'TEST' AND (@trigger IS NULL OR TriggerCode = @trigger)
+      AND ${dates}
+      AND (@categoryMask IS NULL OR CategoryMask & @categoryMask <> 0)
+      AND (@tasksMin IS NULL OR TaskCount >= @tasksMin) AND (@tasksMax IS NULL OR TaskCount <= @tasksMax)
+      AND (@recipientsMin IS NULL OR @recipientsMin <= 1) AND (@recipientsMax IS NULL OR @recipientsMax >= 1)
       AND ${historyAfter('TriggerCode', 'ReminderMessageId', 'occurrence.RecordedAt')}
-    ORDER BY occurrence.RecordedAt DESC, TriggerCode, EntryId DESC
+    ${order}
   ), Legacy AS (
-    SELECT TOP (@historyBound) TaskReminderLogId AS EntryId, kind.TriggerCode,
+    SELECT ${top} TaskReminderLogId AS EntryId, kind.TriggerCode,
       Status, 1 AS TaskCount, RecipientCount, CAST(0 AS tinyint) AS CategoryMask, FailureCode, CreatedAt,
       CASE WHEN active.Since IS NULL THEN CompletedAt END AS CompletedAt, RecipientDigest, active.Since AS ActiveSince,
       occurrence.RecordedAt AS HistoryAt, legacyWindow.Expired AS LegacyExpired
@@ -470,8 +503,11 @@ export const REMINDER_OPERATIONS_SQL = [ `
     WHERE ReminderMessageId IS NULL AND (@trigger IS NULL
         OR (@trigger = 'INDIVIDUAL' AND ReminderKind = 'MANUAL')
         OR (@trigger = 'LEGACY' AND ReminderKind = 'AUTOMATIC'))
+      AND ${dates} AND @categoryMask IS NULL
+      AND (@tasksMin IS NULL OR @tasksMin <= 1) AND (@tasksMax IS NULL OR @tasksMax >= 1)
+      AND (@recipientsMin IS NULL OR RecipientCount >= @recipientsMin) AND (@recipientsMax IS NULL OR RecipientCount <= @recipientsMax)
       AND ${historyAfter('kind.TriggerCode', 'TaskReminderLogId', 'occurrence.RecordedAt')}
-    ORDER BY occurrence.RecordedAt DESC, TriggerCode, EntryId DESC
+    ${order}
   ), Entries AS (
     SELECT * FROM RecentMessages UNION ALL SELECT * FROM Legacy
   ), History AS (
@@ -483,7 +519,7 @@ export const REMINDER_OPERATIONS_SQL = [ `
       WHEN FailureCode LIKE 'ABANDONED:%' THEN 'ABANDONED'
       ELSE NULLIF(FailureCode, 'CLAIMED_NOT_STARTED') END AS OutcomeCode
     FROM Entries
-  )
+  ), Shown AS (
   SELECT EntryId, CONVERT(varchar(20), EntryId) AS CursorEntryId, TriggerCode, CASE
     WHEN OutcomeCode IN ('DELIVERY_NOT_SUBMITTED', 'RECIPIENTS_EXPIRED') THEN 'FAILED'
     WHEN Status = 'PENDING' AND
@@ -491,6 +527,17 @@ export const REMINDER_OPERATIONS_SQL = [ `
       THEN 'UNCERTAIN' ELSE Status END AS Status,
     TaskCount, RecipientCount, CategoryMask, OutcomeCode AS FailureCode, CreatedAt, CompletedAt, RecipientDigest, HistoryAt
   FROM History
+  )
+  SELECT * FROM Shown
+  CROSS APPLY (VALUES (${HISTORY_RESULT})) outcome(ResultCode)
+  CROSS APPLY (VALUES (${HISTORY_ACCEPTED})) accepted(EmailCount)
+  WHERE (@firstDay IS NULL OR HistoryAt >= ${dayStart('@firstDay')})
+    AND (@lastDay IS NULL OR HistoryAt < ${dayStart('DATEADD(day, 1, @lastDay)')})
+    AND (@categoryMask IS NULL OR CategoryMask & @categoryMask <> 0)
+    AND (@result IS NULL OR outcome.ResultCode = @result)
+    AND (@emailsMin IS NULL OR accepted.EmailCount >= @emailsMin) AND (@emailsMax IS NULL OR accepted.EmailCount <= @emailsMax)
+    AND (@tasksMin IS NULL OR TaskCount >= @tasksMin) AND (@tasksMax IS NULL OR TaskCount <= @tasksMax)
+    AND (@recipientsMin IS NULL OR RecipientCount >= @recipientsMin) AND (@recipientsMax IS NULL OR RecipientCount <= @recipientsMax)
   ORDER BY HistoryAt DESC, TriggerCode, EntryId DESC
   OFFSET @offset ROWS FETCH NEXT @take ROWS ONLY;
 
@@ -538,3 +585,6 @@ export const REMINDER_OPERATIONS_SQL = [ `
           AND (${LEGACY_ACTIVE_SINCE}) >= DATEADD(minute, -30, @today)))) AS Unsuccessful,`,
   REMINDER_SCHEDULER_COLUMNS, ';'
 ].join('\n');
+}
+
+export const REMINDER_OPERATIONS_SQL = reminderOperationsSql(false);

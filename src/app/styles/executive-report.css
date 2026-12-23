@@ -244,24 +244,6 @@
 .ers-textarea { min-height: 72px; resize: vertical; line-height: 1.5; }
 .ers-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
 
-.ers-segmented {
-  display: inline-flex; flex-wrap: wrap; gap: 3px; padding: 3px;
-  border: 1px solid var(--ers-line); border-radius: 11px; background: var(--ers-surface-2);
-  max-width: 100%;
-}
-.ers-segment { position: relative; display: inline-flex; }
-/* Gizli seçim düğmeleri: components.css içindeki input[type='radio']:disabled saydamlığı onları yeniden göstermesin. */
-.ers-segment input, .ers-segment input[type]:disabled { position: absolute; opacity: 0; pointer-events: none; }
-.ers-segment span {
-  display: inline-flex; align-items: center; min-height: 32px; padding: 5px 13px; border-radius: 8px;
-  font-size: 12.5px; font-weight: 600; color: var(--ers-muted); cursor: pointer; transition: all 0.15s ease;
-}
-.ers-segment:hover span { color: var(--ers-ink); }
-.ers-segment.is-active span { background: var(--ers-surface); color: var(--ers-ink); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--ers-accent-line); }
-.ers-segment input:focus-visible + span { outline: 2px solid var(--ers-accent-ink); outline-offset: 1px; }
-.ers-segment.is-disabled span { opacity: 0.45; cursor: not-allowed; }
-.ers-segmented-sm .ers-segment span { min-height: 28px; padding: 3px 10px; font-size: 12px; }
-
 .ers-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .ers-chip {
   display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 11px;
@@ -850,7 +832,7 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
 .ers-modal-body { padding: 16px 20px; overflow: auto; }
 .ers-modal-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--border); }
 .ers-modal-note { margin-right: auto; font-size: 12px; color: var(--text-dim); }
-.ers-modal .ers-segmented { margin-bottom: 4px; }
+.ers-modal .seg { margin-bottom: 4px; }
 .ers-action-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 8px; }
 .ers-action { position: relative; display: flex; align-items: center; min-height: 40px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text-muted); }
 .ers-action input, .ers-action input[type]:disabled { position: absolute; opacity: 0; pointer-events: none; }
@@ -1069,7 +1051,12 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
 .ers-structure > .ers-field + .ers-field, .ers-structure > .ers-field + .ers-structure-preview, .ers-structure > .ers-structure-preview + .ers-field { margin-top: 18px; }
 .ers-structure-approaches { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .ers-structure-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.ers-structure .ers-segmented + .ers-hint { display: block; margin-top: 8px; }
+
+.ers-structure .seg + .ers-hint {
+  display: block;
+  margin-top: 8px;
+}
+
 .ers-structure-confirm, .ers-structure-resolve {
   display: grid; gap: 10px; margin-top: 10px; padding: 10px 12px; border-radius: var(--ers-radius-sm);
   border: 1px solid color-mix(in oklab, var(--ers-warning) 35%, transparent);
@@ -1129,8 +1116,15 @@ button.ers-claim:hover { border-color: var(--ers-accent-line); }
 .ers-structure-source .ers-chip > svg { flex: none; }
 .ers-source-create { justify-self: start; white-space: normal; text-align: start; }
 @media (forced-colors: active) {
-  .ers-structure .ers-option-card.is-active, .ers-structure .ers-segment.is-active { border-color: Highlight; outline: 1px solid Highlight; }
-  .ers-structure :is(.ers-option-card, .ers-segment):has(input:focus-visible) { outline: 2px solid Highlight; outline-offset: 3px; }
+  .ers-structure .ers-option-card.is-active {
+    border-color: Highlight;
+    outline: 1px solid Highlight;
+  }
+
+  .ers-structure .ers-option-card:has(input:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: 3px;
+  }
 }
 .ers-structure-source-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 .ers-structure-source-head .ers-source-name { flex: 1 1 160px; min-width: 0; }
