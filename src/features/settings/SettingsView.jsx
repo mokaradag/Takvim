@@ -1,33 +1,32 @@
 'use client';
-import { Icons } from '../../components/icons';
+import { useRef, useState } from 'react';
+import { AccentDots } from '../../components/AccentDots.jsx';
 import { DataModeIndicator } from '../../components/shell/DataModeIndicator';
-import { Switch } from '../../components/Switch.jsx';
-import { HeroHeader } from '../../components/ui';
-import { DEFAULT_TASK_FINISH_OFFSET, MAX_TASK_FINISH_OFFSET } from '../../domain/calendar/taskCreationDates.js';
-import { TWEAK_DEFAULTS } from '../../lib/tweaks-defaults';
-import { AccentSwatches } from '../../components/AccentSwatches.jsx';
 import { navigationItems } from '../../components/shell/navigation';
-import { HOME_FOCUSES } from '../dashboard/homeFocus.js';
-import { AiAccessSettings } from '../ai/AiAccessSettings.jsx';
-import { LayoutSettings } from './LayoutSettings.jsx';
-import { assistantEnabledInDocument } from '../../lib/runtimeFeatures.js';
+import { Switch } from '../../components/Switch.jsx';
 import { ANSWER_DETAIL_LABELS, ANSWER_DETAILS, normalizeAnswerDetail } from '../../domain/ai/answerDetail.js';
+import { DEFAULT_TASK_FINISH_OFFSET, MAX_TASK_FINISH_OFFSET } from '../../domain/calendar/taskCreationDates.js';
+import { assistantEnabledInDocument } from '../../lib/runtimeFeatures.js';
+import { TWEAK_DEFAULTS } from '../../lib/tweaks-defaults';
+import { AiAccessSettings } from '../ai/AiAccessSettings.jsx';
+import { HOME_FOCUSES } from '../dashboard/homeFocus.js';
+import { LayoutSettings } from './LayoutSettings.jsx';
+import { SettingsRow } from './SettingsRow.jsx';
 
-function SettingsRow({ title, desc, children }) {
-  return (
-    <div className="set-row">
-      <div className="col" style={{ gap: 3, flex: '1 1 9rem', minWidth: 0 }}>
-        <div className="set-row-title">{title}</div>
-        {desc && <div className="set-row-desc">{desc}</div>}
-      </div>
-      <div className="set-row-control">{children}</div>
-    </div>
-  );
-}
+const SECTIONS = [
+  ['gorunum', 'Görünüm'],
+  ['duzen', 'Düzen'],
+  ['baslangic', 'Başlangıç'],
+  ['gorev', 'Görev ve takvim'],
+  ['yapay-zeka', 'Yapay zekâ'],
+  ['veri', 'Veri kaynağı']
+];
 
-function Segmented({ value, options, onChange, label, style }) {
+const FONT_PRESETS = [[0.9, 'Küçük'], [1, 'Normal'], [1.1, 'Büyük'], [1.25, 'Çok büyük']];
+
+function Segmented({ value, options, onChange, label }) {
   return (
-    <div className="seg" role="group" aria-label={label} style={style}>
+    <div className="seg" role="group" aria-label={label}>
       {options.map(([val, label]) => (
         <button
           key={String(val)}
@@ -43,6 +42,53 @@ function Segmented({ value, options, onChange, label, style }) {
   );
 }
 
+/** Bölüm adları: ok tuşlarıyla gezilen sekme listesi; dar ekranda yatay kayar. */
+function SectionTabs({ active, onSelect }) {
+  const listRef = useRef(null);
+  const onKeyDown = (event) => {
+    const index = SECTIONS.findIndex(([id]) => id === active);
+    const next = {
+      ArrowDown: index + 1, ArrowRight: index + 1, ArrowUp: index - 1, ArrowLeft: index - 1, Home: 0, End: SECTIONS.length - 1
+    }[event.key];
+    if (next == null) return;
+    event.preventDefault();
+    const target = (next + SECTIONS.length) % SECTIONS.length;
+    onSelect(SECTIONS[target][0]);
+    listRef.current?.children[target]?.focus();
+  };
+  return (
+    <div className="settings-tabs" role="tablist" aria-label="Ayar bölümleri" aria-orientation="vertical" ref={listRef}>
+      {SECTIONS.map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          id={`ayar-sekme-${id}`}
+          aria-controls={`ayar-${id}`}
+          aria-selected={active === id}
+          tabIndex={active === id ? 0 : -1}
+          onClick={() => onSelect(id)}
+          onKeyDown={onKeyDown}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Bütün bölümler çizili kalır, yalnızca etkin olan görünür: bölüm değiştirmek
+ * süren anahtar kaydını ya da yazılan taslağı kesmez.
+ */
+function Section({ id, active, children }) {
+  return (
+    <div className="settings-section" role="tabpanel" id={`ayar-${id}`} aria-labelledby={`ayar-sekme-${id}`} hidden={active !== id}>
+      {children}
+    </div>
+  );
+}
+
 /**
  * Bilgin yanıt ayrıntısı: yalnızca Bilgin ortam yapılandırmasıyla açıksa görünür. Tercih görünüm tercihleriyle aynı
  * kayıtta saklanır; her turda sunucuya gönderilir ve orada kapalı sözlükle doğrulanır (yalnızca sunum sözleşmesi).
@@ -50,30 +96,21 @@ function Segmented({ value, options, onChange, label, style }) {
 function AssistantAnswerSettings({ value, onChange }) {
   const detail = normalizeAnswerDetail(value);
   return (
-    <div className="card" data-testid="assistant-answer-settings">
-      <div className="band-head">
-        <div className="card-title">
-          <Icons.Sparkle size={14} /><span>Bilgin yanıtları</span>
-        </div>
-        <div className="card-sub">Bilgin&apos;in Rota analizlerini ne kadar ayrıntılı anlatacağı. Yanıtlar her zaman doğrulanmış veriye dayanır.</div>
-      </div>
-      <SettingsRow title="Yanıt ayrıntısı" desc={ANSWER_DETAIL_LABELS[detail].description}>
-        <Segmented label="Yanıt ayrıntısı" value={detail} onChange={(v) => onChange(v)}
-          options={ANSWER_DETAILS.map((key) => [key, ANSWER_DETAIL_LABELS[key].label])} />
-      </SettingsRow>
-    </div>
+    <SettingsRow title="Yanıt ayrıntısı" desc={ANSWER_DETAIL_LABELS[detail].description}>
+      <Segmented label="Yanıt ayrıntısı" value={detail} onChange={(v) => onChange(v)}
+        options={ANSWER_DETAILS.map((key) => [key, ANSWER_DETAIL_LABELS[key].label])} />
+    </SettingsRow>
   );
 }
 
 export function SettingsView({
   t, setTweak, defaultTaskFinishOffset = DEFAULT_TASK_FINISH_OFFSET, onDefaultTaskFinishOffsetChange, onOpenWelcome
 }) {
+  const [section, setSection] = useState(SECTIONS[0][0]);
   const assistantEnabled = assistantEnabledInDocument();
   const fontScale = t.fontScale || 1;
-  const fontPresets = [[0.9, 'Küçük'], [1, 'Normal'], [1.1, 'Büyük'], [1.25, 'Çok büyük']];
-  const fontPreset = fontPresets.find(([value]) => Math.abs(fontScale - value) < 0.001)?.[0];
+  const fontPreset = FONT_PRESETS.find(([value]) => Math.abs(fontScale - value) < 0.001)?.[0];
   const landingOptions = navigationItems(false).filter((item) => !['yardim', 'ayarlar'].includes(item.id));
-  const pct = Math.round(fontScale * 100);
 
   const resetDefaults = () => {
     if (!confirm('Tüm görünüm ve tercih ayarları varsayılan değerlerine döndürülsün mü?')) return;
@@ -82,243 +119,109 @@ export function SettingsView({
   };
 
   return (
-    <div className="col stagger" style={{ gap: 20 }}>
-      <HeroHeader title="Ayarlar">
-        <div className="muted" style={{ fontSize: 13.5 }}>Görünüm, okunabilirlik ve uygulama tercihleri.</div>
-      </HeroHeader>
+    <div className="settings">
+      <div className="settings-index">
+        <SectionTabs active={section} onSelect={setSection} />
+        <button className="btn ghost sm" type="button" title="Tema, renk, yazı boyutu ve bütün tercihler" onClick={resetDefaults}>Varsayılanlara dön</button>
+      </div>
 
-      <div className="settings-grid">
-        <div className="card">
-          <div className="band-head">
-            <div className="card-title">
-              <Icons.Sun size={14} /><span>Görünüm</span>
-            </div>
-            <div className="card-sub">Tema ve arayüz yoğunluğu.</div>
-          </div>
-
-          <SettingsRow title="Tema" desc="Açık veya koyu arayüz.">
+      <div className="settings-body">
+        <Section id="gorunum" active={section}>
+          <SettingsRow title="Tema">
             <Segmented label="Tema" value={t.theme} onChange={(v) => setTweak('theme', v)}
-              options={[["dark", 'Koyu'], ['light', 'Açık']]} />
+              options={[['light', 'Açık'], ['dark', 'Koyu']]} />
           </SettingsRow>
-
-          <div className="set-sep" />
-
-          <SettingsRow title="Yoğunluk" desc="Satır ve kart boşluklarının sıklığı.">
+          <SettingsRow title="Vurgu rengi" titleId="ayar-vurgu">
+            <AccentDots labelledBy="ayar-vurgu" accent={t.accent} theme={t.theme} onChange={(value) => setTweak('accent', value)} />
+          </SettingsRow>
+          <SettingsRow title="Yazı tipi boyutu">
+            <div className="settings-scale">
+              <Segmented label="Yazı tipi boyutu önayarları" options={FONT_PRESETS} value={fontPreset}
+                onChange={(value) => setTweak('fontScale', value)} />
+              <label>
+                <input type="range" min="0.8" max="1.4" step="0.05" value={fontScale} aria-label="Yazı tipi ölçeği"
+                  onChange={(e) => setTweak('fontScale', parseFloat(e.target.value))} />
+                <span className="tabular">%{Math.round(fontScale * 100)}</span>
+              </label>
+            </div>
+          </SettingsRow>
+          <SettingsRow title="Yoğunluk" desc="Satır ve kart boşlukları.">
             <Segmented label="Yoğunluk" value={t.density} onChange={(v) => setTweak('density', v)}
-              options={[["compact", 'Sıkışık'], ['balanced', 'Dengeli'], ['spacious', 'Ferah']]} />
+              options={[['compact', 'Sıkışık'], ['balanced', 'Dengeli'], ['spacious', 'Ferah']]} />
           </SettingsRow>
-
-          <div className="set-sep" />
-
-          <SettingsRow title="Marka amblemi" desc="Üst çubuk ve kenar çubuğundaki yedigen konturları.">
-            <Switch label="Marka amblemi" checked={t.showEmblem !== false} onChange={(v) => setTweak('showEmblem', v)} />
-          </SettingsRow>
-
-          <div className="set-sep" />
-
-          <SettingsRow title="Animasyonlar" desc="Kısa geçişler. İşletim sisteminizde hareketi azalt seçiliyse her zaman kapalıdır; yükleme göstergesi çalışmaya devam eder.">
-            <Switch label="Animasyonlar" checked={!!t.animations} onChange={(v) => setTweak('animations', v)} />
-          </SettingsRow>
-
-          <div className="set-sep" />
-
-          <SettingsRow
-            title="Yüksek karşıtlık"
-            desc="Sınırları ve ikincil metni koyulaştırır; parlak ortamda ve açık temada okunabilirliği artırır."
-          >
+          <SettingsRow title="Yüksek karşıtlık" desc="Sınırları ve ikincil metni belirginleştirir.">
             <Switch label="Yüksek karşıtlık" checked={!!t.highContrast} onChange={(v) => setTweak('highContrast', v)} />
           </SettingsRow>
-        </div>
-
-        <div className="card">
-          <div className="band-head">
-            <div className="card-title">
-              <Icons.Sparkle size={14} /><span>Vurgu rengi</span>
-            </div>
-            <div className="card-sub">Düğmeler, bağlantılar ve seçili öğeler. Açık ve koyu temada aynı ailenin uygun tonu kullanılır.</div>
-          </div>
-          <AccentSwatches accent={t.accent} theme={t.theme} onChange={(value) => setTweak('accent', value)} />
-        </div>
-
-        <LayoutSettings t={t} setTweak={setTweak} />
-
-        <section className="card task-creation-settings" aria-labelledby="task-creation-settings-title">
-          <div className="band-head">
-            <h2 className="card-title" id="task-creation-settings-title">
-              <Icons.Calendar size={14} /><span>Görev Oluşturma Tercihleri</span>
-            </h2>
-            <p className="card-sub" id="task-creation-settings-desc">Bu tarayıcıda hesabınıza özel saklanır.</p>
-          </div>
-          <SettingsRow title="Varsayılan görev süresi" desc="Yeni görevlerin bitiş tarihini bugünden itibaren takvim günü olarak belirler.">
-            <select
-              className="input task-finish-offset"
-              aria-label="Varsayılan görev süresi"
-              aria-describedby="task-creation-settings-desc"
-              value={defaultTaskFinishOffset}
-              onChange={(event) => onDefaultTaskFinishOffsetChange?.(Number(event.target.value))}
-            >
-              <option value={0}>0 gün — Aynı gün</option>
-              {Array.from({ length: MAX_TASK_FINISH_OFFSET }, (_, index) => index + 1).map((days) => (
-                <option key={days} value={days}>{days} gün</option>
-              ))}
-            </select>
+          <SettingsRow title="Animasyonlar" desc="İşletim sisteminizde hareketi azalt seçiliyse kapalı kalır.">
+            <Switch label="Animasyonlar" checked={!!t.animations} onChange={(v) => setTweak('animations', v)} />
           </SettingsRow>
-          <div className="set-sep" />
-          <SettingsRow title="Plan ayrıntıları açık gelsin" desc="Görev penceresinde planlanan tarihler, tekrar, gerçekleşen değerler ve ilişkiler. Kapalıyken alanlar silinmez, özetiyle durur.">
-            <Switch label="Plan ayrıntıları açık gelsin" checked={!!t.planDetails} onChange={(value) => setTweak('planDetails', value)} />
+          <SettingsRow title="Marka amblemi" desc="Üst ve kenar çubuğundaki yedigen çizgileri.">
+            <Switch label="Marka amblemi" checked={t.showEmblem !== false} onChange={(v) => setTweak('showEmblem', v)} />
           </SettingsRow>
-        </section>
+        </Section>
 
-        <div className="card">
-          <div className="band-head">
-            <div className="card-title">
-              <Icons.Table size={14} /><span>Yazı tipi boyutu</span>
-            </div>
-            <div className="card-sub">Tüm uygulama metnini ölçeklendirir.</div>
-          </div>
+        <Section id="duzen" active={section}>
+          <LayoutSettings t={t} setTweak={setTweak} />
+        </Section>
 
-          <div className="set-row" style={{ alignItems: 'flex-start' }}>
-            <div className="col" style={{ gap: 3, flex: '1 1 9rem', minWidth: 0 }}>
-              <div className="set-row-title">Ölçek</div>
-              <div className="set-row-desc">Önayar seçin veya kaydırıcıyla ince ayar yapın.</div>
-            </div>
-            <div className="font-preview" style={{ fontSize: `${14 * fontScale}px` }}>Aa</div>
-          </div>
-
-          <Segmented
-            label="Yazı tipi boyutu önayarları"
-            options={fontPresets}
-            value={fontPreset}
-            onChange={(value) => setTweak('fontScale', value)}
-            style={{ marginTop: 10 }}
-          />
-
-          <div className="row" style={{ gap: 12, marginTop: 14, alignItems: 'center' }}>
-            {/* `SettingsRow` başlığı bir `div`'dir ve hiçbir denetimi
-                etiketlemez; ekran okuyucu kullanıcıları bu iki denetimin ne
-                yaptığını anlayamıyordu. */}
-            <input type="range" min="0.8" max="1.4" step="0.05" value={fontScale}
-              aria-label="Yazı tipi ölçeği"
-              onChange={(e) => setTweak('fontScale', parseFloat(e.target.value))}
-              style={{ flex: 1, minWidth: 0, accentColor: 'var(--accent)' }} />
-            <span className="tabular" style={{ fontSize: 13, fontWeight: 600, minWidth: 44, textAlign: 'right' }}>%{pct}</span>
-          </div>
-        </div>
-
-        <div className="card">
-          <div className="band-head">
-            <div className="card-title">
-              <Icons.Dashboard size={14} /><span>Çalışma alanı</span>
-            </div>
-            <div className="card-sub">Başlangıç ve görünüm davranışı.</div>
-          </div>
-
-          <SettingsRow title="Tamamlanan ve kapatılanları göster" desc="Kenar çubuğunun proje seçicisine arşivlenmiş projeleri de ekler.">
-            <Switch label="Tamamlanan ve kapatılanları göster" checked={!!t.showArchivedProjects} onChange={(value) => setTweak('showArchivedProjects', value)} />
-          </SettingsRow>
-          <div className="set-sep" />
-
-          <SettingsRow title="Açılış sayfası" desc="Uygulama açıldığında gösterilecek sayfa.">
+        <Section id="baslangic" active={section}>
+          <SettingsRow title="Açılış sayfası">
             <select className="set-select" aria-label="Açılış sayfası" value={t.landingView || 'ozet'} onChange={(e) => setTweak('landingView', e.target.value)}>
               {landingOptions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
           </SettingsRow>
-
-          <div className="set-sep" />
-
           <SettingsRow title="Ana sayfa odağı" desc="Ana sayfanın önce kimin işini özetleyeceği. Yetkinizi değiştirmez.">
             <select className="set-select" aria-label="Ana sayfa odağı" value={t.homeFocus} onChange={(e) => setTweak('homeFocus', e.target.value)}>
               <option value="auto">Kurum kaydıma göre</option>
               {HOME_FOCUSES.map((focus) => <option key={focus.id} value={focus.id}>{focus.label}</option>)}
             </select>
           </SettingsRow>
-
-          <div className="set-sep" />
-
-          <SettingsRow title="Günün özeti" desc="Geciken, bugün teslim edilecek ya da kararınızı bekleyen bir iş varsa günün ilk açılışında gösterilir.">
+          <SettingsRow title="Günün özeti" desc="Bakmanız gereken bir iş varsa günün ilk açılışında gösterilir.">
             <Switch label="Günün özeti" checked={!!t.dailyBrief} onChange={(value) => setTweak('dailyBrief', value)} />
           </SettingsRow>
-
-          <div className="set-sep" />
-
-          <SettingsRow title="Takvim gün kutuları" desc="Takvimde her güne daha fazla alan ve görev ayır.">
-            <Segmented label="Takvim gün kutuları" value={!!t.calLarge} onChange={(v) => setTweak('calLarge', v)} options={[[false, 'Normal'], [true, 'Büyük']]} />
-          </SettingsRow>
-
-          <div className="set-sep" />
-
-          {/* Tarih biçimi daha önce koda gömülüydü; kurumsal alışkanlığa göre
-              seçilebilmesi gerekir.
-
-              Sözleşme, DÜZENLENEBİLİR tarih alanlarını da kapsar: `DateInput`
-              seçilen biçime göre `formatEditableDate()`/`maskDateDraft()`
-              kullanır, yani "18 Ağu 2026" seçildiğinde giriş alanları da o
-              biçimde görünür ve yazılır. Ayrıştırma her iki biçimi de kabul
-              eder (bkz. components/dateInputFormat.js · parseDisplayDate), bu
-              yüzden alışkın olunan gg/aa/yyyy yazımı hiçbir zaman reddedilmez.
-
-              Grafik EKSENLERİ bu ayardan etkilenmez: eksen etiketi her zaman
-              kısa biçimdedir (bkz. fmtAxisDate). */}
-          <SettingsRow
-            title="Tarih biçimi"
-            desc="Gösterilen VE düzenlenen tarihlerin yazımını belirler; her iki biçimde yazılan giriş de kabul edilir. Grafik eksenleri her zaman kısa biçimi kullanır."
-          >
-            <Segmented
-              label="Tarih biçimi"
-              value={t.dateFormat || 'dd/mm/yyyy'}
-              onChange={(v) => setTweak('dateFormat', v)}
-              options={[['dd/mm/yyyy', 'gg/aa/yyyy'], ['pattern', '18 Ağu 2026']]}
-            />
-          </SettingsRow>
-
-        </div>
-
-        <div className="card">
-          <div className="band-head">
-            <div className="card-title">
-              <Icons.Help size={14} /><span>Uygulama</span>
-            </div>
-            <div className="card-sub">Yardım, kısayollar ve sıfırlama.</div>
-          </div>
-
-          <SettingsRow title="Karşılama adımları" desc="Ana sayfa odağı ve görünüm seçimlerini adım adım yeniden yapın.">
+          <SettingsRow title="Karşılama adımları" desc="Odak ve görünüm seçimlerini adım adım yeniden yapın.">
             <button className="btn sm" type="button" id="ayar-karsilama" onClick={onOpenWelcome}>Aç</button>
           </SettingsRow>
+        </Section>
 
-          <div className="set-sep" />
-
-          <SettingsRow title="Komut paleti" desc="Hızlı gezinme ve eylemler.">
-            <span className="kbd-hint"><kbd>Ctrl</kbd><kbd>K</kbd></span>
+        <Section id="gorev" active={section}>
+          <SettingsRow title="Varsayılan görev süresi" desc="Yeni görevin bitişi bugünden bu kadar takvim günü sonrası olur.">
+            <select className="set-select" aria-label="Varsayılan görev süresi" value={defaultTaskFinishOffset}
+              onChange={(event) => onDefaultTaskFinishOffsetChange?.(Number(event.target.value))}>
+              <option value={0}>0 gün — Aynı gün</option>
+              {Array.from({ length: MAX_TASK_FINISH_OFFSET }, (_, index) => index + 1).map((days) => (
+                <option key={days} value={days}>{days} gün</option>
+              ))}
+            </select>
           </SettingsRow>
-
-          <div className="set-sep" />
-
-          <SettingsRow title="Varsayılanlara dön" desc="Tema, yoğunluk, yazı boyutu, renk ve tüm tercihleri sıfırlar.">
-            <button className="btn sm" type="button" onClick={resetDefaults}>
-              <Icons.Sparkle size={13} /> Sıfırla
-            </button>
+          <SettingsRow title="Plan ayrıntıları açık gelsin" desc="Kapalıyken alanlar silinmez; görev penceresinde özetiyle durur.">
+            <Switch label="Plan ayrıntıları açık gelsin" checked={!!t.planDetails} onChange={(value) => setTweak('planDetails', value)} />
           </SettingsRow>
-        </div>
+          {/* Biçim, düzenlenebilir tarih alanlarını da kapsar; ayrıştırma iki
+              yazımı da kabul eder (bkz. components/dateInputFormat.js). Grafik
+              eksenleri her zaman kısa biçimdedir (bkz. fmtAxisDate). */}
+          <SettingsRow title="Tarih biçimi" desc="Yazarken iki biçim de kabul edilir.">
+            <Segmented label="Tarih biçimi" value={t.dateFormat || 'dd/mm/yyyy'} onChange={(v) => setTweak('dateFormat', v)}
+              options={[['dd/mm/yyyy', 'gg/aa/yyyy'], ['pattern', '18 Ağu 2026']]} />
+          </SettingsRow>
+          <SettingsRow title="Takvim gün kutuları">
+            <Segmented label="Takvim gün kutuları" value={!!t.calLarge} onChange={(v) => setTweak('calLarge', v)} options={[[false, 'Normal'], [true, 'Büyük']]} />
+          </SettingsRow>
+          <SettingsRow title="Tamamlanan ve kapatılan projeler" desc="Kenar çubuğundaki proje seçicide de listelenir.">
+            <Switch label="Tamamlanan ve kapatılanları göster" checked={!!t.showArchivedProjects} onChange={(value) => setTweak('showArchivedProjects', value)} />
+          </SettingsRow>
+        </Section>
 
-        <div className="card">
-          <div className="band-head">
-            <div className="card-title">
-              <Icons.Database size={14} /><span>Veri kaynağı</span>
-            </div>
-            <div className="card-sub">Uygulamanın hangi veri kaynağıyla çalıştığını belirler.</div>
-          </div>
+        <Section id="yapay-zeka" active={section}>
+          {assistantEnabled && <AssistantAnswerSettings value={t.assistantDetail} onChange={(v) => setTweak('assistantDetail', v)} />}
+          <AiAccessSettings />
+        </Section>
 
-          <SettingsRow
-            title="Çalışma verisi"
-            desc="Gerçek Sistem kurumsal SQL Server üzerinde çalışır; Demo kipi örnek veriyle güvenle denemenizi sağlar. Kip değiştirilmeden önce bekleyen kayıtlar tamamlanır."
-          >
+        <Section id="veri" active={section}>
+          <SettingsRow title="Çalışma verisi" desc="Demo örnek veriyle, Gerçek Sistem kurumsal veritabanıyla çalışır. Geçmeden önce bekleyen kayıtlar tamamlanır.">
             <DataModeIndicator variant="settings" />
           </SettingsRow>
-        </div>
-
-        {assistantEnabled && <AssistantAnswerSettings value={t.assistantDetail} onChange={(v) => setTweak('assistantDetail', v)} />}
-
-        <AiAccessSettings />
+        </Section>
       </div>
     </div>
   );

@@ -10,6 +10,7 @@ import './styles/task-editor.css';
 import './styles/task-window.css';
 import './styles/team.css';
 import './styles/requests.css';
+import './styles/settings.css';
 import './styles/stage.css';
 import './styles/experience.css';
 import { TWEAKS_BOOTSTRAP_SCRIPT } from '../lib/tweaksBootstrap.js';

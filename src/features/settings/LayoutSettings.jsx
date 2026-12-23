@@ -1,9 +1,9 @@
 'use client';
-import { Icons } from '../../components/icons';
 import { WIDGET_STYLES, resolveWidgetStyle } from '../dashboard/widgetStyles.js';
 import { REQUESTS_VIEWS, resolveRequestsView } from '../schedule-change/requestsViews.js';
 import { TASK_WINDOWS, taskWindowLayout } from '../task-detail/taskWindowLayout.js';
 import { TEAM_VIEWS, resolveTeamView } from '../team/teamViews.js';
+import { SettingsRow } from './SettingsRow.jsx';
 
 const rows = (x, y, width, count, step = 7) => Array.from({ length: count }, (_, index) => ['line', x, y + index * step, width, 2]);
 
@@ -45,7 +45,7 @@ const CHOICES = [
   {
     key: 'taskWindow',
     title: 'Görev penceresi',
-    desc: 'Bölünmüş görünüm Plan sayfalarında geniş ekranda çalışır; öteki sayfalarda yan sayfa açılır.',
+    desc: 'Bölünmüş, geniş ekranda Plan sayfalarında çalışır.',
     options: TASK_WINDOWS,
     current: (value) => taskWindowLayout(value, { plan: true, wide: true }),
   },
@@ -68,28 +68,25 @@ const CHOICES = [
 
 /** Sayfa düzeni tercihleri. Yalnızca sunumu değiştirir; veri ve yetki aynı kalır. */
 export function LayoutSettings({ t, setTweak }) {
-  return (
-    <section className="card layout-settings" aria-labelledby="layout-settings-title">
-      <div className="band-head">
-        <h2 className="card-title" id="layout-settings-title"><Icons.Columns size={14} /><span>Düzen</span></h2>
-        <p className="card-sub">Aynı bilgi, size uygun yerleşimle.</p>
-      </div>
-      <div className="layout-choices">
-        {CHOICES.map(({ key, title, desc, options, current, preview = {} }) => (
-          <div key={key} role="group" aria-labelledby={`layout-${key}`} aria-describedby={`layout-${key}-desc`}>
-            <div className="set-row-title" id={`layout-${key}`}>{title}</div>
-            <div className="set-row-desc" id={`layout-${key}-desc`}>{desc}</div>
-            <div className="layout-options">
-              {options.map((option) => (
-                <button key={option.id} type="button" aria-pressed={current(t[key]) === option.id} onClick={() => setTweak(key, option.id)}>
-                  <Preview id={preview[option.id] ?? option.id} />
-                  <span>{option.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+  return CHOICES.map(({ key, title, desc, options, current, preview = {} }) => (
+    <SettingsRow
+      key={key}
+      title={title}
+      titleId={`layout-${key}`}
+      desc={desc}
+      descId={`layout-${key}-desc`}
+      role="group"
+      aria-labelledby={`layout-${key}`}
+      aria-describedby={`layout-${key}-desc`}
+    >
+      <div className="layout-options">
+        {options.map((option) => (
+          <button key={option.id} type="button" aria-pressed={current(t[key]) === option.id} onClick={() => setTweak(key, option.id)}>
+            <Preview id={preview[option.id] ?? option.id} />
+            <span>{option.label}</span>
+          </button>
         ))}
       </div>
-    </section>
-  );
+    </SettingsRow>
+  ));
 }

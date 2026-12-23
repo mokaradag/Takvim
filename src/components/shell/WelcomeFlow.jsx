@@ -1,6 +1,6 @@
 'use client';
 import { useMemo, useState } from 'react';
-import { AccentDots } from '../AccentSwatches.jsx';
+import { AccentDots } from '../AccentDots.jsx';
 import { StatusPill } from '../ui';
 import { resolveUserDisplayName } from '../../domain/identity/sessionUser.js';
 import { HOME_FOCUSES, focusTasks, homeHeadline, homeTeamIds, resolveHomeFocus } from '../../features/dashboard/homeFocus.js';

@@ -5,14 +5,14 @@ import { button, click, mountDom } from './helpers/clientDomHarness.mjs';
 const { LayoutSettings } = await import('../src/features/settings/LayoutSettings.jsx');
 const { TWEAK_DEFAULTS } = await import('../src/lib/tweaks-defaults.js');
 
-const chosen = () => [...document.querySelectorAll('.layout-settings [role="group"]')].map((group) => (
+const chosen = () => [...document.querySelectorAll('[role="group"]')].map((group) => (
   [...group.querySelectorAll('[aria-pressed="true"]')].map((node) => node.textContent).join(', ')
 ));
 
-test('Düzen kartı onaylanan varsayılanları seçili gösterir', () => {
+test('Düzen bölümü onaylanan varsayılanları seçili gösterir', () => {
   const view = mountDom(LayoutSettings, { t: TWEAK_DEFAULTS, setTweak() {} });
   assert.deepEqual(chosen(), ['Levha', 'Yan sayfa', 'Yük haritası', 'Gelen kutusu']);
-  for (const group of document.querySelectorAll('.layout-settings [role="group"]')) {
+  for (const group of document.querySelectorAll('[role="group"]')) {
     for (const attribute of ['aria-labelledby', 'aria-describedby']) {
       assert.ok(document.getElementById(group.getAttribute(attribute))?.textContent, attribute);
     }

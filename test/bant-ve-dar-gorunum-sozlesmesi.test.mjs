@@ -58,11 +58,14 @@ test('koyu temada Gantt çubuğu açık tonlu dış çizgiyle zaman çizelgesind
   assert.match(globals, /\.theme-dark \.gantt-bar \{\s*outline: 1px solid color-mix\(in oklab, var\(--bar-color\) \d+%, white\);\s*outline-offset: -1px;/);
 });
 
-test('ayar satırları dar kartta sarar; ızgara denetimin asgari genişliğiyle büyümez', () => {
+test('ayar satırları dar yerde sarar; yüzey denetimin asgari genişliğiyle büyümez', () => {
   const settings = read('src/features/settings/SettingsView.jsx');
-  assert.match(globals, /\.settings-grid \{ grid-template-columns: minmax\(0, 1fr\); \}/);
-  assert.match(globals, /\.set-row \{\s*display: flex;\s*flex-wrap: wrap;/);
-  assert.match(globals, /\.settings-grid \.seg \{ max-width: 100%; \}/);
+  const css = read('src/app/styles/settings.css');
+  assert.match(css, /\.settings \{\s*display: grid;\s*grid-template-columns: 216px minmax\(0, 1fr\);/);
+  assert.match(css, /@media \(max-width: \d+px\) \{\s*\.settings \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
+  assert.match(css, /\.set-row \{\s*display: flex;\s*flex-wrap: wrap;/);
+  assert.match(css, /\.set-row-control \.seg \{ max-width: 100%; \}/);
+  assert.match(css, /\.set-row-text \{\s*flex: 1 1 220px;\s*min-width: 0;/);
   assert.match(read('src/app/styles/components.css'), /\.seg \{[^}]*flex-wrap: wrap;/s);
   assert.doesNotMatch(settings, /className="col" style=\{\{ gap: 3, flex: 1, minWidth: 0 \}\}/);
 });

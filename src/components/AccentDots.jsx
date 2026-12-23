@@ -1,5 +1,4 @@
 'use client';
-import { Icons } from './icons';
 import { TWEAK_DEFAULTS } from '../lib/tweaks-defaults';
 import { ACCENT_FAMILIES, ACCENT_PRESETS, accentFamilyFor, applyAccent, normalizeAccent } from '../lib/tweaksBootstrap.js';
 
@@ -22,29 +21,7 @@ export function accentChoices(value, mode) {
   return choices;
 }
 
-export function AccentSwatches({ accent, theme, onChange }) {
-  const current = normalizeAccent(accent) ?? TWEAK_DEFAULTS.accent;
-  return (
-    <div className="swatch-grid">
-      {accentChoices(current, theme === 'light' ? 'light' : 'dark').map(({ value, name, fill, fg }) => {
-        const active = current === value;
-        return (
-          <button key={value} type="button" aria-pressed={active}
-            className={`swatch${active ? ' active' : ''}`}
-            onClick={() => onChange(value)} title={name}
-            style={{ '--swatch-fill': fill, '--swatch-fg': fg }}>
-            <span className="swatch-dot" aria-hidden="true">
-              {active && <Icons.Check size={13} />}
-            </span>
-            <span className="swatch-name">{name}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/** Aynı seçimin tek satırlık biçimi: renk noktaları ve seçili ailenin adı. */
+/** Vurgu rengi seçimi: renk noktaları ve seçili ailenin adı. */
 export function AccentDots({ accent, theme, onChange, labelledBy }) {
   const current = normalizeAccent(accent) ?? TWEAK_DEFAULTS.accent;
   const choices = accentChoices(current, theme === 'light' ? 'light' : 'dark');

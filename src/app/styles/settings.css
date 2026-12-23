@@ -1,0 +1,268 @@
+/* Ayarlar: tek yüzey; solda bölüm adları, sağda yalnızca seçili bölüm. */
+.settings {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  min-height: 100%;
+  border-radius: 14px;
+  background: var(--bg-elev);
+}
+
+.settings-index {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 24px;
+  padding: 26px 16px;
+  border-right: 1px solid var(--border);
+}
+
+.settings-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+
+.settings-tabs button {
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.settings-tabs button:hover {
+  background: var(--enterprise-hover);
+  color: var(--text);
+}
+
+.settings-tabs button[aria-selected="true"] {
+  background: color-mix(in oklab, var(--selection-ink) 9%, transparent);
+  color: var(--selection-ink);
+  font-weight: 650;
+}
+
+.settings-index > .btn {
+  padding-inline: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.settings-body {
+  min-width: 0;
+  max-width: 860px;
+  padding: 14px 40px 40px;
+}
+
+.settings-section > * + * { border-top: 1px solid var(--border); }
+
+/* Dar yerde denetim adın altına geçer; hiçbir denetim yüzeyi genişletmez. */
+.set-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 32px;
+  padding: 18px 0;
+}
+
+.set-row-text {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.set-row-title {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.set-row-desc {
+  max-width: 62ch;
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.set-row-control {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.set-row-control .seg { max-width: 100%; }
+
+.set-row-control .btn { max-width: 100%; white-space: normal; }
+
+.set-select {
+  appearance: none;
+  min-width: min(190px, 100%);
+  max-width: 100%;
+  min-height: 34px;
+  padding: 6px 30px 6px 11px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--r-md);
+  background-color: var(--bg-elev);
+  background-image:
+    linear-gradient(45deg, transparent calc(50% - .8px), var(--text-muted) calc(50% - .8px) calc(50% + .8px), transparent calc(50% + .8px)),
+    linear-gradient(135deg, transparent calc(50% - .8px), var(--text-muted) calc(50% - .8px) calc(50% + .8px), transparent calc(50% + .8px));
+  background-position: calc(100% - 16px) 54%, calc(100% - 11px) 54%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.set-select:hover { border-color: var(--control-border-hover); }
+
+.settings .accent-dots {
+  justify-content: flex-end;
+  margin: 0 -6px 0 0;
+  font-size: 13px;
+}
+
+.settings .accent-dots > span {
+  order: -1;
+  margin: 0 8px 0 0;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.settings .accent-dots button::before { box-shadow: none; }
+
+.settings .accent-dots button[aria-pressed="true"]::before { box-shadow: 0 0 0 2px var(--bg-elev), 0 0 0 4px var(--selection-line); }
+
+.settings-scale {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: end;
+  gap: 12px;
+}
+
+.settings-scale label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 100%;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.settings-scale input {
+  flex: 1;
+  width: 190px;
+  min-width: 0;
+  min-height: 24px;
+}
+
+.settings-scale .tabular {
+  min-width: 42px;
+  text-align: right;
+}
+
+/* Düzen: her seçenek küçük çizimiyle görünür */
+.layout-options {
+  display: grid;
+  grid-template-columns: repeat(3, 104px);
+  gap: 16px;
+}
+
+.layout-options button {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.layout-options svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+  outline: 1px solid var(--control-border);
+  background: var(--bg-elev-2);
+}
+
+.layout-options button:hover { color: var(--text); }
+
+.layout-options button:hover svg { outline-color: var(--control-border-hover); }
+
+.layout-options [aria-pressed="true"] {
+  color: var(--selection-ink);
+  font-weight: 650;
+}
+
+.layout-options [aria-pressed="true"] svg, .layout-options [aria-pressed="true"]:hover svg { outline: 2px solid var(--selection-line); }
+
+.layout-options button:focus-visible { outline: none; }
+
+.layout-options button:focus-visible svg {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.layout-options .is-sheet {
+  fill: var(--bg-elev);
+  stroke: var(--border-strong);
+  stroke-width: .7;
+}
+
+.layout-options .is-rule { fill: var(--border-strong); }
+
+.layout-options .is-line { fill: color-mix(in oklab, var(--text-dim) 45%, transparent); }
+
+.layout-options .is-mark { fill: var(--selection-ink); }
+
+.layout-options .is-soft { fill: color-mix(in oklab, var(--selection-ink) 28%, transparent); }
+
+.layout-options .is-none { fill: color-mix(in oklab, var(--text-dim) 14%, transparent); }
+
+/* Bölümler üstte yatay bir şeride döner; etkin olan görünür kalır. */
+@media (max-width: 900px) {
+  .settings {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+  }
+
+  .settings-index { display: contents; }
+
+  .settings-index > .btn {
+    order: 1;
+    justify-self: start;
+    margin: 0 6px 14px;
+  }
+
+  .settings-tabs {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .settings-body { padding: 4px 18px 20px; }
+
+  .settings-scale { justify-items: start; }
+
+  .settings-scale .seg > button { padding-inline: 9px; }
+
+  .settings .accent-dots { justify-content: start; }
+
+  .settings .accent-dots > span {
+    order: 0;
+    margin: 0 0 0 6px;
+  }
+
+  .layout-options { grid-template-columns: repeat(auto-fill, minmax(84px, 104px)); }
+}

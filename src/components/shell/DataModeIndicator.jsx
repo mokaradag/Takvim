@@ -27,13 +27,13 @@ export function DataModeIndicator({ variant = 'settings' }) {
       aria-label={`Veri kipi: ${current.label}`}
     >
       <span className="data-mode-current">
-        <CurrentIcon size={13} />
+        <CurrentIcon size={16} />
         <span className="data-mode-current-copy">
           <strong>{current.label}</strong>
           <small>{current.hint}</small>
         </span>
       </span>
-      <button type="button" onClick={() => switchMode(nextMode)} disabled={switching} title={`${next.label} kipine geç`}>
+      <button className="btn sm" type="button" onClick={() => switchMode(nextMode)} disabled={switching} title={`${next.label} kipine geç`}>
         {switching ? 'Geçiliyor…' : `${next.label} kipine geç`}
       </button>
       {switchError && <span role="alert">{switchError}</span>}
