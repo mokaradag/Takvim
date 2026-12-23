@@ -476,17 +476,17 @@ body.high-contrast.theme-dark .ai-access-card {
    çalıştığı için bileşenlerin hiçbirinin ayrıca ele alınması gerekmez. */
 body.high-contrast.theme-light,
 body.high-contrast.theme-light .chrome-popover {
-  --border: oklch(74% 0.018 270);
-  --border-strong: oklch(58% 0.026 270);
-  --text-muted: oklch(30% 0.02 270);
-  --text-dim: oklch(41% 0.018 270);
-  --bg-elev-2: oklch(95% 0.008 270);
-  --bg-hover: oklch(90% 0.014 270);
+  --border: oklch(74% 0.018 270deg);
+  --border-strong: oklch(58% 0.026 270deg);
+  --text-muted: oklch(30% 0.02 270deg);
+  --text-dim: oklch(41% 0.018 270deg);
+  --bg-elev-2: oklch(95% 0.008 270deg);
+  --bg-hover: oklch(90% 0.014 270deg);
 
   /* Ortak girdi ve seçici sınırları da koyulaşır (normal temada 3:1 üstündedir;
      tercih bunlara ek karşıtlık verir). Mavi adalar kendi belirteçlerini korur. */
-  --control-border: oklch(46% 0.026 262);
-  --control-border-hover: oklch(36% 0.03 262);
+  --control-border: oklch(46% 0.026 262deg);
+  --control-border-hover: oklch(36% 0.03 262deg);
 
   /* Veri mürekkebi (öncelik vb.) koyulaşan üzerine gelme zemininde de 4.5:1 kalır. */
   --data-ink-mix: 48%;

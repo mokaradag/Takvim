@@ -58,11 +58,11 @@ test('daraltılmış ray gizli blokları yerleşimden tümüyle kaldırır; yaln
 });
 
 test('kısa görünümlerde satırlar sıkışır ama dokunma hedefi 28px altına inmez', () => {
-  const heights = [...css.matchAll(/@media \(max-height: (\d+)px\) \{[^@]*?\.sidebar \.nav-item \{\s+min-height: (\d+)px;/gs)]
+  const heights = [...css.matchAll(/@media \(height <= (\d+)px\) \{[^@]*?\.sidebar \.nav-item \{\s+min-height: (\d+)px;/gs)]
     .map(([, viewport, row]) => [Number(viewport), Number(row)]);
   assert.deepEqual(heights, [[800, 32], [660, 28]]);
   for (const [, row] of heights) assert.ok(row >= 24, 'WCAG 2.5.8 hedef boyutu');
-  assert.match(css, /@media \(max-height: 480px\) \{[^@]*\.sidebar-workspace-meta,\s*\.sidebar-version \{ display: none; \}/s);
+  assert.match(css, /@media \(height <= 480px\) \{[^@]*\.sidebar-workspace-meta,\s*\.sidebar-version \{ display: none; \}/s);
 });
 
 test('çalışma alanı, arama, tema ve çıkış denetimleri erişilebilir adlarla korunur', () => {

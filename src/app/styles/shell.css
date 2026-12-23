@@ -103,6 +103,7 @@ body.high-contrast .sidebar {
 /* Dar görünümde menü genişlediğinde görev tablosunun genişliği değişmez. */
 .app.sidebar-is-mobile {
   --rail-w: 58px;
+
   grid-template-columns: var(--rail-w) minmax(0, 1fr);
 }
 
@@ -378,7 +379,10 @@ body.high-contrast .sidebar {
 }
 
 .sidebar-utility-button:hover,
-.sidebar-pin-button:hover { color: var(--text); background: var(--bg-hover); }
+.sidebar-pin-button:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
 .sidebar-pin-button.active { color: var(--accent-ink); }
 
 .sidebar-utility-button:disabled {
@@ -460,7 +464,7 @@ body.high-contrast .sidebar {
 
 /* Kısa görünümlerde satırlar sıkışır; 1366×768 gibi yaygın ekranlarda açık
    kenar çubuğu kaydırma gerektirmez. Satırlar 28px'in altına inmez (WCAG 2.5.8). */
-@media (max-height: 800px) {
+@media (height <= 800px) {
   .sidebar .nav-item {
     min-height: 32px;
     padding-block: 6px;
@@ -472,7 +476,7 @@ body.high-contrast .sidebar {
   .sidebar-footer { padding-block: 8px; }
 }
 
-@media (max-height: 660px) {
+@media (height <= 660px) {
   .sidebar .nav-item {
     min-height: 28px;
     padding-block: 4px;
@@ -485,7 +489,7 @@ body.high-contrast .sidebar {
 
 /* Yatay telefon gibi çok kısa ekranlarda ikincil meta metinler gizlenir;
    gezinme satırlarına yer kalır. Sabitleme düğmesi erişilebilir kalır. */
-@media (max-height: 480px) {
+@media (height <= 480px) {
   .sidebar-workspace-meta,
   .sidebar-version { display: none; }
   .sidebar-workspace-context { padding-block: 8px 4px; }
