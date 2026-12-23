@@ -117,7 +117,7 @@ test('görev penceresinden proje oluşturmak bulunulan sayfayı ve taslağı de�
   // Proje oluşturma eylemi yalnızca yetkisi olan oturumda sunulur.
   assert.match(composer, /\{newTask\?\.canCreateProjects && \(/);
   assert.match(provider, /async \(input, \{ focusWorkspace = true \} = \{\}\)/);
-  assert.match(provider, /if \(focusWorkspace\) \{/);
+  assert.match(provider, /const focused = focusWorkspace && opening === taskOpeningRef.current[\s\S]*if \(focused\) \{/);
 });
 
 /* ── #7, #8 · Sürüm anahtarı ve "Kayıt kimliği zaten kullanılıyor" ── */

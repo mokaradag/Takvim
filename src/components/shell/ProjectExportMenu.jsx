@@ -64,10 +64,19 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
   const writeRef = useRef(null);
   useEffect(() => { writeRef.current = write; });
   useEffect(() => {
-    if (!waiting || unloadedCount) return;
+    if (!waiting) return;
+    if (waiting.projectId !== project?.id) {
+      runningRef.current = false;
+      setWaiting(null);
+      setBusy(null);
+      setFailure('Proje değiştiği için dışa aktarma iptal edildi.');
+      return;
+    }
+    if (unloadedCount) return;
     setWaiting(null);
+    runningRef.current = true;
     writeRef.current(waiting.kind, waiting.menu);
-  }, [waiting, unloadedCount]);
+  }, [waiting, unloadedCount, project?.id]);
 
   const run = (kind) => (event) => {
     const menu = event.currentTarget.closest('details');
@@ -79,8 +88,11 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
       write(kind, menu);
       return;
     }
-    setWaiting({ kind, menu });
-    oldTasks.load().then((result) => {
+    const request = { kind, menu, projectId: project?.id };
+    runningRef.current = request;
+    setWaiting(request);
+    Promise.resolve().then(() => oldTasks.load()).catch(() => ({ ok: false })).then((result) => {
+      if (runningRef.current !== request) return;
       if (result?.ok !== false) return;
       runningRef.current = false;
       setWaiting(null);

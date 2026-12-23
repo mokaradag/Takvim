@@ -249,7 +249,10 @@ function TaskEditor({
         onCreateNext={async (input, options) => {
           const result = await onSave(input, options);
           // Aynı projede ardışık görev girişi: yalnızca proje ve sorumlular sürer.
-          if (result?.ok) await newTask?.open({ projectId: input.projectId, assigneeIds: input.assigneeIds, sorumlu: input.sorumlu });
+          if (result?.ok) {
+              const next = await newTask?.open({ projectId: input.projectId, assigneeIds: input.assigneeIds, sorumlu: input.sorumlu });
+              if (next?.ok === false && !next.pending) window.alert('Görev kaydedildi. ' + (next.error?.message || 'Yeni taslak açılamadı.'));
+            }
           return result;
         }}
         onShowDetails={(notify) => { setNotifyFromComposer(notify); setComposing(false); }}

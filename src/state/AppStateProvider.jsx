@@ -31,6 +31,7 @@ import { commitTaskDeletions, taskDeletionTarget } from './taskDeletion.js';
 import { normalizeTaskFinishOffset } from '../domain/calendar/taskCreationDates.js';
 import { readTaskFinishOffset, subscribeToTaskFinishOffset, taskCreationPreferenceKey, writeTaskFinishOffset } from './taskCreationPreference.js';
 import { commitTaskEditorEdits, prepareTaskCreationCommit } from './taskEditorCommit.js';
+import { recentTaskCutoff } from '../domain/calendar/businessDate.js';
 import { createTaskEditorDraftRegistry, unsavedTaskEditorResult } from './taskEditorDrafts.js';
 import { sameActualReference } from '../domain/identity/actualId.js';
 import {
@@ -101,6 +102,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   const taskOpeningRef = useRef(0);
   // Eski bitmiş görevler bir kez istenince oturum boyunca yenilemelere de katılır.
   const allTasksRef = useRef(false);
+  const historyLoad = useRef(null);
   const loadRequestGuardRef = useRef(createDataRefreshRequestGuard());
   const loadSingleFlightRef = useRef(createDataRefreshSingleFlight());
   // Zil kutusu okumalarının gönderim sırası (bkz. appState ·
@@ -166,10 +168,11 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   const reloadData = useCallback((options = {}) => {
     const refreshMode = options.refreshMode || 'manual';
     // Açık görev ayrılan aralığa düşüyorsa hepsi istenir; yenileme pencereyi kapatmamalıdır.
-    const { selectedTaskId, tasks, unloadedTasks } = stateRef.current;
-    const selected = unloadedTasks && selectedTaskId && tasks.find((task) => task.id === selectedTaskId);
-    if (selected?.status === 'done' && selected.actualFinish < unloadedTasks.finishedBefore) allTasksRef.current = true;
-    const request = { ...options, refreshMode, recentTasksOnly: !allTasksRef.current };
+    const { selectedTaskId, tasks } = stateRef.current;
+    const selected = selectedTaskId && tasks.find((task) => task.id === selectedTaskId);
+    const keepSelection = selected?.status === 'done' && selected.actualFinish &&
+      selected.actualFinish < recentTaskCutoff();
+    const request = { ...options, refreshMode, recentTasksOnly: !allTasksRef.current && !keepSelection };
     return loadSingleFlightRef.current.run(
       () => runDataReload(request),
       dataReloadSingleFlightOptions(refreshMode, request)
@@ -179,11 +182,18 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   /** Açılışta ayrılan, uzun süre önce bitmiş görevleri de yükler. */
   const loadOldTasks = useCallback(async () => {
     if (!stateRef.current.unloadedTasks) return { ok: true };
-    allTasksRef.current = true;
-    const result = await reloadData({ refreshMode: 'manual', preserveFailedTaskUpdates: true });
-    if (!stateRef.current.unloadedTasks) return result;
-    allTasksRef.current = false;
-    return result.ok === false ? result : { ok: false, error: { message: 'Eski görevler yüklenemedi.' } };
+    if (!historyLoad.current) {
+      allTasksRef.current = true;
+      historyLoad.current = Promise.resolve().then(() => reloadData({ refreshMode: 'manual', preserveFailedTaskUpdates: true }))
+        .then((result) => !stateRef.current.unloadedTasks || result?.ok === false ? result
+          : { ok: false, error: { message: 'Eski görevler yüklenemedi.' } })
+        .catch(() => ({ ok: false, error: { message: 'Eski görevler yüklenemedi.' } }))
+        .finally(() => {
+          allTasksRef.current = !stateRef.current.unloadedTasks;
+          historyLoad.current = null;
+        });
+    }
+    return historyLoad.current;
   }, [reloadData]);
 
   useEffect(() => {
@@ -239,6 +249,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     || window.confirm('Görevde kaydedilmemiş değişiklikler var. Vazgeçip devam edilsin mi?'), []);
 
   const openTask = useCallback(async (taskOrId, { isCurrent } = {}) => {
+    const opening = ++taskOpeningRef.current;
     const rawId = typeof taskOrId === 'string' ? taskOrId : taskOrId?.id;
     const findTask = () => stateRef.current.tasks.find((item) => sameActualReference(item.id, rawId));
     let task = findTask();
@@ -247,14 +258,13 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       if (refreshed?.ok === false) return refreshed;
       task = findTask();
     }
-    if (isCurrent && !isCurrent()) return { ok: false };
+    if (opening !== taskOpeningRef.current || (isCurrent && !isCurrent())) return { ok: false, cancelled: true };
     if (!task) return { ok: false, error: { message: 'Görev bulunamadı veya artık görüntüleme yetkiniz yok.' } };
     if (taskCreationDraftRef.current) return { ok: false, error: { message: 'Önce açık görev taslağını tamamlayın.' } };
     if (stateRef.current.selectedTaskId !== task.id && !confirmTaskLeave()) return { ok: false, cancelled: true };
     if (stateRef.current.workspaceMode === 'project' && stateRef.current.selectedProjectId !== task.projectId) {
       applyStateAction({ type: 'workspace/select', selectedProjectId: task.projectId, workspaceMode: 'project' });
     }
-    taskOpeningRef.current += 1;
     applyStateAction({ type: 'task/select', id: task.id });
     return { ok: true, value: task };
   }, [applyStateAction, confirmTaskLeave, loadOldTasks, reloadData]);
@@ -279,7 +289,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       return { ok: true, value: null };
     }
     const selectedTaskId = stateRef.current.selectedTaskId;
-    const opening = taskOpeningRef.current;
+    const opening = ++taskOpeningRef.current;
     const failedFlush = selectedTaskId
       ? firstFailedResult(await persistence.flushTaskUpdates([selectedTaskId]))
       : null;
@@ -292,6 +302,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   }, [applyStateAction, persistence]);
 
   const updateTask = useCallback((id, patch) => {
+    if (editorDraftsRef.current.hasPendingChanges(id)) return Promise.resolve(unsavedTaskEditorResult());
     let stamped;
     try {
       stamped = prepareTaskLifecycleIntent(stateRef.current, id, patch, (message) => window.confirm(message));
@@ -304,6 +315,8 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     return persistence.updateTask(id, stamped);
   }, [persistence]);
   const saveTaskEdits = useCallback((edits, options = {}) => (
+    options.external && edits.some(({ id }) => editorDraftsRef.current.hasPendingChanges(id))
+      ? Promise.resolve(unsavedTaskEditorResult()) :
     commitTaskEditorEdits(persistence, () => stateRef.current, edits, options)
       .catch((error) => ({ ok: false, error: { code: error.code || 'MUTATION_FAILED', message: error.message } }))
   ), [persistence]);
@@ -343,16 +356,19 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   const moveTaskToWbs = useCallback(async (id, wbsId) => {
     const access = resolveTaskWbsMoveAccess(stateRef.current, [id], wbsId);
     if (!access.ok) return projectWriteFailure('task/move-wbs', access);
-    const failedFlush = firstFailedResult(await persistence.flushTaskUpdates([id]));
-    if (failedFlush) return failedFlush;
+    const flushed = await flushTaskEdits(id);
+    if (!flushed.ok) return flushed;
     return persistence.mutate('task/move-wbs', { type: 'task/move-wbs', id, wbsId });
-  }, [persistence]);
+  }, [flushTaskEdits, persistence]);
 
   const moveTasksToWbs = useCallback(async (ids, wbsId) => {
     const access = resolveTaskWbsMoveAccess(stateRef.current, ids, wbsId);
     if (!access.ok) return projectWriteFailure('task/bulk-move-wbs', access);
+    const pending = () => ids.some((id) => editorDraftsRef.current.hasPendingChanges(id));
+    if (pending()) return unsavedTaskEditorResult();
     const failedFlush = firstFailedResult(await persistence.flushTaskUpdates(ids));
     if (failedFlush) return failedFlush;
+    if (pending()) return unsavedTaskEditorResult();
     return persistence.mutate('task/bulk-move-wbs', { type: 'task/bulk-move-wbs', ids, wbsId });
   }, [persistence]);
 
@@ -580,6 +596,8 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   // açılan yeni proje bunu kapatır: çalışma alanı değişimi içerik alanını yeniden
   // bağlar ve kullanıcı yazdığı görevden koparılırdı.
   const addProject = useCallback(async (input, { focusWorkspace = true } = {}) => {
+    if (focusWorkspace && !confirmTaskLeave()) return { ok: false, cancelled: true };
+    const opening = taskOpeningRef.current;
     const flushResult = await persistence.flush();
     if (!flushResult.ok) return flushResult;
 
@@ -620,7 +638,9 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       (node) => node.projectId === storedProject.id && node.parentId == null
     ) || null;
 
-    if (focusWorkspace) {
+    const focused = focusWorkspace && opening === taskOpeningRef.current && !taskCreationDraftRef.current;
+    if (focused) {
+      taskOpeningRef.current += 1;
       applyStateAction({
         type: 'workspace/select',
         workspaceMode: WORKSPACE_MODE_PROJECT,
@@ -628,14 +648,19 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       });
     }
 
-    return { ok: true, value: storedProject, rootWbs, changes: result.value };
-  }, [applyStateAction, persistence, reloadData]);
+    return { ok: true, value: storedProject, rootWbs, focused, changes: result.value };
+  }, [applyStateAction, confirmTaskLeave, persistence, reloadData]);
 
   const updateProject = useCallback(async (projectId, input) => {
+    const version = stateRef.current.projects.find((item) => item.id === projectId)?.version;
     const flushResult = await persistence.flush();
     if (!flushResult.ok) return flushResult;
 
     const current = stateRef.current;
+    if (current.unloadedTasks?.projects.some((entry) => entry.projectId === projectId)
+      || current.projects.find((item) => item.id === projectId)?.version !== version) {
+      return { ok: false, error: { message: 'Proje değişti veya geçmiş eksik. Güncel veriyi kontrol edin.' } };
+    }
     const prepared = prepareProjectUpdateChanges(projectId, input, {
       projects: current.projects,
       people: current.people,
@@ -697,6 +722,9 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
         code: 'CORPORATE_PROJECT_DELETE_FORBIDDEN', field: 'projectId', message: 'Kurumsal/CN43N projeleri uygulamadan silinemez.'
       });
     }
+    if (current.unloadedTasks?.projects.some((entry) => entry.projectId === projectId)) {
+      return { ok: false, error: { message: 'Geçmiş yüklenmeden proje silinemez.' } };
+    }
     const taskCount = current.tasks.filter((task) => String(task.projectId) === String(projectId)).length;
     if (taskCount > 0) {
       return projectWriteFailure('project/delete', {
@@ -717,6 +745,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   const selectWorkspace = useCallback((projectId) => {
     const selected = projectId && stateRef.current.tasks.find((task) => task.id === stateRef.current.selectedTaskId);
     if (selected && selected.projectId !== projectId && !confirmTaskLeave()) return;
+    taskOpeningRef.current += 1;
     applyStateAction({
       type: 'workspace/select',
       workspaceMode: projectId ? WORKSPACE_MODE_PROJECT : 'portfolio',
@@ -778,8 +807,8 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   // ölçümleri son seçilen projeye daralmış olabilir, ikisi ayrı tutulur.
   const portfolioTaskStats = useMemo(() => selectTaskStats(state.tasks), [state.tasks]);
   const schedule = useMemo(
-    () => buildPortfolioSchedule({ tasks: state.tasks, projects: state.projects, calendars: state.calendars }),
-    [state.tasks, state.projects, state.calendars]
+    () => buildPortfolioSchedule({ tasks: state.tasks, projects: state.projects, calendars: state.calendars, unloadedTasks: state.unloadedTasks }),
+    [state.tasks, state.projects, state.calendars, state.unloadedTasks]
   );
   const actions = useMemo(() => ({
     openTask,

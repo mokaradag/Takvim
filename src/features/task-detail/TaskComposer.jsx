@@ -10,6 +10,8 @@ import { useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { taskEditorPatch } from '../../state/taskEditorCommit.js';
 import { useCalendars } from '../../state/hooks';
+import { CalendarWarnings } from './taskFields.jsx';
+import { getTaskCalendarWarnings } from '../../scheduling/calendarWarnings';
 import { resolveTaskCalendar } from '../../scheduling/calendars';
 import { addDays, fmtISO } from '../../scheduling/dates';
 import { AssigneeMailToggle } from '../assignment-coordination/AssigneeMailToggle.jsx';
@@ -60,14 +62,16 @@ export function TaskComposer({
   const dialogRef = useRef(null);
   const titleRef = useRef(null);
   const initialTask = useRef(task);
-  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: titleRef, priority: 310, blocksCommandPalette: true, onClose, blocked: isSaving });
+  const [dateRevision, setDateRevision] = useState(0);
 
   const {
     allWbs, selectedProject, projectTags, projectOptions, wbsOptions, wbsAdvisoryRoot,
     selectedAssignees, candidatePeople, personOptions, lastAssigneeLocked,
     changeProject, addAssignee, removeAssignee
   } = useTaskEditorFields({ task, tasks, onUpdate, isCreating: true, canManageAssignees, canChooseWbs });
-  const calendar = resolveTaskCalendar(task, selectedProject ? [selectedProject] : [], useCalendars());
+  const calendars = useCalendars();
+  const projects = selectedProject ? [selectedProject] : [];
+  const calendar = resolveTaskCalendar(task, projects, calendars);
   const todayKey = useTodayKey(calendar.timezone);
   const save = (patch) => onUpdate(task.id, patch);
 
@@ -104,6 +108,13 @@ export function TaskComposer({
   }, [createdProjectId, projectOptions]);
 
   const priority = normalizePriorityId(task.priority);
+  const dismiss = () => {
+    const changed = notifyAssignees || title.trim() || task.description?.trim()
+      || Object.keys(taskEditorPatch({ description: '', ...initialTask.current }, task)).length
+      || dialogRef.current?.querySelector('.date-input-shell input:invalid');
+    if (!changed || window.confirm('Görev taslağından vazgeçilsin mi?')) onClose();
+  };
+  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: titleRef, priority: 310, blocksCommandPalette: true, onClose: dismiss, blocked: isSaving });
   const wbsVisible = planDetailsOpen && canChooseWbs && wbsOptions.length > 1;
 
   return (
@@ -116,7 +127,7 @@ export function TaskComposer({
       <section ref={dialogRef} className="task-composer" role="dialog" aria-modal="true" aria-labelledby="yeni-gorev-baslik">
         <header className="composer-head">
           <h2 id="yeni-gorev-baslik">Yeni görev</h2>
-          <button type="button" className="icon-btn" onClick={onClose} disabled={isSaving} aria-label="Kapat"><Icons.Close size={16} /></button>
+          <button type="button" className="icon-btn" onClick={dismiss} disabled={isSaving} aria-label="Kapat"><Icons.Close size={16} /></button>
         </header>
 
         <fieldset className="composer-body" disabled={isSaving}>
@@ -172,7 +183,7 @@ export function TaskComposer({
           )}
 
           <Field label="Termin">
-            <DateInput
+            <DateInput key={dateRevision}
               value={task.targetFinish || ''}
               onChange={(value) => save({ targetFinish: value || null })}
               ariaLabel="Termin"
@@ -186,7 +197,7 @@ export function TaskComposer({
                   type="button"
                   className="btn ghost sm"
                   aria-pressed={task.targetFinish === shortcut.value}
-                  onClick={() => save({ targetFinish: shortcut.value })}
+                  onClick={() => { setDateRevision((value) => value + 1); save({ targetFinish: shortcut.value }); }}
                 >
                   {shortcut.label}
                 </button>
@@ -194,6 +205,7 @@ export function TaskComposer({
             </div>
           </Field>
 
+          <CalendarWarnings warnings={getTaskCalendarWarnings(task, { projects, calendars }).filter((warning) => warning.field === 'targetFinish')} />
           <Field label="Sorumlular">
             <ComposerPeople
               assignees={selectedAssignees}

@@ -1,7 +1,7 @@
 'use client';
 import { useMemo } from 'react';
 import { EmptyRow, useTableColumns } from '../../components/useTableColumns.jsx';
-import { UNASSIGNED_DIRECTORATE, directorateKey, organizationValue } from '../../domain/organization/organizationHierarchy.js';
+import { UNASSIGNED_DIRECTORATE, directorateKey, organizationValue, unitKey } from '../../domain/organization/organizationHierarchy.js';
 import { TaskMark } from '../dashboard/widgets/parts.jsx';
 
 const count = (key, label, value, title) => ({ key, label, title, type: 'number', align: 'number', firstSort: 'desc', value });
@@ -22,7 +22,7 @@ const distinctTasks = (members, field) => [...new Set(members.flatMap((member) =
 export function directorateSummaries(rows, options) {
   const groups = new Map(options.map((option) => [option.value, []]));
   for (const row of rows) groups.get(directorateKey(row.person) || UNASSIGNED_DIRECTORATE)?.push(row);
-  const distinct = (members, level) => new Set(members.map(({ person }) => organizationValue(person, level)).filter(Boolean)).size;
+  const distinct = (members, level) => new Set(members.map(({ person }) => level === 'unit' ? unitKey(person) || organizationValue(person, level) : organizationValue(person, level)).filter(Boolean)).size;
   return options.map((option) => {
     const members = groups.get(option.value);
     return {
@@ -38,9 +38,12 @@ export function directorateSummaries(rows, options) {
   });
 }
 
-export function TeamDirectory({ rows, options, onSelect }) {
+export function useDirectoryTable(rows, options) {
   const summaries = useMemo(() => directorateSummaries(rows, options), [rows, options]);
-  const table = useTableColumns(summaries, COLUMNS);
+  return useTableColumns(summaries, COLUMNS);
+}
+
+export function TeamDirectory({ table, onSelect }) {
   return (
     <table className="widget-table team-directory">
       <caption className="sr-only">Direktörlükler</caption>

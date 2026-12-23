@@ -203,3 +203,18 @@ test('hızlı arama eski görevlerde aramayı önerir', (t) => {
   click(offer());
   assert.equal(calls, 1);
 });
+
+test('geçmiş ayrıldığında kendi atamasından doğan oluşturma hakkı ve yalnız yetkili görevler korunur', async () => {
+  const { taskCreationScopeInProject } = await import('../src/state/projectWritePolicy.js');
+  const data = seed(502, null);
+  data.taskAssignees = data.tasks.slice(0, 501).map(({ TaskId }) => ({ TaskId, Sicil: ACTOR }));
+  const stack = await createActualStack(data, { sicil: ACTOR, corporateWbsSource: false });
+  try {
+    const recent = await snapshot(RECENT);
+    assert.equal(recent.tasks.length, 1);
+    assert.equal(recent.unloadedTasks.projects[0].count, 500);
+    assert.equal(recent.tasks[0].isCurrentUserAssignee, true);
+    assert.equal(taskCreationScopeInProject(recent, id(1)), 'ASSIGNEE_CREATE');
+    assert.equal((await snapshot()).tasks.length, 501);
+  } finally { await stack.dispose(); }
+});

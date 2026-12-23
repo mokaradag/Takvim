@@ -61,7 +61,7 @@ export function TaskWindow({
     // Klavyeyle açılan bölge odağı alır; fareyle açan kişi listede kalır.
     if (document.activeElement?.matches?.(':focus-visible')) windowRef.current?.focus({ preventScroll: true });
     const onKeyDown = (event) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || modalTrapDepth()) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 || modalTrapDepth()) return;
       if (!windowRef.current?.contains(document.activeElement)) return;
       event.preventDefault();
       if (!state.current.blocked) state.current.onClose();

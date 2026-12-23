@@ -168,7 +168,7 @@ export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onC
   const [opening, setOpening] = useState(false);
   const finish = async () => {
     if (opening) return;
-    if (!title.trim()) { onClose(); return; }
+    if (!newTask.available || !title.trim()) { onClose(); return; }
     setOpening(true);
     try {
       const result = await newTask.open({ task: title.trim() });
@@ -200,7 +200,7 @@ export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onC
           </ol>
           {step > 0 && <button type="button" className="btn ghost" onClick={() => setStep(step - 1)}>Geri</button>}
           <button type="button" className="stage-next" disabled={opening} onClick={next}>
-            {step < LAST_STEP ? 'Devam' : title.trim() ? 'Görevi aç' : 'Başla'}
+            {step < LAST_STEP ? 'Devam' : newTask.available && title.trim() ? 'Görevi aç' : 'Başla'}
           </button>
           <button type="button" className="stage-skip" disabled={opening} onClick={onClose}>Atla</button>
         </>

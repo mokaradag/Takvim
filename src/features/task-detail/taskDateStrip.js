@@ -24,7 +24,7 @@ export function milestonePatch(date) {
 export function stripFrame(dates, previous = null) {
   const days = dates.filter(Boolean).map((value) => parseDate(value)).sort((left, right) => left - right);
   if (!days.length) return null;
-  if (previous && diffDays(days[0], previous.start) >= 0 && diffDays(days.at(-1), previous.start) < previous.days) return previous;
+  if (previous && previous.days <= Math.max(MIN_DAYS, diffDays(days.at(-1), days[0]) + 8) * 1.5 && diffDays(days[0], previous.start) >= 0 && diffDays(days.at(-1), previous.start) < previous.days) return previous;
   const start = addDays(days[0], -3);
   return { start, days: Math.max(MIN_DAYS, diffDays(days.at(-1), start) + 5) };
 }

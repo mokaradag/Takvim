@@ -5,7 +5,11 @@ import { useCallback, useSyncExternalStore } from 'react';
 export function useMediaQuery(query) {
   const subscribe = useCallback((notify) => {
     const media = globalThis.window?.matchMedia?.(query);
-    media?.addEventListener?.('change', notify);
+    if (!media?.addEventListener) {
+      media?.addListener?.(notify);
+      return () => media?.removeListener?.(notify);
+    }
+    media.addEventListener('change', notify);
     return () => media?.removeEventListener?.('change', notify);
   }, [query]);
   return useSyncExternalStore(subscribe, () => globalThis.window?.matchMedia?.(query)?.matches ?? false, () => false);

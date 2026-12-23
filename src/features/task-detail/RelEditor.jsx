@@ -289,7 +289,7 @@ export function RelEditor({ task, tasks, wbs = [], onChange, onUpdateTask, onOpe
 
       {relations.length > 0
         ? <ul className="rel-list">{relations}</ul>
-        : <p className="task-note">{tab === 'predecessors' ? 'Bu görevin öncülü yok.' : 'Bu görevin ardılı yok.'}</p>}
+        : <p className="task-note">{tab === 'predecessors' ? (deps.length ? 'Öncül bilgilerine erişilemiyor.' : 'Bu görevin öncülü yok.') : 'Bu görevin ardılı yok.'}</p>}
 
       {tab === 'predecessors' ? (
         <div className="rel-add-row">

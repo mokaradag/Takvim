@@ -1446,7 +1446,16 @@ function runQuery(db, statement, params, { database }) {
           || Number(left.AvatarEmployeeNo ?? left.Sicil) - Number(right.AvatarEmployeeNo ?? right.Sicil));
     }
     // Uzun süre önce bitmiş görevler, sorgudaki koşullarla yanıttan ayrılır.
+    const kept = new Map();
+    if (params.finishedBefore && sqlText.includes('witness.TaskId IS NULL')) {
+      for (const task of rows[3]) {
+        if (task.AccessLevel !== 'PARTIAL' || !task.IsCurrentUserAssignee) continue;
+        const id = kept.get(task.ProjectId);
+        if (!id || task.TaskId < id) kept.set(task.ProjectId, task.TaskId);
+      }
+    }
     const old = params.finishedBefore ? rows[3].filter((task) => task.Status === 'done'
+      && task.TaskId !== kept.get(task.ProjectId)
       && task.ActualFinish && new Date(task.ActualFinish) < new Date(params.finishedBefore)
       && !task.RecurrenceRule && !task.RecurrenceParentTaskId
       && !db.taskDependencies.some((row) => sameGuid(row.TaskId, task.TaskId) || sameGuid(row.PredecessorTaskId, task.TaskId))) : [];
@@ -2460,6 +2469,11 @@ function runQuery(db, statement, params, { database }) {
       && task.RecurrenceOccurrenceDate === nullableDate(params.occurrenceDate)
       && !sameGuid(task.TaskId, params.taskId));
     return result([duplicate ? [{ TaskId: duplicate.TaskId }] : []]);
+  }
+  if (sqlText.includes('SELECT TOP (1) 1 AS Used FROM dbo.MR_Tasks')) {
+    const used = db.tasks.some((task) => sameGuid(task.ProjectId, params.projectId)
+      && task.Keyword?.toLocaleLowerCase('tr-TR') === params.from.toLocaleLowerCase('tr-TR'));
+    return result([used ? [{ Used: 1 }] : []]);
   }
   if (sqlText.includes('UPDATE dbo.MR_Tasks') && sqlText.includes('SET Keyword = @to')) {
     // Ad eşleşmesi harf duyarsızdır (veritabanı harmanlaması); yalnızca birebir

@@ -8,6 +8,7 @@ import {
 } from '../../domain/organization/organizationHierarchy.js';
 import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { useTodayKey } from '../../hooks/useTodayKey';
+import { DEFAULT_CALENDAR } from '../../scheduling/calendars';
 import { parseDate } from '../../scheduling/dates';
 import { useAllProjects, useCalendars, useCurrentUser, usePeople, useTaskActions, useTasks } from '../../state/hooks';
 import { KpiTaskModal } from '../dashboard/KpiTaskModal.jsx';
@@ -17,7 +18,7 @@ import { PeopleTable } from './PeopleTable.jsx';
 import { PersonDesk } from './PersonDesk.jsx';
 import { PersonDetailDialog } from './PersonDetailDialog.jsx';
 import { PersonSummary } from './PersonSummary.jsx';
-import { TeamDirectory } from './TeamDirectory.jsx';
+import { TeamDirectory, useDirectoryTable } from './TeamDirectory.jsx';
 import { ORG_LEVELS as LEVELS, TeamFacts, TeamNotice, TeamToolbar, UnownedPool } from './TeamParts.jsx';
 import { loadMapColumns, peopleColumns } from './teamColumns.js';
 import { loadFrame, ownOrgFilter, personSearchText, teamRows, unownedTasks } from './teamLoad.js';
@@ -45,7 +46,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
   const quickAssign = useQuickAssign();
   const view = resolveTeamView(viewPreference);
   const roomForPanel = useMediaQuery(SIDE_PANEL_QUERY);
-  const todayKey = useTodayKey();
+  const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const today = useMemo(() => parseDate(todayKey), [todayKey]);
   const frame = useMemo(() => loadFrame(today), [today]);
 
@@ -79,6 +80,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
   );
   const columns = useMemo(() => {
     if (view === 'harita') return loadMapColumns(frame);
+    if (view === 'masa') return loadMapColumns(frame).slice(0, 3);
     return view === 'tablo'
       ? peopleColumns(orgFilter, (level) => ({
         value: orgFilter[level],
@@ -90,8 +92,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
   const table = useTableColumns(scoped, columns, { initialSort: { key: 'open', dir: 'desc' }, referenceDay: today });
   // Kişi masasında sütun başlığı yoktur; en çok açık işi olan kişi başta durur.
   const listed = useMemo(
-    () => (view === 'masa' ? [...scoped].sort((left, right) => right.open.length - left.open.length) : table.rows),
-    [view, scoped, table.rows]
+    () => table.rows, [table.rows]
   );
 
   const narrowed = Boolean(query.trim()) || hasOrgSelection(orgFilter);
@@ -101,12 +102,14 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
   const limit = page.key === pageKey ? page.limit : PERSON_PAGE_SIZE;
 
   const unowned = useMemo(() => unownedTasks(tasks), [tasks]);
-  const open = distinct(showDirectory ? rows : listed, 'open');
-  const late = distinct(showDirectory ? rows : listed, 'late');
+  const directory = useDirectoryTable(rows, options.directorate);
+  const summaryRows = showDirectory ? directory.rows : listed;
+  const open = distinct(summaryRows, 'open');
+  const late = distinct(summaryRows, 'late');
   const clashes = listed.flatMap((row) => row.clashes);
 
   const panel = roomForPanel && view !== 'tablo';
-  const openRow = (openPersonId && rows.find((row) => row.person.id === openPersonId))
+  const openRow = (!showDirectory && openPersonId && listed.find((row) => row.person.id === openPersonId))
     || (view === 'masa' && panel ? listed[0] : null) || null;
   const openPerson = (id, opener) => {
     openerRef.current = opener;
@@ -117,9 +120,13 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
     openerRef.current?.focus();
   };
   const openDetail = useCallback((title, items, opener, pick = null) => setDetail({ title, opener, pick, ids: new Set(items.map((task) => task.id)) }), []);
-  const context = useMemo(() => ({ today, openTask, openDetail }), [today, openTask, openDetail]);
+  const context = useMemo(() => ({ today, openTask: (task) => {
+    if (!panel) setOpenPersonId(null);
+    setDetail(null);
+    return openTask(task);
+  }, openDetail }), [today, openTask, openDetail, panel]);
   const team = {
-    open, late, unowned, rows,
+    open, late, unowned, rows, frame,
     clashes: [...new Set(clashes.flatMap((clash) => clash.items))],
     row: (id) => rows.find((item) => item.person.id === id)
   };
@@ -143,15 +150,15 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
           late={late}
           unowned={unowned}
           clashes={showDirectory ? null : { items: team.clashes, count: clashes.length }}
-          peopleCount={(showDirectory ? rows : listed).length}
-          onClear={narrowed || table.active > 0 ? () => { setQuery(''); setOrgFilter(createEmptyOrgFilter()); table.clear(); } : null}
+          peopleCount={showDirectory ? directory.rows.reduce((total, row) => total + row.people, 0) : listed.length}
+          onClear={narrowed || table.active > 0 || directory.active > 0 ? () => { setQuery(''); setOrgFilter(createEmptyOrgFilter()); table.clear(); directory.clear(); } : null}
         />
 
         <TeamNotice notice={quickAssign.notice} onDismiss={quickAssign.dismiss} />
 
         <div className={`team-body is-${view}`}>
           <div className="team-surface">
-            {showDirectory && <TeamDirectory rows={rows} options={options.directorate} onSelect={selectOrgLevel('directorate')} />}
+            {showDirectory && <TeamDirectory table={directory} onSelect={selectOrgLevel('directorate')} />}
             {!showDirectory && view === 'harita' && <LoadMap table={table} frame={frame} limit={limit} ownUnit={unitKey(people.find((person) => String(person.id) === String(currentUser?.id)))} openId={openRow?.person.id} onOpen={openPerson} />}
             {!showDirectory && view === 'masa' && <PersonDesk rows={listed.slice(0, limit)} openId={openRow?.person.id} onOpen={openPerson} />}
             {!showDirectory && view === 'tablo' && <PeopleTable table={table} columns={columns} frame={frame} limit={limit} openId={openRow?.person.id} onOpen={openPerson} />}
@@ -178,7 +185,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
             title={detail.title}
             tasks={detail.pick?.(team) ?? tasks.filter((task) => detail.ids.has(task.id))}
             onClose={() => setDetail(null)}
-            onOpenTask={openTask}
+            onOpenTask={context.openTask}
             restoreFocusRef={detail.opener}
           />
         )}

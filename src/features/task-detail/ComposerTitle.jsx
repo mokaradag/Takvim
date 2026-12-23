@@ -12,7 +12,7 @@ export function ComposerTitle({ titleRef, title, missing, people, projectOptions
   const token = caret == null ? null : activeTitleToken(title, caret);
   const suggestions = titleTokenSuggestions(token, { people, projectOptions, canManageAssignees });
   // Harf yazılmadan Enter kaydeder; kısayol harfi yazıldığında ilk öneri etkindir.
-  const activeIndex = suggestionIndex ?? (token?.query ? 0 : -1);
+  const activeIndex = suggestionIndex ?? (token?.query && !/^\d/.test(token.query) ? 0 : -1);
   const activeSuggestion = suggestions[activeIndex] || null;
   const activeValue = activeSuggestion?.value;
 
@@ -113,7 +113,8 @@ export function ComposerTitle({ titleRef, title, missing, people, projectOptions
             aria-selected={index === activeIndex}
             className={index === activeIndex ? 'is-active' : ''}
             // Odak başlıkta kalır; tıklama odağı almadan seçer.
-            onMouseDown={(event) => { event.preventDefault(); if (event.button === 0) applySuggestion(suggestion); }}
+            onMouseDown={(event) => event.preventDefault()}
+              onClick={() => applySuggestion(suggestion)}
           >
             <span>{suggestion.label}</span>
             {suggestion.description && <small>{suggestion.description}</small>}

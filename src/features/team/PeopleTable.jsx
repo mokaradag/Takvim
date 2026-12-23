@@ -9,12 +9,12 @@ function LoadBars({ row, frame }) {
     <span className="team-bars">
       {row.weeks.map((week, index) => (
         <TaskMark
-          key={index}
+          key={+frame.weeks[index].start}
           title={`${row.person.name}, ${frame.weeks[index].title}`}
           items={week.items}
-          find={(team) => team.row(row.person.id)?.weeks[index].items}
+          find={(team) => team.row(row.person.id)?.weeks[team.frame.weeks.findIndex((entry) => +entry.start === +frame.weeks[index].start)]?.items || []}
           label={`${row.person.name}, ${frame.weeks[index].title}: aynı gün en çok ${week.peak} iş`}
-          tabIndex={-1}
+          tabIndex={week.items.length ? 0 : -1}
           buttonStyle={{ '--share': Math.min(5, week.peak) / 5 }}
         />
       ))}

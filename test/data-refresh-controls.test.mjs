@@ -257,7 +257,7 @@ test('yenileme yaşam döngüsü büyük uygulama bağlamından ve pahalı seçi
   assert.doesNotMatch(applicationState[1], /dataStatus|hasLoadedOnce|loadError|lastRefreshedAt/);
   assert.match(provider, /const workspace = useMemo\(\(\) => selectWorkspaceContext\(\{/);
   assert.doesNotMatch(provider, /selectWorkspaceContext\(state\), \[state\]/);
-  assert.match(provider, /buildPortfolioSchedule[\s\S]*?\[state\.tasks, state\.projects, state\.calendars\]/);
+  assert.match(provider, /buildPortfolioSchedule[\s\S]*?\[state\.tasks, state\.projects, state\.calendars, state\.unloadedTasks\]/);
   assert.match(hooks, /return useDataLifecycleState\(\)/);
 });
 

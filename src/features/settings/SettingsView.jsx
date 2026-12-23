@@ -104,9 +104,10 @@ function AssistantAnswerSettings({ value, onChange }) {
 }
 
 export function SettingsView({
+  initialSection = SECTIONS[0][0],
   t, setTweak, defaultTaskFinishOffset = DEFAULT_TASK_FINISH_OFFSET, onDefaultTaskFinishOffsetChange, onOpenWelcome
 }) {
-  const [section, setSection] = useState(SECTIONS[0][0]);
+  const [section, setSection] = useState(initialSection);
   const assistantEnabled = assistantEnabledInDocument();
   const fontScale = t.fontScale || 1;
   const fontPreset = FONT_PRESETS.find(([value]) => Math.abs(fontScale - value) < 0.001)?.[0];

@@ -23,22 +23,26 @@ export function useQuickAssign() {
   const { saveTaskEdits } = useTaskActions();
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
-  const latestTasks = useRef(tasks);
-  latestTasks.current = tasks;
-
+  const running = useRef(false);
   const access = useMemo(
     () => ({ tasks, projects, assignableProjects, assignmentScopeSicils, currentUser, calendars }),
     [tasks, projects, assignableProjects, assignmentScopeSicils, currentUser, calendars]
   );
   const canAssign = useCallback((task) => {
     const result = resolveTaskMutationAccess(access, task.id, {});
-    return Boolean(result.ok && result.canManageAssignees);
+    return Boolean(result.ok && result.canManageAssignees
+      && ((task.assigneeIds || []).length || (!task.assigneeCount && !task.sorumlu?.length)));
   }, [access]);
 
   // Aday kümesi yalnızca kapsamlı ve kapsamsız iki türdür; her satır için yeniden kurulmaz.
+  const scopeFor = useCallback((task) => {
+    const project = [...(projects || []), ...(assignableProjects || [])].find((item) => String(item.id) === String(task.projectId));
+    return taskPersonnelScope({ project, isExecutive, isSystemAdmin, assignmentScopeSicils });
+  }, [projects, assignableProjects, isExecutive, isSystemAdmin, assignmentScopeSicils]);
   const candidateOptions = useMemo(() => {
     const cache = new Map();
-    return (scope) => {
+    return (task) => {
+      const scope = scopeFor(task);
       const key = scope ? 'kapsam' : 'rehber';
       if (!cache.has(key)) {
         cache.set(key, assigneeCandidates(people, scope).slice()
@@ -46,34 +50,58 @@ export function useQuickAssign() {
       }
       return cache.get(key);
     };
-  }, [people]);
+  }, [people, scopeFor]);
   const optionsFor = useCallback((task) => {
-    const project = [...(projects || []), ...(assignableProjects || [])].find((item) => String(item.id) === String(task.projectId));
     const assigned = new Set((task.assigneeIds || []).map(String));
-    return candidateOptions(taskPersonnelScope({ project, isExecutive, isSystemAdmin, assignmentScopeSicils }))
+    return candidateOptions(task)
       .filter((option) => !assigned.has(String(option.value)));
-  }, [projects, assignableProjects, candidateOptions, isExecutive, isSystemAdmin, assignmentScopeSicils]);
+  }, [candidateOptions]);
 
-  const save = async (taskId, assigneeIds, message, undoIds = null) => {
-    const task = latestTasks.current.find((item) => item.id === taskId);
-    if (!task || busy) return;
+  const permitted = (task, ids) => {
+    const scope = scopeFor(task);
+    return canAssign(task) && (!scope || (ids.length > 0 && ids.every((id) => scope.has(id))))
+      && resolveTaskMutationAccess(access, task.id, { assigneeIds: ids }).ok;
+  };
+  const save = async (taskId, expected, assigneeIds, message, allowUndo = false) => {
+    const task = tasks.find((item) => item.id === taskId);
+    if (running.current) return;
+    const current = (task?.assigneeIds || []).map(String);
+    if (!task || current.length !== expected.length || !current.every((id) => expected.includes(id))
+      || !permitted(task, assigneeIds)) {
+      setNotice({ text: 'Sorumlular veya atama yetkisi değişti. Güncel görevi kontrol edin.', failed: true });
+      return;
+    }
+    const patch = taskEditorPatch(task, taskAssigneeMutationPatch(task, people, assigneeIds));
+    if (!patch.assigneeIds) {
+      setNotice({ text: 'Sorumlu değişikliği doğrulanamadı.', failed: true });
+      return;
+    }
+    running.current = true;
     setBusy(true);
     setNotice(null);
-    const patch = taskEditorPatch(task, taskAssigneeMutationPatch(task, people, assigneeIds));
-    const result = await saveTaskEdits([{ id: task.id, version: task.version, patch }], { taskId: task.id });
-    setBusy(false);
-    setNotice(result?.ok
-      ? { text: message, undo: undoIds && (() => save(taskId, undoIds, `“${task.task}” önceki sorumlularına döndü.`)) }
-      : { text: result?.error?.message || 'Sorumlu değişikliği kaydedilemedi.', failed: true });
+    try {
+      const result = await saveTaskEdits([{ id: task.id, version: task.version, patch }], { taskId: task.id, external: true });
+      setNotice(result?.ok
+        ? { text: message, taskId, expected: assigneeIds, previous: allowUndo ? current : null }
+        : { text: result?.error?.message || 'Sorumlu değişikliği kaydedilemedi.', failed: true });
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
   };
+  const changed = notice?.previous && tasks.find((task) => task.id === notice.taskId);
+  const undo = changed && changed.assigneeIds?.length === notice.expected.length
+    && changed.assigneeIds.every((id) => notice.expected.includes(String(id))) && permitted(changed, notice.previous)
+    ? () => save(changed.id, notice.expected, notice.previous, 'Önceki sorumlular geri yüklendi.')
+    : null;
 
   /** `fromId` verilirse iş o kişiden devredilir; verilmezse kişi sorumlulara eklenir. */
   const assign = (task, personId, fromId = null) => {
     const current = (task.assigneeIds || []).map(String);
     const next = fromId == null ? [...current, String(personId)] : current.map((id) => (id === String(fromId) ? String(personId) : id));
     const name = people.find((person) => String(person.id) === String(personId))?.name || personId;
-    return save(task.id, next, `“${task.task}” ${name} üzerine ${fromId == null ? 'atandı' : 'devredildi'}.`, current);
+    return save(task.id, current, next, `“${task.task}” ${name} üzerine ${fromId == null ? 'atandı' : 'devredildi'}.`, true);
   };
 
-  return { canAssign, optionsFor, assign, busy, notice, dismiss: () => setNotice(null) };
+  return { canAssign, optionsFor, assign, busy, notice: notice && { ...notice, undo }, dismiss: () => setNotice(null) };
 }

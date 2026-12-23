@@ -171,7 +171,7 @@ test('kişi masası en çok açık işi olan kişiyle açılır', (t) => {
 });
 
 test('sorumlusuz iş aynı sürüm denetimli kayıtla atanır ve geri alınır', async (t) => {
-  const { host, calls } = mountTeam(t);
+  const { host, calls, load } = mountTeam(t);
   const pool = host.querySelector('.team-pool');
   click(pool.querySelector('.team-assign button, button.team-assign'));
   click([...document.querySelectorAll('[role="option"]')].find((node) => node.textContent.includes('Bora Demir')));
@@ -181,8 +181,9 @@ test('sorumlusuz iş aynı sürüm denetimli kayıtla atanır ve geri alınır',
   assert.equal(edit.id, 'sahipsiz');
   assert.equal(edit.version, 'v-sahipsiz');
   assert.deepEqual(edit.patch.assigneeIds, ['200']);
-  assert.deepEqual(options, { taskId: 'sahipsiz' });
+  assert.deepEqual(options, { taskId: 'sahipsiz', external: true });
   assert.equal(host.querySelector('.team-notice').getAttribute('role'), 'status');
+  load(LIVE.map((item) => item.id === edit.id ? { ...item, ...edit.patch, version: 'v2' } : item));
   click(button('Geri al', host));
   await settle();
   assert.equal(calls.saved.length, 2);
@@ -206,4 +207,17 @@ test('yazma yetkisi olmayan projede atama ve devretme sunulmaz', (t) => {
   assert.equal(host.querySelector('.team-assign'), null);
   click([...host.querySelectorAll('.team-person-button')].find((node) => node.textContent.includes('Bora Demir')));
   assert.equal(host.querySelector('.team-panel .team-assign'), null);
+});
+
+test('başka bir sorumlu eklendikten sonra eski devir geri alınamaz', async (t) => {
+  const { host, calls, load } = mountTeam(t);
+  click(host.querySelector('.team-pool .team-assign button, .team-pool button.team-assign'));
+  click([...document.querySelectorAll('[role="option"]')].find((node) => node.textContent.includes('Bora Demir')));
+  await settle();
+  const assigned = (ids) => LIVE.map((item) => item.id === 'sahipsiz' ? { ...item, assigneeIds: ids, version: 'v2' } : item);
+  load(assigned(['200']));
+  assert.ok(button('Geri al', host));
+  load(assigned(['200', '100']));
+  assert.doesNotMatch(host.querySelector('.team-notice').textContent, /Geri al/);
+  assert.equal(calls.saved.length, 1);
 });

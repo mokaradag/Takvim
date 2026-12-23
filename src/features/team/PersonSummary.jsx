@@ -28,14 +28,13 @@ function DailyLoad({ row, frame }) {
     <div className="team-days" role="group" aria-label="Gün gün açık iş">
       {days.map(({ day, date, items, due }) => (
         <TaskMark
-          key={day}
+          key={+date} tabIndex={items.length || due.length ? 0 : -1}
           className={day === frame.today ? 'is-today' : ''}
           title={`${fmt(date)}: ${items.length} açık iş`}
           items={[...new Set([...items, ...due])]}
-          find={(team) => { const next = team.row(row.person.id); return next && [...new Set([...next.daily[day], ...dueOn(next, date)])]; }}
+          find={(team) => { const next = team.row(row.person.id); return next && [...new Set([...(next.daily[diffDays(date, team.frame.start)] || []), ...dueOn(next, date)])]; }}
           label={`${fmt(date)}: ${items.length} açık iş, ${due.length} teslim`}
           summary={due.length ? <p>{due.length} teslim bu güne düşüyor.</p> : undefined}
-          tabIndex={-1}
           buttonStyle={{ '--share': items.length / peak }}
         >
           <i data-load={Math.min(5, items.length)} />
@@ -55,7 +54,7 @@ function PlanTrack({ task, frame }) {
   return (
     <span className="team-track" aria-hidden="true">
       {bar && bar.width > 0 && !task.milestone && !task.isMilestone && <i className={span.lateDays ? 'is-late' : undefined} style={{ left: `${bar.left}%`, width: `${bar.width}%` }} />}
-      {(task.milestone || task.isMilestone) && span.to != null && span.to > 0 && <i className="is-milestone" style={{ left: at(span.to) }} />}
+      {(task.milestone || task.isMilestone) && span.to != null && span.to > 0 && span.to <= frame.days && <i className="is-milestone" style={{ left: at(span.to) }} />}
       {span.due != null && span.due > 0 && span.due <= frame.days && <i className={`is-due${span.lateDays ? ' is-late' : ''}`} style={{ left: at(span.due) }} />}
     </span>
   );

@@ -2,7 +2,7 @@ import { loadOutlookTask } from '../outlook/outlookStore.js';
 import { taskIdentityVisibleSql } from '../authorization/taskIdentityVisibility.js';
 import 'server-only';
 import { normalizeTaskLifecycle } from '../../domain/taskLifecycle.js';
-import { businessDate } from '../../domain/calendar/businessDate.js';
+import { businessDate, recentTaskCutoff } from '../../domain/calendar/businessDate.js';
 import {
   CalendarScanBudgetExceededError,
   meterCalendarScans,
@@ -285,14 +285,7 @@ function recordSnapshotSqlStages(row, at) {
  * İstemci isterse bunlar yanıttan çıkarılır ve SAYILARI bildirilir. Birikim
  * azken ayırmanın yararı yoktur; o durumda bütün görevler döner.
  */
-const OLD_TASK_AGE_DAYS = 365;
 const OLD_TASK_MINIMUM = 500;
-
-function dayBefore(day, count) {
-  const date = new Date(`${day}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() - count);
-  return date.toISOString().slice(0, 10);
-}
 
 async function loadSnapshotFrom(executor, auth, { recentTasksOnly = false } = {}) {
   const req = request(executor);
@@ -306,7 +299,7 @@ async function loadSnapshotFrom(executor, auth, { recentTasksOnly = false } = {}
   // Görev atama kapsamı yalnızca SEÇİLEBİLİR proje listesini genişletir; görev,
   // WBS ve kişi görünürlüğü sorguları bu bayrağa hiç bakmaz.
   req.input('canAssignAllCorporate', sql.Bit, Boolean(auth.canAssignAllCorporateProjects));
-  const finishedBefore = recentTasksOnly ? dayBefore(businessDate(), OLD_TASK_AGE_DAYS) : null;
+  const finishedBefore = recentTasksOnly ? recentTaskCutoff() : null;
   req.input('finishedBefore', sql.Date, finishedBefore);
   req.input('oldTaskMinimum', sql.Int, OLD_TASK_MINIMUM);
   const sqlStartedAt = Date.now();
@@ -597,7 +590,13 @@ async function loadSnapshotFrom(executor, auth, { recentTasksOnly = false } = {}
       SELECT t.TaskId, t.ProjectId
       FROM dbo.MR_Tasks t
       JOIN #VisibleTasks visible ON visible.TaskId = t.TaskId
+      -- Dar oluşturma yetkisini kanıtlayan bir sorumluluk görünür kalır.
+      LEFT JOIN (
+        SELECT ProjectId, MIN(TaskId) AS TaskId FROM #VisibleTasks
+        WHERE AccessLevel = 'PARTIAL' AND IsOwnAssignee = 1 GROUP BY ProjectId
+      ) witness ON witness.ProjectId = visible.ProjectId AND witness.TaskId = visible.TaskId
       WHERE t.Status = 'done' AND t.ActualFinish < @finishedBefore
+        AND witness.TaskId IS NULL
         AND t.RecurrenceRule IS NULL AND t.RecurrenceParentTaskId IS NULL
         AND NOT EXISTS (SELECT 1 FROM dbo.MR_TaskDependencies d WHERE d.ProjectId = t.ProjectId AND d.TaskId = t.TaskId)
         AND NOT EXISTS (SELECT 1 FROM dbo.MR_TaskDependencies d WHERE d.ProjectId = t.ProjectId AND d.PredecessorTaskId = t.TaskId);
@@ -1408,6 +1407,14 @@ async function propagateProjectTagChanges(executor, actorSicil, projectId, plan 
     req.input('from', sql.NVarChar(255), entry.from);
     req.input('to', sql.NVarChar(255), entry.to);
     req.input('actorSicil', sql.Int, actorSicil);
+    if (entry.to == null) {
+      const used = await req.query(`
+        SELECT TOP (1) 1 AS Used FROM dbo.MR_Tasks WITH (UPDLOCK, HOLDLOCK)
+        WHERE ProjectId = @projectId AND Keyword = @from;
+      `);
+      if (used.recordset?.length) throw new ServerPersistenceError('MUTATION_FAILED', 'Kullanılan etiket kaldırılamaz.');
+      continue;
+    }
     const result = await req.query(`
       UPDATE dbo.MR_Tasks
       SET Keyword = @to, UpdatedAt = SYSUTCDATETIME(), UpdatedBySicil = @actorSicil

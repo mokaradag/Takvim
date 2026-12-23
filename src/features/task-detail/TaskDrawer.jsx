@@ -95,6 +95,13 @@ export function TaskDrawer({
   const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
   const [wbsAdvisory, setWbsAdvisory] = useState(null);
   const [tab, setTab] = useState('genel');
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    if (tab === 'iliskiler' && !canManageStructure) setTab('genel');
+  }, [tab, canManageStructure]);
+  const assigneeLabel = (record) => record.id != null && canManageAssignees
+    && selectedAssignees.some((other) => other !== record && other.name === record.name)
+    ? record.name + ' · ' + record.id : record.name;
   const local = task;
   const save = (patch) => {
     if (isSaving || wbsAdvisory) return;
@@ -153,7 +160,11 @@ export function TaskDrawer({
   // İsteğe bağlı e-posta bildirimi bu kayıt işlemine aittir; kalıcı bir tercih oluşturmaz.
   const [notifyAssignees, setNotifyAssignees] = useState(initialNotifyAssignees);
 
-  const dismiss = () => { if (!wbsAdvisory) onClose(); };
+  const dismiss = () => {
+    if (wbsAdvisory || isSaving) return;
+    if ((isCreating || hasUnsavedChanges) && !window.confirm('Kaydedilmemiş değişikliklerden vazgeçilsin mi?')) return;
+    onClose();
+  };
   const primaryAction = (wbsId = local.wbsId) => onSave?.({ ...local, wbsId, task: titleDraft.trim() }, {
     generateSeries,
     notifyAssignees,
@@ -161,8 +172,14 @@ export function TaskDrawer({
   });
 
   const advisoryScope = wbsAdvisoryRoot == null ? null : JSON.stringify([local.projectId, wbsAdvisoryRoot]);
+  const datesValid = () => {
+    const invalid = drawerRef.current?.querySelector('.date-input-shell input:invalid');
+    invalid?.focus();
+    invalid?.reportValidity();
+    return !invalid;
+  };
   const requestSave = () => {
-    if (isSaving || !titleValid) return;
+    if (isSaving || !titleValid || !datesValid()) return;
     // Plan ayrıntıları kapalıyken iş paketi alanı görünmez ve sorulmaz: yeni görev
     // projenin kök düzeyinde açılır, kayıtlı görevin iş paketi olduğu gibi kalır.
     if (!planVisible) primaryAction(isCreating ? wbsAdvisoryRoot ?? local.wbsId : local.wbsId);
@@ -196,7 +213,7 @@ export function TaskDrawer({
   const planVisible = planDetailsOpen || tabbed;
   const wbsNode = local.wbsId ? allWbs.find((node) => node.id === local.wbsId && node.parentId != null) : null;
   // Kayıtlı süre, tarihler değişene kadar geçerlidir; sonra kayıtla aynı kuralla hesaplanır.
-  const planMoved = local.plannedStart !== savedTask.plannedStart || local.plannedFinish !== savedTask.plannedFinish || milestone !== Boolean(savedTask.milestone || savedTask.isMilestone);
+  const planMoved = local.projectId !== savedTask.projectId || local.plannedStart !== savedTask.plannedStart || local.plannedFinish !== savedTask.plannedFinish || milestone !== Boolean(savedTask.milestone || savedTask.isMilestone);
   const duration = planMoved ? calculatePlannedDurationDays({ ...local, milestone }, { projects, calendars }) : local.plannedDurationDays;
   const overrun = local.status !== 'done' && local.plannedFinish && local.targetFinish ? diffDays(local.plannedFinish, local.targetFinish) : 0;
   const drift = baselineSnapshot?.plannedFinish && local.plannedFinish ? diffDays(local.plannedFinish, baselineSnapshot.plannedFinish) : null;
@@ -259,8 +276,8 @@ export function TaskDrawer({
             {selectedAssignees.map((record) => (
               <li key={record.key}>
                 <Avatar name={record.name} person={record.person} size="sm" />
-                <span>{record.name}</span>
-                {canManageAssignees && record.id != null && <button type="button" className="icon-btn" disabled={lastAssigneeLocked} aria-label={`${record.name} kaldır`} title={lastAssigneeLocked ? 'Görevde en az bir sorumlu kalmalıdır.' : 'Sorumluyu kaldır'} onClick={() => removeAssignee(record)}><Icons.Close size={11} /></button>}
+                <span>{assigneeLabel(record)}</span>
+                {canManageAssignees && record.id != null && <button type="button" className="icon-btn" disabled={lastAssigneeLocked} aria-label={`${assigneeLabel(record)} kaldır`} title={lastAssigneeLocked ? 'Görevde en az bir sorumlu kalmalıdır.' : 'Sorumluyu kaldır'} onClick={() => removeAssignee(record)}><Icons.Close size={11} /></button>}
               </li>
             ))}
           </ul>
@@ -554,7 +571,7 @@ export function TaskDrawer({
         className={`plan-details-toggle${planDetailsOpen ? ' is-open' : ''}`}
         aria-expanded={planDetailsOpen}
         aria-controls="gorev-plan-ayrintilari"
-        onClick={() => onPlanDetailsChange?.(!planDetailsOpen)}
+        onClick={() => datesValid() && onPlanDetailsChange?.(!planDetailsOpen)}
       >
         <Icons.ChevronRight size={14} aria-hidden="true" />
         <span className="plan-details-title">Plan ayrıntıları</span>
@@ -572,7 +589,7 @@ export function TaskDrawer({
         windowRef={drawerRef}
         restoreFocusRef={restoreFocusRef}
         stepFocusRef={stepFocusRef}
-        onClose={onClose}
+        onClose={dismiss}
         onDismiss={dismiss}
         blocked={isSaving}
         trapped={!scheduleDialogOpen}
@@ -609,13 +626,13 @@ export function TaskDrawer({
           {tabbed && (
             <nav className="task-window-tabs" aria-label="Görev bölümleri">
               {[['genel', 'Genel'], ['tarihler', 'Tarihler'], canManageStructure && ['iliskiler', 'İlişkiler']].filter(Boolean).map(([id, label]) => (
-                <button key={id} type="button" aria-current={tab === id ? 'true' : undefined} onClick={() => setTab(id)}>{label}</button>
+                <button key={id} type="button" aria-current={tab === id ? 'true' : undefined} onClick={() => datesValid() && setTab(id)}>{label}</button>
               ))}
             </nav>
           )}
         </header>
 
-        <fieldset className="task-window-body" disabled={isSaving}>
+        <fieldset key={revision} className="task-window-body" disabled={isSaving}>
           <TaskWindowColumns layout={layout}>
             <div className="task-window-main">{main}</div>
             <aside className="task-window-side" aria-label="Görev özellikleri">{properties}</aside>
@@ -642,7 +659,7 @@ export function TaskDrawer({
           <span className="task-window-save">
             <AssigneeMailToggle checked={notifyAssignees} disabled={isSaving} onChange={setNotifyAssignees} />
             {!isCreating && hasUnsavedChanges && onRevert && (
-              <button type="button" className="btn ghost" disabled={isSaving} onClick={() => { assignmentRequests.reset(); onRevert(); }}>
+              <button type="button" className="btn ghost" disabled={isSaving} onClick={() => { assignmentRequests.reset(); setNotifyAssignees(false); setRevision((value) => value + 1); onRevert(); }}>
                 Değişiklikleri geri al
               </button>
             )}

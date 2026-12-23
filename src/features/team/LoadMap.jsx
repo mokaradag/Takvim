@@ -28,19 +28,19 @@ export function LateCount({ row }) {
   );
 }
 
-const weekItems = (load) => (load.clash ? [...new Set([...load.items, ...load.clash.items])] : load.items);
+const weekItems = (load) => (load.clash ? [...new Set([...load.items, ...load.clashes.flatMap((clash) => clash.items)])] : load.items);
 
 function LoadCell({ row, week }) {
   const load = row.weeks[week.index];
   const items = weekItems(load);
   if (!items.length) return <td className="team-load"><span className="team-load-empty"><span className="sr-only">0</span></span></td>;
-  const clash = load.clash && `${fmtAxisDate(load.clash.date)} günü ${load.clash.items.length} teslim birden var.`;
+  const clash = load.clashes.map(({ date, items }) => `${fmtAxisDate(date)} günü ${items.length} teslim birden var.`).join(' ');
   return (
     <td className="team-load" data-load={loadLevel(load.peak)}>
       <TaskMark
         title={`${row.person.name}, ${week.title}`}
         items={items}
-        find={(team) => { const next = team.row(row.person.id); return next && weekItems(next.weeks[week.index]); }}
+        find={(team) => { const next = team.row(row.person.id); const index = team.frame.weeks.findIndex((item) => +item.start === +week.start); return next && index >= 0 ? weekItems(next.weeks[index]) : []; }}
         label={`${row.person.name}, ${week.title}: aynı gün en çok ${load.peak} iş. ${clash || ''}`}
         summary={<p>Aynı gün en çok {load.peak} iş. {clash}</p>}
       >
@@ -78,7 +78,7 @@ export function LoadMap({ table, frame, limit, ownUnit, openId, onOpen }) {
                 <td><PersonButton row={row} note={row.person.role || row.person.employeeNo || row.person.id} open={openId === row.person.id} onOpen={onOpen} /></td>
                 <td data-align="number"><b>{row.open.length}</b></td>
                 <td data-align="number"><LateCount row={row} /></td>
-                {frame.weeks.map((week) => <LoadCell key={week.index} row={row} week={week} />)}
+                {frame.weeks.map((week) => <LoadCell key={+week.start} row={row} week={week} />)}
               </tr>
             ))}
           </tbody>

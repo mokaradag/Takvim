@@ -27,6 +27,7 @@ export function loadFrame(today) {
       const monday = fmtAxisDate(addDays(start, index * 7));
       return {
         index,
+        start: addDays(start, index * 7),
         label: ['Bu hafta', 'Gelecek'][index] || monday,
         title: ['Bu hafta', 'Gelecek hafta'][index] || `${monday} haftası`
       };
@@ -35,7 +36,7 @@ export function loadFrame(today) {
 }
 
 /** Görevin yük taşıdığı günler; takvim başına iş günleri bir kez hesaplanır. */
-function loadDayReader(frame, projects, calendars) {
+export function loadDayReader(frame, projects, calendars) {
   const workingDays = new Map();
   const workingOf = (calendar) => {
     if (!workingDays.has(calendar)) {
@@ -79,11 +80,13 @@ export function personLoad(tasks, frame, daysOf, today) {
   for (const task of tasks) for (const day of daysOf(task)) daily[day].push(task);
   const clashes = deliveryClashes(tasks, today);
   const weeks = frame.weeks.map(({ index }) => {
+    const collisions = clashes.filter(({ date }) => Math.floor(diffDays(date, frame.start) / 7) === index);
     const days = daily.slice(index * 7, index * 7 + 7);
     return {
       peak: Math.max(...days.map((items) => items.length)),
       items: [...new Set(days.flat())],
-      clash: clashes.find(({ date }) => Math.floor(diffDays(date, frame.start) / 7) === index) || null
+      clashes: collisions,
+      clash: collisions[0] || null
     };
   });
   return { daily, weeks, clashes, peak: Math.max(...weeks.map((week) => week.peak)) };
@@ -95,14 +98,14 @@ const byUpcoming = (left, right) => upcomingDate(left).localeCompare(upcomingDat
 
 /** Bir kişinin göreve bağlı kimlikleri. Sicili olmayan eski kayıt ada göre bağlanır. */
 function tasksByPerson(tasks, people) {
-  // Ad başına TÜM kimlikler tutulur: aynı adı taşıyan iki kişiden hiçbiri sıfır işle kalmaz.
+  // Aynı adlı birden fazla kişi varsa iş bir sicile mal edilemez.
   const idsByName = new Map();
   for (const person of people) idsByName.set(person.name, [...(idsByName.get(person.name) || []), String(person.id)]);
   const map = new Map();
   for (const task of tasks) {
     const ids = (task.assigneeIds || []).length
       ? task.assigneeIds.map(String)
-      : (task.sorumlu || []).flatMap((name) => idsByName.get(name) || []);
+      : (task.sorumlu || []).flatMap((name) => idsByName.get(name)?.length === 1 ? idsByName.get(name) : []);
     for (const id of new Set(ids)) {
       if (!map.has(id)) map.set(id, []);
       map.get(id).push(task);
@@ -162,12 +165,14 @@ export function ownOrgFilter(people, userId) {
 export function groupByUnit(rows, ownUnit = '') {
   const groups = new Map();
   for (const row of rows) {
-    const id = unitKey(row.person) || row.person.team || '';
+    const fallback = organizationValue(row.person, 'unit') || row.person.team || '';
+    const parent = organizationValue(row.person, 'directorate');
+    const id = unitKey(row.person) || (parent ? JSON.stringify([parent, fallback]) : fallback);
     if (!groups.has(id)) {
       groups.set(id, {
         id,
-        name: unitKey(row.person) ? orgKeyLabel(id, 'unit') : id || 'Birimi tanımsız',
-        parent: unitKey(row.person) ? orgKeyParentLabel(id, 'unit') : '',
+        name: unitKey(row.person) ? orgKeyLabel(id, 'unit') : fallback || 'Birimi tanımsız',
+        parent: unitKey(row.person) ? orgKeyParentLabel(id, 'unit') : parent || '',
         rows: []
       });
     }

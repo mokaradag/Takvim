@@ -24,7 +24,7 @@ import {
 } from '../../domain/tags';
 import { COLOR_MAP } from '../../lib/colors';
 import { useAppState } from '../../state/AppStateProvider';
-import { useAllPeople, useAllTasks, useTaskActions, useWorkspace } from '../../state/hooks';
+import { useAllPeople, useAllTasks, useUnloadedTasks, useTaskActions, useWorkspace } from '../../state/hooks';
 import { WbsView } from '../wbs/WbsView';
 
 const INITIAL_PROJECT_LIMIT = 60;
@@ -295,6 +295,8 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
     })), [people]);
   // Görevler yenilendiğinde yalnızca kullanıcının düzenlediği alanlar önceliklidir.
   const [edits, setEdits] = useState({});
+  const originals = useRef({});
+  const incomplete = useUnloadedTasks().count > 0 || project.accessLevel === 'PARTIAL';
   const form = { ...defaults, ...edits };
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -322,6 +324,7 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
   const setValue = (field, value) => {
     setMessage(null);
     const original = defaults[field];
+    if (!Object.hasOwn(edits, field)) originals.current[field] = original;
     const unchanged = field === 'tags'
       ? original.length === value.length && original.every((tag, index) =>
         ['name', 'color', 'icon', 'origin'].every((key) => tag[key] === value[index][key]))
@@ -337,7 +340,11 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
 
   const submit = async (event) => {
     event.preventDefault();
-    if (saving || !dirty) return;
+    if (saving || !dirty || incomplete) return;
+    if (Object.keys(edits).some((field) => JSON.stringify(originals.current[field]) !== JSON.stringify(defaults[field]))) {
+      setMessage({ type: 'error', text: 'Düzenlenen alan başka bir işlemle değişti. Değişiklikleri geri alıp güncel değerleri inceleyin.' });
+      return;
+    }
     setSaving(true);
     setMessage(null);
     // Yeniden adlandırma kümesi form durumundan TÜRETİLİR; ayrı bir günlükte
@@ -364,7 +371,7 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
   };
 
   const removeProject = async () => {
-    if (deleting || isCorporate || projectTaskCount > 0) return;
+    if (incomplete || deleting || isCorporate || projectTaskCount > 0) return;
     if (!confirm('Boş manuel proje silinsin mi? Proje normal görünümlerden kaldırılacaktır.')) return;
     setDeleting(true);
     setMessage(null);
@@ -456,7 +463,7 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
 
         <div className="col" style={{ gap: 7 }}>
           <div className="label">Etiket kataloğu</div>
-          <TagEditor
+          {incomplete ? <p role="status">Görevlerin tamamı görünmediği için etiket kullanımı doğrulanamıyor ve proje değiştirilemiyor.</p> : <TagEditor
             values={form.tags}
             usage={usage}
             disabled={saving}
@@ -467,7 +474,7 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
                 ? `“${tag}” adında bir etiket katalogda zaten var. Farklı bir ad seçin.`
                 : `“${tag}” etiketi ${count} görevde kullanılıyor. Katalogdan kaldırmadan önce bu görevleri başka bir etikete taşıyın.`
             })}
-          />
+          />}
         </div>
 
         <div className="project-source-note">
@@ -500,7 +507,7 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
               type="button"
               className="btn"
               onClick={removeProject}
-              disabled={saving || deleting || projectTaskCount > 0}
+              disabled={incomplete || saving || deleting || projectTaskCount > 0}
               title={projectTaskCount > 0 ? 'Görev içeren proje silinemez.' : 'Boş manuel projeyi kaldır'}
             >
               <Icons.Trash size={13} /> {deleting ? 'Siliniyor…' : 'Projeyi sil'}
@@ -509,7 +516,7 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
           </div>
         )}
         <button type="button" className="btn" disabled={!dirty || saving} onClick={() => setEdits({})}>Değişiklikleri geri al</button>
-        <button type="submit" className="btn primary" disabled={!dirty || saving || (!isCorporate && !people.length)}>
+        <button type="submit" className="btn primary" disabled={incomplete || !dirty || saving || (!isCorporate && !people.length)}>
           <Icons.Check size={14} /> {saving ? 'Kaydediliyor...' : 'Değişiklikleri kaydet'}
         </button>
       </div>
@@ -664,7 +671,7 @@ export function ProjectWorkspaceView({ tree = false, onNavigate }) {
   // Yeni proje çalışma alanını kendisi seçer; tanımı Projeler sayfasında açılır.
   const createProject = async (input) => {
     const result = await addProject(input);
-    if (result?.ok && tree) onNavigate('wbs');
+    if (result?.ok && result.focused && tree) onNavigate('wbs');
     return result;
   };
 

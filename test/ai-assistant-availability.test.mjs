@@ -224,8 +224,8 @@ test("komut paleti asistanı yalnızca açıkken sunar", () => {
   assert.match(shell, /onOpenAssistant=\{assistantActions\.enabled \? openAssistantPanel : null\}/);
   // Geç yüklenen asistan bağlandığında komut listesi yeniden kurulmalıdır: geri çağrı
   // her çizimde değişmeyecek biçimde saklanır ve listenin bağımlılığıdır.
-  assert.match(shell, /const openAssistantPanel = useCallback\(async \(\) => \{\s*await closeTask\(\);\s*assistantActions\.openPanel\?\.\(\);\s*\}, \[closeTask, assistantActions\]\);/);
+  assert.match(shell, /const openAssistantPanel = useCallback\(async \(\) => \{\s*if \(!confirmTaskLeave\(\)\) return;\s*const result = await closeTask\(\);\s*if \(result\?\.ok === false\) return;\s*assistantActions\.openPanel\?\.\(\);\s*\}, \[closeTask, confirmTaskLeave, assistantActions\]\);/);
   const palette = read('src/components/shell/CommandPalette.jsx');
   assert.match(palette, /\.\.\.\(onOpenAssistant \? \[\{ kind: 'cmd', icon: 'Sparkles', label: 'Bilgin’e sor'/);
-  assert.match(palette, /\}, \[q, tasks, oldTasks\?\.count, navItems, onOpenAssistant, onNewTask\]\);/);
+  assert.match(palette, /\}, \[q, tasks, oldTasks\?\.count, oldTasks\?\.load, navItems, onOpenAssistant, onNewTask\]\);/);
 });

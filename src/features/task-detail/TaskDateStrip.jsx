@@ -1,5 +1,6 @@
 'use client';
 import { useRef, useState } from 'react';
+import { DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { diffDays, fmt, fmtAxisDate } from '../../scheduling/dates/index.js';
 import { movePlan, stripFrame, stripPlace, stripTicks } from './taskDateStrip.js';
@@ -54,7 +55,7 @@ export function TaskDateStrip({ task, baseline = null, onChange = null }) {
   const [message, setMessage] = useState('');
   const area = useRef(null);
   const frameRef = useRef(null);
-  const todayIso = useTodayKey();
+  const todayIso = useTodayKey(DEFAULT_CALENDAR.timezone);
   const milestone = Boolean(task.milestone || task.isMilestone);
   const plan = { plannedStart: task.plannedStart, plannedFinish: task.plannedFinish, ...preview, milestone };
   if (!preview) {
@@ -118,7 +119,7 @@ export function TaskDateStrip({ task, baseline = null, onChange = null }) {
       {task.targetFinish && <i className={`date-strip-due${late ? ' is-late' : ''}`} style={{ left: at(task.targetFinish, 1) }} aria-hidden="true"><span>Termin</span></i>}
       {baseline?.plannedFinish && (
         <Row label="Baz plan">
-          {milestone || !baseline.plannedStart
+          {baseline.plannedStart === baseline.plannedFinish || !baseline.plannedStart
             ? <i className="date-strip-tile" style={{ left: at(baseline.plannedFinish, 0.5) }} aria-hidden="true" />
             : <i className="date-strip-bar" style={bar(baseline.plannedStart, baseline.plannedFinish)} aria-hidden="true" />}
         </Row>

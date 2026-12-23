@@ -88,7 +88,8 @@ export function KanbanView() {
 
   const onDragStart = (id) => setDragId(id);
   const onDragEnd = () => { setDragId(null); setDragOver(null); };
-  const onDropTo = (colId) => {
+  const [moveError, setMoveError] = useState2(null);
+  const onDropTo = async (colId) => {
     if (!dragId) return;
     const id = dragId;
     // Aynı sütuna bırakmak bir DEĞİŞİKLİK değildir: yama gönderilirse sunucuya
@@ -99,7 +100,12 @@ export function KanbanView() {
     setDragOver(null);
     if (!current) return;
     if (unchanged) return;
-    onUpdateTask(id, { status: colId });
+    setMoveError(null);
+    const result = await onUpdateTask(id, { status: colId });
+    if (result?.ok === false) {
+      setMoveError(result.error?.message || null);
+      return;
+    }
     setFlashId(id);
     clearTimeout(flashTimer.current);
     flashTimer.current = setTimeout(() => setFlashId(null), 700);
@@ -107,6 +113,7 @@ export function KanbanView() {
 
   return (
     <div className="kanban-page col">
+      {moveError && <div role="alert">{moveError}</div>}
       <div className="row tasks-toolbar">
         <div className="topbar-search tasks-toolbar-search">
           <Icons.Search size={14} />

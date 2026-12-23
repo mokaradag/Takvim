@@ -489,7 +489,11 @@ export function createApiRepository({
     accountInvalidated = false;
     scopeAvailable = false;
     try {
-      if (aliasStorage?.getItem(accountKey) !== account) aliasStorage?.setItem(accountKey, account);
+      if (aliasStorage?.getItem(accountKey) !== account) {
+        // Özet işareti hesaplar arasında taşınmaz, depoya kimlik eklenmez.
+        aliasStorage?.removeItem?.('mergen_rota_brief_day_v1_actual');
+        aliasStorage?.setItem(accountKey, account);
+      }
       scopeAvailable = Boolean(aliasStorage && aliasStorage.getItem(accountKey) === account);
     } catch { /** Sürümlü kanonik kimlik düzenlemesi kalıcı depo olmadan da çalışır. */ }
     if (account && scopeAvailable) creationIds.restoreAliases(clientIdAliases);

@@ -32,7 +32,7 @@ import {
   usePeople,
   useTaskActions,
   useTasks,
-  useUnloadedTasks,
+  useUnloadedTasks, useTaskCreationDraft,
   useWbs,
   useWorkspace
 } from '../../state/hooks';
@@ -93,6 +93,7 @@ export default function AppShell() {
   useApplyTweaks(t);
   const tasks = useTasks();
   const oldTasks = useUnloadedTasks();
+  const creationDraft = useTaskCreationDraft();
   const allTasks = useAllTasks();
   const people = usePeople();
   // Avatar fotoğrafı çözümü çalışma alanı kapsamına değil, tüm kişi dizinine
@@ -120,9 +121,11 @@ export default function AppShell() {
   const [assistantActions, setAssistantActions] = useState({ enabled: false });
   // Komut paletinin öğe listesi bu geri çağrının kimliğine bakar; her çizimde yenisi üretilmez.
   const openAssistantPanel = useCallback(async () => {
-    await closeTask();
+    if (!confirmTaskLeave()) return;
+    const result = await closeTask();
+    if (result?.ok === false) return;
     assistantActions.openPanel?.();
-  }, [closeTask, assistantActions]);
+  }, [closeTask, confirmTaskLeave, assistantActions]);
   const [sidebarPreference, setSidebarPreference] = useState(readSidebarPreference);
   const [sidebarKeyboardOpen, setSidebarKeyboardOpen] = useState(false);
   const compactMenuRef = useRef(null);
@@ -148,7 +151,7 @@ export default function AppShell() {
   const [taskSequence] = useState(createTaskSequence);
   const wideScreen = useMediaQuery(SPLIT_WINDOW_QUERY);
   const windowPlace = { plan: isPlanView(view), wide: wideScreen };
-  const taskDocked = Boolean(selectedTask) && taskWindowLayout(t.taskWindow, windowPlace) === 'bolunmus';
+  const taskDocked = Boolean(selectedTask) && taskWindowLayout(t.taskWindow, { ...windowPlace, creating: Boolean(creationDraft) }) === 'bolunmus';
   const navigate = useCallback((nextView, intent = null) => {
     // Bölünmüş pencere yalnızca Plan'da durur; başka sayfaya geçerken kapanır.
     if (taskDocked && !isPlanView(nextView)) {
@@ -215,11 +218,11 @@ export default function AppShell() {
     if (openingReminder.current) return;
     const task = destination.taskId && allTasks.find((item) => resolveActualTaskId(item.id) === destination.taskId);
     navigate('veri');
-    if (!task) { setReminderUnavailable(true); return; }
+    if (!task && !destination.taskId) { setReminderUnavailable(true); return; }
     openingReminder.current = true;
     // URL yalnızca seçili görev sonraki çizimde doğrulanınca temizlenir.
-    Promise.resolve(openTask(task)).then((result) => {
-      if (!result?.ok) setReminderUnavailable(true);
+    Promise.resolve(openTask(task || destination.taskId)).then((result) => {
+      if (!result?.ok && !result?.cancelled) setReminderUnavailable(true);
     }).catch(() => setReminderUnavailable(true)).finally(() => { openingReminder.current = false; });
   }, [allTasks, currentUser?.id, navigate, newTask.projectDialogOpen, openTask, reminderUnavailable, selectedTask,
     selectWorkspace, session?.dataMode, stageOpen, view, viewIntent, workspaceMode, workspaceRestored]);
@@ -289,7 +292,7 @@ export default function AppShell() {
 
   const renderView = () => {
     switch (view) {
-      case 'talepler': return <ScheduleRequestsView key={currentUser?.employeeNo ?? currentUser?.id} view={t.requestsView} onViewChange={(view) => setTweak('requestsView', view)} />;
+      case 'talepler': return <ScheduleRequestsView target={viewIntent?.request} key={currentUser?.employeeNo ?? currentUser?.id} view={t.requestsView} onViewChange={(view) => setTweak('requestsView', view)} />;
       case 'ozet': return (
         <DashboardView
           focusPreference={t.homeFocus}
@@ -323,6 +326,7 @@ export default function AppShell() {
       case 'yardim': return <HelpView onOpenWelcome={openWelcome} />;
       case 'ayarlar': return (
         <SettingsView
+          initialSection={welcomeOpener.current === 'ayar-karsilama' ? 'baslangic' : undefined}
           t={t}
           setTweak={setTweak}
           defaultTaskFinishOffset={defaultTaskFinishOffset}

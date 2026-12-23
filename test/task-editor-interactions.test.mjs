@@ -191,7 +191,18 @@ for (const planDetailsOpen of [false, true]) {
       input(view.drawer.output, (node) => ['input', 'textarea'].includes(node.type) && node.props.value === 'Başlangıç').props.onChange({ target: { value: ' ' } });
       view.sync();
       assert.equal(input(view.drawer.output, (node) => node.type === 'button' && node.props.className === 'btn primary').props.disabled, true);
-      await input(view.drawer.output, (node) => node.props?.onDismiss).props.onDismiss();
+      const dismiss = input(view.drawer.output, (node) => node.props?.onDismiss).props.onDismiss;
+      const previous = globalThis.window;
+      try {
+        globalThis.window = { confirm: () => false };
+        await dismiss();
+        assert.equal(closes, 0);
+        globalThis.window.confirm = () => true;
+        await dismiss();
+      } finally {
+        if (previous === undefined) delete globalThis.window;
+        else globalThis.window = previous;
+      }
       assert.equal(closes, 1);
       assert.equal(saves, 0);
       assert.equal(state.tasks[0].task, 'Başlangıç');
