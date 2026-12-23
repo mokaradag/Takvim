@@ -1,5 +1,6 @@
 'use client';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo } from 'react';
+import { useGuardedWrite } from '../../hooks/useGuardedWrite.js';
 import { useAppState } from '../../state/AppStateProvider';
 import { useTaskActions } from '../../state/hooks';
 import { resolveTaskMutationAccess } from '../../state/projectWritePolicy.js';
@@ -20,30 +21,12 @@ export function useGanttActions() {
   const state = useAppState();
   const { tasks, projects, assignableProjects, assignmentScopeSicils, currentUser, calendars } = state;
   const { saveTaskEdits, moveTaskToWbs } = useTaskActions();
-  const [notice, setNotice] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const running = useRef(false);
+  const { run, busy, notice, setNotice } = useGuardedWrite();
   const scope = useMemo(
     () => ({ tasks, projects, assignableProjects, assignmentScopeSicils, currentUser, calendars }),
     [tasks, projects, assignableProjects, assignmentScopeSicils, currentUser, calendars]
   );
   const accessTo = useCallback((task) => resolveTaskMutationAccess(scope, task.id, {}), [scope]);
-
-  /** Aynı anda tek kayıt; ikinci basış yeni istek üretmez. */
-  const run = async (write, done) => {
-    if (running.current) return { ok: false, busy: true };
-    running.current = true;
-    setBusy(true);
-    setNotice(null);
-    try {
-      const result = await write();
-      if (result?.ok) setNotice(done);
-      return result;
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  };
 
   /** `version`: değişikliğin dayandığı görev sürümü. Görev o sırada değiştiyse kayıt çakışma döner. */
   const savePlan = (task, change, version, undone = false) => run(

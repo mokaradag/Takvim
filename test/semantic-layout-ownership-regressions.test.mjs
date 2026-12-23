@@ -17,8 +17,8 @@ test("alan Gantt yüksekliği sabit satır içi yükseklik yerine özellik CSS d
   const css = read('src/app/styles/plan.css');
 
   assert.doesNotMatch(board, /calc\(100v?h|100dvh/);
-  assert.match(css, /\.gantt-page\s*\{[^}]*height:\s*100%;[^}]*min-height:\s*0;/s);
-  assert.match(css, /\.gantt-sheet\s*\{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*var\(--workspace-scroll-min\);/s);
+  assert.match(css, /\.plan-page\s*\{[^}]*height:\s*100%;[^}]*min-height:\s*0;/s);
+  assert.match(css, /\.plan-sheet\s*\{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*var\(--workspace-scroll-min\);/s);
 });
 
 test("görev tablosu esnek boyutu anlamsaldır; satır içi azami yükseklik bunu aşamaz", () => {

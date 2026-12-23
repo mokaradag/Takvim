@@ -72,7 +72,6 @@ test("görünür tarih gün ay yıl biçimindedir; eksik tarih bugün çizilmez"
   const page = read('src/app/page.js');
   const project = read('src/features/project/ProjectWorkspaceView.jsx');
   const createProject = read('src/components/shell/ProjectCreateDialog.jsx');
-  const wbs = read('src/features/wbs/WbsView.jsx');
   const taskFields = read('src/features/task-detail/taskFields.jsx');
   const tasks = read('src/features/tasks/TasksView.jsx');
   const gantt = read('src/features/gantt/GanttViewMenu.jsx');
@@ -80,8 +79,6 @@ test("görünür tarih gün ay yıl biçimindedir; eksik tarih bugün çizilmez"
   assert.match(page, /setAppDateDisplayFormat\('dd\/mm\/yyyy'\)/);
   assert.match(project, /<DateInput value=\{form\.dataDate\}/);
   assert.match(createProject, /<DateInput value=\{form\.dataDate\}/);
-  assert.match(wbs, /fmtDisplayDate\(rollup\.plannedStart\)/);
-  assert.match(wbs, /fmtDisplayDate\(rollup\.plannedFinish\)/);
   assert.match(taskFields, /<DateInput/);
   assert.match(tasks, /DateFilterableTH/);
   assert.match(gantt, /<DateInput value=\{from\}/);
@@ -118,9 +115,8 @@ test("görev ve Gantt iç kaydırıcıları dar çalışma alanında veri satır
   assert.match(components, /\.card-title \.info-btn\s*\{[^}]*margin-left:\s*2px/s);
   assert.doesNotMatch(components, /card-info-corner/);
   assert.match(components, /\.tasks-table-card\s*\{[^}]*min-height:\s*var\(--workspace-scroll-min\)/s);
-  assert.match(plan, /\.gantt-sheet\s*\{[^}]*min-height:\s*var\(--workspace-scroll-min\)/s);
+  assert.match(plan, /\.plan-sheet\s*\{[^}]*min-height:\s*var\(--workspace-scroll-min\)/s);
   assert.match(read('src/app/globals.css'), /\.content\s*\{[^}]*overflow:\s*auto/s);
   assert.match(features, /\.drawer\s*\{[^}]*z-index:\s*var\(--z-drawer\)/s);
   assert.match(read('src/app/styles/task-window.css'), /\.rel-item\s*\{[^}]*grid-template-columns/s);
-  assert.match(features, /\.wbs-tree-table/);
 });

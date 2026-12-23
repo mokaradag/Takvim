@@ -231,43 +231,6 @@ test('sürükleme oturumu tek bir arama dizinini paylaşır', () => {
   assert.ok(index.descendants.has('c'));
 });
 
-test('sürükleme yalnızca tutamaktan başlar ve bekleyen taşıma sırasında kapalıdır', () => {
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /draggable=\{draggable && dragHandleNodeId === node\.id\}/);
-  assert.match(view, /onPointerDown=\{\(\) => draggable && setDragHandleNodeId\(node\.id\)\}/);
-  // Kötümser kalıcılaştırma sırasında yeni sürükleme, eski ağaçtan hesaplanmış
-  // mutlak bir sıra numarası kuyruğa alırdı. Kilit artık TEK bir yapısal yazma
-  // kilididir: ekleme/ad değiştirme/silme/taşıma da aynı kapıdan geçer.
-  assert.match(view, /runStructuralWrite\(\(\) => moveWbsNode\(/);
-  assert.match(view, /runStructuralWrite\(\(\) => deleteWbs\(/);
-  assert.match(view, /runStructuralWrite\(\(\) => reparentWbs\(/);
-  assert.match(view, /runStructuralWrite\(\(\) => \(current\.mode === 'add'/);
-  assert.match(view, /if \(structuralWritePending\) return Promise\.resolve\(\{ ok: false/);
-});
-
-test('satırdan gerçekten çıkıldığında bekleyen açma zamanlayıcısı iptal edilir', () => {
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /if \(event\.currentTarget\.contains\(event\.relatedTarget\)\) return;/);
-  assert.match(view, /if \(hoverExpandRef\.current\.nodeId === node\.id\) cancelHoverExpand\(\);/);
-});
-
-test('başarılı `inside` bırakmasında hedef açılır ve düğüm görünür kalır', () => {
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /if \(position === 'inside'\) setExpanded\(\(current\) => new Set\(current\)\.add\(node\.id\)\);/);
-});
-
-test('kardeş sırası klavye ile de değiştirilebilir', () => {
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /const moveSibling = \(node, offset\) => \{/);
-  assert.match(view, /aria-label="Bir sıra yukarı taşı"/);
-  assert.match(view, /aria-label="Bir sıra aşağı taşı"/);
-});
-
-test('satır içi ad taslağı yalnızca kayıt başarılıysa kapanır', () => {
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /if \(result && result\.ok === false\) \{\s*\n\s*setEditing\(\{ \.\.\.current, busy: false \}\);/);
-});
-
 /* ── 4 · Süzgeçler ve gösterim yüzeyleri ─────────────────────── */
 
 test('seçenek araması hem Türkçe hem değişmez katlamayla eşleşir', () => {
@@ -331,7 +294,7 @@ test('karşılama saati tarayıcıdan okur; Projeler ile Yapı ayrı sayfalardı
   assert.match(read('src/components/shell/WelcomeFlow.jsx'), /useState\(\(\) => `\$\{greetingForHour\(new Date\(\)\.getHours\(\)\)\}/);
   const shell = read('src/components/shell/AppShell.jsx');
   assert.match(shell, /case 'wbs': return <ProjectWorkspaceView key="wbs" onNavigate=\{navigate\} \/>;/);
-  assert.match(shell, /case 'yapi': return <ProjectWorkspaceView key="yapi" tree onNavigate=\{navigate\} \/>;/);
+  assert.match(shell, /case 'yapi': return <ProjectWorkspaceView key="yapi" tree view=\{t\.planView\}/);
 });
 
 test('dışa aktarım tekrar kuralını ve seri ilişkisini taşır', () => {

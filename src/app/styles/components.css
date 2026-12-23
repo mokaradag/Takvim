@@ -298,13 +298,13 @@ body.high-contrast :is(.seg, .switch-track) { box-shadow: inset 0 0 0 1px var(--
 
 /* Süzgeç satırı: arama, kurumsal seçim, tarih ve görünüm denetimleri kutu
    içine alınmaz ve aynı 34 piksellik yüksekliği paylaşır. */
-:is(.date-range-filter, .tasks-toolbar, .calendar-toolbar, .gantt-toolbar, .activity-filters, .sysadmin-filters, .kpi-organization-filters) {
+:is(.date-range-filter, .tasks-toolbar, .calendar-toolbar, .plan-toolbar, .activity-filters, .sysadmin-filters, .kpi-organization-filters) {
   padding: 0;
   border: 0;
   background: none;
 }
 
-:is(.date-range-filter, .tasks-toolbar, .calendar-toolbar, .gantt-toolbar, .activity-filters, .sysadmin-filters, .kpi-organization-filters)
+:is(.date-range-filter, .tasks-toolbar, .calendar-toolbar, .plan-toolbar, .activity-filters, .sysadmin-filters, .kpi-organization-filters)
   :is(.input, .searchable-select-trigger, .topbar-search, .date-input-shell, .btn) { min-height: 34px; }
 
 :is(.date-range-filter, .activity-filters) label > span,

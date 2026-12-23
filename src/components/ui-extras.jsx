@@ -16,6 +16,11 @@ import { OPTION_SEARCH_THRESHOLD, matchesOptionQuery } from './columnFilterSearc
 export { OPTION_SEARCH_THRESHOLD, matchesOptionQuery };
 
 // Zengin ipucu: portal içinde imleci izler ve üstte kalır.
+/** Zengin ipucunun tek satırı: solda ad, sağda değer. */
+export const TooltipRow = ({ label, late, children }) => (
+  <div className="rt-row"><span className="rt-label">{label}</span><span className={`rt-val${late ? ' is-late' : ''}`}>{children}</span></div>
+);
+
 /**
  * `focusable` bilgi taşıyan ipuçları içindir.
  *

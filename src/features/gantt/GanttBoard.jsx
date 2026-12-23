@@ -278,7 +278,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
   // ── Eylemler ──────────────────────────────────────────────
   const nodeOptions = (task) => {
     const nodes = allWbs.filter((node) => String(node.projectId) === String(task.projectId));
-    return wbsNodeOptions(flattenWbsTree(buildWbsTree(nodes)), allWbs);
+    return wbsNodeOptions(flattenWbsTree(buildWbsTree(nodes)));
   };
   const editPlan = (task, anchor) => setEditor({ kind: 'plan', task, change: null, anchor });
   const movePlanNode = (task, anchor) => setEditor({ kind: 'wbs', task, anchor, options: nodeOptions(task) });
@@ -376,7 +376,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
   const level = grouping === 'yapi' ? levelOfClosed(outline, closed) : null;
 
   return (
-    <section className="gantt-page" data-layout={layout.id} style={{ '--gantt-row': `${layout.row}px`, '--gantt-bar': `${layout.bar}px`, '--gantt-table': `${tableWidth}px` }}>
+    <section className="plan-page" data-layout={layout.id} style={{ '--gantt-row': `${layout.row}px`, '--gantt-bar': `${layout.bar}px`, '--gantt-table': `${tableWidth}px` }}>
       <GanttToolbar
         search={search} onSearch={(value) => { beginFilter(); setSearch(value); }}
         scope={scope} onScope={(value) => { beginFilter(); setScope(value); }}
@@ -386,7 +386,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
         onToday={goToday} zoom={zoom} onZoom={setZoom}
         menuOpen={panel?.kind === 'view'} onMenu={(anchor) => setPanel((current) => (current ? null : { kind: 'view', anchor }))}
       />
-      <div className="gantt-sheet">
+      <div className="plan-sheet">
         <div className="gantt-stage">
           <div className="gantt-scroll" ref={scrollRef} onClick={onClick} onContextMenu={onContextMenu}>
             <div className="gantt-canvas" style={{ width: tableWidth + axis.width }}>
@@ -443,7 +443,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
                 </div>
               </div>
               {!rows.length && (
-                <p className="gantt-empty">
+                <p className="plan-empty">
                   {!tasks.length ? 'Gösterilecek görev yok.' : scope === 'critical' && !Object.values(schedules).some((item) => item.isCritical) ? 'Kritik yol hesaplanamadı; nedeni çizelge notlarındadır.' : 'Bu süzgece uyan görev yok.'}
                   {filtering && <button type="button" className="btn ghost sm" onClick={clearFilters}>Süzgeçleri temizle</button>}
                 </p>
@@ -477,7 +477,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
       )}
       {menu && <ActionMenu anchor={menu.anchor} label={`${menu.task.task} eylemleri`} items={menu.items} onClose={() => setMenu(null)} restoreFocusRef={treeRef} />}
       {panel?.kind === 'warnings' && (
-        <AnchoredPopover anchor={panel.anchor} align="end" label="Çizelge notları" className="gantt-notes" onClose={() => setPanel(null)}>
+        <AnchoredPopover anchor={panel.anchor} align="end" label="Çizelge notları" className="plan-notes" onClose={() => setPanel(null)}>
           <ul>{warnings.map(({ text, projects: names }) => <li key={text}>{text}{portfolio && names.length > 0 && <small>{names.slice(0, 4).join(', ')}{names.length > 4 && ` ve ${names.length - 4} proje daha`}</small>}</li>)}</ul>
         </AnchoredPopover>
       )}

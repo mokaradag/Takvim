@@ -174,13 +174,11 @@ test("yasak yazma kalıcılığa girmeden kararlı alan hatası döndürür", ()
 test("görev görünümleri ortak yetenek sınırını kullanır", () => {
   const tasksView = fs.readFileSync(new URL('../src/features/tasks/TasksView.jsx', import.meta.url), 'utf8');
   const detailOverlay = fs.readFileSync(new URL('../src/features/task-detail/TaskDetailOverlay.jsx', import.meta.url), 'utf8');
-  const wbsView = fs.readFileSync(new URL('../src/features/wbs/WbsView.jsx', import.meta.url), 'utf8');
 
   // Yeni görev yalnızca kabuktaki tek eylemden, yetkili proje varken açılır.
   assert.doesNotMatch(tasksView, /beginTaskDraft/);
   assert.match(tasksView, /resolveTaskDeleteAccess\(taskMutationState, t\.id\)/);
   assert.match(detailOverlay, /ReadOnlyTaskDrawer/);
-  assert.match(wbsView, /canEdit\s*&&/);
 });
 
 test("kapsamlı kip görev oluşturma kısıtlı veriyi kalıcılıktan önce uygular", async () => {

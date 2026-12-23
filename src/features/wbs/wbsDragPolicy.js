@@ -28,14 +28,6 @@ function reject(code) {
   return { ok: false, code, message: MESSAGES[code] || 'Taşıma doğrulanamadı.' };
 }
 
-/** Aynı üst düğüme bağlı kardeşler, ağaçtaki görüntü sırasıyla döner. */
-export function wbsSiblings(wbs, parentId) {
-  return (wbs || [])
-    .filter((node) => node.parentId === parentId)
-    .slice()
-    .sort(compareWbsNodes);
-}
-
 /**
  * Sürükleme oturumu için bir kez kurulan arama dizini.
  *
@@ -69,10 +61,8 @@ function indexChildren(index, parentId) {
 /**
  * Düğümün kardeşleri arasındaki sırası ve kardeş sayısı.
  *
- * Satır çizimi bunu dizinden okur. `wbsSiblings` her çağrıda bütün ağacı
- * süzüp sıralar; 38 bin düğümlük kurumsal ağaçta satır başına iki kez
- * çağrılması "Tümünü aç" sonrasında çizimi fiilen O(n²) yapıyor ve sayfayı
- * donmuş gösteriyordu.
+ * Dizinden okunur; ağacın tamamını süzüp sıralamak 38 bin düğümlük kurumsal
+ * ağaçta her menü açılışını ve taşımayı bekletirdi.
  */
 export function wbsSiblingPlacement(index, node) {
   if (!node || node.parentId == null) return { index: -1, count: 0 };

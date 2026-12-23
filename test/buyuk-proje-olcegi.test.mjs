@@ -179,7 +179,7 @@ test('Açık seçimi biten işleri gizler; ölçek değişince ekranın ortasın
   const before = centre(28);
   const zoomOut = (label) => {
     click(button('Uzaklaş', host));
-    assert.equal(host.querySelector('.gantt-zoom span').textContent, label);
+    assert.equal(host.querySelector('.plan-stepper span').textContent, label);
   };
   zoomOut('Dar');
   assert.equal(centre(22), before);

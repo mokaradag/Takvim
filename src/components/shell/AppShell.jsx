@@ -268,7 +268,7 @@ export default function AppShell() {
         value: '',
         label: 'Portföy · Tüm Projeler',
         description: `${projects.length} proje`,
-        icon: <Icons.Layers size={13} />,
+        icon: <Icons.Layers size={14} />,
         keywords: ['portföy', 'tüm projeler']
       },
       ...listed.map((project) => {
@@ -279,7 +279,7 @@ export default function AppShell() {
           label: projectDisplayName(project),
           group: `${type.code} · ${type.name}`,
           description: isArchivedProject(project) ? 'Tamamlanan / kapatılan' : null,
-          icon: <ProjectIcon size={13} />,
+          icon: <ProjectIcon size={14} />,
           keywords: [project.code, project.name, type.code, type.name]
         };
       })
@@ -323,7 +323,7 @@ export default function AppShell() {
         />
       );
       case 'wbs': return <ProjectWorkspaceView key="wbs" onNavigate={navigate} />;
-      case 'yapi': return <ProjectWorkspaceView key="yapi" tree onNavigate={navigate} />;
+      case 'yapi': return <ProjectWorkspaceView key="yapi" tree view={t.planView} onViewChange={(view) => setTweak('planView', view)} onNavigate={navigate} />;
       case 'takvim': return <CalendarView monthRef={calendarMonth} t={t} setTweak={setTweak} />;
       case 'gantt': return (
         <WorkspaceGanttView

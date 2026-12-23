@@ -151,7 +151,7 @@ export function useTaskEditorFields({
   );
   const projectWbsRows = useMemo(() => flattenWbsTree(projectWbsTree), [projectWbsTree]);
   // Büyük projelerde dağılım ağacı yüzlerce düğüm içerebilir; liste canlı aramayla sunulur.
-  const wbsOptions = useMemo(() => wbsNodeOptions(projectWbsRows, allWbs), [projectWbsRows, allWbs]);
+  const wbsOptions = useMemo(() => wbsNodeOptions(projectWbsRows), [projectWbsRows]);
   // Alt kırılımı olan projede kök düzeyde kalacak kaydın kök düğümü; yoksa `null`.
   const wbsAdvisoryRoot = taskWbsAdvisoryRoot({
     task,

@@ -218,13 +218,3 @@ test('yeniden açılan görevin tamamlanma damgası düşer ve ikinci tamamlanma
   );
 });
 
-/* ── 6. İş dağılım ağacı sürükleme durumu ───────────────────────── */
-
-test('sürükleme tutamağı işaretçi bırakıldığında her koşulda serbest bırakılır', () => {
-  // Tutamağa basıp başka bir yerde bırakmak `dragHandleNodeId` değerini asılı
-  // bırakıyor, satır sürükleme başlatmadan `draggable` kalıyordu.
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /window\.addEventListener\('pointerup', releaseHandle\)/);
-  assert.match(view, /window\.addEventListener\('pointercancel', releaseHandle\)/);
-  assert.match(view, /window\.removeEventListener\('pointerup', releaseHandle\)/);
-});

@@ -39,8 +39,8 @@ export const columnFiltered = (label) => columnFilter(label, document.querySelec
 
 /** Görünüm panelindeki bir seçimi yapıp paneli kapatır. */
 export function chooseInViewMenu(label) {
-  click(button('Görünüm', document.querySelector('.gantt-toolbar')));
+  click(button('Görünüm', document.querySelector('.plan-toolbar')));
   click(button(label, document.querySelector('.gantt-menu')));
-  click(button('Görünüm', document.querySelector('.gantt-toolbar')));
+  click(button('Görünüm', document.querySelector('.plan-toolbar')));
   assert.equal(document.querySelector('.gantt-menu'), null, 'Görünüm paneli kapanmalıdır');
 }

@@ -51,15 +51,15 @@ test("kritik yol yalnızca geçerli proje çizelgesinden çizilir; geçersizse n
   const valid = openGantt(t);
   assert.equal(document.querySelectorAll('.gantt-bar.is-critical').length, 2);
   assert.equal(document.querySelectorAll('.gantt-links .is-critical').length, 1);
-  assert.equal([...document.querySelectorAll('.gantt-toolbar button')].some((node) => /not$/.test(node.textContent)), false);
+  assert.equal([...document.querySelectorAll('.plan-toolbar button')].some((node) => /not$/.test(node.textContent)), false);
   valid.view.unmount();
 
   // Bağımlılık döngüsü: hiçbir görev kritik gösterilmez, sayfa çalışmayı sürdürür.
   openGantt(t, { tasks: TASKS.map((task) => (task.id === 'cizim' ? { ...task, deps: [{ predecessorId: 'uretim', type: 'FS' }] } : task)) });
   assert.equal(document.querySelectorAll('.gantt-bar').length, 3);
   assert.equal(document.querySelectorAll('.is-critical').length, 0);
-  click([...document.querySelectorAll('.gantt-toolbar button')].find((node) => node.textContent.trim() === '1 not'));
-  assert.match(document.querySelector('.gantt-notes').textContent, /Bağımlılıklar bir döngü oluşturuyor\./);
+  click([...document.querySelectorAll('.plan-toolbar button')].find((node) => node.textContent.trim() === '1 not'));
+  assert.match(document.querySelector('.plan-notes').textContent, /Bağımlılıklar bir döngü oluşturuyor\./);
 });
 
 test("plan tarihi eksik görev bugüne çizilmez; ona bağlı ok da çizilmez", (t) => {

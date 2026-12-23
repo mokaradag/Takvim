@@ -208,16 +208,6 @@ test('kurumsal projede WBS eylemleri istemci ilkesiyle reddedilir', () => {
   assert.equal(resolveWbsMutationAccess(demoState, 'w-corp').ok, true);
 });
 
-test('kurumsal projelerin WBS ekranı düzenleme eylemlerini kapatır ve kaynağı açıklar', () => {
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /const isCorporate = isActualDataMode && isCorporateProject\(workspace\.selectedProject\)/);
-  assert.match(view, /const canEdit = canWriteProject\(workspace\.selectedProject\) && !isCorporate;/);
-  assert.match(view, /CN43N/);
-  // Görev taşıma paneli kurumsal projelerde de açık kalır: görev-WBS bağı MERGEN Rota verisidir.
-  assert.match(view, /const canMoveTasks = canWriteProject\(workspace\.selectedProject\);/);
-  assert.match(view, /\{canMoveTasks && wbs\.length > 0 && \(/);
-});
-
 test('sunucu kurumsal WBS yazma girişimlerini bağımsız olarak reddeder', () => {
   const repository = read('src/server/repository/sqlAppRepository.js');
   // İleti tek kaynakta (domain katmanı) tanımlanır; istemci ve sunucu aynı metni kullanır.

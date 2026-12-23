@@ -288,7 +288,7 @@ test('manuel proje oluşturma yetkisi arayüzde uygulanır', () => {
 
 test('proje, personel, WBS ve öncül görev seçimleri canlı arama kullanır', () => {
   const drawer = read('src/features/task-detail/TaskDrawer.jsx');
-  const wbsView = read('src/features/wbs/WbsView.jsx');
+  const nodeEditor = read('src/features/wbs/WbsNodeEditor.jsx');
 
   // Görev çekmecesinde proje/personel/WBS/etiket/öncül görev seçimlerinin
   // hiçbiri artık ham <select> değildir; kalan <select> alanları yalnızca
@@ -297,8 +297,8 @@ test('proje, personel, WBS ve öncül görev seçimleri canlı arama kullanır',
   assert.match(drawer, /options=\{wbsOptions\}/);
   assert.match(read('src/features/task-detail/RelEditor.jsx'), /options=\{predecessorOptions\}/);
   assert.match(read('src/features/task-detail/TaskTagSelect.jsx'), /<SearchableSelect/);
-  assert.match(wbsView, /options=\{wbsOptions\}/);
-  assert.match(wbsView, /import \{ SearchableSelect \}/);
+  assert.match(nodeEditor, /<SearchableSelect/);
+  assert.doesNotMatch(nodeEditor, /<select/);
 });
 
 /* ── Üretim derlemesi ────────────────────────────────────── */

@@ -657,9 +657,10 @@ function PortfolioProjectBrowser({ projects, onSelect }) {
  * İkisi de seçili çalışma alanını gösterir; proje seçilmemişse aynı proje
  * listesi açılır. Boş bir sayfa hiçbir yoldan görünmez.
  *
- * @param {{tree?: boolean, onNavigate: (view: string) => void}} props
+ * @param {{tree?: boolean, view?: string, onViewChange?: (view: string) => void, onNavigate: (view: string) => void}} props
+ *   `view`: ağacın düzeni (Çizelge, Cetvel, Odak)
  */
-export function ProjectWorkspaceView({ tree = false, onNavigate }) {
+export function ProjectWorkspaceView({ tree = false, view, onViewChange, onNavigate }) {
   const workspace = useWorkspace();
   const people = useAllPeople();
   const tasks = useAllTasks();
@@ -676,10 +677,7 @@ export function ProjectWorkspaceView({ tree = false, onNavigate }) {
     return result;
   };
 
-  // Ağaçta dikey alan en değerli kaynaktır: sayfa yüksekliği tabloya devredilir.
-  if (tree && project) {
-    return <div className="col project-workspace-page tree"><WbsView /></div>;
-  }
+  if (tree && project) return <WbsView view={view} onViewChange={onViewChange} />;
 
   return (
     <div className="col project-workspace-page">

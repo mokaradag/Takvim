@@ -254,8 +254,8 @@ test("WBS oluşturma ad değiştirme ve güvenli silme doğru saklanır", async 
 
 test("WBS alt ağaç taşıması kodları kararlı kimliklerle atomik saklar", async () => {
   const harness = await createHarness();
-  const result = await harness.persistence.mutate('wbs/reparent', {
-    type: 'wbs/reparent',
+  const result = await harness.persistence.mutate('wbs/move', {
+    type: 'wbs/move',
     id: 'wbs-p-web-development',
     parentId: 'wbs-p-web-design'
   });
@@ -271,8 +271,8 @@ test("başarısız WBS taşıma kalıcı alt ağacın tamamını korur", async (
   const repository = createMockRepository(undefined, { failNextMutation: true });
   const harness = await createHarness(repository);
   const before = (await repository.loadSnapshot()).wbs;
-  const result = await harness.persistence.mutate('wbs/reparent', {
-    type: 'wbs/reparent',
+  const result = await harness.persistence.mutate('wbs/move', {
+    type: 'wbs/move',
     id: 'wbs-p-web-development',
     parentId: 'wbs-p-web-design'
   });

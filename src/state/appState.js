@@ -5,6 +5,7 @@ import { businessDate } from '../domain/calendar/businessDate.js';
 import { taskCreationDates } from '../domain/calendar/taskCreationDates.js';
 import { normalizeTaskRecord } from '../data/normalizeTaskRecord.js';
 import { TASK_STATUSES } from '../domain/constants/index.js';
+import { nextWbsChild } from '../domain/wbsCodes.js';
 import { compareWbsNodes, selectDefaultProjectWbs, selectWbsDescendantIds } from '../domain/selectors/index.js';
 import {
   prepareTaskReferenceContext,
@@ -102,17 +103,6 @@ function withWbsError(state, code, nodeId = null, details = {}) {
   };
 }
 
-function nextChildDefinition(state, parent) {
-  const siblings = (state.wbs || []).filter((node) => node.parentId === parent.id);
-  const maxOrder = siblings.reduce((max, node) => Math.max(max, Number.isFinite(node.sortOrder) ? node.sortOrder : 0), 0);
-  const maxSegment = siblings.reduce((max, node) => {
-    const segment = Number.parseInt(String(node.code || '').split('.').at(-1), 10);
-    return Number.isFinite(segment) ? Math.max(max, segment) : max;
-  }, 0);
-  const next = Math.max(maxOrder, maxSegment, siblings.length) + 1;
-  return { code: `${parent.code}.${next}`, sortOrder: next };
-}
-
 function moveTasksToWbs(state, taskIds, targetWbsId) {
   const issues = validateTaskWbsMove(state.tasks, state.wbs, taskIds, targetWbsId);
   if (issues.length) {
@@ -157,7 +147,7 @@ function withSiblingOrder(wbs, orderedIds) {
 /**
  * Sürükle-bırak taşıması: üst düğüm değişikliği ve kardeşler arası sıralama.
  *
- * Üst düğüm değişiyorsa mevcut `wbs/reparent` davranışı aynen uygulanır (kod
+ * Üst düğüm değişiyorsa önce düğüm yeni dalına bağlanır (kod
  * yeniden türetilir, alt ağaç kodları yeniden temellendirilir). Ardından düğüm
  * hedef sıraya yerleştirilir. Kodlar sıralamayla birlikte yeniden yazılmaz:
  * ağaç önce `sortOrder` ile sıralandığı için görüntü doğru kalır ve tek bir
@@ -199,11 +189,7 @@ function reparentWbs(state, nodeId, targetParentId) {
   const target = state.wbs.find((item) => item.id === targetParentId);
   if (node.parentId === target.id) return { ...state, wbsActionError: null };
 
-  const stateWithoutSourceSibling = {
-    ...state,
-    wbs: state.wbs.filter((item) => item.id !== node.id)
-  };
-  const ordering = nextChildDefinition(stateWithoutSourceSibling, target);
+  const ordering = nextWbsChild(state.wbs.filter((item) => item.id !== node.id), target);
   const descendants = new Set(selectWbsDescendantIds(state.wbs, node.id));
   const nextWbs = state.wbs.map((item) => {
     if (item.id === node.id) {
@@ -724,7 +710,7 @@ export function appStateReducer(state, action) {
       if (!parent) return withWbsError(state, 'WBS_PARENT_NOT_FOUND', action.parentId);
       const name = String(action.name || '').trim();
       if (!name) return withWbsError(state, 'WBS_NAME_REQUIRED', parent.id);
-      const ordering = nextChildDefinition(state, parent);
+      const ordering = nextWbsChild(state.wbs, parent);
       const node = {
         id: action.id,
         projectId: parent.projectId,
@@ -750,8 +736,6 @@ export function appStateReducer(state, action) {
         wbsActionError: null
       };
     }
-    case 'wbs/reparent':
-      return reparentWbs(state, action.id, action.parentId);
     case 'wbs/move':
       return moveWbsNode(state, action.id, action.parentId, action.index);
     case 'wbs/delete': {
@@ -766,8 +750,6 @@ export function appStateReducer(state, action) {
         wbsActionError: null
       };
     }
-    case 'wbs/clear-error':
-      return { ...state, wbsActionError: null };
     default:
       return state;
   }

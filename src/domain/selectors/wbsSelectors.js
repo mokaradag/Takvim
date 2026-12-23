@@ -279,7 +279,7 @@ export function emptyWbsRollup(wbsId = null) {
  *
  * @returns {Map<string, object>} düğüm kimliği → toplulaştırma
  */
-export function selectWbsRollupIndex(wbs, tasks, taskSchedules = {}) {
+export function selectWbsRollupIndex(wbs, tasks, taskSchedules = {}, { isLate = null, baselineFinishOf = null } = {}) {
   const tree = buildWbsTree(wbs);
   const rows = flattenWbsTree(tree);
   // Çocuk kenarları AĞACIN kendisinden okunur, ham `parentId` alanından değil.
@@ -316,6 +316,8 @@ export function selectWbsRollupIndex(wbs, tasks, taskSchedules = {}) {
       directTaskCount: directTasks.length,
       completedTaskCount: 0,
       criticalTaskCount: 0,
+      lateTaskCount: 0,
+      baselineFinish: null,
       weight: 0,
       weightedProgress: 0,
       plannedStart: null,
@@ -326,6 +328,9 @@ export function selectWbsRollupIndex(wbs, tasks, taskSchedules = {}) {
       total.taskCount += 1;
       if (task.status === 'done') total.completedTaskCount += 1;
       if (taskSchedules?.[task.id]?.isCritical) total.criticalTaskCount += 1;
+      if (isLate?.(task)) total.lateTaskCount += 1;
+      const before = baselineFinishOf?.(task);
+      if (before && (total.baselineFinish == null || before > total.baselineFinish)) total.baselineFinish = before;
       const weight = Math.max(1, Number.isFinite(task.plannedDurationDays) ? task.plannedDurationDays : 1);
       total.weight += weight;
       total.weightedProgress += taskProgress(task) * weight;
@@ -341,6 +346,8 @@ export function selectWbsRollupIndex(wbs, tasks, taskSchedules = {}) {
       total.taskCount += child.taskCount;
       total.completedTaskCount += child.completedTaskCount;
       total.criticalTaskCount += child.criticalTaskCount;
+      total.lateTaskCount += child.lateTaskCount;
+      if (child.baselineFinish && (total.baselineFinish == null || child.baselineFinish > total.baselineFinish)) total.baselineFinish = child.baselineFinish;
       total.weight += child.weight;
       total.weightedProgress += child.weightedProgress;
       if (child.plannedStart && (total.plannedStart == null || child.plannedStart < total.plannedStart)) {
@@ -364,7 +371,9 @@ export function selectWbsRollupIndex(wbs, tasks, taskSchedules = {}) {
       criticalTaskCount: total.criticalTaskCount,
       progress: total.weight ? Math.round(total.weightedProgress / total.weight) : 0,
       plannedStart: total.plannedStart,
-      plannedFinish: total.plannedFinish
+      plannedFinish: total.plannedFinish,
+      ...(isLate && { lateTaskCount: total.lateTaskCount }),
+      ...(baselineFinishOf && { baselineFinish: total.baselineFinish })
     });
   }
   return rollups;

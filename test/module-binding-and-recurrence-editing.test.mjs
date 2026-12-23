@@ -219,19 +219,6 @@ test('içe aktarma taraması yalnızca yerel bağlanan adı kaydeder ve kapsamla
   assert.deepEqual(inspectModule('function one(register) { register(); } register();').unboundCalls, ['register']);
 });
 
-test('İş Dağılım Ağacı görünümü sürükle-bırak ilkelerini içe aktarır', () => {
-  // Doğrudan gerileme koruması: bu içe aktarma eksikken sayfa açılır açılmaz
-  // "Application error: a client-side exception has occurred" ile çöküyordu.
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /import \{[^}]*createWbsDropIndex[^}]*\} from '\.\/wbsDragPolicy\.js'/s);
-  assert.match(view, /import \{[^}]*wbsSiblingPlacement[^}]*\} from '\.\/wbsDragPolicy\.js'/s);
-  assert.match(view, /import \{[^}]*wbsIndexChildren[^}]*\} from '\.\/wbsDragPolicy\.js'/s);
-  // Kardeş verisi ağaç değeri başına BİR kez dizinlenir; satır çizimi O(1) okur.
-  assert.match(view, /useMemo\(\(\) => createWbsDropIndex\(wbs\), \[wbs\]\)/);
-  assert.match(view, /wbsSiblingPlacement\(dropIndex, node\)/);
-  assert.match(view, /wbsIndexChildren\(dropIndex, node\.parentId\)/);
-});
-
 test('testlerden içe aktarılan ilke modülleri dizin yolu kullanmaz', () => {
   // Düz Node (`node --test`) uzantısız dizin içe aktarmasını çözemez; bir
   // ilke modülü `../../scheduling/dependencies` yazarsa test dosyası

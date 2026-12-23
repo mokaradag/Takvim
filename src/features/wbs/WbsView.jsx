@@ -1,872 +1,456 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { modalTrapDepth } from '../../hooks/useModalFocusTrap.js';
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ActionMenu, AnchoredPopover } from '../../components/AnchoredPopover.jsx';
+import { ActionNotice } from '../../components/ActionNotice.jsx';
 import { Icons } from '../../components/icons';
-import { GrowingList } from '../../components/GrowingList.jsx';
-import { SearchableSelect } from '../../components/SearchableSelect';
-import {
-  buildWbsTree,
-  emptyWbsRollup,
-  flattenWbsTree,
-  formatWbsPath,
-  selectWbsDescendantIds,
-  selectWbsRollupIndex
-} from '../../domain/selectors/index.js';
+import { Tooltip } from '../../components/ui-extras';
 import { isCorporateProject } from '../../domain/projectTypes';
+import { buildWbsTree, flattenWbsTree, selectWbsDescendantIds, selectWbsRollupIndex } from '../../domain/selectors/index.js';
 import { validateWbsStructure } from '../../domain/validation/index.js';
-import { fmtDisplayDate } from '../../scheduling/dates';
-import {
-  useProjectSchedule,
-  useTaskActions,
-  useWbsActions,
-  useWorkspace,
-  useWorkspaceTasks,
-  useWorkspaceWbs
-} from '../../state/hooks';
+import { useTodayKey } from '../../hooks/useTodayKey.js';
+import { revealRow, rowsInView, useVisibleWindow } from '../../hooks/useVisibleWindow.js';
+import { resolveProjectCalendar } from '../../scheduling/calendars';
+import { diffDays, fmt } from '../../scheduling/dates';
+import { getStatus } from '../../scheduling/metrics';
 import { useAppState } from '../../state/AppStateProvider';
+import { useProjectSchedule, useTaskActions, useWorkspace, useWorkspaceTasks, useWorkspaceWbs } from '../../state/hooks';
 import { canWriteProject } from '../../state/projectWritePolicy.js';
-import { DEFAULT_WBS_DEPTH, WBS_DEPTH_OPTIONS, expandedIdsForDepth } from './wbsTreeViewPolicy.js';
-import { createWbsDropIndex, resolveWbsDrop, wbsIndexChildren, wbsSiblingPlacement } from './wbsDragPolicy.js';
+import { PlanStepper, PlanViewSwitch } from '../gantt/PlanControls.jsx';
+import { baselineSnapshots } from '../gantt/ganttFigures.js';
+import { WbsDeleteNode, WbsMoveNode, WbsMoveTasks } from './WbsNodeEditor.jsx';
+import { WbsNodePanel } from './WbsNodePanel.jsx';
+import { WbsNameInput, WbsRow } from './WbsRow.jsx';
+import { useWbsDrag } from './useWbsDrag.js';
+import { useWbsWrites } from './useWbsWrites.js';
+import { wbsLayout } from './wbsColumns.js';
+import { createWbsDropIndex, wbsIndexChildren, wbsSiblingPlacement } from './wbsDragPolicy.js';
+import { treeSpan, wbsNodeFigures } from './wbsNodeFigures.js';
+import { wbsNodeOptions } from './wbsNodeOptions.js';
+import { expandedIdsForDepth, openingIds, searchTree, treeLevel, treeRows } from './wbsTree.js';
+import { structureNotes } from './wbsStructureNotes.js';
 
-// Satır içinde imlecin dikey konumu bırakma niyetini belirler: üst/alt şeritler
-// kardeş sırası, orta bölge ise alt düğüm yapar.
-const DROP_EDGE_RATIO = 0.28;
-// Kapalı bir düğümün üzerinde beklerken alt ağacın kendiliğinden açılma süresi.
-const HOVER_EXPAND_MS = 650;
+/** Yapışkan başlığın yüksekliği; CSS `.wbs-head` ile aynıdır. */
+const HEAD = 36;
+/** Bu sayının altındaki ağaç tümüyle çizilir. */
+const LARGE_ROW_COUNT = 120;
+const NOTHING = Object.freeze({});
+const CLOSED = new Set();
 
-function dropPositionFromPointer(event, element) {
-  const rect = element.getBoundingClientRect();
-  if (!rect.height) return 'inside';
-  const ratio = (event.clientY - rect.top) / rect.height;
-  if (ratio <= DROP_EDGE_RATIO) return 'before';
-  if (ratio >= 1 - DROP_EDGE_RATIO) return 'after';
-  return 'inside';
+/** Proje Yapısı. Proje değişince görünüm durumu sıfırlanır; aynı projede veri yenilenince korunur. */
+export function WbsView(props) {
+  const { selectedProjectId } = useWorkspace();
+  return <WbsBoard key={selectedProjectId} {...props} />;
 }
 
-function visibleRows(tree, expanded) {
-  const rows = [];
-  const visited = new Set();
-  function visit(node, depth) {
-    if (!node || visited.has(node.id)) return;
-    visited.add(node.id);
-    rows.push({ node, depth });
-    if (!expanded.has(node.id)) return;
-    for (const child of node.children || []) visit(child, depth + 1);
-  }
-  for (const root of tree) visit(root, 0);
-  return rows;
-}
-
-function projectLabel(project) {
-  if (!project) return '';
-  return project.code ? `${project.code} · ${project.name}` : project.name;
-}
-
-/**
- * Satır içi ad girişi.
- *
- * Enter kaydeder, Esc vazgeçer. Alan açıldığı anda odaklanır: kullanıcı
- * `prompt()` penceresinde olduğu gibi doğrudan yazmaya başlayabilir, ancak
- * sayfa bağlamını kaybetmez.
- */
-function WbsNameInput({ value, onChange, onSubmit, onCancel, placeholder, ariaLabel }) {
-  const inputRef = useRef(null);
-  useEffect(() => { inputRef.current?.focus(); inputRef.current?.select(); }, []);
-  return (
-    <input
-      ref={inputRef}
-      className="input wbs-inline-input"
-      value={value}
-      aria-label={ariaLabel}
-      placeholder={placeholder}
-      onChange={(event) => onChange(event.target.value)}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') { event.preventDefault(); onSubmit(); }
-        if (event.key === 'Escape') { event.preventDefault(); onCancel(); }
-      }}
-      // Odak kaybında boş ad kaydedilmez; düzenleme sessizce kapanır.
-      onBlur={() => (value.trim() ? onSubmit() : onCancel())}
-    />
-  );
-}
-
-/** Üstteki ölçüm rozetleri; dikey alanı tüketmeden bağlamı korur. */
-function TreeMetric({ icon, value, label }) {
-  return (
-    <span className="wbs-metric">
-      {icon}
-      <strong className="tabular">{value}</strong>
-      <span>{label}</span>
-    </span>
-  );
-}
-
-/**
- * Hiyerarşi seviyesi seçici.
- *
- * "Tümünü aç" ile "Tümünü kapat" arasındaki ara basamakları verir: büyük
- * kurumsal ağaçlarda kullanıcı çoğu zaman tüm ağacı değil, belirli bir
- * seviyeye kadarını görmek ister.
- */
-function HierarchyMenu({ depth, onChoose }) {
-  const [open, setOpen] = useState(false);
-  const hostRef = useRef(null);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onPointerDown = (event) => {
-      if (!hostRef.current?.contains(event.target)) setOpen(false);
-    };
-    // Menü açıldıktan sonra üstte açılan kipli pencere Esc'in sahibidir.
-    const depth = modalTrapDepth();
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && modalTrapDepth() <= depth) { event.preventDefault(); setOpen(false); }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
-
-  const active = WBS_DEPTH_OPTIONS.find((option) => option.value === depth) || null;
-
-  return (
-    <div className="wbs-hierarchy-menu" ref={hostRef}>
-      <button
-        type="button"
-        className={`wbs-tree-btn${open ? ' active' : ''}`}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <Icons.Layers size={13} />
-        <span>Hiyerarşi</span>
-        <em>{active ? active.label.replace('Seviye ', 'S') : 'Özel'}</em>
-        <Icons.ChevronDown size={12} />
-      </button>
-      {open && (
-        <div className="wbs-hierarchy-pop" role="listbox" aria-label="Görünecek hiyerarşi seviyesi">
-          {WBS_DEPTH_OPTIONS.map((option) => (
-            <button
-              type="button"
-              key={String(option.value)}
-              role="option"
-              aria-selected={option.value === depth}
-              className={option.value === depth ? 'active' : ''}
-              onClick={() => { onChoose(option.value); setOpen(false); }}
-            >
-              <span>{option.label}</span>
-              {option.value === depth && <Icons.Check size={12} />}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function WbsView() {
-  const workspace = useWorkspace();
-  const { session } = useAppState();
-  const isActualDataMode = String(session?.dataMode || '').toLowerCase() === 'actual';
+function WbsBoard({ view, onViewChange }) {
+  const { selectedProject: project } = useWorkspace();
+  const { session, calendars, baselines, taskBaselineSnapshots } = useAppState();
   const tasks = useWorkspaceTasks();
   const wbs = useWorkspaceWbs();
-  const projectSchedule = useProjectSchedule(workspace.selectedProjectId);
-  const { moveTasksToWbs } = useTaskActions();
-  const { addWbsChild, renameWbs, reparentWbs, moveWbsNode, deleteWbs, clearWbsError, error } = useWbsActions();
-  // Kardeş/alt ağaç dizini ağaç değeri başına BİR kez kurulur. Satır çizimi ve
-  // sürükleme doğrulaması O(1) arama yapar.
+  const schedules = useProjectSchedule(project.id)?.tasks || NOTHING;
+  const { openTask } = useTaskActions();
+  const todayKey = useTodayKey();
+  const gridId = useId();
+  const layout = wbsLayout(view);
+
+  // Kurumsal kaynak (CN43N) yalnızca Gerçek Sistem kipinde vardır; yapısı oradan gelir.
+  const corporate = String(session?.dataMode || '').toLowerCase() === 'actual' && isCorporateProject(project);
+  const writable = canWriteProject(project);
+  const editable = writable && !corporate;
+
+  const [expandedIds, setExpandedIds] = useState(null);
+  const [folds, setFolds] = useState(() => new Map());
+  const [search, setSearch] = useState('');
+  const query = useDeferredValue(search);
+  const [activeId, setActiveId] = useState(null);
+  const [naming, setNaming] = useState(null);
+  const [menu, setMenu] = useState(null);
+  const [editor, setEditor] = useState(null);
+  const [notesAnchor, setNotesAnchor] = useState(null);
+  const scrollRef = useRef(null);
+  const treeRef = useRef(null);
+  const reveal = useRef(null);
+
+  // ── Ağaç ve satırlar ──────────────────────────────────────
+  // Dizin ağaç değeri başına bir kez kurulur; sürükleme ve menüler ondan okur.
   const dropIndex = useMemo(() => createWbsDropIndex(wbs), [wbs]);
   const tree = useMemo(() => buildWbsTree(wbs), [wbs]);
-  const orderedRows = useMemo(() => flattenWbsTree(tree), [tree]);
-  // Dağılım ağacı büyüdüğünde açılır listeler canlı arama ile kullanılabilir kalır.
-  const wbsOptions = useMemo(() => orderedRows.map(({ node, depth }) => ({
-    value: node.id,
-    label: `${'— '.repeat(depth)}${node.code} · ${node.name}`,
-    description: formatWbsPath(wbs, node.id),
-    keywords: [node.code, node.name]
-  })), [orderedRows, wbs]);
-  const [expanded, setExpanded] = useState(() => new Set());
-  const [depth, setDepth] = useState(DEFAULT_WBS_DEPTH);
-  const [moveOpen, setMoveOpen] = useState(false);
-  const [moveSourceWbsId, setMoveSourceWbsId] = useState('');
-  const [moveTargetWbsId, setMoveTargetWbsId] = useState('');
-  const [selectedTaskIds, setSelectedTaskIds] = useState(() => new Set());
-  const [reparenting, setReparenting] = useState(null);
-  // Satır içi düzenleme: `prompt()`/`confirm()` yerine sayfanın içinde kalan,
-  // iptal edilebilir ve sınanabilir bir akış.
-  const [editing, setEditing] = useState(null);
-  const [pendingDelete, setPendingDelete] = useState(null);
-  const [drag, setDrag] = useState(null);
-  const [dropHint, setDropHint] = useState(null);
-  // Taşıma kötümser olarak kalıcılaştırılır: yanıt gelene kadar görünen ağaç
-  // eskidir. Bu aralıkta yeni bir sürüklemeye izin verilirse, mutlak kardeş
-  // sırası eski ağaçtan hesaplanıp güncel ağaca uygulanır ve sonuç kullanıcının
-  // gördüğünden başka olur.
-  // TEK bir yapısal yazma kilidi. Kilit yalnızca sürükleyerek taşımayı
-  // koruduğunda; ekleme/silme/taşıma yazmaları serbest kalıyordu. WBS
-  // kalıcılaştırması karamsardır ve yazmalar kuyruğa girer: kullanıcı bir üst
-  // düğüm değişikliği gönderip yanıt gelmeden sürüklemeye başladığında, sayısal
-  // kardeş sırası ESKİ ağaçtan hesaplanıyor ve düğüm bırakıldığı yerden başka
-  // bir konuma kalıcılaşabiliyordu.
-  const [structuralWritePending, setStructuralWritePending] = useState(false);
-  // Üst düğüm adayları YALNIZCA taşınmakta olan düğüm için, ağaç başına BİR kez
-  // hesaplanır. Her satırda alt ağaç kimlikleri çıkarılıp bütün liste
-  // süzüldüğünde çizim ağaç boyutuyla karesel büyüyor ve 38 bin düğümlük
-  // kurumsal ağaçta sayfa donmuş görünüyordu.
-  const reparentCandidates = useMemo(() => {
-    const nodeId = reparenting?.nodeId;
-    if (!nodeId) return [];
-    const blocked = new Set([nodeId, ...selectWbsDescendantIds(wbs, nodeId)]);
-    return orderedRows.filter(({ node }) => !blocked.has(node.id));
-  }, [reparenting?.nodeId, wbs, orderedRows]);
+  const ordered = useMemo(() => flattenWbsTree(tree), [tree]);
+  if (!expandedIds && ordered.length) setExpandedIds(openingIds(ordered));
+  const expanded = expandedIds || CLOSED;
+  const found = useMemo(() => searchTree(ordered, query), [ordered, query]);
+  const rows = useMemo(() => treeRows(tree, { expanded, search: found, folds }), [tree, expanded, found, folds]);
+  const { level, less, more } = useMemo(() => treeLevel(rows), [rows]);
+  const adding = naming?.kind === 'add' ? naming.parentId : null;
+  // Ad alanı üst düğümün hemen altında açılır; uzun dalın sonunda ekran dışında kalmaz.
+  const drawnRows = useMemo(() => {
+    const at = adding == null ? -1 : rows.findIndex((row) => row.id === adding);
+    return at < 0 ? rows : [...rows.slice(0, at + 1), { id: 'yeni-dugum', adding: true, depth: rows[at].depth + 1 }, ...rows.slice(at + 1)];
+  }, [rows, adding]);
+  const rowIndex = useMemo(() => new Map(drawnRows.map((row, index) => [row.id, index])), [drawnRows]);
+  const rowOf = (id) => drawnRows[rowIndex.get(id)] || null;
 
-  const runStructuralWrite = (operation) => {
-    if (structuralWritePending) return Promise.resolve({ ok: false, code: 'WBS_WRITE_IN_PROGRESS' });
-    setStructuralWritePending(true);
-    // Söz zinciri `operation` ÇAĞRILMADAN ÖNCE kurulur. `Promise.resolve(operation())`
-    // biçiminde işlem eşzamanlı bir hata fırlattığında `.finally` hiç
-    // çalışmıyor, `structuralWritePending` sonsuza dek `true` kalıyordu: bundan
-    // sonraki her ekleme, yeniden adlandırma, silme, üst değiştirme ve sürükleme
-    // görünüm yeniden monte edilene kadar `WBS_WRITE_IN_PROGRESS` dönüyordu.
-    return Promise.resolve()
-      .then(operation)
-      // REDDETME de sonuç nesnesine çevrilir. Zincir yalnızca bayrağı
-      // temizleseydi, reddeden bir işlem çağıranın `result.ok === false` dalını
-      // ATLARDI: `submitEditing` `busy` bayrağını açık bırakır (satır içi ad
-      // düzenleyici yeniden monte edilene kadar kilitli kalır), `confirmDelete`
-      // ile `applyReparent` ise onay satırını açık bırakıp yakalanmamış bir söz
-      // reddetmesi üretirdi.
-      .catch((cause) => ({
-        ok: false,
-        code: 'WBS_WRITE_FAILED',
-        error: { message: cause?.message || 'Yazma tamamlanamadı.' }
-      }))
-      .finally(() => setStructuralWritePending(false));
-  };
-  // Satırın tamamı `draggable` olsaydı ad alanında metin seçmek ya da eylem
-  // düğmelerinde işaretçiyi kaydırmak sürüklemeyi başlatabilir ve istenmeyen bir
-  // hiyerarşi değişikliği kalıcılaşabilirdi; sürükleme yalnızca tutamaktan başlar.
-  const [dragHandleNodeId, setDragHandleNodeId] = useState(null);
-  const hoverExpandRef = useRef({ nodeId: null, timer: null });
-  // Sürükleme oturumu boyunca paylaşılan arama dizini: `dragover` her işaretçi
-  // hareketinde tetiklenir, ağaç indeksinin her olayda yeniden kurulması
-  // kurumsal ölçekte sürüklemeyi kilitler.
-  const validationIssues = useMemo(() => validateWbsStructure(wbs), [wbs]);
-  // Toplulaştırmalar satır başına değil, ağacın tamamı için tek geçişte
-  // hesaplanır; 38 bin düğümlü kurumsal ağaçta satır çizimi böylece ucuz kalır.
-  const rollups = useMemo(
-    () => selectWbsRollupIndex(wbs, tasks, projectSchedule?.tasks || {}),
-    [wbs, tasks, projectSchedule]
-  );
-
-  // Görünüm durumu YALNIZCA proje değiştiğinde sıfırlanır. Daha önce etki
-  // `orderedRows` bağımlılığıyla çalışıyordu; ağaca düğüm eklemek/taşımak yeni
-  // bir satır dizisi ürettiği için her düzenlemeden sonra ağaç varsayılan
-  // derinliğe kapanıyor, açık paneller ve seçimler kayboluyordu.
-  const initialisedRef = useRef({ projectId: undefined, rows: 0 });
-  useEffect(() => {
-    const projectId = workspace.selectedProjectId || null;
-    const initialised = initialisedRef.current;
-    // Aynı projede kalıyorsak ve ağaç zaten bir kez kurulduysa dokunulmaz.
-    if (initialised.projectId === projectId && (initialised.rows > 0 || !orderedRows.length)) return;
-    initialisedRef.current = { projectId, rows: orderedRows.length };
-    setExpanded(expandedIdsForDepth(orderedRows, DEFAULT_WBS_DEPTH));
-    setDepth(DEFAULT_WBS_DEPTH);
-    setMoveOpen(false);
-    setMoveSourceWbsId('');
-    setMoveTargetWbsId('');
-    setSelectedTaskIds(new Set());
-    setReparenting(null);
-    setEditing(null);
-    setPendingDelete(null);
-  }, [workspace.selectedProjectId, orderedRows]);
-
-  // Sürükleme sırasında açılan zamanlayıcı bileşen sökülürse boşta kalmasın.
-  useEffect(() => () => clearTimeout(hoverExpandRef.current.timer), []);
-
-  // Tutamağa basıp sürüklemeden BAŞKA bir yerde bırakmak `dragHandleNodeId`
-  // değerini asılı bırakıyordu: satır sürükleme başlatmadan `draggable` kalıyor
-  // ve içindeki metin seçilemiyordu. Bırakma her yerde dinlenir.
-  useEffect(() => {
-    const releaseHandle = () => setDragHandleNodeId(null);
-    window.addEventListener('pointerup', releaseHandle);
-    window.addEventListener('pointercancel', releaseHandle);
-    return () => {
-      window.removeEventListener('pointerup', releaseHandle);
-      window.removeEventListener('pointercancel', releaseHandle);
-    };
-  }, []);
-
-  if (workspace.mode === 'portfolio') {
-    return (
-      <div className="col" style={{ gap: 16 }}>
-        <div className="card">
-          <div className="col" style={{ gap: 10 }}>
-            <div style={{ fontSize: 17, fontWeight: 700 }}>İş Dağılım Ağacı</div>
-            <div className="muted" style={{ maxWidth: 760, lineHeight: 1.6 }}>
-              İş dağılım ağacı bir proje yapısıdır. Hiyerarşiyi ve proje aktivitelerini görmek ya da düzenlemek için bir proje çalışma alanına geçin.
-            </div>
-            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-              {workspace.projects.map((project) => (
-                <button key={project.id} className="btn" onClick={() => workspace.selectWorkspace(project.id)}>
-                  {projectLabel(project)}
-                </button>
-              ))}
-              {!workspace.projects.length && <span className="muted">Henüz proje yok.</span>}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Kurumsal kaynak (CN43N) yalnızca Gerçek Sistem kipinde vardır.
-  const isCorporate = isActualDataMode && isCorporateProject(workspace.selectedProject);
-  // Kurumsal projelerde yapı CN43N kaynağından gelir; düzenleme eylemleri kapatılır.
-  const canEdit = canWriteProject(workspace.selectedProject) && !isCorporate;
-  const rows = visibleRows(tree, expanded);
-  const canMoveTasks = canWriteProject(workspace.selectedProject);
-  const sourceTasks = moveSourceWbsId ? tasks.filter((task) => task.wbsId === moveSourceWbsId) : [];
-  const selectedCount = selectedTaskIds.size;
-
-  const toggle = (id) => {
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
+  // ── Toplamlar ─────────────────────────────────────────────
+  const calendar = useMemo(() => resolveProjectCalendar(project, calendars), [project, calendars]);
+  const rollups = useMemo(() => {
+    const snapshots = baselineSnapshots([project], baselines, taskBaselineSnapshots);
+    return selectWbsRollupIndex(wbs, tasks, schedules, {
+      isLate: (task) => getStatus(task, todayKey).id === 'overdue',
+      baselineFinishOf: (task) => snapshots.get(task.id)?.plannedFinish
     });
-  };
-
-  const expandAll = () => {
-    setExpanded(new Set(wbs.map((node) => node.id)));
-    setDepth(Number.POSITIVE_INFINITY);
-  };
-
-  const collapseAll = () => {
-    setExpanded(new Set());
-    setDepth(1);
-  };
-
-  const applyDepth = (value) => {
-    setDepth(value);
-    setExpanded(value === Number.POSITIVE_INFINITY
-      ? new Set(wbs.map((node) => node.id))
-      : expandedIdsForDepth(orderedRows, value));
-  };
-
-  const startAddChild = (node) => {
-    setPendingDelete(null);
-    setReparenting(null);
-    setExpanded((current) => new Set(current).add(node.id));
-    setEditing({ mode: 'add', nodeId: node.id, value: '' });
-  };
-
-  const startRename = (node) => {
-    setPendingDelete(null);
-    setReparenting(null);
-    setEditing({ mode: 'rename', nodeId: node.id, value: node.name });
-  };
-
-  // Satır içi taslak yalnızca kayıt BAŞARILI olduğunda kapanır: sürüm çakışması
-  // ya da geçici bir depo hatasında alan kapatılsaydı kullanıcının yazdığı ad
-  // kaybolur ve yeniden yazmaktan başka yolu kalmazdı.
-  const submitEditing = async () => {
-    if (!editing || editing.busy) return;
-    const name = editing.value.trim();
-    if (!name) return;
-    const current = editing;
-    setEditing({ ...current, busy: true });
-    const result = await runStructuralWrite(() => (current.mode === 'add'
-      ? addWbsChild(current.nodeId, name)
-      : renameWbs(current.nodeId, name)));
-    if (result && result.ok === false) {
-      setEditing({ ...current, busy: false });
-      return;
-    }
-    setEditing(null);
-  };
-
-  // Onay satırı yalnızca silme GERÇEKTEN yapıldığında kapanır. Beklenmeyen
-  // sonuç (`WBS_WRITE_IN_PROGRESS` gibi) `deleteWbs` çağrısını hiç yapmaz;
-  // satır yine de kapandığı için düğüm ağaçta kalıyor ve kullanıcı hiçbir
-  // bildirim almıyordu. `submitEditing` aynı sonucu zaten böyle ele alır.
-  const confirmDelete = async (node) => {
-    const result = await runStructuralWrite(() => deleteWbs(node.id));
-    if (result && result.ok === false) return;
-    setPendingDelete(null);
-  };
-
-  // ── Sürükle-bırak ───────────────────────────────────────────────
-  const cancelHoverExpand = () => {
-    clearTimeout(hoverExpandRef.current.timer);
-    hoverExpandRef.current = { nodeId: null, timer: null };
-  };
-
-  const scheduleHoverExpand = (node) => {
-    if (hoverExpandRef.current.nodeId === node.id) return;
-    cancelHoverExpand();
-    if (!(node.children || []).length || expanded.has(node.id)) return;
-    hoverExpandRef.current = {
-      nodeId: node.id,
-      timer: setTimeout(() => setExpanded((current) => new Set(current).add(node.id)), HOVER_EXPAND_MS)
+  }, [project, baselines, taskBaselineSnapshots, wbs, tasks, schedules, todayKey]);
+  const figuresOf = useMemo(() => {
+    const cache = new Map();
+    return (id) => {
+      if (!cache.has(id)) cache.set(id, wbsNodeFigures(rollups.get(id), calendar));
+      return cache.get(id);
     };
-  };
+  }, [rollups, calendar]);
+  const pathOf = useMemo(() => {
+    const cache = new Map();
+    return (node) => {
+      if (cache.has(node.id)) return cache.get(node.id);
+      const names = [];
+      const seen = new Set([node.id]);
+      for (let parent = dropIndex.byId.get(node.parentId); parent && !seen.has(parent.id); parent = dropIndex.byId.get(parent.parentId)) {
+        seen.add(parent.id);
+        names.unshift(parent.name);
+      }
+      cache.set(node.id, names.join(' / '));
+      return cache.get(node.id);
+    };
+  }, [dropIndex]);
+  const span = useMemo(() => treeSpan(tree.map((root) => rollups.get(root.id))), [tree, rollups]);
+  const todayOffset = span ? diffDays(todayKey, span.start) : -1;
+  const today = todayOffset >= 0 && todayOffset < span?.days ? ((todayOffset + 0.5) / span.days) * 100 : null;
+  const loose = useMemo(() => tasks.filter((task) => task.wbsId == null || !dropIndex.byId.has(task.wbsId)), [tasks, dropIndex]);
+  const notes = useMemo(() => structureNotes(validateWbsStructure(wbs), dropIndex.byId), [wbs, dropIndex]);
 
-  const endDrag = () => {
-    cancelHoverExpand();
-    setDrag(null);
-    setDropHint(null);
-    setDragHandleNodeId(null);
-  };
+  // ── Kaydırma ──────────────────────────────────────────────
+  const [seen, measure] = useVisibleWindow(scrollRef, { enabled: drawnRows.length > LARGE_ROW_COUNT, ready: drawnRows.length > 0 });
+  const [first, last] = rowsInView(seen, drawnRows.length, layout.row);
+  const go = (id) => { setActiveId(id); reveal.current = id; };
+  useEffect(() => {
+    const index = reveal.current == null ? undefined : rowIndex.get(reveal.current);
+    if (index == null) return;
+    reveal.current = null;
+    revealRow(scrollRef.current, { index, height: layout.row, head: HEAD });
+    measure();
+  });
 
-  const onRowDragStart = (node) => (event) => {
-    if (!canEdit || node.parentId == null || structuralWritePending || dragHandleNodeId !== node.id) {
+  // ── Dallar ────────────────────────────────────────────────
+  const fold = (id, open = !rowOf(id)?.open) => {
+    if (found) setFolds((current) => new Map(current).set(id, open));
+    else {
+      setExpandedIds((current) => {
+        const next = new Set(current);
+        if (open) next.add(id); else next.delete(id);
+        return next;
+      });
+    }
+  };
+  const changeSearch = (value) => { setSearch(value); setFolds(new Map()); };
+  const showDepth = (depth) => setExpandedIds(expandedIdsForDepth(ordered, depth));
+  const allClosed = rows.every((row) => !row.open);
+
+  // ── Kayıtlar ──────────────────────────────────────────────
+  const writes = useWbsWrites({ wbs, tasks, dropIndex });
+  const active = activeId == null ? null : dropIndex.byId.get(activeId) || null;
+  const reportFailure = (result, fallback) => {
+    if (!result?.ok && !result?.busy) writes.fail(result?.error?.message || fallback);
+    return result?.ok === true;
+  };
+  const closeNaming = () => { setNaming(null); treeRef.current?.focus({ preventScroll: true }); };
+  const startAdd = (node) => {
+    changeSearch('');
+    if (node.id !== activeId) setActiveId(node.id);
+    setExpandedIds((current) => new Set(current).add(node.id));
+    setNaming({ kind: 'add', parentId: node.id });
+    reveal.current = 'yeni-dugum';
+  };
+  const startRename = (node) => { go(node.id); setNaming({ kind: 'rename', id: node.id }); };
+  const submitName = async (name) => {
+    const node = dropIndex.byId.get(naming.kind === 'add' ? naming.parentId : naming.id);
+    const saved = reportFailure(await (naming.kind === 'add' ? writes.add(node, name) : writes.rename(node, name)), 'Ad kaydedilemedi.');
+    if (saved) closeNaming();
+    return saved;
+  };
+  const deleteBlock = (node) => {
+    const children = wbsIndexChildren(dropIndex, node.id).length;
+    const { direct } = figuresOf(node.id);
+    if (node.parentId == null) return 'Kök düğüm silinemez';
+    if (children) return `${children} alt düğümü var`;
+    return direct ? `${direct} görevi var` : null;
+  };
+  /** Kardeş sırası kodları değiştirmez ve geri alınır; hemen kaydedilir. */
+  const reorder = async (node, index) => { reveal.current = node.id; reportFailure(await writes.reorder(node, index), 'Sıra kaydedilemedi.'); };
+  /** Üst düğüm değişikliği alt ağacın kodlarını yeniden yazar; sonucu gösteren panelden onaylanır. */
+  const askMove = (node, anchor, drop = null) => {
+    const siblings = drop ? wbsIndexChildren(dropIndex, drop.parentId).filter((item) => item.id !== node.id) : [];
+    setEditor({ kind: 'move', node, anchor, drop: drop && { ...drop, siblings: siblings.length, after: siblings[drop.index - 1]?.name } });
+  };
+  const drag = useWbsDrag({
+    enabled: editable && !writes.busy && !naming, wbs, dropIndex, rowOf, onExpand: (id) => fold(id, true),
+    onDrop: ({ id, parentId, index }, anchor) => {
+      const node = dropIndex.byId.get(id);
+      setActiveId(id);
+      if (parentId === node.parentId) reorder(node, index);
+      else askMove(node, anchor, { parentId, index });
+    }
+  });
+
+  // ── Eylemler ──────────────────────────────────────────────
+  const rowElement = (id) => document.getElementById(`${gridId}-${id}`);
+  const actionsFor = (node, anchor) => {
+    const { direct } = figuresOf(node.id);
+    const root = node.parentId == null;
+    const { index: place, count } = wbsSiblingPlacement(dropIndex, node);
+    return [
+      editable && { label: 'Alt düğüm ekle', icon: Icons.Plus, tone: 'teal', hint: 'Insert', panel: true, onSelect: () => startAdd(node) },
+      editable && { label: 'Yeniden adlandır', icon: Icons.Edit, tone: 'blue', hint: 'F2', panel: true, onSelect: () => startRename(node) },
+      editable && { label: 'Başka dala taşı', icon: Icons.Hierarchy, tone: 'violet', disabled: root ? 'Kök düğüm taşınamaz' : null, panel: true, onSelect: (at = anchor) => askMove(node, at) },
+      editable && !root && { label: 'Yukarı al', icon: Icons.ArrowUp, tone: 'blue', disabled: place > 0 ? null : 'Zaten ilk sırada', onSelect: () => reorder(node, place - 1) },
+      editable && !root && { label: 'Aşağı al', icon: Icons.ArrowDown, tone: 'blue', disabled: place < count - 1 ? null : 'Zaten son sırada', onSelect: () => reorder(node, place + 1) },
+      writable && direct > 0 && { label: 'Görevlerini taşı', icon: Icons.ArrowRight, tone: 'amber', panel: true, onSelect: (at = anchor) => setEditor({ kind: 'tasks', node, anchor: at }) },
+      editable && null,
+      editable && { label: 'Sil', icon: Icons.Trash, danger: true, disabled: deleteBlock(node), onSelect: () => setEditor({ kind: 'delete', node, anchor }) }
+    ].filter((item) => item !== false);
+  };
+  const openMenu = (node, anchor) => {
+    treeRef.current?.focus({ preventScroll: true });
+    const items = actionsFor(node, anchor);
+    if (items.length) setMenu({ anchor, label: `${node.name} eylemleri`, items });
+  };
+  const hasMenu = (id) => editable || (writable && figuresOf(id).direct > 0);
+
+  const onClick = (event) => {
+    const foldButton = event.target.closest('[data-fold]');
+    if (foldButton) { fold(foldButton.dataset.fold); return; }
+    const row = rowOf(event.target.closest('[data-row]')?.dataset.row);
+    if (!row || row.adding || event.target.closest('input')) return;
+    setActiveId(row.id);
+    const button = event.target.closest('[data-menu]');
+    if (button) openMenu(row.node, button);
+  };
+  const onDoubleClick = (event) => {
+    const row = rowOf(event.target.closest('.wbs-title')?.closest('[data-row]').dataset.row);
+    if (row && !row.leaf) fold(row.id);
+  };
+  const onContextMenu = (event) => {
+    const row = rowOf(event.target.closest('[data-row]')?.dataset.row);
+    if (!row?.node || event.target.closest('input') || !hasMenu(row.id)) return;
+    event.preventDefault();
+    setActiveId(row.id);
+    openMenu(row.node, { x: event.clientX, y: event.clientY });
+  };
+  /** Klavyeyle taşıma: yanındaki sıraya, önceki kardeşin altına ya da bir üst dala. */
+  const moveByKey = (node, key) => {
+    if (!editable || writes.busy) return;
+    if (node.parentId == null) { writes.fail('Kök düğüm taşınamaz.'); return; }
+    const { index: place, count } = wbsSiblingPlacement(dropIndex, node);
+    if (key === 'ArrowUp' && place > 0) reorder(node, place - 1);
+    if (key === 'ArrowDown' && place < count - 1) reorder(node, place + 1);
+    if (key === 'ArrowRight' && place > 0) {
+      const parentId = wbsIndexChildren(dropIndex, node.parentId)[place - 1].id;
+      askMove(node, rowElement(node.id), { parentId, index: wbsIndexChildren(dropIndex, parentId).length });
+    }
+    const parent = dropIndex.byId.get(node.parentId);
+    if (key === 'ArrowLeft' && parent?.parentId != null) askMove(node, rowElement(node.id), { parentId: parent.parentId, index: wbsSiblingPlacement(dropIndex, parent).index + 1 });
+  };
+  const onKeyDown = (event) => {
+    if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey) return;
+    if (event.altKey) {
+      if (!event.shiftKey || !event.key.startsWith('Arrow') || !active) return;
       event.preventDefault();
+      moveByKey(active, event.key);
       return;
     }
-    setDrag({ id: node.id });
-    setPendingDelete(null);
-    setEditing(null);
-    event.dataTransfer.effectAllowed = 'move';
-    // Bazı tarayıcılar veri taşımayan sürüklemeyi başlatmaz.
-    try { event.dataTransfer.setData('text/plain', node.id); } catch {}
-  };
-
-  const resolveDrop = (dragId, targetId, position) => resolveWbsDrop(
-    wbs,
-    { dragId, targetId, position },
-    { index: dropIndex }
-  );
-
-  const onRowDragOver = (node) => (event) => {
-    if (!drag || !canEdit) return;
-    const position = dropPositionFromPointer(event, event.currentTarget);
-    const resolution = resolveDrop(drag.id, node.id, position);
+    const current = active ? rows.findIndex((row) => row.id === active.id) : -1;
+    const row = rows[current];
+    const page = Math.max(1, Math.floor(((scrollRef.current?.clientHeight || 0) - HEAD) / layout.row) - 1);
+    const step = (index) => { const next = rows[Math.max(0, Math.min(rows.length - 1, index))]; if (next) go(next.id); };
+    const foldable = row && !row.leaf;
+    const keys = {
+      ArrowDown: () => step(current + 1),
+      ArrowUp: () => step(current < 0 ? 0 : current - 1),
+      PageDown: () => step(current + page),
+      PageUp: () => step(current - page),
+      Home: () => step(0),
+      End: () => step(rows.length - 1),
+      ArrowRight: () => { if (foldable && !row.open) fold(row.id, true); else step(current + 1); },
+      ArrowLeft: () => { if (foldable && row.open) fold(row.id, false); else if (row?.parentId != null) go(row.parentId); },
+      Enter: () => foldable && fold(row.id),
+      ' ': () => foldable && fold(row.id),
+      F2: () => row && editable && startRename(row.node),
+      Insert: () => row && editable && startAdd(row.node),
+      Delete: () => {
+        if (!row || !editable) return;
+        const block = deleteBlock(row.node);
+        if (block) writes.fail(`“${row.node.name}” silinemez: ${block.toLocaleLowerCase('tr-TR')}.`);
+        else setEditor({ kind: 'delete', node: row.node, anchor: rowElement(row.id) });
+      },
+      ContextMenu: () => row && hasMenu(row.id) && openMenu(row.node, rowElement(row.id)?.querySelector('[data-menu]')),
+      F10: () => event.shiftKey && keys.ContextMenu()
+    };
+    if (!keys[event.key]) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = resolution.ok ? 'move' : 'none';
-    if (position === 'inside' && resolution.ok) scheduleHoverExpand(node);
-    else cancelHoverExpand();
-    // İpucu yalnızca gerçekten değiştiğinde yazılır; aksi hâlde her işaretçi
-    // hareketi bütün ağacı yeniden çizerdi.
-    setDropHint((current) => (current
-      && current.nodeId === node.id
-      && current.position === position
-      && current.ok === resolution.ok
-      ? current
-      : { nodeId: node.id, position, ok: resolution.ok, message: resolution.ok ? null : resolution.message }));
+    keys[event.key]();
   };
 
-  const onRowDragLeave = (node) => (event) => {
-    // Satır içindeki bir alt öğeye geçiş "ayrılma" değildir; yalnızca gerçekten
-    // satırdan çıkıldığında bekleyen açma zamanlayıcısı da iptal edilir, aksi
-    // hâlde artık hedef olmayan satır sürükleme sürerken kendiliğinden açılır.
-    if (event.currentTarget.contains(event.relatedTarget)) return;
-    if (hoverExpandRef.current.nodeId === node.id) cancelHoverExpand();
-    setDropHint((current) => (current?.nodeId === node.id ? null : current));
-  };
-
-  const onRowDrop = (node) => (event) => {
-    event.preventDefault();
-    if (!drag || !canEdit) return endDrag();
-    const position = dropPositionFromPointer(event, event.currentTarget);
-    const resolution = resolveDrop(drag.id, node.id, position);
-    endDrag();
-    if (!resolution.ok) return;
-    // Hedefin altına alınan düğüm görünür kalmalıdır: hedef kapalıysa (ya da
-    // taşımadan önce yaprak olduğu için hiç açılamıyorsa) düğüm bırakıldığı anda
-    // ağaçtan kayboluyor, taşıma başarısız olmuş gibi görünüyordu.
-    if (position === 'inside') setExpanded((current) => new Set(current).add(node.id));
-    runStructuralWrite(() => moveWbsNode(resolution.move.id, resolution.move.parentId, resolution.move.index));
-  };
-
-  /** Klavye/işaretçi ayrımı olmadan kardeş sırası: sürükleme tek yol değildir. */
-  const moveSibling = (node, offset) => {
-    if (!canEdit || structuralWritePending || node.parentId == null) return;
-    const siblings = wbsIndexChildren(dropIndex, node.parentId);
-    const currentIndex = siblings.findIndex((sibling) => sibling.id === node.id);
-    const nextIndex = currentIndex + offset;
-    if (currentIndex < 0 || nextIndex < 0 || nextIndex >= siblings.length) return;
-    runStructuralWrite(() => moveWbsNode(node.id, node.parentId, nextIndex));
-  };
-
-  const onSourceChange = (wbsId) => {
-    setMoveSourceWbsId(wbsId);
-    setMoveTargetWbsId('');
-    setSelectedTaskIds(new Set());
-  };
-
-  const toggleTaskSelection = (taskId) => {
-    setSelectedTaskIds((current) => {
-      const next = new Set(current);
-      if (next.has(taskId)) next.delete(taskId);
-      else next.add(taskId);
-      return next;
-    });
-  };
-
-  const moveSelectedTasks = async () => {
-    if (!selectedCount || !moveTargetWbsId) return;
-    // Seçim yalnızca taşıma BAŞARILI olduğunda temizlenir; aksi hâlde kullanıcı
-    // hiçbir ileti görmeden seçimini kaybediyor ve baştan seçmek zorunda kalıyordu.
-    // `moveTasksToWbs` doğrudan beklenir; reddetme de başarısızlık sayılır ki
-    // seçim korunsun ve yakalanmamış bir söz reddetmesi kalmasın.
-    const result = await moveTasksToWbs([...selectedTaskIds], moveTargetWbsId).catch(() => ({ ok: false }));
-    if (result && result.ok === false) return;
-    setSelectedTaskIds(new Set());
-  };
-
-  const startReparent = (node) => {
-    const blocked = new Set([node.id, ...selectWbsDescendantIds(wbs, node.id)]);
-    const candidates = orderedRows.map((row) => row.node).filter((candidate) => !blocked.has(candidate.id));
-    const preferred = candidates.find((candidate) => candidate.id !== node.parentId) || candidates[0] || null;
-    setReparenting({ nodeId: node.id, parentId: preferred?.id || '' });
-  };
-
-  const applyReparent = async () => {
-    if (!reparenting?.nodeId || !reparenting?.parentId) return;
-    // Bkz. `confirmDelete`: iletişim kutusu yalnızca yazma gerçekleştiğinde kapanır.
-    const result = await runStructuralWrite(() => reparentWbs(reparenting.nodeId, reparenting.parentId));
-    if (result && result.ok === false) return;
-    setReparenting(null);
-  };
+  // ── Çizim ─────────────────────────────────────────────────
+  const drawn = drawnRows.slice(first, last).map((row, offset) => [row, first + offset]);
+  // Sürüklenen satır ekrandan çıksa da yerinde kalır; kaldırılsaydı bırakma olayı gelmezdi.
+  const held = drag.dragged && rowIndex.get(drag.dragged);
+  if (held != null && held !== false && (held < first || held >= last)) drawn.push([drawnRows[held], held]);
+  const headings = layout.columns.map(({ key, label, title, room }) => (
+    <div key={key} role="columnheader" className={`wbs-cell is-${key} room-${room}`} title={title}>
+      {key === 'span' && span ? <><span className="sr-only">Plan</span><span>{fmt(span.start, 'dd MMM yyyy')}</span><span>{fmt(span.finish, 'dd MMM yyyy')}</span></> : label}
+    </div>
+  ));
+  const detail = layout.id === 'odak' ? active || tree[0] : null;
+  const detailIndex = detail ? ordered.findIndex((row) => row.node.id === detail.id) : -1;
+  const branchCodes = useMemo(() => {
+    const codes = new Map();
+    if (detailIndex < 0) return codes;
+    const { depth } = ordered[detailIndex];
+    for (let index = detailIndex; index < ordered.length && (index === detailIndex || ordered[index].depth > depth); index += 1) codes.set(ordered[index].node.id, ordered[index].node.code);
+    return codes;
+  }, [ordered, detailIndex]);
+  const moveOptions = useMemo(() => {
+    if (!editor || editor.kind === 'delete') return [];
+    const blocked = new Set(editor.kind === 'move' ? [editor.node.id, editor.node.parentId, ...selectWbsDescendantIds(wbs, editor.node.id)] : [editor.node?.id]);
+    return wbsNodeOptions(ordered).filter((option) => !blocked.has(option.value));
+  }, [editor, ordered, wbs]);
+  const editorNode = editor?.node && dropIndex.byId.get(editor.node.id);
+  const panel = editor && { anchor: editor.anchor, busy: writes.busy, restoreFocusRef: treeRef, onClose: () => setEditor(null) };
 
   return (
-    /* Dikey alan bu sayfada en değerli kaynaktır: üst bilgi tek satırlık ince
-       bir başlık çubuğuna indirgenir, dağılım ağacı tablosu kalan yüksekliğin
-       tamamını alır ve yalnızca satırlar kayar. */
-    <div className="wbs-page col">
-      <div className="wbs-toolbar">
-        <div className="wbs-toolbar-identity">
-          <span className="wbs-toolbar-title" title={projectLabel(workspace.selectedProject)}>
-            {projectLabel(workspace.selectedProject)}
+    <section className="plan-page wbs-page" data-layout={layout.id} style={{ '--wbs-row': `${layout.row}px` }}>
+      <div className="plan-toolbar" role="group" aria-label="Yapı araçları">
+        <label className="topbar-search">
+          <Icons.Search size={14} aria-hidden="true" />
+          <input type="search" value={search} onChange={(event) => changeSearch(event.target.value)} placeholder="Düğüm adı veya kodu ara" aria-label="Düğüm adı veya kodu ara" />
+        </label>
+        {found && (
+          <span className="plan-count">
+            <span role="status">{found.count} düğüm</span>
+            <button type="button" className="icon-btn" aria-label="Aramayı temizle" title="Aramayı temizle" onClick={() => changeSearch('')}><Icons.Close size={13} aria-hidden="true" /></button>
           </span>
-          <span className={`wbs-source-chip${isCorporate ? ' corporate' : ''}`}>
-            {isCorporate ? <Icons.Database size={11} /> : <Icons.Layers size={11} />}
-            {isCorporate ? 'CN43N kaynaklı' : 'Proje düzeyinde yönetilir'}
-          </span>
-        </div>
-
-        <div className="wbs-toolbar-metrics">
-          <TreeMetric icon={<Icons.Layers size={12} />} value={wbs.length} label="düğüm" />
-          <TreeMetric icon={<Icons.Table size={12} />} value={tasks.length} label="aktivite" />
-          <TreeMetric icon={<Icons.ChevronDown size={12} />} value={rows.length} label="toplam açık satır" />
-        </div>
-
-        <div className="wbs-tree-controls" role="group" aria-label="Dağılım ağacı görünüm denetimleri">
-          <button type="button" className="wbs-tree-btn" onClick={expandAll}>
-            <Icons.Plus size={13} /> <span>Tümünü aç</span>
+        )}
+        {!editable && (
+          <Tooltip focusable content={corporate
+            ? 'Kurumsal ağaç CN43N kaynağından eşitlenir ve buradan değiştirilemez. Görevler yine düğümler arasında taşınabilir.'
+            : 'Ağacı düzenlemek için bu projede yazma yetkisi gerekir.'}
+          >
+            <span className="wbs-source">{corporate ? <Icons.Database size={15} className="tone-violet" aria-hidden="true" /> : <Icons.Lock size={15} className="tone-amber" aria-hidden="true" />} {corporate ? 'CN43N kaynağından' : 'Salt okunur'}</span>
+          </Tooltip>
+        )}
+        <span className="plan-toolbar-gap" />
+        {notes.length > 0 && (
+          <button type="button" className="btn ghost sm" aria-haspopup="dialog" aria-expanded={Boolean(notesAnchor)} onClick={(event) => setNotesAnchor(notesAnchor ? null : event.currentTarget)}>
+            <Icons.Alert size={15} className="tone-amber" aria-hidden="true" /> {notes.length} not
           </button>
-          <button type="button" className="wbs-tree-btn" onClick={collapseAll}>
-            <Icons.Close size={13} /> <span>Tümünü kapat</span>
-          </button>
-          <HierarchyMenu depth={depth} onChoose={applyDepth} />
-          {canMoveTasks && wbs.length > 0 && (
-            <button
-              type="button"
-              className={`wbs-tree-btn${moveOpen ? ' active' : ''}`}
-              aria-expanded={moveOpen}
-              onClick={() => setMoveOpen((value) => !value)}
-            >
-              <Icons.ArrowLeft size={13} /> <span>Görev taşı</span>
-            </button>
-          )}
-        </div>
+        )}
+        <PlanViewSwitch view={layout.id} onViewChange={onViewChange} label="Yapı düzeni" />
+        {!found && rows.length > 0 && <PlanStepper name="Açık düzey" value={level ? `Düzey ${level}` : 'Özel'} less={less} more={more} lessLabel="Bir düzey kapat" moreLabel="Bir düzey aç" onChange={showDepth} />}
+        {editable && ordered.length > 0 && <button type="button" className="btn sm" disabled={writes.busy} onClick={() => startAdd(active || tree[0])}><Icons.Plus size={15} className="tone-teal" aria-hidden="true" /> Düğüm ekle</button>}
       </div>
 
-      {(canEdit || isCorporate || (!canEdit && !isCorporate) || validationIssues.length > 0 || error) && (
-        <div className="wbs-notices">
-          {canEdit && wbs.length > 1 && (
-            <div className="wbs-note">
-              <Icons.Grip size={13} />
-              <span>
-                Satırları <strong>sürükleyip bırakarak</strong> hiyerarşiyi düzenleyin: bir satırın
-                <strong> ortasına</strong> bırakmak onu alt düğüm yapar, <strong>üst/alt kenarına</strong> bırakmak
-                kardeş sırasına yerleştirir. Fare kullanmadan taşımak için satırdaki <strong>Taşı</strong> düğmesini kullanın.
-              </span>
-            </div>
-          )}
-          {isCorporate && (
-            <div className="wbs-note">
-              <Icons.Database size={13} />
-              <span>
-                Kurumsal iş dağılım ağacı <strong>CN43N</strong> kaynağından eşitlenir ve MERGEN Rota üzerinden değiştirilemez.
-                Görevleri bu düğümlere atamak ve düğümler arasında taşımak yine mümkündür.
-              </span>
-            </div>
-          )}
-          {!canEdit && !isCorporate && (
-            <div className="wbs-note">
-              <Icons.Info size={13} />
-              <span>Bu proje salt okunur görünürlükle açıldı; düzenleme için tam proje yazma yetkisi gerekir.</span>
-            </div>
-          )}
-          {error && (
-            <div className="wbs-note danger">
-              <Icons.Alert size={13} />
-              <span>{error.message}</span>
-              <button type="button" className="btn ghost sm" onClick={clearWbsError}>Kapat</button>
-            </div>
-          )}
-          {validationIssues.map((item, index) => (
-            <div key={`${item.code}-${item.nodeId}-${index}`} className="wbs-note danger">
-              <Icons.Alert size={13} />
-              <span>{item.code} · {item.nodeId || 'Dağılım ağacı'}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {canMoveTasks && wbs.length > 0 && moveOpen && (
-        <div className="card wbs-move-panel">
-          <div className="col" style={{ gap: 12 }}>
-            <div className="row" style={{ justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
-              <div className="col" style={{ gap: 3 }}>
-                <div style={{ fontSize: 14, fontWeight: 700 }}>Görevleri dağılım düğümleri arasında taşı</div>
-                <div className="muted" style={{ fontSize: 12 }}>
-                  Kaynak düğüme doğrudan atanmış görevleri seçin; taşıma yalnızca bu proje içindeki geçerli bir hedefe uygulanır.
+      <div className="plan-sheet wbs-sheet">
+        <div className="wbs-stage">
+          <div className="wbs-scroll" ref={scrollRef} onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu} {...drag.handlers}>
+            <div
+              ref={treeRef}
+              role="treegrid"
+              tabIndex={0}
+              aria-label="İş dağılım ağacı"
+              aria-rowcount={rows.length + 1}
+              aria-busy={writes.busy}
+              aria-activedescendant={active && rowIndex.has(active.id) ? `${gridId}-${active.id}` : undefined}
+              onKeyDown={onKeyDown}
+            >
+              <div className="wbs-row wbs-head" role="row" aria-rowindex={1}>
+                <div role="columnheader" className="wbs-name">
+                  {!found && rows.some((row) => !row.leaf) && (
+                    <button type="button" className={`plan-fold${allClosed ? ' is-closed' : ''}`} aria-label={allClosed ? 'Bütün dalları aç' : 'Bütün dalları kapat'} title={allClosed ? 'Bütün dalları aç' : 'Bütün dalları kapat'} onClick={() => showDepth(allClosed ? Infinity : 1)}>
+                      <Icons.ChevronDown size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                  Dağılım ağacı
                 </div>
+                {headings}
+                <div role="columnheader" className="wbs-cell is-more"><span className="sr-only">Eylemler</span></div>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setMoveOpen(false)} title="Paneli kapat">
-                <Icons.Close size={13} />
-              </button>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 1fr) minmax(220px, 1fr)', gap: 12 }}>
-              <label className="col" style={{ gap: 6 }}>
-                <span className="label">Kaynak düğüm</span>
-                <SearchableSelect
-                  value={moveSourceWbsId}
-                  options={wbsOptions}
-                  onChange={onSourceChange}
-                  placeholder="Kaynak seçin..."
-                  searchPlaceholder="WBS kodu veya adıyla ara"
-                  emptyText="Eşleşen dağılım düğümü bulunamadı."
-                  allowClear
-                  clearLabel="Kaynak seçimini temizle"
-                />
-              </label>
-              <label className="col" style={{ gap: 6 }}>
-                <span className="label">Hedef düğüm</span>
-                <SearchableSelect
-                  value={moveTargetWbsId}
-                  options={wbsOptions.filter((option) => option.value !== moveSourceWbsId)}
-                  onChange={setMoveTargetWbsId}
-                  placeholder="Hedef seçin..."
-                  searchPlaceholder="WBS kodu veya adıyla ara"
-                  emptyText="Eşleşen dağılım düğümü bulunamadı."
-                  disabled={!moveSourceWbsId}
-                  allowClear
-                  clearLabel="Hedef seçimini temizle"
-                />
-              </label>
-            </div>
-
-            {moveSourceWbsId && (
-              <div className="col" style={{ gap: 8 }}>
-                <div className="row" style={{ justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-                  <span className="muted" style={{ fontSize: 12.5 }}>{sourceTasks.length} doğrudan görev · {selectedCount} seçili</span>
-                  <div className="row" style={{ gap: 6 }}>
-                    <button className="btn" disabled={!sourceTasks.length} onClick={() => setSelectedTaskIds(new Set(sourceTasks.map((task) => task.id)))}>Tümünü seç</button>
-                    <button className="btn" disabled={!selectedCount} onClick={() => setSelectedTaskIds(new Set())}>Temizle</button>
-                    <button className="btn primary" disabled={!selectedCount || !moveTargetWbsId} onClick={moveSelectedTasks}>Seçilenleri taşı</button>
+              <div role="rowgroup" className="wbs-body" style={{ height: drawnRows.length * layout.row }}>
+                {drawn.map(([row, index]) => (
+                  <div key={row.id} role="presentation" className="wbs-slot" style={{ top: index * layout.row }}>
+                    {row.adding ? (
+                      <div role="row" aria-rowindex={index + 2} className="wbs-row is-adding" data-row={row.id}>
+                        <div role="gridcell" className="wbs-name" style={{ '--depth': row.depth }}>
+                          <span className="plan-fold" /><Icons.Plus size={14} className="tone-teal" aria-hidden="true" />
+                          <WbsNameInput initial="" label="Yeni düğümün adı" busy={writes.busy} onSubmit={submitName} onCancel={closeNaming} />
+                        </div>
+                      </div>
+                    ) : (
+                      <WbsRow
+                        row={row} position={index + 2} domId={`${gridId}-${row.id}`} columns={layout.columns}
+                        figures={figuresOf(row.id)} path={pathOf(row.node)} span={span} today={today}
+                        active={row.id === activeId} menu={hasMenu(row.id)} movable={editable && row.node.parentId != null}
+                        grabbed={drag.grabbed === row.id} dragged={drag.dragged === row.id} drop={drag.drop?.id === row.id ? drag.drop : null}
+                        naming={naming?.kind === 'rename' && naming.id === row.id ? { busy: writes.busy, onSubmit: submitName, onCancel: closeNaming } : null}
+                      />
+                    )}
                   </div>
-                </div>
-                <div className="col" style={{ gap: 4, maxHeight: 190, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--r-md)', padding: 8 }}>
-                  {!sourceTasks.length && <div className="muted" style={{ padding: 8, fontSize: 12 }}>Bu düğüme doğrudan atanmış görev yok.</div>}
-                  {sourceTasks.map((task) => (
-                    <label key={task.id} className="row" style={{ gap: 8, padding: '7px 8px', borderRadius: 'var(--r-sm)', cursor: 'pointer' }}>
-                      <input type="checkbox" checked={selectedTaskIds.has(task.id)} onChange={() => toggleTaskSelection(task.id)} />
-                      {task.milestone && <Icons.Diamond size={10} />}
-                      <span style={{ fontSize: 12.5 }}>{task.task}</span>
-                    </label>
-                  ))}
-                </div>
+                ))}
               </div>
+            </div>
+            {!rows.length && (
+              <p className="plan-empty">{found ? 'Aramaya uyan düğüm yok.' : 'Bu proje için iş dağılım ağacı tanımlı değil.'}
+                {found && <button type="button" className="btn sm" onClick={() => changeSearch('')}>Aramayı temizle</button>}
+              </p>
             )}
           </div>
+          {detail && (
+            <WbsNodePanel
+              node={detail} path={pathOf(detail)} figures={figuresOf(detail.id)} nodes={branchCodes} tasks={tasks} todayKey={todayKey} onOpenTask={openTask}
+              actions={actionsFor(detail).filter((item) => item?.panel && !item.disabled)}
+            />
+          )}
+          <ActionNotice notice={writes.notice} onDismiss={writes.dismiss} />
         </div>
-      )}
+        {loose.length > 0 && (
+          <footer className="plan-footline">
+            <span><b>{loose.length}</b> görev bir düğüme bağlı değil</span>
+            {writable && ordered.length > 0 && <button type="button" className="btn sm" onClick={(event) => setEditor({ kind: 'tasks', node: null, anchor: event.currentTarget })}><Icons.Hierarchy size={14} className="tone-amber" aria-hidden="true" /> Düğüme taşı</button>}
+          </footer>
+        )}
+      </div>
 
-      {!wbs.length ? (
-        <div className="card muted">Bu proje için iş dağılım ağacı tanımlı değil.</div>
-      ) : (
-        <div className="card wbs-tree-table">
-          <div className="wbs-tree-scroll">
-            <div className="wbs-tree-grid wbs-tree-head">
-              <span>Dağılım ağacı</span><span>Aktivite</span><span>İlerleme</span><span>Plan Aralığı</span><span>İşlemler</span>
-            </div>
-            <GrowingList items={rows} manual>{({ node, depth: rowDepth }) => {
-              const rollup = rollups.get(node.id) || emptyWbsRollup(node.id);
-              const hasChildren = (node.children || []).length > 0;
-              const isReparenting = reparenting?.nodeId === node.id;
-              // Üst düğüm adayları YALNIZCA taşınmakta olan satır için hesaplanır:
-              // her satırda alt ağaç kimlikleri çıkarılıp bütün liste süzülseydi
-              // çizim yine ağaç boyutuyla karesel büyürdü.
-              const parentCandidates = isReparenting ? reparentCandidates : [];
-              const draggable = canEdit && node.parentId != null && !structuralWritePending;
-              // Kardeş sırası dizinden O(1) okunur.
-              const placement = draggable ? wbsSiblingPlacement(dropIndex, node) : { index: -1, count: 0 };
-              const siblingIndex = placement.index;
-              const siblingCount = placement.count;
-              const hint = dropHint?.nodeId === node.id ? dropHint : null;
-              const rowClass = [
-                'wbs-tree-grid',
-                'wbs-tree-row',
-                draggable ? 'draggable' : '',
-                drag?.id === node.id ? 'dragging' : '',
-                hint ? `drop-${hint.position}` : '',
-                hint && !hint.ok ? 'drop-blocked' : ''
-              ].filter(Boolean).join(' ');
-              return (
-                <div
-                  key={node.id}
-                  className={rowClass}
-                  draggable={draggable && dragHandleNodeId === node.id}
-                  onDragStart={onRowDragStart(node)}
-                  onDragEnd={endDrag}
-                  onDragOver={onRowDragOver(node)}
-                  onDragLeave={onRowDragLeave(node)}
-                  onDrop={onRowDrop(node)}
-                  title={hint && !hint.ok ? hint.message : undefined}
-                >
-                  <div className="row" style={{ gap: 8, minWidth: 0, paddingLeft: rowDepth * 22 }}>
-                    {canEdit && (
-                      <span
-                        className="wbs-drag-handle"
-                        aria-hidden="true"
-                        title={draggable ? 'Sürükleyerek taşıyın' : 'Kök düğüm taşınamaz'}
-                        data-disabled={draggable ? undefined : 'true'}
-                        onPointerDown={() => draggable && setDragHandleNodeId(node.id)}
-                        onPointerUp={() => setDragHandleNodeId(null)}
-                      >
-                        <Icons.Grip size={13} />
-                      </span>
-                    )}
-                    <button className="icon-btn" style={{ width: 24, height: 24, visibility: hasChildren ? 'visible' : 'hidden' }} onClick={() => toggle(node.id)}>
-                      {expanded.has(node.id) ? <Icons.ChevronDown size={12} /> : <Icons.ChevronRight size={12} />}
-                    </button>
-                    <div className="col" style={{ gap: 2, minWidth: 0 }}>
-                      <div className="row" style={{ gap: 7, minWidth: 0 }}>
-                        <span className="badge" style={{ fontFamily: 'var(--font-mono)' }}>{node.code}</span>
-                        {editing?.mode === 'rename' && editing.nodeId === node.id ? (
-                          <WbsNameInput
-                            value={editing.value}
-                            ariaLabel="Dağılım düğümü adı"
-                            onChange={(value) => setEditing({ ...editing, value })}
-                            onSubmit={submitEditing}
-                            onCancel={() => setEditing(null)}
-                          />
-                        ) : (
-                          <span style={{ fontWeight: 650, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.name}</span>
-                        )}
-                      </div>
-                      <span className="muted" style={{ fontSize: 11 }}>
-                        Seviye {node.level ?? rowDepth + 1} · {rollup.directTaskCount} doğrudan
-                        {node.outlineCode ? ` · PYP ${node.outlineCode}` : ''}
-                        {node.elementTypeCode ? ` · ${node.elementTypeCode}` : ''}
-                        {node.statusCode ? ` · ${node.statusCode}` : ''}
-                      </span>
-                      {editing?.mode === 'add' && editing.nodeId === node.id && (
-                        <div className="row wbs-inline-add" style={{ gap: 6 }}>
-                          <Icons.ChevronRight size={11} />
-                          <WbsNameInput
-                            value={editing.value}
-                            ariaLabel="Yeni alt düğüm adı"
-                            placeholder="Yeni alt düğüm adı"
-                            onChange={(value) => setEditing({ ...editing, value })}
-                            onSubmit={submitEditing}
-                            onCancel={() => setEditing(null)}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  <div className="tabular">{rollup.taskCount}</div>
-                  <div className="col" style={{ gap: 4 }}>
-                    <span className="tabular" style={{ fontSize: 12 }}>{rollup.progress}%</span>
-                    <div style={{ height: 4, borderRadius: 99, background: 'var(--bg-elev-2)', overflow: 'hidden' }}>
-                      <div style={{ width: `${rollup.progress}%`, height: '100%', background: 'var(--accent)' }} />
-                    </div>
-                  </div>
-                  <div className="muted tabular" style={{ fontSize: 11.5 }}>
-                    {rollup.plannedStart && rollup.plannedFinish
-                      ? `${fmtDisplayDate(rollup.plannedStart)} → ${fmtDisplayDate(rollup.plannedFinish)}`
-                      : 'Planlanmış aktivite yok'}
-                    {rollup.criticalTaskCount > 0 && <div style={{ color: 'var(--status-overdue-ink)', marginTop: 2 }}>{rollup.criticalTaskCount} kritik</div>}
-                  </div>
-                  <div className="row" style={{ gap: 5, flexWrap: 'wrap' }}>
-                    {canEdit && (isReparenting ? (
-                      <>
-                        <SearchableSelect
-                          value={reparenting.parentId}
-                          options={parentCandidates.map(({ node: candidate }) => ({
-                            value: candidate.id,
-                            label: `${candidate.code} · ${candidate.name}`,
-                            keywords: [candidate.code, candidate.name]
-                          }))}
-                          onChange={(parentId) => setReparenting({ ...reparenting, parentId })}
-                          placeholder="Üst düğüm seçin..."
-                          searchPlaceholder="WBS kodu veya adıyla ara"
-                          emptyText="Taşınabilecek uygun üst düğüm yok."
-                          compact
-                          style={{ minWidth: 170 }}
-                        />
-                        <button className="btn" disabled={!reparenting.parentId || reparenting.parentId === node.parentId} onClick={applyReparent}>Uygula</button>
-                        <button className="btn" onClick={() => setReparenting(null)}>Vazgeç</button>
-                      </>
-                    ) : pendingDelete === node.id ? (
-                      <>
-                        <span className="muted" style={{ fontSize: 11.5 }}>Silinsin mi?</span>
-                        <button className="btn danger" onClick={() => confirmDelete(node)}>Evet, sil</button>
-                        <button className="btn" onClick={() => setPendingDelete(null)}>Vazgeç</button>
-                      </>
-                    ) : (
-                      <>
-                        <button className="btn" onClick={() => startAddChild(node)}>Alt ekle</button>
-                        <button className="btn" onClick={() => startRename(node)}>Ad</button>
-                        {node.parentId != null && <button className="btn" onClick={() => startReparent(node)}>Taşı</button>}
-                        {/* Kardeş sırası sürüklemeye bağlı bırakılamaz: fare
-                            kullanmayan bir kullanıcı için bu düğmeler tek yoldur. */}
-                        {node.parentId != null && (
-                          <>
-                            <button
-                              className="icon-btn"
-                              aria-label="Bir sıra yukarı taşı"
-                              title="Bir sıra yukarı taşı"
-                              disabled={!draggable || siblingIndex <= 0}
-                              onClick={() => moveSibling(node, -1)}
-                            >
-                              <Icons.ChevronUp size={12} />
-                            </button>
-                            <button
-                              className="icon-btn"
-                              aria-label="Bir sıra aşağı taşı"
-                              title="Bir sıra aşağı taşı"
-                              disabled={!draggable || siblingIndex < 0 || siblingIndex >= siblingCount - 1}
-                              onClick={() => moveSibling(node, 1)}
-                            >
-                              <Icons.ChevronDown size={12} />
-                            </button>
-                          </>
-                        )}
-                        <button className="btn" onClick={() => { setEditing(null); setPendingDelete(node.id); }}>Sil</button>
-                      </>
-                    ))}
-                    {!canEdit && (
-                      <span className="muted" style={{ fontSize: 11.5 }}>
-                        {isCorporate ? 'CN43N kaynaklı · salt okunur' : 'Salt okunur'}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            }}</GrowingList>
-          </div>
-        </div>
+      {menu && <ActionMenu {...menu} align={menu.anchor.getBoundingClientRect ? 'end' : 'start'} restoreFocusRef={treeRef} onClose={() => setMenu(null)} />}
+      {notesAnchor && (
+        <AnchoredPopover anchor={notesAnchor} align="end" label="Ağaç notları" className="plan-notes" onClose={() => setNotesAnchor(null)}>
+          <ul>{notes.map((note) => <li key={note.id}>{note.text}{note.place && <small>{note.place}</small>}</li>)}</ul>
+        </AnchoredPopover>
       )}
-    </div>
+      {editor?.kind === 'move' && editorNode && (
+        <WbsMoveNode
+          {...panel} node={editorNode} figures={figuresOf(editorNode.id)} childCount={selectWbsDescendantIds(wbs, editorNode.id).length} options={moveOptions} wbs={wbs} drop={editor.drop}
+          onMove={async (node, parent, index) => {
+            const result = await writes.moveUnder(node, parent, index);
+            // Taşınan düğüm kapalı dalda kaybolmaz.
+            if (result?.ok) { setExpandedIds((current) => new Set(current).add(parent.id)); go(node.id); }
+            return result;
+          }}
+        />
+      )}
+      {editor?.kind === 'delete' && editorNode && <WbsDeleteNode {...panel} node={editorNode} onDelete={async (node) => {
+        const result = await writes.remove(node);
+        if (result?.ok) go(node.parentId);
+        return result;
+      }} />}
+      {editor?.kind === 'tasks' && (
+        <WbsMoveTasks {...panel} node={editorNode} tasks={editor.node ? tasks.filter((task) => task.wbsId === editor.node.id) : loose} options={moveOptions} todayKey={todayKey} onMove={writes.moveTasks} />
+      )}
+    </section>
   );
 }

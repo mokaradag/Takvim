@@ -18,7 +18,7 @@ export const GanttHead = memo(function GanttHead({ chart, dayRange, todayIndex, 
     return (
       <div key={key} role="columnheader" aria-sort={ariaSort(direction)} className={align === 'end' ? 'is-end' : undefined}>
         {key === NAME_COLUMN.key && (
-          <button type="button" className={`gantt-fold${allClosed ? ' is-closed' : ''}`} aria-label={allClosed ? 'Bütün dalları aç' : 'Bütün dalları kapat'} title={allClosed ? 'Bütün dalları aç' : 'Bütün dalları kapat'} onClick={onFoldAll}>
+          <button type="button" className={`plan-fold${allClosed ? ' is-closed' : ''}`} aria-label={allClosed ? 'Bütün dalları aç' : 'Bütün dalları kapat'} title={allClosed ? 'Bütün dalları aç' : 'Bütün dalları kapat'} onClick={onFoldAll}>
             <Icons.ChevronDown size={14} aria-hidden="true" />
           </button>
         )}

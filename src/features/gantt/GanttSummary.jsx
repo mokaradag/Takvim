@@ -25,7 +25,7 @@ function TaskActions({ actions, primary }) {
 export function GanttFootline({ task, schedule, snapshot, totals, context, actions }) {
   if (!task) {
     return (
-      <footer className="gantt-footline">
+      <footer className="plan-footline">
         <Fact label="Görev">{totals.total}</Fact>
         {totals.progress != null && <Fact label="İlerleme">%{totals.progress}</Fact>}
         <Fact label="Kritik açık">{totals.critical}</Fact>
@@ -37,7 +37,7 @@ export function GanttFootline({ task, schedule, snapshot, totals, context, actio
   }
   const figures = taskFigures(task, { schedule, snapshot, ...context });
   return (
-    <footer className="gantt-footline">
+    <footer className="plan-footline">
       <strong>{task.task}</strong>
       {schedule && <Fact label="En erken">{axisRange(schedule.earlyStart, schedule.earlyFinish)}</Fact>}
       {schedule && <Fact label="En geç">{axisRange(schedule.lateStart, schedule.lateFinish)}</Fact>}

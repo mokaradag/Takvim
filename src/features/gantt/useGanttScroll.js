@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { useVisibleWindow } from '../../hooks/useVisibleWindow.js';
+import { revealRow, rowsInView, useVisibleWindow } from '../../hooks/useVisibleWindow.js';
 import { appZoom } from '../../lib/zoom.js';
 import { diffDays } from '../../scheduling/dates/index.js';
 
@@ -33,15 +33,8 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
     latest.current = { rowCount, rowHeight, todayX, barAt, zoom, start, tableWidth };
   });
 
-  /** Satırı başlığın altında ve alanın içinde bırakır; `lead` üstte bırakılan satır payıdır. */
   const showRow = useCallback((index, lead = 0) => {
-    const element = scrollRef.current;
-    if (!element || index < 0) return;
-    const { rowHeight: height } = latest.current;
-    const top = index * height;
-    const room = element.clientHeight - GANTT_HEAD;
-    if (top < element.scrollTop) element.scrollTop = Math.max(0, top - lead * height);
-    else if (top + height > element.scrollTop + room) element.scrollTop = lead ? Math.max(0, top - lead * height) : top + height - room;
+    revealRow(scrollRef.current, { index, height: latest.current.rowHeight, head: GANTT_HEAD, lead });
     measure();
   }, [measure]);
 
@@ -173,10 +166,7 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
 
   return useMemo(() => {
     const total = rowCount * rowHeight;
-    const rows = [
-      Math.min(rowCount, Math.floor(view.top / rowHeight)),
-      view.bottom === Infinity ? rowCount : Math.min(rowCount, Math.ceil(view.bottom / rowHeight))
-    ];
+    const rows = rowsInView(view, rowCount, rowHeight);
     const days = [
       Math.min(dayCount, Math.floor(view.left / zoom)),
       view.right === Infinity ? dayCount : Math.min(dayCount, Math.ceil(view.right / zoom))

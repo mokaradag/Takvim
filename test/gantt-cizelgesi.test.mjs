@@ -18,7 +18,7 @@ const { MAX_GANTT_RANGE_DAYS } = await import('../src/scheduling/metrics/index.j
 
 const headings = () => [...document.querySelectorAll('.gantt-head .col-th-btn')].map((node) => node.textContent.trim());
 const branches = () => branchRows().map(rowName);
-const foldOf = (name) => branchRows().find((row) => rowName(row) === name).querySelector('.gantt-fold');
+const foldOf = (name) => branchRows().find((row) => rowName(row) === name).querySelector('.plan-fold');
 const replaceTasks = ({ state, view }, tasks) => {
   state.tasks = tasks;
   state.workspace = { ...state.workspace, tasks };
@@ -32,7 +32,7 @@ test('üç düzen aynı satırları çizer; açılış sütunları ve görünen 
   click(button('Cetvel'));
   assert.deepEqual(headings(), ['Görev', 'Süre', 'Başlangıç', 'Bitiş', 'Bolluk', 'İlerleme']);
   assert.deepEqual(taskNames(), rows);
-  assert.match(document.querySelector('.gantt-footline').textContent, /Görev 3/);
+  assert.match(document.querySelector('.plan-footline').textContent, /Görev 3/);
   click(button('Odak'));
   assert.deepEqual(headings(), ['Görev', 'Bitiş']);
   assert.deepEqual(taskNames(), rows);
@@ -89,7 +89,7 @@ test('arama kapalı daldaki görevi bulur; arama silinince dallar önceki hâlin
   enter(search, 'üretim');
   assert.deepEqual(branches(), ['Donanım'], 'görevin projedeki yeri süzerken de görünür');
   assert.deepEqual(taskNames(), ['Kart üretimi']);
-  assert.equal(document.querySelector('.gantt-count').textContent, '1 / 3 görev');
+  assert.equal(document.querySelector('.plan-count').textContent, '1 / 3 görev');
   click(button('Süzgeçleri temizle'));
   assert.deepEqual(taskNames(), ['Sürücü']);
 });
@@ -235,15 +235,15 @@ test('özet sayıları gösterilen bütün görevleri kapsar; baz plan yalnızca
 
 test('boş proje, sonuçsuz süzgeç ve hesaplanamayan kritik yol ayrı ayrı söylenir', (t) => {
   const empty = openGantt(t, { tasks: [] });
-  const message = () => document.querySelector('.gantt-empty').firstChild.textContent;
+  const message = () => document.querySelector('.plan-empty').firstChild.textContent;
   assert.equal(message(), 'Gösterilecek görev yok.');
-  assert.equal(document.querySelectorAll('.gantt-empty button').length, 0);
+  assert.equal(document.querySelectorAll('.plan-empty button').length, 0);
   empty.view.unmount();
 
   openGantt(t, { tasks: TASKS.map((task) => (task.id === 'cizim' ? { ...task, deps: [{ predecessorId: 'uretim', type: 'FS' }] } : task)) });
   enter(document.querySelector('.topbar-search input'), 'olmayan görev');
   assert.equal(message(), 'Bu süzgece uyan görev yok.');
-  click(button('Süzgeçleri temizle', document.querySelector('.gantt-empty')));
+  click(button('Süzgeçleri temizle', document.querySelector('.plan-empty')));
   assert.equal(taskNames().length, 3);
   click(button('Kritik'));
   assert.match(message(), /^Kritik yol hesaplanamadı/);

@@ -160,8 +160,11 @@ body.high-contrast .sidebar {
   padding: 12px 12px 8px;
 }
 
+/* Simge rayda çerçevenin tam ortasına düşer; menü açılırken yeri değişmez.
+   26px: iki yandaki 12px boşluk ile 1px çerçeve, 14px: simge. */
+.sidebar :is(.searchable-select-trigger, .cmd-trigger) { padding-left: calc((var(--rail-w) - 26px - 14px) / 2); }
+
 .sidebar .searchable-select-trigger {
-  padding-left: 13px;
   font-size: 12.5px;
 }
 
@@ -193,7 +196,8 @@ body.high-contrast .sidebar {
 .sidebar .cmd-trigger {
   height: 34px;
   margin: 0 12px 10px;
-  padding: 0 10px 0 13px;
+  padding-block: 0;
+  padding-right: 10px;
   gap: 9px;
   overflow: hidden;
   white-space: nowrap;

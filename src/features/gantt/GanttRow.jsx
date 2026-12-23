@@ -123,7 +123,7 @@ function BranchMarks({ row, chart }) {
   return (
     <>
       <Tooltip asChild delay={260} title={row.branch.name} content={<GanttBranchTip summary={summary} />}>
-        <span className="gantt-summary" style={{ left: x, width: w }}><i style={{ width: `${summary.progress || 0}%` }} /></span>
+        <span className="plan-summary" style={{ left: x, width: w }}><i style={{ width: `${summary.progress || 0}%` }} /></span>
       </Tooltip>
       {!row.open && chart.layout.labels && <Label axis={chart.axis} from={x + w} back={x}>{summary.total} görev{summary.progress != null && `, %${summary.progress}`}</Label>}
     </>
@@ -153,12 +153,12 @@ export const GanttRow = memo(function GanttRow({ row, position, domId, chart, sc
       <div className="gantt-table" role="none" style={{ width: tableWidth, gridTemplateColumns: template }}>
         <div role="gridcell" className="gantt-name" style={{ paddingLeft: row.depth * 14 + (task ? 6 : 0) }}>
           {branch && (row.leaf
-            ? <span className="gantt-fold" />
-            : <button type="button" tabIndex={-1} className="gantt-fold" data-fold={row.id} aria-label={`${branch.name} dalını ${row.open ? 'kapat' : 'aç'}`}><Icons.ChevronDown size={14} aria-hidden="true" /></button>)}
+            ? <span className="plan-fold" />
+            : <button type="button" tabIndex={-1} className="plan-fold" data-fold={row.id} aria-label={`${branch.name} dalını ${row.open ? 'kapat' : 'aç'}`}><Icons.ChevronDown size={14} aria-hidden="true" /></button>)}
           {task && <StatusIcon id={status.id} size={14} />}
           {branch?.kind === 'person' && <Avatar name={branch.name} person={branch.assignee.person} lookupPerson={false} size="sm" />}
           {branch?.kind === 'project' && <i className="gantt-project" style={{ background: projectColorVar(branch.name) }} />}
-          {branch?.code && <span className="gantt-code">{branch.code}</span>}
+          {branch?.code && <span className="plan-code">{branch.code}</span>}
           <span title={branch?.name || task.task}>{branch?.name || task.task}</span>
         </div>
         {columns.map(({ key, align }) => (
@@ -167,7 +167,7 @@ export const GanttRow = memo(function GanttRow({ row, position, domId, chart, sc
           </div>
         ))}
         <div role="gridcell" className="gantt-row-menu">
-          {task && <button type="button" tabIndex={-1} data-menu aria-label={`${task.task} eylemleri`} aria-haspopup="menu"><Icons.More size={16} aria-hidden="true" /></button>}
+          {task && <button type="button" tabIndex={-1} className="plan-more" data-menu aria-label={`${task.task} eylemleri`} aria-haspopup="menu"><Icons.More size={16} aria-hidden="true" /></button>}
         </div>
       </div>
       <div

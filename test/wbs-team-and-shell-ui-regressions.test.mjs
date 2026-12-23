@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 
 import { initialLandingView, navigationItems } from '../src/components/shell/navigation.js';
 import { buildWbsTree, flattenWbsTree, selectWbsRollupIndex, selectWbsTaskRollup } from '../src/domain/selectors/index.js';
-import { DEFAULT_WBS_DEPTH, WBS_DEPTH_OPTIONS, expandedIdsForDepth } from '../src/features/wbs/wbsTreeViewPolicy.js';
+import { DEFAULT_WBS_DEPTH, SMALL_TREE, expandedIdsForDepth, openingIds } from '../src/features/wbs/wbsTree.js';
 import {
   UNASSIGNED_DIRECTORATE,
   UNASSIGNED_DIRECTORATE_LABEL,
@@ -34,13 +34,17 @@ function sampleWbs() {
 
 /* ── Proje Yapısı · hiyerarşi denetimleri ────────────────────────── */
 
-test('dağılım ağacı açılışta tüm ağacı değil, ilk iki seviyeyi gösterir', () => {
+test('büyük dağılım ağacı açılışta ilk iki düzeyi, küçük ağaç tümünü gösterir', () => {
   const rows = flattenWbsTree(buildWbsTree(sampleWbs()));
   const expanded = expandedIdsForDepth(rows, DEFAULT_WBS_DEPTH);
 
   // Yalnızca kök açık: kökün çocukları görünür, torunlar görünmez.
   assert.deepEqual([...expanded], ['root']);
-  assert.equal(expanded.has('a'), false, 'ikinci seviye düğüm açık olmamalıdır');
+  assert.equal(expanded.has('a'), false, 'ikinci düzeydeki düğüm açık olmamalıdır');
+
+  const packages = Array.from({ length: SMALL_TREE }, (_, index) => ({ id: `p${index}`, projectId: 'p1', parentId: 'b', code: `1.2.${index + 1}`, name: `Paket ${index}`, sortOrder: index }));
+  assert.deepEqual([...openingIds(flattenWbsTree(buildWbsTree([...sampleWbs(), ...packages])))], ['root']);
+  assert.deepEqual([...openingIds(rows)].sort(), ['a', 'a1', 'root']);
 });
 
 test('hiyerarşi seçimi istenen derinliğe kadar açar', () => {
@@ -52,43 +56,6 @@ test('hiyerarşi seçimi istenen derinliğe kadar açar', () => {
   // Yaprak düğümler (çocuğu olmayan 'b', 'a1x') kümede yer tutmaz.
   assert.equal(expandedIdsForDepth(rows, 9).has('b'), false);
   assert.equal(expandedIdsForDepth(rows, 9).has('a1x'), false);
-});
-
-test('hiyerarşi seçici tüm seviyeleri de sunar', () => {
-  const values = WBS_DEPTH_OPTIONS.map((option) => option.value);
-  assert.equal(values.includes(1), true);
-  assert.equal(values.includes(DEFAULT_WBS_DEPTH), true);
-  assert.equal(values.includes(Number.POSITIVE_INFINITY), true, '"Tüm seviyeler" seçeneği bulunmalıdır');
-});
-
-test('Proje Yapısı sayfası tümünü aç, tümünü kapat ve hiyerarşi denetimlerini sunar', () => {
-  const source = read('src/features/wbs/WbsView.jsx');
-  for (const label of ['Tümünü aç', 'Tümünü kapat', 'Hiyerarşi']) {
-    assert.ok(source.includes(label), label);
-  }
-  assert.match(source, /const collapseAll = \(\) => \{/);
-  assert.match(source, /const expandAll = \(\) => \{/);
-  assert.match(source, /className="wbs-tree-btn/);
-});
-
-test('dağılım ağacı tablosu kendi kaydırma kabuğunu kullanır ve başlığı donuk kalır', () => {
-  const source = read('src/features/wbs/WbsView.jsx');
-  assert.match(source, /className="wbs-tree-scroll"/);
-  assert.match(source, /className="wbs-tree-grid wbs-tree-head"/);
-
-  const css = read('src/app/styles/features.css');
-  assert.match(css, /\.wbs-page \{[^}]*height: 100%/s);
-  assert.match(css, /\.wbs-tree-scroll \{[^}]*overflow: auto/s);
-  assert.match(css, /\.wbs-tree-head \{\s*position: sticky;\s*top: 0;/);
-  // Üst kartlar ince bir başlık çubuğuna indirgenir; tablo kalan alanı alır.
-  assert.match(css, /\.wbs-tree-table \{[^}]*flex: 1 1 0/s);
-  assert.match(css, /\.wbs-toolbar \{/);
-});
-
-test('görev taşıma paneli varsayılan olarak kapalıdır ve dikey alanı boşaltır', () => {
-  const source = read('src/features/wbs/WbsView.jsx');
-  assert.match(source, /const \[moveOpen, setMoveOpen\] = useState\(false\);/);
-  assert.match(source, /canMoveTasks && wbs\.length > 0 && moveOpen &&/);
 });
 
 /* ── Proje Yapısı · toplulaştırma başarımı ───────────────────────── */

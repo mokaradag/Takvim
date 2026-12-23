@@ -766,11 +766,6 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     if (!access.ok) return rejectedWrite('wbs/update', access);
     return persistence.mutate('wbs/update', { type: 'wbs/rename', id, name });
   }, [persistence]);
-  const reparentWbs = useCallback((id, parentId) => {
-    const access = resolveWbsMutationAccess(stateRef.current, id, parentId);
-    if (!access.ok) return rejectedWrite('wbs/reparent', access);
-    return persistence.mutate('wbs/reparent', { type: 'wbs/reparent', id, parentId });
-  }, [persistence]);
   // Sürükle-bırak taşıması: üst düğüm değişimi + kardeşler arası sıralama.
   const moveWbsNode = useCallback((id, parentId, index) => {
     const access = resolveWbsMutationAccess(stateRef.current, id, parentId);
@@ -782,7 +777,6 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     if (!access.ok) return rejectedWrite('wbs/delete', access);
     return persistence.mutate('wbs/delete', { type: 'wbs/delete', id });
   }, [persistence]);
-  const clearWbsError = useCallback(() => applyStateAction({ type: 'wbs/clear-error' }), [applyStateAction]);
   const clearPersistenceError = useCallback(() => applyStateAction({ type: 'persistence/clear-error' }), [applyStateAction]);
 
   const selectedTask = useMemo(
@@ -844,10 +838,8 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     selectWorkspace,
     addWbsChild,
     renameWbs,
-    reparentWbs,
     moveWbsNode,
     deleteWbs,
-    clearWbsError,
     clearPersistenceError,
     loadOldTasks,
     reloadData
@@ -883,10 +875,8 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     selectWorkspace,
     addWbsChild,
     renameWbs,
-    reparentWbs,
     moveWbsNode,
     deleteWbs,
-    clearWbsError,
     clearPersistenceError,
     loadOldTasks,
     reloadData
@@ -928,7 +918,6 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       workspaceMode: state.workspaceMode,
       workspaceRestored: workspaceWriteReady,
       selectedProjectId: state.selectedProjectId,
-      wbsActionError: state.wbsActionError,
       pendingMutationCount: state.pendingMutationCount,
       saveError: state.saveError,
       lastSavedAt: state.lastSavedAt
@@ -963,7 +952,6 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     workspaceWriteReady,
     state.workspaceMode,
     state.selectedProjectId,
-    state.wbsActionError,
     state.pendingMutationCount,
     state.saveError,
     state.lastSavedAt,

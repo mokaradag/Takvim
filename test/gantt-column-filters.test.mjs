@@ -22,7 +22,7 @@ function assertRows(ids) {
   assert.deepEqual(rowNames(), expectedNames(ids));
   assert.equal(document.querySelectorAll('.gantt-bar').length, ids.length);
   // Sayaç yalnızca süzgeç varken yazılır; yokken bütün görevler görünür.
-  const count = document.querySelector('.gantt-count');
+  const count = document.querySelector('.plan-count');
   if (count) assert.equal(count.textContent, `${ids.length} / ${tasks.length} görev`);
   else assert.equal(ids.length, tasks.length);
 }
@@ -242,10 +242,10 @@ test('Gantt türetilmiş süzgeçler fasetler, arama, öncelik, sorumlu, durum, 
     chooseInViewMenu('Sorumlu');
     assertRows(['c']);
     assert.equal(branchRows().length, 1);
-    click(branchRows()[0].querySelector('.gantt-fold'));
+    click(branchRows()[0].querySelector('.plan-fold'));
     assert.equal(taskRows().length, 0);
     assert.equal(document.querySelectorAll('.gantt-bar').length, 0);
-    click(branchRows()[0].querySelector('.gantt-fold'));
+    click(branchRows()[0].querySelector('.plan-fold'));
     assertRows(['c']);
     click(button('Süzgeçleri temizle'));
     assert.equal(rowNames().length, tasks.length);
