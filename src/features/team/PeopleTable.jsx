@@ -12,6 +12,7 @@ function LoadBars({ row, frame }) {
           key={index}
           title={`${row.person.name}, ${frame.weeks[index].title}`}
           items={week.items}
+          find={(team) => team.row(row.person.id)?.weeks[index].items}
           label={`${row.person.name}, ${frame.weeks[index].title}: aynı gün en çok ${week.peak} iş`}
           tabIndex={-1}
           buttonStyle={{ '--share': Math.min(5, week.peak) / 5 }}
@@ -32,7 +33,7 @@ function UpcomingTasks({ row }) {
         return <button type="button" key={task.id} title={task.task} onClick={() => openTask(task)}><em className={row.late.includes(task) ? 'is-late' : undefined}>{due}</em><span>{task.task}</span></button>;
       })}
       {row.open.length > 2 && (
-        <TaskMark title={`${row.person.name}: açık işler`} items={row.open} label={`${row.person.name}: ${row.open.length - 2} görev daha`}>
+        <TaskMark title={`${row.person.name}: açık işler`} items={row.open} find={(team) => team.row(row.person.id)?.open} label={`${row.person.name}: ${row.open.length - 2} görev daha`}>
           +{row.open.length - 2} görev daha
         </TaskMark>
       )}

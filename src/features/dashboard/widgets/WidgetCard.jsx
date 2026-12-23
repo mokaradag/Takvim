@@ -7,7 +7,7 @@ import { useModalFocusTrap } from '../../../hooks/useModalFocusTrap.js';
 import { useSelectedTask } from '../../../state/hooks/index.js';
 import { sizeOf, widgetById } from '../homeLayout.js';
 import { WIDGET_VIEWS } from './index.jsx';
-import { HiddenRowsContext, useHome } from './parts.jsx';
+import { HiddenRowsContext, SelectContext, useHome } from './parts.jsx';
 
 /** Grafiğin tablosu; aynı sayılar, her sütunda sıralama ve süzgeçle. */
 function ChartTable({ rows, columns }) {
@@ -85,7 +85,7 @@ export function WidgetCard({ id, size, onEnlarge, editing = false, dragging = fa
         </header>
       )}
       <div className="widget-body" inert={editing ? '' : undefined}>
-        {table ? <ChartTable {...view.table(model)} /> : <HiddenRowsContext.Provider value={setHidden}><View model={model} /></HiddenRowsContext.Provider>}
+        {table ? <ChartTable {...view.table(model)} /> : <SelectContext.Provider value={view.select}><HiddenRowsContext.Provider value={setHidden}><View model={model} /></HiddenRowsContext.Provider></SelectContext.Provider>}
       </div>
       {!table && <Foot legend={view.legend} hidden={editing ? 0 : hidden} name={name} onMore={(event) => onEnlarge(id, event.currentTarget)} />}
       {controls}
@@ -109,11 +109,11 @@ export function WidgetWindow({ id, opener, onClose, blocked = false }) {
       <section ref={ref} className={`widget-window${view.fluid || table ? ' is-fluid' : ''}`} role="dialog" aria-modal="true" aria-labelledby="widget-window-title" tabIndex={-1}>
         <header className="widget-head">
           <div><h3 id="widget-window-title">{name}</h3><p>{finding}</p></div>
-          {more?.items.length > 0 && <button type="button" className="btn ghost sm" onClick={(event) => home.openDetail(more.title, more.items, { current: event.currentTarget })}>Ayrıntılı liste</button>}
+          {more?.items.length > 0 && <button type="button" className="btn ghost sm" onClick={(event) => home.openDetail(more.title, more.items, { current: event.currentTarget }, (next) => view.more(view.select(next)).items)}>Ayrıntılı liste</button>}
           <Tools {...{ id, name, about, view, table }} onTable={() => setTable((value) => !value)} />
           <button type="button" className="icon-btn" aria-label="Kapat" onClick={onClose}><Icons.Close size={16} /></button>
         </header>
-        <div className="widget-body">{table ? <ChartTable {...view.table(model)} /> : <View model={model} large />}</div>
+        <div className="widget-body">{table ? <ChartTable {...view.table(model)} /> : <SelectContext.Provider value={view.select}><View model={model} large /></SelectContext.Provider>}</div>
         {!table && <Foot legend={view.legend} />}
       </section>
     </div>

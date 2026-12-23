@@ -67,7 +67,7 @@ export function DataRefreshControl() {
   const stale = dataRefreshStale(lastRefreshedAt, now);
   const labelVisible = busy || Boolean(outcome || refreshFailure) || stale;
   const status = refreshing ? 'Yenileniyor…'
-    : outcome ? (outcome.failure || dataRefreshCompletedLabel(lastRefreshedAt)) : stale ? dataRefreshLabel(lastRefreshedAt) : '';
+    : outcome ? (outcome.failure || dataRefreshCompletedLabel(lastRefreshedAt)) : '';
 
   return (
     <span className="data-refresh">

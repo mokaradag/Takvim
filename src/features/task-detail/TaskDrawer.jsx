@@ -7,7 +7,8 @@ import { Spinner } from '../../components/Loader';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import { REL_TYPES } from '../../scheduling/dependencies';
 import { PRIORITIES, resolvePriority } from '../../domain/constants/index.js';
-import { diffDays, fmt, today } from '../../scheduling/dates';
+import { useTodayKey } from '../../hooks/useTodayKey.js';
+import { diffDays, fmt, parseDate, today } from '../../scheduling/dates';
 import { getTaskCalendarWarnings } from '../../scheduling/calendarWarnings';
 import { resolveTaskCalendar } from '../../scheduling/calendars';
 import { calculatePlannedDurationDays } from '../../scheduling/plans/index.js';
@@ -74,7 +75,8 @@ export function TaskDrawer({
   stepFocusRef = null,
   onStep = null,
   onOpenTask = null,
-  onRevert = null
+  onRevert = null,
+  onRequestDraftChange = null
 }) {
   const projects = useAllProjects();
   const calendars = useCalendars();
@@ -119,6 +121,13 @@ export function TaskDrawer({
     task, savedTask, tasks, isCreating, canManageAssignees, canChooseWbs,
     onUpdate: (_taskId, patch) => save(patch)
   });
+  // Bekleyen atama talebi de kaydedilmemiş değişikliktir: göreve geçiş ve sayfa
+  // yenilemesi onu sormadan atmaz.
+  const requestPending = assignmentRequests.requested.length > 0;
+  useEffect(() => {
+    onRequestDraftChange?.(requestPending);
+    return () => onRequestDraftChange?.(false);
+  }, [onRequestDraftChange, requestPending]);
   const calendarWarnings = useMemo(
     () => getTaskCalendarWarnings(local, { projects, calendars }),
     [local, projects, calendars]
@@ -178,7 +187,7 @@ export function TaskDrawer({
     if (titleValid && !isSaving) primaryAction(wbsAdvisoryRoot ?? local.wbsId);
   };
 
-  const today_ = today();
+  const today_ = parseDate(useTodayKey());
   const activePriority = resolvePriority(local.priority);
   const overdue = local.status !== 'done' && local.targetFinish && diffDays(local.targetFinish, today_) < 0;
   const milestone = Boolean(local.milestone || local.isMilestone);
@@ -633,7 +642,7 @@ export function TaskDrawer({
           <span className="task-window-save">
             <AssigneeMailToggle checked={notifyAssignees} disabled={isSaving} onChange={setNotifyAssignees} />
             {!isCreating && hasUnsavedChanges && onRevert && (
-              <button type="button" className="btn ghost" disabled={isSaving} onClick={onRevert}>
+              <button type="button" className="btn ghost" disabled={isSaving} onClick={() => { assignmentRequests.reset(); onRevert(); }}>
                 Değişiklikleri geri al
               </button>
             )}

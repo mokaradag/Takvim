@@ -27,7 +27,7 @@ import { TASK_TABLE_FACET_KEYS, taskTableFacetValues, taskTableMatches } from '.
 import { TaskTablePagination, useTaskTablePagination } from './TaskTablePagination.jsx';
 import { createEmptyOrgFilter, hasOrgSelection } from '../../domain/organization/organizationHierarchy.js';
 import { TaskColumnMenu } from './TaskColumnMenu.jsx';
-import { COMPACT_COLUMNS, isFilterActive, parseHiddenColumns, visibleTaskColumns } from './taskColumns.js';
+import { COMPACT_COLUMNS, TASK_COLUMNS, isFilterActive, parseHiddenColumns, visibleTaskColumns } from './taskColumns.js';
 import { EMPTY_TASK_FILTERS, isQuickFilterActive, quickFilterCount, taskQuickFilters, toggleQuickFilter } from './taskQuickFilters.js';
 import { TaskOrganizationFilterControls } from './TaskOrganizationFilterControls.jsx';
 import { useSharedTaskOrganizationFilter, useTaskAssigneeIntent } from './TaskOrganizationFilterContext.jsx';
@@ -211,6 +211,8 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
 
   const setSortFor = (key) => (dir) => setSort({ key, dir });
   const sortDirFor = (key) => sort.key === key ? sort.dir : null;
+  // Sıralanan sütun gizliyken sıra başlıktan okunamaz; araç çubuğunda yazar.
+  const hiddenSort = columns.has(sort.key) ? null : TASK_COLUMNS.find((column) => column.id === sort.key).label;
 
   const clearAll = () => {
     setSearch('');
@@ -262,6 +264,17 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
             })}
           </div>
           <span className="muted tabular tasks-count" role="status">{filtered.length} / {tasks.length} görev</span>
+          {hiddenSort && (
+            <button
+              type="button"
+              className="btn ghost sm"
+              aria-label={`Sıralama: ${hiddenSort}, ${sort.dir === 'asc' ? 'artan' : 'azalan'}. Yönü değiştir`}
+              title="Sıralama yönünü değiştir"
+              onClick={() => setSort({ key: sort.key, dir: sort.dir === 'asc' ? 'desc' : 'asc' })}
+            >
+              Sıralama: {hiddenSort} {sort.dir === 'asc' ? <Icons.ArrowUp size={12} aria-hidden="true" /> : <Icons.ArrowDown size={12} aria-hidden="true" />}
+            </button>
+          )}
           <TaskColumnMenu filters={colFilter} hidden={hidden} onChange={onHiddenColumnsChange} />
           {newTask && <NewTaskButton newTask={newTask} labelled />}
         </div>

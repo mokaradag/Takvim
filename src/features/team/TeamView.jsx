@@ -37,10 +37,10 @@ const LEVELS = [
 
 const distinct = (rows, field) => [...new Set(rows.flatMap((row) => row[field]))];
 
-function Fact({ title, items, value = items.length, late = false, children }) {
+function Fact({ title, items, find, value = items.length, late = false, children }) {
   const body = <><b>{value}</b>{children}</>;
   if (!items.length) return <span className="team-fact">{body}</span>;
-  return <TaskMark className={`team-fact${late ? ' is-late' : ''}`} title={title} items={items}>{body}</TaskMark>;
+  return <TaskMark className={`team-fact${late ? ' is-late' : ''}`} title={title} items={items} find={find}>{body}</TaskMark>;
 }
 
 /**
@@ -129,8 +129,13 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
     setOpenPersonId(null);
     openerRef.current?.focus();
   };
-  const openDetail = useCallback((title, items, opener) => setDetail({ title, opener, ids: new Set(items.map((task) => task.id)) }), []);
+  const openDetail = useCallback((title, items, opener, pick = null) => setDetail({ title, opener, pick, ids: new Set(items.map((task) => task.id)) }), []);
   const context = useMemo(() => ({ today, openTask, openDetail }), [today, openTask, openDetail]);
+  const team = {
+    open, late, unowned, rows,
+    clashes: [...new Set(clashes.flatMap((clash) => clash.items))],
+    row: (id) => rows.find((item) => item.person.id === id)
+  };
   const summary = openRow && { row: openRow, frame, quickAssign };
 
   return (
@@ -162,10 +167,10 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
         </div>
 
         <div className="team-facts">
-          <Fact title="Açık iş" items={open}>açık iş, {(showDirectory ? rows : listed).length} kişi</Fact>
-          <Fact title="Geciken" items={late} late>geciken</Fact>
-          <Fact title="Sorumlusu olmayan" items={unowned}>sorumlusuz iş</Fact>
-          {!showDirectory && <Fact title="Aynı güne düşen teslimler" items={[...new Set(clashes.flatMap((clash) => clash.items))]} value={clashes.length}>teslim çakışması</Fact>}
+          <Fact title="Açık iş" items={open} find={(next) => next.open}>açık iş, {(showDirectory ? rows : listed).length} kişi</Fact>
+          <Fact title="Geciken" items={late} find={(next) => next.late} late>geciken</Fact>
+          <Fact title="Sorumlusu olmayan" items={unowned} find={(next) => next.unowned}>sorumlusuz iş</Fact>
+          {!showDirectory && <Fact title="Aynı güne düşen teslimler" items={team.clashes} find={(next) => next.clashes} value={clashes.length}>teslim çakışması</Fact>}
           {(narrowed || table.active > 0) && (
             <button type="button" className="btn ghost sm" onClick={() => { setQuery(''); setOrgFilter(createEmptyOrgFilter()); table.clear(); }}>
               <Icons.Close size={12} /> Filtreleri temizle
@@ -212,7 +217,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
                     </li>
                   ))}
                 </ul>
-                {unowned.length > 20 && <button type="button" className="btn ghost sm" onClick={(event) => openDetail('Sorumlusu olmayan', unowned, { current: event.currentTarget })}>Tümünü göster ({unowned.length})</button>}
+                {unowned.length > 20 && <button type="button" className="btn ghost sm" onClick={(event) => openDetail('Sorumlusu olmayan', unowned, { current: event.currentTarget }, (next) => next.unowned)}>Tümünü göster ({unowned.length})</button>}
               </section>
             )}
           </div>
@@ -230,7 +235,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
           <KpiTaskModal
             referenceDay={today}
             title={detail.title}
-            tasks={tasks.filter((task) => detail.ids.has(task.id))}
+            tasks={detail.pick?.(team) ?? tasks.filter((task) => detail.ids.has(task.id))}
             onClose={() => setDetail(null)}
             onOpenTask={openTask}
             restoreFocusRef={detail.opener}

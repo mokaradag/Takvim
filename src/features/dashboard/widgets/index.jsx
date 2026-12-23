@@ -27,7 +27,7 @@ const AGING_LABELS = { fresh: '1–7 gün', stale: '8–30', critical: '31–90'
 
 function AgingColumns({ model }) {
   return (
-    <ColumnRow columns={model.aging.buckets.map((bucket, index) => ({
+    <ColumnRow find={(next, id) => next.aging.buckets.find((bucket) => bucket.id === id)?.items} columns={model.aging.buckets.map((bucket, index) => ({
       id: bucket.id,
       title: `${bucket.label} geciken`,
       label: AGING_LABELS[bucket.id],

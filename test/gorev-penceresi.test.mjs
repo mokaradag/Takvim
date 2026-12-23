@@ -22,7 +22,7 @@ const makeTask = (id, patch = {}) => ({
 });
 const LISTE = [makeTask('a'), makeTask('b'), makeTask('c')];
 
-function openTask(t, { props = {}, tasks = LISTE, selected = tasks[1], actions = {}, projects = [project] } = {}) {
+function openTask(t, { props = {}, tasks = LISTE, selected = tasks[1], actions = {}, projects = [project], state: extra = {} } = {}) {
   const calls = { saved: [], opened: [], closed: 0 };
   const state = {
     selectedTask: selected, taskCreationDraft: null, tasks, projects, people, wbs, calendars: [], baselines: [], taskBaselineSnapshots: [],
@@ -32,7 +32,8 @@ function openTask(t, { props = {}, tasks = LISTE, selected = tasks[1], actions =
       openTask: async (id) => { calls.opened.push(id?.id || id); return { ok: true }; },
       closeTask: async () => { calls.closed += 1; return { ok: true }; },
       ...actions
-    }
+    },
+    ...extra
   };
   const view = mountDom(TaskDetailOverlay, { planDetailsOpen: true, ...props }, state);
   t.after(() => view.unmount());
@@ -194,4 +195,36 @@ test('Yeni görev düğmesi yetki yokken açılmaz ve nedenini söyler', (t) => 
   assert.equal(button('Yeni görev', view.host).textContent.trim(), 'Yeni görev');
   click(button('Yeni görev', view.host));
   assert.equal(opened, 1);
+});
+
+test('açılamayan taslağın nedeni düğmenin yanında okunur, bekleyen seçim hata sayılmaz', async (t) => {
+  let result = { ok: false, error: { message: 'Önce açık görev penceresini kapatın.' } };
+  const view = mountDom(NewTaskButton, { newTask: { available: true, open: async () => result } }, {});
+  t.after(() => view.unmount());
+  await act(async () => click(button('Yeni görev', view.host)));
+  assert.equal(view.host.querySelector('[role="alert"]').textContent, 'Önce açık görev penceresini kapatın.');
+  result = { ok: false, pending: true };
+  await act(async () => click(button('Yeni görev', view.host)));
+  assert.equal(view.host.querySelector('[role="alert"]'), null);
+});
+
+test('bekleyen atama talebi kaydedilmemiş değişikliktir ve geri alınır', async (t) => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ items: [{ sicil: '900', name: 'Deniz Kaya' }] });
+  t.after(() => { globalThis.fetch = originalFetch; });
+  let unsaved = null;
+  const { windowNode, calls } = openTask(t, { state: { isExecutive: true, assignmentScopeSicils: ['100'] }, actions: { registerTaskEditorDraft: (reader) => { unsaved = reader; return () => {}; } } });
+  const revert = () => [...windowNode().querySelectorAll('button')].find((node) => node.textContent.trim() === 'Değişiklikleri geri al');
+  assert.equal(unsaved('b'), false);
+  click([...windowNode().querySelectorAll('.external-assignee input')][0]);
+  enter(windowNode().querySelector('[aria-label="Diğer birimlerden personel ara"]'), 'Deniz');
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 600)); });
+  await act(async () => click([...document.querySelectorAll('button, [role="option"]')].find((node) => node.textContent.includes('Deniz Kaya'))));
+  assert.ok(windowNode().querySelector('.external-assignee-pending'));
+  assert.equal(unsaved('b'), true);
+  click(revert());
+  assert.equal(windowNode().querySelector('.external-assignee-pending'), null);
+  assert.equal(unsaved('b'), false);
+  assert.equal(revert(), undefined);
+  assert.equal(calls.saved.length, 0);
 });

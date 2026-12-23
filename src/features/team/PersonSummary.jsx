@@ -14,12 +14,14 @@ import { dueTone } from './upcomingTaskPolicy.js';
 
 const CHART_DAYS = 28;
 
+const dueOn = (row, date) => row.open.filter((task) => task.targetFinish && diffDays(task.targetFinish, date) === 0);
+
 /** Önümüzdeki dört haftanın iş günleri: sütun o günkü açık iş, nokta teslimdir. */
 function DailyLoad({ row, frame }) {
   const last = Math.min(frame.days, frame.today + CHART_DAYS);
   const days = Array.from({ length: last - frame.today }, (_, index) => frame.today + index)
     .map((day) => ({ day, date: addDays(frame.start, day), items: row.daily[day] }))
-    .map((entry) => ({ ...entry, due: row.open.filter((task) => task.targetFinish && diffDays(task.targetFinish, entry.date) === 0) }))
+    .map((entry) => ({ ...entry, due: dueOn(row, entry.date) }))
     .filter((entry) => isWorkingDay(entry.date) || entry.items.length || entry.due.length);
   const peak = Math.max(4, ...days.map((entry) => entry.items.length));
   return (
@@ -30,6 +32,7 @@ function DailyLoad({ row, frame }) {
           className={day === frame.today ? 'is-today' : ''}
           title={`${fmt(date)}: ${items.length} açık iş`}
           items={[...new Set([...items, ...due])]}
+          find={(team) => { const next = team.row(row.person.id); return next && [...new Set([...next.daily[day], ...dueOn(next, date)])]; }}
           label={`${fmt(date)}: ${items.length} açık iş, ${due.length} teslim`}
           summary={due.length ? <p>{due.length} teslim bu güne düşüyor.</p> : undefined}
           tabIndex={-1}

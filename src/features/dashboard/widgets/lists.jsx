@@ -10,7 +10,7 @@ import { describeRecurrenceRule } from '../../../scheduling/recurrence/index.js'
 import { Horizon } from '../Horizon.jsx';
 import { HEALTH_LABELS, numberCards, percent } from '../homeMetrics.js';
 import { sortByDue } from '../horizon.js';
-import { EmptyNote, NumberTip, StackBar, TaskLine, TaskMark, VIZ_COLOR, fitRows, relativeDue, useFit, useHome, useSize } from './parts.jsx';
+import { EmptyNote, NumberTip, StackBar, TaskLine, TaskMark, VIZ_COLOR, fitRows, relativeDue, rowSegment, useFit, useHome, useOpenDetail, useSize } from './parts.jsx';
 
 const NUMBER_ICONS = { all: Icons.Briefcase, overdue: Icons.Alert, in_progress: Icons.Clock, todo: Icons.Circle, done: Icons.Check };
 
@@ -174,9 +174,12 @@ const PROJECT_COLUMNS = [
   { key: 'finish', label: 'Bitiş', title: 'Son planlanan bitiş', type: 'date', value: (row) => row.finish, align: 'number' }
 ];
 
+const projectItems = (row, field) => ({ rows }) => rows.find((item) => item.id === row.id)?.[field] || [];
+
 /** Proje tablosu: ilerleme çubuğu tamamlananı, dikey çizgi plana göre olması gerekeni gösterir. */
 export function ProjectTable({ model, large }) {
-  const { openDetail, today } = useHome();
+  const { today } = useHome();
+  const openDetail = useOpenDetail();
   const columns = useMemo(() => {
     const names = new Map(model.rows.map((row) => [row.id, row.name]));
     const [name, ...rest] = PROJECT_COLUMNS;
@@ -196,7 +199,7 @@ export function ProjectTable({ model, large }) {
           {visible.map((row) => (
             <tr key={row.id}>
               <td>
-                <button type="button" className="table-name" onClick={(event) => openDetail(row.name, row.items, { current: event.currentTarget })}>
+                <button type="button" className="table-name" onClick={(event) => openDetail(row.name, row.items, { current: event.currentTarget }, projectItems(row, 'items'))}>
                   {narrow && <StatusIcon id={row.health} />}
                   <span><b>{row.name}</b>{row.code && <small>{row.code}</small>}</span>
                   {narrow && <span className="sr-only">{HEALTH_LABELS[row.health]}</span>}
@@ -211,7 +214,7 @@ export function ProjectTable({ model, large }) {
               </td>
               <td data-align="number">
                 {row.overdue.length
-                  ? <TaskMark title={`${row.name}: geciken`} items={row.overdue} label={`${row.name}: ${row.overdue.length} geciken görev`} className="is-count">{row.overdue.length}</TaskMark>
+                  ? <TaskMark title={`${row.name}: geciken`} items={row.overdue} find={projectItems(row, 'overdue')} label={`${row.name}: ${row.overdue.length} geciken görev`} className="is-count">{row.overdue.length}</TaskMark>
                   : <span className="is-quiet">0</span>}
               </td>
               {!narrow && <td data-align="number" className="is-quiet">{row.finish ? fmt(row.finish) : '—'}</td>}
@@ -284,7 +287,7 @@ export function HygieneList({ model }) {
       <ul>
         {hygiene.checks.map((check) => (
           <li key={check.id}>
-            <TaskMark title={check.label} items={check.items} label={`${check.label}: ${check.value}`} summary={<p>{check.explain}</p>}>
+            <TaskMark title={check.label} items={check.items} find={(next) => next.hygiene.checks.find((item) => item.id === check.id)?.items} label={`${check.label}: ${check.value}`} summary={<p>{check.explain}</p>}>
               <StatusIcon id={check.value ? 'watch' : 'good'} />
               <span>{check.label}</span>
               <b>{check.value}</b>
@@ -339,29 +342,32 @@ export function CriticalList({ model, large }) {
   );
 }
 
+const labelSegments = (row) => {
+  const late = new Set(row.late);
+  return [
+    { id: 'late', label: 'geciken', items: row.late, color: VIZ_COLOR.overdue },
+    { id: 'open', label: 'açık', items: row.items.filter((task) => !late.has(task)), color: VIZ_COLOR.in_progress }
+  ];
+};
+
 export function LabelBars({ model, large }) {
   const { ref, rows } = useFit(model.rows, { rowHeight: 36, fallback: 7, large });
   const peak = Math.max(1, ...rows.map((row) => row.items.length));
   if (!rows.length) return <EmptyNote>Açık görev yok.</EmptyNote>;
   return (
     <ul className="viz-rows is-compact" ref={ref}>
-      {rows.map((row) => {
-        const late = new Set(row.late);
-        return (
-          <li key={row.id}>
-            <span className={row.id === '—' ? 'is-quiet' : undefined} title={row.label}>{row.label}</span>
-            <StackBar
-              name={row.label}
-              scale={row.items.length / peak}
-              segments={[
-                { id: 'late', label: 'geciken', items: row.late, color: VIZ_COLOR.overdue },
-                { id: 'open', label: 'açık', items: row.items.filter((task) => !late.has(task)), color: VIZ_COLOR.in_progress }
-              ]}
-            />
-            <b>{row.items.length}</b>
-          </li>
-        );
-      })}
+      {rows.map((row) => (
+        <li key={row.id}>
+          <span className={row.id === '—' ? 'is-quiet' : undefined} title={row.label}>{row.label}</span>
+          <StackBar
+            name={row.label}
+            scale={row.items.length / peak}
+            segments={labelSegments(row)}
+            find={({ rows: next }, id) => rowSegment(next, row, labelSegments, id)}
+          />
+          <b>{row.items.length}</b>
+        </li>
+      ))}
     </ul>
   );
 }
@@ -378,7 +384,7 @@ export function OnTimeChart({ model }) {
           const label = TR_MONTHS[row.date.getMonth()];
           return (
             <li key={label}>
-              <TaskMark title={`${label} ayında biten`} items={row.items} label={`${label}: ${row.items.length} iş bitti, ${row.onTime.length} iş termininde`} summary={<NumberTip rows={[['Termininde', row.onTime.length, 'is-done'], ['Gecikmeli', row.late.length, 'is-late']]} />}>
+              <TaskMark title={`${label} ayında biten`} items={row.items} find={(next) => next.delivery.rows.find((item) => +item.date === +row.date)?.items} label={`${label}: ${row.items.length} iş bitti, ${row.onTime.length} iş termininde`} summary={<NumberTip rows={[['Termininde', row.onTime.length, 'is-done'], ['Gecikmeli', row.late.length, 'is-late']]} />}>
                 <b>{row.items.length || ''}</b>
                 <span className="viz-column-track is-split">
                   {row.late.length > 0 && <i style={{ height: `${(row.late.length / peak) * 100}%`, background: VIZ_COLOR.overdue }} />}

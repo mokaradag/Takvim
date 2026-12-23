@@ -106,3 +106,16 @@ test('sütun menüsü tercihi yazar; hızlı süzgeç satırları daraltır ve t
     assert.deepEqual(bodyRows(), ['1', '2']);
   } finally { view.unmount(); }
 });
+
+test('sıralanan sütun gizliyken sıra araç çubuğunda yazar ve yönü oradan değişir', (t) => {
+  const Screen = (props) => createElement(TaskOrganizationFilterProvider, null, createElement(TasksView, props));
+  const props = { tweaks: {}, hiddenColumns: '', onHiddenColumnsChange() {} };
+  const view = mountDom(Screen, props, filterState());
+  t.after(() => view.unmount());
+  const order = () => [...view.host.querySelectorAll('.tasks-quick-row button')].find((node) => node.textContent.includes('Sıralama:'));
+  assert.equal(order(), undefined, 'görünen sütunun yönü başlıkta okunur');
+  view.render({ ...props, hiddenColumns: 'plannedStart' });
+  assert.match(order().getAttribute('aria-label'), /Başlangıç, artan/);
+  click(order());
+  assert.match(order().getAttribute('aria-label'), /Başlangıç, azalan/);
+});

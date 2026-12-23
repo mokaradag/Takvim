@@ -13,6 +13,22 @@ const HomeContext = createContext(null);
 export const HomeProvider = HomeContext.Provider;
 export const useHome = () => useContext(HomeContext);
 
+/** Bileşenin modelini kuran işlev; açık ayrıntı listesi aynı modelden yenilenir. */
+export const SelectContext = createContext(null);
+
+/**
+ * Ayrıntı penceresini açar. `find`, listenin görevlerini güncel modelden yeniden
+ * bulur: pencere açıkken görev kaydedilirse ya da gün değişirse liste kaynağıyla
+ * birlikte yenilenir. Kaynağı kalmayan liste açıldığı görevlerle sürer.
+ */
+export function useOpenDetail() {
+  const { openDetail } = useHome();
+  const select = useContext(SelectContext);
+  return (title, items, opener, find) => openDetail(title, items, opener, find
+    ? (home) => find(select ? select(home) : home, home)
+    : null);
+}
+
 /** Öğenin iç ölçüsü; grafikler yerine göre çizilir. Ölçü gelene kadar 0'dır. */
 export function useSize() {
   const observer = useRef(null);
@@ -89,9 +105,10 @@ const HOVER_LIMIT = 8;
 /**
  * Bir grafik işaretinin arkasındaki görevler. Üzerine gelince ya da tıklayınca
  * liste açılır; listenin altındaki düğme ayrıntı penceresine götürür.
+ * `find(model, home)` aynı kümeyi güncel modelden bulur (bkz. useOpenDetail).
  */
-export function TaskMark({ title, items, summary, label, className = '', style, buttonStyle, tabIndex, children }) {
-  const { openDetail } = useHome();
+export function TaskMark({ title, items, find, summary, label, className = '', style, buttonStyle, tabIndex, children }) {
+  const openDetail = useOpenDetail();
   return (
     <HoverListCard
       childIsTrigger
@@ -103,7 +120,7 @@ export function TaskMark({ title, items, summary, label, className = '', style, 
       summary={summary}
       hideListHead
       emptyText="Bu kümede görev yok."
-      onViewAll={(opener) => openDetail(title, items, opener)}
+      onViewAll={(opener) => openDetail(title, items, opener, find)}
       renderItem={(task) => <TaskLine key={task.id} task={task} />}
     >
       <button type="button" aria-label={label} tabIndex={tabIndex} style={buttonStyle}>{children}</button>
@@ -112,7 +129,7 @@ export function TaskMark({ title, items, summary, label, className = '', style, 
 }
 
 /** Yığılmış çubuk: her parça kendi görev listesini açar. */
-export function StackBar({ name, segments, scale = 1 }) {
+export function StackBar({ name, segments, find, scale = 1 }) {
   return (
     <span className="viz-stack" style={{ width: `${scale * 100}%` }}>
       {segments.filter((segment) => segment.items.length).map((segment) => (
@@ -120,6 +137,7 @@ export function StackBar({ name, segments, scale = 1 }) {
           key={segment.id}
           title={`${name}: ${segment.label}`}
           items={segment.items}
+          find={(model) => find(model, segment.id)}
           label={`${name}, ${segment.label}: ${segment.items.length} görev`}
           style={{ flexGrow: segment.items.length, flexBasis: 0 }}
           buttonStyle={{ '--mark': segment.color }}
@@ -149,3 +167,9 @@ export const loadSegments = (row) => [
   { id: 'week', label: 'bu hafta teslim', items: row.week, color: VIZ_COLOR.in_progress },
   { id: 'rest', label: 'sonra', items: row.rest, color: VIZ_COLOR.todo }
 ];
+
+/** Satırı ve parçası güncel modelde aranan yığın; işi kalmayan satır boş liste verir. */
+export function rowSegment(rows, row, segmentsOf, id) {
+  const current = rows.find((item) => item.id === row.id);
+  return current ? segmentsOf(current).find((segment) => segment.id === id).items : [];
+}

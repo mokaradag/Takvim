@@ -1,4 +1,4 @@
-import { orgKeyLabel, unitKey, organizationValue } from '../../domain/organization/organizationHierarchy.js';
+import { ORGANIZATION_PATH_SEPARATOR, directorateKey, orgKeyLabel, organizationValue, unitKey } from '../../domain/organization/organizationHierarchy.js';
 import { resolvePriority, PRIORITIES } from '../../domain/constants/index.js';
 import { depId, relTypeOf } from '../../scheduling/dependencies/index.js';
 import { addDays, diffDays, endOfWeek, fmtISO, parseDate, startOfWeek } from '../../scheduling/dates/index.js';
@@ -315,18 +315,30 @@ export function teamLoad(tasks, people, today, teamIds = null) {
   }).sort((left, right) => right.items.length - left.items.length || byText(left.name, right.name));
 }
 
-/** Önümüzdeki on iş gününde en az iş taşıyanlar. */
+const AVAILABLE_WORKING_DAYS = 10;
+
+/** Önümüzdeki on iş gününde en az iş taşıyanlar; araya giren tatil aralığı uzatır. */
 export function availablePeople(load, today, projects, calendars) {
-  const frame = { start: today, days: 14, today: 0 };
+  let days = 0;
+  for (let working = 0; working < AVAILABLE_WORKING_DAYS; days += 1) {
+    if (isWorkingDay(addDays(today, days))) working += 1;
+  }
+  const frame = { start: today, days, today: 0 };
   return load.map((row) => {
     const daily = dailyLoad(row.items, frame, projects, calendars);
     return { ...row, daily, freeDays: daily.filter((count, day) => count === 0 && isWorkingDay(addDays(today, day))).length };
   }).sort((left, right) => right.freeDays - left.freeDays || left.items.length - right.items.length || byText(left.name, right.name));
 }
 
+/** Müdürlüğü tanımsız kişinin birimi direktörlüğüyle birlikte ayırt edilir. */
+function unitGroupKey(person) {
+  const unit = organizationValue(person, 'unit');
+  return unitKey(person) || (unit && [directorateKey(person), '', unit].join(ORGANIZATION_PATH_SEPARATOR));
+}
+
 /** Birimlerin açık işleri. Birden çok birimden sorumlusu olan iş, her birimde bir kez sayılır. */
 export function unitLoad(load) {
-  return [...groupBy(load, (row) => unitKey(row.person) || organizationValue(row.person, 'unit') || '').entries()].map(([key, rows]) => {
+  return [...groupBy(load, (row) => unitGroupKey(row.person)).entries()].map(([key, rows]) => {
     const unique = (field) => [...new Map(rows.flatMap((row) => row[field]).map((task) => [task.id, task])).values()];
     const items = unique('items');
     return {

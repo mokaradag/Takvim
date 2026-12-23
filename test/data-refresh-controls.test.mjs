@@ -117,6 +117,21 @@ test('elle yenileme başarısızsa veri durumunun değişmesi başarı duyurusun
   }
 });
 
+test('eskiyen veri düğmede yazar, durum balonu yalnızca yenilemenin sonucunu taşır', async (t) => {
+  const { DataRefreshControl } = await import('../src/components/shell/DataRefreshControl.jsx');
+  const onceki = globalThis[CLIENT_STATE];
+  t.after(() => { globalThis[CLIENT_STATE] = onceki; });
+  globalThis[CLIENT_STATE] = { dataLifecycle: { dataStatus: 'ready', lastRefreshedAt: new Date(Date.now() - 6 * 3600 * 1000), reloadData: async () => ({ ok: true }) } };
+  const denetim = mountComponent(DataRefreshControl, {});
+  t.after(() => denetim.unmount());
+  const dugme = findElement(denetim.output, (el) => el.type === 'button');
+  assert.doesNotMatch(dugme.props.className, /is-quiet/);
+  assert.match(dugme.props['aria-label'], /Son güncelleme/);
+  const bildirim = findElement(denetim.output, (el) => el.props.role === 'status');
+  assert.equal(bildirim.props.children, '');
+  assert.doesNotMatch(bildirim.props.className, /is-visible/);
+});
+
 test('daha yeni yenilemenin gerisinde kalan hata çağırana başarısızlık olarak dönmez', () => {
   const requests = createDataRefreshRequestGuard();
   const first = requests.begin();

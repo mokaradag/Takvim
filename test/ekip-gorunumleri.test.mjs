@@ -7,6 +7,7 @@ import { groupByUnit, loadFrame, ownOrgFilter, teamRows, unownedTasks } from '..
 import { TEAM_VIEWS, resolveTeamView } from '../src/features/team/teamViews.js';
 import { addDays, fmtISO, startOfWeek, today as currentDay } from '../src/scheduling/dates/index.js';
 import { button, click, key, mountDom } from './helpers/clientDomHarness.mjs';
+import { CLIENT_STATE } from './helpers/clientComponentHarness.mjs';
 
 const { TeamView } = await import('../src/features/team/TeamView.jsx');
 
@@ -98,7 +99,7 @@ function mountTeam(t, { view = 'harita', tasks = LIVE, wide = true, projects = [
   window.matchMedia = () => ({ matches: wide, addEventListener() {}, removeEventListener() {} });
   const mounted = mountDom(TeamView, { view, onViewChange: (next) => calls.views.push(next) }, state);
   t.after(() => { mounted.unmount(); delete window.matchMedia; });
-  return { host: mounted.host, calls };
+  return { host: mounted.host, calls, load: (next) => { globalThis[CLIENT_STATE] = { ...state, tasks: next, workspace: { ...state.workspace, tasks: next } }; mounted.render(); } };
 }
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
@@ -122,6 +123,17 @@ test('yük hücresi sayıyı, çakışmayı ve görev listesini taşır', (t) =>
   assert.match(card.textContent, /Aynı gün en çok 2 iş[\s\S]*Görev a[\s\S]*Görev b/);
   click(card.querySelector('.hover-list-all'));
   assert.equal(document.querySelectorAll('.kpi-task-modal tbody tr').length, 2);
+});
+
+test('açık görev listesi, görev tamamlanınca kendi kümesinden düşürür', (t) => {
+  const { host, load } = mountTeam(t);
+  const late = [...host.querySelectorAll('.team-fact.is-late button, button.team-fact.is-late')][0];
+  click(late);
+  click(document.querySelector('.rich-tip.interactive .hover-list-all'));
+  assert.equal(document.querySelectorAll('.kpi-task-modal tbody tr').length, 1);
+  assert.match(document.querySelector('.kpi-task-modal tbody').textContent, /Görev c/);
+  load(LIVE.map((item) => (item.id === 'c' ? { ...item, status: 'done' } : item)));
+  assert.doesNotMatch(document.querySelector('.kpi-task-modal').textContent, /Görev c/);
 });
 
 test('kişiye basınca özet haritanın yanında açılır, kapanınca odak kişiye döner', (t) => {

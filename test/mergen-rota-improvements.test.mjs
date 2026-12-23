@@ -828,7 +828,8 @@ test('başarısız bir kayıt görev panelini rehin almaz', async () => {
   // sunucu bir alanı reddettiğinde ne "Tamam" ne de kapatma düğmesi çalışıyor,
   // uygulama donmuş görünüyordu.
   const provider = read('src/state/AppStateProvider.jsx');
-  assert.match(provider, /applyStateAction\(\{ type: 'task\/select', id: null \}\);\s*\n\s*return failedFlush \|\| \{ ok: true, value: null \};/);
+  // Seçim kayıt sonucuna bakılmadan düşer; yalnızca başka görev açıldıysa korunur (bkz. gorev-kapanisi.test.mjs).
+  assert.match(provider, /selectedTaskId === selectedTaskId\) \{\s*\n\s*applyStateAction\(\{ type: 'task\/select', id: null \}\);\s*\n\s*\}\s*\n\s*return failedFlush \|\| \{ ok: true, value: null \};/);
 
   // Davranış: başarısız temizleme sonrasında bile seçim düşer.
   const { appStateReducer: reducer } = await import('../src/state/appState.js');

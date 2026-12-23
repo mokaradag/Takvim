@@ -15,13 +15,14 @@ const COLUMNS = [
   count('late', 'Geciken', (row) => row.late.length, 'Geciken iş')
 ];
 
+/** Birden çok kişinin üzerindeki iş direktörlükte bir kez sayılır. */
+const distinctTasks = (members, field) => [...new Set(members.flatMap((member) => member[field]))];
+
 /** Kapsam seçilmediğinde direktörlükler; direktörlüğü tanımsız kişiler de kendi satırıyla görünür. */
 export function directorateSummaries(rows, options) {
   const groups = new Map(options.map((option) => [option.value, []]));
   for (const row of rows) groups.get(directorateKey(row.person) || UNASSIGNED_DIRECTORATE)?.push(row);
   const distinct = (members, level) => new Set(members.map(({ person }) => organizationValue(person, level)).filter(Boolean)).size;
-  // Birden çok kişinin üzerindeki iş direktörlükte bir kez sayılır.
-  const tasks = (members, field) => [...new Set(members.flatMap((member) => member[field]))];
   return options.map((option) => {
     const members = groups.get(option.value);
     return {
@@ -30,9 +31,9 @@ export function directorateSummaries(rows, options) {
       people: members.length,
       departments: distinct(members, 'department'),
       units: distinct(members, 'unit'),
-      open: tasks(members, 'open'),
-      active: tasks(members, 'active'),
-      late: tasks(members, 'late')
+      open: distinctTasks(members, 'open'),
+      active: distinctTasks(members, 'active'),
+      late: distinctTasks(members, 'late')
     };
   });
 }
@@ -58,7 +59,7 @@ export function TeamDirectory({ rows, options, onSelect }) {
             {['open', 'active', 'late'].map((field) => (
               <td key={field} data-align="number">
                 {summary[field].length
-                  ? <TaskMark className={field === 'late' ? 'is-count' : 'is-plain'} title={`${summary.name}: ${COLUMNS.find((column) => column.key === field).title.toLocaleLowerCase('tr-TR')}`} items={summary[field]} label={`${summary.name}: ${summary[field].length} ${COLUMNS.find((column) => column.key === field).title.toLocaleLowerCase('tr-TR')}`}>{summary[field].length}</TaskMark>
+                  ? <TaskMark className={field === 'late' ? 'is-count' : 'is-plain'} title={`${summary.name}: ${COLUMNS.find((column) => column.key === field).title.toLocaleLowerCase('tr-TR')}`} items={summary[field]} find={(team) => distinctTasks(team.rows.filter(({ person }) => directorateKey(person) === summary.key), field)} label={`${summary.name}: ${summary[field].length} ${COLUMNS.find((column) => column.key === field).title.toLocaleLowerCase('tr-TR')}`}>{summary[field].length}</TaskMark>
                   : <span className="is-quiet">0</span>}
               </td>
             ))}

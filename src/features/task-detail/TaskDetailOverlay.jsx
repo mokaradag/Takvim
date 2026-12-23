@@ -3,7 +3,7 @@ import { prepareTaskLifecycleIntent } from '../../state/appState.js';
 import { submitAssignmentCoordination } from '../../data/api/assignmentCoordinationClient.js';
 import { scheduleRequestItems } from '../schedule-change/scheduleRequestQueryState.js';
 import { useScheduleRequestQuery } from '../schedule-change/useScheduleRequestQuery.js';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   useAllPeople, useAllProjects, useAllTasks, useAssignmentScopeSicils, useCalendars, useTaskAssignmentScope, useCurrentUser,
   useScheduleRequests, useSelectedTask, useTaskCreationDraft, useTaskActions
@@ -33,6 +33,12 @@ function TaskEditor({
   const pendingRef = useRef(new Map());
   const seriesRef = useRef(false);
   const [generateSeries, setGenerateSeries] = useState(false);
+  const requestRef = useRef(false);
+  const [requestPending, setRequestPending] = useState(false);
+  const onRequestDraftChange = useCallback((pending) => {
+    requestRef.current = pending;
+    setRequestPending(pending);
+  }, []);
   const [dirty, setDirty] = useState(false);
   const saveRef = useRef(null);
   const mountedRef = useRef(true);
@@ -42,7 +48,7 @@ function TaskEditor({
   }, []);
   useEffect(() => registerTaskEditorDraft?.((id) => (
     id == null || id === task.id
-      ? pendingRef.current.size > 0 || seriesRef.current
+      ? pendingRef.current.size > 0 || seriesRef.current || requestRef.current
       : pendingRef.current.has(id)
   )), [registerTaskEditorDraft, task.id]);
   const isCreating = creationDraft?.task?.id === task.id;
@@ -205,6 +211,7 @@ function TaskEditor({
       if (saveRef.current) return;
       pendingRef.current.clear();
       seriesRef.current = false;
+      requestRef.current = false;
       return isCreating ? cancelTaskDraft() : closeTask();
     },
     onUpdate,
@@ -212,7 +219,7 @@ function TaskEditor({
     onDelete,
     isCreating,
     isSaving: saving,
-    hasUnsavedChanges: dirty || generateSeries,
+    hasUnsavedChanges: dirty || generateSeries || requestPending,
     saveError,
     creatorFallback: isCreating ? { ...currentUser, createdAt: creationDraft.createdAt } : null,
     canManageAssignees: isCreating ? canManageDraft : draftAccess.canManageAssignees,
@@ -268,6 +275,7 @@ function TaskEditor({
       return edit ? { ...item, ...edit.patch } : item;
     }) : tasks}
     savedTask={task}
+    onRequestDraftChange={onRequestDraftChange}
     onUpdateRelatedTask={onUpdate}
     generateSeries={generateSeries}
     onPrepareSeries={() => { seriesRef.current = true; setGenerateSeries(true); return { ok: true, staged: true }; }}

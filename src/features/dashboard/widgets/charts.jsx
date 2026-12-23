@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Icons } from '../../../components/icons.jsx';
 import { TR_DAYS, TR_MONTHS_LONG, fmt, fmtAxisDate } from '../../../scheduling/dates/index.js';
 import { HEALTH_LABELS, monthGrid, percent } from '../homeMetrics.js';
-import { EmptyNote, NumberTip, StackBar, TaskMark, VIZ_COLOR, loadSegments, useFit, useHome, useSize } from './parts.jsx';
+import { EmptyNote, NumberTip, StackBar, TaskMark, VIZ_COLOR, loadSegments, rowSegment, useFit, useHome, useSize } from './parts.jsx';
 
 const roundedColumn = (x, y, width, height, radius) => {
   const r = Math.min(radius, width / 2, height);
@@ -57,6 +57,7 @@ export function TrendChart({ model }) {
             className="is-band"
             title={`${fmtAxisDate(week.start)}–${fmtAxisDate(week.end)} arasında tamamlanan`}
             items={week.done}
+            find={(next) => next.weeks.find((item) => +item.end === +week.end)?.done}
             label={`${fmtAxisDate(week.start)} – ${fmtAxisDate(week.end)}: ${week.done.length} görev tamamlandı, ${week.due.length} görevin termini vardı`}
             style={{ left: index * step, width: step }}
             summary={<NumberTip rows={[['Tamamlanan', week.done.length, 'is-done'], ['Termini gelen', week.due.length, 'is-target']]} />}
@@ -66,6 +67,8 @@ export function TrendChart({ model }) {
     </div>
   );
 }
+
+const segmentItems = ({ id }) => ({ segments }) => segments.find((segment) => segment.id === id)?.items || [];
 
 /** Durum dağılımı: Levha tek yığın çubuk, diğer biçimler her noktası bir iş olan alan. */
 export function StatusChart({ model }) {
@@ -77,7 +80,7 @@ export function StatusChart({ model }) {
     <ul className="viz-legend-list">
       {segments.map((segment) => (
         <li key={segment.id}>
-          <TaskMark title={segment.label} items={segment.items} label={`${segment.label}: ${segment.value} görev, yüzde ${percent(segment.value, total)}`} summary={<p>{segment.explain}</p>}>
+          <TaskMark title={segment.label} items={segment.items} find={segmentItems(segment)} label={`${segment.label}: ${segment.value} görev, yüzde ${percent(segment.value, total)}`} summary={<p>{segment.explain}</p>}>
             <i style={{ background: VIZ_COLOR[segment.id] }} aria-hidden="true" />
             <span>{segment.label}</span>
             <b>{segment.value}</b>
@@ -92,7 +95,7 @@ export function StatusChart({ model }) {
       <div className="viz-status">
         <span className="viz-stack is-tall">
           {segments.map((segment) => (
-            <TaskMark key={segment.id} title={segment.label} items={segment.items} label={`${segment.label}: ${segment.value} görev`} style={{ flexGrow: segment.value, flexBasis: 0 }} buttonStyle={{ '--mark': VIZ_COLOR[segment.id] }} />
+            <TaskMark key={segment.id} title={segment.label} items={segment.items} find={segmentItems(segment)} label={`${segment.label}: ${segment.value} görev`} style={{ flexGrow: segment.value, flexBasis: 0 }} buttonStyle={{ '--mark': VIZ_COLOR[segment.id] }} />
           ))}
         </span>
         {legend}
@@ -135,7 +138,7 @@ export function LoadChart({ model, large, renderHead }) {
       {rows.map((row) => (
         <li key={row.id}>
           {renderHead(row)}
-          <StackBar name={row.name} segments={loadSegments(row)} scale={row.items.length / peak} />
+          <StackBar name={row.name} segments={loadSegments(row)} find={({ rows: next }, id) => rowSegment(next, row, loadSegments, id)} scale={row.items.length / peak} />
           <b>{row.items.length}</b>
         </li>
       ))}
@@ -168,6 +171,8 @@ function placeLabels(projects, { x, y, left, right, narrow }) {
   });
 }
 
+const healthItems = (row) => (row.overdue.length ? row.overdue : row.open);
+
 /** Plana göre beklenen ile gerçekleşen tamamlanma. Köşegenin altı planın gerisidir. */
 export function HealthChart({ model }) {
   const [ref, width, height] = useSize();
@@ -198,7 +203,8 @@ export function HealthChart({ model }) {
             key={row.id}
             className={`is-point is-${row.health}`}
             title={row.name}
-            items={row.overdue.length ? row.overdue : row.open}
+            items={healthItems(row)}
+            find={(next) => { const current = next.rows.find((item) => item.id === row.id); return current && healthItems(current); }}
             label={`${row.name}: tamamlanan yüzde ${row.progress}, plana göre yüzde ${row.expected}, ${HEALTH_LABELS[row.health]}`}
             style={{ left: x(row.expected), top: y(row.progress) }}
             summary={<NumberTip rows={[['Tamamlanan', `%${row.progress}`], ['Plana göre', `%${row.expected}`], ['Geciken', `${row.overdue.length} / ${row.items.length} görev`], ['Durum', HEALTH_LABELS[row.health]]]} />}
@@ -210,13 +216,13 @@ export function HealthChart({ model }) {
 }
 
 /** Eşit aralıklı sütunlar; değer sütunun üstünde yazılıdır. */
-export function ColumnRow({ columns }) {
+export function ColumnRow({ columns, find }) {
   const peak = Math.max(1, ...columns.map((column) => column.items.length));
   return (
     <ol className="viz-columns">
       {columns.map((column) => (
         <li key={column.id}>
-          <TaskMark title={column.title} items={column.items} label={`${column.title}: ${column.items.length} görev`} summary={column.summary}>
+          <TaskMark title={column.title} items={column.items} find={(model) => find(model, column.id)} label={`${column.title}: ${column.items.length} görev`} summary={column.summary}>
             <b>{column.items.length}</b>
             <span className="viz-column-track"><i style={{ height: `${(column.items.length / peak) * 100}%`, background: column.color, opacity: column.opacity }} /></span>
             <small>{column.label}</small>
@@ -256,7 +262,7 @@ export function DensityChart({ model }) {
           })}
         </svg>
         {days.map((day, index) => (
-          <TaskMark key={index} className="is-band" title={`${fmt(day.date)} teslimleri`} items={day.items} label={`${fmt(day.date)}: ${day.items.length} teslim`} style={{ left: index * step, width: step }} />
+          <TaskMark key={index} className="is-band" title={`${fmt(day.date)} teslimleri`} items={day.items} find={(next) => next.days.find((item) => +item.date === +day.date)?.items} label={`${fmt(day.date)}: ${day.items.length} teslim`} style={{ left: index * step, width: step }} />
         ))}
       </>}
     </div>
@@ -355,7 +361,7 @@ export function MonthCalendar() {
           const text = [fmt(day.date), day.holiday?.name, day.items.length ? `${day.items.length} teslim` : null].filter(Boolean).join(', ');
           if (!day.items.length) return <span key={day.key} className={className} title={day.holiday?.name} aria-label={day.holiday || day.today ? text : undefined} role={day.holiday || day.today ? 'img' : undefined}>{day.date.getDate()}</span>;
           return (
-            <TaskMark key={day.key} className={className} title={`${fmt(day.date)} teslimleri`} items={day.items} label={text} summary={day.holiday && <p>{day.holiday.name}</p>}>
+            <TaskMark key={day.key} className={className} title={`${fmt(day.date)} teslimleri`} items={day.items} find={(_model, home) => monthGrid(home.horizonTasks, month, home.today, home.calendar).find((item) => item.key === day.key)?.items} label={text} summary={day.holiday && <p>{day.holiday.name}</p>}>
               {day.date.getDate()}
               <i className={`${day.milestone ? 'is-milestone' : ''}${day.late ? ' is-late' : ''}`} aria-hidden="true">{day.milestone ? '' : day.items.length}</i>
             </TaskMark>
@@ -380,7 +386,7 @@ export function UrgencyMatrix({ model }) {
             {cells.map(({ band, items }) => (
               <td key={band.id}>
                 {items.length
-                  ? <TaskMark title={`${priority.label} · ${band.label}`} items={items} label={`${priority.label} öncelik, ${band.label}: ${items.length} görev`} buttonStyle={{ '--level': `${Math.round(18 + (items.length / peak) * 82)}%` }} className={items.length / peak > 0.45 ? 'is-strong' : ''}>{items.length}</TaskMark>
+                  ? <TaskMark title={`${priority.label} · ${band.label}`} items={items} find={(next) => next.rows.find((row) => row.priority.id === priority.id)?.cells.find((cell) => cell.band.id === band.id)?.items} label={`${priority.label} öncelik, ${band.label}: ${items.length} görev`} buttonStyle={{ '--level': `${Math.round(18 + (items.length / peak) * 82)}%` }} className={items.length / peak > 0.45 ? 'is-strong' : ''}>{items.length}</TaskMark>
                   : <span aria-label="Görev yok">·</span>}
               </td>
             ))}

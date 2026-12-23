@@ -131,14 +131,17 @@ export function HomeBoard({ items, scope, editing, onChange, widgetStyle, onWidg
   const startDrag = (id) => (event) => {
     if (event.button) return;
     const handle = event.currentTarget;
+    const { pointerId } = event;
     const before = latest.current;
-    handle.setPointerCapture(event.pointerId);
+    handle.setPointerCapture(pointerId);
     setDraggingId(id);
+    let active = true;
     let movedAt = 0;
     let ignored = null;
     const under = (point) => document.elementsFromPoint(point.clientX, point.clientY)
       .map((element) => element.closest?.('[data-widget]')).find(Boolean)?.dataset.widget;
     const move = (point) => {
+      if (point.pointerId !== pointerId) return;
       if (performance.now() - movedAt < REORDER_PAUSE_MS) return;
       const target = under(point);
       if (target !== ignored) ignored = null;
@@ -149,18 +152,22 @@ export function HomeBoard({ items, scope, editing, onChange, widgetStyle, onWidg
       requestAnimationFrame(() => {
         const next = under(point);
         ignored = next === id ? null : next;
+        // Sıra değişirken yeri değişen tutamaç yakaladığı imleci bırakır.
+        if (active && handle.isConnected) handle.setPointerCapture(pointerId);
       });
     };
-    const end = () => {
-      handle.removeEventListener('pointermove', move);
-      handle.removeEventListener('pointerup', end);
-      handle.removeEventListener('pointercancel', end);
+    const end = (point) => {
+      if (point.pointerId !== pointerId) return;
+      active = false;
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', end);
+      document.removeEventListener('pointercancel', end);
       setDraggingId(null);
       if (latest.current !== before) setPrevious(before);
     };
-    handle.addEventListener('pointermove', move);
-    handle.addEventListener('pointerup', end);
-    handle.addEventListener('pointercancel', end);
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', end);
+    document.addEventListener('pointercancel', end);
   };
 
   return (
@@ -192,12 +199,13 @@ export function HomeBoard({ items, scope, editing, onChange, widgetStyle, onWidg
                   setMessage(`${widgetById(item.id).name} kaldırıldı.`);
                   const neighbour = visible[index + 1] || visible[index - 1];
                   if (neighbour) focusGrip(neighbour.id);
+                  else requestAnimationFrame(() => grid.current?.querySelector('.home-empty')?.focus());
                 }}
               />
             )}
           />
         ))}
-        {!visible.length && <p className="home-empty">Bu sayfada bileşen yok. {editing ? 'Yandaki katalogdan ekleyin.' : '“Düzenle” ile ekleyebilirsiniz.'}</p>}
+        {!visible.length && <p className="home-empty" tabIndex={-1}>Bu sayfada bileşen yok. {editing ? 'Yandaki katalogdan ekleyin.' : '“Düzenle” ile ekleyebilirsiniz.'}</p>}
       </div>
       {editing && (
         <EditPanel

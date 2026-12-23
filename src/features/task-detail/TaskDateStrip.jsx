@@ -1,6 +1,7 @@
 'use client';
 import { useRef, useState } from 'react';
-import { diffDays, fmt, fmtAxisDate, fmtISO, today } from '../../scheduling/dates/index.js';
+import { useTodayKey } from '../../hooks/useTodayKey.js';
+import { diffDays, fmt, fmtAxisDate } from '../../scheduling/dates/index.js';
 import { movePlan, stripFrame, stripPlace, stripTicks } from './taskDateStrip.js';
 
 const pct = (value) => `${value}%`;
@@ -21,7 +22,7 @@ export function TaskDateStrip({ task, baseline = null, onChange = null }) {
   const [message, setMessage] = useState('');
   const area = useRef(null);
   const frameRef = useRef(null);
-  const todayIso = fmtISO(today());
+  const todayIso = useTodayKey();
   const milestone = Boolean(task.milestone || task.isMilestone);
   const plan = { plannedStart: task.plannedStart, plannedFinish: task.plannedFinish, ...preview, milestone };
   if (!preview) {

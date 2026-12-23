@@ -37,6 +37,11 @@ export function useAssignmentRequestDraft({ assignmentScopeOnly, canManageAssign
     setRequested((current) => current.filter((item) => String(item.sicil) !== String(sicil)));
   }, []);
 
+  const reset = useCallback(() => {
+    setRequested([]);
+    setNote('');
+  }, []);
+
   const payload = useMemo(() => (requested.length ? {
     assigneeSicils: requested.map((person) => Number(person.sicil)),
     message: note.trim()
@@ -49,6 +54,7 @@ export function useAssignmentRequestDraft({ assignmentScopeOnly, canManageAssign
     canAssignDirectly,
     requestAssignee,
     cancelRequest,
+    reset,
     assignmentRequest: payload
   };
 }

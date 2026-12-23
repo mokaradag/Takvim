@@ -98,6 +98,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   }, [taskPreferenceKey]);
   const taskCreationDraftRef = useRef(null);
   const editorDraftsRef = useRef(createTaskEditorDraftRegistry());
+  const taskOpeningRef = useRef(0);
   const loadRequestGuardRef = useRef(createDataRefreshRequestGuard());
   const loadSingleFlightRef = useRef(createDataRefreshSingleFlight());
   // Zil kutusu okumalarının gönderim sırası (bkz. appState ·
@@ -236,6 +237,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     if (stateRef.current.workspaceMode === 'project' && stateRef.current.selectedProjectId !== task.projectId) {
       applyStateAction({ type: 'workspace/select', selectedProjectId: task.projectId, workspaceMode: 'project' });
     }
+    taskOpeningRef.current += 1;
     applyStateAction({ type: 'task/select', id: task.id });
     return { ok: true, value: task };
   }, [applyStateAction, confirmTaskLeave, reloadData]);
@@ -260,10 +262,15 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       return { ok: true, value: null };
     }
     const selectedTaskId = stateRef.current.selectedTaskId;
+    const opening = taskOpeningRef.current;
     const failedFlush = selectedTaskId
       ? firstFailedResult(await persistence.flushTaskUpdates([selectedTaskId]))
       : null;
-    applyStateAction({ type: 'task/select', id: null });
+    // Kapanış kendi açtığı göreve aittir: yazma sürerken açılan başka bir görevi
+    // ve oradaki taslağı kapatmaz.
+    if (opening === taskOpeningRef.current && stateRef.current.selectedTaskId === selectedTaskId) {
+      applyStateAction({ type: 'task/select', id: null });
+    }
     return failedFlush || { ok: true, value: null };
   }, [applyStateAction, persistence]);
 

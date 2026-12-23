@@ -22,15 +22,17 @@ export function PersonButton({ row, note, open, onOpen }) {
 export function LateCount({ row }) {
   if (!row.late.length) return <span className="is-quiet">0</span>;
   return (
-    <TaskMark className="is-count" title={`${row.person.name}: geciken`} items={row.late} label={`${row.person.name}: ${row.late.length} geciken görev`}>
+    <TaskMark className="is-count" title={`${row.person.name}: geciken`} items={row.late} find={(team) => team.row(row.person.id)?.late} label={`${row.person.name}: ${row.late.length} geciken görev`}>
       {row.late.length}
     </TaskMark>
   );
 }
 
+const weekItems = (load) => (load.clash ? [...new Set([...load.items, ...load.clash.items])] : load.items);
+
 function LoadCell({ row, week }) {
   const load = row.weeks[week.index];
-  const items = load.clash ? [...new Set([...load.items, ...load.clash.items])] : load.items;
+  const items = weekItems(load);
   if (!items.length) return <td className="team-load"><span className="team-load-empty"><span className="sr-only">0</span></span></td>;
   const clash = load.clash && `${fmtAxisDate(load.clash.date)} günü ${load.clash.items.length} teslim birden var.`;
   return (
@@ -38,6 +40,7 @@ function LoadCell({ row, week }) {
       <TaskMark
         title={`${row.person.name}, ${week.title}`}
         items={items}
+        find={(team) => { const next = team.row(row.person.id); return next && weekItems(next.weeks[week.index]); }}
         label={`${row.person.name}, ${week.title}: aynı gün en çok ${load.peak} iş. ${clash || ''}`}
         summary={<p>Aynı gün en çok {load.peak} iş. {clash}</p>}
       >

@@ -1,8 +1,9 @@
 'use client';
 import { useMemo } from 'react';
+import { actualIdComparisonKey } from '../../domain/identity/actualId.js';
 import { useAppState, useDataLifecycleState } from '../AppStateProvider';
 import { canResolveTaskAssignee, selectAssignableProjects } from '../appState';
-import { taskAssignableProjects } from '../projectWritePolicy.js';
+import { canWriteProject, taskAssignableProjects } from '../projectWritePolicy.js';
 import { selectPrimaryBaselineForProject, selectTaskBaselineSnapshot } from '../selectors/baselineSelectors';
 import { selectProjectSchedule, selectTaskSchedule } from '../selectors/scheduleSelectors';
 
@@ -20,10 +21,13 @@ export function useAllProjects() { return useAppState().projects; }
 export function useTaskAssignableProjects() {
   const { projects, assignableProjects, tasks, people, currentUser, session, isExecutive, isSystemAdmin, assignmentScopeSicils } = useAppState();
   return useMemo(() => {
+    const assignable = new Set((assignableProjects || []).map((project) => actualIdComparisonKey(project?.id)));
     const state = { people, currentUser, session, isExecutive, isSystemAdmin, assignmentScopeSicils };
     // Kişi kapsamını projeden yalnız erişim düzeyi belirler (taskPersonnelScope).
     const eligibility = new Map();
     return taskAssignableProjects({ projects, assignableProjects, tasks }).filter((project) => {
+      // Yalnızca kendine görev açabilen kullanıcıda sorumlu bellidir; kapsamda kişi aranmaz.
+      if (!canWriteProject(project) && !assignable.has(actualIdComparisonKey(project.id))) return currentUser?.id != null;
       const level = project.accessLevel;
       if (!eligibility.has(level)) eligibility.set(level, canResolveTaskAssignee(state, project));
       return eligibility.get(level);

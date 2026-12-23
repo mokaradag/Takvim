@@ -1,10 +1,11 @@
 // MERGEN Rota · Ana sayfa bileşenleri: katalog, düzen kaydı, hesaplar, sütun süzgeci ve yerinde düzenleme.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createElement } from 'react';
+import { act, createElement } from 'react';
 import test from 'node:test';
 
 import { button, click, columnFilter, key, mountDom } from './helpers/clientDomHarness.mjs';
+import { CLIENT_STATE } from './helpers/clientComponentHarness.mjs';
 import { filterState } from './helpers/columnFilterFixtures.mjs';
 import { columnOptions, matchesColumn, matchesColumns, sortByColumn } from '../src/components/tableColumns.js';
 import {
@@ -12,7 +13,7 @@ import {
   resizeWidget, storeHomeLayout, widgetAvailable, widgetById
 } from '../src/features/dashboard/homeLayout.js';
 import {
-  baselineSlips, dependencyRisks, deliveryDensity, floatRanking, healthLevel, labelBreakdown, monthGrid, nextRecurrences, numberCards,
+  availablePeople, baselineSlips, dependencyRisks, deliveryDensity, floatRanking, healthLevel, labelBreakdown, monthGrid, nextRecurrences, numberCards,
   onTimeDelivery, openMilestones, planCurve, projectHealth, startingSoon, teamLoad, todayPlan, unitLoad, urgencyMatrix, weeklyDeliveries
 } from '../src/features/dashboard/homeMetrics.js';
 import { WIDGET_STYLES, resolveWidgetStyle } from '../src/features/dashboard/widgetStyles.js';
@@ -258,6 +259,20 @@ test('kişi yükü geciken, bu hafta ve sonrası olarak bölünür; işi olmayan
   assert.deepEqual([unit.people, unit.items.length], [2, 3]);
 });
 
+test('müsait kişiler araya tatil girse de on iş gününü sayar', () => {
+  // 26 Ekim 2026 pazartesi: aynı hafta 29 Ekim resmî tatildir.
+  const [row] = availablePeople([{ name: 'Ayşe', items: [] }], new Date(2026, 9, 26), [], []);
+  assert.equal(row.freeDays, 10);
+  assert.ok(row.daily.length > 12);
+});
+
+test('müdürlüğü tanımsız iki kişinin aynı adlı birimleri direktörlükle ayrılır', () => {
+  const row = (id, directorate) => ({ person: { id, organization: { directorate, unit: 'Test' } }, items: [work(id)], late: [], week: [], rest: [] });
+  const units = unitLoad([row('a', 'Hava'), row('b', 'Kara')]);
+  assert.deepEqual(units.map((unit) => [unit.name, unit.people]), [['Test', 1], ['Test', 1]]);
+  assert.notEqual(units[0].id, units[1].id);
+});
+
 test('etiketi olmayan iş kaybolmaz; kilometre taşları terminle sıralanır', () => {
   assert.deepEqual(labelBreakdown([work('a', { keyword: 'Test' }), work('b', { keyword: ' ' })], TODAY).map((row) => row.label), ['Etiketsiz', 'Test']);
   assert.deepEqual(openMilestones([
@@ -315,7 +330,7 @@ function mountHome({ layout: initialLayout = '', focus = 'projects', ...props } 
   });
   const Screen = (screenProps) => createElement(TaskOrganizationFilterProvider, null, createElement(DashboardView, screenProps));
   const view = mountDom(Screen, next(), filterState());
-  return { ...view, saved, refresh: () => view.render(next()), order: () => [...view.host.querySelectorAll('[data-widget]')].map((node) => node.dataset.widget) };
+  return { ...view, saved, load: (state) => { globalThis[CLIENT_STATE] = state; view.render(next()); }, refresh: () => view.render(next()), order: () => [...view.host.querySelectorAll('[data-widget]')].map((node) => node.dataset.widget) };
 }
 
 test('yerinde düzenleme: ok tuşu taşır, boyut ve kaldırma kaydedilir, geri al son adımı döndürür', () => {
@@ -383,6 +398,54 @@ test('sayı kartı ayrıntı penceresini, grafik düğmesi aynı sayıların tab
     assert.match(dialog.textContent, /Toplam görev/);
     assert.ok(dialog.querySelector('.task-breakdown'));
   } finally { home.unmount(); }
+});
+
+test('açık ayrıntı listesi kaydedilen görevle birlikte yenilenir', () => {
+  const home = mountHome({ layout: 'projects:status' });
+  try {
+    click([...home.host.querySelectorAll('.viz-legend-list button')].find((node) => node.textContent.includes('Geciken')));
+    click(document.querySelector('.rich-tip.interactive .hover-list-all'));
+    const text = () => document.querySelector('.kpi-task-modal').textContent;
+    assert.match(text(), /Alfa görevi/);
+    // Bütün işler tamamlanır: küme boşalır, eski üyeler listede kalmaz.
+    const state = filterState();
+    const done = (tasks) => tasks.map((task) => ({ ...task, status: 'done', actualFinish: '2026-09-16' }));
+    home.load({ ...state, tasks: done(state.tasks), workspace: { ...state.workspace, tasks: done(state.workspace.tasks) } });
+    assert.doesNotMatch(text(), /görevi/);
+  } finally { home.unmount(); }
+});
+
+test('son bileşen kaldırılınca odak boş sayfanın açıklamasına geçer', async () => {
+  const home = mountHome({ layout: 'projects:status' });
+  try {
+    click(button('Düzenle', home.host));
+    click(button('Durum dağılımı: kaldır', home.host));
+    home.refresh();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    assert.equal(document.activeElement, home.host.querySelector('.home-empty'));
+  } finally { home.unmount(); }
+});
+
+test('sürükleme tutamaç yer değiştirse de belgede biter ve dinleyici bırakmaz', () => {
+  const home = mountHome({ layout: 'projects:counts,status' });
+  const event = (type, fields = {}) => Object.assign(new MouseEvent(type, { bubbles: true, clientX: 10, clientY: 10 }), { pointerId: 7, ...fields });
+  const { elementFromPoint } = document;
+  try {
+    click(button('Düzenle', home.host));
+    const grip = home.host.querySelector('[data-widget="status"] .widget-grip');
+    grip.setPointerCapture = () => {};
+    document.elementFromPoint = () => home.host.querySelector('[data-widget="counts"]');
+    act(() => grip.dispatchEvent(event('pointerdown')));
+    assert.ok(home.host.querySelector('[data-widget="status"].is-dragging'));
+    // Bırakma olayı artık tutamağa değil belgeye gelir; başka parmağın olayı sürüklemeyi bitirmez.
+    act(() => document.dispatchEvent(event('pointerup', { pointerId: 8 })));
+    assert.ok(home.host.querySelector('.is-dragging'));
+    act(() => document.dispatchEvent(event('pointerup')));
+    assert.equal(home.host.querySelector('.is-dragging'), null);
+    const { length } = home.saved;
+    act(() => document.dispatchEvent(event('pointermove')));
+    assert.equal(home.saved.length, length);
+  } finally { document.elementFromPoint = elementFromPoint; home.unmount(); }
 });
 
 test('kırılım satırı süzer, ikinci basış kaldırır; uzun kırılım kısaltılmış açılır', () => {
