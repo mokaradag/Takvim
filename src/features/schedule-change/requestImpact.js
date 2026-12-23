@@ -1,7 +1,6 @@
 import { extractActualId } from '../../domain/identity/actualId.js';
-import { applyDependencyLag, depId, finishStartBound, relTypeOf } from '../../scheduling/dependencies/index.js';
-import { moveToWorkingDay, resolveTaskCalendar } from '../../scheduling/calendars/index.js';
-import { diffDays } from '../../scheduling/dates/index.js';
+import { dependencyBreach, depId, relTypeOf } from '../../scheduling/dependencies/index.js';
+import { resolveTaskCalendar } from '../../scheduling/calendars/index.js';
 import { requestDates } from './scheduleChangePresentation.js';
 
 const idOf = (value) => extractActualId(value) ?? value;
@@ -38,14 +37,9 @@ export function scheduleImpact(request, tasks = [], projects = [], calendars = [
       if (idOf(depId(dependency)) !== id) return false;
       const type = relTypeOf(dependency);
       if (type[0] === 'S' ? !startMoves : !finishMoves) return false;
-      const source = type[0] === 'S' ? proposed.plannedStart : proposed.plannedFinish;
-      const target = type[1] === 'S' ? other.plannedStart : other.plannedFinish;
-      const calendar = resolveTaskCalendar(other, projects, calendars);
-      const lagged = source && type !== 'FS' && applyDependencyLag(source, dependency, calendar);
-      const bound = type === 'FS' ? source && finishStartBound(source, dependency, calendar)
-        : lagged && moveToWorkingDay(lagged, calendar, 1);
-      if (!target || !bound) incomplete = true;
-      return Boolean(target && bound && diffDays(target, bound) < 0);
+      const breach = dependencyBreach(dependency, proposed, other, resolveTaskCalendar(other, projects, calendars));
+      if (breach === null) incomplete = true;
+      return breach === true;
     })) : null;
   return {
     task, successors, incomplete,

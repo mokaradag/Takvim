@@ -129,6 +129,7 @@
   --status-overdue: #ee6630;
   --status-watch: #e8b04a;
   --viz-todo: #4b5672;
+  --viz-todo-line: #8793b1;
   --viz-grid: rgb(190 210 255 / 10%);
   --status-progress-ink: #9db8fb;
   --status-done-ink: #5fd3c0;
@@ -144,6 +145,13 @@
 
   /* Seçim denetimleri: seçili dilimin yüzeyi ve kapalı anahtarın izi. */
   --segment-thumb: oklch(36% 0.05 260);
+  /* Simge tonları: anlamlı simgeyi renklendirir, metin ve dolgu taşımaz.
+     Kırmızı yalnız gecikme ve silme, turuncu yalnız bugün içindir. */
+  --tone-blue: #8fb1f5;
+  --tone-teal: #5fd3c0;
+  --tone-amber: #eab464;
+  --tone-violet: #bba6f7;
+  --tone-today: #ff8a5c;
   --switch-off: oklch(54% 0.02 262deg);
   /* Girdi sınırları bitişik yüzeye karşı en az 3:1 karşıtlık sağlar. */
   --control-border: oklch(52% 0.022 262deg);
@@ -181,6 +189,7 @@
   --status-overdue: #d9430f;
   --status-watch: #9a6500;
   --viz-todo: #b9c4d9;
+  --viz-todo-line: #6d7a96;
   --viz-grid: rgb(20 40 90 / 9%);
   --status-progress-ink: #1c4fb4;
   --status-done-ink: #00695e;
@@ -192,6 +201,11 @@
   --selection-line: var(--brand-blue);
   --selection-ink: var(--brand-blue);
   --segment-thumb: var(--bg-elev);
+  --tone-blue: #1c4fb4;
+  --tone-teal: #00796b;
+  --tone-amber: #9a5b00;
+  --tone-violet: #6a45bd;
+  --tone-today: #c43e10;
   --switch-off: oklch(62% 0.02 262deg);
   /* Girdi sınırları bitişik yüzeye karşı en az 3:1 karşıtlık sağlar. */
   --control-border: oklch(64% 0.022 262deg);
@@ -1055,44 +1069,6 @@ img.avatar-photo {
   .cal-month-picker { margin-left: 0; }
 }
 
-/* Eski Gantt çubuk ve satır yardımcıları */
-
-.gantt-bar.done {
-  background: color-mix(in oklab, var(--bar-color) 55%, transparent);
-  color: color-mix(in oklab, var(--bar-color) 30%, var(--text));
-}
-.theme-dark .gantt-bar.done { color: var(--text); }
-.gantt-bar.done::after {
-  content: "✓";
-  margin-left: auto;
-  font-size: 11px;
-}
-.gantt-group-header {
-  padding: 0 14px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-bottom: 1px solid var(--border-strong);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: none;
-  color: var(--text);
-  background: color-mix(in oklab, var(--text) 4%, var(--bg-elev));
-  box-sizing: border-box;
-  transition: background 0.12s;
-  user-select: none;
-}
-.gantt-group-header:hover {
-  background: color-mix(in oklab, var(--accent) 6%, var(--bg-elev));
-}
-.gantt-group-header.collapsed {
-  background: color-mix(in oklab, var(--text) 2%, var(--bg-elev));
-}
-.gh-chevron { color: var(--text-dim); }
-.gantt-group-header.right { background: var(--bg); }
-
 /* Ayrıntı çekmecesi */
 .drawer-backdrop {
   position: fixed; inset: 0;
@@ -1396,6 +1372,7 @@ img.avatar-photo {
 .rich-tip-body .rt-row .rt-ico { color: var(--tip-accent); display: inline-flex; flex-shrink: 0; }
 .rich-tip-body .rt-label { color: var(--text-dim); font-size: 11.5px; }
 .rich-tip-body .rt-val { color: var(--text); font-weight: 600; margin-left: auto; font-variant-numeric: tabular-nums; }
+.rich-tip-body .rt-val.is-late { color: var(--status-overdue-ink); }
 
 .rich-tip-body .rt-sep {
   height: 1px;
@@ -1829,370 +1806,8 @@ th[data-align="number"] .col-th { flex-direction: row-reverse; }
 }
 
 /* Gantt ayrıntıları */
-.gantt-wrap {
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--bg-elev);
-  overflow: hidden;
-  display: grid;
-  grid-template-columns: var(--gantt-left-w, 380px) 1fr;
-  position: relative;
-}
-.gantt-left {
-  border-right: 1px solid var(--border);
-  background: var(--bg-elev);
-  display: block;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  position: relative;
-  z-index: 1;
-  scrollbar-width: none;
-}
-.gantt-left::-webkit-scrollbar { width: 0; height: 0; }
-.gantt-left-head {
-  display: grid;
-  grid-template-columns: var(--gantt-left-cols, 1fr 78px 78px);
-  align-items: center;
-  height: 56px;
-  padding: 6px 12px;
-  font-size: 12px;
-  font-weight: 550;
-  color: var(--table-head-fg);
-  border-bottom: 1px solid var(--border);
-  background: var(--table-head-bg);
-  gap: 6px;
-  position: sticky;
-  top: 0;
-  z-index: 6;
-}
-
-.gantt-task-row {
-  display: grid;
-  grid-template-columns: var(--gantt-left-cols, 1fr 78px 78px);
-  align-items: center;
-  gap: 6px;
-  padding: 0 12px;
-  height: 38px;
-  border-bottom: 1px solid var(--border);
-  font-size: 12.5px;
-  color: var(--text);
-  transition: background 0.12s;
-  box-sizing: border-box;
-}
-.gantt-task-row:hover { background: var(--bg-hover); }
-.gantt-task-row .tr-name {
-  display: flex; align-items: center; gap: 6px;
-  min-width: 0;
-}
-.gantt-task-row .tr-name span {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.gantt-task-row .tr-date {
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  color: var(--text-muted);
-}
-.gantt-task-row .tr-date.overdue { color: var(--status-overdue-ink); font-weight: 600; }
-
-.gantt-day-strip {
-  display: grid;
-  height: 56px;
-  border-bottom: 1px solid var(--border);
-  position: sticky;
-  top: 0;
-  background: var(--table-head-bg);
-  z-index: 5;
-  box-sizing: border-box;
-}
-.gantt-day-cell {
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  padding: 4px 2px 4px;
-  text-align: center;
-  font-size: 10.5px;
-  color: var(--text-dim);
-  font-variant-numeric: tabular-nums;
-  position: relative;
-}
-.gantt-day-cell .dmon {
-  position: absolute;
-  top: 6px;
-  left: 4px;
-  font-size: 9.5px;
-  color: var(--text-dim);
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: none;
-  white-space: nowrap;
-}
-.gantt-day-cell .ddow {
-  font-size: 9px;
-  color: var(--text-dim);
-  font-weight: 500;
-}
-.gantt-day-cell .dnum {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-}
-.gantt-day-cell.weekend .dnum { color: var(--text-muted); }
-.gantt-day-cell.weekend { background: color-mix(in oklab, var(--text-dim) 5%, transparent); }
-.gantt-day-cell.holiday {
-  background: color-mix(in oklab, var(--status-overdue) 10%, transparent);
-}
-.gantt-day-cell.holiday .dnum { color: var(--status-overdue-ink); }
-.gantt-day-cell.today .dnum {
-  background: var(--accent-fill);
-  color: var(--accent-fg);
-  display: inline-grid; place-items: center;
-  width: 22px; height: 22px; border-radius: 99px;
-  margin: 0 auto;
-}
-
-/* Uzak ölçek: yıllar ve aylar. Yıl adı, yıl boyunca ekranda kalır. */
-.gantt-month-strip { display: block; }
-
-.gantt-year,
-.gantt-month {
-  position: absolute;
-  overflow: clip;
-  box-sizing: border-box;
-  border-left: 1px solid var(--border);
-  white-space: nowrap;
-}
-
-.gantt-year {
-  top: 0;
-  height: 28px;
-  color: var(--text);
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 28px;
-}
-
-.gantt-year span {
-  position: sticky;
-  left: 0;
-  padding: 0 8px;
-}
-
-.gantt-month {
-  top: 28px;
-  height: 28px;
-  padding: 0 6px;
-  color: var(--text-dim);
-  font-size: 11px;
-  line-height: 26px;
-}
-
-.gantt-month.is-current {
-  color: var(--text);
-  font-weight: 700;
-}
-
-.gantt-month-line {
-  position: absolute;
-  top: 56px;
-  bottom: 0;
-  z-index: 0;
-  width: 1px;
-  background: var(--border);
-  pointer-events: none;
-}
-
-.gantt-month-line.is-year { background: var(--border-strong); }
-
-/* Çubuğu ekran dışında kalan satırın kenarındaki tarih. */
-.gantt-jump {
-  position: absolute;
-  left: 0;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  pointer-events: none;
-}
-
-.gantt-jump.is-after { justify-content: flex-end; }
-
-.gantt-jump button {
-  position: sticky;
-  left: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 24px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 7px;
-  background: var(--bg-elev);
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  pointer-events: auto;
-}
-
-.gantt-jump.is-after button {
-  right: 8px;
-  left: auto;
-}
-
-.gantt-jump button:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.gantt-right {
-  position: relative;
-  overflow: auto;
-  cursor: grab;
-  user-select: none;
-}
-.gantt-right.is-panning { cursor: grabbing; }
-
-/* Odak halkası kırpan ana kutunun içinde kalır. */
-.gantt-right:focus-visible { outline-offset: -2px; }
-.gantt-right.is-panning * { cursor: grabbing !important; }
-
-.gantt-weekend-stripe {
-  position: absolute;
-  top: 56px;
-  bottom: 0;
-  background: color-mix(in oklab, var(--text-dim) 5%, transparent);
-  pointer-events: none;
-  z-index: 0;
-}
-.gantt-holiday-stripe {
-  position: absolute;
-  top: 56px;
-  bottom: 0;
-  background: repeating-linear-gradient(
-    135deg,
-    color-mix(in oklab, var(--status-overdue) 10%, transparent) 0 6px,
-    transparent 6px 12px
-  );
-  pointer-events: none;
-  z-index: 0;
-}
-.gantt-holiday-stripe::after {
-  content: "";
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 100%;
-  border-left: 1px solid color-mix(in oklab, var(--status-overdue) 30%, transparent);
-  border-right: 1px solid color-mix(in oklab, var(--status-overdue) 30%, transparent);
-}
-
-.gantt-today-marker {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--line-today);
-  z-index: 3;
-  pointer-events: none;
-}
-
-.gantt-today-marker::before {
-  content: "Bugün";
-  position: absolute;
-  top: 2px;
-  left: 4px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--bg-elev);
-  color: var(--status-overdue-ink);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.gantt-due {
-  position: absolute;
-  z-index: 2;
-  width: 1px;
-  height: 30px;
-  background: var(--line-due);
-  pointer-events: none;
-}
-
-.gantt-due.is-late { background: var(--line-due-late); }
-
-.gantt-bar {
-  position: absolute;
-  height: 22px;
-  top: 8px;
-  border-radius: 5px;
-  /* Veri rengi tanınır kalır, beyaz etiket için koyulaştırılır (AA). İlerleme
-     katmanı bundan da koyudur (bkz. GanttView · WbsGanttView). */
-  background: color-mix(in oklab, var(--bar-color) 74%, black);
-  display: flex;
-  align-items: center;
-  padding: 0 8px;
-  font-size: 11px;
-  font-weight: 600;
-  color: white;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-  transition: box-shadow 0.12s, transform 0.12s;
-  z-index: 1;
-}
-
-.gantt-bar:hover {
-  box-shadow: 0 0 0 2px color-mix(in oklab, var(--bar-color) 50%, transparent);
-  transform: translateY(-1px);
-}
-
-
-/* Koyu temada koyulaştırılmış dolgu koyu zaman çizelgesine yaklaşır; aralığın
-   başı, sonu ve süresi okunur kalsın diye çubuk kendi renginin açık bir
-   tonuyla çerçevelenir. Çerçeve dış çizgidir: ilerleme katmanının da üstünde
-   çizilir, yerleşimi değiştirmez ve beyaz etiketin karşıtlığına dokunmaz. */
-.theme-dark .gantt-bar {
-  outline: 1px solid color-mix(in oklab, var(--bar-color) 55%, white);
-  outline-offset: -1px;
-}
-
-.dep-arrow path {
-  stroke: var(--text-muted);
-  stroke-width: 1.1;
-  fill: none;
-  opacity: 0.55;
-}
-
-.dep-arrow.hot path {
-  stroke: var(--accent);
-  opacity: 1;
-}
-
-
-.dep-arrow .lbl {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  fill: var(--text);
-  font-family: var(--font-mono);
-}
-
-.dep-arrow .lbl-bg {
-  fill: var(--bg-elev);
-  stroke: var(--border-strong);
-}
-
 /* Hareketli sayım değeri */
 .counter { font-variant-numeric: tabular-nums; }
-
-/* Gantt sol bölümünde satır vurgusu */
-.gantt-task-row.hot {
-  background: var(--accent-soft);
-}
 
 /* Grafik üzerinde imleç hizalama noktası */
 .chart-crosshair {
@@ -2263,76 +1878,6 @@ th[data-align="number"] .col-th { flex-direction: row-reverse; }
 .day-event-row .de-bar {
   width: 3px; height: 28px; border-radius: 2px; flex-shrink: 0;
 }
-
-/* Gantt özet görevleri ve sütun anahtarları */
-/* Özet (rollup) çubuğu göstergedeki gibi nötr metin tonundadır: kullanıcı
-   vurgusunu izlemez, böylece turuncu ya da gül vurgu kritik yol ve kilometre
-   taşı kırmızısıyla karışmaz. */
-.gantt-summary-bar {
-  position: absolute;
-  height: 14px;
-  top: 12px;
-  background: color-mix(in oklab, var(--text) 14%, var(--bg-elev-2));
-  border: 1px solid color-mix(in oklab, var(--text) 40%, transparent);
-  border-radius: 3px;
-  z-index: 2;
-  pointer-events: none;
-}
-.gantt-summary-bar::before,
-.gantt-summary-bar::after {
-  content: "";
-  position: absolute;
-  bottom: -5px;
-  width: 0; height: 0;
-  border-top: 6px solid color-mix(in oklab, var(--text) 62%, var(--bg));
-}
-.gantt-summary-bar::before { left: 0; border-right: 6px solid transparent; }
-.gantt-summary-bar::after { right: 0; border-left: 6px solid transparent; }
-.gantt-summary-bar .summary-progress {
-  position: absolute;
-  top: 3px; bottom: 3px;
-  left: 0;
-  background: color-mix(in oklab, var(--text) 78%, var(--bg));
-  border-radius: 2px;
-}
-.gantt-milestone {
-  position: absolute;
-  width: 16px; height: 16px;
-  top: 11px;
-  background: var(--milestone-color, var(--status-overdue));
-  transform: rotate(45deg);
-  z-index: 3;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.25);
-}
-
-/* Gantt sütun anahtarı açılırı */
-.gantt-cols-pop {
-  position: absolute;
-  background: var(--bg-elev);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-md);
-  box-shadow: var(--shadow-lg);
-  padding: 6px;
-  z-index: var(--z-popover);
-  min-width: 220px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.gantt-cols-pop .gp-head {
-  padding: 6px 10px 4px;
-  font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em;
-  text-transform: none; color: var(--text-dim);
-}
-.gantt-cols-pop label {
-  display: flex; align-items: center; gap: 8px;
-  padding: 6px 10px;
-  border-radius: 5px;
-  font-size: 12.5px;
-  color: var(--text);
-  cursor: pointer;
-}
-.gantt-cols-pop label:hover { background: var(--bg-hover); }
 
 /* Portföy risk kartları */
 
@@ -2540,18 +2085,6 @@ th[data-align="number"] .col-th { flex-direction: row-reverse; }
 }
 
 /* Çubuk satırında etkileşimli grafik ipucu */
-
-/* Gantt başlığında sütunları özelleştir düğmesi */
-.gantt-left-head .cols-btn {
-  width: 22px; height: 22px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  display: inline-grid; place-items: center;
-  color: var(--text-dim);
-  margin-left: auto;
-}
-.gantt-left-head .cols-btn:hover { background: var(--bg-hover); color: var(--text); border-color: var(--border); }
 
 /* MERGEN markası: amblem sayfa başlığı ve marka yazısı */
 :root {

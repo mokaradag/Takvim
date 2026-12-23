@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { bucketCalendarTasks, taskCalendarDate } from '../src/features/calendar/calendarTaskBucketing.js';
+import { ganttTaskOrder } from '../src/features/gantt/ganttRows.js';
 import { taskProgressValue, taskSortValue } from '../src/features/tasks/taskDisplayValues.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -56,17 +57,18 @@ test('Görevler gerçekleşen tarihi, Gantt planlanan tarihi sıralama anlamı o
   assert.equal(taskSortValue(task, 'plannedFinish', 'effective'), '2026-08-12');
 
   const tasksView = read('src/features/tasks/TasksView.jsx');
-  const ganttView = read('src/features/gantt/GanttView.jsx');
   assert.match(tasksView, /dateMode: 'effective'/);
   assert.match(tasksView, /taskSortValue\(a, sort\.key, 'effective'\)/);
-  assert.match(ganttView, /taskSortValue\(a, sort\.key\), vb = taskSortValue\(b, sort\.key\)/);
-  assert.doesNotMatch(ganttView, /dateMode: 'effective'/);
+  // Gantt planı çizer: gerçekleşen tarihi geç olan görev, planı erkense öndedir.
+  const later = { id: 'sonra', task: 'Sonra', plannedStart: '2026-08-02', actualStart: '2026-08-02' };
+  const byPlan = ganttTaskOrder({ sort: { key: 'plannedStart', dir: 'asc' } });
+  assert.deepEqual([later, { ...task, id: 'once', task: 'Önce' }].sort(byPlan).map((item) => item.id), ['once', 'sonra']);
 });
 
 test('normal kullanıcı görünümleri efor saati alanlarını sunmaz, kalıcı model uyumluluğu korunur', () => {
   const visibleFiles = [
     'src/features/tasks/TasksView.jsx',
-    'src/features/gantt/GanttView.jsx',
+    'src/features/gantt/GanttRow.jsx',
     'src/features/kanban/KanbanView.jsx',
     'src/features/dashboard/DashboardView.jsx',
     'src/features/reports/ReportsView.jsx',

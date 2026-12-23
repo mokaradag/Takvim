@@ -308,7 +308,7 @@ test('tüm üretim Avatar/AvatarStack çağrıları kişi veya kanonik kimlik ta
   const callSites = [
     'src/components/shell/ProjectCreateDialog.jsx',
     'src/features/tasks/TasksView.jsx',
-    'src/features/gantt/GanttView.jsx',
+    'src/features/gantt/GanttRow.jsx',
     'src/features/task-detail/ComposerPeople.jsx',
     'src/features/dashboard/Horizon.jsx',
     'src/features/daily-brief/DailyBrief.jsx',

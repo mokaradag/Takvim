@@ -522,6 +522,7 @@ test('Bağlamlı ya da koşullu bir geçersiz kılma da katman denetiminden kaç
  * sınıf yerine bileşen kaynağındaki `var(--z-*)` aranır.
  */
 const TRAP_LAYERS = {
+  'src/components/AnchoredPopover.jsx': [['--z-popover', 'anchored-popover']],
   'src/components/shell/CommandPalette.jsx': [['--z-command', 'cmd-backdrop']],
   'src/components/shell/ProjectCreateDialog.jsx': [['--z-modal', null]],
   'src/features/ai/assistant/RotaAssistant.jsx': [['--z-drawer', 'rota-assistant']],

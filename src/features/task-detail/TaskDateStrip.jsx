@@ -11,8 +11,13 @@ function Row({ label, children }) {
   return <div className="date-strip-row"><span>{label}</span>{children}</div>;
 }
 
-/** Plan satırı: kilometre taşında karo, işte uçlarından da tutulan çubuk. */
+/** Plan satırı: kilometre taşında karo, işte uçlarından da tutulan çubuk. `handle` yoksa salt okunurdur. */
 function PlanMarks({ plan: { milestone, plannedStart: start, plannedFinish: finish }, at, bar, handle }) {
+  if (!handle && (start || finish) && (milestone || (start && finish))) {
+    return milestone
+      ? <i className="date-strip-tile is-plan" style={{ left: at(start || finish, 0.5) }} aria-hidden="true" />
+      : <i className="date-strip-bar is-plan" style={bar(start, finish)} aria-hidden="true" />;
+  }
   if (milestone && (start || finish)) {
     const day = start || finish;
     return (
@@ -48,9 +53,9 @@ function PlanMarks({ plan: { milestone, plannedStart: start, plannedFinish: fini
  * termin noktalı çizgidir. Kilometre taşı üç satırda da aynı boydaki karodur.
  *
  * Planı sürüklemek ya da ok tuşlarıyla kaydırmak yalnızca planlanan tarihleri
- * değiştirir. Sürükleme bitene kadar taslağa yazılmaz.
+ * değiştirir. Sürükleme bitene kadar taslağa yazılmaz. `ticks`: dar yerde yazılacak en çok tarih.
  */
-export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = calendar.timezone, baseline = null, onChange = null }) {
+export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = calendar.timezone, baseline = null, ticks, onChange = null }) {
   const [preview, setPreview] = useState(null);
   const [message, setMessage] = useState('');
   const area = useRef(null);
@@ -70,7 +75,7 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
   const late = task.status !== 'done' && task.targetFinish && diffDays(task.targetFinish, todayIso) < 0;
   const actualEnd = task.actualFinish || (task.actualStart && (task.actualStart > todayIso ? task.actualStart : todayIso));
 
-  const handle = (part) => (onChange ? {
+  const handle = onChange && ((part) => ({
     onPointerDown: (event) => {
       if (event.button) return;
       event.preventDefault();
@@ -109,12 +114,12 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
       const next = { ...task, ...patch };
       setMessage(milestone ? `Kilometre taşı ${fmt(next.plannedStart)}` : `Plan ${fmt(next.plannedStart)} – ${fmt(next.plannedFinish)}`);
     }
-  } : { disabled: true });
+  }));
 
   return (
     <div className="date-strip" ref={area}>
       <div className="date-strip-scale" aria-hidden="true">
-        {stripTicks(frame).map(({ offset, date }) => <span key={offset} style={{ left: pct((offset / frame.days) * 100) }}>{fmtAxisDate(date)}</span>)}
+        {stripTicks(frame, ticks).map(({ offset, date }) => <span key={offset} style={{ left: pct((offset / frame.days) * 100) }}>{fmtAxisDate(date)}</span>)}
       </div>
       <i className="date-strip-today" style={{ left: at(todayIso, 0.5) }} aria-hidden="true"><span>Bugün</span></i>
       {task.targetFinish && <i className={`date-strip-due${late ? ' is-late' : ''}`} style={{ left: at(task.targetFinish, 1) }} aria-hidden="true"><span>Termin</span></i>}

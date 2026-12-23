@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Icons } from '../../components/icons';
 import { useReducedMotion } from '../../hooks/useReducedMotion.js';
-import { fmt } from '../../scheduling/dates';
+import { fmt, fmtAxisDate } from '../../scheduling/dates';
 
 /**
  * Çubuğu görünen zamanın dışında kalan satırın kenar işareti: çubuğun hangi
@@ -11,7 +11,7 @@ import { fmt } from '../../scheduling/dates';
  * Kaydırmayı kendi dinler; işaretlerin değişmesi çizelgeyi yeniden çizdirmez.
  * @param {{id: string, top: number, from: number, to: number, start: *, finish: *, name: string}[]} props.bars
  */
-export function GanttEdgeJumps({ paneRef, bars, width, height }) {
+export function GanttEdgeJumps({ paneRef, bars, width, height, tableWidth }) {
   const reducedMotion = useReducedMotion();
   const [sides, setSides] = useState('');
 
@@ -20,7 +20,7 @@ export function GanttEdgeJumps({ paneRef, bars, width, height }) {
     if (!pane) return undefined;
     const measure = () => {
       const left = pane.scrollLeft;
-      const right = left + pane.clientWidth;
+      const right = left + pane.clientWidth - tableWidth;
       setSides(bars.map((bar) => (bar.to <= bar.from || bar.to <= 0 || bar.from >= width ? '-' : bar.to <= left ? '<' : bar.from >= right ? '>' : '-')).join(''));
     };
     measure();
@@ -33,24 +33,24 @@ export function GanttEdgeJumps({ paneRef, bars, width, height }) {
       pane.removeEventListener('scroll', measure);
       window.removeEventListener('resize', measure);
     };
-  }, [paneRef, bars, width]);
+  }, [paneRef, bars, width, tableWidth]);
 
   const jump = (bar, before) => {
     const pane = paneRef.current;
-    pane.scrollTo({ left: Math.max(0, (before ? bar.to : bar.from) - pane.clientWidth / 3), behavior: reducedMotion ? 'auto' : 'smooth' });
+    pane.scrollTo({ left: Math.max(0, (before ? bar.to : bar.from) - (pane.clientWidth - tableWidth) / 3), behavior: reducedMotion ? 'auto' : 'smooth' });
   };
 
   return bars.map((bar, index) => {
     const side = sides[index];
     if (side !== '<' && side !== '>') return null;
     const before = side === '<';
-    const date = fmt(before ? bar.finish : bar.start, 'dd MMM yyyy');
+    const date = before ? bar.finish : bar.start;
     return (
       <div key={bar.id} className={`gantt-jump${before ? '' : ' is-after'}`} style={{ top: bar.top, width, height }}>
         {/* Bölme klavyeyle kaydırılır; işaretler sekme sırasını uzatmaz. */}
-        <button type="button" tabIndex={-1} aria-label={`${bar.name}: çubuğa git, ${date}`} onClick={() => jump(bar, before)}>
+        <button type="button" tabIndex={-1} aria-label={`${bar.name}: çubuğa git, ${fmt(date, 'dd MMM yyyy')}`} onClick={() => jump(bar, before)}>
           {before && <Icons.ChevronLeft size={12} aria-hidden="true" />}
-          {date}
+          {fmtAxisDate(date)}
           {!before && <Icons.ChevronRight size={12} aria-hidden="true" />}
         </button>
       </div>

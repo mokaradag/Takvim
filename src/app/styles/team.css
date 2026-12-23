@@ -86,24 +86,6 @@
 
 .team-fact.is-late b { color: var(--status-overdue-ink); }
 
-.team-notice {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-  padding: 6px 8px 6px 14px;
-  border-radius: 10px;
-  background: var(--accent-soft);
-  font-size: 13.5px;
-}
-
-.team-notice > span { flex: 1; }
-
-.team-notice.is-failed {
-  background: color-mix(in oklab, var(--status-overdue) 12%, transparent);
-  color: var(--status-overdue-ink);
-}
-
 /* ── Gövde ──────────────────────────────────────────────────── */
 .team-body {
   display: flex;

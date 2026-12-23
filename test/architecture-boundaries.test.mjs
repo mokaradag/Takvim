@@ -205,7 +205,7 @@ test("bütün ana özellik giriş modülleri vardır", () => {
     'src/features/tasks/TasksView.jsx',
     'src/features/wbs/WbsView.jsx',
     'src/features/calendar/CalendarView.jsx',
-    'src/features/gantt/GanttView.jsx',
+    'src/features/gantt/GanttBoard.jsx',
     'src/features/gantt/WorkspaceGanttView.jsx',
     'src/features/kanban/KanbanView.jsx',
     'src/features/reports/ReportsView.jsx',

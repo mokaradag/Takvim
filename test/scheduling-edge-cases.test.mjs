@@ -44,7 +44,7 @@ import {
 import {
   getGroupScheduleSummaries,
   getStatus,
-  getTaskDateRange,
+  calculateTaskDateRange,
   selectTaskStats,
   taskPlannedDurationDays
 } from '../src/scheduling/metrics/index.js';
@@ -303,15 +303,15 @@ test("taskPlannedDurationDays negatifi sınırlar ve sonlu olmayanı reddeder", 
   assert.equal(taskPlannedDurationDays({}), 0);
 });
 
-test("getTaskDateRange sıfır payı destekler", () => {
-  const range = getTaskDateRange([{ plannedStart: '2026-07-10', plannedFinish: '2026-07-12' }], { paddingDays: 0 });
+test("calculateTaskDateRange sıfır payı destekler", () => {
+  const range = calculateTaskDateRange([{ plannedStart: '2026-07-10', plannedFinish: '2026-07-12' }], { paddingDays: 0 });
   assert.equal(fmtISO(range.start), '2026-07-10');
   assert.equal(fmtISO(range.end), '2026-07-12');
 });
 
-test("getTaskDateRange boş veride verilen Date dönüş nesnesini başlangıç yapar", () => {
+test("calculateTaskDateRange boş veride verilen Date dönüş nesnesini başlangıç yapar", () => {
   const fallbackStart = new Date(2026, 0, 10);
-  const range = getTaskDateRange([], { fallbackStart, fallbackDays: 2 });
+  const range = calculateTaskDateRange([], { fallbackStart, fallbackDays: 2 });
   assert.strictEqual(range.start, fallbackStart);
   assert.equal(fmtISO(range.end), '2026-01-12');
 });

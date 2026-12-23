@@ -1,21 +1,4 @@
-/* MERGEN Rota Gantt WBS ve görev ayrıntısı düzen sahipliği. */
-
-/* ── Gantt ─────────────────────────────────────────────────── */
-.gantt-left { z-index: 30; }
-.gantt-left-head { z-index: 31; }
-.gantt-right { position: relative; z-index: 1; }
-.gantt-range-controls { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.gantt-range-controls .input { width: 145px; padding: 5px 8px; font-size: 11.5px; }
-.gantt-range-summary { font-size: 10.5px; color: var(--text-dim); flex: 0 0 auto; }
-.content-gantt { padding-bottom: 16px; }
-.gantt-page { height: 100%; min-height: 0; }
-.gantt-page-controls { flex: 0 0 auto; }
-.gantt-chart-host { flex: 1 1 0; min-height: 0; }
-.gantt-chart-host > .col { height: 100%; min-height: 0; }
-.gantt-chart-host .gantt-wrap { flex: 1 1 0; height: auto; min-height: var(--workspace-scroll-min); }
-.gantt-chart-host .gantt-left,
-.gantt-chart-host .gantt-right { min-height: 0; }
-.gantt-holiday-stripe { z-index: 12; top: 56px; bottom: 0; height: auto; pointer-events: none; }
+/* MERGEN Rota Proje Yapısı, Kanban ve görev ayrıntısı düzen sahipliği. */
 
 /* ── Proje Yapısı · proje seçici ────────────────────────────── */
 /* Uzun katalog normalde kendi içinde kayar. Kısa kart, başlık ve listenin
@@ -927,10 +910,6 @@
 }
 .kanban-sort-toggle:hover { color: var(--text); background: var(--bg-hover); }
 .kanban-sort-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.gantt-assignee-row { align-items: flex-start; }
-.gantt-assignee-list { display: grid; gap: 6px; min-width: 0; }
-.gantt-assignee { display: flex; align-items: center; gap: 7px; text-align: left; }
-.gantt-assignee > span { overflow-wrap: anywhere; }
 
 .theme-dark { --cal-weekend-bg: oklch(29% 0.035 256); }
 .theme-dark .cal-cell.weekend:not(.holiday) { box-shadow: inset 0 2px 0 oklch(58% 0.075 256 / .6); }

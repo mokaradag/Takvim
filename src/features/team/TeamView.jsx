@@ -19,7 +19,8 @@ import { PersonDesk } from './PersonDesk.jsx';
 import { PersonDetailDialog } from './PersonDetailDialog.jsx';
 import { PersonSummary } from './PersonSummary.jsx';
 import { TeamDirectory, useDirectoryTable } from './TeamDirectory.jsx';
-import { ORG_LEVELS as LEVELS, TeamFacts, TeamNotice, TeamToolbar, UnownedPool } from './TeamParts.jsx';
+import { ActionNotice } from '../../components/ActionNotice.jsx';
+import { ORG_LEVELS as LEVELS, TeamFacts, TeamToolbar, UnownedPool } from './TeamParts.jsx';
 import { loadMapColumns, peopleColumns } from './teamColumns.js';
 import { loadFrame, ownOrgFilter, personSearchText, teamRows, teamUnitId, unownedTasks } from './teamLoad.js';
 import { resolveTeamView } from './teamViews.js';
@@ -162,7 +163,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
           onClear={narrowed || table.active > 0 || directory.active > 0 ? () => { setQuery(''); setOrgFilter(createEmptyOrgFilter()); table.clear(); directory.clear(); } : null}
         />
 
-        <TeamNotice notice={quickAssign.notice} onDismiss={quickAssign.dismiss} />
+        <ActionNotice notice={quickAssign.notice} onDismiss={quickAssign.dismiss} />
 
         <div className={`team-body is-${view}`}>
           <div className="team-surface">

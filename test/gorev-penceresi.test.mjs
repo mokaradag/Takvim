@@ -173,7 +173,8 @@ test('kilometre taşı baz plan, plan ve gerçekleşen satırlarında aynı karo
 test('salt okunur görev aynı pencerede düzenlenemeyen şeritle açılır', (t) => {
   const { view, calls, windowNode } = openTask(t, { projects: [{ ...project, accessLevel: 'READ' }] });
   assert.equal(windowNode().getAttribute('aria-label'), 'Salt okunur görev ayrıntısı');
-  assert.equal(windowNode().querySelector('.date-strip-bar.is-plan').disabled, true);
+  assert.equal(windowNode().querySelector('.date-strip-bar.is-plan').tagName, 'I', 'plan çubuğu düğme değildir');
+  assert.equal(windowNode().querySelector('.date-strip button'), null);
   assert.equal(windowNode().querySelector('input, select, textarea'), null);
   assert.equal([...windowNode().querySelectorAll('button')].some((node) => node.textContent.trim() === 'Kaydet'), false);
   key('Escape');

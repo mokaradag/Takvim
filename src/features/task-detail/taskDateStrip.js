@@ -30,10 +30,10 @@ export function stripFrame(dates, previous = null) {
   return { start, days: Math.max(MIN_DAYS, diffDays(days.at(-1), start) + 5) };
 }
 
-/** Çerçevedeki pazartesiler; uzun sürede en çok altı tanesi yazılır. */
-export function stripTicks(frame) {
+/** Çerçevedeki pazartesiler; uzun sürede en çok `limit` tanesi yazılır. */
+export function stripTicks(frame, limit = MAX_TICKS) {
   const first = diffDays(addDays(startOfWeek(frame.start), 7), frame.start) % 7;
-  const step = Math.max(1, Math.ceil((frame.days - first) / 7 / MAX_TICKS)) * 7;
+  const step = Math.max(1, Math.ceil((frame.days - first) / 7 / limit)) * 7;
   const ticks = [];
   for (let offset = first; offset < frame.days; offset += step) ticks.push({ offset, date: addDays(frame.start, offset) });
   return ticks;

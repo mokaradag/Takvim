@@ -325,7 +325,15 @@ export default function AppShell() {
       case 'wbs': return <ProjectWorkspaceView key="wbs" onNavigate={navigate} />;
       case 'yapi': return <ProjectWorkspaceView key="yapi" tree onNavigate={navigate} />;
       case 'takvim': return <CalendarView monthRef={calendarMonth} t={t} setTweak={setTweak} />;
-      case 'gantt': return <WorkspaceGanttView compact={taskDocked} />;
+      case 'gantt': return (
+        <WorkspaceGanttView
+          compact={taskDocked}
+          view={t.planView}
+          onViewChange={(view) => setTweak('planView', view)}
+          tablePreference={t.ganttColumns}
+          onTablePreference={(value) => setTweak('ganttColumns', value)}
+        />
+      );
       case 'kanban': return <KanbanView />;
       case 'rapor': return <ReportsView />;
       case 'kisi': return <TeamView view={t.teamView} onViewChange={(view) => setTweak('teamView', view)} />;

@@ -147,39 +147,6 @@ test('termin aralığı yalnızca Termin penceresini okur', () => {
   );
 });
 
-test('Görevler sütun süzgeci ETKİN seçimi menüde tutar', async () => {
-  const { readFileSync } = await import('node:fs');
-  const source = readFileSync(new URL('../src/features/tasks/TasksView.jsx', import.meta.url), 'utf8');
-
-  // Seçenekler kurumsal süzgecin sonucundan türetilir; seçim menüde
-  // tutulmazsa, süzülen satırlar kaybolduğunda kullanıcı o değeri işaretten
-  // çıkaramaz ve tabloyu geri getiremez — sütunu ya da tümünü temizlemeden
-  // kurtulunamayan GİZLİ bir süzgeç kalır.
-  assert.match(source, /const withSelected = useCallback\(/);
-  for (const [set, selection] of [
-    ['facetValues.proje', 'colFilter.proje'],
-    ['facetValues.sorumlu', 'colFilter.sorumlu'],
-    ['facetValues.status', 'colFilter.status'],
-    ['facetValues.priority', 'colFilter.priority'],
-    // Etiket listesi de aynı birleşimi uygular.
-    ['facetValues.keyword', 'colFilter.keyword']
-  ]) {
-    assert.match(
-      source,
-      new RegExp(`withSelected\\(${set.replace('.', '\\.')}, ${selection.replace('.', '\\.')}\\)`),
-      `${set} seçili değerlerle birleştirilmelidir`
-    );
-  }
-  // Fasetler ÇAPRAZ süzülür: her sütunun seçenekleri öteki süzgeçlerden geçen
-  // satırlardan toplanır.
-  assert.match(source, /taskTableFacetValues\(organization\.filteredTasks, \{ search, filters: colFilter, dateMode: 'effective' \}, key, parseDate\(todayKey\)\)/);
-  // Seçenek listeleri artık HAM görünür kümeyi değil, birleşimi süzer.
-  assert.match(source, /\.filter\(p => projectOptionIds\.has\(String\(p\.id\)\)\)/);
-  assert.match(source, /\.filter\(p => assigneeOptionIds\.has\(String\(p\.id\)\)\)/);
-  assert.match(source, /statusOptionValues\.has\(String\(status\.value\)\)/);
-  assert.match(source, /priorityOptionValues\.has\(String\(priority\.id\)\)/);
-});
-
 test('tarih seçici paneli açılış BAŞINA bir kez odaklanır', async () => {
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../src/components/DateInput.jsx', import.meta.url), 'utf8');

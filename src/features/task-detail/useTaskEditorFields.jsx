@@ -2,7 +2,8 @@
 import { useMemo, useState } from 'react';
 import { Icons } from '../../components/icons';
 import { Avatar } from '../../components/ui';
-import { buildWbsTree, flattenWbsTree, formatWbsPath } from '../../domain/selectors/index.js';
+import { buildWbsTree, flattenWbsTree } from '../../domain/selectors/index.js';
+import { wbsNodeOptions } from '../wbs/wbsNodeOptions.js';
 import { isArchivedProject, projectTypeMeta, visibleProjects } from '../../domain/projectTypes';
 import { normalizeProjectTags, projectTagCatalog, resolveTaskTagForProject } from '../../domain/tags';
 import { useAppState } from '../../state/AppStateProvider';
@@ -150,12 +151,7 @@ export function useTaskEditorFields({
   );
   const projectWbsRows = useMemo(() => flattenWbsTree(projectWbsTree), [projectWbsTree]);
   // Büyük projelerde dağılım ağacı yüzlerce düğüm içerebilir; liste canlı aramayla sunulur.
-  const wbsOptions = useMemo(() => projectWbsRows.map(({ node, depth }) => ({
-    value: node.id,
-    label: `${'— '.repeat(depth)}${node.code} · ${node.name}`,
-    description: formatWbsPath(allWbs, node.id),
-    keywords: [node.code, node.name]
-  })), [projectWbsRows, allWbs]);
+  const wbsOptions = useMemo(() => wbsNodeOptions(projectWbsRows, allWbs), [projectWbsRows, allWbs]);
   // Alt kırılımı olan projede kök düzeyde kalacak kaydın kök düğümü; yoksa `null`.
   const wbsAdvisoryRoot = taskWbsAdvisoryRoot({
     task,

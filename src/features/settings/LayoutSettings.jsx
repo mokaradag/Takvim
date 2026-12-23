@@ -1,5 +1,7 @@
 'use client';
+import { Icons } from '../../components/icons';
 import { WIDGET_STYLES, resolveWidgetStyle } from '../dashboard/widgetStyles.js';
+import { PLAN_VIEWS, resolvePlanView } from '../gantt/planViews.js';
 import { REQUESTS_VIEWS, resolveRequestsView } from '../schedule-change/requestsViews.js';
 import { TASK_WINDOWS, taskWindowLayout } from '../task-detail/taskWindowLayout.js';
 import { TEAM_VIEWS, resolveTeamView } from '../team/teamViews.js';
@@ -15,6 +17,9 @@ const PREVIEWS = {
   yan: [...rows(5, 8, 30, 5), ['sheet', 42, 0, 30, 46], ['mark', 47, 7, 14, 4], ...rows(47, 16, 19, 4, 6)],
   orta: [...rows(5, 8, 62, 5), ['sheet', 17, 6, 38, 34], ['mark', 22, 11, 16, 4], ...rows(22, 19, 27, 3, 6)],
   bolunmus: [...rows(4, 8, 27, 5), ['rule', 36, 0, 1, 46], ['mark', 41, 7, 14, 4], ...rows(41, 16, 26, 4, 6)],
+  cizelge: [...rows(5, 14, 14, 4, 8), ['rule', 24, 0, 1, 46], ['rule', 0, 8, 72, 1], ['mark', 29, 13, 16, 4], ['soft', 38, 21, 18, 4], ['mark', 46, 29, 12, 4], ['soft', 56, 37, 12, 4]],
+  cetvel: [...[0, 1, 2, 3, 4, 5].flatMap((row) => [['line', 4, 11 + row * 5, 12, 2], ['line', 20, 11 + row * 5, 6, 2], ['line', 29, 11 + row * 5, 6, 2], [row % 2 ? 'soft' : 'mark', 42 + row * 4, 11 + row * 5, 9, 2]]), ['rule', 38, 0, 1, 40], ['rule', 0, 8, 72, 1], ['rule', 0, 40, 72, 1], ['line', 4, 42, 20, 2]],
+  odak: [...rows(5, 5, 14, 3, 7), ['rule', 24, 0, 1, 25], ['soft', 29, 4, 14, 4], ['mark', 36, 11, 16, 4], ['soft', 48, 18, 16, 4], ['rule', 0, 25, 72, 1], ['mark', 5, 30, 14, 4], ...rows(5, 37, 16, 1), ...rows(29, 30, 14, 2, 6), ...rows(51, 30, 16, 2, 6)],
   harita: [0, 1, 2, 3].flatMap((row) => [['line', 5, 8 + row * 9, 12, 3], ...[0, 1, 2, 3, 4].map((column) => [
     ['soft', 'mark', 'soft', 'none', 'soft'][(row * 2 + column) % 5], 22 + column * 9, 6 + row * 9, 8, 7,
   ])]),
@@ -37,6 +42,8 @@ function Preview({ id }) {
 const CHOICES = [
   {
     key: 'widgetStyle',
+    icon: Icons.Dashboard,
+    tone: 'blue',
     title: 'Ana sayfa bileşenleri',
     desc: 'Kartların ve grafiklerin görünümü.',
     options: WIDGET_STYLES,
@@ -44,13 +51,26 @@ const CHOICES = [
   },
   {
     key: 'taskWindow',
+    icon: Icons.Notes,
+    tone: 'teal',
     title: 'Görev penceresi',
     desc: 'Bölünmüş, geniş ekranda Plan sayfalarında çalışır.',
     options: TASK_WINDOWS,
     current: (value) => taskWindowLayout(value, { plan: true, wide: true }),
   },
   {
+    key: 'planView',
+    icon: Icons.Gantt,
+    tone: 'violet',
+    title: 'Gantt ve Proje Yapısı',
+    desc: 'Sayfa içinden de değiştirilir.',
+    options: PLAN_VIEWS,
+    current: resolvePlanView,
+  },
+  {
     key: 'teamView',
+    icon: Icons.Users,
+    tone: 'amber',
     title: 'Ekip sayfası',
     desc: 'Sayfa içinden de değiştirilir.',
     options: TEAM_VIEWS,
@@ -58,6 +78,8 @@ const CHOICES = [
   },
   {
     key: 'requestsView',
+    icon: Icons.Inbox,
+    tone: 'blue',
     title: 'Talepler sayfası',
     desc: 'Sayfa içinden de değiştirilir.',
     options: REQUESTS_VIEWS,
@@ -68,9 +90,11 @@ const CHOICES = [
 
 /** Sayfa düzeni tercihleri. Yalnızca sunumu değiştirir; veri ve yetki aynı kalır. */
 export function LayoutSettings({ t, setTweak }) {
-  return CHOICES.map(({ key, title, desc, options, current, preview = {} }) => (
+  return CHOICES.map(({ key, icon, tone, title, desc, options, current, preview = {} }) => (
     <SettingsRow
       key={key}
+      icon={icon}
+      tone={tone}
       title={title}
       titleId={`layout-${key}`}
       desc={desc}

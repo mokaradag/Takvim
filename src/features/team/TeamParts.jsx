@@ -74,18 +74,6 @@ export function TeamFacts({ open, late, unowned, uncertain, clashes, peopleCount
   );
 }
 
-/** Hızlı atamanın sonucu ve geri alma eylemi. */
-export function TeamNotice({ notice, onDismiss }) {
-  if (!notice) return null;
-  return (
-    <p className={`team-notice${notice.failed ? ' is-failed' : ''}`} role={notice.failed ? 'alert' : 'status'}>
-      <span>{notice.text}</span>
-      {notice.undo && <button type="button" className="btn ghost sm" onClick={notice.undo}>Geri al</button>}
-      <button type="button" className="icon-btn" aria-label="Bildirimi kapat" onClick={onDismiss}><Icons.Close size={12} /></button>
-    </p>
-  );
-}
-
 /** Sorumlusu olmayan açık işler; kişi buradan atanır. */
 export function UnownedPool({ tasks, quickAssign, openTask, openDetail }) {
   if (!tasks.length) return null;

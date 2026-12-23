@@ -17,9 +17,9 @@ import { addDays, fmtISO, today as currentDay } from '../src/scheduling/dates/in
 import { buildPortfolioSchedule } from '../src/state/selectors/scheduleSelectors.js';
 import { taskTableMatches } from '../src/features/tasks/taskTableFacets.js';
 import { button, click, mountDom } from './helpers/clientDomHarness.mjs';
+import { ganttScreen, taskNames } from './helpers/ganttBoardHarness.mjs';
 import { arrowLabel, arrowPath, isArrowVisible } from '../src/features/gantt/ganttArrows.js';
 
-const { GanttView } = await import('../src/features/gantt/GanttView.jsx');
 const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
 const { GrowingList } = await import('../src/components/GrowingList.jsx');
 const { createElement } = await import('react');
@@ -80,13 +80,14 @@ test('dizinli iş günü hesabı gün gün taramayla aynı sonucu verir', () => 
 });
 
 function mountGantt(t, tasks) {
+  const Screen = ganttScreen({ view: 'cizelge', table: '' });
   const wbs = [{ id: 'kok', projectId: 'p1', parentId: null, code: '1', name: 'Kök' }];
   const projects = [{ id: 'p1', code: 'P', name: 'Uzun proje' }];
   const state = {
     workspace: { tasks, projects, wbs, people: [], activeProjectId: null }, tasks, projects, wbs, people: [], calendars: [CALENDAR], baselines: [], taskBaselineSnapshots: [],
     currentUser: null, schedule: buildPortfolioSchedule({ tasks, projects, calendars: [CALENDAR] }), actions: { openTask() {} }
   };
-  const View = () => createElement(TaskOrganizationFilterProvider, null, createElement(GanttView));
+  const View = () => createElement(TaskOrganizationFilterProvider, null, createElement(Screen));
   const mounted = mountDom(View, {}, state);
   t.after(() => mounted.unmount());
   return mounted.host;
@@ -104,21 +105,20 @@ const scroll = (pane, top) => act(() => {
   pane.scrollTop = top;
   pane.dispatchEvent(new window.Event('scroll'));
 });
-const rowNames = (host) => [...host.querySelectorAll('.gantt-task-row .tr-name')].map((node) => node.textContent.trim());
 
 test('Gantt binlerce görevde yalnızca ekrandaki satırları çizer, kaydırınca ötekiler gelir', (t) => {
   sizePanes(t);
   const host = mountGantt(t, longProject(2000));
-  const right = host.querySelector('.gantt-right');
+  const right = host.querySelector('.gantt-scroll');
   scroll(right, 0);
-  const first = rowNames(host);
+  const first = taskNames(host);
   assert.ok(first.length > 0 && first.length < 120, `çizilen satır: ${first.length}`);
   assert.ok(host.querySelectorAll('*').length < 6000);
 
   // Yükseklik kesilmez: kaydırma çubuğu bütün görevlerin boyunu gösterir.
-  assert.ok(parseFloat(host.querySelector('.gantt-right-inner').style.height) > 2000 * 30, 'çizilmeyen satırların yeri korunur');
+  assert.ok(parseFloat(host.querySelector('.gantt-body').style.height) > 2000 * 30, 'çizilmeyen satırların yeri korunur');
   scroll(right, 40_000);
-  const later = rowNames(host);
+  const later = taskNames(host);
   assert.ok(later.length > 0 && later.length < 160);
   assert.equal(later.some((name) => first.includes(name)), false);
 });
@@ -136,19 +136,19 @@ const oldAndCurrent = () => {
 test('ilk satırları yıllar önce bitmiş projede Gantt bugün süren işin satırında açılır', (t) => {
   sizePanes(t);
   const host = mountGantt(t, oldAndCurrent());
-  const right = host.querySelector('.gantt-right');
-  assert.ok(right.scrollTop > 190 * 38, `açılış konumu: ${right.scrollTop}`);
+  const right = host.querySelector('.gantt-scroll');
+  assert.ok(right.scrollTop > 190 * 36, `açılış konumu: ${right.scrollTop}`);
   assert.ok(right.scrollLeft > 0);
 
   // Kısa ve güncel projede açılış yerinden oynamaz.
   const small = mountGantt(t, oldAndCurrent().slice(-1));
-  assert.equal(small.querySelector('.gantt-right').scrollTop, 0);
+  assert.equal(small.querySelector('.gantt-scroll').scrollTop, 0);
 });
 
 test('çubuğu ekran dışında kalan satır tarihini yazar ve çubuğa götürür', (t) => {
   sizePanes(t);
   const host = mountGantt(t, oldAndCurrent());
-  const right = host.querySelector('.gantt-right');
+  const right = host.querySelector('.gantt-scroll');
   let target;
   right.scrollTo = (options) => { target = options; };
   scroll(right, 0);
@@ -168,25 +168,34 @@ test('çubuğu ekran dışında kalan satır tarihini yazar ve çubuğa götür�
 test('Açık seçimi biten işleri gizler; ölçek değişince ekranın ortasındaki gün korunur', (t) => {
   sizePanes(t);
   const host = mountGantt(t, oldAndCurrent());
-  const right = host.querySelector('.gantt-right');
+  const right = host.querySelector('.gantt-scroll');
   act(() => {
     right.scrollLeft = 8000;
     right.dispatchEvent(new window.Event('scroll'));
   });
-  const centre = (zoom) => Math.round((right.scrollLeft + 550) / zoom);
+  // Görünen zaman bölmesinin ortası: tablo solda yapışkandır, genişliği iki ölçekte aynıdır.
+  const time = 1100 - parseFloat(host.querySelector('.gantt-table').style.width);
+  const centre = (zoom) => Math.round((right.scrollLeft + time / 2) / zoom);
   const before = centre(28);
-  click(button('Ay', host));
+  const zoomOut = (label) => {
+    click(button('Uzaklaş', host));
+    assert.equal(host.querySelector('.gantt-zoom span').textContent, label);
+  };
+  zoomOut('Dar');
+  assert.equal(centre(22), before);
+  zoomOut('Ay');
   assert.equal(centre(7), before);
-  assert.ok(host.querySelector('.gantt-month-strip'));
-  assert.equal(host.querySelector('.gantt-day-cell'), null);
-  click(button('Yıl', host));
-  assert.ok([...host.querySelectorAll('.gantt-year')].length > 0);
+  assert.ok(host.querySelector('.gantt-month'));
+  assert.equal(host.querySelectorAll('.gantt-day:not(.is-week)').length, 0, 'uzak ölçekte günler tek tek yazılmaz');
+  zoomOut('Yıl');
+  assert.equal(button('Uzaklaş', host).disabled, true);
+  assert.ok([...host.querySelectorAll('.gantt-month')].some((node) => /^\d{4}$/.test(node.textContent)), 'Yıl ölçeğinde yıllar yazar');
   click(button('Bugün', host));
 
   click(button('Açık', host));
-  assert.deepEqual(rowNames(host), ['Görev bugun']);
+  assert.deepEqual(taskNames(host), ['Görev bugun']);
   click(button('Tümü', host));
-  assert.ok(rowNames(host).length > 1);
+  assert.ok(taskNames(host).length > 1);
 });
 
 test('küçük projede Gantt bütün görevleri çizer', (t) => {

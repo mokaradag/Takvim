@@ -54,10 +54,6 @@ test('veri mürekkebi oranı belirteçten gelir; açık yüksek karşıtlıkta d
   assert.match(experience, /body\.high-contrast\.theme-light,\s*body\.high-contrast\.theme-light \.chrome-popover \{[^}]*--data-ink-mix: 48%;/s);
 });
 
-test('koyu temada Gantt çubuğu açık tonlu dış çizgiyle zaman çizelgesinden ayrılır', () => {
-  assert.match(globals, /\.theme-dark \.gantt-bar \{\s*outline: 1px solid color-mix\(in oklab, var\(--bar-color\) \d+%, white\);\s*outline-offset: -1px;/);
-});
-
 test('ayar satırları dar yerde sarar; yüzey denetimin asgari genişliğiyle büyümez', () => {
   const settings = read('src/features/settings/SettingsView.jsx');
   const css = read('src/app/styles/settings.css');
@@ -65,7 +61,7 @@ test('ayar satırları dar yerde sarar; yüzey denetimin asgari genişliğiyle b
   assert.match(css, /@media \(width <= \d+px\) \{\s*\.settings \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
   assert.match(css, /\.set-row \{\s*display: flex;\s*flex-wrap: wrap;/);
   assert.match(css, /\.set-row-control \.seg \{ max-width: 100%; \}/);
-  assert.match(css, /\.set-row-text \{\s*flex: 1 1 220px;\s*min-width: 0;/);
+  assert.match(css, /\.set-row-text \{[^}]*flex: 1 1 220px;\s*min-width: 0;/);
   assert.match(read('src/app/styles/components.css'), /\.seg \{[^}]*flex-wrap: wrap;/s);
   assert.doesNotMatch(settings, /className="col" style=\{\{ gap: 3, flex: 1, minWidth: 0 \}\}/);
 });

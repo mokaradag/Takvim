@@ -182,7 +182,7 @@ test('sorumlusuz iş aynı sürüm denetimli kayıtla atanır ve geri alınır',
   assert.equal(edit.version, 'v-sahipsiz');
   assert.deepEqual(edit.patch.assigneeIds, ['200']);
   assert.deepEqual(options, { taskId: 'sahipsiz', external: true });
-  assert.equal(host.querySelector('.team-notice').getAttribute('role'), 'status');
+  assert.equal(host.querySelector('.action-notice').getAttribute('role'), 'status');
   load(LIVE.map((item) => item.id === edit.id ? { ...item, ...edit.patch, version: 'v2' } : item));
   click(button('Geri al', host));
   await settle();
@@ -195,7 +195,7 @@ test('kayıt reddedilirse sunucunun nedeni gösterilir, geri alma sunulmaz', asy
   click(host.querySelector('.team-pool .team-assign button, .team-pool button.team-assign'));
   click([...document.querySelectorAll('[role="option"]')].find((node) => node.textContent.includes('Can Kaya')));
   await settle();
-  const notice = host.querySelector('.team-notice');
+  const notice = host.querySelector('.action-notice');
   assert.equal(notice.getAttribute('role'), 'alert');
   assert.match(notice.textContent, /başka biri tarafından/);
   assert.equal([...notice.querySelectorAll('button')].some((node) => node.textContent === 'Geri al'), false);
@@ -218,7 +218,7 @@ test('başka bir sorumlu eklendikten sonra eski devir geri alınamaz', async (t)
   load(assigned(['200']));
   assert.ok(button('Geri al', host));
   load(assigned(['200', '100']));
-  assert.doesNotMatch(host.querySelector('.team-notice').textContent, /Geri al/);
+  assert.doesNotMatch(host.querySelector('.action-notice').textContent, /Geri al/);
   assert.equal(calls.saved.length, 1);
 });
 

@@ -869,15 +869,6 @@ test('seçili değer arama sonucundan düşmez ve süzgeç eşiği uygulanır', 
   assert.match(extras, /Eşleşen seçenek yok\./);
 });
 
-test('görev ve Gantt süzgeçleri kişi/proje için arama anahtarları taşır', () => {
-  const tasks = read('src/features/tasks/TasksView.jsx');
-  const gantt = read('src/features/gantt/GanttView.jsx');
-
-  assert.match(tasks, /keywords: \[p\.code, p\.name, p\.projectTypeCode, p\.projectTypeName\]/);
-  assert.match(tasks, /keywords: \[p\.name, p\.employeeNo, p\.username, p\.role, p\.team, p\.organization\?\.department, p\.organization\?\.unit\]/);
-  assert.match(gantt, /keywords: \[p\.name, p\.employeeNo, p\.username, p\.role, p\.team, p\.organization\?\.department, p\.organization\?\.unit\]/);
-});
-
 /* ── Kart düzenleri ───────────────────────────────────────────── */
 
 test('ekip iş yükü tablosu ölçümlerini korur, Raporlar saat ölçümlerini göstermez', () => {

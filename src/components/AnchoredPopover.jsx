@@ -1,0 +1,139 @@
+'use client';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { appZoom } from '../lib/zoom.js';
+import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
+import { measureNaturalRect } from './overlayMeasurement.js';
+import { clampOverlayToViewport } from './overlayPlacement.js';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap.js';
+
+const pointRect = ({ x, y }) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 });
+
+/**
+ * Bir öğeye ya da imlecin bulunduğu noktaya bağlı açılır panel.
+ *
+ * Gövdeye taşınır, görünüm alanının içinde kalır, dışına basınca ve Escape ile
+ * kapanır; odak ortak tuzakla içeride kalır ve kapanınca açan öğeye döner.
+ *
+ * @param {HTMLElement | {x: number, y: number}} props.anchor panelin bağlandığı öğe ya da nokta
+ * @param {'start'|'end'} [props.align] panelin hangi kenarı bağlandığı öğeyle hizalanır
+ * @param {boolean} [props.locked] kayıt sürerken panel kapanmaz
+ */
+export function AnchoredPopover({ anchor, align = 'start', role = 'dialog', label, className = '', onClose, locked = false, restoreFocusRef = null, onKeyDown, children }) {
+  const panelRef = useRef(null);
+  const contentRef = useRef(null);
+  const [place, setPlace] = useState(null);
+  const close = useRef(onClose);
+  close.current = locked ? null : onClose;
+  useModalFocusTrap({ containerRef: panelRef, initialFocusRef: panelRef, restoreFocusRef, onClose, blocked: locked, priority: 200 });
+
+  const measure = useCallback(() => {
+    const panel = panelRef.current;
+    if (!panel || !anchor) return;
+    if (anchor.getBoundingClientRect && !anchor.isConnected) return;
+    const zoom = appZoom();
+    const source = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : pointRect(anchor);
+    const box = measureNaturalRect(panel);
+    const width = box.width / zoom;
+    setPlace(clampOverlayToViewport(
+      { left: align === 'end' ? source.right / zoom - width : source.left / zoom, top: source.top / zoom, bottom: source.bottom / zoom, width: source.width / zoom },
+      { width, height: box.height / zoom },
+      { width: window.innerWidth / zoom, height: window.innerHeight / zoom }
+    ));
+  }, [anchor, align]);
+
+  useLayoutEffect(() => {
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    // Kutunun yüksekliği ölçüsüyle sınırlıdır; içinde açılan bölümü ancak içerik bildirir.
+    observer?.observe(contentRef.current);
+    window.addEventListener('resize', measure);
+    window.addEventListener('scroll', measure, true);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure, true);
+    };
+  }, [measure]);
+
+  // Panel yerleştikten sonra ilk denetim odağı alır; görünmeyen öğe odaklanamaz.
+  const placed = Boolean(place);
+  useEffect(() => {
+    if (placed) panelRef.current?.querySelector('[data-autofocus], [role="menuitem"]:not([aria-disabled="true"]), input:not([disabled]), button:not([disabled])')?.focus({ preventScroll: true });
+  }, [placed]);
+
+  useEffect(() => {
+    const outside = (event) => {
+      const panel = panelRef.current;
+      const target = event.target;
+      if (!panel || panel.contains(target) || anchor?.contains?.(target) || isOwnedDatePickerEvent(panel, target)) return;
+      const portal = target.closest?.('[data-modal-owner]');
+      if (portal && portal.getAttribute('data-modal-owner') === panel.getAttribute('data-focus-scope')) return;
+      close.current?.();
+    };
+    document.addEventListener('pointerdown', outside, true);
+    return () => document.removeEventListener('pointerdown', outside, true);
+  }, [anchor]);
+
+  return createPortal(
+    <div
+      ref={panelRef}
+      className={`anchored-popover ${className}`}
+      role={role}
+      aria-label={label}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+      style={place
+        ? { left: place.left, top: place.top, maxWidth: place.maxWidth, maxHeight: place.maxHeight }
+        : { left: 0, top: 0, visibility: 'hidden' }}
+    >
+      <div ref={contentRef} role="presentation">{children}</div>
+    </div>,
+    document.body
+  );
+}
+
+/**
+ * Eylem menüsü. Ok tuşları, Home ve End öğeler arasında gezer.
+ *
+ * @param {({ label: string, icon?: Function, tone?: string, hint?: string, danger?: boolean, disabled?: string, onSelect: () => void } | null)[]} props.items
+ *   `null` ayraçtır; `disabled` neden yapılamadığını yazar ve öğeyi kapatır
+ */
+export function ActionMenu({ anchor, align, label, items, onClose, restoreFocusRef }) {
+  const navigate = (event) => {
+    const step = { ArrowDown: 1, ArrowUp: -1, Home: 'first', End: 'last' }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const list = [...event.currentTarget.querySelectorAll('[role="menuitem"]')];
+    const index = list.indexOf(document.activeElement);
+    const next = step === 'first' ? 0 : step === 'last' ? list.length - 1 : (index + step + list.length) % list.length;
+    list[next]?.focus();
+  };
+  return (
+    <AnchoredPopover anchor={anchor} align={align} role="menu" label={label} className="action-menu" onClose={onClose} restoreFocusRef={restoreFocusRef} onKeyDown={navigate}>
+      {items.map((item, index) => {
+        if (!item) return <hr key={`ayrac-${index}`} role="separator" />;
+        const Icon = item.icon;
+        return (
+          <button
+            key={item.label}
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            className={item.danger ? 'is-danger' : undefined}
+            aria-disabled={item.disabled ? 'true' : undefined}
+            onClick={() => {
+              if (item.disabled) return;
+              onClose();
+              item.onSelect();
+            }}
+          >
+            {Icon && <Icon size={16} className={`tone-${item.tone || 'blue'}`} aria-hidden="true" />}
+            <span>{item.label}{item.disabled && <small>{item.disabled}</small>}</span>
+            {item.hint && <kbd>{item.hint}</kbd>}
+          </button>
+        );
+      })}
+    </AnchoredPopover>
+  );
+}

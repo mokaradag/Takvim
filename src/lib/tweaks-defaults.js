@@ -16,6 +16,11 @@ export const TWEAK_DEFAULTS = {
   widgetStyle: 'levha',
   // Görev penceresi: yan | orta | bolunmus (bkz. features/task-detail/taskWindowLayout.js).
   taskWindow: 'yan',
+  // Gantt ve Proje Yapısı: cizelge | cetvel | odak (bkz. features/gantt/planViews.js).
+  planView: 'cizelge',
+  // Gantt tablosunda düzen başına ad genişliği ve sütunlar; boşken hazır düzen
+  // gelir (bkz. features/gantt/ganttTable.js).
+  ganttColumns: '',
   // Ekip: harita | masa | tablo (bkz. features/team/teamViews.js).
   teamView: 'harita',
   // Talepler: kutu | tablo (bkz. features/schedule-change/requestsViews.js).

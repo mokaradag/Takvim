@@ -16,6 +16,7 @@ import {
 } from '../src/domain/tags/index.js';
 import { createTaskPatchCoalescer } from '../src/state/persistence.js';
 import { createWbsDropIndex, resolveWbsDrop } from '../src/features/wbs/wbsDragPolicy.js';
+import { taskTableMatches } from '../src/features/tasks/taskTableFacets.js';
 import { matchesOptionQuery } from '../src/components/columnFilterSearch.js';
 import { numberCards } from '../src/features/dashboard/homeMetrics.js';
 import { buildExportRows, EXPORT_HEADERS } from '../src/lib/exportProjectData.js';
@@ -279,20 +280,13 @@ test('seçenek araması hem Türkçe hem değişmez katlamayla eşleşir', () =>
   assert.equal(matchesOptionQuery({ label: 'Proje' }, '   '), true);
 });
 
-test('süzgeç değerleri kararlı kimliktir', () => {
-  const tasksView = read('src/features/tasks/TasksView.jsx');
-  // Aynı ada sahip iki proje ya da iki çalışan tek seçenekte birleşmemelidir.
-  assert.match(tasksView, /value: p\.id,/);
-  // Satır süzmesi ile faset hesabı AYNI yüklemi paylaşır.
-  const facets = read('src/features/tasks/taskTableFacets.js');
-  assert.match(facets, /filters\.proje\.includes\(String\(task\.projectId\)\)/);
-  assert.match(facets, /\(task\.assigneeIds \|\| \[\]\)\.some\(\(id\) => filters\.sorumlu\.includes\(String\(id\)\)\)/);
-
-  // Gantt de aynı paylaşılan yüklemi kullanır; kimlik karşılaştırması orada da
-  // ada değil kararlı Sicil'e dayanır.
-  const gantt = read('src/features/gantt/GanttView.jsx');
-  assert.match(gantt, /taskTableMatches\(task, \{ search: globalSearch, filters: colFilters \}, null, today_\)/);
-  assert.match(gantt, /facets\.sorumlu\.has\(String\(p\.id\)\)/);
+test('süzgeç yüklemi projeyi ve sorumluyu kimliğiyle eşler, adıyla değil', () => {
+  const task = { projectId: 'p1', proje: 'Aynı Ad', assigneeIds: ['1001'], sorumlu: ['Deniz Kaya'] };
+  assert.equal(taskTableMatches(task, { filters: { proje: ['p1'], sorumlu: ['1001'] } }), true);
+  assert.equal(taskTableMatches(task, { filters: { proje: ['p2'] } }), false);
+  assert.equal(taskTableMatches(task, { filters: { proje: ['Aynı Ad'] } }), false);
+  assert.equal(taskTableMatches(task, { filters: { sorumlu: ['1002'] } }), false);
+  assert.equal(taskTableMatches(task, { filters: { sorumlu: ['Deniz Kaya'] } }), false);
 });
 
 test('tek seçimli süzgeçte Enter aranan seçeneği uygular', () => {
