@@ -22,24 +22,14 @@ function optionList(options, allLabel) {
 /**
  * @param {object} props
  * @param {object} props.organization kurumsal filtre durumu
- * @param {import('react').ReactNode} [props.extraControls] aynı satırda duran ek
- *   süzgeç (örn. Kanban · Sorumlu). Dar ekranda aynı taşma paneline katlanır;
- *   araç çubuğuna ikinci bir satır eklenmez.
- * @param {number} [props.extraActiveCount] dar ekranda özet rozeti için etkin
- *   ek süzgeç sayısı
- * @param {boolean} [props.compact] görev penceresi yanda açıkken de katlı biçim
+ * @param {boolean} [props.compact] geniş ekranda da katlı biçim: görev penceresi
+ *   yanda açıkken ve araç çubuğunda başka denetimler olan sayfalarda
  */
-export function TaskOrganizationFilterControls({
-  organization,
-  extraControls = null,
-  extraActiveCount = 0,
-  compact = false
-}) {
+export function TaskOrganizationFilterControls({ organization, compact = false }) {
   const narrowScreen = useMediaQuery(COMPACT_LAYOUT_QUERY);
   const compactLayout = compact || narrowScreen;
   const activeCount = ['directorate', 'department', 'unit']
-    .filter((level) => Boolean(organization.selection[level])).length
-    + Math.max(0, Number(extraActiveCount) || 0);
+    .filter((level) => Boolean(organization.selection[level])).length;
   const active = activeCount > 0;
 
   const controls = (variant) => (
@@ -73,7 +63,6 @@ export function TaskOrganizationFilterControls({
         disabled={organization.unitOptions.length === 0}
         compact
       />
-      {extraControls}
     </div>
   );
 

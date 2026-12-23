@@ -1,0 +1,235 @@
+/* MERGEN Rota Kanban: durum panosunun üç düzeni
+
+   Pano ve Renkli düzeninde sütunlar sakin zeminlerdir; Akış düzeni tek yüzeyde
+   ince çizgilerle ayrılan, isteğe bağlı kulvarlı panodur. */
+
+.kanban-page .task-org-select { flex: 0 0 152px; width: 152px; }
+.kanban-look { display: inline-flex; align-items: center; gap: 6px; }
+.kanban-frame { display: flex; flex: 1 1 0; min-height: var(--workspace-scroll-min); }
+
+.kanban {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: var(--kanban-grid);
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.kanban-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: color-mix(in oklab, var(--text) 4%, var(--bg));
+}
+
+.kanban-col-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  height: 42px;
+  padding: 5px 8px 5px 12px;
+}
+
+.kanban-col-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 640;
+  white-space: nowrap;
+}
+
+.kanban-col-head .count { color: var(--text-muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.kanban-col-head h3 > svg { flex: none; }
+.kanban-late, .kanban-over { display: inline-flex; align-items: center; gap: 4px; color: var(--status-overdue-ink); font-size: 12px; font-weight: 550; white-space: nowrap; }
+.kanban-sort-toggle { flex: none; margin-left: auto; color: var(--text-muted); }
+
+.kanban-list,
+.kanban-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 2px 8px 10px;
+  list-style: none;
+}
+
+.kanban-list { flex: 1 1 0; min-height: 80px; overflow-y: auto; }
+.kanban-empty { padding: 14px 6px; color: var(--text-muted); font-size: 13px; }
+
+:is(.kanban-col, .kanban-cell).drop-target {
+  background: color-mix(in oklab, var(--selection-line) 12%, var(--bg-elev));
+  box-shadow: inset 0 0 0 1.5px var(--selection-line);
+}
+
+/* ── Kart ───────────────────────────────────────────────────── */
+.k-item { position: relative; flex: none; }
+
+.k-card {
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-elev);
+  cursor: grab;
+}
+
+.k-card:hover { border-color: var(--border-strong); }
+.k-card.dragging { opacity: .45; }
+.k-card.flash { border-color: var(--selection-line); }
+
+.k-title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.k-meta { display: flex; align-items: center; gap: 7px; min-width: 0; margin-top: 3px; }
+.k-meta > i, .kanban-dot { flex: none; width: 8px; height: 8px; border-radius: 2px; }
+.k-project { overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+
+.k-wait { display: flex; align-items: center; gap: 6px; margin-top: 5px; color: var(--text-muted); font-size: 12px; }
+.k-wait > svg { flex: none; }
+.k-wait > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.k-bottom {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 24px;
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.k-bottom > .avatar-stack { flex: none; margin-left: auto; }
+.k-priority { display: inline-flex; flex: none; }
+.k-date { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.k-date > svg { flex: none; }
+.k-date.late { color: var(--status-overdue-ink); font-weight: 600; }
+.k-age { flex: none; margin-left: auto; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.k-age:first-child { margin-left: 0; }
+.k-title > svg { margin-right: 5px; vertical-align: -2px; }
+.k-progress { display: inline-flex; flex: 0 1 92px; align-items: center; gap: 7px; min-width: 0; }
+.k-progress > .wbs-meter { flex: 1 1 30px; }
+
+/* İşlem düğmesi gerekince görünür; dokunmatik ekranda hep görünür, çünkü
+   orada sürükleme yoktur ve durum bu menüden değişir. */
+.k-menu {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 26px;
+  height: 26px;
+  background: var(--bg-elev);
+  opacity: 0;
+}
+
+.k-item:is(:hover, :focus-within) > .k-menu,
+.k-menu[aria-expanded="true"] { opacity: 1; }
+
+@media (hover: none) {
+  .k-menu { opacity: 1; }
+  .k-title { padding-right: 24px; }
+}
+
+/* ── Renkli düzeni ──────────────────────────────────────────── */
+.k-card.is-renkli { padding: 11px 12px; border-left: 3px solid var(--k-color); }
+.is-renkli .k-meta { flex-wrap: wrap; margin-top: 9px; }
+.is-renkli .k-bottom { margin-top: 8px; }
+
+/* ── Akış düzeni ────────────────────────────────────────────── */
+.kanban.is-akis { gap: 0; overflow: auto hidden; background: color-mix(in oklab, var(--bg) 65%, var(--bg-elev)); }
+
+.is-akis .kanban-col { border-radius: 0; background: none; }
+.is-akis .kanban-col + .kanban-col,
+.kanban-lane-row > * + * { border-left: 1px solid var(--viz-grid); }
+.is-akis :is(.kanban-list, .kanban-cell) { gap: 5px; padding: 6px; }
+.is-akis .kanban-col-head { border-bottom: 1px solid var(--border-strong); background: var(--bg-elev); }
+.is-akis .k-card { position: relative; padding: 7px 9px; }
+.is-akis .k-title { font-size: 12.5px; }
+.is-akis .k-bottom { margin-top: 3px; gap: 8px; }
+
+/* Dar sütunda ilerleme çubuğu kartın alt kenarına iner, yüzdesi satırda kalır. */
+.is-akis .k-progress { flex: none; }
+.is-akis .k-progress > .wbs-meter { position: absolute; inset: auto 8px 0; width: auto; height: 3px; }
+
+.kanban-closed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 100%;
+  padding: 14px 0;
+  border: 0;
+  background: color-mix(in oklab, var(--text) 3%, var(--bg-elev));
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.kanban-closed:hover { background: var(--bg-hover); color: var(--text); }
+.kanban-closed > b { color: var(--text); font-weight: 600; }
+.kanban-closed > span { writing-mode: vertical-rl; }
+
+/* Kulvarlı pano tek kutuda kayar; başlık satırı üstte kalır. */
+.kanban.has-lanes { display: block; overflow: auto; background: none; }
+.kanban-lanes { width: 100%; min-width: min-content; }
+.kanban-lane-row { display: grid; grid-template-columns: var(--kanban-grid); }
+.kanban-lane-row.is-head { position: sticky; top: 0; z-index: 3; background: var(--bg-elev); }
+.kanban-lane-row.is-head .kanban-closed { justify-content: center; gap: 0; padding: 0; border-bottom: 1px solid var(--border-strong); font-size: 12px; }
+.is-head .kanban-closed > span { display: none; }
+.kanban-lane { content-visibility: auto; contain-intrinsic-size: auto 180px; }
+.kanban-lane + .kanban-lane { border-top: 1px solid var(--border-strong); }
+.kanban-lane h4 { position: sticky; left: 0; width: fit-content; max-width: 100%; margin: 0; font: inherit; }
+
+.kanban-lane h4 button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 0 12px 0 8px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.kanban-lane h4 b { font-weight: 620; }
+.kanban-lane h4 small { color: var(--text-muted); font-size: 12.5px; white-space: nowrap; }
+.kanban-lane h4 small:is(.kanban-late, .kanban-over) { color: var(--status-overdue-ink); }
+.kanban-lane h4 svg { flex: none; }
+.kanban-lane h4 [aria-expanded="false"] > svg:first-child { transform: rotate(-90deg); }
+.kanban-lane-row:not(.is-head) { min-height: 44px; background: color-mix(in oklab, var(--bg) 65%, var(--bg-elev)); }
+.kanban-cell { min-width: 0; }
+.kanban-cell.is-closed { align-items: center; color: var(--text-muted); font-size: 12.5px; }
+
+@media (max-width: 760px) {
+  .kanban { grid-template-columns: none; grid-auto-columns: min(84%, 320px); grid-auto-flow: column; overflow-x: auto; scroll-snap-type: x proximity; }
+  .kanban-col { scroll-snap-align: start; }
+  .kanban-col.is-closed { width: 44px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.reduce-motion) .k-card { transition: border-color .12s ease, opacity .12s ease; }
+  body:not(.reduce-motion) .k-card.flash { animation: k-flash .9s ease; }
+}
+
+@keyframes k-flash {
+  from { box-shadow: 0 0 0 3px color-mix(in oklab, var(--selection-line) 45%, transparent); }
+  to { box-shadow: 0 0 0 0 transparent; }
+}

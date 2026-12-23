@@ -229,9 +229,9 @@ test('kurumsal mavi yalnız üst çubuktadır; tablo başlığı kendi yüzeyind
 test('kart, grafik, tablo, Kanban ve takvim başlıklarında dolgulu mavi şerit yoktur', () => {
   const components = read('src/app/styles/components.css');
   for (const secici of ['.card-head-wrap', '.card > .row:first-child:has(.card-title)', '.band-head', '.kanban-col-head', '.stat .label']) {
-    for (const css of [globals, components]) assert.equal(bildirimDegeri(css, secici, 'background'), undefined, secici);
+    for (const css of [globals, components, read('src/app/styles/kanban.css')]) assert.equal(bildirimDegeri(css, secici, 'background'), undefined, secici);
   }
-  for (const [css, secici] of [[globals, '.tbl thead th'], [globals, '.cal-head'], [read('src/app/styles/plan.css'), '.gantt-head .gantt-time']]) {
+  for (const [css, secici] of [[globals, '.tbl thead th'], [read('src/app/styles/calendar.css'), '.cal-head'], [read('src/app/styles/plan.css'), '.gantt-head .gantt-time']]) {
     assert.equal(bildirimDegeri(css, secici, 'background'), 'var(--table-head-bg)', secici);
   }
   // Başlık yerel bir koyu yüzey değildir: tema belirteçlerini yeniden tanımlamaz.

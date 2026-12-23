@@ -87,7 +87,7 @@ test('Görev Hareketleri yalnız etkin paneli esnetir ve satırlar için kaydır
   const reportsNavItem = navigationItems(true).find((item) => item.id === 'rapor');
   assert.ok(reportsNavItem, 'rapor gezinme öğesi bulunmalıdır');
   assert.ok(contentClassName(reportsNavItem.id).split(' ').includes('content-rapor'));
-  assert.match(read('src/components/shell/AppShell.jsx'), /className=\{contentClassName\(view,/);
+  assert.match(read('src/components/shell/AppShell.jsx'), /className=\{contentClassName\(view\)\}/);
   assert.match(read('src/app/globals.css'), /\.content\s*\{[^}]*overflow:\s*auto/s);
   assert.notEqual(declaration('.content-rapor:has([data-report-tab="activities"])', 'overflow'), 'hidden');
   assert.equal(declaration('.activity-table thead th', 'position'), 'sticky');

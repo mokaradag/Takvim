@@ -13,7 +13,7 @@
   min-height: 0;
 }
 
-:is(.content-gantt, .content-wbs, .content-yapi) { padding-bottom: 16px; }
+:is(.content-gantt, .content-wbs, .content-yapi, .content-kanban, .content-takvim) { padding-bottom: 16px; }
 
 /* ── Araç çubuğu ────────────────────────────────────────────── */
 .plan-toolbar {
@@ -1339,7 +1339,7 @@ button.plan-fold:hover { background: var(--bg-hover); color: var(--text); }
 
 @media (max-width: 720px) {
   .plan-toolbar .topbar-search { flex: 1 1 100%; }
-  .plan-page .plan-view-switch,
+  .plan-page:not(.kanban-page, .calendar-view) .plan-view-switch,
   .plan-toolbar-gap { display: none; }
   .gantt-table { column-gap: 8px; padding-left: 6px; font-size: 12.5px; }
 }

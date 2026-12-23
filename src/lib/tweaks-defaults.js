@@ -23,6 +23,12 @@ export const TWEAK_DEFAULTS = {
   // Gantt tablosunda düzen başına ad genişliği ve sütunlar; boşken hazır düzen
   // gelir (bkz. features/gantt/ganttTable.js).
   ganttColumns: '',
+  // Kanban: pano | akis | renkli (bkz. features/kanban/kanbanViews.js). İkincisi
+  // Akış panosunun kulvar, iş sınırı ve kapalı sütun seçimleridir; boşken hazır düzen gelir.
+  kanbanView: 'pano',
+  kanbanFlow: '',
+  // Takvim: termin | plan | renkli (bkz. features/calendar/calendarLayout.js).
+  calendarView: 'termin',
   // Ekip: harita | masa | tablo (bkz. features/team/teamViews.js).
   teamView: 'harita',
   // Talepler: kutu | tablo (bkz. features/schedule-change/requestsViews.js).

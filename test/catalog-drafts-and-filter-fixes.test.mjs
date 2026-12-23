@@ -96,8 +96,8 @@ test('etiketin rengi ve simgesi görev rozetlerinde de kullanılır', () => {
   assert.match(badge, /findProjectTag\(projectTagCatalog\(project\), task\.keyword\)/);
   for (const view of [
     'src/features/tasks/TasksView.jsx',
-    'src/features/kanban/KanbanView.jsx',
-    'src/features/calendar/CalendarView.jsx',
+    'src/features/kanban/KanbanCard.jsx',
+    'src/features/calendar/CalendarDayPopover.jsx',
     'src/features/dashboard/KpiTaskModal.jsx',
     'src/features/task-detail/TaskDrawer.jsx',
     'src/features/task-detail/ReadOnlyTaskDrawer.jsx'

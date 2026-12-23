@@ -262,12 +262,12 @@ test('Görevler ve Kanban aynı kurumsal kapsamı davranışsal olarak uygular',
     createElement(
       TaskOrganizationFilterProvider,
       { initialSelection },
-      createElement('section', { 'data-mode': 'liste' }, createElement(TasksView)),
-      createElement('section', { 'data-mode': 'kanban' }, createElement(KanbanView))
+      createElement('article', { 'data-mode': 'liste' }, createElement(TasksView)),
+      createElement('article', { 'data-mode': 'kanban' }, createElement(KanbanView))
     )
   );
   const section = (markup, mode) => {
-    const match = markup.match(new RegExp(`<section data-mode="${mode}">([\\s\\S]*?)<\\/section>`));
+    const match = markup.match(new RegExp(`<article data-mode="${mode}">([\\s\\S]*?)<\\/article>`));
     assert.ok(match, `${mode} görev görünümü render edilmelidir`);
     return match[1];
   };
@@ -351,15 +351,13 @@ test('Takvim görünümü kurumsal seçimi günlere ve görev sayısına uygular
       const markup = renderToStaticMarkup(createElement(TaskOrganizationFilterProvider,
         { initialSelection: selection }, createElement(CalendarView, { t: {} })));
       const expected = filterTasksByOrganization(tasks, selection, INDEX);
-      assert.match(markup, new RegExp(`>${expected.length} / ${tasks.length} görev<`));
-      for (const task of tasks) {
-        const eventText = `Takvim · ${task.task}`;
-        assert.equal(markup.includes(eventText), expected.includes(task), task.id);
-      }
+      const narrowed = expected.length !== tasks.length;
+      assert.equal(markup.includes(`>${expected.length} / ${tasks.length} görev<`), narrowed);
+      for (const task of tasks) assert.equal(markup.includes(`data-task-id="${task.id}"`), expected.includes(task), task.id);
       for (const label of ['Direktörlük filtresi', 'Müdürlük filtresi', 'Birim filtresi']) {
         assert.ok(markup.includes(label), label);
       }
-      assert.equal(markup.includes('Filtreleri temizle'), expected.length !== tasks.length);
+      assert.equal(markup.includes('Filtreleri temizle'), narrowed);
       assert.equal(markup.includes('Direktörlük C'), false);
     }
   } finally { delete globalThis[TEST_APP_STATE_KEY]; }

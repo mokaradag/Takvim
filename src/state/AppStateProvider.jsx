@@ -125,19 +125,17 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   // bekleyen değişiklikleri atlayabiliyor ya da yanlış anlık görüntüden
   // türetebiliyordu (React kuralı: render saf kalmalıdır).
 
-  // Renk geçersiz kılmaları modül düzeyindeki bir eşlemeye yazılır: RENDER
-  // içinde yapılan bu yazma, işlenmeyen bir render'ın (StrictMode çift render,
-  // kesilen/eşzamanlı render) değerlerini eşlemede bırakıyor ve başka
-  // bileşenler bir sonraki boyamada o değerleri okuyordu.
-  useEffect(() => {
-    setProjectColorOverrides(state.projects);
-  }, [state.projects]);
-
   const applyStateAction = useCallback((action) => {
     // Sonraki durum bir kez hesaplanır: aynı eylem ayrıca React'in indirgeyicisine
     // verildiğinde büyük portföyün yüklenmesi ve her düzenleme iki kez işleniyordu.
+    const { projects } = stateRef.current;
     stateRef.current = appStateReducer(stateRef.current, action);
     setState(stateRef.current);
+    // Proje renkleri modül düzeyindeki bir eşlemede durur. Render içinde yazmak
+    // yarıda kesilen çizimin değerini bırakır, çizimden sonra yazmak ilk
+    // görünen ekranı eski renklerle çizer. Çizim bu işlev bitince başladığı
+    // için eşleme burada, yeni ekrandan önce güncellenir.
+    if (stateRef.current.projects !== projects) setProjectColorOverrides(stateRef.current.projects);
     return stateRef.current;
   }, []);
 

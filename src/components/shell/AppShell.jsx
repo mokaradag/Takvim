@@ -336,7 +336,7 @@ export default function AppShell() {
           onTablePreference={(value) => setTweak('ganttColumns', value)}
         />
       );
-      case 'kanban': return <KanbanView />;
+      case 'kanban': return <KanbanView view={t.kanbanView} onViewChange={(view) => setTweak('kanbanView', view)} flow={t.kanbanFlow} onFlowChange={(value) => setTweak('kanbanFlow', value)} />;
       case 'rapor': return <ReportsView />;
       case 'kisi': return <TeamView view={t.teamView} onViewChange={(view) => setTweak('teamView', view)} />;
       case 'yardim': return <HelpView onOpenWelcome={openWelcome} />;
@@ -573,7 +573,7 @@ export default function AppShell() {
           <div className={`main-body${taskDocked ? ' is-split' : ''}`}>
             <main
               key={globalPage ? `global:${view}` : workspaceKey}
-              className={contentClassName(view, { calendarActive: view === 'takvim' })}
+              className={contentClassName(view)}
             >
               {demoReminderLink && <div className="card" role="status">
                 Hatırlatma bağlantısını açmak için Gerçek Sistem kipine geçin.

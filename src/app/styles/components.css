@@ -61,48 +61,6 @@
   color: var(--text-muted);
 }
 
-/* Kanban sütun başlığı: sütunun durum rengini yalnız simge taşır. */
-.kanban-col-head {
-  min-height: 46px;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  padding: 10px 12px 8px 14px;
-  border-bottom: 0;
-}
-
-.kanban-col-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  flex: 0 0 auto;
-  color: var(--kanban-col-color, var(--text-dim));
-}
-
-.kanban-col-actions {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 6px;
-}
-
-.kanban-col-title {
-  flex: 1 1 5.5rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: 14px;
-  font-weight: 650;
-  letter-spacing: -0.005em;
-  color: var(--text);
-}
-
-.kanban-col-head .count {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
 /* ── Seçim denetimleri ─────────────────────────────────────────────
    Tek seçim: yumuşak iz üzerinde, seçili dilim açık bir yüzey olarak yükselir.
    Seçim yalnız renge dayanmaz; dilimin çevresindeki ince çizgi ve metin,
@@ -297,20 +255,20 @@ body.high-contrast :is(.seg, .switch-track) { box-shadow: inset 0 0 0 1px var(--
 
 /* Süzgeç satırı: arama, kurumsal seçim, tarih ve görünüm denetimleri kutu
    içine alınmaz ve aynı 34 piksellik yüksekliği paylaşır. */
-:is(.date-range-filter, .tasks-toolbar, .calendar-toolbar, .plan-toolbar, .activity-filters, .sysadmin-filters, .kpi-organization-filters) {
+:is(.date-range-filter, .tasks-toolbar, .plan-toolbar, .activity-filters, .sysadmin-filters, .kpi-organization-filters) {
   padding: 0;
   border: 0;
   background: none;
 }
 
-:is(.date-range-filter, .tasks-toolbar, .calendar-toolbar, .plan-toolbar, .activity-filters, .sysadmin-filters, .kpi-organization-filters)
+:is(.date-range-filter, .tasks-toolbar, .plan-toolbar, .activity-filters, .sysadmin-filters, .kpi-organization-filters)
   :is(.input, .searchable-select-trigger, .topbar-search, .date-input-shell, .btn) { min-height: 34px; }
 
 :is(.date-range-filter, .activity-filters) label > span,
 .date-range-filter-label { color: var(--text-muted); font-weight: 600; }
 /* Yalnız metin olan ikincil düğmeler (Filtreleri temizle, Yenile) şeritte
    düğme olarak okunur: ince çerçeveli yüzey. */
-:is(.tasks-toolbar, .calendar-toolbar, .activity-filters, .sysadmin-filters) .btn.ghost {
+:is(.tasks-toolbar, .activity-filters, .sysadmin-filters) .btn.ghost {
   border-color: var(--control-border);
   background: var(--bg-elev);
 }
@@ -652,7 +610,7 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
 }
 .task-org-select { width: 138px; flex: 0 1 138px; font-size: 12px; }
 .task-org-select .searchable-select-trigger { padding-inline: 9px; gap: 6px; }
-.task-org-overflow { display: none; position: relative; flex: 0 0 auto; }
+.task-org-overflow { position: relative; flex: 0 0 auto; }
 .task-org-overflow > summary {
   display: inline-flex;
   align-items: center;
@@ -729,7 +687,6 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
 /* Dar VDI ve tablet genişliklerinde üç seçim tek satırlık açılır panele taşınır. */
 @media (max-width: 1280px) {
   .task-org-filters-direct { display: none; }
-  .task-org-overflow { display: block; }
 }
 
 /* ── Aranabilir seçim bileşeni (SearchableSelect) ─────────── */

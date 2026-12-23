@@ -318,12 +318,13 @@ test('tüm üretim Avatar/AvatarStack çağrıları kişi veya kanonik kimlik ta
     // Ana sayfa bileşenleri avatarı kişi satırı ve görev satırı üzerinden çizer.
     'src/features/dashboard/widgets/lists.jsx',
     'src/features/dashboard/widgets/parts.jsx',
-    'src/features/kanban/KanbanView.jsx',
+    'src/features/kanban/KanbanCard.jsx',
+    'src/features/kanban/KanbanColumns.jsx',
     'src/features/dashboard/KpiTaskModal.jsx',
     'src/features/dashboard/TaskBreakdown.jsx',
     'src/features/task-detail/TaskDrawer.jsx',
     'src/features/task-detail/ReadOnlyTaskDrawer.jsx',
-    'src/features/calendar/CalendarView.jsx',
+    'src/features/calendar/CalendarDayPopover.jsx',
     // Ekip: harita ve tablo adı, kişi masası, kişi özeti.
     'src/features/team/LoadMap.jsx',
     'src/features/team/PersonDesk.jsx',

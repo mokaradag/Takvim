@@ -239,8 +239,6 @@ textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
 
 .main-body.is-split .task-org-filters-direct { display: none; }
 
-.main-body.is-split .task-org-overflow { display: block; }
-
 .main-body.is-split .quick-filter { padding-inline: 8px; }
 
 .tasks-open-project {

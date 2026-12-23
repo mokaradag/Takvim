@@ -732,12 +732,6 @@ test('tekrar alanları şemada ve anlık görüntü izdüşümünde bulunur', ()
 
 /* ── 7. Düzeltilen P0–P2 hataları ─────────────────────────────── */
 
-test('Kanban tanınmayan bir görev durumunda çökmez', () => {
-  const kanban = read('src/features/kanban/KanbanView.jsx');
-  assert.match(kanban, /Object\.prototype\.hasOwnProperty\.call\(map, t\.status\) \? t\.status : 'todo'/);
-  assert.doesNotMatch(kanban, /const s = t\.status \|\| 'todo';\s*\n\s*map\[s\]\.push/);
-});
-
 test('alan grafiği degradesi belge genelinde benzersizdir', () => {
   // Sabit `areagrad` kimliğiyle aynı sayfadaki ikinci grafik, ilk grafiğin
   // rengiyle boyanıyordu.

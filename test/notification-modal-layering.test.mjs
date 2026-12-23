@@ -530,7 +530,6 @@ const TRAP_LAYERS = {
   'src/features/ai/reports/executive/StudioStructure.jsx': [[null, 'ers-structure-confirm']],
   'src/features/ai/reports/executive/StudioWorkspace.jsx': [['--z-drawer', 'ers-panel'], ['--z-modal', 'ers-modal-backdrop']],
   'src/features/assignment-coordination/AssignmentCoordinationDialog.jsx': [['--z-modal', 'schedule-modal-layer']],
-  'src/features/calendar/CalendarView.jsx': [['--z-modal', 'day-expand-backdrop']],
   'src/features/dashboard/KpiTaskModal.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/dashboard/widgets/WidgetCard.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/schedule-change/ScheduleChangeDialog.jsx': [['--z-modal', 'schedule-modal-layer']],

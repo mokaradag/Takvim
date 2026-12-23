@@ -4,9 +4,8 @@
  * Kapsanan konular:
  *   1. Personel ayrıntı penceresi: aciliyet tonlaması ve açılış davranışı
  *   2. Özet rozetleri ile halka grafiğinin AYNI kovalardan beslenmesi
- *   3. Kanban: aynı sütuna bırakmak yazma isteği üretmez, zamanlayıcı sızmaz
- *   4. Bağımlılık riski kartı yalnızca BEKLEYEN öncülleri sayar
- *   5. Tarihe duyarlı hesaplar gece yarısında eskimez
+ *   3. Bağımlılık riski kartı yalnızca BEKLEYEN öncülleri sayar
+ *   4. Tarihe duyarlı hesaplar gece yarısında eskimez
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -92,22 +91,6 @@ test('Özet rozetleri kova listelerinden türetilir', () => {
   const cards = new Map(numberCards({ tasks: board(), today: TODAY }).map((card) => [card.id, card.items.length]));
   // Termini geçmiş devam eden görev yalnızca "Geciken" kartında sayılır.
   assert.deepEqual([...cards], [['all', 5], ['overdue', 2], ['in_progress', 1], ['todo', 1], ['done', 1]]);
-});
-
-/* ── 3. Kanban ──────────────────────────────────────────────────── */
-
-test('aynı sütuna bırakmak yazma isteği üretmez', () => {
-  // Aynı sütuna bırakmak bir değişiklik değildir; yama gönderilirse sunucuya
-  // boşuna istek gider ve kayıt sürümü sebepsiz ilerler.
-  const kanban = read('src/features/kanban/KanbanView.jsx');
-  assert.match(kanban, /const unchanged = current && \(current\.status \|\| 'todo'\) === colId;/);
-  assert.match(kanban, /if \(unchanged\) return;/);
-});
-
-test('Kanban vurgu zamanlayıcısı sökülmede temizlenir', () => {
-  const kanban = read('src/features/kanban/KanbanView.jsx');
-  assert.match(kanban, /useEffect2\(\(\) => \(\) => clearTimeout\(flashTimer\.current\), \[\]\)/);
-  assert.match(kanban, /clearTimeout\(flashTimer\.current\);\s*\n\s*flashTimer\.current = setTimeout/);
 });
 
 /* ── 4. Bağımlılık riski ────────────────────────────────────────── */

@@ -1,4 +1,4 @@
-/* MERGEN Rota Kanban ve görev ayrıntısı düzen sahipliği. */
+/* MERGEN Rota görev ayrıntısı düzen sahipliği. */
 
 /* ── Tekrarlayan görev düzenleyicisi ───────────────────────────
    Kural formu ve RFC 5545 karşılığı yan yana gösterilir: kullanıcı ne
@@ -571,31 +571,6 @@
   font-size: 11.5px;
 }
 
-/* Kanban ve Gantt sorumlu sunumu */
-.kanban-page { height: 100%; gap: 12px; min-height: 0; }
-.kanban-page > .tasks-toolbar { flex-shrink: 0; }
-.kanban-page > .kanban { height: auto; flex: 1; min-height: var(--workspace-scroll-min); }
-.kanban-filter-count { margin-left: auto; font-size: 12px; white-space: nowrap; }
-.kanban-sort-toggle {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  flex: 0 0 auto;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-.kanban-sort-toggle:hover { color: var(--text); background: var(--bg-hover); }
-.kanban-sort-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-
-.theme-dark { --cal-weekend-bg: oklch(29% 0.035 256); }
-.theme-dark .cal-cell.weekend:not(.holiday) { box-shadow: inset 0 2px 0 oklch(58% 0.075 256 / .6); }
-.theme-dark .cal-cell.weekend:not(.today):not(.other):not(.holiday) .dnum { color: oklch(83% 0.08 256); }
-.day-expand-panel { width: min(800px, calc(var(--app-viewport-w, 100vw) - 40px)); }
 .task-effective-date { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .task-actual-marker { display: inline-flex; color: var(--text-dim); }
 .task-table-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }

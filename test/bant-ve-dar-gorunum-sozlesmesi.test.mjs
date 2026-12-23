@@ -66,7 +66,7 @@ test('ayar satırları dar yerde sarar; yüzey denetimin asgari genişliğiyle b
 });
 
 test('gövdeye taşınan Tarihe git paneli araç çubuğunun üstünde, seçicinin altında çizilir', () => {
-  assert.match(globals, /\.col-filter-pop\.calendar-jump-popover \{\s*position: fixed;\s*z-index: var\(--z-popover\);/);
+  assert.match(read('src/app/styles/calendar.css'), /\.col-filter-pop\.calendar-jump-popover \{\s*position: fixed;\s*z-index: var\(--z-popover\);/);
   assert.match(components, /\.date-picker-panel \{\s*z-index: var\(--z-select-popover\);/);
 });
 

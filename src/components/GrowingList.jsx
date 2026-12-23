@@ -8,10 +8,10 @@ const STEP = 100;
  *
  * Satır yüksekliği değişen listeler (pano kartları, ağaç satırları) içindir:
  * çizilen satır yerinden sökülmez, odak ve sürükleme korunur. Listenin kaydığı
- * kutunun doğrudan içine konur.
+ * kutunun doğrudan içine konur. `step`: bir seferde eklenen satır.
  */
-export function GrowingList({ items, children, manual = false }) {
-  const [limit, setLimit] = useState(STEP);
+export function GrowingList({ items, children, manual = false, step = STEP }) {
+  const [limit, setLimit] = useState(step);
   const endRef = useRef(null);
   const partial = (manual || typeof IntersectionObserver !== 'undefined') && items.length > limit;
 
@@ -19,18 +19,18 @@ export function GrowingList({ items, children, manual = false }) {
     const end = endRef.current;
     if (!partial || !end || typeof IntersectionObserver === 'undefined') return undefined;
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setLimit((current) => current + STEP);
+      if (entries.some((entry) => entry.isIntersecting)) setLimit((current) => current + step);
     }, { root: end.parentElement, rootMargin: '800px' });
     observer.observe(end);
     return () => observer.disconnect();
-  }, [partial, limit]);
+  }, [partial, limit, step]);
 
   return (
     <>
       {(partial ? items.slice(0, limit) : items).map(children)}
       {manual && partial && (
-        <button type="button" className="btn ghost" onClick={() => setLimit((current) => current + STEP)}>
-          {limit} / {items.length} satır yüklendi · Sonraki {Math.min(STEP, items.length - limit)} satırı yükle
+        <button type="button" className="btn ghost" onClick={() => setLimit((current) => current + step)}>
+          {limit} / {items.length} satır yüklendi · Sonraki {Math.min(step, items.length - limit)} satırı yükle
         </button>
       )}
       {partial && <div ref={endRef} aria-hidden="true" style={{ flex: '0 0 1px', height: 1 }} />}

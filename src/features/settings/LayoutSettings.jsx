@@ -1,13 +1,18 @@
 'use client';
 import { Icons } from '../../components/icons';
 import { WIDGET_STYLES, resolveWidgetStyle } from '../dashboard/widgetStyles.js';
+import { CALENDAR_VIEWS, resolveCalendarView } from '../calendar/calendarLayout.js';
 import { PLAN_VIEWS, resolvePlanView } from '../gantt/planViews.js';
+import { KANBAN_VIEWS, resolveKanbanView } from '../kanban/kanbanViews.js';
 import { REQUESTS_VIEWS, resolveRequestsView } from '../schedule-change/requestsViews.js';
 import { TASK_WINDOWS, taskWindowLayout } from '../task-detail/taskWindowLayout.js';
 import { TEAM_VIEWS, resolveTeamView } from '../team/teamViews.js';
 import { SettingsRow } from './SettingsRow.jsx';
 
 const rows = (x, y, width, count, step = 7) => Array.from({ length: count }, (_, index) => ['line', x, y + index * step, width, 2]);
+
+// Takvim çizimlerinin ortak ay ızgarası.
+const MONTH = [...[8, 19, 30].map((y) => ['rule', 0, y, 72, 1]), ...[1, 2, 3, 4, 5].map((day) => ['rule', day * 12 - 1, 8, 1, 38])];
 
 /** Seçeneklerin 72 × 46 birimlik küçük çizimleri: [tür, x, y, en, boy]. */
 const PREVIEWS = {
@@ -20,6 +25,12 @@ const PREVIEWS = {
   cizelge: [...rows(5, 14, 14, 4, 8), ['rule', 24, 0, 1, 46], ['rule', 0, 8, 72, 1], ['mark', 29, 13, 16, 4], ['soft', 38, 21, 18, 4], ['mark', 46, 29, 12, 4], ['soft', 56, 37, 12, 4]],
   cetvel: [...[0, 1, 2, 3, 4, 5].flatMap((row) => [['line', 4, 11 + row * 5, 12, 2], ['line', 20, 11 + row * 5, 6, 2], ['line', 29, 11 + row * 5, 6, 2], [row % 2 ? 'soft' : 'mark', 42 + row * 4, 11 + row * 5, 9, 2]]), ['rule', 38, 0, 1, 40], ['rule', 0, 8, 72, 1], ['rule', 0, 40, 72, 1], ['line', 4, 42, 20, 2]],
   odak: [...rows(5, 5, 14, 3, 7), ['rule', 24, 0, 1, 25], ['soft', 29, 4, 14, 4], ['mark', 36, 11, 16, 4], ['soft', 48, 18, 16, 4], ['rule', 0, 25, 72, 1], ['mark', 5, 30, 14, 4], ...rows(5, 37, 16, 1), ...rows(29, 30, 14, 2, 6), ...rows(51, 30, 16, 2, 6)],
+  pano: [0, 1, 2].flatMap((column) => [['line', 4 + column * 23, 5, 11, 2], ...[0, 1, 2].slice(column ? column - 1 : 0).map((row) => ['sheet', 4 + column * 23, 11 + row * 11, 18, 8])]),
+  akis: [0, 1, 2, 3, 4].flatMap((column) => [['line', 3 + column * 14, 5, 8, 2], ['rule', 1 + column * 14, 3, 1, 42], ...[0, 1, 2, 3].slice(column % 3).map((row) => ['soft', 3 + column * 14, 11 + row * 8, 10, 5])]),
+  renkli: [0, 1, 2].flatMap((column) => [['line', 4 + column * 23, 5, 11, 2], ...[0, 1].map((row) => ['sheet', 4 + column * 23, 11 + row * 16, 18, 13]), ...[0, 1].map((row) => ['mark', 4 + column * 23, 11 + row * 16, 2, 13])]),
+  termin: [...MONTH, ...[[4, 11], [27, 11], [50, 11], [4, 22], [38, 22], [27, 33], [50, 33]].flatMap(([x, y]) => [['mark', x, y, 2, 2], ['line', x + 3, y, 5, 2]])],
+  takvimPlan: [...MONTH, ['soft', 3, 11, 31, 3], ['mark', 26, 15, 20, 3], ['soft', 49, 22, 23, 3], ['soft', 0, 33, 22, 3], ['mark', 38, 33, 19, 3]],
+  takvimRenkli: [...MONTH, ...[[3, 11], [26, 11], [49, 11], [3, 22], [37, 22], [26, 33], [49, 33]].flatMap(([x, y]) => [['soft', x, y, 9, 4], ['mark', x, y, 1, 4]])],
   proje: [['line', 5, 4, 16, 2], ['rule', 0, 9, 72, 1], ...[0, 1, 2, 3].flatMap((row) => [['mark', 5, 14 + row * 8, 3, 3], ['line', 10, 14 + row * 8, 15, 2], ['line', 30, 14 + row * 8, 4, 2], ['soft', 40 + row * 5, 13 + row * 8, 12 + row * 3, 4]])],
   harita: [0, 1, 2, 3].flatMap((row) => [['line', 5, 8 + row * 9, 12, 3], ...[0, 1, 2, 3, 4].map((column) => [
     ['soft', 'mark', 'soft', 'none', 'soft'][(row * 2 + column) % 5], 22 + column * 9, 6 + row * 9, 8, 7,
@@ -67,6 +78,26 @@ const CHOICES = [
     desc: 'Sayfa içinden de değiştirilir.',
     options: PLAN_VIEWS,
     current: resolvePlanView,
+  },
+  {
+    key: 'kanbanView',
+    icon: Icons.Kanban,
+    tone: 'violet',
+    title: 'Kanban',
+    desc: 'Akış; işleri hazır, bekleyen ve son aşama olarak ayırır.',
+    options: KANBAN_VIEWS,
+    current: resolveKanbanView,
+    preview: { pano: 'pano', akis: 'akis', renkli: 'renkli' },
+  },
+  {
+    key: 'calendarView',
+    icon: Icons.Calendar,
+    tone: 'blue',
+    title: 'Takvim',
+    desc: 'Plan, çok günlük işi kesintisiz gösterir.',
+    options: CALENDAR_VIEWS,
+    current: resolveCalendarView,
+    preview: { termin: 'termin', plan: 'takvimPlan', renkli: 'takvimRenkli' },
   },
   {
     key: 'projectView',

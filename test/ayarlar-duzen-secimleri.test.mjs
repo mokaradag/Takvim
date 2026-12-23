@@ -11,7 +11,7 @@ const chosen = () => [...document.querySelectorAll('[role="group"]')].map((group
 
 test('Düzen bölümü onaylanan varsayılanları seçili gösterir', () => {
   const view = mountDom(LayoutSettings, { t: TWEAK_DEFAULTS, setTweak() {} });
-  assert.deepEqual(chosen(), ['Levha', 'Yan sayfa', 'Çizelge', 'Çizelge', 'Yük haritası', 'Gelen kutusu']);
+  assert.deepEqual(chosen(), ['Levha', 'Yan sayfa', 'Çizelge', 'Pano', 'Termin', 'Çizelge', 'Yük haritası', 'Gelen kutusu']);
   for (const group of document.querySelectorAll('[role="group"]')) {
     for (const attribute of ['aria-labelledby', 'aria-describedby']) {
       assert.ok(document.getElementById(group.getAttribute(attribute))?.textContent, attribute);
@@ -39,8 +39,8 @@ test('her seçim yalnızca kendi görünüm tercihini yazar', () => {
 
 test('tanınmayan saklı tercih varsayılan görünümle açılır', () => {
   const view = mountDom(LayoutSettings, {
-    t: { ...TWEAK_DEFAULTS, widgetStyle: 'cam', taskWindow: null, planView: 'kapsamli', projectView: 'temel', teamView: 3, requestsView: undefined }, setTweak() {},
+    t: { ...TWEAK_DEFAULTS, widgetStyle: 'cam', taskWindow: null, planView: 'kapsamli', kanbanView: 'eski', calendarView: 'ay', projectView: 'temel', teamView: 3, requestsView: undefined }, setTweak() {},
   });
-  assert.deepEqual(chosen(), ['Levha', 'Yan sayfa', 'Çizelge', 'Çizelge', 'Yük haritası', 'Gelen kutusu']);
+  assert.deepEqual(chosen(), ['Levha', 'Yan sayfa', 'Çizelge', 'Pano', 'Termin', 'Çizelge', 'Yük haritası', 'Gelen kutusu']);
   view.unmount();
 });

@@ -35,7 +35,7 @@ import { validateWbsDeletion } from '../src/domain/validation/wbsValidation.js';
 import { selectWbsChildren } from '../src/domain/selectors/wbsSelectors.js';
 import { selectStatusDistribution } from '../src/features/dashboard/statusDistribution.js';
 import { selectOverdueAging } from '../src/features/dashboard/planHealth.js';
-import { bucketCalendarTasks } from '../src/features/calendar/calendarTaskBucketing.js';
+import { calendarSpans } from '../src/features/calendar/calendarLayout.js';
 import { dueTone } from '../src/features/team/upcomingTaskPolicy.js';
 import { planSuccessorUpdate } from '../src/features/task-detail/taskSuccessorPolicy.js';
 import { computePopoverPlacement } from '../src/components/searchableSelectPlacement.js';
@@ -617,9 +617,9 @@ test('yaklaşan görev penceresi NaN metni üretmez', () => {
   assert.equal(tone.days, null);
 });
 
-test('takvim kovası saat taşıyan tarihi gün anahtarına indirger', () => {
-  const buckets = bucketCalendarTasks([{ id: 't1', targetFinish: '2026-04-02T00:00:00' }]);
-  assert.deepEqual(Object.keys(buckets), ['2026-04-02']);
+test('takvim saat taşıyan tarihi gün anahtarına indirger', () => {
+  const { spans } = calendarSpans([{ id: 't1', targetFinish: '2026-04-02T00:00:00' }]);
+  assert.deepEqual(spans.map(({ start, finish }) => [start, finish]), [['2026-04-02', '2026-04-02']]);
 });
 
 test('tarih süzgeci yalnızca ÇÖZÜMLENEBİLİR tarihleri eşleştirir', async () => {
