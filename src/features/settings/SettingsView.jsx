@@ -9,6 +9,7 @@ import { AccentSwatches } from '../../components/AccentSwatches.jsx';
 import { navigationItems } from '../../components/shell/navigation';
 import { HOME_FOCUSES } from '../dashboard/homeFocus.js';
 import { AiAccessSettings } from '../ai/AiAccessSettings.jsx';
+import { LayoutSettings } from './LayoutSettings.jsx';
 import { assistantEnabledInDocument } from '../../lib/runtimeFeatures.js';
 import { ANSWER_DETAIL_LABELS, ANSWER_DETAILS, normalizeAnswerDetail } from '../../domain/ai/answerDetail.js';
 
@@ -138,6 +139,8 @@ export function SettingsView({
           </div>
           <AccentSwatches accent={t.accent} theme={t.theme} onChange={(value) => setTweak('accent', value)} />
         </div>
+
+        <LayoutSettings t={t} setTweak={setTweak} />
 
         <section className="card task-creation-settings" aria-labelledby="task-creation-settings-title">
           <div className="band-head">
