@@ -63,7 +63,7 @@ export function ganttOutline({ grouping, tasks, schedules = {}, tree = [], rollu
         children: (item.children || []).map(node),
         summary: {
           start: rollup?.plannedStart ?? null, finish: rollup?.plannedFinish ?? null, progress: rollup?.progress ?? null,
-          total: rollup?.taskCount ?? 0, done: rollup?.completedTaskCount ?? 0, critical: rollup?.criticalTaskCount ?? 0
+          total: rollup?.taskCount ?? 0, done: rollup?.completedTaskCount ?? 0, critical: rollup?.openCriticalTaskCount ?? 0
         }
       };
     };

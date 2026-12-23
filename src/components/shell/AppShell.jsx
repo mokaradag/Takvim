@@ -528,16 +528,19 @@ export default function AppShell() {
         <header className="topbar" ref={topbarRef}>
           <div className="topbar-emblem-clip"><HeptagonContour variant="masthead" /></div>
           <div className="topbar-copy">
-            <div className="topbar-page-copy">
-              <h1 className="hero-title">{meta.title}</h1>
-              <div className="sub">{meta.sub}</div>
-            </div>
-            {projectContextVisible && (
-              <div className="topbar-project" title={projectDisplayName(selectedProject)}>
-                <div className="topbar-project-name"><span className="sr-only">Seçili proje: </span>{selectedProject.name}</div>
-                {selectedProject.code && <div className="topbar-project-code">{selectedProject.code}</div>}
+            <h1 className="hero-title">{meta.title}</h1>
+            {projectContextVisible ? (
+              <div className="topbar-line">
+                <div key={view}>
+                  <div className="sub">{meta.sub}</div>
+                  <div key={selectedProject.id} className="sub topbar-project" title={projectDisplayName(selectedProject)}>
+                    <span className="sr-only">Seçili proje: </span>
+                    {selectedProject.code && <b className="topbar-project-code">{selectedProject.code}</b>}
+                    <span className="topbar-project-name">{selectedProject.name}</span>
+                  </div>
+                </div>
               </div>
-            )}
+            ) : <div className="sub">{meta.sub}</div>}
           </div>
           <div className="topbar-actions">
             <NewTaskButton newTask={newTask} />

@@ -16,7 +16,7 @@ export function wbsNodeFigures(rollup, calendar) {
     direct: rollup.directTaskCount,
     open: total - done,
     late: rollup.lateTaskCount,
-    critical: rollup.criticalTaskCount,
+    critical: rollup.openCriticalTaskCount,
     progress: total ? rollup.progress : null,
     variance: finish && baselineFinish ? diffWorkingDays(finish, baselineFinish, calendar) : null
   };

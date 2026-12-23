@@ -31,6 +31,7 @@ export {
   selectWbsChildren,
   selectWbsDescendantIds,
   selectWbsPath,
+  selectProjectRollupIndex,
   selectWbsRollupIndex,
   selectWbsRoots,
   selectWbsTaskRollup

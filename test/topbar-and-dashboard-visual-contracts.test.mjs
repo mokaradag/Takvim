@@ -68,20 +68,23 @@ test("marka amblemi tercihi yedigen motiflerini gizler, kurum ve ürün logolar�
   assert.doesNotMatch(globalCss + shellCss, /no-emblem[^{]*(?:company-logo|brand-mark)/);
 });
 
-test("üst çubukta sayfa adı açıklamasıyla, proje adı koduyla birlikte durur", () => {
+test("üst çubukta sayfa adının altında tek satır durur: seçili proje ya da sayfanın açıklaması", () => {
   const shell = read('src/components/shell/AppShell.jsx');
   const css = read('src/app/styles/shell.css');
 
-  assert.match(shell, /<div className="topbar-page-copy">\s*<h1 className="hero-title">\{meta\.title\}<\/h1>\s*<div className="sub">\{meta\.sub\}<\/div>\s*<\/div>/);
-  assert.match(shell, /<div className="topbar-project-name"><span className="sr-only">Seçili proje: <\/span>\{selectedProject\.name\}<\/div>\s*\{selectedProject\.code && <div className="topbar-project-code">/);
-  // Kurum logosu geldiğinde yalnız proje adı kısalır.
-  assert.match(css, /\.topbar-page-copy:not\(:only-child\)\s*\{\s*flex:\s*none;/);
+  assert.match(shell, /<h1 className="hero-title">\{meta\.title\}<\/h1>\s*\{projectContextVisible \? \(\s*<div className="topbar-line">[\s\S]*?\) : <div className="sub">\{meta\.sub\}<\/div>\}/);
+  // Satır her sayfada bir kez döner; döngü yoktur, hareket kapalıyken proje doğrudan görünür.
+  assert.match(css, /^\.topbar-line > div\s*\{\s*transform:\s*translateY\(-18px\);\s*\}/m);
+  assert.match(css, /prefers-reduced-motion: no-preference\) \{\s*body:not\(\.reduce-motion\) \.topbar-line > div \{ animation: topbar-line-turn [^;}]*backwards; \}/);
+  assert.doesNotMatch(css, /topbar-line-turn[^;}]*infinite/);
+  assert.match(shell, /<span className="sr-only">Seçili proje: <\/span>\s*\{selectedProject\.code && <b className="topbar-project-code">/);
+  // Kurum logosu geldiğinde yalnız proje adı kısalır; kod tam okunur.
+  assert.match(css, /\.topbar-project-code\s*\{[^}]*flex:\s*none;/s);
   assert.match(css, /\.topbar-project-name\s*\{[^}]*text-overflow:\s*ellipsis;/s);
-  // Üst çubuk iki temada da kurumsal mavidir: metin vurgu rengine değil, mavi
-  // zemindeki beyaz belirteçlere bağlıdır; kod ve ad ayrı bir kutuya konmaz.
-  assert.match(css, /\.topbar-project-name\s*\{[^}]*color:\s*var\(--text\);/s);
-  assert.match(css, /\.topbar-project-code\s*\{[^}]*color:\s*var\(--text-muted\);/s);
-  for (const [, rule] of css.matchAll(/\.topbar-project(?:-name|-code)?\s*\{([^}]*)\}/g)) assert.doesNotMatch(rule, /background|border-radius/);
+  // Üst çubuk iki temada da kurumsal mavidir: metin mavi zemindeki beyaz
+  // belirteçlere bağlıdır; proje kimliği ayrı bir kutuya konmaz.
+  assert.match(css, /\.topbar-project-code\s*\{[^}]*color:\s*var\(--text\);/s);
+  for (const [, rule] of css.matchAll(/\.topbar-project(?:-name|-code)?\s*\{([^}]*)\}/g)) assert.doesNotMatch(rule, /background|border/);
   assert.doesNotMatch(css, /\.theme-light \.topbar-project/);
 });
 

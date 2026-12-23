@@ -268,6 +268,74 @@ export function emptyWbsRollup(wbsId = null) {
   return { ...EMPTY_WBS_ROLLUP, wbsId };
 }
 
+const emptyTotal = () => ({
+  taskCount: 0,
+  directTaskCount: 0,
+  completedTaskCount: 0,
+  criticalTaskCount: 0,
+  openCriticalTaskCount: 0,
+  lateTaskCount: 0,
+  baselineFinish: null,
+  weight: 0,
+  weightedProgress: 0,
+  plannedStart: null,
+  plannedFinish: null
+});
+
+const latest = (current, value) => (value && (current == null || value > current) ? value : current);
+const earliest = (current, value) => (value && (current == null || value < current) ? value : current);
+
+/** Görevi doğrudan bağlı olduğu toplama ekler. */
+function addTask(total, task, taskSchedules, { isLate, baselineFinishOf }) {
+  total.taskCount += 1;
+  total.directTaskCount += 1;
+  if (task.status === 'done') total.completedTaskCount += 1;
+  if (taskSchedules?.[task.id]?.isCritical) {
+    total.criticalTaskCount += 1;
+    if (task.status !== 'done') total.openCriticalTaskCount += 1;
+  }
+  if (isLate?.(task)) total.lateTaskCount += 1;
+  total.baselineFinish = latest(total.baselineFinish, baselineFinishOf?.(task));
+  const weight = Math.max(1, Number.isFinite(task.plannedDurationDays) ? task.plannedDurationDays : 1);
+  total.weight += weight;
+  total.weightedProgress += taskProgress(task) * weight;
+  if (task.plannedStart && task.plannedFinish) {
+    total.plannedStart = earliest(total.plannedStart, task.plannedStart);
+    total.plannedFinish = latest(total.plannedFinish, task.plannedFinish);
+  }
+}
+
+/** Alt düğümün toplamını üst düğüme katar; doğrudan bağlı görev sayısı üste geçmez. */
+function addTotal(total, child) {
+  for (const key of ['taskCount', 'completedTaskCount', 'criticalTaskCount', 'openCriticalTaskCount', 'lateTaskCount', 'weight', 'weightedProgress']) total[key] += child[key];
+  total.baselineFinish = latest(total.baselineFinish, child.baselineFinish);
+  total.plannedStart = earliest(total.plannedStart, child.plannedStart);
+  total.plannedFinish = latest(total.plannedFinish, child.plannedFinish);
+}
+
+function toRollup({ weight, weightedProgress, lateTaskCount, baselineFinish, ...total }, { isLate, baselineFinishOf }) {
+  return {
+    ...total,
+    progress: weight ? Math.round(weightedProgress / weight) : 0,
+    ...(isLate && { lateTaskCount }),
+    ...(baselineFinishOf && { baselineFinish })
+  };
+}
+
+/**
+ * Projelerin görev toplamları, tek geçişte. Dağılım düğümleriyle aynı kural:
+ * düğümü olmayan görev de projesine sayılır.
+ * @returns {Map<string, object>} proje kimliği → toplulaştırma; görevi olmayan proje haritada yoktur
+ */
+export function selectProjectRollupIndex(tasks, taskSchedules = {}, readers = {}) {
+  const totals = new Map();
+  for (const task of tasks || []) {
+    if (!totals.has(task.projectId)) totals.set(task.projectId, emptyTotal());
+    addTask(totals.get(task.projectId), task, taskSchedules, readers);
+  }
+  return new Map([...totals].map(([id, total]) => [id, toRollup(total, readers)]));
+}
+
 /**
  * Tüm dağılım düğümlerinin görev toplulaştırmasını TEK geçişte hesaplar.
  *
@@ -277,9 +345,10 @@ export function emptyWbsRollup(wbsId = null) {
  * çocuklar üstlerinden önce işlenir (DFS sırasının tersi), böylece maliyet
  * düğüm + görev sayısı ile doğrusal kalır.
  *
+ * @param {{ isLate?: (task: object) => boolean, baselineFinishOf?: (task: object) => string }} [readers] geciken sayısı ve baz plan bitişi yalnız okuyucusu verildiğinde hesaplanır
  * @returns {Map<string, object>} düğüm kimliği → toplulaştırma
  */
-export function selectWbsRollupIndex(wbs, tasks, taskSchedules = {}, { isLate = null, baselineFinishOf = null } = {}) {
+export function selectWbsRollupIndex(wbs, tasks, taskSchedules = {}, readers = {}) {
   const tree = buildWbsTree(wbs);
   const rows = flattenWbsTree(tree);
   // Çocuk kenarları AĞACIN kendisinden okunur, ham `parentId` alanından değil.
@@ -310,71 +379,10 @@ export function selectWbsRollupIndex(wbs, tasks, taskSchedules = {}, { isLate = 
   // DFS sırasının tersi: her düğüm, çocukları hesaplandıktan sonra işlenir.
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const { node } = rows[index];
-    const directTasks = directTasksByWbsId.get(node.id) || [];
-    const total = {
-      taskCount: 0,
-      directTaskCount: directTasks.length,
-      completedTaskCount: 0,
-      criticalTaskCount: 0,
-      lateTaskCount: 0,
-      baselineFinish: null,
-      weight: 0,
-      weightedProgress: 0,
-      plannedStart: null,
-      plannedFinish: null
-    };
-
-    for (const task of directTasks) {
-      total.taskCount += 1;
-      if (task.status === 'done') total.completedTaskCount += 1;
-      if (taskSchedules?.[task.id]?.isCritical) total.criticalTaskCount += 1;
-      if (isLate?.(task)) total.lateTaskCount += 1;
-      const before = baselineFinishOf?.(task);
-      if (before && (total.baselineFinish == null || before > total.baselineFinish)) total.baselineFinish = before;
-      const weight = Math.max(1, Number.isFinite(task.plannedDurationDays) ? task.plannedDurationDays : 1);
-      total.weight += weight;
-      total.weightedProgress += taskProgress(task) * weight;
-      if (task.plannedStart && task.plannedFinish) {
-        if (total.plannedStart == null || task.plannedStart < total.plannedStart) total.plannedStart = task.plannedStart;
-        if (total.plannedFinish == null || task.plannedFinish > total.plannedFinish) total.plannedFinish = task.plannedFinish;
-      }
-    }
-
-    for (const childId of childIdsByParent.get(node.id) || []) {
-      const child = totals.get(childId);
-      if (!child) continue;
-      total.taskCount += child.taskCount;
-      total.completedTaskCount += child.completedTaskCount;
-      total.criticalTaskCount += child.criticalTaskCount;
-      total.lateTaskCount += child.lateTaskCount;
-      if (child.baselineFinish && (total.baselineFinish == null || child.baselineFinish > total.baselineFinish)) total.baselineFinish = child.baselineFinish;
-      total.weight += child.weight;
-      total.weightedProgress += child.weightedProgress;
-      if (child.plannedStart && (total.plannedStart == null || child.plannedStart < total.plannedStart)) {
-        total.plannedStart = child.plannedStart;
-      }
-      if (child.plannedFinish && (total.plannedFinish == null || child.plannedFinish > total.plannedFinish)) {
-        total.plannedFinish = child.plannedFinish;
-      }
-    }
-
+    const total = emptyTotal();
+    for (const task of directTasksByWbsId.get(node.id) || []) addTask(total, task, taskSchedules, readers);
+    for (const childId of childIdsByParent.get(node.id) || []) if (totals.has(childId)) addTotal(total, totals.get(childId));
     totals.set(node.id, total);
   }
-
-  const rollups = new Map();
-  for (const [wbsId, total] of totals) {
-    rollups.set(wbsId, {
-      wbsId,
-      taskCount: total.taskCount,
-      directTaskCount: total.directTaskCount,
-      completedTaskCount: total.completedTaskCount,
-      criticalTaskCount: total.criticalTaskCount,
-      progress: total.weight ? Math.round(total.weightedProgress / total.weight) : 0,
-      plannedStart: total.plannedStart,
-      plannedFinish: total.plannedFinish,
-      ...(isLate && { lateTaskCount: total.lateTaskCount }),
-      ...(baselineFinishOf && { baselineFinish: total.baselineFinish })
-    });
-  }
-  return rollups;
+  return new Map([...totals].map(([wbsId, total]) => [wbsId, { wbsId, ...toRollup(total, readers) }]));
 }
