@@ -167,6 +167,7 @@ body.high-contrast .sidebar {
   padding: 8px var(--rail-pad) 10px;
   border-top: 1px solid var(--border);
 }
+
 /* Gezinme satırı: sakin yazı ağırlığı, ince çizgili simge, 6px köşe.
    Etiket 13.5px / 400, seçili sayfa 600; simgeler 18px ve 1.6px çizgidir. */
 .sidebar .nav-item {
@@ -184,7 +185,14 @@ body.high-contrast .sidebar {
   line-height: 20px;
   letter-spacing: 0.005em;
 }
-.sidebar .nav-icon { width: var(--nav-icon); height: var(--nav-icon); color: var(--text-dim); stroke-width: 1.6; }
+
+.sidebar .nav-icon {
+  width: var(--nav-icon);
+  height: var(--nav-icon);
+  color: var(--text-dim);
+  stroke-width: 1.6;
+}
+
 .sidebar .nav-item:hover { background: color-mix(in srgb, white 7%, transparent); color: var(--text); }
 .sidebar .nav-item:hover .nav-icon { color: var(--text); }
 /* Seçili sayfa: vurgu ailesinin koyu yüzey tonuyla hafif zemin, ince ve

@@ -31,7 +31,7 @@ export function ComposerTitle({ titleRef, title, missing, people, projectOptions
     if (caretAfterToken.current == null) return;
     titleRef.current?.setSelectionRange(caretAfterToken.current, caretAfterToken.current);
     caretAfterToken.current = null;
-  }, [title]);
+  }, [title, titleRef]);
   const applySuggestion = (suggestion) => {
     const next = removeTitleToken(title, token);
     caretAfterToken.current = next.caret;

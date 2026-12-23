@@ -245,6 +245,7 @@ input:disabled + .switch-track { opacity: .5; }
   pointer-events: none;
 }
 .reduce-motion .switch-track, .reduce-motion .switch-track::after { transition: none; }
+
 @media (prefers-reduced-motion: reduce) { .switch-track, .switch-track::after { transition: none; } }
 
 /* Süzgeç düğmeleri tek başına durur; seçili olan aynı mavi tonu taşır. */

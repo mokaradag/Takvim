@@ -225,7 +225,10 @@
   font-weight: 650;
 }
 
-.sysadmin-tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sysadmin-tab:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
 
 /* Etkin sekmenin bütün bölümleri tek yüzeydedir; aralarında yalnızca ince çizgi vardır. */
 .sysadmin-panel {
@@ -502,11 +505,32 @@
 }
 
 /* ── Grafikler ───────────────────────────────────────────── */
-.sysadmin-chart { position: relative; padding-left: 4px; }
-.sysadmin-chart svg { display: block; width: 100%; height: 190px; overflow: visible; }
-.sysadmin-chart-gridline { stroke: var(--border); stroke-dasharray: 3 4; }
-.sysadmin-chart-cursor { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.6; }
+.sysadmin-chart {
+  position: relative;
+  padding-left: 4px;
+}
+
+.sysadmin-chart svg {
+  display: block;
+  width: 100%;
+  height: 190px;
+  overflow: visible;
+}
+
+.sysadmin-chart-gridline {
+  stroke: var(--border);
+  stroke-dasharray: 3 4;
+}
+
+.sysadmin-chart-cursor {
+  stroke: var(--accent);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  opacity: 0.6;
+}
+
 .sysadmin-chart-line { transition: d 220ms ease; }
+
 .sysadmin-chart-empty {
   display: flex;
   align-items: center;
@@ -534,6 +558,7 @@
   text-align: right;
   pointer-events: none;
 }
+
 .sysadmin-chart-axis-x {
   display: flex;
   justify-content: space-between;
@@ -541,6 +566,7 @@
   font-size: 10px;
   color: var(--text-dim);
 }
+
 .sysadmin-chart-tip {
   position: absolute;
   top: 4px;
@@ -556,9 +582,25 @@
   font-size: 11px;
   pointer-events: none;
 }
-.sysadmin-chart-tip strong { font-size: 10.5px; color: var(--text-dim); font-weight: 600; }
-.sysadmin-chart-tip span, .sysadmin-chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.sysadmin-chart-tip i, .sysadmin-chart-legend i { width: 8px; height: 8px; border-radius: 2px; }
+
+.sysadmin-chart-tip strong {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  font-weight: 600;
+}
+
+.sysadmin-chart-tip span, .sysadmin-chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sysadmin-chart-tip i, .sysadmin-chart-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
 .sysadmin-chart-legend {
   display: flex;
   gap: 14px;

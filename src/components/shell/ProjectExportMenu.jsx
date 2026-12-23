@@ -60,11 +60,14 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
   // Dosya bütün geçmişi taşır: yüklenmemiş eski görev varsa önce o yüklenir ve
   // dışa aktarma, tam liste çizime ulaştığında buradan sürer.
   const [waiting, setWaiting] = useState(null);
+  const unloadedCount = oldTasks?.count || 0;
+  const writeRef = useRef(null);
+  useEffect(() => { writeRef.current = write; });
   useEffect(() => {
-    if (!waiting || oldTasks?.count) return;
+    if (!waiting || unloadedCount) return;
     setWaiting(null);
-    write(waiting.kind, waiting.menu);
-  });
+    writeRef.current(waiting.kind, waiting.menu);
+  }, [waiting, unloadedCount]);
 
   const run = (kind) => (event) => {
     const menu = event.currentTarget.closest('details');
@@ -72,7 +75,7 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
     runningRef.current = true;
     setBusy(kind);
     setFailure('');
-    if (!oldTasks?.count) {
+    if (!unloadedCount) {
       write(kind, menu);
       return;
     }

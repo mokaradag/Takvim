@@ -334,9 +334,11 @@ button.horizon-milestone:hover::before { transform: rotate(45deg) scale(1.2); }
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 12px;
 }
+
 .aging-report-cell {
   display: flex;
   flex-direction: column;
+
   /* Kart ızgara sütununun TAMAMINI kaplar. İpucu sarmalayıcısı ızgara öğesidir;
      kart genişlik almazsa içeriğine göre daralır ve eşit sütunlara rağmen
      kartlar (ve yüzde çubukları) farklı genişlikte görünür. */
@@ -349,6 +351,7 @@ button.horizon-milestone:hover::before { transform: rotate(45deg) scale(1.2); }
   background: linear-gradient(180deg, color-mix(in oklab, var(--aging-color) 7%, var(--bg-elev-2)), var(--bg-elev-2));
   cursor: help;
 }
+
 .aging-report-value {
   font-size: 26px;
   font-weight: 750;
@@ -356,4 +359,8 @@ button.horizon-milestone:hover::before { transform: rotate(45deg) scale(1.2); }
   color: var(--aging-color);
   font-variant-numeric: tabular-nums;
 }
-.aging-report-label { font-size: 11.5px; color: var(--text-muted); }
+
+.aging-report-label {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}

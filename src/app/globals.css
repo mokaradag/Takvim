@@ -110,11 +110,12 @@
   --shadow-lg: 0 24px 48px -12px rgb(0 0 0 / 0.6);
   --cal-weekend-bg: oklch(22% 0.025 256 / 0.6);
   --cal-holiday-bg: oklch(28% 0.06 22 / 0.45);
+
   /* Kabuk ve başlık tonları kurumsal maviden türetilir; vurgu rengini izlemez. */
   --chrome-bg: color-mix(in oklab, var(--brand-blue) 26%, var(--bg-elev));
   --chrome-bg-soft: color-mix(in oklab, var(--brand-blue) 14%, var(--bg-elev));
   --chrome-border: color-mix(in oklab, var(--brand-blue) 34%, var(--border));
-  --sidebar-bg: oklch(21% 0.032 264);
+  --sidebar-bg: oklch(21% 0.032 264deg);
 
   /* Tablo, takvim ve Gantt başlıkları kaydırılan satırların üstünde kalır;
      bu yüzden opaktır, ama yüzeyden yalnız bir ton ayrılır. */
@@ -172,7 +173,7 @@
   --chrome-bg: color-mix(in oklab, var(--brand-blue) 7%, var(--bg-elev));
   --chrome-bg-soft: color-mix(in oklab, var(--brand-blue) 4%, var(--bg-elev));
   --chrome-border: color-mix(in oklab, var(--brand-blue) 20%, var(--border));
-  --sidebar-bg: oklch(25% 0.09 264);
+  --sidebar-bg: oklch(25% 0.09 264deg);
   --table-head-bg: var(--bg-elev);
   --table-head-fg: var(--text-dim);
   --status-progress: #1c4fb4;
