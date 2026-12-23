@@ -139,7 +139,7 @@ test('Gantt ok üretimi kalıtsal proje adlarında çökmez ve olağan kritik ok
   // Bileşenin gerçek memo ve ok üretim gövdelerini çalıştır; JSX/DOM bu
   // hesapta yer almaz ve test üretim aramasını yeniden yazmaz.
   const lookup = source.slice(source.indexOf('  const criticalDependencySets ='), source.indexOf('  const { openTask:'));
-  const arrows = source.slice(source.indexOf('  const depArrows ='), source.indexOf('  function buildArrowPath('));
+  const arrows = source.slice(source.indexOf('  const depArrows ='), source.indexOf('  const toggleCol ='));
   const rangeCheck = source.slice(source.indexOf('function hasPlannedRange('), source.indexOf('\nfunction fmtMaybe('));
   const task = (id, projectId, deps = []) => ({ id, projectId, deps, plannedStart: '2026-07-01', plannedFinish: '2026-07-02' });
   const rows = [task('a', 'ordinary'), task('b', 'ordinary', ['a']), task('c', 'constructor', ['a']), task('d', 'ordinary', ['a']),

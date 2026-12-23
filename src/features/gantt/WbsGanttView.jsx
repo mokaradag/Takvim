@@ -4,7 +4,8 @@ import { GanttAssignees } from './GanttAssignees.jsx';
 import { GanttDays } from './GanttDays.jsx';
 import { GanttEdgeJumps } from './GanttEdgeJumps.jsx';
 import { DEFAULT_GANTT_ZOOM, GanttZoom, barBox } from './GanttZoom.jsx';
-import { ganttEdgeBars, isArrowVisible, useGanttPanes } from './useGanttPanes.js';
+import { arrowPath, isArrowVisible } from './ganttArrows.js';
+import { ganttEdgeBars, useGanttPanes } from './useGanttPanes.js';
 import { Icons } from '../../components/icons';
 import { InfoButton, Tooltip } from '../../components/ui-extras';
 import { buildWbsTree, selectWbsRollupIndex } from '../../domain/selectors/index.js';
@@ -79,27 +80,6 @@ function CriticalPathDetails({ schedule }) {
       <div className="rt-row"><span className="rt-label">Kritik yol</span><span className="rt-val" style={schedule.isCritical ? { color: 'var(--status-overdue-ink)', fontWeight: 700 } : null}>{schedule.isCritical ? 'Kritik görev' : 'Kritik değil'}</span></div>
     </>
   );
-}
-
-function arrowPath({ fromX, fromY, toX, toY, fromSide, toSide }) {
-  const stub = 10;
-  if (fromSide === 'R' && toSide === 'L') {
-    if (toX <= fromX) {
-      const midY = fromY + (toY - fromY) / 2;
-      return `M ${fromX} ${fromY} h ${stub} V ${midY} H ${toX - stub} V ${toY} H ${toX}`;
-    }
-    return `M ${fromX} ${fromY} h ${stub} V ${toY} H ${toX}`;
-  }
-  if (fromSide === 'L' && toSide === 'L') {
-    const leftX = Math.min(fromX, toX) - stub;
-    return `M ${fromX} ${fromY} H ${leftX} V ${toY} H ${toX}`;
-  }
-  if (fromSide === 'R' && toSide === 'R') {
-    const rightX = Math.max(fromX, toX) + stub;
-    return `M ${fromX} ${fromY} H ${rightX} V ${toY} H ${toX}`;
-  }
-  const midY = fromY + (toY - fromY) / 2;
-  return `M ${fromX} ${fromY} H ${fromX - stub} V ${midY} H ${toX + stub} V ${toY} H ${toX}`;
 }
 
 export function WbsGanttView({ compact = false }) {
@@ -488,7 +468,7 @@ export function WbsGanttView({ compact = false }) {
                 return (
                 <path
                   key={arrow.id}
-                  d={arrowPath(arrow)}
+                  d={arrowPath(arrow, view)}
                   fill="none"
                   stroke={arrow.critical ? 'var(--status-overdue)' : hot ? 'var(--accent)' : 'var(--text-muted)'}
                   strokeWidth={arrow.critical || hot ? 1.8 : 1.1}

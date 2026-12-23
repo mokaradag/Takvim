@@ -191,9 +191,3 @@ export function ganttEdgeBars(rows, [first, last], tops, barAt) {
       : [];
   });
 }
-
-/** Okun kapladığı alan çizilen bölgeye değiyor mu? */
-export function isArrowVisible({ fromX, fromY, toX, toY }, view) {
-  return Math.min(fromY, toY) <= view.bottom && Math.max(fromY, toY) >= view.top
-    && Math.min(fromX, toX) - 12 <= view.right && Math.max(fromX, toX) + 12 >= view.left;
-}

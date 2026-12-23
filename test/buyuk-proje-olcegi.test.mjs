@@ -17,6 +17,7 @@ import { addDays, fmtISO, today as currentDay } from '../src/scheduling/dates/in
 import { buildPortfolioSchedule } from '../src/state/selectors/scheduleSelectors.js';
 import { taskTableMatches } from '../src/features/tasks/taskTableFacets.js';
 import { button, click, mountDom } from './helpers/clientDomHarness.mjs';
+import { arrowLabel, arrowPath, isArrowVisible } from '../src/features/gantt/ganttArrows.js';
 
 const { GanttView } = await import('../src/features/gantt/GanttView.jsx');
 const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
@@ -233,4 +234,31 @@ test('bir değişiklik indirgeyiciden yalnızca bir kez geçer', () => {
   assert.equal((provider.match(/appStateReducer\(/g) || []).length, 1);
   assert.doesNotMatch(provider, /useReducer/);
   assert.match(provider, /stateRef\.current = appStateReducer\(stateRef\.current, action\);\s*setState\(stateRef\.current\);/);
+});
+
+test('Uzun bağımlılık oku çizilen bölgeye kırpılır, görünen kısmı değişmez', () => {
+  const view = { top: 400, bottom: 1200, left: 800, right: 1600 };
+  const arrow = { fromX: 900, fromY: 500, toX: 90000, toY: 380000, fromSide: 'R', toSide: 'L' };
+  const points = (path) => [...path.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((match) => [Number(match[1]), Number(match[2])]);
+
+  const clipped = points(arrowPath(arrow, view));
+  const whole = points(arrowPath(arrow, { top: 0, bottom: Infinity, left: 0, right: Infinity }));
+
+  assert.equal(clipped.length, whole.length);
+  assert.deepEqual(clipped.slice(0, 2), whole.slice(0, 2), 'görünen uç yerindedir');
+  assert.equal(clipped[2][0], whole[2][0], 'dikey kenar aynı günde kalır');
+  assert.ok(clipped.every(([x, y]) => x <= view.right + 24 && y <= view.bottom + 24), 'bölgenin çok dışına çizilmez');
+  assert.ok(clipped[2][1] > view.bottom, 'kırpılan uç bölgenin içinde bitmez');
+  assert.equal(arrowLabel(arrow, view), null);
+});
+
+test('Ok yalnızca çizilen bir satıra bağlıysa görünür; küçük çizelgede hepsi görünür', () => {
+  const view = { top: 400, bottom: 1200, left: 0, right: 1600 };
+  const passing = { fromX: 100, fromY: 19, toX: 300, toY: 90000, fromSide: 'R', toSide: 'L' };
+
+  assert.equal(isArrowVisible(passing, view), false);
+  assert.equal(isArrowVisible({ ...passing, fromY: 500 }, view), true);
+  assert.equal(isArrowVisible({ ...passing, toY: 500 }, view), true);
+  assert.equal(isArrowVisible({ ...passing, fromY: 500, fromX: 5000, toX: 6000 }, view), false);
+  assert.equal(isArrowVisible(passing, { top: 0, bottom: Infinity, left: 0, right: Infinity }), true);
 });

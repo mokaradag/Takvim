@@ -4,7 +4,8 @@ import { GanttAssignees } from './GanttAssignees.jsx';
 import { GanttDays } from './GanttDays.jsx';
 import { GanttEdgeJumps } from './GanttEdgeJumps.jsx';
 import { DEFAULT_GANTT_ZOOM, GanttZoom, barBox } from './GanttZoom.jsx';
-import { ganttEdgeBars, isArrowVisible, useGanttPanes } from './useGanttPanes.js';
+import { arrowLabel, arrowPath, isArrowVisible } from './ganttArrows.js';
+import { ganttEdgeBars, useGanttPanes } from './useGanttPanes.js';
 import { Icons } from '../../components/icons';
 import { PRIORITIES, resolvePriority } from '../../domain/constants';
 import { parseDate, fmtISO, fmt, diffDays, eachDay } from '../../scheduling/dates';
@@ -45,7 +46,7 @@ const GANTT_COL_DEFS = [
   { key: 'start', label: 'Başlangıç', width: 78, align: 'right', render: (t) => fmtMaybe(t.plannedStart, 'dd MMM') },
   { key: 'end', label: 'Bitiş', width: 78, align: 'right', render: (t, today_) => {
       const overdue = t.status !== 'done' && t.targetFinish && diffDays(t.targetFinish, today_) < 0;
-      return <span style={{ color: overdue ? 'var(--status-overdue)' : 'inherit', fontWeight: overdue ? 600 : 500 }}>{fmtMaybe(t.plannedFinish, 'dd MMM')}</span>;
+      return <span style={{ color: overdue ? 'var(--status-overdue-ink)' : 'inherit', fontWeight: overdue ? 600 : 500 }}>{fmtMaybe(t.plannedFinish, 'dd MMM')}</span>;
   } },
   { key: 'hedef', label: 'Termin', width: 78, align: 'right', render: (t) => t.targetFinish ? fmt(t.targetFinish, 'dd MMM') : '—' },
   { key: 'duration', label: 'Süre', width: 56, align: 'right', render: (t) => {
@@ -59,7 +60,7 @@ const GANTT_COL_DEFS = [
   { key: 'totalFloat', label: 'Toplam Bolluk', width: 88, align: 'right', render: (t, today_, schedule) => {
       if (!schedule) return <span className="muted">—</span>;
       const critical = schedule.totalFloatDays <= 0;
-      return <span className="tabular" style={{ color: critical ? 'var(--status-overdue)' : 'inherit', fontWeight: critical ? 700 : 500 }}>{schedule.totalFloatDays}g</span>;
+      return <span className="tabular" style={{ color: critical ? 'var(--status-overdue-ink)' : 'inherit', fontWeight: critical ? 700 : 500 }}>{schedule.totalFloatDays}g</span>;
   } },
   { key: 'freeFloat', label: 'Serbest Bolluk', width: 88, align: 'right', render: (t, today_, schedule) => schedule ? <span className="tabular">{schedule.freeFloatDays}g</span> : <span className="muted">—</span> },
   { key: 'progress', label: '%', width: 56, align: 'right', render: (t) => {
@@ -394,28 +395,6 @@ export function GanttView({ compact = false }) {
     return arrows;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, range, zoom, rowTops, criticalDependencySets]);
-
-  function buildArrowPath(a) {
-    const { fromX, fromY, toX, toY, fromSide, toSide } = a;
-    const STUB = 10;
-    if (fromSide === 'R' && toSide === 'L') {
-      if (toX <= fromX) {
-        const midY = fromY + (toY - fromY) / 2;
-        return `M ${fromX} ${fromY} h ${STUB} V ${midY} H ${toX - STUB} V ${toY} H ${toX}`;
-      }
-      return `M ${fromX} ${fromY} h ${STUB} V ${toY} H ${toX}`;
-    }
-    if (fromSide === 'L' && toSide === 'L') {
-      const leftX = Math.min(fromX, toX) - STUB;
-      return `M ${fromX} ${fromY} H ${leftX} V ${toY} H ${toX}`;
-    }
-    if (fromSide === 'R' && toSide === 'R') {
-      const rightX = Math.max(fromX, toX) + STUB;
-      return `M ${fromX} ${fromY} H ${rightX} V ${toY} H ${toX}`;
-    }
-    const midY = fromY + (toY - fromY) / 2;
-    return `M ${fromX} ${fromY} H ${fromX - STUB} V ${midY} H ${toX + STUB} V ${toY} H ${toX}`;
-  }
 
   const toggleCol = (k) => setCols(c => ({ ...c, [k]: !c[k] }));
 
@@ -861,21 +840,22 @@ export function GanttView({ compact = false }) {
               </defs>
               {depArrows.filter((a) => isArrowVisible(a, view)).map((a) => {
                 const hot = hotTaskId === a.fromTaskId || hotTaskId === a.toTaskId;
-                const d = buildArrowPath(a);
-                const midX = (a.fromX + a.toX) / 2;
-                const midY = (a.fromY + a.toY) / 2;
+                const label = arrowLabel(a, view);
                 const markerId = hot ? 'arrowhead-hot' : a.critical ? 'arrowhead-critical' : 'arrowhead';
                 return (
                   <g key={a.id} className={`dep-arrow${hot ? ' hot' : ''}`}>
                     <path
-                      d={d}
+                      d={arrowPath(a, view)}
                       stroke={hot ? 'var(--accent)' : a.critical ? 'var(--status-overdue)' : undefined}
-                      strokeWidth={a.critical ? 1.8 : undefined}
-                      strokeDasharray={hot || a.critical ? '0' : '3 3'}
+                      strokeWidth={hot || a.critical ? 1.8 : undefined}
                       markerEnd={`url(#${markerId})`}
                     />
-                    <rect className="lbl-bg" x={midX - 11} y={midY - 7} width="22" height="13" rx="3" />
-                    <text className="lbl" x={midX} y={midY + 3} textAnchor="middle" style={a.critical && !hot ? { fill: 'var(--status-overdue)', fontWeight: 700 } : undefined}>{a.type}</text>
+                    {label && (
+                      <>
+                        <rect className="lbl-bg" x={label.x - 11} y={label.y - 7} width="22" height="13" rx="3" />
+                        <text className="lbl" x={label.x} y={label.y + 3} textAnchor="middle" style={a.critical && !hot ? { fill: 'var(--status-overdue)', fontWeight: 700 } : undefined}>{a.type}</text>
+                      </>
+                    )}
                   </g>
                 );
               })}
