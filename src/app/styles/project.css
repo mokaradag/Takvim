@@ -29,8 +29,8 @@
 }
 
 .project-table { font-size: 13px; font-variant-numeric: tabular-nums; }
-/* Dar yüzeyde ad sütunu ezilmez, tablo kendi içinde yana kayar. */
-.project-table.is-cetvel { min-width: 1080px; }
+/* On bir sütun dizüstü ekranına sıkı aralıkla sığar; daha dar yüzeyde ad ezilmez, tablo yana kayar. */
+.project-table.is-cetvel :is(th, td) { padding-inline: 8px; }
 
 .project-table > thead th {
   position: sticky;
@@ -69,7 +69,7 @@
 .project-row { cursor: pointer; }
 .project-row:hover > :is(th, td) { background: var(--bg-hover); }
 .project-row > th { width: 40%; min-width: 280px; max-width: 0; font-weight: 400; }
-.is-cetvel .project-row > th { width: 24%; min-width: 220px; }
+.is-cetvel .project-row > th { width: 24%; min-width: 200px; }
 
 .project-name {
   display: flex;

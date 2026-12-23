@@ -6,7 +6,7 @@ sözleşmelerini yinelemez. Çelişkide güvenlik ve yetki için [Yetkilendirme 
 biçimlendirme için [Biçimlendirme Mimarisi](ARAYUZ-BICIMLENDIRME-MIMARISI.md), bugünkü davranış için
 [Arayüz Davranışları](ARAYUZ-DAVRANISLARI.md) geçerlidir.
 
-**Güncel durum:** Aşama 1 ve 2 doğrulandı, aynı istekte ürün sahibinin incelemesinde. Sıradaki: Aşama 3.
+**Güncel durum:** Aşama 0–2 `main` dalında. Aşama 3 kapsayıcıda doğrulandı, ürün sahibinin incelemesinde. Sıradaki: Aşama 4.
 
 **Durum sözlüğü:** PLANLANDI · KARAR BEKLİYOR · SÜRÜYOR · UYGULANDI (kod var, kapılar koşmadı) ·
 DOĞRULANDI (kapılar geçti) · ERTELENDİ · DENENMEDİ.
@@ -288,12 +288,59 @@ Yeni uç, tablo veya saklama yoktur; yetki kararı değişmez, ayırma ondan son
 [Eski tamamlanmış görevler](ARAYUZ-DAVRANISLARI.md#eski-tamamlanmış-görevler). Yerel SQL Server'da, üç yıla yayılan
 10.000 yapay görevle yanıt 10,3 MB'tan 6,7 MB'a indi; proje yaşlandıkça fark büyür.
 
-### Aşama 3 — Profesyonel planlama · PLANLANDI
+### Aşama 3 — Profesyonel planlama · DOĞRULANDI
 
-- **Kapsam:** Gantt, WBS, CPM sunumu, takvim, Kanban, proje ve portföy alanları, iş yükü. Gantt'ta çubuk sürükleyerek
-  tarih değiştirme bugün yoktur; bu aşamada bitiş/termin talebi ve yetki kurallarıyla birlikte sunulacaktır.
-- **Bağımlılık:** Aşama 2 düzenleyicisi. **Dışında:** CPM hesap kuralları.
-- **Kabul:** Motor çıktısı değişmez; yoğun projede kaydırma ve açılış ölçümleri; klavyeyle WBS taşıma.
+Kapılar kapsayıcıda, yapay veri ve yerel SQL Server 2022 ile geçti; kurumsal ortamda henüz denenmedi (§9).
+
+- **Gantt:** Portföy ve proje Gantt'ı tek bileşene indi. Üç düzen, istenince eklenen on altı sütun ve her sütunda
+  süzgeç ile sıralama, basılı tutup kaydırma, eylem menüsü, zengin ipucu.
+- **Sürükleyerek planlama:** Yalnız seçili görevde ve yalnız plan tarihlerinde. Bırakınca yeni tarihler ve etkisi
+  yazılır, **Kaydet** denmeden kayıt oluşmaz. Termini yazamayan kişi mevcut talep akışına gider. Ardıllar
+  kendiliğinden kaymaz.
+- **CPM sunumu:** Kritik yol, bolluk ve öncül–ardıl ilişkileri ortak motorun çıktısıdır. Hesaba girmeyen görev ve
+  nedeni **notlar** panelinde yazar.
+- **Yapı:** Ağaç, sürükleme, klavye eşdeğeri, görev taşıma ve geri alma. Üst düğüm değişikliği yeni kodu göstererek
+  sorar.
+- **Kanban:** Pano, Akış ve Renkli. Akış'ın ek sütunları kayıttan türetilir; saklanan durum üç değer olarak kalır.
+- **Takvim:** Termin, Plan ve Renkli. Çok günlük iş haftalar boyunca kesintisiz çizilir.
+- **Projeler:** Bütün projelerin tablosu ve üç sekmeli proje sayfası (Özet, Ekip, Tanım). Ekip sekmesi Aşama 2'nin yük
+  haritasını kullanır; rakam kapasite değil açık iş sayısıdır.
+- **Durum tutarlılığı:** Yapılacak'a dönen görevin ilerlemesi her yolda %0 olur ve gerçekleşen tarihleri boşalır.
+  Kural `normalizeTaskLifecycle` içindedir; istemci ve SQL sınırı aynı işlevi kullanır. Bütün yazma yolları sınamayla
+  sabitlendi, görev penceresinde geri alınan durumdan sonra girilen ilerlemenin kaybolması düzeltildi. Kayıtlı eski
+  satırlar yeniden yazılmaz.
+- **Kabuk:** Proje bağlamı üst çubukta tek satıra indi, kapalı kenar çubuğunun simgeleri ortalandı.
+
+**Değişmeyen:** CPM hesap kuralları, sunucu, API, veritabanı şeması, bağımlılıklar, yetki kararları, dışa aktarma ve
+raporlar. Yeni saklama anahtarı yoktur; düzen seçimleri var olan tercih nesnesindedir.
+
+**Korunan sözleşmeler:** sürüm denetimli görev kaydı, bitiş ve termin değişiklik talebi, sınırlı atama, salt okunur
+kurumsal ağaç, plan–termin–gerçekleşen ayrımı, derin bağlantılar.
+
+**Sunum doğrulaması:** Motor çıktısı 600 rastgele ağda tabanla aynıdır. Düzen, sıralama, süzgeç ve katlama zamanlama
+sonucunu değiştirmez (`cpm-sunum-esdegerligi.test.mjs`).
+
+**Başarım:**
+
+| Ölçüm | 2.000 görev: önce → şimdi | 10.000 görev: önce → şimdi |
+| --- | --- | --- |
+| Gantt'ı açma | 229 → 112 ms (−%51) | 602 → 163 ms (−%73) |
+| Gantt açılırken arayüzün beklediği süre | 153 → 39 ms (−%75) | 527 → 92 ms (−%83) |
+| Gantt dikey kaydırma, karelerin %95'i | 20,5 → 18,5 ms | 19,0 → 17,9 ms |
+| Gantt ölçeğini değiştirme (Yıl) | 33 → 16 ms (−%53) | 55 → 15 ms (−%72) |
+| Gantt'ta arama | 91 → 52 ms (−%43) | 247 → 155 ms (−%37) |
+| Kanban'ı açma | 151 → 71 ms (−%53) | 272 → 161 ms (−%41) |
+| Kanban'dan görev açma | 97 → 72 ms (−%26) | 142 → 101 ms (−%29) |
+| Takvim'i açma | 46 → 65 ms (+%42) | 45 → 44 ms (−%2) |
+| Projeler'i açma | 31 → 35 ms (+%11) | 29 → 37 ms (+%28) |
+| Yapı'yı açma | 46 → 46 ms | 44 → 34 ms (−%22) |
+| Soğuk açılış | 894 → 897 ms | 1.590 → 1.581 ms |
+| Bellek | 12,2 → 12,5 MB | 22,5 → 22,4 MB |
+
+Üretim derlemesi, **yapay veri**, aynı makine, iki sürüm dönüşümlü, üç koşunun ortancası; üretim verisiyle ölçülmedi.
+Takvim ve Projeler'deki artış bir iki ekran karesidir, arayüzü bekleten iş oluşmaz: Takvim çok günlük işleri, Projeler
+bütün projelerin toplamlarını artık açılışta yerleştirir. Açılışta aktarılan JS aynıdır (gzip 90,3 kB); bütün
+ekranların toplamı JS'de 849 → 876 kB, CSS'te 74 → 79 kB oldu. Açılıştaki istek ve SQL sorgusu sayısı değişmedi.
 
 ### Aşama 4 — Çözümleme ve raporlama · PLANLANDI
 
@@ -339,10 +386,11 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | Görev | Yan sayfa, ortada ve bölünmüş pencere; salt okunur pencere, tarih şeridi, plan ayrıntıları, tekrar, Outlook ve e-posta denetimleri | 2 | TAMAM |
 | Ekip | Yük haritası, Kişi masası, Zengin tablo, kişi ayrıntısı penceresi | 2 | TAMAM |
 | Talepler | Gelen kutusu ve Karar tablosu; dört sekme, bildirim merkezi, tarih değişikliği ve atama pencereleri | 2 | TAMAM |
-| Plan · Gantt | Portföy ve proje Gantt'ı, sütun menüsü, çubuk ipucu, bağımlılıklar, sürükleyerek düzenleme | 3 | ORTAK STİL |
-| Plan · Kanban, Takvim | Sütunlar ve kartlar; ay görünümü, günün görevleri penceresi | 3 | ORTAK STİL |
-| Plan · Yapı | Dağılım ağacı, ad/taşı/sil pencereleri, proje düzeyinde ağaç | 3 | ORTAK STİL |
-| Projeler | Proje listesi, proje tanımı, etiket kataloğu, yeni proje penceresi | 3 | ORTAK STİL |
+| Plan · Gantt | Üç düzen, Görünüm paneli, sütun ve süzgeçler, ipucu, ilişkiler, eylem menüsü, plan tarihi ve düğüm panelleri, notlar | 3 | TAMAM |
+| Plan · Kanban | Pano, Akış, Renkli; kart menüsü, Görünüm paneli, onay penceresi | 3 | TAMAM |
+| Plan · Takvim | Termin, Plan, Renkli; günün işleri, Tarihe git, büyük takvim | 3 | TAMAM |
+| Plan · Yapı | Üç düzen, arama, ad/taşı/sil ve görev taşıma panelleri, düğüm ayrıntısı, ağaç notları | 3 | TAMAM |
+| Projeler | Üç düzen; proje sayfası (Özet, Ekip, Tanım), etiket kataloğu, yeni proje penceresi | 3 | TAMAM |
 | Raporlar | Performans, Görev Hareketleri ve bütün grafik ipuçları | 4 | ORTAK STİL |
 | Yönetici Raporu Stüdyosu | Çalışma alanı, bileşen, dönüşüm, yapı ve kaynak panelleri, belge önizleme | 4 | SIRADA |
 | Bilgin | Karşılama, sohbet, geçmiş, yazım alanı, kanıt kartları | 5 | SIRADA |
@@ -369,6 +417,14 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | 5c | Açılış ekranı | Yıldızlar kalsın · yeniden tasarlansın | Yeniden | 2 | SEÇİLDİ: yeniden tasarlandı |
 | 5d | Binlerce görevli projeler | [Büyük projeler](#büyük-projeler) | Yalnız görüneni çiz; eski görevleri istenince yükle | 2 | UYGULANDI |
 | 5e | Ayarlar ve Sistem Yönetimi | Kart yığını · tek yüzey | Tek yüzey | 2 | SEÇİLDİ: ürün sahibi isteği |
+| 5f | Gantt ve Yapı düzeni | Çizelge · Cetvel · Odak | Çizelge | 3 | SEÇİLDİ: Çizelge; ötekiler araç çubuğunda ve tercihte |
+| 5g | Gantt sütunları | Yalnız ad · hazır sütunlar | Yalnız ad | 3 | SEÇİLDİ: yalnız ad; sütun eklemek isteğe bağlı |
+| 5h | Gantt'ta sürükleme | Yok · onaylı sürükleme · anında kayıt | Onaylı | 3 | SEÇİLDİ: seçili görevde, **Kaydet** ile |
+| 5i | Projeler listesi | Çizelge · Cetvel · Odak | Çizelge | 3 | SEÇİLDİ: Çizelge; ötekiler tercihte |
+| 5j | Proje sayfası ve ekip yükü | Özet, Ekip, Tanım sekmeleri | Sekmeler | 3 | SEÇİLDİ: ekip yükü Ekip sekmesinde |
+| 5k | Kanban düzeni | Pano · Akış · Renkli | Pano | 3 | SEÇİLDİ: Pano; Akış ve Renkli tercihte |
+| 5l | Takvim düzeni | Termin · Plan · Renkli | Termin | 3 | SEÇİLDİ: Termin; ötekiler tercihte |
+| 5m | Üst çubukta proje | İki satır · dönüşümlü · bir kez dönen tek satır | Bir kez dönen | 3 | SEÇİLDİ: kod ile ad yer değiştirir, durur |
 | 6 | Yedigen hareketi | 1 Çizim, 2 Açılım, 3 Adımla | 3 | 1 | SEÇİLDİ: 1 ve 3 birlikte, tek çeyrek |
 | 7 | Bilgin deneyimi | Aşama 5 başında sunulacak | — | 5 | — |
 | 8 | Rapor Stüdyosu akışı | Aşama 4 başında sunulacak | — | 4 | — |
@@ -412,6 +468,12 @@ Bir satır, yerini alan yetenek doğrulanmadan kapanmaz.
 | Başarım tablosunun kendine özgü sıralaması (`.sysadmin-sort-btn`) | `DataTable` | 2 | KALDIRILDI |
 | Ayarlar'daki on kart, `AccentSwatches`, yazı önizlemesi, kısayol listesi (rehberdedir) | Altı bölümlü tek yüzey, `AccentDots`, `SettingsRow` | 2 | KALDIRILDI |
 | Sistem Yönetimi'nde şeridi yineleyen durum başlığı, bölüm kartları ve simgeleri, sekme başına yenileme düğmesi | Sağlık satırı, tek yüzey, sayfanın tek yenileme düğmesi | 2 | KALDIRILDI |
+| `GanttView`, `WbsGanttView`, `GanttDays`, `GanttZoom`, `GanttOutlineControls`, `ganttOutlineLevels`, `useGanttPanes` | `GanttBoard` ve saf kuralları (`ganttRows`, `ganttTimeline`, `ganttLinks`, `ganttTable`) | 3 | KALDIRILDI |
+| `wbsTreeViewPolicy.js`, sayfa üstündeki görev taşıma alanı, satır düğmeleri | `wbsTree.js`, satır menüsü ve yerinde paneller | 3 | KALDIRILDI |
+| `calendarTaskBucketing.js`, kutu içi görev rozetleri | `calendarLayout.js` | 3 | KALDIRILDI |
+| Proje Yapısı sayfasının iki sütunlu düzeni ve proje kutuları | Projeler listesi ve proje sayfası | 3 | KALDIRILDI |
+| `wbs/reparent` ve `wbs/clear-error` eylemleri, `groupProjectsByType` | `wbs/move`; panelde yazan sonuç; proje satırlarının kümelemesi | 3 | KALDIRILDI |
+| Tarayıcının `confirm()` penceresiyle proje silme | Uygulamanın kendi onay paneli | 3 | KALDIRILDI |
 
 ---
 
@@ -425,9 +487,18 @@ kapsamı; ters vekil ön eki; bölmeler arası sabit sütun ve katman sırası.
 karşılaştırma; paylaşılan görünümler; tercihlerin cihazlar arası eşitlenmesi; gerçek zamanlı ortak düzenleme.
 Bunların çoğu veri modeli, kalıcılık veya yetki sınırını genişletir.
 
-**Henüz denenmeyenler:** kurumsal kimlik doğrulama ile gerçek SQL Server verisi, Windows'ta Segoe UI ile piksel
-denetimi, ekran okuyucuyla elle geçiş. Sunucu sorguları yerel SQL Server 2022'de, büyük proje ölçümleri yapay
-veriyle denendi.
+**Aşama 3'ün bilinen sınırları:**
+
+- Yatay telefonda (844×390) Gantt Odak ve Kanban Akış düzenleri çalışma alanına yaklaşık 116–138 piksel bırakır;
+  Çizelge ve Pano kullanılabilir kalır.
+- Üst düğüm değişikliği geri alınamaz: kod yeniden türetilir ve eski kod geri gelmez. Bu yüzden önce sorulur.
+- Yalnız kısmen görülebilen projede kritik yol hesaplanmaz; nedeni yazılır.
+- Kanban Akış'ın sütunları tarih ve öncülden okunur. Saklanan gerçek ara durumlar istenirse veri modeli kararı gerekir.
+- Demo verisindeki projeler arası bağımlılık (§2.2, madde 10) önceden gelen bir durumdur ve değiştirilmedi.
+
+**Henüz denenmeyenler:** kurumsal kimlik doğrulama ile üretim verisi, Windows'ta Segoe UI ile piksel denetimi, ekran
+okuyucuyla elle geçiş. Aşama 2 ve 3'ün sunucu işlemleri yerel SQL Server 2022'de, büyük proje ölçümleri yapay veriyle
+denendi.
 
 ---
 
@@ -439,3 +510,4 @@ veriyle denendi.
 | 2026-12-22 | 1 | Tek arayüz, kurumsal kabuk, karşılama, günün özeti, ana sayfa odağı ve zaman şeridi, Liste süzgeçleri ve sütunları, yeni görev penceresi, şeritsiz ortak görsel dil | `npm test`, lint ve üretim derlemesi temiz; 265 tarayıcı senaryosu ve 90 süzgeç senaryosu başarılı; 58 sahnelik WCAG 2.2 A/AA taramasında ihlal yok; `/rota` öneki arkasında bütün sayfalar açıldı; `main` ile aynı makinede dönüşümlü ölçüm: soğuk açılış 525–543 ms → 539–553 ms, JS 448 kB → 448 kB, CSS 55 kB → 54 kB |
 | 2026-12-22 | 1 | Açılış ekranlarında kurum logosu sağ üste, geçme seçenekleri ana düğmenin yanına alındı; seçim denetimleri tek tasarıma indi | Karşılama, günün özeti ve tema testleri; tarayıcı kabul kümeleri |
 | 2026-12-23 | 2 | Bileşen kataloğu ve yerinde düzenleme; görev penceresi, Ekip ve Talepler'in yeni biçimleri; açılış ekranı; bütün tablolarda sütun süzgeçleri; büyük proje başarımı ve kritik yol sınırı; Ayarlar ve Sistem Yönetimi'nin sadeleşmesi | `npm test` 9.204/9.204; üretim derlemesinde 265/265 tarayıcı senaryosu ve 90/90 sütun süzgeci senaryosu; erişilebilirlik taraması 146 sahnede ihlalsiz (iki tema, masaüstü ve telefon) |
+| 2026-12-23 | 3 | Gantt, Yapı, Kanban, Takvim ve Projeler yeniden kuruldu; sürükleyerek planlama, kritik yol sunumu, proje sayfası ve ekip yükü, durum tutarlılığı, düzen seçenekleri | `npm test` 9.360/9.360, lint ve üretim derlemesi temiz; 222 tarayıcı senaryosu (70'i boyanan renklerle karşıtlık) ve 90 sütun süzgeci senaryosu başarılı; axe taraması 146 sahnede ihlalsiz; CPM motoru 600 rastgele ağda tabanla aynı; CSV ve Excel çıktısı tabanla aynı; yazma, yetki ve çakışma yerel SQL Server 2022'de denendi |
