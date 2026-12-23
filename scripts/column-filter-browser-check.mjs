@@ -90,7 +90,7 @@ try {
     assert.equal(await popup.count(), 1);
   };
   // Sütunun adı sıralar, yanındaki huni süzgeci açar.
-  const funnel = (scope, label) => scope.getByRole('button', { name: `${label} sütununu süz` });
+  const funnel = (scope, label) => scope.locator(`button[aria-label^="${label} sütununu süz"]`);
   const open = async (label, scope, mode) => {
     await funnel(scope, label).click();
     if (mode) await popup.getByRole('button', { name: mode, exact: true }).click();
