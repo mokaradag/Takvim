@@ -1084,6 +1084,31 @@ test('eski kurtarma hatasının geçmişi günlük kabulü korur, başarısız d
   assert.equal(stats.emailsToday, 1);
 });
 
+test('geçmiş sorgusunun her değişkeni bir kez tanımlanır; süzülen sorgu bütün geçmişi tarar', async () => {
+  const { loadReminderOperations } = await import('../src/server/reminders/consolidatedReminderStore.js');
+  const run = async (filters) => {
+    const inputs = new Map();
+    let statement = '';
+    await loadReminderOperations({ request: () => ({
+      input(name, _type, value) { inputs.set(name, value); },
+      async query(text) { statement = text; return { recordsets: [] }; }
+    }) }, { filters });
+    return { inputs, statement };
+  };
+  const { inputs, statement } = await run({});
+  // SQL Server değişken adında büyük/küçük harf ayırmaz: `@toDay` ile `@today` çakışır.
+  const names = [...inputs.keys(), ...[...statement.matchAll(/DECLARE @(\w+)/g)].map(([, name]) => name)];
+  const folded = names.map((name) => name.toLowerCase());
+  assert.equal(new Set(folded).size, names.length);
+  const used = new Set([...statement.matchAll(/@(\w+)/g)].map(([, name]) => name.toLowerCase()));
+  assert.deepEqual([...used].filter((name) => !folded.includes(name)), []);
+  assert.equal(inputs.get('historyBound'), 21);
+  const narrowed = (await run({ from: '2026-12-01', to: '2026-02-30', category: 'TODAY', result: 'PARTIAL', emails: '2-', tasks: 'x' })).inputs;
+  assert.deepEqual(['firstDay', 'lastDay', 'categoryMask', 'result', 'emailsMin', 'emailsMax', 'tasksMin'].map((name) => narrowed.get(name)),
+    ['2026-12-01', null, 2, 'PARTIAL', 2, null, null]);
+  assert.equal(narrowed.get('historyBound'), 2147483647);
+});
+
 test('süresi dolan eski ilerlemede kesin SMTP kabulleri geçmişte korunur', async () => {
   const { loadReminderOperations } = await import('../src/server/reminders/consolidatedReminderStore.js');
   const { writeRecipientProgress, orderAndFingerprintRecipients } = await import('../src/server/reminders/reminderRecipientProgress.js');

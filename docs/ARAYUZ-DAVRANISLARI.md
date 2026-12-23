@@ -660,9 +660,10 @@ bütün satırları geniş pencerede açar. RAG toplamları tüm süzülmüş po
 ### Tablo süzgeçleri
 
 Satırların tümü tarayıcıda olan tablolarda her sütun sıralanır ve süzülür (`DataTable`, `useTableColumns`). Sunucuda
-sayfalanan tablolarda başlık yalnızca sunucunun süzebildiği alanlarda süzgeç taşır: yalnızca görünen sayfayı süzmek
-eksik sonucu tam gösterirdi. Bu yüzden Olay geçmişinde **Yineleme**, hatırlatma **Gönderim geçmişi**nde Tetikleyici
-dışındaki sütunlar süzgeçsizdir.
+sayfalanan tablolarda (Olay geçmişi, Görev Hareketleri, hatırlatma **Gönderim geçmişi**) süzgeçler sorguya katılır:
+yalnızca görünen sayfayı süzmek eksik sonucu tam gösterirdi. Sayı sütunları `en az-en çok` aralığıyla gider
+(`countRange.js`). Görev Hareketlerinde görev adı bütün dönemde ve görevin eski adlarında aranır; yetki kapsamı
+değişmez. Süzgeç değişince ilk sayfaya dönülür.
 
 ## Atama koordinasyonu arayüzü
 

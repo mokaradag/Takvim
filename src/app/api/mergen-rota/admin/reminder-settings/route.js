@@ -78,7 +78,11 @@ async function handleLoadReminderSettings(request) {
     const query = new URLSearchParams(request?.url ? new URL(request.url).search : '');
     const statusOnly = query.get('durum') === '1';
     const operations = statusOnly && settings.consolidationReady ? await loadReminderOperations(pool, {
-      page: query.get('sayfa'), trigger: query.get('tetikleyici'), cursor: query.get('imlec'), settings
+      page: query.get('sayfa'), trigger: query.get('tetikleyici'), cursor: query.get('imlec'), settings,
+      filters: {
+        from: query.get('ilk'), to: query.get('son'), category: query.get('kategori'), result: query.get('sonuc'),
+        emails: query.get('eposta'), tasks: query.get('gorev'), recipients: query.get('alici')
+      }
     }) : null;
     const history = statusOnly && !settings.consolidationReady ? await loadReminderHistory(pool, 20) : [];
     const smtp = { ...probeSmtp(), problem: smtpConfigurationProblem(), ...integrationHistory(INTEGRATIONS.SMTP) };

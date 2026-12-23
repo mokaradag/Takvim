@@ -15,6 +15,7 @@ import {
   SEVERITY_LABELS,
   isEventSeverity
 } from '../../../../../../domain/observability/eventModel.js';
+import { parseCountRange } from '../../../../../../domain/numbers/countRange.js';
 import { timeRange } from '../../../../../../domain/observability/metrics.js';
 
 export const runtime = 'nodejs';
@@ -56,6 +57,7 @@ export const GET = withRouteObservability('api.admin.system.events', async (requ
         component: safeComponent(url.searchParams.get('component')),
         code: safeCode(url.searchParams.get('code')),
         search: url.searchParams.get('search'),
+        occurrences: parseCountRange(url.searchParams.get('occurrences')),
         offset: Number(url.searchParams.get('offset') || 0),
         limit: Number(url.searchParams.get('limit') || 25)
       }),

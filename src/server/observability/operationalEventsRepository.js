@@ -300,6 +300,7 @@ export async function loadOperationalEvents(executor, {
   component = null,
   code = null,
   search = null,
+  occurrences = null,
   offset = 0,
   limit = 25
 } = {}) {
@@ -312,6 +313,8 @@ export async function loadOperationalEvents(executor, {
     request.input('component', sql.VarChar(40), component ? String(component).slice(0, 40) : null);
     request.input('eventCode', sql.VarChar(60), code ? String(code).slice(0, 60) : null);
     request.input('search', sql.NVarChar(200), likeSearchPattern(search));
+    request.input('occurrenceMin', sql.Int, occurrences?.min ?? null);
+    request.input('occurrenceMax', sql.Int, occurrences?.max ?? null);
     request.input('offset', sql.Int, safeOffset);
     request.input('limit', sql.Int, safeLimit);
     const result = await request.query(OPERATIONAL_EVENT_PAGE_SQL);

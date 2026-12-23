@@ -86,6 +86,19 @@ test('aynı kanonik duruma geçiş yapılandırılmış değişiklik üretmez', 
   assert.deepEqual(result.changes, ['Görev güncellendi']);
 });
 
+test('görev adı araması bütün dönemi ve eski adları tarar; yetki kapsamını genişletmez', async () => {
+  const renamed = event(2, { BeforeJson: JSON.stringify({ Title: 'ISPARTA kulesi' }), AfterJson: JSON.stringify({ Title: 'Radar testleri' }) });
+  const stack = await createActualStack(seed({ auditLog: [event(1), renamed, event(3, { EntityId: OTHER, ProjectId: PRIVATE, ActorSicil: outsider })] }), { sicil: manager, corporateWbsSource: false });
+  try {
+    const total = async (taskText) => (await fetchTaskActivities({ ...range, taskText })).value.total;
+    assert.equal(await total(''), 2);
+    assert.equal(await total('radar'), 2);
+    assert.equal(await total('ısparta'), 1);
+    assert.equal(await total('%'), 0);
+  } finally { await stack.dispose(); }
+  assert.equal(normalizeActivityQuery({ ...range, taskText: 'a'.repeat(500) }, { isExecutive: false }).taskText.length, 200);
+});
+
 test('yönetici ekip aktörünü görür; çalışanın ilgisiz görevi ve başka aktör kapsamı açmaz', async () => {
   const stack = await createActualStack(seed({ auditLog: [event(1), event(2, { EntityId: OTHER, ProjectId: PRIVATE }), event(3, { ActorSicil: outsider })] }), { sicil: manager, corporateWbsSource: false });
   try {

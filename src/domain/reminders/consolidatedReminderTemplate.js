@@ -39,6 +39,8 @@ export const REMINDER_CATEGORY_LABELS = Object.freeze(Object.fromEntries(
   CATEGORIES.map(({ id, title }) => [id, title])
 ));
 
+export const REMINDER_CATEGORY_BITS = new Map(CATEGORIES.map(({ id, bit }) => [id, bit]));
+
 export function reminderCategoryLabels(mask) {
   return CATEGORIES.filter(({ bit }) => (mask & bit) !== 0).map(({ title }) => title);
 }

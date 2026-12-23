@@ -1,3 +1,5 @@
+import { datePresetRange } from '../../components/dateMatchesFilter.js';
+import { countRangeText } from '../../domain/numbers/countRange.js';
 import { requestJson } from '../shared/jsonRequest.js';
 
 const settingsPath = '/api/mergen-rota/admin/reminder-settings';
@@ -28,10 +30,16 @@ export function loadReminderSettingsRequest(options = {}) {
   return requestJson(settingsPath, { method: 'GET' }, options);
 }
 
-export async function loadReminderOperationsRequest(page = 1, trigger = '', { cursor, ...options } = {}) {
+export async function loadReminderOperationsRequest(page = 1, trigger = '', { cursor, filters = {}, ...options } = {}) {
   const query = new URLSearchParams({ durum: '1', sayfa: String(page) });
   if (trigger) query.set('tetikleyici', trigger);
   if (cursor) query.set('imlec', cursor);
+  const days = filters.at?.mode === 'preset' ? datePresetRange(filters.at.preset) : filters.at;
+  const narrowed = {
+    ilk: days?.from, son: days?.to, kategori: filters.category, sonuc: filters.result,
+    eposta: countRangeText(filters.emails), gorev: countRangeText(filters.tasks), alici: countRangeText(filters.recipients)
+  };
+  for (const [name, value] of Object.entries(narrowed)) if (value) query.set(name, value);
   const response = await requestJson(`${settingsPath}?${query}`, { method: 'GET' }, options);
   const history = response.consolidationReady === true ? response.operations?.history : response.history;
   return requireReminderResult(response, typeof response.consolidationReady === 'boolean' && Array.isArray(history));

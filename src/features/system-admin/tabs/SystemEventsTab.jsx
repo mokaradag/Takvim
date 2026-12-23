@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Icons } from '../../../components/icons';
 import { ColumnHead } from '../../../components/useTableColumns.jsx';
+import { countRangeText } from '../../../domain/numbers/countRange.js';
 import { ALERT_STATES, severityLabel } from '../../../domain/observability/eventModel.js';
 import { TIME_RANGES, formatRelativeTime } from '../../../domain/observability/metrics.js';
 import { AdminSection } from '../components/AdminSection.jsx';
@@ -21,7 +22,7 @@ import { useAdminResource } from '../useAdminResource.js';
 const EVENTS_REFRESH_MS = 30000;
 const PAGE_SIZE = 25;
 
-const EMPTY_FILTERS = Object.freeze({ severity: '', component: '', code: '', search: '', state: 'active', range: '24h' });
+const EMPTY_FILTERS = Object.freeze({ severity: '', component: '', code: '', search: '', occurrences: null, state: 'active', range: '24h' });
 
 export function SystemEventsTab({ enabled = true, focusedComponent = null, navigationToken = 0 }) {
   const [filters, setFilters] = useState(() => ({ ...EMPTY_FILTERS, component: focusedComponent || '' }));
@@ -42,6 +43,7 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
 
   const loader = useCallback((options) => loadSystemEventsRequest({
     ...filters,
+    occurrences: countRangeText(filters.occurrences),
     offset,
     limit: PAGE_SIZE
   }, options), [filters, offset]);
@@ -143,7 +145,7 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
     { key: 'component', label: 'Bileşen', control: choice('component', named(data?.filters?.components)) },
     { key: 'code', label: 'Kod', control: choice('code', (data?.filters?.codes || []).map(({ id }) => ({ value: id, label: id }))) },
     { key: 'summary', label: 'Özet', control: { type: 'text', value: filters.search, onChange: (value) => setFilter('search', value || '') } },
-    { key: 'occurrenceCount', label: 'Yineleme', align: 'number' }
+    { key: 'occurrenceCount', label: 'Yineleme', align: 'number', control: { type: 'number', value: filters.occurrences, onChange: (value) => setFilter('occurrences', value || null) } }
   ];
 
   return (

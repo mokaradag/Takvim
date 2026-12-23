@@ -24,8 +24,9 @@ export function normalizeActivityQuery(input = {}, actor, now) {
   const taskId = input.taskId ? canonicalActualId(input.taskId) : null;
   if (input.taskId && !taskId) invalid('Görev filtresi geçersiz.');
   const kind = input.kind || '';
+  const taskText = String(input.taskText || '').trim().slice(0, 200);
   if (!['', 'created', 'updated', 'completed', 'deleted'].includes(kind)) invalid('Hareket türü geçersiz.');
-  return { ...range, scope, page, pageSize, projectId, taskId, person, kind,
+  return { ...range, scope, page, pageSize, projectId, taskId, taskText, person, kind,
     ...Object.fromEntries(['directorate', 'department', 'unit'].map((field) => [field, String(input[field] || '').slice(0, 1000)])) };
 }
 
@@ -105,6 +106,16 @@ export const TASK_ACTIVITY_SQL = `
   GROUP BY ActionGroup, EntityId, ActorSicil, ProjectId;
   DELETE FROM #TaskActivityGroups WHERE @kind <> '' AND @kind <> CASE WHEN Deleted = 1 THEN 'deleted'
     WHEN Created = 1 THEN 'created' WHEN Completed = 1 THEN 'completed' ELSE 'updated' END;
+  -- Görev adı araması yetkisi doğrulanmış kümede çalışır. İşlemin bütünü birlikte
+  -- kalır; adı değişmiş görev eski adıyla da bulunur.
+  IF LEN(@taskText) > 0
+    DELETE g FROM #TaskActivityGroups g WHERE NOT EXISTS (
+      SELECT 1 FROM #TaskActivityScope s JOIN dbo.MR_AuditLog named ON named.AuditId = s.AuditId
+      WHERE s.ActionGroup = g.ActionGroup AND s.EntityId = g.EntityId AND s.ActorSicil = g.ActorSicil
+        AND (s.ProjectId = g.ProjectId OR (s.ProjectId IS NULL AND g.ProjectId IS NULL))
+        AND CHARINDEX(@taskText, CONCAT(s.CurrentTitle, CHAR(31),
+          COALESCE(JSON_VALUE(named.AfterJson, '$.Title'), JSON_VALUE(named.AfterJson, '$.task')), CHAR(31),
+          COALESCE(JSON_VALUE(named.BeforeJson, '$.Title'), JSON_VALUE(named.BeforeJson, '$.task'))) COLLATE Turkish_100_CI_AS) > 0);
   DECLARE @total int = (SELECT COUNT(*) FROM #TaskActivityGroups);
   DECLARE @lastPage int = CASE WHEN @total = 0 THEN 0 ELSE (@total - 1) / @pageSize END;
   DECLARE @safePage int = CASE WHEN @page > @lastPage THEN @lastPage ELSE @page END;
@@ -199,6 +210,7 @@ export async function readTaskActivityReport(executor, actor, input = {}, now, {
   for (const key of ['page', 'pageSize', 'person']) request.input(key, sql.Int, key === 'pageSize' && evidenceSnapshotLimit != null ? evidenceSnapshotLimit + 1 : key === 'page' && evidenceSnapshotLimit != null ? 0 : query[key]);
   request.input('projectId', sql.UniqueIdentifier, query.projectId);
   request.input('taskIdText', sql.NVarChar(36), query.taskId);
+  request.input('taskText', sql.NVarChar(200), query.taskText);
   for (const key of ['scope', 'kind', 'directorate', 'department', 'unit']) request.input(key, sql.NVarChar(1000), query[key]);
   let statement = TASK_ACTIVITY_SQL;
   if (analyzedActivityLimit != null) {

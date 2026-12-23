@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../components/icons';
+import { PAST_DATE_PRESETS } from '../../components/dateMatchesFilter.js';
 import { SwitchTrack } from '../../components/Switch.jsx';
 import { ColumnHead } from '../../components/useTableColumns.jsx';
 import { DATA_MODES } from '../../data/dataMode.js';
@@ -15,6 +16,7 @@ import {
 } from '../../domain/reminders/consolidatedReminderTemplate.js';
 import { DEFAULT_REMINDER_SUBJECT, DEFAULT_REMINDER_BODY, REMINDER_PLACEHOLDERS } from '../../domain/reminders/reminderTemplate.js';
 import { renderReminderPreview, INDIVIDUAL_REMINDER_PREVIEW_SCENARIOS, REMINDER_PREVIEW_SCENARIOS } from '../../domain/reminders/reminderPreview.js';
+import { REMINDER_HISTORY_RESULTS, reminderHistoryResult } from '../../domain/reminders/reminderHistoryResult.js';
 import { reminderFailureMessage } from '../../domain/reminders/reminderRunOutcome.js';
 import { AdminRefreshContext } from '../system-admin/AdminRefreshContext.js';
 import { AdminSection } from '../system-admin/components/AdminSection.jsx';
@@ -40,7 +42,11 @@ const SKIP_LABELS = {
 const TS = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Istanbul' });
 const dateLabel = (value) => value ? TS.format(new Date(value)) : '—';
 const numeric = (value) => value == null ? '—' : Number(value).toLocaleString('tr-TR');
-const INITIAL_HISTORY_QUERY = { page: 1, trigger: '', cursor: null, previous: [] };
+const INITIAL_HISTORY_QUERY = { page: 1, trigger: '', filters: {}, cursor: null, previous: [] };
+const choices = (all, entries) => [{ value: '', label: all }, ...entries.map(([value, label]) => ({ value, label }))];
+const CATEGORY_CHOICES = choices('Tüm kategoriler', Object.entries(REMINDER_CATEGORY_LABELS));
+const RESULT_CHOICES = choices('Tüm sonuçlar', [...REMINDER_HISTORY_RESULTS]);
+const TRIGGER_CHOICES = choices('Tüm tetikleyiciler', Object.entries(TRIGGERS));
 
 function formFrom(settings = {}) {
   const policy = normalizeReminderSettings(settings);
@@ -154,41 +160,37 @@ function SimulationResults({ result }) {
   );
 }
 
-export function reminderHistoryStatus(entry) {
-  if (entry.failureCode === 'DELIVERY_NOT_SUBMITTED') return 'SMTP kabulü gerçekleşmedi';
-  if (entry.failureCode === 'RECIPIENTS_EXPIRED') return 'Devam süresi doldu';
-  if (entry.status === 'UNCERTAIN' || entry.failureCode === 'MAIL_DELIVERY_UNCERTAIN') return 'Teslimat belirsiz';
-  if (entry.failureCode === 'PARTIAL_RECIPIENTS') return 'Kısmi kabul';
-  if (entry.failureCode === 'RECIPIENTS_PENDING') return 'Devam bekliyor';
-  if (entry.status === 'SENT') return 'SMTP kabul etti';
-  if (entry.status === 'FAILED') return 'Başarısız';
-  return 'İşleniyor';
-}
-
 function History({ status, query, setQuery, error }) {
   const operations = status.historyQuery === query ? status.operations : null;
   const waiting = status.consolidationReady && !operations;
   const rows = operations?.history || (waiting ? [] : status.history || []).map((row) => ({
     ...row, trigger: row.kind === 'AUTOMATIC' ? 'LEGACY' : 'INDIVIDUAL', taskCount: 1
   }));
-  const setTrigger = (trigger) => setQuery({ ...INITIAL_HISTORY_QUERY, trigger: trigger || '' });
-  const triggers = [{ value: '', label: 'Tüm tetikleyiciler' }, ...Object.entries(TRIGGERS).map(([value, label]) => ({ value, label }))];
-  // Geçmiş sunucuda sayfalanır; sunucunun süzebildiği tek sütun tetikleyicidir.
+  const narrow = (change) => setQuery({ ...INITIAL_HISTORY_QUERY, trigger: query.trigger, filters: query.filters, ...change });
+  const setTrigger = (trigger) => narrow({ trigger: trigger || '' });
+  const narrowed = Boolean(query.trigger) || Object.values(query.filters).some(Boolean);
+  // Geçmiş sunucuda sayfalanır; süzgeçler de görünen sayfada değil sunucuda çalışır.
+  const column = (key, label, control, align) => ({
+    key, label, align,
+    control: status.consolidationReady ? {
+      ...control, value: query.filters[key], onChange: (value) => narrow({ filters: { ...query.filters, [key]: value || null } })
+    } : null
+  });
   const columns = [
-    { key: 'at', label: 'Zaman' },
-    { key: 'trigger', label: 'Tetikleyici', control: status.consolidationReady ? { value: query.trigger, options: triggers, onChange: setTrigger } : null },
-    { key: 'category', label: 'Kategori' },
-    { key: 'emails', label: 'E-posta', align: 'number' },
-    { key: 'tasks', label: 'Görev', align: 'number' },
-    { key: 'recipients', label: 'Alıcı', align: 'number' },
-    { key: 'result', label: 'Sonuç' }
+    column('at', 'Zaman', { type: 'date', presets: PAST_DATE_PRESETS }),
+    { key: 'trigger', label: 'Tetikleyici', control: status.consolidationReady ? { value: query.trigger, options: TRIGGER_CHOICES, onChange: setTrigger } : null },
+    column('category', 'Kategori', { options: CATEGORY_CHOICES }),
+    column('emails', 'E-posta', { type: 'number' }, 'number'),
+    column('tasks', 'Görev', { type: 'number' }, 'number'),
+    column('recipients', 'Alıcı', { type: 'number' }, 'number'),
+    column('result', 'Sonuç', { options: RESULT_CHOICES })
   ];
   return (
     <AdminSection title="Gönderim geçmişi"
       description="SMTP kabulü, iletinin posta sunucusunca alındığını gösterir."
       actions={status.consolidationReady && <select className="input" aria-label="Gönderim tetikleyicisi" value={query.trigger}
         onChange={(event) => setTrigger(event.target.value)}>
-        {triggers.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+        {TRIGGER_CHOICES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
       </select>}>
       {error && <p className="reminder-message error" role="status">{error}</p>}
       {rows.length ? (
@@ -196,7 +198,7 @@ function History({ status, query, setQuery, error }) {
           <table className="tbl" aria-label="Gönderim geçmişi">
             <thead><tr>{columns.map((column) => <ColumnHead key={column.key} column={column} />)}</tr></thead>
             <tbody>{rows.map((item) => {
-              const result = reminderHistoryStatus(item);
+              const result = REMINDER_HISTORY_RESULTS.get(reminderHistoryResult(item));
               const emails = item.acceptedCount ?? (item.status === 'FAILED' ? 0 : item.recipientCount);
               const reason = item.failureCode && item.failureCode !== 'DELIVERY_IN_PROGRESS' ? reminderFailureMessage(item.failureCode) : null;
               return <tr key={item.id}><td className="tabular">{dateLabel(item.completedAt || item.createdAt)}</td>
@@ -207,7 +209,8 @@ function History({ status, query, setQuery, error }) {
           </table>
         </div>
       ) : !error && <div className="sysadmin-empty"><p>{waiting ? 'Gönderim geçmişi yükleniyor…'
-        : query.trigger ? 'Bu filtreye uyan gönderim yok.' : 'Henüz hatırlatma gönderim kaydı yok.'}</p></div>}
+        : narrowed ? 'Bu filtreye uyan gönderim yok.' : 'Henüz hatırlatma gönderim kaydı yok.'}</p>
+        {narrowed && !waiting && <button type="button" className="btn ghost sm" onClick={() => setQuery(INITIAL_HISTORY_QUERY)}>Süzgeçleri temizle</button>}</div>}
       {status.consolidationReady && <div className="reminder-pagination">
         <button type="button" className="btn sm" disabled={query.page <= 1}
           onClick={() => setQuery({ ...query, page: query.page - 1, cursor: query.previous.at(-1), previous: query.previous.slice(0, -1) })}>Önceki</button>
@@ -286,9 +289,9 @@ export function ReminderSettingsView() {
     if (polling && refreshing.current?.query === appliedQuery && !refreshing.current.signal?.aborted) return;
     const id = ++refreshSequence.current;
     refreshing.current = { id, query: appliedQuery, signal };
-    const { page, trigger, cursor } = appliedQuery;
+    const { page, trigger, filters, cursor } = appliedQuery;
     try {
-      const response = await loadReminderOperationsRequest(page, trigger, { cursor, signal });
+      const response = await loadReminderOperationsRequest(page, trigger, { cursor, filters, signal });
       if (signal?.aborted || id !== refreshSequence.current) return;
       if (response.ok) {
         setStatus((current) => ({ ...current, ...response, historyQuery: appliedQuery }));

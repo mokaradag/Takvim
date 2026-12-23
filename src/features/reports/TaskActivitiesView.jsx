@@ -10,7 +10,7 @@ import { TaskOrganizationFilterControls } from '../tasks/TaskOrganizationFilterC
 import { TaskTablePagination } from '../tasks/TaskTablePagination.jsx';
 import { useTaskActivities } from './useTaskActivities.js';
 
-const INITIAL = { period: 'today', scope: '', from: '', to: '', person: '', projectId: '', taskId: '', kind: '', page: 0, ...createEmptyOrgFilter() };
+const INITIAL = { period: 'today', scope: '', from: '', to: '', person: '', projectId: '', taskText: '', kind: '', page: 0, ...createEmptyOrgFilter() };
 const PERIODS = [{ value: 'today', label: 'Bugün' }, { value: 'yesterday', label: 'Dün' }, { value: 'week', label: 'Son 7 gün' }, { value: 'custom', label: 'Özel tarih/aralık' }];
 const KINDS = [{ value: '', label: 'Tüm hareketler' }, { value: 'created', label: 'Oluşturulan' }, { value: 'updated', label: 'Güncellenen' }, { value: 'completed', label: 'Tamamlanan' }, { value: 'deleted', label: 'Silinen' }];
 const timestamp = new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -33,9 +33,7 @@ export function TaskActivitiesView({ active = true }) {
   const people = [{ value: '', label: 'Tüm kişiler' }, ...options.people.map((person) => ({ value: person.id, label: person.name, description: person.id }))];
   const projects = [{ value: '', label: 'Tüm projeler' }, ...options.projects.map((project) => ({ value: project.id, label: project.name, description: project.code }))];
   // Hareketler sunucuda sayfalanır: başlıklar yukarıdaki süzgeçlerle aynı sorguyu
-  // yazar. Görev seçenekleri görünen sayfadan gelir; seçim bütün dönemi tarar.
-  const tasks = new Map(data.items.filter((item) => item.taskId).map((item) => [item.taskId, item.taskTitle]));
-  if (query.taskId && !tasks.has(query.taskId)) tasks.set(query.taskId, 'Seçili görev');
+  // yazar. Görev adı görünen sayfada değil bütün dönemde aranır.
   const column = (key, label, choices, onChange = (value) => change(key, value || '')) => ({ key, label, control: { value: query[key], options: choices, onChange } });
   const columns = [
     {
@@ -49,7 +47,7 @@ export function TaskActivitiesView({ active = true }) {
     },
     column('person', 'Güncelleyen', people),
     column('projectId', 'Proje', projects),
-    column('taskId', 'Görev', [{ value: '', label: 'Tüm görevler' }, ...[...tasks].map(([value, label]) => ({ value, label }))]),
+    { key: 'taskText', label: 'Görev', control: { type: 'text', value: query.taskText, onChange: (value) => change('taskText', value || '') } },
     column('kind', 'Yapılan değişiklik', KINDS)
   ];
   return <div className="task-activities-view">

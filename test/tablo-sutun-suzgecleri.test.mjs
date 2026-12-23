@@ -11,6 +11,10 @@ const { SystemEventsTab } = await import('../src/features/system-admin/tabs/Syst
 const { SystemPerformanceTab } = await import('../src/features/system-admin/tabs/SystemPerformanceTab.jsx');
 const { SystemPresenceTab } = await import('../src/features/system-admin/tabs/SystemPresenceTab.jsx');
 const { SystemQueuesTab } = await import('../src/features/system-admin/tabs/SystemQueuesTab.jsx');
+const { ReminderSettingsView } = await import('../src/features/reminders/ReminderSettingsView.jsx');
+const { DEFAULT_REMINDER_SETTINGS } = await import('../src/domain/reminders/reminderPolicy.js');
+const { countRangeText, parseCountRange } = await import('../src/domain/numbers/countRange.js');
+const { numericMatchesFilter } = await import('../src/components/numericMatchesFilter.js');
 const { TaskActivitiesView } = await import('../src/features/reports/TaskActivitiesView.jsx');
 
 const wait = (ms = 0) => act(() => new Promise((resolve) => { setTimeout(resolve, ms); }));
@@ -19,6 +23,24 @@ const table = (name) => [...document.querySelectorAll('table')].find((node) => (
 ));
 const firstCells = (node) => [...node.querySelectorAll('tbody tr')].map((row) => row.cells[0].textContent);
 const headings = (node) => [...node.querySelectorAll('thead th')].map((th) => [th.textContent.trim(), Boolean(th.querySelector('.col-th-filter'))]);
+
+/** Sütun süzgecini açar, kutuları sırayla doldurup uygular; `mode` sayı ve tarih seçimidir. */
+async function narrow(label, values, ms = 20, mode = null) {
+  click(columnFilter(label));
+  if (mode) click([...document.querySelectorAll('.col-filter-pop button')].find((node) => node.textContent.trim() === mode));
+  const inputs = [...document.querySelectorAll('.col-filter-pop input')];
+  values.forEach((value, index) => enter(inputs[index], value));
+  click(button('Uygula'));
+  await wait(ms);
+}
+
+async function choose(label, option) {
+  click(columnFilter(label));
+  click([...document.querySelectorAll('.col-filter-pop [role="radio"], .col-filter-pop button, .col-filter-pop label')].find((node) => node.textContent.trim() === option));
+  const apply = [...document.querySelectorAll('.col-filter-pop button')].find((node) => node.textContent.trim() === 'Uygula');
+  if (apply) click(apply);
+  await wait(20);
+}
 
 /** Gerçek Sistem kipinde sekmeyi verilen yanıtla açar; istek adreslerini toplar. */
 async function openTab(t, Component, body, props = { enabled: true }, state = {}) {
@@ -117,14 +139,16 @@ test('olay geçmişinin başlıkları üstteki süzgeçlerle aynı sunucu sorgus
     filters: { severities: [{ id: 'ERROR', label: 'Hata' }], components: [{ id: 'SMTP', label: 'SMTP' }], codes: [{ id: 'SMTP_DELIVERY_FAILED' }] },
   });
   assert.equal(columnFilter('Zaman').classList.contains('has-filter'), false);
-  click(columnFilter('Bileşen'));
-  click([...document.querySelectorAll('.col-filter-pop [role="radio"], .col-filter-pop button, .col-filter-pop label')].find((node) => node.textContent.trim() === 'SMTP'));
-  const apply = [...document.querySelectorAll('.col-filter-pop button')].find((node) => node.textContent.trim() === 'Uygula');
-  if (apply) click(apply);
-  await wait(20);
+  await choose('Bileşen', 'SMTP');
   assert.equal(requests.at(-1).searchParams.get('component'), 'SMTP');
   assert.ok(columnFilter('Bileşen').classList.contains('has-filter'));
   assert.equal([...document.querySelectorAll('.sysadmin-filter')].find((node) => node.textContent.startsWith('Bileşen')).querySelector('select').value, 'SMTP');
+  await narrow('Yineleme', ['3', '7']);
+  assert.equal(requests.at(-1).searchParams.get('occurrences'), '3-7');
+  assert.equal(requests.at(-1).searchParams.get('component'), 'SMTP', 'önceki süzgeç korunur');
+  click(button('Süzgeçleri temizle'));
+  await wait(20);
+  assert.equal(requests.at(-1).searchParams.get('occurrences'), null);
 });
 
 test('görev hareketlerinde bütün sütunlar sunucu sorgusunu daraltır', async (t) => {
@@ -137,12 +161,50 @@ test('görev hareketlerinde bütün sütunlar sunucu sorgusunu daraltır', async
   const activities = table('Görev hareketleri');
   assert.deepEqual(headings(activities).map(([, filter]) => filter), Array(5).fill(true));
   assert.equal(columnFilter('Tarih / Saat').classList.contains('has-filter'), false);
-  click(columnFilter('Görev'));
-  const option = [...document.querySelectorAll('.col-filter-pop [role="radio"], .col-filter-pop button, .col-filter-pop label')].find((node) => node.textContent.trim() === 'Kule montajı');
-  click(option);
-  const apply = [...document.querySelectorAll('.col-filter-pop button')].find((node) => node.textContent.trim() === 'Uygula');
-  if (apply) click(apply);
-  await wait(260);
-  assert.equal(requests.at(-1).searchParams.get('taskId'), 'gorev-2');
+  // Ad görünen sayfada değil bütün dönemde aranır: metin sunucuya gider.
+  await narrow('Görev', ['kule'], 260);
+  assert.equal(requests.at(-1).searchParams.get('taskText'), 'kule');
   assert.equal(globalThis[CLIENT_STATE].session.sicil, '101');
+});
+
+test('gönderim geçmişinin bütün sütunları sunucuda süzülür ve ilk sayfaya döner', async (t) => {
+  const row = { id: 'ADMIN:4', trigger: 'ADMIN', status: 'SENT', taskCount: 3, recipientCount: 1, acceptedCount: 1, categoryMask: 1, failureCode: null, createdAt: '2026-12-23T08:00:00Z', completedAt: '2026-12-23T08:00:00Z' };
+  const { requests } = await openTab(t, ReminderSettingsView, (url) => ({
+    ok: true, settings: { ...DEFAULT_REMINDER_SETTINGS, subject: 'Konu', body: 'Metin' }, smtpConfigured: true, consolidationReady: true,
+    operations: { page: Number(url.searchParams.get('sayfa') || 1), hasMore: true, nextCursor: 'imlec-2', stats: {}, history: url.searchParams.has('gorev') ? [] : [row] }
+  }), {});
+  await wait(20);
+  const sent = (name) => requests.at(-1).searchParams.get(name);
+  assert.deepEqual(headings(table('Gönderim geçmişi')).map(([, filter]) => filter), Array(7).fill(true));
+  click(button('Sonraki'));
+  await wait(20);
+  assert.deepEqual([sent('sayfa'), sent('imlec')], ['2', 'imlec-2']);
+  await choose('Sonuç', 'Kısmi kabul');
+  assert.deepEqual([sent('sonuc'), sent('sayfa'), sent('imlec')], ['PARTIAL', '1', null]);
+  await choose('Kategori', 'Geciken Görevler');
+  assert.deepEqual([sent('kategori'), sent('sonuc')], ['OVERDUE', 'PARTIAL']);
+  await narrow('Alıcı', ['2'], 20, 'Eşit');
+  assert.equal(sent('alici'), '2-2');
+  await narrow('Görev', ['4'], 20, 'Çok');
+  assert.equal(sent('gorev'), '5-');
+  assert.match(document.body.textContent, /Bu filtreye uyan gönderim yok\./);
+  click(button('Süzgeçleri temizle'));
+  await wait(20);
+  assert.deepEqual(['sonuc', 'kategori', 'alici', 'gorev'].map(sent), [null, null, null, null]);
+});
+
+test('sunucuya giden sayı aralığı tarayıcıdaki sayı süzgeciyle aynı değerleri seçer', () => {
+  const filters = [
+    { mode: 'between', from: 2, to: 5 }, { mode: 'between', from: null, to: 3 }, { mode: 'between', from: 1.5, to: 4.5 }, { mode: 'before', to: 3 },
+    { mode: 'before', to: 2.5 }, { mode: 'before', to: 0 }, { mode: 'after', from: 3 }, { mode: 'after', from: 2.5 }, { mode: 'equals', eq: 4 }, { mode: 'equals', eq: 2.5 }
+  ];
+  for (const filter of filters) {
+    const { min, max } = parseCountRange(countRangeText(filter));
+    for (let value = 0; value < 8; value += 1) {
+      assert.equal((min == null || value >= min) && (max == null || value <= max), numericMatchesFilter(value, filter), `${JSON.stringify(filter)} · ${value}`);
+    }
+  }
+  assert.equal(countRangeText(null), '');
+  for (const text of ['', '3', '1-2-3', '-1; DROP', '99999999999-']) assert.deepEqual(parseCountRange(text), { min: null, max: null });
+  assert.deepEqual(parseCountRange('9999999999-'), { min: 2147483647, max: null });
 });

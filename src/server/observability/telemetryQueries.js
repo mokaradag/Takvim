@@ -213,6 +213,8 @@ export const OPERATIONAL_EVENT_PAGE_SQL = `
       AND (@component IS NULL OR Component = @component)
       AND (@eventCode IS NULL OR EventCode = @eventCode)
       AND (@search IS NULL OR Summary LIKE @search ESCAPE '\\' OR EventCode LIKE @search ESCAPE '\\')
+      AND (@occurrenceMin IS NULL OR OccurrenceCount >= @occurrenceMin)
+      AND (@occurrenceMax IS NULL OR OccurrenceCount <= @occurrenceMax)
   ) AS total
   LEFT JOIN (
     SELECT OperationalEventId, OccurredAt, Severity, Component, EventCode, Summary, Detail,
@@ -223,6 +225,8 @@ export const OPERATIONAL_EVENT_PAGE_SQL = `
       AND (@component IS NULL OR Component = @component)
       AND (@eventCode IS NULL OR EventCode = @eventCode)
       AND (@search IS NULL OR Summary LIKE @search ESCAPE '\\' OR EventCode LIKE @search ESCAPE '\\')
+      AND (@occurrenceMin IS NULL OR OccurrenceCount >= @occurrenceMin)
+      AND (@occurrenceMax IS NULL OR OccurrenceCount <= @occurrenceMax)
     ORDER BY OccurredAt DESC, OperationalEventId DESC
     OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
   ) AS page ON 1 = 1
