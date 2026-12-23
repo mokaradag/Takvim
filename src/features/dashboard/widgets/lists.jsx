@@ -190,7 +190,7 @@ export function ProjectTable({ model, large }) {
   if (!model.rows.length) return <EmptyNote>Bu kapsamda proje yok.</EmptyNote>;
   return (
     <div className="widget-fill" ref={ref}>
-      <table className="widget-table">
+      <table className={narrow && width < 320 ? 'widget-table is-tight' : 'widget-table'}>
         <thead><tr>{shown.map((column) => table.heading(column.key))}</tr></thead>
         <tbody>
           {visible.map((row) => (

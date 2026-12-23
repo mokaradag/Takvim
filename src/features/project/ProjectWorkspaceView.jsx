@@ -483,7 +483,7 @@ function ProjectDefinition({ project, people, tasks, onSave, onDelete, isSystemA
               padding: '10px 12px',
               borderRadius: 'var(--r-md)',
               border: `1px solid color-mix(in oklab, ${message.type === 'success' ? 'var(--status-done)' : 'var(--status-overdue)'} 45%, var(--border))`,
-              color: message.type === 'success' ? 'var(--status-done)' : 'var(--status-overdue)',
+              color: message.type === 'success' ? 'var(--status-done-ink)' : 'var(--status-overdue-ink)',
               background: `color-mix(in oklab, ${message.type === 'success' ? 'var(--status-done)' : 'var(--status-overdue)'} 8%, var(--bg-elev))`,
               fontSize: 12.5
             }}

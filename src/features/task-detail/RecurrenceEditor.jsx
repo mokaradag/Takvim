@@ -375,7 +375,7 @@ export function RecurrenceEditor({ task, calendar, occurrenceCount, occurrenceDa
       )}
 
       {message && (
-        <div className="muted" style={{ fontSize: 11.5, color: message.type === 'error' ? 'var(--status-overdue)' : 'var(--status-done)' }}>
+        <div className="muted" style={{ fontSize: 11.5, color: message.type === 'error' ? 'var(--status-overdue-ink)' : 'var(--status-done-ink)' }}>
           {message.text}
         </div>
       )}

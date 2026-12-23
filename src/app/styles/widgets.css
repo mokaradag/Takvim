@@ -541,6 +541,22 @@
 .table-name:hover b { color: var(--accent-ink); }
 .widget-table .is-wide { width: 30%; }
 
+/* Telefon kartı: yüzde kalır, çubuk ve kod çekilir. Huniler büyütülmüş görünümdedir;
+   etkin süzgeç her zaman görünür. Hiçbir sütun kartın dışına taşmaz. */
+.widget-table.is-tight :is(th, td) { padding-inline: 5px; }
+.widget-table.is-tight :is(th, td):first-child { padding-left: 0; }
+.widget-table.is-tight :is(th, td):last-child { padding-right: 0; }
+
+.widget-table.is-tight :is(.progress-track, .table-name small),
+.widget-table.is-tight th:not(:first-child) .col-th-filter:not(.has-filter) { display: none; }
+
+.widget-table.is-tight .table-name { gap: 6px; }
+
+.widget-table.is-tight .table-name b {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .progress-pair {
   display: flex;
   align-items: center;
@@ -1943,4 +1959,9 @@ button.person-head:hover b { color: var(--accent-ink); }
 
   .widget,
   .number-card { border: 1px solid; }
+}
+
+/* Çubuğun çekildiği telefon kartında çubuk açıklaması da çekilir. */
+@media (max-width: 440px) {
+  [data-widget="projects"] .widget-legend { display: none; }
 }

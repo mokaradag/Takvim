@@ -308,7 +308,7 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
   font-size: 11.5px;
   line-height: 1.5;
 }
-.calendar-warning strong { color: color-mix(in oklab, var(--c-amber) 72%, var(--text)); }
+.calendar-warning strong { color: var(--status-blocked-ink); }
 
 .project-label-editor { display: flex; flex-wrap: wrap; gap: 7px; }
 .project-label-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px 4px 9px; border: 1px solid var(--chrome-border); background: var(--accent-soft); border-radius: var(--r-pill); font-size: 11.5px; }

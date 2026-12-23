@@ -294,7 +294,7 @@ export function TaskDrawer({
       {/* HEDEF bitiş ayrı yetkiyle korunur: sorumlu kendi plan
           tarihlerini yönetir ama taahhüt edilen hedefi yalnızca görev
           oluşturucusu ya da tam proje yetkisi değiştirebilir. */}
-      <DateField label="Termin (hedef bitiş)" value={local.targetFinish} onChange={(v) => save({ targetFinish: v })} accent={overdue ? 'var(--status-overdue)' : null} nullable={!selfOnly} disabled={!canEditTargetFinish} />
+      <DateField label="Termin (hedef bitiş)" value={local.targetFinish} onChange={(v) => save({ targetFinish: v })} accent={overdue ? 'var(--status-overdue-ink)' : null} nullable={!selfOnly} disabled={!canEditTargetFinish} />
       {pendingScheduleRequest && (
         <div className="schedule-pending-indicator">
           <Icons.Clock size={13} />
