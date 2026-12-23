@@ -19,6 +19,7 @@ import {
   filterTasksByDateRange,
   resolveDateRangeSelection
 } from '../shared/dateRangeFilter.js';
+import { homeCalendar } from './homeMetrics.js';
 import { HomeBoard } from './HomeBoard.jsx';
 import { KpiTaskModal } from './KpiTaskModal.jsx';
 import { HOME_FOCUSES, focusTasks, homeHeadline, homeTeamIds, resolveHomeFocus } from './homeFocus.js';
@@ -95,8 +96,10 @@ export function DashboardView({
 
   const home = useMemo(() => ({
     tasks, horizonTasks, workspaceTasks, people, teamIds, projects, calendars, schedule,
+    historyMissing: schedule?.warnings?.some((warning) => warning.code === 'HISTORY_REQUIRED'
+      && (!workspace?.selectedProject || String(warning.projectId) === String(workspace.selectedProject.id))),
     baselines, snapshots: taskBaselineSnapshots,
-    calendar: resolveProjectCalendar(workspace?.selectedProject, calendars, calendars?.length === 1 ? calendars[0] : DEFAULT_CALENDAR),
+    calendar: resolveProjectCalendar(workspace?.selectedProject, calendars, homeCalendar(calendars)),
     availableTeam, shift, setShift,
     requests: { scheduleRequests, assignmentCoordinations, scheduleSummary, notificationSummary, connected: dataMode === 'actual' },
     today: today_, focus, planDetails, widgetStyle, currentUserId: currentUser?.id,

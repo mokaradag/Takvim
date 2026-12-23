@@ -348,8 +348,9 @@ export const WIDGET_VIEWS = Object.freeze({
   critical: {
     View: CriticalList,
     fluid: true,
-    select: ({ tasks, schedule }) => ({ rows: floatRanking(tasks, schedule) }),
-    finding: ({ rows }) => {
+    select: ({ tasks, schedule, historyMissing }) => ({ rows: floatRanking(tasks, schedule), historyMissing }),
+    finding: ({ rows, historyMissing }) => {
+      if (historyMissing) return 'Kritik yol için eski görevleri yükleyin';
       const critical = rows.filter((row) => row.critical).length;
       return critical ? `${critical} açık iş kritik yolda` : 'Kritik yolda açık iş yok';
     },

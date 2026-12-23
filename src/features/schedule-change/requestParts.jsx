@@ -54,6 +54,7 @@ export async function openRequestTask(onOpenTask, taskId, { setBusy, setError })
   try {
     const result = await onOpenTask(taskId);
     if (result?.ok !== false) return true;
+    if (result.cancelled) return false;
     setError(result.error?.message || 'Görev açılamadı.');
   } catch (error) {
     setError(error?.message || 'Görev açılamadı.');

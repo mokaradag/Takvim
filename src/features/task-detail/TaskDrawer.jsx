@@ -204,7 +204,7 @@ export function TaskDrawer({
     if (titleValid && !isSaving) primaryAction(wbsAdvisoryRoot ?? local.wbsId);
   };
 
-  const today_ = parseDate(useTodayKey());
+  const today_ = parseDate(useTodayKey(taskCalendar.timezone));
   const activePriority = resolvePriority(local.priority);
   const overdue = local.status !== 'done' && local.targetFinish && diffDays(local.targetFinish, today_) < 0;
   const milestone = Boolean(local.milestone || local.isMilestone);
@@ -414,7 +414,7 @@ export function TaskDrawer({
         {overrun > 0 && <b> · plan termini {overrun} gün aşıyor</b>}
       </>}
     >
-      <TaskDateStrip task={local} baseline={baselineSnapshot} onChange={canControlSchedule && !isSaving ? save : null} />
+      <TaskDateStrip task={local} timezone={taskCalendar.timezone} baseline={baselineSnapshot} onChange={canControlSchedule && !isSaving ? save : null} />
       <div className="task-date-grid">
         <DateField
           label={milestone ? 'Kilometre taşı tarihi' : 'Planlanan başlangıç'}

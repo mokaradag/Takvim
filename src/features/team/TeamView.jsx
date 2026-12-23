@@ -4,7 +4,7 @@ import { Icons } from '../../components/icons';
 import { useTableColumns } from '../../components/useTableColumns.jsx';
 import {
   applyOrgSelection, createEmptyOrgFilter, hasOrgSelection, matchesOrgFilter, organizationValue, orgLevelOptions,
-  pruneOrgSelectionForPeople, unitKey
+  pruneOrgSelectionForPeople
 } from '../../domain/organization/organizationHierarchy.js';
 import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { useTodayKey } from '../../hooks/useTodayKey';
@@ -21,7 +21,7 @@ import { PersonSummary } from './PersonSummary.jsx';
 import { TeamDirectory, useDirectoryTable } from './TeamDirectory.jsx';
 import { ORG_LEVELS as LEVELS, TeamFacts, TeamNotice, TeamToolbar, UnownedPool } from './TeamParts.jsx';
 import { loadMapColumns, peopleColumns } from './teamColumns.js';
-import { loadFrame, ownOrgFilter, personSearchText, teamRows, unownedTasks } from './teamLoad.js';
+import { loadFrame, ownOrgFilter, personSearchText, teamRows, teamUnitId, unownedTasks } from './teamLoad.js';
 import { resolveTeamView } from './teamViews.js';
 import { useQuickAssign } from './useQuickAssign.js';
 
@@ -92,7 +92,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
   const table = useTableColumns(scoped, columns, { initialSort: { key: 'open', dir: 'desc' }, referenceDay: today });
   // Kişi masasında sütun başlığı yoktur; en çok açık işi olan kişi başta durur.
   const listed = useMemo(
-    () => table.rows, [table.rows]
+    () => view === 'masa' ? [...table.rows].sort((a, b) => b.open.length - a.open.length) : table.rows, [table.rows, view]
   );
 
   const narrowed = Boolean(query.trim()) || hasOrgSelection(orgFilter);
@@ -102,6 +102,11 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
   const limit = page.key === pageKey ? page.limit : PERSON_PAGE_SIZE;
 
   const unowned = useMemo(() => unownedTasks(tasks), [tasks]);
+  const uncertain = useMemo(() => {
+    const known = new Set(rows.flatMap((row) => row.open.map((task) => task.id)));
+    return tasks.filter((task) => task.status !== 'done' && !task.assigneeIds?.length
+      && task.sorumlu?.length && !known.has(task.id));
+  }, [tasks, rows]);
   const directory = useDirectoryTable(rows, options.directorate);
   const summaryRows = showDirectory ? directory.rows : listed;
   const open = distinct(summaryRows, 'open');
@@ -126,7 +131,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
     return openTask(task);
   }, openDetail }), [today, openTask, openDetail, panel]);
   const team = {
-    open, late, unowned, rows, frame,
+    open, late, unowned, uncertain, rows, frame,
     clashes: [...new Set(clashes.flatMap((clash) => clash.items))],
     row: (id) => rows.find((item) => item.person.id === id)
   };
@@ -149,6 +154,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
           open={open}
           late={late}
           unowned={unowned}
+          uncertain={uncertain}
           clashes={showDirectory ? null : { items: team.clashes, count: clashes.length }}
           peopleCount={showDirectory ? directory.rows.reduce((total, row) => total + row.people, 0) : listed.length}
           onClear={narrowed || table.active > 0 || directory.active > 0 ? () => { setQuery(''); setOrgFilter(createEmptyOrgFilter()); table.clear(); directory.clear(); } : null}
@@ -159,7 +165,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
         <div className={`team-body is-${view}`}>
           <div className="team-surface">
             {showDirectory && <TeamDirectory table={directory} onSelect={selectOrgLevel('directorate')} />}
-            {!showDirectory && view === 'harita' && <LoadMap table={table} frame={frame} limit={limit} ownUnit={unitKey(people.find((person) => String(person.id) === String(currentUser?.id)))} openId={openRow?.person.id} onOpen={openPerson} />}
+            {!showDirectory && view === 'harita' && <LoadMap table={table} frame={frame} limit={limit} ownUnit={teamUnitId(people.find((person) => String(person.id) === String(currentUser?.id)))} openId={openRow?.person.id} onOpen={openPerson} />}
             {!showDirectory && view === 'masa' && <PersonDesk rows={listed.slice(0, limit)} openId={openRow?.person.id} onOpen={openPerson} />}
             {!showDirectory && view === 'tablo' && <PeopleTable table={table} columns={columns} frame={frame} limit={limit} openId={openRow?.person.id} onOpen={openPerson} />}
             {!showDirectory && listed.length > limit && (

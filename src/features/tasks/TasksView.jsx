@@ -269,7 +269,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                   className="quick-filter"
                   aria-pressed={active}
                   disabled={!active && quick.count === 0}
-                  onClick={() => setColFilter((current) => toggleQuickFilter(quick, current))}
+                  onClick={() => setColFilter((current) => toggleQuickFilter(quick, current, openOnly))}
                 >
                   {quick.label} <span className="tabular">{quick.count}</span>
                 </button>

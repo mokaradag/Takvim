@@ -19,7 +19,7 @@ const dateRequest = (id, extra = {}) => ({ id, source: 'SCHEDULE_REQUEST', statu
 const coordination = (id, extra = {}) => ({ id, source: 'ASSIGNMENT_COORDINATION', mode: 'REQUEST', status: 'PENDING', version: 'v1', allowedDecisions: ['APPROVE', 'REQUEST_CHANGE', 'REJECT'], actionable: true, taskAvailable: true, taskId: `t-${id}`, taskTitle: `Görev ${id}`, requesterName: `Kişi ${id}`, requesterSicil: '100', assigneeName: 'Dış Personel', assigneeSicil: '900', createdAt: '2026-10-01T09:00:00Z', unread: true, ...extra });
 
 /** Talepler sayfası; `wide` listeyle kararı yan yana koyan ekranı taklit eder. */
-function mountRequests(t, { items, view = 'kutu', wide = true, actions = {}, tasks = [], record } = {}) {
+function mountRequests(t, { items, view = 'kutu', wide = true, actions = {}, tasks = [], record, target } = {}) {
   const server = { items, calls: [], marked: [] };
   window.matchMedia = () => ({ matches: wide, addEventListener() {}, removeEventListener() {} });
   t.mock.method(globalThis, 'fetch', async (address) => {
@@ -29,7 +29,7 @@ function mountRequests(t, { items, view = 'kutu', wide = true, actions = {}, tas
     if (url.searchParams.has('coordinationId')) return response({ record: record?.(url.searchParams.get('coordinationId')) ?? server.items.find((item) => item.id === url.searchParams.get('coordinationId')) ?? null });
     return response({ items: server.items, total: server.items.length, page: 0, pageSize: 25, hasNext: false, counts: { all: server.items.length, pending: server.items.length, sent: 0, history: 0, coordination: 0 } });
   });
-  const mounted = mountDom(ScheduleRequestsView, { view }, {
+  const mounted = mountDom(ScheduleRequestsView, { view, target }, {
     projects: [], people: [], tasks, calendars: [], workspace: { tasks, projects: [], wbs: [] }, session: { dataMode: 'actual' },
     dataLifecycle: {},
     actions: { markNotifications: async (list) => { server.marked.push(...list.map((item) => item.id)); return { ok: true }; }, ...actions }
@@ -338,4 +338,29 @@ test('ardıl sınırı iş günü gecikmesine uyar ve eksik sorumluyla kesin son
   const impact = scheduleImpact(request, [task, after(-1, '2026-10-14'), after(1, '2026-10-15')]);
   assert.deepEqual(impact.successors.map((row) => row.id), ['1']);
   assert.equal(impact.deliveries, null);
+});
+
+test('hedef talep yüklenmeden bulunamadı duyurusu yapılmaz', async (t) => {
+  const target = dateRequest('2');
+  const view = mountRequests(t, { items: [dateRequest('1'), target], target });
+  assert.doesNotMatch(view.host.textContent, /bulunamadı/);
+  await loaded();
+  assert.match(view.pane().textContent, /Görev 2/);
+  assert.doesNotMatch(view.host.textContent, /bulunamadı/);
+});
+
+test('ayrıntıda sonucu belirsiz koordinasyon kararı satırdan yinelenemez', async (t) => {
+  let sent = 0;
+  const view = mountRequests(t, {
+    items: [coordination('2')], view: 'tablo',
+    actions: { decideAssignmentCoordination: async () => { sent += 1; return { ok: false, code: 'OUTCOME_UNKNOWN' }; } }
+  });
+  await loaded();
+  click(view.host.querySelector('.detail-task-link'));
+  await loaded();
+  click(button('Onayla', view.host.querySelector('.request-expanded')));
+  await loaded();
+  assert.equal(sent, 1);
+  click(view.host.querySelector('.detail-task-link'));
+  assert.equal(view.host.querySelector('.request-quick'), null);
 });

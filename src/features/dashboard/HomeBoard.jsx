@@ -131,8 +131,7 @@ export function HomeBoard({ items, scope, editing, onChange, widgetStyle, onWidg
   const focusGrip = (id) => requestAnimationFrame(() => grid.current?.querySelector(`[data-widget="${id}"] .widget-grip`)?.focus());
 
   const startDrag = (id) => (event) => {
-    if (event.button) return;
-    cleanup.current?.();
+    if (event.button || cleanup.current) return;
     const handle = event.currentTarget;
     const { pointerId } = event;
     const before = latest.current;
@@ -163,7 +162,7 @@ export function HomeBoard({ items, scope, editing, onChange, widgetStyle, onWidg
       if (point.pointerId !== pointerId) return;
       cleanup.current();
       setDraggingId(null);
-      if (latest.current !== before) setPrevious(before);
+      if (JSON.stringify(latest.current) !== JSON.stringify(before)) setPrevious(before);
     };
     cleanup.current = () => {
       active = false;

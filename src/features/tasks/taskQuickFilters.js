@@ -32,8 +32,10 @@ export function taskQuickFilters(currentUserId) {
   ];
 }
 
+const OPEN_STATUSES = ['todo', 'in_progress', 'overdue'];
+
 function allOpen(quick, current) {
-  return quick.key === 'status' && current.length === 3 && ['todo', 'in_progress', 'overdue'].every((value) => current.includes(value));
+  return quick.key === 'status' && current.length === OPEN_STATUSES.length && OPEN_STATUSES.every((value) => current.includes(value));
 }
 
 export function isQuickFilterActive(quick, filters) {
@@ -41,10 +43,11 @@ export function isQuickFilterActive(quick, filters) {
   return Array.isArray(current) ? !allOpen(quick, current) && current.includes(quick.value) : current?.preset === quick.value.preset;
 }
 
-export function toggleQuickFilter(quick, filters) {
+export function toggleQuickFilter(quick, filters, openOnly = false) {
   const active = isQuickFilterActive(quick, filters);
   const current = filters[quick.key];
   if (!Array.isArray(current)) return { ...filters, [quick.key]: active ? null : quick.value };
+  if (openOnly && active && quick.key === 'status' && current.length === 1) return { ...filters, status: [...OPEN_STATUSES] };
   return {
     ...filters,
     [quick.key]: active ? current.filter((value) => value !== quick.value) : allOpen(quick, current) ? [quick.value] : [...current, quick.value]

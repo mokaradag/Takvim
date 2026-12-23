@@ -35,7 +35,7 @@ function TaskEventNote({ row, onOpenTask }) {
  * karar yolları dördünde de aynıdır; yetkiyi her kararda sunucu denetler.
  */
 export function RequestDesk({
-  scopeKey, target, notes, decisions, view, label, items, columns, controls, messages, footer, empty, grouped = false, refresh, markRead, focusFallback
+  scopeKey, target, targetReady = true, notes, decisions, view, label, items, columns, controls, messages, footer, empty, grouped = false, refresh, markRead, focusFallback
 }) {
   const inline = useMediaQuery(INLINE_QUERY);
   const table = view === 'tablo';
@@ -57,13 +57,14 @@ export function RequestDesk({
   const focusNext = useRef(false);
   useEffect(() => () => { openSequence.current += 1; }, [scopeKey]);
   useEffect(() => {
-    if (!targetPending || !target) return;
+    if (!target) { setTargetPending(false); return; }
+    if (!targetPending || !targetReady) return;
     const index = items.findIndex((item) => sameRequestInboxItem(item, target));
     if (index >= 0) {
       setSelected({ scopeKey, item: items[index], index });
       setTargetPending(false);
     }
-  }, [items, target, targetPending, scopeKey]);
+  }, [items, target, targetPending, targetReady, scopeKey]);
   const listed = selected ? items.find((item) => sameRequestInboxItem(item, selected.item)) : null;
   const record = selected && (listed ? selectFresherRecord(listed, selected.item) : selected.scopeKey === scopeKey ? selected.item : null);
   const rows = useMemo(() => {
@@ -138,7 +139,7 @@ export function RequestDesk({
       refresh();
       return result;
     } finally {
-      if (!result?.ok) locks.delete(key);
+      if (!result?.ok && result?.code !== 'OUTCOME_UNKNOWN') locks.delete(key);
       setQuick((current) => ({ ...current }));
     }
   };
@@ -162,8 +163,8 @@ export function RequestDesk({
     }
     refresh();
     const settled = result?.ok && result.value?.outcome !== 'STALE';
-    if (!settled) locks.delete(lockKey(row));
-    else drafts.delete(lockKey(row));
+    if (settled) drafts.delete(lockKey(row));
+    else if (result?.code !== 'OUTCOME_UNKNOWN') locks.delete(lockKey(row));
     setQuick({ busy: false, locked: [...quick.locked, lockKey(row)] });
     if (!settled) {
       setTaskError(result?.value?.message || result?.message || result?.error?.message || 'Karar kaydedilemedi.');
@@ -196,7 +197,7 @@ export function RequestDesk({
     {messages}
     {taskError && <p role="alert" className="schedule-modal-error">{taskError}</p>}
     {done && <p ref={doneRef} tabIndex={-1} role="status" className="request-done"><Icons.Check size={13} aria-hidden="true" />{done}</p>}
-    {targetPending && <p role="status">Seçilen talep bu listede bulunamadı.</p>}
+    {targetPending && target && targetReady && !items.some((item) => sameRequestInboxItem(item, target)) && <p role="status">Seçilen talep bu sayfada bulunamadı.</p>}
     {!rows.length && empty && <p className="empty">{empty}</p>}
   </>;
 

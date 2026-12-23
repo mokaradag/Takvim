@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { act } from 'react';
 import test from 'node:test';
 
-import { groupByUnit, loadFrame, ownOrgFilter, teamRows, unownedTasks } from '../src/features/team/teamLoad.js';
+import { groupByUnit, loadFrame, ownOrgFilter, teamRows, teamUnitId, unownedTasks } from '../src/features/team/teamLoad.js';
 import { TEAM_VIEWS, resolveTeamView } from '../src/features/team/teamViews.js';
 import { addDays, fmtISO, startOfWeek, today as currentDay } from '../src/scheduling/dates/index.js';
 import { button, click, key, mountDom } from './helpers/clientDomHarness.mjs';
@@ -220,4 +220,16 @@ test('başka bir sorumlu eklendikten sonra eski devir geri alınamaz', async (t)
   load(assigned(['200', '100']));
   assert.doesNotMatch(host.querySelector('.team-notice').textContent, /Geri al/);
   assert.equal(calls.saved.length, 1);
+});
+
+test('müdürlük yokken de kişinin kendi birimi ilk sıraya gelir', () => {
+  const me = { id: '1', organization: { directorate: 'D', unit: 'Test' } };
+  const other = { id: '2', organization: { directorate: 'D', unit: 'Alfa' } };
+  assert.equal(groupByUnit([{ person: other }, { person: me }], teamUnitId(me))[0].name, 'Test');
+});
+
+test('sicili çözülemeyen açık iş ayrı sayılır ve hızlı atamaya sunulmaz', (t) => {
+  const view = mountTeam(t, { tasks: [task('eski', { assigneeIds: [], sorumlu: ['Eski kayıt'] })] });
+  assert.match(view.host.textContent, /sicili belirsiz iş/);
+  assert.equal(view.host.querySelector('.team-pool'), null);
 });

@@ -124,7 +124,7 @@ export function WorkspaceGanttView({ compact = false }) {
             aralığın kırpılması `rangeError` ile ayrıca bildirilir. */}
         {rangeMode === 'auto' && automaticRange.truncated && (
           <span style={{ marginLeft: 10, color: 'var(--status-overdue-ink)', fontWeight: 600 }}>
-            {`Görüntü aralığı ${MAX_GANTT_RANGE_DAYS} güne kısaltıldı; planda çok uzak tarihli görevler var.`}
+            {`${MAX_GANTT_RANGE_DAYS} günlük sınır nedeniyle bazı plan veya termin tarihleri eksen dışında kaldı.`}
           </span>
         )}
         {rangeError && <span style={{ marginLeft: 10, color: 'var(--status-overdue-ink)', fontWeight: 600 }}>{rangeError}</span>}

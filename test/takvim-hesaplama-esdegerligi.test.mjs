@@ -46,3 +46,13 @@ test('plan eğrisi gelecekteki planı gösterir ve plansız bitişleri gerçekle
     assert.equal(curve.points.at(-1).planned, 2);
   }
 });
+
+test('uzak veya bozuk termin planı Gantt ekseninden çıkarmaz', async () => {
+  const { calculateTaskDateRange } = await import('../src/scheduling/metrics/index.js');
+  const planned = { plannedStart: '2026-12-10', plannedFinish: '2026-12-21' };
+  const range = calculateTaskDateRange([{ targetFinish: 'bozuk' }, { targetFinish: '2006-12-21' }, planned]);
+  assert.equal(range.truncated, true);
+  assert.equal(range.start.getFullYear(), 2026);
+  assert.ok(range.end >= new Date(2026, 11, 21));
+  assert.ok(calculateTaskDateRange([planned, { targetFinish: '2027-01-05' }]).end >= new Date(2027, 0, 5));
+});

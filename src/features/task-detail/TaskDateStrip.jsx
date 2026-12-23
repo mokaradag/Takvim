@@ -50,12 +50,12 @@ function PlanMarks({ plan: { milestone, plannedStart: start, plannedFinish: fini
  * Planı sürüklemek ya da ok tuşlarıyla kaydırmak yalnızca planlanan tarihleri
  * değiştirir. Sürükleme bitene kadar taslağa yazılmaz.
  */
-export function TaskDateStrip({ task, baseline = null, onChange = null }) {
+export function TaskDateStrip({ task, timezone = DEFAULT_CALENDAR.timezone, baseline = null, onChange = null }) {
   const [preview, setPreview] = useState(null);
   const [message, setMessage] = useState('');
   const area = useRef(null);
   const frameRef = useRef(null);
-  const todayIso = useTodayKey(DEFAULT_CALENDAR.timezone);
+  const todayIso = useTodayKey(timezone);
   const milestone = Boolean(task.milestone || task.isMilestone);
   const plan = { plannedStart: task.plannedStart, plannedFinish: task.plannedFinish, ...preview, milestone };
   if (!preview) {

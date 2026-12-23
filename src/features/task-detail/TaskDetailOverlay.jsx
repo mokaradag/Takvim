@@ -18,13 +18,13 @@ import { normalizeTaskAssigneePatch } from './taskAssigneePatch.js';
 
 function TaskEditor({
   task, creationDraft, tasks, projects, assignableProjects, people, currentUser, scheduleRequests,
-  planDetailsOpen, onPlanDetailsChange, newTask, windowPreference, windowPlace, sequence, openerRef, stepFocusRef
+  planDetailsOpen, onPlanDetailsChange, newTask, windowPreference, windowPlace, sequence, openerRef, stepFocusRef, commandOpener
 }) {
   const { openTask, closeTask, saveTaskEdits, deleteTask, submitScheduleChange, updateTaskDraft, cancelTaskDraft, saveTaskDraft, registerTaskEditorDraft, reloadData } = useTaskActions();
   // Pencerenin içinden başka göreve geçildiğinde kapanış odağı ilk açan öğede kalır.
   const [restoreFocusRef] = useState(() => {
     const active = typeof document === 'undefined' ? null : document.activeElement;
-    if (!active?.closest?.('.task-window')) openerRef.current = active;
+    if (!active?.closest?.('.task-window')) openerRef.current = commandOpener?.current || active;
     return openerRef;
   });
   const [displayTask, setDisplayTask] = useState(task);
@@ -300,7 +300,7 @@ function TaskEditor({
  * @param {object} [props.sequence] açık listedeki görev sırası (bkz. taskSequence.js)
  */
 export function TaskDetailOverlay({
-  planDetailsOpen = true, onPlanDetailsChange = null, newTask = null, windowPreference = 'yan', windowPlace, sequence = null
+  planDetailsOpen = true, onPlanDetailsChange = null, newTask = null, windowPreference = 'yan', windowPlace, sequence = null, commandOpener = null
 }) {
   const openerRef = useRef(null);
   const stepFocusRef = useRef(null);
@@ -317,6 +317,6 @@ export function TaskDetailOverlay({
   if (!task) return null;
   return <TaskEditor key={task.id} {...{
     task, creationDraft, tasks, projects, assignableProjects, people, currentUser, scheduleRequests,
-    planDetailsOpen, onPlanDetailsChange, newTask, windowPreference, windowPlace, sequence, openerRef, stepFocusRef
+    planDetailsOpen, onPlanDetailsChange, newTask, windowPreference, windowPlace, sequence, openerRef, stepFocusRef, commandOpener
   }} />;
 }

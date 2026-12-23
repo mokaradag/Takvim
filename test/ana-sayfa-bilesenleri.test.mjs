@@ -486,3 +486,26 @@ test('müsait kişiler ve yaklaşan teslimler pencereye değil kartın genişli�
   assert.match(css, /@container bos-gunler \(width <= 320px\) \{\s+\.free-list li \{ grid-template-columns: minmax\(0, 1fr\) 78px; \}\s+\.free-days \{ display: none; \}/);
   assert.match(css, /@container yaklasan \(width <= 260px\) \{\s+\.agenda \.task-line :is\(\.avatar-stack, em\) \{ display: none; \}/);
 });
+
+test('kurumun varsayılan tatili ve farklı çalışma haftası boş gün sayılmaz', () => {
+  const institution = { id: 'kurum', isDefault: true, workingDays: [1, 2, 3, 4, 5], holidays: [{ date: '2026-12-07' }] };
+  const other = { id: 'diğer', workingDays: [0, 1, 2, 3, 4], holidays: [] };
+  const [row] = availablePeople([{ items: [{ calendarId: other.id, plannedStart: '2026-12-06', plannedFinish: '2026-12-21' }] }],
+    new Date(2026, 11, 6), [], [other, institution]);
+  assert.equal(row.daily.length, 16);
+  assert.equal(row.freeDays, 0);
+});
+
+test('bağımlılık payında hafta sonu boşluk ve çakışma üretmez', () => {
+  const gap = (finish, start) => {
+    const tasks = [work('a', { plannedFinish: finish }), work('b', { plannedStart: start, deps: [{ id: 'a', type: 'FS' }] })];
+    return dependencyRisks(tasks, tasks, TODAY)[0].gapDays;
+  };
+  assert.equal(gap('2026-12-24', '2026-12-29'), 2);
+  assert.equal(gap('2026-12-25', '2026-12-26'), 0);
+});
+
+test('eksik geçmişte kritik kart sıfır kritik iş ilan etmez', () => {
+  const card = WIDGET_VIEWS.critical;
+  assert.match(card.finding(card.select({ tasks: [], historyMissing: true })), /eski görevleri yükleyin/);
+});

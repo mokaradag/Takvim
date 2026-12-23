@@ -162,7 +162,7 @@ export function ScheduleRequestCenter({ onNavigate }) {
                     if (taskEvent && item.taskId) {
                       try {
                         const result = await openTask?.(item.taskId);
-                        if (result?.ok === false) openFailure = result.error?.message || 'Görev açılamadı.';
+                        if (result?.ok === false && !result.cancelled) openFailure = result.error?.message || 'Görev açılamadı.';
                       } catch (openError) {
                         openFailure = openError?.message || 'Görev açılamadı.';
                       }

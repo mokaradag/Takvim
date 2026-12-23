@@ -287,6 +287,9 @@ export function RelEditor({ task, tasks, wbs = [], onChange, onUpdateTask, onOpe
         </button>
       </div>
 
+      {tab === 'predecessors' && relations.length > 0 && deps.length > relations.length && (
+        <p className="task-note">{deps.length - relations.length} öncül görüntülenemiyor.</p>
+      )}
       {relations.length > 0
         ? <ul className="rel-list">{relations}</ul>
         : <p className="task-note">{tab === 'predecessors' ? (deps.length ? 'Öncül bilgilerine erişilemiyor.' : 'Bu görevin öncülü yok.') : 'Bu görevin ardılı yok.'}</p>}

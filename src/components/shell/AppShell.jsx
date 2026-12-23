@@ -122,7 +122,7 @@ export default function AppShell() {
   // Komut paletinin öğe listesi bu geri çağrının kimliğine bakar; her çizimde yenisi üretilmez.
   const openAssistantPanel = useCallback(async () => {
     if (!confirmTaskLeave()) return;
-    const result = await closeTask();
+    const result = await closeTask({ keepOnFailure: true });
     if (result?.ok === false) return;
     assistantActions.openPanel?.();
   }, [closeTask, confirmTaskLeave, assistantActions]);
@@ -164,6 +164,12 @@ export default function AppShell() {
     if (narrowSidebar) setSidebarKeyboardOpen(false);
   }, [closeTask, confirmTaskLeave, narrowSidebar, taskDocked]);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const commandOpener = useRef(null);
+  const openCommands = useCallback(() => {
+    const active = document.activeElement;
+    if (!active?.closest('.cmd-panel')) commandOpener.current = active === document.body ? document.querySelector('.cmd-trigger') : active;
+    setCmdOpen(true);
+  }, []);
   const showArchivedProjects = Boolean(t.showArchivedProjects);
   const newTask = useNewTask();
   // Karşılama bir kez açılır; Ayarlar ve Kullanım Rehberi'nden yeniden açılabilir.
@@ -247,12 +253,12 @@ export default function AppShell() {
     const onKey = (event) => {
       if ((event.metaKey || event.ctrlKey) && event.key?.toLowerCase() === 'k') {
         event.preventDefault();
-        if (!stageOpen && !hasBlockingModal()) setCmdOpen(true);
+        if (!stageOpen && !hasBlockingModal()) openCommands();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [stageOpen]);
+  }, [stageOpen, openCommands]);
 
   const workspaceProjectOptions = useMemo(() => {
     const listed = visibleProjects(projects, { showArchived: showArchivedProjects });
@@ -462,7 +468,7 @@ export default function AppShell() {
           </div>
         </div>
 
-        <button type="button" className="cmd-trigger" aria-label="Ara veya komut çalıştır (Ctrl K)" onClick={() => { if (!hasBlockingModal()) setCmdOpen(true); }}>
+        <button type="button" className="cmd-trigger" aria-label="Ara veya komut çalıştır (Ctrl K)" onClick={() => { if (!hasBlockingModal()) openCommands(); }}>
           <Icons.Search size={14} />
           <span className="cmd-trigger-label">Ara veya komut çalıştır...</span>
           <span className="kbd" aria-hidden="true">Ctrl K</span>
@@ -569,6 +575,7 @@ export default function AppShell() {
               {renderView()}
             </main>
             <TaskDetailOverlay
+              commandOpener={cmdOpen ? commandOpener : null}
               planDetailsOpen={t.planDetails}
               onPlanDetailsChange={(open) => setTweak('planDetails', open)}
               newTask={newTask}

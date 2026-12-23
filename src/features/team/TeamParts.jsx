@@ -50,12 +50,13 @@ export function TeamToolbar({ query, onQuery, orgFilter, options, onSelectLevel,
 }
 
 /** Sayfanın sayıları; her biri arkasındaki görev listesini açar. */
-export function TeamFacts({ open, late, unowned, clashes, peopleCount, onClear }) {
+export function TeamFacts({ open, late, unowned, uncertain, clashes, peopleCount, onClear }) {
   return (
     <div className="team-facts">
       <Fact title="Açık iş" items={open} find={(next) => next.open}>açık iş, {peopleCount} kişi</Fact>
       <Fact title="Geciken" items={late} find={(next) => next.late} late>geciken</Fact>
       <Fact title="Sorumlusu olmayan" items={unowned} find={(next) => next.unowned}>sorumlusuz iş</Fact>
+      {uncertain?.length > 0 && <Fact title="Sorumlu sicili belirsiz" items={uncertain} find={(next) => next.uncertain}>sicili belirsiz iş</Fact>}
       {clashes && <Fact title="Aynı güne düşen teslimler" items={clashes.items} find={(next) => next.clashes} value={clashes.count}>teslim çakışması</Fact>}
       {onClear && (
         <button type="button" className="btn ghost sm" onClick={onClear}>

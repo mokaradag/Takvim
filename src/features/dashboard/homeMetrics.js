@@ -2,7 +2,7 @@ import { ORGANIZATION_PATH_SEPARATOR, directorateKey, orgKeyLabel, organizationV
 import { resolvePriority, PRIORITIES } from '../../domain/constants/index.js';
 import { depId, finishStartBound, relTypeOf } from '../../scheduling/dependencies/index.js';
 import { addDays, diffDays, endOfWeek, fmtISO, parseDate, startOfWeek } from '../../scheduling/dates/index.js';
-import { holidayFor, isWorkingDay, resolveTaskCalendar, DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
+import { diffWorkingDays, holidayFor, isWorkingDay, resolveTaskCalendar, DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
 import { taskCompletionDate } from '../../scheduling/metrics/index.js';
 import { normalizeRecurrenceRule } from '../../scheduling/recurrence/index.js';
 import { loadDayReader } from '../team/teamLoad.js';
@@ -100,11 +100,12 @@ export function dependencyRisks(tasks, workspaceTasks, today, projects = [], cal
       .map((dependency) => ({ dependency, predecessor: byId.get(depId(dependency)) }))
       .filter(({ predecessor }) => predecessor && isOpen(predecessor));
     if (!blocking.length) return [];
+    const calendar = resolveTaskCalendar(task, projects, calendars, homeCalendar(calendars));
     const links = blocking.map(({ dependency, predecessor }) => {
       const comparable = relTypeOf(dependency) === 'FS' && task.plannedStart && predecessor.plannedFinish;
       const ready = comparable && diffDays(predecessor.plannedFinish, today) > 0 ? predecessor.plannedFinish : fmtISO(today);
-      const bound = comparable && finishStartBound(ready, dependency, resolveTaskCalendar(task, projects, calendars));
-      return { predecessor, gapDays: bound ? diffDays(task.plannedStart, bound) : null };
+      const bound = comparable && finishStartBound(ready, dependency, calendar);
+      return { predecessor, gapDays: bound ? diffWorkingDays(task.plannedStart, bound, calendar) : null };
     }).sort((left, right) => (left.gapDays ?? Infinity) - (right.gapDays ?? Infinity));
     return [{ task, ...links[0], blockingCount: blocking.length }];
   }).sort((left, right) => (left.gapDays ?? Infinity) - (right.gapDays ?? Infinity) || right.blockingCount - left.blockingCount);
@@ -319,20 +320,35 @@ export function teamLoad(tasks, people, today, teamIds = null) {
   }).sort((left, right) => right.items.length - left.items.length || byText(left.name, right.name));
 }
 
+export function homeCalendar(calendars) {
+  return calendars?.find((item) => item.isDefault) || (calendars?.length === 1 ? calendars[0] : DEFAULT_CALENDAR);
+}
+
 const AVAILABLE_WORKING_DAYS = 10;
 
 /** Önümüzdeki on iş gününde en az iş taşıyanlar; araya giren tatil aralığı uzatır. */
-export function availablePeople(load, today, projects, calendars, calendar = calendars?.length === 1 ? calendars[0] : DEFAULT_CALENDAR) {
+export function availablePeople(load, today, projects, calendars, calendar = homeCalendar(calendars)) {
   let days = 0;
   for (let working = 0; working < AVAILABLE_WORKING_DAYS && days < 366; days += 1) {
     if (isWorkingDay(addDays(today, days), calendar)) working += 1;
   }
   const frame = { start: today, days, today: 0 };
-  const daysOf = loadDayReader(frame, projects, calendars);
+  const daysOf = loadDayReader(frame, projects, calendars, calendar);
+  const working = new Map();
+  const mask = (source) => {
+    if (!working.has(source)) working.set(source, Array.from({ length: days }, (_, day) => isWorkingDay(addDays(today, day), source)));
+    return working.get(source);
+  };
   return load.map((row) => {
     const daily = Array(days).fill(0);
-    for (const task of row.items) for (const day of daysOf(task)) daily[day] += 1;
-    return { ...row, daily, freeDays: daily.filter((count, day) => count === 0 && isWorkingDay(addDays(today, day), calendar)).length };
+    const masks = new Set([mask(calendar)]);
+    for (const task of row.items) {
+      masks.add(mask(resolveTaskCalendar(task, projects, calendars, calendar)));
+      for (const day of daysOf(task)) daily[day] += 1;
+    }
+    const shared = [...masks];
+    const free = daily.map((count, day) => count === 0 && shared.every((mask) => mask[day]));
+    return { ...row, daily, free, freeDays: free.filter(Boolean).length };
   }).sort((left, right) => right.freeDays - left.freeDays || left.items.length - right.items.length || byText(left.name, right.name));
 }
 

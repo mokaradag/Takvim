@@ -36,7 +36,7 @@ export function loadFrame(today) {
 }
 
 /** Görevin yük taşıdığı günler; takvim başına iş günleri bir kez hesaplanır. */
-export function loadDayReader(frame, projects, calendars) {
+export function loadDayReader(frame, projects, calendars, fallback) {
   const workingDays = new Map();
   const workingOf = (calendar) => {
     if (!workingDays.has(calendar)) {
@@ -56,7 +56,7 @@ export function loadDayReader(frame, projects, calendars) {
       const planned = start != null && finish != null && finish >= start;
       const from = planned ? start : due;
       const to = planned ? finish : due;
-      const working = from == null ? [] : workingOf(resolveTaskCalendar(task, projects, calendars));
+      const working = from == null ? [] : workingOf(resolveTaskCalendar(task, projects, calendars, fallback));
       cache.set(task, to != null && to < frame.today ? working.slice(0, 1) : working.filter((day) => day >= from && day <= to));
     }
     return cache.get(task);
@@ -161,13 +161,20 @@ export function ownOrgFilter(people, userId) {
     : applyOrgSelection(empty, 'directorate', directorateKey(own));
 }
 
+export function teamUnitId(person) {
+  if (!person) return '';
+  const fallback = organizationValue(person, 'unit') || person.team || '';
+  const parent = organizationValue(person, 'directorate');
+  return unitKey(person) || (parent ? JSON.stringify([parent, fallback]) : fallback);
+}
+
 /** Satırları birime göre kümeler: önce kullanıcının birimi, sonra ada göre. Küme içindeki sıra korunur. */
 export function groupByUnit(rows, ownUnit = '') {
   const groups = new Map();
   for (const row of rows) {
     const fallback = organizationValue(row.person, 'unit') || row.person.team || '';
     const parent = organizationValue(row.person, 'directorate');
-    const id = unitKey(row.person) || (parent ? JSON.stringify([parent, fallback]) : fallback);
+    const id = teamUnitId(row.person);
     if (!groups.has(id)) {
       groups.set(id, {
         id,

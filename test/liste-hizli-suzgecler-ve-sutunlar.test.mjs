@@ -125,3 +125,17 @@ test('açık işlerim kapsamından gecikene geçiş gecikeni dışlamaz', () => 
   assert.equal(isQuickFilterActive(quick('overdue'), filters), false);
   assert.deepEqual(toggleQuickFilter(quick('overdue'), filters).status, ['overdue']);
 });
+
+test('açık işlerde son durum çipi kapanınca bitenler listeye dönmez', () => {
+  const open = { ...EMPTY_TASK_FILTERS, status: ['todo', 'in_progress', 'overdue'] };
+  const narrowed = toggleQuickFilter(quick('overdue'), open, true);
+  assert.deepEqual(matching(toggleQuickFilter(quick('overdue'), narrowed, true)), ['a', 'b', 'c']);
+  assert.deepEqual(matching(toggleQuickFilter(quick('overdue'), narrowed)), ['a', 'b', 'c', 'd']);
+});
+
+test('sonraki otuz gün bugünle başlar, otuz birinci gün dışarıda kalır', async () => {
+  const { dateMatchesFilter } = await import('../src/components/dateMatchesFilter.js');
+  const matches = (date) => dateMatchesFilter(date, { mode: 'preset', preset: 'next30' }, new Date(2026, 11, 1));
+  assert.ok(matches('2026-12-01') && matches('2026-12-30'));
+  assert.equal(matches('2026-12-31'), false);
+});

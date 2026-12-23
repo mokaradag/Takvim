@@ -132,6 +132,7 @@ export function ScheduleRequestsView({ target, view: viewPreference = 'kutu', on
           // Sekme değişince açık ayrıntı kapanır; geri dönen kullanıcının önüne eski kayıt açılmaz.
           key={activeTab} scopeKey={JSON.stringify(query)}
           target={query === INITIAL ? target : null}
+          targetReady={!loading && !error}
           notes={notes.current}
           decisions={decisions.current}
           view={view}

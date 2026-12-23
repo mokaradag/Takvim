@@ -5,7 +5,6 @@ import { Icons } from '../../../components/icons.jsx';
 import { HoverListCard } from '../../../components/ui-extras.jsx';
 import { EmptyRow, useTableColumns } from '../../../components/useTableColumns.jsx';
 import { TR_DAYS, TR_MONTHS, addDays, diffDays, fmt, fmtAxisDate, parseDate } from '../../../scheduling/dates/index.js';
-import { isWorkingDay } from '../../../scheduling/calendars/index.js';
 import { describeRecurrenceRule } from '../../../scheduling/recurrence/index.js';
 import { Horizon } from '../Horizon.jsx';
 import { HEALTH_LABELS, numberCards, percent } from '../homeMetrics.js';
@@ -246,7 +245,6 @@ export const unitHead = (row) => <span className="person-head"><span><b>{row.nam
 
 /** Önümüzdeki on iş gününde en rahat kişiler; koyu kutu dolu gün, açık kutu boş gündür. */
 export function AvailableList({ model, large }) {
-  const { calendar } = useHome();
   const { today } = useHome();
   const { ref, rows } = useFit(model.rows, { rowHeight: 48, fallback: 5, large });
   if (!rows.length) return <EmptyNote>Ekipte kişi bulunamadı.</EmptyNote>;
@@ -258,7 +256,7 @@ export function AvailableList({ model, large }) {
           <span className="free-days" aria-hidden="true">
             {row.daily.map((count, day) => {
               const date = addDays(today, day);
-              return isWorkingDay(date, calendar) ? <i key={day} title={`${fmt(date)}: ${count} iş`} className={count ? (count > 2 ? 'is-full' : 'is-busy') : ''} /> : null;
+              return count || row.free[day] ? <i key={day} title={`${fmt(date)}: ${count} iş`} className={count ? (count > 2 ? 'is-full' : 'is-busy') : ''} /> : null;
             })}
           </span>
           <em>{row.freeDays ? `${row.freeDays} gün boş` : 'Boş gün yok'}</em>
@@ -302,8 +300,8 @@ export function HygieneList({ model }) {
 
 function gapText({ gapDays }) {
   if (gapDays == null) return 'bekliyor';
-  if (gapDays < 0) return `${-gapDays} gün çakışıyor`;
-  return gapDays ? `${gapDays} gün pay` : 'boşluk yok';
+  if (gapDays < 0) return `${-gapDays} iş günü çakışıyor`;
+  return gapDays ? `${gapDays} iş günü pay` : 'boşluk yok';
 }
 
 /** Bekleyen öncül → pay → bekleyen iş. */
@@ -333,6 +331,7 @@ export function DependencyChain({ model, large }) {
 /** Bolluğu en az olan işler; bolluğu olmayanlar kritik yoldadır. */
 export function CriticalList({ model, large }) {
   const { ref, rows } = useFit(model.rows, { rowHeight: 48, fallback: 6, large });
+  if (!rows.length && model.historyMissing) return <EmptyNote>Geçmiş yüklenmeden kritik yol hesaplanamaz.</EmptyNote>;
   if (!rows.length) return <EmptyNote>Kritik yol hesabı için plan tarihleri ve bağımlılıklar gerekir.</EmptyNote>;
   return (
     <div className="widget-fill" ref={ref}>

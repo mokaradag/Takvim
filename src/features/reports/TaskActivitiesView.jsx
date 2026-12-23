@@ -93,7 +93,7 @@ export function TaskActivitiesView({ active = true }) {
           <td>{item.actorName}</td><td title={item.projectName}>{item.projectCode || item.projectName}</td>
           <td>{item.taskAvailable ? <button type="button" className="detail-task-link" onClick={async () => {
             setOpenError(null);
-            try { const result = await openTask(item.taskId); if (result?.ok === false) setOpenError('Görev açılamadı. Verileri yenileyip tekrar deneyin.'); }
+            try { const result = await openTask(item.taskId); if (result?.ok === false && !result.cancelled) setOpenError('Görev açılamadı. Verileri yenileyip tekrar deneyin.'); }
             catch { setOpenError('Görev açılamadı. Verileri yenileyip tekrar deneyin.'); }
           }}>{item.taskTitle}</button> : <span>{item.taskTitle} <span className="muted">(silinmiş)</span></span>}</td>
           <td>{item.changes.length <= 2 ? item.changes.join(' · ') : <details><summary>{item.changes.slice(0, 2).join(' · ')} <span className="muted">+{item.changes.length - 2} değişiklik</span></summary>

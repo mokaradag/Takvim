@@ -44,6 +44,7 @@ function Field({ label, labelFor, children }) {
  * kurmaz: taslak, yetki ve varsayılanlar görev çekmecesiyle ortaktır.
  */
 export function TaskComposer({
+  restoreFocusRef,
   task,
   tasks,
   onClose,
@@ -114,7 +115,7 @@ export function TaskComposer({
       || dialogRef.current?.querySelector('.date-input-shell input:invalid');
     if (!changed || window.confirm('Görev taslağından vazgeçilsin mi?')) onClose();
   };
-  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: titleRef, priority: 310, blocksCommandPalette: true, onClose: dismiss, blocked: isSaving });
+  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: titleRef, restoreFocusRef, priority: 310, blocksCommandPalette: true, onClose: dismiss, blocked: isSaving });
   const wbsVisible = planDetailsOpen && canChooseWbs && wbsOptions.length > 1;
 
   return (
