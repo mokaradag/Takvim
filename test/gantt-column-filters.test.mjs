@@ -422,7 +422,7 @@ test('Gantt Bugün süzgeci gece yarısında satırları, çubukları, sayacı v
   const view = mountDom(GanttScreen, {}, state);
   try {
     openColumn('Erken Başlangıç', 'Hızlı');
-    click(button('Bugün'));
+    click(button('Bugün', document.querySelector('.col-filter-pop')));
     click(button('Uygula'));
     assertRows(['a']);
     React.act(() => t.mock.timers.tick(2000));
@@ -562,12 +562,12 @@ for (const delayed of ['derived', 'planned', 'both'])
     try {
       if (delayed !== 'planned') {
         openColumn('Erken Başlangıç', 'Hızlı');
-        click(button('Bugün'));
+        click(button('Bugün', document.querySelector('.col-filter-pop')));
         click(button('Uygula'));
       }
       if (delayed !== 'derived') {
         openColumn('Başlangıç', 'Hızlı');
-        click(button('Bugün'));
+        click(button('Bugün', document.querySelector('.col-filter-pop')));
         click(button('Uygula'));
       }
       assertRows(['a']);

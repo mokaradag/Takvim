@@ -330,10 +330,11 @@ test('Gantt denetimleri Türkçedir ve toplu genişlet/daralt sunar', () => {
   assert.match(controls, /Genişlet/);
   assert.match(controls, /Daralt/);
   assert.match(controls, /Seviye/);
+  assert.match(read('src/features/gantt/GanttZoom.jsx'), /Yakınlaştırma/);
 
   for (const path of ['src/features/gantt/GanttView.jsx', 'src/features/gantt/WbsGanttView.jsx']) {
     const source = read(path);
-    assert.match(source, /Yakınlaştırma/);
+    assert.match(source, /<GanttZoom/);
     assert.match(source, /<GanttOutlineControls/);
     assert.doesNotMatch(source, />Zoom</);
   }

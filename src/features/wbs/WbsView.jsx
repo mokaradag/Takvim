@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { modalTrapDepth } from '../../hooks/useModalFocusTrap.js';
 import { Icons } from '../../components/icons';
+import { GrowingList } from '../../components/GrowingList.jsx';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import {
   buildWbsTree,
@@ -697,7 +698,7 @@ export function WbsView() {
             <div className="wbs-tree-grid wbs-tree-head">
               <span>Dağılım ağacı</span><span>Aktivite</span><span>İlerleme</span><span>Plan Aralığı</span><span>İşlemler</span>
             </div>
-            {rows.map(({ node, depth: rowDepth }) => {
+            <GrowingList items={rows}>{({ node, depth: rowDepth }) => {
               const rollup = rollups.get(node.id) || emptyWbsRollup(node.id);
               const hasChildren = (node.children || []).length > 0;
               const isReparenting = reparenting?.nodeId === node.id;
@@ -862,7 +863,7 @@ export function WbsView() {
                   </div>
                 </div>
               );
-            })}
+            }}</GrowingList>
           </div>
         </div>
       )}

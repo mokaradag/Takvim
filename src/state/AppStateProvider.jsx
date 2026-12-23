@@ -5,7 +5,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useReducer,
   useRef,
   useState
 } from 'react';
@@ -72,7 +71,7 @@ function rejectedWrite(operation, issue) {
 }
 
 export function AppStateProvider({ children, repository = getAppRepository() }) {
-  const [state, dispatch] = useReducer(appStateReducer, undefined, createLoadingState);
+  const [state, setState] = useState(createLoadingState);
   const [taskCreationDraft, setTaskCreationDraft] = useState(null);
   const stateRef = useRef(state);
   const [taskFinishPreference, setTaskFinishPreference] = useState(null);
@@ -130,8 +129,10 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   }, [state.projects]);
 
   const applyStateAction = useCallback((action) => {
+    // Sonraki durum bir kez hesaplanır: aynı eylem ayrıca React'in indirgeyicisine
+    // verildiğinde büyük portföyün yüklenmesi ve her düzenleme iki kez işleniyordu.
     stateRef.current = appStateReducer(stateRef.current, action);
-    dispatch(action);
+    setState(stateRef.current);
     return stateRef.current;
   }, []);
 

@@ -37,8 +37,12 @@ test("WBS kullanılabilirliği değişince Gantt kaydırma ve sürükleme dinley
   const source = read('src/features/gantt/WbsGanttView.jsx');
 
   assert.match(source, /const hasWbs = wbs\.length > 0/);
-  assert.ok((source.match(/\}, \[hasWbs\]\);/g) || []).length >= 2);
-  assert.match(source, /\}, \[hasWbs, today_, xForDate, zoom\]\);/);
+  assert.match(source, /useGanttPanes\(\{[\s\S]*?ready: hasWbs\s*\}\)/);
+  // Kaydırma, sürükleme ve görünen bölge ölçümü iki Gantt'ta aynı kancadadır.
+  const panes = read('src/features/gantt/useGanttPanes.js');
+  assert.match(panes, /if \(!ready \|\| !left \|\| !right\) return undefined;/);
+  assert.match(panes, /\}, \[ready\]\);/);
+  assert.match(panes, /\}, \[ready, zoom, startTime, resetKey, goToday, measure\]\);/);
   assert.match(source, /if \(!hasWbs\) \{\s*return <div className="card muted">/);
 });
 

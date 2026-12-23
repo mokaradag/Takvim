@@ -225,18 +225,90 @@ export function isWorkingDay(value, calendar = DEFAULT_CALENDAR) {
   const date = localDate(value);
   // Çözülemeyen tarih çalışma günü DEĞİLDİR; aramalar bu durumu sınırla ayıklar.
   if (!isValidDate(date)) return false;
+  const index = workingDayIndex(calendar);
+  if (index) return index.working[date.getDay()] && !index.holidays.has(dayNumber(date));
   return workingDaysOf(calendar).includes(date.getDay()) && !holidayFor(date, calendar);
 }
 
-// Yalnızca düz ve tatilsiz takvim aritmetik kullanır. Erişimci içeren veya bozuk
-// takvim sayaçlı aramayı ve mevcut işlem başına sınırı korur.
-function weeklyPattern(calendar) {
-  const days = Object.getOwnPropertyDescriptor(calendar || DEFAULT_CALENDAR, 'workingDays');
-  const holidays = Object.getOwnPropertyDescriptor(calendar || DEFAULT_CALENDAR, 'holidays');
-  if (!days || !('value' in days) || !holidays || !Array.isArray(holidays.value) || holidays.value.length) return null;
-  const pattern = workingDaysOf(calendar);
-  if (pattern.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) return null;
-  return new Set(pattern);
+/** Yerel günün, yaz saati kaymasından etkilenmeyen sıra sayısı. */
+function dayNumber(date) {
+  const utc = new Date(0);
+  utc.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+  return utc.getTime() / 86400000;
+}
+
+/**
+ * Takvimin haftalık deseni ile çalışma gününe düşen tatilleri (sıralı ve tekil).
+ *
+ * Yıllara yayılan projede bolluk binlerce gün sürer. Gün gün saymak görev başına
+ * bu süreyi yürüyor, on yıllık bir projede hesabı iş sınırına takıp hiç
+ * yayımlatmıyordu. Dizin ile aralığın uzunluğu maliyeti değiştirmez.
+ */
+function buildWorkingDayIndex(calendar) {
+  const days = workingDaysOf(calendar);
+  const working = Array.from({ length: 7 }, (_, day) => days.includes(day));
+  const holidays = new Set();
+  for (const holiday of calendar?.holidays || []) {
+    const date = localDate(holiday?.date);
+    if (!isValidDate(date) || fmtISO(date) !== holiday?.date) continue;
+    if (working[date.getDay()]) holidays.add(dayNumber(date));
+  }
+  return {
+    working,
+    size: working.filter(Boolean).length,
+    holidays,
+    holidayDays: [...holidays].sort((left, right) => left - right)
+  };
+}
+
+/**
+ * Etkin CPM hesabının takvim dizini; takvim başına bir kez kurulur ve hesapla
+ * birlikte bırakılır. Erişimci içeren veya deseni bozuk takvim `null` alır:
+ * sayaçlı arama ve işlem başına sınır onun için aynen sürer.
+ */
+function workingDayIndex(calendar) {
+  if (!activeScanMeter?.weeklyArithmetic) return null;
+  const source = calendar || DEFAULT_CALENDAR;
+  activeScanMeter.indexes ||= new Map();
+  if (!activeScanMeter.indexes.has(source)) {
+    const days = Object.getOwnPropertyDescriptor(source, 'workingDays');
+    const holidays = Object.getOwnPropertyDescriptor(source, 'holidays');
+    const plain = days && 'value' in days && holidays && Array.isArray(holidays.value)
+      && workingDaysOf(source).every((day) => Number.isInteger(day) && day >= 0 && day <= 6);
+    if (plain) activeScanMeter.remainingDays -= holidays.value.length;
+    activeScanMeter.indexes.set(source, plain ? buildWorkingDayIndex(source) : null);
+  }
+  return activeScanMeter.indexes.get(source);
+}
+
+/** Sıralı dizide `value` değerinden küçük öğe sayısı. */
+function lowerBound(sorted, value) {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (sorted[middle] < value) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/** `firstDay` gününden başlayan `span` günün çalışma günü sayısı. */
+function countIndexedDays(index, firstDay, span) {
+  // 1 Ocak 1970 Perşembe'dir (4).
+  const weekday = (((firstDay + 4) % 7) + 7) % 7;
+  let count = Math.floor(span / 7) * index.size;
+  for (let offset = 0; offset < span % 7; offset += 1) {
+    if (index.working[(weekday + offset) % 7]) count += 1;
+  }
+  return count - (lowerBound(index.holidayDays, firstDay + span) - lowerBound(index.holidayDays, firstDay));
+}
+
+/** Dizinle yapılan tek bir işlem de ortak iş sayacına yazılır. */
+function meterIndexedWork() {
+  if (!activeScanMeter) return;
+  if (activeScanMeter.remainingDays <= 0) throw new CalendarScanBudgetExceededError();
+  activeScanMeter.remainingDays -= 1;
 }
 
 /**
@@ -283,12 +355,17 @@ export function addWorkingDays(value, amount, calendar = DEFAULT_CALENDAR) {
   let current = origin;
   let scanned = 0;
 
-  const pattern = activeScanMeter?.weeklyArithmetic ? weeklyPattern(calendar) : null;
-  if (pattern?.size) {
-    // Son kısmi hafta sayaç dahil olağan taramaya bırakılır.
-    const weeks = Math.floor((remaining - 1) / pattern.size);
-    current = addDays(current, direction * weeks * 7);
-    remaining -= weeks * pattern.size;
+  // Tam haftalar tek adımda atlanır; atlanan aralıktaki tatiller geri sayıma
+  // eklenir. Son kısmi hafta olağan taramaya bırakılır.
+  const index = workingDayIndex(calendar);
+  while (index && remaining > index.size) {
+    meterIndexedWork();
+    const jump = Math.floor((remaining - 1) / index.size) * 7;
+    const day = dayNumber(current);
+    remaining -= countIndexedDays(index, direction > 0 ? day + 1 : day - jump, jump);
+    current = addDays(current, direction * jump);
+    scanned += jump;
+    if (scanned > budget) return origin;
   }
 
   while (remaining > 0) {
@@ -314,10 +391,10 @@ export function diffWorkingDays(a, b, calendar = DEFAULT_CALENDAR) {
   const currentTime = current.getTime();
   if (targetTime === currentTime) return 0;
 
-  if (activeScanMeter?.weeklyArithmetic && weeklyPattern(calendar)) {
+  if (workingDayIndex(calendar)) {
     return targetTime > currentTime
-      ? countWorkingDays(addDays(current, 1), target, calendar, { byWeeks: true })
-      : -countWorkingDays(target, addDays(current, -1), calendar, { byWeeks: true });
+      ? countWorkingDays(addDays(current, 1), target, calendar)
+      : 0 - countWorkingDays(target, addDays(current, -1), calendar);
   }
 
   const direction = targetTime > currentTime ? 1 : -1;
@@ -337,32 +414,13 @@ export function diffWorkingDays(a, b, calendar = DEFAULT_CALENDAR) {
   return difference;
 }
 
-function countWorkingDaysByWeeks(first, last, calendar, maxCount) {
-  // Her günü taramak yerine tam haftalar sayılır. Yeni görüntüler önceki
-  // önceki görev nesnesini kullanabilir; tekil geçerli aralıklar geçici toplam
-  // gün tarama sayacını tüketmemelidir. İş maliyeti O(7 + tatil girdisi boyutu) olur.
-  const dayNumber = (date) => {
-    const utc = new Date(0);
-    utc.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate());
-    return utc.getTime() / 86400000;
-  };
+function countWorkingDaysByWeeks(first, last, index, maxCount) {
+  // Her günü taramak yerine tam haftalar sayılır. Yeni görüntüler önceki görev
+  // nesnesini kullanabilir; tekil geçerli aralıklar geçici toplam gün tarama
+  // sayacını tüketmemelidir.
   const firstDay = dayNumber(first);
   const span = Math.min(dayNumber(last) - firstDay, MAX_CALENDAR_SPAN_DAYS) + 1;
-  const days = workingDaysOf(calendar);
-  const working = Array.from({ length: 7 }, (_, day) => days.includes(day));
-  let count = Math.floor(span / 7) * working.filter(Boolean).length;
-  for (let offset = 0; offset < span % 7; offset += 1) {
-    if (working[(first.getDay() + offset) % 7]) count += 1;
-  }
-  const holidays = new Set();
-  for (const holiday of calendar?.holidays || []) {
-    const date = localDate(holiday?.date);
-    if (!isValidDate(date) || fmtISO(date) !== holiday?.date) continue;
-    const day = dayNumber(date);
-    if (day >= firstDay && day < firstDay + span && working[date.getDay()]) holidays.add(day);
-  }
-  count -= holidays.size;
-  return Math.min(count, Math.floor(maxCount) + 1);
+  return Math.min(countIndexedDays(index, firstDay, span), Math.floor(maxCount) + 1);
 }
 
 export function countWorkingDays(start, end, calendar = DEFAULT_CALENDAR, { maxCount = Infinity, byWeeks = false } = {}) {
@@ -376,7 +434,9 @@ export function countWorkingDays(start, end, calendar = DEFAULT_CALENDAR, { maxC
     sign = -1;
   }
 
-  if (byWeeks) return countWorkingDaysByWeeks(first, last, calendar, maxCount) * sign;
+  const index = workingDayIndex(calendar);
+  if (index) meterIndexedWork();
+  if (index || byWeeks) return countWorkingDaysByWeeks(first, last, index || buildWorkingDayIndex(calendar), maxCount) * sign;
 
   let count = 0;
   let current = first;

@@ -4,6 +4,7 @@ import { Icons } from '../../components/icons';
 import { fmt, diffDays, today } from '../../scheduling/dates';
 import { projectColorVar } from '../../lib/colors';
 import { AvatarStack, PriorityLabel } from '../../components/ui';
+import { GrowingList } from '../../components/GrowingList.jsx';
 import { TaskKeyword } from '../../components/TaskKeyword';
 import { Tooltip, InfoButton, AnimatedNumber } from '../../components/ui-extras';
 import { useTasks, usePeople, useTaskActions } from '../../state/hooks';
@@ -176,7 +177,7 @@ export function KanbanView() {
               onDragLeave={() => setDragOver(null)}
               onDrop={() => onDropTo(c.id)}
             >
-              {items.map((t, i) => {
+              <GrowingList items={items}>{(t, i) => {
                 const today_ = today();
                 const days = t.targetFinish ? diffDays(t.targetFinish, today_) : null;
                 const overdue = t.status !== 'done' && days != null && days < 0;
@@ -258,7 +259,7 @@ export function KanbanView() {
                   </div>
                   </Tooltip>
                 );
-              })}
+              }}</GrowingList>
               {items.length === 0 && (
                 <div className="empty" style={{ padding: 24, fontSize: 12 }}>{hasFilters ? 'Eşleşen görev bulunamadı.' : 'Buraya sürükle'}</div>
               )}

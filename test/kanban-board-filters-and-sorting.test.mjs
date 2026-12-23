@@ -69,11 +69,17 @@ function mountKanban(actions = {}) {
   return view;
 }
 
+/** Uzun panoda kartlar büyüyen listeyle çizilir; sığ çizimde satırlar ondan üretilir. */
+function boardCards(list) {
+  const { items, children } = list.props.children[0].props;
+  return items.map(children);
+}
+
 function boardItems(view, boardId) {
   const columns = findElement(view.output, (node) => node.props?.className === 'kanban').props.children;
   const index = KANBAN_BOARD_IDS.indexOf(boardId);
   const list = findElement(columns[index], (node) => String(node.props?.className || '').startsWith('kanban-list'));
-  return (list.props.children[0] || []).map((entry) => entry.key);
+  return boardCards(list).map((entry) => entry.key);
 }
 
 function sortToggle(view, boardId) {
@@ -236,7 +242,7 @@ test('aynı sütuna bırakma yazma üretmez; sıralama sürükle-bırakı bozmaz
       const index = KANBAN_BOARD_IDS.indexOf(boardId);
       return findElement(columns()[index], (node) => String(node.props?.className || '').startsWith('kanban-list'));
     };
-    const card = findElement(list('todo'), (node) => node.props?.['data-task-id'] === 'a');
+    const card = findElement(boardCards(list('todo')), (node) => node.props?.['data-task-id'] === 'a');
     card.props.onDragStart({ dataTransfer: { setData() {} } }); view.render();
 
     // Aynı sütuna bırakma DEĞİŞİKLİK değildir.
