@@ -148,11 +148,6 @@
   max-height: var(--app-viewport-h, 100vh);
   width: min(720px, var(--app-viewport-w, 100vw));
 }
-.task-project-wbs-grid {
-  display: grid;
-  grid-template-columns: minmax(0, .95fr) minmax(0, 1.35fr);
-  gap: 12px;
-}
 .task-date-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

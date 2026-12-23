@@ -1460,12 +1460,6 @@ th[data-align="number"] .col-th { flex-direction: row-reverse; }
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
-@keyframes scaleIn {
-  from { opacity: 0; transform: scale(0.96); }
-  to { opacity: 1; transform: scale(1); }
-}
-.anim-in { animation: fadeSlideIn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.anim-card { animation: scaleIn 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
 /* Dizine göre aşamalı gecikme */
 .stagger > * { animation: fadeSlideIn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }

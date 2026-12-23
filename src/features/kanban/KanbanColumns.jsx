@@ -5,7 +5,7 @@ import { Icons } from '../../components/icons';
 import { Avatar, PriorityIcon, StatusIcon } from '../../components/ui';
 import { projectColorVar } from '../../lib/colors';
 import { countLate } from './KanbanCard.jsx';
-import { KANBAN_SORT_LABELS, finishOf, sortKanbanTasks } from './kanbanBoardPolicy.js';
+import { KANBAN_SORT_LABELS } from './kanbanBoardPolicy.js';
 
 const LANE_CARDS = 6;
 
@@ -14,8 +14,6 @@ export function StageIcon({ stage, size = 15 }) {
   const Icon = Icons[stage.icon];
   return <Icon size={size} className={`tone-${stage.tone}`} aria-hidden="true" />;
 }
-
-const sortItems = (stage, items, direction) => (stage.status === 'done' ? sortKanbanTasks(items, direction, finishOf) : sortKanbanTasks(items, direction));
 
 function StageHead({ stage, items, todayKey, sort, onSort, compact }) {
   const late = countLate(items, todayKey);
@@ -40,7 +38,7 @@ const ClosedStage = ({ stage, count, onOpen }) => (
 
 const dropState = (drag, over, key) => (over === key ? ' drop-target' : drag ? ' is-droppable' : '');
 
-/** Kulvarsız pano: her sütun kendi içinde kayar. */
+/** Kulvarsız pano: her sütun kendi içinde kayar. `groups` sıralanmış gelir. */
 export function KanbanColumns({ stages, groups, closed = [], sortState, onSort, onOpenStage, todayKey, renderCard, drag, over, compact, emptyText }) {
   return stages.map((stage) => {
     const items = groups.get(stage.id);
@@ -50,7 +48,7 @@ export function KanbanColumns({ stages, groups, closed = [], sortState, onSort, 
       <section key={stage.id} data-stage={stage.id} className={`kanban-col${dropState(drag, over, stage.id)}`} aria-labelledby={`kanban-${stage.id}`}>
         <StageHead stage={stage} items={items} todayKey={todayKey} sort={sort} onSort={onSort} compact={compact} />
         <ul className="kanban-list">
-          <GrowingList items={sortItems(stage, items, sort)}>{(task, index) => renderCard(task, index === 0, stage)}</GrowingList>
+          <GrowingList items={items} step={30}>{(task, index) => renderCard(task, index === 0, stage)}</GrowingList>
           {!items.length && <li className="kanban-empty">{emptyText}</li>}
         </ul>
       </section>
@@ -59,10 +57,9 @@ export function KanbanColumns({ stages, groups, closed = [], sortState, onSort, 
 }
 
 /** Kulvarın bir sütunu; uzun hücre ilk işlerini gösterir, gerisi istenince açılır. */
-function LaneCell({ lane, stage, items, sort, className, renderCard }) {
+function LaneCell({ lane, stage, items, className, renderCard }) {
   const [open, setOpen] = useState(false);
-  const sorted = sortItems(stage, items, sort);
-  const shown = open ? sorted : sorted.slice(0, LANE_CARDS);
+  const shown = open ? items : items.slice(0, LANE_CARDS);
   return (
     <ul className={`kanban-cell${className}`} data-stage={stage.id} data-lane={lane.id} aria-label={`${lane.title}, ${stage.title}: ${items.length} iş`}>
       {shown.map((task, index) => renderCard(task, index === 0, stage, lane))}
@@ -117,7 +114,7 @@ export function KanbanLanes({ lanes, stages, stageOf, groups, closed, sortState,
               <div className="kanban-lane-row">
                 {stages.map((stage) => (closed.includes(stage.id)
                   ? <span key={stage.id} className="kanban-cell is-closed">{lane.tasks.filter((task) => stageOf(task) === stage.id).length || ''}</span>
-                  : <LaneCell key={stage.id} lane={lane} stage={stage} items={lane.tasks.filter((task) => stageOf(task) === stage.id)} sort={sortState[stage.id]} className={drag && drag.lane !== lane.id ? '' : dropState(drag, over, `${lane.id}|${stage.id}`)} renderCard={renderCard} />))}
+                  : <LaneCell key={stage.id} lane={lane} stage={stage} items={lane.tasks.filter((task) => stageOf(task) === stage.id)} className={drag && drag.lane !== lane.id ? '' : dropState(drag, over, `${lane.id}|${stage.id}`)} renderCard={renderCard} />))}
               </div>
             )}
           </section>

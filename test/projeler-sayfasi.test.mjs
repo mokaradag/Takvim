@@ -83,12 +83,13 @@ test('bütün görevleri görünmeyen projede kritik yol sayısı boş kalır', 
   assert.equal(row.partial, true);
 });
 
-test('zaman ölçeğinde beş aralıktan çoğu ve kenara değen etiket çizilmez', () => {
+test('zaman ölçeğinde etiketler birbirine ve kenara değmez', () => {
   assert.deepEqual(spanTicks(null), []);
-  for (const [start, finish, days] of [['2026-04-07', '2027-03-24', 352], ['2026-01-01', '2026-02-10', 41], ['2015-03-01', '2032-01-01', 6150]]) {
+  for (const [start, finish, days] of [['2026-04-07', '2027-03-24', 352], ['2026-04-20', '2027-02-03', 290], ['2026-01-01', '2026-02-10', 41], ['2015-03-01', '2032-01-01', 6150]]) {
     const ticks = spanTicks({ start, finish, days });
-    assert.ok(ticks.length >= 1 && ticks.length <= 6, `${start}: ${ticks.length}`);
-    assert.ok(ticks.every(({ left }) => left >= 0 && left <= 86));
+    assert.ok(ticks.length >= 1 && ticks.length <= 5, `${start}: ${ticks.length}`);
+    assert.ok(ticks.every(({ left }) => left >= 0 && left <= 80));
+    assert.ok(ticks.every(({ left }, index) => !index || left - ticks[index - 1].left >= 20), `${start}: etiketler sıkışık`);
   }
 });
 
@@ -111,6 +112,12 @@ test('arama ada, koda ve sorumluya bakar; toplam görünen projelerindir', (t) =
   assert.deepEqual(figures(host), ['1 proje', '2 açık görev', '1 geciken']);
   enter(search, 'bulunmaz');
   assert.match(host.querySelector('.project-table').textContent, /Aramayla eşleşen proje bulunamadı/);
+});
+
+test('hiç proje yokken boş liste aramayı suçlamaz', (t) => {
+  const { host } = openProjects(t, { projects: [], tasks: [] });
+  assert.match(host.querySelector('.project-table').textContent, /Gösterilecek proje yok/);
+  assert.doesNotMatch(host.querySelector('.project-table').textContent, /Aramayla/);
 });
 
 test('sütunlar sıralanır ve süzülür; tür süzgeci araç çubuğuyla ortaktır', (t) => {

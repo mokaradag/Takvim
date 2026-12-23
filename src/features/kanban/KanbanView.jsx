@@ -19,7 +19,7 @@ import { useTaskOrganizationFilter } from '../tasks/useTaskOrganizationFilter.js
 import { KanbanCard, countLate } from './KanbanCard.jsx';
 import { KanbanColumns, KanbanLanes } from './KanbanColumns.jsx';
 import { KanbanFlowMenu } from './KanbanFlowMenu.jsx';
-import { createKanbanSortState, kanbanAssigneeOptions, matchesKanbanAssignee, taskAssigneeSicils, toggleKanbanSort } from './kanbanBoardPolicy.js';
+import { createKanbanSortState, finishOf, kanbanAssigneeOptions, matchesKanbanAssignee, sortKanbanTasks, taskAssigneeSicils, toggleKanbanSort } from './kanbanBoardPolicy.js';
 import { BOARD_STAGES, FLOW_STAGES, activeByPerson, boardStatus, branchLookup, buildLanes, flowStage, groupByStage, startBlockers } from './kanbanStages.js';
 import { FLOW_LANES, KANBAN_VIEWS, readFlowPreference, resolveKanbanView, writeFlowPreference } from './kanbanViews.js';
 import { useKanbanMoves } from './useKanbanMoves.js';
@@ -90,7 +90,12 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
       return placed.get(task);
     };
   }, [flowing, taskById, todayKey]);
-  const groups = useMemo(() => groupByStage(shown, stages, stageOf), [shown, stages, stageOf]);
+  const stageSort = useMemo(() => Object.fromEntries(stages.map((stage) => [stage.id, sortState[stage.id] || sortState[stage.status]])), [stages, sortState]);
+  const groups = useMemo(() => {
+    const grouped = groupByStage(shown, stages, stageOf);
+    for (const stage of stages) grouped.set(stage.id, sortKanbanTasks(grouped.get(stage.id), stageSort[stage.id], stage.status === 'done' ? finishOf : undefined));
+    return grouped;
+  }, [shown, stages, stageOf, stageSort]);
   const peopleById = useMemo(() => new Map(directory.map((person) => [String(person.id), person])), [directory]);
   const active = useMemo(() => (flowing && flow.limit ? activeByPerson(allTasks) : new Map()), [flowing, flow.limit, allTasks]);
   const overloaded = [...active].filter(([, count]) => count > flow.limit).map(([id, count]) => `${peopleById.get(id)?.name || id}: ${count} iş`);
@@ -98,7 +103,7 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
   const laneChoices = FLOW_LANES.filter((lane) => (selectedProject ? lane.id !== 'proje' : lane.id !== 'dal'));
   const lane = laneChoices.some((choice) => choice.id === flow.lane) ? flow.lane : 'yok';
   const branchOf = useMemo(() => (lane === 'dal' ? branchLookup(buildWbsTree(wbs)) : new Map()), [lane, wbs]);
-  const lanes = useMemo(() => (flowing && lane !== 'yok' ? buildLanes(shown, lane, { people: peopleById, branchOf }) : null), [flowing, lane, shown, peopleById, branchOf]);
+  const lanes = useMemo(() => (flowing && lane !== 'yok' ? buildLanes([...groups.values()].flat(), lane, { people: peopleById, branchOf }) : null), [flowing, lane, groups, peopleById, branchOf]);
   const changeFlow = (change) => onFlowChange?.(writeFlowPreference({ ...flow, ...change }));
 
   const moves = useKanbanMoves({
@@ -215,7 +220,6 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
       tabbable={first || activeId === task.id}
     />
   );
-  const stageSort = Object.fromEntries(stages.map((stage) => [stage.id, sortState[stage.id] || sortState[stage.status]]));
   const board = {
     stages, groups, sortState: stageSort, todayKey, renderCard, drag, over, compact: flowing,
     closed: flowing ? flow.closed : undefined,

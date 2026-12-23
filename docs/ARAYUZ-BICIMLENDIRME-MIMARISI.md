@@ -12,13 +12,20 @@ Mevcut kök yükleme sırası:
 2. `src/app/styles/components.css` — ortak görsel bileşen çerçeveleri, formlar/girdiler, tablo davranışı ve ortak süzgeç açılır pencereleri.
 3. `src/app/styles/shell.css` — uygulama kabuğu, kenar çubuğu, üst çubuk, proje kimliği ve dışa aktarma menüsü.
 4. `src/app/styles/dashboard.css` ve `widgets.css` — ana sayfa ızgarası, zaman şeridi ve ortak bileşen dili.
-5. `src/app/styles/features.css` — Gantt, WBS ve Görev Ayrıntısı özelliklerinin yerleşim sözleşmeleri.
-6. `src/app/styles/system-admin.css` — Sistem Yönetimi konsolu: sağlık şeridi, sekmeler, tek yüzeyde ince çizgiyle ayrılan bölümler, göstergeler, grafikler ve ayrıntı çekmecesi.
-7. `src/app/styles/assistant.css` — Rota AI (kullanıcıya “Bilgin” olarak gösterilir): üst çubuk başlatıcısı ve marka işareti, asistan paneli/tam ekran sayfası, konuşma, tek satırlı ileti düzenleyicisi ve güvenli Markdown yanıt sunumu.
-8. `src/app/styles/task-editor.css` — yeni görev penceresi ve plan ayrıntıları özeti.
-9. `src/app/styles/stage.css` — tam ekran sahne: açılış perdesi, karşılama, veri kaynağı seçimi ve günün özeti.
-10. `src/app/styles/settings.css` — Ayarlar yüzeyi, bölüm listesi ve ayar satırları.
-11. `src/app/styles/experience.css` — veri kipi anahtarı, yapay zekâ erişimi ve yardım yüzeyleri.
+5. `src/app/styles/features.css` — görev ayrıntısı bölümleri, tekrarlama, hatırlatma, Outlook eylemi, tarih aralığı süzgeci ve yapışkan çalışma alanı şeritleri.
+6. `src/app/styles/plan.css` — Gantt ve Yapı: araç çubuğu, satır çizelgesi, zaman zemini, görev işaretleri, düzenler (Çizelge, Cetvel, Odak) ve planlama ipucu.
+7. `src/app/styles/project.css` — Projeler listesi ve tek projenin sayfası (Özet, Ekip, Tanım).
+8. `src/app/styles/kanban.css` — Kanban panosu, kartı ve düzenleri (Pano, Akış, Renkli).
+9. `src/app/styles/calendar.css` — Takvim ızgarası, gezinme, gün penceresi ve düzenleri (Termin, Plan, Renkli).
+10. `src/app/styles/reports.css` — Raporlar.
+11. `src/app/styles/system-admin.css` — Sistem Yönetimi konsolu: sağlık şeridi, sekmeler, tek yüzeyde ince çizgiyle ayrılan bölümler, göstergeler, grafikler ve ayrıntı çekmecesi.
+12. `src/app/styles/task-editor.css` ve `task-window.css` — yeni görev penceresi ile görev penceresi.
+13. `src/app/styles/team.css` ve `requests.css` — Ekip ve Talepler.
+14. `src/app/styles/settings.css` — Ayarlar yüzeyi, bölüm listesi ve ayar satırları.
+15. `src/app/styles/stage.css` — tam ekran sahne: açılış perdesi, karşılama, veri kaynağı seçimi ve günün özeti.
+16. `src/app/styles/experience.css` — veri kipi anahtarı, yapay zekâ erişimi ve yardım yüzeyleri.
+
+`src/app/styles/assistant.css` Rota AI bileşeniyle (kullanıcıya “Bilgin” olarak gösterilir) birlikte yüklenir: üst çubuk başlatıcısı ve marka işareti, asistan paneli/tam ekran sayfası, konuşma, tek satırlı ileti düzenleyicisi ve güvenli Markdown yanıt sunumu.
 
 Stüdyo tarafından tembel yüklenen `src/app/styles/executive-report.css` dosyası şunları kapsar. Adım göstergesi, yapılandırma, üretim deneyimi, belge tuvali ve zengin metin düzenleyici, korumalı sunucu blokları, inceleme/onay ve indirme. Kök yerleşime girmez; Stüdyo bileşeniyle birlikte tembel yüklenir. Bütün sınıflar `.ers-` önekini taşır, renkler `.ers-root` belirteçleridir; kipli düzeltme penceresi `--z-modal`, dar görünüm çekmeceleri `--z-drawer` katmanını kullanır ve odak tuzağı önceliği bu katmana eşittir (`test/notification-modal-layering.test.mjs`).
 
@@ -33,10 +40,12 @@ Stüdyo tarafından tembel yüklenen `src/app/styles/executive-report.css` dosya
 | Bileşen dili (Levha, Karo, Sayfa) ve `.widget-*` | `src/app/styles/widgets.css` |
 | Formlar/girdiler/DateInput | `src/app/styles/components.css` |
 | Tablolar/ortak süzgeç açılır pencereleri | `src/app/styles/components.css` |
-| Görevler/Kanban araç çubuğu ve kurumsal süzgeç taşması | `src/app/styles/components.css` |
-| Kanban sayfa boyutları ve Gantt sorumlu listeleri | `src/app/styles/features.css` |
-| Gantt | `src/app/styles/features.css` (`Gantt` bölümü) |
-| WBS (araç çubuğu, ağaç denetimleri, ağaç tablosu) | `src/app/styles/features.css` (`Proje Yapısı` bölümü) |
+| Liste araç çubuğu ve kurumsal süzgeç taşması | `src/app/styles/components.css` |
+| Gantt ve Yapı (`.plan-*`, `.gantt-*`, `.wbs-*`) | `src/app/styles/plan.css` |
+| Planlama araç çubuğu, basamaklı ayar (`.plan-stepper`) ve satır menüsü düğmesi (`.plan-more`) | `src/app/styles/plan.css` |
+| Projeler listesi ve proje sayfası (`.project-*`) | `src/app/styles/project.css` |
+| Kanban (`.kanban*`, `.k-*`) | `src/app/styles/kanban.css` |
+| Takvim (`.cal*`) | `src/app/styles/calendar.css` |
 | Ekip görünümleri (`.team-*`) | `src/app/styles/team.css` |
 | Talepler görünümleri (`.request-*`) | `src/app/styles/requests.css` |
 | Görev penceresi | `src/app/styles/task-window.css` |
@@ -49,7 +58,6 @@ Stüdyo tarafından tembel yüklenen `src/app/styles/executive-report.css` dosya
 | AI erişim kartı (`.ai-*`) dahil ayarlar/yardım sunumu | `src/app/styles/experience.css` |
 | Yükleme göstergeleri (`.app-spinner`) | `src/app/styles/components.css` |
 | Tek seçim (`.seg`), aç/kapa anahtarı (`.switch-track`, `.toggle-field`) ve seçili süzgeç düğmeleri | `src/app/styles/components.css` |
-| Gantt ağaç denetimleri (`.gantt-outline-*`, `.gantt-level-*`) | `src/app/styles/components.css` |
 | Kenar çubuğunun fare/klavye ile genişlemesi, sabitleme | `src/app/styles/shell.css` |
 | Rota AI başlatıcısı, paneli, konuşması, ileti düzenleyicisi ve yanıt Markdown'ı (`.rota-assistant*`, `.assistant-md*`) | `src/app/styles/assistant.css` |
 | Yönetici Rapor Stüdyosu (`.ers-*`): yapılandırma, üretim, belge tuvali, düzenleyici, inceleme/onay, indirme | `src/app/styles/executive-report.css` |
@@ -99,7 +107,7 @@ Tablonun ana öğe olduğu sayfalar olağan yükseklikte `.content` öğesini do
 
 `position: sticky`, en yakın kaydırma kapsayıcısına göre çözümlenir; bu nedenle başlık satırı gerçekten kaydırılan öğenin içinde olmalıdır. Yükseklik kısıtı olmayan `overflow-x: auto` sarmalayıcısı yapışkan başlıkları sessizce bozar. Yapışkan başlık hücrelerinin opak arka plana da ihtiyacı vardır; aksi durumda yatay kaydırmada alttaki satırlar görünür.
 
-Özet ve Proje Yapısı → Proje Tanımı ortak `.workspace-sticky` arka perdesini kullanır. Üst ve yan kapsama, `.content` öğesinin `--workspace-padding-top` ve `--workspace-padding-inline` değişkenlerini izler. Hesaplanan üst sınır bilinçli olarak 1px örtüştürülür; böylece tarayıcı yakınlaştırması/alt piksel yuvarlaması üst çubuğun altında ince bir çizgi açmaz. Alt kenar ayrıca 10px kaplar. Şeridin üstünde yalnızca 10px kapatmak, kaydırırken 24px içerik boşluğunun bir kısmını açık bırakır. Raporlar, ölçülen sekme yüksekliği ve 12px aralıkla sekmelerini tarih/kurum şeridinin üstünde tutar. Tarih şeridinin arka perdesi sekmeleri örtmeden bu aralığı kapatır. Ölçülen şeritler çalışma alanında okumaya yetecek yer bırakmıyorsa birlikte normal akışa döner.
+Raporlar ve Talepler ortak `.workspace-sticky` arka perdesini kullanır. Üst ve yan kapsama, `.content` öğesinin `--workspace-padding-top` ve `--workspace-padding-inline` değişkenlerini izler. Hesaplanan üst sınır bilinçli olarak 1px örtüştürülür; böylece tarayıcı yakınlaştırması/alt piksel yuvarlaması üst çubuğun altında ince bir çizgi açmaz. Alt kenar ayrıca 10px kaplar. Şeridin üstünde yalnızca 10px kapatmak, kaydırırken 24px içerik boşluğunun bir kısmını açık bırakır. Raporlar, ölçülen sekme yüksekliği ve 12px aralıkla sekmelerini tarih/kurum şeridinin üstünde tutar. Tarih şeridinin arka perdesi sekmeleri örtmeden bu aralığı kapatır. Ölçülen şeritler çalışma alanında okumaya yetecek yer bırakmıyorsa birlikte normal akışa döner.
 
 Sistem Yönetimi her sekmede dikey kaydırmayı `.sysadmin-panel` öğesine devreder. Sağlık şeridi ve sekme listesi bu kaydırma alanının dışında, küçülmeyen kardeş öğeler olarak kalır. Panel odaklanabilir ve sekme değişiminde yeniden kurulur; önceki sekmenin kaydırma konumu yeni sekmenin başlığını gizlemez.
 
@@ -121,11 +129,15 @@ Mavi yüzeyler (üst çubuk, kenar çubuğu) kendi belirteç adasını tanımlar
 
 ### 2.5 Başlıklar ve süzgeç dili
 
-Kart, grafik ve Kanban sütunu başlıkları (`.card-head-wrap`, `.band-head`, `.kanban-col-head`; `components.css`) kartın kendi yüzeyindedir: dolgu, çizgi ve süsleme taşımaz, ayrımı yazı ağırlığı ve boşluk kurar. Tablo, takvim ve Gantt başlıkları kaydırılan satırları örttüğü için opaktır: `--table-head-bg` zemini, `--table-head-fg` metni ve tek ince alt çizgi. KPI kartında durum rengini yalnız simge taşır (`--stat-color`); sayı yalnız dikkat isteyen kartta renklenir (`.is-alert`). Kurumsal mavi dolgu üst çubuğa aittir. Zengin ipucu (`.rich-tip`) tek yüzeydir; ton yalnız simge ve çubuklarda görünür.
+Kart, grafik ve Kanban sütunu başlıkları (`.card-head-wrap`, `.band-head` `components.css`; `.kanban-col-head` `kanban.css`) bulundukları yüzeydedir: dolgu, çizgi ve süsleme taşımaz, ayrımı yazı ağırlığı ve boşluk kurar. Tablo, takvim ve Gantt başlıkları kaydırılan satırları örttüğü için opaktır: `--table-head-bg` zemini, `--table-head-fg` metni ve tek ince alt çizgi. KPI kartında durum rengini yalnız simge taşır (`--stat-color`); sayı yalnız dikkat isteyen kartta renklenir (`.is-alert`). Kurumsal mavi dolgu üst çubuğa aittir. Zengin ipucu (`.rich-tip`) tek yüzeydir; ton yalnız simge ve çubuklarda görünür.
 
-Sayfa üstü süzgeç satırları (tarih aralığı, kapsam seçicileri, Talepler süzgeçleri, Proje Yapısı tür süzgeçleri) kutu içine alınmaz ve aynı denetim dilini paylaşır: yükseltilmiş yüzey (`--bg-elev`), ince kenar, seçili durumda seçim belirteçleri (`.is-selected` + `aria-pressed`). Yerel `select` denetimlerinde ok, dolu üçgen değil, iki ince çapraz çizgiden oluşan çizgi oktur (doğrusal geçişler, `currentColor`); ek görsel dosyası yoktur. Zorunlu renk kipinde tarayıcı bu geçiş görüntülerini kaldırdığı için denetim yerel çizime (`appearance: auto`) döner; ok kaybolmaz.
+Sayfa üstü süzgeç satırları (tarih aralığı, kapsam seçicileri, Talepler süzgeçleri) kutu içine alınmaz ve aynı denetim dilini paylaşır: yükseltilmiş yüzey (`--bg-elev`), ince kenar, seçili durumda seçim belirteçleri (`.is-selected` + `aria-pressed`). Yerel `select` denetimlerinde ok, dolu üçgen değil, iki ince çapraz çizgiden oluşan çizgi oktur (doğrusal geçişler, `currentColor`); ek görsel dosyası yoktur. Zorunlu renk kipinde tarayıcı bu geçiş görüntülerini kaldırdığı için denetim yerel çizime (`appearance: auto`) döner; ok kaybolmaz.
 
-Başlıktaki metinler, rozetler ve durum çipleri ham veri rengi (`--status-overdue`, `--c-amber` …) değil `*-ink` belirteçlerini kullanır. Seçili dolgu üzerindeki sayaç rozetleri beyaz değil koyu yarı saydam zemin kullanır; seçili süzgeç basılıyken de seçim dolgusunu (biraz koyulaşmış) korur. Veri mürekkebi (`colors.js · dataInk`, öncelik vb.) karışım oranını `--data-ink-mix` belirtecinden alır (varsayılan %60, açık yüksek karşıtlıkta %48); oran, üzerine gelinen satır zemini dâhil 4.5:1 verecek biçimde ölçülür. Koyu temada Gantt çubukları kendi renginin açık tonuyla 1px dış çizgi taşır: koyulaştırılmış dolgu beyaz etiketi okunur kılarken aralığın başı, sonu ve süresi koyu zaman çizelgesinden ayrılır.
+Başlıktaki metinler, rozetler ve durum çipleri ham veri rengi (`--status-overdue`, `--c-amber` …) değil `*-ink` belirteçlerini kullanır. Seçili dolgu üzerindeki sayaç rozetleri beyaz değil koyu yarı saydam zemin kullanır; seçili süzgeç basılıyken de seçim dolgusunu (biraz koyulaşmış) korur. Veri mürekkebi (`colors.js · dataInk`, öncelik vb.) karışım oranını `--data-ink-mix` belirtecinden alır (varsayılan %60, açık yüksek karşıtlıkta %48); oran, üzerine gelinen satır zemini dâhil 4.5:1 verecek biçimde ölçülür. Projenin, kişinin veya etiketin kendi rengini taşıyan simgeler de aynı karışımdan geçer; ham veri rengi yalnız dolgu yüzeyinde kalır.
+
+**Planlama yüzeylerinin işaret dili.** Gantt, Yapı, Projeler ve görev ipucu tek dili kullanır: ince çerçeveli açık çubuk plandır, içindeki dolu kısım ilerlemedir; küçük içi boş elmas termin, dolu elmas kilometre taşıdır; altındaki gri çizgi baz plandır. Kırmızı yalnız gecikmeyi, turuncu yalnız bugünü anlatır. Kritik yol renkle değil, çubuğun altında metin renginde bir çizgi ve aynı renkte bağımlılık okuyla ayrılır; bu yüzden gecikmeyle karışmaz. Çubuk yanındaki tarih ve adların kendi zemini yoktur; altından bağımlılık çizgisi geçen sağ kenar tarihi, çizgi yalnız orada kesilsin diye çizelge zeminini alır.
+
+**Simge tonları.** `.tone-blue`, `.tone-teal`, `.tone-amber`, `.tone-violet` ve `.tone-today` (`components.css`) simgeye uygulamanın paletinden renk verir. Simge, bulunduğu satırın ne yaptığını anlatıyorsa kullanılır; aynı satırda ikinci bir süs simgesi eklenmez. Açık/Kapalı anahtarlarının içindeki işaret aynı kurala bağlıdır. `.tone-today` yalnız bugünü, kırmızı yalnız gecikme ve silmeyi gösterir.
 
 ### 2.6 Kurumsal yedigen kullanımı
 
@@ -180,15 +192,15 @@ Kalan kullanımlar yapısal gerekçeye dayanmalıdır: açık hareket azaltma ge
 
 ## 8. Ekrana uyum kırılma noktalarının sorumluluğu
 
-Bileşenin ekrana uyum kuralları, temel kurallarının yanında aynı kaynakta bulunur. Dolayısıyla Özet'in 1280, 1080 ve 760 piksel davranışı `dashboard.css`, yeni görev penceresinin uyumu `task-editor.css`, Görev Ayrıntısı ve Gantt/WBS davranışı `features.css` içindedir.
+Bileşenin ekrana uyum kuralları, temel kurallarının yanında aynı kaynakta bulunur. Dolayısıyla Özet'in 1280, 1080 ve 760 piksel davranışı `dashboard.css`, yeni görev penceresinin uyumu `task-editor.css`, Gantt ve Yapı davranışı `plan.css`, Projeler `project.css`, Kanban `kanban.css`, Takvim `calendar.css` içindedir.
 
 Ortak Görevler araç çubuğu olağan masaüstü genişliklerinde tek satırdır: arama, üç kurumsal seçici, bilgi/temizleme denetimleri, sayaç ve **Yeni Görev** aynı flex satırını paylaşır. Görünüm genişliği 1280 px ve altındayken üç doğrudan seçicinin yerini kompakt **Kurumsal filtre** açılır denetimi alır; araç çubuğu yalnızca gerçekten dar genişliklerde satır kaydırabilir. İki kipin Görevler görünümü de aynı `TaskOrganizationFilterControls` işaretlemesini kullanır; ekrana uyumdan `components.css` sorumludur.
 
-Aynı bileşen için ilgisiz dosyalarda birbiriyle yarışan kırılma noktalarını yinelemeyin.
+Aynı bileşen için ilgisiz dosyalarda birbiriyle yarışan kırılma noktalarını yinelemeyin. Kapsayıcı veya ortam sorgusu, daralttığı temel kuraldan sonra gelir; önce yazılırsa eşit özgüllükte temel kural kazanır ve daralma sessizce çalışmaz.
 
 ### 8.1 Yakınlaştırmanın daralttığı alanlar için kapsayıcı sorguları
 
-Yazı boyutu tercihi `body { zoom }` olarak uygulanır. Ortam sorguları görünüm alanına göre değerlendirilir; yakınlaştırma bunu **değiştirmez**. Bu nedenle `@media (max-width: …)`, kullanıcı yazıyı büyüttüğünde tablonun gerçekte kaybettiği alanı göremez. Görevler tablosu bu yüzden `.tasks-table-card` üzerinde `container-type: inline-size` tanımlar ve `@container gorevler-tablosu (…)` ile daralır: sıra sütunu kaldırılır ve hücre iç boşluğu küçülür. Kapsayıcı sorgusu desteklemeyen tarayıcılar geniş yerleşimi korur; yapışkan eylem sütunu satır eylemlerinin erişilebilirliğini zaten güvence altına aldığından bu kural doğruluk bağımlılığı değil, aşamalı iyileştirmedir.
+Yazı boyutu tercihi `body { zoom }` olarak uygulanır. Ortam sorguları görünüm alanına göre değerlendirilir; yakınlaştırma bunu **değiştirmez**. Bu nedenle `@media (max-width: …)`, kullanıcı yazıyı büyüttüğünde tablonun gerçekte kaybettiği alanı göremez. Görevler tablosu bu yüzden `.tasks-table-card` üzerinde `container-type: inline-size` tanımlar ve `@container gorevler-tablosu (…)` ile daralır: sıra sütunu kaldırılır ve hücre iç boşluğu küçülür. Proje listesi, proje sayfası, Kanban sütunu ve kartı ile Yapı bölmesi de kendi genişliğine göre daralır; Bilgin paneli açıldığında veya kenar çubuğu sabitlendiğinde pencere genişliği değişmese de yerleşim uyar. Kapsayıcı sorgusu desteklemeyen tarayıcılar geniş yerleşimi korur; yapışkan eylem sütunu satır eylemlerinin erişilebilirliğini zaten güvence altına aldığından bu kural doğruluk bağımlılığı değil, aşamalı iyileştirmedir.
 
 Görevler eylem sütunu opak arka plan ve fareyle üzerine gelme kuralıyla (`tr:hover .tasks-actions-cell`) `position: sticky; right: 0` kullanır. Yapışkan hücre kaydırılan satırın üstüne çizilir; aksi durumda satır vurgusunun içinden sayfa görünürdü.
 
@@ -263,7 +275,7 @@ odaklı öğeye döner. Klavye odağı değiştiğinde yeni öğe etkinleşir; a
 
 ## 11. Özelliğe özgü biçim sorumluluğu
 
-Özellik yerleşimi, özellik adından bulunabilmelidir. Özet yerleşimi `dashboard.css`, Gantt/WBS/Görev Ayrıntısı bölümleri `features.css`, yeni görev penceresi `task-editor.css` içindedir. Yerleşimde anlamlı bölgeler varsa özellik JSX'i anlamsal sınıflar sunmalıdır.
+Özellik yerleşimi, özellik adından bulunabilmelidir. Özet yerleşimi `dashboard.css`, Gantt ve Yapı `plan.css`, Projeler `project.css`, Kanban `kanban.css`, Takvim `calendar.css`, yeni görev penceresi `task-editor.css` içindedir. Yerleşimde anlamlı bölgeler varsa özellik JSX'i anlamsal sınıflar sunmalıdır.
 
 ## 12. CSS yamalarının birikmesini önleme
 

@@ -11,8 +11,6 @@ import { compareWbsNodes } from '../../domain/selectors/wbsSelectors.js';
  *  - `before` / `after` → düğüm hedefin KARDEŞİ yapılır ve sıraya yerleşir.
  */
 
-export const WBS_DROP_POSITIONS = Object.freeze(['before', 'inside', 'after']);
-
 const MESSAGES = Object.freeze({
   WBS_NODE_NOT_FOUND: 'Taşınacak dağılım düğümü bulunamadı.',
   WBS_TARGET_NOT_FOUND: 'Hedef dağılım düğümü bulunamadı.',

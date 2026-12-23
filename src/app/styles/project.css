@@ -45,6 +45,7 @@
 .project-table tr > td:first-child { max-width: none; }
 .project-table :is(td, tbody th) { height: 40px; padding-block: 0; border-bottom: 1px solid var(--viz-grid); white-space: nowrap; }
 .project-table.is-cetvel :is(td, tbody th) { height: 32px; }
+.project-table tr:last-child > th { border-bottom: 0; }
 .project-table td[data-align="number"] { text-align: right; }
 .project-table .is-quiet { color: var(--text-dim); }
 .project-table .is-progress { width: 150px; }
@@ -92,6 +93,7 @@
 .project-table .is-lead { max-width: 180px; }
 
 .project-span { position: relative; width: 30%; min-width: 240px; }
+.project-span > div { position: absolute; inset: 0 14px 0 0; }
 .project-type > .project-span { position: sticky; font-weight: 450; font-size: 12px; }
 .project-type > .project-span span { position: absolute; top: 8px; padding-left: 5px; border-left: 1px solid var(--border-strong); }
 

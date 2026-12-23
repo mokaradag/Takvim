@@ -53,9 +53,9 @@ export function groupRowsByType(rows) {
 }
 
 const TICK_MONTHS = [1, 2, 3, 6, 12, 24, 60, 120];
-const TICK_LIMIT = 5;
+const TICK_LIMIT = 4;
 // Bu yüzdenin sağında başlayan etiket sütunun dışına taşardı.
-const TICK_END = 86;
+const TICK_END = 80;
 
 /** Plan şeridinin ay ya da yıl çizgileri; en çok yedi tanedir. */
 export function spanTicks(span) {

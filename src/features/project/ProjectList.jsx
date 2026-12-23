@@ -75,7 +75,7 @@ const openFromRow = (onOpen, id) => (event) => {
   onOpen(id);
 };
 
-function ProjectTable({ view, table, columns, rows, span, today, onOpen }) {
+function ProjectTable({ view, table, columns, rows, span, today, emptyText, onOpen }) {
   const grouped = view === 'cizelge';
   const strip = grouped && columns.some((column) => column.key === 'finish');
   const ticks = strip ? spanTicks(span) : [];
@@ -92,26 +92,26 @@ function ProjectTable({ view, table, columns, rows, span, today, onOpen }) {
           {grouped && (
             <tr className="project-type">
               <th scope="rowgroup" colSpan={columns.length - Number(strip)}>{group.type.name}<small>{sizes.get(group.type.code)} proje</small></th>
-              {strip && <td className="project-span" aria-hidden="true">{ticks.map(({ left, label }) => <span key={`${left}-${label}`} style={{ left: `${left}%` }}>{label}</span>)}</td>}
+              {strip && <td className="project-span" aria-hidden="true"><div>{ticks.map(({ left, label }) => <span key={`${left}-${label}`} style={{ left: `${left}%` }}>{label}</span>)}</div></td>}
             </tr>
           )}
           {group.rows.map((row) => (
             <tr key={row.project.id} className="project-row" onClick={openFromRow(onOpen, row.project.id)}>
               {columns.map(({ key, align }) => {
                 if (key === 'name') return <th key={key} scope="row"><ProjectName row={row} showCode={grouped} onOpen={onOpen} /></th>;
-                if (strip && key === 'finish') return <td key={key} className="project-span"><span className="sr-only">{dateRange(row.start, row.finish)}</span>{lines}{span && <PlanSpan span={span} figures={row} today={today} />}</td>;
+                if (strip && key === 'finish') return <td key={key} className="project-span"><span className="sr-only">{dateRange(row.start, row.finish)}</span><div>{lines}{span && <PlanSpan span={span} figures={row} today={today} />}</div></td>;
                 return <td key={key} data-align={align} className={`is-${key}`}>{CELLS[key] ? CELLS[key](row) : row[key]}</td>;
               })}
             </tr>
           ))}
         </tbody>
       ))}
-      {!rows.length && <tbody><EmptyRow table={table} columns={columns.length}>Aramayla eşleşen proje bulunamadı.</EmptyRow></tbody>}
+      {!rows.length && <tbody><EmptyRow table={table} columns={columns.length}>{emptyText}</EmptyRow></tbody>}
     </table>
   );
 }
 
-function ProjectPicks({ rows, activeId, onSelect, onOpen, onOpenNode }) {
+function ProjectPicks({ rows, activeId, emptyText, onSelect, onOpen, onOpenNode }) {
   const active = rows.find((row) => row.project.id === activeId) || rows[0];
   return (
     <div className="project-focus">
@@ -125,7 +125,7 @@ function ProjectPicks({ rows, activeId, onSelect, onOpen, onOpenNode }) {
             </button>
           </li>
         ))}
-        {!rows.length && <li className="project-empty">Aramayla eşleşen proje bulunamadı.</li>}
+        {!rows.length && <li className="project-empty">{emptyText}</li>}
       </ul>
       {active && (
         <section aria-label={active.project.name}>
@@ -177,6 +177,7 @@ export function ProjectList({ rows, todayKey, view: preference, onViewChange, on
   const span = useMemo(() => treeSpan(table.rows.map((row) => ({ plannedStart: row.start, plannedFinish: row.finish }))), [table.rows]);
   const offset = span ? diffDays(todayKey, span.start) : -1;
   const today = offset >= 0 && offset < span.days ? ((offset + 0.5) / span.days) * 100 : null;
+  const emptyText = search || type || table.active ? 'Aramayla eşleşen proje bulunamadı.' : 'Gösterilecek proje yok.';
   const sum = (key) => table.rows.reduce((total, row) => total + row[key], 0);
 
   return (
@@ -195,8 +196,8 @@ export function ProjectList({ rows, todayKey, view: preference, onViewChange, on
       </div>
       <div className="plan-sheet project-sheet">
         {view === 'odak'
-          ? <ProjectPicks rows={shown} activeId={activeId} onSelect={setActiveId} onOpen={onOpen} onOpenNode={onOpenNode} />
-          : <div className="project-scroll" tabIndex={-1}><ProjectTable view={view} table={table} columns={columns} rows={shown} span={span} today={today} onOpen={onOpen} /></div>}
+          ? <ProjectPicks rows={shown} activeId={activeId} emptyText={emptyText} onSelect={setActiveId} onOpen={onOpen} onOpenNode={onOpenNode} />
+          : <div className="project-scroll" tabIndex={-1}><ProjectTable view={view} table={table} columns={columns} rows={shown} span={span} today={today} emptyText={emptyText} onOpen={onOpen} /></div>}
         <footer className="plan-footline">
           <span><b>{table.rows.length}</b> proje</span>
           <span><b>{sum('open')}</b> açık görev</span>
