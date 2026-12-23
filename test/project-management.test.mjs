@@ -282,7 +282,7 @@ test("proje oluşturma ve düzenleme tek kurumsal takvim ve Projeler sayfasını
   assert.doesNotMatch(dialog, /\bautoFocus\b/);
   assert.doesNotMatch(dialog, /Proje takvimi/);
   assert.match(provider, /prepareProjectUpdateChanges/);
-  assert.match(provider, /setProjectColorOverrides\(stateRef\.current\.projects\);[^}]*setState\(stateRef\.current\)/);
+  assert.match(provider, /setProjectColorOverrides\(stateRef\.current\.projects\)/);
   assert.match(provider, /commitChanges\('project\/update'/);
   assert.match(projectView, /<ProjectDefinition/);
   assert.match(projectView, /<WbsView /);

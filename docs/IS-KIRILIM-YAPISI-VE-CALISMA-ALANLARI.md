@@ -26,7 +26,7 @@ Portföy çalışma alanı bütün projelerin bağlamıdır. Etkin `selectedProj
 
 - Özet bütün görevleri kullanır;
 - Görevler, Takvim ve Kanban bütün projeleri kullanır;
-- mevcut portföy odaklı Gantt kullanılabilir kalır;
+- Gantt bütün projeleri gösterir ve projeye ya da sorumluya göre kümeler;
 - Raporlar portföy veri kümesini kullanır;
 - Ekip bütün kişileri sunar.
 
@@ -127,26 +127,25 @@ Gerçek Sistem'in görünür sekmede varsayılan 60 saniyelik otomatik veri yeni
 
 Kurumsal WBS yapısı uçtan uca salt okunurdur: `resolveWbsMutationAccess`, Gerçek Sistem kipinde arayüz eylemlerini engeller; `commitWbs` / `deleteWbs` de sunucuda değişikliği bağımsız olarak reddeder. Kurumsal WBS düğümlerine görev atamak ve aralarında görev taşımak serbest kalır; görev-WBS bağı kurumsal yapı değil, MERGEN Rota verisidir. Demo kipinde kurumsal kaynak olmadığından örnek projelerin ağacı düzenlenebilir kalır.
 
-## 4.2 İş Dağılım Ağacı sayfa yerleşimi
+## 4.2 Yapı görünümünün yerleşimi
 
-Bu sayfada kısıtlı kaynak dikey alandır ve sayfanın amacı ağaç tablosudur. Bu nedenle yerleşim şöyledir:
+Ağaç, Plan'ın **Yapı** görünümüdür; kısıtlı kaynak dikey alandır ve sayfanın amacı ağaç tablosudur:
 
-- proje etiketi, kaynak rozeti (`CN43N kaynaklı` / `Proje düzeyinde yönetilir`), düğüm/aktivite/görünür satır ölçüleri ve ağaç denetimlerini taşıyan tek ince araç çubuğu;
-- tam kartlar yerine tek satırlı notlar halinde bildirimler (kurumsal salt okunurluk, salt okunur görünürlük, doğrulama sorunları, kayıt hataları);
-- varsayılan kapalı `Görev taşı` anahtarının arkasında görev taşıma iş akışı;
-- kalan yüksekliği kendi kaydırma kapsayıcısıyla dolduran ağaç tablosu; satırlar kayarken başlık ve üstündeki her şey görünür kalır.
+- tek ince araç çubuğu: arama, kaynak bilgisi (`CN43N kaynağından` veya `Salt okunur`), ağaç notları, düzen, açık düzey ve `Düğüm ekle`;
+- kalan yüksekliği kendi kaydırma kapsayıcısıyla dolduran ağaç; satırlar kayarken başlık yerinde kalır;
+- düğüme bağlı olmayan görev varsa altta tek satırlık özet ve `Düğüme taşı`.
 
-Hiyerarşinin ne kadarının gösterileceğini üç denetim belirler:
+Düzeltilmesi gereken yapı sorunları sayfayı itmez: araç çubuğundaki **not** düğmesi sayısını, panel nedenini yazar.
 
 | Denetim | Etkisi |
 | --- | --- |
-| `Tümünü aç` | bütün düğümleri genişletir |
-| `Tümünü kapat` | yalnızca kökler kalacak şekilde kapatır |
-| `Hiyerarşi` | seçilen düzeye kadar genişletir (1–5 veya tümü) |
+| Başlıktaki ok | bütün dalları açar veya kapatır |
+| `Düzey` basamağı | ağacı bir düzey daha açar veya kapatır |
+| Arama | eşleşen düğümleri ve üst dallarını bırakır; aramadan çıkınca önceki açık dallar geri gelir |
 
-Varsayılan `DEFAULT_WBS_DEPTH` değeridir (2: kökler ve çocukları). Önceki davranış olan bütün ağacı varsayılan açmak kurumsal projelerde uygulanabilir değildir; ilk çizimde on binlerce satırı zorluyordu. `src/features/wbs/wbsTreeViewPolicy.js` içindeki `expandedIdsForDepth`, üç denetimin de arkasındaki saf işlevdir; genişletme kümesine yalnızca gerçekten çocukları olan düğümler girer.
+En çok 40 düğümlü ağaç tümüyle açık, daha büyüğü `DEFAULT_WBS_DEPTH` (2: kökler ve çocukları) düzeyinde açılır; kurumsal ağaçta on binlerce satır açılışta kurulmaz. Yalnızca ekrandaki satırlar çizilir. Kurallar `src/features/wbs/wbsTree.js` içindeki saf işlevlerdir.
 
-Satır özetleri, her düğümün toplamını tek ters DFS geçişinde hesaplayan `selectWbsRollupIndex` üzerinden gelir. Düğüm başına `selectWbsTaskRollup` tekil aramalar için kullanılabilir kalır; ancak çizilen her satır için çağrılması düğüm sayısına göre karesel maliyet oluşturuyordu.
+Satır özetleri, her düğümün toplamını tek ters DFS geçişinde hesaplayan `selectWbsRollupIndex` üzerinden gelir; geciken sayısı ile baz plan bitişi yalnızca okuyucusu verildiğinde hesaplanır. Projeler listesi aynı toplama kuralını `selectProjectRollupIndex` ile kullanır. Düğüm başına `selectWbsTaskRollup` tekil aramalar içindir; çizilen her satır için çağrılması karesel maliyet oluşturuyordu.
 
 ## 5. WBS hiyerarşi kuralları
 
@@ -206,7 +205,7 @@ WBS özelliği, Görev Ayrıntısı ve Proje kipi Gantt, bağımsız ağaç uygu
 
 ## 9. WBS Gantt özetleri
 
-Proje kipi Gantt varsayılan olarak WBS hiyerarşisini kullanır:
+Proje Gantt'ı ağacı olan projede görevleri dağılım yapısına göre kümeler; kullanıcı sorumluya göre kümelemeyi seçebilir:
 
 ```text
 WBS özet satırı
@@ -276,7 +275,7 @@ Tarihsel WBS yapı sürümlemesi uygulanmamıştır. Bu nedenle baz plan zamanla
 
 ### Görev taşıma
 
-WBS özelliği proje kapsamlı taşıma çalışma alanı sunar. Önce kaynak WBS seçilir; sonra doğrudan ona atanmış bir veya birden çok görev seçilip aynı projede başka WBS'ye taşınabilir.
+Düğümün menüsündeki **Görevlerini taşı**, ona doğrudan bağlı görevleri listeler; seçilenler aynı projede başka düğüme taşınır. Düğümü olmayan görevler ağacın altındaki satırdan, tek görev Gantt'taki **Başka düğüme taşı** ile taşınır.
 
 Durum/alan sınırı, kalıcı kayıttan önce bütün seçimi doğrular:
 
@@ -330,15 +329,17 @@ Sıralama bilinçli olarak WBS kodlarını yeniden **yazmaz**. Ağaç önce `sor
 
 Kurumsal (CN43N kaynaklı) ve salt okunur projelerde sürükle-bırak kapalıdır; proje kökleri hiçbir zaman sürüklenemez. Sürükleme **yalnızca tutamaçtan** başlar: satırda satır içi ad girdisi ve eylem düğmeleri de vardır; tüm satırın sürükleme kaynağı olması metin seçerken hiyerarşi değişikliği başlatabilirdi.
 
-Taşıma kötümser kayıt yaklaşımıyla saklanır; yanıt gelene kadar görünür ağaç bir kayıt geridedir. Bu nedenle taşıma sürerken yeni sürüklemeler kapalıdır; aksi durumda ikinci bırakma eski ağaçtan mutlak kardeş sırası hesaplayıp yeni ağaca uygulardı. `inside` bırakma kabul edilince sürükleme bitmeden hedef genişletilir; taşınan düğüm kapalı (veya önceden çocuksuz) üst düğümün altında kaybolmak yerine görünür kalır.
+Üst düğümü değiştiren taşıma hemen kaydedilmez: panel yeni kodu, sırayı ve birlikte taşınan alt düğüm ile görev sayısını yazar, **Taşı** denince uygulanır. Aynı üst düğüm içinde sıralama kod değiştirmediği için doğrudan kaydedilir ve geri alınabilir.
+
+Taşıma kötümser kayıt yaklaşımıyla saklanır; yanıt gelene kadar görünür ağaç bir kayıt geridedir. Bu nedenle taşıma sürerken yeni sürüklemeler kapalıdır; aksi durumda ikinci bırakma eski ağaçtan mutlak kardeş sırası hesaplayıp yeni ağaca uygulardı. Taşıma kaydedilince hedef dal açılır ve düğüm ekrana getirilir.
 
 `dragover` her işaretçi hareketinde tetiklenir; sürükleme oturumu erişim dizinini bir kez kurar (`createWbsDropIndex`) ve her çözümlemede kullanır. Bırakma ipucu yalnızca gerçekten değiştiğinde yazılır. Her olayda üst/alt düğüm dizinini yeniden kurmak yaklaşık 38 bin düğümlü kurumsal ağaçlarda işaretçinin takılmasına yol açıyordu.
 
-Kardeş sırası yalnızca sürüklemeyle yönetilmez: her satır **Taşı** yanında **yukarı taşı / aşağı taşı** eylemleri içerir; klavye kullanıcısı da sıralamayı yapabilir. Seçici tabanlı **Taşı**, üst düğüm değiştirme için klavye yolu olarak kalır.
+Sürüklemenin tam klavye karşılığı vardır: satır menüsündeki **Yukarı al / Aşağı al / Başka dala taşı** ve Alt+Shift+ok tuşları (bkz. [Arayüz Davranışları](ARAYUZ-DAVRANISLARI.md#yapı--iş-dağılım-ağacı)).
 
 ### Sayfa içinde düğüm düzenleme
 
-Çocuk ekleme, yeniden adlandırma ve silme artık engelleyici `prompt()` / `confirm()` pencerelerini kullanmaz. Ekleme ve yeniden adlandırma satır içi girdide yapılır (Enter kaydeder, Esc iptal eder, boş değerde odak kaybı iptal eder); silme satır üzerinde onay ister. Satır içi düzenleyici yalnızca değişiklik **başarılıysa** kapanır: satır sürümü çakışması veya geçici depo hatasında yazılan ad, kaldırılan girdiyle kaybolmak yerine alanda kalır. Ağaç görünüm durumu (genişletme, açık paneller, seçimler) yalnızca seçili proje değişince sıfırlanır; önceden her ağaç düzenlemesi yeni satır dizisi üretiyor ve ağacı varsayılan derinliğe kapatıyordu.
+Çocuk ekleme, yeniden adlandırma ve silme artık engelleyici `prompt()` / `confirm()` pencerelerini kullanmaz. Ekleme ve yeniden adlandırma satır içi girdide yapılır (Enter kaydeder, Esc iptal eder, boş değerde odak kaybı iptal eder); silme, düğümün yanında açılan panelde onay ister. Satır içi düzenleyici yalnızca değişiklik **başarılıysa** kapanır: satır sürümü çakışması veya geçici depo hatasında yazılan ad, kaldırılan girdiyle kaybolmak yerine alanda kalır. Ağaç görünüm durumu (genişletme, açık paneller, seçimler) yalnızca seçili proje değişince sıfırlanır; önceden her ağaç düzenlemesi yeni satır dizisi üretiyor ve ağacı varsayılan derinliğe kapatıyordu.
 
 ## 14. Kalıcılık anlamı ve mevcut sınırlamalar
 
@@ -371,4 +372,4 @@ Primavera'ya özgü veritabanı tanımlayıcıları, kalıcılık kuralları, i�
 
 ## Kullanılabilir dikey alan
 
-Proje Tanımı proje tarayıcısı sabit görünüm yüksekliği çıkarımı yerine sekmelerin altındaki kalan çalışma alanı yüksekliğini alır. Başlık ve tür süzgeçleri bağımsız kaydırılan proje listesinin üstünde kalır. İş Dağılım Ağacı esnek ağaç görünümünü korur; iki sekme de kompakt 16 px alt iç boşluk kullanır. Kısa pencerelerde denetimlere erişim için sayfa kaydırılabilir. Kapalı dallar kapalı kalır: boş alan büyük kurumsal ağacı otomatik genişletmez. Proje tanım formları sayfa düzeyinde kaydırılabilir kalır.
+Yapı ve Projeler, araç çubuğunun altında kalan bütün yüksekliği alır ve kendi içinde kayar; sayfa ayrıca kaymaz. Boş alan büyük kurumsal ağacı otomatik genişletmez: kapalı dallar kapalı kalır. Projenin sekmeleri de kendi içinde kaydırılır; sekme satırı yerinde kalır.

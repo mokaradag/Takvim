@@ -36,7 +36,7 @@ Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve gör�
 - **Marka amblemi** tercihi hem kenar hem üst çubuk amblemini gizler.
 - Dekoratif amblem işaretçi olaylarını engellemez.
 - `Dışa aktar`, üst çubuğun altında kesilmeden açılır ve klavyeyle erişilebilir kalır.
-- Zilden açılan tarih talebi ve atama koordinasyonu pencerelerinde Özet tarih/bölüm şeridi, Proje Yapısı sekmeleri, Raporlar sekmeleri ve tarih şeridi ile kenar çubuğu arka perdenin altında tekdüze bulanıklaşır; pencere başlığı ve kapatma düğmesi şeritlerin altında kalmaz. Pencere kapanınca odak zile döner ve şeritler yapışkan kalır.
+- Zilden açılan tarih talebi ve atama koordinasyonu pencerelerinde Özet tarih/bölüm şeridi, proje sekmeleri, Raporlar sekmeleri ve tarih şeridi ile kenar çubuğu arka perdenin altında tekdüze bulanıklaşır; pencere başlığı ve kapatma düğmesi şeritlerin altında kalmaz. Pencere kapanınca odak zile döner ve şeritler yapışkan kalır.
 - Tema düğmesi ve çıkış kenar çubuğu altlığındadır; üst çubukta yinelenmez.
 - Klavyeyle erişilen denetimlerde odak göstergeleri görünürdür.
 
@@ -80,41 +80,41 @@ Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve gör�
 
 ## Takvim
 
-- Aylık takvim iki temada da çizilir.
-- Tarih süzgeci/gün ayrıntısı pencereleri doğru katmanlanır.
-- Hafta sonu/tatil sunumu okunabilir kalır.
+- **Termin**, **Plan** ve **Renkli** düzenleri iki temada da çizilir; ay ekrana sığar, hafta satırları eşit boydadır.
+- Plan düzeninde çok günlük iş hafta sonunda kopmaz; sonraki haftada devam ettiği uçlarından anlaşılır.
+- Gün numarası ve "+n" günün bütün işlerini açar; pencere ve **Tarihe git** paneli doğru katmanlanır.
+- Hafta sonu, bugün ve tatil adı okunur; telefonda işler çizgiye iner, dokununca günün listesi açılır.
 
-## Proje Yapısı
+## Projeler
 
-- Proje seçici başlığı, arama alanı ve proje türü hızlı seçim düğmeleri sabit kalırken yalnızca proje listesi kayar.
-- **Daha fazla göster**, sabit başlıkla değil listeyle kayar.
-- **Yeni Proje** pencereyi açar; proje oluşturmak pencereyi kapatır, uygulama kabuğunu kurulu tutar. Karşılama ekranı veya yeniden başlamış görünümü oluşmaz.
-- Mevcut projede **Değişiklikleri kaydet**, sayfayı korur ve başarı iletisini yerinde gösterir.
+- Üç düzen (**Çizelge**, **Cetvel**, **Odak**) aynı projeleri gösterir; arama, tür ve sütun süzgeçleri birlikte uygulanır.
+- Liste kayarken başlık ve o anki tür başlığı üstte kalır; plan çizgileri aynı zaman ölçeğindedir.
+- Projeyi açınca **Özet**, **Ekip**, **Tanım** sekmeleri gelir; ok tuşlarıyla gezilir.
+- **Yeni proje** pencereyi açar; proje oluşturmak pencereyi kapatır, uygulama kabuğunu kurulu tutar. Karşılama ekranı veya yeniden başlamış görünümü oluşmaz.
+- Tanım'da **Kaydet** sayfayı korur ve sonucu düğmelerin yanında yazar; kurumsal projede kod, ad ve sorumlu kilitlidir.
 
-## WBS
+## Yapı
 
-- **İş Dağılım Ağacı sekmesi her projede istemci istisnası olmadan açılır.** Eksik `wbsDragPolicy` içe aktarımının ana regresyon denetimidir.
-- Satırı tutamacından sürüklemek sırasını/üstünü değiştirir; tutamacı başka yerde bırakmak satırı yeniden seçilebilir bırakır.
-- WBS ağacı dar genişliklerde yatay kaydırılabilir kalır.
-- Yapışkan WBS başlığı satırlarla hizalıdır ve **satırlar kayarken görünür kalır**; üst araç çubuğu kaybolmaz.
-- Ağaç tamamen açık değil, varsayılan düzey 2'de açılır.
-- `Tümünü aç`, `Tümünü kapat`, `Hiyerarşi` tek denetim grubu olarak araç çubuğunda görünür; hiyerarşi menüsü dış tıklama ve `Esc` ile kapanır.
-- `Görev taşı` taşıma panelini açıp kapatır; girişte ve proje değişiminde panel kapalıdır.
-- Kurumsal projede (Gerçek Sistem) CN43N notu tek satırdır, satır eylemleri gizlidir, satırlar düzey/PYP/tür/durum gösterir; görev taşıma paneli yine çalışır.
-- Manuel projede Alt ekle / Ad / Taşı / Sil çalışır; yeni düğüm beklenen kodla görünür.
+- **Yapı görünümü her projede istemci istisnası olmadan açılır.**
+- Satırı tutamacından sürüklemek sırasını değiştirir; başka dala bırakmak yeni kodu gösteren paneli açar ve **Taşı** denene kadar hiçbir şey kaydedilmez.
+- Geçersiz bırakmada satır kırmızıya döner ve nedeni yazılır; tutamacı başka yerde bırakmak satırı yeniden seçilebilir bırakır.
+- Aynı işler klavyeyle yapılır: Insert, F2, Delete ve Alt+Shift+ok tuşları.
+- Başlık satırlarla hizalıdır ve satırlar kayarken görünür kalır; araç çubuğu kaybolmaz.
+- Büyük ağaç düzey 2'de açılır; **Düzey** basamağı ve başlıktaki ok dalları açar, kapatır.
+- **Görevlerini taşı** düğümün görevlerini listeler; vazgeçince hiçbir görev taşınmaz.
+- Kurumsal projede (Gerçek Sistem) araç çubuğunda `CN43N kaynağından` yazar, tutamak ve düzenleme satırları yoktur; görev taşıma yine çalışır.
 
 ## Gantt
 
-- Gantt bütün sayfayı kaydırmak yerine kendi dikey/yatay kaydırmasını kullanır.
-- Sol bölüm/başlık ve sağ zaman çizgisi hizalı kalır.
-- Sütun süzgeçleri ve Gantt sütun pencereleri çizim üstünde kesilmeden açılır.
-- Tatil şeritleri ve bağımlılık katmanları amaçlanan yerel çizim sırasını korur.
-- WBS Gantt ve sorumlu/CPM görünümleri kullanılabilir kalır.
-- Araç çubuğu etiketleri Türkçedir; Yıl ve Ay ölçekleri dahil her ölçekte başlıklar okunur.
+- Üç düzen (**Çizelge**, **Cetvel**, **Odak**) iki temada da çizilir; Gantt sayfayı değil kendi alanını kaydırır.
+- Sol bölüm, başlık ve zaman alanı hizalı kalır; boş alanı basılı tutup sürüklemek iki yönde kaydırır.
+- Sütun ekleyin: genişlik ayarlanır, süzgeç penceresi kesilmeden açılır, iki sütunun süzgeci birlikte uygulanır.
 - Görünüm bugün süren işte açılır; bugün ince turuncu kesikli, termin ince noktalı çizgidir (gecikende kırmızı).
-- Binlerce görevli projede kaydırma akıcıdır, boş satır görünmez; ekran dışı çubuğun kenar tarihi çubuğa götürür.
-- **Genişlet / Daralt**, her grubu (portföy) veya dalı (WBS) açar/kapatır. **Seviye** düğmeleri yalnızca WBS Gantt'ta görünür; hiyerarşiyi seçilen düzeye açar. Elle genişletme sonrasında hiçbir düzey vurgulanmaz.
-- Kilometre taşı görev çubuk yerine elmas çizilir.
+- Kilometre taşı çubuk yerine elmas çizilir; çubuk ve termin etiketlerinin kendi zemini yoktur.
+- Seçili çubuğu veya ucunu sürükleyin: panel yeni tarihleri ve etkisini yazar, **Kaydet** denene kadar kayıt oluşmaz, Esc vazgeçer.
+- Termini yazamayan kişinin menüsünde **Termin değişikliği iste** görünür ve mevcut talep penceresini açar.
+- Yıl ve Ay dahil her ölçekte başlıklar okunur; ekran dışındaki çubuğun kenar tarihi çubuğa götürür.
+- Binlerce görevli projede kaydırma akıcıdır, boş satır görünmez.
 
 ## Açılış perdesi (ilk veri yüklemesi)
 
@@ -175,7 +175,8 @@ Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve gör�
 
 ## Kanban, Raporlar, Ayarlar ve kalıcılık durumu
 
-- Kanban sütun/kartları çizilir ve kaydırılabilir kalır; kartı geldiği sütuna bırakmak kayıt isteği üretmez.
+- Kanban **Pano**, **Akış** ve **Renkli** düzenlerinde çizilir; sütunlar kendi içinde kayar, kartı geldiği sütuna bırakmak kayıt isteği üretmez.
+- Gerçekleşen tarihi olan görevi Yapılacak'a bırakınca onay istenir; onaydan sonra ilerleme %0 olur ve gerçekleşen tarihler boşalır.
 - Raporlar yerleşim regresyonu olmadan çizilir; CFD eksen etiketleri açıklamaların üzerine binmek yerine üstünde bulunur, `Gecikme yaşlandırması` Özet kartı toplamlarıyla uyuşur.
 - Ayarlar'ın altı bölümünü iki temada, 1440 ve 390 piksel genişlikte ve %140 yazıda açın: yalnız seçili bölüm görünür, hiçbir satır yatay taşmaz, ok tuşları bölümler arasında gezer.
 - Vurgu rengi kataloğu `Kehribar` yazar (`Amber` değil).
@@ -248,7 +249,7 @@ Her iki temada Performans/Görev Hareketleri sekmelerini ok tuşları ve Home/En
 
 Açık/koyu tema, normal/büyütülmüş yazı ve dar/geniş pencere için:
 
-- Özet ve Proje Yapısı → Proje Tanımı'nı ortasına ve sonuna kaydırın. Üst çubuk ile sabit şerit arasında grafik/metin görünmemeli; şeridin altındaki 10 piksel boşluk korunmalı. Kurumsal filtre açılır menüleri ve proje sekmeleri tıklanabilmeli.
+- Özet'i ve Projeler → bir proje → Tanım sekmesini ortasına ve sonuna kaydırın. Üst çubuk ile sabit şerit arasında grafik/metin görünmemeli; şeridin altındaki 10 piksel boşluk korunmalı. Kurumsal filtre açılır menüleri ve proje sekmeleri tıklanabilmeli.
 - Raporlar → Performans'ta sekmeler ve tarih/organizasyon şeridi sabit kalmalı; aralarındaki 12 piksel boşlukta kaydırılan içerik görünmemeli. Özel tarih aralığında satır yüksekliği değişince sekmeler çakışmamalı. Görev Hareketleri'ne geçip sekme gezinmesini ve tablo kaydırmasını doğrulayın.
 - Sistem Yönetimi'nin yedi sekmesinde sağlık şeridi ve sekmeler sabit kalmalı; yalnız alt panel kaymalı. Sekme değişince panel baştan açılmalı; Tab ve PageDown ile panel kaydırılabilmeli. Hatırlatma E-postaları'nın son düğmelerine ulaşılabilmeli. Şeritteki tek yenileme düğmesi açık sekmeyi de tazelemeli; süzgeç seçilmeden **Süzgeçleri temizle** görünmemeli.
 - Her iki Görevler kipinde, yetkili bir test görevinin hatırlatma sonucunu orta ve son satırlarda gösterin. Komşu zarf/silme simgeleri metni örtmemeli; yatay kaydırma ve tablo başlığı davranışı korunmalı. Demo Kip gerçek posta göndermemeli.
@@ -262,7 +263,7 @@ Açık/koyu tema, normal/büyütülmüş yazı ve dar/geniş pencere için:
 - Görev açıp dönün: süzgeç, sıra ve sayfa korunur. Açık/koyu tema ve 1440/1280/760 px genişlikte tekrarlayın.
 - **Sayfayı düzenle** ile bileşen ekleyin, taşıyın (fare ve ok tuşları), boyunu değiştirin, kaldırın ve hazır düzene dönün; yenilemeden sonra düzen korunmalı.
 - Ayarlar → Düzen'de dört seçimi değiştirip her yüzeyi iki temada açın.
-- Proje Tanımı tarayıcısı ve açılmış WBS ağacı kullanılabilir alt boşluğa ulaşır; kısa pencerelerde denetimler erişilebilir kalır.
+- Projeler listesi ve açılmış Yapı ağacı kullanılabilir alt boşluğa ulaşır; kısa pencerelerde denetimler erişilebilir kalır.
 - Liste tablosunda uzun Türkçe adları, çok sorumluyu ve eylem düğmelerini denetleyin.
 
 ## Sekme simgesi ve marka

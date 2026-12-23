@@ -1,4 +1,4 @@
-// MERGEN Rota · Görev penceresinin kapanışı ve proje uygunluğu: gerçek durum sağlayıcısıyla.
+// MERGEN Rota · Görev penceresinin kapanışı, proje uygunluğu ve proje renkleri: gerçek durum sağlayıcısıyla.
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { act, createElement } from 'react';
@@ -14,6 +14,7 @@ registerHooks({
 });
 const { AppStateProvider, useAppState } = await import('gercek-saglayici');
 const { useTaskAssignableProjects } = await import('../src/state/hooks/index.js');
+const { projectColorVar, setProjectColorOverrides } = await import('../src/lib/colors.js');
 
 const task = (id) => ({ id, version: 'v1', task: `Görev ${id}`, projectId: 'p1', wbsId: 'kok', status: 'todo', priority: 'medium', progress: 0, assigneeIds: ['1'], deps: [] });
 const SNAPSHOT = {
@@ -65,4 +66,27 @@ test('yalnızca kendine görev açabildiği proje kısmi erişimde de listede ka
   const view = mountDom(Probe, {}, state);
   t.after(() => view.unmount());
   assert.ok(seen.at(-1).includes('p2'));
+});
+
+test('proje, veri gelince çizilen ilk ekranda kayıttaki rengiyle görünür', async (t) => {
+  const project = { ...SNAPSHOT.projects[0], name: 'Serbest Proje', color: 'rose' };
+  const repository = {
+    kind: 'demo',
+    loadSessionContext: async () => ({ dataMode: 'demo', authenticated: true, currentUser: { id: '1', name: 'Ayşe' } }),
+    loadSnapshot: async () => ({ ...structuredClone(SNAPSHOT), projects: [project] }),
+    flush: async () => {}
+  };
+  const drawn = [];
+  function Probe() {
+    const { projects } = useAppState();
+    if (projects.length) drawn.push(projectColorVar(projects[0].name));
+    return null;
+  }
+  t.after(() => setProjectColorOverrides([]));
+  assert.notEqual(projectColorVar(project.name), 'var(--c-rose)');
+  const view = mountDom(() => createElement(AppStateProvider, { repository }, createElement(Probe)));
+  t.after(() => view.unmount());
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  assert.ok(drawn.length > 0);
+  assert.deepEqual([...new Set(drawn)], ['var(--c-rose)']);
 });
