@@ -116,8 +116,8 @@ export function StatusIcon({ id, size = 14 }) {
   const [tone, shape] = STATUS_MARKS[id] || STATUS_MARKS.todo;
   return <svg className={`status-mark is-${tone}`} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">{shape}</svg>;
 }
-export function StatusPill({ task, size = 12.5, label }) {
-  const s = getStatus(task);
+export function StatusPill({ task, size = 12.5, label, referenceDay }) {
+  const s = getStatus(task, referenceDay);
   return (
     <span className={`status-pill ${s.cls}`} style={{ fontSize: size }}>
       <StatusIcon id={s.id} />

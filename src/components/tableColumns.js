@@ -1,3 +1,4 @@
+import { matchesOptionQuery } from './columnFilterSearch.js';
 import { dateMatchesFilter } from './dateMatchesFilter.js';
 import { numericMatchesFilter } from './numericMatchesFilter.js';
 
@@ -12,12 +13,12 @@ import { numericMatchesFilter } from './numericMatchesFilter.js';
  * satırlar tabloya zaten süzülmüş gelir.
  */
 const list = (value) => (Array.isArray(value) ? value : [value ?? '']);
-const lower = (value) => String(value ?? '').toLocaleLowerCase('tr-TR');
+
 
 export function matchesColumn(row, column, filter, referenceDay) {
   if (filter == null || filter === '' || (Array.isArray(filter) && !filter.length)) return true;
   const value = column.value(row);
-  if (column.type === 'text') return lower(value).includes(lower(filter));
+  if (column.type === 'text') return matchesOptionQuery({ label: value }, filter);
   if (column.type === 'multi') return list(value).some((item) => filter.includes(item));
   if (column.type === 'number') return numericMatchesFilter(value, filter);
   if (column.type === 'date') return dateMatchesFilter(value, filter, referenceDay);

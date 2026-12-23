@@ -54,22 +54,31 @@ export function useGanttPanes({ rowTops, dayCount, zoom, start, todayX, barAt, r
    * ekranda hiç çubuk kalmıyordu. Görünen satırlardan hiçbirinin çubuğu bugünün
    * çevresinde değilse, çubuğu orada olan ilk satıra inilir.
    */
-  const goToday = useCallback(() => {
+  const goToday = useCallback((initial = false) => {
     const right = rightRef.current;
     if (!right) return;
     const { tops: rows, todayX: now, barAt: barOf } = latest.current;
     right.scrollLeft = Math.max(0, now - right.clientWidth / 3);
     const from = right.scrollLeft;
-    const inView = (index) => {
-      const bar = barOf(index);
-      return Boolean(bar) && bar[0] < from + right.clientWidth && bar[1] > from;
-    };
-    placed.current = rows.some((unused, index) => barOf(index));
+    const first = rowAt(rows, right.scrollTop);
     const last = rowAt(rows, right.scrollTop + right.clientHeight - HEAD_HEIGHT);
-    let shown = false;
-    for (let index = rowAt(rows, right.scrollTop); index <= last && !shown; index += 1) shown = inView(index);
-    const target = shown ? 0 : rows.findIndex((unused, index) => inView(index));
-    if (target > 0) right.scrollTop = rows[target - 1];
+    let target = -1;
+    let distance = Infinity;
+    for (let index = 0; index < rows.length; index += 1) {
+      const bar = barOf(index);
+      if (!bar || bar[1] <= bar[0]) continue;
+      placed.current = true;
+      if (bar[0] <= now && now < bar[1]) {
+        if (index >= first && index <= last) { target = index; break; }
+        if (distance !== -1) target = index;
+        distance = -1;
+      } else if (bar[0] < from + right.clientWidth && bar[1] > from) {
+        const gap = Math.min(Math.abs(now - bar[0]), Math.abs(now - bar[1]));
+        if (gap < distance) { target = index; distance = gap; }
+      }
+    }
+    if (initial !== true) placed.current = true;
+    if (target >= 0 && (target < first || target > last)) right.scrollTop = rows[Math.max(0, target - 1)];
     measure();
   }, [measure]);
 
@@ -83,7 +92,7 @@ export function useGanttPanes({ rowTops, dayCount, zoom, start, todayX, barAt, r
     const right = rightRef.current;
     if (!ready || !right) return;
     const day = centre.current && diffDays(centre.current.start, start) + centre.current.day;
-    if (day == null || day < 0 || day > dayCount) goToday();
+    if (day == null || day < 0 || day > dayCount) goToday(true);
     else {
       right.scrollLeft = day * zoom - right.clientWidth / 2;
       measure();
@@ -94,7 +103,7 @@ export function useGanttPanes({ rowTops, dayCount, zoom, start, todayX, barAt, r
 
   // Proje ağacının dalları ilk çizimden sonra açılır; çubuklar gelince konum verilir.
   useLayoutEffect(() => {
-    if (ready && !placed.current) goToday();
+    if (ready && !placed.current) goToday(true);
   }, [ready, tops, goToday]);
 
   useEffect(() => {

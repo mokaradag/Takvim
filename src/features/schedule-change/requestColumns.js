@@ -1,3 +1,5 @@
+import { businessDate } from '../../domain/calendar/businessDate.js';
+import { parseDate } from '../../scheduling/dates/index.js';
 import { PAST_DATE_PRESETS, datePresetRange } from '../../components/dateMatchesFilter.js';
 import { COORDINATION_STATUS_LABELS } from '../../domain/assignment/assignmentCoordination.js';
 import { REQUEST_CATEGORY_FILTER_OPTIONS, REQUEST_STATUS_FILTER_OPTIONS } from './requestInboxPresentation.js';
@@ -55,7 +57,7 @@ export function fieldColumn(key, label, field, query, change) {
       presets: PAST_DATE_PRESETS,
       value: dateSpec(query),
       onChange: (spec) => {
-        const range = spec?.mode === 'preset' ? datePresetRange(spec.preset) : spec;
+        const range = spec?.mode === 'preset' ? datePresetRange(spec.preset, parseDate(businessDate())) : spec;
         change({ from: range?.from || '', to: range?.to || '' });
       }
     }

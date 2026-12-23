@@ -268,14 +268,18 @@ function buildWorkingDayIndex(calendar) {
  */
 function workingDayIndex(calendar) {
   if (!activeScanMeter?.weeklyArithmetic) return null;
-  const source = calendar || DEFAULT_CALENDAR;
+  if (!calendar) return null;
+  const source = calendar;
   activeScanMeter.indexes ||= new Map();
   if (!activeScanMeter.indexes.has(source)) {
     const days = Object.getOwnPropertyDescriptor(source, 'workingDays');
     const holidays = Object.getOwnPropertyDescriptor(source, 'holidays');
     const plain = days && 'value' in days && holidays && Array.isArray(holidays.value)
       && workingDaysOf(source).every((day) => Number.isInteger(day) && day >= 0 && day <= 6);
-    if (plain) activeScanMeter.remainingDays -= holidays.value.length;
+    if (plain) {
+      if (activeScanMeter.remainingDays < holidays.value.length) throw new CalendarScanBudgetExceededError();
+      activeScanMeter.remainingDays -= holidays.value.length;
+    }
     activeScanMeter.indexes.set(source, plain ? buildWorkingDayIndex(source) : null);
   }
   return activeScanMeter.indexes.get(source);
@@ -391,10 +395,14 @@ export function diffWorkingDays(a, b, calendar = DEFAULT_CALENDAR) {
   const currentTime = current.getTime();
   if (targetTime === currentTime) return 0;
 
-  if (workingDayIndex(calendar)) {
+  const index = workingDayIndex(calendar);
+  if (index) {
+    meterIndexedWork();
+    const day = dayNumber(current);
+    const span = Math.min(Math.abs(dayNumber(target) - day), MAX_CALENDAR_SPAN_DAYS);
     return targetTime > currentTime
-      ? countWorkingDays(addDays(current, 1), target, calendar)
-      : 0 - countWorkingDays(target, addDays(current, -1), calendar);
+      ? countIndexedDays(index, day + 1, span)
+      : 0 - countIndexedDays(index, day - span, span);
   }
 
   const direction = targetTime > currentTime ? 1 : -1;

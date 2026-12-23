@@ -24,7 +24,7 @@ import { taskProgressValue, taskSortValue, compareAssigneesBySicil } from './tas
 import { usePersonLookup } from '../../components/PeopleDirectoryContext.jsx';
 import { ganttAssigneeGroup } from '../gantt/ganttAssignees.js';
 import { TASK_TABLE_FACET_KEYS, taskTableFacetValues, taskTableMatches } from './taskTableFacets.js';
-import { TaskTablePagination, useTaskTablePagination } from './TaskTablePagination.jsx';
+import { TASK_TABLE_PAGE_SIZE, TaskTablePagination, useTaskTablePagination } from './TaskTablePagination.jsx';
 import { createEmptyOrgFilter, hasOrgSelection } from '../../domain/organization/organizationHierarchy.js';
 import { TaskColumnMenu } from './TaskColumnMenu.jsx';
 import { COMPACT_COLUMNS, TASK_COLUMNS, isFilterActive, parseHiddenColumns, visibleTaskColumns } from './taskColumns.js';
@@ -196,6 +196,19 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
   const paged = useTaskTablePagination(filtered, paginationKey);
   const searchRef = useRef(null);
   const openTaskId = useSelectedTask()?.id;
+  const previousTask = useRef(null);
+  const { setPage } = paged;
+  useEffect(() => {
+    if (!compact || !openTaskId) { previousTask.current = null; return; }
+    if (previousTask.current === openTaskId) return;
+    const index = filtered.findIndex((task) => task.id === openTaskId);
+    if (index < 0) return;
+    const page = Math.floor(index / TASK_TABLE_PAGE_SIZE);
+    if (page !== paged.page) { setPage(page); return; }
+    previousTask.current = openTaskId;
+    const frame = requestAnimationFrame(() => document.querySelector('.tasks-page tr[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' }));
+    return () => cancelAnimationFrame(frame);
+  }, [compact, openTaskId, filtered, setPage, paged.page]);
   useEffect(() => {
     sequence?.set(filtered.map((task) => task.id));
     return () => sequence?.set([]);
@@ -275,7 +288,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
               Sıralama: {hiddenSort} {sort.dir === 'asc' ? <Icons.ArrowUp size={12} aria-hidden="true" /> : <Icons.ArrowDown size={12} aria-hidden="true" />}
             </button>
           )}
-          <TaskColumnMenu filters={colFilter} hidden={hidden} onChange={onHiddenColumnsChange} />
+          <TaskColumnMenu compact={compact} columns={columns} filters={colFilter} hidden={hidden} onChange={onHiddenColumnsChange} />
           {newTask && <NewTaskButton newTask={newTask} labelled />}
         </div>
       </div>
@@ -308,6 +321,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                   filterType="text"
                 />
                 {columns.has('keyword') && <FilterableTH label="Etiket" style={{ minWidth: 84 }}
+                  sortKey={sortDirFor('keyword')} onSort={setSortFor('keyword')}
                   filter={colFilter.keyword} onFilter={v => setCF('keyword', v)}
                   filterType="multi" filterOptions={kwOpts}
                 />}

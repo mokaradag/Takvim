@@ -32,3 +32,7 @@ export function useTaskAssigneeIntent(assigneeId, setFilters) {
       ? current : { ...current, sorumlu: [id] });
   }, [assigneeId, setFilters]);
 }
+
+export function useTaskOrganizationSelection() {
+  return useContext(TaskOrganizationFilterContext)?.selection;
+}

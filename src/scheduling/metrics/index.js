@@ -51,15 +51,20 @@ export function taskPlannedDurationDays(task) {
 export const taskDurationDays = taskPlannedDurationDays;
 
 export function calculateTaskDateRange(tasks, { paddingDays = 3, fallbackStart = today(), fallbackDays = 30 } = {}) {
-  const scheduled = (tasks || []).filter((task) => task?.plannedStart && task?.plannedFinish);
+  const scheduled = (tasks || []).filter((task) => task?.targetFinish || (task?.plannedStart && task?.plannedFinish));
   if (!scheduled.length) {
     return { start: fallbackStart, end: addDays(fallbackStart, fallbackDays), truncated: false };
   }
-  let min = parseDate(scheduled[0].plannedStart);
-  let max = parseDate(scheduled[0].plannedFinish);
+  let min = parseDate(scheduled[0].plannedStart || scheduled[0].targetFinish);
+  let max = parseDate(scheduled[0].plannedFinish || scheduled[0].targetFinish);
   scheduled.forEach((task) => {
-    const start = parseDate(task.plannedStart);
-    const end = parseDate(task.plannedFinish);
+    const start = parseDate(task.plannedStart || task.targetFinish);
+    const end = parseDate(task.plannedFinish || task.targetFinish);
+    if (task.targetFinish) {
+      const due = parseDate(task.targetFinish);
+      if (due < min) min = due;
+      if (due > max) max = due;
+    }
     if (start < min) min = start;
     if (end > max) max = end;
   });
@@ -79,8 +84,8 @@ export function getGroupScheduleSummaries(groups) {
       summaries[groupName] = null;
       return;
     }
-    let start = parseDate(scheduled[0].plannedStart);
-    let end = parseDate(scheduled[0].plannedFinish);
+    let start = parseDate(scheduled[0].plannedStart || scheduled[0].targetFinish);
+    let end = parseDate(scheduled[0].plannedFinish || scheduled[0].targetFinish);
     let totalDuration = 0;
     let weightedProgress = 0;
     scheduled.forEach((task) => {

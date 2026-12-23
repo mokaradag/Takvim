@@ -484,8 +484,8 @@ for (const [now, preset, first, second, beforeIds, afterIds] of [
   ['2026-11-30', 'Bu ay', '2026-11-01', '2026-12-01', ['a'], ['b']],
   ['2026-12-31', 'Gelecek ay', '2027-01-01', '2027-02-01', ['a'], ['b']],
   ['2026-12-31', 'Geçen ay', '2026-11-01', '2026-12-01', ['a'], ['b']],
-  ['2026-11-05', 'Son 7 gün', '2026-10-29', '2026-11-05', ['a', 'b'], ['b']],
-  ['2026-11-05', 'Son 30 gün', '2026-10-06', '2026-11-05', ['a', 'b'], ['b']],
+  ['2026-11-05', 'Son 7 gün', '2026-10-30', '2026-11-05', ['a', 'b'], ['b']],
+  ['2026-11-05', 'Son 30 gün', '2026-10-07', '2026-11-05', ['a', 'b'], ['b']],
   ['2026-11-05', 'Sonraki 30 gün', '2026-11-05', '2026-11-06', ['a', 'b'], ['b']]
 ])
   test(`Gantt ${preset} dönemi ${now} gece yarısında yeniden hesaplanır`, (t) => {
@@ -507,7 +507,7 @@ for (const [now, preset, first, second, beforeIds, afterIds] of [
 
 test('Gantt tarihsiz görevlerde yedek gün aralığını gece yarısında ileri taşır', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 10, 30, 23, 59, 59) });
-  const data = [{ ...tasks[4], plannedStart: null, plannedFinish: null }];
+  const data = [{ ...tasks[4], plannedStart: null, plannedFinish: null, targetFinish: null }];
   const view = mountDom(GanttScreen, {}, filterState(data));
   try {
     assert.equal(document.querySelector('.gantt-day-cell .dnum').textContent, '30');

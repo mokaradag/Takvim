@@ -278,11 +278,11 @@ test('satırdan yalnızca notsuz verilebilen ilk kararlar sunulur', () => {
 });
 
 test('listedeki zaman bugün saat, dün, bu hafta gün adı ve sonrası tarih olarak yazılır', () => {
-  const now = new Date(2026, 9, 15, 12, 0);
-  assert.equal(requestTime(new Date(2026, 9, 15, 9, 5), now), '09:05');
-  assert.equal(requestTime(new Date(2026, 9, 14, 23, 0), now), 'Dün');
-  assert.equal(requestTime(new Date(2026, 9, 12, 8, 0), now), 'Pazartesi');
-  assert.match(requestTime(new Date(2026, 8, 1, 8, 0), now), /01/);
+  const now = new Date('2026-10-15T12:00:00+03:00');
+  assert.equal(requestTime(new Date('2026-10-15T09:05:00+03:00'), now), '09:05');
+  assert.equal(requestTime(new Date('2026-10-14T23:00:00+03:00'), now), 'Dün');
+  assert.equal(requestTime(new Date('2026-10-12T08:00:00+03:00'), now), 'Pazartesi');
+  assert.match(requestTime(new Date('2026-09-01T08:00:00+03:00'), now), /01/);
   assert.equal(requestTime(null, now), '');
 });
 
@@ -290,9 +290,52 @@ test('hazır tarih seçimleri istemci süzgecinde ve sunucu sorgusunda aynı gü
   const day = new Date(2026, 9, 14);
   assert.deepEqual(datePresetRange('thisWeek', day), { from: '2026-10-12', to: '2026-10-18' });
   assert.deepEqual(datePresetRange('lastMonth', day), { from: '2026-09-01', to: '2026-09-30' });
-  assert.deepEqual(datePresetRange('last7', day), { from: '2026-10-07', to: '2026-10-14' });
+  assert.deepEqual(datePresetRange('last7', day), { from: '2026-10-08', to: '2026-10-14' });
   assert.deepEqual(datePresetRange('overdue', day), { from: '', to: '2026-10-13' });
   assert.equal(datePresetRange('constructor', day), null);
   assert.equal(dateMatchesFilter('2026-10-18', { mode: 'preset', preset: 'thisWeek' }, day), true);
   assert.equal(dateMatchesFilter('2026-10-19', { mode: 'preset', preset: 'thisWeek' }, day), false);
+});
+
+test('geç gelen karar diğer talebin yanıtını değiştirmez', async (t) => {
+  const items = [dateRequest('1'), dateRequest('2')];
+  let finish;
+  const view = mountRequests(t, {
+    items, actions: { decideScheduleChange: () => new Promise((resolve) => { finish = resolve; }) }
+  });
+  await loaded();
+  enter(view.pane().querySelector('textarea'), 'Birinci not');
+  click(button('Kabul et', view.pane()));
+  click(view.rows()[1]);
+  await wait(0);
+  enter(view.pane().querySelector('textarea'), 'İkinci not');
+  await act(async () => finish({ ok: true, value: { outcome: 'ACCEPTED', request: { ...items[0], status: 'ACCEPTED', version: 'v2' } } }));
+  await loaded();
+  assert.match(view.pane().textContent, /Görev 2/);
+  assert.equal(view.pane().querySelector('textarea').value, 'İkinci not');
+});
+
+test('satırdaki işlem sürerken ve sunucu eski sürümü döndürdüğünde ikinci karar engellenir', async (t) => {
+  const items = [dateRequest('1')];
+  let finish;
+  const view = mountRequests(t, {
+    items, view: 'tablo', actions: { decideScheduleChange: () => new Promise((resolve) => { finish = resolve; }) }
+  });
+  await loaded();
+  click(button('Kabul et: Görev 1', view.host));
+  click(view.host.querySelector('.detail-task-link'));
+  await wait(0);
+  assert.ok(button('Kabul et', view.host.querySelector('.request-expanded')).disabled);
+  await act(async () => finish({ ok: true, value: { outcome: 'ACCEPTED', request: { ...items[0], status: 'ACCEPTED', version: 'v2' } } }));
+  await loaded();
+  assert.ok(button('Kabul et', view.host.querySelector('.request-expanded')).disabled);
+});
+
+test('ardıl sınırı iş günü gecikmesine uyar ve eksik sorumluyla kesin sonuç vermez', () => {
+  const request = { ...dateRequest('1'), taskId: 'a', proposedPlannedFinish: '2026-10-14' };
+  const task = { id: 'a', assigneeIds: ['1'], assigneeCount: 2 };
+  const after = (lagDays, plannedStart) => ({ id: String(lagDays), plannedStart, deps: [{ id: 'a', type: 'FS', lagDays }] });
+  const impact = scheduleImpact(request, [task, after(-1, '2026-10-14'), after(1, '2026-10-15')]);
+  assert.deepEqual(impact.successors.map((row) => row.id), ['1']);
+  assert.equal(impact.deliveries, null);
 });

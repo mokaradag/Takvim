@@ -24,7 +24,8 @@ export function normalizeActivityQuery(input = {}, actor, now) {
   const taskId = input.taskId ? canonicalActualId(input.taskId) : null;
   if (input.taskId && !taskId) invalid('Görev filtresi geçersiz.');
   const kind = input.kind || '';
-  const taskText = String(input.taskText || '').trim().slice(0, 200);
+  const taskText = String(input.taskText || '').trim();
+  if (taskText.length > 200) invalid('Görev süzgeci en fazla 200 karakter olabilir.');
   if (!['', 'created', 'updated', 'completed', 'deleted'].includes(kind)) invalid('Hareket türü geçersiz.');
   return { ...range, scope, page, pageSize, projectId, taskId, taskText, person, kind,
     ...Object.fromEntries(['directorate', 'department', 'unit'].map((field) => [field, String(input[field] || '').slice(0, 1000)])) };

@@ -84,11 +84,11 @@ export function relativeDue(task, today) {
 }
 
 /** Görev satırı: durum simgesi, ad, proje ve sağda tek bir bilgi. */
-export function TaskLine({ task, note, people = false, meta }) {
+export function TaskLine({ task, onActivate, note, people = false, meta }) {
   const { today, openTask } = useHome();
   const status = getStatus(task, today).id;
   return (
-    <button type="button" className="task-line" onClick={() => openTask(task)}>
+    <button type="button" className="task-line" onClick={() => { onActivate?.(); openTask(task); }}>
       <StatusIcon id={status} />
       <span className="task-line-main">
         <b>{task.task}</b>
@@ -121,7 +121,7 @@ export function TaskMark({ title, items, find, summary, label, className = '', s
       hideListHead
       emptyText="Bu kümede görev yok."
       onViewAll={(opener) => openDetail(title, items, opener, find)}
-      renderItem={(task) => <TaskLine key={task.id} task={task} />}
+      renderItem={(task, index, close) => <TaskLine key={task.id} task={task} onActivate={close} />}
     >
       <button type="button" aria-label={label} tabIndex={tabIndex} style={buttonStyle}>{children}</button>
     </HoverListCard>

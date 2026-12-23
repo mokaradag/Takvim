@@ -192,7 +192,7 @@ export function GanttView({ compact = false }) {
 
   // Görünür sütunlar.
   const visibleCols = useMemo2(
-    () => GANTT_COL_DEFS.filter((c) => cols[c.key] && (!compact || isFilterActive(colFilters[c.key]))),
+    () => GANTT_COL_DEFS.filter((c) => (cols[c.key] && !compact) || isFilterActive(colFilters[{ start: 'plannedStart', end: 'plannedFinish', hedef: 'targetFinish' }[c.key] || c.key])),
     [cols, colFilters, compact]
   );
   const totalLeftW = useMemo2(() => 220 + visibleCols.reduce((s, c) => s + c.width + 6, 0) + (compact ? 0 : 40), [compact, visibleCols]);
@@ -806,7 +806,9 @@ export function GanttView({ compact = false }) {
                       style={{
                         '--bar-color': color,
                         position: 'absolute',
-                        left: x + 2,
+                        left: x + bar.inset,
+                        paddingInline: bar.labelled ? undefined : 0,
+                        display: w > 0 ? undefined : 'none',
                         width: bar.width,
                         top: top + 8,
                         boxShadow: isCritical ? '0 0 0 2px var(--status-overdue)' : undefined

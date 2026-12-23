@@ -56,7 +56,7 @@
   flex: 1;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   grid-auto-rows: var(--widget-row);
-  grid-auto-flow: dense;
+  grid-auto-flow: row;
   gap: var(--widget-gap);
   min-width: 0;
 }
@@ -1833,7 +1833,7 @@ button.person-head:hover b { color: var(--accent-ink); }
   }
 
   .task-breakdown li i { width: 100%; }
-  .task-breakdown .btn { display: none; }
+  .task-breakdown .btn { display: inline-flex; }
   .kpi-task-list { padding-inline: 16px; }
 }
 

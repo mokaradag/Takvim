@@ -15,8 +15,8 @@ export const isLongScale = (zoom) => zoom < 14;
 
 /** Uzak ölçekte kısa çubuk şişirilmez; içine yazı sığmıyorsa yazılmaz. */
 export function barBox(width, zoom) {
-  const drawn = Math.max(isLongScale(zoom) ? 6 : 20, width - 4);
-  return { width: drawn, labelled: !isLongScale(zoom) || drawn >= 44 };
+  const drawn = isLongScale(zoom) ? width : Math.min(width, Math.max(20, width - 4));
+  return { width: drawn, inset: (width - drawn) / 2, labelled: !isLongScale(zoom) || drawn >= 44 };
 }
 
 export function GanttZoom({ zoom, onZoom, onToday }) {

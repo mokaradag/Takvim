@@ -159,7 +159,7 @@ export function WbsGanttView({ compact = false }) {
   }, [rows, unassignedTasks]);
 
   const scheduledTasks = useMemo(
-    () => tasks.filter((task) => task.plannedStart && task.plannedFinish),
+    () => tasks.filter((task) => task.targetFinish || (task.plannedStart && task.plannedFinish)),
     [tasks]
   );
   const range = useMemo(
@@ -448,7 +448,7 @@ export function WbsGanttView({ compact = false }) {
                     <GanttAssignees task={task} />
                     <CriticalPathDetails schedule={taskSchedule} />
                   </>}>
-                    <div className={`gantt-bar${task.status === 'done' ? ' done' : ''}`} style={{ '--bar-color': projectColor, position: 'absolute', left: left + 2, width: bar.width, top: top + 8, boxShadow: critical ? '0 0 0 2px var(--status-overdue)' : undefined }} onClick={() => openTask(task)} onMouseEnter={() => setHotTaskId(task.id)} onMouseLeave={() => setHotTaskId(null)}>
+                    <div className={`gantt-bar${task.status === 'done' ? ' done' : ''}`} style={{ '--bar-color': projectColor, position: 'absolute', left: left + bar.inset, paddingInline: bar.labelled ? undefined : 0, width: Math.min(bar.width, totalWidth - left), display: left >= totalWidth || left + bar.width <= 0 ? 'none' : undefined, top: top + 8, boxShadow: critical ? '0 0 0 2px var(--status-overdue)' : undefined }} onClick={() => openTask(task)} onMouseEnter={() => setHotTaskId(task.id)} onMouseLeave={() => setHotTaskId(null)}>
                       {progress > 0 && progress < 100 && <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(to right, color-mix(in oklab, ${projectColor} 58%, black) ${progress}%, transparent ${progress}%)`, borderRadius: 'inherit' }} />}
                       {bar.labelled && <span style={{ position: 'relative', zIndex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{task.keyword || task.task}</span>}
                     </div>

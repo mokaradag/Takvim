@@ -1,5 +1,5 @@
 'use client';
-import { useLayoutEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Icons } from '../../components/icons';
 import { useReducedMotion } from '../../hooks/useReducedMotion.js';
 import { fmt } from '../../scheduling/dates';
@@ -15,26 +15,29 @@ export function GanttEdgeJumps({ paneRef, bars, width, height }) {
   const reducedMotion = useReducedMotion();
   const [sides, setSides] = useState('');
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const pane = paneRef.current;
     if (!pane) return undefined;
     const measure = () => {
       const left = pane.scrollLeft;
       const right = left + pane.clientWidth;
-      setSides(bars.map((bar) => (bar.to <= left + 4 ? '<' : bar.from >= right - 4 ? '>' : '-')).join(''));
+      setSides(bars.map((bar) => (bar.to <= bar.from || bar.to <= 0 || bar.from >= width ? '-' : bar.to <= left ? '<' : bar.from >= right ? '>' : '-')).join(''));
     };
     measure();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    observer?.observe(pane);
     pane.addEventListener('scroll', measure, { passive: true });
     window.addEventListener('resize', measure);
     return () => {
+      observer?.disconnect();
       pane.removeEventListener('scroll', measure);
       window.removeEventListener('resize', measure);
     };
-  }, [paneRef, bars]);
+  }, [paneRef, bars, width]);
 
-  const jump = (bar) => {
+  const jump = (bar, before) => {
     const pane = paneRef.current;
-    pane.scrollTo({ left: Math.max(0, bar.from - pane.clientWidth / 3), behavior: reducedMotion ? 'auto' : 'smooth' });
+    pane.scrollTo({ left: Math.max(0, (before ? bar.to : bar.from) - pane.clientWidth / 3), behavior: reducedMotion ? 'auto' : 'smooth' });
   };
 
   return bars.map((bar, index) => {
@@ -45,7 +48,7 @@ export function GanttEdgeJumps({ paneRef, bars, width, height }) {
     return (
       <div key={bar.id} className={`gantt-jump${before ? '' : ' is-after'}`} style={{ top: bar.top, width, height }}>
         {/* Bölme klavyeyle kaydırılır; işaretler sekme sırasını uzatmaz. */}
-        <button type="button" tabIndex={-1} aria-label={`${bar.name}: çubuğa git, ${date}`} onClick={() => jump(bar)}>
+        <button type="button" tabIndex={-1} aria-label={`${bar.name}: çubuğa git, ${date}`} onClick={() => jump(bar, before)}>
           {before && <Icons.ChevronLeft size={12} aria-hidden="true" />}
           {date}
           {!before && <Icons.ChevronRight size={12} aria-hidden="true" />}

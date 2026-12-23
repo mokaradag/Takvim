@@ -1,3 +1,5 @@
+import { businessDate } from '../../domain/calendar/businessDate.js';
+import { parseDate } from '../../scheduling/dates/index.js';
 import { datePresetRange } from '../../components/dateMatchesFilter.js';
 import { countRangeText } from '../../domain/numbers/countRange.js';
 import { requestJson } from '../shared/jsonRequest.js';
@@ -34,7 +36,7 @@ export async function loadReminderOperationsRequest(page = 1, trigger = '', { cu
   const query = new URLSearchParams({ durum: '1', sayfa: String(page) });
   if (trigger) query.set('tetikleyici', trigger);
   if (cursor) query.set('imlec', cursor);
-  const days = filters.at?.mode === 'preset' ? datePresetRange(filters.at.preset) : filters.at;
+  const days = filters.at?.mode === 'preset' ? datePresetRange(filters.at.preset, parseDate(businessDate())) : filters.at;
   const narrowed = {
     ilk: days?.from, son: days?.to, kategori: filters.category, sonuc: filters.result,
     eposta: countRangeText(filters.emails), gorev: countRangeText(filters.tasks), alici: countRangeText(filters.recipients)

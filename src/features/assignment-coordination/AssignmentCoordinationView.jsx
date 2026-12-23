@@ -60,6 +60,7 @@ export function AssignmentCoordinationView({ view = 'kutu', onTotalChange, focus
 
   return (
     <RequestDesk
+      scopeKey={JSON.stringify(query)}
       view={view}
       label="Atama koordinasyonu kayıtları"
       items={data.items}

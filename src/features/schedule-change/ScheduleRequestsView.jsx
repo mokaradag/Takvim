@@ -37,8 +37,10 @@ const INITIAL = { tab: 'pending', search: '', projectId: '', requester: '', cate
  * Koordinasyonu kendi ayrıntılı süzgeç ve karar akışıyla ayrı sekmede kalır.
  * Görünüm (gelen kutusu, karar tablosu) yalnızca sunumu değiştirir.
  */
-export function ScheduleRequestsView({ view: viewPreference = 'kutu', onViewChange }) {
+export function ScheduleRequestsView({ target, view: viewPreference = 'kutu', onViewChange }) {
   const view = resolveRequestsView(viewPreference);
+  const notes = useRef(new Map());
+  const decisions = useRef(new Set());
   const [query, setQuery] = useState(INITIAL);
   const [pageCursors, setPageCursors] = useState({});
   const [activeTab, setActiveTab] = useState('pending');
@@ -128,7 +130,10 @@ export function ScheduleRequestsView({ view: viewPreference = 'kutu', onViewChan
       {!coordinationActive && actual && (
         <RequestDesk
           // Sekme değişince açık ayrıntı kapanır; geri dönen kullanıcının önüne eski kayıt açılmaz.
-          key={activeTab}
+          key={activeTab} scopeKey={JSON.stringify(query)}
+          target={query === INITIAL ? target : null}
+          notes={notes.current}
+          decisions={decisions.current}
           view={view}
           label="Talepler ve bildirimler"
           items={data.items}

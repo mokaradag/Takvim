@@ -119,3 +119,9 @@ test('sıralanan sütun gizliyken sıra araç çubuğunda yazar ve yönü oradan
   click(order());
   assert.match(order().getAttribute('aria-label'), /Başlangıç, azalan/);
 });
+
+test('açık işlerim kapsamından gecikene geçiş gecikeni dışlamaz', () => {
+  const filters = { ...EMPTY_TASK_FILTERS, status: ['todo', 'in_progress', 'overdue'] };
+  assert.equal(isQuickFilterActive(quick('overdue'), filters), false);
+  assert.deepEqual(toggleQuickFilter(quick('overdue'), filters).status, ['overdue']);
+});

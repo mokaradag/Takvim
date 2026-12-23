@@ -27,7 +27,7 @@ export const HOME_WIDGETS = Object.freeze([
   widget('horizon', 'Zaman şeridi', 'general', ['8x5', '12x5']),
   widget('upcoming', 'Yaklaşan teslimler', 'general', ['4x5', '4x4', '6x4']),
   widget('today', 'Bugün', 'general', ['4x4', '6x4']),
-  widget('starting', 'Bu hafta başlayacaklar', 'general', ['4x4', '6x4']),
+  widget('starting', 'Yedi gün içinde başlayacaklar', 'general', ['4x4', '6x4']),
   widget('calendar', 'Ay görünümü', 'general', ['4x4', '6x4', '4x5']),
   widget('decisions', 'Kararınızı bekleyenler', 'general', ['3x4', '4x4']),
   widget('recurring', 'Tekrarlayan işler', 'general', ['4x4', '6x4']),

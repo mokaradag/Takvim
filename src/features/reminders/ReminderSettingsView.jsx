@@ -193,8 +193,7 @@ function History({ status, query, setQuery, error }) {
         {TRIGGER_CHOICES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
       </select>}>
       {error && <p className="reminder-message error" role="status">{error}</p>}
-      {rows.length ? (
-        <div className="reminder-history-scroll" tabIndex={0} role="region" aria-label="Gönderim geçmişi tablosu">
+      {!error && <div className="reminder-history-scroll" tabIndex={0} role="region" aria-label="Gönderim geçmişi tablosu">
           <table className="tbl" aria-label="Gönderim geçmişi">
             <thead><tr>{columns.map((column) => <ColumnHead key={column.key} column={column} />)}</tr></thead>
             <tbody>{rows.map((item) => {
@@ -207,8 +206,8 @@ function History({ status, query, setQuery, error }) {
                 <td><strong>{result}</strong>{reason && <small className="reminder-history-reason">{reason.replace(/^[A-Z_]+: /, '')}</small>}</td></tr>;
             })}</tbody>
           </table>
-        </div>
-      ) : !error && <div className="sysadmin-empty"><p>{waiting ? 'Gönderim geçmişi yükleniyor…'
+        </div>}
+      {!rows.length && !error && <div className="sysadmin-empty"><p>{waiting ? 'Gönderim geçmişi yükleniyor…'
         : narrowed ? 'Bu filtreye uyan gönderim yok.' : 'Henüz hatırlatma gönderim kaydı yok.'}</p>
         {narrowed && !waiting && <button type="button" className="btn ghost sm" onClick={() => setQuery(INITIAL_HISTORY_QUERY)}>Süzgeçleri temizle</button>}</div>}
       {status.consolidationReady && <div className="reminder-pagination">

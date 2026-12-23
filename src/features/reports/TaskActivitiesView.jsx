@@ -19,7 +19,8 @@ export function TaskActivitiesView({ active = true }) {
   const [query, setQuery] = useState(INITIAL);
   const [openError, setOpenError] = useState(null);
   const { openTask } = useTaskActions();
-  const { data, options, loading, error, actual, refresh } = useTaskActivities(query, active && (query.period !== 'custom' || Boolean(query.from && query.to)));
+  const textTooLong = query.taskText.trim().length > 200;
+  const { data, options, loading, error, actual, refresh } = useTaskActivities(query, active && !textTooLong && (query.period !== 'custom' || Boolean(query.from && query.to)));
   const change = (key, value) => setQuery((current) => ({ ...current, [key]: value, page: 0 }));
   const organization = { selection: query,
     directorateOptions: orgLevelOptions(options.people, 'directorate', query),
@@ -78,6 +79,7 @@ export function TaskActivitiesView({ active = true }) {
       <button type="button" className="btn ghost sm" onClick={refresh} disabled={loading}>Yenile</button>
     </div>
     {!actual && <p className="muted">Görev hareketleri Gerçek Sistem verilerinden gösterilir.</p>}
+    {textTooLong && <p role="alert">Görev süzgeci en fazla 200 karakter olabilir.</p>}
     {(error || openError) && <p className="schedule-modal-error" role="alert">{error || openError}</p>}
     <div className="activity-summary" aria-live="polite" aria-busy={loading}>
       {[[data.total, 'değişiklik'], [data.summary.tasks, 'farklı görev'], [data.summary.people, team ? 'ekip üyesi' : 'kişi'], [data.summary.completed, 'tamamlanan görev']].map(([value, label]) =>

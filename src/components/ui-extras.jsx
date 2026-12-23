@@ -961,7 +961,7 @@ export function HoverListCard({
           </div>
         )}
         {!hideList && onViewAll && items.length > 0 && (
-          <button type="button" className="hover-list-all" onClick={() => { closeNow(); onViewAll(wrapRef); }}>
+          <button type="button" className="hover-list-all" onClick={() => { closeNow(); onViewAll(childIsTrigger ? { current: wrapRef.current?.querySelector('button, a[href], [tabindex]') } : wrapRef); }}>
             <Icons.Maximize size={13} aria-hidden="true" />
             {items.length > limit ? `${items.length} görevin tamamını aç` : 'Ayrıntılı listeyi aç'}
           </button>

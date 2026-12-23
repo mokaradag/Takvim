@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../components/icons.jsx';
-import { useAllTasks } from '../../state/hooks/index.js';
+import { useAllTasks, useAllProjects, useCalendars } from '../../state/hooks/index.js';
 import { SCHEDULE_STATUS_LABELS } from '../notifications/notificationCenterItems.js';
 import { DateComparison, PlanShift, RequestHead, RequestQuote, RequestStatus, RequestTask, openRequestTask } from './requestParts.jsx';
 import { scheduleImpact } from './requestImpact.js';
@@ -15,9 +15,11 @@ function requestHeadline(request) {
 }
 
 /** Önerinin, kullanıcının görebildiği görevlerdeki sonucu. */
-function ImpactNotes({ request, onOpenTask }) {
+function ImpactNotes({ request, onOpenTask, busy }) {
   const tasks = useAllTasks();
-  const impact = useMemo(() => scheduleImpact(request, tasks), [request, tasks]);
+  const projects = useAllProjects();
+  const calendars = useCalendars();
+  const impact = useMemo(() => scheduleImpact(request, tasks, projects, calendars), [request, tasks, projects, calendars]);
   if (!impact || (!impact.successors && !impact.deliveries)) return null;
   const { successors, deliveries } = impact;
   return (
@@ -27,7 +29,7 @@ function ImpactNotes({ request, onOpenTask }) {
           {successors.length ? <Icons.Alert size={14} aria-hidden="true" /> : <Icons.Check size={14} aria-hidden="true" />}
           {successors.length ? (
             <span>
-              Yeni bitiş, ardıl görevin başlangıcını geçiyor: <button type="button" onClick={() => onOpenTask(successors[0].id)}>{successors[0].task}</button>
+              Yeni bitiş, ardıl görevin başlangıcını geçiyor: <button type="button" disabled={busy} onClick={() => onOpenTask(successors[0].id)}>{successors[0].task}</button>
               {successors.length > 1 && ` ve ${successors.length - 1} görev daha`}
             </span>
           ) : 'Görebildiğiniz ardıl görevlerle çakışmıyor'}
@@ -49,8 +51,8 @@ function ImpactNotes({ request, onOpenTask }) {
  * Aynı içerik iki yerde çizilir: bildirimden ve dar ekranda pencerede, Talepler
  * sayfasında ise listenin yanında (`inline`). Karar akışı ikisinde de aynıdır.
  */
-export function ScheduleRequestDetails({ request: requestProp, onClose, onDecide, onOpenTask, restoreFocusRef, inline = false, onNext = null }) {
-  const [message, setMessage] = useState('');
+export function ScheduleRequestDetails({ request: requestProp, onClose, onDecide, onOpenTask, restoreFocusRef, inline = false, draft, changeDraft, locked = false, onNext = null }) {
+  const [message, setMessage] = useState(draft?.message || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -126,25 +128,25 @@ export function ScheduleRequestDetails({ request: requestProp, onClose, onDecide
         {!inline && <button ref={closeRef} className="icon-btn" type="button" onClick={onClose} aria-label="Kapat" disabled={busy}><Icons.Close size={15} /></button>}
       </RequestHead>
 
-      <RequestTask request={request} disabled={busy} onOpen={() => openTask(request.taskId)} />
+      <RequestTask request={request} disabled={busy || locked} onOpen={() => openTask(request.taskId)} />
       <RequestQuote quiet="Talep notu eklenmedi.">{request.requesterMessage}</RequestQuote>
       <PlanShift current={current} proposed={proposed} />
       <DateComparison current={current} proposed={proposed} caption="Talep tarih karşılaştırması" />
-      {request.status === 'PENDING' && <ImpactNotes request={request} onOpenTask={openTask} />}
+      {request.status === 'PENDING' && <ImpactNotes busy={busy || locked} request={request} onOpenTask={openTask} />}
       <RequestQuote label="Karar notu">{request.decisionMessage}</RequestQuote>
 
       {decisionAvailable && (
         <label className="schedule-message-field">
           <span>Yanıt notu <small>(isteğe bağlı)</small></span>
-          <textarea className="input" rows={2} maxLength={2000} name="scheduleDecisionNote" value={message} disabled={busy} onChange={(event) => setMessage(event.target.value)} />
+          <textarea className="input" rows={2} maxLength={2000} name="scheduleDecisionNote" value={message} disabled={busy || locked} onChange={(event) => { setMessage(event.target.value); changeDraft?.({ message: event.target.value }); }} />
         </label>
       )}
       {error && <div className="schedule-modal-error" role="alert"><Icons.Alert size={13} /> {error}</div>}
       {notice && <div className="schedule-modal-error" role="status"><Icons.Alert size={13} /> {notice}</div>}
       <footer className="schedule-modal-actions">
         {decisionAvailable && <>
-          <button className="btn" type="button" disabled={busy} onClick={() => decide('REJECT')}>Reddet</button>
-          <button className="btn primary" type="button" disabled={busy} aria-busy={busy} onClick={() => decide('ACCEPT')}>
+          <button className="btn" type="button" disabled={busy || locked} onClick={() => decide('REJECT')}>Reddet</button>
+          <button className="btn primary" type="button" disabled={busy || locked} aria-busy={busy} onClick={() => decide('ACCEPT')}>
             <Icons.Check size={13} /> {busy ? 'Kaydediliyor…' : 'Kabul et'}
           </button>
         </>}

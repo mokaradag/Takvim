@@ -53,7 +53,7 @@ export function TrendChart({ model }) {
         </svg>
         {weeks.map((week, index) => (
           <TaskMark
-            key={index}
+            key={+week.end}
             className="is-band"
             title={`${fmtAxisDate(week.start)}–${fmtAxisDate(week.end)} arasında tamamlanan`}
             items={week.done}
@@ -171,12 +171,28 @@ function placeLabels(projects, { x, y, left, right, narrow }) {
   });
 }
 
-const healthItems = (row) => (row.overdue.length ? row.overdue : row.open);
+const healthItems = (row) => row.members.flatMap((item) => item.overdue.length ? item.overdue : item.open);
+
+function healthPoints(rows) {
+  const points = new Map();
+  // Sağlık sıralamasında ilk proje en yüksek riski taşır.
+  for (const row of rows) {
+    const key = [row.expected, row.progress].join('/');
+    if (!points.has(key)) points.set(key, { ...row, members: [], overdue: [], items: [] });
+    const point = points.get(key);
+    point.members.push(row);
+    point.overdue.push(...row.overdue);
+    point.items.push(...row.items);
+  }
+  return Array.from(points.values(), (point) => ({
+    ...point, name: point.members.map((row) => row.name).join(', ')
+  }));
+}
 
 /** Plana göre beklenen ile gerçekleşen tamamlanma. Köşegenin altı planın gerisidir. */
 export function HealthChart({ model }) {
   const [ref, width, height] = useSize();
-  const { rows } = model;
+  const rows = healthPoints(model.rows);
   const left = 38;
   const plotWidth = width - left - 12;
   const plotHeight = height - 36;
@@ -204,7 +220,7 @@ export function HealthChart({ model }) {
             className={`is-point is-${row.health}`}
             title={row.name}
             items={healthItems(row)}
-            find={(next) => { const current = next.rows.find((item) => item.id === row.id); return current && healthItems(current); }}
+            find={(next) => { const current = healthPoints(next.rows).find((item) => item.members.some((member) => member.id === row.id)); return current && healthItems(current); }}
             label={`${row.name}: tamamlanan yüzde ${row.progress}, plana göre yüzde ${row.expected}, ${HEALTH_LABELS[row.health]}`}
             style={{ left: x(row.expected), top: y(row.progress) }}
             summary={<NumberTip rows={[['Tamamlanan', `%${row.progress}`], ['Plana göre', `%${row.expected}`], ['Geciken', `${row.overdue.length} / ${row.items.length} görev`], ['Durum', HEALTH_LABELS[row.health]]]} />}
@@ -235,6 +251,7 @@ export function ColumnRow({ columns, find }) {
 
 /** Teslim yoğunluğu: önümüzdeki dört haftanın iş günleri. */
 export function DensityChart({ model }) {
+  const { today } = useHome();
   const [ref, width, height] = useSize();
   const { days } = model;
   const step = width / Math.max(1, days.length);
@@ -256,13 +273,13 @@ export function DensityChart({ model }) {
                 {monday && index > 0 && <line x1={index * step} x2={index * step} y1="8" y2={22 + plot} className="viz-grid" />}
                 {barHeight > 0 && <path d={roundedColumn(x - bar / 2, 22 + plot - barHeight, bar, barHeight, 4)} className={`viz-column is-plan${busiest ? ' is-last' : ''}`} />}
                 {busiest && <text x={x} y={16 + plot - barHeight} className="viz-value">{day.items.length}</text>}
-                {monday && <text x={index * step + 2} y={height - 6} className="is-start">{index === 0 ? 'Bugün' : fmtAxisDate(day.date)}</text>}
+                {monday && <text x={index * step + 2} y={height - 6} className="is-start">{+day.date === +today ? 'Bugün' : fmtAxisDate(day.date)}</text>}
               </g>
             );
           })}
         </svg>
         {days.map((day, index) => (
-          <TaskMark key={index} className="is-band" title={`${fmt(day.date)} teslimleri`} items={day.items} find={(next) => next.days.find((item) => +item.date === +day.date)?.items} label={`${fmt(day.date)}: ${day.items.length} teslim`} style={{ left: index * step, width: step }} />
+          <TaskMark key={+day.date} className="is-band" title={`${fmt(day.date)} teslimleri`} items={day.items} find={(next) => next.days.find((item) => +item.date === +day.date)?.items} label={`${fmt(day.date)}: ${day.items.length} teslim`} style={{ left: index * step, width: step }} />
         ))}
       </>}
     </div>
@@ -341,8 +358,7 @@ export function CurveChart({ model }) {
 
 /** Ay ızgarası: teslim sayısı, tatil ve kilometre taşları. */
 export function MonthCalendar() {
-  const { horizonTasks, today, calendar } = useHome();
-  const [shift, setShift] = useState(0);
+  const { horizonTasks, today, calendar, shift = 0, setShift } = useHome();
   const month = new Date(today.getFullYear(), today.getMonth() + shift, 1);
   const days = monthGrid(horizonTasks, month, today, calendar);
   const holidays = days.filter((day) => day.inMonth && day.holiday);

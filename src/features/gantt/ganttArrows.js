@@ -13,7 +13,10 @@ function corners({ fromX, fromY, toX, toY, fromSide, toSide }) {
     return [[fromX, fromY], [x, fromY], [x, toY], [toX, toY]];
   }
   const leave = fromSide === 'R' ? fromX + STUB : fromX - STUB;
-  if (fromSide === 'R' && toX > fromX) return [[fromX, fromY], [leave, fromY], [leave, toY], [toX, toY]];
+  if (fromSide === 'R' && toX > fromX) {
+    const turn = Math.min(leave, (fromX + toX) / 2);
+    return [[fromX, fromY], [turn, fromY], [turn, toY], [toX, toY]];
+  }
   const enter = toSide === 'L' ? toX - STUB : toX + STUB;
   const middle = (fromY + toY) / 2;
   return [[fromX, fromY], [leave, fromY], [leave, middle], [enter, middle], [enter, toY], [toX, toY]];

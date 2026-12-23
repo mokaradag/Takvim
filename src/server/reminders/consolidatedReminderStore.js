@@ -1,4 +1,5 @@
 import 'server-only';
+import { ServerPersistenceError } from '../errors.js';
 import { snapshotOperations } from '../observability/telemetryRegistry.js';
 import { sql } from '../db/pool.js';
 import { canonicalActualId } from '../../domain/identity/actualId.js';
@@ -252,7 +253,16 @@ const MAX_INT = 2147483647;
 
 /** Adresten gelen süzgeçler; tanınmayan değer süzgeç sayılmaz. */
 function historyFilters({ from, to, category, result, ...counts } = {}) {
-  const day = (value) => (/^20\d{2}-\d{2}-\d{2}$/.test(value || '') && date(value)?.startsWith(value) ? value : null);
+  const day = (value) => {
+    if (!value) return null;
+    const parsed = new Date(value);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(parsed.getTime())
+      || parsed.toISOString().slice(0, 10) !== value) return null;
+    if (value < '0001-01-02' || value > '9999-12-30') {
+      throw new ServerPersistenceError('MUTATION_FAILED', 'Gönderim geçmişi için geçerli bir tarih girin.');
+    }
+    return value;
+  };
   return {
     firstDay: day(from), lastDay: day(to),
     categoryMask: REMINDER_CATEGORY_BITS.get(category) ?? null,

@@ -1,11 +1,12 @@
 import { ORGANIZATION_PATH_SEPARATOR, directorateKey, orgKeyLabel, organizationValue, unitKey } from '../../domain/organization/organizationHierarchy.js';
 import { resolvePriority, PRIORITIES } from '../../domain/constants/index.js';
-import { depId, relTypeOf } from '../../scheduling/dependencies/index.js';
+import { depId, finishStartBound, relTypeOf } from '../../scheduling/dependencies/index.js';
 import { addDays, diffDays, endOfWeek, fmtISO, parseDate, startOfWeek } from '../../scheduling/dates/index.js';
-import { holidayFor, isWorkingDay } from '../../scheduling/calendars/index.js';
+import { holidayFor, isWorkingDay, resolveTaskCalendar, DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
 import { taskCompletionDate } from '../../scheduling/metrics/index.js';
 import { normalizeRecurrenceRule } from '../../scheduling/recurrence/index.js';
-import { dailyLoad } from './horizon.js';
+import { loadDayReader } from '../team/teamLoad.js';
+import { taskCompletionRate } from '../../scheduling/metrics/taskCompletionRate.js';
 import { STATUS_DISTRIBUTION_BUCKETS, selectStatusDistribution } from './statusDistribution.js';
 import { assigneeKey, personIndexes, taskAssigneeEntries } from './workloadProjection.js';
 
@@ -19,7 +20,7 @@ import { assigneeKey, personIndexes, taskAssigneeEntries } from './workloadProje
 export const isOpen = (task) => task.status !== 'done';
 export const isLate = (task, today) => isOpen(task) && Boolean(task.targetFinish) && diffDays(task.targetFinish, today) < 0;
 const isMilestone = (task) => Boolean(task.milestone || task.isMilestone);
-export const percent = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
+export const percent = taskCompletionRate;
 const byText = (left, right) => String(left).localeCompare(String(right), 'tr');
 
 function groupBy(items, key) {
@@ -68,7 +69,7 @@ export function projectHealth(tasks, today) {
       const due = task.plannedFinish || task.targetFinish;
       return due && diffDays(due, today) <= 0;
     });
-    const finishes = items.map((task) => task.plannedFinish || task.targetFinish).filter(Boolean).sort();
+    const finishes = items.map((task) => task.plannedFinish).filter(Boolean).sort();
     return {
       id,
       name: items[0].proje || items[0].projectCode || id,
@@ -78,6 +79,7 @@ export function projectHealth(tasks, today) {
       overdue,
       done: items.filter((task) => !isOpen(task)).length,
       progress: percent(items.filter((task) => !isOpen(task)).length, items.length),
+      expectedCount: expected.length,
       expected: percent(expected.length, items.length),
       finish: finishes.at(-1) || null,
       health: healthLevel(overdue.length, items.length)
@@ -91,7 +93,7 @@ export function projectHealth(tasks, today) {
  * Bitmemiş öncülü olan görevler. Öncül sayısına tamamlanmış öncüller girmez.
  * Gün payı yalnızca "bitince başla" ilişkisinde ve iki tarih de varken hesaplanır.
  */
-export function dependencyRisks(tasks, workspaceTasks, today) {
+export function dependencyRisks(tasks, workspaceTasks, today, projects = [], calendars = []) {
   const byId = new Map(workspaceTasks.map((task) => [task.id, task]));
   return tasks.filter(isOpen).flatMap((task) => {
     const blocking = (task.deps || [])
@@ -101,7 +103,8 @@ export function dependencyRisks(tasks, workspaceTasks, today) {
     const links = blocking.map(({ dependency, predecessor }) => {
       const comparable = relTypeOf(dependency) === 'FS' && task.plannedStart && predecessor.plannedFinish;
       const ready = comparable && diffDays(predecessor.plannedFinish, today) > 0 ? predecessor.plannedFinish : fmtISO(today);
-      return { predecessor, gapDays: comparable ? diffDays(task.plannedStart, ready) - 1 : null };
+      const bound = comparable && finishStartBound(ready, dependency, resolveTaskCalendar(task, projects, calendars));
+      return { predecessor, gapDays: bound ? diffDays(task.plannedStart, bound) : null };
     }).sort((left, right) => (left.gapDays ?? Infinity) - (right.gapDays ?? Infinity));
     return [{ task, ...links[0], blockingCount: blocking.length }];
   }).sort((left, right) => (left.gapDays ?? Infinity) - (right.gapDays ?? Infinity) || right.blockingCount - left.blockingCount);
@@ -158,7 +161,7 @@ export function monthGrid(tasks, month, today, calendar) {
 export function openMilestones(tasks) {
   return tasks
     .filter((task) => isMilestone(task) && isOpen(task) && (task.targetFinish || task.plannedFinish || task.plannedStart))
-    .map((task) => ({ task, date: task.targetFinish || task.plannedFinish || task.plannedStart }))
+    .map((task) => ({ task, date: task.plannedFinish || task.plannedStart || task.targetFinish }))
     .sort((left, right) => String(left.date).localeCompare(String(right.date)));
 }
 
@@ -179,9 +182,10 @@ export function nextRecurrences(tasks) {
  */
 export function planCurve(tasks, today, points = 16) {
   const planned = tasks.map((task) => task.plannedFinish).filter(Boolean).map((value) => parseDate(value)).sort((a, b) => a - b);
-  const actual = tasks.map(taskCompletionDate).filter(Boolean).map((value) => parseDate(value)).sort((a, b) => a - b);
+  const actual = tasks.filter((task) => task.plannedFinish).map(taskCompletionDate).filter(Boolean).map((value) => parseDate(value)).sort((a, b) => a - b);
   if (planned.length < 2) return null;
-  const start = actual.length && actual[0] < planned[0] ? actual[0] : planned[0];
+  const first = actual.length && actual[0] < planned[0] ? actual[0] : planned[0];
+  const start = first >= today ? addDays(today, -1) : first;
   const end = planned.at(-1) > today ? planned.at(-1) : today;
   const span = diffDays(end, start);
   if (span < 1) return null;
@@ -222,7 +226,7 @@ export function onTimeDelivery(tasks, today, months = 6) {
 
 export function labelBreakdown(tasks, today) {
   return [...groupBy(tasks.filter(isOpen), (task) => String(task.keyword || '').trim()).entries()]
-    .map(([label, items]) => ({ id: label || '—', label: label || 'Etiketsiz', items, late: items.filter((task) => isLate(task, today)) }))
+    .map(([label, items]) => ({ id: label, label: label || 'Etiketsiz', items, late: items.filter((task) => isLate(task, today)) }))
     .sort((left, right) => right.items.length - left.items.length || byText(left.label, right.label));
 }
 
@@ -318,15 +322,17 @@ export function teamLoad(tasks, people, today, teamIds = null) {
 const AVAILABLE_WORKING_DAYS = 10;
 
 /** Önümüzdeki on iş gününde en az iş taşıyanlar; araya giren tatil aralığı uzatır. */
-export function availablePeople(load, today, projects, calendars) {
+export function availablePeople(load, today, projects, calendars, calendar = calendars?.length === 1 ? calendars[0] : DEFAULT_CALENDAR) {
   let days = 0;
-  for (let working = 0; working < AVAILABLE_WORKING_DAYS; days += 1) {
-    if (isWorkingDay(addDays(today, days))) working += 1;
+  for (let working = 0; working < AVAILABLE_WORKING_DAYS && days < 366; days += 1) {
+    if (isWorkingDay(addDays(today, days), calendar)) working += 1;
   }
   const frame = { start: today, days, today: 0 };
+  const daysOf = loadDayReader(frame, projects, calendars);
   return load.map((row) => {
-    const daily = dailyLoad(row.items, frame, projects, calendars);
-    return { ...row, daily, freeDays: daily.filter((count, day) => count === 0 && isWorkingDay(addDays(today, day))).length };
+    const daily = Array(days).fill(0);
+    for (const task of row.items) for (const day of daysOf(task)) daily[day] += 1;
+    return { ...row, daily, freeDays: daily.filter((count, day) => count === 0 && isWorkingDay(addDays(today, day), calendar)).length };
   }).sort((left, right) => right.freeDays - left.freeDays || left.items.length - right.items.length || byText(left.name, right.name));
 }
 
@@ -372,7 +378,7 @@ export function numberCards({ tasks, today }) {
     { id: 'all', label: 'Toplam görev', items: tasks, note: `%${distribution.completionRate} tamamlandı`, parts: shares, about: 'Seçili odaktaki açık ve tamamlanmış görevler. Tarih aralığı ve kurumsal süzgeç bu sayıyı daraltır.' },
     card('overdue', 'Geciken', oldest ? `En eskisi ${oldest} gün` : 'Geciken iş yok', 'Termini geçmiş ve hâlâ tamamlanmamış görevler.'),
     card('in_progress', 'Devam eden', dueToday ? `${dueToday} tanesi bugün teslim` : 'Bugün teslim yok', 'Üzerinde çalışılan ve termini geçmemiş görevler. Termini geçenler “Geciken” kartında sayılır; dört durum kartının toplamı her zaman toplam görev sayısına eşittir.'),
-    card('todo', 'Yapılacak', `${startingSoon(of('todo'), today).length} tanesi bu hafta başlıyor`, 'Henüz başlanmamış ve termini geçmemiş görevler.'),
+    card('todo', 'Yapılacak', `${startingSoon(of('todo'), today).length} tanesi yedi gün içinde başlıyor`, 'Henüz başlanmamış ve termini geçmemiş görevler.'),
     card('done', 'Tamamlanan', `Son 7 günde ${lastWeek}`, 'Durumu “Tamamlandı” olarak işaretlenmiş görevler.')
   ];
 }

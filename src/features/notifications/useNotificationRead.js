@@ -34,6 +34,7 @@ export function useNotificationRead(markNotifications, refresh, refreshInbox = n
     }
     if (message && sequence === markSequence.current) setFailedMark({ item, message, refreshOnly });
     refresh();
+    return !message || refreshOnly;
   };
   const retryRefresh = async () => {
     const sequence = ++markSequence.current;

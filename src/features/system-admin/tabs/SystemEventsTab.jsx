@@ -79,7 +79,7 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
         setAcknowledgeError(response?.message || 'Uyarı onaylanamadı.');
         return false;
       }
-      await resource.refresh();
+      await resource.refresh(true);
       return true;
     } finally {
       acknowledgeLockRef.current = false;
@@ -272,9 +272,8 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
         title="Olay geçmişi"
         description={`${total} kayıt`}
         loading={resource.loading}
-        error={requestError}
-        empty={!resource.loading && !requestError && events.length === 0}
-        emptyMessage="Seçilen süzgeçlerle olay bulunamadı."
+        empty={false} error={requestError}
+
       >
         <div className="sysadmin-table-wrap">
           {/* Tabloya ERİŞİLEBİLİR AD verilir: ekran okuyucu ile tablo tablo
@@ -289,6 +288,7 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
               </tr>
             </thead>
             <tbody>
+              {!requestError && !resource.loading && !events.length && <tr><td colSpan={columns.length + 1}>Seçilen süzgeçlerle olay bulunamadı.</td></tr>}
               {events.map((event) => (
                 <tr key={event.id}>
                   <td className="muted">{formatRelativeTime(event.occurredAt)}</td>

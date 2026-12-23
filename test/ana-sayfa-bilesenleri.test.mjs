@@ -119,7 +119,7 @@ test('durum kartları birbirini dışlar ve toplamları görev sayısıdır', ()
   assert.equal(cards.overdue.items.length + cards.in_progress.items.length + cards.todo.items.length + cards.done.items.length, cards.all.items.length);
   assert.equal(cards.overdue.note, 'En eskisi 6 gün');
   assert.equal(cards.in_progress.note, '1 tanesi bugün teslim');
-  assert.equal(cards.todo.note, '1 tanesi bu hafta başlıyor');
+  assert.equal(cards.todo.note, '1 tanesi yedi gün içinde başlıyor');
   assert.equal(cards.done.note, 'Son 7 günde 1');
 });
 
@@ -273,12 +273,12 @@ test('müdürlüğü tanımsız iki kişinin aynı adlı birimleri direktörlük
   assert.notEqual(units[0].id, units[1].id);
 });
 
-test('etiketi olmayan iş kaybolmaz; kilometre taşları terminle sıralanır', () => {
+test('etiketi olmayan iş kaybolmaz; kilometre taşları plan bitişiyle sıralanır', () => {
   assert.deepEqual(labelBreakdown([work('a', { keyword: 'Test' }), work('b', { keyword: ' ' })], TODAY).map((row) => row.label), ['Etiketsiz', 'Test']);
   assert.deepEqual(openMilestones([
     work('b', { milestone: true, plannedFinish: '2026-10-01' }), work('a', { milestone: true, targetFinish: '2026-09-20', plannedFinish: '2026-11-01' }),
     work('c', { milestone: true }), work('d', { milestone: true, status: 'done', targetFinish: '2026-09-01' })
-  ]).map((row) => row.task.id), ['a', 'b']);
+  ]).map((row) => row.task.id), ['b', 'a']);
 });
 
 /* ── Sütun süzgeci ───────────────────────────────────────────── */
@@ -298,6 +298,8 @@ const names = (rows) => rows.map((row) => row.name);
 
 test('sütun süzgeçleri birlikte uygulanır ve Türkçe harfi doğru karşılaştırır', () => {
   const by = (filters) => names(ROWS.filter((row) => matchesColumns(row, COLUMNS, filters, null, TODAY)));
+  assert.ok(matchesColumn({ name: 'KPI raporu' }, COLUMNS[0], 'kpi', TODAY));
+  assert.ok(matchesColumn({ name: 'API entegrasyonu' }, COLUMNS[0], 'api', TODAY));
   assert.deepEqual(by({ name: 'i' }), ['İzmir']);
   assert.deepEqual(by({ name: 'I' }), ['ıspanak']);
   assert.deepEqual(by({ level: ['düşük'], day: { mode: 'before', to: '2026-09-15' } }), ['İzmir']);

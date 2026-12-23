@@ -32,7 +32,7 @@ export function useAdminResource(loader, { intervalMs = 10000, enabled = true } 
   const mountedRef = useRef(true);
   const lastUpdatedRef = useRef(null);
   const refreshRef = useRef(() => Promise.resolve());
-  const refresh = useCallback(() => refreshRef.current(), []);
+  const refresh = useCallback((afterWrite = false) => refreshRef.current(afterWrite === true), []);
   const refreshSignal = useContext(AdminRefreshContext);
   const seenSignalRef = useRef(refreshSignal);
 
@@ -112,9 +112,9 @@ export function useAdminResource(loader, { intervalMs = 10000, enabled = true } 
       });
       return polling;
     };
-    const explicitRefresh = () => {
+    const explicitRefresh = (afterWrite = false) => {
       if (cancelled) return Promise.resolve();
-      if (refreshing) return refreshing;
+      if (refreshing) return afterWrite ? refreshing.then(() => explicitRefresh()) : refreshing;
       clearTimeout(timer);
       // Elle yenileme, mutasyondan önce başlamış yanıtla tamamlanmaz.
       refreshing = load(true).finally(() => {
@@ -145,8 +145,8 @@ export function useAdminResource(loader, { intervalMs = 10000, enabled = true } 
   useEffect(() => {
     if (seenSignalRef.current === refreshSignal) return;
     seenSignalRef.current = refreshSignal;
-    refresh();
-  }, [refresh, refreshSignal]);
+    refreshRef.current();
+  }, [refreshSignal]);
 
   return {
     data: state.data,

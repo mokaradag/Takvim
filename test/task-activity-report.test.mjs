@@ -96,7 +96,8 @@ test('görev adı araması bütün dönemi ve eski adları tarar; yetki kapsamı
     assert.equal(await total('ısparta'), 1);
     assert.equal(await total('%'), 0);
   } finally { await stack.dispose(); }
-  assert.equal(normalizeActivityQuery({ ...range, taskText: 'a'.repeat(500) }, { isExecutive: false }).taskText.length, 200);
+  assert.equal(normalizeActivityQuery({ ...range, taskText: 'a'.repeat(200) }, { isExecutive: false }).taskText.length, 200);
+  assert.throws(() => normalizeActivityQuery({ ...range, taskText: 'a'.repeat(201) }, { isExecutive: false }), /200 karakter/);
 });
 
 test('yönetici ekip aktörünü görür; çalışanın ilgisiz görevi ve başka aktör kapsamı açmaz', async () => {

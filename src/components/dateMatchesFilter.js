@@ -101,8 +101,8 @@ export function datePresetRange(preset, referenceDay = today()) {
     ['lastMonth', () => month(-1)],
     ['thisMonth', () => month(0)],
     ['nextMonth', () => month(1)],
-    ['last7', () => [addDays(t, -7), t]],
-    ['last30', () => [addDays(t, -30), t]],
+    ['last7', () => [addDays(t, -6), t]],
+    ['last30', () => [addDays(t, -29), t]],
     ['next30', () => [t, addDays(t, 30)]]
   ]);
   const range = ranges.get(preset);

@@ -10,7 +10,9 @@ import {
   REQUEST_INBOX_CATEGORIES,
   REQUEST_INBOX_CATEGORY_LABELS
 } from '../../domain/notifications/requestInbox.js';
-import { fmt } from '../../scheduling/dates/index.js';
+import { businessDate } from '../../domain/calendar/businessDate.js';
+import { DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
+import { fmt, parseDate } from '../../scheduling/dates/index.js';
 import { SCHEDULE_STATUS_LABELS, requestStatusIcon } from '../notifications/notificationCenterItems.js';
 import { SCHEDULE_DATE_ROWS, dateDifference, requestDates, scheduleDifferenceSummary } from './scheduleChangePresentation.js';
 
@@ -196,16 +198,17 @@ function scheduleShift(item) {
 export function requestTime(value, now = new Date()) {
   if (!value) return '';
   const at = new Date(value);
-  const day = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  if (!Number.isFinite(at.getTime())) return '';
+  const day = (date) => parseDate(businessDate(date));
   const days = Math.round((day(now) - day(at)) / 86400000);
-  if (days === 0) return at.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  if (days === 0) return at.toLocaleTimeString('tr-TR', { timeZone: DEFAULT_CALENDAR.timezone, hour: '2-digit', minute: '2-digit' });
   if (days === 1) return 'Dün';
-  if (days > 1 && days < 7) return at.toLocaleDateString('tr-TR', { weekday: 'long' });
+  if (days > 1 && days < 7) return at.toLocaleDateString('tr-TR', { timeZone: DEFAULT_CALENDAR.timezone, weekday: 'long' });
   return fmt(day(at));
 }
 
 export function dateTime(value) {
-  return value ? new Date(value).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+  return value ? new Date(value).toLocaleString('tr-TR', { timeZone: DEFAULT_CALENDAR.timezone, dateStyle: 'short', timeStyle: 'short' }) : '—';
 }
 
 function scheduleRow(item) {

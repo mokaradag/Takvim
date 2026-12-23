@@ -3,7 +3,9 @@ import { useCallback, useMemo, useState } from 'react';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { Icons } from '../../components/icons';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
-import { DEFAULT_CALENDAR } from '../../scheduling/calendars';
+import { matchesOrgFilter } from '../../domain/organization/organizationHierarchy.js';
+import { useTaskOrganizationSelection } from '../tasks/TaskOrganizationFilterContext.jsx';
+import { DEFAULT_CALENDAR, resolveProjectCalendar } from '../../scheduling/calendars';
 import { parseDate } from '../../scheduling/dates';
 import { useAppState } from '../../state/AppStateProvider';
 import {
@@ -44,7 +46,7 @@ export function DashboardView({
   const assignmentCoordinations = useAssignmentCoordinations();
   const scheduleSummary = useScheduleRequestSummary();
   const notificationSummary = useNotificationSummary();
-  const { currentUser, isExecutive, baselines, taskBaselineSnapshots } = useAppState();
+  const { workspace, currentUser, isExecutive, baselines, taskBaselineSnapshots } = useAppState();
   const { openTask } = useTaskActions();
   const focus = resolveHomeFocus(focusPreference, { isExecutive });
   const widgetStyle = resolveWidgetStyle(widgetStylePreference);
@@ -80,6 +82,10 @@ export function DashboardView({
     [allTasks, organizationTaskIds]
   );
 
+  const selection = useTaskOrganizationSelection();
+  const availableTeam = useMemo(() => teamIds && new Set(people.filter((person) =>
+    teamIds.has(String(person.id)) && (!selection || matchesOrgFilter(person, selection))).map((person) => String(person.id))), [people, selection, teamIds]);
+  const [shift, setShift] = useState(0);
   const [editing, setEditing] = useState(false);
   const [detail, setDetail] = useState(null);
   const [enlarged, setEnlarged] = useState(null);
@@ -90,17 +96,18 @@ export function DashboardView({
   const home = useMemo(() => ({
     tasks, horizonTasks, workspaceTasks, people, teamIds, projects, calendars, schedule,
     baselines, snapshots: taskBaselineSnapshots,
-    calendar: calendars?.[0] || DEFAULT_CALENDAR,
+    calendar: resolveProjectCalendar(workspace?.selectedProject, calendars, calendars?.length === 1 ? calendars[0] : DEFAULT_CALENDAR),
+    availableTeam, shift, setShift,
     requests: { scheduleRequests, assignmentCoordinations, scheduleSummary, notificationSummary, connected: dataMode === 'actual' },
     today: today_, focus, planDetails, widgetStyle, currentUserId: currentUser?.id,
     openTask, openDetail, navigate: onNavigate
-  }), [tasks, horizonTasks, workspaceTasks, people, teamIds, projects, calendars, schedule, baselines, taskBaselineSnapshots,
+  }), [workspace?.selectedProject, availableTeam, shift, tasks, horizonTasks, workspaceTasks, people, teamIds, projects, calendars, schedule, baselines, taskBaselineSnapshots,
     scheduleRequests, assignmentCoordinations, scheduleSummary, notificationSummary, dataMode, today_, focus, planDetails, widgetStyle,
     currentUser?.id, openTask, openDetail, onNavigate]);
 
   const items = useMemo(() => homeLayoutFor(layout, focus), [layout, focus]);
   const detailTasks = useMemo(
-    () => (detail ? detail.pick?.(home) ?? workspaceTasks.filter((task) => detail.ids.has(task.id)) : []),
+    () => (detail ? detail.pick ? detail.pick(home) || [] : workspaceTasks.filter((task) => detail.ids.has(task.id)) : []),
     [detail, home, workspaceTasks]
   );
 

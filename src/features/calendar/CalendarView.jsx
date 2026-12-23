@@ -55,7 +55,7 @@ export function CalendarView({ t, setTweak, monthRef }) {
 
   useEffect(() => {
     const onKey = (e) => {
-      if (dayOpen || jumpOpen || e.defaultPrevented || e.target?.closest?.('.plan-views')) return;
+      if (dayOpen || jumpOpen || e.defaultPrevented || e.target?.closest?.('.plan-views, .task-window')) return;
       if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
       if (e.key === 'ArrowLeft') goPrev();
       else if (e.key === 'ArrowRight') goNext();

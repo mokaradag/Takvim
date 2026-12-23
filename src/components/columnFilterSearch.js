@@ -32,6 +32,6 @@ export function matchesOptionQuery(option, query) {
     .filter((value) => value != null && value !== '')
     .some((value) => {
       const [turkish, invariant] = folds(value);
-      return turkish.includes(turkishNeedle) || invariant.includes(invariantNeedle);
+      return turkish.includes(turkishNeedle) || (raw.length > 1 && invariant.includes(invariantNeedle));
     });
 }

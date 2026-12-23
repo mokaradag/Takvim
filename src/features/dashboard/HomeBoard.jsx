@@ -115,13 +115,15 @@ export function HomeBoard({ items, scope, editing, onChange, widgetStyle, onWidg
   const [draggingId, setDraggingId] = useState(null);
   const [previous, setPrevious] = useState(null);
   const [message, setMessage] = useState('');
+  const cleanup = useRef(null);
+  useLayoutEffect(() => () => cleanup.current?.(), []);
   const latest = useRef(items);
   latest.current = items;
   const visible = items.filter((item) => widgetAvailable(widgetById(item.id), scope));
   useSlide(grid, [items, editing], reduced, draggingId);
 
   const change = (next) => {
-    if (next === latest.current) return;
+    if (next === latest.current || JSON.stringify(next) === JSON.stringify(latest.current)) return;
     setPrevious(latest.current);
     onChange(next);
   };
@@ -130,6 +132,7 @@ export function HomeBoard({ items, scope, editing, onChange, widgetStyle, onWidg
 
   const startDrag = (id) => (event) => {
     if (event.button) return;
+    cleanup.current?.();
     const handle = event.currentTarget;
     const { pointerId } = event;
     const before = latest.current;
@@ -158,12 +161,16 @@ export function HomeBoard({ items, scope, editing, onChange, widgetStyle, onWidg
     };
     const end = (point) => {
       if (point.pointerId !== pointerId) return;
+      cleanup.current();
+      setDraggingId(null);
+      if (latest.current !== before) setPrevious(before);
+    };
+    cleanup.current = () => {
       active = false;
       document.removeEventListener('pointermove', move);
       document.removeEventListener('pointerup', end);
       document.removeEventListener('pointercancel', end);
-      setDraggingId(null);
-      if (latest.current !== before) setPrevious(before);
+      cleanup.current = null;
     };
     document.addEventListener('pointermove', move);
     document.addEventListener('pointerup', end);

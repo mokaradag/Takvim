@@ -39,7 +39,7 @@ function AgingColumns({ model }) {
   );
 }
 
-const behind = (rows) => rows.filter((row) => row.progress < row.expected).length;
+const behind = (rows) => rows.filter((row) => row.done < row.expectedCount).length;
 
 /* Tablo görünümünün sütunları; süzgeç türü sütunun taşıdığı değerden bellidir. */
 const text = (key, label, value) => ({ key, label, type: 'text', value });
@@ -72,7 +72,7 @@ export const WIDGET_VIEWS = Object.freeze({
   upcoming: {
     View: UpcomingList,
     fluid: true,
-    select: ({ tasks, today }) => ({ tasks: sortByDue(tasks.filter((task) => isOpen(task) && task.targetFinish && diffDays(task.targetFinish, today) >= 0)) }),
+    select: ({ horizonTasks, today }) => ({ tasks: sortByDue(horizonTasks.filter((task) => isOpen(task) && task.targetFinish && diffDays(task.targetFinish, today) >= 0)) }),
     finding: ({ tasks }, { today }) => {
       const soon = tasks.filter((task) => diffDays(task.targetFinish, today) < 3).length;
       return soon ? `Üç gün içinde ${soon} teslim` : 'Üç gün içinde teslim yok';
@@ -99,11 +99,11 @@ export const WIDGET_VIEWS = Object.freeze({
   },
   calendar: {
     View: MonthCalendar,
-    select: ({ horizonTasks, today }) => ({ count: horizonTasks.filter((task) => {
+    select: ({ horizonTasks, today, shift = 0 }) => ({ count: horizonTasks.filter((task) => {
       const due = task.targetFinish ? parseDate(task.targetFinish) : null;
-      return due && isOpen(task) && due.getMonth() === today.getMonth() && due.getFullYear() === today.getFullYear();
+      return due && isOpen(task) && due.getMonth() + 12 * due.getFullYear() === today.getMonth() + shift + 12 * today.getFullYear();
     }).length }),
-    finding: ({ count }) => (count ? `Bu ay ${count} açık teslim` : 'Bu ay açık teslim yok'),
+    finding: ({ count }) => (count ? `Seçilen ayda ${count} açık teslim` : 'Seçilen ayda açık teslim yok'),
     about: 'Günün altındaki sayı o gün termini olan görevlerdir. Baklava kilometre taşını, soluk gün tatili gösterir.'
   },
   decisions: {
@@ -136,7 +136,7 @@ export const WIDGET_VIEWS = Object.freeze({
     table: ({ weeks }) => ({
       rows: [...weeks].reverse(),
       columns: [
-        { ...day('start', 'Dönem', (week) => fmtISO(week.start)), align: undefined, firstSort: 'desc', render: (week) => `${fmtAxisDate(week.start)} – ${fmtAxisDate(week.end)}` },
+        { key: 'start', label: 'Dönem', type: 'multi', sortValue: (week) => fmtISO(week.start), value: (week) => `${fmt(week.start)} – ${fmt(week.end)}`, align: undefined, firstSort: 'desc', render: (week) => `${fmtAxisDate(week.start)} – ${fmtAxisDate(week.end)}` },
         count('done', 'Tamamlanan', (week) => week.done.length),
         count('due', 'Termini gelen', (week) => week.due.length)
       ]
@@ -181,13 +181,13 @@ export const WIDGET_VIEWS = Object.freeze({
   ontime: {
     View: OnTimeChart,
     select: ({ tasks, today }) => ({ delivery: onTimeDelivery(tasks, today) }),
-    finding: ({ delivery }) => (delivery.late.length ? `${delivery.late.length} iş terminini aştı` : 'Biten işler termininde'),
+    finding: ({ delivery }) => (!delivery.total ? 'Karşılaştırılabilir teslim yok' : delivery.late.length ? `${delivery.late.length} iş terminini aştı` : 'Biten işler termininde'),
     legend: [['is-done', 'Termininde'], ['is-late', 'Gecikmeli']],
     about: 'Son altı ayda biten işlerden gerçekleşen bitişi terminine yetişenlerin payı. Termini ya da bitişi bilinmeyen iş sayılmaz.',
     table: ({ delivery }) => ({
       rows: [...delivery.rows].reverse(),
       columns: [
-        { ...day('date', 'Ay', (row) => fmtISO(row.date)), align: undefined, firstSort: 'desc', render: (row) => row.date.toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' }) },
+        { key: 'date', label: 'Ay', type: 'multi', sortValue: (row) => fmtISO(row.date), value: (row) => row.date.toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' }), align: undefined, firstSort: 'desc', render: (row) => row.date.toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' }) },
         count('onTime', 'Termininde', (row) => row.onTime.length),
         count('late', 'Gecikmeli', (row) => row.late.length)
       ]
@@ -197,7 +197,7 @@ export const WIDGET_VIEWS = Object.freeze({
     View: LabelBars,
     select: ({ tasks, today }) => ({ rows: labelBreakdown(tasks, today) }),
     finding: ({ rows }) => {
-      const first = rows.find((row) => row.id !== '—');
+      const first = rows.find((row) => row.id !== '');
       return first ? `En çok açık iş: ${first.label}, ${first.items.length}` : 'Etiketli açık iş yok';
     },
     legend: [['is-late', 'Geciken'], ['is-progress', 'Açık']],
@@ -226,8 +226,8 @@ export const WIDGET_VIEWS = Object.freeze({
   available: {
     View: AvailableList,
     fluid: true,
-    select: ({ horizonTasks, people, today, teamIds, focus, projects, calendars }) => ({
-      rows: availablePeople(teamLoad(horizonTasks, people, today, focus === 'team' ? teamIds : null), today, projects, calendars)
+    select: ({ horizonTasks, people, today, teamIds, availableTeam, focus, projects, calendars, calendar }) => ({
+      rows: availablePeople(teamLoad(horizonTasks, people, today, focus === 'team' ? availableTeam || teamIds : null), today, projects, calendars, calendar)
     }),
     finding: ({ rows }) => (rows.length && rows[0].freeDays ? `${rows[0].name} en rahat kişi` : 'Boş günü olan kişi yok'),
     about: 'Önümüzdeki on iş gününde planlı işi en az olan kişiler. Planı olmayan iş yalnızca termin gününde sayılır; izinler bu hesapta yoktur.'
@@ -294,6 +294,7 @@ export const WIDGET_VIEWS = Object.freeze({
     View: SlipChart,
     select: ({ tasks, baselines, snapshots }) => ({ slips: baselineSlips(tasks, baselines, snapshots) }),
     finding: ({ slips }) => {
+      if (!slips.length) return 'Karşılaştırılabilir baz plan yok';
       const late = slips.filter((row) => row.slipDays > 0).length;
       return late ? `${late} iş baz plandan geride` : 'Baz plandan geride iş yok';
     },
@@ -335,7 +336,7 @@ export const WIDGET_VIEWS = Object.freeze({
   dependencies: {
     View: DependencyChain,
     fluid: true,
-    select: ({ tasks, workspaceTasks, today }) => ({ risks: dependencyRisks(tasks, workspaceTasks, today) }),
+    select: ({ tasks, workspaceTasks, today, projects, calendars }) => ({ risks: dependencyRisks(tasks, workspaceTasks, today, projects, calendars) }),
     finding: ({ risks }) => {
       const broken = risks.filter((risk) => risk.gapDays != null && risk.gapDays < 0).length;
       if (broken) return `${broken} geçiş çakışıyor`;
@@ -357,7 +358,7 @@ export const WIDGET_VIEWS = Object.freeze({
   },
   matrix: {
     View: UrgencyMatrix,
-    select: ({ tasks, today }) => ({ rows: urgencyMatrix(tasks, today) }),
+    select: ({ horizonTasks, today }) => ({ rows: urgencyMatrix(horizonTasks, today) }),
     finding: ({ rows }) => {
       const hot = rows.slice(0, 2).flatMap((row) => row.cells.slice(0, 2)).reduce((sum, cell) => sum + cell.items.length, 0);
       return hot ? `${hot} öncelikli iş acil` : 'Acil öncelikli iş yok';
@@ -381,7 +382,7 @@ export const WIDGET_VIEWS = Object.freeze({
     finding: ({ busiest }) => (busiest ? `En yoğun gün ${fmtAxisDate(busiest.date)}, ${busiest.items.length} teslim` : 'Dört hafta içinde teslim yok'),
     about: 'Önümüzdeki dört haftanın her iş günündeki açık teslimler. Üst üste gelen teslimleri erken gösterir.',
     table: ({ days }) => ({
-      rows: days.filter((item) => item.items.length),
+      rows: days,
       columns: [{ ...day('date', 'Gün', (item) => fmtISO(item.date)), align: undefined }, count('items', 'Teslim', (item) => item.items.length)]
     })
   }

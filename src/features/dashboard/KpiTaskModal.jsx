@@ -26,7 +26,7 @@ import { TaskBreakdown } from './TaskBreakdown.jsx';
 
 /** Sorumlusu olmayan işlerin kırılımdaki değeri; sicil olamayacak bir metindir. */
 const UNASSIGNED = 'sorumlusuz';
-const isUnassigned = (task) => !(task.assigneeIds || []).length && !(task.sorumlu || []).length;
+const isUnassigned = (task) => !Number(task.assigneeCount) && !(task.assigneeIds || []).length && !(task.sorumlu || []).length;
 const matchesAssignee = (task, assignee) => (assignee === UNASSIGNED
   ? isUnassigned(task)
   : (task.assigneeIds || []).map(String).includes(assignee));
@@ -97,7 +97,7 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
   const facets = useMemo(() => {
     const state = { filters: columnFilters, dateMode: DATE_MODE };
     return Object.fromEntries(FACET_KEYS.map((key) => [key,
-      taskTableFacetValues(candidates, state, key, referenceDay)
+      new Set([...taskTableFacetValues(candidates, state, key, referenceDay), ...(columnFilters[key] || [])])
     ]));
   }, [candidates, columnFilters, referenceDay]);
   const filterOptions = (key) => {
@@ -194,7 +194,7 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
     if (key === 'keyword') return task.keyword ? <TaskKeyword task={task} /> : '—';
     if (key === 'sorumlu') return <><AvatarStack names={task.sorumlu || []} personIds={task.assigneeIds} people={task.assigneeAvatarIdentities} max={3} /><span className="detail-assignee-names">{(task.sorumlu || []).join(', ') || '—'}</span></>;
     if (key === 'priority') return <PriorityLabel value={task.priority} />;
-    if (key === 'status') return <StatusPill task={task} />;
+    if (key === 'status') return <StatusPill task={task} referenceDay={referenceDay} />;
     return <TaskDate task={task} field={key} />;
   };
   return (

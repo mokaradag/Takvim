@@ -81,7 +81,7 @@ const OPERATION_COLUMNS = [
   ...['50', '95', '99'].map((rank) => measured(`p${rank}Ms`, `P${rank}`, (row) => percentileText(row[`p${rank}Ms`], row.percentilesApproximate), { unit: ' ms' })),
   measured('errorRate', 'Hata oranı', (row) => formatPercent(row.errorRate), {
     unit: ' %',
-    value: (row) => (row.errorRate == null ? null : row.errorRate * 100),
+    value: (row) => (row.errorRate == null ? null : Number((row.errorRate * 100).toFixed(1))),
   }),
   {
     key: 'lastSeenAt',

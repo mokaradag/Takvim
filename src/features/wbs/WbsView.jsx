@@ -553,7 +553,7 @@ export function WbsView() {
         <div className="wbs-toolbar-metrics">
           <TreeMetric icon={<Icons.Layers size={12} />} value={wbs.length} label="düğüm" />
           <TreeMetric icon={<Icons.Table size={12} />} value={tasks.length} label="aktivite" />
-          <TreeMetric icon={<Icons.ChevronDown size={12} />} value={rows.length} label="görünen satır" />
+          <TreeMetric icon={<Icons.ChevronDown size={12} />} value={rows.length} label="toplam açık satır" />
         </div>
 
         <div className="wbs-tree-controls" role="group" aria-label="Dağılım ağacı görünüm denetimleri">
@@ -698,7 +698,7 @@ export function WbsView() {
             <div className="wbs-tree-grid wbs-tree-head">
               <span>Dağılım ağacı</span><span>Aktivite</span><span>İlerleme</span><span>Plan Aralığı</span><span>İşlemler</span>
             </div>
-            <GrowingList items={rows}>{({ node, depth: rowDepth }) => {
+            <GrowingList items={rows} manual>{({ node, depth: rowDepth }) => {
               const rollup = rollups.get(node.id) || emptyWbsRollup(node.id);
               const hasChildren = (node.children || []).length > 0;
               const isReparenting = reparenting?.nodeId === node.id;

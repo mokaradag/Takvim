@@ -66,7 +66,7 @@ export function HorizonWidget({ large }) {
         teamIds={teamIds}
         today={today}
         // Başlık, dipnot ve küme adlarının yeri düşülür; kalanı satırlardır.
-        visibleRows={large ? undefined : fitRows(height ? Math.max(120, height - (focus === 'mine' ? 172 : 68)) : 0, 42, undefined)}
+        visibleRows={large ? Infinity : fitRows(height ? Math.max(120, height - (focus === 'mine' ? 172 : 68)) : 0, 42, undefined)}
         onOpenTask={openTask}
         onShowAll={() => (focus === 'mine'
           ? navigate('veri', { assigneeId: currentUserId, openOnly: true })
@@ -153,7 +153,7 @@ export function DecisionList({ model, large }) {
     <ul className="decision-list" ref={ref}>
       {rows.map((item) => (
         <li key={`${item.source}:${item.requestId || item.coordinationId || item.id}`}>
-          <button type="button" onClick={() => navigate('talepler')}>
+          <button type="button" onClick={() => navigate('talepler', { request: { source: item.source, id: item.requestId || item.coordinationId || item.id } })}>
             <Avatar name={item.requesterName} employeeNo={item.requesterSicil} size="sm" />
             <span className="decision-text"><b>{item.taskTitle || 'Silinen görev'}</b><small>{item.requesterName}</small></span>
             <Icons.ChevronRight size={15} aria-hidden="true" />
@@ -188,7 +188,7 @@ export function ProjectTable({ model, large }) {
   const table = useTableColumns(model.rows, columns, { referenceDay: today });
   const { ref, width, rows: visible } = useFit(table.rows, { rowHeight: 43, fallback: 5, large, reserved: 40 });
   // Dar kartta durum yalnızca simgesiyle, ad sütununda okunur; büyütülünce bütün sütunlar gelir.
-  const narrow = !large && width > 0 && width < 560;
+  const narrow = !large && !table.filters.health?.length && !table.filters.finish && width > 0 && width < 560;
   const shown = narrow ? columns.filter((column) => !['health', 'finish'].includes(column.key)) : columns;
   if (!model.rows.length) return <EmptyNote>Bu kapsamda proje yok.</EmptyNote>;
   return (
@@ -246,6 +246,7 @@ export const unitHead = (row) => <span className="person-head"><span><b>{row.nam
 
 /** Önümüzdeki on iş gününde en rahat kişiler; koyu kutu dolu gün, açık kutu boş gündür. */
 export function AvailableList({ model, large }) {
+  const { calendar } = useHome();
   const { today } = useHome();
   const { ref, rows } = useFit(model.rows, { rowHeight: 48, fallback: 5, large });
   if (!rows.length) return <EmptyNote>Ekipte kişi bulunamadı.</EmptyNote>;
@@ -257,7 +258,7 @@ export function AvailableList({ model, large }) {
           <span className="free-days" aria-hidden="true">
             {row.daily.map((count, day) => {
               const date = addDays(today, day);
-              return isWorkingDay(date) ? <i key={day} title={`${fmt(date)}: ${count} iş`} className={count ? (count > 2 ? 'is-full' : 'is-busy') : ''} /> : null;
+              return isWorkingDay(date, calendar) ? <i key={day} title={`${fmt(date)}: ${count} iş`} className={count ? (count > 2 ? 'is-full' : 'is-busy') : ''} /> : null;
             })}
           </span>
           <em>{row.freeDays ? `${row.freeDays} gün boş` : 'Boş gün yok'}</em>
@@ -358,7 +359,7 @@ export function LabelBars({ model, large }) {
     <ul className="viz-rows is-compact" ref={ref}>
       {rows.map((row) => (
         <li key={row.id}>
-          <span className={row.id === '—' ? 'is-quiet' : undefined} title={row.label}>{row.label}</span>
+          <span className={row.id === '' ? 'is-quiet' : undefined} title={row.label}>{row.label}</span>
           <StackBar
             name={row.label}
             scale={row.items.length / peak}

@@ -17,7 +17,9 @@ export function TaskBreakdown({ groups }) {
   return (
     <aside className="task-breakdown" aria-label="Kırılım">
       {groups.filter((group) => group.rows.length).map((group) => {
+        const selected = group.rows.findIndex((row) => row.value === group.value);
         const rows = expanded[group.id] ? group.rows : group.rows.slice(0, VISIBLE_ROWS);
+        if (!expanded[group.id] && selected >= VISIBLE_ROWS) rows[VISIBLE_ROWS - 1] = group.rows[selected];
         const peak = group.rows.reduce((most, row) => Math.max(most, row.count), 1);
         const hidden = group.rows.length - VISIBLE_ROWS;
         return (

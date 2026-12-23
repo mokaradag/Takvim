@@ -10,7 +10,7 @@ import {
   moveToWorkingDay,
   resolveTaskCalendar
 } from '../calendars/index.js';
-import { applyDependencyLag, dependencyLagDays } from '../dependencies/index.js';
+import { applyDependencyLag, dependencyLagDays, finishStartBound } from '../dependencies/index.js';
 import { buildDependencyGraph, CpmValidationError } from './graph.js';
 
 function dateOnly(value) {
@@ -127,10 +127,7 @@ function forwardConstraint(predecessorSchedule, dependency, successorDuration, s
     }
     case 'FS':
     default: {
-      const laggedFinish = applyDependencyLag(predecessorSchedule.earlyFinish, dependency, successorCalendar);
-      if (laggedFinish == null) return null;
-      const nextDay = addWorkingDays(laggedFinish, 1, successorCalendar);
-      return nextDay == null ? null : moveToWorkingDay(nextDay, successorCalendar, 1);
+      return finishStartBound(predecessorSchedule.earlyFinish, dependency, successorCalendar);
     }
   }
 }

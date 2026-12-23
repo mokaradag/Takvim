@@ -40,12 +40,12 @@ export function AssignmentCoordinationDialog({
   onOpenTask,
   restoreFocusRef,
   loadRecord = fetchAssignmentCoordination,
-  inline = false,
+  inline = false, draft, changeDraft, locked = false,
   onNext = null
 }) {
-  const [message, setMessage] = useState('');
-  const [suggested, setSuggested] = useState(null);
-  const [suggesting, setSuggesting] = useState(false);
+  const [message, setMessage] = useState(draft?.message || '');
+  const [suggested, setSuggested] = useState(draft?.suggested || null);
+  const [suggesting, setSuggesting] = useState(Boolean(draft?.suggested));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -193,7 +193,7 @@ export function AssignmentCoordinationDialog({
         <button type="button" className="btn ghost sm" onClick={verifyAgain}>Kaydı yenile</button>
       </p>}
       {!hideDetails && <>
-        <RequestTask request={record} disabled={busy} onOpen={openTask} />
+        <RequestTask request={record} disabled={busy || locked} onOpen={openTask} />
         <RequestQuote>{record.requesterMessage}</RequestQuote>
         <dl className="coordination-facts">
           <div className="is-person">
@@ -236,7 +236,7 @@ export function AssignmentCoordinationDialog({
           <label className="schedule-message-field">
             <span>Yanıt notu {canSuggest ? <small>(değişiklik isteğinde zorunlu)</small> : <small>(isteğe bağlı)</small>}</span>
             <textarea className="input" rows={2} maxLength={2000} name="coordinationDecisionNote"
-              value={message} disabled={busy} onChange={(event) => setMessage(event.target.value)} />
+              value={message} disabled={busy || locked} onChange={(event) => { setMessage(event.target.value); changeDraft?.({ message: event.target.value }); }} />
           </label>
         )}
         {canSuggest && (suggesting ? (
@@ -247,13 +247,13 @@ export function AssignmentCoordinationDialog({
               ariaLabel="Alternatif personel ara"
               placeholder="Ad veya sicil ile ara"
               selected={suggested}
-              disabled={busy}
-              onSelect={setSuggested}
+              disabled={busy || locked}
+              onSelect={(value) => { setSuggested(value); changeDraft?.({ suggested: value }); }}
             />
             <p className="muted">Yalnızca kendi personelinizi önerebilirsiniz.</p>
           </div>
         ) : (
-          <button type="button" className="btn ghost sm coordination-suggest" disabled={busy} onClick={() => setSuggesting(true)}>
+          <button type="button" className="btn ghost sm coordination-suggest" disabled={busy || locked} onClick={() => setSuggesting(true)}>
             <Icons.UserPlus size={13} /> Başka kişi öner
           </button>
         ))}
@@ -265,7 +265,7 @@ export function AssignmentCoordinationDialog({
         <footer className="schedule-modal-actions">
           {[...decisions].sort((left, right) => PRIMARY_DECISIONS.has(left) - PRIMARY_DECISIONS.has(right)).map((decision) => (
             <button key={decision} type="button" aria-busy={busy}
-              disabled={busy || (decision === COORDINATION_DECISIONS.REQUEST_CHANGE && noteMissing)}
+              disabled={busy || locked || (decision === COORDINATION_DECISIONS.REQUEST_CHANGE && noteMissing)}
               title={decision === COORDINATION_DECISIONS.REQUEST_CHANGE && noteMissing
                 ? 'Değişiklik isteğinde yanıt notu zorunludur.' : undefined}
               className={`btn${PRIMARY_DECISIONS.has(decision) ? ' primary' : ''}`}

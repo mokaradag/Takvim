@@ -2,11 +2,12 @@
 import { useRef } from 'react';
 import { Icons } from '../../components/icons';
 import { useDismissableMenu } from '../../hooks/useDismissableMenu.js';
-import { TASK_COLUMNS, isFilterActive, serializeHiddenColumns } from './taskColumns.js';
+import { COMPACT_COLUMNS, TASK_COLUMNS, isFilterActive, serializeHiddenColumns } from './taskColumns.js';
 
 /** Listede hangi sütunların görüneceği. */
-export function TaskColumnMenu({ hidden, onChange, filters = {} }) {
-  const hiddenCount = [...hidden].filter((id) => !isFilterActive(filters[id])).length;
+export function TaskColumnMenu({ compact, columns, hidden, onChange, filters = {} }) {
+  const restricted = (id) => compact && !COMPACT_COLUMNS.includes(id);
+  const hiddenCount = columns ? TASK_COLUMNS.length - columns.size : [...hidden].filter((id) => !isFilterActive(filters[id])).length;
   const menuRef = useRef(null);
   const triggerRef = useRef(null);
   useDismissableMenu(menuRef, triggerRef);
@@ -27,11 +28,11 @@ export function TaskColumnMenu({ hidden, onChange, filters = {} }) {
         <legend className="sr-only">Görünen sütunlar</legend>
         {TASK_COLUMNS.filter((column) => !column.required).map((column) => (
           <label key={column.id}>
-            <input type="checkbox" disabled={isFilterActive(filters[column.id])} checked={!hidden.has(column.id) || isFilterActive(filters[column.id])} onChange={() => toggle(column.id)} />
-            {column.label}{isFilterActive(filters[column.id]) && ' (süzgeç etkin)'}
+            <input type="checkbox" disabled={restricted(column.id) || isFilterActive(filters[column.id])} checked={columns ? columns.has(column.id) : !hidden.has(column.id) || isFilterActive(filters[column.id])} onChange={() => toggle(column.id)} />
+            {column.label}{restricted(column.id) && !columns.has(column.id) && ' (dar görünüm)'}{isFilterActive(filters[column.id]) && ' (süzgeç etkin)'}
           </label>
         ))}
-        {hidden.size > 0 && <button type="button" className="btn ghost sm" onClick={() => { triggerRef.current?.focus(); onChange(''); }}>Tümünü göster</button>}
+        {!compact && hidden.size > 0 && <button type="button" className="btn ghost sm" onClick={() => { triggerRef.current?.focus(); onChange(''); }}>Tümünü göster</button>}
       </fieldset>
     </details>
   );
