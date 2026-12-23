@@ -96,7 +96,10 @@
 
 .set-row-control .seg { max-width: 100%; }
 
-.set-row-control .btn { max-width: 100%; white-space: normal; }
+.set-row-control .btn {
+  max-width: 100%;
+  white-space: normal;
+}
 
 .set-select {
   appearance: none;
@@ -230,7 +233,7 @@
 .layout-options .is-none { fill: color-mix(in oklab, var(--text-dim) 14%, transparent); }
 
 /* Bölümler üstte yatay bir şeride döner; etkin olan görünür kalır. */
-@media (max-width: 900px) {
+@media (width <= 900px) {
   .settings {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;

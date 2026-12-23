@@ -293,7 +293,7 @@
   margin-left: auto;
 }
 
-@media (max-width: 620px) {
+@media (width <= 620px) {
   .composer-layer {
     padding: 0;
     align-items: end;
@@ -328,7 +328,7 @@
 }
 
 /* ── Plan ayrıntıları ───────────────────────────────────────── */
-@media (max-height: 500px), (max-width: 620px) {
+@media (height <= 500px), (width <= 620px) {
   .task-composer { overflow-y: auto; }
 
   .composer-body {

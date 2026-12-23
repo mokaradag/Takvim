@@ -35,9 +35,16 @@
   font-weight: 550;
 }
 
-.sysadmin-state svg { flex: 0 0 auto; color: var(--sys-tone); }
+.sysadmin-state svg {
+  flex: 0 0 auto;
+  color: var(--sys-tone);
+}
 
-.sysadmin-state.is-compact { gap: 5px; font-size: 12.5px; font-weight: 500; }
+.sysadmin-state.is-compact {
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
 
 .sysadmin-state-ok { --sys-tone: var(--sys-ok); }
 
@@ -93,7 +100,10 @@
 
 .sysadmin-badge-crit { color: var(--status-overdue-ink); }
 
-.sysadmin-badge-crit::before { border-radius: 2px; background: var(--sys-crit); }
+.sysadmin-badge-crit::before {
+  border-radius: 2px;
+  background: var(--sys-crit);
+}
 
 .sysadmin-chip {
   color: var(--text-muted);
@@ -120,11 +130,23 @@
   min-width: 0;
 }
 
-.sysadmin-strip-main .sysadmin-state { font-size: 15px; font-weight: 650; }
+.sysadmin-strip-main .sysadmin-state {
+  font-size: 15px;
+  font-weight: 650;
+}
 
-.sysadmin-strip-narrative { min-width: 0; color: var(--text-muted); font-size: 13px; }
+.sysadmin-strip-narrative {
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
 
-.sysadmin-strip-components { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.sysadmin-strip-components {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
 
 .sysadmin-strip-chip {
   padding: 5px 9px;
@@ -158,7 +180,10 @@
   gap: 6px;
 }
 
-.sysadmin-strip-updated { color: var(--text-muted); font-size: 12.5px; }
+.sysadmin-strip-updated {
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
 
 .sysadmin-strip-stale {
   display: inline-flex;
@@ -213,7 +238,10 @@
   outline: none;
 }
 
-.sysadmin-panel:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sysadmin-panel:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
 
 .sysadmin-sheet > * + *, .reminder-settings-page > * + * { border-top: 1px solid var(--border); }
 
@@ -226,10 +254,16 @@
   padding: 14px 26px;
 }
 
-.sysadmin-notice, .sysadmin-stale-note, .sysadmin-confirm-text { color: var(--status-blocked-ink); font-size: 12.5px; }
+.sysadmin-notice, .sysadmin-stale-note, .sysadmin-confirm-text {
+  color: var(--status-blocked-ink);
+  font-size: 12.5px;
+}
 
 /* Duyuru bölgesi hep yerindedir; boşken ne yer kaplar ne çizgi bırakır. */
-.sysadmin-notice:empty { padding: 0; border: 0; }
+.sysadmin-notice:empty {
+  padding: 0;
+  border: 0;
+}
 
 .sysadmin-notice:empty:first-child + * { border-top: 0; }
 
@@ -271,11 +305,18 @@
   margin-left: auto;
 }
 
-.sysadmin-empty { color: var(--text-muted); font-size: 13px; }
+.sysadmin-empty {
+  color: var(--text-muted);
+  font-size: 13px;
+}
 
 .sysadmin-empty p { margin: 0; }
 
-.sysadmin-empty small { display: block; margin-top: 4px; font-size: 12.5px; }
+.sysadmin-empty small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12.5px;
+}
 
 .sysadmin-inline-error {
   display: flex;
@@ -286,11 +327,18 @@
   font-size: 13px;
 }
 
-.sysadmin-warning { color: var(--text-muted); font-size: 13px; }
+.sysadmin-warning {
+  color: var(--text-muted);
+  font-size: 13px;
+}
 
 .sysadmin-warning svg { color: var(--sys-warn); }
 
-.sysadmin-skeleton { display: flex; flex-direction: column; gap: 10px; }
+.sysadmin-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
 
 .sysadmin-skeleton-row {
   height: 14px;
@@ -334,13 +382,28 @@
   min-width: 0;
 }
 
-.sysadmin-issue-copy strong { font-size: 13.5px; font-weight: 600; }
+.sysadmin-issue-copy strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
 
-.sysadmin-issue-copy p { margin: 0; color: var(--text-muted); font-size: 13px; }
+.sysadmin-issue-copy p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
 
-.sysadmin-issue-meta { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.sysadmin-issue-meta {
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
 
-.sysadmin-issue-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.sysadmin-issue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
 
 .sysadmin-component {
   display: grid;
@@ -361,11 +424,21 @@
 
 .sysadmin-component:hover { background: var(--enterprise-hover); }
 
-.sysadmin-component:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sysadmin-component:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
 
-.sysadmin-component strong { font-size: 13.5px; font-weight: 550; }
+.sysadmin-component strong {
+  font-size: 13.5px;
+  font-weight: 550;
+}
 
-.sysadmin-component-message { min-width: 0; color: var(--text-muted); font-size: 13px; }
+.sysadmin-component-message {
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
 
 .sysadmin-component-meta {
   display: flex;
@@ -398,11 +471,20 @@
 
 .sysadmin-tile.is-clickable { cursor: pointer; }
 
-.sysadmin-tile.is-clickable:hover .sysadmin-tile-label { color: var(--selection-ink); text-decoration: underline; }
+.sysadmin-tile.is-clickable:hover .sysadmin-tile-label {
+  color: var(--selection-ink);
+  text-decoration: underline;
+}
 
-.sysadmin-tile.is-clickable:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+.sysadmin-tile.is-clickable:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+}
 
-.sysadmin-tile-label { color: var(--text-muted); font-size: 12.5px; }
+.sysadmin-tile-label {
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
 
 .sysadmin-tile-value {
   font-size: 21px;
@@ -414,7 +496,10 @@
 
 .sysadmin-tile-crit .sysadmin-tile-value { color: var(--status-overdue-ink); }
 
-.sysadmin-tile-hint { color: var(--text-muted); font-size: 12px; }
+.sysadmin-tile-hint {
+  color: var(--text-muted);
+  font-size: 12px;
+}
 
 /* ── Grafikler ───────────────────────────────────────────── */
 .sysadmin-chart { position: relative; padding-left: 4px; }
@@ -429,7 +514,12 @@
   min-height: 140px;
   color: var(--text-muted);
 }
-.sysadmin-chart-empty p { margin: 0; font-size: 12.5px; }
+
+.sysadmin-chart-empty p {
+  margin: 0;
+  font-size: 12.5px;
+}
+
 .sysadmin-chart-axis-y {
   position: absolute;
   top: 6px;
@@ -486,18 +576,30 @@
 .sysadmin-chart-grid .sysadmin-section-head h3 { font-size: 13.5px; }
 
 /* ── Süzgeçler ───────────────────────────────────────────── */
-.sysadmin-filter { flex: 0 1 158px; min-width: 0; }
+.sysadmin-filter {
+  flex: 0 1 158px;
+  min-width: 0;
+}
 
 .sysadmin-filter-grow { flex: 1 1 220px; }
 
 .sysadmin-filters > [hidden] { display: none; }
 
-.sysadmin-filter .input { width: 100%; font-size: 13px; }
+.sysadmin-filter .input {
+  width: 100%;
+  font-size: 13px;
+}
 
 /* ── Tablolar ────────────────────────────────────────────── */
-.sysadmin-table-wrap { max-height: 460px; overflow: auto; }
+.sysadmin-table-wrap {
+  max-height: 460px;
+  overflow: auto;
+}
 
-.sysadmin-table { width: 100%; font-size: 13px; }
+.sysadmin-table {
+  width: 100%;
+  font-size: 13px;
+}
 
 .sysadmin-table thead th { background: var(--table-head-bg); z-index: var(--z-sticky); }
 .sysadmin-table-caption {
@@ -518,7 +620,13 @@
   flex-direction: column;
   min-height: 0;
 }
-.sysadmin-presence-metrics { flex: 0 0 auto; padding: 22px 26px; border-bottom: 1px solid var(--border); }
+
+.sysadmin-presence-metrics {
+  flex: 0 0 auto;
+  padding: 22px 26px;
+  border-bottom: 1px solid var(--border);
+}
+
 .sysadmin-presence-section { flex: 1 1 0; min-height: 240px; overflow: hidden; }
 .sysadmin-presence-scroll {
   flex: 1 1 0;
@@ -540,11 +648,20 @@
 .sysadmin-presence-table tbody tr.is-idle { color: var(--text-muted); }
 .sysadmin-dot-idle { background: var(--sys-idle); }
 
-.sysadmin-op-name, .sysadmin-ref { font-family: var(--font-mono); font-size: 12px; }
+.sysadmin-op-name, .sysadmin-ref {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
 
 .sysadmin-ref { color: var(--text-muted); }
 
-.sysadmin-pager { display: flex; align-items: center; justify-content: flex-end; gap: 12px; font-size: 12.5px; }
+.sysadmin-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  font-size: 12.5px;
+}
 
 /* ── Akış ────────────────────────────────────────────────── */
 .sysadmin-feed li {
@@ -559,7 +676,12 @@
 
 .sysadmin-feed-summary { min-width: 0; }
 
-.sysadmin-feed-meta { margin-left: auto; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+.sysadmin-feed-meta {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
 
 /* ── Çalışan satırı ve eylemler ──────────────────────────── */
 .sysadmin-worker-line {
@@ -571,11 +693,22 @@
   font-size: 13px;
 }
 
-.sysadmin-section p.muted { margin: 0; font-size: 13px; }
+.sysadmin-section p.muted {
+  margin: 0;
+  font-size: 13px;
+}
 
-.sysadmin-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sysadmin-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 
-.sysadmin-action-result { flex-wrap: nowrap; font-size: 13px; }
+.sysadmin-action-result {
+  flex-wrap: nowrap;
+  font-size: 13px;
+}
 
 .sysadmin-action-result svg { flex: 0 0 auto; }
 
@@ -624,7 +757,11 @@
   overflow-wrap: anywhere;
 }
 
-.sysadmin-integration-main strong { color: var(--text); font-size: 13.5px; font-weight: 600; }
+.sysadmin-integration-main strong {
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+}
 
 .sysadmin-integration-meta {
   display: grid;
@@ -634,13 +771,24 @@
   margin: 0;
 }
 
-.sysadmin-integration-meta dt { color: var(--text-muted); font-size: 12px; }
+.sysadmin-integration-meta dt {
+  color: var(--text-muted);
+  font-size: 12px;
+}
 
-.sysadmin-integration-meta dd { margin: 1px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.sysadmin-integration-meta dd {
+  margin: 1px 0 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
 
 .sysadmin-integration-missing { color: var(--status-blocked-ink); }
 
-.sysadmin-test-result { display: inline-flex; align-items: center; gap: 6px; }
+.sysadmin-test-result {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 
 .sysadmin-test-result.is-ok { color: var(--status-done-ink); }
 
@@ -696,28 +844,40 @@
 }
 
 /* ── Dar ekran ───────────────────────────────────────────── */
-@media (max-width: 1180px) {
+@media (width <= 1180px) {
   .sysadmin-integration { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 124px; }
 
-  .sysadmin-integration-meta { grid-row: 2; grid-column: 1 / -1; }
+  .sysadmin-integration-meta {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
 }
 
-@media (max-width: 760px) {
+@media (width <= 760px) {
   .sysadmin-section { padding: 18px 16px 20px; }
 
   .sysadmin-toolbar, .sysadmin-filters, .sysadmin-notice, .sysadmin-warning, .sysadmin-action-result { padding-inline: 16px; }
 
   .sysadmin-presence-metrics { padding: 18px 16px; }
 
-  .sysadmin-tile-grid, .reminder-metrics { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 18px; }
+  .sysadmin-tile-grid, .reminder-metrics {
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 18px;
+  }
 
   .sysadmin-component { grid-template-columns: minmax(0, 1fr) auto; }
 
-  .sysadmin-component-message, .sysadmin-component-meta { grid-column: 1 / -1; justify-content: flex-start; }
+  .sysadmin-component-message, .sysadmin-component-meta {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
 
   .sysadmin-integration { grid-template-columns: minmax(0, 1fr); }
 
-  .sysadmin-integration-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-row: auto; }
+  .sysadmin-integration-meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-row: auto;
+  }
 
   .sysadmin-integration > .btn { justify-self: start; }
 
@@ -729,5 +889,9 @@
 
   .sysadmin-feed li { flex-wrap: wrap; }
 
-  .sysadmin-feed-meta { flex-basis: 100%; margin-left: 18px; white-space: normal; }
+  .sysadmin-feed-meta {
+    flex-basis: 100%;
+    margin-left: 18px;
+    white-space: normal;
+  }
 }

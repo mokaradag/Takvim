@@ -282,8 +282,11 @@ Prototip üzerindeki yorumlardan çıkan ortak kurallar:
 Ölçüm: üretim derlemesi, yapay veri, aynı makine. 10.000 görevli Gantt'ta 800 piksellik bir kaydırma adımı yaklaşık
 40 ms sürer; oklar ekrandakilerle sınırlanmadan önce 543 ms idi.
 
-**Karar bekleyen sonraki adım:** ilk yüklemede her 1.000 görev yaklaşık 1 MB JSON taşır. On binlerce görevde, uzun
-süre önce kapanmış işlerin istenince yüklenmesi önerilir; sunucu ve API değişikliği gerektirdiği için onaysız başlanmaz.
+**Eski görevler istenince yüklenir** (ürün sahibinin onayıyla). İlk yüklemede her 1.000 görev yaklaşık 1 MB taşır.
+Bir yıldan önce bitmiş, bağımlılığı ve yinelemesi olmayan görevler en az 500 olduğunda açılış yanıtından ayrılır.
+Yeni uç, tablo veya saklama yoktur; yetki kararı değişmez, ayırma ondan sonra yapılır. Davranış:
+[Eski tamamlanmış görevler](ARAYUZ-DAVRANISLARI.md#eski-tamamlanmış-görevler). Yerel SQL Server'da, üç yıla yayılan
+10.000 yapay görevle yanıt 10,3 MB'tan 6,7 MB'a indi; proje yaşlandıkça fark büyür.
 
 ### Aşama 3 — Profesyonel planlama · PLANLANDI
 
@@ -364,7 +367,7 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | 5 | Pano özelleştirme derinliği | Hazır düzen · yerinde düzenleme · ikisi | İkisi | 2 | SEÇİLDİ: ikisi |
 | 5b | Kart, tablo ve grafiklerin yeni bileşen dili | Levha · Karo · Sayfa | Levha | 2–4 | SEÇİLDİ: Levha; ötekiler tercihte |
 | 5c | Açılış ekranı | Yıldızlar kalsın · yeniden tasarlansın | Yeniden | 2 | SEÇİLDİ: yeniden tasarlandı |
-| 5d | Binlerce görevli projeler | [Büyük projeler](#büyük-projeler) | Yalnız görüneni çiz | 2 | UYGULANDI; sunucu adımı karar bekliyor |
+| 5d | Binlerce görevli projeler | [Büyük projeler](#büyük-projeler) | Yalnız görüneni çiz; eski görevleri istenince yükle | 2 | UYGULANDI |
 | 5e | Ayarlar ve Sistem Yönetimi | Kart yığını · tek yüzey | Tek yüzey | 2 | SEÇİLDİ: ürün sahibi isteği |
 | 6 | Yedigen hareketi | 1 Çizim, 2 Açılım, 3 Adımla | 3 | 1 | SEÇİLDİ: 1 ve 3 birlikte, tek çeyrek |
 | 7 | Bilgin deneyimi | Aşama 5 başında sunulacak | — | 5 | — |
@@ -423,7 +426,8 @@ karşılaştırma; paylaşılan görünümler; tercihlerin cihazlar arası eşit
 Bunların çoğu veri modeli, kalıcılık veya yetki sınırını genişletir.
 
 **Henüz denenmeyenler:** kurumsal kimlik doğrulama ile gerçek SQL Server verisi, Windows'ta Segoe UI ile piksel
-denetimi, ekran okuyucuyla elle geçiş. Büyük proje ölçümleri yapay veriyle yapıldı.
+denetimi, ekran okuyucuyla elle geçiş. Sunucu sorguları yerel SQL Server 2022'de, büyük proje ölçümleri yapay
+veriyle denendi.
 
 ---
 

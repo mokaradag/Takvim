@@ -1,8 +1,6 @@
 'use client';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../components/icons';
-import { SearchableSelect } from '../../components/SearchableSelect';
-import { InfoButton } from '../../components/ui-extras';
 import { useTableColumns } from '../../components/useTableColumns.jsx';
 import {
   applyOrgSelection, createEmptyOrgFilter, hasOrgSelection, matchesOrgFilter, organizationValue, orgLevelOptions,
@@ -10,38 +8,27 @@ import {
 } from '../../domain/organization/organizationHierarchy.js';
 import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { useTodayKey } from '../../hooks/useTodayKey';
-import { fmtAxisDate, parseDate } from '../../scheduling/dates';
+import { parseDate } from '../../scheduling/dates';
 import { useAllProjects, useCalendars, useCurrentUser, usePeople, useTaskActions, useTasks } from '../../state/hooks';
 import { KpiTaskModal } from '../dashboard/KpiTaskModal.jsx';
-import { HomeProvider, TaskMark } from '../dashboard/widgets/parts.jsx';
-import { AssignSelect } from './AssignSelect.jsx';
+import { HomeProvider } from '../dashboard/widgets/parts.jsx';
 import { LoadMap } from './LoadMap.jsx';
 import { PeopleTable } from './PeopleTable.jsx';
 import { PersonDesk } from './PersonDesk.jsx';
 import { PersonDetailDialog } from './PersonDetailDialog.jsx';
 import { PersonSummary } from './PersonSummary.jsx';
 import { TeamDirectory } from './TeamDirectory.jsx';
+import { ORG_LEVELS as LEVELS, TeamFacts, TeamNotice, TeamToolbar, UnownedPool } from './TeamParts.jsx';
 import { loadMapColumns, peopleColumns } from './teamColumns.js';
 import { loadFrame, ownOrgFilter, personSearchText, teamRows, unownedTasks } from './teamLoad.js';
-import { TEAM_VIEWS, resolveTeamView } from './teamViews.js';
+import { resolveTeamView } from './teamViews.js';
 import { useQuickAssign } from './useQuickAssign.js';
 
 const PERSON_PAGE_SIZE = 80;
 /** Kişi özetinin haritayı ezmeden yanında durduğu en dar ekran. */
 const SIDE_PANEL_QUERY = '(min-width: 1180px)';
-const LEVELS = [
-  ['directorate', 'Direktörlük', 'Tüm direktörlükler'],
-  ['department', 'Müdürlük', 'Tüm müdürlükler'],
-  ['unit', 'Birim', 'Tüm birimler']
-];
 
 const distinct = (rows, field) => [...new Set(rows.flatMap((row) => row[field]))];
-
-function Fact({ title, items, find, value = items.length, late = false, children }) {
-  const body = <><b>{value}</b>{children}</>;
-  if (!items.length) return <span className="team-fact">{body}</span>;
-  return <TaskMark className={`team-fact${late ? ' is-late' : ''}`} title={title} items={items} find={find}>{body}</TaskMark>;
-}
 
 /**
  * Ekip: kimin üzerinde ne kadar iş var, hangi hafta doluyor, hangi işin sahibi
@@ -141,57 +128,26 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
   return (
     <HomeProvider value={context}>
       <div className="team-page">
-        <div className="team-toolbar">
-          <label className="topbar-search">
-            <Icons.Search size={14} aria-hidden="true" />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Ad, sicil, unvan veya birim" aria-label="Personel ara" />
-            {query && <button type="button" className="icon-btn" aria-label="Aramayı temizle" onClick={() => setQuery('')}><Icons.Close size={11} /></button>}
-          </label>
-          {LEVELS.map(([level, label, all]) => (
-            <SearchableSelect
-              key={level}
-              value={orgFilter[level]}
-              options={[{ value: '', label: all }, ...options[level]]}
-              onChange={selectOrgLevel(level)}
-              searchPlaceholder={`${label} ara`}
-              ariaLabel={`${label} süzgeci`}
-              disabled={!options[level].length}
-              compact
-            />
-          ))}
-          <div className="seg" role="group" aria-label="Ekip görünümü">
-            {TEAM_VIEWS.map((item) => (
-              <button key={item.id} type="button" className={view === item.id ? 'active' : ''} aria-pressed={view === item.id} onClick={() => { setOpenPersonId(null); onViewChange(item.id); }}>{item.label}</button>
-            ))}
-          </div>
-        </div>
+        <TeamToolbar
+          query={query}
+          onQuery={setQuery}
+          orgFilter={orgFilter}
+          options={options}
+          onSelectLevel={selectOrgLevel}
+          view={view}
+          onView={(next) => { setOpenPersonId(null); onViewChange(next); }}
+        />
 
-        <div className="team-facts">
-          <Fact title="Açık iş" items={open} find={(next) => next.open}>açık iş, {(showDirectory ? rows : listed).length} kişi</Fact>
-          <Fact title="Geciken" items={late} find={(next) => next.late} late>geciken</Fact>
-          <Fact title="Sorumlusu olmayan" items={unowned} find={(next) => next.unowned}>sorumlusuz iş</Fact>
-          {!showDirectory && <Fact title="Aynı güne düşen teslimler" items={team.clashes} find={(next) => next.clashes} value={clashes.length}>teslim çakışması</Fact>}
-          {(narrowed || table.active > 0) && (
-            <button type="button" className="btn ghost sm" onClick={() => { setQuery(''); setOrgFilter(createEmptyOrgFilter()); table.clear(); }}>
-              <Icons.Close size={12} /> Filtreleri temizle
-            </button>
-          )}
-          <InfoButton title="Ekip sayıları" icon={<Icons.Users size={12} />}>
-            <p>Yük, bir kişinin aynı iş gününde taşıdığı açık görev sayısıdır; haftanın değeri en dolu günüdür.</p>
-            <div className="rt-sep" />
-            <div className="rt-row"><Icons.Calendar size={12} className="rt-ico" /><span>Planı olmayan iş yalnızca termin gününde sayılır</span></div>
-            <div className="rt-row"><Icons.Clock size={12} className="rt-ico" /><span>Planı geçmiş açık iş ilk iş gününe yazılır</span></div>
-            <div className="rt-row"><Icons.Users size={12} className="rt-ico" /><span>İzinler bu hesapta yoktur</span></div>
-          </InfoButton>
-        </div>
+        <TeamFacts
+          open={open}
+          late={late}
+          unowned={unowned}
+          clashes={showDirectory ? null : { items: team.clashes, count: clashes.length }}
+          peopleCount={(showDirectory ? rows : listed).length}
+          onClear={narrowed || table.active > 0 ? () => { setQuery(''); setOrgFilter(createEmptyOrgFilter()); table.clear(); } : null}
+        />
 
-        {quickAssign.notice && (
-          <p className={`team-notice${quickAssign.notice.failed ? ' is-failed' : ''}`} role={quickAssign.notice.failed ? 'alert' : 'status'}>
-            <span>{quickAssign.notice.text}</span>
-            {quickAssign.notice.undo && <button type="button" className="btn ghost sm" onClick={quickAssign.notice.undo}>Geri al</button>}
-            <button type="button" className="icon-btn" aria-label="Bildirimi kapat" onClick={quickAssign.dismiss}><Icons.Close size={12} /></button>
-          </p>
-        )}
+        <TeamNotice notice={quickAssign.notice} onDismiss={quickAssign.dismiss} />
 
         <div className={`team-body is-${view}`}>
           <div className="team-surface">
@@ -204,22 +160,7 @@ export function TeamView({ view: viewPreference = 'harita', onViewChange }) {
                 <Icons.Plus size={13} /> Daha fazla göster ({Math.min(PERSON_PAGE_SIZE, listed.length - limit)})
               </button>
             )}
-            {!showDirectory && view === 'harita' && unowned.length > 0 && (
-              <section className="team-pool" aria-labelledby="team-pool-title">
-                <h2 id="team-pool-title">Sorumlusu olmayan işler</h2>
-                <ul>
-                  {unowned.slice(0, 20).map((task) => (
-                    <li key={task.id}>
-                      <button type="button" className="team-task" onClick={() => openTask(task)}>
-                        <span><b>{task.task}</b><small>{[task.proje, [task.plannedStart, task.plannedFinish].filter(Boolean).map(fmtAxisDate).join(' – ')].filter(Boolean).join(' · ')}</small></span>
-                      </button>
-                      <AssignSelect task={task} quickAssign={quickAssign} />
-                    </li>
-                  ))}
-                </ul>
-                {unowned.length > 20 && <button type="button" className="btn ghost sm" onClick={(event) => openDetail('Sorumlusu olmayan', unowned, { current: event.currentTarget }, (next) => next.unowned)}>Tümünü göster ({unowned.length})</button>}
-              </section>
-            )}
+            {!showDirectory && view === 'harita' && <UnownedPool tasks={unowned} quickAssign={quickAssign} openTask={openTask} openDetail={openDetail} />}
           </div>
           {!showDirectory && panel && summary && (
             <aside className="team-surface team-panel" aria-label="Kişi özeti">

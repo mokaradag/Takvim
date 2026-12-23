@@ -51,7 +51,7 @@ function parseColor(value) {
   const text = value.trim();
   if (text === 'white' || text === '#fff') return hexToLinear('#ffffff');
   if (text.startsWith('#')) return hexToLinear(text);
-  const oklch = text.match(/^oklch\(([\d.]+)%\s+([\d.]+)\s+([\d.]+)\)$/);
+  const oklch = text.match(/^oklch\(([\d.]+)%\s+([\d.]+)\s+([\d.]+)(?:deg)?\)$/);
   if (oklch) {
     const L = Number(oklch[1]) / 100;
     const C = Number(oklch[2]);

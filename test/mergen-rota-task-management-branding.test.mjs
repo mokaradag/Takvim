@@ -39,7 +39,7 @@ test('ürün başlığı ve açıklaması Görev Yönetimi olarak görünür', (
     'src/components/shell/WelcomeFlow.jsx'
   ]) {
     const source = readFileSync(path.join(root, component), 'utf8');
-    assert.doesNotMatch(source, new RegExp(['Proje', 'Yönetimi'].join(' ')), component);
+    assert.equal(source.includes(['Proje', 'Yönetimi'].join(' ')), false, component);
   }
   assert.match(readme, /^# MERGEN Rota — Görev Yönetimi/m);
   assert.match(readme, /görev yönetimi uygulaması/);

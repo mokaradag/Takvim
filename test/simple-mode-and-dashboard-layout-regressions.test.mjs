@@ -43,7 +43,7 @@ test('orta genişlikte bileşenler okunur kalacak kadar genişler', () => {
   const card = read('src/features/dashboard/widgets/WidgetCard.jsx');
 
   assert.match(card, /'--half': columns <= 4 \? 3 : 6/);
-  assert.match(css, /@media \(max-width: 1240px\) \{[\s\S]*?grid-column:\s*span calc\(var\(--half\) \* 2\);/);
+  assert.match(css, /@media \(width <= 1240px\) \{[\s\S]*?grid-column:\s*span calc\(var\(--half\) \* 2\);/);
 });
 
 test('kök stil yükleme sırası sorumluluk tabanlıdır ve rehber tek arayüzü açıklar', () => {

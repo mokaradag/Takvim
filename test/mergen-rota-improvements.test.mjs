@@ -887,7 +887,7 @@ test('ekip iş yükü tablosu ölçümlerini korur, Raporlar saat ölçümlerini
 
   // Ana sayfa · Ekip iş yükü: grafik ve tablo aynı satırlardan beslenir.
   assert.match(workload, /teamLoad\(/);
-  for (const label of ['Kişi', 'Açık', 'Geciken']) assert.match(workload, new RegExp(`'${label}`), label);
+  for (const label of ['Kişi', 'Açık', 'Geciken']) assert.ok(workload.includes(`'${label}`), label);
   // Raporlar · saat/efor tabanlı kaynak kullanımı ürün yüzeyinden kaldırıldı.
   assert.doesNotMatch(reports, /key: 'free'/);
   assert.doesNotMatch(reports, /key: 'weekly'/);

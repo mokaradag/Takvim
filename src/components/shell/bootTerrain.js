@@ -27,7 +27,7 @@ const radians = (degrees) => degrees * Math.PI / 180;
 const clamp = (value) => Math.max(0, Math.min(1, value));
 const lerp = (from, to, ratio) => from + (to - from) * ratio;
 const mix = (from, to, ratio) => from.map((value, index) => lerp(value, to[index], ratio));
-const easeInOut = (value) => value < .5 ? 4 * value ** 3 : 1 - (2 - 2 * value) ** 3 / 2;
+const easeInOut = (value) => value < 0.5 ? 4 * value ** 3 : 1 - (2 - 2 * value) ** 3 / 2;
 const rgb = (color, alpha = 1) => `rgb(${color.map(Math.round).join(' ')} / ${alpha.toFixed(3)})`;
 
 const heights = Array.from({ length: RINGS }, (_, index) => index / (RINGS - 1));
@@ -37,18 +37,18 @@ function ringOutline(height, index) {
   const turn = -90 + height * 30 + 6 * Math.sin(index * 1.7);
   const centre = [
     46 * height + 20 * Math.sin(index * 1.3) * (1 - height),
-    -20 * height + 18 * Math.cos(index * 1.9) * (1 - height),
+    -20 * height + 18 * Math.cos(index * 1.9) * (1 - height)
   ];
   const corners = Array.from({ length: SIDES }, (_, side) => {
     const angle = radians(turn + side * 360 / SIDES);
-    const reach = radius * (1 + .05 * Math.sin(side * 2.4 + height * 5));
+    const reach = radius * (1 + 0.05 * Math.sin(side * 2.4 + height * 5));
     return [centre[0] + Math.cos(angle) * reach, centre[1] + Math.sin(angle) * reach];
   });
   // Köşeler kurumsal yedigendeki gibi yuvarlatılır; kenarların ortası düzdür.
   return corners.flatMap((corner, side) => {
-    const start = mix(corner, corners[(side + SIDES - 1) % SIDES], .28);
-    const end = mix(corner, corners[(side + 1) % SIDES], .28);
-    return [0, .2, .4, .6, .8, 1].map((ratio) => (
+    const start = mix(corner, corners[(side + SIDES - 1) % SIDES], 0.28);
+    const end = mix(corner, corners[(side + 1) % SIDES], 0.28);
+    return [0, 0.2, 0.4, 0.6, 0.8, 1].map((ratio) => (
       mix(mix(start, corner, ratio), mix(corner, end, ratio), ratio)
     ));
   });
@@ -57,19 +57,19 @@ function ringOutline(height, index) {
 const rings = heights.map((height, index) => ({
   height,
   z: PEAK * height ** 1.25,
-  outline: ringOutline(height, index),
+  outline: ringOutline(height, index)
 }));
 
 const angleGap = (from, to) => Math.abs((from - to + 540) % 360 - 180);
 
 /** Rota ön yamaçta sağa sola dönerek çıkar ve zirvede biter. */
 const bearings = rings.map(({ height, z, outline }, index) => {
-  const target = 92 + 58 * Math.cos(index * .5 + .5) * (1 - height * .35);
+  const target = 92 + 58 * Math.cos(index * 0.5 + 0.5) * (1 - height * 0.35);
   const heading = ([x, y]) => (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
   let best = null;
   outline.forEach((point, step) => {
     const next = outline[(step + 1) % outline.length];
-    for (let ratio = 0; ratio < 1; ratio += .1) {
+    for (let ratio = 0; ratio < 1; ratio += 0.1) {
       const candidate = mix(point, next, ratio);
       const gap = angleGap(heading(candidate), target);
       if (!best || gap < best.gap) best = { gap, candidate };
@@ -85,7 +85,7 @@ const route = bearings.slice(0, -1).flatMap((point, index) => {
   const after = bearings[Math.min(bearings.length - 1, index + 2)];
   return Array.from({ length: BENDS }, (_, step) => {
     const t = step / BENDS;
-    return point.map((value, axis) => .5 * (
+    return point.map((value, axis) => 0.5 * (
       2 * value
       + (next[axis] - before[axis]) * t
       + (2 * before[axis] - 5 * value + 4 * next[axis] - after[axis]) * t ** 2
@@ -97,18 +97,18 @@ route.push(SUMMIT);
 
 function camera({ width, height, intro, leave, time }) {
   const narrow = width < 760;
-  const tilt = easeInOut(clamp(intro / .92));
+  const tilt = easeInOut(clamp(intro / 0.92));
   const dive = leave ** 2;
   const fit = narrow ? Math.min(width / 760, height / 1250) : Math.min(width / 1440, height / 860);
-  const origin = narrow ? [width * .5, height * .4] : [width * .64, height * .34];
-  const place = narrow ? [width * .52, height * .76] : [width * .69, height * .66];
+  const origin = narrow ? [width * 0.5, height * 0.4] : [width * 0.64, height * 0.34];
+  const place = narrow ? [width * 0.52, height * 0.76] : [width * 0.69, height * 0.66];
   const angle = lerp(63 * tilt, 10, dive);
   const turn = radians(lerp(-38, 0, tilt) + 15 * Math.sin(time / 6200));
   const lift = -150 * (1 - tilt) * fit;
-  const scale = lerp(lerp(.62, .84, tilt), 4.6, dive) * fit;
+  const scale = lerp(lerp(0.62, 0.84, tilt), 4.6, dive) * fit;
   const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
   const [tiltCos, tiltSin] = [Math.cos(radians(angle)), Math.sin(radians(angle))];
-  const rise = easeInOut(clamp((intro - .12) / .88));
+  const rise = easeInOut(clamp((intro - 0.12) / 0.88));
   const distance = DISTANCE * fit;
 
   return ([x, y, z]) => {
@@ -118,7 +118,7 @@ function camera({ width, height, intro, leave, time }) {
     const left = place[0] + flatX * scale;
     const top = place[1] + lift + (flatY * tiltCos - up * tiltSin) * scale;
     const depth = (flatY * tiltSin + up * tiltCos) * scale;
-    const zoom = distance / Math.max(distance * .12, distance - depth);
+    const zoom = distance / Math.max(distance * 0.12, distance - depth);
     return [origin[0] + (left - origin[0]) * zoom, origin[1] + (top - origin[1]) * zoom, zoom * scale];
   };
 }
@@ -137,22 +137,22 @@ function drawRing(context, project, ring, { glow, shade }) {
   const { height } = ring;
   const surface = mix([15, 36, 90], [40, 88, 186], height);
   const light = context.createLinearGradient(left, 0, right, 0);
-  light.addColorStop(0, rgb(mix(surface, [92, 146, 240], .2), .5 + .5 * clamp(height * 5)));
-  light.addColorStop(1, rgb(mix(surface, [8, 22, 62], .34), .5 + .5 * clamp(height * 5)));
+  light.addColorStop(0, rgb(mix(surface, [92, 146, 240], 0.2), 0.5 + 0.5 * clamp(height * 5)));
+  light.addColorStop(1, rgb(mix(surface, [8, 22, 62], 0.34), 0.5 + 0.5 * clamp(height * 5)));
 
   // Üst katın alttakine düşen gölgesi kâğıt kesiği derinliğini verir.
   if (shade > 0 && height > 0) {
     context.save();
     context.translate(0, 7 * points[0][2] * shade);
     trace(context, points, true);
-    context.fillStyle = rgb([5, 14, 44], .3 * shade);
+    context.fillStyle = rgb([5, 14, 44], 0.3 * shade);
     context.fill();
     context.restore();
   }
   trace(context, points, true);
   context.fillStyle = light;
   context.fill();
-  context.strokeStyle = rgb(mix(mix([70, 108, 200], [74, 198, 204], height), [214, 238, 255], glow), .35 + .65 * clamp(height * 3 + glow));
+  context.strokeStyle = rgb(mix(mix([70, 108, 200], [74, 198, 204], height), [214, 238, 255], glow), 0.35 + 0.65 * clamp(height * 3 + glow));
   context.lineWidth = 1.1 + 1.1 * glow;
   context.stroke();
 }
@@ -166,7 +166,7 @@ function drawRoute(context, project, { reached, time, leave, moving }) {
   context.lineCap = 'round';
 
   trace(context, points, false);
-  context.strokeStyle = rgb([214, 226, 255], .34);
+  context.strokeStyle = rgb([214, 226, 255], 0.34);
   context.lineWidth = 1.4;
   context.stroke();
 
@@ -203,7 +203,7 @@ function drawRoute(context, project, { reached, time, leave, moving }) {
 
   CAMPS.slice(0, -1).forEach((camp, index) => {
     const [x, y, zoom] = points[camp];
-    const size = 7.5 * Math.min(1.5, Math.max(.75, zoom));
+    const size = 7.5 * Math.min(1.5, Math.max(0.75, zoom));
     const passed = camp <= done;
     if (moving && index === reached && leave === 0) {
       const pulse = (time / 1900) % 1;
@@ -225,20 +225,20 @@ function drawRoute(context, project, { reached, time, leave, moving }) {
 
 function drawNeedle(context, project, { time, intro, leave, moving }) {
   const [x, y, zoom] = project(SUMMIT);
-  const size = 40 * Math.min(1.35, Math.max(.7, zoom)) * (1 + leave * 2.2);
+  const size = 40 * Math.min(1.35, Math.max(0.7, zoom)) * (1 + leave * 2.2);
   // Yol sürerken iğne arar; uygulama hazır olduğunda kuzeye kilitlenir.
-  const search = moving ? (Math.sin(time / 700) * .16 + Math.sin(time / 1130) * .1) * (1 - leave) : 0;
+  const search = moving ? (Math.sin(time / 700) * 0.16 + Math.sin(time / 1130) * 0.1) * (1 - leave) : 0;
   context.save();
   context.translate(x, y - size * 1.12);
   context.rotate(search + (1 - easeInOut(clamp(intro))) * -2.4 * (1 - easeInOut(clamp(leave * 2))));
-  trace(context, [[0, -size], [size * .3, 0], [-size * .3, 0]], true);
+  trace(context, [[0, -size], [size * 0.3, 0], [-size * 0.3, 0]], true);
   context.fillStyle = rgb([255, 122, 77]);
   context.fill();
-  trace(context, [[0, size], [size * .3, 0], [-size * .3, 0]], true);
+  trace(context, [[0, size], [size * 0.3, 0], [-size * 0.3, 0]], true);
   context.fillStyle = rgb([255, 255, 255]);
   context.fill();
   context.beginPath();
-  context.arc(0, 0, size * .1, 0, Math.PI * 2);
+  context.arc(0, 0, size * 0.1, 0, Math.PI * 2);
   context.fillStyle = rgb([13, 31, 76]);
   context.fill();
   context.restore();
@@ -252,12 +252,12 @@ function drawNeedle(context, project, { time, intro, leave, moving }) {
 export function drawTerrain(context, { width, height, time, reached, leave = 0, moving = true }) {
   const intro = moving ? clamp(time / INTRO_MS) : 1;
   const project = camera({ width, height, intro, leave, time: moving ? time : 0 });
-  const shade = easeInOut(clamp((intro - .12) / .88));
+  const shade = easeInOut(clamp((intro - 0.12) / 0.88));
   context.clearRect(0, 0, width, height);
   rings.forEach((ring, index) => {
     // Işık yamacın dibinden zirveye doğru halkaları sırayla yakar.
-    const wave = (((time - 900) / 3400 - index * .033) % 1 + 1) % 1;
-    const glow = moving && time > 900 ? clamp(1 - Math.abs(wave - .1) / .1) * .9 : 0;
+    const wave = (((time - 900) / 3400 - index * 0.033) % 1 + 1) % 1;
+    const glow = moving && time > 900 ? clamp(1 - Math.abs(wave - 0.1) / 0.1) * 0.9 : 0;
     drawRing(context, project, ring, { glow, shade });
   });
   drawRoute(context, project, { reached, time, leave, moving });

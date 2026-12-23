@@ -95,16 +95,16 @@
    açılır pencereleri temanın olağan yüzeyine döndürür. */
 .theme-dark,
 .theme-dark .chrome-popover {
-  --bg: oklch(18.5% 0.012 262);
-  --bg-elev: oklch(22.5% 0.016 262);
-  --bg-elev-2: oklch(26% 0.018 262);
-  --bg-hover: oklch(30% 0.02 262);
-  --bg-input: oklch(20% 0.013 262);
-  --border: oklch(33% 0.018 262);
-  --border-strong: oklch(43% 0.022 262);
-  --text: oklch(96% 0.004 262);
-  --text-muted: oklch(80% 0.012 262);
-  --text-dim: oklch(69% 0.014 262);
+  --bg: oklch(18.5% 0.012 262deg);
+  --bg-elev: oklch(22.5% 0.016 262deg);
+  --bg-elev-2: oklch(26% 0.018 262deg);
+  --bg-hover: oklch(30% 0.02 262deg);
+  --bg-input: oklch(20% 0.013 262deg);
+  --border: oklch(33% 0.018 262deg);
+  --border-strong: oklch(43% 0.022 262deg);
+  --text: oklch(96% 0.004 262deg);
+  --text-muted: oklch(80% 0.012 262deg);
+  --text-dim: oklch(69% 0.014 262deg);
   --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.3);
   --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.4);
   --shadow-lg: 0 24px 48px -12px rgb(0 0 0 / 0.6);
@@ -115,10 +115,12 @@
   --chrome-bg-soft: color-mix(in oklab, var(--brand-blue) 14%, var(--bg-elev));
   --chrome-border: color-mix(in oklab, var(--brand-blue) 34%, var(--border));
   --sidebar-bg: oklch(21% 0.032 264);
+
   /* Tablo, takvim ve Gantt başlıkları kaydırılan satırların üstünde kalır;
      bu yüzden opaktır, ama yüzeyden yalnız bir ton ayrılır. */
   --table-head-bg: var(--bg-elev);
   --table-head-fg: var(--text-dim);
+
   /* Durum renkleri grafik, simge ve tabloda aynıdır; renk körlüğü ve zemin
      karşıtlığı bu yüzeye göre denetlenmiştir. `-ink` tonları metin içindir. */
   --status-progress: #5b84ec;
@@ -138,12 +140,13 @@
   --selection-fg: #fff;
   --selection-line: oklch(72% 0.13 256);
   --selection-ink: oklch(84% 0.08 256);
+
   /* Seçim denetimleri: seçili dilimin yüzeyi ve kapalı anahtarın izi. */
   --segment-thumb: oklch(36% 0.05 260);
-  --switch-off: oklch(54% 0.02 262);
+  --switch-off: oklch(54% 0.02 262deg);
   /* Girdi sınırları bitişik yüzeye karşı en az 3:1 karşıtlık sağlar. */
-  --control-border: oklch(52% 0.022 262);
-  --control-border-hover: oklch(62% 0.024 262);
+  --control-border: oklch(52% 0.022 262deg);
+  --control-border-hover: oklch(62% 0.024 262deg);
   color-scheme: dark;
 }
 
@@ -151,16 +154,16 @@
    Zemin ile kart arasında ayrım korunur; metin tonları lacivert eğilimlidir. */
 .theme-light,
 .theme-light .chrome-popover {
-  --bg: oklch(96.4% 0.006 262);
+  --bg: oklch(96.4% 0.006 262deg);
   --bg-elev: oklch(100% 0 0);
-  --bg-elev-2: oklch(97.6% 0.006 262);
-  --bg-hover: oklch(94.2% 0.01 262);
+  --bg-elev-2: oklch(97.6% 0.006 262deg);
+  --bg-hover: oklch(94.2% 0.01 262deg);
   --bg-input: oklch(100% 0 0);
-  --border: oklch(90.5% 0.009 262);
-  --border-strong: oklch(75% 0.018 262);
-  --text: oklch(21% 0.03 262);
-  --text-muted: oklch(40% 0.026 262);
-  --text-dim: oklch(51% 0.02 262);
+  --border: oklch(90.5% 0.009 262deg);
+  --border-strong: oklch(75% 0.018 262deg);
+  --text: oklch(21% 0.03 262deg);
+  --text-muted: oklch(40% 0.026 262deg);
+  --text-dim: oklch(51% 0.02 262deg);
   --shadow-sm: 0 1px 2px 0 rgb(16 20 34 / 0.07);
   --shadow-md: 0 6px 16px -4px rgb(16 20 34 / 0.13);
   --shadow-lg: 0 26px 52px -14px rgb(16 20 34 / 0.26);
@@ -188,10 +191,10 @@
   --selection-line: var(--brand-blue);
   --selection-ink: var(--brand-blue);
   --segment-thumb: var(--bg-elev);
-  --switch-off: oklch(62% 0.02 262);
+  --switch-off: oklch(62% 0.02 262deg);
   /* Girdi sınırları bitişik yüzeye karşı en az 3:1 karşıtlık sağlar. */
-  --control-border: oklch(64% 0.022 262);
-  --control-border-hover: oklch(52% 0.026 262);
+  --control-border: oklch(64% 0.022 262deg);
+  --control-border-hover: oklch(52% 0.026 262deg);
   color-scheme: light;
 }
 
@@ -228,6 +231,7 @@
   --switch-on: color-mix(in oklab, var(--accent-dark-fill) 72%, black);
   --focus-ring: var(--accent-dark-ink);
 }
+
 /* Zaman çizgilerinin dili bütün şeritlerde aynıdır: bugün sık kesikli
    turuncu, termin ince ve sık noktalıdır. Çubuklar dolu kaldığı için çizgiler işle karışmaz. */
 .theme-light,
@@ -762,6 +766,7 @@ img.avatar-photo {
   height: 100%;
   min-height: 600px;
 }
+
 /* Sütun sakin bir zemindir; çerçeve yalnız taşınabilen kartındadır. */
 .kanban-col {
   background: color-mix(in oklab, var(--text) 4%, var(--bg));
@@ -1207,6 +1212,7 @@ img.avatar-photo {
   transition: border-color 0.12s;
 }
 .stat:hover { border-color: var(--border-strong); }
+
 /* Durum rengini yalnız etiketin simgesi taşır (--stat-color); sayı metin
    rengindedir. Dikkat isteyen karttaki sayı da renklenir (.is-alert). */
 .stat .label {
@@ -1218,8 +1224,17 @@ img.avatar-photo {
   font-weight: 550;
   color: var(--text-muted);
 }
-.stat .label > svg { flex: 0 0 auto; color: var(--stat-color, var(--text-dim)); }
-.stat .label .info-btn { margin-left: auto; color: var(--text-dim); }
+
+.stat .label > svg {
+  flex: 0 0 auto;
+  color: var(--stat-color, var(--text-dim));
+}
+
+.stat .label .info-btn {
+  margin-left: auto;
+  color: var(--text-dim);
+}
+
 .stat .value {
   padding: 8px 18px 0;
   font-size: 30px;
@@ -1353,7 +1368,13 @@ img.avatar-photo {
   gap: 8px;
   padding: 12px 14px 0;
 }
-.rich-tip-icon { display: inline-flex; flex-shrink: 0; color: var(--tip-accent); }
+
+.rich-tip-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--tip-accent);
+}
+
 .rich-tip-title {
   font-size: 13px;
   font-weight: 650;
@@ -1374,7 +1395,13 @@ img.avatar-photo {
 .rich-tip-body .rt-row .rt-ico { color: var(--tip-accent); display: inline-flex; flex-shrink: 0; }
 .rich-tip-body .rt-label { color: var(--text-dim); font-size: 11.5px; }
 .rich-tip-body .rt-val { color: var(--text); font-weight: 600; margin-left: auto; font-variant-numeric: tabular-nums; }
-.rich-tip-body .rt-sep { height: 1px; background: var(--border); margin: 8px 0; }
+
+.rich-tip-body .rt-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 8px 0;
+}
+
 .rich-tip-body strong { color: var(--text); font-weight: 600; }
 .rich-tip-body .rt-bullet {
   display: flex; gap: 8px; padding: 4px 0;
@@ -1416,6 +1443,7 @@ img.avatar-photo {
 
 /* Kaydırılabilir görev listeli etkileşimli kart. */
 .rich-tip.interactive { pointer-events: auto; }
+
 .hover-list-all {
   display: flex;
   align-items: center;
@@ -1552,6 +1580,7 @@ img.avatar-photo {
 }
 
 .col-th-btn > svg { flex: none; }
+
 button.col-th-btn:hover,
 .col-th-btn.is-sorted { color: var(--text); }
 
@@ -1604,7 +1633,13 @@ th[data-align="number"] .col-th { flex-direction: row-reverse; }
   overflow: hidden;
 }
 .col-filter-head, .col-filter-sort, .col-filter-foot { flex: 0 0 auto; }
-.col-filter-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 6px 12px 12px; }
+
+.col-filter-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 12px 12px;
+}
 
 .col-filter-head {
   padding: 12px 14px 2px;
@@ -1717,7 +1752,12 @@ th[data-align="number"] .col-th { flex-direction: row-reverse; }
 }
 
 .col-filter-search button:hover { background: var(--bg-hover); color: var(--text); }
-.col-filter-empty { padding: 8px 6px; font-size: 12.5px; color: var(--text-dim); }
+
+.col-filter-empty {
+  padding: 8px 6px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
 
 .col-filter-foot {
   display: flex;
@@ -2013,6 +2053,7 @@ th[data-align="number"] .col-th { flex-direction: row-reverse; }
   user-select: none;
 }
 .gantt-right.is-panning { cursor: grabbing; }
+
 /* Odak halkası kırpan ana kutunun içinde kalır. */
 .gantt-right:focus-visible { outline-offset: -2px; }
 .gantt-right.is-panning * { cursor: grabbing !important; }
@@ -2102,7 +2143,13 @@ th[data-align="number"] .col-th { flex-direction: row-reverse; }
   transition: box-shadow 0.12s, transform 0.12s;
   z-index: 1;
 }
-.gantt-bar:hover { box-shadow: 0 0 0 2px color-mix(in oklab, var(--bar-color) 50%, transparent); transform: translateY(-1px); }
+
+.gantt-bar:hover {
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--bar-color) 50%, transparent);
+  transform: translateY(-1px);
+}
+
+
 /* Koyu temada koyulaştırılmış dolgu koyu zaman çizelgesine yaklaşır; aralığın
    başı, sonu ve süresi okunur kalsın diye çubuk kendi renginin açık bir
    tonuyla çerçevelenir. Çerçeve dış çizgidir: ilerleme katmanının da üstünde
@@ -2118,7 +2165,13 @@ th[data-align="number"] .col-th { flex-direction: row-reverse; }
   fill: none;
   opacity: 0.55;
 }
-.dep-arrow.hot path { stroke: var(--accent); opacity: 1; }
+
+.dep-arrow.hot path {
+  stroke: var(--accent);
+  opacity: 1;
+}
+
+
 .dep-arrow .lbl {
   font-size: 9.5px;
   font-weight: 700;
@@ -2126,6 +2179,7 @@ th[data-align="number"] .col-th { flex-direction: row-reverse; }
   fill: var(--text);
   font-family: var(--font-mono);
 }
+
 .dep-arrow .lbl-bg {
   fill: var(--bg-elev);
   stroke: var(--border-strong);

@@ -45,6 +45,7 @@
   --widget-row: 84px;
   --widget-pad: 20px 22px 18px;
   --widget-surface: var(--bg-elev);
+
   display: flex;
   align-items: flex-start;
   gap: 20px;
@@ -718,7 +719,11 @@ button.person-head:hover b { color: var(--accent-ink); }
 }
 
 .hygiene .viz-mark button > span { flex: 1; }
-.hygiene .viz-mark button > b { font-weight: 640; font-variant-numeric: tabular-nums; }
+
+.hygiene .viz-mark button > b {
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+}
 
 .chain {
   display: grid;
@@ -761,6 +766,7 @@ button.person-head:hover b { color: var(--accent-ink); }
 
 .chain-link {
   --link: var(--viz-todo);
+
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1292,7 +1298,10 @@ button.person-head:hover b { color: var(--accent-ink); }
   color: var(--text-muted);
 }
 
-.mini-month-nav button:hover { background: var(--accent-soft); color: var(--accent-ink); }
+.mini-month-nav button:hover {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
 
 .mini-month-nav .is-text {
   width: auto;
@@ -1762,7 +1771,7 @@ button.person-head:hover b { color: var(--accent-ink); }
 
 .kpi-task-list > .detail-list-scroll { flex: 1; }
 
-@media (max-width: 900px) {
+@media (width <= 900px) {
   .kpi-task-modal { max-height: calc(var(--app-viewport-h, 100vh) - 20px); }
 
   .kpi-task-head {
@@ -1830,6 +1839,7 @@ button.person-head:hover b { color: var(--accent-ink); }
   --status-progress: #8fb1ff;
   --viz-todo: #5472b4;
   --status-overdue: #ff8a5c;
+
   background: var(--brand-blue);
   color: #fff;
 }
@@ -1855,7 +1865,12 @@ button.person-head:hover b { color: var(--accent-ink); }
 }
 
 [data-widget-style="levha"] .number-cards { gap: 0; }
-[data-widget-style="levha"] .number-card { border-radius: 0; background: none; }
+
+[data-widget-style="levha"] .number-card {
+  border-radius: 0;
+  background: none;
+}
+
 [data-widget-style="levha"] .number-card:is(:hover, :focus-visible) { background: color-mix(in oklab, var(--accent-ink) 5%, transparent); }
 [data-widget-style="levha"] .number-card-wrap + .number-card-wrap { box-shadow: inset 1px 0 var(--border); }
 [data-widget-style="levha"] :is(.number-card, .task-line, .table-name):focus-visible { outline-offset: -2px; }
@@ -1895,15 +1910,16 @@ button.person-head:hover b { color: var(--accent-ink); }
 [data-widget-style="sayfa"] .widget-edit { inset: -8px -12px; }
 
 /* ── Darlaşan ekran ─────────────────────────────────────────── */
-@media (max-width: 1240px) {
+@media (width <= 1240px) {
   .widget { grid-column: span calc(var(--half) * 2); }
 }
 
-@media (max-width: 760px) {
+@media (width <= 760px) {
   .home-head > div:first-child { flex-basis: 100%; }
 
   .home-board {
     --widget-gap: 14px;
+
     flex-direction: column;
     align-items: stretch;
   }
@@ -1925,7 +1941,12 @@ button.person-head:hover b { color: var(--accent-ink); }
   .widget:is(.is-bare, .is-today, .is-starting, .is-recurring, .is-decisions, .is-hygiene) .widget-body { min-height: 0; }
   .widget-head { flex-wrap: wrap; }
   .number-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .number-card { min-height: 116px; padding: 16px; }
+
+  .number-card {
+    min-height: 116px;
+    padding: 16px;
+  }
+
   .number-card-wrap:first-child { grid-column: 1 / -1; }
   [data-widget-style="levha"] .number-card-wrap + .number-card-wrap { box-shadow: inset 1px 1px var(--border); }
 
@@ -1944,7 +1965,13 @@ button.person-head:hover b { color: var(--accent-ink); }
 
   .free-list li { grid-template-columns: minmax(0, 1fr) 78px; }
   .free-days { display: none; }
-  .home-edit { position: static; width: auto; max-height: none; }
+
+  .home-edit {
+    position: static;
+    width: auto;
+    max-height: none;
+  }
+
   .widget-window { padding: 18px 16px; }
 }
 
@@ -1962,6 +1989,6 @@ button.person-head:hover b { color: var(--accent-ink); }
 }
 
 /* Çubuğun çekildiği telefon kartında çubuk açıklaması da çekilir. */
-@media (max-width: 440px) {
+@media (width <= 440px) {
   [data-widget="projects"] .widget-legend { display: none; }
 }

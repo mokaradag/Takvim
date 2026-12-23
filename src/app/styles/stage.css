@@ -522,7 +522,7 @@
   100% { opacity: 0; }
 }
 
-@media (max-width: 1000px) {
+@media (width <= 1000px) {
   .stage.has-preview .stage-main { grid-template-columns: minmax(0, 640px); }
 
   .stage-preview { display: none; }
@@ -530,7 +530,7 @@
   .brief-columns { grid-template-columns: minmax(0, 1fr); }
 }
 
-@media (max-width: 640px) {
+@media (width <= 640px) {
   .stage {
     grid-template-rows: auto auto auto;
     align-content: space-between;

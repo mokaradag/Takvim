@@ -115,6 +115,7 @@
 
 .request-surface > :is(.request-list, .detail-list-scroll) {
   flex: 1 1 0;
+
   /* Süzgeçler çok satıra sarıldığında da birkaç satır görünür kalır. */
   min-height: 120px;
   overflow: auto;
@@ -122,7 +123,11 @@
 }
 
 .request-surface > :is(.schedule-modal-error, .request-done, .request-loading) { margin: 0 16px 10px; }
-.request-surface > .task-table-footer { margin: 0; padding: 8px 14px; }
+
+.request-surface > .task-table-footer {
+  margin: 0;
+  padding: 8px 14px;
+}
 
 .request-done {
   display: flex;
@@ -620,6 +625,7 @@
 }
 
 .requests-view .request-expanded:hover { background: none; }
+
 .request-expanded .request-detail {
   max-width: 780px;
   padding: 4px 0 18px;
@@ -733,8 +739,7 @@
 .schedule-request-card > .request-status {
   grid-column: 2;
   grid-row: 1 / span 2;
-  align-self: start;
-  justify-self: end;
+  place-self: start end;
 }
 
 .schedule-request-card strong {
@@ -777,13 +782,18 @@
 }
 
 /* ── Yer açıldıkça ──────────────────────────────────────────── */
-@media (min-width: 1080px) {
+@media (width >= 1080px) {
   .request-inbox { grid-template-columns: minmax(330px, 390px) minmax(0, 1fr); }
 }
 
-@media (max-width: 640px) {
+@media (width <= 640px) {
   .request-tabs { gap: 0; }
-  .request-tabs button { padding: 9px 8px; gap: 5px; }
+
+  .request-tabs button {
+    padding: 9px 8px;
+    gap: 5px;
+  }
+
   .plan-shift > div { grid-template-columns: 74px minmax(0, 1fr); }
   .schedule-compare { font-size: 12.5px; }
   .schedule-compare :is(th, td) { padding-right: 6px; }
@@ -792,7 +802,7 @@
 /* Kısa ya da dar görünümde süzgeçler ve liste birlikte sığmaz: sayfa yeniden
    kayar, tablo kabuğu görünümle orantılı bir üst sınırla kendi içinde kayar ve
    başlık yine yapışkan kalır. */
-@media (max-height: 600px), (max-width: 760px) {
+@media (height <= 600px), (width <= 760px) {
   .content-talepler { overflow: auto; }
 
   .requests-view,

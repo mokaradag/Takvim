@@ -264,7 +264,10 @@ textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
   line-height: 1.5;
 }
 
-.task-note b { color: var(--text); font-weight: 580; }
+.task-note b {
+  color: var(--text);
+  font-weight: 580;
+}
 
 .task-note.is-error { color: var(--status-overdue-ink); }
 
@@ -335,7 +338,10 @@ textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
   font-size: 13px;
 }
 
-.task-section-note > b { color: var(--status-overdue-ink); font-weight: 600; }
+.task-section-note > b {
+  color: var(--status-overdue-ink);
+  font-weight: 600;
+}
 
 .task-section textarea.input {
   display: block;
@@ -620,7 +626,10 @@ textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
   white-space: nowrap;
 }
 
-.rel-name:not(:disabled):hover b { color: var(--accent-ink); text-decoration: underline; }
+.rel-name:not(:disabled):hover b {
+  color: var(--accent-ink);
+  text-decoration: underline;
+}
 
 .rel-name small {
   color: var(--text-muted);
@@ -646,7 +655,7 @@ textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
   gap: 2px;
 }
 
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .task-window.is-orta {
     top: 0;
     left: 0;
@@ -671,7 +680,7 @@ textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
   .task-window-foot { padding-inline: 12px; }
 }
 
-@media (max-width: 560px) {
+@media (width <= 560px) {
   .task-window .rel-item { grid-template-columns: minmax(0, 1fr) 126px 28px; }
 
   .task-window .rel-name { grid-column: 1 / 3; }

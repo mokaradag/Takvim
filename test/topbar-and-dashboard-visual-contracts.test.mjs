@@ -123,6 +123,6 @@ test("ana sayfa ızgarası dar kapta yarım, telefonda tam genişlik kullanır",
   const css = read('src/app/styles/widgets.css');
 
   assert.match(css, /\.home-grid\s*\{[^}]*grid-template-columns:\s*repeat\(12, minmax\(0, 1fr\)\);/s);
-  assert.match(css, /@media \(max-width: 1240px\) \{[\s\S]*?var\(--half\)/);
-  assert.match(css, /@media \(max-width: 760px\) \{[\s\S]*?\.home-grid \{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/s);
+  assert.match(css, /@media \(width <= 1240px\) \{[\s\S]*?var\(--half\)/);
+  assert.match(css, /@media \(width <= 760px\) \{[\s\S]*?\.home-grid \{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/s);
 });

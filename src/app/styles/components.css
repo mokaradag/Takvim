@@ -30,6 +30,7 @@
   flex: 0 0 auto;
   color: var(--text-dim);
 }
+
 .card-head-sub {
   font-size: 12.5px;
   line-height: 1.4;
@@ -114,6 +115,7 @@
   border-radius: 9px;
   background: color-mix(in oklab, var(--text) 8%, transparent);
 }
+
 .seg > button,
 .seg > label > span {
   --segment-ink: var(--selection-ink);
@@ -135,17 +137,20 @@
   cursor: pointer;
   transition: background-color .14s ease, color .14s ease, box-shadow .14s ease;
 }
+
 .seg > button:hover:not(.active, :disabled),
 .seg > label:not(.is-active, .is-disabled):hover > span {
   color: var(--text);
   background: color-mix(in oklab, var(--text) 6%, transparent);
 }
+
 .seg > button.active,
 .seg > label.is-active > span {
   background: var(--segment-thumb);
   color: var(--segment-ink);
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--segment-ink) 58%, transparent), 0 1px 2px rgb(0 0 0 / 10%);
 }
+
 /* Seçili dilim yeniden yazma üretmesin diye kapatılabilir; görünümü değişmez. */
 .seg > button:disabled:not(.active),
 .seg > label.is-disabled > span {
@@ -153,10 +158,12 @@
   cursor: not-allowed;
 }
 .seg > button:disabled.active { cursor: default; }
+
 .seg > label {
   position: relative;
   display: inline-flex;
 }
+
 /* Aşağıdaki input[type='radio']:disabled saydamlığı gizli düğmeyi geri getirmesin. */
 .seg > label > input,
 .seg > label > input[type]:disabled {
@@ -164,6 +171,7 @@
   opacity: 0;
   pointer-events: none;
 }
+
 .seg > label > input:focus-visible + span {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
@@ -183,6 +191,7 @@
   background: var(--switch-off);
   transition: background-color .16s ease;
 }
+
 .switch-track::after {
   position: absolute;
   top: 2px;
@@ -195,21 +204,26 @@
   content: "";
   transition: transform .16s cubic-bezier(.2, .8, .2, 1);
 }
+
 [role="switch"][aria-checked="true"] > .switch-track,
 input:checked + .switch-track { background: var(--switch-on); }
+
 [role="switch"][aria-checked="true"] > .switch-track::after,
 input:checked + .switch-track::after { transform: translateX(16px); }
+
 input:focus-visible + .switch-track {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 input:disabled + .switch-track { opacity: .5; }
+
 .switch {
   padding: 0;
   border: 0;
   border-radius: 11px;
   background: none;
 }
+
 .switch-field {
   position: relative;
   display: inline-flex;
@@ -221,6 +235,7 @@ input:disabled + .switch-track { opacity: .5; }
   cursor: pointer;
 }
 .switch-field:has(input:disabled) { cursor: default; }
+
 .switch-field > input {
   position: absolute;
   width: 1px;
@@ -259,8 +274,10 @@ body.high-contrast :is(.seg, .switch-track) { box-shadow: inset 0 0 0 1px var(--
   border: 0;
   background: none;
 }
+
 :is(.date-range-filter, .tasks-toolbar, .calendar-toolbar, .gantt-page-controls, .gantt-toolbar, .activity-filters, .sysadmin-filters, .kpi-organization-filters)
   :is(.input, .searchable-select-trigger, .topbar-search, .date-input-shell, .btn) { min-height: 34px; }
+
 :is(.date-range-filter, .activity-filters) label > span,
 .date-range-filter-label { color: var(--text-muted); font-weight: 600; }
 /* Yalnız metin olan ikincil düğmeler (Filtreleri temizle, Yenile) şeritte
@@ -402,6 +419,7 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
 .reduce-motion .chart-area + polyline,
 .reduce-motion .card svg[viewBox^='0 0 600 '] polygon,
 .reduce-motion .velocity-bars .vel-bar { animation: none !important; }
+
 /* Animasyon kapatılırken GÖRÜNÜRLÜK geri verilmelidir: alanlar `opacity: 0`
    başlangıç durumundan `chartDataFade` ile çıkar; animasyon iptal edildiğinde
    grafik tamamen görünmez kalırdı. Aynısı çizgi grafiğinin kesikli çizim durumu
@@ -548,14 +566,46 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
   isolation: isolate;
 }
 .content-veri { padding-bottom: 16px; }
-.tasks-page { height: 100%; min-height: 0; gap: 14px; }
-.tasks-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
-.tasks-toolbar-row { gap: 8px; flex-wrap: nowrap; min-width: 0; }
-.tasks-quick-row { gap: 12px; min-width: 0; }
-.tasks-count { margin-left: auto; font-size: 12.5px; white-space: nowrap; }
+
+.tasks-page {
+  height: 100%;
+  min-height: 0;
+  gap: 14px;
+}
+
+.tasks-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+
+.tasks-toolbar-row {
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.tasks-quick-row {
+  gap: 12px;
+  min-width: 0;
+}
+
+.tasks-count {
+  margin-left: auto;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
 
 /* Hızlı süzgeçler: seçili olan yumuşak dolgulu, diğerleri yalnızca metin. */
-.quick-filters { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.quick-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+
 .quick-filter {
   display: inline-flex;
   align-items: center;
@@ -569,13 +619,31 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
   font-size: 12.5px;
   font-weight: 550;
 }
-.quick-filter > span { color: var(--text-muted); font-weight: 600; }
-.quick-filter:hover:not(:disabled) { background: var(--bg-hover); }
-.quick-filter:disabled { color: var(--text-dim); cursor: default; }
 
-.column-menu { position: relative; flex: 0 0 auto; }
-.column-menu > summary { list-style: none; cursor: pointer; }
+.quick-filter > span {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.quick-filter:hover:not(:disabled) { background: var(--bg-hover); }
+
+.quick-filter:disabled {
+  color: var(--text-dim);
+  cursor: default;
+}
+
+.column-menu {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.column-menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
 .column-menu > summary::-webkit-details-marker { display: none; }
+
 .column-menu-pop {
   position: absolute;
   z-index: var(--z-popover);
@@ -590,10 +658,32 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
 }
-.column-menu-pop label { display: flex; align-items: center; gap: 9px; min-height: 32px; padding: 0 8px; border-radius: var(--r-sm); font-size: 13px; cursor: pointer; }
+
+.column-menu-pop label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  font-size: 13px;
+  cursor: pointer;
+}
+
 .column-menu-pop label:hover { background: var(--bg-hover); }
-.column-menu-pop input { width: 15px; height: 15px; margin: 0; }
-.column-menu-pop > .btn { justify-content: center; margin-top: 4px; }
+
+.column-menu-pop input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+
+.column-menu-pop > .btn {
+  justify-content: center;
+  margin-top: 4px;
+}
+
+
 .tasks-toolbar-search {
   flex: 1 1 220px;
   max-width: 300px;
@@ -653,14 +743,31 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
   .date-input-button { right: 5px; }
   .gantt-range-controls .date-input-shell { width: 132px; flex-basis: 132px; }
   .tasks-toolbar-row, .tasks-quick-row { flex-wrap: wrap; }
-  .tasks-toolbar-search { flex-basis: 100%; max-width: none; }
-  .quick-filters { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; }
+
+  .tasks-toolbar-search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .quick-filters {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
   .quick-filter { flex: 0 0 auto; }
+
   /* Menü, düğme satır başına indiğinde de araç çubuğunun içinde açılır. */
   .tasks-quick-row { position: relative; }
   .column-menu { position: static; }
+
   /* Dar ekranda kalan genişlik kenar çubuğu ve sayfa boşluğu düşülerek bulunur. */
-  .task-org-overflow-panel { left: 0; right: auto; width: min(440px, calc(var(--app-viewport-w, 100vw) - 110px)); }
+  .task-org-overflow-panel {
+    left: 0;
+    right: auto;
+    width: min(440px, calc(var(--app-viewport-w, 100vw) - 110px));
+  }
+
   .task-org-filters-compact { flex-direction: column; align-items: stretch; }
 }
 
@@ -910,7 +1017,14 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
   vertical-align: middle;
   cursor: pointer;
 }
-.tasks-select-box { width: 15px; height: 15px; margin: 0; cursor: pointer; }
+
+.tasks-select-box {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
+}
+
 .tasks-select-box:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tasks-table .tasks-date-cell { font-size: 12px; white-space: nowrap; }
 /* Başlıklar SARMALANMAZ: sütun alt sınırları daraltıldığında "Başlangıç" gibi
@@ -918,10 +1032,30 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
    Uzun metin yalnızca gövde hücrelerinde sarılır. */
 .tasks-table thead th { white-space: nowrap; }
 .tasks-table tbody td { overflow-wrap: anywhere; }
+
 /* Proje adı okunur, kodu altında ikincil durur. */
-.tasks-project { display: grid; grid-template-columns: 8px minmax(0, 1fr); align-items: center; gap: 1px 8px; font-weight: 500; }
-.tasks-project > i { width: 8px; height: 8px; border-radius: 2px; }
-.tasks-project > small { grid-column: 2; color: var(--text-muted); font-size: 11.5px; font-weight: 400; }
+.tasks-project {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr);
+  align-items: center;
+  gap: 1px 8px;
+  font-weight: 500;
+}
+
+.tasks-project > i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.tasks-project > small {
+  grid-column: 2;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+
 /* Görev başlığı klavyeyle ulaşılabilir bir düğmedir; satır metni gibi görünür. */
 .tasks-open {
   display: -webkit-box;
@@ -937,7 +1071,11 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.tasks-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.tasks-open:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 
 .tasks-actions-col,
 .tasks-actions-cell {

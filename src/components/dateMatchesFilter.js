@@ -91,21 +91,22 @@ export function datePresetRange(preset, referenceDay = today()) {
   const t = referenceDay;
   const month = (offset) => [new Date(t.getFullYear(), t.getMonth() + offset, 1), new Date(t.getFullYear(), t.getMonth() + offset + 1, 0)];
   const week = (offset) => [startOfWeek(addDays(t, offset * 7)), endOfWeek(addDays(t, offset * 7))];
-  const ranges = {
-    overdue: () => [null, addDays(t, -1)],
-    today: () => [t, t],
-    tomorrow: () => [addDays(t, 1), addDays(t, 1)],
-    lastWeek: () => week(-1),
-    thisWeek: () => week(0),
-    nextWeek: () => week(1),
-    lastMonth: () => month(-1),
-    thisMonth: () => month(0),
-    nextMonth: () => month(1),
-    last7: () => [addDays(t, -7), t],
-    last30: () => [addDays(t, -30), t],
-    next30: () => [t, addDays(t, 30)]
-  };
-  if (!Object.hasOwn(ranges, preset)) return null;
-  const [from, to] = ranges[preset]();
+  const ranges = new Map([
+    ['overdue', () => [null, addDays(t, -1)]],
+    ['today', () => [t, t]],
+    ['tomorrow', () => [addDays(t, 1), addDays(t, 1)]],
+    ['lastWeek', () => week(-1)],
+    ['thisWeek', () => week(0)],
+    ['nextWeek', () => week(1)],
+    ['lastMonth', () => month(-1)],
+    ['thisMonth', () => month(0)],
+    ['nextMonth', () => month(1)],
+    ['last7', () => [addDays(t, -7), t]],
+    ['last30', () => [addDays(t, -30), t]],
+    ['next30', () => [t, addDays(t, 30)]]
+  ]);
+  const range = ranges.get(preset);
+  if (!range) return null;
+  const [from, to] = range();
   return { from: from ? fmtISO(from) : '', to: to ? fmtISO(to) : '' };
 }

@@ -344,6 +344,19 @@ Büyük projede yalnızca ekrandaki satırlar çizilir (`useVisibleWindow`); top
 bütün görevlerle hesaplanır. Liste kısaltılmaz: Kanban sütunları ve Yapı ağacı kaydırdıkça uzar. Karar ve ölçümler:
 [yol haritası](BIRLESIK-DENEYIM-YOL-HARITASI.md#büyük-projeler).
 
+## Eski tamamlanmış görevler
+
+Bir yıldan önce bitmiş görevler en az 500 olduğunda açılışta yüklenmez. Bağımlılığı veya yinelemesi olan ve bitiş
+tarihi bilinmeyen görevler her zaman yüklenir; kritik yol ve seriler eksik veriyle hesaplanmaz.
+
+- Ana sayfa, Plan ve Ekip'te kaç görevin sayılara dahil olmadığı yazılır; **Yükle** hepsini getirir ve oturum
+  boyunca yenilemeler de bütün görevlerle sürer.
+- Raporlar, Projeler ve Yapı eski görevleri kendiliğinden yükler. Dışa aktarma, onlar gelmeden dosya üretmez.
+- Hızlı arama, eski görevlerde de aramayı önerir. Bağlantıdan açılan eski görev önce yüklenir.
+
+İstemci bunu `x-mergen-rota-finished-tasks: recent` başlığıyla ister; başlığı göndermeyen istemci bütün görevleri alır.
+Yanıttaki `unloadedTasks`, yetkili projeler için ayrılan görev sayısını taşır.
+
 ## Gantt · anahat denetimleri ve kilometre taşları
 
 Gantt araç çubuğundaki İngilizce **Zoom** etiketi **Yakınlaştırma** oldu ve

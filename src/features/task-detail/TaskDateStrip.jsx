@@ -10,6 +10,38 @@ function Row({ label, children }) {
   return <div className="date-strip-row"><span>{label}</span>{children}</div>;
 }
 
+/** Plan satırı: kilometre taşında karo, işte uçlarından da tutulan çubuk. */
+function PlanMarks({ plan: { milestone, plannedStart: start, plannedFinish: finish }, at, bar, handle }) {
+  if (milestone && (start || finish)) {
+    const day = start || finish;
+    return (
+      <button
+        type="button"
+        className="date-strip-tile is-plan"
+        style={{ left: at(day, 0.5) }}
+        aria-label={`Kilometre taşı ${fmt(day)}. Ok tuşlarıyla bir gün kaydırın.`}
+        title={fmt(day)}
+        {...handle('whole')}
+      />
+    );
+  }
+  if (!start || !finish) return <em>{start || finish ? 'Plan tarihi eksik' : 'Plan tarihi yok'}</em>;
+  return (
+    <>
+      <button
+        type="button"
+        className="date-strip-bar is-plan"
+        style={bar(start, finish)}
+        aria-label={`Plan ${fmt(start)} – ${fmt(finish)}. Ok tuşlarıyla bir gün kaydırın.`}
+        title={`${fmt(start)} – ${fmt(finish)}`}
+        {...handle('whole')}
+      />
+      <button type="button" className="date-strip-end" style={{ left: at(start) }} aria-label={`Planlanan başlangıcı kaydır, ${fmt(start)}`} title={fmt(start)} {...handle('start')} />
+      <button type="button" className="date-strip-end is-finish" style={{ left: at(finish, 1) }} aria-label={`Planlanan bitişi kaydır, ${fmt(finish)}`} title={fmt(finish)} {...handle('finish')} />
+    </>
+  );
+}
+
 /**
  * Görevin baz plan, plan ve gerçekleşen tarihleri tek ölçekte; bugün kesikli,
  * termin noktalı çizgidir. Kilometre taşı üç satırda da aynı boydaki karodur.
@@ -35,7 +67,6 @@ export function TaskDateStrip({ task, baseline = null, onChange = null }) {
   const at = (value, dayPart) => pct(stripPlace(frame, value, dayPart));
   const bar = (from, to) => ({ left: at(from), width: pct(Math.max(1, stripPlace(frame, to, 1) - stripPlace(frame, from))) });
   const late = task.status !== 'done' && task.targetFinish && diffDays(task.targetFinish, todayIso) < 0;
-  const planned = milestone ? plan.plannedStart || plan.plannedFinish : plan.plannedStart && plan.plannedFinish;
   const actualEnd = task.actualFinish || (task.actualStart && (task.actualStart > todayIso ? task.actualStart : todayIso));
 
   const handle = (part) => (onChange ? {
@@ -93,31 +124,7 @@ export function TaskDateStrip({ task, baseline = null, onChange = null }) {
         </Row>
       )}
       <Row label="Plan">
-        {planned && milestone && (
-          <button
-            type="button"
-            className="date-strip-tile is-plan"
-            style={{ left: at(planned, 0.5) }}
-            aria-label={`Kilometre taşı ${fmt(planned)}. Ok tuşlarıyla bir gün kaydırın.`}
-            title={fmt(planned)}
-            {...handle('whole')}
-          />
-        )}
-        {planned && !milestone && (
-          <>
-            <button
-              type="button"
-              className="date-strip-bar is-plan"
-              style={bar(plan.plannedStart, plan.plannedFinish)}
-              aria-label={`Plan ${fmt(plan.plannedStart)} – ${fmt(plan.plannedFinish)}. Ok tuşlarıyla bir gün kaydırın.`}
-              title={`${fmt(plan.plannedStart)} – ${fmt(plan.plannedFinish)}`}
-              {...handle('whole')}
-            />
-            <button type="button" className="date-strip-end" style={{ left: at(plan.plannedStart) }} aria-label={`Planlanan başlangıcı kaydır, ${fmt(plan.plannedStart)}`} title={fmt(plan.plannedStart)} {...handle('start')} />
-            <button type="button" className="date-strip-end is-finish" style={{ left: at(plan.plannedFinish, 1) }} aria-label={`Planlanan bitişi kaydır, ${fmt(plan.plannedFinish)}`} title={fmt(plan.plannedFinish)} {...handle('finish')} />
-          </>
-        )}
-        {!planned && <em>{plan.plannedStart || plan.plannedFinish ? 'Plan tarihi eksik' : 'Plan tarihi yok'}</em>}
+        <PlanMarks plan={plan} at={at} bar={bar} handle={handle} />
       </Row>
       <Row label="Gerçekleşen">
         {actualEnd && (milestone || !task.actualStart

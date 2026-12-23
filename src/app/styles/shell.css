@@ -217,13 +217,26 @@ body.high-contrast .sidebar {
 }
 .sidebar .nav-item:focus-visible { outline-offset: -2px; }
 .nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
 /* Üç sakin küme: günlük iş, izleme ve destek. Destek kümesi yer varsa alta
    yaslanır; kısa ekranda diğerlerinin hemen altından devam eder. */
-.nav { display: flex; flex-direction: column; }
+.nav {
+  display: flex;
+  flex-direction: column;
+}
+
 .nav-group { flex: 0 0 auto; }
 .nav-group + .nav-group { padding-top: 12px; }
 .nav-group:last-child { margin-top: auto; }
-.nav .sidebar-section-title { padding: 0 10px 5px var(--rail-inset); font-size: 11.5px; font-weight: 500; letter-spacing: 0; white-space: nowrap; }
+
+.nav .sidebar-section-title {
+  padding: 0 10px 5px var(--rail-inset);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
 .sidebar .nav-count { color: var(--text-dim); font-size: 11px; font-weight: 400; }
 
 .sidebar-footer {
@@ -250,6 +263,7 @@ body.high-contrast .sidebar {
   margin-left: calc((var(--rail-w) - 40px) / 2 - 12px);
 }
 :where(.sidebar) .user-chip .col { max-height: 76px; overflow: hidden; }
+
 /* Denetim satırı: sürüm bilgisi solda, simge düğmeleri sağda durur. Simge
    düğmeleri çerçevesizdir; yalnız üzerine gelince ve odakta belirginleşir. */
 .sidebar-utility-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
@@ -275,7 +289,20 @@ body.high-contrast .sidebar {
 .sidebar-signout-error { flex: 1 0 100%; color: color-mix(in oklab, var(--status-overdue) 50%, white); font-size: 11px; line-height: 1.35; }
 /* Portföye dönüş, proje çalışma alanı seçiliyken kenar çubuğunda görünür. */
 .workspace-back-btn { width: 100%; justify-content: center; gap: 6px; }
-.sidebar-version { display: flex; flex: 1 1 auto; gap: 4px; min-width: 0; padding-left: 2px; white-space: nowrap; overflow: hidden; font-size: 10px; color: var(--text-dim); letter-spacing: 0.02em; }
+
+.sidebar-version {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 4px;
+  min-width: 0;
+  padding-left: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  font-size: 10px;
+  color: var(--text-dim);
+  letter-spacing: 0.02em;
+}
+
 /* Etiketler genişlemede yumuşakça belirir; konumları değişmez. */
 :where(.sidebar) .brand-copy, :where(.sidebar) .nav-label, :where(.sidebar) .nav-count,
 :where(.sidebar) .cmd-trigger-label, :where(.sidebar) .cmd-trigger .kbd, :where(.sidebar) .user-chip .col,
@@ -294,6 +321,7 @@ body.high-contrast .sidebar {
   opacity: 0;
   transition: none;
 }
+
 :where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) :is(.user-chip-copy, .sidebar-workspace-meta, .workspace-back-btn, .sidebar-utility-row > :not(.sidebar-pin-button), .sidebar-version, .sidebar-section-title, .sidebar-company-logo) {
   display: none;
 }
@@ -601,6 +629,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
 /* "Yeni görev" üst çubukta diğer simgelerle aynı ağırlıktadır; adıyla yazan
    düğme yalnızca Plan listesindedir. */
 .new-task {
@@ -617,7 +646,10 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 
 .new-task > .btn:hover:not([aria-disabled="true"]) { background: color-mix(in srgb, var(--accent-soft), var(--accent-ink) 10%); }
 
-.new-task > [aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.new-task > [aria-disabled="true"] {
+  opacity: .55;
+  cursor: not-allowed;
+}
 
 .task-restriction {
   position: absolute;
@@ -648,6 +680,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   font-size: 12px;
   color: rgb(255 255 255 / 0.86);
 }
+
 .topbar .data-refresh-control.is-quiet .data-refresh-label {
   position: absolute;
   width: 1px;
@@ -753,6 +786,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   background: var(--bg-elev);
   border-bottom: 1px solid var(--border);
 }
+
 .plan-view {
   position: relative;
   display: inline-flex;
@@ -770,8 +804,14 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 }
 .plan-view:hover { color: var(--text); }
 .plan-view svg { color: var(--text-dim); }
-.plan-view.active { color: var(--text); font-weight: 650; }
+
+.plan-view.active {
+  color: var(--text);
+  font-weight: 650;
+}
+
 .plan-view.active svg { color: var(--accent-ink); }
+
 .plan-view.active::after {
   content: '';
   position: absolute;
@@ -938,7 +978,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--accent-ink);
   font: inherit;
   font-weight: 600;
   text-decoration: underline;

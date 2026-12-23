@@ -1,10 +1,10 @@
 'use client';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DateInput } from '../../components/DateInput';
 import { Icons } from '../../components/icons';
 import { Spinner } from '../../components/Loader';
 import { SearchableSelect } from '../../components/SearchableSelect';
-import { Avatar, PriorityIcon } from '../../components/ui';
+import { PriorityIcon } from '../../components/ui';
 import { PRIORITIES, normalizePriorityId } from '../../domain/constants/index.js';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
@@ -13,12 +13,11 @@ import { useCalendars } from '../../state/hooks';
 import { resolveTaskCalendar } from '../../scheduling/calendars';
 import { addDays, fmtISO } from '../../scheduling/dates';
 import { AssigneeMailToggle } from '../assignment-coordination/AssigneeMailToggle.jsx';
+import { ComposerPeople } from './ComposerPeople.jsx';
+import { ComposerTitle } from './ComposerTitle.jsx';
 import { TaskTagSelect } from './TaskTagSelect.jsx';
 import { planDetailsSummary } from './planDetailsSummary.js';
-import { activeTitleToken, removeTitleToken, titleTokenSuggestions } from './taskTitleTokens.js';
 import { useTaskEditorFields } from './useTaskEditorFields.jsx';
-
-const SUGGESTIONS_ID = 'yeni-gorev-onerileri';
 
 /** Terminde en sık seçilen üç gün; diğerleri takvimden seçilir. */
 function dueShortcuts(base) {
@@ -60,7 +59,6 @@ export function TaskComposer({
 }) {
   const dialogRef = useRef(null);
   const titleRef = useRef(null);
-  const assigneeRef = useRef(null);
   const initialTask = useRef(task);
   useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: titleRef, priority: 310, blocksCommandPalette: true, onClose, blocked: isSaving });
 
@@ -76,44 +74,6 @@ export function TaskComposer({
   const [notifyAssignees, setNotifyAssignees] = useState(false);
   const [titleMissing, setTitleMissing] = useState(false);
   const title = task.task || '';
-
-  // Başlık kısayolları: öneri yalnızca kullanıcı seçince alana yazılır.
-  const [caret, setCaret] = useState(null);
-  const [suggestionIndex, setSuggestionIndex] = useState(null);
-  const token = caret == null ? null : activeTitleToken(title, caret);
-  const suggestions = titleTokenSuggestions(token, { people: candidatePeople, projectOptions, canManageAssignees });
-  // Harf yazılmadan Enter kaydeder; kısayol harfi yazıldığında ilk öneri etkindir.
-  const activeIndex = suggestionIndex ?? (token?.query ? 0 : -1);
-  const activeSuggestion = suggestions[activeIndex] || null;
-  const activeValue = activeSuggestion?.value;
-
-  useLayoutEffect(() => {
-    if (activeValue != null) document.getElementById(`${SUGGESTIONS_ID}-${activeIndex}`)?.scrollIntoView?.({ block: 'nearest' });
-  }, [activeIndex, activeValue, title]);
-
-  const trackCaret = (event) => {
-    const { selectionStart, selectionEnd } = event.currentTarget;
-    setCaret(selectionStart === selectionEnd ? selectionStart : null);
-    setSuggestionIndex(null);
-  };
-  // Kısayol metni çıkınca imleç yazının sonuna atlamaz, bulunduğu yerde kalır.
-  const caretAfterToken = useRef(null);
-  useLayoutEffect(() => {
-    if (caretAfterToken.current == null) return;
-    titleRef.current?.setSelectionRange(caretAfterToken.current, caretAfterToken.current);
-    caretAfterToken.current = null;
-  }, [title]);
-  const applySuggestion = (suggestion) => {
-    const next = removeTitleToken(title, token);
-    caretAfterToken.current = next.caret;
-    save({ task: next.text });
-    if (suggestion.kind === 'person') addAssignee(suggestion.value);
-    else if (suggestion.kind === 'project') changeProject(suggestion.value);
-    else save({ priority: suggestion.value });
-    setCaret(null);
-    setSuggestionIndex(null);
-    titleRef.current?.focus();
-  };
 
   const dateValid = () => {
     const invalid = dialogRef.current?.querySelector('.date-input-shell input:invalid');
@@ -132,38 +92,6 @@ export function TaskComposer({
     }
     // İş paketi seçilmediyse kayıt projenin kök düzeyinde açılır.
     action({ ...task, wbsId: wbsAdvisoryRoot ?? task.wbsId, task: title.trim() }, { notifyAssignees });
-  };
-
-  const onTitleKeyDown = (event) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === 'Enter' && event.repeat) {
-      event.preventDefault();
-      return;
-    }
-    if (suggestions.length) {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault();
-        const step = event.key === 'ArrowDown' ? 1 : -1;
-        const start = activeIndex < 0 && step < 0 ? 0 : activeIndex;
-        setSuggestionIndex((start + step + suggestions.length) % suggestions.length);
-        return;
-      }
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        setCaret(null);
-        return;
-      }
-      if ((event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey)) && activeSuggestion) {
-        event.preventDefault();
-        applySuggestion(activeSuggestion);
-        return;
-      }
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      submit(onSave);
-    }
   };
 
   // Pencereden açılan yeni proje, durum katmanına yansıdığında bu taslağa seçilir.
@@ -192,53 +120,22 @@ export function TaskComposer({
         </header>
 
         <fieldset className="composer-body" disabled={isSaving}>
-          <div className="composer-title">
-            <input
-              ref={titleRef}
-              value={title}
-              onChange={(event) => { setTitleMissing(false); save({ task: event.target.value }); trackCaret(event); }}
-              onClick={trackCaret}
-              onSelect={(event) => {
-                if (event.currentTarget.selectionStart !== caret && caret != null) trackCaret(event);
-              }}
-              onKeyUp={(event) => {
-                if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) trackCaret(event);
-              }}
-              onKeyDown={onTitleKeyDown}
-              onBlur={() => setCaret(null)}
-              placeholder="Yapılacak işi yazın"
-              autoComplete="off"
-              role="combobox"
-              aria-label="Görev başlığı"
-              aria-expanded={suggestions.length > 0}
-              aria-controls={SUGGESTIONS_ID}
-              aria-autocomplete="list"
-              aria-activedescendant={activeSuggestion ? `${SUGGESTIONS_ID}-${activeIndex}` : undefined}
-              aria-invalid={titleMissing}
-              aria-describedby="yeni-gorev-ipucu"
-            />
-            <div id={SUGGESTIONS_ID} role="listbox" aria-label="Kısayol önerileri" className="composer-suggestions" hidden={!suggestions.length}>
-              {suggestions.map((suggestion, index) => (
-                <div
-                  key={suggestion.value}
-                  id={`${SUGGESTIONS_ID}-${index}`}
-                  role="option"
-                  aria-selected={index === activeIndex}
-                  className={index === activeIndex ? 'is-active' : ''}
-                  // Odak başlıkta kalır; tıklama odağı almadan seçer.
-                  onMouseDown={(event) => { event.preventDefault(); if (event.button === 0) applySuggestion(suggestion); }}
-                >
-                  <span>{suggestion.label}</span>
-                  {suggestion.description && <small>{suggestion.description}</small>}
-                </div>
-              ))}
-            </div>
-            <div id="yeni-gorev-ipucu" className={titleMissing ? 'composer-hint is-error' : 'composer-hint'}>
-              {titleMissing
-                ? 'Kaydetmek için görev başlığı girin.'
-                : <><kbd>@</kbd> kişi <kbd>#</kbd> proje <kbd>!</kbd> öncelik</>}
-            </div>
-          </div>
+          <ComposerTitle
+            titleRef={titleRef}
+            title={title}
+            missing={titleMissing}
+            people={candidatePeople}
+            projectOptions={projectOptions}
+            canManageAssignees={canManageAssignees}
+            onType={(value) => { setTitleMissing(false); save({ task: value }); }}
+            onPick={(suggestion, value) => {
+              save({ task: value });
+              if (suggestion.kind === 'person') addAssignee(suggestion.value);
+              else if (suggestion.kind === 'project') changeProject(suggestion.value);
+              else save({ priority: suggestion.value });
+            }}
+            onSubmit={() => submit(onSave)}
+          />
 
           <Field label="Proje">
             <SearchableSelect
@@ -298,43 +195,15 @@ export function TaskComposer({
           </Field>
 
           <Field label="Sorumlular">
-            <div className="composer-people">
-              {selectedAssignees.map((record) => (
-                <span key={record.key} className="composer-person">
-                  <Avatar name={record.name} person={record.person} size="sm" />
-                  <span>{record.name}{record.id != null && canManageAssignees && (
-                    selectedAssignees.some((other) => other !== record && other.name === record.name)
-                    || candidatePeople.some((other) => other.name === record.name)
-                  ) && ` · ${record.id}`}</span>
-                  {canManageAssignees && record.id != null && (
-                    <button
-                      type="button"
-                      onClick={() => { removeAssignee(record); assigneeRef.current?.focus(); }}
-                      disabled={lastAssigneeLocked}
-                      aria-label={`${record.name}${selectedAssignees.some((other) => other !== record && other.name === record.name) ? ' · ' + record.id : ''} kaldır`}
-                      title={lastAssigneeLocked ? 'Görevde en az bir sorumlu kalmalıdır.' : undefined}
-                    >
-                      <Icons.Close size={11} />
-                    </button>
-                  )}
-                </span>
-              ))}
-              {canManageAssignees && (
-                <SearchableSelect
-                  value=""
-                  buttonRef={assigneeRef}
-                  options={personOptions}
-                  onChange={addAssignee}
-                  ariaLabel="Sorumlu ekle"
-                  placeholder="Sorumlu ekle"
-                  searchPlaceholder="Ad, sicil, unvan veya birimle ara"
-                  emptyText="Eklenebilecek başka personel bulunamadı."
-                  maxVisible={60}
-                  compact
-                  style={{ width: 190 }}
-                />
-              )}
-            </div>
+            <ComposerPeople
+              assignees={selectedAssignees}
+              people={candidatePeople}
+              options={personOptions}
+              editable={canManageAssignees}
+              lastLocked={lastAssigneeLocked}
+              onAdd={addAssignee}
+              onRemove={removeAssignee}
+            />
             {selfOnly && <p className="composer-note">Bu projede yalnızca kendinize görev açabilirsiniz.</p>}
           </Field>
 

@@ -801,6 +801,7 @@
 }
 
 .team-directory td { height: 50px; }
+
 .team-directory .viz-mark.is-plain > button {
   min-width: 26px;
   min-height: 24px;
@@ -833,7 +834,10 @@
 }
 
 @keyframes person-dialog-in {
-  from { opacity: 0; transform: translateY(12px); }
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
 }
 
 .reduce-motion :is(.person-dialog, .person-dialog-backdrop) { animation: none; }
@@ -843,7 +847,7 @@
   .person-dialog-backdrop { animation: none; }
 }
 
-@media (max-width: 760px) {
+@media (width <= 760px) {
   /* Telefonda kişi adı daralır; haritanın ilk haftaları kaydırmadan görünür. */
   .team-map { min-width: 560px; }
   .team-map td:first-child { width: 132px; }
@@ -852,7 +856,12 @@
   .team-map :is(th, td)[data-align="number"] { padding-inline: 3px; }
   .team-toolbar .topbar-search { max-width: none; }
   .team-toolbar > .searchable-select { flex: 1 1 130px; }
-  .team-toolbar > .seg { flex: 1 1 100%; margin-left: 0; }
+
+  .team-toolbar > .seg {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
   .team-facts { gap: 2px 18px; }
   .team-body { min-height: 420px; }
   .team-person { padding: 18px 16px; }

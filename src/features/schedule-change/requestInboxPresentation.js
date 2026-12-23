@@ -197,7 +197,7 @@ export function requestTime(value, now = new Date()) {
   if (!value) return '';
   const at = new Date(value);
   const day = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const days = Math.round((day(now) - day(at)) / 86_400_000);
+  const days = Math.round((day(now) - day(at)) / 86400000);
   if (days === 0) return at.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
   if (days === 1) return 'Dün';
   if (days > 1 && days < 7) return at.toLocaleDateString('tr-TR', { weekday: 'long' });

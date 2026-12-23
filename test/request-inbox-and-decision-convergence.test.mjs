@@ -675,7 +675,7 @@ test('Talepler dört sekmede listeyi ya da tablo kabuğunu tek dikey kaydırma a
   // Kısa/dar görünümde sayfa yeniden kayar, tablo üst sınırı ölçekli görünüm yüksekliğidir.
   let fallback = null;
   css.walkAtRules('media', (rule) => {
-    if (rule.params.includes('max-height: 600px') && rule.toString().includes('.content-talepler')) fallback = rule.toString();
+    if (rule.params.includes('height <= 600px') && rule.toString().includes('.content-talepler')) fallback = rule.toString();
   });
   assert.ok(fallback, 'dar görünüm kuralı bulunmalı');
   assert.match(fallback, /var\(--app-viewport-h, 100vh\) \* \.65/);
