@@ -73,7 +73,7 @@ export function ganttLinks({ rows, range: [first, last], rowIndex, rowHeight, ax
     const finish = taskMark(axis, to);
     if (!start || !finish) return;
     links.set(id, {
-      id, type, critical, selected,
+      id, from: String(from), to: String(to.id), type, critical, selected,
       note: selected && (type !== 'FS' || dependency?.lagValue || dependency?.lagDays) ? [type, formatDependencyLag(dependency)].filter(Boolean).join(' ') : '',
       ...endpoints(type, start, finish),
       fromY: (fromIndex + 0.5) * rowHeight, toY: (toIndex + 0.5) * rowHeight
@@ -86,4 +86,9 @@ export function ganttLinks({ rows, range: [first, last], rowIndex, rowHeight, ax
     for (const { task: next, dependency } of successors.get(String(task.id)) || []) add(String(task.id), next, dependency);
   }
   return [...links.values()];
+}
+
+/** İşaretinin sağ ucundan ok çıkan ya da sağ ucuna ok giren görevler; adları okun dönüşünden sonra yazılır. */
+export function rightLinkedTasks(links) {
+  return new Set(links.flatMap(({ from, to, fromSide, toSide }) => [fromSide === 'R' ? from : null, toSide === 'R' ? to : null]).filter(Boolean));
 }

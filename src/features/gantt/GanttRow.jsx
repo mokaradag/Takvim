@@ -16,6 +16,8 @@ import { GanttBranchTip, GanttTaskTip } from './GanttTaskTip.jsx';
 
 /** Yazının çubuğun sağına sığmadığı uzaklık; eksenin sonunda yazı sola geçer. */
 const LABEL_ROOM = 170;
+/** Sağ uçtan çıkan okun dönüşü yazının ilk harfine değmesin diye bırakılan pay. */
+const LINK_ROOM = 12;
 const day = (value) => (value ? fmt(value, 'dd MMM yyyy') : '');
 
 function taskCell(key, task, schedule, late) {
@@ -52,7 +54,7 @@ function Label({ from, back, axis, strong, children }) {
 }
 
 /** Görevin zaman bölmesindeki işaretleri: baz plan, plan, kritik çizgi, gecikme ve termin. */
-function TaskMarks({ task, chart, schedule, snapshot, draft, selected, editable, place }) {
+function TaskMarks({ task, chart, schedule, snapshot, draft, selected, editable, linked, place }) {
   const { axis, layout, show, todayX, todayKey } = chart;
   const mark = taskMark(axis, task);
   const late = getStatus(task, todayKey).id === 'overdue';
@@ -68,7 +70,7 @@ function TaskMarks({ task, chart, schedule, snapshot, draft, selected, editable,
   const ghost = moved && taskMark(axis, moved);
   const end = mark && !mark.hidden ? (mark.point ? mark.x + 8 : mark.x + mark.w) : 0;
   const start = mark ? (mark.point ? mark.x - 8 : mark.x) : 0;
-  const after = Math.max(end, tail ? tail.x + tail.w : 0, due > end && due - end < 120 ? due : 0);
+  const after = Math.max(end + (linked ? LINK_ROOM : 0), tail ? tail.x + tail.w : 0, due > end && due - end < 120 ? due : 0);
   const name = task.milestone ? null : task.sorumlu?.[0] && `${task.sorumlu[0]}${task.sorumlu.length > 1 ? ` +${task.sorumlu.length - 1}` : ''}`;
 
   return (
@@ -134,7 +136,7 @@ function BranchMarks({ row, chart }) {
  * Çizelgenin satırı. Olaylar satır başına bağlanmaz; kapsayıcı `data-*`
  * niteliklerinden okur. Girdileri değişmeyen satır yeniden çizilmez.
  */
-export const GanttRow = memo(function GanttRow({ row, position, domId, chart, schedule, snapshot, draft, active, selected, dimmed, editable }) {
+export const GanttRow = memo(function GanttRow({ row, position, domId, chart, schedule, snapshot, draft, active, selected, dimmed, editable, linked }) {
   const { task, branch } = row;
   const { axis, columns, template, tableWidth, todayKey } = chart;
   const status = task && getStatus(task, todayKey);
@@ -179,7 +181,7 @@ export const GanttRow = memo(function GanttRow({ row, position, domId, chart, sc
           : `${branch.summary.total} görev${branch.summary.progress != null ? `, %${branch.summary.progress} tamamlandı` : ''}`}
       >
         {task
-          ? <TaskMarks task={task} chart={chart} schedule={schedule} snapshot={snapshot} draft={draft} selected={selected} editable={editable} place={chart.placeOf(task)} />
+          ? <TaskMarks task={task} chart={chart} schedule={schedule} snapshot={snapshot} draft={draft} selected={selected} editable={editable} linked={linked} place={chart.placeOf(task)} />
           : <BranchMarks row={row} chart={chart} />}
       </div>
     </div>

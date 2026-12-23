@@ -170,7 +170,7 @@ Statik yapı normalde anlamsal CSS sınıfları kullanmalıdır. `display`, ızg
 
 Sorumluluğu açıkça ifade eden en düşük özgüllüğü kullanın. `nth-child()`, serileştirilmiş `[style*=...]` eşleştirmesi veya derin konumsal zincir yerine anlamsal sınıf tercih edin. `:has()` yasak değildir; ancak uygulama yapısındaki eksik anlamsal sınıfın yerine geçmemelidir.
 
-`.topbar`, `.topbar-emblem-clip` ve `.topbar-project-context` gibi ana kabuk sözleşmelerinin tek olağan yetkili biçim kaynağı olmalıdır.
+`.topbar`, `.topbar-emblem-clip` ve `.topbar-project-name` gibi ana kabuk sözleşmelerinin tek olağan yetkili biçim kaynağı olmalıdır.
 
 ## 7. `!important` ilkesi
 

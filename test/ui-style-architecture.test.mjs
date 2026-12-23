@@ -51,7 +51,7 @@ test("çekirdek CSS serileştirilmiş satır içi biçimden düzen çıkarmaz", 
 });
 
 test("ana üst çubuk seçicilerinin tek yetkili biçim sahibi vardır", () => {
-  for (const selector of ['.topbar {', '.topbar-project-context {', '.topbar-emblem-clip {']) {
+  for (const selector of ['.topbar {', '.topbar-project-name {', '.topbar-emblem-clip {']) {
     assert.deepEqual(selectorOwners(selector), ['src/app/styles/shell.css'], `${selector} should have one shell owner`);
   }
 });

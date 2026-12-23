@@ -90,8 +90,7 @@ test("üst çubuk proje bağlamını akışta tutar ve yedigen kendi başlık sa
 
   assert.doesNotMatch(shell, />Aktif Proje</);
   assert.match(shell, /topbar-emblem-clip/);
-  assert.match(css, /\.topbar-project-context\s*\{[^}]*flex:\s*0 1 auto;[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;/s);
-  assert.match(css, /\.topbar-project-context strong\.topbar-project-name\s*\{[^}]*font-size:\s*14\.5px;/s);
+  assert.match(css, /\.topbar-project-name\s*\{[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;/s);
   assert.match(css, /\.topbar-emblem-clip\s*\{[^}]*overflow:\s*hidden;/s);
   assert.match(css, /\.topbar\s*\{[^}]*overflow:\s*visible;/s);
 });

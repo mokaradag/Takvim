@@ -531,11 +531,6 @@ button.plan-fold:hover { background: var(--bg-hover); color: var(--text); }
   z-index: 3;
   display: flex;
   align-items: center;
-  height: 18px;
-  margin: auto 0;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: color-mix(in oklab, var(--bg-elev) 90%, transparent);
   color: var(--text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -617,11 +612,17 @@ button.plan-fold:hover { background: var(--bg-hover); color: var(--text); }
   padding: 0 7px;
   border: 0;
   border-radius: 6px;
-  background: var(--bg-elev);
+  background: transparent;
   color: var(--text-muted);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   pointer-events: auto;
+}
+
+/* Yazının kutusu yoktur; arkasından geçen çizgi harfin çevresinde kesilir. */
+.gantt-label,
+.gantt-jump button {
+  text-shadow: 1px 0 1px var(--bg-elev), -1px 0 1px var(--bg-elev), 0 1px 1px var(--bg-elev), 0 -1px 1px var(--bg-elev);
 }
 
 .gantt-jump.is-after button { right: 6px; left: auto; }

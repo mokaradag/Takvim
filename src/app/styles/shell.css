@@ -637,72 +637,65 @@ body.high-contrast .sidebar {
 body.no-emblem .topbar { --topbar-motif-w: 12px; }
 
 .topbar-page-copy {
+  display: grid;
+  gap: 2px;
   min-width: 0;
   flex: 1 0 min(100%, 10rem);
   overflow: hidden;
 }
 
-.topbar-project-context {
-  flex: 0 1 auto;
+/* Sayfa adı ve seçili proje tek satırda, eğik çizgiyle; proje kodu alt satırın başındadır.
+   Ayrı bir kutu yoktur, kurum logosu geldiğinde yalnız proje adı kısalır. */
+.topbar-title {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.topbar h1 { flex: 0 1 auto; min-width: 0; }
+
+.topbar-project-name {
+  position: relative;
+  flex: 0 1000 auto;
   min-width: 0;
   overflow: hidden;
-  min-height: 32px;
-  height: 32px;
-  max-width: min(calc(var(--app-viewport-w, 100vw) * 0.36), 560px);
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 0;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  background: color-mix(in oklab, white 8%, var(--topbar-bg));
-  text-align: center;
-  pointer-events: none;
+  padding-left: 21px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 450;
+  line-height: 1.25;
+  letter-spacing: -.005em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-project-name::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 10px;
+  width: 1.5px;
+  background: var(--text-dim);
+  transform: rotate(16deg);
 }
 
 .topbar-project-code {
-  align-self: stretch;
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 6px 8px 0;
-  border-radius: calc(var(--r-pill) - 3px);
-  background: rgb(255 255 255 / 0.12);
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 720;
-  line-height: 1;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-}
-
-.topbar-project-separator {
-  width: 1px;
-  height: 15px;
-  margin: 0 3px;
-  overflow: hidden;
-  background: var(--border);
-  color: transparent;
-  font-size: 0;
-  flex: 0 0 1px;
-}
-
-/* Proje adı kurumsal mavi üzerinde beyazdır; vurgu rengiyle boyanmaz. */
-.topbar-project-context strong.topbar-project-name {
-  min-width: 0;
-  max-width: 100%;
-  padding: 0 10px 0 6px;
   color: var(--text);
-  font-size: 14.5px;
-  font-weight: 650;
-  line-height: 1;
-  letter-spacing: -0.005em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .02em;
+}
+
+.topbar-project-code::after {
+  content: "";
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  margin: 0 8px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  vertical-align: middle;
 }
 
 .topbar-actions {
@@ -1112,10 +1105,6 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
   }
 }
 
-@media (max-width: 1080px) {
-  .topbar-project-context { max-width: calc(var(--app-viewport-w, 100vw) * 0.3); }
-}
-
 @media (max-width: 900px) {
   .topbar { --topbar-motif-w: 12px; }
   .topbar-emblem-clip .hept-contour-masthead { display: none; }
@@ -1160,9 +1149,8 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
     border-color: color-mix(in oklab, var(--status-overdue) 55%, var(--border));
     color: var(--topbar-error-ink);
   }
-  .topbar-project-context { display: none; }
   .topbar-page-copy { flex-basis: 6rem; }
-  .topbar .sub { display: none; }
+  .topbar-project-name, .topbar .sub:not(:has(.topbar-project-code)), .topbar .sub > span, .topbar-project-code::after { display: none; }
   :is(.sidebar-is-expanded .sidebar, .sidebar-is-unpinned .sidebar:is(:hover, [data-keyboard-open="true"])) .sidebar-company-logo { display: block; }
 }
 

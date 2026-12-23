@@ -31,7 +31,7 @@ import { arrowLabel, arrowPath, isArrowVisible } from './ganttArrows.js';
 import { ganttAssigneeGroup } from './ganttAssignees.js';
 import { createGanttColumnFilters, ganttMatchesDerivedFilters } from './ganttColumnFilters.js';
 import { baselineSnapshots, planTotals } from './ganttFigures.js';
-import { criticalLinkSets, ganttLinks, successorIndex, taskChain } from './ganttLinks.js';
+import { criticalLinkSets, ganttLinks, rightLinkedTasks, successorIndex, taskChain } from './ganttLinks.js';
 import { planChangeBlock } from './ganttPlanChange.js';
 import { GANTT_GROUPINGS, branchIds, closedAtLevel, ganttOutline, ganttRows, ganttTaskOrder, levelOfClosed, outlineDepth } from './ganttRows.js';
 import { ganttTableWidth, readGanttTable, resizeGanttTable, toggleGanttColumn, visibleGanttColumns, writeGanttTable } from './ganttTable.js';
@@ -254,6 +254,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
     rows, range: [firstRow, lastRow], rowIndex, rowHeight: layout.row, axis, successors, criticalSets,
     mode: show.links ? 'all' : layout.links === 'all' ? 'critical' : layout.links, selectedId: selected?.id, chain
   }), [rows, firstRow, lastRow, rowIndex, layout, axis, successors, criticalSets, show.links, selected?.id, chain]);
+  const rightLinked = useMemo(() => rightLinkedTasks(links), [links]);
   const edgeBars = useMemo(() => rows.slice(firstRow, lastRow).flatMap(({ task }, offset) => {
     const mark = task && taskMark(axis, task);
     return mark ? [{ id: task.id, name: task.task, start: task.plannedStart, finish: task.plannedFinish, from: mark.x, to: mark.x + (mark.w || 1), top: (firstRow + offset) * layout.row }] : [];
@@ -436,6 +437,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
                         selected={isSelected}
                         dimmed={Boolean(chain && task && !chain.has(String(task.id)))}
                         editable={isSelected && !editBlock && !compact}
+                        linked={Boolean(task && rightLinked.has(String(task.id)))}
                       />
                     );
                   })}

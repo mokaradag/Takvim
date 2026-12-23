@@ -73,7 +73,7 @@ test('gövdeye taşınan Tarihe git paneli araç çubuğunun üstünde, seçicin
 
 test('yenileme balonu üst çubuğu yalnız dar görünümde açılır panel katmanına çıkarır', () => {
   const narrow = shell.slice(shell.indexOf('@media (max-width: 760px) {\n  .topbar .data-refresh-control .data-refresh-label'));
-  assert.match(narrow.slice(0, narrow.indexOf('.topbar-project-context')), /\.topbar:has\(\.data-refresh-status\.is-visible\) \{ z-index: var\(--z-popover\); \}/);
+  assert.match(narrow.slice(0, narrow.indexOf('.topbar-project-name')), /\.topbar:has\(\.data-refresh-status\.is-visible\) \{ z-index: var\(--z-popover\); \}/);
   const wide = shell.slice(0, shell.indexOf('@media (max-width: 760px) {\n  .topbar .data-refresh-control .data-refresh-label'));
   assert.doesNotMatch(wide, /\.topbar:has\(\.data-refresh-status/);
   assert.match(narrow, /\.data-refresh-status\.is-visible \{[^}]*white-space: normal;[^}]*\}/s);

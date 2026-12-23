@@ -261,7 +261,7 @@ export async function ustCubuk(page) {
   await page.waitForFunction(() => document.activeElement?.matches('.schedule-request-toggle'));
 
   await projeSec(page);
-  const künye = bar.locator('.topbar-project-context');
+  const künye = bar.locator('.topbar-project-name');
   await künye.waitFor();
   const kutu = await künye.boundingBox();
   for (const denetim of await bar.locator('.topbar-actions > *').all()) {

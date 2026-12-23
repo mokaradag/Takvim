@@ -157,7 +157,7 @@ test("proje oluşturma ve etiket yönetimi Projeler sayfasında yer alır", () =
   assert.doesNotMatch(shell, /onClick=\{\(\) => setProjectCreateOpen\(true\)\}/);
   assert.doesNotMatch(shell, /Data Date ·/);
   assert.doesNotMatch(shell, /CPM ·/);
-  assert.match(shell, /topbar-project-context/);
+  assert.match(shell, /topbar-project-name/);
   assert.match(sidebar, /Sürüm 1\.0/);
   assert.match(projectView, /Etiket kataloğu/);
   assert.match(projectView, /Yeni Proje/);
