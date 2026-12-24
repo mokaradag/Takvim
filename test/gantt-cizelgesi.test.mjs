@@ -305,3 +305,18 @@ test('Odak kritik listesi doluyken de hesaplanamayan görevleri bildirir', (t) =
   assert.ok(surucu);
   assert.match(document.querySelector('.gantt-dock').textContent, /liste eksik olabilir/);
 });
+
+test('dal çubuğunun dolgusu toplam ilerlemeden farklıysa ikisi adıyla yazılır', (t) => {
+  const done = { ...TASKS[0], status: 'done', progress: 100, plannedFinish: '2026-07-06', plannedDurationDays: 1 };
+  const unplanned = { ...TASKS[1], deps: [], plannedStart: '', plannedFinish: '', plannedDurationDays: 1 };
+  const screen = openGantt(t, { tasks: [done, unplanned] });
+  chooseInViewMenu('Sorumlu');
+  click(branchRows()[0].querySelector('.plan-fold'));
+  const cell = () => branchRows()[0].querySelector('.gantt-time');
+  assert.equal(cell().querySelector('.plan-summary i').style.width, '100%');
+  assert.match(cell().textContent, /2 görev, toplam %50; planlanan iş %100/);
+  assert.equal(cell().getAttribute('aria-label'), '2 görev, toplam %50 tamamlandı; planlanan iş %100');
+
+  replaceTasks(screen, [done]);
+  assert.equal(cell().getAttribute('aria-label'), '1 görev, %100 tamamlandı');
+});

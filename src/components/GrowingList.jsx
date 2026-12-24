@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const STEP = 100;
 
@@ -14,20 +14,34 @@ const STEP = 100;
 export function GrowingList({ items, children, manual = false, step = STEP, rootRef, tableColumns }) {
   const [limit, setLimit] = useState(step);
   const endRef = useRef(null);
+  const loadRef = useRef(null);
+  const lastRow = useRef(null);
   const partial = (manual || typeof IntersectionObserver !== 'undefined') && items.length > limit;
+
+  const grow = useCallback(() => {
+    const button = loadRef.current;
+    lastRow.current = button && button === document.activeElement ? (button.closest('tr') || button).previousElementSibling : null;
+    setLimit((current) => current + step);
+  }, [step]);
+  // Odaktaki yükleme düğmesi son bölümle birlikte kalkarsa odak ilk yeni satıra geçer.
+  useLayoutEffect(() => {
+    const row = lastRow.current?.nextElementSibling;
+    lastRow.current = null;
+    if (row && !loadRef.current) row.querySelector('button, a[href], [tabindex="0"]')?.focus();
+  }, [limit]);
 
   useEffect(() => {
     const end = endRef.current;
     if (!partial || !end || typeof IntersectionObserver === 'undefined') return undefined;
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setLimit((current) => current + step);
+      if (entries.some((entry) => entry.isIntersecting)) grow();
     }, { root: rootRef?.current || end.parentElement, rootMargin: '800px' });
     observer.observe(end);
     return () => observer.disconnect();
-  }, [partial, limit, step, rootRef]);
+  }, [partial, limit, grow, rootRef]);
 
   const loader = manual && partial && (
-    <button type="button" className="btn ghost" onClick={() => setLimit((current) => current + step)}>
+    <button ref={loadRef} type="button" className="btn ghost" onClick={grow}>
       {limit} / {items.length} satır yüklendi · Sonraki {Math.min(step, items.length - limit)} satırı yükle
     </button>
   );

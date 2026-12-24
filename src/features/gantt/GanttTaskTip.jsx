@@ -50,6 +50,7 @@ export function GanttBranchTip({ summary }) {
     <>
       <TooltipRow label="Görev">{summary.total}, {summary.done} tamamlandı</TooltipRow>
       {summary.progress != null && <TooltipRow label="İlerleme">%{summary.progress}</TooltipRow>}
+      {summary.fill != null && summary.fill !== summary.progress && <TooltipRow label="Planlanan iş">%{summary.fill}</TooltipRow>}
       <TooltipRow label="Plan">{dateRange(summary.start, summary.finish)}</TooltipRow>
       {summary.critical > 0 && <TooltipRow label="Kritik yolda">{summary.critical}</TooltipRow>}
     </>

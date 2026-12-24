@@ -108,7 +108,7 @@ const upcomingDate = (task) => task.targetFinish || task.plannedFinish || '9999-
 const byUpcoming = (left, right) => upcomingDate(left).localeCompare(upcomingDate(right)) || byText(left.task, right.task);
 
 /** Bir kişinin göreve bağlı kimlikleri. Sicili olmayan eski kayıt ada göre bağlanır. */
-function tasksByPerson(tasks, people) {
+export function tasksByPerson(tasks, people) {
   // Aynı adlı birden fazla kişi varsa iş bir sicile mal edilemez.
   const idsByName = new Map();
   for (const person of people) idsByName.set(person.name, [...(idsByName.get(person.name) || []), String(person.id)]);

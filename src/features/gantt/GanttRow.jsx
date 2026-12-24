@@ -134,6 +134,12 @@ function TaskMarks({ task, chart, schedule, snapshot, draft, selected, editable,
   );
 }
 
+/** Dalın ilerlemesi. Çubuğun dolgusu yalnız planlanan işleri ölçer; toplamdan farklıysa ikisi adıyla yazılır. */
+function progressText({ progress, fill }, suffix = '') {
+  if (progress == null) return '';
+  return fill == null || fill === progress ? `, %${progress}${suffix}` : `, toplam %${progress}${suffix}; planlanan iş %${fill}`;
+}
+
 function BranchMarks({ row, chart }) {
   const { summary } = row.branch;
   if (!summary.start || !summary.finish) return null;
@@ -144,7 +150,7 @@ function BranchMarks({ row, chart }) {
       <Tooltip asChild delay={260} title={row.branch.name} content={<GanttBranchTip summary={summary} />}>
         <span className="plan-summary" style={{ left: x, width: w }}><i style={{ width: `${summary.fill ?? summary.progress ?? 0}%` }} /></span>
       </Tooltip>
-      {!row.open && chart.layout.labels && <Label axis={chart.axis} from={x + w} back={x}>{summary.total} görev{summary.progress != null && `, %${summary.progress}`}</Label>}
+      {!row.open && chart.layout.labels && <Label axis={chart.axis} from={x + w} back={x}>{summary.total} görev{progressText(summary)}</Label>}
     </>
   );
 }
@@ -195,7 +201,7 @@ export const GanttRow = memo(function GanttRow({ row, position, domId, chart, sc
         style={{ width: axis.width }}
         aria-label={task
           ? `${status.label}, plan ${dateRange(task.plannedStart, task.plannedFinish)}${task.targetFinish ? `, termin ${day(task.targetFinish)}` : ''}${schedule?.isCritical ? ', kritik yolda' : ''}`
-          : `${branch.summary.total} görev${branch.summary.progress != null ? `, %${branch.summary.progress} tamamlandı` : ''}`}
+          : `${branch.summary.total} görev${progressText(branch.summary, ' tamamlandı')}`}
       >
         {task
           ? <TaskMarks task={task} chart={chart} schedule={schedule} snapshot={snapshot} draft={draft} selected={selected} editable={editable} linked={linked} place={chart.placeOf(task)} />

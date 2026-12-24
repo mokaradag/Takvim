@@ -404,3 +404,45 @@ test('kritik yolun neden boş kaldığı ayrı ayrı yazar', () => {
   assert.match(read(PROJECTS[0], failed('HISTORY_REQUIRED')), /eski tamamlanmış görevler yüklenmelidir/);
   assert.match(read(PROJECTS[0], failed('CYCLE')), /Çizelge hesaplanamadı/);
 });
+
+test('projede işi olmayan kişinin yükü kurulmaz; açık ayrıntı son iş taşınınca da dolu kalır', (t) => {
+  let reads = 0;
+  // `plannedStart` yalnız yük kurulurken okunur: proje satırı bu görevi hiç görmez.
+  const outside = { ...TASKS[3], id: 'uzak' };
+  Object.defineProperty(outside, 'plannedStart', { enumerable: true, get: () => { reads += 1; return '2020-07-06'; } });
+  const screen = openProjects(t, { selected: 'p1', tasks: [...TASKS, outside] });
+  reads = 0;
+  click(tab(screen.host, 'Ekip'));
+  assert.equal(panel(screen.host).querySelectorAll('.team-person-button').length, 1);
+  assert.equal(reads, 0);
+
+  click(panel(screen.host).querySelector('.team-person-button'));
+  assert.match(document.querySelector('[role="dialog"]').textContent, /Geciken iş/);
+  const moved = [...TASKS.map((item) => ({ ...item, projectId: 'p2', wbsId: null })), outside];
+  screen.state.workspace = { ...screen.state.workspace, tasks: [] };
+  screen.state.tasks = moved;
+  screen.view.render();
+  assert.equal(panel(screen.host).querySelectorAll('.team-map .team-person-button').length, 0);
+  assert.match(document.querySelector('[role="dialog"]').textContent, /Geciken iş/);
+});
+
+test('son ekip bölümü yüklenince odak ilk yeni kişiye geçer; odak başka yerdeyse çalınmaz', (t) => {
+  const people = Array.from({ length: 31 }, (_, index) => ({ id: `k${index}`, employeeNo: `k${index}`, name: `Kişi ${String(index).padStart(2, '0')}`, organization: {} }));
+  const tasks = people.map((person) => task(`is-${person.id}`, `İş ${person.id}`, { assigneeIds: [person.id], sorumlu: [person.name] }));
+  const load = (focusFirst) => {
+    const { host, view } = openProjects(t, { selected: 'p1', tasks, extra: { people } });
+    click(tab(host, 'Ekip'));
+    const more = [...panel(host).querySelectorAll('button')].find((node) => /satırı yükle/.test(node.textContent));
+    assert.match(more.textContent, /30 \/ 31/);
+    if (focusFirst) click(more);
+    else act(() => { tab(host, 'Ekip').focus(); more.click(); });
+    const rows = panel(host).querySelectorAll('.team-person-button');
+    assert.equal(rows.length, 31);
+    const active = document.activeElement;
+    const result = active === rows[30] ? 'yeni kişi' : active === tab(host, 'Ekip') ? 'sekme' : active?.tagName;
+    view.unmount();
+    return result;
+  };
+  assert.equal(load(true), 'yeni kişi');
+  assert.equal(load(false), 'sekme');
+});

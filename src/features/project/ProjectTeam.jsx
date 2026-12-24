@@ -12,7 +12,7 @@ import { TaskMark } from '../dashboard/widgets/parts.jsx';
 import { LateCount, LoadCell, LoadScale, PersonButton } from '../team/LoadMap.jsx';
 import { PersonDetailDialog } from '../team/PersonDetailDialog.jsx';
 import { loadMapColumns } from '../team/teamColumns.js';
-import { loadFrame, peakShare, teamRows, unownedTasks } from '../team/teamLoad.js';
+import { loadFrame, peakShare, tasksByPerson, teamRows, unownedTasks } from '../team/teamLoad.js';
 import { useQuickAssign } from '../team/useQuickAssign.js';
 
 /**
@@ -37,14 +37,24 @@ export function ProjectTeam({ active = true, todayKey: currentDay }) {
   const [openId, setOpenId] = useState(null);
 
   const root = useRef(null);
-  // Kişiler bütün rehberden okunur: yalnız adıyla kayıtlı sorumlu da satır alır, son
-  // işi başka projeye taşınan kişinin açık ayrıntısı boşalmaz.
-  const whole = useMemo(() => new Map(teamRows({ people: directory, projects, calendars, today, tasks: allTasks })
-    .map((row) => [row.person.id, row])), [directory, projects, calendars, today, allTasks]);
+  // Sorumlular bütün rehberde çözülür (yalnız adıyla kayıtlı olan da satır alır), yük ise
+  // yalnız bu projenin sorumluları için kurulur. Son işi başka projeye taşınan kişinin
+  // açık ayrıntısı boşalmasın diye başka bir kişinin yükü istendiğinde hesaplanır.
+  const whole = useMemo(() => {
+    const load = (people) => teamRows({ people, directory, projects, calendars, today, tasks: allTasks });
+    const owners = tasksByPerson(tasks.filter((task) => task.status !== 'done'), directory);
+    const team = load(directory.filter((person) => owners.has(String(person.id))));
+    const byPerson = new Map(team.map((row) => [row.person.id, row]));
+    const row = (id) => {
+      if (!byPerson.has(id)) byPerson.set(id, load(directory.filter((person) => person.id === id))[0]);
+      return byPerson.get(id);
+    };
+    return { team, row };
+  }, [directory, projects, calendars, today, allTasks, tasks]);
   const rows = useMemo(() => {
     const ids = new Set(tasks.map((task) => String(task.id)));
     const inProject = (task) => ids.has(String(task.id));
-    return [...whole.values()].flatMap((row) => {
+    return whole.team.flatMap((row) => {
       const open = row.open.filter(inProject);
       if (!open.length) return [];
       return [{ ...row, open, late: row.late.filter(inProject), share: peakShare(row, inProject) }];
@@ -59,7 +69,7 @@ export function ProjectTeam({ active = true, todayKey: currentDay }) {
       && Math.max(Number(task.assigneeCount ?? 0), task.assigneeIds?.length || 0, task.sorumlu?.length || 0) > (seen.get(task.id) || 0)).length;
   }, [rows, tasks]);
   const byId = (id) => rows.find((row) => row.person.id === id);
-  const model = { frame, unowned, row: (id) => whole.get(id), projectLate: (id) => byId(id)?.late };
+  const model = { frame, unowned, row: whole.row, projectLate: (id) => byId(id)?.late };
   const person = openId != null && model.row(openId);
 
   const openFromTeam = async (task) => {
