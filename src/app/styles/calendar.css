@@ -217,6 +217,7 @@ button.cal-day:focus-visible { outline-offset: -2px; }
 
 .cal-item.is-plan.is-overdue {
   --mark: var(--status-overdue);
+
   color: var(--status-overdue-ink);
 }
 .cal-item.is-plan:hover { background: color-mix(in oklab, var(--mark) 22%, var(--bg-elev)); }
@@ -251,7 +252,11 @@ button.cal-day:focus-visible { outline-offset: -2px; }
 .cal-item.is-renkli:hover { background: color-mix(in oklab, var(--ev-color) 22%, var(--bg-elev)); }
 
 /* ── Günün işleri ───────────────────────────────────────────── */
-.cal-day-pop { width: 340px; padding: 0 0 6px; font-size: 13px; }
+.cal-day-pop {
+  width: 340px;
+  padding: 0 0 6px;
+  font-size: 13px;
+}
 
 .cal-day-pop header {
   position: sticky;
@@ -265,9 +270,18 @@ button.cal-day:focus-visible { outline-offset: -2px; }
   background: var(--bg-elev);
 }
 
-.cal-day-pop header b { font-size: 14px; font-weight: 640; }
+.cal-day-pop header b {
+  font-size: 14px;
+  font-weight: 640;
+}
+
 .cal-day-pop header span { color: var(--text-muted); }
-.cal-day-pop ul { margin: 0; padding: 6px 6px 0; list-style: none; }
+
+.cal-day-pop ul {
+  margin: 0;
+  padding: 6px 6px 0;
+  list-style: none;
+}
 
 .cal-day-pop li button {
   display: flex;
@@ -283,21 +297,76 @@ button.cal-day:focus-visible { outline-offset: -2px; }
 }
 
 .cal-day-pop li button:hover { background: var(--bg-hover); }
-.cal-day-pop li button > svg { flex: none; margin-top: 2px; }
-.cal-day-pop li button > span:not(.avatar-stack) { flex: 1; min-width: 0; }
-.cal-day-pop li b { display: block; font-weight: 550; overflow-wrap: anywhere; }
-.cal-day-pop li small { display: flex; align-items: center; gap: 6px; margin-top: 2px; color: var(--text-muted); font-size: 12px; }
-.cal-day-pop li small span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cal-day-pop li small i { flex: none; width: 8px; height: 8px; border-radius: 2px; }
+
+.cal-day-pop li button > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.cal-day-pop li button > span:not(.avatar-stack) {
+  flex: 1;
+  min-width: 0;
+}
+
+.cal-day-pop li b {
+  display: block;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.cal-day-pop li small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.cal-day-pop li small span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-day-pop li small i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
 
 /* Telefonda ad sığmaz: işler günün altında çizgiye iner, dokununca günün
    listesi açılır. */
 @media (max-width: 720px) {
   .calendar-navigation { display: contents; }
-  .cal { --cal-row: 84px; --cal-top: 30px; --cal-step: 8px; --cal-foot: 20px; }
-  .cal-head .dow { padding-inline: 0; text-align: center; }
-  .cal-day { position: relative; align-items: flex-start; height: 100%; padding: 6px 5px; }
-  .cal-more { position: absolute; right: 5px; bottom: 4px; font-size: 12px; }
+
+  .cal {
+    --cal-row: 84px;
+    --cal-top: 30px;
+    --cal-step: 8px;
+    --cal-foot: 20px;
+  }
+
+  .cal-head .dow {
+    padding-inline: 0;
+    text-align: center;
+  }
+
+  .cal-day {
+    position: relative;
+    align-items: flex-start;
+    height: 100%;
+    padding: 6px 5px;
+  }
+
+  .cal-more {
+    position: absolute;
+    right: 5px;
+    bottom: 4px;
+    font-size: 12px;
+  }
+
   .cal-cell.today .dnum { margin: -3px 0 0 -3px; }
   .cal-holiday { display: none; }
 
@@ -308,9 +377,20 @@ button.cal-day:focus-visible { outline-offset: -2px; }
   }
 
   .cal-item > * { display: none; }
-  .cal-item.is-termin { --mark: var(--text-dim); border-radius: 2px; background: var(--mark); }
+
+  .cal-item.is-termin {
+    --mark: var(--text-dim);
+    border-radius: 2px;
+    background: var(--mark);
+  }
+
   .cal-item.is-termin.is-in_progress { --mark: var(--status-progress); }
   .cal-item.is-termin.is-done { --mark: var(--status-done); }
   .cal-item.is-termin.is-overdue { --mark: var(--status-overdue); }
-  .cal-item.is-renkli { border: 0; background: var(--ev-color); }
+
+  .cal-item.is-renkli {
+    border: 0;
+    background: var(--ev-color);
+  }
+
 }
