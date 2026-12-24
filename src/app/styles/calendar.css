@@ -184,12 +184,14 @@ button.cal-day:focus-visible { outline-offset: -2px; }
 }
 
 .cal-item > svg, .cal-item > i { flex: none; }
+
 .cal-item > span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .cal-item.is-termin:hover { background: var(--bg-hover); }
 .cal-item.is-done { color: var(--text-muted); }
+
 .cal-item.is-overdue {
   color: var(--status-overdue-ink);
   font-weight: 550;
@@ -212,11 +214,31 @@ button.cal-day:focus-visible { outline-offset: -2px; }
 }
 .cal-item.is-plan.is-in_progress { --mark: var(--status-progress); }
 .cal-item.is-plan.is-done { --mark: var(--status-done); }
-.cal-item.is-plan.is-overdue { --mark: var(--status-overdue); color: var(--status-overdue-ink); }
+
+.cal-item.is-plan.is-overdue {
+  --mark: var(--status-overdue);
+  color: var(--status-overdue-ink);
+}
 .cal-item.is-plan:hover { background: color-mix(in oklab, var(--mark) 22%, var(--bg-elev)); }
-.cal-item.is-plan.is-before { left: calc(var(--from) / 7 * 100%); width: calc(var(--days) / 7 * 100% - 5px); padding-left: 10px; border-left: 0; border-radius: 0 4px 4px 0; }
-.cal-item.is-plan.is-after { width: calc(var(--days) / 7 * 100% - 5px); border-right: 0; border-radius: 4px 0 0 4px; }
-.cal-item.is-plan.is-before.is-after { width: calc(var(--days) / 7 * 100%); border-radius: 0; }
+
+.cal-item.is-plan.is-before {
+  left: calc(var(--from) / 7 * 100%);
+  width: calc(var(--days) / 7 * 100% - 5px);
+  padding-left: 10px;
+  border-left: 0;
+  border-radius: 0 4px 4px 0;
+}
+
+.cal-item.is-plan.is-after {
+  width: calc(var(--days) / 7 * 100% - 5px);
+  border-right: 0;
+  border-radius: 4px 0 0 4px;
+}
+
+.cal-item.is-plan.is-before.is-after {
+  width: calc(var(--days) / 7 * 100%);
+  border-radius: 0;
+}
 
 .cal-item.is-renkli {
   border-left: 2px solid var(--ev-color);

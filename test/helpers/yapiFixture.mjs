@@ -36,9 +36,10 @@ const ADMIN = Object.freeze({ id: '9001', employeeNo: '9001', role: 'admin', acc
  */
 export function openStructure(t, { tasks = TASKS, wbs = NODES, project = PROJECT, currentUser = ADMIN, dataMode = 'demo', layout = 'cizelge', answers = {}, extra = {} } = {}) {
   const calls = [];
+  const responses = new Map(Object.entries(answers));
   const action = (name) => (...input) => {
     calls.push([name, ...input]);
-    const answer = answers[name];
+    const answer = responses.get(name);
     return answer ? answer(...input) : Promise.resolve({ ok: true });
   };
   const projects = [project];

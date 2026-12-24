@@ -12,19 +12,23 @@ export function sameRecords(expected, records) {
   return expected.every((item) => sameRecord(item, byId.get(item.id)));
 }
 
+export function samePlacement({ nodes = [], parentIds = [] }, wbs) {
+  if (!sameRecords(nodes, wbs)) return false;
+  if (!parentIds.length) return true;
+  if (!parentIds.every((id) => nodes.some((node) => node.id === id))) return false;
+  const siblings = (items) => items.filter((node) => parentIds.includes(node.parentId)).length;
+  return siblings(nodes) === siblings(wbs);
+}
+
 export const stalePlan = () => ({ ok: false, error: { code: 'CONFLICT', message: 'Kayıt veya konum değişti. Güncel veriden yeniden seçin.' } });
 
 // Kuyruk önceki yazmaları bitirdikten sonra, değişiklik kümesi türetilmeden hemen önce çalışır.
 export function checkPlanningIntent(state, action, intent) {
-  const { tasks = [], nodes = [], parentIds = [] } = intent;
+  const { tasks = [], nodes = [] } = intent;
   const actual = state.session?.dataMode?.toLowerCase() === 'actual';
   if (actual && [...tasks, ...nodes].some((item) => !item.version)) return stalePlan();
   if (tasks.length && !sameRecords(tasks, state.tasks)) return stalePlan();
-  if (nodes.length && !sameRecords(nodes, state.wbs)) return stalePlan();
-  if (parentIds.length) {
-    const siblings = (items) => items.filter((node) => parentIds.includes(node.parentId)).length;
-    if (siblings(nodes) !== siblings(state.wbs)) return stalePlan();
-  }
+  if (!samePlacement(intent, state.wbs)) return stalePlan();
   if (action.type === 'task/save-draft') return null;
   const access = tasks.length
     ? resolveTaskWbsMoveAccess(state, tasks.map((task) => task.id), action.wbsId)

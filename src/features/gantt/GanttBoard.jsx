@@ -357,37 +357,36 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
       showRow(next);
     };
     const pan = (days) => { scrollRef.current.scrollLeft += days * zoom; };
-    const keys = {
-      ArrowDown: () => go(current + 1),
-      ArrowUp: () => go(current < 0 ? 0 : current - 1),
-      PageDown: () => go(current + page),
-      PageUp: () => go(current - page),
-      Home: () => go(0),
-      End: () => go(rows.length - 1),
-      ArrowRight: () => {
+    const keys = new Map([
+      ['ArrowDown', () => go(current + 1)],
+      ['ArrowUp', () => go(current < 0 ? 0 : current - 1)],
+      ['PageDown', () => go(current + page)],
+      ['PageUp', () => go(current - page)],
+      ['Home', () => go(0)],
+      ['End', () => go(rows.length - 1)],
+      ['ArrowRight', () => {
         if (event.shiftKey) pan(7);
         else if (row?.branch && !row.leaf && !row.open) fold(row.id);
         else go(current + 1);
-      },
-      ArrowLeft: () => {
+      }],
+      ['ArrowLeft', () => {
         if (event.shiftKey) pan(-7);
         else if (row?.branch && row.open && !row.leaf) fold(row.id);
         else if (row?.parent != null) go(rowIndex.get(row.parent));
-      },
-      Enter: () => (row?.task ? openTask(row.task) : row && !row.leaf && fold(row.id)),
-      ' ': () => row?.branch && !row.leaf && fold(row.id),
-      Escape: () => setActiveId(null),
-      ContextMenu: () => {
+      }],
+      ['Enter', () => (row?.task ? openTask(row.task) : row && !row.leaf && fold(row.id))],
+      [' ', () => row?.branch && !row.leaf && fold(row.id)],
+      ['Escape', () => setActiveId(null)],
+      ['ContextMenu', () => {
         if (!row?.task) return;
         showRow(current);
         const anchor = document.getElementById(`${gridId}-${row.id}`)?.querySelector('[data-menu]');
         openMenu(row.task, anchor || scrollRef.current);
-      },
-      F10: () => event.shiftKey && keys.ContextMenu()
-    };
-    if (!Object.hasOwn(keys, event.key) || (event.key === 'Escape' && activeId == null) || (event.key === 'F10' && !event.shiftKey)) return;
+      }]
+    ]);
+    const handle = keys.get(event.shiftKey && event.key === 'F10' ? 'ContextMenu' : event.key);
+    if (!handle || (event.key === 'Escape' && activeId == null)) return;
     event.preventDefault();
-    const handle = keys[event.key];
     handle();
   };
 

@@ -17,6 +17,7 @@
   cursor: pointer;
   transition: background .14s ease, color .14s ease, border-color .14s ease;
 }
+
 .recurrence-day:hover {
   border-color: var(--border-strong);
   color: var(--text);
@@ -55,12 +56,14 @@
   border-color: color-mix(in oklab, var(--accent) 55%, var(--border));
   background: var(--accent-soft);
 }
+
 .recurrence-preview-day {
   font-size: 11.5px;
   font-weight: 650;
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
+
 .recurrence-preview-dow {
   font-size: 10px;
   color: var(--text-dim);
@@ -87,6 +90,7 @@
   font-size: 11.5px;
   line-height: 1.5;
 }
+
 .recurrence-count-note svg {
   flex: 0 0 auto;
   margin-top: 2px;
@@ -103,7 +107,12 @@
   border-radius: var(--r-md);
   background: var(--bg-elev-2);
 }
-.recurrence-rule { font-size: 12.5px; font-weight: 650; color: var(--text); }
+
+.recurrence-rule {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text);
+}
 
 .recurrence-code {
   font-family: var(--font-mono);
@@ -168,18 +177,34 @@
   min-width: 0;
   flex: 1;
 }
+
 .task-byline-label {
   color: var(--text-muted);
   font-size: 10px;
   font-weight: 400;
 }
-.task-byline-name { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
-.task-byline-date { color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+.task-byline-name {
+  color: var(--text);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.task-byline-date {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 480px) {
-  .task-byline-date { flex-basis: 100%; padding-left: 34px; }
+  .task-byline-date {
+    flex-basis: 100%;
+    padding-left: 34px;
+  }
 }
 
 .drawer-backdrop { z-index: var(--z-drawer-backdrop); }
+
 .drawer {
   z-index: var(--z-drawer);
   top: 0;
@@ -188,18 +213,26 @@
   max-height: var(--app-viewport-h, 100vh);
   width: min(720px, var(--app-viewport-w, 100vw));
 }
+
 .task-date-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
+
 @media (max-width: 760px) {
   .drawer { width: var(--app-viewport-w, 100vw); }
 }
 
 /* ── Hatırlatma e-postası eylemi ve yönetici sayfası ─────────── */
-.task-reminder-action { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+.task-reminder-action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .task-reminder-button.is-busy { opacity: .7; }
+
 /* Sonuç iletisi satır AKIŞINA girmez: dar bir eylem hücresinde harf harf
    sarılıyor ve satır yüksekliğini birkaç saniyeliğine katlıyordu. İleti,
    düğmeye çıpalanmış küçük bir balonda gösterilir. */

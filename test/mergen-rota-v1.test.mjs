@@ -162,5 +162,5 @@ test("proje oluşturma ve etiket yönetimi Projeler sayfasında yer alır", () =
   assert.match(fs.readFileSync(path.join(ROOT, 'src/features/task-detail/RelEditor.jsx'), 'utf8'), /Lead \/ Lag/);
   assert.match(navigation, /Kullanım Rehberi/);
   assert.match(help, /Bir işin yolu/);
-  assert.match(fs.readFileSync(path.join(ROOT, 'src/app/styles/components.css'), 'utf8'), /\.col-filter-pop\s*\{/);
+  assert.match(fs.readFileSync(new URL('../src/app/styles/components.css', import.meta.url), 'utf8'), /\.col-filter-pop\s*\{/);
 });

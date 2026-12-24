@@ -25,6 +25,7 @@
   gap: 7px;
   line-height: 1.5;
 }
+
 .project-note > svg {
   flex: none;
   align-self: center;
@@ -62,6 +63,7 @@
 .project-table :is(th, td):first-child { padding-left: 14px; }
 .project-table :is(th, td):last-child { padding-right: 14px; }
 .project-table tr > td:first-child { max-width: none; }
+
 .project-table :is(td, tbody th) {
   height: 40px;
   padding-block: 0;
@@ -73,6 +75,7 @@
 .project-table td[data-align="number"] { text-align: right; }
 .project-table .is-quiet { color: var(--text-dim); }
 .project-table .is-progress { width: 150px; }
+
 .project-table .is-progress .wbs-meter {
   display: inline-block;
   width: 84px;
@@ -101,12 +104,14 @@
 
 .project-row { cursor: pointer; }
 .project-row:hover > :is(th, td) { background: var(--bg-hover); }
+
 .project-row > th {
   width: 40%;
   min-width: 280px;
   max-width: 0;
   font-weight: 400;
 }
+
 .is-cetvel .project-row > th {
   width: 24%;
   min-width: 200px;
@@ -130,6 +135,7 @@
   font-weight: 570;
   text-overflow: ellipsis;
 }
+
 .project-name > svg {
   flex: none;
   color: var(--text-dim);
@@ -142,6 +148,7 @@
   gap: 7px;
   min-width: 0;
 }
+
 .project-lead > span:last-of-type {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -154,15 +161,18 @@
   width: 30%;
   min-width: 240px;
 }
+
 .project-span > div {
   position: absolute;
   inset: 0 14px 0 0;
 }
+
 .project-type > .project-span {
   position: sticky;
   font-weight: 450;
   font-size: 12px;
 }
+
 .project-type > .project-span span {
   position: absolute;
   top: 8px;
@@ -183,6 +193,7 @@
 
 /* ── Odak düzeni ────────────────────────────────────────────── */
 .project-sheet { container: project-list / inline-size; }
+
 .project-focus {
   display: flex;
   flex: 1 1 0;
@@ -214,24 +225,29 @@
 
 .project-focus > ul button:hover { background: var(--bg-hover); }
 .project-focus > ul button[aria-current] { background: color-mix(in oklab, var(--selection-line) 12%, var(--bg-elev)); }
+
 .project-focus > ul button > span {
   flex: 1;
   min-width: 0;
 }
+
 .project-focus > ul :is(b, small) {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .project-focus > ul b {
   font-size: 13.5px;
   font-weight: 570;
 }
+
 .project-focus > ul small {
   color: var(--text-muted);
   font-size: 12px;
 }
+
 .project-focus > ul em {
   flex: none;
   color: var(--status-overdue-ink);
@@ -239,6 +255,7 @@
   font-style: normal;
   font-weight: 600;
 }
+
 .project-focus > section {
   flex: 1 1 0;
   min-width: 0;
@@ -278,6 +295,7 @@
   align-items: center;
   gap: 6px 8px;
 }
+
 .project-links {
   display: flex;
   gap: 8px;
@@ -287,7 +305,10 @@
 .project-panel { overflow: auto; }
 .project-panel[hidden] { display: none; }
 
-.project-overview { container: project / inline-size; padding: 18px 20px 22px; }
+.project-overview {
+  container: project / inline-size;
+  padding: 18px 20px 22px;
+}
 
 .project-overview > dl {
   display: flex;
@@ -296,7 +317,14 @@
   margin: 0 0 22px;
 }
 
-.project-overview dt { display: flex; align-items: center; gap: 4px; min-height: 20px; color: var(--text-muted); font-size: 12.5px; }
+.project-overview dt {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
 
 .project-overview dd {
   display: flex;
@@ -308,19 +336,50 @@
   font-variant-numeric: tabular-nums;
 }
 
-.project-overview dd.project-lead { font-size: 13.5px; font-weight: 550; }
-.project-overview dd > .viz-mark > button { padding: 0; font-size: 21px; font-weight: 650; line-height: 28px; color: var(--text); }
+.project-overview dd.project-lead {
+  font-size: 13.5px;
+  font-weight: 550;
+}
+
+.project-overview dd > .viz-mark > button {
+  padding: 0;
+  font-size: 21px;
+  font-weight: 650;
+  line-height: 28px;
+  color: var(--text);
+}
 .project-overview .is-late dd > .viz-mark > button { color: var(--status-overdue-ink); }
-.project-overview dd > .viz-mark > button:hover { color: var(--selection-ink); text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+
+.project-overview dd > .viz-mark > button:hover {
+  color: var(--selection-ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+}
 .project-overview .project-note { margin: -8px 0 20px; }
 
-.project-progress { display: flex; align-items: center; gap: 9px; }
+.project-progress {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
 .project-progress > .wbs-meter { flex: 0 0 72px; }
 
-.project-columns { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 26px 32px; }
+.project-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
+  gap: 26px 32px;
+}
 
 .project-page h3,
-.project-overview h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13.5px; font-weight: 640; }
+.project-overview h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  font-weight: 640;
+}
 
 .project-columns ul { margin: 0; padding: 0; border-top: 1px solid var(--border-strong); list-style: none; }
 .project-columns .project-empty { padding-top: 10px; border-top: 1px solid var(--border-strong); }

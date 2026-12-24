@@ -307,7 +307,11 @@ select.input:not([multiple]) {
 /* Yerel onay kutusu, seçim düğmesi ve kaydırıcı: seçili durumun göstergesi
    bitişik yüzeye karşı en az 3:1 karşıtlıkta vurgu tonudur. */
 input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color: var(--accent-indicator); }
-input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allowed; opacity: 0.55; }
+
+input[type='checkbox']:disabled, input[type='radio']:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
 
 .calendar-warning {
   padding: 10px 12px;
@@ -321,7 +325,15 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
 .calendar-warning strong { color: var(--status-blocked-ink); }
 
 /* Alan grafiği eksen etiketleri: SVG ölçeklense de metin sabit boyutta kalır. */
-.chart-axis-labels { position: absolute; left: 0; right: 0; bottom: 2px; height: 0; pointer-events: none; }
+.chart-axis-labels {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  height: 0;
+  pointer-events: none;
+}
+
 .chart-axis-labels > span {
   position: absolute;
   transform: translateX(-50%);
@@ -334,7 +346,11 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
 }
 
 /* Grafik hareketlerini yalnızca veri görsellerinde yeniden etkinleştir. */
-.chart-area + polyline { stroke-dasharray: 2400; stroke-dashoffset: 2400; animation: drawLine 1s .05s cubic-bezier(.2,.8,.2,1) forwards; }
+.chart-area + polyline {
+  stroke-dasharray: 2400;
+  stroke-dashoffset: 2400;
+  animation: drawLine 1s .05s cubic-bezier(.2,.8,.2,1) forwards;
+}
 .card svg[viewBox^='0 0 600 '] polygon { opacity: 0; animation: chartDataFade .65s cubic-bezier(.2,.8,.2,1) forwards; }
 .velocity-bars .vel-bar { transform-origin: center bottom; animation: chartGrowY .7s cubic-bezier(.2,.8,.2,1) both; }
 @keyframes chartDataFade { from { opacity: 0; } to { opacity: 1; } }
@@ -786,6 +802,7 @@ input[type='checkbox']:disabled, input[type='radio']:disabled { cursor: not-allo
 .searchable-select-trigger:disabled { opacity: 0.6; }
 .searchable-select-option-icon { display: inline-flex; flex-shrink: 0; }
 .searchable-select-option-check { color: var(--accent-ink); flex-shrink: 0; }
+
 @media (forced-colors: active) {
   .searchable-select-option-check { color: ButtonText; }
 }

@@ -151,10 +151,12 @@
 }
 
 .gantt-table > .is-end { text-align: right; }
+
 .gantt-table .is-late {
   color: var(--status-overdue-ink);
   font-weight: 600;
 }
+
 .gantt-table b {
   color: var(--text);
   font-weight: 650;
@@ -348,10 +350,12 @@ button.plan-fold:hover {
 
 .gantt-day i { font-style: normal; }
 .gantt-day.is-weekend { background: color-mix(in oklab, var(--text-dim) 9%, transparent); }
+
 .gantt-day.is-holiday {
   color: var(--status-overdue-ink);
   font-weight: 650;
 }
+
 .gantt-day.is-week {
   padding-left: 4px;
   border-left: 1px solid var(--border);
@@ -418,7 +422,10 @@ button.plan-fold:hover {
   background: var(--line-today);
 }
 
-.gantt-links { position: absolute; overflow: hidden; }
+.gantt-links {
+  position: absolute;
+  overflow: hidden;
+}
 
 .gantt-links path {
   fill: none;
@@ -427,7 +434,11 @@ button.plan-fold:hover {
 }
 
 .gantt-links polygon { fill: color-mix(in oklab, var(--text-dim) 88%, var(--bg-elev)); }
-.gantt-links .is-critical path { stroke: var(--text); stroke-width: 1.5; }
+
+.gantt-links .is-critical path {
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
 .gantt-links .is-critical polygon { fill: var(--text); }
 .gantt-links .is-selected path { stroke: var(--selection-ink); stroke-width: 1.75; }
 .gantt-links .is-selected polygon { fill: var(--selection-ink); }

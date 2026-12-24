@@ -130,8 +130,9 @@ for (const [label, before, beforeIds, after, afterIds, range, rangeIds, zeroIds]
   }
 }
 
+const columnLabels = { earlyStart: 'En erken başlangıç', earlyFinish: 'En erken bitiş', lateStart: 'En geç başlangıç', lateFinish: 'En geç bitiş', totalFloat: 'Bolluk', freeFloat: 'Serbest bolluk', duration: 'Süre' };
 for (const keyName of [...GANTT_CPM_DATE_KEYS, ...GANTT_NUMERIC_KEYS])
-  test(`Gantt ${{ earlyStart: 'En erken başlangıç', earlyFinish: 'En erken bitiş', lateStart: 'En geç başlangıç', lateFinish: 'En geç bitiş', totalFloat: 'Bolluk', freeFloat: 'Serbest bolluk', duration: 'Süre' }[keyName]} eksik veriyi üretmez; eşit uçlar ve boş ölçüt belirlenimlidir`, () => {
+  test(`Gantt ${columnLabels[keyName]} eksik veriyi üretmez; eşit uçlar ve boş ölçüt belirlenimlidir`, () => {
     const date = GANTT_CPM_DATE_KEYS.includes(keyName);
     const schedule = {
       earlyStart: '2026-09-10',

@@ -284,35 +284,34 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
     const page = Math.max(1, Math.floor(((scrollRef.current?.clientHeight || 0) - HEAD) / layout.row) - 1);
     const step = (index) => { const next = rows[Math.max(0, Math.min(rows.length - 1, index))]; if (next) go(next.id); };
     const foldable = row && !row.leaf;
-    const keys = {
-      ArrowDown: () => step(current + 1),
-      ArrowUp: () => step(current < 0 ? 0 : current - 1),
-      PageDown: () => step(current + page),
-      PageUp: () => step(current - page),
-      Home: () => step(0),
-      End: () => step(rows.length - 1),
-      ArrowRight: () => { if (foldable && !row.open) fold(row.id, true); else step(current + 1); },
-      ArrowLeft: () => { if (foldable && row.open) fold(row.id, false); else if (row?.parentId != null) go(row.parentId); },
-      Enter: () => foldable && fold(row.id),
-      ' ': () => foldable && fold(row.id),
-      F2: () => row && editable && startRename(row.node),
-      Insert: () => row && editable && startAdd(row.node),
-      Delete: () => {
+    const keys = new Map([
+      ['ArrowDown', () => step(current + 1)],
+      ['ArrowUp', () => step(current < 0 ? 0 : current - 1)],
+      ['PageDown', () => step(current + page)],
+      ['PageUp', () => step(current - page)],
+      ['Home', () => step(0)],
+      ['End', () => step(rows.length - 1)],
+      ['ArrowRight', () => { if (foldable && !row.open) fold(row.id, true); else step(current + 1); }],
+      ['ArrowLeft', () => { if (foldable && row.open) fold(row.id, false); else if (row?.parentId != null) go(row.parentId); }],
+      ['Enter', () => foldable && fold(row.id)],
+      [' ', () => foldable && fold(row.id)],
+      ['F2', () => row && editable && startRename(row.node)],
+      ['Insert', () => row && editable && startAdd(row.node)],
+      ['Delete', () => {
         if (!row || !editable) return;
         const block = deleteBlock(row.node);
         if (block) writes.fail(`“${row.node.name}” silinemez: ${block.toLocaleLowerCase('tr-TR')}.`);
         else beginEdit({ kind: 'delete', node: row.node, anchor: rowElement(row.id) });
-      },
-      ContextMenu: () => {
+      }],
+      ['ContextMenu', () => {
         if (!row || !hasMenu(row.id)) return;
         go(row.id);
         openMenu(row.node, rowElement(row.id)?.querySelector('[data-menu]'));
-      },
-      F10: () => event.shiftKey && keys.ContextMenu()
-    };
-    if (!Object.hasOwn(keys, event.key)) return;
+      }]
+    ]);
+    const handle = keys.get(event.shiftKey && event.key === 'F10' ? 'ContextMenu' : event.key);
+    if (!handle) return;
     event.preventDefault();
-    const handle = keys[event.key];
     handle();
   };
 

@@ -31,9 +31,10 @@ export function openGantt(t, {
   tasks = TASKS, wbs = [], project = PROJECT, currentUser = ADMIN, dataMode = 'demo', layout = 'cizelge', table = '', compact = false, answers = {}, extra = {}
 } = {}) {
   const calls = [];
+  const responses = new Map(Object.entries(answers));
   const action = (name) => (...input) => {
     calls.push([name, ...input]);
-    const answer = answers[name];
+    const answer = responses.get(name);
     return answer ? answer(...input) : Promise.resolve({ ok: true });
   };
   const projects = [project];

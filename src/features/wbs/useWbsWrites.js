@@ -1,7 +1,7 @@
 'use client';
 import { useGuardedWrite } from '../../hooks/useGuardedWrite.js';
 import { useTaskActions, useWbsActions } from '../../state/hooks';
-import { sameRecords, stalePlan } from '../../state/planningIntent.js';
+import { samePlacement, sameRecords, stalePlan } from '../../state/planningIntent.js';
 import { wbsSiblingPlacement } from './wbsDragPolicy.js';
 
 /**
@@ -47,10 +47,7 @@ export function useWbsWrites({ wbs, tasks, dropIndex, editable, writable }) {
   const { revert, ...message } = notice || {};
   /** Kayıt bu arada başkasınca değiştiyse geri alma sunulmaz. */
   const undoing = () => {
-    if (!revert || !sameRecords(revert.confirmed.nodes, wbs)) return null;
-    const { parentIds } = revert.confirmed;
-    if (parentIds && wbs.filter((item) => parentIds.includes(item.parentId)).length
-      !== revert.confirmed.nodes.filter((item) => parentIds.includes(item.parentId)).length) return null;
+    if (!revert || !samePlacement(revert.confirmed, wbs)) return null;
     if (revert.kind === 'tasks') {
       const moved = new Set(revert.ids);
       const intact = writable && sameRecords(revert.confirmed.tasks, tasks) && wbs.some((node) => node.id === revert.before.id)

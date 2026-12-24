@@ -71,10 +71,12 @@ test('eksilen düğüm, değişen yetki veya tek bir eski görev bütün taşım
 });
 
 test('onaydan sonra aynı konuma eklenen kardeş veya başka dala giden düğüm sıra niyetini geçersiz kılar', () => {
-  const nodes = [{ id: 'a', parentId: 'p', version: '1' }, { id: 'b', parentId: 'p', version: '1' }];
+  const nodes = [{ id: 'a', parentId: 'p', version: '1' }, { id: 'b', parentId: 'p', version: '1' }, { id: 'p', version: '1' }];
   const intent = { nodes, parentIds: ['p'] };
   const action = { type: 'wbs/move', id: 'a', parentId: 'p', index: 1 };
-  for (const wbs of [[...nodes, { id: 'c', parentId: 'p' }], [nodes[0], { ...nodes[1], parentId: 'q', version: '2' }]]) {
+  const wbsWithTarget = [...nodes, { id: 'yeni', version: '1' }];
+  assert.equal(checkPlanningIntent({ wbs: wbsWithTarget }, { ...action, parentId: 'yeni' }, { nodes, parentIds: ['p', 'yeni'] }).error.code, 'CONFLICT');
+  for (const wbs of [[...nodes, { id: 'c', parentId: 'p' }], [nodes[0], { ...nodes[1], parentId: 'q', version: '2' }, nodes[2]]]) {
     assert.equal(checkPlanningIntent({ wbs }, action, intent).error.code, 'CONFLICT');
   }
 });
