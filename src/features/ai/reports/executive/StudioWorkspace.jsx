@@ -51,9 +51,6 @@ import { OutlineSources, StudioFootline } from './StudioDraft.jsx';
  * sürümlü olarak kaydedilir; geç dönen düzeltme önerisi yeni düzenlemenin üzerine yazılamaz.
  */
 
-// Anahat ve bağlamsal panel bu genişliklerin altında belgenin üstüne açılır; CSS aynı sınırları kullanır.
-export const OUTLINE_OVERLAY = '(max-width: 1400px), (max-height: 620px)';
-export const PANEL_DRAWER = '(max-width: 1240px), (max-height: 620px)';
 const PANEL_TABS = Object.freeze([
   Object.freeze({ id: 'kanit', label: 'Kanıt', icon: 'Link' }),
   Object.freeze({ id: 'bolum', label: 'Bölüm', icon: 'Notes' }),
@@ -100,7 +97,7 @@ function scrollStudioSection(sectionId, reducedMotion, target = null) {
   scroller.scrollBy({ top: offset / scale, behavior: reducedMotion ? 'instant' : 'smooth' });
 }
 
-export default function StudioWorkspace({ visible = true, arriving = false, workshop = false, dismissForm, draft, doc, documentSaved, documentEpoch, onDocChange, readOnly, flushSave, onFailure, onInspectedSession, onSourceFailure, onRefinementQuota, refreshRefinementQuota, onRestore, restoring, historyPending, historySaveError, onNext, onConfigure = null, announce, onKeepIssue = null }) {
+export default function StudioWorkspace({ visible = true, arriving = false, workshop = false, outlineOverlay = false, panelDrawer: narrow = false, dismissForm, draft, doc, documentSaved, documentEpoch, onDocChange, readOnly, flushSave, onFailure, onInspectedSession, onSourceFailure, onRefinementQuota, refreshRefinementQuota, onRestore, restoring, historyPending, historySaveError, onNext, onConfigure = null, announce, onKeepIssue = null }) {
   const views = useRef(new Map());
   const [viewRevision, setViewRevision] = useState(0);
   const updateSearchViews = useCallback(() => setViewRevision((revision) => revision + 1), []);
@@ -152,34 +149,20 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
       if (document.activeElement === button) return;
     }
   }, []);
-  const [narrow, setNarrow] = useState(false);
-  useEffect(() => {
-    const media = window.matchMedia(PANEL_DRAWER);
-    let wasNarrow = media.matches;
-    const isDrawerControl = (node) => node === panelTriggerRef.current || node === panelCloseRef.current;
-    let previousFocus = document.activeElement;
-    const trackFocus = (event) => { previousFocus = event.target; };
-    const sync = () => {
-      const focused = document.activeElement;
-      const affectedFocus = focused === document.body ? previousFocus : focused;
-      if (wasNarrow && !media.matches && isDrawerControl(affectedFocus)) {
-        restorePanelFocus.current = false;
-        focusAfterPanel.current = () => selectedTabRef.current?.focus({ preventScroll: true });
-      }
-      if (!wasNarrow && media.matches && panelRef.current?.contains(affectedFocus) && !panelRef.current.closest('.has-panel')) {
-        focusAfterPanel.current = () => panelTriggerRef.current?.focus({ preventScroll: true });
-      }
-      wasNarrow = media.matches;
-      setNarrow(wasNarrow);
-    };
-    sync();
-    document.addEventListener('focusin', trackFocus);
-    media.addEventListener('change', sync);
-    return () => {
-      document.removeEventListener('focusin', trackFocus);
-      media.removeEventListener('change', sync);
-    };
-  }, []);
+  // Panel çekmeceye dönüşürken ya da belgenin yanına yerleşirken gizlenen denetimdeki odak görünür karşılığına geçer.
+  const wasNarrow = useRef(narrow);
+  useLayoutEffect(() => {
+    if (wasNarrow.current === narrow) return;
+    wasNarrow.current = narrow;
+    const focused = document.activeElement;
+    if (!narrow && (focused === panelTriggerRef.current || focused === panelCloseRef.current)) {
+      restorePanelFocus.current = false;
+      focusAfterPanel.current = () => selectedTabRef.current?.focus({ preventScroll: true });
+    }
+    if (narrow && panelRef.current?.contains(focused) && !panelRef.current.closest('.has-panel')) {
+      focusAfterPanel.current = () => panelTriggerRef.current?.focus({ preventScroll: true });
+    }
+  }, [narrow]);
   const closePanel = useCallback(() => setPanelOpen(false), []);
   const panelTrap = visible && narrow && panelOpen && !focusMode;
   const modalPanel = panelTrap && !inspectingSource && !refine;
@@ -449,10 +432,10 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
   }, [currentMatch, allMatches, find.open, find.query, find.sectionId, find.navigation, reducedMotion]);
 
   const closeOutlineForFind = useCallback(() => {
-    if (!outlineOpen || !window.matchMedia(OUTLINE_OVERLAY).matches) return;
+    if (!outlineOpen || !outlineOverlay) return;
     if (outlineRef.current?.contains(document.activeElement)) findOriginRef.current = outlineTrigger.current;
     setOutlineOpen(false);
-  }, [outlineOpen]);
+  }, [outlineOpen, outlineOverlay]);
   const openFind = useCallback(() => {
     if (!findInputRef.current) findOriginRef.current = document.activeElement;
     closeOutlineForFind();
@@ -829,7 +812,7 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
 
   const scrollToSection = (sectionId) => {
     selectSection(sectionId);
-    if (outlineOpen && window.matchMedia(OUTLINE_OVERLAY).matches) {
+    if (outlineOpen && outlineOverlay) {
       document.getElementById(`ers-h-${sectionId}`)?.focus({ preventScroll: true });
     }
     setOutlineOpen(false);
@@ -903,7 +886,7 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
       <button type="button" className="btn primary" disabled={restoring} onClick={onNext}>İncelemeye geç <Icons.ArrowRight size={14} aria-hidden="true" /></button>
     </StageActions>}
     <aside ref={outlineRef} onKeyDown={(event) => {
-      if (event.key !== 'Escape' || !outlineOpen || !window.matchMedia(OUTLINE_OVERLAY).matches) return;
+      if (event.key !== 'Escape' || !outlineOpen || !outlineOverlay) return;
       event.stopPropagation();
       setOutlineOpen(false);
       outlineTrigger.current?.focus({ preventScroll: true });

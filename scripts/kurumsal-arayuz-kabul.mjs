@@ -21,9 +21,9 @@ import { startAcceptanceDenyProxy, startPrefixRelay, waitForServerReady, stopSer
 import {
   ayarAnahtari, darBildirimHatasi, darDisaAktarmaHatasi, darRaporStudyosuAramasi, darRaporStudyosuIncelemesi, darRaporStudyosuYapilandirmasi, darTakvimOdakVeKonum, darGorevler, darKanbanBasligi, darMenu, darRapor, gezinmeIsaretciDenetimi, kisaBilgin, kisaBildirimler, kisaDagilimAgaci, kisaDisaAktarma,
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
-  klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, raporYapisiAkilliOneri, raporYapisiBolumKaldirma, raporYapisiBuyukYazi, raporYapisiEskimisYerlesim,
+  klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, raporStudyosuGecisleri, raporYapisiAkilliOneri, raporYapisiBolumKaldirma, raporYapisiBuyukYazi, raporYapisiEskimisYerlesim,
   raporYapisiGecersizBaslik, raporYapisiGeriyeUyum, raporYapisiIsaretliIddia, raporYapisiKaynakOturumunaDonus, raporYapisiIstegeBagliKapatma, raporYapisiKaynakAtama, raporYapisiKipDonusu, raporYapisiKlavye, raporYapisiOzelBolumler,
-  raporBilesenleri, raporGorsellestirme, raporKaynakDonusumu, raporKompozisyonDuzenleme, raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
+  raporBilesenleri, raporGorsellestirme, raporKaynakDonusumu, raporKompozisyonDuzenleme, raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum, uretimAkisiKoprusu,
   tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
 import { planlamaKarsitligi } from './planlama-kontrast-denetimi.mjs';
@@ -186,6 +186,12 @@ const KUMELER = {
       liste.push(senaryo(`rapor-studyosu-ek-kaynaklar-${ad}`,
         { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', tweaks: { animations }, dogrula: raporStudyosuEkKaynaklari }));
     }
+    // Üretim geçişleri gerçek akışla: hareket açık, uygulamada kapalı ve işletim sistemi azaltılmış hareket istiyor.
+    for (const [ad, tema, ek] of [['', 'light', { tweaks: { animations: true } }], ['-hareketsiz', 'dark', { tweaks: { animations: false } }],
+      ['-sistem-azaltilmis', 'light', { tweaks: { animations: true }, hareketAzalt: true }]]) {
+      liste.push(senaryo(`rapor-studyosu-gecisleri${ad}`,
+        { gorunum: [1440, 900], tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', uretimKoprusu: true, dogrula: raporStudyosuGecisleri, ...ek }));
+    }
     for (const genislik of [1016, 1024]) {
       liste.push(senaryo(`rapor-grafik-odagi-${genislik}`,
         { gorunum: [genislik, 620], sayfalar: ['rapor'], tweaks: { fontScale: 1.4 }, dogrula: raporGrafikOdagi }));
@@ -328,7 +334,7 @@ KUMELER.kompozisyon = function kompozisyon(liste) {
     ['mobil-320-koyu', [320, 640], 'dark', { dugmeyleTasi: true }],
     ['yakinlastirma-125', [1536, 864], 'light', {}, { deviceScaleFactor: 1.25 }],
     ['yakinlastirma-200', [960, 540], 'dark', {}, { deviceScaleFactor: 2 }],
-    ['klavye-hareket-azaltma', [1366, 768], 'light', { klavye: true, ozelYapi: true }, { tweaks: { animations: false }, vurgu: 'mavi' }],
+    ['klavye-hareket-azaltma', [1200, 768], 'light', { klavye: true, ozelYapi: true }, { tweaks: { animations: false }, vurgu: 'mavi' }],
     ['buyuk-yazi', [1440, 900], 'light', {}, { tweaks: { fontScale: 1.25 } }],
     ['zorunlu-renkler', [1366, 768], 'light', {}, { forcedColors: true }]
   ]) {
@@ -645,11 +651,16 @@ async function calistir(outDir, suite, senaryolar) {
       const kayit = { senaryo: s.ad, gorunum, tema: s.tema, vurgu: s.vurgu, kenar: s.kenar, sayfalar: {}, sayfaHatalari: [] };
       rapor.push(kayit);
       let context;
+      let kopru;
       try {
+        // Akış köprüsü yalnızca onu isteyen senaryonun bağlamında yerel engelden geçebilir.
+        if (s.uretimKoprusu) kopru = await uretimAkisiKoprusu();
         context = await browser.newContext({
           viewport: { width, height }, timezoneId: 'Europe/Istanbul', locale: 'tr-TR', serviceWorkers: 'block',
           hasTouch: s.dokunmatik ?? width <= 640, deviceScaleFactor: s.deviceScaleFactor ?? 1,
-          ...(s.forcedColors ? { forcedColors: 'active' } : {})
+          ...(s.forcedColors ? { forcedColors: 'active' } : {}),
+          ...(s.hareketAzalt ? { reducedMotion: 'reduce' } : {}),
+          ...(kopru ? { proxy: { server: disAgEngeli.origin, bypass: `<-loopback>;${new URL(url).origin};${kopru.origin}` } } : {})
         });
         context.setDefaultTimeout(8000);
         const page = await hazirla(context, s, url, kayit.sayfaHatalari);
@@ -662,7 +673,7 @@ async function calistir(outDir, suite, senaryolar) {
           kayit.sayfalar[id] = { ...olcum, ekranGoruntusu };
         }
         if (s.dogrula) {
-          await s.dogrula(page, { url, logo, senaryo: s, cikti: outDir });
+          await s.dogrula(page, { url, logo, senaryo: s, cikti: outDir, kopru });
           const ekranGoruntusu = `${s.ad}-davranis.png`;
           await page.screenshot({ path: path.join(outDir, ekranGoruntusu) });
           kayit.davranis = { ekranGoruntusu, gorunum: page.viewportSize(), sayfa: await page.locator('.app').getAttribute('data-view') };
@@ -680,6 +691,7 @@ async function calistir(outDir, suite, senaryolar) {
         } catch (error) {
           kayit.sayfaHatalari.push(`Tarayıcı oturumu kapatılamadı: ${error.message}`);
         }
+        await kopru?.kapat();
       }
       process.stdout.write(`${s.ad} ${kayit.hata || kayit.sayfaHatalari.length ? 'başarısız' : 'tamam'}\n`);
     }

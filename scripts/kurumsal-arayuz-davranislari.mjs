@@ -1639,7 +1639,7 @@ async function ekKaynakUclari(deps) {
 export async function raporStudyosuEkKaynaklari(page, { url }) {
   await raporStudyosunda(page, url, async () => {
     await page.getByRole('button', { name: /^1\. Yapılandır/ }).click();
-    const kart = page.getByRole('region', { name: /^Ek kaynaklar/ });
+    const kart = await kaynakKarti(page);
     await kart.waitFor();
     const not = kart.getByRole('textbox', { name: /Ek bilgi/ });
     const ekBilgi = 'Tedarikçi onayı gecikti; entegrasyon testi Aralık ortasına kaydı.';
@@ -1687,8 +1687,8 @@ export async function raporStudyosuEkKaynaklari(page, { url }) {
     await dosya.setInputFiles(ornek('sentetik-butce-onbelleksiz.xlsx'));
     await liste.locator('.ers-source-warnings li').first().waitFor();
     // Özet ve üretim isteği belge sayısını kaybetmemeli (ardışık güncellemeler birbirini ezmez).
-    const ozet = page.locator('dt').filter({ hasText: /^Ek kaynaklar$/ }).locator('xpath=following-sibling::dd[1]');
-    await ozet.filter({ hasText: '1 belge' }).waitFor({ state: 'attached' });
+    await (await raporOzeti(page, 'Ek kaynaklar')).filter({ hasText: '1 belge' }).waitFor();
+    await kaynakKarti(page);
     const kalanDakika = Number((await kart.locator('.ers-sources-foot').textContent()).match(/(\d+) dakika sonra silinir/u)?.[1]);
     assert.ok(kalanDakika >= 1 && kalanDakika <= 60, `Kalan süre 60 dakikalık ömrü aşmamalı (${kalanDakika}).`);
     assert.equal(await calismaAlaniTasmasi(page), 0, 'Uyarılı belge satırı yatay taşma üretmemeli.');
@@ -1774,21 +1774,25 @@ export async function darRaporStudyosuYapilandirmasi(page, { url }) {
     await page.getByRole('button', { name: /^1\. Yapılandır/ }).click();
     await page.getByText('Özel dönem', { exact: true }).first().click();
     await page.getByLabel('Raporlama dönemi bitişi').focus();
-    const gelismis = page.getByRole('button', { name: /^Gelişmiş seçenekler/ });
-    // 4I-E3A: "Sunum ve kapak" kartı (görsel sunum, ekler, kapak, başlık ve alt başlık) gelişmiş panelden ana
-    // sütuna taşındığı için düğmeye giden Tab yolu bilinçli olarak uzadı; döngü sınırı yalnız bu denetimleri kapsar.
-    for (let adim = 0; adim < 24 && !(await gelismis.evaluate((el) => el === document.activeElement)); adim++) {
+    // Sekme çubuğu kaydırırken üstte kalır; Tab ile ulaşılan hiçbir denetimi örtmemelidir.
+    for (let adim = 0; adim < 14; adim++) {
       await page.keyboard.press('Tab');
+      const ortulen = await page.locator('.ers-configure :focus').evaluateAll(([el]) => {
+        if (!el) return null;
+        const r = (el.type === 'radio' ? el.closest('label') : el).getBoundingClientRect();
+        const ust = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        return ust?.closest('.ers-panel-tabs') && !el.closest('.ers-panel-tabs') ? el.outerHTML.slice(0, 160) : null;
+      });
+      assert.equal(ortulen, null, 'Ayar sekmeleri odaklanan denetimin üstünü kapatmamalı.');
     }
-    assert.ok(await gelismis.evaluate((el) => el === document.activeElement), 'Gelişmiş seçeneklere Tab ile ulaşılabilmeli.');
-    const nokta = await gelismis.evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      const x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2;
-      return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
-    });
-    assert.ok(nokta, 'Sabit rapor sekmesi odaklanan düğmenin merkezini kapatmamalı.');
-    await page.mouse.click(nokta.x, nokta.y);
-    assert.equal(await gelismis.getAttribute('aria-expanded'), 'true');
+    const sekmeler = page.getByRole('tablist', { name: 'Rapor ayarları' });
+    const gelismis = sekmeler.getByRole('tab', { name: /^Gelişmiş/u });
+    await page.getByRole('button', { name: /^1\. Yapılandır/ }).focus();
+    await tabIleOdaklan(page, sekmeler.getByRole('tab', { selected: true }));
+    await page.keyboard.press('End');
+    assert.ok(await gelismis.evaluate((el) => el === document.activeElement && el.getAttribute('aria-selected') === 'true'), 'End tuşu son ayar sekmesini açmalı.');
+    assert.ok(await isaretciNoktasi(gelismis), 'Odaklanan sekme tıklanabilir olmalı.');
+    await page.getByRole('radiogroup', { name: 'Dönem karşılaştırması' }).waitFor();
   });
 }
 
@@ -1799,7 +1803,7 @@ export async function darRaporStudyosuYapilandirmasi(page, { url }) {
  * onay ve Word belgesi. Yazar belirlenimci sahte ağ geçididir; kanıt kurucusu, plan, sözleşme doğrulaması, kompozisyon
  * ve belge üreticisi gerçektir. Kaynak uçları istenirse gerçek çıkarıcıyla yanıtlanır.
  */
-async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agGecidi = null, ilkKorumaYanitsiz = false, kurumsalBasliklar, eksizSablon = false, studyoAyarlari } = {}) {
+async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agGecidi = null, ilkKorumaYanitsiz = false, kurumsalBasliklar, eksizSablon = false, studyoAyarlari, uretimAkisi = null } = {}) {
   const { withStudioStack } = await import('../test/helpers/executiveStudioHarness.mjs');
   const studyo = await import('../src/server/ai/report/reportStudioService.js');
   const { studioDocumentResponse, studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
@@ -1830,8 +1834,10 @@ async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agG
         }
         if (yol.endsWith('/drafts') && yontem === 'GET') return await route.fulfill({ json: { ok: true, ...(await studyo.listStudioDrafts({ deps })) } });
         if (yol.endsWith('/drafts') && yontem === 'POST') {
+          // Akış köprüsü olayları gerçek HTTP parçalarıyla ve sınamanın izin verdiği sırada iletir.
+          if (uretimAkisi) return await route.continue({ url: uretimAkisi.hazirla((signal) => studioGenerationResponse({ body: govde(istek), deps, signal })) });
           const yanit = studioGenerationResponse({ body: govde(istek), deps });
-          // Tarayıcı son olayları toplu alır. Üretim sürerken ilerlemenin teslimi HTTP akış sınamasında denetlenir.
+          // Köprü yoksa tarayıcı bütün olayları toplu alır.
           return await route.fulfill({ status: yanit.status, headers: Object.fromEntries(yanit.headers), body: await yanit.text() });
         }
         const eslesme = /\/drafts\/([^/]+)(\/approval|\/document|\/refinements)?$/u.exec(yol);
@@ -1871,6 +1877,164 @@ async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agG
   });
 }
 
+/**
+ * Üretim yanıtını yerel bir HTTP sunucusundan parça parça ileten köprü. Olay içeriği değiştirilmez; `ilerlet(asama, durum)`
+ * verilen evreye kadarki olayları, `bitir()` kalanların tümünü bırakır. İstemci bağlantıyı keserse sunucu tarafı da iptal edilir.
+ */
+export async function uretimAkisiKoprusu() {
+  const { createServer } = await import('node:http');
+  let yanitla = null;
+  let hedef = null;
+  let uyandir = () => {};
+  let iptalSayisi = 0;
+  const izinBekle = async (kapandi) => {
+    while (!hedef && !kapandi.aborted) await new Promise((resolve) => { uyandir = resolve; });
+  };
+  const sunucu = createServer(async (istek, cevap) => {
+    const kesinti = new AbortController();
+    cevap.on('close', () => { if (!cevap.writableFinished) { iptalSayisi += 1; kesinti.abort(); uyandir(); } });
+    const yanit = yanitla(kesinti.signal);
+    cevap.writeHead(yanit.status, Object.fromEntries(yanit.headers));
+    let tampon = '';
+    const cozucu = new TextDecoder();
+    try {
+      for await (const parca of yanit.body) {
+        tampon += cozucu.decode(parca, { stream: true });
+        const olaylar = tampon.split('\n\n');
+        tampon = olaylar.pop();
+        for (const olay of olaylar) {
+          await izinBekle(kesinti.signal);
+          if (kesinti.signal.aborted) return;
+          cevap.write(`${olay}\n\n`);
+          if (hedef?.eslesir(olay)) { hedef.coz(); hedef = null; }
+        }
+      }
+    } catch (error) {
+      if (!kesinti.signal.aborted) throw error;
+    } finally {
+      cevap.end();
+      hedef?.coz();
+      hedef = null;
+    }
+  });
+  await new Promise((resolve) => { sunucu.listen(0, '127.0.0.1', resolve); });
+  const origin = `http://127.0.0.1:${sunucu.address().port}`;
+  const birak = (eslesir) => new Promise((coz) => { hedef = { eslesir, coz }; uyandir(); });
+  return {
+    origin,
+    hazirla: (uret) => { yanitla = uret; return `${origin}/`; },
+    ilerlet: (asama, durum) => birak((olay) => olay.includes(`"asama":"${asama}","durum":"${durum}"`)),
+    bitir: () => birak(() => false),
+    iptalSayisi: () => iptalSayisi,
+    kapat: () => new Promise((resolve) => { sunucu.close(resolve); sunucu.closeAllConnections(); })
+  };
+}
+
+/**
+ * Üretim geçişleri: belge yalnızca sunucunun bildirdiği evrelerle değişir. İptal, hata ve yeniden denemede yapılandırma
+ * ile kaynaklar durur; başka sayfadayken biten üretim menüde bildirilir; hareket kapalıyken aynı bilgi hareketsiz verilir.
+ */
+export async function raporStudyosuGecisleri(page, { url, cikti, senaryo, kopru }) {
+  const { studioGateway } = await import('../test/helpers/executiveStudioHarness.mjs');
+  const { AiError } = await import('../src/server/ai/aiErrors.js');
+  let agHatasi = null;
+  const temelAgGecidi = studioGateway();
+  const agGecidi = { calls: temelAgGecidi.calls, completeChat: async (secenekler) => {
+    if (agHatasi) { const hata = agHatasi; agHatasi = null; throw new AiError(hata); }
+    return temelAgGecidi.completeChat(secenekler);
+  } };
+  const hareketli = senaryo.tweaks?.animations !== false && !senaryo.hareketAzalt;
+  const studyoKoku = page.locator('.ers-root');
+  const belge = page.locator('.ers-preview .ers-document');
+  const dayanaklar = belge.locator('.ers-plan-tag.is-dayanak');
+  const acikBolumler = belge.locator('.ers-plan-item.is-acik:not(.is-server)');
+  const durum = page.locator('.ers-generating-lede');
+  const goruntu = async (ad) => { if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-${ad}.png` }); };
+  const satirHareketi = () => belge.locator('.ers-plan-lines i').first().evaluate((el) => {
+    const stil = getComputedStyle(el);
+    return stil.animationName !== 'none' && parseFloat(stil.animationDuration) > 0.01;
+  });
+  const yuzdeYok = async (an) => assert.doesNotMatch(await studyoKoku.innerText(), /%\s?\d|\d\s?%|yüzde \d/u, `${an}: uydurma ilerleme yüzdesi gösterilmemeli.`);
+  const EK_BILGI = 'Tedarikçi onayı bu hafta bekleniyor.';
+  const yapilandirmaDuruyor = async (an) => {
+    const kaynaklar = await kaynakKarti(page);
+    assert.equal(await kaynaklar.getByRole('textbox', { name: /Ek bilgi/u }).inputValue(), EK_BILGI, `${an}: ek bilgi korunmalı.`);
+    assert.equal(await olusturDugmesi(page).isDisabled(), false, `${an}: yeniden üretim açık olmalı.`);
+  };
+  await raporStudyosuTamAkis(page, url, async () => {
+    await (await kaynakKarti(page)).getByRole('textbox', { name: /Ek bilgi/u }).fill(EK_BILGI);
+    const basliklar = await belge.locator('.ers-plan-title').allTextContents();
+
+    // 1. Evreler: belge aynı kalır, yalnızca bildirilen evrenin işareti eklenir.
+    await olusturDugmesi(page).click();
+    await kopru.ilerlet('yapilandirma', 'basladi');
+    await durum.filter({ hasText: 'Rapor yapılandırması doğrulanıyor' }).waitFor();
+    assert.deepEqual(await belge.locator('.ers-plan-title').allTextContents(), basliklar, 'Üretim başlayınca belge planı değişmemeli.');
+    assert.equal(await dayanaklar.count(), 0, 'Kanıt hazırlanmadan dayanak işareti gösterilmemeli.');
+    assert.equal(await belge.evaluate((el) => el.classList.contains('is-settled')), false);
+    assert.ok(await page.getByRole('button', { name: 'Oluşturmayı iptal et' }).evaluate((el) => el === document.activeElement), 'Üretim başlayınca odak iptal düğmesinde olmalı.');
+    const solukBaslik = await acikBolumler.first().locator('.ers-plan-title').evaluate((el) => getComputedStyle(el).color);
+    await yuzdeYok('Yapılandırma');
+    await goruntu('1-yapilandirma');
+
+    await kopru.ilerlet('kanit', 'tamamlandi');
+    await dayanaklar.first().waitFor();
+    assert.equal(await dayanaklar.count(), await acikBolumler.count(), 'Kanıt hazır olunca açık anlatı bölümlerinin tümü dayanak işareti almalı.');
+    await goruntu('2-kanit');
+
+    await kopru.ilerlet('plan', 'tamamlandi');
+    await belge.and(page.locator('.is-settled')).waitFor();
+    await page.waitForFunction((soluk) => getComputedStyle(document.querySelector('.ers-plan-item.is-acik:not(.is-server) .ers-plan-title')).color !== soluk, solukBaslik);
+
+    await kopru.ilerlet('yazim', 'basladi');
+    await belge.and(page.locator('.is-writing')).waitFor();
+    await durum.filter({ hasText: 'Yönetici anlatısı yazılıyor' }).waitFor();
+    assert.equal(await satirHareketi(), hareketli, 'Yazım hareketi, hareket tercihine uymalı.');
+    assert.equal(await page.getByRole('button', { name: /^3\. Düzenle/u }).isDisabled(), true, 'Taslak gelmeden Düzenle açılmamalı.');
+    assert.equal(await page.getByText(/taslağı hazır|Taslak hazırlandı/u).count(), 0, 'Taslak gelmeden tamamlandı izlenimi verilmemeli.');
+    await yuzdeYok('Yazım');
+    await goruntu('3-yazim');
+
+    // 2. İptal: bağlantı kesilir, yapılandırma ve ek bilgi durur.
+    await page.getByRole('button', { name: 'Oluşturmayı iptal et' }).click();
+    await page.getByText(/^Oluşturma (?:isteği durduruldu|iptal edildi)$/u).first().waitFor();
+    await yapilandirmaDuruyor('İptal');
+    for (let i = 0; i < 40 && kopru.iptalSayisi() === 0; i++) await new Promise((resolve) => { setTimeout(resolve, 50); });
+    assert.equal(kopru.iptalSayisi(), 1, 'İptal sunucudaki üretimi de durdurmalı.');
+
+    // 3. Hata ve yeniden deneme.
+    agHatasi = 'AI_TIMEOUT';
+    await olusturDugmesi(page).click();
+    await kopru.bitir();
+    const hata = page.locator('.ers-banner[role="alert"]');
+    await hata.getByText('Model süre sınırında yanıt vermedi', { exact: true }).waitFor();
+    await hata.getByText('Yapılandırmanız ve kaynaklarınız duruyor. Yeniden denemek üretimi baştan başlatır.', { exact: false }).waitFor();
+    assert.equal(await dayanaklar.count(), 0, 'Başarısız üretimin evre işaretleri belgede kalmamalı.');
+    await yapilandirmaDuruyor('Hata');
+    await goruntu('4-hata');
+    await hata.getByRole('button', { name: 'Yeniden dene' }).click();
+    await kopru.ilerlet('yazim', 'basladi');
+    assert.equal(await hata.count(), 0, 'Yeniden deneme eski hatayı kaldırmalı.');
+
+    // 4. Başka sayfadayken süren ve biten üretim menüde bildirilir; dönünce taslak açılır.
+    const menuIsareti = page.locator('#nav-studio-run');
+    await sayfayiAc(page, 'rapor', 'Raporlar');
+    await menuIsareti.getByText('Rapor oluşturuluyor', { exact: true }).waitFor({ state: 'attached' });
+    await kopru.bitir();
+    await menuIsareti.getByText('Rapor taslağı hazır', { exact: true }).waitFor({ state: 'attached' });
+    await yoneticiRaporunuAc(page);
+    assert.equal(await menuIsareti.count(), 0, 'Sayfa açılınca menü bildirimi kalkmalı.');
+    const kagit = page.locator('.ers-paper');
+    await kagit.waitFor();
+    assert.ok(await page.getByRole('button', { name: /^3\. Düzenle/u }).getAttribute('aria-current'), 'Biten üretim Düzenle aşamasını açmalı.');
+    const bolum = kagit.locator('.ers-doc-section').first();
+    const hareketAdi = await bolum.evaluate((el) => { const stil = getComputedStyle(el); return parseFloat(stil.animationDuration) > 0.01 ? stil.animationName : 'none'; });
+    assert.equal(hareketAdi !== 'none', hareketli, 'Taslağın yerleşme hareketi, hareket tercihine uymalı.');
+    await page.waitForFunction(() => [...document.querySelectorAll('.ers-paper .ers-doc-section')].every((el) => getComputedStyle(el).opacity === '1'));
+    await goruntu('5-taslak');
+  }, { kaynaklar: true, agGecidi, uretimAkisi: kopru });
+}
+
 /** Yapılandır panelinin sekmesini açar; açık sekmeye yeniden basılmaz. */
 async function ayarSekmesi(page, ad) {
   const sekme = page.getByRole('tablist', { name: 'Rapor ayarları' }).getByRole('tab', { name: new RegExp(`^${ad}(?: \\(|$)`, 'u') });
@@ -1880,6 +2044,19 @@ async function ayarSekmesi(page, ad) {
 async function yapiKarti(page) {
   await ayarSekmesi(page, 'Yapı');
   return page.getByRole('region', { name: 'Rapor yapısı ve kaynak yerleşimi' });
+}
+async function kaynakKarti(page) {
+  await ayarSekmesi(page, 'Kaynaklar');
+  return page.getByRole('region', { name: /^Ek kaynaklar/u });
+}
+async function sunumKarti(page) {
+  await ayarSekmesi(page, 'Sunum');
+  return page.getByRole('region', { name: 'Sunum ve kapak' });
+}
+/** Rapor özetindeki satırın değeri; özet Rapor sekmesindedir. */
+async function raporOzeti(page, alan) {
+  const panel = await ayarSekmesi(page, 'Rapor');
+  return panel.locator('dt').filter({ hasText: new RegExp(`^${alan}$`, 'u') }).locator('xpath=following-sibling::dd[1]');
 }
 const olusturDugmesi = (page) => page.getByRole('button', { name: /^(?:Rapor oluştur|Raporu yeniden oluştur)$/u });
 const ornekKaynak = (ad) => fileURLToPath(new URL(`../test/fixtures/report-sources/${ad}`, import.meta.url));
@@ -2086,9 +2263,10 @@ export async function raporYapisiAkilliOneri(page, { url, cikti, senaryo }) {
     await yaklasimSec(page, 'Faaliyet odaklı');
     await kart.locator('details.ers-structure-preview > summary').click();
     await kart.locator('.ers-structure-preview li').filter({ hasText: 'Ekip Faaliyetleri ve İlerleme' }).waitFor();
-    const ozet = page.locator('dt').filter({ hasText: /^Rapor yapısı$/u }).locator('xpath=following-sibling::dd[1]');
+    const ozet = await raporOzeti(page, 'Rapor yapısı');
     await ozet.filter({ hasText: 'Faaliyet odaklı · Akıllı rapor oluşturma' }).waitFor();
     assert.match(await ozet.textContent(), /açık bölüm tercihi/u);
+    await yapiKarti(page);
     await kart.getByText('Önümüzdeki Dönem Öncelikleri (ilgili kanıt varsa)', { exact: true }).waitFor();
     await yapiKartiSigiyor(page, senaryo.ad);
     await kartGoruntusu(page, cikti, `${senaryo.ad}-kart`);
@@ -2121,13 +2299,10 @@ export async function raporYapisiOzelBolumler(page, { url, cikti, senaryo }) {
     await kart.getByText('1/6 özel bölüm · 7/12 anlatı bölümü').waitFor();
     await yapiKartiSigiyor(page, senaryo.ad);
     await kartGoruntusu(page, cikti, `${senaryo.ad}-kart`);
-    const gelismis = page.getByRole('button', { name: /^Gelişmiş seçenekler/u });
-    await gelismis.click();
-    const zorunlu = page.locator('[aria-label="Zorunlu bölümler"]');
+    const zorunlu = (await ayarSekmesi(page, 'Gelişmiş')).locator('[aria-label="Zorunlu bölümler"]');
     await zorunlu.getByText('Teknik Destek Faaliyetleri', { exact: true }).waitFor();
     assert.equal(await zorunlu.getByText('Önümüzdeki Dönem Öncelikleri', { exact: true }).count(), 0,
       'İsteğe bağlı bölüm zorunlu listesinde yer almamalı.');
-    await gelismis.click();
     const [istek, basliklar] = await Promise.all([page.waitForRequest(uretimIstegiMi), olusturVeBekle(page)]);
     const ozelBolum = istek.postDataJSON()?.yapilandirma?.yapi?.bolumler.find(({ kimlik }) => kimlik === 'ozel_1');
     assert.equal(ozelBolum?.rol, 'faaliyet_ilerleme');
@@ -2144,9 +2319,9 @@ export async function raporYapisiOzelBolumler(page, { url, cikti, senaryo }) {
 /** S3 · Kaynak yerleşimi: yeni özel bölüme atama, rapor dışı bırakma, ek bilgiyi mevcut bölüme atama; onay ve Word. */
 export async function raporYapisiKaynakAtama(page, { url, cikti, senaryo }) {
   await raporStudyosuTamAkis(page, url, async () => {
-    const kaynakKarti = page.getByRole('region', { name: /^Ek kaynaklar/u });
-    await kaynakKarti.getByRole('textbox', { name: /Ek bilgi/u }).fill('Tedarikçi onayı gecikti; entegrasyon testi Aralık ortasına kaydı.');
-    await kaynakKarti.locator('input[type="file"]').setInputFiles([ornekKaynak('sentetik-rapor-libreoffice.docx'), ornekKaynak('sentetik-rapor-chromium.pdf')]);
+    const kaynaklar = await kaynakKarti(page);
+    await kaynaklar.getByRole('textbox', { name: /Ek bilgi/u }).fill('Tedarikçi onayı gecikti; entegrasyon testi Aralık ortasına kaydı.');
+    await kaynaklar.locator('input[type="file"]').setInputFiles([ornekKaynak('sentetik-rapor-libreoffice.docx'), ornekKaynak('sentetik-rapor-chromium.pdf')]);
     const kart = await yapiKarti(page);
     await kart.getByRole('combobox', { name: /^sentetik-rapor-chromium\.pdf.* yerleşimi$/u }).waitFor();
     const belgeSecimi = kart.getByRole('combobox', { name: /^sentetik-rapor-libreoffice\.docx.* yerleşimi$/u });
@@ -2170,8 +2345,7 @@ export async function raporYapisiKaynakAtama(page, { url, cikti, senaryo }) {
     assert.equal(await gelismeler.getAttribute('aria-pressed'), 'true');
     assert.equal(await tedarik.getAttribute('aria-pressed'), 'true');
     await kart.getByText(/Atanan kaynak: sentetik-rapor-libreoffice\.docx/u).waitFor();
-    const yerlesim = page.locator('dt').filter({ hasText: /^Kaynak yerleşimi$/u }).locator('xpath=following-sibling::dd[1]');
-    await yerlesim.filter({ hasText: '2 kaynak bölüme atandı · 1 kaynak rapor dışı' }).waitFor();
+    await (await raporOzeti(page, 'Kaynak yerleşimi')).filter({ hasText: '2 kaynak bölüme atandı · 1 kaynak rapor dışı' }).waitFor();
     await yapiKartiSigiyor(page, senaryo.ad);
     await kartGoruntusu(page, cikti, `${senaryo.ad}-kart`);
     const [istek, basliklar] = await Promise.all([page.waitForRequest(uretimIstegiMi), olusturVeBekle(page)]);
@@ -2202,17 +2376,20 @@ export async function raporYapisiKaynakAtama(page, { url, cikti, senaryo }) {
         yoneticiRaporunuAc(page)
       ]);
       const kapsam = page.getByRole('combobox', { name: 'Yetkili kapsam', exact: true });
+      await ayarSekmesi(page, 'Rapor');
       await kapsam.selectOption('proje');
-      await kaynakKarti.getByRole('textbox', { name: /Ek bilgi/u }).fill('Tedarikçi onayı gecikti; entegrasyon testi Aralık ortasına kaydı.');
+      await (await kaynakKarti(page)).getByRole('textbox', { name: /Ek bilgi/u }).fill('Tedarikçi onayı gecikti; entegrasyon testi Aralık ortasına kaydı.');
       assert.equal(await olusturDugmesi(page).isDisabled(), true, 'Kayıtlı yerleşim okunmadan üretim başlamamalı.');
       devam.resolve();
       const onay = page.getByRole('button', { name: 'Yeni kapsam için yerleşimi onayla', exact: true });
       await onay.waitFor();
+      await yapiKarti(page);
       const pdf = kart.getByRole('combobox', { name: /^sentetik-rapor-chromium\.pdf.* yerleşimi$/u });
       await pdf.waitFor();
-      assert.equal(await kapsam.inputValue(), 'proje');
       assert.equal(await pdf.inputValue(), 'haric', 'Kayıtlı dışlama yeni kapsam seçilince otomatiğe dönmemeli.');
       assert.equal(await olusturDugmesi(page).isDisabled(), true, 'Yeni kapsamda üretim açık yerleşim onayını beklemeli.');
+      await ayarSekmesi(page, 'Rapor');
+      assert.equal(await kapsam.inputValue(), 'proje');
       await onay.click();
       page.once('dialog', (dialog) => dialog.accept());
       const [yeniden] = await Promise.all([page.waitForRequest(uretimIstegiMi), olusturVeBekle(page)]);
@@ -2230,8 +2407,7 @@ export async function raporYapisiKaynakAtama(page, { url, cikti, senaryo }) {
 /** S4 · Kaynak atanmış özel bölüm kaldırılırken açık karar istenir; kaynak sessizce taşınmaz. */
 export async function raporYapisiBolumKaldirma(page, { url, cikti, senaryo }) {
   await raporStudyosuTamAkis(page, url, async () => {
-    const kaynakKarti = page.getByRole('region', { name: /^Ek kaynaklar/u });
-    await kaynakKarti.locator('input[type="file"]').setInputFiles(ornekKaynak('sentetik-rapor-libreoffice.docx'));
+    await (await kaynakKarti(page)).locator('input[type="file"]').setInputFiles(ornekKaynak('sentetik-rapor-libreoffice.docx'));
     const kart = await yapiKarti(page);
     const secim = kart.getByRole('combobox', { name: /^sentetik-rapor-libreoffice\.docx.* yerleşimi$/u });
     await kart.getByRole('button', { name: /^Özel bölüm oluştur ve ata/u }).click();
@@ -2246,7 +2422,8 @@ export async function raporYapisiBolumKaldirma(page, { url, cikti, senaryo }) {
     assert.equal(await kart.getByRole('textbox', { name: /^Özel bölüm başlığı/u }).count(), 1, 'Karar verilmeden bölüm kaldırılmamalı.');
     await panel.getByRole('radio', { name: 'Rapora dahil etme' }).check();
     const uygula = panel.getByRole('button', { name: 'Uygula ve bölümü kaldır' });
-    await kaynakKarti.getByRole('textbox', { name: /Ek bilgi/u }).fill('Sonradan eklenen sentetik kaynak.');
+    await (await kaynakKarti(page)).getByRole('textbox', { name: /Ek bilgi/u }).fill('Sonradan eklenen sentetik kaynak.');
+    await yapiKarti(page);
     await kart.getByRole('combobox', { name: 'Ek bilgi yerleşimi' }).selectOption('ata');
     await kart.getByRole('group', { name: 'Ek bilgi için bölümler' }).getByRole('button', { name: 'Mevzuat ve Uyum' }).click();
     assert.equal(await uygula.isDisabled(), true, 'Etkilenen kaynaklar değişince önceki dışlama uygulanmamalı.');
@@ -2264,8 +2441,7 @@ export async function raporYapisiBolumKaldirma(page, { url, cikti, senaryo }) {
 /** S5 · İsteğe bağlı bölüm kapatma: kaynak atanmışsa karar paneli; Vazgeç odağı korur; gelişmiş anahtar kilitli. */
 export async function raporYapisiIstegeBagliKapatma(page, { url, senaryo }) {
   await raporStudyosuTamAkis(page, url, async () => {
-    const kaynakKarti = page.getByRole('region', { name: /^Ek kaynaklar/u });
-    await kaynakKarti.locator('input[type="file"]').setInputFiles(ornekKaynak('sentetik-rapor-chromium.pdf'));
+    await (await kaynakKarti(page)).locator('input[type="file"]').setInputFiles(ornekKaynak('sentetik-rapor-chromium.pdf'));
     const kart = await yapiKarti(page);
     await kart.getByRole('combobox', { name: /^sentetik-rapor-chromium\.pdf.* yerleşimi$/u }).selectOption('ata');
     await kart.getByRole('group', { name: /^sentetik-rapor-chromium\.pdf.* için bölümler$/u }).getByRole('button', { name: 'Riskler, Engeller ve Bağımlılıklar' }).click();
@@ -2277,10 +2453,11 @@ export async function raporYapisiIstegeBagliKapatma(page, { url, senaryo }) {
     await panel.waitFor({ state: 'detached' });
     assert.equal(await anahtar.getAttribute('aria-checked'), 'true', 'Vazgeçince bölüm açık kalmalı.');
     await anahtar.and(page.locator(':focus')).waitFor();
-    await page.getByRole('button', { name: /^Gelişmiş seçenekler/u }).click();
-    const gelismis = page.locator('#ers-advanced-panel').getByRole('switch', { name: /Riskler/u });
+    const gelismisAyarlar = await ayarSekmesi(page, 'Gelişmiş');
+    const gelismis = gelismisAyarlar.getByRole('switch', { name: /Riskler/u });
     assert.equal(await gelismis.isDisabled(), true, 'Kaynak atanmış bölüm gelişmiş seçeneklerden kapatılamamalı.');
-    await page.locator('#ers-advanced-panel').getByText(/Bu bölüme kaynak atanmış/u).waitFor();
+    await gelismisAyarlar.getByText(/Bu bölüme kaynak atanmış/u).waitFor();
+    await yapiKarti(page);
     await anahtar.click();
     await panel.getByRole('radio', { name: 'Otomatik yerleştir' }).check();
     await panel.getByRole('button', { name: 'Uygula ve bölümü kapat' }).click();
@@ -2479,8 +2656,9 @@ export async function raporYapisiKipDonusu(page, { url, cikti, senaryo }) {
     await page.waitForFunction(() => document.activeElement?.dataset?.ersFocus === 'kip:akilli');
     await kart.locator('details.ers-structure-preview > summary').click();
     await kart.locator('.ers-structure-preview li').filter({ hasText: 'Genel Sonuç ve Değerlendirme' }).waitFor();
-    const ozet = page.locator('dt').filter({ hasText: /^Rapor yapısı$/u }).locator('xpath=following-sibling::dd[1]');
+    const ozet = await raporOzeti(page, 'Rapor yapısı');
     await ozet.filter({ hasText: 'Mevcut kurumsal yapı' }).waitFor();
+    await yapiKarti(page);
     await page.emulateMedia({ forcedColors: 'active' });
     const seciliKip = kart.locator('.seg > label.is-active');
     assert.notEqual(await seciliKip.evaluate((el) => getComputedStyle(el).outlineStyle), 'none', 'Zorlanmış renklerde seçili kip dış çizgiyle görünür olmalı.');
@@ -2491,8 +2669,7 @@ export async function raporYapisiKipDonusu(page, { url, cikti, senaryo }) {
 /** S9 · Yerleşim gezinmede korunur, yalnızca geçerli oturumdaki belgeler için uygulanır. */
 export async function raporYapisiEskimisYerlesim(page, { url, cikti, senaryo }) {
   await raporStudyosuTamAkis(page, url, async () => {
-    const kaynakKarti = page.getByRole('region', { name: /^Ek kaynaklar/u });
-    await kaynakKarti.locator('input[type="file"]').setInputFiles([
+    await (await kaynakKarti(page)).locator('input[type="file"]').setInputFiles([
       ornekKaynak('sentetik-rapor-libreoffice.docx'), ornekKaynak('sentetik-rapor-chromium.pdf')
     ]);
     const kart = await yapiKarti(page);
@@ -2509,11 +2686,13 @@ export async function raporYapisiEskimisYerlesim(page, { url, cikti, senaryo }) 
       await yoneticiRaporunuAc(page);
     };
     await studyoyaDon();
+    await yapiKarti(page);
     assert.equal(await wordYerlesimi.inputValue(), 'haric', 'İlk üretimden önce gezinince belge kararı korunmalı.');
     const oncekiBasliklar = await olusturVeBekle(page);
     await studyoyaDon();
     await page.locator('.ers-paper').waitFor();
     await page.getByRole('button', { name: /^1\. Yapılandır/u }).click();
+    await yapiKarti(page);
     assert.equal(await wordYerlesimi.inputValue(), 'haric', 'Taslak sürdürülünce aynı oturumdaki dışlama korunmalı.');
     assert.equal(await olusturDugmesi(page).isDisabled(), false, 'Geçerli dışlama yeniden üretime izin vermeli.');
 
@@ -2525,7 +2704,7 @@ export async function raporYapisiEskimisYerlesim(page, { url, cikti, senaryo }) 
       await route.fallback();
     };
     await page.route(taslakYolu, geciktir);
-    const notAlani = kaynakKarti.getByRole('textbox', { name: /Ek bilgi/u });
+    const notAlani = page.getByRole('region', { name: /^Ek kaynaklar/u }).getByRole('textbox', { name: /Ek bilgi/u });
     try {
       await Promise.all([
         page.waitForRequest((request) => request.method() === 'GET' && taslakYolu.test(request.url())),
@@ -2540,26 +2719,31 @@ export async function raporYapisiEskimisYerlesim(page, { url, cikti, senaryo }) 
         page.waitForRequest((request) => request.method() === 'GET' && taslakYolu.test(request.url())),
         studyoyaDon()
       ]);
+      await kaynakKarti(page);
       await notAlani.fill('Taslak açılırken yazılan not.');
     } finally {
       okumayiSurdur();
       await page.unroute(taslakYolu, geciktir);
     }
     await page.getByRole('button', { name: /^(Mevcut taslağa dön|Taslağa dön)/u }).waitFor();
+    assert.equal(await notAlani.inputValue(), 'Taslak açılırken yazılan not.');
+    await yapiKarti(page);
     assert.equal(await wordYerlesimi.inputValue(), 'haric', 'İkinci bağlamada kaydedilmiş ve dokunulmamış dışlama korunmalı.');
     assert.equal(await pdfYerlesimi.inputValue(), 'otomatik', 'İlk taslak okuması beklerken otomatiğe döndürülen karar korunmalı.');
-    assert.equal(await notAlani.inputValue(), 'Taslak açılırken yazılan not.');
 
     await wordYerlesimi.selectOption('otomatik');
     await studyoyaDon();
     await page.getByRole('button', { name: /^(Mevcut taslağa dön|Taslağa dön)/u }).waitFor();
+    await yapiKarti(page);
     assert.equal(await wordYerlesimi.inputValue(), 'otomatik', 'Mevcut taslak sürdürülünce son karar korunmalı.');
     await wordYerlesimi.selectOption('haric');
     await studyoyaDon();
     await page.getByRole('button', { name: /^(Mevcut taslağa dön|Taslağa dön)/u }).waitFor();
+    await yapiKarti(page);
     assert.equal(await wordYerlesimi.inputValue(), 'haric', 'Yeniden üretim için verilen dışlama kaybolmamalı.');
     page.once('dialog', (dialog) => dialog.accept());
-    await kaynakKarti.getByRole('button', { name: 'sentetik-rapor-libreoffice.docx, belge 1, kaldır', exact: true }).click();
+    await (await kaynakKarti(page)).getByRole('button', { name: 'sentetik-rapor-libreoffice.docx, belge 1, kaldır', exact: true }).click();
+    await page.getByRole('button', { name: 'Yapı sekmesini aç' }).click();
     const uyari = kart.locator('.ers-structure-stale');
     await uyari.waitFor();
     assert.match(await uyari.textContent(), /artık bulunmayan 1 kaynak/u);
@@ -2570,18 +2754,22 @@ export async function raporYapisiEskimisYerlesim(page, { url, cikti, senaryo }) 
     await uyari.getByRole('button', { name: 'Yerleşimden kaldır' }).click();
     await uyari.waitFor({ state: 'detached' });
     assert.equal(await olusturDugmesi(page).isDisabled(), false, 'Yerleşim temizlenince üretim açılmalı.');
-    const temizle = kaynakKarti.getByRole('button', { name: 'Tümünü temizle' });
+    const kaynaklar = await kaynakKarti(page);
+    const temizle = kaynaklar.getByRole('button', { name: 'Tümünü temizle' });
     page.once('dialog', (dialog) => dialog.accept());
     await temizle.click();
     await temizle.waitFor({ state: 'detached' });
-    await kaynakKarti.locator('input[type="file"]').setInputFiles(ornekKaynak('sentetik-rapor-libreoffice.docx'));
+    await kaynaklar.locator('input[type="file"]').setInputFiles(ornekKaynak('sentetik-rapor-libreoffice.docx'));
+    await yapiKarti(page);
     await kart.getByRole('combobox', { name: /libreoffice\.docx \(Y1\) yerleşimi/u }).selectOption('haric');
-    await kaynakKarti.getByRole('button', { name: 'Oturum seçimini kaldır' }).click();
-    await kaynakKarti.locator('input[type="file"]').setInputFiles(ornekKaynak('sentetik-rapor-chromium.pdf'));
-    await kaynakKarti.getByRole('button', { name: 'sentetik-rapor-chromium.pdf, belge 1, kaldır', exact: true }).waitFor();
+    await kaynakKarti(page);
+    await kaynaklar.getByRole('button', { name: 'Oturum seçimini kaldır' }).click();
+    await kaynaklar.locator('input[type="file"]').setInputFiles(ornekKaynak('sentetik-rapor-chromium.pdf'));
+    await kaynaklar.getByRole('button', { name: 'sentetik-rapor-chromium.pdf, belge 1, kaldır', exact: true }).waitFor();
+    await yapiKarti(page);
     await uyari.waitFor();
     assert.equal(await kart.getByRole('combobox', { name: /chromium\.pdf.*yerleşimi/u }).count(), 0, 'Başka oturumdaki Y1 önceki yerleşimi devralmamalı.');
-    await page.getByRole('button', { name: 'Mevcut taslağa dön (önceki yapılandırma)', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Mevcut taslağa dön', exact: true }).waitFor();
     await uyari.getByRole('button', { name: 'Yerleşimden kaldır' }).click();
     assert.equal(await kart.getByRole('combobox', { name: /chromium\.pdf \(Y1\) yerleşimi/u }).inputValue(), 'otomatik');
 
@@ -2593,12 +2781,15 @@ export async function raporYapisiEskimisYerlesim(page, { url, cikti, senaryo }) 
     const yeniBasliklar = await olusturVeBekle(page);
     assert.ok(yeniBasliklar.includes(yeniBaslik), 'Tarayıcı yeniden üretimden dönen yeni taslağı tuvale yerleştirmeli.');
     await page.getByRole('button', { name: /^1\. Yapılandır/u }).click();
-    const ekBilgi = kaynakKarti.getByRole('textbox', { name: /Ek bilgi/u });
-    await ekBilgi.fill('Sentetik ek bilgi.');
+    await kaynakKarti(page);
+    await notAlani.fill('Sentetik ek bilgi.');
+    await yapiKarti(page);
     await kart.getByRole('combobox', { name: 'Ek bilgi yerleşimi' }).selectOption('haric');
-    await ekBilgi.fill('');
+    await kaynakKarti(page);
+    await notAlani.fill('');
+    await yapiKarti(page);
     await uyari.waitFor();
-    await page.getByRole('button', { name: 'Mevcut taslağa dön (önceki yapılandırma)', exact: true }).click();
+    await page.getByRole('button', { name: 'Mevcut taslağa dön', exact: true }).click();
     await page.locator('.ers-paper').waitFor();
     const uretimIstekleri = [];
     const izle = (istek) => {
@@ -2623,22 +2814,27 @@ export async function raporYapisiEskimisYerlesim(page, { url, cikti, senaryo }) 
 /** Kayıtlı oturum doğrulanınca yerel dışlama ve açık Otomatik kararı birlikte geri gelir. */
 export async function raporYapisiKaynakOturumunaDonus(page, { url, cikti, senaryo }) {
   await raporStudyosuTamAkis(page, url, async () => {
-    const kaynak = page.getByRole('region', { name: /^Ek kaynaklar/u });
     const kart = await yapiKarti(page);
+    const kaynak = await kaynakKarti(page);
     const word = kart.getByRole('combobox', { name: /libreoffice\.docx \(Y1\) yerleşimi/u });
     const pdf = kart.getByRole('combobox', { name: /chromium\.pdf \(Y2\) yerleşimi/u });
     await kaynak.locator('input[type="file"]').setInputFiles([
       ornekKaynak('sentetik-rapor-libreoffice.docx'), ornekKaynak('sentetik-rapor-chromium.pdf')
     ]);
+    await yapiKarti(page);
     await pdf.selectOption('haric');
     await olusturVeBekle(page);
     await page.getByRole('button', { name: /^1\. Yapılandır/u }).click();
     await word.selectOption('haric');
     await pdf.selectOption('otomatik');
+    await kaynakKarti(page);
     await kaynak.getByRole('button', { name: 'Oturum seçimini kaldır' }).click();
+    await yapiKarti(page);
     await kart.getByRole('button', { name: 'Yerleşimden kaldır' }).click();
+    await kaynakKarti(page);
     await kaynak.locator('summary').filter({ hasText: 'Önceki kaynak oturumları' }).click();
     await kaynak.getByRole('button', { name: 'Oturumu aç' }).click();
+    await yapiKarti(page);
     await pdf.waitFor();
     assert.equal(await word.inputValue(), 'haric', 'doğrulanan oturumda yerel dışlama geri gelir');
     assert.equal(await pdf.inputValue(), 'otomatik', 'eski kayıt açık Otomatik kararını ezemez');
@@ -2648,13 +2844,14 @@ export async function raporYapisiKaynakOturumunaDonus(page, { url, cikti, senary
 
 export async function raporYapisiOncekiTaslak(page, { url, cikti, senaryo }) {
   await raporStudyosuTamAkis(page, url, async () => {
-    const kaynak = page.getByRole('region', { name: /^Ek kaynaklar/u });
     const kart = await yapiKarti(page);
+    const kaynak = await kaynakKarti(page);
     const word = kart.getByRole('combobox', { name: /libreoffice\.docx \(Y1\) yerleşimi/u });
     const pdf = kart.getByRole('combobox', { name: /chromium\.pdf \(Y2\) yerleşimi/u });
     await kaynak.locator('input[type="file"]').setInputFiles([
       ornekKaynak('sentetik-rapor-libreoffice.docx'), ornekKaynak('sentetik-rapor-chromium.pdf')
     ]);
+    await yapiKarti(page);
     await word.selectOption('haric');
     await pdf.selectOption('ata');
     await kart.getByRole('group', { name: /chromium\.pdf.* için bölümler/u })
@@ -2688,6 +2885,7 @@ export async function raporYapisiOncekiTaslak(page, { url, cikti, senaryo }) {
         page.waitForRequest((request) => request.method() === 'GET' && eski.test(request.url())),
         yoneticiRaporunuAc(page)
       ]);
+      await yapiKarti(page);
       assert.equal(await anahtar.isDisabled(), true);
     } finally {
       okuma.resolve();
@@ -2702,9 +2900,11 @@ export async function raporYapisiOncekiTaslak(page, { url, cikti, senaryo }) {
     assert.equal(await word.inputValue(), 'haric');
     page.once('dialog', (dialog) => dialog.accept());
     await vazgec.click();
+    await kaynakKarti(page);
     await kaynak.getByRole('button', { name: 'Oturum seçimini kaldır' }).click();
     await kaynak.locator('summary').filter({ hasText: 'Önceki kaynak oturumları' }).click();
     await kaynak.getByRole('button', { name: 'Oturumu aç' }).click();
+    await yapiKarti(page);
     await pdf.waitFor();
     assert.equal(await word.inputValue(), 'otomatik', 'Vazgeçilen dışlama yeniden yüklenmemeli.');
     assert.equal(await pdf.inputValue(), 'otomatik', 'Vazgeçilen bölüm ataması yeniden yüklenmemeli.');
@@ -2729,8 +2929,10 @@ export async function raporYapisiSecenekYenileme(page, { url, cikti, senaryo }) 
     const secim = await kapsam.inputValue();
     await page.route('**/executive/options', (route) => route.fulfill({ status: 503,
       json: { error: { code: 'DATABASE_UNAVAILABLE', message: 'Sentetik geçici veritabanı hatası.' } } }), { times: 1 });
+    await ayarSekmesi(page, 'Yapı');
     await page.getByRole('button', { name: 'Rapor yapısını yeniden yükle' }).click();
     await page.getByText('Rapor seçenekleri yenilenemedi', { exact: true }).waitFor();
+    await ayarSekmesi(page, 'Rapor');
     assert.deepEqual(await kapsam.locator('option').allTextContents(), secenekler);
     assert.equal(await kapsam.inputValue(), secim);
     const tekrar = page.getByRole('button', { name: 'Seçenekleri yeniden yükle' });
@@ -2761,8 +2963,8 @@ export async function raporYapisiBuyukYazi(page, { url, cikti, senaryo }) {
 /** S11 · %200 yakınlaştırma: özelleştirilmiş kart ve kaynak yerleşimi sığar. */
 export async function raporYapisiYakinlastirma(page, { url, cikti, senaryo }) {
   await raporStudyosuTamAkis(page, url, async () => {
+    await (await kaynakKarti(page)).getByRole('textbox', { name: /Ek bilgi/u }).fill('Sentetik bütçe notu.');
     const kart = await yapiKarti(page);
-    await page.getByRole('region', { name: /^Ek kaynaklar/u }).getByRole('textbox', { name: /Ek bilgi/u }).fill('Sentetik bütçe notu.');
     await kart.getByRole('combobox', { name: 'Ek bilgi yerleşimi' }).selectOption('ata');
     await kart.getByRole('group', { name: 'Ek bilgi için bölümler' }).getByRole('button', { name: 'Proje Faaliyetleri ve İlerleme' }).click();
     await kipSec(page, 'Özelleştirilmiş');
@@ -2809,9 +3011,8 @@ export async function raporYapisiKlavye(page, { url, senaryo }) {
 /** S13 · Geriye uyum: yapıya dokunulmayan rapor bugünkü başlıklarla üretilir, onaylanır ve indirilir. */
 export async function raporYapisiGeriyeUyum(page, { url, cikti, senaryo }) {
   await raporStudyosuTamAkis(page, url, async () => {
-    const ozet = page.locator('dt').filter({ hasText: /^Rapor yapısı$/u }).locator('xpath=following-sibling::dd[1]');
-    await ozet.filter({ hasText: 'Mevcut kurumsal yapı' }).waitFor();
-    const anahtar = sunumKarti(page).getByRole('switch', { name: 'Akıllı rapor bileşenleri' });
+    await (await raporOzeti(page, 'Rapor yapısı')).filter({ hasText: 'Mevcut kurumsal yapı' }).waitFor();
+    const anahtar = (await sunumKarti(page)).getByRole('switch', { name: 'Akıllı rapor bileşenleri' });
     await anahtar.click();
     assert.equal(await anahtar.getAttribute('aria-checked'), 'false');
     const basliklar = await olusturVeBekle(page, '4i-kompozisyon-1');
@@ -3112,7 +3313,6 @@ export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
 
 // ── 4I-E3A sunum kartı ve rapor planı: gerçek Stüdyo hizmetiyle uçtan uca ───────────────────────────────────
 
-const sunumKarti = (page) => page.getByRole('region', { name: 'Sunum ve kapak' });
 const raporPlani = (page) => page.getByRole('region', { name: 'Rapor planı' });
 const SUNUM_ETIKETLERI = Object.freeze({ duzyazi_agirlikli: 'Anlatı odaklı', temel: 'Dengeli', ayrintili: 'Veri zengin' });
 const AYRINTI_ETIKETLERI = Object.freeze({ kisa: 'Yönetici Özeti', standart: 'Standart', kapsamli: 'Kapsamlı' });
@@ -3188,11 +3388,12 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
   const giris = { klavye: Boolean(ayar.klavye), dokunmatik: Boolean(senaryo.dokunmatik) };
   if (ayar.zorunluRenk) await page.emulateMedia({ forcedColors: 'active' });
   await raporStudyosuTamAkis(page, url, async () => {
-    const sunum = sunumKarti(page);
+    const sunum = await sunumKarti(page);
     await sunum.waitFor();
     if (ayar.stilYok) {
-      assert.equal(await raporPlani(page).count(), 0, 'Kurumsal stil yüklenemezse plan gösterilmemeli.');
-      await page.getByText(/Kurumsal rapor stili yüklenemediği için/u).waitFor();
+      assert.equal(await raporPlani(page).locator('.ers-plan-item').count(), 0, 'Kurumsal stil yüklenemezse bölüm planı gösterilmemeli.');
+      await (await ayarSekmesi(page, 'Yapı')).getByText(/Kurumsal rapor stili yüklenemediği için/u).waitFor();
+      await sunumKarti(page);
       await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Görsel sunum' }), SUNUM_ETIKETLERI[gorsel], giris);
       assert.equal(await sunum.getByRole('switch', { name: 'Ekler' }).isDisabled(), true);
       assert.equal(await sunum.locator('.ers-anatomy .is-appendix').count(), 0);
@@ -3202,12 +3403,14 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
     }
     const plan = raporPlani(page);
     await plan.waitFor();
+    await ayarSekmesi(page, 'Rapor');
     if (ayrinti !== 'standart') {
       await radyoSec(page, page.getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }), AYRINTI_ETIKETLERI[ayrinti], giris);
     }
     const sinir = { kisa: '24', standart: '45', kapsamli: '60' }[ayrinti];
     await page.getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }).locator('label.is-active .ers-option-meta')
       .filter({ hasText: `Anlatı için en çok ${sinir} görev` }).waitFor();
+    await sunumKarti(page);
     if (gorsel !== 'temel') await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Görsel sunum' }), SUNUM_ETIKETLERI[gorsel], giris);
     if (ayar.kapak === 'acik') await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Kurumsal kapak' }), 'Beyaz kapak', giris);
     // Uzun kapak başlığı: kartta kırpılmadan sığmalı ve Word belgesine aynen taşınmalı.
@@ -3218,8 +3421,7 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
     assert.deepEqual(await durumlar.allTextContents(), beklenenDurumlar, `${senaryo.ad}: bileşen durumları`);
     assert.ok(await sunum.locator('.ers-anatomy').evaluateAll((items) => items.every((el) => el.getAttribute('aria-hidden') === 'true')),
       'Şematik sayfa çizimi ekran okuyucudan gizlenmeli.');
-    const ozet = page.locator('dt').filter({ hasText: /^Sunum$/u }).locator('xpath=following-sibling::dd[1]');
-    await ozet.filter({ hasText: SUNUM_ETIKETLERI[gorsel] }).waitFor();
+    await (await raporOzeti(page, 'Sunum')).filter({ hasText: SUNUM_ETIKETLERI[gorsel] }).waitFor();
 
     if (ayar.ozelYapi) {
       const kart = await yapiKarti(page);
@@ -3228,22 +3430,22 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
       await kart.getByRole('textbox', { name: /^Özel bölüm başlığı/u }).fill(ayar.ozelBaslik);
       await kart.getByRole('textbox', { name: /Bölümün amacı/u }).fill('Dönem içindeki tedarik kararlarını ve bekleyen onayları özetle.');
       if (ayar.kaynak) {
-        await page.getByRole('region', { name: /^Ek kaynaklar/u }).locator('input[type="file"]').setInputFiles(ornekKaynak('sentetik-rapor-chromium.pdf'));
+        await (await kaynakKarti(page)).locator('input[type="file"]').setInputFiles(ornekKaynak('sentetik-rapor-chromium.pdf'));
+        await yapiKarti(page);
         await kart.getByRole('combobox', { name: /^sentetik-rapor-chromium\.pdf.* yerleşimi$/u }).selectOption('ata');
         await kart.getByRole('group', { name: /^sentetik-rapor-chromium\.pdf.* için bölümler$/u }).getByRole('button', { name: ayar.ozelBaslik }).click();
       }
       const ozelSatir = plan.locator('.ers-plan-item.is-custom');
       await ozelSatir.locator('.ers-plan-title').filter({ hasText: ayar.ozelBaslik }).waitFor();
       await ozelSatir.getByText('Özel bölüm', { exact: true }).waitFor();
-      if (ayar.kaynak) await ozelSatir.getByText('1 kaynak atandı', { exact: true }).waitFor();
+      if (ayar.kaynak) await ozelSatir.getByRole('button', { name: 'sentetik-rapor-chromium.pdf', exact: true }).waitFor();
     }
     if (ayar.riskleriKapat) {
-      await page.getByRole('button', { name: /^Gelişmiş seçenekler/u }).click();
-      await page.locator('#ers-advanced-panel').getByRole('switch', { name: /^Riskler/u }).click();
+      await (await ayarSekmesi(page, 'Gelişmiş')).getByRole('switch', { name: /^Riskler/u }).click();
       const kapali = plan.locator('.ers-plan-item.is-kapali').filter({ hasText: /^–Riskler/u });
       await kapali.getByText('Kapalı', { exact: true }).waitFor();
-      await page.getByRole('button', { name: /^Gelişmiş seçenekler/u }).click();
     }
+    await sunumKarti(page);
 
     const satirlar = plan.locator('.ers-plan-item');
     const basliklar = await satirlar.locator('.ers-plan-title').allTextContents();
@@ -3280,7 +3482,7 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
       assert.equal(await ekler.getAttribute('aria-checked'), 'true');
     }
     if (!ayar.zorunluRenk) {
-      await karsitligiDogrula(plan.locator('.ers-plan-item.is-server .ers-plan-tag.is-dahil'), 'Kaynak notu rozeti okunmalı', 4.5, { kural: 'metin' });
+      await karsitligiDogrula(plan.locator('.ers-plan-item.is-server .ers-plan-title').first(), 'Kaynak notu başlığı okunmalı', 4.5, { kural: 'metin' });
       if (ayar.riskleriKapat) {
         await karsitligiDogrula(plan.getByText('Kapalı', { exact: true }), 'Kapalı bölüm rozeti okunmalı', 4.5, { kural: 'metin' });
       }
@@ -3335,7 +3537,7 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
   const haftalik = ayar.haftalik ? await import('../test/helpers/weeklyTeamReportScenario.mjs') : null;
   const studyoAyarlari = haftalik && { sicil: haftalik.WEEKLY_TEAM_LEADER, seed: haftalik.weeklyTeamReportSeed(), now: haftalik.WEEKLY_TEAM_NOW };
   await raporStudyosuTamAkis(page, url, async () => {
-    const sunum = sunumKarti(page);
+    const sunum = await sunumKarti(page);
     await sunum.waitFor();
     const anahtar = sunum.getByRole('switch', { name: 'Akıllı rapor bileşenleri' });
     assert.equal(await anahtar.getAttribute('aria-checked'), 'true', 'Yeni raporda akıllı bileşen önerisi açık başlamalı.');
@@ -3351,8 +3553,9 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
     }
     if (ayar.gorsel && ayar.gorsel !== 'temel') await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Görsel sunum' }), SUNUM_ETIKETLERI[ayar.gorsel], giris);
     if (haftalik) {
-      await radyoSec(page, page.getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }), 'Kapsamlı', giris);
+      await radyoSec(page, (await ayarSekmesi(page, 'Rapor')).getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }), 'Kapsamlı', giris);
       await kipSec(page, 'Özelleştirilmiş');
+      await sunumKarti(page);
       const tablo = sunum.getByRole('button', { name: /Faaliyet.*: Tablo$/iu });
       const faaliyet = sunum.locator('.ers-smart-section').filter({ has: page.getByRole('button', { name: /Faaliyet.*: Tablo$/iu }) });
       await tablo.click();
@@ -3572,8 +3775,6 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
   const goruntu = async (ad) => { if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-${ad}.png` }); };
   await raporStudyosuTamAkis(page, url, async ({ deps }) => {
     const studyo = await import('../src/server/ai/report/reportStudioService.js');
-    const sunum = sunumKarti(page);
-    await sunum.waitFor();
     // Dönem ve karşılaştırma bölmeli seçimdir: odak halkası etiketin içindeki yazıda çizilir.
     const bolmeSec = async (grup, etiket) => {
       const hedef = grup.getByRole('radio', { name: etiket, exact: true });
@@ -3590,10 +3791,8 @@ export async function raporGorsellestirme(page, { url, cikti, senaryo }) {
     await bolmeSec(page.getByRole('radiogroup', { name: 'Raporlama dönemi' }), 'Aylık');
     await page.getByText('1–30 Kasım 2026', { exact: true }).first().waitFor();
     if (ayar.ayrinti) await radyoSec(page, page.getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }), AYRINTI_ETIKETLERI[ayar.ayrinti], giris);
-    const gelismis = page.getByRole('button', { name: /^Gelişmiş seçenekler/u });
-    if (await gelismis.getAttribute('aria-expanded') !== 'true') await gelismis.click();
-    await bolmeSec(page.getByRole('radiogroup', { name: 'Dönem karşılaştırması' }), 'Önceki dönem');
-    await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Görsel sunum' }), SUNUM_ETIKETLERI.ayrintili, giris);
+    await bolmeSec((await ayarSekmesi(page, 'Gelişmiş')).getByRole('radiogroup', { name: 'Dönem karşılaştırması' }), 'Önceki dönem');
+    await radyoSec(page, (await sunumKarti(page)).getByRole('radiogroup', { name: 'Görsel sunum' }), SUNUM_ETIKETLERI.ayrintili, giris);
     const basliklar = await olusturVeBekle(page, '4i-kompozisyon-3');
     assert.equal(agGecidi.calls.length, 1, 'Görselleştirme ikinci bir model çağrısı yapmamalı.');
     const kagit = page.locator('.ers-paper');
@@ -4146,18 +4345,16 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
   const studyoAyarlari = haftalik && { sicil: haftalik.WEEKLY_TEAM_LEADER, seed: haftalik.weeklyTeamReportSeed(), now: haftalik.WEEKLY_TEAM_NOW };
   const goruntu = async (ad) => { if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-${ad}.png` }); };
   await raporStudyosuTamAkis(page, url, async ({ deps }) => {
-    const sunum = sunumKarti(page);
+    const sunum = await sunumKarti(page);
     await sunum.waitFor();
     await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Görsel sunum' }), SUNUM_ETIKETLERI.ayrintili, giris);
-    if (haftalik) await radyoSec(page, page.getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }), 'Kapsamlı', giris);
     if (ayar.kapak === 'acik') await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Kurumsal kapak' }), 'Beyaz kapak', giris);
+    if (haftalik) await radyoSec(page, (await ayarSekmesi(page, 'Rapor')).getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }), 'Kapsamlı', giris);
     if (ayar.ozelYapi) await kipSec(page, 'Özelleştirilmiş');
     if (haftalik) {
-      const gelismis = page.getByRole('button', { name: /^Gelişmiş seçenekler/u });
-      if (await gelismis.getAttribute('aria-expanded') !== 'true') await gelismis.click();
-      await radyoSec(page, page.getByRole('radiogroup', { name: 'Dönem karşılaştırması' }), 'Önceki dönem');
+      await radyoSec(page, (await ayarSekmesi(page, 'Gelişmiş')).getByRole('radiogroup', { name: 'Dönem karşılaştırması' }), 'Önceki dönem');
       const { files, ekBilgi } = haftalik.weeklyTeamReportSources();
-      const kaynak = page.getByRole('region', { name: /^Ek kaynaklar/u });
+      const kaynak = await kaynakKarti(page);
       await kaynak.getByRole('textbox', { name: /Ek bilgi/u }).fill(ekBilgi);
       await kaynak.locator('input[type="file"]').setInputFiles([{ name: files[0].ad, buffer: files[0].icerik,
         mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }]);
@@ -4526,7 +4723,7 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
       const numaralar = await anahat.locator('.ers-outline-num').allTextContents();
       assert.deepEqual(numaralar.filter((n) => n !== '—'), numaralar.filter((n) => n !== '—').map((_, sira) => String(sira + 1).padStart(2, '0')), 'Bölüm numaraları yeni sırayla kesintisiz olmalı.');
       await goruntu('07-bolum-sirasi');
-      if (await page.locator('.ers-outline.is-open').count() && senaryo.gorunum[0] <= 1500) await page.keyboard.press('Escape');
+      if (await page.locator('[data-ers-alan~="anahat-ustte"] .ers-outline.is-open').count()) await page.keyboard.press('Escape');
     } else {
       assert.equal(await page.locator('.ers-outline-move').count(), 0, 'Akıllı yapıda bölüm sırası değiştirilemez.');
     }
@@ -5187,13 +5384,13 @@ export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
   if (senaryo.forcedColors) await page.emulateMedia({ forcedColors: 'active' });
   await raporStudyosuTamAkis(page, url, async ({ advance, deps }) => {
     const studyo = await import('../src/server/ai/report/reportStudioService.js');
-    const sunum = sunumKarti(page);
+    const sunum = await sunumKarti(page);
     await sunum.waitFor();
     if (ayar.gorsel) await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Görsel sunum' }), SUNUM_ETIKETLERI[ayar.gorsel], giris);
-    if (ayar.ayrinti || haftalik) await radyoSec(page, page.getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }), AYRINTI_ETIKETLERI[ayar.ayrinti ?? 'kapsamli'], giris);
     if (ayar.kapak === 'acik') await radyoSec(page, sunum.getByRole('radiogroup', { name: 'Kurumsal kapak' }), 'Beyaz kapak', giris);
+    if (ayar.ayrinti || haftalik) await radyoSec(page, (await ayarSekmesi(page, 'Rapor')).getByRole('radiogroup', { name: 'Ayrıntı düzeyi' }), AYRINTI_ETIKETLERI[ayar.ayrinti ?? 'kapsamli'], giris);
     if (ayar.ozelYapi) await kipSec(page, 'Özelleştirilmiş');
-    const kart = page.getByRole('region', { name: /^Ek kaynaklar/u });
+    const kart = await kaynakKarti(page);
     let e4bDosyalar = [];
     if (kaynakli) {
       e4bDosyalar = await e4bKaynakDosyalari();
@@ -5272,7 +5469,12 @@ export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
     } else await panel.getByText('Bu rapor ek kaynak kullanmadan hazırlandı.').waitFor();
     await goruntu('07-bolum-sekmesi');
     if (ayar.ozelYapi && page.viewportSize().width === 1366) {
-      await e4bTikla(panel.getByRole('button', { name: 'Bileşenleri düzenle' }), giris);
+      // Panel dar pencerede çekmeceye dönüşür ve belgeyi örter; bileşenler bu yüzden panelin içinden seçilir.
+      const genis = page.viewportSize();
+      await page.setViewportSize({ width: 1200, height: genis.height });
+      await page.locator('.ers-panel-trigger').waitFor();
+      const darPanel = await e4bBolumSekmesi(page, giris);
+      await e4bTikla(darPanel.getByRole('button', { name: 'Bileşenleri düzenle' }), giris);
       const cekmece = page.locator('.ers-panel[role="dialog"]');
       const secenekler = cekmece.getByRole('group', { name: 'Bölüm bileşenleri' }).getByRole('button');
       assert.ok(await secenekler.count() >= 2, 'Dar panelde bölümün bileşenleri seçilebilmeli.');
@@ -5282,6 +5484,8 @@ export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
       await e4bTikla(secenekler.nth(1), giris);
       assert.notEqual(await kimlik.textContent(), ilk);
       await goruntu('07-bilesen-secimi');
+      await e4bPaneliKapat(page);
+      await page.setViewportSize(genis);
       await e4bBolumSekmesi(page, giris);
     }
     if (ayar.suresiDolmus) {

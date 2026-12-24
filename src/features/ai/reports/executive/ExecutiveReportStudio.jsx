@@ -7,7 +7,6 @@ import { sectionPresentationConflicts } from '../../../../domain/ai/report/repor
 import { REPORT_CUSTOM_SECTION_ID } from '../../../../domain/ai/report/reportStructure.js';
 import { REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import { RichTextError, hasRichTextBody, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
-import { useMediaQuery } from '../../../../hooks/useMediaQuery';
 import { useAppState } from '../../../../state/AppStateProvider';
 import {
   approveStudioDraft,
@@ -45,7 +44,8 @@ import { StageActionSlot, StudioStepper } from './StudioFrame.jsx';
 import { REPORT_TYPE_COVER_LABELS } from './StudioVisuals.jsx';
 import { StudioDraft } from './StudioDraft.jsx';
 import { studioReportPlan } from './studioPlan.js';
-import { resolveStudioView, WORKSHOP_QUERY } from '../../../reports/studioViews.js';
+import { resolveStudioView } from '../../../reports/studioViews.js';
+import { useStudioRoom } from './useStudioRoom.js';
 import { StudioConfigure } from './StudioConfigure.jsx';
 import { StudioGenerating } from './StudioGenerating.jsx';
 import { StudioReview } from './StudioReview.jsx';
@@ -313,7 +313,11 @@ export default function ExecutiveReportStudio({ active = true, onRunChange = NO_
 }
 
 function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
-  const workshop = useMediaQuery(WORKSHOP_QUERY) && resolveStudioView(studioView) === 'atolye';
+  const rootRef = useRef(null);
+  const [room, measureRoom] = useStudioRoom(rootRef);
+  const outlineOverlay = room.includes('anahat-ustte');
+  // Atölye'nin dört bölmesi yalnızca anahat da belgenin yanına sığdığında açılır; aksi hâlde Belge düzeni kullanılır.
+  const workshop = !outlineOverlay && resolveStudioView(studioView) === 'atolye';
   const [actionSlot, setActionSlot] = useState(null);
   // Yapılandır panelinde açık sekme ve belgeden seçilen hedef; aşama değişse de sekme korunur.
   const [configurePanel, setConfigurePanel] = useState(null);
@@ -404,7 +408,6 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
   const discardRef = useRef(null);
   const [withdrawing, setWithdrawing] = useState(false);
   const liveRef = useRef(null);
-  const rootRef = useRef(null);
   const downloadHeadingRef = useRef(null);
   const focusDownload = useRef(false);
   const stageFocusOrigin = useRef(null);
@@ -1268,7 +1271,9 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
         announce('Rapor oluşturulamadı.');
         const code = sourceFailure === 'degisti' && result.code !== 'SOURCE_MAPPING_UNKNOWN' ? 'SOURCE_SELECTION_CHANGED' : result.code;
         if (code === 'STUDIO_ASSETS_UNAVAILABLE') setOptionsAttempt((attempt) => attempt + 1);
-        setNotice({ ton: 'hata', baslik: studioErrorTitle(code), metin: result.message, secenekleriYenile: code === 'STUDIO_ASSETS_UNAVAILABLE',
+        const kept = result.retryable && !sourceFailure && !result.draftId && !invalidRef.current?.purge
+          ? ` ${submittedSources ? 'Yapılandırmanız ve kaynaklarınız' : 'Yapılandırmanız'} duruyor. Yeniden denemek üretimi baştan başlatır.` : '';
+        setNotice({ ton: 'hata', baslik: studioErrorTitle(code), metin: result.message + kept, secenekleriYenile: code === 'STUDIO_ASSETS_UNAVAILABLE',
           yeniden: Boolean(result.retryable), draftId: result.draftId });
       }
       return;
@@ -1885,7 +1890,7 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
   const report = drafting ? studioReportPlan({ config, options: options.data, sources, placementSession, now }) : null;
   const draftLabel = draft && !recheckingDraft ? `${status.etiket} · ${draft.rapor.donem}` : status.etiket;
 
-  return <section ref={rootRef} className="ers-root" data-stage={stage} aria-labelledby="ers-title"><StageActionSlot value={actionSlot}>
+  return <section ref={measureRoom} className="ers-root" data-stage={stage} data-ers-alan={room || undefined} aria-labelledby="ers-title"><StageActionSlot value={actionSlot}>
     <div className="ers-visually-hidden" aria-live="polite" ref={liveRef} />
     <header className="ers-header">
       <div className="ers-header-main">
@@ -1997,7 +2002,7 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
       </StudioDraft>}
       {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && !recheckingDraft && draft && doc && <div className="ers-stage-pane" hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}
         fallback={<StudioLoading label="Düzenleyici yükleniyor" />} errorTitle="Düzenleyici yüklenemedi" panelProps={{
-          visible: active && stage === 'duzenle', arriving: arrivedDraft === draft.kimlik, workshop, draft, doc, documentSaved: doc === savedDocRef.current && !conflict && !invalid, documentEpoch: documentEpoch.current,
+          visible: active && stage === 'duzenle', arriving: arrivedDraft === draft.kimlik, workshop, outlineOverlay, panelDrawer: room.includes('panel-cekmece'), draft, doc, documentSaved: doc === savedDocRef.current && !conflict && !invalid, documentEpoch: documentEpoch.current,
           dismissForm, onDocChange: updateDoc, readOnly, flushSave, onFailure: handleFailure, onRefinementQuota: updateRefinementQuota,
           onInspectedSession: (session) => {
             if (draftRef.current?.kimlik === draft.kimlik && (!session || boundSourceChanged(draft.kaynaklar, sourceSelection(session)))) {
