@@ -42,20 +42,15 @@ test('rapor durum metinleri okunabilir mürekkep belirteçlerini kullanır', () 
   assert.match(reports, /Ort\. fark<\/span><span[^\n]*var\(--status-done-ink\)[^\n]*var\(--status-overdue-ink\)/);
 });
 
-test('seçili tür süzgeci ve hızlı süzgeç aynı yumuşak seçim tonunu paylaşır', () => {
+test('seçili hızlı süzgeç yumuşak seçim tonunu taşır', () => {
   const css = read('src/app/styles/components.css');
-  assert.match(css, /\.quick-filter\[aria-pressed="true"\],\s*\.btn\.project-type-filter\.is-selected \{[^}]*background: color-mix\(in oklab, var\(--selection-line\) \d+%, var\(--bg-elev\)\);[^}]*color: var\(--selection-ink\);/s);
-  assert.doesNotMatch(features, /\.project-type-filter\.is-selected/);
+  assert.match(css, /\.quick-filter\[aria-pressed="true"\] \{[^}]*background: color-mix\(in oklab, var\(--selection-line\) \d+%, var\(--bg-elev\)\);[^}]*color: var\(--selection-ink\);/s);
 });
 
 test('veri mürekkebi oranı belirteçten gelir; açık yüksek karşıtlıkta düşürülür', async () => {
   const { dataInk } = await import('../src/lib/colors.js');
   assert.equal(dataInk('red'), 'color-mix(in oklab, red var(--data-ink-mix, 60%), var(--text))');
   assert.match(experience, /body\.high-contrast\.theme-light,\s*body\.high-contrast\.theme-light \.chrome-popover \{[^}]*--data-ink-mix: 48%;/s);
-});
-
-test('koyu temada Gantt çubuğu açık tonlu dış çizgiyle zaman çizelgesinden ayrılır', () => {
-  assert.match(globals, /\.theme-dark \.gantt-bar \{\s*outline: 1px solid color-mix\(in oklab, var\(--bar-color\) \d+%, white\);\s*outline-offset: -1px;/);
 });
 
 test('ayar satırları dar yerde sarar; yüzey denetimin asgari genişliğiyle büyümez', () => {
@@ -65,19 +60,19 @@ test('ayar satırları dar yerde sarar; yüzey denetimin asgari genişliğiyle b
   assert.match(css, /@media \(width <= \d+px\) \{\s*\.settings \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
   assert.match(css, /\.set-row \{\s*display: flex;\s*flex-wrap: wrap;/);
   assert.match(css, /\.set-row-control \.seg \{ max-width: 100%; \}/);
-  assert.match(css, /\.set-row-text \{\s*flex: 1 1 220px;\s*min-width: 0;/);
+  assert.match(css, /\.set-row-text \{[^}]*flex: 1 1 220px;\s*min-width: 0;/);
   assert.match(read('src/app/styles/components.css'), /\.seg \{[^}]*flex-wrap: wrap;/s);
   assert.doesNotMatch(settings, /className="col" style=\{\{ gap: 3, flex: 1, minWidth: 0 \}\}/);
 });
 
 test('gövdeye taşınan Tarihe git paneli araç çubuğunun üstünde, seçicinin altında çizilir', () => {
-  assert.match(globals, /\.col-filter-pop\.calendar-jump-popover \{\s*position: fixed;\s*z-index: var\(--z-popover\);/);
+  assert.match(read('src/app/styles/calendar.css'), /\.col-filter-pop\.calendar-jump-popover \{\s*position: fixed;\s*z-index: var\(--z-popover\);/);
   assert.match(components, /\.date-picker-panel \{\s*z-index: var\(--z-select-popover\);/);
 });
 
 test('yenileme balonu üst çubuğu yalnız dar görünümde açılır panel katmanına çıkarır', () => {
   const narrow = shell.slice(shell.indexOf('@media (max-width: 760px) {\n  .topbar .data-refresh-control .data-refresh-label'));
-  assert.match(narrow.slice(0, narrow.indexOf('.topbar-project-context')), /\.topbar:has\(\.data-refresh-status\.is-visible\) \{ z-index: var\(--z-popover\); \}/);
+  assert.match(narrow.slice(0, narrow.indexOf('.topbar-copy')), /\.topbar:has\(\.data-refresh-status\.is-visible\) \{ z-index: var\(--z-popover\); \}/);
   const wide = shell.slice(0, shell.indexOf('@media (max-width: 760px) {\n  .topbar .data-refresh-control .data-refresh-label'));
   assert.doesNotMatch(wide, /\.topbar:has\(\.data-refresh-status/);
   assert.match(narrow, /\.data-refresh-status\.is-visible \{[^}]*white-space: normal;[^}]*\}/s);

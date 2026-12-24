@@ -62,6 +62,10 @@ export function useAllWbs() { return useAppState().wbs; }
 export function useWorkspaceTasks() { return useAppState().workspace.tasks; }
 export function useWorkspaceWbs() { return useAppState().workspace.wbs; }
 export function useWorkspacePeople() { return useAppState().workspace.people; }
+export function usePlanningBaselines() {
+  const { baselines, taskBaselineSnapshots } = useAppState();
+  return { baselines, taskBaselineSnapshots };
+}
 export function useCalendars() { return useAppState().calendars; }
 /** Oturum kullanıcısının sınırlı bildirim önizlemesi. */
 const EMPTY_SCHEDULE_SUMMARY = Object.freeze({ unreadCount: 0, pendingCount: 0 });
@@ -130,10 +134,7 @@ export function useWbsActions() {
   return {
     addWbsChild: state.actions.addWbsChild,
     renameWbs: state.actions.renameWbs,
-    reparentWbs: state.actions.reparentWbs,
     moveWbsNode: state.actions.moveWbsNode,
-    deleteWbs: state.actions.deleteWbs,
-    clearWbsError: state.actions.clearWbsError,
-    error: state.wbsActionError
+    deleteWbs: state.actions.deleteWbs
   };
 }

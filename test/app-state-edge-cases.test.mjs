@@ -409,15 +409,15 @@ test("wbs/rename yalnızca hedef düğümün adını kırpar ve günceller", () 
   assert.equal(next.wbs.find((node) => node.id === 'p1-b').name, current.wbs.find((node) => node.id === 'p1-b').name);
 });
 
-test("aynı üst öğeye wbs/reparent güvenle değişimsiz kalır ve WBS hatasını temizler", () => {
+test("bulunduğu sıraya taşınan düğüm ağacı değiştirmez ve eski WBS hatasını temizler", () => {
   const current = { ...state(), wbsActionError: { code: 'old' } };
-  const next = appStateReducer(current, { type: 'wbs/reparent', id: 'p1-a', parentId: 'p1-root' });
+  const next = appStateReducer(current, { type: 'wbs/move', id: 'p1-a', parentId: 'p1-root', index: 0 });
   assert.deepEqual(next.wbs, current.wbs);
   assert.equal(next.wbsActionError, null);
 });
 
-test("wbs/reparent eksik kaynak düğümünü bildirir", () => {
-  const next = appStateReducer(state(), { type: 'wbs/reparent', id: 'missing', parentId: 'p1-root' });
+test("wbs/move eksik kaynak düğümünü bildirir", () => {
+  const next = appStateReducer(state(), { type: 'wbs/move', id: 'missing', parentId: 'p1-root' });
   assert.equal(next.wbsActionError.code, 'WBS_NODE_NOT_FOUND');
 });
 
@@ -434,11 +434,6 @@ test("wbs/delete doğrudan atanmış görevi olan düğümü reddeder", () => {
 test("wbs/delete kullanılmayan yaprağı siler", () => {
   const next = appStateReducer(state(), { type: 'wbs/delete', id: 'p1-b' });
   assert.equal(next.wbs.some((node) => node.id === 'p1-b'), false);
-  assert.equal(next.wbsActionError, null);
-});
-
-test("wbs/clear-error WBS eylem hatasını temizler", () => {
-  const next = appStateReducer({ ...state(), wbsActionError: { code: 'x' } }, { type: 'wbs/clear-error' });
   assert.equal(next.wbsActionError, null);
 });
 

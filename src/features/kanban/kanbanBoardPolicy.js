@@ -13,9 +13,12 @@ export const KANBAN_SORT_DIRECTIONS = Object.freeze({ ASC: 'asc', DESC: 'desc' }
 
 export const KANBAN_BOARD_IDS = Object.freeze(['todo', 'in_progress', 'done']);
 
-/** Her pano KENDİ yönünü taşır; varsayılan eskiden yeniye. */
+/**
+ * Her pano KENDİ yönünü taşır. Açık işler en yakın terminden, bitenler en son
+ * bitenden başlar: biten işler biriktikçe panonun başında yıllar öncesi durmasın.
+ */
 export function createKanbanSortState() {
-  return Object.fromEntries(KANBAN_BOARD_IDS.map((id) => [id, KANBAN_SORT_DIRECTIONS.ASC]));
+  return Object.fromEntries(KANBAN_BOARD_IDS.map((id) => [id, id === 'done' ? KANBAN_SORT_DIRECTIONS.DESC : KANBAN_SORT_DIRECTIONS.ASC]));
 }
 
 export function toggleKanbanSort(state, boardId) {
@@ -30,19 +33,22 @@ export const KANBAN_SORT_LABELS = Object.freeze({
   desc: 'Termin: yeniden eskiye'
 });
 
+/** Tamamlanan işin kartta yazan ve sıraya giren tarihi. */
+export const finishOf = (task) => task?.actualFinish || '';
+
 /**
- * Panoyu HEDEF tarihe göre sıralar.
+ * Panoyu HEDEF tarihe göre sıralar; `dateOf` başka bir tarih seçer.
  *
- * Hedefi olmayan görev her iki yönde de EN ALTTA kalır; eşitlikte başlık, sonra
+ * Tarihi olmayan görev her iki yönde de EN ALTTA kalır; eşitlikte başlık, sonra
  * kimlik kararlı bir sıra üretir.
  */
-export function sortKanbanTasks(tasks = [], direction = KANBAN_SORT_DIRECTIONS.ASC) {
+export function sortKanbanTasks(tasks = [], direction = KANBAN_SORT_DIRECTIONS.ASC, dateOf = (task) => task?.targetFinish || '') {
   const factor = direction === KANBAN_SORT_DIRECTIONS.DESC ? -1 : 1;
   const tiebreak = (left, right) => String(left?.task || '').localeCompare(String(right?.task || ''), 'tr')
     || String(left?.id ?? '').localeCompare(String(right?.id ?? ''));
   return [...tasks].sort((left, right) => {
-    const a = left?.targetFinish || '';
-    const b = right?.targetFinish || '';
+    const a = dateOf(left);
+    const b = dateOf(right);
     if (!a) return b ? 1 : tiebreak(left, right);
     if (!b) return -1;
     return a === b ? tiebreak(left, right) : (a < b ? -1 : 1) * factor;

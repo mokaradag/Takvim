@@ -53,7 +53,7 @@ export function validateWbsStructure(wbs) {
       issues.push(issue('MISSING_WBS_PARENT', node.id, { parentId: node.parentId }));
       continue;
     }
-    if (parent.projectId !== node.projectId) {
+    if (String(parent.projectId) !== String(node.projectId)) {
       issues.push(issue('CROSS_PROJECT_WBS_PARENT', node.id, {
         parentId: parent.id,
         projectId: node.projectId,
@@ -151,7 +151,7 @@ export function validateWbsReparent(wbs, nodeId, targetParentId) {
   if (!target) return [issue('WBS_PARENT_NOT_FOUND', targetParentId)];
   if (node.parentId == null) return [issue('WBS_ROOT_REPARENT_FORBIDDEN', node.id)];
   if (node.id === target.id) return [issue('WBS_SELF_PARENT', node.id, { parentId: target.id })];
-  if (node.projectId !== target.projectId) {
+  if (String(node.projectId) !== String(target.projectId)) {
     return [issue('CROSS_PROJECT_WBS_PARENT', node.id, {
       parentId: target.id,
       projectId: node.projectId,

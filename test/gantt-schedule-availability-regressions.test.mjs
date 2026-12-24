@@ -3,12 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runInNewContext } from 'node:vm';
 
 import { taskDurationDays, taskPlannedDurationDays } from '../src/scheduling/metrics/index.js';
 import { buildPortfolioSchedule } from '../src/state/selectors/scheduleSelectors.js';
-import { depId, relTypeOf } from '../src/scheduling/dependencies/index.js';
 import { parseDate } from '../src/scheduling/dates/index.js';
+import { criticalLinkSets, ganttLinks, successorIndex } from '../src/features/gantt/ganttLinks.js';
+import { ganttAxis } from '../src/features/gantt/ganttTimeline.js';
+import { click } from './helpers/clientDomHarness.mjs';
+import { branchRows, rowName, taskNames, taskRow } from './helpers/ganttBoardHarness.mjs';
+import { NODES, TASKS, openGantt } from './helpers/ganttProjectFixture.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -33,38 +36,38 @@ test("sunum düzenlemesi kullanıcı verisini veya duyarlı SVG oranını deği�
   assert.match(source, /shape-rendering:\s*geometricPrecision/);
 });
 
-test("WBS kullanılabilirliği değişince Gantt kaydırma ve sürükleme dinleyicisini yeniden bağlar", () => {
-  const source = read('src/features/gantt/WbsGanttView.jsx');
-
-  assert.match(source, /const hasWbs = wbs\.length > 0/);
-  assert.match(source, /useGanttPanes\(\{[\s\S]*?ready: hasWbs\s*\}\)/);
-  // Kaydırma, sürükleme ve görünen bölge ölçümü iki Gantt'ta aynı kancadadır.
-  const panes = read('src/features/gantt/useGanttPanes.js');
-  assert.match(panes, /if \(!ready \|\| !left \|\| !right\) return undefined;/);
-  assert.match(panes, /\}, \[ready\]\);/);
-  assert.match(panes, /\}, \[ready, zoom, startTime, resetKey, goToday, measure\]\);/);
-  assert.match(source, /if \(!hasWbs\) \{\s*return <div className="card muted">/);
+test("dağılım ağacı sonradan gelince Gantt yapıya göre gruplar; kaydırma çalışmayı sürdürür", (t) => {
+  const { state, view, host } = openGantt(t);
+  assert.deepEqual(branchRows().map(rowName), ['Aviyonik']);
+  state.wbs = NODES;
+  state.workspace = { ...state.workspace, wbs: NODES };
+  view.render();
+  assert.deepEqual(branchRows().map(rowName), ['Donanım', 'Yazılım']);
+  assert.ok(host.querySelector('.gantt-scroll').scrollLeft >= 0);
+  assert.deepEqual(taskNames(), ['Kart çizimi', 'Kart üretimi', 'Sürücü']);
 });
 
-test("WBS Gantt kritik yol verisini geçerli proje çizelgesiyle açar", () => {
-  const source = read('src/features/gantt/WbsGanttView.jsx');
+test("kritik yol yalnızca geçerli proje çizelgesinden çizilir; geçersizse nedeni yazılır", (t) => {
+  const valid = openGantt(t);
+  assert.equal(document.querySelectorAll('.gantt-bar.is-critical').length, 2);
+  assert.equal(document.querySelectorAll('.gantt-links .is-critical').length, 1);
+  assert.equal([...document.querySelectorAll('.plan-toolbar button')].some((node) => /not$/.test(node.textContent)), false);
+  valid.view.unmount();
 
-  assert.match(source, /const scheduleAvailable = projectSchedule\?\.status === 'valid'/);
-  assert.match(source, /const criticalPathUnavailable = projectSchedule\?\.status === 'invalid'/);
-  assert.match(source, /const scheduleTasks = scheduleAvailable \? projectSchedule\.tasks : EMPTY_SCHEDULE_TASKS/);
-  assert.match(source, /critical:\s*scheduleAvailable && criticalDependencySet\.has/);
-  assert.match(source, /const critical = scheduleAvailable && Boolean/);
-  assert.match(source, /Kritik yol bilgisi şu anda kullanılamıyor/);
-  assert.match(source, /Görev tarihleri veya bağımlılık ilişkileri gözden geçirilmeli/);
+  // Bağımlılık döngüsü: hiçbir görev kritik gösterilmez, sayfa çalışmayı sürdürür.
+  openGantt(t, { tasks: TASKS.map((task) => (task.id === 'cizim' ? { ...task, deps: [{ predecessorId: 'uretim', type: 'FS' }] } : task)) });
+  assert.equal(document.querySelectorAll('.gantt-bar').length, 3);
+  assert.equal(document.querySelectorAll('.is-critical').length, 0);
+  click([...document.querySelectorAll('.plan-toolbar button')].find((node) => node.textContent.trim() === '1 not'));
+  assert.match(document.querySelector('.plan-notes').textContent, /Bağımlılıklar bir döngü oluşturuyor\./);
 });
 
-test("portföy Gantt eksik plan tarihini bugün çizmez", () => {
-  const source = read('src/features/gantt/GanttView.jsx');
-
-  assert.match(source, /function hasPlannedRange\(task\)/);
-  assert.match(source, /return value \? fmt\(value, pattern\) : <span className="muted">—<\/span>/);
-  assert.match(source, /if \(!hasPlannedRange\(depTask\) \|\| !hasPlannedRange\(r\.task\)\) return/);
-  assert.match(source, /if \(!hasPlannedRange\(t\)\) \{/);
+test("plan tarihi eksik görev bugüne çizilmez; ona bağlı ok da çizilmez", (t) => {
+  openGantt(t, { tasks: TASKS.map((task) => (task.id === 'cizim' ? { ...task, plannedFinish: null } : task)) });
+  assert.equal(document.querySelectorAll('.gantt-bar').length, 2);
+  assert.equal(taskRow('Kart çizimi').querySelectorAll('.gantt-bar').length, 0);
+  assert.equal(document.querySelectorAll('.gantt-links g').length, 0);
+  assert.match(taskRow('Kart çizimi').querySelector('.gantt-time').getAttribute('aria-label'), /plan/);
 });
 
 test("projeler arası bağımlılık arayüzde kullanılamayan geçersiz proje çizelgesi üretir", () => {
@@ -120,37 +123,18 @@ test('proje dışı bağımlılık, görev kimliği SAYI iken de yakalanır', ()
   assert.equal(schedule.projects['p-a'].error.details.dependencies[0].predecessorProjectId, 'p-b');
 });
 
-test('iki Gantt görünümü kritik ok üyeliğini döngü dışında önbelleklenen kümeyle arar', () => {
-  for (const name of ['GanttView', 'WbsGanttView']) {
-    const source = read(`src/features/gantt/${name}.jsx`);
-    assert.ok(source.includes('new Set(') && source.includes('criticalDependencyKeys'), `${name}: tam kritik kenar dizisinden küme türetilir`);
-    assert.ok(source.includes('criticalDependencySets') || source.includes('criticalDependencySet'));
-    assert.equal(source.includes('criticalDependencyKeys?.includes('), false, `${name}: ok başına doğrusal arama yok`);
-    const arrowStart = source.indexOf('const arrows =');
-    const arrows = source.slice(arrowStart, source.indexOf('}, [', arrowStart));
-    assert.match(source, /const criticalDependencySets? = useMemo2?\(/);
-    assert.equal(arrows.includes('new Set('), false, `${name}: hover kümeyi yeniden oluşturmaz`);
-    assert.ok(arrows.includes('.has('), `${name}: sabit zamanlı üyelik`);
-  }
-});
-
-test('Gantt ok üretimi kalıtsal proje adlarında çökmez ve olağan kritik oku korur', () => {
-  const source = read('src/features/gantt/GanttView.jsx');
-  // Bileşenin gerçek memo ve ok üretim gövdelerini çalıştır; JSX/DOM bu
-  // hesapta yer almaz ve test üretim aramasını yeniden yazmaz.
-  const lookup = source.slice(source.indexOf('  const criticalDependencySets ='), source.indexOf('  const { openTask:'));
-  const arrows = source.slice(source.indexOf('  const depArrows ='), source.indexOf('  const toggleCol ='));
-  const rangeCheck = source.slice(source.indexOf('function hasPlannedRange('), source.indexOf('\nfunction fmtMaybe('));
+test('Gantt ok üretimi kalıtsal proje adlarında çökmez ve yalnızca o projenin kritik kenarını işaretler', () => {
   const task = (id, projectId, deps = []) => ({ id, projectId, deps, plannedStart: '2026-07-01', plannedFinish: '2026-07-02' });
-  const rows = [task('a', 'ordinary'), task('b', 'ordinary', ['a']), task('c', 'constructor', ['a']), task('d', 'ordinary', ['a']),
-    task('e', 7, ['a']), task('f', '7', ['a'])]
-    .map(task => ({ type: 'task', task }));
+  const list = [task('a', 'ordinary'), task('b', 'ordinary', ['a']), task('c', 'constructor', ['a']), task('d', 'ordinary', ['a']),
+    task('e', 7, ['a']), task('f', '7', ['a'])];
+  const rows = list.map((item) => ({ type: 'task', id: item.id, task: item }));
   const projects = { ordinary: { criticalDependencyKeys: ['a::b'] }, 7: { criticalDependencyKeys: ['a::e', 'a::f'] } };
-  const render = () => runInNewContext(`${rangeCheck}\n${lookup}\n${arrows}\ndepArrows;`, {
-    schedule: { projects }, rows, useMemo2: work => work(), range: {}, zoom: 28,
-    hotTaskId: null, rowTops: { tops: [0, 40, 80, 120, 160, 200] }, xForDate: date => date.getTime(), parseDate, depId, relTypeOf
-  });
-  assert.deepEqual([...render()].map(arrow => [arrow.toTaskId, arrow.critical]), [['b', true], ['c', false], ['d', false], ['e', true], ['f', true]]);
+  const render = () => ganttLinks({
+    rows, range: [0, rows.length], rowIndex: new Map(rows.map((row, index) => [row.id, index])), rowHeight: 36,
+    axis: ganttAxis({ start: parseDate('2026-06-28'), end: parseDate('2026-07-10') }, 28),
+    successors: successorIndex(list), criticalSets: criticalLinkSets(projects), mode: 'all'
+  }).map((link) => [link.id, link.critical]).sort();
+  assert.deepEqual(render(), [['a-b-FS', true], ['a-c-FS', false], ['a-d-FS', false], ['a-e-FS', true], ['a-f-FS', true]]);
   projects.constructor = { criticalDependencyKeys: ['a::c'] };
-  assert.deepEqual([...render()].map(arrow => [arrow.toTaskId, arrow.critical]), [['b', true], ['c', true], ['d', false], ['e', true], ['f', true]]);
+  assert.deepEqual(render(), [['a-b-FS', true], ['a-c-FS', true], ['a-d-FS', false], ['a-e-FS', true], ['a-f-FS', true]]);
 });

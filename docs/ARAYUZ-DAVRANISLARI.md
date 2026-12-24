@@ -208,13 +208,17 @@ Ayarlar tek yüzeydir: solda altı bölüm (Görünüm, Düzen, Başlangıç, G�
 yalnızca seçili bölüm. Bölümler ok tuşları, Home ve End ile gezilir; bölüm değiştirmek yarım kalan bir girişi silmez.
 Dar ekranda liste üstte yatay bir şerit olur. **Varsayılanlara dön** önce onay ister. Tercihler tarayıcıda korunur.
 
-**Düzen** bölümü dört yerleşimi küçük önizlemelerle seçtirir. Aynı bilgi farklı yerleşimle gösterilir; yetki, alan ve
+**Düzen** bölümü sekiz yerleşimi küçük önizlemelerle seçtirir. Aynı bilgi farklı yerleşimle gösterilir; yetki, alan ve
 kayıt davranışı değişmez.
 
 | Yüzey | Varsayılan | Öteki seçenekler |
 | --- | --- | --- |
 | Ana sayfa bileşenleri | Levha | Karo, Sayfa |
 | Görev penceresi | Yan sayfa | Ortada pencere, Bölünmüş (Plan sayfalarında, geniş ekranda) |
+| Gantt ve Proje Yapısı | Çizelge | Cetvel, Odak |
+| Kanban | Pano | Akış, Renkli |
+| Takvim | Termin | Plan, Renkli |
+| Proje listesi | Çizelge | Cetvel, Odak |
 | Ekip | Yük haritası | Kişi masası, Zengin tablo |
 | Talepler | Gelen kutusu | Karar tablosu |
 
@@ -270,21 +274,32 @@ sonra kalıcı `createdAt` kullanılır. Dar ekranlarda tarih ayrı satıra geç
 Her iki görev düzenleyicisinde Kaydet düğmesi kayıt simgesi taşır; işlem
 sürerken simgenin yerini mevcut bekleme göstergesi alır.
 
-## Kanban araması ve Gantt avatarları
+## Kanban
 
-Kanban, Görevler ile aynı `TaskOrganizationFilterControls` ve
-`useTaskOrganizationFilter` bileşenlerini kullanır. Arama ve kurumsal seçim
-birlikte uygulanır; yalnızca görünür görevler kolonlara ve sayılara girer.
-Kurumsal seçim Görevler ile paylaşılır, arama sayfaya özeldir. Filtreleri
-temizle ikisini de sıfırlar. Seçili proje değiştiğinde artık geçerli olmayan
-alt kurumsal yol ortak süzgeç kurallarıyla temizlenir. Gizlenmiş bir kartın
-bekleyen sürüklemesi durum güncellemesi yapmaz.
+Pano, Liste ile aynı `TaskOrganizationFilterControls` ve `useTaskOrganizationFilter` bileşenlerini kullanır. Arama,
+kurumsal seçim ve sorumlu süzgeci birlikte uygulanır; yalnızca görünür görevler sütunlara ve sayılara girer. Kurumsal
+seçim Liste ile paylaşılır, arama sayfaya özeldir. **Filtreleri temizle** hepsini sıfırlar ve ek sunucu isteği başlatmaz.
+Sorumlu seçenekleri o anda süzülmüş görevlerden türetilir ve **Sicil** ile eşleşir.
 
-Gantt görev ve kilometre taşı ipuçları her sorumlunun fotoğrafını adıyla
-birlikte gösterir. WBS görünümü aynı `GanttAssignees` bileşenini kullanır.
-Sorumluya göre gruplama ilk sorumluyu esas alır; Sicil kimliği aynı adlı
-kişileri ayırır ve özet satırının avatarını belirler. Fotoğraf bulunamazsa
-baş harf yedeği kullanılır; sunucunun görev kapsamlı kimlikleri yeterlidir.
+| Düzen | Ne gösterir |
+| --- | --- |
+| Pano (varsayılan) | Kayıttaki üç durum: Yapılacak, Devam ediyor, Tamamlandı. |
+| Akış | Planlandı, Öncül bekliyor, Hazır, Devam ediyor, Son aşama, Tamamlandı. Kulvar, kişi başına devam eden iş sınırı ve açık sütunlar araç çubuğundaki **Görünüm** düğmesinden seçilir. |
+| Renkli | Pano düzeninin sütunu ve kartı durum rengiyle ayrılmış hâli. |
+
+Akış'ta Hazır, bugünkü çalışma durumunu gösterir. FS için öncülün tamamlanması, SS için başlaması ve ilgili gerçekleşen tarihten itibaren gecikme koşulunun sağlanması gerekir. Negatif gecikme CPM planında örtüşmeye izin verse de gerçekleşmemiş bir olayı doğrulamaz. Görünmeyen başlangıç öncülü veya bilinmeyen gerçekleşme tarihi bekleme nedenidir. FF ve SF bitişi sınırlar.
+
+Akış'ın ek sütunları kayda yazılmaz. `kanbanStages.js` bunları planlanan başlangıç, öncül görevler ve ilerlemeden okur;
+saklanan durum yine `todo`, `in_progress` veya `done` olur. Sütuna bırakılan görev o sütunun `status` değerini alır.
+Yapılacak grubundaki sütunlar arasında taşıma yapılmaz: işin hangisinde duracağını tarihi ve öncülü belirler.
+
+- Tamamlandı'ya veya Yapılacak'a taşıma, görev penceresiyle aynı kayıt yolunu ve aynı kuralları kullanır (bkz. *Görev
+  yaşam döngüsü ve kaydırma*). Kayıt reddedilirse kart gerçek sütununa döner ve sunucunun iletisi gösterilir.
+- Sürüklemenin klavye ve dokunma karşılığı kartın menüsüdür. Yetki yoksa sürükleme başlamaz ve nedeni yazılır; menüdeki satırlar da aynı nedenle kapalıdır.
+- Sütun başlığındaki düğme termine göre sıralar; yön sütun başınadır. Tarihi olmayan görev her iki yönde en alttadır.
+  Tamamlandı sütunu en son bitenden başlar.
+- Sütunlar otuz kartla açılır, kaydırdıkça uzar; başlıktaki sayı her zaman bütün görevleri sayar.
+- Bekleyen sürükleme sırasında kart süzgeçle gizlenirse durum değişmez.
 
 ## Kayıt göstergeleri
 
@@ -332,17 +347,41 @@ gereğinden geniş duruyordu. Üç kural bunu düzeltir:
 
 Başlıklar sarmalanmaz; uzun metin yalnızca gövde hücrelerinde sarılır.
 
-## Gantt · çizgiler, ölçek ve büyük projeler
+## Gantt
 
-Gantt benzeri bütün görünümlerde **bugün** ince turuncu kesikli, **termin** ince noktalı çizgidir; geciken görevin
-termin noktaları kırmızıdır. Kilometre taşı her yerde aynı boyda elmastır.
+Üç düzeni vardır; seçim Yapı ile ortaktır. **Çizelge** görev adı ile zaman alanını, **Cetvel** her satırda tarih ve
+sorumlu bilgisini, **Odak** seçili işin ayrıntısını altta gösterir.
 
-Görünüm, bugün süren işin satırında açılır. Ölçekler Yıl, Ay ve gün düzeylerini kapsar; **Açık** süzgeci tamamlanan
-işleri gizler. Çubuğu ekran dışında kalan satırda kenardaki tarih düğmesi çubuğa götürür.
+- Araç çubuğunda arama, Tümü/Açık/Kritik, düzen, Bugün ve ölçek (Yıl, Ay, Dar, Orta, Geniş) durur. Gruplama, açık
+  düzey, çizgi katmanları, sütunlar, görüntü aralığı ve işaretlerin anlamı **Görünüm** panelindedir.
+- Açılışta yalnız görev adı sütunu vardır. İsteyen kullanıcı on altı sütundan ekler; seçim tarayıcıda korunur. Her sütun
+  Liste ile aynı süzgeç ve sıralama bileşenini kullanır, birden çok sütun ve koşul birlikte uygulanır.
+- Boş alanı basılı tutup sürüklemek çizelgeyi iki yönde kaydırır. Çubuğu görünmeyen satırın kenarındaki tarih çubuğa
+  götürür.
+- İlk tıklama görevi seçer, seçili göreve tıklamak veya Enter görev penceresini açar. Sağ tık ve satır düğmesi aynı
+  menüyü açar.
 
-Büyük projede yalnızca ekrandaki satırlar çizilir (`useVisibleWindow`); toplamlar, süzgeçler ve kritik yol her zaman
-bütün görevlerle hesaplanır. Liste kısaltılmaz: Kanban sütunları ve Yapı ağacı kaydırdıkça uzar. Karar ve ölçümler:
-[yol haritası](BIRLESIK-DENEYIM-YOL-HARITASI.md#büyük-projeler).
+**Bugün** ince turuncu kesikli, **termin** ince noktalı çizgidir; geciken görevin gecikmesi kırmızı çizgiyle uzar.
+Kilometre taşı her yerde aynı boyda elmastır. İpucu planı, termini, bolluğu, öncül ve ardıl sayısını ve sorumluları
+fotoğraflarıyla gösterir. Yalnızca kısmen görülebilen projede kritik yol hesaplanmaz ve bunun nedeni yazılır.
+
+### Tarihi sürükleyerek değiştirme
+
+Tutamak yalnız seçili görevde ve kişi o tarihi yazabiliyorsa görünür. Sürüklemek kayıt yapmaz: yeni tarihler ve etkisi
+küçük bir panelde yazılır, **Kaydet** görev penceresiyle aynı doğrulanmış yazma yolunu kullanır, Esc vazgeçer. Aynı
+panele menüdeki **Tarihleri değiştir** ile klavyeden ulaşılır. Termin bu panelden değişmez; yazamayan kişi için menüde
+**Termin değişikliği iste** vardır ve mevcut talep penceresini açar. Ardıl görevler kendiliğinden kaydırılmaz.
+
+### Kritik yol ve bolluk
+
+Hesap ortak zamanlama motorundadır; Gantt yalnızca sonucu gösterir. Kritik sayısı açık görevleri sayar;
+**Kritik** süzgeci tamamlanan kritik görevleri de gösterir. Çözülemeyen döngü, eksik tarih veya yetki dışı bağımlılık varsa araç çubuğundaki **not** düğmesi hangi görevlerin
+neden hesaba girmediğini yazar.
+
+### Büyük projeler
+
+Yalnızca ekrandaki satırlar çizilir; toplamlar, süzgeçler ve kritik yol her zaman bütün görevlerle hesaplanır. Liste
+kısaltılmaz. Karar ve ölçümler: [yol haritası](BIRLESIK-DENEYIM-YOL-HARITASI.md#büyük-projeler).
 
 ## Eski tamamlanmış görevler
 
@@ -357,18 +396,7 @@ tarihi bilinmeyen görevler her zaman yüklenir; kritik yol ve seriler eksik ver
 İstemci bunu `x-mergen-rota-finished-tasks: recent` başlığıyla ister; başlığı göndermeyen istemci bütün görevleri alır.
 Yanıttaki `unloadedTasks`, yetkili projeler için ayrılan görev sayısını taşır.
 
-## Gantt · anahat denetimleri ve kilometre taşları
-
-Gantt araç çubuğundaki İngilizce **Zoom** etiketi **Yakınlaştırma** oldu ve
-S/M/L düğmeleri **Dar / Orta / Geniş** olarak yazıldı. Yanına ortak anahat
-denetimleri eklendi (`src/features/gantt/GanttOutlineControls.jsx`):
-
-- **Genişlet / Daralt** — bütün grupları (Portföy Gantt'ı) veya bütün WBS
-  dallarını (WBS Gantt'ı) tek tıkla açar/kapatır.
-- **Seviye** — yalnızca WBS Gantt'ında görünür ve hiyerarşiyi belirtilen
-  seviyeye kadar açar. Seviye 1 yalnızca kökleri gösterir. Eşleme saf bir
-  modülde tutulur (`ganttOutlineLevels.js`); kullanıcı dalları tek tek açtıysa
-  hiçbir seviye düğmesi etkin görünmez.
+## Tarih değişikliği talebi ve kilometre taşları
 
 Talep penceresi yalnızca **sorduğu** alanları gönderir; sunucu eksik alanları
 kilitli görev satırından tamamlar. Gizli alanlar da taşınsaydı, pencere açıkken
@@ -378,10 +406,8 @@ kabul, kullanıcının hiç istemediği bir geri alma yazardı.
 **Kilometre taşı**, görev panelindeki *Güncel plan* kartında bir anahtarla
 tanımlanır (tam proje yetkisi gerekir). Açıldığında görev sıfır süreli tek bir
 güne indirgenir: planlanan bitiş başlangıcı izler, süre sıfırlanır ve alan
-"Kilometre taşı tarihi" olarak adlandırılır. Gantt görünümleri bu görevi çubuk
-yerine eşkenar dörtgenle çizer. Alan daha önce veri modelinde ve dışa aktarımda
-vardı ama hiçbir ekrandan **tanımlanamıyordu**; bu yüzden Gantt'ta kilometre
-taşı hiç görünmüyordu.
+"Kilometre taşı tarihi" olarak adlandırılır. Gantt bu görevi çubuk yerine
+elmasla çizer.
 
 ## Sütun süzgeçlerinde canlı arama
 
@@ -445,7 +471,7 @@ Her seçim yapılabilen yüzeyin geri dönüş yolu bulunmalıdır:
 | Yüzey | Geri dönüş |
 | --- | --- |
 | Kenar çubuğu · Aktif çalışma alanı | Açılır listedeki **Portföye dön (tüm projeler)** satırı ve seçicinin altındaki **Portföye dön** düğmesi |
-| Proje Yapısı sayfası | Sekme çubuğundaki **Proje listesi** düğmesi (proje seçili olduğunda görünür) |
+| Projeler · proje sayfası | Başlıktaki **Projeler** bağlantısı listeye, **Gantt** ve **Yapı** düğmeleri aynı projenin planına götürür |
 
 ## Veri kipi anahtarı ve kaydetme bildirimi
 
@@ -459,9 +485,15 @@ Ayarlar sayfasına yalnızca uygulama kabuğu üzerinden ulaşıldığı için *
 
 Veri zaten yüklüyken başarısız olan bir tazeleme kabuğu kapatmaz; kullanıcı son başarılı veriyle çalışmayı sürdürür ve kaydetme bildirimi alanında **Veriler yenilenemedi** uyarısı ile yeniden deneme düğmesi gösterilir.
 
-## Proje Yapısı · yalnızca proje listesi kaydırılır
+## Projeler
 
-Proje seçici kartında başlık, arama alanı, tamamlananları gösterme kutusu ve proje türü hızlı seçim düğmeleri donuk (`.project-browser-head`) kalır; yalnızca listelenen proje düğmeleri (`.project-browser-list`) dikey olarak kaydırılır. Kurumsal katalog yüzlerce proje içerdiği için süzgeçler daha önce listeyle birlikte görünüm alanının dışına kayıyordu. **Daha fazla göster** düğmesi de kaydırılan bölümün içindedir.
+Liste, projeleri türlerine göre kümeler ve tür başlığı kaydırılırken üstte kalır. Her satırda açık ve geciken iş, ilerleme,
+plan aralığı, baz plana göre sapma ve sorumlu vardır; sütunlar süzülür ve sıralanır. **Cetvel** aynı bilgiyi düz tablo,
+**Odak** seçili projeyi listenin yanında gösterir. Sayılar yalnızca kişinin görebildiği görevlerden hesaplanır.
+
+Projenin sayfası üç sekmelidir: **Özet** sağlık ve ana dalları, **Ekip** kişi başına haftalık yükü, **Tanım** kimlik
+alanlarını ve etiket kataloğunu taşır. Ekip sekmesi Ekip sayfasının yük haritasını kullanır; ayrı bir yük hesabı yoktur ve
+rakam kapasite değil açık iş sayısıdır. Tanım'daki yazma yetkisi ve doğrulama değişmemiştir.
 
 ## Ekip sayfası · görünümler ve tanımsız direktörlük
 
@@ -511,11 +543,11 @@ satır içi (`sm`) 26 px, tablo/kart (varsayılan) 32 px, kenar çubuğu (`lg`) 
 Boyutlar `src/app/globals.css` içindeki `--avatar-size` değişkeniyle tek yerden
 yönetilir.
 
-## Proje Yapısı · İş Dağılım Ağacı denetimleri
+## Yapı · iş dağılım ağacı
 
-Dağılım ağacı sekmesinde dikey alan tabloya ayrılır: üst bilgi tek satırlık bir başlık çubuğuna (`.wbs-toolbar`) indirgenir, uyarılar ince notlara dönüşür, görev taşıma paneli varsayılan olarak kapalıdır ve tablo kalan yüksekliğin tamamını alarak kendi kaydırma kabuğunda kayar. Başlık satırı donuktur.
-
-Ağaç denetimleri `Tümünü aç`, `Tümünü kapat` ve `Hiyerarşi` (1–5 arası seviye ya da tüm seviyeler) düğmeleridir. Açılış derinliği ikidir; kurumsal projelerde ağacın tamamını açık başlatmak on binlerce satırın ilk çizimde oluşturulması demekti.
+Düzen seçimi Gantt ile ortaktır. **Çizelge** her düğümün görev sayısını, gecikmesini, ilerlemesini ve plan aralığını tek
+satırda; **Cetvel** bütün sütunları; **Odak** solda ağacı, sağda seçili düğümün görevlerini gösterir. Rakamlar alt
+düğümlerin toplamıdır. **Düzey** basamağı ağacı düzey düzey açar, arama yalnız eşleşen dalları bırakır.
 
 ### Sürükle-bırak hiyerarşi düzenleme
 
@@ -525,30 +557,21 @@ orta bölge alt düğüm yapar. Kural ihlali olan bir bırakma kırmızı vurgu 
 gerekçe ipucuyla gösterilir, uygulanmaz. Kapalı bir düğümün üzerinde kısa süre
 beklemek alt ağacı kendiliğinden açar.
 
-Kural mantığı görünümden ayrıdır (`src/features/wbs/wbsDragPolicy.js`) ve tek
-başına sınanır. Fare kullanmadan taşımak için satırdaki **Taşı** düğmesi
-korunmuştur.
+Kural mantığı görünümden ayrıdır (`src/features/wbs/wbsDragPolicy.js`) ve tek başına sınanır. Kendi altına taşıma,
+kökü taşıma ve başka projeye bırakma burada reddedilir; sunucu aynı kuralları yeniden denetler.
 
-> **Gerileme kaydı.** Görünüm bu ilke modülünden `wbsSiblings` ve
-> `createWbsDropIndex` işlevlerini kullanıyor ama **içe aktarmıyordu**. Sekme
-> açılır açılmaz `ReferenceError: wbsSiblings is not defined` fırlıyor ve sayfa
-> "Application error: a client-side exception has occurred" ile çöküyordu; hata
-> yalnızca satır çizimi sırasında oluştuğu için ne birim testleri ne de
-> `next build` yakalıyordu. `test/module-binding-and-recurrence-editing.test.mjs`
-> artık kaynak ağacının tamamını tarar: bir modülün dışa aktardığı bir işlev,
-> başka bir dosyada içe aktarılmadan çağrılıyorsa test düşer.
+Üst düğümü değiştiren her taşıma önce sorar: yeni kod, sıra ve birlikte taşınan görev sayısı yazılır. Aynı dal içinde
+sıra değiştirmek doğrudan kaydedilir. Kod ve sıra tek işlemde (`wbs/move`) yazılır.
 
-Sürükleme tutamağı `pointerup`/`pointercancel` olaylarını **pencere düzeyinde**
-dinler. Tutamağa basıp sürüklemeden başka bir yerde bırakmak satırı
-`draggable` durumda bırakıyor ve içindeki metin seçilemiyordu.
+| Tuş | İşlem |
+| --- | --- |
+| Insert, F2, Delete | Alt düğüm ekle, yeniden adlandır, sil |
+| Alt+Shift+↑ / ↓ | Kardeşleri arasında sırasını değiştir |
+| Alt+Shift+→ / ← | Bir alt / bir üst dala taşı (sorarak) |
+| Boşluk, ← / → | Dalı aç veya kapat |
 
-Alt düğüm ekleme, ad değiştirme ve silme artık engelleyici `prompt()`/`confirm()`
-pencereleri kullanmaz: ekleme ve ad değişikliği satır içi bir alanda (Enter
-kaydeder, Esc vazgeçer), silme ise satır üzerinde onay ister.
-
-Ağaç görünüm durumu (açık düğümler, paneller, seçimler) yalnızca **proje
-değiştiğinde** sıfırlanır. Önceden her düzenleme yeni bir satır dizisi ürettiği
-için ağaç varsayılan derinliğe kapanıyordu.
+Görevi veya alt düğümü olan dal silinmez; neden silinemediği yazılır. Dalın görevleri başka bir düğüme menüdeki
+**Görevlerini taşı** ile alınır. Ağacın açık düğümleri ve seçimi yalnızca proje değiştiğinde sıfırlanır.
 
 ## Vurgu rengi adları
 
@@ -556,7 +579,7 @@ Ayarlar sayfasındaki vurgu rengi kataloğu Türkçedir. `Amber` yerine proje re
 
 ## Kurumsal iş dağılım ağacı salt okunurdur
 
-Gerçek Sistem kipinde kurumsal projelerin İş Dağılım Ağacı sekmesi düzenleme eylemlerini (Alt ekle / Ad / Taşı / Sil) hiç göstermez, satırlar sürüklenemez ve yapının CN43N kaynağından beslendiğini açıklayan bir bilgi kartı sunar. Satırlarda kaynaktan gelen seviye, PYP kodu, eleman türü ve durum bilgisi gösterilir. Görevleri bu düğümlere atamak ve düğümler arasında taşımak yine mümkündür; görev-WBS bağı MERGEN Rota verisidir. Demo kipinde kurumsal kaynak bulunmadığı için örnek projelerin ağacı düzenlenebilir kalır.
+Gerçek Sistem kipinde kurumsal projelerin ağacı düzenleme eylemi göstermez, satırlar sürüklenemez ve araç çubuğunda **CN43N kaynağından** yazar. Sunucu da bu ağaca yazmayı `FORBIDDEN` ile reddeder. Satırlarda kaynaktan gelen seviye, PYP kodu, eleman türü ve durum bilgisi gösterilir. Görevleri bu düğümlere atamak ve düğümler arasında taşımak yine mümkündür; görev-WBS bağı MERGEN Rota verisidir. Demo kipinde kurumsal kaynak bulunmadığı için örnek projelerin ağacı düzenlenebilir kalır.
 
 Kaydetme bildirimi artık sabit "Kaydetme hatası" metni yerine sunucunun gerçek iletisini, hata kodunu ve varsa alan/yol bilgisini gösterir. Sürüm/eşzamanlılık hatalarında (`CONFLICT`, `UPSERT_CREATE_COLLISION`, `UPSERT_TARGET_MISSING`) **Verileri yeniden yükle** eylemi sunulur.
 
@@ -597,17 +620,23 @@ Kurum içi npm registry/proxy yapılandırması kullanılıyorsa ayarı silmeden
 
 ## Stil sahipliği
 
-Yeni görev penceresi `task-editor.css`, görev penceresi `task-window.css`, karşılama, günün özeti ve açılış perdesi `stage.css`, Ekip `team.css`, Talepler `requests.css` içinde sahiplenilir. Üst çubuk `shell.css`, ana sayfa ızgarası `dashboard.css`, bileşenler `widgets.css` tarafından yönetilir. Yerel bir görsel sorun için yeni bir genel `fixes` veya `polish` katmanı eklenmemelidir; ilgili yetkili stil sahibi düzeltilmelidir. Ayrıntılar için `ARAYUZ-BICIMLENDIRME-MIMARISI.md` dosyasına bakın.
+Yeni görev penceresi `task-editor.css`, görev penceresi `task-window.css`, karşılama, günün özeti ve açılış perdesi `stage.css`, Ekip `team.css`, Talepler `requests.css` içinde sahiplenilir. Üst çubuk `shell.css`, ana sayfa ızgarası `dashboard.css`, bileşenler `widgets.css`, Gantt ve Yapı `plan.css`, Projeler `project.css`, Kanban `kanban.css`, Takvim `calendar.css` tarafından yönetilir. Yerel bir görsel sorun için yeni bir genel `fixes` veya `polish` katmanı eklenmemelidir; ilgili yetkili stil sahibi düzeltilmelidir. Ayrıntılar için `ARAYUZ-BICIMLENDIRME-MIMARISI.md` dosyasına bakın.
 
-## Proje seçimi, ölçek ve Takvim görünümü
+## Proje seçimi ve Takvim
 
-Takvimde ay/yıl seçimi ve Bugün düğmesinden sonra, Normal/Büyük denetiminden önce aynı araç çubuğu satırında Görevler ile aynı **Direktörlük → Müdürlük → Birim** seçicileri bulunur. Seçim Görevler, Kanban ve Takvim geçişlerinde korunur; gün kutuları ve genişletilmiş gün penceresi aynı süzülmüş görevleri gösterir. **Filtreleri temizle** tüm kurumsal seçimleri sıfırlar. Dar ekranda seçiciler ortak **Kurumsal filtre** menüsünde toplanır.
+Takvim bir ayı ekrana sığdırır. **Termin** işi termin gününe yazar, **Plan** çok günlük işi günler boyunca kesintisiz
+çizgi olarak gösterir, **Renkli** projeyi renkle ayırır. Günün bütün işleri gün numarasına veya "+n" yazısına tıklanınca
+açılan pencerededir; hiçbir iş sayıya girmeden gizlenmez. Tatil adı gün kutusunda yazar.
+
+Araç çubuğunda Liste ile aynı **Direktörlük → Müdürlük → Birim** seçicileri bulunur ve seçim Liste, Kanban ve Takvim
+arasında korunur. Dar ekranda seçiciler ortak **Kurumsal filtre** menüsünde toplanır; telefonda işler günün altında
+çizgiye iner, dokununca günün listesi açılır.
 
 Birim yöneticisi dahil atama yetkisi bulunan görev oluşturucusu, kendi kurumsal görevinde kapsamındaki sorumluları ekleyip çıkarabilir. Görev silme kaynak projede FULL yetki gerektirir; kısmi görüntünün gizlediği bağımlılık veya yineleme ilişkileri için istemciden uzlaştırma kimliği istenmez. Liste, yeni görev penceresi ve çekmece aynı yetki kararını kullanır. Sorumlu değişikliği görevde en az bir kapsam içi sorumlu bırakmalıdır. Etiket, başlık ve tarih düzenlemeleri aynı görev kaydetme akışından geçer; başka bir kullanıcının güncel sürümü eski bir kayıtla ezilmez.
 
 Kenar çubuğundaki aranabilir proje/portföy seçimini bütün Plan görünümleri izler; görünüm değişimi seçimi sıfırlamaz. **Tamamlanan ve kapatılanları göster** tercihi kenar çubuğundan **Ayarlar → Çalışma alanı** kartına taşınmıştır ve diğer görünüm tercihleriyle saklanır. Bu tercih seçicinin proje listesini etkiler; görev veya proje erişimini genişletmez.
 
-Koyu temada hafta sonları daha açık mavi zemin ve üst kenar çizgisiyle ayrılır. Takvim gün penceresi 800 piksele, Takvimden açılan görev paneli 860 piksele kadar genişler; ekran ve ölçek sınırları korunur. Kenar çubuğu genişliği ile etiketlerin görünürlüğü yumuşak geçiş yapar. Hareketi azalt tercihi bu geçişleri kapatır.
+Kenar çubuğu genişliği ile etiketlerin görünürlüğü yumuşak geçiş yapar. Hareketi azalt tercihi bu geçişleri kapatır.
 
 ## Görev penceresinde açık kayıt
 
@@ -657,9 +686,9 @@ Raporlar tek gezinme öğesidir: Performans mevcut raporları, Görev Hareketler
 
 ## Görev yaşam döngüsü ve kaydırma
 
-Durum, gerçekleşen tarihler ve ilerleme aynı işlemde tutarlı hâle gelir. Devam ediyor seçimi eksik gerçek başlangıcı; Tamamlandı seçimi eksik gerçek bitişi Rota takviminin bugünüyle doldurur. Tamamlanmada ilerleme %100 olur; başlangıç bilinmiyorsa bitiş günü kullanılır. Gerçek başlangıç Yapılacak görevini başlatır; gerçek bitiş tamamlar. Plan tarihleri gerçekleşen tarih olarak kullanılmaz. İlerleme %100 tek başına tamamlamaz; tamamlanmış görevde sürgü kapalıdır. Yeniden açma bitişi temizler, başlangıcı ve ilerlemeyi korur. Yapılacak durumuna dönüşte gerçek tarihler varsa kısa onay istenir; kabul edilince tarihler boşalır ve ilerleme %0 olur.
+Durum, gerçekleşen tarihler ve ilerleme aynı işlemde tutarlı hâle gelir. Devam ediyor seçimi eksik gerçek başlangıcı; Tamamlandı seçimi eksik gerçek bitişi Rota takviminin bugünüyle doldurur. Tamamlanmada ilerleme %100 olur; başlangıç bilinmiyorsa bitiş günü kullanılır. Gerçek başlangıç Yapılacak görevini başlatır; gerçek bitiş tamamlar. Plan tarihleri gerçekleşen tarih olarak kullanılmaz. İlerleme %100 tek başına tamamlamaz; tamamlanmış görevde sürgü kapalıdır. Yeniden açma bitişi temizler, başlangıcı ve ilerlemeyi korur. Yapılacak durumuna dönüş, gerçekleşen tarihleri boşaltır ve ilerlemeyi %0 yapar; silinecek gerçekleşen tarih varsa önce onay istenir. Kural `normalizeTaskLifecycle` (`src/domain/taskLifecycle.js`) içindedir: bütün istemci yazmaları ve SQL yazma sınırı aynı işlevden geçer. Görev penceresinde Yapılacak seçilince ilerleme %0'a iner ve sürgü kapanır. Daha önce farklı kaydedilmiş görevler kendiliğinden yeniden yazılmaz.
 
-Özet'in Genel bakış/tarih/sayı başlığı kaldırılmıştır. Özet ve Raporlar → Performans tarih/kurum filtreleri ile Proje Yapısı sekmeleri içerik çalışma alanı içinde yapışkandır; ana gezinmenin üstüne çıkmaz. Filtreleri Temizle mevcut kapsamı korur. Görev Hareketleri'nde denetimler ve sayfalama yerinde kalır; kalan yükseklikte yalnız tablo kayar, sütun başlıkları sabittir. Talepler'in bütün sekmeleri ve tabloları ile Görev Hareketleri aynı nötr, hafif vurgu renkli açık/koyu tema yüzeylerini kullanır.
+Özet'in Genel bakış/tarih/sayı başlığı kaldırılmıştır. Raporlar → Performans tarih/kurum filtreleri içerik çalışma alanı içinde yapışkandır; ana gezinmenin üstüne çıkmaz. Filtreleri Temizle mevcut kapsamı korur. Görev Hareketleri'nde denetimler ve sayfalama yerinde kalır; kalan yükseklikte yalnız tablo kayar, sütun başlıkları sabittir. Talepler'in bütün sekmeleri ve tabloları ile Görev Hareketleri aynı nötr, hafif vurgu renkli açık/koyu tema yüzeylerini kullanır.
 
 ## Özet ayrıntı süzgeçleri ve kart sınırları
 
@@ -711,19 +740,3 @@ yalnızca o kaydetme işlemi için geçerlidir, panel yeniden açıldığında y
 gelir. İşaretlenmediğinde hiçbir posta üretilmez. İşaretlendiğinde kaydetme SMTP'yi
 beklemez; posta niyeti aynı işlemde dayanıklı kuyruğa yazılır ve arka planda
 gönderilir, böylece posta sunucusundaki bir arıza görev kaydetmeyi düşürmez.
-
-## Kanban sorumlu süzgeci ve hedef sıralaması
-
-Kanban araç çubuğunda Direktörlük/Müdürlük/Birim seçicileriyle **aynı satırda**
-bir **Sorumlu** seçicisi bulunur. Seçenekler o anda süzülmüş görev kümesinden
-türetilir ve **Sicil** ile eşleşir; çok sorumlulu görevde bir eşleşme yeterlidir.
-Arama ve kurumsal seçimle birlikte çalışır, **Filtreleri temizle** ile sıfırlanır
-ve ek sunucu isteği başlatmaz. Dar ekranda denetimler aynı satırda sıkışıp
-sarılır.
-
-Her sütun başlığında, görev sayacının **yanında ve aynı satırda** küçük bir
-sıralama düğmesi vardır: hedef tarihe göre artan (varsayılan) veya azalan. Yön
-**sütun başınadır** — bir panoyu azalan yapmak diğerlerini etkilemez. Hedefi
-olmayan görev her iki yönde de en altta kalır ve eşitlikte sıra kararlıdır.
-Düğme yalnızca simge taşır; erişilebilir adı ve ipucu hangi yönde sıralandığını
-söyler. İşlem tümüyle istemci tarafındadır.

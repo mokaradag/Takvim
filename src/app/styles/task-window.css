@@ -239,8 +239,6 @@ textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
 
 .main-body.is-split .task-org-filters-direct { display: none; }
 
-.main-body.is-split .task-org-overflow { display: block; }
-
 .main-body.is-split .quick-filter { padding-inline: 8px; }
 
 .tasks-open-project {
@@ -455,16 +453,18 @@ textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
   background: var(--status-todo);
 }
 
-.date-strip-bar.is-plan {
-  top: 3px;
-  height: 24px;
-  background: var(--status-progress);
+.date-strip-bar:is(.is-plan, .is-done) {
+  top: 10px;
+  height: 10px;
 }
 
-.date-strip-bar.is-done {
-  top: 9px;
-  height: 12px;
-  background: var(--status-done);
+.date-strip-bar.is-plan { background: var(--status-progress); }
+.date-strip-bar.is-done { background: var(--status-done); }
+
+/* Yalnız sürüklenebilen plan kalındır: çubuk aynı zamanda tutamaktır. */
+button.date-strip-bar.is-plan {
+  top: 3px;
+  height: 24px;
 }
 
 /* Süren iş: sağ ucu düz biter, bugüne dayanır. */

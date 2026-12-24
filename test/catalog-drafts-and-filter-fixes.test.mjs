@@ -16,6 +16,7 @@ import {
 } from '../src/domain/tags/index.js';
 import { createTaskPatchCoalescer } from '../src/state/persistence.js';
 import { createWbsDropIndex, resolveWbsDrop } from '../src/features/wbs/wbsDragPolicy.js';
+import { taskTableMatches } from '../src/features/tasks/taskTableFacets.js';
 import { matchesOptionQuery } from '../src/components/columnFilterSearch.js';
 import { numberCards } from '../src/features/dashboard/homeMetrics.js';
 import { buildExportRows, EXPORT_HEADERS } from '../src/lib/exportProjectData.js';
@@ -47,19 +48,6 @@ test('katalog değişikliği canlı görev anahtar sözcüklerine kurallı yans�
   );
 });
 
-test('yeniden adlandırma kimliği ada değil, girdinin kendisine bağlıdır', () => {
-  const view = read('src/features/project/ProjectWorkspaceView.jsx');
-  // `A → B` yapıp yeni bir `A` ekleyip onu `C` yapmak, ada dayalı günlükte iki
-  // kaydı da `from: A` ile yazıyor ve görevleri yanlış etikete taşıyordu.
-  assert.match(view, /function catalogRenames\(entries\)/);
-  assert.match(view, /entry\.origin && comparableTagName\(entry\.origin\) !== comparableTagName\(entry\.name\)/);
-  // Ayrı bir günlük tutulmaz: formu geri almak eşlemeleri de temizler.
-  assert.doesNotMatch(view, /setTagRenames/);
-  // Kullanım sayısı girdinin YÜKLENDİĞİ addan sayılır; yeniden adlandırma
-  // kullanımı sıfıra düşürüp silmeyi serbest bırakmamalıdır.
-  assert.match(view, /const usageFor = \(entry\) => usage\.get\(comparableTagName\(entry\.origin \|\| entry\.name\)\) \|\| 0;/);
-});
-
 test('boş katalog yetkilidir; yalnızca alan hiç yoksa anahtar sözcüklerden türetilir', () => {
   assert.deepEqual(projectTagCatalog({ tagCatalog: [] }), []);
   assert.deepEqual(projectTagCatalog({ tags: [] }), []);
@@ -67,8 +55,6 @@ test('boş katalog yetkilidir; yalnızca alan hiç yoksa anahtar sözcüklerden 
   // Eski sözleşme (düz metin) hâlâ okunur.
   assert.deepEqual(projectTagCatalog({ tags: ['Analiz'] }).map((tag) => tag.name), ['Analiz']);
 
-  const view = read('src/features/project/ProjectWorkspaceView.jsx');
-  assert.match(view, /Array\.isArray\(project\?\.tagCatalog\) \|\| Array\.isArray\(project\?\.tags\)/);
   const fields = read('src/features/task-detail/useTaskEditorFields.jsx');
   assert.match(fields, /const hasCatalog = Array\.isArray\(project\.tagCatalog\) \|\| Array\.isArray\(project\.tags\);/);
 });
@@ -110,8 +96,8 @@ test('etiketin rengi ve simgesi görev rozetlerinde de kullanılır', () => {
   assert.match(badge, /findProjectTag\(projectTagCatalog\(project\), task\.keyword\)/);
   for (const view of [
     'src/features/tasks/TasksView.jsx',
-    'src/features/kanban/KanbanView.jsx',
-    'src/features/calendar/CalendarView.jsx',
+    'src/features/kanban/KanbanCard.jsx',
+    'src/features/calendar/CalendarDayPopover.jsx',
     'src/features/dashboard/KpiTaskModal.jsx',
     'src/features/task-detail/TaskDrawer.jsx',
     'src/features/task-detail/ReadOnlyTaskDrawer.jsx'
@@ -230,43 +216,6 @@ test('sürükleme oturumu tek bir arama dizinini paylaşır', () => {
   assert.ok(index.descendants.has('c'));
 });
 
-test('sürükleme yalnızca tutamaktan başlar ve bekleyen taşıma sırasında kapalıdır', () => {
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /draggable=\{draggable && dragHandleNodeId === node\.id\}/);
-  assert.match(view, /onPointerDown=\{\(\) => draggable && setDragHandleNodeId\(node\.id\)\}/);
-  // Kötümser kalıcılaştırma sırasında yeni sürükleme, eski ağaçtan hesaplanmış
-  // mutlak bir sıra numarası kuyruğa alırdı. Kilit artık TEK bir yapısal yazma
-  // kilididir: ekleme/ad değiştirme/silme/taşıma da aynı kapıdan geçer.
-  assert.match(view, /runStructuralWrite\(\(\) => moveWbsNode\(/);
-  assert.match(view, /runStructuralWrite\(\(\) => deleteWbs\(/);
-  assert.match(view, /runStructuralWrite\(\(\) => reparentWbs\(/);
-  assert.match(view, /runStructuralWrite\(\(\) => \(current\.mode === 'add'/);
-  assert.match(view, /if \(structuralWritePending\) return Promise\.resolve\(\{ ok: false/);
-});
-
-test('satırdan gerçekten çıkıldığında bekleyen açma zamanlayıcısı iptal edilir', () => {
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /if \(event\.currentTarget\.contains\(event\.relatedTarget\)\) return;/);
-  assert.match(view, /if \(hoverExpandRef\.current\.nodeId === node\.id\) cancelHoverExpand\(\);/);
-});
-
-test('başarılı `inside` bırakmasında hedef açılır ve düğüm görünür kalır', () => {
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /if \(position === 'inside'\) setExpanded\(\(current\) => new Set\(current\)\.add\(node\.id\)\);/);
-});
-
-test('kardeş sırası klavye ile de değiştirilebilir', () => {
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /const moveSibling = \(node, offset\) => \{/);
-  assert.match(view, /aria-label="Bir sıra yukarı taşı"/);
-  assert.match(view, /aria-label="Bir sıra aşağı taşı"/);
-});
-
-test('satır içi ad taslağı yalnızca kayıt başarılıysa kapanır', () => {
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /if \(result && result\.ok === false\) \{\s*\n\s*setEditing\(\{ \.\.\.current, busy: false \}\);/);
-});
-
 /* ── 4 · Süzgeçler ve gösterim yüzeyleri ─────────────────────── */
 
 test('seçenek araması hem Türkçe hem değişmez katlamayla eşleşir', () => {
@@ -279,20 +228,13 @@ test('seçenek araması hem Türkçe hem değişmez katlamayla eşleşir', () =>
   assert.equal(matchesOptionQuery({ label: 'Proje' }, '   '), true);
 });
 
-test('süzgeç değerleri kararlı kimliktir', () => {
-  const tasksView = read('src/features/tasks/TasksView.jsx');
-  // Aynı ada sahip iki proje ya da iki çalışan tek seçenekte birleşmemelidir.
-  assert.match(tasksView, /value: p\.id,/);
-  // Satır süzmesi ile faset hesabı AYNI yüklemi paylaşır.
-  const facets = read('src/features/tasks/taskTableFacets.js');
-  assert.match(facets, /filters\.proje\.includes\(String\(task\.projectId\)\)/);
-  assert.match(facets, /\(task\.assigneeIds \|\| \[\]\)\.some\(\(id\) => filters\.sorumlu\.includes\(String\(id\)\)\)/);
-
-  // Gantt de aynı paylaşılan yüklemi kullanır; kimlik karşılaştırması orada da
-  // ada değil kararlı Sicil'e dayanır.
-  const gantt = read('src/features/gantt/GanttView.jsx');
-  assert.match(gantt, /taskTableMatches\(task, \{ search: globalSearch, filters: colFilters \}, null, today_\)/);
-  assert.match(gantt, /facets\.sorumlu\.has\(String\(p\.id\)\)/);
+test('süzgeç yüklemi projeyi ve sorumluyu kimliğiyle eşler, adıyla değil', () => {
+  const task = { projectId: 'p1', proje: 'Aynı Ad', assigneeIds: ['1001'], sorumlu: ['Deniz Kaya'] };
+  assert.equal(taskTableMatches(task, { filters: { proje: ['p1'], sorumlu: ['1001'] } }), true);
+  assert.equal(taskTableMatches(task, { filters: { proje: ['p2'] } }), false);
+  assert.equal(taskTableMatches(task, { filters: { proje: ['Aynı Ad'] } }), false);
+  assert.equal(taskTableMatches(task, { filters: { sorumlu: ['1002'] } }), false);
+  assert.equal(taskTableMatches(task, { filters: { sorumlu: ['Deniz Kaya'] } }), false);
 });
 
 test('tek seçimli süzgeçte Enter aranan seçeneği uygular', () => {
@@ -336,8 +278,8 @@ test('karşılama saati tarayıcıdan okur; Projeler ile Yapı ayrı sayfalardı
   // saat dilimi selamlamaya karışamaz.
   assert.match(read('src/components/shell/WelcomeFlow.jsx'), /useState\(\(\) => `\$\{greetingForHour\(new Date\(\)\.getHours\(\)\)\}/);
   const shell = read('src/components/shell/AppShell.jsx');
-  assert.match(shell, /case 'wbs': return <ProjectWorkspaceView key="wbs" onNavigate=\{navigate\} \/>;/);
-  assert.match(shell, /case 'yapi': return <ProjectWorkspaceView key="yapi" tree onNavigate=\{navigate\} \/>;/);
+  assert.match(shell, /case 'wbs': return <ProjectWorkspaceView key="wbs" \{\.\.\.projectList\} onNavigate=\{navigate\} \/>;/);
+  assert.match(shell, /case 'yapi': return <ProjectWorkspaceView key="yapi" tree view=\{t\.planView\}/);
 });
 
 test('dışa aktarım tekrar kuralını ve seri ilişkisini taşır', () => {

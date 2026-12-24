@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import './helpers/clientDomHarness.mjs';
 
 import {
   TASK_PRIORITY_FILTER_OPTIONS,
@@ -24,7 +24,8 @@ const tasks = [
   }
 ];
 
-const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const { taskColumnOptions } = await import('../src/features/tasks/taskColumnOptions.jsx');
+const { PriorityIcon, StatusIcon } = await import('../src/components/ui.jsx');
 
 test('Liste sorumlu seçeneklerini ilgili görev satırlarından üretir', () => {
   const state = { search: '', filters: { proje: ['project-a'], sorumlu: ['ayse'] } };
@@ -61,10 +62,9 @@ test('öncelik seçenekleri ortak renk ve simge üst verisini kullanır', () => 
     { id: 'low', label: 'Düşük' }
   ]);
   assert.ok(TASK_PRIORITY_FILTER_OPTIONS.every((option) => option.color));
-
-  const list = read('src/features/tasks/TasksView.jsx');
-  assert.match(list, /TASK_PRIORITY_FILTER_OPTIONS/);
-  assert.match(list, /<PriorityIcon id=\{priority\.id\} size=\{11\} \/>/);
+  const options = taskColumnOptions('priority', ['low', 'critical']);
+  assert.deepEqual(options.map(({ value, label }) => [value, label]), [['critical', 'Kritik'], ['low', 'Düşük']]);
+  assert.deepEqual(options.map(({ icon }) => [icon.type, icon.props.id]), [[PriorityIcon, 'critical'], [PriorityIcon, 'low']]);
 });
 
 test('durum süzgeci mevcut ortak durum simgesi anlamlarını korur', () => {
@@ -74,10 +74,8 @@ test('durum süzgeci mevcut ortak durum simgesi anlamlarını korur', () => {
     { value: 'done', label: 'Tamamlandı' },
     { value: 'overdue', label: 'Geciken' }
   ]);
-
-  const list = read('src/features/tasks/TasksView.jsx');
-  assert.match(list, /TASK_STATUS_FILTER_OPTIONS/);
-  assert.match(list, /<StatusIcon id=\{status\.value\} size=\{11\} \/>/);
+  const options = taskColumnOptions('status', ['overdue', 'todo']);
+  assert.deepEqual(options.map(({ value, icon }) => [value, icon.type, icon.props.id]), [['todo', StatusIcon, 'todo'], ['overdue', StatusIcon, 'overdue']]);
   assert.deepEqual([...taskTableFacetValues(tasks, { filters: {} }, 'status', referenceDay)].sort(), [
     'done', 'in_progress', 'overdue'
   ]);

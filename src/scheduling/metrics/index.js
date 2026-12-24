@@ -1,8 +1,6 @@
 import { taskCompletionRate } from './taskCompletionRate.js';
 import { addDays, diffDays, fmtISO, isValidDate, parseDate, today } from '../dates/index.js';
 
-let ganttDateRangeOverride = null;
-
 /**
  * Gantt gün ekseninin en fazla kapsayabileceği TAKVİM günü (≈10 yıl).
  *
@@ -27,20 +25,12 @@ function boundedRange(start, end) {
   return { start, end: addDays(start, MAX_GANTT_RANGE_DAYS - 1), truncated: true };
 }
 
-export function setGanttDateRangeOverride(range) {
-  if (!range?.start || !range?.end) {
-    ganttDateRangeOverride = null;
-    return null;
-  }
+/** Kişinin seçtiği görüntü aralığı; geçersizse `null`, sınırı aşıyorsa `truncated` ile kısaltılmış olarak döner. */
+export function boundGanttRange(range) {
+  if (!range?.start || !range?.end) return null;
   const start = parseDate(range.start);
   const end = parseDate(range.end);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) return ganttDateRangeOverride;
-  ganttDateRangeOverride = boundedRange(start, end);
-  return ganttDateRangeOverride;
-}
-
-export function clearGanttDateRangeOverride() {
-  ganttDateRangeOverride = null;
+  return isValidDate(start) && isValidDate(end) && start <= end ? boundedRange(start, end) : null;
 }
 
 export function taskPlannedDurationDays(task) {
@@ -94,11 +84,6 @@ export function calculateTaskDateRange(tasks, { paddingDays = 3, fallbackStart =
   if (first !== start && diffDays(last, first) + paddingDays < MAX_GANTT_RANGE_DAYS) first = addDays(first, -paddingDays);
   if (last !== end && diffDays(last, first) + paddingDays < MAX_GANTT_RANGE_DAYS) last = addDays(last, paddingDays);
   return { start: first, end: last, truncated };
-}
-
-export function getTaskDateRange(tasks, options = {}) {
-  if (ganttDateRangeOverride) return { ...ganttDateRangeOverride };
-  return calculateTaskDateRange(tasks, options);
 }
 
 export function getGroupScheduleSummaries(groups) {

@@ -3,7 +3,7 @@ export function selectTaskById(tasks, taskId) {
 }
 
 export function selectTasksByProject(tasks, projectId) {
-  return tasks.filter((task) => task.projectId === projectId);
+  return tasks.filter((task) => String(task.projectId) === String(projectId));
 }
 
 export function selectTasksByPerson(tasks, personId) {
@@ -31,6 +31,7 @@ export {
   selectWbsChildren,
   selectWbsDescendantIds,
   selectWbsPath,
+  selectProjectRollupIndex,
   selectWbsRollupIndex,
   selectWbsRoots,
   selectWbsTaskRollup

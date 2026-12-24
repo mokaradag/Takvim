@@ -9,12 +9,7 @@ import {
   taskTableFacetValues,
   taskTableMatches
 } from '../src/features/tasks/taskTableFacets.js';
-import {
-  allWbsIds,
-  expandedIdsForLevel,
-  levelForExpandedIds,
-  wbsTreeDepth
-} from '../src/features/gantt/ganttOutlineLevels.js';
+import { branchIds, closedAtLevel, levelOfClosed, outlineDepth } from '../src/features/gantt/ganttRows.js';
 import {
   buildExportSheets,
   buildProjectCsv,
@@ -282,62 +277,28 @@ const TREE = [
   { id: 'b', children: [] }
 ];
 
-test('Gantt anahat seviyeleri açık dal kümesini belirler', () => {
-  assert.equal(wbsTreeDepth(TREE), 3);
-  assert.deepEqual([...allWbsIds(TREE)].sort(), ['a', 'a1', 'a11', 'b']);
-  assert.deepEqual([...expandedIdsForLevel(TREE, 1)], []);
-  assert.deepEqual([...expandedIdsForLevel(TREE, 2)].sort(), ['a', 'b']);
-  // EN DERİN seviye "tümünü genişlet" ile aynı kümedir; yaprak düğümler de
-  // içeridedir, yoksa ağaç tümüyle açıkken hiçbir seviye etkin görünmezdi.
-  assert.deepEqual([...expandedIdsForLevel(TREE, 3)].sort(), [...allWbsIds(TREE)].sort());
+test('Gantt açık düzeyi kapalı dal kümesini belirler', () => {
+  assert.equal(outlineDepth(TREE), 3);
+  assert.deepEqual(branchIds(TREE), ['a', 'a1', 'a11', 'b']);
+  assert.deepEqual([...closedAtLevel(TREE, 1)].sort(), ['a', 'a1', 'a11', 'b']);
+  assert.deepEqual([...closedAtLevel(TREE, 2)].sort(), ['a1', 'a11']);
+  assert.deepEqual([...closedAtLevel(TREE, 3)], ['a11']);
+  // Son düzey "Görevler"dir: hiçbir dal kapalı kalmaz.
+  assert.deepEqual([...closedAtLevel(TREE, 4)], []);
 
-  assert.equal(levelForExpandedIds(TREE, new Set()), 1);
-  assert.equal(levelForExpandedIds(TREE, new Set(['a', 'b'])), 2);
-  assert.equal(levelForExpandedIds(TREE, allWbsIds(TREE)), 3);
-  // Elle açılmış karışık küme hiçbir seviyeye karşılık gelmez.
-  assert.equal(levelForExpandedIds(TREE, new Set(['a1'])), null);
+  for (const level of [1, 2, 3, 4]) assert.equal(levelOfClosed(TREE, closedAtLevel(TREE, level)), level);
+  // Elle kapatılmış karışık küme hiçbir düzeye karşılık gelmez.
+  assert.equal(levelOfClosed(TREE, new Set(['a1'])), null);
+  // Silinmiş bir dalın kapalı kaydı düzeyi bozmaz.
+  assert.equal(levelOfClosed(TREE, new Set(['silinmis'])), 4);
 });
 
-test('kimliksiz dal üç yardımcıda da aynı biçimde biter', () => {
-  // `buildRows` açık dal kümesini kimlikle sorgular: kimliksiz düğüm hiçbir
-  // zaman açılamaz, altındakiler görünemez. Derinlik o dalı sayıp öteki iki
-  // yardımcı elediğinde en derin seviye "tümünü genişlet" kümesini
-  // tutturamıyor ve hiçbir seviye düğmesi etkin görünmüyordu.
-  const tree = [
-    { id: 'a', children: [{ children: [{ id: 'gizli', children: [] }] }] },
-    { id: 'b', children: [] }
-  ];
-  assert.equal(wbsTreeDepth(tree), 1);
-  assert.deepEqual([...allWbsIds(tree)].sort(), ['a', 'b']);
-  assert.deepEqual([...expandedIdsForLevel(tree, 1)].sort(), [...allWbsIds(tree)].sort());
-  assert.equal(levelForExpandedIds(tree, allWbsIds(tree)), 1);
-});
-
-test('tek seviyeli ağaçta 1. seviye tümünü genişletir', () => {
-  // Yalnızca yaprak köklerden oluşan ağaçta açılış kümesi `allWbsIds()`tir.
-  // 1. seviyenin erken çıkışı boş küme döndürdüğü sürece bu küme hiçbir
-  // seviyeye uymuyor ve düğmelerin hiçbiri etkin görünmüyordu.
+test('tek düzeyli ağaçta bütün dalların açık ve kapalı hâli birer düzeydir', () => {
   const flat = [{ id: 'a', children: [] }, { id: 'b', children: [] }];
-  assert.equal(wbsTreeDepth(flat), 1);
-  assert.deepEqual([...expandedIdsForLevel(flat, 1)].sort(), ['a', 'b']);
-  assert.equal(levelForExpandedIds(flat, allWbsIds(flat)), 1);
-  // Derin ağaçta 1. seviye hâlâ yalnızca kökleri gösterir (hiçbir dal açık değil).
-  assert.deepEqual([...expandedIdsForLevel(TREE, 1)], []);
-});
-
-test('Gantt denetimleri Türkçedir ve toplu genişlet/daralt sunar', () => {
-  const controls = read('src/features/gantt/GanttOutlineControls.jsx');
-  assert.match(controls, /Genişlet/);
-  assert.match(controls, /Daralt/);
-  assert.match(controls, /Seviye/);
-  assert.match(read('src/features/gantt/GanttZoom.jsx'), /Yakınlaştırma/);
-
-  for (const path of ['src/features/gantt/GanttView.jsx', 'src/features/gantt/WbsGanttView.jsx']) {
-    const source = read(path);
-    assert.match(source, /<GanttZoom/);
-    assert.match(source, /<GanttOutlineControls/);
-    assert.doesNotMatch(source, />Zoom</);
-  }
+  assert.equal(outlineDepth(flat), 1);
+  assert.equal(levelOfClosed(flat, new Set(['a', 'b'])), 1);
+  assert.equal(levelOfClosed(flat, new Set()), 2);
+  assert.equal(outlineDepth([]), 0);
 });
 
 /* ── 8 · Dışa aktarma ───────────────────────────────────────── */

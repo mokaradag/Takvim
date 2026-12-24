@@ -70,21 +70,18 @@ test("görünür tarih gün ay yıl biçimindedir; eksik tarih bugün çizilmez"
   assert.equal(fmt(null), '—');
 
   const page = read('src/app/page.js');
-  const project = read('src/features/project/ProjectWorkspaceView.jsx');
+  const project = read('src/features/project/ProjectDefinition.jsx');
   const createProject = read('src/components/shell/ProjectCreateDialog.jsx');
-  const wbs = read('src/features/wbs/WbsView.jsx');
   const taskFields = read('src/features/task-detail/taskFields.jsx');
   const tasks = read('src/features/tasks/TasksView.jsx');
-  const gantt = read('src/features/gantt/WorkspaceGanttView.jsx');
+  const gantt = read('src/features/gantt/GanttViewMenu.jsx');
 
   assert.match(page, /setAppDateDisplayFormat\('dd\/mm\/yyyy'\)/);
   assert.match(project, /<DateInput value=\{form\.dataDate\}/);
   assert.match(createProject, /<DateInput value=\{form\.dataDate\}/);
-  assert.match(wbs, /fmtDisplayDate\(rollup\.plannedStart\)/);
-  assert.match(wbs, /fmtDisplayDate\(rollup\.plannedFinish\)/);
   assert.match(taskFields, /<DateInput/);
   assert.match(tasks, /DateFilterableTH/);
-  assert.match(gantt, /<DateInput value=\{rangeStart\}/);
+  assert.match(gantt, /<DateInput value=\{from\}/);
 });
 
 test("üst çubuk proje bağlamını akışta tutar ve yedigen kendi başlık sarmalayıcısında kırpılır", () => {
@@ -93,8 +90,7 @@ test("üst çubuk proje bağlamını akışta tutar ve yedigen kendi başlık sa
 
   assert.doesNotMatch(shell, />Aktif Proje</);
   assert.match(shell, /topbar-emblem-clip/);
-  assert.match(css, /\.topbar-project-context\s*\{[^}]*flex:\s*0 1 auto;[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;/s);
-  assert.match(css, /\.topbar-project-context strong\.topbar-project-name\s*\{[^}]*font-size:\s*14\.5px;/s);
+  assert.match(css, /\.topbar-copy\s*\{[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;/s);
   assert.match(css, /\.topbar-emblem-clip\s*\{[^}]*overflow:\s*hidden;/s);
   assert.match(css, /\.topbar\s*\{[^}]*overflow:\s*visible;/s);
 });
@@ -112,17 +108,14 @@ test("karşılama ve günün özeti alttaki uygulama kabuğu olmadan çizilir", 
 test("görev ve Gantt iç kaydırıcıları dar çalışma alanında veri satırları için yer ayırır", () => {
   const components = read('src/app/styles/components.css');
   const features = read('src/app/styles/features.css');
-  const gantt = read('src/features/gantt/WorkspaceGanttView.jsx');
+  const plan = read('src/app/styles/plan.css');
 
   // Bilgi düğmesi köşeye değil, başlık metninin ardına yerleşir; köşe kuralı kalmaz.
   assert.match(components, /\.card-title \.info-btn\s*\{[^}]*margin-left:\s*2px/s);
   assert.doesNotMatch(components, /card-info-corner/);
   assert.match(components, /\.tasks-table-card\s*\{[^}]*min-height:\s*var\(--workspace-scroll-min\)/s);
-  assert.match(features, /\.gantt-chart-host \.gantt-wrap\s*\{[^}]*min-height:\s*var\(--workspace-scroll-min\)/s);
+  assert.match(plan, /\.plan-sheet\s*\{[^}]*min-height:\s*var\(--workspace-scroll-min\)/s);
   assert.match(read('src/app/globals.css'), /\.content\s*\{[^}]*overflow:\s*auto/s);
-  assert.match(features, /\.gantt-holiday-stripe\s*\{[^}]*z-index:\s*12/s);
   assert.match(features, /\.drawer\s*\{[^}]*z-index:\s*var\(--z-drawer\)/s);
   assert.match(read('src/app/styles/task-window.css'), /\.rel-item\s*\{[^}]*grid-template-columns/s);
-  assert.match(features, /\.wbs-tree-table/);
-  assert.match(gantt, /gantt-chart-host/);
 });

@@ -1,4 +1,6 @@
+import { chainLocalWrites, checkPlanningIntent, confirmedIntent, uncertainPlan, stalePlan } from './planningIntent.js';
 import {
+  AppRepositoryError,
   normalizeRepositoryError,
   REPOSITORY_ERROR_CODES
 } from '../data/contracts/appRepository.js';
@@ -186,7 +188,11 @@ export function createTaskPatchCoalescer(flushPatch, { delayMs = 250 } = {}) {
       // İlk kayıt başarısızsa yaması bu noktada daha yeni bekleyen kaydın
       // altına birleşmiştir. Aynı görevin ikinci kaydını ancak bundan sonra
       // çıkarıp göndeririz; bekleyen yoksa ilk sonucun kendisini taşırız.
-      return pending.has(taskId) ? flush(taskId, options) : activeResult;
+      if (!pending.has(taskId)) return activeResult;
+      const result = await flush(taskId, options);
+      // İki yama art arda yazıldıysa çağıran, elindeki sürümden sonuncusuna uzanan zinciri görür.
+      return activeResult.ok && result.ok && result.localWrite
+        ? { ...result, localWrite: chainLocalWrites(activeResult.localWrite, result.localWrite) } : result;
     }
 
     const entry = pending.get(taskId);
@@ -445,6 +451,11 @@ export function createStateMutationOrchestrator({
     const before = getState();
     const action = typeof actionOrFactory === 'function' ? actionOrFactory(before) : actionOrFactory;
     if (!action) return { ok: true, value: null };
+    const { intent, ...commitOptions } = options;
+    if (intent) {
+      const failure = checkPlanningIntent(before, action, intent);
+      if (failure) return failure;
+    }
     if (action.type === 'task/update'
       && !(before.tasks || []).some((task) => String(task.id) === String(action.id))) {
       const error = {
@@ -508,18 +519,38 @@ export function createStateMutationOrchestrator({
       });
     }
     if (isEmptyChangeSet(changes)) {
+      if (intent) return stalePlan();
       applyStateAction(action);
       return { ok: true, value: null };
     }
     applyStateAction({ type: 'persistence/start', operation });
     try {
-      const committed = await repository.commitChanges(changes, options);
+      const actual = before.session?.dataMode?.toLowerCase() === 'actual';
+      const committed = await repository.commitChanges(changes, commitOptions);
+      if (intent && ['taskUpserts', 'wbsUpserts', 'wbsDeletes'].some((key) => {
+        if (!changes[key].length) return false;
+        if (!Array.isArray(committed?.[key])) return true;
+        const received = new Map(committed[key].map((item) => [item?.id ?? item, item]));
+        return changes[key].some((item) => {
+          const saved = received.get(item.id ?? item);
+          return !saved || (key !== 'wbsDeletes' && (actual || item.version) && (!saved.version || saved.version === item.version));
+        });
+      })) throw new AppRepositoryError({ ...uncertainPlan().error, operation });
       applyStateAction({
         type: 'persistence/success',
         changes: committed,
         savedAt: now(),
         clearWbsError: true
       });
+      if (intent) return { ok: true, value: committed, confirmed: confirmedIntent(getState(), intent, committed, changes) };
+      if (action.type === 'task/update') {
+        const original = before.tasks.find((task) => task.id === action.id);
+        const saved = committed.taskUpserts?.find((task) => task.id === action.id);
+        const after = getState().tasks.find((task) => task.id === action.id);
+        if (original && saved && after && saved.version === after.version) {
+          return { ok: true, value: committed, localWrite: { before: original, after } };
+        }
+      }
       return { ok: true, value: committed };
     } catch (error) {
       const normalized = normalizeRepositoryError(error, {
@@ -527,6 +558,11 @@ export function createStateMutationOrchestrator({
         message: 'Değişiklik kaydedilemedi.',
         operation
       });
+      if (intent && normalized.code === 'DATABASE_UNAVAILABLE') {
+        const unknown = uncertainPlan();
+        applyStateAction({ type: 'persistence/failure', error: { ...normalized, ...unknown.error } });
+        return unknown;
+      }
       applyStateAction({ type: 'persistence/failure', error: normalized });
       return { ok: false, error: { kind: 'persistence', ...normalized } };
     }

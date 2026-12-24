@@ -68,21 +68,24 @@ test("marka amblemi tercihi yedigen motiflerini gizler, kurum ve ürün logolar�
   assert.doesNotMatch(globalCss + shellCss, /no-emblem[^{]*(?:company-logo|brand-mark)/);
 });
 
-test("seçili proje kimliği ayrı kod ve ad biçimini kullanır ve denetimlerle alan paylaşır", () => {
+test("üst çubukta sayfa adının altında tek satır durur: seçili proje ya da sayfanın açıklaması", () => {
   const shell = read('src/components/shell/AppShell.jsx');
   const css = read('src/app/styles/shell.css');
 
-  assert.match(shell, /topbar-project-code/);
-  assert.match(shell, /topbar-project-separator/);
-  assert.match(shell, /topbar-project-name/);
-
-  assert.match(css, /\.topbar-project-context\s*\{[^}]*flex:\s*0 1 auto;[^}]*overflow:\s*hidden;[^}]*height:\s*32px;/s);
-  assert.match(css, /\.topbar-project-code\s*\{[^}]*text-overflow:\s*ellipsis;[^}]*color:\s*var\(--text-muted\);/s);
-  assert.match(css, /\.topbar-project-separator\s*\{[^}]*width:\s*1px;[^}]*height:\s*15px;[^}]*font-size:\s*0;/s);
-  // Üst çubuk iki temada da kurumsal mavidir: proje adı vurgu rengine değil,
-  // mavi zemindeki beyaz metin belirtecine bağlıdır ve her vurguda okunur kalır.
-  assert.match(css, /\.topbar-project-context strong\.topbar-project-name\s*\{[^}]*color:\s*var\(--text\);[^}]*line-height:\s*1;/s);
-  assert.doesNotMatch(css, /\.theme-light \.topbar-project-context strong\.topbar-project-name/);
+  assert.match(shell, /<h1 className="hero-title">\{meta\.title\}<\/h1>\s*\{projectContextVisible \? \(\s*<div className="topbar-line">[\s\S]*?\) : <div className="sub">\{meta\.sub\}<\/div>\}/);
+  // Satır her sayfada bir kez döner; döngü yoktur, hareket kapalıyken proje doğrudan görünür.
+  assert.match(css, /^\.topbar-line > div\s*\{\s*transform:\s*translateY\(-18px\);\s*\}/m);
+  assert.match(css, /prefers-reduced-motion: no-preference\) \{\s*body:not\(\.reduce-motion\) \.topbar-line > div \{ animation: topbar-line-turn [^;}]*backwards; \}/);
+  assert.doesNotMatch(css, /topbar-line-turn[^;}]*infinite/);
+  assert.match(shell, /<span className="sr-only">Seçili proje: <\/span>\s*\{selectedProject\.code && <b className="topbar-project-code">/);
+  // Kurum logosu geldiğinde yalnız proje adı kısalır; kod tam okunur.
+  assert.match(css, /\.topbar-project-code\s*\{[^}]*flex:\s*none;/s);
+  assert.match(css, /\.topbar-project-name\s*\{[^}]*text-overflow:\s*ellipsis;/s);
+  // Üst çubuk iki temada da kurumsal mavidir: metin mavi zemindeki beyaz
+  // belirteçlere bağlıdır; proje kimliği ayrı bir kutuya konmaz.
+  assert.match(css, /\.topbar-project-code\s*\{[^}]*color:\s*var\(--text\);/s);
+  for (const [, rule] of css.matchAll(/\.topbar-project(?:-name|-code)?\s*\{([^}]*)\}/g)) assert.doesNotMatch(rule, /background|border/);
+  assert.doesNotMatch(css, /\.theme-light \.topbar-project/);
 });
 
 test("durum dağılımı anlamsal sınıflarla çizilir ve kart konumuna bağlı değildir", () => {

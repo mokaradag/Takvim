@@ -11,12 +11,7 @@ import {
   formatDependencyLag,
   normalizeDependency
 } from '../src/scheduling/dependencies/index.js';
-import {
-  calculateTaskDateRange,
-  clearGanttDateRangeOverride,
-  getTaskDateRange,
-  setGanttDateRangeOverride
-} from '../src/scheduling/metrics/index.js';
+import { boundGanttRange, calculateTaskDateRange } from '../src/scheduling/metrics/index.js';
 import { buildProjectCsv, buildProjectWorkbook } from '../src/lib/exportProjectData.js';
 import { TAG_COLOR_KEYS, TAG_ICON_KEYS } from '../src/domain/tags/index.js';
 import { normalizeProjectTags, prepareProjectCreation, prepareProjectUpdate } from '../src/state/projectCreation.js';
@@ -101,15 +96,12 @@ test("uygulama tarih yardımcısı gün ay yıl biçimini kullanır", () => {
   assert.equal(fmtDisplayDate('2026-07-22'), '22/07/2026');
 });
 
-test("Gantt aralık değişimi özel pencereyi seçip sıfırlayabilir", () => {
-  clearGanttDateRangeOverride();
+test("Gantt özel penceresi seçilen iki günü kapsar, otomatik aralık veriden gelir", () => {
   const automatic = calculateTaskDateRange([{ plannedStart: '2026-07-10', plannedFinish: '2026-07-20' }], { paddingDays: 0 });
   assert.equal(fmtDisplayDate(automatic.start), '10/07/2026');
-  setGanttDateRangeOverride({ start: '2026-07-12', end: '2026-07-15' });
-  const custom = getTaskDateRange([{ plannedStart: '2026-07-10', plannedFinish: '2026-07-20' }]);
+  const custom = boundGanttRange({ start: '2026-07-12', end: '2026-07-15' });
   assert.equal(fmtDisplayDate(custom.start), '12/07/2026');
   assert.equal(fmtDisplayDate(custom.end), '15/07/2026');
-  clearGanttDateRangeOverride();
 });
 
 test("CSV ve Excel dışa aktarımı yapısal proje verisini ve biçimli tarihi içerir", () => {
@@ -156,7 +148,6 @@ test("CSV ve Excel dışa aktarımı yapısal proje verisini ve biçimli tarihi 
 test("proje oluşturma ve etiket yönetimi Projeler sayfasında yer alır", () => {
   const shell = fs.readFileSync(path.join(ROOT, 'src/components/shell/AppShell.jsx'), 'utf8');
   const sidebar = fs.readFileSync(path.join(ROOT, 'src/components/shell/SidebarUserPanel.jsx'), 'utf8');
-  const projectView = fs.readFileSync(path.join(ROOT, 'src/features/project/ProjectWorkspaceView.jsx'), 'utf8');
   const taskDrawer = fs.readFileSync(path.join(ROOT, 'src/features/task-detail/TaskDrawer.jsx'), 'utf8');
   const navigation = fs.readFileSync(path.join(ROOT, 'src/components/shell/navigation.js'), 'utf8');
   const help = fs.readFileSync(path.join(ROOT, 'src/features/help/HelpView.jsx'), 'utf8');
@@ -165,14 +156,11 @@ test("proje oluşturma ve etiket yönetimi Projeler sayfasında yer alır", () =
   assert.doesNotMatch(shell, /onClick=\{\(\) => setProjectCreateOpen\(true\)\}/);
   assert.doesNotMatch(shell, /Data Date ·/);
   assert.doesNotMatch(shell, /CPM ·/);
-  assert.match(shell, /topbar-project-context/);
+  assert.match(shell, /topbar-project-name/);
   assert.match(sidebar, /Sürüm 1\.0/);
-  assert.match(projectView, /Etiket kataloğu/);
-  assert.match(projectView, /Yeni Proje/);
   assert.match(taskDrawer, /<TaskTagSelect/);
   assert.match(fs.readFileSync(path.join(ROOT, 'src/features/task-detail/RelEditor.jsx'), 'utf8'), /Lead \/ Lag/);
   assert.match(navigation, /Kullanım Rehberi/);
   assert.match(help, /Bir işin yolu/);
-  assert.match(css, /\.gantt-left \{ z-index: 30; \}/);
-  assert.match(fs.readFileSync(path.join(ROOT, 'src/app/styles/components.css'), 'utf8'), /\.col-filter-pop,\s*\n\.gantt-cols-pop/);
+  assert.match(fs.readFileSync(new URL('../src/app/styles/components.css', import.meta.url), 'utf8'), /\.col-filter-pop\s*\{/);
 });

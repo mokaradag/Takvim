@@ -7,7 +7,7 @@
 // Ardından npx playwright install chromium ile tarayıcıyı kurun veya yerel
 // çalıştırılabilir dosyayı PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ile belirtin.
 // Kullanım: node scripts/kurumsal-arayuz-kabul.mjs <çıktı-dizini> [küme] [senaryo-süzgeci]
-// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, gorsellestirme, tumu.
+// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, planlama, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, gorsellestirme, tumu.
 // Her tur kendi kanıt dizinini kullanır. Logo ve oturum verileri sentetiktir.
 // Gerçek veri tabanı, kimlik sağlayıcısı veya yapay zekâ çağrısı yapılmaz.
 import { createRequire } from 'node:module';
@@ -24,8 +24,9 @@ import {
   klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, raporYapisiAkilliOneri, raporYapisiBolumKaldirma, raporYapisiBuyukYazi, raporYapisiEskimisYerlesim,
   raporYapisiGecersizBaslik, raporYapisiGeriyeUyum, raporYapisiIsaretliIddia, raporYapisiKaynakOturumunaDonus, raporYapisiIstegeBagliKapatma, raporYapisiKaynakAtama, raporYapisiKipDonusu, raporYapisiKlavye, raporYapisiOzelBolumler,
   raporBilesenleri, raporGorsellestirme, raporKaynakDonusumu, raporKompozisyonDuzenleme, raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
-  tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tamamlananGanttKarsitligi, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
+  tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
+import { planlamaKarsitligi } from './planlama-kontrast-denetimi.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -203,9 +204,6 @@ const KUMELER = {
     ]) {
       liste.push(senaryo(`saklanan-vurgu-${ad}`, { beklenenVurgu, uygulananVurgu, tweaks: { accent }, sayfalar: ['ayarlar'], dogrula: saklananVurguSecimi }));
     }
-    for (const tema of ['light', 'dark']) {
-      liste.push(senaryo(`gantt-etiket-${tema}`, { tema, sayfalar: ['gantt'], dogrula: tamamlananGanttKarsitligi }));
-    }
     for (const [ad, gorunum, dokunmatik] of [['dar', [390, 844], true], ['tablet', [1024, 768], true], ['masaustu', [1440, 900], false]]) {
       liste.push(senaryo(`yenileme-durumu-${ad}`, { gorunum, dokunmatik, sentetik: true, sayfalar: ['veri'], dogrula: yenilemeDurumuGorunur }));
     }
@@ -227,6 +225,16 @@ const KUMELER = {
       }
     }
     liste.push(senaryo('yonetim-odagi-ozel-vurgu', { tema: 'light', sentetik: true, tweaks: { accent: '#003087' }, uygulananVurgu: '#003087', sayfalar: ['sistem'], dogrula: yonetimOdakHalkasi }));
+  },
+  // Plan ve Projeler: her düzen, açılan panel, menü ve ipucu boyanan renklerle ölçülür.
+  planlama(liste) {
+    for (const tema of ['light', 'dark']) {
+      for (const vurgu of Object.keys(VURGU_RENKLERI)) {
+        for (const id of ['gantt', 'yapi', 'kanban', 'takvim', 'wbs']) {
+          liste.push(senaryo(`planlama-${tema}-${vurgu}-${id}`, { tema, vurgu, gorunum: 'dizustu2', sayfalar: [id], dogrula: planlamaKarsitligi }));
+        }
+      }
+    }
   },
   // 4I-E2 rapor yapısı ve kaynak yerleşimi: gerçek Stüdyo hizmetiyle uçtan uca; görünümler, temalar, yazı ölçeği,
   // yakınlaştırma ve hareket azaltma. İndirilen Word belgeleri yalnızca depo dışındaki kanıt dizinine yazılır.

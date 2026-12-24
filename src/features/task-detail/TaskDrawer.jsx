@@ -464,6 +464,8 @@ export function TaskDrawer({
     </Section>
   );
 
+  // Yapılacak'a dönüş kayıtta ilerlemeyi sıfırlar; ara değer yazdırmak ekranı kayıttan ayırırdı.
+  const resetsProgress = local.status === 'todo' && (savedTask.status || 'todo') !== 'todo';
   const progress = planVisible && (
     <div className="task-section task-pair">
       <Field label="İş paketi (WBS)">
@@ -486,7 +488,8 @@ export function TaskDrawer({
           <input
             type="range" min={0} max={100} step={5}
             aria-label="İlerleme"
-            disabled={local.status === 'done'}
+            disabled={local.status === 'done' || resetsProgress}
+            title={resetsProgress ? 'Yapılacak durumuna dönen görevin ilerlemesi %0 olur' : undefined}
             value={local.progress || 0}
             onChange={(e) => save({ progress: parseInt(e.target.value) })}
           />

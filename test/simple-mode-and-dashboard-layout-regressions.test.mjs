@@ -21,8 +21,7 @@ test('üst çubuk yedigeni ve proje kimliği tek shell sahibi altında kabul edi
   assert.match(shell, /<div className="topbar-emblem-clip"><HeptagonContour variant="masthead" \/><\/div>/);
   assert.match(css, /\.topbar-emblem-clip \.hept-contour-masthead\s*\{[^}]*left:\s*0;[^}]*width:\s*var\(--topbar-motif-w\);/s);
   assert.doesNotMatch(globalCss, /heptSpin|hept-spin/);
-  assert.match(css, /\.topbar-project-code\s*\{[^}]*color:\s*var\(--text-muted\)/s);
-  assert.match(css, /\.topbar-project-context strong\.topbar-project-name\s*\{[^}]*color:\s*var\(--text\)/s);
+  assert.match(css, /\.topbar-project-code\s*\{[^}]*color:\s*var\(--text\)/s);
 });
 
 test('Özet hizalaması semantik grid ve bileşen sınıflarıyla tanımlanır', () => {

@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { selectStatusDistribution } from '../src/features/dashboard/statusDistribution.js';
 import { numberCards } from '../src/features/dashboard/homeMetrics.js';
 import { donutSegments, donutSlicePath } from '../src/components/charts/donutGeometry.js';
-import { resolveWbsDrop, wbsSiblings } from '../src/features/wbs/wbsDragPolicy.js';
+import { createWbsDropIndex, resolveWbsDrop, wbsIndexChildren } from '../src/features/wbs/wbsDragPolicy.js';
 import { appStateReducer } from '../src/state/appState.js';
 import {
   TAG_COLOR_KEYS,
@@ -257,36 +257,7 @@ test('geçersiz bırakmalar açık gerekçeyle reddedilir', () => {
 });
 
 test('kardeş listesi ağaçtaki görüntü sırasını verir', () => {
-  assert.deepEqual(wbsSiblings(treeFixture(), 'r').map((node) => node.id), ['a', 'b', 'c']);
-});
-
-test('ağaç görünümü yalnızca proje değiştiğinde sıfırlanır', () => {
-  // Etki daha önce `orderedRows` bağımlılığıyla çalışıyordu: her düğüm ekleme
-  // ve taşıma yeni bir satır dizisi ürettiği için ağaç varsayılan derinliğe
-  // kapanıyor, açık paneller ve seçimler kayboluyordu.
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /initialised\.projectId === projectId && \(initialised\.rows > 0 \|\| !orderedRows\.length\)/);
-  assert.match(view, /\}, \[workspace\.selectedProjectId, orderedRows\]\);/);
-});
-
-test('dağılım ağacı düzenlemesi engelleyici tarayıcı pencereleri kullanmaz', () => {
-  // Açıklama satırları eski akışa atıfta bulunabilir; aranan şey GERÇEK çağrılardır.
-  const code = read('src/features/wbs/WbsView.jsx')
-    .split('\n')
-    .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
-    .join('\n');
-  assert.doesNotMatch(code, /\bprompt\(/);
-  assert.doesNotMatch(code, /(?<![A-Za-z])confirm\(/);
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /const \[editing, setEditing\] = useState\(null\);/);
-  assert.match(view, /const \[pendingDelete, setPendingDelete\] = useState\(null\);/);
-  assert.match(view, /Evet, sil/);
-});
-
-test('kurumsal ve salt okunur ağaçlarda satırlar sürüklenemez', () => {
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /const draggable = canEdit && node\.parentId != null && !structuralWritePending;/);
-  assert.match(view, /if \(!canEdit \|\| node\.parentId == null \|\| structuralWritePending \|\| dragHandleNodeId !== node\.id\) \{/);
+  assert.deepEqual(wbsIndexChildren(createWbsDropIndex(treeFixture()), 'r').map((node) => node.id), ['a', 'b', 'c']);
 });
 
 /* ── 3. Karşılama ekranı ──────────────────────────────────────── */
@@ -761,12 +732,6 @@ test('tekrar alanları şemada ve anlık görüntü izdüşümünde bulunur', ()
 
 /* ── 7. Düzeltilen P0–P2 hataları ─────────────────────────────── */
 
-test('Kanban tanınmayan bir görev durumunda çökmez', () => {
-  const kanban = read('src/features/kanban/KanbanView.jsx');
-  assert.match(kanban, /Object\.prototype\.hasOwnProperty\.call\(map, t\.status\) \? t\.status : 'todo'/);
-  assert.doesNotMatch(kanban, /const s = t\.status \|\| 'todo';\s*\n\s*map\[s\]\.push/);
-});
-
 test('alan grafiği degradesi belge genelinde benzersizdir', () => {
   // Sabit `areagrad` kimliğiyle aynı sayfadaki ikinci grafik, ilk grafiğin
   // rengiyle boyanıyordu.
@@ -867,15 +832,6 @@ test('seçili değer arama sonucundan düşmez ve süzgeç eşiği uygulanır', 
   // seçtiğini göremeden seçimini kaldırabilirdi.
   assert.match(extras, /\|\| \(type === 'multi' \? sel\.has\(option\.value\) : String\(option\.value\) === String\(q \?\? ''\)\)/);
   assert.match(extras, /Eşleşen seçenek yok\./);
-});
-
-test('görev ve Gantt süzgeçleri kişi/proje için arama anahtarları taşır', () => {
-  const tasks = read('src/features/tasks/TasksView.jsx');
-  const gantt = read('src/features/gantt/GanttView.jsx');
-
-  assert.match(tasks, /keywords: \[p\.code, p\.name, p\.projectTypeCode, p\.projectTypeName\]/);
-  assert.match(tasks, /keywords: \[p\.name, p\.employeeNo, p\.username, p\.role, p\.team, p\.organization\?\.department, p\.organization\?\.unit\]/);
-  assert.match(gantt, /keywords: \[p\.name, p\.employeeNo, p\.username, p\.role, p\.team, p\.organization\?\.department, p\.organization\?\.unit\]/);
 });
 
 /* ── Kart düzenleri ───────────────────────────────────────────── */

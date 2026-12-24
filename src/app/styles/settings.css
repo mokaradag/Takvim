@@ -71,8 +71,17 @@
 }
 
 .set-row-text {
+  position: relative;
   flex: 1 1 220px;
   min-width: 0;
+}
+
+.set-row-text:has(> svg) { padding-left: 32px; }
+
+.set-row-text > svg {
+  position: absolute;
+  top: 1px;
+  left: 0;
 }
 
 .set-row-title {

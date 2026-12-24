@@ -41,6 +41,20 @@ test('ray simgeleri ray genişliğinden hesaplanan tek dikey eksende hizalanır'
   assert.match(shell, /<Icon className="nav-icon" size=\{18\} \/>/);
 });
 
+test('proje seçimi ve arama simgeleri rayda çerçevelerinin ortasındadır', () => {
+  // Çerçeve = rail-w - 24px; iç alan = çerçeve - 2px kenarlık; simge 14px'tir.
+  assert.match(css, /\.sidebar :is\(\.searchable-select-trigger, \.cmd-trigger\) \{ padding-left: calc\(\(var\(--rail-w\) - 26px - 14px\) \/ 2\); \}/);
+  assert.match(railRule(':is(.searchable-select-trigger, .cmd-trigger)'), /width: calc\(var\(--rail-w\) - 24px\);/);
+  // Ortak boşluğu ezen ikinci bir sol iç boşluk yoktur.
+  for (const selector of ['.sidebar .searchable-select-trigger {', '.sidebar .cmd-trigger {']) {
+    const start = css.indexOf(selector);
+    assert.doesNotMatch(css.slice(start, css.indexOf('}', start)), /padding(-left|-inline)?:/, selector);
+  }
+  assert.match(shell, /className="cmd-trigger"[\s\S]{0,200}<Icons\.Search size=\{14\} \/>/);
+  assert.match(shell, /icon: <Icons\.Layers size=\{14\} \/>/);
+  assert.match(shell, /icon: <ProjectIcon size=\{14\} \/>/);
+});
+
 test('daraltılmış ray gizli blokları yerleşimden tümüyle kaldırır; yalnızca gerçek taşmada kayar', () => {
   const removed = railRule(':is(.user-chip-copy');
   for (const name of ['.user-chip-copy', '.sidebar-workspace-meta', '.workspace-back-btn', '.sidebar-utility-row > :not(.sidebar-pin-button)', '.sidebar-version', '.sidebar-section-title', '.sidebar-company-logo']) {

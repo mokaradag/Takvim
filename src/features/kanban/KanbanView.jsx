@@ -1,280 +1,342 @@
 'use client';
-import { useEffect as useEffect2, useMemo as useMemo2, useRef as useRef2, useState as useState2 } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ActionNotice } from '../../components/ActionNotice.jsx';
+import { ActionMenu } from '../../components/AnchoredPopover.jsx';
 import { Icons } from '../../components/icons';
-import { fmt, diffDays, today } from '../../scheduling/dates';
-import { projectColorVar } from '../../lib/colors';
-import { AvatarStack, PriorityLabel } from '../../components/ui';
-import { GrowingList } from '../../components/GrowingList.jsx';
-import { TaskKeyword } from '../../components/TaskKeyword';
-import { Tooltip, InfoButton, AnimatedNumber } from '../../components/ui-extras';
-import { useTasks, usePeople, useTaskActions } from '../../state/hooks';
-import { createEmptyOrgFilter, hasOrgSelection } from '../../domain/organization/organizationHierarchy.js';
 import { SearchableSelect } from '../../components/SearchableSelect.jsx';
+import { StatusIcon } from '../../components/ui';
+import { createEmptyOrgFilter, hasOrgSelection } from '../../domain/organization/organizationHierarchy.js';
+import { buildWbsTree } from '../../domain/selectors/index.js';
+import { useTodayKey } from '../../hooks/useTodayKey.js';
+import { projectColorVar } from '../../lib/colors';
+import { DEFAULT_CALENDAR, resolveTaskCalendar, withCalendarIndex } from '../../scheduling/calendars';
+import { diffDays } from '../../scheduling/dates';
+import { getStatus } from '../../scheduling/metrics';
+import { useAllProjects, useCalendars, useAllPeople, useAllTasks, useCurrentUser, usePeople, usePortfolioSchedule, useTaskActions, useTasks, useWorkspace, useWorkspaceWbs } from '../../state/hooks';
+import { PlanViewSwitch } from '../gantt/PlanControls.jsx';
 import { TaskOrganizationFilterControls } from '../tasks/TaskOrganizationFilterControls.jsx';
 import { useSharedTaskOrganizationFilter } from '../tasks/TaskOrganizationFilterContext.jsx';
-import { useTaskOrganizationFilter } from '../tasks/useTaskOrganizationFilter.js';
 import { taskTableMatches } from '../tasks/taskTableFacets.js';
-import { useAllPeople } from '../../state/hooks';
-import {
-  KANBAN_SORT_LABELS,
-  createKanbanSortState,
-  kanbanAssigneeOptions,
-  matchesKanbanAssignee,
-  sortKanbanTasks,
-  toggleKanbanSort
-} from './kanbanBoardPolicy.js';
+import { useTaskOrganizationFilter } from '../tasks/useTaskOrganizationFilter.js';
+import { KanbanCard, countLate } from './KanbanCard.jsx';
+import { KanbanColumns, KanbanLanes } from './KanbanColumns.jsx';
+import { KanbanFlowMenu } from './KanbanFlowMenu.jsx';
+import { createKanbanSortState, finishOf, kanbanAssigneeOptions, matchesKanbanAssignee, sortKanbanTasks, taskAssigneeSicils, toggleKanbanSort } from './kanbanBoardPolicy.js';
+import { BOARD_STAGES, FLOW_STAGES, activeByPerson, boardStatus, branchLookup, buildLanes, flowStage, groupByStage, startBlockers } from './kanbanStages.js';
+import { FLOW_LANES, KANBAN_VIEWS, readFlowPreference, resolveKanbanView, writeFlowPreference } from './kanbanViews.js';
+import { useKanbanMoves } from './useKanbanMoves.js';
 
-/* Sürükle bırak hareketli Kanban görünümü.*/
-export function KanbanView() {
+const FLOW_IDS = FLOW_STAGES.map((stage) => stage.id);
+const RECENT_DAYS = 28;
+const STATUS_MENU_ICONS = Object.fromEntries(BOARD_STAGES.map(({ status }) => [status, ({ size }) => <StatusIcon id={status} size={size} />]));
+
+const laneOf = (card) => card?.closest('[data-lane]')?.dataset.lane ?? null;
+
+/** Akış panosunun hızlı süzgeçleri; birlikte açılabilir. */
+const quickFilters = (userId, schedules, todayKey) => [
+  ...(userId == null ? [] : [{ id: 'mine', label: 'Bana ait', icon: Icons.Users, tone: 'blue', test: (task) => taskAssigneeSicils(task).includes(String(userId)) }]),
+  { id: 'late', label: 'Geciken', icon: Icons.Alert, tone: 'today', test: (task) => getStatus(task, todayKey).id === 'overdue' },
+  { id: 'critical', label: 'Kritik yolda', icon: Icons.Critical, tone: 'amber', test: (task) => task.status !== 'done' && Boolean(schedules?.[task.id]?.isCritical) }
+];
+
+/**
+ * Durum panosu. Üç düzen aynı görevleri, süzgeçleri ve kayıt yolunu paylaşır;
+ * Akış düzeni sütunları planlanan başlangıç, öncül ve ilerlemeden ayrıştırır.
+ */
+export function KanbanView({ view: preference, onViewChange, flow: flowPreference, onFlowChange }) {
+  const view = resolveKanbanView(preference);
+  const flowing = view === 'akis';
+  const flow = useMemo(() => readFlowPreference(flowPreference, FLOW_IDS), [flowPreference]);
   const tasks = useTasks();
+  const allTasks = useAllTasks();
   const people = usePeople();
   const directory = useAllPeople();
-  const [search, setSearch] = useState2('');
-  const [assignee, setAssignee] = useState2('');
-  // Her pano kendi yönünü taşır; sıralama TÜMÜYLE istemcidedir.
-  const [sortState, setSortState] = useState2(createKanbanSortState);
+  const wbs = useWorkspaceWbs();
+  const currentUser = useCurrentUser();
+  const { selectedProject } = useWorkspace();
+  const schedules = usePortfolioSchedule()?.tasks;
+  const { openTask } = useTaskActions();
+  const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
+  const projects = useAllProjects();
+  const calendars = useCalendars();
+  const calendarOf = useMemo(() => {
+    const byId = new Map(projects.map((project) => [String(project.id), [project]]));
+    return (task) => (task.deps?.length ? resolveTaskCalendar(task, byId.get(String(task.projectId)) || projects, calendars) : undefined);
+  }, [projects, calendars]);
+  const boardRef = useRef(null);
+  const stageFocus = useRef(null);
+  const cardFocus = useRef(null);
+  const [search, setSearch] = useState('');
+  const [assignee, setAssignee] = useState('');
+  const [quick, setQuick] = useState([]);
+  const [sortState, setSortState] = useState(() => createKanbanSortState());
+  const [activeId, setActiveId] = useState(null);
+  const [menu, setMenu] = useState(null);
+  const [flowMenu, setFlowMenu] = useState(null);
+
   const { selection, setSelection } = useSharedTaskOrganizationFilter();
   const organization = useTaskOrganizationFilter(tasks, people, selection, setSelection);
-  const searchedTasks = useMemo2(
-    () => organization.filteredTasks.filter((task) => taskTableMatches(task, { search })),
-    [organization.filteredTasks, search]
-  );
-  // Seçenekler süzülmüş kümeden türetilir; ancak seçili Sicil başka bir
-  // süzgeç nedeniyle geçici olarak sonuçsuz kalsa da kullanıcı seçimi korunur.
-  const assigneeOptions = useMemo2(
-    () => {
-      const options = kanbanAssigneeOptions(searchedTasks, directory);
-      if (!assignee || options.some((option) => option.value === assignee)) return options;
-      const person = directory.find((entry) => String(entry.id) === assignee);
-      return [...options, { value: assignee, label: person?.name || assignee }];
-    },
-    [searchedTasks, directory, assignee]
-  );
-  const filteredTasks = useMemo2(
-    () => (assignee ? searchedTasks.filter((task) => matchesKanbanAssignee(task, assignee)) : searchedTasks),
-    [searchedTasks, assignee]
-  );
-  const hasFilters = Boolean(search) || Boolean(assignee) || hasOrgSelection(organization.selection);
-  const { openTask: onOpenTask, updateTask: onUpdateTask } = useTaskActions();
-  const cols = [
-    { id: 'todo', title: 'Yapılacak', icon: <Icons.Circle size={14} />, color: 'var(--status-todo)',
-      help: 'Henüz başlanmamış görevler. Tahsis edildiler ama çalışma başlamadı.' },
-    { id: 'in_progress', title: 'Devam ediyor', icon: <Icons.Clock size={14} />, color: 'var(--status-progress-ink)',
-      help: 'Aktif olarak üzerinde çalışılan görevler. Bu sütun eşzamanlı iş (devam eden) limitinizi gösterir.' },
-    { id: 'done', title: 'Tamamlandı', icon: <Icons.Check size={14} />, color: 'var(--status-done-ink)',
-      help: 'Bitirilmiş görevler. Çevrim süresi raporları bu sütundaki kartlardan hesaplanır.' }
-  ];
+  const searchedTasks = useMemo(() => organization.filteredTasks.filter((task) => taskTableMatches(task, { search })), [organization.filteredTasks, search]);
+  // Seçenekler süzülmüş kümeden türetilir; seçili Sicil başka bir süzgeç
+  // nedeniyle geçici olarak sonuçsuz kalsa da kullanıcının seçimi korunur.
+  const assigneeOptions = useMemo(() => {
+    const options = kanbanAssigneeOptions(searchedTasks, directory);
+    if (!assignee || options.some((option) => option.value === assignee)) return options;
+    return [...options, { value: assignee, label: directory.find((person) => String(person.id) === assignee)?.name || assignee }];
+  }, [searchedTasks, directory, assignee]);
+  const filters = useMemo(() => quickFilters(currentUser?.id, schedules, todayKey), [currentUser?.id, schedules, todayKey]);
+  const scopedTasks = useMemo(() => (assignee ? searchedTasks.filter((task) => matchesKanbanAssignee(task, assignee)) : searchedTasks), [searchedTasks, assignee]);
+  const shown = useMemo(() => {
+    const tests = flowing ? filters.filter((filter) => quick.includes(filter.id)) : [];
+    return tests.length ? scopedTasks.filter((task) => tests.every((filter) => filter.test(task))) : scopedTasks;
+  }, [scopedTasks, filters, quick, flowing]);
+  // Hesaplanamayan kritik yol "kritik değil" sayılmaz; kaç işin dışarıda kaldığı yazılır.
+  const unknownCritical = useMemo(() => {
+    if (!flowing || !quick.includes('critical')) return 0;
+    const others = filters.filter((filter) => filter.id !== 'critical' && quick.includes(filter.id));
+    return scopedTasks.filter((task) => task.status !== 'done' && schedules?.[task.id]?.isCritical == null && others.every((filter) => filter.test(task))).length;
+  }, [flowing, quick, filters, scopedTasks, schedules]);
+  const filtering = Boolean(search) || Boolean(assignee) || hasOrgSelection(organization.selection) || (flowing && quick.length > 0);
+  const clearFilters = () => { setSearch(''); setAssignee(''); setQuick([]); setSelection(createEmptyOrgFilter()); };
 
-  const [dragId, setDragId] = useState2(null);
-  const [dragOver, setDragOver] = useState2(null);
-  const [flashId, setFlashId] = useState2(null);
-  // Vurgu zamanlayıcısı tek bir referansta tutulur: art arda bırakmalarda
-  // önceki zamanlayıcı iptal edilir ve bileşen sökülürse boşta kalmaz.
-  const flashTimer = useRef2(null);
-  useEffect2(() => () => clearTimeout(flashTimer.current), []);
+  const taskById = useMemo(() => new Map(allTasks.map((task) => [String(task.id), task])), [allTasks]);
+  const stages = flowing ? FLOW_STAGES : BOARD_STAGES;
+  const stageOf = useMemo(() => {
+    const placed = new Map();
+    return (task) => {
+      if (!placed.has(task)) placed.set(task, flowing ? flowStage(task, taskById, todayKey, calendarOf(task)) : boardStatus(task));
+      return placed.get(task);
+    };
+  }, [flowing, taskById, todayKey, calendarOf]);
+  const stageSort = useMemo(() => Object.fromEntries(stages.map((stage) => [stage.id, sortState[stage.id] || sortState[stage.status]])), [stages, sortState]);
+  const groups = useMemo(() => {
+    const grouped = withCalendarIndex(() => groupByStage(shown, stages, stageOf));
+    for (const stage of stages) grouped.set(stage.id, sortKanbanTasks(grouped.get(stage.id), stageSort[stage.id], stage.status === 'done' ? finishOf : undefined));
+    return grouped;
+  }, [shown, stages, stageOf, stageSort]);
+  const peopleById = useMemo(() => new Map(directory.map((person) => [String(person.id), person])), [directory]);
+  const active = useMemo(() => (flowing && flow.limit ? activeByPerson(allTasks) : new Map()), [flowing, flow.limit, allTasks]);
+  const overloaded = [...active].filter(([, count]) => count > flow.limit).map(([id, count]) => `${peopleById.get(id)?.name || id}: ${count} iş`);
 
-  const grouped = useMemo2(() => {
-    const map = { todo: [], in_progress: [], done: [] };
-    filteredTasks.forEach(t => {
-      // Panoda yalnızca üç sütun vardır. Kalıcı kayıttan gelen tanınmayan bir
-      // durum (eski şema, dış aktarım) doğrudan indekslenirse `map[s]` tanımsız
-      // olur ve sayfa tümüyle çökerdi; bilinmeyen durum "Yapılacak" sayılır.
-      const status = Object.prototype.hasOwnProperty.call(map, t.status) ? t.status : 'todo';
-      map[status].push(t);
-    });
-    for (const id of Object.keys(map)) map[id] = sortKanbanTasks(map[id], sortState[id]);
-    return map;
-  }, [filteredTasks, sortState]);
+  const laneChoices = FLOW_LANES.filter((lane) => (selectedProject ? lane.id !== 'proje' : lane.id !== 'dal'));
+  const lane = laneChoices.some((choice) => choice.id === flow.lane) ? flow.lane : 'yok';
+  const branchOf = useMemo(() => (lane === 'dal' ? branchLookup(buildWbsTree(wbs)) : new Map()), [lane, wbs]);
+  const lanes = useMemo(() => (flowing && lane !== 'yok' ? buildLanes([...groups.values()].flat(), lane, { people: peopleById, branchOf }) : null), [flowing, lane, groups, peopleById, branchOf]);
+  const changeFlow = (change) => onFlowChange?.(writeFlowPreference({ ...flow, ...change }));
 
-  const onDragStart = (id) => setDragId(id);
-  const onDragEnd = () => { setDragId(null); setDragOver(null); };
-  const [moveError, setMoveError] = useState2(null);
-  const onDropTo = async (colId) => {
-    if (!dragId) return;
-    const id = dragId;
-    // Aynı sütuna bırakmak bir DEĞİŞİKLİK değildir: yama gönderilirse sunucuya
-    // boşuna yazma isteği gider ve kayıt sürümü sebepsiz ilerler.
-    const current = filteredTasks.find((task) => task.id === id);
-    const unchanged = current && (current.status || 'todo') === colId;
-    setDragId(null);
-    setDragOver(null);
-    if (!current) return;
-    if (unchanged) return;
-    setMoveError(null);
-    const result = await onUpdateTask(id, { status: colId });
-    if (result?.ok === false) {
-      setMoveError(result.error?.message || null);
-      return;
+  const moves = useKanbanMoves({
+    shown,
+    explain(task, stage, { moved = true } = {}) {
+      if (!flowing) return null;
+      const parts = [];
+      const landed = flowStage(task, taskById, todayKey, calendarOf(task));
+      if (FLOW_STAGES.includes(stage) && landed !== stage.id) {
+        const name = FLOW_STAGES.find((item) => item.id === landed).title;
+        parts.push(`“${task.task}” ${name} sütununda: bu ayrım planlanan başlangıç, öncül ve ilerlemeden okunur.`);
+      }
+      if (moved && task.status === 'in_progress' && flow.limit) {
+        const counts = activeByPerson([...allTasks.filter((item) => item.id !== task.id), task]);
+        const full = taskAssigneeSicils(task).filter((id) => counts.get(id) > flow.limit);
+        if (full.length) parts.push(`${parts.length ? '' : `“${task.task}” taşındı. `}${full.map((id) => `${peopleById.get(id)?.name || id}: devam eden ${counts.get(id)} iş`).join(', ')}; sınır ${flow.limit}.`);
+      }
+      return parts.join(' ') || null;
     }
-    setFlashId(id);
-    clearTimeout(flashTimer.current);
-    flashTimer.current = setTimeout(() => setFlashId(null), 700);
+  });
+  const { drag, over } = moves;
+  useLayoutEffect(() => {
+    const board = boardRef.current;
+    if (!board) return;
+    const stage = stageFocus.current;
+    if (stage && !flow.closed.includes(stage)) {
+      stageFocus.current = null;
+      if (document.activeElement === document.body) document.getElementById(`kanban-${stage}`)?.parentElement.querySelector('button')?.focus();
+    }
+    const prior = cardFocus.current;
+    if (prior && !prior.card?.isConnected) {
+      cardFocus.current = null;
+      if (document.activeElement !== document.body) return;
+      const copies = [...board.querySelectorAll('[data-task-id]')].filter((item) => item.dataset.taskId === prior.id);
+      const next = copies.find((item) => laneOf(item) === prior.lane) || copies[0];
+      (next || board.querySelector('.kanban-sort-toggle'))?.focus();
+    }
+  }, [flow.closed, groups, lanes, moves.flashId]);
+
+  const taskAt = (target) => {
+    const element = target.closest?.('.k-item')?.querySelector('[data-task-id]');
+    return element ? { element, task: taskById.get(element.dataset.taskId) } : {};
+  };
+  const openMenu = (task, anchor, card) => {
+    const status = boardStatus(task);
+    setActiveId(task.id);
+    setMenu({
+      task, anchor,
+      items: [
+        { label: 'Görevi aç', icon: Icons.ArrowRight, hint: 'Enter', onSelect: () => openTask(task) },
+        null,
+        ...BOARD_STAGES.filter((stage) => stage.status !== status).map((stage) => ({
+          label: `${stage.title} durumuna al`, icon: STATUS_MENU_ICONS[stage.status], disabled: moves.blockOf(task, stage.status), onSelect: () => {
+            cardFocus.current = { card, id: String(task.id), lane: laneOf(card) };
+            moves.move(task, stage);
+          }
+        }))
+      ]
+    });
   };
 
+  /** Bırakılacak sütun; kulvarlı panoda yalnızca işin kendi kulvarı kabul eder. */
+  const dropTarget = (event) => {
+    const cell = event.target.closest('[data-stage]');
+    if (!drag || !cell || (cell.dataset.lane ?? null) !== drag.lane) return null;
+    return { key: [cell.dataset.lane, cell.dataset.stage].filter(Boolean).join('|'), stage: stages.find((stage) => stage.id === cell.dataset.stage) };
+  };
+  const endDrag = () => { moves.setDrag(null); moves.setOver(null); };
+  const boardEvents = {
+    onClick(event) {
+      const { task, element } = taskAt(event.target);
+      if (!task) return;
+      const button = event.target.closest('[data-menu]');
+      if (button) openMenu(task, button, element);
+      else if (event.target.closest('[data-task-id]')) openTask(task);
+    },
+    onContextMenu(event) {
+      const { task, element } = taskAt(event.target);
+      if (!task) return;
+      event.preventDefault();
+      openMenu(task, { x: event.clientX, y: event.clientY }, element);
+    },
+    onFocus(event) {
+      const id = event.target.dataset?.taskId;
+      if (id) setActiveId(id);
+    },
+    // Yakalama evresi: kartın ipucu kendi tuş işleyicisini taşır.
+    onKeyDownCapture(event) {
+      if (!event.target.dataset?.taskId) return;
+      const { element, task } = taskAt(event.target);
+      const list = element.closest('ul');
+      const step = (to) => { event.preventDefault(); to?.focus(); };
+      const cards = () => [...list.querySelectorAll('[data-task-id]')];
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openTask(task); }
+      else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault(); openMenu(task, element, element); }
+      else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') step(cards()[cards().indexOf(element) + (event.key === 'ArrowDown' ? 1 : -1)]);
+      else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+        const lists = [...boardRef.current.querySelectorAll('ul')].filter((item) => item.querySelector('[data-task-id]'));
+        step(lists[lists.indexOf(list) + (event.key === 'ArrowRight' ? 1 : -1)]?.querySelector('[data-task-id]'));
+      }
+    },
+    onDragStart(event) {
+      const { task } = taskAt(event.target);
+      if (!task) return;
+      const block = moves.blockOf(task);
+      if (block) { event.preventDefault(); moves.refuse(block); return; }
+      // Firefox, veri deposu boşsa sürüklemeyi iptal eder.
+      event.dataTransfer?.setData?.('text/plain', String(task.id));
+      moves.setDrag({ task, id: task.id, lane: event.target.closest('[data-lane]')?.dataset.lane ?? null });
+    },
+    onDragOver(event) {
+      const target = dropTarget(event);
+      if (target) event.preventDefault();
+      moves.setOver(target?.key ?? null);
+    },
+    onDrop(event) {
+      const target = dropTarget(event);
+      const task = drag && taskById.get(String(drag.id));
+      event.preventDefault();
+      endDrag();
+      if (!target?.stage) return;
+      if (task && task === drag.task && shown.includes(task)
+        && (!lanes || lanes.some((item) => item.id === drag.lane && item.tasks.includes(task)))) moves.move(task, target.stage);
+      else moves.refuse('Görev değişti. Güncel karttan yeniden seçin.');
+    },
+    onDragEnd: endDrag
+  };
+
+  const renderCard = (task, first, stage, inLane) => (
+    <KanbanCard
+      key={task.id}
+      task={task}
+      color={projectColorVar(task.proje)}
+      look={view}
+      schedule={schedules?.[task.id]}
+      blockers={stage.id === 'bekliyor' ? startBlockers(task, taskById, todayKey, calendarOf(task)) : undefined}
+      showProject={!selectedProject && !(lanes && lane === 'proje')}
+      laneId={inLane?.person ? inLane.id : undefined}
+      todayKey={todayKey}
+      dragging={drag?.id === task.id}
+      flash={moves.flashId === task.id}
+      tabbable={first}
+    />
+  );
+  const board = {
+    stages, groups, activeId, sortState: stageSort, todayKey, renderCard, drag, over, compact: flowing,
+    closed: flowing ? flow.closed : undefined,
+    onSort: (id) => setSortState((current) => toggleKanbanSort({ ...current, [id]: stageSort[id] }, id)),
+    onOpenStage: (id) => { stageFocus.current = id; changeFlow({ closed: flow.closed.filter((item) => item !== id) }); }
+  };
+  const grid = stages.map((stage) => (flowing && flow.closed.includes(stage.id) ? '44px' : flowing ? 'minmax(208px, 1fr)' : 'minmax(220px, 1fr)')).join(' ');
+  // Dar ekranda sütunlar yana kayar; kapalı sütunun izi de dar kalır.
+  const narrow = stages.map((stage) => (flowing && flow.closed.includes(stage.id) ? '44px' : 'min(84%, 320px)')).join(' ');
+  const emptyText = unknownCritical ? 'Kritik yol bu görevler için hesaplanamadı.' : filtering ? 'Eşleşen görev yok.' : 'Görev yok.';
+  const late = flowing ? countLate(shown, todayKey) : 0;
+  const finished = flowing ? shown.filter((task) => task.status === 'done' && task.actualFinish && diffDays(todayKey, task.actualFinish) >= 0 && diffDays(todayKey, task.actualFinish) < RECENT_DAYS).length : 0;
+
   return (
-    <div className="kanban-page col">
-      {moveError && <div role="alert">{moveError}</div>}
-      <div className="row tasks-toolbar">
-        <div className="topbar-search tasks-toolbar-search">
-          <Icons.Search size={14} />
-          <input aria-label="Kanban görevlerinde ara" placeholder="Görev, proje, sorumlu, etiket..." value={search} onChange={(event) => setSearch(event.target.value)} />
+    <div className="plan-page kanban-page">
+      <div className="plan-toolbar">
+        <label className="topbar-search">
+          <Icons.Search size={14} aria-hidden="true" />
+          <input aria-label="Kanban görevlerinde ara" placeholder="Görev, proje veya sorumlu ara" value={search} onChange={(event) => setSearch(event.target.value)} />
           {search && <button type="button" className="icon-btn" aria-label="Aramayı temizle" onClick={() => setSearch('')}><Icons.Close size={12} /></button>}
-        </div>
-        {/* Sorumlu süzgeci kurumsal süzgeçlerle AYNI satırda durur; dar ekranda
-            aynı taşma paneline katlanır ve araç çubuğuna satır eklenmez. */}
-        <TaskOrganizationFilterControls
-          organization={organization}
-          extraActiveCount={assignee ? 1 : 0}
-          extraControls={(
-            <SearchableSelect
-              className="task-org-select"
-              value={assignee}
-              options={[
-                { value: '', label: 'Tüm sorumlular', icon: <Icons.Users size={12} /> },
-                ...assigneeOptions.map((option) => ({
-                  value: option.value,
-                  label: option.label,
-                  description: option.value,
-                  keywords: [option.label, option.value],
-                  icon: <Icons.Users size={12} />
-                }))
-              ]}
-              onChange={setAssignee}
-              searchPlaceholder="Ad veya sicil ara"
-              ariaLabel="Sorumlu filtresi"
-              disabled={assigneeOptions.length === 0}
-              compact
-            />
-          )}
+        </label>
+        <SearchableSelect
+          className="task-org-select"
+          value={assignee}
+          options={[
+            { value: '', label: 'Tüm sorumlular', icon: <Icons.Users size={12} /> },
+            ...assigneeOptions.map(({ value, label }) => ({ value, label, description: value, keywords: [label, value], icon: <Icons.Users size={12} /> }))
+          ]}
+          onChange={setAssignee}
+          searchPlaceholder="Ad veya sicil ara"
+          ariaLabel="Sorumlu filtresi"
+          disabled={assigneeOptions.length === 0}
+          compact
         />
-        {hasFilters && <button type="button" className="btn ghost sm" onClick={() => { setSearch(''); setAssignee(''); setSelection(createEmptyOrgFilter()); }}><Icons.Close size={12} /> Filtreleri temizle</button>}
-        <span className="muted tabular kanban-filter-count" role="status">{filteredTasks.length} / {tasks.length} görev</span>
+        <TaskOrganizationFilterControls compact organization={organization} />
+        {flowing && filters.map(({ id, label, icon: Icon, tone }) => (
+          <button key={id} type="button" className="quick-filter" aria-pressed={quick.includes(id)} onClick={() => setQuick(quick.includes(id) ? quick.filter((item) => item !== id) : [...quick, id])}><Icon size={13} className={`tone-${tone}`} aria-hidden="true" /> {label}</button>
+        ))}
+        {filtering && (
+          <span className="plan-count">
+            <span role="status">{shown.length} / {tasks.length} görev</span>
+            <button type="button" className="icon-btn" aria-label="Filtreleri temizle" title="Filtreleri temizle" onClick={clearFilters}><Icons.Close size={13} aria-hidden="true" /></button>
+          </span>
+        )}
+        <span className="plan-toolbar-gap" />
+        <span className="kanban-look">
+          <PlanViewSwitch views={KANBAN_VIEWS} view={view} onViewChange={onViewChange} label="Kanban düzeni" />
+          {flowing && <button type="button" className="icon-btn" aria-label="Görünüm" title="Kulvar, iş sınırı ve sütunlar" aria-haspopup="dialog" aria-expanded={Boolean(flowMenu)} onClick={(event) => setFlowMenu(event.currentTarget)}><Icons.Sliders size={16} className="tone-blue" aria-hidden="true" /></button>}
+        </span>
       </div>
-    <div className="kanban">
-      {cols.map((c, ci) => {
-        const items = grouped[c.id] || [];
-        const isOver = dragOver === c.id;
-        return (
-          <div key={c.id} className="kanban-col anim-card" style={{ animationDelay: `${ci * 60}ms` }}>
-            {/* Sütun başlığı mavi şerittir; durum rengi yalnızca alt çizgidedir. */}
-            <div className="kanban-col-head" style={{ '--kanban-col-color': c.color }}>
-              <span className="kanban-col-icon">{c.icon}</span>
-              <span className="kanban-col-title">{c.title}</span>
-              <span className="count tabular"><AnimatedNumber value={items.length} duration={500} /></span>
-              <span className="kanban-col-actions">
-                <button
-                  type="button"
-                  className="kanban-sort-toggle"
-                  aria-label={KANBAN_SORT_LABELS[sortState[c.id]]}
-                  title={KANBAN_SORT_LABELS[sortState[c.id]]}
-                  onClick={() => setSortState((current) => toggleKanbanSort(current, c.id))}
-                >
-                  {sortState[c.id] === 'desc' ? <Icons.ChevronDown size={12} /> : <Icons.ChevronUp size={12} />}
-                </button>
-                <InfoButton title={c.title} icon={c.icon}>
-                  <p>{c.help}</p>
-                  <div className="rt-sep" />
-                  <div className="rt-row"><span className="rt-label">Toplam görev</span><span className="rt-val">{items.length}</span></div>
-                </InfoButton>
-              </span>
-            </div>
-            <div
-              className={`kanban-list${isOver ? ' drop-target' : ''}`}
-              onDragOver={(e) => { e.preventDefault(); setDragOver(c.id); }}
-              onDragLeave={() => setDragOver(null)}
-              onDrop={() => onDropTo(c.id)}
-            >
-              <GrowingList items={items}>{(t, i) => {
-                const today_ = today();
-                const days = t.targetFinish ? diffDays(t.targetFinish, today_) : null;
-                const overdue = t.status !== 'done' && days != null && days < 0;
-                const color = projectColorVar(t.proje);
-                return (
-                  <Tooltip
-                    key={t.id}
-                    title={t.task}
-                    icon={<span style={{ width: 12, height: 8, borderRadius: 2, background: color, display: 'inline-block' }} />}
-                    accent={color}
-                    content={<>
-                      <div className="rt-row"><span className="rt-label">Proje</span><span className="rt-val">{t.proje}</span></div>
-                      <div className="rt-row"><span className="rt-label">Etiket</span><span className="rt-val">{t.keyword}</span></div>
-                      <div className="rt-row"><span className="rt-label">Öncelik</span><span className="rt-val"><PriorityLabel value={t.priority} /></span></div>
-                      <div className="rt-sep" />
-                      {/* `sorumlu` her kayıtta dizi DEĞİLDİR (Gantt görünümü aynı alanı zaten
-                          korumalı okur); korumasız `join`, sorumlusuz tek bir görev
-                          yüzünden yalnızca o kartı değil BÜTÜN panoyu çizim hatasıyla
-                          düşürüyordu. İsteğe bağlı zincir YALNIZCA null/undefined
-                          durumunu karşılar: içe aktarılmış bir kayıtta metin ya da
-                          nesne varsa `join` yine tanımsız olur ve aynı hatayı verir. */}
-                      <div className="rt-row"><span className="rt-label">Sorumlu</span><span className="rt-val">{Array.isArray(t.sorumlu) ? t.sorumlu.join(', ') || '—' : '—'}</span></div>
-                      <div className="rt-row"><span className="rt-label">Başlangıç</span><span className="rt-val">{fmt(t.plannedStart, 'dd MMM yyyy')}</span></div>
-                      <div className="rt-row"><span className="rt-label">Bitiş</span><span className="rt-val">{fmt(t.plannedFinish, 'dd MMM yyyy')}</span></div>
-                      <div className="rt-row"><span className="rt-label">Termin</span><span className="rt-val" style={overdue ? { color: 'var(--status-overdue-ink)' } : null}>{t.targetFinish ? fmt(t.targetFinish, 'dd MMM yyyy') : '—'}</span></div>
-                      {t.progress != null && t.progress > 0 && (
-                        <>
-                          <div className="rt-row"><span className="rt-label">İlerleme</span><span className="rt-val">{t.progress}%</span></div>
-                          <div className="rt-bar"><div style={{ width: `${t.progress}%`, background: color }} /></div>
-                        </>
-                      )}
-                      <div className="rt-foot"><Icons.Grip size={11} /> Sürükleyerek başka kolona taşı, tıklayarak detayı aç.</div>
-                    </>}
-                    asChild
-                  >
-                  <div
-                    className={`k-card${dragId === t.id ? ' dragging' : ''}${flashId === t.id ? ' flash' : ''}`}
-                    data-task-id={t.id}
-                    draggable
-                    style={{ borderLeft: `3px solid ${color}`, animationDelay: `${Math.min(i * 30, 240)}ms` }}
-                    // Firefox, `dragstart` sırasında veri deposu boş kalırsa
-                    // sürüklemeyi iptal eder ve kolon bırakma işleyicileri hiç
-                    // çalışmaz; taşıma sessizce başarısız oluyordu.
-                    onDragStart={(event) => {
-                      event.dataTransfer?.setData?.('text/plain', String(t.id));
-                      onDragStart(t.id);
-                    }}
-                    onDragEnd={onDragEnd}
-                    onClick={() => onOpenTask(t)}
-                    // Kart bir `div` olduğu için klavye ve ekran okuyucu
-                    // kullanıcıları görev ayrıntısını hiç açamıyordu.
-                    role="button"
-                    tabIndex={0}
-                    // YAKALAMA evresinde dinlenir. `Tooltip asChild`, çocuğu
-                    // `React.cloneElement` ile kopyalar ve KENDİ `onKeyDown`
-                    // işleyicisini (yalnızca Escape) çocuğun proplarından SONRA
-                    // yayar; kabarcık evresindeki `onKeyDown` bu yüzden tamamen
-                    // eziliyor ve odaklanmış kart Enter/Space ile açılmıyordu.
-                    // Fare hâlâ çalıştığı için gerileme işaretçi kullanıcılarda
-                    // görünmüyordu.
-                    onKeyDownCapture={(event) => {
-                      if (event.key !== 'Enter' && event.key !== ' ') return;
-                      event.preventDefault();
-                      onOpenTask(t);
-                    }}
-                  >
-                    <div className="k-title">{t.task}</div>
-                    <div className="k-meta">
-                      <TaskKeyword task={t} />
-                      <span className="k-project">{t.proje}</span>
-                    </div>
-                    <div className="k-bottom">
-                      <span className={`k-date${overdue ? ' late' : ''}`}>
-                        <Icons.Clock size={11} />
-                        {days == null ? 'Termin yok' : overdue ? `${Math.abs(days)} gün geçti` : days === 0 ? 'Bugün' : days <= 7 ? `${days} gün` : fmt(t.targetFinish)}
-                      </span>
-                      <AvatarStack names={t.sorumlu} personIds={t.assigneeIds} people={t.assigneeAvatarIdentities} max={3} size="sm" />
-                    </div>
-                  </div>
-                  </Tooltip>
-                );
-              }}</GrowingList>
-              {items.length === 0 && (
-                <div className="empty" style={{ padding: 24, fontSize: 12 }}>{hasFilters ? 'Eşleşen görev bulunamadı.' : 'Buraya sürükle'}</div>
-              )}
-            </div>
-          </div>
-        );
-      })}
-    </div>
+      <ActionNotice notice={moves.notice} onDismiss={moves.dismiss} />
+      <span className="sr-only" role="status">{moves.said}</span>
+      <div className={flowing ? 'plan-sheet' : 'kanban-frame'}>
+        <div ref={boardRef} className={`kanban is-${view}${lanes ? ' has-lanes' : ''}`} style={{ '--kanban-grid': grid, '--kanban-narrow': narrow }} {...boardEvents}>
+          {lanes
+            ? <KanbanLanes key={lane} scrollRef={boardRef} {...board} emptyText={emptyText} lanes={lanes} stageOf={stageOf} limit={flow.limit} activeOf={(id) => active.get(id) || 0} />
+            : <KanbanColumns {...board} emptyText={emptyText} />}
+        </div>
+        {flowing && (
+          <footer className="plan-footline">
+            <span><b>{shown.length}</b> görev</span>
+            <span><b>{shown.filter((task) => task.status !== 'done').length}</b> açık</span>
+            {late > 0 && <span className="is-late"><b>{late}</b> geciken</span>}
+            <span>Son 4 haftada <b>{finished}</b> iş bitti</span>
+            {unknownCritical > 0 && <span className="is-late">Kritik yolu hesaplanamayan <b>{unknownCritical}</b> iş gösterilmiyor</span>}
+            {overloaded.length > 0 && <span className="is-late" title={overloaded.join('\n')}><b>{overloaded.length}</b> kişi iş sınırının üstünde</span>}
+          </footer>
+        )}
+      </div>
+      {menu && <ActionMenu anchor={menu.anchor} label={`${menu.task.task} işlemleri`} items={menu.items} onClose={() => setMenu(null)} />}
+      {flowMenu && <KanbanFlowMenu anchor={flowMenu} lanes={laneChoices} flow={{ ...flow, lane }} onFlow={changeFlow} onClose={() => setFlowMenu(null)} />}
     </div>
   );
 }

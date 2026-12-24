@@ -216,7 +216,7 @@ test("güvenli WBS taşıma alt kodları yenilerken kimlik ve görev atamasını
   const state = createMockState();
   const beforeAssignments = new Map(state.tasks.map((task) => [task.id, task.wbsId]));
   const next = appStateReducer(state, {
-    type: 'wbs/reparent',
+    type: 'wbs/move',
     id: 'wbs-p-web-development',
     parentId: 'wbs-p-web-design'
   });
@@ -234,7 +234,7 @@ test("güvenli WBS taşıma alt kodları yenilerken kimlik ve görev atamasını
 test("güvensiz WBS taşıma ağacı değiştirmeden reddedilir", () => {
   const state = createMockState();
   const next = appStateReducer(state, {
-    type: 'wbs/reparent',
+    type: 'wbs/move',
     id: 'wbs-p-web-development',
     parentId: 'wbs-p-web-frontend'
   });
@@ -288,7 +288,7 @@ test("toplu görev ve WBS taşıma CPM hesabının dışında kalır", () => {
     wbsId: 'wbs-p-web-design'
   });
   const reparented = appStateReducer(movedTasks, {
-    type: 'wbs/reparent',
+    type: 'wbs/move',
     id: 'wbs-p-web-development',
     parentId: 'wbs-p-web-design'
   });

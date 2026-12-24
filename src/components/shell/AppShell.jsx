@@ -268,7 +268,7 @@ export default function AppShell() {
         value: '',
         label: 'Portföy · Tüm Projeler',
         description: `${projects.length} proje`,
-        icon: <Icons.Layers size={13} />,
+        icon: <Icons.Layers size={14} />,
         keywords: ['portföy', 'tüm projeler']
       },
       ...listed.map((project) => {
@@ -279,7 +279,7 @@ export default function AppShell() {
           label: projectDisplayName(project),
           group: `${type.code} · ${type.name}`,
           description: isArchivedProject(project) ? 'Tamamlanan / kapatılan' : null,
-          icon: <ProjectIcon size={13} />,
+          icon: <ProjectIcon size={14} />,
           keywords: [project.code, project.name, type.code, type.name]
         };
       })
@@ -295,6 +295,8 @@ export default function AppShell() {
 
   const navGroups = navigationGroups(isSystemAdmin);
   const paletteItems = navigationItems(isSystemAdmin);
+
+  const projectList = { listView: t.projectView, onListViewChange: (view) => setTweak('projectView', view) };
 
   const renderView = () => {
     switch (view) {
@@ -322,11 +324,19 @@ export default function AppShell() {
           sequence={taskSequence}
         />
       );
-      case 'wbs': return <ProjectWorkspaceView key="wbs" onNavigate={navigate} />;
-      case 'yapi': return <ProjectWorkspaceView key="yapi" tree onNavigate={navigate} />;
+      case 'wbs': return <ProjectWorkspaceView key="wbs" {...projectList} onNavigate={navigate} />;
+      case 'yapi': return <ProjectWorkspaceView key="yapi" tree view={t.planView} onViewChange={(view) => setTweak('planView', view)} nodeId={viewIntent?.nodeId} {...projectList} onNavigate={navigate} />;
       case 'takvim': return <CalendarView monthRef={calendarMonth} t={t} setTweak={setTweak} />;
-      case 'gantt': return <WorkspaceGanttView compact={taskDocked} />;
-      case 'kanban': return <KanbanView />;
+      case 'gantt': return (
+        <WorkspaceGanttView
+          compact={taskDocked}
+          view={t.planView}
+          onViewChange={(view) => setTweak('planView', view)}
+          tablePreference={t.ganttColumns}
+          onTablePreference={(value) => setTweak('ganttColumns', value)}
+        />
+      );
+      case 'kanban': return <KanbanView view={t.kanbanView} onViewChange={(view) => setTweak('kanbanView', view)} flow={t.kanbanFlow} onFlowChange={(value) => setTweak('kanbanFlow', value)} />;
       case 'rapor': return <ReportsView />;
       case 'kisi': return <TeamView view={t.teamView} onViewChange={(view) => setTweak('teamView', view)} />;
       case 'yardim': return <HelpView onOpenWelcome={openWelcome} />;
@@ -519,17 +529,21 @@ export default function AppShell() {
       <div className="main" onPointerDownCapture={() => { if (narrowSidebar && sidebarKeyboardOpen) setSidebarKeyboardOpen(false); }}>
         <header className="topbar" ref={topbarRef}>
           <div className="topbar-emblem-clip"><HeptagonContour variant="masthead" /></div>
-          <div className="topbar-page-copy col" style={{ gap: 2 }}>
+          <div className="topbar-copy">
             <h1 className="hero-title">{meta.title}</h1>
-            <div className="sub">{meta.sub}</div>
+            {projectContextVisible ? (
+              <div className="topbar-line">
+                <div key={`${view}:${selectedProject.id}`}>
+                  <div className="sub topbar-turn" aria-hidden="true">{selectedProject.code || selectedProject.name}</div>
+                  <div className="sub topbar-project" title={projectDisplayName(selectedProject)}>
+                    <span className="sr-only">Seçili proje: </span>
+                    {selectedProject.code && <b className="topbar-project-code">{selectedProject.code}</b>}
+                    <span className="topbar-project-name">{selectedProject.name}</span>
+                  </div>
+                </div>
+              </div>
+            ) : <div className="sub">{meta.sub}</div>}
           </div>
-          {projectContextVisible && (
-            <div className="topbar-project-context" aria-label={`Seçili proje: ${projectDisplayName(selectedProject)}`}>
-              {selectedProject.code && <span className="topbar-project-code">{selectedProject.code}</span>}
-              {selectedProject.code && <span className="topbar-project-separator">·</span>}
-              <strong className="topbar-project-name">{selectedProject.name}</strong>
-            </div>
-          )}
           <div className="topbar-actions">
             <NewTaskButton newTask={newTask} />
             {assistant.enabled && <AssistantShell key={`bilgin:${currentUser?.employeeNo ?? currentUser?.id}`} onChange={setAssistantActions} onOpenSettings={() => navigate('ayarlar')} answerDetail={t.assistantDetail} />}
@@ -559,7 +573,7 @@ export default function AppShell() {
           <div className={`main-body${taskDocked ? ' is-split' : ''}`}>
             <main
               key={globalPage ? `global:${view}` : workspaceKey}
-              className={contentClassName(view, { calendarActive: view === 'takvim' })}
+              className={contentClassName(view)}
             >
               {demoReminderLink && <div className="card" role="status">
                 Hatırlatma bağlantısını açmak için Gerçek Sistem kipine geçin.

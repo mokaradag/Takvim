@@ -1,4 +1,5 @@
 import { addWorkingDays, DEFAULT_CALENDAR, moveToWorkingDay } from '../calendars/index.js';
+import { diffDays, fmtISO, isValidDate, parseDate } from '../dates/index.js';
 
 export const REL_TYPES = Object.freeze({
   FS: {
@@ -118,4 +119,22 @@ export function finishStartBound(finish, dependency, calendar) {
   const lagged = applyDependencyLag(finish, dependency, calendar);
   const next = lagged == null ? null : addWorkingDays(lagged, 1, calendar);
   return next == null ? null : moveToWorkingDay(next, calendar, 1);
+}
+
+/**
+ * Ardıl görevin tarihi, öncülün tarihlerinden doğan sınırın gerisinde mi?
+ * Tarihlerden biri yoksa sonuç bilinemez ve `null` döner.
+ */
+export function dependencyBreach(dependency, predecessor, successor, calendar = DEFAULT_CALENDAR) {
+  const type = relTypeOf(dependency);
+  const source = type[0] === 'S' ? predecessor.plannedStart : predecessor.plannedFinish;
+  const target = type[1] === 'S' ? successor.plannedStart : successor.plannedFinish;
+  if (!source || !target) return null;
+  for (const date of [source, target]) {
+    const parsed = parseDate(date);
+    if (!isValidDate(parsed) || (typeof date === 'string' && fmtISO(parsed) !== date.slice(0, 10))) return null;
+  }
+  const lagged = type === 'FS' ? null : applyDependencyLag(source, dependency, calendar);
+  const bound = type === 'FS' ? finishStartBound(source, dependency, calendar) : lagged && moveToWorkingDay(lagged, calendar, 1);
+  return bound ? diffDays(target, bound) < 0 : null;
 }

@@ -6,14 +6,15 @@ import { useEffect } from 'react';
  *
  * Menü dışına basmak ya da odağın menüden çıkması menüyü kapatır. Escape menüyü
  * kapatır ve odağı tetikleyiciye geri verir; içteki bir öğenin tükettiği
- * Escape'e karışmaz.
+ * Escape'e karışmaz. Menüdeki seçicinin gövdeye çizilen seçenek listesi menünün
+ * parçası sayılır.
  */
 export function useDismissableMenu(menuRef, triggerRef) {
   useEffect(() => {
     const menu = menuRef.current;
     if (!menu) return undefined;
     const outside = (event) => {
-      if (menu.open && !menu.contains(event.target)) menu.open = false;
+      if (menu.open && !menu.contains(event.target) && !event.target.closest?.('.searchable-select-panel')) menu.open = false;
     };
     const keyboard = (event) => {
       if (event.key !== 'Escape' || event.defaultPrevented || !menu.open) return;

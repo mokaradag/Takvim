@@ -4,7 +4,8 @@
    özeti kendi içinde kayar. Yük tek renkle, koyulukla anlatılır; turuncu nokta
    yalnızca aynı güne düşen teslimleri gösterir. */
 
-.team-page {
+.team-page,
+.project-team {
   --load-0: var(--viz-grid);
   --load-1: #e3eafa;
   --load-2: #c3d2f3;
@@ -14,7 +15,9 @@
   --load-ink-low: #0b1530;
   --load-ink-mid: #0b1530;
   --load-ink-high: #fff;
+}
 
+.team-page {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -22,7 +25,7 @@
   min-height: 0;
 }
 
-.theme-dark .team-page {
+.theme-dark :is(.team-page, .project-team) {
   --load-1: #26324d;
   --load-2: #2f4577;
   --load-3: #3b60ad;
@@ -85,24 +88,6 @@
 }
 
 .team-fact.is-late b { color: var(--status-overdue-ink); }
-
-.team-notice {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-  padding: 6px 8px 6px 14px;
-  border-radius: 10px;
-  background: var(--accent-soft);
-  font-size: 13.5px;
-}
-
-.team-notice > span { flex: 1; }
-
-.team-notice.is-failed {
-  background: color-mix(in oklab, var(--status-overdue) 12%, transparent);
-  color: var(--status-overdue-ink);
-}
 
 /* ── Gövde ──────────────────────────────────────────────────── */
 .team-body {
@@ -420,7 +405,7 @@
 }
 
 .team-task em small { justify-content: flex-end; }
-.team-page .is-late:is(em, span) { color: var(--status-overdue-ink); }
+:is(.team-page, .person-dialog) .is-late:is(em, span) { color: var(--status-overdue-ink); }
 
 /* Atama seçicisi satırda sessiz bir düğmedir; üzerine gelince belirginleşir. */
 .team-assign {

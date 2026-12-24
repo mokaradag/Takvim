@@ -38,7 +38,7 @@ import {
 import {
   getGroupScheduleSummaries,
   getStatus,
-  getTaskDateRange,
+  calculateTaskDateRange,
   selectTaskStats,
   taskPlannedDurationDays
 } from '../src/scheduling/metrics/index.js';
@@ -152,11 +152,11 @@ test("çizelge ölçüleri dahil süreyi ve paylı görev aralığını hesaplar
   ];
 
   assert.equal(taskPlannedDurationDays(tasks[0]), 3);
-  const range = getTaskDateRange(tasks, { paddingDays: 2 });
+  const range = calculateTaskDateRange(tasks, { paddingDays: 2 });
   assert.equal(fmtISO(range.start), '2026-07-03');
   assert.equal(fmtISO(range.end), '2026-07-22');
 
-  const fallback = getTaskDateRange([], {
+  const fallback = calculateTaskDateRange([], {
     fallbackStart: parseDate('2026-01-01'),
     fallbackDays: 10
   });

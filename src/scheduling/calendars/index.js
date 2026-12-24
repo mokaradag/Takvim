@@ -162,6 +162,11 @@ export function meterCalendarScans(meter, work) {
   }
 }
 
+// Bir görünüm hesabı boyunca tatil dizinini paylaşır. Üst hesabın bütçesi varsa onu korur.
+export function withCalendarIndex(work) {
+  return activeScanMeter ? work() : meterCalendarScans({ weeklyArithmetic: true, remainingDays: Infinity }, work);
+}
+
 export function normalizeCalendar(calendar = DEFAULT_CALENDAR) {
   // `calendarById` bulamadığı takvim için `null` döndürür ve çağıranların bir
   // kısmı bu sonucu doğrudan buraya veriyordu: varsayılan parametre yalnızca

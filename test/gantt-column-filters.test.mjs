@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React from 'react';
-import { button, click, columnFilter, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
+import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
 import { filterState, tasks, people } from './helpers/columnFilterFixtures.mjs';
 import { calendarMonthLabel } from '../src/components/datePickerCalendar.js';
 import { parseDisplayDate } from '../src/components/dateInputFormat.js';
@@ -12,41 +12,19 @@ import {
   ganttColumnValue,
   ganttMatchesDerivedFilters
 } from '../src/features/gantt/ganttColumnFilters.js';
-const { GanttView } = await import('../src/features/gantt/GanttView.jsx');
-const { PeopleDirectoryProvider } = await import('../src/components/PeopleDirectoryContext.jsx');
+import {
+  branchRows, chooseInViewMenu, columnFiltered, ganttScreen, openGanttColumn as openColumn, taskNames as rowNames, taskRow, taskRows
+} from './helpers/ganttBoardHarness.mjs';
 
-function GanttScreen() {
-  return React.createElement(PeopleDirectoryProvider, { people }, React.createElement(GanttView));
-}
-const rowNames = () =>
-  [...document.querySelectorAll('.gantt-task-row .tr-name > span')]
-    .map((node) => node.textContent)
-    .filter(Boolean);
+const GanttScreen = ganttScreen({ people });
 const expectedNames = (ids) => ids.map((id) => tasks.find((task) => task.id === id).task);
 function assertRows(ids) {
   assert.deepEqual(rowNames(), expectedNames(ids));
   assert.equal(document.querySelectorAll('.gantt-bar').length, ids.length);
-  assert.ok(document.body.textContent.includes(`${ids.length} / ${tasks.length} görev`));
-}
-function showColumn(label) {
-  if (
-    [...document.querySelectorAll('.gantt-left-head button')].some(
-      (node) => node.textContent.trim() === label
-    )
-  )
-    return;
-  click(document.querySelector('[title="Sütunları yönet"]'));
-  const option = [...document.querySelectorAll('.gantt-cols-pop label')].find(
-    (node) => node.textContent.trim() === label
-  );
-  assert.ok(option, `${label} sütunu bulunmalıdır`);
-  click(option.querySelector('input'));
-  click(document.body);
-}
-function openColumn(label, mode) {
-  showColumn(label);
-  click(columnFilter(label, document.querySelector('.gantt-left-head')));
-  if (mode) click(button(mode, document.querySelector('.col-filter-pop')));
+  // Sayaç yalnızca süzgeç varken yazılır; yokken bütün görevler görünür.
+  const count = document.querySelector('.plan-count');
+  if (count) assert.equal(count.textContent, `${ids.length} / ${tasks.length} görev`);
+  else assert.equal(ids.length, tasks.length);
 }
 function pick(iso, index = 0) {
   const shell = document.querySelectorAll('.col-filter-pop .date-input-shell')[index];
@@ -71,25 +49,25 @@ function clearColumn(label) {
 
 const dateCases = [
   [
-    'Erken Başlangıç',
+    'En erken başlangıç',
     ['2026-09-01', ['a', 'c', 'd']],
     ['2026-09-03', ['b']],
     ['2026-09-01', '2026-09-03', ['a', 'b', 'c', 'd']]
   ],
   [
-    'Erken Bitiş',
+    'En erken bitiş',
     ['2026-09-02', ['a', 'd']],
     ['2026-09-08', ['b', 'c']],
     ['2026-09-02', '2026-09-08', ['a', 'b']]
   ],
   [
-    'Geç Başlangıç',
+    'En geç başlangıç',
     ['2026-09-07', ['a', 'c']],
     ['2026-09-09', ['b', 'd']],
     ['2026-09-07', '2026-09-09', ['a', 'b']]
   ],
   [
-    'Geç Bitiş',
+    'En geç bitiş',
     ['2026-09-08', ['a']],
     ['2026-09-14', ['b', 'c', 'd']],
     ['2026-09-08', '2026-09-14', ['a', 'b', 'c', 'd']]
@@ -110,15 +88,9 @@ for (const [label, before, after, range] of dateCases) {
         assertRows(['a', 'b', 'c', 'd', 'e']);
         click(button('Uygula'));
         assertRows(ids);
-        assert.ok(
-          columnFilter(label, document.querySelector('.gantt-left-head')).classList.contains('has-filter')
-        );
+        assert.equal(columnFiltered(label), true);
         clearColumn(label);
-        assert.ok(
-          !columnFilter(label, document.querySelector('.gantt-left-head')).classList.contains(
-            'has-filter'
-          )
-        );
+        assert.equal(columnFiltered(label), false);
       } finally {
         view.unmount();
       }
@@ -126,8 +98,8 @@ for (const [label, before, after, range] of dateCases) {
 }
 
 const numberCases = [
-  ['Toplam Bolluk', 1, ['c'], 4, ['d'], [0, 4], ['a', 'b', 'c'], ['c']],
-  ['Serbest Bolluk', 1, ['a', 'c'], 4, ['d'], [0, 4], ['a', 'b', 'c'], ['a', 'c']],
+  ['Bolluk', 1, ['c'], 4, ['d'], [0, 4], ['a', 'b', 'c'], ['c']],
+  ['Serbest bolluk', 1, ['a', 'c'], 4, ['d'], [0, 4], ['a', 'b', 'c'], ['a', 'c']],
   ['Süre', 2, ['d'], 2, ['b', 'c'], [0, 4], ['a', 'b', 'd'], ['d']]
 ];
 for (const [label, before, beforeIds, after, afterIds, range, rangeIds, zeroIds] of numberCases) {
@@ -158,8 +130,9 @@ for (const [label, before, beforeIds, after, afterIds, range, rangeIds, zeroIds]
   }
 }
 
+const columnLabels = { earlyStart: 'En erken başlangıç', earlyFinish: 'En erken bitiş', lateStart: 'En geç başlangıç', lateFinish: 'En geç bitiş', totalFloat: 'Bolluk', freeFloat: 'Serbest bolluk', duration: 'Süre' };
 for (const keyName of [...GANTT_CPM_DATE_KEYS, ...GANTT_NUMERIC_KEYS])
-  test(`Gantt ${{ earlyStart: 'Erken Başlangıç', earlyFinish: 'Erken Bitiş', lateStart: 'Geç Başlangıç', lateFinish: 'Geç Bitiş', totalFloat: 'Toplam Bolluk', freeFloat: 'Serbest Bolluk', duration: 'Süre' }[keyName]} eksik veriyi üretmez; eşit uçlar ve boş ölçüt belirlenimlidir`, () => {
+  test(`Gantt ${columnLabels[keyName]} eksik veriyi üretmez; eşit uçlar ve boş ölçüt belirlenimlidir`, () => {
     const date = GANTT_CPM_DATE_KEYS.includes(keyName);
     const schedule = {
       earlyStart: '2026-09-10',
@@ -209,8 +182,8 @@ for (const keyName of [...GANTT_CPM_DATE_KEYS, ...GANTT_NUMERIC_KEYS])
   });
 
 for (const [label, field] of [
-  ['Toplam Bolluk', 'totalFloatDays'],
-  ['Serbest Bolluk', 'freeFloatDays']
+  ['Bolluk', 'totalFloatDays'],
+  ['Serbest bolluk', 'freeFloatDays']
 ])
   test(`Gantt ${label} negatif bolluğu biçimlenmiş metne veya sıfıra dönüştürmez`, () => {
     const state = filterState();
@@ -223,7 +196,7 @@ for (const [label, field] of [
       enter(inputs[1], '-1');
       click(button('Uygula'));
       assertRows(['a']);
-      assert.ok(document.querySelector('.gantt-task-row').textContent.includes('-3g'));
+      assert.ok(taskRow('Alfa görevi').textContent.includes('-3 g'));
     } finally {
       view.unmount();
     }
@@ -232,7 +205,7 @@ for (const [label, field] of [
 test('Gantt türetilmiş süzgeçler fasetler, arama, öncelik, sorumlu, durum, ilerleme ve kritik kapsamıyla birleşir', () => {
   const view = mountDom(GanttScreen, {}, filterState());
   try {
-    openColumn('Toplam Bolluk', 'Eşit');
+    openColumn('Bolluk', 'Eşit');
     enter(document.querySelector('input[type="number"]'), '0');
     click(button('Uygula'));
     assertRows(['c']);
@@ -249,11 +222,11 @@ test('Gantt türetilmiş süzgeçler fasetler, arama, öncelik, sorumlu, durum, 
       click(button('Uygula'));
       assertRows(['c']);
     }
-    openColumn('%', 'Eşit');
+    openColumn('İlerleme', 'Eşit');
     enter(document.querySelector('input[type="number"]'), '100');
     click(button('Uygula'));
     assertRows(['c']);
-    openColumn('Geç Bitiş', 'Arası');
+    openColumn('En geç bitiş', 'Arası');
     pick('2026-09-14');
     pick('2026-09-14', 1);
     click(button('Uygula'));
@@ -266,25 +239,22 @@ test('Gantt türetilmiş süzgeçler fasetler, arama, öncelik, sorumlu, durum, 
     assertRows(['c']);
     click(button('Kritik'));
     assertRows(['c']);
-    assert.equal(document.querySelectorAll('[title="Kritik CPM görevi"]').length, 1);
-    assert.ok(document.querySelector('.gantt-bar').style.boxShadow);
-    click(button('Sorumluya göre'));
+    assert.equal(document.querySelectorAll('.gantt-bar.is-critical').length, 1);
+    click(button('Tümü'));
     assertRows(['c']);
-    assert.equal(document.querySelectorAll('.gantt-group-header').length, 1);
-    click(document.querySelector('.gantt-group-header'));
-    assert.equal(document.querySelectorAll('.gantt-task-row').length, 0);
+    assert.equal(document.querySelectorAll('.gantt-bar.is-critical').length, 1);
+    chooseInViewMenu('Sorumlu');
+    assertRows(['c']);
+    assert.equal(branchRows().length, 1);
+    click(branchRows()[0].querySelector('.plan-fold'));
+    assert.equal(taskRows().length, 0);
     assert.equal(document.querySelectorAll('.gantt-bar').length, 0);
-    click(document.querySelector('.gantt-group-header'));
+    click(branchRows()[0].querySelector('.plan-fold'));
     assertRows(['c']);
-    click(button('Filtreleri temizle'));
+    click(button('Süzgeçleri temizle'));
     assert.equal(rowNames().length, tasks.length);
     assert.equal(document.querySelectorAll('.col-th-filter.has-filter').length, 0);
-    assert.equal(
-      [...document.querySelectorAll('button')].some(
-        (node) => node.textContent.trim() === 'Filtreleri temizle'
-      ),
-      false
-    );
+    assert.equal(document.querySelectorAll('[aria-label="Süzgeçleri temizle"]').length, 0);
     assert.equal(document.querySelector('.topbar-search input').value, '');
   } finally {
     view.unmount();
@@ -294,12 +264,7 @@ test('Gantt türetilmiş süzgeçler fasetler, arama, öncelik, sorumlu, durum, 
 test('Gantt süre ve CPM sıralaması gerçek değerleri kullanır; eksik süre sıfır gösterilmez', () => {
   const view = mountDom(GanttScreen, {}, filterState());
   try {
-    showColumn('Süre');
-    assert.ok(
-      [...document.querySelectorAll('.gantt-task-row')]
-        .find((row) => row.textContent.includes('Çizelgesiz görev'))
-        .textContent.includes('—')
-    );
+    assert.doesNotMatch(taskRow('Çizelgesiz görev').querySelector('.gantt-table').textContent, /\b0 g/);
     openColumn('Süre', 'Arası');
     enter(document.querySelectorAll('input[type="number"]')[0], '0');
     click(button('Uygula'));
@@ -309,15 +274,15 @@ test('Gantt süre ve CPM sıralaması gerçek değerleri kullanır; eksik süre 
     openColumn('Süre');
     click(button('Büyükten küçüğe'));
     assertRows(['c', 'b', 'a', 'd']);
-    openColumn('Erken Bitiş');
+    openColumn('En erken bitiş');
     click(button('Eskiden yeniye'));
     assertRows(['d', 'a', 'b', 'c']);
-    assert.equal(document.querySelectorAll('.dep-arrow').length, 1);
+    assert.equal(document.querySelectorAll('.gantt-links g').length, 1);
     openColumn('Başlangıç', 'Sonra');
     pick('2026-09-03');
     click(button('Uygula'));
     assertRows(['d', 'b', 'c']);
-    assert.equal(document.querySelectorAll('.dep-arrow').length, 0);
+    assert.equal(document.querySelectorAll('.gantt-links g').length, 0);
   } finally {
     view.unmount();
   }
@@ -326,7 +291,7 @@ test('Gantt süre ve CPM sıralaması gerçek değerleri kullanır; eksik süre 
 test('Gantt aralık girdisi ters veya geçersiz tarihi işleme almaz; Escape içteki takvimi kapatır', () => {
   const view = mountDom(GanttScreen, {}, filterState());
   try {
-    openColumn('Erken Başlangıç', 'Arası');
+    openColumn('En erken başlangıç', 'Arası');
     pick('2026-09-03');
     const to = document.querySelectorAll('.date-input-shell input')[1];
     enter(to, '01/09/2026');
@@ -338,7 +303,7 @@ test('Gantt aralık girdisi ters veya geçersiz tarihi işleme almaz; Escape iç
     pick('2026-09-03', 1);
     click(button('Uygula'));
     assertRows(['b']);
-    openColumn('Erken Başlangıç');
+    openColumn('En erken başlangıç');
     click(button('Takvimden tarih seç'));
     key('Escape');
     assert.ok(document.querySelector('.col-filter-pop'));
@@ -362,7 +327,7 @@ test('Gantt çizelge güncellenince türetilmiş süzgeci yeniler ve çalışma 
   const state = filterState();
   const view = mountDom(GanttScreen, {}, state);
   try {
-    openColumn('Toplam Bolluk', 'Eşit');
+    openColumn('Bolluk', 'Eşit');
     enter(document.querySelector('input[type="number"]'), '0');
     click(button('Uygula'));
     assertRows(['c']);
@@ -379,20 +344,19 @@ test('Gantt çizelge güncellenince türetilmiş süzgeci yeniler ve çalışma 
     state.workspace = { ...state.workspace, tasks: [tasks[4]] };
     view.render();
     assert.deepEqual(rowNames(), []);
-    click(button('Filtreleri temizle'));
+    click(button('Süzgeçleri temizle'));
     assert.deepEqual(rowNames(), ['Çizelgesiz görev']);
-    assert.ok(document.body.textContent.includes('1 / 1 görev'));
   } finally {
     view.unmount();
   }
 });
 
 for (const [label, field] of [
-  ['Toplam Bolluk', 'totalFloatDays'],
-  ['Serbest Bolluk', 'freeFloatDays'],
+  ['Bolluk', 'totalFloatDays'],
+  ['Serbest bolluk', 'freeFloatDays'],
   ['Süre', 'plannedDurationDays']
 ])
-  test(`Gantt ${label} sıralaması eksikleri iki yönde sona koyar, sıfırı ve eşitlerin sırasını korur`, () => {
+  test(`Gantt ${label} sıralaması eksikleri iki yönde sona koyar, sıfırı ve eşitlerin ekrandaki başlangıç sırasını korur`, () => {
     const data = [tasks[4], tasks[0], tasks[3], tasks[1], tasks[2]].map((task) => ({ ...task, proje: 'Proje A', projectId: 'p1' }));
     const state = filterState(data);
     const values = { a: field === 'plannedDurationDays' ? 2 : -3, b: 0, c: 10, d: 0 };
@@ -405,10 +369,10 @@ for (const [label, field] of [
     try {
       openColumn(label);
       click(button('Küçükten büyüğe'));
-      assertRows(field === 'plannedDurationDays' ? ['d', 'b', 'a', 'c', 'e'] : ['a', 'd', 'b', 'c', 'e']);
+      assertRows(field === 'plannedDurationDays' ? ['b', 'd', 'a', 'c', 'e'] : ['a', 'b', 'd', 'c', 'e']);
       openColumn(label);
       click(button('Büyükten küçüğe'));
-      assertRows(field === 'plannedDurationDays' ? ['c', 'a', 'd', 'b', 'e'] : ['c', 'd', 'b', 'a', 'e']);
+      assertRows(field === 'plannedDurationDays' ? ['c', 'a', 'b', 'd', 'e'] : ['c', 'b', 'd', 'a', 'e']);
     } finally {
       view.unmount();
     }
@@ -421,7 +385,7 @@ test('Gantt Bugün süzgeci gece yarısında satırları, çubukları, sayacı v
   state.schedule.tasks.b = { ...state.schedule.tasks.b, earlyStart: '2026-11-06' };
   const view = mountDom(GanttScreen, {}, state);
   try {
-    openColumn('Erken Başlangıç', 'Hızlı');
+    openColumn('En erken başlangıç', 'Hızlı');
     click(button('Bugün', document.querySelector('.col-filter-pop')));
     click(button('Uygula'));
     assertRows(['a']);
@@ -439,8 +403,8 @@ test('Gantt Bugün süzgeci gece yarısında satırları, çubukları, sayacı v
 const { calendarTasks } = await import('./helpers/columnFilterFixtures.mjs');
 for (const [label, field] of [
   ['Başlangıç', 'plannedStart'], ['Bitiş', 'plannedFinish'], ['Termin', 'targetFinish'],
-  ['Erken Başlangıç', 'earlyStart'], ['Erken Bitiş', 'earlyFinish'],
-  ['Geç Başlangıç', 'lateStart'], ['Geç Bitiş', 'lateFinish']
+  ['En erken başlangıç', 'earlyStart'], ['En erken bitiş', 'earlyFinish'],
+  ['En geç başlangıç', 'lateStart'], ['En geç bitiş', 'lateFinish']
 ])
   test(`Gantt ${label} geçen hafta ve geçen ay seçimlerini satır, çubuk ve sayaçla birlikte uygular`, (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 5, 12) });
@@ -494,7 +458,7 @@ for (const [now, preset, first, second, beforeIds, afterIds] of [
     for (const id of ['a', 'b', 'c', 'd']) state.schedule.tasks[id] = { ...state.schedule.tasks[id], earlyStart: id === 'a' ? first : id === 'b' ? second : null };
     const view = mountDom(GanttScreen, {}, state);
     try {
-      openColumn('Erken Başlangıç', 'Hızlı');
+      openColumn('En erken başlangıç', 'Hızlı');
       click(button(preset));
       click(button('Uygula'));
       assertRows(beforeIds);
@@ -510,13 +474,12 @@ test('Gantt tarihsiz görevlerde yedek gün aralığını gece yarısında ileri
   const data = [{ ...tasks[4], plannedStart: null, plannedFinish: null, targetFinish: null }];
   const view = mountDom(GanttScreen, {}, filterState(data));
   try {
-    assert.equal(document.querySelector('.gantt-day-cell .dnum').textContent, '30');
-    assert.equal(document.querySelector('.gantt-day-cell .dmon').textContent, 'Kasım 2026');
+    assert.equal(document.querySelector('.gantt-day').textContent, '30');
+    assert.equal(document.querySelector('.gantt-month').textContent, 'Kasım');
     React.act(() => t.mock.timers.tick(2000));
-    assert.equal(document.querySelector('.gantt-day-cell .dnum').textContent, '1');
-    assert.equal(document.querySelector('.gantt-day-cell .dmon').textContent, 'Aralık 2026');
-    assert.ok(document.querySelector('.gantt-today-marker'));
-    assert.equal(document.querySelector('.gantt-today-marker').style.left, '14px');
+    assert.equal(document.querySelector('.gantt-day').textContent, '1');
+    assert.equal(document.querySelector('.gantt-month').textContent, 'Aralık 2026');
+    assert.equal(document.querySelector('.gantt-today').style.left, '14px');
   } finally {
     view.unmount();
   }
@@ -561,7 +524,7 @@ for (const delayed of ['derived', 'planned', 'both'])
     const view = mountDom(GanttScreen, {}, state);
     try {
       if (delayed !== 'planned') {
-        openColumn('Erken Başlangıç', 'Hızlı');
+        openColumn('En erken başlangıç', 'Hızlı');
         click(button('Bugün', document.querySelector('.col-filter-pop')));
         click(button('Uygula'));
       }

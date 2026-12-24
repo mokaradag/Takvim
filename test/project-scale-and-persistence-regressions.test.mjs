@@ -4,11 +4,11 @@ import test from 'node:test';
 
 import {
   ARCHIVED_PROJECT_TYPE_CODES,
-  groupProjectsByType,
   isArchivedProject,
   projectTypeMeta,
   visibleProjects
 } from '../src/domain/projectTypes.js';
+import { groupRowsByType, projectRows } from '../src/features/project/projectRows.js';
 import { normalizeActualChanges } from '../src/data/api/createApiRepository.js';
 import { hydrateKnownVersions } from '../src/state/persistence.js';
 
@@ -34,12 +34,12 @@ test('tamamlanan ve kapatılan proje türleri başlangıçta gizlenir', () => {
 });
 
 test('proje türü kataloğu grupları profesyonel simge bilgisiyle üretir', () => {
-  const groups = groupProjectsByType([
+  const groups = groupRowsByType(projectRows({ tasks: [], projects: [
+    { id: '3', name: 'Üç', projectTypeCode: 'UR' },
     { id: '1', name: 'Bir', projectTypeCode: 'GP' },
-    { id: '2', name: 'İki', projectTypeCode: 'GP' },
-    { id: '3', name: 'Üç', projectTypeCode: 'UR' }
-  ]);
-  assert.equal(groups.find((group) => group.code === 'GP').projects.length, 2);
+    { id: '2', name: 'İki', projectTypeCode: 'GP' }
+  ] }));
+  assert.deepEqual(groups.map((group) => [group.type.code, group.rows.length]), [['GP', 2], ['UR', 1]]);
   assert.equal(projectTypeMeta('GP').icon, 'Sparkle');
   assert.equal(projectTypeMeta('UR').icon, 'Settings');
 });
@@ -121,7 +121,7 @@ test('uzun proje ve personel seçim noktaları canlı arama bileşenini kullanı
   for (const path of [
     'src/components/shell/AppShell.jsx',
     'src/components/shell/ProjectCreateDialog.jsx',
-    'src/features/project/ProjectWorkspaceView.jsx',
+    'src/features/project/ProjectDefinition.jsx',
     'src/features/task-detail/TaskComposer.jsx',
     'src/features/task-detail/TaskDrawer.jsx',
     'src/features/team/TeamParts.jsx'
@@ -154,7 +154,7 @@ test('kurumsal proje sorumlusu PROJECT_MANAGER rolünden eşitlenir ve arayüzde
     /LeadSicil\s*=\s*ISNULL\(manager\.Sicil,\s*target\.LeadSicil\)/
   );
   assert.match(source('src/server/repository/corporateQueries.js'), /RoleCode\s*=\s*'PROJECT_MANAGER'/);
-  assert.match(source('src/features/project/ProjectWorkspaceView.jsx'), /PROJECT_MANAGER rolünden otomatik alınır/);
+  assert.match(source('src/features/project/ProjectDefinition.jsx'), /PROJECT_MANAGER rolünden otomatik alınır/);
 });
 
 test('temiz kurulum betiği PPTS rolünü doğrudan doğru görünümle oluşturur', () => {

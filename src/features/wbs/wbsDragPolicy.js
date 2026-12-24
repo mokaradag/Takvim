@@ -11,8 +11,6 @@ import { compareWbsNodes } from '../../domain/selectors/wbsSelectors.js';
  *  - `before` / `after` → düğüm hedefin KARDEŞİ yapılır ve sıraya yerleşir.
  */
 
-export const WBS_DROP_POSITIONS = Object.freeze(['before', 'inside', 'after']);
-
 const MESSAGES = Object.freeze({
   WBS_NODE_NOT_FOUND: 'Taşınacak dağılım düğümü bulunamadı.',
   WBS_TARGET_NOT_FOUND: 'Hedef dağılım düğümü bulunamadı.',
@@ -26,14 +24,6 @@ const MESSAGES = Object.freeze({
 
 function reject(code) {
   return { ok: false, code, message: MESSAGES[code] || 'Taşıma doğrulanamadı.' };
-}
-
-/** Aynı üst düğüme bağlı kardeşler, ağaçtaki görüntü sırasıyla döner. */
-export function wbsSiblings(wbs, parentId) {
-  return (wbs || [])
-    .filter((node) => node.parentId === parentId)
-    .slice()
-    .sort(compareWbsNodes);
 }
 
 /**
@@ -69,10 +59,8 @@ function indexChildren(index, parentId) {
 /**
  * Düğümün kardeşleri arasındaki sırası ve kardeş sayısı.
  *
- * Satır çizimi bunu dizinden okur. `wbsSiblings` her çağrıda bütün ağacı
- * süzüp sıralar; 38 bin düğümlük kurumsal ağaçta satır başına iki kez
- * çağrılması "Tümünü aç" sonrasında çizimi fiilen O(n²) yapıyor ve sayfayı
- * donmuş gösteriyordu.
+ * Dizinden okunur; ağacın tamamını süzüp sıralamak 38 bin düğümlük kurumsal
+ * ağaçta her menü açılışını ve taşımayı bekletirdi.
  */
 export function wbsSiblingPlacement(index, node) {
   if (!node || node.parentId == null) return { index: -1, count: 0 };
@@ -114,7 +102,7 @@ export function resolveWbsDrop(wbs, { dragId, targetId, position = 'inside' } = 
   if (!target) return reject('WBS_TARGET_NOT_FOUND');
   if (node.id === target.id) return reject('WBS_DROP_ON_SELF');
   if (node.parentId == null) return reject('WBS_ROOT_REPARENT_FORBIDDEN');
-  if (node.projectId !== target.projectId) return reject('CROSS_PROJECT_WBS_PARENT');
+  if (String(node.projectId) !== String(target.projectId)) return reject('CROSS_PROJECT_WBS_PARENT');
 
   if (indexDescendantIds(lookup, node.id).has(target.id)) return reject('WBS_REPARENT_TO_DESCENDANT');
 

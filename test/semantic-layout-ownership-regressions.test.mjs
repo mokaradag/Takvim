@@ -13,13 +13,12 @@ function read(relativePath) {
 }
 
 test("alan Gantt yüksekliği sabit satır içi yükseklik yerine özellik CSS dosyasına aittir", () => {
-  const gantt = read('src/features/gantt/GanttView.jsx');
-  const wbsGantt = read('src/features/gantt/WbsGanttView.jsx');
-  const css = read('src/app/styles/features.css');
+  const board = read('src/features/gantt/GanttBoard.jsx');
+  const css = read('src/app/styles/plan.css');
 
-  assert.doesNotMatch(gantt, /height:\s*['"]calc\(100vh - 240px\)['"]/);
-  assert.doesNotMatch(wbsGantt, /height:\s*['"]calc\(100vh - 240px\)['"]/);
-  assert.match(css, /\.gantt-chart-host \.gantt-wrap\s*\{[^}]*flex:\s*1 1 0;[^}]*height:\s*auto;[^}]*min-height:\s*var\(--workspace-scroll-min\);/s);
+  assert.doesNotMatch(board, /calc\(100v?h|100dvh/);
+  assert.match(css, /\.plan-page\s*\{[^}]*height:\s*100%;[^}]*min-height:\s*0;/s);
+  assert.match(css, /\.plan-sheet\s*\{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*var\(--workspace-scroll-min\);/s);
 });
 
 test("görev tablosu esnek boyutu anlamsaldır; satır içi azami yükseklik bunu aşamaz", () => {
@@ -53,6 +52,6 @@ test("açık sütun süzgeci kendi başlığını kardeş sabit başlıkların �
 
   assert.match(shared, /filterable-th\$\{open \? ' is-filter-open' : ''\}/);
   assert.match(css, /\.tbl thead th\.filterable-th\.is-filter-open\s*\{\s*z-index:\s*var\(--z-popover\);\s*\}/s);
-  assert.match(css, /\.col-filter-pop,[\s\S]*?z-index:\s*var\(--z-popover\);/);
+  assert.match(css, /\.col-filter-pop\s*\{\s*z-index:\s*var\(--z-popover\);/);
   assert.doesNotMatch(css, /th:has\(\.col-filter-pop\)/);
 });

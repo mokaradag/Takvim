@@ -229,10 +229,10 @@ test('kurumsal mavi yalnız üst çubuktadır; tablo başlığı kendi yüzeyind
 test('kart, grafik, tablo, Kanban ve takvim başlıklarında dolgulu mavi şerit yoktur', () => {
   const components = read('src/app/styles/components.css');
   for (const secici of ['.card-head-wrap', '.card > .row:first-child:has(.card-title)', '.band-head', '.kanban-col-head', '.stat .label']) {
-    for (const css of [globals, components]) assert.equal(bildirimDegeri(css, secici, 'background'), undefined, secici);
+    for (const css of [globals, components, read('src/app/styles/kanban.css')]) assert.equal(bildirimDegeri(css, secici, 'background'), undefined, secici);
   }
-  for (const secici of ['.tbl thead th', '.cal-head', '.gantt-left-head', '.gantt-day-strip']) {
-    assert.equal(bildirimDegeri(globals, secici, 'background'), 'var(--table-head-bg)', secici);
+  for (const [css, secici] of [[globals, '.tbl thead th'], [read('src/app/styles/calendar.css'), '.cal-head'], [read('src/app/styles/plan.css'), '.gantt-head .gantt-time']]) {
+    assert.equal(bildirimDegeri(css, secici, 'background'), 'var(--table-head-bg)', secici);
   }
   // Başlık yerel bir koyu yüzey değildir: tema belirteçlerini yeniden tanımlamaz.
   postcss.parse(components).walkDecls('--text', (bildirim) => assert.notEqual(bildirim.value, '#fff', bildirim.parent.selector));
@@ -409,5 +409,26 @@ test('yönetim başlığındaki uyarılar kart yüzeyinde okunur', () => {
   }
   for (const theme of [light, dark]) {
     assert.ok(contrast(parseColor(token(theme, '--status-blocked-ink')), parseColor(token(theme, '--bg-elev'))) >= 4.5);
+  }
+});
+
+test('Gantt çubuğunun kenarı ve gecikme işareti iki temada da zeminden en az 3:1 ayrılır', () => {
+  const plan = read('src/app/styles/plan.css');
+  assert.equal(bildirimDegeri(plan, '.gantt-bar', 'border'), '1px solid var(--mark)');
+  for (const [label, theme] of [['açık', light], ['koyu', dark]]) {
+    const ground = parseColor(token(theme, '--bg-elev'));
+    for (const mark of ['--viz-todo-line', '--status-progress', '--status-done', '--status-overdue']) {
+      const ratio = contrast(parseColor(token(theme, mark)), ground);
+      assert.ok(ratio >= 3, `${label} tema ${mark} ${ratio.toFixed(2)}:1`);
+    }
+  }
+});
+
+test('simge tonları iki temada da metin karşıtlığını sağlar', () => {
+  for (const [label, theme] of [['açık', light], ['koyu', dark]]) {
+    for (const tone of ['--tone-blue', '--tone-teal', '--tone-amber', '--tone-violet', '--tone-today']) {
+      const ratio = contrast(parseColor(token(theme, tone)), parseColor(token(theme, '--bg-elev')));
+      assert.ok(ratio >= 4.5, `${label} tema ${tone} ${ratio.toFixed(2)}:1`);
+    }
   }
 });

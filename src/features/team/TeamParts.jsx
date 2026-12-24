@@ -3,7 +3,7 @@ import { Icons } from '../../components/icons';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import { InfoButton } from '../../components/ui-extras';
 import { fmtAxisDate } from '../../scheduling/dates';
-import { TaskMark } from '../dashboard/widgets/parts.jsx';
+import { TaskMark, useHome } from '../dashboard/widgets/parts.jsx';
 import { AssignSelect } from './AssignSelect.jsx';
 import { TEAM_VIEWS } from './teamViews.js';
 
@@ -74,20 +74,9 @@ export function TeamFacts({ open, late, unowned, uncertain, clashes, peopleCount
   );
 }
 
-/** Hızlı atamanın sonucu ve geri alma eylemi. */
-export function TeamNotice({ notice, onDismiss }) {
-  if (!notice) return null;
-  return (
-    <p className={`team-notice${notice.failed ? ' is-failed' : ''}`} role={notice.failed ? 'alert' : 'status'}>
-      <span>{notice.text}</span>
-      {notice.undo && <button type="button" className="btn ghost sm" onClick={notice.undo}>Geri al</button>}
-      <button type="button" className="icon-btn" aria-label="Bildirimi kapat" onClick={onDismiss}><Icons.Close size={12} /></button>
-    </p>
-  );
-}
-
 /** Sorumlusu olmayan açık işler; kişi buradan atanır. */
-export function UnownedPool({ tasks, quickAssign, openTask, openDetail }) {
+export function UnownedPool({ tasks, quickAssign, openTask }) {
+  const { openDetail } = useHome();
   if (!tasks.length) return null;
   return (
     <section className="team-pool" aria-labelledby="team-pool-title">

@@ -1,0 +1,409 @@
+/* MERGEN Rota Takvim: ay ızgarası, gün penceresi ve gezinme
+
+   Hafta satırları eşit boydadır; işler satırın üstünde şeritlere oturur ve
+   satır boyunu değiştirmez. Şerit adımı (`--cal-step`), ilk şeridin yeri
+   (`--cal-top`) ve alt boşluk (`--cal-foot`) burada tanımlanır; CalendarGrid.jsx
+   sığan şerit sayısını bu değerlerden okur. */
+
+.calendar-toolbar {
+  position: relative;
+  z-index: var(--z-sticky);
+}
+
+.calendar-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.calendar-undated {
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.cal-mp-select {
+  height: 34px;
+  padding: 0 28px 0 11px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--r-md);
+  background-color: var(--bg-elev);
+  background-image:
+    linear-gradient(45deg, transparent calc(50% - 0.8px), var(--text-muted) calc(50% - 0.8px) calc(50% + 0.8px), transparent calc(50% + 0.8px)),
+    linear-gradient(135deg, transparent calc(50% - 0.8px), var(--text-muted) calc(50% - 0.8px) calc(50% + 0.8px), transparent calc(50% + 0.8px));
+  background-position: calc(100% - 15px) 54%, calc(100% - 10px) 54%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  appearance: none;
+  cursor: pointer;
+}
+
+.cal-mp-select:hover { border-color: var(--text-dim); }
+
+/* Gövdeye taşınan panel araç çubuğunun (yapışkan katman) üstünde, kendi
+   tarih seçicisinin ve kipli pencerelerin altında çizilir. */
+.col-filter-pop.calendar-jump-popover {
+  position: fixed;
+  z-index: var(--z-popover);
+  width: min(280px, calc(var(--app-viewport-w, 100vw) - 16px));
+  padding: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* ── Izgara ─────────────────────────────────────────────────── */
+.calendar-scroll {
+  /* Yapışkan gün başlığı, araç çubuğunun açılır panelinin önüne geçmesin. */
+  isolation: isolate;
+  flex: 1 1 0;
+  min-height: var(--workspace-scroll-min);
+  min-width: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg-elev);
+}
+
+.cal {
+  --cal-row: 100px;
+  --cal-top: 29px;
+  --cal-step: 23px;
+  --cal-foot: 2px;
+
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.cal.cal-lg { --cal-row: 168px; }
+
+.cal-head,
+.cal-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.cal-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  flex: none;
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--table-head-bg);
+}
+
+.cal-head .dow {
+  padding: 8px 10px;
+  color: var(--table-head-fg);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.cal-week {
+  position: relative;
+  flex: 1 0 var(--cal-row);
+  min-height: var(--cal-row);
+}
+
+.cal-week + .cal-week { border-top: 1px solid var(--border); }
+.cal-cell { min-width: 0; }
+.cal-cell + .cal-cell { border-left: 1px solid var(--border); }
+.cal-cell.has-tasks { cursor: pointer; }
+.cal-cell.weekend { background: var(--cal-weekend-bg); }
+.cal-cell.holiday { background: var(--cal-holiday-bg); }
+.cal-cell.other { background: color-mix(in oklab, var(--bg) 70%, var(--bg-elev)); }
+
+.cal-day {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px 0 9px;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+button.cal-day:focus-visible { outline-offset: -2px; }
+.cal-cell.other .dnum { color: var(--text-dim); }
+
+.cal-cell.today .dnum {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: var(--accent-fill);
+  color: var(--accent-fg);
+  font-weight: 650;
+}
+
+.cal-holiday {
+  overflow: hidden;
+  color: var(--status-overdue-ink);
+  font-size: 12px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-more {
+  flex: none;
+  margin-left: auto;
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.cal-cell.has-tasks:hover .cal-more { text-decoration: underline; }
+
+/* ── İşler ──────────────────────────────────────────────────── */
+.cal-item {
+  position: absolute;
+  top: calc(var(--cal-top) + var(--lane) * var(--cal-step));
+  left: calc(var(--from) / 7 * 100% + 5px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: calc(var(--days) / 7 * 100% - 10px);
+  height: calc(var(--cal-step) - 3px);
+  padding: 0 5px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.cal-item > svg, .cal-item > i { flex: none; }
+
+.cal-item > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cal-item.is-termin:hover { background: var(--bg-hover); }
+.cal-item.is-done { color: var(--text-muted); }
+
+.cal-item.is-overdue {
+  color: var(--status-overdue-ink);
+  font-weight: 550;
+}
+
+.cal-item.is-plan {
+  --mark: var(--control-border);
+
+  border: 1px solid var(--mark);
+  background: color-mix(in oklab, var(--mark) 12%, var(--bg-elev));
+  color: var(--text);
+  font-weight: 450;
+}
+
+.cal-item.is-plan > i {
+  border: 1px solid var(--text);
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ev-color);
+}
+.cal-item.is-plan.is-in_progress { --mark: var(--status-progress); }
+.cal-item.is-plan.is-done { --mark: var(--status-done); }
+
+.cal-item.is-plan.is-overdue {
+  --mark: var(--status-overdue);
+
+  color: var(--status-overdue-ink);
+}
+.cal-item.is-plan:hover { background: color-mix(in oklab, var(--mark) 22%, var(--bg-elev)); }
+
+.cal-item.is-plan.is-before {
+  left: calc(var(--from) / 7 * 100%);
+  width: calc(var(--days) / 7 * 100% - 5px);
+  padding-left: 10px;
+  border-left: 0;
+  border-radius: 0 4px 4px 0;
+}
+
+.cal-item.is-plan.is-after {
+  width: calc(var(--days) / 7 * 100% - 5px);
+  border-right: 0;
+  border-radius: 4px 0 0 4px;
+}
+
+.cal-item.is-plan.is-before.is-after {
+  width: calc(var(--days) / 7 * 100%);
+  border-radius: 0;
+}
+
+.cal-item.is-renkli {
+  border-left: 2px solid var(--ev-color);
+  background: color-mix(in oklab, var(--ev-color) 14%, var(--bg-elev));
+  color: color-mix(in oklab, var(--ev-color) 45%, var(--text));
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.cal-item.is-renkli:hover { background: color-mix(in oklab, var(--ev-color) 22%, var(--bg-elev)); }
+
+/* ── Günün işleri ───────────────────────────────────────────── */
+.cal-day-pop {
+  width: 340px;
+  padding: 0 0 6px;
+  font-size: 13px;
+}
+
+.cal-day-pop header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 9px;
+  padding: 12px 16px 9px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elev);
+}
+
+.cal-day-pop header b {
+  font-size: 14px;
+  font-weight: 640;
+}
+
+.cal-day-pop header span { color: var(--text-muted); }
+
+.cal-day-error {
+  margin: 0;
+  padding: 0 12px 8px;
+  color: var(--status-overdue-ink);
+}
+
+.cal-day-pop ul {
+  margin: 0;
+  padding: 6px 6px 0;
+  list-style: none;
+}
+
+.cal-day-pop li button {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+
+.cal-day-pop li button:hover { background: var(--bg-hover); }
+
+.cal-day-pop li button > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.cal-day-pop li button > span:not(.avatar-stack) {
+  flex: 1;
+  min-width: 0;
+}
+
+.cal-day-pop li b {
+  display: block;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.cal-day-pop li small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.cal-day-pop li small span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-day-pop li small i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+/* Telefonda ad sığmaz: işler günün altında çizgiye iner, dokununca günün
+   listesi açılır. */
+@media (max-width: 720px) {
+  .calendar-navigation { display: contents; }
+
+  .cal {
+    --cal-row: 84px;
+    --cal-top: 30px;
+    --cal-step: 8px;
+    --cal-foot: 20px;
+  }
+
+  .cal-head .dow {
+    padding-inline: 0;
+    text-align: center;
+  }
+
+  .cal-day {
+    position: relative;
+    align-items: flex-start;
+    height: 100%;
+    padding: 6px 5px;
+  }
+
+  .cal-more {
+    position: absolute;
+    right: 5px;
+    bottom: 4px;
+    font-size: 12px;
+  }
+
+  .cal-cell.today .dnum { margin: -3px 0 0 -3px; }
+  .cal-holiday { display: none; }
+
+  .cal-item {
+    height: 5px;
+    padding: 0;
+    pointer-events: none;
+  }
+
+  .cal-item > * { display: none; }
+
+  .cal-item.is-termin {
+    --mark: var(--text-dim);
+    border-radius: 2px;
+    background: var(--mark);
+  }
+
+  .cal-item.is-termin.is-in_progress { --mark: var(--status-progress); }
+  .cal-item.is-termin.is-done { --mark: var(--status-done); }
+  .cal-item.is-termin.is-overdue { --mark: var(--status-overdue); }
+
+  .cal-item.is-renkli {
+    border: 0;
+    background: var(--ev-color);
+  }
+
+}
+
+@media (forced-colors: active) {
+  .cal-item { outline: 1px solid CanvasText; outline-offset: -1px; }
+}

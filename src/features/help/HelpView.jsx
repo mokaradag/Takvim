@@ -73,10 +73,11 @@ const CONTENT = {
   },
   wbs: {
     title: 'Projeler',
-    intro: 'Projelerin oluşturulduğu, temel bilgilerinin ve kullanılabilir etiketlerin yönetildiği tanım alanıdır.',
+    intro: 'Bütün projelerinizin durumunu gösterir; bir projeye tıklamak onun sayfasını açar.',
     points: [
-      'Yeni Proje ile proje kaydı oluşturun; proje kodu kurumsal projelerde kullanılabilir, serbest projelerde isteğe bağlıdır.',
-      'Kod, ad, sorumlu, veri tarihi, renk ve etiketleri yönetin.',
+      'Sütun başlıkları süzer ve sıralar. Düzeni Çizelge, Cetvel ve Odak arasında değiştirebilirsiniz.',
+      'Projenin sayfasında Özet sağlığı ve ana dalları, Ekip kişi başına haftalık yükü, Tanım kimlik bilgilerini ve etiketleri taşır.',
+      'Yeni proje düğmesiyle kayıt oluşturun; serbest projelerde kod isteğe bağlıdır.',
       'Etiketler görevlerde seçilebilir değerler olarak kullanılır.'
     ]
   },
@@ -84,25 +85,27 @@ const CONTENT = {
     title: 'Plan · Yapı',
     intro: 'Seçili projenin iş dağılım ağacıdır (WBS). Serbest projelerde ağacı siz kurarsınız; kurumsal projelerde ağaç CN43N kaynağından eşitlenir ve buradan değiştirilmez.',
     points: [
-      'Serbest projede düğüm ekleyin, yeniden adlandırın ve sürükleyerek hiyerarşiyi düzenleyin.',
+      'Serbest projede satırın solundaki tutamakla sürükleyin veya satır menüsünü kullanın. Başka dala taşımadan önce yeni kod ve etkilenen görevler sorulur.',
+      'Klavyede Insert alt düğüm ekler, F2 yeniden adlandırır, Alt+Shift+ok tuşları taşır.',
+      'Düzey düğmeleri ağacı düzey düzey açar. Odak düzeni seçili düğümün görevlerini yanında gösterir.',
       'Kurumsal projede görevlerinizi mevcut düğümlere bağlayabilirsiniz.',
       'Portföy görünümündeyken önce bir proje seçin.'
     ]
   },
   takvim: {
     title: 'Plan · Takvim',
-    intro: 'Görevleri aylık takvim üzerinde görsel olarak izlemek için kullanılır. Hafta sonları ve resmi tatiller çalışma takvimine göre ayırt edilir.',
-    points: ['Ay ve yıl seçerek dönemler arasında ilerleyin.', 'Görev kartına tıklayarak ayrıntı panelini açın.', 'Planlama yaparken çalışma günü dışı uyarılarını dikkate alın.']
+    intro: 'Bir ayın işlerini tek ekranda gösterir. Hafta sonları ve resmi tatiller çalışma takvimine göre ayrılır.',
+    points: ['Termin düzeni işi termin gününde gösterir. Termin yoksa planlanan bitişi kullanır. Plan düzeni çok günlük işi günler boyunca çizer.', 'Gün numarasına veya “+n” yazısına tıklayarak o günün bütün işlerini açın.', 'İşe tıklayarak görev penceresini açın.', 'Ay ve yıl seçerek ya da ok tuşlarıyla dönemler arasında ilerleyin.']
   },
   gantt: {
     title: 'Plan · Gantt',
-    intro: 'Zaman çizelgesini, WBS yapısını, sorumluları, bağımlılıkları ve kritik yolu birlikte incelemek için kullanılır.',
-    points: ['Çubuğa tıklayarak görevi açın; tarihleri, süreyi ve ilişkileri orada düzenleyin. Boş alanı sürüklemek zaman çizelgesini kaydırır.', 'Turuncu kesikli çizgi bugünü, noktalı çizgi termini gösterir; geciken görevin terminindeki noktalar kırmızıdır. Elmas, kilometre taşıdır.', 'Uzun projelerde Yıl ve Ay ölçeğini kullanın, Açık ile biten işleri gizleyin. Çubuk ekran dışındaysa satırın kenarındaki tarih sizi oraya götürür.', 'Tarih aralığını elle seçebilir veya Otomatik seçeneğiyle görevlerin kapsadığı döneme dönebilirsiniz.', 'Proje görünümünde WBS ile Sorumlu / Kritik Yol görünümleri arasında geçiş yapın.', 'FS, SS, FF ve SF ilişkileri ile pozitif gecikme (lag) veya negatif öne çekme (lead) tanımlanabilir.', 'Görev ipuçlarında sorumluların fotoğraf ve adlarını, Sorumluya göre görünümünde grup avatarlarını izleyin.', 'Gantt içeriği kendi alanında yatay ve dikey kaydırılır; sayfanın bütünü gereksiz yere kaymaz.']
+    intro: 'Zaman çizelgesini, WBS yapısını, sorumluları, bağımlılıkları ve kritik yolu birlikte gösterir.',
+    points: ['İlk tıklama görevi seçer, ikincisi görev penceresini açar. Boş alanı basılı tutup sürüklemek çizelgeyi kaydırır.', 'Seçili çubuğun ucunu sürüklemek yalnız plan tarihlerini değiştirir. Kaydet demeden hiçbir şey yazılmaz. Termin ayrı değiştirilir. Termini değiştirme yetkiniz yoksa satır menüsünden talep gönderin.', 'Turuncu kesikli çizgi bugünü, noktalı çizgi termini, kırmızı çizgi gecikmeyi gösterir. Elmas, kilometre taşıdır; çubuğun altındaki koyu çizgi kritik yoldur.', 'Görünüm panelinden gruplama, sütun, çizgi ve tarih aralığı seçin; işaretlerin anlamı da oradadır.', 'Eklediğiniz her sütun başlığından süzülür ve sıralanır.', 'Uzun projelerde Yıl ve Ay ölçeğini kullanın, Açık ile biten işleri gizleyin. Çubuk ekran dışındaysa satırın kenarındaki tarih sizi oraya götürür.', 'FS, SS, FF ve SF ilişkileri ile pozitif gecikme (lag) veya negatif öne çekme (lead) görev penceresinde tanımlanır.']
   },
   kanban: {
     title: 'Plan · Kanban',
-    intro: 'Görevlerin durum bazlı akışını izlemek ve işin hangi aşamada biriktiğini görmek için kullanılır.',
-    points: ['Görev, proje, sorumlu veya etiket arayın; Direktörlük → Müdürlük → Birim süzgeçleriyle daraltın.', 'Liste ve Kanban aynı kurumsal seçimi paylaşır; Filtreleri temizle seçimi sıfırlar.', 'Görevleri durum kolonlarında izleyin.', 'Kartlara tıklayarak görev ayrıntılarını açın.', 'Proje seçimi değiştiğinde pano otomatik olarak seçili projenin görevlerine geçer.']
+    intro: 'İşlerin hangi aşamada biriktiğini gösterir.',
+    points: ['Kartı sürükleyerek veya kart menüsünden durumunu değiştirin. Yapılacak’a dönen işin gerçekleşen tarihleri silinir, ilerlemesi %0 olur.', 'Akış düzeni Yapılacak işleri Planlandı, Öncül bekliyor ve Hazır olarak ayırır. Bu sütunlar tarih ve öncüllerden hesaplanır.', 'Akış düzenindeki Görünüm düğmesinden kulvar, kişi başına iş sınırı ve açık sütunları seçin.', 'Görev, proje, sorumlu veya etiket arayın; Direktörlük → Müdürlük → Birim süzgeçleriyle daraltın.', 'Liste ve Kanban aynı kurumsal seçimi paylaşır; Filtreleri temizle seçimi sıfırlar.']
   },
   rapor: {
     title: 'Raporlar',

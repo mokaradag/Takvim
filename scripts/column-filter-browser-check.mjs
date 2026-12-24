@@ -176,89 +176,52 @@ try {
   }
   for (const label of ['Başlangıç', 'Bitiş', 'Termin']) await verifyTablePresets(page.locator('table.tbl'), label);
   await page.getByRole('button', { name: 'Gantt', exact: true }).click();
-  await page.locator('.gantt-task-row').first().waitFor();
-  await page.getByRole('button', { name: 'Sütunları yönet', exact: true }).click();
-  for (const label of [
-    'Termin',
-    'Erken Başlangıç',
-    'Erken Bitiş',
-    'Geç Başlangıç',
-    'Geç Bitiş',
-    'Toplam Bolluk',
-    'Serbest Bolluk',
-    'Süre'
-  ])
-    await page
-      .locator('.gantt-cols-pop label')
-      .filter({ hasText: new RegExp(`^${label}$`) })
-      .getByRole('checkbox')
-      .check();
-  await page.locator('.topbar-search input').click();
-  const ganttHead = page.locator('.gantt-left-head');
-  const allNames = await page.locator('.gantt-task-row .tr-name').allTextContents();
-  for (const label of ['Erken Başlangıç', 'Erken Bitiş', 'Geç Başlangıç', 'Geç Bitiş']) {
-    const labels = await ganttHead.locator('.col-th-btn > span:first-child').allTextContents();
-    const index = labels.indexOf(label) - 1;
-    const original = await page
-      .locator('.gantt-task-row')
-      .evaluateAll(
-        (rows, index) =>
-          rows.map((row) => ({
-            name: row.querySelector('.tr-name').textContent,
-            date: row.querySelectorAll('.tr-date')[index].textContent
-          })),
-        index
-      );
+  // Gantt'ın açılış tablosu yalındır; sınanan sütunlar “Görünüm” panelinden açılır.
+  await page.locator('.gantt-row[aria-selected]').first().waitFor();
+  await page.locator('.plan-toolbar').getByRole('button', { name: 'Görünüm', exact: true }).click();
+  const view = page.getByRole('dialog', { name: 'Gantt görünümü' });
+  await view.getByRole('button', { name: /^Sütunlar/ }).click();
+  const dateColumns = ['Başlangıç', 'Bitiş', 'Termin', 'En erken başlangıç', 'En erken bitiş', 'En geç başlangıç', 'En geç bitiş'];
+  const numberColumns = ['Toplam bolluk', 'Serbest bolluk', 'Süre'];
+  for (const label of [...dateColumns, ...numberColumns])
+    await view.getByRole('checkbox', { name: label, exact: true }).check();
+  await page.keyboard.press('Escape');
+  const ganttHead = page.locator('.gantt-head');
+  // Başlık ve satır hücreleri aynı sıradadır; ilki görev adıdır.
+  const ganttRows = async (label) => {
+    const index = await funnel(ganttHead, label).evaluate((node) => {
+      const cell = node.closest('[role="columnheader"]');
+      return [...cell.parentElement.children].indexOf(cell);
+    });
+    return page.locator('.gantt-row[aria-selected]').evaluateAll((rows, index) => rows.map((row) => ({
+      name: row.querySelector('.gantt-name').textContent.trim(),
+      value: row.querySelector('.gantt-table').children[index].textContent.trim()
+    })), index);
+  };
+  const names = (rows) => rows.map((row) => row.name).sort();
+  for (const label of dateColumns.slice(3)) {
+    const original = await ganttRows(label);
     for (const mode of ['Önce', 'Sonra', 'Arası']) {
       await open(label, ganttHead, mode);
       await pick(from);
       if (mode === 'Arası') await pick(to, 1);
-      assert.deepEqual(await page.locator('.gantt-task-row .tr-name').allTextContents(), allNames, 'Uygula öncesinde Gantt görev kümesi değişmemelidir.');
+      assert.deepEqual(await ganttRows(label), original, 'Uygula öncesinde Gantt görev kümesi değişmemelidir.');
       await apply();
-      const expected = original
-        .filter((row) => {
-          const day = isoDate(row.date);
-          return (
-            day &&
-            (mode === 'Önce'
-              ? day <= from
-              : mode === 'Sonra'
-                ? day >= from
-                : day >= from && day <= to)
-          );
-        })
-        .map((row) => row.name);
-      assert.deepEqual(
-        (await page.locator('.gantt-task-row .tr-name').allTextContents()).sort(),
-        expected.sort(),
-        `${label} ${mode}`
-      );
+      const expected = original.filter((row) => {
+        const day = isoDate(row.value);
+        return day && (mode === 'Önce' ? day <= from : mode === 'Sonra' ? day >= from : day >= from && day <= to);
+      });
+      assert.deepEqual(names(await ganttRows(label)), names(expected), `${label} ${mode}`);
       await open(label, ganttHead);
       await popup.getByRole('button', { name: 'Temizle', exact: true }).click();
-      assert.equal(await page.locator('.gantt-task-row').count(), allNames.length);
+      assert.equal((await ganttRows(label)).length, original.length);
       checks++;
     }
   }
-  for (const label of ['Başlangıç', 'Bitiş', 'Termin', 'Erken Başlangıç', 'Erken Bitiş', 'Geç Başlangıç', 'Geç Bitiş']) {
-    const labels = await ganttHead.locator('.col-th-btn > span:first-child').allTextContents();
-    const index = labels.indexOf(label) - 1;
-    await verifyPresets(label, ganttHead, () => page.locator('.gantt-task-row').evaluateAll((rows, index) => rows.map((row) => ({
-      name: row.querySelector('.tr-name').textContent, date: row.querySelectorAll('.tr-date')[index].textContent
-    })), index));
-  }
-  for (const label of ['Toplam Bolluk', 'Serbest Bolluk', 'Süre']) {
-    const labels = await ganttHead.locator('.col-th-btn > span:first-child').allTextContents();
-    const index = labels.indexOf(label) - 1;
-    const original = await page
-      .locator('.gantt-task-row')
-      .evaluateAll(
-        (rows, index) =>
-          rows.map((row) => ({
-            name: row.querySelector('.tr-name').textContent,
-            value: row.querySelectorAll('.tr-date')[index].textContent
-          })),
-        index
-      );
+  for (const label of dateColumns)
+    await verifyPresets(label, ganttHead, async () => (await ganttRows(label)).map(({ name, value }) => ({ name, date: value })));
+  for (const label of numberColumns) {
+    const original = await ganttRows(label);
     for (const [mode, values] of [
       ['Az', [5]],
       ['Çok', [5]],
@@ -269,31 +232,19 @@ try {
       for (let i = 0; i < values.length; i++)
         await popup.getByRole('spinbutton').nth(i).fill(String(values[i]));
       await apply();
-      const expected = original
-        .filter((row) => {
-          if (row.value === '—') return false;
-          const n = Number(row.value.replace('g', ''));
-          return mode === 'Az'
-            ? n < 5
-            : mode === 'Çok'
-              ? n > 5
-              : mode === 'Arası'
-                ? n >= 0 && n <= 5
-                : n === 0;
-        })
-        .map((row) => row.name);
-      assert.deepEqual(
-        (await page.locator('.gantt-task-row .tr-name').allTextContents()).sort(),
-        expected.sort(),
-        `${label} ${mode}`
-      );
+      const expected = original.filter((row) => {
+        const n = Number.parseInt(row.value, 10);
+        if (Number.isNaN(n)) return false;
+        return mode === 'Az' ? n < 5 : mode === 'Çok' ? n > 5 : mode === 'Arası' ? n >= 0 && n <= 5 : n === 0;
+      });
+      assert.deepEqual(names(await ganttRows(label)), names(expected), `${label} ${mode}`);
       await open(label, ganttHead);
       await popup.getByRole('button', { name: 'Temizle', exact: true }).click();
       checks++;
     }
   }
 
-  await open('Erken Başlangıç', ganttHead, 'Önce');
+  await open('En erken başlangıç', ganttHead, 'Önce');
   await popup.getByRole('button', { name: 'Takvimden tarih seç' }).click();
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.date-picker-panel').count(), 0);
@@ -302,9 +253,9 @@ try {
   await page.keyboard.press('Escape');
   assert.equal(await popup.count(), 0);
   checks++;
-  await open('Erken Başlangıç', ganttHead, 'Önce');
+  await open('En erken başlangıç', ganttHead, 'Önce');
   await popup.getByRole('button', { name: 'Takvimden tarih seç' }).click();
-  await page.locator('.gantt-range-summary').click();
+  await page.locator('.topbar-title, .topbar-copy').first().click();
   assert.equal(await popup.count(), 0);
   assert.equal(await page.locator('.date-picker-panel').count(), 0);
   checks++;

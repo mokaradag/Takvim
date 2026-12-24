@@ -83,8 +83,9 @@ export function personLoad(tasks, frame, daysOf, today) {
   const weeks = frame.weeks.map(({ index }) => {
     const collisions = clashes.filter(({ date }) => Math.floor(diffDays(date, frame.start) / 7) === index);
     const days = daily.slice(index * 7, index * 7 + 7);
+    const peak = Math.max(...days.map((items) => items.length));
     return {
-      peak: Math.max(...days.map((items) => items.length)),
+      peak,
       items: [...new Set(days.flat())],
       clashes: collisions,
       clash: collisions[0] || null
@@ -93,12 +94,21 @@ export function personLoad(tasks, frame, daysOf, today) {
   return { daily, weeks, clashes, peak: Math.max(...weeks.map((week) => week.peak)) };
 }
 
+/**
+ * Haftaların en dolu gününde `belongs` işlerinin sayısı. Tepeye birden çok gün
+ * ulaşıyorsa payın en yüksek olduğu gün okunur.
+ */
+export function peakShare({ weeks, daily }, belongs) {
+  return weeks.map(({ peak }, index) => Math.max(0, ...daily.slice(index * 7, index * 7 + 7)
+    .map((items) => (items.length === peak ? items.filter(belongs).length : 0))));
+}
+
 /** Yakın görevler: en yakın ilgili tarih, sonra görev adı. */
 const upcomingDate = (task) => task.targetFinish || task.plannedFinish || '9999-12-31';
 const byUpcoming = (left, right) => upcomingDate(left).localeCompare(upcomingDate(right)) || byText(left.task, right.task);
 
 /** Bir kişinin göreve bağlı kimlikleri. Sicili olmayan eski kayıt ada göre bağlanır. */
-function tasksByPerson(tasks, people) {
+export function tasksByPerson(tasks, people) {
   // Aynı adlı birden fazla kişi varsa iş bir sicile mal edilemez.
   const idsByName = new Map();
   for (const person of people) idsByName.set(person.name, [...(idsByName.get(person.name) || []), String(person.id)]);
@@ -116,10 +126,10 @@ function tasksByPerson(tasks, people) {
 }
 
 /** Kişi satırları ada, sonra sicile göre dizilir; tablo sıralaması kararlı olduğu için eşitlikte bu sıra kalır. */
-export function teamRows({ people, tasks, projects, calendars, today }) {
+export function teamRows({ people, tasks, projects, calendars, today, directory = people }) {
   const frame = loadFrame(today);
   const daysOf = loadDayReader(frame, projects, calendars);
-  const owned = tasksByPerson(tasks, people);
+  const owned = tasksByPerson(tasks, directory);
   return people.map((person) => {
     const all = (owned.get(String(person.id)) || []).sort(byUpcoming);
     const open = all.filter(isOpen);

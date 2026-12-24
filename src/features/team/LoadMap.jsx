@@ -22,7 +22,7 @@ export function PersonButton({ row, note, open, onOpen }) {
 export function LateCount({ row }) {
   if (!row.late.length) return <span className="is-quiet">0</span>;
   return (
-    <TaskMark className="is-count" title={`${row.person.name}: geciken`} items={row.late} find={(team) => team.row(row.person.id)?.late} label={`${row.person.name}: ${row.late.length} geciken görev`}>
+    <TaskMark className="is-count" title={`${row.person.name}: geciken`} items={row.late} find={(team) => team.projectLate ? team.projectLate(row.person.id) : team.row(row.person.id)?.late} label={`${row.person.name}: ${row.late.length} geciken görev`}>
       {row.late.length}
     </TaskMark>
   );
@@ -30,7 +30,8 @@ export function LateCount({ row }) {
 
 const weekItems = (load) => (load.clash ? [...new Set([...load.items, ...load.clashes.flatMap((clash) => clash.items)])] : load.items);
 
-function LoadCell({ row, week }) {
+/** Haftanın yükü. `share`: yükün gösterilen projeye düşen payı; verilmezse yazılmaz. */
+export function LoadCell({ row, week, share = null }) {
   const load = row.weeks[week.index];
   const items = weekItems(load);
   if (!items.length) return <td className="team-load"><span className="team-load-empty"><span className="sr-only">0</span></span></td>;
@@ -41,15 +42,21 @@ function LoadCell({ row, week }) {
         title={`${row.person.name}, ${week.title}`}
         items={items}
         find={(team) => { const next = team.row(row.person.id); const index = team.frame.weeks.findIndex((item) => +item.start === +week.start); return next && index >= 0 ? weekItems(next.weeks[index]) : []; }}
-        label={`${row.person.name}, ${week.title}: aynı gün en çok ${load.peak} iş. ${clash || ''}`}
-        summary={<p>Aynı gün en çok {load.peak} iş. {clash}</p>}
+        label={`${row.person.name}, ${week.title}: aynı gün en çok ${load.peak} iş. ${share == null ? '' : `Bu projede ${share}. `}${clash || ''}`}
+        summary={<p>Aynı gün en çok {load.peak} iş{share == null ? '' : `, bu projede ${share}`}. {clash}</p>}
       >
         {load.peak}
+        {share > 0 && <span className="team-share" style={{ width: `${(share / load.peak) * 100}%` }} aria-hidden="true" />}
         {clash && <i aria-hidden="true" />}
       </TaskMark>
     </td>
   );
 }
+
+/** Yük renklerinin anahtarı. */
+export const LoadScale = () => (
+  <span className="team-scale" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((level) => <i key={level} data-load={level}>{level === 5 ? '5+' : level}</i>)}</span>
+);
 
 /**
  * Yük haritası: satır kişi, sütun hafta. Hücredeki sayı o haftanın en dolu
@@ -87,7 +94,7 @@ export function LoadMap({ table, frame, limit, ownUnit, openId, onOpen }) {
       </table>
       <div className="team-legend">
         <span>Aynı gün taşınan en çok iş</span>
-        <span className="team-scale" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((level) => <i key={level} data-load={level}>{level === 5 ? '5+' : level}</i>)}</span>
+        <LoadScale />
         <span className="team-clash-key"><i aria-hidden="true" />Aynı güne birden çok teslim</span>
         <span>Birim satırı: o hafta süren iş</span>
       </div>

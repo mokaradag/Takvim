@@ -24,9 +24,8 @@ import { calculateCpm } from '../src/scheduling/cpm/engine.js';
 import { calculatePlannedDurationDays } from '../src/scheduling/plans/index.js';
 import {
   MAX_GANTT_RANGE_DAYS,
-  calculateTaskDateRange,
-  clearGanttDateRangeOverride,
-  setGanttDateRangeOverride
+  boundGanttRange,
+  calculateTaskDateRange
 } from '../src/scheduling/metrics/index.js';
 import { fmtISO } from '../src/scheduling/dates/index.js';
 import { sameActualId } from '../src/domain/identity/actualId.js';
@@ -36,7 +35,7 @@ import { validateWbsDeletion } from '../src/domain/validation/wbsValidation.js';
 import { selectWbsChildren } from '../src/domain/selectors/wbsSelectors.js';
 import { selectStatusDistribution } from '../src/features/dashboard/statusDistribution.js';
 import { selectOverdueAging } from '../src/features/dashboard/planHealth.js';
-import { bucketCalendarTasks } from '../src/features/calendar/calendarTaskBucketing.js';
+import { calendarSpans } from '../src/features/calendar/calendarLayout.js';
 import { dueTone } from '../src/features/team/upcomingTaskPolicy.js';
 import { planSuccessorUpdate } from '../src/features/task-detail/taskSuccessorPolicy.js';
 import { computePopoverPlacement } from '../src/components/searchableSelectPlacement.js';
@@ -343,21 +342,6 @@ test('tarih talebi KABULÜ de zamanlama ufkunu uygular', () => {
   assert.ok(guardIndex > 0 && updateIndex > guardIndex, 'denetim güncelleme bağlamasından önce olmalıdır');
 });
 
-test('Gantt çubukları SINIRLANMIŞ eksene kırpılır', () => {
-  // Aralık üst sınıra dayandığında gün başlığı kırpılır; çubuklar ham
-  // tarihlerden ölçülürse kaydırılabilir içerik başlığın ötesine taşar ve
-  // denetimlerin "görünüm kısaltıldı" bildirimiyle çelişir.
-  const source = read('src/features/gantt/GanttView.jsx');
-  assert.match(source, /const axisWidth = days\.length \* zoom;/);
-  assert.match(source, /const clampBar = \(startValue, finishValue\) => \{/);
-  assert.match(source, /Math\.max\(0, Math\.min\(rawX, axisWidth\)\)/);
-  assert.match(source, /Math\.max\(x, Math\.min\(rawEnd, axisWidth\)\)/);
-  // Hem görev hem GRUP ÖZET çubuğu kırpılır; ham geometri kalmamalıdır.
-  assert.match(source, /const \{ x, w \} = clampBar\(t\.plannedStart, t\.plannedFinish\);/);
-  assert.match(source, /left: clampBar\(s\.start, s\.end\)\.x/);
-  assert.doesNotMatch(source, /width: Math\.max\(8, \(diffDays\(s\.end, s\.start\) \+ 1\) \* zoom\)/);
-});
-
 test('yazma sınırı ufku aşan gecikmeyi birim çevrimiyle birlikte reddeder', () => {
   const issue = findCommitScalarIssue({
     taskUpserts: [{
@@ -424,34 +408,6 @@ test('belirsiz proje adı görevi rastgele bir projeye bağlamaz', () => {
 
 /* ── Gantt görünüm durumu ───────────────────────────────────────── */
 
-test('otomatik yenileme Gantt grafiğini yeniden kurmaz', () => {
-  const source = read('src/features/gantt/WorkspaceGanttView.jsx');
-  // Sıfırlama etkisi YALNIZCA proje değişimine bağlıdır; `autoStart`/`autoEnd`
-  // bağımlılığı, bir iş arkadaşının tarih düzenlemesiyle `chartKey` değiştirip
-  // yakınlaştırma, süzgeç, sıralama, açık dallar ve özel aralığı siliyordu.
-  assert.match(source, /setRangeRevision\(\(value\) => value \+ 1\);[\s\S]*?\}, \[workspace\.selectedProjectId\]\);/);
-  assert.match(source, /if \(rangeMode !== 'auto'\) return;[\s\S]*?\}, \[autoStart, autoEnd, rangeMode\]\);/);
-});
-
-test('WBS Gantt kullanıcının kapattığı dalları yenilemede geri açmaz', () => {
-  const source = read('src/features/gantt/WbsGanttView.jsx');
-  // Yalnızca `seenWbsIdsRef` dizgesinin varlığını aramak yetmez: ikinci etki
-  // her `wbs` değişiminde BÜTÜN düğümleri yeniden eklese bile o dizge dosyada
-  // bulunur ve test yeşil kalırdı. Asıl güvence, YALNIZCA daha önce görülmemiş
-  // kimliklerin açılmasıdır.
-  assert.match(
-    source,
-    /const newIds = wbs\.map\(\(node\) => node\.id\)\.filter\(\(id\) => !seenWbsIdsRef\.current\.has\(id\)\);/
-  );
-  // Ref güncellemesi durum güncelleyicisinin DIŞINDA kalır: React güncelleyiciyi
-  // yeniden oynatırsa içeride yapılan mutasyon yeni düğümleri yutardı.
-  assert.match(source, /for \(const id of newIds\) seenWbsIdsRef\.current\.add\(id\);\s*\n\s*setExpanded\(/);
-  // Yeni düğüm etkisi `wbs` değişimini izler; sıfırlama etkisi ise yalnızca
-  // seçili projeyi.
-  assert.match(source, /\}, \[wbs\]\);/);
-  assert.match(source, /\}, \[workspace\.selectedProjectId\]\);/);
-});
-
 test('gün ekseni uçuk tarihlerde sınırlanır ve durumu bildirir', () => {
   const range = calculateTaskDateRange([
     { plannedStart: '2026-01-01', plannedFinish: '2026-01-10' },
@@ -468,37 +424,22 @@ test('gün ekseni uçuk tarihlerde sınırlanır ve durumu bildirir', () => {
 });
 
 test('özel aralık kırpıldığında UYGULANAN aralık geri bildirilir', () => {
-  try {
-    const applied = setGanttDateRangeOverride({ start: '2026-01-01', end: '2426-01-01' });
-    // Kırpma bildirilmezse görünüm kullanıcının yazdığı tarihleri göstermeye
-    // devam ederken grafik yalnızca kırpılmış bölümü çizerdi: kullanıcı
-    // görmediği bir aralığa güvenip dışarıda kalan görevleri kaçırırdı.
-    assert.equal(applied.truncated, true);
-    const spanDays = Math.round((applied.end.getTime() - applied.start.getTime()) / 86400000);
-    // Aralık İKİ UÇU DA kapsar: kapsanan gün sayısı `span + 1`'dir. Bitiş
-    // `start + MAX` yapılsaydı eksen MAX_GANTT_RANGE_DAYS + 1 gün çizer, yani
-    // sınırın kendisi bir gün aşılırdı.
-    assert.equal(spanDays, MAX_GANTT_RANGE_DAYS - 1);
-    const inclusiveDays = spanDays + 1;
-    assert.equal(inclusiveDays, MAX_GANTT_RANGE_DAYS);
+  const applied = boundGanttRange({ start: '2026-01-01', end: '2426-01-01' });
+  // Kırpma bildirilmezse görünüm kullanıcının yazdığı tarihleri göstermeye
+  // devam ederken grafik yalnızca kırpılmış bölümü çizerdi: kullanıcı
+  // görmediği bir aralığa güvenip dışarıda kalan görevleri kaçırırdı.
+  assert.equal(applied.truncated, true);
+  const spanDays = Math.round((applied.end.getTime() - applied.start.getTime()) / 86400000);
+  // Aralık İKİ UÇU DA kapsar: kapsanan gün sayısı `span + 1`'dir. Bitiş
+  // `start + MAX` yapılsaydı eksen MAX_GANTT_RANGE_DAYS + 1 gün çizer, yani
+  // sınırın kendisi bir gün aşılırdı.
+  assert.equal(spanDays + 1, MAX_GANTT_RANGE_DAYS);
 
-    const withinBound = setGanttDateRangeOverride({ start: '2026-01-01', end: '2026-06-30' });
-    assert.equal(withinBound.truncated, false);
-    assert.equal(fmtISO(withinBound.end), '2026-06-30');
-  } finally {
-    clearGanttDateRangeOverride();
-  }
-});
-
-test('Gantt görünümü uygulanan aralığı denetimlere geri yazar', () => {
-  const source = read('src/features/gantt/WorkspaceGanttView.jsx');
-  // Dönen aralık yok sayılırsa özet ve tarih kutuları tam aralığın etkin
-  // olduğunu söylerken grafik kırpılmış hâlde çizilirdi.
-  assert.match(source, /const applied = setGanttDateRangeOverride\(\{ start: rangeStart, end: rangeEnd \}\);/);
-  assert.match(source, /setRangeStart\(fmtISO\(applied\.start\)\);\s*setRangeEnd\(fmtISO\(applied\.end\)\);/);
-  assert.match(source, /setRangeError\(applied\?\.truncated/);
-  // Otomatik kırpma uyarısı yalnızca otomatik kipte gösterilir.
-  assert.match(source, /rangeMode === 'auto' && automaticRange\.truncated/);
+  const withinBound = boundGanttRange({ start: '2026-01-01', end: '2026-06-30' });
+  assert.equal(withinBound.truncated, false);
+  assert.equal(fmtISO(withinBound.end), '2026-06-30');
+  assert.equal(boundGanttRange({ start: '2026-06-30', end: '2026-01-01' }), null);
+  assert.equal(boundGanttRange({ start: '2026-01-01', end: '' }), null);
 });
 
 /* ── Kalıcılık kuyruğu ──────────────────────────────────────────── */
@@ -676,9 +617,9 @@ test('yaklaşan görev penceresi NaN metni üretmez', () => {
   assert.equal(tone.days, null);
 });
 
-test('takvim kovası saat taşıyan tarihi gün anahtarına indirger', () => {
-  const buckets = bucketCalendarTasks([{ id: 't1', targetFinish: '2026-04-02T00:00:00' }]);
-  assert.deepEqual(Object.keys(buckets), ['2026-04-02']);
+test('takvim saat taşıyan tarihi gün anahtarına indirger', () => {
+  const { spans } = calendarSpans([{ id: 't1', targetFinish: '2026-04-02T00:00:00' }]);
+  assert.deepEqual(spans.map(({ start, finish }) => [start, finish]), [['2026-04-02', '2026-04-02']]);
 });
 
 test('tarih süzgeci yalnızca ÇÖZÜMLENEBİLİR tarihleri eşleştirir', async () => {

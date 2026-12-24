@@ -1,345 +1,10 @@
-/* MERGEN Rota Gantt WBS ve görev ayrıntısı düzen sahipliği. */
-
-/* ── Gantt ─────────────────────────────────────────────────── */
-.gantt-left { z-index: 30; }
-.gantt-left-head { z-index: 31; }
-.gantt-right { position: relative; z-index: 1; }
-.gantt-range-controls { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.gantt-range-controls .input { width: 145px; padding: 5px 8px; font-size: 11.5px; }
-.gantt-range-summary { font-size: 10.5px; color: var(--text-dim); flex: 0 0 auto; }
-.content-gantt { padding-bottom: 16px; }
-.gantt-page { height: 100%; min-height: 0; }
-.gantt-page-controls { flex: 0 0 auto; }
-.gantt-chart-host { flex: 1 1 0; min-height: 0; }
-.gantt-chart-host > .col { height: 100%; min-height: 0; }
-.gantt-chart-host .gantt-wrap { flex: 1 1 0; height: auto; min-height: var(--workspace-scroll-min); }
-.gantt-chart-host .gantt-left,
-.gantt-chart-host .gantt-right { min-height: 0; }
-.gantt-holiday-stripe { z-index: 12; top: 56px; bottom: 0; height: auto; pointer-events: none; }
-
-/* ── Proje Yapısı · proje seçici ────────────────────────────── */
-/* Uzun katalog normalde kendi içinde kayar. Kısa kart, başlık ve listenin
-   asgari yüksekliği birlikte sığmadığında dikey olarak kayabilir. */
-.project-browser {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  flex: 1 1 0;
-  overflow: auto;
-}
-
-.project-browser-head {
-  flex: 0 0 auto;
-  overflow-wrap: anywhere;
-}
-.project-browser-types {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
-  gap: 9px;
-  margin-top: 16px;
-}
-
-/* Tür süzgeci bir seçim denetimidir, eylem düğmesi değil; seçili görünümü
-   components.css içindeki ortak süzgeç kuralından gelir. */
-.project-type-filter {
-  min-width: 0;
-  white-space: normal;
-  background: var(--bg-elev);
-}
-.project-type-filter > :is(svg, .badge) { flex-shrink: 0; }
-.project-type-filter:hover { border-color: var(--selection-line); }
-.project-browser-list {
-  flex: 1 1 auto;
-  min-height: 120px;
-  margin-top: 16px;
-  padding-top: 12px;
-  padding-right: 4px;
-  border-top: 1px solid var(--border);
-  overflow-y: auto;
-}
-
-/* ── WBS ───────────────────────────────────────────────────── */
-
-/* Kalan yükseklik proje listesine ve ağaca devredilir. */
-.content-wbs, .content-yapi {
-  min-height: 0;
-  padding-bottom: 16px;
-}
-
-.project-workspace-page { gap: 16px; min-height: 100%; }
-.project-workspace-page:has(> .project-browser) { height: 100%; }
-
-.project-workspace-actions {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.project-workspace-page.tree { height: 100%; min-height: 0; }
-.project-workspace-page.tree > .wbs-page { flex: 1 1 0; min-height: 0; height: auto; }
-
-/* ── Proje Yapısı · iş dağılım ağacı ──────────────────────────────
-   Bu sayfada dikey alan en değerli kaynaktır: proje bilgisi, ölçümler ve ağaç
-   denetimleri tek bir ince başlık çubuğunda toplanır, tablo kalan yüksekliğin
-   tamamını alır ve yalnızca satırlar kayar. */
-.wbs-page {
-  height: 100%;
-  min-height: 0;
-  gap: 12px;
-}
-.wbs-toolbar {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: linear-gradient(180deg, var(--chrome-bg-soft), var(--bg-elev));
-  box-shadow: 0 1px 0 color-mix(in oklab, white 6%, transparent) inset;
-}
-.wbs-toolbar-identity { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1 1 260px; }
-.wbs-toolbar-title {
-  font-size: 14.5px;
-  font-weight: 750;
-  letter-spacing: -.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.wbs-source-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-  padding: 3px 9px;
-  border-radius: 99px;
-  border: 1px solid var(--border);
-  background: var(--bg-elev-2);
-  color: var(--text-dim);
-  font-size: 10.5px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-.wbs-source-chip.corporate {
-  border-color: var(--chrome-border);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-.wbs-toolbar-metrics { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.wbs-metric {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  border-radius: 99px;
-  border: 1px solid var(--border);
-  background: var(--bg-elev-2);
-  color: var(--text-dim);
-  font-size: 11px;
-  white-space: nowrap;
-}
-.wbs-metric strong { color: var(--text); font-weight: 700; font-size: 12px; }
-
-/* Ağaç denetimleri: tek bir bütün olarak okunan, ince kabartmalı düğme grubu. */
-.wbs-tree-controls { display: flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap; }
-.wbs-tree-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 11px;
-  border-radius: 99px;
-  border: 1px solid var(--border);
-  background: linear-gradient(180deg, var(--bg-elev), var(--bg-elev-2));
-  color: var(--text);
-  font-size: 11.5px;
-  font-weight: 650;
-  letter-spacing: 0.01em;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background .16s ease, border-color .16s ease, transform .12s ease, box-shadow .16s ease;
-  box-shadow: 0 1px 0 color-mix(in oklab, white 8%, transparent) inset;
-}
-.wbs-tree-btn:hover {
-  border-color: var(--chrome-border);
-  background: linear-gradient(180deg, var(--accent-soft), var(--bg-elev-2));
-  color: var(--accent-ink);
-  transform: translateY(-1px);
-  box-shadow: 0 6px 16px -10px var(--accent);
-}
-.wbs-tree-btn:active { transform: none; }
-.wbs-tree-btn.active {
-  border-color: var(--chrome-border);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-.wbs-tree-btn em {
-  font-style: normal;
-  padding: 1px 6px;
-  border-radius: 99px;
-  background: color-mix(in oklab, var(--accent) 16%, transparent);
-  color: var(--accent-ink);
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.wbs-hierarchy-menu { position: relative; }
-.wbs-hierarchy-pop {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: var(--z-popover);
-  min-width: 208px;
-  display: grid;
-  gap: 2px;
-  padding: 6px;
-  border-radius: var(--r-lg);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-elev);
-  box-shadow: 0 18px 40px -18px oklch(0% 0 0 / .6);
-}
-.wbs-hierarchy-pop button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 7px 10px;
-  border: 0;
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--text);
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-.wbs-hierarchy-pop button:hover { background: var(--bg-hover); }
-.wbs-hierarchy-pop button.active { background: var(--accent-soft); color: var(--accent-ink); font-weight: 650; }
-
-.wbs-notices { flex: 0 0 auto; display: grid; gap: 6px; }
-.wbs-note {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--chrome-border);
-  background: var(--chrome-bg-soft);
-  color: var(--text-muted);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-.wbs-note > span { flex: 1; min-width: 0; }
-.wbs-note.danger {
-  border-color: color-mix(in oklab, var(--status-overdue) 45%, var(--border));
-  background: color-mix(in oklab, var(--status-overdue) 8%, var(--bg-elev));
-  color: var(--text);
-}
-.wbs-move-panel { flex: 0 0 auto; }
-
-.wbs-tree-table {
-  flex: 1 1 0;
-  min-height: var(--workspace-scroll-min);
-  max-width: 100%;
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  overflow: hidden;
-}
-/* Kaydırma tablo kabuğuna aittir; başlık satırı sticky olarak üstte kalır. */
-.wbs-tree-scroll {
-  flex: 1 1 0;
-  min-height: 0;
-  overflow: auto;
-  scrollbar-gutter: stable;
-}
-.wbs-tree-grid {
-  min-width: 970px;
-  display: grid;
-  grid-template-columns: minmax(320px, 1fr) 100px 100px 190px 260px;
-  align-items: center;
-  padding: 8px 14px;
-  column-gap: 0;
-}
-.wbs-tree-head {
-  position: sticky;
-  top: 0;
-  z-index: 4;
-  min-height: 42px;
-  padding-top: 10px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--chrome-bg-soft);
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: none;
-  letter-spacing: 0.05em;
-}
-.wbs-tree-row { min-height: 54px; border-bottom: 1px solid var(--border); }
-.wbs-tree-row:last-child { border-bottom: 0; }
-
-/* ── Dağılım ağacı · sürükle-bırak ─────────────────────────────
-   Bırakma niyeti üç ayrı işaretle gösterilir: üst/alt kenar çizgisi kardeş
-   sırasını, dolgulu çerçeve ise alt düğüm yapmayı anlatır. */
-.wbs-tree-row { position: relative; }
-.wbs-tree-row.draggable { cursor: grab; }
-.wbs-tree-row.draggable:active { cursor: grabbing; }
-.wbs-tree-row.dragging { opacity: .45; }
-.wbs-drag-handle {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 24px;
-  flex-shrink: 0;
-  color: var(--text-dim);
-  opacity: .45;
-  transition: opacity .15s ease, color .15s ease;
-}
-.wbs-tree-row:hover .wbs-drag-handle { opacity: 1; color: var(--accent-ink); }
-.wbs-drag-handle[data-disabled='true'] { opacity: .18; }
-.wbs-tree-row:hover .wbs-drag-handle[data-disabled='true'] { opacity: .18; color: var(--text-dim); }
-.wbs-tree-row.drop-inside {
-  background: color-mix(in oklab, var(--accent) 12%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 55%, transparent);
-  border-radius: var(--r-sm);
-}
-.wbs-tree-row.drop-before::before,
-.wbs-tree-row.drop-after::after {
-  content: '';
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent);
-}
-.wbs-tree-row.drop-before::before { top: -1px; }
-.wbs-tree-row.drop-after::after { bottom: -1px; }
-.wbs-tree-row.drop-blocked.drop-inside {
-  background: color-mix(in oklab, var(--status-overdue) 12%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--status-overdue) 55%, transparent);
-}
-.wbs-tree-row.drop-blocked.drop-before::before,
-.wbs-tree-row.drop-blocked.drop-after::after {
-  background: var(--status-overdue);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--status-overdue) 22%, transparent);
-}
-.wbs-inline-input {
-  min-width: 0;
-  flex: 1 1 180px;
-  height: 26px;
-  padding: 2px 8px;
-  font-size: 12.5px;
-}
-.wbs-inline-add { margin-top: 4px; color: var(--text-dim); }
+/* MERGEN Rota görev ayrıntısı düzen sahipliği. */
 
 /* ── Tekrarlayan görev düzenleyicisi ───────────────────────────
    Kural formu ve RFC 5545 karşılığı yan yana gösterilir: kullanıcı ne
    tanımladığını, dışa aktarımda ne taşındığını aynı anda görür. */
 .recurrence-days { display: flex; flex-wrap: wrap; gap: 5px; }
+
 .recurrence-day {
   min-width: 40px;
   padding: 5px 8px;
@@ -352,17 +17,28 @@
   cursor: pointer;
   transition: background .14s ease, color .14s ease, border-color .14s ease;
 }
-.recurrence-day:hover { border-color: var(--border-strong); color: var(--text); }
+
+.recurrence-day:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
 .recurrence-day.active {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
+
 /* Planlanan başlangıcın haftanın günü işaretlenir; seçimi ZORUNLU değildir. */
 .recurrence-day.is-start { box-shadow: inset 0 -2px 0 color-mix(in oklab, var(--accent) 55%, transparent); }
 
 /* Yineleme takvimi önizlemesi: kaç gün oluşacağı tek bakışta okunur. */
-.recurrence-preview { display: flex; flex-wrap: wrap; gap: 5px; }
+.recurrence-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
 .recurrence-preview-chip {
   display: inline-flex;
   flex-direction: column;
@@ -375,12 +51,24 @@
   background: var(--bg-elev);
   line-height: 1.2;
 }
+
 .recurrence-preview-chip.is-template {
   border-color: color-mix(in oklab, var(--accent) 55%, var(--border));
   background: var(--accent-soft);
 }
-.recurrence-preview-day { font-size: 11.5px; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
-.recurrence-preview-dow { font-size: 10px; color: var(--text-dim); }
+
+.recurrence-preview-day {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.recurrence-preview-dow {
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
 .recurrence-preview-more {
   align-self: center;
   padding: 4px 9px;
@@ -390,6 +78,7 @@
   font-size: 11px;
   color: var(--text-muted);
 }
+
 .recurrence-count-note {
   display: flex;
   align-items: flex-start;
@@ -401,8 +90,14 @@
   font-size: 11.5px;
   line-height: 1.5;
 }
-.recurrence-count-note svg { flex: 0 0 auto; margin-top: 2px; color: var(--accent-ink); }
+
+.recurrence-count-note svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--accent-ink);
+}
 .recurrence-count-note strong { color: var(--text); }
+
 .recurrence-summary {
   display: flex;
   flex-direction: column;
@@ -412,13 +107,20 @@
   border-radius: var(--r-md);
   background: var(--bg-elev-2);
 }
-.recurrence-rule { font-size: 12.5px; font-weight: 650; color: var(--text); }
+
+.recurrence-rule {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+
 .recurrence-code {
   font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--text-dim);
   word-break: break-all;
 }
+
 .recurrence-note {
   display: flex;
   align-items: center;
@@ -431,6 +133,7 @@
   font-size: 11.5px;
   line-height: 1.5;
 }
+
 .recurrence-badge {
   display: inline-flex;
   align-items: center;
@@ -453,6 +156,7 @@
   font-size: 11.5px;
   line-height: 1.45;
 }
+
 /* Görev künyesi: başlığın altında, sessiz bir "kim / ne zaman" satırı. Tonu
    `.drawer-title-warning` ile aynı ölçekte tutulur ki başlıkla yarışmasın. */
 .task-byline {
@@ -467,15 +171,41 @@
   font-size: 11.5px;
   line-height: 1.45;
 }
-.task-byline-text { display: grid; gap: 1px; min-width: 0; flex: 1; }
-.task-byline-label { color: var(--text-muted); font-size: 10px; font-weight: 400; }
-.task-byline-name { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
-.task-byline-date { color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+.task-byline-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.task-byline-label {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.task-byline-name {
+  color: var(--text);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.task-byline-date {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 480px) {
-  .task-byline-date { flex-basis: 100%; padding-left: 34px; }
+  .task-byline-date {
+    flex-basis: 100%;
+    padding-left: 34px;
+  }
 }
 
 .drawer-backdrop { z-index: var(--z-drawer-backdrop); }
+
 .drawer {
   z-index: var(--z-drawer);
   top: 0;
@@ -484,23 +214,26 @@
   max-height: var(--app-viewport-h, 100vh);
   width: min(720px, var(--app-viewport-w, 100vw));
 }
-.task-project-wbs-grid {
-  display: grid;
-  grid-template-columns: minmax(0, .95fr) minmax(0, 1.35fr);
-  gap: 12px;
-}
+
 .task-date-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
+
 @media (max-width: 760px) {
   .drawer { width: var(--app-viewport-w, 100vw); }
 }
 
 /* ── Hatırlatma e-postası eylemi ve yönetici sayfası ─────────── */
-.task-reminder-action { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+.task-reminder-action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .task-reminder-button.is-busy { opacity: .7; }
+
 /* Sonuç iletisi satır AKIŞINA girmez: dar bir eylem hücresinde harf harf
    sarılıyor ve satır yüksekliğini birkaç saniyeliğine katlıyordu. İleti,
    düğmeye çıpalanmış küçük bir balonda gösterilir. */
@@ -907,35 +640,6 @@
   font-size: 11.5px;
 }
 
-/* Kanban ve Gantt sorumlu sunumu */
-.kanban-page { height: 100%; gap: 12px; min-height: 0; }
-.kanban-page > .tasks-toolbar { flex-shrink: 0; }
-.kanban-page > .kanban { height: auto; flex: 1; min-height: var(--workspace-scroll-min); }
-.kanban-filter-count { margin-left: auto; font-size: 12px; white-space: nowrap; }
-.kanban-sort-toggle {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  flex: 0 0 auto;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-.kanban-sort-toggle:hover { color: var(--text); background: var(--bg-hover); }
-.kanban-sort-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.gantt-assignee-row { align-items: flex-start; }
-.gantt-assignee-list { display: grid; gap: 6px; min-width: 0; }
-.gantt-assignee { display: flex; align-items: center; gap: 7px; text-align: left; }
-.gantt-assignee > span { overflow-wrap: anywhere; }
-
-.theme-dark { --cal-weekend-bg: oklch(29% 0.035 256); }
-.theme-dark .cal-cell.weekend:not(.holiday) { box-shadow: inset 0 2px 0 oklch(58% 0.075 256 / .6); }
-.theme-dark .cal-cell.weekend:not(.today):not(.other):not(.holiday) .dnum { color: oklch(83% 0.08 256); }
-.day-expand-panel { width: min(800px, calc(var(--app-viewport-w, 100vw) - 40px)); }
 .task-effective-date { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .task-actual-marker { display: inline-flex; color: var(--text-dim); }
 .task-table-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
@@ -1220,9 +924,3 @@
 .enterprise-table tbody tr[aria-selected="true"] { background: var(--enterprise-selected); }
 
 .col-filter-pop[data-modal-owner] { z-index: calc(var(--z-modal) + 10); }
-@media (max-height: 600px), (max-width: 760px) {
-  .project-workspace-page:has(> .project-browser), .project-workspace-page.tree { height: auto; }
-  .project-browser, .project-workspace-page.tree > .wbs-page, .wbs-tree-table { flex: 0 0 auto; }
-  .project-browser-list { max-height: calc(var(--app-viewport-h, 100vh) * .6); }
-  .wbs-tree-scroll { flex-basis: auto; max-height: calc(var(--app-viewport-h, 100vh) * .65); }
-}

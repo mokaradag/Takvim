@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { AccentDots } from '../../components/AccentDots.jsx';
 import { DataModeIndicator } from '../../components/shell/DataModeIndicator';
 import { navigationItems } from '../../components/shell/navigation';
+import { Icons } from '../../components/icons';
 import { Switch } from '../../components/Switch.jsx';
 import { ANSWER_DETAIL_LABELS, ANSWER_DETAILS, normalizeAnswerDetail } from '../../domain/ai/answerDetail.js';
 import { DEFAULT_TASK_FINISH_OFFSET, MAX_TASK_FINISH_OFFSET } from '../../domain/calendar/taskCreationDates.js';
@@ -96,7 +97,7 @@ function Section({ id, active, children }) {
 function AssistantAnswerSettings({ value, onChange }) {
   const detail = normalizeAnswerDetail(value);
   return (
-    <SettingsRow title="Yanıt ayrıntısı" desc={ANSWER_DETAIL_LABELS[detail].description}>
+    <SettingsRow icon={Icons.Message} tone="violet" title="Yanıt ayrıntısı" desc={ANSWER_DETAIL_LABELS[detail].description}>
       <Segmented label="Yanıt ayrıntısı" value={detail} onChange={(v) => onChange(v)}
         options={ANSWER_DETAILS.map((key) => [key, ANSWER_DETAIL_LABELS[key].label])} />
     </SettingsRow>
@@ -128,14 +129,14 @@ export function SettingsView({
 
       <div className="settings-body">
         <Section id="gorunum" active={section}>
-          <SettingsRow title="Tema">
+          <SettingsRow icon={Icons.Sun} tone="amber" title="Tema">
             <Segmented label="Tema" value={t.theme} onChange={(v) => setTweak('theme', v)}
               options={[['light', 'Açık'], ['dark', 'Koyu']]} />
           </SettingsRow>
-          <SettingsRow title="Vurgu rengi" titleId="ayar-vurgu">
+          <SettingsRow icon={Icons.Palette} tone="violet" title="Vurgu rengi" titleId="ayar-vurgu">
             <AccentDots labelledBy="ayar-vurgu" accent={t.accent} theme={t.theme} onChange={(value) => setTweak('accent', value)} />
           </SettingsRow>
-          <SettingsRow title="Yazı tipi boyutu">
+          <SettingsRow icon={Icons.TextSize} tone="blue" title="Yazı tipi boyutu">
             <div className="settings-scale">
               <Segmented label="Yazı tipi boyutu önayarları" options={FONT_PRESETS} value={fontPreset}
                 onChange={(value) => setTweak('fontScale', value)} />
@@ -146,17 +147,17 @@ export function SettingsView({
               </label>
             </div>
           </SettingsRow>
-          <SettingsRow title="Yoğunluk" desc="Satır ve kart boşlukları.">
+          <SettingsRow icon={Icons.Menu} tone="teal" title="Yoğunluk" desc="Satır ve kart boşlukları.">
             <Segmented label="Yoğunluk" value={t.density} onChange={(v) => setTweak('density', v)}
               options={[['compact', 'Sıkışık'], ['balanced', 'Dengeli'], ['spacious', 'Ferah']]} />
           </SettingsRow>
-          <SettingsRow title="Yüksek karşıtlık" desc="Sınırları ve ikincil metni belirginleştirir.">
+          <SettingsRow icon={Icons.Contrast} tone="blue" title="Yüksek karşıtlık" desc="Sınırları ve ikincil metni belirginleştirir.">
             <Switch label="Yüksek karşıtlık" checked={!!t.highContrast} onChange={(v) => setTweak('highContrast', v)} />
           </SettingsRow>
-          <SettingsRow title="Animasyonlar" desc="İşletim sisteminizde hareketi azalt seçiliyse kapalı kalır.">
+          <SettingsRow icon={Icons.Play} tone="teal" title="Animasyonlar" desc="İşletim sisteminizde hareketi azalt seçiliyse kapalı kalır.">
             <Switch label="Animasyonlar" checked={!!t.animations} onChange={(v) => setTweak('animations', v)} />
           </SettingsRow>
-          <SettingsRow title="Marka amblemi" desc="Üst ve kenar çubuğundaki yedigen çizgileri.">
+          <SettingsRow icon={Icons.Compass} tone="amber" title="Marka amblemi" desc="Üst ve kenar çubuğundaki yedigen çizgileri.">
             <Switch label="Marka amblemi" checked={t.showEmblem !== false} onChange={(v) => setTweak('showEmblem', v)} />
           </SettingsRow>
         </Section>
@@ -166,27 +167,27 @@ export function SettingsView({
         </Section>
 
         <Section id="baslangic" active={section}>
-          <SettingsRow title="Açılış sayfası">
+          <SettingsRow icon={Icons.Flag} tone="blue" title="Açılış sayfası">
             <select className="set-select" aria-label="Açılış sayfası" value={t.landingView || 'ozet'} onChange={(e) => setTweak('landingView', e.target.value)}>
               {landingOptions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
           </SettingsRow>
-          <SettingsRow title="Ana sayfa odağı" desc="Ana sayfanın önce kimin işini özetleyeceği. Yetkinizi değiştirmez.">
+          <SettingsRow icon={Icons.Target} tone="teal" title="Ana sayfa odağı" desc="Ana sayfanın önce kimin işini özetleyeceği. Yetkinizi değiştirmez.">
             <select className="set-select" aria-label="Ana sayfa odağı" value={t.homeFocus} onChange={(e) => setTweak('homeFocus', e.target.value)}>
               <option value="auto">Kurum kaydıma göre</option>
               {HOME_FOCUSES.map((focus) => <option key={focus.id} value={focus.id}>{focus.label}</option>)}
             </select>
           </SettingsRow>
-          <SettingsRow title="Günün özeti" desc="Bakmanız gereken bir iş varsa günün ilk açılışında gösterilir.">
+          <SettingsRow icon={Icons.Sun} tone="amber" title="Günün özeti" desc="Bakmanız gereken bir iş varsa günün ilk açılışında gösterilir.">
             <Switch label="Günün özeti" checked={!!t.dailyBrief} onChange={(value) => setTweak('dailyBrief', value)} />
           </SettingsRow>
-          <SettingsRow title="Karşılama adımları" desc="Odak ve görünüm seçimlerini adım adım yeniden yapın.">
+          <SettingsRow icon={Icons.Sparkles} tone="violet" title="Karşılama adımları" desc="Odak ve görünüm seçimlerini adım adım yeniden yapın.">
             <button className="btn sm" type="button" id="ayar-karsilama" onClick={onOpenWelcome}>Aç</button>
           </SettingsRow>
         </Section>
 
         <Section id="gorev" active={section}>
-          <SettingsRow title="Varsayılan görev süresi" desc="Yeni görevin bitişi bugünden bu kadar takvim günü sonrası olur.">
+          <SettingsRow icon={Icons.Clock} tone="blue" title="Varsayılan görev süresi" desc="Yeni görevin bitişi bugünden bu kadar takvim günü sonrası olur.">
             <select className="set-select" aria-label="Varsayılan görev süresi" value={defaultTaskFinishOffset}
               onChange={(event) => onDefaultTaskFinishOffsetChange?.(Number(event.target.value))}>
               <option value={0}>0 gün — Aynı gün</option>
@@ -195,20 +196,20 @@ export function SettingsView({
               ))}
             </select>
           </SettingsRow>
-          <SettingsRow title="Plan ayrıntıları açık gelsin" desc="Kapalıyken alanlar silinmez; görev penceresinde özetiyle durur.">
+          <SettingsRow icon={Icons.Sliders} tone="teal" title="Plan ayrıntıları açık gelsin" desc="Kapalıyken alanlar silinmez; görev penceresinde özetiyle durur.">
             <Switch label="Plan ayrıntıları açık gelsin" checked={!!t.planDetails} onChange={(value) => setTweak('planDetails', value)} />
           </SettingsRow>
           {/* Biçim, düzenlenebilir tarih alanlarını da kapsar; ayrıştırma iki
               yazımı da kabul eder (bkz. components/dateInputFormat.js). Grafik
               eksenleri her zaman kısa biçimdedir (bkz. fmtAxisDate). */}
-          <SettingsRow title="Tarih biçimi" desc="Yazarken iki biçim de kabul edilir.">
+          <SettingsRow icon={Icons.Calendar} tone="blue" title="Tarih biçimi" desc="Yazarken iki biçim de kabul edilir.">
             <Segmented label="Tarih biçimi" value={t.dateFormat || 'dd/mm/yyyy'} onChange={(v) => setTweak('dateFormat', v)}
               options={[['dd/mm/yyyy', 'gg/aa/yyyy'], ['pattern', '18 Ağu 2026']]} />
           </SettingsRow>
-          <SettingsRow title="Takvim gün kutuları">
+          <SettingsRow icon={Icons.Table} tone="violet" title="Takvim gün kutuları">
             <Segmented label="Takvim gün kutuları" value={!!t.calLarge} onChange={(v) => setTweak('calLarge', v)} options={[[false, 'Normal'], [true, 'Büyük']]} />
           </SettingsRow>
-          <SettingsRow title="Tamamlanan ve kapatılan projeler" desc="Kenar çubuğundaki proje seçicide de listelenir.">
+          <SettingsRow icon={Icons.Briefcase} tone="amber" title="Tamamlanan ve kapatılan projeler" desc="Kenar çubuğundaki proje seçicide de listelenir.">
             <Switch label="Tamamlanan ve kapatılanları göster" checked={!!t.showArchivedProjects} onChange={(value) => setTweak('showArchivedProjects', value)} />
           </SettingsRow>
         </Section>
@@ -219,7 +220,7 @@ export function SettingsView({
         </Section>
 
         <Section id="veri" active={section}>
-          <SettingsRow title="Çalışma verisi" desc="Demo örnek veriyle, Gerçek Sistem kurumsal veritabanıyla çalışır. Geçmeden önce bekleyen kayıtlar tamamlanır.">
+          <SettingsRow icon={Icons.Database} tone="teal" title="Çalışma verisi" desc="Demo örnek veriyle, Gerçek Sistem kurumsal veritabanıyla çalışır. Geçmeden önce bekleyen kayıtlar tamamlanır.">
             <DataModeIndicator variant="settings" />
           </SettingsRow>
         </Section>

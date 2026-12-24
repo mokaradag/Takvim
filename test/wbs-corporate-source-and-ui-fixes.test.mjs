@@ -208,16 +208,6 @@ test('kurumsal projede WBS eylemleri istemci ilkesiyle reddedilir', () => {
   assert.equal(resolveWbsMutationAccess(demoState, 'w-corp').ok, true);
 });
 
-test('kurumsal projelerin WBS ekranı düzenleme eylemlerini kapatır ve kaynağı açıklar', () => {
-  const view = read('src/features/wbs/WbsView.jsx');
-  assert.match(view, /const isCorporate = isActualDataMode && isCorporateProject\(workspace\.selectedProject\)/);
-  assert.match(view, /const canEdit = canWriteProject\(workspace\.selectedProject\) && !isCorporate;/);
-  assert.match(view, /CN43N/);
-  // Görev taşıma paneli kurumsal projelerde de açık kalır: görev-WBS bağı MERGEN Rota verisidir.
-  assert.match(view, /const canMoveTasks = canWriteProject\(workspace\.selectedProject\);/);
-  assert.match(view, /\{canMoveTasks && wbs\.length > 0 && \(/);
-});
-
 test('sunucu kurumsal WBS yazma girişimlerini bağımsız olarak reddeder', () => {
   const repository = read('src/server/repository/sqlAppRepository.js');
   // İleti tek kaynakta (domain katmanı) tanımlanır; istemci ve sunucu aynı metni kullanır.
@@ -259,7 +249,7 @@ test('veri tarihi zorunlu değildir ama geçersiz tarih reddedilir', () => {
 });
 
 test('veri tarihi alanı ilerleme kesim tarihi olarak açıklanır', () => {
-  for (const relativePath of ['src/components/shell/ProjectCreateDialog.jsx', 'src/features/project/ProjectWorkspaceView.jsx']) {
+  for (const relativePath of ['src/components/shell/ProjectCreateDialog.jsx', 'src/features/project/ProjectDefinition.jsx']) {
     const source = read(relativePath);
     assert.match(source, /İlerleme kesim tarihi/);
     assert.match(source, /Veri tarihi <span className="muted">\(isteğe bağlı\)<\/span>/);
@@ -309,23 +299,4 @@ test('veri sınırı perdesi yalnızca ilk yüklemede gösterilir', () => {
   // Başarısız tazeleme, kabuk açık kalırken bildirim alanında görünür.
   assert.match(status, /const refreshFailed = dataStatus === 'error' && hasLoadedOnce;/);
   assert.match(status, /Veriler yenilenemedi/);
-});
-
-/* ── Proje Yapısı · yalnızca liste kaydırılır ────────────────── */
-
-test('proje seçici başlığı ve tür süzgeçleri donuk kalır, liste kaydırılır', () => {
-  const view = read('src/features/project/ProjectWorkspaceView.jsx');
-  assert.match(view, /<div className="card project-browser">/);
-  assert.match(view, /<div className="project-browser-head">/);
-  assert.match(view, /<div className="project-browser-types">/);
-  assert.match(view, /className="col project-browser-list"/);
-  assert.ok(
-    view.indexOf('project-browser-types') < view.indexOf('project-browser-list'),
-    'tür süzgeçleri listeden önce ve donuk bölümde yer alır'
-  );
-
-  const css = read('src/app/styles/features.css');
-  assert.match(css, /\.project-browser \{[^}]*display: flex;[^}]*\}/s);
-  assert.match(css, /\.project-browser-head \{[^}]*flex: 0 0 auto;[^}]*\}/);
-  assert.match(css, /\.project-browser-list \{[^}]*overflow-y: auto;[^}]*\}/s);
 });

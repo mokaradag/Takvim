@@ -116,9 +116,9 @@ export function initialLandingView(tweaks = {}) {
  * Ad gezinme KİMLİĞİNDEN türediği için üretim burada TEK yerde tanımlanır:
  * kabuk ile stil sayfası arasındaki bağ sınanabilir kalır.
  */
-export function contentClassName(view, { calendarActive = false } = {}) {
+export function contentClassName(view) {
   const id = String(view ?? '').trim();
-  return `content${id ? ` content-${id}` : ''}${calendarActive ? ' calendar-content-active' : ''}`;
+  return `content${id ? ` content-${id}` : ''}`;
 }
 
 export function reminderNavigation(search) {

@@ -6,14 +6,13 @@ import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { DateFilterableTH } from '../../components/DateFilterableTH';
 import { Icons } from '../../components/icons';
 import {
-  TASK_PRIORITY_FILTER_OPTIONS,
   TASK_STATUS_FILTER_OPTIONS,
   resolvePriority
 } from '../../domain/constants';
 import { fmt, diffDays, parseDate } from '../../scheduling/dates';
 import { describeRecurrenceRule } from '../../scheduling/recurrence';
 import { projectColorVar } from '../../lib/colors';
-import { Avatar, AvatarStack, PriorityIcon, PriorityLabel, StatusPill, StatusIcon } from '../../components/ui';
+import { AvatarStack, PriorityLabel, StatusPill } from '../../components/ui';
 import { TaskKeyword } from '../../components/TaskKeyword';
 import { InfoButton, FilterableTH } from '../../components/ui-extras';
 import { TaskReminderButton } from '../reminders/TaskReminderButton';
@@ -24,6 +23,7 @@ import { resolveTaskDeleteAccess } from '../../state/projectWritePolicy.js';
 import { taskProgressValue, taskSortValue, compareAssigneesBySicil } from './taskDisplayValues.js';
 import { usePersonLookup } from '../../components/PeopleDirectoryContext.jsx';
 import { ganttAssigneeGroup } from '../gantt/ganttAssignees.js';
+import { taskColumnOptions } from './taskColumnOptions.jsx';
 import { TASK_TABLE_FACET_KEYS, taskTableFacetValues, taskTableMatches } from './taskTableFacets.js';
 import { TASK_TABLE_PAGE_SIZE, TaskTablePagination, useTaskTablePagination } from './TaskTablePagination.jsx';
 import { createEmptyOrgFilter, hasOrgSelection } from '../../domain/organization/organizationHierarchy.js';
@@ -37,11 +37,6 @@ import { taskSelectionScope } from '../../state/taskDeletion.js';
 import { PageSelectionCheckbox, RowSelectionCheckbox } from './TaskTableSelectionCheckboxes.jsx';
 import { TaskBulkActions } from './TaskBulkActions.jsx';
 import { useTaskTableSelection } from './useTaskTableSelection.js';
-
-function projectLabel(project) {
-  if (!project) return '';
-  return project.code ? `${project.code} · ${project.name}` : project.name;
-}
 
 /**
  * Liste: görev tablosunu hızlı süzgeçler, sıralama ve sütun filtreleriyle gösterir.
@@ -98,77 +93,10 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
     taskTableFacetValues(organization.filteredTasks, { search, filters: colFilter, dateMode: 'effective' }, key, parseDate(todayKey))
   ])), [organization.filteredTasks, search, colFilter, todayKey]);
 
-  // Seçenek listesi GÖRÜNÜR değerlerle HÂLEN SEÇİLİ değerlerin BİRLEŞİMİDİR.
-  //
-  // Yalnızca görünür değerler listelenseydi, kurumsal seçim ya da otomatik
-  // yenileme süzülen satırları kaldırdığında etkin seçenek menüden kayboluyor;
-  // kullanıcı o değeri işaretten çıkaramıyor ve tabloyu geri getiremiyordu.
-  // Geride, sütunu ya da tümünü temizlemeden kurtulunamayan GİZLİ bir süzgeç
-  // kalıyor, sıradan bir süzgeç değişikliği açıklanamaz biçimde boş tablo
-  // üretiyordu.
-  const withSelected = useCallback((visible, selected) => {
-    if (!selected?.length) return visible;
-    const values = new Set(visible);
-    for (const value of selected) values.add(String(value));
-    return values;
-  }, []);
-
-  const projectOptionIds = useMemo(
-    () => withSelected(facetValues.proje, colFilter.proje),
-    [facetValues, colFilter.proje, withSelected]
-  );
-  const assigneeOptionIds = useMemo(
-    () => withSelected(facetValues.sorumlu, colFilter.sorumlu),
-    [facetValues, colFilter.sorumlu, withSelected]
-  );
-  const statusOptionValues = useMemo(
-    () => withSelected(facetValues.status, colFilter.status),
-    [facetValues, colFilter.status, withSelected]
-  );
-  const priorityOptionValues = useMemo(
-    () => withSelected(facetValues.priority, colFilter.priority),
-    [facetValues, colFilter.priority, withSelected]
-  );
-
-  const projOpts = useMemo(() => projects
-    .filter(p => projectOptionIds.has(String(p.id)))
-    .sort((a, b) => projectLabel(a).localeCompare(projectLabel(b), 'tr'))
-    // Süzgeç listesindeki canlı arama proje kodunu ve türünü de tarar.
-    .map(p => ({
-      value: p.id,
-      label: projectLabel(p),
-      keywords: [p.code, p.name, p.projectTypeCode, p.projectTypeName],
-      icon: <span style={{ width: 8, height: 8, borderRadius: 2, background: projectColorVar(p.name) }} />
-    })), [projects, projectOptionIds]);
-  const kwOpts = useMemo(() => Array.from(withSelected(facetValues.keyword, colFilter.keyword))
-    .filter(Boolean)
-    .sort((a, b) => a.localeCompare(b, 'tr'))
-    .map(k => ({ value: k, label: k })), [facetValues, colFilter.keyword, withSelected]);
+  const columnOptions = useMemo(() => Object.fromEntries(TASK_TABLE_FACET_KEYS.map((key) => [
+    key, taskColumnOptions(key, facetValues[key], colFilter[key], { projects, people })
+  ])), [facetValues, colFilter, projects, people]);
   const personLookup = usePersonLookup();
-  const sorumluOpts = useMemo(() => people
-    .filter(p => assigneeOptionIds.has(String(p.id)))
-    .sort(compareAssigneesBySicil)
-    // Sicil, unvan ve birim de aranabilir: binlerce kişilik dizinde ad tek
-    // başına yeterli bir arama anahtarı değildir.
-    .map(p => ({
-      value: String(p.id),
-      label: p.employeeNo ? `${p.employeeNo} · ${p.name}` : p.name,
-      keywords: [p.name, p.employeeNo, p.username, p.role, p.team, p.organization?.department, p.organization?.unit],
-      icon: <Avatar name={p.name} person={p} size="sm" />
-    })), [people, assigneeOptionIds]);
-  const statusOpts = useMemo(() => TASK_STATUS_FILTER_OPTIONS
-    .filter((status) => statusOptionValues.has(String(status.value)))
-    .map((status) => ({
-      ...status,
-      icon: <StatusIcon id={status.value} size={11} />
-    })), [statusOptionValues]);
-  const priorityOpts = useMemo(() => TASK_PRIORITY_FILTER_OPTIONS
-    .filter((priority) => priorityOptionValues.has(String(priority.id)))
-    .map((priority) => ({
-      value: priority.id,
-      label: priority.label,
-      icon: <PriorityIcon id={priority.id} size={11} />
-    })), [priorityOptionValues]);
 
   const filtered = useMemo(() => {
     const today_ = parseDate(todayKey);
@@ -319,7 +247,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                 {columns.has('proje') && <FilterableTH label="Proje" style={{ minWidth: 132 }}
                   sortKey={sortDirFor('proje')} onSort={setSortFor('proje')}
                   filter={colFilter.proje} onFilter={v => setCF('proje', v)}
-                  filterType="multi" filterOptions={projOpts}
+                  filterType="multi" filterOptions={columnOptions.proje}
                 />}
                 <FilterableTH label="Görev" style={{ minWidth: 176 }}
                   sortKey={sortDirFor('task')} onSort={setSortFor('task')}
@@ -329,22 +257,22 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
                 {columns.has('keyword') && <FilterableTH label="Etiket" style={{ minWidth: 84 }}
                   sortKey={sortDirFor('keyword')} onSort={setSortFor('keyword')}
                   filter={colFilter.keyword} onFilter={v => setCF('keyword', v)}
-                  filterType="multi" filterOptions={kwOpts}
+                  filterType="multi" filterOptions={columnOptions.keyword}
                 />}
                 {columns.has('sorumlu') && <FilterableTH label="Sorumlu" style={{ minWidth: 80 }}
                   sortKey={sortDirFor('sorumlu')} onSort={setSortFor('sorumlu')}
                   filter={colFilter.sorumlu} onFilter={v => setCF('sorumlu', v)}
-                  filterType="multi" filterOptions={sorumluOpts} preserveOptionOrder
+                  filterType="multi" filterOptions={columnOptions.sorumlu} preserveOptionOrder
                 />}
                 {columns.has('status') && <FilterableTH label="Durum" style={{ minWidth: 112 }}
                   sortKey={sortDirFor('status')} onSort={setSortFor('status')}
                   filter={colFilter.status} onFilter={v => setCF('status', v)}
-                  filterType="multi" filterOptions={statusOpts}
+                  filterType="multi" filterOptions={columnOptions.status}
                 />}
                 {columns.has('priority') && <FilterableTH label="Öncelik" style={{ minWidth: 72 }}
                   sortKey={sortDirFor('priority')} onSort={setSortFor('priority')}
                   filter={colFilter.priority} onFilter={v => setCF('priority', v)}
-                  filterType="multi" filterOptions={priorityOpts}
+                  filterType="multi" filterOptions={columnOptions.priority}
                 />}
                 {columns.has('progress') && <FilterableTH label="İlerleme" style={{ minWidth: 84 }}
                   sortKey={sortDirFor('progress')} onSort={setSortFor('progress')}

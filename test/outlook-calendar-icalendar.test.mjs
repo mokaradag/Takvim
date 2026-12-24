@@ -123,7 +123,7 @@ test('takvim tarihi Takvim görünümüyle AYNI kuraldan gelir', () => {
   assert.equal(taskCalendarDate({ targetFinish: null, plannedFinish: '2026-07-31' }), '2026-07-31');
   assert.equal(taskCalendarDate({}), null);
   // Takvim görünümü kuralı ALAN MODELİNDEN yeniden yayımlar; ikinci bir kopya yoktur.
-  const bucketing = read('src/features/calendar/calendarTaskBucketing.js');
+  const bucketing = read('src/features/calendar/calendarLayout.js');
   assert.match(bucketing, /from '\.\.\/\.\.\/domain\/calendar\/taskCalendarDate\.js'/);
   assert.doesNotMatch(bucketing, /export function taskCalendarDate/);
 });

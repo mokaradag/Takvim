@@ -522,6 +522,7 @@ test('Bağlamlı ya da koşullu bir geçersiz kılma da katman denetiminden kaç
  * sınıf yerine bileşen kaynağındaki `var(--z-*)` aranır.
  */
 const TRAP_LAYERS = {
+  'src/components/AnchoredPopover.jsx': [['--z-popover', 'anchored-popover']],
   'src/components/shell/CommandPalette.jsx': [['--z-command', 'cmd-backdrop']],
   'src/components/shell/ProjectCreateDialog.jsx': [['--z-modal', null]],
   'src/features/ai/assistant/RotaAssistant.jsx': [['--z-drawer', 'rota-assistant']],
@@ -529,7 +530,6 @@ const TRAP_LAYERS = {
   'src/features/ai/reports/executive/StudioStructure.jsx': [[null, 'ers-structure-confirm']],
   'src/features/ai/reports/executive/StudioWorkspace.jsx': [['--z-drawer', 'ers-panel'], ['--z-modal', 'ers-modal-backdrop']],
   'src/features/assignment-coordination/AssignmentCoordinationDialog.jsx': [['--z-modal', 'schedule-modal-layer']],
-  'src/features/calendar/CalendarView.jsx': [['--z-modal', 'day-expand-backdrop']],
   'src/features/dashboard/KpiTaskModal.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/dashboard/widgets/WidgetCard.jsx': [['--z-modal', 'schedule-modal-layer']],
   'src/features/schedule-change/ScheduleChangeDialog.jsx': [['--z-modal', 'schedule-modal-layer']],

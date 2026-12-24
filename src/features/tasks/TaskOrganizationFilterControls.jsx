@@ -1,7 +1,9 @@
 'use client';
-
+import { useEffect, useRef } from 'react';
 import { SearchableSelect } from '../../components/SearchableSelect.jsx';
+import { appZoom } from '../../lib/zoom.js';
 import { Icons } from '../../components/icons.jsx';
+import { useDismissableMenu } from '../../hooks/useDismissableMenu.js';
 import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { UNASSIGNED_DIRECTORATE } from '../../domain/organization/organizationHierarchy.js';
 
@@ -19,28 +21,52 @@ function optionList(options, allLabel) {
   ];
 }
 
+/** Katlı süzgeç panelini araç çubuğunun ve pencerenin içinde tutar. */
+function placePanel(menu) {
+  if (!menu?.open) return;
+  const panel = menu.querySelector('.task-org-overflow-panel');
+  panel.style.translate = 'none';
+  const area = menu.closest('.plan-toolbar')?.getBoundingClientRect();
+  const left = Math.max(8, area?.left ?? 8);
+  const right = Math.min(window.innerWidth - 8, area?.right ?? window.innerWidth - 8);
+  const scale = appZoom();
+  panel.style.maxWidth = `${Math.max(0, right - left) / scale}px`;
+  const box = panel.getBoundingClientRect();
+  const dx = Math.max(left - box.left, Math.min(0, right - box.right));
+  const dy = Math.max(8 - box.top, Math.min(0, window.innerHeight - box.bottom - 8));
+  panel.style.translate = `${dx / scale}px ${dy / scale}px`;
+}
+
+function CompactFilters({ activeCount, children }) {
+  const menuRef = useRef(null);
+  const triggerRef = useRef(null);
+  useDismissableMenu(menuRef, triggerRef);
+  useEffect(() => {
+    const place = () => placePanel(menuRef.current);
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, []);
+  return (
+    <details ref={menuRef} onToggle={(event) => placePanel(event.currentTarget)} className={`task-org-overflow${activeCount ? ' is-active' : ''}`}>
+      <summary ref={triggerRef} className="btn ghost sm" aria-label="Kurumsal görev filtrelerini aç">
+        <Icons.Filter size={12} /> Kurumsal filtre{activeCount ? ` (${activeCount})` : ''}
+      </summary>
+      <div className="task-org-overflow-panel">{children}</div>
+    </details>
+  );
+}
+
 /**
  * @param {object} props
  * @param {object} props.organization kurumsal filtre durumu
- * @param {import('react').ReactNode} [props.extraControls] aynı satırda duran ek
- *   süzgeç (örn. Kanban · Sorumlu). Dar ekranda aynı taşma paneline katlanır;
- *   araç çubuğuna ikinci bir satır eklenmez.
- * @param {number} [props.extraActiveCount] dar ekranda özet rozeti için etkin
- *   ek süzgeç sayısı
- * @param {boolean} [props.compact] görev penceresi yanda açıkken de katlı biçim
+ * @param {boolean} [props.compact] geniş ekranda da katlı biçim: görev penceresi
+ *   yanda açıkken ve araç çubuğunda başka denetimler olan sayfalarda
  */
-export function TaskOrganizationFilterControls({
-  organization,
-  extraControls = null,
-  extraActiveCount = 0,
-  compact = false
-}) {
+export function TaskOrganizationFilterControls({ organization, compact = false }) {
   const narrowScreen = useMediaQuery(COMPACT_LAYOUT_QUERY);
   const compactLayout = compact || narrowScreen;
   const activeCount = ['directorate', 'department', 'unit']
-    .filter((level) => Boolean(organization.selection[level])).length
-    + Math.max(0, Number(extraActiveCount) || 0);
-  const active = activeCount > 0;
+    .filter((level) => Boolean(organization.selection[level])).length;
 
   const controls = (variant) => (
     <div className={`task-org-filters task-org-filters-${variant}`} aria-label="Kurumsal görev filtreleri">
@@ -73,19 +99,11 @@ export function TaskOrganizationFilterControls({
         disabled={organization.unitOptions.length === 0}
         compact
       />
-      {extraControls}
     </div>
   );
 
   if (compactLayout) {
-    return (
-      <details className={`task-org-overflow${active ? ' is-active' : ''}`}>
-        <summary className="btn ghost sm" aria-label="Kurumsal görev filtrelerini aç">
-          <Icons.Filter size={12} /> Kurumsal filtre{activeCount ? ` (${activeCount})` : ''}
-        </summary>
-        <div className="task-org-overflow-panel">{controls('compact')}</div>
-      </details>
-    );
+    return <CompactFilters activeCount={activeCount}>{controls('compact')}</CompactFilters>;
   }
   return controls('direct');
 }

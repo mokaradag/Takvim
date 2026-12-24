@@ -14,6 +14,7 @@ export function createGanttColumnFilters() {
   return {
     task: '',
     proje: [],
+    keyword: [],
     sorumlu: [],
     priority: [],
     status: [],

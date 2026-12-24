@@ -30,6 +30,7 @@ import { executeTaskCreation } from './taskCreationPolicy.js';
 import { commitTaskDeletions, taskDeletionTarget } from './taskDeletion.js';
 import { normalizeTaskFinishOffset } from '../domain/calendar/taskCreationDates.js';
 import { readTaskFinishOffset, subscribeToTaskFinishOffset, taskCreationPreferenceKey, writeTaskFinishOffset } from './taskCreationPreference.js';
+import { rebasePlanningIntent } from './planningIntent.js';
 import { commitTaskEditorEdits, prepareTaskCreationCommit } from './taskEditorCommit.js';
 import { recentTaskCutoff } from '../domain/calendar/businessDate.js';
 import { createTaskEditorDraftRegistry, unsavedTaskEditorResult } from './taskEditorDrafts.js';
@@ -125,19 +126,17 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   // bekleyen değişiklikleri atlayabiliyor ya da yanlış anlık görüntüden
   // türetebiliyordu (React kuralı: render saf kalmalıdır).
 
-  // Renk geçersiz kılmaları modül düzeyindeki bir eşlemeye yazılır: RENDER
-  // içinde yapılan bu yazma, işlenmeyen bir render'ın (StrictMode çift render,
-  // kesilen/eşzamanlı render) değerlerini eşlemede bırakıyor ve başka
-  // bileşenler bir sonraki boyamada o değerleri okuyordu.
-  useEffect(() => {
-    setProjectColorOverrides(state.projects);
-  }, [state.projects]);
-
   const applyStateAction = useCallback((action) => {
     // Sonraki durum bir kez hesaplanır: aynı eylem ayrıca React'in indirgeyicisine
     // verildiğinde büyük portföyün yüklenmesi ve her düzenleme iki kez işleniyordu.
+    const { projects } = stateRef.current;
     stateRef.current = appStateReducer(stateRef.current, action);
     setState(stateRef.current);
+    // Proje renkleri modül düzeyindeki bir eşlemede durur. Render içinde yazmak
+    // yarıda kesilen çizimin değerini bırakır, çizimden sonra yazmak ilk
+    // görünen ekranı eski renklerle çizer. Çizim bu işlev bitince başladığı
+    // için eşleme burada, yeni ekrandan önce güncellenir.
+    if (stateRef.current.projects !== projects) setProjectColorOverrides(stateRef.current.projects);
     return stateRef.current;
   }, []);
 
@@ -339,9 +338,10 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   const flushTaskEdits = useCallback(async (id) => {
     if (!id) return { ok: true, value: null };
     if (editorDraftsRef.current.hasPendingChanges(id)) return unsavedTaskEditorResult();
-    const failed = firstFailedResult(await persistence.flushTaskUpdates([id]));
+    const results = await persistence.flushTaskUpdates([id]);
+    const failed = firstFailedResult(results);
     if (failed) return failed;
-    return editorDraftsRef.current.hasPendingChanges(id) ? unsavedTaskEditorResult() : { ok: true, value: null };
+    return editorDraftsRef.current.hasPendingChanges(id) ? unsavedTaskEditorResult() : { ok: true, value: null, results };
   }, [persistence]);
   const hasPendingChanges = useCallback(() => Boolean(taskCreationDraftRef.current)
     || editorDraftsRef.current.hasPendingChanges() || persistence.hasPendingChanges(), [persistence]);
@@ -355,23 +355,24 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     [persistence]
   );
 
-  const moveTaskToWbs = useCallback(async (id, wbsId) => {
+  const moveTaskToWbs = useCallback(async (id, wbsId, intent) => {
     const access = resolveTaskWbsMoveAccess(stateRef.current, [id], wbsId);
     if (!access.ok) return projectWriteFailure('task/move-wbs', access);
     const flushed = await flushTaskEdits(id);
     if (!flushed.ok) return flushed;
-    return persistence.mutate('task/move-wbs', { type: 'task/move-wbs', id, wbsId });
+    return persistence.mutate('task/move-wbs', { type: 'task/move-wbs', id, wbsId }, { intent: rebasePlanningIntent(intent, flushed.results) });
   }, [flushTaskEdits, persistence]);
 
-  const moveTasksToWbs = useCallback(async (ids, wbsId) => {
+  const moveTasksToWbs = useCallback(async (ids, wbsId, intent) => {
     const access = resolveTaskWbsMoveAccess(stateRef.current, ids, wbsId);
     if (!access.ok) return projectWriteFailure('task/bulk-move-wbs', access);
     const pending = () => ids.some((id) => editorDraftsRef.current.hasPendingChanges(id));
     if (pending()) return unsavedTaskEditorResult();
-    const failedFlush = firstFailedResult(await persistence.flushTaskUpdates(ids));
+    const results = await persistence.flushTaskUpdates(ids);
+    const failedFlush = firstFailedResult(results);
     if (failedFlush) return failedFlush;
     if (pending()) return unsavedTaskEditorResult();
-    return persistence.mutate('task/bulk-move-wbs', { type: 'task/bulk-move-wbs', ids, wbsId });
+    return persistence.mutate('task/bulk-move-wbs', { type: 'task/bulk-move-wbs', ids, wbsId }, { intent: rebasePlanningIntent(intent, results) });
   }, [persistence]);
 
   const deleteTasks = useCallback((targets, scope) => commitTaskDeletions(persistence, targets, {
@@ -755,34 +756,28 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     });
   }, [applyStateAction, confirmTaskLeave]);
 
-  const addWbsChild = useCallback((parentId, name) => {
+  const addWbsChild = useCallback((parentId, name, intent) => {
     const access = resolveWbsMutationAccess(stateRef.current, parentId);
     if (!access.ok) return rejectedWrite('wbs/create', access);
     const id = createClientEntityId('wbs');
-    return persistence.mutate('wbs/create', { type: 'wbs/add-child', id, parentId, name });
+    return persistence.mutate('wbs/create', { type: 'wbs/add-child', id, parentId, name }, { intent });
   }, [persistence]);
-  const renameWbs = useCallback((id, name) => {
+  const renameWbs = useCallback((id, name, intent) => {
     const access = resolveWbsMutationAccess(stateRef.current, id);
     if (!access.ok) return rejectedWrite('wbs/update', access);
-    return persistence.mutate('wbs/update', { type: 'wbs/rename', id, name });
-  }, [persistence]);
-  const reparentWbs = useCallback((id, parentId) => {
-    const access = resolveWbsMutationAccess(stateRef.current, id, parentId);
-    if (!access.ok) return rejectedWrite('wbs/reparent', access);
-    return persistence.mutate('wbs/reparent', { type: 'wbs/reparent', id, parentId });
+    return persistence.mutate('wbs/update', { type: 'wbs/rename', id, name }, { intent });
   }, [persistence]);
   // Sürükle-bırak taşıması: üst düğüm değişimi + kardeşler arası sıralama.
-  const moveWbsNode = useCallback((id, parentId, index) => {
+  const moveWbsNode = useCallback((id, parentId, index, intent) => {
     const access = resolveWbsMutationAccess(stateRef.current, id, parentId);
     if (!access.ok) return rejectedWrite('wbs/move', access);
-    return persistence.mutate('wbs/move', { type: 'wbs/move', id, parentId, index });
+    return persistence.mutate('wbs/move', { type: 'wbs/move', id, parentId, index }, { intent });
   }, [persistence]);
-  const deleteWbs = useCallback((id) => {
+  const deleteWbs = useCallback((id, intent) => {
     const access = resolveWbsMutationAccess(stateRef.current, id);
     if (!access.ok) return rejectedWrite('wbs/delete', access);
-    return persistence.mutate('wbs/delete', { type: 'wbs/delete', id });
+    return persistence.mutate('wbs/delete', { type: 'wbs/delete', id }, { intent });
   }, [persistence]);
-  const clearWbsError = useCallback(() => applyStateAction({ type: 'wbs/clear-error' }), [applyStateAction]);
   const clearPersistenceError = useCallback(() => applyStateAction({ type: 'persistence/clear-error' }), [applyStateAction]);
 
   const selectedTask = useMemo(
@@ -844,10 +839,8 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     selectWorkspace,
     addWbsChild,
     renameWbs,
-    reparentWbs,
     moveWbsNode,
     deleteWbs,
-    clearWbsError,
     clearPersistenceError,
     loadOldTasks,
     reloadData
@@ -883,10 +876,8 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     selectWorkspace,
     addWbsChild,
     renameWbs,
-    reparentWbs,
     moveWbsNode,
     deleteWbs,
-    clearWbsError,
     clearPersistenceError,
     loadOldTasks,
     reloadData
@@ -928,7 +919,6 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       workspaceMode: state.workspaceMode,
       workspaceRestored: workspaceWriteReady,
       selectedProjectId: state.selectedProjectId,
-      wbsActionError: state.wbsActionError,
       pendingMutationCount: state.pendingMutationCount,
       saveError: state.saveError,
       lastSavedAt: state.lastSavedAt
@@ -963,7 +953,6 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     workspaceWriteReady,
     state.workspaceMode,
     state.selectedProjectId,
-    state.wbsActionError,
     state.pendingMutationCount,
     state.saveError,
     state.lastSavedAt,
