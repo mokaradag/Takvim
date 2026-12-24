@@ -56,6 +56,8 @@
 
 /* ── Izgara ─────────────────────────────────────────────────── */
 .calendar-scroll {
+  /* Yapışkan gün başlığı, araç çubuğunun açılır panelinin önüne geçmesin. */
+  isolation: isolate;
   flex: 1 1 0;
   min-height: var(--workspace-scroll-min);
   min-width: 0;

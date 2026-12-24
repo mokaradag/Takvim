@@ -1372,6 +1372,22 @@ export async function gezinmeIsaretciDenetimi(page) {
 }
 
 export async function darTakvimOdakVeKonum(page) {
+  const eskiBoyut = page.viewportSize();
+  const filtre = page.locator('.calendar-toolbar .task-org-overflow > summary');
+  for (const [width, height] of [[390, 844], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await filtre.click();
+    await kareyiBekle(page);
+    const secimler = page.locator('.calendar-toolbar .task-org-overflow-panel .searchable-select-trigger');
+    const gorunen = await secimler.evaluateAll((dugmeler) => dugmeler.map((dugme) => {
+      const r = dugme.getBoundingClientRect();
+      return dugme.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    }));
+    assert.deepEqual(gorunen, [true, true, true], 'Kurumsal seçicileri yan menü veya yapışkan gün başlığı örtmemeli.');
+    await filtre.click();
+  }
+  await page.setViewportSize(eskiBoyut);
+  await kareyiBekle(page);
   const tetik = page.getByRole('button', { name: 'Tarihe git', exact: true });
   const panel = page.getByRole('dialog', { name: 'Bir tarihe atla', exact: true });
   const secici = page.getByRole('dialog', { name: 'Tarih seçici', exact: true });
