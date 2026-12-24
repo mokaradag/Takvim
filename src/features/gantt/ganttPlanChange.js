@@ -3,7 +3,7 @@ import { diffDays } from '../../scheduling/dates/index.js';
 import { resolveTaskCalendar } from '../../scheduling/calendars/index.js';
 import { dependencyBreach, depId } from '../../scheduling/dependencies/index.js';
 
-const same = (left, right) => (left || null) === (right || null);
+const same = (left, right) => (left?.slice(0, 10) || null) === (right?.slice(0, 10) || null);
 
 /** Yamadan yalnızca gerçekten değişen plan tarihleri; değişiklik yoksa `null`. */
 export function planDateChange(task, { plannedStart = task.plannedStart, plannedFinish = task.plannedFinish }) {

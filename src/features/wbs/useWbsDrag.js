@@ -20,7 +20,7 @@ function dropPosition(event, element) {
  *
  * @param {(id: string) => object | null} props.rowOf çizilen satır
  */
-export function useWbsDrag({ enabled, wbs, dropIndex, rowOf, onExpand, onDrop }) {
+export function useWbsDrag({ enabled, wbs, dropIndex, rowOf, onExpand, onDrop, onInvalid }) {
   const [grabbed, setGrabbed] = useState(null);
   const [dragged, setDragged] = useState(null);
   const [drop, setDrop] = useState(null);
@@ -52,7 +52,17 @@ export function useWbsDrag({ enabled, wbs, dropIndex, rowOf, onExpand, onDrop })
     setDrop(null);
     setGrabbed(null);
   };
+  useEffect(() => {
+    if (dragged && (!enabled || origin.current?.wbs !== wbs)) {
+      cancelHover();
+      setDrop(null);
+      setDragged(null);
+      setGrabbed(null);
+      onInvalid?.('Yapı veya düzenleme izni değişti. Taşınacak düğümü yeniden seçin.');
+    }
+  }, [dragged, enabled, wbs, cancelHover, onInvalid]);
   const target = (event) => {
+    if (origin.current?.wbs !== wbs) return null;
     const element = event.target.closest('[data-row]');
     const row = element && rowOf(element.dataset.row);
     if (!row) return null;

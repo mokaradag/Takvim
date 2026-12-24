@@ -28,7 +28,8 @@ export function useKanbanMoves({ explain, shown } = {}) {
   const [drag, setDrag] = useState(null);
   const [over, setOver] = useState(null);
   const flashTimer = useRef(null);
-  useEffect(() => () => clearTimeout(flashTimer.current), []);
+  const operation = useRef(0);
+  useEffect(() => () => { operation.current += 1; clearTimeout(flashTimer.current); }, []);
 
   /** Durum değişikliğini engelleyen neden; engel yoksa `null`. */
   const blockOf = useCallback((task, status = 'in_progress') => {
@@ -37,7 +38,11 @@ export function useKanbanMoves({ explain, shown } = {}) {
   }, []);
 
   const move = async (task, stage) => {
-    if (!latest.current.shown.includes(task)) return;
+    const current = ++operation.current;
+    if (!latest.current.shown.includes(task)) {
+      setNotice({ text: 'Görev değişti. Güncel karttan yeniden seçin.', failed: true });
+      return;
+    }
     setNotice(null);
     setSaid('');
     if (boardStatus(task) === stage.status) {
@@ -48,6 +53,7 @@ export function useKanbanMoves({ explain, shown } = {}) {
     const block = blockOf(task, stage.status);
     if (block) { setNotice({ text: block, failed: true }); return; }
     const result = await updateTask(task.id, { status: stage.status });
+    if (operation.current !== current) return;
     if (result?.error?.code === 'DATABASE_UNAVAILABLE') {
       setNotice({ text: 'Kayıt sonucu doğrulanamadı. Verileri yenileyin.', failed: true });
       return;
@@ -62,7 +68,13 @@ export function useKanbanMoves({ explain, shown } = {}) {
       return;
     }
     if (!saved || boardStatus(saved) !== stage.status) {
-      const status = boardStatus(saved || task);
+      const record = saved || latest.current.state.tasks.find((item) => item.id === task.id);
+      if (!record) return;
+      const status = boardStatus(record);
+      if (status !== boardStatus(task)) {
+        setNotice({ text: `“${record.task}” için kayıtlı durum: ${titleOf(status)}.` });
+        return;
+      }
       setNotice({ text: `“${task.task}” için durum değişmedi: ${titleOf(status)}.` });
       return;
     }

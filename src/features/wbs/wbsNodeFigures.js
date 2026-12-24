@@ -1,5 +1,5 @@
 import { diffDays } from '../../scheduling/dates/index.js';
-import { diffWorkingDays } from '../../scheduling/calendars/index.js';
+import { finishVariance } from '../gantt/ganttFigures.js';
 
 const EMPTY = Object.freeze({ total: 0, direct: 0, done: 0, open: 0, late: 0, critical: 0, progress: null, start: null, finish: null, variance: null });
 
@@ -18,7 +18,7 @@ export function wbsNodeFigures(rollup, calendar) {
     late: rollup.lateTaskCount,
     critical: rollup.openCriticalTaskCount,
     progress: total ? rollup.progress : null,
-    variance: finish && baselineFinish ? diffWorkingDays(finish, baselineFinish, calendar) : null
+    variance: finish && baselineFinish && rollup.comparisonCalendar !== null ? finishVariance(rollup.comparableFinish || finish, baselineFinish, rollup.comparisonCalendar || calendar) : null
   };
 }
 
@@ -30,11 +30,13 @@ export function treeSpan(roots) {
     if (root?.plannedStart && (!start || root.plannedStart < start)) start = root.plannedStart;
     if (root?.plannedFinish && (!finish || root.plannedFinish > finish)) finish = root.plannedFinish;
   }
-  return start && finish ? { start, finish, days: diffDays(finish, start) + 1 } : null;
+  const days = start && finish && diffDays(finish, start) + 1;
+  return Number.isFinite(days) && days > 0 ? { start, finish, days } : null;
 }
 
 /** Aralığın şeritteki yeri, yüzdeyle. */
 export function spanPlace(span, start, finish) {
+  if (!span || !start || !finish || !(diffDays(finish, start) >= 0)) return null;
   const left = (diffDays(start, span.start) / span.days) * 100;
   return { left, width: Math.max(0.6, ((diffDays(finish, start) + 1) / span.days) * 100) };
 }

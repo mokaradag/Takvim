@@ -9,16 +9,20 @@ import { useCallback, useRef, useState } from 'react';
  */
 export function useGuardedWrite() {
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState(null);
+  const [notice, publish] = useState(null);
+  const setNotice = useCallback((next) => {
+    publish((previous) => next?.failed && previous?.revert ? { ...next, revert: previous.revert } : next);
+  }, []);
   const running = useRef(false);
   const run = useCallback(async (write, done) => {
     if (running.current) return { ok: false, busy: true };
     running.current = true;
     setBusy(true);
-    setNotice(null);
+
     try {
       const result = await write();
-      if (result?.ok) setNotice({ ...done, revert: done.revert && result.confirmed ? { ...done.revert, confirmed: result.confirmed } : null });
+      if (result?.uncertain) publish(null);
+      if (result?.ok) publish({ ...done, revert: done.revert && result.confirmed ? { ...done.revert, confirmed: result.confirmed } : null });
       return result;
     } catch (cause) {
       return { ok: false, error: { message: cause?.message || 'Kayıt tamamlanamadı.' } };

@@ -5,6 +5,7 @@ import { ServerPersistenceError } from '../errors.js';
 import { assertCanCreateManualProject, assertProjectWriteAccess, assertTaskDeleteAccess } from '../authorization/authorization.js';
 import { loadTransactionAuthorizationContext } from '../authorization/loadAuthorizationContext.js';
 import { observePhase } from '../observability/observeOperation.js';
+import { encodeVersion } from './versionTokens.js';
 import { canonicalizeCommitChanges } from './commitChangeValidation.js';
 import { canonicalizeCommitScalars } from './commitScalarCanonicalization.js';
 import { assertTaskDependencyReconciliationCovered } from './dependencyReconciliationValidation.js';
@@ -228,6 +229,7 @@ export function createOrderedSqlAppRepository() {
           for (const [taskId, projectId] of deletedTaskProjects) storedTaskProjects.set(taskId, projectId);
           await assertTaskTargetsDisclosable(transaction, orderedChanges, actor, storedTaskProjects, createdProjectIds);
         });
+        if (orderedChanges.wbsPlacement) await verifyPlacement(transaction, actor, orderedChanges);
         await observePhase('phase.commit.dependency-reconciliation', async () => {
           await assertTaskDependencyReconciliationCovered(transaction, orderedChanges, actor, storedTaskProjects);
         });
@@ -235,4 +237,26 @@ export function createOrderedSqlAppRepository() {
       }, { isolationLevel: sql.ISOLATION_LEVEL.SERIALIZABLE, deadlockRetries: 2 }));
     }
   };
+}
+
+// Yazılmayan kardeş ve hedefleri de aynı SERIALIZABLE işlemde tutar.
+// Çocuk sayısı yalnız onaylanan üst düğümlerde yeni eklemeleri yakalar.
+async function verifyPlacement(transaction, actor, changes) {
+  const projectId = changes.wbsUpserts?.[0]?.projectId || changes.taskUpserts[0].projectId;
+  assertProjectWriteAccess(actor.effective, projectId);
+  const expected = new Map(changes.wbsPlacement.map((item) => [canonicalActualId(item.id), item]));
+  const request = transaction.request();
+  request.input('projectId', sql.UniqueIdentifier, projectId);
+  request.input('placement', sql.NVarChar(sql.MAX), JSON.stringify(changes.wbsPlacement.map(({ id, children }) => ({ id, children }))));
+  const { recordset } = await request.query(`
+    SELECT w.WbsId, w.RowVersion, CASE WHEN p.children IS NOT NULL THEN
+      (SELECT COUNT(*) FROM dbo.MR_WBS AS c WHERE c.ProjectId = @projectId AND c.ParentWbsId = w.WbsId)
+    END AS ChildCount
+    FROM OPENJSON(@placement) WITH (id uniqueidentifier, children int) AS p
+    JOIN dbo.MR_WBS AS w ON w.WbsId = p.id AND w.ProjectId = @projectId;
+  `);
+  if (recordset.length !== expected.size || recordset.some((row) => {
+    const node = expected.get(canonicalActualId(row.WbsId));
+    return !node || node.version !== encodeVersion(row.RowVersion) || node.children !== row.ChildCount;
+  })) throw new ServerPersistenceError('CONFLICT', 'Yapı değişti. Güncel konumu yeniden seçin.');
 }

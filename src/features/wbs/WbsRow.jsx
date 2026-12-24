@@ -10,10 +10,15 @@ const day = (value) => (value ? fmt(value, 'dd MMM yyyy') : '');
 const DROP_NOTE = { before: 'Üstüne yerleşir', inside: 'Alt düğümü olur', after: 'Altına yerleşir' };
 
 /** Satır içi ad alanı: Enter kaydeder, Escape vazgeçer, odak kaybında dolu ad kaydedilir. */
-export function WbsNameInput({ initial, label, busy, onSubmit, onCancel }) {
+export function WbsNameInput({ draft, initial, label, busy, onSubmit, onCancel }) {
   const input = useRef(null);
   const closing = useRef(false);
-  useEffect(() => { input.current.focus(); input.current.select(); }, []);
+  useEffect(() => {
+    if (!draft.focus) return;
+    draft.focus = false;
+    input.current.focus();
+    input.current.select();
+  }, [draft]);
   const submit = async () => {
     const name = input.current.value.trim();
     if (busy || closing.current) return;
@@ -25,7 +30,8 @@ export function WbsNameInput({ initial, label, busy, onSubmit, onCancel }) {
     <input
       ref={input}
       className="input wbs-name-input"
-      defaultValue={initial}
+      defaultValue={draft.value}
+      onChange={(event) => { draft.value = event.target.value; }}
       aria-label={label}
       placeholder={label}
       readOnly={busy}
@@ -76,7 +82,7 @@ export function PlanSpan({ span, figures, today }) {
 function cell(key, figures, span, today) {
   if (key === 'meter') return <Meter value={figures.progress} />;
   if (key === 'progress') return figures.progress == null ? '' : `%${figures.progress}`;
-  if (key === 'span') return span && <PlanSpan span={span} figures={figures} today={today} />;
+  if (key === 'span') return <><span className="sr-only">{dateRange(figures.start, figures.finish)}</span>{span && <PlanSpan span={span} figures={figures} today={today} />}</>;
   if (key === 'start' || key === 'finish') return day(figures[key]);
   if (key === 'variance') return figures.variance == null ? '' : figures.variance > 0 ? `+${figures.variance} g` : `${figures.variance} g`;
   if (key === 'late' || key === 'critical') return figures[key] || '';
@@ -99,7 +105,7 @@ export const WbsRow = memo(function WbsRow({ row, position, domId, columns, figu
           : <button type="button" tabIndex={-1} className="plan-fold" data-fold={row.id} aria-label={`${node.name} dalını ${row.open ? 'kapat' : 'aç'}`}><Icons.ChevronDown size={14} aria-hidden="true" /></button>}
         <span className="plan-code">{node.code}</span>
         {naming
-          ? <WbsNameInput initial={node.name} label="Düğüm adı" {...naming} />
+          ? <WbsNameInput label="Düğüm adı" {...naming} />
           : <Tooltip asChild delay={420} disabled={Boolean(drop || dragged)} title={node.name} content={<NodeTip node={node} figures={figures} path={path} />}><span className="wbs-title">{node.name}</span></Tooltip>}
         {drop && <span className="wbs-drop-note">{drop.ok ? DROP_NOTE[drop.position] : drop.message}</span>}
       </div>

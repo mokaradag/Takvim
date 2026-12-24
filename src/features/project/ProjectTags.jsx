@@ -71,7 +71,8 @@ export function ProjectTags({ values, usageOf, disabled, onChange }) {
     const name = draft.trim();
     if (!name) return;
     if (taken(name)) { setNote(`“${name}” adında bir etiket katalogda zaten var.`); return; }
-    nextId.current += 1;
+    const used = new Set(values.map((tag) => tag.entryId));
+    do { nextId.current += 1; } while (used.has(`catalog-new-${nextId.current}`));
     change([...values, { name, color: undefined, icon: undefined, entryId: `catalog-new-${nextId.current}`, origin: null }]);
     setDraft('');
   };

@@ -1,4 +1,5 @@
 import { resolvePriority } from '../../domain/constants/index.js';
+import { withCalendarIndex } from '../../scheduling/calendars/index.js';
 import { diffDays } from '../../scheduling/dates/index.js';
 import { depId, dependencyBreach, relTypeOf } from '../../scheduling/dependencies/index.js';
 
@@ -34,18 +35,18 @@ export const boardStatus = (task) => (task.status === 'in_progress' || task.stat
  * tutmaz; görünmeyen öncül hakkında bir şey söylenemez ve sayılmaz.
  */
 export function startBlockers(task, taskById, todayKey, calendar) {
-  return (task.deps || []).flatMap((dependency) => {
+  return withCalendarIndex(() => (task.deps || []).flatMap((dependency) => {
     const other = taskById.get(String(depId(dependency)));
     const type = relTypeOf(dependency);
     if (!other || type[1] !== 'S') return [];
     if (type === 'FS' ? other.status !== 'done' : boardStatus(other) === 'todo') return [other];
     if (!todayKey) return [];
     const source = {
-      plannedStart: other.actualStart || other.plannedStart,
-      plannedFinish: other.actualFinish || other.plannedFinish
+      plannedStart: other.actualStart,
+      plannedFinish: other.actualFinish
     };
     return dependencyBreach(dependency, source, { plannedStart: todayKey }, calendar) === false ? [] : [other];
-  });
+  }));
 }
 
 export function flowStage(task, taskById, todayKey, calendar) {
@@ -120,6 +121,7 @@ export function branchLookup(tree) {
     lookup.set(String(node.id), branch);
     node.children.forEach((child) => visit(child, branch));
   };
+  if (tree.length === 1) lookup.set(String(tree[0].id), tree[0]);
   branches.forEach((branch) => visit(branch, branch));
   return lookup;
 }

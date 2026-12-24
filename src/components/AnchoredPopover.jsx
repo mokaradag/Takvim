@@ -34,7 +34,10 @@ export function AnchoredPopover({ anchor, align = 'start', role = 'dialog', labe
     if (!target) return;
     const zoom = appZoom();
     const source = target.getBoundingClientRect ? target.getBoundingClientRect() : pointRect(target);
+    const { scrollTop, scrollLeft } = panel;
     const box = measureNaturalRect(panel);
+    panel.scrollTop = scrollTop;
+    panel.scrollLeft = scrollLeft;
     const width = box.width / zoom;
     setPlace(clampOverlayToViewport(
       { left: align === 'end' ? source.right / zoom - width : source.left / zoom, top: source.top / zoom, bottom: source.bottom / zoom, width: source.width / zoom },
@@ -60,7 +63,7 @@ export function AnchoredPopover({ anchor, align = 'start', role = 'dialog', labe
   // Panel yerleştikten sonra ilk denetim odağı alır; görünmeyen öğe odaklanamaz.
   const placed = Boolean(place);
   useEffect(() => {
-    if (placed) panelRef.current?.querySelector('[data-autofocus], [role="menuitem"]:not([aria-disabled="true"]), input:not([disabled]), button:not([disabled])')?.focus({ preventScroll: true });
+    if (placed) (panelRef.current?.querySelector('[data-autofocus], [role="menuitem"]:not([aria-disabled="true"]), input:not([disabled]), button:not([disabled])') || panelRef.current)?.focus({ preventScroll: true });
   }, [placed]);
 
   useEffect(() => {

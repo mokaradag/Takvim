@@ -1,4 +1,5 @@
 'use client';
+import { selectWbsDescendantIds } from '../../domain/selectors/wbsSelectors.js';
 import { useGuardedWrite } from '../../hooks/useGuardedWrite.js';
 import { useTaskActions, useWbsActions } from '../../state/hooks';
 import { samePlacement, sameRecords, stalePlan } from '../../state/planningIntent.js';
@@ -25,9 +26,13 @@ export function useWbsWrites({ wbs, tasks, dropIndex, editable, writable }) {
   const remove = (node) => run(() => deleteWbs(node.id, { nodes: [node] }), { text: `“${node.name}” silindi.` });
   /** Üst düğüm değişince kod yeniden türetilir; eski kod geri gelmeyeceği için geri alma sunulmaz. */
   const placement = (node, parentId, tree) => {
-    const parentIds = [...new Set([node.parentId, parentId])];
-    const nodes = tree.filter((item) => parentIds.includes(item.id) || parentIds.includes(item.parentId));
-    return { nodes, parentIds };
+    const parents = new Set([node.parentId, parentId]);
+    if (node.parentId !== parentId) {
+      parents.add(node.id);
+      for (const id of selectWbsDescendantIds(tree, node.id)) parents.add(id);
+    }
+    const nodes = tree.filter((item) => parents.has(item.id) || parents.has(item.parentId));
+    return { nodes, parentIds: [...parents] };
   };
   const moveUnder = (node, parent, index, tree) => run(() => moveWbsNode(node.id, parent.id, index, placement(node, parent.id, tree)), { text: `“${node.name}” ${parent.name} altına taşındı.` });
   const reorder = (node, index, undone = false) => run(() => moveWbsNode(node.id, node.parentId, index, placement(node, node.parentId, wbs)), {

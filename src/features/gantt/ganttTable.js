@@ -67,12 +67,16 @@ export const ganttTableWidth = (name, columns) => name + columns.reduce((total, 
  * sondaki sütun kapanır; genişletince sıradaki sütun açılır, hepsi açıkken ad uzar.
  * Sonuç yalnızca başlangıç hâline ve toplam farka bağlıdır: çizgi geri itilince tablo eski hâline döner.
  */
-export function resizeGanttTable({ name, columns }, delta) {
+export function resizeGanttTable({ name, columns }, delta, filters = {}) {
   const keys = [...columns];
   let rest = name + delta;
-  while (rest < MIN_NAME_WIDTH && keys.length) rest += widthOf(keys.pop());
+  while (rest < MIN_NAME_WIDTH) {
+    const index = keys.findLastIndex((key) => !isFilterActive(filters[key]));
+    if (index < 0) break;
+    rest += widthOf(keys.splice(index, 1)[0]);
+  }
   for (const key of REVEAL_ORDER) {
-    if (keys.includes(key)) continue;
+    if (keys.includes(key) || isFilterActive(filters[key])) continue;
     const width = widthOf(key);
     if (delta <= 0 || rest < name + width) break;
     keys.push(key);

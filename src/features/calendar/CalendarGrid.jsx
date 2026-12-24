@@ -59,14 +59,15 @@ function Segment({ segment, week, view, schedule, todayKey, stop }) {
   const status = getStatus(task, todayKey);
   const id = `${week}|${task.id}`;
   return (
-    <Tooltip asChild delay={420} title={task.task} content={<GanttTaskTip task={task} schedule={schedule} place={[task.proje, task.keyword].filter(Boolean).join(' · ')} />}>
+    <Tooltip asChild delay={420} title={task.task} content={<GanttTaskTip todayKey={todayKey} task={task} schedule={schedule} place={[task.proje, task.keyword].filter(Boolean).join(' · ')} />}>
       <button
         type="button"
         className={`cal-item is-${view} is-${status.id}${before ? ' is-before' : ''}${after ? ' is-after' : ''}`}
         data-stop={id}
+        data-first-day={fmtISO(addDays(week, from))}
         data-task-id={task.id}
         tabIndex={stop === id ? 0 : -1}
-        aria-label={`${task.task}, ${status.label}, ${task.proje}`}
+        aria-label={`${task.task}, ${status.label}, ${task.proje}${before || after ? `, ${dayTitle(addDays(week, from))} – ${dayTitle(addDays(week, to))}` : ''}`}
         style={{ '--from': from, '--days': to - from + 1, '--lane': lane, '--ev-color': projectColorVar(task.proje) }}
       >
         {view === 'termin' && <StatusIcon id={status.id} size={13} />}
@@ -87,6 +88,7 @@ export function CalendarGrid({ month, weeks, spans, view, large, schedules, toda
   const ref = useRef(null);
   const [stop, setStop] = useState(null);
   const lanes = useLaneCount(ref, weeks, large);
+  const focused = useRef(null);
   const rows = useMemo(() => weeks.map((week) => ({ week, ...layoutWeek(spans, week, lanes) })), [weeks, spans, lanes]);
   // Izgaranın tek sekme durağı vardır; yukarı ve aşağı oklar günler ve işler arasında gezer.
   const stops = rows.flatMap(({ week, segments, total }) => [
@@ -94,6 +96,16 @@ export function CalendarGrid({ month, weeks, spans, view, large, schedules, toda
     ...segments.map(({ task }) => `${week}|${task.id}`)
   ]);
   const current = stops.includes(stop) ? stop : stops[0];
+
+  useLayoutEffect(() => {
+    const previous = focused.current;
+    if (!previous || previous.isConnected || document.activeElement !== document.body) return;
+    focused.current = null;
+    const candidates = [...ref.current.querySelectorAll('[data-stop]')];
+    const replacement = candidates.find((item) => item.dataset.stop === previous.dataset.firstDay)
+      || candidates.find((item) => item.tabIndex === 0);
+    replacement?.focus({ preventScroll: true });
+  }, [rows]);
 
   const openAt = (event) => {
     const item = event.target.closest('[data-task-id]');
@@ -114,7 +126,7 @@ export function CalendarGrid({ month, weeks, spans, view, large, schedules, toda
   };
 
   return (
-    <div ref={ref} className={`cal${large ? ' cal-lg' : ''}`} onClick={openAt} onKeyDown={walk} onFocus={(event) => { if (event.target.dataset?.stop) setStop(event.target.dataset.stop); }}>
+    <div ref={ref} className={`cal${large ? ' cal-lg' : ''}`} onClick={openAt} onKeyDown={walk} onBlur={(event) => { if (event.relatedTarget) focused.current = null; }} onFocus={(event) => { focused.current = event.target; if (event.target.dataset?.stop) setStop(event.target.dataset.stop); }}>
       <div className="cal-head">
         {TR_DAYS.map((day) => <div className="dow" key={day}>{day}</div>)}
       </div>

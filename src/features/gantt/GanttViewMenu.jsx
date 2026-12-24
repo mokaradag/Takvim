@@ -17,8 +17,10 @@ const LAYERS = [
 
 /** Aralık kutuları: yazılan tarih ancak “Uygula” ile çizelgeye geçer, uygulanan aralık kutulara geri yazılır. */
 function RangeFields({ range, custom, onRange }) {
-  const [from, setFrom] = useState(fmtISO(range.start));
-  const [to, setTo] = useState(fmtISO(range.end));
+  const [start, setFrom] = useState(null);
+  const from = start ?? fmtISO(range.start);
+  const [finish, setTo] = useState(null);
+  const to = finish ?? fmtISO(range.end);
   const [message, setMessage] = useState('');
   const fields = useRef(null);
   const apply = () => {
@@ -34,9 +36,9 @@ function RangeFields({ range, custom, onRange }) {
     onRange(applied);
   };
   const reset = () => {
-    const automatic = onRange(null);
-    setFrom(fmtISO(automatic.start));
-    setTo(fmtISO(automatic.end));
+    onRange(null);
+    setFrom(null);
+    setTo(null);
     setMessage('');
   };
   return (

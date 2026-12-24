@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActionNotice } from '../../components/ActionNotice.jsx';
 import { ActionMenu } from '../../components/AnchoredPopover.jsx';
 import { Icons } from '../../components/icons';
@@ -9,7 +9,7 @@ import { createEmptyOrgFilter, hasOrgSelection } from '../../domain/organization
 import { buildWbsTree } from '../../domain/selectors/index.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { projectColorVar } from '../../lib/colors';
-import { DEFAULT_CALENDAR, resolveTaskCalendar } from '../../scheduling/calendars';
+import { DEFAULT_CALENDAR, resolveTaskCalendar, withCalendarIndex } from '../../scheduling/calendars';
 import { diffDays } from '../../scheduling/dates';
 import { getStatus } from '../../scheduling/metrics';
 import { useAllProjects, useCalendars, useAllPeople, useAllTasks, useCurrentUser, usePeople, usePortfolioSchedule, useTaskActions, useTasks, useWorkspace, useWorkspaceWbs } from '../../state/hooks';
@@ -59,6 +59,8 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
   const calendars = useCalendars();
   const calendarOf = useMemo(() => (task) => task.deps?.length ? resolveTaskCalendar(task, projects, calendars) : undefined, [projects, calendars]);
   const boardRef = useRef(null);
+  const stageFocus = useRef(null);
+  const cardFocus = useRef(null);
   const [search, setSearch] = useState('');
   const [assignee, setAssignee] = useState('');
   const [quick, setQuick] = useState([]);
@@ -97,7 +99,7 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
   }, [flowing, taskById, todayKey, calendarOf]);
   const stageSort = useMemo(() => Object.fromEntries(stages.map((stage) => [stage.id, sortState[stage.id] || sortState[stage.status]])), [stages, sortState]);
   const groups = useMemo(() => {
-    const grouped = groupByStage(shown, stages, stageOf);
+    const grouped = withCalendarIndex(() => groupByStage(shown, stages, stageOf));
     for (const stage of stages) grouped.set(stage.id, sortKanbanTasks(grouped.get(stage.id), stageSort[stage.id], stage.status === 'done' ? finishOf : undefined));
     return grouped;
   }, [shown, stages, stageOf, stageSort]);
@@ -116,19 +118,35 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
     explain(task, stage) {
       if (!flowing) return null;
       const landed = flowStage(task, taskById, todayKey, calendarOf(task));
+      if (FLOW_STAGES.includes(stage) && landed !== stage.id) {
+        const name = FLOW_STAGES.find((item) => item.id === landed).title;
+        return `“${task.task}” ${name} sütununda: bu ayrım planlanan başlangıç, öncül ve ilerlemeden okunur.`;
+      }
       if (task.status === 'in_progress' && flow.limit) {
         const counts = activeByPerson([...allTasks.filter((item) => item.id !== task.id), task]);
         const full = taskAssigneeSicils(task).filter((id) => counts.get(id) > flow.limit);
         if (full.length) return `“${task.task}” taşındı. ${full.map((id) => `${peopleById.get(id)?.name || id}: devam eden ${counts.get(id)} iş`).join(', ')}; sınır ${flow.limit}.`;
       }
-      if (FLOW_STAGES.includes(stage) && landed !== stage.id) {
-        const name = FLOW_STAGES.find((item) => item.id === landed).title;
-        return `“${task.task}” ${name} sütununda: bu ayrım planlanan başlangıç, öncül ve ilerlemeden okunur.`;
-      }
       return null;
     }
   });
   const { drag, over } = moves;
+  useLayoutEffect(() => {
+    const board = boardRef.current;
+    if (!board) return;
+    const stage = stageFocus.current;
+    if (stage && !flow.closed.includes(stage)) {
+      stageFocus.current = null;
+      if (document.activeElement === document.body) document.getElementById(`kanban-${stage}`)?.parentElement.querySelector('button')?.focus();
+    }
+    const prior = cardFocus.current;
+    if (prior && !prior.isConnected) {
+      cardFocus.current = null;
+      if (document.activeElement !== document.body) return;
+      const next = [...board.querySelectorAll('[data-task-id]')].find((item) => item.dataset.taskId === prior.dataset.taskId);
+      (next || board.querySelector('.kanban-sort-toggle'))?.focus();
+    }
+  }, [flow.closed, groups, lanes, moves.flashId]);
 
   const taskAt = (target) => {
     const element = target.closest?.('.k-item')?.querySelector('[data-task-id]');
@@ -143,7 +161,10 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
         { label: 'Görevi aç', icon: Icons.ArrowRight, hint: 'Enter', onSelect: () => openTask(task) },
         null,
         ...BOARD_STAGES.filter((stage) => stage.status !== status).map((stage) => ({
-          label: `${stage.title} durumuna al`, icon: STATUS_MENU_ICONS[stage.status], disabled: moves.blockOf(task, stage.status), onSelect: () => moves.move(task, stage)
+          label: `${stage.title} durumuna al`, icon: STATUS_MENU_ICONS[stage.status], disabled: moves.blockOf(task, stage.status), onSelect: () => {
+            cardFocus.current = [...boardRef.current.querySelectorAll('[data-task-id]')].find((item) => item.dataset.taskId === String(task.id));
+            moves.move(task, stage);
+          }
         }))
       ]
     });
@@ -227,14 +248,14 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
       todayKey={todayKey}
       dragging={drag?.id === task.id}
       flash={moves.flashId === task.id}
-      tabbable={first || activeId === task.id}
+      tabbable={first}
     />
   );
   const board = {
-    stages, groups, sortState: stageSort, todayKey, renderCard, drag, over, compact: flowing,
+    stages, groups, activeId, sortState: stageSort, todayKey, renderCard, drag, over, compact: flowing,
     closed: flowing ? flow.closed : undefined,
     onSort: (id) => setSortState((current) => toggleKanbanSort({ ...current, [id]: stageSort[id] }, id)),
-    onOpenStage: (id) => changeFlow({ closed: flow.closed.filter((item) => item !== id) })
+    onOpenStage: (id) => { stageFocus.current = id; changeFlow({ closed: flow.closed.filter((item) => item !== id) }); }
   };
   const grid = stages.map((stage) => (flowing && flow.closed.includes(stage.id) ? '44px' : flowing ? 'minmax(208px, 1fr)' : 'minmax(220px, 1fr)')).join(' ');
   const late = flowing ? countLate(shown, todayKey) : 0;

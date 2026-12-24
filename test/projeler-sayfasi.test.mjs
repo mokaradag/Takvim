@@ -341,3 +341,12 @@ test('proje türü sıfır arama sonucunda ve düzen değişiminde genişlemez',
   enter(host.querySelector('[aria-label="Proje ara"]'), '');
   assert.deepEqual(names(host), ['Gövde']);
 });
+
+test('plan şeridi bozuk veya ters aralığı reddeder, binlerce yılı sınırlı sayıda gösterir', () => {
+  const span = { start: '2026-01-01', finish: '2026-01-02', days: 2 };
+  for (const change of [{ start: 'bozuk' }, { finish: '2026-02-31' }, { start: null }, { days: NaN }, { days: Infinity }, { days: 0 }, { finish: '2025-12-01' }]) {
+    assert.deepEqual(spanTicks({ ...span, ...change }), []);
+  }
+  const ticks = spanTicks({ start: '1000-01-01', finish: '9999-12-31', days: 3287182 });
+  assert.ok(ticks.length > 0 && ticks.length <= 5);
+});

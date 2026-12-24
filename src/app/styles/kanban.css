@@ -277,7 +277,7 @@
 .k-item:is(:hover, :focus-within) > .k-menu,
 .k-menu[aria-expanded="true"] { opacity: 1; }
 
-@media (hover: none) {
+@media (hover: none), (any-pointer: coarse) {
   .k-menu { opacity: 1; }
   .k-title { padding-right: 24px; }
 }

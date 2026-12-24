@@ -22,7 +22,7 @@ export async function kontrastEksikleri(page, kapsam = 'body') {
     const piksel = () => [...tuval.getImageData(0, 0, 1, 1).data];
     const saydam = (renk) => { tuval.clearRect(0, 0, 1, 1); boya(renk, 1); return piksel()[3] === 0; };
     /** Noktadaki zemin ve üzerine boyanan rengin karşıtlığı; örtülü ya da ölçülemeyen nokta null döner. */
-    const oran = (oge, renk, x, y) => {
+    const oran = (oge, renk, x, y, isaret = false, alfa = 1, dolgu = null) => {
       const yigin = document.elementsFromPoint(x, y);
       const yer = yigin.findIndex((e) => e === oge || oge.contains(e));
       if (yer < 0) return null;
@@ -30,11 +30,12 @@ export async function kontrastEksikleri(page, kapsam = 'body') {
       const katman = (e) => ({ renk: getComputedStyle(e).backgroundColor, alfa: opaklik(e) });
       const ustte = yigin.slice(0, yer).filter((e) => !e.contains(oge)).map(katman).filter((k) => !saydam(k.renk));
       if (ustte.length) return null;
-      const alt = yigin.slice(yer).map(katman).reverse();
+      const alt = yigin.slice(isaret ? yigin.indexOf(oge) + 1 : yer).map(katman).reverse();
       const zemin = () => { tuval.clearRect(0, 0, 1, 1); boya('white', 1); alt.forEach((k) => boya(k.renk, k.alfa)); };
       zemin();
+      if (dolgu) boya(dolgu, opaklik(oge));
       const arka = parlaklik(piksel());
-      boya(renk, opaklik(oge));
+      boya(renk, opaklik(oge) * alfa);
       const on = parlaklik(piksel());
       return (Math.max(on, arka) + 0.05) / (Math.min(on, arka) + 0.05);
     };
@@ -81,10 +82,29 @@ export async function kontrastEksikleri(page, kapsam = 'body') {
       for (const simge of kok.querySelectorAll('svg')) {
         const r = simge.getBoundingClientRect();
         if (kapali(simge) || !icinde(r) || r.width > 40 || getComputedStyle(simge).visibility !== 'visible') continue;
-        const cizgi = [...simge.querySelectorAll('path, circle, rect, line, polyline, polygon')].map((e) => getComputedStyle(e))
-          .map((s) => (s.stroke !== 'none' ? s.stroke : s.fill)).filter((renk) => renk && renk !== 'none' && !renk.startsWith('url') && !saydam(renk));
-        const degerler = cizgi.map((renk) => oran(simge, renk, r.left + r.width / 2, r.top + r.height / 2)).filter((d) => d != null);
-        if (degerler.length) kaydet('simge', simge, simge.closest('button, a, td, li, div')?.textContent || '', Math.max(...degerler), 3);
+        for (const parca of simge.querySelectorAll('path, circle, rect, line, polyline, polygon, ellipse')) {
+          const stil = getComputedStyle(parca);
+          if (stil.visibility !== 'visible' || !opaklik(parca)) continue;
+          const kutu = parca.getBoundingClientRect();
+          if (!kutu.width && !kutu.height) continue;
+          for (const tip of ['stroke', 'fill']) {
+            if (tip === 'fill' && parca.localName === 'line') continue;
+            const renk = stil[tip];
+            const alfa = Number(stil[`${tip}Opacity`]) * opaklik(parca) / opaklik(simge);
+            if (!alfa || renk === 'none' || renk.startsWith('url') || saydam(renk)) continue;
+            const deger = oran(simge, renk, kutu.left + kutu.width / 2, kutu.top + kutu.height / 2, false, alfa,
+              parca.matches('.is-cut') && parca.previousElementSibling?.matches('.is-solid') ? getComputedStyle(parca.previousElementSibling).fill : null);
+            kaydet('simge', parca, simge.closest('button, a, td, li, div')?.textContent || '', deger, 3);
+          }
+        }
+      }
+      for (const oge of kok.querySelectorAll('.gantt-bar, .gantt-baseline, .gantt-due, .gantt-point, .plan-summary, .cal-item.is-plan > i')) {
+        const r = oge.getBoundingClientRect();
+        const stil = getComputedStyle(oge);
+        if (!r.width || !r.height || stil.visibility !== 'visible' || !opaklik(oge)) continue;
+        const renk = parseFloat(stil.borderLeftWidth) && !saydam(stil.borderLeftColor) ? stil.borderLeftColor : stil.backgroundColor;
+        if (saydam(renk)) continue;
+        kaydet('işaret', oge, oge.className, oran(oge, renk, r.left + r.width / 2, r.top + r.height / 2, true), 3);
       }
     } finally {
       isaretci.remove();
@@ -142,6 +162,25 @@ export async function planlamaKarsitligi(page, { senaryo }) {
   for (const [ad, ac] of DURUMLAR[senaryo.sayfalar.at(-1)]) {
     await ac(page);
     await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+    const hedef = {
+      'görünüm paneli': '.gantt-menu', 'seçili görev': '.gantt-row.is-selected .gantt-name',
+      ipucu: '.rich-tip', 'sütun süzgeci': '.col-filter-pop', 'ağaç': '.wbs-row',
+      'seçili dal': '.wbs-row.is-active .wbs-title', 'dal menüsü': '.action-menu', 'kart menüsü': '.action-menu',
+      'gün penceresi': '.cal-day-pop', 'tarihe git': '.calendar-jump-popover',
+      özet: '.project-overview', ekip: '.project-team', tanım: '.project-definition'
+    }[ad] || '.plan-view-switch button[aria-pressed="true"]';
+    const alan = page.locator(hedef).first();
+    await alan.waitFor({ state: 'visible', timeout: 4000 });
+    if (hedef.startsWith('.plan-view-switch')) assert.equal((await alan.innerText()).trim(), ad);
+    assert.ok(await alan.evaluate((oge) => {
+      const r = oge.getBoundingClientRect();
+      const x = (Math.max(0, r.left) + Math.min(innerWidth, r.right)) / 2;
+      const y = (Math.max(0, r.top) + Math.min(innerHeight, r.bottom)) / 2;
+      const once = oge.style.pointerEvents;
+      oge.style.pointerEvents = 'auto';
+      try { return oge.contains(document.elementFromPoint(x, y)); }
+      finally { oge.style.pointerEvents = once; }
+    }), `${ad}: hedef örtülü veya ekran dışında.`);
     const sonuc = await kontrastEksikleri(page);
     assert.ok(sonuc.olculen > 40, `${ad}: ölçüm ekranı görmeli (${sonuc.olculen} öğe).`);
     eksikler.push(...sonuc.eksikler.map((e) => `${ad}: ${e.tur} ${e.oran} < ${e.sinir}, ${e.yol} “${e.metin}”`));

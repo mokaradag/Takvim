@@ -1,14 +1,26 @@
-import { diffWorkingDays, resolveTaskCalendar } from '../../scheduling/calendars/index.js';
-import { diffDays, fmt, fmtAxisDate, fmtISO } from '../../scheduling/dates/index.js';
+import { diffWorkingDays, resolveTaskCalendar, withCalendarIndex } from '../../scheduling/calendars/index.js';
+import { diffDays, fmt, fmtAxisDate, fmtISO, parseDate, isValidDate } from '../../scheduling/dates/index.js';
 import { getStatus } from '../../scheduling/metrics/index.js';
-import { selectPrimaryBaselineForProject } from '../../state/selectors/baselineSelectors.js';
 import { taskRollup } from '../../domain/selectors/wbsSelectors.js';
 import { workingDays } from './ganttPlanChange.js';
 
 /** Projelerin birincil baz planındaki görev kayıtları: görev kimliği → kayıt. */
-export function baselineSnapshots(projects = [], baselines = [], snapshots = []) {
-  const primary = new Set(projects.map((project) => selectPrimaryBaselineForProject(baselines, project.id)?.id).filter(Boolean));
-  return new Map(snapshots.filter((snapshot) => primary.has(snapshot.baselineId)).map((snapshot) => [snapshot.taskId, snapshot]));
+export function baselineSnapshots(projects = [], baselines = [], snapshots = [], tasks) {
+  const pending = new Set(projects.map((project) => String(project.id)));
+  const owners = new Map();
+  for (const baseline of baselines) {
+    const key = String(baseline.projectId);
+    if (baseline.isPrimary && baseline.id != null && pending.delete(key)) owners.set(String(baseline.id), key);
+  }
+  const result = new Map();
+  if (!owners.size) return result;
+  const current = tasks && new Map(tasks.map((task) => [String(task.id), task]));
+  for (const snapshot of snapshots) {
+    const project = owners.get(String(snapshot.baselineId));
+    const task = current?.get(String(snapshot.taskId));
+    if (project && (!current || (task && String(task.projectId) === project))) result.set(task?.id ?? snapshot.taskId, snapshot);
+  }
+  return result;
 }
 
 export const dateRange = (start, finish, pattern = 'dd MMM yyyy') => (!start && !finish ? '—'
@@ -28,7 +40,8 @@ export function varianceText(days) {
 
 /** Bitişin baz plana göre farkı; artı değer gecikmedir. */
 export function finishVariance(finish, baselineFinish, calendar) {
-  return finish && baselineFinish ? diffWorkingDays(finish, baselineFinish, calendar) : null;
+  if (![finish, baselineFinish].every((value) => value && isValidDate(parseDate(value)) && fmtISO(value) === String(value).slice(0, 10))) return null;
+  return withCalendarIndex(() => diffWorkingDays(finish, baselineFinish, calendar));
 }
 
 /** Tek görevin ipucunda ve ayrıntısında okunan değerleri. */
@@ -54,13 +67,13 @@ export function planTotals(tasks, { schedules = {}, snapshots = new Map(), calen
   });
   const finish = total.plannedFinish;
   const incomplete = tasks.some((task) => task.status !== 'done' && schedules[task.id]?.isCritical == null);
-  const calendars = calendarOf && total.baselineFinish ? new Set(tasks.map(calendarOf)) : null;
+  const calendars = calendarOf && total.baselineFinish ? new Set(tasks.filter((item) => item.plannedFinish && snapshots.get(item.id)?.plannedFinish).map(calendarOf)) : null;
   const mixed = calendars?.size > 1;
   const common = mixed ? null : calendars?.values().next().value || calendar;
   return {
     total: tasks.length, done: total.completedTaskCount, late: total.lateTaskCount,
     critical: total.openCriticalTaskCount, incomplete, finish,
-    progress: tasks.length ? total.progress : null,
-    variance: mixed ? 'Farklı takvimler' : varianceText(finishVariance(finish, total.baselineFinish, common))
+    progress: tasks.length ? Math.min(total.completedTaskCount < tasks.length ? 99 : 100, total.progress) : null,
+    variance: mixed ? 'Farklı takvimler' : varianceText(finishVariance(total.comparableFinish, total.baselineFinish, common))
   };
 }

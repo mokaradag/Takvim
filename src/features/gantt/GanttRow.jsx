@@ -53,6 +53,23 @@ function Label({ from, back, axis, strong, children }) {
     : <span className={`gantt-label${strong ? ' is-strong' : ''}`} style={{ left: from + 6 }}>{children}</span>;
 }
 
+function labelPosition(mark, linked, tail, due) {
+  const end = mark && !mark.hidden ? (mark.point ? mark.x + 8 : mark.x + mark.w) : 0;
+  const start = mark ? (mark.point ? mark.x - 8 : mark.x) : 0;
+  const after = Math.max(end + (linked ? LINK_ROOM : 0), tail ? tail.x + tail.w : 0, due > end && due - end < 120 ? due : 0);
+  return { after, start };
+}
+
+export function labelRight(task, chart, mark, linked, selected, editable) {
+  const { axis, show, todayKey, todayX, layout } = chart;
+  if (!selected && !(layout.labels && axis.zoom > 4 && (task.sorumlu?.[0] || mark.point))) return null;
+  const due = show.due ? dueLine(axis, task) : null;
+  const tail = getStatus(task, todayKey).id === 'overdue' ? overdueSpan(axis, task, mark, todayX) : null;
+  const { after, start } = labelPosition(mark, linked, tail, due);
+  const from = selected && editable ? after + 7 : after;
+  return from + LABEL_ROOM > axis.width && start > LABEL_ROOM ? start : from + LABEL_ROOM;
+}
+
 /** Görevin zaman bölmesindeki işaretleri: baz plan, plan, kritik çizgi, gecikme ve termin. */
 function TaskMarks({ task, chart, schedule, snapshot, draft, selected, editable, linked, place }) {
   const { axis, layout, show, todayX, todayKey } = chart;
@@ -63,14 +80,12 @@ function TaskMarks({ task, chart, schedule, snapshot, draft, selected, editable,
   const critical = show.critical && schedule?.isCritical;
   const status = task.status === 'done' ? 'done' : task.status === 'in_progress' ? 'in_progress' : 'todo';
   const progress = taskProgressValue(task);
-  const baseline = (show.baseline || selected) && snapshot?.plannedStart && snapshot.plannedFinish && !task.milestone
+  const baseline = (show.baseline || selected) && snapshot?.plannedStart && snapshot.plannedFinish
     && (snapshot.plannedStart !== task.plannedStart || snapshot.plannedFinish !== task.plannedFinish)
     ? axisSpan(axis, snapshot.plannedStart, snapshot.plannedFinish) : null;
   const moved = draft && { ...task, ...draft };
   const ghost = moved && taskMark(axis, moved);
-  const end = mark && !mark.hidden ? (mark.point ? mark.x + 8 : mark.x + mark.w) : 0;
-  const start = mark ? (mark.point ? mark.x - 8 : mark.x) : 0;
-  const after = Math.max(end + (linked ? LINK_ROOM : 0), tail ? tail.x + tail.w : 0, due > end && due - end < 120 ? due : 0);
+  const { after, start } = labelPosition(mark, linked, tail, due);
   const name = task.milestone ? null : task.sorumlu?.[0] && `${task.sorumlu[0]}${task.sorumlu.length > 1 ? ` +${task.sorumlu.length - 1}` : ''}`;
 
   return (
@@ -110,7 +125,7 @@ function TaskMarks({ task, chart, schedule, snapshot, draft, selected, editable,
           </Label>
         </>
       )}
-      {!ghost && mark && !mark.hidden && (selected
+      {!ghost && mark && !mark.hidden && (mark.point || mark.w > 0) && (selected
         ? <Label axis={axis} strong from={editable ? after + 7 : after} back={start}>{axisRange(task.plannedStart, task.plannedFinish)}</Label>
         : layout.labels && axis.zoom > 4 && (name || mark.point) && <Label axis={axis} from={after} back={start}>{mark.point ? fmtAxisDate(task.plannedFinish) : name}</Label>)}
     </>

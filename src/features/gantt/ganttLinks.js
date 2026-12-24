@@ -68,7 +68,7 @@ export function ganttLinks({ rows, range: [first, last], rowIndex, rowHeight, ax
     if (links.has(id)) return;
     const critical = Boolean(criticalSets.get(String(to.projectId))?.has(`${from}::${to.id}`));
     const selected = chain ? chain.has(String(from)) && chain.has(String(to.id)) : selectedId != null && (from === String(selectedId) || String(to.id) === String(selectedId));
-    if (!selected && (chain || (mode !== 'all' && !(mode === 'critical' && critical)))) return;
+    if (!selected && mode !== 'all' && (chain || !(mode === 'critical' && critical))) return;
     const start = taskMark(axis, rows[fromIndex].task);
     const finish = taskMark(axis, to);
     if (!start || !finish) return;

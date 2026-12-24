@@ -32,7 +32,7 @@ export function WbsMoveNode({ node, figures, childCount, options, wbs, drop, onM
         <ul className="plan-editor-notes">
           <li>Kodu {node.code} yerine <b>{code}</b> olur{childCount > 0 && ', alt düğümlerin kodları da değişir'}.</li>
           <li>{placed?.after ? `“${placed.after}” düğümünden sonra yer alır.` : placed?.index === 0 && placed.siblings ? 'İlk sırada yer alır.' : 'Son sırada yer alır.'}</li>
-          {together && <li>{together} birlikte taşınır; tarihleri değişmez.</li>}
+          {together && <li>Güncel görünümde {together} birlikte taşınır; tarihleri değişmez. Görev sayısı bilgi amaçlıdır.</li>}
         </ul>
       )}
     </ActionPanel>
@@ -53,16 +53,15 @@ export function WbsDeleteNode({ node, onDelete, onClose, ...panel }) {
 
 /** Düğüme doğrudan bağlı görevleri başka bir düğüme taşır. `node` yoksa düğümsüz görevler listelenir. */
 export function WbsMoveTasks({ node, tasks, options, todayKey, onMove, onClose, ...panel }) {
-  const [original] = useState(() => new Map(tasks.map((task) => [task.id, task])));
-  const [chosen, setChosen] = useState(() => new Set(tasks.map((task) => task.id)));
+  const [chosen, setChosen] = useState(() => new Map(tasks.map((task) => [task.id, task])));
   const [target, setTarget] = useState('');
   const [error, submit] = useSubmit(onClose);
   // Panel açıkken listeden çıkan görev sessizce taşınmaz.
   const selected = tasks.filter((task) => chosen.has(task.id));
   const all = selected.length === tasks.length;
-  const toggle = (id) => setChosen((current) => {
-    const next = new Set(current);
-    if (!next.delete(id)) next.add(id);
+  const toggle = (task) => setChosen((current) => {
+    const next = new Map(current);
+    if (!next.delete(task.id)) next.set(task.id, task);
     return next;
   });
   const option = options.find((item) => item.value === target);
@@ -70,17 +69,17 @@ export function WbsMoveTasks({ node, tasks, options, todayKey, onMove, onClose, 
     <ActionPanel
       {...panel} label="Görevleri taşı" title={node ? `“${node.name}” görevlerini taşı` : 'Düğümü olmayan görevler'} icon={Icons.Hierarchy}
       action={selected.length ? `${selected.length} görevi taşı` : 'Taşı'} error={selected.length !== chosen.size ? 'Görev listesi değişti. Seçimi yenileyin.' : error} disabled={!option || !selected.length || selected.length !== chosen.size} onClose={onClose}
-      onSubmit={() => submit(() => onMove(selected.map((task) => original.get(task.id) || task), node, { id: option.value, name: option.keywords[1] }))}
+      onSubmit={() => submit(() => onMove(selected.map((task) => chosen.get(task.id)), node, { id: option.value, name: option.keywords[1] }))}
     >
       <div className="plan-editor-fields is-single">
         <SearchableSelect value={target} options={options} onChange={setTarget} disabled={panel.busy} ariaLabel="Hedef düğüm" placeholder="Hedef düğümü seçin" searchPlaceholder="Düğüm adı veya kodu ara" emptyText="Uygun düğüm yok." />
       </div>
-      <label className="wbs-pick is-all"><input disabled={panel.busy} type="checkbox" checked={all} ref={(input) => { if (input) input.indeterminate = !all && selected.length > 0; }} onChange={() => setChosen(all ? new Set() : new Set(tasks.map((task) => task.id)))} /> <span>Tümü</span><small>{tasks.length} görev</small></label>
+      <label className="wbs-pick is-all"><input disabled={panel.busy} type="checkbox" checked={all} ref={(input) => { if (input) input.indeterminate = !all && selected.length > 0; }} onChange={() => setChosen(all ? new Map() : new Map(tasks.map((task) => [task.id, task])))} /> <span>Tümü</span><small>{tasks.length} görev</small></label>
       <ul className="wbs-pick-list">
         {tasks.map((task) => (
           <li key={task.id}>
             <label className="wbs-pick">
-              <input disabled={panel.busy} type="checkbox" checked={chosen.has(task.id)} onChange={() => toggle(task.id)} />
+              <input disabled={panel.busy} type="checkbox" checked={chosen.has(task.id)} onChange={() => toggle(task)} />
               <StatusIcon id={getStatus(task, todayKey).id} size={14} />
               <span>{task.task}</span>
               <small>{task.plannedFinish && fmt(task.plannedFinish)}</small>

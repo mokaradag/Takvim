@@ -1,5 +1,5 @@
 import { addWorkingDays, DEFAULT_CALENDAR, moveToWorkingDay } from '../calendars/index.js';
-import { diffDays } from '../dates/index.js';
+import { diffDays, fmtISO, isValidDate, parseDate } from '../dates/index.js';
 
 export const REL_TYPES = Object.freeze({
   FS: {
@@ -130,6 +130,10 @@ export function dependencyBreach(dependency, predecessor, successor, calendar = 
   const source = type[0] === 'S' ? predecessor.plannedStart : predecessor.plannedFinish;
   const target = type[1] === 'S' ? successor.plannedStart : successor.plannedFinish;
   if (!source || !target) return null;
+  for (const date of [source, target]) {
+    const parsed = parseDate(date);
+    if (!isValidDate(parsed) || (typeof date === 'string' && fmtISO(parsed) !== date.slice(0, 10))) return null;
+  }
   const lagged = type === 'FS' ? null : applyDependencyLag(source, dependency, calendar);
   const bound = type === 'FS' ? finishStartBound(source, dependency, calendar) : lagged && moveToWorkingDay(lagged, calendar, 1);
   return bound ? diffDays(target, bound) < 0 : null;

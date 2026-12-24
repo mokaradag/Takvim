@@ -1,7 +1,7 @@
 import { MAX_GANTT_RANGE_DAYS } from '../../scheduling/metrics/index.js';
 
 const LABELS = Object.freeze({
-  CROSS_PROJECT_DEPENDENCY: 'Başka projedeki bir göreve bağımlılık var; kritik yol proje içinde hesaplanır.',
+  CROSS_PROJECT_DEPENDENCY: 'Başka projedeki bir göreve bağımlılık nedeniyle kritik yol hesaplanamadı.',
   DEPENDENCY_CYCLE: 'Bağımlılıklar bir döngü oluşturuyor.',
   MISSING_PREDECESSOR: 'Bir görevin öncülü artık bulunmuyor.',
   SELF_DEPENDENCY: 'Bir görev kendisine bağımlı.',
@@ -21,13 +21,22 @@ const LABELS = Object.freeze({
  * @returns {{ text: string, projects: string[] }[]}
  */
 export function ganttWarnings({ warnings = [], projects = [], tasks = [], truncated = false }) {
-  const projectNames = new Map(projects.map((project) => [String(project.id), project.name]));
-  const shown = new Set(tasks.map((task) => task.id));
+  const names = new Set();
+  const repeated = new Set();
+  for (const project of projects) {
+    if (names.has(project.name)) repeated.add(project.name);
+    names.add(project.name);
+  }
+  const projectNames = new Map(projects.map((project) => [String(project.id), repeated.has(project.name) ? `${project.name} (${project.code || project.id})` : project.name]));
+  const shown = new Map(tasks.map((task) => [String(task.id), task]));
   const grouped = new Map();
   for (const warning of warnings) {
     const known = warning.projectId != null && projectNames.get(String(warning.projectId));
-    if (!known && !shown.has(warning.taskId)) continue;
-    const text = LABELS[warning.code] || 'Kritik yol hesaplanamadı.';
+    const task = shown.get(String(warning.details?.taskId ?? warning.taskId));
+    if (!known && !task) continue;
+    const reason = LABELS[warning.code] || 'Kritik yol hesaplanamadı.';
+    const field = { plannedStart: 'plan başlangıcı', plannedFinish: 'plan bitişi', duration: 'süre' }[warning.details?.field];
+    const text = task && field ? `${task.task} (${field}) — ${reason}` : reason;
     if (!grouped.has(text)) grouped.set(text, new Set());
     if (known) grouped.get(text).add(known);
   }

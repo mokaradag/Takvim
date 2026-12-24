@@ -42,7 +42,7 @@ export function GanttDivider({ width, height, onResize, onCommit }) {
     keys.current.commit(keys.current.delta);
   };
   return (
-    <div className="gantt-divider-track" style={{ left: 'min(var(--gantt-table), 100cqw - 144px)', marginLeft: 'max(0px, var(--gantt-table) - 100cqw + 144px)' }}>
+    <div className="gantt-divider-track">
       <div
         className="gantt-divider"
         role="separator"

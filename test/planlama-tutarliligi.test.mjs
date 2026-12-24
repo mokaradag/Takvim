@@ -141,3 +141,50 @@ test('projenin yük payı haftalık toplamın tepe yaptığı güne bağlanır',
   assert.equal(peak, 3);
   assert.equal(load.daily[peakDay].filter((task) => task.projectId === 'a').length, 0);
 });
+
+test('değişmeyen hedef yanıtta yer alabilir ancak dış sürüm geri alma yetkisi vermez', async () => {
+  const { confirmedIntent } = await import('../src/state/planningIntent.js');
+  const node = { id: 'a', version: '1' };
+  const intent = { nodes: [node] };
+  const check = (target) => confirmedIntent({ wbs: [target] }, intent, { wbsUpserts: [target] }, { wbsUpserts: [] });
+  assert.deepEqual(check({ ...node }).nodes, [node]);
+  assert.equal(check({ ...node, version: '2' }), null);
+});
+
+test('yalnız aynı sürümden çıkan ve planı değiştirmeyen yerel kayıt onayı ilerletir', async () => {
+  const { rebasePlanningIntent } = await import('../src/state/planningIntent.js');
+  const task = { id: 't', version: '1', plannedStart: '2026-03-01' };
+  const saved = { ...task, version: '2', description: 'yeni' };
+  const intent = { tasks: [task] };
+  const check = (before, after, ok = true) => rebasePlanningIntent(intent, [{ ok, localWrite: { before, after } }]).tasks[0];
+  assert.equal(check(task, saved), saved);
+  assert.equal(check(task, saved, false), task);
+  assert.equal(check(saved, saved), task);
+  assert.equal(check(task, { ...saved, wbsId: 'başka' }), task);
+  assert.equal(check(task, { ...saved, plannedStart: '2026-03-02' }), task);
+});
+
+test('görünmeyen öncül ve gerçekleşmemiş bitiş negatif gecikmede de hazır sayılmaz', async () => {
+  const { flowStage } = await import('../src/features/kanban/kanbanStages.js');
+  const task = { deps: [{ id: 'a', type: 'FS', lagDays: -2 }] };
+  const other = { id: 'a', status: 'done', plannedFinish: '2026-01-01' };
+  assert.equal(flowStage(task, new Map(), '2026-01-15'), 'bekliyor');
+  assert.equal(flowStage(task, new Map([['a', other]]), '2026-01-15'), 'bekliyor');
+});
+
+test('görünür görevin hatalı plan alanı açıklanır ve kapsam dışı kimlik yazılmaz', async () => {
+  const { ganttWarnings } = await import('../src/features/gantt/ganttWarnings.js');
+  const warnings = ['t', 'gizli'].map((taskId) => ({ projectId: 'p', code: 'MISSING_TASK_DATE', details: { taskId, field: 'plannedFinish' } }));
+  const result = ganttWarnings({ warnings, projects: [{ id: 'p', name: 'Kart' }], tasks: [{ id: 't', task: 'Çizim' }] });
+  assert.match(result[0].text, /Çizim .*plan bitişi/);
+  assert.doesNotMatch(JSON.stringify(result), /gizli/);
+});
+
+test('karşılaştırılan görevler ayrı takvimlerdeyse tek bir iş günü farkı gösterilmez', async () => {
+  const { selectProjectRollupIndex } = await import('../src/domain/selectors/wbsSelectors.js');
+  const { wbsNodeFigures, treeSpan } = await import('../src/features/wbs/wbsNodeFigures.js');
+  const tasks = ['a', 'b'].map((id) => ({ id, projectId: 'p', plannedStart: '2026-01-10', plannedFinish: '2026-01-12' }));
+  const index = selectProjectRollupIndex(tasks, {}, { calendarOf: (task) => task.id, baselineFinishOf: () => '2026-01-09' });
+  assert.equal(wbsNodeFigures(index.get('p')).variance, null);
+  assert.equal(treeSpan([{ plannedStart: 'bozuk', plannedFinish: '2026-01-01' }]), null);
+});

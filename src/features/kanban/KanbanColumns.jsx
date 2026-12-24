@@ -39,16 +39,17 @@ const ClosedStage = ({ stage, count, onOpen }) => (
 const dropState = (drag, over, key) => (over === key ? ' drop-target' : drag ? ' is-droppable' : '');
 
 /** Kulvarsız pano: her sütun kendi içinde kayar. `groups` sıralanmış gelir. */
-export function KanbanColumns({ stages, groups, closed = [], sortState, onSort, onOpenStage, todayKey, renderCard, drag, over, compact, emptyText }) {
+export function KanbanColumns({ activeId, stages, groups, closed = [], sortState, onSort, onOpenStage, todayKey, renderCard, drag, over, compact, emptyText }) {
   return stages.map((stage) => {
     const items = groups.get(stage.id);
     if (closed.includes(stage.id)) return <section key={stage.id} data-stage={stage.id} className={`kanban-col is-closed${dropState(drag, over, stage.id)}`}><ClosedStage stage={stage} count={items.length} onOpen={onOpenStage} /></section>;
     const sort = sortState[stage.id];
+    const stop = Math.max(0, items.findIndex((task) => String(task.id) === String(activeId)));
     return (
       <section key={stage.id} data-stage={stage.id} className={`kanban-col${dropState(drag, over, stage.id)}`} aria-labelledby={`kanban-${stage.id}`}>
         <StageHead stage={stage} items={items} todayKey={todayKey} sort={sort} onSort={onSort} compact={compact} />
         <ul className="kanban-list">
-          <GrowingList items={items} step={30}>{(task, index) => renderCard(task, index === 0, stage)}</GrowingList>
+          <GrowingList items={items} step={30}>{(task, index) => renderCard(task, index === stop, stage)}</GrowingList>
           {!items.length && <li className="kanban-empty">{emptyText}</li>}
         </ul>
       </section>
@@ -57,13 +58,15 @@ export function KanbanColumns({ stages, groups, closed = [], sortState, onSort, 
 }
 
 /** Kulvarın bir sütunu; uzun hücre ilk işlerini gösterir, gerisi istenince açılır. */
-function LaneCell({ lane, stage, items, className, renderCard }) {
-  const [open, setOpen] = useState(false);
-  const shown = open ? items : items.slice(0, LANE_CARDS);
+function LaneCell({ activeId, lane, stage, items, className, renderCard }) {
+  const [limit, setLimit] = useState(LANE_CARDS);
+  const shown = items.slice(0, limit);
+  const more = items.length > limit;
+  const stop = Math.max(0, shown.findIndex((task) => String(task.id) === String(activeId)));
   return (
     <ul className={`kanban-cell${className}`} data-stage={stage.id} data-lane={lane.id} aria-label={`${lane.title}, ${stage.title}: ${items.length} iş`}>
-      {shown.map((task, index) => renderCard(task, index === 0, stage, lane))}
-      {items.length > LANE_CARDS && <li><button type="button" className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? 'Kısalt' : `${items.length - LANE_CARDS} iş daha`}</button></li>}
+      {shown.map((task, index) => renderCard(task, index === stop, stage, lane))}
+      {items.length > LANE_CARDS && <li><button type="button" className="btn ghost sm" onClick={() => setLimit(more ? limit + 100 : LANE_CARDS)}>{more ? `${Math.min(100, items.length - limit)} iş daha` : 'Kısalt'}</button></li>}
     </ul>
   );
 }
@@ -76,12 +79,13 @@ function LaneTitle({ lane }) {
       {lane.priority && <PriorityIcon id={lane.priority} />}
       {lane.code && <span className="plan-code">{lane.code}</span>}
       <b>{lane.title}</b>
+      {lane.person && <small>{lane.person.employeeNo || lane.person.id}</small>}
     </>
   );
 }
 
 /** Kulvarlı pano: sütun başlıkları üstte sabit kalır, kulvarlar alt alta kayar. */
-export function KanbanLanes({ scrollRef, lanes, stages, stageOf, groups, closed, sortState, onSort, onOpenStage, todayKey, renderCard, drag, over, compact, limit, activeOf }) {
+export function KanbanLanes({ activeId, scrollRef, lanes, stages, stageOf, groups, closed, sortState, onSort, onOpenStage, todayKey, renderCard, drag, over, compact, limit, activeOf }) {
   const [folded, setFolded] = useState(() => new Set());
   const fold = (id) => setFolded((current) => {
     const next = new Set(current);
@@ -114,7 +118,7 @@ export function KanbanLanes({ scrollRef, lanes, stages, stageOf, groups, closed,
               <div className="kanban-lane-row">
                 {stages.map((stage) => (closed.includes(stage.id)
                   ? <span key={stage.id} data-stage={stage.id} data-lane={lane.id} className={`kanban-cell is-closed${drag && drag.lane !== lane.id ? '' : dropState(drag, over, `${lane.id}|${stage.id}`)}`}>{lane.tasks.filter((task) => stageOf(task) === stage.id).length || ''}</span>
-                  : <LaneCell key={stage.id} lane={lane} stage={stage} items={lane.tasks.filter((task) => stageOf(task) === stage.id)} className={drag && drag.lane !== lane.id ? '' : dropState(drag, over, `${lane.id}|${stage.id}`)} renderCard={renderCard} />))}
+                  : <LaneCell activeId={activeId} key={stage.id} lane={lane} stage={stage} items={lane.tasks.filter((task) => stageOf(task) === stage.id)} className={drag && drag.lane !== lane.id ? '' : dropState(drag, over, `${lane.id}|${stage.id}`)} renderCard={renderCard} />))}
               </div>
             )}
           </section>

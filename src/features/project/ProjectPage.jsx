@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState } from 'react';
+import { cloneElement, isValidElement, useRef, useState } from 'react';
 import { Icons } from '../../components/icons';
 import { ProjectOverview } from './ProjectOverview.jsx';
 import { ProjectTeam } from './ProjectTeam.jsx';
@@ -33,8 +33,8 @@ export function ProjectPage({ row, todayKey, definition, onBack, onOpenView }) {
   };
   const content = {
     ozet: <ProjectOverview row={row} onOpenNode={(nodeId) => onOpenView('yapi', { nodeId })} />,
-    ekip: <ProjectTeam todayKey={todayKey} />,
-    tanim: definition
+    ekip: tab === 'ekip' && <ProjectTeam todayKey={todayKey} />,
+    tanim: isValidElement(definition) ? cloneElement(definition, { active: tab === 'tanim' }) : definition
   };
   return (
     <div className="project-page">

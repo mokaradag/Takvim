@@ -15,8 +15,10 @@ export function sameRecords(expected, records) {
 export function samePlacement({ nodes = [], parentIds = [] }, wbs) {
   if (!sameRecords(nodes, wbs)) return false;
   if (!parentIds.length) return true;
-  if (!parentIds.every((id) => nodes.some((node) => node.id === id))) return false;
-  const siblings = (items) => items.filter((node) => parentIds.includes(node.parentId)).length;
+  const expected = new Set(nodes.map((node) => node.id));
+  const parents = new Set(parentIds);
+  if (!parentIds.every((id) => expected.has(id))) return false;
+  const siblings = (items) => items.filter((node) => parents.has(node.parentId)).length;
   return siblings(nodes) === siblings(wbs);
 }
 
@@ -42,20 +44,46 @@ export const uncertainPlan = () => ({
 });
 
 // Geri alma yalnızca bu yanıtla yazılan kayıtların doğrulanmış sürümlerine bağlanır.
-export function confirmedIntent(state, intent, committed) {
-  const capture = (items, current, updates) => {
+export function confirmedIntent(state, intent, committed, changes) {
+  const capture = (items, current, updates, writes) => {
     if (!items?.length) return [];
     const byId = new Map(current.map((item) => [item.id, item]));
     const changed = new Map(updates.map((item) => [item.id, item]));
+    const written = new Set(writes.map((item) => item.id));
     return items.map((item) => {
       const saved = changed.get(item.id);
-      if (!saved) return item;
       const record = byId.get(item.id);
+      if (!written.has(item.id)) {
+        if (!sameRecord(item, record) || (saved && item.version && !sameRecord(item, saved))) return null;
+        return record;
+      }
+      if (!saved) return null;
       if (!record || (item.version && (!saved.version || saved.version === item.version || saved.version !== record.version))) return null;
       return record;
     });
   };
-  const tasks = capture(intent.tasks, state.tasks, committed.taskUpserts || []);
-  const nodes = capture(intent.nodes, state.wbs, committed.wbsUpserts || []);
+  const tasks = capture(intent.tasks, state.tasks, committed.taskUpserts || [], changes.taskUpserts || []);
+  const nodes = capture(intent.nodes, state.wbs, committed.wbsUpserts || [], changes.wbsUpserts || []);
   return tasks.includes(null) || nodes.includes(null) ? null : { tasks, nodes, parentIds: intent.parentIds };
+}
+
+const planFields = ['projectId', 'wbsId', 'plannedStart', 'plannedFinish', 'plannedDuration', 'plannedDurationDays', 'calendarId', 'targetFinish', 'status', 'progress', 'actualStart', 'actualFinish', 'isMilestone', 'milestone'];
+
+// Sadece aynı sıradaki yerel yamanın iki ucunu eşleştir. Kuyruk başında sürüm yeniden denetlenir.
+export function rebasePlanningIntent(intent, results) {
+  if (!intent?.tasks?.length) return intent;
+  const writes = new Map();
+  for (const { ok, localWrite } of results || []) {
+    if (ok && localWrite) writes.set(localWrite.before.id, localWrite);
+  }
+  const tasks = intent.tasks.map((task) => {
+    const write = writes.get(task.id);
+    if (!write || !sameRecord(task, write.before)) return task;
+    const { after } = write;
+    if (after.id !== task.id || (task.version && (!after.version || after.version === task.version))) return task;
+    if (planFields.some((key) => task[key] !== after[key])) return task;
+    if (JSON.stringify(task.deps) !== JSON.stringify(after.deps)) return task;
+    return after;
+  });
+  return { ...intent, tasks };
 }

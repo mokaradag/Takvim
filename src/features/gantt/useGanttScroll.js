@@ -65,7 +65,7 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
     element.scrollLeft = offset + Math.max(0, now - width / 3);
     const from = element.scrollLeft - offset;
     const first = Math.floor(element.scrollTop / height);
-    const last = Math.floor((element.scrollTop + element.clientHeight - GANTT_HEAD) / height);
+    const last = Math.ceil((element.scrollTop + element.clientHeight - GANTT_HEAD) / height) - 1;
     let target = -1;
     let distance = Infinity;
     for (let index = 0; index < count; index += 1) {
@@ -95,15 +95,14 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
   useLayoutEffect(() => {
     const element = scrollRef.current;
     if (!ready || !element) return;
-    const day = centre.current && diffDays(centre.current.start, start) + centre.current.day;
+    const day = centre.current && diffDays(centre.current.start, new Date(startTime)) + centre.current.day;
     if (day == null || day < 0 || day > dayCount) goToday(true);
     else {
       element.scrollLeft = tableOverflow(element, latest.current.tableWidth) + day * zoom - timeWidth(element) / 2;
       measure();
     }
     // Satırlar değişince konum korunur; yalnızca ölçek, aralık ve proje değişimi izlenir.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, zoom, startTime, resetKey, goToday, measure]);
+  }, [ready, zoom, startTime, dayCount, resetKey, goToday, measure]);
 
   // Veri ilk çizimden sonra gelirse konum çubuklarla birlikte verilir.
   useLayoutEffect(() => {
@@ -122,6 +121,7 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
     let press = null;
     let moved = false;
     const move = (event) => {
+      if (!(event.buttons & 1)) { stop(); return; }
       const scale = appZoom();
       const x = (event.clientX - press.x) / scale;
       const y = (event.clientY - press.y) / scale;
@@ -138,6 +138,7 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
       element.classList.remove('is-panning');
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', stop);
+      window.removeEventListener('blur', stop);
       // Fare alanın dışında bırakıldıysa tıklama gelmez; sıradaki basış yutulmamalıdır.
       setTimeout(() => { moved = false; });
     };
@@ -150,6 +151,7 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
       press = { x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop };
       window.addEventListener('mousemove', move);
       window.addEventListener('mouseup', stop);
+      window.addEventListener('blur', stop);
     };
     // Gezinmenin sonundaki tıklama seçim yapmaz.
     const swallow = (event) => {
@@ -158,6 +160,7 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
       event.stopPropagation();
     };
 
+    keepCentre();
     element.addEventListener('scroll', keepCentre, { passive: true });
     element.addEventListener('mousedown', down);
     element.addEventListener('click', swallow, true);
@@ -167,7 +170,7 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
       element.removeEventListener('mousedown', down);
       element.removeEventListener('click', swallow, true);
     };
-  }, [ready]);
+  }, [ready, tableWidth]);
 
   return useMemo(() => {
     const total = rowCount * rowHeight;

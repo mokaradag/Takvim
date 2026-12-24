@@ -1,4 +1,5 @@
 'use client';
+import { useRef } from 'react';
 import { Icons } from '../../components/icons';
 import { AnchoredPopover } from '../../components/AnchoredPopover.jsx';
 import { GrowingList } from '../../components/GrowingList.jsx';
@@ -10,13 +11,19 @@ import { getStatus } from '../../scheduling/metrics';
 
 /** Günün bütün işleri; ızgaraya sığmayanlar da buradadır. */
 export function CalendarDayPopover({ day, title, note, spans, view, todayKey, anchor, onOpenTask, onClose }) {
+  const root = useRef(null);
   return (
     <AnchoredPopover key={day} anchor={anchor} label={`${title} işleri`} className="cal-day-pop" onClose={onClose}>
       <header><b>{title}</b><span>{spans.length} iş{note && ` · ${note}`}</span><button type="button" className="icon-btn" aria-label="Kapat" onClick={onClose}><Icons.Close size={15} aria-hidden="true" /></button></header>
-      <ul>
-        <GrowingList items={spans}>{({ task, start, finish }) => (
+      <ul ref={(node) => { root.current = node?.closest('.cal-day-pop') || null; }}>
+        <GrowingList rootRef={root} items={spans}>{({ task, start, finish }) => (
           <li key={task.id}>
-            <button type="button" onClick={() => { onClose(); onOpenTask(task); }}>
+            <button type="button" onClick={async () => {
+              anchor?.focus?.({ preventScroll: true });
+              const opening = onOpenTask(task);
+              const result = opening?.then ? await opening : opening;
+              if (result?.ok !== false) onClose();
+            }}>
               <StatusIcon id={getStatus(task, todayKey).id} />
               <span>
                 <b>{task.task}<span className="sr-only">, {getStatus(task, todayKey).label}</span></b>

@@ -207,6 +207,7 @@ button.cal-day:focus-visible { outline-offset: -2px; }
 }
 
 .cal-item.is-plan > i {
+  border: 1px solid var(--text);
   width: 8px;
   height: 8px;
   border-radius: 2px;
@@ -393,4 +394,8 @@ button.cal-day:focus-visible { outline-offset: -2px; }
     background: var(--ev-color);
   }
 
+}
+
+@media (forced-colors: active) {
+  .cal-item { outline: 1px solid CanvasText; outline-offset: -1px; }
 }

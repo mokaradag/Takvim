@@ -17,7 +17,7 @@ export function compareWbsNodes(left, right) {
 
 export function selectProjectWbs(wbs, projectId) {
   if (!projectId) return [];
-  const projectNodes = (wbs || []).filter((node) => node.projectId === projectId);
+  const projectNodes = (wbs || []).filter((node) => String(node.projectId) === String(projectId));
   const nodesById = new Map(projectNodes.map((node) => [node.id, node]));
   return flattenWbsTree(buildWbsTree(projectNodes))
     .map(({ node }) => nodesById.get(node.id))
@@ -110,8 +110,7 @@ export function selectWbsDescendantIds(wbs, wbsId) {
   return descendants;
 }
 
-export function selectWbsAncestors(wbs, wbsId) {
-  const byId = new Map((wbs || []).map((node) => [node.id, node]));
+export function selectWbsAncestors(wbs, wbsId, byId = new Map((wbs || []).map((node) => [node.id, node]))) {
   const node = byId.get(wbsId);
   if (!node) return [];
 
@@ -131,13 +130,13 @@ export function selectWbsAncestors(wbs, wbsId) {
   return ancestors.reverse();
 }
 
-export function selectWbsPath(wbs, wbsId) {
-  const node = (wbs || []).find((item) => item.id === wbsId) || null;
-  return node ? [...selectWbsAncestors(wbs, wbsId), node] : [];
+export function selectWbsPath(wbs, wbsId, byId) {
+  const node = byId ? byId.get(wbsId) : (wbs || []).find((item) => item.id === wbsId);
+  return node ? [...selectWbsAncestors(wbs, wbsId, byId), node] : [];
 }
 
-export function formatWbsPath(wbs, wbsId) {
-  return selectWbsPath(wbs, wbsId)
+export function formatWbsPath(wbs, wbsId, byId) {
+  return selectWbsPath(wbs, wbsId, byId)
     .map((node) => `${node.code} ${node.name}`.trim())
     .join(' / ');
 }
@@ -286,7 +285,13 @@ const latest = (current, value) => (value && (current == null || value > current
 const earliest = (current, value) => (value && (current == null || value < current) ? value : current);
 
 /** Görevi doğrudan bağlı olduğu toplama ekler. */
-function addTask(total, task, taskSchedules, { isLate, baselineFinishOf }) {
+function addCalendar(total, calendar) {
+  if (calendar === undefined) return;
+  if (total.comparisonCalendar === undefined) total.comparisonCalendar = calendar;
+  else if (total.comparisonCalendar !== calendar) total.comparisonCalendar = null;
+}
+
+function addTask(total, task, taskSchedules, { isLate, baselineFinishOf, calendarOf }) {
   total.taskCount += 1;
   total.directTaskCount += 1;
   if (task.status === 'done') total.completedTaskCount += 1;
@@ -295,7 +300,12 @@ function addTask(total, task, taskSchedules, { isLate, baselineFinishOf }) {
     if (task.status !== 'done') total.openCriticalTaskCount += 1;
   }
   if (isLate?.(task)) total.lateTaskCount += 1;
-  total.baselineFinish = latest(total.baselineFinish, baselineFinishOf?.(task));
+  const baseline = baselineFinishOf?.(task);
+  if (baseline && task.plannedFinish) {
+    total.baselineFinish = latest(total.baselineFinish, baseline);
+    total.comparableFinish = latest(total.comparableFinish, task.plannedFinish);
+    addCalendar(total, calendarOf?.(task));
+  }
   const weight = Math.max(1, Number.isFinite(task.plannedDurationDays) ? task.plannedDurationDays : 1);
   total.weight += weight;
   total.weightedProgress += taskProgress(task) * weight;
@@ -309,6 +319,8 @@ function addTask(total, task, taskSchedules, { isLate, baselineFinishOf }) {
 function addTotal(total, child) {
   for (const key of ['taskCount', 'completedTaskCount', 'criticalTaskCount', 'openCriticalTaskCount', 'lateTaskCount', 'weight', 'weightedProgress']) total[key] += child[key];
   total.baselineFinish = latest(total.baselineFinish, child.baselineFinish);
+  addCalendar(total, child.comparisonCalendar);
+  if (child.comparableFinish) total.comparableFinish = latest(total.comparableFinish, child.comparableFinish);
   total.plannedStart = earliest(total.plannedStart, child.plannedStart);
   total.plannedFinish = latest(total.plannedFinish, child.plannedFinish);
 }
@@ -337,8 +349,9 @@ export function taskRollup(tasks, schedules = {}, readers = {}) {
 export function selectProjectRollupIndex(tasks, taskSchedules = {}, readers = {}) {
   const totals = new Map();
   for (const task of tasks || []) {
-    if (!totals.has(task.projectId)) totals.set(task.projectId, emptyTotal());
-    addTask(totals.get(task.projectId), task, taskSchedules, readers);
+    const projectId = readers.projectKey ? readers.projectKey(task) : task.projectId;
+    if (!totals.has(projectId)) totals.set(projectId, emptyTotal());
+    addTask(totals.get(projectId), task, taskSchedules, readers);
   }
   return new Map([...totals].map(([id, total]) => [id, toRollup(total, readers)]));
 }

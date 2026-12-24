@@ -4,7 +4,6 @@ import { Icons } from '../../components/icons';
 import { useReducedMotion } from '../../hooks/useReducedMotion.js';
 import { fmt, fmtAxisDate } from '../../scheduling/dates';
 import { tableOverflow } from './ganttTimeline.js';
-import { LABEL_ROOM } from './GanttRow.jsx';
 
 /**
  * Çubuğu görünen zamanın dışında kalan satırın kenar işareti: çubuğun hangi
@@ -25,7 +24,7 @@ export function GanttEdgeJumps({ paneRef, bars, reached, width, height, tableWid
     const measure = () => {
       const left = pane.scrollLeft - tableOverflow(pane, tableWidth);
       const right = pane.scrollLeft + pane.clientWidth - tableWidth;
-      setSides(bars.map((bar) => (bar.to <= bar.from || bar.to <= 0 || bar.from >= width ? '-' : bar.to + (bar.label ? LABEL_ROOM : 0) <= left ? '<' : bar.from >= right ? '>' : '-')).join(''));
+      setSides(bars.map((bar) => (bar.to <= bar.from || bar.to <= 0 || bar.from >= width ? '-' : Math.max(bar.to, bar.labelEnd ?? bar.to) <= left ? '<' : bar.from >= right ? '>' : '-')).join(''));
     };
     measure();
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;

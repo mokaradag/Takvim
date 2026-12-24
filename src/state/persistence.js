@@ -521,6 +521,14 @@ export function createStateMutationOrchestrator({
     }
     applyStateAction({ type: 'persistence/start', operation });
     try {
+      const actual = before.session?.dataMode?.toLowerCase() === 'actual';
+      if (actual && intent?.nodes?.length && ['wbs/move', 'task/move-wbs', 'task/bulk-move-wbs'].includes(action.type)) {
+        const counts = new Map(intent.parentIds?.map((id) => [id, 0]));
+        for (const node of intent.nodes) {
+          if (counts.has(node.parentId)) counts.set(node.parentId, counts.get(node.parentId) + 1);
+        }
+        changes.wbsPlacement = intent.nodes.map(({ id, version }) => ({ id, version, children: counts.get(id) ?? null }));
+      }
       const committed = await repository.commitChanges(changes, commitOptions);
       if (intent && ['taskUpserts', 'wbsUpserts', 'wbsDeletes'].some((key) => {
         if (!changes[key].length) return false;
@@ -528,7 +536,7 @@ export function createStateMutationOrchestrator({
         const received = new Map(committed[key].map((item) => [item?.id ?? item, item]));
         return changes[key].some((item) => {
           const saved = received.get(item.id ?? item);
-          return !saved || (key !== 'wbsDeletes' && item.version && (!saved.version || saved.version === item.version));
+          return !saved || (key !== 'wbsDeletes' && (actual || item.version) && (!saved.version || saved.version === item.version));
         });
       })) throw new AppRepositoryError({ ...uncertainPlan().error, operation });
       applyStateAction({
@@ -537,7 +545,15 @@ export function createStateMutationOrchestrator({
         savedAt: now(),
         clearWbsError: true
       });
-      if (intent) return { ok: true, value: committed, confirmed: confirmedIntent(getState(), intent, committed) };
+      if (intent) return { ok: true, value: committed, confirmed: confirmedIntent(getState(), intent, committed, changes) };
+      if (action.type === 'task/update') {
+        const original = before.tasks.find((task) => task.id === action.id);
+        const saved = committed.taskUpserts?.find((task) => task.id === action.id);
+        const after = getState().tasks.find((task) => task.id === action.id);
+        if (original && saved && after && saved.version === after.version) {
+          return { ok: true, value: committed, localWrite: { before: original, after } };
+        }
+      }
       return { ok: true, value: committed };
     } catch (error) {
       const normalized = normalizeRepositoryError(error, {

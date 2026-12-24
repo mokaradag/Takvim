@@ -84,8 +84,8 @@ export function GanttMovePicker({ anchor, task, options, busy, restoreFocusRef, 
   const [target, setTarget] = useState(task.wbsId || '');
   const [error, setError] = useState('');
   const button = useRef(null);
+  const node = options.find((option) => option.value === target);
   const move = async () => {
-    const node = options.find((option) => option.value === target);
     if (!node || target === task.wbsId || busy) return;
     const result = await onMove(task, { id: node.value, name: node.keywords[1] });
     if (result?.ok) onClose();
@@ -95,12 +95,12 @@ export function GanttMovePicker({ anchor, task, options, busy, restoreFocusRef, 
     <AnchoredPopover anchor={anchor} label={`${task.task}: dağılım düğümü`} className="plan-editor" onClose={onClose} locked={busy} restoreFocusRef={restoreFocusRef}>
       <h3>{task.task}</h3>
       <div className="plan-editor-fields is-single">
-        <SearchableSelect value={target} options={options} onChange={(value) => { setTarget(value); setError(''); }} disabled={busy} buttonRef={button} ariaLabel="Dağılım düğümü" searchPlaceholder="Düğüm adı veya kodu ara" />
+        <SearchableSelect value={node ? target : ''} options={options} onChange={(value) => { setTarget(value); setError(''); }} disabled={busy} buttonRef={button} ariaLabel="Dağılım düğümü" searchPlaceholder="Düğüm adı veya kodu ara" />
       </div>
       {error && <p className="plan-editor-error" role="alert">{error}</p>}
       <footer>
         <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>Vazgeç</button>
-        <button type="button" className="btn primary" disabled={busy || !target || target === task.wbsId} aria-busy={busy} onClick={move}><Icons.Hierarchy size={14} /> {busy ? 'Taşınıyor…' : 'Taşı'}</button>
+        <button type="button" className="btn primary" disabled={busy || !node || !target || target === task.wbsId} aria-busy={busy} onClick={move}><Icons.Hierarchy size={14} /> {busy ? 'Taşınıyor…' : 'Taşı'}</button>
       </footer>
     </AnchoredPopover>
   );

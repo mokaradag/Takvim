@@ -30,6 +30,7 @@ import { executeTaskCreation } from './taskCreationPolicy.js';
 import { commitTaskDeletions, taskDeletionTarget } from './taskDeletion.js';
 import { normalizeTaskFinishOffset } from '../domain/calendar/taskCreationDates.js';
 import { readTaskFinishOffset, subscribeToTaskFinishOffset, taskCreationPreferenceKey, writeTaskFinishOffset } from './taskCreationPreference.js';
+import { rebasePlanningIntent } from './planningIntent.js';
 import { commitTaskEditorEdits, prepareTaskCreationCommit } from './taskEditorCommit.js';
 import { recentTaskCutoff } from '../domain/calendar/businessDate.js';
 import { createTaskEditorDraftRegistry, unsavedTaskEditorResult } from './taskEditorDrafts.js';
@@ -337,9 +338,10 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
   const flushTaskEdits = useCallback(async (id) => {
     if (!id) return { ok: true, value: null };
     if (editorDraftsRef.current.hasPendingChanges(id)) return unsavedTaskEditorResult();
-    const failed = firstFailedResult(await persistence.flushTaskUpdates([id]));
+    const results = await persistence.flushTaskUpdates([id]);
+    const failed = firstFailedResult(results);
     if (failed) return failed;
-    return editorDraftsRef.current.hasPendingChanges(id) ? unsavedTaskEditorResult() : { ok: true, value: null };
+    return editorDraftsRef.current.hasPendingChanges(id) ? unsavedTaskEditorResult() : { ok: true, value: null, results };
   }, [persistence]);
   const hasPendingChanges = useCallback(() => Boolean(taskCreationDraftRef.current)
     || editorDraftsRef.current.hasPendingChanges() || persistence.hasPendingChanges(), [persistence]);
@@ -358,7 +360,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     if (!access.ok) return projectWriteFailure('task/move-wbs', access);
     const flushed = await flushTaskEdits(id);
     if (!flushed.ok) return flushed;
-    return persistence.mutate('task/move-wbs', { type: 'task/move-wbs', id, wbsId }, { intent });
+    return persistence.mutate('task/move-wbs', { type: 'task/move-wbs', id, wbsId }, { intent: rebasePlanningIntent(intent, flushed.results) });
   }, [flushTaskEdits, persistence]);
 
   const moveTasksToWbs = useCallback(async (ids, wbsId, intent) => {
@@ -366,10 +368,11 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     if (!access.ok) return projectWriteFailure('task/bulk-move-wbs', access);
     const pending = () => ids.some((id) => editorDraftsRef.current.hasPendingChanges(id));
     if (pending()) return unsavedTaskEditorResult();
-    const failedFlush = firstFailedResult(await persistence.flushTaskUpdates(ids));
+    const results = await persistence.flushTaskUpdates(ids);
+    const failedFlush = firstFailedResult(results);
     if (failedFlush) return failedFlush;
     if (pending()) return unsavedTaskEditorResult();
-    return persistence.mutate('task/bulk-move-wbs', { type: 'task/bulk-move-wbs', ids, wbsId }, { intent });
+    return persistence.mutate('task/bulk-move-wbs', { type: 'task/bulk-move-wbs', ids, wbsId }, { intent: rebasePlanningIntent(intent, results) });
   }, [persistence]);
 
   const deleteTasks = useCallback((targets, scope) => commitTaskDeletions(persistence, targets, {

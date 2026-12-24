@@ -1,3 +1,4 @@
+import { rebasePlanningIntent } from './planningIntent.js';
 import { appStateReducer, normalizeStateTask, withCompletionStamp } from './appState.js';
 import { canWriteProject, resolveTaskMutationAccess } from './projectWritePolicy.js';
 import { createRecurringTasks, taskCreationWithRecurrences } from './recurringTaskCreation.js';
@@ -61,7 +62,7 @@ export async function commitTaskEditorEdits(persistence, getState, edits, { onRe
   return persistence.mutate(
     'task/save-draft',
     (current) => prepareTaskEditorCommit(current, rebased, options),
-    { notifyAssignees: notifyAssignees === true, ...(options.intent && { intent: options.intent }) }
+    { notifyAssignees: notifyAssignees === true, ...(options.intent && { intent: rebasePlanningIntent(options.intent, flushed) }) }
   );
 }
 

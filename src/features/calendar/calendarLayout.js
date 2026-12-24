@@ -1,5 +1,5 @@
 import { taskCalendarDate } from '../../domain/calendar/taskCalendarDate.js';
-import { addDays, diffDays, fmtISO, isValidDate, parseDate } from '../../scheduling/dates/index.js';
+import { addDays, fmtISO, isValidDate, parseDate } from '../../scheduling/dates/index.js';
 
 /**
  * Takvimin düzenleri. Termin ve Renkli görevi tek gününde, Plan ise planlanan
@@ -42,14 +42,14 @@ export function calendarSpans(tasks = [], view = 'termin') {
   return { spans, undated };
 }
 
-const order = (left, right) => (left.task.status === 'done') - (right.task.status === 'done')
+export const orderCalendarSpans = (left, right) => (left.task.status === 'done') - (right.task.status === 'done')
   || (left.start < right.start ? -1 : left.start > right.start ? 1 : 0)
   || (left.finish > right.finish ? -1 : left.finish < right.finish ? 1 : 0)
   || String(left.task.task || '').localeCompare(String(right.task.task || ''), 'tr')
   || String(left.task.id).localeCompare(String(right.task.id));
 
 /** Aralıkları, verilen günlere değenlerle sınırlar; açık işler ve erken başlayanlar öndedir. */
-export const spansBetween = (spans, first, last) => spans.filter((span) => span.start <= last && span.finish >= first).sort(order);
+export const spansBetween = (spans, first, last) => spans.filter((span) => span.start <= last && span.finish >= first).sort(orderCalendarSpans);
 
 /**
  * Bir haftanın yerleşimi: her aralık, boş kaldığı ilk şeride oturur.
@@ -59,6 +59,7 @@ export const spansBetween = (spans, first, last) => spans.filter((span) => span.
  * @param {number} limit çizilecek şerit sayısı; sığmayan iş günün `hidden` sayısına girer
  */
 export function layoutWeek(spans, weekStart, limit) {
+  const days = new Map(Array.from({ length: 7 }, (_, index) => [fmtISO(addDays(weekStart, index)), index]));
   const weekEnd = fmtISO(addDays(weekStart, 6));
   const lanes = [];
   const total = Array(7).fill(0);
@@ -66,8 +67,8 @@ export function layoutWeek(spans, weekStart, limit) {
   const segments = [];
   for (const span of spans) {
     if (span.start > weekEnd || span.finish < weekStart) continue;
-    const from = Math.max(0, diffDays(span.start, weekStart));
-    const to = Math.min(6, diffDays(span.finish, weekStart));
+    const from = days.get(span.start) ?? 0;
+    const to = days.get(span.finish) ?? 6;
     for (let day = from; day <= to; day += 1) total[day] += 1;
     let lane = lanes.findIndex((days) => days.slice(from, to + 1).every((busy) => !busy));
     if (lane < 0) lane = lanes.length;

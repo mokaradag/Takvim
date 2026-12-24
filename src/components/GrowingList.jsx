@@ -10,7 +10,7 @@ const STEP = 100;
  * çizilen satır yerinden sökülmez, odak ve sürükleme korunur. Listenin kaydığı
  * kutunun doğrudan içine konur. `step`: bir seferde eklenen satır.
  */
-export function GrowingList({ items, children, manual = false, step = STEP, rootRef }) {
+export function GrowingList({ items, children, manual = false, step = STEP, rootRef, tableColumns }) {
   const [limit, setLimit] = useState(step);
   const endRef = useRef(null);
   const partial = (manual || typeof IntersectionObserver !== 'undefined') && items.length > limit;
@@ -33,7 +33,8 @@ export function GrowingList({ items, children, manual = false, step = STEP, root
           {limit} / {items.length} satır yüklendi · Sonraki {Math.min(step, items.length - limit)} satırı yükle
         </button>
       )}
-      {partial && <div ref={endRef} aria-hidden="true" style={{ flex: '0 0 1px', height: 1 }} />}
+      {partial && tableColumns && <tr ref={endRef} aria-hidden="true"><td colSpan={tableColumns} /></tr>}
+      {partial && !tableColumns && <div ref={endRef} aria-hidden="true" style={{ flex: '0 0 1px', height: 1 }} />}
     </>
   );
 }

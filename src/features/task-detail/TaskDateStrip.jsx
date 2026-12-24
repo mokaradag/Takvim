@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { diffDays, fmt, fmtAxisDate } from '../../scheduling/dates/index.js';
@@ -55,12 +55,16 @@ function PlanMarks({ plan: { milestone, plannedStart: start, plannedFinish: fini
  * Planı sürüklemek ya da ok tuşlarıyla kaydırmak yalnızca planlanan tarihleri
  * değiştirir. Sürükleme bitene kadar taslağa yazılmaz. `ticks`: dar yerde yazılacak en çok tarih.
  */
-export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = calendar.timezone, baseline = null, ticks, onChange = null }) {
+export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = calendar.timezone, baseline = null, referenceDay, ticks, onChange = null }) {
   const [preview, setPreview] = useState(null);
   const [message, setMessage] = useState('');
+  const cancelDrag = useRef(null);
+  const enabled = Boolean(onChange);
+  useLayoutEffect(() => () => cancelDrag.current?.(), [enabled, task.id, task.version]);
   const area = useRef(null);
   const frameRef = useRef(null);
-  const todayIso = useTodayKey(timezone);
+  const currentDay = useTodayKey(timezone);
+  const todayIso = referenceDay || currentDay;
   const milestone = Boolean(task.milestone || task.isMilestone);
   const plan = { plannedStart: task.plannedStart, plannedFinish: task.plannedFinish, ...preview, milestone };
   if (!preview) {
@@ -73,12 +77,13 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
   const at = (value, dayPart) => pct(stripPlace(frame, value, dayPart));
   const bar = (from, to) => ({ left: at(from), width: pct(Math.max(1, stripPlace(frame, to, 1) - stripPlace(frame, from))) });
   const late = task.status !== 'done' && task.targetFinish && diffDays(task.targetFinish, todayIso) < 0;
-  const actualEnd = task.actualFinish || (task.actualStart && (task.actualStart > todayIso ? task.actualStart : todayIso));
+  const actualEnd = task.actualFinish || (task.status !== 'done' && task.actualStart && (task.actualStart > todayIso ? task.actualStart : todayIso));
 
   const handle = onChange && ((part) => ({
     onPointerDown: (event) => {
       if (event.button) return;
       event.preventDefault();
+      cancelDrag.current?.();
       const target = event.currentTarget;
       const from = event.clientX;
       const width = area.current.getBoundingClientRect().width;
@@ -94,12 +99,14 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
         setPreview(patch || {});
       };
       const end = (point) => {
+        cancelDrag.current = null;
         target.removeEventListener('pointermove', move);
         target.removeEventListener('pointerup', end);
         target.removeEventListener('pointercancel', end);
         setPreview(null);
-        if (patch && point.type === 'pointerup') onChange(patch);
+        if (patch && point?.type === 'pointerup') onChange(patch);
       };
+      cancelDrag.current = end;
       target.addEventListener('pointermove', move);
       target.addEventListener('pointerup', end);
       target.addEventListener('pointercancel', end);
@@ -137,7 +144,7 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
         {actualEnd && (milestone || !task.actualStart
           ? <i className={`date-strip-tile ${task.actualFinish ? 'is-done' : 'is-started'}`} style={{ left: at(task.actualFinish || task.actualStart, 0.5) }} aria-hidden="true" />
           : <i className={`date-strip-bar is-done${task.actualFinish ? '' : ' is-running'}`} style={bar(task.actualStart, actualEnd)} aria-hidden="true" />)}
-        {!actualEnd && <em>Henüz başlamadı</em>}
+        {!actualEnd && <em>{task.status === 'done' ? 'Gerçek bitiş bilinmiyor' : task.status === 'in_progress' ? 'Gerçek başlangıç bilinmiyor' : 'Henüz başlamadı'}</em>}
       </Row>
       <p className="sr-only" role="status">{message}</p>
     </div>

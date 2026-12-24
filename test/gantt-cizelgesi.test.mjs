@@ -179,7 +179,7 @@ test('boş alanı basılı tutup çekmek görünen bölgeyi taşır; titreme ve 
   pane.scrollLeft = 200;
   pane.scrollTop = 40;
   const area = taskRow('Kart çizimi').querySelector('.gantt-time');
-  const mouse = (target, type, x, y) => act(() => target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y })));
+  const mouse = (target, type, x, y) => act(() => target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: type === 'mousemove' ? 1 : 0, clientX: x, clientY: y })));
   mouse(area, 'mousedown', 300, 100);
   mouse(window, 'mousemove', 302, 101);
   assert.equal(pane.scrollLeft, 200, 'küçük titreme kaydırmaz');

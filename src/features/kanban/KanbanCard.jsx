@@ -54,7 +54,7 @@ export const KanbanCard = memo(function KanbanCard({ task, color, look, schedule
   const ranked = ['critical', 'high'].includes(resolvePriority(task.priority).id);
   return (
     <li className="k-item">
-      <Tooltip asChild delay={420} title={task.task} content={<GanttTaskTip task={task} schedule={schedule} place={[task.proje, task.keyword].filter(Boolean).join(' · ')} />}>
+      <Tooltip asChild delay={420} title={task.task} content={<GanttTaskTip todayKey={todayKey} task={task} schedule={schedule} place={[task.proje, task.keyword].filter(Boolean).join(' · ')} />}>
         <div
           className={`k-card is-${look}${dragging ? ' dragging' : ''}${flash ? ' flash' : ''}`}
           data-task-id={task.id}

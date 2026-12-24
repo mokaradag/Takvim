@@ -15,20 +15,20 @@ const EDGE_STEP = 14;
  * Escape, odağın kaybı ve iptal edilen işaretçi taslağı siler. Dokunmada
  * çalışmaz; parmak çizelgeyi kaydırır, tarihler eylem menüsünden değişir.
  *
- * @returns {{ id: string, change: object } | null} sürerken çizilen taslak
+ * Taslak ve bırakış tıklamasını ayıran olay işleyicilerini döndürür.
  */
 export function useGanttPlanDrag({ scrollRef, task, calendar, zoom, tableWidth, onDrop }) {
   const [draft, setDraft] = useState(null);
   const latest = useRef(null);
   latest.current = { task, calendar, zoom, tableWidth, onDrop };
   const enabled = Boolean(task);
+  const finished = useRef(false);
 
   useEffect(() => {
     const element = scrollRef.current;
     if (!enabled || !element) return undefined;
     let drag = null;
     let frame = 0;
-    let finished = false;
 
     const update = () => {
       const { zoom: pixels, calendar: rules } = latest.current;
@@ -45,7 +45,7 @@ export function useGanttPlanDrag({ scrollRef, task, calendar, zoom, tableWidth, 
       const box = element.getBoundingClientRect();
       const left = box.left + (latest.current.tableWidth - tableOverflow(element, latest.current.tableWidth)) * appZoom();
       const step = drag.x > box.right - EDGE ? EDGE_STEP : drag.x < left + EDGE ? -EDGE_STEP : 0;
-      if (step && drag.days) {
+      if (step && Math.abs(drag.x - drag.startX) / appZoom() >= 4) {
         element.scrollLeft += step;
         update();
       }
@@ -67,9 +67,7 @@ export function useGanttPlanDrag({ scrollRef, task, calendar, zoom, tableWidth, 
       window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('blur', cancel);
       window.removeEventListener('keydown', key, true);
-      finished = Boolean(days);
-      // Fare alanın dışında bırakıldıysa tıklama gelmez; sıradaki basış yutulmamalıdır.
-      setTimeout(() => { finished = false; });
+      finished.current = Boolean(drop && days);
       setDraft(null);
       if (drop && change) latest.current.onDrop(moving, change, { x, y: drop.clientY });
     };
@@ -84,7 +82,6 @@ export function useGanttPlanDrag({ scrollRef, task, calendar, zoom, tableWidth, 
       end(null);
     };
     const down = (event) => {
-      finished = false;
       const grip = event.target.closest?.('[data-grip]');
       if (drag || !grip || event.button !== 0 || event.pointerType === 'touch') return;
       event.preventDefault();
@@ -97,19 +94,20 @@ export function useGanttPlanDrag({ scrollRef, task, calendar, zoom, tableWidth, 
       window.addEventListener('keydown', key, true);
       frame = requestAnimationFrame(autoScroll);
     };
-    const swallow = (event) => {
-      if (!finished) return;
-      finished = false;
-      event.stopPropagation();
-    };
     element.addEventListener('pointerdown', down);
-    element.addEventListener('click', swallow, true);
     return () => {
       end(null);
       element.removeEventListener('pointerdown', down);
-      element.removeEventListener('click', swallow, true);
     };
   }, [scrollRef, enabled, task?.id]);
 
-  return draft;
+  // Onay paneli açıldığında sürükleme etkisi sökülse de bırakış tıklaması henüz gelmemiş olabilir.
+  return {
+    draft,
+    onPointerDownCapture: () => { finished.current = false; },
+    onClickCapture: (event) => {
+      if (finished.current && event.detail > 0) event.stopPropagation();
+      finished.current = false;
+    }
+  };
 }

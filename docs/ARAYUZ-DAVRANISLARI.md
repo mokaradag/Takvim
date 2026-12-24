@@ -287,6 +287,8 @@ Sorumlu seçenekleri o anda süzülmüş görevlerden türetilir ve **Sicil** il
 | Akış | Planlandı, Öncül bekliyor, Hazır, Devam ediyor, Son aşama, Tamamlandı. Kulvar, kişi başına devam eden iş sınırı ve açık sütunlar araç çubuğundaki **Görünüm** düğmesinden seçilir. |
 | Renkli | Pano düzeninin sütunu ve kartı durum rengiyle ayrılmış hâli. |
 
+Akış'ta Hazır, bugünkü çalışma durumunu gösterir. FS için öncülün tamamlanması, SS için başlaması ve ilgili gerçekleşen tarihten itibaren gecikme koşulunun sağlanması gerekir. Negatif gecikme CPM planında örtüşmeye izin verse de gerçekleşmemiş bir olayı doğrulamaz. Görünmeyen başlangıç öncülü veya bilinmeyen gerçekleşme tarihi bekleme nedenidir. FF ve SF bitişi sınırlar.
+
 Akış'ın ek sütunları kayda yazılmaz. `kanbanStages.js` bunları planlanan başlangıç, öncül görevler ve ilerlemeden okur;
 saklanan durum yine `todo`, `in_progress` veya `done` olur. Sütuna bırakılan görev o sütunun `status` değerini alır.
 Yapılacak grubundaki sütunlar arasında taşıma yapılmaz: işin hangisinde duracağını tarihi ve öncülü belirler.

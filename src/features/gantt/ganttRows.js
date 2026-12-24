@@ -115,7 +115,7 @@ export function ganttTaskOrder({ sort, schedules = {}, assigneeOf, projectName =
 
 /** Dalların sırası: ağaç kendi sırasını, kişiler Sicil sırasını, projeler ad sırasını izler. */
 function orderBranches(branches, sort) {
-  if (branches[0]?.kind === 'project') return [...branches].sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  if (branches[0]?.kind === 'project') return [...branches].sort((a, b) => (sort?.key === 'proje' && sort.dir === 'desc' ? -1 : 1) * a.name.localeCompare(b.name, 'tr'));
   if (branches[0]?.kind === 'person') {
     return [...branches].sort((a, b) => compareAssigneesBySicil(a.assignee, b.assignee, sort?.key === 'sorumlu' ? sort.dir : 'asc')
       || a.name.localeCompare(b.name, 'tr'));

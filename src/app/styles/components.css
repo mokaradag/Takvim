@@ -1102,3 +1102,9 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   border: 0;
   border-top: 1px solid var(--border);
 }
+
+.reduce-motion .anchored-popover { animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .anchored-popover { animation: none; }
+}

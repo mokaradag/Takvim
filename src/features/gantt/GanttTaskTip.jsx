@@ -1,4 +1,5 @@
 'use client';
+import { resolvePriority } from '../../domain/constants/index.js';
 import { useMemo } from 'react';
 import { TooltipRow } from '../../components/ui-extras';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
@@ -10,10 +11,11 @@ import { GanttAssignees } from './GanttAssignees.jsx';
 import { dateRange, daysText, taskFigures } from './ganttFigures.js';
 
 /** Çubuğun ipucu: tarihleri tek ölçekte gösterir, altında plan ve kritik yol değerlerini yazar. */
-export function GanttTaskTip({ task, schedule, snapshot, place }) {
+export function GanttTaskTip({ task, schedule, snapshot, place, todayKey: referenceDay }) {
   const projects = useAllProjects();
   const calendars = useCalendars();
-  const todayKey = useTodayKey();
+  const currentDay = useTodayKey();
+  const todayKey = referenceDay || currentDay;
   const figures = useMemo(
     () => taskFigures(task, { schedule, snapshot, projects, calendars, todayKey }),
     [task, schedule, snapshot, projects, calendars, todayKey]
@@ -21,7 +23,8 @@ export function GanttTaskTip({ task, schedule, snapshot, place }) {
   return (
     <div className="gantt-tip">
       {place && <p>{place}</p>}
-      <TaskDateStrip ticks={4} task={task} calendar={figures.calendar} baseline={snapshot} />
+      <TaskDateStrip referenceDay={todayKey} ticks={4} task={task} calendar={figures.calendar} baseline={snapshot} />
+      <TooltipRow label="Öncelik">{resolvePriority(task.priority).label}</TooltipRow>
       <TooltipRow label="Durum" late={figures.status.id === 'overdue'}>{figures.status.label}, %{taskProgressValue(task)}</TooltipRow>
       <TooltipRow label={task.milestone ? 'Kilometre taşı' : 'Plan'}>{dateRange(task.plannedStart, task.plannedFinish)}{figures.duration != null && `, ${daysText(figures.duration)}`}</TooltipRow>
       {task.targetFinish && <TooltipRow label="Termin" late={figures.lateDays > 0}>{fmt(task.targetFinish, 'dd MMM yyyy')}{figures.lateDays > 0 && `, ${daysText(figures.lateDays, 'gün')} geçti`}</TooltipRow>}

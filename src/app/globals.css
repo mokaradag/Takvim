@@ -638,10 +638,10 @@ input, textarea, select { font-family: inherit; }
 
 .priority-mark rect {
   fill: var(--text);
-  opacity: .2;
+  opacity: .6;
 }
 
-.priority-mark .is-on { opacity: .75; }
+.priority-mark .is-on { opacity: 1; }
 .priority-mark.is-critical rect { fill: var(--status-overdue); }
 .priority-mark.is-critical .is-on { opacity: 1; }
 

@@ -193,3 +193,19 @@ test('klavye ile sonraki aya geçilince odak yeni ızgaradaki tek sekme durağı
   assert.equal(document.activeElement, next);
   assert.equal(next.dataset.stop, '2027-01-04');
 });
+
+test('yoğun günün görevleri panelin kaydırma alanında kademeli çizilir', (t) => {
+  const tasks = Array.from({ length: 500 }, (_, index) => task(String(index), 'Görev ' + index, { targetFinish: '2026-12-18' }));
+  const { host } = openCalendar(t, { tasks });
+  let root;
+  const previous = globalThis.IntersectionObserver;
+  t.after(() => { globalThis.IntersectionObserver = previous; });
+  globalThis.IntersectionObserver = class {
+    constructor(callback, options) { root = options?.root; }
+    observe() {}
+    disconnect() {}
+  };
+  click(cell(host, '2026-12-18').querySelector('button'));
+  assert.equal(popover().querySelectorAll('li').length, 100);
+  assert.ok(root === popover());
+});

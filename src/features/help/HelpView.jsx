@@ -95,12 +95,12 @@ const CONTENT = {
   takvim: {
     title: 'Plan · Takvim',
     intro: 'Bir ayın işlerini tek ekranda gösterir. Hafta sonları ve resmi tatiller çalışma takvimine göre ayrılır.',
-    points: ['Termin düzeni işi termin gününe yazar; Plan düzeni çok günlük işi günler boyunca çizer.', 'Gün numarasına veya “+n” yazısına tıklayarak o günün bütün işlerini açın.', 'İşe tıklayarak görev penceresini açın.', 'Ay ve yıl seçerek ya da ok tuşlarıyla dönemler arasında ilerleyin.']
+    points: ['Termin düzeni işi termin gününde gösterir. Termin yoksa planlanan bitişi kullanır. Plan düzeni çok günlük işi günler boyunca çizer.', 'Gün numarasına veya “+n” yazısına tıklayarak o günün bütün işlerini açın.', 'İşe tıklayarak görev penceresini açın.', 'Ay ve yıl seçerek ya da ok tuşlarıyla dönemler arasında ilerleyin.']
   },
   gantt: {
     title: 'Plan · Gantt',
     intro: 'Zaman çizelgesini, WBS yapısını, sorumluları, bağımlılıkları ve kritik yolu birlikte gösterir.',
-    points: ['İlk tıklama görevi seçer, ikincisi görev penceresini açar. Boş alanı basılı tutup sürüklemek çizelgeyi kaydırır.', 'Seçili çubuğun ucundan çekerek tarihini değiştirin; Kaydet demeden hiçbir şey yazılmaz. Termini değiştirme yetkiniz yoksa satır menüsünden talep gönderin.', 'Turuncu kesikli çizgi bugünü, noktalı çizgi termini, kırmızı çizgi gecikmeyi gösterir. Elmas, kilometre taşıdır; çubuğun altındaki koyu çizgi kritik yoldur.', 'Görünüm panelinden gruplama, sütun, çizgi ve tarih aralığı seçin; işaretlerin anlamı da oradadır.', 'Eklediğiniz her sütun başlığından süzülür ve sıralanır.', 'Uzun projelerde Yıl ve Ay ölçeğini kullanın, Açık ile biten işleri gizleyin. Çubuk ekran dışındaysa satırın kenarındaki tarih sizi oraya götürür.', 'FS, SS, FF ve SF ilişkileri ile pozitif gecikme (lag) veya negatif öne çekme (lead) görev penceresinde tanımlanır.']
+    points: ['İlk tıklama görevi seçer, ikincisi görev penceresini açar. Boş alanı basılı tutup sürüklemek çizelgeyi kaydırır.', 'Seçili çubuğun ucunu sürüklemek yalnız plan tarihlerini değiştirir. Kaydet demeden hiçbir şey yazılmaz. Termin ayrı değiştirilir. Termini değiştirme yetkiniz yoksa satır menüsünden talep gönderin.', 'Turuncu kesikli çizgi bugünü, noktalı çizgi termini, kırmızı çizgi gecikmeyi gösterir. Elmas, kilometre taşıdır; çubuğun altındaki koyu çizgi kritik yoldur.', 'Görünüm panelinden gruplama, sütun, çizgi ve tarih aralığı seçin; işaretlerin anlamı da oradadır.', 'Eklediğiniz her sütun başlığından süzülür ve sıralanır.', 'Uzun projelerde Yıl ve Ay ölçeğini kullanın, Açık ile biten işleri gizleyin. Çubuk ekran dışındaysa satırın kenarındaki tarih sizi oraya götürür.', 'FS, SS, FF ve SF ilişkileri ile pozitif gecikme (lag) veya negatif öne çekme (lead) görev penceresinde tanımlanır.']
   },
   kanban: {
     title: 'Plan · Kanban',

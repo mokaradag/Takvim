@@ -698,6 +698,8 @@ button.plan-fold:hover {
 
 /* ── Tablo ile zaman arasındaki çizgi ───────────────────────── */
 .gantt-divider-track {
+  left: min(var(--gantt-table), 100cqw - 144px);
+  margin-left: max(0px, var(--gantt-table) - 100cqw + 144px);
   position: sticky;
   top: 0;
   z-index: 12;

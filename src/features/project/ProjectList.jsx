@@ -166,7 +166,7 @@ export function ProjectList({ rows, todayKey, view: preference, onViewChange, on
       return { value: type.code, label: `${type.code} · ${type.name}`, description: `${items.length} proje`, icon: <Icon size={14} aria-hidden="true" /> };
     })
   ], [rows]);
-  const type = typeCode;
+  const type = rows.some((row) => row.type.code === typeCode) ? typeCode : '';
   const scoped = useMemo(() => (type ? found.filter((row) => row.type.code === type) : found), [found, type]);
   const columns = useMemo(() => projectColumns(view, { narrow, type: { value: type, onChange: setTypeCode, options: typeOptions } }), [view, narrow, type, typeOptions]);
   const definitions = useMemo(() => projectColumns('cetvel', {

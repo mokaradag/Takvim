@@ -34,7 +34,7 @@ export const KANBAN_SORT_LABELS = Object.freeze({
 });
 
 /** Tamamlanan işin kartta yazan ve sıraya giren tarihi. */
-export const finishOf = (task) => task?.actualFinish || task?.targetFinish || '';
+export const finishOf = (task) => task?.actualFinish || '';
 
 /**
  * Panoyu HEDEF tarihe göre sıralar; `dateOf` başka bir tarih seçer.

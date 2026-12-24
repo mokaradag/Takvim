@@ -218,3 +218,13 @@ test('plan değişikliğinin sonuçları görev takvimiyle hesaplanır; hiçbir 
   assert.deepEqual(planConsequences(drawing, { plannedFinish: '2026-07-16' }, { ...context, successors: successorIndex(finished) }).successors, []);
   assert.equal(byId.get('uretim').plannedStart, '2026-07-13');
 });
+
+test('sürükleme bırakışındaki tıklama görev penceresini onayın üstüne açmaz', (t) => {
+  const { calls } = openGantt(t);
+  select('Kart çizimi');
+  pull('whole', 3);
+  drop(3);
+  fire(taskRow('Kart çizimi').querySelector('.gantt-bar'), 'click', { detail: 1 });
+  assert.ok(editor());
+  assert.equal(calls.filter(([name]) => name === 'openTask').length, 0);
+});

@@ -68,7 +68,15 @@ export function TaskOrganizationFilterControls({ organization, compact = false }
 
   if (compactLayout) {
     return (
-      <details className={`task-org-overflow${active ? ' is-active' : ''}`}>
+      <details onToggle={({ currentTarget }) => {
+        if (!currentTarget.open) return;
+        const panel = currentTarget.querySelector('.task-org-overflow-panel');
+        panel.style.translate = 'none';
+        const box = panel.getBoundingClientRect();
+        const dx = Math.max(8 - box.left, Math.min(0, window.innerWidth - box.right - 8));
+        const dy = Math.max(8 - box.top, Math.min(0, window.innerHeight - box.bottom - 8));
+        panel.style.translate = `${dx}px ${dy}px`;
+      }} className={`task-org-overflow${active ? ' is-active' : ''}`}>
         <summary className="btn ghost sm" aria-label="Kurumsal görev filtrelerini aç">
           <Icons.Filter size={12} /> Kurumsal filtre{activeCount ? ` (${activeCount})` : ''}
         </summary>

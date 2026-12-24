@@ -62,13 +62,15 @@ export function useSteadyHead(ref, ready = true) {
   useEffect(() => {
     const element = ref.current;
     if (!ready || !element) return undefined;
-    let left = element.scrollLeft;
     let top = element.scrollTop;
-    const remember = () => { left = element.scrollLeft; top = element.scrollTop; };
+    let left = element.scrollLeft;
+    const remember = () => { top = element.scrollTop; left = element.scrollLeft; };
     const hold = (event) => {
       if (!event.target.closest('[aria-rowindex="1"]')) return;
-      element.scrollLeft = left;
       element.scrollTop = top;
+      // Sabit tablo sığıyorsa odağın ekseni başa sarmasına izin verme.
+      const table = event.target.closest('.gantt-table');
+      if (table && table.offsetWidth <= element.clientWidth) element.scrollLeft = left;
     };
     element.addEventListener('scroll', remember, { passive: true });
     element.addEventListener('focusin', hold);

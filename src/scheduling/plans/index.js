@@ -55,10 +55,14 @@ export function calculatePlannedDurationDays(task, { projects = [], calendars = 
 
 export function normalizeTaskPlan(task, context = {}) {
   const prior = context.previousTask;
+  const datePart = (value) => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)
+    && Number.isFinite(Date.parse(value)) ? value.slice(0, 10) : value);
   const reusable = prior && context.previousCalendar === resolveTaskCalendar(task, context.projects, context.calendars)
     && ['plannedStart', 'plannedFinish', 'milestone'].every((field) => prior[field] === task[field]);
   return {
     ...task,
-    plannedDurationDays: reusable ? prior.plannedDurationDays : calculatePlannedDurationDays(task, context)
+    plannedDurationDays: reusable ? prior.plannedDurationDays : calculatePlannedDurationDays({
+      ...task, plannedStart: datePart(task.plannedStart), plannedFinish: datePart(task.plannedFinish)
+    }, context)
   };
 }

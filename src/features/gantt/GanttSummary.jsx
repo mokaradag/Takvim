@@ -1,4 +1,5 @@
 'use client';
+import { useMemo } from 'react';
 import { Icons } from '../../components/icons';
 import { StatusIcon } from '../../components/ui';
 import { diffDays, fmt, fmtAxisDate } from '../../scheduling/dates';
@@ -72,12 +73,17 @@ function TaskList({ title, items, empty, onSelect, value }) {
 
 /** Odak düzeninin alt bölümü: seçim yokken dikkat isteyen işler, seçiliyken görevin tarihleri ve zinciri. */
 export function GanttDock({ task, tasks, taskById, successors, schedules, snapshots, totals, context, actions, onSelect }) {
-  if (!task) {
+  const lists = useMemo(() => {
+    if (task) return null;
     const open = tasks.filter((item) => item.status !== 'done');
     const late = open.filter((item) => getStatus(item, context.todayKey).id === 'overdue')
       .sort((a, b) => (a.targetFinish < b.targetFinish ? -1 : 1)).map((item) => ({ task: item, status: 'overdue' }));
     const next = open.filter((item) => schedules[item.id]?.isCritical && item.plannedFinish)
       .sort((a, b) => (a.plannedFinish < b.plannedFinish ? -1 : 1)).map((item) => ({ task: item, status: getStatus(item, context.todayKey).id }));
+    return { late, next };
+  }, [tasks, schedules, context.todayKey, task]);
+  if (!task) {
+    const { late, next } = lists;
     return (
       <section className="gantt-dock" aria-label="Plan özeti">
         <div>
@@ -124,7 +130,7 @@ export function GanttDock({ task, tasks, taskById, successors, schedules, snapsh
           </tbody>
         </table>
       </div>
-      <TaskList title="Bağlı görevler" items={chain} empty="Bağlı görev yok." onSelect={onSelect} value={({ task: item }) => (item.plannedFinish ? fmtAxisDate(item.plannedFinish) : '—')} />
+      <TaskList title="Bağlı görevler" items={chain} empty={task.deps?.length ? 'Bağlı görev bu görünümde bulunmuyor.' : 'Bağlı görev yok.'} onSelect={onSelect} value={({ task: item }) => (item.plannedFinish ? fmtAxisDate(item.plannedFinish) : '—')} />
     </section>
   );
 }
