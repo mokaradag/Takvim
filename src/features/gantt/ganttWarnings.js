@@ -36,12 +36,12 @@ export function ganttWarnings({ warnings = [], projects = [], tasks = [], trunca
     if (!known && !task) continue;
     const reason = LABELS[warning.code] || 'Kritik yol hesaplanamadı.';
     const field = { plannedStart: 'plan başlangıcı', plannedFinish: 'plan bitişi', duration: 'süre' }[warning.details?.field];
-    const text = task && field ? `${task.task} (${field}) — ${reason}` : reason;
+    const text = task ? `${task.task}${field ? ` (${field})` : ''} — ${reason}` : reason;
     if (!grouped.has(text)) grouped.set(text, new Set());
     if (known) grouped.get(text).add(known);
   }
   const list = [...grouped].map(([text, names]) => ({ text, projects: [...names].sort((a, b) => a.localeCompare(b, 'tr')) }));
   return truncated
-    ? [{ text: `${MAX_GANTT_RANGE_DAYS} günlük sınır nedeniyle bazı plan veya termin tarihleri eksen dışında kaldı.`, projects: [] }, ...list]
+    ? [{ text: `${MAX_GANTT_RANGE_DAYS} günlük sınır nedeniyle bazı plan, baz plan veya termin tarihleri eksen dışında kaldı.`, projects: [] }, ...list]
     : list;
 }

@@ -15,6 +15,9 @@ export function compareWbsNodes(left, right) {
   return String(left?.id || '').localeCompare(String(right?.id || ''));
 }
 
+/** Eski kayıtlarda proje kimliği sayı, yenilerde metin olabilir; ikisi aynı projedir. */
+const sameProject = (left, right) => String(left.projectId) === String(right.projectId);
+
 export function selectProjectWbs(wbs, projectId) {
   if (!projectId) return [];
   const projectNodes = (wbs || []).filter((node) => String(node.projectId) === String(projectId));
@@ -30,7 +33,7 @@ export function selectWbsRoots(wbs, projectId = null) {
   return nodes.filter((node) => {
     if (node.parentId == null) return true;
     const parent = byId.get(node.parentId);
-    return !parent || parent.projectId !== node.projectId || parent.id === node.id;
+    return !parent || !sameProject(parent, node) || parent.id === node.id;
   });
 }
 
@@ -41,7 +44,7 @@ export function selectDefaultProjectWbs(wbs, projectId) {
 
 /** Ağaç kurulumundaki geçerli ebeveyn bağı kuralı (tek tanım). */
 function hasValidParentLink(node, parent) {
-  return Boolean(parent) && parent.projectId === node.projectId && parent.id !== node.id;
+  return Boolean(parent) && sameProject(parent, node) && parent.id !== node.id;
 }
 
 /**
@@ -87,7 +90,7 @@ export function selectWbsDescendantIds(wbs, wbsId) {
   const childrenByParentId = new Map();
   for (const node of wbs || []) {
     const parent = node.parentId == null ? null : byId.get(node.parentId);
-    if (!parent || parent.projectId !== node.projectId || parent.id === node.id) continue;
+    if (!parent || !sameProject(parent, node) || parent.id === node.id) continue;
     const bucket = childrenByParentId.get(parent.id) || [];
     bucket.push(node);
     childrenByParentId.set(parent.id, bucket);
@@ -122,7 +125,7 @@ export function selectWbsAncestors(wbs, wbsId, byId = new Map((wbs || []).map((n
     if (visited.has(parentId)) break;
     visited.add(parentId);
     const parent = byId.get(parentId);
-    if (!parent || parent.projectId !== node.projectId) break;
+    if (!parent || !sameProject(parent, node)) break;
     ancestors.push(parent);
     parentId = parent.parentId;
   }
@@ -153,7 +156,7 @@ export function buildWbsTree(wbs) {
 
   for (const node of nodes) {
     const parent = node.parentId == null ? null : byId.get(node.parentId);
-    if (!parent || parent.projectId !== node.projectId || parent.id === node.id) {
+    if (!parent || !sameProject(parent, node) || parent.id === node.id) {
       rootIds.push(node.id);
       continue;
     }
@@ -228,6 +231,9 @@ function taskProgress(task) {
   return task?.status === 'done' ? 100 : 0;
 }
 
+/** Yuvarlanmış ilerleme; açık görev kaldıkça %100 yazılmaz. */
+const shownProgress = (weighted, weight, complete) => (weight ? Math.min(complete ? 100 : 99, Math.round(weighted / weight)) : 0);
+
 export function selectWbsTaskRollup(wbs, tasks, wbsId, taskSchedules = {}) {
   const subtreeTasks = selectTasksForWbs(tasks, wbs, wbsId, { includeDescendants: true });
   const directTasks = selectTasksForWbs(tasks, wbs, wbsId);
@@ -246,7 +252,7 @@ export function selectWbsTaskRollup(wbs, tasks, wbsId, taskSchedules = {}) {
     directTaskCount: directTasks.length,
     completedTaskCount: subtreeTasks.filter((task) => task.status === 'done').length,
     criticalTaskCount: subtreeTasks.filter((task) => taskSchedules?.[task.id]?.isCritical).length,
-    progress: weighted.weight ? Math.round(weighted.progress / weighted.weight) : 0,
+    progress: shownProgress(weighted.progress, weighted.weight, subtreeTasks.every((task) => task.status === 'done')),
     plannedStart: scheduled.length ? scheduled.reduce((min, task) => (task.plannedStart < min ? task.plannedStart : min), scheduled[0].plannedStart) : null,
     plannedFinish: scheduled.length ? scheduled.reduce((max, task) => (task.plannedFinish > max ? task.plannedFinish : max), scheduled[0].plannedFinish) : null
   };
@@ -291,7 +297,7 @@ function addCalendar(total, calendar) {
   else if (total.comparisonCalendar !== calendar) total.comparisonCalendar = null;
 }
 
-function addTask(total, task, taskSchedules, { isLate, baselineFinishOf, calendarOf }) {
+function addTask(total, task, taskSchedules, { isLate, baselineFinishOf, inBaseline, calendarOf }) {
   total.taskCount += 1;
   total.directTaskCount += 1;
   if (task.status === 'done') total.completedTaskCount += 1;
@@ -300,18 +306,20 @@ function addTask(total, task, taskSchedules, { isLate, baselineFinishOf, calenda
     if (task.status !== 'done') total.openCriticalTaskCount += 1;
   }
   if (isLate?.(task)) total.lateTaskCount += 1;
-  const baseline = baselineFinishOf?.(task);
-  if (baseline && task.plannedFinish) {
-    total.baselineFinish = latest(total.baselineFinish, baseline);
-    total.comparableFinish = latest(total.comparableFinish, task.plannedFinish);
-    addCalendar(total, calendarOf?.(task));
-  }
   const weight = Math.max(1, Number.isFinite(task.plannedDurationDays) ? task.plannedDurationDays : 1);
   total.weight += weight;
   total.weightedProgress += taskProgress(task) * weight;
   if (task.plannedStart && task.plannedFinish) {
     total.plannedStart = earliest(total.plannedStart, task.plannedStart);
     total.plannedFinish = latest(total.plannedFinish, task.plannedFinish);
+    // Baz plandan sonra eklenen iş de bitişi geciktirir; yalnız baz planı hiç
+    // olmayan proje karşılaştırmanın dışında kalır.
+    const baseline = baselineFinishOf?.(task);
+    if (baseline || inBaseline?.(task)) {
+      total.baselineFinish = latest(total.baselineFinish, baseline);
+      total.comparableFinish = latest(total.comparableFinish, task.plannedFinish);
+      addCalendar(total, calendarOf?.(task));
+    }
   }
 }
 
@@ -328,7 +336,7 @@ function addTotal(total, child) {
 function toRollup({ weight, weightedProgress, lateTaskCount, baselineFinish, ...total }, { isLate, baselineFinishOf }) {
   return {
     ...total,
-    progress: weight ? Math.round(weightedProgress / weight) : 0,
+    progress: shownProgress(weightedProgress, weight, total.completedTaskCount === total.taskCount),
     ...(isLate && { lateTaskCount }),
     ...(baselineFinishOf && { baselineFinish })
   };

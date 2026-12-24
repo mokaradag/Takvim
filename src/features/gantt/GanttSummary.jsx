@@ -49,7 +49,7 @@ export function GanttFootline({ task, schedule, snapshot, totals, context, actio
   );
 }
 
-function TaskList({ title, items, empty, onSelect, value }) {
+function TaskList({ title, items, empty, note, onSelect, value }) {
   return (
     <div>
       <h3>{title}</h3>
@@ -67,6 +67,7 @@ function TaskList({ title, items, empty, onSelect, value }) {
           {items.length > LIST_LENGTH && <li className="is-more">{items.length - LIST_LENGTH} görev daha</li>}
         </ul>
       ) : <p>{empty}</p>}
+      {note && items.length > 0 && <p>{note}</p>}
     </div>
   );
 }
@@ -91,7 +92,7 @@ export function GanttDock({ task, tasks, taskById, successors, schedules, snapsh
           {totals.finish && <p>Planlanan bitiş {fmt(totals.finish, 'dd MMM yyyy')}.{totals.variance && ` Baz plana göre ${totals.variance.toLocaleLowerCase('tr')}.`}</p>}
         </div>
         <TaskList title="Geciken" items={late} empty="Geciken görev yok." onSelect={onSelect} value={({ task: item }) => `${diffDays(context.todayKey, item.targetFinish)} gün`} />
-        <TaskList title="Kritik yolda sıradaki" items={next} empty={totals.incomplete ? 'Kritik yol hesaplanamadı.' : 'Kritik yolda açık görev yok.'} onSelect={onSelect} value={({ task: item }) => fmtAxisDate(item.plannedFinish)} />
+        <TaskList title="Kritik yolda sıradaki" items={next} empty={totals.incomplete ? 'Kritik yol hesaplanamadı.' : 'Kritik yolda açık görev yok.'} note={totals.incomplete && 'Bazı görevlerin kritik yolu hesaplanamadı; liste eksik olabilir.'} onSelect={onSelect} value={({ task: item }) => fmtAxisDate(item.plannedFinish)} />
       </section>
     );
   }
@@ -130,7 +131,7 @@ export function GanttDock({ task, tasks, taskById, successors, schedules, snapsh
           </tbody>
         </table>
       </div>
-      <TaskList title="Bağlı görevler" items={chain} empty={task.deps?.length ? 'Bağlı görev bu görünümde bulunmuyor.' : 'Bağlı görev yok.'} onSelect={onSelect} value={({ task: item }) => (item.plannedFinish ? fmtAxisDate(item.plannedFinish) : '—')} />
+      <TaskList title="Bağlı görevler" items={chain} empty={task.deps?.length || context.successors.get(String(task.id))?.length ? 'Bağlı görev bu görünümde bulunmuyor.' : 'Bağlı görev yok.'} onSelect={onSelect} value={({ task: item }) => (item.plannedFinish ? fmtAxisDate(item.plannedFinish) : '—')} />
     </section>
   );
 }

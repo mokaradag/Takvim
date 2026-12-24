@@ -27,7 +27,7 @@ export function taskColumnOptions(key, visible, selected = [], { projects = [], 
       .filter((project) => values.has(String(project.id)))
       .sort((a, b) => projectLabel(a).localeCompare(projectLabel(b), 'tr'))
       .map((project) => ({
-        value: project.id,
+        value: String(project.id),
         label: projectLabel(project),
         keywords: [project.code, project.name, project.projectTypeCode, project.projectTypeName],
         icon: <span style={{ width: 8, height: 8, borderRadius: 2, background: projectColorVar(project.name) }} />

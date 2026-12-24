@@ -75,9 +75,6 @@ export function normalizeActualChanges(changes = {}) {
       calendarId: toOptionalActualUuid(project.calendarId, 'Proje takvim kimliği')
     })),
     projectDeletes: (changes.projectDeletes || []).map((entry) => normalizeDelete(entry, 'Proje kimliği')),
-    ...(changes.wbsPlacement && { wbsPlacement: changes.wbsPlacement.map((node) => ({
-      ...node, id: requiredActualUuid(node.id, 'Konum kimliği')
-    })) }),
     wbsUpserts: (changes.wbsUpserts || []).map((node) => ({
       ...node,
       id: requiredActualUuid(node.id, 'WBS kimliği'),

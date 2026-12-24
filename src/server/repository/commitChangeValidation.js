@@ -1,4 +1,3 @@
-import { decodeCanonicalRowVersion } from './rowVersionTokenValidation.js';
 import { MAX_COMMIT_COLLECTION_ENTRIES } from '../../data/contracts/appRepository.js';
 import { canonicalActualIdOrValue, isActualId } from '../../domain/identity/actualId.js';
 
@@ -422,24 +421,7 @@ export function findCommitChangeIssue(changes) {
     if (identityIssue) return identityIssue;
   }
 
-  if (changes.wbsPlacement !== undefined && !validPlacement(changes)) {
-    return issue('CHANGE_SET_INVALID', 'wbsPlacement', 'Konum bilgisi geçersiz veya sınırı aşıyor.');
-  }
   return validateUuidReferences(changes)
     || validateProjectCreates(changes)
     || validateTaskDependencies(changes);
-}
-
-function validPlacement({ wbsPlacement, wbsUpserts = [], taskUpserts = [] }) {
-  if (!Array.isArray(wbsPlacement) || !wbsPlacement.length || wbsPlacement.length > MAX_COMMIT_COLLECTION_ENTRIES) return false;
-  const targets = [...wbsUpserts, ...taskUpserts];
-  if (!targets.length || targets.some((item) => !item.version || item.projectId !== targets[0].projectId)) return false;
-  const ids = new Set();
-  for (const node of wbsPlacement) {
-    if (typeof node?.id !== 'string' || node.id.trim() !== node.id || !isActualId(node.id)) return false;
-    if (node.children !== null && (!Number.isSafeInteger(node.children) || node.children < 0 || node.children > wbsPlacement.length)) return false;
-    try { decodeCanonicalRowVersion(node.version); } catch { return false; }
-    ids.add(canonicalActualIdOrValue(node.id));
-  }
-  return ids.size === wbsPlacement.length;
 }

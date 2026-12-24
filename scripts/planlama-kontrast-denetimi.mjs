@@ -106,6 +106,13 @@ export async function kontrastEksikleri(page, kapsam = 'body') {
         if (saydam(renk)) continue;
         kaydet('işaret', oge, oge.className, oran(oge, renk, r.left + r.width / 2, r.top + r.height / 2, true), 3);
       }
+      // İlerleme dolgusu, durduğu çubuğun zemininden ayrışmalıdır; payı ancak böyle okunur.
+      for (const dolgu of kok.querySelectorAll('.gantt-bar > i, .plan-summary > i')) {
+        const r = dolgu.getBoundingClientRect();
+        const stil = getComputedStyle(dolgu);
+        if (!r.width || !r.height || stil.visibility !== 'visible' || !opaklik(dolgu)) continue;
+        kaydet('ilerleme', dolgu, dolgu.parentElement.className, oran(dolgu, stil.backgroundColor, r.left + r.width / 2, r.top + r.height / 2, true), 3);
+      }
     } finally {
       isaretci.remove();
     }
@@ -192,5 +199,14 @@ export async function planlamaKarsitligi(page, { senaryo }) {
     assert.ok((await kontrastEksikleri(page, '.sidebar')).eksikler.length > 0, 'Soluk metin ölçümde yakalanmalı.');
   } finally {
     await soluk.evaluate((el) => el.remove());
+  }
+  if (senaryo.sayfalar.at(-1) !== 'gantt') return;
+  await duzen(page, 'Çizelge').click();
+  // Dolgu çubuğun rengine boyanınca ilerleme okunmaz; ölçüm bunu da yakalamalıdır.
+  const gorunmez = await page.addStyleTag({ content: '.gantt-bar { background: #444 !important; } .gantt-bar > i { background: #444 !important; }' });
+  try {
+    assert.ok((await kontrastEksikleri(page, '.gantt-scroll')).eksikler.some((e) => e.tur === 'ilerleme'), 'Görünmeyen ilerleme dolgusu ölçümde yakalanmalı.');
+  } finally {
+    await gorunmez.evaluate((el) => el.remove());
   }
 }

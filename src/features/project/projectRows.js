@@ -3,8 +3,14 @@ import { selectProjectRollupIndex } from '../../domain/selectors/index.js';
 import { resolveProjectCalendar, resolveTaskCalendar, withCalendarIndex } from '../../scheduling/calendars/index.js';
 import { TR_MONTHS, diffDays, parseDate, fmtISO } from '../../scheduling/dates/index.js';
 import { getStatus } from '../../scheduling/metrics/index.js';
-import { baselineSnapshots } from '../gantt/ganttFigures.js';
+import { baselineReaders, baselineSnapshots } from '../gantt/ganttFigures.js';
 import { wbsNodeFigures } from '../wbs/wbsNodeFigures.js';
+
+/** Kritik yol sayısı boş kalan projede bunun nedeni. */
+export const criticalGap = (row) => (row.partial
+  ? 'Bütün görevleri görünmeyen projede kritik yol hesaplanmaz.'
+  : row.historyMissing ? 'Kritik yol için eski tamamlanmış görevler yüklenmelidir.'
+    : 'Çizelge hesaplanamadı. Plan tarihlerini ve bağımlılıkları denetleyin.');
 
 /**
  * Proje satırları: kimlik, tür, sorumlu ve görevlerinden okunan toplamlar.
@@ -26,7 +32,7 @@ export function projectRows({ projects, tasks, people = [], schedule, baselines,
   const rollups = selectProjectRollupIndex(tasks, schedule?.tasks, {
     projectKey: (task) => ids.get(String(task.projectId)),
     calendarOf: (task) => resolveTaskCalendar(task, byId.get(String(task.projectId)), calendars),
-    baselineFinishOf: (task) => snapshots.get(task.id)?.plannedFinish
+    ...baselineReaders(snapshots, tasks)
   });
   const peopleById = new Map(people.map((person) => [String(person.id), person]));
   return withCalendarIndex(() => projects.map((project) => {
@@ -38,6 +44,7 @@ export function projectRows({ projects, tasks, people = [], schedule, baselines,
       type: projectTypeMeta(project.projectTypeCode, project.projectTypeName),
       archived: isArchivedProject(project),
       partial: project.accessLevel === 'PARTIAL',
+      historyMissing: schedule?.projects?.[project.id]?.error?.code === 'HISTORY_REQUIRED',
       lead: peopleById.get(String(project.leadId)) || (project.lead ? { name: project.lead } : null),
       lateTasks,
       ...figures,

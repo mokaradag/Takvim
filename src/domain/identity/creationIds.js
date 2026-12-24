@@ -21,7 +21,6 @@ export function remapCommitIds(changes, mappings) {
     wbsUpserts: changes.wbsUpserts?.map((entry) => ({ ...entry,
       id: id('WBS', entry.id), projectId: id('PROJECT', entry.projectId), parentId: id('WBS', entry.parentId) })),
     wbsDeletes: deletes('WBS', changes.wbsDeletes),
-    ...(changes.wbsPlacement && { wbsPlacement: changes.wbsPlacement.map((item) => ({ ...item, id: id('WBS', item.id) })) }),
     taskUpserts: changes.taskUpserts?.map((entry) => ({ ...entry,
       id: id('TASK', entry.id), projectId: id('PROJECT', entry.projectId), wbsId: id('WBS', entry.wbsId),
       recurrenceParentId: id('TASK', entry.recurrenceParentId),

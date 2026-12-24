@@ -280,6 +280,12 @@ button.cal-day:focus-visible { outline-offset: -2px; }
 
 .cal-day-pop header span { color: var(--text-muted); }
 
+.cal-day-error {
+  margin: 0;
+  padding: 0 12px 8px;
+  color: var(--status-overdue-ink);
+}
+
 .cal-day-pop ul {
   margin: 0;
   padding: 6px 6px 0;

@@ -308,9 +308,10 @@ export function AnimatedNumber({ value, duration = 700, format, suffix = '' }) {
 
 /**
  * Sütun başlığının sıralama ve çoklu/tarih/sayısal filtre menüsünü gösterir.
- * preserveOptionOrder ile dışarıdan verilen Sicil sırası korunabilir.
+ * preserveOptionOrder ile dışarıdan verilen Sicil sırası korunabilir. Panel tetikleyicisinin
+ * yanına çizilmeyen sayfada `focusOnOpen` odağı ilk denetime taşır.
  */
-export function ColumnFilter({ label, anchor, type = 'text', options = [], preserveOptionOrder = false, value, onChange, onClose, sort, onSort, numericMin, numericMax, numericUnit }) {
+export function ColumnFilter({ label, anchor, type = 'text', options = [], preserveOptionOrder = false, value, onChange, onClose, sort, onSort, numericMin, numericMax, numericUnit, focusOnOpen = false }) {
   const [q, setQ] = useSx(typeof value === 'string' ? value : '');
   const [sel, setSel] = useSx(Array.isArray(value) ? new Set(value) : new Set());
   // Tarih biçimi: { preset, from, to, mode }; mode değerleri range, preset, before veya after olur.
@@ -337,8 +338,8 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
   }, [anchor, onClose]);
 
   useEx(() => {
-    if (anchor?.closest('[data-focus-scope]')) ref.current?.querySelector('input, button')?.focus();
-  }, [anchor]);
+    if (focusOnOpen || anchor?.closest('[data-focus-scope]')) ref.current?.querySelector('input, button')?.focus({ preventScroll: true });
+  }, [anchor, focusOnOpen]);
 
   useEx(() => {
     const onDown = (e) => {

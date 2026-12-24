@@ -12,7 +12,7 @@ const EDGE_STEP = 14;
  * Seçili görevin çubuğunu ya da uçlarını sürükleyerek plan tarihi taslağı üretir.
  *
  * Sürükleme hiçbir şey kaydetmez: bırakılınca `onDrop` yalnızca taslağı verir.
- * Escape, odağın kaybı ve iptal edilen işaretçi taslağı siler. Dokunmada
+ * Escape, odağın kaybı, iptal edilen işaretçi ve pencere dışında bırakılan düğme taslağı siler. Dokunmada
  * çalışmaz; parmak çizelgeyi kaydırır, tarihler eylem menüsünden değişir.
  *
  * Taslak ve bırakış tıklamasını ayıran olay işleyicilerini döndürür.
@@ -53,6 +53,8 @@ export function useGanttPlanDrag({ scrollRef, task, calendar, zoom, tableWidth, 
     };
     const move = (event) => {
       if (drag?.pointerId !== event.pointerId) return;
+      // Düğme pencere dışında bırakıldıysa bırakma olayı gelmez; sıradaki tıklama eski taslağı sonuçlandırmamalı.
+      if (!(event.buttons & 1)) { end(null); return; }
       drag.x = event.clientX;
       update();
     };
@@ -67,7 +69,8 @@ export function useGanttPlanDrag({ scrollRef, task, calendar, zoom, tableWidth, 
       window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('blur', cancel);
       window.removeEventListener('keydown', key, true);
-      finished.current = Boolean(drop && days);
+      // Escape ile vazgeçilen sürüklemenin bırakışı da tıklama üretir; görev penceresini açmamalı.
+      finished.current = Boolean(days);
       setDraft(null);
       if (drop && change) latest.current.onDrop(moving, change, { x, y: drop.clientY });
     };

@@ -10,13 +10,18 @@ export const GANTT_GROUPINGS = Object.freeze([
   Object.freeze({ id: 'sorumlu', label: 'Sorumlu' })
 ]);
 
+/**
+ * Sayılar kümenin bütün görevlerini anlatır. Çubuk ise yalnız iki plan tarihi olan
+ * işlerden çizilir: kapladığı günlerin ne kadarının bittiğini gösterir.
+ */
 function groupNodes(groups, schedules) {
   return groups.map((group) => {
     const summary = taskRollup(group.tasks, schedules);
+    const plan = taskRollup(group.tasks.filter((task) => !task.milestone && !task.isMilestone && task.plannedStart && task.plannedFinish), schedules);
     return {
       ...group, children: [],
       summary: {
-        start: summary.plannedStart, finish: summary.plannedFinish, progress: summary.progress,
+        start: plan.plannedStart, finish: plan.plannedFinish, progress: summary.progress, fill: plan.progress,
         total: summary.taskCount, done: summary.completedTaskCount, critical: summary.openCriticalTaskCount
       }
     };

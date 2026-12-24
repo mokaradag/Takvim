@@ -405,7 +405,7 @@
 }
 
 .team-task em small { justify-content: flex-end; }
-.team-page .is-late:is(em, span) { color: var(--status-overdue-ink); }
+:is(.team-page, .person-dialog) .is-late:is(em, span) { color: var(--status-overdue-ink); }
 
 /* Atama seçicisi satırda sessiz bir düğmedir; üzerine gelince belirginleşir. */
 .team-assign {

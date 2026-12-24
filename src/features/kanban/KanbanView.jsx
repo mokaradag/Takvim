@@ -30,6 +30,8 @@ const FLOW_IDS = FLOW_STAGES.map((stage) => stage.id);
 const RECENT_DAYS = 28;
 const STATUS_MENU_ICONS = Object.fromEntries(BOARD_STAGES.map(({ status }) => [status, ({ size }) => <StatusIcon id={status} size={size} />]));
 
+const laneOf = (card) => card?.closest('[data-lane]')?.dataset.lane ?? null;
+
 /** Akış panosunun hızlı süzgeçleri; birlikte açılabilir. */
 const quickFilters = (userId, schedules, todayKey) => [
   ...(userId == null ? [] : [{ id: 'mine', label: 'Bana ait', icon: Icons.Users, tone: 'blue', test: (task) => taskAssigneeSicils(task).includes(String(userId)) }]),
@@ -57,7 +59,10 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
   const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const projects = useAllProjects();
   const calendars = useCalendars();
-  const calendarOf = useMemo(() => (task) => task.deps?.length ? resolveTaskCalendar(task, projects, calendars) : undefined, [projects, calendars]);
+  const calendarOf = useMemo(() => {
+    const byId = new Map(projects.map((project) => [String(project.id), [project]]));
+    return (task) => (task.deps?.length ? resolveTaskCalendar(task, byId.get(String(task.projectId)) || projects, calendars) : undefined);
+  }, [projects, calendars]);
   const boardRef = useRef(null);
   const stageFocus = useRef(null);
   const cardFocus = useRef(null);
@@ -85,6 +90,12 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
     const tests = flowing ? filters.filter((filter) => quick.includes(filter.id)) : [];
     return tests.length ? scopedTasks.filter((task) => tests.every((filter) => filter.test(task))) : scopedTasks;
   }, [scopedTasks, filters, quick, flowing]);
+  // Hesaplanamayan kritik yol "kritik değil" sayılmaz; kaç işin dışarıda kaldığı yazılır.
+  const unknownCritical = useMemo(() => {
+    if (!flowing || !quick.includes('critical')) return 0;
+    const others = filters.filter((filter) => filter.id !== 'critical' && quick.includes(filter.id));
+    return scopedTasks.filter((task) => task.status !== 'done' && schedules?.[task.id]?.isCritical == null && others.every((filter) => filter.test(task))).length;
+  }, [flowing, quick, filters, scopedTasks, schedules]);
   const filtering = Boolean(search) || Boolean(assignee) || hasOrgSelection(organization.selection) || (flowing && quick.length > 0);
   const clearFilters = () => { setSearch(''); setAssignee(''); setQuick([]); setSelection(createEmptyOrgFilter()); };
 
@@ -115,19 +126,20 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
 
   const moves = useKanbanMoves({
     shown,
-    explain(task, stage) {
+    explain(task, stage, { moved = true } = {}) {
       if (!flowing) return null;
+      const parts = [];
       const landed = flowStage(task, taskById, todayKey, calendarOf(task));
       if (FLOW_STAGES.includes(stage) && landed !== stage.id) {
         const name = FLOW_STAGES.find((item) => item.id === landed).title;
-        return `“${task.task}” ${name} sütununda: bu ayrım planlanan başlangıç, öncül ve ilerlemeden okunur.`;
+        parts.push(`“${task.task}” ${name} sütununda: bu ayrım planlanan başlangıç, öncül ve ilerlemeden okunur.`);
       }
-      if (task.status === 'in_progress' && flow.limit) {
+      if (moved && task.status === 'in_progress' && flow.limit) {
         const counts = activeByPerson([...allTasks.filter((item) => item.id !== task.id), task]);
         const full = taskAssigneeSicils(task).filter((id) => counts.get(id) > flow.limit);
-        if (full.length) return `“${task.task}” taşındı. ${full.map((id) => `${peopleById.get(id)?.name || id}: devam eden ${counts.get(id)} iş`).join(', ')}; sınır ${flow.limit}.`;
+        if (full.length) parts.push(`${parts.length ? '' : `“${task.task}” taşındı. `}${full.map((id) => `${peopleById.get(id)?.name || id}: devam eden ${counts.get(id)} iş`).join(', ')}; sınır ${flow.limit}.`);
       }
-      return null;
+      return parts.join(' ') || null;
     }
   });
   const { drag, over } = moves;
@@ -140,10 +152,11 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
       if (document.activeElement === document.body) document.getElementById(`kanban-${stage}`)?.parentElement.querySelector('button')?.focus();
     }
     const prior = cardFocus.current;
-    if (prior && !prior.isConnected) {
+    if (prior && !prior.card?.isConnected) {
       cardFocus.current = null;
       if (document.activeElement !== document.body) return;
-      const next = [...board.querySelectorAll('[data-task-id]')].find((item) => item.dataset.taskId === prior.dataset.taskId);
+      const copies = [...board.querySelectorAll('[data-task-id]')].filter((item) => item.dataset.taskId === prior.id);
+      const next = copies.find((item) => laneOf(item) === prior.lane) || copies[0];
       (next || board.querySelector('.kanban-sort-toggle'))?.focus();
     }
   }, [flow.closed, groups, lanes, moves.flashId]);
@@ -152,7 +165,7 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
     const element = target.closest?.('.k-item')?.querySelector('[data-task-id]');
     return element ? { element, task: taskById.get(element.dataset.taskId) } : {};
   };
-  const openMenu = (task, anchor) => {
+  const openMenu = (task, anchor, card) => {
     const status = boardStatus(task);
     setActiveId(task.id);
     setMenu({
@@ -162,7 +175,7 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
         null,
         ...BOARD_STAGES.filter((stage) => stage.status !== status).map((stage) => ({
           label: `${stage.title} durumuna al`, icon: STATUS_MENU_ICONS[stage.status], disabled: moves.blockOf(task, stage.status), onSelect: () => {
-            cardFocus.current = [...boardRef.current.querySelectorAll('[data-task-id]')].find((item) => item.dataset.taskId === String(task.id));
+            cardFocus.current = { card, id: String(task.id), lane: laneOf(card) };
             moves.move(task, stage);
           }
         }))
@@ -179,17 +192,17 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
   const endDrag = () => { moves.setDrag(null); moves.setOver(null); };
   const boardEvents = {
     onClick(event) {
-      const { task } = taskAt(event.target);
+      const { task, element } = taskAt(event.target);
       if (!task) return;
       const button = event.target.closest('[data-menu]');
-      if (button) openMenu(task, button);
+      if (button) openMenu(task, button, element);
       else if (event.target.closest('[data-task-id]')) openTask(task);
     },
     onContextMenu(event) {
-      const { task } = taskAt(event.target);
+      const { task, element } = taskAt(event.target);
       if (!task) return;
       event.preventDefault();
-      openMenu(task, { x: event.clientX, y: event.clientY });
+      openMenu(task, { x: event.clientX, y: event.clientY }, element);
     },
     onFocus(event) {
       const id = event.target.dataset?.taskId;
@@ -203,7 +216,7 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
       const step = (to) => { event.preventDefault(); to?.focus(); };
       const cards = () => [...list.querySelectorAll('[data-task-id]')];
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openTask(task); }
-      else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault(); openMenu(task, element); }
+      else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault(); openMenu(task, element, element); }
       else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') step(cards()[cards().indexOf(element) + (event.key === 'ArrowDown' ? 1 : -1)]);
       else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
         const lists = [...boardRef.current.querySelectorAll('ul')].filter((item) => item.querySelector('[data-task-id]'));
@@ -229,8 +242,10 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
       const task = drag && taskById.get(String(drag.id));
       event.preventDefault();
       endDrag();
-      if (target?.stage && task && task === drag.task && shown.includes(task)
+      if (!target?.stage) return;
+      if (task && task === drag.task && shown.includes(task)
         && (!lanes || lanes.some((item) => item.id === drag.lane && item.tasks.includes(task)))) moves.move(task, target.stage);
+      else moves.refuse('Görev değişti. Güncel karttan yeniden seçin.');
     },
     onDragEnd: endDrag
   };
@@ -258,6 +273,9 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
     onOpenStage: (id) => { stageFocus.current = id; changeFlow({ closed: flow.closed.filter((item) => item !== id) }); }
   };
   const grid = stages.map((stage) => (flowing && flow.closed.includes(stage.id) ? '44px' : flowing ? 'minmax(208px, 1fr)' : 'minmax(220px, 1fr)')).join(' ');
+  // Dar ekranda sütunlar yana kayar; kapalı sütunun izi de dar kalır.
+  const narrow = stages.map((stage) => (flowing && flow.closed.includes(stage.id) ? '44px' : 'min(84%, 320px)')).join(' ');
+  const emptyText = unknownCritical ? 'Kritik yol bu görevler için hesaplanamadı.' : filtering ? 'Eşleşen görev yok.' : 'Görev yok.';
   const late = flowing ? countLate(shown, todayKey) : 0;
   const finished = flowing ? shown.filter((task) => task.status === 'done' && task.actualFinish && diffDays(todayKey, task.actualFinish) >= 0 && diffDays(todayKey, task.actualFinish) < RECENT_DAYS).length : 0;
 
@@ -301,10 +319,10 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
       <ActionNotice notice={moves.notice} onDismiss={moves.dismiss} />
       <span className="sr-only" role="status">{moves.said}</span>
       <div className={flowing ? 'plan-sheet' : 'kanban-frame'}>
-        <div ref={boardRef} className={`kanban is-${view}${lanes ? ' has-lanes' : ''}`} style={{ '--kanban-grid': grid }} {...boardEvents}>
+        <div ref={boardRef} className={`kanban is-${view}${lanes ? ' has-lanes' : ''}`} style={{ '--kanban-grid': grid, '--kanban-narrow': narrow }} {...boardEvents}>
           {lanes
-            ? <KanbanLanes scrollRef={boardRef} {...board} lanes={lanes} stageOf={stageOf} limit={flow.limit} activeOf={(id) => active.get(id) || 0} />
-            : <KanbanColumns {...board} emptyText={filtering ? 'Eşleşen görev yok.' : 'Görev yok.'} />}
+            ? <KanbanLanes key={lane} scrollRef={boardRef} {...board} emptyText={emptyText} lanes={lanes} stageOf={stageOf} limit={flow.limit} activeOf={(id) => active.get(id) || 0} />
+            : <KanbanColumns {...board} emptyText={emptyText} />}
         </div>
         {flowing && (
           <footer className="plan-footline">
@@ -312,6 +330,7 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
             <span><b>{shown.filter((task) => task.status !== 'done').length}</b> açık</span>
             {late > 0 && <span className="is-late"><b>{late}</b> geciken</span>}
             <span>Son 4 haftada <b>{finished}</b> iş bitti</span>
+            {unknownCritical > 0 && <span className="is-late">Kritik yolu hesaplanamayan <b>{unknownCritical}</b> iş gösterilmiyor</span>}
             {overloaded.length > 0 && <span className="is-late" title={overloaded.join('\n')}><b>{overloaded.length}</b> kişi iş sınırının üstünde</span>}
           </footer>
         )}

@@ -16,8 +16,14 @@ const VARIANCE = { key: 'variance', label: 'Baz plan', type: 'number', align: 'n
  * @param {{ narrow: boolean, type: object }} options `type`: türün dışarıda tutulan süzgeci
  */
 export function projectColumns(view, { narrow, type, rows = [] }) {
-  const leads = new Map(rows.filter((row) => row.lead).map((row) => [LEAD.value(row), row.lead]));
-  const lead = { ...LEAD, options: (id) => ({ label: leads.get(id)?.name || '—', description: leads.get(id)?.employeeNo || (id.startsWith('legacy:') ? '' : id) }) };
+  const leads = new Map(rows.filter((row) => row.lead).map((row) => [LEAD.value(row), row]));
+  // Aynı adlı iki sorumlu Siciliyle, kimliği olmayan eski kayıt projesiyle ayrılır.
+  const lead = { ...LEAD, options: (id) => {
+    const row = leads.get(id);
+    if (!row) return { label: '—' };
+    if (row.lead.employeeNo) return { label: `${row.lead.employeeNo} · ${row.lead.name}` };
+    return { label: id.startsWith('legacy:') ? `${row.lead.name} (${row.project.code || row.project.name})` : row.lead.name, description: id.startsWith('legacy:') ? '' : id };
+  } };
   if (view === 'odak') return [];
   if (view === 'cizelge') return narrow ? [NAME, OPEN, LATE] : [NAME, lead, OPEN, LATE, PROGRESS, finish('Plan')];
   return [CODE, NAME, { key: 'type', label: 'Tür', value: (row) => row.type.code, control: type }, lead, OPEN, LATE, CRITICAL, START, finish('Bitiş'), VARIANCE, PROGRESS];

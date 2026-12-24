@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActionPanel, useSubmit } from '../../components/ActionPanel.jsx';
+import { ActionPanel } from '../../components/ActionPanel.jsx';
 import { DateInput } from '../../components/DateInput';
 import { Icons } from '../../components/icons';
 import { SearchableSelect } from '../../components/SearchableSelect';
@@ -34,13 +34,11 @@ const sameValue = (field, left, right) => (field === 'tags' ? sameTags(left, rig
 /** Kayıt reddedilse de bağlantı kopsa da sonuç aynı biçimdedir. */
 const settled = (write, message) => write().catch(() => ({ ok: false, error: { message } }));
 
-function DeleteProject({ anchor, project, onDelete, onClose }) {
-  const [busy, setBusy] = useState(false);
-  const [error, submit] = useSubmit(onClose);
+function DeleteProject({ removal, restoreFocusRef, onSubmit, onClose }) {
   return (
     <ActionPanel
-      anchor={anchor} label="Projeyi sil" title={`“${project.name}” silinsin mi?`} icon={Icons.Trash} action="Sil" danger busy={busy} error={error} onClose={onClose}
-      onSubmit={async () => { setBusy(true); await submit(() => settled(() => onDelete(project.id), 'Proje silinemedi.')); setBusy(false); }}
+      anchor={removal.anchor} label="Projeyi sil" title={`“${removal.project.name}” silinsin mi?`} icon={Icons.Trash} action="Sil" danger
+      busy={removal.busy} error={removal.error} restoreFocusRef={restoreFocusRef} onSubmit={onSubmit} onClose={onClose}
     >
       <ul className="plan-editor-notes"><li>Projede görev yok. Silinen proje listelerden kalkar.</li></ul>
     </ActionPanel>
@@ -78,10 +76,23 @@ export function ProjectDefinition({ active = true, project, people, tasks, onSav
   const type = projectTypeMeta(project.projectTypeCode, project.projectTypeName);
   const TypeIcon = Icons[type.icon] || Icons.Layers;
   const usageOf = useMemo(() => catalogUsage(tasks, project.id), [tasks, project.id]);
-  const canDelete = active && isSystemAdmin && !corporate && !incomplete && !saving && taskCount === 0;
+  const canDelete = isSystemAdmin && !corporate && !incomplete && !saving && taskCount === 0;
+  const current = useRef(project);
+  current.current = project;
+  const codeInput = useRef(null);
+  // Süren silmenin kilidi ve sonucu burada durur; sekme değişince kaybolmaz. Onay
+  // bekleyen panel ise sekmeyle, proje kaydıyla ya da silme koşuluyla birlikte kapanır.
   useEffect(() => {
-    if (removal && (!canDelete || removal.project !== project)) setRemoval(null);
-  }, [canDelete, project, removal]);
+    if (!removal || removal.busy) return;
+    if (canDelete && removal.project === project && (active || removal.error)) return;
+    if (removal.error) setMessage({ failed: true, text: removal.error });
+    setRemoval(null);
+  }, [active, canDelete, project, removal]);
+  const remove = async () => {
+    setRemoval((item) => ({ ...item, busy: true, error: '' }));
+    const result = await settled(() => onDelete(project.id), 'Proje silinemedi.');
+    setRemoval((item) => (!item || result?.ok ? null : { ...item, project: current.current, busy: false, error: result?.error?.message || 'Proje silinemedi.' }));
+  };
   const dirty = Object.keys(edits).length > 0;
 
   const setValue = (field, value) => {
@@ -105,14 +116,13 @@ export function ProjectDefinition({ active = true, project, people, tasks, onSav
     setMessage(result?.ok ? { text: 'Proje kaydedildi.' } : { failed: true, text: result?.error?.message || 'Proje bilgileri kaydedilemedi.' });
   };
 
-  if (!active) return null;
   return (
     <form className="project-definition" onSubmit={submit}>
       <div className="project-identity">
         <div className="project-fields">
           <label className="project-field">
             <span>Proje kodu</span>
-            <input className="input" value={form.code} onChange={(event) => setValue('code', event.target.value)} disabled={saving || corporate} placeholder="İsteğe bağlı" />
+            <input ref={codeInput} className="input" value={form.code} onChange={(event) => setValue('code', event.target.value)} disabled={saving || corporate} placeholder="İsteğe bağlı" />
           </label>
           <label className="project-field">
             <span>Proje adı</span>
@@ -154,12 +164,12 @@ export function ProjectDefinition({ active = true, project, people, tasks, onSav
 
       {incomplete
         ? <p className="project-note" role="status"><Icons.Lock size={13} aria-hidden="true" /> Görevlerin tamamı görünmediği için etiket kullanımı doğrulanamıyor ve proje değiştirilemiyor.</p>
-        : <ProjectTags values={form.tags} usageOf={usageOf} disabled={saving} onChange={(tags) => setValue('tags', tags)} />}
+        : <ProjectTags active={active} values={form.tags} usageOf={usageOf} disabled={saving} onChange={(tags) => setValue('tags', tags)} />}
 
       <footer>
         {isSystemAdmin && !corporate && (
           <span className="project-delete">
-            <button type="button" className="btn ghost" disabled={incomplete || saving || taskCount > 0} onClick={(event) => setRemoval({ anchor: event.currentTarget, project })}><Icons.Trash size={13} aria-hidden="true" /> Projeyi sil</button>
+            <button type="button" className="btn ghost" disabled={incomplete || saving || taskCount > 0 || Boolean(removal?.busy)} onClick={(event) => setRemoval({ anchor: event.currentTarget, project })}><Icons.Trash size={13} aria-hidden="true" /> Projeyi sil</button>
             {taskCount > 0 && <small>{taskCount} görev bulunduğu için proje silinemez.</small>}
           </span>
         )}
@@ -167,7 +177,7 @@ export function ProjectDefinition({ active = true, project, people, tasks, onSav
         <button type="button" className="btn ghost" disabled={!dirty || saving} onClick={() => { setEdits({}); setMessage(null); }}>Geri al</button>
         <button type="submit" className="btn primary" disabled={incomplete || !dirty || saving || (!corporate && !people.length)}><Icons.Save size={14} aria-hidden="true" /> {saving ? 'Kaydediliyor…' : 'Kaydet'}</button>
       </footer>
-      {canDelete && removal?.project === project && <DeleteProject anchor={removal.anchor} project={project} onDelete={onDelete} onClose={() => setRemoval(null)} />}
+      {active && removal && (removal.busy || (canDelete && removal.project === project)) && <DeleteProject removal={removal} restoreFocusRef={codeInput} onSubmit={remove} onClose={() => setRemoval(null)} />}
     </form>
   );
 }

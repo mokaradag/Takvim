@@ -102,7 +102,7 @@ export function resolveWbsDrop(wbs, { dragId, targetId, position = 'inside' } = 
   if (!target) return reject('WBS_TARGET_NOT_FOUND');
   if (node.id === target.id) return reject('WBS_DROP_ON_SELF');
   if (node.parentId == null) return reject('WBS_ROOT_REPARENT_FORBIDDEN');
-  if (node.projectId !== target.projectId) return reject('CROSS_PROJECT_WBS_PARENT');
+  if (String(node.projectId) !== String(target.projectId)) return reject('CROSS_PROJECT_WBS_PARENT');
 
   if (indexDescendantIds(lookup, node.id).has(target.id)) return reject('WBS_REPARENT_TO_DESCENDANT');
 

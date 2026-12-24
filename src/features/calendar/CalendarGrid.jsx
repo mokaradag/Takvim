@@ -58,6 +58,7 @@ function Segment({ segment, week, view, schedule, todayKey, stop }) {
   const { task, from, to, lane, before, after } = segment;
   const status = getStatus(task, todayKey);
   const id = `${week}|${task.id}`;
+  const days = from === to ? dayTitle(addDays(week, from)) : `${dayTitle(addDays(week, from))} – ${dayTitle(addDays(week, to))}`;
   return (
     <Tooltip asChild delay={420} title={task.task} content={<GanttTaskTip todayKey={todayKey} task={task} schedule={schedule} place={[task.proje, task.keyword].filter(Boolean).join(' · ')} />}>
       <button
@@ -67,7 +68,7 @@ function Segment({ segment, week, view, schedule, todayKey, stop }) {
         data-first-day={fmtISO(addDays(week, from))}
         data-task-id={task.id}
         tabIndex={stop === id ? 0 : -1}
-        aria-label={`${task.task}, ${status.label}, ${task.proje}${before || after ? `, ${dayTitle(addDays(week, from))} – ${dayTitle(addDays(week, to))}` : ''}`}
+        aria-label={`${task.task}, ${status.label}, ${task.proje}, ${days}`}
         style={{ '--from': from, '--days': to - from + 1, '--lane': lane, '--ev-color': projectColorVar(task.proje) }}
       >
         {view === 'termin' && <StatusIcon id={status.id} size={13} />}
@@ -104,7 +105,8 @@ export function CalendarGrid({ month, weeks, spans, view, large, schedules, toda
     const candidates = [...ref.current.querySelectorAll('[data-stop]')];
     const replacement = candidates.find((item) => item.dataset.stop === previous.dataset.firstDay)
       || candidates.find((item) => item.tabIndex === 0);
-    replacement?.focus({ preventScroll: true });
+    // Son iş de kalktıysa ızgaranın kaydırılan alanı odağı tutar; oklar ay değiştirmeyi sürdürür.
+    (replacement || ref.current.closest('.calendar-scroll'))?.focus({ preventScroll: true });
   }, [rows]);
 
   const openAt = (event) => {

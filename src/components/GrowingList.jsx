@@ -8,7 +8,8 @@ const STEP = 100;
  *
  * Satır yüksekliği değişen listeler (pano kartları, ağaç satırları) içindir:
  * çizilen satır yerinden sökülmez, odak ve sürükleme korunur. Listenin kaydığı
- * kutunun doğrudan içine konur. `step`: bir seferde eklenen satır.
+ * kutunun doğrudan içine konur. `step`: bir seferde eklenen satır; `manual`: çizilen
+ * ve toplam satırı yazan yükleme düğmesi, `tableColumns`: tablodaki sütun sayısı.
  */
 export function GrowingList({ items, children, manual = false, step = STEP, rootRef, tableColumns }) {
   const [limit, setLimit] = useState(step);
@@ -25,14 +26,15 @@ export function GrowingList({ items, children, manual = false, step = STEP, root
     return () => observer.disconnect();
   }, [partial, limit, step, rootRef]);
 
+  const loader = manual && partial && (
+    <button type="button" className="btn ghost" onClick={() => setLimit((current) => current + step)}>
+      {limit} / {items.length} satır yüklendi · Sonraki {Math.min(step, items.length - limit)} satırı yükle
+    </button>
+  );
   return (
     <>
       {(partial ? items.slice(0, limit) : items).map(children)}
-      {manual && partial && (
-        <button type="button" className="btn ghost" onClick={() => setLimit((current) => current + step)}>
-          {limit} / {items.length} satır yüklendi · Sonraki {Math.min(step, items.length - limit)} satırı yükle
-        </button>
-      )}
+      {loader && (tableColumns ? <tr><td colSpan={tableColumns}>{loader}</td></tr> : loader)}
       {partial && tableColumns && <tr ref={endRef} aria-hidden="true"><td colSpan={tableColumns} /></tr>}
       {partial && !tableColumns && <div ref={endRef} aria-hidden="true" style={{ flex: '0 0 1px', height: 1 }} />}
     </>

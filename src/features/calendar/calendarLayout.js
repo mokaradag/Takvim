@@ -34,7 +34,7 @@ export function calendarSpans(tasks = [], view = 'termin') {
   const spans = [];
   let undated = 0;
   for (const task of tasks) {
-    const start = dayKey(view === 'plan' ? task.plannedStart || task.plannedFinish : taskCalendarDate(task));
+    const start = view === 'plan' ? dayKey(task.plannedStart) || dayKey(task.plannedFinish) : dayKey(taskCalendarDate(task));
     const end = view === 'plan' ? dayKey(task.plannedFinish) || start : start;
     if (!start) undated += 1;
     else spans.push({ task, start, finish: end < start ? start : end });
@@ -42,10 +42,13 @@ export function calendarSpans(tasks = [], view = 'termin') {
   return { spans, undated };
 }
 
+// Karşılaştırıcı bir kez kurulur; her çiftte `localeCompare` yoğun ayda sıralamayı yavaşlatıyordu.
+const byName = new Intl.Collator('tr').compare;
+
 export const orderCalendarSpans = (left, right) => (left.task.status === 'done') - (right.task.status === 'done')
   || (left.start < right.start ? -1 : left.start > right.start ? 1 : 0)
   || (left.finish > right.finish ? -1 : left.finish < right.finish ? 1 : 0)
-  || String(left.task.task || '').localeCompare(String(right.task.task || ''), 'tr')
+  || byName(String(left.task.task || ''), String(right.task.task || ''))
   || String(left.task.id).localeCompare(String(right.task.id));
 
 /** Aralıkları, verilen günlere değenlerle sınırlar; açık işler ve erken başlayanlar öndedir. */

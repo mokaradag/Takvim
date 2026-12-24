@@ -16,7 +16,7 @@ import { treeSpan } from '../wbs/wbsNodeFigures.js';
 import { Meter, PlanSpan } from '../wbs/WbsRow.jsx';
 import { ProjectOverview } from './ProjectOverview.jsx';
 import { projectColumns } from './projectColumns.js';
-import { groupRowsByType, projectRowText, spanTicks } from './projectRows.js';
+import { criticalGap, groupRowsByType, projectRowText, spanTicks } from './projectRows.js';
 
 const PAGE = 60;
 const day = (value) => (value ? fmt(value, 'dd MMM yyyy') : '');
@@ -62,7 +62,7 @@ const CELLS = {
   type: (row) => <span title={row.type.name}>{row.type.code}</span>,
   lead: (row) => <Lead person={row.lead} />,
   late: (row) => <Late row={row} />,
-  critical: (row) => row.critical ?? <span className="is-quiet" title="Bütün görevleri görünmeyen projede hesaplanmaz.">—</span>,
+  critical: (row) => row.critical ?? <span className="is-quiet" title={row.total ? criticalGap(row) : 'Projede görev yok.'}>—</span>,
   start: (row) => day(row.start),
   finish: (row) => day(row.finish),
   variance: (row) => (row.variance > 0 ? `+${row.variance}` : row.variance),
@@ -167,12 +167,15 @@ export function ProjectList({ rows, todayKey, view: preference, onViewChange, on
     })
   ], [rows]);
   const type = rows.some((row) => row.type.code === typeCode) ? typeCode : '';
+  // Son projesi kalkan türün seçimi saklanmaz; tür geri gelince süzgeç kendiliğinden dönmez.
+  if (type !== typeCode) setTypeCode('');
   const scoped = useMemo(() => (type ? found.filter((row) => row.type.code === type) : found), [found, type]);
   const columns = useMemo(() => projectColumns(view, { narrow, type: { value: type, onChange: setTypeCode, options: typeOptions } }), [view, narrow, type, typeOptions]);
   const definitions = useMemo(() => projectColumns('cetvel', {
     narrow: false, type: { value: type, onChange: setTypeCode, options: typeOptions }, rows
   }).map((column) => columns.find((item) => item.key === column.key && item.key !== 'lead') || column), [columns, type, typeOptions, rows]);
-  const table = useTableColumns(scoped, definitions, { referenceDay: parseDate(todayKey) });
+  const referenceDay = useMemo(() => parseDate(todayKey), [todayKey]);
+  const table = useTableColumns(scoped, definitions, { referenceDay });
 
   const pageKey = JSON.stringify([view, search, type, archived, table.filters]);
   const limit = page.key === pageKey ? page.limit : PAGE;

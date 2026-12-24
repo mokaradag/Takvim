@@ -1,4 +1,4 @@
-import { checkPlanningIntent, confirmedIntent, uncertainPlan, stalePlan } from './planningIntent.js';
+import { chainLocalWrites, checkPlanningIntent, confirmedIntent, uncertainPlan, stalePlan } from './planningIntent.js';
 import {
   AppRepositoryError,
   normalizeRepositoryError,
@@ -188,7 +188,11 @@ export function createTaskPatchCoalescer(flushPatch, { delayMs = 250 } = {}) {
       // İlk kayıt başarısızsa yaması bu noktada daha yeni bekleyen kaydın
       // altına birleşmiştir. Aynı görevin ikinci kaydını ancak bundan sonra
       // çıkarıp göndeririz; bekleyen yoksa ilk sonucun kendisini taşırız.
-      return pending.has(taskId) ? flush(taskId, options) : activeResult;
+      if (!pending.has(taskId)) return activeResult;
+      const result = await flush(taskId, options);
+      // İki yama art arda yazıldıysa çağıran, elindeki sürümden sonuncusuna uzanan zinciri görür.
+      return activeResult.ok && result.ok && result.localWrite
+        ? { ...result, localWrite: chainLocalWrites(activeResult.localWrite, result.localWrite) } : result;
     }
 
     const entry = pending.get(taskId);
@@ -522,13 +526,6 @@ export function createStateMutationOrchestrator({
     applyStateAction({ type: 'persistence/start', operation });
     try {
       const actual = before.session?.dataMode?.toLowerCase() === 'actual';
-      if (actual && intent?.nodes?.length && ['wbs/move', 'task/move-wbs', 'task/bulk-move-wbs'].includes(action.type)) {
-        const counts = new Map(intent.parentIds?.map((id) => [id, 0]));
-        for (const node of intent.nodes) {
-          if (counts.has(node.parentId)) counts.set(node.parentId, counts.get(node.parentId) + 1);
-        }
-        changes.wbsPlacement = intent.nodes.map(({ id, version }) => ({ id, version, children: counts.get(id) ?? null }));
-      }
       const committed = await repository.commitChanges(changes, commitOptions);
       if (intent && ['taskUpserts', 'wbsUpserts', 'wbsDeletes'].some((key) => {
         if (!changes[key].length) return false;

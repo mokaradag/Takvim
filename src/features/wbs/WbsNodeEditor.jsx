@@ -16,7 +16,7 @@ import { getStatus } from '../../scheduling/metrics';
 export function WbsMoveNode({ node, figures, childCount, options, wbs, drop, onMove, onClose, ...panel }) {
   const [parentId, setParentId] = useState(drop?.parentId || '');
   const [error, submit] = useSubmit(onClose);
-  const parent = useMemo(() => wbs.find((item) => item.id === parentId) || null, [wbs, parentId]);
+  const parent = useMemo(() => (options.some((item) => item.value === parentId) && wbs.find((item) => item.id === parentId)) || null, [wbs, options, parentId]);
   const placed = drop && drop.parentId === parentId ? drop : null;
   const code = parent && nextWbsChild(wbs.filter((item) => item.id !== node.id), parent).code;
   const together = [childCount && `${childCount} alt düğüm`, figures.total && `${figures.total} görev`].filter(Boolean).join(' ve ');

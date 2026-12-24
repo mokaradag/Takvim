@@ -656,6 +656,13 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 
 .topbar .topbar-line .sub { height: 18px; line-height: 18px; }
 
+.topbar .topbar-turn {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .topbar .topbar-project {
   display: flex;
   gap: 8px;
@@ -664,13 +671,13 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 
 @media (prefers-reduced-motion: no-preference) {
   body:not(.reduce-motion) .topbar-line > div { animation: topbar-line-turn 520ms cubic-bezier(.3, .7, .2, 1) 1.7s backwards; }
-  body:not(.reduce-motion) .topbar-line .sub:first-child { animation: topbar-note-out 260ms ease-in 1.7s forwards; }
-  body:not(.reduce-motion) .topbar-project { animation: topbar-project-in 280ms ease-out; }
+  body:not(.reduce-motion) .topbar-turn { animation: topbar-note-out 260ms ease-in 1.7s forwards; }
+  /* Kod ilk karede okunur, yerini ada bırakır; ekran okuyucuya ikisi birlikte söylenir. */
+  body:not(.reduce-motion) .topbar-project-code { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
 @keyframes topbar-line-turn { from { transform: none; } }
 @keyframes topbar-note-out { to { opacity: 0; } }
-@keyframes topbar-project-in { from { opacity: 0; transform: translateY(5px); } }
 
 .topbar-project-code {
   flex: none;

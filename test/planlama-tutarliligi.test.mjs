@@ -7,7 +7,7 @@ import { dateRange, planTotals } from '../src/features/gantt/ganttFigures.js';
 import { planConsequences, workingDays } from '../src/features/gantt/ganttPlanChange.js';
 import { ganttOutline, ganttRows } from '../src/features/gantt/ganttRows.js';
 import { buildLanes, flowStage } from '../src/features/kanban/kanbanStages.js';
-import { personLoad } from '../src/features/team/teamLoad.js';
+import { peakShare, personLoad } from '../src/features/team/teamLoad.js';
 import { treeRows } from '../src/features/wbs/wbsTree.js';
 import { revealRow } from '../src/hooks/useVisibleWindow.js';
 import { appStateReducer, createInitialState } from '../src/state/appState.js';
@@ -137,9 +137,16 @@ test('dar yükseklikte üst satır payı hedefi itmez ve sıfır pay en az kayd�
 test('projenin yük payı haftalık toplamın tepe yaptığı güne bağlanır', () => {
   const tasks = [0, 0, 1, 1, 1].map((day, index) => ({ day, projectId: index < 2 ? 'a' : 'b' }));
   const load = personLoad(tasks, { days: 7, weeks: [{ index: 0 }] }, (task) => [task.day], '2026-01-05');
-  const { peak, peakDay } = load.weeks[0];
-  assert.equal(peak, 3);
-  assert.equal(load.daily[peakDay].filter((task) => task.projectId === 'a').length, 0);
+  assert.equal(load.weeks[0].peak, 3);
+  assert.deepEqual(peakShare(load, (task) => task.projectId === 'a'), [0]);
+  assert.deepEqual(peakShare(load, (task) => task.projectId === 'b'), [3]);
+});
+
+test('haftanın tepesine birden çok gün ulaşınca projenin en yüksek payı yazılır', () => {
+  const tasks = [0, 0, 1, 1].map((day) => ({ day, projectId: day ? 'a' : 'b' }));
+  const load = personLoad(tasks, { days: 7, weeks: [{ index: 0 }] }, (task) => [task.day], '2026-01-05');
+  assert.equal(load.weeks[0].peak, 2);
+  assert.deepEqual(peakShare(load, (task) => task.projectId === 'a'), [2]);
 });
 
 test('değişmeyen hedef yanıtta yer alabilir ancak dış sürüm geri alma yetkisi vermez', async () => {
@@ -187,4 +194,98 @@ test('karşılaştırılan görevler ayrı takvimlerdeyse tek bir iş günü far
   const index = selectProjectRollupIndex(tasks, {}, { calendarOf: (task) => task.id, baselineFinishOf: () => '2026-01-09' });
   assert.equal(wbsNodeFigures(index.get('p')).variance, null);
   assert.equal(treeSpan([{ plannedStart: 'bozuk', plannedFinish: '2026-01-01' }]), null);
+});
+
+test('art arda yazılan yerel yamalar kesintisiz zincirdir; araya giren sürüm ve plan değişikliği çakışır', async () => {
+  const { rebasePlanningIntent } = await import('../src/state/planningIntent.js');
+  const at = (version, fields) => ({ id: 't', version, plannedStart: '2026-03-01', ...fields });
+  const write = (before, after) => ({ ok: true, localWrite: { before, after } });
+  const rebase = (...writes) => rebasePlanningIntent({ tasks: [at('1')] }, writes).tasks[0].version;
+  assert.equal(rebase(write(at('1'), at('2')), write(at('2'), at('3'))), '3');
+  assert.equal(rebase(write(at('1'), at('2')), write(at('dış'), at('3'))), '1');
+  assert.equal(rebase(write(at('1'), at('2')), write(at('2'), at('3', { plannedStart: '2026-03-04' }))), '1');
+});
+
+test('uçuştaki ve bekleyen iki yama boşaltılınca sürüm zinciri kopmaz', async () => {
+  const { createTaskPatchCoalescer } = await import('../src/state/persistence.js');
+  let version = 1;
+  const queue = createTaskPatchCoalescer(async () => {
+    const before = { id: 't', version: String(version) };
+    version += 1;
+    await Promise.resolve();
+    return { ok: true, value: null, localWrite: { before, after: { id: 't', version: String(version) } } };
+  }, { delayMs: 60_000 });
+  queue.schedule('t', { description: 'a' });
+  const first = queue.flush('t');
+  queue.schedule('t', { priority: 'high' });
+  const last = await queue.flush('t');
+  await first;
+  assert.deepEqual([last.localWrite.before.version, last.localWrite.after.version], ['1', '3']);
+});
+
+test('üst düğümü bulunmayan düğüm taşınabilir; üst düğüm bu arada gelirse çakışır', async () => {
+  const { samePlacement } = await import('../src/state/planningIntent.js');
+  const lost = { id: 'a', parentId: 'yok', version: '1' };
+  const target = { id: 'b', parentId: null, version: '1' };
+  const placement = { nodes: [lost, target], parentIds: ['yok', 'b', 'a'] };
+  assert.equal(samePlacement(placement, [lost, target]), true);
+  assert.equal(samePlacement(placement, [lost, target, { id: 'yok', parentId: 'b', version: '1' }]), false);
+  assert.equal(samePlacement(placement, [{ ...lost, version: '2' }, target]), false);
+});
+
+test('proje kimliğinin sayı ya da metin oluşu toplamı, denetimi ve taşımayı değiştirmez', async () => {
+  const { selectWbsRollupIndex } = await import('../src/domain/selectors/wbsSelectors.js');
+  const { validateWbsReparent, validateWbsStructure } = await import('../src/domain/validation/wbsValidation.js');
+  const { resolveWbsDrop } = await import('../src/features/wbs/wbsDragPolicy.js');
+  const wbs = [{ id: 'k', projectId: 7, parentId: null, name: 'Kök', code: '1' }, { id: 'a', projectId: '7', parentId: 'k', name: 'A', code: '1.1' }, { id: 'b', projectId: 7, parentId: 'k', name: 'B', code: '1.2' }];
+  assert.equal(selectWbsRollupIndex(wbs, [{ id: 't', projectId: '7', wbsId: 'a' }], {}).get('k').taskCount, 1);
+  assert.equal(JSON.stringify(validateWbsStructure(wbs)).includes('CROSS_PROJECT'), false);
+  assert.deepEqual(validateWbsReparent(wbs, 'a', 'b'), []);
+  assert.equal(resolveWbsDrop(wbs, { dragId: 'a', targetId: 'b' }).ok, true);
+});
+
+test('tamamlanmamış işi kalan dal yüzde yüz göstermez; baz planı eksik görev bitiş karşılaştırmasına girmez', async () => {
+  const { selectProjectRollupIndex } = await import('../src/domain/selectors/wbsSelectors.js');
+  const { wbsNodeFigures } = await import('../src/features/wbs/wbsNodeFigures.js');
+  const plan = { projectId: 'p', plannedStart: '2026-01-05', plannedFinish: '2026-01-09' };
+  const tasks = [...Array.from({ length: 300 }, (_, at) => ({ id: `b${at}`, ...plan, status: 'done', progress: 100 })), { id: 'son', ...plan, status: 'in_progress', progress: 90 }];
+  assert.equal(wbsNodeFigures(selectProjectRollupIndex(tasks, {}).get('p')).progress, 99);
+  const late = [{ id: 'a', ...plan }, { id: 'yeni', ...plan, plannedFinish: '2026-03-02' }];
+  const figures = wbsNodeFigures(selectProjectRollupIndex(late, {}, { baselineFinishOf: (task) => (task.id === 'a' ? '2026-01-09' : null) }).get('p'));
+  assert.equal(figures.variance, 0, 'baz planda olmayan görev sapma sayılmaz');
+});
+
+test('çizelge notu görevi alan adı taşımayan uyarıda da adıyla yazar', async () => {
+  const { ganttWarnings } = await import('../src/features/gantt/ganttWarnings.js');
+  const warnings = ['a', 'b'].map((taskId) => ({ projectId: 'p', code: 'MISSING_PREDECESSOR', details: { taskId } }));
+  const tasks = [{ id: 'a', task: 'Çizim' }, { id: 'b', task: 'Üretim' }];
+  assert.deepEqual(ganttWarnings({ warnings, projects: [{ id: 'p', name: 'Kart' }], tasks }).map(({ text }) => text.split(' — ')[0]), ['Çizim', 'Üretim']);
+});
+
+test('uzak baz plan güncel planı eksenden çıkarmaz, yakın baz plan ekseni genişletir', async () => {
+  const { ganttRange } = await import('../src/features/gantt/ganttFigures.js');
+  const { fmtISO } = await import('../src/scheduling/dates/index.js');
+  const task = { plannedStart: '2026-07-06', plannedFinish: '2026-07-10', targetFinish: '2026-07-13' };
+  const read = (year, month) => {
+    const range = ganttRange([task], [{ plannedStart: `${year}-${month}-06`, plannedFinish: `${year}-${month}-10` }], { paddingDays: 3 });
+    return [fmtISO(range.start), fmtISO(range.end) >= '2026-07-13', range.truncated];
+  };
+  assert.deepEqual(read('2011', '07'), ['2026-07-03', true, true]);
+  assert.deepEqual(read('2026', '05'), ['2026-05-03', true, false]);
+});
+
+test('görev tarihleri ekran okuyucuya yazılır; bitişi bilinmeyen işin başlangıcı kaybolmaz', async () => {
+  const { mountDom } = await import('./helpers/clientDomHarness.mjs');
+  const { TaskDateStrip } = await import('../src/features/task-detail/TaskDateStrip.jsx');
+  const task = { id: 't', status: 'done', progress: 100, plannedStart: '2026-12-01', plannedFinish: '2026-12-18', targetFinish: '2026-12-23' };
+  const show = (fields, baseline) => {
+    const view = mountDom(TaskDateStrip, { task: { ...task, ...fields }, baseline, referenceDay: '2026-12-22' });
+    const { textContent } = view.host;
+    view.unmount();
+    return textContent;
+  };
+  const text = show({ actualStart: '2026-12-02', actualFinish: '2026-12-18' }, { plannedStart: '2026-12-03', plannedFinish: '2026-12-18' });
+  assert.match(text, /Baz plan 03 Ara 2026 – 18 Ara 2026/);
+  assert.match(text, /Gerçekleşen 02 Ara 2026 – 18 Ara 2026/);
+  assert.match(show({ actualStart: '2026-12-02' }), /02 Ara başladı, bitişi bilinmiyor/);
 });

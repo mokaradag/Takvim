@@ -412,3 +412,139 @@ test('görünüm durumu proje değişince sıfırlanır, aynı projede veri yeni
   page.view.render();
   assert.equal(names().includes('Kart'), true);
 });
+
+/* ── Yenileme, odak ve bağlantısı kopuk düğüm ─────────────────── */
+
+const reborn = (wbs = NODES) => wbs.map((node) => ({ ...node }));
+
+test('ilgisiz yenileme sürüklemeyi ve bırakılan yerin onayını kapatmaz; ağaç değişince ikisi de biter', async (t) => {
+  const screen = openStructure(t);
+  grab('Kart');
+  dragEvent('dragover', row('Boş paket'));
+  changeTree(screen, reborn());
+  dragEvent('drop', row('Boş paket'));
+  assert.ok(panel(), 'aynı düğümlerin yeni dizisi sürüklemeyi iptal etmez');
+  changeTree(screen, reborn());
+  assert.ok(panel(), 'onay da açık kalır');
+  changeTree(screen, reborn().map((node) => (node.id === 'surucu' ? { ...node, version: 'yeni' } : node)));
+  assert.ok(panel(), 'yerleşimle ilgisi olmayan düğüm onayı kapatmaz');
+  changeTree(screen, NODES.map((node) => (node.id === 'bos' ? { ...node, version: 'yeni' } : { ...node })));
+  assert.ok(!panel(), 'hedefi değişen onay kapanır');
+});
+
+test('panelden seçilen hedef güncel ağaçla kaydedilir', async (t) => {
+  const screen = openStructure(t);
+  openMenu('Kart');
+  pick('Başka dala taşı');
+  changeTree(screen, NODES.map((node) => (node.id === 'kablaj' ? { ...node, name: 'Kablo', version: 'yeni' } : node)));
+  click(document.querySelector('[aria-label="Yeni üst düğüm"]'));
+  click([...document.querySelectorAll('[role="option"]')].find((node) => node.textContent.includes('Boş paket')));
+  await act(async () => click(button('Taşı', panel())));
+  const intent = screen.calls.at(-1).at(-1);
+  assert.equal(intent.nodes.find((node) => node.id === 'kablaj').version, 'yeni', 'ilgisiz yenileme her denemeyi çakıştırmaz');
+});
+
+test('yenilemeyle geçersizleşen hedefe taşıma kapanır ve kod önerilmez', (t) => {
+  const screen = openStructure(t);
+  openMenu('Donanım');
+  pick('Başka dala taşı');
+  click(document.querySelector('[aria-label="Yeni üst düğüm"]'));
+  click([...document.querySelectorAll('[role="option"]')].find((node) => node.textContent.includes('Yazılım')));
+  const submit = () => button('Taşı', panel());
+  assert.equal(submit().disabled, false);
+  changeTree(screen, NODES.map((node) => (node.id === 'yazilim' ? { ...node, parentId: 'donanim', version: 'yeni' } : node)));
+  assert.equal(submit().disabled, true);
+  assert.doesNotMatch(panel().textContent, /yerine/);
+});
+
+test('fareyle katlamadan sonra oklar çalışır; gizlenen seçimin yerini üst düğüm alır', (t) => {
+  openStructure(t);
+  select('Kart');
+  const fold = row('Donanım').querySelector('.plan-fold');
+  act(() => fold.focus());
+  click(fold);
+  assert.ok(document.activeElement === tree(), 'odak ağaçtadır');
+  assert.equal(activeName(), 'Donanım');
+  key('ArrowDown', tree());
+  assert.equal(activeName(), 'Yazılım', 'gezinme ağacın başına sıçramaz');
+});
+
+test('kayıt sürerken ağaçta gezilir, ikinci yapı değişikliği başlamaz', async (t) => {
+  let finish;
+  const { calls } = openStructure(t, { answers: { moveWbsNode: () => new Promise((resolve) => { finish = resolve; }) } });
+  select('Kart');
+  keyOnTree('ArrowDown', { altKey: true, shiftKey: true });
+  key('ArrowUp', tree());
+  assert.equal(activeName(), 'Donanım');
+  key('F2', tree());
+  key('Insert', tree());
+  assert.ok(!nameInput());
+  assert.equal(calls.length, 1);
+  await act(async () => finish({ ok: true }));
+});
+
+test('kök düğümün silinemeyişi tek cümleyle yazar', (t) => {
+  openStructure(t);
+  select('Aviyonik');
+  keyOnTree('Delete');
+  assert.match(notice(), /^Kök düğüm silinemez\.$/);
+});
+
+test('yarım kalan ada F2 ile dönülür; metin korunur', (t) => {
+  const screen = openStructure(t);
+  click(row('Yazılım').querySelector('.plan-fold'));
+  select('Kart');
+  keyOnTree('F2');
+  enter(nameInput(), 'Korunacak taslak');
+  // Başka oturum düğümü kapalı dala taşır; giriş sökülür, metin elde kalır.
+  changeTree(screen, NODES.map((node) => (node.id === 'kart' ? { ...node, parentId: 'yazilim', code: '1.2.2', version: 'yeni' } : node)));
+  assert.ok(!nameInput());
+  keyOnTree('F2');
+  assert.ok(document.activeElement === nameInput(), 'odak ad alanındadır');
+  assert.equal(nameInput().value, 'Korunacak taslak');
+});
+
+test('hata bildirimi, geri alınacak önceki işlemi adıyla yazar', async (t) => {
+  let state;
+  const answers = { renameWbs: (id, name, intent) => {
+    if (id !== 'kart') return { ok: false, error: { message: 'Kablaj adı kaydedilemedi.' } };
+    const saved = { ...intent.nodes[0], name, version: 'yeni' };
+    changeTree(state, NODES.map((node) => (node.id === id ? saved : node)));
+    return { ok: true, confirmed: { ...intent, nodes: [saved] } };
+  } };
+  state = openStructure(t, { answers });
+  select('Kart');
+  keyOnTree('F2');
+  await type('Ana kart');
+  assert.match(notice(), /yeni adı “Ana kart”.*Geri al$/);
+  select('Kablaj');
+  keyOnTree('F2');
+  await type('Kablo');
+  assert.match(notice(), /Kablaj adı kaydedilemedi\.Önceki işlem: Düğümün yeni adı “Ana kart”\.Önceki işlemi geri al/);
+});
+
+test('çakışan ekleme aynı taslakla, üst düğümün güncel sürümüyle yeniden denenir', async (t) => {
+  const answers = [{ ok: false, error: { code: 'CONFLICT', message: 'Kayıt değişti.' } }, { ok: true }];
+  const screen = openStructure(t, { answers: { addWbsChild: () => answers.shift() } });
+  select('Kart');
+  keyOnTree('Insert');
+  await type('Lehim');
+  changeTree(screen, NODES.map((node) => (node.id === 'kart' ? { ...node, version: 'yeni' } : node)));
+  assert.equal(nameInput().value, 'Lehim');
+  await act(async () => key('Enter', nameInput()));
+  assert.deepEqual(screen.calls.map((call) => call.at(-1).nodes[0].version), ['s-kart', 'yeni']);
+});
+
+test('sıra değişince görünüm kayıttan sonraki satıra kayar', async (t) => {
+  const many = [NODES[0], ...Array.from({ length: 300 }, (_, at) => ({ id: `d${at}`, projectId: 'p1', parentId: 'kok', code: `1.${at + 1}`, name: `Düğüm ${at}`, sortOrder: at, version: '1' }))];
+  let finish;
+  const screen = openStructure(t, { wbs: many, answers: { moveWbsNode: () => new Promise((resolve) => { finish = resolve; }) } });
+  const pane = document.querySelector('.wbs-scroll') || tree().parentElement;
+  Object.defineProperty(pane, 'clientHeight', { configurable: true, value: 400 });
+  select('Düğüm 0');
+  keyOnTree('ArrowDown', { altKey: true, shiftKey: true });
+  assert.equal(pane.scrollTop, 0);
+  changeTree(screen, many.map((node) => (node.id === 'd0' ? { ...node, sortOrder: 999, version: '2' } : node)));
+  await act(async () => finish({ ok: true }));
+  assert.ok(pane.scrollTop > 5000, `düğümün yeni satırı görünür: ${pane.scrollTop}`);
+});

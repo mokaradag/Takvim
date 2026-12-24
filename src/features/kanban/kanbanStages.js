@@ -1,6 +1,7 @@
 import { resolvePriority } from '../../domain/constants/index.js';
 import { withCalendarIndex } from '../../scheduling/calendars/index.js';
 import { diffDays } from '../../scheduling/dates/index.js';
+import { dayKey } from '../calendar/calendarLayout.js';
 import { depId, dependencyBreach, relTypeOf } from '../../scheduling/dependencies/index.js';
 
 /**
@@ -53,6 +54,8 @@ export function flowStage(task, taskById, todayKey, calendar) {
   const status = boardStatus(task);
   if (status === 'done') return 'bitti';
   if (status === 'in_progress') return (task.progress || 0) >= NEAR_FINISH ? 'son' : 'suruyor';
+  // Bozuk başlangıç ne gerçek bir gün ne de boş plandır; koşul doğrulanamamış sayılır.
+  if (task.plannedStart && !dayKey(task.plannedStart)) return 'bekliyor';
   if (task.plannedStart && diffDays(task.plannedStart, todayKey) > 0) return 'planli';
   const unknown = (task.deps || []).some((dep) => relTypeOf(dep)[1] === 'S' && !taskById.has(String(depId(dep))));
   return unknown || startBlockers(task, taskById, todayKey, calendar).length ? 'bekliyor' : 'hazir';

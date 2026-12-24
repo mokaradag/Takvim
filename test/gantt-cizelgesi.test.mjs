@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { act } from 'react';
 import test from 'node:test';
-import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
+import { button, click, columnFilter, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
 import { branchRows, chooseInViewMenu, rowName, taskNames, taskRow } from './helpers/ganttBoardHarness.mjs';
 import { NODES, PROJECT, TASKS, openGantt } from './helpers/ganttProjectFixture.mjs';
 
@@ -247,4 +247,61 @@ test('boş proje, sonuçsuz süzgeç ve hesaplanamayan kritik yol ayrı ayrı s�
   assert.equal(taskNames().length, 3);
   click(button('Kritik'));
   assert.match(message(), /^Kritik yol hesaplanamadı/);
+});
+
+test('katlama ve bölme çizgisi klavye gezinmesini ve seçimi bozmaz', (t) => {
+  openGantt(t, { wbs: NODES });
+  const grid = document.querySelector('[role="treegrid"]');
+  click(taskRow('Kart çizimi').querySelector('.gantt-name'));
+  const active = grid.getAttribute('aria-activedescendant');
+  click(document.querySelector('.gantt-divider'));
+  assert.equal(grid.getAttribute('aria-activedescendant'), active, 'bölme çizgisi seçimi bırakmaz');
+  act(() => foldOf('Yazılım').focus());
+  click(foldOf('Yazılım'));
+  assert.ok(document.activeElement === grid);
+});
+
+test('sütun süzgeci açılınca odak panele, kapanınca başlığa geçer', (t) => {
+  openGantt(t, { layout: 'cetvel' });
+  const filter = columnFilter('Bolluk', document.querySelector('.gantt-head'));
+  act(() => filter.focus());
+  click(filter);
+  const panel = document.querySelector('.col-filter-pop');
+  assert.ok(panel.contains(document.activeElement));
+  key('Escape');
+  assert.ok(!document.querySelector('.col-filter-pop'));
+  assert.ok(document.activeElement === filter);
+});
+
+test('öne çıkarılan zincir göreve bağlıdır; başka görev seçilince satırlar solmaz', (t) => {
+  openGantt(t);
+  const choose = (name) => click(taskRow(name).querySelector('.gantt-name'));
+  choose('Kart çizimi');
+  click(taskRow('Kart çizimi').querySelector('[data-menu]'));
+  click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent.includes('Zinciri öne çıkar')));
+  assert.equal(document.querySelectorAll('.gantt-row.is-dimmed').length, 1);
+  choose('Sürücü');
+  assert.equal(document.querySelectorAll('.gantt-row.is-dimmed').length, 0);
+});
+
+test('Odak başka projedeki ardılı yok saymaz', (t) => {
+  const outside = { ...TASKS[1], id: 'dis', task: 'Diğer proje ardılı', projectId: 'p2', deps: [{ predecessorId: 'surucu', type: 'FS', lagDays: 0 }] };
+  const { state, view } = openGantt(t, { layout: 'odak' });
+  const dock = () => { click(taskRow('Sürücü').querySelector('.gantt-name')); return document.querySelector('.gantt-dock').textContent; };
+  assert.match(dock(), /Bağlı görev yok/);
+  click(document.querySelector('.gantt-dock [aria-label*="kapat" i], .gantt-dock [aria-label*="bırak" i]') || taskRow('Kart çizimi').querySelector('.gantt-name'));
+  state.tasks = [...TASKS, outside];
+  view.render();
+  assert.doesNotMatch(dock(), /Bağlı görev yok/);
+  assert.doesNotMatch(dock(), /Diğer proje ardılı/);
+});
+
+test('Odak kritik listesi doluyken de hesaplanamayan görevleri bildirir', (t) => {
+  const { state, view } = openGantt(t, { layout: 'odak' });
+  assert.doesNotMatch(document.querySelector('.gantt-dock').textContent, /liste eksik olabilir/);
+  const { surucu, ...known } = state.schedule.tasks;
+  state.schedule = { ...state.schedule, tasks: known };
+  view.render();
+  assert.ok(surucu);
+  assert.match(document.querySelector('.gantt-dock').textContent, /liste eksik olabilir/);
 });

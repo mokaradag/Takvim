@@ -124,3 +124,33 @@ test('Gantt kendi yazma yolunu ya da yetki kuralını kurmaz', () => {
   }
   assert.match(read('useGanttActions.js'), /resolveTaskMutationAccess/);
 });
+
+test('termin penceresi canlı görevle çalışır; yetki kalkınca kapanır', (t) => {
+  const { state, view } = openGantt(t, ASSIGNEE);
+  const replace = (fields) => {
+    state.tasks = state.tasks.map((task) => (task.id === 'cizim' ? { ...task, version: 'yeni', ...fields } : task));
+    state.workspace = { ...state.workspace, tasks: state.tasks };
+    view.render();
+  };
+  const dialog = () => document.querySelector('.schedule-modal-layer');
+  press(openMenu('Kart çizimi'), 'Termin değişikliği iste');
+  assert.match(dialog().textContent, /13 Tem/);
+  replace({ targetFinish: '2026-07-16' });
+  assert.match(dialog().textContent, /16 Tem/);
+  replace({ isCurrentUserAssignee: false, assigneeIds: ['1002'], sorumlu: ['Bora Bir'] });
+  assert.ok(!dialog());
+});
+
+test('gönderilen termin isteği plan düzenleyiciyi eski taslakla geri açmaz', async (t) => {
+  openGantt(t, ASSIGNEE);
+  press(openMenu('Kart çizimi'), 'Tarihleri değiştir');
+  click([...document.querySelectorAll('.plan-editor button')].find((node) => /Termin değişikliği iste/.test(node.textContent)));
+  const dialog = document.querySelector('.schedule-modal-layer');
+  const [date] = dialog.querySelectorAll('.date-input-shell input');
+  enter(date, '20/07/2026');
+  act(() => date.blur());
+  enter(dialog.querySelector('textarea'), 'Tedarik gecikti');
+  await act(async () => { dialog.querySelector('form')?.requestSubmit(); });
+  assert.ok(!document.querySelector('.schedule-modal-layer'));
+  assert.ok(!document.querySelector('.plan-editor'));
+});

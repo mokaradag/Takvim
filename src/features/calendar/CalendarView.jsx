@@ -14,7 +14,7 @@ import { useTaskOrganizationFilter } from '../tasks/useTaskOrganizationFilter.js
 import { CalendarDayPopover } from './CalendarDayPopover.jsx';
 import { CalendarGrid, dayTitle } from './CalendarGrid.jsx';
 import { DateJumpPopover } from './DateJumpPopover.jsx';
-import { CALENDAR_VIEWS, calendarSpans, resolveCalendarView, orderCalendarSpans } from './calendarLayout.js';
+import { CALENDAR_VIEWS, calendarSpans, resolveCalendarView, spansBetween } from './calendarLayout.js';
 
 const monthOf = (value) => new Date(value.getFullYear(), value.getMonth(), 1);
 const UNDATED = { termin: 'termini', plan: 'plan tarihi', renkli: 'termini' };
@@ -56,11 +56,7 @@ export function CalendarView({ t = {}, setTweak, monthRef }) {
     return list;
   }, [month]);
   const { spans, undated } = useMemo(() => calendarSpans(organization.filteredTasks, view), [organization.filteredTasks, view]);
-  const ordered = useMemo(() => [...spans].sort(orderCalendarSpans), [spans]);
-  const visible = useMemo(() => {
-    const last = fmtISO(addDays(weeks.at(-1), 6));
-    return ordered.filter((span) => span.start <= last && span.finish >= weeks[0]);
-  }, [ordered, weeks]);
+  const visible = useMemo(() => spansBetween(spans, weeks[0], fmtISO(addDays(weeks.at(-1), 6))), [spans, weeks]);
 
   const restoreGrid = useRef(false);
   const go = useCallback((step) => {

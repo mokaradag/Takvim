@@ -3,7 +3,7 @@ import test from 'node:test';
 import React, { act } from 'react';
 import { button, click, columnFilter, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
 import { catalogEntries, catalogRenames, catalogTags, catalogUsage, sortCatalogEntries } from '../src/features/project/projectTagCatalog.js';
-import { projectRows, spanTicks } from '../src/features/project/projectRows.js';
+import { criticalGap, projectRows, spanTicks } from '../src/features/project/projectRows.js';
 import { buildPortfolioSchedule } from '../src/state/selectors/scheduleSelectors.js';
 
 const { ProjectWorkspaceView } = await import('../src/features/project/ProjectWorkspaceView.jsx');
@@ -349,4 +349,58 @@ test('plan şeridi bozuk veya ters aralığı reddeder, binlerce yılı sınırl
   }
   const ticks = spanTicks({ start: '1000-01-01', finish: '9999-12-31', days: 3287182 });
   assert.ok(ticks.length > 0 && ticks.length <= 5);
+});
+
+/* ── Sekme değişimi, süzgeç ve eksik kapsam ───────────────────── */
+
+const refresh = ({ state, view }, { tasks = state.tasks, projects = state.projects } = {}) => {
+  const { selectedProject, mode } = state.workspace;
+  const selected = selectedProject && projects.find((item) => item.id === selectedProject.id);
+  Object.assign(state, { tasks, projects, schedule: buildPortfolioSchedule({ tasks, projects }) });
+  state.workspace = { ...state.workspace, mode, projects, selectedProject: selected || null, tasks: selected ? tasks.filter((item) => item.projectId === selected.id) : tasks };
+  view.render();
+};
+
+test('ekip sıralaması ve eklenmemiş etiket taslağı sekme değişince korunur', (t) => {
+  const { host } = openProjects(t, { selected: 'p1', tasks: [...TASKS, task('can', 'Can işi', { assigneeIds: ['1002'], sorumlu: ['Can Işık'] })] });
+  click(tab(host, 'Ekip'));
+  const heading = () => [...panel(host).querySelectorAll('th')].find((node) => /Personel/.test(node.textContent));
+  click(heading().querySelector('.col-th-btn'));
+  click(heading().querySelector('.col-th-btn'));
+  const chosen = heading().getAttribute('aria-sort');
+  assert.ok(chosen && chosen !== 'none');
+  click(tab(host, 'Tanım'));
+  enter(panel(host).querySelector('[placeholder="Yeni etiket adı"]'), 'Kaydedilmemiş etiket');
+  click(tab(host, 'Ekip'));
+  assert.equal(heading().getAttribute('aria-sort'), chosen);
+  click(tab(host, 'Tanım'));
+  assert.equal(panel(host).querySelector('[placeholder="Yeni etiket adı"]').value, 'Kaydedilmemiş etiket');
+});
+
+test('sorumlusu gizli iş görünen ekiple karışınca da bildirilir', (t) => {
+  const hidden = task('gizli', 'Gizli sorumlulu iş', { assigneeIds: [], sorumlu: [], assigneeCount: 1 });
+  const { host } = openProjects(t, { selected: 'p1', projects: [{ ...PROJECTS[0], accessLevel: 'PARTIAL' }], tasks: [...TASKS.filter((item) => item.projectId === 'p1'), hidden] });
+  click(tab(host, 'Ekip'));
+  assert.match(panel(host).textContent, /Ayşe Ak/);
+  assert.match(panel(host).textContent, /1 .*sorumlu/);
+});
+
+test('kaybolan proje türü geri gelince süzgeç kendiliğinden kurulmaz', (t) => {
+  const screen = openProjects(t);
+  const { host } = screen;
+  click(host.querySelector('[aria-label="Proje türü"]'));
+  click([...document.querySelectorAll('[role="option"]')].find((node) => /Geliştirme|GP/.test(node.textContent)));
+  assert.deepEqual(names(host), ['Aviyonik']);
+  refresh(screen, { projects: PROJECTS.slice(1) });
+  assert.deepEqual(names(host), ['Gövde']);
+  refresh(screen, { projects: PROJECTS });
+  assert.deepEqual(names(host).sort(), ['Aviyonik', 'Gövde']);
+});
+
+test('kritik yolun neden boş kaldığı ayrı ayrı yazar', () => {
+  const read = (project, schedule) => criticalGap(projectRows({ projects: [project], tasks: TASKS, schedule, todayKey: '2020-07-20' })[0]);
+  const failed = (code) => ({ tasks: {}, projects: { p1: { error: { code } } } });
+  assert.match(read({ ...PROJECTS[0], accessLevel: 'PARTIAL' }, failed('PARTIAL')), /görünmeyen/);
+  assert.match(read(PROJECTS[0], failed('HISTORY_REQUIRED')), /eski tamamlanmış görevler yüklenmelidir/);
+  assert.match(read(PROJECTS[0], failed('CYCLE')), /Çizelge hesaplanamadı/);
 });

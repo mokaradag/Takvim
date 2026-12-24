@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { GrowingList } from '../../components/GrowingList.jsx';
 import { Icons } from '../../components/icons';
 import { Avatar, PriorityIcon, StatusIcon } from '../../components/ui';
@@ -44,12 +44,12 @@ export function KanbanColumns({ activeId, stages, groups, closed = [], sortState
     const items = groups.get(stage.id);
     if (closed.includes(stage.id)) return <section key={stage.id} data-stage={stage.id} className={`kanban-col is-closed${dropState(drag, over, stage.id)}`}><ClosedStage stage={stage} count={items.length} onOpen={onOpenStage} /></section>;
     const sort = sortState[stage.id];
-    const stop = Math.max(0, items.findIndex((task) => String(task.id) === String(activeId)));
+    const activeAt = items.findIndex((task) => String(task.id) === String(activeId));
     return (
       <section key={stage.id} data-stage={stage.id} className={`kanban-col${dropState(drag, over, stage.id)}`} aria-labelledby={`kanban-${stage.id}`}>
         <StageHead stage={stage} items={items} todayKey={todayKey} sort={sort} onSort={onSort} compact={compact} />
         <ul className="kanban-list">
-          <GrowingList items={items} step={30}>{(task, index) => renderCard(task, index === stop, stage)}</GrowingList>
+          <GrowingList items={items} step={30}>{(task, index, drawn) => renderCard(task, index === (activeAt < drawn.length ? Math.max(0, activeAt) : 0), stage)}</GrowingList>
           {!items.length && <li className="kanban-empty">{emptyText}</li>}
         </ul>
       </section>
@@ -62,14 +62,33 @@ function LaneCell({ activeId, lane, stage, items, className, renderCard }) {
   const [limit, setLimit] = useState(LANE_CARDS);
   const shown = items.slice(0, limit);
   const more = items.length > limit;
+  // Basılan düğme kalkarsa odak ötekine geçer.
+  const refocus = useRef(false);
+  const moreRef = useRef(null);
+  const lessRef = useRef(null);
+  const resize = (next) => { refocus.current = true; setLimit(next); };
+  useLayoutEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    (moreRef.current || lessRef.current)?.focus({ preventScroll: true });
+  }, [limit]);
   const stop = Math.max(0, shown.findIndex((task) => String(task.id) === String(activeId)));
   return (
-    <ul className={`kanban-cell${className}`} data-stage={stage.id} data-lane={lane.id} aria-label={`${lane.title}, ${stage.title}: ${items.length} iş`}>
+    <ul className={`kanban-cell${className}`} data-stage={stage.id} data-lane={lane.id} aria-label={`${laneName(lane)}, ${stage.title}: ${items.length} iş`}>
       {shown.map((task, index) => renderCard(task, index === stop, stage, lane))}
-      {items.length > LANE_CARDS && <li><button type="button" className="btn ghost sm" onClick={() => setLimit(more ? limit + 100 : LANE_CARDS)}>{more ? `${Math.min(100, items.length - limit)} iş daha` : 'Kısalt'}</button></li>}
+      {items.length > LANE_CARDS && (
+        <li>
+          {more && <button ref={moreRef} type="button" className="btn ghost sm" onClick={() => resize(limit + 100)}>{Math.min(100, items.length - limit)} iş daha</button>}
+          {limit > LANE_CARDS && <button ref={lessRef} type="button" className="btn ghost sm" onClick={() => resize(LANE_CARDS)}>Kısalt</button>}
+        </li>
+      )}
     </ul>
   );
 }
+
+const laneNumber = (lane) => lane.person && (lane.person.employeeNo || lane.person.id);
+/** Aynı adlı kişiler görünen Sicil ile ayrılır. */
+const laneName = (lane) => [lane.title, laneNumber(lane)].filter(Boolean).join(' ');
 
 function LaneTitle({ lane }) {
   return (
@@ -79,13 +98,13 @@ function LaneTitle({ lane }) {
       {lane.priority && <PriorityIcon id={lane.priority} />}
       {lane.code && <span className="plan-code">{lane.code}</span>}
       <b>{lane.title}</b>
-      {lane.person && <small>{lane.person.employeeNo || lane.person.id}</small>}
+      {lane.person && <small>{laneNumber(lane)}</small>}
     </>
   );
 }
 
 /** Kulvarlı pano: sütun başlıkları üstte sabit kalır, kulvarlar alt alta kayar. */
-export function KanbanLanes({ activeId, scrollRef, lanes, stages, stageOf, groups, closed, sortState, onSort, onOpenStage, todayKey, renderCard, drag, over, compact, limit, activeOf }) {
+export function KanbanLanes({ activeId, scrollRef, lanes, stages, stageOf, groups, closed, sortState, onSort, onOpenStage, todayKey, renderCard, drag, over, compact, limit, activeOf, emptyText }) {
   const [folded, setFolded] = useState(() => new Set());
   const fold = (id) => setFolded((current) => {
     const next = new Set(current);
@@ -104,7 +123,7 @@ export function KanbanLanes({ activeId, scrollRef, lanes, stages, stageOf, group
         const late = countLate(lane.tasks, todayKey);
         const active = lane.person && limit ? activeOf(lane.id) : null;
         return (
-          <section key={lane.id} className="kanban-lane" aria-label={lane.title}>
+          <section key={lane.id} className="kanban-lane" aria-label={laneName(lane)}>
             <h4>
               <button type="button" aria-expanded={open} onClick={() => fold(lane.id)}>
                 <Icons.ChevronDown size={14} aria-hidden="true" />
@@ -124,6 +143,7 @@ export function KanbanLanes({ activeId, scrollRef, lanes, stages, stageOf, group
           </section>
         );
       }}</GrowingList>
+      {!lanes.length && <p className="kanban-empty">{emptyText}</p>}
     </div>
   );
 }

@@ -383,3 +383,70 @@ test('sürükleme sırasında aramayla gizlenen görev bırakılınca kayıt yap
   await dragEvent('drop', column(host, 'done'));
   assert.deepEqual(writes(calls), []);
 });
+
+/* ── Uçuştaki kayıt, odak ve sekme durağı ─────────────────────── */
+
+const later = () => { let done; const promise = new Promise((resolve) => { done = resolve; }); return { promise, done }; };
+const chooseStatus = async (host, node, label) => {
+  act(() => node.focus());
+  key('ContextMenu', node);
+  await act(async () => { button(`${label} durumuna al`).click(); });
+};
+
+test('yazma başlatmayan bırakma, uçuştaki kaydın hatasını gizlemez', async (t) => {
+  const answer = later();
+  const { host, calls } = openBoard(t, { updateTask: () => answer.promise });
+  await dragTo(host, 'onay', column(host, 'done'));
+  await dragTo(host, 'ileri', column(host, 'todo'));
+  assert.equal(writes(calls).length, 1);
+  await act(async () => answer.done({ ok: false, error: { code: 'CONFLICT', message: 'Sürüm değişti.' } }));
+  assert.match(notice(host), /Sürüm değişti/);
+});
+
+test('sıralama değişince çizilen kartlardan biri sekme durağı kalır', (t) => {
+  // Ekrana yaklaşmayan gözlemci: sütun ilk 30 kartla kalır.
+  const previous = globalThis.IntersectionObserver;
+  globalThis.IntersectionObserver = window.IntersectionObserver = class { observe() {} disconnect() {} unobserve() {} };
+  t.after(() => { globalThis.IntersectionObserver = window.IntersectionObserver = previous; });
+  const tasks = Array.from({ length: 60 }, (_, at) => task(`t${at}`, `İş ${at}`, { targetFinish: `2030-0${1 + Math.floor(at / 28)}-${String(1 + (at % 28)).padStart(2, '0')}` }));
+  const { host } = openBoard(t, { tasks });
+  act(() => card(host, 't0').focus());
+  click(column(host, 'todo').querySelector('header button, h3 button, button'));
+  assert.equal(cardIds(column(host, 'todo')).length, 30);
+  const stops = column(host, 'todo').querySelectorAll('.k-card[tabindex="0"]');
+  assert.equal(stops.length, 1);
+});
+
+test('akış hücresi ilk genişletmeden sonra kısaltılabilir', (t) => {
+  const tasks = Array.from({ length: 210 }, (_, at) => task(`t${at}`, `İş ${at}`));
+  const { host } = openBoard(t, { view: 'akis', tasks, flow: '{"lane":"proje","limit":0,"closed":["bitti"]}' });
+  assert.equal(cardIds(host).length, 6);
+  click([...host.querySelectorAll('button')].find((node) => /iş daha/.test(node.textContent)));
+  assert.equal(cardIds(host).length, 106);
+  click([...host.querySelectorAll('button')].find((node) => /Kısalt/.test(node.textContent)));
+  assert.equal(cardIds(host).length, 6);
+});
+
+test('iki kulvarda görünen iş klavyeyle taşınınca odak kendi kulvarında kalır', async (t) => {
+  const tasks = [task('ortak', 'Ortak iş', { assigneeIds: ['1001', '1003'] })];
+  const { host } = openBoard(t, { view: 'akis', tasks, flow: '{"lane":"kisi","limit":0,"closed":["bitti"]}' });
+  const copy = () => host.querySelector('[data-lane="1003"] [data-task-id="ortak"], [data-lane="1003"][data-stage] [data-task-id="ortak"]');
+  await chooseStatus(host, copy(), 'Devam ediyor');
+  assert.equal(document.activeElement.dataset.taskId, 'ortak');
+  assert.equal(document.activeElement.closest('[data-lane]').dataset.lane, '1003');
+});
+
+test('akış açıklaması iş sınırı uyarısını gizlemez', async (t) => {
+  const tasks = [task('suren', 'Süren iş', { status: 'in_progress', progress: 20 }), task('yeni', 'Yeni iş')];
+  const { host } = openBoard(t, { view: 'akis', tasks, flow: '{"lane":"yok","limit":1,"closed":["bitti"]}' });
+  await dragTo(host, 'yeni', column(host, 'son'));
+  assert.match(notice(host), /Devam ediyor sütununda/);
+  assert.match(notice(host), /devam eden 2 iş; sınır 1/);
+});
+
+test('aynı adlı kişi kulvarları ekran okuyucuda Sicil ile ayrılır', (t) => {
+  const { host } = openBoard(t, { view: 'akis', tasks: [task('a', 'Bir'), task('b', 'İki', { assigneeIds: ['1002'] })], flow: '{"lane":"kisi","limit":0,"closed":[]}' });
+  const labels = [...host.querySelectorAll('.kanban-lane')].map((node) => node.getAttribute('aria-label'));
+  assert.equal(new Set(labels).size, 2);
+  assert.match(labels.join(), /1001.*1002/);
+});

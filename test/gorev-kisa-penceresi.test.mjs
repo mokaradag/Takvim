@@ -284,7 +284,7 @@ test('İstanbul gece yarısını geçtiğinde termin kısayolları takvim günü
 test('görev kaydı proje taslağını korur, proje kaydı etiket düzenlemesini tamamlar', async (t) => {
   const { ProjectWorkspaceView } = await import('../src/features/project/ProjectWorkspaceView.jsx');
   const state = {
-    workspace: { selectedProject: { ...project, source: 'manual' }, projects: [{ ...project, source: 'manual' }] }, people, tasks: [], wbs: [], schedule: null, calendars: [], baselines: [], taskBaselineSnapshots: [],
+    workspace: { selectedProject: { ...project, source: 'manual' }, projects: [{ ...project, source: 'manual' }], tasks: [] }, people, tasks: [], wbs: [], schedule: null, calendars: [], baselines: [], taskBaselineSnapshots: [],
     actions: { updateProject: async (id, form) => {
       state.workspace.selectedProject = { ...state.workspace.selectedProject, name: form.name, tags: form.tags };
       return { ok: true, value: state.workspace.selectedProject };

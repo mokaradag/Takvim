@@ -73,6 +73,7 @@ export const KanbanCard = memo(function KanbanCard({ task, color, look, schedule
           )}
           {blockers?.length === 0 && <div className="k-wait">Başlama koşulu doğrulanamadı</div>}
           {blockers?.length > 0 && <div className="k-wait"><Icons.Link size={12} className="tone-amber" aria-hidden="true" /><span title={blockers.map((item) => item.task).join(', ')}>{blockers[0].task}</span>{blockers.length > 1 && <small>+{blockers.length - 1}</small>}</div>}
+          {laneId && task.assigneeCount > people.length && <div className="k-wait">Sorumlu bilgisinin bir bölümü görünmüyor</div>}
           <div className="k-bottom">
             <div className="k-facts">
               {look !== 'renkli' && open && (flow || ranked) && <Priority task={task} />}

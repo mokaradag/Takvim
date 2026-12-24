@@ -5,7 +5,7 @@ import { appZoom } from '../lib/zoom.js';
 import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
 import { measureNaturalRect } from './overlayMeasurement.js';
 import { clampOverlayToViewport } from './overlayPlacement.js';
-import { useModalFocusTrap } from '../hooks/useModalFocusTrap.js';
+import { keyboardOwnedElsewhere, useModalFocusTrap } from '../hooks/useModalFocusTrap.js';
 
 const pointRect = ({ x, y }) => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 });
 
@@ -63,7 +63,8 @@ export function AnchoredPopover({ anchor, align = 'start', role = 'dialog', labe
   // Panel yerleştikten sonra ilk denetim odağı alır; görünmeyen öğe odaklanamaz.
   const placed = Boolean(place);
   useEffect(() => {
-    if (placed) (panelRef.current?.querySelector('[data-autofocus], [role="menuitem"]:not([aria-disabled="true"]), input:not([disabled]), button:not([disabled])') || panelRef.current)?.focus({ preventScroll: true });
+    // Üstte açık bir pencere varsa odak ondadır; panel onu çalmaz.
+    if (placed && !keyboardOwnedElsewhere(panelRef.current)) (panelRef.current?.querySelector('[data-autofocus], [role="menuitem"]:not([aria-disabled="true"]), input:not([disabled]), button:not([disabled])') || panelRef.current)?.focus({ preventScroll: true });
   }, [placed]);
 
   useEffect(() => {

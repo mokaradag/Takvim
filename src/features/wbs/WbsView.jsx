@@ -1,5 +1,5 @@
 'use client';
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import { ActionMenu, AnchoredPopover } from '../../components/AnchoredPopover.jsx';
 import { ActionNotice } from '../../components/ActionNotice.jsx';
 import { Icons } from '../../components/icons';
@@ -16,7 +16,7 @@ import { useAppState } from '../../state/AppStateProvider';
 import { useProjectSchedule, useTaskActions, useWorkspace, useWorkspaceTasks, useWorkspaceWbs } from '../../state/hooks';
 import { canWriteProject } from '../../state/projectWritePolicy.js';
 import { PlanStepper, PlanViewSwitch } from '../gantt/PlanControls.jsx';
-import { baselineSnapshots } from '../gantt/ganttFigures.js';
+import { baselineReaders, baselineSnapshots } from '../gantt/ganttFigures.js';
 import { WbsDeleteNode, WbsMoveNode, WbsMoveTasks } from './WbsNodeEditor.jsx';
 import { WbsNodePanel } from './WbsNodePanel.jsx';
 import { WbsNameInput, WbsRow } from './WbsRow.jsx';
@@ -71,6 +71,7 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
   const scrollRef = useRef(null);
   const treeRef = useRef(null);
   const reveal = useRef(nodeId);
+  const [, redraw] = useReducer((count) => count + 1, 0);
 
   // ── Ağaç ve satırlar ──────────────────────────────────────
   // Dizin ağaç değeri başına bir kez kurulur; sürükleme ve menüler ondan okur.
@@ -101,7 +102,7 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
     return selectWbsRollupIndex(wbs, tasks, schedules, {
       isLate: (task) => getStatus(task, todayKey).id === 'overdue',
       calendarOf: (task) => resolveTaskCalendar(task, [project], calendars),
-      baselineFinishOf: (task) => snapshots.get(task.id)?.plannedFinish
+      ...baselineReaders(snapshots, tasks)
     });
   }, [project, calendars, baselines, taskBaselineSnapshots, wbs, tasks, schedules, todayKey]);
   const figuresOf = useMemo(() => {
@@ -162,7 +163,17 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
 
   // ── Kayıtlar ──────────────────────────────────────────────
   const writes = useWbsWrites({ wbs, tasks, dropIndex, editable, writable });
-  const active = activeId == null ? null : dropIndex.byId.get(activeId) || null;
+  // Dalı kapanan etkin düğümün yerini görünen en yakın üst düğüm alır; dal açılınca kendisi döner.
+  const active = useMemo(() => {
+    const chosen = activeId == null ? null : dropIndex.byId.get(activeId) || null;
+    const seen = new Set();
+    let node = chosen;
+    while (node && !rowIndex.has(node.id) && !seen.has(node.id)) {
+      seen.add(node.id);
+      node = dropIndex.byId.get(node.parentId);
+    }
+    return node && rowIndex.has(node.id) ? node : chosen;
+  }, [activeId, dropIndex, rowIndex]);
   const reportFailure = (result, fallback) => {
     if (!result?.ok && !result?.busy) writes.fail(result?.error?.message || fallback);
     return result?.ok === true;
@@ -175,9 +186,15 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
     changeSearch('');
     setExpandedIds((current) => new Set([...current, ...ancestorIds(ordered, id), id]));
   };
+  /** Yarım kalan ad taslağına döner: dalını açar, girişe odak verir, metni korur. */
+  const resumeNaming = () => {
+    revealPath(naming.original.id);
+    reveal.current = adding == null ? naming.id : 'yeni-dugum';
+    setNaming({ ...naming, draft: { ...naming.draft, focus: true } });
+  };
   const startAdd = (node) => {
     if (writes.busy) return;
-    if (naming) { revealPath(naming.original.id); reveal.current = adding == null ? naming.id : 'yeni-dugum'; return; }
+    if (naming) { resumeNaming(); return; }
     revealPath(node.id);
     if (node.id !== activeId) setActiveId(node.id);
     setNaming({ kind: 'add', draft: { value: '', focus: true }, parentId: node.id, original: dropIndex.byId.get(node.id) });
@@ -185,19 +202,21 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
   };
   const startRename = (node) => {
     if (writes.busy) return;
-    if (naming) { revealPath(naming.original.id); reveal.current = adding == null ? naming.id : 'yeni-dugum'; return; }
+    if (naming) { resumeNaming(); return; }
     revealPath(node.id);
     go(node.id);
     setNaming({ kind: 'rename', draft: { value: node.name, focus: true }, id: node.id, original: dropIndex.byId.get(node.id) });
   };
   const submitName = async (name) => {
-    const node = naming.original;
+    // Çakışan ekleme, üst düğümün güncel sürümüyle yeniden denenir; ilk deneme açılıştaki kayda bağlıdır.
+    const node = (naming.retry && dropIndex.byId.get(naming.parentId)) || naming.original;
     if (naming.uncertain) {
       writes.fail('Önceki ekleme doğrulanamadı. Verileri kontrol edin ve yeni işlem için önce taslaktan vazgeçin.');
       return false;
     }
     const result = await (naming.kind === 'add' ? writes.add(node, name) : writes.rename(node, name));
     if (result?.uncertain && naming.kind === 'add') setNaming((current) => current === naming ? { ...current, uncertain: true } : current);
+    if (result?.error?.code === 'CONFLICT' && naming.kind === 'add') setNaming((current) => current === naming ? { ...current, retry: true } : current);
     const saved = reportFailure(result, 'Ad kaydedilemedi.');
     if (saved) closeNaming();
     return saved;
@@ -210,7 +229,12 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
     return direct ? `${direct} görevi var` : null;
   };
   /** Kardeş sırası kodları değiştirmez ve geri alınır; hemen kaydedilir. */
-  const reorder = async (node, index) => { reveal.current = node.id; reportFailure(await writes.reorder(node, index), 'Sıra kaydedilemedi.'); };
+  const reorder = async (node, index) => {
+    if (!reportFailure(await writes.reorder(node, index), 'Sıra kaydedilemedi.')) return;
+    // Yeni sıra çizildikten sonra kaydırılır; kayıt sürerken istek eski satırda tükenirdi.
+    reveal.current = node.id;
+    redraw();
+  };
   /** Üst düğüm değişikliği alt ağacın kodlarını yeniden yazar; sonucu gösteren panelden onaylanır. */
   const beginEdit = (next) => {
     if (!writes.busy) setEditor({ ...next, tree: wbs, original: dropIndex.byId.get(next.node?.id) });
@@ -257,7 +281,7 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
 
   const onClick = (event) => {
     const foldButton = event.target.closest('[data-fold]');
-    if (foldButton) { fold(foldButton.dataset.fold); return; }
+    if (foldButton) { treeRef.current?.focus({ preventScroll: true }); fold(foldButton.dataset.fold); return; }
     const row = rowOf(event.target.closest('[data-row]')?.dataset.row);
     if (!row || row.adding || event.target.closest('input')) return;
     setActiveId(row.id);
@@ -290,7 +314,7 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
     if (key === 'ArrowLeft' && parent?.parentId != null) askMove(node, rowElement(node.id), { parentId: parent.parentId, index: wbsSiblingPlacement(dropIndex, parent).index + 1 });
   };
   const onKeyDown = (event) => {
-    if (writes.busy || search !== query || event.target !== event.currentTarget || event.ctrlKey || event.metaKey) return;
+    if (search !== query || event.target !== event.currentTarget || event.ctrlKey || event.metaKey) return;
     if (event.altKey) {
       if (!event.shiftKey || !event.key.startsWith('Arrow') || !active || !rowIndex.has(active.id)) return;
       event.preventDefault();
@@ -316,9 +340,10 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
       ['F2', () => row && editable && startRename(row.node)],
       ['Insert', () => row && editable && startAdd(row.node)],
       ['Delete', () => {
-        if (!row || !editable) return;
+        if (!row || !editable || writes.busy) return;
         const block = deleteBlock(row.node);
-        if (block) writes.fail(`“${row.node.name}” silinemez: ${block.toLocaleLowerCase('tr-TR')}.`);
+        if (row.node.parentId == null) writes.fail(`${block}.`);
+        else if (block) writes.fail(`“${row.node.name}” silinemez: ${block.toLocaleLowerCase('tr-TR')}.`);
         else beginEdit({ kind: 'delete', node: row.node, anchor: rowElement(row.id) });
       }],
       ['ContextMenu', () => {
@@ -365,7 +390,7 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
   const invalidEditor = Boolean(editor && (
     (editor.kind === 'tasks' ? !writable : !editable) || (editor.node && !editorNode)
     || (editor.kind === 'delete' && (editorNode !== editor.original || deleteBlock(editorNode)))
-    || (editor.drop && editor.tree !== wbs)
+    || (editor.drop && !writes.inPlace(editor.original, editor.drop.parentId, editor.tree))
   ));
   useEffect(() => { if (invalidEditor) setEditor(null); }, [invalidEditor]);
   const panel = editor && { anchor: editor.anchor || scrollRef.current, busy: writes.busy, restoreFocusRef: treeRef, onClose: () => setEditor((current) => current === editor ? null : current) };
@@ -441,7 +466,7 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
                       <WbsRow
                         row={row} position={index + 2} domId={`${gridId}-${row.id}`} columns={layout.columns}
                         figures={figuresOf(row.id)} path={pathOf(row.node)} span={span} today={today}
-                        active={row.id === activeId} menu={hasMenu(row.id)} movable={editable && row.node.parentId != null}
+                        active={row.id === active?.id} menu={hasMenu(row.id)} movable={editable && row.node.parentId != null}
                         grabbed={drag.grabbed === row.id} dragged={drag.dragged === row.id} drop={drag.drop?.id === row.id ? drag.drop : null}
                         naming={naming?.kind === 'rename' && naming.id === row.id ? { draft: naming.draft, initial: naming.original.name, busy: writes.busy, onSubmit: submitName, onCancel: closeNaming } : null}
                       />
@@ -475,7 +500,7 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
 
       {menu && <ActionMenu {...menu} align={menu.anchor.getBoundingClientRect ? 'end' : 'start'} restoreFocusRef={treeRef} onClose={() => setMenu(null)} />}
       {notesAnchor && (
-        <AnchoredPopover anchor={notesAnchor} align="end" label="Ağaç notları" className="plan-notes" onClose={() => setNotesAnchor(null)}>
+        <AnchoredPopover anchor={notesAnchor} align="end" label="Ağaç notları" className="plan-notes" restoreFocusRef={treeRef} onClose={() => setNotesAnchor(null)}>
           <ul>{notes.map((note) => <li key={note.id}>{note.text}{note.place && <small>{note.place}</small>}</li>)}</ul>
         </AnchoredPopover>
       )}
@@ -483,7 +508,9 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
         <WbsMoveNode key={editor.node.id}
           {...panel} node={editorNode} figures={figuresOf(editorNode.id)} childCount={selectWbsDescendantIds(wbs, editorNode.id).length} options={moveOptions} wbs={wbs} drop={editor.drop}
           onMove={async (node, parent, index) => {
-            const result = await writes.moveUnder(editor.original, parent, index, editor.tree);
+            // Sürükleyerek gösterilen yer o anki ağaca bağlıdır; panelden seçilen hedef güncel ağaca.
+            const placed = editor.drop?.parentId === parent.id;
+            const result = await writes.moveUnder(placed ? editor.original : node, parent, index, placed ? editor.tree : wbs);
             // Taşınan düğüm kapalı dalda kaybolmaz.
             if (result?.ok) { revealPath(parent.id); go(node.id); }
             return result;

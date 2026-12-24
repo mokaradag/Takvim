@@ -20,7 +20,7 @@ function Consequences({ task, result }) {
       {task.targetFinish && <li className={pastDue ? 'is-warning' : undefined}>Termin {fmt(task.targetFinish)} olarak kalır{pastDue ? '; yeni bitiş terminden sonra.' : '.'}</li>}
       {result.unknown && <li>Bazı ilişkilerin tarih etkisi hesaplanamadı.</li>}
       {predecessors.length > 0 && <li className="is-warning">Öncülünün izin verdiği tarihten önce: {names(predecessors)}.</li>}
-      {successors.length > 0 && <li className="is-warning">Bu bitişle sınırını aşan ardıl: {names(successors)}. Tarihleri kendiliğinden kaymaz.</li>}
+      {successors.length > 0 && <li className="is-warning">Yeni plan tarihleriyle ilişkisi ihlal edilen ardıl: {names(successors)}. Tarihleri kendiliğinden kaymaz.</li>}
     </ul>
   );
 }
@@ -56,7 +56,7 @@ export function GanttPlanEditor({ anchor, task, change: initial, calendar, snaps
     <AnchoredPopover anchor={anchor} label={`${task.task}: plan tarihleri`} className="plan-editor" onClose={onClose} locked={busy} restoreFocusRef={restoreFocusRef}>
       <form onSubmit={save}>
         <h3>{task.task}</h3>
-        <TaskDateStrip ticks={4} task={next} calendar={calendar} baseline={snapshot} onChange={busy ? null : update} />
+        <TaskDateStrip referenceDay={context.todayKey} ticks={4} task={next} calendar={calendar} baseline={snapshot} onChange={busy ? null : update} />
         <div className="plan-editor-fields">
           {milestone ? (
             <label><span>Tarih</span><DateInput value={next.plannedStart || ''} onChange={(value) => update(milestonePatch(value))} allowEmpty={false} disabled={busy} ariaLabel="Kilometre taşının tarihi" /></label>

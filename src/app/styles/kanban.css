@@ -455,14 +455,11 @@
 
 @media (width <= 760px) {
   .kanban {
-    grid-template-columns: none;
-    grid-auto-columns: min(84%, 320px);
-    grid-auto-flow: column;
+    grid-template-columns: var(--kanban-narrow);
     scroll-snap-type: x proximity;
   }
 
   .kanban-col { scroll-snap-align: start; }
-  .kanban-col.is-closed { width: 44px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

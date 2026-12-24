@@ -17,7 +17,9 @@ export function samePlacement({ nodes = [], parentIds = [] }, wbs) {
   if (!parentIds.length) return true;
   const expected = new Set(nodes.map((node) => node.id));
   const parents = new Set(parentIds);
-  if (!parentIds.every((id) => expected.has(id))) return false;
+  // Kaydı olmayan eski üst düğüm (kopuk bağlantı) taşımayı engellemez; bu arada ortaya çıkarsa çakışmadır.
+  const missing = new Set(parentIds.filter((id) => !expected.has(id)));
+  if (missing.size && wbs.some((node) => missing.has(node.id))) return false;
   const siblings = (items) => items.filter((node) => parents.has(node.parentId)).length;
   return siblings(nodes) === siblings(wbs);
 }
@@ -69,12 +71,16 @@ export function confirmedIntent(state, intent, committed, changes) {
 
 const planFields = ['projectId', 'wbsId', 'plannedStart', 'plannedFinish', 'plannedDuration', 'plannedDurationDays', 'calendarId', 'targetFinish', 'status', 'progress', 'actualStart', 'actualFinish', 'isMilestone', 'milestone'];
 
-// Sadece aynı sıradaki yerel yamanın iki ucunu eşleştir. Kuyruk başında sürüm yeniden denetlenir.
+/** Art arda yazılan iki yerel yamanın uçları; araya başka yazma girdiyse yalnız sonuncusu. */
+export const chainLocalWrites = (first, next) => (first && next && sameRecord(first.after, next.before)
+  ? { before: first.before, after: next.after } : next);
+
+// Sadece kesintisiz yerel yama zincirinin iki ucunu eşleştir. Kuyruk başında sürüm yeniden denetlenir.
 export function rebasePlanningIntent(intent, results) {
   if (!intent?.tasks?.length) return intent;
   const writes = new Map();
   for (const { ok, localWrite } of results || []) {
-    if (ok && localWrite) writes.set(localWrite.before.id, localWrite);
+    if (ok && localWrite) writes.set(localWrite.before.id, chainLocalWrites(writes.get(localWrite.before.id), localWrite));
   }
   const tasks = intent.tasks.map((task) => {
     const write = writes.get(task.id);

@@ -34,6 +34,8 @@ export function useWbsWrites({ wbs, tasks, dropIndex, editable, writable }) {
     const nodes = tree.filter((item) => parents.has(item.id) || parents.has(item.parentId));
     return { nodes, parentIds: [...parents] };
   };
+  /** `tree` onaylanan ağaçtır; yerleşimi değiştiyse kayıt başlamaz. */
+  const inPlace = (node, parentId, tree) => tree === wbs || samePlacement(placement(node, parentId, tree), wbs);
   const moveUnder = (node, parent, index, tree) => run(() => moveWbsNode(node.id, parent.id, index, placement(node, parent.id, tree)), { text: `“${node.name}” ${parent.name} altına taşındı.` });
   const reorder = (node, index, undone = false) => run(() => moveWbsNode(node.id, node.parentId, index, placement(node, node.parentId, wbs)), {
     text: undone ? `“${node.name}” önceki sırasına döndü.` : `“${node.name}” yeni sırasında.`,
@@ -70,5 +72,5 @@ export function useWbsWrites({ wbs, tasks, dropIndex, editable, writable }) {
     if (!result.ok && !result.busy) fail(result.error?.message || 'Değişiklik geri alınamadı.');
   });
 
-  return { add, rename, remove, moveUnder, reorder, moveTasks, busy, fail, notice: notice && { ...message, undo }, dismiss: () => setNotice(null) };
+  return { add, rename, remove, inPlace, moveUnder, reorder, moveTasks, busy, fail, notice: notice && { ...message, undo }, dismiss: () => setNotice(null) };
 }

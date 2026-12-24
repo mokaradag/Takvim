@@ -238,8 +238,8 @@ test('Gantt türetilmiş süzgeçler fasetler, arama, öncelik, sorumlu, durum, 
     enter(document.querySelector('.topbar-search input'), 'GAMA');
     assertRows(['c']);
     click(button('Kritik'));
-    assertRows([]);
-    assert.equal(document.querySelectorAll('.gantt-bar.is-critical').length, 0);
+    assertRows(['c']);
+    assert.equal(document.querySelectorAll('.gantt-bar.is-critical').length, 1);
     click(button('Tümü'));
     assertRows(['c']);
     assert.equal(document.querySelectorAll('.gantt-bar.is-critical').length, 1);

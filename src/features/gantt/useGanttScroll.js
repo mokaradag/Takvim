@@ -161,11 +161,15 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
     };
 
     keepCentre();
+    // Alan genişleyince kaydırma olayı gelmez, ama ortadaki gün değişir.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(keepCentre);
+    observer?.observe(element);
     element.addEventListener('scroll', keepCentre, { passive: true });
     element.addEventListener('mousedown', down);
     element.addEventListener('click', swallow, true);
     return () => {
       stop();
+      observer?.disconnect();
       element.removeEventListener('scroll', keepCentre);
       element.removeEventListener('mousedown', down);
       element.removeEventListener('click', swallow, true);

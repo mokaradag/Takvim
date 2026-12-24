@@ -12,7 +12,8 @@ const TABS = [
 
 /**
  * Tek projenin sayfası. Açılan sekme kapanana kadar yerinde kalır; tanımdaki
- * kaydedilmemiş değişiklik sekme değişince silinmez.
+ * kaydedilmemiş değişiklik, Ekip'in sıralaması ve süren kayıt sekme değişince
+ * silinmez. `active` olmayan sekme pencere açmaz ve toplamlarını yenilemez.
  * @param {React.ReactNode} props.definition tanım sekmesinin içeriği
  */
 export function ProjectPage({ row, todayKey, definition, onBack, onOpenView }) {
@@ -32,8 +33,8 @@ export function ProjectPage({ row, todayKey, definition, onBack, onOpenView }) {
     tabs.current.querySelectorAll('[role="tab"]')[at].focus();
   };
   const content = {
-    ozet: <ProjectOverview row={row} onOpenNode={(nodeId) => onOpenView('yapi', { nodeId })} />,
-    ekip: tab === 'ekip' && <ProjectTeam todayKey={todayKey} />,
+    ozet: <ProjectOverview active={tab === 'ozet'} row={row} onOpenNode={(nodeId) => onOpenView('yapi', { nodeId })} />,
+    ekip: <ProjectTeam active={tab === 'ekip'} todayKey={todayKey} />,
     tanim: isValidElement(definition) ? cloneElement(definition, { active: tab === 'tanim' }) : definition
   };
   return (

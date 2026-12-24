@@ -427,7 +427,7 @@ test('masaüstü araç çubuğu tek satırdır, dar genişlikte kurumsal açıl�
   );
   assert.match(
     controls,
-    /if \(compactLayout\) \{[\s\S]*?\{controls\('compact'\)\}[\s\S]*?\);\s*\}\s*return controls\('direct'\);/
+    /if \(compactLayout\) \{\s*return <CompactFilters [^>]*>\{controls\('compact'\)\}<\/CompactFilters>;\s*\}\s*return controls\('direct'\);/
   );
 
   // Satır başındaki kural: ortak filtre şeridinin :is() listesindeki geçiş değil.

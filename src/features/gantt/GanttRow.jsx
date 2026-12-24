@@ -84,7 +84,9 @@ function TaskMarks({ task, chart, schedule, snapshot, draft, selected, editable,
     && (snapshot.plannedStart !== task.plannedStart || snapshot.plannedFinish !== task.plannedFinish)
     ? axisSpan(axis, snapshot.plannedStart, snapshot.plannedFinish) : null;
   const moved = draft && { ...task, ...draft };
-  const ghost = moved && taskMark(axis, moved);
+  const drawn = moved && taskMark(axis, moved);
+  // Eksenin dışına taşınan taslak kenara yapıştırılmaz.
+  const ghost = drawn && !drawn.hidden && (drawn.point || drawn.w > 0) ? drawn : null;
   const { after, start } = labelPosition(mark, linked, tail, due);
   const name = task.milestone ? null : task.sorumlu?.[0] && `${task.sorumlu[0]}${task.sorumlu.length > 1 ? ` +${task.sorumlu.length - 1}` : ''}`;
 
@@ -125,7 +127,7 @@ function TaskMarks({ task, chart, schedule, snapshot, draft, selected, editable,
           </Label>
         </>
       )}
-      {!ghost && mark && !mark.hidden && (mark.point || mark.w > 0) && (selected
+      {!moved && mark && !mark.hidden && (mark.point || mark.w > 0) && (selected
         ? <Label axis={axis} strong from={editable ? after + 7 : after} back={start}>{axisRange(task.plannedStart, task.plannedFinish)}</Label>
         : layout.labels && axis.zoom > 4 && (name || mark.point) && <Label axis={axis} from={after} back={start}>{mark.point ? fmtAxisDate(task.plannedFinish) : name}</Label>)}
     </>
@@ -140,7 +142,7 @@ function BranchMarks({ row, chart }) {
   return (
     <>
       <Tooltip asChild delay={260} title={row.branch.name} content={<GanttBranchTip summary={summary} />}>
-        <span className="plan-summary" style={{ left: x, width: w }}><i style={{ width: `${summary.progress || 0}%` }} /></span>
+        <span className="plan-summary" style={{ left: x, width: w }}><i style={{ width: `${summary.fill ?? summary.progress ?? 0}%` }} /></span>
       </Tooltip>
       {!row.open && chart.layout.labels && <Label axis={chart.axis} from={x + w} back={x}>{summary.total} görev{summary.progress != null && `, %${summary.progress}`}</Label>}
     </>

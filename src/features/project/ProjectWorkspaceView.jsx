@@ -33,7 +33,7 @@ export function ProjectWorkspaceView({ tree = false, ...props }) {
 }
 
 function Projects({ tree, listView, onListViewChange, onNavigate }) {
-  const { projects, selectedProject: project, selectWorkspace } = useWorkspace();
+  const { projects, tasks: projectTasks, selectedProject: project, selectWorkspace } = useWorkspace();
   const { baselines, taskBaselineSnapshots, calendars, canCreateProjects, isSystemAdmin } = useAppState();
   const people = useAllPeople();
   const tasks = useAllTasks();
@@ -42,9 +42,11 @@ function Projects({ tree, listView, onListViewChange, onNavigate }) {
   const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const [creating, setCreating] = useState(false);
   const today = useMemo(() => parseDate(todayKey), [todayKey]);
+  // Tek proje açıkken satırı yalnız kendi görevlerinden okunur; portföyün geri kalanı taranmaz.
+  const rowTasks = project ? projectTasks : tasks;
   const rows = useMemo(
-    () => projectRows({ projects: [...projects].sort(compareProjects), tasks, people, schedule, baselines, snapshots: taskBaselineSnapshots, calendars, todayKey }),
-    [projects, tasks, people, schedule, baselines, taskBaselineSnapshots, calendars, todayKey]
+    () => projectRows({ projects: [...projects].sort(compareProjects), tasks: rowTasks, people, schedule, baselines, snapshots: taskBaselineSnapshots, calendars, todayKey }),
+    [projects, rowTasks, people, schedule, baselines, taskBaselineSnapshots, calendars, todayKey]
   );
   const row = (id) => rows.find((item) => item.project.id === id);
 

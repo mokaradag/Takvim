@@ -807,16 +807,3 @@ test("tahsissiz proje ve kök adayı çakışmadan önce reddedilir; tahsisli ol
     assert.match(await probe(changes, MISSING_TASK_ID), /^200 /);
   } finally { await stack.dispose(); }
 });
-
-test('taşıma konumu yalnız sürümlü ve sınırlı bir projeye bağlanır', async () => {
-  const { findCommitChangeIssue } = await import('../src/server/repository/commitChangeValidation.js');
-  const version = 'AAAAAAAAAAE=';
-  const node = { id: WBS_ID, version, children: 0 };
-  const changes = { wbsUpserts: [{ ...validChanges().wbsUpserts[0], version }] };
-  const check = (wbsPlacement) => findCommitChangeIssue({ ...changes, wbsPlacement });
-  assert.equal(check([node]), null);
-  for (const invalid of [[], [null], [node, node], [{ ...node, version: 'bozuk' }], [{ ...node, id: 'bozuk' }], [{ ...node, children: -1 }], Array(1001).fill(node)]) {
-    assert.equal(check(invalid)?.path, 'wbsPlacement');
-  }
-  assert.equal(findCommitChangeIssue({ wbsPlacement: [node] })?.path, 'wbsPlacement');
-});

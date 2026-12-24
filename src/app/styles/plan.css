@@ -1660,9 +1660,15 @@ button.plan-fold:hover {
     forced-color-adjust: none;
   }
 
-  .gantt-row.is-active .gantt-table {
+  .gantt-row.is-active .gantt-table,
+  .wbs-row.is-active,
+  [role="treegrid"]:focus-visible:not([aria-activedescendant]) .gantt-head .gantt-table {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
 
+  .gantt-divider:focus-visible::after {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
 }

@@ -533,9 +533,9 @@ export default function AppShell() {
             <h1 className="hero-title">{meta.title}</h1>
             {projectContextVisible ? (
               <div className="topbar-line">
-                <div key={view}>
-                  <div className="sub">{meta.sub}</div>
-                  <div key={selectedProject.id} className="sub topbar-project" title={projectDisplayName(selectedProject)}>
+                <div key={`${view}:${selectedProject.id}`}>
+                  <div className="sub topbar-turn" aria-hidden="true">{selectedProject.code || selectedProject.name}</div>
+                  <div className="sub topbar-project" title={projectDisplayName(selectedProject)}>
                     <span className="sr-only">Seçili proje: </span>
                     {selectedProject.code && <b className="topbar-project-code">{selectedProject.code}</b>}
                     <span className="topbar-project-name">{selectedProject.name}</span>

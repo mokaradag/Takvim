@@ -37,7 +37,7 @@ function openCalendar(t, { tasks = TASKS, tweaks = {}, now = new Date(2026, 11, 
   }
   const view = mountDom(Screen, {}, state);
   t.after(() => view.unmount());
-  return { host: view.host, calls };
+  return { host: view.host, calls, state, view };
 }
 const items = (host, id) => [...host.querySelectorAll(`.cal-item[data-task-id="${id}"]`)];
 const place = (node) => ['--from', '--days', '--lane'].map((name) => Number(node.style.getPropertyValue(name)));
@@ -92,8 +92,8 @@ test('çizilen ve sayılan işlerin toplamı on bin görevde de tutar', () => {
 test('takvim termine göre açılır; geciken ve biten iş yalnız renkle anlatılmaz', (t) => {
   const { host } = openCalendar(t);
   assert.deepEqual(items(host, 'uzun').map(place), [[3, 1, 0]], '24 Aralık perşembedir');
-  assert.equal(items(host, 'gec')[0].getAttribute('aria-label'), 'Geciken rapor, Geciken, Aviyonik');
-  assert.equal(items(host, 'biten')[0].getAttribute('aria-label'), 'Biten onay, Tamamlandı, Aviyonik');
+  assert.equal(items(host, 'gec')[0].getAttribute('aria-label'), 'Geciken rapor, Geciken, Aviyonik, 3 Aralık 2026 Perşembe');
+  assert.equal(items(host, 'biten')[0].getAttribute('aria-label'), 'Biten onay, Tamamlandı, Aviyonik, 18 Aralık 2026 Cuma');
   assert.equal(cell(host, '2026-12-16').classList.contains('today'), true);
   assert.equal(host.querySelector('.calendar-undated').textContent, '1 görevin termini yok');
 });
@@ -208,4 +208,24 @@ test('yoğun günün görevleri panelin kaydırma alanında kademeli çizilir', 
   click(cell(host, '2026-12-18').querySelector('button'));
   assert.equal(popover().querySelectorAll('li').length, 100);
   assert.ok(root === popover());
+});
+
+/* ── Gün listesi ve yenileme ─────────────────────────────────── */
+
+test('açılamayan görev günün listesinde nedenini yazar ve odağı satırında tutar', async (t) => {
+  const { host, state } = openCalendar(t);
+  state.actions.openTask = async () => ({ ok: false, error: { message: 'Görev açılamadı.' } });
+  click(cell(host, '2026-12-18'));
+  const line = popover().querySelector('.cal-day-list button, ul button, li button');
+  act(() => line.focus());
+  await act(async () => { line.click(); });
+  assert.ok(popover(), 'liste açık kalır');
+  assert.match(popover().querySelector('[role="alert"]').textContent, /Görev açılamadı/);
+  assert.ok(popover().contains(document.activeElement));
+});
+
+test('başlangıcı çözülemeyen işin planı bitiş gününde görünür', () => {
+  const { spans, undated } = calendarSpans([task('a', 'Yarım plan', { plannedStart: '2026-02-30', plannedFinish: '2026-12-18' })], 'plan');
+  assert.deepEqual(spans.map(({ start, finish }) => [start, finish]), [['2026-12-18', '2026-12-18']]);
+  assert.equal(undated, 0);
 });

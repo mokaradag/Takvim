@@ -10,7 +10,6 @@ import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { resolveTaskCalendar } from '../../scheduling/calendars';
 import { diffDays, fmtISO, parseDate } from '../../scheduling/dates';
-import { calculateTaskDateRange } from '../../scheduling/metrics';
 import { useAllProjects, useAllTasks, useAllWbs, useCalendars, usePlanningBaselines, useSessionContext, usePeople, usePortfolioSchedule, useProjects, useTaskActions, useTasks, useWorkspace, useWorkspaceWbs } from '../../state/hooks';
 import { ScheduleChangeDialog } from '../schedule-change/ScheduleChangeDialog.jsx';
 import { taskColumnOptions } from '../tasks/taskColumnOptions.jsx';
@@ -29,7 +28,7 @@ import { GanttViewMenu } from './GanttViewMenu.jsx';
 import { arrowLabel, arrowPath, isArrowVisible } from './ganttArrows.js';
 import { ganttAssigneeGroup } from './ganttAssignees.js';
 import { createGanttColumnFilters, ganttMatchesDerivedFilters } from './ganttColumnFilters.js';
-import { baselineSnapshots, planTotals } from './ganttFigures.js';
+import { baselineSnapshots, ganttRange, planTotals } from './ganttFigures.js';
 import { criticalLinkSets, ganttLinks, rightLinkedTasks, successorIndex, taskChain } from './ganttLinks.js';
 import { planChangeBlock } from './ganttPlanChange.js';
 import { GANTT_GROUPINGS, branchIds, closedAtLevel, ganttOutline, ganttRows, ganttTaskOrder, levelOfClosed, outlineDepth } from './ganttRows.js';
@@ -128,7 +127,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
   const [customRange, setCustomRange] = useState(null);
   const [layers, setLayers] = useState({ view: layout.id, values: NOTHING });
   const [activeId, setActiveId] = useState(null);
-  const [chainShown, setChainShown] = useState(false);
+  const [chainFor, setChainFor] = useState(null);
   const [tableDraft, setTableDraft] = useState(null);
   const [menu, setMenu] = useState(null);
   const [panel, setPanel] = useState(null);
@@ -159,7 +158,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
   );
 
   const filtering = scope !== 'all' || Boolean(query.trim()) || Object.values(filters).some(isFilterActive);
-  const inScope = useCallback((task) => (scope === 'open' ? task.status !== 'done' : scope === 'critical' ? task.status !== 'done' && Boolean(schedules[task.id]?.isCritical) : true)
+  const inScope = useCallback((task) => (scope === 'open' ? task.status !== 'done' : scope === 'critical' ? Boolean(schedules[task.id]?.isCritical) : true)
     && ganttMatchesDerivedFilters(task, filters, schedules[task.id], parseDate(todayKey)), [scope, filters, schedules, todayKey]);
   const matches = useMemo(() => {
     if (!filtering) return null;
@@ -187,7 +186,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
   const show = useMemo(() => ({
     critical: true, due: true, baseline: layout.baseline, links: layout.links === 'all', ...(layers.view === layout.id ? layers.values : NOTHING)
   }), [layout, layers]);
-  const automatic = useMemo(() => calculateTaskDateRange(show.baseline && snapshots.size ? tasks.concat([...snapshots.values()]) : tasks, { paddingDays: 3, fallbackStart: parseDate(todayKey), fallbackDays: 30 }), [tasks, todayKey, show.baseline, snapshots]);
+  const automatic = useMemo(() => ganttRange(tasks, show.baseline ? [...snapshots.values()] : [], { paddingDays: 3, fallbackStart: parseDate(todayKey), fallbackDays: 30 }), [tasks, todayKey, show.baseline, snapshots]);
   const range = customRange || automatic;
   const startKey = fmtISO(range.start);
   const endKey = fmtISO(range.end);
@@ -216,6 +215,8 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
   const activeIndex = rowIndex.get(String(activeId));
   const selected = activeIndex == null ? null : taskById.get(String(activeId)) || null;
   const successors = useMemo(() => successorIndex(tasks), [tasks]);
+  // Zincir, istendiği göreve bağlıdır; başka görev seçilince kapanır.
+  const chainShown = Boolean(selected) && chainFor === selected.id;
   const chain = useMemo(
     () => (selected && (layout.links === 'chain' || chainShown) ? taskChain(selected.id, taskById, successors) : null),
     [selected, layout.links, chainShown, taskById, successors]
@@ -338,10 +339,10 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
       items: [
         { label: 'Görevi aç', icon: Icons.ArrowRight, hint: 'Enter', onSelect: () => openTask(task) },
         { label: 'Tarihleri değiştir', icon: Icons.Calendar, tone: 'teal', disabled: block, onSelect: () => editPlan(task, anchor) },
-        requestsDue(task, rights) && { label: 'Termin değişikliği iste', icon: Icons.Send, tone: 'violet', onSelect: () => setDueRequest({ task, rights }) },
+        requestsDue(task, rights) && { label: 'Termin değişikliği iste', icon: Icons.Send, tone: 'violet', onSelect: () => setDueRequest({ id: task.id }) },
         hasNodes && { label: 'Başka düğüme taşı', icon: Icons.Hierarchy, tone: 'amber', disabled: rights.ok && rights.canChooseWbs ? null : 'Proje yetkisi ister', onSelect: () => movePlanNode(task, anchor) },
         linked && layout.links !== 'chain' && null,
-        linked && layout.links !== 'chain' && { label: chainShown ? 'Zinciri kapat' : 'Zinciri öne çıkar', icon: Icons.Link, tone: 'blue', onSelect: () => setChainShown(!chainShown) }
+        linked && layout.links !== 'chain' && { label: chainFor === task.id ? 'Zinciri kapat' : 'Zinciri öne çıkar', icon: Icons.Link, tone: 'blue', onSelect: () => setChainFor(chainFor === task.id ? null : task.id) }
       ].filter((item) => item !== false)
     });
   };
@@ -352,10 +353,13 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
     clear: () => { treeRef.current?.focus({ preventScroll: true }); setActiveId(null); }
   };
 
+  // Sekme durağı olmayan düğmeye basınca tarayıcı odağı ona verir; oklar çalışsın diye ağaca döner.
+  const focusTree = () => treeRef.current?.focus({ preventScroll: true });
   const onClick = (event) => {
-    if (event.target.closest('.gantt-jumps')) return;
+    if (event.target.closest('.gantt-divider-track')) return;
+    if (event.target.closest('.gantt-jumps')) { focusTree(); return; }
     const foldButton = event.target.closest('[data-fold]');
-    if (foldButton) { fold(foldButton.dataset.fold); return; }
+    if (foldButton) { focusTree(); fold(foldButton.dataset.fold); return; }
     const element = event.target.closest('[data-row]');
     if (!element) { if (!event.target.closest('[role="columnheader"]')) setActiveId(null); return; }
     const row = rows[rowIndex.get(element.dataset.row)];
@@ -421,6 +425,14 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
     event.preventDefault();
     handle();
   };
+
+  // Termin isteği canlı görevle çalışır; görev ya da istek yetkisi kalkınca pencere kapanır.
+  const dueTask = dueRequest && taskById.get(String(dueRequest.id));
+  const dueRights = dueTask && actions.accessTo(dueTask);
+  const dueOpen = Boolean(dueTask) && requestsDue(dueTask, dueRights);
+  useEffect(() => {
+    if (dueRequest && !dueOpen) setDueRequest(null);
+  }, [dueRequest, dueOpen]);
 
   const closeEditor = () => setEditor((current) => current === editor ? null : current);
   const level = useMemo(() => panel?.kind === 'view' && grouping === 'yapi' ? levelOfClosed(outline, closed) : null, [panel, grouping, outline, closed]);
@@ -521,6 +533,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
           value={filters[openFilter.column.key]}
           onChange={(value) => changeFilter(openFilter.column.key, value)}
           onClose={() => setOpenFilter(null)}
+          focusOnOpen
           sort={sort.key === openFilter.column.key ? sort.dir : null}
           onSort={(dir) => setSort({ key: openFilter.column.key, dir })}
           numericMin={openFilter.column.min}
@@ -530,7 +543,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
       )}
       {menu && <ActionMenu anchor={menu.anchor} label={`${menu.task.task} eylemleri`} items={menu.items} onClose={() => setMenu(null)} restoreFocusRef={treeRef} />}
       {panel?.kind === 'warnings' && (
-        <AnchoredPopover anchor={panel.anchor} align="end" label="Çizelge notları" className="plan-notes" onClose={() => setPanel(null)}>
+        <AnchoredPopover anchor={panel.anchor} align="end" label="Çizelge notları" className="plan-notes" onClose={() => setPanel(null)} restoreFocusRef={treeRef}>
           <ul>{warnings.map(({ text, projects: names }) => <li key={text}>{text}{portfolio && names.length > 0 && <small>{names.slice(0, 4).join(', ')}{names.length > 4 && ` ve ${names.length - 4} proje daha`}</small>}</li>)}</ul>
         </AnchoredPopover>
       )}
@@ -551,22 +564,23 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
           anchor={editor.anchor} task={editor.task} change={editor.change} calendar={calendarOf(editor.task)} snapshot={snapshots.get(editor.task.id)} context={context}
           busy={actions.busy} restoreFocusRef={treeRef} onSave={actions.savePlan} onClose={closeEditor}
           onDraft={(change) => setEditor((current) => current === editor ? { ...current, change } : current)}
-          onRequestDue={requestsDue(editor.task, actions.accessTo(editor.task)) ? () => { setDueRequest({ task: editor.task, rights: actions.accessTo(editor.task) }); } : null}
+          onRequestDue={requestsDue(editor.task, actions.accessTo(editor.task)) ? () => setDueRequest({ id: editor.task.id }) : null}
         />
       )}
       {editor?.kind === 'wbs' && (
         <GanttMovePicker key={editor.task.id} anchor={editor.anchor} task={editor.task} options={nodeOptions} busy={actions.busy} restoreFocusRef={treeRef} onMove={actions.moveTo} onClose={closeEditor} />
       )}
-      {dueRequest && (
+      {dueOpen && (
         <ScheduleChangeDialog
-          task={dueRequest.task}
+          task={dueTask}
           onCancel={() => setDueRequest(null)}
           onSubmit={async (input) => {
             const result = await submitScheduleChange(input);
-            if (result?.ok) actions.notify({ text: 'Tarih değişikliği isteği gönderildi.' });
+            // İstek gidince plan düzenleyicisine dönülmez; vazgeçince taslak yerindedir.
+            if (result?.ok) { closeEditor(); actions.notify({ text: 'Tarih değişikliği isteği gönderildi.' }); }
             return result;
           }}
-          fields={dueRequest.rights.canControlSchedule && !dueRequest.rights.canEditTargetFinish ? ['targetFinish'] : null}
+          fields={dueRights.canControlSchedule && !dueRights.canEditTargetFinish ? ['targetFinish'] : null}
         />
       )}
     </section>

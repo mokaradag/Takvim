@@ -86,13 +86,21 @@ export function personLoad(tasks, frame, daysOf, today) {
     const peak = Math.max(...days.map((items) => items.length));
     return {
       peak,
-      peakDay: index * 7 + days.findIndex((items) => items.length === peak),
       items: [...new Set(days.flat())],
       clashes: collisions,
       clash: collisions[0] || null
     };
   });
   return { daily, weeks, clashes, peak: Math.max(...weeks.map((week) => week.peak)) };
+}
+
+/**
+ * Haftaların en dolu gününde `belongs` işlerinin sayısı. Tepeye birden çok gün
+ * ulaşıyorsa payın en yüksek olduğu gün okunur.
+ */
+export function peakShare({ weeks, daily }, belongs) {
+  return weeks.map(({ peak }, index) => Math.max(0, ...daily.slice(index * 7, index * 7 + 7)
+    .map((items) => (items.length === peak ? items.filter(belongs).length : 0))));
 }
 
 /** Yakın görevler: en yakın ilgili tarih, sonra görev adı. */

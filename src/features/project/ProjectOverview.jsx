@@ -5,6 +5,7 @@ import { Icons } from '../../components/icons';
 import { Avatar } from '../../components/ui';
 import { InfoButton } from '../../components/ui-extras';
 import { buildWbsTree, selectProjectWbs, selectTasksByProject, selectWbsRollupIndex } from '../../domain/selectors/index.js';
+import { useGizliykenBeklet } from '../../hooks/useGizliykenBeklet.js';
 import { diffDays, fmt } from '../../scheduling/dates';
 import { getStatus } from '../../scheduling/metrics';
 import { useAllTasks, useAllWbs, usePortfolioSchedule } from '../../state/hooks';
@@ -13,6 +14,7 @@ import { TaskLine, TaskMark, useHome } from '../dashboard/widgets/parts.jsx';
 import { dateRange, varianceText } from '../gantt/ganttFigures.js';
 import { wbsNodeFigures } from '../wbs/wbsNodeFigures.js';
 import { Meter } from '../wbs/WbsRow.jsx';
+import { criticalGap } from './projectRows.js';
 
 const UPCOMING = 8;
 const isOpen = (task) => task.status !== 'done';
@@ -33,13 +35,14 @@ function Count({ label, title, items, late = false, find }) {
  * Projenin durumu: sayılar, ana dallar ve yaklaşan teslimler. Hiçbir değer
  * ayrıca saklanmaz; hepsi projenin görevlerinden ve planından okunur.
  */
-export function ProjectOverview({ row, onOpenNode }) {
-  const { project } = row;
+export function ProjectOverview({ active = true, row: current, onOpenNode }) {
   const root = useRef(null);
-  const { today } = useHome();
-  const allTasks = useAllTasks();
-  const allWbs = useAllWbs();
-  const schedules = usePortfolioSchedule()?.tasks;
+  const row = useGizliykenBeklet(current, active);
+  const { project } = row;
+  const today = useGizliykenBeklet(useHome().today, active);
+  const allTasks = useGizliykenBeklet(useAllTasks(), active);
+  const allWbs = useGizliykenBeklet(useAllWbs(), active);
+  const schedules = useGizliykenBeklet(usePortfolioSchedule()?.tasks, active);
   const tasks = useMemo(() => selectTasksByProject(allTasks, project.id), [allTasks, project.id]);
   const wbs = useMemo(() => selectProjectWbs(allWbs, project.id), [allWbs, project.id]);
   const roots = useMemo(() => topBranches(buildWbsTree(wbs)), [wbs]);
@@ -62,7 +65,7 @@ export function ProjectOverview({ row, onOpenNode }) {
         <Count label="Açık" title="Açık görevler" items={open} find={pick(isOpen)} />
         <Count label="Geciken" title="Geciken görevler" items={row.lateTasks} find={pick((task, model) => getStatus(task, model.today).id === 'overdue')} late />
         {row.critical == null
-          ? row.total > 0 && <div><dt>Kritik yolda <InfoButton title="Kritik yol">{row.partial ? 'Bütün görevleri görünmeyen projede kritik yol hesaplanmaz.' : 'Çizelge hesaplanamadı. Plan tarihlerini ve bağımlılıkları denetleyin.'}</InfoButton></dt><dd>—</dd></div>
+          ? row.total > 0 && <div><dt>Kritik yolda <InfoButton title="Kritik yol">{criticalGap(row)}</InfoButton></dt><dd>—</dd></div>
           : <Count label="Kritik yolda" title="Kritik yoldaki açık görevler" items={critical} find={pick((task, model) => isOpen(task) && model.schedules?.[task.id]?.isCritical)} />}
         {row.progress != null && <div><dt>İlerleme</dt><dd className="project-progress"><Meter value={row.progress} /></dd></div>}
         {row.start && <div><dt>Plan</dt><dd>{dateRange(row.start, row.finish)}</dd></div>}

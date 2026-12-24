@@ -13,7 +13,7 @@ const titleOf = (status) => BOARD_STAGES.find((stage) => stage.status === status
  * Yetki kararı görev penceresinin kullandığı ilkedendir ve sunucu ayrıca
  * doğrular. Gerçekleşen tarihi silecek değişikliğin onayını görev kaydı sorar.
  *
- * @param {(task: object, stage: object) => string|null} [options.explain]
+ * @param {(task: object, stage: object, result?: { moved: boolean }) => string|null} [options.explain]
  *   bırakılan işin neden başka bir sütunda durduğunu ya da aşılan sınırı yazar
  */
 export function useKanbanMoves({ explain, shown } = {}) {
@@ -28,8 +28,15 @@ export function useKanbanMoves({ explain, shown } = {}) {
   const [drag, setDrag] = useState(null);
   const [over, setOver] = useState(null);
   const flashTimer = useRef(null);
-  const operation = useRef(0);
-  useEffect(() => () => { operation.current += 1; clearTimeout(flashTimer.current); }, []);
+  // Görev → son yazma. Başka kartın eylemi ya da yazmasız bir bırakma bekleyen sonucu düşürmez.
+  const writes = useRef(new Map());
+  useEffect(() => {
+    const pending = writes.current;
+    return () => { pending.clear(); clearTimeout(flashTimer.current); };
+  }, []);
+  /** Eşzamanlı kayıtlardan birinin hatası, ötekinin sonucuyla silinmez. */
+  const report = (text, failed = false) => setNotice((shownNotice) => (shownNotice?.failed && shownNotice.text !== text
+    ? { text: `${shownNotice.text} ${text}`, failed: true } : { text, failed }));
 
   /** Durum değişikliğini engelleyen neden; engel yoksa `null`. */
   const blockOf = useCallback((task, status = 'in_progress') => {
@@ -38,33 +45,35 @@ export function useKanbanMoves({ explain, shown } = {}) {
   }, []);
 
   const move = async (task, stage) => {
-    const current = ++operation.current;
     if (!latest.current.shown.includes(task)) {
       setNotice({ text: 'Görev değişti. Güncel karttan yeniden seçin.', failed: true });
       return;
     }
-    setNotice(null);
-    setSaid('');
     if (boardStatus(task) === stage.status) {
-      const text = explain?.(task, stage);
+      const text = explain?.(task, stage, { moved: false });
       if (text) setNotice({ text });
       return;
     }
     const block = blockOf(task, stage.status);
     if (block) { setNotice({ text: block, failed: true }); return; }
+    setNotice(null);
+    setSaid('');
+    const write = {};
+    writes.current.set(task.id, write);
     const result = await updateTask(task.id, { status: stage.status });
-    if (operation.current !== current) return;
+    if (writes.current.get(task.id) !== write) return;
+    writes.current.delete(task.id);
     if (result?.error?.code === 'DATABASE_UNAVAILABLE') {
-      setNotice({ text: 'Kayıt sonucu doğrulanamadı. Verileri yenileyin.', failed: true });
+      report('Kayıt sonucu doğrulanamadı. Verileri yenileyin.', true);
       return;
     }
     if (result?.ok === false) {
-      if (!result.cancelled) setNotice({ text: result.error?.message || 'Görevin durumu değiştirilemedi.', failed: true });
+      if (!result.cancelled) report(result.error?.message || 'Görevin durumu değiştirilemedi.', true);
       return;
     }
     const saved = result?.value?.taskUpserts?.find((item) => item.id === task.id);
     if (!saved && result?.value != null) {
-      setNotice({ text: 'Kayıt sonucu doğrulanamadı. Verileri yenileyin.', failed: true });
+      report('Kayıt sonucu doğrulanamadı. Verileri yenileyin.', true);
       return;
     }
     if (!saved || boardStatus(saved) !== stage.status) {
@@ -72,14 +81,14 @@ export function useKanbanMoves({ explain, shown } = {}) {
       if (!record) return;
       const status = boardStatus(record);
       if (status !== boardStatus(task)) {
-        setNotice({ text: `“${record.task}” için kayıtlı durum: ${titleOf(status)}.` });
+        report(`“${record.task}” için kayıtlı durum: ${titleOf(status)}.`);
         return;
       }
-      setNotice({ text: `“${task.task}” için durum değişmedi: ${titleOf(status)}.` });
+      report(`“${task.task}” için durum değişmedi: ${titleOf(status)}.`);
       return;
     }
     const text = latest.current.explain?.(saved, stage);
-    if (text) setNotice({ text });
+    if (text) report(text);
     else setSaid(`“${task.task}” ${titleOf(boardStatus(saved))} durumuna alındı.`);
     setFlashId(task.id);
     clearTimeout(flashTimer.current);

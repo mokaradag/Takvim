@@ -374,8 +374,8 @@ panele menüdeki **Tarihleri değiştir** ile klavyeden ulaşılır. Termin bu p
 
 ### Kritik yol ve bolluk
 
-Hesap ortak zamanlama motorundadır; Gantt yalnızca sonucu gösterir. Kritik sayısı ve **Kritik** süzgeci açık görevleri
-sayar. Çözülemeyen döngü, eksik tarih veya yetki dışı bağımlılık varsa araç çubuğundaki **not** düğmesi hangi görevlerin
+Hesap ortak zamanlama motorundadır; Gantt yalnızca sonucu gösterir. Kritik sayısı açık görevleri sayar;
+**Kritik** süzgeci tamamlanan kritik görevleri de gösterir. Çözülemeyen döngü, eksik tarih veya yetki dışı bağımlılık varsa araç çubuğundaki **not** düğmesi hangi görevlerin
 neden hesaba girmediğini yazar.
 
 ### Büyük projeler

@@ -24,7 +24,7 @@ const grip = (part) => document.querySelector(`[data-grip="${part}"]`);
 /** Sürükler, bırakmaz. */
 function pull(part, days, options = {}) {
   fire(grip(part), 'pointerdown', { clientX: 400, clientY: 100, ...options });
-  fire(window, 'pointermove', { clientX: 400 + days * DAY, clientY: 100 });
+  fire(window, 'pointermove', { buttons: 1, clientX: 400 + days * DAY, clientY: 100 });
 }
 const drop = (days) => fire(window, 'pointerup', { clientX: 400 + days * DAY, clientY: 100 });
 const editor = () => document.querySelector('.plan-editor');
@@ -47,7 +47,7 @@ test('çubuk sürüklenince yeni tarihler görünür, bırakınca onay paneli a�
   assert.equal(field('Planlanan bitiş').value, '16 Tem 2026');
   assert.match(editor().textContent, /Süre 5 iş günü, değişmez\./);
   assert.match(editor().textContent, /Termin 13 Tem olarak kalır; yeni bitiş terminden sonra\./);
-  assert.match(editor().textContent, /Bu bitişle sınırını aşan ardıl: “Kart üretimi”\. Tarihleri kendiliğinden kaymaz\./);
+  assert.match(editor().textContent, /Yeni plan tarihleriyle ilişkisi ihlal edilen ardıl: “Kart üretimi”\. Tarihleri kendiliğinden kaymaz\./);
 
   await submit();
   assert.equal(saves(calls).length, 1);
@@ -79,7 +79,7 @@ for (const [name, cancel] of [
   ['Escape', () => key('Escape', window)],
   ['iptal edilen işaretçi', () => fire(window, 'pointercancel')],
   ['odağın kaybı', () => fire(window, 'blur')],
-  ['başlangıç yerine geri bırakma', () => { fire(window, 'pointermove', { clientX: 400, clientY: 100 }); drop(0); }]
+  ['başlangıç yerine geri bırakma', () => { fire(window, 'pointermove', { buttons: 1, clientX: 400, clientY: 100 }); drop(0); }]
 ]) {
   test(`sürükleme ${name} ile iptal olur: taslak silinir, panel açılmaz, kayıt gitmez`, (t) => {
     const { calls } = openGantt(t);
@@ -227,4 +227,42 @@ test('sürükleme bırakışındaki tıklama görev penceresini onayın üstüne
   fire(taskRow('Kart çizimi').querySelector('.gantt-bar'), 'click', { detail: 1 });
   assert.ok(editor());
   assert.equal(calls.filter(([name]) => name === 'openTask').length, 0);
+});
+
+test('Escape ile vazgeçilen sürüklemenin bırakış tıklaması görev penceresini açmaz; sonraki tıklama açar', (t) => {
+  const { calls } = openGantt(t);
+  const bar = () => taskRow('Kart çizimi').querySelector('.gantt-bar');
+  select('Kart çizimi');
+  pull('whole', 3);
+  key('Escape', window);
+  drop(3);
+  fire(bar(), 'click', { detail: 1 });
+  assert.equal(calls.filter(([name]) => name === 'openTask').length, 0);
+  fire(bar(), 'pointerdown');
+  fire(window, 'pointerup');
+  fire(bar(), 'click', { detail: 1 });
+  assert.equal(calls.filter(([name]) => name === 'openTask').length, 1);
+});
+
+test('düğme pencere dışında bırakılınca eski sürükleme biter; sonraki tıklama onay açmaz', (t) => {
+  openGantt(t);
+  select('Kart çizimi');
+  pull('whole', 3);
+  assert.ok(document.querySelector('.gantt-ghost'));
+  fire(window, 'pointermove', { buttons: 0, clientX: 540, clientY: 100 });
+  assert.ok(!document.querySelector('.gantt-ghost'));
+  drop(4);
+  assert.ok(!editor());
+});
+
+test('eksenin dışına taşınan taslak kenarda gösterilmez', (t) => {
+  const milestone = { ...TASKS[0], milestone: true, plannedFinish: '2026-07-06', plannedDurationDays: 0 };
+  openGantt(t, { tasks: [milestone, TASKS[1]] });
+  select('Kart çizimi');
+  click(taskRow('Kart çizimi').querySelector('[data-menu]'));
+  click([...document.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent.startsWith('Tarihleri değiştir')));
+  const input = field('Kilometre taşı tarihi') || document.querySelector('.plan-editor .date-input-shell input');
+  enter(input, '02/02/2026');
+  act(() => input.blur());
+  assert.equal(taskRow('Kart çizimi').querySelectorAll('.gantt-ghost').length, 0);
 });

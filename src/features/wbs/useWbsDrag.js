@@ -1,11 +1,15 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { sameRecords } from '../../state/planningIntent.js';
 import { resolveWbsDrop } from './wbsDragPolicy.js';
 
 /** Satırın üst ve alt şeridi kardeş sırası, ortası alt düğüm yapar. */
 const DROP_EDGE = 0.28;
 /** Kapalı dalın üzerinde beklerken kendiliğinden açılma süresi. */
 const HOVER_EXPAND_MS = 650;
+
+/** Görev ya da kişi yenilenince dizi yeniden kurulur; ağaç ancak bir düğüm değişince değişmiş sayılır. */
+const sameTree = (before, wbs) => before === wbs || Boolean(before && before.length === wbs.length && sameRecords(before, wbs));
 
 function dropPosition(event, element) {
   const { top, height } = element.getBoundingClientRect();
@@ -53,7 +57,7 @@ export function useWbsDrag({ enabled, wbs, dropIndex, rowOf, onExpand, onDrop, o
     setGrabbed(null);
   };
   useEffect(() => {
-    if (dragged && (!enabled || origin.current?.wbs !== wbs)) {
+    if (dragged && (!enabled || !sameTree(origin.current?.wbs, wbs))) {
       cancelHover();
       setDrop(null);
       setDragged(null);
@@ -62,7 +66,7 @@ export function useWbsDrag({ enabled, wbs, dropIndex, rowOf, onExpand, onDrop, o
     }
   }, [dragged, enabled, wbs, cancelHover, onInvalid]);
   const target = (event) => {
-    if (origin.current?.wbs !== wbs) return null;
+    if (!sameTree(origin.current?.wbs, wbs)) return null;
     const element = event.target.closest('[data-row]');
     const row = element && rowOf(element.dataset.row);
     if (!row) return null;
@@ -112,7 +116,7 @@ export function useWbsDrag({ enabled, wbs, dropIndex, rowOf, onExpand, onDrop, o
         event.preventDefault();
         const at = target(event);
         end();
-        if (enabled && origin.current?.wbs === wbs && at?.result.ok) onDrop(at.result.move, { x: event.clientX, y: event.clientY });
+        if (enabled && at?.result.ok) onDrop(at.result.move, { x: event.clientX, y: event.clientY });
       },
       onDragEnd: end
     }
