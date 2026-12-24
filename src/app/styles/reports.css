@@ -585,10 +585,11 @@ button.activity-task:hover { text-decoration: underline; text-underline-offset: 
 /* ── Yönetici Raporu sayfası ─────────────────────────────────
    Stüdyo görünür alanı doldurur; bölmeleri kendi içinde kayar. Stüdyonun kendi
    biçimleri tembel yüklenir, buradakiler sayfa iskeleti ve yükleme anınındır. */
+/* Dikey boşluk kaydırma kabında değil Stüdyo'dadır: yapışkan çubuklar görünür alanın kenarına yaslanır. */
 .content-yonetici-raporu:not([hidden]) {
   display: flex;
   flex-direction: column;
-  padding-bottom: 20px;
+  padding-block: 0;
 }
 
 .content-yonetici-raporu > .studio-panel {
@@ -596,6 +597,15 @@ button.activity-task:hover { text-decoration: underline; text-underline-offset: 
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   min-height: 0;
+  padding-block: 24px 20px;
+}
+
+/* Dar ya da kısa ekranda bölmeler alt alta dizilir; Stüdyo içeriği kadar uzar ve sayfa kayar. */
+@media (max-width: 1100px), (max-height: 620px) {
+  .content-yonetici-raporu > .studio-panel { flex-shrink: 0; }
+}
+@media (max-width: 760px) {
+  .content-yonetici-raporu > .studio-panel { padding-block: 14px 16px; }
 }
 
 .studio-panel:focus { outline: none; }

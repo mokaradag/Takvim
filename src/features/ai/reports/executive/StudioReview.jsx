@@ -167,8 +167,8 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
             <h4 id="ers-review-section-title" ref={sectionHeadingRef} tabIndex={-1}>{meta.baslik}</h4>
           </div>
           {canCompare && <div className="seg" role="radiogroup" aria-label="Görünüm">
-            <label className={mode === 'metin' ? 'is-active' : ''}><input type="radio" name="ers-review-mode" checked={mode === 'metin'} onChange={() => setMode('metin')} /><span><Icons.Notes size={13} aria-hidden="true" /> Güncel metin</span></label>
-            <label className={mode === 'fark' ? 'is-active' : ''}><input type="radio" name="ers-review-mode" checked={mode === 'fark'} onChange={() => setMode('fark')} /><span><Icons.Columns size={13} aria-hidden="true" /> Model taslağıyla karşılaştır</span></label>
+            <label className={mode === 'metin' ? 'is-active' : ''}><input type="radio" name="ers-review-mode" checked={mode === 'metin'} onChange={() => setMode('metin')} /><span><Icons.Notes size={13} aria-hidden="true" />Güncel metin</span></label>
+            <label className={mode === 'fark' ? 'is-active' : ''}><input type="radio" name="ers-review-mode" checked={mode === 'fark'} onChange={() => setMode('fark')} /><span><Icons.Columns size={13} aria-hidden="true" />Model taslağıyla karşılaştır</span></label>
           </div>}
         </header>
         <ClaimIssueList issues={sectionIssues(section.kimlik)} label={meta.baslik} readOnly={readOnly || approved || !onKeepIssue} saved={!unsaved}

@@ -40,7 +40,7 @@ import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
  * yapılandırmadan türetir; sayı ya da içerik önizlemesi uydurulmaz.
  */
 
-export const CONFIGURE_PANELS = Object.freeze([
+const CONFIGURE_PANELS = Object.freeze([
   Object.freeze({ id: 'rapor', label: 'Rapor', icon: 'Chart' }),
   Object.freeze({ id: 'kaynaklar', label: 'Kaynaklar', icon: 'Upload' }),
   Object.freeze({ id: 'yapi', label: 'Yapı', icon: 'Hierarchy' }),

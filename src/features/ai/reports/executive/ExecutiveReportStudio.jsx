@@ -45,7 +45,7 @@ import { StageActionSlot, StudioStepper } from './StudioFrame.jsx';
 import { REPORT_TYPE_COVER_LABELS } from './StudioVisuals.jsx';
 import { StudioDraft } from './StudioDraft.jsx';
 import { studioReportPlan } from './studioPlan.js';
-import { resolveStudioView, WORKSHOP_QUERY } from './studioViews.js';
+import { resolveStudioView, WORKSHOP_QUERY } from '../../../reports/studioViews.js';
 import { StudioConfigure } from './StudioConfigure.jsx';
 import { StudioGenerating } from './StudioGenerating.jsx';
 import { StudioReview } from './StudioReview.jsx';

@@ -52,8 +52,8 @@ import { OutlineSources, StudioFootline } from './StudioDraft.jsx';
  */
 
 // Anahat ve bağlamsal panel bu genişliklerin altında belgenin üstüne açılır; CSS aynı sınırları kullanır.
-const OUTLINE_OVERLAY = '(max-width: 1400px)';
-const PANEL_DRAWER = '(max-width: 1240px)';
+export const OUTLINE_OVERLAY = '(max-width: 1400px), (max-height: 620px)';
+export const PANEL_DRAWER = '(max-width: 1240px), (max-height: 620px)';
 const PANEL_TABS = Object.freeze([
   Object.freeze({ id: 'kanit', label: 'Kanıt', icon: 'Link' }),
   Object.freeze({ id: 'bolum', label: 'Bölüm', icon: 'Notes' }),
@@ -1010,8 +1010,8 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
         <ToolButton label={focusMode ? 'Odak kipinden çık' : 'Odak kipi'} active={focusMode} onRun={() => setFocusMode((value) => !value)}>
           {focusMode ? <Icons.Minimize size={14} aria-hidden="true" /> : <Icons.Maximize size={14} aria-hidden="true" />}
         </ToolButton>
-        <button ref={panelTriggerRef} type="button" className="ers-tool ers-panel-trigger" onClick={() => { restorePanelFocus.current = true; setPanelOpen((value) => !value); }} aria-expanded={panelOpen} aria-controls="ers-context-panel">
-          <Icons.Columns size={14} aria-hidden="true" /><span className="ers-tool-text">Panel</span>
+        <button ref={panelTriggerRef} type="button" className="ers-tool ers-panel-trigger" onClick={() => { restorePanelFocus.current = true; setPanelOpen((value) => !value); }} aria-expanded={panelOpen} aria-controls="ers-context-panel" aria-label="Panel">
+          <Icons.Columns size={14} aria-hidden="true" /><span className="ers-tool-text is-optional">Panel</span>
         </button>
       </div>
 
@@ -1553,9 +1553,9 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
         <fieldset className="ers-group">
           <legend>Kapsam</legend>
           <div className="seg">
-            <label className={`${refine.scope === 'bolum' ? ' is-active' : ''}${wholeDisabled ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'bolum'} onChange={() => chooseScope('bolum')} disabled={wholeDisabled} /><span><Icons.Notes size={13} aria-hidden="true" /> Bölümün tamamı</span></label>
-            <label className={`${refine.scope === 'blok' ? ' is-active' : ''}${blockDisabled ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'blok'} disabled={blockDisabled} onChange={() => chooseScope('blok')} /><span><Icons.Menu size={13} aria-hidden="true" /> {blockScopeLabel(refine.blocks)}</span></label>
-            <label className={`${refine.scope === 'secim' ? ' is-active' : ''}${!refine.selection || loading ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'secim'} disabled={!refine.selection || loading} onChange={() => chooseScope('secim')} /><span><Icons.Edit size={13} aria-hidden="true" /> Seçili metin</span></label>
+            <label className={`${refine.scope === 'bolum' ? ' is-active' : ''}${wholeDisabled ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'bolum'} onChange={() => chooseScope('bolum')} disabled={wholeDisabled} /><span><Icons.Notes size={13} aria-hidden="true" />Bölümün tamamı</span></label>
+            <label className={`${refine.scope === 'blok' ? ' is-active' : ''}${blockDisabled ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'blok'} disabled={blockDisabled} onChange={() => chooseScope('blok')} /><span><Icons.Menu size={13} aria-hidden="true" />{blockScopeLabel(refine.blocks)}</span></label>
+            <label className={`${refine.scope === 'secim' ? ' is-active' : ''}${!refine.selection || loading ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'secim'} disabled={!refine.selection || loading} onChange={() => chooseScope('secim')} /><span><Icons.Edit size={13} aria-hidden="true" />Seçili metin</span></label>
           </div>
           {!sectionFits && <p className="ers-hint">Bölüm metni düzeltme boyutu sınırını (32 KiB ileti) aşıyor. Tek paragraftan bir pasaj seçin.</p>}
           {!refine.selection && !refine.blocks && <p className="ers-hint">Pasajı ya da birkaç paragrafı düzenlemek için önce metinde seçim yapın; imleç bir paragraftaysa o paragraf da seçilebilir.</p>}

@@ -5,7 +5,7 @@ import { findElement, mountComponent } from './helpers/clientComponentHarness.mj
 import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
 
 const { default: StudioLazyPanel } = await import('../src/features/reports/StudioLazyPanel.jsx');
-const { default: StudioWorkspace } = await import('../src/features/ai/reports/executive/StudioWorkspace.jsx');
+const { default: StudioWorkspace, OUTLINE_OVERLAY, PANEL_DRAWER } = await import('../src/features/ai/reports/executive/StudioWorkspace.jsx');
 const { ProjectTable } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
 const { RICH_TEXT_SCHEMA, richTextNarrativeKey, richTextSectionKey } = await import('../src/domain/ai/report/reportRichText.js');
 const SOURCE_OPTIONS = { durum: 'acik', sinirlar: { ekBilgi: 8000, belge: 5, dosyaBoyutu: 10485760, toplamBoyut: 31457280, omurDakika: 60 } };
@@ -65,7 +65,7 @@ test('Stüdyo araması seçimin durumunu, düzenlenen bölümü ve geri alma ge�
   const originalGetClientRects = window.Range.prototype.getClientRects;
   const originalGetBoundingClientRect = window.Range.prototype.getBoundingClientRect;
   let drawer = true;
-  window.matchMedia = (query) => ({ matches: drawer && query === '(max-width: 1500px)', addEventListener() {}, removeEventListener() {} });
+  window.matchMedia = (query) => ({ matches: drawer && query === OUTLINE_OVERLAY, addEventListener() {}, removeEventListener() {} });
   window.Range.prototype.getClientRects = () => [];
   window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 0, top: 0, bottom: 0 });
   const section = (kimlik, metin) => ({ kimlik, bloklar: [{ tur: 'paragraf', parcalar: [{ metin }] }] });
@@ -596,9 +596,9 @@ test('daralan bağlamsal panel düzeltme kutusunu etkisiz bırakmaz', async () =
   const listeners = new Set();
   let narrow = true;
   window.matchMedia = (query) => ({
-    get matches() { return query === '(max-width: 1400px)' && narrow; },
+    get matches() { return query === PANEL_DRAWER && narrow; },
     addEventListener(_event, listener) {
-      if (query === '(max-width: 1400px)') listeners.add(listener);
+      if (query === PANEL_DRAWER) listeners.add(listener);
     },
     removeEventListener(_event, listener) { listeners.delete(listener); }
   });
@@ -1084,7 +1084,7 @@ test('kanıt geçersizleşince inceleme yerel anlatıya eski beyan veya onay ba�
 
 test('dar anahattan Bul açıldığında anahat kapanır ve Escape görünür düğmeye döner', () => {
   const matchMedia = window.matchMedia;
-  window.matchMedia = (query) => ({ matches: query === '(max-width: 1500px)', addEventListener() {}, removeEventListener() {} });
+  window.matchMedia = (query) => ({ matches: query === OUTLINE_OVERLAY, addEventListener() {}, removeEventListener() {} });
   const section = { kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Risk özeti' }] }] };
   const draft = { rapor: {}, sunum: { kartlar: [], kaynakNotu: '' }, iddialar: [], kanitlar: [],
     bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: [], aciklamalar: [] }] };
@@ -1217,18 +1217,17 @@ test('kanıt bağları yetkili görev adlarını kullanır ve geçmişte İstanb
 });
 
 test('yapılandırma geçersiz metin alanlarını belirtir ve rıza işlemi sırasında denetimleri kilitler', async () => {
-  const { StudioConfigure } = await import('../src/features/ai/reports/executive/StudioConfigure.jsx');
+  const { mountConfigureStage } = await import('./helpers/studioConfigureHarness.mjs');
   const { defaultStudioConfig } = await import('../src/domain/ai/report/reportStudioConfig.js');
   const config = defaultStudioConfig();
   config.istek.kapsam = { tur: 'projeler', kimlikler: ['PROJE-1'] };
   config.kunye = { baslik: 'Baş\u200Blık', alt_baslik: 'Alt\u200B başlık' };
   config.yazim.yonetici_istegi = 'Metin\u200B';
-  const props = { now: Date.now(), config, options: { modeller: [{ kimlik: 'otomatik' }], kapsam: {
+  const props = { now: Date.now(), initialConfig: config, options: { modeller: [{ kimlik: 'otomatik' }], kapsam: {
     projeler: [{ deger: 'PROJE-1', etiket: 'Birinci proje' }, { deger: 'PROJE-2', etiket: 'İkinci proje' }]
   } } };
-  const view = mountDom(StudioConfigure, props);
+  const view = mountConfigureStage(props);
   try {
-    click(view.host.querySelector('.ers-advanced-toggle'));
     const invalidFields = [...view.host.querySelectorAll('[aria-invalid="true"]')];
     assert.equal(invalidFields.length, 3);
     for (const input of invalidFields) {
@@ -1246,7 +1245,7 @@ test('yapılandırma geçersiz metin alanlarını belirtir ve rıza işlemi sır
 });
 
 test('yapılandırma tarihleri, proje bilgilerini ve eklerin etkin durumunu ayırır, sınırda metni korur', async () => {
-  const { StudioConfigure } = await import('../src/features/ai/reports/executive/StudioConfigure.jsx');
+  const { mountConfigureStage } = await import('./helpers/studioConfigureHarness.mjs');
   const { defaultStudioConfig } = await import('../src/domain/ai/report/reportStudioConfig.js');
   const config = defaultStudioConfig();
   config.istek = { ...config.istek, kapsam: { tur: 'projeler', kimlikler: ['A', 'B'] },
@@ -1260,13 +1259,8 @@ test('yapılandırma tarihleri, proje bilgilerini ve eklerin etkin durumunu ayı
     { deger: 'A', etiket: title, ust: 'P01', erisim: 'okuma' },
     { deger: 'B', etiket: title, ust: 'P02', erisim: 'kismi' }
   ] } };
-  function Fixture() {
-    const [value, onChange] = React.useState(config);
-    return React.createElement(StudioConfigure, { config: value, options, onChange, now: Date.parse('2026-12-02') });
-  }
-  const view = mountDom(Fixture);
+  const view = mountConfigureStage({ initialConfig: config, options, now: Date.parse('2026-12-02') });
   try {
-    click(view.host.querySelector('.ers-advanced-toggle'));
     assert.deepEqual([...view.host.querySelectorAll('input[type="date"]')].map((input) => input.getAttribute('aria-label')), [
       'Raporlama dönemi başlangıcı', 'Raporlama dönemi bitişi', 'Karşılaştırma dönemi başlangıcı', 'Karşılaştırma dönemi bitişi'
     ]);
@@ -1515,7 +1509,7 @@ test('inceleme: işaretli ifade dalgalı çizgiyle gösterilir; kart karar, kapa
 
     const touch = new Event('pointerdown', { bubbles: true });
     Object.defineProperty(touch, 'pointerType', { value: 'touch' });
-    act(() => view.host.querySelector('.ers-review-head').dispatchEvent(touch));
+    act(() => view.host.querySelector('.ers-review-card-head').dispatchEvent(touch));
     assert.equal(ownCard(), null);
     assert.equal(kept.length, 2, 'kanıta gitmek ve kapatmak karar vermez');
   } finally { view.unmount(); }

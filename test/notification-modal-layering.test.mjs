@@ -8,6 +8,7 @@ import postcss from 'postcss';
 import React, { act, useRef } from 'react';
 import { button, click, key, mountDom } from './helpers/clientDomHarness.mjs';
 
+const { OUTLINE_OVERLAY, PANEL_DRAWER } = await import('../src/features/ai/reports/executive/StudioWorkspace.jsx');
 const { ScheduleRequestCenter } = await import('../src/features/schedule-change/ScheduleRequestCenter.jsx');
 const { hasBlockingModal, useModalFocusTrap } = await import('../src/hooks/useModalFocusTrap.js');
 const { DetailDrawer } = await import('../src/features/system-admin/components/DetailDrawer.jsx');
@@ -597,21 +598,24 @@ test('Her odak tuzağının önceliği yüzeyinin görsel katmanına karşılık
     }
   }
   let narrowDrawer;
+  let outlineOverlay = false;
   const narrowPositions = [];
   for (const [, root] of sheets) {
     root.walkAtRules('media', (media) => {
+      if (media.params === OUTLINE_OVERLAY) media.walkDecls('position', (node) => { outlineOverlay ||= node.parent.selector.endsWith('.ers-outline'); });
       const width = /\(max-width:\s*(\d+)px\)/u.exec(media.params);
       if (!width || Number(width[1]) > 1400) return;
       media.walkRules((rule) => {
         if (rule.selectors.some((selector) => targetsClass(selector, 'ers-panel'))) {
           rule.each((node) => { if (node.type === 'decl' && node.prop === 'position') narrowPositions.push(node.value); });
         }
-        if (media.params !== '(max-width: 1400px)') return;
+        if (media.params !== PANEL_DRAWER) return;
         if (!rule.selectors.includes('.ers-panel')) return;
         if (rule.nodes.some((node) => node.prop === 'position' && node.value === 'fixed')) narrowDrawer = rule;
       });
     });
   }
+  assert.ok(outlineOverlay, 'anahat, düzenleyicinin beklediği genişlikte belgenin üstüne açılır');
   assert.ok(narrowDrawer?.nodes.some((node) => node.prop === 'z-index' && node.value === 'var(--z-drawer)'));
   assert.deepEqual([...new Set(narrowPositions)], ['fixed'], 'dar düzende daha sonraki bildirimler açık çekmecenin sabit konumunu bozmamalı');
   const openDrawerPositions = subjectValues(sheets, 'ers-panel', 'position')

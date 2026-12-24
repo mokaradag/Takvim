@@ -7,4 +7,4 @@ export const STUDIO_VIEWS = Object.freeze([
 export const resolveStudioView = (value) => (STUDIO_VIEWS.some((view) => view.id === value) ? value : STUDIO_VIEWS[0].id);
 
 /** Atölye'nin dört bölmesi bu genişliğin altında sığmaz; dar ekranda Belge düzeni kullanılır. */
-export const WORKSHOP_QUERY = '(min-width: 1400px)';
+export const WORKSHOP_QUERY = '(min-width: 1401px) and (min-height: 621px)';

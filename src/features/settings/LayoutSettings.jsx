@@ -4,7 +4,7 @@ import { WIDGET_STYLES, resolveWidgetStyle } from '../dashboard/widgetStyles.js'
 import { CALENDAR_VIEWS, resolveCalendarView } from '../calendar/calendarLayout.js';
 import { PLAN_VIEWS, resolvePlanView } from '../gantt/planViews.js';
 import { KANBAN_VIEWS, resolveKanbanView } from '../kanban/kanbanViews.js';
-import { STUDIO_VIEWS, resolveStudioView } from '../ai/reports/executive/studioViews.js';
+import { STUDIO_VIEWS, resolveStudioView } from '../reports/studioViews.js';
 import { canOpenView, EXECUTIVE_REPORT_VIEW } from '../../components/shell/navigation';
 import { REQUESTS_VIEWS, resolveRequestsView } from '../schedule-change/requestsViews.js';
 import { ACTIVITY_VIEWS, resolveActivityView } from '../reports/activities/activityViews.js';

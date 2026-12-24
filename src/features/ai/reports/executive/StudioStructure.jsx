@@ -247,10 +247,10 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
         {MODE_ITEMS.map((item) => {
           const Icon = Icons[item.icon];
           return <label key={item.value} className={raw.kip === item.value ? 'is-active' : ''}>
-          <input type="radio" name={`${id}-kip-r`} value={item.value} checked={raw.kip === item.value} data-ers-focus={`kip:${item.value}`}
-            disabled={loadingDraft && item.value === 'akilli' && editable} onChange={() => setMode(item.value)} />
-          <span><Icon size={13} aria-hidden="true" />{item.label}</span>
-        </label>;
+            <input type="radio" name={`${id}-kip-r`} value={item.value} checked={raw.kip === item.value} data-ers-focus={`kip:${item.value}`}
+              disabled={loadingDraft && item.value === 'akilli' && editable} onChange={() => setMode(item.value)} />
+            <span><Icon size={13} aria-hidden="true" />{item.label}</span>
+          </label>;
         })}
       </div>
       <small className="ers-hint">{loadingDraft && editable ? 'Akıllı oluşturma, kayıtlı yerleşim kararları okunduktan sonra seçilebilir.' : MODE_HINTS[raw.kip] ?? MODE_HINTS.akilli}</small>

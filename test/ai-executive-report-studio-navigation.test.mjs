@@ -15,6 +15,7 @@ registerHooks({
 
 const { default: ExecutiveReportStudio } = await import('../src/features/ai/reports/executive/ExecutiveReportStudio.jsx');
 const { StudioConfigure } = await import('../src/features/ai/reports/executive/StudioConfigure.jsx');
+const { studioReportPlan } = await import('../src/features/ai/reports/executive/studioPlan.js');
 const { StudioDownload } = await import('../src/features/ai/reports/executive/StudioDownload.jsx');
 const { StudioGenerating } = await import('../src/features/ai/reports/executive/StudioGenerating.jsx');
 const { approveStudioDraft, generateStudioDraft, loadStudioOptions, readStudioDraft, saveStudioDraft } = await import('../src/server/ai/report/reportStudioService.js');
@@ -1012,8 +1013,8 @@ test('kaynaklı üretimden sonra geçici doğrulama hatasında onaylı taslağı
     await studio.get('onGenerate').onGenerate();
     assert.equal(reads, 2);
     assert.equal(studio.get('onSelect').availability.indir, false);
-    assert.equal(studio.find((node) => node.props?.className === 'ers-subtitle'), null);
-    assert.equal(studio.find((node) => node.props?.id === 'ers-title').props.children, 'Yönetici Raporu');
+    assert.equal(studio.find((node) => node.props?.className?.startsWith?.('ers-timer')), null, 'doğrulanamayan taslağın süresi gösterilmez');
+    assert.equal(studio.find((node) => node.props?.id === 'ers-title').props.children, 'Haftalık Faaliyet Raporu', 'doğrulanamayan taslağın başlığı yazılmaz');
     const retry = studio.find((node) => node.props?.action?.label === 'Taslağı yeniden doğrula');
     assert.ok(retry);
     await retry.props.action.onClick();
@@ -1377,11 +1378,7 @@ test('üretim istek gövdesi İstanbul haftası değişse de gösterilen tarih �
   });
   await setImmediate();
   const props = studio.get('onGenerate');
-  const preview = mountComponent(StudioConfigure, props);
-  const shown = findElement(preview.output, (node) => node.props?.size === 'sm' && Object.hasOwn(node.props, 'period'));
-  try {
-    assert.equal(shown?.props?.period, '23–29 Kasım 2026');
-  } finally { preview.unmount(); }
+  assert.equal(props.report.cover.period, '23–29 Kasım 2026');
   now += 2000;
   await props.onGenerate();
   const dates = { baslangic: '2026-11-23', bitis: '2026-11-29' };
@@ -2039,7 +2036,7 @@ test('iptal edilen indirme, onayı kaldırılmış taslağı yüklediğinde boş
     try {
       const button = findElement(view.output, (node) => node.props?.className === 'ers-generate ers-download-button');
       const attempt = button.props.onClick();
-      findElement(view.render(), (node) => node.props?.children === 'İndirmeyi iptal et').props.onClick();
+      findElement(view.render(), (node) => node.props?.className === 'btn ers-download-cancel').props.onClick();
       request.resolve({ ok: false, code: 'REQUEST_CANCELLED', message: 'İndirme iptal edildi.' });
       await attempt;
       assert.equal(findElement(view.render(), (node) => node.props?.className === 'ers-field-error'), null);
@@ -2300,7 +2297,7 @@ test('aynı adlı seçili projelerin çıkarma düğmeleri proje koduyla ayırt 
     { deger: 'a', etiket: 'Pilot Proje', ust: 'P-01' }, { deger: 'b', etiket: 'Pilot Proje', ust: 'P-02' }
   ] } };
   let next;
-  const configure = mountComponent(StudioConfigure, { config, options, now: Date.now(), onChange: (value) => { next = value; } });
+  const configure = mountComponent(StudioConfigure, { report: studioReportPlan({ config, options }), config, options, now: Date.now(), onChange: (value) => { next = value; } });
   const scope = findElement(configure.output, (node) => node.type?.name === 'ScopeField');
   const picker = mountComponent(scope.type, scope.props);
   try {
@@ -2343,14 +2340,14 @@ test('yetki yeniden doğrulanamadığında önceki taslak üretim ekranından ge
       studio.select('yapilandir');
       const pending = studio.get('onGenerate').onGenerate();
       await Promise.race([started.promise, pending.then(() => assert.fail('Yetki denetimi başlamadı.'))]);
-      assert.equal(studio.find((node) => node.props?.className === 'ers-subtitle'), null);
+      assert.equal(studio.find((node) => node.props?.className?.startsWith?.('ers-timer')), null, 'doğrulanamayan taslağın süresi gösterilmez');
       if (cancelled) studio.get('onCancel').onCancel();
       else recheck.resolve(failureResponse('AI_TIMEOUT', 504));
       await pending;
       assert.equal(studio.stage(), 'yapilandir');
       assert.equal(studio.get('onSelect').availability.duzenle, false);
       assert.equal(studio.get('onSelect').availability.incele, false);
-      assert.equal(studio.find((node) => node.props?.className === 'ers-subtitle'), null);
+      assert.equal(studio.find((node) => node.props?.className?.startsWith?.('ers-timer')), null, 'doğrulanamayan taslağın süresi gösterilmez');
     });
   });
 });
