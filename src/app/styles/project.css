@@ -467,6 +467,7 @@
 }
 
 /* ── Tanım sekmesi ──────────────────────────────────────────── */
+
 /* Kimlik alanları içerikleri kadardır; kalan genişlik etiket kataloğunundur. */
 .project-panel.is-tanim { container: project / inline-size; }
 
@@ -663,8 +664,9 @@
 }
 
 /* ── Dar ekran ──────────────────────────────────────────────── */
+
 /* Sütun sayısının azaldığı genişlikte ad ile kod alt alta gelir. */
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .project-table.is-cizelge .project-row > th {
     width: 100%;
     min-width: 0;
@@ -695,7 +697,7 @@
   .is-cizelge .project-name > svg { grid-area: 1 / 3; }
 }
 
-@media (max-width: 760px) {
+@media (width <= 760px) {
   .project-type-select { flex: 1 1 160px; }
   .project-overview, .project-definition { padding-inline: 14px; }
 }
