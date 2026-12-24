@@ -477,7 +477,7 @@ test('dış görev güncellemesi dokunulmamış alanı yeniler; başlık taslağ
     const external = { ...state.selectedTask, version: 'v2', description: 'Dışarıdan gelen not' };
     state.tasks = [external];
     view.editor.render({ ...view.editor.output.props, task: external, tasks: [external], projects: state.projects,
-      assignableProjects: [], people: state.people, currentUser: state.currentUser, scheduleRequests: [] });
+      assignableProjects: [], people: state.people, currentUser: state.currentUser, scheduleRequests: [], nextDraftPlanRef: { current: null } });
     view.drawer.render(view.editor.output.props);
     assert.equal(view.editor.output.props.task.task, 'Başlığa ekledim');
     assert.equal(view.editor.output.props.task.description, 'Dışarıdan gelen not');

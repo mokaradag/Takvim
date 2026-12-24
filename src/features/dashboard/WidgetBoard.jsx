@@ -1,6 +1,7 @@
 'use client';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Icons } from '../../components/icons.jsx';
+import { Segmented } from '../../components/Segmented.jsx';
 import { useReducedMotion } from '../../hooks/useReducedMotion.js';
 import { READY_LAYOUTS, moveWidget, removeWidget, sizeOf } from './widgetCatalog.js';
 import { WIDGET_STYLES } from './widgetStyles.js';
@@ -8,6 +9,7 @@ import { WidgetGlyph } from './widgets/WidgetGlyph.jsx';
 import { WidgetCard } from './widgets/WidgetCard.jsx';
 
 const REORDER_PAUSE_MS = 110;
+const STYLE_OPTIONS = WIDGET_STYLES.map(({ id, label, icon }) => [id, label, Icons[icon]]);
 
 const sizeLabel = (size) => {
   const { columns, rows } = sizeOf(size);
@@ -87,9 +89,7 @@ function EditPanel({ catalog, page, items, onChange, widgetStyle, onWidgetStyleC
       </div>
       <div className="widget-catalog-style">
         <span id="widget-style-label">Biçim</span>
-        <div className="seg" role="group" aria-labelledby="widget-style-label">
-          {WIDGET_STYLES.map((style) => <button key={style.id} type="button" className={widgetStyle === style.id ? 'active' : ''} aria-pressed={widgetStyle === style.id} onClick={() => onWidgetStyleChange(style.id)}>{style.label}</button>)}
-        </div>
+        <Segmented labelledBy="widget-style-label" options={STYLE_OPTIONS} value={widgetStyle} onChange={onWidgetStyleChange} />
       </div>
       {catalog.groups.map((group) => {
         const GroupIcon = Icons[group.icon];

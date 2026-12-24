@@ -170,9 +170,14 @@
 .stage-options input:checked { border: 5.5px solid rgb(255 255 255); }
 
 .stage-options strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
   font-size: 16px;
   font-weight: 650;
 }
+
+.stage-options strong > svg { color: rgb(143 177 245); }
 
 .stage-options em {
   margin-left: 10px;

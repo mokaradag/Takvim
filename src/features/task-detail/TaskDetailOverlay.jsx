@@ -18,7 +18,7 @@ import { normalizeTaskAssigneePatch } from './taskAssigneePatch.js';
 
 function TaskEditor({
   task, creationDraft, tasks, projects, assignableProjects, people, currentUser, scheduleRequests,
-  planDetailsOpen, onPlanDetailsChange, newTask, windowPreference, windowPlace, sequence, openerRef, stepFocusRef, commandOpener
+  planDetailsOpen, onPlanDetailsChange, planOpen, setPlanOpen, nextDraftPlanRef, newTask, windowPreference, windowPlace, sequence, openerRef, stepFocusRef, commandOpener
 }) {
   const { openTask, closeTask, saveTaskEdits, deleteTask, submitScheduleChange, updateTaskDraft, cancelTaskDraft, saveTaskDraft, registerTaskEditorDraft, reloadData } = useTaskActions();
   // Pencerenin içinden başka göreve geçildiğinde kapanış odağı ilk açan öğede kalır.
@@ -55,6 +55,10 @@ function TaskEditor({
   // Yeni görev önce kısa pencerede açılır; "Tüm ayrıntılar" AYNI taslağı çekmeceye taşır.
   const [composing, setComposing] = useState(isCreating);
   const [notifyFromComposer, setNotifyFromComposer] = useState(false);
+  // Pencerede açılıp kapanan plan bölümü yalnızca bu taslağı etkiler; varsayılan
+  // ancak açıkça istenince yazılır.
+  const [draftPlanOpen, setDraftPlanOpen] = useState(nextDraftPlanRef.current ?? planDetailsOpen);
+  useEffect(() => { nextDraftPlanRef.current = null; }, [nextDraftPlanRef]);
   const calendars = useCalendars();
   const assignmentScopeSicils = useAssignmentScopeSicils();
   const writeState = { projects, tasks, assignableProjects, assignmentScopeSicils, currentUser, calendars };
@@ -245,13 +249,21 @@ function TaskEditor({
         newTask={newTask}
         selfOnly={creationScope === 'ASSIGNEE_CREATE'}
         canChooseWbs={editorAccess.canChooseWbs}
-        planDetailsOpen={planDetailsOpen}
+        canManageStructure={editorAccess.canManageStructure}
+        planDetailsOpen={draftPlanOpen}
+        defaultPlanDetailsOpen={planDetailsOpen}
+        onPlanDetailsChange={setDraftPlanOpen}
+        onDefaultPlanDetailsChange={onPlanDetailsChange}
         onCreateNext={async (input, options) => {
           const result = await onSave(input, options);
-          // Aynı projede ardışık görev girişi: yalnızca proje ve sorumlular sürer.
+          // Aynı projede ardışık görev girişi: yalnızca proje, sorumlular ve pencerenin görünümü sürer.
           if (result?.ok) {
+              nextDraftPlanRef.current = draftPlanOpen;
               const next = await newTask?.open({ projectId: input.projectId, assigneeIds: input.assigneeIds, sorumlu: input.sorumlu });
-              if (next?.ok === false && !next.pending) window.alert('Görev kaydedildi. ' + (next.error?.message || 'Yeni taslak açılamadı.'));
+              if (next?.ok === false && !next.pending) {
+                nextDraftPlanRef.current = null;
+                window.alert('Görev kaydedildi. ' + (next.error?.message || 'Yeni taslak açılamadı.'));
+              }
             }
           return result;
         }}
@@ -283,8 +295,8 @@ function TaskEditor({
     generateSeries={generateSeries}
     onPrepareSeries={() => { seriesRef.current = true; setGenerateSeries(true); return { ok: true, staged: true }; }}
     initialNotifyAssignees={notifyFromComposer}
-    planDetailsOpen={planDetailsOpen}
-    onPlanDetailsChange={onPlanDetailsChange}
+    planDetailsOpen={isCreating ? draftPlanOpen : planOpen}
+    onPlanDetailsChange={isCreating ? setDraftPlanOpen : setPlanOpen}
   />;
 }
 
@@ -292,8 +304,8 @@ function TaskEditor({
  * Seçili görevin ya da yeni görev taslağının penceresi.
  *
  * @param {object} props
- * @param {boolean} [props.planDetailsOpen] çekmecede plan alanları açık mı (kalıcı tercih)
- * @param {(open: boolean) => void} [props.onPlanDetailsChange]
+ * @param {boolean} [props.planDetailsOpen] plan alanları varsayılan olarak açık mı (kalıcı tercih)
+ * @param {(open: boolean) => void} [props.onPlanDetailsChange] varsayılanı kaydeder
  * @param {object} [props.newTask] bkz. useNewTask.jsx
  * @param {string} [props.windowPreference] yan | orta | bolunmus (bkz. taskWindowLayout.js)
  * @param {{plan: boolean, wide: boolean}} [props.windowPlace] bölünmüş biçime yer var mı
@@ -304,6 +316,12 @@ export function TaskDetailOverlay({
 }) {
   const openerRef = useRef(null);
   const stepFocusRef = useRef(null);
+  // Kayıtlı görevde açılıp kapatılan bölüm sonraki görevlerde de öyle kalır, ama
+  // tercihi değiştirmez: varsayılan, yeni görevin de nasıl açılacağını belirler.
+  const [planChoice, setPlanChoice] = useState(null);
+  const planOpen = planChoice?.preference === planDetailsOpen ? planChoice.open : planDetailsOpen;
+  const setPlanOpen = (open) => setPlanChoice({ preference: planDetailsOpen, open });
+  const nextDraftPlanRef = useRef(null);
   const task = useSelectedTask();
   const creationDraft = useTaskCreationDraft();
   const tasks = useAllTasks();
@@ -317,6 +335,7 @@ export function TaskDetailOverlay({
   if (!task) return null;
   return <TaskEditor key={task.id} {...{
     task, creationDraft, tasks, projects, assignableProjects, people, currentUser, scheduleRequests,
-    planDetailsOpen, onPlanDetailsChange, newTask, windowPreference, windowPlace, sequence, openerRef, stepFocusRef, commandOpener
+    planDetailsOpen, onPlanDetailsChange, planOpen, setPlanOpen, nextDraftPlanRef,
+    newTask, windowPreference, windowPlace, sequence, openerRef, stepFocusRef, commandOpener
   }} />;
 }

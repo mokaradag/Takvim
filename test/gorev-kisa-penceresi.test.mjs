@@ -164,7 +164,7 @@ test('taslak yalnızca kendine görev açılabilen projeye taşınınca sorumlu 
 test('Tüm ayrıntılar aynı taslağı çekmecede sürdürür', async (t) => {
   const { view, saved, title } = openNewTask(t);
   enter(title(), 'Taşınan başlık');
-  click(view.host.querySelector('.composer-details'));
+  click(button('Tüm ayrıntılar', view.host));
   const drawer = view.host.querySelector('.task-window');
   assert.ok(drawer);
   assert.equal(view.host.querySelector('.task-composer'), null);
@@ -221,7 +221,7 @@ test('geçersiz termin kayıt, ardışık kayıt ve çekmeceye geçişi engeller
   enter(title(), 'Rapor');
   const date = view.host.querySelector('input[aria-label="Termin"]');
   enter(date, '31/02/2026');
-  for (const action of [button('Oluştur'), button('Oluştur ve yenisine geç'), view.host.querySelector('.composer-details')]) {
+  for (const action of [button('Oluştur'), button('Oluştur ve yenisine geç'), button('Tüm ayrıntılar')]) {
     click(action);
     assert.equal(document.activeElement, date);
   }

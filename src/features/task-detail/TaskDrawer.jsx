@@ -31,7 +31,7 @@ import { TaskTagSelect } from './TaskTagSelect.jsx';
 import { TaskStepper, TaskWindow, TaskWindowColumns } from './TaskWindow.jsx';
 import { planDetailsSummary } from './planDetailsSummary.js';
 import { milestonePatch } from './taskDateStrip.js';
-import { CalendarWarnings, DateField, Field, Section, ToggleField } from './taskFields.jsx';
+import { CalendarWarnings, DateField, Field, PlanDetailsToggle, Section, ToggleField } from './taskFields.jsx';
 import { useTaskEditorFields } from './useTaskEditorFields.jsx';
 
 /**
@@ -567,19 +567,12 @@ export function TaskDrawer({
   ) : (
     <>
       {notes}
-      {/* Planlama alanları tek bölümde toplanır. Kapalıyken kayıtlı değerler
-          özet satırında okunur; hiçbiri sıfırlanmaz ya da gizlice değişmez. */}
-      <button
-        type="button"
-        className={`plan-details-toggle${planDetailsOpen ? ' is-open' : ''}`}
-        aria-expanded={planDetailsOpen}
-        aria-controls="gorev-plan-ayrintilari"
-        onClick={() => datesValid() && onPlanDetailsChange?.(!planDetailsOpen)}
-      >
-        <Icons.ChevronRight size={14} aria-hidden="true" />
-        <span className="plan-details-title">Plan ayrıntıları</span>
-        {!planDetailsOpen && <span className="plan-details-summary">{planDetailsSummary(local, allWbs)}</span>}
-      </button>
+      <PlanDetailsToggle
+        open={planDetailsOpen}
+        controls="gorev-plan-ayrintilari"
+        summary={planDetailsSummary(local, allWbs)}
+        onToggle={() => datesValid() && onPlanDetailsChange?.(!planDetailsOpen)}
+      />
       {planDetailsOpen && <div className="plan-details" id="gorev-plan-ayrintilari">{dates}{progress}{recurrence}{relations}</div>}
     </>
   );
