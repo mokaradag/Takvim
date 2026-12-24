@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { normalizeReportSourceName, reportSourceDeclaredType, reportSourceNoteLength } from '../../../../domain/ai/report/reportSources.js';
 import { createReportSourceSession, deleteReportSource, listReportSourceSessions, readFileAsBase64, readReportSourceSession, uploadReportSource } from './studioClient.js';
-import { studioSourceNoteError, studioSourcesPending, studioSessionSelection, olderStudioSession } from './studioModel.js';
+import { SOURCE_FILE_LABELS, studioSourceNoteError, studioSourcesPending, studioSessionSelection, olderStudioSession } from './studioModel.js';
 import { StudioSourceInspector } from './StudioSourceInspector.jsx';
 
 /**
@@ -16,7 +16,6 @@ import { StudioSourceInspector } from './StudioSourceInspector.jsx';
 
 const NUMBER = new Intl.NumberFormat('tr-TR');
 const SESSION_DATE = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'short', timeStyle: 'medium' });
-const FILE_TYPE_LABELS = Object.freeze({ docx: 'Word', pdf: 'PDF', xlsx: 'Excel' });
 const ACCEPT = '.docx,.pdf,.xlsx';
 const SESSION_GONE = new Set(['SOURCE_SESSION_EXPIRED', 'SOURCE_SESSION_NOT_FOUND']);
 const SOURCE_ACCESS_LOST = new Set(['UNAUTHORIZED', 'SESSION_REQUIRED', 'SOURCES_DISABLED']);
@@ -378,7 +377,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
     if (origin.ownerDocument.activeElement === origin) headingRef.current?.focus({ preventScroll: true });
   };
 
-  return <section className="ers-card ers-sources" aria-labelledby={`${id}-baslik`}>
+  return <section className="ers-sources" aria-labelledby={`${id}-baslik`}>
     <div className="ers-section-head">
       <h3 id={`${id}-baslik`} ref={headingRef} tabIndex={-1}>Ek kaynaklar <span className="ers-optional">isteğe bağlı</span></h3>
       <p>Rapora yöneticinin ek bilgisini ve destekleyici belgeleri ekleyin. Ek kaynaklar doğrulanmış Rota kaydı değildir; Bilgin bunları ayrı ve atıflı kanıt olarak kullanır, çelişkileri açıkça belirtir.</p>
@@ -475,10 +474,10 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
 
     {documents.length > 0 && <ul ref={listRef} className="ers-sources-list" aria-label="Yüklenen belgeler">
       {documents.map((document) => <li key={document.kimlik} className="ers-source-item">
-        <span className="ers-source-type" aria-hidden="true">{FILE_TYPE_LABELS[document.dosyaTuru] ?? document.dosyaTuru}</span>
+        <span className="ers-source-type" aria-hidden="true">{SOURCE_FILE_LABELS[document.dosyaTuru] ?? document.dosyaTuru}</span>
         <span className="ers-source-copy">
           <strong className="ers-source-name">{document.ad} · Belge {document.kimlik.slice(1)}</strong>
-          <small>{[FILE_TYPE_LABELS[document.dosyaTuru], formatBytes(document.boyut), documentSummary(document), `${NUMBER.format(document.karakter)} karakter`].join(' · ')}</small>
+          <small>{[SOURCE_FILE_LABELS[document.dosyaTuru], formatBytes(document.boyut), documentSummary(document), `${NUMBER.format(document.karakter)} karakter`].join(' · ')}</small>
           {document.kapsam && <span className="ers-source-scope"><Icons.Filter size={11} aria-hidden="true" /> Kapsam: {document.kapsam.etiket}</span>}
           {document.uyarilar.length > 0 && <ul className="ers-source-warnings">
             {document.uyarilar.map((warning) => <li key={warning.kod}>{warning.metin}</li>)}

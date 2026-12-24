@@ -14,7 +14,7 @@ import { defaultLayoutEntries, layoutAfterBlockRangeReplace, layoutAfterNarrativ
 import { refineStudioDraft } from './studioClient.js';
 import { StudioSectionPanel } from './StudioSectionPanel.jsx';
 import { StudioSourceInspector } from './StudioSourceInspector.jsx';
-import { findStudioScrollContainer, formatApprovalTime, limitStudioText, PROTECTED_BLOCK_AFTER, revealStudioElement, sectionNumber, studioErrorTitle, studioPendingSections } from './studioModel.js';
+import { findStudioScrollContainer, formatApprovalTime, limitStudioText, PROTECTED_BLOCK_AFTER, revealStudioElement, sectionNumber, SOURCE_FILE_LABELS, studioErrorTitle, studioPendingSections } from './studioModel.js';
 import {
   blockRangeInEditor,
   withinLiveBlockLimit,
@@ -40,7 +40,9 @@ import {
   toggleListCommand,
   toggleMarkCommand
 } from './richTextEditor.js';
-import { AppendixTable, issueGroupLabel, claimEvidenceCandidates, claimIssueFlags, claimIssueHighlight, claimIssueSection, ClaimIssueHover, ClaimIssueList, ClaimSummary, DiffView, ReviewDisclosure, EvidenceItem, HeptagonMotion, KpiCards, OpenTaskChart, ProjectTable, SourceNote } from './StudioVisuals.jsx';
+import { AppendixTable, issueGroupLabel, claimEvidenceCandidates, claimIssueFlags, claimIssueHighlight, claimIssueSection, ClaimIssueHover, ClaimIssueList, ClaimSummary, DiffView, ReviewDisclosure, EvidenceItem, DEFAULT_REPORT_TITLE, KpiCards, OpenTaskChart, ProjectTable, SourceNote } from './StudioVisuals.jsx';
+import { CoverBand, PanelTabs, StageActions } from './StudioFrame.jsx';
+import { OutlineSources, StudioFootline } from './StudioDraft.jsx';
 
 /**
  * Düzenle aşaması: belge tuvali, anahat, biçim araç çubuğu, bağlamsal kanıt/geçmiş paneli, bul-değiştir ve yöneticinin
@@ -49,6 +51,15 @@ import { AppendixTable, issueGroupLabel, claimEvidenceCandidates, claimIssueFlag
  * sürümlü olarak kaydedilir; geç dönen düzeltme önerisi yeni düzenlemenin üzerine yazılamaz.
  */
 
+// Anahat ve bağlamsal panel bu genişliklerin altında belgenin üstüne açılır; CSS aynı sınırları kullanır.
+const OUTLINE_OVERLAY = '(max-width: 1400px)';
+const PANEL_DRAWER = '(max-width: 1240px)';
+const PANEL_TABS = Object.freeze([
+  Object.freeze({ id: 'kanit', label: 'Kanıt', icon: 'Link' }),
+  Object.freeze({ id: 'bolum', label: 'Bölüm', icon: 'Notes' }),
+  Object.freeze({ id: 'bilesen', label: 'Bileşen', icon: 'Chart' }),
+  Object.freeze({ id: 'gecmis', label: 'Geçmiş', icon: 'History' })
+]);
 const NO_MATCHES = Object.freeze([]);
 const NO_ISSUES = Object.freeze([]);
 const EMPTY_TOOLBAR = Object.freeze({ kalin: false, italik: false, alti_cizili: false, blok: 'paragraf', undo: 0, redo: 0 });
@@ -89,7 +100,7 @@ function scrollStudioSection(sectionId, reducedMotion, target = null) {
   scroller.scrollBy({ top: offset / scale, behavior: reducedMotion ? 'instant' : 'smooth' });
 }
 
-export default function StudioWorkspace({ visible = true, dismissForm, draft, doc, documentSaved, documentEpoch, onDocChange, readOnly, flushSave, onFailure, onInspectedSession, onSourceFailure, onRefinementQuota, refreshRefinementQuota, onRestore, restoring, historyPending, historySaveError, onNext, onConfigure = null, announce, onKeepIssue = null }) {
+export default function StudioWorkspace({ visible = true, arriving = false, workshop = false, dismissForm, draft, doc, documentSaved, documentEpoch, onDocChange, readOnly, flushSave, onFailure, onInspectedSession, onSourceFailure, onRefinementQuota, refreshRefinementQuota, onRestore, restoring, historyPending, historySaveError, onNext, onConfigure = null, announce, onKeepIssue = null }) {
   const views = useRef(new Map());
   const [viewRevision, setViewRevision] = useState(0);
   const updateSearchViews = useCallback(() => setViewRevision((revision) => revision + 1), []);
@@ -143,7 +154,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
   }, []);
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
-    const media = window.matchMedia('(max-width: 1400px)');
+    const media = window.matchMedia(PANEL_DRAWER);
     let wasNarrow = media.matches;
     const isDrawerControl = (node) => node === panelTriggerRef.current || node === panelCloseRef.current;
     let previousFocus = document.activeElement;
@@ -325,7 +336,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
   const captions = editing.captions;
   const activeComponents = [...editing.previews].filter(([, item]) => item.section === active);
   const panelNotice = !focusMode && (!narrow || panelOpen) && panelTab === 'bilesen';
-  const panelTabs = editing.enabled ? [['kanit', 'Kanıt'], ['bolum', 'Bölüm'], ['bilesen', 'Bileşen'], ['gecmis', 'Geçmiş']] : [['kanit', 'Kanıt'], ['bolum', 'Bölüm'], ['gecmis', 'Geçmiş']];
+  const panelTabs = editing.enabled ? PANEL_TABS : PANEL_TABS.filter(({ id }) => id !== 'bilesen');
   const [inserting, setInserting] = useState(null);
   const insertTriggerRef = useRef(null);
   const operation = useRef(0);
@@ -438,7 +449,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
   }, [currentMatch, allMatches, find.open, find.query, find.sectionId, find.navigation, reducedMotion]);
 
   const closeOutlineForFind = useCallback(() => {
-    if (!outlineOpen || !window.matchMedia('(max-width: 1500px)').matches) return;
+    if (!outlineOpen || !window.matchMedia(OUTLINE_OVERLAY).matches) return;
     if (outlineRef.current?.contains(document.activeElement)) findOriginRef.current = outlineTrigger.current;
     setOutlineOpen(false);
   }, [outlineOpen]);
@@ -818,7 +829,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
 
   const scrollToSection = (sectionId) => {
     selectSection(sectionId);
-    if (outlineOpen && window.matchMedia('(max-width: 1500px)').matches) {
+    if (outlineOpen && window.matchMedia(OUTLINE_OVERLAY).matches) {
       document.getElementById(`ers-h-${sectionId}`)?.focus({ preventScroll: true });
     }
     setOutlineOpen(false);
@@ -884,14 +895,20 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
     focusOutsidePanel(() => findInputRef.current?.focus());
   };
 
-  return <StudioMeasureProvider evidence={draft.kanitlar}><div className={`ers-workspace${focusMode ? ' is-focus' : ''}${panelOpen ? ' has-panel' : ''}`}>
+  const boundSources = (draft.kaynaklar?.belgeler ?? []).map((document) => ({ kimlik: document.kimlik, ad: document.ad, tur: SOURCE_FILE_LABELS[document.dosyaTuru] ?? 'Belge' }));
+  const inspectSource = (item) => setInspectingSource({ oturum: draft.kaynaklar.oturum, kimlik: item.kimlik, ad: item.ad });
+
+  return <StudioMeasureProvider evidence={draft.kanitlar}><div className={`ers-frame ers-workspace${workshop ? ' is-atolye' : ''}${focusMode ? ' is-focus' : ''}${panelOpen ? ' has-panel' : ''}`}>
+    {visible && <StageActions>
+      <button type="button" className="btn primary" disabled={restoring} onClick={onNext}>İncelemeye geç <Icons.ArrowRight size={14} aria-hidden="true" /></button>
+    </StageActions>}
     <aside ref={outlineRef} onKeyDown={(event) => {
-      if (event.key !== 'Escape' || !outlineOpen || !window.matchMedia('(max-width: 1500px)').matches) return;
+      if (event.key !== 'Escape' || !outlineOpen || !window.matchMedia(OUTLINE_OVERLAY).matches) return;
       event.stopPropagation();
       setOutlineOpen(false);
       outlineTrigger.current?.focus({ preventScroll: true });
     }} className={`ers-outline${outlineOpen ? ' is-open' : ''}`} aria-label="Belge anahattı">
-      <div className="ers-outline-head"><span>Anahat</span><span className="ers-outline-count">{editedCount ? `${editedCount} düzenlendi` : 'Model taslağı'}</span></div>
+      <h3 className="ers-outline-head">Anahat <span className="ers-outline-count">{editedCount ? `${editedCount} düzenlendi` : 'Model taslağı'}</span></h3>
       <ol className="ers-outline-list">
         {doc.bolumler.map((section) => {
           const meta = sectionMeta.get(section.kimlik);
@@ -941,6 +958,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
           {draft.sunum.ekler && <li>Ekler</li>}
         </ul>
       </div>
+      {workshop && <OutlineSources sources={boundSources} onInspect={inspectSource} />}
     </aside>
 
     <div className="ers-canvas">
@@ -954,8 +972,8 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
           <Icons.Menu size={15} aria-hidden="true" />
         </button>
         <div className="ers-tool-group" role="group" aria-label="Blok biçimi">
-          <ToolButton label="Paragraf" shortcut="Ctrl+Alt+0" active={toolbar.blok === 'paragraf'} disabled={readOnly || outsideNarrative} onRun={() => run(setBlockCommand('paragraf'))}><span className="ers-tool-text">Paragraf</span></ToolButton>
-          <ToolButton label="Alt başlık" shortcut="Ctrl+Alt+2" active={toolbar.blok === 'alt_baslik'} disabled={readOnly || outsideNarrative} onRun={() => run(setBlockCommand('alt_baslik'))}><span className="ers-tool-text">Alt başlık</span></ToolButton>
+          <ToolButton label="Paragraf" shortcut="Ctrl+Alt+0" active={toolbar.blok === 'paragraf'} disabled={readOnly || outsideNarrative} onRun={() => run(setBlockCommand('paragraf'))}><span className="ers-tool-glyph" aria-hidden="true">¶</span><span className="ers-tool-text is-optional">Paragraf</span></ToolButton>
+          <ToolButton label="Alt başlık" shortcut="Ctrl+Alt+2" active={toolbar.blok === 'alt_baslik'} disabled={readOnly || outsideNarrative} onRun={() => run(setBlockCommand('alt_baslik'))}><Icons.TextSize size={15} aria-hidden="true" /><span className="ers-tool-text is-optional">Alt başlık</span></ToolButton>
         </div>
         <div className="ers-tool-group" role="group" aria-label="Metin biçimi">
           <ToolButton label="Kalın" shortcut="Ctrl+B" active={toolbar.kalin} disabled={readOnly || outsideNarrative} onRun={() => run(toggleMarkCommand('kalin'))}><strong className="ers-tool-glyph">K</strong></ToolButton>
@@ -972,10 +990,10 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
           <ToolButton label="Yinele" shortcut="Ctrl+Y" disabled={readOnly || outsideNarrative || !toolbar.redo} onRun={() => run(editorCommands.redo)}><Icons.ArrowRight size={14} aria-hidden="true" /></ToolButton>
         </div>
         {editing.enabled && <div className="ers-tool-group ers-insert-anchor" role="group" aria-label="Bileşen">
-          <button ref={insertTriggerRef} type="button" className="ers-tool ers-tool-insert" disabled={readOnly} aria-haspopup="menu" aria-expanded={Boolean(inserting)}
+          <button ref={insertTriggerRef} type="button" className="ers-tool ers-tool-insert" disabled={readOnly} aria-haspopup="menu" aria-expanded={Boolean(inserting)} aria-label="Bileşen ekle"
             onMouseDown={(event) => event.preventDefault()} onClick={() => (inserting ? closeInsert(true) : openInsert())}
             title="Etkin bölümde imlecin bulunduğu yere tablo, grafik, kart ya da yönetici vurgusu ekle">
-            <Icons.Plus size={14} aria-hidden="true" /><span className="ers-tool-text">Bileşen ekle</span>
+            <Icons.Plus size={14} aria-hidden="true" /><span className="ers-tool-text">Bileşen<span className="is-optional"> ekle</span></span>
           </button>
           {inserting && <InsertMenu editing={editing} sectionId={inserting.sectionId} konum={inserting.konum}
             sectionTitle={sectionMeta.get(inserting.sectionId)?.baslik ?? 'Bölüm'} onPick={pickInsert}
@@ -983,17 +1001,17 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
         </div>}
         <span className="ers-tool-spacer" />
         <ToolButton label="Bul ve değiştir" shortcut="Ctrl+F" active={find.open} onRun={() => (find.open ? closeFind() : openFind())}><Icons.Search size={14} aria-hidden="true" /></ToolButton>
-        <button type="button" className="ers-tool ers-tool-ai" disabled={readOnly || outsideNarrative || !doc.bolumler.some((section) => section.kimlik === active && section.bloklar.length > 0)} onMouseDown={(event) => event.preventDefault()} onClick={() => openRefine(active)}
+        <button type="button" className="ers-tool ers-tool-ai" aria-label="Bilgin ile düzenle" disabled={readOnly || outsideNarrative || !doc.bolumler.some((section) => section.kimlik === active && section.bloklar.length > 0)} onMouseDown={(event) => event.preventDefault()} onClick={() => openRefine(active)}
           title={activeTarget === 'bilesen' ? 'Salt okunur bileşen için Bilgin ile düzenleme kullanılamaz.'
             : activeTarget === 'tespit' ? 'Öne Çıkan Tespit için Bilgin ile düzenleme kullanılamaz.'
             : "Seçili metni, paragrafları ya da etkin bölümü Bilgin ile dönüştür veya iyileştir"}>
-          <Icons.Wand size={14} aria-hidden="true" /><span className="ers-tool-text">Bilgin ile düzenle</span>
+          <Icons.Wand size={14} aria-hidden="true" /><span className="ers-tool-text">Bilgin<span className="is-optional"> ile düzenle</span></span>
         </button>
         <ToolButton label={focusMode ? 'Odak kipinden çık' : 'Odak kipi'} active={focusMode} onRun={() => setFocusMode((value) => !value)}>
           {focusMode ? <Icons.Minimize size={14} aria-hidden="true" /> : <Icons.Maximize size={14} aria-hidden="true" />}
         </ToolButton>
         <button ref={panelTriggerRef} type="button" className="ers-tool ers-panel-trigger" onClick={() => { restorePanelFocus.current = true; setPanelOpen((value) => !value); }} aria-expanded={panelOpen} aria-controls="ers-context-panel">
-          <Icons.Columns size={14} aria-hidden="true" /><span className="ers-tool-text">Kanıt</span>
+          <Icons.Columns size={14} aria-hidden="true" /><span className="ers-tool-text">Panel</span>
         </button>
       </div>
 
@@ -1019,21 +1037,23 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
       </div>
 
       {editorNotice && !panelNotice && <p className="ers-hint" role="status">{editorNotice}</p>}
-      <article className="ers-paper" aria-label="Rapor belgesi" ref={paperRef}>
+      <article className={`ers-paper ers-document${arriving ? ' is-arriving' : ''}`} aria-label="Rapor belgesi" ref={paperRef}>
+        <CoverBand variant={draft.yapilandirma?.sunum.kapak} reportType={draft.yapilandirma?.istek?.rapor_turu ?? draft.rapor.raporTuru} title={draft.rapor.baslik || DEFAULT_REPORT_TITLE}
+          subtitle={draft.rapor.altBaslik} period={draft.rapor.donem} scope={draft.rapor.kapsam} />
+        <div className="ers-page">
         <header className="ers-paper-head">
-          <span className="ers-paper-kicker">{draft.rapor.raporTuru}</span>
-          <h3 className="ers-paper-title">{draft.rapor.baslik || 'Yönetici Değerlendirmesi ve Dönem Özeti'}</h3>
-          <p className="ers-paper-meta">{draft.rapor.donem} · {draft.rapor.kapsam} · Veri anı {draft.rapor.veriAni}</p>
+          <p className="ers-paper-meta">Veri anı {draft.rapor.veriAni}</p>
           {restoring ? <p className="ers-paper-readonly" role="status">Sürüm geri yükleniyor…</p>
             : readOnly && <p className="ers-paper-readonly"><Icons.Shield size={12} aria-hidden="true" /> Salt okunur: taslak artık düzenlenemiyor.</p>}
           {!readOnly && savedApproval && <p className="ers-paper-readonly is-approved"><Icons.Check size={12} aria-hidden="true" /> Bu taslak onaylı. Metni değiştirirseniz onay düşer ve değişen bölümler yeniden incelenmelidir.</p>}
           <ClaimIssueList issues={issuesBySection.get('') ?? NO_ISSUES} label="Belgenin geneli" readOnly={readOnly || !onKeepIssue} saved={documentSaved}
             onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)} />
         </header>
-        {doc.bolumler.map((section) => {
+        {doc.bolumler.map((section, order) => {
           const meta = sectionMeta.get(section.kimlik);
           const after = PROTECTED_BLOCK_AFTER[section.kimlik];
           return <section key={section.kimlik} id={`ers-sec-${section.kimlik}`} className={`ers-doc-section${active === section.kimlik ? ' is-active' : ''}`}
+            style={arriving ? { '--ers-order': Math.min(order, 5) } : undefined}
             onFocusCapture={(event) => { if (event.target.closest('[data-ers-bilesen], [data-ers-yer]')) selectSection(section.kimlik, 'bilesen'); }}
             onPointerDownCapture={(event) => { if (event.target.closest('[data-ers-bilesen], [data-ers-yer]')) selectSection(section.kimlik, 'bilesen'); }}
             aria-labelledby={`ers-h-${section.kimlik}`}>
@@ -1094,30 +1114,16 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
         <SourceNote text={savedApproval ? draft.sunum.kaynakNotu : draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, reportApprovalNote(false, 0, Boolean(draft.yapilandirma?.sunum.bilesenler), Boolean(draft.duzen && arranged.size)))} />
         <AppendixTable appendix={draft.sunum.ekler} number={captionNumberFor(draft.kompozisyon, captions, 'ek_a', draft.sunum.ekler?.sira)} />
         <p className="ers-paper-foot">Tarayıcı önizlemesidir; Word sayfalamasını birebir göstermez. Son belge onaydan sonra kurumsal şablonla üretilir.</p>
+        </div>
       </article>
-      <div className="ers-next">
-        <button type="button" className="btn primary" disabled={restoring} onClick={onNext}>İncelemeye geç <Icons.ArrowRight size={14} aria-hidden="true" /></button>
-      </div>
     </div>
 
-    <aside ref={panelRef} id="ers-context-panel" className="ers-panel" aria-label="Bağlamsal panel"
+    <aside ref={panelRef} id="ers-context-panel" className="ers-side ers-panel" aria-label="Bağlamsal panel"
       role={modalPanel ? 'dialog' : undefined} aria-modal={modalPanel || undefined} tabIndex={modalPanel ? -1 : undefined}>
-      <div className="ers-panel-tabs" role="tablist" aria-label="Panel">
-        {panelTabs.map(([id, label]) => <button key={id} type="button" role="tab" ref={panelTab === id ? selectedTabRef : null} id={`ers-ptab-${id}`}
-          aria-selected={panelTab === id} aria-controls={`ers-ppanel-${id}`} tabIndex={panelTab === id ? 0 : -1} className={panelTab === id ? 'is-active' : ''}
-          onClick={() => setPanelTab(id)} onKeyDown={(event) => {
-            const ids = panelTabs.map(([tab]) => tab);
-            const at = ids.indexOf(id);
-            const next = event.key === 'Home' ? ids[0] : event.key === 'End' ? ids.at(-1)
-              : event.key === 'ArrowRight' ? ids[(at + 1) % ids.length] : event.key === 'ArrowLeft' ? ids[(at - 1 + ids.length) % ids.length] : null;
-            if (!next) return;
-            event.preventDefault();
-            setPanelTab(next);
-            panelRef.current?.querySelector(`#ers-ptab-${next}`)?.focus();
-          }}>{label}</button>)}
+      <PanelTabs label="Panel" prefix="ers-p" tabs={panelTabs} active={panelTab} onSelect={setPanelTab} activeRef={selectedTabRef}>
         <button type="button" ref={panelCloseRef} className="icon-btn ers-panel-close" onClick={closePanel} aria-label="Paneli kapat"><Icons.Close size={14} /></button>
-      </div>
-      {panelTab === 'bolum' && <div role="tabpanel" id="ers-ppanel-bolum" aria-labelledby="ers-ptab-bolum" className="ers-panel-body">
+      </PanelTabs>
+      {panelTab === 'bolum' && <div role="tabpanel" id="ers-ppanel-bolum" aria-labelledby="ers-ptab-bolum" className="ers-side-body">
         <StudioSectionPanel draft={draft} doc={doc} sectionId={active} number={sectionNumbers.get(active) ?? ''} edited={isEdited(active)} readOnly={readOnly}
           reviewed={Boolean(isReviewed({ kimlik: active }))} componentsAvailable={editing.enabled}
           components={activeComponents.map(([, item]) => item.component)}
@@ -1130,9 +1136,9 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
             panelRef.current?.querySelector('#ers-ptab-bilesen')?.focus();
           }}
           onConfigure={(event) => onConfigure?.(event)}
-          onInspectSource={(item) => setInspectingSource({ oturum: draft.kaynaklar.oturum, kimlik: item.kimlik, ad: item.ad })} />
+          onInspectSource={inspectSource} />
       </div>}
-      {panelTab === 'kanit' && <div role="tabpanel" id="ers-ppanel-kanit" aria-labelledby="ers-ptab-kanit" className="ers-panel-body">
+      {panelTab === 'kanit' && <div role="tabpanel" id="ers-ppanel-kanit" aria-labelledby="ers-ptab-kanit" className="ers-side-body">
         <EvidencePanel title={activeTitle} meta={sectionMeta.get(active)} evidenceById={evidenceById}
           issues={issuesBySection.get(active) ?? NO_ISSUES}
           allowedSources={draft.yapi?.bolumler?.find(({ kimlik }) => kimlik === active)?.kaynaklar}
@@ -1141,7 +1147,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
           claims={draft.iddialar.filter((claim) => claim.bolum === active)}
           onFindQuote={findClaim} />
       </div>}
-      {editing.enabled && (adding || panelTab === 'bilesen') && <div hidden={panelTab !== 'bilesen'} role="tabpanel" id="ers-ppanel-bilesen" aria-labelledby="ers-ptab-bilesen" className="ers-panel-body">
+      {editing.enabled && (adding || panelTab === 'bilesen') && <div hidden={panelTab !== 'bilesen'} role="tabpanel" id="ers-ppanel-bilesen" aria-labelledby="ers-ptab-bilesen" className="ers-side-body">
         {editorNotice && panelNotice && <p className="ers-cp-reason" role="status">{editorNotice}</p>}
         {narrow && !adding && activeComponents.length > 0 && <div className="ers-chips" role="group" aria-label="Bölüm bileşenleri">
           {activeComponents.map(([id], index) => <button key={id} type="button" className="ers-chip"
@@ -1150,10 +1156,12 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
         <ComponentPanel key={adding?.operation ?? 'secim'} editing={editing} sections={doc.bolumler.map((section) => ({ kimlik: section.kimlik, baslik: sectionMeta.get(section.kimlik)?.baslik ?? section.kimlik }))}
           adding={adding} onAddingDone={finishInsert} evidenceById={evidenceById} />
       </div>}
-      {panelTab === 'gecmis' && <div role="tabpanel" id="ers-ppanel-gecmis" aria-labelledby="ers-ptab-gecmis" className="ers-panel-body">
+      {panelTab === 'gecmis' && <div role="tabpanel" id="ers-ppanel-gecmis" aria-labelledby="ers-ptab-gecmis" className="ers-side-body">
         <HistoryPanel draft={draft} readOnly={readOnly} restoring={restoring} pending={historyPending} saveError={historySaveError} onRestore={onRestore} />
       </div>}
     </aside>
+    {workshop && !focusMode && <StudioFootline items={[`${sectionNumbers.size} bölüm`, `${boundSources.length} ek kaynak`,
+      issues.length > 0 && `${issues.filter((issue) => issue.durum === 'acik').length} açık işaret`, `Sürüm ${draft.surum}`]} />}
 
     {visible && !refine && !modalPanel && issues.length > 0 && <ClaimIssueHover scopeRef={paperRef} issues={issues} readOnly={readOnly || !onKeepIssue} saved={documentSaved}
       onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)} onEvidence={showIssueEvidence} controlRef={issueCardRef} idPrefix="ers-issue-card-duzenle" />}
@@ -1545,9 +1553,9 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
         <fieldset className="ers-group">
           <legend>Kapsam</legend>
           <div className="seg">
-            <label className={`${refine.scope === 'bolum' ? ' is-active' : ''}${wholeDisabled ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'bolum'} onChange={() => chooseScope('bolum')} disabled={wholeDisabled} /><span>Bölümün tamamı</span></label>
-            <label className={`${refine.scope === 'blok' ? ' is-active' : ''}${blockDisabled ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'blok'} disabled={blockDisabled} onChange={() => chooseScope('blok')} /><span>{blockScopeLabel(refine.blocks)}</span></label>
-            <label className={`${refine.scope === 'secim' ? ' is-active' : ''}${!refine.selection || loading ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'secim'} disabled={!refine.selection || loading} onChange={() => chooseScope('secim')} /><span>Seçili metin</span></label>
+            <label className={`${refine.scope === 'bolum' ? ' is-active' : ''}${wholeDisabled ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'bolum'} onChange={() => chooseScope('bolum')} disabled={wholeDisabled} /><span><Icons.Notes size={13} aria-hidden="true" /> Bölümün tamamı</span></label>
+            <label className={`${refine.scope === 'blok' ? ' is-active' : ''}${blockDisabled ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'blok'} disabled={blockDisabled} onChange={() => chooseScope('blok')} /><span><Icons.Menu size={13} aria-hidden="true" /> {blockScopeLabel(refine.blocks)}</span></label>
+            <label className={`${refine.scope === 'secim' ? ' is-active' : ''}${!refine.selection || loading ? ' is-disabled' : ''}`}><input type="radio" name="ers-refine-scope" checked={refine.scope === 'secim'} disabled={!refine.selection || loading} onChange={() => chooseScope('secim')} /><span><Icons.Edit size={13} aria-hidden="true" /> Seçili metin</span></label>
           </div>
           {!sectionFits && <p className="ers-hint">Bölüm metni düzeltme boyutu sınırını (32 KiB ileti) aşıyor. Tek paragraftan bir pasaj seçin.</p>}
           {!refine.selection && !refine.blocks && <p className="ers-hint">Pasajı ya da birkaç paragrafı düzenlemek için önce metinde seçim yapın; imleç bir paragraftaysa o paragraf da seçilebilir.</p>}
@@ -1581,7 +1589,7 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
           <small className="ers-hint">Yalnızca üslup ve vurgu için uygulanır; yeni olgu ekletemez.</small>
         </label>}
         {refine.status === 'error' && <p className="ers-field-error" role="alert"><Icons.Alert size={13} aria-hidden="true" /> <strong>{refine.error.title}.</strong> {refine.error.text}</p>}
-        {loading && <div className="ers-refine-loading" role="status"><HeptagonMotion phase={3} /><span>Bilgin öneri hazırlıyor…</span></div>}
+        {loading && <p className="ers-refine-loading" role="status"><span className="ers-save-spinner" aria-hidden="true" /> Bilgin öneri hazırlıyor…</p>}
       </div>}
       {refine.proposal && <div className="ers-modal-body">
         <h4 ref={comparisonRef} tabIndex={-1}>Öneriyi karşılaştır</h4>

@@ -612,7 +612,7 @@ export default function AppShell() {
             {studioMounted && (
               <main key={EXECUTIVE_REPORT_VIEW} className={contentClassName(EXECUTIVE_REPORT_VIEW)} hidden={!studioOpen}>
                 {studioOpen && demoNotice}
-                <ExecutiveReportPage active={studioOpen} onRunChange={setStudioRun} />
+                <ExecutiveReportPage active={studioOpen} onRunChange={setStudioRun} studioView={t.studioView} />
               </main>
             )}
             {!studioOpen && (

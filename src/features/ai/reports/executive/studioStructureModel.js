@@ -369,16 +369,16 @@ export function structureReportPlan(config, scopeType, structureHeadings, { avai
       ozel: row.ozel,
       sunucu: false,
       durum: row.kapali ? 'kapali' : row.istegeBagli && !sources.length ? 'kanit_varsa' : 'acik',
-      kaynakSayisi: sources.length,
+      kaynaklar: Object.freeze(sources),
       bilesenler: Object.freeze(blocks)
     });
   });
   const appendix = components.get('ek_a');
   const sections = [
     ...narrative,
-    Object.freeze({ kimlik: 'kaynak_ve_yontem', baslik: 'Kaynak ve Yöntem Notu', ozel: false, sunucu: true, durum: 'acik', kaynakSayisi: 0,
+    Object.freeze({ kimlik: 'kaynak_ve_yontem', baslik: 'Kaynak ve Yöntem Notu', ozel: false, sunucu: true, durum: 'acik', kaynaklar: Object.freeze([]),
       bilesenler: Object.freeze([components.get('kaynak_notu')]) }),
-    Object.freeze({ kimlik: 'ekler', baslik: structureHeadings?.appendixHeading ?? 'Ekler', ozel: false, sunucu: true, durum: appendix.durum === 'yok' ? 'kapali' : 'kanit_varsa', kaynakSayisi: 0,
+    Object.freeze({ kimlik: 'ekler', baslik: structureHeadings?.appendixHeading ?? 'Ekler', ozel: false, sunucu: true, durum: appendix.durum === 'yok' ? 'kapali' : 'kanit_varsa', kaynaklar: Object.freeze([]),
       bilesenler: Object.freeze(appendix.durum === 'yok' ? [] : [appendix]) })
   ];
   const order = structureHeadings?.sectionOrder;

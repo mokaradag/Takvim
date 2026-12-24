@@ -483,6 +483,7 @@ export function LayoutCard({ preview, editing, captions, partialRefs, period, sc
           editing.onDragEnd?.();
         }}><Icons.Grip size={14} aria-hidden="true" /></button>
       <span className="ers-lc-label">{label}<small>{origin}</small></span>
+      {component?.kaynaklar?.length > 0 && <span className="ers-lc-refs" title={reportSourceLabel(component.kaynaklar)}><Icons.Link size={11} aria-hidden="true" />{component.kaynaklar.length} kanıt</span>}
       <span className="ers-lc-actions">
         <button type="button" className="ers-lc-btn" onClick={(event) => move(event, -1)} aria-label={`${label} bileşenini yukarı taşı`} title="Yukarı taşı (Alt+↑)"><Icons.ArrowUp size={13} aria-hidden="true" /></button>
         <button type="button" className="ers-lc-btn" onClick={(event) => move(event, 1)} aria-label={`${label} bileşenini aşağı taşı`} title="Aşağı taşı (Alt+↓)"><Icons.ArrowDown size={13} aria-hidden="true" /></button>

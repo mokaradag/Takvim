@@ -7,6 +7,7 @@ import { sectionPresentationConflicts } from '../../../../domain/ai/report/repor
 import { REPORT_CUSTOM_SECTION_ID } from '../../../../domain/ai/report/reportStructure.js';
 import { REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import { RichTextError, hasRichTextBody, validateRichTextDocument } from '../../../../domain/ai/report/reportRichText.js';
+import { useMediaQuery } from '../../../../hooks/useMediaQuery';
 import { useAppState } from '../../../../state/AppStateProvider';
 import {
   approveStudioDraft,
@@ -30,7 +31,6 @@ import {
   sameStudioConfig,
   setStudioComponents,
   stageAvailability,
-  STUDIO_STAGES,
   studioErrorTitle,
   studioSourceNoteError,
   studioBoundScopeChanged,
@@ -41,6 +41,11 @@ import {
   studioSourcesDiffer
 } from './studioModel.js';
 import { dropSourceMappings, renameStructureSection, setStructureApproach, setStructureMode, staleSourceMappings, structureInput, structureSections, structureSourceAvailability, withSourceMapping } from './studioStructureModel.js';
+import { StageActionSlot, StudioStepper } from './StudioFrame.jsx';
+import { REPORT_TYPE_COVER_LABELS } from './StudioVisuals.jsx';
+import { StudioDraft } from './StudioDraft.jsx';
+import { studioReportPlan } from './studioPlan.js';
+import { resolveStudioView, WORKSHOP_QUERY } from './studioViews.js';
 import { StudioConfigure } from './StudioConfigure.jsx';
 import { StudioGenerating } from './StudioGenerating.jsx';
 import { StudioReview } from './StudioReview.jsx';
@@ -295,18 +300,26 @@ const NO_RUN = () => {};
 
 /**
  * `active`: sayfa görünür. Üretim sürerken sayfadan çıkılırsa Stüdyo bağlı kalır ve durumu `onRunChange` ile
- * (`running`, `ready`, `failed`) bildirir; sonuç görüldüğünde bildirim `null` olur.
+ * (`running`, `ready`, `failed`) bildirir; sonuç görüldüğünde bildirim `null` olur. `studioView`: düzen tercihi
+ * (`belge` ya da `atolye`); dar ekranda her zaman Belge kullanılır.
  */
-export default function ExecutiveReportStudio({ active = true, onRunChange = NO_RUN }) {
+export default function ExecutiveReportStudio({ active = true, onRunChange = NO_RUN, studioView }) {
   const { session, currentUser } = useAppState();
   const owner = String(session?.dataMode ?? '').toLowerCase() === 'actual' && currentUser?.id != null
     ? String(currentUser.id) : null;
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
-  return <StudioSession key={owner ?? 'demo'} owner={owner} ownerRef={ownerRef} active={active} onRunChange={onRunChange} />;
+  return <StudioSession key={owner ?? 'demo'} owner={owner} ownerRef={ownerRef} active={active} onRunChange={onRunChange} studioView={studioView} />;
 }
 
-function StudioSession({ owner, ownerRef, active, onRunChange }) {
+function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
+  const workshop = useMediaQuery(WORKSHOP_QUERY) && resolveStudioView(studioView) === 'atolye';
+  const [actionSlot, setActionSlot] = useState(null);
+  // Yapılandır panelinde açık sekme ve belgeden seçilen hedef; aşama değişse de sekme korunur.
+  const [configurePanel, setConfigurePanel] = useState(null);
+  const openConfigurePanel = useCallback((tab, target = 'baslik') => setConfigurePanel({ tab, target }), []);
+  // Yeni üretilen taslak belgeye bir kez yerleşerek gelir; aşamadan çıkılınca işaret kalkar.
+  const [arrivedDraft, setArrivedDraft] = useState(null);
   const actualMode = owner !== null;
   const [options, setOptions] = useState({ loading: true, data: null, error: null });
   const [optionsAttempt, setOptionsAttempt] = useState(0);
@@ -315,12 +328,12 @@ function StudioSession({ owner, ownerRef, active, onRunChange }) {
   const [resumeFailure, setResumeFailure] = useState(null);
   const newReportFocus = useRef(false);
   const generateButton = useRef(null);
+  const configurePanelRef = useRef(null);
   useEffect(() => {
     if (resumeFailure || !newReportFocus.current) return;
     newReportFocus.current = false;
     const button = generateButton.current;
-    const target = button?.disabled ? button.closest('aside') : button;
-    target?.focus();
+    (button?.disabled ? configurePanelRef.current : button)?.focus();
   }, [resumeFailure]);
   const resumeFailed = useRef(false);
   const [resumePending, setResumePending] = useState(true);
@@ -1279,6 +1292,7 @@ function StudioSession({ owner, ownerRef, active, onRunChange }) {
     installConfig(result.taslak.yapilandirma, draftPlacementSession(result.taslak) ?? submittedSources?.oturum ?? null);
     if (options.data?.yapiBasliklari === null) setOptionsAttempt((attempt) => attempt + 1);
     setGeneration(null);
+    setArrivedDraft(result.taslak.kimlik);
     setStage('duzenle');
     announce('Rapor taslağı hazır. Düzenleme aşamasındasınız.');
   }, [config, now, options.data, placementSession, adoptDraft, announce, changeSources, flushSave, handleSourceFailure, installConfig, markInvalid, owner, ownerRef, recheckDraft, updatePlacementScopePending]);
@@ -1818,14 +1832,16 @@ function StudioSession({ owner, ownerRef, active, onRunChange }) {
 
   const missing = doc && saveState.pending && missingNarrative(doc, draft);
   const recheckingDraft = invalid?.kind === 'recheck';
-  const headerTitle = (!recheckingDraft && draft?.rapor?.baslik) || 'Yönetici Raporu';
+  // Sayfa adı üst çubuktadır; burada hazırlanan raporun kendi başlığı, yoksa türü yazar.
+  const headerTitle = (!recheckingDraft && draft?.rapor?.baslik) || (REPORT_TYPE_COVER_LABELS[config?.istek?.rapor_turu] ?? 'Yönetici Raporu');
 
-  // Aşama değiştiğinde başlık ve adım göstergesi görünür kalır: kök, en yakın kaydırma kabının görünür alanının üstüne
-  // kaydıysa yalnızca o kap kaydırılır (yapışkan sekme çubuğu payı CSS `scroll-margin-top` değeridir). `scrollIntoView`
-  // kullanılmaz: taşması gizli uygulama kabuğunu da kaydırıp üst çubuğu görünümden çıkarır. İlk açılışta kaydırma yapılmaz.
+  // Aşama değiştiğinde başlık ve aşama çizgisi görünür kalır: kök, en yakın kaydırma kabının görünür alanının üstüne
+  // kaydıysa yalnızca o kap kaydırılır. `scrollIntoView` kullanılmaz: taşması gizli uygulama kabuğunu da kaydırıp üst
+  // çubuğu görünümden çıkarır. İlk açılışta kaydırma yapılmaz.
   useEffect(() => {
     const before = previousStage.current;
     previousStage.current = stage;
+    if (stage !== 'duzenle') setArrivedDraft(null);
     if (stage === 'indir' && focusDownload.current) {
       focusDownload.current = false;
       const heading = downloadHeadingRef.current;
@@ -1841,8 +1857,7 @@ function StudioSession({ owner, ownerRef, active, onRunChange }) {
     if (!before || before === stage || !node?.getClientRects().length) return;
     const scroller = findStudioScrollContainer(node);
     if (!scroller) return;
-    const margin = parseFloat(getComputedStyle(node).scrollMarginTop) || 0;
-    const offset = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top - margin;
+    const offset = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
     if (offset < 0) scroller.scrollTop += offset;
   }, [stage]);
 
@@ -1865,23 +1880,27 @@ function StudioSession({ owner, ownerRef, active, onRunChange }) {
           : 'Stüdyo özellik bayrağı kapalı. Sistem yöneticiniz etkinleştirdiğinde kullanılabilir.'} />;
   }
 
-  return <section ref={rootRef} className="ers-root" data-stage={stage} aria-labelledby="ers-title">
+  const loadingSaved = resumePending || unverifiedSourcePlacement;
+  const drafting = stage === 'yapilandir' || (stage === 'olustur' && generation);
+  const report = drafting ? studioReportPlan({ config, options: options.data, sources, placementSession, now }) : null;
+  const draftLabel = draft && !recheckingDraft ? `${status.etiket} · ${draft.rapor.donem}` : status.etiket;
+
+  return <section ref={rootRef} className="ers-root" data-stage={stage} aria-labelledby="ers-title"><StageActionSlot value={actionSlot}>
     <div className="ers-visually-hidden" aria-live="polite" ref={liveRef} />
     <header className="ers-header">
       <div className="ers-header-main">
-        <div className="ers-eyebrow"><span className="ers-eyebrow-mark" aria-hidden="true" />Bilgin · Yönetici Rapor Stüdyosu</div>
-        <h2 id="ers-title" className="ers-title">{headerTitle}</h2>
-        {draft && !recheckingDraft && <p className="ers-subtitle">{draft.rapor.raporTuru} · {draft.rapor.donem} · {draft.rapor.kapsam}</p>}
+        <h2 id="ers-title" className="ers-title" title={headerTitle}>{headerTitle}</h2>
+        <div className="ers-header-meta">
+          <span className={`ers-status ers-tone-${status.ton}`}><span className="ers-status-dot" aria-hidden="true" />{status.etiket}</span>
+          {draft && !invalid && <span className={`ers-timer${remainingMs < EXPIRY_WARNING_MS ? ' is-warning' : ''}`} title="Taslak geçici olarak en çok 60 dakika saklanır">
+            <Icons.Clock size={12} aria-hidden="true" /> Kalan süre {formatRemaining(remainingMs)}
+          </span>}
+          {draft && stage === 'duzenle' && <SaveIndicator state={saveState} />}
+        </div>
       </div>
-      <div className="ers-header-meta">
-        <span className={`ers-status ers-tone-${status.ton}`}><span className="ers-status-dot" aria-hidden="true" />{status.etiket}</span>
-        {draft && !invalid && <span className={`ers-timer${remainingMs < EXPIRY_WARNING_MS ? ' is-warning' : ''}`} title="Taslak geçici olarak en çok 60 dakika saklanır">
-          <Icons.Clock size={13} aria-hidden="true" /> Kalan süre {formatRemaining(remainingMs)}
-        </span>}
-        {draft && stage === 'duzenle' && <SaveIndicator state={saveState} />}
-      </div>
+      <StudioStepper stage={stage} availability={availability} done={done} onSelect={goTo} />
+      <div className="ers-header-actions" ref={setActionSlot} />
     </header>
-    <StudioStepper stage={stage} availability={availability} done={done} onSelect={goTo} />
     {showInterruptedUpload && <Banner tone="uyari" title="Belge yükleme grubu yarıda kesildi" onClose={() => {
       if (interruptedSourceUpload === owner) interruptedSourceUpload = null;
       setShowInterruptedUpload(false);
@@ -1965,16 +1984,20 @@ function StudioSession({ owner, ownerRef, active, onRunChange }) {
     </Banner>}
 
     <div className="ers-stage">
-      {stage === 'yapilandir' && <StudioConfigure options={options.data} config={config} onChange={changeConfig}
-        onPreset={applyPreset} onGenerate={generate} generateButton={generateButton} busy={withdrawing} now={now} hasDraft={Boolean(draft) && !invalid} dirtyConfig={dirtyConfig}
-        sources={sources} placementSession={placementSession} placementScopePending={placementScopePending || resumePending || unverifiedSourcePlacement} loadingDraft={resumePending || unverifiedSourcePlacement} onSourcesChange={changeSources} onSourceFailure={handleSourceFailure} canResume={availability.duzenle}
-        configurationDraftId={draft?.kimlik ?? (rememberedPlacement?.owner === owner ? rememberedPlacement.draftId : null)}
-        onReloadStructure={() => setOptionsAttempt((attempt) => attempt + 1)}
-        onResume={(event) => goTo('duzenle', event?.currentTarget)} />}
-      {stage === 'olustur' && generation && <StudioGenerating generation={generation} onCancel={cancelGeneration} config={config} options={options.data} />}
-      {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && !recheckingDraft && draft && doc && <div hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}
+      {drafting && <StudioDraft report={report} workshop={workshop} loading={loadingSaved} scopeMissing={!config.istek.kapsam?.kimlikler?.length}
+        stages={generation?.stages ?? null} onOpen={withdrawing ? null : openConfigurePanel} draftLabel={draftLabel}>
+        {stage === 'yapilandir' ? <StudioConfigure report={report} options={options.data} config={config} onChange={changeConfig}
+          onPreset={applyPreset} onGenerate={generate} generateButton={generateButton} panelRef={configurePanelRef} panel={configurePanel} onPanel={setConfigurePanel} workshop={workshop}
+          busy={withdrawing} now={now} hasDraft={Boolean(draft) && !invalid} dirtyConfig={dirtyConfig}
+          sources={sources} placementSession={placementSession} placementScopePending={placementScopePending || loadingSaved} loadingDraft={loadingSaved} onSourcesChange={changeSources} onSourceFailure={handleSourceFailure} canResume={availability.duzenle}
+          configurationDraftId={draft?.kimlik ?? (rememberedPlacement?.owner === owner ? rememberedPlacement.draftId : null)}
+          onReloadStructure={() => setOptionsAttempt((attempt) => attempt + 1)}
+          onResume={(event) => goTo('duzenle', event?.currentTarget)} />
+          : <StudioGenerating generation={generation} onCancel={cancelGeneration} config={config} />}
+      </StudioDraft>}
+      {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && !recheckingDraft && draft && doc && <div className="ers-stage-pane" hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}
         fallback={<StudioLoading label="Düzenleyici yükleniyor" />} errorTitle="Düzenleyici yüklenemedi" panelProps={{
-          visible: active && stage === 'duzenle', draft, doc, documentSaved: doc === savedDocRef.current && !conflict && !invalid, documentEpoch: documentEpoch.current,
+          visible: active && stage === 'duzenle', arriving: arrivedDraft === draft.kimlik, workshop, draft, doc, documentSaved: doc === savedDocRef.current && !conflict && !invalid, documentEpoch: documentEpoch.current,
           dismissForm, onDocChange: updateDoc, readOnly, flushSave, onFailure: handleFailure, onRefinementQuota: updateRefinementQuota,
           onInspectedSession: (session) => {
             if (draftRef.current?.kimlik === draft.kimlik && (!session || boundSourceChanged(draft.kaynaklar, sourceSelection(session)))) {
@@ -1987,38 +2010,12 @@ function StudioSession({ owner, ownerRef, active, onRunChange }) {
           onNext: (event) => goTo('incele', event?.currentTarget), onConfigure: (event) => goTo('yapilandir', event?.currentTarget), announce, onKeepIssue: draft.incelemeEski ? undefined : setIssueKept
         }} /></div>}
       {stage === 'incele' && draft && doc && <StudioReview active={active} draft={draft} doc={invalid ? doc : draft.belge} readOnly={readOnly || Boolean(draft.incelemeEski)} invalid={invalid}
-        onReviewed={setReviewed} onApprove={approve} onKeepIssue={setIssueKept} onEdit={(event) => goTo('duzenle', event?.currentTarget)} />}
+        onReviewed={setReviewed} onApprove={approve} onKeepIssue={setIssueKept} onEdit={(event) => goTo('duzenle', event?.currentTarget)}
+        onNext={availability.indir ? (event) => goTo('indir', event?.currentTarget) : null} />}
       {stage === 'indir' && draft && availability.indir && <StudioDownload draft={draft} headingRef={downloadHeadingRef} onDownload={download}
         onNew={(event) => goTo('yapilandir', event?.currentTarget)} onEdit={(event) => goTo('duzenle', event?.currentTarget)} />}
     </div>
-  </section>;
-}
-
-function StudioStepper({ stage, availability, done, onSelect }) {
-  const activeIndex = STUDIO_STAGES.findIndex((item) => item.kimlik === stage);
-  return <nav className="ers-stepper" aria-label="Rapor aşamaları">
-    <ol>
-      {STUDIO_STAGES.map((item, index) => {
-        const current = item.kimlik === stage;
-        const complete = done.has(item.kimlik);
-        const enabled = availability[item.kimlik] && !current;
-        return <li key={item.kimlik} className={`ers-step${current ? ' is-current' : ''}${complete ? ' is-done' : ''}${!availability[item.kimlik] && !current ? ' is-locked' : ''}`}>
-          <button type="button" onClick={() => onSelect(item.kimlik)} disabled={!enabled && !current}
-            aria-current={current ? 'step' : undefined}
-            aria-label={`${index + 1}. ${item.etiket}${current ? ' (geçerli aşama)' : complete ? ' (tamamlandı)' : !availability[item.kimlik] ? ' (henüz kullanılamaz)' : ''}`}>
-            <span className="ers-step-index" aria-hidden="true">{complete && !current ? <Icons.Check size={13} /> : index + 1}</span>
-            <span className="ers-step-copy">
-              <span className="ers-step-label">{item.etiket}</span>
-              <span className="ers-step-desc">{item.aciklama}</span>
-            </span>
-          </button>
-          {index < STUDIO_STAGES.length - 1 && <span className={`ers-step-rail${index < activeIndex ? ' is-passed' : ''}`} aria-hidden="true" />}
-        </li>;
-      })}
-    </ol>
-    {/* Dar görünümde adım açıklamaları geçerli aşamanın altında özetlenir. */}
-    <p className="ers-stepper-current" aria-hidden="true">Adım {activeIndex + 1}/{STUDIO_STAGES.length} · <strong>{STUDIO_STAGES[activeIndex]?.etiket}</strong> · {STUDIO_STAGES[activeIndex]?.aciklama}</p>
-  </nav>;
+  </StageActionSlot></section>;
 }
 
 function SaveIndicator({ state }) {

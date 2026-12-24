@@ -4,6 +4,7 @@ import { Icons } from '../../../../components/icons';
 import { richTextSectionText } from '../../../../domain/ai/report/reportRichText.js';
 import { reportCompositionCaptions } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { ReportComponents, sectionFreeComponents, StudioMeasureProvider, studioPartialRefs } from './StudioComponents.jsx';
+import { StageActions } from './StudioFrame.jsx';
 import { formatApprovalTime, revealStudioElement, sectionNumber, studioPendingSections } from './studioModel.js';
 import { claimEvidenceCandidates, claimIssueFlags, claimIssueHighlight, claimIssueSection, ClaimIssueHover, ClaimIssueList, ClaimSummary, ClaimTextBlock, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
 
@@ -13,7 +14,7 @@ import { claimEvidenceCandidates, claimIssueFlags, claimIssueHighlight, claimIss
  * son onay ayrı ayrı gösterilir. Onay sunucuda güncel sürüme ve kanıt kesitine bağlanır.
  */
 
-export function StudioReview({ active = true, draft, doc, readOnly, invalid = null, onReviewed, onApprove, onKeepIssue = null, onEdit }) {
+export function StudioReview({ active = true, draft, doc, readOnly, invalid = null, onReviewed, onApprove, onKeepIssue = null, onEdit, onNext = null }) {
   const sections = doc.bolumler;
   const edited = useMemo(() => studioPendingSections(doc, draft.ozgun), [doc, draft.ozgun]);
   const metaById = useMemo(() => new Map(draft.bolumler.map((section) => [section.kimlik, section])), [draft.bolumler]);
@@ -50,10 +51,15 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
   // Bölümü olmayan ya da incelenecek bölümler arasında yer almayan (ör. metni boşaltılan) kayıtlar rapor düzeyinde listelenir.
   const reportIssues = issues.filter((issue) => !reviewable.some((item) => item.kimlik === claimIssueSection(issue)));
   const reviewTextRef = useRef(null);
+  const canvasRef = useRef(null);
   const evidenceToggleRef = useRef(null);
   const issueCardRef = useRef(null);
 
-  useEffect(() => { setMode('metin'); setShowEvidence(false); }, [selected]);
+  useEffect(() => {
+    setMode('metin');
+    setShowEvidence(false);
+    if (canvasRef.current) canvasRef.current.scrollTop = 0;
+  }, [selected]);
   useEffect(() => { setStatement(null); }, [statementKey]);
   useLayoutEffect(() => {
     const advance = autoAdvance.current;
@@ -123,23 +129,14 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
     }
   };
 
-  return <StudioMeasureProvider evidence={draft.kanitlar}><div className="ers-review">
-    <div className="ers-visually-hidden" role="status">{reviewAdvance}</div>
-    <div className="ers-review-head">
-      <div>
-        <h3>İnsan incelemesi</h3>
-        <p>{draft.yapilandirma?.sunum.bilesenler
-          ? 'Sunucu, sabit görselleri ve tipli ölçüleri yetkili kayıtlardan üretir. Anlatıyı, bileşen metinlerini ve etiketleri kaynaklarıyla karşılaştırın.'
-          : 'Her bölümü yetkili kanıtla karşılaştırarak okuyun. Sayılar, tablolar ve grafik sunucunundur; anlatıdaki maddi ifadelerin doğruluğu sizin incelemenizle güvenceye alınır.'}</p>
-      </div>
-      <div className="ers-progress" role="progressbar" aria-valuemin={0} aria-valuemax={reviewable.length} aria-valuenow={reviewedCount}
-        aria-label={`İncelenen bölüm ${reviewedCount} / ${reviewable.length}`}>
-        <span className="ers-progress-label">{reviewedCount}/{reviewable.length} bölüm incelendi</span>
-        <span className="ers-progress-track"><span style={{ width: `${reviewable.length ? (reviewedCount / reviewable.length) * 100 : 0}%` }} /></span>
-      </div>
-    </div>
-    <div className="ers-review-body">
-      <nav className="ers-review-nav" aria-label="İncelenecek bölümler">
+  const waiting = reviewable.length - reviewedCount;
+  return <StudioMeasureProvider evidence={draft.kanitlar}><div className="ers-frame ers-review">
+    <StageActions>
+      <button type="button" className="btn" onClick={onEdit}><Icons.Edit size={14} aria-hidden="true" /> Düzenlemeye dön</button>
+      {approved && onNext && <button type="button" className="btn primary" onClick={onNext}>İndirmeye geç <Icons.ArrowRight size={14} aria-hidden="true" /></button>}
+    </StageActions>
+      <nav className="ers-outline ers-review-nav" aria-label="İncelenecek bölümler">
+        <h3 className="ers-outline-head">Bölümler</h3>
         <ol>
           {sections.map((item) => {
             const itemMeta = metaById.get(item.kimlik);
@@ -160,6 +157,8 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
         </ol>
       </nav>
 
+      <div className="ers-canvas" ref={canvasRef}>
+      <div className="ers-visually-hidden" role="status">{reviewAdvance}</div>
       {section && meta && <article className="ers-review-card" aria-labelledby="ers-review-section-title">
         <header className="ers-review-card-head">
           <div>
@@ -168,8 +167,8 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
             <h4 id="ers-review-section-title" ref={sectionHeadingRef} tabIndex={-1}>{meta.baslik}</h4>
           </div>
           {canCompare && <div className="seg" role="radiogroup" aria-label="Görünüm">
-            <label className={mode === 'metin' ? 'is-active' : ''}><input type="radio" name="ers-review-mode" checked={mode === 'metin'} onChange={() => setMode('metin')} /><span>Güncel metin</span></label>
-            <label className={mode === 'fark' ? 'is-active' : ''}><input type="radio" name="ers-review-mode" checked={mode === 'fark'} onChange={() => setMode('fark')} /><span>Model taslağıyla karşılaştır</span></label>
+            <label className={mode === 'metin' ? 'is-active' : ''}><input type="radio" name="ers-review-mode" checked={mode === 'metin'} onChange={() => setMode('metin')} /><span><Icons.Notes size={13} aria-hidden="true" /> Güncel metin</span></label>
+            <label className={mode === 'fark' ? 'is-active' : ''}><input type="radio" name="ers-review-mode" checked={mode === 'fark'} onChange={() => setMode('fark')} /><span><Icons.Columns size={13} aria-hidden="true" /> Model taslağıyla karşılaştır</span></label>
           </div>}
         </header>
         <ClaimIssueList issues={sectionIssues(section.kimlik)} label={meta.baslik} readOnly={readOnly || approved || !onKeepIssue} saved={!unsaved}
@@ -231,14 +230,27 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
           </details>}
         </section>
         <footer className="ers-review-card-foot">
-          {!readOnly && !approved && <button type="button" className="btn" onClick={onEdit}><Icons.Edit size={14} aria-hidden="true" /> Düzenle</button>}
           <button type="button" className={`ers-review-toggle${reviewed ? ' is-on' : ''}`} onClick={toggleReviewed} disabled={readOnly} aria-disabled={busy || undefined} aria-pressed={reviewed}>
-            {reviewed ? <><Icons.Check size={15} aria-hidden="true" /> İncelendi</> : 'Bu bölümü inceledim'}
+            <Icons.Check size={15} aria-hidden="true" /> {reviewed ? 'İncelendi' : 'Bu bölümü inceledim'}
           </button>
         </footer>
       </article>}
+      </div>
 
-      <aside className={`ers-approval${allReviewed ? ' is-ready' : ''}${approved ? ' is-approved' : ''}`} aria-labelledby="ers-approval-title">
+      <aside className={`ers-side ers-approval${approved ? ' is-approved' : ''}`} aria-label="İnceleme ve onay">
+      <div className="ers-side-body">
+        <section className="ers-review-status">
+          <h3>İnsan incelemesi</h3>
+          <div className="ers-progress" role="progressbar" aria-valuemin={0} aria-valuemax={reviewable.length} aria-valuenow={reviewedCount}
+            aria-label={`İncelenen bölüm ${reviewedCount} / ${reviewable.length}`}>
+            <span className="ers-progress-track" aria-hidden="true">{reviewable.map((item) => <i key={item.kimlik} className={isReviewed(item.kimlik) ? 'is-done' : ''} />)}</span>
+            <span className="ers-progress-label">{invalid ? 'İnceleme sürdürülemiyor' : approved ? 'Bütün bölümler incelendi ve onaylandı'
+              : waiting ? `${waiting} bölüm inceleme bekliyor` : 'Onaya hazır'}</span>
+          </div>
+          <p className="ers-hint">{draft.yapilandirma?.sunum.bilesenler
+            ? 'Sunucu, sabit görselleri ve tipli ölçüleri yetkili kayıtlardan üretir. Anlatıyı, bileşen metinlerini ve etiketleri kaynaklarıyla karşılaştırın.'
+            : 'Her bölümü yetkili kanıtla karşılaştırarak okuyun. Sayılar, tablolar ve grafik sunucunundur; anlatıdaki maddi ifadelerin doğruluğu sizin incelemenizle güvenceye alınır.'}</p>
+        </section>
         {sourceWarnings.length > 0 && <section className="ers-review-block" aria-labelledby="ers-review-source-warnings">
           <h5 id="ers-review-source-warnings">Ek kaynak uyarıları</h5>
           <ul className="ers-source-warnings">
@@ -272,8 +284,8 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
             <Icons.Shield size={15} aria-hidden="true" /><span>Raporu onayla</span>
           </button>
         </>}
+      </div>
       </aside>
-    </div>
     {active && section && (!comparing || sameHighlight) && sectionIssues(section.kimlik).length > 0 && <ClaimIssueHover key={section.kimlik} scopeRef={reviewTextRef} issues={sectionIssues(section.kimlik)} total={issues.length}
       readOnly={readOnly || approved || !onKeepIssue} saved={!unsaved} onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)}
       onEvidence={() => {

@@ -4,6 +4,8 @@ import { WIDGET_STYLES, resolveWidgetStyle } from '../dashboard/widgetStyles.js'
 import { CALENDAR_VIEWS, resolveCalendarView } from '../calendar/calendarLayout.js';
 import { PLAN_VIEWS, resolvePlanView } from '../gantt/planViews.js';
 import { KANBAN_VIEWS, resolveKanbanView } from '../kanban/kanbanViews.js';
+import { STUDIO_VIEWS, resolveStudioView } from '../ai/reports/executive/studioViews.js';
+import { canOpenView, EXECUTIVE_REPORT_VIEW } from '../../components/shell/navigation';
 import { REQUESTS_VIEWS, resolveRequestsView } from '../schedule-change/requestsViews.js';
 import { ACTIVITY_VIEWS, resolveActivityView } from '../reports/activities/activityViews.js';
 import { TASK_WINDOWS, taskWindowLayout } from '../task-detail/taskWindowLayout.js';
@@ -41,6 +43,8 @@ const PREVIEWS = {
   kutu: [['sheet', 0, 0, 27, 46], ['soft', 0, 9, 27, 10], ...rows(5, 5, 16, 5, 9), ['mark', 33, 7, 18, 4], ...rows(33, 16, 34, 2, 6), ['mark', 33, 34, 13, 6], ['line', 49, 34, 13, 6]],
   hareketAkisi: [['rule', 0, 9, 72, 1], ['line', 5, 4, 20, 2], ...[0, 1, 2].flatMap((row) => [['soft', 5, 14 + row * 11, 6, 6], ['line', 15, 14 + row * 11, 34, 2], ['none', 15, 18 + row * 11, 11, 2], ['mark', 29, 18 + row * 11, 11, 2]])],
   defter: [['line', 5, 5, 62, 3], ...[0, 1, 2, 3, 4].flatMap((row) => [...(row % 2 ? [] : [['rule', 5, 11 + row * 7, 62, 1], ['line', 5, 14 + row * 7, 12, 2], ['line', 20, 14 + row * 7, 10, 2]]), ['none', 36, 14 + row * 7, 12, 2], ['mark', 53, 14 + row * 7, 13, 2]])],
+  belge: [['mark', 9, 5, 28, 11], ['sheet', 9, 19, 28, 27], ...rows(13, 24, 20, 3, 6), ['rule', 48, 0, 1, 46], ['mark', 53, 5, 6, 3], ['line', 62, 5, 6, 3], ...rows(53, 14, 15, 4, 7)],
+  atolye: [...rows(3, 6, 9, 4, 6), ['rule', 15, 0, 1, 46], ...rows(3, 34, 9, 2, 5), ['rule', 0, 30, 15, 1], ['mark', 21, 5, 22, 9], ['sheet', 21, 17, 22, 29], ...rows(24, 22, 16, 3, 6), ['rule', 49, 0, 1, 46], ...[5, 19, 33].flatMap((y) => [['mark', 53, y, 9, 3], ['line', 53, y + 6, 15, 2]])],
   karar: [['line', 5, 6, 62, 3], ...[0, 1, 2, 3].flatMap((row) => [['rule', 5, 13 + row * 8, 62, 1], ['line', 5, 17 + row * 8, 30, 2], ['mark', 47, 16 + row * 8, 8, 4], ['line', 58, 16 + row * 8, 8, 4]])],
 };
 
@@ -141,11 +145,21 @@ const CHOICES = [
     current: resolveActivityView,
     preview: { akis: 'hareketAkisi' },
   },
+  {
+    key: 'studioView',
+    view: EXECUTIVE_REPORT_VIEW,
+    icon: Icons.Sparkles,
+    tone: 'violet',
+    title: 'Yönetici Raporu',
+    desc: 'Atölye, geniş ekranda anahat, kaynaklar, belge ve ayarları bir arada açar.',
+    options: STUDIO_VIEWS,
+    current: resolveStudioView,
+  },
 ];
 
-/** Sayfa düzeni tercihleri. Yalnızca sunumu değiştirir; veri ve yetki aynı kalır. */
-export function LayoutSettings({ t, setTweak }) {
-  return CHOICES.map(({ key, icon, tone, title, desc, options, current, preview = {} }) => (
+/** Sayfa düzeni tercihleri. Yalnızca sunumu değiştirir; veri ve yetki aynı kalır. Açılamayan sayfanın satırı gösterilmez. */
+export function LayoutSettings({ t, setTweak, access = {} }) {
+  return CHOICES.filter(({ view }) => !view || canOpenView(view, access)).map(({ key, icon, tone, title, desc, options, current, preview = {} }) => (
     <SettingsRow
       key={key}
       icon={icon}

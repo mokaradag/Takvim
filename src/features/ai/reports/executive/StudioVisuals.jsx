@@ -99,28 +99,6 @@ function wrapWords(text, width) {
   return lines;
 }
 
-/**
- * Üretim sırasındaki yedigen kompozisyonu: aynı onaylı yollar üç katmanda, farklı hız ve yönde, yalnızca saydamlık ve
- * dönüş canlandırmasıyla. Hareket azaltıldığında durağan ve sakin bir kompozisyon kalır.
- */
-export function HeptagonMotion({ phase = 0 }) {
-  return <div className="ers-motion" data-phase={phase} aria-hidden="true">
-    <svg viewBox="-160 -10 300 300" className="ers-motion-svg">
-      <defs>
-        <radialGradient id="ersGlow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="currentColor" stopOpacity="0.18" />
-          <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <circle cx="-15" cy="140" r="132" fill="url(#ersGlow)" className="ers-motion-glow" />
-      {[0, 1, 2].map((layer) => <g key={layer} className={`ers-motion-layer ers-motion-layer-${layer}`}>
-        {HEPT_PATHS.map((path, index) => <path key={index} d={path.d} className={`ers-motion-path ers-motion-${path.tone}`}
-          style={{ animationDelay: `${index * 0.18 + layer * 0.4}s` }} />)}
-      </g>)}
-    </svg>
-  </div>;
-}
-
 /** İşaretin özgün bölümü (`null`: belgenin geneli). Güncel konum çıkarılmaz. */
 export function claimIssueSection(issue) {
   return issue.bolum ?? null;
@@ -606,10 +584,10 @@ export function DiffView({ before, after, labelBefore = 'Önceki', labelAfter = 
 export function ProtectedFrame({ title, reason = 'Sunucunun yetkili kayıtlardan hesapladığı içerik; metin düzenleyiciyle değiştirilemez.', children }) {
   return <figure className="ers-protected">
     <figcaption className="ers-protected-head">
-      <span className="ers-protected-title">{title}</span>
+      <span>{title}</span>
       <span className="ers-protected-lock" title={reason}><Icons.Shield size={12} aria-hidden="true" /> Korumalı</span>
     </figcaption>
-    <div className="ers-protected-body">{children}</div>
+    {children}
     <p className="ers-visually-hidden">{reason}</p>
   </figure>;
 }

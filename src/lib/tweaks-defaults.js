@@ -16,6 +16,8 @@ export const TWEAK_DEFAULTS = {
   reportLayout: '',
   // Görev Hareketleri: akis | defter (bkz. features/reports/activities/activityViews.js).
   activityView: 'akis',
+  // Yönetici Raporu: belge | atolye (bkz. features/ai/reports/executive/studioViews.js).
+  studioView: 'belge',
   // Bileşen biçimi: levha | karo | sayfa.
   widgetStyle: 'levha',
   // Görev penceresi: yan | orta | bolunmus (bkz. features/task-detail/taskWindowLayout.js).

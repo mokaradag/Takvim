@@ -583,7 +583,23 @@ button.activity-task:hover { text-decoration: underline; text-underline-offset: 
 }
 
 /* ── Yönetici Raporu sayfası ─────────────────────────────────
-   Stüdyonun kendi biçimleri tembel yüklenir; bu kurallar yükleme anına aittir. */
+   Stüdyo görünür alanı doldurur; bölmeleri kendi içinde kayar. Stüdyonun kendi
+   biçimleri tembel yüklenir, buradakiler sayfa iskeleti ve yükleme anınındır. */
+.content-yonetici-raporu:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 20px;
+}
+
+.content-yonetici-raporu > .studio-panel {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+
+.studio-panel:focus { outline: none; }
+
 .studio-loading {
   display: flex;
   align-items: center;

@@ -20,7 +20,7 @@ export default class StudioLazyPanel extends React.Component {
   render() {
     const { Panel, failed } = this.state;
     const { fallback, errorTitle, panelProps } = this.props;
-    return <div ref={this.root} tabIndex={-1}>
+    return <div ref={this.root} className="studio-panel" tabIndex={-1}>
       {failed ? <div className="row studio-loading">
       <span role="alert">{errorTitle}.</span>
       <button type="button" className="btn sm" onClick={this.retry}>Yeniden dene</button>

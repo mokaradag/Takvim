@@ -52,9 +52,10 @@ import { useStudioTextEdit } from './studioTextEdit.js';
 const SHORT_TEXT_ERROR = 'Görünmez veya desteklenmeyen karakterleri kaldırın.';
 const DUPLICATE_HEADING = 'Bu başlık başka bir bölümde ya da raporun sabit bölümlerinde (Ekler, Kaynak ve Yöntem Notu) kullanılıyor; büyük/küçük harf ve boşluk farkı başlıkları ayırmaz.';
 const MODE_ITEMS = Object.freeze([
-  Object.freeze({ value: 'akilli', label: 'Akıllı rapor oluşturma' }),
-  Object.freeze({ value: 'ozel', label: 'Özelleştirilmiş' })
+  Object.freeze({ value: 'akilli', icon: 'Wand', label: 'Akıllı rapor oluşturma' }),
+  Object.freeze({ value: 'ozel', icon: 'Sliders', label: 'Özelleştirilmiş' })
 ]);
+const APPROACH_ICONS = Object.freeze({ mevcut: 'Notes', faaliyet: 'Activity', proje: 'Briefcase', program_portfoy: 'Layers', karma: 'Hierarchy' });
 const MODE_HINTS = Object.freeze({
   akilli: 'Bilgin bölümleri kurumsal düzende yazar ve ek kaynakları ilgili bölümlere kendisi yerleştirir. Başlıklar seçtiğiniz yaklaşıma göre adlandırılır.',
   ozel: 'Bölüm başlıklarını, sırasını ve özel bölümleri siz belirlersiniz; açık tercihleriniz önceliklidir. Zorunlu sorumluluklar kaldırılamaz, başlıkları değiştirilebilir.'
@@ -204,7 +205,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
     if (added.kimlik) change(added.config, `${added.kimlik}:baslik`);
   };
 
-  return <section ref={rootRef} className="ers-card ers-structure" aria-labelledby={`${id}-baslik`}>
+  return <section ref={rootRef} className="ers-structure" aria-labelledby={`${id}-baslik`}>
     <div className="ers-section-head">
       <h3 id={`${id}-baslik`} data-ers-focus="baslik" tabIndex={-1}>Rapor yapısı ve kaynak yerleşimi</h3>
       <p>Raporun neyi merkeze alacağını ve bölüm düzenini seçin. Yaklaşım yetkili kapsamı değiştirmez; sayılar, tablolar ve zorunlu açıklamalar her durumda sunucudan gelir.</p>
@@ -221,6 +222,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
         {[null, ...REPORT_APPROACHES].map((approach) => {
           const value = approach ?? 'mevcut';
           const active = (raw.yaklasim ?? null) === approach;
+          const Icon = Icons[APPROACH_ICONS[value]];
           return <label key={value} className={`ers-option-card${active ? ' is-active' : ''}`}
             onPointerDown={() => { pointerApproach.current = value; }}>
             <input type="radio" name={`${id}-yaklasim-r`} value={value} checked={active} onChange={() => {
@@ -228,6 +230,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
               pointerApproach.current = null;
               change(setStructureApproach(config, approach), null, focusError);
             }} />
+            <Icon size={16} aria-hidden="true" />
             <span className="ers-structure-card-head">
               <strong>{approach ? REPORT_APPROACH_LABELS[approach] : 'Mevcut yapı'}</strong>
               {approach && approach === recommended && <span className="ers-badge is-edited">Önerilen</span>}
@@ -241,11 +244,14 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
     <div className="ers-field">
       <div className="ers-field-head"><span className="ers-field-label" id={`${id}-kip`}>Oluşturma biçimi</span></div>
       <div className="seg" role="radiogroup" aria-labelledby={`${id}-kip`}>
-        {MODE_ITEMS.map((item) => <label key={item.value} className={raw.kip === item.value ? 'is-active' : ''}>
+        {MODE_ITEMS.map((item) => {
+          const Icon = Icons[item.icon];
+          return <label key={item.value} className={raw.kip === item.value ? 'is-active' : ''}>
           <input type="radio" name={`${id}-kip-r`} value={item.value} checked={raw.kip === item.value} data-ers-focus={`kip:${item.value}`}
             disabled={loadingDraft && item.value === 'akilli' && editable} onChange={() => setMode(item.value)} />
-          <span>{item.label}</span>
-        </label>)}
+          <span><Icon size={13} aria-hidden="true" />{item.label}</span>
+        </label>;
+        })}
       </div>
       <small className="ers-hint">{loadingDraft && editable ? 'Akıllı oluşturma, kayıtlı yerleşim kararları okunduktan sonra seçilebilir.' : MODE_HINTS[raw.kip] ?? MODE_HINTS.akilli}</small>
       {confirmSmart && <dialog ref={confirmationRef} className="ers-structure-confirm" role="alertdialog" aria-modal="true"

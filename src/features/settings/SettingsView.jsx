@@ -163,7 +163,7 @@ export function SettingsView({
         </Section>
 
         <Section id="duzen" active={section}>
-          <LayoutSettings t={t} setTweak={setTweak} />
+          <LayoutSettings t={t} setTweak={setTweak} access={access} />
         </Section>
 
         <Section id="baslangic" active={section}>

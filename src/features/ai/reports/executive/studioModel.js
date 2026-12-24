@@ -1,4 +1,4 @@
-import { describeStudioConfigError, reportAppendixAvailable, STUDIO_LABELS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
+import { applyStudioPreset, describeStudioConfigError, reportAppendixAvailable, STUDIO_LABELS, STUDIO_PRESETS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { richTextSectionKey } from '../../../../domain/ai/report/reportRichText.js';
 import { normalizeReportSourceNote, reportSourceScopeKey, REPORT_SOURCE_LIMITS, REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import { REPORT_APPROACH_LABELS, REPORT_STRUCTURE_MODE_LABELS, resolveReportStructure } from '../../../../domain/ai/report/reportStructure.js';
@@ -109,6 +109,9 @@ export const STUDIO_STAGES = Object.freeze([
   Object.freeze({ kimlik: 'indir', etiket: 'İndir', aciklama: 'Kurumsal Word belgesi' })
 ]);
 
+/** Kaynak belgelerin yöneticiye gösterilen tür adları. */
+export const SOURCE_FILE_LABELS = Object.freeze({ docx: 'Word', pdf: 'PDF', xlsx: 'Excel' });
+
 export const GENERATION_STAGES = Object.freeze([
   Object.freeze({ kimlik: 'yapilandirma', etiket: 'Rapor yapılandırması doğrulanıyor' }),
   Object.freeze({ kimlik: 'kanit', etiket: 'Yetkili kanıtlar hazırlanıyor' }),
@@ -191,6 +194,11 @@ export function sameStudioConfig(left, right, { now = new Date(), structureHeadi
       sunum: normalized?.sunum ?? config.sunum, kunye: normalized?.kunye ?? config.kunye, yapi };
   };
   return JSON.stringify(stable(canonical(left))) === JSON.stringify(stable(canonical(right)));
+}
+
+/** Yapılandırmanın bütün ayarlarıyla eşleştiği hazır ayar; kullanıcı bir ayarını değiştirdiyse eşleşme kalmaz. */
+export function activeStudioPreset(config, context) {
+  return STUDIO_PRESETS.find(({ kimlik }) => sameStudioConfig(applyStudioPreset(config, kimlik, context?.structureHeadings), config, context))?.kimlik ?? null;
 }
 
 /**
