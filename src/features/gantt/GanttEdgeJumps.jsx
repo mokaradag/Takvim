@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Icons } from '../../components/icons';
 import { useReducedMotion } from '../../hooks/useReducedMotion.js';
 import { fmt, fmtAxisDate } from '../../scheduling/dates';
+import { tableOverflow } from './ganttTimeline.js';
 import { LABEL_ROOM } from './GanttRow.jsx';
 
 /**
@@ -22,9 +23,9 @@ export function GanttEdgeJumps({ paneRef, bars, reached, width, height, tableWid
     const pane = paneRef.current;
     if (!pane) return undefined;
     const measure = () => {
-      const left = pane.scrollLeft;
-      const right = left + pane.clientWidth - tableWidth;
-      setSides(bars.map((bar) => (bar.to <= bar.from || bar.to <= 0 || bar.from >= width ? '-' : bar.to + LABEL_ROOM <= left ? '<' : bar.from >= right ? '>' : '-')).join(''));
+      const left = pane.scrollLeft - tableOverflow(pane, tableWidth);
+      const right = pane.scrollLeft + pane.clientWidth - tableWidth;
+      setSides(bars.map((bar) => (bar.to <= bar.from || bar.to <= 0 || bar.from >= width ? '-' : bar.to + (bar.label ? LABEL_ROOM : 0) <= left ? '<' : bar.from >= right ? '>' : '-')).join(''));
     };
     measure();
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
@@ -40,7 +41,7 @@ export function GanttEdgeJumps({ paneRef, bars, reached, width, height, tableWid
 
   const jump = (bar, before) => {
     const pane = paneRef.current;
-    pane.scrollTo({ left: Math.max(0, (before ? bar.to : bar.from) - (pane.clientWidth - tableWidth) / 3), behavior: reducedMotion ? 'auto' : 'smooth' });
+    pane.scrollTo({ left: tableOverflow(pane, tableWidth) + Math.max(0, (before ? bar.to : bar.from) - Math.max(144, pane.clientWidth - tableWidth) / 3), behavior: reducedMotion ? 'auto' : 'smooth' });
   };
 
   return bars.map((bar, index) => {

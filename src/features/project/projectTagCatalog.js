@@ -17,7 +17,7 @@ function legacyTags(project, tasks) {
  */
 export function catalogEntries(project, tasks) {
   const tags = Array.isArray(project?.tagCatalog) || Array.isArray(project?.tags) ? projectTagCatalog(project) : legacyTags(project, tasks);
-  return normalizeProjectTags(tags).map((tag, index) => ({ ...tag, entryId: `catalog-${index}`, origin: tag.name }));
+  return normalizeProjectTags(tags).map((tag) => ({ ...tag, entryId: `catalog-origin-${comparableTagName(tag.name)}`, origin: tag.name }));
 }
 
 /** Ad çakışmasını eler ve Türkçe alfabetik sıralar; yerel kimlikler korunur. */

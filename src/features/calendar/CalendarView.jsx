@@ -58,18 +58,28 @@ export function CalendarView({ t = {}, setTweak, monthRef }) {
   const { spans, undated } = useMemo(() => calendarSpans(organization.filteredTasks, view), [organization.filteredTasks, view]);
   const visible = useMemo(() => spansBetween(spans, weeks[0], fmtISO(addDays(weeks.at(-1), 6))), [spans, weeks]);
 
-  const go = (step) => setMonth(new Date(month.getFullYear(), month.getMonth() + step, 1));
+  const restoreGrid = useRef(false);
+  const go = useCallback((step) => {
+    setMonth((current) => new Date(current.getFullYear(), current.getMonth() + step, 1));
+  }, []);
+  useEffect(() => {
+    if (!restoreGrid.current) return;
+    restoreGrid.current = false;
+    const grid = scrollRef.current;
+    (grid?.querySelector('[data-stop][tabindex="0"]') || grid)?.focus();
+  }, [month]);
   useEffect(() => {
     const onKey = (event) => {
       if (day || jumpOpen || event.defaultPrevented || event.target?.closest?.('.plan-views, .task-window, .anchored-popover')) return;
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-      if (event.key === 'ArrowLeft') go(-1);
-      else if (event.key === 'ArrowRight') go(1);
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      restoreGrid.current = scrollRef.current?.contains(document.activeElement);
+      if (restoreGrid.current) event.preventDefault();
+      go(event.key === 'ArrowLeft' ? -1 : 1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [month, day, jumpOpen]);
+  }, [go, day, jumpOpen]);
 
   return (
     <div className="plan-page calendar-view">

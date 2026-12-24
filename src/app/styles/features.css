@@ -4,6 +4,7 @@
    Kural formu ve RFC 5545 karşılığı yan yana gösterilir: kullanıcı ne
    tanımladığını, dışa aktarımda ne taşındığını aynı anda görür. */
 .recurrence-days { display: flex; flex-wrap: wrap; gap: 5px; }
+
 .recurrence-day {
   min-width: 40px;
   padding: 5px 8px;
@@ -16,17 +17,27 @@
   cursor: pointer;
   transition: background .14s ease, color .14s ease, border-color .14s ease;
 }
-.recurrence-day:hover { border-color: var(--border-strong); color: var(--text); }
+.recurrence-day:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
 .recurrence-day.active {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
+
 /* Planlanan başlangıcın haftanın günü işaretlenir; seçimi ZORUNLU değildir. */
 .recurrence-day.is-start { box-shadow: inset 0 -2px 0 color-mix(in oklab, var(--accent) 55%, transparent); }
 
 /* Yineleme takvimi önizlemesi: kaç gün oluşacağı tek bakışta okunur. */
-.recurrence-preview { display: flex; flex-wrap: wrap; gap: 5px; }
+.recurrence-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
 .recurrence-preview-chip {
   display: inline-flex;
   flex-direction: column;
@@ -39,12 +50,22 @@
   background: var(--bg-elev);
   line-height: 1.2;
 }
+
 .recurrence-preview-chip.is-template {
   border-color: color-mix(in oklab, var(--accent) 55%, var(--border));
   background: var(--accent-soft);
 }
-.recurrence-preview-day { font-size: 11.5px; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
-.recurrence-preview-dow { font-size: 10px; color: var(--text-dim); }
+.recurrence-preview-day {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.recurrence-preview-dow {
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
 .recurrence-preview-more {
   align-self: center;
   padding: 4px 9px;
@@ -54,6 +75,7 @@
   font-size: 11px;
   color: var(--text-muted);
 }
+
 .recurrence-count-note {
   display: flex;
   align-items: flex-start;
@@ -65,8 +87,13 @@
   font-size: 11.5px;
   line-height: 1.5;
 }
-.recurrence-count-note svg { flex: 0 0 auto; margin-top: 2px; color: var(--accent-ink); }
+.recurrence-count-note svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--accent-ink);
+}
 .recurrence-count-note strong { color: var(--text); }
+
 .recurrence-summary {
   display: flex;
   flex-direction: column;
@@ -77,12 +104,14 @@
   background: var(--bg-elev-2);
 }
 .recurrence-rule { font-size: 12.5px; font-weight: 650; color: var(--text); }
+
 .recurrence-code {
   font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--text-dim);
   word-break: break-all;
 }
+
 .recurrence-note {
   display: flex;
   align-items: center;
@@ -95,6 +124,7 @@
   font-size: 11.5px;
   line-height: 1.5;
 }
+
 .recurrence-badge {
   display: inline-flex;
   align-items: center;
@@ -117,6 +147,7 @@
   font-size: 11.5px;
   line-height: 1.45;
 }
+
 /* Görev künyesi: başlığın altında, sessiz bir "kim / ne zaman" satırı. Tonu
    `.drawer-title-warning` ile aynı ölçekte tutulur ki başlıkla yarışmasın. */
 .task-byline {
@@ -131,8 +162,17 @@
   font-size: 11.5px;
   line-height: 1.45;
 }
-.task-byline-text { display: grid; gap: 1px; min-width: 0; flex: 1; }
-.task-byline-label { color: var(--text-muted); font-size: 10px; font-weight: 400; }
+.task-byline-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.task-byline-label {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 400;
+}
 .task-byline-name { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
 .task-byline-date { color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 @media (max-width: 480px) {

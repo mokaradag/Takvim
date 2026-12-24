@@ -86,7 +86,7 @@ function Segment({ segment, week, view, schedule, todayKey, stop }) {
 export function CalendarGrid({ month, weeks, spans, view, large, schedules, todayKey, onOpenTask, onOpenDay }) {
   const ref = useRef(null);
   const [stop, setStop] = useState(null);
-  const lanes = useLaneCount(ref, weeks.length, large);
+  const lanes = useLaneCount(ref, weeks, large);
   const rows = useMemo(() => weeks.map((week) => ({ week, ...layoutWeek(spans, week, lanes) })), [weeks, spans, lanes]);
   // Izgaranın tek sekme durağı vardır; yukarı ve aşağı oklar günler ve işler arasında gezer.
   const stops = rows.flatMap(({ week, segments, total }) => [

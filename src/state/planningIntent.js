@@ -1,0 +1,57 @@
+import { resolveTaskWbsMoveAccess, resolveWbsMutationAccess } from './projectWritePolicy.js';
+
+// Gerçek sistemde satır sürümü, sürümsüz Demo'da aynı değişmez kaydın kimliği.
+export function sameRecord(before, current) {
+  return Boolean(before && current && before.id === current.id && (before.version
+    ? before.version === current.version : before === current));
+}
+
+export function sameRecords(expected, records) {
+  if (!expected.length) return true;
+  const byId = new Map(records.map((item) => [item.id, item]));
+  return expected.every((item) => sameRecord(item, byId.get(item.id)));
+}
+
+export const stalePlan = () => ({ ok: false, error: { code: 'CONFLICT', message: 'Kayıt veya konum değişti. Güncel veriden yeniden seçin.' } });
+
+// Kuyruk önceki yazmaları bitirdikten sonra, değişiklik kümesi türetilmeden hemen önce çalışır.
+export function checkPlanningIntent(state, action, intent) {
+  const { tasks = [], nodes = [], parentIds = [] } = intent;
+  const actual = state.session?.dataMode?.toLowerCase() === 'actual';
+  if (actual && [...tasks, ...nodes].some((item) => !item.version)) return stalePlan();
+  if (tasks.length && !sameRecords(tasks, state.tasks)) return stalePlan();
+  if (nodes.length && !sameRecords(nodes, state.wbs)) return stalePlan();
+  if (parentIds.length) {
+    const siblings = (items) => items.filter((node) => parentIds.includes(node.parentId)).length;
+    if (siblings(nodes) !== siblings(state.wbs)) return stalePlan();
+  }
+  if (action.type === 'task/save-draft') return null;
+  const access = tasks.length
+    ? resolveTaskWbsMoveAccess(state, tasks.map((task) => task.id), action.wbsId)
+    : resolveWbsMutationAccess(state, action.type === 'wbs/add-child' ? action.parentId : action.id, action.type === 'wbs/move' ? action.parentId : null);
+  return access.ok ? null : { ok: false, error: access };
+}
+
+export const uncertainPlan = () => ({
+  ok: false, uncertain: true,
+  error: { code: 'DATABASE_UNAVAILABLE', message: 'Kayıt sonucu doğrulanamadı. Yeniden denemeden önce verileri yenileyin.' }
+});
+
+// Geri alma yalnızca bu yanıtla yazılan kayıtların doğrulanmış sürümlerine bağlanır.
+export function confirmedIntent(state, intent, committed) {
+  const capture = (items, current, updates) => {
+    if (!items?.length) return [];
+    const byId = new Map(current.map((item) => [item.id, item]));
+    const changed = new Map(updates.map((item) => [item.id, item]));
+    return items.map((item) => {
+      const saved = changed.get(item.id);
+      if (!saved) return item;
+      const record = byId.get(item.id);
+      if (!record || (item.version && (!saved.version || saved.version === item.version || saved.version !== record.version))) return null;
+      return record;
+    });
+  };
+  const tasks = capture(intent.tasks, state.tasks, committed.taskUpserts || []);
+  const nodes = capture(intent.nodes, state.wbs, committed.wbsUpserts || []);
+  return tasks.includes(null) || nodes.includes(null) ? null : { tasks, nodes, parentIds: intent.parentIds };
+}

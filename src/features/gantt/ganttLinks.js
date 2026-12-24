@@ -72,6 +72,7 @@ export function ganttLinks({ rows, range: [first, last], rowIndex, rowHeight, ax
     const start = taskMark(axis, rows[fromIndex].task);
     const finish = taskMark(axis, to);
     if (!start || !finish) return;
+    if (!start.w && !finish.w && start.x === finish.x && (start.x === 0 || start.x === axis.width)) return;
     links.set(id, {
       id, from: String(from), to: String(to.id), type, critical, selected,
       note: selected && (type !== 'FS' || dependency?.lagValue || dependency?.lagDays) ? [type, formatDependencyLag(dependency)].filter(Boolean).join(' ') : '',

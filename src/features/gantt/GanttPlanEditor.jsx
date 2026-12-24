@@ -4,7 +4,7 @@ import { AnchoredPopover } from '../../components/AnchoredPopover.jsx';
 import { DateInput } from '../../components/DateInput';
 import { Icons } from '../../components/icons';
 import { SearchableSelect } from '../../components/SearchableSelect.jsx';
-import { fmt } from '../../scheduling/dates';
+import { diffDays, fmt } from '../../scheduling/dates';
 import { TaskDateStrip } from '../task-detail/TaskDateStrip.jsx';
 import { milestonePatch } from '../task-detail/taskDateStrip.js';
 import { planConsequences, planDateChange } from './ganttPlanChange.js';
@@ -18,6 +18,7 @@ function Consequences({ task, result }) {
     <ul className="plan-editor-notes">
       {after != null && <li>{before === after ? `Süre ${daysText(after)}, değişmez.` : `Süre ${before == null ? '—' : daysText(before)} yerine ${daysText(after)} olur.`}</li>}
       {task.targetFinish && <li className={pastDue ? 'is-warning' : undefined}>Termin {fmt(task.targetFinish)} olarak kalır{pastDue ? '; yeni bitiş terminden sonra.' : '.'}</li>}
+      {result.unknown && <li>Bazı ilişkilerin tarih etkisi hesaplanamadı.</li>}
       {predecessors.length > 0 && <li className="is-warning">Öncülünün izin verdiği tarihten önce: {names(predecessors)}.</li>}
       {successors.length > 0 && <li className="is-warning">Bu bitişle sınırını aşan ardıl: {names(successors)}. Tarihleri kendiliğinden kaymaz.</li>}
     </ul>
@@ -36,7 +37,7 @@ export function GanttPlanEditor({ anchor, task, change: initial, calendar, snaps
   const [error, setError] = useState('');
   const next = { ...task, ...change };
   const milestone = Boolean(task.milestone || task.isMilestone);
-  const invalid = !next.plannedStart || !next.plannedFinish ? 'Plan tarihlerini seçin.' : next.plannedStart > next.plannedFinish ? 'Bitiş, başlangıçtan önce olamaz.' : '';
+  const invalid = !next.plannedStart || !next.plannedFinish ? 'Plan tarihlerini seçin.' : diffDays(next.plannedStart, next.plannedFinish) > 0 ? 'Bitiş, başlangıçtan önce olamaz.' : '';
   const consequences = useMemo(() => (invalid ? null : planConsequences(task, change || {}, context)), [invalid, task, change, context]);
   const update = (patch) => {
     const value = planDateChange(task, { plannedStart: next.plannedStart, plannedFinish: next.plannedFinish, ...patch });

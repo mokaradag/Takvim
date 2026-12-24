@@ -39,3 +39,6 @@ export function overdueSpan(axis, task, mark, todayX) {
   const to = Math.min(todayX, axis.width);
   return to - from > 1 ? { x: from, w: to - from } : null;
 }
+
+/** Geniş tablo sola kayarak zaman eksenine en az 144 piksel bırakır. */
+export const tableOverflow = (pane, width) => Math.max(0, width + 144 - pane.clientWidth);

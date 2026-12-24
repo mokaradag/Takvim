@@ -90,6 +90,7 @@ export function revealRow(element, { index, height, head, lead = 0 }) {
   if (!element || index < 0) return;
   const top = index * height;
   const room = element.clientHeight - head;
-  if (top < element.scrollTop) element.scrollTop = Math.max(0, top - lead * height);
-  else if (top + height > element.scrollTop + room) element.scrollTop = lead ? Math.max(0, top - lead * height) : top + height - room;
+  const offset = Math.min(lead * height, Math.max(0, room - height));
+  if (top < element.scrollTop) element.scrollTop = Math.max(0, top - offset);
+  else if (top + height > element.scrollTop + room) element.scrollTop = lead ? Math.max(0, top - offset) : top + height - room;
 }

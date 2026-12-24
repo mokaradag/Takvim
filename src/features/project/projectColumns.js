@@ -2,7 +2,7 @@ const count = (key, label, title) => ({ key, label, title, type: 'number', align
 
 const NAME = { key: 'name', label: 'Proje', type: 'text', value: ({ project }) => [project.code, project.name].filter(Boolean).join(' '), sortValue: ({ project }) => project.name };
 const CODE = { key: 'code', label: 'Kod', type: 'text', value: ({ project }) => project.code || '' };
-const LEAD = { key: 'lead', label: 'Sorumlu', type: 'multi', value: ({ lead }) => lead?.name || '' };
+const LEAD = { key: 'lead', label: 'Sorumlu', type: 'multi', value: ({ lead, project }) => String(lead?.id ?? project?.leadId ?? ''), sortValue: ({ lead }) => lead?.name || '' };
 const OPEN = count('open', 'Açık', 'Açık görev');
 const LATE = count('late', 'Geciken', 'Termini geçmiş açık görev');
 const CRITICAL = count('critical', 'Kritik', 'Kritik yoldaki açık görev');
@@ -15,8 +15,10 @@ const VARIANCE = { key: 'variance', label: 'Baz plan', type: 'number', align: 'n
  * Düzenin sütunları. Tür süzgeci araç çubuğuyla aynı durumu paylaşır.
  * @param {{ narrow: boolean, type: object }} options `type`: türün dışarıda tutulan süzgeci
  */
-export function projectColumns(view, { narrow, type }) {
+export function projectColumns(view, { narrow, type, rows = [] }) {
+  const leads = new Map(rows.filter((row) => row.lead).map((row) => [LEAD.value(row), row.lead]));
+  const lead = { ...LEAD, options: (id) => ({ label: leads.get(id)?.name || '—', description: leads.get(id)?.employeeNo || id }) };
   if (view === 'odak') return [];
-  if (view === 'cizelge') return narrow ? [NAME, OPEN, LATE] : [NAME, LEAD, OPEN, LATE, PROGRESS, finish('Plan')];
-  return [CODE, NAME, { key: 'type', label: 'Tür', value: (row) => row.type.code, control: type }, LEAD, OPEN, LATE, CRITICAL, START, finish('Bitiş'), VARIANCE, PROGRESS];
+  if (view === 'cizelge') return narrow ? [NAME, OPEN, LATE] : [NAME, lead, OPEN, LATE, PROGRESS, finish('Plan')];
+  return [CODE, NAME, { key: 'type', label: 'Tür', value: (row) => row.type.code, control: type }, lead, OPEN, LATE, CRITICAL, START, finish('Bitiş'), VARIANCE, PROGRESS];
 }

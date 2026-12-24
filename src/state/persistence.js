@@ -1,4 +1,6 @@
+import { checkPlanningIntent, confirmedIntent, uncertainPlan, stalePlan } from './planningIntent.js';
 import {
+  AppRepositoryError,
   normalizeRepositoryError,
   REPOSITORY_ERROR_CODES
 } from '../data/contracts/appRepository.js';
@@ -445,6 +447,11 @@ export function createStateMutationOrchestrator({
     const before = getState();
     const action = typeof actionOrFactory === 'function' ? actionOrFactory(before) : actionOrFactory;
     if (!action) return { ok: true, value: null };
+    const { intent, ...commitOptions } = options;
+    if (intent) {
+      const failure = checkPlanningIntent(before, action, intent);
+      if (failure) return failure;
+    }
     if (action.type === 'task/update'
       && !(before.tasks || []).some((task) => String(task.id) === String(action.id))) {
       const error = {
@@ -508,18 +515,29 @@ export function createStateMutationOrchestrator({
       });
     }
     if (isEmptyChangeSet(changes)) {
+      if (intent) return stalePlan();
       applyStateAction(action);
       return { ok: true, value: null };
     }
     applyStateAction({ type: 'persistence/start', operation });
     try {
-      const committed = await repository.commitChanges(changes, options);
+      const committed = await repository.commitChanges(changes, commitOptions);
+      if (intent && ['taskUpserts', 'wbsUpserts', 'wbsDeletes'].some((key) => {
+        if (!changes[key].length) return false;
+        if (!Array.isArray(committed?.[key])) return true;
+        const received = new Map(committed[key].map((item) => [item?.id ?? item, item]));
+        return changes[key].some((item) => {
+          const saved = received.get(item.id ?? item);
+          return !saved || (key !== 'wbsDeletes' && item.version && (!saved.version || saved.version === item.version));
+        });
+      })) throw new AppRepositoryError({ ...uncertainPlan().error, operation });
       applyStateAction({
         type: 'persistence/success',
         changes: committed,
         savedAt: now(),
         clearWbsError: true
       });
+      if (intent) return { ok: true, value: committed, confirmed: confirmedIntent(getState(), intent, committed) };
       return { ok: true, value: committed };
     } catch (error) {
       const normalized = normalizeRepositoryError(error, {
@@ -527,6 +545,11 @@ export function createStateMutationOrchestrator({
         message: 'Değişiklik kaydedilemedi.',
         operation
       });
+      if (intent && normalized.code === 'DATABASE_UNAVAILABLE') {
+        const unknown = uncertainPlan();
+        applyStateAction({ type: 'persistence/failure', error: { ...normalized, ...unknown.error } });
+        return unknown;
+      }
       applyStateAction({ type: 'persistence/failure', error: normalized });
       return { ok: false, error: { kind: 'persistence', ...normalized } };
     }

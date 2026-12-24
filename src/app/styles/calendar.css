@@ -5,7 +5,10 @@
    (`--cal-top`) ve alt boşluk (`--cal-foot`) burada tanımlanır; CalendarGrid.jsx
    sığan şerit sayısını bu değerlerden okur. */
 
-.calendar-toolbar { position: relative; z-index: var(--z-sticky); }
+.calendar-toolbar {
+  position: relative;
+  z-index: var(--z-sticky);
+}
 
 .calendar-navigation {
   display: flex;
@@ -14,7 +17,10 @@
   gap: 6px;
 }
 
-.calendar-undated { color: var(--text-muted); font-size: 12.5px; }
+.calendar-undated {
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
 
 .cal-mp-select {
   height: 34px;
@@ -64,6 +70,7 @@
   --cal-top: 29px;
   --cal-step: 23px;
   --cal-foot: 2px;
+
   display: flex;
   flex-direction: column;
   min-height: 100%;
@@ -147,7 +154,12 @@ button.cal-day:focus-visible { outline-offset: -2px; }
   white-space: nowrap;
 }
 
-.cal-more { flex: none; margin-left: auto; color: var(--accent-ink); font-weight: 600; }
+.cal-more {
+  flex: none;
+  margin-left: auto;
+  color: var(--accent-ink);
+  font-weight: 600;
+}
 .cal-cell.has-tasks:hover .cal-more { text-decoration: underline; }
 
 /* ── İşler ──────────────────────────────────────────────────── */
@@ -172,20 +184,32 @@ button.cal-day:focus-visible { outline-offset: -2px; }
 }
 
 .cal-item > svg, .cal-item > i { flex: none; }
-.cal-item > span { overflow: hidden; text-overflow: ellipsis; }
+.cal-item > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .cal-item.is-termin:hover { background: var(--bg-hover); }
 .cal-item.is-done { color: var(--text-muted); }
-.cal-item.is-overdue { color: var(--status-overdue-ink); font-weight: 550; }
+.cal-item.is-overdue {
+  color: var(--status-overdue-ink);
+  font-weight: 550;
+}
 
 .cal-item.is-plan {
   --mark: var(--control-border);
+
   border: 1px solid var(--mark);
   background: color-mix(in oklab, var(--mark) 12%, var(--bg-elev));
   color: var(--text);
   font-weight: 450;
 }
 
-.cal-item.is-plan > i { width: 8px; height: 8px; border-radius: 2px; background: var(--ev-color); }
+.cal-item.is-plan > i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ev-color);
+}
 .cal-item.is-plan.is-in_progress { --mark: var(--status-progress); }
 .cal-item.is-plan.is-done { --mark: var(--status-done); }
 .cal-item.is-plan.is-overdue { --mark: var(--status-overdue); color: var(--status-overdue-ink); }

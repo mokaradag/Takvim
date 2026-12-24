@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React, { act } from 'react';
-import { button, click, columnFilter, enter, mountDom } from './helpers/clientDomHarness.mjs';
+import { button, click, columnFilter, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
 import { catalogEntries, catalogRenames, catalogTags, catalogUsage, sortCatalogEntries } from '../src/features/project/projectTagCatalog.js';
 import { projectRows, spanTicks } from '../src/features/project/projectRows.js';
 import { buildPortfolioSchedule } from '../src/state/selectors/scheduleSelectors.js';
@@ -284,4 +284,60 @@ test('etiket kimliği ada değil girdiye bağlıdır; boş katalog yetkilidir', 
   const sorted = sortCatalogEntries([{ name: ' ılık ' }, { name: 'Çelik' }, { name: 'çelik' }, { name: '' }]);
   assert.deepEqual(sorted.map(({ name }) => name), ['Çelik', 'ılık']);
   assert.deepEqual(Object.keys(catalogTags(sorted)[0]).sort(), ['color', 'icon', 'name']);
+});
+
+test('etiket taslağından Escape ile çıkmak adı değiştirmez ve açık renk seçimini korur', (t) => {
+  const { host } = openProjects(t, { selected: 'p1' });
+  click(tab(host, 'Tanım'));
+  const tag = () => panel(host).querySelector('.project-tags li button');
+  click(tag());
+  enter(document.querySelector('.tag-editor input'), 'Geçici ad');
+  click(button('Mor', document.querySelector('.tag-editor')));
+  key('Escape');
+  assert.equal(document.querySelector('.tag-editor'), null);
+  assert.match(tag().textContent, /Analiz/);
+  click(tag());
+  assert.equal(button('Mor', document.querySelector('.tag-editor')).getAttribute('aria-pressed'), 'true');
+});
+
+test('katalog sırası değişse de açık etiket korunur, dışarıdan yeniden adlandırılınca eski değer yazılmaz', async (t) => {
+  const { ProjectTags } = await import('../src/features/project/ProjectTags.jsx');
+  const changes = [];
+  const props = { values: catalogEntries(PROJECTS[0], []), usageOf: () => 0, onChange: (value) => changes.push(value) };
+  const view = mountDom(ProjectTags, props);
+  t.after(view.unmount);
+  click(view.host.querySelector('li button'));
+  view.render({ ...props, values: [...props.values].reverse() });
+  assert.equal(document.querySelector('.tag-editor input').value, 'Analiz');
+  view.render({ ...props, values: props.values.map((tag) => tag.name === 'Analiz' ? { ...tag, name: 'Yeni' } : tag) });
+  assert.equal(document.querySelector('.tag-editor'), null);
+  assert.equal(changes.length, 0);
+});
+
+test('portföy odağında görev açılamazsa liste kalır, iş tamamlanınca güncel listeden düşer', async (t) => {
+  const { host, state, view } = openProjects(t, { answers: { openTask: () => ({ ok: false, error: { message: 'Görev artık görünür değil.' } }) } });
+  click(button('Odak', host));
+  click(button('Açık: 2 görev', host));
+  click(document.querySelector('.hover-list-all'));
+  const links = () => [...document.querySelectorAll('.detail-task-link')];
+  assert.equal(links().length, 2);
+  await act(async () => click(links()[0]));
+  assert.equal(links().length, 2);
+  assert.match(document.body.textContent, /Görev artık görünür değil/);
+  state.tasks = state.tasks.map((task) => task.id === 'kritik' ? { ...task, status: 'done' } : task);
+  view.render();
+  assert.equal(links().length, 1);
+});
+
+test('proje türü sıfır arama sonucunda ve düzen değişiminde genişlemez', (t) => {
+  const { host } = openProjects(t);
+  click(button('Cetvel', host));
+  click(columnFilter('Tür', host));
+  click([...document.querySelectorAll('.col-filter-opt')].find((node) => node.textContent.includes('SP · Sözleşmeli proje')).querySelector('input'));
+  enter(host.querySelector('[aria-label="Proje ara"]'), 'Aviyonik');
+  assert.deepEqual(names(host), []);
+  click(button('Çizelge', host));
+  assert.deepEqual(names(host), []);
+  enter(host.querySelector('[aria-label="Proje ara"]'), '');
+  assert.deepEqual(names(host), ['Gövde']);
 });

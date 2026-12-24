@@ -322,6 +322,13 @@ function toRollup({ weight, weightedProgress, lateTaskCount, baselineFinish, ...
   };
 }
 
+/** Proje, dağılım düğümü ve çizelge aynı görev kümesini aynı ağırlıklarla toplar. */
+export function taskRollup(tasks, schedules = {}, readers = {}) {
+  const total = emptyTotal();
+  for (const task of tasks) addTask(total, task, schedules, readers);
+  return toRollup(total, readers);
+}
+
 /**
  * Projelerin görev toplamları, tek geçişte. Dağılım düğümleriyle aynı kural:
  * düğümü olmayan görev de projesine sayılır.

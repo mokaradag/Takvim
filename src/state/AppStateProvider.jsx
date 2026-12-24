@@ -353,15 +353,15 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     [persistence]
   );
 
-  const moveTaskToWbs = useCallback(async (id, wbsId) => {
+  const moveTaskToWbs = useCallback(async (id, wbsId, intent) => {
     const access = resolveTaskWbsMoveAccess(stateRef.current, [id], wbsId);
     if (!access.ok) return projectWriteFailure('task/move-wbs', access);
     const flushed = await flushTaskEdits(id);
     if (!flushed.ok) return flushed;
-    return persistence.mutate('task/move-wbs', { type: 'task/move-wbs', id, wbsId });
+    return persistence.mutate('task/move-wbs', { type: 'task/move-wbs', id, wbsId }, { intent });
   }, [flushTaskEdits, persistence]);
 
-  const moveTasksToWbs = useCallback(async (ids, wbsId) => {
+  const moveTasksToWbs = useCallback(async (ids, wbsId, intent) => {
     const access = resolveTaskWbsMoveAccess(stateRef.current, ids, wbsId);
     if (!access.ok) return projectWriteFailure('task/bulk-move-wbs', access);
     const pending = () => ids.some((id) => editorDraftsRef.current.hasPendingChanges(id));
@@ -369,7 +369,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     const failedFlush = firstFailedResult(await persistence.flushTaskUpdates(ids));
     if (failedFlush) return failedFlush;
     if (pending()) return unsavedTaskEditorResult();
-    return persistence.mutate('task/bulk-move-wbs', { type: 'task/bulk-move-wbs', ids, wbsId });
+    return persistence.mutate('task/bulk-move-wbs', { type: 'task/bulk-move-wbs', ids, wbsId }, { intent });
   }, [persistence]);
 
   const deleteTasks = useCallback((targets, scope) => commitTaskDeletions(persistence, targets, {
@@ -753,27 +753,27 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     });
   }, [applyStateAction, confirmTaskLeave]);
 
-  const addWbsChild = useCallback((parentId, name) => {
+  const addWbsChild = useCallback((parentId, name, intent) => {
     const access = resolveWbsMutationAccess(stateRef.current, parentId);
     if (!access.ok) return rejectedWrite('wbs/create', access);
     const id = createClientEntityId('wbs');
-    return persistence.mutate('wbs/create', { type: 'wbs/add-child', id, parentId, name });
+    return persistence.mutate('wbs/create', { type: 'wbs/add-child', id, parentId, name }, { intent });
   }, [persistence]);
-  const renameWbs = useCallback((id, name) => {
+  const renameWbs = useCallback((id, name, intent) => {
     const access = resolveWbsMutationAccess(stateRef.current, id);
     if (!access.ok) return rejectedWrite('wbs/update', access);
-    return persistence.mutate('wbs/update', { type: 'wbs/rename', id, name });
+    return persistence.mutate('wbs/update', { type: 'wbs/rename', id, name }, { intent });
   }, [persistence]);
   // Sürükle-bırak taşıması: üst düğüm değişimi + kardeşler arası sıralama.
-  const moveWbsNode = useCallback((id, parentId, index) => {
+  const moveWbsNode = useCallback((id, parentId, index, intent) => {
     const access = resolveWbsMutationAccess(stateRef.current, id, parentId);
     if (!access.ok) return rejectedWrite('wbs/move', access);
-    return persistence.mutate('wbs/move', { type: 'wbs/move', id, parentId, index });
+    return persistence.mutate('wbs/move', { type: 'wbs/move', id, parentId, index }, { intent });
   }, [persistence]);
-  const deleteWbs = useCallback((id) => {
+  const deleteWbs = useCallback((id, intent) => {
     const access = resolveWbsMutationAccess(stateRef.current, id);
     if (!access.ok) return rejectedWrite('wbs/delete', access);
-    return persistence.mutate('wbs/delete', { type: 'wbs/delete', id });
+    return persistence.mutate('wbs/delete', { type: 'wbs/delete', id }, { intent });
   }, [persistence]);
   const clearPersistenceError = useCallback(() => applyStateAction({ type: 'persistence/clear-error' }), [applyStateAction]);
 

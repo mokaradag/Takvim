@@ -98,8 +98,8 @@ function TaskMarks({ task, chart, schedule, snapshot, draft, selected, editable,
       )}
       {editable && !draft && mark && !mark.point && mark.w > 0 && (
         <>
-          <i className="gantt-grip" data-grip="start" style={{ left: mark.x - 9 }} />
-          <i className="gantt-grip is-finish" data-grip="finish" style={{ left: mark.x + mark.w }} />
+          {axis.x(task.plannedStart) >= 0 && <i className="gantt-grip" data-grip="start" style={{ left: mark.x - 9 }} />}
+          {axis.x(task.plannedFinish) + axis.zoom <= axis.width && <i className="gantt-grip is-finish" data-grip="finish" style={{ left: mark.x + mark.w }} />}
         </>
       )}
       {ghost && (

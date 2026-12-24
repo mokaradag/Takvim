@@ -1,7 +1,8 @@
 import { diffWorkingDays, resolveTaskCalendar } from '../../scheduling/calendars/index.js';
 import { diffDays, fmt, fmtAxisDate, fmtISO } from '../../scheduling/dates/index.js';
-import { getGroupScheduleSummaries, getStatus } from '../../scheduling/metrics/index.js';
+import { getStatus } from '../../scheduling/metrics/index.js';
 import { selectPrimaryBaselineForProject } from '../../state/selectors/baselineSelectors.js';
+import { taskRollup } from '../../domain/selectors/wbsSelectors.js';
 import { workingDays } from './ganttPlanChange.js';
 
 /** Projelerin birincil baz planındaki görev kayıtları: görev kimliği → kayıt. */
@@ -11,10 +12,10 @@ export function baselineSnapshots(projects = [], baselines = [], snapshots = [])
 }
 
 export const dateRange = (start, finish, pattern = 'dd MMM yyyy') => (!start && !finish ? '—'
-  : fmtISO(start) === fmtISO(finish) ? fmt(finish, pattern) : `${start ? fmt(start, pattern) : '?'} – ${finish ? fmt(finish, pattern) : '?'}`);
+  : start && finish && fmtISO(start) === fmtISO(finish) ? fmt(finish, pattern) : `${start ? fmt(start, pattern) : '?'} – ${finish ? fmt(finish, pattern) : '?'}`);
 
 /** Zaman ekseninin yanındaki kısa aralık; yılı eksen başlığı söyler. */
-export const axisRange = (start, finish) => (fmtISO(start) === fmtISO(finish) ? fmtAxisDate(finish) : `${fmtAxisDate(start)} – ${fmtAxisDate(finish)}`);
+export const axisRange = (start, finish) => (start && finish && fmtISO(start) === fmtISO(finish) ? fmtAxisDate(finish) : `${fmtAxisDate(start)} – ${fmtAxisDate(finish)}`);
 
 export const daysText = (count, unit = 'iş günü') => `${count} ${unit}`;
 
@@ -38,7 +39,7 @@ export function taskFigures(task, { schedule = null, snapshot = null, projects =
     calendar,
     status,
     lateDays: status.id === 'overdue' ? diffDays(todayKey, task.targetFinish) : 0,
-    duration: task.milestone ? null : workingDays(task.plannedStart, task.plannedFinish, calendar),
+    duration: task.milestone || task.isMilestone ? null : workingDays(task.plannedStart, task.plannedFinish, calendar),
     variance: varianceText(finishVariance(task.plannedFinish, snapshot?.plannedFinish, calendar)),
     float: !schedule || !Number.isFinite(schedule.totalFloatDays) ? null
       : schedule.isCritical ? 'Kritik yolda' : daysText(schedule.totalFloatDays)
@@ -46,24 +47,20 @@ export function taskFigures(task, { schedule = null, snapshot = null, projects =
 }
 
 /** Gösterilen bütün görevlerin toplamları; süzgeçten bağımsızdır. */
-export function planTotals(tasks, { schedules = {}, snapshots = new Map(), calendar, todayKey }) {
-  let done = 0;
-  let late = 0;
-  let critical = 0;
-  let finish = null;
-  let baselineFinish = null;
-  for (const task of tasks) {
-    const status = getStatus(task, todayKey).id;
-    if (status === 'done') done += 1;
-    else if (schedules[task.id]?.isCritical) critical += 1;
-    if (status === 'overdue') late += 1;
-    if (task.plannedFinish && (!finish || task.plannedFinish > finish)) finish = task.plannedFinish;
-    const before = snapshots.get(task.id)?.plannedFinish;
-    if (before && (!baselineFinish || before > baselineFinish)) baselineFinish = before;
-  }
+export function planTotals(tasks, { schedules = {}, snapshots = new Map(), calendar, calendarOf, todayKey }) {
+  const total = taskRollup(tasks, schedules, {
+    isLate: (task) => getStatus(task, todayKey).id === 'overdue',
+    baselineFinishOf: (task) => snapshots.get(task.id)?.plannedFinish
+  });
+  const finish = total.plannedFinish;
+  const incomplete = tasks.some((task) => task.status !== 'done' && schedules[task.id]?.isCritical == null);
+  const calendars = calendarOf && total.baselineFinish ? new Set(tasks.map(calendarOf)) : null;
+  const mixed = calendars?.size > 1;
+  const common = mixed ? null : calendars?.values().next().value || calendar;
   return {
-    total: tasks.length, done, late, critical, finish,
-    progress: getGroupScheduleSummaries([['plan', tasks]]).plan?.progress ?? null,
-    variance: varianceText(finishVariance(finish, baselineFinish, calendar))
+    total: tasks.length, done: total.completedTaskCount, late: total.lateTaskCount,
+    critical: total.openCriticalTaskCount, incomplete, finish,
+    progress: tasks.length ? total.progress : null,
+    variance: mixed ? 'Farklı takvimler' : varianceText(finishVariance(finish, total.baselineFinish, common))
   };
 }

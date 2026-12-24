@@ -38,7 +38,8 @@ export function openStructure(t, { tasks = TASKS, wbs = NODES, project = PROJECT
   const calls = [];
   const action = (name) => (...input) => {
     calls.push([name, ...input]);
-    return answers[name] ? answers[name](...input) : Promise.resolve({ ok: true });
+    const answer = answers[name];
+    return answer ? answer(...input) : Promise.resolve({ ok: true });
   };
   const projects = [project];
   const state = {

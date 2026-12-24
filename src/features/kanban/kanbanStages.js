@@ -1,6 +1,6 @@
 import { resolvePriority } from '../../domain/constants/index.js';
 import { diffDays } from '../../scheduling/dates/index.js';
-import { depId, relTypeOf } from '../../scheduling/dependencies/index.js';
+import { depId, dependencyBreach, relTypeOf } from '../../scheduling/dependencies/index.js';
 
 /**
  * Panonun sütunları.
@@ -19,7 +19,7 @@ export const NEAR_FINISH = 75;
 
 export const FLOW_STAGES = Object.freeze([
   Object.freeze({ id: 'planli', status: 'todo', title: 'Planlandı', icon: 'Calendar', tone: 'violet', help: 'Planlanan başlangıç günü henüz gelmemiş işler. Günü gelen iş kendiliğinden Hazır ya da Öncül bekliyor sütununa geçer.' }),
-  Object.freeze({ id: 'bekliyor', status: 'todo', title: 'Öncül bekliyor', icon: 'Link', tone: 'amber', help: 'Başlama günü gelmiş ama öncülü tamamlanmamış işler. Beklenen iş kartın altında yazar.' }),
+  Object.freeze({ id: 'bekliyor', status: 'todo', title: 'Öncül bekliyor', icon: 'Link', tone: 'amber', help: 'Başlama günü gelmiş ama öncül koşulu sağlanmamış veya doğrulanamamış işler.' }),
   Object.freeze({ id: 'hazir', status: 'todo', title: 'Hazır', icon: 'Play', tone: 'blue', help: 'Başlanabilecek işler: günü gelmiş ve bekleyen öncülü yok.' }),
   Object.freeze({ id: 'suruyor', status: 'in_progress', title: 'Devam ediyor' }),
   Object.freeze({ id: 'son', status: 'in_progress', title: 'Son aşama', icon: 'TrendUp', tone: 'teal', help: `İlerlemesi %${NEAR_FINISH} ve üzerinde olan işler.` }),
@@ -33,21 +33,28 @@ export const boardStatus = (task) => (task.status === 'in_progress' || task.stat
  * Görevin BAŞLAMASINI tutan öncüller. Bitiş ilişkileri (FF, SF) başlamayı
  * tutmaz; görünmeyen öncül hakkında bir şey söylenemez ve sayılmaz.
  */
-export function startBlockers(task, taskById) {
+export function startBlockers(task, taskById, todayKey, calendar) {
   return (task.deps || []).flatMap((dependency) => {
     const other = taskById.get(String(depId(dependency)));
-    if (!other) return [];
     const type = relTypeOf(dependency);
-    return (type === 'FS' && other.status !== 'done') || (type === 'SS' && boardStatus(other) === 'todo') ? [other] : [];
+    if (!other || type[1] !== 'S') return [];
+    if (type === 'FS' ? other.status !== 'done' : boardStatus(other) === 'todo') return [other];
+    if (!todayKey) return [];
+    const source = {
+      plannedStart: other.actualStart || other.plannedStart,
+      plannedFinish: other.actualFinish || other.plannedFinish
+    };
+    return dependencyBreach(dependency, source, { plannedStart: todayKey }, calendar) === false ? [] : [other];
   });
 }
 
-export function flowStage(task, taskById, todayKey) {
+export function flowStage(task, taskById, todayKey, calendar) {
   const status = boardStatus(task);
   if (status === 'done') return 'bitti';
   if (status === 'in_progress') return (task.progress || 0) >= NEAR_FINISH ? 'son' : 'suruyor';
   if (task.plannedStart && diffDays(task.plannedStart, todayKey) > 0) return 'planli';
-  return startBlockers(task, taskById).length ? 'bekliyor' : 'hazir';
+  const unknown = (task.deps || []).some((dep) => relTypeOf(dep)[1] === 'S' && !taskById.has(String(depId(dep))));
+  return unknown || startBlockers(task, taskById, todayKey, calendar).length ? 'bekliyor' : 'hazir';
 }
 
 /** Görevleri sütunlarına dağıtır. */
@@ -86,7 +93,8 @@ export function buildLanes(tasks, lane, { people, branchOf }) {
   for (const task of tasks) {
     if (lane === 'kisi') {
       const ids = [...new Set((task.assigneeIds || []).map(String))];
-      if (!ids.length) put('-', { title: 'Sorumlusu yok', order: LAST }, task);
+      if (!ids.length && task.assigneeCount > 0) put('hidden', { title: 'Sorumlu bilgisi kısıtlı', order: LAST }, task);
+      else if (!ids.length) put('-', { title: 'Sorumlusu yok', order: LAST }, task);
       ids.forEach((id) => {
         const title = people.get(id)?.name || task.assigneeAvatarIdentities?.find((person) => String(person.employeeNo) === id)?.name || id;
         put(id, { title, person: people.get(id) || { id, name: title }, order: title }, task);

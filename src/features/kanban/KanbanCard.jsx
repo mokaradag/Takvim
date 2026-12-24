@@ -5,7 +5,6 @@ import { TaskKeyword } from '../../components/TaskKeyword';
 import { AvatarStack, PriorityIcon } from '../../components/ui';
 import { Tooltip } from '../../components/ui-extras';
 import { resolvePriority } from '../../domain/constants/index.js';
-import { projectColorVar } from '../../lib/colors';
 import { diffDays, fmt } from '../../scheduling/dates';
 import { getStatus } from '../../scheduling/metrics';
 import { GanttTaskTip } from '../gantt/GanttTaskTip.jsx';
@@ -46,8 +45,7 @@ const ageText = (task, todayKey) => {
  * @param {object[]} [props.blockers] başlamasını tutan öncüller
  * @param {boolean} [props.tabbable] sütunun sekmeyle ulaşılan kartı; ötekiler ok tuşlarıyla gezilir
  */
-export const KanbanCard = memo(function KanbanCard({ task, look, schedule, blockers, showProject, laneId, todayKey, dragging, flash, tabbable }) {
-  const color = projectColorVar(task.proje);
+export const KanbanCard = memo(function KanbanCard({ task, color, look, schedule, blockers, showProject, laneId, todayKey, dragging, flash, tabbable }) {
   const open = task.status !== 'done';
   const running = task.status === 'in_progress';
   const people = task.assigneeIds || [];
@@ -73,6 +71,7 @@ export const KanbanCard = memo(function KanbanCard({ task, look, schedule, block
               {age && <span className="k-age" title="Gerçekleşen başlangıçtan bugüne">{age}</span>}
             </div>
           )}
+          {blockers?.length === 0 && <div className="k-wait">Başlama koşulu doğrulanamadı</div>}
           {blockers?.length > 0 && <div className="k-wait"><Icons.Link size={12} className="tone-amber" aria-hidden="true" /><span title={blockers.map((item) => item.task).join(', ')}>{blockers[0].task}</span>{blockers.length > 1 && <small>+{blockers.length - 1}</small>}</div>}
           <div className="k-bottom">
             <div className="k-facts">

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { revealRow, rowsInView, useSteadyHead, useVisibleWindow } from '../../hooks/useVisibleWindow.js';
+import { tableOverflow } from './ganttTimeline.js';
 import { appZoom } from '../../lib/zoom.js';
 import { diffDays } from '../../scheduling/dates/index.js';
 
@@ -28,7 +29,7 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
   const placed = useRef(false);
   useSteadyHead(scrollRef, ready);
   const [view, measure] = useVisibleWindow(scrollRef, { ready, enabled: rowCount > LARGE_ROW_COUNT || dayCount > LARGE_DAY_COUNT });
-  const timeWidth = (element) => Math.max(0, element.clientWidth - latest.current.tableWidth);
+  const timeWidth = (element) => Math.max(144, element.clientWidth - latest.current.tableWidth);
 
   useLayoutEffect(() => {
     latest.current = { rowCount, rowHeight, todayX, barAt, zoom, start, tableWidth };
@@ -44,8 +45,10 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
     const element = scrollRef.current;
     if (!element) return;
     const width = timeWidth(element);
-    if (to > element.scrollLeft && from < element.scrollLeft + width) return;
-    element.scrollLeft = Math.max(0, from - width / 3);
+    const offset = tableOverflow(element, latest.current.tableWidth);
+    const left = element.scrollLeft - offset;
+    if (to > left && from < left + width) return;
+    element.scrollLeft = offset + Math.max(0, from - width / 3);
     measure();
   }, [measure]);
 
@@ -58,8 +61,9 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
     if (!element) return;
     const { rowCount: count, rowHeight: height, todayX: now, barAt: barOf } = latest.current;
     const width = timeWidth(element);
-    element.scrollLeft = Math.max(0, now - width / 3);
-    const from = element.scrollLeft;
+    const offset = tableOverflow(element, latest.current.tableWidth);
+    element.scrollLeft = offset + Math.max(0, now - width / 3);
+    const from = element.scrollLeft - offset;
     const first = Math.floor(element.scrollTop / height);
     const last = Math.floor((element.scrollTop + element.clientHeight - GANTT_HEAD) / height);
     let target = -1;
@@ -94,7 +98,7 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
     const day = centre.current && diffDays(centre.current.start, start) + centre.current.day;
     if (day == null || day < 0 || day > dayCount) goToday(true);
     else {
-      element.scrollLeft = day * zoom - timeWidth(element) / 2;
+      element.scrollLeft = tableOverflow(element, latest.current.tableWidth) + day * zoom - timeWidth(element) / 2;
       measure();
     }
     // Satırlar değişince konum korunur; yalnızca ölçek, aralık ve proje değişimi izlenir.
@@ -111,7 +115,7 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
     if (!ready || !element) return undefined;
     const keepCentre = () => {
       const current = latest.current;
-      centre.current = { start: current.start, day: (element.scrollLeft + timeWidth(element) / 2) / current.zoom };
+      centre.current = { start: current.start, day: (element.scrollLeft - tableOverflow(element, current.tableWidth) + timeWidth(element) / 2) / current.zoom };
     };
 
     // Dokunmada tarayıcının kendi kaydırması çalışır; burada yalnızca fare taşınır.
@@ -169,7 +173,7 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
     const total = rowCount * rowHeight;
     const rows = rowsInView(view, rowCount, rowHeight);
     const days = [
-      Math.min(dayCount, Math.floor(view.left / zoom)),
+      Math.min(dayCount, Math.max(0, Math.floor((view.left - tableWidth) / zoom))),
       view.right === Infinity ? dayCount : Math.min(dayCount, Math.ceil(view.right / zoom))
     ];
     const right = Math.min(view.right, dayCount * zoom);
@@ -177,9 +181,9 @@ export function useGanttScroll({ rowCount, rowHeight, dayCount, zoom, start, tod
     return {
       scrollRef, goToday, showRow, showTime, rows, days, total,
       // Ok katmanı çizilen bölge kadardır; bütün çizelgeyi kaplayan bir SVG her kaydırmada yeniden taranırdı.
-      view: { top: view.top, left: view.left, right, bottom },
+      view: { top: view.top, left: Math.max(0, view.left - tableWidth), right, bottom },
       before: rows[0] * rowHeight,
       after: total - rows[1] * rowHeight
     };
-  }, [rowCount, rowHeight, view, dayCount, zoom, goToday, showRow, showTime]);
+  }, [rowCount, rowHeight, view, dayCount, tableWidth, zoom, goToday, showRow, showTime]);
 }

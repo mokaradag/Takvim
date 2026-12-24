@@ -4,6 +4,7 @@ import { Icons } from '../../components/icons';
 import { ProjectCreateDialog } from '../../components/shell/ProjectCreateDialog';
 import { compareProjects } from '../../domain/projectTypes';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
+import { DEFAULT_CALENDAR } from '../../scheduling/calendars';
 import { parseDate } from '../../scheduling/dates';
 import { useAppState } from '../../state/AppStateProvider';
 import { useAllPeople, useAllTasks, usePortfolioSchedule, useTaskActions, useWorkspace } from '../../state/hooks';
@@ -38,7 +39,7 @@ function Projects({ tree, listView, onListViewChange, onNavigate }) {
   const tasks = useAllTasks();
   const schedule = usePortfolioSchedule();
   const { addProject, updateProject, deleteProject, openTask } = useTaskActions();
-  const todayKey = useTodayKey();
+  const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const [creating, setCreating] = useState(false);
   const today = useMemo(() => parseDate(todayKey), [todayKey]);
   const rows = useMemo(
@@ -59,7 +60,7 @@ function Projects({ tree, listView, onListViewChange, onNavigate }) {
   };
 
   return (
-    <TaskListHost today={today} tasks={tasks} model={{ row }} onOpenTask={openTask}>
+    <TaskListHost today={today} tasks={tasks} model={{ row, tasks, today, schedules: schedule?.tasks }} onOpenTask={openTask}>
       {project ? (
         <ProjectPage
           key={project.id}

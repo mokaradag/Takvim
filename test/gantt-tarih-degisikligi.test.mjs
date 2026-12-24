@@ -54,7 +54,7 @@ test('çubuk sürüklenince yeni tarihler görünür, bırakınca onay paneli a�
   const [, edits, options] = saves(calls)[0];
   // Yalnızca plan tarihleri, görevin açıldığı sürümle gider; termin ve ardıl gönderilmez.
   assert.deepEqual(edits, [{ id: 'cizim', version: 's-cizim', patch: { plannedStart: '2026-07-09', plannedFinish: '2026-07-16' } }]);
-  assert.deepEqual(options, { taskId: 'cizim', external: true });
+  assert.deepEqual(options, { taskId: 'cizim', external: true, intent: { tasks: [TASKS[0]] } });
   assert.equal(editor(), null);
   assert.match(document.querySelector('.action-notice').textContent, /“Kart çizimi” 09 Tem – 16 Tem olarak kaydedildi\./);
 });
@@ -144,7 +144,9 @@ test('kayıt sürerken ikinci onay yeni istek üretmez ve panel kapanmaz', async
 });
 
 test('geri alma önceki tarihleri güncel sürümle yazar; görev bu arada değiştiyse sunulmaz', async (t) => {
-  const { calls, state, view } = openGantt(t);
+  const { calls, state, view } = openGantt(t, { answers: {
+    saveTaskEdits: async () => ({ ok: true, confirmed: { tasks: [{ id: 'cizim', version: 's-yeni' }], nodes: [] } })
+  } });
   const replace = (patch) => {
     const tasks = state.tasks.map((task) => (task.id === 'cizim' ? { ...task, ...patch } : task));
     state.tasks = tasks;

@@ -29,10 +29,11 @@ export function AnchoredPopover({ anchor, align = 'start', role = 'dialog', labe
 
   const measure = useCallback(() => {
     const panel = panelRef.current;
-    if (!panel || !anchor) return;
-    if (anchor.getBoundingClientRect && !anchor.isConnected) return;
+    if (!panel) return;
+    const target = !anchor || (anchor.getBoundingClientRect && !anchor.isConnected) ? restoreFocusRef?.current : anchor;
+    if (!target) return;
     const zoom = appZoom();
-    const source = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : pointRect(anchor);
+    const source = target.getBoundingClientRect ? target.getBoundingClientRect() : pointRect(target);
     const box = measureNaturalRect(panel);
     const width = box.width / zoom;
     setPlace(clampOverlayToViewport(
@@ -40,7 +41,7 @@ export function AnchoredPopover({ anchor, align = 'start', role = 'dialog', labe
       { width, height: box.height / zoom },
       { width: window.innerWidth / zoom, height: window.innerHeight / zoom }
     ));
-  }, [anchor, align]);
+  }, [anchor, align, restoreFocusRef]);
 
   useLayoutEffect(() => {
     measure();
@@ -101,6 +102,7 @@ export function AnchoredPopover({ anchor, align = 'start', role = 'dialog', labe
  */
 export function ActionMenu({ anchor, align, label, items, onClose, restoreFocusRef }) {
   const navigate = (event) => {
+    if (event.key === 'Tab') { event.preventDefault(); return; }
     const step = { ArrowDown: 1, ArrowUp: -1, Home: 'first', End: 'last' }[event.key];
     if (!step) return;
     event.preventDefault();

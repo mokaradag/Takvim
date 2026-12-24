@@ -81,7 +81,7 @@ function LaneTitle({ lane }) {
 }
 
 /** Kulvarlı pano: sütun başlıkları üstte sabit kalır, kulvarlar alt alta kayar. */
-export function KanbanLanes({ lanes, stages, stageOf, groups, closed, sortState, onSort, onOpenStage, todayKey, renderCard, drag, over, compact, limit, activeOf }) {
+export function KanbanLanes({ scrollRef, lanes, stages, stageOf, groups, closed, sortState, onSort, onOpenStage, todayKey, renderCard, drag, over, compact, limit, activeOf }) {
   const [folded, setFolded] = useState(() => new Set());
   const fold = (id) => setFolded((current) => {
     const next = new Set(current);
@@ -95,7 +95,7 @@ export function KanbanLanes({ lanes, stages, stageOf, groups, closed, sortState,
           ? <ClosedStage key={stage.id} stage={stage} count={groups.get(stage.id).length} onOpen={onOpenStage} />
           : <StageHead key={stage.id} stage={stage} items={groups.get(stage.id)} todayKey={todayKey} sort={sortState[stage.id]} onSort={onSort} compact={compact} />))}
       </div>
-      <GrowingList items={lanes} step={12}>{(lane) => {
+      <GrowingList rootRef={scrollRef} items={lanes} step={12}>{(lane) => {
         const open = !folded.has(lane.id);
         const late = countLate(lane.tasks, todayKey);
         const active = lane.person && limit ? activeOf(lane.id) : null;
@@ -113,7 +113,7 @@ export function KanbanLanes({ lanes, stages, stageOf, groups, closed, sortState,
             {open && (
               <div className="kanban-lane-row">
                 {stages.map((stage) => (closed.includes(stage.id)
-                  ? <span key={stage.id} className="kanban-cell is-closed">{lane.tasks.filter((task) => stageOf(task) === stage.id).length || ''}</span>
+                  ? <span key={stage.id} data-stage={stage.id} data-lane={lane.id} className={`kanban-cell is-closed${drag && drag.lane !== lane.id ? '' : dropState(drag, over, `${lane.id}|${stage.id}`)}`}>{lane.tasks.filter((task) => stageOf(task) === stage.id).length || ''}</span>
                   : <LaneCell key={stage.id} lane={lane} stage={stage} items={lane.tasks.filter((task) => stageOf(task) === stage.id)} className={drag && drag.lane !== lane.id ? '' : dropState(drag, over, `${lane.id}|${stage.id}`)} renderCard={renderCard} />))}
               </div>
             )}

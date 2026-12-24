@@ -8,9 +8,11 @@ import { StatusIcon } from '../../components/ui';
 import { createEmptyOrgFilter, hasOrgSelection } from '../../domain/organization/organizationHierarchy.js';
 import { buildWbsTree } from '../../domain/selectors/index.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
+import { projectColorVar } from '../../lib/colors';
+import { DEFAULT_CALENDAR, resolveTaskCalendar } from '../../scheduling/calendars';
 import { diffDays } from '../../scheduling/dates';
 import { getStatus } from '../../scheduling/metrics';
-import { useAllPeople, useAllTasks, useCurrentUser, usePeople, usePortfolioSchedule, useTaskActions, useTasks, useWorkspace, useWorkspaceWbs } from '../../state/hooks';
+import { useAllProjects, useCalendars, useAllPeople, useAllTasks, useCurrentUser, usePeople, usePortfolioSchedule, useTaskActions, useTasks, useWorkspace, useWorkspaceWbs } from '../../state/hooks';
 import { PlanViewSwitch } from '../gantt/PlanControls.jsx';
 import { TaskOrganizationFilterControls } from '../tasks/TaskOrganizationFilterControls.jsx';
 import { useSharedTaskOrganizationFilter } from '../tasks/TaskOrganizationFilterContext.jsx';
@@ -52,7 +54,10 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
   const { selectedProject } = useWorkspace();
   const schedules = usePortfolioSchedule()?.tasks;
   const { openTask } = useTaskActions();
-  const todayKey = useTodayKey();
+  const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
+  const projects = useAllProjects();
+  const calendars = useCalendars();
+  const calendarOf = useMemo(() => (task) => task.deps?.length ? resolveTaskCalendar(task, projects, calendars) : undefined, [projects, calendars]);
   const boardRef = useRef(null);
   const [search, setSearch] = useState('');
   const [assignee, setAssignee] = useState('');
@@ -86,10 +91,10 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
   const stageOf = useMemo(() => {
     const placed = new Map();
     return (task) => {
-      if (!placed.has(task)) placed.set(task, flowing ? flowStage(task, taskById, todayKey) : boardStatus(task));
+      if (!placed.has(task)) placed.set(task, flowing ? flowStage(task, taskById, todayKey, calendarOf(task)) : boardStatus(task));
       return placed.get(task);
     };
-  }, [flowing, taskById, todayKey]);
+  }, [flowing, taskById, todayKey, calendarOf]);
   const stageSort = useMemo(() => Object.fromEntries(stages.map((stage) => [stage.id, sortState[stage.id] || sortState[stage.status]])), [stages, sortState]);
   const groups = useMemo(() => {
     const grouped = groupByStage(shown, stages, stageOf);
@@ -107,17 +112,20 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
   const changeFlow = (change) => onFlowChange?.(writeFlowPreference({ ...flow, ...change }));
 
   const moves = useKanbanMoves({
+    shown,
     explain(task, stage) {
       if (!flowing) return null;
-      const landed = flowStage(task, taskById, todayKey);
-      if (landed !== stage.id) {
+      const landed = flowStage(task, taskById, todayKey, calendarOf(task));
+      if (task.status === 'in_progress' && flow.limit) {
+        const counts = activeByPerson([...allTasks.filter((item) => item.id !== task.id), task]);
+        const full = taskAssigneeSicils(task).filter((id) => counts.get(id) > flow.limit);
+        if (full.length) return `“${task.task}” taşındı. ${full.map((id) => `${peopleById.get(id)?.name || id}: devam eden ${counts.get(id)} iş`).join(', ')}; sınır ${flow.limit}.`;
+      }
+      if (FLOW_STAGES.includes(stage) && landed !== stage.id) {
         const name = FLOW_STAGES.find((item) => item.id === landed).title;
         return `“${task.task}” ${name} sütununda: bu ayrım planlanan başlangıç, öncül ve ilerlemeden okunur.`;
       }
-      if (task.status !== 'in_progress' || !flow.limit) return null;
-      const counts = activeByPerson([...allTasks.filter((item) => item.id !== task.id), task]);
-      const full = taskAssigneeSicils(task).filter((id) => counts.get(id) > flow.limit);
-      return full.length ? `“${task.task}” taşındı. ${full.map((id) => `${peopleById.get(id)?.name || id}: devam eden ${counts.get(id)} iş`).join(', ')}; sınır ${flow.limit}.` : null;
+      return null;
     }
   });
   const { drag, over } = moves;
@@ -188,7 +196,7 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
       if (block) { event.preventDefault(); moves.refuse(block); return; }
       // Firefox, veri deposu boşsa sürüklemeyi iptal eder.
       event.dataTransfer?.setData?.('text/plain', String(task.id));
-      moves.setDrag({ id: task.id, lane: event.target.closest('[data-lane]')?.dataset.lane ?? null });
+      moves.setDrag({ task, id: task.id, lane: event.target.closest('[data-lane]')?.dataset.lane ?? null });
     },
     onDragOver(event) {
       const target = dropTarget(event);
@@ -200,7 +208,8 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
       const task = drag && taskById.get(String(drag.id));
       event.preventDefault();
       endDrag();
-      if (target && task) moves.move(task, target.stage);
+      if (target?.stage && task && task === drag.task && shown.includes(task)
+        && (!lanes || lanes.some((item) => item.id === drag.lane && item.tasks.includes(task)))) moves.move(task, target.stage);
     },
     onDragEnd: endDrag
   };
@@ -209,9 +218,10 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
     <KanbanCard
       key={task.id}
       task={task}
+      color={projectColorVar(task.proje)}
       look={view}
       schedule={schedules?.[task.id]}
-      blockers={stage.id === 'bekliyor' ? startBlockers(task, taskById) : undefined}
+      blockers={stage.id === 'bekliyor' ? startBlockers(task, taskById, todayKey, calendarOf(task)) : undefined}
       showProject={!selectedProject && !(lanes && lane === 'proje')}
       laneId={inLane?.person ? inLane.id : undefined}
       todayKey={todayKey}
@@ -272,7 +282,7 @@ export function KanbanView({ view: preference, onViewChange, flow: flowPreferenc
       <div className={flowing ? 'plan-sheet' : 'kanban-frame'}>
         <div ref={boardRef} className={`kanban is-${view}${lanes ? ' has-lanes' : ''}`} style={{ '--kanban-grid': grid }} {...boardEvents}>
           {lanes
-            ? <KanbanLanes {...board} lanes={lanes} stageOf={stageOf} limit={flow.limit} activeOf={(id) => active.get(id) || 0} />
+            ? <KanbanLanes scrollRef={boardRef} {...board} lanes={lanes} stageOf={stageOf} limit={flow.limit} activeOf={(id) => active.get(id) || 0} />
             : <KanbanColumns {...board} emptyText={filtering ? 'Eşleşen görev yok.' : 'Görev yok.'} />}
         </div>
         {flowing && (

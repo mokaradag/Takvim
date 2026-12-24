@@ -49,16 +49,19 @@ export function ProjectOverview({ row, onOpenNode }) {
   const critical = open.filter((task) => schedules?.[task.id]?.isCritical);
   const upcoming = open.filter((task) => task.targetFinish && diffDays(task.targetFinish, today) >= 0);
   const outside = row.total - branches.reduce((total, { figures }) => total + figures.total, 0);
-  const pick = (test) => () => selectTasksByProject(allTasks, project.id).filter(test);
+  const pick = (test) => (model) => {
+    if (!model.row(project.id)) return [];
+    return selectTasksByProject(model.tasks, project.id).filter((task) => test(task, model));
+  };
 
   return (
     <div className="project-overview">
       <dl>
         <Count label="Açık" title="Açık görevler" items={open} find={pick(isOpen)} />
-        <Count label="Geciken" title="Geciken görevler" items={row.lateTasks} find={pick((task) => getStatus(task, today).id === 'overdue')} late />
+        <Count label="Geciken" title="Geciken görevler" items={row.lateTasks} find={pick((task, model) => getStatus(task, model.today).id === 'overdue')} late />
         {row.critical == null
           ? row.total > 0 && <div><dt>Kritik yolda <InfoButton title="Kritik yol">Bütün görevleri görünmeyen projede kritik yol hesaplanmaz.</InfoButton></dt><dd>—</dd></div>
-          : <Count label="Kritik yolda" title="Kritik yoldaki açık görevler" items={critical} find={pick((task) => isOpen(task) && schedules?.[task.id]?.isCritical)} />}
+          : <Count label="Kritik yolda" title="Kritik yoldaki açık görevler" items={critical} find={pick((task, model) => isOpen(task) && model.schedules?.[task.id]?.isCritical)} />}
         {row.progress != null && <div><dt>İlerleme</dt><dd className="project-progress"><Meter value={row.progress} /></dd></div>}
         {row.start && <div><dt>Plan</dt><dd>{dateRange(row.start, row.finish)}</dd></div>}
         {row.variance != null && <div><dt>Baz plana göre</dt><dd>{varianceText(row.variance)}</dd></div>}
@@ -91,7 +94,7 @@ export function ProjectOverview({ row, onOpenNode }) {
           {upcoming.length ? (
             <ul className="project-upcoming">
               {upcoming.slice(0, UPCOMING).map((task) => <li key={task.id}><TaskLine task={task} meta={task.sorumlu?.join(', ') || 'Sorumlusu yok'} /></li>)}
-              {upcoming.length > UPCOMING && <li className="project-more"><TaskMark title="Yaklaşan teslimler" items={upcoming} find={pick((task) => isOpen(task) && task.targetFinish && diffDays(task.targetFinish, today) >= 0)} label={`Yaklaşan ${upcoming.length} teslimin tümü`}>Tümü ({upcoming.length})</TaskMark></li>}
+              {upcoming.length > UPCOMING && <li className="project-more"><TaskMark title="Yaklaşan teslimler" items={upcoming} find={pick((task, model) => isOpen(task) && task.targetFinish && diffDays(task.targetFinish, model.today) >= 0)} label={`Yaklaşan ${upcoming.length} teslimin tümü`}>Tümü ({upcoming.length})</TaskMark></li>}
             </ul>
           ) : <p className="project-empty">Bugünden sonra termini olan açık görev yok.</p>}
         </section>

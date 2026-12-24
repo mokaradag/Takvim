@@ -61,7 +61,7 @@ export async function commitTaskEditorEdits(persistence, getState, edits, { onRe
   return persistence.mutate(
     'task/save-draft',
     (current) => prepareTaskEditorCommit(current, rebased, options),
-    { notifyAssignees: notifyAssignees === true }
+    { notifyAssignees: notifyAssignees === true, ...(options.intent && { intent: options.intent }) }
   );
 }
 

@@ -182,3 +182,14 @@ test('hafta başlığı ızgara kayarken yerinde kalır', () => {
   assert.match(css, /\.calendar-scroll \{[^}]*min-height: var\(--workspace-scroll-min\);[^}]*overflow: auto;/);
   assert.match(css, /\.cal-head \{\s*position: sticky;\s*top: 0;/);
 });
+
+test('klavye ile sonraki aya geçilince odak yeni ızgaradaki tek sekme durağına döner', (t) => {
+  const { host } = openCalendar(t, { tasks: [...TASKS, task('ocak', 'Yeni yıl', { targetFinish: '2027-01-04' })] });
+  const old = host.querySelector('[data-stop][tabindex="0"]');
+  act(() => old.focus());
+  key('ArrowRight', old);
+  const next = host.querySelector('[data-stop][tabindex="0"]');
+  assert.notEqual(old, next);
+  assert.equal(document.activeElement, next);
+  assert.equal(next.dataset.stop, '2027-01-04');
+});

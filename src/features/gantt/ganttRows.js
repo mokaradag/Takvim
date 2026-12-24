@@ -1,6 +1,5 @@
 import { resolvePriority } from '../../domain/constants/index.js';
-import { fmtISO } from '../../scheduling/dates/index.js';
-import { getGroupScheduleSummaries } from '../../scheduling/metrics/index.js';
+import { taskRollup } from '../../domain/selectors/wbsSelectors.js';
 import { compareAssigneesBySicil, taskSortValue } from '../tasks/taskDisplayValues.js';
 import { GANTT_CPM_DATE_KEYS, GANTT_NUMERIC_KEYS, ganttColumnValue } from './ganttColumnFilters.js';
 
@@ -11,23 +10,14 @@ export const GANTT_GROUPINGS = Object.freeze([
   Object.freeze({ id: 'sorumlu', label: 'Sorumlu' })
 ]);
 
-const countCritical = (tasks, schedules) => tasks.reduce((total, task) => total + (schedules[task.id]?.isCritical ? 1 : 0), 0);
-
-/** Grup özetleri ortak çizelge ölçüsünden gelir; yalnızca tarihleri ISO güne çevrilir. */
 function groupNodes(groups, schedules) {
-  const summaries = getGroupScheduleSummaries(groups.map((group) => [group.id, group.tasks]));
   return groups.map((group) => {
-    const summary = summaries[group.id];
+    const summary = taskRollup(group.tasks, schedules);
     return {
-      ...group,
-      children: [],
+      ...group, children: [],
       summary: {
-        start: summary ? fmtISO(summary.start) : null,
-        finish: summary ? fmtISO(summary.end) : null,
-        progress: summary?.progress ?? null,
-        total: group.tasks.length,
-        done: group.tasks.filter((task) => task.status === 'done').length,
-        critical: countCritical(group.tasks, schedules)
+        start: summary.plannedStart, finish: summary.plannedFinish, progress: summary.progress,
+        total: summary.taskCount, done: summary.completedTaskCount, critical: summary.openCriticalTaskCount
       }
     };
   });
@@ -60,7 +50,7 @@ export function ganttOutline({ grouping, tasks, schedules = {}, tree = [], rollu
       return {
         id: `dal:${item.id}`, kind: 'wbs', wbsId: item.id, code: item.code, name: item.name,
         tasks: direct.get(item.id) || [],
-        children: (item.children || []).map(node),
+        children: (item.children || []).filter((child) => !child.cycle).map(node),
         summary: {
           start: rollup?.plannedStart ?? null, finish: rollup?.plannedFinish ?? null, progress: rollup?.progress ?? null,
           total: rollup?.taskCount ?? 0, done: rollup?.completedTaskCount ?? 0, critical: rollup?.openCriticalTaskCount ?? 0
@@ -194,11 +184,15 @@ export function closedAtLevel(outline, level) {
 
 /** Açık dalların karşılığı olan düzey; dallar tek tek açıldıysa `null`. */
 export function levelOfClosed(outline, closed) {
-  const ids = new Set(branchIds(outline));
-  const current = [...closed].filter((id) => ids.has(id));
-  for (let level = 1; level <= outlineDepth(outline) + 1; level += 1) {
-    const expected = closedAtLevel(outline, level);
-    if (expected.size === current.length && current.every((id) => expected.has(id))) return level;
-  }
-  return null;
+  let deepestOpen = 0;
+  let firstClosed = Infinity;
+  const visit = (branches, depth) => {
+    for (const branch of branches) {
+      if (closed.has(branch.id)) firstClosed = Math.min(firstClosed, depth);
+      else deepestOpen = Math.max(deepestOpen, depth);
+      visit(branch.children, depth + 1);
+    }
+  };
+  visit(outline, 1);
+  return deepestOpen < firstClosed ? deepestOpen + 1 : null;
 }

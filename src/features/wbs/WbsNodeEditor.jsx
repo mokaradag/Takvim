@@ -53,6 +53,7 @@ export function WbsDeleteNode({ node, onDelete, onClose, ...panel }) {
 
 /** Düğüme doğrudan bağlı görevleri başka bir düğüme taşır. `node` yoksa düğümsüz görevler listelenir. */
 export function WbsMoveTasks({ node, tasks, options, todayKey, onMove, onClose, ...panel }) {
+  const [original] = useState(() => new Map(tasks.map((task) => [task.id, task])));
   const [chosen, setChosen] = useState(() => new Set(tasks.map((task) => task.id)));
   const [target, setTarget] = useState('');
   const [error, submit] = useSubmit(onClose);
@@ -68,18 +69,18 @@ export function WbsMoveTasks({ node, tasks, options, todayKey, onMove, onClose, 
   return (
     <ActionPanel
       {...panel} label="Görevleri taşı" title={node ? `“${node.name}” görevlerini taşı` : 'Düğümü olmayan görevler'} icon={Icons.Hierarchy}
-      action={selected.length ? `${selected.length} görevi taşı` : 'Taşı'} error={error} disabled={!option || !selected.length} onClose={onClose}
-      onSubmit={() => submit(() => onMove(selected.map((task) => task.id), node, { id: option.value, name: option.keywords[1] }))}
+      action={selected.length ? `${selected.length} görevi taşı` : 'Taşı'} error={selected.length !== chosen.size ? 'Görev listesi değişti. Seçimi yenileyin.' : error} disabled={!option || !selected.length || selected.length !== chosen.size} onClose={onClose}
+      onSubmit={() => submit(() => onMove(selected.map((task) => original.get(task.id) || task), node, { id: option.value, name: option.keywords[1] }))}
     >
       <div className="plan-editor-fields is-single">
         <SearchableSelect value={target} options={options} onChange={setTarget} disabled={panel.busy} ariaLabel="Hedef düğüm" placeholder="Hedef düğümü seçin" searchPlaceholder="Düğüm adı veya kodu ara" emptyText="Uygun düğüm yok." />
       </div>
-      <label className="wbs-pick is-all"><input type="checkbox" checked={all} ref={(input) => { if (input) input.indeterminate = !all && selected.length > 0; }} onChange={() => setChosen(all ? new Set() : new Set(tasks.map((task) => task.id)))} /> <span>Tümü</span><small>{tasks.length} görev</small></label>
+      <label className="wbs-pick is-all"><input disabled={panel.busy} type="checkbox" checked={all} ref={(input) => { if (input) input.indeterminate = !all && selected.length > 0; }} onChange={() => setChosen(all ? new Set() : new Set(tasks.map((task) => task.id)))} /> <span>Tümü</span><small>{tasks.length} görev</small></label>
       <ul className="wbs-pick-list">
         {tasks.map((task) => (
           <li key={task.id}>
             <label className="wbs-pick">
-              <input type="checkbox" checked={chosen.has(task.id)} onChange={() => toggle(task.id)} />
+              <input disabled={panel.busy} type="checkbox" checked={chosen.has(task.id)} onChange={() => toggle(task.id)} />
               <StatusIcon id={getStatus(task, todayKey).id} size={14} />
               <span>{task.task}</span>
               <small>{task.plannedFinish && fmt(task.plannedFinish)}</small>

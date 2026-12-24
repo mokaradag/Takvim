@@ -56,7 +56,7 @@ export function searchTree(rows, query) {
 export function treeRows(tree, { expanded, search = null, folds = new Map() }) {
   const rows = [];
   const visit = (node, depth, parentId) => {
-    const children = node.children || [];
+    const children = (node.children || []).filter((child) => !child.cycle);
     const chosen = search ? folds.get(node.id) : expanded.has(node.id);
     const drawn = search && !chosen ? children.filter((child) => search.shown.has(child.id)) : children;
     const open = children.length > 0 && (chosen ?? drawn.length > 0);

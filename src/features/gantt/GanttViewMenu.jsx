@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AnchoredPopover } from '../../components/AnchoredPopover.jsx';
 import { DateInput } from '../../components/DateInput';
 import { Icons } from '../../components/icons';
@@ -20,7 +20,10 @@ function RangeFields({ range, custom, onRange }) {
   const [from, setFrom] = useState(fmtISO(range.start));
   const [to, setTo] = useState(fmtISO(range.end));
   const [message, setMessage] = useState('');
+  const fields = useRef(null);
   const apply = () => {
+    const invalid = fields.current?.querySelector('input:invalid');
+    if (invalid) { invalid.reportValidity(); return; }
     if (!from || !to) { setMessage('Başlangıç ve bitiş tarihlerini seçin.'); return; }
     if (from > to) { setMessage('Başlangıç tarihi bitiş tarihinden sonra olamaz.'); return; }
     const applied = boundGanttRange({ start: from, end: to });
@@ -38,7 +41,7 @@ function RangeFields({ range, custom, onRange }) {
   };
   return (
     <>
-      <div className="gantt-range">
+      <div className="gantt-range" ref={fields}>
         <DateInput value={from} onChange={setFrom} allowEmpty={false} ariaLabel="Gantt görüntü başlangıç tarihi" />
         <DateInput value={to} onChange={setTo} allowEmpty={false} ariaLabel="Gantt görüntü bitiş tarihi" />
       </div>

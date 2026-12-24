@@ -161,15 +161,18 @@ export function ProjectList({ rows, todayKey, view: preference, onViewChange, on
   }, [rows, search, archived]);
   const typeOptions = useMemo(() => [
     { value: '', label: 'Bütün türler' },
-    ...groupRowsByType(found).map(({ type, rows: items }) => {
+    ...groupRowsByType(rows).map(({ type, rows: items }) => {
       const Icon = Icons[type.icon] || Icons.Layers;
       return { value: type.code, label: `${type.code} · ${type.name}`, description: `${items.length} proje`, icon: <Icon size={14} aria-hidden="true" /> };
     })
-  ], [found]);
-  const type = typeOptions.some((option) => option.value === typeCode) ? typeCode : '';
+  ], [rows]);
+  const type = typeCode;
   const scoped = useMemo(() => (type ? found.filter((row) => row.type.code === type) : found), [found, type]);
   const columns = useMemo(() => projectColumns(view, { narrow, type: { value: type, onChange: setTypeCode, options: typeOptions } }), [view, narrow, type, typeOptions]);
-  const table = useTableColumns(scoped, columns, { referenceDay: parseDate(todayKey) });
+  const definitions = useMemo(() => projectColumns('cetvel', {
+    narrow: false, type: { value: type, onChange: setTypeCode, options: typeOptions }, rows
+  }).map((column) => columns.find((item) => item.key === column.key && item.key !== 'lead') || column), [columns, type, typeOptions, rows]);
+  const table = useTableColumns(scoped, definitions, { referenceDay: parseDate(todayKey) });
 
   const pageKey = JSON.stringify([view, search, type, archived, table.filters]);
   const limit = page.key === pageKey ? page.limit : PAGE;

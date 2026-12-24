@@ -16,7 +16,7 @@ export function WbsNameInput({ initial, label, busy, onSubmit, onCancel }) {
   useEffect(() => { input.current.focus(); input.current.select(); }, []);
   const submit = async () => {
     const name = input.current.value.trim();
-    if (closing.current) return;
+    if (busy || closing.current) return;
     if (!name || name === initial) { onCancel(); return; }
     closing.current = true;
     if (!await onSubmit(name)) closing.current = false;
@@ -33,7 +33,7 @@ export function WbsNameInput({ initial, label, busy, onSubmit, onCancel }) {
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === 'Enter') { event.preventDefault(); submit(); }
-        if (event.key === 'Escape') { event.preventDefault(); closing.current = true; onCancel(); }
+        if (!busy && event.key === 'Escape') { event.preventDefault(); closing.current = true; onCancel(); }
       }}
       onBlur={submit}
     />

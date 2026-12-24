@@ -28,7 +28,7 @@ export function GanttFootline({ task, schedule, snapshot, totals, context, actio
       <footer className="plan-footline">
         <Fact label="Görev">{totals.total}</Fact>
         {totals.progress != null && <Fact label="İlerleme">%{totals.progress}</Fact>}
-        <Fact label="Kritik açık">{totals.critical}</Fact>
+        <Fact label="Kritik açık">{totals.incomplete ? (totals.critical ? `En az ${totals.critical}` : 'Hesaplanamadı') : totals.critical}</Fact>
         <Fact label="Geciken" late={totals.late > 0}>{totals.late}</Fact>
         {totals.finish && <Fact label="Planlanan bitiş">{fmt(totals.finish, 'dd MMM yyyy')}</Fact>}
         {totals.variance && <Fact label="Baz plana göre">{totals.variance}</Fact>}
@@ -85,7 +85,7 @@ export function GanttDock({ task, tasks, taskById, successors, schedules, snapsh
           {totals.finish && <p>Planlanan bitiş {fmt(totals.finish, 'dd MMM yyyy')}.{totals.variance && ` Baz plana göre ${totals.variance.toLocaleLowerCase('tr')}.`}</p>}
         </div>
         <TaskList title="Geciken" items={late} empty="Geciken görev yok." onSelect={onSelect} value={({ task: item }) => `${diffDays(context.todayKey, item.targetFinish)} gün`} />
-        <TaskList title="Kritik yolda sıradaki" items={next} empty="Kritik yolda açık görev yok." onSelect={onSelect} value={({ task: item }) => fmtAxisDate(item.plannedFinish)} />
+        <TaskList title="Kritik yolda sıradaki" items={next} empty={totals.incomplete ? 'Kritik yol hesaplanamadı.' : 'Kritik yolda açık görev yok.'} onSelect={onSelect} value={({ task: item }) => fmtAxisDate(item.plannedFinish)} />
       </section>
     );
   }

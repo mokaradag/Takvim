@@ -155,23 +155,32 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
   const allClosed = rows.every((row) => !row.open);
 
   // ── Kayıtlar ──────────────────────────────────────────────
-  const writes = useWbsWrites({ wbs, tasks, dropIndex });
+  const writes = useWbsWrites({ wbs, tasks, dropIndex, editable, writable });
   const active = activeId == null ? null : dropIndex.byId.get(activeId) || null;
   const reportFailure = (result, fallback) => {
     if (!result?.ok && !result?.busy) writes.fail(result?.error?.message || fallback);
     return result?.ok === true;
   };
   const closeNaming = () => { setNaming(null); treeRef.current?.focus({ preventScroll: true }); };
-  const startAdd = (node) => {
+  const revealPath = (id) => {
     changeSearch('');
+    setExpandedIds((current) => new Set([...current, ...ancestorIds(ordered, id), id]));
+  };
+  const startAdd = (node) => {
+    if (writes.busy) return;
+    revealPath(node.id);
     if (node.id !== activeId) setActiveId(node.id);
-    setExpandedIds((current) => new Set(current).add(node.id));
-    setNaming({ kind: 'add', parentId: node.id });
+    setNaming({ kind: 'add', parentId: node.id, original: dropIndex.byId.get(node.id) });
     reveal.current = 'yeni-dugum';
   };
-  const startRename = (node) => { go(node.id); setNaming({ kind: 'rename', id: node.id }); };
+  const startRename = (node) => {
+    if (writes.busy) return;
+    revealPath(node.id);
+    go(node.id);
+    setNaming({ kind: 'rename', id: node.id, original: dropIndex.byId.get(node.id) });
+  };
   const submitName = async (name) => {
-    const node = dropIndex.byId.get(naming.kind === 'add' ? naming.parentId : naming.id);
+    const node = naming.original;
     const saved = reportFailure(await (naming.kind === 'add' ? writes.add(node, name) : writes.rename(node, name)), 'Ad kaydedilemedi.');
     if (saved) closeNaming();
     return saved;
@@ -186,12 +195,15 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
   /** Kardeş sırası kodları değiştirmez ve geri alınır; hemen kaydedilir. */
   const reorder = async (node, index) => { reveal.current = node.id; reportFailure(await writes.reorder(node, index), 'Sıra kaydedilemedi.'); };
   /** Üst düğüm değişikliği alt ağacın kodlarını yeniden yazar; sonucu gösteren panelden onaylanır. */
+  const beginEdit = (next) => {
+    if (!writes.busy) setEditor({ ...next, tree: wbs, original: dropIndex.byId.get(next.node?.id) });
+  };
   const askMove = (node, anchor, drop = null) => {
     const siblings = drop ? wbsIndexChildren(dropIndex, drop.parentId).filter((item) => item.id !== node.id) : [];
-    setEditor({ kind: 'move', node, anchor, drop: drop && { ...drop, siblings: siblings.length, after: siblings[drop.index - 1]?.name } });
+    beginEdit({ kind: 'move', node, anchor, drop: drop && { ...drop, siblings: siblings.length, after: siblings[drop.index - 1]?.name } });
   };
   const drag = useWbsDrag({
-    enabled: editable && !writes.busy && !naming, wbs, dropIndex, rowOf, onExpand: (id) => fold(id, true),
+    enabled: editable && !writes.busy && !naming && !editor, wbs, dropIndex, rowOf, onExpand: (id) => fold(id, true),
     onDrop: ({ id, parentId, index }, anchor) => {
       const node = dropIndex.byId.get(id);
       setActiveId(id);
@@ -212,15 +224,16 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
       editable && { label: 'Başka dala taşı', icon: Icons.Hierarchy, tone: 'violet', disabled: root ? 'Kök düğüm taşınamaz' : null, panel: true, onSelect: (at = anchor) => askMove(node, at) },
       editable && !root && { label: 'Yukarı al', icon: Icons.ArrowUp, tone: 'blue', disabled: place > 0 ? null : 'Zaten ilk sırada', onSelect: () => reorder(node, place - 1) },
       editable && !root && { label: 'Aşağı al', icon: Icons.ArrowDown, tone: 'blue', disabled: place < count - 1 ? null : 'Zaten son sırada', onSelect: () => reorder(node, place + 1) },
-      writable && direct > 0 && { label: 'Görevlerini taşı', icon: Icons.ArrowRight, tone: 'amber', panel: true, onSelect: (at = anchor) => setEditor({ kind: 'tasks', node, anchor: at }) },
+      writable && direct > 0 && { label: 'Görevlerini taşı', icon: Icons.ArrowRight, tone: 'amber', panel: true, onSelect: (at = anchor) => beginEdit({ kind: 'tasks', node, anchor: at }) },
       editable && null,
-      editable && { label: 'Sil', icon: Icons.Trash, danger: true, disabled: deleteBlock(node), onSelect: () => setEditor({ kind: 'delete', node, anchor }) }
+      editable && { label: 'Sil', icon: Icons.Trash, danger: true, disabled: deleteBlock(node), onSelect: () => beginEdit({ kind: 'delete', node, anchor }) }
     ].filter((item) => item !== false);
   };
   const openMenu = (node, anchor) => {
     treeRef.current?.focus({ preventScroll: true });
-    const items = actionsFor(node, anchor);
-    if (items.length) setMenu({ anchor, label: `${node.name} eylemleri`, items });
+    if (writes.busy) return;
+    const items = actionsFor(node, anchor || scrollRef.current);
+    if (items.length) setMenu({ anchor: anchor || scrollRef.current, label: `${node.name} eylemleri`, items });
   };
   const hasMenu = (id) => editable || (writable && figuresOf(id).direct > 0);
 
@@ -259,9 +272,9 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
     if (key === 'ArrowLeft' && parent?.parentId != null) askMove(node, rowElement(node.id), { parentId: parent.parentId, index: wbsSiblingPlacement(dropIndex, parent).index + 1 });
   };
   const onKeyDown = (event) => {
-    if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey) return;
+    if (writes.busy || search !== query || event.target !== event.currentTarget || event.ctrlKey || event.metaKey) return;
     if (event.altKey) {
-      if (!event.shiftKey || !event.key.startsWith('Arrow') || !active) return;
+      if (!event.shiftKey || !event.key.startsWith('Arrow') || !active || !rowIndex.has(active.id)) return;
       event.preventDefault();
       moveByKey(active, event.key);
       return;
@@ -288,14 +301,19 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
         if (!row || !editable) return;
         const block = deleteBlock(row.node);
         if (block) writes.fail(`“${row.node.name}” silinemez: ${block.toLocaleLowerCase('tr-TR')}.`);
-        else setEditor({ kind: 'delete', node: row.node, anchor: rowElement(row.id) });
+        else beginEdit({ kind: 'delete', node: row.node, anchor: rowElement(row.id) });
       },
-      ContextMenu: () => row && hasMenu(row.id) && openMenu(row.node, rowElement(row.id)?.querySelector('[data-menu]')),
+      ContextMenu: () => {
+        if (!row || !hasMenu(row.id)) return;
+        go(row.id);
+        openMenu(row.node, rowElement(row.id)?.querySelector('[data-menu]'));
+      },
       F10: () => event.shiftKey && keys.ContextMenu()
     };
-    if (!keys[event.key]) return;
+    if (!Object.hasOwn(keys, event.key)) return;
     event.preventDefault();
-    keys[event.key]();
+    const handle = keys[event.key];
+    handle();
   };
 
   // ── Çizim ─────────────────────────────────────────────────
@@ -303,6 +321,10 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
   // Sürüklenen satır ekrandan çıksa da yerinde kalır; kaldırılsaydı bırakma olayı gelmezdi.
   const held = drag.dragged && rowIndex.get(drag.dragged);
   if (held != null && held !== false && (held < first || held >= last)) drawn.push([drawnRows[held], held]);
+  const nameIndex = naming && rowIndex.get(adding == null ? naming.id : 'yeni-dugum');
+  if (nameIndex != null && nameIndex !== held && (nameIndex < first || nameIndex >= last)) {
+    drawn.push([drawnRows[nameIndex], nameIndex]);
+  }
   const headings = layout.columns.map(({ key, label, title, room }) => (
     <div key={key} role="columnheader" className={`wbs-cell is-${key} room-${room}`} title={title}>
       {key === 'span' && span ? <><span className="sr-only">Plan</span><span>{fmt(span.start, 'dd MMM yyyy')}</span><span>{fmt(span.finish, 'dd MMM yyyy')}</span></> : label}
@@ -323,7 +345,7 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
     return wbsNodeOptions(ordered).filter((option) => !blocked.has(option.value));
   }, [editor, ordered, wbs]);
   const editorNode = editor?.node && dropIndex.byId.get(editor.node.id);
-  const panel = editor && { anchor: editor.anchor, busy: writes.busy, restoreFocusRef: treeRef, onClose: () => setEditor(null) };
+  const panel = editor && { anchor: editor.anchor || scrollRef.current, busy: writes.busy, restoreFocusRef: treeRef, onClose: () => setEditor((current) => current === editor ? null : current) };
 
   return (
     <section className="plan-page wbs-page" data-layout={layout.id} style={{ '--wbs-row': `${layout.row}px` }}>
@@ -367,7 +389,7 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
               aria-label="İş dağılım ağacı"
               aria-rowcount={rows.length + 1}
               aria-busy={writes.busy}
-              aria-activedescendant={active && rowIndex.has(active.id) ? `${gridId}-${active.id}` : undefined}
+              aria-activedescendant={active && drawn.some(([row]) => row.id === active.id) ? `${gridId}-${active.id}` : undefined}
               onKeyDown={onKeyDown}
             >
               <div className="wbs-row wbs-head" role="row" aria-rowindex={1}>
@@ -422,7 +444,7 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
         {loose.length > 0 && (
           <footer className="plan-footline">
             <span><b>{loose.length}</b> görev bir düğüme bağlı değil</span>
-            {writable && ordered.length > 0 && <button type="button" className="btn sm" onClick={(event) => setEditor({ kind: 'tasks', node: null, anchor: event.currentTarget })}><Icons.Hierarchy size={14} className="tone-amber" aria-hidden="true" /> Düğüme taşı</button>}
+            {writable && ordered.length > 0 && <button type="button" className="btn sm" onClick={(event) => beginEdit({ kind: 'tasks', node: null, anchor: event.currentTarget })}><Icons.Hierarchy size={14} className="tone-amber" aria-hidden="true" /> Düğüme taşı</button>}
           </footer>
         )}
       </div>
@@ -434,23 +456,23 @@ function WbsBoard({ view, onViewChange, nodeId = null }) {
         </AnchoredPopover>
       )}
       {editor?.kind === 'move' && editorNode && (
-        <WbsMoveNode
+        <WbsMoveNode key={editor.node.id}
           {...panel} node={editorNode} figures={figuresOf(editorNode.id)} childCount={selectWbsDescendantIds(wbs, editorNode.id).length} options={moveOptions} wbs={wbs} drop={editor.drop}
           onMove={async (node, parent, index) => {
-            const result = await writes.moveUnder(node, parent, index);
+            const result = await writes.moveUnder(editor.original, parent, index, editor.tree);
             // Taşınan düğüm kapalı dalda kaybolmaz.
-            if (result?.ok) { setExpandedIds((current) => new Set(current).add(parent.id)); go(node.id); }
+            if (result?.ok) { revealPath(parent.id); go(node.id); }
             return result;
           }}
         />
       )}
       {editor?.kind === 'delete' && editorNode && <WbsDeleteNode {...panel} node={editorNode} onDelete={async (node) => {
-        const result = await writes.remove(node);
+        const result = await writes.remove(editor.original);
         if (result?.ok) go(node.parentId);
         return result;
       }} />}
-      {editor?.kind === 'tasks' && (
-        <WbsMoveTasks {...panel} node={editorNode} tasks={editor.node ? tasks.filter((task) => task.wbsId === editor.node.id) : loose} options={moveOptions} todayKey={todayKey} onMove={writes.moveTasks} />
+      {editor?.kind === 'tasks' && (!editor.node || editorNode) && (
+        <WbsMoveTasks key={editor.node?.id} {...panel} node={editorNode} tasks={editor.node ? tasks.filter((task) => task.wbsId === editor.node.id) : loose} options={moveOptions} todayKey={todayKey} onMove={writes.moveTasks} />
       )}
     </section>
   );

@@ -83,8 +83,10 @@ export function personLoad(tasks, frame, daysOf, today) {
   const weeks = frame.weeks.map(({ index }) => {
     const collisions = clashes.filter(({ date }) => Math.floor(diffDays(date, frame.start) / 7) === index);
     const days = daily.slice(index * 7, index * 7 + 7);
+    const peak = Math.max(...days.map((items) => items.length));
     return {
-      peak: Math.max(...days.map((items) => items.length)),
+      peak,
+      peakDay: index * 7 + days.findIndex((items) => items.length === peak),
       items: [...new Set(days.flat())],
       clashes: collisions,
       clash: collisions[0] || null
@@ -116,10 +118,10 @@ function tasksByPerson(tasks, people) {
 }
 
 /** Kişi satırları ada, sonra sicile göre dizilir; tablo sıralaması kararlı olduğu için eşitlikte bu sıra kalır. */
-export function teamRows({ people, tasks, projects, calendars, today }) {
+export function teamRows({ people, tasks, projects, calendars, today, directory = people }) {
   const frame = loadFrame(today);
   const daysOf = loadDayReader(frame, projects, calendars);
-  const owned = tasksByPerson(tasks, people);
+  const owned = tasksByPerson(tasks, directory);
   return people.map((person) => {
     const all = (owned.get(String(person.id)) || []).sort(byUpcoming);
     const open = all.filter(isOpen);

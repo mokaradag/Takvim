@@ -18,7 +18,7 @@ export function useGuardedWrite() {
     setNotice(null);
     try {
       const result = await write();
-      if (result?.ok) setNotice(done);
+      if (result?.ok) setNotice({ ...done, revert: done.revert && result.confirmed ? { ...done.revert, confirmed: result.confirmed } : null });
       return result;
     } catch (cause) {
       return { ok: false, error: { message: cause?.message || 'Kayıt tamamlanamadı.' } };

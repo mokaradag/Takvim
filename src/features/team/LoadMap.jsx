@@ -22,7 +22,7 @@ export function PersonButton({ row, note, open, onOpen }) {
 export function LateCount({ row }) {
   if (!row.late.length) return <span className="is-quiet">0</span>;
   return (
-    <TaskMark className="is-count" title={`${row.person.name}: geciken`} items={row.late} find={(team) => team.row(row.person.id)?.late} label={`${row.person.name}: ${row.late.length} geciken görev`}>
+    <TaskMark className="is-count" title={`${row.person.name}: geciken`} items={row.late} find={(team) => team.projectLate ? team.projectLate(row.person.id) : team.row(row.person.id)?.late} label={`${row.person.name}: ${row.late.length} geciken görev`}>
       {row.late.length}
     </TaskMark>
   );

@@ -24,6 +24,7 @@ export function useWbsDrag({ enabled, wbs, dropIndex, rowOf, onExpand, onDrop })
   const [grabbed, setGrabbed] = useState(null);
   const [dragged, setDragged] = useState(null);
   const [drop, setDrop] = useState(null);
+  const origin = useRef(null);
   const hover = useRef({ id: null, timer: null });
 
   const cancelHover = useCallback(() => {
@@ -34,7 +35,9 @@ export function useWbsDrag({ enabled, wbs, dropIndex, rowOf, onExpand, onDrop })
 
   // Tutamağa basıp başka yerde bırakmak satırı sürüklenebilir durumda bırakmaz.
   useEffect(() => {
-    const release = () => setGrabbed(null);
+    const release = (event) => {
+      if (origin.current?.pointerId === event.pointerId) setGrabbed(null);
+    };
     window.addEventListener('pointerup', release);
     window.addEventListener('pointercancel', release);
     return () => {
@@ -61,7 +64,9 @@ export function useWbsDrag({ enabled, wbs, dropIndex, rowOf, onExpand, onDrop })
     grabbed, dragged, drop,
     handlers: {
       onPointerDown: (event) => {
-        if (enabled && event.target.closest('[data-grip]')) setGrabbed(event.target.closest('[data-row]').dataset.row);
+        if (!enabled || grabbed || !event.target.closest('[data-grip]')) return;
+        origin.current = { pointerId: event.pointerId, wbs };
+        setGrabbed(event.target.closest('[data-row]').dataset.row);
       },
       onDragStart: (event) => {
         const id = event.target.closest?.('[data-row]')?.dataset.row;
@@ -97,7 +102,7 @@ export function useWbsDrag({ enabled, wbs, dropIndex, rowOf, onExpand, onDrop })
         event.preventDefault();
         const at = target(event);
         end();
-        if (at?.result.ok) onDrop(at.result.move, { x: event.clientX, y: event.clientY });
+        if (enabled && origin.current?.wbs === wbs && at?.result.ok) onDrop(at.result.move, { x: event.clientX, y: event.clientY });
       },
       onDragEnd: end
     }

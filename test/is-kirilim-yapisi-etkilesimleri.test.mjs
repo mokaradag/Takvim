@@ -30,7 +30,21 @@ const notice = () => document.querySelector('.action-notice')?.textContent ?? ''
 const settle = () => act(async () => { await Promise.resolve(); });
 const type = async (value, last = 'Enter') => { enter(nameInput(), value); await act(async () => key(last, nameInput())); };
 const keyOnTree = (value, options) => { act(() => tree().focus()); return key(value, tree(), options); };
-const writes = (calls) => calls.filter(([name]) => name !== 'openTask');
+const writes = (calls) => calls.filter(([name]) => name !== 'openTask').map((call) => {
+  const intent = call.at(-1);
+  assert.ok(intent.nodes.every((node) => node.version));
+  if (call[0] === 'moveTasksToWbs') {
+    assert.deepEqual(intent.tasks.map((task) => task.id), call[1]);
+    assert.ok(intent.tasks.every((task) => task.version));
+  } else {
+    assert.ok(intent.nodes.some((node) => node.id === call[1]));
+  }
+  if (call[0] === 'moveWbsNode') assert.ok(intent.parentIds.includes(call[2]));
+  return call.slice(0, -1);
+});
+const confirmedNode = (intent) => ({
+  ok: true, confirmed: { ...intent, nodes: intent.nodes.map((node) => node.id === 'kart' ? { ...node, version: 'yeni' } : node) }
+});
 
 /** Tarayıcının sürükleme olaylarını satırın istenen yüksekliğine gönderir. */
 function dragEvent(kind, target, ratio = 0.5, relatedTarget = null) {
@@ -130,20 +144,20 @@ test('ağacı olmayan proje bunu söyler ve taşıma önermez', (t) => {
 /* ── Ad ve ekleme ─────────────────────────────────────────────── */
 
 test('ad satırda değişir, geri alınabilir ve geri alma yalnızca ad hâlâ aynıysa sunulur', async (t) => {
-  const page = openStructure(t);
+  const page = openStructure(t, { answers: { renameWbs: async (id, name, intent) => confirmedNode(intent) } });
   select('Kart');
   keyOnTree('F2');
   await type('Ana kart');
   assert.deepEqual(writes(page.calls), [['renameWbs', 'kart', 'Ana kart']]);
   assert.equal(nameInput() == null, true);
-  changeTree(page, NODES.map((node) => (node.id === 'kart' ? { ...node, name: 'Ana kart' } : node)));
+  changeTree(page, NODES.map((node) => (node.id === 'kart' ? { ...node, name: 'Ana kart', version: 'yeni' } : node)));
   assert.match(notice(), /Ana kart/);
   await act(async () => click(button('Geri al')));
   assert.deepEqual(writes(page.calls).at(-1), ['renameWbs', 'kart', 'Kart']);
 });
 
 test('başkasının değiştirdiği ad geri alınarak ezilmez', async (t) => {
-  const page = openStructure(t);
+  const page = openStructure(t, { answers: { renameWbs: async (id, name, intent) => confirmedNode(intent) } });
   select('Kart');
   keyOnTree('F2');
   await type('Ana kart');
@@ -183,11 +197,11 @@ test('yeni düğüm üst düğümün hemen altında adlandırılır', async (t) 
 /* ── Taşıma ve sıra ───────────────────────────────────────────── */
 
 test('kardeş sırası klavyeyle değişir ve geri alınır', async (t) => {
-  const page = openStructure(t);
+  const page = openStructure(t, { answers: { moveWbsNode: async (id, parent, index, intent) => confirmedNode(intent) } });
   select('Kart');
   await act(async () => keyOnTree('ArrowDown', { altKey: true, shiftKey: true }));
   assert.deepEqual(writes(page.calls), [['moveWbsNode', 'kart', 'donanim', 1]]);
-  changeTree(page, NODES.map((node) => (node.id === 'kart' ? { ...node, sortOrder: 5 } : node)));
+  changeTree(page, NODES.map((node) => (node.id === 'kart' ? { ...node, sortOrder: 5, version: 'yeni' } : node)));
   await act(async () => click(button('Geri al')));
   assert.deepEqual(writes(page.calls).at(-1), ['moveWbsNode', 'kart', 'donanim', 0]);
 });

@@ -26,10 +26,10 @@ function TagEditor({ anchor, tag, count, taken, onPatch, onRemove, onClose }) {
   };
   const finish = () => { if (rename()) onClose(); };
   return (
-    <AnchoredPopover anchor={anchor} label={`${tag.name} etiketi`} className="plan-editor tag-editor" onClose={finish}>
+    <AnchoredPopover anchor={anchor} label={`${tag.name} etiketi`} className="plan-editor tag-editor" onClose={onClose}>
       <label className="project-field">
         <span>Etiket adı</span>
-        <input className="input" value={name} aria-invalid={Boolean(error)} onChange={(event) => { setName(event.target.value); setError(''); }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); finish(); } }} />
+        <input className="input" value={name} aria-invalid={Boolean(error)} onChange={(event) => { setName(event.target.value); setError(''); }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); finish(); } }} />
       </label>
       {error && <p className="plan-editor-error" role="alert">{error}</p>}
       <div role="group" aria-label="Etiket rengi" className="tag-colors">
@@ -61,7 +61,11 @@ export function ProjectTags({ values, usageOf, disabled, onChange }) {
   const nextId = useRef(0);
   const change = (next) => onChange(sortCatalogEntries(next));
   const taken = (name, exceptId = null) => values.some((item) => item.entryId !== exceptId && comparableTagName(item.name) === comparableTagName(name));
-  const edited = editing && values.find((tag) => tag.entryId === editing.entryId);
+  const edited = editing && !disabled && values.find((tag) => tag.entryId === editing.entryId && tag.name === editing.name);
+  if (editing && !edited) {
+    setEditing(null);
+    setNote('Etiket değişti. Güncel katalogdan yeniden seçin.');
+  }
 
   const add = () => {
     const name = draft.trim();
@@ -83,7 +87,7 @@ export function ProjectTags({ values, usageOf, disabled, onChange }) {
             const count = usageOf(tag);
             return (
               <li key={tag.entryId}>
-                <button type="button" disabled={disabled} aria-haspopup="dialog" style={{ '--tag-color': tagColor(tag) }} onClick={(event) => setEditing({ entryId: tag.entryId, anchor: event.currentTarget })}>
+                <button type="button" disabled={disabled} aria-haspopup="dialog" style={{ '--tag-color': tagColor(tag) }} onClick={(event) => setEditing({ entryId: tag.entryId, name: tag.name, anchor: event.currentTarget })}>
                   <Icon size={15} aria-hidden="true" /><b>{tag.name}</b><small>{count ? `${count} görev` : 'kullanılmıyor'}</small>
                 </button>
               </li>
@@ -92,7 +96,7 @@ export function ProjectTags({ values, usageOf, disabled, onChange }) {
         </ul>
       )}
       <div className="project-tag-add">
-        <input className="input" value={draft} disabled={disabled} placeholder="Yeni etiket adı" aria-label="Yeni etiket adı" onChange={(event) => { setDraft(event.target.value); setNote(''); }} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); add(); } }} />
+        <input className="input" value={draft} disabled={disabled} placeholder="Yeni etiket adı" aria-label="Yeni etiket adı" onChange={(event) => { setDraft(event.target.value); setNote(''); }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); add(); } }} />
         <button type="button" className="btn" disabled={disabled || !draft.trim()} onClick={add}><Icons.Plus size={13} aria-hidden="true" /> Etiket ekle</button>
       </div>
       {note && <p className="plan-editor-error" role="alert">{note}</p>}

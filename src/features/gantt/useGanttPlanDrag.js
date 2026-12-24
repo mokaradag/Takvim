@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { appZoom } from '../../lib/zoom.js';
 import { movePlan } from '../task-detail/taskDateStrip.js';
+import { tableOverflow } from './ganttTimeline.js';
 import { planDateChange } from './ganttPlanChange.js';
 
 /** İmleç bu kadar yaklaşınca alan kendiliğinden kayar. */
@@ -42,7 +43,7 @@ export function useGanttPlanDrag({ scrollRef, task, calendar, zoom, tableWidth, 
     };
     const autoScroll = () => {
       const box = element.getBoundingClientRect();
-      const left = box.left + latest.current.tableWidth * appZoom();
+      const left = box.left + (latest.current.tableWidth - tableOverflow(element, latest.current.tableWidth)) * appZoom();
       const step = drag.x > box.right - EDGE ? EDGE_STEP : drag.x < left + EDGE ? -EDGE_STEP : 0;
       if (step && drag.days) {
         element.scrollLeft += step;
@@ -51,6 +52,7 @@ export function useGanttPlanDrag({ scrollRef, task, calendar, zoom, tableWidth, 
       frame = requestAnimationFrame(autoScroll);
     };
     const move = (event) => {
+      if (drag?.pointerId !== event.pointerId) return;
       drag.x = event.clientX;
       update();
     };
@@ -71,8 +73,10 @@ export function useGanttPlanDrag({ scrollRef, task, calendar, zoom, tableWidth, 
       setDraft(null);
       if (drop && change) latest.current.onDrop(moving, change, { x, y: drop.clientY });
     };
-    const up = (event) => end(event);
-    const cancel = () => end(null);
+    const up = (event) => { if (drag?.pointerId === event.pointerId) end(event); };
+    const cancel = (event) => {
+      if (event?.type !== 'pointercancel' || drag?.pointerId === event.pointerId) end(null);
+    };
     const key = (event) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
@@ -82,9 +86,9 @@ export function useGanttPlanDrag({ scrollRef, task, calendar, zoom, tableWidth, 
     const down = (event) => {
       finished = false;
       const grip = event.target.closest?.('[data-grip]');
-      if (!grip || event.button !== 0 || event.pointerType === 'touch') return;
+      if (drag || !grip || event.button !== 0 || event.pointerType === 'touch') return;
       event.preventDefault();
-      drag = { task: latest.current.task, part: grip.dataset.grip, startX: event.clientX, x: event.clientX, left: element.scrollLeft, days: 0, change: null };
+      drag = { pointerId: event.pointerId, task: latest.current.task, part: grip.dataset.grip, startX: event.clientX, x: event.clientX, left: element.scrollLeft, days: 0, change: null };
       element.classList.add('is-dragging');
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);

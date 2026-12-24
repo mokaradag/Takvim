@@ -89,7 +89,7 @@ test('görev başka düğüme var olan taşıma yoluyla gider; sunucunun reddi p
   click(panel.querySelector('[aria-label="Dağılım düğümü"], [aria-haspopup="listbox"]'));
   click([...document.querySelectorAll('[role="option"]')].find((node) => node.textContent.includes('Yazılım')));
   await act(async () => move.click());
-  assert.deepEqual(calls.at(-1), ['moveTaskToWbs', 'cizim', 'yazilim']);
+  assert.deepEqual(calls.at(-1), ['moveTaskToWbs', 'cizim', 'yazilim', { tasks: [TASKS[0]], nodes: NODES }]);
   assert.match(panel.querySelector('[role="alert"]').textContent, /Hedef düğüm artık yok/);
   answer = { ok: true };
   await act(async () => move.click());

@@ -1,8 +1,8 @@
 'use client';
 import { useCallback, useMemo } from 'react';
 import { useGuardedWrite } from '../../hooks/useGuardedWrite.js';
-import { useAppState } from '../../state/AppStateProvider';
-import { useTaskActions } from '../../state/hooks';
+import { sameRecords, stalePlan } from '../../state/planningIntent.js';
+import { useTaskActions, useAllTasks, useAllProjects, useAllWbs, useTaskAssignmentScope, useAssignmentScopeSicils, useCurrentUser, useCalendars } from '../../state/hooks';
 import { resolveTaskMutationAccess } from '../../state/projectWritePolicy.js';
 import { taskEditorPatch } from '../../state/taskEditorCommit.js';
 import { fmt } from '../../scheduling/dates/index.js';
@@ -18,8 +18,13 @@ const holds = (task, values) => Object.entries(values).every(([key, value]) => (
  * ayrıca doğrular.
  */
 export function useGanttActions() {
-  const state = useAppState();
-  const { tasks, projects, assignableProjects, assignmentScopeSicils, currentUser, calendars } = state;
+  const tasks = useAllTasks();
+  const projects = useAllProjects();
+  const wbs = useAllWbs();
+  const assignableProjects = useTaskAssignmentScope();
+  const assignmentScopeSicils = useAssignmentScopeSicils();
+  const currentUser = useCurrentUser();
+  const calendars = useCalendars();
   const { saveTaskEdits, moveTaskToWbs } = useTaskActions();
   const { run, busy, notice, setNotice } = useGuardedWrite();
   const scope = useMemo(
@@ -30,7 +35,7 @@ export function useGanttActions() {
 
   /** `version`: değişikliğin dayandığı görev sürümü. Görev o sırada değiştiyse kayıt çakışma döner. */
   const savePlan = (task, change, version, undone = false) => run(
-    () => saveTaskEdits([{ id: task.id, version, patch: taskEditorPatch(task, change) }], { taskId: task.id, external: true }),
+    () => saveTaskEdits([{ id: task.id, version, patch: taskEditorPatch(task, change) }], { taskId: task.id, external: true, intent: { tasks: [task] } }),
     {
       text: undone
         ? `“${task.task}” önceki tarihlerine döndü.`
@@ -42,7 +47,11 @@ export function useGanttActions() {
     }
   );
   const moveTo = (task, node, undone = false) => run(
-    () => moveTaskToWbs(task.id, node.id),
+    () => {
+      const nodes = wbs.filter((item) => item.id === task.wbsId || item.id === node.id);
+      if (nodes.length !== (task.wbsId ? 2 : 1)) return stalePlan();
+      return moveTaskToWbs(task.id, node.id, { tasks: [task], nodes });
+    },
     {
       text: undone ? `“${task.task}” önceki düğümüne döndü.` : `“${task.task}” ${node.name} altına taşındı.`,
       revert: undone || !task.wbsId ? null : { kind: 'wbs', id: task.id, now: { wbsId: node.id }, before: { wbsId: task.wbsId } }
@@ -52,7 +61,7 @@ export function useGanttActions() {
   // Görev bu arada yeniden değiştiyse geri alma sunulmaz: başkasının değişikliği ezilmez.
   const { revert, ...message } = notice || {};
   const changed = revert && tasks.find((task) => task.id === revert.id);
-  const undoable = changed && holds(changed, revert.now)
+  const undoable = changed && sameRecords(revert.confirmed.tasks, tasks) && sameRecords(revert.confirmed.nodes, wbs) && holds(changed, revert.now)
     && (revert.kind === 'wbs' ? accessTo(changed).canChooseWbs : !planChangeBlock(changed, accessTo(changed)));
   const undo = undoable
     ? async () => {

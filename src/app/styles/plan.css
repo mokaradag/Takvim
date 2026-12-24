@@ -98,15 +98,19 @@
 }
 
 .gantt-scroll {
+  container-type: inline-size;
   position: relative;
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  scroll-padding: 50px 0 0 var(--gantt-table);
+  scroll-padding: 50px 0 0 min(var(--gantt-table), calc(100% - 144px));
 }
 
-.gantt-canvas { position: relative; min-width: 100%; }
+.gantt-canvas {
+  position: relative;
+  min-width: 100%;
+}
 .gantt-canvas > [role="treegrid"] { outline: none; }
 
 .gantt-scroll.is-panning,
@@ -123,7 +127,7 @@
 
 .gantt-table {
   position: sticky;
-  left: 0;
+  left: min(0px, calc(100cqw - 144px - var(--gantt-table)));
   z-index: 6;
   display: grid;
   flex: none;
@@ -147,8 +151,14 @@
 }
 
 .gantt-table > .is-end { text-align: right; }
-.gantt-table .is-late { color: var(--status-overdue-ink); font-weight: 600; }
-.gantt-table b { color: var(--text); font-weight: 650; }
+.gantt-table .is-late {
+  color: var(--status-overdue-ink);
+  font-weight: 600;
+}
+.gantt-table b {
+  color: var(--text);
+  font-weight: 650;
+}
 
 .gantt-table > .gantt-name {
   display: flex;
@@ -193,8 +203,12 @@
   color: var(--text-muted);
 }
 
-button.plan-fold:hover { background: var(--bg-hover); color: var(--text); }
+button.plan-fold:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
 .plan-fold svg { transition: transform .16s ease; }
+
 [aria-expanded="false"] > .gantt-table .plan-fold svg,
 .plan-fold.is-closed svg { transform: rotate(-90deg); }
 
@@ -222,7 +236,10 @@ button.plan-fold:hover { background: var(--bg-hover); color: var(--text); }
   opacity: 0;
 }
 
-.plan-more:hover { background: var(--bg-active, var(--bg-hover)); color: var(--text); }
+.plan-more:hover {
+  background: var(--bg-active, var(--bg-hover));
+  color: var(--text);
+}
 
 :is(.gantt-row, .wbs-row):is(:hover, .is-active) .plan-more,
 .plan-more[aria-expanded="true"] { opacity: 1; }
@@ -231,7 +248,10 @@ button.plan-fold:hover { background: var(--bg-hover); color: var(--text); }
   .plan-more { opacity: 1; }
 }
 
-.gantt-time { position: relative; flex: none; }
+.gantt-time {
+  position: relative;
+  flex: none;
+}
 
 .gantt-body .gantt-time {
   height: 100%;
@@ -328,8 +348,14 @@ button.plan-fold:hover { background: var(--bg-hover); color: var(--text); }
 
 .gantt-day i { font-style: normal; }
 .gantt-day.is-weekend { background: color-mix(in oklab, var(--text-dim) 9%, transparent); }
-.gantt-day.is-holiday { color: var(--status-overdue-ink); font-weight: 650; }
-.gantt-day.is-week { padding-left: 4px; border-left: 1px solid var(--border); }
+.gantt-day.is-holiday {
+  color: var(--status-overdue-ink);
+  font-weight: 650;
+}
+.gantt-day.is-week {
+  padding-left: 4px;
+  border-left: 1px solid var(--border);
+}
 
 .gantt-day.is-week.is-today {
   padding: 0;
@@ -355,7 +381,10 @@ button.plan-fold:hover { background: var(--bg-hover); color: var(--text); }
 }
 
 /* ── Zemin ──────────────────────────────────────────────────── */
-.gantt-body { position: relative; box-sizing: border-box; }
+.gantt-body {
+  position: relative;
+  box-sizing: border-box;
+}
 
 .gantt-back {
   position: absolute;
@@ -372,7 +401,10 @@ button.plan-fold:hover { background: var(--bg-hover); color: var(--text); }
   bottom: 0;
 }
 
-.gantt-line { width: 1px; background: var(--border); }
+.gantt-line {
+  width: 1px;
+  background: var(--border);
+}
 .gantt-line.is-year { background: var(--border-strong); }
 .gantt-stripe { background: color-mix(in oklab, var(--text-dim) 7%, transparent); }
 
@@ -605,7 +637,7 @@ button.plan-fold:hover { background: var(--bg-hover); color: var(--text); }
 
 .gantt-jump button {
   position: sticky;
-  left: calc(var(--gantt-table) + 6px);
+  left: min(calc(var(--gantt-table) + 6px), calc(100cqw - 138px));
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -1327,7 +1359,7 @@ button.plan-fold:hover { background: var(--bg-hover); color: var(--text); }
 }
 
 /* ── İpucu ──────────────────────────────────────────────────── */
-.gantt-tip { width: 310px; }
+.gantt-tip { width: min(310px, calc(var(--app-viewport-w, 100vw) - 56px)); overflow-wrap: anywhere; }
 .gantt-assignee-row { align-items: flex-start; }
 .gantt-assignee-list { display: grid; gap: 6px; min-width: 0; }
 .gantt-assignee { display: flex; align-items: center; gap: 7px; text-align: left; }

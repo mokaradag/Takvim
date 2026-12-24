@@ -11,8 +11,7 @@ import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { resolveTaskCalendar } from '../../scheduling/calendars';
 import { diffDays, fmtISO, parseDate } from '../../scheduling/dates';
 import { calculateTaskDateRange } from '../../scheduling/metrics';
-import { useAppState } from '../../state/AppStateProvider';
-import { usePeople, usePortfolioSchedule, useProjects, useTaskActions, useTasks, useWorkspace, useWorkspaceWbs } from '../../state/hooks';
+import { useAllProjects, useAllTasks, useAllWbs, useCalendars, usePlanningBaselines, useSessionContext, usePeople, usePortfolioSchedule, useProjects, useTaskActions, useTasks, useWorkspace, useWorkspaceWbs } from '../../state/hooks';
 import { ScheduleChangeDialog } from '../schedule-change/ScheduleChangeDialog.jsx';
 import { taskColumnOptions } from '../tasks/taskColumnOptions.jsx';
 import { isFilterActive } from '../tasks/taskColumns.js';
@@ -93,7 +92,12 @@ const Links = ({ links, view }) => {
  */
 export function GanttBoard({ compact, view, onViewChange, tablePreference, onTablePreference }) {
   const workspace = useWorkspace();
-  const { baselines, taskBaselineSnapshots, calendars, projects: allProjects, wbs: allWbs, session } = useAppState();
+  const { baselines, taskBaselineSnapshots } = usePlanningBaselines();
+  const allProjects = useAllProjects();
+  const allTasks = useAllTasks();
+  const allWbs = useAllWbs();
+  const calendars = useCalendars();
+  const session = useSessionContext();
   const tasks = useTasks();
   const projects = useProjects();
   const people = usePeople();
@@ -129,6 +133,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
   const [menu, setMenu] = useState(null);
   const [panel, setPanel] = useState(null);
   const [editor, setEditor] = useState(null);
+  const beginEdit = (next) => { if (!actions.busy) setEditor(next); };
   const [dueRequest, setDueRequest] = useState(null);
   const reveal = useRef(null);
   const treeRef = useRef(null);
@@ -154,7 +159,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
   );
 
   const filtering = scope !== 'all' || Boolean(query.trim()) || Object.values(filters).some(isFilterActive);
-  const inScope = useCallback((task) => (scope === 'open' ? task.status !== 'done' : scope === 'critical' ? Boolean(schedules[task.id]?.isCritical) : true)
+  const inScope = useCallback((task) => (scope === 'open' ? task.status !== 'done' : scope === 'critical' ? task.status !== 'done' && Boolean(schedules[task.id]?.isCritical) : true)
     && ganttMatchesDerivedFilters(task, filters, schedules[task.id], parseDate(todayKey)), [scope, filters, schedules, todayKey]);
   const matches = useMemo(() => {
     if (!filtering) return null;
@@ -203,7 +208,8 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
   });
 
   // ── Seçim ─────────────────────────────────────────────────
-  const selected = activeId == null ? null : taskById.get(String(activeId)) || null;
+  const activeIndex = rowIndex.get(String(activeId));
+  const selected = activeIndex == null ? null : taskById.get(String(activeId)) || null;
   const successors = useMemo(() => successorIndex(tasks), [tasks]);
   const chain = useMemo(
     () => (selected && (layout.links === 'chain' || chainShown) ? taskChain(selected.id, taskById, successors) : null),
@@ -213,8 +219,8 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
   const editBlock = selected ? planChangeBlock(selected, access) : null;
   const calendarOf = useCallback((task) => resolveTaskCalendar(task, allProjects, calendars), [allProjects, calendars]);
   const drag = useGanttPlanDrag({
-    scrollRef, zoom, tableWidth, task: selected && !editBlock && !compact ? selected : null, calendar: selected ? calendarOf(selected) : undefined,
-    onDrop: (task, change, anchor) => setEditor({ kind: 'plan', task, change, anchor })
+    scrollRef, zoom, tableWidth, task: selected && !actions.busy && !editor && !editBlock && !compact ? selected : null, calendar: selected ? calendarOf(selected) : undefined,
+    onDrop: (task, change, anchor) => beginEdit({ kind: 'plan', task, change, anchor })
   });
   const draft = drag || (editor?.kind === 'plan' && editor.change ? { id: editor.task.id, change: editor.change } : null);
 
@@ -258,16 +264,20 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
   const reachedIds = useMemo(() => new Set(links.map(({ to }) => to)), [links]);
   const edgeBars = useMemo(() => rows.slice(firstRow, lastRow).flatMap(({ task }, offset) => {
     const mark = task && taskMark(axis, task);
-    return mark ? [{ id: task.id, name: task.task, start: task.plannedStart, finish: task.plannedFinish, from: mark.x, to: mark.x + (mark.w || 1), top: (firstRow + offset) * layout.row }] : [];
-  }), [rows, firstRow, lastRow, axis, layout.row]);
+    return mark && !mark.hidden && (mark.point || mark.w > 0) ? [{ id: task.id, name: task.task, label: selected?.id === task.id || (layout.labels && axis.zoom > 4 && Boolean(task.sorumlu?.[0] || mark.point)), start: task.plannedStart, finish: task.plannedFinish, from: mark.x, to: mark.x + (mark.w || 1), top: (firstRow + offset) * layout.row }] : [];
+  }), [rows, firstRow, lastRow, axis, layout.row, layout.labels, selected?.id]);
   const warnings = useMemo(
     () => ganttWarnings({ warnings: schedule?.warnings, projects, tasks, truncated: !customRange && automatic.truncated }),
     [schedule?.warnings, projects, tasks, customRange, automatic.truncated]
   );
   const summaryShown = layout.id !== 'cizelge' && !compact && !phone && tasks.length > 0;
-  const context = useMemo(() => ({ projects: allProjects, calendars, todayKey, taskById, successors }), [allProjects, calendars, todayKey, taskById, successors]);
+  const context = useMemo(() => ({
+    projects: allProjects, calendars, todayKey,
+    taskById: allTasks === tasks ? taskById : new Map(allTasks.map((task) => [String(task.id), task])),
+    successors: allTasks === tasks ? successors : successorIndex(allTasks)
+  }), [allProjects, calendars, todayKey, taskById, successors, tasks, allTasks]);
   const totals = useMemo(
-    () => (summaryShown ? planTotals(tasks, { schedules, snapshots, todayKey, calendar: calendarOf(tasks[0]) }) : null),
+    () => (summaryShown ? planTotals(tasks, { schedules, snapshots, todayKey, calendarOf }) : null),
     [summaryShown, tasks, schedules, snapshots, todayKey, calendarOf]
   );
   const facetOptions = useMemo(() => {
@@ -282,10 +292,11 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
     const nodes = allWbs.filter((node) => String(node.projectId) === String(task.projectId));
     return wbsNodeOptions(flattenWbsTree(buildWbsTree(nodes)));
   };
-  const editPlan = (task, anchor) => setEditor({ kind: 'plan', task, change: null, anchor });
-  const movePlanNode = (task, anchor) => setEditor({ kind: 'wbs', task, anchor, options: nodeOptions(task) });
+  const editPlan = (task, anchor) => beginEdit({ kind: 'plan', task, change: null, anchor });
+  const movePlanNode = (task, anchor) => beginEdit({ kind: 'wbs', task, anchor });
   const requestsDue = (task, rights) => rights.canProposeSchedule && String(session?.dataMode).toLowerCase() === 'actual' && Boolean(task);
   const openMenu = (task, anchor) => {
+    if (actions.busy) return;
     treeRef.current?.focus({ preventScroll: true });
     const rights = actions.accessTo(task);
     const block = planChangeBlock(task, rights);
@@ -366,16 +377,22 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
       Enter: () => (row?.task ? openTask(row.task) : row && !row.leaf && fold(row.id)),
       ' ': () => row?.branch && !row.leaf && fold(row.id),
       Escape: () => setActiveId(null),
-      ContextMenu: () => row?.task && openMenu(row.task, document.getElementById(`${gridId}-${row.id}`)?.querySelector('[data-menu]')),
+      ContextMenu: () => {
+        if (!row?.task) return;
+        showRow(current);
+        const anchor = document.getElementById(`${gridId}-${row.id}`)?.querySelector('[data-menu]');
+        openMenu(row.task, anchor || scrollRef.current);
+      },
       F10: () => event.shiftKey && keys.ContextMenu()
     };
-    if (!keys[event.key] || (event.key === 'Escape' && activeId == null) || (event.key === 'F10' && !event.shiftKey)) return;
+    if (!Object.hasOwn(keys, event.key) || (event.key === 'Escape' && activeId == null) || (event.key === 'F10' && !event.shiftKey)) return;
     event.preventDefault();
-    keys[event.key]();
+    const handle = keys[event.key];
+    handle();
   };
 
-  const closeEditor = () => setEditor(null);
-  const level = grouping === 'yapi' ? levelOfClosed(outline, closed) : null;
+  const closeEditor = () => setEditor((current) => current === editor ? null : current);
+  const level = useMemo(() => panel?.kind === 'view' && grouping === 'yapi' ? levelOfClosed(outline, closed) : null, [panel, grouping, outline, closed]);
 
   return (
     <section className="plan-page" data-layout={layout.id} style={{ '--gantt-row': `${layout.row}px`, '--gantt-bar': `${layout.bar}px`, '--gantt-table': `${tableWidth}px` }}>
@@ -406,7 +423,7 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
                 tabIndex={0}
                 aria-label="Gantt çizelgesi"
                 aria-rowcount={rows.length + 1}
-                aria-activedescendant={activeId != null && rowIndex.has(String(activeId)) ? `${gridId}-${activeId}` : undefined}
+                aria-activedescendant={activeId != null && activeIndex >= firstRow && activeIndex < lastRow ? `${gridId}-${activeId}` : undefined}
                 onKeyDown={onKeyDown}
               >
                 <GanttHead
@@ -499,15 +516,15 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
         />
       )}
       {editor?.kind === 'plan' && (
-        <GanttPlanEditor
+        <GanttPlanEditor key={editor.task.id}
           anchor={editor.anchor} task={editor.task} change={editor.change} calendar={calendarOf(editor.task)} snapshot={snapshots.get(editor.task.id)} context={context}
           busy={actions.busy} restoreFocusRef={treeRef} onSave={actions.savePlan} onClose={closeEditor}
-          onDraft={(change) => setEditor((current) => current && { ...current, change })}
+          onDraft={(change) => setEditor((current) => current === editor ? { ...current, change } : current)}
           onRequestDue={requestsDue(editor.task, actions.accessTo(editor.task)) ? () => { setDueRequest({ task: editor.task, rights: actions.accessTo(editor.task) }); closeEditor(); } : null}
         />
       )}
       {editor?.kind === 'wbs' && (
-        <GanttMovePicker anchor={editor.anchor} task={editor.task} options={editor.options} busy={actions.busy} restoreFocusRef={treeRef} onMove={actions.moveTo} onClose={closeEditor} />
+        <GanttMovePicker key={editor.task.id} anchor={editor.anchor} task={editor.task} options={nodeOptions(editor.task)} busy={actions.busy} restoreFocusRef={treeRef} onMove={actions.moveTo} onClose={closeEditor} />
       )}
       {dueRequest && (
         <ScheduleChangeDialog

@@ -56,7 +56,7 @@ function openBoard(t, { view = 'pano', flow = '', tasks = TASKS, projects = PROJ
         state.tasks = state.tasks.map((item) => (item.id === id ? { ...item, ...patch } : item));
         state.workspace = { ...state.workspace, tasks: state.tasks };
         rerender((value) => value + 1);
-        return { ok: true, value: null };
+        return { ok: true, value: { taskUpserts: [state.tasks.find((item) => item.id === id)] } };
       }
     }
   };
@@ -365,4 +365,21 @@ test('hızlı süzgeçler yalnız akışta çalışır ve birlikte daraltır', (
   assert.deepEqual(cardIds(host), ['onay']);
   click(button('Pano', host));
   assert.equal(cardIds(host).length, 7, 'gizlenen süzgeç panoyu daraltmaz');
+});
+
+test('kilometre taşı normalleşince gerçekleşmeyen durum değişikliği duyurulmaz', async (t) => {
+  const item = task('tas', 'Teslim', { milestone: true });
+  const { host } = openBoard(t, { tasks: [item], updateTask: () => ({ ok: true, value: { taskUpserts: [item] } }) });
+  await dragTo(host, 'tas', column(host, 'in_progress'));
+  assert.match(notice(host), /durum değişmedi/);
+  assert.equal(host.querySelector('.sr-only[role="status"]').textContent, '');
+});
+
+test('sürükleme sırasında aramayla gizlenen görev bırakılınca kayıt yapılmaz', async (t) => {
+  const { host, calls } = openBoard(t);
+  await dragEvent('dragstart', card(host, 'onay'));
+  enter(host.querySelector('[aria-label="Kanban görevlerinde ara"]'), 'Titreşim');
+  assert.equal(card(host, 'onay'), null);
+  await dragEvent('drop', column(host, 'done'));
+  assert.deepEqual(writes(calls), []);
 });
