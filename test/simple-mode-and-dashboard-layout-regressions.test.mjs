@@ -26,10 +26,10 @@ test('üst çubuk yedigeni ve proje kimliği tek shell sahibi altında kabul edi
 
 test('Özet hizalaması semantik grid ve bileşen sınıflarıyla tanımlanır', () => {
   const css = read('src/app/styles/widgets.css');
-  const board = read('src/features/dashboard/HomeBoard.jsx');
+  const board = read('src/features/dashboard/WidgetBoard.jsx');
   const card = read('src/features/dashboard/widgets/WidgetCard.jsx');
 
-  assert.match(board, /className="home-grid"/);
+  assert.match(board, /className="widget-grid"/);
   // Bileşenin yeri ve boyu kayıtlı düzenden gelir; sayfa kart sırasına biçim bağlamaz.
   assert.match(card, /'--columns': columns, '--rows': rows/);
   assert.match(css, /\.widget \{[^}]*grid-column:\s*span var\(--columns\);/s);

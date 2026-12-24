@@ -1,51 +1,8 @@
 /* MERGEN Rota ortak görsel bileşen sahipliği */
 
-/* ── Kart ve grafik başlıkları ────────────────────────────────
-   Başlık kartın kendi yüzeyindedir: ayrımı dolgu değil yazı ağırlığı ve
-   boşluk kurar. Kurumsal mavi dolgu üst çubuğa aittir. */
-.card-head-row {
-  min-height: 30px;
-  align-items: center;
-  gap: 10px;
-  justify-content: space-between;
-}
-
-.card-head-copy {
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-}
-.card > .row:first-child:has(.card-title) { margin-bottom: 14px; }
-
-:is(.card-head-wrap, .band-head, .card > .row:first-child) .card-title {
-  margin: 0;
-  min-width: 0;
-  font-size: 14.5px;
-  font-weight: 650;
-  letter-spacing: -0.005em;
-  color: var(--text);
-}
-
-:is(.card-head-wrap, .band-head, .card > .row:first-child) .card-title > svg {
-  flex: 0 0 auto;
-  color: var(--text-dim);
-}
-
-.card-head-sub {
-  font-size: 12.5px;
-  line-height: 1.4;
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
-}
-
-/* Bilgi düğmesi başlık metninin hemen ardındadır (bkz. CardHead). */
-:is(.card-head-wrap, .card > .row:first-child) .card-title .info-btn {
-  margin-left: 2px;
-  vertical-align: middle;
-}
-
 /* Sayfa kartlarının başlığı (Ayarlar, Ekip, Yapı, Kullanım Rehberi, Sistem
-   Yönetimi): kart başlığıyla aynı dil. */
+   Yönetimi) kartın kendi yüzeyindedir: ayrımı dolgu değil yazı ağırlığı ve
+   boşluk kurar. Kurumsal mavi dolgu üst çubuğa aittir. */
 .card > .band-head { margin: 0 0 16px; }
 
 .band-head .band-title {
@@ -54,11 +11,6 @@
   font-weight: 650;
   letter-spacing: -0.005em;
   color: var(--text);
-}
-
-.band-head .card-sub {
-  margin: 3px 0 0;
-  color: var(--text-muted);
 }
 
 /* ── Seçim denetimleri ─────────────────────────────────────────────
@@ -265,7 +217,6 @@ body.high-contrast :is(.seg, .switch-track) { box-shadow: inset 0 0 0 1px var(--
 :is(.date-range-filter, .tasks-toolbar, .plan-toolbar, .activity-filters, .sysadmin-filters, .kpi-organization-filters)
   :is(.input, .searchable-select-trigger, .topbar-search, .date-input-shell, .btn) { min-height: 34px; }
 
-:is(.date-range-filter, .activity-filters) label > span,
 .date-range-filter-label {
   color: var(--text-muted);
   font-weight: 600;
@@ -323,49 +274,6 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   line-height: 1.5;
 }
 .calendar-warning strong { color: var(--status-blocked-ink); }
-
-/* Alan grafiği eksen etiketleri: SVG ölçeklense de metin sabit boyutta kalır. */
-.chart-axis-labels {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 2px;
-  height: 0;
-  pointer-events: none;
-}
-
-.chart-axis-labels > span {
-  position: absolute;
-  transform: translateX(-50%);
-  bottom: 0;
-  font-size: 11px;
-  line-height: 1;
-  color: var(--text-dim);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Grafik hareketlerini yalnızca veri görsellerinde yeniden etkinleştir. */
-.chart-area + polyline {
-  stroke-dasharray: 2400;
-  stroke-dashoffset: 2400;
-  animation: drawLine 1s .05s cubic-bezier(.2,.8,.2,1) forwards;
-}
-.card svg[viewBox^='0 0 600 '] polygon { opacity: 0; animation: chartDataFade .65s cubic-bezier(.2,.8,.2,1) forwards; }
-.velocity-bars .vel-bar { transform-origin: center bottom; animation: chartGrowY .7s cubic-bezier(.2,.8,.2,1) both; }
-@keyframes chartDataFade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes chartGrowY { from { transform: scaleY(.05); } to { transform: scaleY(1); } }
-.reduce-motion .chart-area + polyline,
-.reduce-motion .card svg[viewBox^='0 0 600 '] polygon,
-.reduce-motion .velocity-bars .vel-bar { animation: none !important; }
-
-/* Animasyon kapatılırken GÖRÜNÜRLÜK geri verilmelidir: alanlar `opacity: 0`
-   başlangıç durumundan `chartDataFade` ile çıkar; animasyon iptal edildiğinde
-   grafik tamamen görünmez kalırdı. Aynısı çizgi grafiğinin kesikli çizim durumu
-   ve ölçeklenerek büyüyen çubuklar için de geçerlidir. */
-.reduce-motion .card svg[viewBox^='0 0 600 '] polygon { opacity: 1 !important; }
-.reduce-motion .chart-area + polyline { stroke-dashoffset: 0 !important; }
-.reduce-motion .velocity-bars .vel-bar { transform: scaleY(1) !important; }
 
 /* Formlar ve DateInput. */
 .date-input-shell {

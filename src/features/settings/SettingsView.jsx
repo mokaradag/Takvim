@@ -2,7 +2,7 @@
 import { useRef, useState } from 'react';
 import { AccentDots } from '../../components/AccentDots.jsx';
 import { DataModeIndicator } from '../../components/shell/DataModeIndicator';
-import { navigationItems } from '../../components/shell/navigation';
+import { initialLandingView, landingItems } from '../../components/shell/navigation';
 import { Icons } from '../../components/icons';
 import { Switch } from '../../components/Switch.jsx';
 import { ANSWER_DETAIL_LABELS, ANSWER_DETAILS, normalizeAnswerDetail } from '../../domain/ai/answerDetail.js';
@@ -106,13 +106,13 @@ function AssistantAnswerSettings({ value, onChange }) {
 
 export function SettingsView({
   initialSection = SECTIONS[0][0],
-  t, setTweak, defaultTaskFinishOffset = DEFAULT_TASK_FINISH_OFFSET, onDefaultTaskFinishOffsetChange, onOpenWelcome
+  t, setTweak, access, defaultTaskFinishOffset = DEFAULT_TASK_FINISH_OFFSET, onDefaultTaskFinishOffsetChange, onOpenWelcome
 }) {
   const [section, setSection] = useState(initialSection);
   const assistantEnabled = assistantEnabledInDocument();
   const fontScale = t.fontScale || 1;
   const fontPreset = FONT_PRESETS.find(([value]) => Math.abs(fontScale - value) < 0.001)?.[0];
-  const landingOptions = navigationItems(false).filter((item) => !['yardim', 'ayarlar'].includes(item.id));
+  const landingOptions = landingItems(access).filter((item) => !['yardim', 'ayarlar'].includes(item.id));
 
   const resetDefaults = () => {
     if (!confirm('Tüm görünüm ve tercih ayarları varsayılan değerlerine döndürülsün mü?')) return;
@@ -168,7 +168,7 @@ export function SettingsView({
 
         <Section id="baslangic" active={section}>
           <SettingsRow icon={Icons.Flag} tone="blue" title="Açılış sayfası">
-            <select className="set-select" aria-label="Açılış sayfası" value={t.landingView || 'ozet'} onChange={(e) => setTweak('landingView', e.target.value)}>
+            <select className="set-select" aria-label="Açılış sayfası" value={initialLandingView(t, access)} onChange={(e) => setTweak('landingView', e.target.value)}>
               {landingOptions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
           </SettingsRow>

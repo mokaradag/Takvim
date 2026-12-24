@@ -128,29 +128,20 @@ export const PLAN_HYGIENE_CHECKS = Object.freeze([
   })
 ]);
 
-/** Plan ayrıntılarını kapatan kullanıcıya gösterilen denetimler: gördüğü iki alan. */
-export const CORE_HYGIENE_CHECK_IDS = Object.freeze(['assignee', 'targetFinish']);
-
 /**
  * Açık (tamamlanmamış) görevler üzerinde plan bütünlüğü denetimlerini uygular.
  *
  * Tamamlanmış görevler DIŞARIDA bırakılır: kapanmış bir işin eksik terminini
  * bugün düzeltmek bir eylem üretmez, listeyi ise kullanılamaz hâle getirir.
  *
- * `checkIds` verildiğinde yalnızca o denetimler uygulanır ve `cleanCount` de
- * aynı alt kümeye göre sayılır.
- *
  * @returns {{openCount: number, cleanCount: number, checks: Array<object>}}
  */
-export function selectPlanHygiene(tasks, people = null, checkIds = null) {
+export function selectPlanHygiene(tasks, people = null) {
   const open = (tasks || []).filter((task) => task && task.status !== 'done');
   const flagged = new Set();
   const context = { peopleIndex: buildPeopleIndex(people) };
-  const applied = checkIds
-    ? PLAN_HYGIENE_CHECKS.filter((check) => checkIds.includes(check.id))
-    : PLAN_HYGIENE_CHECKS;
 
-  const checks = applied.map((check) => {
+  const checks = PLAN_HYGIENE_CHECKS.map((check) => {
     const items = open.filter((task) => check.isMissing(task, context));
     for (const task of items) flagged.add(task.id);
     return {

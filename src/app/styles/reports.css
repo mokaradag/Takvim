@@ -1,23 +1,594 @@
-.reports-module > .hero-head {
-  display: none;
+/* MERGEN Rota Raporlar
+
+   Sekme ve dönem şeridi, yalnız raporlarda bulunan bileşenler ve Görev
+   Hareketleri. Panonun kendisi ve ortak grafikler widgets.css içindedir. */
+
+.reports-module {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
 
-.report-project-key {
-  flex: none;
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
-}
+.reports-module > [hidden],
+.report-bar > [hidden] { display: none; }
 
-.report-late { color: var(--status-overdue-ink); }
-
-.report-progress {
-  display: grid;
-  grid-template-columns: minmax(60px, 1fr) 36px;
+/* ── Şerit: solda sekmeler, sağda dönem ve kapsam ───────────── */
+.report-bar {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  gap: 4px 20px;
+}
+
+.report-bar > .request-tabs { border-bottom: 0; }
+
+.report-bar > .date-range-filter {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  padding-block: 5px;
+}
+
+/* Klavyeyle gezilen denetim yapışkan şeridin altında kalmaz. */
+.content-rapor { scroll-padding-top: 110px; }
+
+/* Dar ya da kısa görünümde şerit okunacak alanı tüketmez, sayfayla kayar. */
+@media (width <= 900px), (height <= 620px) {
+  .report-bar.workspace-sticky { position: static; }
+  .report-bar.workspace-sticky::before { display: none; }
+  .content-rapor { scroll-padding-top: 0; }
+}
+
+.board-head .link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 620;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.board-head .link-button:hover { color: var(--accent-ink); }
+
+/* ── Dönem ölçüleri ─────────────────────────────────────────── */
+.number-cards.is-measures { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+.measure-value {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.is-measures .number-card b { font-size: 34px; }
+
+.is-measures .number-card b > i {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-size: 15px;
+  font-style: normal;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.is-measures .number-card b.is-unknown { color: var(--text-dim); }
+.is-measures .number-card small.is-late { color: var(--status-overdue-ink); }
+
+.spark path {
+  fill: none;
+  stroke: var(--status-done);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.spark circle { fill: var(--status-done); }
+
+/* ── İlgi isteyen projeler ──────────────────────────────────── */
+.attention-list {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+}
+
+.attention-list button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 9px;
+  width: calc(100% + 16px);
+  min-height: 58px;
+  margin-inline: -8px;
+  padding: 7px 8px 9px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+
+.attention-list button:hover { background: var(--accent-soft); }
+
+.attention-list b {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 570;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attention-list em {
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-style: normal;
+}
+
+.attention-list .progress-track { grid-column: 2 / -1; }
+
+/* ── Proje karnesi ──────────────────────────────────────────── */
+.widget-table.is-scorecard .is-wide {
+  width: 18%;
+  min-width: 130px;
+}
+
+.widget-table.is-scorecard :is(td, th) { white-space: nowrap; }
+.widget-table.is-scorecard :is(td, th):not(:first-child, :last-child) { padding-inline: 6px; }
+
+/* ── Darlaşan ekran ─────────────────────────────────────────── */
+@media (width <= 1240px) {
+  .number-cards.is-measures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .widget.is-measures { grid-row: span 3; }
+  [data-widget-style="levha"] .is-measures > .number-card-wrap { box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
+}
+
+@media (width <= 760px) {
+  .widget.is-measures { grid-row: auto; }
+  .is-measures .number-card-wrap:first-child { grid-column: auto; }
+  .is-measures .number-card b { font-size: 28px; }
+  .is-measures .spark { display: none; }
+}
+
+/* ── Görev Hareketleri ──────────────────────────────────────────
+   Süzgeçler şeritte, hareketler tek kaydırma alanında durur; sayfalama hep
+   görünür kalır. */
+.content-rapor:has([data-report-tab="activities"]) { padding-bottom: 16px; }
+
+.reports-module[data-report-tab="activities"] {
+  height: 100%;
+  min-height: 0;
+}
+
+.reports-module[data-report-tab="activities"] > .report-bar { flex: none; }
+
+#report-panel-activities:not([hidden]) {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.task-activities-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.task-activities-view > :not(.activity-scroll) { flex: none; }
+
+.activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-block: 5px;
+}
+
+.activity-filters > .searchable-select { width: 154px; }
+
+.activity-select {
+  position: relative;
+  display: inline-flex;
+}
+
+.activity-select > svg {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  color: var(--text-muted);
+  translate: 0 -50%;
+  pointer-events: none;
+}
+
+.activity-select > .input { padding-left: 32px; }
+
+.activity-scroll {
+  flex: 1 1 0;
+  min-height: var(--workspace-scroll-min);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-elev);
+}
+
+.activity-day > h3 {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: 0;
+  padding: 9px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elev-2);
+  font-size: 13px;
+  font-weight: 620;
+}
+
+.activity-day > ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.activity-row {
+  display: grid;
+  grid-template-columns: 42px auto minmax(0, 1fr) minmax(0, 28%);
+  gap: 2px 14px;
+  padding: 11px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.activity-row > time {
+  padding-top: 4px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-row p {
+  margin: 0;
+  padding-top: 3px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.activity-project {
+  padding-top: 4px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-task {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 620;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+button.activity-task:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.activity-task.is-deleted {
+  color: var(--text-muted);
+  font-weight: 550;
+}
+
+.activity-kind.is-completed { color: var(--status-done-ink); }
+.activity-kind.is-deleted { color: var(--status-overdue-ink); }
+
+/* Önceki değer silik ve üstü çizili, yeni değer koyudur; ayrım yalnız renge dayanmaz. */
+.activity-changes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 18px;
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.activity-change {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 7px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.activity-change > svg {
+  align-self: center;
+  color: var(--text-dim);
+}
+
+.activity-field { color: var(--text-muted); }
+
+:is(.activity-changes, .activity-ledger) del { color: var(--text-muted); }
+
+:is(.activity-changes, .activity-ledger) ins {
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.activity-empty { color: var(--text-dim); }
+
+.activity-changes.is-folded :is(del, ins) {
+  max-width: min(46ch, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.activity-note {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.activity-note.is-error { color: var(--status-overdue-ink); }
+
+.activity-demo {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  min-height: 260px;
+  color: var(--text-muted);
+}
+
+.activity-demo p { margin: 0; }
+
+.activity-ledger {
+  width: 100%;
+  min-width: 1120px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.activity-ledger :is(th, td) {
+  padding: 9px 12px;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.activity-ledger thead th {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.activity-ledger tbody tr:last-child td,
+.activity-ledger tbody td[rowspan] { border-bottom: 1px solid var(--border); }
+
+.activity-ledger tbody:hover { background: var(--enterprise-hover); }
+.activity-ledger tbody tr:hover { background: none; }
+
+.activity-ledger time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.activity-ledger .activity-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+/* ── Bir görevin geçmişi ────────────────────────────────────── */
+.anchored-popover.task-history {
+  width: min(560px, calc(100vw - 24px));
+  padding: 16px 18px;
+}
+
+.task-history header {
+  display: flex;
+  align-items: flex-start;
   gap: 8px;
 }
 
-.report-progress > :last-child { text-align: right; }
+.task-history header > div {
+  flex: 1;
+  min-width: 0;
+}
 
-.report-progress .bar-fill { display: block; }
+.task-history h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  font-weight: 640;
+}
+
+.task-history header p {
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.task-history-target {
+  margin-top: 14px;
+  padding-block: 11px 12px;
+  border-block: 1px solid var(--border);
+}
+
+.task-history-target h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 9px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.task-history-target ol {
+  display: flex;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+}
+
+.task-history-target li {
+  position: relative;
+  display: grid;
+  flex: 1 0 auto;
+  gap: 1px;
+  min-width: 118px;
+  padding: 17px 14px 0 0;
+  font-size: 12px;
+}
+
+.task-history-target li::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 0;
+  left: 0;
+  border-top: 1px dashed var(--border-strong);
+}
+
+.task-history-target li.is-last { flex-grow: 0; }
+.task-history-target li.is-last::before { right: auto; width: 0; }
+
+.task-history-target li::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--text-dim);
+  border-radius: 50%;
+  background: var(--bg-elev);
+}
+
+.task-history-target li.is-last::after {
+  border-color: var(--status-watch);
+  background: var(--status-watch);
+}
+
+.task-history-target b {
+  font-size: 13px;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-history-target span { color: var(--text-muted); }
+
+.task-history-list {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-history-list li {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  padding-bottom: 14px;
+}
+
+.task-history-list li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 26px;
+  bottom: 2px;
+  left: 12px;
+  border-left: 1px solid var(--border-strong);
+}
+
+.task-history-list li > i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+}
+
+.task-history-list li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.task-history-list p {
+  margin: 0;
+  padding-top: 3px;
+  font-size: 13.5px;
+}
+
+.task-history-list time {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+@media (width <= 760px) {
+  .report-bar-filters { width: 100%; }
+  .activity-filters { justify-content: flex-start; }
+  .activity-filters > :is(.activity-select, .searchable-select) { flex: 1 1 140px; }
+  .activity-select > .input { width: 100%; }
+
+  .activity-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 2px 10px;
+    padding-inline: 14px;
+  }
+
+  .activity-row > time { order: 1; }
+  .activity-row > .activity-project { grid-column: 2 / -1; order: 2; text-align: left; }
+  .activity-day > h3 { padding-inline: 14px; }
+}
+
+/* Dar ya da kısa görünümde iç içe kaydırma yerine sayfanın kendisi kayar. */
+@media (width <= 760px), (height <= 620px) {
+  .reports-module[data-report-tab="activities"] { height: auto; }
+  .activity-scroll { flex: none; }
+}
+
+/* ── Yönetici Raporu sayfası ─────────────────────────────────
+   Stüdyonun kendi biçimleri tembel yüklenir; bu kurallar yükleme anına aittir. */
+.studio-loading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 48px 8px;
+  color: var(--text-muted);
+  font-size: 13px;
+}

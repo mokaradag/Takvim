@@ -175,24 +175,6 @@ test('açık dışa aktar menüsü yapışkan çalışma alanı şeritlerinin ü
   assert.equal(declarationsFor(shell, '.export-menu-pop')['z-index'], 'var(--z-popover)');
 });
 
-test('rapor sekmeleri donar ve tarih şeridi sekmelerin altına yapışır', () => {
-  const features = read('src/app/styles/features.css');
-  const tabs = declarationsFor(features, '.reports-module > .request-tabs.workspace-sticky');
-  assert.equal(tabs.top, '0');
-  assert.equal(tabs['z-index'], 'calc(var(--z-chrome) + 1)');
-
-  const strip = declarationsFor(features, '.reports-module .workspace-sticky:not(.request-tabs)');
-  assert.equal(strip.top, 'calc(var(--reports-tabs-height) + 12px)');
-  assert.equal(declarationsFor(features, '.reports-module .workspace-sticky:not(.request-tabs)::before').top, '-12px');
-  assert.equal(declarationsFor(features, '.reports-module')['--reports-tabs-height'] != null, true);
-
-  // Sekme yüksekliği yazı ölçeğiyle değişir; sabit değer yerine ölçülür.
-  const view = read('src/features/reports/ReportsView.jsx');
-  assert.match(view, /className="request-tabs workspace-sticky"/);
-  assert.match(view, /new ResizeObserver\(apply\)/);
-  assert.match(view, /--reports-tabs-height/);
-});
-
 test('hatırlatma sonucu satır akışına girmez; görev satırının yüksekliği değişmez', () => {
   const features = read('src/app/styles/features.css');
   const action = declarationsFor(features, '.task-reminder-action');

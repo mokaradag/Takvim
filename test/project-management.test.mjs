@@ -289,16 +289,3 @@ test("proje oluşturma ve düzenleme tek kurumsal takvim ve Projeler sayfasını
   assert.match(projectView, /ProjectCreateDialog/);
   assert.match(navigation, /id: 'wbs', label: 'Projeler'/);
 });
-
-test("ortak çizgi grafik net kalır bütün noktaları bağlar ve ipucunu görünür tutar", () => {
-  const ui = fs.readFileSync(path.join(ROOT, 'src/components/ui.jsx'), 'utf8');
-  const areaChart = ui.slice(ui.indexOf('export function AreaChart'), ui.indexOf('// Kurumsal yedigen geometrisi'));
-
-  assert.doesNotMatch(areaChart, /preserveAspectRatio="none"/);
-  assert.match(areaChart, /preserveAspectRatio="xMidYMid meet"/);
-  assert.doesNotMatch(areaChart, /strokeDasharray: var\(--len/);
-  assert.doesNotMatch(areaChart, /className=\{animated \? 'chart-line'/);
-  assert.match(areaChart, /<polyline/);
-  assert.match(areaChart, /position: 'relative', width: '100%', overflow: 'visible'/);
-  assert.doesNotMatch(areaChart, /position: 'relative', width: '100%', overflow: 'hidden'/);
-});

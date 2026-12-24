@@ -203,7 +203,7 @@ function aggregateActivitySql(statement) {
   return out;
 }
 
-export async function readTaskActivityReport(executor, actor, input = {}, now, { includeStructuredChanges = false, evidenceSnapshotLimit = null, analyzedActivityLimit = null, includeChangeText = true, maxEvidencePeople = null, aggregate = false, teamLevel = null } = {}) {
+export async function readTaskActivityReport(executor, actor, input = {}, now, { includeStructuredChanges = false, includeFieldParts = false, evidenceSnapshotLimit = null, analyzedActivityLimit = null, includeChangeText = true, maxEvidencePeople = null, aggregate = false, teamLevel = null } = {}) {
   const query = normalizeActivityQuery(input, actor, now);
   const request = executor.request();
   request.input('sicil', sql.Int, actor.sicil);
@@ -322,7 +322,7 @@ export async function readTaskActivityReport(executor, actor, input = {}, now, {
     // grubun kesin özeti (oluşturma/silme/tamamlama) ve kısaltma notu verilir.
     const omitted = evidenceSnapshotLimit != null
       && (Number(last.EventCount) > rows.length || rows.some((row) => row.DetailJsonClipped));
-    const computed = taskActivityChanges(rows, peopleByTask.get(`${canonicalActualId(last.ProjectId)}:${canonicalActualId(last.EntityId)}`) || new Map(), { includeStructuredChanges, restrictAssignees: true });
+    const computed = taskActivityChanges(rows, peopleByTask.get(`${canonicalActualId(last.ProjectId)}:${canonicalActualId(last.EntityId)}`) || new Map(), { includeStructuredChanges, includeFieldParts, restrictAssignees: true });
     const change = omitted
       ? { ...computed, ...(includeStructuredChanges ? { structuredChanges: [] } : {}), changes: [
         ...(last.Created ? ['Yeni görev oluşturuldu'] : []), ...(last.Deleted ? ['Görev silindi'] : []), ...(last.Completed ? ['Tamamlandı'] : []),
@@ -334,7 +334,7 @@ export async function readTaskActivityReport(executor, actor, input = {}, now, {
       projectCode: change.projectCode || last.ProjectCode || '', taskId: canonicalActualId(last.EntityId),
       taskTitle: change.title || last.CurrentTitle || 'Geçmiş görev', taskAvailable: Boolean(last.CurrentTaskId),
       ...(last.CurrentProjectId !== undefined ? { currentProjectId: canonicalActualId(last.CurrentProjectId) } : {}),
-      changes: change.changes, ...(includeStructuredChanges ? { structuredChanges: change.structuredChanges } : {}), detailsLimited: Number(last.EventCount) > rows.length || rows.some((row) => row.DetailJsonClipped), kind: last.Deleted ? 'deleted' : last.Created ? 'created' : last.Completed ? 'completed' : 'updated' };
+      changes: change.changes, ...(includeFieldParts ? { parts: change.parts } : {}), ...(includeStructuredChanges ? { structuredChanges: change.structuredChanges } : {}), detailsLimited: Number(last.EventCount) > rows.length || rows.some((row) => row.DetailJsonClipped), kind: last.Deleted ? 'deleted' : last.Created ? 'created' : last.Completed ? 'completed' : 'updated' };
   });
   const summary = counts[0] || {};
   return { items, total: Number(summary.Total || 0), page: Number(summary.Page || 0), pageSize: query.pageSize,
@@ -356,5 +356,5 @@ export async function readTaskActivityReport(executor, actor, input = {}, now, {
 }
 
 export function queryTaskActivities(input) {
-  return withSqlTransaction(async (executor) => readTaskActivityReport(executor, await loadAuthorizationContext(executor), input), { isolationLevel: sql.ISOLATION_LEVEL.READ_COMMITTED });
+  return withSqlTransaction(async (executor) => readTaskActivityReport(executor, await loadAuthorizationContext(executor), input, undefined, { includeFieldParts: true }), { isolationLevel: sql.ISOLATION_LEVEL.READ_COMMITTED });
 }

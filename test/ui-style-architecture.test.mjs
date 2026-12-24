@@ -57,7 +57,7 @@ test("ana üst çubuk seçicilerinin tek yetkili biçim sahibi vardır", () => {
 });
 
 test("pano yapısı kart konumu veya DOM çıkarımı yerine anlamsal sınıf kullanır", () => {
-  const views = ['HomeBoard.jsx', 'widgets/WidgetCard.jsx', 'widgets/charts.jsx', 'widgets/lists.jsx']
+  const views = ['WidgetBoard.jsx', 'widgets/WidgetCard.jsx', 'widgets/charts.jsx', 'widgets/lists.jsx']
     .map((name) => read(`src/features/dashboard/${name}`)).join('\n');
 
   for (const sheet of ['src/app/styles/dashboard.css', 'src/app/styles/widgets.css']) {
@@ -66,7 +66,7 @@ test("pano yapısı kart konumu veya DOM çıkarımı yerine anlamsal sınıf ku
     assert.doesNotMatch(css, /nth-child\(/, sheet);
     assert.doesNotMatch(css, /\[style\*=/, sheet);
   }
-  for (const className of ['home-grid', 'widget', 'widget-head', 'widget-body', 'number-cards', 'viz-status', 'chain', 'widget-table']) {
+  for (const className of ['widget-grid', 'widget', 'widget-head', 'widget-body', 'number-cards', 'viz-status', 'chain', 'widget-table']) {
     assert.match(views, new RegExp(`className=(?:"|\\{\`)[^"\`]*${className}`), className);
   }
 });

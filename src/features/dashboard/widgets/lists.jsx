@@ -148,7 +148,7 @@ export function DecisionList({ model, large }) {
   const { navigate } = useHome();
   const { ref, rows } = useFit(model.items, { rowHeight: 48, fallback: 6, large });
   if (!model.items.length) {
-    return <EmptyNote>{model.connected ? 'Bekleyen karar yok.' : 'Talepler Gerçek Sistem kipinde gelir.'}</EmptyNote>;
+    return <EmptyNote missing={!model.connected}>{model.connected ? 'Bekleyen karar yok.' : 'Talepler Gerçek Sistem kipinde gelir.'}</EmptyNote>;
   }
   return (
     <ul className="decision-list" ref={ref}>
@@ -191,7 +191,7 @@ export function ProjectTable({ model, large }) {
   // Dar kartta durum yalnızca simgesiyle, ad sütununda okunur; büyütülünce bütün sütunlar gelir.
   const narrow = !large && !table.filters.health?.length && !table.filters.finish && width > 0 && width < 560;
   const shown = narrow ? columns.filter((column) => !['health', 'finish'].includes(column.key)) : columns;
-  if (!model.rows.length) return <EmptyNote>Bu kapsamda proje yok.</EmptyNote>;
+  if (!model.rows.length) return <EmptyNote missing>Bu kapsamda proje yok.</EmptyNote>;
   return (
     <div className="widget-fill" ref={ref}>
       <table className={narrow && width < 320 ? 'widget-table is-tight' : 'widget-table'}>
@@ -249,7 +249,7 @@ export const unitHead = (row) => <span className="person-head"><span><b>{row.nam
 export function AvailableList({ model, large }) {
   const { today } = useHome();
   const { ref, rows } = useFit(model.rows, { rowHeight: 48, fallback: 5, large });
-  if (!rows.length) return <EmptyNote>Ekipte kişi bulunamadı.</EmptyNote>;
+  if (!rows.length) return <EmptyNote missing>Ekipte kişi bulunamadı.</EmptyNote>;
   return (
     <ul className="free-list" ref={ref}>
       {rows.map((row) => (
@@ -334,8 +334,8 @@ export function DependencyChain({ model, large }) {
 /** Bolluğu en az olan işler; bolluğu olmayanlar kritik yoldadır. */
 export function CriticalList({ model, large }) {
   const { ref, rows } = useFit(model.rows, { rowHeight: 48, fallback: 6, large });
-  if (!rows.length && model.historyMissing) return <EmptyNote>Geçmiş yüklenmeden kritik yol hesaplanamaz.</EmptyNote>;
-  if (!rows.length) return <EmptyNote>Kritik yol hesabı için plan tarihleri ve bağımlılıklar gerekir.</EmptyNote>;
+  if (!rows.length && model.historyMissing) return <EmptyNote missing>Geçmiş yüklenmeden kritik yol hesaplanamaz.</EmptyNote>;
+  if (!rows.length) return <EmptyNote missing>Kritik yol hesabı için plan tarihleri ve bağımlılıklar gerekir.</EmptyNote>;
   return (
     <div className="widget-fill" ref={ref}>
       {rows.map(({ task, floatDays, critical }) => (
@@ -375,30 +375,38 @@ export function LabelBars({ model, large }) {
   );
 }
 
-export function OnTimeChart({ model }) {
+/** Son altı ayda termininde ve gecikmeli biten işler, ay ay. */
+export function OnTimeColumns({ model }) {
   const { delivery } = model;
   const peak = Math.max(1, ...delivery.rows.map((row) => row.items.length));
-  if (!delivery.total) return <EmptyNote>Son altı ayda termini ve bitişi bilinen iş yok.</EmptyNote>;
+  if (!delivery.total) return <EmptyNote missing>Son altı ayda termini ve bitişi bilinen iş yok.</EmptyNote>;
+  return (
+    <ol className="viz-columns">
+      {delivery.rows.map((row) => {
+        const label = TR_MONTHS[row.date.getMonth()];
+        return (
+          <li key={label}>
+            <TaskMark title={`${label} ayında biten`} items={row.items} find={(next) => next.delivery.rows.find((item) => +item.date === +row.date)?.items} label={`${label}: ${row.items.length} iş bitti, ${row.onTime.length} iş termininde`} summary={<NumberTip rows={[['Termininde', row.onTime.length, 'is-done'], ['Gecikmeli', row.late.length, 'is-late']]} />}>
+              <b>{row.items.length || ''}</b>
+              <span className="viz-column-track is-split">
+                {row.late.length > 0 && <i style={{ height: `${(row.late.length / peak) * 100}%`, background: VIZ_COLOR.overdue }} />}
+                {row.onTime.length > 0 && <i style={{ height: `${(row.onTime.length / peak) * 100}%`, background: VIZ_COLOR.done }} />}
+              </span>
+              <small>{label}</small>
+            </TaskMark>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export function OnTimeChart({ model }) {
+  const { delivery } = model;
   return (
     <div className="ontime">
-      <p className="hygiene-score"><b>%{percent(delivery.onTime, delivery.total)}</b><small>{delivery.onTime} / {delivery.total} iş termininde</small></p>
-      <ol className="viz-columns">
-        {delivery.rows.map((row) => {
-          const label = TR_MONTHS[row.date.getMonth()];
-          return (
-            <li key={label}>
-              <TaskMark title={`${label} ayında biten`} items={row.items} find={(next) => next.delivery.rows.find((item) => +item.date === +row.date)?.items} label={`${label}: ${row.items.length} iş bitti, ${row.onTime.length} iş termininde`} summary={<NumberTip rows={[['Termininde', row.onTime.length, 'is-done'], ['Gecikmeli', row.late.length, 'is-late']]} />}>
-                <b>{row.items.length || ''}</b>
-                <span className="viz-column-track is-split">
-                  {row.late.length > 0 && <i style={{ height: `${(row.late.length / peak) * 100}%`, background: VIZ_COLOR.overdue }} />}
-                  {row.onTime.length > 0 && <i style={{ height: `${(row.onTime.length / peak) * 100}%`, background: VIZ_COLOR.done }} />}
-                </span>
-                <small>{label}</small>
-              </TaskMark>
-            </li>
-          );
-        })}
-      </ol>
+      {delivery.total > 0 && <p className="hygiene-score"><b>%{percent(delivery.onTime, delivery.total)}</b><small>{delivery.onTime} / {delivery.total} iş termininde</small></p>}
+      <OnTimeColumns model={model} />
     </div>
   );
 }

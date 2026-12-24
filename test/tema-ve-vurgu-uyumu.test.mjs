@@ -228,7 +228,7 @@ test('kurumsal mavi yalnız üst çubuktadır; tablo başlığı kendi yüzeyind
 
 test('kart, grafik, tablo, Kanban ve takvim başlıklarında dolgulu mavi şerit yoktur', () => {
   const components = read('src/app/styles/components.css');
-  for (const secici of ['.card-head-wrap', '.card > .row:first-child:has(.card-title)', '.band-head', '.kanban-col-head', '.stat .label']) {
+  for (const secici of ['.widget-head', '.band-head', '.kanban-col-head', '.stat .label']) {
     for (const css of [globals, components, read('src/app/styles/kanban.css')]) assert.equal(bildirimDegeri(css, secici, 'background'), undefined, secici);
   }
   for (const [css, secici] of [[globals, '.tbl thead th'], [read('src/app/styles/calendar.css'), '.cal-head'], [read('src/app/styles/plan.css'), '.gantt-head .gantt-time']]) {
@@ -238,8 +238,8 @@ test('kart, grafik, tablo, Kanban ve takvim başlıklarında dolgulu mavi şerit
   postcss.parse(components).walkDecls('--text', (bildirim) => assert.notEqual(bildirim.value, '#fff', bildirim.parent.selector));
 });
 
-test('kart alt başlığı ve ipucu metni kart yüzeyinde en az 4.5:1 okunur', () => {
-  assert.equal(bildirimDegeri(read('src/app/styles/components.css'), '.card-head-sub', 'color'), 'var(--text-muted)');
+test('bileşen başlığı ve ipucu metni kart yüzeyinde en az 4.5:1 okunur', () => {
+  assert.equal(bildirimDegeri(read('src/app/styles/widgets.css'), '.widget-head h3', 'color'), 'var(--text-dim)');
   for (const theme of [light, dark]) {
     for (const ink of ['--text', '--text-muted', '--text-dim']) {
       assert.ok(contrast(parseColor(token(theme, ink)), parseColor(token(theme, '--bg-elev'))) >= 4.5, ink);

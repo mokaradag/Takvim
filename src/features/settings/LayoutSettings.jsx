@@ -5,6 +5,7 @@ import { CALENDAR_VIEWS, resolveCalendarView } from '../calendar/calendarLayout.
 import { PLAN_VIEWS, resolvePlanView } from '../gantt/planViews.js';
 import { KANBAN_VIEWS, resolveKanbanView } from '../kanban/kanbanViews.js';
 import { REQUESTS_VIEWS, resolveRequestsView } from '../schedule-change/requestsViews.js';
+import { ACTIVITY_VIEWS, resolveActivityView } from '../reports/activities/activityViews.js';
 import { TASK_WINDOWS, taskWindowLayout } from '../task-detail/taskWindowLayout.js';
 import { TEAM_VIEWS, resolveTeamView } from '../team/teamViews.js';
 import { SettingsRow } from './SettingsRow.jsx';
@@ -38,6 +39,8 @@ const PREVIEWS = {
   masa: [...rows(5, 8, 14, 5), ['rule', 24, 0, 1, 46], ['mark', 30, 7, 9, 9], ['line', 43, 8, 18, 3], ['line', 43, 13, 12, 2], ...rows(30, 23, 36, 3, 6)],
   tablo: [['line', 5, 6, 62, 3], ...[0, 1, 2, 3].flatMap((row) => [['rule', 5, 13 + row * 8, 62, 1], ['line', 5, 17 + row * 8, 18, 2], ['line', 29, 17 + row * 8, 10, 2], ['mark', 46, 17 + row * 8, [20, 13, 17, 9][row], 2]])],
   kutu: [['sheet', 0, 0, 27, 46], ['soft', 0, 9, 27, 10], ...rows(5, 5, 16, 5, 9), ['mark', 33, 7, 18, 4], ...rows(33, 16, 34, 2, 6), ['mark', 33, 34, 13, 6], ['line', 49, 34, 13, 6]],
+  hareketAkisi: [['rule', 0, 9, 72, 1], ['line', 5, 4, 20, 2], ...[0, 1, 2].flatMap((row) => [['soft', 5, 14 + row * 11, 6, 6], ['line', 15, 14 + row * 11, 34, 2], ['none', 15, 18 + row * 11, 11, 2], ['mark', 29, 18 + row * 11, 11, 2]])],
+  defter: [['line', 5, 5, 62, 3], ...[0, 1, 2, 3, 4].flatMap((row) => [...(row % 2 ? [] : [['rule', 5, 11 + row * 7, 62, 1], ['line', 5, 14 + row * 7, 12, 2], ['line', 20, 14 + row * 7, 10, 2]]), ['none', 36, 14 + row * 7, 12, 2], ['mark', 53, 14 + row * 7, 13, 2]])],
   karar: [['line', 5, 6, 62, 3], ...[0, 1, 2, 3].flatMap((row) => [['rule', 5, 13 + row * 8, 62, 1], ['line', 5, 17 + row * 8, 30, 2], ['mark', 47, 16 + row * 8, 8, 4], ['line', 58, 16 + row * 8, 8, 4]])],
 };
 
@@ -56,7 +59,7 @@ const CHOICES = [
     key: 'widgetStyle',
     icon: Icons.Dashboard,
     tone: 'blue',
-    title: 'Ana sayfa bileşenleri',
+    title: 'Ana sayfa ve Raporlar bileşenleri',
     desc: 'Kartların ve grafiklerin görünümü.',
     options: WIDGET_STYLES,
     current: resolveWidgetStyle,
@@ -127,6 +130,16 @@ const CHOICES = [
     options: REQUESTS_VIEWS,
     current: resolveRequestsView,
     preview: { tablo: 'karar' },
+  },
+  {
+    key: 'activityView',
+    icon: Icons.History,
+    tone: 'teal',
+    title: 'Görev Hareketleri',
+    desc: 'Defter, değişen her alana ayrı bir satır verir.',
+    options: ACTIVITY_VIEWS,
+    current: resolveActivityView,
+    preview: { akis: 'hareketAkisi' },
   },
 ];
 

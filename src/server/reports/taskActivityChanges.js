@@ -50,8 +50,47 @@ function canonicalChangeValue(value, column) {
   if (column.endsWith('Start') || column.endsWith('Finish')) return String(value).slice(0, 10);
   return String(value).slice(0, 500);
 }
-export function taskActivityChanges(events, people = new Map(), { includeStructuredChanges = false, restrictAssignees = false } = {}) {
+const shown = (value, column) => (value == null || value === '' ? null : display(value, column));
+const changed = (change) => normalized(change.before, change.column) !== normalized(change.after, change.column);
+
+// Yeni görevde önceki değer yoktur; başlangıçtaki termin, öncelik ve sorumlular yazılır.
+const INITIAL_FIELDS = FIELDS.filter(([column]) => ['TargetFinish', 'Priority'].includes(column));
+
+/**
+ * `changes` satırlarındaki alan, önceki ve sonraki değer ayrı parçalar olarak. Aynı denetim kayıtlarından kurulur ve sorumlu
+ * adları aynı görünürlük kuralına uyar; boş değer `null` kalır.
+ */
+function fieldParts({ changes, assignees, initial }, people, restrictAssignees) {
+  const parts = [];
+  const add = (field, label, before, after) => { if (before !== null || after !== null) parts.push({ field, label, before, after }); };
+  const skip = new Set(initial ? INITIAL_FIELDS.map(([column]) => column) : []);
+  for (const change of changes.values()) {
+    if (skip.has(change.column) || !changed(change)) continue;
+    if (change.column === 'RecurrenceRule') add(change.name, change.label, null, 'Düzen değiştirildi');
+    else add(change.name, change.label, shown(change.before, change.column), shown(change.after, change.column));
+  }
+  const visible = (id) => !restrictAssignees || people.has(id);
+  const names = (ids) => ids.filter(visible).map((id) => people.get(id) || `Çalışan ${id}`).join(', ') || null;
+  if (initial) {
+    for (const [column, name, label] of INITIAL_FIELDS) {
+      add(name, label, null, shown(changes.has(column) ? changes.get(column).after : field(initial, column, name), column));
+    }
+    const members = new Set((Array.isArray(initial.assigneeIds) ? initial.assigneeIds : []).map(String));
+    for (const [id, change] of assignees) members[change.after ? 'add' : 'delete'](id);
+    add('assigneeIds', 'Sorumlu', null, names([...members]));
+    if (![...members].every(visible)) add('assigneeIds', 'Sorumlu', null, 'Gizli sorumlu bilgisi var');
+    return parts;
+  }
+  const moved = [...assignees].filter(([, change]) => change.before !== change.after);
+  add('assigneeIds', 'Sorumlu çıkarıldı', names(moved.filter(([, change]) => !change.after).map(([id]) => id)), null);
+  add('assigneeIds', 'Sorumlu eklendi', null, names(moved.filter(([, change]) => change.after).map(([id]) => id)));
+  if (!moved.every(([id]) => visible(id))) add('assigneeIds', 'Sorumlu', null, 'Gizli sorumlu bilgisi değişti');
+  return parts;
+}
+
+export function taskActivityChanges(events, people = new Map(), { includeStructuredChanges = false, includeFieldParts = false, restrictAssignees = false } = {}) {
   const changes = new Map();
+  let initial = null;
   let created = false, deleted = false, completed = false;
   let title = '', projectName = '', projectCode = '';
   const assignees = new Map();
@@ -61,6 +100,7 @@ export function taskActivityChanges(events, people = new Map(), { includeStructu
     title = field(current, 'Title', 'task') || title || field(before, 'Title', 'task') || '';
     projectName = current.ProjectName || current.projectName || projectName || before.ProjectName || '';
     projectCode = current.ProjectCode || current.projectCode || projectCode || before.ProjectCode || '';
+    if (event.ActionCode === 'CREATE') initial = after;
     created ||= event.ActionCode === 'CREATE'; deleted ||= event.ActionCode === 'DELETE';
     const oldStatus = field(before, 'Status', 'status'), newStatus = field(after, 'Status', 'status');
     completed ||= normalizeTaskStatus(newStatus) === 'done' && normalizeTaskStatus(oldStatus) !== 'done';
@@ -88,7 +128,7 @@ export function taskActivityChanges(events, people = new Map(), { includeStructu
   for (const change of changes.values()) {
     const before = canonicalChangeValue(change.before, change.column);
     const after = canonicalChangeValue(change.after, change.column);
-    if (normalized(change.before, change.column) === normalized(change.after, change.column)) continue;
+    if (!changed(change)) continue;
     if (includeStructuredChanges && before !== after) structuredChanges.push({ field: change.name, before, after });
     if (change.column === 'RecurrenceRule') lines.push('Yineleme düzeni değiştirildi');
     else lines.push(`${change.label}: ${display(change.before, change.column)} → ${display(change.after, change.column)}`);
@@ -102,6 +142,7 @@ export function taskActivityChanges(events, people = new Map(), { includeStructu
   if (hiddenAssigneeChange) lines.push('Gizli sorumlu bilgisi değişti.');
   return { title, projectName, projectCode, changes: lines.length ? lines : ['Görev güncellendi'],
     ...(includeStructuredChanges ? { structuredChanges } : {}),
+    ...(includeFieldParts ? { parts: fieldParts({ changes, assignees, initial }, people, restrictAssignees) } : {}),
     kind: deleted ? 'deleted' : created ? 'created' : completed ? 'completed' : 'updated' };
 }
 export function auditAssigneeIds(events) {

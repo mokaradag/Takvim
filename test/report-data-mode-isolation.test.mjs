@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { taskActivityQueryViewState } from '../src/features/reports/taskActivityQueryState.js';
+import { taskActivityQueryViewState } from '../src/features/reports/activities/taskActivityQueryState.js';
 
 test('Demo kipine geçildiğinde Gerçek Sistem görev hareketleri ve süzgeç kimlikleri görünmez', () => {
   const state = {

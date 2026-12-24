@@ -19,9 +19,10 @@ function sameIds(left, right) {
  * Özet ve Raporlar sayfalarının ortak tarih + kurumsal kapsam denetimi.
  * Kurumsal seçim Görevler ile aynı oturumluk seçimi kullanır ve yalnızca
  * kullanıcının zaten görebildiği görev kümesini daraltır. `onFieldChange` verilen
- * sayfada aralığın hangi tarihe bakacağı da seçilir.
+ * sayfada aralığın hangi tarihe bakacağı da seçilir. `compact`, sekmelerle aynı
+ * satırı paylaşan şeritte görünen etiketi bırakır ve kurumsal seçimi katlar.
  */
-export function DateRangeFilter({ value, onChange, label = 'Tarih aralığı', summary = null, sticky = false, field = null, onFieldChange = null }) {
+export function DateRangeFilter({ value, onChange, label = 'Tarih aralığı', summary = null, sticky = false, compact = false, field = null, onFieldChange = null }) {
   const preset = value?.preset || 'all';
   const keys = DATE_RANGE_PRESETS.map((item) => item.id);
   const allTasks = useTasks();
@@ -67,7 +68,7 @@ export function DateRangeFilter({ value, onChange, label = 'Tarih aralığı', s
         <select className="input date-range-field" value={field} onChange={(event) => onFieldChange(event.target.value)} aria-label="Aralığın uygulanacağı tarih">
           {DATE_RANGE_FIELDS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
         </select>
-      ) : (
+      ) : !compact && (
         <span className="date-range-filter-label">
           <Icons.Calendar size={12} /> {label}
         </span>
@@ -111,7 +112,7 @@ export function DateRangeFilter({ value, onChange, label = 'Tarih aralığı', s
           />
         </div>
       )}
-      <TaskOrganizationFilterControls organization={organization} />
+      <TaskOrganizationFilterControls organization={organization} compact={compact} />
       {preset === 'custom' && !(value?.start && value?.end) && (
         <span className="date-range-hint" role="status">
           Aralığı uygulamak için iki tarihi de seçin; şu an tüm zamanlar gösteriliyor.

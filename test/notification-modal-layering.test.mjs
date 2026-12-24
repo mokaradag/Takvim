@@ -483,20 +483,18 @@ test('Yapışkan şeritler ve kabuk katmanları kipli pencerenin arkasında kal�
     });
   }
 
-  // Üst çubuk kendi yığılma bağlamını kurar ve katmanı rapor sekmelerinin
-  // altındadır: içinde çizilen hiçbir perde şeritleri örtemez. Pencerenin
-  // üst çubuktan çıkarılması bu yüzden zorunludur.
+  // Üst çubuk kendi yığılma bağlamını kurar ve katmanı pencerelerin altındadır:
+  // içinde çizilen hiçbir perde bütün sayfayı örtemez. Pencerenin üst çubuktan
+  // çıkarılması bu yüzden zorunludur.
   const topbar = declarations(sheets, '.topbar');
   assert.equal(topbar.isolation, 'isolate');
-  const reportTabs = declarations(sheets, '.reports-module > .request-tabs.workspace-sticky');
-  assert.ok(layerValue(topbar['z-index'], layers) < layerValue(reportTabs['z-index'], layers));
+  assert.ok(layerValue(topbar['z-index'], layers) < layers['--z-modal']);
   assert.match(read('src/features/schedule-change/ScheduleRequestCenter.jsx'), /createPortal\(children, document\.body\)/);
 
   // Şeritlerin yapışkan davranışı korunur; hata katman düşürülerek gizlenmez.
   const sticky = declarations(sheets, '.workspace-sticky');
   assert.equal(sticky.position, 'sticky');
   assert.equal(sticky['z-index'], 'var(--z-chrome)');
-  assert.equal(reportTabs['z-index'], 'calc(var(--z-chrome) + 1)');
 });
 
 test('Bağlamlı ya da koşullu bir geçersiz kılma da katman denetiminden kaçamaz', () => {

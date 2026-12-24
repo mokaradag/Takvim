@@ -15,6 +15,7 @@ import { CalendarView } from '../../features/calendar/CalendarView';
 import { WorkspaceGanttView } from '../../features/gantt/WorkspaceGanttView';
 import { KanbanView } from '../../features/kanban/KanbanView';
 import { ReportsView } from '../../features/reports/ReportsView';
+import { ExecutiveReportPage } from '../../features/reports/ExecutiveReportPage.jsx';
 import { TeamView } from '../../features/team/TeamView';
 import { HelpView } from '../../features/help/HelpView';
 import { SettingsView } from '../../features/settings/SettingsView';
@@ -50,14 +51,16 @@ import { hasBlockingModal } from '../../hooks/useModalFocusTrap.js';
 import { CommandPalette } from './CommandPalette';
 import { DataRefreshControl } from './DataRefreshControl';
 import {
-  ADMIN_NAV_IDS,
+  EXECUTIVE_REPORT_VIEW,
   GLOBAL_NAV_IDS,
   PAGE_META,
   PLAN_NAV_ID,
+  canOpenView,
   consumeReminderNavigation,
   contentClassName,
   initialLandingView,
   isPlanView,
+  navigationAccess,
   navigationGroups,
   navigationItems,
   reminderNavigation
@@ -86,6 +89,13 @@ const COMPACT_SIDEBAR_QUERY = '(max-width: 640px)';
 
 const SIDEBAR_LOGO_QUERY = '(max-width: 760px)';
 
+/** Kullanıcı başka sayfadayken Yönetici Raporu öğesinde görünen üretim durumu. */
+const STUDIO_RUN = Object.freeze({
+  running: { label: 'Rapor oluşturuluyor', className: 'is-running', Icon: Icons.Refresh },
+  ready: { label: 'Rapor taslağı hazır', className: 'is-ready', Icon: Icons.Check },
+  failed: { label: 'Rapor oluşturulamadı', className: 'is-failed', Icon: Icons.Alert }
+});
+
 const AssistantShell = dynamic(() => import('./AssistantShell.jsx'), { ssr: false });
 
 export default function AppShell() {
@@ -109,7 +119,7 @@ export default function AppShell() {
     selectWorkspace
   } = workspace;
   const currentUser = useCurrentUser();
-  const { isSystemAdmin, session, workspaceRestored, selectedTask, defaultTaskFinishOffset, setDefaultTaskFinishOffset,
+  const { isExecutive, isSystemAdmin, session, workspaceRestored, selectedTask, defaultTaskFinishOffset, setDefaultTaskFinishOffset,
     actions: { flushPendingChanges } } = useAppState();
   const reminderMode = useDataModeTransition(flushPendingChanges);
   // Nabız YALNIZCA Gerçek Sistem kipinde ve uygulama açıkken gönderilir; olağan
@@ -142,7 +152,8 @@ export default function AppShell() {
   // zaman Özet ile açılıyordu (bkz. navigation.js · initialLandingView).
   const [reminderUnavailable, setReminderUnavailable] = useState(false);
   const [demoReminderLink, setDemoReminderLink] = useState(false);
-  const [view, setView] = useState(() => initialLandingView(t));
+  const access = useMemo(() => navigationAccess({ isExecutive, isSystemAdmin }), [isExecutive, isSystemAdmin]);
+  const [view, setView] = useState(() => initialLandingView(t, access));
   // Plan öğesi kullanıcıyı bu oturumda en son baktığı plan görünümüne götürür.
   const [planView, setPlanView] = useState(() => (isPlanView(view) ? view : 'veri'));
   // Gezinme niyeti: bir sayfanın hangi süzgeçle açılacağını taşır.
@@ -243,11 +254,11 @@ export default function AppShell() {
     writeSidebarPreference(sidebarPreference);
   }, [sidebarPreference]);
 
-  // Yönetici sayfasında yetki kaybı (oturum tazelenmesi, rol kaldırılması)
+  // Yetki isteyen sayfada yetki kaybı (oturum tazelenmesi, rol kaldırılması)
   // kullanıcıyı boş bir ekranda bırakmaz.
   useEffect(() => {
-    if (ADMIN_NAV_IDS.has(view) && !isSystemAdmin) navigate('ozet');
-  }, [isSystemAdmin, navigate, view]);
+    if (!canOpenView(view, access)) navigate('ozet');
+  }, [access, navigate, view]);
 
   useEffect(() => {
     const onKey = (event) => {
@@ -293,8 +304,14 @@ export default function AppShell() {
     wbs: projects.length
   }), [tasks.length, projects.length, people.length]);
 
-  const navGroups = navigationGroups(isSystemAdmin);
-  const paletteItems = navigationItems(isSystemAdmin);
+  const navGroups = navigationGroups(access);
+  const paletteItems = navigationItems(access);
+
+  // Süren üretim başka sayfaya geçince kesilmez: Stüdyo, sonucu görülene kadar
+  // arka planda bağlı kalır. Üretim yoksa sayfadan çıkınca kaldırılır.
+  const [studioRun, setStudioRun] = useState(null);
+  const studioOpen = view === EXECUTIVE_REPORT_VIEW;
+  const studioMounted = access[EXECUTIVE_REPORT_VIEW] && (studioOpen || studioRun !== null);
 
   const projectList = { listView: t.projectView, onListViewChange: (view) => setTweak('projectView', view) };
 
@@ -305,7 +322,6 @@ export default function AppShell() {
         <DashboardView
           focusPreference={t.homeFocus}
           onFocusChange={(focus) => setTweak('homeFocus', focus)}
-          planDetails={t.planDetails}
           onNavigate={navigate}
           layout={t.homeLayout}
           onLayoutChange={(layout) => setTweak('homeLayout', layout)}
@@ -337,7 +353,16 @@ export default function AppShell() {
         />
       );
       case 'kanban': return <KanbanView view={t.kanbanView} onViewChange={(view) => setTweak('kanbanView', view)} flow={t.kanbanFlow} onFlowChange={(value) => setTweak('kanbanFlow', value)} />;
-      case 'rapor': return <ReportsView />;
+      case 'rapor': return (
+        <ReportsView
+          activityView={t.activityView}
+          layout={t.reportLayout}
+          onLayoutChange={(layout) => setTweak('reportLayout', layout)}
+          widgetStyle={t.widgetStyle}
+          onWidgetStyleChange={(style) => setTweak('widgetStyle', style)}
+          onNavigate={navigate}
+        />
+      );
       case 'kisi': return <TeamView view={t.teamView} onViewChange={(view) => setTweak('teamView', view)} />;
       case 'yardim': return <HelpView onOpenWelcome={openWelcome} />;
       case 'ayarlar': return (
@@ -345,12 +370,13 @@ export default function AppShell() {
           initialSection={welcomeOpener.current === 'ayar-karsilama' ? 'baslangic' : undefined}
           t={t}
           setTweak={setTweak}
+          access={access}
           defaultTaskFinishOffset={defaultTaskFinishOffset}
           onDefaultTaskFinishOffsetChange={setDefaultTaskFinishOffset}
           onOpenWelcome={openWelcome}
         />
       );
-      // Yönetici sayfası: gezinme öğesi gizlense bile doğrudan geçiş
+      // Sistem yönetimi: gezinme öğesi gizlense bile doğrudan geçiş
       // denendiğinde de yalnızca yönetici görebilir. Sunucu ayrıca denetler.
       case 'sistem': return isSystemAdmin ? <SystemAdministrationView /> : null;
       default: return null;
@@ -402,6 +428,16 @@ export default function AppShell() {
         onTurnOff={() => setTweak('dailyBrief', false)}
       />
     ) : null;
+
+  const demoNotice = demoReminderLink && (
+    <div className="card" role="status">
+      Hatırlatma bağlantısını açmak için Gerçek Sistem kipine geçin.
+      {' '}<button type="button" className="btn sm" disabled={reminderMode.switching} onClick={() => reminderMode.switchMode('actual')}>
+        {reminderMode.switching ? 'Geçiliyor…' : 'Gerçek Sistem kipine geç'}
+      </button>
+      {reminderMode.switchError && <span role="alert">{reminderMode.switchError}</span>}
+    </div>
+  );
 
   return (
     <TaskOrganizationFilterProvider assigneeId={view === 'veri' ? viewIntent?.assigneeId : undefined}>
@@ -493,12 +529,13 @@ export default function AppShell() {
                 const active = item.id === PLAN_NAV_ID ? isPlanView(view) : view === item.id;
                 const count = totalsByNavItem[item.id];
                 const countId = count == null ? undefined : `nav-count-${item.id}`;
+                const run = item.id === EXECUTIVE_REPORT_VIEW && !studioOpen ? STUDIO_RUN[studioRun] : null;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     aria-label={item.label}
-                    aria-describedby={countId}
+                    aria-describedby={run ? 'nav-studio-run' : countId}
                     aria-current={active ? 'page' : undefined}
                     className={`nav-item${active ? ' active' : ''}`}
                     onClick={() => navigate(item.id === PLAN_NAV_ID ? planView : item.id)}
@@ -506,6 +543,7 @@ export default function AppShell() {
                     <Icon className="nav-icon" size={18} />
                     <span className="nav-label">{item.label}</span>
                     {countId && <span className="nav-count" id={countId}><span className="sr-only">Toplam </span>{count}</span>}
+                    {run && <span className={`nav-run ${run.className}`} id="nav-studio-run" title={run.label}><run.Icon size={13} aria-hidden="true" /><span className="sr-only">{run.label}</span></span>}
                   </button>
                 );
               })}
@@ -571,26 +609,28 @@ export default function AppShell() {
               ve süren isteği düşürürdü. */}
           {/* Bölünmüş görev penceresi içerikle yan yana durur. */}
           <div className={`main-body${taskDocked ? ' is-split' : ''}`}>
-            <main
-              key={globalPage ? `global:${view}` : workspaceKey}
-              className={contentClassName(view)}
-            >
-              {demoReminderLink && <div className="card" role="status">
-                Hatırlatma bağlantısını açmak için Gerçek Sistem kipine geçin.
-                {' '}<button type="button" className="btn sm" disabled={reminderMode.switching} onClick={() => reminderMode.switchMode('actual')}>
-                  {reminderMode.switching ? 'Geçiliyor…' : 'Gerçek Sistem kipine geç'}
-                </button>
-                {reminderMode.switchError && <span role="alert">{reminderMode.switchError}</span>}
-              </div>}
-              {session?.dataMode === 'actual' && view === 'veri' && reminderUnavailable && <div className="card" role="status">
-                {reminderUnavailable === 'retry' ? <>
-                  Görevler yüklenemedi.{' '}
-                  <button type="button" className="btn sm" onClick={() => setReminderUnavailable(false)}>Yeniden dene</button>
-                </> : 'Bağlantıdaki görev görüntülenemiyor.'}{' '}
-                <button type="button" className="btn sm" onClick={() => { consumeReminderNavigation(window.location, window.history); setReminderUnavailable(false); }}>Kapat</button>
-              </div>}
-              {renderView()}
-            </main>
+            {studioMounted && (
+              <main key={EXECUTIVE_REPORT_VIEW} className={contentClassName(EXECUTIVE_REPORT_VIEW)} hidden={!studioOpen}>
+                {studioOpen && demoNotice}
+                <ExecutiveReportPage active={studioOpen} onRunChange={setStudioRun} />
+              </main>
+            )}
+            {!studioOpen && (
+              <main
+                key={globalPage ? `global:${view}` : workspaceKey}
+                className={contentClassName(view)}
+              >
+                {demoNotice}
+                {session?.dataMode === 'actual' && view === 'veri' && reminderUnavailable && <div className="card" role="status">
+                  {reminderUnavailable === 'retry' ? <>
+                    Görevler yüklenemedi.{' '}
+                    <button type="button" className="btn sm" onClick={() => setReminderUnavailable(false)}>Yeniden dene</button>
+                  </> : 'Bağlantıdaki görev görüntülenemiyor.'}{' '}
+                  <button type="button" className="btn sm" onClick={() => { consumeReminderNavigation(window.location, window.history); setReminderUnavailable(false); }}>Kapat</button>
+                </div>}
+                {renderView()}
+              </main>
+            )}
             <TaskDetailOverlay
               commandOpener={cmdOpen ? commandOpener : null}
               planDetailsOpen={t.planDetails}

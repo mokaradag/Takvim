@@ -4,7 +4,7 @@ import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientCompo
 import { taskTableMatches } from '../src/features/tasks/taskTableFacets.js';
 import { effectiveTaskDate, taskSortValue } from '../src/features/tasks/taskDisplayValues.js';
 import { selectStatusDistribution } from '../src/features/dashboard/statusDistribution.js';
-import { navigationItems } from '../src/components/shell/navigation.js';
+import { navigationAccess, navigationItems } from '../src/components/shell/navigation.js';
 const { TaskDate } = await import('../src/features/tasks/TaskDate.jsx');
 const { TaskTablePagination } = await import('../src/features/tasks/TaskTablePagination.jsx');
 const { KpiTaskModal, filterKpiTasks } = await import('../src/features/dashboard/KpiTaskModal.jsx');
@@ -73,13 +73,13 @@ test('tek alt satırdaki İlk/Önceki/Sonraki/Son ve uç sayfa kilitleri', () =>
 });
 
 test('komut paleti plan görünümlerini adıyla bulur; yönetim sayfası yalnızca yöneticide görünür', () => {
-  assert.deepEqual(navigationItems(false).map((item) => item.id), [
+  assert.deepEqual(navigationItems(navigationAccess()).map((item) => item.id), [
     'ozet', 'veri', 'gantt', 'kanban', 'takvim', 'yapi', 'talepler', 'rapor', 'kisi', 'wbs', 'yardim', 'ayarlar'
   ]);
-  assert.ok(navigationItems(true).some((item) => item.id === 'sistem'));
+  assert.ok(navigationItems(navigationAccess({ isSystemAdmin: true })).some((item) => item.id === 'sistem'));
   const listeners = new Map();
   globalThis.window = { addEventListener: (type, handler) => listeners.set(type, handler), removeEventListener() {} };
-  const view = mountComponent(CommandPalette, { navItems: navigationItems(false), tasks: [], onClose() {}, onNavigate() {}, onSetTheme() {} });
+  const view = mountComponent(CommandPalette, { navItems: navigationItems(navigationAccess()), tasks: [], onClose() {}, onNavigate() {}, onSetTheme() {} });
   try {
     const search = findElement(view.output, (node) => node.type === 'input');
     search.props.onChange({ target: { value: 'Gantt' } }); view.render();

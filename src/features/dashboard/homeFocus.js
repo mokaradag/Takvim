@@ -8,9 +8,9 @@ import { diffDays, endOfWeek } from '../../scheduling/dates/index.js';
  * yetkili olduğu görev kümesini daraltır; hiçbiri yeni veri istemez.
  */
 export const HOME_FOCUSES = Object.freeze([
-  Object.freeze({ id: 'mine', label: 'İşlerim' }),
-  Object.freeze({ id: 'team', label: 'Ekibim' }),
-  Object.freeze({ id: 'projects', label: 'Projeler' })
+  Object.freeze({ id: 'mine', label: 'İşlerim', icon: 'User' }),
+  Object.freeze({ id: 'team', label: 'Ekibim', icon: 'Users' }),
+  Object.freeze({ id: 'projects', label: 'Projeler', icon: 'Briefcase' })
 ]);
 
 /** Kaydedilmiş seçim yoksa yönetim kapsamı olan ekibini, diğerleri kendi işlerini görür. */

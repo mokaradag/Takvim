@@ -8,9 +8,9 @@ import {
   normalizeRepositoryError
 } from '../src/data/contracts/appRepository.js';
 import { createMockRepository } from '../src/data/mock/createMockRepository.js';
-import { PAGE_META, isPlanView, navigationItems } from '../src/components/shell/navigation.js';
+import { PAGE_META, isPlanView, navigationAccess, navigationItems } from '../src/components/shell/navigation.js';
 
-const NAV_ITEMS = navigationItems(true);
+const NAV_ITEMS = navigationItems(navigationAccess({ isSystemAdmin: true }, true));
 
 function seed() {
   return {

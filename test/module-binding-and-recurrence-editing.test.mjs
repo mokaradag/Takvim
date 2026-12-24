@@ -400,15 +400,13 @@ test('arayüz metinlerinde yabancı sözcük kullanılmaz', () => {
   }
 });
 
-test('grafik eksen etiketleri SVG dışında, sabit boyutlu metin olarak çizilir', () => {
-  // SVG kart genişliğine göre ölçeklendiği için içerideki `font-size` de
-  // ölçekleniyor, geniş kartlarda etiketler devasa görünüyordu.
-  const ui = read('src/components/ui.jsx');
-  const reports = read('src/features/reports/ReportsView.jsx');
-  assert.match(ui, /className="chart-axis-labels"/);
-  assert.match(reports, /className="chart-axis-labels"/);
-  assert.doesNotMatch(ui, /<text key=\{i\} x=\{pts\[i\]\[0\]\}/);
-  assert.match(read('src/app/styles/components.css'), /\.chart-axis-labels > span\s*\{[^}]*font-size:\s*11px;/s);
+test('grafiklerin eksen yazıları genişlikle ölçeklenmez', () => {
+  // Çizim kabın piksel ölçüsüyle kurulur; viewBox ile büyütülseydi geniş kartta
+  // yazılar da büyürdü.
+  const charts = read('src/features/dashboard/widgets/charts.jsx');
+  assert.match(charts, /function linePlot\(/);
+  assert.doesNotMatch(charts, /viewBox/);
+  assert.match(read('src/app/styles/widgets.css'), /\.viz text \{[^}]*font:\s*\d+(?:\.\d+)?px /s);
 });
 
 test('kenar çubuğundaki kullanıcı adı tek satıra sıkıştırılıp kırpılmaz', () => {

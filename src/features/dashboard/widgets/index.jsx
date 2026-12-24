@@ -4,10 +4,10 @@ import { diffDays, endOfWeek, fmt, fmtAxisDate, fmtISO, parseDate } from '../../
 import { notificationCenterCounts, notificationCenterItems } from '../../notifications/notificationCenterItems.js';
 import {
   URGENCY_BANDS, availablePeople, baselineSlips, deliveryDensity, dependencyRisks, floatRanking, isLate, isOpen,
-  labelBreakdown, nextRecurrences, numberCards, onTimeDelivery, openMilestones, percent, planCurve, projectHealth, startingSoon,
+  labelBreakdown, nextRecurrences, numberCards, onTimeDelivery, openMilestones, percent, planCurve, planStanding, projectHealth, startingSoon,
   teamLoad, todayPlan, unitLoad, urgencyMatrix, weeklyDeliveries
 } from '../homeMetrics.js';
-import { CORE_HYGIENE_CHECK_IDS, selectOverdueAging, selectPlanHygiene } from '../planHealth.js';
+import { selectOverdueAging, selectPlanHygiene } from '../planHealth.js';
 import { STATUS_DISTRIBUTION_BUCKETS, selectStatusDistribution } from '../statusDistribution.js';
 import { sortByDue } from '../horizon.js';
 import { ColumnRow, CurveChart, DensityChart, HealthChart, LoadChart, MonthCalendar, SlipChart, StatusChart, TrendChart, UrgencyMatrix } from './charts.jsx';
@@ -42,9 +42,9 @@ function AgingColumns({ model }) {
 const behind = (rows) => rows.filter((row) => row.done < row.expectedCount).length;
 
 /* Tablo görünümünün sütunları; süzgeç türü sütunun taşıdığı değerden bellidir. */
-const text = (key, label, value) => ({ key, label, type: 'text', value });
-const count = (key, label, value, options) => ({ key, label, type: 'number', value, align: 'number', firstSort: 'desc', ...options });
-const share = (key, label, value) => count(key, label, value, { unit: '%', render: (row) => `%${value(row)}` });
+export const text = (key, label, value) => ({ key, label, type: 'text', value });
+export const count = (key, label, value, options) => ({ key, label, type: 'number', value, align: 'number', firstSort: 'desc', ...options });
+export const share = (key, label, value) => count(key, label, value, { unit: '%', render: (row) => `%${value(row)}` });
 const day = (key, label, value) => ({ key, label, type: 'date', value, align: 'number', render: (row) => (value(row) ? fmt(value(row)) : '—') });
 const state = (key, label, value, order, options) => ({
   key, label, type: 'multi', value, order, options,
@@ -53,11 +53,11 @@ const state = (key, label, value, order, options) => ({
 const statusOption = (id) => ({ label: STATUS_DISTRIBUTION_BUCKETS.find((bucket) => bucket.id === id).label, icon: <StatusIcon id={id} /> });
 
 /**
- * Bileşenlerin görünümü. `select` sayfanın ortak verisinden modeli kurar,
+ * Ana sayfa bileşenlerinin görünümü. `select` sayfanın ortak verisinden modeli kurar,
  * `finding` başlıkta okunan tek cümlelik bulgudur, `about` ölçünün tanımıdır.
  * `table` olan bileşen aynı sayıları tablo olarak da gösterir.
  */
-export const WIDGET_VIEWS = Object.freeze({
+export const HOME_VIEWS = Object.freeze({
   counts: {
     bare: true,
     View: NumberCards,
@@ -160,15 +160,16 @@ export const WIDGET_VIEWS = Object.freeze({
     View: CurveChart,
     select: ({ tasks, today }) => {
       const curve = planCurve(tasks, today);
-      return { curve, now: curve?.points.find((point) => point.offset === curve.todayOffset) || curve?.points.findLast((point) => point.actual != null) || null };
+      return { curve, standing: planStanding(tasks, today), now: curve?.points.findLast((point) => point.actual != null) || null };
     },
-    finding: ({ now }) => {
+    finding: ({ now, standing: { gap } }) => {
       if (!now) return 'Plan tarihi yeterli değil';
-      const gap = (now.actual || 0) - now.planned;
       return gap === 0 ? 'Plan ile gerçekleşen aynı noktada' : `Planın ${Math.abs(gap)} iş ${gap < 0 ? 'gerisinde' : 'önünde'}`;
     },
     legend: [['is-plan', 'Planlanan'], ['is-done', 'Tamamlanan']],
-    about: ({ curve }) => `Planlanan ve gerçekleşen bitişlerin birikimli sayısı.${curve?.unplanned ? ` Planlanan bitişi olmayan ${curve.unplanned} görev plan eğrisine girmez.` : ''}`,
+    about: ({ standing }) => ['Planlanan ve gerçekleşen bitişlerin birikimli sayısı.',
+      standing.undated > 0 && `Bitiş tarihi girilmemiş ${standing.undated} tamamlanmış görev çizgide yer almaz ama bitmiş sayılır.`,
+      standing.unplanned > 0 && `Planlanan bitişi olmayan ${standing.unplanned} görev bu karşılaştırmaya girmez.`].filter(Boolean).join(' '),
     table: ({ curve }) => ({
       rows: curve?.points || [],
       columns: [
@@ -326,7 +327,7 @@ export const WIDGET_VIEWS = Object.freeze({
   hygiene: {
     View: HygieneList,
     fluid: true,
-    select: ({ tasks, people, planDetails }) => ({ hygiene: selectPlanHygiene(tasks, people, planDetails ? null : CORE_HYGIENE_CHECK_IDS) }),
+    select: ({ tasks, people }) => ({ hygiene: selectPlanHygiene(tasks, people) }),
     finding: ({ hygiene }) => {
       const gaps = hygiene.openCount - hygiene.cleanCount;
       return gaps ? `${gaps} açık işin kaydı eksik` : 'Eksik kayıt yok';
@@ -351,6 +352,7 @@ export const WIDGET_VIEWS = Object.freeze({
     select: ({ tasks, schedule, historyMissing }) => ({ rows: floatRanking(tasks, schedule), historyMissing }),
     finding: ({ rows, historyMissing }) => {
       if (historyMissing) return 'Kritik yol için eski görevleri yükleyin';
+      if (!rows.length) return 'Kritik yol hesaplanamadı';
       const critical = rows.filter((row) => row.critical).length;
       return critical ? `${critical} açık iş kritik yolda` : 'Kritik yolda açık iş yok';
     },

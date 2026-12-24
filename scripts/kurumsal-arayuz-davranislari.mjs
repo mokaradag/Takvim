@@ -19,7 +19,8 @@ export async function sentetikOturum(context) {
   }));
   const hareketler = snapshot.tasks.slice(0, 12).map((gorev, i) => ({
     id: String(i + 1), taskId: gorev.id, taskTitle: gorev.task, taskAvailable: true,
-    occurredAt: zaman, actorName: 'Sentetik Kullanıcı', projectName: gorev.proje, changes: ['Başlık güncellendi']
+    occurredAt: zaman, actorId: '950001', actorName: 'Sentetik Kullanıcı', projectName: gorev.proje, kind: 'updated', detailsLimited: false,
+    parts: [{ field: 'task', label: 'Görev adı', before: 'Eski ad', after: gorev.task }]
   }));
   const yanitlar = {
     'auth/status': { authenticated: true },
@@ -187,6 +188,8 @@ export async function sayfayiAc(page, id, etiket) {
   await page.locator(`.app[data-view="${id}"] .content-${id}`).waitFor();
   assert.equal(await dugme.getAttribute('aria-current'), 'page');
 }
+
+const yoneticiRaporunuAc = (page) => sayfayiAc(page, 'yonetici-raporu', 'Yönetici Raporu');
 
 export async function ayarAnahtari(page) {
   await ayarBolumu(page, 'Görev ve takvim');
@@ -514,12 +517,21 @@ export async function yatayTasmaOlcumu(page) {
 }
 
 export async function darRapor(page) {
-  const altBaslik = page.locator('.card-head-sub').filter({ hasText: /En eski.*ortalama/i }).first();
-  await altBaslik.waitFor();
-  assert.ok(await altBaslik.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1),
-    'Gecikme ölçümleri ipucuna gerek kalmadan okunabilmeli.');
+  // Her rapor sayfasında ölçü ve bulgu dar ekranda kesilmeden okunur; bileşenler tek sütuna iner.
+  const secim = page.getByRole('group', { name: 'Rapor sayfası' });
+  for (const ad of ['Teslim', 'Risk', 'Projeler', 'Genel']) {
+    await secim.getByRole('button', { name: ad, exact: true }).click();
+    await page.locator('.widget-board .widget').first().waitFor();
+    const sorunlar = await page.evaluate(() => {
+      const kesik = [...document.querySelectorAll('.widget-head :is(h3, p), .number-card :is(b, span)')]
+        .filter((el) => getComputedStyle(el).overflow !== 'visible' && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1));
+      const sol = new Set([...document.querySelectorAll('.widget')].map((el) => Math.round(el.getBoundingClientRect().left)));
+      return { kesik: kesik.map((el) => el.textContent), sutun: sol.size };
+    });
+    assert.deepEqual(sorunlar, { kesik: [], sutun: 1 }, `${ad} sayfası dar ekranda okunabilmeli.`);
+  }
   await sayfayiAc(page, 'ozet', 'Ana sayfa');
-  await page.locator('.home-head').getByRole('button', { name: 'Ekibim' }).click();
+  await page.locator('.board-head').getByRole('button', { name: 'Ekibim' }).click();
   const kart = page.locator('[data-widget="projects"]');
   const tablo = kart.locator('table');
   await tablo.waitFor();
@@ -722,8 +734,10 @@ export async function kisaGorevTablosu(page) {
 
 export async function kisaHareketler(page) {
   await page.getByRole('tab', { name: 'Görev Hareketleri' }).click();
-  const gorev = page.locator('.activity-scroll tbody').getByRole('button').first();
+  const gorev = page.locator('.activity-row .activity-task').first();
   await erisVeTikla(page, gorev);
+  const gecmis = page.getByRole('dialog', { name: /geçmişi$/u });
+  await gecmis.getByRole('button', { name: 'Görevi aç' }).click();
   await gorevAyrintisi(page);
 }
 
@@ -1587,8 +1601,7 @@ async function raporStudyosunda(page, url, denetle, { kaynaklar = false } = {}) 
       return route.fallback();
     });
     await page.reload();
-    await sayfayiAc(page, 'rapor', 'Raporlar');
-    await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
+    await yoneticiRaporunuAc(page);
     await denetle();
   });
 }
@@ -1852,8 +1865,7 @@ async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agG
       }
     });
     await page.reload();
-    await sayfayiAc(page, 'rapor', 'Raporlar');
-    await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
+    await yoneticiRaporunuAc(page);
     await page.getByRole('heading', { name: 'Rapor yapısı ve kaynak yerleşimi' }).waitFor();
     await denetle({ advance, deps });
   });
@@ -2176,10 +2188,9 @@ export async function raporYapisiKaynakAtama(page, { url, cikti, senaryo }) {
     await page.route(taslakYolu, geciktir);
     try {
       await page.reload();
-      await sayfayiAc(page, 'rapor', 'Raporlar');
       await Promise.all([
         page.waitForRequest((request) => request.method() === 'GET' && taslakYolu.test(request.url()), { timeout: 15000 }),
-        page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click()
+        yoneticiRaporunuAc(page)
       ]);
       const kapsam = page.getByRole('combobox', { name: 'Yetkili kapsam', exact: true });
       await kapsam.selectOption('proje');
@@ -2486,8 +2497,7 @@ export async function raporYapisiEskimisYerlesim(page, { url, cikti, senaryo }) 
       'Gönderilmemiş dışlama tarayıcı ayrılma uyarısını etkinleştirmeli.');
     const studyoyaDon = async () => {
       await sayfayiAc(page, 'ozet', 'Ana sayfa');
-      await sayfayiAc(page, 'rapor', 'Raporlar');
-      await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
+      await yoneticiRaporunuAc(page);
     };
     await studyoyaDon();
     assert.equal(await wordYerlesimi.inputValue(), 'haric', 'İlk üretimden önce gezinince belge kararı korunmalı.');
@@ -2665,10 +2675,9 @@ export async function raporYapisiOncekiTaslak(page, { url, cikti, senaryo }) {
     const uygula = panel.getByRole('button', { name: 'Uygula ve bölümü kapat' });
     try {
       await sayfayiAc(page, 'ozet', 'Ana sayfa');
-      await sayfayiAc(page, 'rapor', 'Raporlar');
       await Promise.all([
         page.waitForRequest((request) => request.method() === 'GET' && eski.test(request.url())),
-        page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click()
+        yoneticiRaporunuAc(page)
       ]);
       assert.equal(await anahtar.isDisabled(), true);
     } finally {
@@ -2824,18 +2833,17 @@ export async function raporYapisiPortfoy(page, { url, cikti, senaryo }) {
 }
 
 export async function raporGrafikOdagi(page) {
-  const bilgi = (baslik) => page.locator('.card-head-wrap').filter({ hasText: baslik }).getByRole('button', { name: 'Bilgi' });
-  const akis = bilgi('Birikimli Akış Diyagramı');
-  const hiz = bilgi('Haftalık iş hızı');
-  await akis.focus();
+  const grafik = page.locator('[data-widget="curve"]').getByRole('slider');
+  await grafik.focus();
+  await page.keyboard.press('ArrowLeft');
+  const ipucu = page.locator('[data-widget="curve"] .viz-tip');
+  await ipucu.waitFor();
+  const kutu = await ipucu.boundingBox();
+  const { width, height } = page.viewportSize();
+  assert.ok(kutu.x >= 0 && kutu.y >= 0 && kutu.x + kutu.width <= width + 1 && kutu.y + kutu.height <= height + 1, 'Klavyeyle açılan değer penceresi ekranda kalmalı.');
   await page.keyboard.press('Tab');
-  assert.ok(await hiz.evaluate((el) => el === document.activeElement), 'Tab, haftalık iş hızı bilgi düğmesine ulaşmalı.');
-  assert.ok(await hiz.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return [r.left + 2, r.right - 2].every((x) => el.contains(document.elementFromPoint(x, (r.top + r.bottom) / 2)));
-  }), 'Haftalık iş hızı bilgi düğmesinin iki kenarı da görünür olmalı.');
+  assert.ok(await grafik.evaluate((el) => el !== document.activeElement), 'Grafik klavye odağını tutmamalı.');
 }
-
 
 export async function tekerlekYapisikAlan(page) {
   const duzenek = page.locator('#kabul-tekerlek-alani');
@@ -4057,8 +4065,7 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     const grafik = page.locator('[data-ers-yer="oncelikler:grafik.1"]');
     const ac = async () => {
       await page.reload();
-      await sayfayiAc(page, 'rapor', 'Raporlar');
-      await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
+      await yoneticiRaporunuAc(page);
       await grafik.locator('.ers-rc-chart').waitFor({ timeout: 12000 });
     };
     const kaydet = async (islem) => {
@@ -4565,10 +4572,9 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
       sonAkis = await bolumAkisi(page, faaliyet);
     }
     await page.reload();
-    await sayfayiAc(page, 'rapor', 'Raporlar');
     const okuma = page.waitForResponse((response) => response.request().method() === 'GET'
       && new URL(response.url()).pathname.endsWith('/executive/drafts/' + sonTaslakKimligi.get(page)));
-    await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
+    await yoneticiRaporunuAc(page);
     const { taslak } = await (await okuma).json();
     const kayit = taslak.belge.bolumler.find((section) => section.kimlik === faaliyet);
     if (haftalik) {
@@ -5354,8 +5360,7 @@ export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
     // (17–18) Kayıt ve yeniden açma.
     await page.getByText('Kaydedildi', { exact: true }).first().waitFor({ timeout: 20000 });
     await page.reload();
-    await sayfayiAc(page, 'rapor', 'Raporlar');
-    await page.getByRole('tab', { name: 'Yönetici Raporu', exact: true }).click();
+    await yoneticiRaporunuAc(page);
     await page.getByRole('button', { name: /^3\. Düzenle/u }).click();
     const editor = page.locator(`#ers-editor-${bolum}`);
     await editor.waitFor({ timeout: 20000 });

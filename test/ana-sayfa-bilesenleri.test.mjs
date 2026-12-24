@@ -8,23 +8,25 @@ import { button, click, columnFilter, key, mountDom } from './helpers/clientDomH
 import { CLIENT_STATE } from './helpers/clientComponentHarness.mjs';
 import { filterState } from './helpers/columnFilterFixtures.mjs';
 import { columnOptions, matchesColumn, matchesColumns, sortByColumn } from '../src/components/tableColumns.js';
-import {
-  HOME_WIDGETS, READY_LAYOUTS, WIDGET_GROUPS, addWidget, homeLayoutFor, matchReadyLayout, moveWidget, readyLayout, removeWidget,
-  resizeWidget, storeHomeLayout, widgetAvailable, widgetById
-} from '../src/features/dashboard/homeLayout.js';
+import { HOME_CATALOG } from '../src/features/dashboard/homeLayout.js';
+import { READY_LAYOUTS, moveWidget, removeWidget } from '../src/features/dashboard/widgetCatalog.js';
 import {
   availablePeople, baselineSlips, dependencyRisks, deliveryDensity, floatRanking, healthLevel, labelBreakdown, monthGrid, nextRecurrences, numberCards,
-  onTimeDelivery, openMilestones, planCurve, projectHealth, startingSoon, teamLoad, todayPlan, unitLoad, urgencyMatrix, weeklyDeliveries
+  onTimeDelivery, openMilestones, planCurve, planStanding, projectHealth, startingSoon, teamLoad, todayPlan, unitLoad, urgencyMatrix, weeklyDeliveries
 } from '../src/features/dashboard/homeMetrics.js';
 import { WIDGET_STYLES, resolveWidgetStyle } from '../src/features/dashboard/widgetStyles.js';
 import { TWEAK_DEFAULTS, mergeTweakPreferences } from '../src/lib/tweaks-defaults.js';
 
 const { DashboardView } = await import('../src/features/dashboard/DashboardView.jsx');
 const { TaskBreakdown } = await import('../src/features/dashboard/TaskBreakdown.jsx');
-const { WIDGET_VIEWS } = await import('../src/features/dashboard/widgets/index.jsx');
+const { HOME_VIEWS } = await import('../src/features/dashboard/widgets/index.jsx');
 const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const {
+  groups: WIDGET_GROUPS, widgets: HOME_WIDGETS, addWidget, available: widgetAvailable, layoutFor: homeLayoutFor, matchReadyLayout, readyLayout,
+  resizeWidget, storeLayout: storeHomeLayout, widgetById
+} = HOME_CATALOG;
 const FOCUSES = ['mine', 'team', 'projects'];
 // 16 Eylül 2026, çarşamba.
 const TODAY = new Date(2026, 8, 16);
@@ -35,7 +37,7 @@ const ids = (items) => items.map((item) => item.id);
 test('katalogdaki her bileşenin görünümü, grubu ve geçerli boyları vardır', () => {
   const groups = new Set(ids(WIDGET_GROUPS));
   assert.equal(new Set(ids(HOME_WIDGETS)).size, HOME_WIDGETS.length);
-  assert.deepEqual(Object.keys(WIDGET_VIEWS).sort(), ids(HOME_WIDGETS).sort());
+  assert.deepEqual(Object.keys(HOME_VIEWS).sort(), ids(HOME_WIDGETS).sort());
   for (const item of HOME_WIDGETS) {
     assert.ok(groups.has(item.group), item.id);
     assert.ok(item.sizes.length, item.id);
@@ -88,11 +90,11 @@ test('taşıma, boyutlandırma, ekleme ve kaldırma yeni liste döndürür', () 
   assert.deepEqual(ids(items), ['counts', 'horizon', 'upcoming']);
 });
 
-test('kişi kırılımı kendi işlerinde, plan bileşenleri plan ayrıntıları kapalıyken sunulmaz', () => {
-  assert.equal(widgetAvailable(widgetById('workload'), { focus: 'mine' }), false);
-  assert.equal(widgetAvailable(widgetById('workload'), { focus: 'team' }), true);
-  assert.equal(widgetAvailable(widgetById('dependencies'), { focus: 'team', planDetails: false }), false);
-  assert.equal(widgetAvailable(widgetById('dependencies'), { focus: 'team', planDetails: true }), true);
+test('kişi kırılımı kendi işlerinde sunulmaz; plan bileşenleri görev penceresinin tercihinden bağımsızdır', () => {
+  assert.equal(widgetAvailable(widgetById('workload'), 'mine'), false);
+  assert.equal(widgetAvailable(widgetById('workload'), 'team'), true);
+  for (const focus of FOCUSES) assert.equal(widgetAvailable(widgetById('dependencies'), focus), true);
+  assert.doesNotMatch(read('src/features/dashboard/DashboardView.jsx'), /planDetails/);
 });
 
 test('bileşen biçimi Levha ile açılır; tanınmayan tercih Levha sayılır', () => {
@@ -191,12 +193,13 @@ test('tekrar serisinin yalnızca sıradaki açık yinelemesi gösterilir', () =>
 });
 
 test('plan eğrisi gelecekte gerçekleşen değer uydurmaz', () => {
-  const curve = planCurve([
+  const tasks = [
     work('a', { status: 'done', plannedFinish: '2026-09-10', actualFinish: '2026-09-11' }),
     work('b', { plannedFinish: '2026-10-10' }),
     work('c', {})
-  ], TODAY);
-  assert.equal(curve.unplanned, 1);
+  ];
+  const curve = planCurve(tasks, TODAY);
+  assert.equal(planStanding(tasks, TODAY).unplanned, 1);
   assert.equal(curve.points.at(-1).planned, 2);
   assert.equal(curve.points.at(-1).actual, null);
   assert.equal(curve.points.find((point) => point.offset === curve.todayOffset).actual, 1);
@@ -363,13 +366,13 @@ test('düzenleme panelinden hazır düzen, biçim ve bileşen seçilir; düzenle
   try {
     click(button('Düzenle', home.host));
     assert.equal(home.host.querySelector('[data-widget="counts"] .widget-body').hasAttribute('inert'), true);
-    const panel = home.host.querySelector('.home-edit');
+    const panel = home.host.querySelector('.widget-catalog');
     click(button('Plan eğrisi', panel));
     home.refresh();
     assert.equal(home.saved.at(-1), 'projects:counts,curve');
     click(button('Karo', panel));
     home.refresh();
-    assert.equal(home.host.querySelector('.home-board').dataset.widgetStyle, 'karo');
+    assert.equal(home.host.querySelector('.widget-board').dataset.widgetStyle, 'karo');
     click(button('Sade', panel));
     home.refresh();
     assert.deepEqual(home.order(), ids(readyLayout('projects', 'plain')));
@@ -424,7 +427,7 @@ test('son bileşen kaldırılınca odak boş sayfanın açıklamasına geçer', 
     click(button('Durum dağılımı: kaldır', home.host));
     home.refresh();
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    assert.equal(document.activeElement, home.host.querySelector('.home-empty'));
+    assert.equal(document.activeElement, home.host.querySelector('.widget-board-empty'));
   } finally { home.unmount(); }
 });
 
@@ -513,7 +516,7 @@ test('bağımlılık payında hafta sonu boşluk ve çakışma üretmez', () => 
 });
 
 test('eksik geçmişte kritik kart sıfır kritik iş ilan etmez', () => {
-  const card = WIDGET_VIEWS.critical;
+  const card = HOME_VIEWS.critical;
   assert.match(card.finding(card.select({ tasks: [], historyMissing: true })), /eski görevleri yükleyin/);
 });
 
@@ -522,7 +525,7 @@ test('en erken başlangıçtan önceki pazar sıfır iş günü farkında da ihl
   const risks = dependencyRisks(tasks, tasks, new Date(2026, 11, 17));
   assert.equal(risks[0].gapDays, 0);
   assert.equal(risks[0].early, true);
-  assert.match(WIDGET_VIEWS.dependencies.finding({ risks }), /1 geçiş çakışıyor/);
+  assert.match(HOME_VIEWS.dependencies.finding({ risks }), /1 geçiş çakışıyor/);
 });
 
 test('çerçeve dışındaki görev müsait günleri azaltmaz ve aynı görev iki defa sayılmaz', () => {

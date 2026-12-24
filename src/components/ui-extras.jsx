@@ -1,5 +1,5 @@
 'use client';
-/* Ek arayüz öğeleri: Tooltip, InfoButton, AnimatedNumber, ColumnFilter, AnimatedBar, ChartTooltip.*/
+/* Ek arayüz öğeleri: Tooltip, InfoButton, ColumnFilter, AnimatedBar, ChartTooltip.*/
 import React, { useCallback as useCb, useState as useSx, useEffect as useEx, useLayoutEffect as useLx, useRef as useRx, useId as useIx } from 'react';
 import ReactDOM from 'react-dom';
 import { FOCUSABLE_SELECTOR, keyboardOwnedElsewhere, modalTrapDepth } from '../hooks/useModalFocusTrap.js';
@@ -254,56 +254,6 @@ export function InfoButton({ title, children, icon, size = 13, corner = false, a
       </button>
     </Tooltip>
   );
-}
-
-// CardHead: kart başlığı, bilgi düğmesi ve sağdaki denetimler.
-export function CardHead({ icon, title, subtitle, info, infoTitle, infoAccent, infoIcon, right, children }) {
-  return (
-    <div className="card-head-wrap" style={{ marginBottom: 14 }}>
-      <div className="row card-head-row">
-        <div className="col card-head-copy">
-          <div className="card-title" style={{ margin: 0 }}>
-            {icon}
-            {/* Bilgi düğmesi başlık metninin içinde, son sözcüğün ardındadır:
-                başlık iki satıra kırılsa da metne bitişik kalır. */}
-            <span>{title}{info && <>{' '}<InfoButton title={infoTitle || title} icon={infoIcon} accent={infoAccent}>{info}</InfoButton></>}</span>
-            {children}
-          </div>
-          {/* Alt başlık tek satırdır; kırpılırsa tam metin ipucunda okunur. */}
-          {subtitle && <div className="card-head-sub" title={typeof subtitle === 'string' ? subtitle : undefined}>{subtitle}</div>}
-        </div>
-        {right && <div className="row" style={{ gap: 6 }}>{right}</div>}
-      </div>
-    </div>
-  );
-}
-
-// AnimatedNumber açılışta ve değer değişince sayarak ilerler.
-export function AnimatedNumber({ value, duration = 700, format, suffix = '' }) {
-  const [v, setV] = useSx(0);
-  const startRef = useRx(0);
-  const fromRef = useRx(0);
-  const rafRef = useRx();
-
-  useEx(() => {
-    cancelAnimationFrame(rafRef.current);
-    fromRef.current = v;
-    startRef.current = performance.now();
-    const tick = (t) => {
-      const e = Math.min(1, (t - startRef.current) / duration);
-      const eased = 1 - Math.pow(1 - e, 3);
-      const cur = fromRef.current + (value - fromRef.current) * eased;
-      setV(cur);
-      if (e < 1) rafRef.current = requestAnimationFrame(tick);
-      else setV(value);
-    };
-    rafRef.current = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafRef.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-
-  const shown = format ? format(v) : (Number.isInteger(value) ? Math.round(v) : v.toFixed(1));
-  return <span className="tabular">{shown}{suffix}</span>;
 }
 
 /**

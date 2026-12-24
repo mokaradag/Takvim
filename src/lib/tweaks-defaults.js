@@ -10,8 +10,12 @@ export const TWEAK_DEFAULTS = {
   // Yalnızca açılış görünümüdür; görülebilen görevleri sunucu yetkisi belirler.
   homeFocus: 'auto',
   // Ana sayfa düzeni: yalnızca değiştirilen odakların bileşenleri, kısa metin
-  // olarak (bkz. features/dashboard/homeLayout.js). Boşken hazır düzen gelir.
+  // olarak (bkz. features/dashboard/widgetCatalog.js). Boşken hazır düzen gelir.
   homeLayout: '',
+  // Raporlar'ın dört sayfasının düzeni; aynı biçimde saklanır.
+  reportLayout: '',
+  // Görev Hareketleri: akis | defter (bkz. features/reports/activities/activityViews.js).
+  activityView: 'akis',
   // Bileşen biçimi: levha | karo | sayfa.
   widgetStyle: 'levha',
   // Görev penceresi: yan | orta | bolunmus (bkz. features/task-detail/taskWindowLayout.js).

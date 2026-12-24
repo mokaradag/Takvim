@@ -162,8 +162,9 @@ export function NumberTip({ rows }) {
   );
 }
 
-export function EmptyNote({ children }) {
-  return <p className="widget-empty"><Icons.Check size={16} aria-hidden="true" />{children}</p>;
+export function EmptyNote({ missing = false, children }) {
+  const Icon = missing ? Icons.Info : Icons.Check;
+  return <p className={`widget-empty${missing ? ' is-missing' : ''}`}><Icon size={16} aria-hidden="true" />{children}</p>;
 }
 
 /** Yük parçaları her kişi ve birim grafiğinde aynı sıradadır. */

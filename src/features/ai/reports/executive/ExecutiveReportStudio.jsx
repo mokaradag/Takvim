@@ -291,16 +291,22 @@ function rememberPlacement(owner, config, session, decided, structureEdits, chan
     yapi: config.yapi, closed: config.yazim.kapali_bolumler, draftId, confirmed };
 }
 
-export default function ExecutiveReportStudio({ active = true, onEditorChromeChange }) {
+const NO_RUN = () => {};
+
+/**
+ * `active`: sayfa görünür. Üretim sürerken sayfadan çıkılırsa Stüdyo bağlı kalır ve durumu `onRunChange` ile
+ * (`running`, `ready`, `failed`) bildirir; sonuç görüldüğünde bildirim `null` olur.
+ */
+export default function ExecutiveReportStudio({ active = true, onRunChange = NO_RUN }) {
   const { session, currentUser } = useAppState();
   const owner = String(session?.dataMode ?? '').toLowerCase() === 'actual' && currentUser?.id != null
     ? String(currentUser.id) : null;
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
-  return <StudioSession key={owner ?? 'demo'} owner={owner} ownerRef={ownerRef} active={active} onEditorChromeChange={onEditorChromeChange} />;
+  return <StudioSession key={owner ?? 'demo'} owner={owner} ownerRef={ownerRef} active={active} onRunChange={onRunChange} />;
 }
 
-function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
+function StudioSession({ owner, ownerRef, active, onRunChange }) {
   const actualMode = owner !== null;
   const [options, setOptions] = useState({ loading: true, data: null, error: null });
   const [optionsAttempt, setOptionsAttempt] = useState(0);
@@ -1279,6 +1285,17 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
 
   const cancelGeneration = useCallback(() => generationRef.current?.abort(), []);
 
+  const generating = generation !== null;
+  const failed = notice?.ton === 'hata';
+  useEffect(() => {
+    onRunChange((run) => {
+      if (generating) return 'running';
+      if (active) return null;
+      return run === 'running' ? (failed ? 'failed' : 'ready') : run;
+    });
+  }, [active, failed, generating, onRunChange]);
+  useEffect(() => () => onRunChange(null), [onRunChange]);
+
   const recoverGeneration = useCallback(async (draftId) => {
     if (generationRef.current || preparingGeneration.current || discardRef.current || restoreRef.current || sourcesRef.current.yukleniyor) return;
     const request = ++stageRequest.current;
@@ -1967,7 +1984,7 @@ function StudioSession({ owner, ownerRef, active, onEditorChromeChange }) {
           onSourceFailure: handleSourceFailure,
           refreshRefinementQuota, onRestore: restoreRevision, restoring, historyPending: saveState.pending || saveState.saving,
           historySaveError: saveState.error && !saveState.saving,
-          onNext: (event) => goTo('incele', event?.currentTarget), onConfigure: (event) => goTo('yapilandir', event?.currentTarget), announce, onEditorChromeChange, onKeepIssue: draft.incelemeEski ? undefined : setIssueKept
+          onNext: (event) => goTo('incele', event?.currentTarget), onConfigure: (event) => goTo('yapilandir', event?.currentTarget), announce, onKeepIssue: draft.incelemeEski ? undefined : setIssueKept
         }} /></div>}
       {stage === 'incele' && draft && doc && <StudioReview active={active} draft={draft} doc={invalid ? doc : draft.belge} readOnly={readOnly || Boolean(draft.incelemeEski)} invalid={invalid}
         onReviewed={setReviewed} onApprove={approve} onKeepIssue={setIssueKept} onEdit={(event) => goTo('duzenle', event?.currentTarget)} />}

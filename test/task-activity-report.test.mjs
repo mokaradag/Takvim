@@ -76,6 +76,36 @@ test('alan farkları Türkçe iş diline çevrilir; tek kaydetmedeki tekrarlar n
   assert.equal(taskActivityChanges([event(3, { BeforeJson: '{broken', AfterJson: '{}' })]).changes[0], 'Görev güncellendi');
 });
 
+test('alan parçaları önceki ve sonraki değeri ayrı taşır; yalnız istendiğinde üretilir', () => {
+  const people = new Map([['1', 'Mehmet'], ['2', 'Ahmet']]);
+  const parts = (events, options = {}) => taskActivityChanges(events, people, { includeFieldParts: true, ...options }).parts
+    .map(({ field, label, before, after }) => [field, label, before, after]);
+  const update = event(1, { BeforeJson: JSON.stringify({ Priority: 'medium', TargetFinish: '2026-09-10', Description: null, assigneeIds: [1], RecurrenceRule: 'a' }),
+    AfterJson: JSON.stringify({ priority: 'medium', targetFinish: null, description: 'Yeni', assigneeIds: [2], RecurrenceRule: 'b' }) });
+  assert.deepEqual(parts([update]).sort(), [
+    ['assigneeIds', 'Sorumlu çıkarıldı', 'Mehmet', null],
+    ['assigneeIds', 'Sorumlu eklendi', null, 'Ahmet'],
+    ['description', 'Notlar', null, 'Yeni'],
+    ['recurrenceRule', 'Yineleme', null, 'Düzen değiştirildi'],
+    ['targetFinish', 'Termin', '10 Eyl 2026', null]
+  ].sort());
+  const created = event(2, { ActionCode: 'CREATE', BeforeJson: null, AfterJson: JSON.stringify({ Title: 'Yeni', Priority: 'high', TargetFinish: '2026-09-30', assigneeIds: [1] }) });
+  assert.deepEqual(parts([created]), [
+    ['priority', 'Öncelik', null, 'Yüksek'], ['targetFinish', 'Termin', null, '30 Eyl 2026'], ['assigneeIds', 'Sorumlu', null, 'Mehmet']
+  ]);
+  assert.equal('parts' in taskActivityChanges([update], people), false);
+});
+
+test('görülemeyen sorumlunun adı ve sicili alan parçalarına girmez', () => {
+  const people = new Map([['1', 'Mehmet']]);
+  const read = (overrides) => taskActivityChanges([event(1, overrides)], people, { includeFieldParts: true, restrictAssignees: true }).parts.filter((part) => part.field === 'assigneeIds');
+  const update = read({ BeforeJson: JSON.stringify({ assigneeIds: [1] }), AfterJson: JSON.stringify({ assigneeIds: [950999] }) });
+  assert.deepEqual(update.map((part) => part.before ?? part.after), ['Mehmet', 'Gizli sorumlu bilgisi değişti']);
+  const created = read({ ActionCode: 'CREATE', BeforeJson: null, AfterJson: JSON.stringify({ assigneeIds: [1, 950999] }) });
+  assert.deepEqual(created.map((part) => part.after), ['Mehmet', 'Gizli sorumlu bilgisi var']);
+  assert.doesNotMatch(JSON.stringify([update, created]), /950999/);
+});
+
 test('aynı kanonik duruma geçiş yapılandırılmış değişiklik üretmez', () => {
   const transition = event(4, {
     BeforeJson: JSON.stringify({ Title: 'Radar testleri', Status: 'blocked' }),

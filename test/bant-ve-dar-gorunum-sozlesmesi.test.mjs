@@ -23,9 +23,7 @@ test('zorunlu renk kipinde yerel seçim kutusu yerel oka döner; olağan temada 
 });
 
 test('başlıktaki rozetler ham veri rengi değil mürekkep belirteçlerini kullanır', () => {
-  const reports = read('src/features/reports/ReportsView.jsx');
   const widgets = read('src/app/styles/widgets.css');
-  assert.match(reports, /className="badge" style=\{\{ color: aging\.total \? 'var\(--status-overdue-ink\)' : 'var\(--status-done-ink\)' \}\}/);
   // Ana sayfada yazı yalnızca gecikmede renklenir ve mürekkep tonunu kullanır.
   assert.match(widgets, /\.is-late \{ color: var\(--status-overdue-ink\); \}/);
   // Ham durum rengi yalnızca simgede durur, yazıda değil.
@@ -35,11 +33,10 @@ test('başlıktaki rozetler ham veri rengi değil mürekkep belirteçlerini kull
 });
 
 test('rapor durum metinleri okunabilir mürekkep belirteçlerini kullanır', () => {
-  const reports = read('src/features/reports/ReportsView.jsx');
-  // Geciken sayısı yalnızca sıfırdan büyükse renklenir; biçim sınıftan gelir.
-  assert.match(reports, /row\.late > 0 \? <span className="report-late">/);
-  assert.match(read('src/app/styles/reports.css'), /\.report-late \{ color: var\(--status-overdue-ink\); \}/);
-  assert.match(reports, /Ort\. fark<\/span><span[^\n]*var\(--status-done-ink\)[^\n]*var\(--status-overdue-ink\)/);
+  const css = read('src/app/styles/reports.css');
+  assert.match(css, /\.is-measures \.number-card small\.is-late \{ color: var\(--status-overdue-ink\); \}/);
+  // Ham durum rengi yalnızca çizimde durur, yazıda değil.
+  assert.doesNotMatch(css, /[\s{;]color:\s*var\(--status-(?:overdue|done|progress|watch)\)/);
 });
 
 test('seçili hızlı süzgeç yumuşak seçim tonunu taşır', () => {

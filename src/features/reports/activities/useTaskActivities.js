@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { fetchTaskActivities } from '../../data/api/taskActivityClient.js';
-import { useSessionContext } from '../../state/hooks/index.js';
+import { fetchTaskActivities } from '../../../data/api/taskActivityClient.js';
+import { useSessionContext } from '../../../state/hooks/index.js';
 import { EMPTY_TASK_ACTIVITY_DATA as EMPTY, taskActivityQueryViewState } from './taskActivityQueryState.js';
 
 export function useTaskActivities(query, enabled) {

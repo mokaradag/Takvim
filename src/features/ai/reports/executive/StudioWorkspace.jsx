@@ -89,7 +89,7 @@ function scrollStudioSection(sectionId, reducedMotion, target = null) {
   scroller.scrollBy({ top: offset / scale, behavior: reducedMotion ? 'instant' : 'smooth' });
 }
 
-export default function StudioWorkspace({ visible = true, dismissForm, draft, doc, documentSaved, documentEpoch, onDocChange, readOnly, flushSave, onFailure, onInspectedSession, onSourceFailure, onRefinementQuota, refreshRefinementQuota, onRestore, restoring, historyPending, historySaveError, onNext, onConfigure = null, announce, onEditorChromeChange, onKeepIssue = null }) {
+export default function StudioWorkspace({ visible = true, dismissForm, draft, doc, documentSaved, documentEpoch, onDocChange, readOnly, flushSave, onFailure, onInspectedSession, onSourceFailure, onRefinementQuota, refreshRefinementQuota, onRestore, restoring, historyPending, historySaveError, onNext, onConfigure = null, announce, onKeepIssue = null }) {
   const views = useRef(new Map());
   const [viewRevision, setViewRevision] = useState(0);
   const updateSearchViews = useCallback(() => setViewRevision((revision) => revision + 1), []);
@@ -109,14 +109,6 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
   const restorePanelFocus = useRef(true);
   const focusAfterPanel = useRef(null);
   const [find, setFind] = useState({ open: false, query: '', replace: '', index: -1, navigation: 0 });
-  const canvasChromeRef = useRef(null);
-  const findOpen = find.open;
-  useLayoutEffect(() => {
-    if (!visible || !canvasChromeRef.current || !onEditorChromeChange) return undefined;
-    // Çubuk ve arama paneli ayrı ölçülür; kısa ekranda ortak kutu yerleşimden çıkar.
-    onEditorChromeChange(Array.from(canvasChromeRef.current.children));
-    return () => onEditorChromeChange(null);
-  }, [visible, findOpen, onEditorChromeChange]);
   const findNavigated = useRef(0);
   const [editorNotice, setEditorNotice] = useState('');
   const [refine, setRefine] = useState(null);
@@ -476,11 +468,11 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
   }, [inspectingSource, modalPanel, openFind, refine, visible]);
 
   useLayoutEffect(() => {
-    if (findOpen) return;
+    if (find.open) return;
     const target = restoredFindFocus.current;
     restoredFindFocus.current = null;
     if (target && document.activeElement === target) revealStudioElement(target);
-  }, [findOpen]);
+  }, [find.open]);
 
   const closeFind = () => {
     setFind((state) => ({ ...state, open: false }));
@@ -953,7 +945,7 @@ export default function StudioWorkspace({ visible = true, dismissForm, draft, do
 
     <div className="ers-canvas">
       {/* Kısa görünümde yalnızca Bul ve Değiştir denetimleri yapışkan kalır. */}
-      <div className="ers-canvas-chrome" ref={canvasChromeRef}>
+      <div className="ers-canvas-chrome">
       <div ref={toolbarRef} className="ers-toolbar" role="toolbar" aria-label="Biçim araç çubuğu" aria-controls={active ? `ers-editor-${active}` : undefined}>
         <button type="button" ref={outlineTrigger} className="ers-tool ers-outline-trigger" onClick={() => {
           if (!outlineOpen && find.open) closeFind();

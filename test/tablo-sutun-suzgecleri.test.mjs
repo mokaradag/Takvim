@@ -15,7 +15,7 @@ const { ReminderSettingsView } = await import('../src/features/reminders/Reminde
 const { DEFAULT_REMINDER_SETTINGS } = await import('../src/domain/reminders/reminderPolicy.js');
 const { countRangeText, parseCountRange } = await import('../src/domain/numbers/countRange.js');
 const { numericMatchesFilter } = await import('../src/components/numericMatchesFilter.js');
-const { TaskActivitiesView } = await import('../src/features/reports/TaskActivitiesView.jsx');
+const { TaskActivitiesView } = await import('../src/features/reports/activities/TaskActivitiesView.jsx');
 
 const wait = (ms = 0) => act(() => new Promise((resolve) => { setTimeout(resolve, ms); }));
 const table = (name) => [...document.querySelectorAll('table')].find((node) => (
@@ -152,14 +152,15 @@ test('olay geçmişinin başlıkları üstteki süzgeçlerle aynı sunucu sorgus
 });
 
 test('görev hareketlerinde bütün sütunlar sunucu sorgusunu daraltır', async (t) => {
-  const item = (id, taskId, taskTitle) => ({ id, taskId, taskTitle, taskAvailable: true, occurredAt: '2026-12-23T08:00:00Z', actorName: 'Ayşe', projectCode: 'PRJ', changes: ['Durum değişti'] });
+  const item = (id, taskId, taskTitle) => ({ id, taskId, taskTitle, taskAvailable: true, occurredAt: '2026-12-23T08:00:00Z', actorName: 'Ayşe', projectCode: 'PRJ', kind: 'updated', parts: [{ field: 'status', label: 'Durum', before: 'Yapılacak', after: null }] });
   const { requests } = await openTab(t, TaskActivitiesView, {
     items: [item('1', 'gorev-1', 'Radar testi'), item('2', 'gorev-2', 'Kule montajı')], total: 2, page: 0, pageSize: 25,
     summary: { tasks: 2, people: 1, completed: 0 }, scope: 'visible', canViewTeam: false, range: { from: '2026-12-23', to: '2026-12-23' },
     filters: { people: [], projects: [] },
-  }, { active: true }, { session: { dataMode: 'actual', sicil: '101', roles: [] }, actions: { openTask() {} } });
+  }, { active: true, view: 'defter' }, { session: { dataMode: 'actual', sicil: '101', roles: [] }, actions: { openTask() {} } });
   const activities = table('Görev hareketleri');
-  assert.deepEqual(headings(activities).map(([, filter]) => filter), Array(5).fill(true));
+  // Alan, Önce ve Sonra işlemin parçalarıdır; süzgeç işlemi seçen beş sütundadır.
+  assert.deepEqual(headings(activities).map(([, filter]) => filter), [...Array(5).fill(true), false, false, false]);
   assert.equal(columnFilter('Tarih / Saat').classList.contains('has-filter'), false);
   // Ad görünen sayfada değil bütün dönemde aranır: metin sunucuya gider.
   await narrow('Görev', ['kule'], 260);

@@ -318,6 +318,21 @@ body.high-contrast .sidebar {
   font-weight: 400;
 }
 
+/* Arka planda süren rapor üretiminin durumu. */
+.sidebar .nav-run {
+  display: inline-flex;
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+.sidebar .nav-run.is-running svg { animation: nav-run 1.6s linear infinite; }
+.sidebar .nav-run.is-ready { color: var(--status-done-ink); }
+.sidebar .nav-run.is-failed { color: var(--status-overdue-ink); }
+
+@keyframes nav-run {
+  to { transform: rotate(360deg); }
+}
+
 .sidebar-footer {
   flex: 0 0 auto;
   margin-top: 0;
@@ -438,7 +453,7 @@ body.high-contrast .sidebar {
    yardımcı satır, sürüm) tümüyle kaldırılır; etiketler saydamlaşır ve ray
    genişliği tarafından kırpılır. Gezinme bölgesi kalan GERÇEK yüksekliği
    alır ve yalnızca öğeler gerçekten sığmadığında kayar. */
-:where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) :is(.brand-copy, .nav-label, .nav-count, .cmd-trigger-label, .cmd-trigger .kbd, .searchable-select-value, .searchable-select-trigger > svg:last-child) {
+:where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) :is(.brand-copy, .nav-label, .nav-count, .nav-run, .cmd-trigger-label, .cmd-trigger .kbd, .searchable-select-value, .searchable-select-trigger > svg:last-child) {
   opacity: 0;
   transition: none;
 }

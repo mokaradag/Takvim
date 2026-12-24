@@ -5,8 +5,7 @@ import { InfoButton } from '../../../components/ui-extras.jsx';
 import { DataTable } from '../../../components/DataTable.jsx';
 import { useModalFocusTrap } from '../../../hooks/useModalFocusTrap.js';
 import { useSelectedTask } from '../../../state/hooks/index.js';
-import { sizeOf, widgetById } from '../homeLayout.js';
-import { WIDGET_VIEWS } from './index.jsx';
+import { sizeOf } from '../widgetCatalog.js';
 import { HiddenRowsContext, SelectContext, useHome } from './parts.jsx';
 
 /** Grafiğin tablosu; aynı sayılar, her sütunda sıralama ve süzgeçle. */
@@ -34,13 +33,12 @@ function Foot({ legend, hidden, name, onMore }) {
   );
 }
 
-function useWidget(id) {
+function useWidgetModel(view) {
   const home = useHome();
-  const view = WIDGET_VIEWS[id];
   const { select } = view;
   const model = useMemo(() => select(home), [select, home]);
   const resolve = (value) => (typeof value === 'function' ? value(model, home) : value);
-  return { home, view, model, name: widgetById(id).name, finding: resolve(view.finding), about: resolve(view.about) };
+  return { home, model, finding: resolve(view.finding), about: resolve(view.about) };
 }
 
 function Tools({ id, name, about, view, table, onTable, onEnlarge }) {
@@ -62,11 +60,12 @@ function Tools({ id, name, about, view, table, onTable, onEnlarge }) {
 }
 
 /**
- * Tek bir ana sayfa bileşeni. Başlıkta bileşenin adı ve o anki bulgusu okunur;
+ * Panodaki tek bir bileşen. Başlıkta bileşenin adı ve o anki bulgusu okunur;
  * tanım, tablo ve büyütme araçları üzerine gelince ya da odakla belirir.
  */
-export function WidgetCard({ id, size, onEnlarge, editing = false, dragging = false, controls = null }) {
-  const { view, model, name, finding, about } = useWidget(id);
+export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dragging = false, controls = null }) {
+  const { id, name } = widget;
+  const { model, finding, about } = useWidgetModel(view);
   const [table, setTable] = useState(false);
   const [hidden, setHidden] = useState(0);
   const { columns, rows } = sizeOf(size);
@@ -94,8 +93,9 @@ export function WidgetCard({ id, size, onEnlarge, editing = false, dragging = fa
 }
 
 /** Bileşenin geniş görünümü: satır sınırı olmadan, aynı tanım ve tabloyla. */
-export function WidgetWindow({ id, opener, onClose, blocked = false }) {
-  const { home, view, model, name, finding, about } = useWidget(id);
+export function WidgetWindow({ widget, view, opener, onClose, blocked = false }) {
+  const { id, name } = widget;
+  const { home, model, finding, about } = useWidgetModel(view);
   const [table, setTable] = useState(false);
   const ref = useRef(null);
   const restoreFocusRef = useRef(opener);

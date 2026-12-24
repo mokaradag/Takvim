@@ -23,7 +23,7 @@ const isMilestone = (task) => Boolean(task.milestone || task.isMilestone);
 export const percent = taskCompletionRate;
 const byText = (left, right) => String(left).localeCompare(String(right), 'tr');
 
-function groupBy(items, key) {
+export function groupBy(items, key) {
   const groups = new Map();
   for (const item of items) {
     const id = key(item);
@@ -210,11 +210,29 @@ export function planCurve(tasks, today, points = 16) {
     span,
     todayOffset,
     plannedTotal: planned.length,
-    unplanned: tasks.length - planned.length,
     points: [...days].sort((left, right) => left - right).map((offset) => {
       const day = addDays(start, offset);
       return { offset, date: day, planned: count(planned, day), actual: offset <= todayOffset ? count(actual, day) : null };
     })
+  };
+}
+
+/**
+ * Planlanan bitişi olan işlerin bugünkü durumu: bitmesi gereken ve biten.
+ * Bitiş tarihi girilmemiş tamamlanmış iş de bitmiştir; eğride yeri olmadığı için
+ * `undated` olarak ayrıca bildirilir ve geride sayılmaz.
+ */
+export function planStanding(tasks, today) {
+  const planned = tasks.filter((task) => task.plannedFinish);
+  const finished = planned.filter((task) => !isOpen(task));
+  const due = planned.filter((task) => diffDays(task.plannedFinish, today) <= 0).length;
+  return {
+    total: planned.length,
+    due,
+    done: finished.length,
+    gap: finished.length - due,
+    undated: finished.filter((task) => !taskCompletionDate(task)).length,
+    unplanned: tasks.length - planned.length
   };
 }
 
