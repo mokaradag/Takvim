@@ -272,7 +272,7 @@ export function RelEditor({ task, tasks, wbs = [], onChange, onUpdateTask, onOpe
           className={tab === 'predecessors' ? 'active' : ''}
           onClick={() => { setTab('predecessors'); setLinkError(null); }}
         >
-          Öncüller <span className="rel-tab-count">{deps.length}</span>
+          <Icons.ArrowLeft size={13} aria-hidden="true" />Öncüller <span className="rel-tab-count">{deps.length}</span>
         </button>
         <button
           type="button"
@@ -283,7 +283,7 @@ export function RelEditor({ task, tasks, wbs = [], onChange, onUpdateTask, onOpe
           title={!allowSuccessorEdits ? 'Ardıl ilişkilerini düzenleme yetkiniz yok.' : undefined}
           onClick={() => { setTab('successors'); setLinkError(null); }}
         >
-          Ardıllar <span className="rel-tab-count">{successors.length}</span>
+          <Icons.ArrowRight size={13} aria-hidden="true" />Ardıllar <span className="rel-tab-count">{successors.length}</span>
         </button>
       </div>
 

@@ -24,6 +24,9 @@
 }
 
 .settings-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   padding: 8px 12px;
   border: 0;
   border-radius: 7px;

@@ -607,9 +607,9 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
         )}
       </div>
       <div className="col-filter-foot">
-        <button className="btn ghost sm" onClick={clear}>Temizle</button>
+        <button className="btn ghost sm" onClick={clear}><Icons.Close size={13} aria-hidden="true" /> Temizle</button>
         <div style={{ flex: 1 }} />
-        <button className="btn primary sm" onClick={apply}>Uygula</button>
+        <button className="btn primary sm" onClick={apply}><Icons.Check size={13} aria-hidden="true" /> Uygula</button>
       </div>
     </div>
   );

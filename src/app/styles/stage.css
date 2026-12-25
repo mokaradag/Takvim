@@ -393,6 +393,10 @@
 .stage-steps .is-done { background: rgb(255 255 255); }
 
 .stage-next {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   min-width: 116px;
   height: 42px;
   padding: 0 22px;

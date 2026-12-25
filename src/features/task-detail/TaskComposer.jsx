@@ -151,7 +151,7 @@ export function TaskComposer({
           <h2 id="yeni-gorev-baslik">Yeni görev</h2>
           <div className="composer-view" ref={viewRef}>
             {onDefaultPlanDetailsChange && planDetailsOpen !== defaultPlanDetailsOpen && (
-              <button type="button" className="btn ghost sm" disabled={isSaving} title="Yeni görevler hep bu görünümle açılsın" onClick={saveDefaultView}>Varsayılan yap</button>
+              <button type="button" className="btn ghost sm" disabled={isSaving} title="Yeni görevler hep bu görünümle açılsın" onClick={saveDefaultView}><Icons.Pin size={13} aria-hidden="true" /> Varsayılan yap</button>
             )}
             <span className="composer-view-saved" role="status">
               {defaultSaved && planDetailsOpen === defaultPlanDetailsOpen && <><Icons.Check size={13} aria-hidden="true" />Varsayılan görünüm</>}
@@ -325,7 +325,7 @@ export function TaskComposer({
         <footer className="composer-foot">
           <AssigneeMailToggle checked={notifyAssignees} disabled={isSaving} onChange={setNotifyAssignees} />
           <div className="composer-actions">
-            <button type="button" className="btn" onClick={() => submit(onCreateNext)} disabled={isSaving}>Oluştur ve yenisine geç</button>
+            <button type="button" className="btn" onClick={() => submit(onCreateNext)} disabled={isSaving}><Icons.ArrowRight size={14} aria-hidden="true" /> Oluştur ve yenisine geç</button>
             <button type="button" className="btn primary" onClick={() => submit(onSave)} disabled={isSaving} aria-busy={isSaving}>
               {isSaving ? <Spinner size={13} /> : <Icons.Plus size={14} />} {isSaving ? 'Kaydediliyor…' : 'Oluştur'}
             </button>

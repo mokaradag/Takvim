@@ -403,7 +403,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
       {!value.oturum && listError && <div>
         <p>{listError}</p>
         <button ref={retryListRef} type="button" className="btn" aria-disabled={listing}
-          onClick={() => { if (!listing && !locked) setListAttempt((attempt) => attempt + 1); }}>Oturumları yeniden listele</button>
+          onClick={() => { if (!listing && !locked) setListAttempt((attempt) => attempt + 1); }}><Icons.Refresh size={14} aria-hidden="true" /> Oturumları yeniden listele</button>
       </div>}
       {!value.oturum && resumable.length > 0 && <details ref={previousListRef}>
         <summary ref={listSummaryRef}>Önceki kaynak oturumları ({resumable.length})</summary>
@@ -420,7 +420,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
               focusHeadingFrom(event.currentTarget);
               setProblems([]);
               update({ oturum: item.oturum, dogrulandi: false }, { edited: true });
-            }}>Oturumu aç</button>
+            }}><Icons.Maximize size={14} aria-hidden="true" /> Oturumu aç</button>
           </li>)}
         </ul>
       </details>}
@@ -450,7 +450,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
             focusHeadingFrom(event.currentTarget);
             controllerRef.current?.abort();
             setProgress({ verifying: true });
-          }}>Durdur</button>
+          }}><Icons.Stop size={14} aria-hidden="true" /> Durdur</button>
         </>}
       </div>}
     </div>
@@ -464,12 +464,12 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
           focusHeadingFrom(event.currentTarget);
           setProblems([]);
           if (!refreshRef.current) void refreshSession(value.oturum);
-        }}>Kaynak oturumunu yeniden denetle</button>)}
+        }}><Icons.Refresh size={14} aria-hidden="true" /> Kaynak oturumunu yeniden denetle</button>)}
       {!refreshing && <button type="button" className="btn" onClick={(event) => {
         focusHeadingFrom(event.currentTarget);
         adopt(null, { edited: true });
         setProblems([]);
-      }}>Oturum seçimini kaldır</button>}
+      }}><Icons.Close size={14} aria-hidden="true" /> Oturum seçimini kaldır</button>}
     </div>}
 
     {documents.length > 0 && <ul ref={listRef} className="ers-sources-list" aria-label="Yüklenen belgeler">
@@ -533,7 +533,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
         if (window.confirm('Bu oturumdaki tüm belgeler silinecek. Kaynaklara bağlı rapor taslakları da kullanılamaz olacak. Devam edilsin mi?')) {
           void remove(null, event.currentTarget);
         }
-      }}>Tümünü temizle</button>
+      }}><Icons.Trash size={14} aria-hidden="true" /> Tümünü temizle</button>
     </div>}
   </section>;
 }

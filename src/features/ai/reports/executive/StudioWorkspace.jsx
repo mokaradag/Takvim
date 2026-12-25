@@ -12,6 +12,7 @@ import { ComponentPanel, InsertMenu, LayoutPortals, insertionKey, useComposition
 import { clearComponentDrop, COMPONENT_SLOTS_TO_END, componentSlotPlacements, cursorPlacement, setComponentSlots } from './richTextEditor.js';
 import { defaultLayoutEntries, layoutAfterBlockRangeReplace, layoutAfterNarrativeReplace, normalizeLayoutPosition, ReportLayoutError } from '../../../../domain/ai/report/reportCompositionEditing.js';
 import { refineStudioDraft } from './studioClient.js';
+import { REFINE_ACTION_ICONS } from './studioIcons.js';
 import { StudioSectionPanel } from './StudioSectionPanel.jsx';
 import { StudioSourceInspector } from './StudioSourceInspector.jsx';
 import { findStudioScrollContainer, formatApprovalTime, limitStudioText, PROTECTED_BLOCK_AFTER, revealStudioElement, sectionNumber, SOURCE_FILE_LABELS, studioErrorTitle, studioPendingSections } from './studioModel.js';
@@ -969,8 +970,8 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
           <ToolButton label="Biçimi temizle" shortcut="Ctrl+\" disabled={readOnly || outsideNarrative} onRun={() => run(clearFormattingCommand)}><Icons.Close size={14} aria-hidden="true" /></ToolButton>
         </div>
         <div className="ers-tool-group" role="group" aria-label="Geçmiş">
-          <ToolButton label="Geri al" shortcut="Ctrl+Z" disabled={readOnly || outsideNarrative || !toolbar.undo} onRun={() => run(editorCommands.undo)}><Icons.ArrowLeft size={14} aria-hidden="true" /></ToolButton>
-          <ToolButton label="Yinele" shortcut="Ctrl+Y" disabled={readOnly || outsideNarrative || !toolbar.redo} onRun={() => run(editorCommands.redo)}><Icons.ArrowRight size={14} aria-hidden="true" /></ToolButton>
+          <ToolButton label="Geri al" shortcut="Ctrl+Z" disabled={readOnly || outsideNarrative || !toolbar.undo} onRun={() => run(editorCommands.undo)}><Icons.Undo size={14} aria-hidden="true" /></ToolButton>
+          <ToolButton label="Yinele" shortcut="Ctrl+Y" disabled={readOnly || outsideNarrative || !toolbar.redo} onRun={() => run(editorCommands.redo)}><Icons.Redo size={14} aria-hidden="true" /></ToolButton>
         </div>
         {editing.enabled && <div className="ers-tool-group ers-insert-anchor" role="group" aria-label="Bileşen">
           <button ref={insertTriggerRef} type="button" className="ers-tool ers-tool-insert" disabled={readOnly} aria-haspopup="menu" aria-expanded={Boolean(inserting)} aria-label="Bileşen ekle"
@@ -1012,8 +1013,8 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
           <label className="ers-find-field"><span className="ers-visually-hidden">Şununla değiştir</span>
             <input type="text" value={find.replace} placeholder="Şununla değiştir" onChange={(event) => setFind((state) => ({ ...state, replace: event.target.value }))} />
           </label>
-          <button type="button" className="btn sm" onClick={replaceCurrent} disabled={!currentMatch || currentMatch.replaceable === false}>Değiştir</button>
-          <button type="button" className="btn sm" onClick={replaceEverywhere} disabled={!allMatches.some((match) => match.replaceable !== false)}>Tümünü değiştir</button>
+          <button type="button" className="btn sm" onClick={replaceCurrent} disabled={!currentMatch || currentMatch.replaceable === false}><Icons.Edit size={13} aria-hidden="true" /> Değiştir</button>
+          <button type="button" className="btn sm" onClick={replaceEverywhere} disabled={!allMatches.some((match) => match.replaceable !== false)}><Icons.Layers size={13} aria-hidden="true" /> Tümünü değiştir</button>
         </>}
         <button type="button" className="ers-tool" onClick={closeFind} aria-label="Bul ve değiştiri kapat"><Icons.Close size={14} /></button>
       </div>}
@@ -1298,7 +1299,7 @@ function HighlightEditor({ value, readOnly, onChange, onFocus, match, onUndo, fl
         onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }} />
     </div>
     {flagState && <span id="ers-highlight-flag" className="ers-visually-hidden">{flags.map((flag) => flag.metin).join(' ')}</span>}
-    {onUndo && <button type="button" className="btn sm" onClick={onUndo}>Tespit değişikliğini geri al</button>}
+    {onUndo && <button type="button" className="btn sm" onClick={onUndo}><Icons.Undo size={13} aria-hidden="true" /> Tespit değişikliğini geri al</button>}
   </div>;
 }
 
@@ -1371,7 +1372,7 @@ function HistoryPanel({ draft, readOnly, restoring, pending, saveError, onRestor
             if (readOnly || pending || restoring) return;
             triggerRef.current = document.activeElement === event.currentTarget ? event.currentTarget : null;
             void onRestore(revision.surum);
-          }}>Geri yükle</button>}
+          }}><Icons.Undo size={13} aria-hidden="true" /> Geri yükle</button>}
     </li>)}</ol>
   </div>;
 }
@@ -1550,10 +1551,12 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
           <div className="ers-action-grid">
             {group.eylemler.map((id) => {
               const allowed = actionAllowed(id);
+              const [icon, tone] = REFINE_ACTION_ICONS[id];
+              const ActionIcon = Icons[icon];
               const reason = !allowed && isReportTransformAction(id) && reportRefinementScopeAllowed(id, refine.scope) ? target?.problem(id) : undefined;
               return <label key={id} title={reason} className={`ers-action${refine.action === id ? ' is-active' : ''}${allowed ? '' : ' is-disabled'}`}>
                 <input type="radio" name="ers-refine-action" aria-label={reason ? `${REPORT_REFINEMENT_ACTIONS[id].etiket} — ${reason}` : undefined} checked={refine.action === id} disabled={loading || !allowed} onChange={() => setRefine((state) => ({ ...state, action: id }))} />
-                <span>{REPORT_REFINEMENT_ACTIONS[id].etiket}</span>
+                <span><ActionIcon size={15} className={`tone-${tone}`} aria-hidden="true" />{REPORT_REFINEMENT_ACTIONS[id].etiket}</span>
               </label>;
             })}
           </div>
@@ -1590,8 +1593,8 @@ function RefineDialog({ refine, setRefine, draft, doc, stale, onRequest, onAccep
       </div>}
       <footer className="ers-modal-foot">
         <span className="ers-modal-note">{refine.proposal ? 'Bir model çağrısı yapıldı.' : `Tek model çağrısı yapılır · kalan hak ${remaining}`}</span>
-        <button ref={cancelRef} type="button" className="btn" onClick={onClose}>{refine.proposal ? 'Reddet' : loading ? 'İptal et' : 'Vazgeç'}</button>
-        {refine.proposal && <button type="button" className="btn ghost" onClick={backToOptions}>Seçeneklere dön</button>}
+        <button ref={cancelRef} type="button" className="btn" onClick={onClose}><Icons.Close size={14} aria-hidden="true" /> {refine.proposal ? 'Reddet' : loading ? 'İptal et' : 'Vazgeç'}</button>
+        {refine.proposal && <button type="button" className="btn ghost" onClick={backToOptions}><Icons.ArrowLeft size={14} aria-hidden="true" /> Seçeneklere dön</button>}
         {refine.proposal
           ? <button type="button" className="btn primary" onClick={onAccept} disabled={stale || Boolean(refine.applyError)}><Icons.Check size={14} aria-hidden="true" /> Öneriyi uygula</button>
           : <button ref={requestRef} type="button" className="btn primary" onClick={(event) => {

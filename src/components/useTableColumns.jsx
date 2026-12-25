@@ -5,6 +5,7 @@ import { ariaSort, ColumnHeading } from './ColumnHeading.jsx';
 import { DateFilterableTH } from './DateFilterableTH.jsx';
 import { FilterableTH } from './ui-extras.jsx';
 import { columnOptions, matchesColumns, sortByColumn } from './tableColumns.js';
+import { Icons } from './icons.jsx';
 
 /**
  * Küçük tabloların ortak sıralama ve sütun süzgeci. Sütun tanımı için bkz. `tableColumns.js`.
@@ -78,7 +79,7 @@ export function EmptyRow({ table, columns, children = 'Kayıt yok.' }) {
           if (heading) heading.focus();
           else if (owner) { owner.tabIndex = -1; owner.focus(); }
           table.clear();
-        }}>Süzgeçleri temizle</button></> : children}
+        }}><Icons.Close size={13} aria-hidden="true" /> Süzgeçleri temizle</button></> : children}
       </td>
     </tr>
   );

@@ -1,5 +1,6 @@
 'use client';
 import React, { lazy, Suspense } from 'react';
+import { Icons } from '../../components/icons.jsx';
 
 /** Bir yükleme hatası, uygulama kabuğuna taşınmaz; yalnız bu sayfa hata gösterir. */
 export default class StudioLazyPanel extends React.Component {
@@ -23,8 +24,8 @@ export default class StudioLazyPanel extends React.Component {
     return <div ref={this.root} className="studio-panel" tabIndex={-1}>
       {failed ? <div className="row studio-loading">
       <span role="alert">{errorTitle}.</span>
-      <button type="button" className="btn sm" onClick={this.retry}>Yeniden dene</button>
-      <button type="button" className="btn sm" onClick={() => window.location.reload()}>Sayfayı yenile</button>
+      <button type="button" className="btn sm" onClick={this.retry}><Icons.Refresh size={13} aria-hidden="true" /> Yeniden dene</button>
+      <button type="button" className="btn sm" onClick={() => window.location.reload()}><Icons.Refresh size={13} aria-hidden="true" /> Sayfayı yenile</button>
       </div> : <Suspense fallback={fallback}><Panel {...panelProps} /></Suspense>}
     </div>;
   }

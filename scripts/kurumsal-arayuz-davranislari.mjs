@@ -4624,8 +4624,18 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
     assert.ok(await ekle.evaluate((el) => document.activeElement === el));
     await ekle.click();
     await menu.waitFor();
-    const menuKutusu = await menu.boundingBox();
-    assert.ok(menuKutusu.x >= 0 && menuKutusu.x + menuKutusu.width <= page.viewportSize().width, 'Ekleme menüsü ekran içinde kalmalı.');
+    // Yalnız ekran değil, menüyü kırpan her kapsayıcı denetlenir: menü yan panelin altında kesilmemelidir.
+    const kesilen = await menu.evaluate((node) => {
+      const kutu = node.getBoundingClientRect();
+      let [sol, sag] = [0, innerWidth];
+      for (let ust = node.parentElement; ust; ust = ust.parentElement) {
+        if (getComputedStyle(ust).overflowX === 'visible') continue;
+        const sinir = ust.getBoundingClientRect();
+        [sol, sag] = [Math.max(sol, sinir.left), Math.min(sag, sinir.right)];
+      }
+      return Math.max(0, sol - kutu.left, kutu.right - sag);
+    });
+    assert.ok(kesilen <= 1, `Ekleme menüsü bütünüyle görünmeli; ${kesilen} piksel kesiliyor.`);
     await goruntu('05-ekleme-menusu');
     await menu.getByRole('menuitem', { name: /^Yönetici vurgusu/u }).click();
     const metinAlani = panel.getByRole('textbox', { name: /^Metin/u });

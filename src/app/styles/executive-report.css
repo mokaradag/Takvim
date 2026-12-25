@@ -281,7 +281,9 @@ button.ers-outline-item:hover:not(:disabled) { background: var(--bg-hover); colo
 .ers-side .seg { display: flex; }
 .ers-side .seg > label { flex: 1 1 auto; }
 .ers-side .seg > label > span { width: 100%; padding: 0 8px; }
-.ers-side .seg:has(> label:nth-child(4)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Sütunlar adına göre genişler; dar panelde uzun ad ikonu ezmeden alt satıra iner. */
+.ers-side .seg:has(> label:nth-child(4)) { display: grid; grid-template-columns: repeat(2, auto); }
+.ers-side .seg:has(> label:nth-child(4)) > label > span { white-space: normal; text-align: center; }
 
 .ers-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .ers-chip {
@@ -316,6 +318,10 @@ button.ers-outline-item:hover:not(:disabled) { background: var(--bg-hover); colo
 .ers-option-card:has(input:focus-visible) { outline: 2px solid var(--ers-accent-ink); outline-offset: 2px; }
 .ers-option-meta { font-size: 12px; color: var(--ers-dim); font-variant-numeric: tabular-nums; }
 .ers-option-card.is-active .ers-option-meta { color: var(--ers-accent-ink); }
+
+.ers-option-cards.has-icons > .ers-option-card { grid-template-columns: 16px minmax(0, 1fr); column-gap: 12px; }
+.ers-option-cards.has-icons > .ers-option-card > svg { margin-top: 2px; color: var(--ers-accent-ink); }
+.ers-option-cards.has-icons > .ers-option-card > :is(small, .ers-option-meta) { grid-column: 2; }
 
 .ers-toggle { text-align: left; }
 .ers-group { margin: 0 0 20px; padding: 0; border: 0; min-width: 0; }
@@ -856,6 +862,8 @@ button.ers-claim:hover .ers-claim-quote { color: var(--ers-accent-ink); text-dec
 .ers-action-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 8px; }
 .ers-action { position: relative; display: flex; align-items: center; min-height: 40px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text-muted); }
 .ers-action input, .ers-action input[type]:disabled { position: absolute; opacity: 0; pointer-events: none; }
+.ers-action > span { display: flex; align-items: center; gap: 9px; }
+.ers-action svg { flex: none; }
 .ers-action.is-active { border-color: var(--ers-accent-ink); color: var(--text); background: var(--ers-accent-soft); box-shadow: inset 0 0 0 1px var(--ers-accent-ink); }
 .ers-action:has(input:focus-visible) { outline: 2px solid var(--ers-accent-ink); outline-offset: 2px; }
 .ers-refine-loading { display: flex; align-items: center; gap: 10px; margin: 0; padding: 14px; border-radius: var(--ers-radius-sm); background: var(--ers-accent-soft); font-size: 13.5px; font-weight: 600; }
@@ -1048,8 +1056,6 @@ button.ers-claim:hover .ers-claim-quote { color: var(--ers-accent-ink); text-dec
 .ers-structure .ers-section-head h3:focus { outline: none; }
 .ers-structure .ers-section-head h3:focus-visible { outline: 2px solid var(--ers-accent-ink); outline-offset: 2px; border-radius: 4px; }
 .ers-structure > .ers-field + .ers-field, .ers-structure > .ers-field + .ers-structure-preview, .ers-structure > .ers-structure-preview + .ers-field { margin-top: 18px; }
-.ers-structure-approaches > .ers-option-card { grid-template-columns: 16px minmax(0, 1fr); column-gap: 12px; }
-.ers-structure-approaches > .ers-option-card > svg { grid-row: span 2; margin-top: 2px; color: var(--ers-accent-ink); }
 .ers-structure-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
 .ers-structure .seg + .ers-hint {
@@ -1362,7 +1368,7 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 .ers-lc-label small { font-size: 12px; font-weight: 500; color: var(--ers-muted); }
 .ers-lc-refs { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--ers-muted); font-variant-numeric: tabular-nums; }
 .ers-lc-actions { flex: none; display: inline-flex; gap: 2px; }
-.ers-lc-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--ers-muted); font-size: 12px; font-weight: 600; cursor: pointer; }
+.ers-lc-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 28px; height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--ers-muted); font-size: 12px; font-weight: 600; cursor: pointer; }
 .ers-lc:hover .ers-lc-btn, .ers-lc:focus-within .ers-lc-btn { color: var(--ers-ink); }
 .ers-lc .ers-lc-btn:is(:hover, :focus-visible) { background: var(--bg-hover); color: var(--ers-accent-ink); }
 .ers-lc-btn.is-edit[aria-pressed="true"] { background: var(--ers-accent); border-color: var(--ers-accent); color: var(--ers-on-accent); }
@@ -1374,14 +1380,19 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 .ers-insert-anchor { position: relative; }
 :where([data-ers-alan~="dar"]) .ers-toolbar { position: relative; }
 :where([data-ers-alan~="dar"]) .ers-toolbar .ers-insert-anchor { position: static; }
-:where([data-ers-alan~="dar"]) .ers-toolbar .ers-insert-menu { width: min(340px, 100%); max-height: 38dvh; overflow: auto; overflow-wrap: anywhere; }
+:where([data-ers-alan~="dar"]) .ers-toolbar .ers-insert-menu { right: auto; left: 0; width: min(340px, 100%); max-height: 38dvh; overflow: auto; overflow-wrap: anywhere; }
 :where([data-ers-alan~="dar"]) .ers-toolbar .ers-insert-menu ul { max-height: none; overflow: visible; }
 .ers-tool-insert { color: var(--ers-accent-ink); }
 .ers-insert-menu { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; width: min(340px, 86vw); padding: 8px; border: 1px solid var(--ers-line); border-radius: 14px; background: var(--ers-surface); box-shadow: var(--ers-shadow); }
+/* Düğmenin sağında menüye yer kalmayan araç çubuğunda menü sola açılır; sağ panelin altında kesilmez. */
+@container ers-toolbar (max-width: 720px) {
+  .ers-insert-menu { right: 0; left: auto; }
+}
 .ers-insert-where { margin: 2px 6px 8px; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--ers-muted); text-transform: uppercase; }
 .ers-insert-menu ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 60vh; overflow: auto; }
-.ers-insert-menu button { display: grid; width: 100%; gap: 2px; text-align: left; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--ers-ink); cursor: pointer; }
-.ers-insert-menu button small { color: var(--ers-muted); font-size: 12px; }
+.ers-insert-menu button { display: grid; grid-template-columns: 16px minmax(0, 1fr); width: 100%; gap: 2px 10px; text-align: left; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--ers-ink); cursor: pointer; }
+.ers-insert-menu button > svg { margin-top: 1px; color: var(--ers-accent-ink); }
+.ers-insert-menu button small { grid-column: 2; color: var(--ers-muted); font-size: 12px; }
 .ers-insert-menu button:hover:not(:disabled), .ers-insert-menu button:focus-visible { background: var(--ers-accent-soft); }
 .ers-root .ers-insert-menu button:focus-visible { outline: 2px solid var(--ers-ink); outline-offset: -2px; }
 .ers-insert-menu button:disabled { opacity: .55; cursor: not-allowed; }

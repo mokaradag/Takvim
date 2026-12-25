@@ -28,7 +28,7 @@ function Foot({ inert, legend, hidden, name, onMore }) {
   return (
     <footer className="widget-foot" inert={inert}>
       {legend && <Legend items={legend} />}
-      {hidden > 0 && <button type="button" className="widget-more" aria-label={`${name}: ${hidden} satır daha göster`} onClick={onMore}>{hidden} satır daha</button>}
+      {hidden > 0 && <button type="button" className="widget-more" aria-label={`${name}: ${hidden} satır daha göster`} onClick={onMore}>{hidden} satır daha <Icons.ArrowRight size={12} aria-hidden="true" /></button>}
     </footer>
   );
 }
@@ -111,7 +111,7 @@ export function WidgetWindow({ widget, view, opener, onClose, blocked = false })
       <section ref={ref} className={`widget-window${view.fluid || table ? ' is-fluid' : ''}`} role="dialog" aria-modal="true" aria-labelledby="widget-window-title" tabIndex={-1}>
         <header className="widget-head">
           <div><h3 id="widget-window-title">{name}</h3><p>{finding}</p></div>
-          {more?.items.length > 0 && <button type="button" className="btn ghost sm" onClick={(event) => home.openDetail(more.title, more.items, { current: event.currentTarget }, (next) => view.more(view.select(next)).items)}>Ayrıntılı liste</button>}
+          {more?.items.length > 0 && <button type="button" className="btn ghost sm" onClick={(event) => home.openDetail(more.title, more.items, { current: event.currentTarget }, (next) => view.more(view.select(next)).items)}><Icons.Table size={13} aria-hidden="true" /> Ayrıntılı liste</button>}
           <Tools {...{ id, name, about, view, table }} onTable={() => setTable((value) => !value)} />
           <button type="button" className="icon-btn" aria-label="Kapat" onClick={onClose}><Icons.Close size={16} /></button>
         </header>

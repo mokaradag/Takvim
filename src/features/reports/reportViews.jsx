@@ -1,5 +1,6 @@
 'use client';
 import { DataTable } from '../../components/DataTable.jsx';
+import { Icons } from '../../components/icons.jsx';
 import { HoverListCard } from '../../components/ui-extras.jsx';
 import { StatusIcon } from '../../components/ui.jsx';
 import { diffDays, fmt, fmtAxisDate, fmtISO } from '../../scheduling/dates/index.js';
@@ -32,6 +33,8 @@ function Spark({ values, format }) {
     </svg>
   );
 }
+
+const MEASURE_ICONS = { completion: Icons.Check, onTime: Icons.Target, cycle: Icons.Clock, open: Icons.Briefcase };
 
 const measureCards = ({ measures, months }) => {
   const { completion, onTime, cycle, open } = measures;
@@ -72,6 +75,7 @@ function MeasureStrip({ model }) {
   return (
     <div className="number-cards is-measures">
       {measureCards(model).map((card) => {
+        const Icon = MEASURE_ICONS[card.id];
         const open = (opener) => openDetail(card.list, card.items, opener, (next) => measureCards(next).find((item) => item.id === card.id).items);
         return (
           <HoverListCard
@@ -89,7 +93,7 @@ function MeasureStrip({ model }) {
             renderItem={(task) => <TaskLine key={task.id} task={task} />}
           >
             <button type="button" className={`number-card is-${card.id}`} aria-haspopup="dialog">
-              <span className="number-card-label">{card.label}</span>
+              <span className="number-card-label"><Icon size={14} aria-hidden="true" />{card.label}</span>
               <span className="measure-value">
                 {card.value == null ? <b className="is-unknown" aria-label="Hesaplanamıyor">—</b> : <b>{card.value}{card.unit && <i>{card.unit}</i>}</b>}
                 {card.spark && <Spark {...card.spark} />}

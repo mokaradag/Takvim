@@ -61,6 +61,8 @@
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--segment-ink) 58%, transparent), 0 1px 2px rgb(0 0 0 / 10%);
 }
 
+.seg svg { flex: none; }
+
 /* Seçili dilim yeniden yazma üretmesin diye kapatılabilir; görünümü değişmez. */
 .seg > button:disabled:not(.active),
 .seg > label.is-disabled > span {

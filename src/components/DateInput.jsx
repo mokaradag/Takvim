@@ -278,7 +278,7 @@ export function DateInput({
         <button type="button" className="btn ghost sm" disabled={!isDateWithinLimits(currentDay, { minDate, maxDate })} onClick={() => selectDate(currentDay)}>
           Bugün
         </button>
-        {allowEmpty && <button type="button" className="btn ghost sm" onClick={clearDate}>Temizle</button>}
+        {allowEmpty && <button type="button" className="btn ghost sm" onClick={clearDate}><Icons.Close size={13} aria-hidden="true" /> Temizle</button>}
       </div>
     </div>,
     document.body

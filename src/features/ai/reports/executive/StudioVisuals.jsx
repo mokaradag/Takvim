@@ -200,7 +200,7 @@ export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow 
           {unlocated.has(issue.kimlik) && <p className="ers-claim-issue-quote" role="status">Son gösterme denemesinde ifade için güvenilir bir konum bulunamadı.{issue.durum === 'acik' && ' Kararınızı buradan verebilirsiniz.'}</p>}
           <div className="ers-claim-issue-actions">
             <span className="ers-claim-issue-state">{issueStateLabel(issue)}{keptAt(issue)}</span>
-            {onShow && !isComponentIssue(issue) && canShow(issue) && claimIssueSection(issue) && <button type="button" className="btn sm ghost" aria-label={'Metinde göster — İşaret ' + issueNumber(issue)} onClick={(event) => show(issue, event.currentTarget)}>Metinde göster</button>}
+            {onShow && !isComponentIssue(issue) && canShow(issue) && claimIssueSection(issue) && <button type="button" className="btn sm ghost" aria-label={'Metinde göster — İşaret ' + issueNumber(issue)} onClick={(event) => show(issue, event.currentTarget)}><Icons.Search size={13} aria-hidden="true" /> Metinde göster</button>}
             <IssueDecisionButton issue={issue} readOnly={readOnly} saved={saved} onKeep={onKeep} />
           </div>
         </div>

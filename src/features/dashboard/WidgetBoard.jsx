@@ -75,7 +75,7 @@ function EditPanel({ catalog, page, items, onChange, widgetStyle, onWidgetStyleC
   const used = new Set(items.map((item) => item.id));
   return (
     <aside className="widget-catalog" aria-label="Sayfa düzeni">
-      <header><strong>Sayfa düzeni</strong><button type="button" className="btn ghost sm" disabled={!onUndo} onClick={onUndo}>Geri al</button></header>
+      <header><strong>Sayfa düzeni</strong><button type="button" className="btn ghost sm" disabled={!onUndo} onClick={onUndo}><Icons.Undo size={13} aria-hidden="true" /> Geri al</button></header>
       <div className="ready-layouts" role="group" aria-label="Hazır düzenler">
         {READY_LAYOUTS.map((layout) => {
           const layoutItems = catalog.readyLayout(page, layout.id);

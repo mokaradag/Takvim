@@ -59,6 +59,7 @@ export function ExternalAssigneePicker({
           onChange={(event) => { setOpen(event.target.checked); if (!event.target.checked) setNotice(null); }}
         />
         <SwitchTrack />
+        <Icons.Users size={14} className="tone-blue" aria-hidden="true" />
         <span>Diğer birimlerden personel göster</span>
       </label>
 

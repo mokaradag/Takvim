@@ -1951,7 +1951,7 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
         resumeFailed.current = false;
         newReportFocus.current = true;
         setResumeFailure(null);
-      }}>Kayıtlı kararlar olmadan yeni rapor</button>}
+      }}><Icons.Notes size={13} aria-hidden="true" /> Kayıtlı kararlar olmadan yeni rapor</button>}
     </Banner>}
     {options.error && <Banner tone="uyari" title="Rapor seçenekleri yenilenemedi"
       action={{ label: 'Seçenekleri yeniden yükle', onClick: () => setOptionsAttempt((attempt) => attempt + 1) }}>
@@ -2048,7 +2048,7 @@ function StudioState({ icon, title, text, onRetry }) {
       <span className="ers-empty-icon" aria-hidden="true"><Icon size={22} /></span>
       <h2>{title}</h2>
       <p>{text}</p>
-      {onRetry && <button type="button" className="btn" onClick={onRetry}>Yeniden dene</button>}
+      {onRetry && <button type="button" className="btn" onClick={onRetry}><Icons.Refresh size={14} aria-hidden="true" /> Yeniden dene</button>}
     </div>
   </section>;
 }

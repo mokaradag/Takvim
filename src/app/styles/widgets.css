@@ -299,6 +299,8 @@
   font-size: 13px;
 }
 
+.number-card-label svg { flex: none; }
+
 .number-card b {
   margin-top: 6px;
   font-size: 44px;

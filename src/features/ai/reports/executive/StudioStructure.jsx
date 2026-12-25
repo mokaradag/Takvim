@@ -217,7 +217,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
         <span className="ers-field-label" id={`${id}-yaklasim`}>Raporlama yaklaşımı</span>
         <span className="ers-field-hint">{recommended ? `Bu kapsam için önerilen: ${REPORT_APPROACH_LABELS[recommended]}` : 'Kapsam seçildiğinde öneri gösterilir'}</span>
       </div>
-      <div className="ers-option-cards ers-structure-approaches" role="radiogroup" aria-labelledby={`${id}-yaklasim`}
+      <div className="ers-option-cards has-icons ers-structure-approaches" role="radiogroup" aria-labelledby={`${id}-yaklasim`}
         onKeyDown={() => { pointerApproach.current = null; }}>
         {[null, ...REPORT_APPROACHES].map((approach) => {
           const value = approach ?? 'mevcut';
@@ -258,8 +258,8 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
         aria-labelledby={`${id}-onay`} onCancel={(event) => { event.preventDefault(); cancelSmart(); }}>
         <p id={`${id}-onay`}><Icons.Alert size={14} aria-hidden="true" /> Akıllı rapor oluşturmaya dönülürse özel bölümler, başlık ve sıra değişiklikleri ile bölüme atamalar kaldırılır. Rapor dışı bırakılan kaynaklar korunur.{preferences.length > 0 && ' Bölüm biçim tercihleri de kaldırılır.'}</p>
         <div className="ers-structure-confirm-actions">
-          <button type="button" className="btn sm primary" onClick={applySmart}>Akıllı oluşturmaya geç</button>
-          <button type="button" className="btn sm" data-ers-focus="kip:vazgec" onClick={cancelSmart}>Vazgeç</button>
+          <button type="button" className="btn sm primary" onClick={applySmart}><Icons.Sparkles size={13} aria-hidden="true" /> Akıllı oluşturmaya geç</button>
+          <button type="button" className="btn sm" data-ers-focus="kip:vazgec" onClick={cancelSmart}><Icons.Close size={13} aria-hidden="true" /> Vazgeç</button>
         </div>
       </dialog>}
     </div>
@@ -319,7 +319,7 @@ export function StudioStructure({ config, onChange, scopeType = null, structureH
       {staleIds.length > 0 && <div className="ers-structure-stale" role="status">
         <Icons.Alert size={14} aria-hidden="true" />
         <span>Yerleşimde artık bulunmayan {staleIds.length} kaynak var (oturumu değişmiş, silinmiş, süresi dolmuş ya da boşaltılmış). Rapor oluşturmadan önce bu kararları kaldırın.</span>
-        <button type="button" className="btn sm" data-ers-focus="eski-esleme" onClick={() => change(dropSourceMappings(config, staleIds), 'baslik')}>Yerleşimden kaldır</button>
+        <button type="button" className="btn sm" data-ers-focus="eski-esleme" onClick={() => change(dropSourceMappings(config, staleIds), 'baslik')}><Icons.Close size={13} aria-hidden="true" /> Yerleşimden kaldır</button>
       </div>}
       {sourceItems.length > 0 && <ul className="ers-structure-sources" aria-labelledby={`${id}-kaynaklar`}
         onFocus={(event) => { focusedSource.current = event.target.closest('[data-ers-kaynak]')?.dataset.ersKaynak ?? null; }}
@@ -400,7 +400,7 @@ function StructureRow({ row, index, assigned, error, errorField, onRename, onPur
       </>}
       {row.istegeBagli && <button type="button" role="switch" aria-checked={!row.kapali} disabled={loadingDraft && !row.kapali} data-ers-focus={`${row.kimlik}:dahil`}
         className={`ers-chip${row.kapali ? '' : ' is-active'}`} aria-label={`${label} bölümü raporda`} onClick={() => onToggle(row.kapali)}>
-        {row.kapali ? 'Kapalı' : 'Raporda'}
+        {row.kapali ? <Icons.Minus size={12} aria-hidden="true" /> : <Icons.Check size={12} aria-hidden="true" />}{row.kapali ? 'Kapalı' : 'Raporda'}
       </button>}
       {row.ozel && <button type="button" className="ers-icon-btn is-danger" disabled={loadingDraft} data-ers-focus={`${row.kimlik}:kaldir`}
         aria-label={`${label} bölümünü kaldır`} title="Bölümü kaldır" onClick={onRemove}><Icons.Close size={14} aria-hidden="true" /></button>}
@@ -438,9 +438,9 @@ function ResolutionPanel({ action, row, sources, shared, removesPreference, targ
     </div>}
     <div className="ers-structure-confirm-actions">
       <button type="button" className="btn sm primary" onClick={apply} disabled={sources.length > 0 && (!choice || (choice === 'ata' && !target))}>
-        {action === 'remove' ? 'Uygula ve bölümü kaldır' : 'Uygula ve bölümü kapat'}
+        <Icons.Check size={13} aria-hidden="true" /> {action === 'remove' ? 'Uygula ve bölümü kaldır' : 'Uygula ve bölümü kapat'}
       </button>
-      <button type="button" className="btn sm" data-ers-focus={!sources.length ? `${row.kimlik}:karar` : undefined} onClick={onCancel}>Vazgeç</button>
+      <button type="button" className="btn sm" data-ers-focus={!sources.length ? `${row.kimlik}:karar` : undefined} onClick={onCancel}><Icons.Close size={13} aria-hidden="true" /> Vazgeç</button>
     </div>
   </div>;
 }
@@ -474,7 +474,7 @@ function SourceRow({ item, decision, rows, canCreate, editable, error, onDecisio
         <span className="ers-visually-hidden" id={`${id}-etiket`}>yerleşimi</span>
       </div>
       <button type="button" className="btn sm ers-source-create" onClick={onCreate} disabled={!canCreate}>
-        Özel bölüm oluştur ve ata<span className="ers-visually-hidden"> — {sourceLabel(item)}</span>
+        <Icons.Plus size={13} aria-hidden="true" /> Özel bölüm oluştur ve ata<span className="ers-visually-hidden"> — {sourceLabel(item)}</span>
       </button>
       {decision.karar === 'ata' && <div className="ers-chips" role="group" aria-label={`${sourceLabel(item)} için bölümler`}>
         {rows.map((row) => {

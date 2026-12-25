@@ -88,7 +88,7 @@ export function DateRangeFilter({ value, onChange, label = 'Tarih aralığı', s
               onKeyDown={onKeyDown}
               onClick={() => onChange({ ...value, preset: item.id })}
             >
-              {item.label}
+              {item.id === 'custom' && <Icons.CalendarRange size={13} aria-hidden="true" />}{item.label}
             </button>
           );
         })}

@@ -20,6 +20,7 @@ export function DataModeIndicator({ variant = 'settings' }) {
   const current = MODE_COPY[dataMode] || MODE_COPY.demo;
   const next = MODE_COPY[nextMode];
   const CurrentIcon = Icons[current.icon] || Icons.Database;
+  const NextIcon = Icons[next.icon] || Icons.Database;
 
   return (
     <div
@@ -34,7 +35,7 @@ export function DataModeIndicator({ variant = 'settings' }) {
         </span>
       </span>
       <button className="btn sm" type="button" onClick={() => switchMode(nextMode)} disabled={switching} title={`${next.label} kipine geç`}>
-        {switching ? 'Geçiliyor…' : `${next.label} kipine geç`}
+        <NextIcon size={13} aria-hidden="true" /> {switching ? 'Geçiliyor…' : `${next.label} kipine geç`}
       </button>
       {switchError && <span role="alert">{switchError}</span>}
     </div>

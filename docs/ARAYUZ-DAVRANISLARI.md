@@ -743,6 +743,8 @@ Ayarlar · Düzen'den seçilir.
   kaynakları korur.
 - **Sayfadan ayrılma**: üretim sürerken başka sayfaya geçilebilir. Stüdyo açık kalır, kenar çubuğundaki Yönetici Raporu
   öğesi üretimin sürdüğünü ya da taslağın hazır olduğunu gösterir. Sekmeyi kapatma tarayıcı onayı ister.
+- **Bilgin ile düzenle**: her eylem kendi ikonuyla ayrılır; uygun olmayan eylem kapalı görünür ve nedeni yazılır.
+- **Bileşen ekle** menüsü düğmenin altında açılır; sağında yer yoksa sola hizalanır, yan panelin altında kalmaz.
 - **Hareket kapalıysa** geçişler anında tamamlanır; bilgi ve sıra aynıdır.
 
 Aşama, taslak ve güven sınırının sözleşmesi: [Yönetici Raporu Mimarisi](BILGIN-4I-YONETICI-RAPORU-MIMARISI.md) §13.

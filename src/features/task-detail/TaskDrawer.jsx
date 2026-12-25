@@ -461,7 +461,7 @@ export function TaskDrawer({
             <AssigneeMailToggle checked={notifyAssignees} disabled={isSaving} onChange={setNotifyAssignees} />
             {hasUnsavedChanges && onRevert && (
               <button type="button" className="btn ghost" disabled={isSaving} onClick={() => { setNotifyAssignees(false); setRevision((value) => value + 1); onRevert(); }}>
-                Değişiklikleri geri al
+                <Icons.Undo size={14} aria-hidden="true" /> Değişiklikleri geri al
               </button>
             )}
             <button type="button" ref={saveButtonRef} className="btn primary" onClick={requestSave} disabled={isSaving || !titleValid} aria-busy={isSaving}>

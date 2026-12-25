@@ -212,6 +212,7 @@ export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onC
     }
   };
   const next = () => (step < LAST_STEP ? setStep(step + 1) : finish());
+  const opensTask = newTask.available && Boolean(title.trim());
 
   return (
     <Stage
@@ -229,9 +230,11 @@ export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onC
           <ol className="stage-steps" aria-label={`Adım ${step + 1} / ${LAST_STEP + 1}`}>
             {Array.from({ length: LAST_STEP + 1 }, (_, index) => <li key={index} className={index <= step ? 'is-done' : ''} aria-current={index === step ? 'step' : undefined} />)}
           </ol>
-          {step > 0 && <button type="button" className="btn ghost" onClick={() => setStep(step - 1)}>Geri</button>}
+          {step > 0 && <button type="button" className="btn ghost" onClick={() => setStep(step - 1)}><Icons.ArrowLeft size={14} aria-hidden="true" /> Geri</button>}
           <button type="button" className="stage-next" disabled={opening} onClick={next}>
-            {step < LAST_STEP ? 'Devam' : newTask.available && title.trim() ? 'Görevi aç' : 'Başla'}
+            {step === LAST_STEP && (opensTask ? <Icons.Plus size={15} aria-hidden="true" /> : <Icons.Check size={15} aria-hidden="true" />)}
+            {step < LAST_STEP ? 'Devam' : opensTask ? 'Görevi aç' : 'Başla'}
+            {step < LAST_STEP && <Icons.ArrowRight size={15} aria-hidden="true" />}
           </button>
           <button type="button" className="stage-skip" disabled={opening} onClick={onClose}>Atla</button>
         </>

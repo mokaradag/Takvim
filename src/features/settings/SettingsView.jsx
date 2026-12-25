@@ -17,13 +17,16 @@ import { TASK_FORM_VIEWS } from '../task-detail/taskFormViews.js';
 import { LayoutOptions, LayoutSettings } from './LayoutSettings.jsx';
 import { SettingsRow } from './SettingsRow.jsx';
 
+// Yanıt uzadıkça satır sayısı artar.
+const ANSWER_ICONS = { short: Icons.TextBrief, balanced: Icons.TextMedium, detailed: Icons.TextFull };
+
 const SECTIONS = [
-  ['gorunum', 'Görünüm'],
-  ['duzen', 'Düzen'],
-  ['baslangic', 'Başlangıç'],
-  ['gorev', 'Görev ve takvim'],
-  ['yapay-zeka', 'Yapay zekâ'],
-  ['veri', 'Veri kaynağı']
+  ['gorunum', 'Görünüm', Icons.Palette],
+  ['duzen', 'Düzen', Icons.Dashboard],
+  ['baslangic', 'Başlangıç', Icons.Flag],
+  ['gorev', 'Görev ve takvim', Icons.Calendar],
+  ['yapay-zeka', 'Yapay zekâ', Icons.Sparkles],
+  ['veri', 'Veri kaynağı', Icons.Database]
 ];
 
 /** Bölüm adları: ok tuşlarıyla gezilen sekme listesi; dar ekranda yatay kayar. */
@@ -42,7 +45,7 @@ function SectionTabs({ active, onSelect }) {
   };
   return (
     <div className="settings-tabs" role="tablist" aria-label="Ayar bölümleri" aria-orientation="vertical" ref={listRef}>
-      {SECTIONS.map(([id, label]) => (
+      {SECTIONS.map(([id, label, Icon]) => (
         <button
           key={id}
           type="button"
@@ -54,7 +57,7 @@ function SectionTabs({ active, onSelect }) {
           onClick={() => onSelect(id)}
           onKeyDown={onKeyDown}
         >
-          {label}
+          <Icon size={15} aria-hidden="true" />{label}
         </button>
       ))}
     </div>
@@ -82,7 +85,7 @@ function AssistantAnswerSettings({ value, onChange }) {
   return (
     <SettingsRow icon={Icons.Message} tone="violet" title="Yanıt ayrıntısı" desc={ANSWER_DETAIL_LABELS[detail].description}>
       <Segmented label="Yanıt ayrıntısı" value={detail} onChange={(v) => onChange(v)}
-        options={ANSWER_DETAILS.map((key) => [key, ANSWER_DETAIL_LABELS[key].label])} />
+        options={ANSWER_DETAILS.map((key) => [key, ANSWER_DETAIL_LABELS[key].label, ANSWER_ICONS[key]])} />
     </SettingsRow>
   );
 }
@@ -107,7 +110,7 @@ export function SettingsView({
     <div className="settings">
       <div className="settings-index">
         <SectionTabs active={section} onSelect={setSection} />
-        <button className="btn ghost sm" type="button" title="Tema, renk, yazı boyutu ve bütün tercihler" onClick={resetDefaults}>Varsayılanlara dön</button>
+        <button className="btn ghost sm" type="button" title="Tema, renk, yazı boyutu ve bütün tercihler" onClick={resetDefaults}><Icons.Undo size={13} aria-hidden="true" /> Varsayılanlara dön</button>
       </div>
 
       <div className="settings-body">
@@ -165,7 +168,7 @@ export function SettingsView({
             <Switch label="Günün özeti" checked={!!t.dailyBrief} onChange={(value) => setTweak('dailyBrief', value)} />
           </SettingsRow>
           <SettingsRow icon={Icons.Sparkles} tone="violet" title="Karşılama adımları" desc="Odak ve görünüm seçimlerini adım adım yeniden yapın.">
-            <button className="btn sm" type="button" id="ayar-karsilama" onClick={onOpenWelcome}>Aç</button>
+            <button className="btn sm" type="button" id="ayar-karsilama" onClick={onOpenWelcome}><Icons.Play size={13} aria-hidden="true" /> Aç</button>
           </SettingsRow>
         </Section>
 

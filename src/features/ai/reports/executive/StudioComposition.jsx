@@ -35,6 +35,7 @@ import {
 import { layoutHeadingsValid, richTextNarrativeKey, parseRichTextLayoutId, RICH_TEXT_LAYOUT_LIMITS, RichTextError, validateRichTextDocument, validComponentText } from '../../../../domain/ai/report/reportRichText.js';
 import { COMPONENT_DRAG_TYPE, livePlacement, pendingNoteCount } from './richTextEditor.js';
 import { MeasureLookup, ReportComponent } from './StudioComponents.jsx';
+import { COMPONENT_ICONS } from './studioIcons.js';
 
 /**
  * Bilgin 4I-E4A — Stüdyoda etkileşimli kompozisyon. Bileşenler anlatının içinde, paragraf sınırlarında çizilir; yönetici
@@ -487,7 +488,7 @@ export function LayoutCard({ preview, editing, captions, partialRefs, period, sc
       <span className="ers-lc-actions">
         <button type="button" className="ers-lc-btn" onClick={(event) => move(event, -1)} aria-label={`${label} bileşenini yukarı taşı`} title="Yukarı taşı (Alt+↑)"><Icons.ArrowUp size={13} aria-hidden="true" /></button>
         <button type="button" className="ers-lc-btn" onClick={(event) => move(event, 1)} aria-label={`${label} bileşenini aşağı taşı`} title="Aşağı taşı (Alt+↓)"><Icons.ArrowDown size={13} aria-hidden="true" /></button>
-        <button type="button" className="ers-lc-btn is-edit" onClick={() => editing.edit(entry.kimlik)} aria-pressed={selected} aria-label={`${label} bileşenini düzenle`}>Düzenle</button>
+        <button type="button" className="ers-lc-btn is-edit" onClick={() => editing.edit(entry.kimlik)} aria-pressed={selected} aria-label={`${label} bileşenini düzenle`}><Icons.Edit size={13} aria-hidden="true" />Düzenle</button>
       </span>
     </div>}
     {component ? <ReportComponent component={component} entry={entry} captions={captions} partialRefs={partialRefs} period={period} scope={scope} />
@@ -597,7 +598,7 @@ function TitleField({ editing, entry }) {
     {!validTitle(value) && <small role="alert">Görünür karakterlerle en çok {RICH_TEXT_LAYOUT_LIMITS.titleChars} karakterlik tek satırlık bir başlık yazın.</small>}
     </label>
     {entry.baslik && <button type="button" className="btn" disabled={editing.readOnly}
-      onClick={() => { setInput(null); if (editing.update(entry.kimlik, { baslik: null }, 'Özgün başlık geri getirildi.')) field.current?.focus(); }}>Başlığı sıfırla</button>}
+      onClick={() => { setInput(null); if (editing.update(entry.kimlik, { baslik: null }, 'Özgün başlık geri getirildi.')) field.current?.focus(); }}><Icons.Undo size={14} aria-hidden="true" /> Başlığı sıfırla</button>}
     <small>{textLength(value)}/{RICH_TEXT_LAYOUT_LIMITS.titleChars} · Değerler ve kaynak notu değişmez.</small>
   </div>;
 }
@@ -657,9 +658,9 @@ function MeasurePicker({ editing, adding, onDone }) {
     </fieldset>
     {(problem || capacity) && <p className="ers-cp-reason" role="status">{capacity ?? problem}</p>}
     <div className="ers-cp-row">
-      <button type="button" className="btn" onClick={onDone}>Vazgeç</button>
+      <button type="button" className="btn" onClick={onDone}><Icons.Close size={14} aria-hidden="true" /> Vazgeç</button>
       <button type="button" className="btn primary" disabled={editing.readOnly || !values.length || Boolean(problem) || Boolean(capacity)}
-        onClick={() => { if (editing.insert(sectionId, { tur: type, kaynak: { tur: 'olcu', olculer: picked }, baslik: title.trim() || null }, konum, narrative, cursor)) onDone(); }}>Ekle</button>
+        onClick={() => { if (editing.insert(sectionId, { tur: type, kaynak: { tur: 'olcu', olculer: picked }, baslik: title.trim() || null }, konum, narrative, cursor)) onDone(); }}><Icons.Plus size={14} aria-hidden="true" /> Ekle</button>
     </div>
   </div>;
 }
@@ -681,8 +682,9 @@ export function InsertMenu({ editing, sectionId, sectionTitle, konum, onPick, on
   }, [onClose]);
   const item = (key, label, hint, type, action) => {
     const problem = editing.capacityProblem(sectionId, type);
+    const Icon = Icons[COMPONENT_ICONS[type]];
     return <li key={key}><button type="button" role="menuitem" disabled={editing.readOnly || Boolean(problem)} onClick={action} title={problem ?? hint}>
-      <strong>{label}</strong><small>{problem ?? hint}</small></button></li>;
+      <Icon size={15} aria-hidden="true" /><strong>{label}</strong><small>{problem ?? hint}</small></button></li>;
   };
   return <div className="ers-insert-menu" ref={ref} tabIndex={-1} role="menu" aria-label={`${sectionTitle} bölümüne bileşen ekle`}
     onKeyDown={(event) => {
@@ -782,9 +784,9 @@ function NewCallout({ editing, adding, sectionTitle, onDone }) {
       <small>{textLength(text)}/{RICH_TEXT_LAYOUT_LIMITS.calloutChars} · Word belgesinde “Yönetici notu” olarak yazılır.</small></label>
     {capacity && <p className="ers-cp-reason" role="status">{capacity}</p>}
     <div className="ers-cp-row">
-      <button type="button" className="btn" onClick={onDone}>Vazgeç</button>
+      <button type="button" className="btn" onClick={onDone}><Icons.Close size={14} aria-hidden="true" /> Vazgeç</button>
       <button type="button" className="btn primary" disabled={editing.readOnly || !validNote(text) || Boolean(capacity)}
-        onClick={() => { if (editing.insert(adding.sectionId, { tur: 'vurgu_kutusu', kaynak: { tur: 'yonetici', nitelik: kind, metin: text.trim() } }, adding.konum, adding.narrative, adding.cursor)) onDone(); }}>Ekle</button>
+        onClick={() => { if (editing.insert(adding.sectionId, { tur: 'vurgu_kutusu', kaynak: { tur: 'yonetici', nitelik: kind, metin: text.trim() } }, adding.konum, adding.narrative, adding.cursor)) onDone(); }}><Icons.Plus size={14} aria-hidden="true" /> Ekle</button>
     </div>
   </div>;
 }

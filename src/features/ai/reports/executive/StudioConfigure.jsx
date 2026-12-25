@@ -1,6 +1,7 @@
 'use client';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
+import { PriorityIcon } from '../../../../components/ui';
 import { SwitchTrack } from '../../../../components/Switch.jsx';
 import { SearchableSelect } from '../../../../components/SearchableSelect';
 import { businessDate } from '../../../../domain/calendar/businessDate.js';
@@ -24,6 +25,7 @@ import { activeStudioPreset, appendixPresentation, formatDayRange, revealStudioE
 import { REPORT_COMPONENT_TYPE_LABELS, sectionPresentationConflicts } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { PanelTabs, StageActions } from './StudioFrame.jsx';
 import { StudioSources } from './StudioSources.jsx';
+import { DETAIL_ICONS, PERIOD_ICONS, THRESHOLD_PRIORITIES } from './studioIcons.js';
 import { inspectionPlacement } from './studioSourceInspection.js';
 import { StudioStructure } from './StudioStructure.jsx';
 import { dropSourceMappings, structurePlacementSummary, structureRows, structureSectionAssignments, structureSectionConflicts, toggleOptionalSection } from './studioStructureModel.js';
@@ -152,8 +154,8 @@ export function StudioConfigure({ report, options, config, onChange, onPreset, o
     yapi: structureHeadings === null
       ? <section className="ers-group ers-structure"><h3 data-ers-focus="baslik" tabIndex={-1}>Rapor yapısı ve kaynak yerleşimi</h3>
         <p className="ers-hint" role="status">Kurumsal rapor stili yüklenemediği için bölüm düzeni şu anda değiştirilemiyor.</p>
-        {staleIds.length > 0 && <button type="button" className="btn sm" onClick={() => onChange(dropSourceMappings(config, staleIds))}>Yerleşimden kaldır</button>}
-        {onReloadStructure && <button type="button" className="btn sm" onClick={onReloadStructure}>Rapor yapısını yeniden yükle</button>}</section>
+        {staleIds.length > 0 && <button type="button" className="btn sm" onClick={() => onChange(dropSourceMappings(config, staleIds))}><Icons.Close size={13} aria-hidden="true" /> Yerleşimden kaldır</button>}
+        {onReloadStructure && <button type="button" className="btn sm" onClick={onReloadStructure}><Icons.Refresh size={13} aria-hidden="true" /> Rapor yapısını yeniden yükle</button>}</section>
       : <StudioStructure config={config} onChange={onChange} structureHeadings={structureHeadings} scopeType={request.kapsam?.tur ?? null} availability={availability}
         error={!check.ok && check.field === 'yapi' ? { message: check.message, path: check.path } : null} locked={busy} loadingDraft={loadingDraft}
         configurationDraftId={configurationDraftId} invalidNote={Boolean(noteError && sources.ekBilgi?.trim())} />,
@@ -248,7 +250,7 @@ function Segmented({ labelledBy, value, items, onChange, name }) {
   return <div className="seg" role="radiogroup" aria-labelledby={labelledBy}>
     {items.map((item) => <label key={item.value} className={value === item.value ? 'is-active' : ''}>
       <input type="radio" name={name} value={item.value} checked={value === item.value} onChange={() => onChange(item.value)} />
-      <span>{item.icon && <SegmentIcon name={item.icon} />}{item.label}</span>
+      <span>{item.icon && <SegmentIcon name={item.icon} />}{item.priority && <PriorityIcon id={item.priority} size={12} />}{item.label}</span>
     </label>)}
   </div>;
 }
@@ -277,7 +279,7 @@ function PeriodField({ today, config, onChange, error, resolved }) {
   return <Field label="Raporlama dönemi" id={id} error={error}
     hint={resolved ? formatDayRange(resolved.baslangic, resolved.bitis) : 'Yalnızca tamamlanmış dönemler'}>
     <Segmented labelledBy={id} name={`${id}-tur`} value={request.rapor_turu}
-      items={STUDIO_OPTIONS.raporTurleri.map((value) => ({ value, label: STUDIO_LABELS.raporTuru[value] }))} onChange={setType} />
+      items={STUDIO_OPTIONS.raporTurleri.map((value) => ({ value, label: STUDIO_LABELS.raporTuru[value], icon: PERIOD_ICONS[value] }))} onChange={setType} />
     <div className="ers-periods" role="group" aria-label="Dönem kısayolları">
       {shortcuts.map((shortcut) => <button key={shortcut.kimlik} type="button" className={`ers-period${activeShortcut?.kimlik === shortcut.kimlik ? ' is-active' : ''}`}
         aria-pressed={activeShortcut?.kimlik === shortcut.kimlik} onClick={() => applyShortcut(shortcut)}>
@@ -351,11 +353,13 @@ function DetailField({ config, onChange }) {
   const notes = config.istek.notlar === 'dahil';
   // 4I-E3A: kartlardaki sınırlar sunucunun kanıt seçimiyle aynı sabitten okunur (`STUDIO_DETAIL_EVIDENCE_LIMITS`).
   return <Field label="Ayrıntı düzeyi" id={id} hint="Uzunluğu, kanıt önceliğini ve ekleri belirler">
-    <div className="ers-option-cards" role="radiogroup" aria-labelledby={id}>
+    <div className="ers-option-cards has-icons" role="radiogroup" aria-labelledby={id}>
       {STUDIO_OPTIONS.ayrintilar.map((level) => {
         const limits = STUDIO_DETAIL_EVIDENCE_LIMITS[level];
+        const Icon = Icons[DETAIL_ICONS[level]];
         return <label key={level} className={`ers-option-card${value === level ? ' is-active' : ''}`}>
           <input type="radio" name={`${id}-ayrinti`} value={level} checked={value === level} onChange={() => onChange(update(config, ['istek', 'ayrinti'], level))} />
+          <Icon size={16} aria-hidden="true" />
           <strong>{STUDIO_LABELS.ayrinti[level]}</strong>
           <small>{STUDIO_LABELS.ayrintiAciklama[level]}</small>
           <span className="ers-option-meta">Anlatı için en çok {NUMBER.format(limits.maxSelectedTasks)} görev{notes ? ` · ${NUMBER.format(limits.maxSelectedNotes)} not` : ''}</span>
@@ -382,7 +386,7 @@ function TaskSelectionField({ config, onChange }) {
     <p className="ers-group-note"><Icons.Info size={13} aria-hidden="true" /> Bu seçim anlatıda ele alınan görevleri ve Ekler’deki görev tablosunu daraltır. Gösterge kartları, proje özeti, grafik ve toplamlar bütün yetkili kapsamı yansıtır. Hedef tarihi geçmiş yüksek ya da kritik işlere seçimden bağımsız olarak öncelik verilir. Kanıt sınırı nedeniyle dışarıda kalan risklerin sayısı raporda belirtilir.</p>
     <Field label="Öncelik eşiği" id={id}>
       <Segmented labelledBy={id} name={`${id}-oncelik`} value={selection.oncelik}
-        items={STUDIO_OPTIONS.oncelikEsikleri.map((value) => ({ value, label: STUDIO_LABELS.oncelik[value] }))}
+        items={STUDIO_OPTIONS.oncelikEsikleri.map((value) => ({ value, label: STUDIO_LABELS.oncelik[value], priority: THRESHOLD_PRIORITIES[value] }))}
         onChange={(oncelik) => write({ ...selection, oncelik })} />
     </Field>
     <Field label="Görev odakları" hint="Seçilmezse bütün durumlar">
@@ -549,7 +553,7 @@ function PresentationCard({ config, onChange, structureHeadings, loadingDraft })
     {appendix.desteksizTercih && <button type="button" className="btn sm" onClick={() => {
       selectedCover.current?.focus();
       setAppendix(false);
-    }}>Ek tercihini kapat</button>}
+    }}><Icons.Close size={13} aria-hidden="true" /> Ek tercihini kapat</button>}
     <SmartComponentsField config={config} onChange={onChange} structureHeadings={structureHeadings} loadingDraft={loadingDraft} />
     <Field label="Kurumsal kapak" id={`${id}-k`} hint="Uygulama temasından bağımsızdır">
       <div className="ers-cover-picker" role="radiogroup" aria-labelledby={`${id}-k`}>

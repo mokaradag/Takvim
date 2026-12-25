@@ -253,6 +253,8 @@ Geometri artık saf `src/components/charts/donutGeometry.js` modülündedir:
 
 Vurgu (fareyle üzerine gelme/seçim) yalnızca **iç** yarıçapı değiştirir; dış çap sabittir. Böylece dilim kesilmez ve komşusuyla örtüşmez.
 
+**Eylem ve seçenek ikonla tanınır, adıyla okunur.** Metinli düğme, sekme ve tek seçimli dilim, ne yaptığını anlatan bir ikon taşır; ikon `aria-hidden` olur ve metnin yerine geçmez. Aynı eylem her yerde aynı ikonu kullanır (Vazgeç `Close`, Geri al `Undo`, Yeniden dene `Refresh`, Uygula `Check`). Renk tonu yalnız anlam ayırıyorsa verilir: uyarı `tone-amber`, başarı `tone-teal`. Veri değerleri, tablo başlıkları, numaralı bölümler, tarih kısayolları ve kendi çizimi olan seçenekler ikonsuz kalır. Stüdyo seçeneklerinin eşlemesi `studioIcons.js` içindedir; `test/studyo-secenek-ikonlari.test.mjs` sözlükteki her seçeneğin ikonu olduğunu denetler. Dilimdeki ikon küçülmez (`.seg svg`): yer yetmezse metin sarar.
+
 ### 10.1 Grafik eksen etiketleri
 
 Eksen etiketleri SVG `<text>` değil, HTML'dir. Grafik SVG'leri kart genişliğine ölçeklenir (`width: 100%`; CFD ayrıca `preserveAspectRatio="none"` kullanır); bu nedenle SVG içindeki `font-size` da kartla ölçeklenir: geniş Özet ekranında etiketler amaçlanan boyutun yaklaşık iki katına çıkıyor, `none` altında yatay da uzuyordu. `.chart-axis-labels`, gerçek metni çizim alanının üzerine yüzdelik uzaklıklarla yerleştirir ve SVG dönüşümünden etkilenmez. Etiket kapsayıcısı **yalnızca** çizimi sarmalıdır; aksi durumda etiketler altta çizilen açıklamaların üzerine gelir.
