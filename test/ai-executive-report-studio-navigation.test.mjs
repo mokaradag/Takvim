@@ -1381,10 +1381,10 @@ test('üretim istek gövdesi İstanbul haftası değişse de gösterilen tarih �
   });
   await setImmediate();
   const props = studio.get('onGenerate');
-  assert.equal(props.report.cover.period, '23–29 Kasım 2026');
+  assert.equal(props.report.cover.period, '30 Kasım – 6 Aralık 2026');
   now += 2000;
   await props.onGenerate();
-  const dates = { baslangic: '2026-11-23', bitis: '2026-11-29' };
+  const dates = { baslangic: '2026-11-30', bitis: '2026-12-06' };
   assert.deepEqual(request.istek.donem, dates);
   const { baslangic, bitis } = validateStudioConfig(request, { now: new Date(previewAt + 2000) }).istek.donem;
   assert.deepEqual({ baslangic, bitis }, dates);

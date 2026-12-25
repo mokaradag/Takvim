@@ -739,6 +739,8 @@ aşamalarda ortadadır; üstteki ince çizgi aşamayı, sağdaki panel o aşaman
 ayarları panel sekmelerinde tutar. **Atölye**, geniş ekranda anahat, kaynaklar ve panelin bölmelerini birlikte açar;
 Ayarlar · Düzen'den seçilir.
 
+- **Dönem**: yeni rapor **Bu hafta** ile açılır; Haftalık seçilince de o gelir. Süren haftada ölçüler veri anına kadardır
+  ve kaynak notu bunu yazar. Süren hafta karşılaştırılmaz; bugünü içeren başka dönem seçilemez.
 - **Oluşturma**: belge, sunucudan gelen gerçek evrelerle büyür. Yüzde ve kalan süre yazılmaz. Hata yapılandırmayı ve
   kaynakları korur.
 - **Sayfadan ayrılma**: üretim sürerken başka sayfaya geçilebilir. Stüdyo açık kalır, kenar çubuğundaki Yönetici Raporu

@@ -155,8 +155,10 @@ Kurallar:
   Dönem temelli toplu ölçüler (`tamamlanan`, `hareket` vb.) uygulanan `donem` (`baslangic`, `bitis`) aralığını,
   anlık durum ölçüleri (`acik`, `geciken`, `yaklasan_7_gun`, `history.undatedDone`) ise paket kökündeki kanonik
   `veri_ani` kesitiyle eşleşen `veri_ani` zaman damgasını taşır; karşılaştırma ve dönem cümlesi doğrulaması bu zaman
-  kökenine dayanır. Yönetici raporu yalnızca kapanmış bir raporlama dönemi için hazırlanır. `temporalWindow`
-  açık (`current`) dönem döndürürse, karşılaştırma isteği olmasa da kanıt paketi oluşturulmadan istek reddedilir.
+  kökenine dayanır. Yönetici raporu kapanmış bir raporlama dönemi ya da **içinde bulunulan takvim haftası** için
+  hazırlanır. Süren hafta yalnız `haftalik` türde ve karşılaştırmasız kabul edilir; yazar `donem_durumu` alanıyla,
+  okur kaynak notuyla dönemin sürdüğünü öğrenir. Başka açık (`current`) ya da gelecek dönemde kanıt paketi
+  oluşturulmadan istek reddedilir.
   Kapanmış dönemde paket kökündeki `veri_ani` son raporlama gününü tam kapsar ve gelecek zamanlı olamaz. Görev
   tamamlanma tarihleri ve not kayıt zamanları paket kesitini aşamaz.
   Not kanıtında **kayıt zamanı** (`kayit_zamani`) ile metnin andığı **olay tarihi** ayrıdır; olay tarihi

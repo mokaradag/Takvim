@@ -264,6 +264,8 @@ function PeriodField({ today, config, onChange, error, resolved }) {
     if (rapor_turu === 'ozel') {
       const fallback = shortcuts.find((item) => item.kimlik === 'gecen_ay')?.aralik;
       next.donem = (resolved ?? fallback) ? { ...(resolved ?? fallback) } : undefined;
+    } else if (rapor_turu === 'haftalik') {
+      next.donem = 'this_week';
     } else {
       delete next.donem;
     }
@@ -271,13 +273,14 @@ function PeriodField({ today, config, onChange, error, resolved }) {
   };
   const applyShortcut = (shortcut) => {
     const next = { ...request, rapor_turu: shortcut.rapor_turu };
-    if (shortcut.donem) next.donem = { ...shortcut.donem };
+    if (shortcut.donem) next.donem = structuredClone(shortcut.donem);
     else delete next.donem;
     onChange({ ...config, istek: next }, null, ['rapor_turu', 'donem']);
   };
   const activeShortcut = shortcuts.find((shortcut) => resolved && shortcut.aralik.baslangic === resolved.baslangic && shortcut.aralik.bitis === resolved.bitis && shortcut.rapor_turu === request.rapor_turu);
   return <Field label="Raporlama dönemi" id={id} error={error}
-    hint={resolved ? formatDayRange(resolved.baslangic, resolved.bitis) : 'Yalnızca tamamlanmış dönemler'}>
+    hint={resolved ? `${formatDayRange(resolved.baslangic, resolved.bitis)}${resolved.bitis >= today ? ' · Hafta sürüyor; rapor bugüne kadarki kayıtları kapsar.' : ''}`
+      : 'Tamamlanmış dönemler ya da içinde bulunulan hafta'}>
     <Segmented labelledBy={id} name={`${id}-tur`} value={request.rapor_turu}
       items={STUDIO_OPTIONS.raporTurleri.map((value) => ({ value, label: STUDIO_LABELS.raporTuru[value], icon: PERIOD_ICONS[value] }))} onChange={setType} />
     <div className="ers-periods" role="group" aria-label="Dönem kısayolları">

@@ -248,7 +248,7 @@ export function describeStudioConfigError(error) {
 export function defaultStudioConfig() {
   return {
     sema: STUDIO_CONFIG_SCHEMA,
-    istek: { rapor_turu: 'haftalik', kapsam: null, ayrinti: 'standart', odak: 'dengeli', notlar: 'haric', karsilastirma: 'yok' },
+    istek: { rapor_turu: 'haftalik', donem: 'this_week', kapsam: null, ayrinti: 'standart', odak: 'dengeli', notlar: 'haric', karsilastirma: 'yok' },
     yazim: { kapali_bolumler: [], hedef_kitle: REPORT_EDITORIAL_DEFAULTS.hedef_kitle, uslup: REPORT_EDITORIAL_DEFAULTS.uslup, model: 'otomatik' },
     sunum: { gorseller: 'temel', ekler: true, kapak: 'koyu' },
     kunye: {}
@@ -262,14 +262,16 @@ function quarterStart(day) {
 }
 
 /**
- * Dönem kısayolları: haftalık ve aylık kanonik türler ile önceki çeyrek ve önceki yıl için doğrulanmış özel
- * tarih aralıkları. Kısayollar yalnızca kolaylıktır; her biri yine 4I-A dönem kurallarıyla doğrulanır.
+ * Dönem kısayolları: içinde bulunulan hafta, haftalık ve aylık kanonik türler ile önceki çeyrek ve önceki yıl için
+ * doğrulanmış özel tarih aralıkları. Kısayollar yalnızca kolaylıktır; her biri yine 4I-A dönem kurallarıyla doğrulanır.
+ * `this_week` adı çözülmeden taşınır: gece yarısı hafta değişirse seçim yeni haftaya geçer.
  *
  * @param {string} today - Türkiye iş günü (YYYY-AA-GG).
- * @returns {{ kimlik: string, etiket: string, rapor_turu: string, donem?: { baslangic: string, bitis: string }, aralik: { baslangic: string, bitis: string } }[]} Kısayollar.
+ * @returns {{ kimlik: string, etiket: string, rapor_turu: string, donem?: 'this_week' | { baslangic: string, bitis: string }, aralik: { baslangic: string, bitis: string } }[]} Kısayollar.
  */
 export function studioPeriodShortcuts(today) {
   if (!isIsoDay(today)) return [];
+  const thisWeek = resolveWindow('this_week', today);
   const lastWeek = resolveWindow('last_week', today);
   const lastMonth = resolveWindow('last_month', today);
   const quarterEnd = shiftDay(quarterStart(today), -1);
@@ -277,6 +279,7 @@ export function studioPeriodShortcuts(today) {
   const year = Number(today.slice(0, 4)) - 1;
   const previousYear = { baslangic: `${year}-01-01`, bitis: monthEnd(`${year}-12-01`) };
   return [
+    { kimlik: 'bu_hafta', etiket: 'Bu hafta', rapor_turu: 'haftalik', donem: 'this_week', aralik: { baslangic: thisWeek.dateFrom, bitis: thisWeek.dateTo } },
     { kimlik: 'gecen_hafta', etiket: 'Geçen hafta', rapor_turu: 'haftalik', aralik: { baslangic: lastWeek.dateFrom, bitis: lastWeek.dateTo } },
     { kimlik: 'gecen_ay', etiket: 'Geçen ay', rapor_turu: 'aylik', aralik: { baslangic: lastMonth.dateFrom, bitis: lastMonth.dateTo } },
     { kimlik: 'onceki_ceyrek', etiket: 'Önceki çeyrek', rapor_turu: 'ozel', donem: previousQuarter, aralik: previousQuarter },

@@ -9,7 +9,7 @@ import {
 } from '../../../domain/ai/report/reportComponentComposition.js';
 import { REPORT_DRAFT_LIMITS } from '../../../domain/ai/report/reportDraft.js';
 import {
-  roundPercent, parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_TEAM_SCOPE_ALIASES, validateEvidencePackageContract
+  isOngoingReportPeriod, roundPercent, parseIsoTimestampNanos, parseStrictEvidenceDay, REPORT_TEAM_SCOPE_ALIASES, validateEvidencePackageContract
 } from '../../../domain/ai/report/reportRequest.js';
 import { reportDraftMatchesPlan, reportDraftMatchesSources, reportPlanMatchesEvidence } from '../../../domain/ai/report/reportProvenance.js';
 import { reportAppendixAvailable, reportApprovalNote, studioPersonScopeName } from '../../../domain/ai/report/reportStudioConfig.js';
@@ -1591,6 +1591,7 @@ function sourceNote(pkg, facts, projectCodes, options = {}) {
   }
   if (hasNotes) sources.push('rapor için açık rızayla okunan görev notları');
   sentences.push(`Bu rapor, ${formatInstant(pkg.veri_ani)} veri anı itibarıyla ${LIST.format(sources)} kullanılarak hazırlanmıştır.`);
+  if (isOngoingReportPeriod(pkg)) sentences.push('Rapor dönemi veri anında sürmektedir; dönem ölçüleri yalnızca veri anına kadar olan kayıtları kapsar.');
   if (!hasNotes) sentences.push('Görev notları bu rapora dahil edilmemiştir.');
   sentences.push(reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length, options.bilesenli, Boolean(options.yerlesim)));
   const selectionSentence = taskSelectionSentence(pkg);

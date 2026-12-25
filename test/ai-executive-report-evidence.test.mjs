@@ -184,9 +184,11 @@ test('istek doğrulaması: geçersiz ISO tarihleri, artık yıl, ay sınırları
     (err) => err instanceof ReportRequestError && err.code === REPORT_REQUEST_ERROR_CODES.INVALID_PERIOD
   );
 
-  // Bugünü içeren açık dönemler ve gelecek dönemler kanıt toplamadan reddedilir.
+  // İçinde bulunulan takvim haftası dışında açık dönemler ve gelecek dönemler kanıt toplamadan reddedilir.
   for (const [raporTuru, donem] of [
-    ['haftalik', 'this_week'],
+    ['haftalik', { baslangic: '2026-11-04', bitis: '2026-11-10' }],
+    ['haftalik', { baslangic: '2026-11-16', bitis: '2026-11-22' }],
+    ['ozel', { baslangic: '2026-11-09', bitis: '2026-11-15' }],
     ['aylik', 'this_month'],
     ['ozel', { baslangic: '2026-11-03', bitis: '2026-11-09' }],
     ['ozel', { baslangic: '2026-11-10', bitis: '2026-11-16' }]
@@ -3575,7 +3577,7 @@ test('not yorumlama ve sözleşme sıkılaştırması: sorular, çok sözcüklü
   assert.equal(isoNowReq.donem.baslangic, '2026-11-02');
   assert.throws(
     () => validateExecutiveReportRequest({
-      rapor_turu: 'haftalik',
+      rapor_turu: 'ozel',
       donem: { baslangic: '2026-11-02', bitis: '2026-11-08' },
       kapsam: { tur: 'proje', kimlikler: ['PRJ-KUZEY'] }
     }, { now: '2026-11-07T09:00:00+03:00', today: '2026-11-10' }),
@@ -3792,6 +3794,7 @@ test('sözleşme, önizleme ve takvim sınırları: saat dilimi zorunluluğu, sa
   assert.equal(validateEvidencePackageContract(makeBasePkg()).ok, true, 'sıfır ve açık null ölçüler geçerli olmalıdır');
 
   const openPeriodPkg = makeBasePkg();
+  openPeriodPkg.istek.rapor_turu = 'ozel';
   openPeriodPkg.istek.donem = { baslangic: '2026-11-09', bitis: '2026-11-15', ad: 'Açık Hafta' };
   openPeriodPkg.kanitlar[1].donem = { baslangic: '2026-11-09', bitis: '2026-11-15' };
   assert.ok(validateEvidencePackageContract(openPeriodPkg).problems.includes('istek:donem_acik'));

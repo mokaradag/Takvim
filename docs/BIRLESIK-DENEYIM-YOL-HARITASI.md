@@ -368,6 +368,7 @@ Güncel davranış [Arayüz Davranışları](ARAYUZ-DAVRANISLARI.md) belgesinded
 | Ortalama çevrim süresi | Planlanan süreden hesaplanıyordu | Yalnız gerçekleşen başlangıç ve bitişten; tarihi olmayan görev sayılmaz ve sayısı yazılır |
 | `planDetails` tercihi | Ana sayfadaki plan bileşenlerini de gizliyordu | Yalnız görev penceresini etkiler |
 | Hareket yanıtı | Hazır tümce | Aynı yanıtta ek `parts` alanı (alan, önce, sonra); sorgu ve yetki aynı |
+| Rapor dönemi | Yalnız kapanmış dönem, varsayılan geçen hafta | İçinde bulunulan hafta da seçilir ve varsayılandır; ölçüler veri anına kadardır, karşılaştırma yapılmaz |
 | Hesaplanamayan oran | %0 | “—” |
 
 **Değişmeyen:** yetki kararları, API uçları, veritabanı şeması, bağımlılıklar, rapor hesapları, belge üretimi, kanıt ve
@@ -481,6 +482,7 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | 8e | Grafik dili | Çizgi · Dolgu · Nokta ve aralık | Çizgi | 4 | SEÇİLDİ: Çizgi; dolgu Karo biçiminde |
 | 8f | Yeni görev görünümü | Açılan bölüm · İki sütun · Alan ekle | Açılan bölüm | 4 | SEÇİLDİ: Açılan bölüm; Ayrıntılı bütün alanları açar, geniş ekranda plan sağ sütundadır |
 | 8g | Yönetici Raporu'nun yeri | Raporlar sekmesi · kendi sayfası | Kendi sayfası | 4 | SEÇİLDİ: İzle grubunda, yalnız yöneticilere |
+| 8h | Yönetici Raporu'nun varsayılan dönemi | Geçen hafta · Bu hafta | Bu hafta | 4 | SEÇİLDİ: Bu hafta |
 | 9 | Ürün yönetimi yetenekleri | §9 | — | 7 | — |
 | 10 | Yeni kalıcılık veya güvenlik sınırı | Yalnız istenirse | Gerekmiyor | — | — |
 

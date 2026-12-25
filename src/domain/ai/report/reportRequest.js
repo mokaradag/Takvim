@@ -329,7 +329,22 @@ function finalizePeriod(range, today) {
   });
 }
 
-/** Rapor dönemini tür ve kapanmış dönem kurallarıyla çözer. */
+/**
+ * Rapora açık tek süren dönem: haftalık raporda, verilen günü içeren takvim haftası (pazartesi–pazar). Dönem ölçüleri
+ * veri anına kadar sayıldığından eksik gün sıfır gibi sunulmaz; belge ve yazar bunu ayrıca söyler.
+ */
+function isOngoingWeek(raporTuru, range, day) {
+  return raporTuru === 'haftalik' && windowKind(range) === 'week' && windowPosition(range, day)?.position === 'current';
+}
+
+/** Doğrulanmış paketin rapor dönemi veri anında hâlâ sürüyor mu? */
+export function isOngoingReportPeriod(pkg) {
+  const day = snapshotBusinessDay(pkg?.veri_ani);
+  const period = pkg?.istek?.donem;
+  return Boolean(day && period) && isOngoingWeek(pkg.istek.rapor_turu, { dateFrom: period.baslangic, dateTo: period.bitis }, day);
+}
+
+/** Rapor dönemini tür ve kapanmış dönem kurallarıyla çözer; içinde bulunulan takvim haftası da kabul edilir. */
 export function resolveReportPeriod(raporTuru, rawDonem, today, closureDay = today) {
   let range = null;
   if (rawDonem === undefined) {
@@ -374,10 +389,10 @@ export function resolveReportPeriod(raporTuru, rawDonem, today, closureDay = tod
 
   const effectiveClosureDay = closureDay && closureDay < today ? closureDay : today;
   const position = windowPosition(range, effectiveClosureDay);
-  if (!position || position.position !== 'past' || position.open) {
+  if (position?.position !== 'past' && !isOngoingWeek(raporTuru, range, effectiveClosureDay)) {
     throw new ReportRequestError(
       REPORT_REQUEST_ERROR_CODES.INCOMPLETE_PERIOD,
-      'Yönetici raporu yalnızca tamamlanmış geçmiş dönemler için hazırlanabilir; açık veya gelecek dönem kabul edilmez.',
+      'Yönetici raporu tamamlanmış dönemler ya da içinde bulunulan hafta için hazırlanabilir; başka açık veya gelecek dönem kabul edilmez.',
       [`$.donem:${position?.position || 'invalid'}`]
     );
   }
@@ -501,6 +516,14 @@ function resolveComparison(karsilastirma, rawCustomRange, reportRange, today) {
     );
   }
   if (karsilastirma === 'yok') return null;
+  // Süren hafta tam bir haftayla yan yana konulmaz: eksik günler düşüş gibi okunur.
+  if (windowPosition(reportRange, today)?.open) {
+    throw new ReportRequestError(
+      REPORT_REQUEST_ERROR_CODES.INVALID_COMPARISON,
+      'Bu hafta henüz bitmedi; karşılaştırma için tamamlanmış bir dönem seçin.',
+      ['$.karsilastirma:open_period']
+    );
+  }
 
   if (karsilastirma === 'onceki_donem') {
     const prev = previousWindow(reportRange);
@@ -996,9 +1019,9 @@ export function validateEvidencePackageContract(pkg) {
   if (!validVeriAni) {
     problems.push('veri_ani:gecersiz');
   } else if (reportPeriod) {
-    // Rapor dönemi veri anındaki İstanbul iş gününden önce kapanmış olmalıdır.
+    // Rapor dönemi veri anındaki İstanbul iş gününden önce kapanmış ya da karşılaştırmasız süren takvim haftası olmalıdır.
     const periodPos = windowPosition({ dateFrom: reportPeriod.baslangic, dateTo: reportPeriod.bitis }, cutOffBusinessDay);
-    if (!periodPos || periodPos.position !== 'past' || periodPos.open) {
+    if (periodPos?.position !== 'past' && (comparisonPeriod || !isOngoingReportPeriod(pkg))) {
       problems.push('istek:donem_acik');
     }
   }
