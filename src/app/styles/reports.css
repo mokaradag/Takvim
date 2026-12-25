@@ -102,7 +102,7 @@
 
 .is-measures .number-card .is-unknown { color: var(--text-dim); }
 
-.is-measures .number-card small.is-late { color: var(--status-overdue-ink); }
+.is-measures .number-card .is-late { color: var(--status-overdue-ink); }
 
 .spark path {
   fill: none;

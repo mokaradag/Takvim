@@ -69,24 +69,24 @@
   --ers-warning: #f0b45a;
 }
 .theme-dark .ers-root {
-  --ers-orange-ink: #ff8a5c;
+  --ers-orange-ink: rgb(255 138 92);
   --ers-accent: #2f63d6;
   --ers-accent-strong: #2c5fcf;
   --ers-accent-ink: #9db8ff;
   --ers-accent-soft: rgb(120 158 255 / 0.12);
   --ers-accent-line: rgb(140 170 255 / 0.32);
   --ers-on-accent: #ffffff;
-  --ers-canvas: oklch(16% 0.009 270);
-  --ers-paper: oklch(20.5% 0.009 270);
-  --ers-paper-line: oklch(30% 0.01 270);
-  --ers-skeleton: oklch(28% 0.012 270);
-  --ers-heading: #b8ccff;
-  --ers-teal-ink: #5fd3d8;
-  --ers-attention: #ff8a5c;
-  --ers-chart-3: #8fa9e0;
-  --ers-chart-4: #ffad6b;
-  --ers-chart-5: #d2ddf5;
-  --ers-chart-6: #6f8fd6;
+  --ers-canvas: oklch(16% 0.009 270deg);
+  --ers-paper: oklch(20.5% 0.009 270deg);
+  --ers-paper-line: oklch(30% 0.01 270deg);
+  --ers-skeleton: oklch(28% 0.012 270deg);
+  --ers-heading: rgb(184 204 255);
+  --ers-teal-ink: rgb(95 211 216);
+  --ers-attention: rgb(255 138 92);
+  --ers-chart-3: rgb(143 169 224);
+  --ers-chart-4: rgb(255 173 107);
+  --ers-chart-5: rgb(210 221 245);
+  --ers-chart-6: rgb(111 143 214);
   /* 4I-E3A sunum seçeneklerinin şematik sayfası: sayfa kartın zemininden açık, kenar karta karşı ve çizgiler ile
      kart şekilleri sayfaya karşı en az 3:1 karşıtlıkta (koyu temada belge tuvalinin kâğıt rengi çizimde kaybolur). */
   --ers-anatomy-paper: oklch(33% 0.014 268);

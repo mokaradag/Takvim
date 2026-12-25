@@ -34,7 +34,7 @@ test('başlıktaki rozetler ham veri rengi değil mürekkep belirteçlerini kull
 
 test('rapor durum metinleri okunabilir mürekkep belirteçlerini kullanır', () => {
   const css = read('src/app/styles/reports.css');
-  assert.match(css, /\.is-measures \.number-card small\.is-late \{ color: var\(--status-overdue-ink\); \}/);
+  assert.match(css, /\.is-measures \.number-card \.is-late \{ color: var\(--status-overdue-ink\); \}/);
   // Ham durum rengi yalnızca çizimde durur, yazıda değil.
   assert.doesNotMatch(css, /[\s{;]color:\s*var\(--status-(?:overdue|done|progress|watch)\)/);
 });

@@ -265,9 +265,15 @@ export function partialProjectIds(projects = []) {
 
 export function measurementDay(value) {
   if (!value) return null;
-  const day = parseDate(value);
-  if (!Number.isFinite(day.getTime())) return null;
-  return typeof value === 'string' && fmtISO(day) !== value.slice(0, 10) ? null : day;
+  if (typeof value !== 'string') {
+    const date = parseDate(value);
+    return Number.isFinite(date.getTime()) ? date : null;
+  }
+  // Ölçüler takvim günüyle çalışır. Geçersiz günün sonraki aya taşınmasına izin verme.
+  const day = value.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const date = new Date(day + 'T00:00:00');
+  return date.getDate() === Number(day.slice(8)) ? date : null;
 }
 
 export function measuredFinish(task, today) {
