@@ -16,7 +16,7 @@ Tarayıcıda `appMode: 'simple'` saklanmış kullanıcı güncellemeden sonra da
 | Tercih | Değer |
 | --- | --- |
 | Açılış sayfası (`landingView`) | Ana sayfa |
-| Plan ayrıntıları (`planDetails`) | Kapalı |
+| Görev penceresi görünümü (`planDetails`) | Sade |
 | Gizli liste sütunları (`hiddenTaskColumns`) | Başlangıç, Bitiş, İlerleme |
 
 Çeviri yalnızca `planDetails` hiç yazılmamışsa uygulanır; kullanıcının sonraki seçimini geri almaz. Kapsamlı Kip
@@ -24,8 +24,10 @@ kullanıcısının düzeni değişmez. Görev, proje ve etiket kayıtlarına dok
 
 ### Gezinme
 
-Kenar çubuğunda üç küme vardır: Ana sayfa, Plan ve Talepler; Raporlar, Ekip ve Projeler; Kullanım Rehberi, Ayarlar
-ve (yalnız sistem yöneticisinde) Sistem Yönetimi. **Plan**, aynı görev kümesinin beş görünümünü taşır: Liste,
+Kenar çubuğunda üç küme vardır: Ana sayfa, Plan ve Talepler; Raporlar, Yönetici Raporu, Ekip ve Projeler; Kullanım
+Rehberi, Ayarlar ve (yalnız sistem yöneticisinde) Sistem Yönetimi. **Yönetici Raporu** yalnızca Stüdyo açıkken ve
+yönetici ya da sistem yöneticisi oturumunda görünür (`navigationAccess`). Gizleme bir sunum kuralıdır: asıl yetki
+sınırı Stüdyo uçlarındadır ve değişmemiştir. **Plan**, aynı görev kümesinin beş görünümünü taşır: Liste,
 Gantt, Kanban, Takvim ve Yapı. Plan öğesi son kullanılan görünümü açar; görünümler sayfanın üstündeki sekmelerden
 değişir. Komut arama (Ctrl+K) her görünümü adıyla bulur. Görünüm kimlikleri (`veri`, `gantt`, `kanban`, `takvim`,
 `yapi`) ve hatırlatma bağlantıları değişmemiştir.
@@ -40,8 +42,11 @@ görev çekmecesine taşır; yazılanlar korunur. Kayıt iki yüzeyde de `saveTa
   alana yazılır ve metinden çıkar. Kısayol boşluktan sonra başlar, bu yüzden `ayse@kurum.com` ve `C#` metin kalır.
 - **Etiket** proje kataloğundan seçilen açılır listedir. Katalogda bulunmayan kayıtlı etiket silinmez, "Katalogda yok"
   notuyla görünür. Yeni etiket yalnızca açıkça eklenir.
-- Kapalı plan bölümü, taslağın taşıdığı plan tarihlerini, WBS düğümünü ve ilerlemeyi tek satırda özetler. Görünmeyen
-  alanların değeri değiştirilmez.
+- **Sade** ve **Ayrıntılı** aynı pencerenin iki görünümüdür; ayrı düzenleyici, kayıt ya da doğrulama yolu yoktur.
+  Ayrıntılı, planlanan tarihleri, iş dağılım düğümünü ve kilometre taşını ekler. Sade görünüm bu alanların taşıdığı
+  değerleri tek satırda özetler; gizlenen alanın değeri değiştirilmez ve kaydedilir.
+- Penceredeki geçiş yalnızca o taslağı etkiler; **Oluştur ve yenisine geç** görünümü korur. Açık görünüm tercihten
+  farklıysa **Varsayılan yap** çıkar ve tercihi yazar.
 - Yeni görev taslağında proje değişince hedef projeye atanamayan sorumlular taslaktan çıkar; kalan sorumlular
   pencerede görünür. Kayıtlı görevin sorumluları proje değişikliğiyle değişmez.
 
@@ -49,8 +54,11 @@ Proje listesi `useTaskAssignableProjects()` üzerinden gelir. Tam yetkili projel
 sorumlusu olduğu görev bulunan proje yalnızca kendi görevini oluşturmak için seçilebilir; bu durumda sorumlu seçici
 sunulmaz. Kural ve sunucu sınırı: [Yetkilendirme Modeli](YETKILENDIRME-MODELI.md) · *Görev atama kapsamı*.
 
-**Plan ayrıntıları**, çekmecedeki planlama bölümlerinin açık ya da kapalı başlamasını belirleyen kalıcı tercihtir.
-Kapalıyken de aynı özet satırı görünür.
+Görünüm tercihi (`planDetails`) üç yerden yazılır: karşılamanın son adımı, Ayarlar · Görev ve takvim ve penceredeki
+**Varsayılan yap**. Hiç seçim yapılmamışsa pencere Ayrıntılı açılır; kayıtlı seçimler korunur. Aynı tercih, görev
+penceresindeki planlama bölümlerinin açık ya da kapalı başlamasını belirler. Kayıtlı görevde bölümü açıp kapamak
+yalnızca o oturumu etkiler, tercihi değiştirmez. Tercih yalnızca görünümdür: tarih, görev ve yetki kuralları, Ana sayfa
+bileşenleri ve raporlar ondan etkilenmez.
 
 ## Ana sayfa
 
@@ -80,8 +88,8 @@ sıralama terminin eskiden yeniye sırasıdır; termini olmayan görev sonda kal
 **Tarih aralığı** varsayılan olarak termin gününü okur; kullanıcı bunu tüm görev tarihlerine
 çevirebilir. Hangi tarihin okunduğu denetimin içinde yazar.
 
-**Plan bütünlüğü** kartı, plan ayrıntıları kapalıyken yalnızca sorumlusuz ve terminsiz görevleri denetler; açıkken
-planlanan tarih ve dağılım düğümünü de denetler.
+**Plan bütünlüğü** kartı sorumlu, termin, planlanan tarih ve dağılım düğümü eksiklerini denetler. Görev penceresi
+görünümü (`planDetails`) kartı ve öteki plan bileşenlerini etkilemez.
 
 ### Termin temelli gecikme
 
@@ -678,17 +686,65 @@ Tablonun altındaki tek satırda solda **✓ Gerçekleşen tarih · İşaretsiz 
 
 Görev başlığı, Notlar ve diğer alanlar iki kez kopyalanan yerel durum yerine üst görev düzenleyicisinin aynı taslağından doğrudan çizilir. Her tuştan sonra etkiyle eski kontrollü değeri geri yazma yoktur; ortada yazma, seçim değiştirme, silme ve Türkçe karakterler normal alan davranışını izler. Taslak halen yalnızca **Kaydet** ile kalıcılaşır. Dışarıdan gelen görev, dokunulmayan alanları yeniler; yerel yamalar korunur ve başladıkları sürümle kaydedilir. Gerçek dış sürüm çakışması reddedilir.
 
-### Raporlar sekmeleri
+### Raporlar
 
-Raporlar tek gezinme öğesidir: Performans mevcut raporları, Görev Hareketleri ise kimin hangi görünür görevde ne değiştirdiğini gösterir. Sekmelerin tarih filtreleri bağımsızdır. Hareket raporu Bugün ve uygun kullanıcıda Ekibim ile açılır; Türkiye saatini, sunucu süzgeçlerini ve sayfalamayı kullanır. Sütun başlıklarındaki süzgeçler üstteki denetimlerle aynı sorguyu yazar; Görev sütununun seçenekleri görünen sayfadan gelir, seçim bütün dönemi tarar. [Ayrıntılar](GOREV-HAREKET-RAPORU.md).
+Raporlar iki sekmedir: **Çözümleme** ve **Görev Hareketleri**. Sekmelerin süzgeçleri bağımsızdır; sekme değiştirmek
+seçimleri silmez. Süzgeçler sekmelerle aynı yapışkan şerittedir.
 
-**Filtreleri Temizle** görünürlüğü rapora özeldir. Özet kendi tarih/kurumsal filtrelerinden en az biri etkin olduğunda; Performans kendi rapor filtrelerinden biri varsayılandan saptığında düğmeyi gösterir. Görev Hareketleri (`TaskActivitiesView`) ise `INITIAL` sorgusundaki herhangi bir alan değiştiğinde — kişi, proje, tür veya dönem dahil — düğmeyi gösterir. Temizleme Özet/Performans tarafında ilgili tarih ve kurumsal seçimleri varsayılanlarına döndürür; Görev Hareketleri sekmesinde dönem Bugün’e, kapsam sunucunun yetkili varsayılanına, kişi/proje/tür filtreleri boş seçime ve sayfa ilk sayfaya döner. Çalışma alanı ve yetki kümesi korunur; ek onay sorulmaz. Outlook menüsü etkin abonelik ile gönderim/bekleme/hata durumlarını ayırır; ayrıntılı tek yönlü bağlantı açıklaması Yardım → Outlook’tadır.
+**Çözümleme**, Ana sayfa ile aynı bileşen motorunu kullanır (`WidgetPage`, `createWidgetCatalog`). Genel, Teslim, Risk
+ve Projeler sayfalarının her biri için Sade, Standart ve Kapsamlı hazır düzen vardır. 24 bileşenlik katalog
+`src/features/reports/reportCatalog.js` içindedir. **Düzenle** ile bileşen eklenir, taşınır, boyutlandırılır ve
+kaldırılır. Düzen sayfa başına `reportLayout` tercihinde saklanır ve okunurken katalogla doğrulanır. Bileşen eklemek
+yeni veri istemez.
+
+Dönem ve kurumsal süzgeç bütün bileşenlerin önünde bir kez uygulanır; her bileşen aynı görev kümesini anlatır.
+Başlıktaki tek cümle dönemin en önemli bulgusudur. Altındaki satır kapsamı ve hesaba girmeyen görevleri yazar.
+
+| Durum | Gösterim |
+| --- | --- |
+| Değer sıfır | `0` |
+| Paydası ya da gerekli tarihi olmayan ölçü | `—` ve nedeni |
+| Bir bölümü hesaba girmeyen ölçü | Değer ve dışarıda kalan görev sayısı |
+| Seçimde görev yok | Boş durum iletisi; grafik çizilmez |
+
+**Ort. çevrim süresi**, gerçekleşen başlangıçtan gerçekleşen bitişe takvim günüdür (iki gün dahil). İki tarihi de
+bilinmeyen ya da bitişi başlangıcından önce olan iş ortalamaya girmez. Yüzdeler `%20` biçiminde yazılır.
+
+**Grafikler** Çizgi dilini kullanır: tek vurgu rengi, ince eksen, seri adları açıklamada. Karo bileşen biçiminde alan
+dolgusu eklenir. Üzerine gelince ya da ok tuşlarıyla değer okunur; karttaki tablo düğmesi aynı veriyi süzülebilir
+sütunlarla açar. Gösterge ve tablo değeri tıklanınca arkasındaki görevler listelenir.
+
+**Görev Hareketleri** kimin hangi görünür görevde neyi değiştirdiğini gösterir. **Akış** (varsayılan) hareketleri güne
+göre okutur; her satırda önceki ve yeni değer yazar. **Defter**, her değişen alana bir satır verir ve Ayarlar · Düzen'den
+seçilir. Görev adı, görevin son bir yıldaki geçmişini ve termin
+değişimini yandaki panelde açar; panelden görev penceresine geçilir. Süzgeç,
+sayfalama ve yetki sunucudadır; Defter'in sütun süzgeçleri üstteki denetimlerle aynı sorguyu yazar.
+[Ayrıntılar](GOREV-HAREKET-RAPORU.md).
+
+**Filtreleri Temizle** yalnızca etkin sekmenin süzgeci varsayılandan saptığında görünür ve o sekmenin dönem, kurumsal ve
+alan seçimlerini varsayılana döndürür. Çalışma alanı ve yetki kümesi değişmez. Outlook menüsü etkin abonelik ile
+gönderim/bekleme/hata durumlarını ayırır; ayrıntılı tek yönlü bağlantı açıklaması Yardım → Outlook'tadır.
+
+### Yönetici Raporu
+
+Stüdyo beş aşamada tek belge üzerinde çalışır: Yapılandır, Oluştur, Düzenle, İncele ve Onayla, İndir. Belge bütün
+aşamalarda ortadadır; üstteki ince çizgi aşamayı, sağdaki panel o aşamanın denetimlerini taşır. **Belge** (varsayılan)
+ayarları panel sekmelerinde tutar. **Atölye**, geniş ekranda anahat, kaynaklar ve panelin bölmelerini birlikte açar;
+Ayarlar · Düzen'den seçilir.
+
+- **Oluşturma**: belge, sunucudan gelen gerçek evrelerle büyür. Yüzde ve kalan süre yazılmaz. Hata yapılandırmayı ve
+  kaynakları korur.
+- **Sayfadan ayrılma**: üretim sürerken başka sayfaya geçilebilir. Stüdyo açık kalır, kenar çubuğundaki Yönetici Raporu
+  öğesi üretimin sürdüğünü ya da taslağın hazır olduğunu gösterir. Sekmeyi kapatma tarayıcı onayı ister.
+- **Hareket kapalıysa** geçişler anında tamamlanır; bilgi ve sıra aynıdır.
+
+Aşama, taslak ve güven sınırının sözleşmesi: [Yönetici Raporu Mimarisi](BILGIN-4I-YONETICI-RAPORU-MIMARISI.md) §13.
 
 ## Görev yaşam döngüsü ve kaydırma
 
 Durum, gerçekleşen tarihler ve ilerleme aynı işlemde tutarlı hâle gelir. Devam ediyor seçimi eksik gerçek başlangıcı; Tamamlandı seçimi eksik gerçek bitişi Rota takviminin bugünüyle doldurur. Tamamlanmada ilerleme %100 olur; başlangıç bilinmiyorsa bitiş günü kullanılır. Gerçek başlangıç Yapılacak görevini başlatır; gerçek bitiş tamamlar. Plan tarihleri gerçekleşen tarih olarak kullanılmaz. İlerleme %100 tek başına tamamlamaz; tamamlanmış görevde sürgü kapalıdır. Yeniden açma bitişi temizler, başlangıcı ve ilerlemeyi korur. Yapılacak durumuna dönüş, gerçekleşen tarihleri boşaltır ve ilerlemeyi %0 yapar; silinecek gerçekleşen tarih varsa önce onay istenir. Kural `normalizeTaskLifecycle` (`src/domain/taskLifecycle.js`) içindedir: bütün istemci yazmaları ve SQL yazma sınırı aynı işlevden geçer. Görev penceresinde Yapılacak seçilince ilerleme %0'a iner ve sürgü kapanır. Daha önce farklı kaydedilmiş görevler kendiliğinden yeniden yazılmaz.
 
-Özet'in Genel bakış/tarih/sayı başlığı kaldırılmıştır. Raporlar → Performans tarih/kurum filtreleri içerik çalışma alanı içinde yapışkandır; ana gezinmenin üstüne çıkmaz. Filtreleri Temizle mevcut kapsamı korur. Görev Hareketleri'nde denetimler ve sayfalama yerinde kalır; kalan yükseklikte yalnız tablo kayar, sütun başlıkları sabittir. Talepler'in bütün sekmeleri ve tabloları ile Görev Hareketleri aynı nötr, hafif vurgu renkli açık/koyu tema yüzeylerini kullanır.
+Özet'in Genel bakış/tarih/sayı başlığı kaldırılmıştır. Raporlar'ın sekme ve süzgeç şeridi içerik çalışma alanı içinde yapışkandır; ana gezinmenin üstüne çıkmaz. Görev Hareketleri'nin Defter düzeninde sütun başlıkları sabittir. Talepler'in bütün sekmeleri ve tabloları ile Defter aynı nötr, hafif vurgu renkli açık/koyu tema yüzeylerini kullanır.
 
 ## Özet ayrıntı süzgeçleri ve kart sınırları
 

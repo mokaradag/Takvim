@@ -42,9 +42,9 @@ export const TWEAK_DEFAULTS = {
   // Günün özeti: günde bir kez, yalnızca bakılacak bir şey varsa açılır.
   dailyBrief: true,
   showArchivedProjects: false,
-  // Görev düzenleyicisindeki plan ayrıntıları (planlanan tarihler, tekrar,
-  // gerçekleşen, baz plan, ilişkiler) açık mı gelir? Kapalıyken alanlar silinmez,
-  // tek satırlık özetiyle durur.
+  // Görev penceresi Ayrıntılı mı (true) Sade mi açılır? Yalnızca görünümdür: Sade
+  // görünüm plan alanlarını gizler, değerlerini tek satırlık özetiyle korur
+  // (bkz. features/task-detail/taskFormViews.js).
   planDetails: true,
   // Listede gizlenen sütunlar: virgülle ayrılmış sütun kimlikleri
   // (bkz. features/tasks/taskColumns.js).

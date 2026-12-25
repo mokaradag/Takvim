@@ -808,14 +808,15 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
 
 > **Varsayılanda sade. Gerektiğinde güçlü. Her yerde özenli.**
 
-Stüdyo, Raporlar sayfasında "Yönetici Raporu" sekmesidir (Bilgin etkinse görünür; Demo Kipinde
-gerçek sistem gerektirdiğini söyler). Yeni bir rapor motoru değildir: 4I-A kanıt kurucusunu, 4I-B yazarını ve 4I-C belge
+Stüdyo, kenar çubuğunda Raporlar'ın ardındaki "Yönetici Raporu" sayfasıdır. Öğe yalnızca Stüdyo açıkken, yönetici ya
+da sistem yöneticisi oturumunda görünür; bu bir sunum kuralıdır, uçların yetki denetimi değişmez. Demo Kipinde gerçek
+sistem gerektirdiğini söyler. Yeni bir rapor motoru değildir: 4I-A kanıt kurucusunu, 4I-B yazarını ve 4I-C belge
 üreticisini mevcut sözleşmeleriyle düzenler. Özellik bayrağı `MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED` (varsayılan
 kapalı); ayrıca Bilgin etkin olmalı ve `report.writer` etkin bir modele eşlenmiş olmalıdır.
 
 ### 13.1 Akış ve yaşam döngüsü
 
-Beş aşama: **Yapılandır → Oluştur → Düzenle → İncele ve Onayla → İndir**. Adım göstergesi tamamlanan, etkin ve kilitli
+Beş aşama: **Yapılandır → Oluştur → Düzenle → İncele ve Onayla → İndir**. Aşama çizgisi tamamlanan, etkin ve kilitli
 aşamayı ayrı biçim ve metinle gösterir (yalnızca renge dayanmaz). Taslak durumları: *oluşturuluyor*, *taslak*,
 *düzenlendi*, *incelemede*, *onaylandı*, *süresi doldu*, *geçersiz*. Yapılandırmaya her zaman dönülebilir; taslak varken
 yapılandırmanın değişmesi "yeniden oluşturma gerekir" uyarısı verir, taslak kendiliğinden silinmez. Not rızasının geri
@@ -855,8 +856,10 @@ da kritik açık görev seçimden bağımsız olarak anlatı kanıtında kalır 
 
 Sunucu üretimi Server-Sent Events akışıyla yürütür (`POST /api/mergen-rota/ai/reports/executive/drafts`); olaylar yalnızca
 gerçekleşen evrelerdir: yapılandırma doğrulama, yetkili kanıt, bölüm planı, yönetici anlatısı yazımı (sağlayıcı
-çağrısı), taslağın hazırlanması. Yüzde ya da kalan süre uydurulmaz; geçen süre gerçek ölçümdür. Görsel: onaylı yedigen
-yollarıyla katmanlı, yavaş ve hareket azaltmaya duyarlı canlandırma; iptal düğmesi her zaman görünür. İptal bağlantıyı
+çağrısı), taslağın hazırlanması. Yüzde ya da kalan süre uydurulmaz; geçen süre gerçek ölçümdür. Görsel:
+yapılandırılan belge ekranda kalır ve her gerçek evrede büyür (kapak, kaynaklar, bölüm planı, anlatı, taslak). Süren
+evre ince bir çizgiyle gösterilir; hareket kapalıysa her evre anında yerleşir. İptal düğmesi her zaman görünür. Üretim
+sürerken başka sayfaya geçilebilir; Stüdyo bileşeni sökülmez, kenar çubuğu durumu gösterir. İptal bağlantıyı
 kapatır, sunucu kanıt sorgularını ve sağlayıcı çağrısını durdurur. Kullanıcı başına tek eşzamanlı üretim vardır.
 
 ### 13.4 Zengin metin düzenleyici ve güven sınırı
@@ -906,22 +909,24 @@ seçili pasaj düzeltilebilir.
   cam efekti ve süs rozeti yok.
 - **Tipografi:** belge tuvali kurumsal raporun okuma ritmini izler (başlık 01–06 numarası turuncu, gövde iki yana yaslı
   değil okunur sol hizalı, 68–74 karakter satır); arayüz metinleri uygulamanın yazı tipiyle.
-- **Yerleşim:** geniş ekranda üç sütun (anahat · belge tuvali · bağlamsal kanıt paneli); 1500 px altında anahat araç
-  çubuğundaki düğmeyle açılır; 1400 px altında bağlamsal panel odak yönetimli ve Esc ile kapanan çekmeceye dönüşür
-  (kapalıyken klavye sırasından çıkar); 1240 px altında yapılandırma tek sütundur ve adım açıklamaları gizlenir;
-  760 px altında tek sütun, adım göstergesi geçerli aşamayı tek satırda yazar, araç çubuğu yatay kaydırılmaz, sarılır.
-  Kısa görünümde (≤ 560 px yükseklik, ör. %200 yakınlaştırma) yapışkan araç çubuğu ve yan sütunlar akışa döner.
-  Araç çubuğu ile Bul/Değiştir aynı yapışkan başlıktadır; aşama değişince yalnızca Stüdyo'nun kaydırma kabı başa alınır.
+- **Yerleşim:** belge her aşamada ortadadır ve aynı kapakla kalır. **Belge** düzeninde sağ panel ayarları (Rapor,
+  Kaynaklar, Yapı, Sunum, Gelişmiş) ya da taslağın bağlamını (Kanıt, Bölüm, Bileşen, Geçmiş) sekmelerde taşır.
+  **Atölye** geniş ekranda solda anahat ile kaynakları, sağda panelin bölmelerini birlikte açar ve altta durum satırı
+  gösterir. Seçim `studioView` tercihidir. Yer daraldıkça anahat araç çubuğuna, panel odak yönetimli ve Esc ile kapanan
+  çekmeceye geçer; en dar düzende tek sütun kalır. Eşikler Stüdyo'nun ölçülen genişliğine bağlıdır (`useStudioRoom`,
+  [Biçimlendirme Mimarisi](ARAYUZ-BICIMLENDIRME-MIMARISI.md)). Kısa görünümde (ör. %200 yakınlaştırma) yapışkan araç
+  çubuğu ve yan sütunlar akışa döner. Araç çubuğu ile Bul/Değiştir aynı yapışkan başlıktadır; aşama değişince yalnızca
+  Stüdyo'nun kaydırma kabı başa alınır.
 - **Durumlar:** boş, yükleniyor, uyarı, hata, süresi doldu ve geçersiz durumları özgün metin ve eylemle; hata iletileri
   korunan içerik ya da kimlik göstermez.
-- **Erişilebilirlik:** WCAG 2.2 AA hedefi; klavyeyle bütün akış, görünür odak, adım göstergesi ve araç çubuğu için ARIA,
+- **Erişilebilirlik:** WCAG 2.2 AA hedefi; klavyeyle bütün akış, görünür odak, aşama çizgisi ve araç çubuğu için ARIA,
   durum duyuruları seyrek `aria-live`, `prefers-reduced-motion` ve uygulamanın "Hareketi azalt" tercihi.
-- **Sunum ve plan (4I-E3A):** Yapılandır adımında "Sunum ve kapak" kartı gelişmiş panelden ana sütuna taşındı. Üç
+- **Sunum ve plan (4I-E3A):** Yapılandır'ın Sunum bölümünde üç
   görsel sunum seçeneği şematik sayfa çizimiyle gösterilir; çizim süstür, ekran okuyucudan gizlidir ve içerik
   önizlemesi değildir. Sunucu bileşenleri (gösterge kartları, Şekil 1, Tablo 1, kaynak notu, Ek A) Dahil / Veriye bağlı
   / Bu sunumda yok olarak, belge üreticisinin rol tablosundan (`REPORT_SERVER_BLOCKS_BY_ROLE`) türetilir. Ayrıntı
-  kartları sunucunun kanıt sınırını (`STUDIO_DETAIL_EVIDENCE_LIMITS`) gösterir. "Rapor planı" bölüm sırasını, isteğe bağlı
-  ve kapalı bölümleri, kaynak atamalarını ve bileşen yerlerini gösterir; yükleme, kapsam yok ve yapı hatası durumları
+  seçenekleri sunucunun kanıt sınırını (`STUDIO_DETAIL_EVIDENCE_LIMITS`) gösterir. Ortadaki belge önizlemesi bölüm
+  sırasını, isteğe bağlı ve kapalı bölümleri, kaynak atamalarını ve bileşen yerlerini gösterir; yükleme, kapsam yok ve yapı hatası durumları
   vardır; stil başlıkları yüklenemezse plan gösterilmez. Sayı ya da içerik uydurulmaz. Dar sütunda kapsayıcı sorgularıyla
   alan başlıkları alt alta dizilir.
 - **Biçim sorumluluğu:** `src/app/styles/executive-report.css` (Stüdyo ile tembel yüklenir).
@@ -930,8 +935,8 @@ seçili pasaj düzeltilebilir.
 
 - **Katmanlar:** uçlar `src/app/api/mergen-rota/ai/reports/executive/*` (yapay zekâ uç sözleşmesi: Node çalışma zamanı,
   önbelleksiz, `ai.api.report.studio.*` işlem adları, her yöntemde aynı kaynak kuralı); tarayıcı bileşenleri
-  `src/features/ai/reports/executive/*` (sunucuya, ortam değişkenine ve tarayıcı deposuna dokunmaz); olağan Raporlar
-  görünümü Stüdyo'yu yalnızca Bilgin etkinken ve sekme açıldığında tembel yükler. Taslak kimliği sekme belleğindedir;
+  `src/features/ai/reports/executive/*` (sunucuya, ortam değişkenine ve tarayıcı deposuna dokunmaz); `ExecutiveReportPage`
+  Stüdyo'yu yalnızca sayfa açıldığında tembel yükler ve sayfa değişince sökmez. Taslak kimliği sekme belleğindedir;
   sayfa yenilenince `GET …/drafts` kullanıcının kendi etkin taslaklarını yalnızca üstveriyle (kimlik, durum, sürüm,
   kalan süre) döndürür.
 - **Belirlenimci sınamalar:** `test/ai-executive-report-studio-{config,richtext,lifecycle,routes,docx}.test.mjs`

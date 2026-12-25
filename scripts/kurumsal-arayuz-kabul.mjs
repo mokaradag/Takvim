@@ -7,7 +7,7 @@
 // Ardından npx playwright install chromium ile tarayıcıyı kurun veya yerel
 // çalıştırılabilir dosyayı PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ile belirtin.
 // Kullanım: node scripts/kurumsal-arayuz-kabul.mjs <çıktı-dizini> [küme] [senaryo-süzgeci]
-// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, planlama, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, gorsellestirme, tumu.
+// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, planlama, raporlama, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, gorsellestirme, tumu.
 // Her tur kendi kanıt dizinini kullanır. Logo ve oturum verileri sentetiktir.
 // Gerçek veri tabanı, kimlik sağlayıcısı veya yapay zekâ çağrısı yapılmaz.
 import { createRequire } from 'node:module';
@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { startAcceptanceDenyProxy, startPrefixRelay, waitForServerReady, stopServer } from './browser-check-server.mjs';
 import {
-  ayarAnahtari, darBildirimHatasi, darDisaAktarmaHatasi, darRaporStudyosuAramasi, darRaporStudyosuIncelemesi, darRaporStudyosuYapilandirmasi, darTakvimOdakVeKonum, darGorevler, darKanbanBasligi, darMenu, darRapor, gezinmeIsaretciDenetimi, kisaBilgin, kisaBildirimler, kisaDagilimAgaci, kisaDisaAktarma,
+  ayarAnahtari, darBildirimHatasi, darDisaAktarmaHatasi, darRaporStudyosuAramasi, darRaporStudyosuIncelemesi, darRaporStudyosuYapilandirmasi, darTakvimOdakVeKonum, darGorevler, darKanbanBasligi, darMenu, darRapor, gezinmeIsaretciDenetimi, gorevOlusturmaAyrintiTercihi, kisaBilgin, kisaBildirimler, kisaDagilimAgaci, kisaDisaAktarma,
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
   klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, raporStudyosuGecisleri, raporYapisiAkilliOneri, raporYapisiBolumKaldirma, raporYapisiBuyukYazi, raporYapisiEskimisYerlesim,
   raporYapisiGecersizBaslik, raporYapisiGeriyeUyum, raporYapisiIsaretliIddia, raporYapisiKaynakOturumunaDonus, raporYapisiIstegeBagliKapatma, raporYapisiKaynakAtama, raporYapisiKipDonusu, raporYapisiKlavye, raporYapisiOzelBolumler,
@@ -27,6 +27,7 @@ import {
   tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
 import { planlamaKarsitligi } from './planlama-kontrast-denetimi.mjs';
+import { cozumlemeKarsitligi, hareketKarsitligi, studyoKarsitligi, yeniGorevKarsitligi } from './raporlama-kontrast-denetimi.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -196,6 +197,8 @@ const KUMELER = {
       liste.push(senaryo(`rapor-grafik-odagi-${genislik}`,
         { gorunum: [genislik, 620], sayfalar: ['rapor'], tweaks: { fontScale: 1.4 }, dogrula: raporGrafikOdagi }));
     }
+    liste.push(senaryo('gorev-olusturma-ayrinti-tercihi', { gorunum: [1440, 900], dogrula: gorevOlusturmaAyrintiTercihi }));
+    liste.push(senaryo('gorev-olusturma-ayrinti-tercihi-dar', { gorunum: [390, 844], tema: 'light', dogrula: gorevOlusturmaAyrintiTercihi }));
     liste.push(senaryo('yatay-tasma-olcumu', { gorunum: [390, 844], sayfalar: ['ayarlar'], dogrula: yatayTasmaOlcumu }));
     for (const [genislik, fontScale] of [[355, 1], [320, 1], [320, 1.4]]) {
       liste.push(senaryo(`ayarlar-dar-${genislik}-${fontScale}`, { gorunum: [genislik, 760], tweaks: { fontScale }, sayfalar: ['ayarlar'], dogrula: ayarlarDarTasmaz }));
@@ -240,6 +243,24 @@ const KUMELER = {
           liste.push(senaryo(`planlama-${tema}-${vurgu}-${id}`, { tema, vurgu, gorunum: 'dizustu2', sayfalar: [id], dogrula: planlamaKarsitligi }));
         }
       }
+    }
+  },
+  // Raporlar, Görev Hareketleri, Yönetici Raporu ve yeni görev penceresi: bütün durumları boyanan renklerle ölçülür.
+  raporlama(liste) {
+    const studyoSaati = { sentetik: true, saat: '2026-11-09T05:30:00Z' };
+    for (const tema of ['light', 'dark']) {
+      for (const vurgu of Object.keys(VURGU_RENKLERI)) {
+        for (const [ad, dogrula, ek] of [
+          ['cozumleme', cozumlemeKarsitligi, { sayfalar: ['rapor'] }],
+          ['hareketler', hareketKarsitligi, { sayfalar: ['rapor'], sentetik: true }],
+          ['defter', hareketKarsitligi, { sayfalar: ['rapor'], sentetik: true, tweaks: { activityView: 'defter' } }],
+          ['studyo', studyoKarsitligi, { sayfalar: ['rapor'], ...studyoSaati }],
+          ['yeni-gorev', yeniGorevKarsitligi, {}]
+        ]) {
+          liste.push(senaryo(`raporlama-${tema}-${vurgu}-${ad}`, { tema, vurgu, gorunum: 'dizustu2', dogrula, ...ek }));
+        }
+      }
+      liste.push(senaryo(`raporlama-${tema}-kurumsal-atolye`, { tema, vurgu: 'kurumsal', gorunum: 'masaustu', sayfalar: ['rapor'], ...studyoSaati, tweaks: { studioView: 'atolye' }, dogrula: studyoKarsitligi }));
     }
   },
   // 4I-E2 rapor yapısı ve kaynak yerleşimi: gerçek Stüdyo hizmetiyle uçtan uca; görünümler, temalar, yazı ölçeği,

@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { ayarSekmesi, gorevGorunumuAdimi, olusturDugmesi, olusturVeBekle, raporStudyosuTamAkis, sayfayiAc } from './kurumsal-arayuz-davranislari.mjs';
+import { kontrastEksikleri } from './planlama-kontrast-denetimi.mjs';
+
+/** Ölçümleri durum adıyla biriktirir. Hareketler bitmeden ölçülmez; kayan alan bütün boyunca gezilir. */
+function olcumDefteri(page) {
+  const eksikler = new Map();
+  const olc = async (ad, { kapsam = 'body', kayan = null, enAz = 20 } = {}) => {
+    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+    let olculen = 0;
+    const konumlar = kayan ? await page.locator(kayan).first().evaluate((el) => {
+      const adim = Math.max(1, el.clientHeight - 60);
+      return Array.from({ length: Math.max(1, Math.ceil((el.scrollHeight - el.clientHeight) / adim) + 1) }, (_, i) => i * adim);
+    }) : [0];
+    for (const konum of konumlar) {
+      if (kayan) await page.locator(kayan).first().evaluate((el, y) => { el.scrollTop = y; }, konum);
+      const sonuc = await kontrastEksikleri(page, kapsam);
+      olculen += sonuc.olculen;
+      for (const e of sonuc.eksikler) eksikler.set(`${e.tur}|${e.yol}|${e.oran}`, `${ad}: ${e.tur} ${e.oran} < ${e.sinir}, ${e.yol} “${e.metin}”`);
+    }
+    assert.ok(olculen >= enAz, `${ad}: ölçüm ekranı görmeli (${olculen} öğe).`);
+  };
+  return { olc, bitir: () => assert.deepEqual([...eksikler.values()], [], 'Karşıtlık eksiği olmamalı.') };
+}
+
+const icerik = { kapsam: '.app', kayan: '.content' };
+
+/** Çözümleme: dört sayfa, tablo ve geniş görünüm, düzenleme kataloğu, Karo biçimi, grafik ipucu. */
+export async function cozumlemeKarsitligi(page) {
+  const { olc, bitir } = olcumDefteri(page);
+  const sayfaSec = (ad) => page.getByRole('group', { name: 'Rapor sayfası' }).getByRole('button', { name: ad, exact: true }).click();
+  const duzenle = page.locator('.board-page .board-head').getByRole('button', { name: /^(?:Düzenle|Bitti)$/u });
+  for (const ad of ['Teslim', 'Risk', 'Projeler', 'Genel']) {
+    await sayfaSec(ad);
+    await olc(`Çözümleme ${ad}`, icerik);
+  }
+  await duzenle.click();
+  const katalog = page.getByRole('complementary', { name: 'Sayfa düzeni' });
+  await katalog.getByRole('button', { name: 'Kapsamlı', exact: true }).click();
+  await olc('Bileşen kataloğu', { kayan: '.widget-catalog' });
+  await katalog.getByRole('button', { name: 'Karo', exact: true }).click();
+  await duzenle.click();
+  await olc('Karo biçimi', icerik);
+  for (const dugme of await page.locator('.board-page [aria-label$=": tabloyu göster"]').all()) await dugme.click();
+  await olc('Tablo görünümü', icerik);
+  for (const dugme of await page.locator('.board-page [aria-label$=": grafiği göster"]').all()) await dugme.click();
+  const grafik = page.locator('.board-page .viz-scrub').first();
+  await grafik.scrollIntoViewIfNeeded();
+  await grafik.hover();
+  await olc('Grafik ipucu', { kapsam: '.board-page' });
+  await page.locator('.board-page [data-widget-enlarge]').first().click();
+  await page.getByRole('dialog').waitFor();
+  await olc('Geniş görünüm', { kapsam: '[role="dialog"]' });
+  bitir();
+}
+
+/** Görev Hareketleri: seçili düzen, süzgeç ve görev geçmişi paneli. */
+export async function hareketKarsitligi(page) {
+  const { olc, bitir } = olcumDefteri(page);
+  await page.getByRole('tab', { name: 'Görev Hareketleri' }).click();
+  await page.locator('.activity-task').first().waitFor();
+  await olc('Hareketler', icerik);
+  await page.getByRole('group', { name: 'Hareket türü' }).getByRole('button', { name: 'Tümü' }).hover();
+  if (await page.locator('.activity-ledger .col-th-filter').count()) {
+    await page.locator('.activity-ledger .col-th-filter').first().click();
+    await olc('Sütun süzgeci', { kapsam: '.col-filter-pop', enAz: 3 });
+    await page.keyboard.press('Escape');
+  }
+  await page.locator('.activity-task').first().click();
+  await olc('Görev geçmişi', { kapsam: '.task-history', enAz: 5 });
+  bitir();
+}
+
+/** Stüdyo: beş aşama, bütün panel sekmeleri ve hata bildirimi gerçek hizmet akışıyla. */
+export async function studyoKarsitligi(page, { url }) {
+  const { componentGateway } = await import('../test/helpers/reportComponentScenario.mjs');
+  const haftalik = await import('../test/helpers/weeklyTeamReportScenario.mjs');
+  const { AiError } = await import('../src/server/ai/aiErrors.js');
+  const { olc, bitir } = olcumDefteri(page);
+  const temel = componentGateway({ faulty: false });
+  let hata = 'AI_TIMEOUT';
+  const agGecidi = { ...temel, completeChat: async (secenekler) => {
+    if (hata) { const kod = hata; hata = null; throw new AiError(kod); }
+    return temel.completeChat(secenekler);
+  } };
+  const asama = { kapsam: '.ers-root' };
+  await raporStudyosuTamAkis(page, url, async () => {
+    await olc('Yapılandır', asama);
+    if (await page.locator('.ers-frame.is-atolye').count()) await olc('Atölye bölmeleri', { ...asama, kayan: '.ers-config' });
+    else for (const ad of ['Rapor', 'Kaynaklar', 'Yapı', 'Sunum', 'Gelişmiş']) {
+      const panel = await ayarSekmesi(page, ad);
+      await panel.waitFor();
+      await olc(`Yapılandır · ${ad}`, asama);
+    }
+    await olusturDugmesi(page).click();
+    await page.locator('.ers-banner[role="alert"]').waitFor();
+    await olc('Üretim hatası', asama);
+    await olusturVeBekle(page);
+    await page.locator('[data-ers-bilesen]').first().waitFor();
+    await olc('Düzenle', { ...asama, kayan: '.ers-canvas' });
+    for (const sekme of await page.locator('.ers-workspace [role="tab"]:visible').all()) {
+      await sekme.click();
+      await olc(`Düzenle · ${(await sekme.innerText()).trim()}`, asama);
+    }
+    await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
+    await olc('İncele', asama);
+    const ilerleme = page.getByRole('progressbar', { name: /^İncelenen bölüm/u });
+    const sayac = async () => [await ilerleme.getAttribute('aria-valuenow'), await ilerleme.getAttribute('aria-valuemax')].map(Number);
+    for (let [biten, toplam] = await sayac(); biten < toplam; [biten, toplam] = await sayac()) {
+      await page.getByRole('button', { name: 'Bu bölümü inceledim', exact: true }).click();
+      await page.waitForFunction((onceki) => Number(document.querySelector('.ers-progress')?.getAttribute('aria-valuenow')) > onceki, biten);
+    }
+    await olc('Onay', asama);
+    await page.locator('.ers-statement input[type="checkbox"]').check();
+    await page.getByRole('button', { name: 'Raporu onayla', exact: true }).click();
+    await page.getByRole('button', { name: 'Word belgesini indir' }).waitFor();
+    await olc('İndir', asama);
+  }, { kaynaklar: true, agGecidi, studyoAyarlari: { sicil: haftalik.WEEKLY_TEAM_LEADER, seed: haftalik.weeklyTeamReportSeed(), now: haftalik.WEEKLY_TEAM_NOW } });
+  bitir();
+}
+
+/** Yeni görev penceresi, Ayarlar'daki seçim ve karşılamanın son adımı. */
+export async function yeniGorevKarsitligi(page) {
+  const { olc, bitir } = olcumDefteri(page);
+  await page.getByRole('button', { name: 'Yeni görev', exact: true }).first().click();
+  const pencere = page.locator('.task-composer');
+  for (const ad of ['Ayrıntılı', 'Sade']) {
+    await pencere.getByRole('button', { name: ad, exact: true }).click();
+    await olc(`Yeni görev · ${ad}`, { kapsam: '.task-composer', enAz: 12 });
+  }
+  await page.keyboard.press('Escape');
+  await pencere.waitFor({ state: 'detached' });
+  await sayfayiAc(page, 'ayarlar', 'Ayarlar');
+  await page.locator('#ayar-sekme-gorev').click();
+  await olc('Ayarlar · Görev', { kapsam: '.settings', enAz: 8 });
+  await page.locator('#ayar-sekme-baslangic').click();
+  await page.locator('#ayar-karsilama').click();
+  await gorevGorunumuAdimi(page);
+  for (const secim of await page.locator('.stage-options').getByRole('radio').all()) {
+    await secim.check();
+    await olc('Karşılama · görev görünümü', { kapsam: '.stage', enAz: 12 });
+  }
+  bitir();
+}

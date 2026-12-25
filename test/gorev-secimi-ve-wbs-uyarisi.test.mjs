@@ -197,7 +197,7 @@ test('WBS seçimine dönmek taslağı ve bildirim tercihini korur, kökte kaydet
   const view = mountDom(TaskDetailOverlay, {}, state);
   t.after(() => view.unmount());
   // Yeni görev kısa pencerede açılır; aynı taslak çekmecede sürer.
-  click(view.host.querySelector('.composer-details'));
+  click(button('Tüm ayrıntılar', view.host));
   const form = view.host.querySelector('.task-window');
   const notify = form.querySelector('.assignee-mail-toggle input');
   click(notify);
@@ -290,7 +290,7 @@ test('kısa pencere ve yalnız atama kapsamına düşen proje WBS uyarısını a
   state.assignableProjects = [project];
   const drawer = mountDom(TaskDetailOverlay, {}, state);
   t.after(() => drawer.unmount());
-  click(drawer.host.querySelector('.composer-details'));
+  click(button('Tüm ayrıntılar', drawer.host));
   assert.equal(button('İş dağılım ağacı (WBS)', drawer.host).disabled, true);
   await act(async () => click(button('Kaydet', drawer.host)));
   assert.equal(wbsDialog(), undefined);

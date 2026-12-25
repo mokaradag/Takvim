@@ -1,5 +1,6 @@
 'use client';
 import { useRef, useState } from 'react';
+import { canOpenView, EXECUTIVE_REPORT_VIEW } from '../../components/shell/navigation';
 import { Icons } from '../../components/icons';
 
 const SECTIONS = [
@@ -15,6 +16,7 @@ const SECTIONS = [
   { id: 'talepler', label: 'Talepler', icon: 'Inbox' },
   { id: 'outlook', label: 'Outlook', icon: 'Mail' },
   { id: 'rapor', label: 'Raporlar', icon: 'Chart' },
+  { id: EXECUTIVE_REPORT_VIEW, label: 'Yönetici Raporu', icon: 'Notes' },
   { id: 'kisi', label: 'Ekip', icon: 'Users' },
   { id: 'ayarlar', label: 'Ayarlar', icon: 'Settings' }
 ];
@@ -45,9 +47,11 @@ const CONTENT = {
     points: [
       'Görev adını yazarken @ kişi, # proje, ! öncelik önerir. Seçtiğiniz öneri ilgili alana yazılır ve addan silinir.',
       'Etiket, projenin etiket listesinden seçilir. Yetkiniz varsa listede olmayan bir etiketi aynı yerden ekleyebilirsiniz.',
-      'Tüm ayrıntılar düğmesi yazdıklarınızı koruyarak planlanan tarihleri, tekrarı, gerçekleşen değerleri ve ilişkileri açar.',
-      'Oluştur ve yenisine geç, arka arkaya görev girerken proje seçiminizi korur.',
-      'Plan ayrıntıları kapalıyken bu alanlar silinmez; pencerede tek satırlık özetiyle durur.'
+      'Sade ve Ayrıntılı düğmeleri aynı pencerenin iki görünümüdür. Ayrıntılı; planlanan tarihleri, iş dağılım düğümünü ve kilometre taşını açar. Geçiş yaptığınızda yazdıklarınız korunur, gizlenen alanın değeri silinmez.',
+      'Pencere, Ayarlar’daki tercihinizle açılır. O an başka bir görünümdeyken Varsayılan yap düğmesi tercihi günceller.',
+      'Tüm ayrıntılar düğmesi yazdıklarınızı koruyarak tekrarı, gerçekleşen değerleri ve ilişkileri de taşıyan görev penceresine geçer.',
+      'Oluştur ve yenisine geç, arka arkaya görev girerken proje ve görünüm seçiminizi korur.',
+      'Kayıtlı bir görevde plan ayrıntıları kapalıysa pencerede tek satırlık özetiyle durur; açıp kapamak veriyi ve tercihinizi değiştirmez.'
     ]
   },
   veri: {
@@ -109,8 +113,31 @@ const CONTENT = {
   },
   rapor: {
     title: 'Raporlar',
-    intro: 'Performans ve Görev Hareketleri sekmelerinde raporları ve kalıcı görev değişikliklerini inceleyin.',
-    points: ['Filtreleri Temizle etkin sekmenin filtrelerini varsayılana döndürür; hareketlerde bağımlı seçimler ve sayfa da sıfırlanır.', 'Performans mevcut metrikleri ve görev tarih aralığını korur.', 'Görev Hareketleri, Bugün ve uygun kullanıcıda Ekibim ile açılır; güncelleyen kişi denetim kaydından alınır.', 'Tablo başlıklarındaki huni sütunu süzer, sütun adı sıralar.', 'Kişi, proje, hareket türü, tarih ve kurumsal yol filtreleri yalnızca yetkili görevleri daraltır; Türkiye saati kullanılır.', 'Bir kaydetmedeki alan değişiklikleri birlikte gösterilir. Görev adına tıklayarak ayrıntıları açın; silinen görevler tarihsel adlarıyla kalır.', 'Grafikler sayfa açıldığında ve veri değiştiğinde hareketli olarak görünür.', 'Gösterge açıklamaları için bilgi simgelerini kullanın.', 'Dışa Aktar menüsünden seçili proje veya portföy için biçimlendirilmiş Excel raporu ve CSV alın.']
+    intro: 'Çözümleme, seçtiğiniz bileşenlerle dönemin gidişatını; Görev Hareketleri kimin neyi ne zaman değiştirdiğini gösterir. Yalnızca görme yetkiniz olan görevler hesaba katılır.',
+    points: [
+      'Genel, Teslim, Risk ve Projeler hazır sayfalardır. Düzenle ile bileşen ekleyin, sürükleyin, boyunu değiştirin ya da kaldırın; düzen sayfa başına saklanır.',
+      'Dönem ve kurumsal süzgeç bütün bileşenlere birlikte uygulanır. Dönemi değiştirmeden önce başlığın altındaki kapsam satırına bakın.',
+      'Uzun çizgi (—), değerin hesaplanamadığını gösterir; sıfır demek değildir. Hesaba girmeyen görevlerin sayısı aynı yerde yazar.',
+      'Çevrim süresi gerçekleşen başlangıçtan gerçekleşen bitişe geçen takvim günüdür. İki tarihi de girilmemiş iş ortalamaya katılmaz.',
+      'Grafiğin üzerine gelin ya da ok tuşlarını kullanın; değerler okunur. Kartın sağ üstündeki tablo düğmesi aynı veriyi sütunlarıyla açar.',
+      'Görev Hareketleri Bugün ile açılır. Dönem, kapsam, kişi, proje ve hareket türü sunucuda süzülür; saatler Türkiye saatidir.',
+      'Hareketteki görev adına tıklayınca o görevin son bir yıldaki geçmişi ve terminin nasıl değiştiği açılır. Silinen görev o günkü adıyla kalır.',
+      'Her değişikliği ayrı satırda görmek için Ayarlar · Düzen bölümünden Defter’i seçin.',
+      'Dışa Aktar menüsünden seçili proje veya portföy için biçimlendirilmiş Excel raporu ve CSV alın.'
+    ]
+  },
+  [EXECUTIVE_REPORT_VIEW]: {
+    title: 'Yönetici Raporu',
+    intro: 'Yetkili kayıtlardan kurumsal bir belge hazırlar. Bilgin taslağı yazar; belgeyi siz düzenler, inceler ve onaylarsınız.',
+    points: [
+      'Yapılandır’da dönemi, kapsamı ve bölümleri seçin. Ortadaki belge seçimlerinizi anında gösterir.',
+      'Oluştur’da belge gerçekleşen adımlarla büyür. Üretim sürerken başka sayfalarda çalışabilirsiniz; menüdeki Yönetici Raporu işareti sürdüğünü gösterir.',
+      'Düzenle’de metin, bileşen ve kaynaklar aynı belge üzerindedir. Gösterge kartları, tablolar ve kaynak notu Rota verisinden gelir; elle değiştirilmez.',
+      'Sağ paneldeki Kanıt sekmesi, seçili bölümün dayandığı kayıtları gösterir.',
+      'İncele aşamasında her bölümü okuyup işaretleyin. İçeriği değişen bölüm yeniden inceleme ister.',
+      'İndirme yalnızca onaydan sonra açılır. Yetki ya da veri değişmişse belge yeniden oluşturulur.',
+      'Taslak 60 dakika saklanır. Kalan süre üst satırda yazar.'
+    ]
   },
   kisi: {
     title: 'Ekip',
@@ -121,10 +148,10 @@ const CONTENT = {
     title: 'Ayarlar',
     intro: 'Tema, vurgu rengi, yoğunluk, yazı boyutu ve açılış tercihlerini yönetir. Tercihler bu tarayıcıda saklanır ve proje seçiminden bağımsızdır.',
     points: [
-      'Düzen, ana sayfa bileşenlerinin, görev penceresinin, Ekip ve Talepler sayfalarının yerleşimini seçer. Bilgi ve yetki aynı kalır.',
+      'Düzen; ana sayfa ve rapor bileşenlerinin, görev penceresinin ve öteki sayfaların yerleşimini seçer. Bilgi ve yetki aynı kalır.',
       'Ana sayfa odağı açılışta İşlerim, Ekibim ya da Projeler görünümünü getirir.',
       'Günün özeti, geciken, bugün teslim edilecek ya da kararınızı bekleyen bir iş varsa günün ilk açılışında gösterilir. Buradan kapatabilirsiniz.',
-      'Plan ayrıntıları görev penceresindeki planlama alanlarının açık mı kapalı mı geleceğini belirler; kapatmak veriyi silmez.',
+      'Görev penceresi görünümü, yeni görevin Sade mi Ayrıntılı mı açılacağını belirler. Sade görünüm alanı gizler, verisini silmez.',
       'Yazı boyutunu büyüttüğünüzde kenar çubuğu alt alanı görünür kalır.',
       'Animasyonlar kapalıyken ya da işletim sisteminizde hareketi azalt seçiliyken grafik ve arayüz geçişleri çalışmaz; yükleme göstergesi durum bildirimi olarak kalır.'
     ]
@@ -167,7 +194,7 @@ function Summary({ onOpenWelcome }) {
       <section className="card help-section-card">
         <div className="band-head"><h3 className="band-title">Daha az alanla çalışın</h3></div>
         <div className="help-checks">
-          <div><span>1</span><p><strong>Ayarlar</strong> sayfasında Plan ayrıntılarını kapatın; görev penceresi yalnızca temel alanlarla açılır. Kapatmak veriyi silmez.</p></div>
+          <div><span>1</span><p><strong>Ayarlar</strong> sayfasında görev penceresi görünümünü <strong>Sade</strong> seçin; yeni görev yalnızca temel alanlarla açılır.</p></div>
           <div><span>2</span><p>Plan · Liste sayfasındaki <strong>Sütunlar</strong> düğmesiyle kullanmadığınız sütunları gizleyin.</p></div>
           <div><span>3</span><p>Ana sayfayı <strong>İşlerim</strong> görünümünde tutun; yalnızca size atanan işler gösterilir.</p></div>
         </div>
@@ -184,10 +211,12 @@ function Summary({ onOpenWelcome }) {
   );
 }
 
-export function HelpView({ onOpenWelcome }) {
+export function HelpView({ access, onOpenWelcome }) {
   const [section, setSection] = useState('summary');
   const page = CONTENT[section];
   const tabRefs = useRef(new Map());
+  // Yetki isteyen sayfanın konusu, gezinmede olduğu gibi yalnızca onu açabilene gösterilir.
+  const sections = SECTIONS.filter((item) => canOpenView(item.id, access));
 
   // Gezinen sekme durağı, OK TUŞLARIYLA birlikte anlam taşır. Yalnızca
   // `tabIndex={-1}` eklemek, seçili olmayan bölümleri klavyeyle tümüyle
@@ -201,7 +230,7 @@ export function HelpView({ onOpenWelcome }) {
   };
 
   const onTabKeyDown = (event) => {
-    const ids = SECTIONS.map((item) => item.id);
+    const ids = sections.map((item) => item.id);
     const current = ids.indexOf(section);
     if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
       event.preventDefault();
@@ -224,7 +253,7 @@ export function HelpView({ onOpenWelcome }) {
           kaldığında ekran okuyucu "sekme içermeyen bir sekme listesi" duyuruyor
           ve seçili bölüm hiç bildirilmiyordu. */}
       <div className="seg help-page-switch" role="tablist" aria-label="Kullanım rehberi bölümleri">
-        {SECTIONS.map((item) => {
+        {sections.map((item) => {
           const Icon = Icons[item.icon];
           const selected = section === item.id;
           return (

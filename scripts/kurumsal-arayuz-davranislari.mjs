@@ -1803,7 +1803,7 @@ export async function darRaporStudyosuYapilandirmasi(page, { url }) {
  * onay ve Word belgesi. Yazar belirlenimci sahte ağ geçididir; kanıt kurucusu, plan, sözleşme doğrulaması, kompozisyon
  * ve belge üreticisi gerçektir. Kaynak uçları istenirse gerçek çıkarıcıyla yanıtlanır.
  */
-async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agGecidi = null, ilkKorumaYanitsiz = false, kurumsalBasliklar, eksizSablon = false, studyoAyarlari, uretimAkisi = null } = {}) {
+export async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = false, agGecidi = null, ilkKorumaYanitsiz = false, kurumsalBasliklar, eksizSablon = false, studyoAyarlari, uretimAkisi = null } = {}) {
   const { withStudioStack } = await import('../test/helpers/executiveStudioHarness.mjs');
   const studyo = await import('../src/server/ai/report/reportStudioService.js');
   const { studioDocumentResponse, studioGenerationResponse } = await import('../src/server/ai/report/reportStudioRoutes.js');
@@ -2035,8 +2035,76 @@ export async function raporStudyosuGecisleri(page, { url, cikti, senaryo, kopru 
   }, { kaynaklar: true, agGecidi, uretimAkisi: kopru });
 }
 
+/** Açık karşılamada görev görünümü adımına kadar ilerler. */
+export async function gorevGorunumuAdimi(page) {
+  const ornek = page.locator('.stage-task-preview');
+  for (let adim = 0; adim < 5 && !await ornek.count(); adim += 1) {
+    await page.locator('.stage-next').click();
+    await page.clock.runFor(1500);
+  }
+  await ornek.waitFor();
+}
+
+/** Sade ve Ayrıntılı: taslak korunur, tercih yalnızca istenince yazılır; Ayarlar ve karşılama aynı tercihi kullanır. */
+export async function gorevOlusturmaAyrintiTercihi(page) {
+  const pencere = page.locator('.task-composer');
+  const dugme = (ad) => pencere.getByRole('button', { name: ad, exact: true });
+  const planAlanlari = pencere.locator('.composer-plan');
+  const tercih = () => page.evaluate(() => JSON.parse(localStorage.getItem('mergen_rota_tweaks_v1')).planDetails);
+  const pencereyiAc = async () => {
+    await page.locator('.topbar').getByRole('button', { name: 'Yeni görev', exact: true }).click();
+    await pencere.waitFor();
+  };
+  const seciliGorunum = async (ad) => assert.equal(await dugme(ad).getAttribute('aria-pressed'), 'true', `Pencere ${ad} açılmalı.`);
+
+  await pencereyiAc();
+  await seciliGorunum('Ayrıntılı');
+  const baslik = pencere.getByRole('textbox').first();
+  await baslik.fill('Saha kabul testini planla');
+  const baslangic = planAlanlari.locator('input').first();
+  await baslangic.fill('09/11/2026');
+  await baslangic.press('Tab');
+  const yazilan = await baslangic.inputValue();
+  const kayitli = await tercih();
+  await dugme('Sade').click();
+  await planAlanlari.waitFor({ state: 'detached' });
+  assert.equal(await baslik.inputValue(), 'Saha kabul testini planla', 'Görünüm değişince başlık korunmalı.');
+  await dugme('Ayrıntılı').click();
+  assert.equal(await baslangic.inputValue(), yazilan, 'Gizlenen plan alanının değeri korunmalı.');
+  assert.equal(await tercih(), kayitli, 'Geçiş tek başına tercihi yazmamalı.');
+
+  await dugme('Sade').click();
+  await dugme('Varsayılan yap').click();
+  assert.equal(await tercih(), false, 'Varsayılan yap tercihi yazmalı.');
+  await dugme('Oluştur').click();
+  await pencere.waitFor({ state: 'detached' });
+  await pencereyiAc();
+  await seciliGorunum('Sade');
+  assert.equal(await planAlanlari.count(), 0);
+  await page.keyboard.press('Escape');
+  await pencere.waitFor({ state: 'detached' });
+
+  await sayfayiAc(page, 'ayarlar', 'Ayarlar');
+  await page.locator('#ayar-sekme-gorev').click();
+  const ayar = page.getByRole('group', { name: 'Görev penceresi görünümü' });
+  assert.equal(await ayar.getByRole('button', { name: 'Sade' }).getAttribute('aria-pressed'), 'true', 'Ayarlar aynı tercihi göstermeli.');
+  await ayar.getByRole('button', { name: 'Ayrıntılı' }).click();
+  assert.equal(await tercih(), true);
+
+  await page.locator('#ayar-sekme-baslangic').click();
+  await page.locator('#ayar-karsilama').click();
+  await gorevGorunumuAdimi(page);
+  const secenek = (ad) => page.locator('.stage-options').getByRole('radio', { name: new RegExp(`^${ad}`, 'u') });
+  assert.equal(await secenek('Ayrıntılı').isChecked(), true, 'Karşılama saklanan tercihle açılmalı.');
+  const satirlar = page.locator('.stage-task-preview');
+  const ayrintiliMetin = await satirlar.innerText();
+  await secenek('Sade').check();
+  assert.ok((await satirlar.innerText()).length < ayrintiliMetin.length, 'Örnek pencere seçimle birlikte sadeleşmeli.');
+  assert.equal(await tercih(), false, 'Karşılamadaki seçim tercihi yazmalı.');
+}
+
 /** Yapılandır panelinin sekmesini açar; açık sekmeye yeniden basılmaz. */
-async function ayarSekmesi(page, ad) {
+export async function ayarSekmesi(page, ad) {
   const sekme = page.getByRole('tablist', { name: 'Rapor ayarları' }).getByRole('tab', { name: new RegExp(`^${ad}(?: \\(|$)`, 'u') });
   if (await sekme.getAttribute('aria-selected') !== 'true') await sekme.click();
   return page.locator(`#${await sekme.getAttribute('aria-controls')}`);
@@ -2058,7 +2126,7 @@ async function raporOzeti(page, alan) {
   const panel = await ayarSekmesi(page, 'Rapor');
   return panel.locator('dt').filter({ hasText: new RegExp(`^${alan}$`, 'u') }).locator('xpath=following-sibling::dd[1]');
 }
-const olusturDugmesi = (page) => page.getByRole('button', { name: /^(?:Rapor oluştur|Raporu yeniden oluştur)$/u });
+export const olusturDugmesi = (page) => page.getByRole('button', { name: /^(?:Rapor oluştur|Raporu yeniden oluştur)$/u });
 const ornekKaynak = (ad) => fileURLToPath(new URL(`../test/fixtures/report-sources/${ad}`, import.meta.url));
 const uretimIstegiMi = (istek) => istek.method() === 'POST' && new URL(istek.url()).pathname.endsWith('/executive/drafts');
 
@@ -2147,7 +2215,7 @@ function uretimOlaylari(govde) {
  * tuvalin bu taslağın başlıklarını gösterdiğini doğrular; tuval başlıklarını döndürür. Başarısız yeniden üretimde
  * Stüdyo önceki taslağa döndüğü için yalnızca başlık beklemek yeterli değildir.
  */
-async function olusturVeBekle(page, sema, taslagiAl) {
+export async function olusturVeBekle(page, sema, taslagiAl) {
   const dugme = olusturDugmesi(page);
   assert.equal(await dugme.isDisabled(), false, 'Geçerli yapıyla rapor oluşturulabilmeli.');
   const onceki = await uretimYakalayicisiKur(page);

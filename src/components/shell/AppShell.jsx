@@ -364,7 +364,7 @@ export default function AppShell() {
         />
       );
       case 'kisi': return <TeamView view={t.teamView} onViewChange={(view) => setTweak('teamView', view)} />;
-      case 'yardim': return <HelpView onOpenWelcome={openWelcome} />;
+      case 'yardim': return <HelpView access={access} onOpenWelcome={openWelcome} />;
       case 'ayarlar': return (
         <SettingsView
           initialSection={welcomeOpener.current === 'ayar-karsilama' ? 'baslangic' : undefined}

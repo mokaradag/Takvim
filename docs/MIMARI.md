@@ -277,7 +277,7 @@ birdir. Ayrıntılar: [Talepler ve bildirimler](TALEPLER-VE-BILDIRIMLER.md),
 
 ### Görev hareket raporu
 
-Raporlar, Performans ve Görev Hareketleri sekmelerini içerir. Performans hesapları korunur; hareket sorgusu ayrı API → yetkilendirilmiş rapor servisi → MR_AuditLog yolunu kullanır. Aktör ve görev görünürlüğü birlikte doğrulanır; JSON farkları sunucuda Türkçe iş diline çevrilir. Genel anlık görüntü denetim geçmişi taşımaz. Ayrıntılar: [Görev Hareketleri](GOREV-HAREKET-RAPORU.md).
+Raporlar, Çözümleme ve Görev Hareketleri sekmelerini içerir. Çözümleme'nin saf hesapları `reportMetrics.js` ve Ana sayfa ile ortak `homeMetrics.js` içindedir; görünümleri `reportViews.jsx` verir, bileşen motoru (`WidgetPage`, `widgetCatalog.js`) iki sayfada ortaktır. Hareket sorgusu ayrı API → yetkilendirilmiş rapor servisi → MR_AuditLog yolunu kullanır. Aktör ve görev görünürlüğü birlikte doğrulanır; JSON farkları sunucuda Türkçe iş diline çevrilir. Genel anlık görüntü denetim geçmişi taşımaz. Ayrıntılar: [Görev Hareketleri](GOREV-HAREKET-RAPORU.md).
 
 ### Outlook ürün ve yaşam döngüsü sınırı
 
@@ -285,4 +285,4 @@ Rota gün düzeyinde görev yönetimi olarak kalır. Outlook, `taskCalendarDate(
 
 0011 geçişi mevcut kalıcı satıra tamamlanma askısı/tarihi, iptal nedeni, son teslim yöntemi ve ayrılmış tarih ekler. Bugün/gelecek tamamlanması, katılım kimliğini koruyarak işareti iptal eder; tarihsel tamamlanma sessizce sonuçlanır. Yeniden açma aynı UID ve daha yüksek revizyonla güncel kanonik gösterimi ister. Açık kaldırma, silme ve görünürlük kaybı tercihi kapatır; otomatik yeniden etkinleştirmez. Tamamlanma niyeti görev işleminde saklanır; QueueSeq ve kira koşulları süren teslim sırasında gelen sonraki yazmaları korur. Outlook veya her e-posta hatırlatması için SMTP zorunludur (`SMTP_HOST`, geçerli `SMTP_FROM`, kurumsal posta kuralları); Outlook için yalnızca hatırlatma zamanlayıcısı isteğe bağlıdır.
 
-Ortak DateRangeFilter, Özet ve performans raporlarında mevcut kompakt temizleme eylemini çizer. Tarih durumunu ve ortak kurum hiyerarşisini birlikte sıfırlar, türetilmiş organizationTaskIds kaldırılır. Hareket raporları kendi sorgu, bağımlı alan ve sayfalamasını sıfırlar. Bütün süzme yetkili çalışma alanı verisi veya rapor ucundan başlar; temizleme oturum yetkisini veya çalışma alanı seçimini değiştirmez.
+Ortak DateRangeFilter, Özet ve Çözümleme'de mevcut kompakt temizleme eylemini çizer. Tarih durumunu ve ortak kurum hiyerarşisini birlikte sıfırlar, türetilmiş organizationTaskIds kaldırılır. Hareket raporları kendi sorgu, bağımlı alan ve sayfalamasını sıfırlar. Bütün süzme yetkili çalışma alanı verisi veya rapor ucundan başlar; temizleme oturum yetkisini veya çalışma alanı seçimini değiştirmez.
