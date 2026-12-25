@@ -251,6 +251,20 @@ export function revealStudioElement(element) {
   }
 }
 
+/** Yatay kaydırmalı Stüdyo şeridinde odaklanan ögeyi gerçek kırpma sınırları içinde görünür tutar. */
+export function revealStudioHorizontal(element, container) {
+  if (!element || !container || container.scrollWidth <= container.clientWidth) return;
+  const viewport = container.getBoundingClientRect();
+  const target = element.getBoundingClientRect();
+  const zoom = appZoom();
+  const leftOffset = target.left - viewport.left;
+  const rightOffset = target.right - viewport.right;
+  if (leftOffset < 0 || rightOffset > 0) {
+    const offset = leftOffset < 0 ? leftOffset : Math.min(leftOffset, rightOffset);
+    container.scrollLeft += offset / zoom;
+  }
+}
+
 export function limitStudioText(text, max, fallback) {
   const normalized = text.normalize('NFC');
   const characters = Array.from(normalized);

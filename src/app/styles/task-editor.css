@@ -28,6 +28,7 @@
   border-radius: var(--r-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
+  container: composer / inline-size;
   animation: composer-in .18s cubic-bezier(.2, .8, .2, 1);
   transition: width .22s cubic-bezier(.2, .8, .2, 1);
 }
@@ -36,18 +37,6 @@
   from {
     opacity: 0;
     transform: translateY(8px);
-  }
-}
-
-.reduce-motion :is(.task-composer, .composer-backdrop, .composer-plan-fields) {
-  animation: none;
-  transition: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .task-composer, .composer-backdrop, .composer-plan-fields {
-    animation: none;
-    transition: none;
   }
 }
 
@@ -113,9 +102,9 @@
   }
 }
 
-/* Plan kaydırılırken sık alanlar görünür kalır. */
+/* Plan kaydırılırken sık alanlar yalnızca görünür alana sığdığında sabitlenir. */
 @media (width >= 1060px) and (height >= 720px) {
-  .is-detailed .composer-main {
+  .is-detailed .composer-body:not([data-sticky-main="false"]) .composer-main {
     position: sticky;
     top: 0;
     align-self: start;
@@ -263,6 +252,7 @@
 .composer-plan {
   margin-top: 8px;
   border-top: 1px solid var(--border);
+  container: composer-plan / inline-size;
 }
 
 .composer-plan-fields {
@@ -272,7 +262,10 @@
 
 .composer-plan .task-date-grid .date-input-shell { width: 100%; }
 
-.composer-main .seg.is-wide { flex-wrap: nowrap; }
+.composer-main .seg.is-wide {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
 
 .composer-main .seg.is-wide > button {
   padding-inline: 8px;
@@ -285,10 +278,38 @@
 
 .composer-plan .searchable-select + .task-note { margin-top: 6px; }
 
+/* Dar kalan plan sütununda seçili ilişki adı ve kaldırma düğmesi görünür kalır. */
+@container composer-plan (width <= 540px) {
+  .rel-item { grid-template-columns: minmax(0, 1fr) 126px 28px; }
+
+  .rel-name { grid-column: 1 / 3; }
+
+  .rel-item > .icon-btn {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .task-pair { grid-template-columns: minmax(0, 1fr); }
+}
+
 @keyframes composer-plan-in {
   from {
     opacity: 0;
     transform: translateY(-6px);
+  }
+}
+
+.reduce-motion :is(.task-composer, .composer-backdrop, .composer-plan-fields) {
+  animation: none;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-composer,
+  .composer-backdrop,
+  .composer-plan-fields {
+    animation: none;
+    transition: none;
   }
 }
 

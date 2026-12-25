@@ -78,7 +78,7 @@ import { useDailyBrief } from '../../features/daily-brief/useDailyBrief.js';
 import { businessDate } from '../../domain/calendar/businessDate.js';
 import { useSignOut } from './useSignOut.js';
 import { resolveActualTaskId } from '../../data/api/activeActualIdAliases.js';
-import { assistantEnabledInDocument } from '../../lib/runtimeFeatures.js';
+import { assistantEnabledInDocument, studioEnabledInDocument } from '../../lib/runtimeFeatures.js';
 
 function projectDisplayName(project) {
   if (!project) return '';
@@ -152,7 +152,8 @@ export default function AppShell() {
   // zaman Özet ile açılıyordu (bkz. navigation.js · initialLandingView).
   const [reminderUnavailable, setReminderUnavailable] = useState(false);
   const [demoReminderLink, setDemoReminderLink] = useState(false);
-  const access = useMemo(() => navigationAccess({ isExecutive, isSystemAdmin }), [isExecutive, isSystemAdmin]);
+  const studioEnabled = studioEnabledInDocument();
+  const access = useMemo(() => navigationAccess({ isExecutive, isSystemAdmin }, studioEnabled), [isExecutive, isSystemAdmin, studioEnabled]);
   const [view, setView] = useState(() => initialLandingView(t, access));
   // Plan öğesi kullanıcıyı bu oturumda en son baktığı plan görünümüne götürür.
   const [planView, setPlanView] = useState(() => (isPlanView(view) ? view : 'veri'));
@@ -307,11 +308,24 @@ export default function AppShell() {
   const navGroups = navigationGroups(access);
   const paletteItems = navigationItems(access);
 
-  // Süren üretim başka sayfaya geçince kesilmez: Stüdyo, sonucu görülene kadar
-  // arka planda bağlı kalır. Üretim yoksa sayfadan çıkınca kaldırılır.
+  // Süren üretim, indirme ya da gönderilmemiş ek bilgi başka sayfaya geçince
+  // kesilmez: Stüdyo, yetkili oturumda sonucu görülene veya işlem bitene kadar
+  // arka planda bağlı kalır. Yetki kaybında hemen kaldırılır.
   const [studioRun, setStudioRun] = useState(null);
+  const [studioRetained, setStudioRetained] = useState(false);
   const studioOpen = view === EXECUTIVE_REPORT_VIEW;
-  const studioMounted = access[EXECUTIVE_REPORT_VIEW] && (studioOpen || studioRun !== null);
+  const studioMounted = access[EXECUTIVE_REPORT_VIEW] && (studioOpen || studioRun !== null || studioRetained);
+  const [studioAnnouncement, setStudioAnnouncement] = useState('');
+  const previousStudioRun = useRef(studioRun);
+  useEffect(() => {
+    const previous = previousStudioRun.current;
+    previousStudioRun.current = studioRun;
+    if (!studioOpen && !stageOpen && previous !== studioRun && (studioRun === 'ready' || studioRun === 'failed')) {
+      setStudioAnnouncement(STUDIO_RUN[studioRun].label);
+    } else if (studioOpen || studioRun === 'running' || studioRun === null) {
+      setStudioAnnouncement('');
+    }
+  }, [stageOpen, studioOpen, studioRun]);
 
   const projectList = { listView: t.projectView, onListViewChange: (view) => setTweak('projectView', view) };
 
@@ -441,10 +455,12 @@ export default function AppShell() {
 
   return (
     <TaskOrganizationFilterProvider assigneeId={view === 'veri' ? viewIntent?.assigneeId : undefined}>
-    {stage || (
-    <div className={`app sidebar-is-${sidebarPinned ? 'pinned' : 'unpinned'} sidebar-is-${sidebarCollapsed ? 'collapsed' : 'expanded'}${narrowSidebar ? ' sidebar-is-mobile' : ''}`} data-view={view}>
+    {stage}
+    {(!stage || studioMounted) && (
+    <div className={`app sidebar-is-${sidebarPinned ? 'pinned' : 'unpinned'} sidebar-is-${sidebarCollapsed ? 'collapsed' : 'expanded'}${narrowSidebar ? ' sidebar-is-mobile' : ''}`} data-view={view} hidden={Boolean(stage)}>
       {/* Kişi dizini bağlamı DOM düğümü üretmez: ızgara çocukları değişmez. */}
       <PeopleDirectoryProvider people={directoryPeople}>
+      {!stage && (
       <aside
         className="sidebar"
         data-keyboard-open={sidebarKeyboardOpen}
@@ -563,8 +579,11 @@ export default function AppShell() {
           />
         </div>
       </aside>
+      )}
 
       <div className="main" onPointerDownCapture={() => { if (narrowSidebar && sidebarKeyboardOpen) setSidebarKeyboardOpen(false); }}>
+        {!stage && <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{studioAnnouncement}</div>}
+        {!stage && (
         <header className="topbar" ref={topbarRef}>
           <div className="topbar-emblem-clip"><HeptagonContour variant="masthead" /></div>
           <div className="topbar-copy">
@@ -600,8 +619,9 @@ export default function AppShell() {
             {!logoInSidebar && <CompanyLogo className="topbar-company-logo" {...companyLogo} />}
           </div>
         </header>
-        {isPlanView(view) && <PlanViewTabs focusActive={viewIntent?.focusPlan} active={view} onSelect={navigate} />}
-        <OldTasksNotice view={view} />
+        )}
+        {!stage && isPlanView(view) && <PlanViewTabs focusActive={viewIntent?.focusPlan} active={view} onSelect={navigate} />}
+        {!stage && <OldTasksNotice view={view} />}
         {/* Sağlayıcı anahtar verilen içerik alanının DIŞINDADIR: çalışma alanı
             değişse de geçerli kurumsal görev kapsamı yeniden kurulmaz. */}
           {/* GENEL sayfalar çalışma alanı anahtarına bağlanmaz: proje
@@ -610,12 +630,12 @@ export default function AppShell() {
           {/* Bölünmüş görev penceresi içerikle yan yana durur. */}
           <div className={`main-body${taskDocked ? ' is-split' : ''}`}>
             {studioMounted && (
-              <main key={EXECUTIVE_REPORT_VIEW} className={contentClassName(EXECUTIVE_REPORT_VIEW)} hidden={!studioOpen}>
-                {studioOpen && demoNotice}
-                <ExecutiveReportPage active={studioOpen} onRunChange={setStudioRun} studioView={t.studioView} />
+              <main key={EXECUTIVE_REPORT_VIEW} className={contentClassName(EXECUTIVE_REPORT_VIEW)} hidden={!studioOpen || Boolean(stage)}>
+                {studioOpen && !stage && demoNotice}
+                <ExecutiveReportPage active={studioOpen && !stage} onRunChange={setStudioRun} onRetainChange={setStudioRetained} studioView={t.studioView} />
               </main>
             )}
-            {!studioOpen && (
+            {!stage && !studioOpen && (
               <main
                 key={globalPage ? `global:${view}` : workspaceKey}
                 className={contentClassName(view)}
@@ -631,6 +651,7 @@ export default function AppShell() {
                 {renderView()}
               </main>
             )}
+            {!stage && (
             <TaskDetailOverlay
               commandOpener={cmdOpen ? commandOpener : null}
               planDetailsOpen={t.planDetails}
@@ -640,11 +661,12 @@ export default function AppShell() {
               windowPlace={windowPlace}
               sequence={taskSequence}
             />
+            )}
           </div>
       </div>
 
-      {newTask.projectDialog}
-      {cmdOpen && (
+      {!stage && newTask.projectDialog}
+      {!stage && cmdOpen && (
         <CommandPalette
           navItems={paletteItems}
           onClose={() => setCmdOpen(false)}

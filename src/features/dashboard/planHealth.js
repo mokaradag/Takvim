@@ -79,20 +79,26 @@ function buildPeopleIndex(people) {
   return { byId, byName };
 }
 
-/** Göreve gerçekten çözülebilen sorumlu sayısı. */
+/** Göreve gerçekten çözülebilen ya da yetkili kanonik sayıca bilinen sorumlu sayısı. */
 function resolvedAssigneeCount(task, context = {}) {
   const index = context?.peopleIndex || null;
   const ids = (task?.assigneeIds || []).map((value) => String(value));
   const names = (task?.sorumlu || []).map((value) => String(value || '').trim());
-  if (!index) return ids.length ? new Set(ids.filter(Boolean)).size : new Set(names.filter(Boolean)).size;
+  const canonicalCount = Number.isInteger(task?.assigneeCount) && task.assigneeCount > 0 ? task.assigneeCount : 0;
+  // Yetki sınırı yüzünden ad/sicil kapatıldığında sunucu pozitif kanonik `assigneeCount` verir; görev sahipsiz değildir.
+  const hiddenCount = Math.max(0, canonicalCount - ids.length);
+  if (!index) {
+    const visible = ids.length ? new Set(ids.filter(Boolean)).size : new Set(names.filter(Boolean)).size;
+    return Math.max(visible, hiddenCount);
+  }
   const resolved = new Set();
   for (const id of ids) if (index.byId.has(id)) resolved.add(`id:${id}`);
-  if (ids.length || task?.assigneeIdsCanonical) return resolved.size;
+  if (ids.length || task?.assigneeIdsCanonical) return Math.max(resolved.size, hiddenCount);
   for (const name of names) {
     const key = name.toLocaleLowerCase('tr-TR');
     if (key && index.byName.get(key) === 1) resolved.add(`name:${key}`);
   }
-  return resolved.size;
+  return Math.max(resolved.size, hiddenCount);
 }
 
 /** Plan bütünlüğü denetimleri; her biri "eksik" görevleri toplar. */

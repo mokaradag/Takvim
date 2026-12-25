@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { canOpenView, EXECUTIVE_REPORT_VIEW } from '../../components/shell/navigation';
 import { Icons } from '../../components/icons';
 
@@ -135,7 +135,7 @@ const CONTENT = {
       'Sağ paneldeki Kanıt sekmesi, seçili bölümün dayandığı kayıtları gösterir.',
       'İncele aşamasında her bölümü okuyup işaretleyin. İçeriği değişen bölüm yeniden inceleme ister.',
       'İndirme yalnızca onaydan sonra açılır. Yetki ya da veri değişmişse belge yeniden oluşturulur.',
-      'Taslak 60 dakika saklanır. Kalan süre üst satırda yazar.'
+      'Taslak geçici olarak en çok 60 dakika saklanır; ek kaynak oturumu daha erken sona ererse taslağın süresi de kısalır. Kalan süre üst satırda yazar.'
     ]
   },
   kisi: {
@@ -212,10 +212,14 @@ function Summary({ onOpenWelcome }) {
 
 export function HelpView({ access, onOpenWelcome }) {
   const [section, setSection] = useState('summary');
-  const page = CONTENT[section];
   const tabRefs = useRef(new Map());
   // Yetki isteyen sayfanın konusu, gezinmede olduğu gibi yalnızca onu açabilene gösterilir.
   const sections = SECTIONS.filter((item) => canOpenView(item.id, access));
+  const activeSection = sections.some((item) => item.id === section) ? section : 'summary';
+  const page = CONTENT[activeSection];
+  useEffect(() => {
+    if (activeSection !== section) setSection(activeSection);
+  }, [activeSection, section]);
 
   // Gezinen sekme durağı, OK TUŞLARIYLA birlikte anlam taşır. Yalnızca
   // `tabIndex={-1}` eklemek, seçili olmayan bölümleri klavyeyle tümüyle
@@ -230,7 +234,7 @@ export function HelpView({ access, onOpenWelcome }) {
 
   const onTabKeyDown = (event) => {
     const ids = sections.map((item) => item.id);
-    const current = ids.indexOf(section);
+    const current = ids.indexOf(activeSection);
     if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
       event.preventDefault();
       focusSection(ids[(current + 1) % ids.length]);
@@ -254,7 +258,7 @@ export function HelpView({ access, onOpenWelcome }) {
       <div className="seg help-page-switch" role="tablist" aria-label="Kullanım rehberi bölümleri">
         {sections.map((item) => {
           const Icon = Icons[item.icon];
-          const selected = section === item.id;
+          const selected = activeSection === item.id;
           return (
             <button
               key={item.id}
@@ -277,8 +281,8 @@ export function HelpView({ access, onOpenWelcome }) {
           );
         })}
       </div>
-      <div id="help-tabpanel" role="tabpanel" aria-labelledby={`help-tab-${section}`}>
-        {section === 'summary' ? <Summary onOpenWelcome={onOpenWelcome} /> : (
+      <div id="help-tabpanel" role="tabpanel" aria-labelledby={`help-tab-${activeSection}`}>
+        {activeSection === 'summary' ? <Summary onOpenWelcome={onOpenWelcome} /> : (
           <div className="help-content-grid">
             <section className="help-hero-card">
               <h2>{page.title}</h2>

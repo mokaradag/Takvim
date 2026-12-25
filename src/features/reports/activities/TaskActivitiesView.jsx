@@ -1,12 +1,12 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icons } from '../../../components/icons.jsx';
 import { DateInput } from '../../../components/DateInput.jsx';
 import { SearchableSelect } from '../../../components/SearchableSelect.jsx';
 import { useTodayKey } from '../../../hooks/useTodayKey.js';
 import { DEFAULT_CALENDAR } from '../../../scheduling/calendars/index.js';
-import { useTaskActions } from '../../../state/hooks/index.js';
+import { useSessionContext, useTaskActions } from '../../../state/hooks/index.js';
 import { applyOrgSelection, createEmptyOrgFilter, orgLevelOptions } from '../../../domain/organization/organizationHierarchy.js';
 import { TaskOrganizationFilterControls } from '../../tasks/TaskOrganizationFilterControls.jsx';
 import { TaskTablePagination } from '../../tasks/TaskTablePagination.jsx';
@@ -14,7 +14,7 @@ import { ActivityFlow } from './ActivityFlow.jsx';
 import { ActivityLedger } from './ActivityLedger.jsx';
 import { ACTIVITY_KINDS } from './activityModel.js';
 import { TaskHistoryPanel } from './TaskHistoryPanel.jsx';
-import { useTaskActivities } from './useTaskActivities.js';
+import { activitySessionKey, useTaskActivities } from './useTaskActivities.js';
 
 const INITIAL = { period: 'today', scope: '', from: '', to: '', person: '', projectId: '', taskText: '', kind: '', page: 0, ...createEmptyOrgFilter() };
 const PERIODS = [{ value: 'today', label: 'Bugün' }, { value: 'yesterday', label: 'Dün' }, { value: 'week', label: 'Son 7 gün' }, { value: 'custom', label: 'Özel tarih/aralık' }];
@@ -39,11 +39,20 @@ export function TaskActivitiesView({ active = true, view = 'akis', filterSlot = 
   const [query, setQuery] = useState(INITIAL);
   const [openError, setOpenError] = useState(null);
   const [history, setHistory] = useState(null);
+  const session = useSessionContext();
+  const authKey = activitySessionKey(session);
+  const prevAuthKey = useRef(authKey);
+  useEffect(() => {
+    if (prevAuthKey.current !== authKey) {
+      prevAuthKey.current = authKey;
+      setHistory(null);
+    }
+  }, [authKey]);
   const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const { openTask } = useTaskActions();
   const textTooLong = query.taskText.trim().length > TASK_TEXT_LIMIT;
   const rangeMissing = query.period === 'custom' && !(query.from && query.to);
-  const { data, options, loading, loaded, error, actual, refresh } = useTaskActivities(query, active && !textTooLong && !rangeMissing);
+  const { data, options, loading, loaded, error, actual, refresh } = useTaskActivities(query, active && !textTooLong && !rangeMissing, { todayKey });
   const change = (key, value) => setQuery((current) => ({ ...current, [key]: value, page: 0 }));
 
   if (!actual) {
@@ -113,6 +122,17 @@ export function TaskActivitiesView({ active = true, view = 'akis', filterSlot = 
         <option value="visible">Görünür görevler</option>
         <option value="mine">Benim hareketlerim</option>
       </FilterSelect>
+      <label className="activity-select activity-search">
+        <Icons.Search size={14} aria-hidden="true" />
+        <input
+          type="search"
+          className="input"
+          aria-label="Görev adına göre ara"
+          placeholder="Görev ara…"
+          value={query.taskText}
+          onChange={(event) => change('taskText', event.target.value)}
+        />
+      </label>
       <SearchableSelect compact ariaLabel="Güncelleyen kişi" value={query.person} onChange={(value) => change('person', value)} searchPlaceholder="Kişi ara" options={people} />
       <SearchableSelect compact ariaLabel="Hareket projesi" value={query.projectId} onChange={(value) => change('projectId', value)} searchPlaceholder="Proje ara" options={projects} />
       <TaskOrganizationFilterControls organization={organization} compact />

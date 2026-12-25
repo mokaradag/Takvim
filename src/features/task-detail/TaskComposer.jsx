@@ -17,6 +17,7 @@ import { resolveTaskCalendar } from '../../scheduling/calendars';
 import { addDays, fmtISO } from '../../scheduling/dates';
 import { AssigneeMailToggle } from '../assignment-coordination/AssigneeMailToggle.jsx';
 import { ExternalAssigneePicker } from '../assignment-coordination/ExternalAssigneePicker.jsx';
+import { TaskActionDialog } from '../tasks/TaskActionDialog.jsx';
 import { ComposerPeople } from './ComposerPeople.jsx';
 import { ComposerPlan } from './ComposerPlan.jsx';
 import { ComposerTitle } from './ComposerTitle.jsx';
@@ -86,6 +87,7 @@ export function TaskComposer({
 
   const [notifyAssignees, setNotifyAssignees] = useState(false);
   const [titleMissing, setTitleMissing] = useState(false);
+  const [staleWbsAction, setStaleWbsAction] = useState(null);
   const title = task.task || '';
 
   const dateValid = () => {
@@ -95,6 +97,14 @@ export function TaskComposer({
     invalid.reportValidity();
     return false;
   };
+  const hasUncommittedDate = () => Boolean(dialogRef.current?.querySelector('.date-input-shell input[data-uncommitted]'));
+
+  const runSubmit = (action, wbsId) => {
+    action({ ...task, wbsId, task: title.trim() }, {
+      notifyAssignees,
+      assignmentRequest: assignmentRequests.assignmentRequest
+    });
+  };
 
   const submit = (action) => {
     if (isSaving || !dateValid()) return;
@@ -103,11 +113,13 @@ export function TaskComposer({
       titleRef.current?.focus();
       return;
     }
-    // İş paketi seçilmediyse kayıt projenin kök düzeyinde açılır.
-    action({ ...task, wbsId: wbsAdvisoryRoot ?? task.wbsId, task: title.trim() }, {
-      notifyAssignees,
-      assignmentRequest: assignmentRequests.assignmentRequest
-    });
+    // Açıkça seçilmiş alt WBS düğümü veri tazelenmesinde silindiyse onaysız köke çevrilmez.
+    if (task.wbsId && wbsAdvisoryRoot != null && task.wbsId !== wbsAdvisoryRoot) {
+      setStaleWbsAction(() => action);
+      return;
+    }
+    // Hiç iş paketi seçilmediyse kayıt projenin kök düzeyinde açılır.
+    runSubmit(action, wbsAdvisoryRoot ?? task.wbsId);
   };
 
   // Pencereden açılan yeni proje, durum katmanına yansıdığında bu taslağa seçilir.
@@ -124,14 +136,36 @@ export function TaskComposer({
   const changed = () => notifyAssignees || hasUnsavedChanges || title.trim() || task.description?.trim()
     || Object.keys(taskEditorPatch({ description: '', ...initialTask.current }, task)).length > 0;
   const dismiss = () => {
-    const asks = changed() || dialogRef.current?.querySelector('.date-input-shell input:invalid');
+    if (staleWbsAction) return;
+    const asks = changed() || dialogRef.current?.querySelector('.date-input-shell input:invalid') || hasUncommittedDate();
     if (!asks || window.confirm('Görev taslağından vazgeçilsin mi?')) onClose();
   };
-  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: titleRef, restoreFocusRef, priority: 310, blocksCommandPalette: true, onClose: dismiss, blocked: isSaving });
+  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: titleRef, restoreFocusRef, priority: 310, blocksCommandPalette: true, onClose: dismiss, blocked: isSaving || Boolean(staleWbsAction) });
 
   // Yarım yazılmış bir tarih, alanı kapatınca sessizce kaybolmasın.
-  const changeView = (open) => { if (open !== planDetailsOpen && dateValid()) onPlanDetailsChange?.(open); };
+  const changeView = (open) => { if (!isSaving && open !== planDetailsOpen && dateValid()) onPlanDetailsChange?.(open); };
   const viewRef = useRef(null);
+  const peopleSectionRef = useRef(null);
+  const bodyRef = useRef(null);
+  const mainRef = useRef(null);
+  useEffect(() => {
+    const body = bodyRef.current;
+    const main = mainRef.current;
+    if (!planDetailsOpen || !body || !main) {
+      if (body) delete body.dataset.stickyMain;
+      return undefined;
+    }
+    const update = () => {
+      const fits = body.clientHeight > 0 && main.scrollHeight + 16 <= body.clientHeight;
+      body.dataset.stickyMain = String(fits);
+    };
+    update();
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const observer = new ResizeObserver(update);
+    observer.observe(body);
+    observer.observe(main);
+    return () => observer.disconnect();
+  }, [planDetailsOpen]);
   const [defaultSaved, setDefaultSaved] = useState(false);
   const saveDefaultView = () => {
     onDefaultPlanDetailsChange?.(planDetailsOpen);
@@ -139,14 +173,27 @@ export function TaskComposer({
     // Basılan düğme yerini onaya bırakır; odak seçili görünümde kalır.
     viewRef.current?.querySelector('[aria-pressed="true"]')?.focus();
   };
+  const cancelExternalRequest = (sicil) => {
+    const removesLastInSade = !planDetailsOpen && assignmentRequests.requested.length === 1;
+    assignmentRequests.cancelRequest(sicil);
+    if (removesLastInSade) {
+      const restore = () => {
+        const target = peopleSectionRef.current?.querySelector('button:not([disabled]), input:not([disabled])')
+          ?? viewRef.current?.querySelector('[aria-pressed="true"]');
+        target?.focus();
+      };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restore);
+      else restore();
+    }
+  };
   const calendarWarnings = getTaskCalendarWarnings(task, { projects, calendars });
 
   return (
     <div className="composer-layer">
       <div className="composer-backdrop" onClick={() => {
-        if (!isSaving && !changed() && dateValid()) onClose();
+        if (!isSaving && !staleWbsAction && !changed() && !hasUncommittedDate() && dateValid()) onClose();
       }} />
-      <section ref={dialogRef} className={`task-composer${planDetailsOpen ? ' is-detailed' : ''}`} role="dialog" aria-modal="true" aria-labelledby="yeni-gorev-baslik">
+      <section ref={dialogRef} className={`task-composer${planDetailsOpen ? ' is-detailed' : ''}`} role="dialog" aria-modal="true" aria-labelledby="yeni-gorev-baslik" inert={Boolean(staleWbsAction)}>
         <header className="composer-head">
           <h2 id="yeni-gorev-baslik">Yeni görev</h2>
           <div className="composer-view" ref={viewRef}>
@@ -156,13 +203,13 @@ export function TaskComposer({
             <span className="composer-view-saved" role="status">
               {defaultSaved && planDetailsOpen === defaultPlanDetailsOpen && <><Icons.Check size={13} aria-hidden="true" />Varsayılan görünüm</>}
             </span>
-            <Segmented label="Görev penceresi görünümü" options={TASK_FORM_VIEWS} value={planDetailsOpen} onChange={changeView} />
+            <Segmented label="Görev penceresi görünümü" options={TASK_FORM_VIEWS} value={planDetailsOpen} disabled={isSaving} onChange={changeView} />
           </div>
           <button type="button" className="icon-btn" onClick={dismiss} disabled={isSaving} aria-label="Kapat"><Icons.Close size={16} /></button>
         </header>
 
         <fieldset className="composer-form" disabled={isSaving}>
-          <div className="composer-body">
+          <div className="composer-body" ref={bodyRef}>
             <ComposerTitle
               titleRef={titleRef}
               title={title}
@@ -180,7 +227,7 @@ export function TaskComposer({
               onSubmit={() => submit(onSave)}
             />
 
-            <div className="composer-main">
+            <div className="composer-main" ref={mainRef}>
               <ComposerField label="Proje">
                 <SearchableSelect
                   value={task.projectId || ''}
@@ -224,15 +271,17 @@ export function TaskComposer({
 
               <CalendarWarnings warnings={calendarWarnings.filter((warning) => warning.field === 'targetFinish')} />
               <ComposerField label="Sorumlular">
-                <ComposerPeople
-                  assignees={selectedAssignees}
-                  people={candidatePeople}
-                  options={personOptions}
-                  editable={canManageAssignees}
-                  lastLocked={lastAssigneeLocked}
-                  onAdd={addAssignee}
-                  onRemove={removeAssignee}
-                />
+                <div ref={peopleSectionRef} style={{ display: 'contents' }}>
+                  <ComposerPeople
+                    assignees={selectedAssignees}
+                    people={candidatePeople}
+                    options={personOptions}
+                    editable={canManageAssignees}
+                    lastLocked={lastAssigneeLocked}
+                    onAdd={addAssignee}
+                    onRemove={removeAssignee}
+                  />
+                </div>
                 {selfOnly && <p className="composer-note">Bu projede yalnızca kendinize görev açabilirsiniz.</p>}
                 {/* Bekleyen talep Sade görünümde de okunur: kaydedilince gönderilir. */}
                 {(planDetailsOpen || assignmentRequests.requested.length > 0) && (
@@ -243,7 +292,7 @@ export function TaskComposer({
                     onAssignDirectly={addDirectoryAssignee}
                     requestedAssignees={assignmentRequests.requested}
                     onRequestAssignee={assignmentRequests.requestAssignee}
-                    onCancelRequest={assignmentRequests.cancelRequest}
+                    onCancelRequest={cancelExternalRequest}
                     requestNote={assignmentRequests.note}
                     onRequestNoteChange={assignmentRequests.setNote}
                   />
@@ -332,6 +381,31 @@ export function TaskComposer({
           </div>
         </footer>
       </section>
+      {staleWbsAction && (
+        <TaskActionDialog
+          title="İş Dağılım Ağacı (WBS) Seçimi"
+          icon={Icons.Layers}
+          onClose={() => setStaleWbsAction(null)}
+          secondary={{
+            label: 'Bu Şekilde Kaydet',
+            onClick: () => {
+              const action = staleWbsAction;
+              setStaleWbsAction(null);
+              if (!isSaving && title.trim()) runSubmit(action, wbsAdvisoryRoot ?? task.wbsId);
+            }
+          }}
+          primary={{
+            label: 'WBS Seç',
+            onClick: () => {
+              setStaleWbsAction(null);
+              if (!planDetailsOpen) onPlanDetailsChange?.(true);
+            }
+          }}
+        >
+          <p>Daha önce seçtiğiniz iş paketi artık erişilebilir değil. Bu görev proje kök seviyesinde kaydedilecek.</p>
+          <p>Görevi başka bir iş paketi altında takip etmek için yeni bir WBS kırılımı seçebilirsiniz.</p>
+        </TaskActionDialog>
+      )}
     </div>
   );
 }

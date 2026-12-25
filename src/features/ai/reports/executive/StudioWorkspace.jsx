@@ -150,12 +150,19 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
       if (document.activeElement === button) return;
     }
   }, []);
-  // Panel çekmeceye dönüşürken ya da belgenin yanına yerleşirken gizlenen denetimdeki odak görünür karşılığına geçer.
+  // Panel veya anahat çekmeceye dönüşürken gizlenen denetimdeki odak görünür karşılığına geçer.
   const wasNarrow = useRef(narrow);
+  const wasOutlineOverlay = useRef(outlineOverlay);
   useLayoutEffect(() => {
+    const focused = document.activeElement;
+    if (wasOutlineOverlay.current !== outlineOverlay) {
+      wasOutlineOverlay.current = outlineOverlay;
+      if (outlineOverlay && !outlineOpen && outlineRef.current?.contains(focused)) {
+        outlineTrigger.current?.focus({ preventScroll: true });
+      }
+    }
     if (wasNarrow.current === narrow) return;
     wasNarrow.current = narrow;
-    const focused = document.activeElement;
     if (!narrow && (focused === panelTriggerRef.current || focused === panelCloseRef.current)) {
       restorePanelFocus.current = false;
       focusAfterPanel.current = () => selectedTabRef.current?.focus({ preventScroll: true });
@@ -163,7 +170,7 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
     if (narrow && panelRef.current?.contains(focused) && !panelRef.current.closest('.has-panel')) {
       focusAfterPanel.current = () => panelTriggerRef.current?.focus({ preventScroll: true });
     }
-  }, [narrow]);
+  }, [narrow, outlineOverlay, outlineOpen]);
   const closePanel = useCallback(() => setPanelOpen(false), []);
   const panelTrap = visible && narrow && panelOpen && !focusMode;
   const modalPanel = panelTrap && !inspectingSource && !refine;
@@ -582,8 +589,8 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
     const remaining = collectStudioMatches(updated, views.current, find);
     const index = remaining.findIndex((match) => {
       if (match.sectionId !== current.sectionId) return sectionOrder.indexOf(match.sectionId) > currentOrder;
-      if (Boolean(match.highlight) !== Boolean(current.highlight)) return Boolean(match.highlight);
-      return match.from >= after;
+      if (current.highlight) return !match.highlight || match.from >= after;
+      return !match.highlight && match.from >= after;
     });
     setFind((state) => ({ ...state, index: index < 0 && remaining.length ? 0 : index, navigation: state.navigation + 1 }));
   };
@@ -879,8 +886,13 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
     focusOutsidePanel(() => findInputRef.current?.focus());
   };
 
-  const boundSources = (draft.kaynaklar?.belgeler ?? []).map((document) => ({ kimlik: document.kimlik, ad: document.ad, tur: SOURCE_FILE_LABELS[document.dosyaTuru] ?? 'Belge' }));
+  const boundSources = [
+    ...(draft.kaynaklar?.ekBilgi ? [{ kimlik: 'Y0', ad: 'Yöneticinin ek bilgisi', tur: 'Not' }] : []),
+    ...(draft.kaynaklar?.belgeler ?? []).map((document) => ({ kimlik: document.kimlik, ad: document.ad, tur: SOURCE_FILE_LABELS[document.dosyaTuru] ?? 'Belge' }))
+  ];
   const inspectSource = (item) => setInspectingSource({ oturum: draft.kaynaklar.oturum, kimlik: item.kimlik, ad: item.ad });
+  const inspectorFallbackRef = useRef(null);
+  inspectorFallbackRef.current = narrow ? panelTriggerRef.current : (outlineOverlay ? outlineTrigger.current : selectedTabRef.current);
 
   return <StudioMeasureProvider evidence={draft.kanitlar}><div className={`ers-frame ers-workspace${workshop ? ' is-atolye' : ''}${focusMode ? ' is-focus' : ''}${panelOpen ? ' has-panel' : ''}`}>
     {visible && <StageActions>
@@ -1151,7 +1163,7 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
     {visible && refine && !readOnly && <RefineDialog refine={refine} setRefine={setRefine} draft={draft} doc={doc} stale={refineStale}
       onRequest={requestRefine} onAccept={acceptRefine} onClose={closeRefine} />}
     {inspectingSource && <StudioSourceInspector sessionId={draft.kaynaklar.oturum} documentId={inspectingSource.kimlik}
-      documentName={inspectingSource.ad} editable={false} onSession={onInspectedSession}
+      documentName={inspectingSource.ad} editable={false} restoreFocusRef={inspectorFallbackRef} onSession={onInspectedSession}
       onFailure={(result, missing) => missing ? onInspectedSession?.(null) : onSourceFailure?.(result)} onClose={() => setInspectingSource(null)} />}
   </div></StudioMeasureProvider>;
 }

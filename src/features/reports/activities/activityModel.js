@@ -45,17 +45,32 @@ export function groupByDay(items, todayKey) {
 }
 
 /**
- * Terminin sırayla aldığı değerler. İlk değer, ilk değişiklikten önceki termindir; oluşturma hareketi
- * gösterilen kümede değilse "ilk termin" sayılmaz, çünkü daha eski bir değişiklik görülmüyor olabilir.
+ * Terminin sırayla aldığı değerler. İlk güncellemenin açıkça `null` olan önceki değeri "boş" olarak korunur.
+ * Ara hareketlerin görünmediği (önceki değer son görünen değerle uyuşmayan) ya da ayrıntıların kısaltıldığı
+ * durumlarda sahte bir geçiş zinciri üretilmez.
  */
-export function targetSteps(items) {
+export function targetTimeline(items) {
   const steps = [];
+  let sawTargetChange = false;
+  let hasLimited = false;
   for (const item of [...items].reverse()) {
-    const change = item.parts?.find((part) => part.field === 'targetFinish');
+    if (item.detailsLimited) hasLimited = true;
+    const change = Array.isArray(item.parts) ? item.parts.find((part) => part.field === 'targetFinish') : null;
     if (!change) continue;
+    sawTargetChange = true;
     const created = item.kind === 'created';
-    if (!steps.length && !created && change.before) steps.push({ value: change.before, note: 'önceki termin' });
+    const beforeValue = change.before || 'boş';
+    if (!steps.length && !created) {
+      steps.push({ value: beforeValue, note: 'önceki termin' });
+    } else if (steps.length && !created && steps.at(-1).value !== beforeValue) {
+      return { steps: [], incomplete: true };
+    }
     steps.push({ value: change.after || 'boş', note: created ? 'ilk termin' : item.actorName });
   }
-  return steps.length > 1 ? steps : [];
+  if (hasLimited && sawTargetChange) return { steps: [], incomplete: true };
+  return { steps: steps.length > 1 ? steps : [], incomplete: false };
+}
+
+export function targetSteps(items) {
+  return targetTimeline(items).steps;
 }

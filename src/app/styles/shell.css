@@ -5,6 +5,8 @@
   transition: grid-template-columns .32s cubic-bezier(.4, 0, .2, 1);
 }
 
+.app[hidden] { display: none; }
+
 .app.sidebar-is-collapsed,
 .app.sidebar-is-unpinned { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
 
@@ -326,8 +328,16 @@ body.high-contrast .sidebar {
 }
 
 .sidebar .nav-run.is-running svg { animation: nav-run 1.6s linear infinite; }
+
 .sidebar .nav-run.is-ready { color: var(--status-done-ink); }
+
 .sidebar .nav-run.is-failed { color: var(--status-overdue-ink); }
+
+body.reduce-motion .sidebar .nav-run.is-running svg { animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar .nav-run.is-running svg { animation: none; }
+}
 
 @keyframes nav-run {
   to { transform: rotate(360deg); }
@@ -453,9 +463,21 @@ body.high-contrast .sidebar {
    yardımcı satır, sürüm) tümüyle kaldırılır; etiketler saydamlaşır ve ray
    genişliği tarafından kırpılır. Gezinme bölgesi kalan GERÇEK yüksekliği
    alır ve yalnızca öğeler gerçekten sığmadığında kayar. */
-:where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) :is(.brand-copy, .nav-label, .nav-count, .nav-run, .cmd-trigger-label, .cmd-trigger .kbd, .searchable-select-value, .searchable-select-trigger > svg:last-child) {
+:where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) :is(.brand-copy, .nav-label, .nav-count, .cmd-trigger-label, .cmd-trigger .kbd, .searchable-select-value, .searchable-select-trigger > svg:last-child) {
   opacity: 0;
   transition: none;
+}
+
+:where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) .nav-item {
+  position: relative;
+}
+
+:where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) .nav-run {
+  position: absolute;
+  top: 3px;
+  inset-inline-end: 3px;
+  margin: 0;
+  opacity: 1;
 }
 
 :where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) :is(.user-chip-copy, .sidebar-workspace-meta, .workspace-back-btn, .sidebar-utility-row > :not(.sidebar-pin-button), .sidebar-version, .sidebar-section-title, .sidebar-company-logo) {

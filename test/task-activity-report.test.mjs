@@ -86,7 +86,7 @@ test('alan parçaları önceki ve sonraki değeri ayrı taşır; yalnız istendi
     ['assigneeIds', 'Sorumlu çıkarıldı', 'Mehmet', null],
     ['assigneeIds', 'Sorumlu eklendi', null, 'Ahmet'],
     ['description', 'Notlar', null, 'Yeni'],
-    ['recurrenceRule', 'Yineleme', null, 'Düzen değiştirildi'],
+    ['recurrenceRule', 'Yineleme', 'Önceki düzen', 'Yeni düzen'],
     ['targetFinish', 'Termin', '10 Eyl 2026', null]
   ].sort());
   const created = event(2, { ActionCode: 'CREATE', BeforeJson: null, AfterJson: JSON.stringify({ Title: 'Yeni', Priority: 'high', TargetFinish: '2026-09-30', assigneeIds: [1] }) });
@@ -102,8 +102,9 @@ test('görülemeyen sorumlunun adı ve sicili alan parçalarına girmez', () => 
   const update = read({ BeforeJson: JSON.stringify({ assigneeIds: [1] }), AfterJson: JSON.stringify({ assigneeIds: [950999] }) });
   assert.deepEqual(update.map((part) => part.before ?? part.after), ['Mehmet', 'Gizli sorumlu bilgisi değişti']);
   const created = read({ ActionCode: 'CREATE', BeforeJson: null, AfterJson: JSON.stringify({ assigneeIds: [1, 950999] }) });
-  assert.deepEqual(created.map((part) => part.after), ['Mehmet', 'Gizli sorumlu bilgisi var']);
-  assert.doesNotMatch(JSON.stringify([update, created]), /950999/);
+  // CREATE kaydı, görünmeyen sorumlunun varlığını ifşa etmez (ana dal sınırı korunur).
+  assert.deepEqual(created.map((part) => part.after), ['Mehmet']);
+  assert.doesNotMatch(JSON.stringify([update, created]), /950999|Gizli sorumlu bilgisi var/);
 });
 
 test('aynı kanonik duruma geçiş yapılandırılmış değişiklik üretmez', () => {

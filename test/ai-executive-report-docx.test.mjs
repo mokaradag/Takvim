@@ -1100,15 +1100,15 @@ test('belge: kart sırası ve grafik renkleri kanonik stilden alınır', () => {
 });
 
 const coverParagraphs = (parts, name) => all(xmlOf(parts, 'word/document.xml'), 'w:p').filter((item) => paragraphStyle(item) === name);
-const runSize = (paragraph) => attr(all(paragraph, 'w:sz')[0]);
+const runSize = (paragraph) => attr(all(paragraph, 'w:sz').at(0));
 const spacingOf = (paragraph, name) => Number(attr(child(child(paragraph, 'w:pPr'), 'w:spacing'), name));
 /** Kapağın akışı: künye tablosundan önceki ara paragrafı ve kapak notunun üst boşluğu (twip). */
 function coverSpacing(parts) {
-  const note = coverParagraphs(parts, 'BilginKapakNotu')[0];
+  const note = coverParagraphs(parts, 'BilginKapakNotu').at(0);
   const blocks = [...note.parentNode.childNodes].filter((node) => node.localName);
-  const details = blocks[blocks.indexOf(note) - 1];
+  const details = blocks.at(blocks.indexOf(note) - 1);
   assert.equal(details.localName, 'tbl', 'kapak notu künyenin hemen altındadır');
-  return { ara: spacingOf(blocks[blocks.indexOf(details) - 1], 'w:line'), not: spacingOf(note, 'w:before') };
+  return { ara: spacingOf(blocks.at(blocks.indexOf(details) - 1), 'w:line'), not: spacingOf(note, 'w:before') };
 }
 
 test('belge: kapakta kapsam, veri anı ve dayanak yazılmaz; sınıflandırma Sektör İçi olur', () => {

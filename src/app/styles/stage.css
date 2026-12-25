@@ -78,12 +78,13 @@
   align-content: safe center;
   overflow-wrap: anywhere;
   padding-block: 24px;
+  container: stage-main / inline-size;
 }
 
 .stage.has-preview .stage-main {
-  grid-template-columns: minmax(320px, 460px) minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   align-items: center;
-  gap: clamp(28px, 5vw, 80px);
+  gap: clamp(24px, 4vw, 64px);
 }
 
 .stage h1 {

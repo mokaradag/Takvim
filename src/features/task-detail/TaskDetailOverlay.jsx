@@ -53,13 +53,18 @@ function TaskEditor({
       : pendingRef.current.has(id)
   )), [registerTaskEditorDraft, task.id]);
   const isCreating = creationDraft?.task?.id === task.id;
-  // Kayıt sürerken görev oluşmuş olsa da pencere değişmez. Atama talebi
-  // gönderilemezse görev, seçim ve hata ile birlikte görev penceresinde sürer.
-  const [startedAsDraft] = useState(isCreating);
-  const composing = isCreating || (startedAsDraft && saving);
+  // İlk oluşturma isteği sürerken pencere değişmez; atama talebi başarısız olup görev
+  // TaskDrawer'a geçtikten sonraki yeniden denemelerde oluşturma yüzeyi geri gelmez.
+  const [inInitialCreation, setInInitialCreation] = useState(isCreating);
+  useEffect(() => {
+    if (!isCreating && !saving) setInInitialCreation(false);
+  }, [isCreating, saving]);
+  const composing = isCreating || (inInitialCreation && saving);
   // Pencerede açılıp kapanan plan bölümü yalnızca bu taslağı etkiler; varsayılan
   // ancak açıkça istenince yazılır.
   const [draftPlanOpen, setDraftPlanOpen] = useState(nextDraftPlanRef.current ?? planDetailsOpen);
+  const draftPlanOpenRef = useRef(draftPlanOpen);
+  draftPlanOpenRef.current = draftPlanOpen;
   useEffect(() => { nextDraftPlanRef.current = null; }, [nextDraftPlanRef]);
   const calendars = useCalendars();
   const assignmentScopeSicils = useAssignmentScopeSicils();
@@ -163,7 +168,11 @@ function TaskEditor({
           assignmentRequest
         );
         if (!requestResult.ok) return { ok: false, error: { message: requestResult.message } };
-        if (assignmentRequest) await reloadData?.({ preserveFailedTaskUpdates: true });
+        if (assignmentRequest) {
+          requestRef.current = false;
+          setRequestDraft(NO_ASSIGNMENT_REQUEST);
+          await reloadData?.({ preserveFailedTaskUpdates: true });
+        }
         if (isCreating) newTask?.remember(input.projectId);
         if (mountedRef.current) await closeTask();
       } else {
@@ -242,7 +251,7 @@ function TaskEditor({
           const result = await onSave(input, options);
           // Aynı projede ardışık görev girişi: yalnızca proje, sorumlular ve pencerenin görünümü sürer.
           if (result?.ok) {
-            nextDraftPlanRef.current = draftPlanOpen;
+            nextDraftPlanRef.current = draftPlanOpenRef.current;
             const next = await newTask?.open({ projectId: input.projectId, assigneeIds: input.assigneeIds, sorumlu: input.sorumlu });
             if (next?.ok === false && !next.pending) {
               nextDraftPlanRef.current = null;
@@ -319,8 +328,15 @@ export function TaskDetailOverlay({
   const openerRef = useRef(null);
   const stepFocusRef = useRef(null);
   // Kayıtlı görevde açılıp kapatılan bölüm sonraki görevlerde de öyle kalır, ama
-  // tercihi değiştirmez: varsayılan, yeni görevin de nasıl açılacağını belirler.
+  // varsayılan tercih değiştiğinde eski yerel seçim sıfırlanır.
   const [planChoice, setPlanChoice] = useState(null);
+  const prevPlanDetailsOpen = useRef(planDetailsOpen);
+  useEffect(() => {
+    if (prevPlanDetailsOpen.current !== planDetailsOpen) {
+      prevPlanDetailsOpen.current = planDetailsOpen;
+      setPlanChoice(null);
+    }
+  }, [planDetailsOpen]);
   const planOpen = planChoice?.preference === planDetailsOpen ? planChoice.open : planDetailsOpen;
   const setPlanOpen = (open) => setPlanChoice({ preference: planDetailsOpen, open });
   const nextDraftPlanRef = useRef(null);

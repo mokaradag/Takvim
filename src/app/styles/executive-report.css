@@ -16,6 +16,7 @@
   /* Küçük metinde turuncu: beyaz kâğıtta en az 4,5:1 karşıtlık (kurumsal turuncu yalnızca büyük metin ve süslemede). */
   --ers-orange-ink: #b8400f;
   --ers-teal: #077780;
+
   /* Son kabul grafik paleti (Word ile aynı sıra): dikkat turuncusu yalnızca geciken parçada; diğer dilimler lacivert
      tonları ve açık turuncudur. Dolgular kâğıda karşı en az 3:1, değerler her zaman metin olarak da yazılır. */
   --ers-attention: var(--ers-orange);
@@ -34,12 +35,14 @@
   --ers-paper-font: Calibri, Carlito, "Segoe UI", var(--font-sans);
   --ers-side-width: 340px;
   --ers-outline-width: 208px;
+
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 520px;
   color: var(--ers-ink);
 }
+
 .theme-light :is(.ers-root, .ers-issue-card) {
   --ers-success: #157a4b;
   --ers-warning: #9a5a00;
@@ -984,6 +987,8 @@ button.ers-claim:hover .ers-claim-quote { color: var(--ers-accent-ink); text-dec
 }
 /* Üretimden önceki belge kısa bir pencerede kalır; ayarlar hemen altındadır. */
 :where([data-ers-alan~="tek-sutun"]) .ers-preview { max-height: calc(var(--app-viewport-h, 100vh) * 0.42); min-height: 220px; overflow: auto; }
+:where([data-ers-alan~="anahat-ustte"]) .ers-header[data-two-actions="true"] { grid-template-columns: minmax(0, 1fr) auto; }
+:where([data-ers-alan~="anahat-ustte"]) .ers-header[data-two-actions="true"] .ers-stepper { grid-column: 1 / -1; grid-row: 2; }
 :where([data-ers-alan~="dar"]) .ers-header { grid-template-columns: minmax(0, 1fr) auto; }
 :where([data-ers-alan~="dar"]) .ers-stepper { grid-column: 1 / -1; grid-row: 2; }
 :where([data-ers-alan~="dar"]) .ers-download .ers-cover-lg { width: min(260px, 100%); }

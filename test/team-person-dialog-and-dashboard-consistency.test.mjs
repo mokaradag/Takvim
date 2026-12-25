@@ -108,7 +108,7 @@ test('risk kartı yalnızca BEKLEYEN öncülleri sayar', () => {
   assert.equal(risk.blockingCount, 1);
   assert.equal(risk.predecessor.id, 'bekliyor');
   assert.equal(risk.gapDays, -2);
-  assert.match(read('src/features/dashboard/widgets/lists.jsx'), /\{risk\.blockingCount\} bekleyen bağımlılık/);
+  assert.match(read('src/features/dashboard/widgets/lists.jsx'), /\{risk\.blockingCount\} bitmemiş öncül/);
 });
 
 /* ── 5. Tarihe duyarlı hesaplar ─────────────────────────────────── */

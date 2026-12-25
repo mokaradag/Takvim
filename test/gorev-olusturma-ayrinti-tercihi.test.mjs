@@ -244,11 +244,17 @@ test('atama talebi gönderilemezse görev yeniden oluşturulmaz; kişi ve hata g
 });
 
 test('ardışık girişte açık görünüm sonraki taslağa taşınır, daha sonraki göreve sızmaz', async (t) => {
+  let draftSeq = 0;
+  let openCalls = 0;
+  let rememberedProject = null;
   const flow = openWindow(t, {
     planDetails: false,
     newTask: (state) => ({
+      remember: (projectId) => { rememberedProject = projectId; },
       open: async () => {
-        state.selectedTask = { ...draft, id: `yeni-${Math.random()}`, task: '' };
+        openCalls += 1;
+        draftSeq += 1;
+        state.selectedTask = { ...draft, id: `yeni-${draftSeq}`, task: '' };
         state.taskCreationDraft = { task: state.selectedTask };
         flow.render();
         return { ok: true };
@@ -258,6 +264,10 @@ test('ardışık girişte açık görünüm sonraki taslağa taşınır, daha so
   click(button('Ayrıntılı', flow.view.host));
   await act(async () => { click(button('Oluştur ve yenisine geç', flow.view.host)); });
   assert.equal(flow.saved.length, 1);
+  assert.equal(openCalls, 1, 'Ardışık girişte ikinci taslak gerçekten açılmalı.');
+  assert.equal(rememberedProject, 'p1');
+  assert.equal(flow.state.selectedTask.id, 'yeni-1');
+  assert.equal(flow.view.host.querySelector('[role="alert"]'), null);
   assert.equal(flow.active(), 'Ayrıntılı');
   flow.state.selectedTask = { ...draft, id: 'baska' };
   flow.state.taskCreationDraft = { task: flow.state.selectedTask };

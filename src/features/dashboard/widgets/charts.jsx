@@ -17,7 +17,8 @@ export function TrendChart({ model }) {
   const weeks = model.weeks.slice(width && width < 420 ? -7 : -10);
   const ticks = countTicks(0, Math.max(4, ...weeks.map((week) => Math.max(week.done.length, week.due.length))), 2);
   const top = 22;
-  const left = 26;
+  const maxTick = String(ticks.at(-1));
+  const left = Math.max(26, Math.ceil(maxTick.length * 7.2) + 12);
   const plot = Math.max(40, height - top - 24);
   const step = Math.max(0, width - left) / weeks.length;
   const y = (value) => top + plot - (value / ticks.at(-1)) * plot;
@@ -136,16 +137,27 @@ export function StatusChart({ model }) {
 export function LoadChart({ model, large, renderHead }) {
   const { ref, rows } = useFit(model.rows, { rowHeight: 42, fallback: 6, large });
   const peak = Math.max(1, ...rows.map((row) => row.items.length));
+  if (!model.rows.length) {
+    if (model.hiddenAssignedCount > 0) {
+      return <EmptyNote missing>Kişi veya birim kırılımı bu yetkiyle ölçülemiyor ({model.hiddenAssignedCount} açık görevde görünmeyen sorumlu var).</EmptyNote>;
+    }
+    return <EmptyNote>Atanmış açık iş yok.</EmptyNote>;
+  }
   return (
-    <ul className="viz-rows" ref={ref}>
-      {rows.map((row) => (
-        <li key={row.id}>
-          {renderHead(row)}
-          <StackBar name={row.name} segments={loadSegments(row)} find={({ rows: next }, id) => rowSegment(next, row, loadSegments, id)} scale={row.items.length / peak} />
-          <b>{row.items.length}</b>
-        </li>
-      ))}
-    </ul>
+    <div className="widget-fill" ref={ref}>
+      <ul className="viz-rows">
+        {rows.map((row) => (
+          <li key={row.id}>
+            {renderHead(row)}
+            <StackBar name={row.name} segments={loadSegments(row)} find={({ rows: next }, id) => rowSegment(next, row, loadSegments, id)} scale={row.items.length / peak} />
+            <b>{row.items.length}</b>
+          </li>
+        ))}
+      </ul>
+      {model.hiddenAssignedCount > 0 && (
+        <p className="activity-note">Kimliği görünmeyen sorumlular içeren {model.hiddenAssignedCount} açık görev kırılımda yer almaz.</p>
+      )}
+    </div>
   );
 }
 
@@ -217,18 +229,41 @@ export function HealthChart({ model }) {
           <text x={x(0) + 8} y={y(peak) + 6} className="is-start">Tamamlanan</text>
           {placeLabels(rows, { x, y, left, right: width, narrow }).map((label) => <text key={label.project.id} x={label.x} y={label.y} className="is-start is-name">{label.project.name}</text>)}
         </svg>
-        {rows.map((row) => (
-          <TaskMark
-            key={row.id}
-            className={`is-point is-${row.health}`}
-            title={row.name}
-            items={healthItems(row)}
-            find={(next) => { const ids = new Set(row.members.map((item) => item.id)); return healthItems({ members: next.rows.filter((item) => ids.has(item.id)) }); }}
-            label={`${row.name}: tamamlanan yüzde ${row.progress}, plana göre yüzde ${row.expected}, ${HEALTH_LABELS[row.health]}`}
-            style={{ left: x(row.expected), top: y(row.progress) }}
-            summary={<NumberTip rows={[['Tamamlanan', `%${row.progress}`], ['Plana göre', `%${row.expected}`], ['Geciken', `${row.overdue.length} / ${row.items.length} görev`], ['Durum', HEALTH_LABELS[row.health]]]} />}
-          />
-        ))}
+        {rows.map((row) => {
+          const multi = row.members.length > 1;
+          const singleStatus = row.partial ? 'Kısmi görünüm' : HEALTH_LABELS[row.health];
+          const label = multi
+            ? `${row.members.length} proje (${row.name}): tamamlanan yüzde ${row.progress}, plana göre yüzde ${row.expected}, en yüksek risk: ${HEALTH_LABELS[row.health]}`
+            : `${row.name}: tamamlanan yüzde ${row.progress}, plana göre yüzde ${row.expected}, ${singleStatus}`;
+          const tipRows = multi
+            ? [
+              ['Tamamlanan', `%${row.progress}`],
+              ['Plana göre', `%${row.expected}`],
+              ['En yüksek risk', HEALTH_LABELS[row.health]],
+              ...row.members.map((member) => [
+                member.name,
+                `${member.overdue.length}/${member.items.length} geciken · ${member.partial ? 'Kısmi görünüm' : HEALTH_LABELS[member.health]}`
+              ])
+            ]
+            : [
+              ['Tamamlanan', `%${row.progress}`],
+              ['Plana göre', `%${row.expected}`],
+              ['Geciken', `${row.overdue.length} / ${row.items.length} görev`],
+              ['Durum', singleStatus]
+            ];
+          return (
+            <TaskMark
+              key={row.id}
+              className={`is-point is-${row.health}`}
+              title={row.name}
+              items={healthItems(row)}
+              find={(next) => { const ids = new Set(row.members.map((item) => item.id)); return healthItems({ members: next.rows.filter((item) => ids.has(item.id)) }); }}
+              label={label}
+              style={{ left: x(row.expected), top: y(row.progress) }}
+              summary={<NumberTip rows={tipRows} />}
+            />
+          );
+        })}
       </>}
     </div>
   );
@@ -330,6 +365,7 @@ export const bandPath = (points, plot, upper, lower) => `${linePath(points, plot
 export function useScrub(points, plot, start = points.length - 1) {
   const [selected, setSelected] = useState(null);
   const index = selected == null ? -1 : points.findIndex((point) => +point.date === selected);
+  const initialIndex = points.length ? Math.max(0, Math.min(points.length - 1, start)) : 0;
   const move = (event) => {
     const box = event.currentTarget.getBoundingClientRect();
     const offset = ((event.clientX - box.left) / box.width) * points.at(-1).offset;
@@ -342,62 +378,96 @@ export function useScrub(points, plot, start = points.length - 1) {
       role: 'slider',
       tabIndex: 0,
       'aria-valuemin': 0,
-      'aria-valuemax': points.length - 1,
-      'aria-valuenow': Math.max(0, index),
+      'aria-valuemax': Math.max(0, points.length - 1),
+      'aria-valuenow': index < 0 ? initialIndex : index,
       style: { left: plot.left, right: 8 },
       onPointerMove: move,
       onPointerDown: move,
       onPointerLeave: () => setSelected(null),
       onBlur: () => setSelected(null),
       onKeyDown: (event) => {
-        const direction = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-        if (!direction) return;
+        if (!points.length) return;
+        let next = null;
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = (index < 0 ? initialIndex : index) - 1;
+        else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = (index < 0 ? initialIndex : index) + 1;
+        else if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = points.length - 1;
+        if (next === null) return;
         event.preventDefault();
-        const next = (index < 0 ? start : index) + direction;
         setSelected(+points[Math.max(0, Math.min(points.length - 1, next))].date);
       }
     }
   };
 }
 
-/** Seçilen günün değerleri; kartın dışına taşmaması için ortadan sonra sola açılır. */
+/** Seçilen günün değerleri; dar kartlarda sol/sağ sınırdan taşmadan çizim alanı içinde kalır. */
 export function ScrubTip({ point, plot, width, rows }) {
   const x = plot.x(point.offset);
+  const margin = 6;
+  const maxAllowed = Math.max(110, width - margin * 2);
+  const openLeft = x > width / 2;
+  const sideSpace = openLeft ? x - margin - 8 : width - x - margin - 8;
+  const style = sideSpace >= 165
+    ? (openLeft ? { left: x, maxWidth: sideSpace } : { left: x, maxWidth: sideSpace })
+    : { left: Math.max(margin, Math.min(width - Math.min(maxAllowed, 180) - margin, x - 90)), maxWidth: maxAllowed };
+  const useLeftShift = sideSpace >= 165 && openLeft;
   return (
-    <div className={`viz-tip${x > width / 2 ? ' is-left' : ''}`} style={{ left: x }} aria-hidden="true">
+    <div className={`viz-tip${useLeftShift ? ' is-left' : ''}${sideSpace < 165 ? ' is-clamped' : ''}`} style={style} aria-hidden="true">
       <strong>{fmt(point.date)}</strong>
       <NumberTip rows={rows} />
     </div>
   );
 }
 
-/** Ay başları; etiketler birbirine değecekse aralıklı yazılır. Kısa aralıkta iki uç tarih yeter. */
+/** Ay başları: maliyet tarih aralığına değil yalnızca çizilen etiket sayısına bağlıdır. */
 function MonthTicks({ curve, plot }) {
   const { start, end, span } = curve;
-  const months = [];
-  for (let day = new Date(start.getFullYear(), start.getMonth() + 1, 1); day <= end; day = new Date(day.getFullYear(), day.getMonth() + 1, 1)) months.push(day);
+  const firstMonth = start.getFullYear() * 12 + start.getMonth() + 1;
+  const endMonth = end.getFullYear() * 12 + end.getMonth();
+  const totalMonths = endMonth >= firstMonth ? endMonth - firstMonth + 1 : 0;
   const y = plot.bottom + 20;
-  if (months.length < 3) {
+  if (totalMonths < 3) {
     return <><text x={plot.left} y={y} className="is-start">{fmtAxisDate(start)}</text><text x={plot.right} y={y} className="is-end">{fmtAxisDate(end)}</text></>;
   }
-  const every = Math.ceil(months.length / Math.max(1, Math.floor((plot.right - plot.left) / 54)));
-  return months.filter((_, index) => index % every === 0).map((month) => {
+  const every = Math.ceil(totalMonths / Math.max(1, Math.floor((plot.right - plot.left) / 54)));
+  const ticks = [];
+  for (let i = 0; i < totalMonths; i += every) {
+    const abs = firstMonth + i;
+    const month = new Date(Math.floor(abs / 12), abs % 12, 1);
+    if (month > end) break;
     const x = plot.x((month - start) / 864e5);
-    return x > plot.right - 20 ? null : (
+    if (x > plot.right - 20) continue;
+    ticks.push(
       <g key={+month}>
         <line x1={x} x2={x} y1={plot.bottom} y2={plot.bottom + 4} className="viz-base" />
         <text x={x} y={y}>{TR_MONTHS[month.getMonth()]}{span > 330 && month.getMonth() < every ? ` ${String(month.getFullYear()).slice(2)}` : ''}</text>
       </g>
     );
-  });
+  }
+  return ticks;
 }
 
 /** 12 piksellik etiketin yaklaşık genişliği. */
-const labelWidth = (text) => text.length * 6.4;
+const labelWidth = (text) => text.length * 6.8;
+
+/** Etiketi çizim alanının sol ve sağ sınırları içine yerleştirir. */
+function clampLabelX(preferredX, alignEnd, text, plot) {
+  const w = labelWidth(text);
+  const minLeft = Math.max(3, plot.left);
+  const maxRight = plot.right - 3;
+  if (alignEnd) {
+    const leftEdge = preferredX - w;
+    if (leftEdge >= minLeft && preferredX <= maxRight) return { x: preferredX, cls: 'is-end' };
+    return { x: Math.max(minLeft, Math.min(maxRight - w, preferredX - w)), cls: 'is-start' };
+  }
+  const rightEdge = preferredX + w;
+  if (preferredX >= minLeft && rightEdge <= maxRight) return { x: preferredX, cls: 'is-start' };
+  return { x: Math.max(minLeft, Math.min(maxRight - w, preferredX)), cls: 'is-start' };
+}
 
 /**
  * Bugünkü iki değer çizginin yanına yazılır: büyük olan solda ve üstte, küçük
- * olan sağda ve altta. Sağda yer yoksa küçük olan, solundaki çizginin altına iner.
+ * olan sağda ve altta. Sınır yetmediğinde etiket çizim alanı içine sıkıştırılır.
  */
 function CurveLabels({ points, now, plot, offCurve }) {
   const x = plot.x(now.offset);
@@ -412,10 +482,12 @@ function CurveLabels({ points, now, plot, offCurve }) {
   const under = onRight ? plot.y(lower.value) : Math.max(...points.filter((point) => plot.x(point.offset) >= x - labelWidth(lower.text) - 60).map((point) => plot.y(point[lower.key])));
   const lowerY = Math.min(plot.bottom - 6, Math.max(under + 18, plot.y(upper.value) + 14));
   const upperY = Math.max(plot.top + 4, onLeft === onRight ? plot.y(upper.value) - 10 : Math.min(plot.y(upper.value) - 10, lowerY - 17));
+  const upperPos = clampLabelX(onLeft ? x - 8 : x + 8, onLeft, upper.text, plot);
+  const lowerPos = clampLabelX(onRight ? x + 8 : x - 8, !onRight, lower.text, plot);
   return (
     <>
-      <text x={onLeft ? x - 8 : x + 8} y={upperY} className={`viz-label is-${upper.key} ${onLeft ? 'is-end' : 'is-start'}`}>{upper.text}</text>
-      <text x={onRight ? x + 8 : x - 8} y={lowerY} className={`viz-label is-${lower.key} ${onRight ? 'is-start' : 'is-end'}`}>{lower.text}</text>
+      <text x={upperPos.x} y={upperY} className={`viz-label is-${upper.key} ${upperPos.cls}`}>{upper.text}</text>
+      <text x={lowerPos.x} y={lowerY} className={`viz-label is-${lower.key} ${lowerPos.cls}`}>{lower.text}</text>
     </>
   );
 }
@@ -507,26 +579,28 @@ function cellShade(value, peak) {
 export function UrgencyMatrix({ model }) {
   const peak = Math.max(1, ...model.rows.flatMap((row) => row.cells.map((cell) => cell.items.length)));
   return (
-    <table className="viz-matrix">
-      <thead><tr><td />{model.rows[0].cells.map(({ band }) => <th key={band.id} scope="col">{band.label}</th>)}</tr></thead>
-      <tbody>
-        {model.rows.map(({ priority, cells }) => (
-          <tr key={priority.id}>
-            <th scope="row">{priority.label}</th>
-            {cells.map(({ band, items }) => {
-              const { strong, level } = cellShade(items.length, peak);
-              return (
-                <td key={band.id}>
-                  {items.length
-                    ? <TaskMark title={`${priority.label} · ${band.label}`} items={items} find={(next) => next.rows.find((row) => row.priority.id === priority.id)?.cells.find((cell) => cell.band.id === band.id)?.items} label={`${priority.label} öncelik, ${band.label}: ${items.length} görev`} buttonStyle={{ '--level': level }} className={strong ? 'is-strong' : ''}>{items.length}</TaskMark>
-                    : <span aria-label="Görev yok">·</span>}
-                </td>
-              );
-            })}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="widget-scroll viz-matrix-scroll" role="region" tabIndex={0} aria-label="Öncelik matrisi">
+      <table className="viz-matrix">
+        <thead><tr><td />{model.rows[0].cells.map(({ band }) => <th key={band.id} scope="col">{band.label}</th>)}</tr></thead>
+        <tbody>
+          {model.rows.map(({ priority, cells }) => (
+            <tr key={priority.id}>
+              <th scope="row">{priority.label}</th>
+              {cells.map(({ band, items }) => {
+                const { strong, level } = cellShade(items.length, peak);
+                return (
+                  <td key={band.id}>
+                    {items.length
+                      ? <TaskMark title={`${priority.label} · ${band.label}`} items={items} find={(next) => next.rows.find((row) => row.priority.id === priority.id)?.cells.find((cell) => cell.band.id === band.id)?.items} label={`${priority.label} öncelik, ${band.label}: ${items.length} görev`} buttonStyle={{ '--level': level }} className={strong ? 'is-strong' : ''}>{items.length}</TaskMark>
+                      : <span aria-label="Görev yok">·</span>}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -536,7 +610,14 @@ export function SlipChart({ model, large }) {
   const slips = useMemo(() => model.slips.filter((row) => row.slipDays !== 0), [model.slips]);
   const { ref, rows } = useFit(slips, { rowHeight: 40, fallback: 6, large });
   const peak = Math.max(1, ...rows.map((row) => Math.abs(row.slipDays)));
-  if (!rows.length) return <EmptyNote missing={!model.slips.length}>{model.slips.length ? 'Açık işler baz plana uygun.' : 'Karşılaştırılacak baz plan yok.'}</EmptyNote>;
+  if (!rows.length) {
+    const text = !model.slips.length
+      ? 'Karşılaştırılacak baz plan yok.'
+      : model.uncomparable > 0
+        ? `Karşılaştırılan ${model.slips.length} açık iş baz plana uygun (${model.uncomparable} açık işin baz planı ölçülemiyor).`
+        : 'Açık işler baz plana uygun.';
+    return <EmptyNote missing={!model.slips.length || model.uncomparable > 0}>{text}</EmptyNote>;
+  }
   return (
     <ul className="viz-slips" ref={ref}>
       {rows.map(({ task, slipDays, baseFinish }) => (

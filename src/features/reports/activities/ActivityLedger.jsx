@@ -20,7 +20,29 @@ export function ActivityLedger({ items, columns, onOpenHistory }) {
         </tr>
       </thead>
       {items.map((item) => {
-        const { Icon, label } = ACTIVITY_KINDS[item.kind];
+        const { Icon, label } = ACTIVITY_KINDS[item.kind] || ACTIVITY_KINDS.updated;
+        if (!Array.isArray(item.parts)) {
+          const legacy = Array.isArray(item.changes) && item.changes.length ? item.changes : ['—'];
+          return (
+            <tbody key={item.id}>
+              {legacy.map((line, index) => (
+                <tr key={index}>
+                  {index === 0 && <>
+                    <td rowSpan={legacy.length}><time dateTime={item.occurredAt}>{activityStamp(item.occurredAt)}</time></td>
+                    <td rowSpan={legacy.length}>{item.actorName}</td>
+                    <td rowSpan={legacy.length} title={item.projectName}>{item.projectCode || item.projectName}</td>
+                    <td rowSpan={legacy.length}>
+                      <ActivityTaskName item={item} onOpen={onOpenHistory} />
+                      {item.detailsLimited && <p className="activity-note">Ayrıntıların bir bölümü gösteriliyor.</p>}
+                    </td>
+                    <td rowSpan={legacy.length}><span className={`activity-kind is-${item.kind}`}><Icon size={13} aria-hidden="true" /> {label}</span></td>
+                  </>}
+                  <td colSpan={3}>{line}</td>
+                </tr>
+              ))}
+            </tbody>
+          );
+        }
         const parts = item.parts.length ? item.parts : NO_PART;
         return (
           <tbody key={item.id}>
@@ -38,7 +60,10 @@ export function ActivityLedger({ items, columns, onOpenHistory }) {
                 </>}
                 <td>{part.label}</td>
                 <td>{part.before === null ? <Empty /> : <del>{part.before}</del>}</td>
-                <td>{part.after === null ? <Empty /> : <ins>{part.after}</ins>}</td>
+                <td>
+                  {part.after === null ? <Empty /> : <ins>{part.after}</ins>}
+                  {part.truncated && <p className="activity-note">500 karakterlik önizleme.</p>}
+                </td>
               </tr>
             ))}
           </tbody>

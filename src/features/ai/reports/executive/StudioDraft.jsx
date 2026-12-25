@@ -66,8 +66,10 @@ export function OutlineSources({ sources, children = null, onInspect = null }) {
 }
 
 function SourceRow({ item }) {
+  const docNo = item.kimlik && item.kimlik !== 'Y0' && /^Y\d+$/u.test(item.kimlik) ? item.kimlik.slice(1) : null;
+  const label = docNo ? `${item.ad} · Belge ${docNo}` : item.ad;
   return <>
     <span className="ers-outline-kind">{item.tur}</span>
-    <span className="ers-outline-title" title={item.ad}>{item.ad}</span>
+    <span className="ers-outline-title" title={label}>{label}</span>
   </>;
 }

@@ -525,7 +525,7 @@ test('en erken başlangıçtan önceki pazar sıfır iş günü farkında da ihl
   const risks = dependencyRisks(tasks, tasks, new Date(2026, 11, 17));
   assert.equal(risks[0].gapDays, 0);
   assert.equal(risks[0].early, true);
-  assert.match(HOME_VIEWS.dependencies.finding({ risks }), /1 geçiş çakışıyor/);
+  assert.match(HOME_VIEWS.dependencies.finding({ risks }), /1 işte çakışan bağımlılık var/);
 });
 
 test('çerçeve dışındaki görev müsait günleri azaltmaz ve aynı görev iki defa sayılmaz', () => {

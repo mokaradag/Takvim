@@ -30,13 +30,29 @@
   padding-block: 5px;
 }
 
-/* Klavyeyle gezilen denetim yapışkan şeridin altında kalmaz. */
-.content-rapor { scroll-padding-top: 110px; }
+/* Klavyeyle gezilen denetim yapışkan şeridin altında kalmaz; yükseklik gerçek şeritten ölçülür. */
+.content-rapor { scroll-padding-top: var(--reports-sticky-height, 0px); }
+
+.reports-module[data-sticky-fits="false"] .report-bar.workspace-sticky { position: static; }
+
+.reports-module[data-sticky-fits="false"] .report-bar.workspace-sticky::before { display: none; }
+
+.reports-module .widget-catalog {
+  top: calc(var(--report-bar-height, 0px) + 12px);
+  max-height: calc(var(--app-viewport-h, 100vh) - var(--report-bar-height, 0px) - 130px);
+}
+
+.reports-module[data-sticky-fits="false"] .widget-catalog {
+  position: static;
+  max-height: none;
+}
 
 /* Dar ya da kısa görünümde şerit okunacak alanı tüketmez, sayfayla kayar. */
 @media (width <= 900px), (height <= 620px) {
   .report-bar.workspace-sticky { position: static; }
+
   .report-bar.workspace-sticky::before { display: none; }
+
   .content-rapor { scroll-padding-top: 0; }
 }
 
@@ -55,6 +71,8 @@
 .board-head .link-button:hover { color: var(--accent-ink); }
 
 /* ── Dönem ölçüleri ─────────────────────────────────────────── */
+.widget.is-measures { grid-row: auto; }
+
 .number-cards.is-measures { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
 .measure-value {
@@ -75,7 +93,8 @@
   letter-spacing: 0;
 }
 
-.is-measures .number-card b.is-unknown { color: var(--text-dim); }
+.is-measures .number-card .is-unknown { color: var(--text-dim); }
+
 .is-measures .number-card small.is-late { color: var(--status-overdue-ink); }
 
 .spark path {
@@ -130,6 +149,20 @@
 
 .attention-list .progress-track { grid-column: 2 / -1; }
 
+@container widget (width <= 320px) {
+  .attention-list button {
+    grid-template-columns: auto minmax(0, 1fr);
+    min-height: 64px;
+  }
+
+  .attention-list b {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .attention-list em { grid-column: 2 / -1; }
+}
+
 /* ── Proje karnesi ──────────────────────────────────────────── */
 .widget-table.is-scorecard .is-wide {
   width: 18%;
@@ -137,19 +170,25 @@
 }
 
 .widget-table.is-scorecard :is(td, th) { white-space: nowrap; }
+
 .widget-table.is-scorecard :is(td, th):not(:first-child, :last-child) { padding-inline: 6px; }
 
 /* ── Darlaşan ekran ─────────────────────────────────────────── */
 @media (width <= 1240px) {
   .number-cards.is-measures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .widget.is-measures { grid-row: span 3; }
+
+  .widget.is-measures { grid-row: auto; }
+
   [data-widget-style="levha"] .is-measures > .number-card-wrap { box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
 }
 
 @media (width <= 760px) {
   .widget.is-measures { grid-row: auto; }
+
   .is-measures .number-card-wrap:first-child { grid-column: auto; }
+
   .is-measures .number-card b { font-size: 28px; }
+
   .is-measures .spark { display: none; }
 }
 
@@ -213,6 +252,8 @@
   flex: 1 1 0;
   min-height: var(--workspace-scroll-min);
   overflow: auto;
+  scroll-padding-block-start: 56px;
+  container: activity-scroll / inline-size;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--bg-elev);
@@ -280,7 +321,10 @@
   text-align: left;
 }
 
-button.activity-task:hover { text-decoration: underline; text-underline-offset: 3px; }
+.activity-task:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 
 .activity-task.is-deleted {
   color: var(--text-muted);
@@ -288,6 +332,7 @@ button.activity-task:hover { text-decoration: underline; text-underline-offset: 
 }
 
 .activity-kind.is-completed { color: var(--status-done-ink); }
+
 .activity-kind.is-deleted { color: var(--status-overdue-ink); }
 
 /* Önceki değer silik ve üstü çizili, yeni değer koyudur; ayrım yalnız renge dayanmaz. */
@@ -391,9 +436,10 @@ button.activity-task:hover { text-decoration: underline; text-underline-offset: 
 }
 
 .activity-ledger tbody tr:last-child td,
-.activity-ledger tbody td[rowspan] { border-bottom: 1px solid var(--border); }
+.activity-ledger tbody [rowspan] { border-bottom: 1px solid var(--border); }
 
 .activity-ledger tbody:hover { background: var(--enterprise-hover); }
+
 .activity-ledger tbody tr:hover { background: none; }
 
 .activity-ledger time {
@@ -410,8 +456,11 @@ button.activity-task:hover { text-decoration: underline; text-underline-offset: 
 
 /* ── Bir görevin geçmişi ────────────────────────────────────── */
 .anchored-popover.task-history {
+  position: fixed;
+  z-index: var(--z-popover);
   width: min(560px, calc(100vw - 24px));
   padding: 16px 18px;
+  container: task-history / inline-size;
 }
 
 .task-history header {
@@ -436,6 +485,18 @@ button.activity-task:hover { text-decoration: underline; text-underline-offset: 
   margin: 2px 0 0;
   color: var(--text-muted);
   font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+@container task-history (width <= 420px) {
+  .task-history header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .task-history header > div { grid-column: 1 / -1; }
 }
 
 .task-history-target {
@@ -482,8 +543,12 @@ button.activity-task:hover { text-decoration: underline; text-underline-offset: 
   border-top: 1px dashed var(--border-strong);
 }
 
-.task-history-target li.is-last { flex-grow: 0; }
-.task-history-target li.is-last::before { right: auto; width: 0; }
+.task-history-target .is-last { flex-grow: 0; }
+
+.task-history-target .is-last::before {
+  right: auto;
+  width: 0;
+}
 
 .task-history-target li::after {
   content: '';
@@ -497,7 +562,7 @@ button.activity-task:hover { text-decoration: underline; text-underline-offset: 
   background: var(--bg-elev);
 }
 
-.task-history-target li.is-last::after {
+.task-history-target .is-last::after {
   border-color: var(--status-watch);
   background: var(--status-watch);
 }
@@ -559,33 +624,58 @@ button.activity-task:hover { text-decoration: underline; text-underline-offset: 
   font-size: 12.5px;
 }
 
-@media (width <= 760px) {
-  .report-bar-filters { width: 100%; }
-  .activity-filters { justify-content: flex-start; }
-  .activity-filters > :is(.activity-select, .searchable-select) { flex: 1 1 140px; }
-  .activity-select > .input { width: 100%; }
-
+@container activity-scroll (width <= 540px) {
   .activity-row {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr);
     gap: 2px 10px;
     padding-inline: 14px;
   }
 
-  .activity-row > time { order: 1; }
-  .activity-row > .activity-project { grid-column: 2 / -1; order: 2; text-align: left; }
+  .activity-row > time {
+    grid-column: 2;
+    order: 2;
+    padding-top: 2px;
+  }
+
+  .activity-row > .activity-project {
+    grid-column: 2;
+    order: 3;
+    padding-top: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .activity-day > h3 { padding-inline: 14px; }
 }
 
-/* Dar ya da kısa görünümde iç içe kaydırma yerine sayfanın kendisi kayar. */
+@media (width <= 760px) {
+  .report-bar-filters { width: 100%; }
+
+  .activity-filters { justify-content: flex-start; }
+
+  .activity-filters > :is(.activity-select, .searchable-select) { flex: 1 1 140px; }
+
+  .activity-select > .input { width: 100%; }
+}
+
+/* Dar ya da kısa görünümde Akış tek sayfa olarak kayar; Defter sabit sütun başlıkları için iç kaydırmasını korur. */
 @media (width <= 760px), (height <= 620px) {
-  .reports-module[data-report-tab="activities"] { height: auto; }
-  .activity-scroll { flex: none; }
+  .reports-module[data-report-tab="activities"]:not(:has(.activity-ledger)) { height: auto; }
+
+  .activity-scroll:not(:has(.activity-ledger)) { flex: none; }
 }
 
 /* ── Yönetici Raporu sayfası ─────────────────────────────────
    Stüdyo görünür alanı doldurur; bölmeleri kendi içinde kayar. Stüdyonun kendi
    biçimleri tembel yüklenir, buradakiler sayfa iskeleti ve yükleme anınındır. */
+
 /* Dikey boşluk kaydırma kabında değil Stüdyo'dadır: yapışkan çubuklar görünür alanın kenarına yaslanır. */
+.content-yonetici-raporu {
+  scroll-padding-top: var(--studio-sticky-top, 0px);
+  scroll-padding-bottom: var(--studio-sticky-bottom, 0px);
+}
+
 .content-yonetici-raporu:not([hidden]) {
   display: flex;
   flex-direction: column;
@@ -602,7 +692,8 @@ button.activity-task:hover { text-decoration: underline; text-underline-offset: 
 
 /* Dar ya da kısa ekranda bölmeler alt alta dizilir; Stüdyo içeriği kadar uzar ve sayfa kayar. */
 .content-yonetici-raporu > .studio-panel:has(> [data-ers-alan~="tek-sutun"]) { flex-shrink: 0; }
-@media (max-width: 760px) {
+
+@media (width <= 760px) {
   .content-yonetici-raporu > .studio-panel { padding-block: 14px 16px; }
 }
 

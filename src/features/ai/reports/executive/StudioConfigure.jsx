@@ -114,24 +114,36 @@ export function StudioConfigure({ report, options, config, onChange, onPreset, o
     gelismis: { count: advancedCount, countLabel: `${advancedCount} özelleştirme` }
   };
 
-  // Belgeden açılan ayar, panelde görünür yere gelir ve odak ilgili alana geçer. Aşamaya dönüşte aynı hedef yinelenmez.
+  // Atölye gruplarının açık durumu burada tutulur; kapalı bir grup açıldığında odak görünür olduktan sonra taşınır.
+  const [openGroups, setOpenGroups] = useState(() => Object.fromEntries(CONFIGURE_PANELS.map(({ id: panelId }) => [panelId, true])));
+  useEffect(() => {
+    if (!workshop || !panel?.tab) return;
+    setOpenGroups((current) => (current[panel.tab] ? current : { ...current, [panel.tab]: true }));
+  }, [workshop, panel]);
+
+  // Belgeden ya da hata bağlantısından açılan ayar görünür olduktan sonra odak ilgili alana geçer.
   const handledPanel = useRef(panel);
   useEffect(() => {
     if (!panel?.target || handledPanel.current === panel) return;
-    handledPanel.current = panel;
+    if (workshop && !openGroups[panel.tab]) return;
     const group = bodyRef.current?.querySelector(`#${PANEL_PREFIX}panel-${panel.tab}`);
+    if (!group || group.hidden) return;
     const places = [`${panel.target}:baslik`, `${panel.target}:yerlesim`];
-    const target = [...group?.querySelectorAll('[data-ers-focus]') ?? []].find((node) => places.includes(node.dataset.ersFocus))
-      ?? group?.querySelector('[data-ers-focus="baslik"], h3[tabindex]');
-    target?.focus({ preventScroll: true });
-    if (target) revealStudioElement(target);
-  }, [panel]);
+    const target = [...group.querySelectorAll('[data-ers-focus]')].find((node) => places.includes(node.dataset.ersFocus))
+      ?? group.querySelector('[data-ers-focus="baslik"], h3[tabindex], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])');
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (target.ownerDocument.activeElement === target) {
+      handledPanel.current = panel;
+      revealStudioElement(target);
+    }
+  }, [panel, workshop, openGroups]);
 
   const groups = {
     rapor: <>
       <section className="ers-presets" aria-labelledby={`${id}-hazir`}>
-        <h3 id={`${id}-hazir`} className="ers-field-label" title="Kapsam ve not rızası korunur. Aylık ayar geçen ayı seçer ve varsa özel karşılaştırmayı sıfırlar.">Hazır ayarlar</h3>
-        <PresetList config={config} structureHeadings={structureHeadings} onPreset={onPreset} />
+        <h3 id={`${id}-hazir`} tabIndex={-1} className="ers-field-label" title="Kapsam ve not rızası korunur. Aylık ayar geçen ayı seçer ve varsa özel karşılaştırmayı sıfırlar.">Hazır ayarlar</h3>
+        <PresetList config={config} structureHeadings={structureHeadings} today={today} onPreset={onPreset} />
       </section>
       <PeriodField today={today} config={config} onChange={onChange} error={!check.ok && check.field === 'donem' ? check.message : null}
         resolved={period} />
@@ -182,16 +194,16 @@ export function StudioConfigure({ report, options, config, onChange, onPreset, o
     </StageActions>
     {!workshop && <PanelTabs label="Rapor ayarları" prefix={PANEL_PREFIX} tabs={panels} active={active} onSelect={(tab) => onPanel({ tab })} />}
     <fieldset ref={bodyRef} className="ers-side-body" disabled={busy} aria-label="Rapor yapılandırması">
-      {panels.map((item) => workshop
-        ? <WorkshopGroup key={item.id} item={item} opened={panel?.tab === item.id ? panel : null}>{groups[item.id]}</WorkshopGroup>
-        : <div key={item.id} role="tabpanel" id={`${PANEL_PREFIX}panel-${item.id}`} aria-labelledby={`${PANEL_PREFIX}tab-${item.id}`}
-          className={`ers-side-group is-${item.id}`} hidden={item.id !== active}>{groups[item.id]}</div>)}
+      {panels.map((item) => <ConfigureGroup key={item.id} item={item} workshop={workshop} active={item.id === active}
+        open={openGroups[item.id]} onToggle={() => setOpenGroups((current) => ({ ...current, [item.id]: !current[item.id] }))}>
+        {groups[item.id]}
+      </ConfigureGroup>)}
     </fieldset>
     {(problems.length > 0 || (sourcesOpen && sources.yukleniyor)) && <div className="ers-problems" id={`${id}-sorunlar`} role="status">
       {problems.map((problem) => {
         const Icon = Icons[problem.icon];
         return <p key={problem.key} className="ers-field-error"><Icon size={13} aria-hidden="true" /> <span>{problem.text}</span>
-          {problem.panel && !workshop && problem.panel !== active && <button type="button" className="ers-link" onClick={() => onPanel({ tab: problem.panel })}>{CONFIGURE_PANELS.find((item) => item.id === problem.panel).label} sekmesini aç</button>}
+          {problem.panel && !workshop && problem.panel !== active && <button type="button" className="ers-link" onClick={() => onPanel({ tab: problem.panel, target: 'baslik' })}>{CONFIGURE_PANELS.find((item) => item.id === problem.panel).label} sekmesini aç</button>}
         </p>;
       })}
       {sourcesOpen && sources.yukleniyor && <p className="ers-hint">Kaynak işlemi tamamlandığında rapor oluşturabilir veya taslağa dönebilirsiniz.</p>}
@@ -201,24 +213,28 @@ export function StudioConfigure({ report, options, config, onChange, onPreset, o
 
 const PANEL_PREFIX = 'ers-c';
 
-/** Atölye düzeninde ayar grubu: başlığıyla açılıp kapanır, içeriği bağlı kalır. */
-function WorkshopGroup({ item, opened, children }) {
-  const [open, setOpen] = useState(true);
+/**
+ * Tekil ayar grubu kapsayıcısı: Atölye ve sekme düzenleri arasında aynı bileşen ağacını korur.
+ * Böylece pencere genişliği 1100 px eşiğini geçerken `StudioSources` sökülmez ve süren yükleme kesilmez.
+ */
+function ConfigureGroup({ item, workshop, active, open, onToggle, children }) {
   const Icon = Icons[item.icon];
-  useEffect(() => { if (opened) setOpen(true); }, [opened]);
-  return <section className={`ers-workgroup${open ? ' is-open' : ''}`}>
-    <button type="button" className="ers-workgroup-toggle" aria-expanded={open} aria-controls={`${PANEL_PREFIX}panel-${item.id}`} onClick={() => setOpen((value) => !value)}>
+  const visible = workshop ? open : active;
+  return <section className={workshop ? `ers-workgroup${open ? ' is-open' : ''}` : 'ers-tabgroup'}>
+    {workshop && <button type="button" className="ers-workgroup-toggle" aria-expanded={open} aria-controls={`${PANEL_PREFIX}panel-${item.id}`} onClick={onToggle}>
       <Icon size={15} aria-hidden="true" /><strong>{item.label}</strong>
       {item.alert ? <span className="ers-workgroup-alert"><Icons.Alert size={12} aria-hidden="true" /> Düzeltme gerekiyor</span>
         : item.count > 0 && <span className="ers-count" aria-label={item.countLabel}>{item.count}</span>}
       <Icons.ChevronDown size={15} className="ers-workgroup-chevron" aria-hidden="true" />
-    </button>
-    <div id={`${PANEL_PREFIX}panel-${item.id}`} className={`ers-side-group is-${item.id}`} hidden={!open}>{children}</div>
+    </button>}
+    <div id={`${PANEL_PREFIX}panel-${item.id}`} role={workshop ? undefined : 'tabpanel'}
+      aria-labelledby={workshop ? undefined : `${PANEL_PREFIX}tab-${item.id}`}
+      className={`ers-side-group is-${item.id}`} hidden={!visible}>{children}</div>
   </section>;
 }
 
-function PresetList({ config, structureHeadings, onPreset }) {
-  const current = useMemo(() => activeStudioPreset(config, { structureHeadings }), [config, structureHeadings]);
+function PresetList({ config, structureHeadings, today, onPreset }) {
+  const current = useMemo(() => activeStudioPreset(config, { structureHeadings, now: new Date(`${today}T12:00:00+03:00`) }), [config, structureHeadings, today]);
   return <div className="ers-preset-list">
     {STUDIO_PRESETS.map((preset) => {
       const Icon = Icons[PRESET_ICONS[preset.kimlik]] ?? Icons.Sparkle;

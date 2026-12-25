@@ -560,7 +560,17 @@
 .schedule-pending-indicator small { color: var(--text-dim); }
 .schedule-pending-summary { grid-column: 2; line-height: 1.4; }
 .schedule-propose-button { color: var(--c-amber); }
-.schedule-modal-layer { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; padding: 24px; }
+.schedule-modal-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 24px;
+}
+
+.schedule-modal-layer[hidden] { display: none; }
 .schedule-modal-backdrop { position: absolute; inset: 0; border: 0; background: rgb(7 11 20 / .58); backdrop-filter: blur(3px); cursor: default; }
 .schedule-modal {
   position: relative;
@@ -642,9 +652,9 @@
 
 .task-effective-date { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .task-actual-marker { display: inline-flex; color: var(--text-dim); }
-.task-table-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
+.task-table-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; max-width: 100%; min-width: 0; }
 .task-date-legend { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; color: var(--text-dim); font-size: 10.5px; }
-.task-table-footer .task-table-pagination { margin: 0 0 0 auto; padding: 0; gap: 4px; }
+.task-table-footer .task-table-pagination { display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; min-width: 0; margin: 0 0 0 auto; padding: 0; gap: 4px; }
 .task-table-pagination .tabular { white-space: nowrap; font-size: 11px; padding: 0 6px; }
 .detail-list-scroll { overflow: auto; min-height: 0; }
 

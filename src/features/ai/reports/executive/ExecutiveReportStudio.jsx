@@ -1,6 +1,6 @@
 'use client';
 import '../../../../app/styles/executive-report.css';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { applyStudioPreset, defaultStudioConfig, reportApprovalNote, STUDIO_PRESETS, studioPresetKeepsClosedSections } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { sectionPresentationConflicts } from '../../../../domain/ai/report/reportComponentComposition.js';
@@ -303,16 +303,16 @@ const NO_RUN = () => {};
  * (`running`, `ready`, `failed`) bildirir; sonuç görüldüğünde bildirim `null` olur. `studioView`: düzen tercihi
  * (`belge` ya da `atolye`); dar ekranda her zaman Belge kullanılır.
  */
-export default function ExecutiveReportStudio({ active = true, onRunChange = NO_RUN, studioView }) {
+export default function ExecutiveReportStudio({ active = true, onRunChange = NO_RUN, onRetainChange = NO_RUN, studioView }) {
   const { session, currentUser } = useAppState();
   const owner = String(session?.dataMode ?? '').toLowerCase() === 'actual' && currentUser?.id != null
     ? String(currentUser.id) : null;
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
-  return <StudioSession key={owner ?? 'demo'} owner={owner} ownerRef={ownerRef} active={active} onRunChange={onRunChange} studioView={studioView} />;
+  return <StudioSession key={owner ?? 'demo'} owner={owner} ownerRef={ownerRef} active={active} onRunChange={onRunChange} onRetainChange={onRetainChange} studioView={studioView} />;
 }
 
-function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
+function StudioSession({ owner, ownerRef, active, onRunChange, onRetainChange, studioView }) {
   const rootRef = useRef(null);
   const [room, measureRoom] = useStudioRoom(rootRef);
   const outlineOverlay = room.includes('anahat-ustte');
@@ -361,6 +361,9 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
     ? { ton: 'bilgi', baslik: 'Önceki üretimin sonucu bekleniyor', metin: 'Önceki üretimde sunucunun kabul ettiği taslağı denetleyebilirsiniz.',
       draftId: rememberedGeneration.id } : null);
   const [generation, setGeneration] = useState(null);
+  const [preparing, setPreparing] = useState(false);
+  const [runOutcome, setRunOutcome] = useState(null);
+  const [downloading, setDownloading] = useState(false);
   // Uygulama içi gezinmede yalnızca kaynak oturumu kimliği bellekte tutulur.
   const [sources, setSources] = useState(() => rememberedSource?.owner === owner
     ? { ...EMPTY_STUDIO_SOURCES, oturum: rememberedSource.oturum } : EMPTY_STUDIO_SOURCES);
@@ -1166,13 +1169,19 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
       if (!invalidRef.current && docRef.current !== savedDocRef.current
         && saveStateRef.current.conflictVersion === null && saveStateRef.current.error?.code !== 'STUDIO_EDIT_INVALID') {
         preparingGeneration.current = true;
+        setPreparing(true);
+        setRunOutcome(null);
         try {
           const saved = await flushSave({ replacement });
           if (saved === HELD && replacement !== docRef.current) return;
           if (request !== stageRequest.current || restoreRef.current || discardRef.current || ownerRef.current !== owner) return;
-          if (!saved && saveStateRef.current.conflictVersion === null && saveStateRef.current.error?.code !== 'STUDIO_EDIT_INVALID') return;
+          if (!saved && saveStateRef.current.conflictVersion === null && saveStateRef.current.error?.code !== 'STUDIO_EDIT_INVALID') {
+            setRunOutcome({ kind: 'failed' });
+            return;
+          }
         } finally {
           preparingGeneration.current = false;
+          setPreparing(false);
         }
       }
     }
@@ -1188,12 +1197,14 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
     saveTimer.current = null;
     setNotice(null);
     setResumeFailure(null);
+    setRunOutcome(null);
     if (invalidRef.current?.purge) markInvalid(null);
-    setGeneration({ startedAt: performance.now(), stages: {}, error: null });
-    setStage('olustur');
-    announce('Rapor oluşturma başladı.');
+    // Sunucuya gönderilen çözülmüş dönem ve saat üretim boyunca dondurulur; hafta sınırında kapak kaymaz.
     const { baslangic, bitis } = check.normalized.istek.donem;
     const submitted = { ...config, istek: { ...config.istek, donem: { baslangic, bitis } } };
+    setGeneration({ startedAt: performance.now(), stages: {}, error: null, config: submitted, now });
+    setStage('olustur');
+    announce('Rapor oluşturma başladı.');
     let acceptedId = null;
     let result = await streamStudioGeneration(submitted, {
       signal: controller.signal,
@@ -1262,12 +1273,14 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
       setGeneration(null);
       setStage(sourceFailure || !draftRef.current || invalidRef.current?.kind === 'recheck' ? 'yapilandir' : 'duzenle');
       if (result.cancelled || controller.signal.aborted) {
+        setRunOutcome({ kind: 'cancelled' });
         const title = result.uncertain ? 'Oluşturma isteği durduruldu' : 'Oluşturma iptal edildi';
         announce(title);
         setNotice({ ton: 'bilgi', baslik: title, draftId: result.draftId,
           metin: result.uncertain ? 'Bağlantı kesilmeden önce taslak kaydedilmiş olabilir. Yapılandırmanız korundu.'
             : 'Yapılandırmanız korundu. Hazır olduğunuzda yeniden oluşturabilirsiniz.' });
       } else {
+        setRunOutcome({ kind: 'failed' });
         announce('Rapor oluşturulamadı.');
         const code = sourceFailure === 'degisti' && result.code !== 'SOURCE_MAPPING_UNKNOWN' ? 'SOURCE_SELECTION_CHANGED' : result.code;
         if (code === 'STUDIO_ASSETS_UNAVAILABLE') setOptionsAttempt((attempt) => attempt + 1);
@@ -1281,6 +1294,7 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
     generationRef.current = null;
     submittedSourceNote.current = { draftId: result.taslak.kimlik, note: submittedSources?.ekBilgi };
     if (!adoptDraft(result.taslak, result.measuredAt)) {
+      setRunOutcome({ kind: 'failed' });
       setGeneration(null);
       setStage('yapilandir');
       setNotice({ ton: 'hata', baslik: studioErrorTitle('SOURCE_SELECTION_CHANGED'), metin: SOURCE_DRAFT_UNAVAILABLE });
@@ -1297,6 +1311,7 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
     installConfig(result.taslak.yapilandirma, draftPlacementSession(result.taslak) ?? submittedSources?.oturum ?? null);
     if (options.data?.yapiBasliklari === null) setOptionsAttempt((attempt) => attempt + 1);
     setGeneration(null);
+    setRunOutcome({ kind: 'ready', draftId: result.taslak.kimlik });
     setArrivedDraft(result.taslak.kimlik);
     setStage('duzenle');
     announce('Rapor taslağı hazır. Düzenleme aşamasındasınız.');
@@ -1304,16 +1319,43 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
 
   const cancelGeneration = useCallback(() => generationRef.current?.abort(), []);
 
-  const generating = generation !== null;
-  const failed = notice?.ton === 'hata';
+  // Yalnızca açık sonuç ve hâlâ geçerli taslak hazır sayılır; iptal veya süre dolumu işareti temizler.
+  const generating = generation !== null || preparing;
+  const readyDraftValid = runOutcome?.kind === 'ready' && Boolean(draft) && draft.kimlik === runOutcome.draftId && !invalid;
   useEffect(() => {
-    onRunChange((run) => {
-      if (generating) return 'running';
-      if (active) return null;
-      return run === 'running' ? (failed ? 'failed' : 'ready') : run;
-    });
-  }, [active, failed, generating, onRunChange]);
+    if (generating) onRunChange('running');
+    else if (active) onRunChange(null);
+    else if (readyDraftValid) onRunChange('ready');
+    else if (runOutcome?.kind === 'failed') onRunChange('failed');
+    else onRunChange(null);
+  }, [active, generating, onRunChange, readyDraftValid, runOutcome]);
   useEffect(() => () => onRunChange(null), [onRunChange]);
+
+  // Gönderilmemiş ek bilgi, süren belge yüklemesi, kayıt veya Word indirmesi varken gezinme Stüdyoyu sökmez.
+  const hasUnsavedNote = Boolean(options.data?.kaynaklar?.durum === 'acik' && sources.ekBilgi?.trim()
+    && (sourcesEdited.current || !draft));
+  const retained = Boolean(downloading || sources.yukleniyor || hasUnsavedNote || saveState.pending || saveState.saving);
+  useEffect(() => {
+    onRetainChange(retained);
+  }, [onRetainChange, retained]);
+  useEffect(() => () => onRetainChange(false), [onRetainChange]);
+
+  // Arka planda bağlı kalmış bir taslağa dönüldüğünde yetki ve geçerlilik sunucudan yeniden doğrulanır.
+  const wasActiveRef = useRef(active);
+  const returningToDraft = !wasActiveRef.current && active && Boolean(draft) && !invalid
+    && !generation && !preparing && !resumePending;
+  useEffect(() => {
+    const wasActive = wasActiveRef.current;
+    wasActiveRef.current = active;
+    if (active) setRunOutcome(null);
+    if (!wasActive && active && draftRef.current && !invalidRef.current
+      && !generationRef.current && !preparingGeneration.current && !resumePendingRef.current) {
+      loadRef.current?.abort();
+      const controller = new AbortController();
+      loadRef.current = controller;
+      void recheckDraft(draftRef.current, { signal: controller.signal, request: ++stageRequest.current, resume: false });
+    }
+  }, [active, recheckDraft]);
 
   const recoverGeneration = useCallback(async (draftId) => {
     if (generationRef.current || preparingGeneration.current || discardRef.current || restoreRef.current || sourcesRef.current.yukleniyor) return;
@@ -1866,6 +1908,54 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
     if (offset < 0) scroller.scrollTop += offset;
   }, [stage]);
 
+  // Yapışkan araç/sekme/alt çubukların gerçek yüksekliğini Stüdyo kaydırma kabının
+  // scroll-padding değerlerine yansıt; klavye odağı ve metin imleci hiçbir aşamada örtülmez.
+  useLayoutEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof getComputedStyle !== 'function') return undefined;
+    const scroller = findStudioScrollContainer(node);
+    if (!scroller) return undefined;
+    const stickyHeight = (selector) => {
+      let max = 0;
+      for (const el of node.querySelectorAll(selector)) {
+        if (!el.getClientRects().length) continue;
+        if (getComputedStyle(el).position !== 'sticky') continue;
+        max = Math.max(max, el.offsetHeight || 0);
+      }
+      return max;
+    };
+    const apply = () => {
+      const topBar = stickyHeight('.ers-canvas-chrome, .ers-configure .ers-panel-tabs');
+      const bottomBar = stickyHeight('.ers-review-card-foot');
+      scroller.style.setProperty('--studio-sticky-top', topBar > 0 ? `${topBar + 12}px` : '0px');
+      scroller.style.setProperty('--studio-sticky-bottom', bottomBar > 0 ? `${bottomBar + 12}px` : '0px');
+      const header = node.querySelector('.ers-header');
+      const actions = header?.querySelector('.ers-header-actions');
+      if (header && actions) {
+        header.dataset.twoActions = String(actions.querySelectorAll('button, a').length >= 2);
+      }
+    };
+    apply();
+    if (typeof ResizeObserver !== 'function') {
+      return () => {
+        scroller.style.removeProperty('--studio-sticky-top');
+        scroller.style.removeProperty('--studio-sticky-bottom');
+      };
+    }
+    const observer = new ResizeObserver(apply);
+    observer.observe(node);
+    observer.observe(scroller);
+    const mutation = typeof MutationObserver === 'function' ? new MutationObserver(apply) : null;
+    const actionsEl = node.querySelector('.ers-header-actions');
+    if (mutation && actionsEl) mutation.observe(actionsEl, { childList: true });
+    return () => {
+      observer.disconnect();
+      mutation?.disconnect();
+      scroller.style.removeProperty('--studio-sticky-top');
+      scroller.style.removeProperty('--studio-sticky-bottom');
+    };
+  }, [stage, room, active, draft?.kimlik]);
+
   if (!actualMode) {
     return <StudioState icon="Database" title="Yönetici Rapor Stüdyosu Gerçek Sistem gerektirir"
       text="Yönetici raporları yetkili kurumsal kayıtlardan sunucuda hazırlanır. Demo Kipindeki örnek verilerle rapor oluşturulamaz." />;
@@ -1886,9 +1976,18 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
   }
 
   const loadingSaved = resumePending || unverifiedSourcePlacement;
+  const verifyingDraft = recheckingDraft || returningToDraft;
   const drafting = stage === 'yapilandir' || (stage === 'olustur' && generation);
-  const report = drafting ? studioReportPlan({ config, options: options.data, sources, placementSession, now }) : null;
-  const draftLabel = draft && !recheckingDraft ? `${status.etiket} · ${draft.rapor.donem}` : status.etiket;
+  const report = drafting
+    ? studioReportPlan({
+      config: stage === 'olustur' && generation?.config ? generation.config : config,
+      options: options.data,
+      sources,
+      placementSession,
+      now: stage === 'olustur' && generation?.now != null ? generation.now : now
+    })
+    : null;
+  const draftLabel = draft && !verifyingDraft ? `${status.etiket} · ${draft.rapor.donem}` : status.etiket;
 
   return <section ref={measureRoom} className="ers-root" data-stage={stage} data-ers-alan={room || undefined} aria-labelledby="ers-title"><StageActionSlot value={actionSlot}>
     <div className="ers-visually-hidden" aria-live="polite" ref={liveRef} />
@@ -1918,7 +2017,7 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
         ? { label: 'Bu üretimin taslağını denetle', onClick: () => recoverGeneration(notice.draftId), disabled: sources.yukleniyor }
         : notice.secenekleriYenile ? { label: 'Rapor seçeneklerini yenile', onClick: () => setOptionsAttempt((attempt) => attempt + 1) }
           : notice.yeniden ? { label: 'Yeniden dene', onClick: generate } : null}>{notice.metin}</Banner>}
-    {draft?.incelemeEski && !conflict && !recheckingDraft && <Banner tone="uyari" title="Onay durumu yeniden doğrulanmalı"
+    {draft?.incelemeEski && !conflict && !verifyingDraft && <Banner tone="uyari" title="Onay durumu yeniden doğrulanmalı"
       action={{ label: 'Güncel sürümü yükle', onClick: async () => { if (await reloadDraft()) setNotice(null); } }}>
       İncelemeye devam etmek için sunucudaki güncel taslağı yükleyin.
     </Banner>}
@@ -1960,7 +2059,7 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
     {missing && !generation && !invalid && !conflict && !saveState.error && <Banner tone="uyari" title="Kayıt bekliyor">
       “{missing.baslik}” zorunlu bölümüne Düzenle adımında başlık dışında gövde metni ekleyin. Ardından incelemeye geçebilirsiniz.
     </Banner>}
-    {saveState.error && !conflict && !recheckingDraft && <Banner tone="uyari" title="Düzenleme kaydedilemedi"
+    {saveState.error && !conflict && !verifyingDraft && <Banner tone="uyari" title="Düzenleme kaydedilemedi"
       action={{ label: 'Yeniden kaydet', onClick: flushSave }}>{saveState.error.message}</Banner>}
     {invalid && !generation && <Banner tone={invalid.kind === 'expired' ? 'uyari' : 'hata'}
       title={invalid.kind === 'expired' ? 'Taslağın süresi doldu' : invalid.kind === 'evidence' ? 'Kayıtlar değişti' : 'Taslak kullanılamıyor'}
@@ -1970,7 +2069,7 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
         : { label: 'Yeniden oluştur', onClick: () => goTo('yapilandir') }}>
       {invalid.message}{invalid.kind === 'evidence' ? ' Düzenlediğiniz metin yalnızca başvuru için salt okunur gösteriliyor.' : ''}
     </Banner>}
-    {conflict && !recheckingDraft && <Banner tone="uyari" title="Taslak başka bir pencerede değişti" action={{ label: 'Güncel sürümü yükle', onClick: () => reloadDraft({ discardConflict: true }) }}>
+    {conflict && !verifyingDraft && <Banner tone="uyari" title="Taslak başka bir pencerede değişti" action={{ label: 'Güncel sürümü yükle', onClick: () => reloadDraft({ discardConflict: true }) }}>
       {saveState.pending ? 'Çakışmayı önlemek için bu penceredeki son düzenleme kaydedilmedi.'
         : 'Taslağın sürümü veya inceleme durumu değişti. Bekleyen işlem uygulanmadı.'} Güncel sürümü yükleyip devam edin.
     </Banner>}
@@ -1989,6 +2088,7 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
     </Banner>}
 
     <div className="ers-stage">
+      {verifyingDraft && !generation && stage !== 'yapilandir' && <StudioLoading label="Taslak yetkisi doğrulanıyor" />}
       {drafting && <StudioDraft report={report} workshop={workshop} loading={loadingSaved} scopeMissing={!config.istek.kapsam?.kimlikler?.length}
         stages={generation?.stages ?? null} onOpen={withdrawing ? null : openConfigurePanel} draftLabel={draftLabel}>
         {stage === 'yapilandir' ? <StudioConfigure report={report} options={options.data} config={config} onChange={changeConfig}
@@ -1998,9 +2098,9 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
           configurationDraftId={draft?.kimlik ?? (rememberedPlacement?.owner === owner ? rememberedPlacement.draftId : null)}
           onReloadStructure={() => setOptionsAttempt((attempt) => attempt + 1)}
           onResume={(event) => goTo('duzenle', event?.currentTarget)} />
-          : <StudioGenerating generation={generation} onCancel={cancelGeneration} config={config} />}
+          : <StudioGenerating generation={generation} onCancel={cancelGeneration} config={generation?.config ?? config} />}
       </StudioDraft>}
-      {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && !recheckingDraft && draft && doc && <div className="ers-stage-pane" hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}
+      {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && !verifyingDraft && draft && doc && <div className="ers-stage-pane" hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}
         fallback={<StudioLoading label="Düzenleyici yükleniyor" />} errorTitle="Düzenleyici yüklenemedi" panelProps={{
           visible: active && stage === 'duzenle', arriving: arrivedDraft === draft.kimlik, workshop, outlineOverlay, panelDrawer: room.includes('panel-cekmece'), draft, doc, documentSaved: doc === savedDocRef.current && !conflict && !invalid, documentEpoch: documentEpoch.current,
           dismissForm, onDocChange: updateDoc, readOnly, flushSave, onFailure: handleFailure, onRefinementQuota: updateRefinementQuota,
@@ -2014,11 +2114,13 @@ function StudioSession({ owner, ownerRef, active, onRunChange, studioView }) {
           historySaveError: saveState.error && !saveState.saving,
           onNext: (event) => goTo('incele', event?.currentTarget), onConfigure: (event) => goTo('yapilandir', event?.currentTarget), announce, onKeepIssue: draft.incelemeEski ? undefined : setIssueKept
         }} /></div>}
-      {stage === 'incele' && draft && doc && <StudioReview active={active} draft={draft} doc={invalid ? doc : draft.belge} readOnly={readOnly || Boolean(draft.incelemeEski)} invalid={invalid}
+      {stage === 'incele' && !verifyingDraft && draft && doc && <StudioReview active={active} draft={draft} doc={invalid ? doc : draft.belge} readOnly={readOnly || Boolean(draft.incelemeEski)} invalid={invalid}
         onReviewed={setReviewed} onApprove={approve} onKeepIssue={setIssueKept} onEdit={(event) => goTo('duzenle', event?.currentTarget)}
         onNext={availability.indir ? (event) => goTo('indir', event?.currentTarget) : null} />}
-      {stage === 'indir' && draft && availability.indir && <StudioDownload draft={draft} headingRef={downloadHeadingRef} onDownload={download}
-        onNew={(event) => goTo('yapilandir', event?.currentTarget)} onEdit={(event) => goTo('duzenle', event?.currentTarget)} />}
+      {stage === 'indir' && draft && availability.indir && (!verifyingDraft || downloading) && <div className="ers-stage-pane" hidden={verifyingDraft}>
+        <StudioDownload draft={draft} headingRef={downloadHeadingRef} onDownload={download} onBusyChange={setDownloading}
+          onNew={(event) => goTo('yapilandir', event?.currentTarget)} onEdit={(event) => goTo('duzenle', event?.currentTarget)} />
+      </div>}
     </div>
   </StageActionSlot></section>;
 }

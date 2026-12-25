@@ -819,6 +819,20 @@ export function reportComponentSourceNote(component, partialRefs = new Set(), re
     const periods = [...new Set(cells.map(formatReportMeasurePeriod))];
     if (periods.some((period) => !stated.has(period))) notes.push(`Ölçüm dönemi: ${periods.join(', ')}.`);
   }
+  if (component.tur === 'tablo') {
+    // Satırları farklı kaynaklara dayanan tablolarda satır düzeyinde kaynak ayrımı korunur.
+    const groups = new Map();
+    component.veri.satirlar.forEach((row, index) => {
+      const refs = row.hucreler.flatMap((cell) => (cell.tur === 'deger' ? cell.kanitlar : []));
+      const label = reportSourceLabel([...row.kanitlar, ...refs]);
+      if (!label) return;
+      if (!groups.has(label)) groups.set(label, []);
+      groups.get(label).push(index + 1);
+    });
+    if (groups.size > 1) {
+      for (const [label, rows] of groups) notes.push(`Satır ${rows.join(', ')}: ${label}.`);
+    }
+  }
   const fromCards = entry?.kaynak.tur === 'taslak' && parseRichTextLayoutId(entry.kaynak.bilesen)?.tur === 'gosterge_karti';
   const partial = partialMeasureLabels(component, cells, partialRefs, catalog || fromCards);
   if (partial.length) notes.push(`${partial.join(', ')} için değerler yalnızca yetkili görünür görevleri yansıtır.`);

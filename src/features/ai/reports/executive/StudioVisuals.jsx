@@ -1,5 +1,5 @@
 'use client';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { HEPT_PATHS } from '../../../../components/ui';
 import { Icons } from '../../../../components/icons';
@@ -66,8 +66,19 @@ export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title 
     <text y="5.4" fontSize="3.5" fill="#595959">{label}</text>
     <text y="11.2" fontSize="4.6" fontWeight="700" fill="#1A1A1A" data-fit-cover={width} lengthAdjust="spacingAndGlyphs">{truncate(value, width > COVER.sutun ? 80 : 26)}</text>
   </g>;
+  const descId = useId();
+  const coverDesc = decorative ? '' : [
+    subtitle?.trim() ? `Alt başlık: ${subtitle.trim()}` : null,
+    period ? `Dönem: ${period}` : null,
+    unit?.trim() ? `Birim: ${unit.trim()}` : null,
+    preparer?.trim() ? `Hazırlayan: ${preparer.trim()}` : null,
+    prepared?.trim() ? `Hazırlanma tarihi: ${prepared.trim()}` : null,
+    'Sınıflandırma: Sektör İçi'
+  ].filter(Boolean).join('. ');
   return <svg ref={coverRef} className={`ers-cover ers-cover-${size}`} viewBox="0 0 210 297" role={decorative ? 'presentation' : 'img'}
-    aria-label={decorative ? undefined : `${variant === 'acik' ? 'Açık' : 'Lacivert'} kapak önizlemesi: ${shownTitle}`} aria-hidden={decorative ? 'true' : undefined}>
+    aria-label={decorative ? undefined : `${variant === 'acik' ? 'Açık' : 'Lacivert'} kapak önizlemesi: ${shownTitle}`}
+    aria-describedby={decorative ? undefined : descId} aria-hidden={decorative ? 'true' : undefined}>
+    {!decorative && <desc id={descId}>{coverDesc}</desc>}
     <rect width="210" height={COVER.bant} fill={ink.band} />
     <g transform="matrix(0.5865,0,0,0.5865,218.211,95.29)" fill="none" strokeLinejoin="round" strokeWidth="1.4">
       {HEPT_PATHS.map((path, index) => <path key={index} d={path.d} stroke={path.tone === 'orange' ? COVER_ORANGE : ink.teal} />)}
@@ -656,19 +667,29 @@ export function SourceNote({ text }) {
 
 export function AppendixTable({ appendix }) {
   if (!appendix) return null;
+  const groups = Array.isArray(appendix.gruplar) ? appendix.gruplar : null;
+  const flatRows = Array.isArray(appendix.satirlar) ? appendix.satirlar : [];
+  const columns = Array.isArray(appendix.sutunlar) ? appendix.sutunlar : [];
+  const intro = appendix.aciklama ?? appendix.giris ?? '';
   // Gecikme ve tarih sütunları Word tablosundaki gibi sağa yaslanır.
   const cellClass = (index, late = false) => (index < 2 ? undefined : late && index === 2 ? 'is-measure is-late' : 'is-measure');
   return <ProtectedFrame title="Ekler">
     <h4 className="ers-appendix-title">{appendix.baslik}</h4>
-    <p className="ers-appendix-intro">{appendix.aciklama}</p>
+    {intro && <p className="ers-appendix-intro">{intro}</p>}
     <div className="ers-table-scroll" tabIndex={0} role="region" aria-label={appendix.baslik}>
       <table className="ers-table ers-table-dense" aria-label={appendix.baslik}>
-        <thead><tr>{appendix.sutunlar.map((column, index) => <th key={column} scope="col" className={cellClass(index)}>{column}</th>)}</tr></thead>
-        {appendix.gruplar.map((group) => <tbody key={group.proje}>
-          <tr className="ers-table-group"><th scope="rowgroup" colSpan={appendix.sutunlar.length}>{group.proje}<span> · {group.sayi} görev</span></th></tr>
+        <thead><tr>{columns.map((column, index) => <th key={column} scope="col" className={groups ? cellClass(index) : undefined}>{column}</th>)}</tr></thead>
+        {groups ? groups.map((group) => <tbody key={group.proje}>
+          <tr className="ers-table-group"><th scope="rowgroup" colSpan={columns.length}>{group.proje}<span> · {group.sayi} görev</span></th></tr>
           {group.satirlar.map((row, rowIndex) => <tr key={rowIndex}>{row.hucreler.map((cell, index) => index === 0
             ? <th key={index} scope="row">{cell}</th> : <td key={index} className={cellClass(index, row.gecikmis)}>{cell}</td>)}</tr>)}
-        </tbody>)}
+        </tbody>) : <tbody>
+          {flatRows.map((row, rowIndex) => {
+            const cells = Array.isArray(row) ? row : (row?.hucreler ?? []);
+            return <tr key={rowIndex}>{cells.map((cell, index) => index === 0
+              ? <th key={index} scope="row">{cell}</th> : <td key={index}>{cell}</td>)}</tr>;
+          })}
+        </tbody>}
       </table>
     </div>
   </ProtectedFrame>;

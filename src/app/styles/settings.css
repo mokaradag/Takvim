@@ -5,6 +5,7 @@
   min-height: 100%;
   border-radius: 14px;
   background: var(--bg-elev);
+  container: settings / inline-size;
 }
 
 .settings-index {
@@ -282,4 +283,39 @@
   }
 
   .layout-options, .layout-options.is-pair { grid-template-columns: repeat(auto-fill, minmax(84px, 104px)); }
+}
+
+@container settings (width <= 680px) {
+  .settings-index {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .settings-tabs {
+    flex-direction: row;
+    overflow-x: auto;
+    width: auto;
+    flex: 1 1 240px;
+  }
+
+  .settings-body {
+    grid-column: 1 / -1;
+    padding: 4px 18px 20px;
+  }
+
+  .settings-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .layout-options,
+  .layout-options.is-pair {
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  }
 }

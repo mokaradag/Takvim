@@ -11,11 +11,15 @@ import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
  * onay bağı, yetki ve kanıt yeniden doğrulanır. Başarılı indirme anlatıdaki her ifadenin doğru olduğunun kanıtı değildir.
  */
 
-export function StudioDownload({ draft, headingRef, onDownload, onNew, onEdit }) {
+export function StudioDownload({ draft, headingRef, onDownload, onNew, onEdit, onBusyChange = null }) {
   const [state, setState] = useState({ busy: false, checking: false, cancelling: false, result: null });
   const requestRef = useRef(null);
   const downloadButton = useRef(null);
   const cancelButton = useRef(null);
+  useEffect(() => {
+    onBusyChange?.(state.busy);
+    return () => onBusyChange?.(false);
+  }, [onBusyChange, state.busy]);
   useEffect(() => () => {
     requestRef.current?.abort();
     requestRef.current = null;
@@ -74,8 +78,12 @@ export function StudioDownload({ draft, headingRef, onDownload, onNew, onEdit })
           {state.result && !state.result.ok && <p className="ers-field-error"><Icons.Alert size={13} aria-hidden="true" /> {state.result.message}</p>}
         </div>
         <dl className="ers-summary-list">
+          {draft.rapor.altBaslik?.trim() && <div><dt>Alt başlık</dt><dd>{draft.rapor.altBaslik.trim()}</dd></div>}
           <div><dt>Dönem</dt><dd>{draft.rapor.donem}</dd></div>
           <div><dt>Kapsam</dt><dd>{draft.rapor.kapsam}</dd></div>
+          {draft.rapor.birim?.trim() && <div><dt>Birim / Müdürlük</dt><dd>{draft.rapor.birim.trim()}</dd></div>}
+          {draft.rapor.hazirlayan?.trim() && <div><dt>Hazırlayan</dt><dd>{draft.rapor.hazirlayan.trim()}</dd></div>}
+          <div><dt>Sınıflandırma</dt><dd>Sektör İçi</dd></div>
           <div><dt>Onay</dt><dd>{draft.onay ? `Sürüm ${draft.onay.surum} · ${formatApprovalTime(draft.onay.an)}` : '—'}</dd></div>
           <div><dt>Yönetici düzenlemesi</dt><dd>{edits.join(', ') || 'Yok'}</dd></div>
           <div><dt>Kapak ve sunum</dt><dd>{STUDIO_LABELS.kapak[config.sunum.kapak]} · {STUDIO_LABELS.gorseller[config.sunum.gorseller]}</dd></div>

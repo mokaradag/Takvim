@@ -17,7 +17,7 @@ import {
 } from './lists.jsx';
 import { EmptyNote, NumberTip, VIZ_COLOR } from './parts.jsx';
 
-const LOAD_LEGEND = [['is-late', 'Geciken'], ['is-progress', 'Bu hafta teslim'], ['is-todo', 'Sonra']];
+const LOAD_LEGEND = [['is-late', 'Geciken'], ['is-progress', 'Bu hafta teslim'], ['is-todo', 'Sonra veya terminsiz']];
 
 const WorkloadChart = (props) => <LoadChart {...props} renderHead={personHead} />;
 const UnitChart = (props) => <LoadChart {...props} renderHead={unitHead} />;
@@ -163,9 +163,13 @@ export const HOME_VIEWS = Object.freeze({
       const curve = planCurve(tasks, today);
       return { curve, standing: planStanding(tasks, today), now: curve?.points.findLast((point) => point.actual != null) || null };
     },
-    finding: ({ now, standing: { gap } }) => {
+    finding: ({ now, standing: { gap, offCurve } }) => {
       if (!now) return 'Plan tarihi yeterli değil';
-      return gap === 0 ? 'Plan ile gerçekleşen aynı noktada' : `Planın ${Math.abs(gap)} iş ${gap < 0 ? 'gerisinde' : 'önünde'}`;
+      const suffix = offCurve > 0 ? ` · ${offCurve} bitiş çizgi dışında` : '';
+      const base = gap === 0
+        ? (offCurve > 0 ? 'Duruma göre planında' : 'Plan ile gerçekleşen aynı noktada')
+        : `Planın ${Math.abs(gap)} iş ${gap < 0 ? 'gerisinde' : 'önünde'}`;
+      return base + suffix;
     },
     legend: [['is-plan', 'Planlanan'], ['is-done', 'Tamamlanan']],
     about: ({ standing }) => ['Planlanan ve gerçekleşen bitişlerin birikimli sayısı.',
@@ -269,7 +273,7 @@ export const HOME_VIEWS = Object.freeze({
     select: ({ tasks, today }) => ({ rows: projectHealth(tasks, today) }),
     finding: ({ rows }) => (behind(rows) ? `${behind(rows)} proje planının gerisinde` : 'Projeler planında'),
     legend: [['is-behind', 'Planın gerisi'], ['is-risk', 'Riskli'], ['is-watch', 'Dikkat'], ['is-good', 'Yolunda']],
-    about: 'Her nokta bir projedir. RAG değerlendirmesi: geciken görev payı %10’a kadar yolunda, %10–30 dikkat, %30 üzeri riskli.',
+    about: 'Her nokta aynı konumdaki bir ya da daha çok projeyi gösterir. RAG değerlendirmesi: geciken görev payı %10’a kadar yolunda, %10–30 dikkat, %30 üzeri riskli.',
     table: ({ rows }) => ({
       rows,
       columns: [
@@ -333,7 +337,7 @@ export const HOME_VIEWS = Object.freeze({
       const gaps = hygiene.openCount - hygiene.cleanCount;
       return gaps ? `${gaps} açık işin kaydı eksik` : 'Eksik kayıt yok';
     },
-    about: 'Sorumlusu, termini veya planlanan tarihi olmayan görev iş yükü, gecikme ve kritik yol hesaplarına girmez.'
+    about: 'Görünür sorumlu kişi iş yükü için, termin gecikme hesabı için, planlanan tarihler ise geçerli kritik yol hesabı için gereklidir.'
   },
   dependencies: {
     View: DependencyChain,
@@ -341,8 +345,8 @@ export const HOME_VIEWS = Object.freeze({
     select: ({ tasks, workspaceTasks, today, projects, calendars }) => ({ risks: dependencyRisks(tasks, workspaceTasks, today, projects, calendars) }),
     finding: ({ risks }) => {
       const broken = risks.filter((risk) => risk.early).length;
-      if (broken) return `${broken} geçiş çakışıyor`;
-      return risks.length ? `${risks.length} iş başka işi bekliyor` : 'Bekleyen bağımlılık yok';
+      if (broken) return `${broken} işte çakışan bağımlılık var`;
+      return risks.length ? `${risks.length} açık işin bitmemiş öncülü var` : 'Bitmemiş öncülü olan açık iş yok';
     },
     more: ({ risks }) => ({ title: 'Bağımlılık riski olan görevler', items: risks.map((risk) => risk.task) }),
     about: 'Henüz bitmemiş bir işe bağlı görevler. Gün payı, öncülün planlanan bitişi ile işin planlanan başlangıcı arasındadır; geciken öncül bugün bitecekmiş gibi sayılır.'
@@ -350,9 +354,10 @@ export const HOME_VIEWS = Object.freeze({
   critical: {
     View: CriticalList,
     fluid: true,
-    select: ({ tasks, schedule, historyMissing }) => ({ rows: floatRanking(tasks, schedule), historyMissing }),
-    finding: ({ rows, historyMissing }) => {
+    select: ({ tasks, schedule, historyMissing }) => ({ rows: floatRanking(tasks, schedule), historyMissing, openCount: tasks.filter(isOpen).length }),
+    finding: ({ rows, historyMissing, openCount }) => {
       if (historyMissing) return 'Kritik yol için eski görevleri yükleyin';
+      if (!openCount) return 'Kritik yolda açık iş yok';
       if (!rows.length) return 'Kritik yol hesaplanamadı';
       const critical = rows.filter((row) => row.critical).length;
       return critical ? `${critical} açık iş kritik yolda` : 'Kritik yolda açık iş yok';

@@ -49,6 +49,7 @@
   display: flex;
   align-items: flex-start;
   gap: 20px;
+  container: widget-board / inline-size;
 }
 
 .widget-grid {
@@ -79,6 +80,7 @@
   padding: var(--widget-pad);
   border-radius: var(--widget-radius);
   background: var(--widget-surface);
+  container: widget / inline-size;
 }
 
 .widget.is-bare { padding: 0; }
@@ -740,7 +742,9 @@ button.person-head:hover b { color: var(--accent-ink); }
   align-items: center;
   gap: 10px;
   width: 100%;
-  height: 34px;
+  height: auto;
+  min-height: 34px;
+  padding-block: 5px;
   text-align: left;
 }
 
@@ -835,6 +839,9 @@ button.person-head:hover b { color: var(--accent-ink); }
   min-height: 130px;
   overflow: hidden;
 }
+
+/* Dar veya büyük yazılı kartlarda grafik alanı alt açıklama şeridinin üstüne taşmasın. */
+.widget-body > .viz { min-height: 0; }
 
 .viz > svg {
   position: absolute;
@@ -1440,7 +1447,9 @@ button.person-head:hover b { color: var(--accent-ink); }
   inset: 0;
   z-index: 5;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
+  align-content: flex-start;
   gap: 6px;
   padding: 8px;
   border-radius: inherit;
@@ -1649,6 +1658,8 @@ button.person-head:hover b { color: var(--accent-ink); }
   display: flex;
   flex-direction: column;
   width: min(1080px, 100%);
+  max-width: 100%;
+  min-width: 0;
   height: min(720px, calc(var(--app-viewport-h, 100vh) - 48px));
   padding: 26px 30px;
   border-radius: 16px;
@@ -2040,6 +2051,107 @@ button.person-head:hover b { color: var(--accent-ink); }
   .widget-window { padding: 18px 16px; }
 }
 
+.viz-matrix-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.viz-matrix-scroll .viz-matrix { min-width: max(100%, 340px); }
+
+.widget.is-hygiene { grid-row: auto; }
+
+/* Pano kullanılabilir genişliği daraldığında düzenleme kataloğu alta iner; kartlar sıfır genişliğe sıkışmaz. */
+@container widget-board (width <= 760px) {
+  .widget-board.is-editing {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .widget-grid {
+    flex: none;
+    width: 100%;
+  }
+
+  .widget-catalog {
+    position: static;
+    width: auto;
+    max-height: none;
+  }
+}
+
+/* Kart içi yerleşim pencere genişliğine değil kartın kendi kalan genişliğine göre uyarlanır. */
+@container widget (width <= 380px) {
+  .task-line {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .task-line-main {
+    flex: 1 1 150px;
+    min-width: 0;
+  }
+
+  .viz-rows li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 5px;
+    min-height: 52px;
+  }
+
+  .viz-rows li > .viz-stack {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+  }
+
+  .viz-rows li > b {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .chain li {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 8px 0;
+  }
+
+  .chain-link { padding: 0; }
+
+  .chain-link::before { display: none; }
+
+  .chain-link::after {
+    flex: 0 0 34px;
+    order: -1;
+  }
+
+  .viz-slips button {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
+    height: auto;
+    min-height: 48px;
+  }
+
+  .viz-slips button > span:first-child { grid-column: 1 / -1; }
+
+  .viz-columns small {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+  }
+
+  .viz-legend-list .viz-mark > button {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 2px 8px;
+    height: auto;
+    min-height: 36px;
+    padding-block: 4px;
+  }
+
+  .viz-legend-list em {
+    grid-column: 2 / -1;
+    text-align: left;
+  }
+}
+
 @media (forced-colors: active) {
   .viz-key,
   .viz-stack > .viz-mark > button,
@@ -2048,6 +2160,10 @@ button.person-head:hover b { color: var(--accent-ink); }
   .free-days i,
   .number-card-share i,
   .viz-mark.is-point > button::before { forced-color-adjust: none; }
+
+  .viz svg text { fill: CanvasText; }
+
+  .viz svg .viz-label { stroke: Canvas; }
 
   .widget,
   .number-card { border: 1px solid; }

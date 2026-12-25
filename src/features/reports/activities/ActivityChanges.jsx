@@ -16,6 +16,7 @@ function Change({ part }) {
       {part.before !== null && (part.after !== null || cleared) && <Icons.ChevronRight size={12} aria-hidden="true" />}
       {part.after !== null && <ins><span className="sr-only">yeni değer </span>{part.after}</ins>}
       {cleared && <span className="activity-empty">boş</span>}
+      {part.truncated && <span className="activity-empty">(kısaltılmış önizleme)</span>}
     </span>
   );
 }
@@ -23,8 +24,22 @@ function Change({ part }) {
 /** Değişen alanlar. Uzun metin ve dörtten fazla alan katlı gelir, yerinde açılır. */
 export function ActivityChanges({ item }) {
   const [open, setOpen] = useState(false);
+  if (!Array.isArray(item?.parts)) {
+    const legacy = Array.isArray(item?.changes) ? item.changes.filter(Boolean) : [];
+    return (
+      <>
+        {legacy.length > 0 && (
+          <div className="activity-changes">
+            {legacy.map((line, index) => <span key={index} className="activity-change">{line}</span>)}
+          </div>
+        )}
+        {item?.detailsLimited && <p className="activity-note">Bu işlemin ayrıntılarının bir bölümü gösteriliyor.</p>}
+      </>
+    );
+  }
   const { parts } = item;
   const hidden = parts.length - VISIBLE_PARTS;
+  const hasTruncated = parts.some((part) => part.truncated);
   const folds = hidden > 0 || parts.some((part) => isLong(part.before) || isLong(part.after));
   return (
     <>
@@ -34,11 +49,12 @@ export function ActivityChanges({ item }) {
           {folds && (
             <button type="button" className="activity-more" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
               {open ? <Icons.ChevronUp size={12} aria-hidden="true" /> : <Icons.ChevronDown size={12} aria-hidden="true" />}
-              {open ? 'Daralt' : hidden > 0 ? `${hidden} alan daha` : 'Tamamını göster'}
+              {open ? 'Daralt' : hidden > 0 ? `${hidden} alan daha` : hasTruncated ? 'Önizlemeyi genişlet' : 'Tamamını göster'}
             </button>
           )}
         </div>
       )}
+      {hasTruncated && <p className="activity-note">Uzun metinler 500 karakterlik önizleme olarak gösterilir.</p>}
       {item.detailsLimited && <p className="activity-note">Bu işlemin ayrıntılarının bir bölümü gösteriliyor.</p>}
     </>
   );

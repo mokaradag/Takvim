@@ -171,7 +171,7 @@ export function EmptyNote({ missing = false, children }) {
 export const loadSegments = (row) => [
   { id: 'late', label: 'geciken', items: row.late, color: VIZ_COLOR.overdue },
   { id: 'week', label: 'bu hafta teslim', items: row.week, color: VIZ_COLOR.in_progress },
-  { id: 'rest', label: 'sonra', items: row.rest, color: VIZ_COLOR.todo }
+  { id: 'rest', label: 'sonra veya terminsiz', items: row.rest, color: VIZ_COLOR.todo }
 ];
 
 /** Satırı ve parçası güncel modelde aranan yığın; işi kalmayan satır boş liste verir. */

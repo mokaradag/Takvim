@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { posix as posixPath } from 'node:path';
 import { SaxesParser } from 'saxes';
 import {
-  composeReportDraft, REPORT_DATA_COMPONENTS, reportVisualFacts, openTaskRemainder, formatReportMeasure, REPORT_COMPOSITION_SCHEMA_V3, REPORT_HIGHLIGHT_LABELS,
+  composeReportDraft, reportSourceLabel, REPORT_DATA_COMPONENTS, reportVisualFacts, openTaskRemainder, formatReportMeasure, REPORT_COMPOSITION_SCHEMA_V3, REPORT_HIGHLIGHT_LABELS,
   reportChartDescription, reportComponentSourceNote, reportMeasureNote, reportPartialMeasureRefs, REPORT_CARD_VARIANT_LABELS, REPORT_CHART_SHAPES, reportCardVariant,
   sameScope, displayPercent, formatReportShare, reportChartPresentation, reportChartLayout, reportChartPartTones, reportLineChartLabelled, reserveLineLabel, reportChartShares, reportChangeSuffix, reportMeasureChangeText, reportShareParts
 } from '../../../domain/ai/report/reportComponentComposition.js';
@@ -1483,8 +1483,9 @@ function appendixIntro(pkg, appendix) {
   const omitted = completeness?.gorevler?.disarida_kalan;
   const selected = isPlainObject(pkg.istek.gorev_secimi);
   const floor = completeness?.gorev_secimi?.risk_tabani_dahil ?? completeness?.gorev_secimi?.risk_tabani;
+  // Risk tabanı istisnaları ek tabloya seçimden bağımsız girebildiği için toplam sayı yalnızca seçime uyanlar diye nitelenmez.
   const intro = [selected
-    ? `Yönetici seçimine uyan ${NUMBER.format(appendix.sayi)} görev, projeye göre.`
+    ? `Kanıt paketine alınan ${NUMBER.format(appendix.sayi)} görev, projeye göre.`
     : `${NUMBER.format(appendix.sayi)} görev, projeye göre.`];
   if (selected && isCount(floor) && floor > 0) intro.push('Seçimden bağımsız olarak pakette tutulan gecikmiş yüksek veya kritik öncelikli görevler de listelenir.');
   if (isCount(omitted) && omitted > 0) intro.push(`Paket sınırı nedeniyle ${NUMBER.format(omitted)} görev listede yer almaz.`);
@@ -1520,18 +1521,27 @@ function genericTable(columns, rows, tblPr) {
     row.map((value, index) => tableCell(columns[index], value, 'BilginTabloMetni')).join('')}</w:tr>`), tblPr);
 }
 
-/** Ek görev tablosu: proje adı grup satırında bir kez yazılır; gecikme renk yanında kalın yazıyla da ayrılır. */
+/**
+ * Ek görev tablosu: her proje kendi tablosudur; sayfa aşımında proje başlığı ve sütun başlıkları birlikte yinelenir.
+ * Gecikme renk yanında kalın yazıyla da ayrılır.
+ */
 function appendixTableXml(appendix, tblPr, style) {
   const overdue = `<w:rPr><w:b/><w:bCs/><w:color w:val="${paletteHex(style, OVERDUE_COLOUR)}"/></w:rPr>`;
   const count = `<w:rPr><w:b w:val="0"/><w:bCs w:val="0"/><w:color w:val="${paletteHex(style, 'ikincil_metin')}"/></w:rPr>`;
   const rule = `<w:tcBorders><w:bottom w:val="single" w:sz="6" w:space="0" w:color="${paletteHex(style, RULE_COLOUR)}"/></w:tcBorders>`;
-  return tableXml(APPENDIX_COLUMNS, appendix.gruplar.flatMap((group) => [
-    `<w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w="${TEXT_WIDTH}" w:type="dxa"/><w:gridSpan w:val="${APPENDIX_COLUMNS.length}"/>${rule}</w:tcPr>`
-      + `<w:p><w:pPr><w:pStyle w:val="BilginTabloGrubu"/></w:pPr>${textRun(group.proje)}${textRun(` · ${NUMBER.format(group.sayi)} görev`, count)}</w:p></w:tc></w:tr>`,
-    ...group.satirlar.map((row) => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${row.hucreler.map((value, index) => (
+  const grid = APPENDIX_COLUMNS.map((column) => `<w:gridCol w:w="${column.genislik}"/>`).join('');
+  const properties = tblPr.replace(/w:lastRow="1"/u, 'w:lastRow="0"').replace(/w:val="0060"/u, 'w:val="0020"');
+  const colHead = `<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>${APPENDIX_COLUMNS.map((column) => tableCell(column, column.baslik, 'BilginTabloBasligi')).join('')}</w:tr>`;
+  // İnce ayırıcı paragraf ardışık proje tablolarının Word içinde tek tabloya birleşmesini engeller.
+  const spacer = '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p>';
+  return appendix.gruplar.map((group) => {
+    const projectHead = `<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr><w:tc><w:tcPr><w:tcW w:w="${TEXT_WIDTH}" w:type="dxa"/><w:gridSpan w:val="${APPENDIX_COLUMNS.length}"/>${rule}</w:tcPr>`
+      + `<w:p><w:pPr><w:pStyle w:val="BilginTabloGrubu"/></w:pPr>${textRun(group.proje)}${textRun(` · ${NUMBER.format(group.sayi)} görev`, count)}</w:p></w:tc></w:tr>`;
+    const rows = group.satirlar.map((row) => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${row.hucreler.map((value, index) => (
       tableCell(APPENDIX_COLUMNS[index], value, 'BilginTabloMetni', row.gecikmis && index === APPENDIX_DELAY_COLUMN ? overdue : '')
-    )).join('')}</w:tr>`)
-  ]), tblPr);
+    )).join('')}</w:tr>`).join('');
+    return `<w:tbl>${properties}<w:tblGrid>${grid}</w:tblGrid>${projectHead}${colHead}${rows}</w:tbl>`;
+  }).join(spacer);
 }
 
 /** Ek görev tablosu: kanıt paketine alınan görevler; kesit sonrası değişen görevin canlı alanları gösterilmez. */
@@ -1606,7 +1616,7 @@ function sourceNote(pkg, facts, { label: scope, projectCodes }, options = {}) {
   const period = pkg.istek.donem;
   sentences.push(`Bu rapor ${formatRange(period.baslangic, period.bitis)} dönemini kapsar; ${formatInstant(pkg.veri_ani)} veri anındaki ${LIST.format(sources)} kullanılarak hazırlanmıştır.`);
   sentences.push(`Rapor kapsamı: ${scope}.`);
-  sentences.push('Tamamlanan görev sayıları rapor dönemini; açık, geciken ve yaklaşan görev sayıları veri anını gösterir.');
+  sentences.push('Tamamlanan görev sayıları gerçekleşen bitişi rapor dönemindeki işleri; açık, geciken, yaklaşan ve gerçekleşen bitişi bilinmeyen tamamlanmış görev sayıları veri anını gösterir.');
   if (isOngoingReportPeriod(pkg)) sentences.push('Rapor dönemi veri anında sürmektedir; dönem ölçüleri yalnızca veri anına kadar olan kayıtları kapsar.');
   if (!hasNotes) sentences.push('Görev notları bu rapora dahil edilmemiştir.');
   sentences.push(reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length, options.bilesenli, Boolean(options.yerlesim)));
@@ -1838,12 +1848,23 @@ export function buildExecutiveReportPresentation({ style, evidencePackage, plan,
       : null,
     tablo1: table,
     ekler: appendix?.sayi
-      ? {
-        baslik: style.yapi.bolumler.find(({ kimlik }) => kimlik === 'ekler').baslik,
-        aciklama: appendixIntro(pkg, appendix),
-        sutunlar: APPENDIX_COLUMNS.map((column) => column.baslik),
-        gruplar: appendix.gruplar
-      }
+      ? (() => {
+        const aciklama = appendixIntro(pkg, appendix);
+        // 4i-studyo-taslak-1 geriye uyumluluk: eski istemciler düz `satirlar`/`giris`/`sira` alanlarını okur.
+        const satirlar = appendix.gruplar.flatMap((group) => group.satirlar.map((row) => [
+          `${group.proje} — ${row.hucreler[0]}`,
+          ...row.hucreler.slice(1)
+        ]));
+        return {
+          baslik: style.yapi.bolumler.find(({ kimlik }) => kimlik === 'ekler').baslik,
+          giris: aciklama,
+          sira: table ? 2 : 1,
+          aciklama,
+          sutunlar: APPENDIX_COLUMNS.map((column) => column.baslik),
+          satirlar,
+          gruplar: appendix.gruplar
+        };
+      })()
       : null,
     onayNotu: reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length, options.bilesenli, Boolean(options.yerlesim)),
     kaynakNotu: sourceNote(pkg, facts, scope, options),
@@ -2354,9 +2375,9 @@ function removeTokenParagraph(xml, name) {
 }
 
 // Kapak ölçüleri (punto). Şablondaki bant satırı, `ara` boşluğu ve `not_boslugu` bu değerlerle aynıdır.
-const COVER_TITLE_SIZES = Object.freeze([32, 28, 24, 20, 17]);
+const COVER_TITLE_SIZES = Object.freeze([32, 28, 24, 20, 17, 15, 13, 11]);
 const COVER_BAND = Object.freeze({ genislik: 339, baslik_yuksekligi: 236 });
-const COVER_LOWER = Object.freeze({ genislik: 451, sutun: 138, yukseklik: 210, satir_payi: 37, ara: 130.4, en_az_ara: 94, not_boslugu: 50, en_az_not_boslugu: 10 });
+const COVER_LOWER = Object.freeze({ genislik: 451, sutun: 138, yukseklik: 210, satir_payi: 37, ara: 130.4, en_az_ara: 14, not_boslugu: 50, en_az_not_boslugu: 4 });
 const COVER_LINE = 1.22;
 const twips = (points) => Math.round(points * 20);
 
@@ -2390,8 +2411,10 @@ function coverFit({ title, subtitle, unit, preparer, note }) {
   const valueSize = (text, width) => [13, 10].find((size) => coverTextLines(text, size, width) <= 2) ?? 9;
   const unitSize = unit ? valueSize(unit, COVER_LOWER.genislik) : 13;
   const preparerSize = valueSize(preparer, COVER_LOWER.sutun);
-  const content = (unit ? COVER_LOWER.satir_payi + height(unit, unitSize, COVER_LOWER.genislik) : 0)
-    + COVER_LOWER.satir_payi + height(preparer, preparerSize, COVER_LOWER.sutun) + height(note, 9, COVER_LOWER.genislik);
+  const measureLower = (uSize, pSize) => (unit ? COVER_LOWER.satir_payi + height(unit, uSize, COVER_LOWER.genislik) : 0)
+    + COVER_LOWER.satir_payi + height(preparer, pSize, COVER_LOWER.sutun) + height(note, 9, COVER_LOWER.genislik);
+  // Geniş harfli uç değerlerde alt alan tek sayfada kalsın diye ara ve not boşlukları yeterli ölçüde daralır.
+  const content = measureLower(unitSize, preparerSize);
   const free = COVER_LOWER.yukseklik - content;
   const noteGap = Math.max(COVER_LOWER.en_az_not_boslugu, Math.min(COVER_LOWER.not_boslugu, free));
   const gap = Math.max(COVER_LOWER.en_az_ara, Math.min(COVER_LOWER.ara, COVER_LOWER.ara + free - noteGap));
@@ -2416,9 +2439,45 @@ function coverDetailsXml(block, { unit, preparer, prepared, fit }) {
   return fillTokens(xml, { ...(unit ? { BIRIM: unit } : {}), HAZIRLAYAN: preparer, HAZIRLANMA_TARIHI: prepared });
 }
 
+/**
+ * Üst bilgi XML parçasını gerçek XML ayrıştırıcıyla doğrular. Yorum içi veya öznitelik içi
+ * yer tutucular ile bozuk XML yorumları düzenli ifade yerine ayrıştırıcı düzeyinde reddedilir.
+ */
 function readTemplateHeader(textPart) {
   const header = textPart('word/header1.xml');
-  validateTemplateTokens(header.replace(/<!--[\s\S]*?-->/gu, ''), ['RAPOR_TURU', 'DONEM']);
+  const { parser } = templateParser('ust_bilgi');
+  const tokens = [];
+  let inText = 0;
+  let textBuffer = '';
+  parser.on('opentag', ({ uri, local }) => {
+    if (uri === WORD_NS && local === 't') {
+      inText += 1;
+      if (inText === 1) textBuffer = '';
+    }
+  });
+  parser.on('closetag', ({ uri, local }) => {
+    if (uri === WORD_NS && local === 't' && inText > 0) {
+      inText -= 1;
+      if (inText === 0) {
+        tokens.push(...placeholdersOf(textBuffer));
+        textBuffer = '';
+      }
+    }
+  });
+  const appendText = (chunk) => {
+    if (inText > 0) textBuffer += chunk;
+  };
+  parser.on('text', appendText);
+  parser.on('cdata', appendText);
+  parser.on('comment', (comment) => {
+    if (placeholdersOf(comment).length) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'yer_tutucular');
+  });
+  parser.write(header).close();
+  const expected = ['RAPOR_TURU', 'DONEM'];
+  if (tokens.length !== expected.length || tokens.some((name, index) => name !== expected[index])) {
+    fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'yer_tutucular');
+  }
+  validateTemplateTokens(header, expected);
   return header;
 }
 
@@ -2544,6 +2603,17 @@ function paginateParagraph(xml, keep, namespaces = new Map([['xmlns:w', WORD_NS]
   if (!keep && !current) return xml;
   const flag = keep ? '<w:keepNext/>' : '';
   const offset = children.find(({ name }) => name !== 'w:pStyle')?.start ?? pPr.lastIndexOf('</');
+  const updated = current ? replaceElement(pPr, current, flag) : pPr.slice(0, offset) + flag + pPr.slice(offset);
+  const start = first?.start ?? xml.lastIndexOf('</');
+  return replaceElement(xml, properties ?? { start, end: start }, updated);
+}
+
+/** Uzun kaynak notlarında stilin `keepLines` zorlamasını kaldırarak sayfa içi bölünmeye izin verir. */
+function allowLineBreaks(xml, namespaces = new Map([['xmlns:w', WORD_NS]])) {
+  const { first, properties, pPr, children } = paragraphLayout(xml, namespaces);
+  const current = children.find(({ name }) => name === 'w:keepLines');
+  const flag = '<w:keepLines w:val="0"/>';
+  const offset = children.find(({ name }) => name !== 'w:pStyle' && name !== 'w:keepNext')?.start ?? pPr.lastIndexOf('</');
   const updated = current ? replaceElement(pPr, current, flag) : pPr.slice(0, offset) + flag + pPr.slice(offset);
   const start = first?.start ?? xml.lastIndexOf('</');
   return replaceElement(xml, properties ?? { start, end: start }, updated);
@@ -2966,8 +3036,12 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const componentNote = (component) => reportComponentSourceNote(component, partialRefs, report, options.yerlesim?.get(component.kimlik));
   // Tablodan sonra her zaman bir paragraf gelir; ardışık iki tablo Word'de tek tabloya dönüşmez.
   const afterTable = (note) => (note ? noteParagraph(note) : '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="200" w:lineRule="exact"/></w:pPr></w:p>');
-  // 4I-E4A: yönetici vurgusu kanıt göstermez; kaynağı "Yönetici notu" olarak açıkça yazılır.
-  const sourceRun = (item) => (item.kanitlar.length ? '' : textRun(' (Yönetici notu)'));
+  // 4I-E4A: yönetici vurgusu kanıt göstermez; ek kaynaklara dayanan öğelerde kaynak ayrımı kısa notla korunur.
+  const sourceRun = (item) => {
+    if (!item.kanitlar.length) return textRun(' (Yönetici notu)');
+    const label = reportSourceLabel(item.kanitlar);
+    return label && label !== 'Rota kayıtları' ? textRun(` (${label})`) : '';
+  };
   const componentXml = (component) => {
     const data = component.tur === 'grafik' ? reportChartPresentation(component.veri, nameOf, valueOf) : component.veri;
     renderedComponents += 1;
@@ -3213,11 +3287,16 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           if (notes.length) out.push(`<w:p><w:pPr><w:pStyle w:val="Caption"/></w:pPr>${textRun(notes.join(' '))}</w:p>`);
           break;
         }
-        case 'KAYNAK_VE_YONTEM_NOTU':
-          keepLastParagraphWithNext();
-          out.push(fill(block, name, sourceNote(pkg, facts, scope, options)));
+        case 'KAYNAK_VE_YONTEM_NOTU': {
+          const noteText = sourceNote(pkg, facts, scope, options);
+          // Kısa kaynak notu son gövde paragrafıyla aynı sayfada kalır; tek sayfaya sığmayacak uzun not serbestçe bölünür.
+          const longNote = noteText.length > 700;
+          if (!longNote) keepLastParagraphWithNext();
+          const noteBlock = longNote ? allowLineBreaks(block, documentNamespaces) : block;
+          out.push(fill(noteBlock, name, noteText));
           renderedSections.push('kaynak_ve_yontem');
           break;
+        }
         case 'EKLER': {
           tableNumber += 1;
           out.push(narrativeParagraphs(block, [appendixIntro(pkg, appendix)]));

@@ -27,7 +27,7 @@ export function deliveryDelays(tasks) {
  * dahil. İki tarihi de bilinmeyen ya da bitişi başlangıcından önce olan iş
  * ortalamaya girmez.
  */
-function cycleTimes(tasks) {
+export function cycleTimes(tasks) {
   return tasks.flatMap((task) => {
     const finish = taskCompletionDate(task);
     if (!finish || !task.actualStart) return [];
@@ -39,18 +39,23 @@ function cycleTimes(tasks) {
 const average = (values) => (values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null);
 
 /** Dönemin dört ölçüsü ve her birinin arkasındaki görevler. */
-export function periodMeasures(tasks, today) {
+export function periodMeasures(tasks, today, shared = null) {
   const done = tasks.filter((task) => !isOpen(task));
   const open = tasks.filter(isOpen);
-  const delays = deliveryDelays(tasks);
-  const late = delays.filter((row) => row.days > 0);
-  const cycles = cycleTimes(tasks);
+  const delays = shared?.delays ?? deliveryDelays(tasks);
+  const onTimeRows = [];
+  const lateRows = [];
+  for (const row of delays) {
+    if (row.days > 0) lateRows.push(row.task);
+    else onTimeRows.push(row.task);
+  }
+  const cycles = shared?.cycles ?? cycleTimes(tasks);
   const days = cycles.map((row) => row.days);
   return {
     completion: { rate: rateOf(done.length, tasks.length), done, total: tasks.length },
     onTime: {
-      rate: rateOf(delays.length - late.length, delays.length),
-      onTime: delays.length - late.length, total: delays.length, late: late.map((row) => row.task)
+      rate: rateOf(onTimeRows.length, delays.length),
+      onTime: onTimeRows.length, total: delays.length, items: onTimeRows, late: lateRows
     },
     cycle: {
       average: average(days), shortest: Math.min(...days), longest: Math.max(...days),
@@ -61,11 +66,15 @@ export function periodMeasures(tasks, today) {
   };
 }
 
-/** Son `count` ayın zamanında teslim oranı ve ortalama çevrim süresi; o ay biten iş yoksa değer `null`dır. */
-export function monthlyMeasures(tasks, today, count = 6) {
-  const inMonths = (rows) => byFinishMonth(rows, ({ task }) => taskCompletionDate(task), today, count);
-  const cycles = inMonths(cycleTimes(tasks));
-  return inMonths(deliveryDelays(tasks)).map(({ date, items }, index) => ({
+/** Son `count` ayın zamanında teslim oranı ve ortalama çevrim süresi; veri gününden ileri bitişler ölçülmez. */
+export function monthlyMeasures(tasks, today, count = 6, shared = null) {
+  const upToToday = (rows) => rows.filter(({ task }) => {
+    const finish = taskCompletionDate(task);
+    return finish && diffDays(finish, today) <= 0;
+  });
+  const inMonths = (rows) => byFinishMonth(upToToday(rows), ({ task }) => taskCompletionDate(task), today, count);
+  const cycles = inMonths(shared?.cycles ?? cycleTimes(tasks));
+  return inMonths(shared?.delays ?? deliveryDelays(tasks)).map(({ date, items }, index) => ({
     month: date,
     onTime: rateOf(items.filter((row) => row.days === 0).length, items.length),
     cycle: average(cycles[index].items.map((row) => row.days))
@@ -123,29 +132,62 @@ const RISK_STATES = Object.freeze([
   Object.freeze({ id: 'overdue', label: 'Geciken' })
 ]);
 
-/** Açık işlerin öncelik × durum tablosu; satırlar en yüksek öncelikten başlar. */
+/** Açık işlerin öncelik × durum tablosu; tek geçişte her görev bir kez sınıflandırılır. */
 export function riskByState(tasks, today) {
-  const open = tasks.filter(isOpen);
-  return Object.values(PRIORITIES).sort((left, right) => left.order - right.order).map((priority) => {
-    const items = open.filter((task) => resolvePriority(task.priority).id === priority.id);
-    return { priority, cells: RISK_STATES.map((band) => ({ band, items: items.filter((task) => getStatus(task, today).id === band.id) })) };
-  });
+  const priorities = Object.values(PRIORITIES).sort((left, right) => left.order - right.order);
+  const rows = priorities.map((priority) => ({
+    priority,
+    cells: RISK_STATES.map((band) => ({ band, items: [] }))
+  }));
+  const byPriority = new Map(rows.map((row) => [row.priority.id, new Map(row.cells.map((cell) => [cell.band.id, cell.items]))]));
+  for (const task of tasks) {
+    if (!isOpen(task)) continue;
+    const priorityId = resolvePriority(task.priority).id;
+    const stateId = getStatus(task, today).id;
+    byPriority.get(priorityId)?.get(stateId)?.push(task);
+  }
+  return rows;
 }
 
-/** Etiketlerin bütün görevlerdeki payı; en çok açık iş taşıyan etiket başta gelir. */
+/** Etiketlerin bütün görevlerdeki payı; boş etiket gerçek «Etiketsiz» etiketiyle çakışmaz. */
 export function labelTotals(tasks, today) {
-  return [...groupBy(tasks, (task) => String(task.keyword || '').trim())].map(([label, items]) => {
+  const grouped = groupBy(tasks, (task) => String(task.keyword || '').trim());
+  const emptyLabel = grouped.has('Etiketsiz') ? 'Etiket belirtilmemiş' : 'Etiketsiz';
+  return [...grouped].map(([label, items]) => {
     const late = items.filter((task) => isLate(task, today));
     const done = items.filter((task) => !isOpen(task));
-    return { id: label, label: label || 'Etiketsiz', items, done, late, open: items.length - done.length, rate: percent(done.length, items.length) };
+    return { id: label, label: label || emptyLabel, items, done, late, open: items.length - done.length, rate: percent(done.length, items.length) };
   }).sort((left, right) => right.open - left.open || right.items.length - left.items.length || left.label.localeCompare(right.label, 'tr'));
 }
 
-/** Projelerin yan yana karnesi: sağlık, plana göre fark, zamanında teslim ve çevrim süresi. */
-export function projectScorecard(tasks, today) {
+/** Kısmi erişimli proje kimlikleri (yalnızca yetkili alt küme görünür). */
+export function partialProjectIds(projects = []) {
+  return new Set(
+    (projects || [])
+      .filter((project) => project && (project.accessLevel === 'PARTIAL' || project.schedulingCapability === 'SUPPRESSED_PARTIAL'))
+      .map((project) => String(project.id))
+  );
+}
+
+/** Projelerin yan yana karnesi: sağlık, karşılaştırılabilir plana göre fark, zamanında teslim ve çevrim süresi. */
+export function projectScorecard(tasks, today, projects = []) {
+  const partialIds = partialProjectIds(projects);
   return projectHealth(tasks, today).map((row) => {
     const { onTime, cycle } = periodMeasures(row.items, today);
-    return { ...row, gap: row.done - row.expectedCount, onTime: onTime.rate, delivered: onTime.total, cycle: cycle.average };
+    // Plansız tamamlanan iş planlı gecikmeyi örtmesin: beklenen ve tamamlanan aynı tarihli kümeden karşılaştırılır.
+    const comparable = row.items.filter((task) => Boolean(task.plannedFinish || task.targetFinish));
+    const comparableDone = comparable.filter((task) => !isOpen(task)).length;
+    return {
+      ...row,
+      partial: partialIds.has(String(row.id)),
+      gap: comparable.length ? comparableDone - row.expectedCount : null,
+      comparableCount: comparable.length,
+      onTime: onTime.rate,
+      delivered: onTime.total,
+      cycle: cycle.average,
+      cycleCount: cycle.items.length,
+      cycleExcluded: cycle.excluded
+    };
   });
 }
 

@@ -1,7 +1,8 @@
 'use client';
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DateRangeFilter } from '../../components/DateRangeFilter';
 import { Icons } from '../../components/icons.jsx';
+import { appZoom } from '../../lib/zoom.js';
 import { countUnknownCompletionDates, taskCompletionDate } from '../../scheduling/metrics';
 import { WidgetPage } from '../dashboard/WidgetPage.jsx';
 import { useBoardData } from '../dashboard/useBoardData.js';
@@ -32,15 +33,50 @@ export function ReportsView({ activityView, layout = '', onLayoutChange, widgetS
   const [activityVisited, setActivityVisited] = useState(false);
   const [page, setPage] = useState(REPORT_PAGES[0].id);
   const tabsRef = useRef(null);
+  const moduleRef = useRef(null);
+  const barRef = useRef(null);
   const [filterSlot, setFilterSlot] = useState(null);
   const source = useBoardData();
   const { workspaceTasks: allTasks, today: today_ } = source;
+
+  // Yapışkan rapor şeridi yalnızca içerik için yeterli yükseklik kaldığında sabitlenir;
+  // aksi hâlde sayfa ile birlikte kayar ve odak kaydırma payı sıfırlanır.
+  useLayoutEffect(() => {
+    const container = moduleRef.current;
+    const bar = barRef.current;
+    const workspace = container?.closest('.content');
+    if (!container || !bar || !workspace || typeof ResizeObserver !== 'function') return undefined;
+    const apply = () => {
+      const zoom = appZoom();
+      const barHeight = bar.offsetHeight;
+      const workspaceHeight = workspace.clientHeight;
+      const fits = workspaceHeight > 0 && (barHeight + 220 < workspaceHeight) && (barHeight * zoom < workspaceHeight * zoom * 0.52);
+      const stickyHeight = fits ? barHeight : 0;
+      container.dataset.stickyFits = String(fits);
+      container.style.setProperty('--report-bar-height', `${stickyHeight}px`);
+      workspace.style.setProperty('--reports-sticky-height', stickyHeight ? `${stickyHeight + 12}px` : '0px');
+    };
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(bar);
+    observer.observe(workspace);
+    return () => {
+      observer.disconnect();
+      workspace.style.removeProperty('--reports-sticky-height');
+    };
+  }, [tab]);
 
   // Aralık bütün ölçümlerin ÖNÜNDE uygulanır; her bileşen aynı kümeyi anlatır.
   const [dateRange, setDateRange] = useState({ preset: DEFAULT_DATE_RANGE_PRESET, start: '', end: '' });
   const activeRange = useMemo(() => resolveDateRangeSelection(dateRange, today_), [dateRange, today_]);
   const tasks = useMemo(() => filterTasksByDateRange(allTasks, activeRange), [allTasks, activeRange]);
-  const board = useMemo(() => ({ ...source, tasks, horizonTasks: tasks, navigate: onNavigate }), [source, tasks, onNavigate]);
+  const board = useMemo(() => {
+    const visibleProjectIds = new Set(tasks.map((task) => String(task.projectId)));
+    const historyMissing = visibleProjectIds.size > 0 && Boolean(
+      source.schedule?.warnings?.some((warning) => warning.code === 'HISTORY_REQUIRED' && visibleProjectIds.has(String(warning.projectId)))
+    );
+    return { ...source, tasks, horizonTasks: tasks, historyMissing, navigate: onNavigate };
+  }, [source, tasks, onNavigate]);
 
   const select = (id) => {
     setTab(id);
@@ -61,8 +97,8 @@ export function ReportsView({ activityView, layout = '', onLayoutChange, widgetS
   };
 
   return (
-    <div className="reports-module" data-report-tab={tab}>
-      <div className="report-bar workspace-sticky">
+    <div className="reports-module" data-report-tab={tab} ref={moduleRef}>
+      <div className="report-bar workspace-sticky" ref={barRef}>
         <div className="request-tabs" role="tablist" aria-label="Rapor türü" ref={tabsRef}>
           {REPORT_TABS.map((item) => (
             <button
@@ -117,6 +153,7 @@ const undatedDone = (tasks) => tasks.filter((task) => task.status === 'done' && 
 function ReportHead({ page, onPageChange }) {
   const { tasks, today } = useHome();
   const openDetail = useOpenDetail();
+  const activePageRef = useRef(null);
   const projects = new Set(tasks.map((task) => task.projectId)).size;
   const undated = countUnknownCompletionDates(tasks);
   const unplanned = tasks.filter((task) => !task.plannedFinish).length;
@@ -131,19 +168,26 @@ function ReportHead({ page, onPageChange }) {
             <button
               type="button"
               className="link-button"
-              onClick={(event) => openDetail('Bitiş tarihi girilmemiş tamamlanan görevler', undatedDone(tasks), { current: event.currentTarget }, (board) => undatedDone(board.tasks))}
+              onClick={() => openDetail('Bitiş tarihi girilmemiş tamamlanan görevler', undatedDone(tasks), activePageRef, (board) => undatedDone(board.tasks))}
             >
               {undated} tamamlanan görevin bitiş tarihi yok
             </button>, süre ve teslim oranına girmedi
           </>}
-          {unplanned > 0 && ` · ${unplanned} görevin planlanan bitişi yok, plan karşılaştırmasına girmedi`}
+          {unplanned > 0 && ` · ${unplanned} görevin planlanan bitişi yok, özet ve plan eğrisi karşılaştırmasına girmedi`}
         </p>
       </div>
       <div className="seg" role="group" aria-label="Rapor sayfası">
         {REPORT_PAGES.map((item) => {
           const Icon = Icons[item.icon];
           return (
-            <button key={item.id} type="button" className={page === item.id ? 'active' : ''} aria-pressed={page === item.id} onClick={() => onPageChange(item.id)}>
+            <button
+              key={item.id}
+              ref={page === item.id ? activePageRef : null}
+              type="button"
+              className={page === item.id ? 'active' : ''}
+              aria-pressed={page === item.id}
+              onClick={() => onPageChange(item.id)}
+            >
               <Icon size={14} aria-hidden="true" />
               {item.label}
             </button>

@@ -310,6 +310,7 @@ export function DateInput({
         placeholder={placeholder || hint}
         aria-label={ariaLabel}
         aria-invalid={validationMessage ? true : undefined}
+        data-uncommitted={draft !== formatEditableDate(value) ? '' : undefined}
         title={validationMessage || title}
         onInvalid={(event) => {
           event.preventDefault();

@@ -69,6 +69,27 @@ function LayoutPreview({ items }) {
   return <span className="layout-preview" aria-hidden="true">{items.slice(0, 9).map((item) => <i key={item.id} style={{ gridColumn: `span ${sizeOf(item.size).columns}` }} />)}</span>;
 }
 
+/** Öğeyi dış belgeyi kaydırmadan yalnızca yerel pano kaydırıcısının görünür alanına getirir. */
+function revealInLocalScroller(element, smooth = false) {
+  if (!element) return;
+  const scroller = element.closest('.content, .widget-window');
+  if (!scroller || scroller === document.documentElement || scroller === document.body) return;
+  const style = getComputedStyle(scroller);
+  const padTop = parseFloat(style.scrollPaddingTop) || 0;
+  const padBottom = parseFloat(style.scrollPaddingBottom) || 0;
+  const view = scroller.getBoundingClientRect();
+  const rect = element.getBoundingClientRect();
+  const safeTop = view.top + padTop + 12;
+  const safeBottom = view.bottom - padBottom - 12;
+  let delta = 0;
+  if (rect.top < safeTop) delta = rect.top - safeTop;
+  else if (rect.bottom > safeBottom) delta = rect.bottom - safeBottom;
+  if (!delta) return;
+  const nextTop = Math.max(0, scroller.scrollTop + delta);
+  if (typeof scroller.scrollTo === 'function') scroller.scrollTo({ top: nextTop, behavior: smooth ? 'smooth' : 'auto' });
+  else scroller.scrollTop = nextTop;
+}
+
 /** Düzenleme paneli: hazır düzen, bileşen biçimi ve katalog. */
 function EditPanel({ catalog, page, items, onChange, widgetStyle, onWidgetStyleChange, onUndo, onAdd }) {
   const ready = catalog.matchReadyLayout(items, page);
@@ -80,7 +101,16 @@ function EditPanel({ catalog, page, items, onChange, widgetStyle, onWidgetStyleC
         {READY_LAYOUTS.map((layout) => {
           const layoutItems = catalog.readyLayout(page, layout.id);
           return (
-            <button key={layout.id} type="button" aria-pressed={ready === layout.id} onClick={() => onChange(layoutItems)}>
+            <button
+              key={layout.id}
+              type="button"
+              aria-pressed={ready === layout.id}
+              onClick={(event) => {
+                const button = event.currentTarget;
+                onChange(layoutItems);
+                requestAnimationFrame(() => revealInLocalScroller(button, false));
+              }}
+            >
               <LayoutPreview items={layoutItems.filter((item) => catalog.available(catalog.widgetById(item.id), page))} />
               {layout.label}
             </button>
@@ -123,9 +153,13 @@ export function WidgetBoard({ catalog, views, page, items, editing, onChange, wi
   const [previous, setPrevious] = useState(null);
   const [message, setMessage] = useState('');
   const cleanup = useRef(null);
+  const focusTimer = useRef(null);
   useLayoutEffect(() => {
     if (!editing) setDraggingId(null);
-    return () => cleanup.current?.();
+    return () => {
+      cleanup.current?.();
+      if (focusTimer.current) { clearTimeout(focusTimer.current); focusTimer.current = null; }
+    };
   }, [editing]);
   const latest = useRef(items);
   latest.current = items;
@@ -139,7 +173,19 @@ export function WidgetBoard({ catalog, views, page, items, editing, onChange, wi
     onChange(next);
   };
   const moveTo = (id, targetId) => moveWidget(latest.current, id, latest.current.findIndex((item) => item.id === targetId));
-  const focusGrip = (id) => requestAnimationFrame(() => grid.current?.querySelector(`[data-widget="${id}"] .widget-grip`)?.focus());
+  const focusGrip = (id) => requestAnimationFrame(() => {
+    const grip = grid.current?.querySelector(`[data-widget="${id}"] .widget-grip`);
+    if (!grip) return;
+    grip.focus({ preventScroll: true });
+    revealInLocalScroller(grip, false);
+    if (focusTimer.current) { clearTimeout(focusTimer.current); focusTimer.current = null; }
+    if (!reduced) {
+      focusTimer.current = setTimeout(() => {
+        focusTimer.current = null;
+        if (grip.isConnected && document.activeElement === grip) revealInLocalScroller(grip, false);
+      }, 260);
+    }
+  });
 
   const startDrag = (id) => (event) => {
     if (!editing || event.button || cleanup.current) return;
@@ -236,11 +282,20 @@ export function WidgetBoard({ catalog, views, page, items, editing, onChange, wi
           onChange={change}
           onAdd={(id) => {
             change(catalog.addWidget(items, id));
-            requestAnimationFrame(() => grid.current?.querySelector(`[data-widget="${id}"]`)?.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' }));
+            focusGrip(id);
           }}
           onUndo={previous && ((event) => {
-            event.currentTarget.closest('aside')?.querySelector('.ready-layouts button[aria-pressed="true"], .ready-layouts button')?.focus();
-            onChange(previous); setPrevious(null); setMessage('Son değişiklik geri alındı.'); })}
+            const aside = event.currentTarget.closest('aside');
+            onChange(previous);
+            setPrevious(null);
+            setMessage('Son değişiklik geri alındı.');
+            requestAnimationFrame(() => {
+              const target = aside?.querySelector('.ready-layouts button[aria-pressed="true"], .ready-layouts button');
+              if (!target) return;
+              target.focus({ preventScroll: true });
+              revealInLocalScroller(target, false);
+            });
+          })}
           widgetStyle={widgetStyle}
           onWidgetStyleChange={onWidgetStyleChange}
         />

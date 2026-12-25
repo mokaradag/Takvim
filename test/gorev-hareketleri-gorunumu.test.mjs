@@ -193,7 +193,8 @@ test('tanıtım verisinde hareket sayısı uydurulmaz ve istek gönderilmez', as
 test('oluşturma görünmüyorsa ilk bilinen termin "ilk termin" sayılmaz; tek değer çizilmez', () => {
   const moved = (before, after) => item('x', { parts: [part('targetFinish', 'Termin', before, after)] });
   assert.deepEqual(targetSteps([moved('2', null), moved('1', '2')]).map((step) => [step.value, step.note]), [['1', 'önceki termin'], ['2', 'Ayşe Kaya'], ['boş', 'Ayşe Kaya']]);
-  assert.deepEqual(targetSteps([moved(null, '1')]), []);
+  assert.deepEqual(targetSteps([moved(null, '1')]).map((step) => [step.value, step.note]), [['boş', 'önceki termin'], ['1', 'Ayşe Kaya']]);
+  assert.deepEqual(targetSteps([item('c', { kind: 'created', parts: [part('targetFinish', 'Termin', null, '1')] })]), []);
 });
 
 test('gün başlığı Türkiye gününe göredir; yıl yalnız başka yılda yazılır', () => {

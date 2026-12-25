@@ -102,7 +102,7 @@ export function WidgetWindow({ widget, view, opener, onClose, blocked = false })
   const ref = useRef(null);
   const restoreFocusRef = useRef(opener);
   const selectedTask = useSelectedTask();
-  useModalFocusTrap({ containerRef: ref, initialFocusRef: ref, restoreFocusRef, onClose, blocked: Boolean(selectedTask || blocked) });
+  useModalFocusTrap({ containerRef: ref, initialFocusRef: ref, restoreFocusRef, onClose, enabled: !selectedTask, blocked: Boolean(blocked) });
   const { View } = view;
   const more = view.more?.(model);
   return (

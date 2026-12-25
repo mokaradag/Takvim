@@ -5,7 +5,7 @@ import { richTextSectionText } from '../../../../domain/ai/report/reportRichText
 import { reportCompositionCaptions } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { ReportComponents, sectionFreeComponents, StudioMeasureProvider, studioPartialRefs } from './StudioComponents.jsx';
 import { StageActions } from './StudioFrame.jsx';
-import { formatApprovalTime, revealStudioElement, sectionNumber, studioPendingSections } from './studioModel.js';
+import { formatApprovalTime, revealStudioElement, revealStudioHorizontal, sectionNumber, studioPendingSections } from './studioModel.js';
 import { claimEvidenceCandidates, claimIssueFlags, claimIssueHighlight, claimIssueSection, ClaimIssueHover, ClaimIssueList, ClaimSummary, ClaimTextBlock, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
 
 /**
@@ -76,7 +76,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
   const separate = components.length > 0 && pendingSections.has(section?.kimlik);
   const renderComponents = (position) => separate ? null : <ReportComponents key={`yer-${position}`} layout={section.bilesenler}
     components={components.filter((block) => (block.konum ?? section.bloklar.length) === position)}
-    captions={captions} partialRefs={partialRefs} report={draft.kompozisyon?.rapor} />;
+    captions={captions} partialRefs={partialRefs} report={null} />;
   const meta = section ? metaById.get(section.kimlik) : null;
   const unsaved = pendingSections.has(section?.kimlik);
   const reviewed = isReviewed(section?.kimlik);
@@ -144,6 +144,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
             const itemReviewed = isReviewed(item.kimlik);
             return <li key={item.kimlik}>
               <button type="button" className={`ers-review-item${section?.kimlik === item.kimlik ? ' is-active' : ''}${itemReviewed ? ' is-reviewed' : ''}`}
+                onFocus={(event) => revealStudioHorizontal(event.currentTarget, event.currentTarget.closest('ol'))}
                 onClick={() => { sectionSelection.current += 1; autoAdvance.current = null; setSelected(item.kimlik); setReviewAdvance(''); }}
                 disabled={empty} aria-current={section?.kimlik === item.kimlik ? 'true' : undefined}>
                 <span className="ers-review-check" aria-hidden="true">{itemReviewed ? <Icons.Check size={12} /> : (sectionNumbers.get(item.kimlik) ?? '—')}</span>
@@ -187,7 +188,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
           {separate && <section>
             <strong>Son kayıttaki bileşenler (kaydedilmemiş metinden ayrı)</strong>
             <ReportComponents components={components} layout={savedSection?.bilesenler} captions={captions}
-              partialRefs={partialRefs} report={draft.kompozisyon?.rapor} />
+              partialRefs={partialRefs} report={null} />
           </section>}
           {blocksChanged && <details open={before === after || components.length > 0 || undefined}>
             <summary>Biçimli metinleri karşılaştır</summary>
@@ -245,10 +246,11 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
             aria-label={`İncelenen bölüm ${reviewedCount} / ${reviewable.length}`}>
             <span className="ers-progress-track" aria-hidden="true">{reviewable.map((item) => <i key={item.kimlik} className={isReviewed(item.kimlik) ? 'is-done' : ''} />)}</span>
             <span className="ers-progress-label">{invalid ? 'İnceleme sürdürülemiyor' : approved ? 'Bütün bölümler incelendi ve onaylandı'
-              : waiting ? `${waiting} bölüm inceleme bekliyor` : 'Onaya hazır'}</span>
+              : waiting ? `${waiting} bölüm inceleme bekliyor`
+                : !issuesResolved ? `${openIssues.length} işaretli ${issueNoun} için karar bekleniyor` : 'Onaya hazır'}</span>
           </div>
           <p className="ers-hint">{draft.yapilandirma?.sunum.bilesenler
-            ? 'Sayılar, tablolar ve grafikler sunucu tarafından yetkili kayıtlardan hesaplanır. Anlatıyı, bileşen metinlerini ve etiketleri kaynaklarıyla karşılaştırın.'
+            ? 'Sabit görseller ve tipli ölçüler sunucu tarafından yetkili kayıtlardan hesaplanır. Anlatıyı, Bilgin’in önerdiği tablo metinlerini ve etiketleri kaynaklarıyla karşılaştırın.'
             : 'Her bölümü yetkili kanıtla karşılaştırarak okuyun. Sayılar, tablolar ve grafik sunucunundur; anlatıdaki maddi ifadelerin doğruluğu sizin incelemenizle güvenceye alınır.'}</p>
         </section>
         {sourceWarnings.length > 0 && <section className="ers-review-block" aria-labelledby="ers-review-source-warnings">

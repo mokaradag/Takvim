@@ -59,15 +59,20 @@ export function RelEditor({ task, tasks, wbs = [], onChange, onUpdateTask, onOpe
    *    ve aynı görev ardıl olarak da seçilip döngü kurulabilirdi.
    *  - Bekleyen ardıl taslakları uygulanır.
    */
+  const taskNode = useMemo(
+    () => ({ id: task.id, projectId: task.projectId, deps }),
+    [task.id, task.projectId, deps]
+  );
+
   const graph = useMemo(() => {
     let replaced = false;
     const merged = (tasks || []).map((item) => {
-      if (item.id === task.id) { replaced = true; return task; }
+      if (item.id === taskNode.id) { replaced = true; return taskNode; }
       const draft = successorDrafts.get(item.id);
       return draft ? { ...item, deps: draft } : item;
     });
-    return replaced ? merged : [...merged, task];
-  }, [tasks, task, successorDrafts]);
+    return replaced ? merged : [...merged, taskNode];
+  }, [tasks, taskNode, successorDrafts]);
 
   const others = useMemo(
     () => graph.filter((item) => item.id !== task.id && (!task.projectId || item.projectId === task.projectId)),

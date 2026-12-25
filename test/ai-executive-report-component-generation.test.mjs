@@ -807,11 +807,14 @@ test('vurgu ve liste öğesinin kaynakları düzenleme ve Word aktarımında ken
     const text = paragraphs(document.xml).map((item) => item.text).join(' ');
     const table = freeBlocks(view).find(({ tur }) => tur === 'tablo');
     const note = composition.reportComponentSourceNote(table, new Set(), view.kompozisyon.rapor);
-    assert.equal(note, '');
-    // Kaynaklar bileşende ve kanıt panelinde kalır; belgede ek kaynak kullanımı bir kez, kaynak notunda açıklanır.
+    assert.equal(note, 'Satır 1: Rota kayıtları. Satır 2: yöneticinin sağladığı ek kaynaklar.');
+    // Tekrarlı «Dayanak:» kalıbı gelmez; ancak farklı satır kaynakları ve ek kaynaklı öğeler özlü biçimde korunur.
     assert.deepEqual(table.veri.satirlar.map(({ kanitlar }) => kanitlar.includes('B1')), [false, true]);
-    for (const line of ['Ek değerlendirme', 'Görev durumu', 'Birleşik sonuç']) assert.ok(text.includes(line), line);
-    assert.doesNotMatch(text, /Dayanak:|Satır \d+:/u);
+    assert.ok(text.includes('Ek değerlendirme (yöneticinin sağladığı ek kaynaklar)'));
+    assert.ok(text.includes('Görev durumu') && !text.includes('Görev durumu (Rota kayıtları)'));
+    assert.ok(text.includes('Birleşik sonuç (Rota kayıtları ve yöneticinin sağladığı ek kaynaklar)'));
+    assert.ok(text.includes(note));
+    assert.doesNotMatch(text, /Dayanak:/u);
     assert.match(text, /Kaynak ve Yöntem Notu: .*doğrulanmış Rota kaydı değildir/u);
     assert.equal(gateway.calls.length, 1);
   });
@@ -1092,9 +1095,12 @@ test('sayısal hücre ve satır dayanakları Stüdyo ile Word notuna birlikte gi
     const deps = { ...stack.deps, sourcesFlag: () => true };
     const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: config(), kaynaklar: { ekBilgi: 'Yönetici notu' } } });
     const table = freeBlocks(view).find(({ tur }) => tur === 'tablo');
+    const note = composition.reportComponentSourceNote(table, new Set(), view.kompozisyon.rapor);
     const doc = await exportDocx(deps, await approve(deps, await review(deps, view)));
     assert.ok(table.kaynaklar.includes('B1') && table.kaynaklar.includes('E3'), 'dayanaklar bileşende saklanır');
-    assert.ok(paragraphs(doc.xml).every(({ text }) => !/Dayanak:|Satır \d+:/u.test(text)));
+    assert.match(note, /Satır 1: Rota kayıtları ve yöneticinin sağladığı ek kaynaklar\. Satır 2: Rota kayıtları\./u);
+    assert.ok(paragraphs(doc.xml).some(({ text }) => text.includes(note)));
+    assert.ok(paragraphs(doc.xml).every(({ text }) => !/Dayanak:/u.test(text)));
     assert.ok(paragraphs(doc.xml).some(({ text }) => /^Kaynak ve Yöntem Notu: .*doğrulanmış Rota kaydı değildir/u.test(text)));
   });
 });
@@ -1302,7 +1308,9 @@ test('öznitelikli kart paragraflarında dağılım çubuğu hücrenin iç geni�
     const view = await generate(deps, body);
     assert.deepEqual(componentIssues(view), []);
     const doc = await exportDocx(deps, await approve(deps, await review(deps, view)));
-    for (const width of [3000, 6240]) assert.ok(doc.xml.includes(`<w:tblW w:w="${width}" w:type="dxa"/>`));
+    for (const widthXml of ['<w:tblW w:w="3000" w:type="dxa"/>', '<w:tblW w:w="6240" w:type="dxa"/>']) {
+      assert.ok(doc.xml.includes(widthXml));
+    }
     // Genişliği olmayan kartta sol boşluk tablodan, sağ boşluk hücreden gelir.
     const start = xml.lastIndexOf('<w:tbl>', xml.indexOf('{{G1_DEGER}}'));
     const inherited = xml.slice(0, start) + xml.slice(start).replace('<w:tblW w:type="dxa" w:w="9026"/>', '')

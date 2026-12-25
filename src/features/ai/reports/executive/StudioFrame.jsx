@@ -3,7 +3,7 @@ import React, { createContext, useContext } from 'react';
 import { createPortal } from 'react-dom';
 import { HEPT_PATHS } from '../../../../components/ui';
 import { Icons } from '../../../../components/icons';
-import { STUDIO_STAGES } from './studioModel.js';
+import { revealStudioElement, revealStudioHorizontal, STUDIO_STAGES } from './studioModel.js';
 import { REPORT_TYPE_COVER_LABELS } from './StudioVisuals.jsx';
 
 /**
@@ -68,8 +68,18 @@ export function PanelTabs({ label, prefix, tabs, active, onSelect, activeRef = n
     if (next === null) return;
     event.preventDefault();
     const list = event.currentTarget.closest('[role="tablist"]');
+    const targetId = `${prefix}tab-${tabs[next].id}`;
     onSelect(tabs[next].id);
-    list?.querySelector(`#${prefix}tab-${tabs[next].id}`)?.focus();
+    const tab = list?.querySelector(`#${targetId}`);
+    tab?.focus({ preventScroll: true });
+    const reveal = () => {
+      const current = list?.querySelector(`#${targetId}`);
+      if (!current || document.activeElement !== current) return;
+      revealStudioHorizontal(current, list);
+      revealStudioElement(current);
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(reveal);
+    else reveal();
   };
   return <div className="ers-panel-tabs">
     <div role="tablist" aria-label={label}>{tabs.map(({ id, label: text, icon, count = 0, countLabel, alert = false }, index) => {
