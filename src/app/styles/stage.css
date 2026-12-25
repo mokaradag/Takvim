@@ -312,7 +312,47 @@
   padding: 14px 16px;
 }
 
-/* İlk görev */
+/* İlk görev: seçilen pencere görünümünün örneği */
+.stage-task-preview {
+  /* Bölüm açılıp kapanınca örnek yer değiştirmesin. */
+  align-self: start;
+  max-width: 460px;
+  padding: 18px 22px 14px;
+}
+
+.stage-task-preview > b {
+  display: block;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-strong);
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.stage-task-preview > .is-empty { color: var(--text-muted); }
+
+.stage-task-preview dl { margin: 8px 0 0; }
+
+.stage-task-preview dl > div {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  align-items: center;
+  min-height: 36px;
+}
+
+.stage-task-preview dt { color: var(--text-muted); }
+
+.stage-task-preview dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.stage-task-preview > .plan-details-toggle {
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
 .stage-task {
   width: min(620px, 100%);
   height: 54px;

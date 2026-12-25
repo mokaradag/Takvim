@@ -15,6 +15,7 @@ import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { useAppState } from '../../state/AppStateProvider';
 import { useAllPeople, useAssignmentScopeSicils } from '../../state/hooks';
 import { Stage, StageTitle } from './Stage.jsx';
+import { TaskFormPreview } from './TaskFormPreview.jsx';
 import { greetingForHour, welcomeFirstName } from './welcomeGreeting.js';
 
 const TITLE_ID = 'karsilama-baslik';
@@ -141,30 +142,37 @@ function AppearanceStep({ t, setTweak }) {
   );
 }
 
-function FirstTaskStep({ title, onTitleChange, planDetails, onPlanDetailsChange, available, unavailableReason }) {
+function FirstTaskStep({ title, onTitleChange, planDetails, onPlanDetailsChange, available, unavailableReason, person, today, theme }) {
+  if (!available) {
+    return (
+      <div className="stage-copy">
+        <StageTitle id={TITLE_ID}>Hazırsınız.</StageTitle>
+        <p>{unavailableReason}</p>
+      </div>
+    );
+  }
   return (
-    <div className="stage-copy">
-      <StageTitle id={TITLE_ID}>{available ? 'İlk görevinizi yazın.' : 'Hazırsınız.'}</StageTitle>
-      {available ? (
-        <>
-          <input
-            className="stage-task"
-            value={title}
-            onChange={(event) => onTitleChange(event.target.value)}
-            aria-label="Görev başlığı"
-            placeholder="Örnek: Test ortamı raporunu gönder"
-          />
-          <Options
-            legend="Görev penceresi görünümü"
-            name="gorev-penceresi-gorunumu"
-            value={planDetails}
-            onChange={onPlanDetailsChange}
-            options={TASK_FORM_VIEWS.map(([id, label, icon]) => ({ id, icon, title: label, detail: TASK_FORM_TEXT[id] }))}
-          />
-          <p className="stage-note">Görev penceresi seçtiğiniz görünümle açılır, pencerede de değiştirilir. Şimdi görev yazmak istemezseniz boş bırakın.</p>
-        </>
-      ) : <p>{unavailableReason}</p>}
-    </div>
+    <>
+      <div className="stage-copy">
+        <StageTitle id={TITLE_ID}>İlk görevinizi yazın.</StageTitle>
+        <input
+          className="stage-task"
+          value={title}
+          onChange={(event) => onTitleChange(event.target.value)}
+          aria-label="Görev başlığı"
+          placeholder="Örnek: Test ortamı raporunu gönder"
+        />
+        <Options
+          legend="Görev penceresi görünümü"
+          name="gorev-penceresi-gorunumu"
+          value={planDetails}
+          onChange={onPlanDetailsChange}
+          options={TASK_FORM_VIEWS.map(([id, label, icon]) => ({ id, icon, title: label, detail: TASK_FORM_TEXT[id] }))}
+        />
+        <p className="stage-note">Görünümü görev penceresinde de değiştirebilirsiniz. Şimdi görev yazmak istemezseniz boş bırakın.</p>
+      </div>
+      <TaskFormPreview title={title.trim()} detailed={planDetails} person={person} today={today} theme={theme} />
+    </>
   );
 }
 
@@ -210,7 +218,7 @@ export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onC
       labelledBy={TITLE_ID}
       // İlk adımda iki hat, sonraki her adımda bir hat daha çizilir.
       rings={step + 2}
-      className={step === 1 || step === 2 ? 'has-preview' : ''}
+      className={step === 1 || step === 2 || (step === LAST_STEP && newTask.available) ? 'has-preview' : ''}
       onKeyDown={(event) => {
         if (opening || event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === 'Escape') onClose();
@@ -233,7 +241,7 @@ export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onC
       {step === 0 && <IntroStep greeting={greeting} returning={returning} demoData={demoData} taskState={taskState} />}
       {step === 1 && <FocusStep focus={resolveHomeFocus(t.homeFocus, { isExecutive })} recommended={recommended} onFocusChange={(focus) => setTweak('homeFocus', focus)} theme={t.theme} tasks={tasks} currentUser={currentUser} today={today} />}
       {step === 2 && <AppearanceStep t={t} setTweak={setTweak} />}
-      {step === 3 && <FirstTaskStep title={title} onTitleChange={setTitle} planDetails={!!t.planDetails} onPlanDetailsChange={(value) => setTweak('planDetails', value)} available={newTask.available} unavailableReason={newTask.unavailableReason} />}
+      {step === 3 && <FirstTaskStep title={title} onTitleChange={setTitle} planDetails={!!t.planDetails} onPlanDetailsChange={(value) => setTweak('planDetails', value)} available={newTask.available} unavailableReason={newTask.unavailableReason} person={resolveUserDisplayName(currentUser)} today={today} theme={t.theme} />}
     </Stage>
   );
 }

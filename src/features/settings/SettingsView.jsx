@@ -14,7 +14,7 @@ import { TWEAK_DEFAULTS } from '../../lib/tweaks-defaults';
 import { AiAccessSettings } from '../ai/AiAccessSettings.jsx';
 import { HOME_FOCUSES } from '../dashboard/homeFocus.js';
 import { TASK_FORM_VIEWS } from '../task-detail/taskFormViews.js';
-import { LayoutSettings } from './LayoutSettings.jsx';
+import { LayoutOptions, LayoutSettings } from './LayoutSettings.jsx';
 import { SettingsRow } from './SettingsRow.jsx';
 
 const SECTIONS = [
@@ -179,8 +179,11 @@ export function SettingsView({
               ))}
             </select>
           </SettingsRow>
-          <SettingsRow icon={Icons.Notes} tone="teal" title="Görev penceresi görünümü" desc="Sade’de plan ayrıntıları tek satırlık özetiyle kapalı gelir. Alanlar silinmez, istediğinizde açılır.">
-            <Segmented label="Görev penceresi görünümü" options={TASK_FORM_VIEWS} value={!!t.planDetails} onChange={(value) => setTweak('planDetails', value)} />
+          <SettingsRow icon={Icons.Notes} tone="teal" title="Görev penceresi görünümü" titleId="ayar-gorev-gorunumu" descId="ayar-gorev-gorunumu-aciklama"
+            role="group" aria-labelledby="ayar-gorev-gorunumu" aria-describedby="ayar-gorev-gorunumu-aciklama"
+            desc="Sade’de plan ayrıntıları tek satırlık özetiyle kapalı gelir. Alanlar silinmez, istediğinizde açılır.">
+            <LayoutOptions className="is-pair" options={TASK_FORM_VIEWS.map(([id, label]) => ({ id, label }))} preview={{ false: 'sade', true: 'ayrintili' }}
+              value={!!t.planDetails} onSelect={(value) => setTweak('planDetails', value)} />
           </SettingsRow>
           {/* Biçim, düzenlenebilir tarih alanlarını da kapsar; ayrıştırma iki
               yazımı da kabul eder (bkz. components/dateInputFormat.js). Grafik

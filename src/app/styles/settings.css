@@ -185,6 +185,8 @@
   gap: 16px;
 }
 
+.layout-options.is-pair { grid-template-columns: repeat(2, 104px); }
+
 .layout-options button {
   display: grid;
   justify-items: start;

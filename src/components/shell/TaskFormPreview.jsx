@@ -1,0 +1,29 @@
+import { PlanDetailsToggle } from '../../features/task-detail/taskFields.jsx';
+import { addDays, fmt } from '../../scheduling/dates';
+import { Icons } from '../icons';
+import { Avatar, PriorityIcon } from '../ui';
+
+/** Yeni görev penceresinin küçük örneği; yazılan başlığı ve seçilen görünümü gösterir. */
+export function TaskFormPreview({ title, detailed, person, today, theme }) {
+  const start = fmt(today, 'dd MMM yyyy');
+  const finish = fmt(addDays(today, 7), 'dd MMM yyyy');
+  const rows = [
+    ['Termin', <><Icons.Calendar size={14} />{finish}</>],
+    ['Sorumlular', <><Avatar name={person} size="sm" />{person}</>],
+    ['Öncelik', <><PriorityIcon id="medium" size={13} />Orta</>]
+  ];
+  const plan = [
+    ['Plan', <><Icons.Gantt size={14} />{start} – {finish}</>],
+    ['İş paketi', <><Icons.Hierarchy size={14} />İş paketi seçin</>],
+    ['Kilometre taşı', <><Icons.Diamond size={14} />Kapalı</>]
+  ];
+  const line = ([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>;
+  return (
+    <div className={`stage-preview theme-${theme} stage-task-preview`} aria-hidden="true" inert="">
+      <b className={title ? undefined : 'is-empty'}>{title || 'Yapılacak işi yazın'}</b>
+      <dl>{rows.map(line)}</dl>
+      <PlanDetailsToggle open={detailed} summary={`${start} – ${finish}`} />
+      {detailed && <dl className="composer-plan-fields">{plan.map(line)}</dl>}
+    </div>
+  );
+}
