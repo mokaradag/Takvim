@@ -9,9 +9,9 @@
 # Renkler başında # olmadan altı haneli onaltılık değerdir ve TIRNAK içinde yazılır (003087 sayı değildir).
 
 sema: bilgin-rapor-stili
-surum: "1.3.0"
+surum: "1.4.0"
 durum: yonetici_studyosu      # 4I-D: Yönetici Rapor Stüdyosu bu stil ve şablonla çalışır (4I-E belge zenginleştirme PLANLANDI)
-tarih: "2026-12-01"
+tarih: "2026-12-25"
 
 ilkeler:
   - "Olgusal doğruluk yazımı sınırlar; yazımın yerine geçmez."
@@ -25,13 +25,13 @@ ilkeler:
 sablon:
   kimlik: bilgin-kurumsal-rapor
   dosya: config/ai/bilgin_kurumsal_rapor_sablonu.docx
-  surum: "1.2.0"
+  surum: "1.3.0"
   # Şablonun docProps/custom.xml özellikleri bu değerleri taşır (sürüm uyumu sınanır).
   belge_ozellikleri:
     BilginSablonKimligi: bilgin-kurumsal-rapor
-    BilginSablonSurumu: "1.2.0"
+    BilginSablonSurumu: "1.3.0"
     BilginStilSemasi: bilgin-rapor-stili
-    BilginStilSurumu: "1.3.0"
+    BilginStilSurumu: "1.4.0"
   cekirdek:
     baslik: "Bilgin Kurumsal Yönetici Raporu Şablonu"
     olusturan: "Bilgin Rapor Sistemi"
@@ -44,7 +44,7 @@ sayfa:
   kenar_twip: { ust: 1440, alt: 1440, sol: 1440, sag: 1440 }   # 25,4 mm
   ust_bilgi_twip: 720
   alt_bilgi_twip: 720
-  kapak: { ust_alt_bilgi: yok, zemin: kapak_yedigen }
+  kapak: { ust_alt_bilgi: yok, zemin: kapak_bandi }
   uzunluk:
     birim: sayfa
     kapak_ve_ekler_haric: true
@@ -59,12 +59,15 @@ palet:
   zemin: "FFFFFF"
   # Kurumsal kılavuzdaki yüzde ton adımları: ton = renk × oran + beyaz × (1 − oran).
   tonlar:
-    lacivert: { "80": "33599F", "60": "6683B7", "40": "99ACCF", "20": "CCD6E7" }
+    lacivert: { "80": "33599F", "60": "6683B7", "40": "99ACCF", "20": "CCD6E7", "10": "E6EAF3" }
     turuncu: { "80": "FF784D", "60": "FF9A79", "40": "FFBBA6", "20": "FFDDD2" }
+    camgobegi: { "60": "6AADB3" }
   destek:
     camgobegi: "077780"
     acik_turuncu: "FF8022"
-    acik_gri: "EBEBEE"
+    # Küçük yazıda okunur kalan iki koyu renk; #FF5620 beyaz zeminde yalnızca çizgi ve şekil rengidir.
+    koyu_turuncu: "B8400F"
+    gecikme: "B42318"
   # Okunabilir tipografi için akromatik nötrler (marka rengi değildir; vurgu için kullanılmaz).
   notr:
     metin: "1A1A1A"
@@ -96,32 +99,39 @@ yazi_tipi:
 stiller:
   Normal:               { ad: Normal, tur: paragraf, yazi: govde, boyut: 10.5, renk: metin }
   BilginGovde:          { ad: "Bilgin Gövde", tur: paragraf, yazi: govde, boyut: 10.5, renk: metin, hiza: iki_yana, once: 0, sonra: 7, satir: 1.15 }
-  Heading1:             { ad: "heading 1", tur: paragraf, yazi: baslik, boyut: 15, renk: ana_lacivert, kalin: true, once: 18, sonra: 8, alt_cizgi: lacivert_20, numara_rengi: vurgu_turuncu, numara_bicimi: "01" }
+  # Numara sol kenar boşluğuna asılır; başlık, metin, gösterge ve tablo aynı hizadan başlar.
+  Heading1:             { ad: "heading 1", tur: paragraf, yazi: baslik, boyut: 18, renk: ana_lacivert, kalin: true, once: 22, sonra: 7, numara_rengi: koyu_turuncu, numara_bicimi: "01" }
   Heading2:             { ad: "heading 2", tur: paragraf, yazi: baslik, boyut: 12, renk: ana_lacivert, kalin: true, once: 12, sonra: 4 }
-  BilginEkBasligi:      { ad: "Bilgin Ek Başlığı", tur: paragraf, yazi: baslik, boyut: 15, renk: ana_lacivert, kalin: true, once: 0, sonra: 8, yeni_sayfa: true }
-  Caption:              { ad: caption, tur: paragraf, yazi: govde, boyut: 8.5, renk: ikincil_metin, italik: true, once: 4, sonra: 10 }
-  BilginVurguNotu:      { ad: "Bilgin Vurgu Notu", tur: paragraf, yazi: govde, boyut: 9.5, renk: metin, hiza: iki_yana, once: 6, sonra: 10, golge: acik_gri, sol_cizgi: ana_lacivert }
+  BilginEkBasligi:      { ad: "Bilgin Ek Başlığı", tur: paragraf, yazi: baslik, boyut: 18, renk: ana_lacivert, kalin: true, once: 0, sonra: 3, yeni_sayfa: true }
+  BilginEkAciklamasi:   { ad: "Bilgin Ek Açıklaması", tur: paragraf, yazi: govde, boyut: 9, renk: ikincil_metin, once: 0, sonra: 8 }
+  Caption:              { ad: caption, tur: paragraf, yazi: govde, boyut: 8.5, renk: ikincil_metin, once: 4, sonra: 10 }
+  # Yönetici Değerlendirmesi'nin ilk cümlesi: öne çıkan tespit, etiketsiz ve kutusuz.
+  BilginOneCikanTespit: { ad: "Bilgin Öne Çıkan Tespit", tur: paragraf, yazi: baslik, boyut: 14, renk: ana_lacivert, once: 0, sonra: 8, satir: 1.15 }
+  BilginVurguNotu:      { ad: "Bilgin Vurgu Notu", tur: paragraf, yazi: govde, boyut: 10.5, renk: metin, hiza: iki_yana, once: 6, sonra: 10, sol_cizgi: ana_lacivert }
   BilginListeMaddesi:   { ad: "Bilgin Liste Maddesi", tur: paragraf, yazi: govde, boyut: 10.5, renk: metin, hiza: iki_yana, once: 0, sonra: 4, madde_rengi: ana_lacivert }
   # 4I-D zengin metin: yöneticinin düzenlediği bölümdeki numaralı liste maddesi (numara biçimi "1.", her listede yeniden başlar).
   BilginNumaraliMadde:  { ad: "Bilgin Numaralı Madde", tur: paragraf, yazi: govde, boyut: 10.5, renk: metin, hiza: iki_yana, once: 0, sonra: 4, numara_rengi: ana_lacivert }
   BilginKaynakNotu:     { ad: "Bilgin Kaynak ve Yöntem Notu", tur: paragraf, yazi: govde, boyut: 8.5, renk: ikincil_metin, hiza: iki_yana, once: 12, sonra: 0, ust_cizgi: lacivert_20 }
   BilginSekilAlani:     { ad: "Bilgin Şekil Alanı", tur: paragraf, yazi: govde, boyut: 10.5, renk: ikincil_metin, hiza: orta, once: 6, sonra: 2 }
   BilginTabloMetni:     { ad: "Bilgin Tablo Metni", tur: paragraf, yazi: govde, boyut: 9, renk: metin }
-  BilginTabloBasligi:   { ad: "Bilgin Tablo Başlığı", tur: paragraf, yazi: govde, boyut: 8.5, renk: zemin, kalin: true }
-  BilginGostergeDegeri: { ad: "Bilgin Gösterge Değeri", tur: paragraf, yazi: baslik, boyut: 16, renk: ana_lacivert, kalin: true }
-  BilginGostergeEtiketi: { ad: "Bilgin Gösterge Etiketi", tur: paragraf, yazi: govde, boyut: 8, renk: metin, kalin: true }
-  BilginGostergeAciklamasi: { ad: "Bilgin Gösterge Açıklaması", tur: paragraf, yazi: govde, boyut: 8, renk: ikincil_metin }
-  BilginKapakEtiketi:   { ad: "Bilgin Kapak Etiketi", tur: paragraf, yazi: baslik, boyut: 9, renk: zemin, kalin: true }
+  BilginTabloBasligi:   { ad: "Bilgin Tablo Başlığı", tur: paragraf, yazi: govde, boyut: 8.5, renk: ikincil_metin, kalin: true }
+  # Ek tablosunda proje adı satırlarda yinelenmez; görevler bu grup satırının altında listelenir.
+  BilginTabloGrubu:     { ad: "Bilgin Tablo Grubu", tur: paragraf, yazi: govde, boyut: 10.5, renk: ana_lacivert, kalin: true, once: 8, sonra: 1 }
+  BilginGostergeDegeri: { ad: "Bilgin Gösterge Değeri", tur: paragraf, yazi: baslik, boyut: 24, renk: ana_lacivert, kalin: true }
+  BilginGostergeEtiketi: { ad: "Bilgin Gösterge Etiketi", tur: paragraf, yazi: govde, boyut: 10, renk: metin, kalin: true, once: 0, sonra: 2 }
+  BilginGostergeAciklamasi: { ad: "Bilgin Gösterge Açıklaması", tur: paragraf, yazi: govde, boyut: 9, renk: ikincil_metin, once: 2, sonra: 0 }
   BilginLogoAlani:      { ad: "Bilgin Logo Alanı", tur: paragraf, yazi: govde, boyut: 8, renk: lacivert_20, hiza: sag }
-  BilginKapakTuru:      { ad: "Bilgin Kapak Rapor Türü", tur: paragraf, yazi: baslik, boyut: 10, renk: zemin, kalin: true }
-  BilginKapakBasligi:   { ad: "Bilgin Kapak Başlığı", tur: paragraf, yazi: baslik, boyut: 28, renk: zemin, kalin: true }
-  BilginKapakAltBasligi: { ad: "Bilgin Kapak Alt Başlığı", tur: paragraf, yazi: govde, boyut: 12.5, renk: lacivert_20 }
-  BilginKapakMetaEtiketi: { ad: "Bilgin Kapak Künye Etiketi", tur: paragraf, yazi: govde, boyut: 9, renk: lacivert_20, kalin: true }
-  BilginKapakMetaDegeri: { ad: "Bilgin Kapak Künye Değeri", tur: paragraf, yazi: govde, boyut: 9, renk: zemin }
-  BilginKapakNotu:      { ad: "Bilgin Kapak Notu", tur: paragraf, yazi: govde, boyut: 8.5, renk: lacivert_20 }
-  Header:               { ad: header, tur: paragraf, yazi: govde, boyut: 8, renk: ana_lacivert }
-  Footer:               { ad: footer, tur: paragraf, yazi: govde, boyut: 8, renk: ikincil_metin }
-  BilginTablo:          { ad: "Bilgin Tablo", tur: tablo, baslik_satiri_zemini: ana_lacivert, toplam_satiri_zemini: acik_gri, cizgi: lacivert_20 }
+  # Kapak bandındaki yazılar koyu varyantın renklerini taşır; künye ve not her iki varyantta beyaz alandadır.
+  BilginKapakTuru:      { ad: "Bilgin Kapak Rapor Türü", tur: paragraf, yazi: baslik, boyut: 13, renk: turuncu_40, kalin: true, once: 0, sonra: 8 }
+  BilginKapakBasligi:   { ad: "Bilgin Kapak Başlığı", tur: paragraf, yazi: baslik, boyut: 32, renk: zemin, kalin: true, once: 0, sonra: 0 }
+  BilginKapakAltBasligi: { ad: "Bilgin Kapak Alt Başlığı", tur: paragraf, yazi: govde, boyut: 14, renk: lacivert_20, once: 6, sonra: 0 }
+  BilginKapakDonemi:    { ad: "Bilgin Kapak Dönemi", tur: paragraf, yazi: govde, boyut: 20, renk: zemin, once: 18, sonra: 0 }
+  BilginKapakMetaEtiketi: { ad: "Bilgin Kapak Künye Etiketi", tur: paragraf, yazi: govde, boyut: 10, renk: ikincil_metin, once: 0, sonra: 2 }
+  BilginKapakMetaDegeri: { ad: "Bilgin Kapak Künye Değeri", tur: paragraf, yazi: govde, boyut: 13, renk: metin, kalin: true }
+  BilginKapakNotu:      { ad: "Bilgin Kapak Notu", tur: paragraf, yazi: govde, boyut: 9, renk: ikincil_metin }
+  Header:               { ad: header, tur: paragraf, yazi: govde, boyut: 8.5, renk: ana_lacivert, once: 0, sonra: 12 }
+  Footer:               { ad: footer, tur: paragraf, yazi: govde, boyut: 8.5, renk: ikincil_metin }
+  BilginTablo:          { ad: "Bilgin Tablo", tur: tablo, baslik_cizgisi: ana_lacivert, toplam_cizgisi: ana_lacivert, cizgi: lacivert_20 }   # zemin dolgusu yok
 
 # Raporun sabit omurgası. Numaralı bölümler Heading1 ile (otomatik 01, 02 …) yazılır; sıra değiştirilemez.
 # `yer_tutucular` her bölümün gövdedeki yer tutucularını BELGE SIRASIYLA listeler (üst/alt bilgi hariç).
@@ -131,14 +141,14 @@ yapi:
       baslik: null
       zorunlu: true
       sahip: sunucu
-      yer_tutucular: [KURUM_LOGOSU, RAPOR_TURU, RAPOR_BASLIGI, RAPOR_ALT_BASLIGI, DONEM, KAPSAM, HAZIRLAYAN, BIRIM, HAZIRLANMA_TARIHI, VERI_ANI, KAPAK_NOTU]
+      yer_tutucular: [KURUM_LOGOSU, RAPOR_TURU, RAPOR_BASLIGI, RAPOR_ALT_BASLIGI, DONEM, BIRIM, HAZIRLAYAN, HAZIRLANMA_TARIHI, KAPAK_NOTU]
     - kimlik: yonetici_degerlendirmesi
       baslik: "Yönetici Değerlendirmesi"
       numarali: true
       zorunlu: true
       sahip: model
-      yer_tutucular: [YONETICI_DEGERLENDIRMESI, G1_DEGER, G1_ETIKET, G1_ACIKLAMA, G2_DEGER, G2_ETIKET, G2_ACIKLAMA,
-                      G3_DEGER, G3_ETIKET, G3_ACIKLAMA, G4_DEGER, G4_ETIKET, G4_ACIKLAMA, ONE_CIKAN_TESPIT]
+      yer_tutucular: [ONE_CIKAN_TESPIT, YONETICI_DEGERLENDIRMESI, G1_DEGER, G1_ETIKET, G1_ACIKLAMA, G2_DEGER, G2_ETIKET, G2_ACIKLAMA,
+                      G3_DEGER, G3_ETIKET, G3_ACIKLAMA, G4_DEGER, G4_ETIKET, G4_ACIKLAMA]
     - { kimlik: one_cikan_gelismeler, baslik: "Dönemin Öne Çıkan Gelişmeleri", numarali: true, zorunlu: true, sahip: model, yer_tutucular: [ONE_CIKAN_GELISMELER, SEKIL_1, SEKIL_1_BASLIGI] }
     - kimlik: faaliyetler
       baslik: "Proje Faaliyetleri ve İlerleme"
@@ -171,11 +181,9 @@ yer_tutucular:
   RAPOR_ALT_BASLIGI:        { sahip: kullanici, tur: satir, zorunlu: false }
   KURUM_LOGOSU:             { sahip: sunucu, tur: logo, zorunlu: false }
   DONEM:                    { sahip: sunucu, tur: satir, zorunlu: true }
-  KAPSAM:                   { sahip: sunucu, tur: satir, zorunlu: true }
   HAZIRLAYAN:               { sahip: sunucu, tur: satir, zorunlu: true }
   BIRIM:                    { sahip: sunucu, tur: satir, zorunlu: false }
   HAZIRLANMA_TARIHI:        { sahip: sunucu, tur: satir, zorunlu: true }
-  VERI_ANI:                 { sahip: sunucu, tur: satir, zorunlu: true }
   KAPAK_NOTU:               { sahip: sunucu, tur: satir, zorunlu: false }
   YONETICI_DEGERLENDIRMESI: { sahip: model, tur: anlati, zorunlu: true }
   # G1…G4: en çok dört gösterge kartı (değer, etiket, kısa açıklama); kart kullanılmazsa tablo bütünüyle kaldırılır.
@@ -210,10 +218,10 @@ yer_tutucular:
 
 # Şablonda yer tutucu dışında görünen BÜTÜN metinler (başka metin bulunmaz; kurum adı da yoktur).
 sabit_metinler:
-  kapak: ["YÖNETİM RAPORU", "■", "Rapor Dönemi", "Kapsam", "Hazırlayan", "Birim / Müdürlük", "Hazırlanma Tarihi", "Veri Anı", "Sınıflandırma", "Kurum İçi"]
-  govde: ["Öne Çıkan Tespit:", "Şekil", "Tablo", ":", "Proje", "Dönemde Tamamlanan", "Veri Kapsamı", "Kapsam Toplamı", "Kaynak ve Yöntem Notu:"]
-  ust_bilgi: ["■"]
-  alt_bilgi: ["Kurum İçi Yönetim Raporu", "Sayfa", "/"]
+  kapak: ["Birim / Müdürlük", "Hazırlayan", "Hazırlanma Tarihi", "Sınıflandırma", "Sektör İçi"]
+  govde: ["Şekil", "Tablo", ":", "Proje", "Dönemde Tamamlanan", "Veri Kapsamı", "Kapsam Toplamı", "Kaynak ve Yöntem Notu:"]
+  ust_bilgi: []
+  alt_bilgi: ["Sektör İçi Yönetim Raporu", "Sayfa", "/"]
 
 tablolar:
   donem_gorev_ozeti:
@@ -232,12 +240,13 @@ gorseller:
   grafik_tercihi: yerel_word_grafigi   # önbellekli veriyle DrawingML + gömülü tek sayfalık veri çalışma kitabı (dış bağlantı yok)
   kurallar:
     - "Grafik ve tablo aynı yetkili olgu kümesinden üretilir; model sayı ya da çizim üretmez."
-    - "Her şekil ve tablo numaralı başlık ve dönem taşır; eksik nüfus etiketlenir."
+    - "Şekil ve tablolar numaralı başlık taşır; eksik nüfus etiketlenir. Dönem üst bilgide, kaynak ve yöntem yalnızca Kaynak ve Yöntem Notu'nda yazılır."
+    - "Şekil ya da tablo altına yalnızca okumak için gereken not girer: kısmi görünürlük, kısaltılmış etiket ve rapor döneminden farklı ölçüm dönemi."
     - "Türkçe karakterler korunur; dar sayfa genişliğinde okunabilirlik zorunludur."
     - "Gösterge kartı en fazla dört adettir ve yalnızca anlamlı ölçüler için kullanılır; rapor sayı dökümüne dönüşmez."
     - "Değeri olmayan ölçü sıfır gösterilmez: kart, satır ya da grafik noktası oluşturulmaz."
     - "Farklı nüfus ya da zaman tabanındaki ölçüler (dönem akışı ile veri anı stoku) aynı paydada birleştirilmez."
-  gosterge_kartlari: [tamamlanan, acik, geciken, yaklasan_7_gun]   # G1…G4 sırası; geciken kartı turuncu dikkat rengindedir
+  gosterge_kartlari: [tamamlanan, acik, geciken, yaklasan_7_gun]   # G1…G4 sırası; kutusuz tek şerit, sıfırdan büyük geciken sayısı koyu_turuncu
   sekil_1:
     olcu: acik_gorev_termin_dagilimi
     tanim: >-
@@ -246,39 +255,38 @@ gorseller:
     renkler: { geciken: vurgu_turuncu, yaklasan: camgobegi, diger: ana_lacivert }
   kapak_yedigeni:
     kaynak: src/components/ui.jsx   # HEPT_PATHS — uygulamadaki yetkili yedigen yolları aynen kullanılır
-    renk_eslemesi: { teal: camgobegi, orange: vurgu_turuncu }
-    zemin: ana_lacivert
-    medya: [word/media/kapak-yedigen.svg, word/media/kapak-yedigen.png]
-  # Tek stil sözleşmesi içinde iki dar kapak varyantı: yedigen geometrisi aynıdır, yalnızca zemin ve kapak yazı renkleri değişir.
+    yerlesim: bant_sag_alt          # yedigenin yalnızca bir çeyreği görünür; çizgiler bandın alt ve sağ kenarında biter
+  # Üstte renkli bant, altında turuncu çizgi, sayfanın kalanı beyazdır. Ölçüler sayfanın üst kenarından milimetredir.
+  kapak_bandi: { yukseklik_mm: 177.4, cizgi_mm: 1.6, cizgi: vurgu_turuncu, alt_zemin: zemin }
+  # Tek stil sözleşmesi içinde iki dar kapak varyantı: geometri aynıdır, yalnızca bandın, yedigenin ve bant yazılarının rengi değişir.
   kapak_varyantlari:
     koyu:
       varsayilan: true
-      zemin: ana_lacivert
+      bant: ana_lacivert
+      yedigen: { teal: camgobegi_60, orange: vurgu_turuncu }
       medya: [word/media/kapak-yedigen.svg, word/media/kapak-yedigen.png]
       logo_varyanti: koyu_zemin
     acik:
-      zemin: zemin
+      bant: lacivert_10
+      yedigen: { teal: camgobegi, orange: vurgu_turuncu }
       medya: [word/media/kapak-yedigen-acik.svg, word/media/kapak-yedigen-acik.png]
       logo_varyanti: acik_zemin
-      # Açık zeminde kapak stillerinin yazı renkleri (yalnızca üretilen belgede); şablon koyu varyantı taşır.
+      # Açık bantta kapak stillerinin yazı renkleri (yalnızca üretilen belgede); şablon koyu varyantı taşır.
       stil_renkleri:
-        BilginKapakEtiketi: ana_lacivert
-        BilginKapakTuru: ana_lacivert
+        BilginKapakTuru: koyu_turuncu
         BilginKapakBasligi: ana_lacivert
         BilginKapakAltBasligi: ikincil_metin
-        BilginKapakMetaEtiketi: ana_lacivert
-        BilginKapakMetaDegeri: metin
-        BilginKapakNotu: ikincil_metin
+        BilginKapakDonemi: ana_lacivert
 
 logo:
   uydurma_yasak: true
   varyantlar:
     koyu_zemin:
-      kaynak_ayari: MERGEN_ROTA_COMPANY_LOGO_PATH       # mevcut açık renkli logo (açılış ekranı); lacivert kapakta kullanılır
+      kaynak_ayari: MERGEN_ROTA_COMPANY_LOGO_PATH       # mevcut açık renkli logo (açılış ekranı); lacivert bantta kullanılır
       durum: mevcut
       kullanim: [koyu_kapak]
     acik_zemin:
-      kaynak_ayari: MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGROUND_PATH   # beyaz zemin logosu; dosya henüz sağlanmadı
+      kaynak_ayari: MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGROUND_PATH   # açık zemin logosu; dosya henüz sağlanmadı
       durum: bekleniyor
       kullanim: [acik_kapak, ust_bilgi]
   kaynak_kurallari:
@@ -300,8 +308,8 @@ logo:
     yer_tutucu_metni: yasak
     ikame_gorsel: yasak
     kayit: "Belge özelliklerinde logo durumu 'yok' olarak yazılır (BilginLogoDurumu)."
-    uyumsuz_varyant: "Koyu zemin logosu beyaz zemine, açık zemin logosu lacivert zemine konmaz; logo yeniden renklendirilmez."
-    kabul: "Nihai markalı belge kabulü beyaz zemin logosu sağlanınca yapılır."
+    uyumsuz_varyant: "Koyu zemin logosu açık banda ve beyaz zemine, açık zemin logosu lacivert banda konmaz; logo yeniden renklendirilmez."
+    kabul: "Nihai markalı belge kabulü açık zemin logosu sağlanınca yapılır."
 
 anlati:
   dil: tr-TR

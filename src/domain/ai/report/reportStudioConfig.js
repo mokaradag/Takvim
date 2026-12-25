@@ -51,9 +51,9 @@ export const STUDIO_MODEL_CHOICES = Object.freeze(['otomatik']);
 /** Kaynak ve Yöntem Notu'nun inceleme ve onay durumuna bağlı cümleleri. */
 export function reportApprovalNote(approved, editedCount = 0, components = false, arranged = false) {
   const source = arranged
-    ? 'Sunucu, sabit görselleri ve tipli ölçüleri yetkili Rota kayıtlarından üretir. Özgün bileşen metinleri Bilgin önerisidir. Yönetici rapor düzenini belirlemiştir. Anlatı metni yapay zekâ desteğiyle yazılmış'
+    ? 'Sayılar, tablolar ve grafikler sunucu tarafından yetkili Rota kayıtlarından hesaplanmıştır. Özgün bileşen metinleri Bilgin önerisidir; rapor düzeni, eklenen ölçüler ve değiştirilen başlıklar yöneticinin seçimidir. Anlatı metni yapay zekâ desteğiyle yazılmış'
     : components
-      ? 'Sunucu, sabit görselleri ve tipli ölçüleri yetkili Rota kayıtlarından üretir. Bileşen metinleri, etiketleri ve düzeni Bilgin önerisidir. Anlatı metni yapay zekâ desteğiyle yazılmış'
+      ? 'Sayılar, tablolar ve grafikler sunucu tarafından yetkili Rota kayıtlarından hesaplanmıştır. Bileşen metinleri, etiketleri ve düzeni Bilgin önerisidir. Anlatı metni yapay zekâ desteğiyle yazılmış'
       : 'Sayılar, tablolar ve grafikler sunucu tarafından yetkili kayıtlardan hesaplanmıştır; anlatı metni yapay zekâ desteğiyle yazılmış';
   if (!approved) return source + ' bir taslaktır ve yetkili yönetici incelemesi ve onayı olmadan kesinleşmiş değerlendirme sayılmaz.';
   const edited = editedCount ? ' ve ' + editedCount.toLocaleString('tr-TR') + ' bölümü yönetici tarafından düzenlenmiştir' : '';
