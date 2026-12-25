@@ -39,9 +39,14 @@ const ref = (gonderge) => ({ tur: 'gonderge', gonderge });
 // Word metin alanı genişliği (reportDocx.js ile aynı): grafik genişlik oranı bu değere göre ölçülür.
 const TEXT_WIDTH_EMU = 5731510;
 
-/** WCAG 2.x göreli parlaklık ve karşıtlık oranı (#rrggbb ya da rrggbb). */
+/** WCAG 2.x göreli parlaklık ve karşıtlık oranı (onaltılık veya RGB). */
 function luminance(hex) {
-  const value = hex.replace('#', '');
+  const rgb = hex.match(/^rgb\((\d+) (\d+) (\d+)\)$/u);
+  const value = rgb ? rgb.slice(1).map((part) => {
+    assert.ok(Number(part) <= 255);
+    return Number(part).toString(16).padStart(2, '0');
+  }).join('') : hex.replace('#', '');
+  assert.match(value, /^[a-f\d]{6}$/iu);
   const channel = (offset) => {
     const c = parseInt(value.slice(offset, offset + 2), 16) / 255;
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;

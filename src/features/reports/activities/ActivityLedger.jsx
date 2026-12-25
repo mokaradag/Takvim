@@ -58,11 +58,10 @@ export function ActivityLedger({ items, columns, onOpenHistory }) {
                   </td>
                   <td rowSpan={parts.length}><span className={`activity-kind is-${item.kind}`}><Icon size={13} aria-hidden="true" /> {label}</span></td>
                 </>}
-                <td>{part.label}</td>
+                <td>{part.label}{part.truncated && <p className="activity-note">Bu alanın en az bir değeri kısaltıldı.</p>}</td>
                 <td>{part.before === null ? <Empty /> : <del>{part.before}</del>}</td>
                 <td>
                   {part.after === null ? <Empty /> : <ins>{part.after}</ins>}
-                  {part.truncated && <p className="activity-note">500 karakterlik önizleme.</p>}
                 </td>
               </tr>
             ))}

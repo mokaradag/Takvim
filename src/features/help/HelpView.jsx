@@ -213,12 +213,15 @@ function Summary({ onOpenWelcome }) {
 export function HelpView({ access, onOpenWelcome }) {
   const [section, setSection] = useState('summary');
   const tabRefs = useRef(new Map());
+  const focusedTab = useRef(null);
   // Yetki isteyen sayfanın konusu, gezinmede olduğu gibi yalnızca onu açabilene gösterilir.
   const sections = SECTIONS.filter((item) => canOpenView(item.id, access));
   const activeSection = sections.some((item) => item.id === section) ? section : 'summary';
   const page = CONTENT[activeSection];
   useEffect(() => {
-    if (activeSection !== section) setSection(activeSection);
+    if (activeSection === section) return;
+    if (focusedTab.current === section && document.activeElement === document.body) tabRefs.current.get(activeSection)?.focus();
+    setSection(activeSection);
   }, [activeSection, section]);
 
   // Gezinen sekme durağı, OK TUŞLARIYLA birlikte anlam taşır. Yalnızca
@@ -273,6 +276,8 @@ export function HelpView({ access, onOpenWelcome }) {
               aria-controls="help-tabpanel"
               tabIndex={selected ? 0 : -1}
               className={selected ? 'active' : ''}
+              onFocus={() => { focusedTab.current = item.id; }}
+              onBlur={(event) => { if (event.relatedTarget) focusedTab.current = null; }}
               onKeyDown={onTabKeyDown}
               onClick={() => setSection(item.id)}
             >

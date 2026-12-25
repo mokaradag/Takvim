@@ -452,6 +452,11 @@ function ComponentChart({ component, number, note, partialRefs }) {
   </ComponentFrame>;
 }
 
+function SourceAttribution({ item }) {
+  const label = item.kanitlar.length ? reportSourceLabel(item.kanitlar) : 'Yönetici notu';
+  return label && label !== 'Rota kayıtları' ? <small> ({label})</small> : null;
+}
+
 /** Tek bileşen. Metin bileşenleri belge akışında, veri bileşenleri korumalı çerçevede görünür. */
 export function ReportComponent({ component, entry, captions, partialRefs = new Set(), report = null }) {
   const data = component.veri;
@@ -466,13 +471,13 @@ export function ReportComponent({ component, entry, captions, partialRefs = new 
     case 'numarali_liste': {
       const List = component.tur === 'madde_listesi' ? 'ul' : 'ol';
       return <ComponentFrame component={component} label={REPORT_COMPONENT_TYPE_LABELS[component.tur]}>
-        <List className="ers-rc-list">{data.ogeler.map((item, index) => <li key={index}>{item.metin}</li>)}</List>
+        <List className="ers-rc-list">{data.ogeler.map((item, index) => <li key={index}>{item.metin}<SourceAttribution item={item} /></li>)}</List>
       </ComponentFrame>;
     }
     case 'vurgu_kutusu':
       return <aside className={`ers-callout is-${data.nitelik}`} data-ers-bilesen={component.kimlik} aria-label={`${REPORT_HIGHLIGHT_LABELS[data.nitelik]} vurgusu`}>
         <span className="ers-callout-label">{REPORT_HIGHLIGHT_LABELS[data.nitelik]}</span>
-        <p>{data.metin}{!data.kanitlar.length && <small> (Yönetici notu)</small>}</p>
+        <p>{data.metin}<SourceAttribution item={data} /></p>
       </aside>;
     case 'tablo':
       return <ComponentTable component={component} number={number} note={note} />;

@@ -7,7 +7,7 @@ import { StatusIcon } from '../../components/ui.jsx';
 import { orgKeyParentLabel } from '../../domain/organization/organizationHierarchy.js';
 import { diffDays, fmt, fmtAxisDate, fmtISO } from '../../scheduling/dates/index.js';
 import { taskCompletionDate } from '../../scheduling/metrics/index.js';
-import { HEALTH_LABELS, isLate, isOpen, percent, projectHealth } from '../dashboard/homeMetrics.js';
+import { HEALTH_LABELS, isLate, isOpen, percent, partialProjectIds, projectHealth } from '../dashboard/homeMetrics.js';
 import { sortByDue } from '../dashboard/horizon.js';
 import { UrgencyMatrix, bandPath, linePath, linePlot, PlotGrid, ScrubTip, useScrub } from '../dashboard/widgets/charts.jsx';
 import { HOME_VIEWS, count, share, text } from '../dashboard/widgets/index.jsx';
@@ -15,16 +15,15 @@ import { OnTimeColumns, healthOption } from '../dashboard/widgets/lists.jsx';
 import {
   EmptyNote, StackBar, TaskLine, TaskMark, VIZ_COLOR, rowSegment, useFit, useHome, useOpenDetail, useSize
 } from '../dashboard/widgets/parts.jsx';
-import { personIndexes, taskAssigneeEntries } from '../dashboard/workloadProjection.js';
 import { TaskTablePagination, useTaskTablePagination } from '../tasks/TaskTablePagination.jsx';
 import {
-  completionCurve, cumulativeFlow, cycleTimes, deliveryDelays, labelTotals, monthlyMeasures, partialProjectIds, periodMeasures, projectScorecard, riskByState, weeklyAverage
+  completionCurve, cumulativeFlow, cycleTimes, deliveryDelays, labelTotals, monthlyMeasures, periodMeasures, projectScorecard, riskByState, weeklyAverage
 } from './reportMetrics.js';
 
 /** Küçük eğilim çizgisi: son aylar. Ölçülemeyen ayda çizgi kopar, tek kalan ölçüm nokta olarak gösterilir. */
 function Spark({ values, format }) {
   const known = values.filter((value) => value != null);
-  if (known.length < 2) return null;
+  if (!known.length) return null;
   const low = Math.min(...known);
   const range = Math.max(...known) - low || 1;
   const points = values.map((value, index) => (value == null ? null : [3 + (index / (values.length - 1)) * 82, 25 - ((value - low) / range) * 20]));
@@ -47,8 +46,8 @@ const MEASURE_ICONS = { completion: Icons.Check, onTime: Icons.Target, cycle: Ic
 // diğer ölçüleri (aylık seriler, çevrim süresi vb.) gereksiz yere yeniden hesaplamaz.
 const MEASURE_PICKERS = {
   completion: (home) => home.tasks.filter((task) => !isOpen(task)),
-  onTime: (home) => deliveryDelays(home.tasks).filter((row) => row.days === 0).map((row) => row.task),
-  cycle: (home) => [...cycleTimes(home.tasks)].sort((left, right) => right.days - left.days).map((row) => row.task),
+  onTime: (home) => deliveryDelays(home.tasks, home.today).filter((row) => row.days === 0).map((row) => row.task),
+  cycle: (home) => [...cycleTimes(home.tasks, home.today)].sort((left, right) => right.days - left.days).map((row) => row.task),
   open: (home) => home.tasks.filter(isOpen)
 };
 
@@ -73,7 +72,7 @@ const measureCards = ({ measures, months }) => {
       note: cycle.average == null ? 'Başlangıcı ve bitişi bilinen iş yok' : `En kısa ${cycle.shortest}, en uzun ${cycle.longest} gün`,
       list: 'Süresi ölçülen işler', items: cycle.items, ordered: true,
       spark: { values: months.map((row) => row.cycle), format: (value) => `${value} gün` },
-      about: `Gerçekleşen başlangıçtan gerçekleşen bitişe geçen takvim günü; iki gün de sayılır.${cycle.excluded ? ` Bu iki tarihi bilinmeyen ${cycle.excluded} tamamlanmış iş ortalamaya girmez.` : ''}`
+      about: `Gerçekleşen başlangıçtan gerçekleşen bitişe geçen takvim günü; iki gün de sayılır.${cycle.excluded ? ` Tarihleri eksik, ters veya ileri olan ${cycle.excluded} tamamlanmış iş ortalamaya girmez.` : ''}`
     },
     {
       id: 'open', label: 'Açık iş', value: open.items.length,
@@ -176,13 +175,13 @@ const flowTotal = (day) => day.done + day.progress + day.todo;
 /** Birikimli akış: genişleyen bant, o aşamada iş biriktiğini gösterir. */
 function FlowChart({ model }) {
   const [ref, width, height] = useSize();
-  const { days, excluded } = model.flow;
+  const { days, excluded, future } = model.flow;
   const plot = linePlot({ width, height, span: days.at(-1).offset, high: Math.max(1, ...days.map(flowTotal)) });
   const { point, slider } = useScrub(days, plot);
   if (!flowTotal(days.at(-1))) {
     return (
       <EmptyNote missing>
-        {excluded > 0
+        {future ? `${future} görevin planı henüz başlamadı (${excluded} görev ölçüm dışında).` : excluded > 0
           ? `Plan başlangıcı veya bitiş tarihi bilinen görev yok (${excluded} görev ölçüm dışında).`
           : 'Planı başlamış görev yok.'}
       </EmptyNote>
@@ -208,7 +207,7 @@ const EXPANDED_ROWS_PAGE_SIZE = 50;
 
 function TaskRows({ rows: all, large, empty, line }) {
   const paginate = large && all.length > EXPANDED_ROWS_PAGE_SIZE;
-  const paged = useTaskTablePagination(all, paginate ? all.length : 0, EXPANDED_ROWS_PAGE_SIZE);
+  const paged = useTaskTablePagination(all, paginate, EXPANDED_ROWS_PAGE_SIZE);
   const { ref, rows } = useFit(paginate ? paged.rows : all, { rowHeight: 46, fallback: 6, large });
   if (!all.length) return <EmptyNote>{empty}</EmptyNote>;
   return (
@@ -242,10 +241,17 @@ function disambiguateProjectNames(entries) {
     counts.set(name, (counts.get(name) || 0) + 1);
   }
   const labels = new Map();
+  const used = new Set(counts.keys());
   for (const entry of entries) {
     const name = entry.name || entry.id;
     const code = entry.code || entry.projectCode;
-    labels.set(String(entry.id), counts.get(name) > 1 && code ? `${name} (${code})` : name);
+    let label = name;
+    if (counts.get(name) > 1) {
+      label = `${name} (${code || entry.id})`;
+      for (let i = 1; used.has(label); i += 1) label = `${name} (${entry.id})${i > 1 ? ` · ${i}` : ''}`;
+      used.add(label);
+    }
+    labels.set(String(entry.id), label);
   }
   return labels;
 }
@@ -257,7 +263,7 @@ function ProgressTrack({ row }) {
 /** En çok ilgi isteyen projeler başta; çubuk tamamlananı, dikey çizgi plana göre olması gerekeni gösterir. */
 function AttentionList({ model, large }) {
   const openDetail = useOpenDetail();
-  const { ref, rows } = useFit(model.rows, { rowHeight: 58, fallback: 5, large });
+  const { ref, rows } = useFit(model.rows, { rowHeight: (width) => width <= 320 ? 84 : 58, fallback: 5, large });
   const labels = useMemo(() => disambiguateProjectNames(model.rows), [model.rows]);
   if (!model.rows.length) return <EmptyNote missing>Bu kapsamda proje yok.</EmptyNote>;
   return (
@@ -284,10 +290,6 @@ function AttentionList({ model, large }) {
 
 const gapText = (gap) => (gap === 0 ? 'Planında' : `${Math.abs(gap)} iş ${gap < 0 ? 'geride' : 'önde'}`);
 const unknown = <span className="is-quiet" aria-label="Hesaplanamıyor">—</span>;
-const scorecardHealthOption = (id) => (id === 'partial'
-  ? { label: 'Kısmi görünüm', icon: <Icons.Info size={13} aria-hidden="true" /> }
-  : healthOption(id));
-
 /** Proje karnesi: her ölçü yan yana; her sütun sıralanır ve süzülür. */
 function Scorecard({ model }) {
   const { today, projects = [] } = useHome();
@@ -313,10 +315,10 @@ function Scorecard({ model }) {
       )
     },
     {
-      key: 'health', label: 'Durum', type: 'multi', value: (row) => (row.partial ? 'partial' : row.health), order: ['risk', 'watch', 'partial', 'good'], options: scorecardHealthOption,
+      key: 'health', label: 'Durum', type: 'multi', value: (row) => (row.partial ? 'partial' : row.health), order: ['risk', 'watch', 'partial', 'good'], options: healthOption,
       render: (row) => {
         const key = row.partial ? 'partial' : row.health;
-        const opt = scorecardHealthOption(key);
+        const opt = healthOption(key);
         return <span className="with-mark">{opt.icon}{opt.label}</span>;
       }
     },
@@ -383,19 +385,6 @@ function LabelTotals({ model, large }) {
   );
 }
 
-/** Görünmeyen sorumlulara atanmış açık görev sayısını kanonik assigneeCount üzerinden hesaplar. */
-function countHiddenAssignedOpenTasks(tasks, people) {
-  const indexes = personIndexes(people);
-  let hidden = 0;
-  for (const task of tasks) {
-    if (!isOpen(task)) continue;
-    const total = Number(task.assigneeCount);
-    if (!Number.isFinite(total) || total <= 0) continue;
-    if (total > taskAssigneeEntries(task, indexes).length) hidden += 1;
-  }
-  return hidden;
-}
-
 /** Aynı adlı kişi veya birim satırlarını kanonik anahtar/üst birimle ayırt eder. */
 function disambiguatePersonRows(rows) {
   const counts = new Map();
@@ -418,16 +407,6 @@ function disambiguateUnitRows(rows) {
 }
 
 /** Açık görevlerin kapsadığı kısmi erişimli proje sayısını döndürür. */
-function countSuppressedOpenProjects(tasks, projects) {
-  const partialIds = partialProjectIds(projects);
-  const openProjects = new Set(tasks.filter(isOpen).map((task) => String(task.projectId)));
-  let suppressedCount = 0;
-  for (const id of openProjects) {
-    if (partialIds.has(id)) suppressedCount += 1;
-  }
-  return { suppressedCount, totalOpenProjects: openProjects.size };
-}
-
 const reused = (id, view) => ({ ...HOME_VIEWS[id], ...view });
 const FLOW_LEGEND = [...FLOW_BANDS].reverse().map((band) => [band.key, band.label]);
 
@@ -437,7 +416,7 @@ export const REPORT_VIEWS = Object.freeze({
     bare: true,
     View: MeasureStrip,
     select: ({ tasks, today }) => {
-      const shared = { delays: deliveryDelays(tasks), cycles: cycleTimes(tasks) };
+      const shared = { delays: deliveryDelays(tasks, today), cycles: cycleTimes(tasks, today) };
       return {
         measures: periodMeasures(tasks, today, shared),
         months: monthlyMeasures(tasks, today, 6, shared)
@@ -462,6 +441,7 @@ export const REPORT_VIEWS = Object.freeze({
     select: ({ tasks, today }) => ({ flow: cumulativeFlow(tasks, today) }),
     finding: ({ flow }) => {
       const last = flow.days.at(-1);
+      if (!flowTotal(last) && flow.future) return `${flow.future} görevin planı henüz başlamadı (${flow.excluded} görev ölçüm dışında)`;
       if (!flowTotal(last) && flow.excluded > 0) return `Ölçülebilen görev yok (${flow.excluded} görev tarih eksikliğiyle hariç)`;
       const base = `Bugün ${last.progress} iş sürüyor, ${last.todo} iş başlamayı bekliyor`;
       return flow.excluded > 0 ? `${base} (${flow.excluded} görev ölçüm dışında)` : base;
@@ -494,7 +474,7 @@ export const REPORT_VIEWS = Object.freeze({
   slipped: {
     View: SlippedList,
     fluid: true,
-    select: ({ tasks }) => ({ rows: deliveryDelays(tasks).filter((row) => row.days > 0).sort((left, right) => right.days - left.days) }),
+    select: ({ tasks, today }) => ({ rows: deliveryDelays(tasks, today).filter((row) => row.days > 0).sort((left, right) => right.days - left.days) }),
     finding: ({ rows }) => (rows.length ? `${rows.length} iş terminini aşarak bitti` : 'Terminini aşan teslim yok'),
     more: ({ rows }) => ({ title: 'Terminini aşan teslimler', items: rows.map((row) => row.task) }),
     about: 'Gerçekleşen bitişi termininden sonra olan işler, en uzun gecikmeden başlayarak.'
@@ -508,6 +488,7 @@ export const REPORT_VIEWS = Object.freeze({
     finding: ({ rows, undatedCount }, { today }) => {
       const next = rows.find((row) => diffDays(row.date, today) >= 0);
       if (next) return undatedCount ? `Sıradaki ${fmtAxisDate(next.date)}: ${next.task.task} (+${undatedCount} tarihsiz)` : `Sıradaki ${fmtAxisDate(next.date)}: ${next.task.task}`;
+      if (rows.length) return `${rows.length} kilometre taşı gecikti${undatedCount ? ` (+${undatedCount} tarihsiz)` : ''}`;
       return undatedCount ? `Tarihli kilometre taşı yok (${undatedCount} tarihsiz açık)` : 'Sırada kilometre taşı yok';
     }
   }),
@@ -573,54 +554,14 @@ export const REPORT_VIEWS = Object.freeze({
     more: ({ tasks }) => ({ title: 'Geciken işler', items: tasks }),
     about: 'Termini geçmiş ve tamamlanmamış işler, en eski terminden başlayarak.'
   },
-  critical: reused('critical', {
-    select: (home) => {
-      const base = HOME_VIEWS.critical.select(home);
-      const { suppressedCount } = countSuppressedOpenProjects(home.tasks, home.projects);
-      return { ...base, suppressedCount };
-    },
-    finding: ({ rows, historyMissing, openCount, suppressedCount }) => {
-      if (historyMissing) return 'Kritik yol için eski görevleri yükleyin';
-      if (!openCount) return 'Kritik yolda açık iş yok';
-      if (!rows.length) return suppressedCount > 0 ? 'Kritik yol bu yetkiyle değerlendirilemiyor' : 'Kritik yol hesaplanamadı';
-      const critical = rows.filter((row) => row.critical).length;
-      const suffix = suppressedCount > 0 ? ` (${suppressedCount} kısmi erişimli proje hariç)` : '';
-      return (critical ? `${critical} açık iş kritik yolda` : 'Kritik yolda açık iş yok') + suffix;
-    }
-  }),
-  dependencies: reused('dependencies', {
-    select: (home) => {
-      const base = HOME_VIEWS.dependencies.select(home);
-      const { suppressedCount, totalOpenProjects } = countSuppressedOpenProjects(home.tasks, home.projects);
-      return { ...base, suppressedCount, allSuppressed: totalOpenProjects > 0 && suppressedCount === totalOpenProjects };
-    },
-    finding: ({ risks, suppressedCount, allSuppressed }) => {
-      if (allSuppressed && !risks.length) return 'Bağımlılık ağı bu yetkiyle değerlendirilemiyor';
-      const broken = risks.filter((risk) => risk.early).length;
-      const suffix = suppressedCount > 0 ? ` (${suppressedCount} kısmi erişimli proje hariç)` : '';
-      if (broken) return `${broken} işte çakışan bağımlılık var${suffix}`;
-      return (risks.length ? `${risks.length} açık işin bitmemiş öncülü var` : 'Bitmemiş öncülü olan açık iş yok') + suffix;
-    }
-  }),
+  critical: HOME_VIEWS.critical,
+  dependencies: HOME_VIEWS.dependencies,
   hygiene: HOME_VIEWS.hygiene,
   scorecard: {
     View: Scorecard,
     fluid: true,
     select: ({ tasks, today, projects }) => ({ rows: projectScorecard(tasks, today, projects) }),
-    finding: ({ rows }) => {
-      if (!rows.length) return 'Bu kapsamda proje yok';
-      const fullRows = rows.filter((row) => !row.partial);
-      const partialCount = rows.length - fullRows.length;
-      const comparable = fullRows.filter((row) => row.gap != null);
-      const behind = comparable.filter((row) => row.gap < 0).length;
-      if (behind) return `${comparable.length} tam erişimli projenin ${behind} tanesi planının gerisinde${partialCount ? ` (${partialCount} kısmi erişim hariç)` : ''}`;
-      if (!comparable.length) return partialCount ? `${partialCount} proje kısmi erişimle görünüyor; tam plan durumu hesaplanamaz` : 'Plan karşılaştırması yapılabilen proje yok';
-      return partialCount
-        ? `Tam erişimli ${comparable.length} proje planında (${partialCount} kısmi erişim hariç)`
-        : comparable.length < fullRows.length
-          ? `Karşılaştırılabilen ${comparable.length}/${fullRows.length} proje planında`
-          : 'Bütün projeler planında';
-    },
+    finding: HOME_VIEWS.health.finding,
     legend: [['is-done', 'Tamamlanan'], ['is-tick', 'Plana göre']],
     about: 'Plana göre: planlanan bitişi veya termini olan görevlerde bugüne kadar bitmesi gereken iş ile biten iş arasındaki fark. Kısmi erişimli projeler tam proje sağlığı olarak değerlendirilmez.'
   },
@@ -650,53 +591,19 @@ export const REPORT_VIEWS = Object.freeze({
     legend: [['is-done', 'Tamamlanan'], ['is-tick', 'Plana göre']],
     about: 'Geciken görev payı en yüksek projeler başta. Payı %30’u aşan proje riskli, %10’u aşan dikkat gerektirir; kısmi erişimli projeler ayrıca işaretlenir.'
   },
-  health: reused('health', {
-    select: ({ tasks, today, projects }) => {
-      const partialIds = partialProjectIds(projects);
-      return { rows: projectHealth(tasks, today).map((row) => ({ ...row, partial: partialIds.has(String(row.id)) })) };
-    },
-    finding: ({ rows }) => {
-      if (!rows.length) return 'Bu kapsamda proje yok';
-      const fullRows = rows.filter((row) => !row.partial);
-      const partialCount = rows.length - fullRows.length;
-      const behind = fullRows.filter((row) => row.done < row.expectedCount).length;
-      if (behind) return `${behind} proje planının gerisinde${partialCount ? ` (${partialCount} kısmi erişim hariç)` : ''}`;
-      return fullRows.length
-        ? (partialCount ? `Tam erişimli ${fullRows.length} proje planında (${partialCount} kısmi erişim hariç)` : 'Projeler planında')
-        : `${partialCount} proje kısmi erişimle görünüyor`;
-    },
-    table: ({ rows }) => ({
-      rows,
-      columns: [
-        text('name', 'Proje', (row) => row.name),
-        share('progress', 'Tamamlanan', (row) => row.progress),
-        share('expected', 'Plana göre', (row) => row.expected),
-        count('late', 'Geciken', (row) => row.overdue.length),
-        {
-          key: 'health', label: 'Durum', type: 'multi',
-          value: (row) => (row.partial ? 'partial' : row.health),
-          order: ['risk', 'watch', 'partial', 'good'],
-          options: scorecardHealthOption,
-          render: (row) => {
-            const opt = scorecardHealthOption(row.partial ? 'partial' : row.health);
-            return <span className="with-mark">{opt.icon}{opt.label}</span>;
-          }
-        }
-      ]
-    })
-  }),
+  health: HOME_VIEWS.health,
   workload: reused('workload', {
     select: (home) => {
       const base = HOME_VIEWS.workload.select(home);
       return {
         rows: disambiguatePersonRows(base.rows),
-        hiddenAssignedCount: countHiddenAssignedOpenTasks(home.tasks, home.people)
+        hiddenAssignedCount: base.hiddenAssignedCount
       };
     },
     finding: ({ rows, hiddenAssignedCount }) => {
-      if (!rows.length) return hiddenAssignedCount > 0 ? `Kişi kırılımı ölçülemiyor (${hiddenAssignedCount} gizli sorumlu görev)` : 'Atanmış açık iş yok';
+      if (!rows.length) return hiddenAssignedCount > 0 ? `Kişi kırılımı ölçülemiyor (${hiddenAssignedCount} görevde gizli sorumlu)` : 'Atanmış açık iş yok';
       const base = `En yoğun ${rows[0].name}, ${rows[0].items.length} açık iş`;
-      return hiddenAssignedCount > 0 ? `${base} (+${hiddenAssignedCount} gizli sorumlu)` : base;
+      return hiddenAssignedCount > 0 ? `${base} (${hiddenAssignedCount} görevde gizli sorumlu)` : base;
     }
   }),
   units: reused('units', {
@@ -704,14 +611,14 @@ export const REPORT_VIEWS = Object.freeze({
       const base = HOME_VIEWS.units.select(home);
       return {
         rows: disambiguateUnitRows(base.rows),
-        hiddenAssignedCount: countHiddenAssignedOpenTasks(home.tasks, home.people)
+        hiddenAssignedCount: base.hiddenAssignedCount
       };
     },
     finding: ({ rows, hiddenAssignedCount }) => {
-      if (!rows.length) return hiddenAssignedCount > 0 ? `Birim kırılımı ölçülemiyor (${hiddenAssignedCount} gizli sorumlu görev)` : 'Atanmış açık iş yok';
+      if (!rows.length) return hiddenAssignedCount > 0 ? `Birim kırılımı ölçülemiyor (${hiddenAssignedCount} görevde gizli sorumlu)` : 'Atanmış açık iş yok';
       const worst = [...rows].sort((left, right) => right.late.length - left.late.length)[0];
       const base = worst?.late.length ? `En çok geciken: ${worst.name}, ${worst.late.length}` : 'Birimlerde geciken iş yok';
-      return hiddenAssignedCount > 0 ? `${base} (${hiddenAssignedCount} gizli sorumlu hariç)` : base;
+      return hiddenAssignedCount > 0 ? `${base} (${hiddenAssignedCount} görevde gizli sorumlu)` : base;
     }
   }),
   labels: {

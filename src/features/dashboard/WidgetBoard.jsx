@@ -1,5 +1,6 @@
 'use client';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { appZoom } from '../../lib/zoom.js';
 import { Icons } from '../../components/icons.jsx';
 import { Segmented } from '../../components/Segmented.jsx';
 import { useReducedMotion } from '../../hooks/useReducedMotion.js';
@@ -79,13 +80,14 @@ function revealInLocalScroller(element, smooth = false) {
   const padBottom = parseFloat(style.scrollPaddingBottom) || 0;
   const view = scroller.getBoundingClientRect();
   const rect = element.getBoundingClientRect();
-  const safeTop = view.top + padTop + 12;
-  const safeBottom = view.bottom - padBottom - 12;
+  const scale = appZoom();
+  const safeTop = view.top + (padTop + 12) * scale;
+  const safeBottom = view.bottom - (padBottom + 12) * scale;
   let delta = 0;
   if (rect.top < safeTop) delta = rect.top - safeTop;
   else if (rect.bottom > safeBottom) delta = rect.bottom - safeBottom;
   if (!delta) return;
-  const nextTop = Math.max(0, scroller.scrollTop + delta);
+  const nextTop = Math.max(0, scroller.scrollTop + delta / scale);
   if (typeof scroller.scrollTo === 'function') scroller.scrollTo({ top: nextTop, behavior: smooth ? 'smooth' : 'auto' });
   else scroller.scrollTop = nextTop;
 }

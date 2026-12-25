@@ -30,7 +30,6 @@
   box-shadow: var(--shadow-lg);
   container: composer / inline-size;
   animation: composer-in .18s cubic-bezier(.2, .8, .2, 1);
-  transition: width .22s cubic-bezier(.2, .8, .2, 1);
 }
 
 @keyframes composer-in {

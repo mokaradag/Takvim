@@ -71,9 +71,9 @@ test('Stüdyo araması seçimin durumunu, düzenlenen bölümü ve geri alma ge�
     rapor: {}, sunum: { kartlar: [], kaynakNotu: '' }, iddialar: [], kanitlar: [],
     tasinabilirBolumler: ['faaliyetler', 'riskler'],
     kompozisyon: { rapor: { donem: { baslangic: '2026-11-02', bitis: '2026-11-08' } },
-      bolumler: [{ kimlik: 'riskler', bloklar: [{ kimlik: 'riskler:tablo.1', tur: 'tablo', icerik: 'bilesen', kaynaklar: ['B1'],
+      bolumler: [{ kimlik: 'riskler', bloklar: [{ kimlik: 'riskler:tablo.1', tur: 'tablo', icerik: 'bilesen', kaynaklar: ['E1'],
         veri: { baslik: 'Durum', sutunlar: [{ tur: 'metin', kimlik: 'not', baslik: 'Not' }],
-          satirlar: [{ hucreler: [{ tur: 'metin', metin: 'Beklemede' }], kanitlar: ['B1'] }] } }] }] },
+          satirlar: [{ hucreler: [{ tur: 'metin', metin: 'Beklemede' }], kanitlar: ['E1'] }] } }] }] },
     bolumler: initialDoc.bolumler.map(({ kimlik }) => ({ kimlik, baslik: kimlik, kanitlar: [], aciklamalar: [] }))
   };
   const announcements = [];
@@ -534,7 +534,9 @@ test('kayıt bekleyen yönetici metni önceki yazar beyanını ve ek kaynağı g
     assert.match(evidence(), /Açık görev: 2/u);
     assert.doesNotMatch(evidence(), /Önceki tutar/u);
     assert.match(evidence(), /Sabit bileşen dayanağı/u);
-    assert.doesNotMatch(view.host.querySelector('.ers-callout').textContent, /Dayanak|ek kaynak/u, 'dayanak belge yüzeyine yazılmaz');
+    const callout = view.host.querySelector('.ers-callout').textContent;
+    assert.doesNotMatch(callout, /Dayanak|Önceki tutar|Sabit bileşen dayanağı/u, 'dayanak metni belge yüzeyine yazılmaz');
+    assert.match(callout, /yöneticinin sağladığı ek kaynaklar/u, 'sabit bileşenin kaynak türü görünür kalır');
 
     await act(async () => { await new Promise(requestAnimationFrame); });
     click(button('Geri al', view.host));

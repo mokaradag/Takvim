@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useMemo, useState } from 'react';
+import { useReportScopeKey } from '../../state/hooks/index.js';
 import { Icons } from '../../components/icons';
 import { KpiTaskModal } from './KpiTaskModal.jsx';
 import { WidgetBoard } from './WidgetBoard.jsx';
@@ -17,7 +18,11 @@ import { HomeProvider } from './widgets/parts.jsx';
  * @param {string} props.page kataloğun sayfası; her sayfanın düzeni ayrı saklanır
  * @param {React.ReactNode} props.head başlık ve sayfa seçimi; `useHome` ile aynı veriyi okuyabilir
  */
-export function WidgetPage({ data, catalog, views, page, head, layout, onLayoutChange, widgetStyle: stylePreference, onWidgetStyleChange }) {
+export function WidgetPage(props) {
+  return <WidgetScope key={useReportScopeKey()} {...props} />;
+}
+
+function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange, widgetStyle: stylePreference, onWidgetStyleChange }) {
   const [editing, setEditing] = useState(false);
   const [detail, setDetail] = useState(null);
   const [enlarged, setEnlarged] = useState(null);

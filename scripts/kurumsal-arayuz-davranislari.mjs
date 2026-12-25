@@ -2329,10 +2329,13 @@ async function inceleOnaylaIndir(page, cikti, ad, basliklar, { sonBilesen = fals
     assert.ok(baslik, 'Word belgesinde Ek A başlığı yer almalı.');
     const govde = [...baslik.parentElement.children];
     const tablo = govde.slice(govde.indexOf(baslik) + 1).find((node) => node.localName === 'tbl');
-    const [sutunlar, ...satirlar] = children(tablo, 'w:tr');
+    const [proje, sutunlar, ...satirlar] = children(tablo, 'w:tr');
+    for (const satir of [proje, sutunlar]) {
+      assert.ok(child(child(satir, 'w:trPr'), 'w:tblHeader'), 'Ek A proje ve sütun başlıkları her sayfada yinelenmeli.');
+    }
     assert.deepEqual(children(sutunlar, 'w:tc').map(metin), ['Görev', 'Durum', 'Gecikme', 'Hedef bitiş', 'Gerçekleşen'],
       'Ek A başlığından sonraki tablo görev sütunlarını içermeli.');
-    assert.equal(stil(child(child(satirlar[0], 'w:tc'), 'w:p')), 'BilginTabloGrubu', 'Ek A görevleri proje satırı altında gruplanmalı.');
+    assert.equal(stil(child(child(proje, 'w:tc'), 'w:p')), 'BilginTabloGrubu', 'Ek A görevleri proje satırı altında gruplanmalı.');
     assert.ok(satirlar.some((satir) => metin(child(satir, 'w:tc')) === ekGorevi),
       'Ek A tablosunda beklenen sentetik görev satırı bulunmalı.');
   }

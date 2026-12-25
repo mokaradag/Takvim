@@ -6,23 +6,13 @@ import { EMPTY_TASK_ACTIVITY_DATA as EMPTY, taskActivityQueryViewState } from '.
 
 const RELATIVE_PERIODS = new Set(['today', 'yesterday', 'week']);
 
-/** Doğrulanmış oturum ve proje erişim özeti: yetki daraldığında önbelleği geçersiz kılar. */
-export function activitySessionKey(session) {
-  if (!session) return '';
-  const access = Array.isArray(session.projectAccess)
-    ? session.projectAccess.map((entry) => `${entry?.projectId ?? entry?.id ?? ''}:${entry?.accessLevel ?? entry?.level ?? ''}`).sort().join(',')
-    : '';
-  return `${session.dataMode || ''}|${session.user?.id ?? ''}|${session.user?.employeeNo ?? ''}|${access}`;
-}
-
 /** `loaded`: gösterilen sayı bu sorgunun yanıtıdır. Hatalı ya da gönderilmemiş sorguda sıfır "hareket yok" demek değildir. */
 export function useTaskActivities(query, enabled, { todayKey = '' } = {}) {
   const session = useSessionContext();
   const actual = session?.dataMode === 'actual';
   const requestKey = JSON.stringify(query);
-  const authKey = activitySessionKey(session);
   const dayKey = RELATIVE_PERIODS.has(query?.period) ? todayKey : '';
-  const cacheKey = `${authKey}|${dayKey}|${requestKey}`;
+  const cacheKey = `${dayKey}|${requestKey}`;
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState({ key: '', data: EMPTY, loading: false, error: null });
   useEffect(() => {

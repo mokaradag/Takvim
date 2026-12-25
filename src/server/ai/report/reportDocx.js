@@ -1616,7 +1616,7 @@ function sourceNote(pkg, facts, { label: scope, projectCodes }, options = {}) {
   const period = pkg.istek.donem;
   sentences.push(`Bu rapor ${formatRange(period.baslangic, period.bitis)} dönemini kapsar; ${formatInstant(pkg.veri_ani)} veri anındaki ${LIST.format(sources)} kullanılarak hazırlanmıştır.`);
   sentences.push(`Rapor kapsamı: ${scope}.`);
-  sentences.push('Tamamlanan görev sayıları gerçekleşen bitişi rapor dönemindeki işleri; açık, geciken, yaklaşan ve gerçekleşen bitişi bilinmeyen tamamlanmış görev sayıları veri anını gösterir.');
+  sentences.push('Tamamlanan görevler, tamamlanma hareketinin tarihine göre döneme alınır. Böyle bir kayıt yoksa gerçekleşen bitiş kullanılır. Açık, geciken, yaklaşan ve gerçekleşen bitişi bilinmeyen tamamlanmış görev sayıları veri anını gösterir.');
   if (isOngoingReportPeriod(pkg)) sentences.push('Rapor dönemi veri anında sürmektedir; dönem ölçüleri yalnızca veri anına kadar olan kayıtları kapsar.');
   if (!hasNotes) sentences.push('Görev notları bu rapora dahil edilmemiştir.');
   sentences.push(reportApprovalNote(options.onay === 'onaylandi', options.duzenlenenBolumler?.length, options.bilesenli, Boolean(options.yerlesim)));

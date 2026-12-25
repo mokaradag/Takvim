@@ -160,6 +160,7 @@ export function completedStages({ draft = null, stage, invalid = null }) {
 export function draftStatus({ draft, doc, savedDoc = draft?.belge, invalid = null, generating = false, dirtyConfig = false }) {
   if (generating) return { etiket: 'Oluşturuluyor', ton: 'bilgi' };
   if (invalid?.kind === 'expired') return { etiket: 'Süresi doldu', ton: 'uyari' };
+  if (invalid?.pending) return { etiket: 'Doğrulanıyor', ton: 'bilgi' };
   if (invalid) return { etiket: 'Geçersiz', ton: 'hata' };
   if (!draft) return { etiket: 'Taslak yok', ton: 'notr' };
   if (doc && doc !== savedDoc) return { etiket: 'Kaydedilmemiş değişiklik', ton: 'uyari' };

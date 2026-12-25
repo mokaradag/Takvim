@@ -101,14 +101,15 @@ export function WidgetWindow({ widget, view, opener, onClose, blocked = false })
   const [table, setTable] = useState(false);
   const ref = useRef(null);
   const restoreFocusRef = useRef(opener);
+  const resumeFocusRef = useRef(null);
   const selectedTask = useSelectedTask();
-  useModalFocusTrap({ containerRef: ref, initialFocusRef: ref, restoreFocusRef, onClose, enabled: !selectedTask, blocked: Boolean(blocked) });
+  useModalFocusTrap({ resumeFocusRef, containerRef: ref, initialFocusRef: ref, restoreFocusRef, onClose, enabled: !selectedTask, blocked: Boolean(blocked) });
   const { View } = view;
   const more = view.more?.(model);
   return (
     <div className="schedule-modal-layer" hidden={Boolean(selectedTask)}>
       <button type="button" className="schedule-modal-backdrop" aria-label={`${name} penceresini kapat`} tabIndex={-1} onClick={onClose} />
-      <section ref={ref} className={`widget-window${view.fluid || table ? ' is-fluid' : ''}`} role="dialog" aria-modal="true" aria-labelledby="widget-window-title" tabIndex={-1}>
+      <section onFocusCapture={(event) => { resumeFocusRef.current = event.target; }} ref={ref} className={`widget-window${view.fluid || table ? ' is-fluid' : ''}`} role="dialog" aria-modal="true" aria-labelledby="widget-window-title" tabIndex={-1}>
         <header className="widget-head">
           <div><h3 id="widget-window-title">{name}</h3><p>{finding}</p></div>
           {more?.items.length > 0 && <button type="button" className="btn ghost sm" onClick={(event) => home.openDetail(more.title, more.items, { current: event.currentTarget }, (next) => view.more(view.select(next)).items)}><Icons.Table size={13} aria-hidden="true" /> Ayrıntılı liste</button>}

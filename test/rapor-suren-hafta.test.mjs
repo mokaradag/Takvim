@@ -83,3 +83,22 @@ test('Bu hafta ilk ve seçili kısayoldur; Haftalık seçilince yine o gelir', (
     assert.deepEqual(secili(), ['Bu hafta']);
   } finally { view.unmount(); }
 });
+
+test('özel döneme veya karşılaştırmalı haftaya geçiş son kapalı haftayı seçer', () => {
+  const options = { yapiBasliklari: { appendixHeading: 'Ek A' }, modeller: [{ kimlik: 'otomatik' }],
+    kapsam: { ekip: [{ deger: 'tum_ekip', etiket: 'Bütün ekibim' }] } };
+  const now = Date.parse(PAZAR);
+  const view = mountConfigureStage({ initialConfig: ayarla(), options, now });
+  try {
+    click(view.host.querySelector('input[value="ozel"]'));
+    assert.equal(view.host.querySelector('[aria-label="Raporlama dönemi başlangıcı"]').value, '2026-10-26');
+    assert.equal(view.host.querySelector('[aria-label="Raporlama dönemi bitişi"]').value, '2026-11-01');
+  } finally { view.unmount(); }
+  const initialConfig = ayarla({ rapor_turu: 'aylik', karsilastirma: 'onceki_donem' });
+  delete initialConfig.istek.donem;
+  const monthly = mountConfigureStage({ initialConfig, options, now });
+  try {
+    click(monthly.host.querySelector('input[value="haftalik"]'));
+    assert.equal(monthly.host.querySelector('.ers-period.is-active').firstChild.textContent, 'Geçen hafta');
+  } finally { monthly.unmount(); }
+});

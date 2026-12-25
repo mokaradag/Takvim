@@ -34,9 +34,11 @@ function placePanel(menu) {
   const availableWidth = Math.max(0, right - left) / scale;
   panel.style.maxWidth = `${availableWidth}px`;
   panel.dataset.stacked = String(availableWidth < 520);
+  const top = Math.max(8, menu.closest('.content')?.getBoundingClientRect().top ?? 8);
+  panel.style.maxHeight = `${Math.max(0, window.innerHeight - top - 8) / scale}px`;
   const box = panel.getBoundingClientRect();
   const dx = Math.max(left - box.left, Math.min(0, right - box.right));
-  const dy = Math.max(8 - box.top, Math.min(0, window.innerHeight - box.bottom - 8));
+  const dy = Math.max(top - box.top, Math.min(0, window.innerHeight - box.bottom - 8));
   panel.style.translate = `${dx / scale}px ${dy / scale}px`;
 }
 

@@ -829,7 +829,9 @@ export function reportComponentSourceNote(component, partialRefs = new Set(), re
       if (!groups.has(label)) groups.set(label, []);
       groups.get(label).push(index + 1);
     });
-    if (groups.size > 1) {
+    if (groups.size === 1 && !groups.has('Rota kayıtları')) {
+      notes.push(`Kaynak: ${groups.keys().next().value}.`);
+    } else if (groups.size > 1) {
       for (const [label, rows] of groups) notes.push(`Satır ${rows.join(', ')}: ${label}.`);
     }
   }

@@ -61,7 +61,8 @@ export const HiddenRowsContext = createContext(null);
 export function useFit(rows, { rowHeight, fallback, large = false, reserved = 0, autoHeight = false }) {
   const report = useContext(HiddenRowsContext);
   const [ref, width, height] = useSize();
-  const count = large ? rows.length : Math.min(rows.length, fitRows(height && !autoHeight ? Math.max(rowHeight, height - reserved) : 0, rowHeight, fallback));
+  const unit = typeof rowHeight === 'function' ? rowHeight(width) : rowHeight;
+  const count = large ? rows.length : Math.min(rows.length, fitRows(height && !autoHeight ? Math.max(unit, height - reserved) : 0, unit, fallback));
   const hidden = rows.length - count;
   useLayoutEffect(() => {
     report?.(hidden);
@@ -120,7 +121,10 @@ export function TaskMark({ title, items, find, summary, label, className = '', s
       wrapperClass={`viz-mark ${className}`}
       wrapperStyle={style}
       title={title}
-      items={sortByDue(items)}
+      items={items}
+      sortItems={sortByDue}
+      closeOnScroll
+      cardClass="widget-task-tip"
       limit={HOVER_LIMIT}
       summary={summary}
       hideListHead

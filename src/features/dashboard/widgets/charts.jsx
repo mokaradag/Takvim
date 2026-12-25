@@ -135,7 +135,7 @@ export function StatusChart({ model }) {
 
 /** Kişi ya da birim başına açık iş yükü. */
 export function LoadChart({ model, large, renderHead }) {
-  const { ref, rows } = useFit(model.rows, { rowHeight: 42, fallback: 6, large });
+  const { ref, rows } = useFit(model.rows, { rowHeight: (width) => width <= 380 ? 52 : 42, fallback: 6, large });
   const peak = Math.max(1, ...rows.map((row) => row.items.length));
   if (!model.rows.length) {
     if (model.hiddenAssignedCount > 0) {
@@ -144,8 +144,8 @@ export function LoadChart({ model, large, renderHead }) {
     return <EmptyNote>Atanmış açık iş yok.</EmptyNote>;
   }
   return (
-    <div className="widget-fill" ref={ref}>
-      <ul className="viz-rows">
+    <div className="widget-fill">
+      <ul className="viz-rows" ref={ref}>
         {rows.map((row) => (
           <li key={row.id}>
             {renderHead(row)}
@@ -155,7 +155,7 @@ export function LoadChart({ model, large, renderHead }) {
         ))}
       </ul>
       {model.hiddenAssignedCount > 0 && (
-        <p className="activity-note">Kimliği görünmeyen sorumlular içeren {model.hiddenAssignedCount} açık görev kırılımda yer almaz.</p>
+        <p className="activity-note">{model.hiddenAssignedCount} açık görevde yalnızca görünen sorumlular sayılır.</p>
       )}
     </div>
   );
@@ -190,7 +190,7 @@ const healthItems = (row) => row.members.flatMap((item) => item.overdue.length ?
 
 function healthPoints(rows) {
   const points = new Map();
-  // Sağlık sıralamasında ilk proje en yüksek riski taşır.
+  // Sıralama risk düzeyine göredir. Kısmi erişim tam proje hükmü vermez.
   for (const row of rows) {
     const key = [row.expected, row.progress].join('/');
     if (!points.has(key)) points.set(key, { ...row, members: [], overdue: [], items: [] });
@@ -200,14 +200,16 @@ function healthPoints(rows) {
     point.items.push(...row.items);
   }
   return Array.from(points.values(), (point) => ({
-    ...point, name: point.members.map((row) => row.name).join(', ')
+    ...point,
+    health: point.members.find((row) => !row.partial)?.health ?? 'partial',
+    name: point.members.map((row) => row.name).join(', ')
   }));
 }
 
 /** Plana göre beklenen ile gerçekleşen tamamlanma. Köşegenin altı planın gerisidir. */
 export function HealthChart({ model }) {
   const [ref, width, height] = useSize();
-  const rows = healthPoints(model.rows);
+  const rows = healthPoints(model.rows.filter((row) => row.expected != null));
   const left = 38;
   const plotWidth = width - left - 12;
   const plotHeight = height - 36;
@@ -215,7 +217,7 @@ export function HealthChart({ model }) {
   const x = (value) => left + (value / peak) * plotWidth;
   const y = (value) => 8 + plotHeight - (value / peak) * plotHeight;
   const narrow = width < 380;
-  if (!rows.length) return <EmptyNote missing>Bu kapsamda proje yok.</EmptyNote>;
+  if (!rows.length) return <EmptyNote missing>{model.rows.length ? 'Plan karşılaştırması yapılamıyor.' : 'Bu kapsamda proje yok.'}</EmptyNote>;
   return (
     <div className="viz" ref={ref}>
       {width > 0 && <>
@@ -231,17 +233,18 @@ export function HealthChart({ model }) {
         </svg>
         {rows.map((row) => {
           const multi = row.members.length > 1;
+          const risk = HEALTH_LABELS[row.health] ?? 'Kısmi görünüm';
           const singleStatus = row.partial ? 'Kısmi görünüm' : HEALTH_LABELS[row.health];
           const label = multi
-            ? `${row.members.length} proje (${row.name}): tamamlanan yüzde ${row.progress}, plana göre yüzde ${row.expected}, en yüksek risk: ${HEALTH_LABELS[row.health]}`
+            ? `${row.members.length} proje (${row.name}): tamamlanan yüzde ${row.progress}, plana göre yüzde ${row.expected}, en yüksek risk (tam erişim): ${risk}`
             : `${row.name}: tamamlanan yüzde ${row.progress}, plana göre yüzde ${row.expected}, ${singleStatus}`;
           const tipRows = multi
             ? [
               ['Tamamlanan', `%${row.progress}`],
               ['Plana göre', `%${row.expected}`],
-              ['En yüksek risk', HEALTH_LABELS[row.health]],
+              ['En yüksek risk (tam erişim)', risk],
               ...row.members.map((member) => [
-                member.name,
+                `${member.name} (${member.code || member.id})`,
                 `${member.overdue.length}/${member.items.length} geciken · ${member.partial ? 'Kısmi görünüm' : HEALTH_LABELS[member.health]}`
               ])
             ]
@@ -336,11 +339,11 @@ function countTicks(low, high, parts = 4) {
 
 /** Çizgi grafiğinin çizim alanı: değer ve gün konumları, sayı ekseni ve yatay çizgiler. */
 export function linePlot({ width, height, span, low = 0, high }) {
-  const left = 38;
   const right = width - 8;
   const top = 12;
   const plot = Math.max(40, height - top - 26);
   const ticks = countTicks(low, high, plot < 150 ? 2 : 4);
+  const left = Math.max(38, labelWidth(String(ticks.at(-1))) + 12);
   const y = (value) => top + plot - ((value - ticks[0]) / (ticks.at(-1) - ticks[0])) * plot;
   return { left, right, top, bottom: top + plot, ticks, x: (offset) => left + (offset / span) * (right - left), y };
 }
@@ -474,7 +477,7 @@ function CurveLabels({ points, now, plot, offCurve }) {
   const planned = { key: 'planned', value: now.planned, text: `Plan ${now.planned}` };
   const actual = { key: 'actual', value: now.actual, text: `Tamamlanan ${now.actual}` };
   const [upper, lower] = now.actual <= now.planned ? [planned, actual] : [actual, planned];
-  const full = `${actual.text} (+${offCurve} tarihi belirsiz)`;
+  const full = `${actual.text} (+${offCurve} çizgi dışında)`;
   const room = plot.right - x - 8;
   if (offCurve && room >= labelWidth(full)) actual.text = full;
   const onLeft = x - plot.left - 8 >= labelWidth(upper.text);

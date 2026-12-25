@@ -13,18 +13,26 @@ const PANEL_ID = 'yeni-gorev-plan';
  * bileşenlerle ve aynı yetkiyle görünür.
  */
 export function ComposerPlan({
-  task, tasks, wbs, wbsOptions, wbsAtRoot, canChooseWbs, canManageStructure, canManageRecurrence, projects, calendars, calendar,
+  task, tasks, wbs, wbsButtonRef, successorCount, generateSeries, wbsOptions, wbsAtRoot, canChooseWbs, canManageStructure, canManageRecurrence, projects, calendars, calendar,
   warnings, open, isSaving, onToggle, onChange, onUpdateRelatedTask, onPrepareSeries
 }) {
   const shared = { task, isSaving, onChange };
   return (
     <div className="composer-plan">
-      <PlanDetailsToggle open={open} controls={PANEL_ID} summary={planDetailsSummary(task, wbs, { status: true })} onToggle={onToggle} />
+      <PlanDetailsToggle open={open} controls={PANEL_ID} summary={planDetailsSummary(task, wbs, { status: true, successorCount, generateSeries })}
+        onToggle={(event) => {
+          const button = event.currentTarget;
+          onToggle();
+          requestAnimationFrame(() => {
+            if (button === document.activeElement) button.scrollIntoView({ block: 'nearest' });
+          });
+        }} />
       {open && (
         <div className="composer-plan-fields" id={PANEL_ID}>
           <DatesSection {...shared} projects={projects} calendars={calendars} calendar={calendar} warnings={warnings} />
           <WorkSection
             {...shared}
+            wbsButtonRef={wbsButtonRef}
             wbsOptions={wbsOptions}
             canChooseWbs={canChooseWbs}
             note={wbsAtRoot ? 'Seçilmezse görev projenin kök düzeyinde açılır.' : null}

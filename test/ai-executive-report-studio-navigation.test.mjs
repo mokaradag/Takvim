@@ -233,6 +233,7 @@ function studioClient(t, owner, fetcher) {
   return {
     get, find, stage: () => studio.render().props['data-stage'], select: (stage) => get('onSelect').onSelect(stage),
     beforeUnload: (event) => listeners.get('beforeunload')(event),
+    activate(active) { studio.render({ ...wrapper.output.props, active }); },
     remount() { studio.unmount(); mount(); }
   };
 }
@@ -3547,5 +3548,51 @@ test('geciken kart yanıtı açılan taslağın güncel kapsamını ve üretim s
     }
     sync(session(4, old.belgeler[0].kapsam));
     assert.equal(studio.get('onGenerate').hasDraft, false);
+  });
+});
+
+test('süren kendi kaydına dönüşte doğrulama yazımı bekler ve sonraki düzenleme yeni sürümle kaydedilir', { timeout: 10000 }, async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const draft = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const draftId = draft.kimlik;
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    let reads = 0;
+    const studio = studioClient(t, 'kendi-kaydina-donus', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: draftId }] });
+      if (init.method === 'PATCH') {
+        started.resolve();
+        await release.promise;
+        return Response.json({ durum: await saveStudioDraft({ draftId, deps, body: JSON.parse(init.body) }) });
+      }
+      reads += 1;
+      return Response.json({ taslak: await readStudioDraft({ draftId, deps }) });
+    });
+    await setImmediate();
+    const edit = (text) => {
+      const editor = studio.get('onDocChange');
+      const doc = structuredClone(editor.doc);
+      doc.bolumler[0].bloklar[0].parcalar[0].metin = text;
+      editor.onDocChange(doc);
+      return editor.flushSave();
+    };
+    const saving = edit('İlk değişiklik.');
+    await started.promise;
+    try {
+      studio.activate(false);
+      studio.activate(true);
+      assert.equal(reads, 1);
+      assert.equal(Boolean(studio.find((node) => node.props?.title === 'Taslak kullanılamıyor')), false);
+    } finally {
+      release.resolve();
+      await saving;
+    }
+    await setImmediate();
+    assert.equal(reads, 2);
+    assert.equal(studio.get('onDocChange').draft.surum, draft.surum + 1);
+    await edit('İkinci değişiklik.');
+    assert.equal((await readStudioDraft({ draftId, deps })).surum, draft.surum + 2);
   });
 });

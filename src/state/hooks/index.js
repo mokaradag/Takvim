@@ -80,6 +80,23 @@ export function useNotificationSummary() { return useAppState().notificationSumm
  * oturumundan gelir; tarayıcı bu değeri uyduramaz.
  */
 export function useCurrentUser() { return useAppState().currentUser; }
+/** Raporun yerel durumu yalnız aynı yetkili görünümde yeniden kullanılabilir. */
+export function useReportScopeKey() {
+  const { session, projects = [], tasks = [] } = useAppState();
+  return useMemo(() => {
+    if (!session) return '';
+    const partial = new Set(projects.filter((project) => project.accessLevel === 'PARTIAL'
+      || project.schedulingCapability === 'SUPPRESSED_PARTIAL').map((project) => String(project.id)));
+    return JSON.stringify([
+      session.dataMode, session.currentUser?.id, session.currentUser?.employeeNo,
+      session.isSystemAdmin, session.isExecutive,
+      session.projectAccess?.map(({ projectId, accessLevel, reasons }) => [projectId, accessLevel, reasons]),
+      projects.map(({ id, accessLevel }) => [id, accessLevel]),
+      partial.size ? tasks.filter((task) => partial.has(String(task.projectId))).map(({ projectId, id }) => [projectId, id]) : []
+    ]);
+  }, [session, projects, tasks]);
+}
+
 export function useSessionContext() { return useAppState().session; }
 export function useSelectedTask() { return useAppState().selectedTask; }
 export function useTaskCreationDraft() { return useAppState().taskCreationDraft; }

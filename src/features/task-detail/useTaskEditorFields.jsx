@@ -292,7 +292,7 @@ export function useTaskEditorFields({
 
   // Kurum dışı personel seçimi bu kayıt işlemine aittir; kalıcı bir tercih oluşturmaz.
   const assignmentRequests = useAssignmentRequestDraft({
-    assignmentScopeOnly, canManageAssignees, draft: requestDraft, onChange: onRequestDraftChange
+    assignmentScopeOnly, canManageAssignees, assigned: task.assigneeIds, draft: requestDraft, onChange: onRequestDraftChange
   });
 
   return {

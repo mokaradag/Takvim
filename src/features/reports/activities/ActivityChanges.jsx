@@ -11,12 +11,11 @@ function Change({ part }) {
   const cleared = part.before !== null && part.after === null && part.field !== 'assigneeIds';
   return (
     <span className="activity-change">
-      <span className="activity-field">{part.label}</span>
+      <span className="activity-field">{part.label}{part.truncated && ' (kısaltılmış alan)'}</span>
       {part.before !== null && <del><span className="sr-only">önceki değer </span>{part.before}</del>}
       {part.before !== null && (part.after !== null || cleared) && <Icons.ChevronRight size={12} aria-hidden="true" />}
       {part.after !== null && <ins><span className="sr-only">yeni değer </span>{part.after}</ins>}
       {cleared && <span className="activity-empty">boş</span>}
-      {part.truncated && <span className="activity-empty">(kısaltılmış önizleme)</span>}
     </span>
   );
 }
@@ -47,7 +46,13 @@ export function ActivityChanges({ item }) {
         <div className={`activity-changes${folds && !open ? ' is-folded' : ''}`}>
           {(open ? parts : parts.slice(0, VISIBLE_PARTS)).map((part, index) => <Change key={index} part={part} />)}
           {folds && (
-            <button type="button" className="activity-more" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+            <button type="button" className="activity-more" aria-expanded={open} onClick={(event) => {
+              const button = event.currentTarget;
+              setOpen((value) => !value);
+              requestAnimationFrame(() => {
+                if (button === document.activeElement) button.scrollIntoView({ block: 'nearest' });
+              });
+            }}>
               {open ? <Icons.ChevronUp size={12} aria-hidden="true" /> : <Icons.ChevronDown size={12} aria-hidden="true" />}
               {open ? 'Daralt' : hidden > 0 ? `${hidden} alan daha` : hasTruncated ? 'Önizlemeyi genişlet' : 'Tamamını göster'}
             </button>

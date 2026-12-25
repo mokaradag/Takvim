@@ -4,7 +4,7 @@ import { submitAssignmentCoordination } from '../../data/api/assignmentCoordinat
 import { NO_ASSIGNMENT_REQUEST } from '../assignment-coordination/useAssignmentRequestDraft.js';
 import { scheduleRequestItems } from '../schedule-change/scheduleRequestQueryState.js';
 import { useScheduleRequestQuery } from '../schedule-change/useScheduleRequestQuery.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   useAllPeople, useAllProjects, useAllTasks, useAssignmentScopeSicils, useCalendars, useTaskAssignmentScope, useCurrentUser,
   useScheduleRequests, useSelectedTask, useTaskCreationDraft, useTaskActions
@@ -40,7 +40,15 @@ function TaskEditor({
   const requestPending = requestDraft.requested.length > 0;
   const requestRef = useRef(false);
   useEffect(() => { requestRef.current = requestPending; }, [requestPending]);
-  const [dirty, setDirty] = useState(false);
+  const [edits, setEdits] = useState(pendingRef.current);
+  const replaceEdits = (next) => {
+    pendingRef.current = next;
+    setEdits(next);
+  };
+  const editedTasks = useMemo(() => edits.size ? tasks.map((item) => {
+    const edit = edits.get(item.id);
+    return edit ? { ...item, ...edit.patch } : item;
+  }) : tasks, [tasks, edits]);
   const saveRef = useRef(null);
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -79,8 +87,7 @@ function TaskEditor({
     if (isCreating && taskId === task.id) {
       return Promise.resolve(updateTaskDraft(taskId, patch)).then((result) => {
         if (result?.ok && patch.projectId && patch.projectId !== task.projectId) {
-          pendingRef.current.clear();
-          setDirty(false);
+          replaceEdits(new Map());
         }
         return result;
       });
@@ -101,14 +108,15 @@ function TaskEditor({
       setSaveError(access.message);
       return Promise.resolve(projectWriteFailure('task/update', access));
     }
+    const next = new Map(pendingRef.current);
     if (taskId === task.id && patch.projectId && patch.projectId !== displayTask.projectId) {
-      for (const id of pendingRef.current.keys()) if (id !== task.id) pendingRef.current.delete(id);
+      for (const id of next.keys()) if (id !== task.id) next.delete(id);
     }
     const original = tasks.find((item) => item.id === taskId);
     const entry = { id: taskId, version: previous?.version || original?.version, patch: combined };
-    if (Object.keys(taskEditorPatch(original, combined)).length) pendingRef.current.set(taskId, entry);
-    else pendingRef.current.delete(taskId);
-    setDirty(pendingRef.current.size > 0);
+    if (Object.keys(taskEditorPatch(original, combined)).length) next.set(taskId, entry);
+    else next.delete(taskId);
+    replaceEdits(next);
     if (taskId === task.id) setDisplayTask((current) => ({ ...current, ...entry.patch }));
     setSaveError(null);
     return Promise.resolve({ ok: true, value: entry, staged: true });
@@ -159,9 +167,8 @@ function TaskEditor({
         });
       }
       if (result?.ok) {
-        pendingRef.current.clear();
+        replaceEdits(new Map());
         seriesRef.current = false;
-        setDirty(false);
         setGenerateSeries(false);
         const requestResult = await submitAssignmentRequest(
           isCreating ? result.value?.id : task.id,
@@ -209,13 +216,10 @@ function TaskEditor({
     onUpdate,
     onSave,
     isSaving: saving,
-    hasUnsavedChanges: dirty || generateSeries || requestPending,
+    hasUnsavedChanges: edits.size > 0 || generateSeries || requestPending,
     saveError,
     // Bekleyen ilişki düzenlemeleri kaydedilmeden önce de listede görünür.
-    tasks: pendingRef.current.size ? tasks.map((item) => {
-      const edit = pendingRef.current.get(item.id);
-      return edit ? { ...item, ...edit.patch } : item;
-    }) : tasks,
+    tasks: editedTasks,
     requestDraft,
     onRequestDraftChange: setRequestDraft,
     onUpdateRelatedTask: onUpdate,
@@ -223,7 +227,7 @@ function TaskEditor({
   };
   const close = (leave) => () => {
     if (saveRef.current) return;
-    pendingRef.current.clear();
+    pendingRef.current = new Map();
     seriesRef.current = false;
     requestRef.current = false;
     return leave();
@@ -235,6 +239,8 @@ function TaskEditor({
       <TaskComposer
         {...common}
         task={task}
+        successorCount={edits.size}
+        generateSeries={generateSeries}
         onClose={close(cancelTaskDraft)}
         newTask={newTask}
         creator={{ ...currentUser, createdAt: creationDraft?.createdAt }}
@@ -296,9 +302,8 @@ function TaskEditor({
       onProposeSchedule={submitScheduleChange}
       onOpenTask={openTask}
       onRevert={() => {
-        pendingRef.current.clear();
+        replaceEdits(new Map());
         seriesRef.current = false;
-        setDirty(false);
         setGenerateSeries(false);
         setRequestDraft(NO_ASSIGNMENT_REQUEST);
         setSaveError(null);

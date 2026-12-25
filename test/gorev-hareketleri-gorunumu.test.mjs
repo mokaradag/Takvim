@@ -207,3 +207,22 @@ test('bilinmeyen düzen tercihi Akış’a döner', () => {
   assert.equal(resolveActivityView('defter'), 'defter');
   assert.equal(resolveActivityView('kart'), 'akis');
 });
+
+test('oturum veya kısmi görev kapsamı değişince açık geçmiş ve önceki sorgu anında kaldırılır', async (t) => {
+  const projects = [{ id: 'p', accessLevel: 'PARTIAL' }];
+  const state = { session: { dataMode: 'actual', currentUser: { id: 'a' } }, projects, tasks: [{ projectId: 'p', id: 'gorev' }] };
+  const previous = globalThis.fetch;
+  globalThis.fetch = async (url) => Response.json(answer(new URL(String(url), 'http://localhost')));
+  const view = mountDom(TaskActivitiesView, {}, state);
+  t.after(() => { view.unmount(); globalThis.fetch = previous; });
+  for (const change of [{ session: { ...state.session, currentUser: { id: 'b' } } }, { tasks: [{ projectId: 'p', id: 'iki' }] }, { projects: [] }]) {
+    await wait();
+    click(button('Donanım teslimi', view.host));
+    await wait();
+    assert.ok(document.querySelector('.task-history'));
+    Object.assign(state, change);
+    view.render({});
+    assert.equal(document.querySelector('.task-history'), null);
+    assert.doesNotMatch(view.host.textContent, /Ayşe Kaya|Donanım teslimi/);
+  }
+});

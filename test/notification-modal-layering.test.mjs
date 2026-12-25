@@ -1121,3 +1121,21 @@ test('kabukta kullanıcı değişince eski Bilgin portalı, taslak ve bekleyen o
   assert.equal(document.querySelector('.rota-assistant textarea').value, '');
   assert.equal(button('Gönder').disabled, true);
 });
+
+test('gizlenen sayfanın kipli penceresi Tab ve komut paletini engellemez', (t) => {
+  function Panel() {
+    const containerRef = useRef(null);
+    useModalFocusTrap({ containerRef, initialFocusRef: containerRef, onClose: () => {} });
+    return React.createElement('section', { ref: containerRef, tabIndex: -1, role: 'dialog' });
+  }
+  const view = mountDom(Panel, {}, {});
+  t.after(() => view.unmount());
+  assert.equal(hasBlockingModal(), true);
+  view.host.hidden = true;
+  assert.equal(hasBlockingModal(), false);
+  const event = new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+  document.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, false);
+  view.host.hidden = false;
+  assert.equal(hasBlockingModal(), true);
+});

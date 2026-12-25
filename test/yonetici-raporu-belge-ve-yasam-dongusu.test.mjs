@@ -172,3 +172,25 @@ test('uzun kapak künyesi ile belge hatasız üretilir ve başlık eksiksiz yaz�
   const docXml = parts.get('word/document.xml').toString('utf8');
   assert.ok(docXml.includes('Kurumsal Stratejik Dönüşüm'));
 });
+
+test('aynı ek kaynağa dayanan tüm satırlarda kaynak niteliği bir kez belirtilir', () => {
+  const note = reportComponentSourceNote({
+    tur: 'tablo',
+    veri: { satirlar: ['4 tedarikçi', '2 ekipman'].map((metin) => ({ hucreler: [{ tur: 'metin', metin }], kanitlar: ['B1'] })) }
+  });
+  assert.equal(note, 'Kaynak: yöneticinin sağladığı ek kaynaklar.');
+});
+
+test('önizleme aynı adlı belgeleri kimlikleriyle ayırır ve doğru kaynak yerleşimini açar', async () => {
+  const { StudioDocumentPreview } = await import('../src/features/ai/reports/executive/StudioDocumentPreview.jsx');
+  const sourceNames = new Map([['Y1', 'durum.pdf'], ['Y2', 'durum.pdf'], ['Y3', 'özet.pdf']]);
+  const plan = [{ kimlik: 'ozel_1', baslik: 'Durum', durum: 'acik', bilesenler: [], kaynaklar: [...sourceNames.keys()] }];
+  const opened = [];
+  const view = mountDom(StudioDocumentPreview, { plan, sourceNames, cover: { title: 'Deneme' }, onOpen: (...args) => opened.push(args) });
+  try {
+    const buttons = [...view.host.querySelectorAll('button.ers-plan-source')];
+    assert.deepEqual(buttons.map((button) => button.textContent.trim()), ['durum.pdf (Y1)', 'durum.pdf (Y2)', 'özet.pdf']);
+    buttons[1].click();
+    assert.deepEqual(opened, [['yapi', 'Y2']]);
+  } finally { view.unmount(); }
+});

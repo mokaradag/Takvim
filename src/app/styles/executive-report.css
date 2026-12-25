@@ -20,10 +20,10 @@
   /* Son kabul grafik paleti (Word ile aynı sıra): dikkat turuncusu yalnızca geciken parçada; diğer dilimler lacivert
      tonları ve açık turuncudur. Dolgular kâğıda karşı en az 3:1, değerler her zaman metin olarak da yazılır. */
   --ers-attention: var(--ers-orange);
-  --ers-chart-3: #6683b7;
-  --ers-chart-4: #dc6415;
-  --ers-chart-5: #788fb9;
-  --ers-chart-6: #33599f;
+  --ers-chart-3: rgb(102 131 183);
+  --ers-chart-4: rgb(220 100 21);
+  --ers-chart-5: rgb(120 143 185);
+  --ers-chart-6: rgb(51 89 159);
   --ers-radius: 12px;
   --ers-radius-sm: 8px;
   --ers-ink: var(--text);
@@ -54,15 +54,16 @@
   --ers-accent-soft: rgb(0 48 135 / 0.07);
   --ers-accent-line: rgb(0 48 135 / 0.22);
   --ers-on-accent: #ffffff;
-  --ers-canvas: #e6eaf1;
+  --ers-canvas: rgb(230 234 241);
   --ers-paper: #ffffff;
   --ers-paper-line: #e3e6ee;
-  --ers-skeleton: #e4e9f1;
+  --ers-skeleton: rgb(228 233 241);
   --ers-heading: var(--ers-navy);
   --ers-teal-ink: var(--ers-teal);
   --ers-success-on-fill: #fff;
   --ers-danger: #b3261e;
 }
+
 .theme-dark :is(.ers-root, .ers-issue-card) {
   --ers-success: #4cc38a;
   --ers-warning: #f0b45a;
@@ -208,8 +209,7 @@
 .ers-frame.is-atolye { grid-template-rows: minmax(0, 1fr) auto; }
 .ers-canvas { min-width: 0; min-height: 0; overflow: auto; padding: 22px 24px 32px; background: var(--ers-canvas); scrollbar-gutter: stable; }
 .ers-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--ers-line); background: var(--ers-surface); }
-.ers-side:focus { outline: none; }
-.ers-side:focus-visible { outline-offset: -2px; }
+.ers-side:focus-visible { outline: 2px solid var(--ers-accent-ink); outline-offset: -2px; }
 .ers-side-body { flex: 1 1 auto; min-width: 0; min-height: 0; margin: 0; padding: 16px; overflow: auto; border: 0; overscroll-behavior: contain; }
 .ers-side-body h3 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.005em; }
 .ers-footline { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 18px; margin: 0; padding: 6px 14px; border-top: 1px solid var(--ers-line); font-size: 12px; color: var(--ers-muted); }

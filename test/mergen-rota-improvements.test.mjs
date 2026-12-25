@@ -833,7 +833,9 @@ test('ekip iş yükü tablosu ölçümlerini korur, Raporlar saat ölçümlerini
   const workload = views.slice(views.indexOf('  workload: {'), views.indexOf('  available: {'));
 
   // Ana sayfa · Ekip iş yükü: grafik ve tablo aynı satırlardan beslenir.
-  assert.match(workload, /teamLoad\(/);
+  assert.match(workload, /select: assignedLoad/);
+  assert.match(views, /function assignedLoad\([^)]*\) \{\s+const \{ rows, hiddenAssignedCount \} = loadBreakdown\(/);
+  assert.match(workload, /table: \(\{ rows \}\) => \(\{\s+rows,/);
   for (const label of ['Kişi', 'Açık', 'Geciken']) assert.ok(workload.includes(`'${label}`), label);
   // Raporlar · saat/efor tabanlı kaynak kullanımı ürün yüzeyinden kaldırıldı.
   assert.doesNotMatch(reports, /plannedHours|actualHours/);

@@ -677,7 +677,7 @@ export function FilterableTH({ label, title, align, sortKey, firstSort, onSort, 
 // - `hideList` (ICE-2): liste bölümü (başlık ve satırlar) hiç çizilmez; kart yalnızca özetten oluşur (ör. hesap kartı).
 // - `footer` (ICE-3): kaydırılabilir gövdenin sonundaki bilgi şeridi (ör. kanıtın kaynağı ve zamanı).
 export function HoverListCard({
-  children, title, icon, accent, summary, items = [], renderItem, limit = Infinity,
+  children, title, icon, accent, summary, items = [], sortItems, renderItem, limit = Infinity,
   listLabel = 'Görevler', listHint, onViewAll, onActivate, emptyText = 'Kayıt yok.',
   wrapperStyle, wrapperClass = 'hovercard-trigger',
   cardClass = '', cardLabel, scrollLabel, triggerLabel, childIsTrigger = false, manageFocus = false, closeOnScroll = false, hideListHead = false, hideList = false, canOpen, focusFallbackRef, footer = null
@@ -917,7 +917,7 @@ export function HoverListCard({
           <div className="rt-list">
             {items.length === 0
               ? <div className="rt-list-empty">{emptyText}</div>
-              : items.slice(0, limit).map((it, i) => renderItem(it, i, closeNow))}
+              : (sortItems ? sortItems(items) : items).slice(0, limit).map((it, i) => renderItem(it, i, closeNow))}
           </div>
         )}
         {!hideList && onViewAll && items.length > 0 && (

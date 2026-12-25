@@ -319,6 +319,7 @@ export default function AppShell() {
   const previousStudioRun = useRef(studioRun);
   useEffect(() => {
     const previous = previousStudioRun.current;
+    if (stageOpen && !studioOpen && (studioRun === 'ready' || studioRun === 'failed')) return;
     previousStudioRun.current = studioRun;
     if (!studioOpen && !stageOpen && previous !== studioRun && (studioRun === 'ready' || studioRun === 'failed')) {
       setStudioAnnouncement(STUDIO_RUN[studioRun].label);

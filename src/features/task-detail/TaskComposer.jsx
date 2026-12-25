@@ -52,6 +52,8 @@ export function TaskComposer({
   onCreateNext,
   onUpdateRelatedTask,
   onPrepareSeries,
+  successorCount = 0,
+  generateSeries = false,
   hasUnsavedChanges = false,
   canManageAssignees = true,
   canChooseWbs = true,
@@ -88,14 +90,29 @@ export function TaskComposer({
   const [notifyAssignees, setNotifyAssignees] = useState(false);
   const [titleMissing, setTitleMissing] = useState(false);
   const [staleWbsAction, setStaleWbsAction] = useState(null);
+  const changedTarget = staleWbsAction && (staleWbsAction.project !== task.projectId
+    || staleWbsAction.selected !== task.wbsId || staleWbsAction.root !== wbsAdvisoryRoot);
+  const wbsButtonRef = useRef(null);
+  const chooseWbs = useRef(false);
+  useEffect(() => {
+    if (!staleWbsAction && chooseWbs.current && planDetailsOpen) {
+      chooseWbs.current = false;
+      (wbsButtonRef.current?.disabled ? titleRef.current : wbsButtonRef.current)?.focus();
+    }
+  }, [planDetailsOpen, staleWbsAction]);
   const title = task.task || '';
 
   const dateValid = () => {
     const invalid = dialogRef.current?.querySelector('.date-input-shell input:invalid');
-    if (!invalid) return true;
-    invalid.focus();
-    invalid.reportValidity();
-    return false;
+    if (invalid) {
+      invalid.focus();
+      invalid.reportValidity();
+      return false;
+    }
+    // Takvimden gün seçmeden çıkıldıysa eski tarih ile kaydetmeden önce girdiye dön.
+    const pending = dialogRef.current?.querySelector('.date-input-shell input[data-uncommitted]');
+    pending?.focus();
+    return !pending;
   };
   const hasUncommittedDate = () => Boolean(dialogRef.current?.querySelector('.date-input-shell input[data-uncommitted]'));
 
@@ -115,7 +132,7 @@ export function TaskComposer({
     }
     // Açıkça seçilmiş alt WBS düğümü veri tazelenmesinde silindiyse onaysız köke çevrilmez.
     if (task.wbsId && wbsAdvisoryRoot != null && task.wbsId !== wbsAdvisoryRoot) {
-      setStaleWbsAction(() => action);
+      setStaleWbsAction({ action, project: task.projectId, selected: task.wbsId, root: wbsAdvisoryRoot });
       return;
     }
     // Hiç iş paketi seçilmediyse kayıt projenin kök düzeyinde açılır.
@@ -193,7 +210,7 @@ export function TaskComposer({
       <div className="composer-backdrop" onClick={() => {
         if (!isSaving && !staleWbsAction && !changed() && !hasUncommittedDate() && dateValid()) onClose();
       }} />
-      <section ref={dialogRef} className={`task-composer${planDetailsOpen ? ' is-detailed' : ''}`} role="dialog" aria-modal="true" aria-labelledby="yeni-gorev-baslik" inert={Boolean(staleWbsAction)}>
+      <section ref={dialogRef} className={`task-composer${planDetailsOpen ? ' is-detailed' : ''}`} role="dialog" aria-modal="true" aria-labelledby="yeni-gorev-baslik" inert={staleWbsAction ? '' : undefined}>
         <header className="composer-head">
           <h2 id="yeni-gorev-baslik">Yeni görev</h2>
           <div className="composer-view" ref={viewRef}>
@@ -251,7 +268,7 @@ export function TaskComposer({
                   value={task.targetFinish || ''}
                   onChange={(value) => save({ targetFinish: value || null })}
                   ariaLabel="Termin"
-                  allowEmpty={planDetailsOpen && !selfOnly}
+                  allowEmpty={!selfOnly}
                   style={{ width: 168 }}
                 />
                 <div className="composer-due" role="group" aria-label="Termin kısayolları">
@@ -349,6 +366,9 @@ export function TaskComposer({
             <ComposerPlan
               task={task}
               tasks={tasks}
+              wbsButtonRef={wbsButtonRef}
+              successorCount={successorCount}
+              generateSeries={generateSeries}
               wbs={allWbs}
               wbsOptions={wbsOptions}
               wbsAtRoot={wbsAdvisoryRoot != null}
@@ -386,18 +406,21 @@ export function TaskComposer({
           title="İş Dağılım Ağacı (WBS) Seçimi"
           icon={Icons.Layers}
           onClose={() => setStaleWbsAction(null)}
+          error={changedTarget ? 'İş paketi hedefi değişti. Güncel seçimi inceleyip tekrar deneyin.' : null}
           secondary={{
             label: 'Bu Şekilde Kaydet',
+            disabled: changedTarget,
             onClick: () => {
-              const action = staleWbsAction;
+              if (changedTarget || isSaving || !title.trim()) return;
               setStaleWbsAction(null);
-              if (!isSaving && title.trim()) runSubmit(action, wbsAdvisoryRoot ?? task.wbsId);
+              runSubmit(staleWbsAction.action, staleWbsAction.root);
             }
           }}
           primary={{
             label: 'WBS Seç',
             onClick: () => {
               setStaleWbsAction(null);
+              chooseWbs.current = true;
               if (!planDetailsOpen) onPlanDetailsChange?.(true);
             }
           }}

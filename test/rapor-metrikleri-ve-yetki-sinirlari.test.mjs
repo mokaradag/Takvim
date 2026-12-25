@@ -208,3 +208,45 @@ test('uzun tarih aralıklı plan eğrisi ay ekseni etiketlerini görünür etike
   assert.ok(elapsedMs < 500, `uzak tarihli eksen çizimi hızlı bitmelidir (${elapsedMs.toFixed(1)} ms)`);
   unmount();
 });
+
+test('veri gününden sonraki teslim dönem, karne ve gecikme listesinde gerçekleşmiş sayılmaz', () => {
+  const tasks = [done('ileri', { actualStart: '2026-09-10', actualFinish: '2026-09-28', targetFinish: '2026-09-12' })];
+  const { measures } = REPORT_VIEWS.measures.select({ tasks, today: TODAY });
+  assert.equal(measures.onTime.rate, null);
+  assert.equal(measures.cycle.average, null);
+  assert.equal(measures.cycle.excluded, 1);
+  assert.equal(projectScorecard(tasks, TODAY)[0].delivered, 0);
+  assert.deepEqual(REPORT_VIEWS.slipped.select({ tasks, today: TODAY }).rows, []);
+});
+
+test('plan karşılaştırması eksik, kısmi ve geride olan projeleri birlikte açıklar', () => {
+  const tasks = [work('geç', { plannedFinish: '2026-09-01' }), done('plansız', { plannedFinish: null, targetFinish: null }),
+    work('tarihsiz', { projectId: 'b', plannedFinish: null, targetFinish: null }), work('kısmi', { projectId: 'c' })];
+  for (const view of [REPORT_VIEWS.health, REPORT_VIEWS.scorecard]) {
+    const label = view.finding(view.select({ tasks, today: TODAY, projects: [{ id: 'c', accessLevel: 'PARTIAL' }] }));
+    assert.match(label, /gerisinde/);
+    assert.match(label, /karşılaştırılamıyor/);
+    assert.match(label, /kısmi erişim/);
+  }
+});
+
+test('kısmi ağ hariç tutulur, bolluğu bilinmeyen tam erişimli iş sıfır kritik diye yorumlanmaz', () => {
+  const tasks = [work('a'), work('b', { projectId: 'b' }), work('c', { projectId: 'c', deps: ['d'] }), work('d', { projectId: 'c' })];
+  const home = { tasks, today: TODAY, workspaceTasks: tasks, projects: [{ id: 'c', accessLevel: 'PARTIAL' }],
+    schedule: { tasks: { a: { totalFloatDays: 8 } } } };
+  const model = REPORT_VIEWS.critical.select(home);
+  assert.equal(model.missingCount, 1);
+  assert.match(REPORT_VIEWS.critical.finding(model), /hesaplanamadı/);
+  assert.equal(REPORT_VIEWS.dependencies.select(home).risks.length, 0);
+});
+
+test('boş etiketin iki yedek adı da kullanılmış olsa bile ayrı bir etiketi olur', () => {
+  const labels = labelTotals(['', 'Etiketsiz', 'Etiket belirtilmemiş', 'Etiket belirtilmemiş (2)'].map((keyword, i) => work(i, { keyword })), TODAY);
+  assert.equal(new Set(labels.map((row) => row.label)).size, 4);
+});
+
+test('takvimde bulunmayan tarih zamanında teslim veya çevrim üretmez', () => {
+  const tasks = [done('eksik', { actualFinish: '2026-09-10', targetFinish: 'bozuk', actualStart: '2026-02-30' })];
+  assert.equal(periodMeasures(tasks, TODAY).onTime.rate, null);
+  assert.equal(periodMeasures(tasks, TODAY).cycle.average, null);
+});

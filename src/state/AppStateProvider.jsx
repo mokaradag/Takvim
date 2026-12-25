@@ -31,7 +31,7 @@ import { commitTaskDeletions, taskDeletionTarget } from './taskDeletion.js';
 import { normalizeTaskFinishOffset } from '../domain/calendar/taskCreationDates.js';
 import { readTaskFinishOffset, subscribeToTaskFinishOffset, taskCreationPreferenceKey, writeTaskFinishOffset } from './taskCreationPreference.js';
 import { rebasePlanningIntent } from './planningIntent.js';
-import { commitTaskEditorEdits, prepareTaskCreationCommit } from './taskEditorCommit.js';
+import { commitTaskEditorEdits, prepareTaskCreationCommit, taskEditorPatch } from './taskEditorCommit.js';
 import { recentTaskCutoff } from '../domain/calendar/businessDate.js';
 import { createTaskEditorDraftRegistry, unsavedTaskEditorResult } from './taskEditorDrafts.js';
 import { sameActualReference } from '../domain/identity/actualId.js';
@@ -496,6 +496,8 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     }
     if (!stampedPatch) return Promise.resolve({ ok: false, cancelled: true });
     const task = normalizeStateTask({ ...current.task, ...stampedPatch }, stateRef.current);
+    // Normalleştirme yeni dizi üretir. İçerik aynıysa ilişki düzenleyicisinin ağını koru.
+    if (current.task.deps && !taskEditorPatch(current.task, { deps: task.deps }).deps) task.deps = current.task.deps;
     // Proje değişince taslak yetkileri de HEDEF projenin kapsamına geçer.
     // Kaydetme aynı kapsamı yeniden doğrular; panel eski FULL projenin
     // sorumlu/yapı denetimlerini yeni dar projede açık bırakmaz.

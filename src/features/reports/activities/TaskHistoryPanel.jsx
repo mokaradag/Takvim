@@ -14,7 +14,7 @@ const HISTORY_DAYS = 365;
 const projectLabel = (item) => (item.projectCode ? `${item.projectCode} · ${item.projectName}` : item.projectName);
 
 /** Bir görevin geçmişi: aynı uca görev kimliğiyle giden ikinci istek. Yetkiyi yine sunucu belirler. */
-export function TaskHistoryPanel({ task, anchor, todayKey, onOpenTask, onClose }) {
+export function TaskHistoryPanel({ task, region, anchor, todayKey, onOpenTask, onClose }) {
   const targetTitleId = useId();
   const [page, setPage] = useState(0);
   const [knownTotal, setKnownTotal] = useState(0);
@@ -31,20 +31,20 @@ export function TaskHistoryPanel({ task, anchor, todayKey, onOpenTask, onClose }
 
   const paginated = !loading && !error && data.total > data.items.length;
   const timeline = paginated ? { steps: [], incomplete: false } : targetTimeline(data.items);
-  const distinctProjects = new Set(data.items.map((item) => item.projectId || `${item.projectCode}:${item.projectName}`).filter(Boolean));
-  const multiProject = distinctProjects.size > 1 || data.items.some((item) => item.projectName && item.projectName !== task.projectName);
-  const displayTotal = loading ? knownTotal : data.total;
-  const displayPage = loading ? page : data.page;
+  const distinctProjects = new Set([task, ...data.items].map((item) => item.projectId).filter(Boolean).map(String));
+  const multiProject = distinctProjects.size > 1;
+  const displayTotal = loaded ? data.total : knownTotal;
+  const displayPage = loaded ? data.page : page;
 
   const openTaskFromHistory = () => {
     // Görev penceresi kapandığında odağın kalıcı görev satırına dönmesi için önce başlatıcı düğmeye odaklanılır.
-    if (anchor?.isConnected && typeof anchor.focus === 'function') anchor.focus({ preventScroll: true });
+    (anchor?.isConnected ? anchor : region?.current)?.focus({ preventScroll: true });
     onClose();
     onOpenTask(task.taskId);
   };
 
   return (
-    <AnchoredPopover anchor={anchor} label={`${task.taskTitle} geçmişi`} className="task-history" onClose={onClose}>
+    <AnchoredPopover anchor={anchor} restoreFocusRef={region} label={`${task.taskTitle} geçmişi`} className="task-history" onClose={onClose}>
       <header>
         <div>
           <h3>{task.taskTitle}</h3>
@@ -57,7 +57,7 @@ export function TaskHistoryPanel({ task, anchor, todayKey, onOpenTask, onClose }
       </header>
       {timeline.steps.length > 0 && (
         <div className="task-history-target">
-          <h4 id={targetTitleId}><Icons.Flag size={13} className="tone-amber" aria-hidden="true" /> Terminin değişimi</h4>
+          <h4 id={targetTitleId}><Icons.Flag size={13} className="tone-amber" aria-hidden="true" /> Terminin görünür değişimleri</h4>
           <ol tabIndex={0} aria-labelledby={targetTitleId}>
             {timeline.steps.map((step, index) => <li key={index} className={index === timeline.steps.length - 1 ? 'is-last' : undefined}><b>{step.value}</b><span>{step.note}</span></li>)}
           </ol>
@@ -96,7 +96,7 @@ export function TaskHistoryPanel({ task, anchor, todayKey, onOpenTask, onClose }
         </div>
       )}
       {!loading && !error && <p className="activity-note">{data.total ? `Son bir yılda ${data.total} hareket` : 'Son bir yılda görebildiğiniz bir hareket yok.'}</p>}
-      <TaskTablePagination page={displayPage} pageCount={Math.max(1, Math.ceil(displayTotal / HISTORY_PAGE))} label="Hareket sayfaları" busy={loading}
+      <TaskTablePagination page={displayPage} pageCount={Math.max(1, Math.ceil(displayTotal / HISTORY_PAGE))} label="Hareket sayfaları" busy={loading} keepFocus
         setPage={(update) => setPage(typeof update === 'function' ? update(displayPage) : update)} />
     </AnchoredPopover>
   );

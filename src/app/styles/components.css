@@ -314,7 +314,12 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   color: var(--accent-ink);
   background: var(--accent-soft);
 }
-.date-input-button:disabled { cursor: default; opacity: .45; }
+
+.date-input-button:disabled {
+  cursor: default;
+  opacity: .45;
+}
+
 .date-input-shell.invalid > .input {
   border-color: var(--status-overdue);
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--status-overdue) 12%, transparent);
@@ -562,6 +567,7 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
 .task-org-overflow.is-active > summary { color: var(--accent-ink); border-color: var(--accent); }
 .task-org-overflow-panel {
   position: absolute;
+  overflow: auto;
   z-index: var(--z-popover);
   top: calc(100% + 7px);
   right: 0;

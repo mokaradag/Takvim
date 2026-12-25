@@ -670,7 +670,7 @@ export function AppendixTable({ appendix }) {
   const groups = Array.isArray(appendix.gruplar) ? appendix.gruplar : null;
   const flatRows = Array.isArray(appendix.satirlar) ? appendix.satirlar : [];
   const columns = Array.isArray(appendix.sutunlar) ? appendix.sutunlar : [];
-  const intro = appendix.aciklama ?? appendix.giris ?? '';
+  const intro = [...new Set([appendix.giris, appendix.aciklama].filter(Boolean))].join(' ');
   // Gecikme ve tarih sütunları Word tablosundaki gibi sağa yaslanır.
   const cellClass = (index, late = false) => (index < 2 ? undefined : late && index === 2 ? 'is-measure is-late' : 'is-measure');
   return <ProtectedFrame title="Ekler">

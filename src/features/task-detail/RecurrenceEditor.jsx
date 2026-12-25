@@ -128,7 +128,7 @@ export function RecurrenceEditor({ task, calendar, occurrenceCount, occurrenceDa
     const created = Array.isArray(result.value?.taskUpserts) ? result.value.taskUpserts.length : 0;
     setMessage({
       type: 'success',
-      text: result.staged ? 'Tekrarlar Kaydet ile oluşturulacak.' : created ? `${created} yineleme oluşturuldu.` : 'Oluşturulacak yeni yineleme yok.'
+      text: result.staged ? 'Görev kaydedildiğinde tekrarlar oluşturulacak.' : created ? `${created} yineleme oluşturuldu.` : 'Oluşturulacak yeni yineleme yok.'
     });
   };
 

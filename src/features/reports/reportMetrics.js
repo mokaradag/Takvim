@@ -1,7 +1,7 @@
 import { PRIORITIES, resolvePriority } from '../../domain/constants/index.js';
 import { addDays, diffDays } from '../../scheduling/dates/index.js';
 import { getStatus, taskCompletionDate } from '../../scheduling/metrics/index.js';
-import { byFinishMonth, groupBy, isLate, isOpen, percent, planStanding, projectHealth } from '../dashboard/homeMetrics.js';
+import { byFinishMonth, groupBy, isLate, isOpen, percent, planStanding, projectHealth, partialProjectIds, measuredFinish, measurementDay } from '../dashboard/homeMetrics.js';
 
 /**
  * Raporların saf hesapları.
@@ -15,10 +15,11 @@ import { byFinishMonth, groupBy, isLate, isOpen, percent, planStanding, projectH
 export const rateOf = (part, total) => (total ? percent(part, total) : null);
 
 /** Termini ve gerçekleşen bitişi bilinen teslimlerin kaç gün geç kaldığı; erken ve zamanında olan 0'dır. */
-export function deliveryDelays(tasks) {
+export function deliveryDelays(tasks, today) {
   return tasks.flatMap((task) => {
-    const finish = taskCompletionDate(task);
-    return finish && task.targetFinish ? [{ task, days: Math.max(0, diffDays(finish, task.targetFinish)) }] : [];
+    const finish = measuredFinish(task, today);
+    const target = finish && measurementDay(task.targetFinish);
+    return target ? [{ task, days: Math.max(0, diffDays(finish, target)) }] : [];
   });
 }
 
@@ -27,11 +28,12 @@ export function deliveryDelays(tasks) {
  * dahil. İki tarihi de bilinmeyen ya da bitişi başlangıcından önce olan iş
  * ortalamaya girmez.
  */
-export function cycleTimes(tasks) {
+export function cycleTimes(tasks, today) {
   return tasks.flatMap((task) => {
-    const finish = taskCompletionDate(task);
-    if (!finish || !task.actualStart) return [];
-    const days = diffDays(finish, task.actualStart) + 1;
+    const finish = measuredFinish(task, today);
+    const start = finish && measurementDay(task.actualStart);
+    if (!start) return [];
+    const days = diffDays(finish, start) + 1;
     return days >= 1 ? [{ task, days }] : [];
   });
 }
@@ -42,14 +44,14 @@ const average = (values) => (values.length ? Math.round(values.reduce((sum, valu
 export function periodMeasures(tasks, today, shared = null) {
   const done = tasks.filter((task) => !isOpen(task));
   const open = tasks.filter(isOpen);
-  const delays = shared?.delays ?? deliveryDelays(tasks);
+  const delays = shared?.delays ?? deliveryDelays(done, today);
   const onTimeRows = [];
   const lateRows = [];
   for (const row of delays) {
     if (row.days > 0) lateRows.push(row.task);
     else onTimeRows.push(row.task);
   }
-  const cycles = shared?.cycles ?? cycleTimes(tasks);
+  const cycles = shared?.cycles ?? cycleTimes(done, today);
   const days = cycles.map((row) => row.days);
   return {
     completion: { rate: rateOf(done.length, tasks.length), done, total: tasks.length },
@@ -114,6 +116,7 @@ export function cumulativeFlow(tasks, today, count = 14) {
     return [{ begins, finish: finish ? diffDays(finish, start) : Infinity, running: ['in_progress', 'done'].includes(task.status) }];
   });
   return {
+    future: placed.filter((task) => task.begins >= count).length,
     excluded: tasks.length - placed.length,
     days: Array.from({ length: count }, (_, offset) => {
       const day = { offset, date: addDays(start, offset), done: 0, progress: 0, todo: 0 };
@@ -152,7 +155,8 @@ export function riskByState(tasks, today) {
 /** Etiketlerin bütün görevlerdeki payı; boş etiket gerçek «Etiketsiz» etiketiyle çakışmaz. */
 export function labelTotals(tasks, today) {
   const grouped = groupBy(tasks, (task) => String(task.keyword || '').trim());
-  const emptyLabel = grouped.has('Etiketsiz') ? 'Etiket belirtilmemiş' : 'Etiketsiz';
+  let emptyLabel = grouped.has('Etiketsiz') ? 'Etiket belirtilmemiş' : 'Etiketsiz';
+  for (let i = 2; grouped.has(emptyLabel); i += 1) emptyLabel = `Etiket belirtilmemiş (${i})`;
   return [...grouped].map(([label, items]) => {
     const late = items.filter((task) => isLate(task, today));
     const done = items.filter((task) => !isOpen(task));
@@ -160,33 +164,20 @@ export function labelTotals(tasks, today) {
   }).sort((left, right) => right.open - left.open || right.items.length - left.items.length || left.label.localeCompare(right.label, 'tr'));
 }
 
-/** Kısmi erişimli proje kimlikleri (yalnızca yetkili alt küme görünür). */
-export function partialProjectIds(projects = []) {
-  return new Set(
-    (projects || [])
-      .filter((project) => project && (project.accessLevel === 'PARTIAL' || project.schedulingCapability === 'SUPPRESSED_PARTIAL'))
-      .map((project) => String(project.id))
-  );
-}
-
 /** Projelerin yan yana karnesi: sağlık, karşılaştırılabilir plana göre fark, zamanında teslim ve çevrim süresi. */
 export function projectScorecard(tasks, today, projects = []) {
   const partialIds = partialProjectIds(projects);
   return projectHealth(tasks, today).map((row) => {
-    const { onTime, cycle } = periodMeasures(row.items, today);
-    // Plansız tamamlanan iş planlı gecikmeyi örtmesin: beklenen ve tamamlanan aynı tarihli kümeden karşılaştırılır.
-    const comparable = row.items.filter((task) => Boolean(task.plannedFinish || task.targetFinish));
-    const comparableDone = comparable.filter((task) => !isOpen(task)).length;
+    const delays = deliveryDelays(row.items, today);
+    const cycles = cycleTimes(row.items, today);
     return {
       ...row,
       partial: partialIds.has(String(row.id)),
-      gap: comparable.length ? comparableDone - row.expectedCount : null,
-      comparableCount: comparable.length,
-      onTime: onTime.rate,
-      delivered: onTime.total,
-      cycle: cycle.average,
-      cycleCount: cycle.items.length,
-      cycleExcluded: cycle.excluded
+      onTime: rateOf(delays.filter(({ days }) => days === 0).length, delays.length),
+      delivered: delays.length,
+      cycle: average(cycles.map(({ days }) => days)),
+      cycleCount: cycles.length,
+      cycleExcluded: row.done - cycles.length
     };
   });
 }

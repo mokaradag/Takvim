@@ -24,7 +24,7 @@ const wbsLabel = (wbs, wbsId) => {
  * paketi ve varsa ilerleme, tekrar ve öncül sayısı okunur. `status`: durum alanı
  * da bölümle birlikte kapanıyorsa başlamış ya da bitmiş görevin durumu yazılır.
  */
-export function planDetailsSummary(task = {}, wbs = [], { status = false } = {}) {
+export function planDetailsSummary(task = {}, wbs = [], { status = false, successorCount = 0, generateSeries = false } = {}) {
   const milestone = Boolean(task.milestone || task.isMilestone);
   const rule = normalizeRecurrenceRule(task.recurrence);
   const predecessorCount = (task.deps || []).length;
@@ -35,6 +35,8 @@ export function planDetailsSummary(task = {}, wbs = [], { status = false } = {})
     wbsLabel(wbs, task.wbsId),
     !milestone && Number(task.progress) > 0 ? `%${task.progress}` : null,
     rule ? describeRecurrenceRule(rule) : null,
-    predecessorCount ? `${predecessorCount} öncül` : null
+    predecessorCount ? `${predecessorCount} öncül` : null,
+    successorCount ? `${successorCount} ardıl` : null,
+    generateSeries && rule ? 'Tekrarlar hazırlanmış' : null
   ].filter(Boolean).join(' · ');
 }

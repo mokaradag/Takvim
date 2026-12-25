@@ -76,7 +76,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
   const separate = components.length > 0 && pendingSections.has(section?.kimlik);
   const renderComponents = (position) => separate ? null : <ReportComponents key={`yer-${position}`} layout={section.bilesenler}
     components={components.filter((block) => (block.konum ?? section.bloklar.length) === position)}
-    captions={captions} partialRefs={partialRefs} report={null} />;
+    captions={captions} partialRefs={partialRefs} report={draft.kompozisyon?.rapor} />;
   const meta = section ? metaById.get(section.kimlik) : null;
   const unsaved = pendingSections.has(section?.kimlik);
   const reviewed = isReviewed(section?.kimlik);
@@ -188,7 +188,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
           {separate && <section>
             <strong>Son kayıttaki bileşenler (kaydedilmemiş metinden ayrı)</strong>
             <ReportComponents components={components} layout={savedSection?.bilesenler} captions={captions}
-              partialRefs={partialRefs} report={null} />
+              partialRefs={partialRefs} report={draft.kompozisyon?.rapor} />
           </section>}
           {blocksChanged && <details open={before === after || components.length > 0 || undefined}>
             <summary>Biçimli metinleri karşılaştır</summary>

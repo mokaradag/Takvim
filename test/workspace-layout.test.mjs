@@ -79,7 +79,9 @@ test('Görev Hareketleri yalnız etkin paneli esnetir ve satırlar için kaydır
   assert.equal(findElement(reports.output, (node) => node.props?.id === 'report-panel-analysis').props.hidden, true);
   assert.equal(findElement(reports.output, (node) => node.props?.id === 'report-panel-activities').props.hidden, false);
   globalThis[CLIENT_STATE].session = { dataMode: 'actual' };
-  const view = mountComponent(TaskActivitiesView, {});
+  const scope = mountComponent(TaskActivitiesView, {});
+  t.after(() => scope.unmount());
+  const view = mountComponent(scope.output.type, scope.output.props);
   t.after(() => view.unmount());
   const region = findElement(view.output, (node) => node.props?.role === 'region');
   assert.equal(region.props.tabIndex, 0);

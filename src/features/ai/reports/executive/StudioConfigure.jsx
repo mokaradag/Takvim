@@ -1,5 +1,5 @@
 'use client';
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { PriorityIcon } from '../../../../components/ui';
 import { SwitchTrack } from '../../../../components/Switch.jsx';
@@ -80,6 +80,15 @@ export function StudioConfigure({ report, options, config, onChange, onPreset, o
   const today = businessDate(new Date(now));
   const active = panel?.tab ?? CONFIGURE_PANELS[0].id;
   const bodyRef = useRef(null);
+  const lastFocus = useRef(null);
+  const previousLayout = useRef(workshop);
+  useLayoutEffect(() => {
+    const changed = previousLayout.current !== workshop;
+    previousLayout.current = workshop;
+    if (!changed || !lastFocus.current || document.activeElement !== document.body) return;
+    const selector = workshop ? `[aria-controls="${PANEL_PREFIX}panel-${active}"]` : `#${PANEL_PREFIX}tab-${active}`;
+    panelRef?.current?.querySelector(selector)?.focus();
+  }, [active, panelRef, workshop]);
   const modelChoices = options.modeller ?? [];
   const advancedCount = [
     request.gorev_secimi ? 1 : 0,
@@ -181,7 +190,13 @@ export function StudioConfigure({ report, options, config, onChange, onPreset, o
   };
   const panels = CONFIGURE_PANELS.map((item) => ({ ...item, ...badges[item.id], alert: alerts.has(item.id) }));
 
-  return <aside ref={panelRef} className="ers-side ers-configure" aria-label="Rapor ayarları" tabIndex={-1}>
+  return <aside ref={panelRef} className="ers-side ers-configure"
+    onFocusCapture={(event) => {
+      lastFocus.current = event.target;
+      const tab = event.target.closest('[data-config-tab]')?.dataset.configTab;
+      if (workshop && tab && tab !== active) onPanel({ tab });
+    }}
+    onBlurCapture={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) lastFocus.current = null; }} aria-label="Rapor ayarları" tabIndex={-1}>
     <StageActions>
       {hasDraft && <button type="button" className="btn" onClick={onResume} disabled={busy || !canResume}
         title={dirtyConfig ? 'Mevcut taslak önceki yapılandırmayla hazırlandı' : undefined}>
@@ -220,7 +235,7 @@ const PANEL_PREFIX = 'ers-c';
 function ConfigureGroup({ item, workshop, active, open, onToggle, children }) {
   const Icon = Icons[item.icon];
   const visible = workshop ? open : active;
-  return <section className={workshop ? `ers-workgroup${open ? ' is-open' : ''}` : 'ers-tabgroup'}>
+  return <section data-config-tab={item.id} className={workshop ? `ers-workgroup${open ? ' is-open' : ''}` : 'ers-tabgroup'}>
     {workshop && <button type="button" className="ers-workgroup-toggle" aria-expanded={open} aria-controls={`${PANEL_PREFIX}panel-${item.id}`} onClick={onToggle}>
       <Icon size={15} aria-hidden="true" /><strong>{item.label}</strong>
       {item.alert ? <span className="ers-workgroup-alert"><Icons.Alert size={12} aria-hidden="true" /> Düzeltme gerekiyor</span>
@@ -278,10 +293,11 @@ function PeriodField({ today, config, onChange, error, resolved }) {
   const setType = (rapor_turu) => {
     const next = { ...request, rapor_turu };
     if (rapor_turu === 'ozel') {
-      const fallback = shortcuts.find((item) => item.kimlik === 'gecen_ay')?.aralik;
-      next.donem = (resolved ?? fallback) ? { ...(resolved ?? fallback) } : undefined;
+      const closed = resolved?.bitis < today ? resolved : shortcuts.find((item) => item.kimlik === 'gecen_hafta')?.aralik;
+      next.donem = closed ? { ...closed } : undefined;
     } else if (rapor_turu === 'haftalik') {
-      next.donem = 'this_week';
+      if (request.karsilastirma && request.karsilastirma !== 'yok') delete next.donem;
+      else next.donem = 'this_week';
     } else {
       delete next.donem;
     }

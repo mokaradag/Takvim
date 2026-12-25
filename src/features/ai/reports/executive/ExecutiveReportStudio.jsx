@@ -1111,7 +1111,15 @@ function StudioSession({ owner, ownerRef, active, onRunChange, onRetainChange, s
   // ---- üretim
   const recheckDraft = useCallback(async (current, { signal, request, resume = false } = {}) => {
     if (!current) return;
-    const hold = { kind: 'recheck', message: 'Önceki taslak yeniden doğrulanıyor.' };
+    const hold = { kind: 'recheck', pending: true, resume, message: 'Önceki taslak yeniden doğrulanıyor.' };
+    // Belgeyi hemen gizle, ancak kendi PATCH yanıtını geçersiz kılmadan önce zincirin bitmesini bekle.
+    if (saveStateRef.current.saving) {
+      setInvalid(hold);
+      await saveChain.current;
+      if (!mounted.current || signal?.aborted || ownerRef.current !== owner || request !== stageRequest.current
+        || draftRef.current?.kimlik !== current.kimlik || invalidRef.current) return;
+      current = draftRef.current;
+    }
     markInvalid(hold);
     const checked = await loadStudioDraft(current.kimlik, { signal });
     if (!mounted.current || ownerRef.current !== owner || request !== stageRequest.current
@@ -1334,10 +1342,11 @@ function StudioSession({ owner, ownerRef, active, onRunChange, onRetainChange, s
   // Gönderilmemiş ek bilgi, süren belge yüklemesi, kayıt veya Word indirmesi varken gezinme Stüdyoyu sökmez.
   const hasUnsavedNote = Boolean(options.data?.kaynaklar?.durum === 'acik' && sources.ekBilgi?.trim()
     && (sourcesEdited.current || !draft));
-  const retained = Boolean(downloading || sources.yukleniyor || hasUnsavedNote || saveState.pending || saveState.saving);
+  const retained = Boolean(configEdited.current || downloading || sources.yukleniyor || hasUnsavedNote || saveState.pending || saveState.saving);
   useEffect(() => {
-    onRetainChange(retained);
-  }, [onRetainChange, retained]);
+    // Aktarım kullanıcı uzaktayken biterse yerel sonuç ilk dönüşe dek korunur.
+    if (active || retained) onRetainChange(retained);
+  }, [active, onRetainChange, retained]);
   useEffect(() => () => onRetainChange(false), [onRetainChange]);
 
   // Arka planda bağlı kalmış bir taslağa dönüldüğünde yetki ve geçerlilik sunucudan yeniden doğrulanır.
@@ -2061,10 +2070,10 @@ function StudioSession({ owner, ownerRef, active, onRunChange, onRetainChange, s
     </Banner>}
     {saveState.error && !conflict && !verifyingDraft && <Banner tone="uyari" title="Düzenleme kaydedilemedi"
       action={{ label: 'Yeniden kaydet', onClick: flushSave }}>{saveState.error.message}</Banner>}
-    {invalid && !generation && <Banner tone={invalid.kind === 'expired' ? 'uyari' : 'hata'}
-      title={invalid.kind === 'expired' ? 'Taslağın süresi doldu' : invalid.kind === 'evidence' ? 'Kayıtlar değişti' : 'Taslak kullanılamıyor'}
+    {invalid && (!invalid.pending || invalid.resume) && !generation && <Banner tone={invalid.pending ? 'bilgi' : invalid.kind === 'expired' ? 'uyari' : 'hata'}
+      title={invalid.pending ? 'Taslak doğrulanıyor' : invalid.kind === 'expired' ? 'Taslağın süresi doldu' : invalid.kind === 'evidence' ? 'Kayıtlar değişti' : 'Taslak kullanılamıyor'}
       action={invalid.kind === 'recheck'
-        ? { label: 'Taslağı yeniden doğrula', disabled: sources.yukleniyor,
+        ? { label: 'Taslağı yeniden doğrula', disabled: invalid.pending || sources.yukleniyor,
           onClick: () => !sourcesRef.current.yukleniyor && recheckDraft(draftRef.current, { request: ++stageRequest.current, resume: true }) }
         : { label: 'Yeniden oluştur', onClick: () => goTo('yapilandir') }}>
       {invalid.message}{invalid.kind === 'evidence' ? ' Düzenlediğiniz metin yalnızca başvuru için salt okunur gösteriliyor.' : ''}
@@ -2117,8 +2126,8 @@ function StudioSession({ owner, ownerRef, active, onRunChange, onRetainChange, s
       {stage === 'incele' && !verifyingDraft && draft && doc && <StudioReview active={active} draft={draft} doc={invalid ? doc : draft.belge} readOnly={readOnly || Boolean(draft.incelemeEski)} invalid={invalid}
         onReviewed={setReviewed} onApprove={approve} onKeepIssue={setIssueKept} onEdit={(event) => goTo('duzenle', event?.currentTarget)}
         onNext={availability.indir ? (event) => goTo('indir', event?.currentTarget) : null} />}
-      {stage === 'indir' && draft && availability.indir && (!verifyingDraft || downloading) && <div className="ers-stage-pane" hidden={verifyingDraft}>
-        <StudioDownload draft={draft} headingRef={downloadHeadingRef} onDownload={download} onBusyChange={setDownloading}
+      {stage === 'indir' && draft && (availability.indir || (verifyingDraft && draft.durum === 'onaylandi')) && <div className="ers-stage-pane" hidden={verifyingDraft}>
+        <StudioDownload key={draft.kimlik} draft={draft} headingRef={downloadHeadingRef} onDownload={download} onBusyChange={setDownloading}
           onNew={(event) => goTo('yapilandir', event?.currentTarget)} onEdit={(event) => goTo('duzenle', event?.currentTarget)} />
       </div>}
     </div>

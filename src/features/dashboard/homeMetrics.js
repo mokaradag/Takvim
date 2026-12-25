@@ -65,7 +65,9 @@ const HEALTH_ORDER = Object.freeze({ risk: 0, watch: 1, good: 2 });
 export function projectHealth(tasks, today) {
   return [...groupBy(tasks, (task) => String(task.projectId ?? task.proje)).entries()].map(([id, items]) => {
     const overdue = items.filter((task) => isLate(task, today));
-    const expected = items.filter((task) => {
+    const comparable = items.filter((task) => task.plannedFinish || task.targetFinish);
+    const comparableDone = comparable.filter((task) => !isOpen(task)).length;
+    const expected = comparable.filter((task) => {
       const due = task.plannedFinish || task.targetFinish;
       return due && diffDays(due, today) <= 0;
     });
@@ -79,6 +81,9 @@ export function projectHealth(tasks, today) {
       overdue,
       done: items.filter((task) => !isOpen(task)).length,
       progress: percent(items.filter((task) => !isOpen(task)).length, items.length),
+      comparableCount: comparable.length,
+      comparableDone,
+      gap: comparable.length ? comparableDone - expected.length : null,
       expectedCount: expected.length,
       expected: percent(expected.length, items.length),
       finish: finishes.at(-1) || null,
@@ -249,9 +254,31 @@ export function byFinishMonth(rows, finishOf, today, count) {
   return months;
 }
 
+/** Kısmi erişimli proje kimlikleri (yalnızca yetkili alt küme görünür). */
+export function partialProjectIds(projects = []) {
+  return new Set(
+    (projects || [])
+      .filter((project) => project && (project.accessLevel === 'PARTIAL' || project.schedulingCapability === 'SUPPRESSED_PARTIAL'))
+      .map((project) => String(project.id))
+  );
+}
+
+export function measurementDay(value) {
+  if (!value) return null;
+  const day = parseDate(value);
+  if (!Number.isFinite(day.getTime())) return null;
+  return typeof value === 'string' && fmtISO(day) !== value.slice(0, 10) ? null : day;
+}
+
+export function measuredFinish(task, today) {
+  const finish = taskCompletionDate(task);
+  const day = measurementDay(finish);
+  return day && (!today || diffDays(day, today) <= 0) ? day : null;
+}
+
 /** Termini ve gerçekleşen bitişi bilinen işlerin zamanında teslim payı, son altı ay. */
 export function onTimeDelivery(tasks, today, months = 6) {
-  const known = tasks.filter((task) => taskCompletionDate(task) && task.targetFinish);
+  const known = tasks.filter((task) => measuredFinish(task, today) && measurementDay(task.targetFinish));
   const onTime = (task) => diffDays(task.actualFinish, task.targetFinish) <= 0;
   const rows = byFinishMonth(known, taskCompletionDate, today, months).map(({ date, items }) => (
     { date, items, onTime: items.filter(onTime), late: items.filter((task) => !onTime(task)) }
@@ -330,11 +357,18 @@ export function floatRanking(tasks, schedule) {
  * üyesi de satır alır. `personId` yalnızca kimliği bu kullanıcıya açıksa doludur.
  */
 export function teamLoad(tasks, people, today, teamIds = null) {
+  return loadBreakdown(tasks, people, today, teamIds).rows;
+}
+
+export function loadBreakdown(tasks, people, today, teamIds = null) {
   const weekEnd = diffDays(endOfWeek(today), today);
+  let hiddenAssignedCount = 0;
   const indexes = personIndexes(people);
   const rows = new Map();
   for (const task of tasks.filter(isOpen)) {
-    for (const assignee of taskAssigneeEntries(task, indexes)) {
+    const entries = taskAssigneeEntries(task, indexes);
+    if (Number(task.assigneeCount) > entries.length) hiddenAssignedCount += 1;
+    for (const assignee of entries) {
       if (teamIds && !teamIds.has(assignee.id)) continue;
       if (!rows.has(assignee.key)) rows.set(assignee.key, { id: assignee.key, personId: assignee.id, name: assignee.name, person: assignee.person, items: new Set() });
       const row = rows.get(assignee.key);
@@ -348,7 +382,7 @@ export function teamLoad(tasks, people, today, teamIds = null) {
     const key = assigneeKey(person);
     if (!rows.has(key)) rows.set(key, { id: key, personId, name: person.name, person, items: [] });
   }
-  return [...rows.values()].map((row) => {
+  const ranked = [...rows.values()].map((row) => {
     const items = [...row.items];
     const late = [], week = [], rest = [];
     for (const task of items) {
@@ -358,6 +392,7 @@ export function teamLoad(tasks, people, today, teamIds = null) {
     }
     return { ...row, items, late, week, rest };
   }).sort((left, right) => right.items.length - left.items.length || byText(left.name, right.name));
+  return { rows: ranked, hiddenAssignedCount };
 }
 
 export function homeCalendar(calendars) {

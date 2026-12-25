@@ -1,12 +1,12 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icons } from '../../../components/icons.jsx';
 import { DateInput } from '../../../components/DateInput.jsx';
 import { SearchableSelect } from '../../../components/SearchableSelect.jsx';
 import { useTodayKey } from '../../../hooks/useTodayKey.js';
 import { DEFAULT_CALENDAR } from '../../../scheduling/calendars/index.js';
-import { useSessionContext, useTaskActions } from '../../../state/hooks/index.js';
+import { useReportScopeKey, useTaskActions } from '../../../state/hooks/index.js';
 import { applyOrgSelection, createEmptyOrgFilter, orgLevelOptions } from '../../../domain/organization/organizationHierarchy.js';
 import { TaskOrganizationFilterControls } from '../../tasks/TaskOrganizationFilterControls.jsx';
 import { TaskTablePagination } from '../../tasks/TaskTablePagination.jsx';
@@ -14,7 +14,7 @@ import { ActivityFlow } from './ActivityFlow.jsx';
 import { ActivityLedger } from './ActivityLedger.jsx';
 import { ACTIVITY_KINDS } from './activityModel.js';
 import { TaskHistoryPanel } from './TaskHistoryPanel.jsx';
-import { activitySessionKey, useTaskActivities } from './useTaskActivities.js';
+import { useTaskActivities } from './useTaskActivities.js';
 
 const INITIAL = { period: 'today', scope: '', from: '', to: '', person: '', projectId: '', taskText: '', kind: '', page: 0, ...createEmptyOrgFilter() };
 const PERIODS = [{ value: 'today', label: 'Bugün' }, { value: 'yesterday', label: 'Dün' }, { value: 'week', label: 'Son 7 gün' }, { value: 'custom', label: 'Özel tarih/aralık' }];
@@ -35,19 +35,15 @@ function FilterSelect({ label, icon: Icon, value, onChange, children }) {
  * Görev Hareketleri: kim, neyi, ne zaman değiştirdi. `view` Akış ya da Defter'dir; ikisi de aynı sorguyu
  * çizer. Süzgeçler `filterSlot` verilince Raporlar şeridinde, sekmelerin yanında durur.
  */
-export function TaskActivitiesView({ active = true, view = 'akis', filterSlot = null }) {
+export function TaskActivitiesView(props) {
+  return <ActivityScope key={useReportScopeKey()} {...props} />;
+}
+
+function ActivityScope({ active = true, view = 'akis', filterSlot = null }) {
   const [query, setQuery] = useState(INITIAL);
   const [openError, setOpenError] = useState(null);
   const [history, setHistory] = useState(null);
-  const session = useSessionContext();
-  const authKey = activitySessionKey(session);
-  const prevAuthKey = useRef(authKey);
-  useEffect(() => {
-    if (prevAuthKey.current !== authKey) {
-      prevAuthKey.current = authKey;
-      setHistory(null);
-    }
-  }, [authKey]);
+  const region = useRef(null);
   const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const { openTask } = useTaskActions();
   const textTooLong = query.taskText.trim().length > TASK_TEXT_LIMIT;
@@ -169,7 +165,7 @@ export function TaskActivitiesView({ active = true, view = 'akis', filterSlot = 
       </div>
       {textTooLong && <p role="alert">Görev süzgeci en fazla {TASK_TEXT_LIMIT} karakter olabilir.</p>}
       {(error || openError) && <p className="schedule-modal-error" role="alert">{error || openError}</p>}
-      <div className="activity-scroll" tabIndex={0} role="region" aria-label="Görev hareketleri" aria-busy={loading}>
+      <div ref={region} className="activity-scroll" tabIndex={0} role="region" aria-label="Görev hareketleri" aria-busy={loading}>
         {view === 'defter'
           ? <ActivityLedger items={data.items} columns={columns} onOpenHistory={openHistory} />
           : <ActivityFlow items={data.items} todayKey={todayKey} onOpenHistory={openHistory} />}
@@ -178,7 +174,7 @@ export function TaskActivitiesView({ active = true, view = 'akis', filterSlot = 
       </div>
       <TaskTablePagination page={data.page} pageCount={Math.max(1, Math.ceil(data.total / data.pageSize))} label="Hareket sayfaları"
         setPage={(update) => setQuery((current) => ({ ...current, page: typeof update === 'function' ? update(data.page) : update }))} />
-      {history && <TaskHistoryPanel task={history.task} anchor={history.anchor} todayKey={todayKey} onOpenTask={openFromHistory} onClose={() => setHistory(null)} />}
+      {history && <TaskHistoryPanel region={region} task={history.task} anchor={history.anchor} todayKey={todayKey} onOpenTask={openFromHistory} onClose={() => setHistory(null)} />}
     </div>
   );
 }

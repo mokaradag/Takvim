@@ -166,7 +166,9 @@ export function DecisionList({ model, large }) {
 }
 
 const HEALTH_ORDER = ['risk', 'watch', 'good'];
-export const healthOption = (value) => ({ label: HEALTH_LABELS[value], icon: <StatusIcon id={value} /> });
+export const healthOption = (value) => value === 'partial'
+  ? { label: 'Kısmi görünüm', icon: <Icons.Info size={13} aria-hidden="true" /> }
+  : { label: HEALTH_LABELS[value], icon: <StatusIcon id={value} /> };
 const PROJECT_COLUMNS = [
   { key: 'name', label: 'Proje', type: 'multi', value: (row) => row.id, sortValue: (row) => row.name },
   { key: 'health', label: 'Durum', type: 'multi', value: (row) => row.health, order: HEALTH_ORDER, options: healthOption },
@@ -348,7 +350,7 @@ export function DependencyChain({ model, large }) {
 export function CriticalList({ model, large }) {
   const { ref, rows } = useFit(model.rows, { rowHeight: 48, fallback: 6, large });
   if (!rows.length && model.historyMissing) return <EmptyNote missing>Geçmiş yüklenmeden kritik yol hesaplanamaz.</EmptyNote>;
-  if (!rows.length && model.suppressedCount > 0) return <EmptyNote missing>Kritik yol bu yetkiyle değerlendirilemiyor.</EmptyNote>;
+  if (!rows.length && !model.missingCount && model.suppressedCount > 0) return <EmptyNote missing>Kritik yol bu yetkiyle değerlendirilemiyor.</EmptyNote>;
   if (!rows.length && model.openCount === 0) return <EmptyNote>Açık görev yok.</EmptyNote>;
   if (!rows.length) return <EmptyNote missing>Kritik yol hesabı için plan tarihleri ve bağımlılıklar gerekir.</EmptyNote>;
   return (
