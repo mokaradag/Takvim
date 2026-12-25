@@ -183,6 +183,9 @@
 }
 
 .widget-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-height: 26px;
   margin: 0 -8px 0 auto;
   padding: 0 8px;

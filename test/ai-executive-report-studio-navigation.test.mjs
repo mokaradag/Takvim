@@ -28,6 +28,9 @@ const { addCustomStructureSection, removeCustomStructureSection, renameStructure
 
 const REPORT_CONFIG = { sema: '4i-studyo-1', istek: { rapor_turu: 'haftalik', kapsam: { tur: 'ekip', kimlikler: ['tum_ekip'] } } };
 const panelProps = (node) => node?.props?.panelProps ?? node?.props ?? {};
+/** Düğmeyi görünen adıyla bulur; yanındaki ikon ada katılmaz. */
+const buttonNamed = (label) => (node) => node?.type === 'button'
+  && [node.props.children].flat().filter((child) => typeof child === 'string').join('').trim() === label;
 
 async function waitForDraftRead(promise) {
   const controller = new AbortController();
@@ -178,7 +181,7 @@ for (const [title, sourcesEnabled] of [
     studio.remount();
     await setImmediate();
     assert.equal(studio.stage(), 'yapilandir');
-    const freshReport = studio.find((node) => node.props?.children === 'Kayıtlı kararlar olmadan yeni rapor');
+    const freshReport = studio.find(buttonNamed('Kayıtlı kararlar olmadan yeni rapor'));
     if (sourcesEnabled) {
       await studio.get('onGenerate').onGenerate();
       assert.equal(studio.stage(), 'yapilandir', 'Okunamayan taslağın kararları yok sayılarak üretim başlamamalı.');
@@ -257,7 +260,7 @@ test('Taslak yerine yeni rapor seçilince yerel hedefin ve başlığın taslak b
     error = 'DATABASE_UNAVAILABLE';
     studio.remount();
     await setImmediate();
-    const fresh = studio.find((node) => node.props?.children === 'Kayıtlı kararlar olmadan yeni rapor');
+    const fresh = studio.find(buttonNamed('Kayıtlı kararlar olmadan yeni rapor'));
     assert.ok(fresh);
     fresh.props.onClick();
     error = 'STUDIO_DRAFT_NOT_FOUND';
@@ -3055,7 +3058,7 @@ test('Kaynak yüzünden açılamayan kayıtlı taslak, açık yönetici onayına
     assert.equal(form.placementScopePending, true);
     await form.onGenerate();
     assert.equal(starts, 0);
-    const confirm = studio.find((node) => node.type === 'button' && node.props.children === 'Kayıtlı kararlar olmadan yeni rapor');
+    const confirm = studio.find(buttonNamed('Kayıtlı kararlar olmadan yeni rapor'));
     assert.ok(confirm);
     confirm.props.onClick();
     selectSourceSession(studio.get('onGenerate'), ['Y1']);
@@ -3119,7 +3122,7 @@ test('Vazgeçilen kayıtlı yerleşim oturum, kapsam ve önceki taslak geri geld
     await setImmediate();
     assert.equal(form().configurationDraftId, older.kimlik);
     assert.equal(sourceDecision(form().config, 'Y1').karar, 'haric');
-    studio.find(({ props }) => props?.children === 'Kayıtlı kararlar olmadan yeni rapor').props.onClick();
+    studio.find(buttonNamed('Kayıtlı kararlar olmadan yeni rapor')).props.onClick();
     const check = () => {
       assert.equal(sourceDecision(form().config, 'Y1').karar, 'otomatik');
       assert.equal(sourceDecision(form().config, 'Y0').karar, 'haric');
@@ -3155,7 +3158,7 @@ test('Oturumu doğrulanamayan eski dışlama görünür kalır ve stil başlıkl
     assert.equal(sourceDecision(form.config, 'Y1').karar, 'haric');
     const component = mountComponent(StudioConfigure, form);
     try {
-      const button = findElement(component.output, (node) => node.type === 'button' && node.props.children === 'Yerleşimden kaldır');
+      const button = findElement(component.output, buttonNamed('Yerleşimden kaldır'));
       assert.ok(button);
       await button.props.onClick();
       assert.equal(sourceDecision(studio.get('onGenerate').config, 'Y1').karar, 'otomatik');

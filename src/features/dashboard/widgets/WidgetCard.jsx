@@ -28,7 +28,7 @@ function Foot({ inert, legend, hidden, name, onMore }) {
   return (
     <footer className="widget-foot" inert={inert}>
       {legend && <Legend items={legend} />}
-      {hidden > 0 && <button type="button" className="widget-more" aria-label={`${name}: ${hidden} satır daha göster`} onClick={onMore}>{hidden} satır daha <Icons.ArrowRight size={12} aria-hidden="true" /></button>}
+      {hidden > 0 && <button type="button" className="widget-more" aria-label={`${name}: ${hidden} satır daha göster`} onClick={onMore}>{hidden} satır daha<Icons.ArrowRight size={12} aria-hidden="true" /></button>}
     </footer>
   );
 }
