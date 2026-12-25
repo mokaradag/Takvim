@@ -1431,6 +1431,8 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 @media (max-width: 560px) {
   .ers-lc-refs { display: none; }
   .ers-lc-btn.is-edit { padding: 0 6px; }
+  /* Dar kartta düğmenin adı kalır, ikonu çekilir: çubuk karttan taşmaz. */
+  .ers-lc-btn.is-edit svg { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ers-lc, .ers-lc::before { transition: none; }
