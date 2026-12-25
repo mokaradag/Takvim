@@ -1,7 +1,7 @@
 import { PRIORITIES, resolvePriority } from '../../domain/constants/index.js';
-import { addDays, diffDays, parseDate } from '../../scheduling/dates/index.js';
+import { addDays, diffDays } from '../../scheduling/dates/index.js';
 import { getStatus, taskCompletionDate } from '../../scheduling/metrics/index.js';
-import { groupBy, isLate, isOpen, percent, planStanding, projectHealth } from '../dashboard/homeMetrics.js';
+import { byFinishMonth, groupBy, isLate, isOpen, percent, planStanding, projectHealth } from '../dashboard/homeMetrics.js';
 
 /**
  * Raporların saf hesapları.
@@ -63,21 +63,13 @@ export function periodMeasures(tasks, today) {
 
 /** Son `count` ayın zamanında teslim oranı ve ortalama çevrim süresi; o ay biten iş yoksa değer `null`dır. */
 export function monthlyMeasures(tasks, today, count = 6) {
-  const months = Array.from({ length: count }, (_, index) => new Date(today.getFullYear(), today.getMonth() - (count - 1 - index), 1));
-  const delays = deliveryDelays(tasks);
-  const cycles = cycleTimes(tasks);
-  const inMonth = (rows, month) => rows.filter(({ task }) => {
-    const finish = parseDate(taskCompletionDate(task));
-    return finish.getFullYear() === month.getFullYear() && finish.getMonth() === month.getMonth();
-  });
-  return months.map((month) => {
-    const delivered = inMonth(delays, month);
-    return {
-      month,
-      onTime: rateOf(delivered.filter((row) => row.days === 0).length, delivered.length),
-      cycle: average(inMonth(cycles, month).map((row) => row.days))
-    };
-  });
+  const inMonths = (rows) => byFinishMonth(rows, ({ task }) => taskCompletionDate(task), today, count);
+  const cycles = inMonths(cycleTimes(tasks));
+  return inMonths(deliveryDelays(tasks)).map(({ date, items }, index) => ({
+    month: date,
+    onTime: rateOf(items.filter((row) => row.days === 0).length, items.length),
+    cycle: average(cycles[index].items.map((row) => row.days))
+  }));
 }
 
 /** Son `count` günün her birine kadar tamamlanmış işlerin birikimli sayısı. */

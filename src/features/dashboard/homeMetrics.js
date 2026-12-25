@@ -236,18 +236,26 @@ export function planStanding(tasks, today) {
   };
 }
 
+/** Son `count` ay ve her birinde biten satırlar; satırın tarihi bir kez çözülür. */
+export function byFinishMonth(rows, finishOf, today, count) {
+  const months = Array.from({ length: count }, (_, index) => ({
+    date: new Date(today.getFullYear(), today.getMonth() - (count - 1 - index), 1), items: []
+  }));
+  const first = today.getFullYear() * 12 + today.getMonth() - (count - 1);
+  for (const row of rows) {
+    const finish = parseDate(finishOf(row));
+    months[finish.getFullYear() * 12 + finish.getMonth() - first]?.items.push(row);
+  }
+  return months;
+}
+
 /** Termini ve gerçekleşen bitişi bilinen işlerin zamanında teslim payı, son altı ay. */
 export function onTimeDelivery(tasks, today, months = 6) {
   const known = tasks.filter((task) => taskCompletionDate(task) && task.targetFinish);
   const onTime = (task) => diffDays(task.actualFinish, task.targetFinish) <= 0;
-  const rows = Array.from({ length: months }, (_, index) => {
-    const date = new Date(today.getFullYear(), today.getMonth() - (months - 1 - index), 1);
-    const items = known.filter((task) => {
-      const finish = parseDate(task.actualFinish);
-      return finish.getFullYear() === date.getFullYear() && finish.getMonth() === date.getMonth();
-    });
-    return { date, items, onTime: items.filter(onTime), late: items.filter((task) => !onTime(task)) };
-  });
+  const rows = byFinishMonth(known, taskCompletionDate, today, months).map(({ date, items }) => (
+    { date, items, onTime: items.filter(onTime), late: items.filter((task) => !onTime(task)) }
+  ));
   const counted = rows.flatMap((row) => row.items);
   return { rows, total: counted.length, onTime: counted.filter(onTime).length, late: counted.filter((task) => !onTime(task)) };
 }

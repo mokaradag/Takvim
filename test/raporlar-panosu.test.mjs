@@ -56,6 +56,19 @@ test('paydası olmayan oran ve ortalama sıfır değil, hesaplanamaz döner', ()
   assert.deepEqual(monthlyMeasures([], TODAY, 2).map(({ onTime, cycle }) => [onTime, cycle]), [[null, null], [null, null]]);
 });
 
+test('aylık ölçüler işi bittiği aya yazar; yıl dönümü, pencere dışı ve gelecek ay karışmaz', () => {
+  const rows = monthlyMeasures([
+    done('önceki yıl', { actualStart: '2025-12-29', actualFinish: '2025-12-31', targetFinish: '2025-12-31' }),
+    done('ay başı', { actualStart: '2026-01-01', actualFinish: '2026-01-01', targetFinish: '2025-12-31' }),
+    done('ay sonu', { actualStart: '2026-01-27', actualFinish: '2026-01-31', targetFinish: '2026-01-31' }),
+    done('pencere dışı', { actualStart: '2025-01-05', actualFinish: '2025-01-09', targetFinish: '2025-01-01' }),
+    done('gelecek ay', { actualStart: '2026-01-20', actualFinish: '2026-02-01', targetFinish: '2026-01-31' })
+  ], new Date(2026, 0, 31), 3);
+  assert.deepEqual(rows.map(({ month, onTime, cycle }) => [month.getFullYear(), month.getMonth() + 1, onTime, cycle]), [
+    [2025, 11, null, null], [2025, 12, 100, 3], [2026, 1, 50, 3]
+  ]);
+});
+
 test('teslim gecikmesi gerçekleşen bitişten ölçülür; tarihi bilinmeyen teslim sayılmaz', () => {
   const rows = deliveryDelays([
     done('zamanında', { targetFinish: '2026-09-10', actualFinish: '2026-09-10' }),

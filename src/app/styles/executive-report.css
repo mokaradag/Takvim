@@ -800,6 +800,7 @@ button.ers-plan-source:hover { border-color: var(--ers-accent-ink); color: var(-
 .ers-words.is-over { color: var(--ers-warning); }
 .ers-evidence-block { margin-bottom: 16px; }
 .ers-evidence-block h5, .ers-review-block h5 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 12.5px; font-weight: 700; }
+.ers-evidence-block h5 > svg, .ers-review-block h5 > svg { flex: 0 0 auto; }
 .ers-disclosures, .ers-claims, .ers-evidence-list, .ers-history-list, .ers-sp-sources { margin: 0; padding: 0; list-style: none; }
 /* Panel listeleri tek yüzeyde satır çizgileriyle ayrılır. */
 .ers-disclosures li, .ers-claims > li, .ers-evidence-list > li, .ers-history-list li, .ers-sp-sources li { border-top: 1px solid var(--ers-line); }

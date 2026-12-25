@@ -373,7 +373,26 @@ Güncel davranış [Arayüz Davranışları](ARAYUZ-DAVRANISLARI.md) belgesinded
 **Değişmeyen:** yetki kararları, API uçları, veritabanı şeması, bağımlılıklar, rapor hesapları, belge üretimi, kanıt ve
 atıf denetimi, belge ayrıştırma güvenliği. Yeni saklama anahtarı yoktur; seçimler var olan tercih nesnesindedir.
 
-@@BASARIM@@
+**Başarım:**
+
+| Ölçüm | 2.000 görev: önce → şimdi | 10.000 görev: önce → şimdi |
+| --- | --- | --- |
+| Raporlar'ı açma | 89 → 69 ms (−%22) | 224 → 220 ms |
+| Süzgeç: Son 90 gün | 39 → 30 ms (−%23) | 110 → 102 ms (−%7) |
+| Süzgeç: Tümü | 50 → 39 ms (−%22) | 195 → 171 ms (−%12) |
+| Bellek (Raporlar) | 10,4 → 9,5 MB | 15,4 → 15,6 MB |
+
+| Ölçüm | Önce → şimdi |
+| --- | --- |
+| Görev Hareketleri'nde 50 satır, 200 ms bekleme süresi dahil | 218 → 230 ms (+%6) |
+| Stüdyo'yu açma | 331 → 331 ms |
+| Üretimden düzenlemeye geçiş, sabit model yanıtıyla | 443 → 439 ms |
+| İncelemeye geçiş | 27 → 17 ms (−%37) |
+| Stüdyo belleği (Düzenle) | 11,1 → 12,3 MB (+%11) |
+
+Üretim derlemesi, **yapay veri**, aynı kapsayıcı, iki sürüm dönüşümlü, koşuların ortancası. Hareket
+satırı artık kişi fotoğrafını ve her alanın önceki, sonraki değerini de çizer. Raporlar ve Stüdyo açılışındaki istek sayısı değişmedi. Açılışta
+aktarılan JS aynıdır (gzip 90,1 kB); bütün ekranların toplamı JS'de 894 → 907 kB, CSS'te 86 → 86 kB oldu.
 
 ### Aşama 5 — Bilgin deneyimi · PLANLANDI
 

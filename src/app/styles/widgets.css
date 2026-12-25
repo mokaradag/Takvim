@@ -1635,6 +1635,7 @@ button.person-head:hover b { color: var(--accent-ink); }
 .widget-glyph.is-bars { stroke-width: 3.5; }
 .widget-glyph.is-table { stroke-width: 1.5; }
 .widget-catalog fieldset button:hover { background: var(--accent-soft); }
+.widget-catalog fieldset button:hover small { color: var(--text-muted); }
 .widget-catalog fieldset [aria-pressed="true"] > svg { color: var(--accent-ink); }
 
 /* ── Büyütülmüş bileşen ─────────────────────────────────────── */

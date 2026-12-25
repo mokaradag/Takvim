@@ -7,6 +7,8 @@ function olcumDefteri(page) {
   const eksikler = new Map();
   const dur = () => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
   const olc = async (ad, { kapsam = 'body', kayan = null, enAz = 20 } = {}) => {
+    // Kaydırırken imlecin altına gelen denetim geçişin ortasında ölçülmesin.
+    if (kayan) await page.mouse.move(0, 0);
     let olculen = 0;
     const konumlar = kayan ? await page.locator(kayan).first().evaluate((el) => {
       const adim = Math.max(1, el.clientHeight - 60);
@@ -14,7 +16,6 @@ function olcumDefteri(page) {
     }) : [0];
     for (const konum of konumlar) {
       if (kayan) await page.locator(kayan).first().evaluate((el, y) => { el.scrollTop = y; }, konum);
-      // Kayan içerik imlecin altına yeni denetim getirir; belirme geçişi ortasında ölçülmez.
       await dur();
       const sonuc = await kontrastEksikleri(page, kapsam);
       olculen += sonuc.olculen;
@@ -40,9 +41,13 @@ export async function cozumlemeKarsitligi(page) {
   const katalog = page.getByRole('complementary', { name: 'Sayfa düzeni' });
   await katalog.getByRole('button', { name: 'Ayrıntılı', exact: true }).click();
   await olc('Bileşen kataloğu', { kayan: '.widget-catalog' });
+  await katalog.locator('fieldset button').first().hover();
+  await olc('Katalog satırı', { kapsam: '.widget-catalog' });
   await katalog.getByRole('button', { name: 'Karo', exact: true }).click();
   await duzenle.click();
   await olc('Karo biçimi', icerik);
+  await page.locator('.board-page .widget:not(.is-bare) .widget-head').first().hover();
+  await olc('Bileşen araçları', { kapsam: '.board-page' });
   // Basılan düğmenin adı değişir; sıradaki her seferinde yeniden aranır.
   const hepsiniCevir = async (ad) => {
     const dugmeler = page.locator(`.board-page [aria-label$=": ${ad} göster"]`);
