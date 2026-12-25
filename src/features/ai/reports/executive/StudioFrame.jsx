@@ -46,7 +46,7 @@ export function StudioStepper({ stage, availability, done, onSelect }) {
 }
 
 /** Belgenin kapak şeridi. Word kapağının renklerini, başlığını ve sağ alttaki yedigen çeyreğini kullanır; uygulama temasıyla değişmez. */
-export function CoverBand({ variant = 'koyu', reportType, title, subtitle = '', period = '', scope = '', level = 3, children = null }) {
+export function CoverBand({ variant = 'koyu', reportType, title, subtitle = '', period = '', level = 3, children = null }) {
   const Heading = `h${level}`;
   return <div className={`ers-coverband is-${variant}`}>
     <svg className="ers-coverband-art" viewBox="-147 4 133 136" preserveAspectRatio="xMaxYMax meet" aria-hidden="true" focusable="false">
@@ -54,9 +54,8 @@ export function CoverBand({ variant = 'koyu', reportType, title, subtitle = '', 
     </svg>
     <span className="ers-coverband-kicker">{REPORT_TYPE_COVER_LABELS[reportType] ?? reportType}</span>
     <Heading className="ers-coverband-title">{title}</Heading>
-    {subtitle && subtitle !== scope && <span className="ers-coverband-subtitle">{subtitle}</span>}
-    {period && <span className="ers-coverband-meta">{period}</span>}
-    {scope && <span className="ers-coverband-meta">{scope}</span>}
+    {subtitle && <span className="ers-coverband-subtitle">{subtitle}</span>}
+    {period && <span className="ers-coverband-period">{period}</span>}
     {children}
   </div>;
 }

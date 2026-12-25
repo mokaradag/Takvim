@@ -10,70 +10,79 @@ import { claimFlagLayout, claimFlagsByBlock, claimPhraseRange } from './studioTe
 import { formatApprovalTime } from './studioModel.js';
 
 /**
- * Stüdyonun ortak görsel bileşenleri. Kapak minyatürü kurumsal kapak SVG'siyle aynı yedigen yollarını, dönüşümünü ve
- * palet renklerini kullanır (`HEPT_PATHS`, `matrix(0.666,0,0,0.666,225.938,193.562)`); resmî logo çizilmez. Korumalı
+ * Stüdyonun ortak görsel bileşenleri. Kapak minyatürü kurumsal kapak SVG'siyle aynı bandı, yedigen yollarını, dönüşümünü
+ * ve palet renklerini kullanır (`HEPT_PATHS`, `matrix(0.5865,0,0,0.5865,218.211,95.29)`); resmî logo çizilmez. Korumalı
  * bloklar yalnızca sunucunun sunum modelini gösterir: istemci sayı hesaplamaz, bilinmeyen değeri sıfır yazmaz.
  */
 
-const COVER_TEAL = '#077780';
+// Kapak ölçüleri milimetredir ve Word kapağıyla aynıdır.
+const COVER = Object.freeze({ sol: 25.4, bant: 177.4, cizgi: 1.6, metin: 119.6, tam: 159.2, sutun: 48.8, adim: 55.2 });
+const COVER_INKS = Object.freeze({
+  koyu: { band: '#003087', kicker: '#FFBBA6', title: '#FFFFFF', subtitle: '#CCD6E7', period: '#FFFFFF', teal: '#6AADB3' },
+  acik: { band: '#E6EAF3', kicker: '#B8400F', title: '#003087', subtitle: '#595959', period: '#003087', teal: '#077780' }
+});
 const COVER_ORANGE = '#FF5620';
-const COVER_NAVY = '#003087';
+const COVER_TITLE_FITS = Object.freeze([{ size: 11.3, chars: 24, lines: 3 }, { size: 8.5, chars: 33, lines: 4 }, { size: 6, chars: 46, lines: 5 }]);
 export const REPORT_TYPE_COVER_LABELS = Object.freeze({ haftalik: 'Haftalık Faaliyet Raporu', aylik: 'Aylık Faaliyet Raporu', ozel: 'Dönemsel Faaliyet Raporu' });
 export const DEFAULT_REPORT_TITLE = 'Yönetici Değerlendirmesi ve Dönem Özeti';
 
-function upperTr(text) {
-  return String(text ?? '').toLocaleUpperCase('tr-TR');
+/** Metni en çok `max` satıra böler; sığmayan metnin son satırı üç nokta ile biter. */
+function coverLines(text, chars, max) {
+  const wrapped = wrapWords(text, chars);
+  const lines = wrapped.slice(0, max);
+  if (wrapped.length > max) lines[max - 1] = truncate(`${lines[max - 1]}…`, chars);
+  return lines;
 }
 
-/** A4 kapak minyatürü (lacivert ya da beyaz); metinler yalnızca yerleşimi temsil eder. */
-export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title = '', subtitle = '', period = '', scope = '', size = 'md', decorative = false }) {
-  const dark = variant === 'koyu';
-  const ink = dark ? '#FFFFFF' : COVER_NAVY;
-  const soft = dark ? '#CCD6E7' : '#595959';
+/** A4 kapak minyatürü (lacivert ya da açık bant); metinler yalnızca yerleşimi temsil eder. */
+export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title = '', subtitle = '', period = '', unit = '', preparer = '', prepared = '', size = 'md', decorative = false }) {
+  const ink = COVER_INKS[variant] ?? COVER_INKS.koyu;
   const shownTitle = title.trim() || DEFAULT_REPORT_TITLE;
-  const shownSubtitle = subtitle?.trim() || scope;
-  const wrapped = wrapWords(shownTitle, 22);
-  const lines = wrapped.slice(0, 3);
-  if (wrapped.length > lines.length) lines[2] = truncate(lines[2] + '…', 22);
+  const fit = COVER_TITLE_FITS.find(({ chars, lines }) => wrapWords(shownTitle, chars).length <= lines) ?? COVER_TITLE_FITS.at(-1);
+  const titleLines = coverLines(shownTitle, fit.chars, fit.lines);
+  const subtitleLines = subtitle?.trim() ? coverLines(subtitle.trim(), 48, 2) : [];
+  const titleBase = subtitleLines.length ? 125.1 - (subtitleLines.length - 1) * 5.6 : 133.1;
+  const titleStep = fit.size * 1.22;
+  const unitRow = unit ? 18.8 : 0;
   const coverRef = useRef(null);
   useLayoutEffect(() => {
     const cover = coverRef.current;
     if (!cover) return undefined;
     let active = true;
-    const fit = () => {
+    const fitLines = () => {
       if (!active) return;
       for (const line of cover.querySelectorAll('[data-fit-cover]')) {
         line.removeAttribute('textLength');
-        const width = 210 - 2 * 22;
+        const width = Number(line.dataset.fitCover);
         if (line.getComputedTextLength?.() > width) line.setAttribute('textLength', width);
       }
     };
-    fit();
-    void cover.ownerDocument.fonts?.ready.then(fit);
+    fitLines();
+    void cover.ownerDocument.fonts?.ready.then(fitLines);
     return () => { active = false; };
-  }, [shownTitle, subtitle, period, scope]);
+  }, [shownTitle, subtitle, period, unit, preparer, prepared]);
+  const detail = ([label, value, width], x, y) => <g key={label} transform={`translate(${x} ${y})`}>
+    <rect width={width} height="0.3" fill="#CCD6E7" />
+    <text y="5.4" fontSize="3.5" fill="#595959">{label}</text>
+    <text y="11.2" fontSize="4.6" fontWeight="700" fill="#1A1A1A" data-fit-cover={width} lengthAdjust="spacingAndGlyphs">{truncate(value, width > COVER.sutun ? 80 : 26)}</text>
+  </g>;
   return <svg ref={coverRef} className={`ers-cover ers-cover-${size}`} viewBox="0 0 210 297" role={decorative ? 'presentation' : 'img'}
-    aria-label={decorative ? undefined : `${dark ? 'Lacivert' : 'Beyaz'} kapak önizlemesi: ${shownTitle}`} aria-hidden={decorative ? 'true' : undefined}>
-    <rect x="0" y="0" width="210" height="297" fill={dark ? COVER_NAVY : '#FFFFFF'} />
-    {!dark && <rect x="0.5" y="0.5" width="209" height="296" fill="none" stroke="#EBEBEE" />}
-    <g transform="matrix(0.666,0,0,0.666,225.938,193.562)" fill="none" strokeLinejoin="round">
-      {HEPT_PATHS.map((path, index) => <path key={index} d={path.d}
-        stroke={path.tone === 'orange' ? COVER_ORANGE : COVER_TEAL} strokeWidth={path.tone === 'orange' ? 0.916 : 0.616} />)}
+    aria-label={decorative ? undefined : `${variant === 'acik' ? 'Açık' : 'Lacivert'} kapak önizlemesi: ${shownTitle}`} aria-hidden={decorative ? 'true' : undefined}>
+    <rect width="210" height={COVER.bant} fill={ink.band} />
+    <g transform="matrix(0.5865,0,0,0.5865,218.211,95.29)" fill="none" strokeLinejoin="round" strokeWidth="1.4">
+      {HEPT_PATHS.map((path, index) => <path key={index} d={path.d} stroke={path.tone === 'orange' ? COVER_ORANGE : ink.teal} />)}
     </g>
-    <text x="22" y="34" fontSize="5.4" fontWeight="700" letterSpacing="1.4" fill={dark ? '#FFFFFF' : COVER_NAVY}>YÖNETİM RAPORU</text>
-    <rect x="22" y="38" width="16" height="1.2" fill={COVER_ORANGE} />
-    <text x="22" y="92" fontSize="5.6" fontWeight="700" letterSpacing="0.6" fill={ink}>{upperTr(REPORT_TYPE_COVER_LABELS[reportType] ?? REPORT_TYPE_COVER_LABELS.haftalik)}</text>
-    <g>
-      {lines.map((line, index) => <text key={line + index} x="22" y={108 + index * 15} fontSize="13" fontWeight="700" fill={ink} data-fit-cover="" lengthAdjust="spacingAndGlyphs">{line}</text>)}
+    <rect y={COVER.bant} width="210" height={297 - COVER.bant} fill="#FFFFFF" />
+    <rect y={COVER.bant} width="210" height={COVER.cizgi} fill={COVER_ORANGE} />
+    <g transform={`translate(${COVER.sol} 0)`}>
+      <text y={titleBase - (titleLines.length - 1) * titleStep - fit.size - 4} fontSize="4.6" fontWeight="700" fill={ink.kicker}>{REPORT_TYPE_COVER_LABELS[reportType] ?? REPORT_TYPE_COVER_LABELS.haftalik}</text>
+      {titleLines.map((line, index) => <text key={index} y={titleBase - (titleLines.length - 1 - index) * titleStep} fontSize={fit.size} fontWeight="700" fill={ink.title} data-fit-cover={COVER.metin} lengthAdjust="spacingAndGlyphs">{line}</text>)}
+      {subtitleLines.map((line, index) => <text key={index} y={134.6 - (subtitleLines.length - 1 - index) * 5.6} fontSize="4.9" fill={ink.subtitle} data-fit-cover={COVER.metin} lengthAdjust="spacingAndGlyphs">{line}</text>)}
+      {period && <text y="148.7" fontSize="7.06" fill={ink.period} data-fit-cover={COVER.metin} lengthAdjust="spacingAndGlyphs">{period}</text>}
+      {unit && detail(['Birim / Müdürlük', unit, COVER.tam], 0, 197)}
+      {[['Hazırlayan', preparer, COVER.sutun], ['Hazırlanma Tarihi', prepared, COVER.sutun], ['Sınıflandırma', 'Sektör İçi', COVER.sutun]]
+        .map((item, index) => detail(item, index * COVER.adim, 197 + unitRow))}
     </g>
-    {shownSubtitle && <text x="22" y={112 + lines.length * 15} fontSize="6.2" fill={soft} data-fit-cover="" lengthAdjust="spacingAndGlyphs">{truncate(shownSubtitle, 46)}</text>}
-    <g transform={`translate(22 ${152 + lines.length * 6})`}>
-      {[['Rapor Dönemi', period], ['Kapsam', scope]].map(([label, value], index) => <g key={label} transform={`translate(0 ${index * 13})`}>
-        <text x="0" y="0" fontSize="4.6" fontWeight="700" fill={soft}>{label}</text>
-        <text x="0" y="6.4" fontSize="5" fill={ink} data-fit-cover="" lengthAdjust="spacingAndGlyphs">{truncate(value || '—', 44)}</text>
-      </g>)}
-    </g>
-    <text x="22" y="276" fontSize="4.4" fill={soft}>Sınıflandırma · Kurum İçi</text>
   </svg>;
 }
 
@@ -596,7 +605,7 @@ export function KpiCards({ cards = [] }) {
   if (!cards.length) return null;
   return <ProtectedFrame title="Gösterge kartları">
     <div className={`ers-kpis${cards.length <= 2 ? ' is-sparse' : ''}`}>
-      {cards.map((card) => <div key={card.name} className="ers-kpi" style={{ '--ers-kpi-accent': `#${card.renk}` }}>
+      {cards.map((card) => <div key={card.name} className={`ers-kpi${card.dikkat ? ' is-attention' : ''}`}>
         <span className="ers-kpi-value">{card.degerMetni}</span>
         <span className="ers-kpi-label">{card.etiket}</span>
         {card.pay != null && <span className="ers-kpi-track" aria-hidden="true"><span style={{ width: `${card.pay}%` }} /></span>}
@@ -627,11 +636,11 @@ export function ProjectTable({ table, number = 1 }) {
     <p className="ers-caption">Tablo {number}: {table.baslik}</p>
     <div className="ers-table-scroll" tabIndex={0} role="region" aria-label={`Tablo ${number}`}>
       <table className="ers-table" aria-label={`Tablo ${number}: ${table.baslik}`}>
-        <thead><tr><th scope="col">Proje</th><th scope="col">Dönemde Tamamlanan</th><th scope="col">Veri Kapsamı</th></tr></thead>
+        <thead><tr><th scope="col">Proje</th><th scope="col" className="is-measure">Dönemde Tamamlanan</th><th scope="col" className="is-measure">Veri Kapsamı</th></tr></thead>
         <tbody>
-          {table.satirlar.map((row, index) => <tr key={index}><th scope="row">{row.proje}</th><td>{row.degerMetni}</td><td>{row.kapsam}</td></tr>)}
+          {table.satirlar.map((row, index) => <tr key={index}><th scope="row">{row.proje}</th><td className="is-measure">{row.degerMetni}</td><td className="is-measure">{row.kapsam}</td></tr>)}
         </tbody>
-        <tfoot><tr><th scope="row">Kapsam Toplamı</th><td>{table.toplam?.degerMetni ?? '—'}</td><td>{table.toplam?.kapsam ?? '—'}</td></tr></tfoot>
+        <tfoot><tr><th scope="row">Kapsam Toplamı</th><td className="is-measure">{table.toplam?.degerMetni ?? '—'}</td><td className="is-measure">{table.toplam?.kapsam ?? '—'}</td></tr></tfoot>
       </table>
     </div>
     {table.notlar.length > 0 && <p className="ers-caption">{table.notlar.join(' ')}</p>}
@@ -645,17 +654,21 @@ export function SourceNote({ text }) {
   </ProtectedFrame>;
 }
 
-export function AppendixTable({ appendix, number = appendix?.sira }) {
+export function AppendixTable({ appendix }) {
   if (!appendix) return null;
+  // Gecikme ve tarih sütunları Word tablosundaki gibi sağa yaslanır.
+  const cellClass = (index, late = false) => (index < 2 ? undefined : late && index === 2 ? 'is-measure is-late' : 'is-measure');
   return <ProtectedFrame title="Ekler">
     <h4 className="ers-appendix-title">{appendix.baslik}</h4>
-    <p className="ers-caption">{appendix.giris}</p>
+    <p className="ers-appendix-intro">{appendix.aciklama}</p>
     <div className="ers-table-scroll" tabIndex={0} role="region" aria-label={appendix.baslik}>
       <table className="ers-table ers-table-dense" aria-label={appendix.baslik}>
-        <caption className="ers-caption">Tablo {number}. {appendix.aciklama}</caption>
-        <thead><tr>{appendix.sutunlar.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
-        <tbody>{appendix.satirlar.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => cellIndex === 0
-          ? <th key={cellIndex} scope="row">{cell}</th> : <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody>
+        <thead><tr>{appendix.sutunlar.map((column, index) => <th key={column} scope="col" className={cellClass(index)}>{column}</th>)}</tr></thead>
+        {appendix.gruplar.map((group) => <tbody key={group.proje}>
+          <tr className="ers-table-group"><th scope="rowgroup" colSpan={appendix.sutunlar.length}>{group.proje}<span> · {group.sayi} görev</span></th></tr>
+          {group.satirlar.map((row, rowIndex) => <tr key={rowIndex}>{row.hucreler.map((cell, index) => index === 0
+            ? <th key={index} scope="row">{cell}</th> : <td key={index} className={cellClass(index, row.gecikmis)}>{cell}</td>)}</tr>)}
+        </tbody>)}
       </table>
     </div>
   </ProtectedFrame>;

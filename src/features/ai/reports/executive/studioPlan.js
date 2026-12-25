@@ -26,8 +26,7 @@ export function studioReportPlan({ config, options = null, sources = null, sourc
     cover: {
       variant: config.sunum?.kapak, reportType: request.rapor_turu,
       title: config.kunye?.baslik?.trim() || DEFAULT_REPORT_TITLE, subtitle: config.kunye?.alt_baslik ?? '',
-      period: period ? formatDayRange(period.baslangic, period.bitis) : '',
-      scope: request.kapsam?.kimlikler?.length ? summary.find((line) => line.kimlik === 'kapsam').deger.replace(/^[^:]+:\s*/u, '') : ''
+      period: period ? formatDayRange(period.baslangic, period.bitis) : ''
     }
   };
 }

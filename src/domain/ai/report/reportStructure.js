@@ -64,7 +64,7 @@ export const REPORT_STRUCTURE_DEFAULT_HEADINGS = Object.freeze({
 });
 export const REPORT_STRUCTURE_PERSON_ACTIVITY_HEADING = 'Faaliyetler ve İlerleme';
 /** Sunucu bölümlerinin sabit başlıkları: özel bölüm başlığı bunlarla teknik olarak eşdeğer olamaz. */
-export const REPORT_RESERVED_HEADINGS = Object.freeze(['Ekler', 'Kaynak ve Yöntem Notu']);
+export const REPORT_RESERVED_HEADINGS = Object.freeze(['Ekler', 'Ek A. Kanıt paketindeki görevler', 'Kaynak ve Yöntem Notu']);
 
 /** Özel bölüm ağırlıkları (sözcük bütçesi payı; toplam rapor bütçesi değişmez, yalnız paylaşım değişir). */
 export const REPORT_CUSTOM_SECTION_WEIGHTS = Object.freeze({ faaliyet_ilerleme: 3, ozel: 2 });

@@ -399,20 +399,20 @@ button.ers-outline-item:hover:not(:disabled) { background: var(--bg-hover); colo
 /* ── Belge: kapak ve sayfa ───────────────────────────────── */
 .ers-document { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 760px; margin: 0 auto; }
 .ers-page { min-width: 0; padding: 36px 48px 30px; border: 1px solid var(--ers-paper-line); border-radius: 3px; background: var(--ers-paper); }
-/* Kapak Word kapağının renkleridir; uygulama temasıyla değişmez. */
+/* Kapak bandı Word kapağının renkleridir; uygulama temasıyla değişmez. */
 .ers-coverband {
-  --ers-cover-ink: #fff; --ers-cover-soft: #ccd6e7; --ers-cover-kicker: #ffb59c; --ers-cover-line: #5fa9b0;
+  --ers-cover-ink: #fff; --ers-cover-soft: #ccd6e7; --ers-cover-kicker: #ffbba6; --ers-cover-line: #6aadb3;
   position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: flex-start; min-height: 210px; overflow: hidden; padding: 40px 48px 32px;
   border-bottom: 4px solid #ff5620; border-radius: 3px 3px 0 0; background: #003087; color: var(--ers-cover-ink); font-family: var(--ers-paper-font); text-align: left;
 }
-.ers-coverband.is-acik { --ers-cover-ink: #003087; --ers-cover-soft: #4f5866; --ers-cover-kicker: #b8400f; --ers-cover-line: #077780; background: #fff; box-shadow: inset 0 0 0 1px #e3e6ee; }
-.ers-coverband-art { position: absolute; z-index: -1; top: 0; right: 0; width: 34%; height: 100%; opacity: 0.55; }
-.ers-coverband-art path { fill: none; stroke: var(--ers-cover-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.ers-coverband.is-acik { --ers-cover-ink: #003087; --ers-cover-soft: #595959; --ers-cover-kicker: #b8400f; --ers-cover-line: #077780; background: #e6eaf3; }
+.ers-coverband-art { position: absolute; z-index: -1; top: 0; right: 0; width: 34%; height: 100%; }
+.ers-coverband-art path { fill: none; stroke: var(--ers-cover-line); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .ers-coverband-art .is-orange { stroke: #ff5620; }
-.ers-coverband-kicker { font: 650 12.5px/1.4 var(--font-sans); color: var(--ers-cover-kicker); }
+.ers-coverband-kicker { font-size: 14px; font-weight: 700; line-height: 1.4; color: var(--ers-cover-kicker); }
 .ers-coverband-title { max-width: 20ch; margin: 6px 0 12px; font-size: 28px; font-weight: 700; line-height: 1.16; letter-spacing: -0.01em; color: inherit; overflow-wrap: anywhere; text-wrap: balance; }
-.ers-coverband-subtitle { margin: -4px 0 8px; font-size: 15px; }
-.ers-coverband-meta { font: 13px/1.55 var(--font-sans); color: var(--ers-cover-soft); overflow-wrap: anywhere; }
+.ers-coverband-subtitle { max-width: 60ch; margin: -4px 0 10px; font-size: 15px; line-height: 1.4; color: var(--ers-cover-soft); overflow-wrap: anywhere; }
+.ers-coverband-period { font-size: 18px; line-height: 1.4; }
 .ers-coverband-button { display: block; width: 100%; padding: 0; border: 0; border-radius: 3px; background: none; cursor: pointer; }
 .ers-coverband-button:hover .ers-coverband { filter: brightness(1.08); }
 .ers-coverband-button:hover .ers-coverband.is-acik { filter: none; }
@@ -532,7 +532,6 @@ button.ers-plan-source:hover { border-color: var(--ers-accent-ink); color: var(-
 
 .ers-paper { font-family: var(--ers-paper-font); color: var(--ers-ink); }
 .ers-paper .ers-page { padding-top: 22px; }
-.ers-paper-meta { margin: 0 0 10px; font: 12.5px/1.5 var(--font-sans); color: var(--ers-muted); overflow-wrap: anywhere; }
 .ers-paper-readonly { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--ers-surface-2); font: 600 12.5px/1.45 var(--font-sans); color: var(--ers-warning); }
 .ers-paper-readonly.is-approved { color: var(--ers-success); }
 .ers-doc-section { position: relative; margin: 0 -20px; padding: 2px 19px 12px; border: 1px solid transparent; border-radius: var(--ers-radius-sm); transition: border-color 0.18s ease; }
@@ -565,17 +564,15 @@ button.ers-plan-source:hover { border-color: var(--ers-accent-ink); color: var(-
 .ers-find-hit { background: color-mix(in oklab, #ffd23f 55%, #fff); color: #1a1a1a; border-radius: 2px; }
 .ers-find-active { background: #ffb547; box-shadow: 0 0 0 1px #c47f00; }
 .ers-section-empty { font-family: var(--font-sans); }
-.ers-highlight {
-  margin: 14px 0 6px; padding: 12px 14px 10px; border-left: 3px solid var(--ers-heading); border-radius: 0 10px 10px 0;
-  background: var(--ers-surface-2);
-}
-.ers-highlight-label { display: block; margin-bottom: 4px; font: 700 12px/1.3 var(--font-sans); color: var(--ers-heading); }
+/* Öne çıkan tespit bölümün ilk cümlesidir: kutusuz, gövdeden büyük ve başlık renginde (Word ile aynı). */
+.ers-highlight { margin: 2px 0 10px; }
+.ers-highlight-label { display: block; margin-bottom: 2px; font: 600 11.5px/1.4 var(--font-sans); color: var(--ers-muted); }
 .ers-highlight-field { display: grid; }
 .ers-highlight-input, .ers-highlight-match {
   grid-area: 1 / 1; min-width: 0; width: 100%; padding: 0; border: 0; background: transparent;
-  font-family: var(--ers-paper-font); font-size: 15px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: break-word;
+  font-family: var(--ers-paper-font); font-size: 18.5px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: break-word;
 }
-.ers-highlight-input { position: relative; display: block; overflow: hidden; resize: none; color: var(--ers-ink); }
+.ers-highlight-input { position: relative; display: block; overflow: hidden; resize: none; color: var(--ers-heading); }
 .ers-highlight-match { color: transparent; pointer-events: none; }
 .ers-highlight-match mark { color: transparent; background: color-mix(in oklab, #ffb547 45%, transparent); border-radius: 2px; }
 .ers-highlight-input:focus { outline: none; }
@@ -586,13 +583,14 @@ button.ers-plan-source:hover { border-color: var(--ers-accent-ink); color: var(-
 .ers-protected { margin: 20px 0 10px; }
 .ers-protected-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font: 600 12px/1.4 var(--font-sans); color: var(--ers-muted); }
 .ers-protected-lock { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 550; }
-.ers-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr)); gap: 10px; }
+/* Göstergeler kutusuz tek şerittedir: ilk sütunun sol çizgisi kırpılır, değerler metinle aynı hizadan başlar. */
+.ers-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(124px, 100%), 1fr)); margin-left: -15px; clip-path: inset(-1px 0 0 15px); }
 .ers-kpi {
-  display: flex; flex-direction: column; gap: 2px; padding: 10px 10px 8px 0; border-top: 2px solid var(--ers-kpi-accent); font-family: var(--ers-paper-font); overflow-wrap: anywhere;
+  display: flex; flex-direction: column; gap: 2px; min-width: 0; margin-top: -1px; padding: 12px 14px 11px; border: solid var(--ers-paper-line); border-width: 1px 0 1px 1px;
+  font-family: var(--ers-paper-font); overflow-wrap: anywhere;
 }
-/* Belge renkleri (ör. kurumsal lacivert) koyu zeminde seçilebilsin diye önizlemede açılır; Word belgesi değişmez. */
-.theme-dark .ers-kpi { border-top-color: color-mix(in oklab, var(--ers-kpi-accent) 55%, #ffffff); }
 .ers-kpi-value { font-size: 26px; line-height: 1.1; font-weight: 700; color: var(--ers-heading); font-variant-numeric: tabular-nums; }
+.ers-kpi.is-attention .ers-kpi-value { color: var(--ers-orange-ink); }
 .ers-kpi-label { font-size: 12px; font-weight: 700; color: var(--ers-ink); }
 .ers-kpi-desc { font-size: 11.5px; color: var(--ers-muted); }
 .ers-chart { display: flex; flex-direction: column; gap: 9px; }
@@ -601,15 +599,21 @@ button.ers-plan-source:hover { border-color: var(--ers-accent-ink); color: var(-
 .ers-chart-track { height: 16px; border-radius: 4px; background: var(--ers-surface-2); overflow: hidden; }
 .ers-chart-bar { display: block; height: 100%; border-radius: 4px; transition: width 0.6s cubic-bezier(.2,.8,.2,1); }
 .ers-chart-value { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
-.ers-caption { margin: 10px 0 0; font: italic 12px/1.5 var(--font-sans); color: var(--ers-muted); }
+.ers-caption { margin: 10px 0 0; font: 12px/1.5 var(--font-sans); color: var(--ers-muted); }
 .ers-table-scroll { overflow-x: auto; }
 .ers-table { width: 100%; border-collapse: collapse; font: 13px/1.4 var(--font-sans); }
-.ers-table thead th { padding: 8px 10px; background: var(--ers-navy); color: #fff; font-weight: 700; text-align: left; font-size: 12px; }
-.ers-table tbody th, .ers-table tbody td, .ers-table tfoot th, .ers-table tfoot td { padding: 7px 10px; border-bottom: 1px solid var(--ers-paper-line); text-align: left; font-weight: 400; }
-.ers-table tfoot th, .ers-table tfoot td { background: var(--ers-surface-2); font-weight: 700; }
+.ers-table :is(th, td) { padding: 7px 10px; border-bottom: 1px solid var(--ers-paper-line); font-weight: 400; text-align: left; }
+.ers-table :is(th, td):first-child { padding-left: 0; }
+.ers-table thead th { border-bottom: 1.5px solid var(--ers-heading); color: var(--ers-muted); font-size: 12px; font-weight: 700; vertical-align: bottom; }
+.ers-table tfoot :is(th, td) { border-top: 1.5px solid var(--ers-heading); color: var(--ers-heading); font-weight: 700; }
+.ers-table :is(th, td).is-measure { text-align: right; font-variant-numeric: tabular-nums; }
+.ers-table .ers-table-group th { padding: 18px 0 6px; border-bottom: 1.5px solid var(--ers-heading); color: var(--ers-heading); font-size: 13.5px; font-weight: 700; }
+.ers-table-group span { color: var(--ers-muted); font-weight: 400; }
+.ers-table td.is-late { color: var(--ers-danger); font-weight: 700; }
 .ers-table-dense { font-size: 12px; }
 .ers-source-note { margin: 0; font: 12.5px/1.6 var(--ers-paper-font); color: var(--ers-muted); }
-.ers-appendix-title { margin: 0 0 6px; font-size: 15px; color: var(--ers-heading); }
+.ers-appendix-title { margin: 0 0 4px; font-size: 19px; line-height: 1.3; color: var(--ers-heading); }
+.ers-appendix-intro { margin: 0 0 10px; font: 12px/1.5 var(--font-sans); color: var(--ers-muted); }
 
 /* 4I-E3B/C rapor bileşenleri: salt okunur, belge akışında; veri bileşenleri korumalı çerçevede. */
 .ers-rc-group { display: grid; gap: 12px; margin: 14px 0 6px; }
@@ -619,10 +623,10 @@ button.ers-plan-source:hover { border-color: var(--ers-accent-ink); color: var(-
 .ers-rc-origin { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .ers-rc-refs { font-variant-numeric: tabular-nums; }
 .ers-rc-caption, .ers-rc-note { overflow-wrap: anywhere; }
-.ers-rc-caption { margin: 0 0 8px; font-style: normal; font-weight: 650; color: var(--ers-heading); }
+.ers-rc-caption { margin: 0 0 8px; }
 .ers-line-values + .ers-rc-caption { margin: 10px 0 0; }
-.ers-rc-note { margin-top: 8px; font-style: normal; }
-.ers-rc-table th.is-measure, .ers-rc-table td.is-measure { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ers-rc-note { margin-top: 8px; }
+.ers-rc-table .is-measure { white-space: nowrap; }
 .ers-rc-table tbody tr:nth-child(even) td, .ers-rc-table tbody tr:nth-child(even) th { background: color-mix(in oklab, var(--ers-surface-2) 60%, transparent); }
 .ers-measure.is-missing { color: var(--ers-muted); font-style: italic; font-weight: 500; }
 .ers-kpi.is-missing .ers-kpi-value { font-size: 17px; }
@@ -630,13 +634,15 @@ button.ers-plan-source:hover { border-color: var(--ers-accent-ink); color: var(-
 .ers-rc-list { overflow-wrap: anywhere; margin: 0; padding-left: 22px; font: 14px/1.6 var(--ers-paper-font); color: var(--ers-ink); }
 .ers-rc-list li + li { margin-top: 4px; }
 .ers-rc-list li::marker { color: var(--ers-teal-ink); font-weight: 700; }
-.ers-callout { --ers-callout: var(--ers-teal); margin: 2px 0; padding: 11px 14px; border-left: 4px solid var(--ers-callout); border-radius: 4px 10px 10px 4px; background: color-mix(in oklab, var(--ers-callout) 9%, var(--ers-paper)); }
+/* Vurgu Word'deki gibi kutusuzdur: ince sol çizgi ve satır içi etiket. */
+.ers-callout { --ers-callout: var(--ers-teal); margin: 2px 0; padding: 2px 0 2px 12px; border-left: 2px solid var(--ers-callout); font: 14px/1.6 var(--ers-paper-font); color: var(--ers-ink); overflow-wrap: anywhere; }
 .ers-callout.is-risk { --ers-callout: var(--ers-orange); }
 .ers-callout.is-karar_ihtiyaci { --ers-callout: var(--ers-navy); }
 .theme-dark .ers-callout.is-karar_ihtiyaci { --ers-callout: color-mix(in oklab, var(--ers-navy) 45%, #ffffff); }
 .ers-callout.is-bilgi { --ers-callout: var(--ers-muted); }
-.ers-callout-label { display: block; margin-bottom: 3px; font: 700 11.5px/1.3 var(--font-sans); letter-spacing: 0.05em; text-transform: uppercase; color: var(--ers-ink); }
-.ers-callout p { margin: 0; font: 14px/1.6 var(--ers-paper-font); color: var(--ers-ink); overflow-wrap: anywhere; }
+.ers-callout-label { font-weight: 700; color: var(--ers-heading); }
+.ers-callout-label::after { content: ': '; }
+.ers-callout p { display: inline; }
 .ers-chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 10px; padding: 0; list-style: none; font: 12px/1.3 var(--font-sans); color: var(--ers-muted); }
 .ers-chart-legend li { min-width: 0; overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: 6px; }
 .ers-chart-legend span { width: 10px; height: 10px; border-radius: 3px; }
@@ -747,7 +753,7 @@ button.ers-plan-source:hover { border-color: var(--ers-accent-ink); color: var(-
 .ers-stack-values { display: grid; }
 
 /* Gösterge kartı türleri: etiket, karşılaştırma ve dağılım. Artış ya da azalış renkle iyi/kötü diye işaretlenmez. */
-.ers-kpis.is-sparse { grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 240px)); justify-content: center; }
+.ers-kpis.is-sparse { grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 240px)); }
 .ers-kpi-tag { align-self: flex-start; margin-bottom: 4px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--ers-paper-line); font: 650 10.5px/1.5 var(--font-sans); letter-spacing: 0.04em; color: var(--ers-muted); }
 .ers-kpi.is-risk .ers-kpi-tag { border-color: color-mix(in oklab, var(--ers-attention) 55%, transparent); color: var(--ers-orange-ink); }
 .ers-kpi-change { display: inline-flex; align-items: baseline; gap: 5px; margin-top: 3px; font: 600 12px/1.4 var(--font-sans); color: var(--ers-ink); }
@@ -892,7 +898,7 @@ button.ers-claim:hover .ers-claim-quote { color: var(--ers-accent-ink); text-dec
 .ers-review-card-head h4:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .ers-review-card-head h4 { overflow-wrap: anywhere; margin: 4px 0 0; font-size: 19px; color: var(--ers-heading); font-family: var(--ers-paper-font); }
 .ers-review-text { padding: 14px 40px 16px; }
-.ers-review-highlight { margin: 8px 0 0; padding: 10px 12px; border-left: 3px solid var(--ers-heading); background: var(--ers-surface-2); font-family: var(--ers-paper-font); font-size: 14.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ers-review-highlight { margin: 0 0 10px; font-family: var(--ers-paper-font); font-size: 18.5px; line-height: 1.4; color: var(--ers-heading); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ers-review-card > .ers-review-block { padding: 14px 40px; border-top: 1px solid var(--ers-paper-line); }
 .ers-review-card > .ers-claim-issues { margin: 14px 40px 0; }
 .ers-disclosure-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; border: 0; background: transparent; color: var(--ers-accent-ink); font-size: 12.8px; font-weight: 650; }

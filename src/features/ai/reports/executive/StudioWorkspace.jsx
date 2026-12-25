@@ -67,16 +67,16 @@ function collectStudioMatches(doc, views, find) {
   const out = [];
   for (const section of doc.bolumler) {
     if (find.sectionId && find.sectionId !== section.kimlik) continue;
+    if (!find.sectionId && section.one_cikan_tespit) {
+      const text = section.one_cikan_tespit;
+      for (const match of findTextMatches(text, find.query)) out.push({ ...match, sectionId: section.kimlik, highlight: text });
+    }
     const view = views.get(section.kimlik);
     if (view) {
       const editorDoc = view.state.doc;
       findMatches(editorDoc, find.query, undefined, Boolean(find.sectionId)).forEach((match, localIndex) => {
         out.push({ ...match, sectionId: section.kimlik, editorDoc, localIndex });
       });
-    }
-    if (!find.sectionId && section.one_cikan_tespit) {
-      const text = section.one_cikan_tespit;
-      for (const match of findTextMatches(text, find.query)) out.push({ ...match, sectionId: section.kimlik, highlight: text });
     }
   }
   return out;
@@ -1023,10 +1023,9 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
       {editorNotice && !panelNotice && <p className="ers-hint" role="status">{editorNotice}</p>}
       <article className={`ers-paper ers-document${arriving ? ' is-arriving' : ''}`} aria-label="Rapor belgesi" ref={paperRef}>
         <CoverBand variant={draft.yapilandirma?.sunum.kapak} reportType={draft.yapilandirma?.istek?.rapor_turu ?? draft.rapor.raporTuru} title={draft.rapor.baslik || DEFAULT_REPORT_TITLE}
-          subtitle={draft.rapor.altBaslik} period={draft.rapor.donem} scope={draft.rapor.kapsam} />
+          subtitle={draft.rapor.altBaslik} period={draft.rapor.donem} />
         <div className="ers-page">
         <header className="ers-paper-head">
-          <p className="ers-paper-meta">Veri anı {draft.rapor.veriAni}</p>
           {restoring ? <p className="ers-paper-readonly" role="status">Sürüm geri yükleniyor…</p>
             : readOnly && <p className="ers-paper-readonly"><Icons.Shield size={12} aria-hidden="true" /> Salt okunur: taslak artık düzenlenemiyor.</p>}
           {!readOnly && savedApproval && <p className="ers-paper-readonly is-approved"><Icons.Check size={12} aria-hidden="true" /> Bu taslak onaylı. Metni değiştirirseniz onay düşer ve değişen bölümler yeniden incelenmelidir.</p>}
@@ -1051,6 +1050,18 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
             </div>
             <ClaimIssueList issues={issuesBySection.get(section.kimlik) ?? NO_ISSUES} label={meta?.baslik ?? 'Bölüm'} readOnly={readOnly || !onKeepIssue} saved={documentSaved}
               onKeep={(id, keep) => onKeepIssue?.(id, keep, draft.surum)} onShow={showIssue} />
+            {section.kimlik === 'yonetici_degerlendirmesi' && <HighlightEditor value={section.one_cikan_tespit} readOnly={readOnly}
+              flags={(issuesBySection.get(section.kimlik) ?? NO_ISSUES).filter((issue) => claimIssueHighlight(issue, section.one_cikan_tespit))}
+              match={currentMatch?.highlight && currentMatch.sectionId === section.kimlik ? currentMatch : null}
+              onUndo={!readOnly && highlightReplacement?.sectionId === section.kimlik && highlightReplacement.epoch === documentEpoch
+                && highlightReplacement.next === (section.one_cikan_tespit || null) ? undoHighlightReplacement : null}
+              onFocus={() => selectSection(section.kimlik, 'tespit')} onChange={(value) => {
+                const patch = { one_cikan_tespit: value };
+                if (validSectionChange(section.kimlik, patch, true)) {
+                  emitSection(section.kimlik, patch);
+                  setEditorNotice('');
+                } else setEditorNotice('Metin sınırını veya bileşenlerin yerleşimini ihlal eden değişiklik uygulanmadı.');
+              }} />}
             <SectionEditor section={section} documentEpoch={documentEpoch} label={`${meta?.baslik ?? 'Bölüm'} metni`} editable={!readOnly}
               flags={claimIssueFlags(issuesBySection.get(section.kimlik))}
               onBlocks={(blocks, placements) => {
@@ -1063,7 +1074,7 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
                   setEditorNotice('Başka bölüme taşınmış bileşenler yerinde kaldı. İçeriksiz kalan alt başlıkları Bileşen ekle menüsünden geri ekleyebilirsiniz.');
                 }
               }}
-              editing={editing} layout={editing.layoutOf(section)} partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} scope={draft.rapor?.kapsam}
+              editing={editing} layout={editing.layoutOf(section)} partialRefs={partialRefs} report={draft.kompozisyon?.rapor}
               onView={(view) => {
                 if (view) { views.current.set(section.kimlik, view); updateSearchViews(); }
                 else views.current.delete(section.kimlik);
@@ -1077,26 +1088,14 @@ export default function StudioWorkspace({ visible = true, arriving = false, work
               onToolbar={focusToolbar}
               onSelection={(view) => { if (activeRef.current === section.kimlik) refreshToolbar(view); }} />
             {(meta?.zorunlu ? !hasRichTextBody(section) : !section.bloklar.length) && <p className="ers-hint ers-section-empty">{meta?.zorunlu ? 'Zorunlu bölüm boş bırakılamaz. Kaydetmeden önce başlık dışında gövde metni ekleyin.' : 'Boş isteğe bağlı bölüm, başlığı ve varsa üretilen bileşenleriyle birlikte belgeden kaldırılır.'}</p>}
-            {!editing.enabled && <ReportComponents components={sectionFreeComponents(draft.kompozisyon, section.kimlik)} captions={captions} partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} scope={draft.rapor?.kapsam} />}
+            {!editing.enabled && <ReportComponents components={sectionFreeComponents(draft.kompozisyon, section.kimlik)} captions={captions} partialRefs={partialRefs} report={draft.kompozisyon?.rapor} />}
             {after === 'kartlar' && <KpiCards cards={draft.sunum.kartlar} />}
-            {section.kimlik === 'yonetici_degerlendirmesi' && <HighlightEditor value={section.one_cikan_tespit} readOnly={readOnly}
-              flags={(issuesBySection.get(section.kimlik) ?? NO_ISSUES).filter((issue) => claimIssueHighlight(issue, section.one_cikan_tespit))}
-              match={currentMatch?.highlight && currentMatch.sectionId === section.kimlik ? currentMatch : null}
-              onUndo={!readOnly && highlightReplacement?.sectionId === section.kimlik && highlightReplacement.epoch === documentEpoch
-                && highlightReplacement.next === (section.one_cikan_tespit || null) ? undoHighlightReplacement : null}
-              onFocus={() => selectSection(section.kimlik, 'tespit')} onChange={(value) => {
-                const patch = { one_cikan_tespit: value };
-                if (validSectionChange(section.kimlik, patch, true)) {
-                  emitSection(section.kimlik, patch);
-                  setEditorNotice('');
-                } else setEditorNotice('Metin sınırını veya bileşenlerin yerleşimini ihlal eden değişiklik uygulanmadı.');
-              }} />}
             {after === 'sekil1' && <OpenTaskChart chart={draft.sunum.sekil1} number={captionNumberFor(draft.kompozisyon, captions, 'sekil_1', 1)} />}
             {after === 'tablo1' && <ProjectTable table={draft.sunum.tablo1} number={captionNumberFor(draft.kompozisyon, captions, 'tablo_1', 1)} />}
           </section>;
         })}
         <SourceNote text={savedApproval ? draft.sunum.kaynakNotu : draft.sunum.kaynakNotu.replace(draft.sunum.onayNotu, reportApprovalNote(false, 0, Boolean(draft.yapilandirma?.sunum.bilesenler), Boolean(draft.duzen && arranged.size)))} />
-        <AppendixTable appendix={draft.sunum.ekler} number={captionNumberFor(draft.kompozisyon, captions, 'ek_a', draft.sunum.ekler?.sira)} />
+        <AppendixTable appendix={draft.sunum.ekler} />
         <p className="ers-paper-foot">Tarayıcı önizlemesidir; Word sayfalamasını birebir göstermez. Son belge onaydan sonra kurumsal şablonla üretilir.</p>
         </div>
       </article>
@@ -1179,7 +1178,7 @@ function NumberGlyph() {
 
 /** Tek bölüm düzenleyicisi: sunucudan yüklenen sürüm kendi geri alma geçmişiyle başlar. */
 function SectionEditor({ section, documentEpoch, label, editable, flags = NO_ISSUES, onBlocks, onView, onExternalChange, canChange, onChangeLimit, canPaste, onPasteLimit, onActivate, onSelection,
-  onToolbar = null, editing = null, layout = NO_ISSUES, partialRefs, period, scope }) {
+  onToolbar = null, editing = null, layout = NO_ISSUES, partialRefs, report }) {
   const mountRef = useRef(null);
   const viewRef = useRef(null);
   const lastKey = useRef(richTextSectionKey(section));
@@ -1259,7 +1258,7 @@ function SectionEditor({ section, documentEpoch, label, editable, flags = NO_ISS
 
   return <>
     <div className="ers-editor" ref={mountRef} />
-    {slotsEnabled && <LayoutPortals layout={layout} hosts={hosts.current} editing={editing} captions={editing.captions} partialRefs={partialRefs} period={period} scope={scope} />}
+    {slotsEnabled && <LayoutPortals layout={layout} hosts={hosts.current} editing={editing} captions={editing.captions} partialRefs={partialRefs} report={report} />}
   </>;
 }
 

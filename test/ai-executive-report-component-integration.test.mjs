@@ -384,11 +384,11 @@ test('kanıt satırında tüm ekip kapsamı ham kodla değil adıyla, adı veril
       return view.kanitlar.filter((item) => item.tur === 'olcu').map((item) => item.kapsam);
     };
     const whole = await scopes('tum_ekip');
-    assert.ok(whole.length > 0 && whole.some((text) => text.startsWith('Yönetim kapsamındaki tüm ekip')));
+    assert.ok(whole.length > 0 && whole.some((text) => text.startsWith('Tüm ekip')));
     assert.ok(whole.every((text) => !text.includes('tum_ekip')));
     const named = await scopes('ekip:Ekibim');
     assert.ok(named.some((text) => text.startsWith('Ekibim')));
-    assert.ok(named.every((text) => !text.includes('Yönetim kapsamındaki tüm ekip')));
+    assert.ok(named.every((text) => !text.startsWith('Tüm ekip')));
   });
 });
 

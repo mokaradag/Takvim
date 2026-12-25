@@ -154,7 +154,7 @@ test('ek kaynaklar: ek bilgi ve belgeler Rota kanıtından sonra ayrı güvenilm
     assert.equal(view.kompozisyon.sema, '4i-kompozisyon-1');
     assert.match(view.kompozisyon.rapor.kaynak_ozeti, /^[0-9a-f]{64}$/u);
     assert.equal(view.kompozisyon.ek_kaynaklar.kaynaklar.length, 3);
-    assert.ok(view.kompozisyon.bolumler[0].bloklar[0].kaynaklar.includes('B1'));
+    assert.ok(view.kompozisyon.bolumler[0].bloklar.find(({ icerik }) => icerik === 'anlati').kaynaklar.includes('B1'));
     assert.match(view.sunum.kaynakNotu, /doğrulanmış Rota kaydı değildir/u);
     assert.match(view.sunum.kaynakNotu, /görseller, grafikler, diyagramlar ve taranmış sayfalar analiz edilmemiştir/u);
   });

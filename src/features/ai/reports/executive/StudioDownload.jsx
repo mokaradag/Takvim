@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { STUDIO_LABELS } from '../../../../domain/ai/report/reportStudioConfig.js';
-import { formatApprovalTime } from './studioModel.js';
+import { formatApprovalDay, formatApprovalTime } from './studioModel.js';
 import { StageActions } from './StudioFrame.jsx';
 import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
 
@@ -55,7 +55,8 @@ export function StudioDownload({ draft, headingRef, onDownload, onNew, onEdit })
     : state.cancelling ? 'İndirme iptal ediliyor' : state.busy ? 'Belge hazırlanıyor' : 'Word belgesini indir';
   return <div className="ers-frame ers-download">
     <div className="ers-canvas ers-download-cover" role="region" aria-label="Belge kapağı" tabIndex={0}>
-      <CoverPreview variant={config.sunum.kapak} reportType={config.istek.rapor_turu} title={draft.rapor.baslik || ''} subtitle={draft.rapor.altBaslik} period={draft.rapor.donem} scope={draft.rapor.kapsam} size="lg" />
+      <CoverPreview variant={config.sunum.kapak} reportType={config.istek.rapor_turu} title={draft.rapor.baslik || ''} subtitle={draft.rapor.altBaslik} period={draft.rapor.donem}
+        unit={draft.rapor.birim ?? ''} preparer={draft.rapor.hazirlayan} prepared={draft.onay ? formatApprovalDay(draft.onay.an) : ''} size="lg" />
     </div>
     <aside className="ers-side" aria-label="Belgeyi indir">
       <div className="ers-side-body">

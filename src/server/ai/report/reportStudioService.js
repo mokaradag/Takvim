@@ -942,7 +942,8 @@ function draftView(entry, assets, now, deps) {
       veriAni: presentation.veriAni,
       baslik: entry.kunye.baslik ?? null,
       altBaslik: entry.kunye.alt_baslik ?? null,
-      hazirlayan: entry.hazirlayan
+      hazirlayan: entry.hazirlayan,
+      birim: entry.birim ?? null
     },
     sunum: presentation,
     belge: entry.belge,
@@ -1238,9 +1239,6 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   if (studio.yapi) requireStructuredStudioTemplate(assets, {
     narrativeSections: (studio.yapi.bolumler?.length ?? REPORT_CANONICAL_NARRATIVE_SECTIONS.length) - studio.yazim.kapali_bolumler.length
   });
-  if (assets.supportsHeaderLogo === false && (await deps.loadLogos()).acikZemin) {
-    throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Kurumsal rapor şablonu üst bilgi logosunu desteklemiyor. Sistem yöneticinize başvurun.');
-  }
   // 4I-E1: isteğe bağlı ek kaynaklar (ek bilgi ve/veya kaynak oturumu) bu anda dondurulur. Verilmezse `null`
   // döner ve üretim bugünkü davranışla birebir aynıdır.
   // 4I-E2: kaynak yerleşimindeki her kaynak bu üretimde bulunmalıdır; hariç tutulan kaynak pakete hiç girmez.
@@ -1870,7 +1868,6 @@ function studioWordInput(entry, assets, approvalTime, logos, composition = null)
     sourcePackage: entry.kaynak?.paket ?? null,
     projectLabels: entry.projectLabels,
     personScopeOrdinal: entry.personScopeOrdinal,
-    headerLogoEnabled: assets.supportsHeaderLogo !== false,
     plan,
     draft,
     ...(composition?.sema === REPORT_COMPOSITION_SCHEMA_V3 ? { kompozisyon: composition } : {}),

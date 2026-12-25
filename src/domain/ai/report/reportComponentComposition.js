@@ -1632,7 +1632,7 @@ export function reportCompositionKnownRefs(evidencePackage, sourcePackage = null
 }
 
 /**
- * Tablo ve şekil numaraları: kompozisyon sırasıyla, sunucu tabloları (Tablo 1, Ek A) ve Şekil 1 dâhil. Stüdyo ve
+ * Tablo ve şekil numaraları: kompozisyon sırasıyla, sunucu tablosu (Tablo 1) ve Şekil 1 dâhil. Stüdyo ve
  * Word aynı işlevi kullanır; numara konumdan türetilir, saklanmaz.
  *
  * @param {object|null} composition - v1/v2/v3 kompozisyonu.
@@ -1644,7 +1644,8 @@ export function reportCompositionCaptions(composition) {
   let figures = 0;
   for (const section of composition?.bolumler ?? []) {
     for (const block of section.bloklar) {
-      if (block.tur === 'tablo') captions.set(block.kimlik, { etiket: 'Tablo', numara: (tables += 1) });
+      // Ek tablosu başlığıyla tanınır; Word'de ve Stüdyo'da tablo numarası almaz.
+      if (block.tur === 'tablo' && section.kimlik !== 'ekler') captions.set(block.kimlik, { etiket: 'Tablo', numara: (tables += 1) });
       else if (block.tur === 'grafik') captions.set(block.kimlik, { etiket: 'Şekil', numara: (figures += 1) });
     }
   }

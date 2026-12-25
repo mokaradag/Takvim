@@ -577,7 +577,7 @@ function PresentationCard({ config, onChange, structureHeadings, loadingDraft })
       </label>
       <label className="ers-field">
         <span className="ers-field-label">Alt başlık</span>
-        <input className="ers-input" type="text" placeholder="Varsayılan: kapsam adı" {...editSubtitle.inputProps}
+        <input className="ers-input" type="text" placeholder="İsteğe bağlı" {...editSubtitle.inputProps}
           aria-invalid={invalidSubtitle || undefined} aria-describedby={invalidSubtitle || editSubtitle.rejected ? `${id}-alt-baslik-hata` : undefined} />
         {(invalidSubtitle || editSubtitle.rejected) && <small className="ers-field-error" id={`${id}-alt-baslik-hata`} role="status">
           {invalidSubtitle ? SHORT_TEXT_ERROR : 'Karakter sınırına ulaşıldı.'}</small>}

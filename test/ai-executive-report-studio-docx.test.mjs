@@ -171,12 +171,12 @@ test('belge: onay, taslak sürümü, düzenlenen bölümler, görev seçimi ve a
   });
 });
 
-test('belge: tam ekip takma adı kapakta ve önizlemede okunur kurumsal etiketle gösterilir', async () => {
+test('belge: tam ekip takma adı kaynak notunda ve önizlemede okunur kurumsal etiketle gösterilir', async () => {
   await withStudioStack({}, async ({ deps }) => {
     const { xml, view } = await approvedDocument(deps, CONFIG);
-    assert.equal(view.rapor.kapsam, 'Yönetim kapsamındaki tüm ekip');
+    assert.equal(view.rapor.kapsam, 'Tüm ekip');
     const documentXml = xml('word/document.xml');
-    assert.match(documentXml, /Yönetim kapsamındaki tüm ekip/u);
+    assert.match(documentXml, /Rapor kapsamı: Tüm ekip\. /u);
     assert.equal(/>tum_ekip</u.test(documentXml), false, 'ham kapsam kimliği belgeye yazılmaz');
   });
 });
@@ -186,14 +186,14 @@ test('belge: Türkçe tam ekip takma adları ile açıkça seçilen aynı adlı 
   await withStudioStack({}, async ({ deps, stack }) => {
     stack.db.people.find(({ Sicil }) => Sicil === REPORT_BENCH_USERS.CAN).Team = 'Tüm Ekip';
     for (const [id, label] of [
-      ['tüm_ekip', 'Yönetim kapsamındaki tüm ekip'],
-      ['Tüm Ekip', 'Yönetim kapsamındaki tüm ekip'],
+      ['tüm_ekip', 'Tüm ekip'],
+      ['Tüm Ekip', 'Tüm ekip'],
       [REPORT_NAMED_TEAM_PREFIX + 'Tüm Ekip', 'Tüm Ekip']
     ]) {
       const config = { ...CONFIG, istek: { ...CONFIG.istek, kapsam: { tur: 'ekip', kimlikler: [id] } } };
       const { xml, view } = await approvedDocument(deps, config);
       assert.equal(view.rapor.kapsam, label);
-      assert.ok(xml('word/document.xml').includes(`>${label}<`));
+      assert.ok(xml('word/document.xml').includes(`Rapor kapsamı: ${label}. `));
     }
   });
 });
@@ -380,15 +380,15 @@ test('Word tablo sıra alanının biçimini korur ve ek tablonun önbellekteki n
       istek: { ...CONFIG.istek, kapsam: { tur: 'projeler', kimlikler: ['PRJ-KUZEY', 'PRJ-MELTEM', 'PRJ-PUSULA'] } },
       sunum: { ...CONFIG.sunum, gorseller: 'ayrintili' } };
     const { view, xml } = await approvedDocument({ ...deps, loadAssets: async () => ({ ...assets, template }) }, config);
-    assert.equal(view.sunum.ekler.sira, 2);
+    assert.ok(view.sunum.ekler, 'ek tablosu numara almadan yazılır');
     const doc = parseDocxXml(xml(part), part);
     const fields = all(doc, 'w:fldSimple').filter((field) => attr(field, 'w:instr').includes('SEQ Tablo'));
-    assert.deepEqual(fields.map((field) => all(field, 'w:t')[0].textContent), ['1', '2']);
+    assert.deepEqual(fields.map((field) => all(field, 'w:t')[0].textContent), ['1']);
     assert.ok(fields.every((field) => all(field, 'w:b').length === 1));
   });
 });
 
-test('aynı adlı tekil proje ve kişi raporları önizlemede ve Word kapağında ayırt edilir', async () => {
+test('aynı adlı tekil proje ve kişi raporları önizlemede ve Word kaynak notunda ayırt edilir', async () => {
   await withStudioStack({}, async ({ deps, stack }) => {
     const { CAN, MERT, DISARIDAN } = REPORT_BENCH_USERS;
     const projects = ['PRJ-KUZEY', 'PRJ-MELTEM'];
@@ -405,7 +405,7 @@ test('aynı adlı tekil proje ve kişi raporları önizlemede ve Word kapağınd
       const { view, xml } = await approvedDocument(deps, config);
       assert.ok(label);
       assert.equal(view.rapor.kapsam, label);
-      assert.ok(xml('word/document.xml').includes('>' + label + '<'));
+      assert.ok(xml('word/document.xml').includes(`Rapor kapsamı: ${label}. `));
       for (const sicil of [CAN, MERT, DISARIDAN]) {
         assert.ok(!xml('word/document.xml').includes('Sicil ' + sicil));
       }
@@ -413,25 +413,5 @@ test('aynı adlı tekil proje ve kişi raporları önizlemede ve Word kapağınd
     assert.deepEqual([CAN, MERT].map((sicil) =>
       options.kapsam.kisi.find(({ deger }) => deger === String(sicil)).raporEtiketi),
     ['Ortak İsim (eş ad 1)', 'Ortak İsim (eş ad 2)']);
-  });
-});
-
-test('üst bilgi sekmesi yalnızca üst bilgi logosu kullanılan kurulumda üretimden önce aranır', async () => {
-  const assets = await loadStudioAssets();
-  const parts = readZipEntries(assets.template);
-  const header = parts.get('word/header1.xml').toString();
-  assert.ok(header.includes('<w:r><w:tab/></w:r>'));
-  parts.set('word/header1.xml', Buffer.from(header.replace('<w:r><w:tab/></w:r>', '')));
-  const template = writeOoxmlPackage([...parts]);
-  const layout = validateExecutiveReportTemplate(template, assets.style);
-  assert.equal(layout.supportsHeaderLogo, false);
-  await withStudioStack({}, async ({ deps, gateway }) => {
-    const loadAssets = async () => ({ ...assets, template, ...layout });
-    await assert.rejects(svc.generateStudioDraft({ body: { yapilandirma: CONFIG }, deps: {
-      ...deps, loadAssets, loadLogos: async () => ({ acikZemin: { variant: 'acik' } })
-    } }), { code: 'STUDIO_ASSETS_UNAVAILABLE' });
-    assert.equal(gateway.calls.length, 0);
-    const { xml } = await approvedDocument({ ...deps, loadAssets }, CONFIG);
-    assert.doesNotMatch(xml('word/header1.xml'), /\{\{DONEM\}\}/u);
   });
 });

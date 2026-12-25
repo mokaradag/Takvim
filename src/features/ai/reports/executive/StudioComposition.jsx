@@ -439,7 +439,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
 }
 
 /** Bölüm içindeki bileşen kartı: seçim, sürükleme tutamağı, yukarı/aşağı ve Alt+Ok ile taşıma. */
-export function LayoutCard({ preview, editing, captions, partialRefs, period, scope, index, total }) {
+export function LayoutCard({ preview, editing, captions, partialRefs, report, index, total }) {
   const { entry, component, error } = preview;
   const selected = editing.selected === entry.kimlik;
   const editable = !editing.readOnly;
@@ -491,18 +491,18 @@ export function LayoutCard({ preview, editing, captions, partialRefs, period, sc
         <button type="button" className="ers-lc-btn is-edit" onClick={() => editing.edit(entry.kimlik)} aria-pressed={selected} aria-label={`${label} bileşenini düzenle`}><Icons.Edit size={13} aria-hidden="true" />Düzenle</button>
       </span>
     </div>}
-    {component ? <ReportComponent component={component} entry={entry} captions={captions} partialRefs={partialRefs} period={period} scope={scope} />
+    {component ? <ReportComponent component={component} entry={entry} captions={captions} partialRefs={partialRefs} report={report} />
       : <p className="ers-lc-error" role="alert"><Icons.Alert size={13} aria-hidden="true" /> {error}</p>}
   </div>;
 }
 
 /** Bölüm editörünün widget kökleri için portallar. */
-export function LayoutPortals({ layout, hosts, editing, captions, partialRefs, period, scope }) {
+export function LayoutPortals({ layout, hosts, editing, captions, partialRefs, report }) {
   return layout.map((entry, index) => {
     const host = hosts.get(entry.kimlik);
     const preview = editing.previews.get(entry.kimlik);
     if (!host || !preview) return null;
-    return createPortal(<LayoutCard preview={preview} editing={editing} captions={captions} partialRefs={partialRefs} period={period} scope={scope} index={index} total={layout.length} />, host, entry.kimlik);
+    return createPortal(<LayoutCard preview={preview} editing={editing} captions={captions} partialRefs={partialRefs} report={report} index={index} total={layout.length} />, host, entry.kimlik);
   });
 }
 

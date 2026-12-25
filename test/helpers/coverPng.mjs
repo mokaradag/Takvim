@@ -48,8 +48,13 @@ function validateAncillaryPayload(type, data) {
 /** W3C PNG belirtimine göre sRGB ile uyumlu cHRM kromatiklik değerleri (×100000). */
 const SRGB_CHRM_VALUES = [31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000];
 
+/** Koyu kapağın beklenen bölgeleri: bant, turuncu çizgi ve beyaz künye alanı (sayfa yüksekliğine oranla). */
+const DARK_COVER = {
+  band: '003087', ground: 'FFFFFF', rule: 'FF5620', strokes: ['6AADB3', 'FF5620'], bandShare: 177.4 / 297, ruleShare: 1.6 / 297
+};
+
 /** Kanonik kapak yedeğinin 8 bit RGB/RGBA PNG verisini, A4 oranını ve onaylı kapak piksel içeriğini denetler. */
-export function validateCoverPng(png, expected = { background: '003087', strokes: ['077780', 'FF5620'] }) {
+export function validateCoverPng(png, expected = DARK_COVER) {
   assert.ok(png.subarray(0, 8).equals(SIGNATURE), 'PNG imzası geçersiz');
   const imageData = [];
   const seenAncillary = new Set();
@@ -118,10 +123,14 @@ export function validateCoverPng(png, expected = { background: '003087', strokes
 
   // PNG satır filtrelerini geri çözerek onaylı zemin ve yedigen çizgi renklerinin görünür piksel varlığını doğrula.
   const stride = width * bpp;
-  const bg = hexToRgb(expected.background);
+  // Bölge sınırındaki ikişer satır kenar yumuşatması taşıyabilir; denetim dışında kalır.
+  const bandEnd = expected.bandShare * height;
+  const ruleEnd = bandEnd + expected.ruleShare * height;
+  const ruleRow = Math.floor((bandEnd + ruleEnd) / 2);
+  const regionAt = (y) => (y === ruleRow ? 'rule' : y < bandEnd - 2 ? 'band' : y > ruleEnd + 2 ? 'ground' : null);
+  const regions = Object.fromEntries(['band', 'rule', 'ground'].map((name) => [name, { rgb: hexToRgb(expected[name]), total: 0, match: 0 }]));
   const strokeTargets = expected.strokes.map(hexToRgb);
   const strokeCounts = new Array(strokeTargets.length).fill(0);
-  let backgroundCount = 0;
   let prev = new Uint8Array(stride);
   let cur = new Uint8Array(stride);
 
@@ -140,18 +149,20 @@ export function validateCoverPng(png, expected = { background: '003087', strokes
       else if (filter === 3) cur[i] = (raw + ((left + up) >> 1)) & 0xff;
       else cur[i] = (raw + paeth(left, up, upLeft)) & 0xff;
     }
+    const region = regions[regionAt(y)];
     for (let x = 0; x < stride; x += bpp) {
       const r = cur[x];
       const g = cur[x + 1];
       const b = cur[x + 2];
       const alpha = bpp === 4 ? cur[x + 3] : 255;
-      if (alpha === 255 && r === bg[0] && g === bg[1] && b === bg[2]) {
-        backgroundCount += 1;
+      if (region) region.total += 1;
+      // Renk kotasını yalnızca onaylı rengin opak iç pikselleri karşılar.
+      if (alpha !== 255) continue;
+      if (region && r === region.rgb[0] && g === region.rgb[1] && b === region.rgb[2]) {
+        region.match += 1;
         continue;
       }
-      if (alpha < 128) continue;
-      // Renk kotasını yalnızca onaylı çizgi renginin opak iç pikselleri karşılar.
-      if (alpha !== 255) continue;
+      if (region !== regions.band) continue;
       const strokeIndex = strokeTargets.findIndex(([sr, sg, sb]) => r === sr && g === sg && b === sb);
       if (strokeIndex >= 0) strokeCounts[strokeIndex] += 1;
     }
@@ -161,7 +172,11 @@ export function validateCoverPng(png, expected = { background: '003087', strokes
   }
 
   const totalPixels = width * height;
-  assert.ok(backgroundCount / totalPixels >= 0.9, 'PNG kapak zemini onaylı ana lacivert değil');
+  for (const [name, share, message] of [
+    ['band', 0.85, 'PNG kapak bandı onaylı renkte değil'],
+    ['ground', 0.99, 'PNG kapak künye alanı onaylı renkte değil'],
+    ['rule', 0.99, 'PNG kapak bandının alt çizgisi onaylı renkte değil']
+  ]) assert.ok(regions[name].match / regions[name].total >= share, message);
   for (let s = 0; s < strokeTargets.length; s += 1) {
     assert.ok(strokeCounts[s] >= Math.max(100, Math.floor(totalPixels * 0.001)),
       'PNG kapak yedeğinde onaylı yedigen çizgi rengi bulunamadı: ' + expected.strokes[s]);

@@ -223,6 +223,11 @@ export function formatApprovalTime(timestamp) {
   return timestamp ? new Date(timestamp).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Istanbul' }) : '';
 }
 
+/** Onay günü (Word kapağındaki "Hazırlanma Tarihi" ile aynı biçim). */
+export function formatApprovalDay(timestamp) {
+  return timestamp ? new Date(timestamp).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Istanbul' }) : '';
+}
+
 export function findStudioScrollContainer(element) {
   let parent = element.parentElement;
   while (parent && !/^(auto|scroll)$/u.test(getComputedStyle(parent).overflowY)) parent = parent.parentElement;
@@ -389,7 +394,7 @@ export function studioPresentationComponents(config, structureHeadings) {
       : singleProject ? { durum: 'yok', aciklama: 'Proje tablosu için kapsamda en az iki proje gerekir.' }
         : { durum: 'kosullu', aciklama: 'Kapsamda en az iki proje için dönem ölçüsü varsa; görev tamamlanmayan proje 0 ile yer alır.' },
     ek_a: { durum, aciklama },
-    kaynak_notu: { durum: 'dahil', aciklama: 'Her raporda; veri anı, kapsam ve kaynakları açıklar.' }
+    kaynak_notu: { durum: 'dahil', aciklama: 'Her raporda; dönemi, veri anını, kapsamı ve kaynakları açıklar.' }
   };
   return STUDIO_PRESENTATION_COMPONENTS.map((component) => {
     const label = studioComponentsEnabled(config) && (component.kimlik === 'sekil_1' || component.kimlik === 'tablo_1')

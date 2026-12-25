@@ -76,7 +76,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
   const separate = components.length > 0 && pendingSections.has(section?.kimlik);
   const renderComponents = (position) => separate ? null : <ReportComponents key={`yer-${position}`} layout={section.bilesenler}
     components={components.filter((block) => (block.konum ?? section.bloklar.length) === position)}
-    captions={captions} partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} scope={draft.rapor?.kapsam} />;
+    captions={captions} partialRefs={partialRefs} report={draft.kompozisyon?.rapor} />;
   const meta = section ? metaById.get(section.kimlik) : null;
   const unsaved = pendingSections.has(section?.kimlik);
   const reviewed = isReviewed(section?.kimlik);
@@ -176,12 +176,18 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
           canShow={(issue) => !comparing || (sameHighlight && claimIssueHighlight(issue, section.one_cikan_tespit))}
           onShow={(issue, trigger) => Boolean(issueCardRef.current?.reveal(issue.kimlik, { trigger }))} />
         <div className="ers-review-text" ref={reviewTextRef}>
+          {comparing && original.one_cikan_tespit !== section.one_cikan_tespit
+            ? <section><strong>Öne Çıkan Tespit</strong>
+              <DiffView before={original.one_cikan_tespit ?? ''} after={section.one_cikan_tespit ?? ''} labelBefore="Model taslağı" labelAfter="Güncel metin" />
+            </section>
+            : section.one_cikan_tespit && <ReviewHighlight text={section.one_cikan_tespit}
+              issues={sectionIssues(section.kimlik)} />}
           {!comparing && <RichBlocks blocks={section.bloklar} atBoundary={renderComponents} flags={claimIssueFlags(sectionIssues(section.kimlik))} />}
           {comparing && before !== after && <DiffView before={before} after={after} labelBefore="Model taslağı" labelAfter="Güncel metin" />}
           {separate && <section>
             <strong>Son kayıttaki bileşenler (kaydedilmemiş metinden ayrı)</strong>
             <ReportComponents components={components} layout={savedSection?.bilesenler} captions={captions}
-              partialRefs={partialRefs} period={draft.kompozisyon?.rapor?.donem} scope={draft.rapor?.kapsam} />
+              partialRefs={partialRefs} report={draft.kompozisyon?.rapor} />
           </section>}
           {blocksChanged && <details open={before === after || components.length > 0 || undefined}>
             <summary>Biçimli metinleri karşılaştır</summary>
@@ -191,12 +197,6 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
             </div>
           </details>}
           {comparing && !blocksChanged && before === after && <RichBlocks blocks={section.bloklar} atBoundary={renderComponents} />}
-          {comparing && original.one_cikan_tespit !== section.one_cikan_tespit
-            ? <div className="ers-review-highlight"><strong>Öne Çıkan Tespit</strong>
-              <DiffView before={original.one_cikan_tespit ?? ''} after={section.one_cikan_tespit ?? ''} labelBefore="Model taslağı" labelAfter="Güncel metin" />
-            </div>
-            : section.one_cikan_tespit && <ReviewHighlight text={section.one_cikan_tespit}
-              issues={sectionIssues(section.kimlik)} />}
         </div>
         {meta.aciklamalar.length > 0 && <section className="ers-review-block">
           <h5><Icons.Shield size={12} aria-hidden="true" /> Bu bölümde karşılanması gereken bütünlük açıklamaları</h5>
@@ -248,7 +248,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
               : waiting ? `${waiting} bölüm inceleme bekliyor` : 'Onaya hazır'}</span>
           </div>
           <p className="ers-hint">{draft.yapilandirma?.sunum.bilesenler
-            ? 'Sunucu, sabit görselleri ve tipli ölçüleri yetkili kayıtlardan üretir. Anlatıyı, bileşen metinlerini ve etiketleri kaynaklarıyla karşılaştırın.'
+            ? 'Sayılar, tablolar ve grafikler sunucu tarafından yetkili kayıtlardan hesaplanır. Anlatıyı, bileşen metinlerini ve etiketleri kaynaklarıyla karşılaştırın.'
             : 'Her bölümü yetkili kanıtla karşılaştırarak okuyun. Sayılar, tablolar ve grafik sunucunundur; anlatıdaki maddi ifadelerin doğruluğu sizin incelemenizle güvenceye alınır.'}</p>
         </section>
         {sourceWarnings.length > 0 && <section className="ers-review-block" aria-labelledby="ers-review-source-warnings">
@@ -304,5 +304,5 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
  */
 function ReviewHighlight({ text, issues }) {
   const flagged = issues.filter((issue) => claimIssueHighlight(issue, text));
-  return <ClaimTextBlock className="ers-review-highlight" runs={[{ metin: text }]} flags={flagged} label={<><strong>Öne Çıkan Tespit:</strong> </>} />;
+  return <ClaimTextBlock className="ers-review-highlight" runs={[{ metin: text }]} flags={flagged} label={<span className="ers-visually-hidden">Öne Çıkan Tespit: </span>} />;
 }

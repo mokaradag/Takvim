@@ -326,7 +326,7 @@ function requireStyle(style) {
     || !isPlainObject(style.logo?.yerlesim)) {
     fail(REPORT_DOCX_ERROR_CODES.STYLE, 'stil_belgesi');
   }
-  for (const box of [style.logo.yerlesim.en_buyuk_mm, style.logo.ust_bilgi_en_buyuk_mm]) {
+  for (const box of [style.logo.yerlesim.en_buyuk_mm]) {
     if (!isPlainObject(box) || ![box.genislik, box.yukseklik].every((mm) => (
       Number.isFinite(mm) && mm >= 1 / MM_EMU && mm <= MAX_DRAWING_EXTENT_EMU / MM_EMU
     ))) fail(REPORT_DOCX_ERROR_CODES.STYLE, 'logo_alani');
@@ -1470,7 +1470,6 @@ function projectTableNotes(pkg, facts) {
   return notes;
 }
 
-const APPENDIX_HEADING = 'Ek A. Kanıt paketindeki görevler';
 const PROJECT_TABLE_CAPTION = 'Proje bazında dönemde tamamlanan görevler';
 
 /** Şekil 1 başlığı; dönem ve veri anı Kaynak ve Yöntem Notu'ndadır (DOCX ve önizlemede ortak). */
@@ -1840,7 +1839,7 @@ export function buildExecutiveReportPresentation({ style, evidencePackage, plan,
     tablo1: table,
     ekler: appendix?.sayi
       ? {
-        baslik: APPENDIX_HEADING,
+        baslik: style.yapi.bolumler.find(({ kimlik }) => kimlik === 'ekler').baslik,
         aciklama: appendixIntro(pkg, appendix),
         sutunlar: APPENDIX_COLUMNS.map((column) => column.baslik),
         gruplar: appendix.gruplar
@@ -2417,12 +2416,9 @@ function coverDetailsXml(block, { unit, preparer, prepared, fit }) {
   return fillTokens(xml, { ...(unit ? { BIRIM: unit } : {}), HAZIRLAYAN: preparer, HAZIRLANMA_TARIHI: prepared });
 }
 
-const HEADER_LOGO_TAB = /<w:r(?:\s[^>]*)?>\s*<w:tab\s*\/>\s*<\/w:r>/u;
-
 function readTemplateHeader(textPart) {
   const header = textPart('word/header1.xml');
-  validateTemplateTokens(header, ['RAPOR_TURU', 'DONEM']);
-  if (HEADER_LOGO_TAB.test(header)) replaceRun(header, 'DONEM', (run) => run);
+  validateTemplateTokens(header.replace(/<!--[\s\S]*?-->/gu, ''), ['RAPOR_TURU', 'DONEM']);
   return header;
 }
 
@@ -2481,7 +2477,7 @@ export function validateExecutiveReportTemplate(template, style) {
   const numberingCapacity = numberingAllocator(stylesXml, textPart(NUMBERING_PART), documentRels, types)
     .requireCapacity(REPORT_CANONICAL_NARRATIVE_SECTIONS.length * MAX_LISTS_PER_SECTION);
   for (const variant of Object.values(style.gorseller.kapak_varyantlari)) applyCoverStyleColours(stylesXml, variant, style);
-  return { supportsHeaderLogo: HEADER_LOGO_TAB.test(header), templateLayout: { ...structuredTemplateLayout(xml, layout, dataRow), numberingCapacity } };
+  return { templateLayout: { ...structuredTemplateLayout(xml, layout, dataRow), numberingCapacity } };
 }
 
 // ------------------------------------------------------------------ 4I-E3B/C bileşenleri
@@ -2862,7 +2858,7 @@ function componentChartWorkbook(chart) {
   ]);
 }
 
-export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {}, projectLabels, personScopeOrdinal, headerLogoEnabled = true, sourcePackage = null, kompozisyon = null }) {
+export function renderExecutiveReportDocx({ template, style, evidencePackage, plan, draft, kunye, secenekler = {}, logolar = {}, projectLabels, personScopeOrdinal, sourcePackage = null, kompozisyon = null }) {
   requireStyle(style);
   if (!Buffer.isBuffer(template)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'sablon');
   const contract = validateEvidencePackageContract(evidencePackage);
@@ -2910,7 +2906,6 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const variant = style.gorseller.kapak_varyantlari[options.kapak];
   // Kapak varyantı hangi logo varyantını kullanacağını stil belgesinde ilan eder; uyumsuz varyant ikame edilmez.
   const coverLogo = requireLogo({ koyu_zemin: logolar?.koyuZemin, acik_zemin: logolar?.acikZemin }[variant.logo_varyanti] ?? null);
-  const headerLogo = headerLogoEnabled ? requireLogo(logolar?.acikZemin ?? null) : null;
 
   // ---- ilişkiler
   const chosenCover = coverMedia.get(options.kapak);
@@ -2948,7 +2943,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const out = [];
   const format = cardFormat(documentNamespaces, textPart('word/styles.xml'));
   const omittedBookmarks = new Set();
-  const omitFigureBlock = (xml) => {
+  const omitBlock = (xml) => {
     for (const { value: [, id] } of templateBookmarkPositions(xml, documentNamespaces)) {
       if (id !== undefined) omittedBookmarks.add(id);
     }
@@ -3098,8 +3093,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     if (group.before) out.push(group.before);
     if (group.heading) {
       const planned = planById.get(group.id);
-      const heading = group.id === 'ekler' ? APPENDIX_HEADING : planned && !group.ozel ? planned.baslik : null;
-      out.push(heading ? replaceHeading(group.heading, heading) : group.heading);
+      out.push(planned && !group.ozel ? replaceHeading(group.heading, planned.baslik) : group.heading);
       renderedSections.push(group.id);
     }
     let droppedTable = false;
@@ -3176,7 +3170,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
         }
         case 'SEKIL_1': {
           const data = visualsEnabled ? openTaskChartData(facts, style) : null;
-          if (!data) { omitFigureBlock(block); break; }
+          if (!data) { omitBlock(block); break; }
           figureNumber += 1;
           const descr = `Açık görevlerin termin durumu: ${data.noktalar.map((point) => `${point.etiket} ${point.deger}`).join(', ')}`;
           const [chart, chartRels, workbook] = reservePartNames(partNames, (index) => [
@@ -3199,7 +3193,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
           break;
         }
         case 'SEKIL_1_BASLIGI': {
-          if (!group.chart) { omitFigureBlock(block); break; }
+          if (!group.chart) { omitBlock(block); break; }
           out.push(fill(numberCaption(block, 'Şekil', figureNumber), name, openTaskCaption(group.chart)));
           break;
         }
@@ -3209,6 +3203,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
         case 'SATIR_PROJE': {
           if (!visualsEnabled || facts.completions.projects.length < 2) {
             droppedTable = true;
+            omitBlock(tableCaption);
             break;
           }
           tableNumber += 1;
@@ -3293,19 +3288,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   // ---- üst bilgi
   let header = readTemplateHeader(textPart);
   header = fill(header, 'RAPOR_TURU', reportType);
-  const headerRelPath = 'word/_rels/header1.xml.rels';
-  const headerRels = relationshipParts.get(headerRelPath) ?? [];
-  if (headerLogo) {
-    if (!HEADER_LOGO_TAB.test(header)) fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'ust_bilgi_sekmesi');
-    header = header.replace(HEADER_LOGO_TAB, '');
-    const drawing = pictureRun({ id: drawingId(4), name: 'Kurum logosu üst bilgi',
-      ...addLogo(headerRels, 'rIdLogoUst', 'logo-ust-bilgi', headerLogo),
-      extent: fitExtent(headerLogo.genislik, headerLogo.yukseklik, style.logo.ust_bilgi_en_buyuk_mm), descr: 'Kurum logosu' });
-    header = replaceRun(header, 'DONEM', textRun('  ·  ' + periodLabel, '<w:rPr><w:color w:val="595959"/></w:rPr>')
-      + '<w:r><w:tab/></w:r>' + drawing);
-  } else {
-    header = fill(header, 'DONEM', periodLabel);
-  }
+  header = fill(header, 'DONEM', periodLabel);
 
   // ---- paket
   const { documentRels: retainedDocumentRels, dropped } = pruneCoverMedia(
@@ -3313,7 +3296,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   );
 
   const stylesXml = applyCoverStyleColours(textPart('word/styles.xml'), variant, style);
-  const logoStatus = { kapak: coverLogo ? 'var' : 'yok', ustBilgi: headerLogo ? 'var' : 'yok' };
+  const logoStatus = { kapak: coverLogo ? 'var' : 'yok' };
   const properties = [
     ...Object.entries(style.sablon.belge_ozellikleri).filter(([name]) => (!options.yapi || name.toLowerCase() !== 'bilginraporyapisi')
       && (!kompozisyon || !['bilginkompozisyonsurumu', 'bilginbilesensayisi'].includes(name.toLowerCase()))),
@@ -3322,7 +3305,7 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
     ['BilginYazarModeli', writerModel ?? 'bildirilmedi'],
     ['BilginVeriAni', pkg.veri_ani],
     ['BilginOnayDurumu', options.onay],
-    ['BilginLogoDurumu', `kapak=${logoStatus.kapak};ust_bilgi=${logoStatus.ustBilgi}`],
+    ['BilginLogoDurumu', `kapak=${logoStatus.kapak}`],
     ['BilginDuzenlenenBolumler', options.duzenlenenBolumler.length ? options.duzenlenenBolumler.join(',') : 'yok'],
     ['BilginKapakVaryanti', options.kapak],
     ['BilginGorselTercihi', options.gorseller],
@@ -3365,12 +3348,11 @@ export function renderExecutiveReportDocx({ template, style, evidencePackage, pl
   const output = [];
   for (const [name, content] of entries) {
     const key = name.toLowerCase();
-    if (dropped.has(name) || (headerLogo && key === headerRelPath)) continue;
+    if (dropped.has(name)) continue;
     // Okuyucu ilişki parçasını ana belgenin tam adıyla arar.
     const path = key === DOCUMENT_REL_PART ? DOCUMENT_REL_PART : name;
     output.push([path, replaced.get(path) ?? content]);
   }
-  if (headerLogo) output.push([headerRelPath, Buffer.from(relationshipsXml(headerRels))]);
   output.push(...extraParts);
   let buffer;
   try {

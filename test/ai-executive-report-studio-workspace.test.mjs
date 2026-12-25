@@ -120,7 +120,7 @@ test('Stüdyo araması seçimin durumunu, düzenlenen bölümü ve geri alma ge�
     await frame();
     assert.equal(control('Geri al').disabled, false);
     const table = view.host.querySelector('.ers-rc-table');
-    assert.match(view.host.querySelector('.ers-rc-note').textContent, /Rapor dönemi: 2–8 Kasım 2026/u);
+    assert.equal(view.host.querySelector('.ers-rc-note'), null, 'rapor dönemindeki tam görünür ölçüde not yazılmaz');
     assert.doesNotMatch(view.host.querySelector('.ers-rc-origin').title, /sunucu/u);
     act(() => table.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
     assert.equal(control('Kalın').disabled, true);
@@ -534,7 +534,7 @@ test('kayıt bekleyen yönetici metni önceki yazar beyanını ve ek kaynağı g
     assert.match(evidence(), /Açık görev: 2/u);
     assert.doesNotMatch(evidence(), /Önceki tutar/u);
     assert.match(evidence(), /Sabit bileşen dayanağı/u);
-    assert.match(view.host.querySelector('.ers-callout').textContent, /yöneticinin sağladığı ek kaynaklar/u);
+    assert.doesNotMatch(view.host.querySelector('.ers-callout').textContent, /Dayanak|ek kaynak/u, 'dayanak belge yüzeyine yazılmaz');
 
     await act(async () => { await new Promise(requestAnimationFrame); });
     click(button('Geri al', view.host));
@@ -550,16 +550,18 @@ test('kayıt bekleyen yönetici metni önceki yazar beyanını ve ek kaynağı g
   }
 });
 
-test('kapak önizlemesi boş başlığı tamamlar, kesilen başlığın tamamını erişilebilir adda korur', async () => {
+test('kapak önizlemesi boş başlığı tamamlar, kapsam yazmaz ve uzun başlığın tamamını erişilebilir adda korur', async () => {
   const { CoverPreview, DEFAULT_REPORT_TITLE } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
-  const view = mountDom(CoverPreview, { title: '  ', subtitle: '   ', scope: 'Kuzey Projesi' });
+  const view = mountDom(CoverPreview, { reportType: 'Haftalık Faaliyet Raporu', title: '  ', subtitle: '   ', period: '2–8 Kasım 2026' });
   try {
     assert.ok(view.host.querySelector('svg').getAttribute('aria-label').endsWith(DEFAULT_REPORT_TITLE));
-    assert.equal([...view.host.querySelectorAll('text')].filter((node) => node.textContent === 'Kuzey Projesi').length, 2);
-    const title = 'Koordinasyon Operasyonları Değerlendirmesi Tamamlandı';
+    const texts = () => [...view.host.querySelectorAll('text')].map((node) => node.textContent);
+    for (const line of ['Haftalık Faaliyet Raporu', '2–8 Kasım 2026', 'Sektör İçi']) assert.ok(texts().includes(line), line);
+    assert.doesNotMatch(texts().join(' '), /Kapsam|Veri [Aa]nı|Dayanak/u);
+    const title = 'Değerlendirilemeyenlerden '.repeat(6).trim();
     view.render({ title });
     assert.ok(view.host.querySelector('svg').getAttribute('aria-label').endsWith(title));
-    assert.ok([...view.host.querySelectorAll('text')].some((node) => node.textContent.endsWith('…')));
+    assert.ok(texts().some((text) => text.endsWith('…')));
   } finally { view.unmount(); }
 });
 
@@ -1247,7 +1249,7 @@ test('yapılandırma tarihleri, proje bilgilerini ve eklerin etkin durumunu ayı
     assert.equal(appendix.getAttribute('aria-checked'), 'false');
     assert.match(view.host.querySelector('.ers-summary').textContent, /Ekler kapalı/u);
 
-    const subtitle = view.host.querySelector('input[placeholder^="Varsayılan:"]');
+    const subtitle = view.host.querySelector('input[placeholder="İsteğe bağlı"]');
     const type = (text, position) => act(() => {
       subtitle.focus();
       Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(subtitle, text);
@@ -2022,7 +2024,7 @@ test('boşaltma iptali, notun geri alınması, kayıtlı düzen ve revizyon ayn�
     const control = (label) => button(label, view.host);
     assert.ok(view.host.querySelector('.ers-badge.is-edited'));
     assert.equal(view.host.querySelector('.ers-outline-move'), null);
-    assert.match(view.host.textContent, /Yönetici rapor düzenini belirlemiştir/u);
+    assert.match(view.host.textContent, /rapor düzeni, eklenen ölçüler ve değiştirilen başlıklar yöneticinin seçimidir/u);
     click(control('Bul ve değiştir'));
     const query = view.host.querySelector('input[type="search"]');
     enter(query, 'Deneme');

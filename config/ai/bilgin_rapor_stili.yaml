@@ -72,6 +72,7 @@ palet:
   notr:
     metin: "1A1A1A"
     ikincil_metin: "595959"
+    acik_gri: "EBEBEE"   # Word temasının ikinci zemin rengi
   kurallar:
     vurgu_orani: "Turuncu yalnızca lacivertle birlikte ve tasarımda lacivertin en fazla 1/4'ü oranında kullanılır."
     baska_renk: "Bu listede olmayan renk kullanılmaz."
@@ -161,7 +162,7 @@ yapi:
     - { kimlik: oncelikler, baslik: "Önümüzdeki Dönem Öncelikleri", numarali: true, zorunlu: false, sahip: model, yer_tutucular: [ONCELIKLER] }
     - { kimlik: genel_sonuc, baslik: "Genel Sonuç ve Değerlendirme", numarali: true, zorunlu: true, sahip: model, yer_tutucular: [GENEL_SONUC] }
     - { kimlik: kaynak_ve_yontem, baslik: null, paragraf_stili: BilginKaynakNotu, zorunlu: true, sahip: sunucu, kaldirilamaz: true, yer_tutucular: [KAYNAK_VE_YONTEM_NOTU] }
-    - { kimlik: ekler, baslik: "Ekler", numarali: false, zorunlu: false, sahip: sunucu, yer_tutucular: [EKLER] }
+    - { kimlik: ekler, baslik: "Ek A. Kanıt paketindeki görevler", numarali: false, zorunlu: false, sahip: sunucu, yer_tutucular: [EKLER] }
   bolum_kurallari:
     kisi_kapsami: >-
       Bireysel raporda (kapsam.tur === 'kisi') faaliyetler bölümü için açıkça ilan edilen baslik_kisi
@@ -288,7 +289,7 @@ logo:
     acik_zemin:
       kaynak_ayari: MERGEN_ROTA_COMPANY_LOGO_LIGHT_BACKGROUND_PATH   # açık zemin logosu; dosya henüz sağlanmadı
       durum: bekleniyor
-      kullanim: [acik_kapak, ust_bilgi]
+      kullanim: [acik_kapak]
   kaynak_kurallari:
     yalnizca_sunucu: true
     kaynak: mutlak_dosya_yolu
@@ -302,7 +303,6 @@ logo:
     yeni_uc: yok
     svg_temizligi: "script, foreignObject, olay öznitelikleri ve dış başvurular reddedilir"
   yerlesim: { yer_tutucu: KURUM_LOGOSU, alan: kapak_sag_ust, en_buyuk_mm: { genislik: 55, yukseklik: 16 }, oran_korunur: true }
-  ust_bilgi_en_buyuk_mm: { genislik: 30, yukseklik: 8 }   # yalnızca açık zemin logosu; iç sayfa üst bilgisinin sağında
   eksik_logo:
     davranis: alan_bos_birakilir
     yer_tutucu_metni: yasak
