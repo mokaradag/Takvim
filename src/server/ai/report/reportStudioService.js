@@ -57,7 +57,7 @@ import { loadAiModelRegistry } from '../modelRegistryLoader.js';
 import { createToolTurnContext } from '../tools/toolContext.js';
 import { TOOL_ERROR_CODES, ToolError, ToolSqlBudgetError } from '../tools/toolErrors.js';
 import { readReportNamedTeamOptions, readReportOrganizationOptions, readReportProjectOptions, readReportScopeRoster } from '../tools/rota/rotaToolStore.js';
-import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx, REPORT_DOCX_ERROR_CODES, reportIncludesAppendix, validateStructuredReportTemplateLayout } from './reportDocx.js';
+import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx, REPORT_DOCX_ERROR_CODES, reportIncludesAppendix, reportTeamAliasLabel, validateStructuredReportTemplateLayout } from './reportDocx.js';
 import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_MAX_ROWS, studioPersonScopeOrdinals } from './reportEvidence.js';
 import { ReportSourceError } from './reportSourceErrors.js';
 import { REPORT_SOURCES_FLAG, reportSourceBindingValid, reportSourceLimitsView, reportSourcePlacementFailure, reportSourcesAvailability, resolveGenerationSources } from './reportSourceService.js';
@@ -599,6 +599,7 @@ function evidenceView(pkg, sourcePackage = null) {
   const taskTitles = new Map(pkg.kanitlar.filter((item) => item.tur === 'gorev' && typeof item.gorev === 'string')
     .map((item) => [String(item.gorev).toLowerCase(), item.kesit_sonrasi_degisti ? 'Veri anından sonra değişen görev' : item.baslik]));
   const projectedById = new Map(projectEvidencePackageForWriter(pkg).kanitlar.map((item) => [item.id, item]));
+  const teamName = (team) => (team && pkg.istek.kapsam.secici !== 'ekip_adi' && reportTeamAliasLabel(team)) || team;
   const items = pkg.kanitlar.map((item) => {
     if (item.tur === 'olcu') {
       return {
@@ -606,7 +607,7 @@ function evidenceView(pkg, sourcePackage = null) {
         // Ölçü adı kapalı kümedir; Stüdyo parça tonunu ve kart görünümünü Word ile aynı tipli alandan seçer.
         olcu: Object.hasOwn(MEASURE_LABELS, item.olcu) ? item.olcu : null,
         deger: Number.isSafeInteger(item.deger) ? item.deger : null,
-        kapsam: [item.sorumlu, item.ekip, item.direktorluk, item.mudurluk, item.birim, ...(item.kapsam ?? [])].filter(Boolean).join(' · '),
+        kapsam: [item.sorumlu, teamName(item.ekip), item.direktorluk, item.mudurluk, item.birim, ...(item.kapsam ?? [])].filter(Boolean).join(' · '),
         zaman: item.donem ? formatTurkishRange(item.donem.baslangic, item.donem.bitis) : 'Veri anı itibarıyla',
         kismi: item.tamlik === 'partial' || item.kayit_kapsami === 'partial'
       };

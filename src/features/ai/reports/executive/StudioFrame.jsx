@@ -61,7 +61,7 @@ export function CoverBand({ variant = 'koyu', reportType, title, subtitle = '', 
   </div>;
 }
 
-/** Sağ panelin sekmeleri: ok, Home ve End tuşlarıyla gezilir; seçili sekme klavye sırasındaki tek duraktır. */
+/** Sağ panelin sekmeleri: ok, Home ve End tuşlarıyla gezilir; seçili sekme klavye sırasındaki tek duraktır. `children` sekme değildir, listenin yanında durur. */
 export function PanelTabs({ label, prefix, tabs, active, onSelect, activeRef = null, children = null }) {
   const move = (event, index) => {
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
@@ -72,8 +72,8 @@ export function PanelTabs({ label, prefix, tabs, active, onSelect, activeRef = n
     onSelect(tabs[next].id);
     list?.querySelector(`#${prefix}tab-${tabs[next].id}`)?.focus();
   };
-  return <div className="ers-panel-tabs" role="tablist" aria-label={label}>
-    {tabs.map(({ id, label: text, icon, count = 0, countLabel, alert = false }, index) => {
+  return <div className="ers-panel-tabs">
+    <div role="tablist" aria-label={label}>{tabs.map(({ id, label: text, icon, count = 0, countLabel, alert = false }, index) => {
       const Icon = Icons[icon];
       const selected = active === id;
       return <button key={id} type="button" role="tab" id={`${prefix}tab-${id}`} ref={selected ? activeRef : null}
@@ -84,7 +84,7 @@ export function PanelTabs({ label, prefix, tabs, active, onSelect, activeRef = n
         <span>{text}</span>
         {alert ? <span className="ers-visually-hidden"> (düzeltme gerekiyor)</span> : count > 0 && <span className="ers-visually-hidden"> ({countLabel})</span>}
       </button>;
-    })}
+    })}</div>
     {children}
   </div>;
 }

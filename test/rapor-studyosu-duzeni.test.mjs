@@ -6,6 +6,7 @@ import React, { act, useRef } from 'react';
 import { mountDom } from './helpers/clientDomHarness.mjs';
 
 const { studioRoom, useStudioRoom } = await import('../src/features/ai/reports/executive/useStudioRoom.js');
+const { PanelTabs } = await import('../src/features/ai/reports/executive/StudioFrame.jsx');
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const tokens = (width, height = 900) => studioRoom(width, height).split(' ').filter(Boolean).sort();
@@ -77,4 +78,20 @@ test('Ölçüm yazı ölçeğini hesaba katar, gizliyken son düzeni korur ve s�
   assert.equal(disconnected, 1);
   document.body.style.zoom = '';
   act(() => window.dispatchEvent(new Event('resize')));
+});
+
+test('Panel sekme listesi yalnız sekmelerden oluşur; Paneli kapat düğmesi listenin yanında durur', (t) => {
+  const chosen = [];
+  const tabs = [{ id: 'kanit', label: 'Kanıt', icon: 'Link' }, { id: 'bolum', label: 'Bölüm', icon: 'Layers' }];
+  const view = mountDom(PanelTabs, {
+    label: 'Panel', prefix: 'deneme-', tabs, active: 'kanit', onSelect: (id) => chosen.push(id),
+    children: React.createElement('button', { type: 'button', 'aria-label': 'Paneli kapat' })
+  });
+  t.after(() => view.unmount());
+  const list = view.host.querySelector('[role="tablist"]');
+  assert.deepEqual([...list.children].map((node) => node.getAttribute('role')), ['tab', 'tab']);
+  assert.ok(list.parentElement.querySelector(':scope > [aria-label="Paneli kapat"]'));
+  act(() => list.children[0].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true })));
+  assert.deepEqual(chosen, ['bolum']);
+  assert.equal(document.activeElement, list.children[1]);
 });

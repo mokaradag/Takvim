@@ -616,11 +616,12 @@ function SmartComponentsField({ config, onChange, structureHeadings, loadingDraf
         : 'Kapalı: rapor bugünkü anlatı ve sunucu bileşenleriyle üretilir.'} />
     {enabled && !custom && <p className="ers-hint ers-smart-hint">Bölüm bazında biçim seçimi özelleştirilmiş rapor yapısında kullanılabilir; akıllı yapıda Bilgin bütün uygun biçimleri değerlendirir.</p>}
     {enabled && custom && sections.length > 0 && <div className="ers-smart-sections" role="group" aria-label="Bölüm bazında izinli biçimler">
-      {sections.map((section) => <div key={section.kimlik} className="ers-smart-section">
-        <div className="ers-smart-section-head">
+      {sections.map((section) => <details key={section.kimlik} className="ers-smart-section">
+        <summary>
           <strong>{section.baslik}</strong>
           <span>{section.varsayilan ? 'Bütün uygun biçimler' : `${section.secili.length} biçim seçili · anlatı her zaman`}</span>
-        </div>
+          <Icons.ChevronDown size={14} aria-hidden="true" />
+        </summary>
         <div className="ers-smart-chips">
           {studioComponentChoices(config, section.kimlik).map((type) => {
             const on = section.secili.includes(type);
@@ -631,7 +632,7 @@ function SmartComponentsField({ config, onChange, structureHeadings, loadingDraf
             </button>;
           })}
         </div>
-      </div>)}
+      </details>)}
     </div>}
   </div>;
 }

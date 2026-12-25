@@ -275,6 +275,12 @@ const TEAM_SCOPE_LABELS = Object.freeze({
   directorate: 'Direktörlük düzeyindeki ekip'
 });
 
+/** Sunucu takma adının okunur etiketi; adı verilmiş ekipte `undefined`. */
+export function reportTeamAliasLabel(name) {
+  const folded = foldText(name);
+  return Object.hasOwn(REPORT_TEAM_SCOPE_ALIASES, folded) ? TEAM_SCOPE_LABELS[REPORT_TEAM_SCOPE_ALIASES[folded]] : undefined;
+}
+
 function reportScope(pkg, names, completions, personScopeOrdinal) {
   const { tur, kimlikler } = pkg.istek.kapsam;
   const codes = kimlikler.map(evidenceText);
@@ -296,9 +302,7 @@ function reportScope(pkg, names, completions, personScopeOrdinal) {
     .filter(Boolean).join(' > ');
   const name = evidenceText(completions.scopeName ?? fallback).trim();
   if (tur === 'ekip' && pkg.istek.kapsam.secici === 'ekip_adi') return { label: codes[0] };
-  const folded = foldText(name);
-  const teamAlias = tur === 'ekip' && Object.hasOwn(REPORT_TEAM_SCOPE_ALIASES, folded)
-    ? TEAM_SCOPE_LABELS[REPORT_TEAM_SCOPE_ALIASES[folded]] : undefined;
+  const teamAlias = tur === 'ekip' ? reportTeamAliasLabel(name) : undefined;
   const label = tur === 'kisi' ? `${studioPersonScopeName(name, personScopeOrdinal)} (bireysel)` : teamAlias ?? name;
   return { label };
 }

@@ -1786,6 +1786,11 @@ export async function darRaporStudyosuYapilandirmasi(page, { url }) {
       assert.equal(ortulen, null, 'Ayar sekmeleri odaklanan denetimin üstünü kapatmamalı.');
     }
     const sekmeler = page.getByRole('tablist', { name: 'Rapor ayarları' });
+    assert.deepEqual(await sekmeler.evaluate((liste) => {
+      const tasan = [...liste.querySelectorAll('[role=tab]')].filter((sekme) => sekme.scrollWidth > sekme.clientWidth + 1).map((sekme) => `sekme: ${sekme.textContent}`);
+      const plan = document.querySelector('.ers-plan').getBoundingClientRect();
+      return [...tasan, ...[...document.querySelectorAll('.ers-plan-tag')].filter((etiket) => etiket.getBoundingClientRect().right > plan.right).map((etiket) => `etiket: ${etiket.textContent}`)];
+    }), [], 'Dar alanda sekme adları komşusuna, plan etiketleri sayfanın dışına taşmamalı.');
     const gelismis = sekmeler.getByRole('tab', { name: /^Gelişmiş/u });
     await page.getByRole('button', { name: /^1\. Yapılandır/ }).focus();
     await tabIleOdaklan(page, sekmeler.getByRole('tab', { selected: true }));
@@ -3634,7 +3639,8 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
       await kipSec(page, 'Özelleştirilmiş');
       await sunumKarti(page);
       const tablo = sunum.getByRole('button', { name: /Faaliyet.*: Tablo$/iu });
-      const faaliyet = sunum.locator('.ers-smart-section').filter({ has: page.getByRole('button', { name: /Faaliyet.*: Tablo$/iu }) });
+      const faaliyet = sunum.locator('.ers-smart-section').filter({ has: page.locator('summary strong', { hasText: /Faaliyet/u }) });
+      await faaliyet.locator('summary').click();
       await tablo.click();
       await tablo.click();
       await faaliyet.getByText('Bütün uygun biçimler', { exact: true }).waitFor();

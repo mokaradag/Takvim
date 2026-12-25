@@ -361,7 +361,7 @@ function StructureRow({ row, index, assigned, error, errorField, onRename, onPur
       <label className="ers-structure-heading">
         <span className="ers-visually-hidden">{row.ozel ? `Özel bölüm başlığı (${customLabel})` : `${row.varsayilanBaslik} bölümünün başlığı`}</span>
         <input className="ers-input" type="text" {...headingEdit.inputProps} data-ers-focus={`${row.kimlik}:baslik`}
-          placeholder={row.ozel ? 'Bölüm başlığı' : undefined}
+          placeholder={row.ozel ? 'Bölüm başlığı' : 'Varsayılan başlık'}
           aria-invalid={Boolean(headingError) || undefined} aria-describedby={headingMessage ? `${id}-hata` : `${id}-bilgi`} />
       </label>
       <span className="ers-structure-meta" id={`${id}-bilgi`}>
