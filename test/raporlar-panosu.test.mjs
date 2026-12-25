@@ -5,11 +5,11 @@ import { click, mountDom } from './helpers/clientDomHarness.mjs';
 import { filterState } from './helpers/columnFilterFixtures.mjs';
 import { READY_LAYOUTS } from '../src/features/dashboard/widgetCatalog.js';
 import { HOME_CATALOG } from '../src/features/dashboard/homeLayout.js';
-import { planStanding } from '../src/features/dashboard/homeMetrics.js';
+import { planStanding, weeklyDeliveries } from '../src/features/dashboard/homeMetrics.js';
 import { REPORT_CATALOG, REPORT_PAGES } from '../src/features/reports/reportCatalog.js';
 import {
   completionCurve, cumulativeFlow, deliveryDelays, labelTotals, monthlyMeasures, periodMeasures, projectScorecard, rateOf,
-  reportHeadline, riskByState
+  reportHeadline, riskByState, weeklyAverage
 } from '../src/features/reports/reportMetrics.js';
 
 const { ReportsView } = await import('../src/features/reports/ReportsView.jsx');
@@ -133,6 +133,11 @@ test('tamamlanma eğrisi birikimlidir ve bitiş tarihi bilinmeyen işi güne yaz
   ], TODAY, 3);
   assert.deepEqual(points.map((day) => day.done), [2, 3, 3]);
   assert.equal(finished, 2, 'pencerenin ilk gününde biten iş de o günlerin işidir');
+});
+
+test('haftada birden az biten iş ortalamada sıfıra yuvarlanmaz', () => {
+  const weeks = weeklyDeliveries([done('a', { actualFinish: '2026-09-02' }), done('b', { actualFinish: '2026-09-09' }), done('c', { actualFinish: '2026-09-16' })], TODAY);
+  assert.equal(weeklyAverage(weeks), 0.3);
 });
 
 test('birikimli akış, yerleştiremediği işi "sürüyor" saymaz', () => {

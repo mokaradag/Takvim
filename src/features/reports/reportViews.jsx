@@ -14,7 +14,7 @@ import {
   EmptyNote, StackBar, TaskLine, TaskMark, VIZ_COLOR, rowSegment, useFit, useHome, useOpenDetail, useSize
 } from '../dashboard/widgets/parts.jsx';
 import {
-  completionCurve, cumulativeFlow, deliveryDelays, labelTotals, monthlyMeasures, periodMeasures, projectScorecard, riskByState
+  completionCurve, cumulativeFlow, deliveryDelays, labelTotals, monthlyMeasures, periodMeasures, projectScorecard, riskByState, weeklyAverage
 } from './reportMetrics.js';
 
 /** Küçük eğilim çizgisi: son aylar. Ölçülemeyen ayda çizgi kopar, sıfıra inmez. */
@@ -327,7 +327,7 @@ export const REPORT_VIEWS = Object.freeze({
   },
   curve: HOME_VIEWS.curve,
   trend: reused('trend', {
-    finding: ({ weeks }) => `Son 7 günde ${weeks.at(-1).done.length} iş bitti, haftalık ortalama ${Math.round(weeks.reduce((sum, week) => sum + week.done.length, 0) / weeks.length)}`
+    finding: ({ weeks }) => `Son 7 günde ${weeks.at(-1).done.length} iş bitti, haftalık ortalama ${weeklyAverage(weeks).toLocaleString('tr-TR')}`
   }),
   // Oran, Dönem ölçülerinde zaten okunur; burada aylara dağılımı gösterilir.
   ontime: reused('ontime', {

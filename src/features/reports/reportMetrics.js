@@ -72,6 +72,9 @@ export function monthlyMeasures(tasks, today, count = 6) {
   }));
 }
 
+/** Haftalık dönemlerin ortalama teslimi; haftada birden az iş sıfır görünmesin diye tek ondalıkla. */
+export const weeklyAverage = (weeks) => Math.round((weeks.reduce((sum, week) => sum + week.done.length, 0) / weeks.length) * 10) / 10;
+
 /** Son `count` günün her birine kadar tamamlanmış işlerin birikimli sayısı (`points`) ve o günlerde biten iş (`finished`). */
 export function completionCurve(tasks, today, count = 30) {
   const start = addDays(today, 1 - count);
