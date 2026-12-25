@@ -4,6 +4,7 @@ import { fetchTaskActivities } from '../../../data/api/taskActivityClient.js';
 import { useSessionContext } from '../../../state/hooks/index.js';
 import { EMPTY_TASK_ACTIVITY_DATA as EMPTY, taskActivityQueryViewState } from './taskActivityQueryState.js';
 
+/** `loaded`: gösterilen sayı bu sorgunun yanıtıdır. Hatalı ya da gönderilmemiş sorguda sıfır "hareket yok" demek değildir. */
 export function useTaskActivities(query, enabled) {
   const session = useSessionContext();
   const actual = session?.dataMode === 'actual';
@@ -22,6 +23,8 @@ export function useTaskActivities(query, enabled) {
   }, [actual, enabled, key, revision]);
   const view = taskActivityQueryViewState(state, key, actual);
   return { ...view,
-    loading: actual && enabled && (state.loading || state.key !== key), actual,
+    loading: actual && enabled && (state.loading || state.key !== key),
+    loaded: actual && state.key === key && !state.loading && !state.error,
+    actual,
     refresh: () => setRevision((value) => value + 1) };
 }

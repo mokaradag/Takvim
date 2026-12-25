@@ -42,7 +42,8 @@ export function TaskActivitiesView({ active = true, view = 'akis', filterSlot = 
   const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const { openTask } = useTaskActions();
   const textTooLong = query.taskText.trim().length > TASK_TEXT_LIMIT;
-  const { data, options, loading, error, actual, refresh } = useTaskActivities(query, active && !textTooLong && (query.period !== 'custom' || Boolean(query.from && query.to)));
+  const rangeMissing = query.period === 'custom' && !(query.from && query.to);
+  const { data, options, loading, loaded, error, actual, refresh } = useTaskActivities(query, active && !textTooLong && !rangeMissing);
   const change = (key, value) => setQuery((current) => ({ ...current, [key]: value, page: 0 }));
 
   if (!actual) {
@@ -119,14 +120,18 @@ export function TaskActivitiesView({ active = true, view = 'akis', filterSlot = 
   );
 
   const { summary } = data;
+  const state = loaded ? `${summary.tasks} görev, ${summary.people} ${team ? 'ekip üyesi' : 'kişi'}, ${summary.completed} tamamlanan görev`
+    : error ? 'Hareketler okunamadı'
+      : textTooLong ? 'Görev süzgeci çok uzun'
+        : rangeMissing ? 'Başlangıç ve bitiş tarihini seçin' : 'Hareketler okunuyor';
   const openHistory = (task, anchor) => setHistory({ task, anchor });
   return (
     <div className="task-activities-view">
       {filterSlot ? createPortal(filters, filterSlot) : filters}
       <div className="board-head">
         <div aria-live="polite" aria-busy={loading}>
-          <h2>{loading ? '—' : data.total} hareket</h2>
-          <p>{loading ? 'Hareketler okunuyor' : `${summary.tasks} görev, ${summary.people} ${team ? 'ekip üyesi' : 'kişi'}, ${summary.completed} tamamlanan görev`}. Saatler Türkiye saatidir.</p>
+          <h2>{loaded ? data.total : '—'} hareket</h2>
+          <p>{state}. Saatler Türkiye saatidir.</p>
         </div>
         {filtered && (
           <button type="button" className="btn ghost sm" onClick={() => setQuery({ ...INITIAL })}>
@@ -149,7 +154,7 @@ export function TaskActivitiesView({ active = true, view = 'akis', filterSlot = 
           ? <ActivityLedger items={data.items} columns={columns} onOpenHistory={openHistory} />
           : <ActivityFlow items={data.items} todayKey={todayKey} onOpenHistory={openHistory} />}
         {loading && <p className="requests-empty" role="status">Görev hareketleri yükleniyor…</p>}
-        {!loading && !error && !data.items.length && <p className="requests-empty">{team ? 'Seçilen dönemde ekibiniz tarafından yapılan bir görev değişikliği bulunmuyor.' : 'Seçilen dönemde görünür görevlerinizde bir değişiklik bulunmuyor.'}</p>}
+        {loaded && !data.items.length && <p className="requests-empty">{team ? 'Seçilen dönemde ekibiniz tarafından yapılan bir görev değişikliği bulunmuyor.' : 'Seçilen dönemde görünür görevlerinizde bir değişiklik bulunmuyor.'}</p>}
       </div>
       <TaskTablePagination page={data.page} pageCount={Math.max(1, Math.ceil(data.total / data.pageSize))} label="Hareket sayfaları"
         setPage={(update) => setQuery((current) => ({ ...current, page: typeof update === 'function' ? update(data.page) : update }))} />

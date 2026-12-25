@@ -725,6 +725,7 @@ göre okutur; her satırda önceki ve yeni değer yazar. **Defter**, her değiş
 seçilir. Görev adı, görevin son bir yıldaki geçmişini ve termin
 değişimini yandaki panelde açar; panelden görev penceresine geçilir. Süzgeç,
 sayfalama ve yetki sunucudadır; Defter'in sütun süzgeçleri üstteki denetimlerle aynı sorguyu yazar.
+Okunamayan ya da tarihi eksik bir sorguda hareket sayısı `—` yazılır; sıfır, yalnızca sunucunun yanıtıdır.
 [Ayrıntılar](GOREV-HAREKET-RAPORU.md).
 
 **Filtreleri Temizle** yalnızca etkin sekmenin süzgeci varsayılandan saptığında görünür ve o sekmenin dönem, kurumsal ve

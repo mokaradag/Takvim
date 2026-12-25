@@ -119,6 +119,32 @@ test('açılamayan görev ve başarısız sorgu ekranda söylenir; geçmişte ha
   assert.equal(host.querySelector('[role="alert"]').textContent, 'İşlem tamamlanamadı.');
 });
 
+test('okunamayan ya da henüz sorulmayan hareket sıfır sayılmaz', async (t) => {
+  let fail = true;
+  const { host, requests } = await open(t, { respond: (url) => (fail ? { error: { message: 'İşlem tamamlanamadı.' } } : answer(url)) });
+  const head = () => [host.querySelector('.board-head h2').textContent, host.querySelector('.board-head p').textContent.split('.')[0]];
+  assert.deepEqual(head(), ['— hareket', 'Hareketler okunamadı']);
+  fail = false;
+  click(button('Yenile', host));
+  await wait();
+  assert.deepEqual(head(), ['60 hareket', '3 görev, 2 ekip üyesi, 0 tamamlanan görev']);
+  act(() => {
+    const period = host.querySelector('select[aria-label="Dönem"]');
+    period.value = 'custom';
+    period.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await wait();
+  const sent = requests.length;
+  const finish = host.querySelector('[aria-label="Hareket bitiş tarihi"]');
+  act(() => finish.focus());
+  enter(finish, '');
+  act(() => finish.blur());
+  await wait();
+  assert.deepEqual(head(), ['— hareket', 'Başlangıç ve bitiş tarihini seçin']);
+  assert.doesNotMatch(host.querySelector('.activity-scroll').textContent, /bulunmuyor|yükleniyor/);
+  assert.equal(requests.length, sent, 'yarım aralık sunucuya gitmez');
+});
+
 test('süzgeçler sunucuya gider, ilk sayfaya döner; temizleme oturumu değiştirmez', async (t) => {
   const { host, sent } = await open(t);
   const missing = (text) => ![...host.querySelectorAll('button')].some((node) => node.textContent.trim() === text);

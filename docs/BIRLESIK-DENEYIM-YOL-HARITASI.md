@@ -560,6 +560,9 @@ Bunların çoğu veri modeli, kalıcılık veya yetki sınırını genişletir.
   yazım niteliği ölçülmedi.
 - Görev geçmişi paneli son 365 günü gösterir; daha eskisi hareket süzgeçleriyle aranır.
 - Telefonda karşılamanın canlı pencere örneği gösterilmez; seçenekler açıklamalarıyla durur.
+- Bir ya da iki günlük planda tarih şeridinin sürüklenen çubuğu 20 piksele iner; WCAG 2.2 hedef boyutu 24 pikseldir.
+  Aynı değişikliği hemen altındaki tarih alanları yapar.
+- Hareket yanıtına eklenen önceki ve sonraki değerler sınamalarda denendi; gerçek SQL Server'da çalıştırılmadı.
 
 **Henüz denenmeyenler:** kurumsal kimlik doğrulama ile üretim verisi, Windows'ta Segoe UI ile piksel denetimi, ekran
 okuyucuyla elle geçiş. Aşama 2 ve 3'ün sunucu işlemleri yerel SQL Server 2022'de, büyük proje ölçümleri yapay veriyle
@@ -576,3 +579,4 @@ denendi.
 | 2026-12-22 | 1 | Açılış ekranlarında kurum logosu sağ üste, geçme seçenekleri ana düğmenin yanına alındı; seçim denetimleri tek tasarıma indi | Karşılama, günün özeti ve tema testleri; tarayıcı kabul kümeleri |
 | 2026-12-23 | 2 | Bileşen kataloğu ve yerinde düzenleme; görev penceresi, Ekip ve Talepler'in yeni biçimleri; açılış ekranı; bütün tablolarda sütun süzgeçleri; büyük proje başarımı ve kritik yol sınırı; Ayarlar ve Sistem Yönetimi'nin sadeleşmesi | `npm test` 9.204/9.204; üretim derlemesinde 265/265 tarayıcı senaryosu ve 90/90 sütun süzgeci senaryosu; erişilebilirlik taraması 146 sahnede ihlalsiz (iki tema, masaüstü ve telefon) |
 | 2026-12-23 | 3 | Gantt, Yapı, Kanban, Takvim ve Projeler yeniden kuruldu; sürükleyerek planlama, kritik yol sunumu, proje sayfası ve ekip yükü, durum tutarlılığı, düzen seçenekleri | `npm test` 9.360/9.360, lint ve üretim derlemesi temiz; 222 tarayıcı senaryosu (70'i boyanan renklerle karşıtlık) ve 90 sütun süzgeci senaryosu başarılı; axe taraması iki temada 368 sahnede ihlalsiz; CPM motoru 600 rastgele ağda tabanla aynı; CSV ve Excel çıktısı tabanla aynı; yazma, yetki ve çakışma yerel SQL Server 2022'de denendi |
+| 2026-12-25 | 4 | Raporlar panosu ve kataloğu, Görev Hareketleri'nin Akış ve Defter'i, kendi sayfasında Yönetici Raporu Stüdyosu ve gerçek evrelere bağlı geçişler, yeni görevde Sade ve Ayrıntılı | `npm test` 9.480/9.480, lint ve üretim derlemesi temiz; 410 tarayıcı senaryosu başarılı (boyanan renklerle karşıtlık, %125–200 yakınlaştırma ve Word çıktısı dahil); axe WCAG 2.2 A/AA taraması 152 sahnede, tek bulgu tarih şeridindedir (Aşama 4'ün bilinen sınırları); 50 görevli haftalık senaryonun kanıt paketi ana dalla birebir aynı |
