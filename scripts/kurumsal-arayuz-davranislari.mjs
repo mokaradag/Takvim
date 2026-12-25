@@ -5585,6 +5585,7 @@ export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
       await goruntu('07-bilesen-secimi');
       await e4bPaneliKapat(page);
       await page.setViewportSize(genis);
+      if (genis.width > 1200) await page.locator('.ers-panel-trigger').waitFor({ state: 'hidden' });
       await e4bBolumSekmesi(page, giris);
     }
     if (ayar.suresiDolmus) {
