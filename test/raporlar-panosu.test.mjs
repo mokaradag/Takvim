@@ -96,15 +96,16 @@ test('çevrim süresi gerçekleşen başlangıç ve bitişten hesaplanır; planl
 
 /* ── Plan karşılaştırması ───────────────────────────────────── */
 
-test('bitiş tarihi girilmemiş tamamlanan iş geride sayılmaz, ayrıca bildirilir', () => {
+test('bitiş tarihi girilmemiş ya da ileri tarihli tamamlanan iş geride sayılmaz, ayrıca bildirilir', () => {
   const standing = planStanding([
     done('tarihli', { plannedFinish: '2026-09-10', actualFinish: '2026-09-10' }),
     done('tarihsiz', { plannedFinish: '2026-09-12' }),
+    done('ileri tarihli', { plannedFinish: '2026-09-12', actualFinish: '2026-09-21' }),
     work('geciken', { plannedFinish: '2026-09-15' }),
     work('gelecek', { plannedFinish: '2026-10-15' }),
     work('plansız')
   ], TODAY);
-  assert.deepEqual(standing, { total: 4, due: 3, done: 2, gap: -1, undated: 1, unplanned: 1 });
+  assert.deepEqual(standing, { total: 5, due: 4, done: 3, gap: -1, offCurve: 2, unplanned: 1 });
 });
 
 test('sayfa başlığı planın yerini söyler; plan yoksa oran uydurmaz', () => {
@@ -123,12 +124,15 @@ test('sayfa başlığı planın yerini söyler; plan yoksa oran uydurmaz', () =>
 /* ── Eğri, akış ve kırılımlar ───────────────────────────────── */
 
 test('tamamlanma eğrisi birikimlidir ve bitiş tarihi bilinmeyen işi güne yazmaz', () => {
-  const curve = completionCurve([
+  const { points, finished } = completionCurve([
     done('eski', { actualFinish: '2026-01-05' }),
+    done('ilk gün', { actualFinish: '2026-09-18' }),
     done('dün', { actualFinish: '2026-09-19' }),
+    done('ileri tarihli', { actualFinish: '2026-09-21' }),
     done('tarihsiz', { plannedFinish: '2026-09-18' })
   ], TODAY, 3);
-  assert.deepEqual(curve.map((day) => day.done), [1, 2, 2]);
+  assert.deepEqual(points.map((day) => day.done), [2, 3, 3]);
+  assert.equal(finished, 2, 'pencerenin ilk gününde biten iş de o günlerin işidir');
 });
 
 test('birikimli akış, yerleştiremediği işi "sürüyor" saymaz', () => {

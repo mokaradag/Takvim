@@ -169,7 +169,7 @@ export const HOME_VIEWS = Object.freeze({
     },
     legend: [['is-plan', 'Planlanan'], ['is-done', 'Tamamlanan']],
     about: ({ standing }) => ['Planlanan ve gerçekleşen bitişlerin birikimli sayısı.',
-      standing.undated > 0 && `Bitiş tarihi girilmemiş ${standing.undated} tamamlanmış görev çizgide yer almaz ama bitmiş sayılır.`,
+      standing.offCurve > 0 && `Bitiş tarihi girilmemiş ya da ileri tarihli ${standing.offCurve} tamamlanmış görev çizgide yer almaz ama bitmiş sayılır.`,
       standing.unplanned > 0 && `Planlanan bitişi olmayan ${standing.unplanned} görev bu karşılaştırmaya girmez.`].filter(Boolean).join(' '),
     table: ({ curve }) => ({
       rows: curve?.points || [],

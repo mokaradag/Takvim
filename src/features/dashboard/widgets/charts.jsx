@@ -399,14 +399,14 @@ const labelWidth = (text) => text.length * 6.4;
  * Bugünkü iki değer çizginin yanına yazılır: büyük olan solda ve üstte, küçük
  * olan sağda ve altta. Sağda yer yoksa küçük olan, solundaki çizginin altına iner.
  */
-function CurveLabels({ points, now, plot, undated }) {
+function CurveLabels({ points, now, plot, offCurve }) {
   const x = plot.x(now.offset);
   const planned = { key: 'planned', value: now.planned, text: `Plan ${now.planned}` };
   const actual = { key: 'actual', value: now.actual, text: `Tamamlanan ${now.actual}` };
   const [upper, lower] = now.actual <= now.planned ? [planned, actual] : [actual, planned];
-  const full = `${actual.text} (+${undated} tarihsiz)`;
+  const full = `${actual.text} (+${offCurve} tarihi belirsiz)`;
   const room = plot.right - x - 8;
-  if (undated && room >= labelWidth(full)) actual.text = full;
+  if (offCurve && room >= labelWidth(full)) actual.text = full;
   const onLeft = x - plot.left - 8 >= labelWidth(upper.text);
   const onRight = room >= labelWidth(lower.text);
   const under = onRight ? plot.y(lower.value) : Math.max(...points.filter((point) => plot.x(point.offset) >= x - labelWidth(lower.text) - 60).map((point) => plot.y(point[lower.key])));
@@ -445,7 +445,7 @@ export function CurveChart({ model }) {
           <path d={linePath(known, plot, (item) => item.actual)} className="viz-line" />
           {!point && now && <>
             <circle cx={today} cy={plot.y(now.actual)} r="4" className="viz-dot is-last" />
-            <CurveLabels points={known} now={now} plot={plot} undated={standing.undated} />
+            <CurveLabels points={known} now={now} plot={plot} offCurve={standing.offCurve} />
           </>}
           {point && <>
             <line x1={plot.x(point.offset)} x2={plot.x(point.offset)} y1={plot.top} y2={plot.bottom} className="viz-cross" />

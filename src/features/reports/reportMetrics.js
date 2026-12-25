@@ -72,15 +72,18 @@ export function monthlyMeasures(tasks, today, count = 6) {
   }));
 }
 
-/** Son `count` günün her birine kadar tamamlanmış işlerin birikimli sayısı. */
+/** Son `count` günün her birine kadar tamamlanmış işlerin birikimli sayısı (`points`) ve o günlerde biten iş (`finished`). */
 export function completionCurve(tasks, today, count = 30) {
   const start = addDays(today, 1 - count);
   const finishes = tasks.map(taskCompletionDate).filter(Boolean).map((value) => diffDays(value, start));
-  return Array.from({ length: count }, (_, offset) => ({
-    offset,
-    date: addDays(start, offset),
-    done: finishes.filter((finish) => finish <= offset).length
-  }));
+  return {
+    finished: finishes.filter((finish) => finish >= 0 && finish < count).length,
+    points: Array.from({ length: count }, (_, offset) => ({
+      offset,
+      date: addDays(start, offset),
+      done: finishes.filter((finish) => finish <= offset).length
+    }))
+  };
 }
 
 /**

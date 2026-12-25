@@ -219,8 +219,8 @@ export function planCurve(tasks, today, points = 16) {
 
 /**
  * Planlanan bitişi olan işlerin bugünkü durumu: bitmesi gereken ve biten.
- * Bitiş tarihi girilmemiş tamamlanmış iş de bitmiştir; eğride yeri olmadığı için
- * `undated` olarak ayrıca bildirilir ve geride sayılmaz.
+ * Bitiş tarihi girilmemiş ya da ileri bir gün olan tamamlanmış iş de bitmiştir;
+ * eğride yeri olmadığı için `offCurve` olarak ayrıca bildirilir ve geride sayılmaz.
  */
 export function planStanding(tasks, today) {
   const planned = tasks.filter((task) => task.plannedFinish);
@@ -231,7 +231,7 @@ export function planStanding(tasks, today) {
     due,
     done: finished.length,
     gap: finished.length - due,
-    undated: finished.filter((task) => !taskCompletionDate(task)).length,
+    offCurve: finished.filter((task) => !taskCompletionDate(task) || diffDays(taskCompletionDate(task), today) > 0).length,
     unplanned: tasks.length - planned.length
   };
 }

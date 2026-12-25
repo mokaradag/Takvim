@@ -303,8 +303,8 @@ export const REPORT_VIEWS = Object.freeze({
   status: HOME_VIEWS.status,
   completions: {
     View: CompletionChart,
-    select: ({ tasks, today }) => ({ points: completionCurve(tasks, today), undated: tasks.filter((task) => task.status === 'done' && !taskCompletionDate(task)).length }),
-    finding: ({ points }) => `Son 30 günde ${points.at(-1).done - points[0].done} iş bitti`,
+    select: ({ tasks, today }) => ({ ...completionCurve(tasks, today), undated: tasks.filter((task) => task.status === 'done' && !taskCompletionDate(task)).length }),
+    finding: ({ finished }) => `Son 30 günde ${finished} iş bitti`,
     about: ({ undated }) => `Her güne kadar tamamlanmış işlerin toplamı; gerçekleşen bitiş tarihine göre. Eğri dikleşirse tempo artmıştır.${undated ? ` Bitiş tarihi girilmemiş ${undated} tamamlanmış görev eğride yer almaz.` : ''}`,
     table: ({ points }) => ({
       rows: [...points].reverse(),
