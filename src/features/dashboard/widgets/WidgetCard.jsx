@@ -23,10 +23,10 @@ function Legend({ items }) {
 }
 
 /** Kartın altı: grafiğin açıklaması ve sığmayan satırların sayısı. */
-function Foot({ legend, hidden, name, onMore }) {
+function Foot({ inert, legend, hidden, name, onMore }) {
   if (!legend && !hidden) return null;
   return (
-    <footer className="widget-foot">
+    <footer className="widget-foot" inert={inert}>
       {legend && <Legend items={legend} />}
       {hidden > 0 && <button type="button" className="widget-more" aria-label={`${name}: ${hidden} satır daha göster`} onClick={onMore}>{hidden} satır daha</button>}
     </footer>
@@ -70,6 +70,8 @@ export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dra
   const [hidden, setHidden] = useState(0);
   const { columns, rows } = sizeOf(size);
   const { View } = view;
+  // Düzenlerken içerik etkin olmayan bir önizlemedir; adı ve işlemleri düzenleme denetimleri taşır.
+  const inert = editing ? '' : undefined;
   return (
     <section
       className={`widget is-${id}${view.bare ? ' is-bare' : ''}${dragging ? ' is-dragging' : ''}`}
@@ -78,15 +80,15 @@ export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dra
       style={{ '--columns': columns, '--rows': rows, '--half': columns <= 4 ? 3 : 6 }}
     >
       {!view.bare && (
-        <header className="widget-head">
+        <header className="widget-head" inert={inert}>
           <div><h3>{name}</h3><p>{finding}</p></div>
           {!editing && <Tools {...{ id, name, about, view, table, onEnlarge }} onTable={() => setTable((value) => !value)} />}
         </header>
       )}
-      <div className="widget-body" inert={editing ? '' : undefined}>
+      <div className="widget-body" inert={inert}>
         {table ? <ChartTable {...view.table(model)} /> : <SelectContext.Provider value={view.select}><HiddenRowsContext.Provider value={setHidden}><View model={model} /></HiddenRowsContext.Provider></SelectContext.Provider>}
       </div>
-      {!table && <Foot legend={view.legend} hidden={editing ? 0 : hidden} name={name} onMore={(event) => onEnlarge(id, event.currentTarget)} />}
+      {!table && <Foot inert={inert} legend={view.legend} hidden={editing ? 0 : hidden} name={name} onMore={(event) => onEnlarge(id, event.currentTarget)} />}
       {controls}
     </section>
   );

@@ -181,7 +181,7 @@ export function SettingsView({
           </SettingsRow>
           <SettingsRow icon={Icons.Notes} tone="teal" title="Görev penceresi görünümü" titleId="ayar-gorev-gorunumu" descId="ayar-gorev-gorunumu-aciklama"
             role="group" aria-labelledby="ayar-gorev-gorunumu" aria-describedby="ayar-gorev-gorunumu-aciklama"
-            desc="Sade’de plan ayrıntıları tek satırlık özetiyle kapalı gelir. Alanlar silinmez, istediğinizde açılır.">
+            desc="Ayrıntılı bütün alanları açar. Sade’de plan tek satırda özetlenir; alanlar silinmez, istediğinizde açılır.">
             <LayoutOptions className="is-pair" options={TASK_FORM_VIEWS.map(([id, label]) => ({ id, label }))} preview={{ false: 'sade', true: 'ayrintili' }}
               value={!!t.planDetails} onSelect={(value) => setTweak('planDetails', value)} />
           </SettingsRow>

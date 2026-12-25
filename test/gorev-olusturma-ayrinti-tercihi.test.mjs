@@ -20,9 +20,17 @@ const draft = {
   status: 'todo', priority: 'medium', deps: [], plannedStart: '2026-12-22', plannedFinish: '2026-12-24', targetFinish: '2026-12-24'
 };
 
+function choose(select, value) {
+  act(() => {
+    select.value = value;
+    select.dispatchEvent(new window.Event('change', { bubbles: true }));
+  });
+}
+
 /** Taslak ve tercih, uygulamadaki gibi pencerenin dışında tutulur. */
-function openWindow(t, { planDetails = true, task = draft, creating = true, access = {}, tasks = [], newTask = null } = {}) {
+function openWindow(t, { planDetails = true, task = draft, creating = true, access = {}, tasks = [], newTask = null, actions = {} } = {}) {
   const saved = [];
+  const savedOptions = [];
   const defaults = [];
   let preference = planDetails;
   const props = () => ({
@@ -40,33 +48,43 @@ function openWindow(t, { planDetails = true, task = draft, creating = true, acce
         render();
         return { ok: true };
       },
-      saveTaskDraft: async (input) => { saved.push(input); return { ok: true, value: input }; },
-      closeTask: async () => ({ ok: true })
+      saveTaskDraft: async (input, options) => { saved.push(input); savedOptions.push(options); return { ok: true, value: input }; },
+      closeTask: async () => ({ ok: true }),
+      ...actions
     }
   };
   const view = mountDom(TaskDetailOverlay, props(), state);
   const render = () => view.render(props());
   t.after(() => view.unmount());
   return {
-    view, state, saved, defaults, render,
+    view, state, saved, savedOptions, defaults, render,
     field: (label) => view.host.querySelector(`[aria-label="${label}"]`),
     toggle: () => view.host.querySelector('.plan-details-toggle'),
     active: () => view.host.querySelector('[aria-label="Görev penceresi görünümü"] [aria-pressed="true"]').textContent
   };
 }
 
-test('Ayrıntılı görünüm plan alanlarını yeni görev penceresinde açar; Sade özetini gösterir', (t) => {
+/** Yalnızca Ayrıntılı görünümde duran alanlar: kayıtlı görev penceresinin durum ve plan bölümleri. */
+const DETAIL_FIELDS = [
+  'Görev durumu', 'Kilometre taşı', 'Planlanan başlangıç', 'Planlanan bitiş', 'Gerçekleşen başlangıç', 'Gerçekleşen bitiş',
+  'İş dağılım ağacı (WBS)', 'İlerleme', 'Tekrar sıklığı', 'İlişki yönü', 'Eklenecek öncül ilişki türü'
+];
+
+test('Ayrıntılı görünüm görevin bütün alanlarını aynı pencerede açar; Sade planı özetler', (t) => {
   const detailed = openWindow(t);
   assert.equal(detailed.active(), 'Ayrıntılı');
-  for (const label of ['Planlanan başlangıç', 'Planlanan bitiş', 'İş paketi (WBS)', 'Kilometre taşı']) assert.ok(detailed.field(label), label);
-  assert.match(detailed.view.host.querySelector('.composer-duration').textContent, /^3 çalışma günü$/);
+  for (const label of DETAIL_FIELDS) assert.ok(detailed.field(label), label);
+  assert.match(detailed.view.host.textContent, /Planlanan süre 3 çalışma günü/);
+  assert.match(detailed.view.host.textContent, /Diğer birimlerden personel göster/);
+  // Başka bir pencereye götüren düğme yoktur.
+  assert.deepEqual([...detailed.view.host.querySelectorAll('.composer-foot button')].map((node) => node.textContent.trim()), ['Oluştur ve yenisine geç', 'Oluştur']);
   detailed.view.unmount();
 
   const simple = openWindow(t, { planDetails: false });
   assert.equal(simple.active(), 'Sade');
   assert.equal(simple.toggle().getAttribute('aria-expanded'), 'false');
   assert.match(simple.toggle().textContent, /Plan ayrıntıları.*2026/);
-  assert.equal(simple.field('Planlanan başlangıç'), null);
+  for (const label of DETAIL_FIELDS) assert.equal(simple.field(label), null, label);
   // Görevi açmak için gereken alanlar iki görünümde de durur.
   for (const label of ['Görev başlığı', 'Proje', 'Termin', 'Sorumlu ekle', 'Görev önceliği', 'Etiket']) assert.ok(simple.field(label), label);
 });
@@ -120,11 +138,109 @@ test('kilometre taşı çekmecedeki kuralla tek güne iner, kapatınca tarih kal
   assert.deepEqual([flow.state.selectedTask.milestone, flow.state.selectedTask.plannedStart], [false, '2026-12-22']);
 });
 
-test('Ayrıntılı görünüm yetki vermez: yapı yetkisi olmayana iş paketi ve kilometre taşı sunulmaz', (t) => {
+test('Ayrıntılı görünüm yetki vermez: yapı yetkisi olmayana kilometre taşı ve ilişki sunulmaz', (t) => {
   const own = { id: 'kendi', projectId: 'p1', assigneeIds: ['100'], isCurrentUserAssignee: true };
   const flow = openWindow(t, { access: { accessLevel: 'PARTIAL' }, tasks: [own] });
   assert.ok(flow.field('Planlanan başlangıç'));
   assert.equal(flow.field('Kilometre taşı'), null);
+  assert.equal(flow.field('İlişki yönü'), null);
+});
+
+test('durum, ilerleme, tekrar ve ilişki aynı kayıtla gider; Sade görünüm özetinde okunur', async (t) => {
+  const later = { ...draft, id: 'sonraki', version: 'v1', task: 'Sonraki iş' };
+  const flow = openWindow(t, { tasks: [later] });
+  click(button('Devam ediyor', flow.view.host));
+  enter(flow.field('İlerleme'), '40');
+  choose(flow.field('Tekrar sıklığı'), 'WEEKLY');
+  await act(async () => { click(button('Tekrarları hazırla', flow.view.host)); });
+  click([...flow.view.host.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent.includes('Ardıllar')));
+  const picker = [...flow.view.host.querySelectorAll('.rel-add-row [aria-haspopup="listbox"]')].at(-1);
+  picker.getBoundingClientRect = () => new window.DOMRect(120, 80, 240, 30);
+  click(picker);
+  click([...document.querySelectorAll('[role="option"]')].find((option) => option.textContent.includes('Sonraki iş')));
+  assert.equal(flow.saved.length, 0);
+
+  click(button('Sade', flow.view.host));
+  assert.match(flow.toggle().textContent, /Devam ediyor.*%40/);
+  await act(async () => { click(button('Oluştur', flow.view.host)); });
+  const [input] = flow.saved;
+  assert.deepEqual([input.status, input.progress], ['in_progress', 40]);
+  assert.match(input.recurrence, /FREQ=WEEKLY/);
+  assert.equal(flow.savedOptions[0].generateSeries, true);
+  assert.deepEqual(flow.savedOptions[0].relatedEdits.map((edit) => [edit.id, edit.patch.deps[0].predecessorId]), [['sonraki', 'yeni']]);
+});
+
+test('yalnız tekrar hazırlanmışken pencere sormadan kapanmaz', async (t) => {
+  let cancelled = 0;
+  const asked = [];
+  t.mock.method(window, 'confirm', (message) => { asked.push(message); return false; });
+  const flow = openWindow(t, {
+    task: { ...draft, task: '', recurrence: 'FREQ=WEEKLY' }, actions: { cancelTaskDraft: () => { cancelled += 1; } }
+  });
+  await act(async () => { click(button('Tekrarları hazırla', flow.view.host)); });
+  click(flow.view.host.querySelector('.composer-backdrop'));
+  click(flow.view.host.querySelector('.composer-head [aria-label="Kapat"]'));
+  assert.deepEqual([cancelled, asked.length], [0, 1]);
+});
+
+test('termin Ayrıntılı görünümde boşaltılabilir; yalnız kendine görev açan boşaltamaz', (t) => {
+  const flow = openWindow(t);
+  enter(flow.field('Termin'), '');
+  act(() => flow.field('Termin').blur());
+  assert.equal(flow.state.selectedTask.targetFinish, null);
+  flow.view.unmount();
+  const own = { id: 'kendi', projectId: 'p1', assigneeIds: ['100'], isCurrentUserAssignee: true };
+  const narrow = openWindow(t, { access: { accessLevel: 'PARTIAL' }, tasks: [own] });
+  enter(narrow.field('Termin'), '');
+  act(() => narrow.field('Termin').blur());
+  assert.equal(narrow.state.selectedTask.targetFinish, draft.targetFinish);
+});
+
+test('atama talebi gönderilemezse görev yeniden oluşturulmaz; kişi ve hata görev penceresinde sürer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    if (String(url).includes('/directory/search')) {
+      return Response.json({ items: [{ sicil: '900', name: 'Dış Birim', organization: { department: 'Satınalma' } }], query: 'dış' });
+    }
+    requests.push(JSON.parse(options.body));
+    return requests.length === 1 ? Response.json({ error: { code: 'X', message: 'Yönetici bulunamadı.' } }, { status: 409 }) : Response.json({ id: 'talep' });
+  });
+  const flow = openWindow(t, {
+    access: { accessLevel: 'PARTIAL' },
+    actions: {
+      saveTaskDraft: async (input) => {
+        flow.saved.push(input);
+        flow.state.taskCreationDraft = null;
+        flow.state.tasks = [input];
+        flow.state.projects = [{ ...project }];
+        flow.state.selectedTask = input;
+        flow.render();
+        return { ok: true, value: input };
+      },
+      saveTaskEdits: async () => ({ ok: true, value: draft })
+    }
+  });
+  flow.state.assignableProjects = [{ ...project, accessLevel: 'PARTIAL' }];
+  flow.state.assignmentScopeSicils = ['100'];
+  flow.render();
+  click(flow.view.host.querySelector('.external-assignee [role="switch"]'));
+  enter(flow.field('Diğer birimlerden personel ara'), 'dış');
+  await act(async () => { t.mock.timers.tick(400); await new Promise(setImmediate); });
+  click(flow.view.host.querySelector('.directory-result'));
+  click(button('Sade', flow.view.host));
+  assert.match(flow.view.host.querySelector('.external-assignee-pending').textContent, /Dış Birim/, 'Gönderilecek talep Sade görünümde gizlenmez.');
+
+  await act(async () => { click(button('Oluştur', flow.view.host)); await new Promise(setImmediate); });
+  assert.equal(flow.saved.length, 1);
+  const drawer = flow.view.host.querySelector('.task-window');
+  assert.ok(drawer, 'Oluşan görev kendi penceresinde açılır.');
+  assert.match(drawer.querySelector('[role="alert"]').textContent, /Yönetici bulunamadı/);
+  assert.match(drawer.querySelector('.external-assignee-pending').textContent, /Dış Birim/);
+
+  await act(async () => { click(button('Kaydet', drawer)); await new Promise(setImmediate); });
+  assert.equal(flow.saved.length, 1, 'Görev ikinci kez oluşturulmaz.');
+  assert.deepEqual(requests.map((request) => [request.taskId, request.assigneeSicils]), [['yeni', [900]], ['yeni', [900]]]);
 });
 
 test('ardışık girişte açık görünüm sonraki taslağa taşınır, daha sonraki göreve sızmaz', async (t) => {

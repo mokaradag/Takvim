@@ -178,26 +178,22 @@ test('WBS uyarısı projeye, erişilebilir alt kırılımlara ve önceki atamaya
 
 test('WBS seçimine dönmek taslağı ve bildirim tercihini korur, kökte kaydetme bir kez gönderilir', async (t) => {
   const suffix = 'Türkçe açıklama, değişen hedef ve tekrar kuralı';
-  const draft = {
-    ...task, description: suffix, targetFinish: '2026-12-07',
+  // Başka projeden taşınan görev yeni projenin kökünde kalır.
+  const saved = { ...task, projectId: other.id, wbsId: otherRoot.id, version: 'sürüm-1' };
+  const moved = {
+    projectId: project.id, wbsId: root.id, description: suffix, targetFinish: '2026-12-07',
     recurrence: 'FREQ=WEEKLY;BYDAY=WE;COUNT=3'
   };
   const requests = [];
-  let complete;
-  const state = durum([], {
-    selectedTask: draft, taskCreationDraft: { task: draft, scope: 'FULL' },
-    actions: {
-      saveTaskDraft(input, options) {
-        requests.push({ input, options });
-        return new Promise((resolve) => { complete = resolve; });
-      },
-      closeTask: () => ({ ok: true })
+  const props = {
+    task: { ...saved, ...moved }, savedTask: saved, tasks: [saved], onClose: () => {},
+    onSave(input, options) {
+      requests.push({ input, options });
+      view.render({ ...props, isSaving: true });
     }
-  });
-  const view = mountDom(TaskDetailOverlay, {}, state);
+  };
+  const view = mountDom(TaskDrawer, props, durum([saved]));
   t.after(() => view.unmount());
-  // Yeni görev kısa pencerede açılır; aynı taslak çekmecede sürer.
-  click(button('Tüm ayrıntılar', view.host));
   const form = view.host.querySelector('.task-window');
   const notify = form.querySelector('.assignee-mail-toggle input');
   click(notify);
@@ -221,9 +217,9 @@ test('WBS seçimine dönmek taslağı ve bildirim tercihini korur, kökte kaydet
   assert.equal(requests.length, 1);
   assert.equal(requests[0].input.description, suffix);
   assert.equal(requests[0].input.targetFinish, '2026-12-07');
-  assert.equal(requests[0].input.recurrence, draft.recurrence);
+  assert.equal(requests[0].input.recurrence, moved.recurrence);
+  assert.equal(requests[0].input.wbsId, root.id);
   assert.equal(requests[0].options.notifyAssignees, true);
-  await act(async () => complete({ ok: true, value: draft }));
 });
 
 test('düzenleme sırasında kaldırılan hedef WBS köke uygulanmadan önce onay ister', async (t) => {
@@ -259,7 +255,8 @@ test('WBS onayı açıkken seçilen proje değişirse yeni kök onayı gerekir',
   const calls = [];
   const state = durum([task]);
   state.wbs.push({ ...child, id: 'diger-paket', projectId: other.id, parentId: otherRoot.id });
-  const props = { task, tasks: [task], isCreating: true, onSave: (...args) => calls.push(args), onClose: () => {} };
+  const savedTask = { ...task, projectId: other.id, wbsId: 'eski-paket' };
+  const props = { task, savedTask, tasks: [task], onSave: (...args) => calls.push(args), onClose: () => {} };
   const view = mountDom(TaskDrawer, props, state);
   t.after(() => view.unmount());
   click(button('Kaydet', view.host));
@@ -272,7 +269,7 @@ test('WBS onayı açıkken seçilen proje değişirse yeni kök onayı gerekir',
   assert.equal(calls[0][0].task, 'Güncel görev');
 });
 
-test('kısa pencere ve yalnız atama kapsamına düşen proje WBS uyarısını açmaz', async (t) => {
+test('yeni görev penceresi ve yalnız atama kapsamına düşen proje WBS uyarısını açmaz', async (t) => {
   const calls = [];
   const state = durum([], {
     selectedTask: task, taskCreationDraft: { task, scope: 'FULL' },
@@ -288,11 +285,10 @@ test('kısa pencere ve yalnız atama kapsamına düşen proje WBS uyarısını a
   }
   state.projects = [{ ...project, accessLevel: 'PARTIAL' }, other];
   state.assignableProjects = [project];
-  const drawer = mountDom(TaskDetailOverlay, {}, state);
-  t.after(() => drawer.unmount());
-  click(button('Tüm ayrıntılar', drawer.host));
-  assert.equal(button('İş dağılım ağacı (WBS)', drawer.host).disabled, true);
-  await act(async () => click(button('Kaydet', drawer.host)));
+  const assigned = mountDom(TaskDetailOverlay, {}, state);
+  t.after(() => assigned.unmount());
+  assert.equal(button('İş dağılım ağacı (WBS)', assigned.host).disabled, true);
+  await act(async () => click(button('Oluştur', assigned.host)));
   assert.equal(wbsDialog(), undefined);
   assert.equal(calls.length, 2);
 });

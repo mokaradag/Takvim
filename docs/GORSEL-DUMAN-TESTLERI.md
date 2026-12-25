@@ -160,7 +160,7 @@ Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve gör�
 - **Sütunlar** menüsünde kapatılan sütun yenilemeden sonra da kapalıdır; süzgeci etkin sütun görünür kalır.
 - **Yeni görev** düğmesi ve komut paletindeki aynı komut kısa pencereyi açar; başlıkta `@`, `#` ve `!` öneri listesi klavyeyle kullanılır.
 - Etiket proje kataloğundan seçilir. Katalogda olmayan kayıtlı etiket görünür kalır.
-- **Tüm ayrıntılar** aynı taslağı çekmecede açar. Kapatmak kayıt oluşturmaz; yalnızca kaydetmek görevi saklar.
+- **Ayrıntılı** görünüm bütün alanları aynı pencerede açar: durum, tarihler, iş paketi, ilerleme, kilometre taşı, tekrar ve ilişkiler. **Sade** planı tek satırda özetler; geçişte yazılanlar korunur. Kapatmak kayıt oluşturmaz; yalnızca **Oluştur** görevi saklar.
 
 ## Görev hatırlatma
 

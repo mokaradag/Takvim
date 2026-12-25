@@ -29,6 +29,7 @@
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
   animation: composer-in .18s cubic-bezier(.2, .8, .2, 1);
+  transition: width .22s cubic-bezier(.2, .8, .2, 1);
 }
 
 @keyframes composer-in {
@@ -38,10 +39,16 @@
   }
 }
 
-.reduce-motion :is(.task-composer, .composer-backdrop, .composer-plan-fields) { animation: none; }
+.reduce-motion :is(.task-composer, .composer-backdrop, .composer-plan-fields) {
+  animation: none;
+  transition: none;
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .task-composer, .composer-backdrop, .composer-plan-fields { animation: none; }
+  .task-composer, .composer-backdrop, .composer-plan-fields {
+    animation: none;
+    transition: none;
+  }
 }
 
 .composer-head {
@@ -49,7 +56,7 @@
   flex: 0 0 auto;
   align-items: center;
   gap: 6px;
-  padding: 12px 14px 0 24px;
+  padding: 12px 14px 6px 24px;
 }
 
 .composer-head h2 {
@@ -76,15 +83,43 @@
   font-size: 12px;
 }
 
+/* Alan kümesi kutu çizmez: tarayıcı, yüksekliği sınırlı kümede içeriği kaydırmaz. */
+.composer-form { display: contents; }
+
 .composer-body {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  margin: 0;
-  padding: 4px 24px 18px;
-  border: 0;
+  padding: 0 24px 18px;
   overflow-y: auto;
   isolation: isolate;
+}
+
+/* Ayrıntılı görünümde pencere genişler: sık alanlar solda yerinde kalır, plan sağda açılır. */
+@media (width >= 1060px) {
+  .task-composer.is-detailed { width: min(1120px, 100%); }
+
+  .is-detailed .composer-body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 56px;
+  }
+
+  .is-detailed .composer-title { grid-column: 1 / -1; }
+
+  .is-detailed .composer-plan {
+    margin-top: 0;
+    border-top: 0;
+  }
+}
+
+/* Plan kaydırılırken sık alanlar görünür kalır. */
+@media (width >= 1060px) and (height >= 720px) {
+  .is-detailed .composer-main {
+    position: sticky;
+    top: 0;
+    align-self: start;
+  }
 }
 
 .composer-title {
@@ -220,8 +255,7 @@
   font-size: 12px;
 }
 
-.composer-aside,
-.composer-duration {
+.composer-aside {
   color: var(--text-muted);
   font-size: 12.5px;
 }
@@ -231,7 +265,25 @@
   border-top: 1px solid var(--border);
 }
 
-.composer-plan-fields { animation: composer-plan-in .18s ease backwards; }
+.composer-plan-fields {
+  padding-top: 4px;
+  animation: composer-plan-in .18s ease backwards;
+}
+
+.composer-plan .task-date-grid .date-input-shell { width: 100%; }
+
+.composer-main .seg.is-wide { flex-wrap: nowrap; }
+
+.composer-main .seg.is-wide > button {
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
+.composer-main .external-assignee { flex: 1 0 100%; }
+
+.composer-main .task-byline { margin-top: 10px; }
+
+.composer-plan .searchable-select + .task-note { margin-top: 6px; }
 
 @keyframes composer-plan-in {
   from {
@@ -332,6 +384,12 @@
   }
 
   .composer-label { padding-top: 0; }
+
+  .composer-main .seg.is-wide > button {
+    gap: 4px;
+    padding-inline: 2px;
+    font-size: 12px;
+  }
 
   .composer-foot { padding-inline: 8px 16px; }
 

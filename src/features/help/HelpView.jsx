@@ -35,7 +35,7 @@ const CONTENT = {
       'Zaman şeridi geçen haftadan başlar ve beş hafta sürer. Ekibim görünümünde sütun yüksekliği kişinin aynı gün taşıdığı iş sayısıdır; satırı açınca işler tek tek görünür. Tarihler Gantt’ta düzenlenir.',
       'Açık iş, geciken ve tamamlanan kartlarının üzerine gelince görevler listelenir. KPI zengin listesindeki Tüm görevleri gör, sütun ve kurumsal süzgeçleriyle geniş görev penceresini açar. Penceredeki Filtreleri Temizle yalnızca pencere süzgeçlerini sıfırlar.',
       'Tarih süzgecinde Tüm görev tarihleri planlanan ve gerçekleşen tarihlere, Termin yalnızca termin gününe bakar.',
-      'Düzenle ile bileşen ekleyin, sürükleyin, boyunu değiştirin ya da kaldırın; tutamak ok tuşlarıyla da çalışır. Hazır düzenler Sade, Standart ve Kapsamlı’dır.',
+      'Düzenle ile bileşen ekleyin, sürükleyin, boyunu değiştirin ya da kaldırın; tutamak ok tuşlarıyla da çalışır. Hazır düzenler Sade, Varsayılan ve Ayrıntılı’dır.',
       'Bir bileşenin üzerine gelince tanımı, tablosu ve geniş görünümü açılır. Sığmayan satırların sayısı altta yazar; tıklayınca hepsi listelenir.',
       'Filtreleri Temizle tarih ve kurumsal seçimleri sıfırlar; çalışma alanınız ve görünürlük yetkileriniz korunur.',
       'Bir gösterge beklenmedik görünüyorsa önce üstteki seçili proje bilgisini doğrulayın.'
@@ -47,9 +47,8 @@ const CONTENT = {
     points: [
       'Görev adını yazarken @ kişi, # proje, ! öncelik önerir. Seçtiğiniz öneri ilgili alana yazılır ve addan silinir.',
       'Etiket, projenin etiket listesinden seçilir. Yetkiniz varsa listede olmayan bir etiketi aynı yerden ekleyebilirsiniz.',
-      'Sade ve Ayrıntılı düğmeleri aynı pencerenin iki görünümüdür. Ayrıntılı; planlanan tarihleri, iş dağılım düğümünü ve kilometre taşını açar. Geçiş yaptığınızda yazdıklarınız korunur, gizlenen alanın değeri silinmez.',
+      'Sade ve Ayrıntılı düğmeleri aynı pencerenin iki görünümüdür. Ayrıntılı bütün alanları açar: durum, planlanan ve gerçekleşen tarihler, iş paketi, ilerleme, kilometre taşı, tekrar ve ilişkiler. Geçiş yaptığınızda yazdıklarınız korunur, gizlenen alanın değeri silinmez.',
       'Pencere, Ayarlar’daki tercihinizle açılır. O an başka bir görünümdeyken Varsayılan yap düğmesi tercihi günceller.',
-      'Tüm ayrıntılar düğmesi yazdıklarınızı koruyarak tekrarı, gerçekleşen değerleri ve ilişkileri de taşıyan görev penceresine geçer.',
       'Oluştur ve yenisine geç, arka arkaya görev girerken proje ve görünüm seçiminizi korur.',
       'Kayıtlı bir görevde plan ayrıntıları kapalıysa pencerede tek satırlık özetiyle durur; açıp kapamak veriyi ve tercihinizi değiştirmez.'
     ]
@@ -151,7 +150,7 @@ const CONTENT = {
       'Düzen; ana sayfa ve rapor bileşenlerinin, görev penceresinin ve öteki sayfaların yerleşimini seçer. Bilgi ve yetki aynı kalır.',
       'Ana sayfa odağı açılışta İşlerim, Ekibim ya da Projeler görünümünü getirir.',
       'Günün özeti, geciken, bugün teslim edilecek ya da kararınızı bekleyen bir iş varsa günün ilk açılışında gösterilir. Buradan kapatabilirsiniz.',
-      'Görev penceresi görünümü, yeni görevin Sade mi Ayrıntılı mı açılacağını belirler. Sade görünüm alanı gizler, verisini silmez.',
+      'Görev penceresi görünümü, yeni görevin Sade mi Ayrıntılı mı açılacağını belirler. Ayrıntılı bütün alanları açar; Sade görünüm alanı gizler, verisini silmez.',
       'Yazı boyutunu büyüttüğünüzde kenar çubuğu alt alanı görünür kalır.',
       'Animasyonlar kapalıyken ya da işletim sisteminizde hareketi azalt seçiliyken grafik ve arayüz geçişleri çalışmaz; yükleme göstergesi durum bildirimi olarak kalır.'
     ]

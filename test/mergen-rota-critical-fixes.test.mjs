@@ -274,14 +274,14 @@ test('veri kipi anahtarı Ayarlar sayfasında yaşar', () => {
 /* ── #6 · Uzun listelerde canlı arama ────────────────────── */
 
 test('proje, personel, WBS ve öncül görev seçimleri canlı arama kullanır', () => {
-  const drawer = read('src/features/task-detail/TaskDrawer.jsx');
+  const sections = read('src/features/task-detail/taskPlanSections.jsx');
   const nodeEditor = read('src/features/wbs/WbsNodeEditor.jsx');
 
-  // Görev çekmecesinde proje/personel/WBS/etiket/öncül görev seçimlerinin
+  // Görev pencerelerinde proje/personel/WBS/etiket/öncül görev seçimlerinin
   // hiçbiri artık ham <select> değildir; kalan <select> alanları yalnızca
   // sabit ve kısa numaralandırmalardır (ilişki türü, gecikme birimi).
-  assert.doesNotMatch(drawer, /value=\{local\.wbsId \|\| ''\}\s*\n\s*onChange[\s\S]{0,40}<option/);
-  assert.match(drawer, /options=\{wbsOptions\}/);
+  assert.doesNotMatch(sections, /<select/);
+  assert.match(sections, /<SearchableSelect\s+value=\{task\.wbsId \|\| ''\}[\s\S]{0,120}options=\{wbsOptions\}/);
   assert.match(read('src/features/task-detail/RelEditor.jsx'), /options=\{predecessorOptions\}/);
   assert.match(read('src/features/task-detail/TaskTagSelect.jsx'), /<SearchableSelect/);
   assert.match(nodeEditor, /<SearchableSelect/);

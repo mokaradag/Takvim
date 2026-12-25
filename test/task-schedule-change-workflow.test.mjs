@@ -754,7 +754,10 @@ test('görev çekmecesi tarih talebi eylemini ve ortak modal erişilebilirlik s�
   // Karşılaştırma tablosu öneri ve karar pencerelerinde ortaktır.
   const parts = readFileSync(new URL('../src/features/schedule-change/requestParts.jsx', import.meta.url), 'utf8');
 
-  assert.match(overlay, /canProposeSchedule: !isCreating && draftAccess\.canProposeSchedule/);
+  assert.match(overlay, /canProposeSchedule=\{draftAccess\.canProposeSchedule\}/);
+  // Kaydedilmemiş görev için tarih talebi açılamaz.
+  const composer = readFileSync(new URL('../src/features/task-detail/TaskComposer.jsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(composer, /canProposeSchedule|ScheduleChangeDialog/);
   assert.match(drawer, /<ScheduleChangeDialog/);
   assert.match(drawer, /request\.status === 'PENDING' && request\.isRequester/);
   assert.match(focusTrap, /event\.key !== 'Tab'/);

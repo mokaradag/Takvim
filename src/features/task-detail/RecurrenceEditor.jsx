@@ -265,7 +265,7 @@ export function RecurrenceEditor({ task, calendar, occurrenceCount, occurrenceDa
               style={{ width: 92 }}
             />
           </label>
-          <label className="row" style={{ gap: 6, fontSize: 12 }}>
+          <label className="row" style={{ gap: 6, fontSize: 12, whiteSpace: 'nowrap' }}>
             <span className="muted">Bitiş tarihi</span>
             <DateInput
               value={rule.until || ''}

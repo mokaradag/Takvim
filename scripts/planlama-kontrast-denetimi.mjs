@@ -27,7 +27,13 @@ export async function kontrastEksikleri(page, kapsam = 'body') {
       const yer = yigin.findIndex((e) => e === oge || oge.contains(e));
       if (yer < 0) return null;
       if (!opaklik(oge)) return null;
-      const katman = (e) => ({ renk: getComputedStyle(e).backgroundColor, alfa: opaklik(e) });
+      // SVG biçimi zeminini `fill` ile boyar; ölçülen simgenin kendi parçaları zemin sayılmaz.
+      const katman = (e) => {
+        const stil = getComputedStyle(e);
+        if (!e.ownerSVGElement) return { renk: stil.backgroundColor, alfa: opaklik(e) };
+        const boyar = e.matches('rect, path, circle, ellipse, polygon') && !oge.contains(e) && !/^(?:none|url)/u.test(stil.fill);
+        return { renk: boyar ? stil.fill : 'transparent', alfa: opaklik(e) * Number(stil.fillOpacity) };
+      };
       const ustte = yigin.slice(0, yer).filter((e) => !e.contains(oge)).map(katman).filter((k) => !saydam(k.renk));
       if (ustte.length) return null;
       const alt = yigin.slice(isaret ? yigin.indexOf(oge) + 1 : yer).map(katman).reverse();
@@ -45,7 +51,7 @@ export async function kontrastEksikleri(page, kapsam = 'body') {
       if (deger == null) return;
       olculen += 1;
       if (deger >= sinir - 0.005) return;
-      const yol = [oge.parentElement, oge].filter(Boolean).map((e) => e.localName + [...e.classList].slice(0, 3).map((c) => `.${c}`).join('')).join(' > ');
+      const yol = [oge.ownerSVGElement?.parentElement, oge.parentElement, oge].filter(Boolean).map((e) => e.localName + [...e.classList].slice(0, 3).map((c) => `.${c}`).join('')).join(' > ');
       const anahtar = `${tur}|${yol}|${deger.toFixed(2)}`;
       if (!eksik.has(anahtar)) eksik.set(anahtar, { tur, yol, metin: metin.trim().slice(0, 40), oran: Number(deger.toFixed(2)), sinir });
     };
@@ -94,7 +100,8 @@ export async function kontrastEksikleri(page, kapsam = 'body') {
             if (!alfa || renk === 'none' || renk.startsWith('url') || saydam(renk)) continue;
             const deger = oran(simge, renk, kutu.left + kutu.width / 2, kutu.top + kutu.height / 2, false, alfa,
               parca.matches('.is-cut') && parca.previousElementSibling?.matches('.is-solid') ? getComputedStyle(parca.previousElementSibling).fill : null);
-            kaydet('simge', parca, simge.closest('button, a, td, li, div')?.textContent || '', deger, 3);
+            const sahip = simge.closest('button, a, td, li, div');
+            kaydet('simge', parca, sahip?.getAttribute('aria-label') || sahip?.textContent || '', deger, 3);
           }
         }
       }

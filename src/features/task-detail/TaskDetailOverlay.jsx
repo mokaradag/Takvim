@@ -1,9 +1,10 @@
 'use client';
 import { prepareTaskLifecycleIntent } from '../../state/appState.js';
 import { submitAssignmentCoordination } from '../../data/api/assignmentCoordinationClient.js';
+import { NO_ASSIGNMENT_REQUEST } from '../assignment-coordination/useAssignmentRequestDraft.js';
 import { scheduleRequestItems } from '../schedule-change/scheduleRequestQueryState.js';
 import { useScheduleRequestQuery } from '../schedule-change/useScheduleRequestQuery.js';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   useAllPeople, useAllProjects, useAllTasks, useAssignmentScopeSicils, useCalendars, useTaskAssignmentScope, useCurrentUser,
   useScheduleRequests, useSelectedTask, useTaskCreationDraft, useTaskActions
@@ -33,12 +34,12 @@ function TaskEditor({
   const pendingRef = useRef(new Map());
   const seriesRef = useRef(false);
   const [generateSeries, setGenerateSeries] = useState(false);
+  // Bekleyen atama talebi de kaydedilmemiş değişikliktir: göreve geçiş ve sayfa
+  // yenilemesi onu sormadan atmaz.
+  const [requestDraft, setRequestDraft] = useState(NO_ASSIGNMENT_REQUEST);
+  const requestPending = requestDraft.requested.length > 0;
   const requestRef = useRef(false);
-  const [requestPending, setRequestPending] = useState(false);
-  const onRequestDraftChange = useCallback((pending) => {
-    requestRef.current = pending;
-    setRequestPending(pending);
-  }, []);
+  useEffect(() => { requestRef.current = requestPending; }, [requestPending]);
   const [dirty, setDirty] = useState(false);
   const saveRef = useRef(null);
   const mountedRef = useRef(true);
@@ -52,9 +53,10 @@ function TaskEditor({
       : pendingRef.current.has(id)
   )), [registerTaskEditorDraft, task.id]);
   const isCreating = creationDraft?.task?.id === task.id;
-  // Yeni görev önce kısa pencerede açılır; "Tüm ayrıntılar" AYNI taslağı çekmeceye taşır.
-  const [composing, setComposing] = useState(isCreating);
-  const [notifyFromComposer, setNotifyFromComposer] = useState(false);
+  // Kayıt sürerken görev oluşmuş olsa da pencere değişmez. Atama talebi
+  // gönderilemezse görev, seçim ve hata ile birlikte görev penceresinde sürer.
+  const [startedAsDraft] = useState(isCreating);
+  const composing = isCreating || (startedAsDraft && saving);
   // Pencerede açılıp kapanan plan bölümü yalnızca bu taslağı etkiler; varsayılan
   // ancak açıkça istenince yazılır.
   const [draftPlanOpen, setDraftPlanOpen] = useState(nextDraftPlanRef.current ?? planDetailsOpen);
@@ -62,9 +64,6 @@ function TaskEditor({
   const calendars = useCalendars();
   const assignmentScopeSicils = useAssignmentScopeSicils();
   const writeState = { projects, tasks, assignableProjects, assignmentScopeSicils, currentUser, calendars };
-  const creationScope = isCreating ? taskCreationScopeInProject(writeState, task.projectId) : null;
-  const initialAccess = resolveTaskMutationAccess(writeState, task.id, {});
-  const draftAccess = isCreating ? initialAccess : resolveTaskEditorAccess(writeState, task.id, pendingRef.current.get(task.id)?.patch);
 
   useEffect(() => {
     setDisplayTask({ ...task, ...pendingRef.current.get(task.id)?.patch });
@@ -196,60 +195,45 @@ function TaskEditor({
     }
   };
 
-  const windowProps = {
-    layout: taskWindowLayout(windowPreference, { ...windowPlace, creating: isCreating }),
-    sequence,
-    stepFocusRef,
-    onStep: async (id, step) => {
-      stepFocusRef.current = step;
-      const result = await openTask(id);
-      if (!result?.ok) stepFocusRef.current = null;
-    }
-  };
-  if (!isCreating && !initialAccess.ok) return <ReadOnlyTaskDrawer task={task} onClose={closeTask} restoreFocusRef={restoreFocusRef} {...windowProps} />;
-  const canManageDraft = creationScope === 'FULL' || creationScope === 'ASSIGNMENT';
   const common = {
-    task: isCreating ? task : displayTask,
     restoreFocusRef,
-    onClose: () => {
-      if (saveRef.current) return;
-      pendingRef.current.clear();
-      seriesRef.current = false;
-      requestRef.current = false;
-      return isCreating ? cancelTaskDraft() : closeTask();
-    },
     onUpdate,
     onSave,
-    onDelete,
-    isCreating,
     isSaving: saving,
     hasUnsavedChanges: dirty || generateSeries || requestPending,
     saveError,
-    creatorFallback: isCreating ? { ...currentUser, createdAt: creationDraft.createdAt } : null,
-    canManageAssignees: isCreating ? canManageDraft : draftAccess.canManageAssignees,
-    canControlSchedule: isCreating || draftAccess.canControlSchedule,
-    canEditTargetFinish: isCreating || draftAccess.canEditTargetFinish,
-    canProposeSchedule: !isCreating && draftAccess.canProposeSchedule,
-    canDelete: !isCreating && draftAccess.canDelete,
-    scheduleRequests: scheduleRequests.filter((request) => String(request.taskId) === String(task.id)),
-    onProposeSchedule: submitScheduleChange
+    // Bekleyen ilişki düzenlemeleri kaydedilmeden önce de listede görünür.
+    tasks: pendingRef.current.size ? tasks.map((item) => {
+      const edit = pendingRef.current.get(item.id);
+      return edit ? { ...item, ...edit.patch } : item;
+    }) : tasks,
+    requestDraft,
+    onRequestDraftChange: setRequestDraft,
+    onUpdateRelatedTask: onUpdate,
+    onPrepareSeries: () => { seriesRef.current = true; setGenerateSeries(true); return { ok: true, staged: true }; }
   };
-  const editorAccess = {
-    canManageRecurrence: isCreating ? Boolean(creationScope) : draftAccess.canManageRecurrence,
-    canManageStructure: isCreating ? creationScope === 'FULL' : draftAccess.canManageStructure,
-    canChooseWbs: isCreating
-      ? Boolean(creationScope) && creationScope !== 'ASSIGNMENT'
-      : draftAccess.canChooseWbs
+  const close = (leave) => () => {
+    if (saveRef.current) return;
+    pendingRef.current.clear();
+    seriesRef.current = false;
+    requestRef.current = false;
+    return leave();
   };
-  if (isCreating && composing) {
+  if (composing) {
+    const creationScope = taskCreationScopeInProject(writeState, task.projectId);
+    const canManageDraft = creationScope === 'FULL' || creationScope === 'ASSIGNMENT';
     return (
       <TaskComposer
         {...common}
-        tasks={tasks}
+        task={task}
+        onClose={close(cancelTaskDraft)}
         newTask={newTask}
+        creator={{ ...currentUser, createdAt: creationDraft?.createdAt }}
         selfOnly={creationScope === 'ASSIGNEE_CREATE'}
-        canChooseWbs={editorAccess.canChooseWbs}
-        canManageStructure={editorAccess.canManageStructure}
+        canManageAssignees={canManageDraft}
+        canChooseWbs={Boolean(creationScope) && creationScope !== 'ASSIGNMENT'}
+        canManageStructure={creationScope === 'FULL'}
+        canManageRecurrence={Boolean(creationScope)}
         planDetailsOpen={draftPlanOpen}
         defaultPlanDetailsOpen={planDetailsOpen}
         onPlanDetailsChange={setDraftPlanOpen}
@@ -258,46 +242,64 @@ function TaskEditor({
           const result = await onSave(input, options);
           // Aynı projede ardışık görev girişi: yalnızca proje, sorumlular ve pencerenin görünümü sürer.
           if (result?.ok) {
-              nextDraftPlanRef.current = draftPlanOpen;
-              const next = await newTask?.open({ projectId: input.projectId, assigneeIds: input.assigneeIds, sorumlu: input.sorumlu });
-              if (next?.ok === false && !next.pending) {
-                nextDraftPlanRef.current = null;
-                window.alert('Görev kaydedildi. ' + (next.error?.message || 'Yeni taslak açılamadı.'));
-              }
+            nextDraftPlanRef.current = draftPlanOpen;
+            const next = await newTask?.open({ projectId: input.projectId, assigneeIds: input.assigneeIds, sorumlu: input.sorumlu });
+            if (next?.ok === false && !next.pending) {
+              nextDraftPlanRef.current = null;
+              window.alert('Görev kaydedildi. ' + (next.error?.message || 'Yeni taslak açılamadı.'));
             }
+          }
           return result;
         }}
-        onShowDetails={(notify) => { setNotifyFromComposer(notify); setComposing(false); }}
       />
     );
   }
-  return <TaskDrawer
-    {...common}
-    {...editorAccess}
-    {...windowProps}
-    selfOnly={creationScope === 'ASSIGNEE_CREATE'}
-    onOpenTask={openTask}
-    onRevert={() => {
-      pendingRef.current.clear();
-      seriesRef.current = false;
-      setDirty(false);
-      setGenerateSeries(false);
-      setSaveError(null);
-      setDisplayTask(task);
-    }}
-    tasks={pendingRef.current.size ? tasks.map((item) => {
-      const edit = pendingRef.current.get(item.id);
-      return edit ? { ...item, ...edit.patch } : item;
-    }) : tasks}
-    savedTask={task}
-    onRequestDraftChange={onRequestDraftChange}
-    onUpdateRelatedTask={onUpdate}
-    generateSeries={generateSeries}
-    onPrepareSeries={() => { seriesRef.current = true; setGenerateSeries(true); return { ok: true, staged: true }; }}
-    initialNotifyAssignees={notifyFromComposer}
-    planDetailsOpen={isCreating ? draftPlanOpen : planOpen}
-    onPlanDetailsChange={isCreating ? setDraftPlanOpen : setPlanOpen}
-  />;
+
+  const windowProps = {
+    layout: taskWindowLayout(windowPreference, windowPlace),
+    sequence,
+    stepFocusRef,
+    onStep: async (id, step) => {
+      stepFocusRef.current = step;
+      const result = await openTask(id);
+      if (!result?.ok) stepFocusRef.current = null;
+    }
+  };
+  if (!resolveTaskMutationAccess(writeState, task.id, {}).ok) return <ReadOnlyTaskDrawer task={task} onClose={closeTask} restoreFocusRef={restoreFocusRef} {...windowProps} />;
+  const draftAccess = resolveTaskEditorAccess(writeState, task.id, pendingRef.current.get(task.id)?.patch);
+  return (
+    <TaskDrawer
+      {...common}
+      {...windowProps}
+      task={displayTask}
+      savedTask={task}
+      onClose={close(closeTask)}
+      onDelete={onDelete}
+      canManageAssignees={draftAccess.canManageAssignees}
+      canControlSchedule={draftAccess.canControlSchedule}
+      canEditTargetFinish={draftAccess.canEditTargetFinish}
+      canProposeSchedule={draftAccess.canProposeSchedule}
+      canDelete={draftAccess.canDelete}
+      canManageRecurrence={draftAccess.canManageRecurrence}
+      canManageStructure={draftAccess.canManageStructure}
+      canChooseWbs={draftAccess.canChooseWbs}
+      scheduleRequests={scheduleRequests.filter((request) => String(request.taskId) === String(task.id))}
+      onProposeSchedule={submitScheduleChange}
+      onOpenTask={openTask}
+      onRevert={() => {
+        pendingRef.current.clear();
+        seriesRef.current = false;
+        setDirty(false);
+        setGenerateSeries(false);
+        setRequestDraft(NO_ASSIGNMENT_REQUEST);
+        setSaveError(null);
+        setDisplayTask(task);
+      }}
+      generateSeries={generateSeries}
+      planDetailsOpen={planOpen}
+      onPlanDetailsChange={setPlanOpen}
+    />
+  );
 }
 
 /**

@@ -2042,14 +2042,14 @@ export async function gorevGorunumuAdimi(page) {
     await page.locator('.stage-next').click();
     await page.clock.runFor(1500);
   }
-  await ornek.waitFor();
+  await ornek.waitFor({ state: 'attached' });
 }
 
 /** Sade ve Ayrıntılı: taslak korunur, tercih yalnızca istenince yazılır; Ayarlar ve karşılama aynı tercihi kullanır. */
 export async function gorevOlusturmaAyrintiTercihi(page) {
   const pencere = page.locator('.task-composer');
   const dugme = (ad) => pencere.getByRole('button', { name: ad, exact: true });
-  const planAlanlari = pencere.locator('.composer-plan');
+  const planAlanlari = pencere.locator('.composer-plan-fields');
   const tercih = () => page.evaluate(() => JSON.parse(localStorage.getItem('mergen_rota_tweaks_v1')).planDetails);
   const pencereyiAc = async () => {
     await page.locator('.topbar').getByRole('button', { name: 'Yeni görev', exact: true }).click();
@@ -2059,10 +2059,14 @@ export async function gorevOlusturmaAyrintiTercihi(page) {
 
   await pencereyiAc();
   await seciliGorunum('Ayrıntılı');
-  const baslik = pencere.getByRole('textbox').first();
+  const baslik = pencere.getByRole('combobox', { name: 'Görev başlığı' });
   await baslik.fill('Saha kabul testini planla');
-  const baslangic = planAlanlari.locator('input').first();
-  await baslangic.fill('09/11/2026');
+  for (const ad of ['Görev durumu', 'Planlanan bitiş', 'Gerçekleşen bitiş', 'İlerleme', 'Tekrar sıklığı', 'İlişki yönü']) {
+    assert.equal(await pencere.getByLabel(ad, { exact: true }).count(), 1, `Ayrıntılı görünüm ${ad} alanını açmalı.`);
+  }
+  assert.equal(await page.locator('.task-window').count(), 0, 'Bütün alanlar aynı pencerede kalmalı.');
+  const baslangic = planAlanlari.getByLabel('Planlanan başlangıç', { exact: true });
+  await baslangic.fill('04/11/2026');
   await baslangic.press('Tab');
   const yazilan = await baslangic.inputValue();
   const kayitli = await tercih();
@@ -2096,11 +2100,16 @@ export async function gorevOlusturmaAyrintiTercihi(page) {
   await gorevGorunumuAdimi(page);
   const secenek = (ad) => page.locator('.stage-options').getByRole('radio', { name: new RegExp(`^${ad}`, 'u') });
   assert.equal(await secenek('Ayrıntılı').isChecked(), true, 'Karşılama saklanan tercihle açılmalı.');
+  // Dar ekranda örnek pencere yerine yalnız seçenekler durur.
   const satirlar = page.locator('.stage-task-preview');
-  const ayrintiliMetin = await satirlar.innerText();
+  const satirSayisi = () => satirlar.locator('dl > div').count();
+  assert.equal(await satirlar.isVisible(), page.viewportSize().width > 1000);
+  const ayrintili = await satirSayisi();
   await secenek('Sade').check();
-  assert.ok((await satirlar.innerText()).length < ayrintiliMetin.length, 'Örnek pencere seçimle birlikte sadeleşmeli.');
+  assert.ok(await satirSayisi() < ayrintili, 'Örnek pencere seçimle birlikte sadeleşmeli.');
   assert.equal(await tercih(), false, 'Karşılamadaki seçim tercihi yazmalı.');
+  await page.locator('.stage-skip').click();
+  await page.locator('.app').waitFor();
 }
 
 /** Yapılandır panelinin sekmesini açar; açık sekmeye yeniden basılmaz. */

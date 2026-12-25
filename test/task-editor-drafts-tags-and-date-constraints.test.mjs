@@ -4,6 +4,7 @@ import test from 'node:test';
 import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 
 const { TaskDrawer } = await import('../src/features/task-detail/TaskDrawer.jsx');
+const { DatesSection } = await import('../src/features/task-detail/taskPlanSections.jsx');
 const { DateInput } = await import('../src/components/DateInput.jsx');
 
 import {
@@ -45,13 +46,13 @@ test('takvim ve elle yazılan tarihler aynı kapsayıcı alt/üst sınırları u
 });
 
 test('görev tarih alanları imkânsız plan ve gerçekleşen aralıklarını daha arayüzde engeller', () => {
-  const drawer = read('src/features/task-detail/TaskDrawer.jsx');
+  const sections = read('src/features/task-detail/taskPlanSections.jsx');
   // Kilometre taşı tek günlüktür: bitiş alanı gizlenir ve başlangıç sınırı
   // yalnızca sıradan görevlerde uygulanır.
-  assert.match(drawer, /Planlanan başlangıç[\s\S]*maxDate=\{milestone \? '' : local\.plannedFinish\}/);
-  assert.match(drawer, /Planlanan bitiş[\s\S]*minDate=\{local\.plannedStart\}/);
-  assert.match(drawer, /Gerçekleşen başlangıç[\s\S]*maxDate=\{local\.actualFinish\}/);
-  assert.match(drawer, /Gerçekleşen bitiş[\s\S]*minDate=\{local\.actualStart\}/);
+  assert.match(sections, /Planlanan başlangıç[\s\S]*maxDate=\{milestone \? '' : task\.plannedFinish\}/);
+  assert.match(sections, /Planlanan bitiş[\s\S]*minDate=\{task\.plannedStart\}/);
+  assert.match(sections, /Gerçekleşen başlangıç[\s\S]*maxDate=\{task\.actualFinish\}/);
+  assert.match(sections, /Gerçekleşen bitiş[\s\S]*minDate=\{task\.actualStart\}/);
 
   assert.ok(validateTaskSchedule({
     plannedStart: '2026-08-25', plannedFinish: '2026-08-20'
@@ -88,7 +89,11 @@ test('başlangıcı boş görevde gerçekleşen bitiş girilebilir; kayıtta for
   t.after(() => drawer.unmount());
   const form = findElement(drawer.output, (node) => node.type === 'fieldset');
   assert.equal(Boolean(form.props.disabled), false);
-  const field = findElement(form, (node) => node.props?.label === 'Gerçekleşen bitiş');
+  const section = findElement(form, (node) => node.type === DatesSection);
+  assert.ok(section);
+  const dates = mountComponent(section.type, section.props);
+  t.after(() => dates.unmount());
+  const field = findElement(dates.output, (node) => node.props?.label === 'Gerçekleşen bitiş');
   assert.ok(field);
   const renderedField = mountComponent(field.type, field.props);
   t.after(() => renderedField.unmount());

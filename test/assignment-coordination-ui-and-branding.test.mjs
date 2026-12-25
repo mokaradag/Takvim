@@ -421,19 +421,15 @@ test('e-posta seçeneği varsayılan kapalıdır ve kalıcı tercih saklamaz', (
 test('görev düzenleyicileri e-posta seçeneğini ve kurum dışı seçimi işlem başına taşır', () => {
   const composer = read('src/features/task-detail/TaskComposer.jsx');
   const drawer = read('src/features/task-detail/TaskDrawer.jsx');
-  // Varsayılan KAPALI durum `notifyAssignees` ADINA bağlanır; çekmece yalnızca
-  // kısa pencerede yapılmış seçimi devralır.
-  assert.match(composer, /\[notifyAssignees, setNotifyAssignees\] = useState\(false\)/);
-  assert.match(drawer, /initialNotifyAssignees = false/);
-  assert.match(drawer, /\[notifyAssignees, setNotifyAssignees\] = useState\(initialNotifyAssignees\)/);
+  // Varsayılan KAPALI durum `notifyAssignees` ADINA bağlanır.
   for (const source of [composer, drawer]) {
+    assert.match(source, /\[notifyAssignees, setNotifyAssignees\] = useState\(false\)/);
     assert.match(source, /<AssigneeMailToggle checked=\{notifyAssignees\}[^>]*onChange=\{setNotifyAssignees\}/);
     assert.equal(/localStorage/.test(source), false);
+    // Seçim yalnızca BU kaydetme işlemine geçer.
+    assert.match(source, /notifyAssignees,\s*assignmentRequest: assignmentRequests\.assignmentRequest/);
+    assert.match(source, /<ExternalAssigneePicker/);
   }
-  // Seçim yalnızca BU kaydetme işlemine geçer.
-  assert.match(composer, /\{ notifyAssignees \}/);
-  assert.match(drawer, /notifyAssignees,\s*assignmentRequest: assignmentRequests\.assignmentRequest/);
-  assert.match(drawer, /<ExternalAssigneePicker/);
   // Talep, görev kalıcılaştıktan SONRA ayrı uçtan gönderilir.
   const overlay = read('src/features/task-detail/TaskDetailOverlay.jsx');
   assert.match(overlay, /submitAssignmentRequest\(\s*isCreating \? result\.value\?\.id : task\.id/);

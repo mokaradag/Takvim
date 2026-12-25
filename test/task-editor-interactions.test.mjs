@@ -18,14 +18,10 @@ function fixture() {
   return { selectedTask: task, tasks: [task], projects: [{ id: 'p1', name: 'Proje', accessLevel: 'FULL', tags: [] }], people: [{ id: '100', employeeNo: '100', name: 'Aynı Ad' }, { id: '200', employeeNo: '200', name: 'Aynı Ad' }],
     currentUser: { id: '1' }, assignmentScopeSicils: [], assignableProjects: [], wbs: [{ id: 'w1', projectId: 'p1', name: 'Kök', code: '1', parentId: null }], calendars: [], baselines: [], taskBaselineSnapshots: [], scheduleRequests: [], actions: {} };
 }
-/** Yeni görev kısa pencerede açılır; bu sınamalar aynı taslağı çekmecede sürdürür. */
+/** Kayıtlı görevin penceresi ya da taslakta yeni görev penceresi. */
 function editorFor(planDetailsOpen) {
   const outer = mountComponent(TaskDetailOverlay, { planDetailsOpen });
   const editor = mountComponent(outer.output.type, outer.output.props);
-  if (editor.output.props.onShowDetails) {
-    editor.output.props.onShowDetails(false);
-    editor.render();
-  }
   const drawer = mountComponent(editor.output.type, editor.output.props);
   return { editor, drawer, sync() { editor.render(); drawer.render(editor.output.props); }, close() { drawer.unmount(); editor.unmount(); outer.unmount(); } };
 }
@@ -35,6 +31,13 @@ function input(tree, predicate) {
   const element = findElement(tree, predicate);
   assert.ok(element, 'İstenen denetim bulunmalıdır.');
   return element;
+}
+/** İlişki düzenleyicisi iki pencerede de aynı plan bölümünün içindedir; yetki yoksa `null`. */
+function relationEditor(tree) {
+  const editor = findElement(tree, (node) => node.props?.onUpdateTask);
+  if (editor) return editor;
+  const section = findElement(tree, (node) => typeof node.type === 'function' && node.props?.onUpdateRelatedTask);
+  return section ? relationEditor(section.type(section.props)) : null;
 }
 
 test('bağımlılık seçenekleri aynı adlı görevleri WBS ve tarihle ayırır; eksik bağlam boş ayırıcı üretmez', () => {
@@ -51,7 +54,7 @@ test('bağımlılık seçenekleri aynı adlı görevleri WBS ve tarihle ayırır
   let relations;
   let select;
   try {
-    const element = input(view.drawer.output, (node) => typeof node.type === 'function' && node.props?.onUpdateTask);
+    const element = relationEditor(view.drawer.output);
     relations = mountComponent(element.type, element.props);
     let picker = input(relations.output, (node) => node.props?.placeholder === '+ Öncül görev seçin...');
     assert.deepEqual(picker.props.options.map((option) => option.value), ['t2', 't3', 't4']);
@@ -105,7 +108,7 @@ test('açık öncül ve ardıl seçicileri gerçek tarih tercihi değişimini ay
   let relations;
   let setPreference;
   try {
-    const element = input(view.drawer.output, (node) => typeof node.type === 'function' && node.props?.onUpdateTask);
+    const element = relationEditor(view.drawer.output);
     relations = mountComponent(() => {
       const [preferences, setTweak] = useTweaks({ dateFormat: 'pattern', accent: '#3b82f6' });
       setPreference = setTweak;
@@ -270,7 +273,7 @@ test('yeni görevde Ardıllar etkin; ekleme, gecikme ve kaldırma Kaydet öncesi
   const view = editorFor(true);
   let relations;
   try {
-    const relationElement = input(view.drawer.output, (node) => typeof node.type === 'function' && node.props?.onUpdateTask);
+    const relationElement = relationEditor(view.drawer.output);
     relations = mountComponent(relationElement.type, relationElement.props);
     const successorTab = input(relations.output, (node) => node.props?.role === 'tab' && String(node.props.children).includes('Ardıllar'));
     assert.equal(successorTab.props.disabled, false);
@@ -292,9 +295,9 @@ test('yeni görevde Ardıllar etkin; ekleme, gecikme ve kaldırma Kaydet öncesi
     view.sync();
     relations.unmount();
     view.drawer.render({ ...view.editor.output.props, planDetailsOpen: false });
-    assert.equal(findElement(view.drawer.output, (node) => node.props?.onUpdateTask), null);
+    assert.equal(relationEditor(view.drawer.output), null);
     view.sync();
-    const reopened = input(view.drawer.output, (node) => typeof node.type === 'function' && node.props?.onUpdateTask);
+    const reopened = relationEditor(view.drawer.output);
     relations = mountComponent(reopened.type, reopened.props);
     input(relations.output, (node) => node.props?.role === 'tab' && String(node.props.children).includes('Ardıllar')).props.onClick();
     relations.render();

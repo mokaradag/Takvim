@@ -35,16 +35,21 @@ değişir. Komut arama (Ctrl+K) her görünümü adıyla bulur. Görünüm kimli
 ## Yeni görev penceresi
 
 Üst çubuktaki **Yeni görev** düğmesi ve komut paletindeki (Ctrl/Cmd+K) aynı adlı komut kısa pencereyi
-(`TaskComposer`) açar: başlık, proje, termin, sorumlular, öncelik, etiket ve not. **Tüm ayrıntılar** aynı taslağı
-görev çekmecesine taşır; yazılanlar korunur. Kayıt iki yüzeyde de `saveTaskDraft` yolundan geçer.
+(`TaskComposer`) açar: başlık, proje, termin, sorumlular, öncelik, etiket ve not. Yeni görevin bütün alanları bu
+pencerededir; başka bir pencereye geçilmez. Kayıt `saveTaskDraft` yolundan geçer.
 
 - Başlıkta `@` kişi, `#` proje, `!` öncelik önerir. Yalnızca var olan ve seçilebilen değerler önerilir; seçim ilgili
   alana yazılır ve metinden çıkar. Kısayol boşluktan sonra başlar, bu yüzden `ayse@kurum.com` ve `C#` metin kalır.
 - **Etiket** proje kataloğundan seçilen açılır listedir. Katalogda bulunmayan kayıtlı etiket silinmez, "Katalogda yok"
   notuyla görünür. Yeni etiket yalnızca açıkça eklenir.
 - **Sade** ve **Ayrıntılı** aynı pencerenin iki görünümüdür; ayrı düzenleyici, kayıt ya da doğrulama yolu yoktur.
-  Ayrıntılı, planlanan tarihleri, iş dağılım düğümünü ve kilometre taşını ekler. Sade görünüm bu alanların taşıdığı
-  değerleri tek satırda özetler; gizlenen alanın değeri değiştirilmez ve kaydedilir.
+  Ayrıntılı, kayıtlı görev penceresindeki bütün alanları açar: durum, planlanan ve gerçekleşen tarihler, iş paketi,
+  ilerleme, kilometre taşı, tekrar, ilişkiler ve başka birimden sorumlu talebi. Bölümler iki pencerede de
+  `taskPlanSections.jsx` bileşenleridir; yetkisi olmayana sunulmayan alan burada da sunulmaz. Geniş ekranda sık alanlar
+  solda, plan sağdadır; 1060 pikselin altında alt alta dizilir. Sade görünüm planın taşıdığı değerleri tek satırda
+  özetler; gizlenen alanın değeri değiştirilmez ve kaydedilir. Bekleyen atama talebi Sade görünümde de okunur.
+- Görev oluşup atama talebi gönderilemezse görev ikinci kez oluşturulmaz: kayıtlı görev, seçilen kişiler ve hatayla
+  birlikte görev penceresinde açılır.
 - Penceredeki geçiş yalnızca o taslağı etkiler; **Oluştur ve yenisine geç** görünümü korur. Açık görünüm tercihten
   farklıysa **Varsayılan yap** çıkar ve tercihi yazar.
 - Yeni görev taslağında proje değişince hedef projeye atanamayan sorumlular taslaktan çıkar; kalan sorumlular
@@ -66,7 +71,7 @@ Ana sayfa bir durum cümlesi ve bileşen panosudur. Varsayılan düzen durum say
 teslimlerle başlar; sıradaki bileşenler odağa göre değişir.
 
 **Bileşen kataloğu** (`src/features/dashboard/homeLayout.js`) beş grupta 26 bileşen taşır. Her odağın üç hazır düzeni
-vardır: Sade, Standart ve Kapsamlı. **Düzenle** ile bileşen eklenir, kaldırılır, sürüklenir, boyu
+vardır: Sade, Varsayılan ve Ayrıntılı. **Düzenle** ile bileşen eklenir, kaldırılır, sürüklenir, boyu
 değiştirilir; tutamak ok tuşlarıyla da çalışır. Düzen odak başına, yalnızca bu tarayıcıdaki görünüm tercihlerinde
 saklanır ve okunurken katalogla doğrulanır. Bileşen eklemek yeni veri istemez.
 
@@ -692,7 +697,7 @@ Raporlar iki sekmedir: **Çözümleme** ve **Görev Hareketleri**. Sekmelerin s�
 seçimleri silmez. Süzgeçler sekmelerle aynı yapışkan şerittedir.
 
 **Çözümleme**, Ana sayfa ile aynı bileşen motorunu kullanır (`WidgetPage`, `createWidgetCatalog`). Genel, Teslim, Risk
-ve Projeler sayfalarının her biri için Sade, Standart ve Kapsamlı hazır düzen vardır. 24 bileşenlik katalog
+ve Projeler sayfalarının her biri için Sade, Varsayılan ve Ayrıntılı hazır düzen vardır. 24 bileşenlik katalog
 `src/features/reports/reportCatalog.js` içindedir. **Düzenle** ile bileşen eklenir, taşınır, boyutlandırılır ve
 kaldırılır. Düzen sayfa başına `reportLayout` tercihinde saklanır ve okunurken katalogla doğrulanır. Bileşen eklemek
 yeni veri istemez.

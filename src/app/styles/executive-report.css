@@ -270,9 +270,10 @@ button.ers-outline-item:hover:not(:disabled) { background: var(--bg-hover); colo
 .ers-field-error > svg { flex: 0 0 auto; margin-top: 2px; }
 .ers-select, .ers-input, .ers-textarea, .ers-range input {
   width: 100%; min-height: 36px; padding: 7px 10px;
-  border: 1px solid var(--border-strong); border-radius: var(--ers-radius-sm);
+  border: 1px solid var(--control-border); border-radius: var(--ers-radius-sm);
   background: var(--bg-input); color: var(--ers-ink); font: inherit; font-size: 13.5px;
 }
+.ers-input::placeholder, .ers-textarea::placeholder { color: var(--ers-dim); opacity: 1; }
 .ers-textarea { min-height: 72px; resize: vertical; line-height: 1.5; }
 .ers-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 10px 16px; }
 .ers-two > .ers-field { margin-bottom: 10px; }
@@ -906,7 +907,7 @@ button.ers-claim:hover .ers-claim-quote { color: var(--ers-accent-ink); text-dec
 .ers-approval-checks li.is-ok > svg { color: var(--ers-success); }
 .ers-statement { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: 10px; background: var(--ers-surface-2); font-size: 12.5px; line-height: 1.5; cursor: pointer; }
 .ers-statement input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--ers-accent); flex: 0 0 auto; }
-.ers-statement.is-disabled { opacity: 0.55; cursor: not-allowed; }
+.ers-statement.is-disabled { color: var(--ers-muted); cursor: not-allowed; }
 
 /* ── İndir ───────────────────────────────────────────────── */
 .ers-download { --ers-side-width: 400px; }

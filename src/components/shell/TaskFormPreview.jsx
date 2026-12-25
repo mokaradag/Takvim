@@ -1,7 +1,7 @@
 import { PlanDetailsToggle } from '../../features/task-detail/taskFields.jsx';
 import { addDays, fmt } from '../../scheduling/dates';
 import { Icons } from '../icons';
-import { Avatar, PriorityIcon } from '../ui';
+import { Avatar, PriorityIcon, StatusIcon } from '../ui';
 
 /** Yeni görev penceresinin küçük örneği; yazılan başlığı ve seçilen görünümü gösterir. */
 export function TaskFormPreview({ title, detailed, person, today, theme }) {
@@ -13,9 +13,11 @@ export function TaskFormPreview({ title, detailed, person, today, theme }) {
     ['Öncelik', <><PriorityIcon id="medium" size={13} />Orta</>]
   ];
   const plan = [
+    ['Durum', <><StatusIcon id="todo" size={14} />Yapılacak</>],
     ['Plan', <><Icons.Gantt size={14} />{start} – {finish}</>],
     ['İş paketi', <><Icons.Hierarchy size={14} />İş paketi seçin</>],
-    ['Kilometre taşı', <><Icons.Diamond size={14} />Kapalı</>]
+    ['Tekrar', <><Icons.Refresh size={14} />Tekrar yok</>],
+    ['İlişkiler', <><Icons.Link size={14} />Öncül yok</>]
   ];
   const line = ([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>;
   return (

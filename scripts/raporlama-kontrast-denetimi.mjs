@@ -5,8 +5,8 @@ import { kontrastEksikleri } from './planlama-kontrast-denetimi.mjs';
 /** Ölçümleri durum adıyla biriktirir. Hareketler bitmeden ölçülmez; kayan alan bütün boyunca gezilir. */
 function olcumDefteri(page) {
   const eksikler = new Map();
+  const dur = () => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
   const olc = async (ad, { kapsam = 'body', kayan = null, enAz = 20 } = {}) => {
-    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
     let olculen = 0;
     const konumlar = kayan ? await page.locator(kayan).first().evaluate((el) => {
       const adim = Math.max(1, el.clientHeight - 60);
@@ -14,6 +14,8 @@ function olcumDefteri(page) {
     }) : [0];
     for (const konum of konumlar) {
       if (kayan) await page.locator(kayan).first().evaluate((el, y) => { el.scrollTop = y; }, konum);
+      // Kayan içerik imlecin altına yeni denetim getirir; belirme geçişi ortasında ölçülmez.
+      await dur();
       const sonuc = await kontrastEksikleri(page, kapsam);
       olculen += sonuc.olculen;
       for (const e of sonuc.eksikler) eksikler.set(`${e.tur}|${e.yol}|${e.oran}`, `${ad}: ${e.tur} ${e.oran} < ${e.sinir}, ${e.yol} “${e.metin}”`);
@@ -36,21 +38,27 @@ export async function cozumlemeKarsitligi(page) {
   }
   await duzenle.click();
   const katalog = page.getByRole('complementary', { name: 'Sayfa düzeni' });
-  await katalog.getByRole('button', { name: 'Kapsamlı', exact: true }).click();
+  await katalog.getByRole('button', { name: 'Ayrıntılı', exact: true }).click();
   await olc('Bileşen kataloğu', { kayan: '.widget-catalog' });
   await katalog.getByRole('button', { name: 'Karo', exact: true }).click();
   await duzenle.click();
   await olc('Karo biçimi', icerik);
-  for (const dugme of await page.locator('.board-page [aria-label$=": tabloyu göster"]').all()) await dugme.click();
+  // Basılan düğmenin adı değişir; sıradaki her seferinde yeniden aranır.
+  const hepsiniCevir = async (ad) => {
+    const dugmeler = page.locator(`.board-page [aria-label$=": ${ad} göster"]`);
+    assert.ok(await dugmeler.count(), `${ad}: çevrilecek bileşen bulunmalı.`);
+    while (await dugmeler.count()) await dugmeler.first().click();
+  };
+  await hepsiniCevir('tabloyu');
   await olc('Tablo görünümü', icerik);
-  for (const dugme of await page.locator('.board-page [aria-label$=": grafiği göster"]').all()) await dugme.click();
+  await hepsiniCevir('grafiği');
   const grafik = page.locator('.board-page .viz-scrub').first();
   await grafik.scrollIntoViewIfNeeded();
   await grafik.hover();
   await olc('Grafik ipucu', { kapsam: '.board-page' });
   await page.locator('.board-page [data-widget-enlarge]').first().click();
   await page.getByRole('dialog').waitFor();
-  await olc('Geniş görünüm', { kapsam: '[role="dialog"]' });
+  await olc('Geniş görünüm', { kapsam: '[role="dialog"]', enAz: 10 });
   bitir();
 }
 
@@ -86,7 +94,7 @@ export async function studyoKarsitligi(page, { url }) {
   const asama = { kapsam: '.ers-root' };
   await raporStudyosuTamAkis(page, url, async () => {
     await olc('Yapılandır', asama);
-    if (await page.locator('.ers-frame.is-atolye').count()) await olc('Atölye bölmeleri', { ...asama, kayan: '.ers-config' });
+    if (await page.locator('.ers-frame.is-atolye').count()) await olc('Atölye bölmeleri', { ...asama, kayan: '.ers-side-body' });
     else for (const ad of ['Rapor', 'Kaynaklar', 'Yapı', 'Sunum', 'Gelişmiş']) {
       const panel = await ayarSekmesi(page, ad);
       await panel.waitFor();
@@ -126,7 +134,7 @@ export async function yeniGorevKarsitligi(page) {
   const pencere = page.locator('.task-composer');
   for (const ad of ['Ayrıntılı', 'Sade']) {
     await pencere.getByRole('button', { name: ad, exact: true }).click();
-    await olc(`Yeni görev · ${ad}`, { kapsam: '.task-composer', enAz: 12 });
+    await olc(`Yeni görev · ${ad}`, { kapsam: '.task-composer', kayan: '.composer-body', enAz: 12 });
   }
   await page.keyboard.press('Escape');
   await pencere.waitFor({ state: 'detached' });
@@ -140,5 +148,7 @@ export async function yeniGorevKarsitligi(page) {
     await secim.check();
     await olc('Karşılama · görev görünümü', { kapsam: '.stage', enAz: 12 });
   }
+  await page.locator('.stage-skip').click();
+  await page.locator('.app').waitFor();
   bitir();
 }

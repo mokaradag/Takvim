@@ -1,3 +1,4 @@
+import { TASK_STATUS_FILTER_OPTIONS } from '../../domain/constants/index.js';
 import { fmt } from '../../scheduling/dates/index.js';
 import { describeRecurrenceRule, normalizeRecurrenceRule } from '../../scheduling/recurrence/index.js';
 
@@ -11,14 +12,16 @@ function dateRange(start, finish) {
  * Kapalı "Plan ayrıntıları" bölümünün tek satırlık özeti.
  *
  * Bölüm kapalı olsa da görevin taşıdığı plan bilgisi saklı kalmaz: tarih, iş
- * paketi ve varsa ilerleme, tekrar ve öncül sayısı okunur.
+ * paketi ve varsa ilerleme, tekrar ve öncül sayısı okunur. `status`: durum alanı
+ * da bölümle birlikte kapanıyorsa başlamış ya da bitmiş görevin durumu yazılır.
  */
-export function planDetailsSummary(task = {}, wbs = []) {
+export function planDetailsSummary(task = {}, wbs = [], { status = false } = {}) {
   const node = wbs.find((item) => item.id === task.wbsId);
   const milestone = Boolean(task.milestone || task.isMilestone);
   const rule = normalizeRecurrenceRule(task.recurrence);
   const predecessorCount = (task.deps || []).length;
   return [
+    status && task.status !== 'todo' ? TASK_STATUS_FILTER_OPTIONS.find((option) => option.value === task.status)?.label : null,
     dateRange(task.plannedStart, task.plannedFinish),
     milestone ? 'Kilometre taşı' : null,
     node && node.parentId != null ? [node.code, node.name].filter(Boolean).join(' ') : null,

@@ -29,7 +29,7 @@ const FOCUS_TEXT = {
 
 const TASK_FORM_TEXT = {
   false: 'Başlık, proje, termin ve sorumlular. Plan ayrıntıları tek satırda özetlenir.',
-  true: 'Plan tarihleri, iş paketi ve kilometre taşı da açık gelir.'
+  true: 'Görevin bütün alanları açık gelir: durum, tarihler, iş paketi, tekrar ve ilişkiler.'
 };
 
 function Choice({ label, options, value, onChange }) {
