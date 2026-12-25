@@ -115,15 +115,67 @@
   border-radius: 999px; font-size: 11px; font-weight: 700;
   background: var(--ers-accent-soft); color: var(--ers-accent-ink);
 }
-.ers-link { padding: 0; border: 0; background: none; color: var(--ers-accent-ink); font: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+
+.ers-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ers-accent-ink);
+  font: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
 
 /* ── Başlık: rapor durumu, aşama çizgisi, aşamanın eylemi ────── */
-.ers-header { display: grid; grid-template-columns: minmax(200px, 292px) minmax(0, 1fr) auto; align-items: center; gap: 10px 24px; padding-bottom: 16px; }
+.ers-header {
+  display: grid;
+  grid-template-columns: minmax(200px, 292px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 24px;
+  padding-bottom: 16px;
+}
+
+
 .ers-header-main { min-width: 0; }
-.ers-title { margin: 0; overflow: hidden; font-size: 16px; font-weight: 700; line-height: 1.35; letter-spacing: -0.01em; text-overflow: ellipsis; white-space: nowrap; }
-.ers-header-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 12px; }
-.ers-status, .ers-timer, .ers-save { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 550; line-height: 1.5; color: var(--ers-muted); white-space: nowrap; }
-.ers-status-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+.ers-title {
+  margin: 0;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ers-header-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px 12px;
+}
+
+.ers-status, .ers-timer, .ers-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.5;
+  color: var(--ers-muted);
+  white-space: nowrap;
+}
+
+.ers-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .ers-status.ers-tone-basari { color: var(--ers-success); }
 .ers-status.ers-tone-uyari { color: var(--ers-warning); }
 .ers-status.ers-tone-hata { color: var(--ers-danger); }

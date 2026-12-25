@@ -85,14 +85,18 @@ export function useReportScopeKey() {
   const { session, projects = [], tasks = [] } = useAppState();
   return useMemo(() => {
     if (!session) return '';
+    // Görünüm sırası yetki değildir. Yalnız yeni dizileri sırala, kimlik çiftlerini ayraçla birleştirme.
+    const grants = session.projectAccess ?? [];
     const partial = new Set(projects.filter((project) => project.accessLevel === 'PARTIAL'
       || project.schedulingCapability === 'SUPPRESSED_PARTIAL').map((project) => String(project.id)));
+    for (const grant of grants) if (grant.accessLevel === 'PARTIAL') partial.add(String(grant.projectId));
     return JSON.stringify([
       session.dataMode, session.currentUser?.id, session.currentUser?.employeeNo,
       session.isSystemAdmin, session.isExecutive,
-      session.projectAccess?.map(({ projectId, accessLevel, reasons }) => [projectId, accessLevel, reasons]),
-      projects.map(({ id, accessLevel }) => [id, accessLevel]),
-      partial.size ? tasks.filter((task) => partial.has(String(task.projectId))).map(({ projectId, id }) => [projectId, id]) : []
+      grants.map(({ projectId, accessLevel, reasons }) => JSON.stringify([projectId, accessLevel, [...(reasons ?? [])].sort()])).sort(),
+      projects.map(({ id, accessLevel }) => JSON.stringify([id, accessLevel, partial.has(String(id))])).sort(),
+      partial.size ? tasks.filter((task) => partial.has(String(task.projectId)))
+        .map(({ projectId, id }) => JSON.stringify([projectId, id])).sort() : []
     ]);
   }, [session, projects, tasks]);
 }

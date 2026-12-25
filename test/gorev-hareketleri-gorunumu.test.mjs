@@ -226,3 +226,32 @@ test('oturum veya kısmi görev kapsamı değişince açık geçmiş ve önceki 
     assert.doesNotMatch(view.host.textContent, /Ayşe Kaya|Donanım teslimi/);
   }
 });
+
+test('yetki ve görev sırası değişince arama ve açık geçmiş korunur, tam erişim kaldırılınca temizlenir', async (t) => {
+  const projects = [{ id: 'p', accessLevel: 'PARTIAL' }, { id: 'f', accessLevel: 'FULL' }];
+  const tasks = [{ projectId: 'p', id: 'gorev' }, { projectId: 'p', id: 'diger' }];
+  const projectAccess = projects.map(({ id, accessLevel }) => ({ projectId: id, accessLevel, reasons: ['ASSIGNEE', 'TASK_CREATOR'] }));
+  const state = { session: { dataMode: 'actual', currentUser: { id: 'a' }, projectAccess }, projects, tasks };
+  const previous = globalThis.fetch;
+  globalThis.fetch = async (url) => Response.json(answer(new URL(String(url), 'http://localhost')));
+  const view = mountDom(TaskActivitiesView, {}, state);
+  t.after(() => { view.unmount(); globalThis.fetch = previous; });
+  const search = () => view.host.querySelector('[aria-label="Görev adına göre ara"]');
+  enter(search(), 'Donanım');
+  await wait();
+  click(button('Donanım teslimi', view.host));
+  const panel = document.querySelector('.task-history');
+  assert.ok(panel);
+  state.projects = [...projects].reverse();
+  state.tasks = [...tasks].reverse();
+  state.session = { ...state.session, projectAccess: [...projectAccess].reverse().map((entry) => ({
+    ...entry, reasons: [...entry.reasons].reverse()
+  })) };
+  view.render({});
+  assert.equal(search().value, 'Donanım');
+  assert.equal(document.querySelector('.task-history'), panel);
+  state.projects = projects.slice(0, 1);
+  view.render({});
+  assert.equal(search().value, '');
+  assert.equal(document.querySelector('.task-history'), null);
+});
