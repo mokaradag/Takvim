@@ -45,11 +45,11 @@ export function StudioStepper({ stage, availability, done, onSelect }) {
   </nav>;
 }
 
-/** Belgenin kapak şeridi. Word kapağının renklerini, başlığını ve yedigen çizimini kullanır; uygulama temasıyla değişmez. */
+/** Belgenin kapak şeridi. Word kapağının renklerini, başlığını ve sağ alttaki yedigen çeyreğini kullanır; uygulama temasıyla değişmez. */
 export function CoverBand({ variant = 'koyu', reportType, title, subtitle = '', period = '', scope = '', level = 3, children = null }) {
   const Heading = `h${level}`;
   return <div className={`ers-coverband is-${variant}`}>
-    <svg className="ers-coverband-art" viewBox="-150 0 150 280" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false">
+    <svg className="ers-coverband-art" viewBox="-147 4 133 136" preserveAspectRatio="xMaxYMax meet" aria-hidden="true" focusable="false">
       {HEPT_PATHS.map((path, index) => <path key={index} d={path.d} className={`is-${path.tone}`} />)}
     </svg>
     <span className="ers-coverband-kicker">{REPORT_TYPE_COVER_LABELS[reportType] ?? reportType}</span>

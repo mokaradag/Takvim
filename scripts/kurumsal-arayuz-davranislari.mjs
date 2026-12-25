@@ -1879,7 +1879,7 @@ export async function raporStudyosuTamAkis(page, url, denetle, { kaynaklar = fal
     await yoneticiRaporunuAc(page);
     await page.locator('.ers-configure').waitFor();
     // Yeni rapor içinde bulunulan haftayla açılır; sentetik kayıtlar kapanan haftadadır.
-    const donemler = (await ayarSekmesi(page, 'Rapor')).getByRole('group', { name: 'Dönem kısayolları' });
+    const donemler = page.getByRole('group', { name: 'Dönem kısayolları' });
     assert.match(await donemler.locator('[aria-pressed="true"]').innerText(), /^Bu hafta/u);
     await donemler.getByRole('button', { name: /^Geçen hafta/u }).click();
     await denetle({ advance, deps });
