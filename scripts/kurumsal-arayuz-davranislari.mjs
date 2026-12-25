@@ -2317,6 +2317,7 @@ async function inceleOnaylaIndir(page, cikti, ad, basliklar, { sonBilesen = fals
     const ozellikler = readDocxStringProperties(paket.get('docProps/custom.xml').toString('utf8'));
     assert.equal(ozellikler.get('BilginKapakVaryanti'), kapak, 'Word belgesinde seçilen kapak varyantı bulunmalı.');
     assert.equal(paket.has('word/media/kapak-yedigen-acik.png'), kapak === 'acik', 'Açık kapak görselinin varlığı varyantla uyuşmalı.');
+    assert.equal([...paket.keys()].some((ad) => ad.includes('logo-ust')), false, 'Logo yalnızca kapakta yer alır.');
     assert.equal(paket.has('word/media/kapak-yedigen.png'), kapak === 'koyu', 'Koyu kapak görselinin varlığı varyantla uyuşmalı.');
   }
   if (kapakBasligi) {
@@ -2324,13 +2325,14 @@ async function inceleOnaylaIndir(page, cikti, ad, basliklar, { sonBilesen = fals
       'Uzun kapak başlığı Word kapağında aynen yer almalı.');
   }
   if (ekGorevi) {
-    const baslik = paragraflar.find((p) => stil(p) === 'Heading2' && metin(p) === 'Ek A. Kanıt paketindeki görevler');
+    const baslik = paragraflar.find((p) => stil(p) === 'BilginEkBasligi' && metin(p) === 'Ek A. Kanıt paketindeki görevler');
     assert.ok(baslik, 'Word belgesinde Ek A başlığı yer almalı.');
     const govde = [...baslik.parentElement.children];
     const tablo = govde.slice(govde.indexOf(baslik) + 1).find((node) => node.localName === 'tbl');
     const [sutunlar, ...satirlar] = children(tablo, 'w:tr');
-    assert.deepEqual(children(sutunlar, 'w:tc').map(metin), ['Görev', 'Proje', 'Durum', 'Gecikme', 'Hedef Bitiş', 'Gerçekleşen Bitiş'],
+    assert.deepEqual(children(sutunlar, 'w:tc').map(metin), ['Görev', 'Durum', 'Gecikme', 'Hedef bitiş', 'Gerçekleşen'],
       'Ek A başlığından sonraki tablo görev sütunlarını içermeli.');
+    assert.equal(stil(child(child(satirlar[0], 'w:tc'), 'w:p')), 'BilginTabloGrubu', 'Ek A görevleri proje satırı altında gruplanmalı.');
     assert.ok(satirlar.some((satir) => metin(child(satir, 'w:tc')) === ekGorevi),
       'Ek A tablosunda beklenen sentetik görev satırı bulunmalı.');
   }
@@ -3535,7 +3537,7 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
 
     const satirlar = plan.locator('.ers-plan-item');
     const basliklar = await satirlar.locator('.ers-plan-title').allTextContents();
-    assert.deepEqual(basliklar.slice(-2), ['Kaynak ve Yöntem Notu', 'Ekler'], 'Sunucu bölümleri planın sonunda yer almalı.');
+    assert.deepEqual(basliklar.slice(-2), ['Kaynak ve Yöntem Notu', ayar.eksizSablon ? 'Ekler' : 'Ek A. Kanıt paketindeki görevler'], 'Sunucu bölümleri planın sonunda yer almalı.');
     const ilk = await satirlar.first().textContent();
     if (gorsel === 'duzyazi_agirlikli') assert.doesNotMatch(ilk, /Kartlar/u, 'Anlatı odaklı sunumda kart planlanmamalı.');
     else assert.match(ilk, /Kartlar \(veriye bağlı\)/u, 'Veriye bağlı kart ekran okuyucuya metinle bildirilmeli.');
@@ -4973,7 +4975,7 @@ export async function raporKompozisyonDuzenleme(page, { url, cikti, senaryo }) {
       }
     }
     assert.ok(xml.includes('Seçilen Rota göstergeleri'));
-    assert.ok(xml.includes('Yönetici rapor düzenini belirlemiştir.'));
+    assert.ok(xml.includes('rapor düzeni, eklenen ölçüler ve değiştirilen başlıklar yöneticinin seçimidir.'));
     assert.equal(agGecidi.calls.length, 1);
   }, { agGecidi, studyoAyarlari, kaynaklar: Boolean(haftalik) });
 }
@@ -5701,10 +5703,10 @@ export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
     // ile değil, `BilginListeMaddesi` stilinden devralınır; bu yüzden stil tanımındaki numaralandırma ayrıca denetlenir.
     const yardimci = await import('../test/helpers/docxXml.mjs');
     const { all, attr, child, parseDocxXml } = yardimci;
-    const { reportSourceLabel } = await import('../src/domain/ai/report/reportComponentComposition.js');
     const bilesenMaddeleri = tekrar.kompozisyon.bolumler.find((item) => item.kimlik === bolum).bloklar
       .filter((item) => item.tur === 'madde_listesi')
-      .flatMap((item) => item.veri.ogeler.map((oge) => oge.metin + ' (Dayanak: ' + reportSourceLabel(oge.kanitlar) + ')'));
+      .flatMap((item) => item.veri.ogeler.map((oge) => oge.metin));
+    assert.equal(/Dayanak:|Kurum İçi|Yönetim kapsamındaki/u.test(xml), false, 'Belgeye dayanak ya da kapsam kalıbı yazılmaz.');
     e4bWordBolumunuDogrula(yardimci, xml, { hedefBaslik, girisMetni, beklenenMaddeler, maddeler, bilesenMaddeleri, sentez: SENTEZ_CUMLESI });
     if (beklenenMaddeler.length) {
       const stiller = parseDocxXml(paket.get('word/styles.xml').toString('utf8'), 'word/styles.xml');

@@ -554,6 +554,7 @@ Aşağıdakiler **Aşama 4J**'ye aittir ve 4I'ye sessizce taşınmaz:
 | 2026-12-11 | PR #139 birleştirildi. v2.3 ile B ve C aynı E3B/C işlevsel PR'ının iç iş paketleri olarak planlandı | E3A sözleşmeleri ortak tabandır. Stüdyo ve Word birlikte teslim edilerek eksik çıktı, geçici onay kuralları ve ek inceleme turları önlenir (4I-E yol haritası §4 ve §22) |
 | 2026-12-18 | İki rapor profili `DeepSeek-V4.1-Flash-1214` kullanıyor | Kurum içi kıyas, p95 ölçümü ve kör puanlama bekliyor. Nitelendirme kaydı değişmedi. |
 | 2026-12-19 | Ürün sahibi tek kurum içi yazar olarak DeepSeek’in üretimde hemen kullanımını onayladı. | Yalnız `report.writer` kullanılır. Model seçimi ve ikinci modelle kıyas yoktur. Resmî nitelendirme ve kabul ölçütleri korunur. |
+| 2026-12-25 | Word raporunda bant kapak: üstte renkli bant, altta künye; logo yalnızca kapakta. Kapakta kapsam ve veri anı, belgede "Dayanak" kalıpları yok; sınıflandırma "Sektör İçi". İlk bölüm öne çıkan tespitle başlar, ek tablosu projeye göre gruplanır (şablon 1.3.0, stil 1.4.0). | Ürün sahibinin seçimi. Kanıt ve atıf bağları, hesaplar ve onay koşulları değişmedi. |
 
 ---
 

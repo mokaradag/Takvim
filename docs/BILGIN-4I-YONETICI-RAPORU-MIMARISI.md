@@ -481,8 +481,8 @@ korur). Hangi modelin "en yetenekli" olduğu ölçülmeden söylenmez.
 - **Tek doğruluk kaynağı:** `config/ai/bilgin_rapor_stili.yaml`. Şablon onu yansıtır; uyum
   `test/ai-executive-report-foundation.test.mjs` ile denetlenir (sayfa, kenar, stil adı ve özellikleri, renk, yazı
   tipi, yer tutucu kümesi ve sırası, sabit metinler, bölüm başlıkları, belge özellikleri, kapak varlıkları).
-- **Sayfa:** A4 dikey, 25,4 mm kenar boşlukları; kapakta üst/alt bilgi yok; gövdede üst bilgi (rapor türü, dönem)
-  ve alt bilgi ("Kurum İçi Yönetim Raporu", "Sayfa X / Y").
+- **Sayfa:** A4 dikey, 25,4 mm kenar boşlukları; kapakta üst/alt bilgi yok; gövdede üst bilgi (rapor türü, dönem;
+  logo yok) ve alt bilgi ("Sektör İçi Yönetim Raporu", "Sayfa X / Y").
 - **Renk:** ana lacivert `#003087`, vurgu turuncu `#FF5620` (lacivertin en çok 1/4'ü), kılavuzdaki yüzde tonlar
   ve destek renkleri (`#077780`, `#FF8022`, `#EBEBEE`); metin için akromatik nötrler. Kılavuzdaki `#002D7A`
   yazımı tanımlı CMYK/RGB/Pantone/RAL değerleriyle çeliştiğinden yetkili değer `#003087` kabul edildi.
@@ -491,16 +491,19 @@ korur). Hangi modelin "en yetenekli" olduğu ölçülmeden söylenmez.
   Nexa kurulu olmayan hedef Word ortamında açılış ve sayfalama doğrulanırsa tema üzerinden seçilebilir.
   Bu koşullardan biri sağlanana kadar Calibri kullanılır.
 - **Kapak:** iki varyant tek stil sözleşmesindedir (`gorseller.kapak_varyantlari`). Varsayılan **koyu** kapak:
-  lacivert zemin ve sağ alt köşede yalnızca **sol üst çeyreği** görünen yedigen çizgileri (merkez sayfanın sağ alt
-  köşesinin hemen dışında; her çizgi alt ve sağ kenarı birer kez keser; kurumsal referans kapakla aynı kırpma).
-  **Açık** kapak: aynı yedigen geometrisi beyaz zeminde;
-  kapak yazıları lacivert/nötr (stil renk eşlemesi yalnızca üretilen belgede uygulanır). Yedigen, `src/components/ui.jsx`
-  içindeki `HEPT_PATHS` yollarından **aynen** üretilmiştir (renk eşlemesi: teal → `#077780`, orange → `#FF5620`;
-  kullanıcının sağladığı `Yedigen.txt` ile aynı yollar); şablonda her varyant için vektör SVG ve aynı görüntünün PNG
+  üstte lacivert bant, altında ince turuncu çizgi, sayfanın kalanı beyaz (`gorseller.kapak_bandi`). Bantta sırayla
+  rapor türü, başlık, yönetici yazdıysa alt başlık ve dönem; beyaz alanda Birim / Müdürlük, Hazırlayan, Hazırlanma
+  Tarihi, Sınıflandırma ("Sektör İçi") ve kapak notu bulunur. Kapsam ve veri anı kapağa yazılmaz, Kaynak ve Yöntem
+  Notu'ndadır. Uzun başlık, alt başlık ve künye kapağa sığacak boyuta iner (`coverFit`). Bandın sağ alt köşesinde
+  yedigenin yalnızca **sol üst çeyreği** görünür. **Açık** kapak aynı yerleşimdir; bant `#E6EAF3`, bant yazıları
+  lacivert, koyu turuncu ve nötrdür (stil renk eşlemesi yalnızca üretilen belgede uygulanır). Yedigen,
+  `src/components/ui.jsx` içindeki `HEPT_PATHS` yollarından **aynen** üretilmiştir (koyu bantta teal → `#6AADB3`, açık
+  bantta teal → `#077780`; orange → `#FF5620`; kullanıcının sağladığı `Yedigen.txt` ile aynı yollar); şablonda her varyant için vektör SVG ve aynı görüntünün PNG
   yedeği bulunur (her iki PNG de kendi SVG'sinin 1654 × 2339 piksel çizimidir). Resmî logo taklit edilmez (§11).
 - **Bölümler (sabit sıra):** 01 Yönetici Değerlendirmesi · 02 Dönemin Öne Çıkan Gelişmeleri · 03 Proje Faaliyetleri
   ve İlerleme · 04 Riskler, Engeller ve Bağımlılıklar · 05 Önümüzdeki Dönem Öncelikleri · 06 Genel Sonuç ve
-  Değerlendirme · Kaynak ve Yöntem Notu (kaldırılamaz) · Ekler (isteğe bağlı).
+  Değerlendirme · Kaynak ve Yöntem Notu (kaldırılamaz) · Ek A. Kanıt paketindeki görevler (isteğe bağlı).
+  İlk bölüm öne çıkan tespitle başlar; anlatı ve gösterge şeridi onu izler.
 - **Yer tutucular:** `{{AD}}` biçiminde, her biri tek bir Word metin parçasındadır. Sahibi (sunucu/model/kullanıcı)
   ve türü stil belgesindedir. Tablo satırı (`SATIR_*`) sunucu tarafından çoğaltılan satır şablonudur.
 - **Görseller:** tablo, grafik ve kartlar sunucunundur ve aynı yetkili olgu kümesinden üretilir. Grafik, önbellekli
@@ -529,7 +532,11 @@ Bağlayıcı kurallar:
   sürümüyle aynı değilse belge üretilmez.
 - **Anlatı:** paragraflar özetlenmez, düzeltilmez, kısaltılmaz; XML olarak kaçışlanır; paragraf içi satır sonu yumuşak
   satır sonudur. Tek paragraflı öncelik bölümü madde imi almaz.
-- **Kartlar:** dönem tamamlama (çekirdek ölçü), açık, geciken ve 7 gün içinde terminli görev; değeri `null` ya da
+- **Dayanak:** tablo, şekil, vurgu ve madde altına "Dayanak", dönem ya da veri anı yinelenerek yazılmaz. Dönem üst
+  bilgide; dönem, veri anı, kapsam ve yöntem bir kez Kaynak ve Yöntem Notu'ndadır. Altta yalnızca okumak için gereken
+  not kalır: kısmi görünürlük, kısaltılmış etiketin tam adı ve rapor döneminden farklı ölçüm dönemi. Kanıt ve atıf
+  bağları kompozisyonda ve Stüdyo'nun kanıt panelinde değişmeden saklanır.
+- **Kartlar:** kutusuz tek şerit; dönem tamamlama (çekirdek ölçü), açık, geciken ve 7 gün içinde terminli görev; değeri `null` ya da
   belirsiz ölçü kart oluşturmaz; kısmi tamlık "Yalnızca görünür görevler" olarak etiketlenir; gecikme payı yalnızca
   sunucu türetiminden yazılır.
 - **Tablo 1:** yalnızca en az iki projelik kırılımda; satırlar proje bazında dönem tamamlama ölçüleri, toplam satırı
@@ -539,11 +546,12 @@ Bağlayıcı kurallar:
   dağılımı; üç ölçü aynı kapsam ve tamlıkta değilse ya da en az iki kategori dolu değilse çizilmez.
 - **Ekler:** `ayrintili` görsel tercihinde ya da kapsamlı ayrıntıda (düzyazı ağırlıklı değilse ve Ekler
   kapatılmadıysa) kanıt paketindeki görevler tablosu; kesit sonrası değişen görevin canlı alanları listelenmez;
-  paketin bütün kapsamı içermeyebileceği açıkça yazılır; başlık satırı her sayfada yinelenir.
+  paketin bütün kapsamı içermeyebileceği açıkça yazılır; görevler projeye göre gruplanır, geciken hedef tarih kalın ve
+  kırmızıdır; tablo başlığıyla tanınır, ayrı tablo numarası almaz; başlık satırı her sayfada yinelenir.
 - **Sayfa düzeni:** başlıklar sonraki paragrafla birlikte tutulur; anlatı paragraflarında dul/yetim satır denetimi
   açıktır; şekil başlığıyla birlikte tutulur; tablo satırları bölünmez; Ekler yeni sayfada başlar.
-  Çok projeli kapsam kapakta ad ya da kod listesine sığmazsa proje sayısı, Kaynak ve Yöntem Notu'nda tüm seçili
-  proje kodları gösterilir.
+  Kaynak ve Yöntem Notu bölünmez ve son bölümle aynı sayfada kalır. Çok projeli kapsam bu notta proje sayısı ve seçili
+  proje kodlarıyla gösterilir.
 - **Güvenlik:** makro, OLE nesnesi, ActiveX, dış ilişki ve DDE yoktur; yalnızca şekil/tablo sayaçları ve sayfa
   alanları bulunur; özel XML, ham kanıt ya da istem gömülmez; çıktı ≤ 16 MiB; aynı girdi aynı baytları üretir.
 
@@ -565,11 +573,12 @@ Bağlayıcı kurallar:
   parça, sağlama toplamı ve görüntü satırları doğrulanır). SVG kökünde geçerli bir `viewBox` ya da iki pozitif,
   bağıl olmayan boyut bulunur.
   Uygulama: `src/server/branding/reportLogoAssets.js`.
-- **Varyant seçimi:** koyu kapakta koyu zemin logosu; açık kapakta ve beyaz iç sayfa üst bilgisinde açık zemin logosu.
+- **Yer ve varyant seçimi:** logo yalnızca kapağın sağ üstündedir; iç sayfalarda logo yoktur. Koyu kapakta koyu zemin
+  logosu, açık kapakta açık zemin logosu kullanılır.
   Uyumsuz varyant ikame edilmez, logo yeniden renklendirilmez, ters çevrilmez, kırpılmaz; oran korunur.
 - **Yeni uç yok:** logo belgeye sunucuda gömülür; 4I-0 ve 4I-C yeni logo ucu eklemez.
 - **Eksik logo:** alan boş bırakılır; yer tutucu metin, ikame görsel ya da çizilmiş benzetme kullanılmaz; belge
-  özelliklerine `BilginLogoDurumu = kapak=yok;ust_bilgi=yok` biçiminde içeriksiz durum yazılır. Geliştirme ve gösterim
+  özelliklerine `BilginLogoDurumu = kapak=yok` biçiminde içeriksiz durum yazılır. Geliştirme ve gösterim
   belgeleri logosuzdur. Nihai markalı kabul resmî varlıklar dağıtım ortamında sağlanınca yapılır.
 
 ---
