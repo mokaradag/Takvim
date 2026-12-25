@@ -142,7 +142,7 @@ function AppearanceStep({ t, setTweak }) {
   );
 }
 
-function FirstTaskStep({ title, onTitleChange, planDetails, onPlanDetailsChange, available, unavailableReason, person, today, theme }) {
+function FirstTaskStep({ title, onTitleChange, planDetails, onPlanDetailsChange, available, unavailableReason, preview, theme }) {
   if (!available) {
     return (
       <div className="stage-copy">
@@ -171,7 +171,7 @@ function FirstTaskStep({ title, onTitleChange, planDetails, onPlanDetailsChange,
         />
         <p className="stage-note">Görünümü görev penceresinde de değiştirebilirsiniz. Şimdi görev yazmak istemezseniz boş bırakın.</p>
       </div>
-      <TaskFormPreview title={title.trim()} detailed={planDetails} person={person} today={today} theme={theme} />
+      <TaskFormPreview title={title.trim()} detailed={planDetails} preview={preview} theme={theme} />
     </>
   );
 }
@@ -223,7 +223,7 @@ export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onC
       onKeyDown={(event) => {
         if (opening || event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === 'Escape') onClose();
-        if (event.key === 'Enter' && event.target.matches('h1, input')) { event.preventDefault(); next(); }
+        if (event.key === 'Enter' && event.target.matches('h1, input.stage-task')) { event.preventDefault(); next(); }
       }}
       footer={(
         <>
@@ -244,7 +244,7 @@ export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onC
       {step === 0 && <IntroStep greeting={greeting} returning={returning} demoData={demoData} taskState={taskState} />}
       {step === 1 && <FocusStep focus={resolveHomeFocus(t.homeFocus, { isExecutive })} recommended={recommended} onFocusChange={(focus) => setTweak('homeFocus', focus)} theme={t.theme} tasks={tasks} currentUser={currentUser} today={today} />}
       {step === 2 && <AppearanceStep t={t} setTweak={setTweak} />}
-      {step === 3 && <FirstTaskStep title={title} onTitleChange={setTitle} planDetails={!!t.planDetails} onPlanDetailsChange={(value) => setTweak('planDetails', value)} available={newTask.available} unavailableReason={newTask.unavailableReason} person={resolveUserDisplayName(currentUser)} today={today} theme={t.theme} />}
+      {step === 3 && <FirstTaskStep title={title} onTitleChange={setTitle} planDetails={!!t.planDetails} onPlanDetailsChange={(value) => setTweak('planDetails', value)} available={newTask.available} unavailableReason={newTask.unavailableReason} preview={newTask.preview?.(todayKey)} theme={t.theme} />}
     </Stage>
   );
 }

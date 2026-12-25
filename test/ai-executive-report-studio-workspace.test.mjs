@@ -1004,6 +1004,10 @@ test('inceleme yalnızca başarılı otomatik geçişte yeni bölümün adını 
     view.host.style.overflowY = 'auto';
     view.host.getBoundingClientRect = () => ({ top: 0, bottom: 900 });
     view.host.querySelector('#ers-review-section-title').getBoundingClientRect = () => ({ top: -420, bottom: -400 });
+    const outline = view.host.querySelector('.ers-review-nav ol');
+    Object.defineProperties(outline, { scrollWidth: { value: 480 }, clientWidth: { value: 160 } });
+    outline.getBoundingClientRect = () => ({ left: 0, right: 160 });
+    outline.querySelectorAll('button')[1].getBoundingClientRect = () => ({ left: 160, right: 320 });
     view.host.scrollTop = 650;
     click(button('Bu bölümü inceledim', view.host));
     await act(async () => saved.resolve(false));
@@ -1018,6 +1022,8 @@ test('inceleme yalnızca başarılı otomatik geçişte yeni bölümün adını 
     assert.equal(section(), 'Riskler');
     assert.equal(status(), 'Sıradaki bölüm: Riskler');
     assert.equal(view.host.scrollTop, 230);
+    assert.equal(outline.scrollLeft, 160);
+    assert.ok(!outline.contains(document.activeElement));
     assert.equal(document.activeElement.id, 'ers-review-section-title');
 
     saved = Promise.withResolvers();

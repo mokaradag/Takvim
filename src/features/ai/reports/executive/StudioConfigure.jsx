@@ -71,7 +71,7 @@ function update(config, path, value) {
   return { ...config, [layer]: { ...config[layer], [key]: value } };
 }
 
-export function StudioConfigure({ report, options, config, onChange, onPreset, onGenerate, generateButton, panelRef, panel = null, onPanel, workshop = false, hasDraft, dirtyConfig, onResume, canResume = true, busy, now, sources = null, placementSession = null, placementScopePending = false, loadingDraft = false, configurationDraftId = null, onReloadStructure, onSourcesChange = null, onSourceFailure = null }) {
+export function StudioConfigure({ report, options, config, onChange, onPreset, onGenerate, generateButton, panelRef, panel = null, onPanel, workshop = false, hasDraft, dirtyConfig, onResume, canResume = true, busy, verifying: checkingDraft = false, now, sources = null, placementSession = null, placementScopePending = false, loadingDraft = false, configurationDraftId = null, onReloadStructure, onSourcesChange = null, onSourceFailure = null }) {
   const id = useId();
   const { check, period, summary, availability, sourcesOpen } = report;
   const { staleIds, verifying } = availability;
@@ -126,7 +126,7 @@ export function StudioConfigure({ report, options, config, onChange, onPreset, o
   // Atölye gruplarının açık durumu burada tutulur; kapalı bir grup açıldığında odak görünür olduktan sonra taşınır.
   const [openGroups, setOpenGroups] = useState(() => Object.fromEntries(CONFIGURE_PANELS.map(({ id: panelId }) => [panelId, true])));
   useEffect(() => {
-    if (!workshop || !panel?.tab) return;
+    if (!workshop || !panel?.target) return;
     setOpenGroups((current) => (current[panel.tab] ? current : { ...current, [panel.tab]: true }));
   }, [workshop, panel]);
 
@@ -203,7 +203,7 @@ export function StudioConfigure({ report, options, config, onChange, onPreset, o
         <Icons.Edit size={14} aria-hidden="true" /> {dirtyConfig ? 'Mevcut taslağa dön' : 'Taslağa dön'}
       </button>}
       <button ref={generateButton} type="button" className="btn primary" onClick={onGenerate} aria-describedby={problems.length > 0 ? `${id}-sorunlar` : undefined}
-        disabled={busy || !check.ok || !selectedModelAvailable || sourcesBlocked || staleIds.length > 0}>
+        disabled={busy || checkingDraft || !check.ok || !selectedModelAvailable || sourcesBlocked || staleIds.length > 0}>
         <Icons.Sparkles size={15} aria-hidden="true" /> {hasDraft ? 'Raporu yeniden oluştur' : 'Rapor oluştur'}
       </button>
     </StageActions>

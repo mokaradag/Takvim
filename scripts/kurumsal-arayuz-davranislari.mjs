@@ -4,10 +4,22 @@ import { fileURLToPath } from 'node:url';
 
 const SENTETIK_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 168 32"><rect width="168" height="32" fill="white"/></svg>';
 
-export async function sentetikOturum(context) {
+export async function sentetikOturum(context, raporVerisi) {
   const { createMockRepository } = await import('../src/data/mock/createMockRepository.js');
   const depo = createMockRepository();
   const snapshot = await depo.loadSnapshot();
+  if (raporVerisi) {
+    snapshot.projects = Array.from({ length: 9 }, (_, i) => ({
+      ...snapshot.projects[0], id: `11111111-1111-4111-8111-00000000000${i}`, code: `KUR-00${i + 1}`,
+      name: i === 5 ? 'Sentetik Fırat' : `Yetkili proje ${i + 1}`, accessLevel: 'FULL'
+    }));
+    snapshot.tasks = Array.from({ length: raporVerisi }, (_, i) => {
+      const project = snapshot.projects[i % snapshot.projects.length];
+      return { ...snapshot.tasks[0], id: `gorev-${i}`, projectId: project.id, proje: project.name, projectCode: project.code,
+        task: `Gecikmiş görev ${i + 1}`, status: 'todo', progress: 0, deps: [], actualFinish: null,
+        plannedStart: '2026-09-01', plannedFinish: '2026-10-31', targetFinish: '2026-10-31' };
+    });
+  }
   const session = {
     ...await depo.loadSessionContext(), dataMode: 'actual', authenticated: true, isSystemAdmin: true,
     currentUser: { id: '10001', employeeNo: 10001, name: 'Sentetik Kullanıcı', color: '#64748b' }
@@ -2790,8 +2802,12 @@ export async function raporYapisiEskimisYerlesim(page, { url, cikti, senaryo }) 
     let okumayiSurdur;
     const okumaKapisi = new Promise((resolve) => { okumayiSurdur = resolve; });
     const taslakYolu = /\/executive\/drafts\/[^/?]+$/u;
+    let okumaSayisi = 0;
     const geciktir = async (route) => {
-      if (route.request().method() === 'GET') await okumaKapisi;
+      if (route.request().method() === 'GET') {
+        okumaSayisi += 1;
+        await okumaKapisi;
+      }
       await route.fallback();
     };
     await page.route(taslakYolu, geciktir);
@@ -2806,11 +2822,9 @@ export async function raporYapisiEskimisYerlesim(page, { url, cikti, senaryo }) 
       assert.ok(await kart.getByRole('button', { name: 'Özel bölüm ekle' }).isDisabled(), 'Kayıtlı bölüm sayısı okunmadan yeni bölüm eklenmez.');
       await pdfYerlesimi.selectOption('haric');
       await pdfYerlesimi.selectOption('otomatik');
-      await Promise.all([
-        page.waitForRequest((request) => request.method() === 'GET' && taslakYolu.test(request.url())),
-        studyoyaDon()
-      ]);
+      await studyoyaDon();
       await kaynakKarti(page);
+      assert.equal(okumaSayisi, 1, 'Tutulan yapılandırma bekleyen taslak okumasını çoğaltmamalı.');
       await notAlani.fill('Taslak açılırken yazılan not.');
     } finally {
       okumayiSurdur();
@@ -5724,4 +5738,57 @@ export async function raporKaynakDonusumu(page, { url, cikti, senaryo }) {
     // sentez; iptal ya da hata varyantında yöneticinin istediği bir ek çağrı. Olağan düzenleme model çağırmaz.
     assert.equal(agGecidi.calls.length, 4 + (ayar.yzHatasi ? 1 : 0) + (ayar.iptal ? 1 : 0), 'Olağan düzenleme model çağırmaz; gizli yeniden deneme yoktur.');
   }, { agGecidi, studyoAyarlari, kaynaklar: kaynakli });
+}
+
+export async function raporPanoEtkilesimi(page) {
+  const { width } = page.viewportSize();
+  const sec = (name) => page.getByRole('group', { name: 'Rapor sayfası' }).getByRole('button', { name }).click();
+  const grafik = page.locator('[data-widget="curve"] .viz-scrub');
+  await grafik.scrollIntoViewIfNeeded();
+  const alan = await grafik.boundingBox();
+  await page.touchscreen.tap(alan.x + alan.width / 3, alan.y + alan.height / 2);
+  await page.locator('[data-widget="curve"] .viz-tip').waitFor();
+  assert.notEqual(await grafik.getAttribute('aria-valuetext'), 'Gün seçilmedi');
+  await grafik.press('Home');
+  assert.equal(await grafik.getAttribute('aria-valuenow'), '0');
+  await sec('Projeler');
+  const tarih = page.locator('.report-bar [aria-checked="true"]');
+  const donem = await tarih.allTextContents();
+  assert.ok(donem.length);
+  await page.getByRole('button', { name: 'Proje sütununu süz', exact: true }).click();
+  const ara = page.getByLabel('Proje seçeneklerinde ara');
+  await ara.fill('KUR-006');
+  const kutu = page.locator('.col-filter-opt input');
+  await kutu.waitFor();
+  assert.equal(await kutu.count(), 1);
+  await kutu.scrollIntoViewIfNeeded();
+  assert.ok(await kutu.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+  }), 'Yapışkan şerit seçim kutusunu örtmemeli.');
+  await kutu.click();
+  assert.ok(await kutu.isChecked());
+  await page.locator('.col-filter-pop').getByRole('button', { name: 'Uygula' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.is-scorecard .table-name').length === 1);
+  assert.match(await page.locator('.is-scorecard .table-name').innerText(), /Fırat/u);
+  assert.deepEqual(await tarih.allTextContents(), donem);
+  await sec('Risk');
+  const kart = page.locator('[data-widget="overdue"]');
+  await kart.locator('.widget-more').waitFor();
+  await kart.scrollIntoViewIfNeeded();
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const satir = await kart.locator('.widget-fill > *').count();
+  assert.ok(satir > 0 && satir < 20, 'Kart yüksekliği satır sayısıyla sınırsız büyümemeli.');
+  await kart.locator('[data-widget-enlarge]').click();
+  const ileri = page.getByRole('button', { name: 'Sonraki görev sayfası' });
+  const geri = page.getByRole('button', { name: 'Önceki görev sayfası' });
+  await ileri.focus();
+  const son = width === 390 ? 5 : 2;
+  for (let i = 1; i < son; i++) await page.keyboard.press('Enter');
+  assert.equal(await ileri.getAttribute('aria-disabled'), 'true');
+  assert.ok(await ileri.evaluate((el) => document.activeElement === el));
+  await geri.focus();
+  for (let i = 1; i < son; i++) await page.keyboard.press('Enter');
+  assert.equal(await geri.getAttribute('aria-disabled'), 'true');
+  assert.ok(await geri.evaluate((el) => document.activeElement === el));
 }

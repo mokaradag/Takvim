@@ -1,15 +1,16 @@
 import { PlanDetailsToggle } from '../../features/task-detail/taskFields.jsx';
-import { addDays, fmt } from '../../scheduling/dates';
+import { fmt } from '../../scheduling/dates';
 import { Icons } from '../icons';
 import { Avatar, PriorityIcon, StatusIcon } from '../ui';
 
 /** Yeni görev penceresinin küçük örneği; yazılan başlığı ve seçilen görünümü gösterir. */
-export function TaskFormPreview({ title, detailed, person, today, theme }) {
-  const start = fmt(today, 'dd MMM yyyy');
-  const finish = fmt(addDays(today, 7), 'dd MMM yyyy');
+export function TaskFormPreview({ title, detailed, preview, theme }) {
+  const person = preview?.sorumlu?.[0];
+  const start = preview ? fmt(preview.plannedStart, 'dd MMM yyyy') : '—';
+  const finish = preview ? fmt(preview.targetFinish, 'dd MMM yyyy') : '—';
   const rows = [
     ['Termin', <><Icons.Calendar size={14} />{finish}</>],
-    ['Sorumlular', <><Avatar name={person} size="sm" />{person}</>],
+    ['Sorumlular', <>{person && <Avatar name={person} size="sm" />}{person || '—'}</>],
     ['Öncelik', <><PriorityIcon id="medium" size={13} />Orta</>]
   ];
   const plan = [

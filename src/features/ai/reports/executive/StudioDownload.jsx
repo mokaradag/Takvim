@@ -11,7 +11,7 @@ import { CoverPreview, DEFAULT_REPORT_TITLE } from './StudioVisuals.jsx';
  * onay bağı, yetki ve kanıt yeniden doğrulanır. Başarılı indirme anlatıdaki her ifadenin doğru olduğunun kanıtı değildir.
  */
 
-export function StudioDownload({ draft, headingRef, onDownload, onNew, onEdit, onBusyChange = null }) {
+export function StudioDownload({ verified = true, draft, headingRef, onDownload, onNew, onEdit, onBusyChange = null }) {
   const [state, setState] = useState({ busy: false, checking: false, cancelling: false, result: null });
   const requestRef = useRef(null);
   const downloadButton = useRef(null);
@@ -33,7 +33,7 @@ export function StudioDownload({ draft, headingRef, onDownload, onNew, onEdit, o
     if (button?.ownerDocument.activeElement === button) downloadButton.current?.focus({ preventScroll: true });
   };
   const download = async () => {
-    if (requestRef.current || draft.durum !== 'onaylandi') return;
+    if (!verified || requestRef.current || draft.durum !== 'onaylandi') return;
     const controller = new AbortController();
     requestRef.current = controller;
     setState({ busy: true, checking: false, cancelling: false, result: null });
@@ -67,7 +67,7 @@ export function StudioDownload({ draft, headingRef, onDownload, onNew, onEdit, o
         <p className="ers-download-state"><Icons.Shield size={13} aria-hidden="true" /> Onaylı kurumsal rapor</p>
         <h3 ref={headingRef} tabIndex={-1}>{draft.rapor.baslik || DEFAULT_REPORT_TITLE}</h3>
         <button ref={downloadButton} type="button" className="ers-generate ers-download-button" onClick={download}
-          disabled={draft.durum !== 'onaylandi'} aria-disabled={state.busy || undefined}>
+          disabled={!verified || draft.durum !== 'onaylandi'} aria-disabled={state.busy || undefined}>
           {state.busy ? <span className="ers-save-spinner" aria-hidden="true" /> : <Icons.Download size={16} aria-hidden="true" />}
           <span>{downloadLabel}</span>
         </button>
@@ -96,11 +96,11 @@ export function StudioDownload({ draft, headingRef, onDownload, onNew, onEdit, o
         </ul>
       </div>
     </aside>
-    <StageActions>
+    {verified && <StageActions>
       <button type="button" className="btn" onClick={(event) => {
         if (window.confirm('Metni düzenlerseniz mevcut onay düşer ve rapor yeniden incelenip onaylanmalıdır. Devam edilsin mi?')) onEdit(event);
       }}><Icons.Edit size={14} aria-hidden="true" /> Düzenlemeye dön</button>
       <button type="button" className="btn" onClick={onNew}><Icons.Plus size={14} aria-hidden="true" /> Yeni rapor yapılandır</button>
-    </StageActions>
+    </StageActions>}
   </div>;
 }

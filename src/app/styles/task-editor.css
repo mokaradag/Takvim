@@ -279,7 +279,7 @@
 
 /* Dar kalan plan sütununda seçili ilişki adı ve kaldırma düğmesi görünür kalır. */
 @container composer-plan (width <= 540px) {
-  .rel-item { grid-template-columns: minmax(0, 1fr) 126px 28px; }
+  .composer-plan .rel-item { grid-template-columns: minmax(0, 1fr) 126px 28px; }
 
   .rel-name { grid-column: 1 / 3; }
 

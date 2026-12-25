@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { mountDom } from './helpers/clientDomHarness.mjs';
 import { selectPlanHygiene } from '../src/features/dashboard/planHealth.js';
 import {
-  cycleTimes, deliveryDelays, labelTotals, monthlyMeasures, periodMeasures, projectScorecard, riskByState
+  cycleTimes, deliveryDelays, labelTotals, monthlyMeasures, periodMeasures, projectScorecard, reportHeadline, riskByState
 } from '../src/features/reports/reportMetrics.js';
 
 const { REPORT_VIEWS } = await import('../src/features/reports/reportViews.jsx');
@@ -249,4 +249,49 @@ test('takvimde bulunmayan tarih zamanında teslim veya çevrim üretmez', () => 
   const tasks = [done('eksik', { actualFinish: '2026-09-10', targetFinish: 'bozuk', actualStart: '2026-02-30' })];
   assert.equal(periodMeasures(tasks, TODAY).onTime.rate, null);
   assert.equal(periodMeasures(tasks, TODAY).cycle.average, null);
+});
+
+test('karne ve ilgi sırası yalnız aynı plan kümesiyle karşılaştırır, kısmi görünüm başarı sayılmaz', () => {
+  const tasks = [work('bugün', { targetFinish: '2026-09-20' }), done('tarihsiz'),
+    done('kısmi', { projectId: 'k', targetFinish: '2026-09-25' })];
+  const projects = [{ id: 'k', accessLevel: 'PARTIAL' }];
+  const home = { tasks, projects, today: TODAY };
+  for (const view of [REPORT_VIEWS.scorecard, REPORT_VIEWS.attention]) {
+    const { rows } = view.select(home);
+    const full = rows.find((row) => row.id === 'p1');
+    assert.deepEqual([full.progress, full.expected, full.gap], [0, 100, -1]);
+    assert.equal(rows.find((row) => row.id === 'k').gap, null);
+  }
+  assert.equal(REPORT_VIEWS.attention.select(home).rows[0].id, 'p1');
+  assert.match(reportHeadline(tasks, TODAY, projects), /Kısmi/);
+  assert.match(reportHeadline(tasks, TODAY, [], true), /eksik/);
+  assert.equal(projectScorecard([tasks[1]], TODAY)[0].progress, null);
+});
+
+test('ileri tarih eksik tarihten ayrılır ve uzun çevrim geçmişi çağrı sınırına takılmaz', () => {
+  const future = done('sonra', { actualFinish: '2026-09-21' });
+  assert.equal(periodMeasures([future, done('eksik')], TODAY).future, 1);
+  const task = done('ölçülen');
+  const cycles = Array(140000).fill({ task, days: 4 });
+  cycles[0] = { task, days: 1 };
+  const { cycle } = periodMeasures(Array(cycles.length).fill(task), TODAY, { cycles, delays: [] });
+  assert.deepEqual([cycle.shortest, cycle.longest, cycle.items.length], [1, 4, cycles.length]);
+});
+
+test('birim paydasında boşta olan ekip üyesi kalır, eğik çizgili kurumsal yollar ayrılır', () => {
+  const member = (id, directorate, department) => ({ id, name: id, organization: { directorate, department, unit: 'Ofis' } });
+  const people = [member('a', 'X / Y', 'Z'), member('b', 'X / Y', 'Z'), member('c', 'X', 'Y / Z'), member('d', 'X', 'Y / Z')];
+  const tasks = [work('iş', { assigneeIds: ['a', 'c'], sorumlu: ['a', 'c'] })];
+  const { rows } = REPORT_VIEWS.units.select({ tasks, people, today: TODAY, focus: 'team', teamIds: new Set(['a', 'b', 'c']) });
+  assert.deepEqual(rows.map((row) => row.people).sort(), [1, 2]);
+  assert.equal(new Set(rows.map((row) => row.name)).size, 2);
+});
+
+test('kapsam dışındaki kısmi öncül eksik ağı geçersiz bağ olarak göstermez', () => {
+  const task = work('iş', { deps: ['öncül'] });
+  const projects = [{ id: 'k', accessLevel: 'PARTIAL' }];
+  const model = REPORT_VIEWS.dependencies.select({ tasks: [task], today: TODAY, projects,
+    workspaceTasks: [task, work('öncül', { projectId: 'k' })] });
+  assert.equal(model.incomplete, 1);
+  assert.match(REPORT_VIEWS.dependencies.finding(model), /değerlendirilemiyor/);
 });

@@ -618,6 +618,11 @@
   min-width: 0;
 }
 
+.task-history-list .activity-project {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .task-history-list p {
   margin: 0;
   padding-top: 3px;

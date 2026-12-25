@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { DEFAULT_CALENDAR_ID, createActualStack } from './helpers/actualStack.mjs';
+import { taskCreationPreview, executeTaskCreation } from '../src/state/taskCreationPolicy.js';
 import { canResolveTaskAssignee } from '../src/state/appState.js';
 import {
   canAssignTasksInProject,
@@ -84,7 +85,7 @@ function newTask(id = TASK_B, overrides = {}) {
   };
 }
 
-test('istemci tek merkezi modelle PARTIAL projede dar sorumlu oluşturma kapsamını açar', () => {
+test('istemci tek merkezi modelle PARTIAL projede dar sorumlu oluşturma kapsamını açar', async () => {
   const project = { id: PROJECT_P, accessLevel: 'PARTIAL', name: 'Proje P' };
   const state = {
     projects: [project],
@@ -108,6 +109,15 @@ test('istemci tek merkezi modelle PARTIAL projede dar sorumlu oluşturma kapsam�
   const removed = { ...state, tasks: [{ ...state.tasks[0], isCurrentUserAssignee: false }] };
   assert.equal(taskCreationScopeInProject(removed, PROJECT_P), null);
   assert.deepEqual(taskAssignableProjects(removed), []);
+  assert.equal(taskCreationPreview(removed, PROJECT_P, '2026-08-20'), null);
+  for (const offset of [1, 14]) {
+    const input = { projectId: PROJECT_P, plannedStart: '2026-08-20' };
+    const preview = taskCreationPreview({ ...state, defaultTaskFinishOffset: offset }, PROJECT_P, input.plannedStart);
+    const { created } = await executeTaskCreation({ state, id: TASK_C, offset, input,
+      mutate: async (_, action) => ({ ok: true, value: { taskUpserts: [action().task] } }) });
+    assert.equal(preview.targetFinish, created.targetFinish);
+    assert.deepEqual(preview.assigneeIds, [String(ASSIGNEE)]);
+  }
 });
 
 test('yeni görev penceresi ve proje seçicisi aynı merkezi uygunluk listesini kullanır', () => {
@@ -216,4 +226,22 @@ test('işlemden önce yetkili sorumluluk kaldırılırsa eski istemci isteği su
   } finally {
     await stack.dispose();
   }
+});
+
+test('karşılama atama yetkili projede yöneticinin yerine kapsamdaki üyeyi ve kayıtlı termini gösterir', async () => {
+  const state = { projects: [], assignableProjects: [{ id: PROJECT_P, accessLevel: 'ASSIGN', name: 'Atama' }],
+    currentUser: { id: String(OWNER), name: 'Yönetici' }, session: { dataMode: 'actual' }, isExecutive: true,
+    assignmentScopeSicils: [ASSIGNEE], people: [{ id: String(ASSIGNEE), name: 'Üye' }], tasks: [] };
+  const input = { projectId: PROJECT_P, plannedStart: '2026-08-20' };
+  const dates = new Set();
+  for (const offset of [1, 14]) {
+    const preview = taskCreationPreview({ ...state, defaultTaskFinishOffset: offset }, PROJECT_P, input.plannedStart);
+    const { created } = await executeTaskCreation({ state, id: TASK_C, offset, input,
+      mutate: async (_, action) => ({ ok: true, value: { taskUpserts: [action().task] } }) });
+    assert.deepEqual(preview.sorumlu, ['Üye']);
+    assert.deepEqual(preview.assigneeIds, created.assigneeIds);
+    assert.equal(preview.targetFinish, created.targetFinish);
+    dates.add(preview.targetFinish);
+  }
+  assert.equal(dates.size, 2);
 });

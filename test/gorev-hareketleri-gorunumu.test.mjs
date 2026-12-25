@@ -255,3 +255,48 @@ test('yetki ve görev sırası değişince arama ve açık geçmiş korunur, tam
   assert.equal(search().value, '');
   assert.equal(document.querySelector('.task-history'), null);
 });
+
+test('ekleme süzgeci korur, eş sorumlu kaybı ve tam yetkili projeden çıkış geçmişi kapatır', async (t) => {
+  const task = { projectId: 'p', id: 'gorev', assigneeIds: ['a', 'b'] };
+  const state = { session: { dataMode: 'actual', currentUser: { id: 'a' } },
+    projects: [{ id: 'p', accessLevel: 'FULL' }], tasks: [task], people: [{ id: 'a' }, { id: 'b' }] };
+  t.mock.method(globalThis, 'fetch', async (url) => Response.json(answer(new URL(String(url), 'http://localhost'))));
+  const view = mountDom(TaskActivitiesView, {}, state);
+  t.after(() => view.unmount());
+  const search = () => view.host.querySelector('[aria-label="Görev adına göre ara"]');
+  enter(search(), 'Donanım');
+  await wait();
+  click(button('Donanım teslimi', view.host));
+  state.tasks = [...state.tasks, { projectId: 'p', id: 'ek' }];
+  view.render({});
+  assert.ok(document.querySelector('.task-history'));
+  for (const change of [{ tasks: [{ ...task, assigneeIds: ['a'] }, state.tasks[1]] },
+    { people: [{ id: 'a' }] }, { tasks: state.tasks.slice(1) }]) {
+    Object.assign(state, change);
+    view.render({});
+    assert.equal(search().value, 'Donanım');
+    assert.equal(document.querySelector('.task-history'), null);
+    assert.doesNotMatch(view.host.textContent, /Ayşe Kaya/);
+    await wait();
+    click(button('Donanım teslimi', view.host));
+  }
+});
+
+test('tam erişim kısmiye indikten sonra geciken yanıt kimlikleri geri getirmez', async (t) => {
+  const state = { session: { dataMode: 'actual', currentUser: { id: 'a' } },
+    projects: [{ id: 'p', accessLevel: 'FULL' }], tasks: [] };
+  const old = Promise.withResolvers();
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const data = answer(new URL(String(url), 'http://localhost'));
+    if (state.projects[0].accessLevel === 'FULL') { await old.promise; return Response.json(data); }
+    return Response.json({ ...data, items: [] });
+  });
+  const view = mountDom(TaskActivitiesView, {}, state);
+  t.after(() => view.unmount());
+  await wait();
+  state.projects = [{ id: 'p', accessLevel: 'PARTIAL' }];
+  view.render({});
+  old.resolve();
+  await wait();
+  assert.doesNotMatch(view.host.textContent, /Ayşe Kaya/);
+});

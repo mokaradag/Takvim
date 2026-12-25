@@ -7,9 +7,13 @@ export const revalidate = 0;
 
 export async function GET(request) {
   try {
-    return Response.json(
-      await queryTaskActivities(Object.fromEntries(new URL(request.url).searchParams), { signal: request.signal }),
-      { headers: { 'cache-control': 'no-store' } }
-    );
-  } catch (error) { return safeErrorResponse(error); }
+    const input = Object.fromEntries(new URL(request.url).searchParams);
+    const data = await queryTaskActivities(input, { signal: request.signal });
+    return Response.json(data, { headers: { 'cache-control': 'no-store' } });
+  } catch (error) {
+    if (request.signal?.aborted && (error === request.signal.reason || error?.code === 'ECANCEL')) {
+      return new Response(null, { status: 499, headers: { 'cache-control': 'no-store' } });
+    }
+    return safeErrorResponse(error);
+  }
 }

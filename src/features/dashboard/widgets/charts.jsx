@@ -24,6 +24,16 @@ export function TrendChart({ model }) {
   const y = (value) => top + plot - (value / ticks.at(-1)) * plot;
   const center = (index) => left + (index + 0.5) * step;
   const line = weeks.map((week, index) => `${index ? 'L' : 'M'}${center(index)} ${y(week.done.length)}`).join('');
+  const lastLabel = 'Son 7 gün';
+  let labelEdge = width - textWidth(lastLabel) - 8;
+  const labels = weeks.map(() => '');
+  for (let index = weeks.length - 3; index >= 0; index -= 2) {
+    const label = fmtAxisDate(weeks[index].end);
+    const half = textWidth(label) / 2;
+    if (center(index) + half > labelEdge || center(index) - half < left - 6) continue;
+    labels[index] = label;
+    labelEdge = center(index) - half - 8;
+  }
   const asLine = widgetStyle === 'levha';
   const bar = asLine ? Math.min(14, step * 0.3) : Math.min(34, step * 0.56);
   return (
@@ -50,7 +60,7 @@ export function TrendChart({ model }) {
                   : week.done.length > 0 && <path d={roundedColumn(x - bar / 2, doneY, bar, top + plot - doneY, widgetStyle === 'karo' ? 7 : 2)} className={`viz-column${last ? ' is-last' : ''}`} />}
                 <line x1={x - bar / 2 - 4} x2={x + bar / 2 + 4} y1={dueY} y2={dueY} className="viz-target" />
                 {last && week.done.length > 0 && <text x={x} y={above - 8} className="viz-value">{week.done.length}</text>}
-                <text x={last ? width : x} y={height - 6} className={last ? 'is-last is-end' : undefined}>{last ? 'Son 7 gün' : (weeks.length - 1 - index) % 2 === 0 ? fmtAxisDate(week.end) : ''}</text>
+                <text x={last ? width : x} y={height - 6} className={last ? 'is-last is-end' : undefined}>{last ? lastLabel : labels[index]}</text>
               </g>
             );
           })}
@@ -171,14 +181,14 @@ function textWidth(text) {
 }
 
 /** Ad, noktasının yanında dört yönden boş olana yazılır; yer yoksa ipucu ve tablo taşır. */
-function placeLabels(projects, { x, y, left, right, narrow }) {
+function placeLabels(projects, { x, y, left, right, narrow, bottom }) {
   const taken = projects.map((project) => ({ y: y(project.progress) + 4, from: x(project.expected) - 8, to: x(project.expected) + 8 }));
   return projects.filter((project) => !narrow || project.health === 'risk').flatMap((project) => {
     const cx = x(project.expected);
     const cy = y(project.progress);
     const width = textWidth(project.name) + 2;
     const spots = [[cx + 12, 4], [cx - 12 - width, 4], [cx - width / 2, 22], [cx - width / 2, -14]];
-    const spot = spots.find(([from, dy]) => from > left && from + width <= right
+    const spot = spots.find(([from, dy]) => cy + dy > 28 && cy + dy < bottom && from > left && from + width <= right
       && !taken.some((box) => Math.abs(box.y - cy - dy) < 14 && box.from < from + width && box.to > from));
     if (!spot) return [];
     taken.push({ y: cy + spot[1], from: spot[0], to: spot[0] + width });
@@ -193,11 +203,9 @@ function healthPoints(rows) {
   // Sıralama risk düzeyine göredir. Kısmi erişim tam proje hükmü vermez.
   for (const row of rows) {
     const key = [row.expected, row.progress].join('/');
-    if (!points.has(key)) points.set(key, { ...row, members: [], overdue: [], items: [] });
+    if (!points.has(key)) points.set(key, { ...row, members: [] });
     const point = points.get(key);
     point.members.push(row);
-    point.overdue.push(...row.overdue);
-    point.items.push(...row.items);
   }
   return Array.from(points.values(), (point) => ({
     ...point,
@@ -227,9 +235,9 @@ export function HealthChart({ model }) {
           <line x1={left} x2={width - 12} y1={y(0)} y2={y(0)} className="viz-base" />
           {[0, peak / 2, peak].map((value) => <text key={value} x={left - 8} y={y(value) + 4} className="is-end">%{value}</text>)}
           <text x={width - 12} y={height - 8} className="is-end">%{peak}</text>
-          <text x={x(0)} y={height - 8} className="is-start">Plana göre bitmesi gereken</text>
-          <text x={x(0) + 8} y={y(peak) + 6} className="is-start">Tamamlanan</text>
-          {placeLabels(rows, { x, y, left, right: width, narrow }).map((label) => <text key={label.project.id} x={label.x} y={label.y} className="is-start is-name">{label.project.name}</text>)}
+          <text x={x(0)} y={height - 8} className="is-start">{narrow ? 'Plan' : 'Plana göre bitmesi gereken'}</text>
+          <text x={x(0) + 8} y={y(peak) + 6} className="is-start">{narrow ? 'Biten' : 'Tamamlanan'}</text>
+          {placeLabels(rows, { x, y, left, right: width, narrow, bottom: y(0) + 6 }).map((label) => <text key={label.project.id} x={label.x} y={label.y} className="is-start is-name">{label.project.name}</text>)}
         </svg>
         {rows.map((row) => {
           const multi = row.members.length > 1;
@@ -299,6 +307,16 @@ export function DensityChart({ model }) {
   const peak = Math.max(4, ...days.map((day) => day.items.length));
   const plot = Math.max(40, height - 46);
   const bar = Math.min(26, step * 0.62);
+  let nextLabel = 0;
+  const labels = days.map(({ date }, index) => {
+    if (index && date.getDay() !== 1) return null;
+    const label = +date === +today ? 'Bugün' : fmtAxisDate(date);
+    const start = index * step + 2;
+    const end = start + textWidth(label);
+    if (start < nextLabel || end > width) return null;
+    nextLabel = end + 8;
+    return label;
+  });
   return (
     <div className="viz" ref={ref}>
       {width > 0 && <>
@@ -314,7 +332,7 @@ export function DensityChart({ model }) {
                 {monday && index > 0 && <line x1={index * step} x2={index * step} y1="8" y2={22 + plot} className="viz-grid" />}
                 {barHeight > 0 && <path d={roundedColumn(x - bar / 2, 22 + plot - barHeight, bar, barHeight, 4)} className={`viz-column is-plan${busiest ? ' is-last' : ''}`} />}
                 {busiest && <text x={x} y={16 + plot - barHeight} className="viz-value">{day.items.length}</text>}
-                {monday && <text x={index * step + 2} y={height - 6} className="is-start">{+day.date === +today ? 'Bugün' : fmtAxisDate(day.date)}</text>}
+                {labels[index] && <text x={index * step + 2} y={height - 6} className="is-start">{labels[index]}</text>}
               </g>
             );
           })}
@@ -386,7 +404,8 @@ export function useScrub(points, plot, start = points.length - 1) {
       style: { left: plot.left, right: 8 },
       onPointerMove: move,
       onPointerDown: move,
-      onPointerLeave: () => setSelected(null),
+      onPointerLeave: (event) => { if (event.pointerType !== 'touch') setSelected(null); },
+      onPointerCancel: () => setSelected(null),
       onBlur: () => setSelected(null),
       onKeyDown: (event) => {
         if (!points.length) return;
@@ -611,7 +630,7 @@ export function UrgencyMatrix({ model }) {
 export function SlipChart({ model, large }) {
   const { openTask } = useHome();
   const slips = useMemo(() => model.slips.filter((row) => row.slipDays !== 0), [model.slips]);
-  const { ref, rows } = useFit(slips, { rowHeight: 40, fallback: 6, large });
+  const { ref, rows } = useFit(slips, { rowHeight: (width) => width <= 380 ? 48 : 40, fallback: 6, large });
   const peak = Math.max(1, ...rows.map((row) => Math.abs(row.slipDays)));
   if (!rows.length) {
     const text = !model.slips.length

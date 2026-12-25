@@ -1,13 +1,14 @@
 'use client';
 import { useMemo } from 'react';
+import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { DataTable } from '../../components/DataTable.jsx';
 import { Icons } from '../../components/icons.jsx';
 import { HoverListCard } from '../../components/ui-extras.jsx';
 import { StatusIcon } from '../../components/ui.jsx';
-import { orgKeyParentLabel } from '../../domain/organization/organizationHierarchy.js';
+import { ORGANIZATION_PATH_SEPARATOR, orgKeyParentLabel } from '../../domain/organization/organizationHierarchy.js';
 import { diffDays, fmt, fmtAxisDate, fmtISO } from '../../scheduling/dates/index.js';
 import { taskCompletionDate } from '../../scheduling/metrics/index.js';
-import { HEALTH_LABELS, isLate, isOpen, percent, partialProjectIds, projectHealth } from '../dashboard/homeMetrics.js';
+import { HEALTH_LABELS, isLate, isOpen, percent, projectComparison } from '../dashboard/homeMetrics.js';
 import { sortByDue } from '../dashboard/horizon.js';
 import { UrgencyMatrix, bandPath, linePath, linePlot, PlotGrid, ScrubTip, useScrub } from '../dashboard/widgets/charts.jsx';
 import { HOME_VIEWS, count, share, text } from '../dashboard/widgets/index.jsx';
@@ -52,7 +53,8 @@ const MEASURE_PICKERS = {
 };
 
 const measureCards = ({ measures, months }) => {
-  const { completion, onTime, cycle, open } = measures;
+  const { completion, onTime, cycle, open, future } = measures;
+  const excluded = future ? ` · ${future} ileri tarihli bitiş hariç` : '';
   return [
     {
       id: 'completion', label: 'Tamamlama oranı', value: completion.rate == null ? null : `%${completion.rate}`,
@@ -62,14 +64,14 @@ const measureCards = ({ measures, months }) => {
     },
     {
       id: 'onTime', label: 'Zamanında teslim', value: onTime.rate == null ? null : `%${onTime.rate}`,
-      note: onTime.total ? `${onTime.onTime} / ${onTime.total} teslim` : 'Termini ve bitişi bilinen teslim yok',
+      note: (onTime.total ? `${onTime.onTime} / ${onTime.total} teslim` : 'Ölçülebilir teslim yok') + excluded,
       list: 'Zamanında teslim edilen görevler', items: onTime.items,
       spark: { values: months.map((row) => row.onTime), format: (value) => `%${value}` },
       about: 'Termininde ya da daha erken biten işlerin payı. Termini veya gerçekleşen bitişi bilinmeyen iş sayılmaz.'
     },
     {
       id: 'cycle', label: 'Ortalama çevrim süresi', value: cycle.average == null ? null : cycle.average, unit: 'gün',
-      note: cycle.average == null ? 'Başlangıcı ve bitişi bilinen iş yok' : `En kısa ${cycle.shortest}, en uzun ${cycle.longest} gün`,
+      note: (cycle.average == null ? 'Ölçülebilir çevrim yok' : `En kısa ${cycle.shortest}, en uzun ${cycle.longest} gün`) + excluded,
       list: 'Süresi ölçülen işler', items: cycle.items, ordered: true,
       spark: { values: months.map((row) => row.cycle), format: (value) => `${value} gün` },
       about: `Gerçekleşen başlangıçtan gerçekleşen bitişe geçen takvim günü; iki gün de sayılır.${cycle.excluded ? ` Tarihleri eksik, ters veya ileri olan ${cycle.excluded} tamamlanmış iş ortalamaya girmez.` : ''}`
@@ -101,6 +103,7 @@ function MeasureStrip({ model }) {
             key={card.id}
             childIsTrigger
             wrapperClass="number-card-wrap"
+            canOpen={() => !document.querySelector('.reports-module .task-org-overflow[open]')}
             title={card.list}
             items={card.preview}
             limit={8}
@@ -208,12 +211,13 @@ const EXPANDED_ROWS_PAGE_SIZE = 50;
 function TaskRows({ rows: all, large, empty, line }) {
   const paginate = large && all.length > EXPANDED_ROWS_PAGE_SIZE;
   const paged = useTaskTablePagination(all, paginate, EXPANDED_ROWS_PAGE_SIZE);
-  const { ref, rows } = useFit(paginate ? paged.rows : all, { rowHeight: 46, fallback: 6, large });
+  const autoHeight = useMediaQuery('(max-width: 760px)');
+  const { ref, rows } = useFit(paginate ? paged.rows : all, { rowHeight: (width) => width <= 380 ? 92 : 46, fallback: 6, large, autoHeight });
   if (!all.length) return <EmptyNote>{empty}</EmptyNote>;
   return (
     <div className="widget-fill" ref={ref}>
       {rows.map(line)}
-      {paginate && <TaskTablePagination page={paged.page} pageCount={paged.pageCount} setPage={paged.setPage} />}
+      {paginate && <TaskTablePagination keepFocus page={paged.page} pageCount={paged.pageCount} setPage={paged.setPage} />}
     </div>
   );
 }
@@ -257,7 +261,8 @@ function disambiguateProjectNames(entries) {
 }
 
 function ProgressTrack({ row }) {
-  return <span className="progress-track" aria-hidden="true"><i style={{ width: `${row.progress}%` }} /><u style={{ left: `${row.expected}%` }} /></span>;
+  if (row.progress == null) return unknown;
+  return <span className="progress-track" aria-hidden="true"><i style={{ width: `${row.progress}%` }} />{!row.partial && <u style={{ left: `${row.expected}%` }} />}</span>;
 }
 
 /** En çok ilgi isteyen projeler başta; çubuk tamamlananı, dikey çizgi plana göre olması gerekeni gösterir. */
@@ -279,7 +284,7 @@ function AttentionList({ model, large }) {
               <b>{displayName}</b>
               <em className={row.overdue.length ? 'is-late' : undefined}>{row.overdue.length ? `${row.overdue.length} geciken` : row.partial ? 'Kısmi görünüm' : 'Gecikme yok'}</em>
               <ProgressTrack row={row} />
-              <span className="sr-only">Tamamlanan yüzde {row.progress}, plana göre yüzde {row.expected}, {statusLabel}</span>
+              <span className="sr-only">{row.progress != null && `Tamamlanan yüzde ${row.progress}, `}{row.gap != null && `plana göre yüzde ${row.expected}, `}{statusLabel}</span>
             </button>
           </li>
         );
@@ -294,20 +299,20 @@ const unknown = <span className="is-quiet" aria-label="Hesaplanamıyor">—</spa
 function Scorecard({ model }) {
   const { today, projects = [] } = useHome();
   const openDetail = useOpenDetail();
-  const names = useMemo(() => {
+  const { names, codes } = useMemo(() => {
     const merged = new Map();
     for (const project of projects) {
       merged.set(String(project.id), { id: String(project.id), name: project.name || project.code || String(project.id), code: project.code });
     }
     for (const row of model.rows) {
-      merged.set(String(row.id), { id: String(row.id), name: row.name, code: row.code });
+      merged.set(String(row.id), { id: String(row.id), name: row.name, code: row.code || merged.get(String(row.id))?.code });
     }
-    return disambiguateProjectNames([...merged.values()]);
+    return { names: disambiguateProjectNames([...merged.values()]), codes: merged };
   }, [projects, model.rows]);
   if (!model.rows.length) return <EmptyNote missing>Bu kapsamda proje yok.</EmptyNote>;
   const columns = [
     {
-      key: 'name', label: 'Proje', type: 'multi', value: (row) => row.id, sortValue: (row) => names.get(String(row.id)) || row.name, options: (id) => ({ label: names.get(String(id)) || 'Seçili proje' }),
+      key: 'name', label: 'Proje', type: 'multi', value: (row) => row.id, sortValue: (row) => names.get(String(row.id)) || row.name, options: (id) => ({ label: names.get(String(id)) || 'Seçili proje', keywords: [codes.get(String(id))?.code].filter(Boolean) }),
       render: (row) => (
         <button type="button" className="table-name" onClick={(event) => openDetail(names.get(String(row.id)) || row.name, row.items, { current: event.currentTarget }, projectFinder(row, (next) => next.items))}>
           <span><b>{row.name}</b>{row.code && <small>{row.code}</small>}</span>
@@ -330,8 +335,8 @@ function Scorecard({ model }) {
         : <span className="is-quiet">0</span>)
     }),
     {
-      key: 'progress', label: 'İlerleme', title: 'Tamamlanan görev payı; dikey çizgi plana göre olması gereken', type: 'number', unit: '%', firstSort: 'desc', className: 'is-wide', value: (row) => row.progress,
-      render: (row) => <span className="progress-pair" title={`Tamamlanan ${row.done}/${row.items.length}, plana göre %${row.expected}`}><ProgressTrack row={row} /><span>%{row.progress}</span></span>
+      key: 'progress', label: 'İlerleme', title: 'Planlanan bitişi veya termini olan görevlerde tamamlanma payı ve plan hedefi', type: 'number', unit: '%', firstSort: 'desc', className: 'is-wide', value: (row) => row.progress,
+      render: (row) => row.progress == null ? unknown : <span className="progress-pair" title={`Tamamlanan ${row.comparableDone}/${row.comparableCount}, ${row.partial ? 'kısmi görünüm' : `plana göre %${row.expected}`}`}><ProgressTrack row={row} /><span>%{row.progress}</span></span>
     },
     {
       key: 'gap', label: 'Plana göre', type: 'number', firstSort: 'asc', align: 'number', value: (row) => row.gap,
@@ -402,7 +407,9 @@ function disambiguateUnitRows(rows) {
   return rows.map((row) => {
     if (counts.get(row.name) <= 1) return row;
     const parent = row.id && row.id !== '—' ? orgKeyParentLabel(row.id, 'unit') : '';
-    return parent ? { ...row, name: `${row.name} (${parent})` } : row;
+    const path = row.id.split(ORGANIZATION_PATH_SEPARATOR).slice(0, -1);
+    const label = path.some((part) => part.includes(' / ')) ? path.map((part) => JSON.stringify(part)).join(' / ') : parent;
+    return label ? { ...row, name: `${row.name} (${label})` } : row;
   });
 }
 
@@ -569,10 +576,9 @@ export const REPORT_VIEWS = Object.freeze({
     View: AttentionList,
     fluid: true,
     select: ({ tasks, today, projects }) => {
-      const partialIds = partialProjectIds(projects);
-      const rows = projectHealth(tasks, today)
-        .map((row) => ({ ...row, partial: partialIds.has(String(row.id)) }))
-        .sort((left, right) => (right.overdue.length / right.items.length) - (left.overdue.length / left.items.length)
+      const rows = projectComparison(tasks, today, projects)
+        .sort((left, right) => Number(left.partial) - Number(right.partial)
+          || (right.overdue.length / right.items.length) - (left.overdue.length / left.items.length)
           || right.overdue.length - left.overdue.length
           || left.name.localeCompare(right.name, 'tr'));
       return { rows };

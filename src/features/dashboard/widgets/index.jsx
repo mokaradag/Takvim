@@ -1,10 +1,11 @@
 'use client';
+import { depId } from '../../../scheduling/dependencies/index.js';
 import { StatusIcon } from '../../../components/ui.jsx';
 import { diffDays, endOfWeek, fmt, fmtAxisDate, fmtISO, parseDate } from '../../../scheduling/dates/index.js';
 import { notificationCenterCounts, notificationCenterItems } from '../../notifications/notificationCenterItems.js';
 import {
   URGENCY_BANDS, availablePeople, baselineSlips, deliveryDensity, dependencyRisks, floatRanking, isLate, isOpen,
-  labelBreakdown, nextRecurrences, numberCards, onTimeDelivery, openMilestones, percent, planCurve, planStanding, projectHealth, startingSoon,
+  labelBreakdown, nextRecurrences, numberCards, onTimeDelivery, openMilestones, percent, planCurve, planStanding, projectHealth, projectComparison, startingSoon,
   loadBreakdown, partialProjectIds, teamLoad, todayPlan, unitLoad, urgencyMatrix, weeklyDeliveries
 } from '../homeMetrics.js';
 import { selectOverdueAging, selectPlanHygiene } from '../planHealth.js';
@@ -276,7 +277,7 @@ export const HOME_VIEWS = Object.freeze({
   units: {
     View: UnitChart,
     select: (home) => {
-      const { rows, hiddenAssignedCount } = assignedLoad(home);
+      const { rows, hiddenAssignedCount } = loadBreakdown(home.tasks, home.people, home.today, home.focus === 'team' ? home.teamIds : null);
       return { rows: unitLoad(rows), hiddenAssignedCount };
     },
     finding: ({ rows, hiddenAssignedCount }) => {
@@ -309,17 +310,9 @@ export const HOME_VIEWS = Object.freeze({
   },
   health: {
     View: HealthChart,
-    select: ({ tasks, today, projects }) => {
-      const partial = partialProjectIds(projects);
-      return { rows: projectHealth(tasks, today).map((row) => ({
-        ...row,
-        partial: partial.has(String(row.id)),
-        progress: row.comparableCount ? percent(row.comparableDone, row.comparableCount) : null,
-        expected: row.comparableCount ? percent(row.expectedCount, row.comparableCount) : null
-      })) };
-    },
+    select: ({ tasks, today, projects }) => ({ rows: projectComparison(tasks, today, projects) }),
     finding: planFinding,
-    legend: [['is-behind', 'Planın gerisi'], ['is-risk', 'Riskli'], ['is-watch', 'Dikkat'], ['is-good', 'Yolunda']],
+    legend: [['is-behind', 'Planın gerisi'], ['is-risk', 'Riskli'], ['is-watch', 'Dikkat'], ['is-good', 'Yolunda'], ['is-partial', 'Kısmi görünüm']],
     about: 'Noktalar yalnızca planlanan bitişi veya termini bilinen görevleri karşılaştırır. Karşılaştırılamayan projeler tabloda gösterilir. RAG değerlendirmesi: geciken görev payı %10’a kadar yolunda, %10–30 dikkat, %30 üzeri riskli.',
     table: ({ rows }) => ({
       rows,
@@ -392,15 +385,20 @@ export const HOME_VIEWS = Object.freeze({
     select: (home) => {
       const { open, visible, suppressedCount } = networkScope(home);
       const candidates = open.filter(visible);
-      const risks = dependencyRisks(candidates, home.workspaceTasks.filter(visible), home.today, home.projects, home.calendars);
-      return { risks, suppressedCount, allSuppressed: open.length > 0 && !candidates.length };
+      const network = home.workspaceTasks.filter(visible);
+      const projectByTask = new Map(network.map((task) => [task.id, task.projectId]));
+      const incomplete = candidates.filter((task) => task.deps?.some((link) =>
+        !projectByTask.has(depId(link)) || projectByTask.get(depId(link)) !== task.projectId)).length;
+      const risks = dependencyRisks(candidates, network, home.today, home.projects, home.calendars);
+      return { risks, incomplete, suppressedCount, allSuppressed: open.length > 0 && !candidates.length };
     },
     finding: (model) => {
       if (model.allSuppressed) return 'Bağımlılık ağı bu yetkiyle değerlendirilemiyor';
+      if (model.incomplete && !model.risks.length) return `${model.incomplete} işin bağımlılık ağı değerlendirilemiyor` + networkNote(model);
       const broken = model.risks.filter((risk) => risk.early).length;
       const finding = broken ? `${broken} işte çakışan bağımlılık var`
         : model.risks.length ? `${model.risks.length} açık işin bitmemiş öncülü var` : 'Bitmemiş öncülü olan açık iş yok';
-      return finding + networkNote(model);
+      return finding + networkNote(model) + (model.incomplete ? ` · ${model.incomplete} işin ağı eksik` : '');
     },
     more: ({ risks }) => ({ title: 'Bağımlılık riski olan görevler', items: risks.map((risk) => risk.task) }),
     about: 'Henüz bitmemiş bir işe bağlı görevler. Gün payı, öncülün planlanan bitişi ile işin planlanan başlangıcı arasındadır; geciken öncül bugün bitecekmiş gibi sayılır.'

@@ -81,7 +81,9 @@ test('Görev Hareketleri yalnız etkin paneli esnetir ve satırlar için kaydır
   globalThis[CLIENT_STATE].session = { dataMode: 'actual' };
   const scope = mountComponent(TaskActivitiesView, {});
   t.after(() => scope.unmount());
-  const view = mountComponent(scope.output.type, scope.output.props);
+  const filters = mountComponent(scope.output.type, scope.output.props);
+  t.after(() => filters.unmount());
+  const view = mountComponent(filters.output.type, filters.output.props);
   t.after(() => view.unmount());
   const region = findElement(view.output, (node) => node.props?.role === 'region');
   assert.equal(region.props.tabIndex, 0);

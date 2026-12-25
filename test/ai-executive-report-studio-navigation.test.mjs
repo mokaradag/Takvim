@@ -199,7 +199,7 @@ for (const [title, sourcesEnabled] of [
   });
 });
 
-function studioClient(t, owner, fetcher) {
+function studioClient(t, owner, fetcher, props = {}) {
   t.mock.method(globalThis, 'fetch', fetcher);
   const schedule = globalThis.setTimeout;
   const timeouts = new Set();
@@ -222,7 +222,7 @@ function studioClient(t, owner, fetcher) {
     delete globalThis[CLIENT_STATE];
     delete globalThis.window;
   });
-  wrapper = mountComponent(ExecutiveReportStudio, {});
+  wrapper = mountComponent(ExecutiveReportStudio, props);
   mount();
   const find = (predicate) => findElement(studio.render(), predicate);
   const get = (name) => {
@@ -3595,4 +3595,150 @@ test('süren kendi kaydına dönüşte doğrulama yazımı bekler ve sonraki dü
     await edit('İkinci değişiklik.');
     assert.equal((await readStudioDraft({ draftId, deps })).surum, draft.surum + 2);
   });
+});
+
+test('yeniden doğrulamada yapılandırmayı değiştirmek taslağa dönüşü kilitlemez', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const draft = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const reading = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    let reads = 0;
+    const studio = studioClient(t, 'yapilandirmayi-koru', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [draft] });
+      if (++reads === 2) { reading.resolve(); await release.promise; }
+      return Response.json({ taslak: draft });
+    });
+    await setImmediate();
+    studio.activate(false);
+    studio.activate(true);
+    await waitForDraftRead(reading.promise);
+    studio.select('yapilandir');
+    const form = studio.get('onGenerate');
+    assert.equal(form.hasDraft, false);
+    await form.onChange({ ...form.config, kunye: { ...form.config.kunye, baslik: 'Yeni başlık' } });
+    release.resolve();
+    await setImmediate();
+    assert.equal(studio.stage(), 'yapilandir');
+    assert.equal(studio.get('onGenerate').config.kunye.baslik, 'Yeni başlık');
+    assert.equal(studio.get('onGenerate').hasDraft, true);
+    studio.select('duzenle');
+    await setImmediate();
+    assert.equal(studio.get('onDocChange').draft.kimlik, draft.kimlik);
+  });
+});
+
+test('dönüşte süresi dolan taslak yerine listedeki eski geçerli taslak açılır', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const older = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const newer = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    let expired = false;
+    const studio = studioClient(t, 'onceki-gecerli-belge', async (url) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [newer, older] });
+      if (url.endsWith(newer.kimlik)) return expired ? failureResponse('STUDIO_DRAFT_EXPIRED', 410) : Response.json({ taslak: newer });
+      assert.ok(url.endsWith(older.kimlik));
+      return Response.json({ taslak: older });
+    });
+    await setImmediate();
+    assert.equal(studio.get('onDocChange').draft.kimlik, newer.kimlik);
+    studio.activate(false);
+    expired = true;
+    studio.activate(true);
+    await setImmediate();
+    studio.stage();
+    await setImmediate();
+    assert.equal(studio.get('onDocChange').draft.kimlik, older.kimlik);
+  });
+});
+
+test('dönüş doğrulaması sıradaki inceleme yazımının sürümünü bekler', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    const draft = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    const draftId = draft.kimlik;
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const versions = [];
+    const studio = studioClient(t, 'inceleme-sirasini-koru', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: draftId }] });
+      if (init.method === 'PATCH') {
+        started.resolve();
+        await release.promise;
+        return Response.json({ durum: await saveStudioDraft({ deps, draftId, body: JSON.parse(init.body) }) });
+      }
+      const taslak = await readStudioDraft({ deps, draftId });
+      versions.push(taslak.incelemeSurumu);
+      return Response.json({ taslak });
+    });
+    await setImmediate();
+    studio.select('incele');
+    await setImmediate();
+    const review = studio.get('onReviewed').onReviewed(draft.bolumler[0].kimlik, true, draft.surum);
+    await waitForDraftRead(started.promise);
+    studio.activate(false);
+    studio.activate(true);
+    await setImmediate();
+    assert.equal(versions.length, 1);
+    release.resolve();
+    assert.equal(await review, true);
+    await setImmediate();
+    assert.deepEqual(versions, [draft.incelemeSurumu, draft.incelemeSurumu + 1]);
+  });
+});
+
+for (const background of [false, true]) {
+  test((background ? 'arka planda' : 'ekranda') + ' tamamlanan üretim görüldükten sonra yeniden duyurulmaz', async (t) => {
+    await withStudioStack({}, async ({ deps }) => {
+      t.mock.method(Date, 'now', () => deps.now().getTime());
+      const options = await loadStudioOptions({ deps });
+      const started = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      const events = [];
+      const studio = studioClient(t, 'bildirim-' + background, async (url, init = {}) => {
+        if (url.endsWith('/options')) return Response.json(options);
+        if (init.method === 'POST') {
+          started.resolve();
+          await release.promise;
+          const taslak = await generateStudioDraft({ deps, body: JSON.parse(init.body) });
+          return new Response('event: taslak\ndata: ' + JSON.stringify({ taslak }) + '\n\n', { headers: { 'content-type': 'text/event-stream' } });
+        }
+        if (url.endsWith('/drafts')) return Response.json({ taslaklar: [] });
+        return Response.json({ taslak: await readStudioDraft({ deps, draftId: url.split('/').at(-1) }) });
+      }, { onRunChange: (value) => events.push(value) });
+      await setImmediate();
+      const running = studio.get('onGenerate').onGenerate();
+      await waitForDraftRead(started.promise);
+      if (background) studio.activate(false);
+      release.resolve();
+      await running;
+      studio.stage();
+      if (background) {
+        assert.equal(events.at(-1), 'ready');
+        studio.activate(true);
+        await setImmediate();
+      }
+      assert.ok(studio.get('onDocChange').draft.kimlik);
+      studio.activate(false);
+      assert.equal(events.at(-1), null);
+      assert.equal(events.filter((value) => value === 'ready').length, Number(background));
+    });
+  });
+}
+
+test('Atölye odakla kapalı grubu açmaz, belgeden gelen alan hedefi açar', () => {
+  const config = defaultStudioConfig();
+  const options = { kapsam: { projeler: [] } };
+  const props = { report: studioReportPlan({ config, options }), config, options, now: Date.now(), workshop: true };
+  const view = mountComponent(StudioConfigure, props);
+  try {
+    const group = (panel) => findElement(view.render({ ...props, panel }), (node) => node.type?.name === 'ConfigureGroup').props;
+    const first = group(null);
+    first.onToggle();
+    assert.equal(group({ tab: first.item.id }).open, false);
+    assert.equal(group({ tab: first.item.id, target: 'baslik' }).open, true);
+  } finally { view.unmount(); }
 });

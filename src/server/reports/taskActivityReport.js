@@ -204,7 +204,7 @@ function aggregateActivitySql(statement) {
 }
 
 async function queryWithSignal(req, statement, signal) {
-  if (signal?.aborted) throw new ServerPersistenceError('MUTATION_FAILED', 'İstek iptal edildi.');
+  signal?.throwIfAborted();
   const cancel = () => { try { req.cancel?.(); } catch { /* iptal edilmiş olabilir */ } };
   signal?.addEventListener?.('abort', cancel, { once: true });
   try {

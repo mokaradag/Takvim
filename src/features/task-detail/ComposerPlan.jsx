@@ -37,7 +37,7 @@ export function ComposerPlan({
             canChooseWbs={canChooseWbs}
             note={wbsAtRoot ? 'Seçilmezse görev projenin kök düzeyinde açılır.' : null}
           />
-          {canManageRecurrence && <RecurrenceSection {...shared} tasks={tasks} calendar={calendar} onPrepareSeries={onPrepareSeries} />}
+          {canManageRecurrence && <RecurrenceSection {...shared} staged={generateSeries} tasks={tasks} calendar={calendar} onPrepareSeries={onPrepareSeries} />}
           {canManageStructure && <RelationsSection {...shared} tasks={tasks} wbs={wbs} onUpdateRelatedTask={onUpdateRelatedTask} />}
         </div>
       )}

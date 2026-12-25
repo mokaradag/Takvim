@@ -1,4 +1,5 @@
 import { Icons } from '../../../components/icons.jsx';
+import { businessDate } from '../../../domain/calendar/businessDate.js';
 import { DEFAULT_CALENDAR } from '../../../scheduling/calendars/index.js';
 
 /** Sunucunun hareket türleri: süzgeç adı, cümledeki eylemi ve tablodaki adı. */
@@ -14,7 +15,6 @@ const time = format({ hour: '2-digit', minute: '2-digit' });
 const stamp = format({ day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const day = format({ day: 'numeric', month: 'short', weekday: 'long' });
 const dayWithYear = format({ day: 'numeric', month: 'short', year: 'numeric', weekday: 'long' });
-const key = new Intl.DateTimeFormat('en-CA', { timeZone: DEFAULT_CALENDAR.timezone, year: 'numeric', month: '2-digit', day: '2-digit' });
 
 export const activityTime = (occurredAt) => time.format(new Date(occurredAt));
 export const activityStamp = (occurredAt) => stamp.format(new Date(occurredAt));
@@ -37,7 +37,7 @@ export function groupByDay(items, todayKey) {
   const days = [];
   for (const item of items) {
     const date = new Date(item.occurredAt);
-    const dayKey = key.format(date);
+    const dayKey = businessDate(date);
     if (days.at(-1)?.key !== dayKey) days.push({ key: dayKey, title: dayTitle(date, dayKey, todayKey), items: [] });
     days.at(-1).items.push(item);
   }

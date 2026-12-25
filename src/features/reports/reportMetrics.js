@@ -1,7 +1,7 @@
 import { PRIORITIES, resolvePriority } from '../../domain/constants/index.js';
 import { addDays, diffDays } from '../../scheduling/dates/index.js';
 import { getStatus, taskCompletionDate } from '../../scheduling/metrics/index.js';
-import { byFinishMonth, groupBy, isLate, isOpen, percent, planStanding, projectHealth, partialProjectIds, measuredFinish, measurementDay } from '../dashboard/homeMetrics.js';
+import { byFinishMonth, groupBy, isLate, isOpen, percent, planStanding, projectComparison, partialProjectIds, measuredFinish, measurementDay } from '../dashboard/homeMetrics.js';
 
 /**
  * Raporların saf hesapları.
@@ -52,16 +52,22 @@ export function periodMeasures(tasks, today, shared = null) {
     else onTimeRows.push(row.task);
   }
   const cycles = shared?.cycles ?? cycleTimes(done, today);
-  const days = cycles.map((row) => row.days);
+  const ordered = [...cycles].sort((left, right) => right.days - left.days);
+  const days = ordered.map((row) => row.days);
+  const future = done.filter((task) => {
+    const finish = measurementDay(taskCompletionDate(task));
+    return finish && today && diffDays(finish, today) > 0;
+  }).length;
   return {
+    future,
     completion: { rate: rateOf(done.length, tasks.length), done, total: tasks.length },
     onTime: {
       rate: rateOf(onTimeRows.length, delays.length),
       onTime: onTimeRows.length, total: delays.length, items: onTimeRows, late: lateRows
     },
     cycle: {
-      average: average(days), shortest: Math.min(...days), longest: Math.max(...days),
-      items: [...cycles].sort((left, right) => right.days - left.days).map((row) => row.task),
+      average: average(days), shortest: days.at(-1) ?? null, longest: days[0] ?? null,
+      items: ordered.map((row) => row.task),
       excluded: done.length - cycles.length
     },
     open: { items: open, late: open.filter((task) => isLate(task, today)) }
@@ -166,13 +172,11 @@ export function labelTotals(tasks, today) {
 
 /** Projelerin yan yana karnesi: sağlık, karşılaştırılabilir plana göre fark, zamanında teslim ve çevrim süresi. */
 export function projectScorecard(tasks, today, projects = []) {
-  const partialIds = partialProjectIds(projects);
-  return projectHealth(tasks, today).map((row) => {
+  return projectComparison(tasks, today, projects).map((row) => {
     const delays = deliveryDelays(row.items, today);
     const cycles = cycleTimes(row.items, today);
     return {
       ...row,
-      partial: partialIds.has(String(row.id)),
       onTime: rateOf(delays.filter(({ days }) => days === 0).length, delays.length),
       delivered: delays.length,
       cycle: average(cycles.map(({ days }) => days)),
@@ -183,7 +187,10 @@ export function projectScorecard(tasks, today, projects = []) {
 }
 
 /** Sayfa başındaki tek cümle: planın bugünkü yeri ile gerçekleşen. */
-export function reportHeadline(tasks, today) {
+export function reportHeadline(tasks, today, projects, historyMissing = false) {
+  if (historyMissing) return 'Geçmiş eksik olduğu için plan karşılaştırması yapılamıyor.';
+  const partial = partialProjectIds(projects);
+  if (tasks.some((task) => partial.has(String(task.projectId)))) return 'Kısmi erişim nedeniyle yalnızca görünür görevler gösteriliyor.';
   if (!tasks.length) return 'Bu kapsamda görev yok.';
   const { total, due, done, gap } = planStanding(tasks, today);
   if (!total) return 'Planlanan bitiş tarihi olan görev yok.';

@@ -151,16 +151,15 @@ const undatedDone = (tasks) => tasks.filter((task) => task.status === 'done' && 
 
 /** Dönemin tek cümlelik özeti, kapsamı ve ölçüme girmeyen işler; yanında sayfa seçimi. */
 function ReportHead({ page, onPageChange }) {
-  const { tasks, today } = useHome();
+  const { tasks, today, projects: scope, historyMissing } = useHome();
   const openDetail = useOpenDetail();
-  const activePageRef = useRef(null);
   const projects = new Set(tasks.map((task) => task.projectId)).size;
   const undated = countUnknownCompletionDates(tasks);
   const unplanned = tasks.filter((task) => !task.plannedFinish).length;
   return (
     <>
       <div>
-        <h2>{reportHeadline(tasks, today)}</h2>
+        <h2>{reportHeadline(tasks, today, scope, historyMissing)}</h2>
         <p>
           {tasks.length} görev, {projects} proje
           {undated > 0 && <>
@@ -168,7 +167,7 @@ function ReportHead({ page, onPageChange }) {
             <button
               type="button"
               className="link-button"
-              onClick={() => openDetail('Bitiş tarihi girilmemiş tamamlanan görevler', undatedDone(tasks), activePageRef, (board) => undatedDone(board.tasks))}
+              onClick={(event) => openDetail('Bitiş tarihi girilmemiş tamamlanan görevler', undatedDone(tasks), { current: event.currentTarget }, (board) => undatedDone(board.tasks))}
             >
               {undated} tamamlanan görevin bitiş tarihi yok
             </button>, süre ve teslim oranına girmedi
@@ -182,7 +181,6 @@ function ReportHead({ page, onPageChange }) {
           return (
             <button
               key={item.id}
-              ref={page === item.id ? activePageRef : null}
               type="button"
               className={page === item.id ? 'active' : ''}
               aria-pressed={page === item.id}

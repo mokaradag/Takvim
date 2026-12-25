@@ -167,7 +167,7 @@ export function WorkSection({ task, savedTask = null, wbsOptions, canChooseWbs, 
   );
 }
 
-export function RecurrenceSection({ task, tasks, calendar, isSaving = false, onChange, onPrepareSeries }) {
+export function RecurrenceSection({ staged = false, task, tasks, calendar, isSaving = false, onChange, onPrepareSeries }) {
   // Üretilmiş yinelemelerin DEĞİŞMEZ seri kimlikleri. Sayı tek başına yetmez:
   // panel kaç yinelemenin daha oluşacağını söyleyebilmek için hangi günlerin
   // zaten kalıcılaştığını bilmek zorundadır.
@@ -200,7 +200,7 @@ export function RecurrenceSection({ task, tasks, calendar, isSaving = false, onC
         onChange={(recurrence, alignment) => onChange(alignment
           ? { recurrence, ...alignment }
           : { recurrence })}
-        onGenerate={onPrepareSeries}
+        staged={staged} onGenerate={onPrepareSeries}
         isSaving={isSaving}
       />
     </Section>

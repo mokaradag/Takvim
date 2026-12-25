@@ -30,6 +30,7 @@
   font-weight: 640;
   letter-spacing: -.015em;
   text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .board-head p {
@@ -244,7 +245,10 @@
 .viz-key.is-todo { background: var(--viz-todo); }
 .viz-key.is-late { background: var(--status-overdue); }
 .viz-key.is-behind { background: color-mix(in oklab, var(--status-overdue) 18%, transparent); }
-.viz-key:is(.is-risk, .is-watch, .is-good) { border-radius: 50%; }
+.viz-key.is-partial,
+.viz-mark.is-point.is-partial > button::before { background: var(--text-muted); }
+
+.viz-key:is(.is-risk, .is-watch, .is-good, .is-partial) { border-radius: 50%; }
 .viz-key.is-risk { background: var(--status-overdue); }
 
 .viz-key.is-watch {
@@ -687,7 +691,7 @@ button.person-head:hover b { color: var(--accent-ink); }
   .free-list .person-head small { display: none; }
 }
 
-.milestone-list { overflow: hidden; }
+.milestone-list { flex: 1; min-height: 0; overflow: hidden; }
 
 .milestone-list li {
   display: grid;
@@ -749,7 +753,7 @@ button.person-head:hover b { color: var(--accent-ink); }
   text-align: left;
 }
 
-.hygiene .viz-mark button > span { flex: 1; }
+.hygiene .viz-mark button > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 .hygiene .viz-mark button > b {
   font-weight: 640;
@@ -1138,6 +1142,7 @@ button.person-head:hover b { color: var(--accent-ink); }
 }
 
 .viz-columns .viz-mark {
+  min-width: 0;
   display: flex;
   flex: 1;
 }
@@ -1152,6 +1157,8 @@ button.person-head:hover b { color: var(--accent-ink); }
 }
 
 .viz-columns b {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   min-height: 1.3em;
   font-size: 15px;
   font-weight: 650;
@@ -2102,6 +2109,22 @@ button.person-head:hover b { color: var(--accent-ink); }
 
 /* Kart içi yerleşim pencere genişliğine değil kartın kendi kalan genişliğine göre uyarlanır. */
 @container widget (width <= 380px) {
+  .widget-head { flex-wrap: wrap; }
+  .widget-head > div:first-child { flex-basis: 100%; }
+
+  .milestone-list li {
+    grid-template-columns: 12px minmax(0, 1fr);
+    height: 76px;
+    row-gap: 0;
+  }
+
+  .milestone-list .task-line {
+    grid-column: 1 / -1;
+    flex-wrap: nowrap;
+  }
+
+  .milestone-list .task-line-main { flex-basis: 0; }
+
   .task-line {
     flex-wrap: wrap;
     row-gap: 4px;
@@ -2151,6 +2174,9 @@ button.person-head:hover b { color: var(--accent-ink); }
   }
 
   .viz-slips button > span:first-child { grid-column: 1 / -1; }
+
+  .viz-columns { gap: 3px; }
+  .viz-columns b { font-size: 12px; }
 
   .viz-columns small {
     white-space: normal;

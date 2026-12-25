@@ -1,4 +1,5 @@
 'use client';
+import { selectSuccessors } from './taskSuccessorPolicy.js';
 import { prepareTaskLifecycleIntent } from '../../state/appState.js';
 import { submitAssignmentCoordination } from '../../data/api/assignmentCoordinationClient.js';
 import { NO_ASSIGNMENT_REQUEST } from '../assignment-coordination/useAssignmentRequestDraft.js';
@@ -239,7 +240,7 @@ function TaskEditor({
       <TaskComposer
         {...common}
         task={task}
-        successorCount={edits.size}
+        successorCount={selectSuccessors(task.id, editedTasks).length}
         generateSeries={generateSeries}
         onClose={close(cancelTaskDraft)}
         newTask={newTask}

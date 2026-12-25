@@ -21,7 +21,7 @@ import { planTemplateStartAlignment } from './recurrenceTemplateAlignment.js';
  * bu metnin okunabilir bir yüzüdür. Böylece kural dışa aktarımda ve başka
  * sistemlerle alışverişte standart kalır.
  */
-export function RecurrenceEditor({ task, calendar, occurrenceCount, occurrenceDates, onChange, onGenerate, isSaving = false }) {
+export function RecurrenceEditor({ staged = false, task, calendar, occurrenceCount, occurrenceDates, onChange, onGenerate, isSaving = false }) {
   const rule = normalizeRecurrenceRule(task.recurrence);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
@@ -374,6 +374,7 @@ export function RecurrenceEditor({ task, calendar, occurrenceCount, occurrenceDa
         </div>
       )}
 
+      {staged && !message && <p className="muted" role="status">Görev kaydedildiğinde tekrarlar oluşturulacak.</p>}
       {message && (
         <div className="muted" style={{ fontSize: 11.5, color: message.type === 'error' ? 'var(--status-overdue-ink)' : 'var(--status-done-ink)' }}>
           {message.text}

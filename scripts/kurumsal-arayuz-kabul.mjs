@@ -23,7 +23,7 @@ import {
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
   klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, raporStudyosuGecisleri, raporYapisiAkilliOneri, raporYapisiBolumKaldirma, raporYapisiBuyukYazi, raporYapisiEskimisYerlesim,
   raporYapisiGecersizBaslik, raporYapisiGeriyeUyum, raporYapisiIsaretliIddia, raporYapisiKaynakOturumunaDonus, raporYapisiIstegeBagliKapatma, raporYapisiKaynakAtama, raporYapisiKipDonusu, raporYapisiKlavye, raporYapisiOzelBolumler,
-  raporBilesenleri, raporGorsellestirme, raporKaynakDonusumu, raporKompozisyonDuzenleme, raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum, uretimAkisiKoprusu,
+  raporBilesenleri, raporGorsellestirme, raporKaynakDonusumu, raporKompozisyonDuzenleme, raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, raporPanoEtkilesimi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum, uretimAkisiKoprusu,
   tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
 import { planlamaKarsitligi } from './planlama-kontrast-denetimi.mjs';
@@ -192,6 +192,12 @@ const KUMELER = {
       ['-sistem-azaltilmis', 'light', { tweaks: { animations: true }, hareketAzalt: true }]]) {
       liste.push(senaryo(`rapor-studyosu-gecisleri${ad}`,
         { gorunum: [1440, 900], tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', uretimKoprusu: true, dogrula: raporStudyosuGecisleri, ...ek }));
+    }
+    for (const [genislik, raporVerisi] of [[390, 250], [768, 60], [1300, 60], [1440, 60]]) {
+      liste.push(senaryo(`rapor-pano-etkilesimi-${genislik}`, {
+        gorunum: [genislik, 900], sayfalar: ['rapor'], sentetik: true, dokunmatik: true, raporVerisi,
+        tweaks: { fontScale: genislik === 1440 ? 1 : 1.4 }, dogrula: raporPanoEtkilesimi
+      }));
     }
     for (const genislik of [1016, 1024]) {
       liste.push(senaryo(`rapor-grafik-odagi-${genislik}`,
@@ -469,7 +475,7 @@ async function kabukOlcumu(page) {
 async function hazirla(context, s, url, hatalar) {
   // Karşılama ve günün özeti kabuğu örter; bu koşu sayfaların kendisini ölçer.
   const tweaks = { animations: false, dailyBrief: false, homeFocus: 'projects', theme: s.tema, accent: VURGU_RENKLERI[s.vurgu], ...(s.tweaks || {}) };
-  if (s.sentetik) await sentetikOturum(context);
+  if (s.sentetik) await sentetikOturum(context, s.raporVerisi);
   if (s.logo) await sentetikLogo(context);
   if (s.pusula) await pusulaAcilisiniKaydet(context);
   await context.addInitScript(({ tweaks, kenar, sentetik }) => {

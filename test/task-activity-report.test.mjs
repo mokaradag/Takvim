@@ -324,3 +324,19 @@ test("gizli geçmiş kimliği yetkili kanıt kişi sınırını tüketmez", asyn
     await assert.rejects(readTaskActivityReport(pool, actor, range, undefined, { maxEvidencePeople: 1 }), { number: 51001 });
   } finally { await stack.dispose(); }
 });
+
+test('iptal edilen hareket okuması sunucu hatası üretmez, geçersiz sorgu hata döndürür', async (t) => {
+  const stack = await createActualStack(seed(), { sicil: manager, corporateWbsSource: false });
+  try {
+    const { GET } = await import('../src/app/api/mergen-rota/reports/task-activities/route.js');
+    const url = 'http://localhost/api/mergen-rota/reports/task-activities';
+    const errors = t.mock.method(console, 'error', () => {});
+    const response = await GET(new Request(url, { signal: AbortSignal.abort() }));
+    assert.equal(errors.mock.callCount(), 0);
+    assert.equal(response.status, 499);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(await response.text(), '');
+    assert.equal((await GET(new Request(url + '?page=-2'))).status, 400);
+    assert.equal(errors.mock.callCount(), 1);
+  } finally { await stack.dispose(); }
+});

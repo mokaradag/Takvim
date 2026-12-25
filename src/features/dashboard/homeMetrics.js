@@ -94,6 +94,19 @@ export function projectHealth(tasks, today) {
     || byText(left.name, right.name));
 }
 
+// İki yüzde de aynı karşılaştırılabilir görevlerden üretilir. Kısmi küme proje hükmü vermez.
+export function projectComparison(tasks, today, projects) {
+  const partialIds = partialProjectIds(projects);
+  return projectHealth(tasks, today).map((row) => {
+    const partial = partialIds.has(row.id);
+    return {
+      ...row, partial, gap: partial ? null : row.gap,
+      progress: row.comparableCount ? percent(row.comparableDone, row.comparableCount) : null,
+      expected: row.comparableCount ? percent(row.expectedCount, row.comparableCount) : null
+    };
+  });
+}
+
 /**
  * Bitmemiş öncülü olan görevler. Öncül sayısına tamamlanmış öncüller girmez.
  * Gün payı yalnızca "bitince başla" ilişkisinde ve iki tarih de varken hesaplanır.

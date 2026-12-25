@@ -3,7 +3,7 @@ import { act } from 'react';
 import test from 'node:test';
 
 import { TWEAK_DEFAULTS } from '../src/lib/tweaks-defaults.js';
-import { button, click, enter, mountDom } from './helpers/clientDomHarness.mjs';
+import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
 
 const { TaskDetailOverlay } = await import('../src/features/task-detail/TaskDetailOverlay.jsx');
 const { SettingsView } = await import('../src/features/settings/SettingsView.jsx');
@@ -162,6 +162,16 @@ test('durum, ilerleme, tekrar ve ilişki aynı kayıtla gider; Sade görünüm �
 
   click(button('Sade', flow.view.host));
   assert.match(flow.toggle().textContent, /Devam ediyor.*%40/);
+  assert.match(flow.toggle().textContent, /1 ardıl/);
+  flow.state.tasks = [];
+  flow.render();
+  assert.doesNotMatch(flow.toggle().textContent, /ardıl/);
+  flow.state.tasks = [later];
+  flow.render();
+  assert.match(flow.toggle().textContent, /Tekrarlar hazırlanmış/);
+  click(button('Ayrıntılı', flow.view.host));
+  assert.match(flow.view.host.textContent, /Görev kaydedildiğinde tekrarlar oluşturulacak/);
+  click(button('Sade', flow.view.host));
   await act(async () => { click(button('Oluştur', flow.view.host)); });
   const [input] = flow.saved;
   assert.deepEqual([input.status, input.progress], ['in_progress', 40]);
@@ -302,8 +312,10 @@ test('Ayarlar ve Karşılama aynı tercihi yazar; seçim yapmayan kullanıcıda 
   click(button('Sade', group));
   settings.unmount();
 
+  let finished = 0;
   const welcome = mountDom(WelcomeFlow, {
-    t: TWEAK_DEFAULTS, setTweak, currentUser: people[0], onClose() {}, newTask: { available: true, open: async () => ({ ok: true }) }
+    t: TWEAK_DEFAULTS, setTweak, currentUser: people[0], onClose() { finished += 1; },
+    newTask: { available: true, open: async () => { finished += 1; return { ok: true }; } }
   }, { tasks: [], projects: [], people, currentUser: people[0], assignmentScopeSicils: [], actions: {} });
   t.after(() => welcome.unmount());
   for (let step = 0; step < 3; step += 1) click(button('Devam'));
@@ -311,7 +323,10 @@ test('Ayarlar ve Karşılama aynı tercihi yazar; seçim yapmayan kullanıcıda 
   assert.deepEqual([...options].map((option) => option.checked), [false, true]);
   const preview = welcome.host.querySelector('.stage-task-preview');
   assert.match(preview.textContent, /İş paketi/);
+  key('Enter', options[0]);
   enter(welcome.host.querySelector('.stage-task'), 'Saha raporu');
+  key('Enter', options[1]);
+  assert.equal(finished, 0);
   assert.equal(preview.querySelector('b').textContent, 'Saha raporu');
   click(options[0]);
   assert.deepEqual(written, [['planDetails', false], ['planDetails', false]]);

@@ -272,7 +272,8 @@ export function AvailableList({ model, large }) {
 
 export function MilestoneList({ model, large }) {
   const { today } = useHome();
-  const { ref, rows } = useFit(model.rows, { rowHeight: 46, fallback: 6, large });
+  const autoHeight = useMediaQuery('(max-width: 760px)');
+  const { ref, rows } = useFit(model.rows, { rowHeight: (width) => width <= 380 ? 76 : 46, fallback: 6, large, autoHeight });
   if (!rows.length) {
     return <EmptyNote missing={Boolean(model.undatedCount)}>
       {model.undatedCount
@@ -281,8 +282,8 @@ export function MilestoneList({ model, large }) {
     </EmptyNote>;
   }
   return (
-    <div className="widget-fill" ref={ref}>
-      <ul className="milestone-list">
+    <div className="widget-fill">
+      <ul className="milestone-list" ref={ref}>
         {rows.map(({ task, date }) => <li key={task.id} className={diffDays(date, today) < 0 ? 'is-late' : undefined}><i aria-hidden="true" /><time>{fmtAxisDate(date)}</time><TaskLine task={task} note={diffDays(date, today) < 0 ? `${-diffDays(date, today)} gün geçti` : diffDays(date, today) === 0 ? 'Bugün' : `${diffDays(date, today)} gün`} /></li>)}
       </ul>
       {model.undatedCount > 0 && <p className="activity-note">Tarihi belirlenmemiş {model.undatedCount} açık kilometre taşı bu sıralamaya girmez.</p>}
@@ -323,6 +324,7 @@ export function DependencyChain({ model, large }) {
   const { openTask } = useHome();
   const { ref, rows } = useFit(model.risks, { rowHeight: 62, fallback: 4, large });
   if (!rows.length) {
+    if (model.incomplete) return <EmptyNote missing>Öncül bilgisi eksik veya geçersiz. Bağımlılık ağı değerlendirilemiyor.</EmptyNote>;
     if (model.allSuppressed) return <EmptyNote missing>Bağımlılık ağı bu yetkiyle değerlendirilemiyor.</EmptyNote>;
     if (model.suppressedCount) return <EmptyNote missing>Yetkili ağda bitmemiş öncül yok ({model.suppressedCount} kısmi erişimli proje değerlendirme dışı).</EmptyNote>;
     return <EmptyNote>Bitmemiş öncülü olan açık iş yok.</EmptyNote>;

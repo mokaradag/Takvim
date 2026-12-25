@@ -6,7 +6,7 @@ import { DateInput } from '../../../components/DateInput.jsx';
 import { SearchableSelect } from '../../../components/SearchableSelect.jsx';
 import { useTodayKey } from '../../../hooks/useTodayKey.js';
 import { DEFAULT_CALENDAR } from '../../../scheduling/calendars/index.js';
-import { useReportScopeKey, useTaskActions } from '../../../state/hooks/index.js';
+import { useReportDetailRevision, useReportScopeKey, useTaskActions } from '../../../state/hooks/index.js';
 import { applyOrgSelection, createEmptyOrgFilter, orgLevelOptions } from '../../../domain/organization/organizationHierarchy.js';
 import { TaskOrganizationFilterControls } from '../../tasks/TaskOrganizationFilterControls.jsx';
 import { TaskTablePagination } from '../../tasks/TaskTablePagination.jsx';
@@ -39,8 +39,12 @@ export function TaskActivitiesView(props) {
   return <ActivityScope key={useReportScopeKey()} {...props} />;
 }
 
-function ActivityScope({ active = true, view = 'akis', filterSlot = null }) {
+function ActivityScope(props) {
   const [query, setQuery] = useState(INITIAL);
+  return <ActivityResults key={useReportDetailRevision()} {...props} query={query} setQuery={setQuery} />;
+}
+
+function ActivityResults({ active = true, view = 'akis', filterSlot = null, query, setQuery }) {
   const [openError, setOpenError] = useState(null);
   const [history, setHistory] = useState(null);
   const region = useRef(null);

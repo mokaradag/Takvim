@@ -62,13 +62,15 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
   }, [selected]);
   useEffect(() => { setStatement(null); }, [statementKey]);
   useLayoutEffect(() => {
+    const outline = canvasRef.current?.closest('.ers-review')?.querySelector('.ers-review-nav ol');
+    if (active) revealStudioHorizontal(outline?.querySelector('[aria-current="true"]'), outline);
     const advance = autoAdvance.current;
     if (advance?.section !== selected) return;
     autoAdvance.current = null;
     const heading = sectionHeadingRef.current;
     if (advance.origin && document.activeElement === advance.origin) heading?.focus({ preventScroll: true });
     if (heading) revealStudioElement(heading);
-  }, [selected]);
+  }, [active, selected]);
 
   const section = reviewable.find((item) => item.kimlik === selected) ?? reviewable[0];
   const components = section ? sectionFreeComponents(draft.kompozisyon, section.kimlik) : [];
@@ -76,7 +78,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
   const separate = components.length > 0 && pendingSections.has(section?.kimlik);
   const renderComponents = (position) => separate ? null : <ReportComponents key={`yer-${position}`} layout={section.bilesenler}
     components={components.filter((block) => (block.konum ?? section.bloklar.length) === position)}
-    captions={captions} partialRefs={partialRefs} report={draft.kompozisyon?.rapor} />;
+    captions={captions} partialRefs={partialRefs} report={null} />;
   const meta = section ? metaById.get(section.kimlik) : null;
   const unsaved = pendingSections.has(section?.kimlik);
   const reviewed = isReviewed(section?.kimlik);
@@ -188,7 +190,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
           {separate && <section>
             <strong>Son kayıttaki bileşenler (kaydedilmemiş metinden ayrı)</strong>
             <ReportComponents components={components} layout={savedSection?.bilesenler} captions={captions}
-              partialRefs={partialRefs} report={draft.kompozisyon?.rapor} />
+              partialRefs={partialRefs} report={null} />
           </section>}
           {blocksChanged && <details open={before === after || components.length > 0 || undefined}>
             <summary>Biçimli metinleri karşılaştır</summary>

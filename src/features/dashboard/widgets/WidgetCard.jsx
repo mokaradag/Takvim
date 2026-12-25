@@ -9,10 +9,11 @@ import { sizeOf } from '../widgetCatalog.js';
 import { HiddenRowsContext, SelectContext, useHome } from './parts.jsx';
 
 /** Grafiğin tablosu; aynı sayılar, her sütunda sıralama ve süzgeçle. */
-function ChartTable({ rows, columns }) {
+function ChartTable({ rows, columns, hiddenAssignedCount }) {
   const { today } = useHome();
   return (
     <div className="widget-scroll" role="region" tabIndex={0} aria-label="Tablo">
+      {hiddenAssignedCount > 0 && <p className="activity-note">{hiddenAssignedCount} açık görevde yalnızca görünen sorumlular sayılır.</p>}
       <DataTable className="widget-table" rows={rows} columns={columns} referenceDay={today} />
     </div>
   );
@@ -86,7 +87,7 @@ export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dra
         </header>
       )}
       <div className="widget-body" inert={inert}>
-        {table ? <ChartTable {...view.table(model)} /> : <SelectContext.Provider value={view.select}><HiddenRowsContext.Provider value={setHidden}><View model={model} /></HiddenRowsContext.Provider></SelectContext.Provider>}
+        {table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} /> : <SelectContext.Provider value={view.select}><HiddenRowsContext.Provider value={setHidden}><View model={model} /></HiddenRowsContext.Provider></SelectContext.Provider>}
       </div>
       {!table && <Foot inert={inert} legend={view.legend} hidden={editing ? 0 : hidden} name={name} onMore={(event) => onEnlarge(id, event.currentTarget)} />}
       {controls}
@@ -116,7 +117,7 @@ export function WidgetWindow({ widget, view, opener, onClose, blocked = false })
           <Tools {...{ id, name, about, view, table }} onTable={() => setTable((value) => !value)} />
           <button type="button" className="icon-btn" aria-label="Kapat" onClick={onClose}><Icons.Close size={16} /></button>
         </header>
-        <div className="widget-body">{table ? <ChartTable {...view.table(model)} /> : <SelectContext.Provider value={view.select}><View model={model} large /></SelectContext.Provider>}</div>
+        <div className="widget-body">{table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} /> : <SelectContext.Provider value={view.select}><View model={model} large /></SelectContext.Provider>}</div>
         {!table && <Foot legend={view.legend} />}
       </section>
     </div>

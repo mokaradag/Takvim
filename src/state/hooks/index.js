@@ -1,5 +1,5 @@
 'use client';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { actualIdComparisonKey } from '../../domain/identity/actualId.js';
 import { useAppState, useDataLifecycleState } from '../AppStateProvider';
 import { canResolveTaskAssignee, selectAssignableProjects } from '../appState';
@@ -80,25 +80,52 @@ export function useNotificationSummary() { return useAppState().notificationSumm
  * oturumundan gelir; tarayıcı bu değeri uyduramaz.
  */
 export function useCurrentUser() { return useAppState().currentUser; }
-/** Raporun yerel durumu yalnız aynı yetkili görünümde yeniden kullanılabilir. */
+/** Oturum ve sunucunun verdiği kapsam. Görünüm ve sıralama değişiklikleri yetki değildir. */
 export function useReportScopeKey() {
-  const { session, projects = [], tasks = [] } = useAppState();
+  const { session, projects, assignmentScopeSicils } = useAppState();
   return useMemo(() => {
     if (!session) return '';
-    // Görünüm sırası yetki değildir. Yalnız yeni dizileri sırala, kimlik çiftlerini ayraçla birleştirme.
-    const grants = session.projectAccess ?? [];
-    const partial = new Set(projects.filter((project) => project.accessLevel === 'PARTIAL'
-      || project.schedulingCapability === 'SUPPRESSED_PARTIAL').map((project) => String(project.id)));
-    for (const grant of grants) if (grant.accessLevel === 'PARTIAL') partial.add(String(grant.projectId));
     return JSON.stringify([
-      session.dataMode, session.currentUser?.id, session.currentUser?.employeeNo,
+      session.dataMode, session.currentUser?.id, session.currentUser?.employeeNo, session.sicil,
       session.isSystemAdmin, session.isExecutive,
-      grants.map(({ projectId, accessLevel, reasons }) => JSON.stringify([projectId, accessLevel, [...(reasons ?? [])].sort()])).sort(),
-      projects.map(({ id, accessLevel }) => JSON.stringify([id, accessLevel, partial.has(String(id))])).sort(),
-      partial.size ? tasks.filter((task) => partial.has(String(task.projectId)))
-        .map(({ projectId, id }) => JSON.stringify([projectId, id])).sort() : []
+      (session.projectAccess ?? []).map(({ projectId, accessLevel, reasons }) =>
+        JSON.stringify([actualIdComparisonKey(projectId), accessLevel, [...(reasons ?? [])].sort()])).sort(),
+      (projects ?? []).map(({ id, accessLevel, schedulingCapability }) =>
+        JSON.stringify([actualIdComparisonKey(id), accessLevel, schedulingCapability === 'SUPPRESSED_PARTIAL'])).sort(),
+      (assignmentScopeSicils ?? []).map(String).sort()
     ]);
-  }, [session, projects, tasks]);
+  }, [session, projects, assignmentScopeSicils]);
+}
+
+// Anlık görüntünün mevcut dizilerini kullan. Yeni iş ve sıra değişikliği görünürlük kaybı değildir.
+function lostReportAccess(previous, tasks, people) {
+  if (previous.people !== people && previous.people?.length) {
+    const visible = new Set((people ?? []).map((person) => actualIdComparisonKey(person.id)));
+    if (previous.people.some((person) => !visible.has(actualIdComparisonKey(person.id)))) return true;
+  }
+  if (previous.tasks === tasks || !previous.tasks?.length) return false;
+  if (!tasks || tasks.length < previous.tasks.length) return true;
+  const current = new Map();
+  for (const task of tasks) current.set(actualIdComparisonKey(task.id), task);
+  return previous.tasks.some((task) => {
+    const next = current.get(actualIdComparisonKey(task.id));
+    if (next === task) return false;
+    if (!next || actualIdComparisonKey(task.projectId) !== actualIdComparisonKey(next.projectId)) return true;
+    if (task.assigneeIds === next.assigneeIds || !task.assigneeIds?.length) return false;
+    const identities = new Set((next.assigneeIds ?? []).map(actualIdComparisonKey));
+    return task.assigneeIds.some((id) => !identities.has(actualIdComparisonKey(id)));
+  });
+}
+
+/** Yetki kaybında eski ayrıntıyı alt bileşenler çizilmeden düşür. */
+export function useReportDetailRevision() {
+  const { tasks, people } = useAppState();
+  const [previous, setPrevious] = useState({ tasks, people, revision: 0 });
+  if (previous.tasks !== tasks || previous.people !== people) {
+    const lost = lostReportAccess(previous, tasks, people);
+    setPrevious({ tasks, people, revision: previous.revision + Number(lost) });
+  }
+  return previous.revision;
 }
 
 export function useSessionContext() { return useAppState().session; }

@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useMemo, useState } from 'react';
-import { useReportScopeKey } from '../../state/hooks/index.js';
+import { useReportDetailRevision, useReportScopeKey } from '../../state/hooks/index.js';
 import { Icons } from '../../components/icons';
 import { KpiTaskModal } from './KpiTaskModal.jsx';
 import { WidgetBoard } from './WidgetBoard.jsx';
@@ -24,12 +24,14 @@ export function WidgetPage(props) {
 
 function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange, widgetStyle: stylePreference, onWidgetStyleChange }) {
   const [editing, setEditing] = useState(false);
+  const revision = useReportDetailRevision();
   const [detail, setDetail] = useState(null);
   const [enlarged, setEnlarged] = useState(null);
   const widgetStyle = resolveWidgetStyle(stylePreference);
   const openDetail = useCallback((title, items, opener, pick = null) => {
-    setDetail({ title, opener, pick, ids: new Set(items.map((task) => task.id)) });
-  }, []);
+    setDetail({ revision, title, opener, pick, ids: new Set(items.map((task) => task.id)) });
+  }, [revision]);
+  if (detail && detail.revision !== revision) setDetail(null);
   const board = useMemo(() => ({ ...data, widgetStyle, openDetail }), [data, widgetStyle, openDetail]);
   const items = useMemo(() => catalog.layoutFor(layout, page), [catalog, layout, page]);
   const detailTasks = useMemo(

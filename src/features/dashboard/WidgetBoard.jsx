@@ -26,7 +26,9 @@ function useSlide(ref, dependencies, reduced, skipId) {
       const place = { x: element.offsetLeft, y: element.offsetTop };
       const before = places.current.get(id);
       places.current.set(id, place);
-      if (!before || reduced || id === skipId || (before.x === place.x && before.y === place.y)) continue;
+      const selected = element.querySelector('.widget-sizes button:focus');
+      if (selected) revealInLocalScroller(selected);
+      if (selected || !before || reduced || id === skipId || (before.x === place.x && before.y === place.y)) continue;
       element.animate?.([{ transform: `translate(${before.x - place.x}px, ${before.y - place.y}px)` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
     // Yerler yalnızca düzen değiştiğinde ölçülür.

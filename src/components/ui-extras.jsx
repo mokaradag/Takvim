@@ -390,7 +390,7 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
     : sortedOptions;
   const searchable = (type === 'multi' || type === 'single') && options.length > OPTION_SEARCH_THRESHOLD;
 
-  return (
+  const panel = (
     // `?? undefined` bilinçlidir: sıfır GEÇERLİ bir sınırdır. `|| undefined`
     // yazıldığında "hiç yer yok" sonucu "sınır yok"a dönüşüyor ve kutu tam da
     // bu kırpmanın engellemesi gereken biçimde görünüm alanının dışına taşıyordu.
@@ -613,6 +613,7 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
       </div>
     </div>
   );
+  return anchor?.closest('.widget-table') ? ReactDOM.createPortal(panel, anchor.ownerDocument.body) : panel;
 }
 
 // VeriView tarih süzgeciyle eşleşme yardımcısı.
@@ -680,7 +681,7 @@ export function HoverListCard({
   children, title, icon, accent, summary, items = [], sortItems, renderItem, limit = Infinity,
   listLabel = 'Görevler', listHint, onViewAll, onActivate, emptyText = 'Kayıt yok.',
   wrapperStyle, wrapperClass = 'hovercard-trigger',
-  cardClass = '', cardLabel, scrollLabel, triggerLabel, childIsTrigger = false, manageFocus = false, closeOnScroll = false, hideListHead = false, hideList = false, canOpen, focusFallbackRef, footer = null
+  cardClass = '', cardLabel, scrollLabel, triggerLabel, childIsTrigger = false, manageFocus = false, closeOnScroll = false, restoreFocusOnScroll = true, hideListHead = false, hideList = false, canOpen, focusFallbackRef, footer = null
 }) {
   const [show, setShow] = useSx(false);
   const [pos, setPos] = useSx({ x: 0, y: 0, ready: false });
@@ -816,7 +817,7 @@ export function HoverListCard({
         frame = null;
         scrollCheckPending.current = false;
         if ((!canOpen || canOpen()) && anchorVisible(wrapRef.current)) place();
-        else closeNow();
+        else closeNow({ restoreFocus: restoreFocusOnScroll });
       });
     };
     const onScroll = (event) => {
@@ -831,7 +832,7 @@ export function HoverListCard({
       window.removeEventListener('scroll', onScroll, true);
       if (frame !== null) window.cancelAnimationFrame(frame);
     };
-  }, [closeOnScroll, show, closeNow, place, canOpen]);
+  }, [closeOnScroll, restoreFocusOnScroll, show, closeNow, place, canOpen]);
 
   // Odak yönetimli kart, kendi penceresi klavyenin sahibiyken Esc'i pencere tuzağından önce işler.
   useEx(() => {

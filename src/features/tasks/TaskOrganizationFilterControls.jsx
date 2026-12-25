@@ -56,7 +56,7 @@ function CompactFilters({ activeCount, children }) {
   }, [activeCount]);
   return (
     <details ref={menuRef} onToggle={(event) => placePanel(event.currentTarget)} className={`task-org-overflow${activeCount ? ' is-active' : ''}`}>
-      <summary ref={triggerRef} className="btn ghost sm" aria-label="Kurumsal görev filtrelerini aç">
+      <summary ref={triggerRef} className="btn ghost sm">
         <Icons.Filter size={12} /> Kurumsal filtre{activeCount ? ` (${activeCount})` : ''}
       </summary>
       <div className="task-org-overflow-panel">{children}</div>

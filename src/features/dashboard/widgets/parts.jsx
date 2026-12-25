@@ -124,6 +124,7 @@ export function TaskMark({ title, items, find, summary, label, className = '', s
       items={items}
       sortItems={sortByDue}
       closeOnScroll
+      restoreFocusOnScroll={false}
       cardClass="widget-task-tip"
       limit={HOVER_LIMIT}
       summary={summary}
