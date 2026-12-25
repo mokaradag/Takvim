@@ -1435,11 +1435,9 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 
 /* 4I-E4A: özel yapıda anahattan bölüm sıralama (düğmeler ve Alt+↑/↓ aynı işlemi çağırır). */
 .ers-outline-list > li.is-movable { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px; }
-.ers-outline-move { display: inline-flex; flex-direction: column; gap: 1px; opacity: 0.6; transition: opacity var(--motion-fast, 120ms) ease; }
-.ers-outline-list > li.is-movable:hover .ers-outline-move,
-.ers-outline-list > li.is-movable:focus-within .ers-outline-move { opacity: 1; }
+.ers-outline-move { display: inline-flex; flex-direction: column; }
 .ers-outline-move button {
-  display: inline-grid; place-items: center; width: 22px; height: 16px; padding: 0; border: 1px solid transparent; border-radius: 5px;
+  display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: 5px;
   background: transparent; color: var(--ers-muted); cursor: pointer;
 }
 .ers-outline-move button:hover:not(:disabled) { background: var(--ers-accent-soft); color: var(--ers-accent-ink); border-color: var(--ers-line); }
@@ -1447,7 +1445,7 @@ body.reduce-motion .ers-root *, body.reduce-motion .ers-modal, body.reduce-motio
 .ers-outline-move button:disabled { opacity: 0.35; cursor: default; }
 @media (pointer: coarse) {
   .ers-lc-btn, .ers-lc-grip { min-width: 32px; min-height: 32px; }
-  .ers-outline-move { opacity: 1; flex-direction: row; }
+  .ers-outline-move { flex-direction: row; }
   .ers-outline-move button { width: 32px; height: 32px; }
 }
 @media (forced-colors: active) {

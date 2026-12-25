@@ -14,6 +14,7 @@ import {
 
 const { ReportsView } = await import('../src/features/reports/ReportsView.jsx');
 const { REPORT_VIEWS } = await import('../src/features/reports/reportViews.jsx');
+const { HomeProvider } = await import('../src/features/dashboard/widgets/parts.jsx');
 const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
 
 const TODAY = new Date(2026, 8, 20);
@@ -202,3 +203,19 @@ test('teslim edilmiş iş yokken ölçüler %0 değil, tire gösterir', () => wi
   assert.match(cards.find((text) => text.startsWith('Zamanında teslim')), /—/);
   assert.match(cards.find((text) => text.startsWith('Ortalama çevrim süresi')), /—/);
 }));
+
+test('gecikme yaşı boş aralığa sütun çizmez; geciken iş yoksa sıfır yerine bunu yazar', () => {
+  const { View, select } = REPORT_VIEWS.aging;
+  const Screen = ({ tasks }) => createElement(HomeProvider, { value: { today: TODAY, openDetail() {} } }, createElement(View, { model: select({ tasks, today: TODAY }) }));
+  const draw = (tasks) => mountDom(Screen, { tasks }, { ...filterState(tasks), people });
+  const calm = draw([TASKS[2]]);
+  try {
+    assert.equal(calm.host.textContent, 'Termini geçmiş açık iş yok.');
+    assert.equal(calm.host.querySelector('.viz-columns'), null);
+  } finally { calm.unmount(); }
+  const late = draw([work('Geciken', { targetFinish: '2026-09-17' })]);
+  try {
+    assert.deepEqual([...late.host.querySelectorAll('.viz-columns b')].map((value) => value.textContent), ['1', '0', '0', '0']);
+    assert.deepEqual([...late.host.querySelectorAll('.viz-column-track')].map((track) => track.childElementCount), [1, 0, 0, 0]);
+  } finally { late.unmount(); }
+});

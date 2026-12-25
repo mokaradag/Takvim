@@ -205,6 +205,7 @@ kullanır:
 - **Gecikme yaşlandırması** — geciken görevleri hedef tarihinin üzerinden geçen
   güne göre 1–7 / 8–30 / 31–90 / 90+ kovalarına ayırır. Tek bir "9 geciken"
   sayısı, dün gecikmiş bir işle aylardır bekleyen bir işi aynı kefeye koyar.
+  Boş kovaya sütun çizilmez; geciken iş hiç yoksa grafik yerine bu yazılır.
 - **Plan bütünlüğü** — açık görevlerde eksik kalan planlama alanlarını
   (sorumlu, termin, planlanan tarih, dağılım düğümü) sayar. Eksik alanı olan bir
   görev iş yükü, gecikme ve kritik yol hesaplarının hiçbirine girmez.

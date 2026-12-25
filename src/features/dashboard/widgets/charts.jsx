@@ -243,7 +243,7 @@ export function ColumnRow({ columns, find }) {
         <li key={column.id}>
           <TaskMark title={column.title} items={column.items} find={(model) => find(model, column.id)} label={`${column.title}: ${column.items.length} görev`} summary={column.summary}>
             <b>{column.items.length}</b>
-            <span className="viz-column-track"><i style={{ height: `${(column.items.length / peak) * 100}%`, background: column.color, opacity: column.opacity }} /></span>
+            <span className="viz-column-track">{column.items.length > 0 && <i style={{ height: `${(column.items.length / peak) * 100}%`, background: column.color, opacity: column.opacity }} />}</span>
             <small>{column.label}</small>
           </TaskMark>
         </li>

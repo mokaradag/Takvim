@@ -15,7 +15,7 @@ import {
   AvailableList, CriticalList, DecisionList, DependencyChain, HorizonWidget, HygieneList, LabelBars, MilestoneList, NumberCards,
   OnTimeChart, ProjectTable, RecurringList, StartingList, TodayList, UpcomingList, healthOption, personHead, unitHead
 } from './lists.jsx';
-import { NumberTip, VIZ_COLOR } from './parts.jsx';
+import { EmptyNote, NumberTip, VIZ_COLOR } from './parts.jsx';
 
 const LOAD_LEGEND = [['is-late', 'Geciken'], ['is-progress', 'Bu hafta teslim'], ['is-todo', 'Sonra']];
 
@@ -26,6 +26,7 @@ const STATUS_ORDER = ['overdue', 'in_progress', 'todo', 'done'];
 const AGING_LABELS = { fresh: '1–7 gün', stale: '8–30', critical: '31–90', chronic: '91+' };
 
 function AgingColumns({ model }) {
+  if (!model.aging.total) return <EmptyNote>Termini geçmiş açık iş yok.</EmptyNote>;
   return (
     <ColumnRow find={(next, id) => next.aging.buckets.find((bucket) => bucket.id === id)?.items} columns={model.aging.buckets.map((bucket, index) => ({
       id: bucket.id,
