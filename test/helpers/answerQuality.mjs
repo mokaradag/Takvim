@@ -27,13 +27,20 @@ const NEXT_STEPS = new Set([
   "If you want one month's deliveries, just name the month."
 ]);
 
+const FIRST_PRIORITY = /^(?:Öncelik listesinin başında .+ var: |İlk bakılacak konu .+: |At the top of the priority list is .+: |The first thing to look at is .+: )/;
+const NEXT_PRIORITY = /^(?:Ardından .+ geliyor: |Bunu .+ izliyor: |(?:Next|Last) comes .+: )/;
+
+/** Öncelik kapanışının cümleleri: her öncelik kendi kaynağını taşıyan tek cümledir. Kapanış değilse boş dizi. */
+export function closingPriorities(block = '') {
+  const sentences = String(block).match(/[^【】]+(?:【R\d+】\s*)+/g) || [];
+  if (sentences.join('') !== block) return [];
+  return sentences.every((sentence, index) => (index ? NEXT_PRIORITY : FIRST_PRIORITY).test(sentence)) ? sentences : [];
+}
+
 /** Yalnızca son içerik bloğu kapanış olabilir; erken sonuç başlığı daha sonraki tabloyu gizleyemez. */
 function hasEnding(blocks) {
   const last = blocks.at(-1) || '';
-  return /^\*\*(?:Öne çıkan konu|Key point):\*\* .+/.test(last) && !last.includes('\n')
-    // Öncelik kapanışı bir paragraftır: sıra bağlaçlarıyla en az iki öncelik ve kaynak atfı taşır.
-    || /^(?:Özetle öncelik sırası şöyle: önce .+; (?:ardından|son olarak) .+|In short, the order of priority is: first .+; (?:then|finally) .+)\. (?:【R\d+】\s*)+$/.test(last) && !last.includes('\n')
-    || NEXT_STEPS.has(last);
+  return closingPriorities(last).length > 0 || NEXT_STEPS.has(last);
 }
 const NON_PROSE = /^(#### |\||_|```|- |\d+\. |> )/;
 

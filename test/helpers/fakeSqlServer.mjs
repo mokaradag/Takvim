@@ -644,12 +644,11 @@ function snapshotRecordsets(db, sicil, isAdmin, canAssignAllCorporate = false) {
     : [];
 
   // Atama kapsamındaki çalışanlar: seçiciler bu kümeyle sınırlanır.
-  const assignmentScope = canAssignAllCorporate
-    ? db.executiveScope
-      .filter((entry) => entry.ManagerSicil === sicil)
-      .map((entry) => ({ EmployeeSicil: entry.EmployeeSicil }))
-      .sort((left, right) => left.EmployeeSicil - right.EmployeeSicil)
-    : [];
+  const scopeRows = canAssignAllCorporate ? db.executiveScope.filter((entry) => entry.ManagerSicil === sicil) : [];
+  const assignmentScope = [...new Set(scopeRows.map((entry) => entry.EmployeeSicil))].sort((left, right) => left - right).map((EmployeeSicil) => {
+    const levels = scopeRows.filter((entry) => entry.EmployeeSicil === EmployeeSicil).map((entry) => entry.ScopeType || 'UNIT');
+    return { EmployeeSicil, IsDirectorate: levels.includes('DIRECTORATE'), IsDepartment: levels.includes('DEPARTMENT'), IsUnit: levels.includes('UNIT') };
+  });
 
   return [
     projects,

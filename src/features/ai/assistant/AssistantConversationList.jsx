@@ -1,24 +1,34 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { AssistantMark } from '../../../components/AssistantMark.jsx';
 import { Icons } from '../../../components/icons';
 import { Spinner } from '../../../components/Loader';
-import { relativeTimeLabel } from './assistantPresentation.js';
+import { conversationAge, relativeTimeLabel } from './assistantPresentation.js';
 
 /**
- * Son konuşmalar: son etkinliğe göre sıralı, sayfalı liste. Silme açık onay
- * ister; onay satırı açılınca odak "Vazgeç"e gider, kapanınca silme düğmesine
- * döner. Silinen konuşma yalnızca sunucu onayından sonra listeden düşer; odak
- * silinen satırın yerine gelen (ya da bir önceki) satıra, liste boşaldıysa
- * boş liste açıklamasına taşınır.
+ * Konuşma geçmişi: son etkinliğe göre sıralı ve güne göre gruplu başlıklar.
+ * Geniş sayfada konuşmanın yanındaki sütunda, dar yerde başlığın altında açılır.
+ *
+ * Başlık süzgeci yalnız yüklenmiş konuşmalarda arar; istek atmaz. Silme açık
+ * onay ister; onay satırı açılınca odak "Vazgeç"e gider, kapanınca silme
+ * düğmesine döner. Silinen konuşma yalnızca sunucu onayından sonra listeden
+ * düşer; odak silinen satırın yerine gelen (ya da bir önceki) satıra, liste
+ * boşaldıysa boş liste açıklamasına taşınır.
  */
 
-function ConversationRow({ item, active, generating, deleting, confirming, onOpen, onAskDelete, onCancelDelete, onConfirmDelete, openRef, now }) {
+/** Süzgeç, başlıkların bir bakışta taranamadığı listede görünür. */
+const FILTER_FROM = 8;
+const fold = (text) => String(text ?? '').normalize('NFC').toLocaleLowerCase('tr-TR');
+
+function ConversationRow({ item, duplicate, active, unread, generating, deleting, confirming, onOpen, onAskDelete, onCancelDelete, onConfirmDelete, openRef, now }) {
   const cancelRef = useRef(null);
   const deleteRef = useRef(null);
   const wasConfirming = useRef(false);
   useEffect(() => {
-    if (confirming) cancelRef.current?.focus();
-    else if (wasConfirming.current) deleteRef.current?.focus();
+    if (!globalThis.document?.activeElement?.closest?.('.rota-assistant-history-filter')) {
+      if (confirming) cancelRef.current?.focus();
+      else if (wasConfirming.current) deleteRef.current?.focus();
+    }
     wasConfirming.current = confirming;
   }, [confirming]);
 
@@ -47,11 +57,20 @@ function ConversationRow({ item, active, generating, deleting, confirming, onOpe
 
   return (
     <li className={`rota-assistant-history-item${active ? ' is-active' : ''}`}>
-      <button ref={openRef} type="button" className="rota-assistant-history-open" onClick={() => onOpen(item.id)} aria-current={active ? 'true' : undefined}>
+      <button
+        ref={openRef}
+        type="button"
+        className="rota-assistant-history-open"
+        data-conversation={item.id}
+        disabled={deleting}
+        onClick={() => onOpen(item.id)}
+        aria-current={active ? 'true' : undefined}
+        title={`${item.title}\n${relativeTimeLabel(item.updatedAt, now)}`}
+      >
         <span className="rota-assistant-history-title">{item.title}</span>
-        <span className="rota-assistant-history-meta">
-          {generating ? <span className="rota-assistant-history-live">Yanıt hazırlanıyor…</span> : relativeTimeLabel(item.updatedAt, now)}
-        </span>
+        {duplicate && <time dateTime={item.updatedAt}>{new Date(item.updatedAt).toLocaleString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>}
+        {unread && <span aria-label="Yeni yanıt" role="img" title="Yeni yanıt">●</span>}
+        {generating && <><AssistantMark size={15} working /><span className="sr-only">Yanıt hazırlanıyor</span></>}
       </button>
       <button
         ref={deleteRef}
@@ -62,49 +81,49 @@ function ConversationRow({ item, active, generating, deleting, confirming, onOpe
         aria-label={`“${item.title}” konuşmasını sil`}
         title="Sil"
       >
-        <Icons.Trash size={13} aria-hidden="true" />
+        <Icons.Trash size={14} aria-hidden="true" />
       </button>
     </li>
   );
 }
 
-export function AssistantConversationList({
-  list,
-  activeId = null,
-  running = {},
-  deleting = {},
-  onOpen,
-  onDelete,
-  onLoadMore,
-  onReload,
-  limit = null,
-  now: suppliedNow
-}) {
+/** Verilmediyse dakikada bir ilerleyen saat: göreli zamanlar ve gün grupları güncel kalır. */
+function useListClock(supplied) {
   const [clock, setClock] = useState(Date.now);
   useEffect(() => {
-    if (suppliedNow != null) return undefined;
+    if (supplied != null) return undefined;
     const timer = setInterval(() => setClock(Date.now()), 60000);
     timer.unref?.();
     return () => clearInterval(timer);
-  }, [suppliedNow]);
-  const now = suppliedNow ?? clock;
-  const [confirmingId, setConfirmingId] = useState(null);
-  const items = limit ? list.items.slice(0, limit) : list.items;
-  const openButtons = useRef(new Map());
-  const emptyRef = useRef(null);
-  const pendingFocus = useRef(null);
-  useEffect(() => {
-    const pending = pendingFocus.current;
-    if (!pending || items.some((item) => item.id === pending.removedId)) return;
-    pendingFocus.current = null;
-    const target = items[Math.min(pending.index, items.length - 1)];
-    (target ? openButtons.current.get(target.id) : emptyRef.current)?.focus?.();
-  });
+  }, [supplied]);
+  return supplied ?? clock;
+}
 
-  if (list.loading && !list.items.length) {
-    return <p className="rota-assistant-history-state"><Spinner size={13} /> Konuşmalar yükleniyor…</p>;
-  }
-  if (list.error && !list.items.length) {
+/** Başlığı süzgece uyan konuşmalar; eşleşme hem Türkçe hem de genel küçük harfle aranır. */
+function matchingItems(items, query) {
+  const wanted = fold(query).trim();
+  if (!wanted) return items;
+  const plain = query.trim().toLowerCase();
+  return items.filter((item) => fold(item.title).includes(wanted) || item.title.toLowerCase().includes(plain));
+}
+
+/** Ardışık konuşmalar gün grubuna, başlıklar kaç kez geçtiğine göre toplanır. */
+function groupedByAge(items, now) {
+  const titles = new Map();
+  const groups = [];
+  items.forEach((item, index) => {
+    titles.set(item.title, (titles.get(item.title) || 0) + 1);
+    const label = conversationAge(item.updatedAt, now);
+    if (groups.at(-1)?.label !== label) groups.push({ label, rows: [] });
+    groups.at(-1).rows.push([item, index]);
+  });
+  return { titles, groups };
+}
+
+/** Gösterilecek konuşma yokken listenin yerini alan durum: yükleniyor, hata ya da boş. */
+function emptyListState(list, onReload, emptyRef) {
+  if (list.loading) return <p className="rota-assistant-history-state"><Spinner size={13} /> Konuşmalar yükleniyor…</p>;
+  if (list.error) {
     return (
       <div className="rota-assistant-history-state">
         <p>{list.error.title}. {list.error.message}</p>
@@ -112,47 +131,96 @@ export function AssistantConversationList({
       </div>
     );
   }
-  if (!items.length) {
-    return <p ref={emptyRef} tabIndex={-1} className="rota-assistant-history-state">Henüz kaydedilmiş bir konuşma yok.</p>;
-  }
+  return <p ref={emptyRef} tabIndex={-1} className="rota-assistant-history-state">Henüz kaydedilmiş bir konuşma yok.</p>;
+}
+
+export function AssistantConversationList({
+  list,
+  activeId = null,
+  running = {},
+  unread = {},
+  search, onSearch,
+  deleting = {},
+  onOpen,
+  onDelete,
+  onLoadMore,
+  onReload,
+  now: suppliedNow
+}) {
+  const now = useListClock(suppliedNow);
+  const [localQuery, setLocalQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const query = search ?? localQuery;
+  const setQuery = onSearch ?? setLocalQuery;
+  const [confirmingId, setConfirmingId] = useState(null);
+  const filterable = searchFocused || Boolean(query) || list.items.length >= FILTER_FROM || Boolean(list.nextCursor);
+  const items = matchingItems(list.items, query);
+  const openButtons = useRef(new Map());
+  const emptyRef = useRef(null);
+  const pendingFocus = useRef(null);
+  useEffect(() => {
+    const pending = pendingFocus.current;
+    if (!pending || items.some((item) => item.id === pending.removedId)) return;
+    pendingFocus.current = null;
+    if (globalThis.document?.activeElement && document.activeElement !== document.body) return;
+    const target = items[Math.min(pending.index, items.length - 1)];
+    (target ? openButtons.current.get(target.id) : emptyRef.current)?.focus?.();
+  });
+
+  if (!list.items.length) return emptyListState(list, onReload, emptyRef);
+  const { titles, groups } = groupedByAge(items, now);
 
   return (
     <>
-      <ul className="rota-assistant-history" aria-label="Son konuşmalar">
-        {items.map((item, index) => (
-          <ConversationRow
-            key={item.id}
-            item={item}
-            openRef={(node) => {
-              if (node) openButtons.current.set(item.id, node);
-              else openButtons.current.delete(item.id);
-            }}
-            now={now}
-            active={item.id === activeId}
-            generating={Boolean(running[item.id])}
-            deleting={Boolean(deleting[item.id])}
-            confirming={confirmingId === item.id}
-            onOpen={onOpen}
-            onAskDelete={() => setConfirmingId(item.id)}
-            onCancelDelete={() => setConfirmingId(null)}
-            onConfirmDelete={async () => {
-              const result = await onDelete(item.id);
-              if (result?.ok !== false) {
-                pendingFocus.current = { removedId: item.id, index };
-                setConfirmingId(null);
-              }
-            }}
-          />
-        ))}
-      </ul>
-      {list.error && list.items.length > 0 && (
-        <p className="rota-assistant-history-state is-warn" role="status">{list.error.title}. {list.error.message}</p>
+      {filterable && (
+        <label className="rota-assistant-history-filter">
+          <Icons.Search size={15} aria-hidden="true" />
+          <input type="search" value={query} onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)} placeholder="Başlıklarda ara" aria-label="Yüklenen konuşma başlıklarında ara" autoComplete="off" onChange={(event) => { setQuery(event.target.value); setConfirmingId(null); }} />
+        </label>
       )}
-      {!limit && list.nextCursor && (
-        <button type="button" className="btn ghost sm rota-assistant-history-more" onClick={onLoadMore} disabled={list.loadingMore} aria-busy={list.loadingMore || undefined}>
-          {list.loadingMore ? 'Yükleniyor…' : 'Daha eski konuşmalar'}
-        </button>
-      )}
+      <div className="rota-assistant-history">
+        <ul>
+          {groups.flatMap(({ label, rows }) => [
+            <li key={'group-' + rows[0][0].id} role="presentation"><h4>{label}</h4></li>,
+            ...rows.map(([item, index]) => (
+                <ConversationRow
+                  key={item.id}
+                  item={item}
+                  duplicate={titles.get(item.title) > 1}
+                  openRef={(node) => {
+                    if (node) openButtons.current.set(item.id, node);
+                    else openButtons.current.delete(item.id);
+                  }}
+                  now={now}
+                  active={item.id === activeId}
+                  unread={Boolean(unread[item.id])}
+                  generating={Boolean(running[item.id])}
+                  deleting={Boolean(deleting[item.id])}
+                  confirming={confirmingId === item.id}
+                  onOpen={onOpen}
+                  onAskDelete={() => setConfirmingId(item.id)}
+                  onCancelDelete={() => setConfirmingId(null)}
+                  onConfirmDelete={async () => {
+                    pendingFocus.current = { removedId: item.id, index };
+                    const result = await onDelete(item.id);
+                    if (result?.ok !== false) {
+                      setConfirmingId((current) => current === item.id ? null : current);
+                    } else if (pendingFocus.current?.removedId === item.id) pendingFocus.current = null;
+                  }}
+                />
+            ))
+          ])}
+        </ul>
+        {!items.length && <p ref={emptyRef} tabIndex={-1} className="rota-assistant-history-state">Yüklenen başlıklarda “{query.trim()}” bulunamadı.</p>}
+        {list.error && (
+          <p className="rota-assistant-history-state is-warn" role="status">{list.error.title}. {list.error.message}</p>
+        )}
+        {list.nextCursor && (
+          <button type="button" className="btn ghost sm rota-assistant-history-more" onClick={onLoadMore} disabled={list.loadingMore} aria-busy={list.loadingMore || undefined}>
+            {list.loadingMore ? 'Yükleniyor…' : 'Daha eski konuşmalar'}
+          </button>
+        )}
+      </div>
     </>
   );
 }

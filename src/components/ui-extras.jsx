@@ -30,7 +30,7 @@ export const TooltipRow = ({ label, late, children }) => (
  * bilgi klavye kullanıcısına hiç açılmıyordu. Her ipucunu sekme durağı yapmak
  * ise klavye gezinmesini bozardı; bu yüzden davranış açıkça seçilir.
  */
-export function Tooltip({ children, content, icon, title, delay = 90, asChild = false, wrapperStyle, accent, focusable = false, ariaLabel, disabled = false, onFocusOwnershipChange }) {
+export function Tooltip({ children, content, icon, title, delay = 90, asChild = false, wrapperStyle, accent, focusable = false, ariaLabel, disabled = false, onFocusOwnershipChange, tipClass = '' }) {
   const [show, setShow] = useSx(false);
   const [hovered, setHovered] = useSx(false);
   // Odak hedefi ile kalıcı ipucu sahipliği ayrıdır; fare odağı yalnızca hover kullanır.
@@ -79,8 +79,8 @@ export function Tooltip({ children, content, icon, title, delay = 90, asChild = 
     // Sınır içinde tutulur.
     if (nx < 8) nx = 8;
     if (ny < 8) ny = 8;
-    if (nx + w > vw - 8) nx = vw - w - 8;
-    if (ny + h > vh - 8) ny = vh - h - 8;
+    if (nx + w > vw - 8) nx = Math.max(8, vw - w - 8);
+    if (ny + h > vh - 8) ny = Math.max(8, vh - h - 8);
     setPos({ x: nx, y: ny, ready: true });
   };
 
@@ -189,9 +189,10 @@ export function Tooltip({ children, content, icon, title, delay = 90, asChild = 
         ref={tipRef}
         id={tooltipId}
         role="tooltip"
-        className="rich-tip"
+        className={`rich-tip${tipClass ? ` ${tipClass}` : ''}`}
         style={{
           position: 'fixed',
+          ...(tipClass === 'answer-tip' ? { maxHeight: window.innerHeight / appZoom() - 16, maxWidth: window.innerWidth / appZoom() - 16 } : {}),
           left: pos.x,
           top: pos.y,
           zIndex: 'var(--z-tooltip)',
@@ -696,11 +697,15 @@ export function FilterableTH({ label, title, align, sortKey, firstSort, onSort, 
 // - `hideListHead`: liste başlığı satırı çizilmez.
 // - `hideList` (ICE-2): liste bölümü (başlık ve satırlar) hiç çizilmez; kart yalnızca özetten oluşur (ör. hesap kartı).
 // - `footer` (ICE-3): kaydırılabilir gövdenin sonundaki bilgi şeridi (ör. kanıtın kaynağı ve zamanı).
+// - `closable`: kart başlığında Kapat düğmesi (telefonda kart alt sayfadır, dışarısı küçüktür).
+/** Açık odak yönetimli kart: aynı anda yalnız biri açıktır. */
+let openManagedCard = null;
+
 export function HoverListCard({
   children, title, icon, accent, summary, items = [], sortItems, renderItem, limit = Infinity,
   listLabel = 'Görevler', listHint, onViewAll, onActivate, emptyText = 'Kayıt yok.',
   wrapperStyle, wrapperClass = 'hovercard-trigger',
-  cardClass = '', cardLabel, scrollLabel, triggerLabel, childIsTrigger = false, manageFocus = false, closeOnScroll = false, restoreFocusOnScroll = true, hideListHead = false, hideList = false, canOpen, focusFallbackRef, footer = null
+  cardClass = '', cardLabel, scrollLabel, triggerLabel, childIsTrigger = false, manageFocus = false, closeOnScroll = false, restoreFocusOnScroll = true, hideListHead = false, hideList = false, canOpen, focusFallbackRef, footer = null, closable = false
 }) {
   const [show, setShow] = useSx(false);
   const [pos, setPos] = useSx({ x: 0, y: 0, ready: false });
@@ -745,10 +750,13 @@ export function HoverListCard({
   const open = () => {
     clearTimeout(closeT.current);
     if (show || (canOpen && !canOpen())) return;
+    // Sabitlenmiş kart okunurken imlecin üzerinden geçtiği başka bir tetikleyici onu örtmez.
+    if (manageFocus && openManagedCard?.isPinned()) return;
     clearTimeout(openT.current);
     openPending.current = true;
     openT.current = setTimeout(() => {
       openPending.current = false;
+      if (manageFocus && openManagedCard?.isPinned()) return;
       if (!canOpen || canOpen()) setShow(true);
     }, 90);
   };
@@ -812,11 +820,22 @@ export function HoverListCard({
     if (!manageFocus || !show || !pos.ready || !focusIntoCard.current) return;
     focusIntoCard.current = false;
     // Önce etkileşimli satır/bağlantı, yoksa odaklanabilir liste, o da yoksa diyalog kökü odaklanır.
-    (cardRef.current?.querySelector('button:not([disabled]), a[href]')
+    (cardRef.current?.querySelector('.rich-tip-body :is(button:not([disabled]), a[href])')
       || cardRef.current?.querySelector('[tabindex="0"]')
       || cardRef.current)?.focus();
     // Odakla zaten açık kart Enter ile sabitlendiğinde de (yalnızca `pinned` değişir) odak karta taşınır.
   }, [manageFocus, show, pos.ready, pinned]);
+
+  // Aynı anda tek odak yönetimli kart açıktır: yeni açılan öncekini kapatır.
+  const pinnedNow = useRx(false);
+  useLx(() => { pinnedNow.current = pinned; }, [pinned]);
+  useLx(() => {
+    if (!manageFocus || !show) return undefined;
+    const card = { close: closeNow, isPinned: () => pinnedNow.current };
+    openManagedCard?.close({ restoreFocus: false });
+    openManagedCard = card;
+    return () => { if (openManagedCard === card) openManagedCard = null; };
+  }, [manageFocus, show, closeNow]);
 
   // Süre sonu ya da bellekten çıkarma tetikleyiciyi de silerse odak yanıt metnine döner.
   useLx(() => () => {
@@ -934,6 +953,7 @@ export function HoverListCard({
           {icon && <span className="rich-tip-icon">{icon}</span>}
           {title && <span className="rich-tip-title">{title}</span>}
           {onViewAll && <span className="rich-tip-count">{items.length} görev</span>}
+          {closable && <button type="button" className="icon-btn rich-tip-close" aria-label="Kapat" onClick={() => closeNow()}><Icons.Close size={15} aria-hidden="true" /></button>}
         </div>
       )}
       <div className="rich-tip-body" {...(scrollLabel ? { role: 'region', tabIndex: 0, 'aria-label': scrollLabel } : {})}>

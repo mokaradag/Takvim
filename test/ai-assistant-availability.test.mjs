@@ -14,7 +14,8 @@ import { setImmediate as immediate } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { transformSync } from 'next/dist/build/swc/index.js';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { mountComponent } from './helpers/clientComponentHarness.mjs';
+import React from 'react';
+import { findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
 registerServerOnlyShim();
@@ -62,6 +63,12 @@ function withDocument(t, value) {
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'document', previous); else delete globalThis.document; });
 }
 
+/** Kabuğun ikizi: Bilgin'in açıklığını kabuk tutar. */
+function Probe() {
+  const [open, setOpen] = React.useState(false);
+  return { assistant: useRotaAssistant({ open, onOpenChange: setOpen }), openPanel: () => setOpen(true) };
+}
+
 const documentWith = (content) => ({
   querySelector: (selector) => (content != null && selector === `meta[name="${ASSISTANT_AVAILABILITY_META}"]`
     ? { getAttribute: (name) => (name === 'content' ? content : null) } : null)
@@ -75,7 +82,7 @@ test("çalışma zamanı kullanılabilirliği genel yoklama dinamik sayfa veya A
   const html = renderToStaticMarkup(layout.default({ children: 'Rota' }));
   assert.doesNotMatch(html, /runtime\.js|assistant\.(?:js|css)/);
   assert.doesNotMatch(read('src/middleware.js'), /server\/ai|readAiConfig|sql|fetch\(/);
-  assert.match(read('src/components/shell/AppShell.jsx'), /enabled: assistantEnabledInDocument\(\)/);
+  assert.match(read('src/components/shell/AppShell.jsx'), /const \[assistantEnabled\] = useState\(assistantEnabledInDocument\);/);
   for (const [value, expected] of [['false', false], [null, false], ['tru', false], ['true', true], ['0', false]]) {
     withEnv(t, 'MERGEN_ROTA_AI_ENABLED', value);
     const flag = middleware(new NextRequest('https://rota.example.test/'));
@@ -136,12 +143,12 @@ test("kapalı yanıt bayrağı eski üstveri veya çalışma zamanı isteği olm
   const calls = [];
   globalThis.fetch = async (url) => { calls.push(url); throw new Error('unexpected fetch'); };
   t.after(() => { globalThis.fetch = previous; });
-  const probe = mountComponent(() => useRotaAssistant(), {});
+  const probe = mountComponent(Probe, {});
   probe.output.openPanel();
   probe.render();
   await immediate();
-  assert.equal(probe.output.enabled, false);
-  assert.equal(probe.output.open, false);
+  assert.equal(probe.output.assistant.enabled, false);
+  assert.equal(probe.output.assistant.open, false);
   assert.deepEqual(calls, []);
   probe.unmount();
 });
@@ -189,10 +196,10 @@ test("Rota AI kapalıyken başlatıcı ve panel çizilmez açılmaz ve istek gö
   globalThis.fetch = async (url) => { calls.push(String(url)); throw new Error('no request while Rota AI is disabled'); };
   t.after(() => { globalThis.fetch = previousFetch; });
 
-  const probe = mountComponent(() => ({ assistant: useRotaAssistant() }), {});
+  const probe = mountComponent(Probe, {});
   t.after(() => probe.unmount());
   assert.equal(probe.output.assistant.enabled, false);
-  probe.output.assistant.openPanel();
+  probe.output.openPanel();
   probe.render();
   probe.output.assistant.toggle();
   probe.render();
@@ -204,28 +211,28 @@ test("Rota AI kapalıyken başlatıcı ve panel çizilmez açılmaz ve istek gö
   assert.equal(mountComponent(RotaAssistantPanel, { assistant, onOpenSettings() {} }).output, null);
 });
 
-test("Rota AI açıkken başlatıcı üst çubukta kalır", (t) => {
+test("Rota AI açıkken başlatıcı görünür ve paneli açar", (t) => {
   withDocument(t, documentWith('enabled'));
   const previousMode = DataModeContext._currentValue;
   DataModeContext._currentValue = { dataMode: 'demo', async setDataMode() {} };
   t.after(() => { DataModeContext._currentValue = previousMode; });
-  const probe = mountComponent(() => ({ assistant: useRotaAssistant() }), {});
+  const probe = mountComponent(Probe, {});
   t.after(() => probe.unmount());
   assert.equal(probe.output.assistant.enabled, true);
-  const launcher = mountComponent(RotaAssistantLauncher, { assistant: probe.output.assistant }).output;
-  assert.equal(launcher.props.title, 'Bilgin');
-  probe.output.assistant.openPanel();
+  const launcher = findElement(mountComponent(RotaAssistantLauncher, { assistant: probe.output.assistant }).output, (node) => node.type === 'button');
+  assert.equal(launcher.props['aria-label'], 'Bilgin');
+  launcher.props.onClick();
   probe.render();
   assert.equal(probe.output.assistant.open, true);
 });
 
-test("komut paleti asistanı yalnızca açıkken sunar", () => {
+test("arama asistanı yalnızca açıkken sunar; soru yazma alanına taşınır, gönderilmez", () => {
   const shell = read('src/components/shell/AppShell.jsx');
-  assert.match(shell, /onOpenAssistant=\{assistantActions\.enabled \? openAssistantPanel : null\}/);
-  // Geç yüklenen asistan bağlandığında komut listesi yeniden kurulmalıdır: geri çağrı
-  // her çizimde değişmeyecek biçimde saklanır ve listenin bağımlılığıdır.
-  assert.match(shell, /const openAssistantPanel = useCallback\(async \(\) => \{\s*if \(!confirmTaskLeave\(\)\) return;\s*const result = await closeTask\(\{ keepOnFailure: true \}\);\s*if \(result\?\.ok === false\) return;\s*assistantActions\.openPanel\?\.\(\);\s*\}, \[closeTask, confirmTaskLeave, assistantActions\]\);/);
+  assert.match(shell, /onOpenAssistant=\{assistantEnabled && session\?\.dataMode === 'actual' \? openAssistant : null\}/);
+  // Arama sonuç listesi geri çağrının kimliğine bakar: çağrı her çizimde değişmeyecek
+  // biçimde saklanır. Kaydedilmemiş görev varsa Bilgin açılmaz.
+  assert.match(shell, /const openAssistant = useCallback\(async \(draft = '', signal\)[\s\S]*?if \(!confirmTaskLeave\(\)\) return false;[\s\S]*?await closeTask\(\{ keepOnFailure: true, isCurrent: \(\) => !signal\?\.aborted && intent === openIntent.current \}\);[\s\S]*?result\?\.ok === false \|\| signal\?\.aborted \|\| intent !== openIntent.current\) return false;[\s\S]*?setAssistantOpen\(true\);/);
   const palette = read('src/components/shell/CommandPalette.jsx');
-  assert.match(palette, /\.\.\.\(onOpenAssistant \? \[\{ kind: 'cmd', icon: 'Sparkles', label: 'Bilgin’e sor'/);
-  assert.match(palette, /\}, \[q, tasks, oldTasks\?\.count, oldTasks\?\.load, navItems, onOpenAssistant, onNewTask\]\);/);
+  assert.match(palette, /if \(onOpenAssistant\) all\.push\(\{ kind: 'ask'/);
+  assert.match(palette, /\}, \[query, pages, taskRows, oldTasks\?\.count, oldTasks\?\.load, onOpenAssistant, onNewTask\]\);/);
 });

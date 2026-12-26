@@ -608,10 +608,16 @@ test('görselleştirme dilbilgisi kapalıdır: çizgi, yığılmış çubuk, gö
     assert.equal(JSON.stringify(figure).includes('dangerouslySetInnerHTML'), false);
     const html = renderToStaticMarkup(createElement(AnswerChart, { spec: normalizeAnswerChart(spec) }));
     if (spec.type === 'line') {
-      assert.match(html, /<polyline class="assistant-chart-line-path" points="10,50 310,10"/);
-      assert.match(html, /Eki 2026: 3/);
+      const [first, last] = html.match(/<polyline class="assistant-chart-line-path" points="([^"]+)"/)[1].split(' ').map((point) => point.split(',').map(Number));
+      const guides = [...html.matchAll(/<line [^>]*y1="([\d.]+)"/g)].map((match) => Number(match[1]));
+      // Kılavuzlar 0, 2, 4 ve 6'dır; 3 ve 5 bu ölçeğe oranlanır.
+      const height = guides[0] - guides.at(-1);
+      assert.ok(first[0] < last[0]);
+      assert.ok(Math.abs((guides[0] - first[1]) / height - 3 / 6) < 1e-9);
+      assert.ok(Math.abs((guides[0] - last[1]) / height - 5 / 6) < 1e-9);
+      assert.match(html, /aria-label="Eki 2026, T 3"/);
     } else if (spec.type === 'stacked') {
-      assert.equal((html.match(/class="assistant-chart-stack-part /g) || []).length, 4);
+      assert.equal((html.match(/class="assistant-chart-stack-part /g) || []).length, 3, 'sıfır değerin dilimi yoktur');
       assert.match(html, /aria-label="A: Yapılacak 2, Devam ediyor 1"/);
       assert.match(html, /flex-grow:1/);
     } else if (spec.type === 'kpi') {
@@ -691,7 +697,7 @@ test('paragrafa yazılan D# sunucu ayrıntısını paragrafın ardına koyar; b�
   const paragraph = content.indexOf('Açık **2** görevin');
   const detail = content.indexOf('Ekibinizde toplam **2** görev bulunuyor');
   // Aşama F: bölümlü özette ilk paragraftan önce yalnızca sunucunun bölüm başlığı gelebilir.
-  assert.ok(paragraph >= 0 && /^(Aşağıda [^\n]+\n\n)?(#### [^\n]+\n\n)$/.test(content.slice(0, paragraph)) && detail > paragraph && detail < content.indexOf('```rota-chart'), `ayrıntı paragrafın ardında, grafikten önce:\n${content}`);
+  assert.ok(paragraph >= 0 && /^(Ekibinizin işlerini [^\n]+\n\n)?(#### [^\n]+\n\n)$/.test(content.slice(0, paragraph)) && detail > paragraph && detail < content.indexOf('```rota-chart'), `ayrıntı paragrafın ardında, grafikten önce:\n${content}`);
   assert.equal(content.split('Ekibinizde toplam').length - 1, 1, 'ayrıntı bir kez');
   // Başka bölümün ayrıntısı paragrafa karışamaz; aynı ayrıntı iki kez kullanılamaz.
   const mixed = await sub('bölüm karışımı', (view) => ({ blocks: [{ type: 'say', items: [...ids(view, 'propositions', 1), ids(view, 'details', 2)[0]] }] }));
@@ -709,8 +715,8 @@ test('yanıt düzyazısı akıcıdır: aynı nüfusun önermeleri bağlanır, ay
     // Aşama F: üç bölümlü analitik özet bölüm başlıklıdır; anlatım sırası başlıklar dışında denetlenir.
     assert.ok((answer.content.match(/^#### /gm) || []).length >= 2, answer.content);
     // Bulgu girişi kurulamayan özet çerçeve cümlesiyle açılır ve bir sonraki adım önerisiyle kapanır (olgu taşımazlar).
-    assert.match(answer.content, /^Aşağıda kendi işleriniz genel durum, gecikmeler ve yaklaşan teslimatlar açısından özetleniyor\./);
-    const paragraphs = answer.content.split('\n\n').filter((paragraph) => !paragraph.startsWith('#### ') && !paragraph.startsWith('Aşağıda '));
+    assert.match(answer.content, /^Kendi işlerinizi genel durum, gecikmeler ve yaklaşan teslimatlar açısından özetledim\./);
+    const paragraphs = answer.content.split('\n\n').filter((paragraph) => !paragraph.startsWith('#### ') && !paragraph.startsWith('Kendi işlerinizi '));
     // Gecikme payından sonra yakın termin aynı cümlede; genel görünümün ayrıntısı hemen ardından (yanıtın sonunda değil).
     assert.equal(paragraphs[0], "Açık **1** görevin **1'i** (**%100**) gecikmiş durumda. 【R1】");
     assert.equal(paragraphs[1], "Sorumlusu olduğunuz toplam **1** görev bulunuyor (ölçüt: Termin: 28 Eylül 2026 – 4 Ekim 2026); bunların hiçbiri tamamlanmış ya da yedi gün içinde terminli değil. 【R1】",
@@ -773,8 +779,8 @@ test('grafik ve düzen kanıttan güçlü anlam iddia etmez; sunucu düzeni ve a
   const { createElement } = await import('react');
   const line = renderToStaticMarkup(createElement(AnswerChart, { spec: normalizeAnswerChart({ version: 1, type: 'line', locale: 'tr', title: 'T', unit: 'count', evidence: ['R1'],
     items: [{ label: 'Eki 2026', value: 3 }, { label: 'Kas 2026', value: 5 }] }) }));
-  assert.equal(line.includes('<circle'), false, 'esnetilen çizimde daire elipse dönüşür');
-  assert.equal((line.match(/assistant-chart-line-point-ring/g) || []).length, 2);
+  assert.equal(line.includes('preserveAspectRatio'), false, 'çizim esnetilmez: daire elipse dönüşmez');
+  assert.equal((line.match(/<circle class="assistant-chart-dot"/g) || []).length, 2);
   // Kısa yanıtın üst sınırı uygulanır; sunucu düzeni bütçeyi önce analist sonucuna ayırır.
   await t.test('kısa yanıt', async (t) => {
     const logs = captureConsole(t);
@@ -1294,7 +1300,7 @@ test('109 son: kesirli yığılmış satırlar gösterilen değerleri değiştir
   assert.ok(spec);
   const html = renderToStaticMarkup(createElement(AnswerChart, { spec }));
   const grows = [...html.matchAll(/flex-grow:([\d.]+)/g)].map((match) => Number(match[1]));
-  assert.deepEqual(grows, [0.4, 0.6, 0, 0]);
+  assert.deepEqual(grows, [0.4, 0.6], 'sıfır satırı dilim çizmez');
   assert.match(html, /Fraction: A 0.2, B 0.3/);
   assert.equal(answerChartText(spec).includes('0.2\t0.3'), true);
 });
@@ -1316,7 +1322,7 @@ test('109 son: bölümlü ayarlar etiketli grup ve tam bir basılı seçenek bil
     return result;
   };
   const groups = visit(tree);
-  assert.deepEqual(groups.map((node) => node.props['aria-label']).sort(), ['Tema', 'Yoğunluk', 'Takvim gün kutuları', 'Tarih biçimi', 'Yanıt ayrıntısı', 'Yazı tipi boyutu önayarları'].sort());
+  assert.deepEqual(groups.map((node) => node.props['aria-label']).sort(), ['Tema', 'Yoğunluk', 'Takvim gün kutuları', 'Tarih biçimi', 'Yanıt ayrıntısı', 'Bilgin’in açıldığı yer', 'Yazı tipi boyutu önayarları'].sort());
   for (const group of groups) {
     const buttons = group.props.children;
     assert.equal(buttons.filter((button) => button.props['aria-pressed'] === true).length, 1);

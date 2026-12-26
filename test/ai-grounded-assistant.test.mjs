@@ -427,7 +427,7 @@ test('Derin yorum düzeltmesi başarılı olursa yalnızca doğrulanmış yanıt
   const response = await sendTurn({ turnId: randomUUID(), message: NAMED_QUESTION });
   const done = doneOf(response);
   assert.equal(done.assistantMessage.content,
-    `**Radar Modernizasyonu** projesindeki **Radar test planı** görevinin durumu **Yapılacak** (ölçüt: Arama metni: "Radar test planı"; Proje: Radar Modernizasyonu). 【R1】\n\n${SCOPE_DISCLOSURE_TEXT}`);
+    `**Radar Modernizasyonu** projesindeki **Radar test planı** görevinin durumu **Yapılacak** (ölçüt: Arama metni: "Radar test planı"). 【R1】\n\n${SCOPE_DISCLOSURE_TEXT}`);
   assert.equal(response.text.includes('42 gecikmiş'), false);
   assert.deepEqual(done.assistantMessage.evidence.map((item) => [item.id, item.kind]), [['R1', 'task-list']]);
   assert.equal(stack.db.aiMessageEvidence.length, 1);
@@ -597,30 +597,21 @@ test('bulunamadı yanıtı gerçek NOT_FOUND olmadan kabul edilmez', async (t) =
   assert.equal(response.text.includes(NON_ENUMERATING_FAILURE_TEXT), false);
 });
 
-test('araç turu sınırında eksik liste kabul edilmez ve yeni SQL çalışmaz', async (t) => {
+test('sayfaya sığmayan liste kesin toplam ve baştaki kayıtlarla yanıtlanır; ek okuma ya da tur harcanmaz', async (t) => {
   const stack = groundedStack(t);
   const template = stack.db.tasks.find((task) => task.TaskId === TASKS.OVERDUE);
   stack.db.tasks = Array.from({ length: 180 }, (_, index) => ({ ...template, TaskId: `20000000-0000-4000-8000-${String(index + 100).padStart(12, '0')}` }));
   const request = { operation: 'list', metrics: ['task.title'], population: { tool: 'rota_task_search', collection: 'tasks' }, entities: [{ type: 'project', id: PROJECTS.FULL }] };
-  const read = (limit) => ({ type: 'tool-calls', calls: [{ name: 'rota_task_search', arguments: { projectId: PROJECTS.FULL, limit } }] });
-  const taskQueries = () => stack.db.aiToolLog.filter((entry) => entry.query === 'task-facts').length;
-  let afterReads;
-  let callsAtLimit;
-  // Sunucu listeyi en büyük sayfayla bir kez okur; sayfa birleştirilmez. Sonraki okumalar istekte yeri olmadığından
-  // SQL'siz reddedilir ve tur bütçesinden düşer; sınırda araçlar kapanır.
-  stack.provider.enqueue({ ...read(1), preface: [declared(request)] },
-    { type: 'script', respond: () => { afterReads = taskQueries(); return read(2); } }, read(3),
-    { type: 'script', respond: (call) => {
-      assert.equal(call.toolChoice, 'none');
-      assert.match(systemText(call.messages), /Araç çağrı sınırına ulaşıldı/);
-      callsAtLimit = taskQueries();
-      return { type: 'answer', text: JSON.stringify({ kind: 'rota', facts: ['R2:data.tasks.*.title'] }) };
-    } }, { type: 'answer', text: JSON.stringify({ kind: 'rota', facts: ['R2:data.tasks.*.title'] }) });
-  const response = await sendTurn({ turnId: randomUUID(), message: `Bütün görevler ${PROJECTS.FULL}` });
-  assert.equal(callsAtLimit, afterReads, 'istekte yeri olmayan okumalar SQL çalıştırmaz');
-  assert.equal(doneOf(response).assistantMessage.finishReason, 'grounding_failed');
-  assert.equal(stack.db.aiToolLog.filter((entry) => entry.query === 'task-facts').length, callsAtLimit, 'araç bütçesi yeniden açılmaz');
-  assert.deepEqual(stack.db.aiMessageEvidence, []);
+  // Sunucu listeyi en büyük sayfayla bir kez okur; sayfa birleştirilmez, sığmayan bölüm için modele dönülmez.
+  stack.provider.enqueue({ type: 'tool-calls', calls: [{ name: 'rota_task_search', arguments: { projectId: PROJECTS.FULL, limit: 1 } }], preface: [declared(request)] });
+  const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: `Bütün görevler ${PROJECTS.FULL}` })).assistantMessage;
+  assert.equal(answer.finishReason, 'stop');
+  assert.equal(stack.provider.calls.length, 1);
+  assert.equal(stack.db.aiToolLog.filter((entry) => entry.query === 'task-facts' && entry.params.projectId).length, 2, 'planlanan okuma ve sunucunun en büyük sayfası');
+  const saved = storedEvidence(stack);
+  assert.deepEqual([saved.totalCount, saved.complete, saved.resultScope], [180, false, undefined], 'eksik liste gönderge olarak saklanmaz');
+  const first = /\*\*180\*\*[^\n]*【R\d+】 [^\n]*ilk (\d+) tanesi/u.exec(answer.content)?.[1];
+  assert.equal(Number(first), saved.data.tasks.length, answer.content);
 });
 
 test('yalnızca atfedilen kanıtlar kaydedilir; kanıt kimlikleri çağrı sırasını izler', async (t) => {
@@ -915,7 +906,7 @@ async function previousTaskSet(stack) {
   return { conversationId: done.conversation.id, scope, done, prefix };
 }
 
-test("planlayıcı takip: eksik liste gönderge olmaz; doğrulanmış sınırlı sıralama korunur", async (t) => {
+test("planlayıcı takip: baştaki kayıtları verilen liste gönderge olmaz; doğrulanmış sınırlı sıralama korunur", async (t) => {
   const { parseRequestDeclaration, bindRequestEntities, requestEvidence } = await import('../src/server/ai/tools/requestDeclaration.js');
   const { analyzeGroundedAnswer } = await import('../src/domain/ai/evidenceVerification.js');
   for (const operation of ['list', 'rank']) await t.test(`davranış durumu: ${operation}`, async (t) => {
@@ -929,23 +920,6 @@ test("planlayıcı takip: eksik liste gönderge olmaz; doğrulanmış sınırlı
       ...(operation === 'rank' ? { rank: { metric: 'task.targetFinish', order: 'asc', limit: 1 } } : {}) };
     stack.provider.enqueue({ type: 'tool-calls', preface: [declared(request)], calls: operation === 'list'
       ? [{ name: 'rota_task_search', arguments: { projectId: PROJECTS.FULL, limit: 5 } }] : [] });
-    if (operation === 'list') {
-      const partial = { type: 'script', respond: call => {
-        const result = toolResultsOf(call).find(result => result.ok);
-        assert.ok(result.nextCursor);
-        assert.ok(result.totalCount > result.data.tasks.length);
-        assert.equal(result.complete, false);
-        const text = JSON.stringify({ kind: 'rota', facts: ['R1:data.tasks.*.title', 'R1:data.tasks.*.targetFinish'] });
-        const parsed = parseRequestDeclaration(request, { textTrusted: () => true, identityTrusted: () => true, today: '2026-09-30' });
-        const entries = [{ id: 'R1', tool: result.tool, args: { projectId: PROJECTS.FULL, limit: 5 }, payload: result }];
-        const bound = { ...parsed, entities: bindRequestEntities(parsed, entries) };
-        const verdict = analyzeGroundedAnswer(text, { evidenceIds: ['R1'], evidencePayloads: [{ id: 'R1', payload: JSON.stringify(result) }],
-          request: bound, evidence: requestEvidence(bound, entries, '2026-09-30') });
-        assert.deepEqual(verdict.issues, [{ code: 'LIST_INCOMPLETE' }]);
-        return { type: 'answer', text };
-      } };
-      stack.provider.enqueue(partial, partial);
-    }
     const first = doneOf(await sendTurn({ turnId: randomUUID(), message: `Görevleri göster ${PROJECTS.FULL}` }));
     if (operation === 'rank') {
       assert.equal(first.assistantMessage.finishReason, 'stop');
@@ -955,9 +929,18 @@ test("planlayıcı takip: eksik liste gönderge olmaz; doğrulanmış sınırlı
       assert.equal(saved.complete, false);
       assert.deepEqual(saved.resultScope.taskIds, [stack.db.tasks[0].TaskId]);
     } else {
-      assert.equal(first.assistantMessage.finishReason, 'grounding_failed');
-      assert.deepEqual(first.assistantMessage.evidence, []);
-      assert.deepEqual(stack.db.aiMessageEvidence, []);
+      assert.equal(first.assistantMessage.finishReason, 'stop');
+      const saved = storedEvidence(stack);
+      assert.deepEqual([saved.totalCount, saved.complete, saved.resultScope], [61, false, undefined], 'eksik küme sonraki soruya taşınmaz');
+      assert.ok(saved.totalCount > saved.data.tasks.length);
+      // Kapsam cümlesini yalnız sunucunun seçimi kurar: aynı satırları modelin seçmesi eksik listeyi geçerli kılmaz.
+      const parsed = parseRequestDeclaration(request, { textTrusted: () => true, identityTrusted: () => true, today: '2026-09-30' });
+      const id = saved.evidenceId;
+      const entries = [{ id, tool: saved.tool, args: { projectId: PROJECTS.FULL }, payload: saved }];
+      const bound = { ...parsed, entities: bindRequestEntities(parsed, entries) };
+      const verdict = analyzeGroundedAnswer(JSON.stringify({ kind: 'rota', facts: [`${id}:data.tasks.*.title`, `${id}:data.tasks.*.targetFinish`] }), {
+        evidenceIds: [id], evidencePayloads: [{ id, payload: JSON.stringify(saved) }], request: bound, evidence: requestEvidence(bound, entries, '2026-09-30') });
+      assert.deepEqual(verdict.issues, [{ code: 'LIST_INCOMPLETE' }]);
       const before = stack.db.aiToolLog.length;
       stack.provider.enqueue(...confirmedClarify({ type: 'tool-calls', calls: [{ name: 'rota_plan', arguments: { intent: 'clarify', language: 'tr', clarify: { reason: 'missing_referent' } } }] }));
       const second = doneOf(await sendTurn({ turnId: randomUUID(), conversationId: first.conversation.id, expectedSequence: 2, message: 'Bunların kaçı gecikmiş?' }));

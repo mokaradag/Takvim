@@ -7,7 +7,7 @@
 // Ardından npx playwright install chromium ile tarayıcıyı kurun veya yerel
 // çalıştırılabilir dosyayı PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ile belirtin.
 // Kullanım: node scripts/kurumsal-arayuz-kabul.mjs <çıktı-dizini> [küme] [senaryo-süzgeci]
-// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, planlama, raporlama, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, gorsellestirme, tumu.
+// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, planlama, raporlama, bilgin, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, gorsellestirme, tumu.
 // Her tur kendi kanıt dizinini kullanır. Logo ve oturum verileri sentetiktir.
 // Gerçek veri tabanı, kimlik sağlayıcısı veya yapay zekâ çağrısı yapılmaz.
 import { createRequire } from 'node:module';
@@ -28,6 +28,7 @@ import {
 } from './kurumsal-arayuz-davranislari.mjs';
 import { planlamaKarsitligi } from './planlama-kontrast-denetimi.mjs';
 import { cozumlemeKarsitligi, hareketKarsitligi, studyoKarsitligi, yeniGorevKarsitligi } from './raporlama-kontrast-denetimi.mjs';
+import { bilginDavranisi, bilginKanbanGecisi, bilginKarsitligi, bilginOdagiOrtmez, bilginYerlesimi } from './bilgin-kabulu.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -268,6 +269,27 @@ const KUMELER = {
       }
       liste.push(senaryo(`raporlama-${tema}-kurumsal-atolye`, { tema, vurgu: 'kurumsal', gorunum: 'masaustu', sayfalar: ['rapor'], ...studyoSaati, tweaks: { studioView: 'atolye' }, dogrula: studyoKarsitligi }));
     }
+  },
+  // Bilgin: bütün durumları boyanan renklerle, akış ve yazma davranışı, bütün görünümlerde yerleşim.
+  bilgin(liste) {
+    const ortak = { sentetik: true, gorunum: 'dizustu2' };
+    liste.push(senaryo('bilgin-kanban-gecisi', { ...ortak, sayfalar: ['kanban'], raporVerisi: 60, dogrula: bilginKanbanGecisi }));
+    for (const tema of ['light', 'dark']) {
+      for (const vurgu of Object.keys(VURGU_RENKLERI)) liste.push(senaryo(`bilgin-renk-${tema}-${vurgu}`, { ...ortak, tema, vurgu, dogrula: bilginKarsitligi }));
+      liste.push(senaryo(`bilgin-renk-${tema}-yuksek-karsitlik`, { ...ortak, tema, vurgu: 'kurumsal', tweaks: { highContrast: true }, dogrula: bilginKarsitligi }));
+      liste.push(senaryo(`bilgin-davranis-${tema}`, { ...ortak, tema, vurgu: 'kurumsal', tweaks: { animations: tema === 'light' }, dogrula: bilginDavranisi }));
+    }
+    for (const [ad, ek] of [['yazi-140', { gorunum: 'kompakt', tweaks: { fontScale: 1.4, assistantPlace: 'yan' } }], ['dizustu2', {}], ['masaustu', { gorunum: 'masaustu' }]]) {
+      liste.push(senaryo(`bilgin-odak-${ad}`, { ...ortak, sayfalar: ['rapor'], tweaks: { assistantPlace: 'yan' }, dogrula: bilginOdagiOrtmez, ...ek }));
+    }
+    const yerlesim = (ad, ek) => liste.push(senaryo(`bilgin-yerlesim-${ad}`, { ...ortak, tema: 'light', vurgu: 'kurumsal', dogrula: bilginYerlesimi, ...ek }));
+    for (const gorunum of ['genis', 'masaustu', 'dizustu2', 'kompakt', 'kisa', 'kucuk', 'tablet', 'yatay', 'mobil', 'kucukmobil', 'akis']) yerlesim(gorunum, { gorunum });
+    for (const gorunum of ['masaustu', 'kompakt', 'kucuk', 'tablet']) yerlesim(`yanda-${gorunum}`, { gorunum, tweaks: { assistantPlace: 'yan' } });
+    for (const [ad, [gorunum, deviceScaleFactor]] of Object.entries(YAKINLASTIRMALAR)) yerlesim(ad, { gorunum, deviceScaleFactor, tema: 'dark' });
+    yerlesim('yazi-140', { tweaks: { fontScale: 1.4 } });
+    yerlesim('yazi-140-mobil', { gorunum: 'mobil', tweaks: { fontScale: 1.4 } });
+    yerlesim('zorunlu-renkler', { forcedColors: true });
+    yerlesim('hareket-azalt', { hareketAzalt: true });
   },
   // 4I-E2 rapor yapısı ve kaynak yerleşimi: gerçek Stüdyo hizmetiyle uçtan uca; görünümler, temalar, yazı ölçeği,
   // yakınlaştırma ve hareket azaltma. İndirilen Word belgeleri yalnızca depo dışındaki kanıt dizinine yazılır.

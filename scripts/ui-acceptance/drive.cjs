@@ -25,21 +25,23 @@ const turnTraces = () => lines(scenario.appLog).filter((line) => line.includes('
   .map((line) => { try { return JSON.parse(line.slice(line.indexOf('{'))).context; } catch { return null; } }).filter(Boolean);
 
 async function setDetail(page, detail) {
-  // Odak görünümündeki Bilgin paneli sayfanın üstünde kipsel bir iletişim kutusudur: ayara gitmeden önce kapatılır.
+  // Dar görünümde Bilgin çalışma alanını kaplar: ayara gitmeden önce kapatılır.
   const close = page.getByRole('button', { name: 'Bilgin’i kapat' });
-  if (await close.isVisible().catch(() => false)) { await close.click(); await page.waitForTimeout(400); }
-  await page.getByRole('button', { name: 'Ayarlar' }).first().click();
+  if (await close.isVisible()) await close.click();
+  await page.getByRole('button', { name: /hesap menüsü$/i }).click();
+  await page.getByRole('menuitem', { name: 'Ayarlar', exact: true }).click();
+  await page.getByRole('tab', { name: 'Yapay zekâ', exact: true }).click();
   const label = { short: 'Kısa', balanced: 'Dengeli', detailed: 'Ayrıntılı' }[detail];
   const group = page.getByRole('group', { name: 'Yanıt ayrıntısı' });
   await group.getByRole('button', { name: label, exact: true }).click();
-  await page.waitForTimeout(400);
+  await group.getByRole('button', { name: label, exact: true, pressed: true }).waitFor();
   const checked = await group.getByRole('button', { name: label, exact: true }).getAttribute('aria-pressed');
   if (checked !== 'true') throw new Error(`ayrıntı ayarı uygulanmadı: ${detail}`);
   await page.getByRole('button', { name: 'Ana sayfa' }).first().click();
 }
 
 async function openBilgin(page) {
-  if (!(await page.locator('.rota-assistant-input').isVisible().catch(() => false))) await page.locator('.rota-assistant-launcher').click();
+  if (!(await page.locator('.rota-assistant-input').isVisible().catch(() => false))) await page.locator('.assistant-launcher').click();
   await page.locator('.rota-assistant-input').waitFor({ state: 'visible', timeout: 15000 });
 }
 
@@ -47,9 +49,9 @@ async function newConversation(page) {
   const button = page.getByRole('button', { name: 'Yeni konuşma' });
   if (await button.isVisible().catch(() => false)) await button.click();
   await page.waitForTimeout(500);
-  // Odak görünümü: yanıtın tamamı geniş panelde görünür (ekran görüntüsü için).
-  const focus = page.getByRole('button', { name: 'Odak görünümü' });
-  if (await focus.isVisible().catch(() => false) && (await focus.getAttribute('aria-pressed')) !== 'true') await focus.click();
+  // Tam sayfa: yanıtın tamamı okuma genişliğinde görünür (ekran görüntüsü için).
+  const wide = page.getByRole('button', { name: 'Tam sayfada aç' });
+  if (await wide.isVisible().catch(() => false)) await wide.click();
 }
 
 async function ask(page, text) {
@@ -67,7 +69,8 @@ async function ask(page, text) {
   return page.evaluate(() => {
     const turns = document.querySelectorAll('.rota-assistant-turn');
     const answer = turns[turns.length - 1].querySelector('.rota-assistant-answer');
-    const charts = [...answer.querySelectorAll('figure.assistant-chart')].map((figure) => ({
+    const charts = [...answer.querySelectorAll('figure.assistant-chart, .answer-sheet-chart')].map((figure) => ({
+      derived: figure.classList.contains('answer-sheet-chart'),
       type: [...figure.classList].find((name) => name.startsWith('is-'))?.slice(3),
       title: figure.getAttribute('aria-label'),
       items: [...figure.querySelectorAll('[aria-label]')].map((node) => node.getAttribute('aria-label')).filter((label) => label && label !== figure.getAttribute('aria-label')),
@@ -78,7 +81,7 @@ async function ask(page, text) {
     const status = [...answer.classList].find((name) => name.startsWith('is-'))?.slice(3);
     // Görünen düzyazı: tablo/grafik/kaynak listesi dışındaki paragraflar.
     const body = answer.cloneNode(true);
-    body.querySelectorAll('table, figure, details, .rota-assistant-answer-meta, .sr-only').forEach((node) => node.remove());
+    body.querySelectorAll('table, figure, .answer-sheet-chart, .answer-sheet-head, .answer-sheet-note, .answer-sheet-source, details, .rota-assistant-foot, .rota-assistant-sources, .assistant-md-cite, .sr-only').forEach((node) => node.remove());
     return { status, text: answer.innerText, prose: body.innerText.trim(), tables, charts };
   });
 }
@@ -132,7 +135,7 @@ function scriptedQuestions() {
       scenario.conversations = covered;
     }
   }
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined });
   const context = await browser.newContext({ viewport: { width: 1500, height: 1000 } });
   const page = await context.newPage();
   // Senaryonun gerektirdiği sentetik veri (ör. Aşama G: UI_SEED=executive) bu koşuda yoksa konuşma sınanmaz. Atlanan konuşma yeniden
@@ -152,11 +155,17 @@ function scriptedQuestions() {
   await page.getByRole('button', { name: /^Gerçek Sistem/ }).click();
   await page.getByRole('button', { name: 'Atla', exact: true }).click();
   await page.waitForTimeout(1500);
-  // İsteğe bağlı görünüm (Aşama G görsel kabulü): UI_THEME=light|dark tema (kenar çubuğundaki tema düğmesi; tema zaten istenense
+  // İsteğe bağlı görünüm (Aşama G görsel kabulü): UI_THEME=light|dark tema (hesap menüsündeki tema öğesi; tema zaten istenense
   // dokunulmaz), UI_VIEWPORT=mobile dar görünüm (390×844). Ayarlar geniş görünümde değiştirilir; turlar ve ekran görüntüsü istenen görünümdedir.
   const narrow = process.env.UI_VIEWPORT === 'mobile' ? { width: 390, height: 844 } : null;
   const toggle = { dark: 'Koyu temaya geç', light: 'Açık temaya geç' }[process.env.UI_THEME];
-  if (toggle && await page.getByTitle(toggle).first().isVisible().catch(() => false)) { await page.getByTitle(toggle).first().click(); await page.waitForTimeout(400); }
+  if (toggle) {
+    const account = page.locator('.sidebar .user-chip');
+    await account.click();
+    const item = page.getByRole('menuitem', { name: toggle, exact: true });
+    await (await item.isVisible().catch(() => false) ? item : account).click();
+    await page.waitForTimeout(400);
+  }
   if (toggle && !(await page.locator('body').getAttribute('class') || '').split(/\s+/).includes(`theme-${process.env.UI_THEME}`)) throw new Error(`istenen tema uygulanmadı: ${process.env.UI_THEME}`);
   let currentDetail = null;
   for (const [conversationIndex, conversation] of scenario.conversations.entries()) {
@@ -186,12 +195,14 @@ function scriptedQuestions() {
       let rendered;
       // Aşama H: `includeText` (tur sıraları) yalnızca o turda "Notlar ve iletiler" anahtarını açar; rıza gönderimden sonra kendiliğinden kapanır.
       try {
-        if ((conversation.includeText || []).includes(turnIndex)) {
-          const consent = page.getByRole('switch', { name: 'Notlar ve iletiler', exact: true });
-          if (!(await consent.isVisible())) throw new Error('Rota verisi kapalı veya Rota kaynağı seçili değil; not rızası önkoşulu sağlanmadı');
-          if ((await consent.getAttribute('aria-checked')) !== 'true') await consent.click();
-          if ((await consent.getAttribute('aria-checked')) !== 'true') throw new Error('metin rızası açılamadı');
-        }
+        const include = (conversation.includeText || []).includes(turnIndex);
+        await page.getByRole('button', { name: /^Yanıt seçenekleri/ }).click();
+        const consent = page.getByRole('menuitemcheckbox', { name: 'Notlar ve iletiler', exact: true });
+        if (!(await consent.isVisible())) throw new Error('Rota verisi kapalı veya Rota kaynağı seçili değil, not rızası önkoşulu sağlanmadı');
+        if (await consent.getAttribute('aria-checked') !== 'false') throw new Error('Tur başında metin rızası açık');
+        if (include) await consent.click();
+        if (await consent.getAttribute('aria-checked') !== String(include)) throw new Error('Metin rızası beklenen durumda değil');
+        await consent.press('Escape');
         rendered = await ask(page, text);
       } catch (error) { rendered = { status: 'driver-error', error: String(error.message).slice(0, 200) }; }
       const ms = Date.now() - started;
@@ -209,7 +220,7 @@ function scriptedQuestions() {
       // Betikli kipte yalnızca canlı model gereksinimleri atlanır; yeniden yürütme ve düzen çağrısı kanıtı her iki kipte denetlenir.
       const failures = [...completionFailures(rendered, trace), ...semanticFailures(expected, rendered, trace, sentAt, expectedChart), ...(scripted ? scriptedFailures(expected, trace, calls) : modelFailures(expected, trace, calls))];
       // "any": türü belirtilmemiş grafik isteği; görünür herhangi bir grafik yeterlidir.
-      if (expectedChart && !rendered.charts?.some((chart) => (expectedChart === 'any' || chart.type === expectedChart) && chart.visible)) failures.push(`istenen grafik çizilmedi: ${expectedChart}`);
+      if (expectedChart && !rendered.charts?.some((chart) => !chart.derived && (expectedChart === 'any' || chart.type === expectedChart) && chart.visible)) failures.push(`istenen grafik çizilmedi: ${expectedChart}`);
       if (!trace) failures.push('bu tura ait sunucu kanıtı yok');
       // Betikli uç bu soru için plan bulamadıysa yanıt uydurma bir açıklama kararıdır; tur kabul kanıtı değildir.
       if (calls.some((call) => call.unscripted === true)) failures.push('betikli plan yok');

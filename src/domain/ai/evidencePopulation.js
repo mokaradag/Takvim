@@ -131,6 +131,33 @@ export function collectionComplete(source, canonical) {
   return rule ? rule(envelope) === true : envelope.complete === true && envelope.truncated !== true;
 }
 
+/** Koleksiyonun aynı kanıttaki kesin toplamı; sayaç yoksa ya da sayaçlar çelişiyorsa `null`. */
+export function collectionTotal(source, canonical) {
+  const totals = collectionTotalPaths(source.tool, canonical)
+    .map((path) => (path === 'totalCount' ? source.envelope?.totalCount : valueAt(source.envelope, path)))
+    .filter((value) => value != null);
+  return totals.length && totals.every((value) => Number.isSafeInteger(value) && value === totals[0]) ? totals[0] : null;
+}
+
+/** Ayrık grupların sınırı aşan bölümü aracın tek "diğer" satırında toplanır; bu satır bir kayıt değildir. */
+const REST_GROUP_KEY = 'other';
+
+/**
+ * Koleksiyonun doğrulanmış BAŞI: sınırı ya da sonuç boyutunu aşan nüfusta aracın kendi sırasıyla dönen ilk satırlar ve
+ * aynı kanıttaki kesin toplam. Sonraki sayfa, iç içe koleksiyon ve toplamı bilinmeyen nüfus baş sayılmaz; tam koleksiyon
+ * da baş değildir (`null`).
+ * @returns {{ shown: number, total: number, rest: number } | null} `rest`: tek satırda toplanan kayıt sayısı.
+ */
+export function collectionHead(source, canonical) {
+  if (source?.firstPage !== true || String(canonical).includes('.')) return null;
+  const rows = valueAt(source.envelope, `data.${canonical}`);
+  const total = collectionTotal(source, canonical);
+  if (!Array.isArray(rows) || total == null) return null;
+  const folded = canonical === 'groups' && rows.at(-1)?.key === REST_GROUP_KEY;
+  const shown = rows.length - (folded ? 1 : 0);
+  return shown > 0 && total > shown ? { shown, total, rest: folded ? total - shown : 0 } : null;
+}
+
 /**
  * Boşluk kanıtında sıfır olması gereken sayaçlar. Koleksiyonun kendi toplamı
  * yoksa zarfın nüfusu sayan toplamı (bağımlılık ilişkileri) ya da her üst satırın
@@ -256,5 +283,7 @@ export function scalarKey(source, metric = null) {
 }
 
 export function rowKey(source, canonical) {
-  return `${canonical}|${populationKey(source, populationDimensions(source, 'rows'))}`;
+  const dimensions = populationDimensions(source, 'rows');
+  // Sunucunun kurduğu sıra başka ölçüye göre bir baş getirir: iki ayrı sıralama birbirini eskitmez.
+  return `${canonical}|${populationKey(source, source.rowOrder ? { ...dimensions, rowOrder: source.rowOrder } : dimensions)}`;
 }

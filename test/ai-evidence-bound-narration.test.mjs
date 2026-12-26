@@ -526,7 +526,8 @@ test('okunan kanıtın karşılamadığı zayıf plan atılır: Derin yeni defte
   const template = stack.db.tasks.find((task) => task.TaskId === TASKS.OVERDUE);
   stack.db.tasks = Array.from({ length: 180 }, (_, index) => ({ ...template, TaskId: `20000000-0000-4000-8000-${String(index + 100).padStart(12, '0')}` }));
   const logs = captureConsole(t);
-  const weakRequest = { operation: 'list', metrics: ['task.title'], population: { tool: 'rota_task_search', collection: 'tasks' }, layout: 'auto', entities: [{ type: 'project', id: PROJECTS.FULL }] };
+  // Aracın sıralamadığı ölçüyle sıralama, nüfusun yalnızca başını gösteren sayfadan kanıtlanamaz.
+  const weakRequest = { operation: 'rank', metrics: ['task.title', 'task.progressPercent'], rank: { metric: 'task.progressPercent', order: 'desc', limit: 3 }, population: { tool: 'rota_task_search', collection: 'tasks' }, layout: 'auto', entities: [{ type: 'project', id: PROJECTS.FULL }] };
   const weakSelect = { type: 'script', respond: (call) => {
     const id = call.messages.filter((message) => message.role === 'tool').map((message) => JSON.parse(message.content)).find((body) => body.evidenceId)?.evidenceId;
     return { type: 'answer', text: JSON.stringify({ kind: 'rota', facts: [`${id}:data.tasks.*.title`] }) };
@@ -842,7 +843,7 @@ test("atılmış zayıf planın İngilizce dili temiz Derin hatasına ulaşamaz"
   const stack = stackFor(t);
   const template = stack.db.tasks.find((task) => task.TaskId === TASKS.OVERDUE);
   stack.db.tasks = Array.from({ length: 180 }, (_, index) => ({ ...template, TaskId: `20000000-0000-4000-8000-${String(index + 100).padStart(12, '0')}` }));
-  const request = { operation: 'list', metrics: ['task.title'], population: { tool: 'rota_task_search', collection: 'tasks' }, layout: 'auto', entities: [{ type: 'project', id: PROJECTS.FULL }] };
+  const request = { operation: 'rank', metrics: ['task.title', 'task.progressPercent'], rank: { metric: 'task.progressPercent', order: 'desc', limit: 3 }, population: { tool: 'rota_task_search', collection: 'tasks' }, layout: 'auto', entities: [{ type: 'project', id: PROJECTS.FULL }] };
   const select = { type: 'script', respond: (call) => {
     const id = call.messages.filter((message) => message.role === 'tool').map((message) => JSON.parse(message.content)).find((body) => body.evidenceId)?.evidenceId;
     return { type: 'answer', text: JSON.stringify({ kind: 'rota', facts: [`${id}:data.tasks.*.title`] }) };

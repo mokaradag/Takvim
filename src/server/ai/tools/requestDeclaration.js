@@ -18,6 +18,7 @@ import {
   entityKey,
   factRow,
   factSuperseded,
+  listable,
   listCollections,
   parentProperty,
   propertyOwner,
@@ -548,13 +549,14 @@ export function requestEvidence(request, entries, today) {
       declared: declaredFacets(tool, request.filters, today),
       unsupported: active.filter((key) => !familyKeys(tool).includes(key)),
       selectors: selectorsOf(args),
-      sortedBy: sortedBy(tool, agreement.dimensions),
+      sortedBy: payload?.rowOrder ?? sortedBy(tool, agreement.dimensions),
+      rowOrder: payload?.rowOrder ?? null,
       firstPage: !args.cursor,
       populationMatch: agreement.populationMatch,
       collection: request.population?.tool === tool ? declaredCollections(request) : null,
       dimensionsMatch: agreement.dimensionsMatch,
       rowDimensionsMatch: agreement.rowDimensionsMatch,
-      sortMatch: agreement.sortMatch
+      sortMatch: agreement.sortMatch && (request.operation !== 'list' || !payload?.rowOrder)
     });
   }
   return index;
@@ -782,7 +784,7 @@ function collectionSelection(request, source, evidence, bound, sources, canonica
   if (!fields.length) return null;
   const rank = request.operation === 'rank';
   // Liste tek tam okumadır; tazelik ve sayfa kuralını seçimi doğrulayan aynı denetim uygular.
-  if (!rank && !collectionComplete(source, canonical)) return null;
+  if (!rank && !listable(request, source, canonical)) return null;
   const naming = claimableContract(source.tool).paths.find((path) => path.startsWith(`${canonical}.*.`)
     && !path.slice(canonical.length + 3).includes('.') && metricEntry(source.tool, path)?.context);
   const relatives = [...new Set([naming ? `data.${naming}` : null, ...fields].filter(Boolean).map((path) => path.slice(prefix.length)))];

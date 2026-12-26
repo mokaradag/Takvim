@@ -29,7 +29,7 @@ function yearOptions(base, selected) {
 }
 
 /** Aylık takvim: terminler, plan aralıkları ya da proje renkli terminler. */
-export function CalendarView({ t = {}, setTweak, monthRef }) {
+export function CalendarView({ suspended = false, t = {}, setTweak, monthRef }) {
   const view = resolveCalendarView(t.calendarView);
   const large = Boolean(t.calLarge);
   const tasks = useTasks();
@@ -47,6 +47,9 @@ export function CalendarView({ t = {}, setTweak, monthRef }) {
   const jumpAnchorRef = useRef(null);
   const jumpNextRef = useRef(null);
   const scrollRef = useRef(null);
+  useEffect(() => {
+    if (suspended) { setDay(null); setJumpOpen(false); }
+  }, [suspended]);
   const closeJump = useCallback(() => setJumpOpen(false), []);
 
   const weeks = useMemo(() => {
@@ -70,7 +73,9 @@ export function CalendarView({ t = {}, setTweak, monthRef }) {
   }, [month]);
   useEffect(() => {
     const onKey = (event) => {
-      if (day || jumpOpen || event.defaultPrevented || event.target?.closest?.('.plan-views, .task-window, .anchored-popover')) return;
+      // Bilgin sayfası açıkken takvim gizlidir; dokta odak Bilgin'deyse ok tuşları onundur.
+      if (suspended || day || jumpOpen || event.defaultPrevented || scrollRef.current?.closest?.('[hidden]')
+        || event.target?.closest?.('.plan-views, .task-window, .anchored-popover, .ice-card, .rota-assistant')) return;
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
       if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
       restoreGrid.current = scrollRef.current?.contains(document.activeElement);
@@ -79,7 +84,7 @@ export function CalendarView({ t = {}, setTweak, monthRef }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [go, day, jumpOpen]);
+  }, [go, day, jumpOpen, suspended]);
 
   return (
     <div className="plan-page calendar-view">

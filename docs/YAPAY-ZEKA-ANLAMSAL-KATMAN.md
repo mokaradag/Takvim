@@ -2022,7 +2022,7 @@ nedenlerinin incelenmesi (geri dönüşler tasarım gereği doğru yanıttır, a
 - Kişi sonuç kümeleri 4C sözleşmesi gereği takip göndergesi değildir.
 - Anlatım bir model turu ekler (Haiku/CLI ölçümünde 2,0–2,4 sn, girdi ~1,3–1,6 bin belirteç); kurum içi Qwen gecikmesi
   ölçülmedi. Önceden `NO_CHOICE` olan sayım + liste yanıtları artık anlatım turu açar.
-- Odak görünümü yalnızca masaüstündedir ve panel kapanınca sıfırlanır.
+- Odak görünümünün yerini tam sayfa aldı; sayfa ya da dok seçimi hatırlanır (`docs/ARAYUZ-DAVRANISLARI.md` · Bilgin).
 
 ## 14. Aşama 4E — doğal analist, güvenilir planlama, kapsam bilinçli analiz ve zengin sunum (UYGULANDI — kurum içi kabul AÇIK)
 

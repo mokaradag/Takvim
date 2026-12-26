@@ -9,17 +9,30 @@ import { assignmentState, foldText, isDueWithin, isOverdue, normalizeTaskFilters
 
 import { TEAM_ROSTER_LIMIT } from './rotaToolStore.js';
 import { buildCardPopulation } from './cardPopulation.js';
+import { orderRows } from './rowOrder.js';
 import { decimalFromScaled, scaledDecimal } from '../../../../domain/numbers/fixedDecimal.js';
 
 /* ── rota_workload_summary ────────────────────────────────── */
 
 const WORKLOAD_NOTE = 'Rota kişi kapasitesi ya da çalışma saati müsaitliği tutmaz: bu sayılar görev dağılımıdır, aşırı yük ya da verimlilik değerlendirmesi değildir.';
 
+/** Kişi satırlarının sıralanabildiği ölçüler. */
+const PEOPLE_ORDERS = Object.freeze({
+  'tasks.open': (person) => person.openTasks,
+  'tasks.inProgress': (person) => person.inProgress,
+  'tasks.overdue': (person) => person.overdue,
+  'tasks.dueNext7Days': (person) => person.dueNext7Days,
+  'tasks.withPlannedHours': (person) => person.tasksWithPlannedHours,
+  'tasks.plannedHours': (person) => person.plannedHoursOnAssignedTasks
+});
+const PEOPLE_ORDER_KEYS = Object.freeze({ 'tasks.plannedHours': (hours) => scaledDecimal(hours, 2) });
+
 const workloadSummary = {
   name: 'rota_workload_summary',
   version: 1,
   topic: 'workload',
   evidenceKind: 'workload',
+  rowOrders: Object.keys(PEOPLE_ORDERS),
   authorization: 'Yalnızca görünür AÇIK görevler; kişiye atıf yalnızca kimliği kullanıcıya açık sorumluluklarla yapılır (gizli eş sorumlular kişi olarak sayılmaz).',
   description: 'Açık görevlerin kişilere dağılımı: kişi başına açık, devam eden, gecikmiş ve 7 gün içinde terminli görev sayısı ile atandığı görevlerin planlanan saat toplamı. Bu saat task düzeyindedir, kişi-saat tahsisi değildir. "Kimde kaç iş var", "en yoğun kişi kim", "ekibimin iş yükü" gibi sorularda kullanın (assignee team: yalnızca yönetim kapsamındaki çalışanlar). Kapasite ya da aşırı yük yargısı üretmez.',
   parameters: {
@@ -114,8 +127,10 @@ const workloadSummary = {
         }
       }
     }
-    const ordered = [...people.values()].sort((left, right) => right.openTasks - left.openTasks
-      || right.overdue - left.overdue || left.name.localeCompare(right.name, 'tr') || left.sicil - right.sicil);
+    const ordering = orderRows([...people.values()].sort((left, right) => right.openTasks - left.openTasks
+      || right.overdue - left.overdue || left.name.localeCompare(right.name, 'tr') || left.sicil - right.sicil),
+    { limit, order: call.rowOrder, values: PEOPLE_ORDERS, keys: PEOPLE_ORDER_KEYS });
+    const ordered = ordering.rows;
     const page = ordered.slice(0, limit);
     const withoutOpen = ordered.filter((person) => person.openTasks === 0).length;
     const descriptor = searchedScope(scope, filters.projectId);
@@ -129,7 +144,8 @@ const workloadSummary = {
     });
     return {
       ...(cardPopulation ? { cardPopulation } : {}),
-      ...(page.length < ordered.length ? { rankingBoundary: {
+      ...(ordering.order ? { rowOrder: ordering.order, ...ordering.boundary(page, 'people') } : {}),
+      ...(!ordering.order && page.length < ordered.length ? { rankingBoundary: {
         collection: 'people', metric: 'tasks.open', order: 'desc', returnedCount: page.length, nextValue: ordered[page.length].openTasks
       } } : {}),
       data: {

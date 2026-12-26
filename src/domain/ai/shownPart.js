@@ -1,0 +1,116 @@
+/**
+ * Tablonun ya da listenin nüfusun yalnızca başını gösterdiği yanıtın sunucu cümlesi: kaç kaydın kaçı, hangi sırayla.
+ *
+ * Sayılar doğrulanmış kanıtın satır sayısı ve kesin toplamıdır (requestContract.js § shownPart); sıra aracın ya da kabul
+ * edilen sıralamanın kendisidir. Cümle neden ya da yorum taşımaz; nüfusun tamamı gösteriliyorsa hiç yazılmaz.
+ */
+
+/** Koleksiyonun kayıt adı: Türkçe ayrılma ve yalın biçimi, İngilizce çoğulu. Kişi ya da birim olmayan satır taşıyabilen gruplar "grup"tur. */
+const TASK_RECORDS = Object.freeze(['görevden', 'görev', 'tasks']);
+const PROJECT_RECORDS = Object.freeze(['projeden', 'proje', 'projects']);
+const RECORDS = Object.freeze({
+  tasks: TASK_RECORDS, mostSlipped: TASK_RECORDS, mostConnected: TASK_RECORDS, projects: PROJECT_RECORDS, matches: PROJECT_RECORDS,
+  people: Object.freeze(['kişiden', 'kişi', 'people']), groups: Object.freeze(['gruptan', 'grup', 'groups'])
+});
+const OTHER_RECORDS = Object.freeze(['kayıttan', 'kayıt', 'records']);
+
+/** Ölçü ve yön → sıranın başındaki kaydın adı: Türkçe yalın biçimi, ayrılma eki ve İngilizcesi. */
+const LEADERS = Object.freeze({
+  'task.overdueDays|desc': ['en uzun süredir geciken', 'den', 'the longest overdue'],
+  'task.targetFinish|asc': ['en erken terminli', 'den', 'the earliest deadline'],
+  'task.targetFinish|desc': ['en geç terminli', 'den', 'the latest deadline'],
+  'task.plannedStart|asc': ['planlanan başlangıcı en erken olan', 'dan', 'the earliest planned start'],
+  'task.updatedAt|desc': ['en son güncellenen', 'den', 'the most recently updated'],
+  'task.actualFinish|desc': ['en son tamamlanan', 'dan', 'the most recently completed'],
+  'tasks.open|desc': ['açık görevi en çok olan', 'dan', 'the most open tasks'],
+  'tasks.overdue|desc': ['gecikmiş görevi en çok olan', 'dan', 'the most overdue tasks'],
+  'tasks.total|desc': ['görevi en çok olan', 'dan', 'the most tasks'],
+  'tasks.done|desc': ['tamamlanan görevi en çok olan', 'dan', 'the most completed tasks'],
+  'tasks.inProgress|desc': ['devam eden görevi en çok olan', 'dan', 'the most tasks in progress'],
+  'tasks.todo|desc': ['başlanmamış görevi en çok olan', 'dan', 'the most tasks not started'],
+  'tasks.dueNext7Days|desc': ['yedi gün içinde terminli görevi en çok olan', 'dan', 'the most tasks due within seven days'],
+  'tasks.openWithoutTargetFinish|desc': ['termini belirtilmemiş görevi en çok olan', 'dan', 'the most tasks without a deadline'],
+  'tasks.open|asc': ['açık görevi en az olan', 'dan', 'the fewest open tasks'],
+  'tasks.milestonesOpen|desc': ['açık kilometre taşı en çok olan', 'dan', 'the most open milestones'],
+  'tasks.plannedHours|desc': ['planlanan saati en çok olan', 'dan', 'the most planned hours'],
+  'tasks.completionRatePercent|desc': ['tamamlanma oranı en yüksek olan', 'dan', 'the highest completion rate'],
+  'tasks.completionRatePercent|asc': ['tamamlanma oranı en düşük olan', 'dan', 'the lowest completion rate'],
+  'task.progressPercent|desc': ['en çok ilerleyen', 'den', 'the most progress'],
+  'task.progressPercent|asc': ['en az ilerleyen', 'den', 'the least progress'],
+  'task.createdAt|desc': ['en son oluşturulan', 'dan', 'the most recently created'],
+  'task.createdAt|asc': ['en önce oluşturulan', 'dan', 'the first created']
+});
+const GENERIC_LEADERS = Object.freeze({ desc: ['değeri en yüksek olan', 'dan', 'the highest value'], asc: ['değeri en düşük olan', 'dan', 'the lowest value'] });
+const FIRST_MONTH = Object.freeze(['en erken ay', 'dan', 'the earliest month']);
+
+const leafOf = (collection) => String(collection ?? '').split('.').at(-1);
+const count = (value, locale) => new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR').format(value);
+
+function leaderOf(part, groupBy) {
+  const { sortedBy } = part;
+  if (sortedBy) return LEADERS[`${sortedBy.metric}|${sortedBy.order}`] || GENERIC_LEADERS[sortedBy.order] || null;
+  // Görev özetinin grupları aracın kendi sırasıyla gelir: aylar takvim sırasında, öbürleri görev sayısına göre.
+  if (leafOf(part.collection) !== 'groups') return null;
+  return groupBy === 'target_month' ? FIRST_MONTH : LEADERS['tasks.total|desc'];
+}
+
+/** Sıranın nereden başladığı: "en uzun süredir gecikenden başlayarak"; sıra bilinmiyorsa boş metin. */
+export function orderPhrase(part, { groupBy = null, locale = 'tr' } = {}) {
+  const leader = part && leaderOf(part, groupBy);
+  if (!leader) return '';
+  return locale === 'en' ? `starting with ${leader[2]}` : `${leader[0]}${leader[1]} başlayarak`;
+}
+
+/** Son satırla aynı değerde olduğu halde listeye girmeyen kayıtların notu: sınır bir üstünlük gibi okunmaz. */
+const TIED = Object.freeze({ tr: 'Son sıradakiyle aynı değerde başka kayıtlar da var.', en: 'Other records share the value of the last row.' });
+
+const recordsOf = (part, groupBy) => (leafOf(part.collection) === 'groups' && groupBy === 'project' ? PROJECT_RECORDS : RECORDS[leafOf(part.collection)] || OTHER_RECORDS);
+
+/**
+ * @param {{ collection: string, shown: number, total: number, rest: number, sortedBy: object|null, tied?: boolean|null } | null} part
+ * @param {{ groupBy?: string|null, totalStated?: boolean, introduced?: boolean, locale?: 'tr'|'en' }} [options] `totalStated`: kesin
+ *   toplam hemen önceki sayım cümlesinde söylendi; `introduced`: kaç kaydın gösterildiği de söylendi, yalnızca eşitlik notu kaldı.
+ * @returns {string} Kapsam bilgisi yokken boş metin.
+ */
+export function shownPartSentence(part, { groupBy = null, totalStated = false, introduced = false, locale = 'tr' } = {}) {
+  if (!part) return '';
+  const lang = locale === 'en' ? 'en' : 'tr';
+  if (part.limited || part.hours) {
+    const scope = lang === 'tr' ? `Toplam ${part.total} kişi temsil ediliyor, ilk ${part.shown} tanesi aşağıda.`
+      : `Showing the first ${part.shown} of ${part.total} represented people.`;
+    const note = part.hours
+      ? (lang === 'tr' ? 'Sıra yalnız kayıtlı plan saatlerine dayanır. Eksik saatler sıfır sayılmadı.' : 'Only recorded hours are ranked. Missing hours are not zero.')
+      : (lang === 'tr' ? 'Bu görünüm tüm ekibin dağılımını kanıtlamaz.' : 'This view does not establish the distribution across the entire team.');
+    return `${scope} ${note}`;
+  }
+  if (part.shown < 2 && typeof part.tied === 'boolean' && leaderOf(part, groupBy)) return leaderSentence(part, { groupBy, locale: lang });
+  const sentences = [...(introduced ? [] : [scopeSentence(part, { groupBy, totalStated, locale: lang })]), ...(part.tied ? [TIED[lang]] : [])];
+  return sentences.join(' ');
+}
+
+/** Yalnızca baştaki kayıt gösterildiğinde satırın ardından gelen cümle: kaç kaydın arasında hangi ölçüyle birinci olduğu. */
+function leaderSentence(part, { groupBy, locale }) {
+  const leader = leaderOf(part, groupBy);
+  const [, record, plural] = recordsOf(part, groupBy);
+  const total = count(part.total, locale);
+  if (!leader) return part.tied ? (locale === 'en' ? 'Other records share this value.' : 'Aynı değerde başka kayıtlar da var.') : '';
+  if (locale === 'en') return `This is ${part.tied ? 'tied for ' : ''}first among ${total} ${plural} (${leader[2]}).`;
+  const scope = `${leafOf(part.collection) === 'tasks' ? 'Bu ölçüte uyan' : 'Görebildiğiniz'} ${total} ${record} arasında ${leader[0]}`;
+  return part.tied ? `${scope}${leader[1] === 'den' ? 'lerden' : 'lardan'} biri budur; aynı değerde başka kayıtlar da var.` : `${scope} ${record} budur.`;
+}
+
+function scopeSentence(part, { groupBy, totalStated, locale }) {
+  const [records, , plural] = recordsOf(part, groupBy);
+  const order = orderPhrase(part, { groupBy, locale });
+  const [shown, total, rest] = [part.shown, part.total, part.rest].map((value) => count(value, locale));
+  const tasks = leafOf(part.collection) === 'tasks';
+  if (locale === 'en') {
+    const tail = order ? `, ${order}` : '';
+    if (part.rest) return `Of ${total} ${plural}, the first ${shown} are listed separately${tail}; the remaining ${rest} share one row.`;
+    return totalStated ? `The first ${shown} are listed below${tail}.` : `The first ${shown} of ${total} ${tasks ? 'matching ' : ''}${plural} are listed below${tail}.`;
+  }
+  const lead = order ? `${order} ` : '';
+  if (part.rest) return `Toplam ${total} ${records}, ${lead}ilk ${shown} tanesi ayrı ayrı, kalan ${rest} tanesi tek satırda birlikte veriliyor.`;
+  if (totalStated) return `Aşağıda ${lead}ilk ${shown} tanesi yer alıyor.`;
+  return `${tasks ? 'Bu ölçüte uyan' : 'Toplam'} ${total} ${records}, ${lead}ilk ${shown} tanesi aşağıda.`;
+}

@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getAppDateDisplayFormat } from '../scheduling/dates';
 import { appZoom } from '../lib/zoom';
@@ -16,7 +16,7 @@ import {
   todayIso
 } from './datePickerCalendar.js';
 import { Icons } from './icons';
-import { FOCUSABLE_SELECTOR } from '../hooks/useModalFocusTrap.js';
+import { FOCUSABLE_SELECTOR, PopoversSuspended } from '../hooks/useModalFocusTrap.js';
 import { computePopoverPlacement } from './searchableSelectPlacement.js';
 
 /**
@@ -51,6 +51,7 @@ export function DateInput({
   const panelRef = useRef(null);
   const [draft, setDraft] = useState(() => formatEditableDate(value));
   const [validationMessage, setValidationMessage] = useState('');
+  const suspended = useContext(PopoversSuspended);
   const [open, setOpen] = useState(false);
   const [placement, setPlacement] = useState(null);
   const [month, setMonth] = useState(() => resolveCalendarMonth(value, { minDate, maxDate }));
@@ -76,8 +77,8 @@ export function DateInput({
   }, [value, dateFormat]);
 
   useEffect(() => {
-    if (disabled) setOpen(false);
-  }, [disabled]);
+    if (disabled || suspended) setOpen(false);
+  }, [disabled, suspended]);
 
   // Odak panel açıldığında YAZILIMLA içeri taşınır.
   //
@@ -192,7 +193,7 @@ export function DateInput({
   };
 
   const modalOwner = rootRef.current?.closest('[data-focus-scope], [data-modal-owner]');
-  const picker = open && placement && typeof document !== 'undefined' ? createPortal(
+  const picker = !suspended && open && placement && typeof document !== 'undefined' ? createPortal(
     <div
       ref={panelRef}
       data-date-input-owner={ownerId}

@@ -690,7 +690,7 @@ test('kilometre taşı durumu: gecikmiş sayısı, en uzun gecikme ve sıradaki 
   assert.deepEqual([status.metrics.open, status.metrics.overdue, status.metrics.worst.title, status.metrics.next.title], [2, 1, 'Faz 1', 'Pilot']);
   const narrative = synthesisNarrative(findings);
   assert.match(narrative.intro.plain, /tek başına kanıtlamaz, çünkü Rota kritik yolu hesaplamaz/);
-  assert.match(narrative.conclusion.plain, /Faz 1 — gecikmiş kilometre taşı/);
+  assert.match(narrative.conclusion.plain, /^İlk bakılacak konu Faz 1: gecikmiş kilometre taşı/);
   // Termini olmayan açık kilometre taşı durumu gizlemez: durum termini olanlardan kurulur; termini olmayan için gecikme yargısı
   // kurulmaz ve "hiçbiri gecikmiş değil" yalnızca termini olanlar için söylenir.
   const undated = analyticalFindings([part(0, milestones([['Faz 1', shift(3), null], ['İmza', null, null]]), ranking)]);
@@ -906,8 +906,8 @@ test('örgütsel kırılım sorusunda giriş örgütsel yayılımla açılır; a
   })();
   const both = analyticalFindings([part(0, milestones([['Kabul', shift(-9), 9]])), part(1, overdueList, { metric: 'task.overdueDays', order: 'desc' })]);
   const conclusion = synthesisNarrative(both).conclusion.plain;
-  assert.match(conclusion, /Kabul — gecikmiş kilometre taşı/);
-  assert.match(conclusion, /Kabul — en uzun süredir geciken görev/, 'farklı görev öncelikten düşmez');
+  assert.match(conclusion, /başında Kabul var: Alfa projesinde gecikmiş kilometre taşı/);
+  assert.match(conclusion, /Ardından Kabul geliyor: en uzun süredir geciken görev/, 'farklı görev öncelikten düşmez');
 });
 
 test('sunum: tamamlanmış ya da termini olmayan görevde gecikme günü "gecikmemiş" sayılmaz; termin kovası tablosu "termin durumları"dır; gruplu kilometre taşı görevler diye adlandırılmaz', () => {
@@ -1550,7 +1550,7 @@ test('özet onarımı: boş istek nesnesi onarım yuvası değildir; açık iste
   });
 });
 
-test('özetin yanındaki açık tam liste, aracın sayfasından büyük nüfusta sınırlı sıralama başıyla yanıtlanmış sayılmaz', async (t) => {
+test('özetin yanındaki açık tam liste aracın sayfasından büyükse kesin toplam ve baştaki kayıtlar verilir; tam liste diye sunulmaz', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const seed = executiveBenchmarkSeed();
   t.mock.timers.reset();
@@ -1567,11 +1567,12 @@ test('özetin yanındaki açık tam liste, aracın sayfasından büyük nüfusta
   const list = { operation: 'list', metrics: ['person.name', 'tasks.open', 'tasks.overdue', 'tasks.dueNext7Days'], population: { tool: 'rota_workload_summary', collection: 'people' }, filters: { assignee: 'team', teamLevel: 'unit' } };
   const result = await ask({ text: 'Durumumu özetle; ayrıca birimimdeki herkesin açık görev sayısının tam listesini ver.', plan: { intent: 'rota', language: 'tr', analysis: { scope: 'self', focus: ['overview'] }, request: list } });
   const content = String(result.answer.content);
-  // Tam liste istendi: sıralama başı (ilk N kişi) tam listenin yerine geçmez. Gösterilen üyeler düzenden bağımsız sayılır (tablo
-  // satırı, madde işareti ya da düz metin): ya otuz eklenen üyenin hepsi görünür ya da hiçbiri görünmez ve eksiklik açıkça söylenir.
+  // Tam liste istendi: sığan baş verilir ama tam listenin yerine geçmez. Gösterilen üyeler düzenden bağımsız sayılır (tablo
+  // satırı, madde işareti ya da düz metin); kesin toplam ve gösterilen sayı, listeyle aynı kaynağa bağlı cümlede söylenir.
   const shown = new Set([...content.matchAll(/Liste Üyesi (\d+)\b/g)].map((match) => match[1]));
-  if (shown.size) assert.ok(shown.size >= 30, `sıralama başı tam liste diye sunuldu: ${shown.size} üye`);
-  else assert.match(content, /güvenle tamamlanamadı/, 'liste verilmediyse eksiklik açıkça bildirilmeli');
+  assert.ok(shown.size > 0 && shown.size < 30, `gösterilen üye: ${shown.size}`);
+  const [, total, first] = /Toplam (\d+) kişi[^\n]*ilk (\d+) tanesi aşağıda\.[^\n]*【R\d】/u.exec(content) || [];
+  assert.ok(Number(total) >= 30 && Number(first) >= shown.size && Number(first) < Number(total), `kapsam cümlesi yok: ${content}`);
 });
 
 test('özetin çerçevesi yalnızca özetin bölümlerinden kurulur: yanındaki adlı proje listesi kendi işlerini o projeyle sınırlı göstermez', async (t) => {
@@ -1585,17 +1586,7 @@ test('özetin çerçevesi yalnızca özetin bölümlerinden kurulur: yanındaki 
 
 /* ── Kök neden regresyonları: kanıt ve anlatım ─────────────────── */
 
-const { closingSentence } = await import('../src/domain/ai/groundedComposition.js');
 const { renderVerifiedNarrative } = await import('../src/domain/ai/evidenceNarrative.js');
-
-test('öncelik kapanışı: sunucu metniyle başlayan öğe cümle ortasında küçük harfle sürer; kalın veri adı ve kısaltma korunur', () => {
-  const text = closingSentence(['Gecikmiş işler — açık işlerin yarısı', '**Faz 1** — gecikmiş kilometre taşı', 'WBS düğümü — eksik', 'İmza süreci — termin yok'], 'tr');
-  assert.match(text, /önce gecikmiş işler — /);
-  assert.match(text, /ardından \*\*Faz 1\*\* — /);
-  assert.match(text, /ardından WBS düğümü — /);
-  assert.match(text, /son olarak imza süreci — /, 'Türkçe büyük İ küçük i olur');
-  assert.match(closingSentence(['Overdue work in your unit', 'Open work in your team'], 'en'), /first overdue work in your unit; then open work/);
-});
 
 test('kapsam karşılaştırması: adlı kişi ile ekip örtüşmesi kişinin işleriyle anlatılır; toplam seçilmeden boş kapsamın oranı söylenmez; adlı katman önceliği veri parçasıdır', () => {
   const layer = (evidenceId, filters, values) => Object.entries(values).map(([key, value]) => fact(evidenceId, `data.totals.${key}`, value, { tool: 'rota_task_analytics', filters }));
@@ -1790,7 +1781,7 @@ test('kilometre taşı: farklı projelerdeki adaş kilometre taşları durum cü
   const findings = analyticalFindings([part(0, facts, { metric: 'task.targetFinish', order: 'asc' })]);
   const narrative = synthesisNarrative(findings);
   assert.match(narrative.intro.plain, /en uzun süredir geciken Faz 1 kabulü \(9 gün, Alfa\)/);
-  assert.match(narrative.conclusion.plain, /Faz 1 kabulü — gecikmiş kilometre taşı \(9 gün, Alfa\)/);
+  assert.match(narrative.conclusion.plain, /^İlk bakılacak konu Faz 1 kabulü: gecikmiş kilometre taşı \(9 gün, Alfa\)\.$/);
   // Adı tekil olan kilometre taşında proje eklenmez.
   assert.match(narrative.intro.plain, /sıradaki ise Pilot \(/);
   assert.doesNotMatch(narrative.intro.plain, /Pilot \([^)]*Alfa/);

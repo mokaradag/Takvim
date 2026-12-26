@@ -3,7 +3,7 @@ import { ayarSekmesi, gorevGorunumuAdimi, olusturDugmesi, olusturVeBekle, raporS
 import { kontrastEksikleri } from './planlama-kontrast-denetimi.mjs';
 
 /** Ölçümleri durum adıyla biriktirir. Hareketler bitmeden ölçülmez; kayan alan bütün boyunca gezilir. */
-function olcumDefteri(page) {
+export function olcumDefteri(page) {
   const eksikler = new Map();
   const dur = () => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
   const olc = async (ad, { kapsam = 'body', kayan = null, enAz = 20 } = {}) => {

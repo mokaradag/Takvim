@@ -330,7 +330,12 @@ async function loadSnapshotFrom(executor, auth, { recentTasksOnly = false } = {}
       IsTaskScoped bit NOT NULL DEFAULT (0)
     );
     CREATE TABLE #ReadGrantedProjects(ProjectId uniqueidentifier PRIMARY KEY);
-    CREATE TABLE #ExecutiveScope(EmployeeSicil int PRIMARY KEY);
+    CREATE TABLE #ExecutiveScope(
+      EmployeeSicil int PRIMARY KEY,
+      IsDirectorate bit NOT NULL,
+      IsDepartment bit NOT NULL,
+      IsUnit bit NOT NULL
+    );
     CREATE TABLE #ScopedTasks(
       TaskId uniqueidentifier PRIMARY KEY,
       ProjectId uniqueidentifier NOT NULL,
@@ -359,12 +364,18 @@ async function loadSnapshotFrom(executor, auth, { recentTasksOnly = false } = {}
     CREATE TABLE #DirectorySicils(Sicil int PRIMARY KEY, IsPublished bit NOT NULL);
     CREATE TABLE #OldTasks(TaskId uniqueidentifier PRIMARY KEY, ProjectId uniqueidentifier NOT NULL);
 
-    -- Aynı Sicil birden fazla yönetim kademesinde bulunabilir.
+    -- Aynı Sicil birden fazla yönetim kademesinde bulunabilir: çalışan bir
+    -- kez yazılır, kademeleri aynı okumada işaretlenir. Kademe yetki vermez;
+    -- yetki kararları yalnızca Sicile bakar.
     IF @isExecutive = 1
-      INSERT #ExecutiveScope(EmployeeSicil)
-      SELECT DISTINCT EmployeeSicil
+      INSERT #ExecutiveScope(EmployeeSicil, IsDirectorate, IsDepartment, IsUnit)
+      SELECT EmployeeSicil,
+        MAX(CASE WHEN ScopeType = 'DIRECTORATE' THEN 1 ELSE 0 END),
+        MAX(CASE WHEN ScopeType = 'DEPARTMENT' THEN 1 ELSE 0 END),
+        MAX(CASE WHEN ScopeType = 'UNIT' THEN 1 ELSE 0 END)
       FROM dbo.MR_V_ExecutiveScope
-      WHERE ManagerSicil = @sicil;
+      WHERE ManagerSicil = @sicil
+      GROUP BY EmployeeSicil;
 
     -- Kişisel kapsamdaki görevler TEK geçişte toplanır: oluşturan, kendi
     -- ataması ve yönetim kapsamındaki atama aynı satırda işaretlenir. Önceki
@@ -733,8 +744,9 @@ async function loadSnapshotFrom(executor, auth, { recentTasksOnly = false } = {}
     -- Atama kapsamındaki ÇALIŞANLAR. Sunucu, kapsam projelerinde görevin bütün
     -- sorumlularının bu kümede olmasını şart koşar; istemci kümeyi bilmeden
     -- seçiciye bütün rehberi koyuyor ve seçilen kişi kaydı garanti reddediyordu.
-    -- Küme yalnızca Sicil taşır ve kişi rehberi zaten bu kişileri içerir.
-    SELECT es.EmployeeSicil
+    -- Küme yalnızca Sicil ve yönetim kademesi taşır; kişi rehberi zaten bu
+    -- kişileri içerir.
+    SELECT es.EmployeeSicil, es.IsDirectorate, es.IsDepartment, es.IsUnit
     FROM #ExecutiveScope es
     WHERE @canAssignAllCorporate = 1
     ORDER BY es.EmployeeSicil;
@@ -761,6 +773,7 @@ async function loadSnapshotFrom(executor, auth, { recentTasksOnly = false } = {}
   const snapshot = await observePhase(
     'phase.snapshot.main-query.projection',
     async () => projectSnapshotRecordsets({
+      sicil: auth.sicil,
       projectRows, tagRows, wbsRows, taskRows, assigneeRows, dependencyRows,
       baselineRows, snapshotRows, calendarRows, peopleRows, assignableRows, assignmentScopeRows
     })
@@ -782,6 +795,7 @@ async function loadSnapshotFrom(executor, auth, { recentTasksOnly = false } = {}
  * SQL beklemesi ile JavaScript dönüşümü ayrı ayrı görülebilir.
  */
 function projectSnapshotRecordsets({
+  sicil,
   projectRows, tagRows, wbsRows, taskRows, assigneeRows, dependencyRows,
   baselineRows, snapshotRows, calendarRows, peopleRows, assignableRows, assignmentScopeRows
 }) {
@@ -959,8 +973,25 @@ function projectSnapshotRecordsets({
     // Atama kapsamı projelerinde göreve atanabilecek çalışanların Sicilleri.
     assignmentScopeSicils: [...new Set((assignmentScopeRows || [])
       .map((row) => (row.EmployeeSicil == null ? '' : String(row.EmployeeSicil)))
-      .filter(Boolean))]
+      .filter(Boolean))],
+    managementLevels: managementLevels(assignmentScopeRows, sicil)
   }, assigneeRows);
+}
+
+/** Yönetim kademeleri, üstten alta: `MR_V_ExecutiveScope.ScopeType` işaretleri. */
+const MANAGEMENT_LEVELS = Object.freeze([
+  Object.freeze(['directorate', 'IsDirectorate']),
+  Object.freeze(['department', 'IsDepartment']),
+  Object.freeze(['unit', 'IsUnit'])
+]);
+
+/**
+ * Kullanıcının yönettiği kademeler. Yalnızca SUNUM içindir (Bilgin'in
+ * karşılaması); yetki kararı vermez. Kişinin kendisi ekibinden sayılmaz.
+ */
+function managementLevels(scopeRows, sicil) {
+  const team = (scopeRows || []).filter((row) => Number(row.EmployeeSicil) !== Number(sicil));
+  return MANAGEMENT_LEVELS.filter(([, column]) => team.some((row) => row[column])).map(([level]) => level);
 }
 
 /**

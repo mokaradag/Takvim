@@ -363,7 +363,8 @@ bildirimde geçen 15, Derin devir 7), G ayrık 23, F ayrık 44 çağrı.
 | Bağdaştırıcı: CLI makinenin tarihini modele ekliyor | Ortam notu ve sistem yönergesindeki günün yinelenmesi; önbellek öneki değişmez |
 
 **Düzyazı.** Genel değerlendirme genel durum cümlesiyle açılır; öncelikler numaralı liste yerine sıra bağlaçlı tek kapanış cümlesidir
-("Özetle öncelik sırası şöyle: önce …; ardından …; son olarak …"). Açık kalan: bölüm başlıkları ve tablo üstü sayım cümleleri girişte
+("Özetle öncelik sırası şöyle: önce …; ardından …; son olarak …"). Bu biçimler Birleşik Deneyim · Aşama 5'te değişti; güncel dil
+[Alan Araçları](YAPAY-ZEKA-ALAN-ARACLARI.md) §6.7'dedir. O gün açık kalan: bölüm başlıkları ve tablo üstü sayım cümleleri girişte
 söylenen sayıyı yineliyor; açılış cümlesi kapsamı adlandırmıyor; düzyazı kabulü sağlanmadı.
 
 **Açık kalan model davranışları.** (1) Kullanıcının kendi birimi/bölümü sorulduğunda ad isteme (`clarify`). (2) Sorunun saydığı

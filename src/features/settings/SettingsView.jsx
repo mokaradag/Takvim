@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { AccentDots } from '../../components/AccentDots.jsx';
 import { DENSITIES, FONT_SCALES, THEMES } from '../../components/appearanceOptions.js';
 import { DataModeIndicator } from '../../components/shell/DataModeIndicator';
+import { ASSISTANT_PLACES, resolveAssistantPlace } from '../../components/shell/assistantPlace.js';
 import { initialLandingView, landingItems } from '../../components/shell/navigation';
 import { Icons } from '../../components/icons';
 import { Segmented } from '../../components/Segmented.jsx';
@@ -19,6 +20,7 @@ import { SettingsRow } from './SettingsRow.jsx';
 
 // Yanıt uzadıkça satır sayısı artar.
 const ANSWER_ICONS = { short: Icons.TextBrief, balanced: Icons.TextMedium, detailed: Icons.TextFull };
+const PLACE_ICONS = { sayfa: Icons.Maximize, yan: Icons.PanelRight };
 
 const SECTIONS = [
   ['gorunum', 'Görünüm', Icons.Palette],
@@ -204,6 +206,12 @@ export function SettingsView({
         </Section>
 
         <Section id="yapay-zeka" active={section}>
+          {assistantEnabled && (
+            <SettingsRow icon={Icons.PanelRight} tone="blue" title="Bilgin’in açıldığı yer" desc="Bilgin’in içinden de değiştirilir. Dar ekranda her zaman tam sayfadır.">
+              <Segmented label="Bilgin’in açıldığı yer" value={resolveAssistantPlace(t.assistantPlace)} onChange={(v) => setTweak('assistantPlace', v)}
+                options={ASSISTANT_PLACES.map(({ id, label }) => [id, label, PLACE_ICONS[id]])} />
+            </SettingsRow>
+          )}
           {assistantEnabled && <AssistantAnswerSettings value={t.assistantDetail} onChange={(v) => setTweak('assistantDetail', v)} />}
           <AiAccessSettings />
         </Section>

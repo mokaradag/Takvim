@@ -329,6 +329,7 @@ body.high-contrast.theme-dark .ai-access-card {
 
 .help-content-grid {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 

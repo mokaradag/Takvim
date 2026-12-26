@@ -2,6 +2,7 @@ import { AI_CREDENTIAL_SOURCES } from '../../../domain/ai/aiCredentialPolicy.js'
 import { AI_ERROR_CODES, aiErrorMessage, isAiErrorCode } from '../../../domain/ai/aiErrorCatalog.js';
 import { ASSISTANT_STREAM_PHASES } from '../../../domain/ai/assistantContract.js';
 import { EVIDENCE_KINDS, GROUNDING_FAILED_FINISH_REASON } from '../../../domain/ai/evidenceContract.js';
+import { diffDays, fmtISO } from '../../../scheduling/dates/index.js';
 
 /**
  * Rota AI'nin saf sunum kuralları: hata ve durum metinleri, tonları, yeniden
@@ -288,25 +289,46 @@ export function generationPhaseLabel(phase, topic = null) {
   }
 }
 
+/** Kısa soru başlık olur; uzun ya da çok satırlı ileti okuma metni olarak kalır. */
+export const HEADING_QUESTION_CHARS = 180;
+export const isHeadingQuestion = (text) => text.length <= HEADING_QUESTION_CHARS && !text.includes('\n');
+
 /* ── Kanıtlar ────────────────────────────────────────────────── */
 
-/** "3 Rota kaynağı" gibi kısa özet; kanıt yoksa `null`. */
+/** "3 kaynak" gibi kısa özet; kanıt yoksa `null`. */
 export function evidenceSummaryLabel(evidence) {
   const count = Array.isArray(evidence) ? evidence.length : 0;
   if (!count) return null;
-  return `${count} Rota kaynağı`;
+  return `${count} kaynak`;
 }
 
 export function evidenceKindLabel(kind) {
   return EVIDENCE_KINDS[kind] || 'Rota kaynağı';
 }
 
-/** Kanıtın veri zamanı (Türkiye saati): "Veri zamanı: 29 Eyl 2026 11:12". */
-export function evidenceTimeLabel(generatedAt) {
+/** Kanıtın veri zamanı (Türkiye saati): "29 Eyl 2026 11:12". */
+export function evidenceTime(generatedAt) {
   const at = generatedAt ? new Date(generatedAt) : null;
   if (!at || Number.isNaN(at.getTime())) return null;
-  const text = at.toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  return `Veri zamanı: ${text}`;
+  return at.toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+const ISO_DAYS = /^(\d{4}-\d{2}-\d{2})(?:( – )(\d{4}-\d{2}-\d{2}))?$/u;
+
+/** Künyedeki değer: yalnız gün ya da gün aralığıysa okunur yazılır ("28 Eyl 2026 – 26 Ara 2026"), değilse aynen kalır. */
+export function evidenceValue(value) {
+  const days = ISO_DAYS.exec(value);
+  if (!days) return value;
+  const raw = [days[1], days[3]].filter(Boolean);
+  const parts = raw.map((day) => new Date(`${day}T00:00:00Z`));
+  if (parts.some((day, index) => Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== raw[index])) return value;
+  return parts.map((day) => day.toLocaleDateString('tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })).join(' – ');
+}
+
+/** Geçen süre: "8 sn", "1 dk 5 sn". */
+export function elapsedLabel(milliseconds) {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+  return seconds < 60 ? `${seconds} sn` : `${Math.floor(seconds / 60)} dk ${seconds % 60} sn`;
 }
 
 /** Kanıtın kapsam ve tamlık notları (kısmi erişim, kısaltma). */
@@ -315,7 +337,7 @@ export function evidenceNotes(item) {
   if (item?.partial) notes.push('Yalnızca yetkili kayıtlar');
   if (item?.truncated) notes.push('Kısaltılmış sonuç');
   if (item?.counts?.total != null && item?.counts?.returned != null && item.counts.total > item.counts.returned) {
-    notes.push(`${item.counts.returned} / ${item.counts.total} kayıt gösterildi`);
+    notes.push(`${item.counts.returned} / ${item.counts.total} kayıt okundu`);
   }
   return notes;
 }
@@ -353,8 +375,36 @@ export function relativeTimeLabel(value, now = Date.now()) {
   return new Date(at).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', ...(new Date(at).getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) });
 }
 
+/** Konuşma listesindeki grup: takvim gününe göre "Bugün", "Dün", "Son 7 gün" ya da "Daha eski". */
+export function conversationAge(value, now = Date.now()) {
+  const at = value ? Date.parse(value) : NaN;
+  if (!Number.isFinite(at)) return 'Daha eski';
+  const days = diffDays(fmtISO(new Date(now)), fmtISO(new Date(at)));
+  if (days <= 0) return 'Bugün';
+  if (days === 1) return 'Dün';
+  return days <= 7 ? 'Son 7 gün' : 'Daha eski';
+}
+
 /** Sayaç metni: sınıra yaklaşınca görünür. */
 export function characterCountLabel(length, max) {
   if (length < max * 0.8) return null;
   return `${length.toLocaleString('tr-TR')} / ${max.toLocaleString('tr-TR')}`;
 }
+
+/** Yanıtın dayanağı ve en yeni kaynağının veri zamanı. */
+export function answerBasis(answer, evidence) {
+  // Kabul olayı Rota yoluna yönlendirmeyi bildirir. Dayanak, tamamlanan
+  // yanıtta gerçekten kullanılan ve kullanıcıya gösterilen kanıtı izler.
+  const grounded = Boolean(answer.content) && answer.rotaData === true && evidence.length > 0;
+  const latest = evidence.map((item) => item.generatedAt).filter(Boolean).sort().pop();
+  return grounded ? ['Rota verisi', evidenceTime(latest)].filter(Boolean).join(' · ')
+    : answer.content && answer.finishReason === 'general' ? 'Genel sohbet · Rota verisi okunmadı' : null;
+}
+
+export const UNANSWERED_NOTICE = Object.freeze({
+  tone: 'muted',
+  title: 'Bu iletiye yanıt kaydedilmedi',
+  message: 'Yanıt tamamlanmadan durdurulmuş ya da bağlantı kesilmiş olabilir.',
+  retryable: true,
+  action: null
+});

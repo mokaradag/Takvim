@@ -590,3 +590,28 @@ test('grafik ayrıntısı açıldığı projeleri ve tarih aralığını, plan e
   key('ArrowLeft', slider);
   assert.match(slider.getAttribute('aria-valuetext'), /planlanan/);
 });
+
+test('kabuk yeniden çizilince verisi değişmeyen kart yeniden hesaplanmaz; veri değişince günceldir', async () => {
+  const { WidgetCard } = await import('../src/features/dashboard/widgets/WidgetCard.jsx');
+  const { HomeProvider } = await import('../src/features/dashboard/widgets/parts.jsx');
+  const count = { finding: 0, body: 0 };
+  const view = {
+    select: (home) => ({ total: home.tasks.length }),
+    finding: (model) => { count.finding += 1; return `${model.total} iş`; },
+    View: ({ model }) => { count.body += 1; return createElement('p', { className: 'deneme' }, model.total); }
+  };
+  const Page = ({ home }) => createElement(HomeProvider, { value: home },
+    createElement(WidgetCard, { widget: { id: 'deneme', name: 'Deneme' }, view, size: '2x2' }));
+  const home = { tasks: [1, 2], today: TODAY };
+  const page = mountDom(Page, { home }, { selectedTask: null });
+  try {
+    const first = { ...count };
+    page.render({ home });
+    assert.deepEqual(count, first);
+    page.render({ home: { ...home, tasks: [1, 2, 3] } });
+    assert.equal(page.host.querySelector('.deneme').textContent, '3');
+    assert.match(page.host.textContent, /3 iş/);
+  } finally {
+    page.unmount();
+  }
+});

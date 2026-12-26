@@ -8,6 +8,7 @@ import { TOOL_ERROR_CODES, ToolError } from '../toolErrors.js';
 import { describeTaskScope, isCompleteTaskView } from './rotaScope.js';
 import { readPortfolio, readProjectDetail, readProjectSearch, readTaskFacts, readWbs } from './rotaToolStore.js';
 import { buildCardPopulation } from './cardPopulation.js';
+import { orderRows } from './rowOrder.js';
 import {
   accessExplanation,
   accessLevelOf,
@@ -220,6 +221,20 @@ const PORTFOLIO_SORTS = Object.freeze({
   name_asc: () => 0
 });
 
+/** Portföy satırlarının aracın kendi sıraları dışında sıralanabildiği ölçüler. */
+const PORTFOLIO_ORDERS = Object.freeze({
+  'tasks.total': (project) => project.tasks.total,
+  'tasks.open': (project) => project.tasks.open,
+  'tasks.todo': (project) => project.tasks.todo,
+  'tasks.inProgress': (project) => project.tasks.inProgress,
+  'tasks.done': (project) => project.tasks.done,
+  'tasks.overdue': (project) => project.tasks.overdue,
+  'tasks.dueNext7Days': (project) => project.tasks.dueNext7Days,
+  'tasks.openWithoutTargetFinish': (project) => project.tasks.openWithoutTargetFinish,
+  'tasks.milestonesOpen': (project) => project.tasks.milestonesOpen,
+  'tasks.completionRatePercent': (project) => project.tasks.completionRatePercent
+});
+
 /** Portföy satırı toplamlarının görev olgusu karşılıkları (SQL tanımlarıyla aynı koşullar; bkz. AI_TOOL_PORTFOLIO_SQL). */
 const PORTFOLIO_METRICS = Object.freeze(['total', 'todo', 'inProgress', 'done', 'open', 'overdue', 'dueNext7Days', 'openWithoutTargetFinish', 'milestonesOpen']);
 const PORTFOLIO_TOTALS = Object.freeze({ tasks: 'total', open: 'open', done: 'done', overdue: 'overdue', dueNext7Days: 'dueNext7Days', openWithoutTargetFinish: 'openWithoutTargetFinish' });
@@ -288,6 +303,7 @@ const portfolioSummary = {
   version: 1,
   topic: 'portfolio',
   evidenceKind: 'portfolio',
+  rowOrders: Object.keys(PORTFOLIO_ORDERS),
   authorization: 'Yalnızca kullanıcının görebildiği projeler; kısmi projelerde yalnızca görünür görevler sayılır.',
   description: 'Kullanıcının görebildiği bütün projelerin görev toplamları (açık, gecikmiş, 7 gün içinde terminli, termini olmayan) ve proje sıralaması. "Hangi projede en çok gecikme var", "portföyün durumu" gibi sorularda kullanın.',
   parameters: {
@@ -311,7 +327,7 @@ const portfolioSummary = {
     const filteredRows = rows
       .filter((row) => source === 'all' || (source === 'corporate') === (row.SourceType === 'CORPORATE'))
       .filter((row) => args.includeEmpty !== false || taskTotals(row).total > 0);
-    const projects = filteredRows.map((row) => ({
+    const listed = filteredRows.map((row) => ({
       projectId: canonicalActualId(row.ProjectId),
       name: dataText(row.ProjectName, 160),
       ...(row.ProjectCode ? { code: dataText(row.ProjectCode, 60) } : {}),
@@ -320,7 +336,9 @@ const portfolioSummary = {
       tasks: taskTotals(row)
     }));
     const compare = PORTFOLIO_SORTS[sort];
-    projects.sort((left, right) => compare(left, right) || left.name.localeCompare(right.name, 'tr') || String(left.projectId ?? '').localeCompare(String(right.projectId ?? '')));
+    listed.sort((left, right) => compare(left, right) || left.name.localeCompare(right.name, 'tr') || String(left.projectId ?? '').localeCompare(String(right.projectId ?? '')));
+    const ordering = orderRows(listed, { limit, order: call.rowOrder, values: PORTFOLIO_ORDERS });
+    const projects = ordering.rows;
     call.noteProjects?.(filteredRows.map((row) => canonicalActualId(row.ProjectId)));
     const totals = projects.reduce((sum, project) => ({
       projects: sum.projects + 1,
@@ -338,14 +356,16 @@ const portfolioSummary = {
     const cardPopulation = (optionalSql, cardScope) => portfolioCardPopulation(call, optionalSql, cardScope, { page, projects, snapshot, totals });
     return {
       ...(cardPopulation ? { cardPopulation } : {}),
-      ...(rankField && projects.length > page.length ? { rankingBoundary: {
+      ...(ordering.order ? { rowOrder: ordering.order, ...ordering.boundary(page, 'projects') } : {}),
+      ...(!ordering.order && rankField && projects.length > page.length ? { rankingBoundary: {
         collection: 'projects', metric: `tasks.${rankField}`, order: 'desc', returnedCount: page.length,
         nextValue: projects[page.length].tasks[rankField]
       } } : {}),
       data: {
         totals,
         projects: page,
-        sort,
+        // Sıra istekten kurulduysa aracın sıra adı satırları tanımlamaz.
+        ...(ordering.order ? {} : { sort }),
         // Nüfusu belirleyen seçiciler toplamların anlamının parçasıdır.
         filters: { source, includeEmpty: args.includeEmpty !== false },
         definitions: { overdue: METRIC_DEFINITIONS.taskTotals.overdue, dueNext7Days: METRIC_DEFINITIONS.taskTotals.dueNext7Days, today: call.today, completeTaskView: METRIC_DEFINITIONS.completeTaskView }

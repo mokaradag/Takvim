@@ -345,7 +345,8 @@ test('yeniden başlangıçtaki ilk analitik plan yalnızca bir kez ek hak alır;
       TargetFinish: new Date(Date.parse(`${TODAY}T00:00:00Z`) - (index + 1) * 86400000).toISOString().slice(0, 10) }));
     createAiStack(t, { sicil: AYSE, seed });
     const toolPlan = (plan) => ({ text: '', toolCalls: [{ id: 'p1', name: 'rota_plan', arguments: JSON.stringify(plan) }], finishReason: 'tool_calls' });
-    const request = { operation: 'list', metrics: ['task.title'], population: { tool: 'rota_task_search', collection: 'tasks' }, entities: [{ type: 'project', id: PROJECTS.FULL }] };
+    // Aracın sıralamadığı ölçüyle sıralama, nüfusun yalnızca başını gösteren sayfadan kanıtlanamaz: deneme doğrulanmadan devredilir.
+    const request = { operation: 'rank', metrics: ['task.title', 'task.progressPercent'], rank: { metric: 'task.progressPercent', order: 'desc', limit: 3 }, population: { tool: 'rota_task_search', collection: 'tasks' }, entities: [{ type: 'project', id: PROJECTS.FULL }] };
     let rounds = 0;
     const options = { messages: buildGroundedContext({ userContent: `Bütün görevler ${PROJECTS.FULL}`, now: NOW }).messages,
       catalog: toolCatalogForModel(), context: createToolTurnContext({ sicil: AYSE, now: NOW }), limits: { ...TOOL_LIMITS, maxRepairRounds: 0 }, onText: async () => {} };

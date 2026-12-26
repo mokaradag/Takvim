@@ -236,6 +236,8 @@ function emptyApplicationData() {
     // Görev atama kapsamındaki (görünür OLMAYAN) kurumsal projeler.
     assignableProjects: [],
     assignmentScopeSicils: [],
+    // Yönetilen kademeler (directorate, department, unit); yalnızca sunum içindir.
+    managementLevels: [],
     session: null,
     currentUser: null,
     isSystemAdmin: false,
@@ -295,6 +297,7 @@ function createStateFromSnapshot(snapshot = {}, previous = createLoadingState())
       snapshot.assignmentScopeSicils,
       (value) => value
     ),
+    managementLevels: reconcileSnapshotCollection(previous.managementLevels, snapshot.managementLevels, (value) => value),
     people: reconcileSnapshotCollection(previous.people, snapshot.people),
     wbs: reconcileSnapshotCollection(previous.wbs, snapshot.wbs),
     baselines: reconcileSnapshotCollection(previous.baselines, snapshot.baselines),

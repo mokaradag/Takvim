@@ -1,5 +1,6 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { PopoversSuspended } from '../hooks/useModalFocusTrap.js';
+import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { appZoom } from '../lib/zoom';
 import { clampOverlayToViewport } from './overlayPlacement.js';
@@ -12,14 +13,16 @@ import { Icons } from './icons';
 
 /** `presets`: gösterilecek hazır seçimler; verilmezse hepsi. */
 export function DateFilterableTH({ label, title, align, sortKey, firstSort, onSort, filter, onFilter, style, presets }) {
+  const suspended = useContext(PopoversSuspended);
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (suspended) setOpen(false); }, [suspended]);
   const anchorRef = useRef(null);
   const active = !!filter;
 
   return (
     <th className={`filterable-th${open ? ' is-filter-open' : ''}`} style={style} scope="col" data-align={align} aria-sort={ariaSort(sortKey)}>
       <ColumnHeading label={label} title={title} sort={sortKey} firstSort={firstSort} onSort={onSort} filtered={active} open={open} onToggle={() => setOpen((value) => !value)} anchorRef={anchorRef} />
-      {open && (
+      {open && !suspended && (
         <DateColumnFilter
           label={title || label}
           anchor={anchorRef.current}

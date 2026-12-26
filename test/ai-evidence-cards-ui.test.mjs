@@ -208,29 +208,32 @@ test('kipli kart Tab sınırında pencereye döner ve ilk Esc yalnız kartı kap
     act(() => trigger.focus());
     key('Enter', trigger);
     const chips = cardNode().querySelector('ul.ice-chips');
-    const rows = [...cardNode().querySelectorAll('button')];
+    const rows = [...cardNode().querySelectorAll('.rich-tip-body button')];
     assert.ok(chips, 'sorumlu listesi odaklanabilir olmalı');
-    assert.equal(document.activeElement, rows[0]);
+    assert.ok(document.activeElement === rows[0], 'odak Kapat düğmesine değil ilk görev satırına taşınır');
     assert.equal(key('Tab', rows[0]).defaultPrevented, false);
     assert.equal(key('Tab', rows[0], { shiftKey: true }).defaultPrevented, false);
     act(() => chips.focus());
     assert.equal(key('Tab', chips, { shiftKey: true }).defaultPrevented, false);
     const body = cardNode().querySelector('[role=region]');
-    assert.ok(body, 'kaydırma gövdesi ilk klavye durağı olmalı');
+    assert.ok(body, 'kaydırma gövdesi klavye durağı olmalı');
     act(() => body.focus());
-    assert.equal(key('Tab', body, { shiftKey: true }).defaultPrevented, true);
+    assert.equal(key('Tab', body, { shiftKey: true }).defaultPrevented, false, 'gövdeden önce Kapat düğmesi vardır');
+    act(() => cardNode().querySelector('.rich-tip-close').focus());
+    assert.equal(key('Tab', document.activeElement, { shiftKey: true }).defaultPrevented, true);
     assert.ok(document.activeElement === trigger, 'odak kart tetikleyicisine dönmeli');
     assert.equal(cardNode(), null);
     key('Enter', trigger);
-    assert.equal(key('Tab', cardNode().querySelectorAll('button')[2]).defaultPrevented, false);
-    act(() => cardNode().querySelectorAll('button')[2].focus());
+    const lastRow = [...cardNode().querySelectorAll('button')].at(-1);
+    assert.equal(key('Tab', lastRow).defaultPrevented, false);
+    act(() => lastRow.focus());
     assert.equal(key('Tab').defaultPrevented, false, 'tarayıcı tetikleyicinin ardından devam eder');
-    assert.equal(document.activeElement, trigger);
+    assert.ok(document.activeElement === trigger);
     assert.equal(cardNode(), null);
     key('Enter', trigger);
     key('Escape');
     assert.equal(cardNode(), null);
-    assert.equal(document.activeElement, trigger);
+    assert.ok(document.activeElement === trigger);
     assert.equal(closed, 0);
     key('Escape');
     assert.equal(closed, 1);
@@ -305,13 +308,13 @@ test('aynı adlı görevler görünür bağlamla ayırt edilir ve doğru görev 
   const view = mountDom(Harness, { shownCard, receivedAt: Date.now(), openTask: (id) => opened.push(id) });
   const trigger = view.host.querySelector('.ice-ref');
   click(trigger);
-  const rows = [...cardNode().querySelectorAll('button')];
+  const rows = [...cardNode().querySelectorAll('.rich-tip-body button')];
   assert.match(cardNode().textContent, /Kişi listesi kısmi önizlemedir/);
   assert.match(rows[0].getAttribute('aria-label'), /Birinci proje.*1 sorumlu gösterilemiyor.*1 sorumlunun dizin kaydı çözülemedi/);
   assert.match(rows[1].getAttribute('aria-label'), /İkinci proje.*Diğer görünür adlar listelenmiyor.*Termin/);
   click(rows[0]);
   click(trigger);
-  click(cardNode().querySelectorAll('button')[1]);
+  click(cardNode().querySelectorAll('.rich-tip-body button')[1]);
   assert.deepEqual(opened, [taskId(1), taskId(2)]);
   view.unmount();
 });
@@ -353,7 +356,7 @@ test('fareyle sabitlenen kart tetikleyiciden başka öğeye odak gidince kapanı
   }
 });
 
-test('salt okunur kartın kaydırma gövdesi odaklanır ve ters Tab ile tetikleyiciye dönülür', () => {
+test('salt okunur kartın kaydırma gövdesi odaklanır; ters Tab Kapat düğmesinden tetikleyiciye döner', () => {
   const singleCard = normalizeEvidenceCards({
     v: EVIDENCE_CARD_VERSION,
     cards: [{ id: 'c1', kind: 'task', title: 'Tekil görev', tone: 'neutral', generatedAt: '2026-11-27T08:00:00.000Z',
@@ -380,9 +383,15 @@ test('salt okunur kartın kaydırma gövdesi odaklanır ve ters Tab ile tetikley
     assert.equal(dialog.getAttribute('tabindex'), '-1');
     const body = dialog.querySelector('[role=region]');
     assert.ok(body && document.activeElement === body, 'odak kaydırma gövdesine yerleşmeli');
-    assert.equal(key('Tab', body, { shiftKey: true }).defaultPrevented, true);
+    assert.equal(key('Tab', body, { shiftKey: true }).defaultPrevented, false);
+    act(() => dialog.querySelector('.rich-tip-close').focus());
+    assert.equal(key('Tab', document.activeElement, { shiftKey: true }).defaultPrevented, true);
     assert.equal(cardNode(), null);
-    assert.equal(document.activeElement, trigger);
+    assert.ok(document.activeElement === trigger);
+    key('Enter', trigger);
+    click(cardNode().querySelector('.rich-tip-close'));
+    assert.equal(cardNode(), null, 'Kapat düğmesi kartı kapatır');
+    assert.ok(document.activeElement === trigger, 'odak tetikleyiciye döner');
   } finally {
     view.unmount();
   }
@@ -407,15 +416,15 @@ test('taşan sorumlu listesi klavyeyle odaklanabilir ve uygun Türkçe erişileb
   }
 });
 
-test('görev seçimi başarılıysa yalnız kipli Bilgin paneli çekmeceye alan açar', async (t) => {
+test('görev seçimi Bilgin’i kapatmaz: görev penceresi sayfanın da dokun da üstünde açılır', async (t) => {
   const controller = await taskPanelController();
   t.after(() => controller.dispose());
 
-  for (const [focused, ok, shouldClose] of [[true, false, false], [false, true, false], [true, true, true]]) {
+  for (const [page, ok] of [[true, false], [false, true], [true, true]]) {
     const closed = [];
     const opened = [];
     const view = mountDom(RotaAssistantPanel, {
-      assistant: { controller, open: true, actual: true, focused, launcherRef: { current: null }, close: (options) => closed.push(options) },
+      assistant: { controller, open: true, actual: true, page, launcherRef: { current: null }, close: (options) => closed.push(options) },
       openEvidenceTask: async (id) => { opened.push(id); return { ok }; }
     });
     try {
@@ -424,7 +433,7 @@ test('görev seçimi başarılıysa yalnız kipli Bilgin paneli çekmeceye alan 
       assert.ok(row);
       await act(async () => click(row));
       assert.deepEqual(opened, [taskId(1)]);
-      assert.deepEqual(closed, shouldClose ? [{ restoreFocus: false }] : []);
+      assert.deepEqual(closed, []);
       assert.equal(Boolean(view.host.querySelector('[role=alert]')), !ok);
     } finally {
       view.unmount();
@@ -432,7 +441,7 @@ test('görev seçimi başarılıysa yalnız kipli Bilgin paneli çekmeceye alan 
   }
 });
 
-test('Bilgin görev çekmecesinin odağını bağlanma sırasından bağımsız korur ve olağan kapanışta başlatıcıya döner', async (t) => {
+test('görev penceresi Bilgin açıkken odağı alır; kapanınca odak Bilgin’e döner', async (t) => {
   const controller = await taskPanelController();
   t.after(() => controller.dispose());
   const frames = [];
@@ -452,7 +461,7 @@ test('Bilgin görev çekmecesinin odağını bağlanma sırasından bağımsız 
       React.createElement('button', { ref: launcherRef, onClick: () => setOpen(true) }, 'Bilgin'),
       drawer && React.createElement(GecikenCekmece),
       React.createElement(RotaAssistantPanel, {
-        assistant: { controller, open, actual: true, focused: true, launcherRef, close: () => setOpen(false) },
+        assistant: { controller, open, actual: true, page: false, launcherRef, close: () => setOpen(false) },
         openEvidenceTask: async () => ({ ok: true })
       }));
   }
@@ -460,30 +469,22 @@ test('Bilgin görev çekmecesinin odağını bağlanma sırasından bağımsız 
   const view = mountDom(BilginVeCekmece);
   try {
     const launcher = view.host.querySelector('button');
-    const drawer = () => view.host.querySelector('[aria-label="Görev ayrıntısı"]');
-    for (const drawerFirst of [false, true]) {
-      click(launcher);
-      if (drawerFirst) {
-        view.render({ drawer: true });
-        assert.equal(view.host.querySelector('#rota-assistant-panel').contains(document.activeElement), true);
-      }
+    const focusIn = () => document.activeElement?.closest('[aria-label="Görev ayrıntısı"]') ? 'görev'
+      : view.host.querySelector('#rota-assistant-panel')?.contains(document.activeElement) ? 'bilgin' : document.activeElement?.tagName;
+    click(launcher);
+    for (let round = 0; round < 2; round += 1) {
+      assert.equal(focusIn(), 'bilgin');
       click(view.host.querySelector('.ice-ref'));
       await act(async () => click(cardNode().querySelector('.ice-row')));
-      assert.equal(view.host.querySelector('#rota-assistant-panel'), null);
       flushFrames();
-      if (!drawerFirst) {
-        assert.equal(document.activeElement === document.body, true, 'çekmece henüz kurulmadan odak başlatıcıya dönmemeli');
-        view.render({ drawer: true });
-      }
-      assert.equal(document.activeElement === drawer(), true, 'odak görev çekmecesine geçmeli');
+      view.render({ drawer: true });
+      flushFrames();
+      assert.ok(view.host.querySelector('#rota-assistant-panel'), 'Bilgin arkada açık kalır');
+      assert.equal(focusIn(), 'görev', 'odak görev penceresine geçer');
       view.render({ drawer: false });
       flushFrames();
+      assert.equal(focusIn(), 'bilgin', 'görev kapanınca konuşmaya dönülür');
     }
-
-    click(launcher);
-    click(view.host.querySelector('[aria-label="Bilgin’i kapat"]'));
-    flushFrames();
-    assert.equal(document.activeElement, launcher);
   } finally {
     view.unmount();
     flushFrames();
@@ -512,7 +513,7 @@ test('görev açma reddi bildirilir, eski istek ve eski konuşma paneli kapatama
   const pending = [];
   const closed = [];
   const view = mountDom(RotaAssistantPanel, {
-    assistant: { controller, open: true, actual: true, focused: true, launcherRef: { current: null }, close: () => closed.push(true) },
+    assistant: { controller, open: true, actual: true, page: false, launcherRef: { current: null }, close: () => closed.push(true) },
     openEvidenceTask: (id, { isCurrent }) => new Promise((resolve, reject) => pending.push({ isCurrent, resolve, reject }))
   });
   try {

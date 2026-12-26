@@ -29,8 +29,12 @@ import { readTaskActivityReport } from '../../../reports/taskActivityReport.js';
 import { canonicalActualId } from '../../../../domain/identity/actualId.js';
 import { assigneesByTask, factFromRow } from './taskFacts.js';
 
-/** Tek toplu işte okunan ekip kadrosunun satır sınırı. */
-export const TEAM_ROSTER_LIMIT = 50;
+/**
+ * Tek toplu işte okunan ekip kadrosunun satır sınırı. Kadro yanıta satır olarak girmez (kişi satırlarının sayfası ayrıca sınırlıdır);
+ * yalnızca dağılımın bütün ekibi kapsadığını kanıtlar. Sınır, kalabalık direktörlük ve sektör yöneticilerini de kapsar: dolarsa
+ * kadro kesik sayılır ve ekip geneline ilişkin bulgu kurulmaz.
+ */
+export const TEAM_ROSTER_LIMIT = 5000;
 
 /**
  * Araç SQL'inin TEK yürütücüsü.

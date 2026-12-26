@@ -650,6 +650,12 @@ function discloseSavedMessages(messages, evidence) {
   });
 }
 
+/** Yanıtın kayıttan doğrulanamayan kanıtlarından biri verisi olmadan mı saklandı? */
+function savedWithoutData(evidence, messageId) {
+  return !evidence?.byMessage?.has(messageId)
+    && Boolean(evidence?.authorizationByMessage?.get(messageId)?.some((entry) => entry.parsedPayload?.dataOmitted === 'size'));
+}
+
 /**
  * Önceki tur hâlâ yetkili bir açıklamayla bittiyse adaylar ve kullanıcının
  * numaralı seçimi. Seçim sunucuda kayıtlı aday kimliğine bağlanır; model
@@ -1154,8 +1160,11 @@ async function generateGroundedAssistantAnswer(turn, { signal, onStatus, onProgr
       // okunamaması (geçici hata) güncel yetkinin bilinmemesi değildir: yetki bellekteki
       // defterle yeniden doğrulanır; doğrulanamazsa ya da erişim kalktıysa yanıt gösterilmez.
       if (!evidence.conversationPresent) throw conversationNotFound();
+      // Verisi sınırlı kayda hiç sığmayan kanıtın alan gereksinimi kayıttan kanıtlanamaz: bu, erişimin kalktığı anlamına
+      // gelmez. Turun kendi yanıtı aynı güncel yetki okumasıyla, bellekteki tam kanıta karşı doğrulanır.
       const reloadFailed = evidence?.unavailable === true || evidence?.ready === false
-        || evidence?.unavailableMessages?.has(messageId) || evidence?.unverifiable?.has(messageId);
+        || evidence?.unavailableMessages?.has(messageId) || evidence?.unverifiable?.has(messageId)
+        || savedWithoutData(evidence, messageId);
       const liveAuthorized = own && !savedMessageMissing(stored.message, evidence) && reloadFailed
         && await grounded.guardDisclosure?.(signal, deliveryContext);
       const presence = liveAuthorized ? await currentPresence(turn.sicil, signal, { conversationId: turn.conversation.id, messageId: stored.message.id }) : evidence;

@@ -6,7 +6,8 @@ import { HoverListCard } from '../../../components/ui-extras';
 import { evidenceCardsExpired } from '../../../domain/ai/evidenceCards.js';
 import { projectColorVar } from '../../../lib/colors';
 import { fmt } from '../../../scheduling/dates';
-import { evidenceTimeLabel } from './assistantPresentation.js';
+import { evidenceTime } from './assistantPresentation.js';
+import { CardTitle } from './CardTitle.jsx';
 
 /**
  * Bilgin etkileşimli kanıt kartı (ICE-1, ICE-2, ICE-3).
@@ -226,12 +227,12 @@ function Notices({ card, preview = true }) {
 
 /** Kartın alt şeridi: kaynağın doğrulanmış Rota verisi olduğu ve değerlerin yanıt anına ait olduğu (Türkiye saati). */
 function Provenance({ card }) {
-  const time = evidenceTimeLabel(card.generatedAt);
+  const time = evidenceTime(card.generatedAt);
   return (
     <p className="ice-foot">
       <Icons.Database size={11} aria-hidden="true" />
       <span className="ice-foot-source">Doğrulanmış Rota verisi</span>
-      {time && <span className="ice-foot-time">{time} · yanıt anındaki değerler</span>}
+      {time && <span className="ice-foot-time">Veri zamanı: {time} · yanıt anındaki değerler</span>}
     </p>
   );
 }
@@ -311,7 +312,7 @@ function ShareBars({ card }) {
   );
 }
 
-const ENTITY_ICONS = Object.freeze({ person: Icons.Users, project: Icons.Briefcase, unit: Icons.Layers, people: Icons.Users, projects: Icons.Briefcase, units: Icons.Layers });
+const ENTITY_ICONS = Object.freeze({ project: Icons.Briefcase, unit: Icons.Hierarchy, people: Icons.Users, projects: Icons.Briefcase, units: Icons.Hierarchy });
 const COLLECTION_NOUNS = Object.freeze({ people: 'kişi', projects: 'proje', units: 'birim' });
 
 /** Tekil kişi/proje/birim: bileşen çubukları (yoksa ölçü listesi); görev önizlemesi aşağıdaki listede. */
@@ -422,14 +423,13 @@ const CARD_LABELS = Object.freeze({
   calc: (card) => `${card.title}: ${card.result}`, compare: (card) => `${card.title}: ${card.result}`
 });
 
-/** Kartın başlığı: türün küçük üst etiketi ve iki satırla sınırlı başlık. */
-function CardTitle({ card }) {
-  return (
-    <span className="ice-head">
-      <span className="ice-eyebrow">{KIND_LABELS[card.kind] || 'Kanıt'}</span>
-      <span className="ice-title" title={card.title}>{card.title}</span>
-    </span>
-  );
+const HEAD_ICONS = Object.freeze({ ...ENTITY_ICONS, calc: Icons.Percent, compare: Icons.TrendUp });
+
+/** Kartın işareti: kişide kişinin kendisi, ötekilerde türün simgesi. Başlık aynı bilgiyi yazdığı için gizlidir. */
+function CardMark({ card, tone }) {
+  if (card.kind === 'person') return <Avatar name={card.title} size="sm" />;
+  const Glyph = HEAD_ICONS[card.kind] || tone.icon;
+  return <Glyph size={15} />;
 }
 
 /**
@@ -442,7 +442,6 @@ export function EvidenceReference({ card, receivedAt, expiresAt, focusFallbackRe
   if (!card || !canOpen()) return children;
   const openFreshTask = openTask ? (id) => { if (canOpen()) openTask(id); } : null;
   const tone = TONES[card.tone] || TONES.neutral;
-  const ToneIcon = ENTITY_ICONS[card.kind] || (card.kind === 'calc' || card.kind === 'compare' ? Icons.Chart : tone.icon);
   const single = card.kind === 'task';
   const entity = ['person', 'project', 'unit'].includes(card.kind);
   const collection = ['people', 'projects', 'units'].includes(card.kind);
@@ -453,8 +452,7 @@ export function EvidenceReference({ card, receivedAt, expiresAt, focusFallbackRe
     : fact ? <FactSummary card={card} /> : <CollectionSummary card={card} />;
   return (
     <HoverListCard
-      title={<CardTitle card={card} />}
-      icon={<ToneIcon size={13} aria-hidden="true" />}
+      title={<CardTitle mark={<CardMark card={card} tone={tone} />} tone={`is-${card.kind} is-tone-${card.tone}`} eyebrow={KIND_LABELS[card.kind] || 'Kanıt'} title={card.title} />}
       accent={tone.accent}
       items={items}
       listLabel={entity ? card.listLabel || 'Görevler' : 'Görevler'}
@@ -477,6 +475,7 @@ export function EvidenceReference({ card, receivedAt, expiresAt, focusFallbackRe
       scrollLabel={collection ? `${card.title} tablosu ve kapsamı` : `${card.title} kanıt içeriği`}
       triggerLabel={`${text} — ${label}. Kayıtları göster`}
       manageFocus
+      closable
       focusFallbackRef={focusFallbackRef}
       closeOnScroll
       canOpen={canOpen}

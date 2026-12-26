@@ -1,0 +1,249 @@
+/**
+ * Yoğun veri: çok işi olan kişi, kalabalık ekip ve çok projeli yönetici yanıtsız kalmaz.
+ * Yanıt kesin toplamı ve sıranın başını verir; eksik liste tam gösterilmez, yetki denetimi gevşemez.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { captureConsole, createAiStack, loadAssistantConversation, sendTurn } from './helpers/aiStack.mjs';
+import { temporalBenchmarkSeed, P } from './helpers/temporalBenchmarkSeed.mjs';
+
+const { shownPartSentence } = await import('../src/domain/ai/shownPart.js');
+const { rowKey, collectionHead } = await import('../src/domain/ai/evidencePopulation.js');
+const { getRotaTool, toolCatalogForModel } = await import('../src/server/ai/tools/toolRegistry.js');
+const { requestRowOrder } = await import('../src/server/ai/tools/requestPopulation.js');
+const { orderRows } = await import('../src/server/ai/tools/rota/rowOrder.js');
+const { deflateEvidenceData, restoreEvidenceData } = await import('../src/server/ai/tools/evidenceAuthorization.js');
+const { fitToolResult } = await import('../src/server/ai/tools/toolResultPolicy.js');
+
+const BUGUN = '2026-12-26';
+const gun = (kayma) => new Date(Date.parse(`${BUGUN}T00:00:00Z`) + kayma * 864e5).toISOString().slice(0, 10);
+const numara = (on, sira) => `${on}-${String(sira).padStart(12, '0')}`;
+const TASK_SEARCH = 'rota_task_search';
+
+/** Yöneticinin (P.B) sorumlu olduğu projeler ve kişiler ile her kişiye dağıtılan geciken, yaklaşan ve biten işler. */
+function yogunVeri({ kisi = 60, proje = 80, takim = 60, kimlik = numara } = {}) {
+  const seed = temporalBenchmarkSeed(BUGUN);
+  const { CalendarId } = seed.tasks[0];
+  const projeler = seed.projects.map((row) => row.ProjectId);
+  const kisiler = [P.SELIN, P.MEHMET_KAYA, P.MEHMET_YILDIZ, P.BURAK];
+  for (let i = 0; i < proje; i += 1) {
+    const ProjectId = numara('12000000-0000-4000-8000', i + 1);
+    seed.projects.push({ ProjectId, SourceType: 'MANUAL', ProjectCode: `P${i}`, ProjectName: `Kurumsal Dönüşüm Projesi ${i + 1}`, LeadSicil: P.B, CalendarId });
+    projeler.push(ProjectId);
+  }
+  for (let i = 0; i < kisi; i += 1) {
+    const Sicil = 930000 + i;
+    seed.people.push({ Sicil, DisplayName: `Yoğun Çalışan ${i + 1}`, Username: `yc${i}`, Unit: `Birim ${i % 20}`, Department: `Müdürlük ${i % 10}`, Directorate: 'Bilgi Sistemleri' });
+    for (const ScopeType of ['UNIT', 'DEPARTMENT', 'DIRECTORATE']) seed.executiveScope.push({ ManagerSicil: P.B, EmployeeSicil: Sicil, ScopeType });
+    kisiler.push(Sicil);
+  }
+  const TURLER = [[(i) => -1 - (i % 30)], [() => 2], [(i) => i % 30], [(i) => -(i % 6), true]];
+  for (let i = 0; i < takim; i += 1) {
+    TURLER.forEach(([kayma, bitti], tur) => {
+      const TaskId = kimlik(`2900000${tur}-0000-4000-8000`, i + 1);
+      const termin = gun(kayma(i));
+      seed.tasks.push({ TaskId, ProjectId: projeler[i % projeler.length], Title: `Yoğun iş ${tur}-${i + 1}`, Status: bitti ? 'done' : 'planned', Priority: 'medium', IsMilestone: 0,
+        TargetFinish: termin, PlannedStart: gun(kayma(i) - 10), PlannedFinish: termin, CalendarId, Progress: bitti ? 100 : 0, PlannedHours: 8,
+        ...(bitti ? { ActualStart: gun(kayma(i) - 5), ActualFinish: termin } : {}) });
+      seed.taskAssignees.push({ TaskId, Sicil: kisiler[i % kisiler.length] });
+      if (i % 4) seed.taskAssignees.push({ TaskId, Sicil: P.SELIN });
+    });
+  }
+  return seed;
+}
+
+async function sor(t, plan, { sicil = P.B, seed = yogunVeri() } = {}) {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(`${BUGUN}T09:00:00Z`) });
+  const stack = await createAiStack(t, { sicil, env: { MERGEN_ROTA_AI_TOOLS_ENABLED: 'true' }, seed });
+  captureConsole(t);
+  stack.provider.enqueue({ type: 'tool-calls', calls: [{ name: 'rota_plan', arguments: { intent: 'rota', language: 'tr', ...plan } }] });
+  const response = await sendTurn({ turnId: randomUUID(), message: 'Yoğun veri sorusu' });
+  const done = response.events.find((event) => event.event === 'done')?.data;
+  assert.ok(done, response.text);
+  t.mock.timers.reset();
+  return { stack, done, answer: done.assistantMessage };
+}
+
+const liste = (metrics, filters, sort) => ({ request: { operation: 'list', metrics, population: { tool: TASK_SEARCH, collection: 'tasks', ...(sort ? { sort } : {}) }, filters } });
+const sira = (tool, collection, metric, { filters, population = {}, limit = 5, order = 'desc', ad = null } = {}) => ({ request: {
+  operation: 'rank', metrics: [...(ad ? [ad] : []), metric], population: { tool, collection, ...population }, ...(filters ? { filters } : {}), rank: { metric, order, limit } } });
+
+/** Yanıttaki sıralı maddelerin sayıları. */
+const siraDegerleri = (content) => content.split('\n').filter((line) => line.startsWith('- ')).map((line) => Number(/(?:: |— )\*\*([\d.]+)/u.exec(line)?.[1].replace('.', '')));
+const azalan = (values) => values.every((value, index) => index === 0 || values[index - 1] >= value);
+
+/** Sunucunun kayıtlardan bağımsız sayımı: kişinin açık ve terminini geçmiş işleri. */
+function gecikenler(seed, sicil) {
+  const ids = new Set(seed.taskAssignees.filter((row) => row.Sicil === sicil).map((row) => row.TaskId));
+  return seed.tasks.filter((task) => ids.has(task.TaskId) && !task.IsDeleted && task.Status !== 'done' && task.TargetFinish && String(task.TargetFinish).slice(0, 10) < BUGUN);
+}
+
+/* ── Baştaki kayıtlar ─────────────────────────────────────── */
+
+test('çok işi olan kişiye geciken işlerinin kesin sayısı ve en uzun gecikenler tek model çağrısıyla verilir', async (t) => {
+  const seed = yogunVeri({ takim: 120 });
+  const beklenen = gecikenler(seed, P.SELIN).length;
+  const { stack, answer } = await sor(t, liste(['tasks.total', 'task.title', 'task.overdueDays'], { assignee: 'me', deadline: 'overdue' }), { sicil: P.SELIN, seed });
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  assert.equal(stack.provider.calls.length, 1);
+  assert.ok(answer.content.includes(`**${beklenen}** gecikmiş`), answer.content);
+  const ilk = Number(/en uzun süredir gecikenden başlayarak ilk (\d+) tanesi/u.exec(answer.content)?.[1]);
+  assert.ok(ilk >= 10 && ilk < beklenen, answer.content);
+  const saved = JSON.parse(stack.db.aiMessageEvidence[0].EvidenceJson);
+  assert.equal(saved.resultScope, undefined, 'yalnız başı gösterilen küme sonraki sorunun göndergesi olmaz');
+  assert.deepEqual([saved.totalCount, saved.complete], [beklenen, false]);
+});
+
+test('yanıta sığan nüfusta kapsam cümlesi kurulmaz', async (t) => {
+  const { answer } = await sor(t, liste(['tasks.total', 'task.title', 'task.overdueDays'], { assignee: 'me', deadline: 'overdue' }), { sicil: P.SELIN, seed: yogunVeri({ kisi: 0, proje: 0, takim: 4 }) });
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  assert.doesNotMatch(answer.content, /ilk \d+ tanesi/u);
+});
+
+test('kalabalık ekibin iş yükü ve kişi listesi yanıtsız kalmaz', async (t) => {
+  const { stack, answer } = await sor(t, { request: { operation: 'list', metrics: ['person.name', 'tasks.open', 'tasks.overdue'],
+    population: { tool: 'rota_workload_summary', collection: 'people' }, filters: { assignee: 'team' } } });
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  assert.equal(stack.provider.calls.length, 1);
+  const [, toplam, ilk] = /Toplam (\d+) kişi[^\n]*ilk (\d+) tanesi/u.exec(answer.content) || [];
+  assert.ok(Number(toplam) > 50 && Number(ilk) < Number(toplam), answer.content);
+});
+
+test('kapsam cümlesi kesin toplamı, sırayı ve eşitliği söyler; iddiasını kanıtta olmayanla genişletmez', () => {
+  const part = { evidenceId: 'R1', collection: 'data.tasks', shown: 20, total: 124, rest: 0, sortedBy: { metric: 'task.overdueDays', order: 'desc' } };
+  assert.equal(shownPartSentence(part), 'Bu ölçüte uyan 124 görevden, en uzun süredir gecikenden başlayarak ilk 20 tanesi aşağıda.');
+  assert.match(shownPartSentence({ ...part, tied: true }), /Son sıradakiyle aynı değerde başka kayıtlar da var\.$/u);
+  assert.match(shownPartSentence({ ...part, collection: 'data.groups', rest: 104 }), /kalan 104 tanesi tek satırda/u);
+  assert.equal(shownPartSentence(null), '');
+  assert.match(shownPartSentence({ ...part, tied: null, shown: 1 }), /ilk 1 tanesi/);
+  assert.doesNotMatch(shownPartSentence({ ...part, tied: null, shown: 1 }), /budur/);
+  assert.match(shownPartSentence({ ...part, hours: true }), /kayıtlı plan saatlerine/);
+  assert.equal(shownPartSentence({ ...part, tied: true }, { introduced: true }), 'Son sıradakiyle aynı değerde başka kayıtlar da var.', 'kaç kaydın gösterildiği yinelenmez');
+  assert.doesNotMatch(shownPartSentence({ ...part, shown: 1 }), /budur/);
+  assert.equal(shownPartSentence({ ...part, shown: 1, tied: false }), 'Bu ölçüte uyan 124 görev arasında en uzun süredir geciken görev budur.');
+  assert.equal(shownPartSentence({ ...part, shown: 1, tied: true }), 'Bu ölçüte uyan 124 görev arasında en uzun süredir gecikenlerden biri budur; aynı değerde başka kayıtlar da var.');
+  assert.match(shownPartSentence({ ...part, shown: 1, sortedBy: null }), /124 görevden.*ilk 1/, 'sırası bilinmeyen tek kayıt birinci sayılmaz');
+});
+
+test('baş, yalnız ilk sayfadan ve bilinen toplamdan kurulur; tam koleksiyon baş değildir', () => {
+  const kaynak = (ek = {}, satir = 2) => ({ tool: TASK_SEARCH, firstPage: true, envelope: { totalCount: 5, data: { tasks: Array(satir).fill({}) } }, ...ek });
+  assert.deepEqual(collectionHead(kaynak(), 'tasks'), { shown: 2, total: 5, rest: 0 });
+  assert.equal(collectionHead(kaynak({ firstPage: false }), 'tasks'), null);
+  assert.equal(collectionHead(kaynak({}, 5), 'tasks'), null);
+  assert.equal(collectionHead(kaynak({}, 0), 'tasks'), null);
+  assert.equal(collectionHead(kaynak({ envelope: { data: { tasks: [{}] } } }), 'tasks'), null, 'toplam bilinmiyorsa baş yoktur');
+});
+
+test('boyut sınırı satırları oranınca kısaltır: sığan baş gereksiz yere yarılanmaz', () => {
+  const rows = Array.from({ length: 50 }, (_, index) => ({ id: index, title: 'Görev adı '.repeat(8) }));
+  const envelope = { ok: true, tool: TASK_SEARCH, totalCount: 50, data: { tasks: rows } };
+  const sinir = Math.floor(Buffer.byteLength(JSON.stringify(envelope)) * 0.8);
+  const { data } = JSON.parse(fitToolResult(envelope, sinir, 'R1'));
+  assert.ok(data.tasks.length > 25 && data.tasks.length < 50, String(data.tasks.length));
+  assert.deepEqual(data.tasks.map((row) => row.id), rows.slice(0, data.tasks.length).map((row) => row.id));
+});
+
+/* ── Sıralama ─────────────────────────────────────────────── */
+
+const KISILER = { filters: { assignee: 'team' }, ad: 'person.name' };
+for (const [ad, plan] of Object.entries({
+  'kimde en çok gecikme var': sira('rota_workload_summary', 'people', 'tasks.overdue', KISILER),
+  'kimin planlanan saati en çok': sira('rota_workload_summary', 'people', 'tasks.plannedHours', KISILER),
+  'hangi projede en çok iş bitti': sira('rota_portfolio_summary', 'projects', 'tasks.done', { ad: 'project.name' }),
+  'gecikme hangi projelerde toplanıyor': sira('rota_task_analytics', 'groups', 'tasks.overdue', { population: { groupBy: 'project' } }),
+  'gecikme hangi kişilerde toplanıyor': sira('rota_task_analytics', 'groups', 'tasks.overdue', { population: { groupBy: 'assignee' }, filters: { assignee: 'team' } }),
+  'gecikme hangi birimlerde toplanıyor': sira('rota_task_analytics', 'groups', 'tasks.overdue', { population: { groupBy: 'unit' }, filters: { assignee: 'team' } })
+})) {
+  test(`sınıra sığmayan nüfusta sıralama tek model çağrısıyla yanıtlanır: ${ad}`, async (t) => {
+    const { stack, answer } = await sor(t, plan);
+    assert.equal(answer.finishReason, 'stop', answer.content);
+    assert.equal(stack.provider.calls.length, 1);
+    const degerler = siraDegerleri(answer.content);
+    assert.ok(degerler.length >= 5 && azalan(degerler), `${degerler}\n${answer.content}`);
+  });
+}
+
+test('kişi grubu sıralamasının birincisi kayıtlardan bağımsız sayılan en çok gecikendir', async (t) => {
+  const seed = yogunVeri();
+  const enCok = Math.max(...seed.people.map((row) => gecikenler(seed, row.Sicil).length));
+  const { answer } = await sor(t, sira('rota_task_analytics', 'groups', 'tasks.overdue', { population: { groupBy: 'assignee' }, filters: { assignee: 'team' } }), { seed });
+  assert.equal(siraDegerleri(answer.content)[0], enCok, answer.content);
+});
+
+test('satır sırası sunucunundur: bayt sınırından önce uygulanır, değeri olmayan sona gider, eşitler aracın sırasını korur', () => {
+  const rows = [{ id: 'a', n: 2 }, { id: 'b', n: null }, { id: 'c', n: 5 }, { id: 'd', n: 2 }];
+  const values = { olcu: (row) => row.n };
+  const sirala = (order, limit = 3) => orderRows(rows, { limit, order: { metric: 'olcu', order }, values });
+  assert.deepEqual(sirala('desc').rows.map((row) => row.id), ['c', 'a', 'd', 'b']);
+  assert.deepEqual(sirala('asc').rows.map((row) => row.id), ['a', 'd', 'c', 'b']);
+  assert.deepEqual(sirala('desc', 4).rows.map((row) => row.id), ['c', 'a', 'd', 'b']);
+  assert.deepEqual(sirala('desc', 4).order, { metric: 'olcu', order: 'desc' });
+  assert.deepEqual(orderRows(rows, { limit: 1, order: { metric: 'başka', order: 'desc' }, values }).order, null, 'kayıtlı olmayan ölçü sıra kurmaz');
+  const { rows: sirali, boundary } = sirala('desc');
+  assert.deepEqual(boundary(sirali.slice(0, 2), 'satirlar'), { rankingBoundary: { collection: 'satirlar', metric: 'olcu', order: 'desc', returnedCount: 2, nextValue: 2 } });
+  const saat = orderRows([{ h: '9.5' }, { h: '10.25' }], { limit: 1, order: { metric: 'saat', order: 'desc' }, values: { saat: (row) => row.h }, keys: { saat: Number } });
+  assert.deepEqual(saat.rows.map((row) => row.h), ['10.25', '9.5'], 'ondalık saat metin olarak karşılaştırılmaz');
+});
+
+test('satır sırası modele açılmaz; yalnız istekteki sıralamadan ve ilk sayfa için kurulur', () => {
+  assert.ok(getRotaTool('rota_workload_summary').rowOrders.includes('tasks.overdue'));
+  assert.ok(!JSON.stringify(toolCatalogForModel()).includes('rowOrder'));
+  const request = { operation: 'rank', population: { tool: 'rota_workload_summary' }, rank: { metric: 'tasks.overdue', order: 'desc', limit: 5 } };
+  assert.deepEqual(requestRowOrder(request, 'rota_workload_summary', {}), { metric: 'tasks.overdue', order: 'desc' });
+  assert.equal(requestRowOrder(request, 'rota_workload_summary', { cursor: 'x' }), null);
+  assert.equal(requestRowOrder(request, 'rota_portfolio_summary', {}), null, 'başka aracın okuması sıralanmaz');
+  assert.equal(requestRowOrder({ ...request, operation: 'list' }, 'rota_workload_summary', {}), null);
+  assert.equal(requestRowOrder({ ...request, rank: { ...request.rank, metric: 'person.name' } }, 'rota_workload_summary', {}), null);
+});
+
+test('aynı nüfusun iki ayrı ölçüye göre başı birbirini eskitmez; aynı sıranın yeni okuması eskitir', () => {
+  const kaynak = (rowOrder) => ({ tool: 'rota_workload_summary', facets: { assignee: 'team' }, selectors: [], snapshotDimensions: {}, rowOrder });
+  const geciken = { metric: 'tasks.overdue', order: 'desc' };
+  assert.notEqual(rowKey(kaynak(geciken), 'people'), rowKey(kaynak({ metric: 'tasks.plannedHours', order: 'desc' }), 'people'));
+  assert.equal(rowKey(kaynak(geciken), 'people'), rowKey(kaynak({ ...geciken }), 'people'));
+  assert.equal(rowKey(kaynak(null), 'people'), rowKey(kaynak(undefined), 'people'));
+});
+
+/* ── Kayıtlı kanıt ve yetki ───────────────────────────────── */
+
+test('büyük kanıt verisi sıkıştırılarak saklanır, aynen açılır; bozulan kayıt verisiz ve daha katı kalır', () => {
+  const data = { groups: Array.from({ length: 200 }, (_, index) => ({ key: `sicil:${index}`, count: index })) };
+  const dataDeflated = deflateEvidenceData(data);
+  const kayit = { ok: true, tool: 'rota_task_analytics', data: null, dataOmitted: 'size', dataDeflated };
+  assert.deepEqual(restoreEvidenceData(kayit), { ok: true, tool: 'rota_task_analytics', data });
+  const verisiz = { ok: true, tool: 'rota_task_analytics', data: null, dataOmitted: 'size' };
+  for (const bozuk of [dataDeflated.slice(0, -8), `${dataDeflated}AAAA`, 'bozuk', '', 7, deflateEvidenceData([1]), deflateEvidenceData(null)]) {
+    assert.deepEqual(restoreEvidenceData({ ...kayit, dataDeflated: bozuk }), verisiz, String(bozuk).slice(0, 20));
+  }
+  assert.deepEqual(restoreEvidenceData(verisiz), verisiz);
+  assert.equal(deflateEvidenceData({ metin: 'a'.repeat(64 * 1024) }), null, 'okunabilecek boyutu aşan veri saklanmaz');
+});
+
+const GRUPLU = sira('rota_task_analytics', 'groups', 'tasks.overdue', { population: { groupBy: 'assignee' }, filters: { assignee: 'team' } });
+
+test('kısmi erişimli kişinin çok büyük yanıtı kendisine verilir ve yeniden açılınca yerindedir', async (t) => {
+  // Rastgele kimlikler iyi sıkışmaz: kanıt verisi açık metin olarak kayda sığmaz.
+  const seed = yogunVeri({ kisi: 0, takim: 260, kimlik: () => randomUUID() });
+  const { stack, done, answer } = await sor(t, liste(['tasks.total', 'task.title', 'task.targetFinish'], { assignee: 'me', status: ['todo', 'in_progress'] }), { sicil: P.SELIN, seed });
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  const saved = JSON.parse(stack.db.aiMessageEvidence[0].EvidenceJson);
+  assert.deepEqual([saved.data, saved.dataOmitted, typeof saved.dataDeflated], [null, 'size', 'string']);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(`${BUGUN}T10:00:00Z`) });
+  assert.equal((await loadAssistantConversation(done.conversation.id)).body.messages.at(-1).content, answer.content);
+});
+
+test('kalabalık yanıt konuşma yeniden açıldığında da yerindedir; erişim kalkınca metni ve kaynağı gösterilmez', async (t) => {
+  const { stack, done, answer } = await sor(t, GRUPLU);
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(`${BUGUN}T10:00:00Z`) });
+  const yeniden = async () => (await loadAssistantConversation(done.conversation.id)).body.messages.at(-1);
+  const acik = await yeniden();
+  assert.equal(acik.content, answer.content);
+  // Yönetim kapsamı kalkar: kişilerin kimliği artık bu kullanıcıya açık değildir.
+  stack.db.executiveScope = [];
+  stack.db.projects = stack.db.projects.map((row) => ({ ...row, LeadSicil: P.SELIN }));
+  const kapali = await yeniden();
+  assert.ok(!kapali.content?.includes('Yoğun Çalışan') && !kapali.content?.includes('Selin'), kapali.content);
+  assert.deepEqual(kapali.evidence || [], []);
+});

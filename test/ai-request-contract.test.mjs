@@ -799,7 +799,7 @@ test("protokol kanıt açığı ortak bütçeyi yenilemez; temiz Derin başlang�
     // Her yetki okuması araç evresinde 2 sn harcar (sahte saat): atılan denemenin evre süresi ölçülebilir olur.
     const context = { ...shared, authorization: async (signal) => { elapsedMs += 2000; return shared.authorization(signal); } };
     const limits = { ...TOOL_LIMITS, ...budget };
-    const request = { operation: 'list', metrics: ['task.title'], population: { tool: 'rota_task_search', collection: 'tasks' }, entities: [{ type: 'project', id: PROJECTS.FULL }] };
+    const request = { operation: 'rank', metrics: ['task.title', 'task.progressPercent'], rank: { metric: 'task.progressPercent', order: 'desc', limit: 3 }, population: { tool: 'rota_task_search', collection: 'tasks' }, entities: [{ type: 'project', id: PROJECTS.FULL }] };
     let rounds = 0;
     const session = { signal: new AbortController().signal, round: async (input) => {
       rounds += 1;
@@ -857,7 +857,7 @@ test("planlayıcı ölçümü temiz Derin başlangıcından sağ kalan kararı s
   stack.db.tasks = Array.from({ length: 180 }, (_, index) => ({ ...template, TaskId: `20000000-0000-4000-8000-${String(index + 100).padStart(12, '0')}` }));
   const context = createToolTurnContext({ sicil: AYSE, now: NOW });
   const limits = { ...TOOL_LIMITS, maxRepairRounds: 0 };
-  const request = { operation: 'list', metrics: ['task.title'], population: { tool: 'rota_task_search', collection: 'tasks' }, entities: [{ type: 'project', id: PROJECTS.FULL }] };
+  const request = { operation: 'rank', metrics: ['task.title', 'task.progressPercent'], rank: { metric: 'task.progressPercent', order: 'desc', limit: 3 }, population: { tool: 'rota_task_search', collection: 'tasks' }, entities: [{ type: 'project', id: PROJECTS.FULL }] };
   const before = aiTelemetrySnapshot().planner;
   let rounds = 0;
   const weak = { signal: new AbortController().signal, round: async () => {

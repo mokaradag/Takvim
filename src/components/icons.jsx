@@ -57,7 +57,13 @@ export const Icons = {
   // Dışa aktarma: aşağı ok ve tepsi.
   Download: (p) => <Icon {...p} d='<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>' />,
   // Yükleme: yukarı ok ve tepsi.
+  FileText: (p) => <Icon {...p} d='<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>' />,
+  Printer: (p) => <Icon {...p} d='<path d="M7 8V3h10v5"/><path d="M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M7 14h10v7H7z"/>' />,
   Upload: (p) => <Icon {...p} d='<path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>' />,
+  ColumnChart: (p) => <Icon {...p} d='<path d="M3 21h18"/><path d="M7 21v-7M12 21V6M17 21v-11" stroke-width="3.5" stroke-linecap="butt"/>' />,
+  BarRows: (p) => <Icon {...p} d='<path d="M3 3v18"/><path d="M3 7h13M3 12h17M3 17h8" stroke-width="3.5" stroke-linecap="butt"/>' />,
+  Points: (p) => <Icon {...p} d='<path d="M3 3v18h18"/><path d="M8 15h.01M12 9h.01M16 13h.01M18 6h.01" stroke-width="3.5"/>' />,
+  HeatGrid: (p) => <Icon {...p} d='<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M3 12h18"/><path d="M13.5 13.5h6v6h-6zM4.5 4.5h6v6h-6z" fill="currentColor" stroke="none"/>' />,
   Chart: (p) => <Icon {...p} d='<path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-7"/>' />,
   User: (p) => <Icon {...p} d='<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>' />,
   UserPlus: (p) => <Icon {...p} d='<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>' />,
@@ -103,6 +109,7 @@ export const Icons = {
   Link: (p) => <Icon {...p} d='<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>' />,
   Filter: (p) => <Icon {...p} d='<path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/>' />,
   TrendUp: (p) => <Icon {...p} d='<path d="m22 7-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>' />,
+  Percent: (p) => <Icon {...p} d='<path d="M19 5 5 19"/><circle cx="6.8" cy="6.8" r="2.8"/><circle cx="17.2" cy="17.2" r="2.8"/>' />,
   Circle: (p) => <Icon {...p} d='<circle cx="12" cy="12" r="9"/>' />,
   Sparkle: (p) => <Icon {...p} d='<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>' />,
   Layers: (p) => <Icon {...p} d='<path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m21 12-9 5-9-5"/><path d="m21 17-9 5-9-5"/>' />,
@@ -159,6 +166,8 @@ export const Icons = {
       <rect x="3" y="8" width="18" height="4" rx="1" /><path d="M12 8v13M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8" /><path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5" />
     </svg>
   ),
+  PanelLeft: (p) => <Icon {...p} d='<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>' />,
+  PanelRight: (p) => <Icon {...p} d='<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>' />,
   Columns: (p) => (
     <svg xmlns="http://www.w3.org/2000/svg" width={p.size || 16} height={p.size || 16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={p.className || ''} style={p.style}>
       <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/>

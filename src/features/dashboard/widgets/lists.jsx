@@ -27,7 +27,8 @@ export function NumberCards({ model }) {
           <HoverListCard
             key={card.id}
             childIsTrigger
-            wrapperClass="number-card-wrap"
+            // Dar panoda üst satırda duran iki sayı: toplam ve geciken.
+            wrapperClass={`number-card-wrap${card.id === 'all' || card.id === 'overdue' ? ' is-lead' : ''}`}
             title={card.label}
             items={sortByDue(card.items)}
             limit={8}

@@ -24,12 +24,12 @@ import { bindRequestEntities, clarificationEvidenceIds, declarationHints, parseR
   dependentEntity, droppedNameHint, droppedNames, instantiateDependent, metricIdHints, namedScope, nameProbes, requestSchema, unmatchedEntities } from '../tools/requestDeclaration.js';
 import { parseToolArguments } from '../tools/toolArguments.js';
 import { createCallIds, planShapeHints, prepareExecutionSet, rejectionFor, planningTools, unpackTypedPlan } from '../tools/executionSet.js';
-import { completeRequest, derivedReads, readKey, requestBoundCall, requestTextFields, declaredFacets, requestDimensions, requestScopeForTool } from '../tools/requestPopulation.js';
+import { completeRequest, derivedReads, orderedReadKey, readKey, requestBoundCall, requestRowOrder, requestTextFields, declaredFacets, requestDimensions, requestScopeForTool } from '../tools/requestPopulation.js';
 import { parseTurnLanguage, parseTurnRequest, parseTurnRoute, TURN_ROUTES } from '../../../domain/ai/evidenceIntent.js';
 import { CLARIFICATION_LIMITS, clarificationReference } from '../../../domain/ai/clarification.js';
 import { renderClarification } from '../../../domain/ai/evidenceNarrative.js';
 import { createAiDeadline } from '../aiDeadline.js';
-import { concreteCollections, rankedRowIndexes, REQUEST_LIMITS, taskResultScope } from '../../../domain/ai/requestContract.js';
+import { concreteCollections, PARTIAL_HEAD, rankedRowIndexes, REQUEST_LIMITS, taskResultScope } from '../../../domain/ai/requestContract.js';
 import { EVIDENCE_TEXT_FIELDS, METRICS, metricEntityType, metricPaths, rowCollections } from '../../../domain/ai/claimableEvidence.js';
 import { layerAspectLabel, PLANNER_INTENTS, PLANNER_LIMITS, plannerTopicLabel, renderDependentLimit, renderLayerOmissions, renderOverlappingSeries, renderPartUnavailable, renderPlannerAbstention, renderChartUnavailable, renderChartTypeUnavailable, renderPlannerClarification, renderScopeUnavailable, renderTextFieldsRequired } from '../../../domain/ai/plannerOutcome.js';
 import { bindNarrativeLeads, buildComposition, chartTypeSupported, defaultComposition, hasCompositionChoice, renderComposition } from '../../../domain/ai/groundedComposition.js';
@@ -1151,10 +1151,12 @@ function beginPart(turn) {
   const entries = turn.ledger.requestEntries();
   const bound = bindRequestEntities(turn.request, entries, turn.containment.boundSelection());
   const reads = derivedReads(turn.request, bound, { today: turn.context.today, attempted: new Set() });
-  const keys = new Set(reads.map(({ name, args }) => readKey(name, args, turn.context.today)));
+  const keys = new Set(reads.map(({ name, args }) => orderedReadKey(turn.request, name, args, turn.context.today)));
   for (const entry of entries) {
     const resolved = bindRequestEntities(turn.request, [entry]);
-    if (keys.has(readKey(entry.tool, entry.args, turn.context.today))
+    const order = entry.payload?.rowOrder;
+    const key = readKey(entry.tool, entry.args, turn.context.today);
+    if (keys.has(order ? `${key}|${order.metric}|${order.order}` : key)
       || bound.some((entity, index) => entity.text && entity.bound && resolved[index]?.bound === entity.bound)) turn.partEvidence.add(entry.id);
   }
 }
@@ -1488,6 +1490,7 @@ function attachExecutor(turn) {
     ledger: turn.ledger,
     validateCall: turn.containment.validate,
     resultScope: () => turn.request?.previousResult ? turn.previousResult : null,
+    rowOrder: (name, args) => requestRowOrder(turn.request, name, args),
     signal: () => turn.session?.signal ?? null,
     limits: turn.limits,
     onProgress: ({ topic }) => {
@@ -1647,6 +1650,8 @@ function completedResultScope(turn, verdict) {
     || ['list', 'rank'].includes(request?.operation) && request.population.tool === 'rota_task_search');
   if (candidates.length !== 1 || candidates[0].verdict.kind !== 'grounded') return null;
   const { request, verdict: selected, entries: sourceEntries } = candidates[0];
+  // Yalnızca başı gösterilen listede "bunlar" hem gösterilen satırlar hem bütün nüfus olabilir: eksik küme gönderge olarak saklanmaz.
+  if (request[PARTIAL_HEAD]) return null;
   const active = new Set(turn.ledger.requestEntries().map(entry => entry.id));
   if (!selected.citedIds.every(id => disclosed.has(id))) return null;
   const entries = sourceEntries.filter(entry => active.has(entry.id) && disclosed.has(entry.id) && selected.citedIds.includes(entry.id));
@@ -2267,6 +2272,30 @@ function undatedMilestoneFallback(turn) {
   return { ...rest, operation: 'list' };
 }
 
+/**
+ * Sayfa ya da sonuç boyutu sınırını aşan nüfusun isteği yanıtsız kalmaz: AYNI kanıtın (ek okuma ve model turu yok) aracın
+ * sırasıyla dönen ilk satırları, aynı kanıttaki kesin toplamla birlikte verilir. Yanıt kaç kaydın kaçını gösterdiğini söyler;
+ * toplamı kanıtta olmayan ya da başka ölçüyle sıralanmış nüfusun başı kanıtlanamaz ve bölüm eskisi gibi doğrulanamaz.
+ */
+function headFallback(turn, entries) {
+  const request = turn.request;
+  if (!['list', 'rank'].includes(request.operation) || !request.population?.tool) return null;
+  const partial = entries.some((entry) => entry.tool === request.population.tool && (entry.payload?.truncated === true || entry.payload?.complete === false
+    || entry.payload?.nextCursor != null));
+  return partial ? { ...(countedRequest(request, entries) || request), [PARTIAL_HEAD]: true } : null;
+}
+
+/**
+ * Yalnızca bir bölümü gösterilecek görev listesi ya da sıralaması nüfusun kesin sayımıyla birlikte okunur ("Ekibinizde şu
+ * anda 124 gecikmiş görev var."): kullanıcı kaç kaydın kaçını gördüğünü yanıtın başında bilir. Sayım aynı kanıttadır.
+ */
+function countedRequest(request, entries) {
+  if (request.population?.tool !== 'rota_task_search' || request.metrics.includes('tasks.total') || request.metrics.length >= REQUEST_LIMITS.maxMetrics) return null;
+  const partial = entries.some((entry) => entry.tool === request.population.tool && Number.isSafeInteger(entry.payload?.totalCount)
+    && entry.payload.totalCount > Math.max(entry.payload.returnedCount ?? 0, request.rank?.limit ?? 0));
+  return partial ? { ...request, metrics: Object.freeze([...request.metrics, 'tasks.total']) } : null;
+}
+
 async function serverSelection(turn) {
   if (!turn.request) return null;
   if (turn.ledger.ids().length && (await revalidate(turn) || turn.ledger.revoked())) return unavailableVerdict(turn.locale);
@@ -2312,19 +2341,24 @@ async function serverSelection(turn) {
       return verdict.ok;
     });
   };
-  let verified = select(turn.request, input);
-  // Aşama G: özetin tam liste bölümü (ekip iş yükü, portföy) aracın sayfasından büyük nüfusta tam liste olarak kanıtlanamaz. Bölüm
-  // düşmez: AYNI kanıttan (ek okuma yok) aracın kendi sırasıyla sınırlı bir sıralama başı olarak doğrulanır; tam liste olmadığı için
-  // nüfus geneli bulgular kurulmaz ve sunum sıralama başını söyler.
-  const fallback = !verified.length ? truncatedListFallback(turn, input.entries) || undatedMilestoneFallback(turn) : null;
   // Yedek istek yalnızca kabul edilen bir hükümle kalır; başka her yolda (seçim yok, çok seçim ya da son doğrulama reddi) planlayıcının
   // özgün isteği geri konur: onarım, kanıt ve bölüm kaydı bildirilmemiş bir istekle sürmez.
   const original = turn.request;
-  if (fallback) {
-    turn.request = fallback;
-    const ranked = verdictInput(turn);
-    verified = select(fallback, ranked);
+  const attempt = (request) => {
+    turn.request = request;
+    return select(request, verdictInput(turn));
+  };
+  const counted = original.operation === 'rank' ? countedRequest(original, input.entries) : null;
+  let verified = counted ? attempt(counted) : [];
+  if (!verified.length) {
+    turn.request = original;
+    verified = select(original, input);
   }
+  // Aşama G: özetin tam liste bölümü (ekip iş yükü, portföy) aracın sayfasından büyük nüfusta tam liste olarak kanıtlanamaz. Bölüm
+  // düşmez: AYNI kanıttan (ek okuma yok) aracın kendi sırasıyla sınırlı bir sıralama başı olarak doğrulanır; tam liste olmadığı için
+  // nüfus geneli bulgular kurulmaz ve sunum sıralama başını söyler.
+  const fallbacks = verified.length ? [] : [truncatedListFallback(turn, input.entries) || undatedMilestoneFallback(turn), headFallback(turn, input.entries)].filter(Boolean);
+  while (!verified.length && fallbacks.length) verified = attempt(fallbacks.shift());
   turn.trace.verificationMs += Date.now() - startedAt;
   if (verified.length !== 1) {
     turn.request = original;
@@ -2612,7 +2646,7 @@ function derivedCalls(turn, request) {
   const reads = derivedReads(request, bound, { today: turn.context.today, attempted: turn.attemptedReads });
   // Tam adı hiçbir kayda uymayan varlık için adın ilk sözcüğüyle bir yoklama araması yapılır.
   const probes = reads.length ? [] : nameProbes(request, entries, selection)
-    .filter(({ name, args }) => !turn.attemptedReads.has(readKey(name, args, turn.context.today)));
+    .filter(({ name, args }) => !turn.attemptedReads.has(orderedReadKey(request, name, args, turn.context.today)));
   return [...reads, ...probes].map(({ name, args }) => ({ id: 'derived', name, arguments: JSON.stringify(args), oversize: false }));
 }
 
@@ -2636,7 +2670,7 @@ async function executeRound(turn, executed) {
     const code = toolMessageBody(toolMessages[index])?.error?.code;
     // Çok bölümlü analizde aynı başarısız okumayı yineleyerek bağımsız bölümlerin bütçesini tüketme.
     if (turn.presentationIntent?.analysis && turn.partCount > 1 || ![TOOL_ERROR_CODES.TIMEOUT, TOOL_ERROR_CODES.BUSY, TOOL_ERROR_CODES.DATABASE_UNAVAILABLE].includes(code)) {
-      turn.attemptedReads.add(readKey(call.name, call.args, turn.context.today));
+      turn.attemptedReads.add(orderedReadKey(turn.request, call.name, call.args, turn.context.today));
     }
   });
   turn.work += 1;

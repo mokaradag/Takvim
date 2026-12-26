@@ -117,10 +117,10 @@
   transition: transform .16s cubic-bezier(.2, .8, .2, 1);
 }
 
-[role="switch"][aria-checked="true"] > .switch-track,
+:is([role="switch"], [role="menuitemcheckbox"])[aria-checked="true"] > .switch-track,
 input:checked + .switch-track { background: var(--switch-on); }
 
-[role="switch"][aria-checked="true"] > .switch-track::after,
+:is([role="switch"], [role="menuitemcheckbox"])[aria-checked="true"] > .switch-track::after,
 input:checked + .switch-track::after { transform: translateX(16px); }
 
 /* Açık anahtar onay imi, kapalı anahtar kısa çizgi taşır; durum yalnız renkten okunmaz. */
@@ -137,7 +137,7 @@ input:checked + .switch-track::after { transform: translateX(16px); }
   transition: transform .16s cubic-bezier(.2, .8, .2, 1);
 }
 
-[role="switch"][aria-checked="true"] > .switch-track::before,
+:is([role="switch"], [role="menuitemcheckbox"])[aria-checked="true"] > .switch-track::before,
 input:checked + .switch-track::before {
   background: var(--brand-blue);
   clip-path: polygon(8% 52%, 22% 38%, 41% 57%, 78% 17%, 92% 31%, 41% 84%);
@@ -205,7 +205,7 @@ body.high-contrast :is(.seg, .switch-track) { box-shadow: inset 0 0 0 1px var(--
   .switch-track { border: 1px solid ButtonText; }
   .switch-track::after { background: ButtonText; }
   .switch-track::before { display: none; }
-  [role="switch"][aria-checked="true"] > .switch-track, input:checked + .switch-track { background: Highlight; }
+  :is([role="switch"], [role="menuitemcheckbox"])[aria-checked="true"] > .switch-track, input:checked + .switch-track { background: Highlight; }
 }
 
 /* Süzgeç satırı: arama, kurumsal seçim, tarih ve görünüm denetimleri kutu
@@ -992,6 +992,65 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   color: var(--status-overdue-ink);
 }
 
+/* ── Bilgin işareti ─────────────────────────────────────────── */
+/* Yedi yüzlü taş (AssistantMark.jsx). Yüzlerin tonu aydınlık ve gölge renginin
+   karışımıdır; bir yüz marka turuncusudur. Turuncu yalnız bu yüzdedir, metinde
+   kullanılmaz. Hareket yalnız Bilgin çalışırken sürer. */
+.assistant-mark {
+  --mark-face: var(--stone-face);
+  --mark-shade: var(--stone-shade);
+  /* Marka turuncusunun, üzerine gelinen satırda da 3:1 ayrılan koyusu. */
+  --mark-node: var(--stone-node);
+  --mark-step: 1.3s;
+  display: inline-block;
+  flex: none;
+  overflow: visible;
+}
+/* Kenar çubuğu iki temada da koyu adadır. */
+.sidebar .assistant-mark { --mark-face: var(--stone-rail-face); --mark-shade: var(--stone-rail-shade); --mark-node: var(--stone-rail-node); }
+
+.assistant-mark :is(g, path, circle) { transform-box: view-box; transform-origin: 12px 12px; }
+.assistant-mark-stone { transform: rotate(calc(var(--turn) * 360deg / 7)); }
+.assistant-mark-facet path { fill: color-mix(in srgb, var(--mark-face) calc(var(--tone) * 100%), var(--mark-shade)); }
+.assistant-mark-facet circle { fill: var(--mark-face); transform: scale(0); }
+.assistant-mark-facet.is-node :is(path, circle) { fill: var(--mark-node); }
+.assistant-mark-facet :is(path, circle) { transform-origin: var(--cx) var(--cy); }
+
+/* Çalışma: yüzler noktaya iner; noktalar her adımda toplanıp bir köşe döner.
+   Dıştaki kesikli dönüş ile içteki yumuşak adım birlikte kesintisiz tek harekettir. */
+.assistant-mark[data-state='working'] path { transform: scale(0); animation: assistant-mark-shrink .4s cubic-bezier(.4, 0, .2, 1); }
+.assistant-mark[data-state='working'] circle { transform: none; animation: assistant-mark-grow .5s calc(var(--i) * .03s) cubic-bezier(.2, .9, .25, 1) backwards; }
+.assistant-mark[data-state='working'] .assistant-mark-stone { animation: assistant-mark-corners calc(var(--mark-step) * 7) steps(7) infinite; }
+.assistant-mark[data-state='working'] .assistant-mark-spin { animation: assistant-mark-corner var(--mark-step) infinite; }
+.assistant-mark[data-state='working'] .assistant-mark-facet { animation: assistant-mark-gather var(--mark-step) cubic-bezier(.45, 0, .25, 1) infinite; }
+/* Yanıt bitti: noktalar kaldıkları yönde yeniden taşa açılır. */
+.assistant-mark[data-state='done'] path { animation: assistant-mark-grow .5s calc(var(--i) * .03s) cubic-bezier(.2, .9, .25, 1) backwards; }
+.assistant-mark[data-state='done'] circle { animation: assistant-mark-shrink .4s cubic-bezier(.4, 0, .2, 1); }
+
+@keyframes assistant-mark-shrink { from { transform: none; } to { transform: scale(0); } }
+@keyframes assistant-mark-grow { from { transform: scale(0); } to { transform: none; } }
+@keyframes assistant-mark-corners { to { rotate: 360deg; } }
+
+@keyframes assistant-mark-corner {
+  from { transform: none; animation-timing-function: cubic-bezier(.62, 0, .16, 1); }
+  74%, to { transform: rotate(51.4286deg); }
+}
+
+@keyframes assistant-mark-gather {
+  0%, 84%, 100% { transform: none; }
+  38% { transform: translate(calc(var(--x) * -3.5), calc(var(--y) * -3.5)); }
+}
+
+body.reduce-motion .assistant-mark * { animation: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-mark * { animation: none !important; }
+}
+
+@media (forced-colors: active) {
+  .assistant-mark, .sidebar .assistant-mark { --mark-face: CanvasText; --mark-shade: Canvas; --mark-node: Highlight; }
+}
+
 /* ── Bağlı açılır panel ve eylem menüsü ─────────────────────── */
 .anchored-popover {
   position: fixed;
@@ -1035,6 +1094,7 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
 .action-menu small { display: block; color: var(--text-dim); font-size: 12px; }
 .action-menu kbd { color: var(--text-dim); font: inherit; font-size: 12px; }
 .action-menu button:is(:hover, :focus-visible):not([aria-disabled="true"]) { background: var(--bg-hover); }
+.action-menu button[aria-current] { background: var(--accent-soft); font-weight: 600; }
 .action-menu button:focus-visible { outline-offset: -2px; }
 .action-menu button[aria-disabled="true"],
 .action-menu button[aria-disabled="true"] > svg { color: var(--text-dim); cursor: default; }
@@ -1045,6 +1105,14 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   margin: 5px 4px;
   border: 0;
   border-top: 1px solid var(--border);
+}
+
+.action-menu-note {
+  margin: 5px 4px 0;
+  padding: 7px 5px 3px;
+  border-top: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 12px;
 }
 
 .reduce-motion .anchored-popover { animation: none; }

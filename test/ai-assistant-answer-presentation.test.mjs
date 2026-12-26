@@ -4,8 +4,8 @@
  * Kanıtlı yanıttaki grafik yalnızca sunucunun doğruladığı kapalı tanımdan ve bu yanıtın kanıtlarına
  * bağlıysa çizilir; aksi hâlde (kanıtsız yanıt ve genel sohbet dâhil) hiç gösterilmez, ham tanım da görünmez.
  * Kopyalanan metin çizimle aynı kuralı izler. Grafik satırları tek sekme durağıdır, ok tuşlarıyla
- * gezilir ve uygulamanın ortak zengin ipucunu kullanır. Masaüstü odak görünümü aynı paneli yeniden
- * kurmadan genişletir: istek yinelenmez, Esc önce odaktan çıkar, dar ekranda ikinci bir tam ekran yoktur.
+ * gezilir ve uygulamanın ortak zengin ipucunu kullanır. Sayfa ile dok aynı paneldir: yer değişince
+ * istek yinelenmez, süren yanıt aynı yanıttır.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -69,7 +69,7 @@ test('grafik: başlık, kayıt sayısı ve kaynak; çubuk oranı en büyük değ
   assert.equal(figure.type, 'figure');
   assert.equal(figure.props['aria-label'], 'Gecikme (gün)');
   const caption = findElement(figure, (node) => node.props?.className === 'assistant-chart-meta');
-  assert.equal(caption.props.children, '3 değer · Kaynak R1');
+  assert.equal(caption.props.children, '3 değer · Kaynak 1');
   const barElement = findElement(figure, named('BarChart'));
   const bars = mountComponent(barElement.type, barElement.props);
   const rows = bars.output.props.children.map((item) => item.props.children);
@@ -164,10 +164,10 @@ async function panelController() {
   return { controller, turns };
 }
 
-function browserDouble(t, { narrow = false } = {}) {
+function browserDouble(t) {
   const saved = { window: globalThis.window, document: globalThis.document, MutationObserver: globalThis.MutationObserver };
   const windowEvents = new EventTarget();
-  windowEvents.matchMedia = () => ({ matches: narrow, addEventListener() {}, removeEventListener() {} });
+  windowEvents.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   const documentListeners = [];
   globalThis.window = windowEvents;
   globalThis.document = { body: { classList: { contains: () => false } }, activeElement: null,
@@ -184,49 +184,32 @@ function browserDouble(t, { narrow = false } = {}) {
   };
 }
 
-test('odak görünümü aynı paneli kipli tam görünüme genişletir; konuşma ve süren yanıt korunur, istek yinelenmez', async (t) => {
-  const browser = browserDouble(t);
+test('sayfa ile dok aynı paneldir: konuşma ve süren yanıt korunur, istek yinelenmez', async (t) => {
+  browserDouble(t);
   const { controller, turns } = await panelController();
-  let focused = false;
-  let closed = 0;
-  const assistant = () => ({ controller, open: true, actual: true, focusRequest: 0, launcherRef: { current: null }, close: () => { closed += 1; },
-    focused, setFocused: (value) => { focused = value; } });
+  let page = false;
+  const assistant = () => ({ controller, open: true, actual: true, page, focusRequest: 0, launcherRef: { current: null }, close() {}, onPageChange: (value) => { page = value; } });
   const panel = mountComponent(RotaAssistantPanel, { assistant: assistant() });
-  const aside = () => findElement(panel.output, (node) => node.type === 'aside');
-  const toggle = () => findElement(panel.output, (node) => typeof node.props?.className === 'string' && node.props.className.includes('rota-assistant-focus-toggle'));
-  assert.equal(toggle().props['aria-pressed'], false);
-  assert.equal(toggle().props['aria-label'], 'Odak görünümü');
-  assert.equal(aside().props.role, 'complementary');
+  const place = () => findElement(panel.output, (node) => ['Yanda tut', 'Tam sayfada aç'].includes(node.props?.['aria-label']));
+  assert.match(panel.output.props.className, /\bis-dock\b/);
+  assert.equal(panel.output.props.role, 'complementary');
 
   controller.send('Geciken görevlerimi göster');
   assert.equal(turns.length, 1);
   const running = controller.getState().running;
-  toggle().props.onClick();
-  assert.equal(focused, true);
-  panel.render({ assistant: assistant() });
-  assert.match(aside().props.className, /\bis-focused\b/);
-  assert.equal(aside().props.role, 'dialog');
-  assert.equal(aside().props['aria-modal'], 'true');
-  assert.equal(toggle().props['aria-pressed'], true);
-  assert.equal(toggle().props['aria-label'], 'Odak görünümü');
-  assert.equal(turns.length, 1, 'genişletme yeni istek göndermez');
-  assert.deepEqual(controller.getState().running, running, 'süren yanıt aynı yanıttır');
-
-  // Esc katmanlıdır: önce odak görünümünden çıkar, panel açık kalır; ikinci Esc paneli kapatır.
-  const event = browser.pressDocumentEscape();
-  assert.equal(event.defaultPrevented, true);
-  assert.equal(focused, false);
-  assert.equal(closed, 0);
-  panel.render({ assistant: assistant() });
-  assert.doesNotMatch(aside().props.className, /\bis-focused\b/);
-  assert.equal(aside().props.role, 'complementary');
-  browser.pressWindowEscape();
-  assert.equal(closed, 1);
-  assert.equal(turns.length, 1);
+  for (const [className, role] of [['is-page', 'main'], ['is-dock', 'complementary']]) {
+    place().props.onClick();
+    panel.render({ assistant: assistant() });
+    assert.ok(panel.output.props.className.split(' ').includes(className));
+    assert.equal(panel.output.props.role, role);
+    assert.equal(panel.output.props['aria-modal'], undefined, 'gezinme ve arama iki yerde de açık kalır');
+    assert.equal(turns.length, 1, 'yer değişimi yeni istek göndermez');
+    assert.deepEqual(controller.getState().running, running, 'süren yanıt aynı yanıttır');
+  }
   panel.unmount();
 });
 
-test('odak kipinden Esc yazma odağı ve imleci korur; yan panelde Tab serbesttir, ikinci Esc gerçek başlatıcıya döner', async (t) => {
+test('dokta Tab serbesttir; Esc odak içerideyken kapatır ve odak başlatıcıya döner', async (t) => {
   const browser = browserDouble(t);
   const savedFrame = globalThis.requestAnimationFrame;
   const frames = [];
@@ -235,59 +218,29 @@ test('odak kipinden Esc yazma odağı ve imleci korur; yan panelde Tab serbestti
   const flushFrames = () => { while (frames.length) frames.shift()(); };
   const node = () => ({ isConnected: true, disabled: false, offsetParent: {}, focus() { document.activeElement = this; } });
   const launcher = node();
-  const composer = { ...node(), selectionStart: 4, selectionEnd: 4 };
-  const control = node();
-  const owner = { contains: (item) => [composer, control].includes(item), setAttribute() {}, removeAttribute() {}, querySelectorAll: () => [control, composer] };
+  const composer = node();
+  const owner = { contains: (item) => item === composer };
   const { controller } = await panelController();
-  const hook = mountComponent(useRotaAssistant, {});
+  const hook = mountComponent(() => {
+    const [open, setOpen] = React.useState(true);
+    return useRotaAssistant({ open, onOpenChange: setOpen });
+  }, {});
   hook.output.launcherRef.current = launcher;
-  launcher.focus();
-  hook.output.openPanel();
-  hook.render();
   const assistant = () => ({ ...hook.output, controller, actual: true });
   const panel = mountComponent(RotaAssistantPanel, { assistant: assistant() });
-  const aside = findElement(panel.output, (item) => item.type === 'aside');
-  aside.ref.current = owner;
-  findElement(panel.output, named('AssistantComposer')).props.inputRef.current = composer;
+  panel.output.ref.current = owner;
   composer.focus();
-  hook.output.setFocused(true);
-  hook.render();
-  panel.render({ assistant: assistant() });
-  assert.equal(document.activeElement, composer);
-  assert.equal(browser.pressDocumentEscape().defaultPrevented, true);
-  hook.render();
-  panel.render({ assistant: assistant() });
-  flushFrames();
-  assert.equal(hook.output.open, true);
-  assert.equal(hook.output.focused, false);
-  assert.equal(findElement(panel.output, (item) => item.type === 'aside').props.role, 'complementary');
-  assert.equal(document.activeElement, composer);
-  assert.deepEqual([composer.selectionStart, composer.selectionEnd], [4, 4]);
-  assert.equal(browser.pressDocumentKey('Tab').defaultPrevented, false, 'kapanan kipin odak tuzağı kalmaz');
-  control.focus();
-  assert.equal(owner.contains(document.activeElement), true, 'panelin diğer kontrolü hâlâ odaklanabilir');
+  assert.equal(browser.pressDocumentKey('Tab').defaultPrevented, false, 'dok odağı tuzaklamaz');
   browser.pressWindowEscape();
   hook.render();
   panel.render({ assistant: assistant() });
   flushFrames();
   assert.equal(hook.output.open, false);
   assert.equal(panel.output, null);
-  assert.equal(document.activeElement, launcher, 'üretimdeki close başlatıcıya odağı geri verir');
+  assert.equal(document.activeElement, launcher);
   panel.unmount();
   hook.unmount();
 });
-
-test('dar ekranda panel zaten tam ekran sayfadır: odak düğmesi yoktur ve odak durumu yok sayılır', async (t) => {
-  browserDouble(t, { narrow: true });
-  const { controller } = await panelController();
-  const panel = mountComponent(RotaAssistantPanel, { assistant: { controller, open: true, actual: true, focusRequest: 0, launcherRef: { current: null }, close() {}, focused: true, setFocused() {} } });
-  const aside = findElement(panel.output, (node) => node.type === 'aside');
-  assert.match(aside.props.className, /\bis-sheet\b/);
-  assert.doesNotMatch(aside.props.className, /\bis-focused\b/);
-  assert.equal(findElement(panel.output, (node) => typeof node.props?.className === 'string' && node.props.className.includes('rota-assistant-focus-toggle')), null);
-  panel.unmount();
-});
-
 
 test('küçük doğrulanmış grafik değeri görünür etiket, ipucu, erişilebilir ad ve kopyada aynıdır', () => {
   for (const locale of ['tr', 'en']) {
@@ -377,7 +330,7 @@ test('dilimden gerçek açıklama odağına geçiş yalnızca açıklama ipucunu
   slice.render();
   t.mock.timers.tick(100);
   slice.render();
-  assert.ok(findElement(slice.output, (item) => item.props?.className === 'rich-tip'));
+  assert.ok(findElement(slice.output, (item) => item.props?.role === 'tooltip'));
   child(slice).props.onPointerDownCapture?.({ pointerType: 'touch' });
   child(slice).props.onClick({ target: { closest: () => null }, currentTarget: {} });
   donut.render();
@@ -390,14 +343,14 @@ test('dilimden gerçek açıklama odağına geçiş yalnızca açıklama ipucunu
   slice.render();
   legend.render();
   assert.equal(document.activeElement, node, 'gerçek odak aktarımı korunur');
-  assert.equal(findElement(slice.output, (item) => item.props?.className === 'rich-tip'), null);
+  assert.equal(findElement(slice.output, (item) => item.props?.role === 'tooltip'), null);
   const portal = findElement(legend.output, (item) => item.props?.role === 'tooltip');
   assert.ok(portal);
   assert.equal(child(legend).props['aria-describedby'], portal.props.id);
   assert.equal(child(slice).props['aria-describedby'], undefined);
   child(legend).props.onKeyDown({ key: 'Escape', preventDefault() {} });
   legend.render();
-  assert.equal(findElement(legend.output, (item) => item.props?.className === 'rich-tip'), null);
+  assert.equal(findElement(legend.output, (item) => item.props?.role === 'tooltip'), null);
   assert.equal(child(legend).props['aria-describedby'], undefined);
   child(legend).props.onBlur();
   legend.render();
@@ -405,7 +358,7 @@ test('dilimden gerçek açıklama odağına geçiş yalnızca açıklama ipucunu
   slice.render(sliceElement().props);
   t.mock.timers.tick(100);
   slice.render();
-  assert.ok(findElement(slice.output, (item) => item.props?.className === 'rich-tip'), 'odak ayrılınca fare ipucu yeni enter olmadan açılır');
+  assert.ok(findElement(slice.output, (item) => item.props?.role === 'tooltip'), 'odak ayrılınca fare ipucu yeni enter olmadan açılır');
   assert.ok(sliceElement().props.children.props.className.includes('is-active'), 'süren fare temasının vurgusu geri gelir');
   slice.unmount(); legend.unmount(); donut.unmount();
 });
@@ -702,4 +655,12 @@ test('asChild tıklama işleyicisinde alınan odak da fareye aittir; bağımsız
   trigger().props.onBlur(); tip.render();
   trigger().props.onFocus({ currentTarget: node, target: node }); settle();
   assert.ok(portal(), 'pointer etkileşimi dışındaki programatik odak kalıcıdır');
+});
+
+test('tablodaki tarih hücresi satıra bölünmez; tarih geçen metin olağan kaydırılır', () => {
+  const [tablo] = parseAssistantMarkdown('| Görev | Termin | Not |\n| --- | --- | ---: |\n| Yük testi | 5 Aralık 2026 | 5 Aralık 2026 günü |');
+  const html = renderToStaticMarkup(renderBlock(tablo, 'tablo'));
+  assert.match(html, /<td class="is-date">5 Aralık 2026<\/td>/u);
+  assert.match(html, /<td class="is-right">5 Aralık 2026 günü<\/td>/u);
+  assert.match(html, /<td>Yük testi<\/td>/u);
 });
