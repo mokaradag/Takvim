@@ -1,5 +1,8 @@
 'use client';
-import { useEffect, useId, useRef } from 'react';
+import { createContext, useEffect, useId, useRef } from 'react';
+
+// Portal gövdeye taşınsa da onu açan çalışma alanının görünürlüğünü izler.
+export const PopoversSuspended = createContext(false);
 
 const activeTraps = [];
 // Arka planda tutulan sayfa ve kapalı sekme, görünür pencerenin klavyesini devralamaz.

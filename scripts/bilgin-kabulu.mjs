@@ -333,6 +333,40 @@ export async function bilginYerlesimi(page) {
 const turSayisi = (page) => page.evaluate(() => window.__turlar.length);
 const konum = (page) => page.locator('.rota-assistant-thread').evaluate((el) => ({ ust: el.scrollTop, alt: el.scrollHeight - el.clientHeight - el.scrollTop }));
 
+/** Komut paletinden Bilgin'e geçildiğinde gizlenen panonun menüleri klavyeyi bırakır. */
+export async function bilginKanbanGecisi(page) {
+  await sentetikBilgin(page);
+  await page.locator('.kanban-look').getByText('Akış', { exact: true }).click();
+  const gorunum = page.locator('.kanban-look [aria-label="Görünüm"]');
+  const kart = page.locator('.kanban [data-task-id]').first();
+  const kulvar = page.locator('.flow-menu [aria-label="Kulvar"] [aria-pressed="true"]');
+  await gorunum.press('Enter');
+  const secim = await kulvar.innerText();
+  for (const yol of ['görünüm', 'kart', 'sağ tık']) {
+    if (yol === 'kart') await kart.press('Shift+F10');
+    if (yol === 'sağ tık') await kart.click({ button: 'right' });
+    const menu = page.locator(yol === 'görünüm' ? '.flow-menu' : '.action-menu');
+    await menu.waitFor();
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.locator('.cmd-input').fill('Deneme sorusu');
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await menu.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement?.matches('.rota-assistant-input') && document.activeElement.value === 'Deneme sorusu');
+    await page.keyboard.press('Tab');
+    assert.ok(await panel(page).evaluate((el) => el.contains(document.activeElement)), yol);
+    await page.keyboard.press('Space');
+    assert.equal(await turSayisi(page), 0);
+    await page.keyboard.press('Escape');
+    await alan(page).fill('');
+    await page.locator('.assistant-launcher').first().click();
+    await gorunum.waitFor();
+    assert.equal(await menu.count(), 0);
+  }
+  await gorunum.press('Enter');
+  assert.equal(await kulvar.innerText(), secim);
+  await page.keyboard.press('Escape');
+}
+
 /** Yazma, gönderme, akış, durdurma, konuşma değiştirme ve hata yolları. */
 export async function bilginDavranisi(page) {
   await sentetikBilgin(page);

@@ -28,7 +28,7 @@ import {
 } from './kurumsal-arayuz-davranislari.mjs';
 import { planlamaKarsitligi } from './planlama-kontrast-denetimi.mjs';
 import { cozumlemeKarsitligi, hareketKarsitligi, studyoKarsitligi, yeniGorevKarsitligi } from './raporlama-kontrast-denetimi.mjs';
-import { bilginDavranisi, bilginKarsitligi, bilginYerlesimi } from './bilgin-kabulu.mjs';
+import { bilginDavranisi, bilginKanbanGecisi, bilginKarsitligi, bilginYerlesimi } from './bilgin-kabulu.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -273,6 +273,7 @@ const KUMELER = {
   // Bilgin: bütün durumları boyanan renklerle, akış ve yazma davranışı, bütün görünümlerde yerleşim.
   bilgin(liste) {
     const ortak = { sentetik: true, gorunum: 'dizustu2' };
+    liste.push(senaryo('bilgin-kanban-gecisi', { ...ortak, sayfalar: ['kanban'], raporVerisi: 60, dogrula: bilginKanbanGecisi }));
     for (const tema of ['light', 'dark']) {
       for (const vurgu of Object.keys(VURGU_RENKLERI)) liste.push(senaryo(`bilgin-renk-${tema}-${vurgu}`, { ...ortak, tema, vurgu, dogrula: bilginKarsitligi }));
       liste.push(senaryo(`bilgin-renk-${tema}-yuksek-karsitlik`, { ...ortak, tema, vurgu: 'kurumsal', tweaks: { highContrast: true }, dogrula: bilginKarsitligi }));

@@ -16,7 +16,7 @@ export function KanbanFlowMenu({ anchor, lanes, flow, onFlow, onClose }) {
     if (closed.length < FLOW_STAGES.length) onFlow({ closed });
   };
   return (
-    <AnchoredPopover anchor={anchor} align="end" label="Akış görünümü" className="gantt-menu flow-menu" onClose={onClose}>
+    <AnchoredPopover dismissOnSuspend anchor={anchor} align="end" label="Akış görünümü" className="gantt-menu flow-menu" onClose={onClose}>
       <h3>Kulvar</h3>
       <div className="seg" role="group" aria-label="Kulvar">
         {lanes.map(({ id, label }) => <button key={id} type="button" className={flow.lane === id ? 'active' : ''} aria-pressed={flow.lane === id} onClick={() => onFlow({ lane: id })}>{label}</button>)}

@@ -48,7 +48,7 @@ import { TWEAK_DEFAULTS } from '../../lib/tweaks-defaults';
 import { TaskOrganizationFilterProvider } from '../../features/tasks/TaskOrganizationFilterContext.jsx';
 import { AppLogo } from './AppLogo';
 import { CompanyLogo, useCompanyLogo } from './CompanyLogo.jsx';
-import { hasBlockingModal } from '../../hooks/useModalFocusTrap.js';
+import { PopoversSuspended, hasBlockingModal } from '../../hooks/useModalFocusTrap.js';
 import { CommandPalette } from './CommandPalette';
 import { DataRefreshControl } from './DataRefreshControl';
 import { ASSISTANT_PAGE_ONLY_QUERY, resolveAssistantPlace } from './assistantPlace.js';
@@ -144,6 +144,7 @@ export default function AppShell() {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   // Bilgin açıkken çalışılan sayfa yerinde kalır: tam sayfada gizlenir, dokta yanında durur.
   const [assistantEnabled] = useState(assistantEnabledInDocument);
+  const [cmdOpen, setCmdOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantRequest, setAssistantRequest] = useState({ id: 0, draft: '' });
   const [assistantHost, setAssistantHost] = useState(null);
@@ -171,6 +172,8 @@ export default function AppShell() {
       const result = await closeTask({ keepOnFailure: true });
       if (result?.ok === false || signal?.aborted || intent !== openIntent.current) return false;
     } catch { return false; }
+    // Palet ve onun odak tuzağı Bilgin ile aynı çizimde yerini bırakır.
+    if (signal) setCmdOpen(false);
     setAssistantOpen(true);
     setAssistantRequest((current) => ({ id: current.id + 1, draft: current.draft || draft }));
     setSidebarKeyboardOpen(false);
@@ -220,7 +223,6 @@ export default function AppShell() {
     if (isPlanView(nextView)) setPlanView(nextView);
     if (narrowSidebar) setSidebarKeyboardOpen(false);
   }, [docks, closeTask, confirmTaskLeave, narrowSidebar, taskDocked]);
-  const [cmdOpen, setCmdOpen] = useState(false);
   const pageHeading = useRef(null);
   const commandOpener = useRef(null);
   const openCommands = useCallback(() => {
@@ -728,7 +730,7 @@ export default function AppShell() {
                   </> : 'Bağlantıdaki görev görüntülenemiyor.'}{' '}
                   <button type="button" className="btn sm" onClick={() => { consumeReminderNavigation(window.location, window.history); setReminderUnavailable(false); }}>Kapat</button>
                 </div>}
-                {renderView()}
+                <PopoversSuspended.Provider value={assistantPage}>{renderView()}</PopoversSuspended.Provider>
               </main>
             )}
             {!stage && <div className="assistant-host" ref={setAssistantHost} />}
