@@ -225,3 +225,22 @@ test('eksik proje, gizli atanan ve seçili proje odağı karşılaştırmayı s�
   assert.equal(proje.faces[0].count, 1);
   assert.match(proje.faces[0].question, /planlanan/);
 });
+
+test('karışık haftada termin sayısı sunucunun kilometre taşı okumasıyla eşleşir, terminsiz plan ayrıca açıklanır', async () => {
+  const { registerServerOnlyShim } = await import('./helpers/serverOnlyShim.mjs');
+  registerServerOnlyShim();
+  const { parseAnalysis, expandAnalysis } = await import('../src/server/ai/tools/analysisPlan.js');
+  const { normalizeTaskFilters, matchesTaskFilters } = await import('../src/server/ai/tools/rota/taskFacts.js');
+  const today = '2026-12-23';
+  const tasks = [gorev('2026-12-24', { milestone: true, plannedFinish: '2027-01-05' }),
+    gorev(null, { milestone: true, plannedFinish: '2026-12-25' }), gorev(null, { milestone: true, plannedStart: '2027-01-06' })];
+  const [read] = expandAnalysis(parseAnalysis({ scope: 'all', focus: ['milestones'], dateFrom: '2026-12-21', dateTo: '2026-12-27' }), { today });
+  const filtre = normalizeTaskFilters(read.filters);
+  const ozet = assistantWelcome(alan({ homeFocus: 'projects', tasks }));
+  assert.equal(ozet.faces[0].count, tasks.filter(t => matchesTaskFilters(t, filtre, { today })).length);
+  assert.equal(ozet.faces[0].count, 1);
+  assert.match(ozet.faces[0].question, /termini olan/);
+  assert.match(ozet.faces[0].name, /termini olan/);
+  assert.match(ozet.faces[2].question, /planlanan ve termini olmayan/);
+  assert.match(duz(ozet.sentence), /3 açık kilometre taşı.*bu hafta 1/);
+});

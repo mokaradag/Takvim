@@ -154,44 +154,49 @@ function weekWelcome(audience, tasks, today, { people, projects, missingProjects
   const open = tasks.filter(isOpen);
   const first = startOfWeek(today);
   const daysInto = dayDistances(first);
-  const spread = (items, planned = false) => {
-    const counts = Array(7).fill(0);
-    for (const task of items) {
-      const date = planned ? task.plannedFinish || task.plannedStart || task.targetFinish : task.targetFinish;
-      if (!date) continue;
-      const index = Math.floor(daysInto(date) / 7);
-      if (index >= 0 && index < 7) counts[index] += 1;
-    }
-    return counts;
-  };
-  const milestones = spread(open.filter(isMilestone), true);
-  const timing = milestones.some(Boolean) && open.some((task) => isMilestone(task) && (task.plannedFinish || task.plannedStart)) ? 'planlanan' : 'termini olan';
-  const marked = milestones.some(Boolean);
-  const counts = marked ? milestones : spread(open);
+  const due = Array(7).fill(0);
+  const planned = Array(7).fill(0);
+  const deliveries = Array(7).fill(0);
+  for (const task of open) {
+    const date = task.targetFinish || task.plannedFinish || task.plannedStart;
+    if (!date) continue;
+    const index = Math.floor(daysInto(date) / 7);
+    if (index < 0 || index >= 7) continue;
+    if (task.targetFinish) deliveries[index] += 1;
+    if (isMilestone(task)) (task.targetFinish ? due : planned)[index] += 1;
+  }
+  // Standart kilometre taşı okuması termini süzer. Aynı haftada iki
+  // ölçüt varsa terminsiz taşları sorgu sayısına katmadan ayrıca bildir.
+  const marked = due.some(Boolean) || planned.some(Boolean);
+  const counts = marked ? due.map((count, i) => count || planned[i]) : deliveries;
+  const separate = [];
   const [unit, noun] = marked ? ['kilometre taşı', 'kilometre taşları'] : ['teslim', 'görevler'];
   const faces = withTones(counts.map((count, index) => {
     const start = addDays(first, index * 7);
     const word = index ? `${day(start, { day: 'numeric', month: 'long' })} haftası` : 'bu hafta';
+    const timing = !due[index] && planned[index] ? 'planlanan ve termini olmayan' : 'termini olan';
+    if (due[index] && planned[index]) separate.push(word + ' ' + planned[index]);
     return {
       key: index,
       count,
       label: index ? day(start, { day: 'numeric', month: 'short' }) : 'Bu hafta',
-      name: `${index ? word : 'Bu hafta'}: ${count ? `${count} ${unit}` : `${unit} yok`}`,
+      name: `${index ? word : 'Bu hafta'}: ${count ? `${count} ${timing} ${unit}` : `${unit} yok`}`,
       word,
       question: index
         ? `${day(start, FULL_DAY)} ile ${day(addDays(start, 6), FULL_DAY)} arasında ${timing} açık ${noun} hangileri?`
         : `Bu hafta ${timing} açık ${noun} hangileri?`
     };
   }));
-  const total = counts.reduce((sum, count) => sum + count, 0);
-  const peak = busiest(faces);
+  const total = (marked ? due.concat(planned) : deliveries).reduce((sum, count) => sum + count, 0);
+  const peak = separate.length ? null : busiest(faces);
   const peakText = peak ? `, en yoğunu ${peak.word}` : '';
   const span = 'Bu haftadan başlayarak yedi haftada';
   const outlook = marked ? `${span} ${total} açık kilometre taşı var${peakText}.`
     : total ? `${span} açık kilometre taşı yok, ${total} teslim var${peakText}.`
       : `${span} açık kilometre taşı ya da teslim yok.`;
+  const extra = separate.length ? 'Haftalık termin sayılarına dahil olmayan planlı taşlar (' + separate.join(', ') + ').' : '';
   const lead = audience === 'sector' ? directorateDelay(open, today, people) : planDelay(tasks, today, projects, missingProjects);
-  return { group: `Bu haftadan başlayarak yedi hafta, ${unit} sayıları`, faces, sentence: [lead, outlook].filter(Boolean).join(' ') };
+  return { group: `Bu haftadan başlayarak yedi hafta, ${unit} sayıları`, faces, sentence: [lead, outlook, extra].filter(Boolean).join(' ') };
 }
 
 /** Planının gerisindeki projeler. Bir bölümü görülemeyen ya da yüklenmemiş proje için hüküm verilmez; bu, cümlede söylenir. */

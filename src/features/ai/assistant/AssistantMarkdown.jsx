@@ -88,7 +88,7 @@ export function renderInline(nodes = [], keyPrefix = 'i', evidenceIds = null, bi
         const separate = containsCitation(node.children);
         const label = renderInline(node.children, key, evidenceIds, bindings);
         const link = (
-          <a key={key} href={node.href} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer" title={node.href}>
+          <a key={key} href={node.href} aria-label={separate ? 'Bağlantıyı aç: ' + inlineText(node.children) : undefined} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer" title={node.href}>
             {node.image ? 'Görsel: ' : null}
             {separate ? 'Bağlantıyı aç' : label}
           </a>

@@ -247,10 +247,11 @@ function useConversationDrafts({ controller, open, actual, requestedDraft, onDra
   // Aramadan gelen soru taslağa eklenir; yarım kalmış taslağın üzerine yazılmaz ve hiçbir şey gönderilmez.
   useEffect(() => {
     if (!open || !actual || !requestedDraft || state.deleting[state.active.id] || state.active.loading || state.active.closed || state.active.failure) return;
-    if (state.status !== 'ready' || !state.readiness?.available || state.refreshing) return;
+    // Hizmet kapalıysa da yerel metin kopyalama alanından geri alınabilir.
+    if (state.refreshing || (state.status !== 'ready' && state.status !== 'error')) return;
     setDrafts((current) => ({ ...current, [draftKey]: [current[draftKey], requestedDraft].filter(Boolean).join('\n\n') }));
     onDraftTaken?.();
-  }, [open, actual, requestedDraft, draftKey, state.deleting, state.active, state.status, state.readiness, state.refreshing, onDraftTaken]);
+  }, [open, actual, requestedDraft, draftKey, state.deleting, state.active, state.status, state.refreshing, onDraftTaken]);
   const openConversation = (id) => {
     const carried = !active.id ? [held?.text, draft].filter(Boolean).join('\n\n') : '';
     const pending = controller.openConversation(id);

@@ -298,3 +298,17 @@ test('uzun toplam halkanın üzerine taşmadan açıklamada eksiksiz görünür'
   assert.equal(host.querySelector('.assistant-chart-donut-sum').textContent, 'Toplam 1.999.999.999.999');
   assert.equal(host.querySelectorAll('.assistant-chart-legend-item').length, 2);
 });
+
+test('kaynaklı dış bağlantıların erişilebilir adları birbirinden ayrılır', async t => {
+  const { AssistantMarkdown } = await import('../src/features/ai/assistant/AssistantMarkdown.jsx');
+  const evidence = [{ id: 'R1', label: 'Kayıt' }];
+  const text = '[Proje raporu 【R1】](https://example.test/p) ve [Görev açıklaması 【R1】](https://example.test/g)';
+  const { host, unmount } = mountDom(AssistantMarkdown, { text, evidence, rotaData: true });
+  t.after(unmount);
+  const links = [...host.querySelectorAll('a')];
+  assert.equal(links.length, 2);
+  assert.match(links[0].getAttribute('aria-label'), /Proje raporu/);
+  assert.match(links[1].getAttribute('aria-label'), /Görev açıklaması/);
+  assert.equal(host.querySelector('a .assistant-md-cite'), null);
+  assert.equal(host.querySelectorAll('.assistant-md-cite').length, 2);
+});

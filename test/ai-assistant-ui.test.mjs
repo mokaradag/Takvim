@@ -3156,3 +3156,35 @@ test('kayıtlı konuşmanın taslağı ile kaydedilmemiş ayrı metin birbirine 
   panel.unmount();
   controller.dispose();
 });
+
+test('başka sekmede silinen konuşmanın bildirimi yalnız kesin bulunamadı yanıtında silinir', async () => {
+  const { controller, api, state } = await readyController();
+  controller.send('Bir soru');
+  const run = api.turns[0];
+  run.emit('accepted', acceptedData(CONVERSATION_A, run, 'Bir soru'));
+  await controller.openConversation(CONVERSATION_B);
+  run.resolve(doneResult(CONVERSATION_A));
+  await drain();
+  const messageId = state().unread[CONVERSATION_A];
+  assert.ok(messageId);
+  for (const code of ['NETWORK_ERROR', 'NOT_FOUND']) {
+    api.loadAssistantConversationRequest = async () => ({ ok: false, code });
+    await controller.openConversation(CONVERSATION_A);
+    assert.equal(state().unread[CONVERSATION_A], code === 'NOT_FOUND' ? undefined : messageId);
+  }
+  controller.dispose();
+});
+
+test('anahtar yoksa paletten gelen soru yerel kopyalama alanında kalır', async () => {
+  const api = fakeApi({ loadAssistantReadinessRequest: async () => ({ ok: true, assistant: { ...READINESS, available: false, reason: 'AI_KEY_MISSING' } }) });
+  const { controller } = await readyController({ api });
+  let taken = 0;
+  const assistant = { controller, open: true, actual: true, launcherRef: { current: null }, close() {} };
+  const panel = mountComponent(RotaAssistantPanel, { assistant: { ...assistant, requestedDraft: 'Bekleyen soru', onDraftTaken: () => { taken += 1; } } });
+  panel.render({ assistant });
+  assert.equal(taken, 1);
+  assert.equal(findElement(panel.output, (node) => node.type === 'textarea' && node.props.readOnly).props.value, 'Bekleyen soru');
+  assert.equal(api.turns.length, 0);
+  panel.unmount();
+  controller.dispose();
+});

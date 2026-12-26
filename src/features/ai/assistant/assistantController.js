@@ -441,6 +441,13 @@ export function createAssistantController({
     }
   }
 
+  // Yalnız kesin silme veya bulunamadı yanıtı, konuşmanın bildirimini de kaldırır.
+  function withoutConversation({ list, unread }, id) {
+    const remaining = { ...unread };
+    delete remaining[id];
+    return { unread: remaining, list: { ...list, items: list.items.filter((item) => item.id !== id) } };
+  }
+
   // Doğrudan bitiş ve kayıt uzlaştırması aynı bildirimi üretir.
   function completion(current, key, message, text) {
     if (!message.id || finishReasonNote(message.finishReason) || current.unread[key] === message.id) return {};
@@ -491,10 +498,8 @@ export function createAssistantController({
     const sessionFailure = isSessionFailure(result);
     const unaccepted = result.phase === 'request' && !run.accepted;
     const closed = unaccepted && Boolean(run.conversationId) && closesConversation(result);
-    if (closed && result.code === 'NOT_FOUND') listMutations.set(run.conversationId, ++mutationVersion);
-    const dropList = (current) => (closed && result.code === 'NOT_FOUND'
-      ? { ...current.list, items: current.list.items.filter((item) => item.id !== run.conversationId) }
-      : current.list);
+    const missing = closed && result.code === 'NOT_FOUND';
+    if (missing) listMutations.set(run.conversationId, ++mutationVersion);
     if (unaccepted && !failure.retryable && !run.userMessageId && PRE_PERSISTENCE_REJECTIONS.has(String(result.code)) && (run.newTurn || closed)) {
       // Sunucu iletiyi yazmadan reddetti: yerel tur atılır, metin taslağa döner.
       update((current) => ({
@@ -502,7 +507,7 @@ export function createAssistantController({
         running: setRunning(current, run.key, null),
         status: sessionFailure ? 'error' : current.status,
         failure: sessionFailure ? failure : current.failure,
-        list: dropList(current),
+        ...(missing && withoutConversation(current, run.conversationId)),
         active: current.active?.key === run.key ? {
           ...current.active,
           turns: current.active.turns.filter((turn) => turn.key !== run.turnKey || turn.user.id),
@@ -527,7 +532,7 @@ export function createAssistantController({
       reconciling: reconcile ? { ...current.reconciling, [run.key]: run.token } : current.reconciling,
       failure: sessionFailure ? failure : current.failure,
       status: sessionFailure ? 'error' : current.status,
-      list: dropList(current),
+      ...(missing && withoutConversation(current, run.conversationId)),
       active: (() => {
         const active = patchTurn(current, run, (turn) => ({
           ...turn,
@@ -601,7 +606,7 @@ export function createAssistantController({
           ...current, reconciling,
           status: sessionFailure ? 'error' : current.status,
           failure: sessionFailure ? failure : current.failure,
-          list: missing ? { ...current.list, items: current.list.items.filter((item) => item.id !== run.conversationId) } : current.list,
+          ...(missing && withoutConversation(current, run.conversationId)),
           active: missing && current.active?.key === key ? { ...current.active, closed: true, failure } : current.active
         };
       }
@@ -830,9 +835,7 @@ export function createAssistantController({
         ...current,
         status: isSessionFailure(result) ? 'error' : current.status,
         failure: isSessionFailure(result) ? failure : current.failure,
-        list: result.code === 'NOT_FOUND'
-          ? { ...current.list, items: current.list.items.filter((item) => item.id !== conversationId) }
-          : current.list,
+        ...(result.code === 'NOT_FOUND' && withoutConversation(current, conversationId)),
         active: { ...current.active, loading: false, failure }
       }));
       return;
@@ -1094,20 +1097,15 @@ export function createAssistantController({
       const deleting = { ...current.deleting };
       delete deleting[conversationId];
       const reconciling = { ...current.reconciling };
-      const unread = { ...current.unread };
-      if (removed) {
-        delete reconciling[conversationId];
-        delete unread[conversationId];
-      }
+      if (removed) delete reconciling[conversationId];
       return {
         ...current,
         deleting,
-        unread,
         reconciling,
         status: isSessionFailure(result) ? 'error' : current.status,
         failure: isSessionFailure(result) ? failure : current.failure,
         running: removed ? setRunning(current, conversationId, null) : current.running,
-        list: removed ? { ...current.list, items: current.list.items.filter((item) => item.id !== conversationId) } : { ...current.list, error: failure },
+        ...(removed ? withoutConversation(current, conversationId) : { list: { ...current.list, error: failure } }),
         announcement: removed ? announce('Konuşma silindi.') : announce(failure.title)
       };
     });
