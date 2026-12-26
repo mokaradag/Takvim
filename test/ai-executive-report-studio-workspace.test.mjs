@@ -2823,3 +2823,24 @@ test('Rapor üzerinden üretimden sonra Sunum açılınca iki kapakta da geniş 
     } finally { view.unmount(); }
   }
 });
+
+test('inceleme kartları kayıtlı ve bekleyen bölümde dönem ile veri gününü ayrı gösterir', async () => {
+  const { StudioReview } = await import('../src/features/ai/reports/executive/StudioReview.jsx');
+  const donem = { baslangic: '2026-11-02', bitis: '2026-11-08' };
+  const card = (etiket, deger, period) => ({ etiket, olcu: { tur: 'deger', deger, birim: 'adet', donem: period,
+    kapsam: { tur: 'proje', kimlik: 'PRJ-KUZEY' }, kanitlar: ['E1'] } });
+  const cards = { kimlik: 'riskler:gosterge_karti.1', tur: 'gosterge_karti', icerik: 'bilesen', kaynaklar: ['E1'],
+    veri: { kartlar: [card('Hareket', 4, donem), card('Diğer açık işler', 5, { baslangic: '2026-11-09', bitis: '2026-11-09' })] } };
+  const doc = (metin) => ({ bolumler: [{ kimlik: 'riskler', bloklar: [{ tur: 'paragraf', parcalar: [{ metin }] }] }] });
+  const belge = doc('İlk metin');
+  const draft = { belge, ozgun: belge, durum: 'taslak', iddialar: [], kanitlar: [], sorunluIddialar: [],
+    bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', kanitlar: [], aciklamalar: [] }],
+    kompozisyon: { rapor: { donem, veri_ani: '2026-11-09T05:30:00Z' }, bolumler: [{ kimlik: 'riskler', bloklar: [cards] }] } };
+  for (const document of [belge, doc('Bekleyen metin')]) {
+    const view = mountDom(StudioReview, { draft, doc: document, readOnly: false });
+    try {
+      assert.deepEqual([...view.host.querySelectorAll('.ers-kpi-desc')].map((node) => node.textContent),
+        ['2–8 Kasım 2026 · PRJ-KUZEY', '9 Kasım 2026 · PRJ-KUZEY']);
+    } finally { view.unmount(); }
+  }
+});

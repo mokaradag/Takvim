@@ -40,7 +40,7 @@ function TaskEditor({
   const [requestDraft, setRequestDraft] = useState(NO_ASSIGNMENT_REQUEST);
   const requestPending = requestDraft.requested.length > 0;
   const requestRef = useRef(false);
-  const uncertainRequest = useRef(null);
+  const uncertainRequests = useRef([]);
   useEffect(() => { requestRef.current = requestPending; }, [requestPending]);
   const [edits, setEdits] = useState(pendingRef.current);
   const replaceEdits = (next) => {
@@ -159,25 +159,27 @@ function TaskEditor({
       setSaveError(message);
       return { ok: false, message };
     }
-    const previous = uncertainRequest.current;
-    if (!previous) {
+    // Sunucu aynı görev ve alıcı için açık talebi kapatır. Ayrık alıcıların gönderimi bağımsızdır.
+    let original = uncertainRequests.current.find((item) => item.taskId === taskId
+      && request.assigneeSicils.some((id) => item.request.assigneeSicils.includes(id)));
+    if (!original) {
       const result = await submitAssignmentCoordination({ taskId, ...request });
       if (result.ok && (result.value?.id || result.value?.ok && Array.isArray(result.value.items))) return result;
       if (!result.ok && !result.uncertain && !['NETWORK', 'INVALID_RESPONSE'].includes(result.code)) {
         setSaveError(result.message || 'Atama talebi gönderilemedi.');
         return result;
       }
-      uncertainRequest.current = { request, newTask: isCreating };
+      original = { taskId, request, newTask: isCreating };
+      uncertainRequests.current.push(original);
     }
     // Yeni görevin önceki bir talebi olamaz. Eski görevde aynı içerik tek başına gönderimi kanıtlamaz.
     const sent = await fetchAssignmentCoordinations({ tab: 'sent', taskId, pageSize: 100 });
-    const original = uncertainRequest.current;
     if (original.newTask && sent.ok && request.message === original.request.message
       && request.assigneeSicils.length === original.request.assigneeSicils.length
       && request.assigneeSicils.every((id) => original.request.assigneeSicils.includes(id)
         && sent.value.items.some((item) => item?.isRequester && item.mode === 'REQUEST' && item.taskId === taskId
           && Number(item.assigneeSicil) === id && item.requesterMessage === request.message))) {
-      uncertainRequest.current = null;
+      uncertainRequests.current = uncertainRequests.current.filter((item) => item !== original);
       return { ok: true };
     }
     const message = 'Atama talebinin sonucu doğrulanamadı. Tekrar gönderilmedi. Talepler › Gönderdiklerim bölümünü kontrol edin.';

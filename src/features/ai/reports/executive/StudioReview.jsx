@@ -81,7 +81,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
   const components = section ? sectionFreeComponents(draft.kompozisyon, section.kimlik) : [];
   const savedSection = draft.belge?.bolumler.find((item) => item.kimlik === section?.kimlik);
   const separate = components.length > 0 && pendingSections.has(section?.kimlik);
-  const renderComponents = (position) => separate ? null : <ReportComponents key={`yer-${position}`} layout={section.bilesenler}
+  const renderComponents = (position) => separate ? null : <ReportComponents showCardPeriods key={`yer-${position}`} layout={section.bilesenler}
     components={components.filter((block) => (block.konum ?? section.bloklar.length) === position)}
     captions={captions} partialRefs={partialRefs} report={draft.kompozisyon?.rapor} />;
   const meta = section ? metaById.get(section.kimlik) : null;
@@ -194,7 +194,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
           {comparing && before !== after && <DiffView before={before} after={after} labelBefore="Model taslağı" labelAfter="Güncel metin" />}
           {separate && <section>
             <strong>Son kayıttaki bileşenler (kaydedilmemiş metinden ayrı)</strong>
-            <ReportComponents components={components} layout={savedSection?.bilesenler} captions={captions}
+            <ReportComponents showCardPeriods components={components} layout={savedSection?.bilesenler} captions={captions}
               partialRefs={partialRefs} report={draft.kompozisyon?.rapor} />
           </section>}
           {blocksChanged && <details open={before === after || components.length > 0 || undefined}>

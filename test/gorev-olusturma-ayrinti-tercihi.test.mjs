@@ -253,19 +253,21 @@ test('atama talebi gönderilemezse görev yeniden oluşturulmaz; kişi ve hata g
   assert.deepEqual(requests.map((request) => [request.taskId, request.assigneeSicils]), [['yeni', [900]], ['yeni', [900]]]);
 });
 
-test('yanıtı kaybolan talep yetkili listeden doğrulanır, yönetici kararı yeni taleple değişmez', async (t) => {
+async function lostAssignmentResponse(t, committed) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
     if (String(url).includes('/directory/search')) {
-      return Response.json({ items: [{ sicil: '900', name: 'Dış Birim', organization: { department: 'Satınalma' } }], query: 'dış' });
+      return Response.json({ items: [{ sicil: requests.length ? '909' : '900', name: requests.length ? 'Yeni kişi' : 'Dış Birim', organization: { department: 'Satınalma' } }], query: 'dış' });
     }
     if (options.method === 'GET') {
       assert.match(String(url), /tab=sent.*taskId=yeni/);
+      if (!committed) return Response.json({ counts: { all: 0 }, page: 1, pageSize: 100, total: 0, items: [] });
       return Response.json({ counts: { all: 1 }, page: 1, pageSize: 100, total: 1,
         items: [{ taskId: 'yeni', mode: 'REQUEST', isRequester: true, assigneeSicil: 900, requesterMessage: '', status: 'APPROVED' }] });
     }
     requests.push(JSON.parse(options.body));
+    if (requests.length > 1) return Response.json({ id: 'talep' });
     throw new TypeError('Bağlantı koptu.');
   });
   const flow = openWindow(t, {
@@ -275,7 +277,7 @@ test('yanıtı kaybolan talep yetkili listeden doğrulanır, yönetici kararı y
         flow.saved.push(input);
         flow.state.taskCreationDraft = null;
         flow.state.tasks = [input];
-        flow.state.projects = [{ ...project }];
+        flow.state.projects = [{ ...project, accessLevel: 'PARTIAL' }];
         flow.state.selectedTask = input;
         flow.render();
         return { ok: true, value: input };
@@ -296,6 +298,29 @@ test('yanıtı kaybolan talep yetkili listeden doğrulanır, yönetici kararı y
   await act(async () => { click(button('Oluştur', flow.view.host)); await new Promise(setImmediate); });
   assert.equal(flow.saved.length, 1);
   assert.equal(requests.length, 1);
+  return { flow, requests };
+}
+
+test('belirsiz alıcı tekrar gönderilmez, önceki kişi kaldırıldığında ayrık talep gönderilir', async (t) => {
+  const { flow, requests } = await lostAssignmentResponse(t, false);
+  const host = flow.view.host;
+  const save = async () => act(async () => { click(button('Kaydet', host)); await new Promise(setImmediate); });
+  await save();
+  assert.equal(requests.length, 1);
+  click(host.querySelector('.external-assignee-chip button'));
+  const toggle = host.querySelector('.external-assignee [role="switch"]');
+  if (!toggle.checked) click(toggle);
+  enter(flow.field('Diğer birimlerden personel ara'), 'yeni');
+  await act(async () => { t.mock.timers.tick(400); await new Promise(setImmediate); });
+  click(host.querySelector('.directory-result'));
+  assert.match(host.querySelector('.external-assignee-pending')?.textContent ?? '', /Yeni kişi/);
+  await save();
+  assert.deepEqual(requests.map((request) => request.assigneeSicils), [[900], [909]]);
+  assert.equal(flow.saved.length, 1);
+});
+
+test('yanıtı kaybolan talep yetkili listeden doğrulanır, yönetici kararı yeni taleple değişmez', async (t) => {
+  const { flow } = await lostAssignmentResponse(t, true);
   assert.equal(flow.view.host.querySelector('.external-assignee-pending'), null);
   assert.equal(flow.view.host.querySelector('[role="alert"]'), null);
 });

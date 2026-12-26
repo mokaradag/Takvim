@@ -496,10 +496,12 @@ export function studioPartialRefs(evidence) {
 }
 
 /** Bölümün serbest bileşenleri; bileşen yoksa hiçbir şey çizilmez (v1/v2 görünümü değişmez). */
-export function ReportComponents({ components, layout, captions, partialRefs, report }) {
+export function ReportComponents({ components, layout, captions, partialRefs, report, showCardPeriods = false }) {
   if (!components?.length) return null;
   const dataCount = components.filter((component) => REPORT_DATA_COMPONENTS.includes(component.tur)).length;
   return <div className="ers-rc-group" role="group" aria-label={`Rapor bileşenleri: ${components.length} bileşen${dataCount ? `, ${dataCount} veri bileşeni` : ''}`}>
-    {components.map((component) => <ReportComponent report={report} key={component.kimlik} component={component} entry={layout?.find((item) => item.kimlik === component.kimlik)} captions={captions} partialRefs={partialRefs} />)}
+    {components.map((component) => <ReportComponent key={component.kimlik} component={component}
+      report={showCardPeriods && component.tur === 'gosterge_karti' ? null : report}
+      entry={layout?.find((item) => item.kimlik === component.kimlik)} captions={captions} partialRefs={partialRefs} />)}
   </div>;
 }
