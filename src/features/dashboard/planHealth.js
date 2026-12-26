@@ -79,20 +79,26 @@ function buildPeopleIndex(people) {
   return { byId, byName };
 }
 
-/** Göreve gerçekten çözülebilen sorumlu sayısı. */
+/** Göreve gerçekten çözülebilen ya da yetkili kanonik sayıca bilinen sorumlu sayısı. */
 function resolvedAssigneeCount(task, context = {}) {
   const index = context?.peopleIndex || null;
   const ids = (task?.assigneeIds || []).map((value) => String(value));
   const names = (task?.sorumlu || []).map((value) => String(value || '').trim());
-  if (!index) return ids.length ? new Set(ids.filter(Boolean)).size : new Set(names.filter(Boolean)).size;
+  const canonicalCount = Number.isInteger(task?.assigneeCount) && task.assigneeCount > 0 ? task.assigneeCount : 0;
+  // Yetki sınırı yüzünden ad/sicil kapatıldığında sunucu pozitif kanonik `assigneeCount` verir; görev sahipsiz değildir.
+  const hiddenCount = Math.max(0, canonicalCount - ids.length);
+  if (!index) {
+    const visible = ids.length ? new Set(ids.filter(Boolean)).size : new Set(names.filter(Boolean)).size;
+    return Math.max(visible, hiddenCount);
+  }
   const resolved = new Set();
   for (const id of ids) if (index.byId.has(id)) resolved.add(`id:${id}`);
-  if (ids.length || task?.assigneeIdsCanonical) return resolved.size;
+  if (ids.length || task?.assigneeIdsCanonical) return Math.max(resolved.size, hiddenCount);
   for (const name of names) {
     const key = name.toLocaleLowerCase('tr-TR');
     if (key && index.byName.get(key) === 1) resolved.add(`name:${key}`);
   }
-  return resolved.size;
+  return Math.max(resolved.size, hiddenCount);
 }
 
 /** Plan bütünlüğü denetimleri; her biri "eksik" görevleri toplar. */
@@ -128,29 +134,20 @@ export const PLAN_HYGIENE_CHECKS = Object.freeze([
   })
 ]);
 
-/** Plan ayrıntılarını kapatan kullanıcıya gösterilen denetimler: gördüğü iki alan. */
-export const CORE_HYGIENE_CHECK_IDS = Object.freeze(['assignee', 'targetFinish']);
-
 /**
  * Açık (tamamlanmamış) görevler üzerinde plan bütünlüğü denetimlerini uygular.
  *
  * Tamamlanmış görevler DIŞARIDA bırakılır: kapanmış bir işin eksik terminini
  * bugün düzeltmek bir eylem üretmez, listeyi ise kullanılamaz hâle getirir.
  *
- * `checkIds` verildiğinde yalnızca o denetimler uygulanır ve `cleanCount` de
- * aynı alt kümeye göre sayılır.
- *
  * @returns {{openCount: number, cleanCount: number, checks: Array<object>}}
  */
-export function selectPlanHygiene(tasks, people = null, checkIds = null) {
+export function selectPlanHygiene(tasks, people = null) {
   const open = (tasks || []).filter((task) => task && task.status !== 'done');
   const flagged = new Set();
   const context = { peopleIndex: buildPeopleIndex(people) };
-  const applied = checkIds
-    ? PLAN_HYGIENE_CHECKS.filter((check) => checkIds.includes(check.id))
-    : PLAN_HYGIENE_CHECKS;
 
-  const checks = applied.map((check) => {
+  const checks = PLAN_HYGIENE_CHECKS.map((check) => {
     const items = open.filter((task) => check.isMissing(task, context));
     for (const task of items) flagged.add(task.id);
     return {

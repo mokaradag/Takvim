@@ -59,15 +59,20 @@ export function RelEditor({ task, tasks, wbs = [], onChange, onUpdateTask, onOpe
    *    ve aynı görev ardıl olarak da seçilip döngü kurulabilirdi.
    *  - Bekleyen ardıl taslakları uygulanır.
    */
+  const taskNode = useMemo(
+    () => ({ id: task.id, projectId: task.projectId, deps }),
+    [task.id, task.projectId, deps]
+  );
+
   const graph = useMemo(() => {
     let replaced = false;
     const merged = (tasks || []).map((item) => {
-      if (item.id === task.id) { replaced = true; return task; }
+      if (item.id === taskNode.id) { replaced = true; return taskNode; }
       const draft = successorDrafts.get(item.id);
       return draft ? { ...item, deps: draft } : item;
     });
-    return replaced ? merged : [...merged, task];
-  }, [tasks, task, successorDrafts]);
+    return replaced ? merged : [...merged, taskNode];
+  }, [tasks, taskNode, successorDrafts]);
 
   const others = useMemo(
     () => graph.filter((item) => item.id !== task.id && (!task.projectId || item.projectId === task.projectId)),
@@ -272,7 +277,7 @@ export function RelEditor({ task, tasks, wbs = [], onChange, onUpdateTask, onOpe
           className={tab === 'predecessors' ? 'active' : ''}
           onClick={() => { setTab('predecessors'); setLinkError(null); }}
         >
-          Öncüller <span className="rel-tab-count">{deps.length}</span>
+          <Icons.ArrowLeft size={13} aria-hidden="true" />Öncüller <span className="rel-tab-count">{deps.length}</span>
         </button>
         <button
           type="button"
@@ -283,7 +288,7 @@ export function RelEditor({ task, tasks, wbs = [], onChange, onUpdateTask, onOpe
           title={!allowSuccessorEdits ? 'Ardıl ilişkilerini düzenleme yetkiniz yok.' : undefined}
           onClick={() => { setTab('successors'); setLinkError(null); }}
         >
-          Ardıllar <span className="rel-tab-count">{successors.length}</span>
+          <Icons.ArrowRight size={13} aria-hidden="true" />Ardıllar <span className="rel-tab-count">{successors.length}</span>
         </button>
       </div>
 

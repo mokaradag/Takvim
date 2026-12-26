@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Icons } from '../../../../components/icons';
 import { normalizeReportSourceName, reportSourceDeclaredType, reportSourceNoteLength } from '../../../../domain/ai/report/reportSources.js';
 import { createReportSourceSession, deleteReportSource, listReportSourceSessions, readFileAsBase64, readReportSourceSession, uploadReportSource } from './studioClient.js';
-import { studioSourceNoteError, studioSourcesPending, studioSessionSelection, olderStudioSession } from './studioModel.js';
+import { SOURCE_FILE_LABELS, studioSourceNoteError, studioSourcesPending, studioSessionSelection, olderStudioSession } from './studioModel.js';
 import { StudioSourceInspector } from './StudioSourceInspector.jsx';
 
 /**
@@ -16,7 +16,6 @@ import { StudioSourceInspector } from './StudioSourceInspector.jsx';
 
 const NUMBER = new Intl.NumberFormat('tr-TR');
 const SESSION_DATE = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'short', timeStyle: 'medium' });
-const FILE_TYPE_LABELS = Object.freeze({ docx: 'Word', pdf: 'PDF', xlsx: 'Excel' });
 const ACCEPT = '.docx,.pdf,.xlsx';
 const SESSION_GONE = new Set(['SOURCE_SESSION_EXPIRED', 'SOURCE_SESSION_NOT_FOUND']);
 const SOURCE_ACCESS_LOST = new Set(['UNAUTHORIZED', 'SESSION_REQUIRED', 'SOURCES_DISABLED']);
@@ -378,7 +377,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
     if (origin.ownerDocument.activeElement === origin) headingRef.current?.focus({ preventScroll: true });
   };
 
-  return <section className="ers-card ers-sources" aria-labelledby={`${id}-baslik`}>
+  return <section className="ers-sources" aria-labelledby={`${id}-baslik`}>
     <div className="ers-section-head">
       <h3 id={`${id}-baslik`} ref={headingRef} tabIndex={-1}>Ek kaynaklar <span className="ers-optional">isteğe bağlı</span></h3>
       <p>Rapora yöneticinin ek bilgisini ve destekleyici belgeleri ekleyin. Ek kaynaklar doğrulanmış Rota kaydı değildir; Bilgin bunları ayrı ve atıflı kanıt olarak kullanır, çelişkileri açıkça belirtir.</p>
@@ -403,8 +402,8 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
       {!value.oturum && <p role="status" className="ers-hint">{visibleListStatus}</p>}
       {!value.oturum && listError && <div>
         <p>{listError}</p>
-        <button ref={retryListRef} type="button" className="btn btn-ghost" aria-disabled={listing}
-          onClick={() => { if (!listing && !locked) setListAttempt((attempt) => attempt + 1); }}>Oturumları yeniden listele</button>
+        <button ref={retryListRef} type="button" className="btn" aria-disabled={listing}
+          onClick={() => { if (!listing && !locked) setListAttempt((attempt) => attempt + 1); }}><Icons.Refresh size={14} aria-hidden="true" /> Oturumları yeniden listele</button>
       </div>}
       {!value.oturum && resumable.length > 0 && <details ref={previousListRef}>
         <summary ref={listSummaryRef}>Önceki kaynak oturumları ({resumable.length})</summary>
@@ -416,12 +415,12 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
               {Number.isFinite(Date.parse(item.olusturma)) && <small>Açılış: {SESSION_DATE.format(new Date(item.olusturma))}</small>}
               {item.belgeler.length > 1 && <small>{item.belgeler.slice(1).map(({ ad }) => ad).join(', ')}</small>}
             </span>
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={(event) => {
+            <button type="button" className="btn" disabled={busy} onClick={(event) => {
               if (controllerRef.current || valueRef.current.oturum) return;
               focusHeadingFrom(event.currentTarget);
               setProblems([]);
               update({ oturum: item.oturum, dogrulandi: false }, { edited: true });
-            }}>Oturumu aç</button>
+            }}><Icons.Maximize size={14} aria-hidden="true" /> Oturumu aç</button>
           </li>)}
         </ul>
       </details>}
@@ -451,7 +450,7 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
             focusHeadingFrom(event.currentTarget);
             controllerRef.current?.abort();
             setProgress({ verifying: true });
-          }}>Durdur</button>
+          }}><Icons.Stop size={14} aria-hidden="true" /> Durdur</button>
         </>}
       </div>}
     </div>
@@ -461,42 +460,44 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
     </div>}
     {value.oturum && !value.yukleniyor && <div>
       {!value.dogrulandi && (refreshing ? <p role="status">Kaynak oturumu denetleniyor.</p>
-        : <button type="button" className="btn btn-ghost" onClick={(event) => {
+        : <button type="button" className="btn" onClick={(event) => {
           focusHeadingFrom(event.currentTarget);
           setProblems([]);
           if (!refreshRef.current) void refreshSession(value.oturum);
-        }}>Kaynak oturumunu yeniden denetle</button>)}
-      {!refreshing && <button type="button" className="btn btn-ghost" onClick={(event) => {
+        }}><Icons.Refresh size={14} aria-hidden="true" /> Kaynak oturumunu yeniden denetle</button>)}
+      {!refreshing && <button type="button" className="btn" onClick={(event) => {
         focusHeadingFrom(event.currentTarget);
         adopt(null, { edited: true });
         setProblems([]);
-      }}>Oturum seçimini kaldır</button>}
+      }}><Icons.Close size={14} aria-hidden="true" /> Oturum seçimini kaldır</button>}
     </div>}
 
     {documents.length > 0 && <ul ref={listRef} className="ers-sources-list" aria-label="Yüklenen belgeler">
       {documents.map((document) => <li key={document.kimlik} className="ers-source-item">
-        <span className="ers-source-type" aria-hidden="true">{FILE_TYPE_LABELS[document.dosyaTuru] ?? document.dosyaTuru}</span>
+        <span className="ers-source-type" aria-hidden="true">{SOURCE_FILE_LABELS[document.dosyaTuru] ?? document.dosyaTuru}</span>
         <span className="ers-source-copy">
           <strong className="ers-source-name">{document.ad} · Belge {document.kimlik.slice(1)}</strong>
-          <small>{[FILE_TYPE_LABELS[document.dosyaTuru], formatBytes(document.boyut), documentSummary(document), `${NUMBER.format(document.karakter)} karakter`].join(' · ')}</small>
+          <small>{[SOURCE_FILE_LABELS[document.dosyaTuru], formatBytes(document.boyut), documentSummary(document), `${NUMBER.format(document.karakter)} karakter`].join(' · ')}</small>
           {document.kapsam && <span className="ers-source-scope"><Icons.Filter size={11} aria-hidden="true" /> Kapsam: {document.kapsam.etiket}</span>}
           {document.uyarilar.length > 0 && <ul className="ers-source-warnings">
             {document.uyarilar.map((warning) => <li key={warning.kod}>{warning.metin}</li>)}
           </ul>}
         </span>
-        <button type="button" className="btn ghost sm ers-source-inspect" disabled={!value.dogrulandi || value.yukleniyor}
-          aria-label={`${document.ad}, belge ${document.kimlik.slice(1)}, incele${document.dosyaTuru === 'docx' ? '' : ' ve kapsam seç'}`}
-          onClick={() => setInspecting({ oturum: session.oturum, kimlik: document.kimlik, ad: document.ad })}>
-          <Icons.Search size={13} aria-hidden="true" /> İncele
-        </button>
-        <button type="button" className="btn btn-ghost ers-source-remove" disabled={busy}
-          aria-label={`${document.ad}, belge ${document.kimlik.slice(1)}, kaldır`} onClick={(event) => {
-            if (window.confirm('Bu belge kaldırılacak. Belgeye bağlı rapor taslakları da kullanılamaz olacak. Devam edilsin mi?')) {
-              void remove(document.kimlik, event.currentTarget);
-            }
-          }}>
-          <Icons.Trash size={14} aria-hidden="true" />
-        </button>
+        <span className="ers-source-actions">
+          <button type="button" className="btn ghost sm ers-source-inspect" disabled={!value.dogrulandi || value.yukleniyor}
+            aria-label={`${document.ad}, belge ${document.kimlik.slice(1)}, incele${document.dosyaTuru === 'docx' ? '' : ' ve kapsam seç'}`}
+            onClick={() => setInspecting({ oturum: session.oturum, kimlik: document.kimlik, ad: document.ad })}>
+            <Icons.Search size={13} aria-hidden="true" /> İncele
+          </button>
+          <button type="button" className="btn ghost sm ers-source-remove" title="Belgeyi kaldır" disabled={busy}
+            aria-label={`${document.ad}, belge ${document.kimlik.slice(1)}, kaldır`} onClick={(event) => {
+              if (window.confirm('Bu belge kaldırılacak. Belgeye bağlı rapor taslakları da kullanılamaz olacak. Devam edilsin mi?')) {
+                void remove(document.kimlik, event.currentTarget);
+              }
+            }}>
+            <Icons.Trash size={14} aria-hidden="true" />
+          </button>
+        </span>
       </li>)}
     </ul>}
 
@@ -528,11 +529,11 @@ export function StudioSources({ options, value, onChange, onFailure, locked = fa
         {remainingMinutes !== null && ` · ${remainingMinutes > 0 ? `${NUMBER.format(remainingMinutes)} dakika sonra silinir` : 'kalan süre doğrulanmalı'}`}
       </span>
       {budget?.yukleme && <small>Yükleme denemesi {NUMBER.format(budget.yukleme.kullanilan)}/{NUMBER.format(budget.yukleme.sinir)}</small>}
-      <button type="button" className="btn btn-ghost" disabled={busy} onClick={(event) => {
+      <button type="button" className="btn" disabled={busy} onClick={(event) => {
         if (window.confirm('Bu oturumdaki tüm belgeler silinecek. Kaynaklara bağlı rapor taslakları da kullanılamaz olacak. Devam edilsin mi?')) {
           void remove(null, event.currentTarget);
         }
-      }}>Tümünü temizle</button>
+      }}><Icons.Trash size={14} aria-hidden="true" /> Tümünü temizle</button>
     </div>}
   </section>;
 }

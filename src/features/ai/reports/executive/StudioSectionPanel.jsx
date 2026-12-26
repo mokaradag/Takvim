@@ -5,6 +5,7 @@ import { REPORT_CUSTOM_ROLE_LABELS } from '../../../../domain/ai/report/reportSt
 import { REPORT_COMPONENT_TYPE_LABELS } from '../../../../domain/ai/report/reportComponentComposition.js';
 import { reportTransformTarget } from '../../../../domain/ai/report/reportRefinementActions.js';
 import { richTextWordCount } from '../../../../domain/ai/report/reportRichText.js';
+import { SOURCE_FILE_LABELS } from './studioModel.js';
 
 /**
  * Bilgin Aşama 4I-E4B — bağlamsal paneldeki "Bölüm" sekmesi.
@@ -16,7 +17,6 @@ import { richTextWordCount } from '../../../../domain/ai/report/reportRichText.j
  */
 
 const NUMBER = new Intl.NumberFormat('tr-TR');
-const FILE_TYPE_LABELS = Object.freeze({ docx: 'Word', pdf: 'PDF', xlsx: 'Excel' });
 
 function sectionSources(draft, sectionId) {
   const summary = draft.kaynaklar;
@@ -27,7 +27,7 @@ function sectionSources(draft, sectionId) {
   const items = [
     ...(summary.ekBilgi && (!ids || ids.has('Y0')) ? [{ kimlik: 'Y0', ad: 'Yöneticinin ek bilgisi', tur: 'Not', kapsam: null, belge: false }] : []),
     ...documents.filter(({ kimlik }) => !ids || ids.has(kimlik)).map((document) => ({
-      kimlik: document.kimlik, ad: document.ad, tur: FILE_TYPE_LABELS[document.dosyaTuru] ?? 'Belge', kapsam: document.kapsam ?? null, belge: true
+      kimlik: document.kimlik, ad: document.ad, tur: SOURCE_FILE_LABELS[document.dosyaTuru] ?? 'Belge', kapsam: document.kapsam ?? null, belge: true
     }))
   ];
   return { mode: ids ? 'atamali' : 'otomatik', items };

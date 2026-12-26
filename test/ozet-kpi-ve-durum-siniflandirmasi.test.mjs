@@ -9,12 +9,12 @@ import {
 import { createElement } from 'react';
 import { mountDom } from './helpers/clientDomHarness.mjs';
 import { filterState } from './helpers/columnFilterFixtures.mjs';
-import { CORE_HYGIENE_CHECK_IDS, selectPlanHygiene } from '../src/features/dashboard/planHealth.js';
+import { selectPlanHygiene } from '../src/features/dashboard/planHealth.js';
 import { departmentKey, unitKey } from '../src/domain/organization/organizationHierarchy.js';
 
 const { KpiTaskModal } = await import('../src/features/dashboard/KpiTaskModal.jsx');
 const { DashboardView } = await import('../src/features/dashboard/DashboardView.jsx');
-const { WIDGET_VIEWS } = await import('../src/features/dashboard/widgets/index.jsx');
+const { HOME_VIEWS } = await import('../src/features/dashboard/widgets/index.jsx');
 const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
 const { TaskTablePagination } = await import('../src/features/tasks/TaskTablePagination.jsx');
 const { TaskOrganizationFilterControls } = await import('../src/features/tasks/TaskOrganizationFilterControls.jsx');
@@ -217,38 +217,27 @@ test('Özet yönetim kartlarının tamamını korur ve her tarihe tek ad verir',
 }));
 
 test('tamamlanma eğilimi tanımı gerçekleşen bitişi söyler', () => {
-  assert.match(WIDGET_VIEWS.trend.about({ unknown: 0 }), /gerçekleşen bitiş tarihinde sayılır/);
+  assert.match(HOME_VIEWS.trend.about({ unknown: 0 }), /gerçekleşen bitiş tarihinde sayılır/);
 });
 
-test('plan ayrıntıları kapalıyken plan bütünlüğü yalnızca temel alanları denetler', () => {
-  withDashboard({ planDetails: false }, (text) => {
-    assert.ok(text.includes('Sorumlusuz görev'));
-    assert.ok(text.includes('Terminsiz görev'));
-    assert.doesNotMatch(text, /Tarihsiz görev|Dağılım ağacına bağlanmamış görev/);
-  });
-  withDashboard({ planDetails: true }, (text) => {
-    assert.match(text, /Tarihsiz görev/);
-    assert.match(text, /Dağılım ağacına bağlanmamış görev/);
+test('plan bütünlüğü bütün denetimleri gösterir; görev penceresinin tercihi panoyu daraltmaz', () => {
+  withDashboard({}, (text) => {
+    for (const label of ['Sorumlusuz görev', 'Terminsiz görev', 'Tarihsiz görev', 'Dağılım ağacına bağlanmamış görev']) {
+      assert.ok(text.includes(label), label);
+    }
   });
 });
 
 /* ── 4. Plan bütünlüğü kartı ─────────────────────────────────────── */
 
-test('temel denetim kümesi sorumlu ve termini sayar', () => {
-  const open = [
-    { id: 'x', status: 'todo', assigneeIds: ['100'], targetFinish: '2026-10-01', keyword: '' },
-    { id: 'y', status: 'todo', assigneeIds: [], targetFinish: '2026-10-02' },
+test('plan bütünlüğü dört denetimi sayar; etiket isteğe bağlıdır', () => {
+  const planned = { plannedStart: '2026-09-01', plannedFinish: '2026-10-01', wbsId: 'w1' };
+  const quality = selectPlanHygiene([
+    { id: 'x', status: 'todo', assigneeIds: ['100'], targetFinish: '2026-10-01', keyword: '', ...planned },
+    { id: 'y', status: 'todo', assigneeIds: [], targetFinish: '2026-10-02', ...planned },
     { id: 'z', status: 'todo', assigneeIds: ['200'] }
-  ];
-  const quality = selectPlanHygiene(open, people, CORE_HYGIENE_CHECK_IDS);
-  assert.deepEqual(quality.checks.map((check) => check.id), ['assignee', 'targetFinish']);
-  assert.deepEqual(quality.checks.map((check) => check.value), [1, 1]);
+  ], people);
+  assert.deepEqual(quality.checks.map((check) => [check.id, check.value]), [['assignee', 1], ['targetFinish', 1], ['schedule', 1], ['wbs', 1]]);
   assert.equal(quality.openCount, 3);
-  // Etiket isteğe bağlıdır: eksik sayılmaz.
   assert.equal(quality.cleanCount, 1);
-  // Küme verilmediğinde bütün denetimler çalışır.
-  assert.deepEqual(
-    selectPlanHygiene(open, people).checks.map((check) => check.id),
-    ['assignee', 'targetFinish', 'schedule', 'wbs']
-  );
 });

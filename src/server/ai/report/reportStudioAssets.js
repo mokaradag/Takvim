@@ -115,7 +115,7 @@ function freezeStyleTree(style) {
  * Doğrulanmış stil belgesi ve şablon baytlarını döndürür. Başarısız yükleme önbelleğe alınmaz: dosya düzeltilince
  * yeniden başlatma olmadan bir sonraki istek yeniden dener.
  *
- * @returns {Promise<{ style: object, template: Buffer, supportsHeaderLogo: boolean }>} Kurumsal varlıklar.
+ * @returns {Promise<{ style: object, template: Buffer }>} Kurumsal varlıklar.
  */
 export function loadStudioAssets() {
   return cachedAsset(CACHE_KEY, loadAssets);

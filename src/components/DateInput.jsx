@@ -147,6 +147,10 @@ export function DateInput({
   const commit = () => {
     if (!draft.trim()) {
       setValidationMessage('');
+      if (!value) {
+        setDraft('');
+        return;
+      }
       if (!allowEmpty) setDraft(formatEditableDate(value));
       else onChange?.('');
       return;
@@ -183,7 +187,7 @@ export function DateInput({
     setValidationMessage('');
     setDraft('');
     setOpen(false);
-    onChange?.('');
+    if (value) onChange?.('');
     inputRef.current?.focus();
   };
 
@@ -278,7 +282,7 @@ export function DateInput({
         <button type="button" className="btn ghost sm" disabled={!isDateWithinLimits(currentDay, { minDate, maxDate })} onClick={() => selectDate(currentDay)}>
           Bugün
         </button>
-        {allowEmpty && <button type="button" className="btn ghost sm" onClick={clearDate}>Temizle</button>}
+        {allowEmpty && <button type="button" className="btn ghost sm" onClick={clearDate}><Icons.Close size={13} aria-hidden="true" /> Temizle</button>}
       </div>
     </div>,
     document.body
@@ -310,6 +314,7 @@ export function DateInput({
         placeholder={placeholder || hint}
         aria-label={ariaLabel}
         aria-invalid={validationMessage ? true : undefined}
+        data-uncommitted={draft !== formatEditableDate(value) ? '' : undefined}
         title={validationMessage || title}
         onInvalid={(event) => {
           event.preventDefault();

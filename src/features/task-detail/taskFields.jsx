@@ -1,5 +1,6 @@
 'use client';
 import { DateInput } from '../../components/DateInput';
+import { Icons } from '../../components/icons';
 import { SwitchTrack } from '../../components/Switch.jsx';
 import { fmt } from '../../scheduling/dates';
 
@@ -24,6 +25,30 @@ export function Field({ label, children }) {
       <span className="task-field-label">{label}</span>
       {children}
     </div>
+  );
+}
+
+/** Yeni görev penceresinin alanı: etiket solda, denetim sağda. */
+export function ComposerField({ label, labelFor, children }) {
+  return (
+    <div className="composer-field">
+      <label className="composer-label" htmlFor={labelFor}>{label}</label>
+      <div className="composer-control">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * Plan alanlarını açıp kapayan satır. Kapalıyken bölümün özeti okunur; hiçbir
+ * değer sıfırlanmaz ya da gizlice değişmez.
+ */
+export function PlanDetailsToggle({ open, controls, summary, onToggle }) {
+  return (
+    <button type="button" className={`plan-details-toggle${open ? ' is-open' : ''}`} aria-expanded={open} aria-controls={controls} onClick={onToggle}>
+      <Icons.ChevronRight size={14} aria-hidden="true" />
+      <span className="plan-details-title">Plan ayrıntıları</span>
+      {!open && <span className="plan-details-summary">{summary}</span>}
+    </button>
   );
 }
 

@@ -1,5 +1,5 @@
 'use client';
-/* Ek arayüz öğeleri: Tooltip, InfoButton, AnimatedNumber, ColumnFilter, AnimatedBar, ChartTooltip.*/
+/* Ek arayüz öğeleri: Tooltip, InfoButton, ColumnFilter, AnimatedBar, ChartTooltip.*/
 import React, { useCallback as useCb, useState as useSx, useEffect as useEx, useLayoutEffect as useLx, useRef as useRx, useId as useIx } from 'react';
 import ReactDOM from 'react-dom';
 import { FOCUSABLE_SELECTOR, keyboardOwnedElsewhere, modalTrapDepth } from '../hooks/useModalFocusTrap.js';
@@ -256,56 +256,6 @@ export function InfoButton({ title, children, icon, size = 13, corner = false, a
   );
 }
 
-// CardHead: kart başlığı, bilgi düğmesi ve sağdaki denetimler.
-export function CardHead({ icon, title, subtitle, info, infoTitle, infoAccent, infoIcon, right, children }) {
-  return (
-    <div className="card-head-wrap" style={{ marginBottom: 14 }}>
-      <div className="row card-head-row">
-        <div className="col card-head-copy">
-          <div className="card-title" style={{ margin: 0 }}>
-            {icon}
-            {/* Bilgi düğmesi başlık metninin içinde, son sözcüğün ardındadır:
-                başlık iki satıra kırılsa da metne bitişik kalır. */}
-            <span>{title}{info && <>{' '}<InfoButton title={infoTitle || title} icon={infoIcon} accent={infoAccent}>{info}</InfoButton></>}</span>
-            {children}
-          </div>
-          {/* Alt başlık tek satırdır; kırpılırsa tam metin ipucunda okunur. */}
-          {subtitle && <div className="card-head-sub" title={typeof subtitle === 'string' ? subtitle : undefined}>{subtitle}</div>}
-        </div>
-        {right && <div className="row" style={{ gap: 6 }}>{right}</div>}
-      </div>
-    </div>
-  );
-}
-
-// AnimatedNumber açılışta ve değer değişince sayarak ilerler.
-export function AnimatedNumber({ value, duration = 700, format, suffix = '' }) {
-  const [v, setV] = useSx(0);
-  const startRef = useRx(0);
-  const fromRef = useRx(0);
-  const rafRef = useRx();
-
-  useEx(() => {
-    cancelAnimationFrame(rafRef.current);
-    fromRef.current = v;
-    startRef.current = performance.now();
-    const tick = (t) => {
-      const e = Math.min(1, (t - startRef.current) / duration);
-      const eased = 1 - Math.pow(1 - e, 3);
-      const cur = fromRef.current + (value - fromRef.current) * eased;
-      setV(cur);
-      if (e < 1) rafRef.current = requestAnimationFrame(tick);
-      else setV(value);
-    };
-    rafRef.current = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafRef.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-
-  const shown = format ? format(v) : (Number.isInteger(value) ? Math.round(v) : v.toFixed(1));
-  return <span className="tabular">{shown}{suffix}</span>;
-}
-
 /**
  * Sütun başlığının sıralama ve çoklu/tarih/sayısal filtre menüsünü gösterir.
  * preserveOptionOrder ile dışarıdan verilen Sicil sırası korunabilir. Panel tetikleyicisinin
@@ -331,23 +281,36 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
   // yoldu ve pratikte kullanılamıyordu.
   const [optionQuery, setOptionQuery] = useSx('');
   const ref = useRx(null);
+  const portaled = Boolean(anchor?.closest('.widget-table'));
   const closeAndRestoreFocus = useCb(() => {
     onClose();
     // Başlık yapışkandır; kaydırmalı odak tabloyu başa götürürdü.
-    anchor?.focus({ preventScroll: true });
-  }, [anchor, onClose]);
+    if (anchor?.isConnected && !anchor.closest('[hidden], [inert]') && (!portaled || anchorVisible(anchor))) {
+      anchor.focus({ preventScroll: true });
+    }
+  }, [anchor, onClose, portaled]);
 
-  useEx(() => {
-    if (focusOnOpen || anchor?.closest('[data-focus-scope]')) ref.current?.querySelector('input, button')?.focus({ preventScroll: true });
-  }, [anchor, focusOnOpen]);
+  useLx(() => {
+    if (focusOnOpen || portaled || anchor?.closest('[data-focus-scope]')) {
+      ref.current?.querySelector(FOCUSABLE_SELECTOR)?.focus({ preventScroll: true });
+    }
+  }, [anchor, focusOnOpen, portaled]);
 
   useEx(() => {
     const onDown = (e) => {
       if (ref.current && !ref.current.contains(e.target) && !anchor?.contains(e.target) && !isOwnedDatePickerEvent(ref.current, e.target)) closeAndRestoreFocus();
     };
     const onKey = (e) => {
-      if (e.key !== 'Escape') return;
-      if (isOwnedDatePickerEvent(ref.current, e.target)) return;
+      if (isOwnedDatePickerEvent(ref.current, e.target) || (portaled && keyboardOwnedElsewhere(anchor.closest('[data-focus-scope], [role="dialog"]')))) return;
+      if (e.key === 'Tab' && portaled && ref.current?.contains(e.target)) {
+        const controls = [...ref.current.querySelectorAll(FOCUSABLE_SELECTOR)].filter((node) => node.getClientRects().length);
+        if (e.target === (e.shiftKey ? controls[0] : controls.at(-1))) {
+          closeAndRestoreFocus();
+          if (e.shiftKey) e.preventDefault();
+        }
+        return;
+      }
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       e.preventDefault();
       e.stopPropagation();
       closeAndRestoreFocus();
@@ -355,13 +318,14 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
     document.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey, true);
     return () => { document.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey, true); };
-  }, [anchor, closeAndRestoreFocus]);
+  }, [anchor, closeAndRestoreFocus, portaled]);
 
   // Çapaya göre yerleşim; kutu her zaman görünüm alanının içinde kalır.
   const [pos, setPos] = useSx({ left: 0, top: 0, maxWidth: null, maxHeight: null });
   useEx(() => {
     if (!anchor) return undefined;
     const place = () => {
+      if (portaled && (!anchor.isConnected || anchor.closest('[hidden], [inert]'))) { onClose(); return; }
       const Z = appZoom();
       const r = anchor.getBoundingClientRect();
       // Ölçüm DOĞAL boyutla yapılır; önceki kırpma yeniden ölçülmez.
@@ -373,9 +337,14 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
       ));
     };
     place();
+    const observer = portaled && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
+      if (!anchorVisible(anchor)) onClose();
+    }) : null;
+    observer?.observe(anchor);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     return () => {
+      observer?.disconnect();
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
@@ -383,7 +352,7 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
     // kiplerden çok daha yüksektir). Yerleşim yeniden ölçülmezse görünüm
     // alanının altında kalan yüksek kip kırpılıyor ve düğmelerine
     // erişilemiyordu (bkz. DateFilterableTH · DateColumnFilter, aynı kural).
-  }, [anchor, type, dateMode, numMode]);
+  }, [anchor, type, dateMode, numMode, portaled, onClose]);
 
   const apply = () => {
     if (type === 'text' || type === 'single') onChange(q);
@@ -440,7 +409,7 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
     : sortedOptions;
   const searchable = (type === 'multi' || type === 'single') && options.length > OPTION_SEARCH_THRESHOLD;
 
-  return (
+  const panel = (
     // `?? undefined` bilinçlidir: sıfır GEÇERLİ bir sınırdır. `|| undefined`
     // yazıldığında "hiç yer yok" sonucu "sınır yok"a dönüşüyor ve kutu tam da
     // bu kırpmanın engellemesi gereken biçimde görünüm alanının dışına taşıyordu.
@@ -657,12 +626,13 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
         )}
       </div>
       <div className="col-filter-foot">
-        <button className="btn ghost sm" onClick={clear}>Temizle</button>
+        <button className="btn ghost sm" onClick={clear}><Icons.Close size={13} aria-hidden="true" /> Temizle</button>
         <div style={{ flex: 1 }} />
-        <button className="btn primary sm" onClick={apply}>Uygula</button>
+        <button className="btn primary sm" onClick={apply}><Icons.Check size={13} aria-hidden="true" /> Uygula</button>
       </div>
     </div>
   );
+  return portaled ? ReactDOM.createPortal(panel, anchor.ownerDocument.body) : panel;
 }
 
 // VeriView tarih süzgeciyle eşleşme yardımcısı.
@@ -727,10 +697,10 @@ export function FilterableTH({ label, title, align, sortKey, firstSort, onSort, 
 // - `hideList` (ICE-2): liste bölümü (başlık ve satırlar) hiç çizilmez; kart yalnızca özetten oluşur (ör. hesap kartı).
 // - `footer` (ICE-3): kaydırılabilir gövdenin sonundaki bilgi şeridi (ör. kanıtın kaynağı ve zamanı).
 export function HoverListCard({
-  children, title, icon, accent, summary, items = [], renderItem, limit = Infinity,
+  children, title, icon, accent, summary, items = [], sortItems, renderItem, limit = Infinity,
   listLabel = 'Görevler', listHint, onViewAll, onActivate, emptyText = 'Kayıt yok.',
   wrapperStyle, wrapperClass = 'hovercard-trigger',
-  cardClass = '', cardLabel, scrollLabel, triggerLabel, childIsTrigger = false, manageFocus = false, closeOnScroll = false, hideListHead = false, hideList = false, canOpen, focusFallbackRef, footer = null
+  cardClass = '', cardLabel, scrollLabel, triggerLabel, childIsTrigger = false, manageFocus = false, closeOnScroll = false, restoreFocusOnScroll = true, hideListHead = false, hideList = false, canOpen, focusFallbackRef, footer = null
 }) {
   const [show, setShow] = useSx(false);
   const [pos, setPos] = useSx({ x: 0, y: 0, ready: false });
@@ -799,7 +769,14 @@ export function HoverListCard({
     const inside = manageFocus && cardRef.current?.contains(document.activeElement);
     setPinned(false);
     setShow(false);
-    if (inside && restoreFocus && wrapRef.current?.isConnected) {
+    if (inside && !restoreFocus) {
+      const surface = wrapRef.current?.closest('.widget-window, .widget, .content');
+      if (surface && !surface.closest('[hidden], [inert]')) {
+        const next = [...surface.querySelectorAll(FOCUSABLE_SELECTOR)].find((node) => anchorVisible(node));
+        (next || surface.closest('.widget-window, .content'))?.focus({ preventScroll: true });
+      }
+    }
+    if (inside && restoreFocus && wrapRef.current?.isConnected && !wrapRef.current.closest('[hidden], [inert]')) {
       suppressFocusOpen.current = true;
       triggerRef().current?.focus({ preventScroll: true });
       suppressFocusOpen.current = false;
@@ -866,7 +843,7 @@ export function HoverListCard({
         frame = null;
         scrollCheckPending.current = false;
         if ((!canOpen || canOpen()) && anchorVisible(wrapRef.current)) place();
-        else closeNow();
+        else closeNow({ restoreFocus: restoreFocusOnScroll });
       });
     };
     const onScroll = (event) => {
@@ -881,7 +858,11 @@ export function HoverListCard({
       window.removeEventListener('scroll', onScroll, true);
       if (frame !== null) window.cancelAnimationFrame(frame);
     };
-  }, [closeOnScroll, show, closeNow, place, canOpen]);
+  }, [closeOnScroll, restoreFocusOnScroll, show, closeNow, place, canOpen]);
+
+  useLx(() => {
+    if (show && wrapRef.current?.closest('[hidden], [inert]')) closeNow();
+  });
 
   // Odak yönetimli kart, kendi penceresi klavyenin sahibiyken Esc'i pencere tuzağından önce işler.
   useEx(() => {
@@ -967,7 +948,7 @@ export function HoverListCard({
           <div className="rt-list">
             {items.length === 0
               ? <div className="rt-list-empty">{emptyText}</div>
-              : items.slice(0, limit).map((it, i) => renderItem(it, i, closeNow))}
+              : (sortItems ? sortItems(items) : items).slice(0, limit).map((it, i) => renderItem(it, i, closeNow))}
           </div>
         )}
         {!hideList && onViewAll && items.length > 0 && (

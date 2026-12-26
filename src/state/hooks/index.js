@@ -1,5 +1,5 @@
 'use client';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { actualIdComparisonKey } from '../../domain/identity/actualId.js';
 import { useAppState, useDataLifecycleState } from '../AppStateProvider';
 import { canResolveTaskAssignee, selectAssignableProjects } from '../appState';
@@ -80,6 +80,82 @@ export function useNotificationSummary() { return useAppState().notificationSumm
  * oturumundan gelir; tarayıcı bu değeri uyduramaz.
  */
 export function useCurrentUser() { return useAppState().currentUser; }
+/** Oturum ve sunucunun verdiği kapsam. Görünüm ve sıralama değişiklikleri yetki değildir. */
+export function useReportScope() {
+  const { session, projects, assignmentScopeSicils } = useAppState();
+  const snapshot = useMemo(() => {
+    const identity = JSON.stringify([session?.dataMode, session?.currentUser?.id, session?.currentUser?.employeeNo, session?.sicil, session?.sessionId]);
+    const rights = new Set();
+    const add = (...parts) => rights.add(JSON.stringify(parts));
+    if (session?.isSystemAdmin) add('admin');
+    if (session?.isExecutive) add('manager');
+    for (const { projectId, accessLevel, reasons } of session?.projectAccess ?? []) {
+      const id = actualIdComparisonKey(projectId);
+      add('grant', id);
+      if (accessLevel === 'FULL') add('full', id);
+      for (const reason of reasons ?? []) add('reason', id, reason);
+    }
+    for (const { id, accessLevel, schedulingCapability } of projects ?? []) {
+      add('project', actualIdComparisonKey(id));
+      if (accessLevel === 'FULL' && schedulingCapability !== 'SUPPRESSED_PARTIAL') add('visible', actualIdComparisonKey(id));
+    }
+    for (const sicil of assignmentScopeSicils ?? []) add('person', String(sicil));
+    return { identity, rights, key: JSON.stringify([identity, [...rights].sort()]) };
+  }, [session, projects, assignmentScopeSicils]);
+  const [previous, setPrevious] = useState({ snapshot, owner: snapshot.key });
+  if (previous.snapshot !== snapshot) {
+    // Genişleme yerel işi bozmaz. Sonraki daralmayı daima en son kapsamla karşılaştır.
+    const retained = previous.snapshot.identity === snapshot.identity
+      && [...previous.snapshot.rights].every((right) => snapshot.rights.has(right));
+    // Genişleme geri alındığında ilk anahtara dönmek de açık içeriği geçersiz kılmalı.
+    const reset = previous.owner === snapshot.key ? JSON.stringify([snapshot.key, previous.snapshot.key]) : snapshot.key;
+    setPrevious({ snapshot, owner: retained ? previous.owner : reset });
+  }
+  return { owner: previous.owner, key: snapshot.key };
+}
+
+export function useReportScopeKey() {
+  return useReportScope().owner;
+}
+
+function lostReportAccess(previous, tasks, people, projects, relevant, unrestricted) {
+  if (previous.people !== people && previous.people?.length) {
+    const visible = new Set((people ?? []).map((person) => actualIdComparisonKey(person.id)));
+    if (previous.people.some((person) => !visible.has(actualIdComparisonKey(person.id)))) return true;
+  }
+  if (previous.tasks === tasks || !previous.tasks?.length) return false;
+  const full = new Set((projects ?? []).filter((p) => p.accessLevel === 'FULL' && p.schedulingCapability !== 'SUPPRESSED_PARTIAL')
+    .map((p) => actualIdComparisonKey(p.id)));
+  let current;
+  return previous.tasks.some((task, index) => {
+    let next = tasks?.[index];
+    if (next === task) return false;
+    if (task.id !== next?.id) {
+      current ??= new Map((tasks ?? []).map((item) => [actualIdComparisonKey(item.id), item]));
+      next = current.get(actualIdComparisonKey(task.id));
+      if (next === task) return false;
+    }
+    const project = actualIdComparisonKey(task.projectId);
+    if (next && project !== actualIdComparisonKey(next.projectId)) return true;
+    if ((unrestricted || full.has(project)) && relevant && !relevant.has(task.id)) return false;
+    if (!next) return true;
+    if (unrestricted || task.assigneeIds === next.assigneeIds || !task.assigneeIds?.length) return false;
+    const identities = new Set((next.assigneeIds ?? []).map(actualIdComparisonKey));
+    return task.assigneeIds.some((id) => !identities.has(actualIdComparisonKey(id)));
+  });
+}
+
+/** Kısmi görünürlükte görev kaybı kişi ve hareket verisini de geçersiz kılar. */
+export function useReportDetailRevision(relevant) {
+  const { tasks, people, projects, session } = useAppState();
+  const [previous, setPrevious] = useState({ tasks, people, revision: 0 });
+  if (previous.tasks !== tasks || previous.people !== people) {
+    const lost = lostReportAccess(previous, tasks, people, projects, relevant, session?.isSystemAdmin || session?.dataMode === 'demo');
+    setPrevious({ tasks, people, revision: previous.revision + Number(lost) });
+  }
+  return previous.revision;
+}
+
 export function useSessionContext() { return useAppState().session; }
 export function useSelectedTask() { return useAppState().selectedTask; }
 export function useTaskCreationDraft() { return useAppState().taskCreationDraft; }

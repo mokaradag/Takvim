@@ -7,7 +7,7 @@
 // Ardından npx playwright install chromium ile tarayıcıyı kurun veya yerel
 // çalıştırılabilir dosyayı PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ile belirtin.
 // Kullanım: node scripts/kurumsal-arayuz-kabul.mjs <çıktı-dizini> [küme] [senaryo-süzgeci]
-// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, planlama, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, gorsellestirme, tumu.
+// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, planlama, raporlama, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, gorsellestirme, tumu.
 // Her tur kendi kanıt dizinini kullanır. Logo ve oturum verileri sentetiktir.
 // Gerçek veri tabanı, kimlik sağlayıcısı veya yapay zekâ çağrısı yapılmaz.
 import { createRequire } from 'node:module';
@@ -19,14 +19,15 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { startAcceptanceDenyProxy, startPrefixRelay, waitForServerReady, stopServer } from './browser-check-server.mjs';
 import {
-  ayarAnahtari, darBildirimHatasi, darDisaAktarmaHatasi, darRaporStudyosuAramasi, darRaporStudyosuIncelemesi, darRaporStudyosuYapilandirmasi, darTakvimOdakVeKonum, darGorevler, darKanbanBasligi, darMenu, darRapor, gezinmeIsaretciDenetimi, kisaBilgin, kisaBildirimler, kisaDagilimAgaci, kisaDisaAktarma,
+  ayarAnahtari, darBildirimHatasi, darDisaAktarmaHatasi, darRaporStudyosuAramasi, darRaporStudyosuIncelemesi, darRaporStudyosuYapilandirmasi, darTakvimOdakVeKonum, darGorevler, darKanbanBasligi, darMenu, darRapor, gezinmeIsaretciDenetimi, gorevOlusturmaAyrintiTercihi, kisaBilgin, kisaBildirimler, kisaDagilimAgaci, kisaDisaAktarma,
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
-  klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, raporYapisiAkilliOneri, raporYapisiBolumKaldirma, raporYapisiBuyukYazi, raporYapisiEskimisYerlesim,
+  klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, raporStudyosuGecisleri, raporYapisiAkilliOneri, raporYapisiBolumKaldirma, raporYapisiBuyukYazi, raporYapisiEskimisYerlesim,
   raporYapisiGecersizBaslik, raporYapisiGeriyeUyum, raporYapisiIsaretliIddia, raporYapisiKaynakOturumunaDonus, raporYapisiIstegeBagliKapatma, raporYapisiKaynakAtama, raporYapisiKipDonusu, raporYapisiKlavye, raporYapisiOzelBolumler,
-  raporBilesenleri, raporGorsellestirme, raporKaynakDonusumu, raporKompozisyonDuzenleme, raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum,
+  raporBilesenleri, raporGorsellestirme, raporKaynakDonusumu, raporKompozisyonDuzenleme, raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, raporPanoEtkilesimi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum, uretimAkisiKoprusu,
   tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
 import { planlamaKarsitligi } from './planlama-kontrast-denetimi.mjs';
+import { cozumlemeKarsitligi, hareketKarsitligi, studyoKarsitligi, yeniGorevKarsitligi } from './raporlama-kontrast-denetimi.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -186,10 +187,24 @@ const KUMELER = {
       liste.push(senaryo(`rapor-studyosu-ek-kaynaklar-${ad}`,
         { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', tweaks: { animations }, dogrula: raporStudyosuEkKaynaklari }));
     }
+    // Üretim geçişleri gerçek akışla: hareket açık, uygulamada kapalı ve işletim sistemi azaltılmış hareket istiyor.
+    for (const [ad, tema, ek] of [['', 'light', { tweaks: { animations: true } }], ['-hareketsiz', 'dark', { tweaks: { animations: false } }],
+      ['-sistem-azaltilmis', 'light', { tweaks: { animations: true }, hareketAzalt: true }]]) {
+      liste.push(senaryo(`rapor-studyosu-gecisleri${ad}`,
+        { gorunum: [1440, 900], tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-11-09T05:35:00Z', uretimKoprusu: true, dogrula: raporStudyosuGecisleri, ...ek }));
+    }
+    for (const [genislik, raporVerisi] of [[390, 250], [768, 60], [1300, 60], [1440, 60]]) {
+      liste.push(senaryo(`rapor-pano-etkilesimi-${genislik}`, {
+        gorunum: [genislik, 900], sayfalar: ['rapor'], sentetik: true, dokunmatik: true, raporVerisi,
+        tweaks: { fontScale: genislik === 1440 ? 1 : 1.4 }, dogrula: raporPanoEtkilesimi
+      }));
+    }
     for (const genislik of [1016, 1024]) {
       liste.push(senaryo(`rapor-grafik-odagi-${genislik}`,
         { gorunum: [genislik, 620], sayfalar: ['rapor'], tweaks: { fontScale: 1.4 }, dogrula: raporGrafikOdagi }));
     }
+    liste.push(senaryo('gorev-olusturma-ayrinti-tercihi', { gorunum: [1440, 900], dogrula: gorevOlusturmaAyrintiTercihi }));
+    liste.push(senaryo('gorev-olusturma-ayrinti-tercihi-dar', { gorunum: [390, 844], tema: 'light', dogrula: gorevOlusturmaAyrintiTercihi }));
     liste.push(senaryo('yatay-tasma-olcumu', { gorunum: [390, 844], sayfalar: ['ayarlar'], dogrula: yatayTasmaOlcumu }));
     for (const [genislik, fontScale] of [[355, 1], [320, 1], [320, 1.4]]) {
       liste.push(senaryo(`ayarlar-dar-${genislik}-${fontScale}`, { gorunum: [genislik, 760], tweaks: { fontScale }, sayfalar: ['ayarlar'], dogrula: ayarlarDarTasmaz }));
@@ -234,6 +249,24 @@ const KUMELER = {
           liste.push(senaryo(`planlama-${tema}-${vurgu}-${id}`, { tema, vurgu, gorunum: 'dizustu2', sayfalar: [id], dogrula: planlamaKarsitligi }));
         }
       }
+    }
+  },
+  // Raporlar, Görev Hareketleri, Yönetici Raporu ve yeni görev penceresi: bütün durumları boyanan renklerle ölçülür.
+  raporlama(liste) {
+    const studyoSaati = { sentetik: true, saat: '2026-11-09T05:30:00Z' };
+    for (const tema of ['light', 'dark']) {
+      for (const vurgu of Object.keys(VURGU_RENKLERI)) {
+        for (const [ad, dogrula, ek] of [
+          ['cozumleme', cozumlemeKarsitligi, { sayfalar: ['rapor'] }],
+          ['hareketler', hareketKarsitligi, { sayfalar: ['rapor'], sentetik: true }],
+          ['defter', hareketKarsitligi, { sayfalar: ['rapor'], sentetik: true, tweaks: { activityView: 'defter' } }],
+          ['studyo', studyoKarsitligi, { sayfalar: ['rapor'], ...studyoSaati }],
+          ['yeni-gorev', yeniGorevKarsitligi, {}]
+        ]) {
+          liste.push(senaryo(`raporlama-${tema}-${vurgu}-${ad}`, { tema, vurgu, gorunum: 'dizustu2', dogrula, ...ek }));
+        }
+      }
+      liste.push(senaryo(`raporlama-${tema}-kurumsal-atolye`, { tema, vurgu: 'kurumsal', gorunum: 'masaustu', sayfalar: ['rapor'], ...studyoSaati, tweaks: { studioView: 'atolye' }, dogrula: studyoKarsitligi }));
     }
   },
   // 4I-E2 rapor yapısı ve kaynak yerleşimi: gerçek Stüdyo hizmetiyle uçtan uca; görünümler, temalar, yazı ölçeği,
@@ -328,7 +361,7 @@ KUMELER.kompozisyon = function kompozisyon(liste) {
     ['mobil-320-koyu', [320, 640], 'dark', { dugmeyleTasi: true }],
     ['yakinlastirma-125', [1536, 864], 'light', {}, { deviceScaleFactor: 1.25 }],
     ['yakinlastirma-200', [960, 540], 'dark', {}, { deviceScaleFactor: 2 }],
-    ['klavye-hareket-azaltma', [1366, 768], 'light', { klavye: true, ozelYapi: true }, { tweaks: { animations: false }, vurgu: 'mavi' }],
+    ['klavye-hareket-azaltma', [1200, 768], 'light', { klavye: true, ozelYapi: true }, { tweaks: { animations: false }, vurgu: 'mavi' }],
     ['buyuk-yazi', [1440, 900], 'light', {}, { tweaks: { fontScale: 1.25 } }],
     ['zorunlu-renkler', [1366, 768], 'light', {}, { forcedColors: true }]
   ]) {
@@ -442,7 +475,7 @@ async function kabukOlcumu(page) {
 async function hazirla(context, s, url, hatalar) {
   // Karşılama ve günün özeti kabuğu örter; bu koşu sayfaların kendisini ölçer.
   const tweaks = { animations: false, dailyBrief: false, homeFocus: 'projects', theme: s.tema, accent: VURGU_RENKLERI[s.vurgu], ...(s.tweaks || {}) };
-  if (s.sentetik) await sentetikOturum(context);
+  if (s.sentetik) await sentetikOturum(context, s.raporVerisi);
   if (s.logo) await sentetikLogo(context);
   if (s.pusula) await pusulaAcilisiniKaydet(context);
   await context.addInitScript(({ tweaks, kenar, sentetik }) => {
@@ -645,11 +678,16 @@ async function calistir(outDir, suite, senaryolar) {
       const kayit = { senaryo: s.ad, gorunum, tema: s.tema, vurgu: s.vurgu, kenar: s.kenar, sayfalar: {}, sayfaHatalari: [] };
       rapor.push(kayit);
       let context;
+      let kopru;
       try {
+        // Akış köprüsü yalnızca onu isteyen senaryonun bağlamında yerel engelden geçebilir.
+        if (s.uretimKoprusu) kopru = await uretimAkisiKoprusu();
         context = await browser.newContext({
           viewport: { width, height }, timezoneId: 'Europe/Istanbul', locale: 'tr-TR', serviceWorkers: 'block',
           hasTouch: s.dokunmatik ?? width <= 640, deviceScaleFactor: s.deviceScaleFactor ?? 1,
-          ...(s.forcedColors ? { forcedColors: 'active' } : {})
+          ...(s.forcedColors ? { forcedColors: 'active' } : {}),
+          ...(s.hareketAzalt ? { reducedMotion: 'reduce' } : {}),
+          ...(kopru ? { proxy: { server: disAgEngeli.origin, bypass: `<-loopback>;${new URL(url).origin};${kopru.origin}` } } : {})
         });
         context.setDefaultTimeout(8000);
         const page = await hazirla(context, s, url, kayit.sayfaHatalari);
@@ -662,7 +700,7 @@ async function calistir(outDir, suite, senaryolar) {
           kayit.sayfalar[id] = { ...olcum, ekranGoruntusu };
         }
         if (s.dogrula) {
-          await s.dogrula(page, { url, logo, senaryo: s, cikti: outDir });
+          await s.dogrula(page, { url, logo, senaryo: s, cikti: outDir, kopru });
           const ekranGoruntusu = `${s.ad}-davranis.png`;
           await page.screenshot({ path: path.join(outDir, ekranGoruntusu) });
           kayit.davranis = { ekranGoruntusu, gorunum: page.viewportSize(), sayfa: await page.locator('.app').getAttribute('data-view') };
@@ -680,6 +718,7 @@ async function calistir(outDir, suite, senaryolar) {
         } catch (error) {
           kayit.sayfaHatalari.push(`Tarayıcı oturumu kapatılamadı: ${error.message}`);
         }
+        await kopru?.kapat();
       }
       process.stdout.write(`${s.ad} ${kayit.hata || kayit.sayfaHatalari.length ? 'başarısız' : 'tamam'}\n`);
     }

@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { initialLandingView, navigationItems } from '../src/components/shell/navigation.js';
+import { EXECUTIVE_REPORT_VIEW, initialLandingView, landingItems, navigationAccess } from '../src/components/shell/navigation.js';
 import { buildWbsTree, flattenWbsTree, selectWbsRollupIndex, selectWbsTaskRollup } from '../src/domain/selectors/index.js';
 import { DEFAULT_WBS_DEPTH, SMALL_TREE, expandedIdsForDepth, openingIds } from '../src/features/wbs/wbsTree.js';
 import {
@@ -171,17 +171,21 @@ test('açılış sayfası tercihi geçersiz, boş ya da yönetici sayfasıysa Ö
 
 test('kabuk ilk görünümü saklanan tercihten türetir', () => {
   const source = read('src/components/shell/AppShell.jsx');
-  assert.match(source, /useState\(\(\) => initialLandingView\(t\)\)/);
+  assert.match(source, /useState\(\(\) => initialLandingView\(t, access\)\)/);
   assert.equal(/TWEAK_DEFAULTS\.landingView/.test(source), false,
     'açılış sayfası varsayılandan değil, saklanan tercihten okunmalıdır');
 });
 
 test('Ayarlar\'daki açılış sayfası seçenekleri gezinmeden türetilir ve açılışta kabul edilir', () => {
   // Elle tutulan ikinci bir liste gezinmeyle uyuşmazlığa düşebilirdi.
-  assert.match(read('src/features/settings/SettingsView.jsx'), /const landingOptions = navigationItems\(false\)/);
-  const items = navigationItems(false);
+  assert.match(read('src/features/settings/SettingsView.jsx'), /const landingOptions = landingItems\(access\)/);
+  const access = navigationAccess({ isExecutive: true, isSystemAdmin: true }, true);
+  const items = landingItems(access);
   assert.ok(items.length >= 7);
-  for (const { id } of items) assert.equal(initialLandingView({ landingView: id }), id);
+  assert.equal(items.some((item) => item.id === 'sistem'), false);
+  for (const { id } of items) assert.equal(initialLandingView({ landingView: id }, access), id);
+  // Yetkisi kalkan kişi kaydettiği Yönetici Raporu sayfasıyla değil, Ana sayfa ile başlar.
+  assert.equal(initialLandingView({ landingView: EXECUTIVE_REPORT_VIEW }, navigationAccess({}, true)), 'ozet');
 });
 
 test('vurgu rengi kataloğu Türkçe "Kehribar" adını kullanır', () => {

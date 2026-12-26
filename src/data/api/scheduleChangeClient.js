@@ -18,7 +18,17 @@ export async function requestJson(path, init, { restoreFormattingAliases = false
   ({ path, init } = translated);
   const abortable = typeof AbortController === 'function';
   const controller = abortable ? new AbortController() : null;
+  const externalSignal = init?.signal;
+  const onExternalAbort = () => controller?.abort();
+  if (controller && externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
   const timer = controller ? setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS) : null;
+  const cleanup = () => {
+    if (timer) clearTimeout(timer);
+    externalSignal?.removeEventListener?.('abort', onExternalAbort);
+  };
 
   let response;
   try {
@@ -29,7 +39,7 @@ export async function requestJson(path, init, { restoreFormattingAliases = false
       ...(controller ? { signal: controller.signal } : {})
     });
   } catch {
-    if (timer) clearTimeout(timer);
+    cleanup();
     return { ok: false, code: 'NETWORK', message: 'Sunucuya ulaşılamadı.' };
   }
 
@@ -42,16 +52,17 @@ export async function requestJson(path, init, { restoreFormattingAliases = false
     body = await response.json();
   } catch {
     if (controller?.signal.aborted) {
-      if (timer) clearTimeout(timer);
+      cleanup();
       return { ok: false, code: 'NETWORK', message: 'Sunucuya ulaşılamadı.' };
     }
     body = {};
   } finally {
-    if (timer) clearTimeout(timer);
+    cleanup();
   }
   if (!response.ok) {
     return {
       ok: false,
+      ...(response.status >= 500 && init.method === 'POST' ? { uncertain: true } : {}),
       code: body?.error?.code || 'REQUEST_FAILED',
       message: body?.error?.message || 'İşlem tamamlanamadı.'
     };

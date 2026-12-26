@@ -1,4 +1,4 @@
-import { describeStudioConfigError, reportAppendixAvailable, STUDIO_LABELS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
+import { applyStudioPreset, describeStudioConfigError, reportAppendixAvailable, STUDIO_LABELS, STUDIO_PRESETS, validateStudioConfig } from '../../../../domain/ai/report/reportStudioConfig.js';
 import { richTextSectionKey } from '../../../../domain/ai/report/reportRichText.js';
 import { normalizeReportSourceNote, reportSourceScopeKey, REPORT_SOURCE_LIMITS, REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import { REPORT_APPROACH_LABELS, REPORT_STRUCTURE_MODE_LABELS, resolveReportStructure } from '../../../../domain/ai/report/reportStructure.js';
@@ -109,6 +109,9 @@ export const STUDIO_STAGES = Object.freeze([
   Object.freeze({ kimlik: 'indir', etiket: 'İndir', aciklama: 'Kurumsal Word belgesi' })
 ]);
 
+/** Kaynak belgelerin yöneticiye gösterilen tür adları. */
+export const SOURCE_FILE_LABELS = Object.freeze({ docx: 'Word', pdf: 'PDF', xlsx: 'Excel' });
+
 export const GENERATION_STAGES = Object.freeze([
   Object.freeze({ kimlik: 'yapilandirma', etiket: 'Rapor yapılandırması doğrulanıyor' }),
   Object.freeze({ kimlik: 'kanit', etiket: 'Yetkili kanıtlar hazırlanıyor' }),
@@ -157,6 +160,7 @@ export function completedStages({ draft = null, stage, invalid = null }) {
 export function draftStatus({ draft, doc, savedDoc = draft?.belge, invalid = null, generating = false, dirtyConfig = false }) {
   if (generating) return { etiket: 'Oluşturuluyor', ton: 'bilgi' };
   if (invalid?.kind === 'expired') return { etiket: 'Süresi doldu', ton: 'uyari' };
+  if (invalid?.pending) return { etiket: 'Doğrulanıyor', ton: 'bilgi' };
   if (invalid) return { etiket: 'Geçersiz', ton: 'hata' };
   if (!draft) return { etiket: 'Taslak yok', ton: 'notr' };
   if (doc && doc !== savedDoc) return { etiket: 'Kaydedilmemiş değişiklik', ton: 'uyari' };
@@ -193,6 +197,11 @@ export function sameStudioConfig(left, right, { now = new Date(), structureHeadi
   return JSON.stringify(stable(canonical(left))) === JSON.stringify(stable(canonical(right)));
 }
 
+/** Yapılandırmanın bütün ayarlarıyla eşleştiği hazır ayar; kullanıcı bir ayarını değiştirdiyse eşleşme kalmaz. */
+export function activeStudioPreset(config, context) {
+  return STUDIO_PRESETS.find(({ kimlik }) => sameStudioConfig(applyStudioPreset(config, kimlik, context?.structureHeadings), config, context))?.kimlik ?? null;
+}
+
 /**
  * İstemci ön doğrulaması: sunucuya gitmeden açık hata iletisi. Kapsam seçilmemişse ayrıca söylenir.
  *
@@ -215,6 +224,11 @@ export function formatApprovalTime(timestamp) {
   return timestamp ? new Date(timestamp).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Istanbul' }) : '';
 }
 
+/** Onay günü (Word kapağındaki "Hazırlanma Tarihi" ile aynı biçim). */
+export function formatApprovalDay(timestamp) {
+  return timestamp ? new Date(timestamp).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Istanbul' }) : '';
+}
+
 export function findStudioScrollContainer(element) {
   let parent = element.parentElement;
   while (parent && !/^(auto|scroll)$/u.test(getComputedStyle(parent).overflowY)) parent = parent.parentElement;
@@ -235,6 +249,20 @@ export function revealStudioElement(element) {
   if (topOffset < 0 || bottomOffset > 0) {
     const offset = topOffset < 0 ? topOffset : Math.min(topOffset, bottomOffset);
     scroller.scrollTop += offset / zoom;
+  }
+}
+
+/** Yatay kaydırmalı Stüdyo şeridinde odaklanan ögeyi gerçek kırpma sınırları içinde görünür tutar. */
+export function revealStudioHorizontal(element, container) {
+  if (!element || !container || container.scrollWidth <= container.clientWidth) return;
+  const viewport = container.getBoundingClientRect();
+  const target = element.getBoundingClientRect();
+  const zoom = appZoom();
+  const leftOffset = target.left - viewport.left;
+  const rightOffset = target.right - viewport.right;
+  if (leftOffset < 0 || rightOffset > 0) {
+    const offset = leftOffset < 0 ? leftOffset : Math.min(leftOffset, rightOffset);
+    container.scrollLeft += offset / zoom;
   }
 }
 
@@ -381,7 +409,7 @@ export function studioPresentationComponents(config, structureHeadings) {
       : singleProject ? { durum: 'yok', aciklama: 'Proje tablosu için kapsamda en az iki proje gerekir.' }
         : { durum: 'kosullu', aciklama: 'Kapsamda en az iki proje için dönem ölçüsü varsa; görev tamamlanmayan proje 0 ile yer alır.' },
     ek_a: { durum, aciklama },
-    kaynak_notu: { durum: 'dahil', aciklama: 'Her raporda; veri anı, kapsam ve kaynakları açıklar.' }
+    kaynak_notu: { durum: 'dahil', aciklama: 'Her raporda; dönemi, veri anını, kapsamı ve kaynakları açıklar.' }
   };
   return STUDIO_PRESENTATION_COMPONENTS.map((component) => {
     const label = studioComponentsEnabled(config) && (component.kimlik === 'sekil_1' || component.kimlik === 'tablo_1')

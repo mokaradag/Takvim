@@ -108,10 +108,10 @@ test('Özet ve Raporlar aynı süzgeci ölçümlerin ÖNÜNDE uygular', async ()
     const source = read(path);
     // Ham liste doğrudan ölçülmez: `tasks` her sayfada süzülmüş kümedir; aksi
     // hâlde kartların bir kısmı süzgeci yok sayardı.
-    assert.match(source, /const tasks = useMemo2?\(\s*\(\) => filterTasksByDateRange\(allTasks, activeRange/, path);
+    assert.match(source, /const tasks = useMemo\(\s*\(\) => filterTasksByDateRange\(allTasks, activeRange/, path);
     assert.match(source, /<DateRangeFilter/, path);
   }
-  assert.match(read('src/features/reports/ReportsView.jsx'), /const allTasks = useTasks\(\);/);
+  assert.match(read('src/features/reports/ReportsView.jsx'), /const \{ workspaceTasks: allTasks, today: today_ \} = source;/);
   assert.match(read('src/features/dashboard/DashboardView.jsx'), /const allTasks = useMemo\(\s*\(\) => focusTasks\(workspaceTasks, focus/);
 });
 

@@ -1,13 +1,14 @@
 'use client';
+import { depId } from '../../../scheduling/dependencies/index.js';
 import { StatusIcon } from '../../../components/ui.jsx';
 import { diffDays, endOfWeek, fmt, fmtAxisDate, fmtISO, parseDate } from '../../../scheduling/dates/index.js';
 import { notificationCenterCounts, notificationCenterItems } from '../../notifications/notificationCenterItems.js';
 import {
   URGENCY_BANDS, availablePeople, baselineSlips, deliveryDensity, dependencyRisks, floatRanking, isLate, isOpen,
-  labelBreakdown, nextRecurrences, numberCards, onTimeDelivery, openMilestones, percent, planCurve, projectHealth, startingSoon,
-  teamLoad, todayPlan, unitLoad, urgencyMatrix, weeklyDeliveries
+  labelBreakdown, nextRecurrences, numberCards, onTimeDelivery, openMilestones, percent, planCurve, planStanding, distinctRows, projectComparison, startingSoon,
+  loadBreakdown, partialProjectIds, teamLoad, todayPlan, unitLoad, urgencyMatrix, weeklyDeliveries
 } from '../homeMetrics.js';
-import { CORE_HYGIENE_CHECK_IDS, selectOverdueAging, selectPlanHygiene } from '../planHealth.js';
+import { selectOverdueAging, selectPlanHygiene } from '../planHealth.js';
 import { STATUS_DISTRIBUTION_BUCKETS, selectStatusDistribution } from '../statusDistribution.js';
 import { sortByDue } from '../horizon.js';
 import { ColumnRow, CurveChart, DensityChart, HealthChart, LoadChart, MonthCalendar, SlipChart, StatusChart, TrendChart, UrgencyMatrix } from './charts.jsx';
@@ -15,9 +16,9 @@ import {
   AvailableList, CriticalList, DecisionList, DependencyChain, HorizonWidget, HygieneList, LabelBars, MilestoneList, NumberCards,
   OnTimeChart, ProjectTable, RecurringList, StartingList, TodayList, UpcomingList, healthOption, personHead, unitHead
 } from './lists.jsx';
-import { NumberTip, VIZ_COLOR } from './parts.jsx';
+import { EmptyNote, NumberTip, VIZ_COLOR } from './parts.jsx';
 
-const LOAD_LEGEND = [['is-late', 'Geciken'], ['is-progress', 'Bu hafta teslim'], ['is-todo', 'Sonra']];
+const LOAD_LEGEND = [['is-late', 'Geciken'], ['is-progress', 'Bu hafta teslim'], ['is-todo', 'Sonra veya terminsiz']];
 
 const WorkloadChart = (props) => <LoadChart {...props} renderHead={personHead} />;
 const UnitChart = (props) => <LoadChart {...props} renderHead={unitHead} />;
@@ -26,6 +27,7 @@ const STATUS_ORDER = ['overdue', 'in_progress', 'todo', 'done'];
 const AGING_LABELS = { fresh: '1–7 gün', stale: '8–30', critical: '31–90', chronic: '91+' };
 
 function AgingColumns({ model }) {
+  if (!model.aging.total) return <EmptyNote>Termini geçmiş açık iş yok.</EmptyNote>;
   return (
     <ColumnRow find={(next, id) => next.aging.buckets.find((bucket) => bucket.id === id)?.items} columns={model.aging.buckets.map((bucket, index) => ({
       id: bucket.id,
@@ -39,12 +41,53 @@ function AgingColumns({ model }) {
   );
 }
 
-const behind = (rows) => rows.filter((row) => row.done < row.expectedCount).length;
+function projectModel({ tasks, today, projects, missingProjects, historyMissing }) {
+  const rows = projectComparison(tasks, today, projects, missingProjects);
+  const names = distinctRows(rows, (row) => row.code);
+  return { rows: names, historyMissing };
+}
+
+function planFinding({ rows, historyMissing }) {
+  if (historyMissing || rows.some((row) => row.historyMissing)) return 'Geçmiş eksik. Plan karşılaştırması için eski görevleri yükleyin.';
+  if (!rows.length) return 'Bu kapsamda proje yok';
+  const full = rows.filter((row) => !row.partial);
+  const comparable = full.filter((row) => row.gap != null);
+  const behind = comparable.filter((row) => row.gap < 0).length;
+  const notes = [
+    full.length > comparable.length && `${full.length - comparable.length} proje karşılaştırılamıyor`,
+    rows.length > full.length && `${rows.length - full.length} kısmi erişim hariç`
+  ].filter(Boolean);
+  const finding = !comparable.length ? 'Plan karşılaştırması yapılamıyor'
+    : behind ? `${comparable.length} projenin ${behind} tanesi planının gerisinde`
+      : `${comparable.length} proje planında`;
+  return notes.length ? `${finding} (${notes.join(', ')})` : finding;
+}
+
+function networkScope({ tasks, projects }) {
+  const partial = partialProjectIds(projects);
+  const visible = (task) => !partial.has(String(task.projectId));
+  const open = tasks.filter(isOpen);
+  const suppressedCount = new Set(open.filter((task) => !visible(task)).map((task) => task.projectId)).size;
+  return { open, visible, suppressedCount };
+}
+
+function networkNote({ suppressedCount, missingCount }) {
+  const notes = [
+    suppressedCount && `${suppressedCount} kısmi erişimli proje hariç`,
+    missingCount && `${missingCount} açık iş için kritik yol hesaplanamadı`
+  ].filter(Boolean);
+  return notes.length ? ` (${notes.join(', ')})` : '';
+}
+
+function assignedLoad({ tasks, people, today, teamIds, focus }) {
+  const { rows, hiddenAssignedCount } = loadBreakdown(tasks, people, today, focus === 'team' ? teamIds : null);
+  return { rows: rows.filter((row) => row.items.length), hiddenAssignedCount };
+}
 
 /* Tablo görünümünün sütunları; süzgeç türü sütunun taşıdığı değerden bellidir. */
-const text = (key, label, value) => ({ key, label, type: 'text', value });
-const count = (key, label, value, options) => ({ key, label, type: 'number', value, align: 'number', firstSort: 'desc', ...options });
-const share = (key, label, value) => count(key, label, value, { unit: '%', render: (row) => `%${value(row)}` });
+export const text = (key, label, value) => ({ key, label, type: 'text', value });
+export const count = (key, label, value, options) => ({ key, label, type: 'number', value, align: 'number', firstSort: 'desc', ...options });
+export const share = (key, label, value) => count(key, label, value, { unit: '%', render: (row) => value(row) == null ? '—' : `%${value(row)}` });
 const day = (key, label, value) => ({ key, label, type: 'date', value, align: 'number', render: (row) => (value(row) ? fmt(value(row)) : '—') });
 const state = (key, label, value, order, options) => ({
   key, label, type: 'multi', value, order, options,
@@ -53,11 +96,11 @@ const state = (key, label, value, order, options) => ({
 const statusOption = (id) => ({ label: STATUS_DISTRIBUTION_BUCKETS.find((bucket) => bucket.id === id).label, icon: <StatusIcon id={id} /> });
 
 /**
- * Bileşenlerin görünümü. `select` sayfanın ortak verisinden modeli kurar,
+ * Ana sayfa bileşenlerinin görünümü. `select` sayfanın ortak verisinden modeli kurar,
  * `finding` başlıkta okunan tek cümlelik bulgudur, `about` ölçünün tanımıdır.
  * `table` olan bileşen aynı sayıları tablo olarak da gösterir.
  */
-export const WIDGET_VIEWS = Object.freeze({
+export const HOME_VIEWS = Object.freeze({
   counts: {
     bare: true,
     View: NumberCards,
@@ -158,17 +201,26 @@ export const WIDGET_VIEWS = Object.freeze({
   },
   curve: {
     View: CurveChart,
-    select: ({ tasks, today }) => {
+    select: ({ tasks, today, projects, historyMissing }) => {
+      const partial = partialProjectIds(projects);
+      const limited = tasks.some((task) => partial.has(String(task.projectId)));
       const curve = planCurve(tasks, today);
-      return { curve, now: curve?.points.find((point) => point.offset === curve.todayOffset) || curve?.points.findLast((point) => point.actual != null) || null };
+      return { curve, limited, historyMissing, standing: planStanding(tasks, today), now: curve?.points.findLast((point) => point.actual != null) || null };
     },
-    finding: ({ now }) => {
+    finding: ({ now, limited, historyMissing, standing: { gap, offCurve } }) => {
+      if (historyMissing) return 'Geçmiş eksik. Yalnız yüklenen görevler gösteriliyor.';
+      if (limited) return 'Kısmi erişim. Yalnız görünür görevler gösteriliyor.';
       if (!now) return 'Plan tarihi yeterli değil';
-      const gap = (now.actual || 0) - now.planned;
-      return gap === 0 ? 'Plan ile gerçekleşen aynı noktada' : `Planın ${Math.abs(gap)} iş ${gap < 0 ? 'gerisinde' : 'önünde'}`;
+      const suffix = offCurve > 0 ? ` · ${offCurve} bitiş çizgi dışında` : '';
+      const base = gap === 0
+        ? (offCurve > 0 ? 'Duruma göre planında' : 'Plan ile gerçekleşen aynı noktada')
+        : `Planın ${Math.abs(gap)} iş ${gap < 0 ? 'gerisinde' : 'önünde'}`;
+      return base + suffix;
     },
     legend: [['is-plan', 'Planlanan'], ['is-done', 'Tamamlanan']],
-    about: ({ curve }) => `Planlanan ve gerçekleşen bitişlerin birikimli sayısı.${curve?.unplanned ? ` Planlanan bitişi olmayan ${curve.unplanned} görev plan eğrisine girmez.` : ''}`,
+    about: ({ standing }) => ['Planlanan ve gerçekleşen bitişlerin birikimli sayısı.',
+      standing.offCurve > 0 && `Bitiş tarihi girilmemiş ya da ileri tarihli ${standing.offCurve} tamamlanmış görev çizgide yer almaz ama bitmiş sayılır.`,
+      standing.unplanned > 0 && `Planlanan bitişi olmayan ${standing.unplanned} görev bu karşılaştırmaya girmez.`].filter(Boolean).join(' '),
     table: ({ curve }) => ({
       rows: curve?.points || [],
       columns: [
@@ -209,8 +261,9 @@ export const WIDGET_VIEWS = Object.freeze({
   },
   workload: {
     View: WorkloadChart,
-    select: ({ tasks, people, today, teamIds, focus }) => ({ rows: teamLoad(tasks, people, today, focus === 'team' ? teamIds : null).filter((row) => row.items.length) }),
-    finding: ({ rows }) => (rows.length ? `En yoğun ${rows[0].name}, ${rows[0].items.length} açık iş` : 'Atanmış açık iş yok'),
+    select: assignedLoad,
+    finding: ({ rows, hiddenAssignedCount }) => rows.length ? `En yoğun ${rows[0].name}, ${rows[0].items.length} açık iş`
+      : hiddenAssignedCount ? 'Kişi kırılımı ölçülemiyor' : 'Atanmış açık iş yok',
     legend: LOAD_LEGEND,
     about: 'Kişilerin açık görevleri. Birden çok sorumlusu olan görev her sorumluda sayılır.',
     table: ({ rows }) => ({
@@ -234,10 +287,17 @@ export const WIDGET_VIEWS = Object.freeze({
   },
   units: {
     View: UnitChart,
-    select: ({ tasks, people, today, teamIds, focus }) => ({ rows: unitLoad(teamLoad(tasks, people, today, focus === 'team' ? teamIds : null)) }),
-    finding: ({ rows }) => {
-      const worst = [...rows].sort((left, right) => right.late.length - left.late.length)[0];
-      return worst?.late.length ? `En çok geciken: ${worst.name}, ${worst.late.length}` : 'Birimlerde geciken iş yok';
+    select: (home) => {
+      const { rows, hiddenAssignedCount, unplacedLate } = loadBreakdown(home.tasks, home.people, home.today, home.focus === 'team' ? home.teamIds : null);
+      return { rows: unitLoad(rows), hiddenAssignedCount, unplacedLate };
+    },
+    finding: ({ rows, hiddenAssignedCount, unplacedLate }) => {
+      const worst = rows.reduce((max, row) => !max || row.late.length > max.late.length ? row : max, null);
+      const title = !worst ? (hiddenAssignedCount ? 'Birim kırılımı ölçülemiyor' : 'Atanmış açık iş yok')
+        : worst.late.length ? `En çok geciken görünür birim: ${worst.name}, ${worst.late.length}`
+        : 'Görünen birimlerde geciken iş yok';
+      if (unplacedLate) return `${title} · ${unplacedLate} geciken görev birime bağlanamadı`;
+      return hiddenAssignedCount ? `${title} (${hiddenAssignedCount} görevde gizli sorumlu)` : title;
     },
     legend: LOAD_LEGEND,
     about: 'Birimlerin açık görevleri. Birden çok birimden sorumlusu olan görev her birimde bir kez sayılır.',
@@ -254,28 +314,26 @@ export const WIDGET_VIEWS = Object.freeze({
   projects: {
     View: ProjectTable,
     fluid: true,
-    select: ({ tasks, today }) => ({ rows: projectHealth(tasks, today) }),
-    finding: ({ rows }) => {
-      const risky = rows.filter((row) => row.health === 'risk').length;
-      return risky ? `${risky} proje riskli` : `${rows.length} projede riskli olan yok`;
-    },
+    select: projectModel,
+    finding: planFinding,
     legend: [['is-done', 'Tamamlanan'], ['is-tick', 'Plana göre']],
     about: 'Tamamlanan görevlerin payı ve plana göre bugüne kadar bitmesi gerekenler. Geciken görev payı %30’u aşan proje riskli, %10’u aşan dikkat gerektirir.'
   },
   health: {
     View: HealthChart,
-    select: ({ tasks, today }) => ({ rows: projectHealth(tasks, today) }),
-    finding: ({ rows }) => (behind(rows) ? `${behind(rows)} proje planının gerisinde` : 'Projeler planında'),
-    legend: [['is-behind', 'Planın gerisi'], ['is-risk', 'Riskli'], ['is-watch', 'Dikkat'], ['is-good', 'Yolunda']],
-    about: 'Her nokta bir projedir. RAG değerlendirmesi: geciken görev payı %10’a kadar yolunda, %10–30 dikkat, %30 üzeri riskli.',
+    select: projectModel,
+    finding: planFinding,
+    legend: [['is-behind', 'Planın gerisi'], ['is-risk', 'Riskli'], ['is-watch', 'Dikkat'], ['is-good', 'Yolunda'], ['is-partial', 'Kısmi görünüm']],
+    about: 'Noktalar yalnızca planlanan bitişi veya termini bilinen görevleri karşılaştırır. Karşılaştırılamayan projeler tabloda gösterilir. RAG değerlendirmesi: geciken görev payı %10’a kadar yolunda, %10–30 dikkat, %30 üzeri riskli.',
     table: ({ rows }) => ({
       rows,
       columns: [
         text('name', 'Proje', (row) => row.name),
         share('progress', 'Tamamlanan', (row) => row.progress),
         share('expected', 'Plana göre', (row) => row.expected),
+        count('gap', 'Plan farkı (iş)', (row) => row.gap, { render: (row) => row.gap ?? '—' }),
         count('late', 'Geciken', (row) => row.overdue.length),
-        state('health', 'Durum', (row) => row.health, ['risk', 'watch', 'good'], healthOption)
+        state('health', 'Durum', (row) => row.partial ? 'partial' : row.health, ['risk', 'watch', 'partial', 'good'], healthOption)
       ]
     })
   },
@@ -326,21 +384,36 @@ export const WIDGET_VIEWS = Object.freeze({
   hygiene: {
     View: HygieneList,
     fluid: true,
-    select: ({ tasks, people, planDetails }) => ({ hygiene: selectPlanHygiene(tasks, people, planDetails ? null : CORE_HYGIENE_CHECK_IDS) }),
+    select: ({ tasks, people }) => ({ hygiene: selectPlanHygiene(tasks, people) }),
     finding: ({ hygiene }) => {
       const gaps = hygiene.openCount - hygiene.cleanCount;
       return gaps ? `${gaps} açık işin kaydı eksik` : 'Eksik kayıt yok';
     },
-    about: 'Sorumlusu, termini veya planlanan tarihi olmayan görev iş yükü, gecikme ve kritik yol hesaplarına girmez.'
+    about: 'Görünür sorumlu kişi iş yükü için, termin gecikme hesabı için, planlanan tarihler ise geçerli kritik yol hesabı için gereklidir.'
   },
   dependencies: {
     View: DependencyChain,
     fluid: true,
-    select: ({ tasks, workspaceTasks, today, projects, calendars }) => ({ risks: dependencyRisks(tasks, workspaceTasks, today, projects, calendars) }),
-    finding: ({ risks }) => {
-      const broken = risks.filter((risk) => risk.early).length;
-      if (broken) return `${broken} geçiş çakışıyor`;
-      return risks.length ? `${risks.length} iş başka işi bekliyor` : 'Bekleyen bağımlılık yok';
+    select: (home) => {
+      const { open, visible, suppressedCount } = networkScope(home);
+      const candidates = open.filter(visible);
+      const network = home.workspaceTasks.filter(visible);
+      const projectByTask = new Map(network.map((task) => [task.id, task.projectId]));
+      const unknown = (task) => home.missingProjects?.has(String(task.projectId));
+      const incomplete = candidates.filter((task) => task.deps?.some((link) => projectByTask.has(depId(link))
+        ? projectByTask.get(depId(link)) !== task.projectId : !unknown(task))).length;
+      const historyMissing = candidates.some((task) => unknown(task) && task.deps?.some((link) => !projectByTask.has(depId(link))));
+      const risks = dependencyRisks(candidates, network, home.today, home.projects, home.calendars);
+      return { risks, historyMissing, incomplete, suppressedCount, allSuppressed: open.length > 0 && !candidates.length };
+    },
+    finding: (model) => {
+      if (model.allSuppressed) return 'Bağımlılık ağı bu yetkiyle değerlendirilemiyor';
+      if (model.historyMissing) return 'Geçmiş eksik. Yalnız yüklenmiş öncüller değerlendirildi.';
+      if (model.incomplete && !model.risks.length) return `${model.incomplete} işin bağımlılık ağı değerlendirilemiyor` + networkNote(model);
+      const broken = model.risks.filter((risk) => risk.early).length;
+      const finding = broken ? `${broken} işte çakışan bağımlılık var`
+        : model.risks.length ? `${model.risks.length} açık işin bitmemiş öncülü var` : 'Bitmemiş öncülü olan açık iş yok';
+      return finding + networkNote(model) + (model.incomplete ? ` · ${model.incomplete} işin ağı eksik` : '');
     },
     more: ({ risks }) => ({ title: 'Bağımlılık riski olan görevler', items: risks.map((risk) => risk.task) }),
     about: 'Henüz bitmemiş bir işe bağlı görevler. Gün payı, öncülün planlanan bitişi ile işin planlanan başlangıcı arasındadır; geciken öncül bugün bitecekmiş gibi sayılır.'
@@ -348,11 +421,20 @@ export const WIDGET_VIEWS = Object.freeze({
   critical: {
     View: CriticalList,
     fluid: true,
-    select: ({ tasks, schedule, historyMissing }) => ({ rows: floatRanking(tasks, schedule), historyMissing }),
-    finding: ({ rows, historyMissing }) => {
+    select: (home) => {
+      const { open, visible, suppressedCount } = networkScope(home);
+      const candidates = open.filter(visible);
+      const rows = floatRanking(candidates, home.schedule);
+      return { rows, historyMissing: home.historyMissing, openCount: open.length, suppressedCount, missingCount: candidates.length - rows.length };
+    },
+    finding: (model) => {
+      const { rows, historyMissing, openCount, suppressedCount, missingCount } = model;
       if (historyMissing) return 'Kritik yol için eski görevleri yükleyin';
+      if (!openCount) return 'Kritik yolda açık iş yok';
+      if (!rows.length && !missingCount && suppressedCount) return 'Kritik yol bu yetkiyle değerlendirilemiyor';
+      if (!rows.length) return 'Kritik yol hesaplanamadı' + networkNote(model);
       const critical = rows.filter((row) => row.critical).length;
-      return critical ? `${critical} açık iş kritik yolda` : 'Kritik yolda açık iş yok';
+      return (critical ? `${critical} açık iş kritik yolda` : 'Hesaplanan işlerde kritik görev yok') + networkNote(model);
     },
     more: ({ rows }) => ({ title: 'Kritik işler', items: rows.filter((row) => row.critical).map((row) => row.task) }),
     about: 'Bolluk, işin proje bitişini etkilemeden kayabileceği iş günüdür. Kritik yol hesabı geçerli olan projeler gösterilir.'

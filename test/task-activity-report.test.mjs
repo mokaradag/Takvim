@@ -7,7 +7,7 @@ import { activityDateRange } from '../src/server/reports/activityDates.js';
 import { taskActivityChanges } from '../src/server/reports/taskActivityChanges.js';
 import { fetchTaskActivities } from '../src/data/api/taskActivityClient.js';
 registerServerOnlyShim();
-const { TASK_ACTIVITY_SQL, normalizeActivityQuery } = await import('../src/server/reports/taskActivityReport.js');
+const { TASK_ACTIVITY_SQL, normalizeActivityQuery, readTaskActivityReport } = await import('../src/server/reports/taskActivityReport.js');
 const PROJECT = '11111111-1111-4111-8111-888888888881';
 const PRIVATE = '11111111-1111-4111-8111-888888888882';
 const TASK = '33333333-3333-4333-8333-888888888881';
@@ -74,6 +74,37 @@ test('alan farkları Türkçe iş diline çevrilir; tek kaydetmedeki tekrarlar n
   assert.ok(result.changes.includes('Sorumlu eklendi: Ahmet'));
   assert.equal(result.changes.some((line) => line.includes('Progress') || line.includes('UPDATE')), false);
   assert.equal(taskActivityChanges([event(3, { BeforeJson: '{broken', AfterJson: '{}' })]).changes[0], 'Görev güncellendi');
+});
+
+test('alan parçaları önceki ve sonraki değeri ayrı taşır; yalnız istendiğinde üretilir', () => {
+  const people = new Map([['1', 'Mehmet'], ['2', 'Ahmet']]);
+  const parts = (events, options = {}) => taskActivityChanges(events, people, { includeFieldParts: true, ...options }).parts
+    .map(({ field, label, before, after }) => [field, label, before, after]);
+  const update = event(1, { BeforeJson: JSON.stringify({ Priority: 'medium', TargetFinish: '2026-09-10', Description: null, assigneeIds: [1], RecurrenceRule: 'a' }),
+    AfterJson: JSON.stringify({ priority: 'medium', targetFinish: null, description: 'Yeni', assigneeIds: [2], RecurrenceRule: 'b' }) });
+  assert.deepEqual(parts([update]).sort(), [
+    ['assigneeIds', 'Sorumlu çıkarıldı', 'Mehmet', null],
+    ['assigneeIds', 'Sorumlu eklendi', null, 'Ahmet'],
+    ['description', 'Notlar', null, 'Yeni'],
+    ['recurrenceRule', 'Yineleme', 'Önceki düzen', 'Yeni düzen'],
+    ['targetFinish', 'Termin', '10 Eyl 2026', null]
+  ].sort());
+  const created = event(2, { ActionCode: 'CREATE', BeforeJson: null, AfterJson: JSON.stringify({ Title: 'Yeni', Priority: 'high', TargetFinish: '2026-09-30', assigneeIds: [1] }) });
+  assert.deepEqual(parts([created]), [
+    ['priority', 'Öncelik', null, 'Yüksek'], ['targetFinish', 'Termin', null, '30 Eyl 2026'], ['assigneeIds', 'Sorumlu', null, 'Mehmet']
+  ]);
+  assert.equal('parts' in taskActivityChanges([update], people), false);
+});
+
+test('görülemeyen sorumlunun adı ve sicili alan parçalarına girmez', () => {
+  const people = new Map([['1', 'Mehmet']]);
+  const read = (overrides) => taskActivityChanges([event(1, overrides)], people, { includeFieldParts: true, restrictAssignees: true }).parts.filter((part) => part.field === 'assigneeIds');
+  const update = read({ BeforeJson: JSON.stringify({ assigneeIds: [1] }), AfterJson: JSON.stringify({ assigneeIds: [950999] }) });
+  assert.deepEqual(update.map((part) => part.before ?? part.after), ['Mehmet', 'Gizli sorumlu bilgisi değişti']);
+  const created = read({ ActionCode: 'CREATE', BeforeJson: null, AfterJson: JSON.stringify({ assigneeIds: [1, 950999] }) });
+  // CREATE kaydı, görünmeyen sorumlunun varlığını ifşa etmez (ana dal sınırı korunur).
+  assert.deepEqual(created.map((part) => part.after), ['Mehmet']);
+  assert.doesNotMatch(JSON.stringify([update, created]), /950999|Gizli sorumlu bilgisi var/);
 });
 
 test('aynı kanonik duruma geçiş yapılandırılmış değişiklik üretmez', () => {
@@ -292,4 +323,43 @@ test("gizli geçmiş kimliği yetkili kanıt kişi sınırını tüketmez", asyn
     stack.db.projectAccess.push({ ProjectId: PROJECT, Sicil: manager, AccessLevel: 'FULL', IsActive: 1 });
     await assert.rejects(readTaskActivityReport(pool, actor, range, undefined, { maxEvidencePeople: 1 }), { number: 51001 });
   } finally { await stack.dispose(); }
+});
+
+test('iptal edilen hareket okuması sunucu hatası üretmez, geçersiz sorgu hata döndürür', async (t) => {
+  const stack = await createActualStack(seed(), { sicil: manager, corporateWbsSource: false });
+  try {
+    const { GET } = await import('../src/app/api/mergen-rota/reports/task-activities/route.js');
+    const url = 'http://localhost/api/mergen-rota/reports/task-activities';
+    const errors = t.mock.method(console, 'error', () => {});
+    const response = await GET(new Request(url, { signal: AbortSignal.abort() }));
+    assert.equal(errors.mock.callCount(), 0);
+    assert.equal(response.status, 499);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(await response.text(), '');
+    assert.equal((await GET(new Request(url + '?page=-2'))).status, 400);
+    assert.equal(errors.mock.callCount(), 1);
+  } finally { await stack.dispose(); }
+});
+
+test('süren ODBC sorgusunda yalnız doğrulanmış sürücü iptali istemci iptaline çevrilir', async () => {
+  const actor = { sicil: manager, isExecutive: true, effective: { fullProjectIds: [], partialTaskIds: [], access: new Map() } };
+  const run = async (abort, state, message, expected) => {
+    const controller = new AbortController();
+    const error = Object.assign(new Error(message), { code: 'EREQUEST', state });
+    const request = { input() {}, query() { if (abort) controller.abort(); throw error; } };
+    await assert.rejects(readTaskActivityReport({ request: () => request }, actor, range, undefined,
+      { signal: controller.signal }), (failure) => failure === (expected ? controller.signal.reason : error));
+  };
+  await run(true, 'U00000', '[Microsoft] Operation canceled', true);
+  await run(false, 'U00000', '[Microsoft] Operation canceled', false);
+  await run(true, '42000', 'Yetki reddedildi', false);
+  await run(true, 'U00000', 'Bağlantı hatası', false);
+});
+
+test('virgül içeren görünen ad iki ayrı sorumlu ile karışmaz', () => {
+  const people = new Map([['1', 'Ayşe, Ali'], ['2', 'Ayşe'], ['3', 'Ali']]);
+  const names = (assigneeIds) => taskActivityChanges([event(1, { BeforeJson: null, ActionCode: 'CREATE',
+    AfterJson: JSON.stringify({ assigneeIds }) })], people, { includeFieldParts: true, restrictAssignees: true }).parts;
+  assert.notDeepEqual(names([1]), names([2, 3]));
+  assert.deepEqual(names([1, 4]), names([1]));
 });

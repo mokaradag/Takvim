@@ -17,7 +17,7 @@ Mevcut kök yükleme sırası:
 7. `src/app/styles/project.css` — Projeler listesi ve tek projenin sayfası (Özet, Ekip, Tanım).
 8. `src/app/styles/kanban.css` — Kanban panosu, kartı ve düzenleri (Pano, Akış, Renkli).
 9. `src/app/styles/calendar.css` — Takvim ızgarası, gezinme, gün penceresi ve düzenleri (Termin, Plan, Renkli).
-10. `src/app/styles/reports.css` — Raporlar.
+10. `src/app/styles/reports.css` — Raporlar: sekme ve süzgeç şeridi, Görev Hareketleri'nin Akış ve Defter düzenleri, görev geçmişi paneli. Çözümleme bileşenleri `widgets.css` dilini kullanır.
 11. `src/app/styles/system-admin.css` — Sistem Yönetimi konsolu: sağlık şeridi, sekmeler, tek yüzeyde ince çizgiyle ayrılan bölümler, göstergeler, grafikler ve ayrıntı çekmecesi.
 12. `src/app/styles/task-editor.css` ve `task-window.css` — yeni görev penceresi ile görev penceresi.
 13. `src/app/styles/team.css` ve `requests.css` — Ekip ve Talepler.
@@ -27,7 +27,7 @@ Mevcut kök yükleme sırası:
 
 `src/app/styles/assistant.css` Rota AI bileşeniyle (kullanıcıya “Bilgin” olarak gösterilir) birlikte yüklenir: üst çubuk başlatıcısı ve marka işareti, asistan paneli/tam ekran sayfası, konuşma, tek satırlı ileti düzenleyicisi ve güvenli Markdown yanıt sunumu.
 
-Stüdyo tarafından tembel yüklenen `src/app/styles/executive-report.css` dosyası şunları kapsar. Adım göstergesi, yapılandırma, üretim deneyimi, belge tuvali ve zengin metin düzenleyici, korumalı sunucu blokları, inceleme/onay ve indirme. Kök yerleşime girmez; Stüdyo bileşeniyle birlikte tembel yüklenir. Bütün sınıflar `.ers-` önekini taşır, renkler `.ers-root` belirteçleridir; kipli düzeltme penceresi `--z-modal`, dar görünüm çekmeceleri `--z-drawer` katmanını kullanır ve odak tuzağı önceliği bu katmana eşittir (`test/notification-modal-layering.test.mjs`).
+Stüdyo tarafından tembel yüklenen `src/app/styles/executive-report.css` dosyası şunları kapsar. Aşama çizgisi, belge ve panel yerleşimi, büyüyen belge geçişi, zengin metin düzenleyici, korumalı sunucu blokları, inceleme/onay ve indirme. Kök yerleşime girmez; Stüdyo bileşeniyle birlikte tembel yüklenir. Bütün sınıflar `.ers-` önekini taşır, renkler `.ers-root` belirteçleridir; kipli düzeltme penceresi `--z-modal`, dar görünüm çekmeceleri `--z-drawer` katmanını kullanır ve odak tuzağı önceliği bu katmana eşittir (`test/notification-modal-layering.test.mjs`).
 
 ## 2. Sorumluluk haritası
 
@@ -107,7 +107,7 @@ Tablonun ana öğe olduğu sayfalar olağan yükseklikte `.content` öğesini do
 
 `position: sticky`, en yakın kaydırma kapsayıcısına göre çözümlenir; bu nedenle başlık satırı gerçekten kaydırılan öğenin içinde olmalıdır. Yükseklik kısıtı olmayan `overflow-x: auto` sarmalayıcısı yapışkan başlıkları sessizce bozar. Yapışkan başlık hücrelerinin opak arka plana da ihtiyacı vardır; aksi durumda yatay kaydırmada alttaki satırlar görünür.
 
-Raporlar ve Talepler ortak `.workspace-sticky` arka perdesini kullanır. Üst ve yan kapsama, `.content` öğesinin `--workspace-padding-top` ve `--workspace-padding-inline` değişkenlerini izler. Hesaplanan üst sınır bilinçli olarak 1px örtüştürülür; böylece tarayıcı yakınlaştırması/alt piksel yuvarlaması üst çubuğun altında ince bir çizgi açmaz. Alt kenar ayrıca 10px kaplar. Şeridin üstünde yalnızca 10px kapatmak, kaydırırken 24px içerik boşluğunun bir kısmını açık bırakır. Raporlar, ölçülen sekme yüksekliği ve 12px aralıkla sekmelerini tarih/kurum şeridinin üstünde tutar. Tarih şeridinin arka perdesi sekmeleri örtmeden bu aralığı kapatır. Ölçülen şeritler çalışma alanında okumaya yetecek yer bırakmıyorsa birlikte normal akışa döner.
+Raporlar ve Talepler ortak `.workspace-sticky` arka perdesini kullanır. Üst ve yan kapsama, `.content` öğesinin `--workspace-padding-top` ve `--workspace-padding-inline` değişkenlerini izler. Hesaplanan üst sınır bilinçli olarak 1px örtüştürülür; böylece tarayıcı yakınlaştırması/alt piksel yuvarlaması üst çubuğun altında ince bir çizgi açmaz. Alt kenar ayrıca 10px kaplar. Şeridin üstünde yalnızca 10px kapatmak, kaydırırken 24px içerik boşluğunun bir kısmını açık bırakır. Raporlar'ın sekmeleri ile süzgeçleri tek yapışkan şerittedir (`.report-bar`); dar ekranda şerit sarılır ve çalışma alanında okumaya yetecek yer bırakmıyorsa normal akışa döner.
 
 Sistem Yönetimi her sekmede dikey kaydırmayı `.sysadmin-panel` öğesine devreder. Sağlık şeridi ve sekme listesi bu kaydırma alanının dışında, küçülmeyen kardeş öğeler olarak kalır. Panel odaklanabilir ve sekme değişiminde yeniden kurulur; önceki sekmenin kaydırma konumu yeni sekmenin başlığını gizlemez.
 
@@ -125,7 +125,7 @@ Renkler üç katmandadır ve birbirinin yerine kullanılmaz:
 
 Yüksek karşıtlık tercihi metin ve yüzey sınırlarının yanında ortak girdi ve seçici sınırlarını (`--control-border`, `--control-border-hover`) da koyulaştırır (açık temada koyulaşır, koyu temada açılır); mavi adalar kendi belirteçlerini korur.
 
-Mavi yüzeyler (üst çubuk, kenar çubuğu) kendi belirteç adasını tanımlar (`--text`, `--border`, `--focus-ring` …). Bu yüzeylerin içinde çizilen açılır pencereler `.chrome-popover` sınıfıyla temanın olağan belirteçlerine döner. `test/tema-ve-vurgu-uyumu.test.mjs` kontrast oranlarını gerçek belirteçlerden hesaplar; görsel kabul `scripts/kurumsal-arayuz-kabul.mjs` ile depo dışında her tur için yeni açılan bir dizine yazılır. JSON raporu görüntüleri onları üreten senaryolarla eşler. Kabul sunucusu depo ortam dosyalarından yalıtılır ve üretim derlemesinin açık dağıtım önekini kullanır. `yakinlastirma` kümesi bütün sayfaları %125/%150/%200 tarayıcı yakınlaştırmasında (1920×1080 ekranın CSS karşılığı ve piksel yoğunluğu), 320–2560 px çözünürlüklerde ve 1,4 yazı ölçeğinde açar.
+Mavi yüzeyler (üst çubuk, kenar çubuğu) kendi belirteç adasını tanımlar (`--text`, `--border`, `--focus-ring` …). Bu yüzeylerin içinde çizilen açılır pencereler `.chrome-popover` sınıfıyla temanın olağan belirteçlerine döner. `test/tema-ve-vurgu-uyumu.test.mjs` kontrast oranlarını gerçek belirteçlerden hesaplar; görsel kabul `scripts/kurumsal-arayuz-kabul.mjs` ile depo dışında her tur için yeni açılan bir dizine yazılır. JSON raporu görüntüleri onları üreten senaryolarla eşler. Kabul sunucusu depo ortam dosyalarından yalıtılır ve üretim derlemesinin açık dağıtım önekini kullanır. `yakinlastirma` kümesi bütün sayfaları %125/%150/%200 tarayıcı yakınlaştırmasında (1920×1080 ekranın CSS karşılığı ve piksel yoğunluğu), 320–2560 px çözünürlüklerde ve 1,4 yazı ölçeğinde açar. `planlama` ve `raporlama` kümeleri kontrastı belirteçten değil boyanan renkten, iki temada ve bütün vurgu renklerinde ölçer. Üzerine gelme ve seçili durumlar da ölçülür; kapalı denetimler ölçüme girmez.
 
 ### 2.5 Başlıklar ve süzgeç dili
 
@@ -253,6 +253,8 @@ Geometri artık saf `src/components/charts/donutGeometry.js` modülündedir:
 
 Vurgu (fareyle üzerine gelme/seçim) yalnızca **iç** yarıçapı değiştirir; dış çap sabittir. Böylece dilim kesilmez ve komşusuyla örtüşmez.
 
+**Eylem ve seçenek ikonla tanınır, adıyla okunur.** Metinli düğme, sekme ve tek seçimli dilim, ne yaptığını anlatan bir ikon taşır; ikon `aria-hidden` olur ve metnin yerine geçmez. Aynı eylem her yerde aynı ikonu kullanır (Vazgeç `Close`, Geri al `Undo`, Yeniden dene `Refresh`, Uygula `Check`). Renk tonu yalnız anlam ayırıyorsa verilir: uyarı `tone-amber`, başarı `tone-teal`. Veri değerleri, tablo başlıkları, numaralı bölümler, tarih kısayolları ve kendi çizimi olan seçenekler ikonsuz kalır. Stüdyo seçeneklerinin eşlemesi `studioIcons.js` içindedir; `test/studyo-secenek-ikonlari.test.mjs` sözlükteki her seçeneğin ikonu olduğunu denetler. Dilimdeki ikon küçülmez (`.seg svg`): yer yetmezse metin sarar.
+
 ### 10.1 Grafik eksen etiketleri
 
 Eksen etiketleri SVG `<text>` değil, HTML'dir. Grafik SVG'leri kart genişliğine ölçeklenir (`width: 100%`; CFD ayrıca `preserveAspectRatio="none"` kullanır); bu nedenle SVG içindeki `font-size` da kartla ölçeklenir: geniş Özet ekranında etiketler amaçlanan boyutun yaklaşık iki katına çıkıyor, `none` altında yatay da uzuyordu. `.chart-axis-labels`, gerçek metni çizim alanının üzerine yüzdelik uzaklıklarla yerleştirir ve SVG dönüşümünden etkilenmez. Etiket kapsayıcısı **yalnızca** çizimi sarmalıdır; aksi durumda etiketler altta çizilen açıklamaların üzerine gelir.
@@ -322,5 +324,11 @@ Daralan kenar çubuğunda kullanıcı metni ve kip etiketlerinin gizli satırlar
 
 Talepler görünümleri `requests.css`, liste tabloları `features.css` içindedir; renkler mevcut tasarım değişkenlerini kullanır. Durumlar `StatusIcon`, öncelik `PriorityLabel` ile çizilir: renk simgededir, yazıyı yalnızca Geciken, Riskli ve Reddedildi renklendirir. KPI penceresi ölçekli görünüm ölçülerini izler ve kendi tablosunu kaydırır. Görev paneli açılınca alttaki KPI penceresi gizlenir ve odak tuzağı askıya alınır; kapanınca durumu korunarak geri gelir. Gerçekleşen tarih işareti nötr `--text-muted` rengindedir. Tarih açıklaması ve gezinme `.task-table-footer` içinde tek esnek satırdır; dar ekranda sarılır.
 
+
+## Stüdyo yerleşimi
+
+Stüdyo pencereye değil, kenar çubuğu ve yazı ölçeğinden sonra kalan yere göre yerleşir. `useStudioRoom` kökün genişliğini ölçer ve `data-ers-alan` niteliğine belirteç yazar: `anahat-ustte` (≤ 1100), `panel-cekmece` (≤ 940), `dar` ve `tek-sutun` (≤ 800), `telefon` (≤ 660), `kisa` (yükseklik ≤ 620). `executive-report.css` bölmeleri `:where([data-ers-alan~="…"])` seçicileriyle dizer; yeni yerleşim kuralı genişlik `@media` sorgusuyla değil bu belirteçlerle yazılır.
+
+Aşama geçişleri `transform` ve `opacity` ile çalışır; `data-animations="off"` ve işletim sisteminin hareketi azalt tercihi süreyi sıfırlar.
 
 Raporlar iki küçük sekmeyle aynı modül içinde kalır. Hareket filtreleri ortak SearchableSelect/DateInput ve kurumsal yol denetimlerini, tablo mevcut tema değişkenlerini kullanır. Paylaşılan modal odak kancası yalnızca en üst pencerenin Escape olayını işler; tarih/seçim portalları ait oldukları pencerenin odak kapsamını taşır.

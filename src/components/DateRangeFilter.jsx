@@ -15,13 +15,79 @@ function sameIds(left, right) {
   return left.every((value, index) => value === right[index]);
 }
 
+function DateRangePresets({ preset, label, onSelect, onKeyDown }) {
+  const keys = DATE_RANGE_PRESETS.map((item) => item.id);
+  const hasKnown = keys.includes(preset);
+  return (
+    <div className="seg date-range-presets" role="radiogroup" aria-label={label}>
+      {DATE_RANGE_PRESETS.map((item, index) => {
+        const selected = preset === item.id;
+        const tabStop = selected || (!hasKnown && index === 0);
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            tabIndex={tabStop ? 0 : -1}
+            className={selected ? 'active' : ''}
+            onKeyDown={onKeyDown}
+            onClick={() => onSelect(item.id)}
+          >
+            {item.id === 'custom' && <Icons.CalendarRange size={13} aria-hidden="true" />}{item.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function DateRangeCustomInputs({ value, onChange }) {
+  return (
+    <div className="date-range-custom">
+      <DateInput
+        value={value?.start || ''}
+        onChange={(start) => onChange({ ...value, preset: 'custom', start })}
+        ariaLabel="Aralık başlangıcı"
+        allowEmpty
+        maxDate={value?.end || ''}
+      />
+      <span className="date-range-dash">—</span>
+      <DateInput
+        value={value?.end || ''}
+        onChange={(end) => onChange({ ...value, preset: 'custom', end })}
+        ariaLabel="Aralık bitişi"
+        allowEmpty
+        minDate={value?.start || ''}
+      />
+    </div>
+  );
+}
+
+function DateRangeLeading({ onFieldChange, field, compact, label }) {
+  if (onFieldChange) {
+    return (
+      <select className="input date-range-field" value={field} onChange={(event) => onFieldChange(event.target.value)} aria-label="Aralığın uygulanacağı tarih">
+        {DATE_RANGE_FIELDS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+      </select>
+    );
+  }
+  if (compact) return null;
+  return (
+    <span className="date-range-filter-label">
+      <Icons.Calendar size={12} /> {label}
+    </span>
+  );
+}
+
 /**
  * Özet ve Raporlar sayfalarının ortak tarih + kurumsal kapsam denetimi.
  * Kurumsal seçim Görevler ile aynı oturumluk seçimi kullanır ve yalnızca
  * kullanıcının zaten görebildiği görev kümesini daraltır. `onFieldChange` verilen
- * sayfada aralığın hangi tarihe bakacağı da seçilir.
+ * sayfada aralığın hangi tarihe bakacağı da seçilir. `compact`, sekmelerle aynı
+ * satırı paylaşan şeritte görünen etiketi bırakır ve kurumsal seçimi katlar.
  */
-export function DateRangeFilter({ value, onChange, label = 'Tarih aralığı', summary = null, sticky = false, field = null, onFieldChange = null }) {
+export function DateRangeFilter({ hidden = false, value, onChange, label = 'Tarih aralığı', summary = null, sticky = false, compact = false, field = null, onFieldChange = null }) {
   const preset = value?.preset || 'all';
   const keys = DATE_RANGE_PRESETS.map((item) => item.id);
   const allTasks = useTasks();
@@ -52,72 +118,27 @@ export function DateRangeFilter({ value, onChange, label = 'Tarih aralığı', s
   };
 
   const onKeyDown = (event) => {
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-      event.preventDefault();
-      moveSelection(1, event.currentTarget.parentElement);
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      moveSelection(-1, event.currentTarget.parentElement);
-    }
+    const offset = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!offset) return;
+    event.preventDefault();
+    moveSelection(offset, event.currentTarget.parentElement);
   };
 
+  const showClear = Boolean(preset !== 'all' || value?.start || value?.end || organizationActive);
+  const showCustomHint = preset === 'custom' && !(value?.start && value?.end);
+
   return (
-    <div className={`date-range-filter${sticky ? ' workspace-sticky' : ''}`}>
-      {onFieldChange ? (
-        <select className="input date-range-field" value={field} onChange={(event) => onFieldChange(event.target.value)} aria-label="Aralığın uygulanacağı tarih">
-          {DATE_RANGE_FIELDS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-        </select>
-      ) : (
-        <span className="date-range-filter-label">
-          <Icons.Calendar size={12} /> {label}
-        </span>
-      )}
-      <div className="seg date-range-presets" role="radiogroup" aria-label={label}>
-        {DATE_RANGE_PRESETS.map((item, index) => {
-          const selected = preset === item.id;
-          const tabStop = selected || (!keys.includes(preset) && index === 0);
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              tabIndex={tabStop ? 0 : -1}
-              className={selected ? 'active' : ''}
-              onKeyDown={onKeyDown}
-              onClick={() => onChange({ ...value, preset: item.id })}
-            >
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
-      {preset === 'custom' && (
-        <div className="date-range-custom">
-          <DateInput
-            value={value?.start || ''}
-            onChange={(start) => onChange({ ...value, preset: 'custom', start })}
-            ariaLabel="Aralık başlangıcı"
-            allowEmpty
-            maxDate={value?.end || ''}
-          />
-          <span className="date-range-dash">—</span>
-          <DateInput
-            value={value?.end || ''}
-            onChange={(end) => onChange({ ...value, preset: 'custom', end })}
-            ariaLabel="Aralık bitişi"
-            allowEmpty
-            minDate={value?.start || ''}
-          />
-        </div>
-      )}
-      <TaskOrganizationFilterControls organization={organization} />
-      {preset === 'custom' && !(value?.start && value?.end) && (
+    <div hidden={hidden} className={`date-range-filter${sticky ? ' workspace-sticky' : ''}`}>
+      <DateRangeLeading onFieldChange={onFieldChange} field={field} compact={compact} label={label} />
+      <DateRangePresets preset={preset} label={label} onSelect={(id) => onChange({ ...value, preset: id })} onKeyDown={onKeyDown} />
+      {preset === 'custom' && <DateRangeCustomInputs value={value} onChange={onChange} />}
+      <TaskOrganizationFilterControls organization={organization} compact={compact} />
+      {showCustomHint && (
         <span className="date-range-hint" role="status">
           Aralığı uygulamak için iki tarihi de seçin; şu an tüm zamanlar gösteriliyor.
         </span>
       )}
-      {(preset !== 'all' || value?.start || value?.end || organizationActive) && (
+      {showClear && (
         <button type="button" className="btn ghost sm" onClick={() => {
           setSelection(createEmptyOrgFilter());
           onChange({ preset: 'all', start: '', end: '' });

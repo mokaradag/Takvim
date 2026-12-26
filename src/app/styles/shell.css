@@ -5,6 +5,8 @@
   transition: grid-template-columns .32s cubic-bezier(.4, 0, .2, 1);
 }
 
+.app[hidden] { display: none; }
+
 .app.sidebar-is-collapsed,
 .app.sidebar-is-unpinned { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
 
@@ -318,6 +320,29 @@ body.high-contrast .sidebar {
   font-weight: 400;
 }
 
+/* Arka planda süren rapor üretiminin durumu. */
+.sidebar .nav-run {
+  display: inline-flex;
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+.sidebar .nav-run.is-running svg { animation: nav-run 1.6s linear infinite; }
+
+.sidebar .nav-run.is-ready { color: var(--status-done-ink); }
+
+.sidebar .nav-run.is-failed { color: var(--status-overdue-ink); }
+
+body.reduce-motion .sidebar .nav-run.is-running svg { animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar .nav-run.is-running svg { animation: none; }
+}
+
+@keyframes nav-run {
+  to { transform: rotate(360deg); }
+}
+
 .sidebar-footer {
   flex: 0 0 auto;
   margin-top: 0;
@@ -441,6 +466,18 @@ body.high-contrast .sidebar {
 :where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) :is(.brand-copy, .nav-label, .nav-count, .cmd-trigger-label, .cmd-trigger .kbd, .searchable-select-value, .searchable-select-trigger > svg:last-child) {
   opacity: 0;
   transition: none;
+}
+
+:where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) .nav-item {
+  position: relative;
+}
+
+:where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) .nav-run {
+  position: absolute;
+  top: 3px;
+  inset-inline-end: 3px;
+  margin: 0;
+  opacity: 1;
 }
 
 :where(.sidebar-is-collapsed.sidebar-is-pinned .sidebar, .sidebar-is-unpinned .sidebar:not(:hover):not([data-keyboard-open="true"])) :is(.user-chip-copy, .sidebar-workspace-meta, .workspace-back-btn, .sidebar-utility-row > :not(.sidebar-pin-button), .sidebar-version, .sidebar-section-title, .sidebar-company-logo) {

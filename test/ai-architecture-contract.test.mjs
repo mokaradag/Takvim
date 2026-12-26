@@ -175,11 +175,11 @@ test('olağan Rota akışı yapay zekâ alt sistemine bağımlı değildir', () 
   }
   // Ayarlar kartı ve sağlık/entegrasyon/telemetri gözlemi dışında hiçbir modül
   // (anlık görüntü, kayıt, görev, rapor) yapay zekâya bağlanmaz. Telemetri turu
-  // yalnızca yük ölçümünü örnekler. Raporlar görünümü Yönetici Rapor Stüdyosu'nu
-  // (4I-D) yalnızca yapay zekâ etkinken ve sekme açıldığında tembel yükler.
+  // yalnızca yük ölçümünü örnekler. Yönetici Raporu sayfası Stüdyo'yu yalnızca
+  // sayfa açıldığında tembel yükler; sayfa, Stüdyo kapalıyken gezinmede yoktur.
   assert.deepEqual(importers.sort(), [
     'src/components/shell/AssistantShell.jsx',
-    'src/features/reports/ReportsView.jsx',
+    'src/features/reports/ExecutiveReportPage.jsx',
     'src/features/settings/SettingsView.jsx',
     'src/server/observability/healthProbes.js',
     'src/server/observability/integrationsService.js',
@@ -192,14 +192,12 @@ test('olağan Rota akışı yapay zekâ alt sistemine bağımlı değildir', () 
   assert.deepEqual([...worker.matchAll(/from '\.\.\/ai\/([^']+)'/g)].map((match) => match[1]), ['aiRuntime.js']);
   assert.match(worker, /import \{ sampleAiLoad \} from '\.\.\/ai\/aiRuntime\.js';/);
   assert.match(read('src/features/settings/SettingsView.jsx'), /<AiAccessSettings \/>/);
-  const reports = code(read('src/features/reports/ReportsView.jsx'));
-  const reportAiImports = importsOf(path.join(ROOT, 'src/features/reports/ReportsView.jsx'))
-    .filter(({ target }) => target && isAiPath(target)).map(({ target }) => target);
-  assert.deepEqual(reportAiImports, ['src/features/ai/reports/executive/ExecutiveReportStudio.jsx']);
+  const page = 'src/features/reports/ExecutiveReportPage.jsx';
+  assert.deepEqual(importsOf(path.join(ROOT, page)).filter(({ target }) => target && isAiPath(target)).map(({ target }) => target),
+    ['src/features/ai/reports/executive/ExecutiveReportStudio.jsx']);
   assert.deepEqual(importsOf(path.join(ROOT, 'src/features/reports/StudioLazyPanel.jsx')).map(({ specifier }) => specifier), ['react']);
-  assert.match(reports, /const loadExecutiveReportStudio = \(\) => import\('\.\.\/ai\/reports\/executive\/ExecutiveReportStudio\.jsx'\)/);
-  assert.match(reports, /useState2\(\(\) => studioEnabledInDocument\(\)\)/u);
-  assert.match(reports, /\{studioEnabled && <div role="tabpanel"[^>]*>[\s\S]*?\{studioVisited && <StudioLazyPanel load=\{loadExecutiveReportStudio\}[\s\S]*?panelProps=\{\{ active: tab === 'executive', onEditorChromeChange: setEditorChrome \}\}\s*\/>\}/u);
+  assert.match(code(read(page)), /const loadExecutiveReportStudio = \(\) => import\('\.\.\/ai\/reports\/executive\/ExecutiveReportStudio\.jsx'\)/);
+  assert.match(read('src/components/shell/AppShell.jsx'), /const studioMounted = access\[EXECUTIVE_REPORT_VIEW\] && /);
 });
 
 test('Yapılandır ve İncele adımları zengin metin düzenleyicisini yüklemez', () => {

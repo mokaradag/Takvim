@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { TaskTablePagination, useTaskTablePagination } from '../../tasks/TaskTablePagination.jsx';
 import { Icons } from '../../../components/icons.jsx';
 import { HoverListCard } from '../../../components/ui-extras.jsx';
 import { AvatarStack, StatusIcon } from '../../../components/ui.jsx';
@@ -25,7 +26,10 @@ export function useOpenDetail() {
   const { openDetail } = useHome();
   const select = useContext(SelectContext);
   return (title, items, opener, find) => openDetail(title, items, opener, find
-    ? (home) => find(select ? select(home) : home, home)
+    ? (home, withTitle = false) => {
+      const selection = find(select ? select(home) : home, home);
+      return withTitle ? selection : selection?.items ?? selection;
+    }
     : null);
 }
 
@@ -61,13 +65,21 @@ export const HiddenRowsContext = createContext(null);
 export function useFit(rows, { rowHeight, fallback, large = false, reserved = 0, autoHeight = false }) {
   const report = useContext(HiddenRowsContext);
   const [ref, width, height] = useSize();
-  const count = large ? rows.length : Math.min(rows.length, fitRows(height && !autoHeight ? Math.max(rowHeight, height - reserved) : 0, rowHeight, fallback));
+  const unit = typeof rowHeight === 'function' ? rowHeight(width) : rowHeight;
+  const count = large ? rows.length : Math.min(rows.length, fitRows(height && !autoHeight ? Math.max(unit, height - reserved) : 0, unit, fallback));
   const hidden = rows.length - count;
   useLayoutEffect(() => {
     report?.(hidden);
     return () => report?.(0);
   }, [report, hidden]);
   return { ref, width, height, rows: rows.slice(0, count) };
+}
+
+export function useCategoryRows(rows, large, rowHeight, fallback) {
+  const page = useTaskTablePagination(rows, large, 50);
+  const fit = useFit(large ? page.rows : rows, { rowHeight, fallback, large, autoHeight: true });
+  return { ...fit, pagination: large && page.pageCount > 1
+    ? <TaskTablePagination keepFocus page={page.page} pageCount={page.pageCount} setPage={page.setPage} /> : null };
 }
 
 export const VIZ_COLOR = Object.freeze({
@@ -120,7 +132,11 @@ export function TaskMark({ title, items, find, summary, label, className = '', s
       wrapperClass={`viz-mark ${className}`}
       wrapperStyle={style}
       title={title}
-      items={sortByDue(items)}
+      items={items}
+      sortItems={sortByDue}
+      closeOnScroll
+      restoreFocusOnScroll={false}
+      cardClass="widget-task-tip"
       limit={HOVER_LIMIT}
       summary={summary}
       hideListHead
@@ -162,19 +178,22 @@ export function NumberTip({ rows }) {
   );
 }
 
-export function EmptyNote({ children }) {
-  return <p className="widget-empty"><Icons.Check size={16} aria-hidden="true" />{children}</p>;
+export function EmptyNote({ missing = false, children }) {
+  const Icon = missing ? Icons.Info : Icons.Check;
+  return <p className={`widget-empty${missing ? ' is-missing' : ''}`}><Icon size={16} aria-hidden="true" />{children}</p>;
 }
 
 /** Yük parçaları her kişi ve birim grafiğinde aynı sıradadır. */
 export const loadSegments = (row) => [
   { id: 'late', label: 'geciken', items: row.late, color: VIZ_COLOR.overdue },
   { id: 'week', label: 'bu hafta teslim', items: row.week, color: VIZ_COLOR.in_progress },
-  { id: 'rest', label: 'sonra', items: row.rest, color: VIZ_COLOR.todo }
+  { id: 'rest', label: 'sonra veya terminsiz', items: row.rest, color: VIZ_COLOR.todo }
 ];
 
 /** Satırı ve parçası güncel modelde aranan yığın; işi kalmayan satır boş liste verir. */
 export function rowSegment(rows, row, segmentsOf, id) {
   const current = rows.find((item) => item.id === row.id);
-  return current ? segmentsOf(current).find((segment) => segment.id === id).items : [];
+  if (!current) return [];
+  const segment = segmentsOf(current).find((item) => item.id === id);
+  return segment ? { title: `${current.name ?? current.label}: ${segment.label}`, items: segment.items } : [];
 }

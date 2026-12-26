@@ -23,7 +23,7 @@ const isMilestone = (task) => Boolean(task.milestone || task.isMilestone);
 export const percent = taskCompletionRate;
 const byText = (left, right) => String(left).localeCompare(String(right), 'tr');
 
-function groupBy(items, key) {
+export function groupBy(items, key) {
   const groups = new Map();
   for (const item of items) {
     const id = key(item);
@@ -45,8 +45,8 @@ export function weeklyDeliveries(tasks, today, count = 10) {
     if (index >= 0 && index < count) weeks[index][key].push(task);
   };
   for (const task of tasks) {
-    place(taskCompletionDate(task), task, 'done');
-    place(task.targetFinish, task, 'due');
+    place(measuredFinish(task, today), task, 'done');
+    place(measurementDay(task.targetFinish), task, 'due');
   }
   return weeks;
 }
@@ -58,6 +58,25 @@ export function healthLevel(overdue, total) {
   return rate > 0.1 ? 'watch' : 'good';
 }
 
+// Üretilen ayırt edici ek, gerçek bir adla veya başka bir ekle çakışmamalıdır.
+export function distinctRows(rows, hint) {
+  const counts = new Map();
+  for (const row of rows) counts.set(row.name, (counts.get(row.name) ?? 0) + 1);
+  const used = new Set(counts.keys());
+  const serial = new Map();
+  return rows.map((row) => {
+    if (counts.get(row.name) === 1) return row;
+    const suffix = hint(row);
+    const base = suffix ? `${row.name} (${suffix})` : row.name;
+    let name = base;
+    let index = serial.get(base) ?? 0;
+    while (used.has(name)) name = `${base} · ${++index}`;
+    serial.set(base, index);
+    used.add(name);
+    return { ...row, name };
+  });
+}
+
 export const HEALTH_LABELS = Object.freeze({ risk: 'Riskli', watch: 'Dikkat', good: 'Yolunda' });
 const HEALTH_ORDER = Object.freeze({ risk: 0, watch: 1, good: 2 });
 
@@ -65,20 +84,25 @@ const HEALTH_ORDER = Object.freeze({ risk: 0, watch: 1, good: 2 });
 export function projectHealth(tasks, today) {
   return [...groupBy(tasks, (task) => String(task.projectId ?? task.proje)).entries()].map(([id, items]) => {
     const overdue = items.filter((task) => isLate(task, today));
-    const expected = items.filter((task) => {
+    const comparable = items.filter((task) => measurementDay(task.plannedFinish || task.targetFinish));
+    const comparableDone = comparable.filter((task) => !isOpen(task)).length;
+    const expected = comparable.filter((task) => {
       const due = task.plannedFinish || task.targetFinish;
       return due && diffDays(due, today) <= 0;
     });
     const finishes = items.map((task) => task.plannedFinish).filter(Boolean).sort();
     return {
       id,
-      name: items[0].proje || items[0].projectCode || id,
+      name: items[0].proje || items[0].projectCode || 'Adsız proje',
       code: items[0].projectCode || null,
       items,
       open: items.filter(isOpen),
       overdue,
       done: items.filter((task) => !isOpen(task)).length,
       progress: percent(items.filter((task) => !isOpen(task)).length, items.length),
+      comparableCount: comparable.length,
+      comparableDone,
+      gap: comparable.length ? comparableDone - expected.length : null,
       expectedCount: expected.length,
       expected: percent(expected.length, items.length),
       finish: finishes.at(-1) || null,
@@ -87,6 +111,20 @@ export function projectHealth(tasks, today) {
   }).sort((left, right) => HEALTH_ORDER[left.health] - HEALTH_ORDER[right.health]
     || right.overdue.length - left.overdue.length
     || byText(left.name, right.name));
+}
+
+// İki yüzde de aynı karşılaştırılabilir görevlerden üretilir. Kısmi küme proje hükmü vermez.
+export function projectComparison(tasks, today, projects, missingProjects) {
+  const partialIds = partialProjectIds(projects);
+  return projectHealth(tasks, today).map((row) => {
+    const historyMissing = Boolean(missingProjects?.has(row.id));
+    const partial = partialIds.has(row.id) || historyMissing;
+    return {
+      ...row, partial, historyMissing, gap: partial ? null : row.gap,
+      progress: row.comparableCount ? percent(row.comparableDone, row.comparableCount) : null,
+      expected: !historyMissing && row.comparableCount ? percent(row.expectedCount, row.comparableCount) : null
+    };
+  });
 }
 
 /**
@@ -103,7 +141,7 @@ function indexedRisks(tasks, workspaceTasks, today, projects, calendars) {
   return tasks.filter(isOpen).flatMap((task) => {
     const blocking = (task.deps || [])
       .map((dependency) => ({ dependency, predecessor: byId.get(depId(dependency)) }))
-      .filter(({ predecessor }) => predecessor && isOpen(predecessor));
+      .filter(({ predecessor }) => predecessor && predecessor.projectId === task.projectId && isOpen(predecessor));
     if (!blocking.length) return [];
     const calendar = resolveTaskCalendar(task, projects, calendars, homeCalendar(calendars));
     const links = blocking.map(({ dependency, predecessor }) => {
@@ -191,8 +229,8 @@ export function nextRecurrences(tasks) {
  * Gerçekleşen eğri bugünde biter; ileri tarih için tahmin çizilmez.
  */
 export function planCurve(tasks, today, points = 16) {
-  const planned = tasks.map((task) => task.plannedFinish).filter(Boolean).map((value) => parseDate(value)).sort((a, b) => a - b);
-  const actual = tasks.filter((task) => task.plannedFinish).map(taskCompletionDate).filter(Boolean).map((value) => parseDate(value)).sort((a, b) => a - b);
+  const planned = tasks.map((task) => measurementDay(task.plannedFinish)).filter(Boolean).sort((a, b) => a - b);
+  const actual = tasks.filter((task) => measurementDay(task.plannedFinish)).map((task) => measuredFinish(task, today)).filter(Boolean).sort((a, b) => a - b);
   if (planned.length < 2) return null;
   const first = actual.length && actual[0] < planned[0] ? actual[0] : planned[0];
   const start = first >= today ? addDays(today, -1) : first;
@@ -210,7 +248,6 @@ export function planCurve(tasks, today, points = 16) {
     span,
     todayOffset,
     plannedTotal: planned.length,
-    unplanned: tasks.length - planned.length,
     points: [...days].sort((left, right) => left - right).map((offset) => {
       const day = addDays(start, offset);
       return { offset, date: day, planned: count(planned, day), actual: offset <= todayOffset ? count(actual, day) : null };
@@ -218,18 +255,73 @@ export function planCurve(tasks, today, points = 16) {
   };
 }
 
+/**
+ * Planlanan bitişi olan işlerin bugünkü durumu: bitmesi gereken ve biten.
+ * Bitiş tarihi girilmemiş ya da ileri bir gün olan tamamlanmış iş de bitmiştir;
+ * eğride yeri olmadığı için `offCurve` olarak ayrıca bildirilir ve geride sayılmaz.
+ */
+export function planStanding(tasks, today) {
+  const planned = tasks.filter((task) => measurementDay(task.plannedFinish));
+  const finished = planned.filter((task) => !isOpen(task));
+  const due = planned.filter((task) => diffDays(task.plannedFinish, today) <= 0).length;
+  return {
+    total: planned.length,
+    due,
+    done: finished.length,
+    gap: finished.length - due,
+    offCurve: finished.filter((task) => !measuredFinish(task, today)).length,
+    unplanned: tasks.length - planned.length
+  };
+}
+
+/** Son `count` ay ve her birinde biten satırlar; satırın tarihi bir kez çözülür. */
+export function byFinishMonth(rows, finishOf, today, count) {
+  const months = Array.from({ length: count }, (_, index) => ({
+    date: new Date(today.getFullYear(), today.getMonth() - (count - 1 - index), 1), items: []
+  }));
+  const first = today.getFullYear() * 12 + today.getMonth() - (count - 1);
+  for (const row of rows) {
+    const finish = parseDate(finishOf(row));
+    months[finish.getFullYear() * 12 + finish.getMonth() - first]?.items.push(row);
+  }
+  return months;
+}
+
+/** Kısmi erişimli proje kimlikleri (yalnızca yetkili alt küme görünür). */
+export function partialProjectIds(projects = []) {
+  return new Set(
+    (projects || [])
+      .filter((project) => project && (project.accessLevel === 'PARTIAL' || project.schedulingCapability === 'SUPPRESSED_PARTIAL'))
+      .map((project) => String(project.id))
+  );
+}
+
+export function measurementDay(value) {
+  if (!value) return null;
+  if (typeof value !== 'string') {
+    const date = parseDate(value);
+    return Number.isFinite(date.getTime()) ? date : null;
+  }
+  // Ölçüler takvim günüyle çalışır. Geçersiz günün sonraki aya taşınmasına izin verme.
+  const day = value.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const date = new Date(day + 'T00:00:00');
+  return date.getDate() === Number(day.slice(8)) ? date : null;
+}
+
+export function measuredFinish(task, today) {
+  const finish = taskCompletionDate(task);
+  const day = measurementDay(finish);
+  return day && (!today || diffDays(day, today) <= 0) ? day : null;
+}
+
 /** Termini ve gerçekleşen bitişi bilinen işlerin zamanında teslim payı, son altı ay. */
 export function onTimeDelivery(tasks, today, months = 6) {
-  const known = tasks.filter((task) => taskCompletionDate(task) && task.targetFinish);
+  const known = tasks.filter((task) => measuredFinish(task, today) && measurementDay(task.targetFinish));
   const onTime = (task) => diffDays(task.actualFinish, task.targetFinish) <= 0;
-  const rows = Array.from({ length: months }, (_, index) => {
-    const date = new Date(today.getFullYear(), today.getMonth() - (months - 1 - index), 1);
-    const items = known.filter((task) => {
-      const finish = parseDate(task.actualFinish);
-      return finish.getFullYear() === date.getFullYear() && finish.getMonth() === date.getMonth();
-    });
-    return { date, items, onTime: items.filter(onTime), late: items.filter((task) => !onTime(task)) };
-  });
+  const rows = byFinishMonth(known, taskCompletionDate, today, months).map(({ date, items }) => (
+    { date, items, onTime: items.filter(onTime), late: items.filter((task) => !onTime(task)) }
+  ));
   const counted = rows.flatMap((row) => row.items);
   return { rows, total: counted.length, onTime: counted.filter(onTime).length, late: counted.filter((task) => !onTime(task)) };
 }
@@ -304,11 +396,22 @@ export function floatRanking(tasks, schedule) {
  * üyesi de satır alır. `personId` yalnızca kimliği bu kullanıcıya açıksa doludur.
  */
 export function teamLoad(tasks, people, today, teamIds = null) {
+  return loadBreakdown(tasks, people, today, teamIds).rows;
+}
+
+export function loadBreakdown(tasks, people, today, teamIds = null) {
   const weekEnd = diffDays(endOfWeek(today), today);
+  let hiddenAssignedCount = 0;
+  let unplacedLate = 0;
   const indexes = personIndexes(people);
   const rows = new Map();
   for (const task of tasks.filter(isOpen)) {
-    for (const assignee of taskAssigneeEntries(task, indexes)) {
+    const entries = taskAssigneeEntries(task, indexes);
+    if (Number(task.assigneeCount) > entries.length) {
+      hiddenAssignedCount += 1;
+      if (!entries.some((person) => !teamIds || teamIds.has(person.id)) && isLate(task, today)) unplacedLate += 1;
+    }
+    for (const assignee of entries) {
       if (teamIds && !teamIds.has(assignee.id)) continue;
       if (!rows.has(assignee.key)) rows.set(assignee.key, { id: assignee.key, personId: assignee.id, name: assignee.name, person: assignee.person, items: new Set() });
       const row = rows.get(assignee.key);
@@ -322,7 +425,7 @@ export function teamLoad(tasks, people, today, teamIds = null) {
     const key = assigneeKey(person);
     if (!rows.has(key)) rows.set(key, { id: key, personId, name: person.name, person, items: [] });
   }
-  return [...rows.values()].map((row) => {
+  const ranked = [...rows.values()].map((row) => {
     const items = [...row.items];
     const late = [], week = [], rest = [];
     for (const task of items) {
@@ -332,6 +435,7 @@ export function teamLoad(tasks, people, today, teamIds = null) {
     }
     return { ...row, items, late, week, rest };
   }).sort((left, right) => right.items.length - left.items.length || byText(left.name, right.name));
+  return { rows: ranked, hiddenAssignedCount, unplacedLate };
 }
 
 export function homeCalendar(calendars) {

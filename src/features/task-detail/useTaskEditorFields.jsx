@@ -99,7 +99,9 @@ export function useTaskEditorFields({
   onUpdate,
   isCreating = false,
   canManageAssignees = true,
-  canChooseWbs = true
+  canChooseWbs = true,
+  requestDraft,
+  onRequestDraftChange
 }) {
   const people = useAllPeople();
   const appState = useAppState();
@@ -289,7 +291,9 @@ export function useTaskEditorFields({
   };
 
   // Kurum dışı personel seçimi bu kayıt işlemine aittir; kalıcı bir tercih oluşturmaz.
-  const assignmentRequests = useAssignmentRequestDraft({ assignmentScopeOnly, canManageAssignees });
+  const assignmentRequests = useAssignmentRequestDraft({
+    assignmentScopeOnly, canManageAssignees, assigned: task.assigneeIds, draft: requestDraft, onChange: onRequestDraftChange
+  });
 
   return {
     people,

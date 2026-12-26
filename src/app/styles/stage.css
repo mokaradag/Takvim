@@ -78,12 +78,13 @@
   align-content: safe center;
   overflow-wrap: anywhere;
   padding-block: 24px;
+  container: stage-main / inline-size;
 }
 
 .stage.has-preview .stage-main {
-  grid-template-columns: minmax(320px, 460px) minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   align-items: center;
-  gap: clamp(28px, 5vw, 80px);
+  gap: clamp(24px, 4vw, 64px);
 }
 
 .stage h1 {
@@ -170,9 +171,14 @@
 .stage-options input:checked { border: 5.5px solid rgb(255 255 255); }
 
 .stage-options strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
   font-size: 16px;
   font-weight: 650;
 }
+
+.stage-options strong > svg { color: rgb(143 177 245); }
 
 .stage-options em {
   margin-left: 10px;
@@ -307,7 +313,47 @@
   padding: 14px 16px;
 }
 
-/* İlk görev */
+/* İlk görev: seçilen pencere görünümünün örneği */
+.stage-task-preview {
+  /* Bölüm açılıp kapanınca örnek yer değiştirmesin. */
+  align-self: start;
+  max-width: 460px;
+  padding: 18px 22px 14px;
+}
+
+.stage-task-preview > b {
+  display: block;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-strong);
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.stage-task-preview > .is-empty { color: var(--text-muted); }
+
+.stage-task-preview dl { margin: 8px 0 0; }
+
+.stage-task-preview dl > div {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  align-items: center;
+  min-height: 36px;
+}
+
+.stage-task-preview dt { color: var(--text-muted); }
+
+.stage-task-preview dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.stage-task-preview > .plan-details-toggle {
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
 .stage-task {
   width: min(620px, 100%);
   height: 54px;
@@ -348,6 +394,10 @@
 .stage-steps .is-done { background: rgb(255 255 255); }
 
 .stage-next {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   min-width: 116px;
   height: 42px;
   padding: 0 22px;

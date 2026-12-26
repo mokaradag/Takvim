@@ -108,7 +108,7 @@ test('risk kartı yalnızca BEKLEYEN öncülleri sayar', () => {
   assert.equal(risk.blockingCount, 1);
   assert.equal(risk.predecessor.id, 'bekliyor');
   assert.equal(risk.gapDays, -2);
-  assert.match(read('src/features/dashboard/widgets/lists.jsx'), /\{risk\.blockingCount\} bekleyen bağımlılık/);
+  assert.match(read('src/features/dashboard/widgets/lists.jsx'), /\{risk\.blockingCount\} bitmemiş öncül/);
 });
 
 /* ── 5. Tarihe duyarlı hesaplar ─────────────────────────────────── */
@@ -116,17 +116,16 @@ test('risk kartı yalnızca BEKLEYEN öncülleri sayar', () => {
 test('tarihe duyarlı memolar referans günü bağımlılık olarak taşır', () => {
   // Bağımlılıktan çıkarıldığında pano gece yarısını açık geçtiğinde dünün
   // sınıflandırmasında kalıyordu.
+  // İki pano aynı kaynaktan okur (bkz. useBoardData.js).
+  const source = read('src/features/dashboard/useBoardData.js');
+  assert.match(source, /const todayKey = useTodayKey\(DEFAULT_CALENDAR\.timezone\)/);
+  assert.match(source, /parseDate\(todayKey\), \[todayKey\]\)/);
   for (const file of ['src/features/dashboard/DashboardView.jsx', 'src/features/reports/ReportsView.jsx']) {
-    const source = read(file);
-    const reference = file.endsWith('DashboardView.jsx')
-      ? /const todayKey = useTodayKey\(DEFAULT_CALENDAR\.timezone\)/
-      : /const todayKey = useTodayKey\(\)/;
-    assert.match(source, reference, `${file} kararlı referans gün kullanmalı`);
-    assert.match(source, /parseDate\(todayKey\), \[todayKey\]\)/, `${file} referans günü memolamalı`);
-    // Anahtar gece yarısında kendiliğinden tazelenir; sayfa açık kalsa bile
-    // dünün sınıflandırmasında donmaz.
-    assert.match(read('src/hooks/useTodayKey.js'), /scheduleNextMidnight/);
+    assert.match(read(file), /const source = useBoardData\(\);/, `${file} ortak referans günü kullanmalı`);
   }
+  // Anahtar gece yarısında kendiliğinden tazelenir; sayfa açık kalsa bile
+  // dünün sınıflandırmasında donmaz.
+  assert.match(read('src/hooks/useTodayKey.js'), /scheduleNextMidnight/);
 });
 
 test('tamamlanma kronolojisi YALNIZCA gerçekleşen bitişten okunur', () => {
@@ -134,14 +133,11 @@ test('tamamlanma kronolojisi YALNIZCA gerçekleşen bitişten okunur', () => {
   // görevi eğriye hiç sokmuyordu. Planlanan bitişi YEDEK saymak ise ters
   // yönde yanlıştı: gelecek aya planlanmış bir tamamlanma eğriye gelecek ay
   // giriyor, gecikmiş bir plan görevi geçmişte bitmiş gösteriyordu.
-  for (const file of ['src/features/dashboard/homeMetrics.js', 'src/features/reports/ReportsView.jsx']) {
+  for (const file of ['src/features/dashboard/homeMetrics.js', 'src/features/reports/reportMetrics.js']) {
     const source = read(file);
     assert.doesNotMatch(source, /actualFinish \|\| t?\.?plannedFinish/, `${file} planı gerçekleşen yerine koymamalı`);
     assert.match(source, /taskCompletionDate/, `${file} ortak tamamlanma seçicisini kullanmalı`);
   }
-  // Akış diyagramı ve hız ölçümü de aynı seçiciyi kullanır.
-  const reports = read('src/features/reports/ReportsView.jsx');
-  assert.match(reports, /const finished = taskCompletionDate\(t\);/);
   // Tamamlanmaya geçiş gerçekleşen bitişi damgalar; ölçümler artık boş alanla
   // baş başa kalmaz.
   assert.match(read('src/state/AppStateProvider.jsx'), /prepareTaskLifecycleIntent\(stateRef\.current, id, patch,/);

@@ -160,7 +160,7 @@ Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve gör�
 - **Sütunlar** menüsünde kapatılan sütun yenilemeden sonra da kapalıdır; süzgeci etkin sütun görünür kalır.
 - **Yeni görev** düğmesi ve komut paletindeki aynı komut kısa pencereyi açar; başlıkta `@`, `#` ve `!` öneri listesi klavyeyle kullanılır.
 - Etiket proje kataloğundan seçilir. Katalogda olmayan kayıtlı etiket görünür kalır.
-- **Tüm ayrıntılar** aynı taslağı çekmecede açar. Kapatmak kayıt oluşturmaz; yalnızca kaydetmek görevi saklar.
+- **Ayrıntılı** görünüm bütün alanları aynı pencerede açar: durum, tarihler, iş paketi, ilerleme, kilometre taşı, tekrar ve ilişkiler. **Sade** planı tek satırda özetler; geçişte yazılanlar korunur. Kapatmak kayıt oluşturmaz; yalnızca **Oluştur** görevi saklar.
 
 ## Görev hatırlatma
 
@@ -177,7 +177,8 @@ Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve gör�
 
 - Kanban **Pano**, **Akış** ve **Renkli** düzenlerinde çizilir; sütunlar kendi içinde kayar, kartı geldiği sütuna bırakmak kayıt isteği üretmez.
 - Gerçekleşen tarihi olan görevi Yapılacak'a bırakınca onay istenir; onaydan sonra ilerleme %0 olur ve gerçekleşen tarihler boşalır.
-- Raporlar yerleşim regresyonu olmadan çizilir; CFD eksen etiketleri açıklamaların üzerine binmek yerine üstünde bulunur, `Gecikme yaşlandırması` Özet kartı toplamlarıyla uyuşur.
+- Raporlar · Çözümleme'nin dört sayfası iki temada çizilir; eksen etiketleri ve açıklamalar üst üste binmez, **Gecikme yaşı** Ana sayfa toplamlarıyla uyuşur. Verisi olmayan dönemde oranlar `—` yazar, `%0` yazmaz.
+- Bir rapor sayfasında bileşen ekleyin, taşıyın, boyutlandırın ve kaldırın; sayfayı yenileyince düzen korunur, öteki sayfaların düzeni değişmez.
 - Ayarlar'ın altı bölümünü iki temada, 1440 ve 390 piksel genişlikte ve %140 yazıda açın: yalnız seçili bölüm görünür, hiçbir satır yatay taşmaz, ok tuşları bölümler arasında gezer.
 - Vurgu rengi kataloğu `Kehribar` yazar (`Amber` değil).
 - **Tarih biçimi**, **düzenlenebilir tarih alanları dahil**, ekrandaki bütün tarihleri yeniden yüklemeden `gg/aa/yyyy` ve `18 Ağu 2026` arasında değiştirir. Görev çekmecesi ve yeni görev penceresinin kutuları seçili biçimi gösterir; yer tutucu ve doğrulama iletisi ona uyar. `18 Ağu 2026` ve `18/08/2026` girmek doğru kaydedilir.
@@ -243,14 +244,30 @@ Açık/koyu tema, normal/büyütülmüş yazı ve dar ekran için kontrol edin:
 
 ### Raporlar → Görev Hareketleri
 
-Her iki temada Performans/Görev Hareketleri sekmelerini ok tuşları ve Home/End ile değiştirin; Performans aralığının korunduğunu kontrol edin. Bugün/Ekibim, özel aralık, kurumsal yol, kişi/proje/hareket türü ve son sayfa kontrollerini deneyin. Çok alanlı işlem ayrıntısını klavyeyle açın; görev çekmecesini kapatınca filtrelerin korunduğunu, silinen görevde açma düğmesi olmadığını doğrulayın. Dar ekranda yalnızca tablonun kendi alanının kaydığını kontrol edin.
+Her iki temada Çözümleme/Görev Hareketleri sekmelerini ok tuşları ve Home/End ile değiştirin; Çözümleme aralığının korunduğunu kontrol edin. Bugün/Ekibim, özel aralık, kurumsal yol, kişi/proje/hareket türü ve son sayfa kontrollerini deneyin. Görev adına basıp geçmiş panelini açın, Escape ile kapatın; odak satıra dönmeli. Panelden görevi açıp kapatınca filtrelerin korunduğunu, silinen görevde açma düğmesi olmadığını doğrulayın. Aynı adımları Ayarlar · Düzen'den **Defter** seçiliyken yineleyin; dar ekranda yalnızca tablonun kendi alanı kaymalı.
+
+### Yönetici Raporu
+
+Gerçek Sistem oturumunda, Stüdyo açıkken:
+
+- Yönetici ve sistem yöneticisi menüde Yönetici Raporu'nu görür; öteki kullanıcı görmez ve sayfa kimliğiyle açamaz.
+- Beş aşamayı iki temada, **Belge** ve **Atölye** düzeninde, 1920, 1440, 1024 ve 390 piksel genişlikte ve %200 yakınlaştırmada açın: belge okunur, panel ya yanda ya çekmecededir, hiçbir denetim ekran dışında kalmaz.
+- Üretimi başlatıp başka sayfaya geçin; menü öğesi sürdüğünü, bitince hazır olduğunu gösterir. Geri dönünce belge kaldığı yerdedir.
+- Üretimi iptal edin ve hata üretin: yapılandırma ile kaynaklar korunur, yeniden deneme çalışır.
+- **Animasyonlar** kapalıyken ve işletim sistemi hareketi azaltırken bütün geçişler anında tamamlanır.
+
+### Yeni görev görünümü
+
+- Karşılamanın son adımında Sade ve Ayrıntılı seçin; yanındaki pencere örneği anında değişir ve ilk görev seçilen görünümle açılır.
+- Yeni görevde başlık ve tarih yazıp görünümü iki kez değiştirin: hiçbir değer kaybolmaz, **Varsayılan yap** basılmadan tercih değişmez.
+- Ayarlar · Görev ve takvim bölümündeki seçim yeni pencerede geçerlidir.
 
 ### Sabit şeritler ve hatırlatma sonucu
 
 Açık/koyu tema, normal/büyütülmüş yazı ve dar/geniş pencere için:
 
 - Özet'i ve Projeler → bir proje → Tanım sekmesini ortasına ve sonuna kaydırın. Üst çubuk ile sabit şerit arasında grafik/metin görünmemeli; şeridin altındaki 10 piksel boşluk korunmalı. Kurumsal filtre açılır menüleri ve proje sekmeleri tıklanabilmeli.
-- Raporlar → Performans'ta sekmeler ve tarih/organizasyon şeridi sabit kalmalı; aralarındaki 12 piksel boşlukta kaydırılan içerik görünmemeli. Özel tarih aralığında satır yüksekliği değişince sekmeler çakışmamalı. Görev Hareketleri'ne geçip sekme gezinmesini ve tablo kaydırmasını doğrulayın.
+- Raporlar → Çözümleme'de sekme ve süzgeç şeridi sabit kalmalı; altındaki 10 piksel boşlukta kaydırılan içerik görünmemeli. Özel tarih aralığında şerit yüksekliği değişince sekmeler çakışmamalı. Görev Hareketleri'ne geçip sekme gezinmesini ve tablo kaydırmasını doğrulayın.
 - Sistem Yönetimi'nin yedi sekmesinde sağlık şeridi ve sekmeler sabit kalmalı; yalnız alt panel kaymalı. Sekme değişince panel baştan açılmalı; Tab ve PageDown ile panel kaydırılabilmeli. Hatırlatma E-postaları'nın son düğmelerine ulaşılabilmeli. Şeritteki tek yenileme düğmesi açık sekmeyi de tazelemeli; süzgeç seçilmeden **Süzgeçleri temizle** görünmemeli.
 - Her iki Görevler kipinde, yetkili bir test görevinin hatırlatma sonucunu orta ve son satırlarda gösterin. Komşu zarf/silme simgeleri metni örtmemeli; yatay kaydırma ve tablo başlığı davranışı korunmalı. Demo Kip gerçek posta göndermemeli.
 - Kurumsal test posta kutusunda bir daveti iptal edin: tek takvim iletisi, önceki görev başlığı/tarihi, aynı UID ve yükselen SEQUENCE doğrulanmalı; `not supported calendar message.ics` görülmemeli. SMTP sonrası Outlook görünümü ayrıca kontrol edilmeli.

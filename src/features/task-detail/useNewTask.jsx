@@ -3,6 +3,8 @@ import { useCallback, useRef, useState } from 'react';
 import { ProjectCreateDialog } from '../../components/shell/ProjectCreateDialog';
 import { useAppState } from '../../state/AppStateProvider';
 import { useAllPeople, useTaskActions, useTaskAssignableProjects } from '../../state/hooks';
+import { resolveTaskCalendar } from '../../scheduling/calendars/index.js';
+import { taskCreationPreview } from '../../state/taskCreationPolicy.js';
 import { newTaskProjectId } from './newTaskProject.js';
 
 /**
@@ -33,6 +35,7 @@ export function useNewTask() {
     setProjectDialogOpen(true);
   }, []);
 
+  const defaultProject = useCallback(() => newTaskProjectId(projects, { workspaceProjectId, lastProjectId: lastProjectId.current }), [projects, workspaceProjectId]);
   const open = useCallback(async (input = null) => {
     if (!projects.length) {
       if (canCreateProjects) {
@@ -42,11 +45,10 @@ export function useNewTask() {
       }
       return { ok: false };
     }
-    const projectId = input?.projectId
-      || newTaskProjectId(projects, { workspaceProjectId, lastProjectId: lastProjectId.current });
+    const projectId = input?.projectId || defaultProject();
     // Başlık boş açılır: varsayılan bir ad, yazılmadan kaydedilebilirdi.
     return beginTaskDraft({ task: '', ...input, projectId });
-  }, [beginTaskDraft, canCreateProjects, openProject, projects, workspaceProjectId]);
+  }, [beginTaskDraft, canCreateProjects, openProject, projects, defaultProject]);
 
   const remember = useCallback((projectId) => { lastProjectId.current = projectId; }, []);
 
@@ -72,6 +74,8 @@ export function useNewTask() {
   return {
     open,
     openProject,
+    previewTimezone: () => resolveTaskCalendar({ projectId: defaultProject() }, projects, appState.calendars).timezone,
+    preview: (day) => taskCreationPreview(appState, defaultProject(), day),
     projectDialogOpen,
     remember,
     canCreateProjects,

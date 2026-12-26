@@ -4,7 +4,7 @@ import test from 'node:test';
 
 import { TWEAK_DEFAULTS, carryOverRetiredMode, mergeTweakPreferences } from '../src/lib/tweaks-defaults.js';
 import { WELCOME_STORAGE_KEY, completeWelcome, readWelcomeState } from '../src/components/shell/welcomeState.js';
-import { PAGE_META, isPlanView, navigationGroups, navigationItems } from '../src/components/shell/navigation.js';
+import { PAGE_META, isPlanView, navigationAccess, navigationGroups, navigationItems } from '../src/components/shell/navigation.js';
 import { memoryStorage } from './helpers/actualStack.mjs';
 
 /**
@@ -58,17 +58,18 @@ test('tarayıcı depolaması kapalıysa karşılama her açılışta yinelenmez'
 });
 
 test('plan görünümleri tek Plan öğesinde toplanır; her sayfa doğrudan açılabilir', () => {
-  const items = navigationItems(true);
+  const admin = navigationAccess({ isSystemAdmin: true });
+  const items = navigationItems(admin);
   for (const id of ['veri', 'gantt', 'kanban', 'takvim', 'yapi']) {
     assert.equal(isPlanView(id), true, id);
     assert.equal(PAGE_META[id].title, 'Plan', id);
     assert.ok(items.some((item) => item.id === id), `${id} komut paletinden açılabilmelidir`);
   }
-  const visible = navigationGroups(true).flatMap((group) => group.items.map((item) => item.label));
+  const visible = navigationGroups(admin).flatMap((group) => group.items.map((item) => item.label));
   assert.equal(visible.filter((label) => label === 'Plan').length, 1);
   // Yönetim sayfası yalnızca sistem yöneticisine açıktır.
-  assert.equal(navigationItems(false).some((item) => item.id === 'sistem'), false);
-  assert.equal(navigationGroups(false).flatMap((group) => group.items).some((item) => item.id === 'sistem'), false);
+  assert.equal(navigationItems().some((item) => item.id === 'sistem'), false);
+  assert.equal(navigationGroups().flatMap((group) => group.items).some((item) => item.id === 'sistem'), false);
 });
 
 test('kaynakta kaldırılan kip dallarından iz kalmaz', () => {

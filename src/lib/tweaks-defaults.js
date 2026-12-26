@@ -10,8 +10,14 @@ export const TWEAK_DEFAULTS = {
   // Yalnızca açılış görünümüdür; görülebilen görevleri sunucu yetkisi belirler.
   homeFocus: 'auto',
   // Ana sayfa düzeni: yalnızca değiştirilen odakların bileşenleri, kısa metin
-  // olarak (bkz. features/dashboard/homeLayout.js). Boşken hazır düzen gelir.
+  // olarak (bkz. features/dashboard/widgetCatalog.js). Boşken hazır düzen gelir.
   homeLayout: '',
+  // Raporlar'ın dört sayfasının düzeni; aynı biçimde saklanır.
+  reportLayout: '',
+  // Görev Hareketleri: akis | defter (bkz. features/reports/activities/activityViews.js).
+  activityView: 'akis',
+  // Yönetici Raporu: belge | atolye (bkz. features/reports/studioViews.js).
+  studioView: 'belge',
   // Bileşen biçimi: levha | karo | sayfa.
   widgetStyle: 'levha',
   // Görev penceresi: yan | orta | bolunmus (bkz. features/task-detail/taskWindowLayout.js).
@@ -36,9 +42,9 @@ export const TWEAK_DEFAULTS = {
   // Günün özeti: günde bir kez, yalnızca bakılacak bir şey varsa açılır.
   dailyBrief: true,
   showArchivedProjects: false,
-  // Görev düzenleyicisindeki plan ayrıntıları (planlanan tarihler, tekrar,
-  // gerçekleşen, baz plan, ilişkiler) açık mı gelir? Kapalıyken alanlar silinmez,
-  // tek satırlık özetiyle durur.
+  // Görev penceresi Ayrıntılı mı (true) Sade mi açılır? Yalnızca görünümdür: Sade
+  // görünüm plan alanlarını gizler, değerlerini tek satırlık özetiyle korur
+  // (bkz. features/task-detail/taskFormViews.js).
   planDetails: true,
   // Listede gizlenen sütunlar: virgülle ayrılmış sütun kimlikleri
   // (bkz. features/tasks/taskColumns.js).

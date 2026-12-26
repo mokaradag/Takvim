@@ -470,9 +470,8 @@ test('katalog sınırı, on iki ölçü, karma dönem ve kapsam, eksik kart ve b
   const converted = editing.convertComponentData(cards, 'grafik');
   assert.deepEqual(converted.seriler[0].noktalar.map((p) => p.olcu), [{ tur: 'bos' }, cell(0, 'E1'), cell(2, 'E3'), cell(3, 'E4')]);
   assert.throws(() => editing.convertComponentData(cards, 'tablo'), editing.ReportLayoutError);
-  const note = composition.reportComponentSourceNote(table, new Set(), null, null, { baslik: 'Not', kaynak: { tur: 'olcu' } });
-  assert.doesNotMatch(note, /Bilgin/u);
-  assert.match(note, /Başlık yönetici/u);
+  const note = composition.reportComponentSourceNote(table, new Set(), null, { baslik: 'Not', kaynak: { tur: 'olcu' } });
+  assert.match(note, /^Ölçüm dönemi: 2–8 Kasım 2026, 26 Ekim – 1 Kasım 2026\.$/u);
 });
 
 test('sıra önbelleği doluyken isabet aynı planı döndürür', async () => {
@@ -695,7 +694,7 @@ test('uzun proje kodu, kısmi satır ve özgün başlık dönüşümde kaybolmaz
   const kaynak = { tur: 'olcu', olculer: ['E1', 'E2', 'E3'] };
   for (const tur of ['tablo', 'grafik']) {
     const veri = editing.buildMeasureComponentData(tur, catalog);
-    const note = composition.reportComponentSourceNote({ tur, veri, kaynaklar: kaynak.olculer }, new Set(['E1']), null, null, { kaynak });
+    const note = composition.reportComponentSourceNote({ tur, veri, kaynaklar: kaynak.olculer }, new Set(['E1']), null, { kaynak });
     const labels = tur === 'tablo' ? veri.satirlar.map((row) => row.hucreler[0].metin) : veri.seriler[0].noktalar.map((point) => point.etiket);
     codes.forEach((code, i) => assert.ok(tur === 'tablo' ? labels[i].includes(code) : note.includes(labels[i] + ' → ' + code)));
     assert.ok(note.includes(labels[0] + ' · ' + codes[0]));
@@ -774,7 +773,7 @@ test('kart dönüşümünde kategori, başlık ve ölçü ayrı kalır, kısmi d
   for (const tur of ['tablo', 'grafik']) {
     const veri = editing.convertComponentData(cards, tur);
     if (tur === 'grafik') veri.seriler[0].noktalar.unshift({ etiket: 'Yok', olcu: { tur: 'bos' } });
-    const note = composition.reportComponentSourceNote({ tur, veri, kaynaklar: ['E1', 'E2', 'E3'] }, new Set(['E2']), null, null, { kaynak });
+    const note = composition.reportComponentSourceNote({ tur, veri, kaynaklar: ['E1', 'E2', 'E3'] }, new Set(['E2']), null, { kaynak });
     const labels = tur === 'tablo' ? veri.satirlar.map((row) => row.hucreler[0].metin) : veri.seriler[0].noktalar.map((point) => point.etiket);
     assert.ok(note.includes(labels.at(-2)));
     assert.ok(!note.includes(labels.at(-1)));

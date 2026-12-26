@@ -51,9 +51,9 @@ export const STUDIO_MODEL_CHOICES = Object.freeze(['otomatik']);
 /** Kaynak ve Yöntem Notu'nun inceleme ve onay durumuna bağlı cümleleri. */
 export function reportApprovalNote(approved, editedCount = 0, components = false, arranged = false) {
   const source = arranged
-    ? 'Sunucu, sabit görselleri ve tipli ölçüleri yetkili Rota kayıtlarından üretir. Özgün bileşen metinleri Bilgin önerisidir. Yönetici rapor düzenini belirlemiştir. Anlatı metni yapay zekâ desteğiyle yazılmış'
+    ? 'Sayısal değerler ve grafik verileri sunucu tarafından yetkili Rota kayıtlarından hesaplanmıştır. Özgün bileşen metinleri Bilgin önerisidir; rapor düzeni, eklenen ölçüler ve değiştirilen başlıklar yöneticinin seçimidir. Anlatı metni yapay zekâ desteğiyle yazılmış'
     : components
-      ? 'Sunucu, sabit görselleri ve tipli ölçüleri yetkili Rota kayıtlarından üretir. Bileşen metinleri, etiketleri ve düzeni Bilgin önerisidir. Anlatı metni yapay zekâ desteğiyle yazılmış'
+      ? 'Sayısal değerler ve grafik verileri sunucu tarafından yetkili Rota kayıtlarından hesaplanmıştır. Bileşen metinleri, etiketleri ve düzeni Bilgin önerisidir. Anlatı metni yapay zekâ desteğiyle yazılmış'
       : 'Sayılar, tablolar ve grafikler sunucu tarafından yetkili kayıtlardan hesaplanmıştır; anlatı metni yapay zekâ desteğiyle yazılmış';
   if (!approved) return source + ' bir taslaktır ve yetkili yönetici incelemesi ve onayı olmadan kesinleşmiş değerlendirme sayılmaz.';
   const edited = editedCount ? ' ve ' + editedCount.toLocaleString('tr-TR') + ' bölümü yönetici tarafından düzenlenmiştir' : '';
@@ -248,7 +248,7 @@ export function describeStudioConfigError(error) {
 export function defaultStudioConfig() {
   return {
     sema: STUDIO_CONFIG_SCHEMA,
-    istek: { rapor_turu: 'haftalik', kapsam: null, ayrinti: 'standart', odak: 'dengeli', notlar: 'haric', karsilastirma: 'yok' },
+    istek: { rapor_turu: 'haftalik', donem: 'this_week', kapsam: null, ayrinti: 'standart', odak: 'dengeli', notlar: 'haric', karsilastirma: 'yok' },
     yazim: { kapali_bolumler: [], hedef_kitle: REPORT_EDITORIAL_DEFAULTS.hedef_kitle, uslup: REPORT_EDITORIAL_DEFAULTS.uslup, model: 'otomatik' },
     sunum: { gorseller: 'temel', ekler: true, kapak: 'koyu' },
     kunye: {}
@@ -262,14 +262,16 @@ function quarterStart(day) {
 }
 
 /**
- * Dönem kısayolları: haftalık ve aylık kanonik türler ile önceki çeyrek ve önceki yıl için doğrulanmış özel
- * tarih aralıkları. Kısayollar yalnızca kolaylıktır; her biri yine 4I-A dönem kurallarıyla doğrulanır.
+ * Dönem kısayolları: içinde bulunulan hafta, haftalık ve aylık kanonik türler ile önceki çeyrek ve önceki yıl için
+ * doğrulanmış özel tarih aralıkları. Kısayollar yalnızca kolaylıktır; her biri yine 4I-A dönem kurallarıyla doğrulanır.
+ * `this_week` adı çözülmeden taşınır: gece yarısı hafta değişirse seçim yeni haftaya geçer.
  *
  * @param {string} today - Türkiye iş günü (YYYY-AA-GG).
- * @returns {{ kimlik: string, etiket: string, rapor_turu: string, donem?: { baslangic: string, bitis: string }, aralik: { baslangic: string, bitis: string } }[]} Kısayollar.
+ * @returns {{ kimlik: string, etiket: string, rapor_turu: string, donem?: 'this_week' | { baslangic: string, bitis: string }, aralik: { baslangic: string, bitis: string } }[]} Kısayollar.
  */
 export function studioPeriodShortcuts(today) {
   if (!isIsoDay(today)) return [];
+  const thisWeek = resolveWindow('this_week', today);
   const lastWeek = resolveWindow('last_week', today);
   const lastMonth = resolveWindow('last_month', today);
   const quarterEnd = shiftDay(quarterStart(today), -1);
@@ -277,6 +279,7 @@ export function studioPeriodShortcuts(today) {
   const year = Number(today.slice(0, 4)) - 1;
   const previousYear = { baslangic: `${year}-01-01`, bitis: monthEnd(`${year}-12-01`) };
   return [
+    { kimlik: 'bu_hafta', etiket: 'Bu hafta', rapor_turu: 'haftalik', donem: 'this_week', aralik: { baslangic: thisWeek.dateFrom, bitis: thisWeek.dateTo } },
     { kimlik: 'gecen_hafta', etiket: 'Geçen hafta', rapor_turu: 'haftalik', aralik: { baslangic: lastWeek.dateFrom, bitis: lastWeek.dateTo } },
     { kimlik: 'gecen_ay', etiket: 'Geçen ay', rapor_turu: 'aylik', aralik: { baslangic: lastMonth.dateFrom, bitis: lastMonth.dateTo } },
     { kimlik: 'onceki_ceyrek', etiket: 'Önceki çeyrek', rapor_turu: 'ozel', donem: previousQuarter, aralik: previousQuarter },

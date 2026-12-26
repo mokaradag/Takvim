@@ -260,14 +260,21 @@ test('öncelik kısa pencerede seçilir, çekmecede düzenlenir, Listede süzül
   assert.deepEqual(Object.keys(PRIORITIES), ['critical', 'high', 'medium', 'low']);
 });
 
-test('kısa pencere plan alanlarını açmaz; çekmece hepsini korur', () => {
-  const composer = read('src/features/task-detail/TaskComposer.jsx');
-  for (const component of ['RecurrenceEditor', 'RelEditor', 'Baz plan']) {
-    assert.equal(composer.includes(component), false, `${component} kısa pencerede kullanılmamalıdır`);
+test('yeni görev penceresi ve görev penceresi plan bölümlerini tek yerden çizer', () => {
+  const sections = read('src/features/task-detail/taskPlanSections.jsx');
+  for (const component of ['RecurrenceEditor', 'RelEditor', 'TaskDateStrip', 'Baz plan']) {
+    assert.ok(sections.includes(component), `${component} ortak bölümlerde kalmalıdır`);
   }
+  const plan = read('src/features/task-detail/ComposerPlan.jsx');
   const drawer = read('src/features/task-detail/TaskDrawer.jsx');
-  for (const component of ['RecurrenceEditor', 'RelEditor', 'Baz plan']) {
-    assert.ok(drawer.includes(component), `${component} çekmecede kalmalıdır`);
+  for (const section of ['DatesSection', 'WorkSection', 'RecurrenceSection', 'RelationsSection']) {
+    for (const [name, source] of [['yeni görev penceresi', plan], ['görev penceresi', drawer]]) {
+      assert.ok(source.includes(`<${section}`), `${section}, ${name} içinde kalmalıdır`);
+    }
+  }
+  // Alanın ikinci bir kopyası iki yüzeyde de yazılmaz.
+  for (const source of [plan, drawer, read('src/features/task-detail/TaskComposer.jsx')]) {
+    assert.doesNotMatch(source, /<(RecurrenceEditor|RelEditor)|label="Planlanan bitiş"/);
   }
   assert.match(drawer, /<TaskReminderButton task=\{task\}/);
 });

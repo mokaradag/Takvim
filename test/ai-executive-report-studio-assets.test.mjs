@@ -99,11 +99,11 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
   await writeFile(stylePath, style);
   const styleModel = loadYaml(style);
   const repacked = writeOoxmlPackage([...readZipEntries(template)]);
-  assert.equal(validateExecutiveReportTemplate(repacked, styleModel).supportsHeaderLogo, true);
+  assert.doesNotThrow(() => validateExecutiveReportTemplate(repacked, styleModel));
   const signed = readZipEntries(template);
   const numbering = signed.get('word/numbering.xml').toString('utf8');
   signed.set('word/numbering.xml', Buffer.from(numbering.replace(/w:numId="3"/u, 'w:numId="+3"')));
-  assert.equal(validateExecutiveReportTemplate(writeOoxmlPackage([...signed]), styleModel).supportsHeaderLogo, true);
+  assert.doesNotThrow(() => validateExecutiveReportTemplate(writeOoxmlPackage([...signed]), styleModel));
   const broken = readZipEntries(template);
   broken.set('[Content_Types].xml', Buffer.from('<Other/>'));
   await writeFile(templatePath, writeOoxmlPackage([...broken]));
@@ -117,7 +117,7 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
   await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
 
   const missingCardSpacer = readZipEntries(template);
-  const cardSpacer = '<w:tc><w:tcPr><w:tcW w:w="120" w:type="dxa"/></w:tcPr><w:p></w:p></w:tc>';
+  const cardSpacer = '<w:tc><w:tcPr><w:tcW w:w="240" w:type="dxa"/><w:tcBorders><w:left w:val="single" w:sz="6" w:space="0" w:color="CCD6E7"/></w:tcBorders></w:tcPr><w:p></w:p></w:tc>';
   assert.ok(documentXml.includes(cardSpacer));
   missingCardSpacer.set('word/document.xml', Buffer.from(documentXml.replaceAll(cardSpacer, '')));
   await writeFile(templatePath, writeOoxmlPackage([...missingCardSpacer]));
@@ -135,7 +135,7 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
     ['word/document.xml', '<w:r><w:t xml:space="preserve">{{SEKIL_1}}</w:t></w:r>', '<!-- {{SEKIL_1}} -->'],
     ['word/document.xml', '<w:r><w:t xml:space="preserve">{{SEKIL_1}}</w:t></w:r>',
       '<!-- <w:r><w:t>{{SEKIL_1}}</w:t></w:r> --><w:r><w:t>Yer tutucu yok</w:t></w:r>'],
-    ['word/document.xml', /\{\{HAZIRLAYAN\}\}([\s\S]*?)\{\{BIRIM\}\}/u, '{{HAZIRLAYAN}}{{BIRIM}}$1'],
+    ['word/document.xml', /\{\{BIRIM\}\}([\s\S]*?)\{\{HAZIRLAYAN\}\}/u, '{{BIRIM}}{{HAZIRLAYAN}}$1'],
     ['word/document.xml', /Dönemde Tamamlanan([\s\S]*?)Veri Kapsamı/u, 'Veri Kapsamı$1Dönemde Tamamlanan'],
     ['word/styles.xml', /(<w:style\b[^>]*w:styleId="BilginListeMaddesi"[^>]*>[\s\S]*?<w:numId w:val=")2"/u, '$10"'],
     ['word/document.xml', /(<w:p><w:pPr><w:pStyle w:val="Heading1"\/><\/w:pPr><w:r><w:t xml:space="preserve">Riskler, Engeller ve Bağımlılıklar<\/w:t><\/w:r><\/w:p>)(\s*<w:p><w:pPr><w:pStyle w:val="BilginGovde"\/><\/w:pPr><w:r><w:t xml:space="preserve">\{\{RISKLER\}\}<\/w:t><\/w:r><\/w:p>)/u, '$2$1'],
@@ -155,8 +155,8 @@ test('stüdyo varlıkları: normal dosya ve ağaç yapılı stil gerekir, başar
   }
 
   await writeFile(templatePath, template);
-  assert.ok(style.includes('BilginKapakEtiketi: ana_lacivert'));
-  await writeFile(stylePath, style.replace('BilginKapakEtiketi: ana_lacivert', 'BilinmeyenKapakStili: ana_lacivert'));
+  assert.ok(style.includes('BilginKapakBasligi: ana_lacivert'));
+  await writeFile(stylePath, style.replace('BilginKapakBasligi: ana_lacivert', 'BilinmeyenKapakStili: ana_lacivert'));
   await assert.rejects(loadStudioAssets(), (error) => error instanceof StudioAssetError && error.reason === 'sablon');
 
   await writeFile(stylePath, style);

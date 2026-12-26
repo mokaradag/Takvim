@@ -412,15 +412,16 @@ export function buildReportComposition({ draftId, style, plan, draft, activeSect
     const written = draftById.get(declared.kimlik);
     const blocks = [];
     if (!serverSection) {
+      // Öne çıkan tespit bölümün ilk cümlesidir; anlatı, serbest bileşenler ve sunucu blokları onu izler.
+      if (written?.one_cikan_tespit) {
+        blocks.push({ icerik: 'one_cikan_tespit', tur: 'vurgu_kutusu', sahip: 'model', kaynaklar: uniqueRefs(written.one_cikan_tespit.kanitlar ?? []) });
+      }
       blocks.push({ icerik: 'anlati', tur: 'paragraf', sahip: 'model', kaynaklar: uniqueRefs((written?.paragraflar ?? []).flatMap((paragraph) => paragraph.kanitlar ?? [])) });
     }
     for (const content of SERVER_BLOCKS_BY_ROLE[REPORT_SECTION_ROLE_BY_ID[declared.kimlik]] ?? []) {
       const flag = SERVER_BLOCK_FLAG[content];
       if (flag && !serverBlocks[flag]) continue;
       blocks.push({ icerik: content, tur: REPORT_BLOCK_CONTENT_RULES[content].turler[0], sahip: 'sunucu', kaynaklar: [] });
-    }
-    if (!serverSection && written?.one_cikan_tespit) {
-      blocks.push({ icerik: 'one_cikan_tespit', tur: 'vurgu_kutusu', sahip: 'model', kaynaklar: uniqueRefs(written.one_cikan_tespit.kanitlar ?? []) });
     }
     const numbered = blocks.map((block, index) => ({ kimlik: `${declared.kimlik}:${block.icerik}`, tur: block.tur, sira: index + 1, sahip: block.sahip, icerik: block.icerik, kaynaklar: block.kaynaklar }));
     sections.push({

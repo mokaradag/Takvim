@@ -5,15 +5,15 @@ import { InfoButton } from '../../../components/ui-extras.jsx';
 import { DataTable } from '../../../components/DataTable.jsx';
 import { useModalFocusTrap } from '../../../hooks/useModalFocusTrap.js';
 import { useSelectedTask } from '../../../state/hooks/index.js';
-import { sizeOf, widgetById } from '../homeLayout.js';
-import { WIDGET_VIEWS } from './index.jsx';
+import { sizeOf } from '../widgetCatalog.js';
 import { HiddenRowsContext, SelectContext, useHome } from './parts.jsx';
 
 /** Grafiğin tablosu; aynı sayılar, her sütunda sıralama ve süzgeçle. */
-function ChartTable({ rows, columns }) {
+function ChartTable({ rows, columns, hiddenAssignedCount }) {
   const { today } = useHome();
   return (
     <div className="widget-scroll" role="region" tabIndex={0} aria-label="Tablo">
+      {hiddenAssignedCount > 0 && <p className="activity-note">{hiddenAssignedCount} açık görevde yalnızca görünen sorumlular sayılır.</p>}
       <DataTable className="widget-table" rows={rows} columns={columns} referenceDay={today} />
     </div>
   );
@@ -24,23 +24,22 @@ function Legend({ items }) {
 }
 
 /** Kartın altı: grafiğin açıklaması ve sığmayan satırların sayısı. */
-function Foot({ legend, hidden, name, onMore }) {
+function Foot({ inert, legend, hidden, name, onMore }) {
   if (!legend && !hidden) return null;
   return (
-    <footer className="widget-foot">
+    <footer className="widget-foot" inert={inert}>
       {legend && <Legend items={legend} />}
-      {hidden > 0 && <button type="button" className="widget-more" aria-label={`${name}: ${hidden} satır daha göster`} onClick={onMore}>{hidden} satır daha</button>}
+      {hidden > 0 && <button type="button" className="widget-more" aria-label={`${name}: ${hidden} satır daha göster`} onClick={onMore}>{hidden} satır daha<Icons.ArrowRight size={12} aria-hidden="true" /></button>}
     </footer>
   );
 }
 
-function useWidget(id) {
+function useWidgetModel(view) {
   const home = useHome();
-  const view = WIDGET_VIEWS[id];
   const { select } = view;
   const model = useMemo(() => select(home), [select, home]);
   const resolve = (value) => (typeof value === 'function' ? value(model, home) : value);
-  return { home, view, model, name: widgetById(id).name, finding: resolve(view.finding), about: resolve(view.about) };
+  return { home, model, finding: resolve(view.finding), about: resolve(view.about) };
 }
 
 function Tools({ id, name, about, view, table, onTable, onEnlarge }) {
@@ -62,15 +61,18 @@ function Tools({ id, name, about, view, table, onTable, onEnlarge }) {
 }
 
 /**
- * Tek bir ana sayfa bileşeni. Başlıkta bileşenin adı ve o anki bulgusu okunur;
+ * Panodaki tek bir bileşen. Başlıkta bileşenin adı ve o anki bulgusu okunur;
  * tanım, tablo ve büyütme araçları üzerine gelince ya da odakla belirir.
  */
-export function WidgetCard({ id, size, onEnlarge, editing = false, dragging = false, controls = null }) {
-  const { view, model, name, finding, about } = useWidget(id);
+export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dragging = false, controls = null }) {
+  const { id, name } = widget;
+  const { model, finding, about } = useWidgetModel(view);
   const [table, setTable] = useState(false);
   const [hidden, setHidden] = useState(0);
   const { columns, rows } = sizeOf(size);
   const { View } = view;
+  // Düzenlerken içerik etkin olmayan bir önizlemedir; adı ve işlemleri düzenleme denetimleri taşır.
+  const inert = editing ? '' : undefined;
   return (
     <section
       className={`widget is-${id}${view.bare ? ' is-bare' : ''}${dragging ? ' is-dragging' : ''}`}
@@ -79,41 +81,43 @@ export function WidgetCard({ id, size, onEnlarge, editing = false, dragging = fa
       style={{ '--columns': columns, '--rows': rows, '--half': columns <= 4 ? 3 : 6 }}
     >
       {!view.bare && (
-        <header className="widget-head">
+        <header className="widget-head" inert={inert}>
           <div><h3>{name}</h3><p>{finding}</p></div>
           {!editing && <Tools {...{ id, name, about, view, table, onEnlarge }} onTable={() => setTable((value) => !value)} />}
         </header>
       )}
-      <div className="widget-body" inert={editing ? '' : undefined}>
-        {table ? <ChartTable {...view.table(model)} /> : <SelectContext.Provider value={view.select}><HiddenRowsContext.Provider value={setHidden}><View model={model} /></HiddenRowsContext.Provider></SelectContext.Provider>}
+      <div className="widget-body" inert={inert}>
+        {table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} /> : <SelectContext.Provider value={view.select}><HiddenRowsContext.Provider value={setHidden}><View model={model} /></HiddenRowsContext.Provider></SelectContext.Provider>}
       </div>
-      {!table && <Foot legend={view.legend} hidden={editing ? 0 : hidden} name={name} onMore={(event) => onEnlarge(id, event.currentTarget)} />}
+      {!table && <Foot inert={inert} legend={view.legend} hidden={editing ? 0 : hidden} name={name} onMore={(event) => onEnlarge(id, event.currentTarget)} />}
       {controls}
     </section>
   );
 }
 
 /** Bileşenin geniş görünümü: satır sınırı olmadan, aynı tanım ve tabloyla. */
-export function WidgetWindow({ id, opener, onClose, blocked = false }) {
-  const { home, view, model, name, finding, about } = useWidget(id);
+export function WidgetWindow({ widget, view, opener, onClose, blocked = false }) {
+  const { id, name } = widget;
+  const { home, model, finding, about } = useWidgetModel(view);
   const [table, setTable] = useState(false);
   const ref = useRef(null);
   const restoreFocusRef = useRef(opener);
+  const resumeFocusRef = useRef(null);
   const selectedTask = useSelectedTask();
-  useModalFocusTrap({ containerRef: ref, initialFocusRef: ref, restoreFocusRef, onClose, blocked: Boolean(selectedTask || blocked) });
+  useModalFocusTrap({ resumeFocusRef, containerRef: ref, initialFocusRef: ref, restoreFocusRef, onClose, enabled: !selectedTask, blocked: Boolean(blocked) });
   const { View } = view;
   const more = view.more?.(model);
   return (
     <div className="schedule-modal-layer" hidden={Boolean(selectedTask)}>
       <button type="button" className="schedule-modal-backdrop" aria-label={`${name} penceresini kapat`} tabIndex={-1} onClick={onClose} />
-      <section ref={ref} className={`widget-window${view.fluid || table ? ' is-fluid' : ''}`} role="dialog" aria-modal="true" aria-labelledby="widget-window-title" tabIndex={-1}>
+      <section onFocusCapture={(event) => { resumeFocusRef.current = event.target; }} ref={ref} className={`widget-window${view.fluid || table ? ' is-fluid' : ''}`} role="dialog" aria-modal="true" aria-labelledby="widget-window-title" tabIndex={-1}>
         <header className="widget-head">
           <div><h3 id="widget-window-title">{name}</h3><p>{finding}</p></div>
-          {more?.items.length > 0 && <button type="button" className="btn ghost sm" onClick={(event) => home.openDetail(more.title, more.items, { current: event.currentTarget }, (next) => view.more(view.select(next)).items)}>Ayrıntılı liste</button>}
+          {more?.items.length > 0 && <button type="button" className="btn ghost sm" onClick={(event) => home.openDetail(more.title, more.items, { current: event.currentTarget }, (next) => view.more(view.select(next)).items)}><Icons.Table size={13} aria-hidden="true" /> Ayrıntılı liste</button>}
           <Tools {...{ id, name, about, view, table }} onTable={() => setTable((value) => !value)} />
           <button type="button" className="icon-btn" aria-label="Kapat" onClick={onClose}><Icons.Close size={16} /></button>
         </header>
-        <div className="widget-body">{table ? <ChartTable {...view.table(model)} /> : <SelectContext.Provider value={view.select}><View model={model} large /></SelectContext.Provider>}</div>
+        <div className="widget-body">{table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} /> : <SelectContext.Provider value={view.select}><View model={model} large /></SelectContext.Provider>}</div>
         {!table && <Foot legend={view.legend} />}
       </section>
     </div>

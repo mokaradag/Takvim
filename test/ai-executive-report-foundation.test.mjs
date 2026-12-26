@@ -51,7 +51,7 @@ function paletteColor(name) {
 const ALLOWED_COLORS = new Set([
   spec.palet.ana_lacivert, spec.palet.vurgu_turuncu, spec.palet.zemin,
   ...Object.values(spec.palet.destek), ...Object.values(spec.palet.notr),
-  ...Object.values(spec.palet.tonlar.lacivert), ...Object.values(spec.palet.tonlar.turuncu)
+  ...Object.values(spec.palet.tonlar).flatMap(Object.values)
 ].map((value) => value.toUpperCase()));
 
 /** Gövdedeki paragrafın görünen metni (alan sonuçları hariç). */
@@ -227,7 +227,7 @@ function checkDocumentSettings(settings) {
 test('şablon: paket güvenliği, izinli parça kümesi, belge ayarları ve ana belge ilişkileri doğrulanır', () => {
   checkPackageParts(docx);
   assert.deepEqual(docx.names.filter((name) => name.startsWith('word/media/')).sort(), [...coverVariantMedia()].sort());
-  assert.deepEqual(spec.gorseller.kapak_varyantlari.koyu.medya, spec.gorseller.kapak_yedigeni.medya, 'varsayılan kapak şablonun gösterdiği kapaktır');
+  assert.equal(documentRelationship('rIdKapakSvg', 'image'), spec.gorseller.kapak_varyantlari.koyu.medya[0], 'varsayılan kapak şablonun gösterdiği kapaktır');
   checkDocumentSettings(xml(part('settings')));
 });
 
@@ -352,8 +352,10 @@ function checkStyles(styles) {
       assert.equal(attr(element, 'w:type'), 'table', id);
       assert.equal(attr(child(element, 'w:basedOn')), 'TableNormal', `${id}: tablo stili TableNormal üst stiline dayanmalıdır`);
       const conditional = (type) => children(element, 'w:tblStylePr').find((node) => attr(node, 'w:type') === type);
-      assert.equal(attr(child(child(conditional('firstRow'), 'w:tcPr'), 'w:shd'), 'w:fill'), paletteColor(entry.baslik_satiri_zemini), id);
-      assert.equal(attr(child(child(conditional('lastRow'), 'w:tcPr'), 'w:shd'), 'w:fill'), paletteColor(entry.toplam_satiri_zemini), id);
+      const rowBorder = (type, side) => attr(child(child(child(conditional(type), 'w:tcPr'), 'w:tcBorders'), side), 'w:color');
+      assert.equal(rowBorder('firstRow', 'w:bottom'), paletteColor(entry.baslik_cizgisi), id + ': başlık satırının alt çizgisi');
+      assert.equal(rowBorder('lastRow', 'w:top'), paletteColor(entry.toplam_cizgisi), id + ': toplam satırının üst çizgisi');
+      assert.equal(all(element, 'w:shd').length, 0, id + ': hiçbir satır zemin dolgusu taşımaz');
       const normalTable = byId.get('TableNormal');
       assert.equal(attr(normalTable, 'w:type'), 'table', 'temel TableNormal tablo stili zorunludur');
       assert.equal(child(normalTable, 'w:basedOn'), null, 'TableNormal başka bir stile dayanamaz');
@@ -363,8 +365,7 @@ function checkStyles(styles) {
       const borders = child(child(element, 'w:tblPr'), 'w:tblBorders');
       assert.ok(borders, id + ': tablo kenarlıkları zorunludur');
       assert.deepEqual([...borders.children].map((node) => [node.localName, attr(node, 'w:color')]), [
-        ['top', paletteColor(entry.baslik_satiri_zemini)],
-        ['bottom', paletteColor(entry.baslik_satiri_zemini)],
+        ['bottom', paletteColor(entry.cizgi)],
         ['insideH', paletteColor(entry.cizgi)]
       ], id + ': kurumsal tablo kenarlıkları');
       continue;
@@ -779,26 +780,20 @@ function checkCoreProperties(document) {
 /** Kapak künye tablosundaki her etiketin doğru değer yer tutucusuyla eşleştiğini doğrular. */
 function checkCoverMetadata(document) {
   const expectedPairs = [
-    ['Rapor Dönemi', '{{DONEM}}'],
-    ['Kapsam', '{{KAPSAM}}'],
-    ['Hazırlayan', '{{HAZIRLAYAN}}'],
     ['Birim / Müdürlük', '{{BIRIM}}'],
+    ['Hazırlayan', '{{HAZIRLAYAN}}'],
     ['Hazırlanma Tarihi', '{{HAZIRLANMA_TARIHI}}'],
-    ['Veri Anı', '{{VERI_ANI}}'],
-    ['Sınıflandırma', 'Kurum İçi']
+    ['Sınıflandırma', 'Sektör İçi']
   ];
   const metaTables = all(document, 'w:tbl').filter((table) =>
     all(table, 'w:p').some((paragraph) => paragraphStyle(paragraph) === 'BilginKapakMetaEtiketi')
   );
   assert.equal(metaTables.length, 1, 'kapak künye tablosu tekil olmalıdır');
-  const rows = children(metaTables[0], 'w:tr');
-  assert.equal(rows.length, expectedPairs.length, 'kapak künye satır sayısı');
-  const actualPairs = rows.map((row) => {
-    const cells = children(row, 'w:tc');
-    assert.equal(cells.length, 2, 'kapak künye satırı iki hücreli olmalıdır');
-    assert.equal(paragraphStyle(child(cells[0], 'w:p')), 'BilginKapakMetaEtiketi', 'kapak künye etiket stili');
-    assert.equal(paragraphStyle(child(cells[1], 'w:p')), 'BilginKapakMetaDegeri', 'kapak künye değer stili');
-    return [paragraphText(cells[0]), paragraphText(cells[1])];
+  const cells = children(metaTables[0], 'w:tr').flatMap((row) => children(row, 'w:tc')).filter((cell) => paragraphText(cell));
+  const actualPairs = cells.map((cell) => {
+    const lines = children(cell, 'w:p');
+    assert.deepEqual(lines.map(paragraphStyle), ['BilginKapakMetaEtiketi', 'BilginKapakMetaDegeri'], 'kapak künye hücresi etiketini ve değerini alt alta taşır');
+    return lines.map(paragraphText);
   });
   assert.deepEqual(actualPairs, expectedPairs, 'kapak künye etiket ve değer eşleşmesi bozulmuş');
 }
@@ -996,10 +991,10 @@ test('şablon: sürüm ve kimlik belge özellikleri stil belgesiyle aynıdır', 
 
 const APPROVED_COVER_DIMENSIONS = { width: '210mm', height: '297mm' };
 const APPROVED_COVER_VIEWBOX = [0, 0, 210, 297];
-// Yedigenin merkezi sayfanın sağ alt köşesinin hemen dışındadır; kurumsal referans kapaktaki gibi yalnızca sol üst çeyreği
-// görünür (her çizgi alt ve sağ kenarı birer kez keser). Çizgi kalınlığı sayfada turuncu ≈ 0,61 mm, camgöbeği ≈ 0,41 mm.
-const APPROVED_COVER_MATRIX = [0.666, 0, 0, 0.666, 225.938, 193.562];
-const APPROVED_COVER_STROKE_WIDTHS = { teal: 0.616, orange: 0.916 };
+// Yedigenin merkezi bandın sağ alt köşesinin hemen dışındadır; yalnızca sol üst çeyreği görünür (her çizgi bandın alt
+// kenarını ve sayfanın sağ kenarını birer kez keser). Çizgi kalınlığı sayfada ≈ 0,82 mm.
+const APPROVED_COVER_MATRIX = [0.5865, 0, 0, 0.5865, 218.211, 95.29];
+const APPROVED_COVER_STROKE_WIDTH = 1.4;
 const APPROVED_COVER_EXTENT_EMU = { cx: 210 * 36000, cy: 297 * 36000 };
 
 /** Yetkili kaynak dosyadan HEPT_PATHS dizisini biçimlendirmeden bağımsız olarak ayıklar. */
@@ -1017,58 +1012,48 @@ function parseHeptPaths(source) {
   return items;
 }
 
-/** Yetkili HEPT_PATHS tanımından ve kurumsal paletten beklenen kapak SVG yol ve zemin renklerini türetir. */
-async function loadAuthorizedCoverExpectations() {
-  const ui = await read(spec.gorseller.kapak_yedigeni.kaynak);
-  const paths = parseHeptPaths(ui);
+/** Yetkili HEPT_PATHS tanımından, kurumsal paletten ve kapak varyantından beklenen kapak SVG yollarını, zeminlerini ve PNG bölgelerini türetir. */
+async function loadAuthorizedCoverExpectations(name) {
+  const paths = parseHeptPaths(await read(spec.gorseller.kapak_yedigeni.kaynak));
   assert.equal(paths.length, 5, 'yetkili beş yedigen yolu');
-  const expectedPaths = paths.map(({ tone, d }) => ({
-    d,
-    stroke: '#' + paletteColor(spec.gorseller.kapak_yedigeni.renk_eslemesi[tone]).toUpperCase(),
-    strokeWidth: APPROVED_COVER_STROKE_WIDTHS[tone]
-  }));
-  const expectedBg = '#' + paletteColor(spec.gorseller.kapak_yedigeni.zemin).toUpperCase();
-  return { expectedPaths, expectedBg };
+  const { bant, yedigen } = spec.gorseller.kapak_varyantlari[name];
+  const { yukseklik_mm: bandHeight, cizgi_mm: ruleHeight, cizgi, alt_zemin: ground } = spec.gorseller.kapak_bandi;
+  const fill = (key) => '#' + paletteColor(key).toUpperCase();
+  return {
+    paths: paths.map(({ tone, d }) => ({ d, stroke: fill(yedigen[tone]), strokeWidth: APPROVED_COVER_STROKE_WIDTH })),
+    band: { y: 0, height: bandHeight, fill: fill(bant) },
+    // Alt alan ve çizgi yedigenin üstüne çizilir: yedigen bandın dışına taşmaz.
+    below: [
+      { y: bandHeight, height: APPROVED_COVER_VIEWBOX[3] - bandHeight, fill: fill(ground) },
+      { y: bandHeight, height: ruleHeight, fill: fill(cizgi) }
+    ],
+    png: {
+      band: paletteColor(bant), ground: paletteColor(ground), rule: paletteColor(cizgi),
+      strokes: [paletteColor(yedigen.teal), paletteColor(yedigen.orange)],
+      bandShare: bandHeight / APPROVED_COVER_VIEWBOX[3], ruleShare: ruleHeight / APPROVED_COVER_VIEWBOX[3]
+    }
+  };
 }
 
-test('şablon: kapak yedigeni uygulamadaki yetkili yedigen yollarını aynen kullanır ve etkin içerik taşımaz', async () => {
-  const { expectedPaths, expectedBg } = await loadAuthorizedCoverExpectations();
-  checkCoverSvg(xml('word/media/kapak-yedigen.svg'), expectedPaths, expectedBg);
-  assert.equal(contentType('word/media/kapak-yedigen.svg'), 'image/svg+xml');
-  assert.equal(contentType('word/media/kapak-yedigen.png'), 'image/png');
-  validateCoverPng(docx.buffer('word/media/kapak-yedigen.png'), {
-    background: paletteColor(spec.gorseller.kapak_yedigeni.zemin),
-    strokes: [
-      paletteColor(spec.gorseller.kapak_yedigeni.renk_eslemesi.teal),
-      paletteColor(spec.gorseller.kapak_yedigeni.renk_eslemesi.orange)
-    ]
-  });
+test('şablon: kapak bandı ve yedigeni uygulamadaki yetkili yedigen yollarını aynen kullanır ve etkin içerik taşımaz', async () => {
+  for (const [name, relations] of [['koyu', ['rIdKapakSvg', 'rIdKapakPng']], ['acik', ['rIdKapakAcikSvg', 'rIdKapakAcikPng']]]) {
+    const { medya: [svgPath, pngPath], stil_renkleri: colours } = spec.gorseller.kapak_varyantlari[name];
+    const expected = await loadAuthorizedCoverExpectations(name);
+    checkCoverSvg(xml(svgPath), expected);
+    assert.equal(contentType(svgPath), 'image/svg+xml');
+    assert.equal(contentType(pngPath), 'image/png');
+    validateCoverPng(docx.buffer(pngPath), expected.png);
+    assert.deepEqual(relations.map((id) => documentRelationship(id, 'image')), [svgPath, pngPath],
+      'kapak medyası ana belgeden ilişkilendirilmiştir: ' + name);
+    for (const [styleId, colour] of Object.entries(colours ?? {})) {
+      assert.ok(spec.stiller[styleId], 'açık kapak renk eşlemesi tanımlı stile uygulanır: ' + styleId);
+      assert.ok(ALLOWED_COLORS.has(paletteColor(colour).toUpperCase()), 'açık kapak rengi paletten gelir: ' + colour);
+    }
+  }
   checkCoverRelationships(xml(part('officeDocument')), documentRelationship);
-  // Açık kapak varyantı aynı yetkili yedigen yollarını ve renk eşlemesini taşır; yalnızca zemin beyazdır.
-  const light = spec.gorseller.kapak_varyantlari.acik;
-  const [lightSvg, lightPng] = light.medya;
-  const lightBg = '#' + paletteColor(light.zemin).toUpperCase();
-  checkCoverSvg(xml(lightSvg), expectedPaths, lightBg);
-  assert.equal(contentType(lightSvg), 'image/svg+xml');
-  assert.equal(contentType(lightPng), 'image/png');
-  validateCoverPng(docx.buffer(lightPng), {
-    background: paletteColor(light.zemin),
-    strokes: [
-      paletteColor(spec.gorseller.kapak_yedigeni.renk_eslemesi.teal),
-      paletteColor(spec.gorseller.kapak_yedigeni.renk_eslemesi.orange)
-    ]
-  });
-  for (const mediaPath of light.medya) {
-    assert.equal(documentRelationship(mediaPath === lightSvg ? 'rIdKapakAcikSvg' : 'rIdKapakAcikPng', 'image'), mediaPath,
-      'açık kapak medyası ana belgeden ilişkilendirilmiştir');
-  }
-  for (const [styleId, colour] of Object.entries(light.stil_renkleri)) {
-    assert.ok(spec.stiller[styleId], 'açık kapak renk eşlemesi tanımlı stile uygulanır: ' + styleId);
-    assert.ok(ALLOWED_COLORS.has(paletteColor(colour).toUpperCase()), 'açık kapak rengi paletten gelir: ' + colour);
-  }
 });
 
-function checkCoverSvg(document, expectedPaths, expectedBackground) {
+function checkCoverSvg(document, expected) {
   const allowed = {
     svg: ['width', 'height', 'viewBox'],
     rect: ['fill', 'height', 'width', 'x', 'y'],
@@ -1098,26 +1083,19 @@ function checkCoverSvg(document, expectedPaths, expectedBackground) {
     'kapak SVG viewBox değerleri geçerli SVG sayı sözdiziminde olmalıdır');
   const viewBox = viewBoxTokens.map(Number);
   assert.deepEqual(viewBox, APPROVED_COVER_VIEWBOX, 'kapak SVG viewBox değeri A4 görünüm alanıyla eşleşmelidir');
-  const directChildren = [...root.children];
-  if (expectedBackground && expectedPaths) {
-    assert.equal(directChildren.length, 2, 'kapak SVG kökünde yalnızca zemin dikdörtgeni ve yedigen grubu bulunmalıdır');
-    assert.equal(directChildren[0].localName, 'rect', 'kapak SVG zemin dikdörtgeni yedigen grubundan önce gelmelidir');
-    assert.equal(directChildren[1].localName, 'g', 'kapak SVG yedigen grubu zemin dikdörtgeninden sonra gelmelidir');
+  if (expected) {
+    assert.deepEqual([...root.children].map((node) => node.localName), ['rect', 'g', 'rect', 'rect'],
+      'kapak SVG kökünde bant, yedigen grubu, beyaz alan ve turuncu çizgi bu sırayla bulunmalıdır');
+    const [band, ...below] = [...root.children].filter((node) => node.localName === 'rect').map((node) => {
+      assert.ok(Number(node.getAttribute('x')) === 0 && Number(node.getAttribute('width')) === APPROVED_COVER_VIEWBOX[2],
+        'kapak SVG zemin dikdörtgenleri sayfa genişliğindedir');
+      return { y: Number(node.getAttribute('y')), height: Number(node.getAttribute('height')), fill: node.getAttribute('fill')?.toUpperCase() };
+    });
+    assert.deepEqual(band, expected.band, 'kapak SVG bandı');
+    assert.deepEqual(below, expected.below, 'kapak SVG beyaz alanı ve turuncu çizgisi');
   }
-  if (expectedBackground) {
-    const rects = all(document, 'svg:rect');
-    assert.equal(rects.length, 1, 'kapak SVG zemin dikdörtgeni tekil olmalıdır');
-    const bgRect = rects[0];
-    assert.equal(bgRect.parentNode, root, 'kapak SVG zemin dikdörtgeni kökün doğrudan çocuğu olmalıdır');
-    assert.equal(bgRect.getAttribute('fill')?.toUpperCase(), expectedBackground, 'kapak SVG zemin rengi');
-    const rx = bgRect.getAttribute('x') === null ? 0 : Number(bgRect.getAttribute('x'));
-    const ry = bgRect.getAttribute('y') === null ? 0 : Number(bgRect.getAttribute('y'));
-    const rw = bgRect.getAttribute('width') === '100%' ? APPROVED_COVER_VIEWBOX[2] : Number(bgRect.getAttribute('width'));
-    const rh = bgRect.getAttribute('height') === '100%' ? APPROVED_COVER_VIEWBOX[3] : Number(bgRect.getAttribute('height'));
-    assert.ok(rx === 0 && ry === 0 && rw === APPROVED_COVER_VIEWBOX[2] && rh === APPROVED_COVER_VIEWBOX[3],
-      'kapak SVG zemin dikdörtgeni onaylı A4 görünüm alanını tam kaplamalıdır');
-  }
-  if (expectedPaths) {
+  if (expected) {
+    const expectedPaths = expected.paths;
     const groups = all(document, 'svg:g');
     const pathNodes = all(document, 'svg:path');
     assert.equal(groups.length, 1, 'kapak SVG yedigen grubu tekil olmalıdır');
@@ -1155,7 +1133,7 @@ function checkCoverSvg(document, expectedPaths, expectedBackground) {
   }
 }
 
-const APPROVED_COVER_DOCPR_DESCR = 'Lacivert kapak zemini ve kurumsal yedigen çizgileri (yalnızca süsleme)';
+const APPROVED_COVER_DOCPR_DESCR = 'Lacivert kapak bandı ve kurumsal yedigen çizgileri (yalnızca süsleme)';
 
 function checkCoverRelationships(document, relationship) {
   const anchors = all(document, 'wp:anchor');
@@ -1373,7 +1351,7 @@ function mutateXmlPart(name, mutator) {
   return { ...docx, text: (target) => target === name ? changed : docx.text(target) };
 }
 
-test('şablon: geçersiz OOXML, dış ilişki, içerik türü, revizyon, gizli metin ve alan bozulmaları reddedilir', () => {
+test('şablon: geçersiz OOXML, dış ilişki, içerik türü, revizyon, gizli metin ve alan bozulmaları reddedilir', async () => {
   // Bozuk XML (serileştirici yazımından bağımsız doğrudan hatalı XML girdisi)
   const brokenHeader = '<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p></w:hdr>';
   assert.throws(() => validateDocxXml({ ...docx, text: (target) => target === 'word/header2.xml' ? brokenHeader : docx.text(target) }), /bozuk XML/);
@@ -1728,12 +1706,12 @@ test('şablon: geçersiz OOXML, dış ilişki, içerik türü, revizyon, gizli m
     const doc = parseDocxXml(docx.text('word/document.xml'), 'word/document.xml');
     const wNs = doc.documentElement.namespaceURI;
     const xmlNs = 'http://www.w3.org/XML/1998/namespace';
-    const label = all(doc, 'w:p').find((node) => paragraphText(node) === 'Kurum İçi');
+    const label = all(doc, 'w:p').find((node) => paragraphText(node) === 'Sektör İçi');
     assert.ok(label);
-    const targetText = all(label, 'w:t').find((node) => node.textContent === 'Kurum İçi');
+    const targetText = all(label, 'w:t').find((node) => node.textContent === 'Sektör İçi');
     if (targetText) {
       const parentRun = targetText.parentNode;
-      targetText.textContent = 'Kurum ';
+      targetText.textContent = 'Sektör ';
       targetText.setAttributeNS(xmlNs, 'xml:space', 'preserve');
       const nextRun = doc.createElementNS(wNs, 'w:r');
       const nextText = doc.createElementNS(wNs, 'w:t');
@@ -1748,7 +1726,7 @@ test('şablon: geçersiz OOXML, dış ilişki, içerik türü, revizyon, gizli m
 
   {
     const doc = parseDocxXml(docx.text('word/document.xml'), 'word/document.xml');
-    const title = all(doc, 'w:p').find((node) => paragraphText(node) === 'Kurum İçi');
+    const title = all(doc, 'w:p').find((node) => paragraphText(node) === 'Sektör İçi');
     const run = all(title, 'w:r').at(-1);
     run.prepend(doc.createElementNS(run.namespaceURI, 'w:noBreakHyphen'));
     const titles = spec.yapi.bolumler.map((section) => section.baslik).filter(Boolean);
@@ -1861,13 +1839,7 @@ test('şablon: geçersiz OOXML, dış ilişki, içerik türü, revizyon, gizli m
     return insertPngChunk(stripPngChunks(png, ['cHRM']), 'cHRM', data);
   };
   const coverPngBytes = docx.buffer('word/media/kapak-yedigen.png');
-  const coverPalette = {
-    background: paletteColor(spec.gorseller.kapak_yedigeni.zemin),
-    strokes: [
-      paletteColor(spec.gorseller.kapak_yedigeni.renk_eslemesi.teal),
-      paletteColor(spec.gorseller.kapak_yedigeni.renk_eslemesi.orange)
-    ]
-  };
+  const { png: coverPalette } = await loadAuthorizedCoverExpectations('koyu');
   validateCoverPng(insertPhysChunk(coverPngBytes, 2953, 2953, 1), coverPalette);
   assert.throws(() => validateCoverPng(insertPhysChunk(coverPngBytes, 5906, 2953, 1), coverPalette),
     /PNG pHYs yatay ve dikey yoğunlukları eşit ve pozitif olmalıdır/);
@@ -1883,7 +1855,7 @@ test('şablon: geçersiz OOXML, dış ilişki, içerik türü, revizyon, gizli m
     () => validateCoverPng(insertChrmChunk(srgbPng, [31270, 32900, 63000, 33000, 30000, 60000, 15000, 6000]), coverPalette),
     /PNG cHRM kromatiklik değerleri sRGB standardıyla uyumlu olmalıdır/
   );
-  // Gerçek camgöbeği (077780) pikseli olmadan yalnızca laciverte yakın (003A90) satır taşıyan PNG reddedilmelidir.
+  // Yedigenin camgöbeği tonu olmadan yalnızca laciverte yakın (003A90) satır taşıyan PNG reddedilmelidir.
   {
     const width = 210;
     const height = 297;
@@ -1892,7 +1864,7 @@ test('şablon: geçersiz OOXML, dış ilişki, içerik türü, revizyon, gizli m
     for (let y = 0; y < height; y += 1) {
       const start = y * rowBytes;
       raw[start] = 0;
-      const [r, g, b] = y === 10 ? [0x00, 0x3a, 0x90] : y === 20 ? [0xff, 0x56, 0x20] : [0x00, 0x30, 0x87];
+      const [r, g, b] = coverRow(y, height, [0x00, 0x3a, 0x90]);
       for (let x = 0; x < width; x += 1) {
         const px = start + 1 + x * 3;
         raw[px] = r;
@@ -1919,7 +1891,7 @@ test('şablon: geçersiz OOXML, dış ilişki, içerik türü, revizyon, gizli m
       makeChunk('IDAT', deflateSync(raw)),
       makeChunk('IEND', Buffer.alloc(0))
     ]);
-    assert.throws(() => validateCoverPng(noTealPng, coverPalette), /onaylı yedigen çizgi rengi bulunamadı: 077780/);
+    assert.throws(() => validateCoverPng(noTealPng, coverPalette), /onaylı yedigen çizgi rengi bulunamadı: 6AADB3/);
   }
 
   // Paket kökü ana belge ilişkisi yanlış hedefe yönlendirildiğinde (ilişki türüyle seçilir)
@@ -2090,7 +2062,7 @@ test('şablon: geçersiz OOXML, dış ilişki, içerik türü, revizyon, gizli m
 test('şablon: bölüm, sayfalama, ayar, renk, yazı boyutu, tablo, kapak, numara ve üstveri bozulmaları yakalanır', async () => {
   const body = () => parseDocxXml(docx.text('word/document.xml'), 'word/document.xml');
   const wNs = xml('word/document.xml').documentElement.namespaceURI;
-  const { expectedPaths, expectedBg } = await loadAuthorizedCoverExpectations();
+  const cover = await loadAuthorizedCoverExpectations('koyu');
 
   {
     const columns = body();
@@ -2125,7 +2097,7 @@ test('şablon: bölüm, sayfalama, ayar, renk, yazı boyutu, tablo, kapak, numar
 
     const wrongBorders = parseDocxXml(docx.text(part('styles')), part('styles'));
     const tableStyle = all(wrongBorders, 'w:style').find((node) => attr(node, 'w:styleId') === 'BilginTablo');
-    child(child(child(tableStyle, 'w:tblPr'), 'w:tblBorders'), 'w:top').remove();
+    child(child(child(tableStyle, 'w:tblPr'), 'w:tblBorders'), 'w:bottom').remove();
     assert.throws(() => checkStyles(wrongBorders), /kurumsal tablo kenarlıkları/);
   }
 
@@ -2259,20 +2231,19 @@ test('şablon: bölüm, sayfalama, ayar, renk, yazı boyutu, tablo, kapak, numar
   targetText.parentNode.insertBefore(szRPr, targetText.parentNode.firstChild);
   assert.throws(() => checkDirectFontSizes(wrongSize, 'word/document.xml'), /doğrudan yazı boyutu geçersiz kılması yasak/);
 
-  // Kapak künyesinde Hazırlayan ve Veri Anı etiketleri yer değiştirdiğinde reddedilir (bölünmüş Word run'larını desteklemek için hücre metnine göre seçilir)
+  // Kapak künyesinde Hazırlayan ve Sınıflandırma etiketleri yer değiştirdiğinde reddedilir (bölünmüş Word run'larını desteklemek için paragraf metnine göre seçilir)
   const swappedCoverLabels = body();
-  const replaceCellText = (cell, text) => {
-    const texts = all(cell, 'w:t');
+  const replaceLabel = (paragraph, text) => {
+    const texts = all(paragraph, 'w:t');
     assert.ok(texts.length > 0);
     texts[0].textContent = text;
     for (let i = 1; i < texts.length; i += 1) texts[i].textContent = '';
   };
-  const coverCells = all(swappedCoverLabels, 'w:tc');
-  const hazirlayanCell = coverCells.find((cell) => paragraphText(cell) === 'Hazırlayan');
-  const veriAniCell = coverCells.find((cell) => paragraphText(cell) === 'Veri Anı');
-  assert.ok(hazirlayanCell && veriAniCell);
-  replaceCellText(hazirlayanCell, 'Veri Anı');
-  replaceCellText(veriAniCell, 'Hazırlayan');
+  const [preparerLabel, classificationLabel] = ['Hazırlayan', 'Sınıflandırma'].map((label) =>
+    all(swappedCoverLabels, 'w:p').find((paragraph) => paragraphText(paragraph) === label));
+  assert.ok(preparerLabel && classificationLabel);
+  replaceLabel(preparerLabel, 'Sınıflandırma');
+  replaceLabel(classificationLabel, 'Hazırlayan');
   assert.throws(() => checkCoverMetadata(swappedCoverLabels), /kapak künye etiket ve değer eşleşmesi bozulmuş/);
 
   // Kapak SVG ilişkisi eksik olduğunda veya kapak çizimi 1×1 EMU boyutuna küçültüldüüğünde reddedilir
@@ -2300,11 +2271,11 @@ test('şablon: bölüm, sayfalama, ayar, renk, yazı boyutu, tablo, kapak, numar
 
   // Sağlam kapak SVG yetkili beklentilerle geçmeli; yollar yorumlandığında, boyut sıfırlandığında, hex viewBox veya katman sırası/dolgu/kalınlık bozulduğunda reddedilmelidir
   const intactSvg = parseDocxXml(docx.text('word/media/kapak-yedigen.svg'), 'word/media/kapak-yedigen.svg');
-  checkCoverSvg(intactSvg, expectedPaths, expectedBg);
+  checkCoverSvg(intactSvg, cover);
 
   const hexViewBoxSvg = parseDocxXml(docx.text('word/media/kapak-yedigen.svg'), 'word/media/kapak-yedigen.svg');
   hexViewBoxSvg.documentElement.setAttribute('viewBox', '0 0 0xD2 297');
-  assert.throws(() => checkCoverSvg(hexViewBoxSvg, expectedPaths, expectedBg),
+  assert.throws(() => checkCoverSvg(hexViewBoxSvg, cover),
     /kapak SVG viewBox değerleri geçerli SVG sayı sözdiziminde olmalıdır/);
 
   const commentedSvgDom = parseDocxXml(docx.text('word/media/kapak-yedigen.svg'), 'word/media/kapak-yedigen.svg');
@@ -2314,43 +2285,43 @@ test('şablon: bölüm, sayfalama, ayar, renk, yazı boyutu, tablo, kapak, numar
     /gizli XML yorumu yasak/);
   const missingGroupSvg = parseDocxXml(docx.text('word/media/kapak-yedigen.svg'), 'word/media/kapak-yedigen.svg');
   all(missingGroupSvg, 'svg:g')[0].remove();
-  assert.throws(() => checkCoverSvg(missingGroupSvg, expectedPaths, expectedBg),
-    /kapak SVG kökünde yalnızca zemin dikdörtgeni ve yedigen grubu bulunmalıdır/);
+  assert.throws(() => checkCoverSvg(missingGroupSvg, cover),
+    /bant, yedigen grubu, beyaz alan ve turuncu çizgi bu sırayla/);
 
   const zeroRootWidthSvg = parseDocxXml(docx.text('word/media/kapak-yedigen.svg'), 'word/media/kapak-yedigen.svg');
   zeroRootWidthSvg.documentElement.setAttribute('width', '0');
-  assert.throws(() => checkCoverSvg(zeroRootWidthSvg, expectedPaths, expectedBg),
+  assert.throws(() => checkCoverSvg(zeroRootWidthSvg, cover),
     /kapak SVG kök genişliği 210mm olmalıdır/);
 
   const reorderedBgSvg = parseDocxXml(docx.text('word/media/kapak-yedigen.svg'), 'word/media/kapak-yedigen.svg');
   reorderedBgSvg.documentElement.appendChild(all(reorderedBgSvg, 'svg:rect')[0]);
-  assert.throws(() => checkCoverSvg(reorderedBgSvg, expectedPaths, expectedBg),
-    /zemin dikdörtgeni yedigen grubundan önce gelmelidir/);
+  assert.throws(() => checkCoverSvg(reorderedBgSvg, cover),
+    /bant, yedigen grubu, beyaz alan ve turuncu çizgi bu sırayla/);
 
   const filledGroupSvg = parseDocxXml(docx.text('word/media/kapak-yedigen.svg'), 'word/media/kapak-yedigen.svg');
   all(filledGroupSvg, 'svg:g')[0].setAttribute('fill', '#FF5620');
-  assert.throws(() => checkCoverSvg(filledGroupSvg, expectedPaths, expectedBg),
+  assert.throws(() => checkCoverSvg(filledGroupSvg, cover),
     /yedigen grubu dolgusuz \(fill="none"\) olmalıdır/);
 
   const thickStrokeSvg = parseDocxXml(docx.text('word/media/kapak-yedigen.svg'), 'word/media/kapak-yedigen.svg');
   all(thickStrokeSvg, 'svg:path')[0].setAttribute('stroke-width', '500');
-  assert.throws(() => checkCoverSvg(thickStrokeSvg, expectedPaths, expectedBg),
+  assert.throws(() => checkCoverSvg(thickStrokeSvg, cover),
     /SVG yol çizgi kalınlığı onaylı değerle eşleşmelidir/);
 
   const shiftedSvg = parseDocxXml(docx.text('word/media/kapak-yedigen.svg'), 'word/media/kapak-yedigen.svg');
-  all(shiftedSvg, 'svg:g')[0].setAttribute('transform', 'matrix(0.666,0,0,0.666,500,500)');
-  assert.throws(() => checkCoverSvg(shiftedSvg, expectedPaths, expectedBg),
+  all(shiftedSvg, 'svg:g')[0].setAttribute('transform', 'matrix(0.5865,0,0,0.5865,500,500)');
+  assert.throws(() => checkCoverSvg(shiftedSvg, cover),
     /kapak SVG yedigen yerleşimi onaylı konumdan sapamaz/);
 
   const zeroWidthBgSvg = parseDocxXml(docx.text('word/media/kapak-yedigen.svg'), 'word/media/kapak-yedigen.svg');
   all(zeroWidthBgSvg, 'svg:rect')[0].setAttribute('width', '0');
-  assert.throws(() => checkCoverSvg(zeroWidthBgSvg, expectedPaths, expectedBg),
-    /zemin dikdörtgeni onaylı A4 görünüm alanını tam kaplamalıdır/);
+  assert.throws(() => checkCoverSvg(zeroWidthBgSvg, cover),
+    /zemin dikdörtgenleri sayfa genişliğindedir/);
 
   const offsetBgSvg = parseDocxXml(docx.text('word/media/kapak-yedigen.svg'), 'word/media/kapak-yedigen.svg');
   all(offsetBgSvg, 'svg:rect')[0].setAttribute('x', '50');
-  assert.throws(() => checkCoverSvg(offsetBgSvg, expectedPaths, expectedBg),
-    /zemin dikdörtgeni onaylı A4 görünüm alanını tam kaplamalıdır/);
+  assert.throws(() => checkCoverSvg(offsetBgSvg, cover),
+    /zemin dikdörtgenleri sayfa genişliğindedir/);
 
   // Stil pageBreakBefore aç/kapa ve palet kontrolleri (tema rengi + DrawingML dönüşümü dâhil)
   const styles = parseDocxXml(docx.text('word/styles.xml'), 'word/styles.xml');
@@ -2447,7 +2418,7 @@ test('şablon: bölüm, sayfalama, ayar, renk, yazı boyutu, tablo, kapak, numar
   const hexadecimalMatrix = originalMatrix.replace(/(?<=[,\s])0(?=[,\s])/u, '0x0');
   assert.notEqual(hexadecimalMatrix, originalMatrix);
   coverGroup.setAttribute('transform', hexadecimalMatrix);
-  assert.throws(() => checkCoverSvg(coverSvg, expectedPaths, expectedBg), /geçerli ondalık sayılar/);
+  assert.throws(() => checkCoverSvg(coverSvg, cover), /geçerli ondalık sayılar/);
 
   // Numaralandırma ve belge üstverileri (core, app, custom) bozulmaları (DOM üzerinden serileştirmeden bağımsız)
   const numberingDoc = parseDocxXml(docx.text('word/numbering.xml'), 'word/numbering.xml');
@@ -2523,6 +2494,15 @@ function stripPngChunks(png, excludedType) {
   return Buffer.concat(parts);
 }
 
+/** Onaylı koyu kapağın satırı: bant, bantta birer yedigen satırı, turuncu çizgi ve beyaz alan. */
+function coverRow(y, height, teal) {
+  if (y === 10) return teal;
+  if (y === 20) return [0xff, 0x56, 0x20];
+  const at = (y + 0.5) * 297 / height;
+  if (at < 177.4) return [0x00, 0x30, 0x87];
+  return at < 179 ? [0xff, 0x56, 0x20] : [0xff, 0xff, 0xff];
+}
+
 function buildSolidA4Png(r, g, b, alpha = null) {
   const width = 210;
   const height = 297;
@@ -2583,9 +2563,9 @@ test('şablon: PNG kapağın görüntü verisi, parça bütünlüğü ve onaylı
   const withBadPhys = Buffer.concat([basePng.subarray(0, ihdrEnd), badLengthPhys, basePng.subarray(ihdrEnd)]);
   assert.throws(() => validateCoverPng(withBadPhys), /PNG yardımcı parça uzunluğu geçersiz/);
   // Düz beyaz, yedigensiz düz lacivert veya onaylı RGB renklerini taşısa da tamamen saydam (alpha=0) RGBA A4 PNG reddedilmelidir.
-  assert.throws(() => validateCoverPng(buildSolidA4Png(255, 255, 255)), /PNG kapak zemini onaylı ana lacivert değil/);
-  assert.throws(() => validateCoverPng(buildSolidA4Png(0, 48, 135)), /onaylı yedigen çizgi rengi bulunamadı/);
-  const buildRgbaCoverPng = (alpha, teal = [7, 119, 128]) => {
+  assert.throws(() => validateCoverPng(buildSolidA4Png(255, 255, 255)), /PNG kapak bandı onaylı renkte değil/);
+  assert.throws(() => validateCoverPng(buildSolidA4Png(0, 48, 135)), /PNG kapak künye alanı onaylı renkte değil/);
+  const buildRgbaCoverPng = (alpha, teal = [0x6a, 0xad, 0xb3]) => {
     const width = 210;
     const height = 297;
     const raw = Buffer.alloc(height * (1 + width * 4));
@@ -2593,9 +2573,7 @@ test('şablon: PNG kapağın görüntü verisi, parça bütünlüğü ve onaylı
       const start = y * (1 + width * 4);
       raw[start] = 0;
       for (let x = 0; x < width; x += 1) {
-        let [r, g, b] = [0, 48, 135];
-        if (y === 10) [r, g, b] = teal;
-        else if (y === 20) [r, g, b] = [255, 86, 32];
+        const [r, g, b] = coverRow(y, height, teal);
         raw[start + 1 + x * 4] = r;
         raw[start + 1 + x * 4 + 1] = g;
         raw[start + 1 + x * 4 + 2] = b;
@@ -2616,7 +2594,7 @@ test('şablon: PNG kapağın görüntü verisi, parça bütünlüğü ve onaylı
   };
   validateCoverPng(buildRgbaCoverPng(255));
   assert.throws(() => validateCoverPng(buildRgbaCoverPng(255, [0, 120, 33])), /onaylı yedigen çizgi rengi bulunamadı/);
-  assert.throws(() => validateCoverPng(buildRgbaCoverPng(0)), /PNG kapak zemini onaylı ana lacivert değil/);
+  assert.throws(() => validateCoverPng(buildRgbaCoverPng(0)), /PNG kapak bandı onaylı renkte değil/);
 });
 
 // ------------------------------------------------------------------ rapor model rolleri

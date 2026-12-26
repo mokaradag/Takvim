@@ -39,9 +39,14 @@ const ref = (gonderge) => ({ tur: 'gonderge', gonderge });
 // Word metin alanı genişliği (reportDocx.js ile aynı): grafik genişlik oranı bu değere göre ölçülür.
 const TEXT_WIDTH_EMU = 5731510;
 
-/** WCAG 2.x göreli parlaklık ve karşıtlık oranı (#rrggbb ya da rrggbb). */
+/** WCAG 2.x göreli parlaklık ve karşıtlık oranı (onaltılık veya RGB). */
 function luminance(hex) {
-  const value = hex.replace('#', '');
+  const rgb = hex.match(/^rgb\((\d+) (\d+) (\d+)\)$/u);
+  const value = rgb ? rgb.slice(1).map((part) => {
+    assert.ok(Number(part) <= 255);
+    return Number(part).toString(16).padStart(2, '0');
+  }).join('') : hex.replace('#', '');
+  assert.match(value, /^[a-f\d]{6}$/iu);
   const channel = (offset) => {
     const c = parseInt(value.slice(offset, offset + 2), 16) / 255;
     return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -363,10 +368,10 @@ test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır;
       assert.equal([...parts.keys()].some((name) => /vbaProject|activeX|oleObject|externalLink/iu.test(name)), false);
       assert.equal(parts.has('word/charts/chart1.xml'), false, 'Şekil 1 Word\'e de yazılmaz');
       const documentXml = parts.get('word/document.xml').toString('utf8');
-      const bar = documentXml.match(/<w:tbl><w:tblPr><w:tblW w:w="1966" w:type="dxa"\/>[\s\S]*?<\/w:tbl>/u)?.[0];
+      const bar = documentXml.match(/<w:tbl><w:tblPr><w:tblW w:w="1976" w:type="dxa"\/>[\s\S]*?<\/w:tbl>/u)?.[0];
       assert.ok(bar, 'Dört açılış kartında dağılım çubuğu hücre iç genişliğine sığmalı.');
-      assert.deepEqual([...bar.matchAll(/<w:gridCol w:w="(\d+)"/gu)].map(([, width]) => Number(width)), [393, 1573]);
-      assert.deepEqual([...bar.matchAll(/<w:tcW w:w="(\d+)"/gu)].map(([, width]) => Number(width)), [393, 1573]);
+      assert.deepEqual([...bar.matchAll(/<w:gridCol w:w="(\d+)"/gu)].map(([, width]) => Number(width)), [395, 1581]);
+      assert.deepEqual([...bar.matchAll(/<w:tcW w:w="(\d+)"/gu)].map(([, width]) => Number(width)), [395, 1581]);
       const extents = [...documentXml.matchAll(/<w:drawing>[\s\S]*?<\/w:drawing>/gu)].map(([xml]) => xml)
         .filter((xml) => /r:id="rIdBilesenGrafik\d*"/u.test(xml)).map((xml) => Number(xml.match(/<wp:extent cx="(\d+)"/u)[1]));
       assert.equal(extents.length, charts.length);
@@ -456,7 +461,8 @@ test('grafik uygunluğu ve tekrarsızlık: her küme tek yazım çağrısıdır;
           assert.ok(visible.some((line) => line.includes(`${shares[0].etiket} · Toplam ${shares[0].toplam}`)));
         }
         assert.match(following[0] ?? '', / SEQ Şekil /u, `${chart.veri.cizim}: şekil başlığı çizimi izler`);
-        assert.ok(following.length >= 2, `${chart.veri.cizim}: başlık ve kaynak notu şekli izler`);
+        const note = composition.reportComponentSourceNote(chart, composition.reportPartialMeasureRefs(view.kanitlar), view.kompozisyon.rapor);
+        if (note) assert.ok(visible.includes(note), `${chart.veri.cizim}: not şekil başlığını izler`);
         const inset = Math.round((9026 * (1 - genislik)) / 2);
         for (const xml of following) {
           if (inset) assert.ok(xml.includes(`<w:ind w:left="${inset}" w:right="${inset}"/></w:pPr>`), `${chart.veri.cizim}: ${boyut} başlık ve not girintisi`);

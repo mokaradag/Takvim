@@ -5,39 +5,35 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../components/icons';
 import { Spinner } from '../../components/Loader';
 import { SearchableSelect } from '../../components/SearchableSelect';
-import { REL_TYPES } from '../../scheduling/dependencies';
 import { PRIORITIES, resolvePriority } from '../../domain/constants/index.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
-import { diffDays, fmt, parseDate, today } from '../../scheduling/dates';
+import { diffDays, parseDate } from '../../scheduling/dates';
 import { getTaskCalendarWarnings } from '../../scheduling/calendarWarnings';
 import { resolveTaskCalendar } from '../../scheduling/calendars';
-import { calculatePlannedDurationDays } from '../../scheduling/plans/index.js';
 import { projectColorVar } from '../../lib/colors';
-import { Avatar, PriorityIcon, StatusIcon } from '../../components/ui';
+import { Avatar, PriorityIcon } from '../../components/ui';
 import { TaskKeyword } from '../../components/TaskKeyword';
-import { InfoButton } from '../../components/ui-extras';
-import { useAllProjects, useCalendars, useTaskPrimaryBaseline } from '../../state/hooks';
+import { useAllProjects, useCalendars } from '../../state/hooks';
 import { OutlookCalendarAction } from '../outlook/OutlookCalendarAction';
 import { TaskReminderButton } from '../reminders/TaskReminderButton';
 import { ScheduleChangeDialog } from '../schedule-change/ScheduleChangeDialog.jsx';
 import { scheduleDifferenceSummary, requestDates } from '../schedule-change/scheduleChangePresentation.js';
 import { ExternalAssigneePicker } from '../assignment-coordination/ExternalAssigneePicker.jsx';
+import { NO_ASSIGNMENT_REQUEST } from '../assignment-coordination/useAssignmentRequestDraft.js';
 import { AssigneeMailToggle } from '../assignment-coordination/AssigneeMailToggle.jsx';
-import { RecurrenceEditor } from './RecurrenceEditor.jsx';
-import { RelEditor } from './RelEditor.jsx';
 import { TaskCreatorByline } from './TaskCreatorByline.jsx';
-import { TaskDateStrip } from './TaskDateStrip.jsx';
 import { TaskTagSelect } from './TaskTagSelect.jsx';
 import { TaskStepper, TaskWindow, TaskWindowColumns } from './TaskWindow.jsx';
 import { planDetailsSummary } from './planDetailsSummary.js';
-import { milestonePatch } from './taskDateStrip.js';
-import { CalendarWarnings, DateField, Field, Section, ToggleField } from './taskFields.jsx';
+import { CalendarWarnings, DateField, Field, PlanDetailsToggle, Section, ToggleField } from './taskFields.jsx';
+import { DatesSection, RecurrenceSection, RelationsSection, StatusControl, WorkSection, isMilestone, milestoneTogglePatch } from './taskPlanSections.jsx';
 import { useTaskEditorFields } from './useTaskEditorFields.jsx';
 
 /**
- * Görev penceresi: başlık, özellikler ve plan. Yan sayfa, ortada pencere ve
- * bölünmüş biçim aynı alanları, aynı yetkiyi ve aynı taslağı kullanır; yalnızca
- * yerleşim değişir (bkz. TaskWindow.jsx).
+ * Kayıtlı görevin penceresi: başlık, özellikler ve plan. Yan sayfa, ortada
+ * pencere ve bölünmüş biçim aynı alanları, aynı yetkiyi ve aynı taslağı
+ * kullanır; yalnızca yerleşim değişir (bkz. TaskWindow.jsx). Yeni görev
+ * TaskComposer ile açılır.
  */
 export function TaskDrawer({
   task,
@@ -60,14 +56,10 @@ export function TaskDrawer({
   hasUnsavedChanges = false,
   saveError = null,
   onUpdateRelatedTask = null,
-  isCreating = false,
   onSave = null,
   generateSeries = false,
   onPrepareSeries = null,
-  creatorFallback = null,
-  initialNotifyAssignees = false,
   restoreFocusRef,
-  selfOnly = false,
   planDetailsOpen = true,
   onPlanDetailsChange = null,
   layout = 'yan',
@@ -76,22 +68,11 @@ export function TaskDrawer({
   onStep = null,
   onOpenTask = null,
   onRevert = null,
-  onRequestDraftChange = null
+  requestDraft = NO_ASSIGNMENT_REQUEST,
+  onRequestDraftChange = () => {}
 }) {
   const projects = useAllProjects();
   const calendars = useCalendars();
-  const { baseline, snapshot: baselineSnapshot } = useTaskPrimaryBaseline(task.id);
-  // Üretilmiş yinelemelerin DEĞİŞMEZ seri kimlikleri. Sayı tek başına yetmez:
-  // panel kaç yinelemenin daha oluşacağını söyleyebilmek için hangi günlerin
-  // zaten kalıcılaştığını bilmek zorundadır.
-  const occurrenceDates = useMemo(() => new Set(tasks
-    .filter((item) => item.recurrenceParentId === task.id)
-    .map((item) => item.recurrenceOccurrenceDate || item.plannedStart)
-    .filter(Boolean)), [tasks, task.id]);
-  const occurrenceCount = useMemo(
-    () => tasks.filter((item) => item.recurrenceParentId === task.id).length,
-    [tasks, task.id]
-  );
   const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
   const [wbsAdvisory, setWbsAdvisory] = useState(null);
   const [tab, setTab] = useState('genel');
@@ -125,16 +106,9 @@ export function TaskDrawer({
     selectedAssignees, hiddenAssigneeCount, personOptions, lastAssigneeLocked, assignmentRequests,
     changeProject, addAssignee, addDirectoryAssignee, removeAssignee
   } = useTaskEditorFields({
-    task, savedTask, tasks, isCreating, canManageAssignees, canChooseWbs,
+    task, savedTask, tasks, canManageAssignees, canChooseWbs, requestDraft, onRequestDraftChange,
     onUpdate: (_taskId, patch) => save(patch)
   });
-  // Bekleyen atama talebi de kaydedilmemiş değişikliktir: göreve geçiş ve sayfa
-  // yenilemesi onu sormadan atmaz.
-  const requestPending = assignmentRequests.requested.length > 0;
-  useEffect(() => {
-    onRequestDraftChange?.(requestPending);
-    return () => onRequestDraftChange?.(false);
-  }, [onRequestDraftChange, requestPending]);
   const calendarWarnings = useMemo(
     () => getTaskCalendarWarnings(local, { projects, calendars }),
     [local, projects, calendars]
@@ -158,11 +132,11 @@ export function TaskDrawer({
   );
 
   // İsteğe bağlı e-posta bildirimi bu kayıt işlemine aittir; kalıcı bir tercih oluşturmaz.
-  const [notifyAssignees, setNotifyAssignees] = useState(initialNotifyAssignees);
+  const [notifyAssignees, setNotifyAssignees] = useState(false);
 
   const dismiss = () => {
     if (wbsAdvisory || isSaving) return;
-    if ((isCreating || hasUnsavedChanges) && !window.confirm('Kaydedilmemiş değişikliklerden vazgeçilsin mi?')) return;
+    if (hasUnsavedChanges && !window.confirm('Kaydedilmemiş değişikliklerden vazgeçilsin mi?')) return;
     onClose();
   };
   const primaryAction = (wbsId = local.wbsId) => onSave?.({ ...local, wbsId, task: titleDraft.trim() }, {
@@ -180,10 +154,9 @@ export function TaskDrawer({
   };
   const requestSave = () => {
     if (isSaving || !titleValid || !datesValid()) return;
-    // Plan ayrıntıları kapalıyken iş paketi alanı görünmez ve sorulmaz: yeni görev
-    // projenin kök düzeyinde açılır, kayıtlı görevin iş paketi olduğu gibi kalır.
-    if (!planVisible) primaryAction(isCreating ? wbsAdvisoryRoot ?? local.wbsId : local.wbsId);
-    else if (advisoryScope) setWbsAdvisory(advisoryScope);
+    // Plan ayrıntıları kapalıyken iş paketi alanı görünmez ve sorulmaz: görevin iş
+    // paketi olduğu gibi kalır.
+    if (planVisible && advisoryScope) setWbsAdvisory(advisoryScope);
     else primaryAction();
   };
   const closeAdvisory = () => {
@@ -207,42 +180,17 @@ export function TaskDrawer({
   const today_ = parseDate(useTodayKey(taskCalendar.timezone));
   const activePriority = resolvePriority(local.priority);
   const overdue = local.status !== 'done' && local.targetFinish && diffDays(local.targetFinish, today_) < 0;
-  const milestone = Boolean(local.milestone || local.isMilestone);
+  const milestone = isMilestone(local);
   // Ortadaki pencerede plan alanları kendi sekmesindedir; aç/kapa satırı gerekmez.
   const tabbed = layout === 'orta';
   const planVisible = planDetailsOpen || tabbed;
   const wbsNode = local.wbsId ? allWbs.find((node) => node.id === local.wbsId && node.parentId != null) : null;
-  // Kayıtlı süre, tarihler değişene kadar geçerlidir; sonra kayıtla aynı kuralla hesaplanır.
-  const planMoved = local.projectId !== savedTask.projectId || local.plannedStart !== savedTask.plannedStart || local.plannedFinish !== savedTask.plannedFinish || milestone !== Boolean(savedTask.milestone || savedTask.isMilestone);
-  const duration = planMoved ? calculatePlannedDurationDays({ ...local, milestone }, { projects, calendars }) : local.plannedDurationDays;
-  const overrun = local.status !== 'done' && local.plannedFinish && local.targetFinish ? diffDays(local.plannedFinish, local.targetFinish) : 0;
-  const drift = baselineSnapshot?.plannedFinish && local.plannedFinish ? diffDays(local.plannedFinish, baselineSnapshot.plannedFinish) : null;
   const savedDataOnly = (action) => (isSaving ? 'Kayıt işlemi sürüyor.' : hasUnsavedChanges ? `${action} değişiklikleri Kaydet ile kaydedin.` : null);
 
   const properties = (
     <>
       <Field label="Durum">
-        <div className="seg is-wide" role="group" aria-label="Görev durumu">
-          {[
-            ['todo', 'Yapılacak', 'todo'],
-            ['in_progress', 'Devam ediyor', 'progress'],
-            ['done', 'Tamamlandı', 'done']
-          ].filter(([id]) => !milestone || id !== 'in_progress').map(([id, label, tone]) => {
-            const isActive = (local.status || 'todo') === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={isActive}
-                className={isActive ? 'active' : ''}
-                onClick={() => save({ status: id })}
-                style={{ '--segment-ink': `var(--status-${tone}-ink)` }}
-              >
-                <StatusIcon id={id} size={13} /> {label}
-              </button>
-            );
-          })}
-        </div>
+        <StatusControl task={local} onChange={save} />
       </Field>
 
       <Field label="Öncelik">
@@ -320,7 +268,7 @@ export function TaskDrawer({
       {/* HEDEF bitiş ayrı yetkiyle korunur: sorumlu kendi plan
           tarihlerini yönetir ama taahhüt edilen hedefi yalnızca görev
           oluşturucusu ya da tam proje yetkisi değiştirebilir. */}
-      <DateField label="Termin (hedef bitiş)" value={local.targetFinish} onChange={(v) => save({ targetFinish: v })} accent={overdue ? 'var(--status-overdue-ink)' : null} nullable={!selfOnly} disabled={!canEditTargetFinish} />
+      <DateField label="Termin (hedef bitiş)" value={local.targetFinish} onChange={(v) => save({ targetFinish: v })} accent={overdue ? 'var(--status-overdue-ink)' : null} nullable disabled={!canEditTargetFinish} />
       {pendingScheduleRequest && (
         <div className="schedule-pending-indicator">
           <Icons.Clock size={13} />
@@ -367,7 +315,7 @@ export function TaskDrawer({
           searchPlaceholder="Proje kodu, adı veya türüyle ara"
           maxVisible={60}
           compact
-          disabled={!isCreating && !canManageStructure}
+          disabled={!canManageStructure}
         />
       </Field>
 
@@ -382,15 +330,10 @@ export function TaskDrawer({
           // takvim yetkisi ileride daraltılırsa denetimin sessizce
           // atlanmasını engeller.
           disabled={!canControlSchedule}
-          onChange={(next) => save(next
-            // Yedek gün `milestonePatch` içindedir: buradaki `today()`
-            // truthy bir `Date` üretip o yedeği atlıyor, tarihsiz bir
-            // görevde sunucuya ISO metin yerine `Date` gidiyordu.
-            ? milestonePatch(local.plannedStart || local.targetFinish)
-            : { milestone: false, isMilestone: false })}
+          onChange={(next) => save(milestoneTogglePatch(local, next))}
         />
       )}
-      <TaskCreatorByline task={task} people={people} fallback={creatorFallback} />
+      <TaskCreatorByline task={task} people={people} />
     </>
   );
 
@@ -406,156 +349,18 @@ export function TaskDrawer({
     </Section>
   );
 
+  const shared = { task: local, savedTask, isSaving, onChange: save };
   const dates = planVisible && (
-    <Section
-      title="Tarihler"
-      note={<>
-        {milestone ? 'Kilometre taşı' : `Planlanan süre ${duration ?? '—'} çalışma günü`}
-        {overrun > 0 && <b> · plan termini {overrun} gün aşıyor</b>}
-      </>}
-    >
-      <TaskDateStrip task={local} calendar={taskCalendar} baseline={baselineSnapshot} onChange={canControlSchedule && !isSaving ? save : null} />
-      <div className="task-date-grid">
-        <DateField
-          label={milestone ? 'Kilometre taşı tarihi' : 'Planlanan başlangıç'}
-          value={local.plannedStart}
-          onChange={(v) => save(milestone ? milestonePatch(v) : { plannedStart: v })}
-          maxDate={milestone ? '' : local.plannedFinish}
-          disabled={!canControlSchedule}
-        />
-        {/* Kilometre taşı SIFIR süreli tek bir gündür: bitiş alanı
-            başlangıcı izler ve ayrıca düzenlenmez. */}
-        {!milestone && <DateField label="Planlanan bitiş" value={local.plannedFinish} onChange={(v) => save({ plannedFinish: v })} minDate={local.plannedStart} disabled={!canControlSchedule} />}
-        {milestone ? (
-          <DateField
-            label="Gerçekleşen tarih"
-            value={local.actualFinish}
-            onChange={(date) => save({ actualFinish: date || null })}
-            nullable
-          />
-        ) : (
-          <>
-            <DateField
-              label="Gerçekleşen başlangıç"
-              value={local.actualStart}
-              onChange={(v) => save({ actualStart: v })}
-              maxDate={local.actualFinish}
-              nullable
-              allowEmpty={!local.actualFinish}
-            />
-            <DateField
-              label="Gerçekleşen bitiş"
-              value={local.actualFinish}
-              onChange={(v) => save({ actualFinish: v })}
-              minDate={local.actualStart}
-              nullable
-            />
-          </>
-        )}
-      </div>
-      {baselineSnapshot && (
-        <p className="task-note">
-          Baz plan · {baseline?.name || 'Birincil baz plan'}: <b>{fmt(baselineSnapshot.plannedStart, 'dd MMM yyyy')} – {fmt(baselineSnapshot.plannedFinish, 'dd MMM yyyy')}</b>
-          {baselineSnapshot.plannedDurationDays != null && `, ${baselineSnapshot.plannedDurationDays} gün`}
-          {drift != null && (drift ? `. Plan ${Math.abs(drift)} gün ${drift > 0 ? 'geriye kaydı' : 'öne alındı'}.` : '. Sapma yok.')}
-        </p>
-      )}
-      <CalendarWarnings warnings={calendarWarnings.filter((warning) => warning.field !== 'targetFinish')} />
-    </Section>
+    <DatesSection {...shared} projects={projects} calendars={calendars} calendar={taskCalendar} warnings={calendarWarnings} canControlSchedule={canControlSchedule} />
   );
-
-  // Yapılacak'a dönüş kayıtta ilerlemeyi sıfırlar; ara değer yazdırmak ekranı kayıttan ayırırdı.
-  const resetsProgress = local.status === 'todo' && (savedTask.status || 'todo') !== 'todo';
   const progress = planVisible && (
-    <div className="task-section task-pair">
-      <Field label="İş paketi (WBS)">
-        <SearchableSelect
-          value={local.wbsId || ''}
-          ariaLabel="İş dağılım ağacı (WBS)"
-          buttonRef={wbsButtonRef}
-          options={wbsOptions}
-          onChange={(wbsId) => save({ wbsId: wbsId || null })}
-          placeholder="WBS seçilmedi"
-          searchPlaceholder="WBS kodu veya adıyla ara"
-          emptyText="Bu projede dağılım düğümü bulunamadı."
-          disabled={!canChooseWbs || !local.projectId || wbsOptions.length === 0}
-          maxVisible={60}
-          compact
-        />
-      </Field>
-      {!milestone && (
-        <Field label={<>İlerleme <b className="tabular">%{local.progress || 0}</b></>}>
-          <input
-            type="range" min={0} max={100} step={5}
-            aria-label="İlerleme"
-            disabled={local.status === 'done' || resetsProgress}
-            title={resetsProgress ? 'Yapılacak durumuna dönen görevin ilerlemesi %0 olur' : undefined}
-            value={local.progress || 0}
-            onChange={(e) => save({ progress: parseInt(e.target.value) })}
-          />
-        </Field>
-      )}
-    </div>
+    <WorkSection {...shared} wbsOptions={wbsOptions} canChooseWbs={canChooseWbs} wbsButtonRef={wbsButtonRef} />
   );
-
   const recurrence = planVisible && canManageRecurrence && (
-    <Section
-      title="Tekrar"
-      info={
-        <InfoButton title="Tekrarlayan görev" icon={<Icons.Clock size={12} />}>
-          <p>Uzun süre boyunca aynı işin düzenli olarak yinelendiği durumlar için tekrar kuralı tanımlayın.</p>
-          <div className="rt-sep" />
-          <p>Kural, takvim uygulamalarının ortak standardı olan <strong>RFC 5545 RRULE</strong> biçiminde saklanır;
-            dışa aktarıldığında başka bir sisteme olduğu gibi taşınabilir.</p>
-          <div className="rt-sep" />
-          <div className="rt-row"><span className="rt-label">Şablon</span><span className="rt-val">Kuralı taşıyan görev</span></div>
-          <div className="rt-row"><span className="rt-label">Yineleme</span><span className="rt-val">Üretilen sıradan görev</span></div>
-          <div className="rt-foot"><Icons.Sparkle size={11} /> Yinelemeler tek tek ilerletilebilir ve düzenlenebilir.</div>
-        </InfoButton>
-      }
-    >
-      <RecurrenceEditor
-        task={local}
-        calendar={taskCalendar}
-        occurrenceCount={occurrenceCount}
-        occurrenceDates={occurrenceDates}
-        onChange={(recurrence, alignment) => save(alignment
-          ? { recurrence, ...alignment }
-          : { recurrence })}
-        onGenerate={onPrepareSeries}
-        isSaving={isSaving}
-      />
-    </Section>
+    <RecurrenceSection {...shared} tasks={tasks} calendar={taskCalendar} onPrepareSeries={onPrepareSeries} />
   );
-
   const relations = planVisible && canManageStructure && (
-    <Section
-      title="İlişkiler"
-      info={
-        <InfoButton title="Görev ilişkileri" icon={<Icons.Link size={12} />}>
-          <p><strong>Bağımlılık tipleri ve lead/lag:</strong></p>
-          <div className="rt-sep" />
-          {Object.values(REL_TYPES).map((rt) => (
-            <div key={rt.code} className="rel-type-info">
-              <strong>{rt.name} ({rt.code})</strong>
-              <span>{rt.description}</span>
-            </div>
-          ))}
-          <div className="rt-sep" />
-          <p>Pozitif değer gecikme (lag), negatif değer öne çekme (lead) oluşturur. Gün, hafta veya ay birimi seçilebilir.</p>
-        </InfoButton>
-      }
-    >
-      <RelEditor
-        key={local.projectId}
-        task={local}
-        tasks={tasks}
-        wbs={allWbs}
-        onChange={(deps) => save({ deps })}
-        onUpdateTask={onUpdateRelatedTask}
-        onOpenTask={isCreating || isSaving ? null : onOpenTask}
-      />
-    </Section>
+    <RelationsSection {...shared} tasks={tasks} wbs={allWbs} onUpdateRelatedTask={onUpdateRelatedTask} onOpenTask={isSaving ? null : onOpenTask} />
   );
 
   const main = tabbed ? (
@@ -567,19 +372,12 @@ export function TaskDrawer({
   ) : (
     <>
       {notes}
-      {/* Planlama alanları tek bölümde toplanır. Kapalıyken kayıtlı değerler
-          özet satırında okunur; hiçbiri sıfırlanmaz ya da gizlice değişmez. */}
-      <button
-        type="button"
-        className={`plan-details-toggle${planDetailsOpen ? ' is-open' : ''}`}
-        aria-expanded={planDetailsOpen}
-        aria-controls="gorev-plan-ayrintilari"
-        onClick={() => datesValid() && onPlanDetailsChange?.(!planDetailsOpen)}
-      >
-        <Icons.ChevronRight size={14} aria-hidden="true" />
-        <span className="plan-details-title">Plan ayrıntıları</span>
-        {!planDetailsOpen && <span className="plan-details-summary">{planDetailsSummary(local, allWbs)}</span>}
-      </button>
+      <PlanDetailsToggle
+        open={planDetailsOpen}
+        controls="gorev-plan-ayrintilari"
+        summary={planDetailsSummary(local, allWbs)}
+        onToggle={() => datesValid() && onPlanDetailsChange?.(!planDetailsOpen)}
+      />
       {planDetailsOpen && <div className="plan-details" id="gorev-plan-ayrintilari">{dates}{progress}{recurrence}{relations}</div>}
     </>
   );
@@ -644,26 +442,26 @@ export function TaskDrawer({
 
         {saveError && <div className="drawer-save-error" role="alert">{saveError}</div>}
         <footer className="task-window-foot">
-          {!isCreating && canDelete && (
+          {canDelete && (
             <button type="button" className="icon-btn is-danger" aria-label="Görevi sil" title="Görevi sil" disabled={isSaving} onClick={() => { if (confirm('Görev silinsin mi?')) onDelete(task.id); }}>
               <Icons.Trash size={16} />
             </button>
           )}
           {/* Hatırlatma eylemi silme eyleminin YANINDA durur; görevi değiştirmez. */}
-          {!isCreating && <TaskReminderButton task={task} size={30} disabledReason={savedDataOnly('Hatırlatma göndermeden önce')} />}
+          <TaskReminderButton task={task} size={30} disabledReason={savedDataOnly('Hatırlatma göndermeden önce')} />
           {/* Outlook eylemi görev DÜZENLEME yetkisi gerektirmez; kaydedilmemiş
               değişiklik varken kapalıdır ki davet eski veriyle gitmesin. */}
-          {!isCreating && <OutlookCalendarAction task={task} disabledReason={savedDataOnly("Outlook'a eklemeden önce")} />}
-          {!isCreating && canProposeSchedule && (
+          <OutlookCalendarAction task={task} disabledReason={savedDataOnly("Outlook'a eklemeden önce")} />
+          {canProposeSchedule && (
             <button type="button" className="btn sm schedule-propose-button" onClick={() => setScheduleDialogOpen(true)}>
               <Icons.Calendar size={13} /> {pendingScheduleRequest ? 'Öneriyi değiştir' : 'Yeni tarih öner'}
             </button>
           )}
           <span className="task-window-save">
             <AssigneeMailToggle checked={notifyAssignees} disabled={isSaving} onChange={setNotifyAssignees} />
-            {!isCreating && hasUnsavedChanges && onRevert && (
-              <button type="button" className="btn ghost" disabled={isSaving} onClick={() => { assignmentRequests.reset(); setNotifyAssignees(false); setRevision((value) => value + 1); onRevert(); }}>
-                Değişiklikleri geri al
+            {hasUnsavedChanges && onRevert && (
+              <button type="button" className="btn ghost" disabled={isSaving} onClick={() => { setNotifyAssignees(false); setRevision((value) => value + 1); onRevert(); }}>
+                <Icons.Undo size={14} aria-hidden="true" /> Değişiklikleri geri al
               </button>
             )}
             <button type="button" ref={saveButtonRef} className="btn primary" onClick={requestSave} disabled={isSaving || !titleValid} aria-busy={isSaving}>

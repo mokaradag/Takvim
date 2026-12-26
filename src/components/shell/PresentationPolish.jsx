@@ -4,8 +4,6 @@
 export function PresentationPolish() {
   return (
     <style jsx global>{`
-      .chart-line,
-      .chart-dot,
       .card svg line,
       .card svg polyline,
       .card svg circle {

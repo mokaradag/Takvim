@@ -6,8 +6,9 @@ import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientCompo
 
 const { contentClassName, navigationItems } = await import('../src/components/shell/navigation.js');
 const { DashboardView } = await import('../src/features/dashboard/DashboardView.jsx');
-const { ReportsView, PerformanceReportsView } = await import('../src/features/reports/ReportsView.jsx');
-const { TaskActivitiesView } = await import('../src/features/reports/TaskActivitiesView.jsx');
+const { ReportsView } = await import('../src/features/reports/ReportsView.jsx');
+const { TaskActivitiesView } = await import('../src/features/reports/activities/TaskActivitiesView.jsx');
+const { ActivityLedger } = await import('../src/features/reports/activities/ActivityLedger.jsx');
 const { ScheduleRequestsView } = await import('../src/features/schedule-change/ScheduleRequestsView.jsx');
 const { RequestDesk } = await import('../src/features/schedule-change/RequestDesk.jsx');
 const { RequestTable } = await import('../src/features/schedule-change/RequestList.jsx');
@@ -15,7 +16,7 @@ const { AssignmentCoordinationView } = await import('../src/features/assignment-
 const { DateRangeFilter } = await import('../src/components/DateRangeFilter.jsx');
 const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-const css = postcss.parse(read('src/app/styles/features.css') + read('src/app/styles/requests.css'));
+const css = postcss.parse(['features', 'requests', 'reports'].map((name) => read(`src/app/styles/${name}.css`)).join('\n'));
 function declaration(selector, property) {
   let value;
   css.walkRules(selector, (rule) => rule.walkDecls(property, (decl) => { value = decl.value; }));
@@ -27,7 +28,7 @@ function state(t) {
   t.after(() => { delete globalThis[CLIENT_STATE]; });
 }
 
-test('Özet başlık alanını kaldırır; Özet ve Performans filtreleri yapışkandır', (t) => {
+test('Ana sayfanın süzgeci ve Raporlar şeridi yapışkandır; dar ya da kısa görünümde rapor şeridi sayfayla kayar', (t) => {
   state(t);
   const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   globalThis.document = new EventTarget();
@@ -35,12 +36,20 @@ test('Özet başlık alanını kaldırır; Özet ve Performans filtreleri yapı�
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
     else delete globalThis.document;
   });
-  for (const Component of [DashboardView, PerformanceReportsView]) {
-    const view = mountComponent(Component, {});
-    assert.equal(findElement(view.output, (node) => node.type === DateRangeFilter).props.sticky, true);
-    assert.equal(findElement(view.output, (node) => node.props?.title === 'Genel bakış'), null);
-    view.unmount();
-  }
+  const home = mountComponent(DashboardView, {});
+  assert.equal(findElement(home.output, (node) => node.type === DateRangeFilter).props.sticky, true);
+  home.unmount();
+  const reports = mountComponent(ReportsView, {});
+  const bar = findElement(reports.output, (node) => node.props?.className === 'report-bar workspace-sticky');
+  // Sekmeler ile dönem süzgeci aynı şerittedir; ikinci bir yapışkan katman ve ölçüm yoktur.
+  assert.ok(findElement(bar, (node) => node.props?.role === 'tablist'));
+  assert.equal(findElement(bar, (node) => node.type === DateRangeFilter).props.sticky, undefined);
+  reports.unmount();
+  const release = [];
+  css.walkAtRules('media', (media) => media.walkRules('.report-bar.workspace-sticky', (rule) => release.push([media.params, rule.toString()])));
+  assert.equal(release.length, 1);
+  assert.match(release[0][0], /width <= 900px.*height <= 620px/);
+  assert.match(release[0][1], /position: static/);
   const provider = mountComponent(TaskOrganizationFilterProvider, {});
   const context = provider.output.type._context;
   const previous = context._currentValue;
@@ -50,7 +59,6 @@ test('Özet başlık alanını kaldırır; Özet ve Performans filtreleri yapı�
   assert.ok(filter.output.props.className.split(' ').includes('workspace-sticky'));
   assert.equal(declaration('.workspace-sticky', 'position'), 'sticky');
   assert.equal(declaration('.workspace-sticky', 'top'), '0');
-  assert.equal(declaration('.stagger > .workspace-sticky', 'animation'), 'none');
 });
 
 test('plan görünümlerinin sekmeleri kaydırılan içeriğin dışında durur', () => {
@@ -68,38 +76,41 @@ test('Görev Hareketleri yalnız etkin paneli esnetir ve satırlar için kaydır
   findElement(reports.output, (node) => node.props?.id === 'report-tab-activities').props.onClick();
   reports.render();
   assert.equal(reports.output.props['data-report-tab'], 'activities');
-  assert.equal(findElement(reports.output, (node) => node.props?.id === 'report-panel-performance').props.hidden, true);
+  assert.equal(findElement(reports.output, (node) => node.props?.id === 'report-panel-analysis').props.hidden, true);
   assert.equal(findElement(reports.output, (node) => node.props?.id === 'report-panel-activities').props.hidden, false);
-  const view = mountComponent(TaskActivitiesView, {});
+  globalThis[CLIENT_STATE].session = { dataMode: 'actual' };
+  const scope = mountComponent(TaskActivitiesView, {});
+  t.after(() => scope.unmount());
+  const filters = mountComponent(scope.output.type, scope.output.props);
+  t.after(() => filters.unmount());
+  const view = mountComponent(filters.output.type, filters.output.props);
   t.after(() => view.unmount());
   const region = findElement(view.output, (node) => node.props?.role === 'region');
   assert.equal(region.props.tabIndex, 0);
   assert.ok(region.props.className.split(' ').includes('activity-scroll'));
-  const header = findElement(region, (node) => node.type === 'thead');
-  const body = findElement(region, (node) => node.type === 'tbody');
-  assert.ok(header && body);
   assert.equal(declaration('.activity-scroll', 'overflow'), 'auto');
   assert.equal(declaration('.activity-scroll', 'min-height'), 'var(--workspace-scroll-min)');
   // Kabuk içerik sınıfını gezinme KİMLİĞİNDEN üretir; rapor sayfasının kimliği
   // `rapor`'dur. Bağ kopar da sınıf başka bir adla üretilirse aşağıdaki CSS
   // kuralı hiçbir öğeyle eşleşmez ve tablo boş alan bırakır. Bu yüzden kimlik
   // ve seçici ayrı ayrı değil, kabuğun GERÇEK üreticisiyle birlikte denetlenir.
-  const reportsNavItem = navigationItems(true).find((item) => item.id === 'rapor');
+  const reportsNavItem = navigationItems().find((item) => item.id === 'rapor');
   assert.ok(reportsNavItem, 'rapor gezinme öğesi bulunmalıdır');
   assert.ok(contentClassName(reportsNavItem.id).split(' ').includes('content-rapor'));
   assert.match(read('src/components/shell/AppShell.jsx'), /className=\{contentClassName\(view\)\}/);
   assert.match(read('src/app/globals.css'), /\.content\s*\{[^}]*overflow:\s*auto/s);
   assert.notEqual(declaration('.content-rapor:has([data-report-tab="activities"])', 'overflow'), 'hidden');
-  assert.equal(declaration('.activity-table thead th', 'position'), 'sticky');
-  assert.equal(declaration('.activity-table', 'border-collapse'), 'separate');
-  assert.equal(declaration('.reports-module > [hidden]', 'display'), 'none');
+  assert.equal(declaration('.activity-day > h3', 'position'), 'sticky');
+  assert.equal(declaration('.activity-ledger thead th', 'position'), 'sticky');
+  assert.equal(declaration('.activity-ledger', 'border-collapse'), 'separate');
+  assert.equal(declaration('.reports-module > [hidden],\n.report-bar > [hidden]', 'display'), 'none');
 });
 
 test('Talepler bütün sekmelerinde Görev Hareketleri ile aynı tema tablosunu korur', (t) => {
   state(t);
   globalThis[CLIENT_STATE].session = { dataMode: 'actual' };
   const requests = mountComponent(ScheduleRequestsView, {});
-  const activities = mountComponent(TaskActivitiesView, {});
+  const activities = mountComponent(ActivityLedger, { items: [], columns: [], onOpenHistory() {} });
   t.after(() => { requests.unmount(); activities.unmount(); });
   const tabs = findElement(requests.output, (node) => node.props?.role === 'tablist').props.children;
   for (const tab of tabs) {

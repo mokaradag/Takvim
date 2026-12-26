@@ -21,9 +21,9 @@ test('rapor planı varsayılan ve özelleştirilmiş kurumsal ek başlığını 
   await withStudioStack({}, async ({ deps }) => {
     const config = { istek: { kapsam: { tur: 'ekip' } }, sunum: { gorseller: 'ayrintili' } };
     const defaultOptions = await loadStudioOptions({ deps });
-    assert.equal(defaultOptions.yapiBasliklari.appendixHeading, 'Ekler');
+    assert.equal(defaultOptions.yapiBasliklari.appendixHeading, 'Ek A. Kanıt paketindeki görevler');
     assert.equal(defaultOptions.yapiBasliklari.hasIndicatorCards, true);
-    assert.equal(structureReportPlan(config, 'ekip', defaultOptions.yapiBasliklari).at(-1).baslik, 'Ekler');
+    assert.equal(structureReportPlan(config, 'ekip', defaultOptions.yapiBasliklari).at(-1).baslik, 'Ek A. Kanıt paketindeki görevler');
 
     const style = structuredClone(await loadStudioStyle());
     style.yapi.bolumler.find(({ kimlik }) => kimlik === 'ekler').baslik = 'Görev Eki';

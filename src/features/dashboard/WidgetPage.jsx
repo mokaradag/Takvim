@@ -1,0 +1,84 @@
+'use client';
+import { useCallback, useMemo, useState } from 'react';
+import { useReportDetailRevision, useReportScopeKey } from '../../state/hooks/index.js';
+import { Icons } from '../../components/icons';
+import { KpiTaskModal } from './KpiTaskModal.jsx';
+import { WidgetBoard } from './WidgetBoard.jsx';
+import { resolveWidgetStyle } from './widgetStyles.js';
+import { WidgetWindow } from './widgets/WidgetCard.jsx';
+import { HomeProvider } from './widgets/parts.jsx';
+
+/**
+ * Bileşen panosu taşıyan sayfanın ortak gövdesi: sayfa başı, düzenleme düğmesi,
+ * pano, büyütülmüş bileşen ve bir sayının arkasındaki görev listesi.
+ *
+ * @param {object} props
+ * @param {object} props.data bileşenlerin ortak verisi; kararlı bir nesne olmalıdır
+ * @param {object} props.catalog bkz. widgetCatalog.js
+ * @param {string} props.page kataloğun sayfası; her sayfanın düzeni ayrı saklanır
+ * @param {React.ReactNode} props.head başlık ve sayfa seçimi; `useHome` ile aynı veriyi okuyabilir
+ */
+export function WidgetPage(props) {
+  return <WidgetScope key={useReportScopeKey()} {...props} />;
+}
+
+function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange, widgetStyle: stylePreference, onWidgetStyleChange }) {
+  const [editing, setEditing] = useState(false);
+  const [detail, setDetail] = useState(null);
+  const revision = useReportDetailRevision(detail?.ids);
+  const [enlarged, setEnlarged] = useState(null);
+  const widgetStyle = resolveWidgetStyle(stylePreference);
+  const openDetail = useCallback((title, items, opener, pick = null) => {
+    setDetail({ revision, title, opener, pick, ids: new Set(items.map((task) => task.id)) });
+  }, [revision]);
+  if (detail && detail.revision !== revision) setDetail(null);
+  const board = useMemo(() => ({ ...data, widgetStyle, openDetail }), [data, widgetStyle, openDetail]);
+  const items = useMemo(() => catalog.layoutFor(layout, page), [catalog, layout, page]);
+  const selection = useMemo(
+    () => (detail ? detail.pick ? detail.pick(board, true) || [] : board.workspaceTasks.filter((task) => detail.ids.has(task.id)) : []),
+    [detail, board]
+  );
+
+  return (
+    <HomeProvider value={board}>
+      <header className="board-head">
+        {head}
+        <button type="button" className={`btn${editing ? ' primary' : ''}`} aria-pressed={editing} onClick={() => setEditing((value) => !value)}>
+          {editing ? <Icons.Check size={14} /> : <Icons.Edit size={14} />}{editing ? 'Bitti' : 'Düzenle'}
+        </button>
+      </header>
+      <WidgetBoard
+        key={page}
+        catalog={catalog}
+        views={views}
+        page={page}
+        items={items}
+        editing={editing}
+        onChange={(next) => onLayoutChange(catalog.storeLayout(layout, page, next))}
+        widgetStyle={widgetStyle}
+        onWidgetStyleChange={onWidgetStyleChange}
+        onEnlarge={(id, opener) => setEnlarged({ id, opener })}
+      />
+      {enlarged && (
+        <WidgetWindow
+          key={enlarged.id}
+          widget={catalog.widgetById(enlarged.id)}
+          view={views[enlarged.id]}
+          opener={enlarged.opener}
+          blocked={Boolean(detail)}
+          onClose={() => setEnlarged(null)}
+        />
+      )}
+      {detail && (
+        <KpiTaskModal
+          referenceDay={board.today}
+          title={selection.title ?? detail.title}
+          tasks={Array.isArray(selection) ? selection : selection.items}
+          onClose={() => setDetail(null)}
+          onOpenTask={board.openTask}
+          restoreFocusRef={detail.opener}
+        />
+      )}
+    </HomeProvider>
+  );
+}

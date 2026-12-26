@@ -73,12 +73,13 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
   const [organizationSelection, setOrganizationSelection] = useState(createEmptyOrgFilter);
   const [sort, setSort] = useState({ key: KPI_DEFAULT_SORT_KEY, dir: 'asc' });
   const [error, setError] = useState(null);
+  const resumeFocusRef = useRef(null);
   const selectedTask = useSelectedTask();
   const directory = useAllPeople();
   const organization = useTaskOrganizationFilter(tasks, directory, organizationSelection, setOrganizationSelection);
   const dialogRef = useRef(null);
   const searchRef = useRef(null);
-  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: searchRef, restoreFocusRef, onClose, blocked: Boolean(selectedTask) });
+  useModalFocusTrap({ resumeFocusRef, containerRef: dialogRef, initialFocusRef: searchRef, restoreFocusRef, onClose, enabled: !selectedTask });
   const projects = useMemo(() => [...new Map(tasks.map((task) => [String(task.projectId), task.proje || task.projectCode])).entries()], [tasks]);
   const people = useMemo(() => {
     const found = new Map();
@@ -200,7 +201,7 @@ export function KpiTaskModal({ title, tasks, onClose, onOpenTask, restoreFocusRe
   return (
     <div className="schedule-modal-layer kpi-modal-layer" hidden={Boolean(selectedTask)}>
       <button type="button" className="schedule-modal-backdrop" aria-label="Görev listesini kapat" tabIndex={-1} onClick={onClose} />
-      <section ref={dialogRef} className="kpi-task-modal" role="dialog" aria-modal="true" aria-labelledby="kpi-task-title" tabIndex={-1}>
+      <section onFocusCapture={(event) => { resumeFocusRef.current = event.target; }} ref={dialogRef} className="kpi-task-modal" role="dialog" aria-modal="true" aria-labelledby="kpi-task-title" tabIndex={-1}>
         <header className="kpi-task-head">
           <h2 id="kpi-task-title">{title}</h2>
           <p role="status">{narrowed ? `${tasks.length} görevin ${filtered.length} tanesi` : `${tasks.length} görev`}</p>

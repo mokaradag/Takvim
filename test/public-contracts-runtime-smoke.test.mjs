@@ -12,9 +12,9 @@ import { assertAppRepository } from '../src/data/contracts/appRepository.js';
 import { DEFAULT_CALENDAR } from '../src/scheduling/calendars/index.js';
 import { ACCENT_PRESETS } from '../src/lib/tweaksBootstrap.js';
 import { TWEAK_DEFAULTS } from '../src/lib/tweaks-defaults.js';
-import { navigationItems, PAGE_META } from '../src/components/shell/navigation.js';
+import { navigationAccess, navigationItems, PAGE_META } from '../src/components/shell/navigation.js';
 
-const NAV_ITEMS = navigationItems(true);
+const NAV_ITEMS = navigationItems(navigationAccess({ isSystemAdmin: true }, true));
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -182,6 +182,7 @@ test("sahte takvim varsayılan koleksiyonları eşlemek yerine kopyalar", () => 
 test("ince ayar varsayılanı uygulamanın tükettiği ayarları tam sunar", () => {
   assert.deepEqual(Object.keys(TWEAK_DEFAULTS).sort(), [
     'accent',
+    'activityView',
     'animations',
     'assistantDetail',
     'calLarge',
@@ -201,9 +202,11 @@ test("ince ayar varsayılanı uygulamanın tükettiği ayarları tam sunar", () 
     'planDetails',
     'planView',
     'projectView',
+    'reportLayout',
     'requestsView',
     'showArchivedProjects',
     'showEmblem',
+    'studioView',
     'taskWindow',
     'teamView',
     'theme',

@@ -135,14 +135,19 @@ test('ölçü çözümü: farklı proje kapsamları birleştirilmez, temsil edil
   }
 });
 
-test('paylaşılan notlar: kısmi görünürlükteki ölçü notta açıkça belirtilir; kart notu dönem ve proje kapsamını taşır', () => {
+test('paylaşılan notlar: kısmi görünürlük ve farklı ölçüm dönemi notta belirtilir; dayanak yazılmaz', () => {
   const partial = composition.reportPartialMeasureRefs(PKG.kanitlar);
   assert.deepEqual([...partial], ['E5']);
   const card = (ref) => ({ tur: 'gosterge_karti', kaynaklar: [ref], veri: { kartlar: [{ etiket: 'Ölçü', olcu: resolve({ tur: 'gonderge', gonderge: ref }).olcu }] } });
   assert.match(composition.reportComponentSourceNote(card('E5'), partial), /yalnızca yetkili görünür görevleri yansıtır/u);
-  assert.match(composition.reportComponentSourceNote(card('E5'), partial), /P-A \(2–8 Kasım 2026\)/u);
-  assert.doesNotMatch(composition.reportComponentSourceNote(card('E1'), partial), /görünür görev/u);
-  assert.equal(composition.reportMeasureNote(resolve({ tur: 'gonderge', gonderge: 'E5' }).olcu), '2–8 Kasım 2026 · P-A');
+  assert.equal(composition.reportComponentSourceNote(card('E1'), partial), '', 'söylenecek bir şey yoksa not yazılmaz');
+  const measure = resolve({ tur: 'gonderge', gonderge: 'E5' }).olcu;
+  const REPORT = { donem: measure.donem, veri_ani: '2026-11-09T08:30:00+03:00' };
+  assert.equal(composition.reportMeasureNote(measure), '2–8 Kasım 2026 · P-A');
+  assert.equal(composition.reportMeasureNote(measure, REPORT), 'P-A', 'rapor dönemi üst bilgide ve kaynak notundadır; kartta yinelenmez');
+  const chart = { tur: 'grafik', kaynaklar: ['E5'], veri: { baslik: 'Görevler', cizim: 'cubuk', seriler: [{ ad: 'Tamamlanan', noktalar: [{ etiket: 'P-A', olcu: measure }] }] } };
+  assert.match(composition.reportComponentSourceNote(chart), /^Ölçüm dönemi: 2–8 Kasım 2026\./u);
+  assert.equal(composition.reportComponentSourceNote(chart, new Set(), REPORT), '');
   assert.equal(composition.reportMeasureNote({ tur: 'bos' }), 'Yetkili kayıtlarda değer yok');
   // Stüdyo kanıt görünümündeki `kismi` işareti aynı kümeyi üretir.
   assert.deepEqual([...composition.reportPartialMeasureRefs([{ kimlik: 'E5', tur: 'olcu', kismi: true }, { kimlik: 'E1', tur: 'olcu', kismi: false }])], ['E5']);
@@ -228,9 +233,9 @@ test('bileşenli üretim: tek yazım çağrısı, v3 kompozisyonu, sekiz türün
     for (const block of blocks) {
       assert.equal(block.sahip, composition.REPORT_DATA_COMPONENTS.includes(block.tur) ? 'sunucu' : 'model', block.kimlik);
     }
-    // Serbest bileşenler anlatıdan hemen sonra, sabit sunucu bloklarından önce gelir.
+    // Öne çıkan tespit bölümün ilk cümlesidir; serbest bileşenler anlatıdan hemen sonra, kartlardan önce gelir.
     const opening = view.kompozisyon.bolumler.find((section) => section.kimlik === 'yonetici_degerlendirmesi');
-    assert.deepEqual(opening.bloklar.map((block) => block.icerik), ['anlati', 'bilesen', 'gosterge_kartlari', 'one_cikan_tespit']);
+    assert.deepEqual(opening.bloklar.map((block) => block.icerik), ['one_cikan_tespit', 'anlati', 'bilesen', 'gosterge_kartlari']);
     const cards = blocks.find((block) => block.tur === 'gosterge_karti');
     const evidence = evidenceOf(gateway.calls[0].messages);
     const value = (name) => evidence.kanitlar.find((item) => item.olcu === name && item.kapsam.length > 1).deger;
@@ -321,8 +326,8 @@ test('Word: onaylanan bileşenler dinamik tablo ve şekil numarası, yinelenen b
     assert.ok(texts.some((text) => /yalnızca yetkili görünür görevleri yansıtır/u.test(text)), 'kısmi görünürlük notu');
     const partialRefs = composition.reportPartialMeasureRefs(view.kanitlar);
     for (const block of freeBlocks(view).filter(composition.reportComponentHasMeasures)) {
-      const note = composition.reportComponentSourceNote(block, partialRefs, view.kompozisyon.rapor.donem, view.rapor.kapsam);
-      assert.ok(texts.includes(note), note);
+      const note = composition.reportComponentSourceNote(block, partialRefs, view.kompozisyon.rapor);
+      assert.ok(!note || texts.includes(note), note);
     }
     assert.ok((document.xml.match(/<w:tblHeader\/>/gu) ?? []).length >= 2, 'bileşen tablosu başlık satırını yineler');
     const componentTable = [...document.xml.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>/gu)].map((match) => match[0]).find((table) => table.includes('>Tamamlanan<'));
@@ -416,7 +421,7 @@ test('isteğe bağlı bileşen biçimleri: bozuk tablo yerel sorun verir, null �
     assert.equal(metin.sahip, 'model');
     assert.equal(karma.sahip, 'sunucu');
     assert.doesNotMatch(composition.reportComponentSourceNote(metin), /sunucu tarafından/u);
-    assert.match(composition.reportComponentSourceNote(karma), /Tablo metni Bilgin önerisidir.*Tipli ölçüler/u);
+    assert.doesNotMatch(composition.reportComponentSourceNote(karma), /Bilgin|Tipli|Dayanak/u);
     const section = view.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler');
     assert.ok(section.kanitlar.includes(karma.veri.satirlar[0].hucreler[1].kanitlar[0]));
     assert.ok(view.belge.bolumler.find(({ kimlik }) => kimlik === 'faaliyetler').bloklar.length);
@@ -667,7 +672,7 @@ test('son kompozisyon çözülmemiş ölçüyü, yanlış sahibi ve dizi olmayan
       first.olcu = { tur: 'gonderge', gonderge: first.olcu.kanitlar[0] };
     }));
     assert.throws(() => check((card, table) => { table.veri.satirlar[0].kanitlar = []; }));
-    assert.throws(() => check((card, table, section) => { section.bloklar[1].sahip = 'kullanici'; }));
+    assert.throws(() => check((card, table, section) => { section.bloklar.find(({ icerik }) => icerik === 'bilesen').sahip = 'kullanici'; }));
     assert.throws(() => check((card) => {
       card.sahip = 'model';
       card.kaynaklar = [];
@@ -727,7 +732,8 @@ test('Word yalnızca taslağın bileşenlerini ve planın görsel sunumunu kabul
     const xml = readZipEntries(result.buffer).get('word/document.xml').toString('utf8');
     assert.deepEqual([...xml.matchAll(/<wp:docPr [^>]*name="Şekil (\d+)"/gu)].map((match) => Number(match[1])), Array.from({ length: result.ozet.sekiller }, (_, i) => i + 1));
     assert.match(xml, /PRJ-UFUK/u);
-    assert.doesNotMatch(xml, /Sayılar, tablolar ve grafikler sunucu/u);
+    assert.doesNotMatch(xml, /Sayılar, tablolar ve grafikler sunucu/u, 'metin tablosu hesaplanmış sayılmaz');
+    assert.match(xml, /Sayısal değerler ve grafik verileri sunucu/u);
     const parts = readZipEntries(template);
     const alias = new Map(parts);
     const source = parts.get('word/document.xml').toString('utf8')
@@ -800,15 +806,16 @@ test('vurgu ve liste öğesinin kaynakları düzenleme ve Word aktarımında ken
     const document = await exportDocx(deps, await approve(deps, await review(deps, current)));
     const text = paragraphs(document.xml).map((item) => item.text).join(' ');
     const table = freeBlocks(view).find(({ tur }) => tur === 'tablo');
-    const note = composition.reportComponentSourceNote(table, new Set(), view.kompozisyon.rapor.donem);
+    const note = composition.reportComponentSourceNote(table, new Set(), view.kompozisyon.rapor);
+    assert.equal(note, 'Satır 1: Rota kayıtları. Satır 2: yöneticinin sağladığı ek kaynaklar.');
+    // Tekrarlı «Dayanak:» kalıbı gelmez; ancak farklı satır kaynakları ve ek kaynaklı öğeler özlü biçimde korunur.
+    assert.deepEqual(table.veri.satirlar.map(({ kanitlar }) => kanitlar.includes('B1')), [false, true]);
+    assert.ok(text.includes('Ek değerlendirme (yöneticinin sağladığı ek kaynaklar)'));
+    assert.ok(text.includes('Görev durumu') && !text.includes('Görev durumu (Rota kayıtları)'));
+    assert.ok(text.includes('Birleşik sonuç (Rota kayıtları ve yöneticinin sağladığı ek kaynaklar)'));
     assert.ok(text.includes(note));
-    assert.match(note, /Rapor dönemi: .*Satır 1: Rota kayıtları. Satır 2: yöneticinin sağladığı ek kaynaklar/u);
-    const reversed = structuredClone(table);
-    reversed.veri.satirlar.reverse();
-    assert.match(composition.reportComponentSourceNote(reversed), /Satır 2: Rota kayıtları/u);
-    assert.ok(text.includes('Ek değerlendirme (Dayanak: yöneticinin sağladığı ek kaynaklar)'));
-    assert.ok(text.includes('Görev durumu (Dayanak: Rota kayıtları)'));
-    assert.ok(text.includes('Birleşik sonuç (Dayanak: Rota kayıtları ve yöneticinin sağladığı ek kaynaklar)'));
+    assert.doesNotMatch(text, /Dayanak:/u);
+    assert.match(text, /Kaynak ve Yöntem Notu: .*doğrulanmış Rota kaydı değildir/u);
     assert.equal(gateway.calls.length, 1);
   });
 });
@@ -1055,8 +1062,7 @@ test('Word kartları en çok üçlü sıralar, kısa metinli geniş tabloda öl�
       checkOoxmlElementOrder(parseDocxXml(doc.xml, name), name);
       if (count === 1) {
         assert.ok(cards.includes('<w:tblW w:w="3000" w:type="dxa"/>'));
-        assert.equal(cards.match(/<w:jc\b/gu)?.length, 1);
-        assert.ok(cards.includes('<w:jc w:val="center"/>'));
+        assert.deepEqual(cards.match(/<w:jc\b[^>]*>/gu), ['<w:jc w:val="left"/>'], 'kartlar gövde metniyle aynı hizadan başlar');
       }
       assert.equal(cards.split(spacing).length - 1, count);
       const rows = [...cards.matchAll(/<w:tr>[\s\S]*?<\/w:tr>/gu)].map(([xml]) => xml);
@@ -1088,10 +1094,14 @@ test('sayısal hücre ve satır dayanakları Stüdyo ile Word notuna birlikte gi
   await withStudioStack({ gateway }, async (stack) => {
     const deps = { ...stack.deps, sourcesFlag: () => true };
     const view = await svc.generateStudioDraft({ deps, body: { yapilandirma: config(), kaynaklar: { ekBilgi: 'Yönetici notu' } } });
-    const note = composition.reportComponentSourceNote(freeBlocks(view).find(({ tur }) => tur === 'tablo'));
+    const table = freeBlocks(view).find(({ tur }) => tur === 'tablo');
+    const note = composition.reportComponentSourceNote(table, new Set(), view.kompozisyon.rapor);
     const doc = await exportDocx(deps, await approve(deps, await review(deps, view)));
+    assert.ok(table.kaynaklar.includes('B1') && table.kaynaklar.includes('E3'), 'dayanaklar bileşende saklanır');
     assert.match(note, /Satır 1: Rota kayıtları ve yöneticinin sağladığı ek kaynaklar\. Satır 2: Rota kayıtları\./u);
     assert.ok(paragraphs(doc.xml).some(({ text }) => text.includes(note)));
+    assert.ok(paragraphs(doc.xml).every(({ text }) => !/Dayanak:/u.test(text)));
+    assert.ok(paragraphs(doc.xml).some(({ text }) => /^Kaynak ve Yöntem Notu: .*doğrulanmış Rota kaydı değildir/u.test(text)));
   });
 });
 
@@ -1246,8 +1256,8 @@ test('tek projeli ekip toplamı proje kırılımından ayrılır, kısmi kart ay
   assert.equal(composition.resolveReportMeasure({ tur: 'fark', eksilen: total.id, cikan: project.id }, index, pkg).kod, 'OLCU');
   const kartlar = [{ etiket: 'Tamamlanan', olcu: get(total) }, { etiket: 'Hareket', olcu: get(activity) }];
   const note = composition.reportComponentSourceNote({ tur: 'gosterge_karti', veri: { kartlar }, kaynaklar: ['E1', 'E2'] },
-    composition.reportPartialMeasureRefs(pkg.kanitlar), pkg.istek.donem, 'Ekip A');
-  assert.ok(note.includes('1. kart') && note.includes('Ekip A'));
+    composition.reportPartialMeasureRefs(pkg.kanitlar), pkg.istek);
+  assert.match(note, /^1\. kart · .+ için değerler yalnızca yetkili görünür görevleri yansıtır\.$/u);
   assert.doesNotMatch(note, /Hareket|2\. kart/u);
 });
 
@@ -1298,30 +1308,32 @@ test('öznitelikli kart paragraflarında dağılım çubuğu hücrenin iç geni�
     const view = await generate(deps, body);
     assert.deepEqual(componentIssues(view), []);
     const doc = await exportDocx(deps, await approve(deps, await review(deps, view)));
-    for (const width of [3000, 6120]) assert.ok(doc.xml.includes(`<w:tblW w:w="${width}" w:type="dxa"/><w:jc w:val="center"/>`));
+    for (const widthXml of ['<w:tblW w:w="3000" w:type="dxa"/>', '<w:tblW w:w="6240" w:type="dxa"/>']) {
+      assert.ok(doc.xml.includes(widthXml));
+    }
     // Genişliği olmayan kartta sol boşluk tablodan, sağ boşluk hücreden gelir.
     const start = xml.lastIndexOf('<w:tbl>', xml.indexOf('{{G1_DEGER}}'));
     const inherited = xml.slice(0, start) + xml.slice(start).replace('<w:tblW w:type="dxa" w:w="9026"/>', '')
-      .replace('<w:tblLook ', '<w:tblCellMar><w:left w:w="230" w:type="dxa"/><w:right w:w="190" w:type="dxa"/></w:tblCellMar><w:tblLook ')
-      .replace('<w:tcW w:w="2166" w:type="dxa"/>', '')
-      .replace('<w:left w:w="100" w:type="dxa"/>', '<w:left w:w="2000" w:type="auto"/>');
+      .replace('<w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>', '<w:tblCellMar><w:left w:w="230" w:type="dxa"/><w:right w:w="190" w:type="dxa"/></w:tblCellMar>')
+      .replace('<w:tcW w:w="2076" w:type="dxa"/>', '')
+      .replace('<w:left w:w="0" w:type="dxa"/>', '<w:left w:w="2000" w:type="auto"/>');
     parts.set('word/document.xml', Buffer.from(inherited));
     const variant = writeOoxmlPackage([...parts]);
     validateExecutiveReportTemplate(variant, style);
     const alternate = await exportDocx({ ...deps, loadAssets: async () => ({ ...assets, style, template: variant }) },
       await approve(deps, await review(deps, await generate(deps, body))));
-    assert.ok(alternate.xml.includes('<w:tblW w:w="3000" w:type="dxa"/><w:jc w:val="center"/>'));
+    assert.ok(alternate.xml.includes('<w:tblW w:w="3000" w:type="dxa"/><w:tblBorders>'));
     assert.ok(alternate.xml.includes('<w:tcPr><w:tcW w:w="3000" w:type="dxa"/>'));
-    assert.ok(alternate.xml.includes('<w:tblW w:w="2670" w:type="dxa"/>'), '3000 − 230 − 80 − 20');
+    assert.ok(alternate.xml.includes('<w:tblW w:w="2670" w:type="dxa"/>'), '3000 − 230 − 100');
     const missing = structuredClone(style);
     delete missing.palet.tonlar.lacivert['60'];
     assert.throws(() => validateExecutiveReportTemplate(template, missing));
-    const bar = doc.xml.match(/<w:tbl><w:tblPr><w:tblW w:w="2800" w:type="dxa"\/>[\s\S]*?<\/w:tbl>/u)?.[0];
+    const bar = doc.xml.match(/<w:tbl><w:tblPr><w:tblW w:w="2900" w:type="dxa"\/>[\s\S]*?<\/w:tbl>/u)?.[0];
     assert.ok(bar);
     const share = freeBlocks(view).find(({ tur }) => tur === 'gosterge_karti').veri.kartlar[0].olcu.deger;
     assert.equal(share, 100);
-    const filled = 2800;
-    const expected = [filled, 2800 - filled].filter(Boolean);
+    const filled = 2900;
+    const expected = [filled, 2900 - filled].filter(Boolean);
     assert.deepEqual([...bar.matchAll(/<w:gridCol w:w="(\d+)"/gu)].map(([, value]) => Number(value)), expected);
     assert.deepEqual([...bar.matchAll(/<w:tcW w:w="(\d+)"/gu)].map(([, value]) => Number(value)), expected);
   });
@@ -1336,11 +1348,11 @@ test('öznitelikli kart paragraflarında dağılım çubuğu hücrenin iç geni�
     const view = await generate(deps, body);
     assert.match(view.sunum.kartlar.find((item) => item.name === 'geciken').aciklama, /%33,3/u);
     const doc = await exportDocx(deps, await approve(deps, await review(deps, view)));
-    const bar = doc.xml.match(/<w:tbl><w:tblPr><w:tblW w:w="2800" w:type="dxa"\/>[\s\S]*?<\/w:tbl>/u)?.[0];
+    const bar = doc.xml.match(/<w:tbl><w:tblPr><w:tblW w:w="2900" w:type="dxa"\/>[\s\S]*?<\/w:tbl>/u)?.[0];
     assert.ok(bar);
-    const filled = Math.round(2800 / 3);
+    const filled = Math.round(2900 / 3);
     for (const pattern of [/<w:gridCol w:w="(\d+)"/gu, /<w:tcW w:w="(\d+)"/gu]) {
-      assert.deepEqual([...bar.matchAll(pattern)].map(([, value]) => Number(value)), [filled, 2800 - filled]);
+      assert.deepEqual([...bar.matchAll(pattern)].map(([, value]) => Number(value)), [filled, 2900 - filled]);
     }
   });
 });

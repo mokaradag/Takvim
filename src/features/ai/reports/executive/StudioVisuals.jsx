@@ -1,5 +1,5 @@
 'use client';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { HEPT_PATHS } from '../../../../components/ui';
 import { Icons } from '../../../../components/icons';
@@ -10,70 +10,92 @@ import { claimFlagLayout, claimFlagsByBlock, claimPhraseRange } from './studioTe
 import { formatApprovalTime } from './studioModel.js';
 
 /**
- * Stüdyonun ortak görsel bileşenleri. Kapak minyatürü kurumsal kapak SVG'siyle aynı yedigen yollarını, dönüşümünü ve
- * palet renklerini kullanır (`HEPT_PATHS`, `matrix(0.666,0,0,0.666,225.938,193.562)`); resmî logo çizilmez. Korumalı
+ * Stüdyonun ortak görsel bileşenleri. Kapak minyatürü kurumsal kapak SVG'siyle aynı bandı, yedigen yollarını, dönüşümünü
+ * ve palet renklerini kullanır (`HEPT_PATHS`, `matrix(0.5865,0,0,0.5865,218.211,95.29)`); resmî logo çizilmez. Korumalı
  * bloklar yalnızca sunucunun sunum modelini gösterir: istemci sayı hesaplamaz, bilinmeyen değeri sıfır yazmaz.
  */
 
-const COVER_TEAL = '#077780';
+// Kapak ölçüleri milimetredir ve Word kapağıyla aynıdır.
+const COVER = Object.freeze({ sol: 25.4, bant: 177.4, cizgi: 1.6, metin: 119.6, tam: 159.2, sutun: 48.8, adim: 55.2 });
+const COVER_INKS = Object.freeze({
+  koyu: { band: '#003087', kicker: '#FFBBA6', title: '#FFFFFF', subtitle: '#CCD6E7', period: '#FFFFFF', teal: '#6AADB3' },
+  acik: { band: '#E6EAF3', kicker: '#B8400F', title: '#003087', subtitle: '#595959', period: '#003087', teal: '#077780' }
+});
 const COVER_ORANGE = '#FF5620';
-const COVER_NAVY = '#003087';
+const COVER_TITLE_FITS = Object.freeze([{ size: 11.3, chars: 24, lines: 3 }, { size: 8.5, chars: 33, lines: 4 }, { size: 6, chars: 46, lines: 5 }]);
 export const REPORT_TYPE_COVER_LABELS = Object.freeze({ haftalik: 'Haftalık Faaliyet Raporu', aylik: 'Aylık Faaliyet Raporu', ozel: 'Dönemsel Faaliyet Raporu' });
 export const DEFAULT_REPORT_TITLE = 'Yönetici Değerlendirmesi ve Dönem Özeti';
 
-function upperTr(text) {
-  return String(text ?? '').toLocaleUpperCase('tr-TR');
+/** Metni en çok `max` satıra böler; sığmayan metnin son satırı üç nokta ile biter. */
+function coverLines(text, chars, max) {
+  const wrapped = wrapWords(text, chars);
+  const lines = wrapped.slice(0, max);
+  if (wrapped.length > max) lines[max - 1] = truncate(`${lines[max - 1]}…`, chars);
+  return lines;
 }
 
-/** A4 kapak minyatürü (lacivert ya da beyaz); metinler yalnızca yerleşimi temsil eder. */
-export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title = '', subtitle = '', period = '', scope = '', size = 'md', decorative = false }) {
-  const dark = variant === 'koyu';
-  const ink = dark ? '#FFFFFF' : COVER_NAVY;
-  const soft = dark ? '#CCD6E7' : '#595959';
+/** A4 kapak minyatürü (lacivert ya da açık bant); metinler yalnızca yerleşimi temsil eder. */
+export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title = '', subtitle = '', period = '', unit = '', preparer = '', prepared = '', size = 'md', decorative = false, visible = true }) {
+  const ink = COVER_INKS[variant] ?? COVER_INKS.koyu;
   const shownTitle = title.trim() || DEFAULT_REPORT_TITLE;
-  const shownSubtitle = subtitle?.trim() || scope;
-  const wrapped = wrapWords(shownTitle, 22);
-  const lines = wrapped.slice(0, 3);
-  if (wrapped.length > lines.length) lines[2] = truncate(lines[2] + '…', 22);
+  const fit = COVER_TITLE_FITS.find(({ chars, lines }) => wrapWords(shownTitle, chars).length <= lines) ?? COVER_TITLE_FITS.at(-1);
+  const titleLines = coverLines(shownTitle, fit.chars, fit.lines);
+  const subtitleLines = subtitle?.trim() ? coverLines(subtitle.trim(), 48, 2) : [];
+  const titleBase = subtitleLines.length ? 125.1 - (subtitleLines.length - 1) * 5.6 : 133.1;
+  const titleStep = fit.size * 1.22;
+  const unitRow = unit ? 18.8 : 0;
   const coverRef = useRef(null);
   useLayoutEffect(() => {
     const cover = coverRef.current;
-    if (!cover) return undefined;
+    if (!cover || !visible) return undefined;
     let active = true;
-    const fit = () => {
+    const fitLines = () => {
       if (!active) return;
       for (const line of cover.querySelectorAll('[data-fit-cover]')) {
+        // Gizli SVG sıfır genişlik bildirir. Son geçerli ölçeği bu ölçümle silme.
+        if (line.hasAttribute('textLength') && !line.getComputedTextLength?.()) continue;
         line.removeAttribute('textLength');
-        const width = 210 - 2 * 22;
+        const width = Number(line.dataset.fitCover);
         if (line.getComputedTextLength?.() > width) line.setAttribute('textLength', width);
       }
     };
-    fit();
-    void cover.ownerDocument.fonts?.ready.then(fit);
+    fitLines();
+    void cover.ownerDocument.fonts?.ready.then(fitLines);
     return () => { active = false; };
-  }, [shownTitle, subtitle, period, scope]);
+  }, [visible, shownTitle, subtitle, period, unit, preparer, prepared]);
+  const detail = ([label, value, width], x, y) => <g key={label} transform={`translate(${x} ${y})`}>
+    <rect width={width} height="0.3" fill="#CCD6E7" />
+    <text y="5.4" fontSize="3.5" fill="#595959">{label}</text>
+    <text y="11.2" fontSize="4.6" fontWeight="700" fill="#1A1A1A" data-fit-cover={width} lengthAdjust="spacingAndGlyphs">{truncate(value, width > COVER.sutun ? 80 : 26)}</text>
+  </g>;
+  const descId = useId();
+  const coverDesc = decorative ? '' : [
+    subtitle?.trim() ? `Alt başlık: ${subtitle.trim()}` : null,
+    period ? `Dönem: ${period}` : null,
+    unit?.trim() ? `Birim: ${unit.trim()}` : null,
+    preparer?.trim() ? `Hazırlayan: ${preparer.trim()}` : null,
+    prepared?.trim() ? `Hazırlanma tarihi: ${prepared.trim()}` : null,
+    'Sınıflandırma: Sektör İçi'
+  ].filter(Boolean).join('. ');
   return <svg ref={coverRef} className={`ers-cover ers-cover-${size}`} viewBox="0 0 210 297" role={decorative ? 'presentation' : 'img'}
-    aria-label={decorative ? undefined : `${dark ? 'Lacivert' : 'Beyaz'} kapak önizlemesi: ${shownTitle}`} aria-hidden={decorative ? 'true' : undefined}>
-    <rect x="0" y="0" width="210" height="297" fill={dark ? COVER_NAVY : '#FFFFFF'} />
-    {!dark && <rect x="0.5" y="0.5" width="209" height="296" fill="none" stroke="#EBEBEE" />}
-    <g transform="matrix(0.666,0,0,0.666,225.938,193.562)" fill="none" strokeLinejoin="round">
-      {HEPT_PATHS.map((path, index) => <path key={index} d={path.d}
-        stroke={path.tone === 'orange' ? COVER_ORANGE : COVER_TEAL} strokeWidth={path.tone === 'orange' ? 0.916 : 0.616} />)}
+    aria-label={decorative ? undefined : `${variant === 'acik' ? 'Açık' : 'Lacivert'} kapak önizlemesi: ${shownTitle}`}
+    aria-describedby={decorative ? undefined : descId} aria-hidden={decorative ? 'true' : undefined}>
+    {!decorative && <desc id={descId}>{coverDesc}</desc>}
+    <rect width="210" height={COVER.bant} fill={ink.band} />
+    <g transform="matrix(0.5865,0,0,0.5865,218.211,95.29)" fill="none" strokeLinejoin="round" strokeWidth="1.4">
+      {HEPT_PATHS.map((path, index) => <path key={index} d={path.d} stroke={path.tone === 'orange' ? COVER_ORANGE : ink.teal} />)}
     </g>
-    <text x="22" y="34" fontSize="5.4" fontWeight="700" letterSpacing="1.4" fill={dark ? '#FFFFFF' : COVER_NAVY}>YÖNETİM RAPORU</text>
-    <rect x="22" y="38" width="16" height="1.2" fill={COVER_ORANGE} />
-    <text x="22" y="92" fontSize="5.6" fontWeight="700" letterSpacing="0.6" fill={ink}>{upperTr(REPORT_TYPE_COVER_LABELS[reportType] ?? REPORT_TYPE_COVER_LABELS.haftalik)}</text>
-    <g>
-      {lines.map((line, index) => <text key={line + index} x="22" y={108 + index * 15} fontSize="13" fontWeight="700" fill={ink} data-fit-cover="" lengthAdjust="spacingAndGlyphs">{line}</text>)}
+    <rect y={COVER.bant} width="210" height={297 - COVER.bant} fill="#FFFFFF" />
+    <rect y={COVER.bant} width="210" height={COVER.cizgi} fill={COVER_ORANGE} />
+    <g transform={`translate(${COVER.sol} 0)`}>
+      <text y={titleBase - (titleLines.length - 1) * titleStep - fit.size - 4} fontSize="4.6" fontWeight="700" fill={ink.kicker}>{REPORT_TYPE_COVER_LABELS[reportType] ?? REPORT_TYPE_COVER_LABELS.haftalik}</text>
+      {titleLines.map((line, index) => <text key={index} y={titleBase - (titleLines.length - 1 - index) * titleStep} fontSize={fit.size} fontWeight="700" fill={ink.title} data-fit-cover={COVER.metin} lengthAdjust="spacingAndGlyphs">{line}</text>)}
+      {subtitleLines.map((line, index) => <text key={index} y={134.6 - (subtitleLines.length - 1 - index) * 5.6} fontSize="4.9" fill={ink.subtitle} data-fit-cover={COVER.metin} lengthAdjust="spacingAndGlyphs">{line}</text>)}
+      {period && <text y="148.7" fontSize="7.06" fill={ink.period} data-fit-cover={COVER.metin} lengthAdjust="spacingAndGlyphs">{period}</text>}
+      {unit && detail(['Birim / Müdürlük', unit, COVER.tam], 0, 197)}
+      {[['Hazırlayan', preparer, COVER.sutun], ['Hazırlanma Tarihi', prepared, COVER.sutun], ['Sınıflandırma', 'Sektör İçi', COVER.sutun]]
+        .map((item, index) => detail(item, index * COVER.adim, 197 + unitRow))}
     </g>
-    {shownSubtitle && <text x="22" y={112 + lines.length * 15} fontSize="6.2" fill={soft} data-fit-cover="" lengthAdjust="spacingAndGlyphs">{truncate(shownSubtitle, 46)}</text>}
-    <g transform={`translate(22 ${152 + lines.length * 6})`}>
-      {[['Rapor Dönemi', period], ['Kapsam', scope]].map(([label, value], index) => <g key={label} transform={`translate(0 ${index * 13})`}>
-        <text x="0" y="0" fontSize="4.6" fontWeight="700" fill={soft}>{label}</text>
-        <text x="0" y="6.4" fontSize="5" fill={ink} data-fit-cover="" lengthAdjust="spacingAndGlyphs">{truncate(value || '—', 44)}</text>
-      </g>)}
-    </g>
-    <text x="22" y="276" fontSize="4.4" fill={soft}>Sınıflandırma · Kurum İçi</text>
   </svg>;
 }
 
@@ -97,28 +119,6 @@ function wrapWords(text, width) {
   }
   if (current) lines.push(current);
   return lines;
-}
-
-/**
- * Üretim sırasındaki yedigen kompozisyonu: aynı onaylı yollar üç katmanda, farklı hız ve yönde, yalnızca saydamlık ve
- * dönüş canlandırmasıyla. Hareket azaltıldığında durağan ve sakin bir kompozisyon kalır.
- */
-export function HeptagonMotion({ phase = 0 }) {
-  return <div className="ers-motion" data-phase={phase} aria-hidden="true">
-    <svg viewBox="-160 -10 300 300" className="ers-motion-svg">
-      <defs>
-        <radialGradient id="ersGlow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="currentColor" stopOpacity="0.18" />
-          <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <circle cx="-15" cy="140" r="132" fill="url(#ersGlow)" className="ers-motion-glow" />
-      {[0, 1, 2].map((layer) => <g key={layer} className={`ers-motion-layer ers-motion-layer-${layer}`}>
-        {HEPT_PATHS.map((path, index) => <path key={index} d={path.d} className={`ers-motion-path ers-motion-${path.tone}`}
-          style={{ animationDelay: `${index * 0.18 + layer * 0.4}s` }} />)}
-      </g>)}
-    </svg>
-  </div>;
 }
 
 /** İşaretin özgün bölümü (`null`: belgenin geneli). Güncel konum çıkarılmaz. */
@@ -222,7 +222,7 @@ export function ClaimIssueList({ issues, label, readOnly, saved, onKeep, onShow 
           {unlocated.has(issue.kimlik) && <p className="ers-claim-issue-quote" role="status">Son gösterme denemesinde ifade için güvenilir bir konum bulunamadı.{issue.durum === 'acik' && ' Kararınızı buradan verebilirsiniz.'}</p>}
           <div className="ers-claim-issue-actions">
             <span className="ers-claim-issue-state">{issueStateLabel(issue)}{keptAt(issue)}</span>
-            {onShow && !isComponentIssue(issue) && canShow(issue) && claimIssueSection(issue) && <button type="button" className="btn sm ghost" aria-label={'Metinde göster — İşaret ' + issueNumber(issue)} onClick={(event) => show(issue, event.currentTarget)}>Metinde göster</button>}
+            {onShow && !isComponentIssue(issue) && canShow(issue) && claimIssueSection(issue) && <button type="button" className="btn sm ghost" aria-label={'Metinde göster — İşaret ' + issueNumber(issue)} onClick={(event) => show(issue, event.currentTarget)}><Icons.Search size={13} aria-hidden="true" /> Metinde göster</button>}
             <IssueDecisionButton issue={issue} readOnly={readOnly} saved={saved} onKeep={onKeep} />
           </div>
         </div>
@@ -606,10 +606,10 @@ export function DiffView({ before, after, labelBefore = 'Önceki', labelAfter = 
 export function ProtectedFrame({ title, reason = 'Sunucunun yetkili kayıtlardan hesapladığı içerik; metin düzenleyiciyle değiştirilemez.', children }) {
   return <figure className="ers-protected">
     <figcaption className="ers-protected-head">
-      <span className="ers-protected-title">{title}</span>
+      <span>{title}</span>
       <span className="ers-protected-lock" title={reason}><Icons.Shield size={12} aria-hidden="true" /> Korumalı</span>
     </figcaption>
-    <div className="ers-protected-body">{children}</div>
+    {children}
     <p className="ers-visually-hidden">{reason}</p>
   </figure>;
 }
@@ -618,7 +618,7 @@ export function KpiCards({ cards = [] }) {
   if (!cards.length) return null;
   return <ProtectedFrame title="Gösterge kartları">
     <div className={`ers-kpis${cards.length <= 2 ? ' is-sparse' : ''}`}>
-      {cards.map((card) => <div key={card.name} className="ers-kpi" style={{ '--ers-kpi-accent': `#${card.renk}` }}>
+      {cards.map((card) => <div key={card.name} className={`ers-kpi${card.dikkat ? ' is-attention' : ''}`}>
         <span className="ers-kpi-value">{card.degerMetni}</span>
         <span className="ers-kpi-label">{card.etiket}</span>
         {card.pay != null && <span className="ers-kpi-track" aria-hidden="true"><span style={{ width: `${card.pay}%` }} /></span>}
@@ -649,11 +649,11 @@ export function ProjectTable({ table, number = 1 }) {
     <p className="ers-caption">Tablo {number}: {table.baslik}</p>
     <div className="ers-table-scroll" tabIndex={0} role="region" aria-label={`Tablo ${number}`}>
       <table className="ers-table" aria-label={`Tablo ${number}: ${table.baslik}`}>
-        <thead><tr><th scope="col">Proje</th><th scope="col">Dönemde Tamamlanan</th><th scope="col">Veri Kapsamı</th></tr></thead>
+        <thead><tr><th scope="col">Proje</th><th scope="col" className="is-measure">Dönemde Tamamlanan</th><th scope="col" className="is-measure">Veri Kapsamı</th></tr></thead>
         <tbody>
-          {table.satirlar.map((row, index) => <tr key={index}><th scope="row">{row.proje}</th><td>{row.degerMetni}</td><td>{row.kapsam}</td></tr>)}
+          {table.satirlar.map((row, index) => <tr key={index}><th scope="row">{row.proje}</th><td className="is-measure">{row.degerMetni}</td><td className="is-measure">{row.kapsam}</td></tr>)}
         </tbody>
-        <tfoot><tr><th scope="row">Kapsam Toplamı</th><td>{table.toplam?.degerMetni ?? '—'}</td><td>{table.toplam?.kapsam ?? '—'}</td></tr></tfoot>
+        <tfoot><tr><th scope="row">Kapsam Toplamı</th><td className="is-measure">{table.toplam?.degerMetni ?? '—'}</td><td className="is-measure">{table.toplam?.kapsam ?? '—'}</td></tr></tfoot>
       </table>
     </div>
     {table.notlar.length > 0 && <p className="ers-caption">{table.notlar.join(' ')}</p>}
@@ -667,17 +667,31 @@ export function SourceNote({ text }) {
   </ProtectedFrame>;
 }
 
-export function AppendixTable({ appendix, number = appendix?.sira }) {
+export function AppendixTable({ appendix }) {
   if (!appendix) return null;
+  const groups = Array.isArray(appendix.gruplar) ? appendix.gruplar : null;
+  const flatRows = Array.isArray(appendix.satirlar) ? appendix.satirlar : [];
+  const columns = Array.isArray(appendix.sutunlar) ? appendix.sutunlar : [];
+  const intro = [...new Set([appendix.giris, appendix.aciklama].filter(Boolean))].join(' ');
+  // Gecikme ve tarih sütunları Word tablosundaki gibi sağa yaslanır.
+  const cellClass = (index, late = false) => (index < 2 ? undefined : late && index === 2 ? 'is-measure is-late' : 'is-measure');
   return <ProtectedFrame title="Ekler">
     <h4 className="ers-appendix-title">{appendix.baslik}</h4>
-    <p className="ers-caption">{appendix.giris}</p>
+    {intro && <p className="ers-appendix-intro">{intro}</p>}
     <div className="ers-table-scroll" tabIndex={0} role="region" aria-label={appendix.baslik}>
       <table className="ers-table ers-table-dense" aria-label={appendix.baslik}>
-        <caption className="ers-caption">Tablo {number}. {appendix.aciklama}</caption>
-        <thead><tr>{appendix.sutunlar.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
-        <tbody>{appendix.satirlar.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => cellIndex === 0
-          ? <th key={cellIndex} scope="row">{cell}</th> : <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody>
+        <thead><tr>{columns.map((column, index) => <th key={column} scope="col" className={groups ? cellClass(index) : undefined}>{column}</th>)}</tr></thead>
+        {groups ? groups.map((group) => <tbody key={group.proje}>
+          <tr className="ers-table-group"><th scope="rowgroup" colSpan={columns.length}>{group.proje}<span> · {group.sayi} görev</span></th></tr>
+          {group.satirlar.map((row, rowIndex) => <tr key={rowIndex}>{row.hucreler.map((cell, index) => index === 0
+            ? <th key={index} scope="row">{cell}</th> : <td key={index} className={cellClass(index, row.gecikmis)}>{cell}</td>)}</tr>)}
+        </tbody>) : <tbody>
+          {flatRows.map((row, rowIndex) => {
+            const cells = Array.isArray(row) ? row : (row?.hucreler ?? []);
+            return <tr key={rowIndex}>{cells.map((cell, index) => index === 0
+              ? <th key={index} scope="row">{cell}</th> : <td key={index}>{cell}</td>)}</tr>;
+          })}
+        </tbody>}
       </table>
     </div>
   </ProtectedFrame>;

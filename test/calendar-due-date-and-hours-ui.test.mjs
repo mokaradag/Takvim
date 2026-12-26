@@ -70,7 +70,8 @@ test('normal kullanıcı görünümleri efor saati alanlarını sunmaz, kalıcı
     'src/features/gantt/GanttRow.jsx',
     'src/features/kanban/KanbanCard.jsx',
     'src/features/dashboard/DashboardView.jsx',
-    'src/features/reports/ReportsView.jsx',
+    'src/features/reports/reportViews.jsx',
+    'src/features/reports/reportMetrics.js',
     'src/features/task-detail/TaskDrawer.jsx',
     'src/features/task-detail/TaskComposer.jsx'
   ];

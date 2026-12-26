@@ -39,7 +39,7 @@ export function TaskActionDialog({
         <div className="task-action-description" id={descriptionId}>{children}</div>
         {error && <p className="task-action-error" role="alert"><Icons.Alert size={16} aria-hidden="true" />{error}</p>}
         <div className="schedule-modal-actions task-action-buttons">
-          <button className="btn" type="button" ref={destructive ? initialFocusRef : null} onClick={secondary.onClick} disabled={busy}>
+          <button className="btn" type="button" ref={destructive ? initialFocusRef : null} onClick={secondary.onClick} disabled={busy || secondary.disabled}>
             {secondary.label}
           </button>
           <button

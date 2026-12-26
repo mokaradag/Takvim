@@ -483,20 +483,18 @@ test('Yapışkan şeritler ve kabuk katmanları kipli pencerenin arkasında kal�
     });
   }
 
-  // Üst çubuk kendi yığılma bağlamını kurar ve katmanı rapor sekmelerinin
-  // altındadır: içinde çizilen hiçbir perde şeritleri örtemez. Pencerenin
-  // üst çubuktan çıkarılması bu yüzden zorunludur.
+  // Üst çubuk kendi yığılma bağlamını kurar ve katmanı pencerelerin altındadır:
+  // içinde çizilen hiçbir perde bütün sayfayı örtemez. Pencerenin üst çubuktan
+  // çıkarılması bu yüzden zorunludur.
   const topbar = declarations(sheets, '.topbar');
   assert.equal(topbar.isolation, 'isolate');
-  const reportTabs = declarations(sheets, '.reports-module > .request-tabs.workspace-sticky');
-  assert.ok(layerValue(topbar['z-index'], layers) < layerValue(reportTabs['z-index'], layers));
+  assert.ok(layerValue(topbar['z-index'], layers) < layers['--z-modal']);
   assert.match(read('src/features/schedule-change/ScheduleRequestCenter.jsx'), /createPortal\(children, document\.body\)/);
 
   // Şeritlerin yapışkan davranışı korunur; hata katman düşürülerek gizlenmez.
   const sticky = declarations(sheets, '.workspace-sticky');
   assert.equal(sticky.position, 'sticky');
   assert.equal(sticky['z-index'], 'var(--z-chrome)');
-  assert.equal(reportTabs['z-index'], 'calc(var(--z-chrome) + 1)');
 });
 
 test('Bağlamlı ya da koşullu bir geçersiz kılma da katman denetiminden kaçamaz', () => {
@@ -601,17 +599,11 @@ test('Her odak tuzağının önceliği yüzeyinin görsel katmanına karşılık
   let narrowDrawer;
   const narrowPositions = [];
   for (const [, root] of sheets) {
-    root.walkAtRules('media', (media) => {
-      const width = /\(max-width:\s*(\d+)px\)/u.exec(media.params);
-      if (!width || Number(width[1]) > 1400) return;
-      media.walkRules((rule) => {
-        if (rule.selectors.some((selector) => targetsClass(selector, 'ers-panel'))) {
-          rule.each((node) => { if (node.type === 'decl' && node.prop === 'position') narrowPositions.push(node.value); });
-        }
-        if (media.params !== '(max-width: 1400px)') return;
-        if (!rule.selectors.includes('.ers-panel')) return;
-        if (rule.nodes.some((node) => node.prop === 'position' && node.value === 'fixed')) narrowDrawer = rule;
-      });
+    root.walkRules((rule) => {
+      if (!rule.selectors.some((selector) => selector.includes('[data-ers-alan~=') && targetsClass(selector, 'ers-panel'))) return;
+      const position = rule.nodes.find((node) => node.prop === 'position')?.value;
+      if (position) narrowPositions.push(position);
+      if (position === 'fixed' && rule.selector === ':where([data-ers-alan~="panel-cekmece"]) .ers-panel') narrowDrawer = rule;
     });
   }
   assert.ok(narrowDrawer?.nodes.some((node) => node.prop === 'z-index' && node.value === 'var(--z-drawer)'));
@@ -1128,4 +1120,22 @@ test('kabukta kullanıcı değişince eski Bilgin portalı, taslak ve bekleyen o
   assert.doesNotMatch(document.body.textContent, /Özel soru|İlk kullanıcının konuşması/);
   assert.equal(document.querySelector('.rota-assistant textarea').value, '');
   assert.equal(button('Gönder').disabled, true);
+});
+
+test('gizlenen sayfanın kipli penceresi Tab ve komut paletini engellemez', (t) => {
+  function Panel() {
+    const containerRef = useRef(null);
+    useModalFocusTrap({ containerRef, initialFocusRef: containerRef, onClose: () => {} });
+    return React.createElement('section', { ref: containerRef, tabIndex: -1, role: 'dialog' });
+  }
+  const view = mountDom(Panel, {}, {});
+  t.after(() => view.unmount());
+  assert.equal(hasBlockingModal(), true);
+  view.host.hidden = true;
+  assert.equal(hasBlockingModal(), false);
+  const event = new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+  document.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, false);
+  view.host.hidden = false;
+  assert.equal(hasBlockingModal(), true);
 });

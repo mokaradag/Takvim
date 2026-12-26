@@ -20,9 +20,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (relativePath) => fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
 
 const {
-  ADMIN_NAV_IDS,
   GLOBAL_NAV_IDS,
   PAGE_META,
+  canOpenView,
+  navigationAccess,
   navigationItems
 } = await import('../src/components/shell/navigation.js');
 const { SYSTEM_ADMIN_TABS, systemAdminPanelId, systemAdminTabId } = await import('../src/features/system-admin/systemAdminTabs.js');
@@ -108,18 +109,18 @@ function overviewFixture(overrides = {}) {
 /* ── Gezinme ──────────────────────────────────────────────── */
 
 test('bağımsız Hatırlatma E-postaları gezinme öğesi kaldırıldı, Sistem Yönetimi eklendi', () => {
-  const ids = navigationItems(true).map((item) => item.id);
+  const ids = navigationItems(navigationAccess({ isSystemAdmin: true })).map((item) => item.id);
   assert.equal(ids.includes('hatirlatma'), false);
   assert.ok(ids.includes('sistem'));
-  assert.equal(navigationItems(true).find((item) => item.id === 'sistem').label, 'Sistem Yönetimi');
+  assert.equal(navigationItems(navigationAccess({ isSystemAdmin: true })).find((item) => item.id === 'sistem').label, 'Sistem Yönetimi');
   assert.equal(PAGE_META.sistem.title, 'Sistem Yönetimi');
   assert.equal(Object.hasOwn(PAGE_META, 'hatirlatma'), false);
-  assert.deepEqual([...ADMIN_NAV_IDS], ['sistem']);
+  assert.equal(canOpenView('sistem', navigationAccess({ isExecutive: true })), false);
 });
 
 test('yönetim sayfası yalnızca sistem yöneticisine gösterilir', () => {
-  assert.equal(navigationItems(false).some((item) => item.id === 'sistem'), false);
-  assert.ok(navigationItems(true).some((item) => item.id === 'sistem'));
+  assert.equal(navigationItems(navigationAccess({ isExecutive: true })).some((item) => item.id === 'sistem'), false);
+  assert.ok(navigationItems(navigationAccess({ isSystemAdmin: true })).some((item) => item.id === 'sistem'));
 });
 
 test('uygulama kabuğu yönetim sayfasını rol kapılı çizer ve rol kaybında çıkar', () => {
@@ -127,7 +128,7 @@ test('uygulama kabuğu yönetim sayfasını rol kapılı çizer ve rol kaybında
   assert.match(shell, /case 'sistem': return isSystemAdmin \? <SystemAdministrationView \/> : null;/);
   assert.equal(shell.includes("case 'hatirlatma'"), false);
   // Rol kaybında güvenli yönlendirme korunur.
-  assert.match(shell, /if \(ADMIN_NAV_IDS\.has\(view\) && !isSystemAdmin\) navigate\('ozet'\);/);
+  assert.match(shell, /if \(!canOpenView\(view, access\)\) navigate\('ozet'\);/);
 });
 
 test('genel sayfalarda proje künyesi ve dışa aktarma gösterilmez', () => {

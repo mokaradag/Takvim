@@ -1,9 +1,11 @@
 'use client';
 import { useRef, useState } from 'react';
 import { AccentDots } from '../../components/AccentDots.jsx';
+import { DENSITIES, FONT_SCALES, THEMES } from '../../components/appearanceOptions.js';
 import { DataModeIndicator } from '../../components/shell/DataModeIndicator';
-import { navigationItems } from '../../components/shell/navigation';
+import { initialLandingView, landingItems } from '../../components/shell/navigation';
 import { Icons } from '../../components/icons';
+import { Segmented } from '../../components/Segmented.jsx';
 import { Switch } from '../../components/Switch.jsx';
 import { ANSWER_DETAIL_LABELS, ANSWER_DETAILS, normalizeAnswerDetail } from '../../domain/ai/answerDetail.js';
 import { DEFAULT_TASK_FINISH_OFFSET, MAX_TASK_FINISH_OFFSET } from '../../domain/calendar/taskCreationDates.js';
@@ -11,37 +13,21 @@ import { assistantEnabledInDocument } from '../../lib/runtimeFeatures.js';
 import { TWEAK_DEFAULTS } from '../../lib/tweaks-defaults';
 import { AiAccessSettings } from '../ai/AiAccessSettings.jsx';
 import { HOME_FOCUSES } from '../dashboard/homeFocus.js';
-import { LayoutSettings } from './LayoutSettings.jsx';
+import { TASK_FORM_VIEWS } from '../task-detail/taskFormViews.js';
+import { LayoutOptions, LayoutSettings } from './LayoutSettings.jsx';
 import { SettingsRow } from './SettingsRow.jsx';
 
+// Yanıt uzadıkça satır sayısı artar.
+const ANSWER_ICONS = { short: Icons.TextBrief, balanced: Icons.TextMedium, detailed: Icons.TextFull };
+
 const SECTIONS = [
-  ['gorunum', 'Görünüm'],
-  ['duzen', 'Düzen'],
-  ['baslangic', 'Başlangıç'],
-  ['gorev', 'Görev ve takvim'],
-  ['yapay-zeka', 'Yapay zekâ'],
-  ['veri', 'Veri kaynağı']
+  ['gorunum', 'Görünüm', Icons.Palette],
+  ['duzen', 'Düzen', Icons.Dashboard],
+  ['baslangic', 'Başlangıç', Icons.Flag],
+  ['gorev', 'Görev ve takvim', Icons.Calendar],
+  ['yapay-zeka', 'Yapay zekâ', Icons.Sparkles],
+  ['veri', 'Veri kaynağı', Icons.Database]
 ];
-
-const FONT_PRESETS = [[0.9, 'Küçük'], [1, 'Normal'], [1.1, 'Büyük'], [1.25, 'Çok büyük']];
-
-function Segmented({ value, options, onChange, label }) {
-  return (
-    <div className="seg" role="group" aria-label={label}>
-      {options.map(([val, label]) => (
-        <button
-          key={String(val)}
-          className={value === val ? 'active' : ''}
-          aria-pressed={value === val}
-          onClick={() => onChange(val)}
-          type="button"
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /** Bölüm adları: ok tuşlarıyla gezilen sekme listesi; dar ekranda yatay kayar. */
 function SectionTabs({ active, onSelect }) {
@@ -59,7 +45,7 @@ function SectionTabs({ active, onSelect }) {
   };
   return (
     <div className="settings-tabs" role="tablist" aria-label="Ayar bölümleri" aria-orientation="vertical" ref={listRef}>
-      {SECTIONS.map(([id, label]) => (
+      {SECTIONS.map(([id, label, Icon]) => (
         <button
           key={id}
           type="button"
@@ -71,7 +57,7 @@ function SectionTabs({ active, onSelect }) {
           onClick={() => onSelect(id)}
           onKeyDown={onKeyDown}
         >
-          {label}
+          <Icon size={15} aria-hidden="true" />{label}
         </button>
       ))}
     </div>
@@ -99,20 +85,20 @@ function AssistantAnswerSettings({ value, onChange }) {
   return (
     <SettingsRow icon={Icons.Message} tone="violet" title="Yanıt ayrıntısı" desc={ANSWER_DETAIL_LABELS[detail].description}>
       <Segmented label="Yanıt ayrıntısı" value={detail} onChange={(v) => onChange(v)}
-        options={ANSWER_DETAILS.map((key) => [key, ANSWER_DETAIL_LABELS[key].label])} />
+        options={ANSWER_DETAILS.map((key) => [key, ANSWER_DETAIL_LABELS[key].label, ANSWER_ICONS[key]])} />
     </SettingsRow>
   );
 }
 
 export function SettingsView({
   initialSection = SECTIONS[0][0],
-  t, setTweak, defaultTaskFinishOffset = DEFAULT_TASK_FINISH_OFFSET, onDefaultTaskFinishOffsetChange, onOpenWelcome
+  t, setTweak, access, defaultTaskFinishOffset = DEFAULT_TASK_FINISH_OFFSET, onDefaultTaskFinishOffsetChange, onOpenWelcome
 }) {
   const [section, setSection] = useState(initialSection);
   const assistantEnabled = assistantEnabledInDocument();
   const fontScale = t.fontScale || 1;
-  const fontPreset = FONT_PRESETS.find(([value]) => Math.abs(fontScale - value) < 0.001)?.[0];
-  const landingOptions = navigationItems(false).filter((item) => !['yardim', 'ayarlar'].includes(item.id));
+  const fontPreset = FONT_SCALES.find(([value]) => Math.abs(fontScale - value) < 0.001)?.[0];
+  const landingOptions = landingItems(access).filter((item) => !['yardim', 'ayarlar'].includes(item.id));
 
   const resetDefaults = () => {
     if (!confirm('Tüm görünüm ve tercih ayarları varsayılan değerlerine döndürülsün mü?')) return;
@@ -124,21 +110,21 @@ export function SettingsView({
     <div className="settings">
       <div className="settings-index">
         <SectionTabs active={section} onSelect={setSection} />
-        <button className="btn ghost sm" type="button" title="Tema, renk, yazı boyutu ve bütün tercihler" onClick={resetDefaults}>Varsayılanlara dön</button>
+        <button className="btn ghost sm" type="button" title="Tema, renk, yazı boyutu ve bütün tercihler" onClick={resetDefaults}><Icons.Undo size={13} aria-hidden="true" /> Varsayılanlara dön</button>
       </div>
 
       <div className="settings-body">
         <Section id="gorunum" active={section}>
           <SettingsRow icon={Icons.Sun} tone="amber" title="Tema">
             <Segmented label="Tema" value={t.theme} onChange={(v) => setTweak('theme', v)}
-              options={[['light', 'Açık'], ['dark', 'Koyu']]} />
+              options={THEMES} />
           </SettingsRow>
           <SettingsRow icon={Icons.Palette} tone="violet" title="Vurgu rengi" titleId="ayar-vurgu">
             <AccentDots labelledBy="ayar-vurgu" accent={t.accent} theme={t.theme} onChange={(value) => setTweak('accent', value)} />
           </SettingsRow>
           <SettingsRow icon={Icons.TextSize} tone="blue" title="Yazı tipi boyutu">
             <div className="settings-scale">
-              <Segmented label="Yazı tipi boyutu önayarları" options={FONT_PRESETS} value={fontPreset}
+              <Segmented label="Yazı tipi boyutu önayarları" options={FONT_SCALES} value={fontPreset}
                 onChange={(value) => setTweak('fontScale', value)} />
               <label>
                 <input type="range" min="0.8" max="1.4" step="0.05" value={fontScale} aria-label="Yazı tipi ölçeği"
@@ -149,7 +135,7 @@ export function SettingsView({
           </SettingsRow>
           <SettingsRow icon={Icons.Menu} tone="teal" title="Yoğunluk" desc="Satır ve kart boşlukları.">
             <Segmented label="Yoğunluk" value={t.density} onChange={(v) => setTweak('density', v)}
-              options={[['compact', 'Sıkışık'], ['balanced', 'Dengeli'], ['spacious', 'Ferah']]} />
+              options={DENSITIES} />
           </SettingsRow>
           <SettingsRow icon={Icons.Contrast} tone="blue" title="Yüksek karşıtlık" desc="Sınırları ve ikincil metni belirginleştirir.">
             <Switch label="Yüksek karşıtlık" checked={!!t.highContrast} onChange={(v) => setTweak('highContrast', v)} />
@@ -163,12 +149,12 @@ export function SettingsView({
         </Section>
 
         <Section id="duzen" active={section}>
-          <LayoutSettings t={t} setTweak={setTweak} />
+          <LayoutSettings t={t} setTweak={setTweak} access={access} />
         </Section>
 
         <Section id="baslangic" active={section}>
           <SettingsRow icon={Icons.Flag} tone="blue" title="Açılış sayfası">
-            <select className="set-select" aria-label="Açılış sayfası" value={t.landingView || 'ozet'} onChange={(e) => setTweak('landingView', e.target.value)}>
+            <select className="set-select" aria-label="Açılış sayfası" value={initialLandingView(t, access)} onChange={(e) => setTweak('landingView', e.target.value)}>
               {landingOptions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
           </SettingsRow>
@@ -182,7 +168,7 @@ export function SettingsView({
             <Switch label="Günün özeti" checked={!!t.dailyBrief} onChange={(value) => setTweak('dailyBrief', value)} />
           </SettingsRow>
           <SettingsRow icon={Icons.Sparkles} tone="violet" title="Karşılama adımları" desc="Odak ve görünüm seçimlerini adım adım yeniden yapın.">
-            <button className="btn sm" type="button" id="ayar-karsilama" onClick={onOpenWelcome}>Aç</button>
+            <button className="btn sm" type="button" id="ayar-karsilama" onClick={onOpenWelcome}><Icons.Play size={13} aria-hidden="true" /> Aç</button>
           </SettingsRow>
         </Section>
 
@@ -196,8 +182,11 @@ export function SettingsView({
               ))}
             </select>
           </SettingsRow>
-          <SettingsRow icon={Icons.Sliders} tone="teal" title="Plan ayrıntıları açık gelsin" desc="Kapalıyken alanlar silinmez; görev penceresinde özetiyle durur.">
-            <Switch label="Plan ayrıntıları açık gelsin" checked={!!t.planDetails} onChange={(value) => setTweak('planDetails', value)} />
+          <SettingsRow icon={Icons.Notes} tone="teal" title="Görev penceresi görünümü" titleId="ayar-gorev-gorunumu" descId="ayar-gorev-gorunumu-aciklama"
+            role="group" aria-labelledby="ayar-gorev-gorunumu" aria-describedby="ayar-gorev-gorunumu-aciklama"
+            desc="Ayrıntılı bütün alanları açar. Sade’de plan tek satırda özetlenir; alanlar silinmez, istediğinizde açılır.">
+            <LayoutOptions className="is-pair" options={TASK_FORM_VIEWS.map(([id, label]) => ({ id, label }))} preview={{ false: 'sade', true: 'ayrintili' }}
+              value={!!t.planDetails} onSelect={(value) => setTweak('planDetails', value)} />
           </SettingsRow>
           {/* Biçim, düzenlenebilir tarih alanlarını da kapsar; ayrıştırma iki
               yazımı da kabul eder (bkz. components/dateInputFormat.js). Grafik

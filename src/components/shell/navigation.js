@@ -1,4 +1,5 @@
 import { extractActualId } from '../../domain/identity/actualId.js';
+import { studioEnabledInDocument } from '../../lib/runtimeFeatures.js';
 
 /**
  * Plan şemsiyesinin görünümleri: aynı görev kümesinin beş ayrı çizimi.
@@ -23,11 +24,14 @@ export function isPlanView(view) {
 /** Kenar çubuğundaki Plan öğesi bir sayfa değil, son kullanılan plan görünümüdür. */
 export const PLAN_NAV_ID = 'plan';
 
+/** Yönetici Rapor Stüdyosu'nun sayfası. */
+export const EXECUTIVE_REPORT_VIEW = 'yonetici-raporu';
+
 /**
  * Kenar çubuğu üç sakin kümedir: günlük iş, izleme ve destek.
  *
- * Yönetici sayfası gezinmede YALNIZCA sistem yöneticisine gösterilir
- * (bkz. ADMIN_NAV_IDS). Asıl sınır sunucudadır; gizleme güvenlik değildir.
+ * Yetki isteyen sayfalar gezinmede yalnızca yetkilisine gösterilir (bkz.
+ * navigationAccess). Asıl sınır sunucudadır; gizleme güvenlik değildir.
  */
 export const NAV_GROUPS = Object.freeze([
   Object.freeze({ id: 'gunluk', label: 'Günlük iş', labelHidden: true, items: [
@@ -37,6 +41,7 @@ export const NAV_GROUPS = Object.freeze([
   ] }),
   Object.freeze({ id: 'izle', label: 'İzle', items: [
     { id: 'rapor', label: 'Raporlar', icon: 'Chart' },
+    { id: EXECUTIVE_REPORT_VIEW, label: 'Yönetici Raporu', icon: 'Notes' },
     { id: 'kisi', label: 'Ekip', icon: 'Users' },
     { id: 'wbs', label: 'Projeler', icon: 'Briefcase' }
   ] }),
@@ -48,11 +53,27 @@ export const NAV_GROUPS = Object.freeze([
   ] })
 ]);
 
-/** Yalnızca sistem yöneticisine gösterilen sayfalar. */
-export const ADMIN_NAV_IDS = new Set(['sistem']);
+/**
+ * Oturumun yetki isteyen sayfaları görüp göremeyeceği: sistem yönetimi yalnızca
+ * sistem yöneticisine, Yönetici Raporu ise Stüdyo açıkken yöneticilere ve sistem
+ * yöneticisine sunulur.
+ */
+export function navigationAccess({ isExecutive = false, isSystemAdmin = false } = {}, studioEnabled = studioEnabledInDocument()) {
+  return {
+    sistem: Boolean(isSystemAdmin),
+    [EXECUTIVE_REPORT_VIEW]: Boolean(studioEnabled && (isExecutive || isSystemAdmin))
+  };
+}
 
-/** Yönetim sayfası projeye değil, SİSTEME aittir: proje bağlamı gösterilmez. */
-export const GLOBAL_NAV_IDS = new Set(['sistem', 'ayarlar', 'yardim']);
+const RESTRICTED_NAV_IDS = new Set(Object.keys(navigationAccess({}, false)));
+
+/** Yetkisi olmayan kullanıcı sayfayı ne gezinmede ne de doğrudan geçişte görür. */
+export function canOpenView(view, access = {}) {
+  return !RESTRICTED_NAV_IDS.has(view) || Boolean(access[view]);
+}
+
+/** Bu sayfalar seçili projeye bağlı değildir: proje bağlamı gösterilmez. */
+export const GLOBAL_NAV_IDS = new Set(['sistem', 'ayarlar', 'yardim', EXECUTIVE_REPORT_VIEW]);
 
 export const PAGE_META = {
   ozet: { title: 'Ana sayfa', sub: 'Bugün, bu hafta ve genel gidişat' },
@@ -62,7 +83,8 @@ export const PAGE_META = {
   takvim: { title: 'Plan', sub: 'Aylık görünüm' },
   yapi: { title: 'Plan', sub: 'Proje yapısı ve iş dağılım ağacı' },
   talepler: { title: 'Talepler', sub: 'Talepler, atama bildirimleri ve karar geçmişi' },
-  rapor: { title: 'Raporlar', sub: 'Çevrim süresi, performans ve eğilimler' },
+  rapor: { title: 'Raporlar', sub: 'Plan, teslim, risk ve proje çözümlemeleri' },
+  [EXECUTIVE_REPORT_VIEW]: { title: 'Yönetici Raporu', sub: 'Yetkili kayıtlardan belge hazırlayın, inceleyin ve indirin' },
   kisi: { title: 'Ekip', sub: 'Ekip üyeleri ve iş yükü' },
   wbs: { title: 'Projeler', sub: 'Proje tanımları, sorumlular ve etiketler' },
   yardim: { title: 'Kullanım Rehberi', sub: 'MERGEN Rota kullanım adımları ve sayfa açıklamaları' },
@@ -70,11 +92,11 @@ export const PAGE_META = {
   sistem: { title: 'Sistem Yönetimi', sub: 'Sistem sağlığı, başarım, kuyruklar, olaylar ve entegrasyonlar' }
 };
 
-/** Kenar çubuğu kümeleri; yetkisi olmayan kullanıcıda yönetici sayfası yer almaz. */
-export function navigationGroups(isSystemAdmin) {
+/** Kenar çubuğu kümeleri; yetkisi olmayan kullanıcıda yetki isteyen sayfa yer almaz. */
+export function navigationGroups(access) {
   return NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => !ADMIN_NAV_IDS.has(item.id) || isSystemAdmin)
+    items: group.items.filter((item) => canOpenView(item.id, access))
   }));
 }
 
@@ -85,8 +107,8 @@ export function navigationGroups(isSystemAdmin) {
  * görünümü ayrı ayrı yer alır, böylece "Gantt" ya da "Kanban" arayan kullanıcı
  * sayfayı doğrudan bulur.
  */
-export function navigationItems(isSystemAdmin) {
-  return navigationGroups(isSystemAdmin).flatMap((group) => group.items.flatMap((item) => (
+export function navigationItems(access) {
+  return navigationGroups(access).flatMap((group) => group.items.flatMap((item) => (
     item.id === PLAN_NAV_ID
       ? PLAN_VIEWS.map((view) => ({ ...view, label: `${item.label} · ${view.label}` }))
       : [item]
@@ -100,13 +122,18 @@ const LANDING_FALLBACK_VIEW = 'ozet';
  * Uygulamanın ilk karesinde açılacak sayfa.
  *
  * Seçim `TWEAK_DEFAULTS` üzerinden değil, SAKLANAN tercihten türetilir; aksi
- * hâlde Ayarlar · Açılış sayfası her yenilemede yok sayılırdı. Yönetici sayfası
- * hiçbir koşulda açılış hedefi olamaz: rol kaybedilmiş olabilir ve gezinme
- * gizlemesi yetki sınırı değildir.
+ * hâlde Ayarlar · Açılış sayfası her yenilemede yok sayılırdı. Sistem yönetimi
+ * hiçbir koşulda açılış hedefi olamaz; yetki isteyen öteki sayfa ise yalnızca
+ * oturumun bugünkü yetkisiyle açılır.
  */
-export function initialLandingView(tweaks = {}) {
+export function initialLandingView(tweaks = {}, access = {}) {
   const landing = String(tweaks.landingView || '').trim();
-  return navigationItems(false).some((item) => item.id === landing) ? landing : LANDING_FALLBACK_VIEW;
+  return landingItems(access).some((item) => item.id === landing) ? landing : LANDING_FALLBACK_VIEW;
+}
+
+/** Açılış sayfası seçilebilen sayfalar. */
+export function landingItems(access) {
+  return navigationItems({ ...access, sistem: false });
 }
 
 /**

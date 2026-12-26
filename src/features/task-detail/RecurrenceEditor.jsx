@@ -21,7 +21,7 @@ import { planTemplateStartAlignment } from './recurrenceTemplateAlignment.js';
  * bu metnin okunabilir bir yüzüdür. Böylece kural dışa aktarımda ve başka
  * sistemlerle alışverişte standart kalır.
  */
-export function RecurrenceEditor({ task, calendar, occurrenceCount, occurrenceDates, onChange, onGenerate, isSaving = false }) {
+export function RecurrenceEditor({ staged = false, task, calendar, occurrenceCount, occurrenceDates, onChange, onGenerate, isSaving = false }) {
   const rule = normalizeRecurrenceRule(task.recurrence);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
@@ -128,7 +128,7 @@ export function RecurrenceEditor({ task, calendar, occurrenceCount, occurrenceDa
     const created = Array.isArray(result.value?.taskUpserts) ? result.value.taskUpserts.length : 0;
     setMessage({
       type: 'success',
-      text: result.staged ? 'Tekrarlar Kaydet ile oluşturulacak.' : created ? `${created} yineleme oluşturuldu.` : 'Oluşturulacak yeni yineleme yok.'
+      text: result.staged ? 'Görev kaydedildiğinde tekrarlar oluşturulacak.' : created ? `${created} yineleme oluşturuldu.` : 'Oluşturulacak yeni yineleme yok.'
     });
   };
 
@@ -265,7 +265,7 @@ export function RecurrenceEditor({ task, calendar, occurrenceCount, occurrenceDa
               style={{ width: 92 }}
             />
           </label>
-          <label className="row" style={{ gap: 6, fontSize: 12 }}>
+          <label className="row" style={{ gap: 6, fontSize: 12, whiteSpace: 'nowrap' }}>
             <span className="muted">Bitiş tarihi</span>
             <DateInput
               value={rule.until || ''}
@@ -277,7 +277,7 @@ export function RecurrenceEditor({ task, calendar, occurrenceCount, occurrenceDa
                   setMessage({ type: 'error', text: 'Tekrar bitiş tarihi planlanan başlangıçtan önce olamaz.' });
                   return;
                 }
-                patch({ until: value, count: null });
+                patch(value ? { until: value, count: null } : { until: null });
               }}
               allowEmpty
             />
@@ -374,6 +374,7 @@ export function RecurrenceEditor({ task, calendar, occurrenceCount, occurrenceDa
         </div>
       )}
 
+      {staged && rule && !message && <p className="muted" role="status">Görev kaydedildiğinde tekrarlar oluşturulacak.</p>}
       {message && (
         <div className="muted" style={{ fontSize: 11.5, color: message.type === 'error' ? 'var(--status-overdue-ink)' : 'var(--status-done-ink)' }}>
           {message.text}

@@ -174,8 +174,9 @@ test('hazır ayarlar: kapsam, dönem, not rızası, kapak ve künye korunur; aya
   }
 });
 
-test('dönem kısayolları: geçen hafta, geçen ay, önceki çeyrek ve önceki yıl doğrulanmış aralık üretir', () => {
+test('dönem kısayolları: bu hafta, geçen hafta, geçen ay, önceki çeyrek ve önceki yıl doğrulanmış aralık üretir', () => {
   const shortcuts = Object.fromEntries(studioPeriodShortcuts('2026-12-01').map((item) => [item.kimlik, item]));
+  assert.deepEqual(shortcuts.bu_hafta.aralik, { baslangic: '2026-11-30', bitis: '2026-12-06' });
   assert.deepEqual(shortcuts.gecen_hafta.aralik, { baslangic: '2026-11-23', bitis: '2026-11-29' });
   assert.deepEqual(shortcuts.gecen_ay.aralik, { baslangic: '2026-11-01', bitis: '2026-11-30' });
   assert.deepEqual(shortcuts.onceki_ceyrek.donem, { baslangic: '2026-07-01', bitis: '2026-09-30' });

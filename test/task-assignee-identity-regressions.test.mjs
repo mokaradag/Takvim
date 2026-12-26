@@ -167,7 +167,9 @@ test("görev çekmecesi açık kayda kadar normal yamayı hazırlıkta tutar", (
   const source = read('src/features/task-detail/TaskDetailOverlay.jsx');
 
   assert.match(source, /normalizeTaskAssigneePatch\(patch, people\)/);
-  assert.match(source, /pendingRef\.current\.set\(taskId, entry\)/);
+  assert.match(source, /const next = new Map\(pendingRef\.current\)/);
+  assert.match(source, /next\.set\(taskId, entry\)/);
+  assert.match(source, /replaceEdits\(next\)/);
   assert.match(source, /saveTaskEdits\(\[\.\.\.edits\.values\(\)\]/);
   assert.doesNotMatch(source, /updateTask\(taskId, patch\)/);
 });

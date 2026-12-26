@@ -1,7 +1,7 @@
 'use client';
 import React, { lazy, Suspense } from 'react';
 
-/** Bir yükleme hatası, Stüdyonun çevresindeki sekme ve aşama gezinmesine taşınmaz. */
+/** Bir yükleme hatası, uygulama kabuğuna taşınmaz; yalnız bu sayfa hata gösterir. */
 export default class StudioLazyPanel extends React.Component {
   state = { Panel: lazy(this.props.load), failed: false };
 
@@ -20,8 +20,8 @@ export default class StudioLazyPanel extends React.Component {
   render() {
     const { Panel, failed } = this.state;
     const { fallback, errorTitle, panelProps } = this.props;
-    return <div ref={this.root} tabIndex={-1}>
-      {failed ? <div className="row ers-loading">
+    return <div ref={this.root} className="studio-panel" tabIndex={-1}>
+      {failed ? <div className="row studio-loading">
       <span role="alert">{errorTitle}.</span>
       <button type="button" className="btn sm" onClick={this.retry}>Yeniden dene</button>
       <button type="button" className="btn sm" onClick={() => window.location.reload()}>Sayfayı yenile</button>

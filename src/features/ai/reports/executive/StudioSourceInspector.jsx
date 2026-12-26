@@ -210,11 +210,11 @@ export function StudioSourceInspector({ sessionId, documentId, documentName, edi
         {state.status === 'loading' && !preview && <p className="ers-inspector-loading" role="status"><span className="ers-save-spinner" aria-hidden="true" /> Önizleme hazırlanıyor…</p>}
         {state.status === 'error' && <div className="ers-sources-problems" role="alert">
           <Icons.Alert size={13} aria-hidden="true" />
-          <div><p>{state.problem}</p><button type="button" className="btn ghost" onClick={recheck}>Yeniden dene</button></div>
+          <div><p>{state.problem}</p><button type="button" className="btn ghost" onClick={recheck}><Icons.Refresh size={14} aria-hidden="true" /> Yeniden dene</button></div>
         </div>}
         {preview && <>
           {sessionBusy && <div role="status">Kaynak oturumu meşgul. <button type="button" className="btn ghost sm" aria-disabled={busy}
-            onClick={recheck}>Kaynak oturumunu yeniden denetle</button></div>}
+            onClick={recheck}><Icons.Refresh size={13} aria-hidden="true" /> Kaynak oturumunu yeniden denetle</button></div>}
           <InspectorFacts facts={facts} placement={placement} remainingMinutes={remainingMinutes} />
           {preview.uyarilar.length > 0 && <ul className="ers-source-warnings ers-inspector-warnings" aria-label="Çıkarım uyarıları">
             {preview.uyarilar.map((warning) => <li key={warning.kod}>{warning.metin}</li>)}
@@ -330,7 +330,7 @@ function SheetPane({ id, preview, xlsx, setXlsx, setViewSheet, sheet, grid, chec
           <input className="ers-input ers-inspector-cells" autoComplete="off" spellCheck={false} value={xlsx.aralik} maxLength={32} placeholder="A2:H51"
             aria-invalid={!check.ok || undefined} aria-describedby={`${id}-xlsx-ipucu`}
             onChange={(event) => { const value = event.target.value; changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, aralik: value })); }); }} /></label>
-        {sheet?.aralik && <button type="button" className="btn ghost sm" onClick={() => changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, aralik: sheet.aralik })); })}>Dolu alanın tamamı ({sheet.aralik})</button>}
+        {sheet?.aralik && <button type="button" className="btn ghost sm" onClick={() => changeSelection(() => { setAnchor(null); setXlsx((current) => ({ ...current, aralik: sheet.aralik })); })}><Icons.Maximize size={13} aria-hidden="true" /> Dolu alanın tamamı ({sheet.aralik})</button>}
       </div>}
       {!check.ok ? <small className="ers-field-error" id={`${id}-xlsx-ipucu`}>{check.mesaj}</small>
         : <small className="ers-hint" id={`${id}-xlsx-ipucu`}>
@@ -381,12 +381,12 @@ function InspectorFooter({ consequence, confirming, confirmRef, applyRef, saving
       : <span className="ers-modal-note">İnceleme model çağırmaz ve taslağı değiştirmez.</span>}
     {confirming ? <>
       <span ref={confirmRef} aria-describedby={warning} tabIndex={0} className="ers-inspector-confirm">Kapsam değiştirilsin mi?</span>
-      <button type="button" className="btn ghost" disabled={saving} onClick={onBack}>Geri dön</button>
-      <button type="button" className="btn primary" aria-describedby={warning} disabled={busy} onClick={onApply}>{saving ? 'Uygulanıyor…' : 'Evet, kapsamı değiştir'}</button>
+      <button type="button" className="btn ghost" disabled={saving} onClick={onBack}><Icons.ArrowLeft size={14} aria-hidden="true" /> Geri dön</button>
+      <button type="button" className="btn primary" aria-describedby={warning} disabled={busy} onClick={onApply}><Icons.Check size={14} aria-hidden="true" /> {saving ? 'Uygulanıyor…' : 'Evet, kapsamı değiştir'}</button>
     </> : <>
-      <button type="button" className="btn ghost" onClick={onClose} disabled={saving}>Kapat</button>
+      <button type="button" className="btn ghost" onClick={onClose} disabled={saving}><Icons.Close size={14} aria-hidden="true" /> Kapat</button>
       {canApply && <button ref={applyRef} type="button" className="btn primary" aria-disabled={requested === undefined || busy || undefined}
-        onClick={() => { if (requested !== undefined && !busy) onAsk(); }}>Kapsamı uygula…</button>}
+        onClick={() => { if (requested !== undefined && !busy) onAsk(); }}><Icons.Check size={14} aria-hidden="true" /> Kapsamı uygula…</button>}
     </>}
   </footer>;
 }

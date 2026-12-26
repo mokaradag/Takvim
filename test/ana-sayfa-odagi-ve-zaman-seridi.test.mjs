@@ -113,7 +113,7 @@ test('ana sayfa odağı düğmeyle değişir ve özet seçilen kümeden hesaplan
   const props = () => ({ focusPreference: focus, onFocusChange: (next) => { focus = next; }, onNavigate() {} });
   const Screen = (screenProps) => createElement(TaskOrganizationFilterProvider, null, createElement(DashboardView, screenProps));
   const view = mountDom(Screen, props(), state);
-  const headline = () => view.host.querySelector('.home-head h2').textContent;
+  const headline = () => view.host.querySelector('.board-head h2').textContent;
   try {
     assert.equal(headline(), 'Üzerinizde 1 geciken iş var.');
     assert.equal(button('İşlerim', view.host).getAttribute('aria-pressed'), 'true');

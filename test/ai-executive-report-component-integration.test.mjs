@@ -376,6 +376,22 @@ test('bileşen-13 gerçek kompozisyon bloklarına yapılan değişiklik bileşen
   });
 });
 
+test('kanıt satırında tüm ekip kapsamı ham kodla değil adıyla, adı verilmiş ekip kendi adıyla yazılır', async () => {
+  await withStudioStack({ gateway: studioGateway() }, async ({ deps, stack }) => {
+    for (const person of stack.db.people) person.Team = 'Ekibim';
+    const scopes = async (kimlik) => {
+      const view = await generate(deps, baseConfig({ tur: 'ekip', kimlikler: [kimlik] }));
+      return view.kanitlar.filter((item) => item.tur === 'olcu').map((item) => item.kapsam);
+    };
+    const whole = await scopes('tum_ekip');
+    assert.ok(whole.length > 0 && whole.some((text) => text.startsWith('Tüm ekip')));
+    assert.ok(whole.every((text) => !text.includes('tum_ekip')));
+    const named = await scopes('ekip:Ekibim');
+    assert.ok(named.some((text) => text.startsWith('Ekibim')));
+    assert.ok(named.every((text) => !text.startsWith('Tüm ekip')));
+  });
+});
+
 // ---------------------------------------------------------------- ek kaynaklar (0/1/2–4/5 dosya, 6. ret, hariç, silme, süre sonu)
 
 test('bileşen-14 kaynak özelliği açık ama kaynak yok: ek kaynak özeti boş, izdüşüm B göndergesi taşımaz', async () => {

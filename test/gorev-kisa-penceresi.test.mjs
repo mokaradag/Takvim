@@ -161,17 +161,17 @@ test('taslak yalnızca kendine görev açılabilen projeye taşınınca sorumlu 
   assert.deepEqual([kayit.task, kayit.projectId, kayit.assigneeIds], ['Taşınan iş', 'p2', ['100']]);
 });
 
-test('Tüm ayrıntılar aynı taslağı çekmecede sürdürür', async (t) => {
+test('Ayrıntılı görünüm aynı taslağı aynı pencerede sürdürür', async (t) => {
   const { view, saved, title } = openNewTask(t);
   enter(title(), 'Taşınan başlık');
-  click(view.host.querySelector('.composer-details'));
-  const drawer = view.host.querySelector('.task-window');
-  assert.ok(drawer);
-  assert.equal(view.host.querySelector('.task-composer'), null);
-  assert.ok([...drawer.querySelectorAll('input, textarea')].some((field) => field.value === 'Taşınan başlık'));
-  const status = drawer.querySelector('[aria-label="Görev durumu"]');
+  click(button('Ayrıntılı', view.host));
+  const composer = view.host.querySelector('.task-composer');
+  assert.ok(composer);
+  assert.equal(view.host.querySelector('.task-window'), null, 'İkinci bir pencere açılmaz.');
+  assert.equal(title().value, 'Taşınan başlık');
+  const status = composer.querySelector('[aria-label="Görev durumu"]');
   assert.deepEqual([...status.querySelectorAll('button')].map((item) => item.getAttribute('aria-pressed')), ['true', 'false', 'false']);
-  await act(async () => { click(button('Kaydet', drawer)); });
+  await act(async () => { click(button('Oluştur', composer)); });
   assert.equal(saved[0][0].task, 'Taşınan başlık');
 });
 
@@ -216,18 +216,18 @@ test('öneride bileşim, sağ tık, ters sekme ve basılı Enter görev kaydetme
   assert.equal(saved.length, 0);
 });
 
-test('geçersiz termin kayıt, ardışık kayıt ve çekmeceye geçişi engeller', (t) => {
+test('geçersiz termin kayıt, ardışık kayıt ve görünüm değişimini engeller', (t) => {
   const { view, title, saved } = openNewTask(t);
   enter(title(), 'Rapor');
   const date = view.host.querySelector('input[aria-label="Termin"]');
   enter(date, '31/02/2026');
-  for (const action of [button('Oluştur'), button('Oluştur ve yenisine geç'), view.host.querySelector('.composer-details')]) {
+  for (const action of [button('Oluştur'), button('Oluştur ve yenisine geç'), button('Ayrıntılı')]) {
     click(action);
     assert.equal(document.activeElement, date);
   }
   key('Enter', title());
   assert.equal(saved.length, 0);
-  assert.ok(view.host.querySelector('.task-composer'));
+  assert.equal(view.host.querySelector('.composer-plan-fields'), null);
 });
 
 test('aynı projeyi başlıktan seçmek etiketi ve alt iş paketini sıfırlamaz', async (t) => {

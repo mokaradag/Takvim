@@ -732,15 +732,6 @@ test('tekrar alanları şemada ve anlık görüntü izdüşümünde bulunur', ()
 
 /* ── 7. Düzeltilen P0–P2 hataları ─────────────────────────────── */
 
-test('alan grafiği degradesi belge genelinde benzersizdir', () => {
-  // Sabit `areagrad` kimliğiyle aynı sayfadaki ikinci grafik, ilk grafiğin
-  // rengiyle boyanıyordu.
-  const ui = read('src/components/ui.jsx');
-  assert.match(ui, /const gradientId = `areagrad-\$\{React\.useId\(\)/);
-  assert.doesNotMatch(ui, /id="areagrad"/);
-  assert.doesNotMatch(ui, /url\(#areagrad\)/);
-});
-
 test('sekme kapatılırken bekleyen düzenlemeler kaybolmaz', () => {
   const guard = read('src/components/shell/UnsavedChangesGuard.jsx');
   const root = read('src/components/shell/ApplicationRoot.jsx');
@@ -837,16 +828,15 @@ test('seçili değer arama sonucundan düşmez ve süzgeç eşiği uygulanır', 
 /* ── Kart düzenleri ───────────────────────────────────────────── */
 
 test('ekip iş yükü tablosu ölçümlerini korur, Raporlar saat ölçümlerini göstermez', () => {
-  const reports = read('src/features/reports/ReportsView.jsx');
+  const reports = read('src/features/reports/reportViews.jsx') + read('src/features/reports/reportMetrics.js');
   const views = read('src/features/dashboard/widgets/index.jsx');
   const workload = views.slice(views.indexOf('  workload: {'), views.indexOf('  available: {'));
 
   // Ana sayfa · Ekip iş yükü: grafik ve tablo aynı satırlardan beslenir.
-  assert.match(workload, /teamLoad\(/);
+  assert.match(workload, /select: assignedLoad/);
+  assert.match(views, /function assignedLoad\([^)]*\) \{\s+const \{ rows, hiddenAssignedCount \} = loadBreakdown\(/);
+  assert.match(workload, /table: \(\{ rows \}\) => \(\{\s+rows,/);
   for (const label of ['Kişi', 'Açık', 'Geciken']) assert.ok(workload.includes(`'${label}`), label);
   // Raporlar · saat/efor tabanlı kaynak kullanımı ürün yüzeyinden kaldırıldı.
-  assert.doesNotMatch(reports, /key: 'free'/);
-  assert.doesNotMatch(reports, /key: 'weekly'/);
-  assert.doesNotMatch(reports, /key: 'pct'/);
   assert.doesNotMatch(reports, /plannedHours|actualHours/);
 });

@@ -203,7 +203,25 @@ function aggregateActivitySql(statement) {
   return out;
 }
 
-export async function readTaskActivityReport(executor, actor, input = {}, now, { includeStructuredChanges = false, evidenceSnapshotLimit = null, analyzedActivityLimit = null, includeChangeText = true, maxEvidencePeople = null, aggregate = false, teamLevel = null } = {}) {
+async function queryWithSignal(req, statement, signal) {
+  signal?.throwIfAborted();
+  const cancel = () => { try { req.cancel?.(); } catch { /* iptal edilmiş olabilir */ } };
+  signal?.addEventListener?.('abort', cancel, { once: true });
+  try {
+    return await req.query(statement);
+  } catch (error) {
+    // Yalnızca bu sorgu iptal edildiğinde sürücünün bilinen iptal yanıtını eşleştir.
+    if (signal?.aborted && !error?.precedingErrors?.length && (error?.code === 'ECANCEL'
+      || (error?.code === 'EREQUEST' && error.state === 'U00000' && error.message === '[Microsoft] Operation canceled'))) {
+      throw signal.reason;
+    }
+    throw error;
+  } finally {
+    signal?.removeEventListener?.('abort', cancel);
+  }
+}
+
+export async function readTaskActivityReport(executor, actor, input = {}, now, { includeStructuredChanges = false, includeFieldParts = false, evidenceSnapshotLimit = null, analyzedActivityLimit = null, includeChangeText = true, maxEvidencePeople = null, aggregate = false, teamLevel = null, signal = null } = {}) {
   const query = normalizeActivityQuery(input, actor, now);
   const request = executor.request();
   request.input('sicil', sql.Int, actor.sicil);
@@ -265,7 +283,7 @@ export async function readTaskActivityReport(executor, actor, input = {}, now, {
   END
   DECLARE @lastPage int`);
   }
-  const result = await request.query(statement);
+  const result = await queryWithSignal(request, statement, signal);
   const [actorRows = [], projectRows = [], counts = [], events = [], dayRows = [], populationRows = []] = result.recordsets || [];
   const peopleByTask = new Map();
   const candidateByIdentity = new Map();
@@ -283,7 +301,7 @@ export async function readTaskActivityReport(executor, actor, input = {}, now, {
     // Görünüm adı izni doğrudan ortak sorumluyu da içerir. Bu izin daha katı
     // kararlı kimlik ve yazma iznini sayısal dönüş dahil veremez.
     const identityVisible = taskIdentityVisibleSql();
-    const found = await names.query(`SELECT DISTINCT candidate.TaskId, candidate.ProjectId, candidate.Sicil, pd.DisplayName,
+    const found = await queryWithSignal(names, `SELECT DISTINCT candidate.TaskId, candidate.ProjectId, candidate.Sicil, pd.DisplayName,
         CASE WHEN ${identityVisible} THEN 1 ELSE 0 END AS StableIdentityVisible
       FROM OPENJSON(@activityIdentityCandidates) WITH (TaskId uniqueidentifier '$.taskId', ProjectId uniqueidentifier '$.projectId', Sicil int '$.sicil') candidate
       LEFT JOIN dbo.MR_Projects p ON p.ProjectId = candidate.ProjectId
@@ -299,7 +317,7 @@ export async function readTaskActivityReport(executor, actor, input = {}, now, {
         OR (p.IsActive = 1 AND (${identityVisible}
           OR TRY_CONVERT(int, JSON_VALUE(deleted.BeforeJson, '$.CreatedBySicil')) = @sicil
           OR EXISTS (SELECT 1 FROM OPENJSON(deleted.BeforeJson, '$.assigneeIds') member WHERE TRY_CONVERT(int, member.value) = @sicil)
-          OR EXISTS (SELECT 1 FROM dbo.MR_TaskAssignees own WHERE own.TaskId = t.TaskId AND own.Sicil = @sicil)));`);
+          OR EXISTS (SELECT 1 FROM dbo.MR_TaskAssignees own WHERE own.TaskId = t.TaskId AND own.Sicil = @sicil)));`, signal);
     const visiblePeople = (found.recordset || []).filter((row) => row.StableIdentityVisible || String(row.DisplayName || '').trim());
     if (maxEvidencePeople != null && new Set(visiblePeople.map((row) => row.Sicil)).size > maxEvidencePeople) {
       const error = new Error('AI_TOOL_RESULT_TOO_LARGE'); error.number = 51001; throw error;
@@ -322,7 +340,7 @@ export async function readTaskActivityReport(executor, actor, input = {}, now, {
     // grubun kesin özeti (oluşturma/silme/tamamlama) ve kısaltma notu verilir.
     const omitted = evidenceSnapshotLimit != null
       && (Number(last.EventCount) > rows.length || rows.some((row) => row.DetailJsonClipped));
-    const computed = taskActivityChanges(rows, peopleByTask.get(`${canonicalActualId(last.ProjectId)}:${canonicalActualId(last.EntityId)}`) || new Map(), { includeStructuredChanges, restrictAssignees: true });
+    const computed = taskActivityChanges(rows, peopleByTask.get(`${canonicalActualId(last.ProjectId)}:${canonicalActualId(last.EntityId)}`) || new Map(), { includeStructuredChanges, includeFieldParts, restrictAssignees: true });
     const change = omitted
       ? { ...computed, ...(includeStructuredChanges ? { structuredChanges: [] } : {}), changes: [
         ...(last.Created ? ['Yeni görev oluşturuldu'] : []), ...(last.Deleted ? ['Görev silindi'] : []), ...(last.Completed ? ['Tamamlandı'] : []),
@@ -334,7 +352,7 @@ export async function readTaskActivityReport(executor, actor, input = {}, now, {
       projectCode: change.projectCode || last.ProjectCode || '', taskId: canonicalActualId(last.EntityId),
       taskTitle: change.title || last.CurrentTitle || 'Geçmiş görev', taskAvailable: Boolean(last.CurrentTaskId),
       ...(last.CurrentProjectId !== undefined ? { currentProjectId: canonicalActualId(last.CurrentProjectId) } : {}),
-      changes: change.changes, ...(includeStructuredChanges ? { structuredChanges: change.structuredChanges } : {}), detailsLimited: Number(last.EventCount) > rows.length || rows.some((row) => row.DetailJsonClipped), kind: last.Deleted ? 'deleted' : last.Created ? 'created' : last.Completed ? 'completed' : 'updated' };
+      changes: change.changes, ...(includeFieldParts ? { parts: change.parts } : {}), ...(includeStructuredChanges ? { structuredChanges: change.structuredChanges } : {}), detailsLimited: Number(last.EventCount) > rows.length || rows.some((row) => row.DetailJsonClipped), kind: last.Deleted ? 'deleted' : last.Created ? 'created' : last.Completed ? 'completed' : 'updated' };
   });
   const summary = counts[0] || {};
   return { items, total: Number(summary.Total || 0), page: Number(summary.Page || 0), pageSize: query.pageSize,
@@ -355,6 +373,6 @@ export async function readTaskActivityReport(executor, actor, input = {}, now, {
     projects: projectRows.map((row) => ({ id: canonicalActualId(row.ProjectId), name: row.ProjectName || 'Geçmiş proje', code: row.ProjectCode || '' })) } };
 }
 
-export function queryTaskActivities(input) {
-  return withSqlTransaction(async (executor) => readTaskActivityReport(executor, await loadAuthorizationContext(executor), input), { isolationLevel: sql.ISOLATION_LEVEL.READ_COMMITTED });
+export function queryTaskActivities(input, { signal = null } = {}) {
+  return withSqlTransaction(async (executor) => readTaskActivityReport(executor, await loadAuthorizationContext(executor), input, undefined, { includeFieldParts: true, signal }), { isolationLevel: sql.ISOLATION_LEVEL.READ_COMMITTED });
 }

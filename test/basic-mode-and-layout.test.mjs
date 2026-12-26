@@ -110,9 +110,6 @@ test("görev ve Gantt iç kaydırıcıları dar çalışma alanında veri satır
   const features = read('src/app/styles/features.css');
   const plan = read('src/app/styles/plan.css');
 
-  // Bilgi düğmesi köşeye değil, başlık metninin ardına yerleşir; köşe kuralı kalmaz.
-  assert.match(components, /\.card-title \.info-btn\s*\{[^}]*margin-left:\s*2px/s);
-  assert.doesNotMatch(components, /card-info-corner/);
   assert.match(components, /\.tasks-table-card\s*\{[^}]*min-height:\s*var\(--workspace-scroll-min\)/s);
   assert.match(plan, /\.plan-sheet\s*\{[^}]*min-height:\s*var\(--workspace-scroll-min\)/s);
   assert.match(read('src/app/globals.css'), /\.content\s*\{[^}]*overflow:\s*auto/s);

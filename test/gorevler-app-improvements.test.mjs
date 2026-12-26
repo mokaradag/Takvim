@@ -108,7 +108,7 @@ test('kayıt sürerken dönen halka gösterilir ve alanlar kapanır', () => {
 
   // Kayıt sürerken alanlar hem fareye hem klavyeye kapalıdır.
   const composer = read('src/features/task-detail/TaskComposer.jsx');
-  assert.match(composer, /<fieldset className="composer-body" disabled=\{isSaving\}>/);
+  assert.match(composer, /<fieldset className="composer-form" disabled=\{isSaving\}>/);
   assert.match(composer, /isSaving \? <Spinner size=\{13\} \/>/);
 
   const drawer = read('src/features/task-detail/TaskDrawer.jsx');
@@ -240,8 +240,11 @@ test('gelişmiş panel kilometre taşı anahtarı sunar ve süreyi sıfırlar', 
   // Yedek günün TEK sahibi `milestonePatch`tir. Çağıran kendi `today()`
   // yedeğini eklerse truthy bir `Date` geçirir, kanonik yedek atlanır ve
   // tarihsiz bir görevde sunucuya ISO metin yerine `Date` giderdi.
-  assert.match(drawer, /milestonePatch\(local\.plannedStart \|\| local\.targetFinish\)/);
-  assert.doesNotMatch(drawer, /milestonePatch\([^)]*today\(\)/);
+  const sections = read('src/features/task-detail/taskPlanSections.jsx');
+  assert.match(sections, /milestonePatch\(task\.plannedStart \|\| task\.targetFinish\)/);
+  for (const source of [sections, drawer, read('src/features/task-detail/TaskComposer.jsx')]) {
+    assert.doesNotMatch(source, /milestonePatch\([^)]*today\(\)/);
+  }
   // Anahtar PLAN tarihi yazdığı için yazdığı alanların yetkisine de bakar.
   // Kilit ANAHTARIN kendi etiketinde aranır: aynı dosyadaki planlanan tarih
   // alanları da aynı kilidi taşıyor, çıplak bir arama anahtar kilidini

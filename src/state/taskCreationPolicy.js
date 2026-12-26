@@ -93,6 +93,12 @@ function buildTask(state, input, id, project, scope, offset) {
   return task;
 }
 
+export function taskCreationPreview(state, projectId, referenceDate) {
+  if (!projectId) return null;
+  const access = resolveCreation(state, { projectId });
+  return access.ok ? buildTask(state, { plannedStart: referenceDate }, 'ornek', access.project, access.scope, state.defaultTaskFinishOffset) : null;
+}
+
 /**
  * Görev oluşturma yetkisini ve dar sorumlu yükünü tek davranış sınırında uygular.
  * Sunucu aynı kapsamı SQL işlemi içinde yeniden doğrular.

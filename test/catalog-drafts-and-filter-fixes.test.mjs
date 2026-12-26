@@ -252,7 +252,6 @@ test('iş yükü satırında kişi adı kırpılmaz, gerekirse alt satıra geçe
 });
 
 test('haftalık tamamlama gerçekleşen bitişten sayılır ve gün değişimini izler', () => {
-  const dashboard = read('src/features/dashboard/DashboardView.jsx');
   const today = new Date(2026, 8, 18);
   const done = (id, fields) => ({ id, status: 'done', targetFinish: '2026-09-30', ...fields });
   const tasks = [
@@ -264,12 +263,12 @@ test('haftalık tamamlama gerçekleşen bitişten sayılır ve gün değişimini
   // Referans gün kararlıdır: memo her çizimde yeniden hesaplanmaz. Gün sınırı
   // ayrıca İZLENİR; hiçbir görev değişmese bile gece yarısında yeniden çizim
   // planlanır (bkz. hooks/useTodayKey.js).
-  assert.match(dashboard, /const todayKey = useTodayKey\(DEFAULT_CALENDAR\.timezone\);/);
+  assert.match(read('src/features/dashboard/useBoardData.js'), /const todayKey = useTodayKey\(DEFAULT_CALENDAR\.timezone\);/);
   assert.match(read('src/features/dashboard/widgets/index.jsx'), /select: \(\{ tasks, today \}\) => selectStatusDistribution\(tasks, today\)/);
 });
 
 test('rapor görünümü planlanan/gerçekleşen saat veya kapasite deneyimi sunmaz', () => {
-  const reports = read('src/features/reports/ReportsView.jsx');
+  const reports = ['reportViews.jsx', 'reportMetrics.js', 'reportCatalog.js'].map((name) => read(`src/features/reports/${name}`)).join('\n');
   assert.doesNotMatch(reports, /plannedHours|actualHours|Kalan saat|Kapasite.*sa|Kaynak kullanımı/);
 });
 

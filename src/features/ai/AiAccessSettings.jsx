@@ -395,7 +395,7 @@ export function AiAccessSettings() {
       <div className="ai-access-message is-fail" role="alert">
         <Icons.Alert size={13} aria-hidden="true" />
         <span>{loadError || 'Yapay zekâ erişim bilgisi alınamadı.'}</span>
-        <button type="button" className="btn sm" onClick={load}>Yeniden dene</button>
+        <button type="button" className="btn sm" onClick={load}><Icons.Refresh size={13} aria-hidden="true" /> Yeniden dene</button>
       </div>
     );
   } else {
@@ -448,7 +448,7 @@ export function AiAccessSettings() {
               <button ref={confirmRef} type="button" className="btn sm danger" onClick={remove} disabled={busy != null}>
                 {busy === 'remove' ? <Spinner size={12} /> : <Icons.Trash size={13} />} Anahtarı kaldır
               </button>
-              <button type="button" className="btn sm" onClick={cancelRemoval} disabled={busy != null}>Vazgeç</button>
+              <button type="button" className="btn sm" onClick={cancelRemoval} disabled={busy != null}><Icons.Close size={13} aria-hidden="true" /> Vazgeç</button>
             </div>
           </div>
         )}
@@ -490,7 +490,7 @@ export function AiAccessSettings() {
               <button type="button" className="btn primary sm" onClick={save} disabled={busy != null || !draft.trim()}>
                 {busy === 'save' ? <Spinner size={12} /> : <Icons.Save size={13} />} Kaydet
               </button>
-              <button type="button" className="btn sm" onClick={cancelEditing} disabled={busy === 'save'}>Vazgeç</button>
+              <button type="button" className="btn sm" onClick={cancelEditing} disabled={busy === 'save'}><Icons.Close size={13} aria-hidden="true" /> Vazgeç</button>
             </div>
             <p id={hintId} className={`ai-key-hint${draftError ? ' is-fail' : ''}`} role={draftError ? 'alert' : undefined}>
               {draftError || 'Anahtar sunucuda şifrelenerek saklanır ve kaydedildikten sonra bir daha gösterilmez.'}

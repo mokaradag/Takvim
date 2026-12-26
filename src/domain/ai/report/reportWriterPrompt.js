@@ -1,6 +1,6 @@
 import { REPORT_DATA_COMPONENTS, reportServerShownValues, COLUMN_ID, REPORT_CHART_KINDS, REPORT_COMPONENT_LIMITS as limits, REPORT_GENERATED_COMPONENT_LIMITS } from './reportComponentComposition.js';
 import { isIsoDay } from '../isoDay.js';
-import { isSnapshotProjectRow, canonicalTaskRef, REPORT_EVIDENCE_SCHEMA, REPORT_WRITER_MAX_MESSAGE_BYTES, REPORT_WRITER_MAX_EVIDENCE_MESSAGES, reportEvidenceMessagePreamble } from './reportRequest.js';
+import { isOngoingReportPeriod, isSnapshotProjectRow, canonicalTaskRef, REPORT_EVIDENCE_SCHEMA, REPORT_WRITER_MAX_MESSAGE_BYTES, REPORT_WRITER_MAX_EVIDENCE_MESSAGES, reportEvidenceMessagePreamble } from './reportRequest.js';
 import { distinctConflictEvidence, isKnownOpenTaskStatus, parseStrictEvidenceDay, REPORT_WRITING_CONTRACT, resolveWriterStyle } from './reportSectionPlan.js';
 import { REPORT_AUDIENCE_GUIDANCE, REPORT_AUDIENCE_LABELS, REPORT_PROSE_STYLE_GUIDANCE, REPORT_PROSE_STYLE_LABELS } from './reportEditorial.js';
 import { buildReportSourceMessages, buildReportSourcePlanExtension } from './reportSources.js';
@@ -80,6 +80,8 @@ const encoder = new TextEncoder();
 const byteLength = (text) => encoder.encode(text).length;
 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+/** Yalnızca süren haftada eklenir; kapanmış dönemde istemin baytları değişmez. */
+const ONGOING_PERIOD_GUIDANCE = 'Dönem veri anında sürüyor; dönem ölçüleri yalnızca veri anına kadardır. Dönemi bitmiş gibi anlatmaz, kalan günlere sonuç yazmazsın.';
 const PERIOD_LABELS = Object.freeze({ haftalik: 'Haftalık Faaliyet Raporu', aylik: 'Aylık Yönetim Raporu', ozel: 'Dönemsel Yönetim Raporu' });
 const SCOPE_LABELS = Object.freeze({
   kisi: 'bireysel', proje: 'proje', projeler: 'çok projeli', ekip: 'ekip', birim: 'birim', mudurluk: 'müdürlük', direktorluk: 'direktörlük'
@@ -444,6 +446,7 @@ export function reportMeta(pkg) {
     rapor_turu: PERIOD_LABELS[istek.rapor_turu] ?? 'Yönetim Raporu',
     donem: formatTurkishRange(istek.donem?.baslangic, istek.donem?.bitis),
     donem_adi: safePeriodLabel(istek.donem?.ad),
+    ...(isOngoingReportPeriod(pkg) ? { donem_durumu: ONGOING_PERIOD_GUIDANCE } : {}),
     veri_ani: formatTurkishDay(resolvedSnapshotDay(pkg.veri_ani)),
     kapsam_turu: SCOPE_LABELS[kapsam.tur] ?? null,
     kapsam: Array.isArray(kapsam.kimlikler) ? [...kapsam.kimlikler] : [],

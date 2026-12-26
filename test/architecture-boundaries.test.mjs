@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { navigationItems, PAGE_META } from '../src/components/shell/navigation.js';
+import { EXECUTIVE_REPORT_VIEW, navigationAccess, navigationItems, PAGE_META } from '../src/components/shell/navigation.js';
 import { COLOR_MAP } from '../src/lib/colors.js';
 import { ACCENT_PRESETS } from '../src/lib/tweaksBootstrap.js';
 import { TWEAK_DEFAULTS } from '../src/lib/tweaks-defaults.js';
 
-const NAV_ITEMS = navigationItems(true);
+const NAV_ITEMS = navigationItems(navigationAccess({ isSystemAdmin: true }, true));
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = path.join(ROOT, 'src');
@@ -317,6 +317,9 @@ test("ince ayar varsayılanları desteklenen gezinme ve temaya işaret eder", ()
 test("uygulama kabuğunda her gezinme hedefinin çizim dalı vardır", () => {
   const source = read('src/components/shell/AppShell.jsx');
   const renderedIds = new Set([...source.matchAll(/case\s+['\"]([^'\"]+)['\"]\s*:/g)].map((match) => match[1]));
+  // Yönetici Raporu, süren üretim başka sayfada da yaşasın diye kendi içerik alanında çizilir.
+  assert.match(source, /<main key=\{EXECUTIVE_REPORT_VIEW\}/);
+  renderedIds.add(EXECUTIVE_REPORT_VIEW);
   assert.deepEqual([...renderedIds].sort(), NAV_ITEMS.map((item) => item.id).sort());
 });
 

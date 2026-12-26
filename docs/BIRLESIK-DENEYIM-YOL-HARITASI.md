@@ -6,7 +6,7 @@ sözleşmelerini yinelemez. Çelişkide güvenlik ve yetki için [Yetkilendirme 
 biçimlendirme için [Biçimlendirme Mimarisi](ARAYUZ-BICIMLENDIRME-MIMARISI.md), bugünkü davranış için
 [Arayüz Davranışları](ARAYUZ-DAVRANISLARI.md) geçerlidir.
 
-**Güncel durum:** Aşama 0–2 `main` dalında. Aşama 3 kapsayıcıda doğrulandı, ürün sahibinin incelemesinde. Sıradaki: Aşama 4.
+**Güncel durum:** Aşama 0–3 `main` dalında. Aşama 4 kapsayıcıda doğrulandı, ürün sahibinin incelemesinde. Sıradaki: Aşama 5.
 
 **Durum sözlüğü:** PLANLANDI · KARAR BEKLİYOR · SÜRÜYOR · UYGULANDI (kod var, kapılar koşmadı) ·
 DOĞRULANDI (kapılar geçti) · ERTELENDİ · DENENMEDİ.
@@ -342,11 +342,58 @@ Takvim ve Projeler'deki artış bir iki ekran karesidir, arayüzü bekleten iş 
 bütün projelerin toplamlarını artık açılışta yerleştirir. Açılışta aktarılan JS aynıdır (gzip 90,3 kB); bütün
 ekranların toplamı JS'de 849 → 876 kB, CSS'te 74 → 79 kB oldu. Açılıştaki istek ve SQL sorgusu sayısı değişmedi.
 
-### Aşama 4 — Çözümleme ve raporlama · PLANLANDI
+### Aşama 4 — Çözümleme ve raporlama · DOĞRULANDI
 
-- **Kapsam:** Grafik ve tablo dili, Raporlar, Görev Hareketleri, Yönetici Raporu Stüdyosu akışı.
-- **Kapı:** Karar 8. **Dışında:** Kanıt, atıf ve belge ayrıştırma güvenceleri.
-- **Kabul:** Rapor bütünlük ve belge güvenliği testleri değişmeden geçer.
+Raporlar, Görev Hareketleri ve Yönetici Raporu Stüdyosu yeniden kuruldu; yeni görev penceresi iki görünüm kazandı.
+Güncel davranış [Arayüz Davranışları](ARAYUZ-DAVRANISLARI.md) belgesindedir.
+
+- **Raporlar:** Ana sayfanın bileşen motoru kullanılır: 24 bileşen, dört hazır sayfa (Genel, Teslim, Risk, Projeler), üç
+  düzen, yerinde düzenleme, geniş görünüm ve her grafiğin tablosu.
+- **Görev Hareketleri:** Gün gün akış varsayılandır, tablo düzeni **Defter** Ayarlar'dadır. Göreve basınca son bir yılın
+  kaydı yan panelde açılır. Sayfalama, süzgeç ve yetki sunucudadır; kişi sıralaması yapılmaz.
+- **Yönetici Raporu:** İzle grubunda kendi sayfasıdır. Menüyü yöneticiler ile sistem yöneticileri görür; bu yalnızca
+  gösterimdir, sunucu yetkisi değişmedi.
+- **Stüdyo:** Belge ortada, ayarlar sağda, aşamalar tek ince çizgidedir. Üç bölmeli **Atölye** Ayarlar'dadır. Yerleşim
+  pencereye değil Stüdyo'ya kalan yere göre seçilir.
+- **Geçişler:** Belge, sunucudan gelen olaylarla bölüm bölüm oluşur. Yüzde ya da tahmini süre yazılmaz. Hata ve iptal
+  ayarları ve kaynakları korur; başka sayfaya geçmek üretimi durdurmaz.
+- **Yeni görev:** **Sade** ve **Ayrıntılı** aynı pencerenin iki görünümüdür. Ayrıntılı bütün alanları açar; ayrı bir
+  pencereye geçilmez. Tercih karşılamada canlı örnekle, Ayarlar'da çizimle seçilir. Seçim yapmayanda Ayrıntılı gelir.
+- **Hareket:** Yeni kullanıcıda animasyonlar açık, hareketi azaltma kapalıdır; işletim sistemi tercihi önceliklidir.
+
+**Bilerek değişen anlamlar** (ürün sahibi onayıyla):
+
+| Konu | Önce | Şimdi |
+| --- | --- | --- |
+| Ortalama çevrim süresi | Planlanan süreden hesaplanıyordu | Yalnız gerçekleşen başlangıç ve bitişten; tarihi olmayan görev sayılmaz ve sayısı yazılır |
+| `planDetails` tercihi | Ana sayfadaki plan bileşenlerini de gizliyordu | Yalnız görev penceresini etkiler |
+| Hareket yanıtı | Hazır tümce | Aynı yanıtta ek `parts` alanı (alan, önce, sonra); sorgu ve yetki aynı |
+| Rapor dönemi | Yalnız kapanmış dönem, varsayılan geçen hafta | İçinde bulunulan hafta da seçilir ve varsayılandır; ölçüler veri anına kadardır, karşılaştırma yapılmaz |
+| Hesaplanamayan oran | %0 | “—” |
+
+**Değişmeyen:** yetki kararları, API uçları, veritabanı şeması, bağımlılıklar, rapor hesapları, belge üretimi, kanıt ve
+atıf denetimi, belge ayrıştırma güvenliği. Yeni saklama anahtarı yoktur; seçimler var olan tercih nesnesindedir.
+
+**Başarım:**
+
+| Ölçüm | 2.000 görev: önce → şimdi | 10.000 görev: önce → şimdi |
+| --- | --- | --- |
+| Raporlar'ı açma | 89 → 69 ms (−%22) | 224 → 220 ms |
+| Süzgeç: Son 90 gün | 39 → 30 ms (−%23) | 110 → 102 ms (−%7) |
+| Süzgeç: Tümü | 50 → 39 ms (−%22) | 195 → 171 ms (−%12) |
+| Bellek (Raporlar) | 10,4 → 9,5 MB | 15,4 → 15,6 MB |
+
+| Ölçüm | Önce → şimdi |
+| --- | --- |
+| Görev Hareketleri'nde 50 satır, 200 ms bekleme süresi dahil | 218 → 230 ms (+%6) |
+| Stüdyo'yu açma | 331 → 331 ms |
+| Üretimden düzenlemeye geçiş, sabit model yanıtıyla | 443 → 439 ms |
+| İncelemeye geçiş | 27 → 17 ms (−%37) |
+| Stüdyo belleği (Düzenle) | 11,1 → 12,3 MB (+%11) |
+
+Üretim derlemesi, **yapay veri**, aynı kapsayıcı, iki sürüm dönüşümlü, koşuların ortancası. Hareket
+satırı artık kişi fotoğrafını ve her alanın önceki, sonraki değerini de çizer. Raporlar ve Stüdyo açılışındaki istek sayısı değişmedi. Açılışta
+aktarılan JS aynıdır (gzip 90,1 kB); bütün ekranların toplamı JS'de 894 → 907 kB, CSS'te 86 → 86 kB oldu.
 
 ### Aşama 5 — Bilgin deneyimi · PLANLANDI
 
@@ -378,11 +425,11 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | Yüzey | Sekmeler, pencereler ve ipuçları | Aşama | Durum |
 | --- | --- | --- | --- |
 | Kabuk | Üst çubuk, kenar çubuğu, proje seçici, dışa aktarma menüsü, veri yenileme, kalıcılık bildirimi | 1 | TAMAM |
-| Açılış | Açılış perdesi, veri kaynağı, karşılama (dört adım), günün özeti | 1–2 | TAMAM |
+| Açılış | Açılış perdesi, veri kaynağı, karşılama (dört adım), günün özeti | 1–2, 4 | TAMAM |
 | Ana sayfa | Odaklar, zaman şeridi, KPI kartları ve ipuçları, KPI görev penceresi | 1 | TAMAM |
 | Ana sayfa | 26 bileşenlik katalog, üç biçim, hazır düzenler, yerinde düzenleme, geniş görünüm | 2 | TAMAM |
 | Plan · Liste | Hızlı süzgeçler, sütun menüsü ve süzgeçleri, toplu işlemler, sayfalama | 1 | TAMAM |
-| Yeni görev | Kısa pencere | 1 | TAMAM |
+| Yeni görev | Sade ve Ayrıntılı görünüm; tarih şeridi, tekrar, ilişkiler, başka birimden sorumlu | 1, 4 | TAMAM |
 | Görev | Yan sayfa, ortada ve bölünmüş pencere; salt okunur pencere, tarih şeridi, plan ayrıntıları, tekrar, Outlook ve e-posta denetimleri | 2 | TAMAM |
 | Ekip | Yük haritası, Kişi masası, Zengin tablo, kişi ayrıntısı penceresi | 2 | TAMAM |
 | Talepler | Gelen kutusu ve Karar tablosu; dört sekme, bildirim merkezi, tarih değişikliği ve atama pencereleri | 2 | TAMAM |
@@ -391,8 +438,9 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | Plan · Takvim | Termin, Plan, Renkli; günün işleri, Tarihe git, büyük takvim | 3 | TAMAM |
 | Plan · Yapı | Üç düzen, arama, ad/taşı/sil ve görev taşıma panelleri, düğüm ayrıntısı, ağaç notları | 3 | TAMAM |
 | Projeler | Üç düzen; proje sayfası (Özet, Ekip, Tanım), etiket kataloğu, yeni proje penceresi | 3 | TAMAM |
-| Raporlar | Performans, Görev Hareketleri ve bütün grafik ipuçları | 4 | ORTAK STİL |
-| Yönetici Raporu Stüdyosu | Çalışma alanı, bileşen, dönüşüm, yapı ve kaynak panelleri, belge önizleme | 4 | SIRADA |
+| Raporlar | Dört sayfa, bileşen kataloğu, tablo görünümü, geniş görünüm, grafik ipuçları | 4 | TAMAM |
+| Görev Hareketleri | Akış ve Defter, süzgeçler, görev geçmişi paneli | 4 | TAMAM |
+| Yönetici Raporu Stüdyosu | Beş aşama; belge ve Atölye düzeni, bileşen, dönüşüm, yapı ve kaynak panelleri, önizleme | 4 | TAMAM |
 | Bilgin | Karşılama, sohbet, geçmiş, yazım alanı, kanıt kartları | 5 | SIRADA |
 | Komut paleti | Arama ve sonuçlar | 6 | ORTAK STİL |
 | Ayarlar | Altı bölüm, yapay zekâ erişimi | 2 | TAMAM |
@@ -427,7 +475,15 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | 5m | Üst çubukta proje | İki satır · dönüşümlü · bir kez dönen tek satır | Bir kez dönen | 3 | SEÇİLDİ: kod ile ad yer değiştirir, durur |
 | 6 | Yedigen hareketi | 1 Çizim, 2 Açılım, 3 Adımla | 3 | 1 | SEÇİLDİ: 1 ve 3 birlikte, tek çeyrek |
 | 7 | Bilgin deneyimi | Aşama 5 başında sunulacak | — | 5 | — |
-| 8 | Rapor Stüdyosu akışı | Aşama 4 başında sunulacak | — | 4 | — |
+| 8 | Yönetici Raporu Stüdyosu | Belge · Rehber · Atölye | Belge | 4 | SEÇİLDİ: Belge; Atölye tercihte |
+| 8b | Raporlar sayfası | Pano · Sorular · Karne | Pano | 4 | SEÇİLDİ: Pano; dört hazır sayfa |
+| 8c | Görev Hareketleri | Akış · Defter · Görev dosyası | Akış | 4 | SEÇİLDİ: Akış; Defter tercihte, görev dosyası yan panelde. Raporlar'da, herkese açık |
+| 8d | Stüdyo geçişleri | Rota çizgisi · Taşınan sayfa · Büyüyen belge | Büyüyen belge | 4 | SEÇİLDİ: büyüyen belge, ince aşama çizgisiyle |
+| 8e | Grafik dili | Çizgi · Dolgu · Nokta ve aralık | Çizgi | 4 | SEÇİLDİ: Çizgi; dolgu Karo biçiminde |
+| 8f | Yeni görev görünümü | Açılan bölüm · İki sütun · Alan ekle | Açılan bölüm | 4 | SEÇİLDİ: Açılan bölüm; Ayrıntılı bütün alanları açar, geniş ekranda plan sağ sütundadır |
+| 8g | Yönetici Raporu'nun yeri | Raporlar sekmesi · kendi sayfası | Kendi sayfası | 4 | SEÇİLDİ: İzle grubunda, yalnız yöneticilere |
+| 8h | Yönetici Raporu'nun varsayılan dönemi | Geçen hafta · Bu hafta | Bu hafta | 4 | SEÇİLDİ: Bu hafta |
+| 8i | Word raporunun kapağı ve iç sayfaları | Üç kapak önerisi ve dört iç sayfa düzeltmesi | Bant | 4 | SEÇİLDİ: Bant; logo yalnız kapakta, sonuçla başlayan ilk bölüm, projeye göre gruplanan ek, dayanak kalıpları yok, "Sektör İçi" |
 | 9 | Ürün yönetimi yetenekleri | §9 | — | 7 | — |
 | 10 | Yeni kalıcılık veya güvenlik sınırı | Yalnız istenirse | Gerekmiyor | — | — |
 
@@ -474,6 +530,11 @@ Bir satır, yerini alan yetenek doğrulanmadan kapanmaz.
 | Proje Yapısı sayfasının iki sütunlu düzeni ve proje kutuları | Projeler listesi ve proje sayfası | 3 | KALDIRILDI |
 | `wbs/reparent` ve `wbs/clear-error` eylemleri, `groupProjectsByType` | `wbs/move`; panelde yazan sonuç; proje satırlarının kümelemesi | 3 | KALDIRILDI |
 | Tarayıcının `confirm()` penceresiyle proje silme | Uygulamanın kendi onay paneli | 3 | KALDIRILDI |
+| `PerformanceReportsView`, `CFDChart`, `VelocityChart`, `AreaChart`, `AnimatedNumber`, `CardHead` | Rapor bileşenleri (`reportCatalog`, `reportMetrics`, `reportViews`) ve ortak grafikler | 4 | KALDIRILDI |
+| Ana sayfaya özel `HomeBoard`, `homeLayoutFor` ve yerleşim yardımcıları | İki sayfanın ortak motoru (`WidgetPage`, `widgetCatalog`) | 4 | KALDIRILDI |
+| Tek dosyalık `TaskActivitiesView` ve hazır hareket tümcesi | `activities/` altındaki Akış, Defter ve görev geçmişi | 4 | KALDIRILDI |
+| Stüdyo'nun kart yığını, `HeroHeader`, `ReportPlanCard`, `HeptagonMotion` | `StudioFrame`, `StudioDocumentPreview`, `StudioDraft` | 4 | KALDIRILDI |
+| Yeni görevi çekmeceye taşıyan **Tüm ayrıntılar** düğmesi ve çekmecenin oluşturma dalları | Aynı penceredeki Ayrıntılı görünüm; ortak `taskPlanSections` | 4 | KALDIRILDI |
 
 ---
 
@@ -496,6 +557,16 @@ Bunların çoğu veri modeli, kalıcılık veya yetki sınırını genişletir.
 - Kanban Akış'ın sütunları tarih ve öncülden okunur. Saklanan gerçek ara durumlar istenirse veri modeli kararı gerekir.
 - Demo verisindeki projeler arası bağımlılık (§2.2, madde 10) önceden gelen bir durumdur ve değiştirilmedi.
 
+**Aşama 4'ün bilinen sınırları:**
+
+- Stüdyo kabulü gerçek hizmet akışı ve belge üretimiyle, model yanıtı yerine sabit senaryoyla koşar; kurum içi modelin
+  yazım niteliği ölçülmedi.
+- Görev geçmişi paneli son 365 günü gösterir; daha eskisi hareket süzgeçleriyle aranır.
+- Telefonda karşılamanın canlı pencere örneği gösterilmez; seçenekler açıklamalarıyla durur.
+- Bir ya da iki günlük planda tarih şeridinin sürüklenen çubuğu 20 piksele iner; WCAG 2.2 hedef boyutu 24 pikseldir.
+  Aynı değişikliği hemen altındaki tarih alanları yapar.
+- Hareket yanıtına eklenen önceki ve sonraki değerler sınamalarda denendi; gerçek SQL Server'da çalıştırılmadı.
+
 **Henüz denenmeyenler:** kurumsal kimlik doğrulama ile üretim verisi, Windows'ta Segoe UI ile piksel denetimi, ekran
 okuyucuyla elle geçiş. Aşama 2 ve 3'ün sunucu işlemleri yerel SQL Server 2022'de, büyük proje ölçümleri yapay veriyle
 denendi.
@@ -511,3 +582,4 @@ denendi.
 | 2026-12-22 | 1 | Açılış ekranlarında kurum logosu sağ üste, geçme seçenekleri ana düğmenin yanına alındı; seçim denetimleri tek tasarıma indi | Karşılama, günün özeti ve tema testleri; tarayıcı kabul kümeleri |
 | 2026-12-23 | 2 | Bileşen kataloğu ve yerinde düzenleme; görev penceresi, Ekip ve Talepler'in yeni biçimleri; açılış ekranı; bütün tablolarda sütun süzgeçleri; büyük proje başarımı ve kritik yol sınırı; Ayarlar ve Sistem Yönetimi'nin sadeleşmesi | `npm test` 9.204/9.204; üretim derlemesinde 265/265 tarayıcı senaryosu ve 90/90 sütun süzgeci senaryosu; erişilebilirlik taraması 146 sahnede ihlalsiz (iki tema, masaüstü ve telefon) |
 | 2026-12-23 | 3 | Gantt, Yapı, Kanban, Takvim ve Projeler yeniden kuruldu; sürükleyerek planlama, kritik yol sunumu, proje sayfası ve ekip yükü, durum tutarlılığı, düzen seçenekleri | `npm test` 9.360/9.360, lint ve üretim derlemesi temiz; 222 tarayıcı senaryosu (70'i boyanan renklerle karşıtlık) ve 90 sütun süzgeci senaryosu başarılı; axe taraması iki temada 368 sahnede ihlalsiz; CPM motoru 600 rastgele ağda tabanla aynı; CSV ve Excel çıktısı tabanla aynı; yazma, yetki ve çakışma yerel SQL Server 2022'de denendi |
+| 2026-12-25 | 4 | Raporlar panosu ve kataloğu, Görev Hareketleri'nin Akış ve Defter'i, kendi sayfasında Yönetici Raporu Stüdyosu ve gerçek evrelere bağlı geçişler, yeni görevde Sade ve Ayrıntılı, Word raporunda bant kapak ve sade iç sayfalar | `npm test` 9.486/9.486, lint ve üretim derlemesi temiz; 410 tarayıcı senaryosu başarılı (boyanan renklerle karşıtlık, %125–200 yakınlaştırma ve Word çıktısı dahil); axe WCAG 2.2 A/AA taraması 152 sahnede, tek bulgu tarih şeridindedir (Aşama 4'ün bilinen sınırları); 50 görevli haftalık senaryonun kanıt paketi ana dalla birebir aynı |

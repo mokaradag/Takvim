@@ -349,10 +349,21 @@ function formatPeriod({ baslangic, bitis }) {
   return `${formatDay(baslangic)} – ${formatDay(bitis)}`;
 }
 
-/** Gösterge kartının alt notu: dönem ve (varsa) proje kapsamı; eksik değerde sabit açıklama. Stüdyo ve Word ortaktır. */
-export function reportMeasureNote(cell) {
+/** Kaynak ve Yöntem Notu'nun zaten bildirdiği ölçüm dönemleri: rapor dönemi ve veri anının günü. */
+function statedMeasurePeriods(report) {
+  if (!report) return new Set();
+  const day = snapshotBusinessDay(report.veri_ani);
+  return new Set([formatPeriod(report.donem), ...(day ? [formatDay(day)] : [])]);
+}
+
+/**
+ * Gösterge kartının alt notu: dönem ve (varsa) proje kapsamı; eksik değerde sabit açıklama. `report` verilirse raporun
+ * dönemi ve veri anı yinelenmez, yalnızca farklı dönem yazılır. Stüdyo ve Word ortaktır.
+ */
+export function reportMeasureNote(cell, report = null) {
   if (cell?.tur !== 'deger') return 'Yetkili kayıtlarda değer yok';
-  return `${formatReportMeasurePeriod(cell)}${cell.kapsam?.tur === 'proje' ? ` · ${cell.kapsam.kimlik}` : ''}`;
+  const period = formatReportMeasurePeriod(cell);
+  return [statedMeasurePeriods(report).has(period) ? '' : period, cell.kapsam?.tur === 'proje' ? cell.kapsam.kimlik : ''].filter(Boolean).join(' · ');
 }
 
 export function formatReportShare({ pay, deger, toplam }) {
@@ -783,16 +794,14 @@ function partialMeasureLabels(component, cells, partialRefs, labeled) {
 }
 
 /**
- * Veri bileşeninin kaynak notu (tablo, gösterge kartı, grafik). Stüdyo ve Word aynı metni gösterir. Ölçülerden biri
- * kısmi görünürlükteyse not, değerlerin yalnızca yetkili görünür görevleri yansıttığını açıkça söyler.
+ * Veri bileşeninin altındaki okuma notu (tablo, gösterge kartı, grafik). Stüdyo ve Word aynı metni gösterir. Kaynak,
+ * yöntem, dönem ve veri anı belgede yalnızca Kaynak ve Yöntem Notu'nda yazılır; burada yalnızca bileşeni doğru okumak
+ * için gerekenler kalır: etiketin karşılığı, raporun dönemi ve veri anı dışındaki ölçüm dönemi, kısmi görünürlük.
  */
-export function reportComponentSourceNote(component, partialRefs = new Set(), period = null, scope = null, entry = null) {
+export function reportComponentSourceNote(component, partialRefs = new Set(), report = null, entry = null) {
   const cells = componentValues(component);
-  const source = reportSourceLabel(component.kaynaklar);
-  const notes = source ? [`Dayanak: ${source}.`] : [];
-  if (entry?.baslik) notes.push('Başlık yönetici tarafından belirlenmiştir.');
+  const notes = [];
   const catalog = entry?.kaynak.tur === 'olcu';
-  if (catalog) notes.push('Yönetici, ölçüleri yetkili katalogdan seçmiştir.');
   if (component.tur === 'grafik') {
     const series = component.veri.seriler;
     const mappings = new Set();
@@ -805,29 +814,30 @@ export function reportComponentSourceNote(component, partialRefs = new Set(), pe
     for (const row of series) mapLabel(row.ad, row.noktalar.map(({ olcu }) => olcu));
     notes.push(...mappings);
   }
+  if (component.tur !== 'gosterge_karti') {
+    const stated = statedMeasurePeriods(report);
+    const periods = [...new Set(cells.map(formatReportMeasurePeriod))];
+    if (periods.some((period) => !stated.has(period))) notes.push(`Ölçüm dönemi: ${periods.join(', ')}.`);
+  }
   if (component.tur === 'tablo') {
-    if (entry?.kaynak.tur !== 'olcu' && component.veri.sutunlar.some((column) => column.tur === 'metin')) notes.push('Tablo metni Bilgin önerisidir.');
-    if (!cells.length && period) notes.push(`Rapor dönemi: ${formatPeriod(period)}.`);
+    // Satırları farklı kaynaklara dayanan tablolarda satır düzeyinde kaynak ayrımı korunur.
     const groups = new Map();
-    component.veri.satirlar.forEach((row, i) => {
-      const refs = row.hucreler.flatMap((cell) => cell.tur === 'deger' ? cell.kanitlar : []);
+    component.veri.satirlar.forEach((row, index) => {
+      const refs = row.hucreler.flatMap((cell) => (cell.tur === 'deger' ? cell.kanitlar : []));
       const label = reportSourceLabel([...row.kanitlar, ...refs]);
+      if (!label) return;
       if (!groups.has(label)) groups.set(label, []);
-      groups.get(label).push(i + 1);
+      groups.get(label).push(index + 1);
     });
-    if (groups.size > 1) {
+    if (groups.size === 1 && !groups.has('Rota kayıtları')) {
+      notes.push(`Kaynak: ${groups.keys().next().value}.`);
+    } else if (groups.size > 1) {
       for (const [label, rows] of groups) notes.push(`Satır ${rows.join(', ')}: ${label}.`);
     }
-  }
-  if (cells.length) notes.push('Tipli ölçüler yetkili Rota kayıtlarından sunucu tarafından çözülmüştür.');
-  if (cells.length && component.tur !== 'gosterge_karti') {
-    const periods = [...new Set(cells.map(formatReportMeasurePeriod))];
-    notes.push(`Ölçüm dönemi: ${periods.join(', ')}.`);
   }
   const fromCards = entry?.kaynak.tur === 'taslak' && parseRichTextLayoutId(entry.kaynak.bilesen)?.tur === 'gosterge_karti';
   const partial = partialMeasureLabels(component, cells, partialRefs, catalog || fromCards);
   if (partial.length) notes.push(`${partial.join(', ')} için değerler yalnızca yetkili görünür görevleri yansıtır.`);
-  if (cells.length && scope) notes.push('Rapor kapsamı: ' + scope + '.');
   return notes.join(' ');
 }
 
@@ -1539,7 +1549,7 @@ export function validateReportCompositionV3(composition, { knownRefs = null, sou
       counts.set(block.tur, count);
     }
     const first = free.indexOf(true);
-    if (first !== -1 && (list.bilesenler[0].icerik !== 'anlati' || free.lastIndexOf(true) - first + 1 !== free.filter(Boolean).length || first !== 1)) {
+    if (first !== -1 && (list.bilesenler[first - 1]?.icerik !== 'anlati' || free.lastIndexOf(true) - first + 1 !== free.filter(Boolean).length)) {
       throw new ReportCompositionError('SIRA', `${path}.bloklar`);
     }
     const refs = [...new Set(list.bilesenler.flatMap((block) => block.kaynaklar))];
@@ -1586,7 +1596,7 @@ export function buildReportCompositionV3(base, componentsBySection, options = {}
     rapor: { ...base.rapor, yapi: base.rapor.yapi ?? null },
     bolumler: base.bolumler.map((section) => {
       const fixed = section.bloklar.map((block) => ({ ...block, kaynaklar: [...block.kaynaklar], veri: null }));
-      const narrative = fixed[0]?.icerik === 'anlati' ? 1 : 0;
+      const narrative = fixed.findIndex((block) => block.icerik === 'anlati') + 1;
       const free = section.sahip === 'model' ? (componentsBySection.get(section.kimlik) ?? []) : [];
       const blocks = [...fixed.slice(0, narrative), ...free, ...fixed.slice(narrative)].map((block, index) => ({ ...block, sira: index + 1 }));
       return {
@@ -1638,7 +1648,7 @@ export function reportCompositionKnownRefs(evidencePackage, sourcePackage = null
 }
 
 /**
- * Tablo ve şekil numaraları: kompozisyon sırasıyla, sunucu tabloları (Tablo 1, Ek A) ve Şekil 1 dâhil. Stüdyo ve
+ * Tablo ve şekil numaraları: kompozisyon sırasıyla, sunucu tablosu (Tablo 1) ve Şekil 1 dâhil. Stüdyo ve
  * Word aynı işlevi kullanır; numara konumdan türetilir, saklanmaz.
  *
  * @param {object|null} composition - v1/v2/v3 kompozisyonu.
@@ -1650,7 +1660,8 @@ export function reportCompositionCaptions(composition) {
   let figures = 0;
   for (const section of composition?.bolumler ?? []) {
     for (const block of section.bloklar) {
-      if (block.tur === 'tablo') captions.set(block.kimlik, { etiket: 'Tablo', numara: (tables += 1) });
+      // Ek tablosu başlığıyla tanınır; Word'de ve Stüdyo'da tablo numarası almaz.
+      if (block.tur === 'tablo' && section.kimlik !== 'ekler') captions.set(block.kimlik, { etiket: 'Tablo', numara: (tables += 1) });
       else if (block.tur === 'grafik') captions.set(block.kimlik, { etiket: 'Şekil', numara: (figures += 1) });
     }
   }

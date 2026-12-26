@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { SearchableSelect } from '../../components/SearchableSelect.jsx';
 import { appZoom } from '../../lib/zoom.js';
 import { Icons } from '../../components/icons.jsx';
@@ -21,19 +21,24 @@ function optionList(options, allLabel) {
   ];
 }
 
-/** Katlı süzgeç panelini araç çubuğunun ve pencerenin içinde tutar. */
+/** Katlı süzgeç panelini araç çubuğunun, rapor şeridinin ve pencerenin içinde tutar. */
 function placePanel(menu) {
   if (!menu?.open) return;
   const panel = menu.querySelector('.task-org-overflow-panel');
+  if (!panel) return;
   panel.style.translate = 'none';
-  const area = menu.closest('.plan-toolbar')?.getBoundingClientRect();
+  const area = menu.closest('.plan-toolbar, .report-bar, .content-rapor, .content')?.getBoundingClientRect();
   const left = Math.max(8, area?.left ?? 8);
   const right = Math.min(window.innerWidth - 8, area?.right ?? window.innerWidth - 8);
   const scale = appZoom();
-  panel.style.maxWidth = `${Math.max(0, right - left) / scale}px`;
+  const availableWidth = Math.max(0, right - left) / scale;
+  panel.style.maxWidth = `${availableWidth}px`;
+  panel.dataset.stacked = String(availableWidth < 520);
+  const top = Math.max(8, menu.closest('.content')?.getBoundingClientRect().top ?? 8);
+  panel.style.maxHeight = `${Math.max(0, window.innerHeight - top - 8) / scale}px`;
   const box = panel.getBoundingClientRect();
   const dx = Math.max(left - box.left, Math.min(0, right - box.right));
-  const dy = Math.max(8 - box.top, Math.min(0, window.innerHeight - box.bottom - 8));
+  const dy = Math.max(top - box.top, Math.min(0, window.innerHeight - box.bottom - 8));
   panel.style.translate = `${dx / scale}px ${dy / scale}px`;
 }
 
@@ -46,9 +51,12 @@ function CompactFilters({ activeCount, children }) {
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
   }, []);
+  useLayoutEffect(() => {
+    if (menuRef.current?.open) placePanel(menuRef.current);
+  }, [activeCount]);
   return (
     <details ref={menuRef} onToggle={(event) => placePanel(event.currentTarget)} className={`task-org-overflow${activeCount ? ' is-active' : ''}`}>
-      <summary ref={triggerRef} className="btn ghost sm" aria-label="Kurumsal görev filtrelerini aç">
+      <summary ref={triggerRef} className="btn ghost sm">
         <Icons.Filter size={12} /> Kurumsal filtre{activeCount ? ` (${activeCount})` : ''}
       </summary>
       <div className="task-org-overflow-panel">{children}</div>

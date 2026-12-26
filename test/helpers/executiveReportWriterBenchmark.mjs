@@ -58,8 +58,8 @@ const REPRESENTATIVE_ENVELOPE = Object.freeze({
 
 /**
  * Fikstürün 4I-0'da yazılan üç vakası (R3, R5, R7) veri anını dönemin son günü `23:59:59.999999999` olarak verir.
- * 4I-A sözleşmesi (`validateEvidencePackageContract`) ise yalnızca kapanmış dönemi kabul eder ve İstanbul iş günü
- * hâlâ dönem içindeyse paketi açık dönem sayar. Fikstür ve 4I-A sözleşmesi değiştirilmez: bu gün sonu işareti,
+ * 4I-A sözleşmesi (`validateEvidencePackageContract`) ise İstanbul iş günü hâlâ dönem içindeyse dönemi süren dönem sayar;
+ * bu vakalar kapanmış dönemi sınar. Fikstür ve 4I-A sözleşmesi değiştirilmez: bu gün sonu işareti,
  * 1 ns sonraki eşdeğer kapanış anına (ertesi gün 00:00:00) eşlenir. Başka hiçbir değer değişmez.
  */
 function closedPeriodInstant(value, periodEnd) {

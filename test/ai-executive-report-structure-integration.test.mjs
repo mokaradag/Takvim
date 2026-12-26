@@ -1629,10 +1629,9 @@ test('Word tablo başlığı yer işareti ilk gerçek tabloda kalır ve Ekler ko
       const result = parseDocxXml(output.xml, part);
       const starts = all(result, 'w:bookmarkStart').filter((node) => attr(node, 'w:id') === '57');
       const ends = all(result, 'w:bookmarkEnd').filter((node) => attr(node, 'w:id') === '57');
-      assert.equal(starts.length, 1);
-      assert.equal(ends.length, 1);
-      assert.match(text(starts[0].parentElement), bothTables ? /Proje bazında/u : /Dönemin Öne Çıkan Gelişmeleri/u);
-      assert.match(text(ends[0].parentElement), bothTables ? /Proje bazında/u : /Kanıt paket/u);
+      // Tablo çizilmediğinde yer işaretinin iki ucu birlikte kalkar; açık kalan uç Word'ü bozardı.
+      assert.deepEqual([starts.length, ends.length], bothTables ? [1, 1] : [0, 0]);
+      if (bothTables) for (const [node] of [starts, ends]) assert.match(text(node.parentElement), /Proje bazında/u);
     }
   });
 });
@@ -1683,7 +1682,7 @@ test('Yapılı Word onayı ve indirme aynı kapak logosunu ve içerik türünü 
   const acikZemin = logo('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgMGgHAADrALid2Cn5AAAAAElFTkSuQmCC', '#003087');
   await withSourceStack({}, async ({ deps }) => {
     const config = configWith({ yaklasim: 'karma' });
-    for (const [target, logos] of [['logo-kapak.png', { koyuZemin }], ['logo-ust-bilgi.png', { acikZemin }]]) {
+    for (const [target, logos] of [['logo-kapak.png', { koyuZemin }]]) {
       entries.set(part, Buffer.from(original.replace('</Types>', `<Override PartName="/word/media/${target}" ContentType="image/gif"/></Types>`)));
       const template = rawZip([...entries].map(([name, data]) => ({ name, data })));
       const conflicting = { ...assets, template, ...validateExecutiveReportTemplate(template, assets.style) };
@@ -1696,7 +1695,6 @@ test('Yapılı Word onayı ve indirme aynı kapak logosunu ve içerik türünü 
     const logolar = { ...deps, loadLogos: async () => ({ koyuZemin, acikZemin }) };
     const withLogo = await exportDocument(logolar, await generate(logolar, config));
     assert.deepEqual(withLogo.entries.get('word/media/logo-kapak.png'), koyuZemin.png);
-    assert.deepEqual(withLogo.entries.get('word/media/logo-ust-bilgi.png'), acikZemin.png);
     const lightConfig = configWith({ yaklasim: 'karma' }, { sunum: { kapak: 'acik' } });
     const light = await exportDocument(logolar, await generate(logolar, lightConfig));
     assert.deepEqual(light.entries.get('word/media/logo-kapak.png'), acikZemin.png);

@@ -57,7 +57,7 @@ import { loadAiModelRegistry } from '../modelRegistryLoader.js';
 import { createToolTurnContext } from '../tools/toolContext.js';
 import { TOOL_ERROR_CODES, ToolError, ToolSqlBudgetError } from '../tools/toolErrors.js';
 import { readReportNamedTeamOptions, readReportOrganizationOptions, readReportProjectOptions, readReportScopeRoster } from '../tools/rota/rotaToolStore.js';
-import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx, REPORT_DOCX_ERROR_CODES, reportIncludesAppendix, validateStructuredReportTemplateLayout } from './reportDocx.js';
+import { APPROVED_COVER_NOTE, buildExecutiveReportPresentation, normalizeReportPreparer, renderExecutiveReportDocx, REPORT_DOCX_ERROR_CODES, reportIncludesAppendix, reportTeamAliasLabel, validateStructuredReportTemplateLayout } from './reportDocx.js';
 import { buildExecutiveReportEvidence, REPORT_SCOPE_ROSTER_MAX_ROWS, studioPersonScopeOrdinals } from './reportEvidence.js';
 import { ReportSourceError } from './reportSourceErrors.js';
 import { REPORT_SOURCES_FLAG, reportSourceBindingValid, reportSourceLimitsView, reportSourcePlacementFailure, reportSourcesAvailability, resolveGenerationSources } from './reportSourceService.js';
@@ -599,6 +599,7 @@ function evidenceView(pkg, sourcePackage = null) {
   const taskTitles = new Map(pkg.kanitlar.filter((item) => item.tur === 'gorev' && typeof item.gorev === 'string')
     .map((item) => [String(item.gorev).toLowerCase(), item.kesit_sonrasi_degisti ? 'Veri anından sonra değişen görev' : item.baslik]));
   const projectedById = new Map(projectEvidencePackageForWriter(pkg).kanitlar.map((item) => [item.id, item]));
+  const teamName = (team) => (team && pkg.istek.kapsam.secici !== 'ekip_adi' && reportTeamAliasLabel(team)) || team;
   const items = pkg.kanitlar.map((item) => {
     if (item.tur === 'olcu') {
       return {
@@ -606,7 +607,7 @@ function evidenceView(pkg, sourcePackage = null) {
         // Ölçü adı kapalı kümedir; Stüdyo parça tonunu ve kart görünümünü Word ile aynı tipli alandan seçer.
         olcu: Object.hasOwn(MEASURE_LABELS, item.olcu) ? item.olcu : null,
         deger: Number.isSafeInteger(item.deger) ? item.deger : null,
-        kapsam: [item.sorumlu, item.ekip, item.direktorluk, item.mudurluk, item.birim, ...(item.kapsam ?? [])].filter(Boolean).join(' · '),
+        kapsam: [item.sorumlu, teamName(item.ekip), item.direktorluk, item.mudurluk, item.birim, ...(item.kapsam ?? [])].filter(Boolean).join(' · '),
         zaman: item.donem ? formatTurkishRange(item.donem.baslangic, item.donem.bitis) : 'Veri anı itibarıyla',
         kismi: item.tamlik === 'partial' || item.kayit_kapsami === 'partial'
       };
@@ -941,7 +942,8 @@ function draftView(entry, assets, now, deps) {
       veriAni: presentation.veriAni,
       baslik: entry.kunye.baslik ?? null,
       altBaslik: entry.kunye.alt_baslik ?? null,
-      hazirlayan: entry.hazirlayan
+      hazirlayan: entry.hazirlayan,
+      birim: entry.birim ?? null
     },
     sunum: presentation,
     belge: entry.belge,
@@ -1237,9 +1239,6 @@ export async function generateStudioDraft({ body, signal = null, emit = () => {}
   if (studio.yapi) requireStructuredStudioTemplate(assets, {
     narrativeSections: (studio.yapi.bolumler?.length ?? REPORT_CANONICAL_NARRATIVE_SECTIONS.length) - studio.yazim.kapali_bolumler.length
   });
-  if (assets.supportsHeaderLogo === false && (await deps.loadLogos()).acikZemin) {
-    throw new StudioError('STUDIO_ASSETS_UNAVAILABLE', 'Kurumsal rapor şablonu üst bilgi logosunu desteklemiyor. Sistem yöneticinize başvurun.');
-  }
   // 4I-E1: isteğe bağlı ek kaynaklar (ek bilgi ve/veya kaynak oturumu) bu anda dondurulur. Verilmezse `null`
   // döner ve üretim bugünkü davranışla birebir aynıdır.
   // 4I-E2: kaynak yerleşimindeki her kaynak bu üretimde bulunmalıdır; hariç tutulan kaynak pakete hiç girmez.
@@ -1869,7 +1868,6 @@ function studioWordInput(entry, assets, approvalTime, logos, composition = null)
     sourcePackage: entry.kaynak?.paket ?? null,
     projectLabels: entry.projectLabels,
     personScopeOrdinal: entry.personScopeOrdinal,
-    headerLogoEnabled: assets.supportsHeaderLogo !== false,
     plan,
     draft,
     ...(composition?.sema === REPORT_COMPOSITION_SCHEMA_V3 ? { kompozisyon: composition } : {}),

@@ -18,7 +18,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const script = path.join(root, 'scripts', 'kurumsal-arayuz-kabul.mjs');
 
 test('her kabul kümesi senaryo üretir ve tümü her senaryoyu bir kez içerir', () => {
-  const gruplar = ['temel', 'vurgular', 'gorunumler', 'yakinlastirma', 'etkilesim', 'varyantlar', 'davranislar', 'planlama', 'yapi', 'sunum', 'bilesen', 'kompozisyon', 'kaynakDonusum', 'gorsellestirme'].map(kume);
+  const gruplar = ['temel', 'vurgular', 'gorunumler', 'yakinlastirma', 'etkilesim', 'varyantlar', 'davranislar', 'planlama', 'raporlama', 'yapi', 'sunum', 'bilesen', 'kompozisyon', 'kaynakDonusum', 'gorsellestirme'].map(kume);
   assert.ok(gruplar.every((senaryolar) => senaryolar.length > 0));
   const tumu = kume('tumu');
   assert.deepEqual(tumu, gruplar.flat());
@@ -50,7 +50,7 @@ test('eksik üretim derlemesi anlaşılır bir rapor ve başarısız çıkış �
     const kopyaDizin = path.join(dis, 'depo');
     const cikti = path.join(dis, 'sonuc');
     mkdirSync(path.join(kopyaDizin, 'scripts'), { recursive: true });
-    for (const ad of ['kurumsal-arayuz-kabul.mjs', 'browser-check-server.mjs', 'kurumsal-arayuz-davranislari.mjs', 'planlama-kontrast-denetimi.mjs']) {
+    for (const ad of ['kurumsal-arayuz-kabul.mjs', 'browser-check-server.mjs', 'kurumsal-arayuz-davranislari.mjs', 'planlama-kontrast-denetimi.mjs', 'raporlama-kontrast-denetimi.mjs']) {
       copyFileSync(path.join(root, 'scripts', ad), path.join(kopyaDizin, 'scripts', ad));
     }
     const sonuc = spawnSync(process.execPath, [path.join(kopyaDizin, 'scripts', path.basename(script)), cikti], { encoding: 'utf8' });
@@ -183,7 +183,7 @@ test('başlangıçta SIGTERM alan kabul koşucusu çocuğu ve geçici çalışma
     for (const dizin of ['scripts', 'src/lib', '.next', 'node_modules/playwright', 'node_modules/next/dist/bin']) {
       mkdirSync(path.join(depo, dizin), { recursive: true });
     }
-    for (const ad of ['kurumsal-arayuz-kabul.mjs', 'browser-check-server.mjs', 'kurumsal-arayuz-davranislari.mjs', 'planlama-kontrast-denetimi.mjs']) {
+    for (const ad of ['kurumsal-arayuz-kabul.mjs', 'browser-check-server.mjs', 'kurumsal-arayuz-davranislari.mjs', 'planlama-kontrast-denetimi.mjs', 'raporlama-kontrast-denetimi.mjs']) {
       copyFileSync(path.join(root, 'scripts', ad), path.join(depo, 'scripts', ad));
     }
     for (const [ad, icerik] of Object.entries({

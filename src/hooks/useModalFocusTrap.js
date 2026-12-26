@@ -2,6 +2,8 @@
 import { useEffect, useId, useRef } from 'react';
 
 const activeTraps = [];
+// Arka planda tutulan sayfa ve kapalı sekme, görünür pencerenin klavyesini devralamaz.
+const visibleTrap = (token) => !token.containerRef.current?.closest?.('[hidden]');
 
 /**
  * Açık odak tuzaklarının (kipli pencerelerin) yalnızca SAYISI. Kendi Esc
@@ -12,7 +14,7 @@ const activeTraps = [];
  * görsel olarak en üstte boyanan tuzaktır (`keyboardOwner`).
  */
 export function modalTrapDepth() {
-  return activeTraps.length;
+  return activeTraps.filter(visibleTrap).length;
 }
 
 /**
@@ -22,7 +24,7 @@ export function modalTrapDepth() {
  * çekmecesi tam ekran panelin arkasında kalırdı.
  */
 export function hasBlockingModal() {
-  return activeTraps.some((token) => token.blocksCommandPalette || token.blockedRef.current);
+  return activeTraps.some((token) => visibleTrap(token) && (token.blocksCommandPalette || token.blockedRef.current));
 }
 
 /**
@@ -55,7 +57,7 @@ function paintsAbove(upper, lower) {
  */
 function keyboardOwner() {
   let owner = null;
-  for (const token of activeTraps) if (!owner || paintsAbove(token, owner) !== false) owner = token;
+  for (const token of activeTraps) if (visibleTrap(token) && (!owner || paintsAbove(token, owner) !== false)) owner = token;
   return owner;
 }
 
@@ -144,7 +146,7 @@ export function resolveFocusTrapTarget({ focusableCount, activeIndex, containsAc
  * varsayılan engel kipli pencere katmanıdır (≥ 500), farklı katmanda çizilip yine
  * de engellemesi gereken yüzey bunu açıkça bildirir.
  */
-export function useModalFocusTrap({ containerRef, initialFocusRef, restoreFocusRef = null, restoreFocusEnabledRef = null, onClose, blocked = false, enabled = true, priority = 500, blocksCommandPalette = priority >= 500 }) {
+export function useModalFocusTrap({ containerRef, initialFocusRef, resumeFocusRef = null, restoreFocusRef = null, restoreFocusEnabledRef = null, onClose, blocked = false, enabled = true, priority = 500, blocksCommandPalette = priority >= 500 }) {
   const scopeId = useId();
   const focusEpochRef = useRef(0);
   const openerRef = useRef(null);
@@ -170,7 +172,11 @@ export function useModalFocusTrap({ containerRef, initialFocusRef, restoreFocusR
     // Üstünde boyanan açık bir pencere varken etkinleşen alt yüzey odağı ondan
     // çalmaz; odak, üstteki pencere kapanınca aşağıdaki geri verme adımıyla gelir.
     const self = { priority, containerRef };
-    if (!activeTraps.some((token) => paintsAbove(token, self) === true)) initialFocusRef?.current?.focus();
+    if (!activeTraps.some((token) => visibleTrap(token) && paintsAbove(token, self) === true)) {
+      const previous = resumeFocusRef?.current;
+      if (previous && owner?.contains(previous)) previous.focus();
+      if (!previous || focusDocument.activeElement !== previous) initialFocusRef?.current?.focus();
+    }
     const restore = () => {
       if (focusEpochRef.current !== epoch) return;
       const focused = focusDocument.activeElement;
@@ -199,7 +205,7 @@ export function useModalFocusTrap({ containerRef, initialFocusRef, restoreFocusR
       ordered.some((candidate) => focusOpener(candidate, focusDocument));
     };
     return () => { (globalThis.requestAnimationFrame || setTimeout)(restore); };
-  }, [containerRef, initialFocusRef, restoreFocusRef, restoreFocusEnabledRef, enabled, priority]);
+  }, [containerRef, initialFocusRef, resumeFocusRef, restoreFocusRef, restoreFocusEnabledRef, enabled, priority]);
 
   useEffect(() => {
     if (!enabled || typeof document === 'undefined') return undefined;

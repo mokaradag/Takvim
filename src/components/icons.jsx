@@ -43,6 +43,10 @@ export const Icons = {
   Dashboard: (p) => <Icon {...p} d='<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>' />,
   Table: (p) => <Icon {...p} d='<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M3 15h18M9 5v14"/>' />,
   Calendar: (p) => <Icon {...p} d='<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>' />,
+  // Dönem türü: takvimde bir satır, bütün günler ya da iki uçlu aralık.
+  CalendarWeek: (p) => <Icon {...p} d='<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/><path d="M7 16h10" stroke-width="2.6"/>' />,
+  CalendarMonth: (p) => <Icon {...p} d='<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/><path d="M8 14.5h.01M12 14.5h.01M16 14.5h.01M8 18h.01M12 18h.01M16 18h.01" stroke-width="2.2"/>' />,
+  CalendarRange: (p) => <Icon {...p} d='<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M8.5 16h7M10 14l-2 2 2 2M14 14l2 2-2 2"/>' />,
   // Eksen ve kaydırılmış çubuklar: Raporlar simgesiyle aynı çizgi dili.
   Gantt: (p) => <Icon {...p} d='<path d="M3 3v18h18"/><path d="M7 7h7M10 12h8M8 17h5"/>' />,
   Kanban: (p) => <Icon {...p} d='<rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M8 7v7M12 7v3M16 7v9"/>' />,
@@ -55,6 +59,7 @@ export const Icons = {
   // Yükleme: yukarı ok ve tepsi.
   Upload: (p) => <Icon {...p} d='<path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>' />,
   Chart: (p) => <Icon {...p} d='<path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-7"/>' />,
+  User: (p) => <Icon {...p} d='<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>' />,
   UserPlus: (p) => <Icon {...p} d='<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>' />,
   Send: (p) => <Icon {...p} d='<path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4z"/>' />,
   Users: (p) => <Icon {...p} d='<path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>' />,
@@ -102,8 +107,19 @@ export const Icons = {
   Sparkle: (p) => <Icon {...p} d='<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>' />,
   Layers: (p) => <Icon {...p} d='<path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m21 12-9 5-9-5"/><path d="m21 17-9 5-9-5"/>' />,
   ArrowRight: (p) => <Icon {...p} d='<path d="M5 12h14M13 5l7 7-7 7"/>' />,
+  Undo: (p) => <Icon {...p} d='<path d="M8 5 4 9l4 4"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>' />,
+  Redo: (p) => <Icon {...p} d='<path d="m16 5 4 4-4 4"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>' />,
+  ChevronsLeft: (p) => <Icon {...p} d='<path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/>' />,
+  ChevronsRight: (p) => <Icon {...p} d='<path d="m13 17 5-5-5-5M6 17l5-5-5-5"/>' />,
   ArrowLeft: (p) => <Icon {...p} d='<path d="M19 12H5M11 19l-7-7 7-7"/>' />,
   Menu: (p) => <Icon {...p} d='<path d="M3 6h18M3 12h18M3 18h18"/>' />,
+  RowsDense: (p) => <Icon {...p} d='<path d="M3 4.5h18M3 9.5h18M3 14.5h18M3 19.5h18"/>' />,
+  RowsRoomy: (p) => <Icon {...p} d='<path d="M3 7h18M3 17h18"/>' />,
+  // Metin uzunluğu: satır sayısı ayrıntı düzeyini anlatır.
+  TextBrief: (p) => <Icon {...p} d='<path d="M4 9h16M4 15h9"/>' />,
+  TextMedium: (p) => <Icon {...p} d='<path d="M4 6h16M4 12h16M4 18h9"/>' />,
+  TextFull: (p) => <Icon {...p} d='<path d="M4 4.5h16M4 9.5h16M4 14.5h16M4 19.5h10"/>' />,
+  List: (p) => <Icon {...p} d='<path d="M9 6h12M9 12h12M9 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01" stroke-width="3"/>' />,
   Compass: (p) => <Icon {...p} d='<circle cx="12" cy="12" r="9"/><polygon points="15.6 8.4 13.3 13.3 8.4 15.6 10.7 10.7 15.6 8.4"/>' />,
   Database: (p) => <Icon {...p} d='<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>' />,
   // İki karşılıklı yay 24×24 görünüm alanında (12,12) çevresinde geometrik

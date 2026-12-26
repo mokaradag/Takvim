@@ -155,8 +155,10 @@ Kurallar:
   Dönem temelli toplu ölçüler (`tamamlanan`, `hareket` vb.) uygulanan `donem` (`baslangic`, `bitis`) aralığını,
   anlık durum ölçüleri (`acik`, `geciken`, `yaklasan_7_gun`, `history.undatedDone`) ise paket kökündeki kanonik
   `veri_ani` kesitiyle eşleşen `veri_ani` zaman damgasını taşır; karşılaştırma ve dönem cümlesi doğrulaması bu zaman
-  kökenine dayanır. Yönetici raporu yalnızca kapanmış bir raporlama dönemi için hazırlanır. `temporalWindow`
-  açık (`current`) dönem döndürürse, karşılaştırma isteği olmasa da kanıt paketi oluşturulmadan istek reddedilir.
+  kökenine dayanır. Yönetici raporu kapanmış bir raporlama dönemi ya da **içinde bulunulan takvim haftası** için
+  hazırlanır. Süren hafta yalnız `haftalik` türde ve karşılaştırmasız kabul edilir; yazar `donem_durumu` alanıyla,
+  okur kaynak notuyla dönemin sürdüğünü öğrenir. Başka açık (`current`) ya da gelecek dönemde kanıt paketi
+  oluşturulmadan istek reddedilir.
   Kapanmış dönemde paket kökündeki `veri_ani` son raporlama gününü tam kapsar ve gelecek zamanlı olamaz. Görev
   tamamlanma tarihleri ve not kayıt zamanları paket kesitini aşamaz.
   Not kanıtında **kayıt zamanı** (`kayit_zamani`) ile metnin andığı **olay tarihi** ayrıdır; olay tarihi
@@ -479,8 +481,8 @@ korur). Hangi modelin "en yetenekli" olduğu ölçülmeden söylenmez.
 - **Tek doğruluk kaynağı:** `config/ai/bilgin_rapor_stili.yaml`. Şablon onu yansıtır; uyum
   `test/ai-executive-report-foundation.test.mjs` ile denetlenir (sayfa, kenar, stil adı ve özellikleri, renk, yazı
   tipi, yer tutucu kümesi ve sırası, sabit metinler, bölüm başlıkları, belge özellikleri, kapak varlıkları).
-- **Sayfa:** A4 dikey, 25,4 mm kenar boşlukları; kapakta üst/alt bilgi yok; gövdede üst bilgi (rapor türü, dönem)
-  ve alt bilgi ("Kurum İçi Yönetim Raporu", "Sayfa X / Y").
+- **Sayfa:** A4 dikey, 25,4 mm kenar boşlukları; kapakta üst/alt bilgi yok; gövdede üst bilgi (rapor türü, dönem;
+  logo yok) ve alt bilgi ("Sektör İçi Yönetim Raporu", "Sayfa X / Y").
 - **Renk:** ana lacivert `#003087`, vurgu turuncu `#FF5620` (lacivertin en çok 1/4'ü), kılavuzdaki yüzde tonlar
   ve destek renkleri (`#077780`, `#FF8022`, `#EBEBEE`); metin için akromatik nötrler. Kılavuzdaki `#002D7A`
   yazımı tanımlı CMYK/RGB/Pantone/RAL değerleriyle çeliştiğinden yetkili değer `#003087` kabul edildi.
@@ -489,16 +491,19 @@ korur). Hangi modelin "en yetenekli" olduğu ölçülmeden söylenmez.
   Nexa kurulu olmayan hedef Word ortamında açılış ve sayfalama doğrulanırsa tema üzerinden seçilebilir.
   Bu koşullardan biri sağlanana kadar Calibri kullanılır.
 - **Kapak:** iki varyant tek stil sözleşmesindedir (`gorseller.kapak_varyantlari`). Varsayılan **koyu** kapak:
-  lacivert zemin ve sağ alt köşede yalnızca **sol üst çeyreği** görünen yedigen çizgileri (merkez sayfanın sağ alt
-  köşesinin hemen dışında; her çizgi alt ve sağ kenarı birer kez keser; kurumsal referans kapakla aynı kırpma).
-  **Açık** kapak: aynı yedigen geometrisi beyaz zeminde;
-  kapak yazıları lacivert/nötr (stil renk eşlemesi yalnızca üretilen belgede uygulanır). Yedigen, `src/components/ui.jsx`
-  içindeki `HEPT_PATHS` yollarından **aynen** üretilmiştir (renk eşlemesi: teal → `#077780`, orange → `#FF5620`;
-  kullanıcının sağladığı `Yedigen.txt` ile aynı yollar); şablonda her varyant için vektör SVG ve aynı görüntünün PNG
+  üstte lacivert bant, altında ince turuncu çizgi, sayfanın kalanı beyaz (`gorseller.kapak_bandi`). Bantta sırayla
+  rapor türü, başlık, yönetici yazdıysa alt başlık ve dönem; beyaz alanda Birim / Müdürlük, Hazırlayan, Hazırlanma
+  Tarihi, Sınıflandırma ("Sektör İçi") ve kapak notu bulunur. Kapsam ve veri anı kapağa yazılmaz, Kaynak ve Yöntem
+  Notu'ndadır. Uzun başlık, alt başlık ve künye kapağa sığacak boyuta iner (`coverFit`). Bandın sağ alt köşesinde
+  yedigenin yalnızca **sol üst çeyreği** görünür. **Açık** kapak aynı yerleşimdir; bant `#E6EAF3`, bant yazıları
+  lacivert, koyu turuncu ve nötrdür (stil renk eşlemesi yalnızca üretilen belgede uygulanır). Yedigen,
+  `src/components/ui.jsx` içindeki `HEPT_PATHS` yollarından **aynen** üretilmiştir (koyu bantta teal → `#6AADB3`, açık
+  bantta teal → `#077780`; orange → `#FF5620`; kullanıcının sağladığı `Yedigen.txt` ile aynı yollar); şablonda her varyant için vektör SVG ve aynı görüntünün PNG
   yedeği bulunur (her iki PNG de kendi SVG'sinin 1654 × 2339 piksel çizimidir). Resmî logo taklit edilmez (§11).
 - **Bölümler (sabit sıra):** 01 Yönetici Değerlendirmesi · 02 Dönemin Öne Çıkan Gelişmeleri · 03 Proje Faaliyetleri
   ve İlerleme · 04 Riskler, Engeller ve Bağımlılıklar · 05 Önümüzdeki Dönem Öncelikleri · 06 Genel Sonuç ve
-  Değerlendirme · Kaynak ve Yöntem Notu (kaldırılamaz) · Ekler (isteğe bağlı).
+  Değerlendirme · Kaynak ve Yöntem Notu (kaldırılamaz) · Ek A. Kanıt paketindeki görevler (isteğe bağlı).
+  İlk bölüm öne çıkan tespitle başlar; anlatı ve gösterge şeridi onu izler.
 - **Yer tutucular:** `{{AD}}` biçiminde, her biri tek bir Word metin parçasındadır. Sahibi (sunucu/model/kullanıcı)
   ve türü stil belgesindedir. Tablo satırı (`SATIR_*`) sunucu tarafından çoğaltılan satır şablonudur.
 - **Görseller:** tablo, grafik ve kartlar sunucunundur ve aynı yetkili olgu kümesinden üretilir. Grafik, önbellekli
@@ -527,7 +532,11 @@ Bağlayıcı kurallar:
   sürümüyle aynı değilse belge üretilmez.
 - **Anlatı:** paragraflar özetlenmez, düzeltilmez, kısaltılmaz; XML olarak kaçışlanır; paragraf içi satır sonu yumuşak
   satır sonudur. Tek paragraflı öncelik bölümü madde imi almaz.
-- **Kartlar:** dönem tamamlama (çekirdek ölçü), açık, geciken ve 7 gün içinde terminli görev; değeri `null` ya da
+- **Dayanak:** tablo, şekil, vurgu ve madde altına "Dayanak", dönem ya da veri anı yinelenerek yazılmaz. Dönem üst
+  bilgide; dönem, veri anı, kapsam ve yöntem bir kez Kaynak ve Yöntem Notu'ndadır. Altta yalnızca okumak için gereken
+  not kalır: kısmi görünürlük, kısaltılmış etiketin tam adı ve rapor döneminden farklı ölçüm dönemi. Kanıt ve atıf
+  bağları kompozisyonda ve Stüdyo'nun kanıt panelinde değişmeden saklanır.
+- **Kartlar:** kutusuz tek şerit; dönem tamamlama (çekirdek ölçü), açık, geciken ve 7 gün içinde terminli görev; değeri `null` ya da
   belirsiz ölçü kart oluşturmaz; kısmi tamlık "Yalnızca görünür görevler" olarak etiketlenir; gecikme payı yalnızca
   sunucu türetiminden yazılır.
 - **Tablo 1:** yalnızca en az iki projelik kırılımda; satırlar proje bazında dönem tamamlama ölçüleri, toplam satırı
@@ -537,11 +546,12 @@ Bağlayıcı kurallar:
   dağılımı; üç ölçü aynı kapsam ve tamlıkta değilse ya da en az iki kategori dolu değilse çizilmez.
 - **Ekler:** `ayrintili` görsel tercihinde ya da kapsamlı ayrıntıda (düzyazı ağırlıklı değilse ve Ekler
   kapatılmadıysa) kanıt paketindeki görevler tablosu; kesit sonrası değişen görevin canlı alanları listelenmez;
-  paketin bütün kapsamı içermeyebileceği açıkça yazılır; başlık satırı her sayfada yinelenir.
+  paketin bütün kapsamı içermeyebileceği açıkça yazılır; görevler projeye göre gruplanır, geciken hedef tarih kalın ve
+  kırmızıdır; tablo başlığıyla tanınır, ayrı tablo numarası almaz; başlık satırı her sayfada yinelenir.
 - **Sayfa düzeni:** başlıklar sonraki paragrafla birlikte tutulur; anlatı paragraflarında dul/yetim satır denetimi
   açıktır; şekil başlığıyla birlikte tutulur; tablo satırları bölünmez; Ekler yeni sayfada başlar.
-  Çok projeli kapsam kapakta ad ya da kod listesine sığmazsa proje sayısı, Kaynak ve Yöntem Notu'nda tüm seçili
-  proje kodları gösterilir.
+  Kaynak ve Yöntem Notu bölünmez ve son bölümle aynı sayfada kalır. Çok projeli kapsam bu notta proje sayısı ve seçili
+  proje kodlarıyla gösterilir.
 - **Güvenlik:** makro, OLE nesnesi, ActiveX, dış ilişki ve DDE yoktur; yalnızca şekil/tablo sayaçları ve sayfa
   alanları bulunur; özel XML, ham kanıt ya da istem gömülmez; çıktı ≤ 16 MiB; aynı girdi aynı baytları üretir.
 
@@ -563,11 +573,12 @@ Bağlayıcı kurallar:
   parça, sağlama toplamı ve görüntü satırları doğrulanır). SVG kökünde geçerli bir `viewBox` ya da iki pozitif,
   bağıl olmayan boyut bulunur.
   Uygulama: `src/server/branding/reportLogoAssets.js`.
-- **Varyant seçimi:** koyu kapakta koyu zemin logosu; açık kapakta ve beyaz iç sayfa üst bilgisinde açık zemin logosu.
+- **Yer ve varyant seçimi:** logo yalnızca kapağın sağ üstündedir; iç sayfalarda logo yoktur. Koyu kapakta koyu zemin
+  logosu, açık kapakta açık zemin logosu kullanılır.
   Uyumsuz varyant ikame edilmez, logo yeniden renklendirilmez, ters çevrilmez, kırpılmaz; oran korunur.
 - **Yeni uç yok:** logo belgeye sunucuda gömülür; 4I-0 ve 4I-C yeni logo ucu eklemez.
 - **Eksik logo:** alan boş bırakılır; yer tutucu metin, ikame görsel ya da çizilmiş benzetme kullanılmaz; belge
-  özelliklerine `BilginLogoDurumu = kapak=yok;ust_bilgi=yok` biçiminde içeriksiz durum yazılır. Geliştirme ve gösterim
+  özelliklerine `BilginLogoDurumu = kapak=yok` biçiminde içeriksiz durum yazılır. Geliştirme ve gösterim
   belgeleri logosuzdur. Nihai markalı kabul resmî varlıklar dağıtım ortamında sağlanınca yapılır.
 
 ---
@@ -808,14 +819,15 @@ bağlamsal iddia izleme, mekanik Türkçe yorumlama ve ek model çağrısı kaps
 
 > **Varsayılanda sade. Gerektiğinde güçlü. Her yerde özenli.**
 
-Stüdyo, Raporlar sayfasında "Yönetici Raporu" sekmesidir (Bilgin etkinse görünür; Demo Kipinde
-gerçek sistem gerektirdiğini söyler). Yeni bir rapor motoru değildir: 4I-A kanıt kurucusunu, 4I-B yazarını ve 4I-C belge
+Stüdyo, kenar çubuğunda Raporlar'ın ardındaki "Yönetici Raporu" sayfasıdır. Öğe yalnızca Stüdyo açıkken, yönetici ya
+da sistem yöneticisi oturumunda görünür; bu bir sunum kuralıdır, uçların yetki denetimi değişmez. Demo Kipinde gerçek
+sistem gerektirdiğini söyler. Yeni bir rapor motoru değildir: 4I-A kanıt kurucusunu, 4I-B yazarını ve 4I-C belge
 üreticisini mevcut sözleşmeleriyle düzenler. Özellik bayrağı `MERGEN_ROTA_EXECUTIVE_REPORT_STUDIO_ENABLED` (varsayılan
 kapalı); ayrıca Bilgin etkin olmalı ve `report.writer` etkin bir modele eşlenmiş olmalıdır.
 
 ### 13.1 Akış ve yaşam döngüsü
 
-Beş aşama: **Yapılandır → Oluştur → Düzenle → İncele ve Onayla → İndir**. Adım göstergesi tamamlanan, etkin ve kilitli
+Beş aşama: **Yapılandır → Oluştur → Düzenle → İncele ve Onayla → İndir**. Aşama çizgisi tamamlanan, etkin ve kilitli
 aşamayı ayrı biçim ve metinle gösterir (yalnızca renge dayanmaz). Taslak durumları: *oluşturuluyor*, *taslak*,
 *düzenlendi*, *incelemede*, *onaylandı*, *süresi doldu*, *geçersiz*. Yapılandırmaya her zaman dönülebilir; taslak varken
 yapılandırmanın değişmesi "yeniden oluşturma gerekir" uyarısı verir, taslak kendiliğinden silinmez. Not rızasının geri
@@ -855,8 +867,10 @@ da kritik açık görev seçimden bağımsız olarak anlatı kanıtında kalır 
 
 Sunucu üretimi Server-Sent Events akışıyla yürütür (`POST /api/mergen-rota/ai/reports/executive/drafts`); olaylar yalnızca
 gerçekleşen evrelerdir: yapılandırma doğrulama, yetkili kanıt, bölüm planı, yönetici anlatısı yazımı (sağlayıcı
-çağrısı), taslağın hazırlanması. Yüzde ya da kalan süre uydurulmaz; geçen süre gerçek ölçümdür. Görsel: onaylı yedigen
-yollarıyla katmanlı, yavaş ve hareket azaltmaya duyarlı canlandırma; iptal düğmesi her zaman görünür. İptal bağlantıyı
+çağrısı), taslağın hazırlanması. Yüzde ya da kalan süre uydurulmaz; geçen süre gerçek ölçümdür. Görsel:
+yapılandırılan belge ekranda kalır ve her gerçek evrede büyür (kapak, kaynaklar, bölüm planı, anlatı, taslak). Süren
+evre ince bir çizgiyle gösterilir; hareket kapalıysa her evre anında yerleşir. İptal düğmesi her zaman görünür. Üretim
+sürerken başka sayfaya geçilebilir; Stüdyo bileşeni sökülmez, kenar çubuğu durumu gösterir. İptal bağlantıyı
 kapatır, sunucu kanıt sorgularını ve sağlayıcı çağrısını durdurur. Kullanıcı başına tek eşzamanlı üretim vardır.
 
 ### 13.4 Zengin metin düzenleyici ve güven sınırı
@@ -906,22 +920,24 @@ seçili pasaj düzeltilebilir.
   cam efekti ve süs rozeti yok.
 - **Tipografi:** belge tuvali kurumsal raporun okuma ritmini izler (başlık 01–06 numarası turuncu, gövde iki yana yaslı
   değil okunur sol hizalı, 68–74 karakter satır); arayüz metinleri uygulamanın yazı tipiyle.
-- **Yerleşim:** geniş ekranda üç sütun (anahat · belge tuvali · bağlamsal kanıt paneli); 1500 px altında anahat araç
-  çubuğundaki düğmeyle açılır; 1400 px altında bağlamsal panel odak yönetimli ve Esc ile kapanan çekmeceye dönüşür
-  (kapalıyken klavye sırasından çıkar); 1240 px altında yapılandırma tek sütundur ve adım açıklamaları gizlenir;
-  760 px altında tek sütun, adım göstergesi geçerli aşamayı tek satırda yazar, araç çubuğu yatay kaydırılmaz, sarılır.
-  Kısa görünümde (≤ 560 px yükseklik, ör. %200 yakınlaştırma) yapışkan araç çubuğu ve yan sütunlar akışa döner.
-  Araç çubuğu ile Bul/Değiştir aynı yapışkan başlıktadır; aşama değişince yalnızca Stüdyo'nun kaydırma kabı başa alınır.
+- **Yerleşim:** belge her aşamada ortadadır ve aynı kapakla kalır. **Belge** düzeninde sağ panel ayarları (Rapor,
+  Kaynaklar, Yapı, Sunum, Gelişmiş) ya da taslağın bağlamını (Kanıt, Bölüm, Bileşen, Geçmiş) sekmelerde taşır.
+  **Atölye** geniş ekranda solda anahat ile kaynakları, sağda panelin bölmelerini birlikte açar ve altta durum satırı
+  gösterir. Seçim `studioView` tercihidir. Yer daraldıkça anahat araç çubuğuna, panel odak yönetimli ve Esc ile kapanan
+  çekmeceye geçer; en dar düzende tek sütun kalır. Eşikler Stüdyo'nun ölçülen genişliğine bağlıdır (`useStudioRoom`,
+  [Biçimlendirme Mimarisi](ARAYUZ-BICIMLENDIRME-MIMARISI.md)). Kısa görünümde (ör. %200 yakınlaştırma) yapışkan araç
+  çubuğu ve yan sütunlar akışa döner. Araç çubuğu ile Bul/Değiştir aynı yapışkan başlıktadır; aşama değişince yalnızca
+  Stüdyo'nun kaydırma kabı başa alınır.
 - **Durumlar:** boş, yükleniyor, uyarı, hata, süresi doldu ve geçersiz durumları özgün metin ve eylemle; hata iletileri
   korunan içerik ya da kimlik göstermez.
-- **Erişilebilirlik:** WCAG 2.2 AA hedefi; klavyeyle bütün akış, görünür odak, adım göstergesi ve araç çubuğu için ARIA,
+- **Erişilebilirlik:** WCAG 2.2 AA hedefi; klavyeyle bütün akış, görünür odak, aşama çizgisi ve araç çubuğu için ARIA,
   durum duyuruları seyrek `aria-live`, `prefers-reduced-motion` ve uygulamanın "Hareketi azalt" tercihi.
-- **Sunum ve plan (4I-E3A):** Yapılandır adımında "Sunum ve kapak" kartı gelişmiş panelden ana sütuna taşındı. Üç
+- **Sunum ve plan (4I-E3A):** Yapılandır'ın Sunum bölümünde üç
   görsel sunum seçeneği şematik sayfa çizimiyle gösterilir; çizim süstür, ekran okuyucudan gizlidir ve içerik
   önizlemesi değildir. Sunucu bileşenleri (gösterge kartları, Şekil 1, Tablo 1, kaynak notu, Ek A) Dahil / Veriye bağlı
   / Bu sunumda yok olarak, belge üreticisinin rol tablosundan (`REPORT_SERVER_BLOCKS_BY_ROLE`) türetilir. Ayrıntı
-  kartları sunucunun kanıt sınırını (`STUDIO_DETAIL_EVIDENCE_LIMITS`) gösterir. "Rapor planı" bölüm sırasını, isteğe bağlı
-  ve kapalı bölümleri, kaynak atamalarını ve bileşen yerlerini gösterir; yükleme, kapsam yok ve yapı hatası durumları
+  seçenekleri sunucunun kanıt sınırını (`STUDIO_DETAIL_EVIDENCE_LIMITS`) gösterir. Ortadaki belge önizlemesi bölüm
+  sırasını, isteğe bağlı ve kapalı bölümleri, kaynak atamalarını ve bileşen yerlerini gösterir; yükleme, kapsam yok ve yapı hatası durumları
   vardır; stil başlıkları yüklenemezse plan gösterilmez. Sayı ya da içerik uydurulmaz. Dar sütunda kapsayıcı sorgularıyla
   alan başlıkları alt alta dizilir.
 - **Biçim sorumluluğu:** `src/app/styles/executive-report.css` (Stüdyo ile tembel yüklenir).
@@ -930,8 +946,8 @@ seçili pasaj düzeltilebilir.
 
 - **Katmanlar:** uçlar `src/app/api/mergen-rota/ai/reports/executive/*` (yapay zekâ uç sözleşmesi: Node çalışma zamanı,
   önbelleksiz, `ai.api.report.studio.*` işlem adları, her yöntemde aynı kaynak kuralı); tarayıcı bileşenleri
-  `src/features/ai/reports/executive/*` (sunucuya, ortam değişkenine ve tarayıcı deposuna dokunmaz); olağan Raporlar
-  görünümü Stüdyo'yu yalnızca Bilgin etkinken ve sekme açıldığında tembel yükler. Taslak kimliği sekme belleğindedir;
+  `src/features/ai/reports/executive/*` (sunucuya, ortam değişkenine ve tarayıcı deposuna dokunmaz); `ExecutiveReportPage`
+  Stüdyo'yu yalnızca sayfa açıldığında tembel yükler ve sayfa değişince sökmez. Taslak kimliği sekme belleğindedir;
   sayfa yenilenince `GET …/drafts` kullanıcının kendi etkin taslaklarını yalnızca üstveriyle (kimlik, durum, sürüm,
   kalan süre) döndürür.
 - **Belirlenimci sınamalar:** `test/ai-executive-report-studio-{config,richtext,lifecycle,routes,docx}.test.mjs`

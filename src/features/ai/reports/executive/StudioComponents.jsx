@@ -60,7 +60,7 @@ export function sectionFreeComponents(composition, sectionId) {
   return (section?.bloklar ?? []).filter((block) => block.icerik === 'bilesen');
 }
 
-/** Sabit içerik bloğunun (ör. `sekil_1`, `tablo_1`, `ek_a`) kompozisyondaki numarası; yoksa `fallback`. */
+/** Sabit içerik bloğunun (ör. `sekil_1`, `tablo_1`) kompozisyondaki numarası; yoksa `fallback`. */
 export function captionNumberFor(composition, captions, content, fallback) {
   for (const section of composition?.bolumler ?? []) {
     const block = section.bloklar.find((entry) => entry.icerik === content);
@@ -91,6 +91,11 @@ function ComponentFrame({ component, label, data = false, children }) {
   </figure>;
 }
 
+/** Bileşenin okuma notu; söylenecek bir şey yoksa boş satır bırakılmaz. */
+function ComponentNote({ text }) {
+  return text ? <p className="ers-caption ers-rc-note">{text}</p> : null;
+}
+
 function ComponentTable({ component, number, note }) {
   const data = component.veri;
   const caption = `Tablo ${number}: ${data.baslik}`;
@@ -108,7 +113,7 @@ function ComponentTable({ component, number, note }) {
         })}</tr>)}</tbody>
       </table>
     </div>
-    <p className="ers-caption ers-rc-note">{note}</p>
+    <ComponentNote text={note} />
   </ComponentFrame>;
 }
 
@@ -127,25 +132,25 @@ function CardShare({ card, valueOf }) {
   </span>;
 }
 
-function ComponentCards({ component, note, partialRefs }) {
+function ComponentCards({ component, note, partialRefs, report }) {
   const { nameOf, valueOf } = React.useContext(MeasureLookup);
   const cards = component.veri.kartlar;
   return <ComponentFrame component={component} label={REPORT_COMPONENT_TYPE_LABELS.gosterge_karti} data>
     <div className={`ers-kpis${cards.length <= 2 ? ' is-sparse' : ''}`} data-ers-kart-sayisi={cards.length}>
       {cards.map((card, index) => {
         const variant = reportCardVariant(card, nameOf);
-        return <div key={index} className={`ers-kpi is-${variant}${card.olcu.tur === 'deger' ? '' : ' is-missing'}`}
-          style={{ '--ers-kpi-accent': variant === 'risk' ? 'var(--ers-attention)' : SERIES_COLOURS[0] }}>
+        const description = reportMeasureNote(card.olcu, report);
+        return <div key={index} className={`ers-kpi is-${variant}${variant === 'risk' && card.olcu.deger > 0 ? ' is-attention' : ''}${card.olcu.tur === 'deger' ? '' : ' is-missing'}`}>
           {REPORT_CARD_VARIANT_LABELS[variant] && <span className="ers-kpi-tag">{REPORT_CARD_VARIANT_LABELS[variant]}</span>}
           <span className="ers-kpi-value"><Measure cell={card.olcu} /></span>
           <span className="ers-kpi-label">{card.etiket}</span>
           {variant === 'dagilim' && <CardShare card={card} valueOf={valueOf} />}
           {variant === 'karsilastirma' && <CardChange card={card} partialRefs={partialRefs} />}
-          <span className="ers-kpi-desc">{reportMeasureNote(card.olcu)}</span>
+          {description && <span className="ers-kpi-desc">{description}</span>}
         </div>;
       })}
     </div>
-    <p className="ers-caption ers-rc-note">{note}</p>
+    <ComponentNote text={note} />
   </ComponentFrame>;
 }
 
@@ -442,16 +447,21 @@ function ComponentChart({ component, number, note, partialRefs }) {
       <ChartValues chart={chart} partialRefs={partialRefs} />
       <p className="ers-caption ers-rc-caption">Şekil {number}: {chart.baslik}</p>
       <ShareNote chart={chart} partialRefs={partialRefs} />
-      <p className="ers-caption ers-rc-note">{note}</p>
+      <ComponentNote text={note} />
     </div>
   </ComponentFrame>;
 }
 
+function SourceAttribution({ item }) {
+  const label = item.kanitlar.length ? reportSourceLabel(item.kanitlar) : 'Yönetici notu';
+  return label && label !== 'Rota kayıtları' ? <small> ({label})</small> : null;
+}
+
 /** Tek bileşen. Metin bileşenleri belge akışında, veri bileşenleri korumalı çerçevede görünür. */
-export function ReportComponent({ component, entry, captions, partialRefs = new Set(), period, scope }) {
+export function ReportComponent({ component, entry, captions, partialRefs = new Set(), report = null }) {
   const data = component.veri;
   const number = captions.get(component.kimlik)?.numara ?? null;
-  const note = REPORT_DATA_COMPONENTS.includes(component.tur) ? reportComponentSourceNote(component, partialRefs, period, scope, entry) : null;
+  const note = REPORT_DATA_COMPONENTS.includes(component.tur) ? reportComponentSourceNote(component, partialRefs, report, entry) : null;
   switch (component.tur) {
     case 'alt_baslik':
       return <h5 className="ers-rc-subheading" data-ers-bilesen={component.kimlik}>
@@ -461,18 +471,18 @@ export function ReportComponent({ component, entry, captions, partialRefs = new 
     case 'numarali_liste': {
       const List = component.tur === 'madde_listesi' ? 'ul' : 'ol';
       return <ComponentFrame component={component} label={REPORT_COMPONENT_TYPE_LABELS[component.tur]}>
-        <List className="ers-rc-list">{data.ogeler.map((item, index) => <li key={index}>{item.metin} <small>(Dayanak: {reportSourceLabel(item.kanitlar)})</small></li>)}</List>
+        <List className="ers-rc-list">{data.ogeler.map((item, index) => <li key={index}>{item.metin}<SourceAttribution item={item} /></li>)}</List>
       </ComponentFrame>;
     }
     case 'vurgu_kutusu':
       return <aside className={`ers-callout is-${data.nitelik}`} data-ers-bilesen={component.kimlik} aria-label={`${REPORT_HIGHLIGHT_LABELS[data.nitelik]} vurgusu`}>
         <span className="ers-callout-label">{REPORT_HIGHLIGHT_LABELS[data.nitelik]}</span>
-        <p>{data.metin} <small>{data.kanitlar.length ? `(Dayanak: ${reportSourceLabel(data.kanitlar)})` : '(Yönetici notu)'}</small></p>
+        <p>{data.metin}<SourceAttribution item={data} /></p>
       </aside>;
     case 'tablo':
       return <ComponentTable component={component} number={number} note={note} />;
     case 'gosterge_karti':
-      return <ComponentCards partialRefs={partialRefs} component={component} note={note} />;
+      return <ComponentCards partialRefs={partialRefs} component={component} note={note} report={report} />;
     case 'grafik':
       return <ComponentChart partialRefs={partialRefs} component={component} number={number} note={note} />;
     default:
@@ -486,10 +496,12 @@ export function studioPartialRefs(evidence) {
 }
 
 /** Bölümün serbest bileşenleri; bileşen yoksa hiçbir şey çizilmez (v1/v2 görünümü değişmez). */
-export function ReportComponents({ components, layout, captions, partialRefs, period, scope }) {
+export function ReportComponents({ components, layout, captions, partialRefs, report, showCardPeriods = false }) {
   if (!components?.length) return null;
   const dataCount = components.filter((component) => REPORT_DATA_COMPONENTS.includes(component.tur)).length;
   return <div className="ers-rc-group" role="group" aria-label={`Rapor bileşenleri: ${components.length} bileşen${dataCount ? `, ${dataCount} veri bileşeni` : ''}`}>
-    {components.map((component) => <ReportComponent period={period} key={component.kimlik} component={component} entry={layout?.find((item) => item.kimlik === component.kimlik)} captions={captions} partialRefs={partialRefs} scope={scope} />)}
+    {components.map((component) => <ReportComponent key={component.kimlik} component={component}
+      report={showCardPeriods && component.tur === 'gosterge_karti' ? null : report}
+      entry={layout?.find((item) => item.kimlik === component.kimlik)} captions={captions} partialRefs={partialRefs} />)}
   </div>;
 }
