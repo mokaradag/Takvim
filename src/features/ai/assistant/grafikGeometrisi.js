@@ -28,11 +28,12 @@ export function scheduleGeometry(ranges, today = null) {
 
 /** Sıfırdan başlayan eksenin kılavuz değerleri: en çok dört aralık; tam sayı ölçüsünde kesirli kılavuz yoktur. */
 export function axisTicks(max, whole = false) {
-  const rough = (max || 1) / 3;
-  const power = 10 ** Math.floor(Math.log10(rough));
+  // Çok küçük geçerli değerlerde bölme veya ondalık basamak sıfıra yuvarlanabilir.
+  const rough = Math.max(Number.MIN_VALUE, (max || 1) / 3);
+  const power = Math.max(Number.MIN_VALUE, 10 ** Math.floor(Math.log10(rough)));
   const step = [1, 2, 2.5, 5, 10].map((factor) => factor * power)
     .find((candidate) => candidate >= rough && (!whole || Number.isInteger(candidate))) ?? 1;
-  return Array.from({ length: Math.ceil(max / step - 0.000000001) + 1 }, (_, index) => index * step);
+  return Array.from({ length: Math.ceil(max / step) + 1 }, (_, index) => index * step);
 }
 
 /** Etiketleri sıraları korunarak en az `gap` kadar aralar; hepsi `[min, max]` içinde kalır. */

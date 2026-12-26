@@ -17,15 +17,7 @@ export const ASSISTANT_LEVELS = Object.freeze(['member', 'lead', 'manager', 'dir
 /** Unvan "Sektör Başkanı" ile bitmeli ya da ardından ayraç gelmelidir: "Sektör Başkanı Asistanı" bu düzey değildir. */
 const SECTOR_HEAD = /sektör başkanı(?=$|\s*[-–—/,(])/;
 
-/**
- * Kullanıcının düzeyi. Sektör başkanlığı kayıtlarda rol olarak tutulmaz; unvandan
- * ya da birden çok direktörlüğe yayılan yönetim kapsamından anlaşılır. Öteki
- * düzeyler yönetim kapsamının genişliğinden ve kişinin kurumsal yerinden çıkar.
- */
-export function assistantLevel({ currentUser = null, people = [], isExecutive = false, assignmentScopeSicils = [] } = {}) {
-  const title = String(currentUser?.role || '').toLocaleLowerCase('tr').replace(/\s+/g, ' ').trim();
-  if (SECTOR_HEAD.test(title)) return 'sector';
-  if (!isExecutive) return 'member';
+function managementReach(currentUser, people, assignmentScopeSicils) {
   const ownId = currentUser?.id == null ? null : String(currentUser.id);
   const managed = new Set(Array.from(assignmentScopeSicils, String).filter((id) => id !== ownId));
   const reach = { directorate: new Set(), department: new Set(), unit: new Set() };
@@ -35,6 +27,19 @@ export function assistantLevel({ currentUser = null, people = [], isExecutive = 
     if (organizationValue(person, 'department')) reach.department.add(departmentKey(person));
     if (organizationValue(person, 'unit')) reach.unit.add(unitKey(person) || JSON.stringify([directorateKey(person), organizationValue(person, 'unit')]));
   }
+  return reach;
+}
+
+/**
+ * Kullanıcının düzeyi. Sektör başkanlığı kayıtlarda rol olarak tutulmaz; unvandan
+ * ya da birden çok direktörlüğe yayılan yönetim kapsamından anlaşılır. Öteki
+ * düzeyler yönetim kapsamının genişliğinden ve kişinin kurumsal yerinden çıkar.
+ */
+export function assistantLevel({ currentUser = null, people = [], isExecutive = false, assignmentScopeSicils = [] } = {}) {
+  const title = String(currentUser?.role || '').toLocaleLowerCase('tr').replace(/\s+/g, ' ').trim();
+  if (SECTOR_HEAD.test(title)) return 'sector';
+  if (!isExecutive) return 'member';
+  const reach = managementReach(currentUser, people, assignmentScopeSicils);
   const own = (field) => Boolean(organizationValue(currentUser, field));
   if (reach.directorate.size > 1 || (own('sector') && !own('directorate'))) return 'sector';
   if (reach.department.size > 1 || (own('directorate') && !own('department'))) return 'director';

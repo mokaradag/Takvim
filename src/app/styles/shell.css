@@ -257,7 +257,11 @@ body.high-contrast .sidebar {
   font-weight: 600;
   transition: background-color .15s ease, border-color .15s ease;
 }
-.sidebar button.assistant-launcher:hover { border-color: var(--control-border-hover); background: color-mix(in oklab, white 18%, var(--sidebar-bg)); }
+
+.sidebar .assistant-launcher:hover:not(.is-open) {
+  border-color: var(--control-border-hover);
+  background: color-mix(in oklab, white 18%, var(--sidebar-bg));
+}
 
 /* Açık Bilgin: seçili sayfayla aynı dil (vurgu zemini, belirgin kenar). Etiketin
    kalınlığı değişmez; yanındaki arama alanı daralmaz. */

@@ -740,7 +740,7 @@ test('yardımcı panel katman sözleşmesine bağlıdır ve ölçekli görünüm
   // Dok, üst çubuk ve Plan sekmelerinin altındaki içerik satırına göre konumlanır.
   assert.match(globals, /--topbar-h: \d+px;/);
   assert.match(read('src/app/styles/shell.css'), /\.topbar \{[^}]*\n  min-height: var\(--topbar-h\);/);
-  assert.match(css, /\.main-body \{ position: relative; container: calisma \/ inline-size; \}/);
+  assert.match(css, /\[data-assistant="yan"\] \.main-body \{\s+position: relative;\s+container: calisma \/ inline-size;\s+\}/);
   // Bildirim paneli açıkken üst çubuk açılır panel katmanına çıkar; yardımcı paneli onu örtmez.
   assert.match(read('src/app/styles/shell.css'), /\.topbar:has\(\.schedule-request-popover\) \{\s*z-index: var\(--z-popover\);\s*\}/);
   for (const file of cssFilesOutside('src/app/styles/assistant.css')) {

@@ -37,7 +37,10 @@
 }
 
 /* Yan sütuna yer olmayan ekranda dok içeriğin üstünde durur; içerik daralmaz. */
-[data-assistant="yan"] .main-body { position: relative; container: calisma / inline-size; }
+[data-assistant="yan"] .main-body {
+  position: relative;
+  container: calisma / inline-size;
+}
 
 @container calisma (width < 1240px) {
   .rota-assistant.is-dock {
@@ -54,7 +57,10 @@
 
 /* Sayfa: içerik ortadaki okuma sütunundadır, kaydırma çubuğu kenarda kalır. */
 @media screen {
-  .rota-assistant.is-page { position: absolute; inset: 0; }
+  .rota-assistant.is-page {
+    position: absolute;
+    inset: 0;
+  }
 }
 
 /* Konuşmanın sütunu. Başlık ve yazma alanı sığmadığında sütun kayar; konuşma
@@ -246,8 +252,24 @@
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
-.rota-assistant-welcome-sub { max-width: 44ch; margin: 10px 0 0; color: var(--text-muted); font-size: 16px; line-height: 1.5; text-wrap: pretty; }
-.rota-assistant-suggestions { position: relative; display: flex; flex-direction: column; margin: 16px 0 auto; padding: 0 var(--gutter) 28px; }
+
+.rota-assistant-welcome-sub {
+  max-width: 44ch;
+  margin: 10px 0 0;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.rota-assistant-suggestions {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin: 16px 0 auto;
+  padding: 0 var(--gutter) 28px;
+}
+
 .rota-assistant-suggestion {
   display: flex;
   align-items: center;
@@ -263,11 +285,26 @@
   line-height: 1.4;
   text-align: left;
 }
-.rota-assistant-suggestion > svg { flex: 0 0 auto; color: var(--text-dim); }
-.rota-assistant-suggestion:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
-.rota-assistant-suggestion:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+.rota-assistant-suggestion > svg {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+}
+
+.rota-assistant-suggestion:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.rota-assistant-suggestion:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
 /* Hazırlık sürerken soruların yeri ayrılır; bekleme yalnız uzarsa yazıyla söylenir. */
+
 .rota-assistant-suggestion:disabled { visibility: hidden; }
+
 .rota-assistant-pending {
   position: absolute;
   top: 0;
@@ -283,14 +320,44 @@
 }
 
 /* Haftayı taşıyan taş: her yüz bir dönemdir, tonu yoğunluğu gösterir, turuncu yüz bugündür. */
-.rota-week { width: 100%; height: auto; overflow: visible; }
+.rota-week {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
 .rota-week text { pointer-events: none; }
-.rota-week-face { --face: var(--week-0); --face-ink: var(--week-ink-0); animation: rota-week-in .5s calc(var(--i) * 35ms) cubic-bezier(.2, .85, .2, 1) both; }
-.rota-week-face.is-tone-1 { --face: var(--week-1); --face-ink: var(--week-ink-1); }
-.rota-week-face.is-tone-2 { --face: var(--week-2); --face-ink: var(--week-ink-2); }
-.rota-week-face.is-tone-3 { --face: var(--week-3); --face-ink: var(--week-ink-3); }
-.rota-week-face.is-tone-4 { --face: var(--week-4); --face-ink: var(--week-ink-4); }
-.rota-week-face.is-now { --face: var(--brand-orange); --face-ink: var(--week-ink-now); }
+
+.rota-week-face {
+  --face: var(--week-0);
+  --face-ink: var(--week-ink-0);
+  animation: rota-week-in .5s calc(var(--i) * 35ms) cubic-bezier(.2, .85, .2, 1) both;
+}
+
+.rota-week-face.is-tone-1 {
+  --face: var(--week-1);
+  --face-ink: var(--week-ink-1);
+}
+
+.rota-week-face.is-tone-2 {
+  --face: var(--week-2);
+  --face-ink: var(--week-ink-2);
+}
+
+.rota-week-face.is-tone-3 {
+  --face: var(--week-3);
+  --face-ink: var(--week-ink-3);
+}
+
+.rota-week-face.is-tone-4 {
+  --face: var(--week-4);
+  --face-ink: var(--week-ink-4);
+}
+
+.rota-week-face.is-now {
+  --face: var(--brand-orange);
+  --face-ink: var(--week-ink-now);
+}
 .rota-week-face[role="button"] { cursor: pointer; }
 .rota-week-face:focus { outline: none; }
 .rota-week-face :is(path, .rota-week-count) { translate: 0 0; transition: translate .24s cubic-bezier(.2, .9, .25, 1); }

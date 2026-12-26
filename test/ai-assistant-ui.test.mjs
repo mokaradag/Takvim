@@ -3131,3 +3131,28 @@ test('silme sürerken gelen soru onayı bekler ve silinen konuşmaya yazılmaz',
   panel.unmount();
   controller.dispose();
 });
+
+test('kayıtlı konuşmanın taslağı ile kaydedilmemiş ayrı metin birbirine eklenmez', async () => {
+  const { controller, api } = await readyController();
+  await controller.openConversation(CONVERSATION_A);
+  const panel = mountComponent(RotaAssistantPanel, { assistant: { controller, open: true, actual: true, launcherRef: { current: null }, close() {} } });
+  const composer = () => findElement(panel.output, (node) => node.type === AssistantComposer).props;
+  const yeni = () => {
+    findElement(panel.output, (node) => node.type === 'button' && node.props.title === 'Yeni konuşma').props.onClick();
+    panel.render();
+  };
+  composer().onChange('Geçmişteki metin');
+  panel.render();
+  yeni();
+  composer().onChange('Bağımsız soru');
+  panel.render();
+  await openHistory(panel).props.onOpen(CONVERSATION_A);
+  panel.render();
+  assert.equal(composer().value, 'Geçmişteki metin');
+  assert.ok(findElement(panel.output, (node) => node.props?.notice?.title === 'İki ayrı taslak var'));
+  yeni();
+  assert.equal(composer().value, 'Bağımsız soru');
+  assert.equal(api.turns.length, 0);
+  panel.unmount();
+  controller.dispose();
+});

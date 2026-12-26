@@ -373,19 +373,22 @@ function SeriesPlot({ spec: source, copy }) {
   const active = hoverIndex >= 0 ? hoverIndex : focused ? roving.active : null;
   // Gerçekleşen seri kesikli çizilince ortak aralıklarda plan da okunur.
   const progress = BURN_TYPES.includes(type);
-  const namedEnds = !scatter && names.length > 1 && measured >= NAMED_ENDS_FROM;
   const legend = !scatter && names.length > 1;
-  const { frame, geometry, width } = useMemo(() => {
+  const namedEnds = legend && measured >= NAMED_ENDS_FROM;
+  const { frame, geometry, width, axis, roomy, endLabels } = useMemo(() => {
     const frame = plotFrame(spec, rows, { width: measured, scatter, namedEnds });
     const extra = Math.max(0, 96 - (frame.right - frame.left));
     frame.right += extra;
-    return { frame, width: measured + extra, geometry: seriesGeometry(spec, frame) };
+    const width = measured + extra;
+    const geometry = seriesGeometry(spec, frame);
+    if (scatter) return { frame, geometry, width };
+    const axis = axisLabels(rows.map((row) => row.label), geometry.positions, { min: 0, max: width, measure: textWidth });
+    // Sık dizide nokta çizgiyi örter. Yalnız son ve incelenen dönem işaretlenir.
+    const roomy = (frame.right - frame.left) / rows.length >= 28;
+    const endLabels = spreadLabels(geometry.lines.map((line) => line.points.at(-1).y), namedEnds ? 32 : 15, frame.top, frame.bottom - (namedEnds ? 16 : 0));
+    return { frame, geometry, width, axis, roomy, endLabels };
   }, [spec, rows, measured, scatter, namedEnds]);
   const { points, lines, guides, columns, positions } = geometry;
-  const axis = scatter ? [] : axisLabels(rows.map((row) => row.label), positions, { min: 0, max: width, measure: textWidth });
-  // Sık dizide nokta çizgiyi örter: yalnız son ve incelenen dönem işaretlenir.
-  const roomy = !scatter && (frame.right - frame.left) / items.length >= 28;
-  const endLabels = scatter ? [] : spreadLabels(lines.map((line) => line.points.at(-1).y), namedEnds ? 32 : 15, frame.top, frame.bottom - (namedEnds ? 16 : 0));
   const tip = (index) => ({ title: rows[index].label, content: <SeriesTip spec={spec} values={rows[index].values} copy={copy} /> });
   const hit = (index) => ({
     className: 'assistant-chart-hit',

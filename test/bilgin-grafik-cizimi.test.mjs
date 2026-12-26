@@ -75,9 +75,10 @@ test('eksen kılavuzları sıfırdan başlar, en büyük değeri kapsar ve sayı
   assert.deepEqual(axisTicks(12), [0, 5, 10, 15]);
   assert.deepEqual(axisTicks(1, true), [0, 1]);
   assert.deepEqual(axisTicks(7, true), [0, 5, 10]);
-  for (const max of [0.3, 1, 2, 3, 9, 10, 33, 99, 100, 101, 20000, 1234567]) {
+  for (const max of [Number.MIN_VALUE, 1e-320, 0.3, 1, 2, 3, 9, 10, 33, 99, 100, 101, 20000, 1234567]) {
     const ticks = axisTicks(max, max >= 1);
     assert.equal(ticks[0], 0);
+    assert.ok(ticks.at(-1) > 0 && ticks.every(Number.isFinite));
     assert.ok(ticks.at(-1) >= max - 1e-9 && ticks.at(-2) < max, `${max}: ${ticks}`);
     assert.ok(ticks.length <= 5, `${max}: ${ticks}`);
     if (max >= 1) assert.ok(ticks.every(Number.isInteger), `${max}: ${ticks}`);

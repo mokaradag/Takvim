@@ -83,20 +83,18 @@ export function renderInline(nodes = [], keyPrefix = 'i', evidenceIds = null, bi
         return <em key={key}>{renderInline(node.children, key, evidenceIds, bindings)}</em>;
       case 'del':
         return <del key={key}>{renderInline(node.children, key, evidenceIds, bindings)}</del>;
-      case 'link':
-        // Kaynak düğmesi ile dış bağlantının tıklama alanları birbirine girmez.
-        if (containsCitation(node.children)) return (
-          <span key={key}>
-            {renderInline(node.children, key, evidenceIds, bindings)}
-            {' '}<a href={node.href} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer">Bağlantıyı aç</a>
-          </span>
-        );
-        return (
+      case 'link': {
+        // Çözümleyicinin doğruladığı bağlantı, kaynak düğmesinin yanında kalır.
+        const separate = containsCitation(node.children);
+        const label = renderInline(node.children, key, evidenceIds, bindings);
+        const link = (
           <a key={key} href={node.href} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer" title={node.href}>
             {node.image ? 'Görsel: ' : null}
-            {renderInline(node.children, key, evidenceIds, bindings)}
+            {separate ? 'Bağlantıyı aç' : label}
           </a>
         );
+        return separate ? <span key={key}>{label} {link}</span> : link;
+      }
       case 'group':
         return <span key={key}>{renderInline(node.children, key, evidenceIds, bindings)}</span>;
       case 'cite': {

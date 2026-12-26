@@ -49,6 +49,18 @@ function MenuRow({ role, checked, icon: Glyph, tone, label, help, disabled = fal
   );
 }
 
+function optionSummary({ modes, mode, dataEnabled, source, includeText }) {
+  const available = (id) => modes.find((item) => item.id === id && item.available);
+  const deepMode = available(ASSISTANT_MODES.STANDARD) ? available(ASSISTANT_MODES.DEEP) : null;
+  const deep = Boolean(deepMode) && mode === ASSISTANT_MODES.DEEP;
+  const deepLabel = deepMode?.label || assistantModeLabel(ASSISTANT_MODES.DEEP);
+  const texts = dataEnabled && source === 'rota';
+  const chosen = SOURCES.find((item) => item.id === (dataEnabled ? source : 'general')) || SOURCES[0];
+  const consent = texts && includeText;
+  const summary = [chosen.label, consent ? 'Notlar ve iletiler' : null, deep ? deepLabel : null].filter(Boolean).join(' · ');
+  return { chosen, texts, consent, deep, deepMode, deepLabel, summary };
+}
+
 /**
  * Yanıt seçenekleri. Seçenek yoksa (tek kaynak, tek kip) hiçbir şey çizilmez.
  * Etiket yalnız varsayılandan ayrılan seçimi ekler.
@@ -56,18 +68,11 @@ function MenuRow({ role, checked, icon: Glyph, tone, label, help, disabled = fal
 function ComposerOptions({ source, dataEnabled, dataAvailable, onSourceChange, includeText, onIncludeTextChange, mode, modes, onModeChange, disabled }) {
   const [anchor, setAnchor] = useState(null);
   const triggerRef = useRef(null);
-  const available = (id) => modes.find((item) => item.id === id && item.available);
-  const deepMode = available(ASSISTANT_MODES.STANDARD) ? available(ASSISTANT_MODES.DEEP) : null;
+  const { chosen, texts, consent, deep, deepMode, deepLabel, summary } = optionSummary({ modes, mode, dataEnabled, source, includeText });
   const hidden = !dataEnabled && !deepMode;
   const locked = disabled || hidden;
   useEffect(() => { if (locked) setAnchor(null); }, [locked]);
   if (hidden) return null;
-  const deep = Boolean(deepMode) && mode === ASSISTANT_MODES.DEEP;
-  const deepLabel = deepMode?.label || assistantModeLabel(ASSISTANT_MODES.DEEP);
-  const texts = dataEnabled && source === 'rota';
-  const chosen = SOURCES.find((item) => item.id === (dataEnabled ? source : 'general')) || SOURCES[0];
-  const consent = texts && includeText;
-  const summary = [chosen.label, consent ? 'Notlar ve iletiler' : null, deep ? deepLabel : null].filter(Boolean).join(' · ');
   const Glyph = chosen.icon;
   const close = () => setAnchor(null);
   return (

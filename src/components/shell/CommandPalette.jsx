@@ -81,7 +81,7 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
     kind: 'task', icon: 'Target', label: task.task, sub: [task.proje, task.keyword].filter(Boolean).join(' · '), task
   })), [tasks, searching]);
 
-  const { items, order, hiddenTasks } = useMemo(() => {
+  const { items, order, hiddenTasks, found, ask } = useMemo(() => {
     const commands = [
       ...(onNewTask ? [{ kind: 'cmd', icon: 'Plus', label: 'Yeni görev', sub: 'Görev taslağı aç', action: async () => {
         const result = await onNewTask();
@@ -92,6 +92,7 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
       { kind: 'cmd', icon: 'Moon', label: 'Tema: Koyu', action: () => { onSetTheme('dark'); onClose(); } }
     ].map(searchable);
     const groups = [pages, commands, taskRows].map((rows, index) => ({ kind: GROUPS[index][0], ...matching(rows, query) }));
+    const found = groups.reduce((count, group) => count + group.rows.length, 0);
     const matched = groups[2].rows;
     groups[2].rows = matched.slice(0, TASK_ROW_LIMIT);
     if (searching && oldTasks?.count) groups[2].rows.push({ kind: 'task', icon: 'Search', label: 'Bir yıldan eski tamamlanmış görevlerde de ara', sub: `${oldTasks.count.toLocaleString('tr-TR')} görev yüklenir`, action: async () => {
@@ -111,7 +112,8 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
       if (accepted === false) setFailure('Bilgin açılamadı. Metniniz burada, yeniden deneyebilirsiniz.');
       else onClose();
     } });
-    return { items: all, order: ordered.map((group) => group.kind), hiddenTasks: Math.max(0, matched.length - TASK_ROW_LIMIT) };
+    const ask = onOpenAssistant ? all.at(-1) : null;
+    return { items: all, found, ask, order: ordered.map((group) => group.kind), hiddenTasks: Math.max(0, matched.length - TASK_ROW_LIMIT) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, pages, taskRows, oldTasks?.count, oldTasks?.load, onOpenAssistant, onNewTask]);
 
@@ -129,8 +131,6 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
     if (!item) return;
     if (item.task) { onOpenTask(item.task); onClose(); } else item.action();
   };
-  const ask = items.at(-1)?.kind === 'ask' ? items.at(-1) : null;
-  const found = items.length - (ask ? 1 : 0) - (searching && oldTasks?.count ? 1 : 0) + hiddenTasks;
 
   const onKeyDown = (event) => {
     if (event.nativeEvent?.isComposing || event.keyCode === 229) return;

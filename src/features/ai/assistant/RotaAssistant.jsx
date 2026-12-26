@@ -217,28 +217,19 @@ function useHistoryColumn(panelRef, enabled, pickerRef) {
   return fits;
 }
 
-/** Panel. Kabukta her zaman monte edilir; kapalıyken hiçbir şey çizmez ama durumunu korur. */
-export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask, firstName = '', workspace = null }) {
-  const { controller, open, page = false, dockable = true, actual, focusRequest, requestedDraft = '', launcherRef, close, onDraftTaken, onPageChange } = assistant;
-  const state = useAssistantState(controller);
-  const reducedMotion = useReducedMotion();
-  const titleId = useId();
-  const panelRef = useRef(null);
-  const headingRef = useRef(null);
-  const failureRef = useRef(null);
-  const inputRef = useRef(null);
-  const draftKey = state.active.viewKey || state.active.key;
+/** Taslak ve geri alınabilir ileti, konuşmanın sunucu kimliği değişse de aynı görünümde kalır. */
+function useConversationDrafts({ controller, open, actual, requestedDraft, onDraftTaken }, state) {
+  const { active } = state;
+  const draftKey = active.viewKey || active.key;
   const [drafts, setDrafts] = useState({});
-  useEffect(() => {
-    if (open && actual && state.status === 'ready' && !state.active.loading && !state.active.failure) {
-      const id = state.unread?.[state.active.key];
-      if (id && state.active.turns.some((turn) => turn.answer?.id === id)) controller.markRead(state.active.key, id);
-    }
-  }, [open, actual, state.status, state.active, state.unread, controller]);
+  // Silme de yeni, boş bir konuşma açabilir. Ayrı tutulan metin burada da erişilebilir.
+  if (!active.id && drafts.unassigned && !drafts[draftKey]) {
+    setDrafts({ ...drafts, unassigned: '', [draftKey]: drafts.unassigned });
+  }
   const draft = drafts[draftKey] || '';
   const setDraftState = ({ key, text }) => setDrafts((current) => ({ ...current, [key]: text }));
   const setDraft = (text) => setDraftState({ key: draftKey, text });
-  const recoveredDraft = state.active.recoveredDraft;
+  const { recoveredDraft } = active;
   const draftTextRef = useRef(draft);
   useEffect(() => { draftTextRef.current = draft; }, [draft]);
   // Yazma alanında yeni bir taslak varken reddedilen ileti kaybolmaz: geri alınabilir bildirim olarak tutulur.
@@ -260,6 +251,55 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     setDrafts((current) => ({ ...current, [draftKey]: [current[draftKey], requestedDraft].filter(Boolean).join('\n\n') }));
     onDraftTaken?.();
   }, [open, actual, requestedDraft, draftKey, state.deleting, state.active, state.status, state.readiness, state.refreshing, onDraftTaken]);
+  const openConversation = (id) => {
+    const carried = !active.id ? [held?.text, draft].filter(Boolean).join('\n\n') : '';
+    const pending = controller.openConversation(id);
+    const next = controller.getState().active;
+    if (carried && next.id === id) {
+      const targetKey = next.viewKey || next.key;
+      // Dolu bir konuşmaya geçerken iki taslağı birleştirme. Kaydedilmemiş
+      // metin, yeni konuşma yeniden açılana kadar aynı taslak kümesinde kalır.
+      setDrafts((current) => ({
+        ...current, [draftKey]: '', [current[targetKey] ? 'unassigned' : targetKey]: carried
+      }));
+      setHeldDraft(null);
+    }
+    return pending;
+  };
+
+  function newConversation(blocked) {
+    if (controller.newConversation() === false) return false;
+    const next = controller.getState().active;
+    const nextKey = next.viewKey || next.key;
+    if (drafts.unassigned) {
+      setDrafts((current) => ({ ...current, unassigned: '', [nextKey]: current.unassigned }));
+    } else if (!active.id || active.closed || active.failure?.action === 'new-conversation' || held || blocked) {
+      setHeldDraft(null);
+      setDrafts((current) => ({ ...current, [draftKey]: '', [nextKey]: [held?.text, current[draftKey]].filter(Boolean).join('\n\n') }));
+    }
+    return true;
+  }
+
+  return { draftKey, draft, setDraft, held, setHeldDraft, openConversation, newConversation, unassigned: drafts.unassigned };
+}
+
+/** Panel. Kabukta her zaman monte edilir; kapalıyken hiçbir şey çizmez ama durumunu korur. */
+export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask, firstName = '', workspace = null }) {
+  const { controller, open, page = false, dockable = true, actual, focusRequest, launcherRef, close, onPageChange } = assistant;
+  const state = useAssistantState(controller);
+  const reducedMotion = useReducedMotion();
+  const titleId = useId();
+  const panelRef = useRef(null);
+  const headingRef = useRef(null);
+  const failureRef = useRef(null);
+  const inputRef = useRef(null);
+  useEffect(() => {
+    if (open && actual && state.status === 'ready' && !state.active.loading && !state.active.failure) {
+      const id = state.unread?.[state.active.key];
+      if (id && state.active.turns.some((turn) => turn.answer?.id === id)) controller.markRead(state.active.key, id);
+    }
+  }, [open, actual, state.status, state.active, state.unread, controller]);
+  const { draftKey, draft, setDraft, held, setHeldDraft, openConversation, newConversation, unassigned } = useConversationDrafts(assistant, state);
   const taskOpenRequest = useRef(null);
   const [taskOpenFailed, setTaskOpenFailed] = useState(false);
   useLayoutEffect(() => {
@@ -398,37 +438,13 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
       close({ restoreFocus: false });
       onOpenSettings?.();
     } else if (action === 'new-conversation') {
-      // Kapanmış/dolmuş, yanıtsız son turla kilitlenmiş konuşmanın ya da geri alınmayı bekleyen iletinin metni taşınır.
-      const carry = Boolean(!active.id || active.closed || active.failure?.action === 'new-conversation' || held || capacityFull || retryKey);
-      const carried = carry ? [held?.text, draft].filter(Boolean).join('\n\n') : '';
-      const sourceKey = draftKey;
-      if (controller.newConversation() === false) return;
-      if (carry) {
-        setHeldDrafts((current) => ({ ...current, [sourceKey]: null }));
-        setDrafts((current) => ({ ...current, [sourceKey]: '' }));
-      }
-      if (carried) {
-        const next = controller.getState().active;
-        setDraftState({ key: next.viewKey || next.key, text: carried });
-      }
+      if (!newConversation(capacityFull || retryKey)) return;
       focusInput();
     } else if (action === 'refresh-conversation') {
       if (active.id) controller.openConversation(active.id);
     } else if (action === 'reload') {
       globalThis.location?.reload();
     }
-  };
-
-  const openConversation = (id) => {
-    const carried = !active.id ? [held?.text, draft].filter(Boolean).join('\n\n') : '';
-    const pending = controller.openConversation(id);
-    const next = controller.getState().active;
-    if (carried && next.id === id) {
-      const targetKey = next.viewKey || next.key;
-      setDrafts((current) => ({ ...current, [draftKey]: '', [targetKey]: [current[targetKey], carried].filter(Boolean).join('\n\n') }));
-      setHeldDrafts((current) => ({ ...current, [draftKey]: null }));
-    }
-    return pending;
   };
 
   const send = (text) => {
@@ -617,6 +633,11 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
           {taskOpenFailed && (
             <div role="alert"><Notice notice={{ tone: 'error', title: 'Görev açılamadı',
               message: 'Görev bulunamadı veya görüntülenemiyor.' }} /></div>
+          )}
+          {unassigned && (
+            <Notice notice={{ tone: 'muted', title: 'İki ayrı taslak var',
+              message: 'Bu konuşmanın taslağı korundu. Diğer metni yeni konuşmada açabilirsiniz.',
+              action: 'new-conversation' }} onAction={runAction} />
           )}
           {held && (
             <Notice notice={HELD_DRAFT_NOTICE} onAction={runAction}>

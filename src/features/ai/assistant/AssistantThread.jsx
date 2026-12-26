@@ -114,6 +114,15 @@ function Elapsed({ startedAt }) {
   return now - startedAt >= ELAPSED_FROM_MS ? <span className="rota-assistant-elapsed" aria-hidden="true">{elapsedLabel(now - startedAt)}</span> : null;
 }
 
+function answerBasis(answer, evidence) {
+  // Kabul olayı Rota yoluna yönlendirmeyi bildirir. Dayanak, tamamlanan
+  // yanıtta gerçekten kullanılan ve kullanıcıya gösterilen kanıtı izler.
+  const grounded = Boolean(answer.content) && answer.rotaData === true && evidence.length > 0;
+  const latest = evidence.map((item) => item.generatedAt).filter(Boolean).sort().pop();
+  return grounded ? ['Rota verisi', evidenceTime(latest)].filter(Boolean).join(' · ')
+    : answer.content && answer.finishReason === 'general' ? 'Genel sohbet · Rota verisi okunmadı' : null;
+}
+
 /**
  * Yanıtın tek satırı. Hazırlanırken im çalışır ve yanında sunucunun bildirdiği
  * evre durur; tamamlanınca aynı im taşa döner ve satır yanıtın künyesi olur:
@@ -135,13 +144,8 @@ function AnswerFoot({ answer, active, phase, topic, startedAt }) {
       </>
     );
   }
-  // Kabul olayı Rota yoluna yönlendirmeyi bildirir. Dayanak, tamamlanan
-  // yanıtta gerçekten kullanılan ve kullanıcıya gösterilen kanıtı izler.
   const evidence = answer.evidence || [];
-  const grounded = Boolean(answer.content) && answer.rotaData === true && evidence.length > 0;
-  const latest = evidence.map((item) => item.generatedAt).filter(Boolean).sort().pop();
-  const basis = grounded ? ['Rota verisi', evidenceTime(latest)].filter(Boolean).join(' · ')
-    : answer.content && answer.finishReason === 'general' ? 'Genel sohbet · Rota verisi okunmadı' : null;
+  const basis = answerBasis(answer, evidence);
   const note = finishReasonNote(answer.finishReason);
   return (
     <>
@@ -175,16 +179,21 @@ function AnswerFoot({ answer, active, phase, topic, startedAt }) {
 const HEADING_QUESTION_CHARS = 180;
 const isHeading = (text) => text.length <= HEADING_QUESTION_CHARS && !text.includes('\n');
 
-/** Tek tur: kullanıcı iletisi ve yanıtın o anki durumu. */
-export function AssistantTurn({ turn, phase = null, topic = null, startedAt = null, canRetry = false, reconciling = false, onRetry, onAction }) {
-  const { user, answer } = turn;
+function answerState(answer, reconciling) {
   const status = answer?.status || 'waiting';
   const active = status === 'waiting' || status === 'streaming';
   const complete = status === 'complete';
   const hasText = Boolean(answer?.content);
   const failure = status === 'unanswered' ? UNANSWERED_NOTICE : answer?.error;
-  const partial = hasText && (status === 'stopped' || status === 'interrupted' || status === 'failed');
+  const partial = hasText && ['stopped', 'interrupted', 'failed'].includes(status);
   const notice = Boolean(failure) && !active && !reconciling;
+  return { status, active, complete, hasText, partial, failure, notice };
+}
+
+/** Tek tur: kullanıcı iletisi ve yanıtın o anki durumu. */
+export function AssistantTurn({ turn, phase = null, topic = null, startedAt = null, canRetry = false, reconciling = false, onRetry, onAction }) {
+  const { user, answer } = turn;
+  const { status, active, complete, hasText, partial, failure, notice } = answerState(answer, reconciling);
   const Question = isHeading(user.content) ? 'h3' : 'p';
   return (
     <section className="rota-assistant-turn">
