@@ -1,7 +1,7 @@
 'use client';
 import { useDataModeTransition } from './DataModeContext.jsx';
 import { ScheduleRequestsView } from '../../features/schedule-change/ScheduleRequestsView.jsx';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { AssistantMark } from '../AssistantMark.jsx';
 import { Icons } from '../icons';
@@ -103,7 +103,7 @@ const STUDIO_RUN = Object.freeze({
 /* Düğmenin yeri paketi inerken de ayrılır; arama alanı sonradan daralmaz. */
 const AssistantShell = dynamic(() => import('./AssistantShell.jsx'), {
   ssr: false,
-  loading: () => (
+  loading: ({ error, retry }) => error ? <button type="button" className="assistant-launcher" onClick={retry}>Bilgin’i yeniden yükle</button> : (
     <span className="assistant-launcher" aria-hidden="true">
       <AssistantMark /><span className="assistant-launcher-label">Bilgin</span>
     </span>
@@ -148,7 +148,10 @@ export default function AppShell() {
   const [assistantRequest, setAssistantRequest] = useState({ id: 0, draft: '' });
   const [assistantHost, setAssistantHost] = useState(null);
   // Başka bir kullanıcı oturumu devralırsa Bilgin kapalı başlar; önceki kullanıcının sorusu taşınmaz.
-  const assistantUser = currentUser?.employeeNo ?? currentUser?.id;
+  const assistantUser = JSON.stringify([session?.dataMode, session?.sessionId, session?.sicil, currentUser?.id, currentUser?.employeeNo]);
+  const [assistantLoaded, setAssistantLoaded] = useState(false);
+  const openIntent = useRef(0);
+  useLayoutEffect(() => () => { openIntent.current += 1; }, [assistantUser, signOutState.signingOut]);
   const [assistantOwner, setAssistantOwner] = useState(assistantUser);
   if (assistantOwner !== assistantUser) {
     setAssistantOwner(assistantUser);
@@ -160,15 +163,20 @@ export default function AppShell() {
   const assistantDocked = assistantOpen && docks;
   const assistantPage = assistantOpen && !docks;
   // Komut paletinin öğe listesi bu geri çağrının kimliğine bakar; her çizimde yenisi üretilmez.
-  const openAssistant = useCallback(async (draft = '') => {
-    if (!confirmTaskLeave()) return;
-    const result = await closeTask({ keepOnFailure: true });
-    if (result?.ok === false) return;
+  const openAssistant = useCallback(async (draft = '', signal) => {
+    if (!assistantLoaded || signOutState.signingOut || (draft && assistantRequest.draft)) return false;
+    const intent = ++openIntent.current;
+    if (!confirmTaskLeave()) return false;
+    try {
+      const result = await closeTask({ keepOnFailure: true });
+      if (result?.ok === false || signal?.aborted || intent !== openIntent.current) return false;
+    } catch { return false; }
     setAssistantOpen(true);
-    setAssistantRequest((current) => ({ id: current.id + 1, draft }));
+    setAssistantRequest((current) => ({ id: current.id + 1, draft: current.draft || draft }));
     setSidebarKeyboardOpen(false);
-  }, [closeTask, confirmTaskLeave]);
-  const changeAssistantOpen = useCallback((open) => { if (open) openAssistant(); else setAssistantOpen(false); }, [openAssistant]);
+    return true;
+  }, [assistantLoaded, assistantRequest.draft, signOutState.signingOut, closeTask, confirmTaskLeave]);
+  const changeAssistantOpen = useCallback((open) => { if (open) openAssistant(); else { openIntent.current += 1; setAssistantOpen(false); } }, [openAssistant]);
   const changeAssistantPage = useCallback((page) => setTweak('assistantPlace', page ? 'sayfa' : 'yan'), [setTweak]);
   const takeAssistantDraft = useCallback(() => setAssistantRequest((current) => ({ ...current, draft: '' })), []);
   const [sidebarPreference, setSidebarPreference] = useState(readSidebarPreference);
@@ -205,6 +213,7 @@ export default function AppShell() {
       if (!confirmTaskLeave()) return;
       void closeTask();
     }
+    openIntent.current += 1;
     if (!docks) setAssistantOpen(false);
     setViewIntent(intent);
     setView(nextView);
@@ -212,6 +221,7 @@ export default function AppShell() {
     if (narrowSidebar) setSidebarKeyboardOpen(false);
   }, [docks, closeTask, confirmTaskLeave, narrowSidebar, taskDocked]);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const pageHeading = useRef(null);
   const commandOpener = useRef(null);
   const openCommands = useCallback(() => {
     const active = document.activeElement;
@@ -250,7 +260,7 @@ export default function AppShell() {
   });
   const stageOpen = welcome.open || Boolean(brief);
   // Karşılama ve günün özeti bütün kabuğu kaldırır; dönüşte Bilgin kendiliğinden açılmaz.
-  useEffect(() => { if (stageOpen) setAssistantOpen(false); }, [stageOpen]);
+  useEffect(() => { if (stageOpen || signOutState.signingOut) { openIntent.current += 1; setAssistantOpen(false); setCmdOpen(false); } }, [stageOpen, signOutState.signingOut]);
 
   const openingReminder = useRef(false);
   useEffect(() => {
@@ -390,16 +400,16 @@ export default function AppShell() {
           hiddenColumns={t.hiddenTaskColumns}
           onHiddenColumnsChange={(value) => setTweak('hiddenTaskColumns', value)}
           newTask={newTask}
-          compact={taskDocked}
+          compact={taskDocked || assistantDocked}
           sequence={taskSequence}
         />
       );
       case 'wbs': return <ProjectWorkspaceView key="wbs" {...projectList} onNavigate={navigate} />;
       case 'yapi': return <ProjectWorkspaceView key="yapi" tree view={t.planView} onViewChange={(view) => setTweak('planView', view)} nodeId={viewIntent?.nodeId} {...projectList} onNavigate={navigate} />;
-      case 'takvim': return <CalendarView monthRef={calendarMonth} t={t} setTweak={setTweak} />;
+      case 'takvim': return <CalendarView suspended={assistantPage} monthRef={calendarMonth} t={t} setTweak={setTweak} />;
       case 'gantt': return (
         <WorkspaceGanttView
-          compact={taskDocked}
+          compact={taskDocked || assistantDocked}
           view={t.planView}
           onViewChange={(view) => setTweak('planView', view)}
           tablePreference={t.ganttColumns}
@@ -507,9 +517,9 @@ export default function AppShell() {
         hidden={narrowSidebar && assistantPage}
         data-keyboard-open={sidebarKeyboardOpen || (accountMenuOpen && !narrowSidebar)}
         onFocusCapture={(event) => {
-          if (!narrowSidebar && event.target.matches(':focus-visible')) setSidebarKeyboardOpen(true);
+          if (event.currentTarget.contains(event.target) && !narrowSidebar && event.target.matches(':focus-visible')) setSidebarKeyboardOpen(true);
         }}
-        onKeyDownCapture={() => { if (!narrowSidebar) setSidebarKeyboardOpen(true); }}
+        onKeyDownCapture={(event) => { if (event.currentTarget.contains(event.target) && !narrowSidebar) setSidebarKeyboardOpen(true); }}
         onKeyDown={(event) => {
           if (!narrowSidebar || !sidebarKeyboardOpen || event.key !== 'Escape' || event.defaultPrevented) return;
           event.preventDefault();
@@ -518,7 +528,7 @@ export default function AppShell() {
         }}
         onBlurCapture={(event) => {
           const next = event.relatedTarget;
-          if (event.currentTarget.contains(next) || workspacePickerRef.current?.contains(next)) return;
+          if (next?.closest?.('[aria-label="Hesap menüsü"]') || event.currentTarget.contains(next) || workspacePickerRef.current?.contains(next)) return;
           setSidebarKeyboardOpen(false);
         }}
       >
@@ -582,6 +592,7 @@ export default function AppShell() {
           {assistantEnabled && (
             <AssistantShell
               key={`bilgin:${assistantUser}`}
+              onLoaded={setAssistantLoaded}
               host={assistantHost}
               open={assistantOpen}
               page={assistantPage}
@@ -632,6 +643,7 @@ export default function AppShell() {
         {/* Kullanıcı, görünüm ve oturum kontrolleri tek alt araç alanında yaşar. */}
         <div className="sidebar-footer">
           <SidebarUserPanel
+            key={JSON.stringify([assistantUser, assistantPage, cmdOpen])}
             theme={t.theme}
             onToggleTheme={() => setTweak('theme', t.theme === 'light' ? 'dark' : 'light')}
             pages={accountNavigationItems(access)}
@@ -653,7 +665,7 @@ export default function AppShell() {
         <header className="topbar" ref={topbarRef}>
           <div className="topbar-emblem-clip"><HeptagonContour variant="masthead" /></div>
           <div className="topbar-copy">
-            <h1 className="hero-title">{meta.title}</h1>
+            <h1 tabIndex={-1} ref={pageHeading} className="hero-title">{meta.title}</h1>
             {projectContextVisible ? (
               <div className="topbar-line">
                 <div key={`${view}:${selectedProject.id}`}>
@@ -704,7 +716,8 @@ export default function AppShell() {
               <main
                 key={globalPage ? `global:${view}` : workspaceKey}
                 className={contentClassName(view)}
-                hidden={assistantPage}
+                inert={assistantPage ? '' : undefined}
+                aria-hidden={assistantPage || undefined}
               >
                 {demoNotice}
                 {session?.dataMode === 'actual' && view === 'veri' && reminderUnavailable && <div className="card" role="status">
@@ -735,13 +748,15 @@ export default function AppShell() {
       {!stage && newTask.projectDialog}
       {!stage && cmdOpen && (
         <CommandPalette
+          key={assistantUser}
+          restoreFocusRef={pageHeading}
           navItems={paletteItems}
           onClose={() => setCmdOpen(false)}
           onNavigate={navigate}
           onOpenTask={openTask}
           onNewTask={newTask.available ? newTask.open : null}
           onSetTheme={(theme) => setTweak('theme', theme)}
-          onOpenAssistant={assistantEnabled ? openAssistant : null}
+          onOpenAssistant={assistantEnabled && session?.dataMode === 'actual' ? openAssistant : null}
           tasks={tasks}
           oldTasks={oldTasks}
         />

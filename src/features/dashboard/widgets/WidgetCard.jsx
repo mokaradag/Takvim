@@ -77,8 +77,8 @@ export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dra
   const body = useMemo(() => {
     const { View } = view;
     return table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} />
-      : <SelectContext.Provider value={view.select}><HiddenRowsContext.Provider value={setHidden}><View model={model} /></HiddenRowsContext.Provider></SelectContext.Provider>;
-  }, [table, view, model]);
+      : <SelectContext.Provider key={String(editing)} value={view.select}><HiddenRowsContext.Provider value={setHidden}><View model={model} /></HiddenRowsContext.Provider></SelectContext.Provider>;
+  }, [table, view, model, editing]);
   // Düzenlerken içerik etkin olmayan bir önizlemedir; adı ve işlemleri düzenleme denetimleri taşır.
   const inert = editing ? '' : undefined;
   return (
@@ -125,7 +125,7 @@ export function WidgetWindow({ widget, view, opener, onClose, blocked = false })
           <Tools {...{ id, name, about, view, table }} onTable={() => setTable((value) => !value)} />
           <button type="button" className="icon-btn" aria-label="Kapat" onClick={onClose}><Icons.Close size={16} /></button>
         </header>
-        <div className="widget-body">{table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} /> : <SelectContext.Provider value={view.select}><View model={model} large /></SelectContext.Provider>}</div>
+        <div className="widget-body">{table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} /> : <SelectContext.Provider key={String(editing)} value={view.select}><View model={model} large /></SelectContext.Provider>}</div>
         {!table && <Foot legend={view.legend} />}
       </section>
     </div>

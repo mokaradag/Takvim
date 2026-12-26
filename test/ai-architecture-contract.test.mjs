@@ -726,10 +726,10 @@ test('yardımcı panel katman sözleşmesine bağlıdır ve ölçekli görünüm
   assert.match(css, /container: rota-assistant \/ inline-size;/);
   assert.match(css, /@container rota-assistant \(max-width: \d+px\) \{/);
   assert.match(read('src/components/shell/AssistantShell.jsx'), /assistant\.css/);
-  // Dok geniş ekranda içeriğin yanında 400–560 px bir sütundur; yer yoksa içeriğin üstünde durur ve çalışma alanına en az 96 px bırakır.
+  // Dok geniş ekranda içeriğin yanında 400–560 px bir sütundur; yer yoksa içeriğin üstünde durur ve kenar çubuğuna 240 px bırakır.
   assert.match(css, /--assistant-w: clamp\(400px, calc\(var\(--app-viewport-w, 100vw\) \* \.3\), 560px\);\s*flex: 0 0 var\(--assistant-w\);/);
-  assert.match(css, /@media \(max-width: 1279\.98px\) \{\s*\.rota-assistant\.is-dock \{\s*position: fixed;/);
-  assert.match(css, /width: min\(440px, calc\(var\(--app-viewport-w, 100vw\) - 96px\)\);/);
+  assert.match(css, /@container calisma \(width < 1240px\) \{\s*\.rota-assistant\.is-dock \{\s*position: absolute;\s*top: 0;/);
+  assert.match(css, /width: min\(440px, 100cqw, calc\(var\(--app-viewport-w, 100vw\) - 240px\)\);/);
   // Gönder ve Durdur aynı boyutta, aynı sabit yuvadadır: değişim öteki denetimleri kaydırmaz.
   assert.match(css, /\.rota-assistant-composer-action \{ flex: 0 0 34px; display: inline-grid; width: 34px; height: 34px; \}/);
   assert.match(css, /\.rota-assistant-send,\n\.rota-assistant-stop \{[^}]*width: 100%;[^}]*height: 100%;/);
@@ -737,10 +737,10 @@ test('yardımcı panel katman sözleşmesine bağlıdır ve ölçekli görünüm
   assert.match(css, /\.rota-assistant-toolbar \{ display: flex; align-items: center; gap: 8px; min-width: 0;/);
   assert.match(css, /\.rota-composer-options > span \{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
   assert.doesNotMatch(css, /\.rota-assistant-(?:toolbar|composer-box|composer) \{[^}]*flex-wrap/);
-  // İçeriğin üstünde duran dokun üst konumu ölçülen üst çubuk yüksekliğidir.
+  // Dok, üst çubuk ve Plan sekmelerinin altındaki içerik satırına göre konumlanır.
   assert.match(globals, /--topbar-h: \d+px;/);
   assert.match(read('src/app/styles/shell.css'), /\.topbar \{[^}]*\n  min-height: var\(--topbar-h\);/);
-  assert.match(css, /top: var\(--topbar-actual-h, var\(--topbar-h\)\);/);
+  assert.match(css, /\.main-body \{ position: relative; container: calisma \/ inline-size; \}/);
   // Bildirim paneli açıkken üst çubuk açılır panel katmanına çıkar; yardımcı paneli onu örtmez.
   assert.match(read('src/app/styles/shell.css'), /\.topbar:has\(\.schedule-request-popover\) \{\s*z-index: var\(--z-popover\);\s*\}/);
   for (const file of cssFilesOutside('src/app/styles/assistant.css')) {

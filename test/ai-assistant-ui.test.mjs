@@ -758,7 +758,7 @@ test('gönderim yalnızca konuşma, tur, ileti ve kipi taşır; model adı, prof
 });
 
 test('başlatıcı açıklığı, süren yanıtı ve görülmemiş yanıtı erişilebilir biçimde bildirir', () => {
-  const state = { running: {}, completions: 0 };
+  const state = { running: {}, unread: {} };
   const controller = { subscribe: () => () => {}, getState: () => state };
   const base = { open: false, controller, toggle() {}, launcherRef: { current: null } };
   const view = mountComponent(RotaAssistantLauncher, { assistant: base });
@@ -782,7 +782,7 @@ test('başlatıcı açıklığı, süren yanıtı ve görülmemiş yanıtı eri�
 
   // Bilgin kapalıyken biten yanıt görülene kadar bildirilir.
   view.render({ assistant: base });
-  Object.assign(state, { running: {}, completions: 1 });
+  Object.assign(state, { running: {}, unread: { [CONVERSATION_A]: 1 } });
   view.render();
   assert.equal(button().props['aria-label'], 'Bilgin, yanıt hazır');
   assert.match(button().props.className, /\bis-ready\b/);
@@ -790,7 +790,10 @@ test('başlatıcı açıklığı, süren yanıtı ve görülmemiş yanıtı eri�
   assert.equal(status(), 'Bilgin yanıtı hazır.');
   view.render({ assistant: { ...base, open: true } });
   view.render({ assistant: base });
-  assert.equal(button().props['aria-label'], 'Bilgin', 'açılınca yanıt görülmüş sayılır');
+  assert.equal(button().props['aria-label'], 'Bilgin, yanıt hazır', 'başka konuşmayı açmak yeterli değildir');
+  state.unread = {};
+  view.render();
+  assert.equal(button().props['aria-label'], 'Bilgin', 'yanıt görüldüğünde bildirim kalkar');
   assert.equal(status(), '');
 
   // Durdurulan ya da yarıda kalan yanıt hazır diye bildirilmez.
@@ -1961,6 +1964,8 @@ test('Durdur ya da kopan akıştan sonra konuşma sunucuyla uzlaştırılır; ka
     await drain();
     assert.equal(state().active.turns[0].answer.status, 'complete', outcome);
     assert.equal(state().active.turns[0].answer.content, 'Kaydedilmiş tam yanıt');
+    assert.equal(state().completions, 1);
+    assert.equal(state().unread[CONVERSATION_A], state().active.turns[0].answer.id);
     assert.equal(controller.canSend(), true);
     controller.dispose();
   }
@@ -3073,4 +3078,56 @@ test('aynı yanıt kısalınca sıkışan alt kenar izlenir, okur yalnız en alt
   update('Yeni parça geldi', 'streaming');
   assert.equal(node.scrollTop, 250);
   view.unmount();
+});
+
+test('eksik veya doğrulanamayan kayıt başarılı yanıt bildirimi üretmez', async () => {
+  for (const reason of ['length', 'content_filter', 'grounding_failed']) {
+    const { controller, api, state } = await readyController();
+    controller.send('Deneme');
+    const result = doneResult(CONVERSATION_A);
+    result.done.assistantMessage.finishReason = reason;
+    api.turns[0].resolve(result);
+    await drain();
+    assert.equal(state().completions, 0, reason);
+    assert.deepEqual(state().unread, {});
+    controller.dispose();
+  }
+});
+
+test('retle dönen ileti ve aynı anda gelen palet sorusu aynı konuşmada korunur, gönderilmez', async () => {
+  const { controller, api } = await readyController();
+  const assistant = { controller, open: true, actual: true, launcherRef: { current: null }, close() {} };
+  const panel = mountComponent(RotaAssistantPanel, { assistant });
+  controller.send('Reddedilen ileti');
+  api.turns[0].resolve({ ok: false, phase: 'request', code: 'AI_CONFIGURATION_ERROR', reason: 'MODE_UNAVAILABLE' });
+  await drain();
+  let taken = 0;
+  panel.render({ assistant: { ...assistant, requestedDraft: 'Palet sorusu', onDraftTaken: () => { taken += 1; } } });
+  panel.render({ assistant });
+  assert.equal(taken, 1);
+  assert.equal(findElement(panel.output, (node) => node.type === AssistantComposer).props.value, 'Reddedilen ileti\n\nPalet sorusu');
+  assert.equal(api.turns.length, 1);
+  panel.unmount();
+  controller.dispose();
+});
+
+test('silme sürerken gelen soru onayı bekler ve silinen konuşmaya yazılmaz', async () => {
+  const { controller, api } = await readyController();
+  await controller.openConversation(CONVERSATION_A);
+  let respond;
+  api.deleteAssistantConversationRequest = () => new Promise((resolve) => { respond = resolve; });
+  const pending = controller.deleteConversation(CONVERSATION_A);
+  let taken = 0;
+  const assistant = { controller, open: true, actual: true, launcherRef: { current: null }, close() {}, requestedDraft: 'Bekleyen soru', onDraftTaken: () => { taken += 1; } };
+  const panel = mountComponent(RotaAssistantPanel, { assistant });
+  assert.equal(taken, 0);
+  respond({ ok: true, deleted: true });
+  await pending;
+  panel.render({ assistant });
+  assert.equal(taken, 1);
+  assert.equal(controller.getState().active.id, null);
+  assert.equal(findElement(panel.output, (node) => node.type === AssistantComposer).props.value, 'Bekleyen soru');
+  assert.equal(api.turns.length, 0);
+  panel.unmount();
+  controller.dispose();
 });

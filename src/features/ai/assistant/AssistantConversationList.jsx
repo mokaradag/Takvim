@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AssistantMark } from '../../../components/AssistantMark.jsx';
 import { Icons } from '../../../components/icons';
 import { Spinner } from '../../../components/Loader';
@@ -20,12 +20,12 @@ import { conversationAge, relativeTimeLabel } from './assistantPresentation.js';
 const FILTER_FROM = 8;
 const fold = (text) => String(text ?? '').normalize('NFC').toLocaleLowerCase('tr-TR');
 
-function ConversationRow({ item, active, generating, deleting, confirming, onOpen, onAskDelete, onCancelDelete, onConfirmDelete, openRef, now }) {
+function ConversationRow({ item, duplicate, active, generating, deleting, confirming, onOpen, onAskDelete, onCancelDelete, onConfirmDelete, openRef, now }) {
   const cancelRef = useRef(null);
   const deleteRef = useRef(null);
   const wasConfirming = useRef(false);
   useEffect(() => {
-    if (confirming) cancelRef.current?.focus();
+    if (confirming && !globalThis.document?.activeElement?.closest?.('.rota-assistant-history-filter')) cancelRef.current?.focus();
     else if (wasConfirming.current) deleteRef.current?.focus();
     wasConfirming.current = confirming;
   }, [confirming]);
@@ -59,11 +59,13 @@ function ConversationRow({ item, active, generating, deleting, confirming, onOpe
         ref={openRef}
         type="button"
         className="rota-assistant-history-open"
+        data-conversation={item.id}
         onClick={() => onOpen(item.id)}
         aria-current={active ? 'true' : undefined}
         title={`${item.title}\n${relativeTimeLabel(item.updatedAt, now)}`}
       >
         <span className="rota-assistant-history-title">{item.title}</span>
+        {duplicate && <time dateTime={item.updatedAt}>{new Date(item.updatedAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</time>}
         {generating && <><AssistantMark size={15} working /><span className="sr-only">Yanıt hazırlanıyor</span></>}
       </button>
       <button
@@ -100,12 +102,11 @@ export function AssistantConversationList({
     return () => clearInterval(timer);
   }, [suppliedNow]);
   const now = suppliedNow ?? clock;
-  const headingId = useId();
   const [query, setQuery] = useState('');
   const [confirmingId, setConfirmingId] = useState(null);
-  const filterable = list.items.length >= FILTER_FROM || Boolean(list.nextCursor);
+  const filterable = Boolean(query) || list.items.length >= FILTER_FROM || Boolean(list.nextCursor);
   const wanted = filterable ? fold(query).trim() : '';
-  const items = wanted ? list.items.filter((item) => fold(item.title).includes(wanted)) : list.items;
+  const items = wanted ? list.items.filter((item) => fold(item.title).includes(wanted) || item.title.toLowerCase().includes(query.trim().toLowerCase())) : list.items;
   const openButtons = useRef(new Map());
   const emptyRef = useRef(null);
   const pendingFocus = useRef(null);
@@ -113,6 +114,7 @@ export function AssistantConversationList({
     const pending = pendingFocus.current;
     if (!pending || items.some((item) => item.id === pending.removedId)) return;
     pendingFocus.current = null;
+    if (globalThis.document?.activeElement && document.activeElement !== document.body) return;
     const target = items[Math.min(pending.index, items.length - 1)];
     (target ? openButtons.current.get(target.id) : emptyRef.current)?.focus?.();
   });
@@ -132,8 +134,10 @@ export function AssistantConversationList({
     return <p ref={emptyRef} tabIndex={-1} className="rota-assistant-history-state">Henüz kaydedilmiş bir konuşma yok.</p>;
   }
 
+  const titles = new Map();
   const groups = [];
   items.forEach((item, index) => {
+    titles.set(item.title, (titles.get(item.title) || 0) + 1);
     const label = conversationAge(item.updatedAt, now);
     if (groups.at(-1)?.label !== label) groups.push({ label, rows: [] });
     groups.at(-1).rows.push([item, index]);
@@ -144,18 +148,18 @@ export function AssistantConversationList({
       {filterable && (
         <label className="rota-assistant-history-filter">
           <Icons.Search size={15} aria-hidden="true" />
-          <input type="search" value={query} placeholder="Başlıklarda ara" aria-label="Yüklenen konuşma başlıklarında ara" autoComplete="off" onChange={(event) => setQuery(event.target.value)} />
+          <input type="search" value={query} placeholder="Başlıklarda ara" aria-label="Yüklenen konuşma başlıklarında ara" autoComplete="off" onChange={(event) => { setQuery(event.target.value); setConfirmingId(null); }} />
         </label>
       )}
       <div className="rota-assistant-history">
-        {groups.map(({ label, rows }, order) => (
-          <section key={`${label}:${order}`} aria-labelledby={`${headingId}-${order}`}>
-            <h4 id={`${headingId}-${order}`}>{label}</h4>
-            <ul>
-              {rows.map(([item, index]) => (
+        <ul>
+          {groups.flatMap(({ label, rows }) => [
+            <li key={'group-' + rows[0][0].id} role="presentation"><h4>{label}</h4></li>,
+            ...rows.map(([item, index]) => (
                 <ConversationRow
                   key={item.id}
                   item={item}
+                  duplicate={titles.get(item.title) > 1}
                   openRef={(node) => {
                     if (node) openButtons.current.set(item.id, node);
                     else openButtons.current.delete(item.id);
@@ -169,17 +173,16 @@ export function AssistantConversationList({
                   onAskDelete={() => setConfirmingId(item.id)}
                   onCancelDelete={() => setConfirmingId(null)}
                   onConfirmDelete={async () => {
+                    pendingFocus.current = { removedId: item.id, index };
                     const result = await onDelete(item.id);
                     if (result?.ok !== false) {
-                      pendingFocus.current = { removedId: item.id, index };
-                      setConfirmingId(null);
-                    }
+                      setConfirmingId((current) => current === item.id ? null : current);
+                    } else pendingFocus.current = null;
                   }}
                 />
-              ))}
-            </ul>
-          </section>
-        ))}
+            ))
+          ])}
+        </ul>
         {wanted && !items.length && <p ref={emptyRef} tabIndex={-1} className="rota-assistant-history-state">Yüklenen başlıklarda “{query.trim()}” bulunamadı.</p>}
         {list.error && (
           <p className="rota-assistant-history-state is-warn" role="status">{list.error.title}. {list.error.message}</p>

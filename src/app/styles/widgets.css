@@ -2114,6 +2114,11 @@ button.person-head:hover b { color: var(--accent-ink); }
 }
 
 /* Dar panoda sayı kartları iki satıra iner: toplam ve geciken üstte, üç durum altta. */
+@container widget-board (width <= 440px) {
+  .number-cards:not(.is-measures) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .number-cards:not(.is-measures) > .number-card-wrap:first-child { grid-column: 1 / -1; }
+}
+
 @container widget-board (440px < width <= 760px) {
   .number-cards:not(.is-measures) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .number-cards:not(.is-measures) > .number-card-wrap { grid-column: span 2; }

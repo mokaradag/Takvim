@@ -55,7 +55,7 @@ test('arama yereldir: yazmak ve sonuç açmak istek göndermez, Bilgin’i çağ
   assert.equal(requests.mock.callCount(), 0);
 });
 
-test('eşleşme yoksa Bilgin satırı kendiliğinden seçilmez; boş aramada ve sonuçsuz aramada Enter hiçbir şey sormaz', (t) => {
+test('eşleşme yoksa Bilgin satırı kendiliğinden seçilmez; boş aramada ve sonuçsuz aramada Enter hiçbir şey sormaz', async (t) => {
   const { calls, type, submit, rows, selected, input } = mountPalette(t);
   assert.equal(rows().at(-1).textContent.startsWith('Bilgin’i aç'), true);
   type('bütçem neden aştı');
@@ -71,7 +71,7 @@ test('eşleşme yoksa Bilgin satırı kendiliğinden seçilmez; boş aramada ve 
   // Kullanıcı satırı ok tuşuyla seçerse ya da Ctrl Enter'a basarsa soru taşınır.
   key('ArrowDown', input());
   assert.equal(input().getAttribute('aria-activedescendant'), rows()[0].id);
-  submit();
+  await act(async () => { submit(); });
   assert.deepEqual(calls.ask, ['bütçem neden aştı']);
   assert.equal(calls.close, 1);
 });
@@ -220,4 +220,12 @@ test('işaret çalışınca noktalara iner; iş bitince süren adımı tamamlay�
   view.render({ size: 20, working: true });
   view.render({ size: 20, working: false });
   assert.equal(svg.dataset.state, 'idle');
+});
+
+test('tam başlık elli kısmi eşleşmenin önündedir', (t) => {
+  const tasks = Array.from({ length: 50 }, (_, i) => gorev(String(i), 'API geçişi ' + i));
+  const { type, submit, calls } = mountPalette(t, { tasks: [...tasks, gorev('tam', 'API')] });
+  type('api');
+  submit();
+  assert.deepEqual(calls.open, ['tam']);
 });

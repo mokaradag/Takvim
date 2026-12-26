@@ -5,7 +5,7 @@
 export const STONE_SIDES = 7;
 const CENTER = 12;
 /* Yüzün iç kenarı dış kenara göre bu kadar köşe döner: taşa kesme görünümü veren eğim. */
-const TWIST = .62;
+const TWIST = 0.62;
 
 const round = (value) => Number(value.toFixed(2));
 

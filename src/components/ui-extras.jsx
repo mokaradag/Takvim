@@ -755,6 +755,7 @@ export function HoverListCard({
     openPending.current = true;
     openT.current = setTimeout(() => {
       openPending.current = false;
+      if (manageFocus && openManagedCard?.isPinned()) return;
       if (!canOpen || canOpen()) setShow(true);
     }, 90);
   };
@@ -826,7 +827,7 @@ export function HoverListCard({
 
   // Aynı anda tek odak yönetimli kart açıktır: yeni açılan öncekini kapatır.
   const pinnedNow = useRx(false);
-  pinnedNow.current = pinned;
+  useLx(() => { pinnedNow.current = pinned; }, [pinned]);
   useLx(() => {
     if (!manageFocus || !show) return undefined;
     const card = { close: closeNow, isPinned: () => pinnedNow.current };

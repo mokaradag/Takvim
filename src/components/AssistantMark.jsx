@@ -35,6 +35,15 @@ export function AssistantMark({ size = 20, working = false, className = '' }) {
     if (node.current?.getAnimations?.({ subtree: true }).length) setPhase((current) => (current === 'working' ? 'finishing' : 'idle'));
     else settle('idle');
   }, [working]);
+  useEffect(() => {
+    if (phase !== 'finishing') return undefined;
+    const mark = node.current;
+    const cancel = (event) => {
+      if (event.animationName === STEP_ANIMATION) settle('idle');
+    };
+    mark?.addEventListener('animationcancel', cancel);
+    return () => mark?.removeEventListener('animationcancel', cancel);
+  }, [phase]);
   const onStep = (event) => {
     if (event.animationName !== STEP_ANIMATION || !event.target.classList.contains('is-node')) return;
     steps.current += 1;

@@ -77,7 +77,7 @@ test('çalışan kendi yedi gününü görür: bugün dahil yedi yüz, geciken a
 test('ekip lideri ve müdür ekibinin haftasını görür; en yoğun gün yalnız gerçekten yoğunsa söylenir', () => {
   const ekip = assistantWelcome(alan({ tasks: HAFTA, isExecutive: true, assignmentScopeSicils: ['1', '2'] }));
   assert.equal(ekip.audience, 'lead');
-  assert.equal(duz(ekip.sentence), 'Ekibinizin önümüzdeki yedi günde 3 teslimi var, en yoğun gün cuma. 1 iş gecikmiş.');
+  assert.equal(duz(ekip.sentence), 'Ekibinizin önümüzdeki yedi günde 1 teslimi var. 1 iş gecikmiş.');
   assert.equal(ekip.faces[0].question, 'Ekibimin bugün termini olan görevleri hangileri?');
   const mudur = assistantWelcome(alan({ tasks: [gorev('2026-12-24', { assigneeIds: ['3'] })], isExecutive: true, assignmentScopeSicils: ['2', '3'] }));
   assert.equal(mudur.audience, 'manager');
@@ -201,4 +201,16 @@ test('geçmiş güne göre gruplanır; süzgeç uzun listede görünür, Türkç
   view.render({ ...props, list: { items: items.slice(0, 3), nextCursor: 'x' } });
   assert.ok(view.host.querySelector('input'), 'devamı olan listede süzgeç vardır');
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('eksik proje, gizli atanan ve seçili proje odağı karşılaştırmayı sınırlar', () => {
+  const kapsam = { isExecutive: true, assignmentScopeSicils: ['2', '3', '4', '5'] };
+  const tasks = [gorev('2026-12-01', { assigneeIds: ['2'], assigneeCount: 2 }), gorev('2026-12-02', { assigneeIds: ['5'] })];
+  const sektor = assistantWelcome(alan({ ...kapsam, tasks }));
+  assert.doesNotMatch(sektor.sentence, /en çoğu/);
+  const proje = assistantWelcome(alan({ ...kapsam, homeFocus: 'projects', tasks: [...PLANLI('p1', 4, 4), gorev(null, { plannedStart: '2026-12-25', milestone: true })] }));
+  assert.equal(proje.audience, 'director');
+  assert.match(duz(proje.sentence), /^Kayıtları tam olan 1 projede/);
+  assert.equal(proje.faces[0].count, 1);
+  assert.match(proje.faces[0].question, /planlanan/);
 });

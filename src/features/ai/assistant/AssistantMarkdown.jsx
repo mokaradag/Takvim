@@ -52,6 +52,10 @@ function CodeBlock({ language, text }) {
  * sırasıyla sayar; sunucunun bağladığı sıradaki düğüm, görünen metni bağın metniyle birebir aynıysa kart tetikleyicisine
  * sarılır. Metin değişmez; uyuşmazlıkta düğüm olağan kalın metindir.
  */
+function containsCitation(nodes) {
+  return nodes.some((node) => node.type === 'cite' || (node.children && containsCitation(node.children)));
+}
+
 export function renderInline(nodes = [], keyPrefix = 'i', evidenceIds = null, bindings = null) {
   return nodes.map((node, index) => {
     const key = `${keyPrefix}-${index}`;
@@ -80,6 +84,13 @@ export function renderInline(nodes = [], keyPrefix = 'i', evidenceIds = null, bi
       case 'del':
         return <del key={key}>{renderInline(node.children, key, evidenceIds, bindings)}</del>;
       case 'link':
+        // Kaynak düğmesi ile dış bağlantının tıklama alanları birbirine girmez.
+        if (containsCitation(node.children)) return (
+          <span key={key}>
+            {renderInline(node.children, key, evidenceIds, bindings)}
+            {' '}<a href={node.href} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer">Bağlantıyı aç</a>
+          </span>
+        );
         return (
           <a key={key} href={node.href} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer" title={node.href}>
             {node.image ? 'Görsel: ' : null}
@@ -104,7 +115,7 @@ export function renderInline(nodes = [], keyPrefix = 'i', evidenceIds = null, bi
   });
 }
 
-const DATE_CELL = /^\s*\d{1,2} \p{L}{3,7} \d{4}\s*$/u;
+const DATE_CELL = /^\s*\d{1,2} \p{L}{3,9} \d{4}\s*$/u;
 
 /** Hizası ve tek tarihten oluşan hücrenin bölünmezliği. */
 function cellClass(align, cell) {

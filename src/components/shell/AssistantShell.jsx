@@ -16,7 +16,8 @@ import { welcomeFirstName } from './welcomeGreeting.js';
  * panel. Panel, `host` düğümüne taşınır; sayfa ile dok arasında geçerken aynı
  * düğümde kalır.
  */
-export default function AssistantShell({ host, open, page, dockable, focusRequest, requestedDraft, onDraftTaken, onOpenChange, onPageChange, onOpenSettings, answerDetail = null, homeFocus = 'auto' }) {
+export default function AssistantShell({ onLoaded, host, open, page, dockable, focusRequest, requestedDraft, onDraftTaken, onOpenChange, onPageChange, onOpenSettings, answerDetail = null, homeFocus = 'auto' }) {
+  useEffect(() => { onLoaded?.(true); return () => onLoaded?.(false); }, [onLoaded]);
   const assistant = useRotaAssistant({ open, page, dockable, focusRequest, requestedDraft, onDraftTaken, onOpenChange, onPageChange });
   // Kanıt kartındaki görev, mevcut görev açma sözleşmesiyle (kimlikle) açılır; olağan erişim kuralları orada uygulanır.
   const { openTask } = useTaskActions();

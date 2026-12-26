@@ -19,7 +19,7 @@ const GENERAL_QUESTIONS = Object.freeze([
   ['Lightbulb', 'Bir Excel formülünün nasıl çalıştığını adım adım açıkla.']
 ]);
 
-const VIEW = { width: 340, height: 288, x: 170, y: 142, scale: 10.4 };
+const VIEW = { width: 380, height: 288, x: 190, y: 142, scale: 10.4 };
 const FACETS = stoneFacets({ outer: 11, inner: 4.3, gap: .34, corner: .3, node: 7.55 });
 const place = ([x, y]) => [VIEW.x + x * VIEW.scale, VIEW.y + y * VIEW.scale];
 const NUMBERS = FACETS.map((_, index) => place(corner(7.55, index + .72, 0)));
@@ -59,7 +59,7 @@ function StoneWeek({ group, faces, onPick }) {
             }}
           >
             <path d={path} transform={`translate(${VIEW.x - 12 * VIEW.scale} ${VIEW.y - 12 * VIEW.scale}) scale(${VIEW.scale})`} />
-            <text className="rota-week-count" x={NUMBERS[index][0]} y={NUMBERS[index][1]} dy=".36em" textAnchor="middle">{face.count}</text>
+            <text className="rota-week-count" textLength={face.count >= 1000 ? 42 : undefined} lengthAdjust="spacingAndGlyphs" x={NUMBERS[index][0]} y={NUMBERS[index][1]} dy=".36em" textAnchor="middle">{face.count}</text>
             <text className="rota-week-label" x={LABELS[index][0]} y={LABELS[index][1]} dy=".36em" textAnchor={anchorOf(LABELS[index][0])}>{face.label}</text>
           </g>
         );

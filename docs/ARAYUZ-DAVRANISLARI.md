@@ -36,9 +36,9 @@ değişir. Komut arama (Ctrl+K) her görünümü adıyla bulur. Görünüm kimli
 
 Proje seçicisinin altında iki düğme yan yanadır; daralmış çubukta alt alta iki simge olur.
 
-- **Ara** (Ctrl+K): sayfa, görev, proje, kişi ve komutları tarayıcıda yüklü yetkili kayıtlarda arar. İstek göndermez,
+- **Ara** (Ctrl+K): sayfaları, komutları ve tarayıcıya yüklenmiş yetkili görevleri arar. İstek göndermez,
   yapay zekâ çağırmaz. Sonuç yoksa bunu söyler; soruyu kendiliğinden Bilgin'e iletmez.
-- **Bilgin**: Bilgin'i açar. Aramanın sonundaki **Bilgin'e sor** satırı (arama açıkken Ctrl+Enter) da aynı işi yapar. Aramada yazılan metin yazma
+- **Bilgin**: Bilgin'i açar. Gerçek Sistem’de aramanın sonundaki **Bilgin'e sor** satırı (arama açıkken Ctrl+Enter) da aynı işi yapar. Aramada yazılan metin yazma
   alanına konur ve gönderilmez. Satır her zaman ayrıdır ve Enter'ın varsayılan sonucu değildir; arama boş kaldığında da
   kullanıcı onu kendisi seçer.
 - Düğmenin işareti Bilgin çalışırken yedi noktaya iner. Yanıt Bilgin kapalıyken biterse düğmede **Yanıt hazır** yazar.
@@ -582,11 +582,11 @@ taslak, kaydırma ve süren yanıt korunur, istek yinelenmez.
 
 - Sayfada çalışılan görünüm kapanmaz, gizlenir. Kenar çubuğundan bir sayfaya geçmek Bilgin'i bırakır ve görünüm kaldığı
   yerden döner; süren yanıt durmaz.
-- Dok 1280 pikselden geniş pencerede içeriği daraltarak yanında durur (400–560 piksel), daha dar pencerede içeriğin
+- Dok en az 1240 piksel genişliğindeki çalışma alanında içeriği daraltarak yanında durur (400–560 piksel), daha dar pencerede içeriğin
   üstünde açılır. Sayfalar arasında gezinirken açık kalır; Esc kapatır.
 - 760 piksel ve altında Bilgin her zaman sayfadır.
 
-### Karşılama
+### Bilgin karşılaması
 
 Taşın yedi yüzü yedi dönemi, üstündeki cümle aynı kayıtların özetini taşır. Sayılar tarayıcıda zaten yüklü olan yetkili
 görevlerden çıkar: istek gönderilmez, model çağrılmaz. Yüze ya da örnek soruya basmak soruyu yazma alanına koyar ve

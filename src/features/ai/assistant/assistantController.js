@@ -8,7 +8,7 @@ import {
   normalizeAssistantMessage
 } from '../../../domain/ai/assistantContract.js';
 import * as assistantApi from './assistantClient.js';
-import { assistantFailureView, effectiveAssistantSource, isSessionFailure } from './assistantPresentation.js';
+import { assistantFailureView, effectiveAssistantSource, finishReasonNote, isSessionFailure } from './assistantPresentation.js';
 import { DEFAULT_ANSWER_DETAIL, normalizeAnswerDetail } from '../../../domain/ai/answerDetail.js';
 import { EVIDENCE_CARD_LIMITS, evidenceCardsExpired, normalizeEvidenceCards } from '../../../domain/ai/evidenceCards.js';
 
@@ -117,6 +117,7 @@ function initialState() {
     running: {},
     // Başarıyla tamamlanan yanıtların sayısı; kapalı Bilgin'in düğmesi görülmemiş yanıtı bundan bilir.
     completions: 0,
+    unread: {},
     announcement: null,
     deleting: {},
     reconciling: {}
@@ -440,6 +441,16 @@ export function createAssistantController({
     }
   }
 
+  // Doğrudan bitiş ve kayıt uzlaştırması aynı bildirimi üretir.
+  function completion(current, key, message, text) {
+    if (!message.id || finishReasonNote(message.finishReason) || current.unread[key] === message.id) return {};
+    return {
+      completions: current.completions + 1,
+      unread: { ...current.unread, [key]: message.id },
+      announcement: current.active?.key === key ? announce(text) : current.announcement
+    };
+  }
+
   function finishRun(run, result) {
     if (!alive(run)) return;
     runs.delete(run.token);
@@ -469,10 +480,9 @@ export function createAssistantController({
         return {
           ...current,
           running: setRunning(current, run.key, null),
-          completions: current.completions + 1,
+          ...completion(current, run.key, assistantMessage, 'Yanıt tamamlandı.'),
           list: withListConversation(current.list, conversation),
-          active: active === current.active ? active : { ...active, turns: pruneEvidenceCards(active.turns, receivedAt, elapsed) },
-          announcement: current.active?.key === run.key ? announce('Yanıt tamamlandı.') : current.announcement
+          active: active === current.active ? active : { ...active, turns: pruneEvidenceCards(active.turns, receivedAt, elapsed) }
         };
       });
       return;
@@ -596,7 +606,8 @@ export function createAssistantController({
         };
       }
       const list = result.conversation ? withListConversation(current.list, result.conversation) : current.list;
-      if (current.active?.key !== key) return { ...current, reconciling, list };
+      const completed = completion(current, key, answer, 'Yanıt tamamlanmış ve kaydedilmiş.');
+      if (current.active?.key !== key) return { ...current, reconciling, list, ...completed };
       return {
         ...current,
         reconciling,
@@ -609,7 +620,7 @@ export function createAssistantController({
             answer: completedAnswer(answer, run.mode)
           } : turn))
         },
-        announcement: announce('Yanıt tamamlanmış ve kaydedilmiş.')
+        ...completed
       };
     });
   }
@@ -1083,10 +1094,15 @@ export function createAssistantController({
       const deleting = { ...current.deleting };
       delete deleting[conversationId];
       const reconciling = { ...current.reconciling };
-      if (removed) delete reconciling[conversationId];
+      const unread = { ...current.unread };
+      if (removed) {
+        delete reconciling[conversationId];
+        delete unread[conversationId];
+      }
       return {
         ...current,
         deleting,
+        unread,
         reconciling,
         status: isSessionFailure(result) ? 'error' : current.status,
         failure: isSessionFailure(result) ? failure : current.failure,
@@ -1128,6 +1144,12 @@ export function createAssistantController({
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    markRead(key, id) {
+      if (!id || state.unread[key] !== id || state.active.key !== key) return;
+      const unread = { ...state.unread };
+      delete unread[key];
+      update((current) => ({ ...current, unread }));
     },
     canSend,
     activate,

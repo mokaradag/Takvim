@@ -117,13 +117,11 @@ export function RotaAssistantLauncher({ assistant }) {
   const { controller, open, toggle, launcherRef } = assistant;
   // Yalnızca "yanıt sürüyor mu" ve biten yanıt sayısı değişince yeniden çizilir (her parçada değil).
   const readGenerating = () => hasRunningGeneration(controller.getState());
-  const readCompletions = () => controller.getState().completions;
+  const readCompletions = () => controller.getState().unread;
   const generating = useSyncExternalStore(controller.subscribe, readGenerating, readGenerating);
   const completions = useSyncExternalStore(controller.subscribe, readCompletions, readCompletions);
-  const [seen, setSeen] = useState(completions);
-  useEffect(() => { if (open) setSeen(completions); }, [open, completions]);
   if (assistant.enabled === false) return null;
-  const ready = !open && !generating && completions !== seen;
+  const ready = !open && !generating && Object.keys(completions || {}).length > 0;
   return (
     <>
       <button
@@ -190,17 +188,32 @@ function Notice({ notice, onAction, children = null }) {
 }
 
 /** Geçmiş sütununun yeri var mı? Ölçü panelin kendi genişliğidir: kenar çubuğu, yazı boyutu ve yakınlaştırma hesaba katılır. */
-function useHistoryColumn(panelRef, enabled) {
+function useHistoryColumn(panelRef, enabled, pickerRef) {
+  const moved = useRef(null);
   const [fits, setFits] = useState(false);
   useLayoutEffect(() => {
     const node = panelRef.current;
     if (!enabled || !node || typeof ResizeObserver === 'undefined') { setFits(false); return undefined; }
-    const apply = () => setFits(node.clientWidth >= HISTORY_COLUMN_FROM);
+    const apply = () => {
+      const next = node.clientWidth >= HISTORY_COLUMN_FROM;
+      const focused = document.activeElement;
+      if (next !== fits && (focused === pickerRef.current || focused?.closest?.('.rota-assistant-side, .rota-assistant-picker'))) {
+        moved.current = focused?.dataset?.conversation || true;
+      }
+      setFits(next);
+    };
     apply();
     const observer = new ResizeObserver(apply);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [panelRef, enabled]);
+  }, [panelRef, enabled, fits, pickerRef]);
+  useEffect(() => {
+    if (!moved.current || !enabled) return;
+    const side = panelRef.current?.querySelector('.rota-assistant-side');
+    const row = side && [...side.querySelectorAll('[data-conversation]')].find((node) => node.dataset.conversation === moved.current);
+    (row || side?.querySelector('.rota-assistant-history-open, button') || pickerRef.current)?.focus();
+    moved.current = null;
+  }, [fits, enabled, panelRef, pickerRef]);
   return fits;
 }
 
@@ -216,6 +229,12 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const inputRef = useRef(null);
   const draftKey = state.active.viewKey || state.active.key;
   const [drafts, setDrafts] = useState({});
+  useEffect(() => {
+    if (open && actual && state.status === 'ready' && !state.active.loading && !state.active.failure) {
+      const id = state.unread?.[state.active.key];
+      if (id && state.active.turns.some((turn) => turn.answer?.id === id)) controller.markRead(state.active.key, id);
+    }
+  }, [open, actual, state.status, state.active, state.unread, controller]);
   const draft = drafts[draftKey] || '';
   const setDraftState = ({ key, text }) => setDrafts((current) => ({ ...current, [key]: text }));
   const setDraft = (text) => setDraftState({ key: draftKey, text });
@@ -236,10 +255,11 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const held = heldDrafts[draftKey] || null;
   // Aramadan gelen soru taslağa eklenir; yarım kalmış taslağın üzerine yazılmaz ve hiçbir şey gönderilmez.
   useEffect(() => {
-    if (!open || !requestedDraft) return;
-    setDraftState({ key: draftKey, text: [draftTextRef.current, requestedDraft].filter(Boolean).join('\n\n') });
+    if (!open || !actual || !requestedDraft || state.deleting[state.active.id] || state.active.loading || state.active.closed || state.active.failure) return;
+    if (state.status !== 'ready' || !state.readiness?.available || state.refreshing) return;
+    setDrafts((current) => ({ ...current, [draftKey]: [current[draftKey], requestedDraft].filter(Boolean).join('\n\n') }));
     onDraftTaken?.();
-  }, [open, requestedDraft, draftKey, controller, onDraftTaken]);
+  }, [open, actual, requestedDraft, draftKey, state.deleting, state.active, state.status, state.readiness, state.refreshing, onDraftTaken]);
   const taskOpenRequest = useRef(null);
   const [taskOpenFailed, setTaskOpenFailed] = useState(false);
   useLayoutEffect(() => {
@@ -333,11 +353,11 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     return () => globalThis.window?.removeEventListener?.('keydown', onKeyDown);
   }, [open, page, close]);
 
-  const historyFits = useHistoryColumn(panelRef, open && page && actual);
+  const pickerRef = useRef(null);
+  const historyFits = useHistoryColumn(panelRef, open && page && actual, pickerRef);
   const [historyShown, setHistoryShown] = useState(true);
   const [picker, setPicker] = useState(null);
-  const pickerRef = useRef(null);
-  useEffect(() => { setPicker(null); }, [open, page, historyFits]);
+  useEffect(() => { setPicker(null); }, [open, page, historyFits, state.status]);
   // Karşılamanın sayıları yalnız karşılama görünürken hesaplanır.
   const welcoming = actual && !state.active.turns.length && !state.active.loading && !state.active.failure
     && (drafting ? state.status !== 'error' : state.status === 'ready');
@@ -419,9 +439,10 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
 
   // Dar yerde geçmiş açılır listededir: seçimden sonra liste kapanır ve yazma alanı hazır olunca odağı alır.
   const pickConversation = (id) => {
+    openConversation(id);
+    if (controller.getState().active.id !== id) return;
     setPicker(null);
     pendingFocusRef.current = !globalThis.window?.matchMedia?.('(pointer: coarse)')?.matches;
-    openConversation(id);
   };
   const history = (onOpen) => (
     <AssistantConversationList

@@ -126,11 +126,13 @@ function AnswerFoot({ answer, active, phase, topic, startedAt }) {
     const label = generationPhaseLabel(phase || (answer?.content ? null : 'sending'), topic)
       || (answer?.content ? 'Yanıt yazılıyor…' : 'Yanıt bekleniyor…');
     return (
+      <>
       <div className="rota-assistant-foot">
         <AssistantMark size={20} working />
         <span className="rota-assistant-phase">{label}</span>
-        {startedAt && !answer?.content && <Elapsed key={startedAt} startedAt={startedAt} />}
+        {startedAt && <Elapsed key={startedAt} startedAt={startedAt} />}
       </div>
+      </>
     );
   }
   // Kabul olayı Rota yoluna yönlendirmeyi bildirir. Dayanak, tamamlanan
@@ -187,6 +189,7 @@ export function AssistantTurn({ turn, phase = null, topic = null, startedAt = nu
   return (
     <section className="rota-assistant-turn">
       <div className="rota-assistant-user">
+        {Question === 'p' && <h3 className="sr-only">{user.content.slice(0, HEADING_QUESTION_CHARS)}{user.content.length > HEADING_QUESTION_CHARS ? '…' : ''}</h3>}
         <Question className="rota-assistant-user-text"><span className="sr-only">Siz: </span>{user.content}</Question>
         {turn.contextTrimmed && (
           <small className="rota-assistant-context-note">Konuşma uzun olduğu için en eski iletiler bu yanıtın bağlamına alınmadı.</small>

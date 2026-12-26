@@ -24,7 +24,7 @@ export function AnchoredPopover({ anchor, align = 'start', role = 'dialog', labe
   const contentRef = useRef(null);
   const [place, setPlace] = useState(null);
   const close = useRef(onClose);
-  close.current = locked ? null : onClose;
+  useLayoutEffect(() => { close.current = locked ? null : onClose; }, [locked, onClose]);
   useModalFocusTrap({ containerRef: panelRef, initialFocusRef: panelRef, restoreFocusRef, onClose, blocked: locked, priority: 200 });
 
   const measure = useCallback(() => {
@@ -64,7 +64,7 @@ export function AnchoredPopover({ anchor, align = 'start', role = 'dialog', labe
   const placed = Boolean(place);
   useEffect(() => {
     // Üstte açık bir pencere varsa odak ondadır; panel onu çalmaz.
-    if (placed && !keyboardOwnedElsewhere(panelRef.current)) (panelRef.current?.querySelector('[data-autofocus], [role="menuitem"]:not([aria-disabled="true"]), input:not([disabled]), button:not([disabled])') || panelRef.current)?.focus({ preventScroll: true });
+    if (placed && !keyboardOwnedElsewhere(panelRef.current)) (panelRef.current?.querySelector('[data-autofocus]:not(:disabled, [aria-disabled="true"])') || panelRef.current?.querySelector(':is([role="menuitem"], input, button):not(:disabled, [aria-disabled="true"])') || panelRef.current)?.focus({ preventScroll: true });
   }, [placed]);
 
   useEffect(() => {
@@ -104,9 +104,9 @@ export function navigateMenu(event) {
   const step = { ArrowDown: 1, ArrowUp: -1, Home: 'first', End: 'last' }[event.key];
   if (!step) return;
   event.preventDefault();
-  const list = [...event.currentTarget.querySelectorAll('[role^="menuitem"]:not(:disabled)')];
+  const list = [...event.currentTarget.querySelectorAll('[role^="menuitem"]:not(:disabled, [aria-disabled="true"])')];
   const index = list.indexOf(document.activeElement);
-  const next = step === 'first' ? 0 : step === 'last' ? list.length - 1 : (index + step + list.length) % list.length;
+  const next = step === 'first' || (index < 0 && step === 1) ? 0 : step === 'last' || index < 0 ? list.length - 1 : (index + step + list.length) % list.length;
   list[next]?.focus();
 }
 
@@ -117,9 +117,14 @@ export function navigateMenu(event) {
  *   `null` ayraçtır; `disabled` neden yapılamadığını yazar ve öğeyi kapatır; `current` açık sayfadır
  * @param {string} [props.note] menünün altındaki seçilemeyen bilgi satırı
  */
-export function ActionMenu({ anchor, align, label, items, note = null, onClose, restoreFocusRef }) {
+export function ActionMenu({ anchor, align, label, items, note = null, dismissOnTab = false, onClose, restoreFocusRef }) {
   return (
-    <AnchoredPopover anchor={anchor} align={align} role="menu" label={label} className="action-menu" onClose={onClose} restoreFocusRef={restoreFocusRef} onKeyDown={navigateMenu}>
+    <AnchoredPopover anchor={anchor} align={align} role="menu" label={label} className="action-menu" onClose={onClose} restoreFocusRef={restoreFocusRef} onKeyDown={(event) => {
+      if (dismissOnTab && event.key === 'Tab') {
+        event.preventDefault();
+        onClose();
+      } else navigateMenu(event);
+    }}>
       {items.map((item, index) => {
         if (!item) return <hr key={`ayrac-${index}`} role="separator" />;
         const Icon = item.icon;

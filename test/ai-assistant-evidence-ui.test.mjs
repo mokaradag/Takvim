@@ -399,7 +399,11 @@ test('künye kaynak sayısını ve veri zamanını yazar; kaynak listesi tür, k
   foot.render();
   assert.equal(toggle().props['aria-expanded'], true);
   assert.equal(toggle().props['aria-controls'], sources().props.id);
-  const facts = answer.evidence.map((source) => textOf(mountComponent(SourceFacts, { source }).output));
+  const facts = sources().props.children.map((row, index) => {
+    const child = findElement(row, (node) => node.type === SourceFacts);
+    assert.equal(child.props.source, answer.evidence[index]);
+    return textOf(mountComponent(child.type, child.props).output);
+  });
   const text = textOf(sources()) + facts.join('');
   assert.match(text, /Veri zamanı29 Eyl 2026 11:12/);
   assert.match(text, /Görev listesi · 8 görev/);
@@ -429,7 +433,7 @@ test('bekleme evresi veri alanını söyler; araç adı, bağımsız değişken 
   assert.equal(waiting('verifying', null), 'Yanıt kaynaklarla doğrulanıyor…');
 });
 
-test('geçen süre yalnız uzayan beklemede yazılır; metin gelince ve yanıt bitince görünmez', () => {
+test('geçen süre akış boyunca görünür, yanıt bitince kalkar', () => {
   const elapsed = (status, startedAt, content = '') => {
     const foot = answerFoot(renderTurn({ status, content, mode: 'standard', finishReason: null, error: null }, { phase: 'tools', topic: 'tasks', startedAt }));
     const node = findElement(foot, (item) => item.type?.name === 'Elapsed');
@@ -442,7 +446,7 @@ test('geçen süre yalnız uzayan beklemede yazılır; metin gelince ve yanıt b
   assert.equal(elapsed('waiting', Date.now()), '', 'kısa beklemede sayaç yoktur');
   assert.match(elapsed('waiting', Date.now() - 7200), /^7 sn$/);
   assert.match(elapsed('waiting', Date.now() - 83000), /^1 dk 23 sn$/);
-  assert.equal(elapsed('streaming', Date.now() - 9000, 'Metin'), null);
+  assert.equal(elapsed('streaming', Date.now() - 9000, 'Metin'), '9 sn');
   assert.equal(elapsed('complete', Date.now() - 9000, 'Metin'), null);
 });
 
@@ -455,7 +459,7 @@ test('sunum: kanıt özet ve not metinleri', () => {
   assert.equal(presentation.evidenceTime('2026-09-29T21:30:00.000Z'), '30 Eyl 2026 00:30', 'Türkiye saatiyle');
   assert.equal(presentation.evidenceValue('2026-09-28 – 2026-12-26'), '28 Eyl 2026 – 26 Ara 2026');
   assert.equal(presentation.evidenceValue('2026-09-28'), '28 Eyl 2026');
-  for (const deger of ['Rapor 2026-09-28', '2026-13-40', '12', '%43']) assert.equal(presentation.evidenceValue(deger), deger, 'yalnız gün olan değer yeniden yazılır');
+  for (const deger of ['Rapor 2026-09-28', '2026-13-40', '2026-02-30', '12', '%43']) assert.equal(presentation.evidenceValue(deger), deger, 'yalnız gün olan değer yeniden yazılır');
   assert.deepEqual(presentation.evidenceNotes(evidence('R1')), []);
   assert.equal(presentation.isGroundingFailure('grounding_failed'), true);
   assert.equal(presentation.isGroundingFailure('stop'), false);

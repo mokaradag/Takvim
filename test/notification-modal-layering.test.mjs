@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import postcss from 'postcss';
 import React, { act, useRef } from 'react';
-import { button, click, key, mountDom } from './helpers/clientDomHarness.mjs';
+import { button, click, enter, key, mountDom } from './helpers/clientDomHarness.mjs';
 
 const { ScheduleRequestCenter } = await import('../src/features/schedule-change/ScheduleRequestCenter.jsx');
 const { hasBlockingModal, useModalFocusTrap } = await import('../src/hooks/useModalFocusTrap.js');
@@ -739,7 +739,7 @@ test('Bilgin kipsizdir: sayfada, dokta ve dar ekranda arama kısayolu çalışı
   await openAssistant();
   const node = panel();
   assert.equal(node.getAttribute('role'), 'main');
-  assert.equal(content.hidden, true, 'sayfa Bilgin’in altında gizlenir, kaldırılmaz');
+  assert.equal(content.hasAttribute('inert'), true, 'sayfa Bilgin’in altında gizlenir, kaldırılmaz');
   assert.equal(document.querySelector('.topbar .page-title, .topbar h1')?.textContent, 'Bilgin');
   assert.equal(document.querySelectorAll('.nav [aria-current="page"]').length, 0, 'gezinmede başka sayfa seçili görünmez');
   searchOpens('sayfa');
@@ -747,19 +747,19 @@ test('Bilgin kipsizdir: sayfada, dokta ve dar ekranda arama kısayolu çalışı
   click(button('Yanda tut', node));
   assert.ok(panel() === node, 'yer değişince panel yeniden kurulmaz');
   assert.equal(node.getAttribute('role'), 'complementary');
-  assert.equal(content.hidden, false);
+  assert.equal(content.hasAttribute('inert'), false);
   assert.equal(JSON.parse(localStorage.getItem(TWEAKS_STORAGE_KEY)).assistantPlace, 'yan', 'yer görünüm tercihidir');
   searchOpens('dok');
 
   narrow();
   assert.equal(node.getAttribute('role'), 'main', 'doka yer yoksa Bilgin sayfadır');
-  assert.equal(content.hidden, true);
+  assert.equal(content.hasAttribute('inert'), true);
   searchOpens('dar ekran');
 
   click(button('Bilgin’i kapat', node));
   assert.ok(!panel());
   assert.ok(document.querySelector('.main-body > main') === content, 'dönülen sayfa aynı sayfadır');
-  assert.equal(content.hidden, false);
+  assert.equal(content.hasAttribute('inert'), false);
 });
 
 test('gezinme Bilgin sayfasını kapatır, doku açık bırakır', async (t) => {
@@ -1165,4 +1165,39 @@ test('gizlenen sayfanın kipli penceresi Tab ve komut paletini engellemez', (t) 
   assert.equal(event.defaultPrevented, false);
   view.host.hidden = false;
   assert.equal(hasBlockingModal(), true);
+});
+
+test('palet görev kapanışını beklerken ret ve kaydetme hatası metni korur, oturum değişimi eski isteği geçersiz kılar', async (t) => {
+  const AppShell = await loadAppShell();
+  prepareAssistantShell(t);
+  const { state } = notificationState({ currentUser: { employeeNo: '1001' } });
+  const workspace = { mode: 'portfolio', tasks: [], people: [], projects: [], wbs: [] };
+  Object.assign(state, workspace, { workspace });
+  let release;
+  let allow = false;
+  state.actions.confirmTaskLeave = () => allow;
+  state.actions.closeTask = () => new Promise((resolve) => { release = resolve; });
+  let view;
+  await act(async () => { view = mountDom(AppShell, {}, state); });
+  t.after(() => view.unmount());
+  key('k', document.activeElement, { ctrlKey: true });
+  const input = document.querySelector('.cmd-input');
+  enter(input, 'Önceki kullanıcının sorusu');
+  const ask = () => key('Enter', input, { ctrlKey: true });
+  await act(async () => { ask(); });
+  assert.equal(release, undefined);
+  assert.equal(document.querySelector('.cmd-input').value, 'Önceki kullanıcının sorusu');
+  allow = true;
+  ask();
+  await act(async () => release({ ok: false }));
+  assert.equal(document.querySelector('.cmd-input').value, 'Önceki kullanıcının sorusu');
+  ask();
+  for (const employeeNo of ['1002', '1001']) {
+    state.currentUser = { employeeNo };
+    await act(async () => view.render());
+    assert.equal(document.querySelector('.cmd-input')?.value || '', '');
+  }
+  await act(async () => release({ ok: true }));
+  assert.equal(document.querySelector('.rota-assistant'), null);
+  assert.doesNotMatch(document.body.textContent, /Önceki kullanıcının sorusu/);
 });

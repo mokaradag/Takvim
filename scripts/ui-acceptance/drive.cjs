@@ -27,12 +27,14 @@ const turnTraces = () => lines(scenario.appLog).filter((line) => line.includes('
 async function setDetail(page, detail) {
   // Dar görünümde Bilgin çalışma alanını kaplar: ayara gitmeden önce kapatılır.
   const close = page.getByRole('button', { name: 'Bilgin’i kapat' });
-  if (await close.isVisible().catch(() => false)) { await close.click(); await page.waitForTimeout(400); }
-  await page.getByRole('button', { name: 'Ayarlar' }).first().click();
+  if (await close.isVisible()) await close.click();
+  await page.getByRole('button', { name: /hesap menüsü$/i }).click();
+  await page.getByRole('menuitem', { name: 'Ayarlar', exact: true }).click();
+  await page.getByRole('tab', { name: 'Yapay zekâ', exact: true }).click();
   const label = { short: 'Kısa', balanced: 'Dengeli', detailed: 'Ayrıntılı' }[detail];
   const group = page.getByRole('group', { name: 'Yanıt ayrıntısı' });
   await group.getByRole('button', { name: label, exact: true }).click();
-  await page.waitForTimeout(400);
+  await group.getByRole('button', { name: label, exact: true, pressed: true }).waitFor();
   const checked = await group.getByRole('button', { name: label, exact: true }).getAttribute('aria-pressed');
   if (checked !== 'true') throw new Error(`ayrıntı ayarı uygulanmadı: ${detail}`);
   await page.getByRole('button', { name: 'Ana sayfa' }).first().click();
@@ -132,7 +134,7 @@ function scriptedQuestions() {
       scenario.conversations = covered;
     }
   }
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined });
   const context = await browser.newContext({ viewport: { width: 1500, height: 1000 } });
   const page = await context.newPage();
   // Senaryonun gerektirdiği sentetik veri (ör. Aşama G: UI_SEED=executive) bu koşuda yoksa konuşma sınanmaz. Atlanan konuşma yeniden
@@ -192,12 +194,13 @@ function scriptedQuestions() {
       let rendered;
       // Aşama H: `includeText` (tur sıraları) yalnızca o turda "Notlar ve iletiler" anahtarını açar; rıza gönderimden sonra kendiliğinden kapanır.
       try {
-        if ((conversation.includeText || []).includes(turnIndex)) {
-          const consent = page.getByRole('switch', { name: 'Notlar ve iletiler', exact: true });
-          if (!(await consent.isVisible())) throw new Error('Rota verisi kapalı veya Rota kaynağı seçili değil; not rızası önkoşulu sağlanmadı');
-          if ((await consent.getAttribute('aria-checked')) !== 'true') await consent.click();
-          if ((await consent.getAttribute('aria-checked')) !== 'true') throw new Error('metin rızası açılamadı');
-        }
+        const include = (conversation.includeText || []).includes(turnIndex);
+        await page.getByRole('button', { name: /^Yanıt seçenekleri/ }).click();
+        const consent = page.getByRole('menuitemcheckbox', { name: 'Notlar ve iletiler', exact: true });
+        if (await consent.getAttribute('aria-checked') !== 'false') throw new Error('Tur başında metin rızası açık');
+        if (include) await consent.click();
+        if (await consent.getAttribute('aria-checked') !== String(include)) throw new Error('Metin rızası beklenen durumda değil');
+        await consent.press('Escape');
         rendered = await ask(page, text);
       } catch (error) { rendered = { status: 'driver-error', error: String(error.message).slice(0, 200) }; }
       const ms = Date.now() - started;

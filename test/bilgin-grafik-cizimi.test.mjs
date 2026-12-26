@@ -276,3 +276,16 @@ test('kaynak numarası kartını klavyeyle açar; aynı anda tek kart açıktır
   assert.equal(cards().length, 0);
   assert.equal(document.activeElement === b, true, 'odak numaraya döner');
 });
+
+test('birden küçük değerler çizgi ve dağılım eksenlerinde ayrışır', () => {
+  const items = [[0, 0], [0.001, 0.002]].map((values, i) => ({ label: String(i), values }));
+  const frame = { top: 0, bottom: 100, left: 0, right: 100 };
+  for (const type of ['scatter', 'bubble', 'multiLine']) {
+    const spec = type === 'bubble'
+      ? { items: items.map((row) => ({ ...row, values: [...row.values, 1] })), series: ['A', 'B', 'C'] }
+      : { items, series: ['A', 'B'] };
+    const geometry = seriesGeometry({ type, ...spec }, frame);
+    const [a, b] = geometry.points || geometry.lines[1].points;
+    assert.ok(b.x - a.x >= 50 && a.y - b.y >= 50);
+  }
+});

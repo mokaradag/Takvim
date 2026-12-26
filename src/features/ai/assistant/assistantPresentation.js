@@ -315,8 +315,9 @@ const ISO_DAYS = /^(\d{4}-\d{2}-\d{2})(?:( – )(\d{4}-\d{2}-\d{2}))?$/u;
 export function evidenceValue(value) {
   const days = ISO_DAYS.exec(value);
   if (!days) return value;
-  const parts = [days[1], days[3]].filter(Boolean).map((day) => new Date(`${day}T00:00:00Z`));
-  if (parts.some((day) => Number.isNaN(day.getTime()))) return value;
+  const raw = [days[1], days[3]].filter(Boolean);
+  const parts = raw.map((day) => new Date(`${day}T00:00:00Z`));
+  if (parts.some((day, index) => Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== raw[index])) return value;
   return parts.map((day) => day.toLocaleDateString('tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })).join(' – ');
 }
 

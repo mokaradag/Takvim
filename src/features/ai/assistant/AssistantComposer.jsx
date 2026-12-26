@@ -37,7 +37,7 @@ function MenuRow({ role, checked, icon: Glyph, tone, label, help, disabled = fal
       aria-checked={checked}
       aria-labelledby={id}
       aria-describedby={`${id}-help`}
-      data-autofocus={autoFocus || undefined}
+      data-autofocus={autoFocus && !disabled || undefined}
       tabIndex={-1}
       disabled={disabled}
       onClick={onSelect}
@@ -58,7 +58,7 @@ function ComposerOptions({ source, dataEnabled, dataAvailable, onSourceChange, i
   const triggerRef = useRef(null);
   const available = (id) => modes.find((item) => item.id === id && item.available);
   const deepMode = available(ASSISTANT_MODES.STANDARD) ? available(ASSISTANT_MODES.DEEP) : null;
-  const locked = disabled && Boolean(anchor);
+  const locked = (disabled || (!dataEnabled && !deepMode)) && Boolean(anchor);
   useEffect(() => { if (locked) setAnchor(null); }, [locked]);
   if (!dataEnabled && !deepMode) return null;
   const deep = Boolean(deepMode) && mode === ASSISTANT_MODES.DEEP;
@@ -74,6 +74,7 @@ function ComposerOptions({ source, dataEnabled, dataAvailable, onSourceChange, i
         ref={triggerRef}
         type="button"
         className="rota-composer-options"
+        data-consent={texts && includeText || undefined}
         aria-haspopup="menu"
         aria-expanded={Boolean(anchor)}
         aria-label={`Yanıt seçenekleri: ${summary}`}

@@ -28,7 +28,7 @@ export function scheduleGeometry(ranges, today = null) {
 
 /** Sıfırdan başlayan eksenin kılavuz değerleri: en çok dört aralık; tam sayı ölçüsünde kesirli kılavuz yoktur. */
 export function axisTicks(max, whole = false) {
-  const rough = max / 3;
+  const rough = (max || 1) / 3;
   const power = 10 ** Math.floor(Math.log10(rough));
   const step = [1, 2, 2.5, 5, 10].map((factor) => factor * power)
     .find((candidate) => candidate >= rough && (!whole || Number.isInteger(candidate))) ?? 1;
@@ -66,7 +66,13 @@ export function axisLabels(labels, positions, { min, max, measure }) {
     if (picked.every((item, position) => !position || item.left - picked[position - 1].right >= 12)) return picked;
   }
   // İki uç birlikte sığmıyorsa her biri yarıya kısalır.
-  return [place(0, (max - min) / 2 - 6), place(last, (max - min) / 2 - 6)];
+  const half = Math.max(0, (max - min - 12) / 2);
+  const first = place(0, half);
+  const end = place(last, half);
+  return [
+    { ...first, left: min, right: min + first.right - first.left, x: min + (first.right - first.left) / 2 },
+    { ...end, left: max - (end.right - end.left), right: max, x: max - (end.right - end.left) / 2 }
+  ];
 }
 
 /** Bitiş sayaçları bir sonraki kayıt gününe kadar sabit kalır. Ara köşeler veri noktası değildir. */
@@ -80,7 +86,7 @@ const FRAME = Object.freeze({ left: 28, right: 312, top: 22, bottom: 134 });
 export function seriesGeometry({ type, items, series }, frame = FRAME) {
   const scatter = type === 'scatter' || type === 'bubble';
   const drawn = items.flatMap(item => scatter ? [item.values[1]] : item.values);
-  const max = Math.max(1, ...drawn);
+  const max = Math.max(0, ...drawn) || 1;
   if (type === 'heatmap') return { max };
   const { left, right, top, bottom } = frame;
   const ticks = axisTicks(max, drawn.every(Number.isInteger));
@@ -88,13 +94,13 @@ export function seriesGeometry({ type, items, series }, frame = FRAME) {
   const guides = ticks.map(value => ({ value, y: y(value) }));
   if (scatter) {
     const across = items.map(item => item.values[0]);
-    const xTicks = axisTicks(Math.max(1, ...across), across.every(Number.isInteger));
+    const xTicks = axisTicks(Math.max(0, ...across) || 1, across.every(Number.isInteger));
     const x = value => left + (right - left) * value / xTicks.at(-1);
     const maxSize = type === 'bubble' ? Math.max(...items.map(item => item.values[2])) : 1;
     const points = items.map(({ values }) => ({
       x: x(values[0]),
       y: y(values[1]),
-      radius: type === 'bubble' ? 14 * Math.sqrt(values[2] / maxSize) : 5
+      radius: type === 'bubble' ? 14 * Math.sqrt(values[2] / (maxSize || 1)) : 5
     }));
     return Object.freeze({ max, guides, columns: xTicks.map(value => ({ value, x: x(value) })), points });
   }

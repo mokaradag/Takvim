@@ -997,18 +997,17 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
    karışımıdır; bir yüz marka turuncusudur. Turuncu yalnız bu yüzdedir, metinde
    kullanılmaz. Hareket yalnız Bilgin çalışırken sürer. */
 .assistant-mark {
-  --mark-face: #0a3fa8;
-  --mark-shade: #9db5ec;
+  --mark-face: var(--stone-face);
+  --mark-shade: var(--stone-shade);
   /* Marka turuncusunun, üzerine gelinen satırda da 3:1 ayrılan koyusu. */
-  --mark-node: #ee4a12;
+  --mark-node: var(--stone-node);
   --mark-step: 1.3s;
   display: inline-block;
   flex: none;
   overflow: visible;
 }
-.theme-dark .assistant-mark { --mark-face: #b5ceff; --mark-shade: #2a4688; --mark-node: #ff6b3a; }
 /* Kenar çubuğu iki temada da koyu adadır. */
-.sidebar .assistant-mark { --mark-face: #cfdeff; --mark-shade: #3f62b3; --mark-node: #ff6b3a; }
+.sidebar .assistant-mark { --mark-face: var(--stone-rail-face); --mark-shade: var(--stone-rail-shade); --mark-node: var(--stone-rail-node); }
 
 .assistant-mark :is(g, path, circle) { transform-box: view-box; transform-origin: 12px 12px; }
 .assistant-mark-stone { transform: rotate(calc(var(--turn) * 360deg / 7)); }
@@ -1049,7 +1048,7 @@ body.reduce-motion .assistant-mark * { animation: none !important; }
 }
 
 @media (forced-colors: active) {
-  .assistant-mark { --mark-face: CanvasText; --mark-shade: Canvas; --mark-node: Highlight; }
+  .assistant-mark, .sidebar .assistant-mark { --mark-face: CanvasText; --mark-shade: Canvas; --mark-node: Highlight; }
 }
 
 /* ── Bağlı açılır panel ve eylem menüsü ─────────────────────── */

@@ -1,6 +1,6 @@
 'use client';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 import { AssistantMark } from '../AssistantMark.jsx';
 import { Icons } from '../icons';
 import { navigationItems, PAGE_META } from './navigation';
@@ -10,6 +10,7 @@ const TASK_ROW_LIMIT = 50;
 
 const GROUPS = [['nav', 'Sayfalar'], ['cmd', 'Komutlar'], ['task', 'Görevler']];
 
+const rowKey = (item) => JSON.stringify([item.kind, item.task?.id ?? item.label]);
 const lowerTr = (text) => text.toLocaleLowerCase('tr-TR');
 
 /** Aranan metin; Türkçe ve düz küçük harfiyle birlikte, her tuşta yeniden çevrilmesin diye saklanır. */
@@ -18,12 +19,13 @@ const searchable = (item) => {
   return { ...item, tr: lowerTr(text), plain: text.toLowerCase(), trName: lowerTr(item.label).length, plainName: item.label.toLowerCase().length };
 };
 
-/** 2: aranan metin adda geçer, 1: yalnız açıklamada veya proje adında geçer, 0: eşleşme yok. */
+/** 3: tam ad, 2: aranan metin adda geçer, 1: yalnız açıklamada veya proje adında geçer, 0: eşleşme yok. */
 function rank(item, tr, plain) {
   const at = item.tr.indexOf(tr);
   const plainAt = item.plain.indexOf(plain);
   if (at < 0 && plainAt < 0) return 0;
   const inName = (at >= 0 && at + tr.length <= item.trName) || (plainAt >= 0 && plainAt + plain.length <= item.plainName);
+  if ((at === 0 && tr.length === item.trName) || (plainAt === 0 && plain.length === item.plainName)) return 3;
   return inName ? 2 : 1;
 }
 
@@ -33,9 +35,9 @@ function matching(rows, query) {
   // Türkçe büyük/küçük harf kuralı: `İ` ve `I` aramada karşılığını bulur.
   const tr = lowerTr(query);
   const plain = query.toLowerCase();
-  const found = [[], [], []];
+  const found = [[], [], [], []];
   for (const item of rows) found[rank(item, tr, plain)].push(item);
-  return { rows: [...found[2], ...found[1]], named: found[2].length > 0 };
+  return { rows: [...found[3], ...found[2], ...found[1]], named: found[3].length + found[2].length > 0 };
 }
 
 /** Adın aranan bölümü kalın yazılır. Küçük harfe çevirince uzunluğu değişen adda işaret konmaz. */
@@ -55,7 +57,7 @@ function Matched({ text, query }) {
  * Eşleşme yoksa bu satır kendiliğinden seçilmez. Adında eşleşme bulunan grup,
  * yalnız açıklamasında bulunandan önce gelir; Enter yazılan adı açar.
  */
-export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, onOpenAssistant = null, onNewTask = null, tasks, oldTasks = null, navItems = navigationItems(false) }) {
+export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, onOpenAssistant = null, onNewTask = null, tasks, oldTasks = null, restoreFocusRef = null, navItems = navigationItems(false) }) {
   const [q, setQ] = useState('');
   const [failure, setFailure] = useState('');
   // `null`: kullanıcı henüz satır seçmedi; ilk sonuç geçerlidir.
@@ -64,8 +66,10 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
   const dialogRef = useRef(null);
   const listRef = useRef(null);
   const listId = useId();
-  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: inputRef, onClose, priority: 400 });
+  useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: inputRef, restoreFocusRef, onClose, priority: 400 });
 
+  const transfer = useRef(null);
+  useLayoutEffect(() => () => transfer.current?.abort(), []);
   const query = q.trim();
   const searching = Boolean(query);
   const pages = useMemo(() => navItems.map((n) => searchable({
@@ -98,17 +102,23 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
     const ordered = [...groups.filter((group) => group.named), ...groups.filter((group) => !group.named)];
     const all = ordered.flatMap((group) => group.rows);
     // Paleti kapatmak odağı açana geri verir; Bilgin odağı yazma alanına kendisi taşır.
-    if (onOpenAssistant) all.push({ kind: 'ask', label: searching ? `Bilgin’e sor: “${query}”` : 'Bilgin’i aç', action: () => { onClose(); onOpenAssistant(query); } });
+    if (onOpenAssistant) all.push({ kind: 'ask', label: searching ? `Bilgin’e sor: “${query}”` : 'Bilgin’i aç', action: async () => {
+      transfer.current?.abort();
+      const request = new AbortController();
+      transfer.current = request;
+      const accepted = await onOpenAssistant(query, request.signal);
+      if (request.signal.aborted) return;
+      if (accepted === false) setFailure('Bilgin açılamadı. Metniniz burada, yeniden deneyebilirsiniz.');
+      else onClose();
+    } });
     return { items: all, order: ordered.map((group) => group.kind), hiddenTasks: Math.max(0, matched.length - TASK_ROW_LIMIT) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, pages, taskRows, oldTasks?.count, oldTasks?.load, onOpenAssistant, onNewTask]);
 
   const first = items.length && items[0].kind !== 'ask' ? 0 : -1;
-  const active = chosen == null ? first : Math.min(chosen, items.length - 1);
+  const active = chosen == null ? first : items.findIndex((item) => rowKey(item) === chosen);
   const optionId = (index) => `${listId}-${index}`;
 
-  // Liste kısalınca seçimin DURUMU da kırpılır; yoksa sonraki yukarı ok görünür seçimi oynatmazdı.
-  useEffect(() => { setChosen((current) => (current == null ? null : Math.min(current, items.length - 1))); }, [items.length]);
   // Ok tuşuyla seçilen satır görünür kalır; ilk satırda grup adı da görünür.
   useEffect(() => {
     if (active > 0) listRef.current?.querySelector?.('.cmd-row.active')?.scrollIntoView?.({ block: 'nearest' });
@@ -127,7 +137,8 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;
-      setChosen(Math.max(Math.min(active + step, items.length - 1), Math.min(first, 0)));
+      const next = items[Math.max(Math.min(active + step, items.length - 1), Math.min(first, 0))];
+      setChosen(next ? rowKey(next) : null);
     } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && ask) {
       event.preventDefault();
       run(ask);
@@ -138,13 +149,13 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
     const Icon = Icons[item.icon] || Icons.Target;
     return (
       <div
-        key={index}
+        key={rowKey(item)}
         id={optionId(index)}
         role="option"
         aria-selected={index === active}
         className={`cmd-row${index === active ? ' active' : ''}${item.kind === 'ask' ? ' cmd-ask' : ''}`}
         // Klavyeyle kayan listenin altında duran imleç seçimi değiştirmez; yalnız gerçek hareket değiştirir.
-        onMouseMove={() => { if (index !== active) setChosen(index); }}
+        onMouseMove={() => { if (index !== active) setChosen(rowKey(item)); }}
         onClick={() => run(item)}
       >
         {item.kind === 'ask' ? <AssistantMark size={18} /> : <Icon size={15} className="cmd-icon" />}
@@ -181,7 +192,7 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
             placeholder="Sayfa, görev veya komut ara"
             autoComplete="off"
             value={q}
-            onChange={(event) => { setQ(event.target.value); setChosen(null); }}
+            onChange={(event) => { transfer.current?.abort(); setFailure(''); setQ(event.target.value); setChosen(null); }}
           />
           <span className="kbd" aria-hidden="true">Esc</span>
         </div>

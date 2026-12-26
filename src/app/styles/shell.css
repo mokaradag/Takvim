@@ -109,10 +109,16 @@ body.high-contrast .sidebar {
 
 /* Bilgin sayfası açıkken çalışılan sayfa kapanmaz, gizlenir: süzgeç, seçim ve
    kaydırma yeri dönüşte aynen durur. */
-.main-body > main[hidden],
+.main-body > .content[hidden],
 .app[data-assistant="sayfa"] .old-tasks-notice { display: none; }
 
 /* Dar görünümde menü genişlediğinde görev tablosunun genişliği değişmez. */
+/* Arka plandaki görünüm ölçülebilir kalır, kaydırma ve Gantt merkezi korunur. */
+@media screen {
+  .app[data-assistant="sayfa"] .main-body { position: relative; }
+  .main-body > .content[inert] { visibility: hidden; }
+}
+
 .app.sidebar-is-mobile {
   --rail-w: 58px;
 

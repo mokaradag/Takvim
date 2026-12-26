@@ -33,7 +33,7 @@ export function assistantLevel({ currentUser = null, people = [], isExecutive = 
     if (!managed.has(String(person.id))) continue;
     if (organizationValue(person, 'directorate')) reach.directorate.add(directorateKey(person));
     if (organizationValue(person, 'department')) reach.department.add(departmentKey(person));
-    if (organizationValue(person, 'unit')) reach.unit.add(unitKey(person));
+    if (organizationValue(person, 'unit')) reach.unit.add(unitKey(person) || JSON.stringify([directorateKey(person), organizationValue(person, 'unit')]));
   }
   const own = (field) => Boolean(organizationValue(currentUser, field));
   if (reach.directorate.size > 1 || (own('sector') && !own('directorate'))) return 'sector';
@@ -50,7 +50,6 @@ export function assistantLevel({ currentUser = null, people = [], isExecutive = 
 export function assistantAudience(level, homeFocus, { isExecutive = false } = {}) {
   const focus = resolveHomeFocus(homeFocus, { isExecutive: isExecutive || level === 'sector' });
   if (focus === 'mine') return 'member';
-  if (level === 'sector' || level === 'director') return level;
   if (focus === 'projects') return 'director';
   return level;
 }
@@ -150,16 +149,18 @@ function weekWelcome(audience, tasks, today, { people, projects, missingProjects
   const open = tasks.filter(isOpen);
   const first = startOfWeek(today);
   const daysInto = dayDistances(first);
-  const spread = (items) => {
+  const spread = (items, planned = false) => {
     const counts = Array(7).fill(0);
     for (const task of items) {
-      if (!task.targetFinish) continue;
-      const index = Math.floor(daysInto(task.targetFinish) / 7);
+      const date = planned ? task.plannedFinish || task.plannedStart || task.targetFinish : task.targetFinish;
+      if (!date) continue;
+      const index = Math.floor(daysInto(date) / 7);
       if (index >= 0 && index < 7) counts[index] += 1;
     }
     return counts;
   };
-  const milestones = spread(open.filter(isMilestone));
+  const milestones = spread(open.filter(isMilestone), true);
+  const timing = milestones.some(Boolean) && open.some((task) => isMilestone(task) && (task.plannedFinish || task.plannedStart)) ? 'planlanan' : 'termini olan';
   const marked = milestones.some(Boolean);
   const counts = marked ? milestones : spread(open);
   const [unit, noun] = marked ? ['kilometre taşı', 'kilometre taşları'] : ['teslim', 'görevler'];
@@ -173,8 +174,8 @@ function weekWelcome(audience, tasks, today, { people, projects, missingProjects
       name: `${index ? word : 'Bu hafta'}: ${count ? `${count} ${unit}` : `${unit} yok`}`,
       word,
       question: index
-        ? `${day(start, FULL_DAY)} ile ${day(addDays(start, 6), FULL_DAY)} arasında termini olan açık ${noun} hangileri?`
-        : `Bu hafta termini olan açık ${noun} hangileri?`
+        ? `${day(start, FULL_DAY)} ile ${day(addDays(start, 6), FULL_DAY)} arasında ${timing} açık ${noun} hangileri?`
+        : `Bu hafta ${timing} açık ${noun} hangileri?`
     };
   }));
   const total = counts.reduce((sum, count) => sum + count, 0);
@@ -195,8 +196,10 @@ function planDelay(tasks, today, projects, missingProjects) {
   if (!known.length) return '';
   const behind = known.filter((row) => row.gap < 0).length;
   const count = known.length;
-  const scope = `${count < rows.length ? 'Kayıtları tam olan ' : ''}${count} proje`;
-  if (!behind) return count < rows.length ? `${scope}de planının gerisinde kalan yok.` : 'Planının gerisinde kalan proje yok.';
+  const ids = new Set(known.map((row) => String(row.id)));
+  const incomplete = count < rows.length || projects.some((project) => !ids.has(String(project.id))) || Boolean(missingProjects?.size);
+  const scope = `${incomplete ? 'Kayıtları tam olan ' : ''}${count} proje`;
+  if (!behind) return incomplete ? `${scope}de planının gerisinde kalan yok.` : 'Planının gerisinde kalan proje yok.';
   if (behind < count) return `${scope}den ${behind} tanesi planının gerisinde.`;
   return `${scope}${count > 1 ? 'nin tümü' : ''} planının gerisinde.`;
 }
@@ -209,6 +212,8 @@ function directorateDelay(open, today, people) {
   const directorates = new Map(people.map((person) => [String(person.id), organizationValue(person, 'directorate')]));
   const counts = new Map();
   for (const task of late) {
+    const ids = task.assigneeIds || [];
+    if (task.assigneeCount > ids.length || ids.some((id) => !directorates.get(String(id)))) return `${late.length} iş gecikmiş.`;
     for (const name of new Set((task.assigneeIds || []).map((id) => directorates.get(String(id))).filter(Boolean))) {
       counts.set(name, (counts.get(name) || 0) + 1);
     }
@@ -231,7 +236,7 @@ export function assistantWelcome({ tasks = [], people = [], projects = [], today
   const audience = assistantAudience(level, homeFocus, { isExecutive });
   const weekly = audience === 'director' || audience === 'sector';
   const own = weekly ? tasks : focusTasks(tasks, audience === 'member' ? 'mine' : 'team', {
-    currentUserId: currentUser?.id, teamIds: new Set(Array.from(assignmentScopeSicils, String))
+    currentUserId: currentUser?.id, teamIds: new Set(Array.from(assignmentScopeSicils, String).filter((id) => id !== String(currentUser?.id)))
   });
   const summary = weekly ? weekWelcome(audience, own, today, { people, projects, missingProjects }) : dayWelcome(audience, own.filter(isOpen), today);
   return {

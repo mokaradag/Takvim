@@ -73,7 +73,7 @@ test('Bilgin canlandırmaları hareket tercihine ve uygulama içi "hareketi azal
 });
 
 test('Bilgin yüksek karşıtlık ve zorunlu renk kipinde sistem renklerine döner', () => {
-  assert.match(components, /@media \(forced-colors: active\) \{\s*\.assistant-mark \{ --mark-face: CanvasText; --mark-shade: Canvas; --mark-node: Highlight; \}/);
+  assert.match(components, /@media \(forced-colors: active\) \{\s*\.assistant-mark, \.sidebar \.assistant-mark \{ --mark-face: CanvasText; --mark-shade: Canvas; --mark-node: Highlight; \}/);
   const forced = assistantCss.slice(assistantCss.indexOf('@media (forced-colors: active) {'));
   assert.match(forced, /\.rota-assistant \{ background: Canvas; \}/);
   assert.match(forced, /\.assistant-md-cite \{ outline: 1px solid ButtonText; \}/);

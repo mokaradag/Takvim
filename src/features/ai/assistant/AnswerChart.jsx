@@ -4,8 +4,9 @@ import { DONUT_EMPHASIS, donutSegments, donutSlicePath } from '../../../componen
 import { Tooltip } from '../../../components/ui-extras';
 import { answerChartDate, answerChartSeriesRow, answerChartShare, answerChartValue, BURN_TYPES, PERCENT_STACK_TYPES } from '../../../domain/ai/answerChart.js';
 import { evidenceOrdinal } from '../../../domain/ai/evidenceContract.js';
-import { businessDate } from '../../../domain/calendar/businessDate.js';
-import { axisLabels, scheduleGeometry, seriesGeometry, spreadLabels } from './grafikGeometrisi.js';
+import { useTodayKey } from '../../../hooks/useTodayKey.js';
+import { DEFAULT_CALENDAR } from '../../../scheduling/calendars/index.js';
+import { axisTicks, axisLabels, scheduleGeometry, seriesGeometry, spreadLabels } from './grafikGeometrisi.js';
 
 /**
  * Kanıta dayalı yanıttaki grafik — sunucunun doğruladığı kapalı tanımdan uygulamanın kendi bileşeniyle
@@ -233,7 +234,7 @@ function StackedChart({ spec, copy }) {
   const roving = useRovingFocus(spec.items);
   const [ref, width] = useWidth(480);
   // Ad ve toplam sütunlarından çubuğa kalan yer; sütun grafikte bölümün yüksekliği yeter.
-  const room = upright ? width / spec.items.length * .55 : width * .5;
+  const room = upright ? Math.min(52, width / spec.items.length * .55) : width * .5;
   const partText = (value, total) => {
     const text = percent ? answerChartShare(value / total, spec.locale) : answerChartValue(value, spec.unit, spec.locale);
     const length = percent ? value / total : value / max;
@@ -309,7 +310,7 @@ function KpiRow({ spec }) {
  */
 function DateChart({ spec, copy }) {
   const plan = spec.type === 'gantt';
-  const { spans, today } = scheduleGeometry(spec.items, businessDate());
+  const { spans, today } = scheduleGeometry(spec.items, useTodayKey(DEFAULT_CALENDAR.timezone));
   const keys = chartRowKeys(spec.items);
   const date = (day) => answerChartDate(day, spec.locale);
   return (
@@ -343,11 +344,12 @@ const NAMED_ENDS_FROM = 520;
 
 /** Çizim alanı: solda kılavuz değerlerine, sağda çizgi sonu etiketlerine yer bırakır. */
 function plotFrame({ items, series: names, unit, locale }, rows, { width, scatter, namedEnds }) {
-  const high = Math.max(1, ...items.map(({ values }) => (scatter ? values[1] : Math.max(...values))));
+  const values = items.flatMap((item) => scatter ? [item.values[1]] : item.values);
+  const ticks = axisTicks(Math.max(...values) || 1, values.every(Number.isInteger));
   const ends = scatter ? [] : rows.at(-1).values.map(textWidth);
   const labels = namedEnds ? names.map((name) => Math.min(textWidth(name), width * .24)) : [];
   return {
-    left: Math.max(textWidth(answerChartValue(high, unit, locale)), 14) + 10,
+    left: Math.max(...ticks.map((tick) => textWidth(answerChartValue(tick, unit, locale))), 14) + 12,
     right: width - (scatter ? 16 : Math.max(...ends, ...labels) + 14),
     top: PLOT.top + (scatter ? 16 : 0),
     bottom: PLOT.height - PLOT.axis
@@ -361,44 +363,47 @@ function SeriesPlot({ spec: source, copy }) {
     : { ...source, series: [source.title], items: source.items.map(({ label, value }) => ({ label, values: [value] })) }), [source]);
   const { items, type, locale, series: names, unit } = spec;
   const scatter = type === 'scatter' || type === 'bubble';
-  const [ref, width] = useWidth(PLOT.width);
+  const [ref, measured] = useWidth(PLOT.width);
   const number = (value) => answerChartValue(value, unit, locale);
   const rows = useMemo(() => spec.items.map(item => answerChartSeriesRow(spec, item)), [spec]);
   const roving = useRovingFocus(items);
   const [hovered, setHovered] = useState(null);
   const [focused, setFocused] = useState(false);
-  const active = hovered ?? (focused ? roving.active : null);
+  const hoverIndex = roving.keys.indexOf(hovered);
+  const active = hoverIndex >= 0 ? hoverIndex : focused ? roving.active : null;
   // Gerçekleşen seri kesikli çizilince ortak aralıklarda plan da okunur.
   const progress = BURN_TYPES.includes(type);
-  const namedEnds = !scatter && names.length > 1 && width >= NAMED_ENDS_FROM;
-  const legend = !scatter && names.length > 1 && !namedEnds;
-  const { frame, geometry } = useMemo(() => {
-    const frame = plotFrame(spec, rows, { width, scatter, namedEnds });
-    return { frame, geometry: seriesGeometry(spec, frame) };
-  }, [spec, rows, width, scatter, namedEnds]);
+  const namedEnds = !scatter && names.length > 1 && measured >= NAMED_ENDS_FROM;
+  const legend = !scatter && names.length > 1;
+  const { frame, geometry, width } = useMemo(() => {
+    const frame = plotFrame(spec, rows, { width: measured, scatter, namedEnds });
+    const extra = Math.max(0, 96 - (frame.right - frame.left));
+    frame.right += extra;
+    return { frame, width: measured + extra, geometry: seriesGeometry(spec, frame) };
+  }, [spec, rows, measured, scatter, namedEnds]);
   const { points, lines, guides, columns, positions } = geometry;
   const axis = scatter ? [] : axisLabels(rows.map((row) => row.label), positions, { min: 0, max: width, measure: textWidth });
   // Sık dizide nokta çizgiyi örter: yalnız son ve incelenen dönem işaretlenir.
   const roomy = !scatter && (frame.right - frame.left) / items.length >= 28;
-  const endLabels = scatter ? [] : spreadLabels(lines.map((line) => line.points.at(-1).y), namedEnds ? 32 : 15, frame.top, frame.bottom);
+  const endLabels = scatter ? [] : spreadLabels(lines.map((line) => line.points.at(-1).y), namedEnds ? 32 : 15, frame.top, frame.bottom - (namedEnds ? 16 : 0));
   const tip = (index) => ({ title: rows[index].label, content: <SeriesTip spec={spec} values={rows[index].values} copy={copy} /> });
   const hit = (index) => ({
     className: 'assistant-chart-hit',
-    onMouseEnter: () => setHovered(index),
+    onMouseEnter: () => setHovered(roving.keys[index]),
     onMouseLeave: () => setHovered(null)
   });
   return <div className="assistant-chart-stacked" ref={ref}>
     {legend && <ul className="assistant-chart-series-legend" aria-hidden="true">
-      {names.map((name, j) => <li key={name}><Swatch index={j} label={name} dashed={progress && j === 1} /><span>{name}</span></li>)}
+      {names.map((name, j) => <li key={name}><Swatch index={j} label={name} dashed={j > 0} /><span>{name}</span></li>)}
     </ul>}
-    <svg viewBox={`0 0 ${width} ${PLOT.height}`} aria-hidden="true" focusable="false" className="assistant-chart-plot">
+    <svg viewBox={`0 0 ${width} ${PLOT.height}`} aria-hidden="true" focusable="false" className="assistant-chart-plot" style={{ minWidth: width }}>
       {guides.map((guide, index) => <g key={guide.value} className={index ? 'assistant-chart-guide' : 'assistant-chart-guide is-base'}>
         <line x1={frame.left} x2={frame.right} y1={guide.y} y2={guide.y} />
         <text x={frame.left - 8} y={guide.y + 4} textAnchor="end">{number(guide.value)}</text>
       </g>)}
       {scatter ? <>
         <text className="assistant-chart-axis-name" x="0" y="11">{names[1]}{names[2] ? ` · ${locale === 'en' ? 'size' : 'alan'}: ${names[2]}` : ''}</text>
-        {columns.map((column, index) => index > 0 && index < columns.length - 1
+        {columns.map((column, index) => index > 0 && index < columns.length - 1 && column.x + textWidth(number(column.value)) / 2 + 10 < frame.right - textWidth(names[0] + " · " + number(columns.at(-1).value))
           && <text key={column.value} x={column.x} y={PLOT.height - 6} textAnchor="middle">{number(column.value)}</text>)}
         <text className="assistant-chart-axis-name" x={frame.right} y={PLOT.height - 6} textAnchor="end">{names[0]} · {number(columns.at(-1).value)}</text>
         {points.map(({ x, y, radius }, i) => <g key={roving.keys[i]} className={`${series(0)}${active === i ? ' is-active' : ''}`}>
@@ -406,7 +411,7 @@ function SeriesPlot({ spec: source, copy }) {
             ? <path className="assistant-chart-empty-dot" d={`M${x - 4},${y}h8m-4,-4v8`} strokeWidth={active === i ? 2.5 : 1.5} />
             : <circle className="assistant-chart-dot" cx={x} cy={y} r={radius} />}
         </g>)}
-        <PointNames rows={rows} points={points} width={width} active={active} />
+        <PointNames rows={rows} points={points} leftEdge={frame.left} width={width} active={active} />
         {points.map(({ x, y, radius }, i) => <Tooltip key={roving.keys[i]} asChild {...tip(i)}>
           <path {...hit(i)} d={hitDisc(x, y, Math.max(radius, 12))} />
         </Tooltip>)}
@@ -416,7 +421,7 @@ function SeriesPlot({ spec: source, copy }) {
         {lines.map(({ name, points: markers, path }, j) => (
           <g key={name} className={series(j, name)}>
             {type === 'area' && <polygon points={`${frame.left},${frame.bottom} ${path} ${frame.right},${frame.bottom}`} />}
-            {markers.length > 1 && <polyline className="assistant-chart-line-path" points={path} strokeDasharray={progress && j === 1 ? '6 4' : undefined} />}
+            {markers.length > 1 && <polyline className="assistant-chart-line-path" points={path} strokeDasharray={j > 0 ? (j === 1 ? '6 4' : [j + 1, 3, 1, 3].join(' ')) : undefined} />}
             {markers.map(({ x, y }, i) => (roomy || active === i || i === markers.length - 1) && <circle key={roving.keys[i]} className="assistant-chart-dot" cx={x} cy={y}
               r={progress && j === 0 && items[i].values[0] === items[i].values[1] ? 6 : active === i ? 5 : 3.5} />)}
           </g>
@@ -435,7 +440,7 @@ function SeriesPlot({ spec: source, copy }) {
     </svg>
     <details className="assistant-chart-data">
       <summary>{copy.table}</summary>
-      <SeriesTable spec={spec} rows={rows} roving={roving} onHover={setHovered} onFocusChange={setFocused} />
+      <SeriesTable spec={spec} rows={rows} roving={roving} onHover={(index) => setHovered(index == null ? null : roving.keys[index])} onFocusChange={setFocused} />
     </details>
   </div>;
 }
@@ -444,13 +449,13 @@ const hitDisc = (x, y, radius) => `M${x - radius},${y}a${radius},${radius} 0 1 0
 const clip = (text, width) => (textWidth(text) <= width + 1 ? text : `${text.slice(0, Math.max(1, Math.floor(width / 6.8) - 1))}…`);
 
 /** Nokta adları: başka ad ya da noktayla çakışmayan yere yazılır; yer yoksa ad ipucunda ve tablodadır. */
-function PointNames({ rows, points, width, active }) {
+function PointNames({ rows, points, leftEdge, width, active }) {
   const taken = points.map(({ x, y, radius }) => ({ left: x - radius, right: x + radius, top: y - radius, bottom: y + radius }));
   return points.map(({ x, y, radius }, index) => {
     const text = clip(rows[index].label, 150);
     const size = textWidth(text);
     const free = [x + radius + 6, x - radius - 6 - size].map((left) => ({ left, right: left + size, top: y - 7, bottom: y + 7 }))
-      .find((box) => box.left >= 0 && box.right <= width && taken.every((other, position) => position === index
+      .find((box) => box.left >= leftEdge && box.right <= width && taken.every((other, position) => position === index
         || box.left >= other.right || box.right <= other.left || box.top >= other.bottom || box.bottom <= other.top));
     if (!free) return null;
     taken.push(free);

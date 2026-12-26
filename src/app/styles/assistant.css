@@ -5,7 +5,7 @@
 
    Bilgin'in iki yeri vardır; ikisi de kipsizdir ve aynı düğümdür:
    - `is-page`: içerik alanının tamamı. Okuma sütunu ortadadır.
-   - `is-dock`: 1280 px ve üstünde içeriğin yanında bir sütun; daha dar ekranda
+   - `is-dock`: 1240 px ve üstü çalışma alanında içeriğin yanında bir sütun; daha dar alanda
      içeriğin üstünde, sağa yaslı bir yüzey (`--z-assistant`: açılır panellerin,
      görev penceresinin ve kipli pencerelerin altında).
    Telefonda yalnız sayfa vardır (components/shell/assistantPlace.js).
@@ -35,26 +35,31 @@
 }
 
 /* Yan sütuna yer olmayan ekranda dok içeriğin üstünde durur; içerik daralmaz. */
-@media (max-width: 1279.98px) {
+[data-assistant="yan"] .main-body { position: relative; container: calisma / inline-size; }
+
+@container calisma (width < 1240px) {
   .rota-assistant.is-dock {
-    position: fixed;
-    top: var(--topbar-actual-h, var(--topbar-h));
+    position: absolute;
+    top: 0;
     right: 0;
     bottom: 0;
     z-index: var(--z-assistant);
-    width: min(440px, calc(var(--app-viewport-w, 100vw) - 96px));
+    width: min(440px, 100cqw, calc(var(--app-viewport-w, 100vw) - 240px));
     box-shadow: var(--shadow-lg);
     animation: rota-assistant-in .2s cubic-bezier(.2, .8, .2, 1);
   }
 }
 
 /* Sayfa: içerik ortadaki okuma sütunundadır, kaydırma çubuğu kenarda kalır. */
-.rota-assistant.is-page { flex: 1 1 auto; }
+@media screen {
+  .rota-assistant.is-page { position: absolute; inset: 0; }
+}
 
 /* Konuşmanın sütunu. Başlık ve yazma alanı sığmadığında sütun kayar; konuşma
    alanı sıfırlanmaz. Okuma sütununun payı yüzdedir: kap birimi (cqw) uzun
    konuşmanın bütün biçimlerini her tuş vuruşunda yeniden hesaplatır. */
 .rota-assistant-main {
+  container: rota-assistant / inline-size;
   --gutter: max(16px, calc((100% - var(--reading-column, 760px)) / 2));
   flex: 1 1 0;
   display: flex;
@@ -115,7 +120,6 @@
    Yerleşim gövdenin genişliğine bakar: dok, dar sayfa ve telefon aynı kuralları
    kullanır. Yazma alanı aynı nedenle kabın dışındadır. */
 .rota-assistant-body {
-  container: rota-assistant / inline-size;
   position: relative;
   flex: 1 1 auto;
   display: flex;
@@ -267,11 +271,13 @@
   .rota-assistant-suggestions { margin-top: 8px; padding-bottom: 12px; }
 }
 /* Yatay telefonda taş metnin yanına geçer; küçülen çizimde yazılar okunur boyda kalır. */
-@media (max-height: 520px) and (min-width: 640px) {
+@media (height <= 520px) {
+  @container rota-assistant (width >= 580px) {
   .rota-assistant-welcome { grid-template-columns: minmax(0, 1fr) 230px; gap: 12px; }
   .rota-week { max-height: 176px; }
-  .rota-week-count { font-size: 23px; }
-  .rota-week-label { font-size: 21px; }
+  .rota-week-count { font-size: 21px; }
+  .rota-week-label { font-size: 18px; }
+  }
 }
 
 /* ── Konuşma geçmişi ───────────────────────────────────────────── */
@@ -445,7 +451,7 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 .rota-assistant-sources > li { padding: 12px 0; border-top: 1px solid var(--border); }
 .rota-assistant-sources strong { display: block; margin-bottom: 6px; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
 .rota-source-facts.ice-facts { margin: 0; font-size: 13px; }
-.rota-source-facts dt { color: var(--text-dim); }
+.rota-source-facts dt { min-width: 0; overflow-wrap: anywhere; color: var(--text-dim); }
 .rota-source + .rota-source { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .rota-source > strong { display: block; margin-bottom: 4px; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
 /* Yanıttaki kaynak numarası: kartı kendi yanında açar. */
@@ -540,6 +546,12 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 }
 .rota-composer-options > svg { flex: 0 0 auto; color: var(--text-dim); }
 .rota-composer-options > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rota-composer-options[data-consent] > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+  color: var(--selection-ink);
+}
 .rota-composer-options:is(:hover, [aria-expanded="true"]):not(:disabled) { background: var(--bg-hover); color: var(--text); }
 .rota-composer-options:disabled { cursor: default; }
 .rota-composer-options:disabled > svg:last-child { visibility: hidden; }
@@ -754,7 +766,7 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
   transform-origin: left center;
   animation: assistant-chart-grow .45s cubic-bezier(.2, .8, .2, 1);
 }
-.assistant-chart-stacked { display: grid; gap: 10px; min-width: 0; }
+.assistant-chart-stacked { display: grid; grid-template-columns: minmax(0, 1fr); overflow-x: auto; gap: 10px; min-width: 0; }
 .assistant-chart-series-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--text-muted); }
 .assistant-chart-series-legend > li { display: inline-flex; align-items: center; gap: 7px; }
 .assistant-chart-stack { flex: 0 0 calc(var(--chart-ratio) * (100% - var(--value-width) - 8px)); display: flex; height: 18px; }
@@ -763,7 +775,7 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 .assistant-chart-stack-part:last-child { border-radius: 0 3px 3px 0; }
 
 /* Sütun: ad altta, değer sütunun üstünde. Sütunlar okunur kalır; sığmayan grafik kendi içinde kayar. */
-.assistant-chart:is(.is-column, .is-stackedColumn, .is-percentColumn) .assistant-chart-bars { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(56px, 1fr); column-gap: 4px; overflow-x: auto; }
+.assistant-chart:is(.is-column, .is-stackedColumn, .is-percentColumn) .assistant-chart-bars { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(max(56px, var(--value-width) + 12px), 1fr); column-gap: 4px; overflow-x: auto; }
 .assistant-chart:is(.is-column, .is-stackedColumn, .is-percentColumn) .assistant-chart-bars > li { display: block; grid-column: auto; }
 .assistant-chart:is(.is-column, .is-stackedColumn, .is-percentColumn) .assistant-chart-row { display: flex; flex-direction: column-reverse; justify-content: flex-end; align-items: stretch; gap: 6px; padding: 4px 2px; }
 .assistant-chart:is(.is-column, .is-stackedColumn, .is-percentColumn) .assistant-chart-label { -webkit-line-clamp: 3; font-size: 12.5px; text-align: center; }
@@ -832,7 +844,7 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 /* Takvim: ad, ortak ölçekte yer, tarih. Bugün turuncu çizgidir. */
 .assistant-chart-dates { position: relative; display: grid; grid-template-columns: fit-content(36%) minmax(72px, 1fr) max-content; }
 .assistant-chart-date-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; column-gap: 14px; min-height: 30px; }
-.assistant-chart-date-row .assistant-chart-label { text-align: right; }
+.assistant-chart-date-row .assistant-chart-label { display: block; text-align: right; }
 .assistant-chart-date { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .assistant-chart-track { position: relative; align-self: stretch; }
 .assistant-chart-track::before { content: ''; position: absolute; inset: 50% 0 auto; border-top: 1px solid var(--border); }
@@ -865,7 +877,9 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
   .assistant-chart-row { row-gap: 2px; }
   .assistant-chart-row .assistant-chart-label { text-align: left; }
   .assistant-chart-donut { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 14px; }
-  .assistant-chart-legend { width: 100%; grid-template-columns: auto minmax(0, 1fr) auto minmax(5ch, max-content); }
+  .assistant-chart-legend { width: 100%; grid-template-columns: auto minmax(0, 1fr) auto; }
+  .assistant-chart-legend-item .assistant-chart-label { grid-column: 2 / -1; }
+  .assistant-chart-legend-item .assistant-chart-value { grid-column: 2; }
 }
 
 /* Dokunmatik ekranda denetimler parmakla rahat seçilecek büyüklüktedir. */
@@ -895,6 +909,14 @@ body.high-contrast .assistant-md .assistant-md-note { color: var(--text); }
 /* Zorlanmış renk kipinde (Windows yüksek karşıtlık) cam yüzey düz zemine iner. */
 @media (forced-colors: active) {
   .rota-assistant { background: Canvas; }
+  .rota-week .rota-week-face .rota-week-label { forced-color-adjust: none; fill: CanvasText; }
+  .assistant-chart-dates.has-today .assistant-chart-track::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: calc(var(--today) * 1%);
+    border-left: 2px solid CanvasText;
+  }
   .rota-assistant-composer-box { backdrop-filter: none; background: Canvas; }
   .assistant-md-cite { outline: 1px solid ButtonText; }
   .assistant-md blockquote.assistant-md-callout,

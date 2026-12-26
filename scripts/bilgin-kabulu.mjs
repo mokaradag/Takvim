@@ -29,6 +29,7 @@ const GRAFIKLER = [
   { type: 'percentColumn', title: 'Pay sütunu', series: ['Açık', 'Geciken', 'Biten'], items: seriler(['Yazılım', 10, 20, 30], ['Altyapı', 10, 30, 5]) },
   { type: 'line', title: 'Aylık tamamlanan', items: degerler(['Tem 2026', 3], ['Ağu 2026', 5], ['Eyl 2026', 9], ['Eki 2026', 7]) },
   { type: 'multiLine', title: 'Açılan ve kapanan', series: ['Açılan görev', 'Kapanan görev'], items: seriler(...dizi(24, (i) => [`${i + 1}. hafta`, 20 + (i % 7), 18 + (i % 5)])) },
+  { type: 'burndown', title: 'Kalan görevler', series: ['Planlanan', 'Gerçekleşen'], items: seriler(['2026-10-01', 14, 14], ['2026-10-09', 10, 11], ['2026-10-23', 5, 9], ['2026-11-04', 0, 5]) },
   { type: 'burnup', title: 'Planlanan ve gerçekleşen', series: ['Planlanan', 'Gerçekleşen'], items: seriler(['2026-10-01', 0, 0], ['2026-10-09', 4, 3], ['2026-10-23', 9, 5], ['2026-11-04', 14, 9]) },
   { type: 'area', title: 'Biten iş', series: ['Biten'], items: seriler(['29–31 Ekim 2026 (kısmi)', 4], ['Kasım 2026', 12], ['1–3 Aralık 2026 (kısmi)', 2]) },
   { type: 'scatter', title: 'Açık ve geciken', series: ['Açık görev', 'Geciken görev'], items: seriler(['Yazılım', 33, 12], ['Altyapı', 28, 12], ['Proje Yönetimi', 2, 0], [UZUN, 30, 2]) },
@@ -106,7 +107,10 @@ async function sentetikBilgin(page) {
             if (adim.kapi) await kapi(adim.kapi).soz;
             if (adim.kabul) olay('accepted', { v: 1, conversation, userMessage, mode: istek.mode, replay: false, context: { trimmed: false, omittedMessages: 0 }, rotaData: adim.rota !== false });
             if (adim.durum) olay('status', adim.durum);
-            for (const parca of adim.metin ? adim.metin.match(new RegExp(`[\\s\\S]{1,${adim.parca || 1e6}}`, 'gu')) : []) {
+            const harfler = Array.from(adim.metin || '');
+            const boy = Math.max(1, adim.parca || harfler.length);
+            for (let i = 0; i < harfler.length; i += boy) {
+              const parca = harfler.slice(i, i + boy).join('');
               metin += parca;
               olay('delta', { text: parca });
               if (adim.ara) await new Promise((tamam) => setTimeout(tamam, adim.ara));
@@ -309,8 +313,10 @@ export async function bilginYerlesimi(page) {
   await gecmisiGoster(page);
   await yerlesimSaglam(page, 'Geçmiş');
   await konusmaAc(page, 1);
+  assert.equal(await page.locator('figure.assistant-chart').count(), GRAFIKLER.length, 'Yığılmış çubuk dışındaki bütün grafikler çizilmeli');
   await yerlesimSaglam(page, 'Bütün grafikler');
   await konusmaAc(page, 0);
+  assert.equal(await page.locator('figure.assistant-chart.is-stacked').count(), 1);
   await yerlesimSaglam(page, 'Yanıt');
   const numara = page.locator('.assistant-md-cite').first();
   await numara.scrollIntoViewIfNeeded();
@@ -340,7 +346,7 @@ export async function bilginDavranisi(page) {
   const boyut = page.viewportSize();
   await page.setViewportSize({ width: 700, height: 800 });
   await page.setViewportSize(boyut);
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('ControlOrMeta+k');
   await page.locator('.cmd-input').fill('gant');
   await page.locator('.cmd-row').first().waitFor();
   await page.keyboard.press('Escape');
@@ -388,8 +394,10 @@ export async function bilginDavranisi(page) {
   await sor(page, 'Geç gelen yanıt', [kabul, { kapi: 'gec' }, { metin: 'Bu yanıt geç geldi.' }, bitti]);
   await sonYanit(page).waitFor();
   await konusmaAc(page, 0);
+  const geciken = page.locator('.rota-assistant-history-open', { hasText: 'Geç gelen yanıt' });
+  await geciken.getByText('Yanıt hazırlanıyor').waitFor({ state: 'attached' });
   await page.evaluate(() => window.__ac('gec'));
-  await page.waitForFunction(() => /yanıt hazır|^Bilgin$/u.test(document.querySelector('.assistant-launcher').getAttribute('aria-label') || document.querySelector('.assistant-launcher').textContent));
+  await geciken.getByText('Yanıt hazırlanıyor').waitFor({ state: 'detached' });
   assert.doesNotMatch(await page.locator('.rota-assistant-thread').innerText(), /geç geldi/u);
   await page.locator('.rota-assistant-history-open', { hasText: 'Geç gelen yanıt' }).click();
   await sonYanit(page).getByText('Bu yanıt geç geldi.').waitFor();

@@ -228,10 +228,10 @@ test("Rota AI açıkken başlatıcı görünür ve paneli açar", (t) => {
 
 test("arama asistanı yalnızca açıkken sunar; soru yazma alanına taşınır, gönderilmez", () => {
   const shell = read('src/components/shell/AppShell.jsx');
-  assert.match(shell, /onOpenAssistant=\{assistantEnabled \? openAssistant : null\}/);
+  assert.match(shell, /onOpenAssistant=\{assistantEnabled && session\?\.dataMode === 'actual' \? openAssistant : null\}/);
   // Arama sonuç listesi geri çağrının kimliğine bakar: çağrı her çizimde değişmeyecek
   // biçimde saklanır. Kaydedilmemiş görev varsa Bilgin açılmaz.
-  assert.match(shell, /const openAssistant = useCallback\(async \(draft = ''\) => \{\s*if \(!confirmTaskLeave\(\)\) return;\s*const result = await closeTask\(\{ keepOnFailure: true \}\);\s*if \(result\?\.ok === false\) return;\s*setAssistantOpen\(true\);[\s\S]*?\}, \[closeTask, confirmTaskLeave\]\);/);
+  assert.match(shell, /const openAssistant = useCallback\(async \(draft = '', signal\)[\s\S]*?if \(!confirmTaskLeave\(\)\) return false;[\s\S]*?await closeTask\(\{ keepOnFailure: true \}\);[\s\S]*?result\?\.ok === false \|\| signal\?\.aborted \|\| intent !== openIntent.current\) return false;[\s\S]*?setAssistantOpen\(true\);/);
   const palette = read('src/components/shell/CommandPalette.jsx');
   assert.match(palette, /if \(onOpenAssistant\) all\.push\(\{ kind: 'ask'/);
   assert.match(palette, /\}, \[query, pages, taskRows, oldTasks\?\.count, oldTasks\?\.load, onOpenAssistant, onNewTask\]\);/);
