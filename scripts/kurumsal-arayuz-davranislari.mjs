@@ -987,14 +987,15 @@ export async function kisaBilgin(page) {
   await page.waitForFunction(() => !document.querySelector('.rota-assistant-answer[aria-busy]'));
   await panel.locator('textarea').fill('İkinci sentetik ileti\n'.repeat(8).trim());
   await kareyiBekle(page);
-  assert.ok(await panel.evaluate((el) => el.scrollHeight > el.clientHeight), 'Kısa Bilgin panelinde yazma alanı alt kenarı aşmalı.');
+  const sutun = panel.locator('.rota-assistant-main');
+  assert.ok(await sutun.evaluate((el) => el.scrollHeight > el.clientHeight), 'Kısa Bilgin panelinde yazma alanı alt kenarı aşmalı.');
   await thread.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-  await panel.evaluate((el) => { el.scrollTop = 0; });
+  await sutun.evaluate((el) => { el.scrollTop = 0; });
   const nokta = await isaretciNoktasi(thread);
   assert.ok(nokta, 'Konuşma akışı görünür olmalı.');
   await page.mouse.move(nokta.x, nokta.y);
   await page.mouse.wheel(0, 350);
-  await page.waitForFunction(() => document.querySelector('.rota-assistant').scrollTop > 0);
+  await page.waitForFunction(() => document.querySelector('.rota-assistant-main').scrollTop > 0);
   const gonderNoktasi = await isaretciNoktasi(gonder);
   assert.ok(gonderNoktasi, 'Konuşmanın sınırındaki tekerlek girdisi Gönder düğmesini göstermeli.');
   const [ikinci] = await Promise.all([istekBekle(), page.mouse.click(gonderNoktasi.x, gonderNoktasi.y)]);
