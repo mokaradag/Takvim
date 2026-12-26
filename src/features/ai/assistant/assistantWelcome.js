@@ -96,6 +96,8 @@ function questionsFor(audience, viewer) {
 
 const day = (value, options) => value.toLocaleDateString('tr-TR', options);
 const FULL_DAY = { day: 'numeric', month: 'long', year: 'numeric' };
+const DAY_AND_MONTH = { day: 'numeric', month: 'long' };
+const WEEKDAY = { weekday: 'long' };
 const lower = (text) => text.toLocaleLowerCase('tr');
 
 /** Yüzün tonu: sayının en yoğun döneme oranı; küçük sayılar koyu görünmesin diye ölçek en az dörttür. */
@@ -130,13 +132,15 @@ function dayWelcome(audience, open, today) {
   const mine = audience === 'member';
   const faces = withTones(due.map((count, index) => {
     const date = addDays(today, index);
-    const when = index ? `${day(date, FULL_DAY)} ${day(date, { weekday: 'long' })} günü` : mine ? 'Bugün' : 'bugün';
+    const weekday = day(date, WEEKDAY);
+    const when = index ? `${day(date, FULL_DAY)} ${weekday} günü` : mine ? 'Bugün' : 'bugün';
+    const load = `${day(date, { ...DAY_AND_MONTH, ...WEEKDAY })}: ${count ? `${count} teslim` : 'teslim yok'}`;
     return {
       key: index,
       count,
       label: index ? day(date, { weekday: 'short' }) : 'Bugün',
-      name: `${index ? '' : 'Bugün, '}${day(date, { day: 'numeric', month: 'long', weekday: 'long' })}: ${count ? `${count} teslim` : 'teslim yok'}`,
-      word: index ? lower(day(date, { weekday: 'long' })) : 'bugün',
+      name: index ? load : `Bugün, ${load}`,
+      word: index ? lower(weekday) : 'bugün',
       question: `${words.whose}${when} termini olan ${mine ? 'görevlerim' : 'görevleri'} hangileri?`
     };
   }));
@@ -169,7 +173,7 @@ function weekCounts(open, first) {
 /** Bir haftanın yüzü. Standart kilometre taşı okuması termini süzer: yalnız planlanan taş kendi ölçütüyle sorulur. */
 function weekFace(start, index, { count, plannedOnly, unit, nouns }) {
   const timing = plannedOnly ? 'planlanan ve termini olmayan' : 'termini olan';
-  const word = index ? `${day(start, { day: 'numeric', month: 'long' })} haftası` : 'bu hafta';
+  const word = index ? `${day(start, DAY_AND_MONTH)} haftası` : 'bu hafta';
   const amount = count ? `${count} ${timing} ${unit}` : `${unit} yok`;
   const when = index ? `${day(start, FULL_DAY)} ile ${day(addDays(start, 6), FULL_DAY)} arasında` : 'Bu hafta';
   return {

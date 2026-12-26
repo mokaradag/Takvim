@@ -180,6 +180,7 @@
 
 .rota-assistant-body > .rota-assistant-notice,
 .rota-assistant-body > [role="alert"]:not(.rota-assistant-scroll) { margin-inline: var(--gutter); }
+
 .rota-assistant-scroll {
   position: relative;
   flex: 1 1 auto;
@@ -191,6 +192,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+
 .rota-assistant-state {
   display: flex;
   align-items: center;
@@ -202,10 +204,12 @@
 }
 
 /* ── Bildirim kutusu (hata, uyarı, açıklama) ───────────────────── */
+
 /* Metin tema metin renklerindedir; ton yalnızca simge ve kenarda görünür:
    iki temada ve yüksek karşıtlıkta okunurluk korunur. */
 .rota-assistant-notice {
   --notice-accent: var(--text-dim);
+
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 4px 10px;
@@ -219,10 +223,32 @@
 .rota-assistant-scroll > .rota-assistant-notice:first-child { margin-top: 0; }
 .rota-assistant-notice.is-warn { --notice-accent: var(--c-amber); }
 .rota-assistant-notice.is-fail { --notice-accent: var(--status-overdue); }
-.rota-assistant-notice > svg { margin-top: 2px; color: var(--notice-accent); }
-.rota-assistant-notice-copy strong { display: block; color: var(--text); font-size: 12.5px; }
-.rota-assistant-notice-copy p { margin: 2px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
-.rota-assistant-notice-actions { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+.rota-assistant-notice > svg {
+  margin-top: 2px;
+  color: var(--notice-accent);
+}
+
+.rota-assistant-notice-copy strong {
+  display: block;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.rota-assistant-notice-copy p {
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.rota-assistant-notice-actions {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
 
 /* ── Karşılama ─────────────────────────────────────────────────── */
 

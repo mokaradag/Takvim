@@ -180,7 +180,12 @@ function answerState(answer, reconciling) {
   const failure = status === 'unanswered' ? UNANSWERED_NOTICE : answer?.error;
   const partial = hasText && ['stopped', 'interrupted', 'failed'].includes(status);
   const notice = Boolean(failure) && !active && !reconciling;
-  return { status, active, complete, hasText, partial, failure, notice };
+  return { status, active, complete, hasText, partial, failure, notice, unfinished: unfinishedNote({ reconciling, partial, notice }) };
+}
+
+function unfinishedNote({ reconciling, partial, notice }) {
+  if (reconciling) return 'Yanıtın sonucu kontrol ediliyor; tamamlanmış yanıt sunucuda kaydedilmiş olabilir.';
+  return partial && !notice ? 'Yanıtın bu bölümü tamamlanmadı.' : null;
 }
 
 export function UserMessage({ content, contextTrimmed }) {
@@ -212,7 +217,7 @@ function AnswerText({ answer, arriving, complete }) {
 /** Tek tur: kullanıcı iletisi ve yanıtın o anki durumu. */
 export function AssistantTurn({ turn, phase = null, topic = null, startedAt = null, canRetry = false, reconciling = false, onRetry, onAction }) {
   const { user, answer } = turn;
-  const { status, active, complete, hasText, partial, failure, notice } = answerState(answer, reconciling);
+  const { status, active, complete, hasText, partial, failure, notice, unfinished } = answerState(answer, reconciling);
   // Yanıt bu görünüm açıkken hazırlandı mı? Metin ve tamamlanma aynı anda gelse de bilinir.
   const [prepared, setPrepared] = useState(active);
   if (active && !prepared) setPrepared(true);
@@ -222,13 +227,7 @@ export function AssistantTurn({ turn, phase = null, topic = null, startedAt = nu
       <div className={`rota-assistant-answer is-${status}`} aria-busy={active || undefined}>
         <span className="sr-only">Bilgin: </span>
         {hasText && <AnswerText answer={answer} arriving={prepared} complete={complete} />}
-        {(reconciling || (partial && !notice)) && (
-          <p className="rota-assistant-partial-note">
-            {reconciling
-              ? 'Yanıtın sonucu kontrol ediliyor; tamamlanmış yanıt sunucuda kaydedilmiş olabilir.'
-              : 'Yanıtın bu bölümü tamamlanmadı.'}
-          </p>
-        )}
+        {unfinished && <p className="rota-assistant-partial-note">{unfinished}</p>}
         {(active || complete) && <AnswerFoot answer={answer} active={active} phase={phase} topic={topic} startedAt={startedAt} />}
         {notice && (
           <AnswerNotice

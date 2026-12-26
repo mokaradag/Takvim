@@ -11,8 +11,9 @@ import { escapeXml } from '../xlsx/xlsxWorkbook.js';
 
 export const DOCX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-const WORD_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 const OFFICE_RELATION = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const PACKAGE = 'http://schemas.openxmlformats.org/package/2006';
+const WORD_NS = { 'xmlns:w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'xmlns:r': OFFICE_RELATION };
 const WORD_CONTENT = 'application/vnd.openxmlformats-officedocument.wordprocessingml';
 const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
@@ -20,41 +21,55 @@ const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const TEXT_WIDTH = 9638;
 const MAX_LIST_LEVEL = 8;
 const INDENT = 360;
+const RULE_COLOR = 'D3D9E3';
+
+/** Tek XML öğesi. Öznitelik değerleri her zaman kaçışlı yazılır; içerik hazır XML'dir ve yoksa öğe kendini kapatır. */
+function tag(name, attributes, ...content) {
+  const opening = [name, ...Object.entries(attributes || {}).map(([key, value]) => [key, '="', escapeXml(value), '"'].join(''))].join(' ');
+  return content.length ? ['<', opening, '>', ...content.flat(), '</', name, '>'].join('') : ['<', opening, '/>'].join('');
+}
+
+/** Tek değerli biçim öğesi. */
+const val = (name, value) => tag(name, { 'w:val': value });
+const styled = (name, content) => (content ? tag(name, null, content) : '');
 
 /* ── Satır içi ─────────────────────────────────────────────────── */
 
+const font = (name) => tag('w:rFonts', { 'w:ascii': name, 'w:hAnsi': name, 'w:cs': name });
+const CODE_FONT = font('Consolas');
+
 /** Sıra, biçim şemasının beklediği sıradır. */
 const RUN_PROPERTIES = [
-  ['code', '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/>'],
-  ['strong', '<w:b/>'],
-  ['em', '<w:i/>'],
-  ['del', '<w:strike/>'],
-  ['link', '<w:color w:val="1F5AA6"/><w:u w:val="single"/>'],
-  ['sup', '<w:vertAlign w:val="superscript"/>']
+  ['code', CODE_FONT],
+  ['strong', tag('w:b')],
+  ['em', tag('w:i')],
+  ['del', tag('w:strike')],
+  ['link', val('w:color', '1F5AA6') + val('w:u', 'single')],
+  ['sup', val('w:vertAlign', 'superscript')]
 ];
 
 function run(text, marks) {
   const properties = RUN_PROPERTIES.filter(([mark]) => marks.includes(mark)).map(([, xml]) => xml).join('');
-  const lines = String(text ?? '').split('\n').map((line) => `<w:t xml:space="preserve">${escapeXml(line)}</w:t>`);
-  return `<w:r>${properties && `<w:rPr>${properties}</w:rPr>`}${lines.join('<w:br/>')}</w:r>`;
+  const lines = String(text ?? '').split('\n').map((line) => tag('w:t', { 'xml:space': 'preserve' }, escapeXml(line)));
+  return tag('w:r', null, styled('w:rPr', properties), lines.join(tag('w:br')));
 }
 
 function inline(nodes = [], context, marks = []) {
   return nodes.map((node) => {
-    if (node.type === 'break') return '<w:r><w:br/></w:r>';
+    if (node.type === 'break') return tag('w:r', null, tag('w:br'));
     if (node.type === 'text') return run(node.value, marks);
     if (node.type === 'code') return run(node.value, [...marks, 'code']);
     const content = inline(node.children, context, [...marks, node.type]);
     if (node.type !== 'link') return content;
     context.links.push(node.href);
-    return `<w:hyperlink r:id="baglanti${context.links.length}">${content}</w:hyperlink>`;
+    return tag('w:hyperlink', { 'r:id': `baglanti${context.links.length}` }, content);
   }).join('');
 }
 
 /* ── Bloklar ───────────────────────────────────────────────────── */
 
-const paragraph = (style, content, properties = '') => `<w:p><w:pPr><w:pStyle w:val="${style}"/>${properties}</w:pPr>${content}</w:p>`;
-const indent = (level) => (level ? `<w:ind w:left="${level * INDENT}"/>` : '');
+const paragraph = (style, content, properties = '') => tag('w:p', null, tag('w:pPr', null, val('w:pStyle', style), properties), content);
+const indent = (level) => (level ? tag('w:ind', { 'w:left': level * INDENT }) : '');
 
 /** Sütunun payı en uzun hücresine göredir; çok uzun metin öbür sütunları ezmez. */
 function columnWidths(rows, columns) {
@@ -64,33 +79,39 @@ function columnWidths(rows, columns) {
   return weights.map((weight) => Math.floor((weight / total) * TEXT_WIDTH));
 }
 
+const TWIPS = 'dxa';
+const size = (name, width) => tag(name, { 'w:w': width, 'w:type': TWIPS });
+const RIGHT = val('w:jc', 'right');
+
 function tableRow(cells, { widths, align, context, style, properties = '' }) {
-  const content = widths.map((width, index) => {
-    const justify = align[index] === 'right' ? '<w:jc w:val="right"/>' : '';
-    return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>${paragraph(style, inline(cells[index], context), justify)}</w:tc>`;
-  });
-  return `<w:tr><w:trPr><w:cantSplit/>${properties}</w:trPr>${content.join('')}</w:tr>`;
+  const content = widths.map((width, index) => tag('w:tc', null,
+    tag('w:tcPr', null, size('w:tcW', width), val('w:vAlign', 'center')),
+    paragraph(style, inline(cells[index], context), align[index] === 'right' ? RIGHT : '')));
+  return tag('w:tr', null, tag('w:trPr', null, tag('w:cantSplit'), properties), content);
 }
+
+const line = (side, attributes) => tag(`w:${side}`, { 'w:val': 'single', ...attributes });
 
 /** Tablodan sonra her zaman bir paragraf gelir: art arda iki tablo Word’de tek tabloya dönüşmez. */
 function table({ header = null, rows, align = [] }, context) {
   const all = header ? [header, ...rows] : rows;
   const widths = columnWidths(all, Math.max(...all.map((row) => row.length)));
-  const border = (side) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="D3D9E3"/>`;
+  const borders = ['top', 'bottom', 'insideH'].map((side) => line(side, { 'w:sz': 4, 'w:space': 0, 'w:color': RULE_COLOR }));
   const options = { widths, align, context };
-  return `<w:tbl><w:tblPr><w:tblW w:w="${TEXT_WIDTH}" w:type="dxa"/><w:tblBorders>${['top', 'bottom', 'insideH'].map(border).join('')}</w:tblBorders>`
-    + '<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="90" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr>'
-    + `<w:tblGrid>${widths.map((width) => `<w:gridCol w:w="${width}"/>`).join('')}</w:tblGrid>`
-    + (header ? tableRow(header, { ...options, style: 'TabloBasligi', properties: '<w:tblHeader/>' }) : '')
-    + rows.map((row) => tableRow(row, { ...options, style: 'Tablo' })).join('')
-    + `</w:tbl>${paragraph('Aralik', '')}`;
+  const properties = tag('w:tblPr', null, size('w:tblW', TEXT_WIDTH), tag('w:tblBorders', null, borders),
+    tag('w:tblLayout', { 'w:type': 'fixed' }), tag('w:tblCellMar', null, size('w:left', 90), size('w:right', 90)));
+  return tag('w:tbl', null,
+    properties,
+    tag('w:tblGrid', null, widths.map((width) => tag('w:gridCol', { 'w:w': width }))),
+    header ? tableRow(header, { ...options, style: 'TabloBasligi', properties: tag('w:tblHeader') }) : '',
+    rows.map((row) => tableRow(row, { ...options, style: 'Tablo' }))) + paragraph('Aralik', '');
 }
 
 function list(block, context, level, style) {
   const depth = Math.min(level, MAX_LIST_LEVEL);
   if (block.ordered) context.numberings.push({ depth, start: block.start ?? 1 });
   const id = block.ordered ? context.numberings.length + 1 : 1;
-  const marker = `<w:numPr><w:ilvl w:val="${depth}"/><w:numId w:val="${id}"/></w:numPr>`;
+  const marker = tag('w:numPr', null, val('w:ilvl', depth), val('w:numId', id));
   return block.items.map((item) => item.map((child, index) => {
     // İm yalnızca maddenin ilk paragrafındadır; devamı aynı girintide sürer.
     if (index === 0 && child.type === 'paragraph') return paragraph('Liste', inline(child.children, context), marker);
@@ -99,18 +120,21 @@ function list(block, context, level, style) {
   }).join('')).join('');
 }
 
-const BLOCKS = {
+const RULE = tag('w:pBdr', null, line('bottom', { 'w:sz': 4, 'w:space': 1, 'w:color': RULE_COLOR }));
+
+const BLOCKS = new Map(Object.entries({
   paragraph: (block, context, { level, style }) => paragraph(block.style || style || 'Normal', inline(block.children, context), indent(level)),
   heading: (block, context) => paragraph(`Heading${Math.min(Math.max(block.level, 1), 3)}`, inline(block.children, context)),
   code: (block, context, { level }) => paragraph('Kod', run(block.text, []), indent(level)),
-  rule: () => paragraph('Aralik', '', '<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" w:color="D3D9E3"/></w:pBdr>'),
+  rule: () => paragraph('Aralik', '', RULE),
   quote: (block, context, { level }) => renderBlocks(block.children, context, { level, style: 'Alinti' }),
   list: (block, context, { level, style }) => list(block, context, level, style),
   table: (block, context) => table(block, context)
-};
+}));
 
 function renderBlock(block, context, position) {
-  return BLOCKS[block.type]?.(block, context, position) || '';
+  const render = BLOCKS.get(block.type);
+  return render ? render(block, context, position) : '';
 }
 
 function renderBlocks(blocks, context, position = { level: 0, style: null }) {
@@ -120,51 +144,75 @@ function renderBlocks(blocks, context, position = { level: 0, style: null }) {
 /* ── Belgenin parçaları ────────────────────────────────────────── */
 
 function styleXml({ id, name, base = 'Normal', next = '', paragraphXml = '', runXml = '' }) {
-  return `<w:style w:type="paragraph"${id === 'Normal' ? ' w:default="1"' : ''} w:styleId="${id}"><w:name w:val="${name}"/>`
-    + `${id === 'Normal' ? '' : `<w:basedOn w:val="${base}"/>`}${next && `<w:next w:val="${next}"/>`}<w:qFormat/><w:pPr>${paragraphXml}</w:pPr><w:rPr>${runXml}</w:rPr></w:style>`;
+  const root = id === 'Normal';
+  return tag('w:style', { 'w:type': 'paragraph', ...(root ? { 'w:default': 1 } : {}), 'w:styleId': id },
+    val('w:name', name),
+    root ? '' : val('w:basedOn', base),
+    next && val('w:next', next),
+    tag('w:qFormat'),
+    tag('w:pPr', null, paragraphXml),
+    tag('w:rPr', null, runXml));
 }
 
-const heading = (level, size, before) => ({
-  id: `Heading${level}`, name: `heading ${level}`, next: 'Normal',
-  paragraphXml: `<w:keepNext/><w:keepLines/><w:spacing w:before="${before}" w:after="80"/><w:outlineLvl w:val="${level - 1}"/>`,
-  runXml: `<w:b/><w:color w:val="14233C"/><w:sz w:val="${size}"/>`
+const spacing = (values) => tag('w:spacing', Object.fromEntries(Object.entries(values).map(([key, value]) => [`w:${key}`, value])));
+const BOLD = tag('w:b');
+const KEEP_NEXT = tag('w:keepNext');
+const color = (value) => val('w:color', value);
+const points = (halves) => val('w:sz', halves);
+const INK = color('14233C');
+const MUTED = color('55627A');
+
+const heading = (level, halves, before) => ({
+  id: `Heading${level}`,
+  name: `heading ${level}`,
+  next: 'Normal',
+  paragraphXml: KEEP_NEXT + tag('w:keepLines') + spacing({ before, after: 80 }) + val('w:outlineLvl', level - 1),
+  runXml: BOLD + INK + points(halves)
 });
 
+const QUOTE_BAR = tag('w:pBdr', null, line('left', { 'w:sz': 12, 'w:space': 8, 'w:color': '9FB2CF' }));
+const CODE_SHADE = tag('w:shd', { 'w:val': 'clear', 'w:color': 'auto', 'w:fill': 'F3F5F9' });
+
 const STYLES = [
-  { id: 'Normal', name: 'Normal', paragraphXml: '<w:spacing w:after="120" w:line="276" w:lineRule="auto"/>' },
-  { id: 'Title', name: 'Title', next: 'Normal', paragraphXml: '<w:spacing w:after="60"/>', runXml: '<w:b/><w:color w:val="14233C"/><w:sz w:val="36"/>' },
+  { id: 'Normal', name: 'Normal', paragraphXml: spacing({ after: 120, line: 276, lineRule: 'auto' }) },
+  { id: 'Title', name: 'Title', next: 'Normal', paragraphXml: spacing({ after: 60 }), runXml: BOLD + INK + points(36) },
   heading(1, 28, 360),
   heading(2, 24, 240),
   heading(3, 22, 160),
-  { id: 'Soru', name: 'Soru', next: 'Normal', paragraphXml: '<w:keepNext/><w:spacing w:before="360"/><w:outlineLvl w:val="0"/>', runXml: '<w:b/>' },
-  { id: 'Not', name: 'Not', runXml: '<w:color w:val="55627A"/><w:sz w:val="19"/>' },
-  { id: 'Kaynak', name: 'Kaynak', paragraphXml: '<w:spacing w:after="20"/>', runXml: '<w:color w:val="55627A"/><w:sz w:val="18"/>' },
-  { id: 'Alinti', name: 'Alıntı', paragraphXml: '<w:pBdr><w:left w:val="single" w:sz="12" w:space="8" w:color="9FB2CF"/></w:pBdr>' },
-  { id: 'Liste', name: 'Liste', paragraphXml: '<w:spacing w:after="40"/>' },
-  { id: 'Kod', name: 'Kod', paragraphXml: '<w:shd w:val="clear" w:color="auto" w:fill="F3F5F9"/>', runXml: '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:sz w:val="19"/>' },
-  { id: 'Tablo', name: 'Tablo', paragraphXml: '<w:spacing w:before="50" w:after="50" w:line="240" w:lineRule="auto"/>', runXml: '<w:sz w:val="20"/>' },
-  { id: 'TabloBasligi', name: 'Tablo Başlığı', base: 'Tablo', paragraphXml: '<w:keepNext/>', runXml: '<w:b/><w:color w:val="55627A"/><w:sz w:val="18"/>' },
-  { id: 'Aralik', name: 'Aralık', paragraphXml: '<w:spacing w:after="60" w:line="120" w:lineRule="exact"/>' }
+  { id: 'Soru', name: 'Soru', next: 'Normal', paragraphXml: KEEP_NEXT + spacing({ before: 360 }) + val('w:outlineLvl', 0), runXml: BOLD },
+  { id: 'Not', name: 'Not', runXml: MUTED + points(19) },
+  { id: 'Kaynak', name: 'Kaynak', paragraphXml: spacing({ after: 20 }), runXml: MUTED + points(18) },
+  { id: 'Alinti', name: 'Alıntı', paragraphXml: QUOTE_BAR },
+  { id: 'Liste', name: 'Liste', paragraphXml: spacing({ after: 40 }) },
+  { id: 'Kod', name: 'Kod', paragraphXml: CODE_SHADE, runXml: CODE_FONT + points(19) },
+  { id: 'Tablo', name: 'Tablo', paragraphXml: spacing({ before: 50, after: 50, line: 240, lineRule: 'auto' }), runXml: points(20) },
+  { id: 'TabloBasligi', name: 'Tablo Başlığı', base: 'Tablo', paragraphXml: KEEP_NEXT, runXml: BOLD + MUTED + points(18) },
+  { id: 'Aralik', name: 'Aralık', paragraphXml: spacing({ after: 60, line: 120, lineRule: 'exact' }) }
 ];
 
-const stylesXml = () => `${XML_HEAD}<w:styles ${WORD_NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/>`
-  + '<w:color w:val="1D2A41"/><w:sz w:val="22"/><w:lang w:val="tr-TR"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>'
-  + `${STYLES.map(styleXml).join('')}</w:styles>`;
+function stylesXml() {
+  const run = tag('w:rPr', null, font('Calibri'), color('1D2A41'), points(22), val('w:lang', 'tr-TR'));
+  return XML_HEAD + tag('w:styles', WORD_NS, tag('w:docDefaults', null, tag('w:rPrDefault', null, run), tag('w:pPrDefault')), STYLES.map(styleXml));
+}
 
 /** 1: madde imi. Her sıralı liste kendi numarasını taşır; ikinci liste birincinin sayısından sürmez. */
 function numberingXml(numberings) {
-  const levels = (format, text) => Array.from({ length: MAX_LIST_LEVEL + 1 }, (_, level) => `<w:lvl w:ilvl="${level}"><w:start w:val="1"/><w:numFmt w:val="${format}"/>`
-    + `<w:lvlText w:val="${text(level)}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${(level + 1) * INDENT}" w:hanging="${INDENT}"/></w:pPr></w:lvl>`).join('');
-  return `${XML_HEAD}<w:numbering ${WORD_NS}>`
-    + `<w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/>${levels('bullet', () => '•')}</w:abstractNum>`
-    + `<w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="hybridMultilevel"/>${levels('decimal', (level) => `%${level + 1}.`)}</w:abstractNum>`
-    + '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>'
-    + numberings.map(({ depth, start }, index) => `<w:num w:numId="${index + 2}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="${depth}"><w:startOverride w:val="${start}"/></w:lvlOverride></w:num>`).join('')
-    + '</w:numbering>';
+  const kind = (id, format, text) => tag('w:abstractNum', { 'w:abstractNumId': id }, val('w:multiLevelType', 'hybridMultilevel'),
+    Array.from({ length: MAX_LIST_LEVEL + 1 }, (_, level) => tag('w:lvl', { 'w:ilvl': level }, val('w:start', 1), val('w:numFmt', format), val('w:lvlText', text(level)),
+      val('w:lvlJc', 'left'), tag('w:pPr', null, tag('w:ind', { 'w:left': (level + 1) * INDENT, 'w:hanging': INDENT })))));
+  const ordered = numberings.map(({ depth, start }, index) => tag('w:num', { 'w:numId': index + 2 }, val('w:abstractNumId', 1),
+    tag('w:lvlOverride', { 'w:ilvl': depth }, val('w:startOverride', start))));
+  return XML_HEAD + tag('w:numbering', WORD_NS, kind(0, 'bullet', () => '•'), kind(1, 'decimal', (level) => `%${level + 1}.`),
+    tag('w:num', { 'w:numId': 1 }, val('w:abstractNumId', 0)), ordered);
 }
 
-const field = (name) => `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ${name} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>`;
-const footerXml = (text) => `${XML_HEAD}<w:ftr ${WORD_NS}>${paragraph('Kaynak', `${run(`${text} · Sayfa `, [])}${field('PAGE')}${run(' / ', [])}${field('NUMPAGES')}`, '<w:jc w:val="right"/>')}</w:ftr>`;
+/** Word'ün açarken hesapladığı alan (sayfa numarası, sayfa sayısı). */
+function field(name) {
+  const mark = (type) => tag('w:r', null, tag('w:fldChar', { 'w:fldCharType': type }));
+  return [mark('begin'), tag('w:r', null, tag('w:instrText', { 'xml:space': 'preserve' }, ` ${name} `)), mark('separate'), tag('w:r', null, tag('w:t', null, '1')), mark('end')].join('');
+}
+
+const footerXml = (text) => XML_HEAD + tag('w:ftr', WORD_NS, paragraph('Kaynak', [run(`${text} · Sayfa `, []), field('PAGE'), run(' / ', []), field('NUMPAGES')].join(''), RIGHT));
 
 const PARTS = [
   ['styles', 'styles.xml'],
@@ -173,23 +221,40 @@ const PARTS = [
   ['footer', 'footer1.xml']
 ];
 
-const contentTypesXml = () => `${XML_HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`
-  + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
-  + `<Override PartName="/word/document.xml" ContentType="${WORD_CONTENT}.document.main+xml"/>`
-  + PARTS.map(([type, file]) => `<Override PartName="/word/${file}" ContentType="${WORD_CONTENT}.${type}+xml"/>`).join('')
-  + '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>';
+function contentTypesXml() {
+  const extension = (name, type) => tag('Default', { Extension: name, ContentType: type });
+  const part = (name, type) => tag('Override', { PartName: name, ContentType: type });
+  return XML_HEAD + tag('Types', { xmlns: `${PACKAGE}/content-types` },
+    extension('rels', 'application/vnd.openxmlformats-package.relationships+xml'),
+    extension('xml', 'application/xml'),
+    part('/word/document.xml', `${WORD_CONTENT}.document.main+xml`),
+    PARTS.map(([type, file]) => part(`/word/${file}`, `${WORD_CONTENT}.${type}+xml`)),
+    part('/docProps/core.xml', 'application/vnd.openxmlformats-package.core-properties+xml'));
+}
 
-const relationsXml = (entries) => `${XML_HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
-  + entries.map(({ id, type, target, external }) => `<Relationship Id="${id}" Type="${type}" Target="${escapeXml(target)}"${external ? ' TargetMode="External"' : ''}/>`).join('')
-  + '</Relationships>';
+const relationsXml = (entries) => XML_HEAD + tag('Relationships', { xmlns: `${PACKAGE}/relationships` },
+  entries.map(({ id, type, target, external }) => tag('Relationship', { Id: id, Type: type, Target: target, ...(external ? { TargetMode: 'External' } : {}) })));
 
-const coreXml = ({ title, creator, createdAt }) => `${XML_HEAD}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">`
-  + `<dc:title>${escapeXml(title)}</dc:title><dc:creator>${escapeXml(creator)}</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${createdAt.toISOString().slice(0, 19)}Z</dcterms:created></cp:coreProperties>`;
+const CORE_NS = {
+  'xmlns:cp': `${PACKAGE}/metadata/core-properties`,
+  'xmlns:dc': 'http://purl.org/dc/elements/1.1/',
+  'xmlns:dcterms': 'http://purl.org/dc/terms/',
+  'xmlns:xsi': 'http://www.w3.org/2001/XMLSchema-instance'
+};
 
-const settingsXml = () => `${XML_HEAD}<w:settings ${WORD_NS}><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`;
+const coreXml = ({ title, creator, createdAt }) => XML_HEAD + tag('cp:coreProperties', CORE_NS,
+  tag('dc:title', null, escapeXml(title)),
+  tag('dc:creator', null, escapeXml(creator)),
+  tag('dcterms:created', { 'xsi:type': 'dcterms:W3CDTF' }, `${createdAt.toISOString().slice(0, 19)}Z`));
 
-const SECTION = '<w:sectPr><w:footerReference w:type="default" r:id="parca4"/><w:pgSz w:w="11906" w:h="16838"/>'
-  + '<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr>';
+const settingsXml = () => XML_HEAD + tag('w:settings', WORD_NS, tag('w:compat', null,
+  tag('w:compatSetting', { 'w:name': 'compatibilityMode', 'w:uri': 'http://schemas.microsoft.com/office/word', 'w:val': 15 })));
+
+const MARGIN = 1134;
+const SECTION = tag('w:sectPr', null,
+  tag('w:footerReference', { 'w:type': 'default', 'r:id': 'parca4' }),
+  tag('w:pgSz', { 'w:w': 11906, 'w:h': 16838 }),
+  tag('w:pgMar', { 'w:top': MARGIN, 'w:right': MARGIN, 'w:bottom': MARGIN, 'w:left': MARGIN, 'w:header': 567, 'w:footer': 567, 'w:gutter': 0 }));
 
 /** Blok ağacı → `.docx` baytları. */
 export function buildWordDocument(blocks, { title, creator, footer = creator, createdAt = new Date() }) {
@@ -203,9 +268,9 @@ export function buildWordDocument(blocks, { title, creator, footer = creator, cr
     '[Content_Types].xml': contentTypesXml(),
     '_rels/.rels': relationsXml([
       { id: 'belge', type: `${OFFICE_RELATION}/officeDocument`, target: 'word/document.xml' },
-      { id: 'kunye', type: 'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties', target: 'docProps/core.xml' }
+      { id: 'kunye', type: `${PACKAGE}/relationships/metadata/core-properties`, target: 'docProps/core.xml' }
     ]),
-    'word/document.xml': `${XML_HEAD}<w:document ${WORD_NS}><w:body>${body}${SECTION}</w:body></w:document>`,
+    'word/document.xml': XML_HEAD + tag('w:document', WORD_NS, tag('w:body', null, body, SECTION)),
     'word/_rels/document.xml.rels': relationsXml(relations),
     'word/styles.xml': stylesXml(),
     'word/numbering.xml': numberingXml(context.numberings),

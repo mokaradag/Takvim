@@ -105,6 +105,9 @@ export function useRotaAssistant({ open = false, page = false, dockable = true, 
 
 const hasRunningGeneration = (state) => Object.keys(state.running).length > 0;
 
+/** Yazma alanı bu durumda açılmayacaksa bekleyen odak da beklemez. */
+const composerSettled = (state, actual) => state.status === 'error' || (state.status === 'ready' && !state.readiness?.available) || !actual;
+
 /** Denetleyicinin anlık durumu; yalnızca onu kullanan bileşeni yeniden çizdirir. */
 export function useAssistantState(controller) {
   return useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
@@ -380,7 +383,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     claimFocusRef.current = false;
     const target = focusTargetRef.current;
     target?.focus?.();
-    if ((target && (target === inputRef.current || composerAvailable)) || state.status === 'error' || (state.status === 'ready' && !state.readiness?.available) || !actual) pendingFocusRef.current = false;
+    if ((target && (target === inputRef.current || composerAvailable)) || composerSettled(state, actual)) pendingFocusRef.current = false;
   }, [open, focusRequest, focusTargetRef, composerAvailable, state.status, state.readiness, actual, launcherRef]);
 
   useEffect(() => {

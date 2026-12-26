@@ -26,7 +26,8 @@ export function orderRows(rows, { limit, order, values, keys = {} }) {
   const read = order && rows.length > limit && Object.hasOwn(values, order.metric) ? values[order.metric] : null;
   if (!read) return { rows, order: null, boundary: () => ({}) };
   const valueOf = (row) => read(row) ?? null;
-  const keyOf = (value) => (value === null || !Object.hasOwn(keys, order.metric) ? value : keys[order.metric](value));
+  const toKey = new Map(Object.entries(keys)).get(order.metric);
+  const keyOf = (value) => (value === null || !toKey ? value : toKey(value));
   const direction = order.order === 'asc' ? 1 : -1;
   const ordered = rows.map((row, index) => ({ row, index, value: keyOf(valueOf(row)) }))
     .sort((left, right) => compareValues(left.value, right.value, direction) || left.index - right.index)

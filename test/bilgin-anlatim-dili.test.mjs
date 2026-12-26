@@ -81,7 +81,8 @@ test('gerçek yanıtta sayılar açılışta ve kendi bölümünde aynıdır; ka
   const [acilis] = content.split('\n\n');
   const [, geciken, yakin] = /^Şu anda \*\*(\d+)\*\* gecikmiş ve bugün dahil yedi gün içinde terminli \*\*(\d+)\*\* açık göreviniz var\. 【R1】【R2】$/.exec(acilis) || [];
   assert.ok(Number(geciken) >= 20 && Number(yakin) >= 20, content);
-  assert.match(content, new RegExp(`\\n\\nŞu anda \\*\\*${geciken}\\*\\* gecikmiş göreviniz var\\. 【R1】 Aşağıda en uzun süredir gecikenden başlayarak ilk \\d+ tanesi yer alıyor\\.`));
+  assert.ok(content.includes(`\n\nŞu anda **${geciken}** gecikmiş göreviniz var. 【R1】 Aşağıda en uzun süredir gecikenden başlayarak ilk `), content);
+  assert.match(content, / Aşağıda en uzun süredir gecikenden başlayarak ilk \d+ tanesi yer alıyor\./);
   assert.match(content, /\n\nÖncelik listesinin başında \*\*[^\n]+\*\* var: [^\n]+ 【R1】 Ardından \*\*[^\n]+ geliyor: [^\n]+ 【R2】/);
   assert.doesNotMatch(content, /Özetle öncelik sırası|açısından özetledim/);
 });

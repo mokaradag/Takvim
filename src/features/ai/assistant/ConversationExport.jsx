@@ -70,13 +70,10 @@ export function ConversationExport({ title, turns, busy = false }) {
     setAnchor(null);
     setFailure('');
   };
-  const produce = {
-    word: () => downloadFile(conversationWordDocument({ title, turns }), `${exportFileName(title)}.docx`, DOCX_CONTENT_TYPE),
-    pdf: () => setPrinting({ title, turns, exportedAt: new Date() })
-  };
-  const run = (id) => {
+  const run = (format) => {
     try {
-      produce[id]();
+      if (format === 'word') downloadFile(conversationWordDocument({ title, turns }), `${exportFileName(title)}.docx`, DOCX_CONTENT_TYPE);
+      else setPrinting({ title, turns, exportedAt: new Date() });
       close();
     } catch {
       setFailure('Belge hazırlanamadı. Yeniden deneyin ya da yanıtı kopyalayın.');

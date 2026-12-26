@@ -71,7 +71,7 @@ function chartBlocks(block, evidenceIds) {
   ];
 }
 
-const BLOCKS = {
+const BLOCKS = new Map(Object.entries({
   paragraph: (block, ids) => ({ ...block, style: isNoteParagraph(block) ? 'Not' : undefined, children: block.children.map((node) => inlineNode(node, ids)) }),
   heading: (block, ids) => ({ ...block, level: block.level <= 4 ? 2 : 3, children: block.children.map((node) => inlineNode(node, ids)) }),
   quote: (block, ids) => ({ ...block, children: wordBlocks(block.children, ids) }),
@@ -80,12 +80,13 @@ const BLOCKS = {
     const row = (columns) => columns.map((nodes) => nodes.map((node) => inlineNode(node, ids)));
     return { ...block, header: row(block.header), rows: block.rows.map(row) };
   }
-};
+}));
 
 function wordBlocks(blocks, evidenceIds) {
   return blocks.flatMap((block) => {
     if (block.type === 'code' && block.language === ANSWER_CHART_FENCE) return chartBlocks(block, evidenceIds);
-    return BLOCKS[block.type]?.(block, evidenceIds) || block;
+    const convert = BLOCKS.get(block.type);
+    return convert ? convert(block, evidenceIds) : block;
   });
 }
 

@@ -42,8 +42,6 @@ export function SidebarUserPanel({
   const department = resolveUserDepartmentLabel(currentUser);
   const employeeNo = currentUser?.employeeNo || currentUser?.sicil || null;
 
-  const sidebarControlLabel = sidebarPinned ? 'Kenar çubuğu sabitlemesini kaldır' : 'Kenar çubuğunu açık sabitle';
-  const SidebarIcon = sidebarPinned ? Icons.Pin : Icons.PinOff;
   const light = theme === 'light';
 
   useEffect(() => () => onMenuChange?.(false), [onMenuChange]);
@@ -78,23 +76,22 @@ export function SidebarUserPanel({
           </span>
           <Icons.ChevronDown size={14} className="user-chip-caret" />
         </button>
-        {showSidebarPin && (
-          <button
-            type="button"
-            className={`sidebar-pin-button${sidebarPinned ? ' active' : ''}`}
-            onClick={onToggleSidebarPin}
-            aria-pressed={sidebarPinned}
-            title={sidebarControlLabel}
-            aria-label={sidebarControlLabel}
-          >
-            <SidebarIcon size={15} />
-          </button>
-        )}
+        {showSidebarPin && <SidebarPinButton pinned={sidebarPinned} onToggle={onToggleSidebarPin} />}
       </div>
       {signOutError && (
         <span role="alert" className="sidebar-signout-error">{signOutError}</span>
       )}
       {anchor && <ActionMenu anchor={anchor} label="Hesap menüsü" dismissOnTab items={items} note="MERGEN Rota · Sürüm 1.0" onClose={() => showMenu(null)} />}
     </div>
+  );
+}
+
+function SidebarPinButton({ pinned, onToggle }) {
+  const label = pinned ? 'Kenar çubuğu sabitlemesini kaldır' : 'Kenar çubuğunu açık sabitle';
+  const Icon = pinned ? Icons.Pin : Icons.PinOff;
+  return (
+    <button type="button" className={`sidebar-pin-button${pinned ? ' active' : ''}`} onClick={onToggle} aria-pressed={pinned} title={label} aria-label={label}>
+      <Icon size={15} />
+    </button>
   );
 }
