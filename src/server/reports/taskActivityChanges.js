@@ -140,7 +140,10 @@ function buildFieldParts({ formattedChanges, changes, assignees, initial, comple
     }
   }
   const visible = (id) => !restrictAssignees || people.has(id);
-  const names = (ids) => ids.filter(visible).map((id) => people.get(id) || `Çalışan ${id}`).join(', ') || null;
+  const names = (ids) => ids.filter(visible).map((id) => {
+    const name = people.get(id) || `Çalışan ${id}`;
+    return /[",]/.test(name) ? JSON.stringify(name) : name;
+  }).join(', ') || null;
   if (initial) {
     if (completed && !formattedChanges.some((entry) => entry.column === 'Status')) {
       add('status', 'Durum', null, STATUS_LABELS.done);

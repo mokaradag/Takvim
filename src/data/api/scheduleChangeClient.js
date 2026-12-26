@@ -62,6 +62,7 @@ export async function requestJson(path, init, { restoreFormattingAliases = false
   if (!response.ok) {
     return {
       ok: false,
+      ...(response.status >= 500 && init.method === 'POST' ? { uncertain: true } : {}),
       code: body?.error?.code || 'REQUEST_FAILED',
       message: body?.error?.message || 'İşlem tamamlanamadı.'
     };

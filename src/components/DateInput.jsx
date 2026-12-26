@@ -147,6 +147,10 @@ export function DateInput({
   const commit = () => {
     if (!draft.trim()) {
       setValidationMessage('');
+      if (!value) {
+        setDraft('');
+        return;
+      }
       if (!allowEmpty) setDraft(formatEditableDate(value));
       else onChange?.('');
       return;
@@ -183,7 +187,7 @@ export function DateInput({
     setValidationMessage('');
     setDraft('');
     setOpen(false);
-    onChange?.('');
+    if (value) onChange?.('');
     inputRef.current?.focus();
   };
 

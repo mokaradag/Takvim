@@ -35,7 +35,7 @@ function coverLines(text, chars, max) {
 }
 
 /** A4 kapak minyatürü (lacivert ya da açık bant); metinler yalnızca yerleşimi temsil eder. */
-export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title = '', subtitle = '', period = '', unit = '', preparer = '', prepared = '', size = 'md', decorative = false }) {
+export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title = '', subtitle = '', period = '', unit = '', preparer = '', prepared = '', size = 'md', decorative = false, visible = true }) {
   const ink = COVER_INKS[variant] ?? COVER_INKS.koyu;
   const shownTitle = title.trim() || DEFAULT_REPORT_TITLE;
   const fit = COVER_TITLE_FITS.find(({ chars, lines }) => wrapWords(shownTitle, chars).length <= lines) ?? COVER_TITLE_FITS.at(-1);
@@ -47,11 +47,13 @@ export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title 
   const coverRef = useRef(null);
   useLayoutEffect(() => {
     const cover = coverRef.current;
-    if (!cover) return undefined;
+    if (!cover || !visible) return undefined;
     let active = true;
     const fitLines = () => {
       if (!active) return;
       for (const line of cover.querySelectorAll('[data-fit-cover]')) {
+        // Gizli SVG sıfır genişlik bildirir. Son geçerli ölçeği bu ölçümle silme.
+        if (line.hasAttribute('textLength') && !line.getComputedTextLength?.()) continue;
         line.removeAttribute('textLength');
         const width = Number(line.dataset.fitCover);
         if (line.getComputedTextLength?.() > width) line.setAttribute('textLength', width);
@@ -60,7 +62,7 @@ export function CoverPreview({ variant = 'koyu', reportType = 'haftalik', title 
     fitLines();
     void cover.ownerDocument.fonts?.ready.then(fitLines);
     return () => { active = false; };
-  }, [shownTitle, subtitle, period, unit, preparer, prepared]);
+  }, [visible, shownTitle, subtitle, period, unit, preparer, prepared]);
   const detail = ([label, value, width], x, y) => <g key={label} transform={`translate(${x} ${y})`}>
     <rect width={width} height="0.3" fill="#CCD6E7" />
     <text y="5.4" fontSize="3.5" fill="#595959">{label}</text>

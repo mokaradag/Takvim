@@ -87,12 +87,13 @@
   --ers-chart-4: rgb(255 173 107);
   --ers-chart-5: rgb(210 221 245);
   --ers-chart-6: rgb(111 143 214);
+
   /* 4I-E3A sunum seçeneklerinin şematik sayfası: sayfa kartın zemininden açık, kenar karta karşı ve çizgiler ile
      kart şekilleri sayfaya karşı en az 3:1 karşıtlıkta (koyu temada belge tuvalinin kâğıt rengi çizimde kaybolur). */
-  --ers-anatomy-paper: oklch(33% 0.014 268);
-  --ers-anatomy-edge: oklch(56% 0.02 268);
-  --ers-anatomy-line: oklch(66% 0.014 268);
-  --ers-anatomy-card: rgb(140 170 255 / 0.7);
+  --ers-anatomy-paper: oklch(33% 0.014 268deg);
+  --ers-anatomy-edge: oklch(56% 0.02 268deg);
+  --ers-anatomy-line: oklch(66% 0.014 268deg);
+  --ers-anatomy-card: rgb(140 170 255 / 70%);
   --ers-success-on-fill: #101e17;
   --ers-danger: #ff8a80;
 }
@@ -173,7 +174,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: currentColor;
+  background: currentcolor;
 }
 
 .ers-status.ers-tone-basari { color: var(--ers-success); }
@@ -184,12 +185,14 @@
 .ers-timer.is-warning { color: var(--ers-warning); }
 .ers-save.is-saved { color: var(--ers-success); }
 .ers-save.is-error { color: var(--ers-danger); }
+
 .ers-save-spinner {
   flex: none; width: 12px; height: 12px; border-radius: 50%;
-  border: 2px solid color-mix(in oklab, currentColor 30%, transparent); border-top-color: currentColor;
-  animation: ersSpin 0.8s linear infinite;
+  border: 2px solid color-mix(in oklab, currentcolor 30%, transparent); border-top-color: currentcolor;
+  animation: ers-spin 0.8s linear infinite;
 }
-@keyframes ersSpin { to { transform: rotate(360deg); } }
+
+@keyframes ers-spin { to { transform: rotate(360deg); } }
 .ers-header-actions, .ers-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .ers-header-actions .btn, .ers-actions .btn { min-height: 36px; }
 
@@ -537,7 +540,7 @@ button.ers-plan-source:hover { border-color: var(--ers-accent-ink); color: var(-
 .ers-gstep.is-done:not(:last-child)::before { background: var(--ers-accent-ink); }
 .ers-gstep-mark { display: grid; place-items: center; width: 18px; height: 18px; border: 2px solid color-mix(in oklab, var(--ers-ink) 48%, transparent); border-radius: 50%; color: var(--ers-surface); transition: background-color 0.25s ease, border-color 0.25s ease; }
 .ers-gstep.is-active { color: var(--ers-ink); font-weight: 650; }
-.ers-gstep.is-active .ers-gstep-mark { border-color: var(--ers-accent-line); border-top-color: var(--ers-accent-ink); animation: ersSpin 1.1s linear infinite; }
+.ers-gstep.is-active .ers-gstep-mark { border-color: var(--ers-accent-line); border-top-color: var(--ers-accent-ink); animation: ers-spin 1.1s linear infinite; }
 .ers-gstep.is-done .ers-gstep-mark { border-color: var(--ers-accent-ink); background: var(--ers-accent-ink); }
 .ers-generating-time { display: flex; align-items: center; gap: 6px; margin: 0 0 14px; color: var(--ers-muted); font-size: 13px; }
 .ers-generating-time strong { color: var(--ers-ink); font-variant-numeric: tabular-nums; }

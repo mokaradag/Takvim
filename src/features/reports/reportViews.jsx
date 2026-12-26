@@ -1,5 +1,5 @@
 'use client';
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { DataTable } from '../../components/DataTable.jsx';
 import { Icons } from '../../components/icons.jsx';
@@ -8,13 +8,13 @@ import { StatusIcon } from '../../components/ui.jsx';
 import { ORGANIZATION_PATH_SEPARATOR, orgKeyParentLabel } from '../../domain/organization/organizationHierarchy.js';
 import { diffDays, fmt, fmtAxisDate, fmtISO } from '../../scheduling/dates/index.js';
 import { taskCompletionDate } from '../../scheduling/metrics/index.js';
-import { HEALTH_LABELS, isLate, isOpen, percent, projectComparison } from '../dashboard/homeMetrics.js';
+import { HEALTH_LABELS, distinctRows, measurementDay, isLate, isOpen, percent, projectComparison } from '../dashboard/homeMetrics.js';
 import { sortByDue } from '../dashboard/horizon.js';
 import { UrgencyMatrix, bandPath, linePath, linePlot, PlotGrid, ScrubTip, useScrub } from '../dashboard/widgets/charts.jsx';
 import { HOME_VIEWS, count, share, text } from '../dashboard/widgets/index.jsx';
 import { OnTimeColumns, healthOption } from '../dashboard/widgets/lists.jsx';
 import {
-  EmptyNote, StackBar, TaskLine, TaskMark, VIZ_COLOR, rowSegment, useFit, useHome, useOpenDetail, useSize
+  EmptyNote, StackBar, TaskLine, TaskMark, VIZ_COLOR, rowSegment, useCategoryRows, useFit, useHome, useOpenDetail, useSize
 } from '../dashboard/widgets/parts.jsx';
 import { TaskTablePagination, useTaskTablePagination } from '../tasks/TaskTablePagination.jsx';
 import {
@@ -64,7 +64,7 @@ const measureCards = ({ measures, months }) => {
     },
     {
       id: 'onTime', label: 'Zamanında teslim', value: onTime.rate == null ? null : `%${onTime.rate}`,
-      note: (onTime.total ? `${onTime.onTime} / ${onTime.total} teslim` : 'Ölçülebilir teslim yok') + excluded,
+      note: (onTime.total ? `${onTime.onTime} / ${onTime.total} teslim` : 'Ölçülebilir teslim yok') + (onTime.excluded ? ` · ${onTime.excluded} teslim ölçüm dışında${future ? ` (${future} ileri tarihli)` : ''}` : ''),
       list: 'Zamanında teslim edilen görevler', items: onTime.items,
       spark: { values: months.map((row) => row.onTime), format: (value) => `%${value}` },
       about: 'Termininde ya da daha erken biten işlerin payı. Termini veya gerçekleşen bitişi bilinmeyen iş sayılmaz.'
@@ -149,6 +149,7 @@ function CompletionChart({ model }) {
   const { points } = model;
   const plot = linePlot({ width, height, span: points.at(-1).offset, low: points[0].done, high: points.at(-1).done });
   const { point, slider } = useScrub(points, plot);
+  if (model.empty) return <EmptyNote missing>Bu kapsamda görev yok.</EmptyNote>;
   const value = (item) => item.done;
   const shown = point || points.at(-1);
   return (
@@ -230,34 +231,20 @@ const SlippedList = ({ model, large }) => (
   <TaskRows
     rows={model.rows}
     large={large}
-    empty="Terminini aşan teslim yok."
+    empty={model.total ? 'Terminini aşan teslim yok.' : 'Karşılaştırılabilir teslim yok.'}
     line={({ task, days }) => <TaskLine key={task.id} task={task} people meta={`${task.proje} · ${fmt(taskCompletionDate(task))} tarihinde bitti`} note={<span className="is-late">{days} gün geç</span>} />}
   />
 );
 
-const projectFinder = (row, items) => ({ rows }) => { const next = rows.find((item) => item.id === row.id); return next ? items(next) : []; };
+const projectFinder = (row, items, suffix = '') => ({ rows }) => {
+  const next = rows.find((item) => item.id === row.id);
+  return next ? { title: disambiguateProjectNames(rows).get(String(next.id)) + suffix, items: items(next) } : [];
+};
 
 /** Aynı adlı projeleri proje koduyla ayırt eden etiket haritası. */
 function disambiguateProjectNames(entries) {
-  const counts = new Map();
-  for (const entry of entries) {
-    const name = entry.name || entry.id;
-    counts.set(name, (counts.get(name) || 0) + 1);
-  }
-  const labels = new Map();
-  const used = new Set(counts.keys());
-  for (const entry of entries) {
-    const name = entry.name || entry.id;
-    const code = entry.code || entry.projectCode;
-    let label = name;
-    if (counts.get(name) > 1) {
-      label = `${name} (${code || entry.id})`;
-      for (let i = 1; used.has(label); i += 1) label = `${name} (${entry.id})${i > 1 ? ` · ${i}` : ''}`;
-      used.add(label);
-    }
-    labels.set(String(entry.id), label);
-  }
-  return labels;
+  const rows = distinctRows(entries, (entry) => entry.code || entry.projectCode);
+  return new Map(rows.map((row) => [String(row.id), row.name]));
 }
 
 function ProgressTrack({ row }) {
@@ -268,28 +255,28 @@ function ProgressTrack({ row }) {
 /** En çok ilgi isteyen projeler başta; çubuk tamamlananı, dikey çizgi plana göre olması gerekeni gösterir. */
 function AttentionList({ model, large }) {
   const openDetail = useOpenDetail();
-  const { ref, rows } = useFit(model.rows, { rowHeight: (width) => width <= 320 ? 84 : 58, fallback: 5, large });
+  const { ref, rows, pagination } = useCategoryRows(model.rows, large, (width) => width <= 320 ? 84 : 58, 5);
   const labels = useMemo(() => disambiguateProjectNames(model.rows), [model.rows]);
-  if (!model.rows.length) return <EmptyNote missing>Bu kapsamda proje yok.</EmptyNote>;
+  if (!model.rows.length) return <EmptyNote missing>{model.historyMissing ? 'Geçmiş eksik.' : 'Bu kapsamda proje yok.'}</EmptyNote>;
   return (
-    <ul className="attention-list" ref={ref}>
+    <><ul className="attention-list" ref={ref}>
       {rows.map((row) => {
         const displayName = labels.get(String(row.id)) || row.name;
         const subsetKey = row.overdue.length ? 'overdue' : 'open';
-        const statusLabel = row.partial ? 'Kısmi görünüm' : HEALTH_LABELS[row.health];
+        const statusLabel = row.historyMissing ? 'Geçmiş eksik' : row.partial ? 'Kısmi görünüm' : HEALTH_LABELS[row.health];
         return (
           <li key={row.id}>
-            <button type="button" onClick={(event) => openDetail(`${displayName}: ${subsetKey === 'overdue' ? 'geciken' : 'açık'}`, row[subsetKey], { current: event.currentTarget }, projectFinder(row, (next) => next[subsetKey]))}>
+            <button type="button" onClick={(event) => openDetail(`${displayName}: ${subsetKey === 'overdue' ? 'geciken' : 'açık'}`, row[subsetKey], { current: event.currentTarget }, projectFinder(row, (next) => next[subsetKey], subsetKey === 'overdue' ? ': geciken' : ': açık'))}>
               {row.partial ? <Icons.Info size={14} aria-hidden="true" /> : <StatusIcon id={row.health} />}
               <b>{displayName}</b>
-              <em className={row.overdue.length ? 'is-late' : undefined}>{row.overdue.length ? `${row.overdue.length} geciken` : row.partial ? 'Kısmi görünüm' : 'Gecikme yok'}</em>
+              <em className={row.overdue.length ? 'is-late' : undefined}>{row.overdue.length ? `${row.overdue.length} geciken` : row.partial ? statusLabel : 'Gecikme yok'}</em>
               <ProgressTrack row={row} />
               <span className="sr-only">{row.progress != null && `Tamamlanan yüzde ${row.progress}, `}{row.gap != null && `plana göre yüzde ${row.expected}, `}{statusLabel}</span>
             </button>
           </li>
         );
       })}
-    </ul>
+    </ul>{pagination}</>
   );
 }
 
@@ -302,14 +289,14 @@ function Scorecard({ model }) {
   const { names, codes } = useMemo(() => {
     const merged = new Map();
     for (const project of projects) {
-      merged.set(String(project.id), { id: String(project.id), name: project.name || project.code || String(project.id), code: project.code });
+      merged.set(String(project.id), { id: String(project.id), name: project.name || project.code || 'Adsız proje', code: project.code });
     }
     for (const row of model.rows) {
       merged.set(String(row.id), { id: String(row.id), name: row.name, code: row.code || merged.get(String(row.id))?.code });
     }
     return { names: disambiguateProjectNames([...merged.values()]), codes: merged };
   }, [projects, model.rows]);
-  if (!model.rows.length) return <EmptyNote missing>Bu kapsamda proje yok.</EmptyNote>;
+  if (!model.rows.length) return <EmptyNote missing>{model.historyMissing ? 'Geçmiş eksik.' : 'Bu kapsamda proje yok.'}</EmptyNote>;
   const columns = [
     {
       key: 'name', label: 'Proje', type: 'multi', value: (row) => row.id, sortValue: (row) => names.get(String(row.id)) || row.name, options: (id) => ({ label: names.get(String(id)) || 'Seçili proje', keywords: [codes.get(String(id))?.code].filter(Boolean) }),
@@ -324,14 +311,14 @@ function Scorecard({ model }) {
       render: (row) => {
         const key = row.partial ? 'partial' : row.health;
         const opt = healthOption(key);
-        return <span className="with-mark">{opt.icon}{opt.label}</span>;
+        return <span className="with-mark">{opt.icon}{row.historyMissing ? 'Geçmiş eksik' : opt.label}</span>;
       }
     },
     count('total', 'Toplam', (row) => row.items.length),
     count('done', 'Tamamlanan', (row) => row.done),
     count('overdue', 'Geciken', (row) => row.overdue.length, {
       render: (row) => (row.overdue.length
-        ? <TaskMark title={`${names.get(String(row.id)) || row.name}: geciken`} items={row.overdue} find={projectFinder(row, (next) => next.overdue)} label={`${row.name}: ${row.overdue.length} geciken görev`} className="is-count">{row.overdue.length}</TaskMark>
+        ? <TaskMark title={`${names.get(String(row.id)) || row.name}: geciken`} items={row.overdue} find={projectFinder(row, (next) => next.overdue, ': geciken')} label={`${names.get(String(row.id)) || row.name}: ${row.overdue.length} geciken görev`} className="is-count">{row.overdue.length}</TaskMark>
         : <span className="is-quiet">0</span>)
     }),
     {
@@ -374,11 +361,11 @@ const labelSegments = (row) => {
 };
 
 function LabelTotals({ model, large }) {
-  const { ref, rows } = useFit(model.rows, { rowHeight: 36, fallback: 7, large });
+  const { ref, rows, pagination } = useCategoryRows(model.rows, large, 36, 7);
   const peak = Math.max(1, ...rows.map((row) => row.items.length));
   if (!model.rows.length) return <EmptyNote missing>Bu kapsamda görev yok.</EmptyNote>;
   return (
-    <ul className="viz-rows is-compact" ref={ref}>
+    <><ul className="viz-rows is-compact" ref={ref}>
       {rows.map((row) => (
         <li key={row.id}>
           <span className={row.id === '' ? 'is-quiet' : undefined} title={row.label}>{row.label}</span>
@@ -386,30 +373,15 @@ function LabelTotals({ model, large }) {
           <b>{row.items.length}</b>
         </li>
       ))}
-    </ul>
+    </ul>{pagination}</>
   );
 }
 
-/** Aynı adlı kişi veya birim satırlarını kanonik anahtar/üst birimle ayırt eder. */
-function disambiguatePersonRows(rows) {
-  const counts = new Map();
-  for (const row of rows) counts.set(row.name, (counts.get(row.name) || 0) + 1);
-  return rows.map((row) => {
-    if (counts.get(row.name) <= 1) return row;
-    const hint = row.person?.unit || row.person?.department || (row.personId ? `#${row.personId}` : '');
-    return hint ? { ...row, name: `${row.name} (${hint})` } : row;
-  });
-}
-
 function disambiguateUnitRows(rows) {
-  const counts = new Map();
-  for (const row of rows) counts.set(row.name, (counts.get(row.name) || 0) + 1);
-  return rows.map((row) => {
-    if (counts.get(row.name) <= 1) return row;
-    const parent = row.id && row.id !== '—' ? orgKeyParentLabel(row.id, 'unit') : '';
+  return distinctRows(rows, (row) => {
+    if (!row.id || row.id === '—') return '';
     const path = row.id.split(ORGANIZATION_PATH_SEPARATOR).slice(0, -1);
-    const label = path.some((part) => part.includes(' / ')) ? path.map((part) => JSON.stringify(part)).join(' / ') : parent;
-    return label ? { ...row, name: `${row.name} (${label})` } : row;
+    return path.some((part) => part.includes(' / ')) ? path.map((part) => JSON.stringify(part)).join(' / ') : orgKeyParentLabel(row.id, 'unit');
   });
 }
 
@@ -435,11 +407,14 @@ export const REPORT_VIEWS = Object.freeze({
   }),
   completions: {
     View: CompletionChart,
-    select: ({ tasks, today }) => ({ ...completionCurve(tasks, today), undated: tasks.filter((task) => task.status === 'done' && !taskCompletionDate(task)).length }),
-    finding: ({ finished, undated }) => (undated ? `Son 30 günde bilinen ${finished} bitiş (${undated} bitiş tarihi eksik)` : `Son 30 günde ${finished} iş bitti`),
+    select: ({ tasks, today }) => ({
+      ...completionCurve(tasks, today), empty: !tasks.length,
+      undated: tasks.filter((task) => task.status === 'done' && !measurementDay(taskCompletionDate(task))).length
+    }),
+    finding: ({ finished, undated, empty }) => (empty ? 'Bu kapsamda görev yok' : undated ? `Son 30 günde bilinen ${finished} bitiş (${undated} bitiş tarihi eksik)` : `Son 30 günde ${finished} iş bitti`),
     about: ({ undated }) => `Her güne kadar tamamlanmış işlerin toplamı; gerçekleşen bitiş tarihine göre. Eğri dikleşirse tempo artmıştır.${undated ? ` Bitiş tarihi girilmemiş ${undated} tamamlanmış görev eğride yer almaz.` : ''}`,
-    table: ({ points }) => ({
-      rows: [...points].reverse(),
+    table: ({ points, empty }) => ({
+      rows: empty ? [] : [...points].reverse(),
       columns: [{ key: 'date', label: 'Gün', type: 'date', value: (point) => fmtISO(point.date), firstSort: 'desc', render: (point) => fmt(point.date) }, count('done', 'Tamamlanan', (point) => point.done)]
     })
   },
@@ -448,15 +423,16 @@ export const REPORT_VIEWS = Object.freeze({
     select: ({ tasks, today }) => ({ flow: cumulativeFlow(tasks, today) }),
     finding: ({ flow }) => {
       const last = flow.days.at(-1);
+      if (!flowTotal(last) && !flow.excluded && !flow.future) return 'Bu kapsamda görev yok';
       if (!flowTotal(last) && flow.future) return `${flow.future} görevin planı henüz başlamadı (${flow.excluded} görev ölçüm dışında)`;
-      if (!flowTotal(last) && flow.excluded > 0) return `Ölçülebilen görev yok (${flow.excluded} görev tarih eksikliğiyle hariç)`;
+      if (!flowTotal(last) && flow.excluded > 0) return `Ölçülebilen görev yok (${flow.excluded} görev tarihi nedeniyle hariç)`;
       const base = `Bugün ${last.progress} iş sürüyor, ${last.todo} iş başlamayı bekliyor`;
       return flow.excluded > 0 ? `${base} (${flow.excluded} görev ölçüm dışında)` : base;
     },
     legend: FLOW_LEGEND,
-    about: ({ flow }) => `Planlanan başlangıcı gelmiş görevlerin son 14 gündeki dağılımı. Genişleyen bant o aşamada iş biriktiğini gösterir. Geçmiş günler bugünkü durum ve tarihlerden kurulur.${flow.excluded ? ` Başlangıcı ya da bitiş tarihi bilinmeyen ${flow.excluded} görev sayılmaz.` : ''}`,
+    about: ({ flow }) => `Planlanan başlangıcı gelmiş görevlerin son 14 gündeki dağılımı. Genişleyen bant o aşamada iş biriktiğini gösterir. Geçmiş günler bugünkü durum ve tarihlerden kurulur.${flow.excluded ? ` Tarihi eksik, geçersiz veya ileri olan ${flow.excluded} görev sayılmaz.` : ''}`,
     table: ({ flow }) => ({
-      rows: [...flow.days].reverse(),
+      rows: flowTotal(flow.days.at(-1)) ? [...flow.days].reverse() : [],
       columns: [
         { key: 'date', label: 'Gün', type: 'date', value: (day) => fmtISO(day.date), firstSort: 'desc', render: (day) => fmt(day.date) },
         count('done', 'Tamamlanan', (day) => day.done), count('progress', 'Devam eden', (day) => day.progress), count('todo', 'Yapılacak', (day) => day.todo)
@@ -465,7 +441,8 @@ export const REPORT_VIEWS = Object.freeze({
   },
   curve: HOME_VIEWS.curve,
   trend: reused('trend', {
-    finding: ({ weeks }) => `Son 7 günde ${weeks.at(-1).done.length} iş bitti, son ${weeks.length} haftanın ortalaması ${weeklyAverage(weeks).toLocaleString('tr-TR')}`,
+    select: (home) => home.tasks.length ? HOME_VIEWS.trend.select(home) : { weeks: [], unknown: 0 },
+    finding: ({ weeks }) => !weeks.length ? 'Bu kapsamda görev yok' : `Son 7 günde ${weeks.at(-1).done.length} iş bitti, son ${weeks.length} haftanın ortalaması ${weeklyAverage(weeks).toLocaleString('tr-TR')}`,
     about: ({ unknown, weeks }) => `Yedi günlük dönemlerde tamamlanan görevler (dar kartta son 7 hafta çizilir, ortalama ${weeks.length} haftadandır). Bir görev, gerçekleşen bitiş tarihinde sayılır.${unknown ? ` Bitiş tarihi girilmemiş ${unknown} tamamlanmış görev grafikte yer almaz.` : ''}`
   }),
   // Oran, Dönem ölçülerinde zaten okunur; burada aylara dağılımı gösterilir.
@@ -481,8 +458,11 @@ export const REPORT_VIEWS = Object.freeze({
   slipped: {
     View: SlippedList,
     fluid: true,
-    select: ({ tasks, today }) => ({ rows: deliveryDelays(tasks, today).filter((row) => row.days > 0).sort((left, right) => right.days - left.days) }),
-    finding: ({ rows }) => (rows.length ? `${rows.length} iş terminini aşarak bitti` : 'Terminini aşan teslim yok'),
+    select: ({ tasks, today }) => {
+      const delays = deliveryDelays(tasks, today);
+      return { total: delays.length, rows: delays.filter((row) => row.days > 0).sort((left, right) => right.days - left.days) };
+    },
+    finding: ({ rows, total }) => (!total ? 'Karşılaştırılabilir teslim yok' : rows.length ? `${rows.length} iş terminini aşarak bitti` : 'Terminini aşan teslim yok'),
     more: ({ rows }) => ({ title: 'Terminini aşan teslimler', items: rows.map((row) => row.task) }),
     about: 'Gerçekleşen bitişi termininden sonra olan işler, en uzun gecikmeden başlayarak.'
   },
@@ -565,9 +545,9 @@ export const REPORT_VIEWS = Object.freeze({
   dependencies: HOME_VIEWS.dependencies,
   hygiene: HOME_VIEWS.hygiene,
   scorecard: {
-    View: Scorecard,
+    View: memo(Scorecard),
     fluid: true,
-    select: ({ tasks, today, projects }) => ({ rows: projectScorecard(tasks, today, projects) }),
+    select: ({ tasks, today, projects, missingProjects, historyMissing }) => ({ rows: projectScorecard(tasks, today, projects, missingProjects), historyMissing }),
     finding: HOME_VIEWS.health.finding,
     legend: [['is-done', 'Tamamlanan'], ['is-tick', 'Plana göre']],
     about: 'Plana göre: planlanan bitişi veya termini olan görevlerde bugüne kadar bitmesi gereken iş ile biten iş arasındaki fark. Kısmi erişimli projeler tam proje sağlığı olarak değerlendirilmez.'
@@ -575,15 +555,16 @@ export const REPORT_VIEWS = Object.freeze({
   attention: {
     View: AttentionList,
     fluid: true,
-    select: ({ tasks, today, projects }) => {
-      const rows = projectComparison(tasks, today, projects)
+    select: ({ tasks, today, projects, missingProjects, historyMissing }) => {
+      const rows = projectComparison(tasks, today, projects, missingProjects)
         .sort((left, right) => Number(left.partial) - Number(right.partial)
           || (right.overdue.length / right.items.length) - (left.overdue.length / left.items.length)
           || right.overdue.length - left.overdue.length
           || left.name.localeCompare(right.name, 'tr'));
-      return { rows };
+      return { rows, historyMissing };
     },
-    finding: ({ rows }) => {
+    finding: ({ rows, historyMissing }) => {
+      if (historyMissing) return 'Geçmiş eksik. Yalnız yüklenmiş görevler gösteriliyor.';
       if (!rows.length) return 'Bu kapsamda proje yok';
       const fullRows = rows.filter((row) => !row.partial);
       const partialCount = rows.length - fullRows.length;
@@ -602,7 +583,7 @@ export const REPORT_VIEWS = Object.freeze({
     select: (home) => {
       const base = HOME_VIEWS.workload.select(home);
       return {
-        rows: disambiguatePersonRows(base.rows),
+        rows: distinctRows(base.rows, (row) => row.person?.unit || row.person?.department),
         hiddenAssignedCount: base.hiddenAssignedCount
       };
     },
@@ -615,16 +596,7 @@ export const REPORT_VIEWS = Object.freeze({
   units: reused('units', {
     select: (home) => {
       const base = HOME_VIEWS.units.select(home);
-      return {
-        rows: disambiguateUnitRows(base.rows),
-        hiddenAssignedCount: base.hiddenAssignedCount
-      };
-    },
-    finding: ({ rows, hiddenAssignedCount }) => {
-      if (!rows.length) return hiddenAssignedCount > 0 ? `Birim kırılımı ölçülemiyor (${hiddenAssignedCount} görevde gizli sorumlu)` : 'Atanmış açık iş yok';
-      const worst = [...rows].sort((left, right) => right.late.length - left.late.length)[0];
-      const base = worst?.late.length ? `En çok geciken: ${worst.name}, ${worst.late.length}` : 'Birimlerde geciken iş yok';
-      return hiddenAssignedCount > 0 ? `${base} (${hiddenAssignedCount} görevde gizli sorumlu)` : base;
+      return { ...base, rows: disambiguateUnitRows(base.rows) };
     }
   }),
   labels: {

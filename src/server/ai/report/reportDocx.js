@@ -2513,7 +2513,7 @@ export function validateExecutiveReportTemplate(template, style) {
   };
   const band = coverTable('RAPOR_TURU', ['RAPOR_TURU', 'RAPOR_BASLIGI', 'RAPOR_ALT_BASLIGI', 'DONEM']);
   for (const name of ['RAPOR_BASLIGI', 'RAPOR_ALT_BASLIGI']) replaceRun(band, name, (run) => run);
-  removeTokenParagraph(band, 'RAPOR_ALT_BASLIGI');
+  validateTemplateTokens(removeTokenParagraph(band, 'RAPOR_ALT_BASLIGI'), ['RAPOR_TURU', 'RAPOR_BASLIGI', 'DONEM']);
   const details = coverTable('BIRIM', ['BIRIM', 'HAZIRLAYAN', 'HAZIRLANMA_TARIHI']);
   for (const name of ['BIRIM', 'HAZIRLAYAN']) replaceRun(details, name, (run) => run);
   optionalUnitRow(details);
@@ -2529,7 +2529,7 @@ export function validateExecutiveReportTemplate(template, style) {
   const paragraphStyles = new Set(wordChildren(stylesXml)
     .filter(({ name, attributes }) => name === 'w:style' && attributes['w:type'] === 'paragraph')
     .map(({ attributes }) => attributes['w:styleId']));
-  if (Object.values(RICH_BLOCK_STYLES).some((id) => !paragraphStyles.has(id))) {
+  if (!paragraphStyles.has('BilginTabloGrubu') || Object.values(RICH_BLOCK_STYLES).some((id) => !paragraphStyles.has(id))) {
     fail(REPORT_DOCX_ERROR_CODES.TEMPLATE, 'zengin_metin_stilleri');
   }
   // Birbirinden ayrılan listelerin her biri yeni bir numara kimliği alır.

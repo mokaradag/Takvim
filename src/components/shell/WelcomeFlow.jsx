@@ -191,9 +191,11 @@ export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onC
   const [greeting] = useState(() => `${greetingForHour(new Date().getHours())}${firstName ? ` ${firstName}` : ''}`);
   const recommended = resolveHomeFocus('auto', { isExecutive });
   const tasks = workspace?.tasks ?? allTasks;
-  const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
+  const todayKey = useTodayKey((step === LAST_STEP && newTask.available && newTask.previewTimezone?.()) || DEFAULT_CALENDAR.timezone);
+  const preview = useMemo(() => step === LAST_STEP && newTask.available ? newTask.preview?.(todayKey) : null, [step, todayKey, newTask]);
   const today = useMemo(() => parseDate(todayKey), [todayKey]);
-  const taskState = homeHeadline('mine', focusTasks(tasks, 'mine', { currentUserId: currentUser?.id }), today);
+  const taskState = useMemo(() => step === 0 ? homeHeadline('mine', focusTasks(tasks, 'mine', { currentUserId: currentUser?.id }), today) : null,
+    [step, tasks, currentUser?.id, today]);
 
   const [error, setError] = useState('');
   const [opening, setOpening] = useState(false);
@@ -244,7 +246,7 @@ export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onC
       {step === 0 && <IntroStep greeting={greeting} returning={returning} demoData={demoData} taskState={taskState} />}
       {step === 1 && <FocusStep focus={resolveHomeFocus(t.homeFocus, { isExecutive })} recommended={recommended} onFocusChange={(focus) => setTweak('homeFocus', focus)} theme={t.theme} tasks={tasks} currentUser={currentUser} today={today} />}
       {step === 2 && <AppearanceStep t={t} setTweak={setTweak} />}
-      {step === 3 && <FirstTaskStep title={title} onTitleChange={setTitle} planDetails={!!t.planDetails} onPlanDetailsChange={(value) => setTweak('planDetails', value)} available={newTask.available} unavailableReason={newTask.unavailableReason} preview={newTask.preview?.(todayKey)} theme={t.theme} />}
+      {step === 3 && <FirstTaskStep title={title} onTitleChange={setTitle} planDetails={!!t.planDetails} onPlanDetailsChange={(value) => setTweak('planDetails', value)} available={newTask.available} unavailableReason={newTask.unavailableReason} preview={preview} theme={t.theme} />}
     </Stage>
   );
 }

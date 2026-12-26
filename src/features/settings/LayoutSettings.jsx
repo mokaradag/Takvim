@@ -1,4 +1,5 @@
 'use client';
+import { useLayoutEffect, useRef } from 'react';
 import { Icons } from '../../components/icons';
 import { WIDGET_STYLES, resolveWidgetStyle } from '../dashboard/widgetStyles.js';
 import { CALENDAR_VIEWS, resolveCalendarView } from '../calendar/calendarLayout.js';
@@ -161,8 +162,16 @@ const CHOICES = [
 
 /** Çizimli seçenekler: her düğme, seçince ekranın alacağı biçimi gösterir. */
 export function LayoutOptions({ options, value, onSelect, preview = {}, className = '' }) {
+  const root = useRef(null);
+  useLayoutEffect(() => () => {
+    const node = root.current;
+    if (!node?.contains(document.activeElement)) return;
+    const options = [...node.closest('.settings-body, .content, [role="dialog"]')?.querySelectorAll('.layout-options') ?? []];
+    const target = options.filter((item) => item !== node && !item.closest('[hidden], [inert]')).at(-1);
+    target?.querySelector('button[aria-pressed="true"]')?.focus();
+  }, []);
   return (
-    <div className={`layout-options${className ? ` ${className}` : ''}`}>
+    <div ref={root} className={`layout-options${className ? ` ${className}` : ''}`}>
       {options.map((option) => (
         <button key={String(option.id)} type="button" aria-pressed={value === option.id} onClick={() => onSelect(option.id)}>
           <Preview id={preview[option.id] ?? option.id} />

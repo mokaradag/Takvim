@@ -277,7 +277,7 @@ export function RecurrenceEditor({ staged = false, task, calendar, occurrenceCou
                   setMessage({ type: 'error', text: 'Tekrar bitiş tarihi planlanan başlangıçtan önce olamaz.' });
                   return;
                 }
-                patch({ until: value, count: null });
+                patch(value ? { until: value, count: null } : { until: null });
               }}
               allowEmpty
             />
@@ -374,7 +374,7 @@ export function RecurrenceEditor({ staged = false, task, calendar, occurrenceCou
         </div>
       )}
 
-      {staged && !message && <p className="muted" role="status">Görev kaydedildiğinde tekrarlar oluşturulacak.</p>}
+      {staged && rule && !message && <p className="muted" role="status">Görev kaydedildiğinde tekrarlar oluşturulacak.</p>}
       {message && (
         <div className="muted" style={{ fontSize: 11.5, color: message.type === 'error' ? 'var(--status-overdue-ink)' : 'var(--status-done-ink)' }}>
           {message.text}

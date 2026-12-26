@@ -1903,3 +1903,22 @@ test('sınırdaki üst bilgide iç içe alan ve bağlantıların yalnız kalan U
   assert.throws(() => produce(2),
     (error) => error.code === REPORT_DOCX_ERROR_CODES.TEMPLATE && error.reason === 'yer_isareti');
 });
+
+test('şablon denetimi alt başlıkla birlikte silinen başlığı ve eksik ek grup stilini reddeder', () => {
+  const shared = patchedTemplate((entries) => {
+    const name = 'word/document.xml';
+    const xml = text(entries, name);
+    const start = xml.lastIndexOf('<w:r>', xml.indexOf('{{RAPOR_ALT_BASLIGI}}'));
+    const end = xml.indexOf('</w:r>', xml.indexOf('{{RAPOR_ALT_BASLIGI}}')) + 6;
+    const at = xml.indexOf('</w:p>', xml.indexOf('{{RAPOR_BASLIGI}}'));
+    assert.ok(at > 0 && start > at && end > start);
+    entries.set(name, Buffer.from(xml.slice(0, at) + xml.slice(start, end) + xml.slice(at, start) + xml.slice(end)));
+  });
+  const missing = patchedTemplate((entries) => {
+    const name = 'word/styles.xml';
+    entries.set(name, Buffer.from(text(entries, name).replace('w:styleId="BilginTabloGrubu"', 'w:styleId="FarkliGrup"')));
+  });
+  for (const invalid of [shared, missing]) {
+    assert.throws(() => validateExecutiveReportTemplate(invalid, style), (error) => error.code === REPORT_DOCX_ERROR_CODES.TEMPLATE);
+  }
+});

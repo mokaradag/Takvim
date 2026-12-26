@@ -7,7 +7,7 @@ import { EMPTY_TASK_ACTIVITY_DATA as EMPTY, taskActivityQueryViewState } from '.
 const RELATIVE_PERIODS = new Set(['today', 'yesterday', 'week']);
 
 /** `loaded`: gösterilen sayı bu sorgunun yanıtıdır. Hatalı ya da gönderilmemiş sorguda sıfır "hareket yok" demek değildir. */
-export function useTaskActivities(query, enabled, { todayKey = '' } = {}) {
+export function useTaskActivities(query, enabled, { todayKey = '', refreshKey = '' } = {}) {
   const session = useSessionContext();
   const actual = session?.dataMode === 'actual';
   const requestKey = JSON.stringify(query);
@@ -22,17 +22,23 @@ export function useTaskActivities(query, enabled, { todayKey = '' } = {}) {
     setState((current) => ({ ...current, loading: true, error: null }));
     const timer = setTimeout(async () => {
       const result = await fetchTaskActivities(JSON.parse(requestKey), { signal: controller?.signal });
-      if (!cancelled) setState({ key: cacheKey, data: result.ok ? result.value : EMPTY, loading: false, error: result.ok ? null : result.message });
+      if (cancelled) return;
+      setState(({ data }) => {
+        const denied = ['FORBIDDEN', 'UNAUTHORIZED', 'SESSION_REQUIRED'].includes(result.code);
+        const empty = denied ? EMPTY : { ...EMPTY, filters: data.filters, scope: data.scope, canViewTeam: data.canViewTeam };
+        return { key: cacheKey, data: result.ok ? result.value : empty, loading: false, error: result.ok ? null : result.message, denied };
+      });
     }, 200);
     return () => {
       cancelled = true;
       clearTimeout(timer);
       controller?.abort();
     };
-  }, [actual, enabled, cacheKey, requestKey, revision]);
+  }, [actual, enabled, cacheKey, requestKey, revision, refreshKey]);
   const view = taskActivityQueryViewState(state, cacheKey, actual);
   return {
     ...view,
+    denied: state.denied,
     loading: actual && enabled && (state.loading || state.key !== cacheKey),
     loaded: actual && state.key === cacheKey && !state.loading && !state.error,
     actual,

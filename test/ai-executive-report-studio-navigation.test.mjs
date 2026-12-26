@@ -3662,6 +3662,7 @@ test('dönüş doğrulaması sıradaki inceleme yazımının sürümünü bekler
     const started = Promise.withResolvers();
     const release = Promise.withResolvers();
     const versions = [];
+    const retention = [];
     const studio = studioClient(t, 'inceleme-sirasini-koru', async (url, init = {}) => {
       if (url.endsWith('/options')) return Response.json(options);
       if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: draftId }] });
@@ -3673,13 +3674,15 @@ test('dönüş doğrulaması sıradaki inceleme yazımının sürümünü bekler
       const taslak = await readStudioDraft({ deps, draftId });
       versions.push(taslak.incelemeSurumu);
       return Response.json({ taslak });
-    });
+    }, { onRetainChange: (value) => retention.push(value) });
+
     await setImmediate();
     studio.select('incele');
     await setImmediate();
     const review = studio.get('onReviewed').onReviewed(draft.bolumler[0].kimlik, true, draft.surum);
     await waitForDraftRead(started.promise);
     studio.activate(false);
+    assert.equal(retention.at(-1), true, 'Süren inceleme yazımı Stüdyoyu bağlı tutar.');
     studio.activate(true);
     await setImmediate();
     assert.equal(versions.length, 1);
@@ -3741,4 +3744,23 @@ test('Atölye odakla kapalı grubu açmaz, belgeden gelen alan hedefi açar', ()
     assert.equal(group({ tab: first.item.id }).open, false);
     assert.equal(group({ tab: first.item.id, target: 'baslik' }).open, true);
   } finally { view.unmount(); }
+});
+
+test('Stüdyo sahibi yetki genişlemesinde korunur, son kapsam daraldığında ve oturum değiştiğinde yenilenir', (t) => {
+  const first = { id: 'a', accessLevel: 'FULL' };
+  const state = { session: { dataMode: 'actual', sessionId: 'ilk' }, currentUser: { id: 'ayse' }, projects: [first] };
+  globalThis[CLIENT_STATE] = state;
+  const wrapper = mountComponent(ExecutiveReportStudio, {});
+  t.after(() => { wrapper.unmount(); delete globalThis[CLIENT_STATE]; });
+  const owner = () => wrapper.render({}).props.owner;
+  const original = owner();
+  state.projects = [first, { id: 'b', accessLevel: 'PARTIAL' }];
+  state.assignmentScopeSicils = ['123'];
+  assert.equal(owner(), original);
+  state.projects = [first];
+  state.assignmentScopeSicils = [];
+  const contracted = owner();
+  assert.notEqual(contracted, original);
+  state.session = { ...state.session, sessionId: 'ikinci' };
+  assert.notEqual(owner(), contracted);
 });

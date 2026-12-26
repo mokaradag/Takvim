@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Icons } from '../../../components/icons.jsx';
 import { TR_DAYS, TR_MONTHS, TR_MONTHS_LONG, fmt, fmtAxisDate } from '../../../scheduling/dates/index.js';
 import { HEALTH_LABELS, monthGrid, percent, weeklyDeliveries } from '../homeMetrics.js';
-import { EmptyNote, NumberTip, StackBar, TaskMark, VIZ_COLOR, loadSegments, rowSegment, useFit, useHome, useSize } from './parts.jsx';
+import { EmptyNote, NumberTip, StackBar, TaskMark, VIZ_COLOR, loadSegments, rowSegment, useCategoryRows, useFit, useHome, useSize } from './parts.jsx';
 
 const roundedColumn = (x, y, width, height, radius) => {
   const r = Math.min(radius, width / 2, height);
@@ -15,6 +15,7 @@ export function TrendChart({ model }) {
   const { widgetStyle } = useHome();
   const [ref, width, height] = useSize();
   const weeks = model.weeks.slice(width && width < 420 ? -7 : -10);
+  if (!weeks.length) return <EmptyNote missing>Bu kapsamda görev yok.</EmptyNote>;
   const ticks = countTicks(0, Math.max(4, ...weeks.map((week) => Math.max(week.done.length, week.due.length))), 2);
   const top = 22;
   const maxTick = String(ticks.at(-1));
@@ -145,7 +146,7 @@ export function StatusChart({ model }) {
 
 /** Kişi ya da birim başına açık iş yükü. */
 export function LoadChart({ model, large, renderHead }) {
-  const { ref, rows } = useFit(model.rows, { rowHeight: (width) => width <= 380 ? 52 : 42, fallback: 6, large });
+  const { ref, rows, pagination } = useCategoryRows(model.rows, large, (width) => width <= 380 ? 52 : 42, 6);
   const peak = Math.max(1, ...rows.map((row) => row.items.length));
   if (!model.rows.length) {
     if (model.hiddenAssignedCount > 0) {
@@ -155,7 +156,7 @@ export function LoadChart({ model, large, renderHead }) {
   }
   return (
     <div className="widget-fill">
-      <ul className="viz-rows" ref={ref}>
+      <><ul className="viz-rows" ref={ref}>
         {rows.map((row) => (
           <li key={row.id}>
             {renderHead(row)}
@@ -163,7 +164,7 @@ export function LoadChart({ model, large, renderHead }) {
             <b>{row.items.length}</b>
           </li>
         ))}
-      </ul>
+      </ul>{pagination}</>
       {model.hiddenAssignedCount > 0 && (
         <p className="activity-note">{model.hiddenAssignedCount} açık görevde yalnızca görünen sorumlular sayılır.</p>
       )}
@@ -197,6 +198,8 @@ function placeLabels(projects, { x, y, left, right, narrow, bottom }) {
 }
 
 const healthItems = (row) => row.members.flatMap((item) => item.overdue.length ? item.overdue : item.open);
+
+const planDifference = (row) => row.gap ? `, ${Math.abs(row.gap)} iş ${row.gap < 0 ? 'geride' : 'önde'}` : '';
 
 function healthPoints(rows) {
   const points = new Map();
@@ -242,9 +245,10 @@ export function HealthChart({ model }) {
         {rows.map((row) => {
           const multi = row.members.length > 1;
           const risk = HEALTH_LABELS[row.health] ?? 'Kısmi görünüm';
-          const singleStatus = row.partial ? 'Kısmi görünüm' : HEALTH_LABELS[row.health];
+          const difference = planDifference(row);
+          const singleStatus = row.partial ? 'Kısmi görünüm' : HEALTH_LABELS[row.health] + difference;
           const label = multi
-            ? `${row.members.length} proje (${row.name}): tamamlanan yüzde ${row.progress}, plana göre yüzde ${row.expected}, en yüksek risk (tam erişim): ${risk}`
+            ? `${row.members.length} proje (${row.members.map((item) => item.name + planDifference(item)).join('; ')}): tamamlanan yüzde ${row.progress}, plana göre yüzde ${row.expected}, en yüksek risk (tam erişim): ${risk}`
             : `${row.name}: tamamlanan yüzde ${row.progress}, plana göre yüzde ${row.expected}, ${singleStatus}`;
           const tipRows = multi
             ? [
@@ -252,7 +256,7 @@ export function HealthChart({ model }) {
               ['Plana göre', `%${row.expected}`],
               ['En yüksek risk (tam erişim)', risk],
               ...row.members.map((member) => [
-                `${member.name} (${member.code || member.id})`,
+                member.name + planDifference(member),
                 `${member.overdue.length}/${member.items.length} geciken · ${member.partial ? 'Kısmi görünüm' : HEALTH_LABELS[member.health]}`
               ])
             ]
@@ -268,7 +272,11 @@ export function HealthChart({ model }) {
               className={`is-point is-${row.health}`}
               title={row.name}
               items={healthItems(row)}
-              find={(next) => { const ids = new Set(row.members.map((item) => item.id)); return healthItems({ members: next.rows.filter((item) => ids.has(item.id)) }); }}
+              find={(next) => {
+                const ids = new Set(row.members.map((item) => item.id));
+                const members = next.rows.filter((item) => ids.has(item.id));
+                return { title: members.map((item) => item.name).join(', '), items: healthItems({ members }) };
+              }}
               label={label}
               style={{ left: x(row.expected), top: y(row.progress) }}
               summary={<NumberTip rows={tipRows} />}
@@ -503,7 +511,7 @@ function CurveLabels({ points, now, plot, offCurve }) {
   const onRight = room >= labelWidth(lower.text);
   const under = onRight ? plot.y(lower.value) : Math.max(...points.filter((point) => plot.x(point.offset) >= x - labelWidth(lower.text) - 60).map((point) => plot.y(point[lower.key])));
   const lowerY = Math.min(plot.bottom - 6, Math.max(under + 18, plot.y(upper.value) + 14));
-  const upperY = Math.max(plot.top + 4, onLeft === onRight ? plot.y(upper.value) - 10 : Math.min(plot.y(upper.value) - 10, lowerY - 17));
+  const upperY = Math.max(plot.top + 4, Math.min(plot.y(upper.value) - 10, lowerY - 18));
   const upperPos = clampLabelX(onLeft ? x - 8 : x + 8, onLeft, upper.text, plot);
   const lowerPos = clampLabelX(onRight ? x + 8 : x - 8, !onRight, lower.text, plot);
   return (

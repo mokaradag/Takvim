@@ -1,7 +1,7 @@
 'use client';
 import { selectSuccessors } from './taskSuccessorPolicy.js';
 import { prepareTaskLifecycleIntent } from '../../state/appState.js';
-import { submitAssignmentCoordination } from '../../data/api/assignmentCoordinationClient.js';
+import { fetchAssignmentCoordinations, submitAssignmentCoordination } from '../../data/api/assignmentCoordinationClient.js';
 import { NO_ASSIGNMENT_REQUEST } from '../assignment-coordination/useAssignmentRequestDraft.js';
 import { scheduleRequestItems } from '../schedule-change/scheduleRequestQueryState.js';
 import { useScheduleRequestQuery } from '../schedule-change/useScheduleRequestQuery.js';
@@ -40,6 +40,7 @@ function TaskEditor({
   const [requestDraft, setRequestDraft] = useState(NO_ASSIGNMENT_REQUEST);
   const requestPending = requestDraft.requested.length > 0;
   const requestRef = useRef(false);
+  const uncertainRequest = useRef(null);
   useEffect(() => { requestRef.current = requestPending; }, [requestPending]);
   const [edits, setEdits] = useState(pendingRef.current);
   const replaceEdits = (next) => {
@@ -50,6 +51,8 @@ function TaskEditor({
     const edit = edits.get(item.id);
     return edit ? { ...item, ...edit.patch } : item;
   }) : tasks, [tasks, edits]);
+  const draftOpen = Boolean(creationDraft);
+  const successorCount = useMemo(() => draftOpen ? selectSuccessors(task.id, editedTasks).length : 0, [draftOpen, task.id, editedTasks]);
   const saveRef = useRef(null);
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -83,12 +86,29 @@ function TaskEditor({
     setDisplayTask({ ...task, ...pendingRef.current.get(task.id)?.patch });
   }, [task]);
 
+  const creationConflict = (projectId, changing) => {
+    const scope = taskCreationScopeInProject(writeState, projectId);
+    if (changing || scope !== 'FULL') {
+      if (task.deps?.length || pendingRef.current.size) return 'Öncül ve ardıl bağlantılarını kaldırın veya uygun projeyi seçin.';
+      if (scope !== 'FULL' && (task.milestone || task.isMilestone)) return 'Bu projede kilometre taşı oluşturamazsınız. Önce kilometre taşı seçimini kaldırın.';
+    }
+    return scope === 'ASSIGNEE_CREATE' && !task.targetFinish ? 'Bu proje için termin seçin.' : null;
+  };
   const onUpdate = (taskId, patch) => {
     if (saveRef.current) return Promise.resolve({ ok: false, error: { message: 'Kayıt işlemi sürüyor.' } });
     if (isCreating && taskId === task.id) {
+      if (patch.projectId && patch.projectId !== task.projectId) {
+        const reason = creationConflict(patch.projectId, true);
+        if (reason) {
+          setSaveError(reason);
+          return Promise.resolve({ ok: false, error: { message: reason } });
+        }
+      }
       return Promise.resolve(updateTaskDraft(taskId, patch)).then((result) => {
-        if (result?.ok && patch.projectId && patch.projectId !== task.projectId) {
-          replaceEdits(new Map());
+        if (!result?.cancelled) setSaveError(result?.ok ? null : result?.error?.message || 'Görev değişikliği uygulanamadı.');
+        if (result?.ok && Object.hasOwn(patch, 'recurrence') && !patch.recurrence) {
+          seriesRef.current = false;
+          setGenerateSeries(false);
         }
         return result;
       });
@@ -139,9 +159,30 @@ function TaskEditor({
       setSaveError(message);
       return { ok: false, message };
     }
-    const result = await submitAssignmentCoordination({ taskId, ...request });
-    if (!result.ok) setSaveError(result.message || 'Atama talebi gönderilemedi.');
-    return result;
+    const previous = uncertainRequest.current;
+    if (!previous) {
+      const result = await submitAssignmentCoordination({ taskId, ...request });
+      if (result.ok && (result.value?.id || result.value?.ok && Array.isArray(result.value.items))) return result;
+      if (!result.ok && !result.uncertain && !['NETWORK', 'INVALID_RESPONSE'].includes(result.code)) {
+        setSaveError(result.message || 'Atama talebi gönderilemedi.');
+        return result;
+      }
+      uncertainRequest.current = { request, newTask: isCreating };
+    }
+    // Yeni görevin önceki bir talebi olamaz. Eski görevde aynı içerik tek başına gönderimi kanıtlamaz.
+    const sent = await fetchAssignmentCoordinations({ tab: 'sent', taskId, pageSize: 100 });
+    const original = uncertainRequest.current;
+    if (original.newTask && sent.ok && request.message === original.request.message
+      && request.assigneeSicils.length === original.request.assigneeSicils.length
+      && request.assigneeSicils.every((id) => original.request.assigneeSicils.includes(id)
+        && sent.value.items.some((item) => item?.isRequester && item.mode === 'REQUEST' && item.taskId === taskId
+          && Number(item.assigneeSicil) === id && item.requesterMessage === request.message))) {
+      uncertainRequest.current = null;
+      return { ok: true };
+    }
+    const message = 'Atama talebinin sonucu doğrulanamadı. Tekrar gönderilmedi. Talepler › Gönderdiklerim bölümünü kontrol edin.';
+    setSaveError(message);
+    return { ok: false, message };
   };
 
   const onSave = (input, options = {}) => {
@@ -152,6 +193,11 @@ function TaskEditor({
     const pending = (async () => {
       let result;
       if (isCreating) {
+        const reason = creationConflict(input.projectId, false);
+        if (reason) {
+          setSaveError(reason);
+          return { ok: false, error: { message: reason } };
+        }
         result = await saveTaskDraft(input, { generateSeries: seriesRef.current, ...saveOptions, syncKeywordCatalog: true, relatedEdits: [...pendingRef.current.values()] });
       } else {
         const previous = pendingRef.current.get(task.id);
@@ -240,7 +286,7 @@ function TaskEditor({
       <TaskComposer
         {...common}
         task={task}
-        successorCount={selectSuccessors(task.id, editedTasks).length}
+        successorCount={successorCount}
         generateSeries={generateSeries}
         onClose={close(cancelTaskDraft)}
         newTask={newTask}

@@ -2210,7 +2210,7 @@ button.person-head:hover b { color: var(--accent-ink); }
 
   .viz svg text { fill: CanvasText; }
 
-  .viz svg .viz-label { stroke: Canvas; }
+  .viz svg .viz-label, .viz svg .viz-label.is-planned { fill: CanvasText; stroke: Canvas; }
 
   .widget,
   .number-card { border: 1px solid; }

@@ -295,3 +295,51 @@ test('kapsam dışındaki kısmi öncül eksik ağı geçersiz bağ olarak göst
   assert.equal(model.incomplete, 1);
   assert.match(REPORT_VIEWS.dependencies.finding(model), /değerlendirilemiyor/);
 });
+
+test('akış gerçekleşen başlangıcı gözetir, ileri bitişi ve takvimde olmayan günü saymaz', () => {
+  const tasks = [done('geç başladı', { plannedStart: '2026-09-07', actualStart: '2026-09-18', actualFinish: '2026-09-19' }),
+    done('ileri', { plannedStart: '2026-09-12', actualFinish: '2026-09-21' }),
+    done('geçersiz', { plannedStart: '2026-02-01', actualFinish: '2026-02-30' })];
+  const { flow } = REPORT_VIEWS.flow.select({ tasks, today: TODAY });
+  assert.equal(flow.excluded, 2);
+  assert.deepEqual(flow.days.slice(-4).map((day) => [day.todo, day.progress, day.done]), [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 1]]);
+  assert.equal(REPORT_VIEWS.completions.select({ tasks, today: TODAY }).points.at(-1).done, 1);
+  assert.deepEqual(REPORT_VIEWS.flow.table(REPORT_VIEWS.flow.select({ tasks: tasks.slice(1), today: TODAY })).rows, []);
+});
+
+test('geçmiş eksikse plan hükmü verilmez, başka projenin öncülü risk oluşturmaz', () => {
+  const task = work('ardıl', { plannedFinish: '2026-09-01', deps: ['eski'] });
+  const home = { tasks: [task], workspaceTasks: [task], projects: [], today: TODAY, historyMissing: true, missingProjects: new Set(['p1']) };
+  const score = REPORT_VIEWS.scorecard.select(home);
+  assert.equal(score.rows[0].gap, null);
+  assert.match(REPORT_VIEWS.scorecard.finding(score), /Geçmiş eksik/);
+  assert.equal(REPORT_VIEWS.dependencies.select(home).incomplete, 0);
+  const other = work('eski', { projectId: 'p2' });
+  const model = REPORT_VIEWS.dependencies.select({ ...home, workspaceTasks: [task, other] });
+  assert.equal(model.incomplete, 1);
+  assert.deepEqual(model.risks, []);
+});
+
+test('boş kapsam ve karşılaştırılamayan teslim sıfır seri veya başarı sayılmaz', () => {
+  for (const view of [REPORT_VIEWS.trend, REPORT_VIEWS.completions]) {
+    const model = view.select({ tasks: [], today: TODAY });
+    assert.deepEqual(view.table(model).rows, []);
+    assert.match(view.finding(model), /görev yok/);
+  }
+  const home = { tasks: [done('termin yok', { actualFinish: '2026-09-12' })], today: TODAY };
+  assert.equal(REPORT_VIEWS.measures.select(home).measures.onTime.excluded, 1);
+  assert.match(REPORT_VIEWS.slipped.finding(REPORT_VIEWS.slipped.select(home)), /Karşılaştırılabilir teslim yok/);
+});
+
+test('birim özetinde gizli gecikme ayrı sayılır, görünen eş sorumlu gecikmeyi çoğaltmaz', async () => {
+  const { HOME_VIEWS } = await import('../src/features/dashboard/widgets/index.jsx');
+  const people = [{ id: 'a', name: 'Ayşe', unit: 'Tasarım' }];
+  const late = { targetFinish: '2026-09-15', assigneeCount: 2, sorumlu: [] };
+  const tasks = [work('gizli', { ...late, assigneeIds: [] }), work('ortak', { ...late, assigneeIds: ['a'], sorumlu: ['Ayşe'] })];
+  for (const view of [HOME_VIEWS.units, REPORT_VIEWS.units]) {
+    const model = view.select({ tasks, people, today: TODAY });
+    assert.equal(model.unplacedLate, 1);
+    assert.equal(model.rows[0].late.length, 1);
+    assert.match(view.finding(model), /1 geciken görev birime bağlanamadı/);
+  }
+});

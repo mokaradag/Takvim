@@ -8,6 +8,11 @@ import { StageActions } from './StudioFrame.jsx';
 import { formatApprovalTime, revealStudioElement, revealStudioHorizontal, sectionNumber, studioPendingSections } from './studioModel.js';
 import { claimEvidenceCandidates, claimIssueFlags, claimIssueHighlight, claimIssueSection, ClaimIssueHover, ClaimIssueList, ClaimSummary, ClaimTextBlock, DiffView, EvidenceItem, ReviewDisclosure, RichBlocks } from './StudioVisuals.jsx';
 
+function revealReviewItem(button) {
+  const list = button?.closest('ol');
+  if (list) revealStudioHorizontal(button, list.scrollWidth > list.clientWidth ? list : list.closest('.ers-review-nav'));
+}
+
 /**
  * İncele ve Onayla aşaması. "İncelendi" yöneticinin gerekli insan incelemesini yaptığı anlamına gelir; Bilgin'in her
  * cümleyi bağımsız doğruladığı anlamına gelmez. Model taslağı, yönetici düzenlemesi, sunucuya ait olgular, inceleme ve
@@ -62,8 +67,8 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
   }, [selected]);
   useEffect(() => { setStatement(null); }, [statementKey]);
   useLayoutEffect(() => {
-    const outline = canvasRef.current?.closest('.ers-review')?.querySelector('.ers-review-nav ol');
-    if (active) revealStudioHorizontal(outline?.querySelector('[aria-current="true"]'), outline);
+    const outline = canvasRef.current?.closest('.ers-review')?.querySelector('.ers-review-nav');
+    if (active) revealReviewItem(outline?.querySelector('[aria-current="true"]'));
     const advance = autoAdvance.current;
     if (advance?.section !== selected) return;
     autoAdvance.current = null;
@@ -78,7 +83,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
   const separate = components.length > 0 && pendingSections.has(section?.kimlik);
   const renderComponents = (position) => separate ? null : <ReportComponents key={`yer-${position}`} layout={section.bilesenler}
     components={components.filter((block) => (block.konum ?? section.bloklar.length) === position)}
-    captions={captions} partialRefs={partialRefs} report={null} />;
+    captions={captions} partialRefs={partialRefs} report={draft.kompozisyon?.rapor} />;
   const meta = section ? metaById.get(section.kimlik) : null;
   const unsaved = pendingSections.has(section?.kimlik);
   const reviewed = isReviewed(section?.kimlik);
@@ -146,7 +151,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
             const itemReviewed = isReviewed(item.kimlik);
             return <li key={item.kimlik}>
               <button type="button" className={`ers-review-item${section?.kimlik === item.kimlik ? ' is-active' : ''}${itemReviewed ? ' is-reviewed' : ''}`}
-                onFocus={(event) => revealStudioHorizontal(event.currentTarget, event.currentTarget.closest('ol'))}
+                onFocus={(event) => revealReviewItem(event.currentTarget)}
                 onClick={() => { sectionSelection.current += 1; autoAdvance.current = null; setSelected(item.kimlik); setReviewAdvance(''); }}
                 disabled={empty} aria-current={section?.kimlik === item.kimlik ? 'true' : undefined}>
                 <span className="ers-review-check" aria-hidden="true">{itemReviewed ? <Icons.Check size={12} /> : (sectionNumbers.get(item.kimlik) ?? '—')}</span>
@@ -190,7 +195,7 @@ export function StudioReview({ active = true, draft, doc, readOnly, invalid = nu
           {separate && <section>
             <strong>Son kayıttaki bileşenler (kaydedilmemiş metinden ayrı)</strong>
             <ReportComponents components={components} layout={savedSection?.bilesenler} captions={captions}
-              partialRefs={partialRefs} report={null} />
+              partialRefs={partialRefs} report={draft.kompozisyon?.rapor} />
           </section>}
           {blocksChanged && <details open={before === after || components.length > 0 || undefined}>
             <summary>Biçimli metinleri karşılaştır</summary>

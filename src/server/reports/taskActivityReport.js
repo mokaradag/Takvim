@@ -209,6 +209,13 @@ async function queryWithSignal(req, statement, signal) {
   signal?.addEventListener?.('abort', cancel, { once: true });
   try {
     return await req.query(statement);
+  } catch (error) {
+    // Yalnızca bu sorgu iptal edildiğinde sürücünün bilinen iptal yanıtını eşleştir.
+    if (signal?.aborted && !error?.precedingErrors?.length && (error?.code === 'ECANCEL'
+      || (error?.code === 'EREQUEST' && error.state === 'U00000' && error.message === '[Microsoft] Operation canceled'))) {
+      throw signal.reason;
+    }
+    throw error;
   } finally {
     signal?.removeEventListener?.('abort', cancel);
   }

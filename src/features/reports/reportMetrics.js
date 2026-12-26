@@ -63,7 +63,7 @@ export function periodMeasures(tasks, today, shared = null) {
     completion: { rate: rateOf(done.length, tasks.length), done, total: tasks.length },
     onTime: {
       rate: rateOf(onTimeRows.length, delays.length),
-      onTime: onTimeRows.length, total: delays.length, items: onTimeRows, late: lateRows
+      excluded: done.length - delays.length, onTime: onTimeRows.length, total: delays.length, items: onTimeRows, late: lateRows
     },
     cycle: {
       average: average(days), shortest: days.at(-1) ?? null, longest: days[0] ?? null,
@@ -95,7 +95,7 @@ export const weeklyAverage = (weeks) => Math.round((weeks.reduce((sum, week) => 
 /** Son `count` günün her birine kadar tamamlanmış işlerin birikimli sayısı (`points`) ve o günlerde biten iş (`finished`). */
 export function completionCurve(tasks, today, count = 30) {
   const start = addDays(today, 1 - count);
-  const finishes = tasks.map(taskCompletionDate).filter(Boolean).map((value) => diffDays(value, start));
+  const finishes = tasks.map((task) => measuredFinish(task, today)).filter(Boolean).map((value) => diffDays(value, start));
   return {
     finished: finishes.filter((finish) => finish >= 0 && finish < count).length,
     points: Array.from({ length: count }, (_, offset) => ({
@@ -116,10 +116,13 @@ export function completionCurve(tasks, today, count = 30) {
 export function cumulativeFlow(tasks, today, count = 14) {
   const start = addDays(today, 1 - count);
   const placed = tasks.flatMap((task) => {
-    const begins = task.plannedStart ? diffDays(task.plannedStart, start) : NaN;
-    const finish = taskCompletionDate(task);
-    if (!Number.isFinite(begins) || (!isOpen(task) && !finish)) return [];
-    return [{ begins, finish: finish ? diffDays(finish, start) : Infinity, running: ['in_progress', 'done'].includes(task.status) }];
+    const planned = measurementDay(task.plannedStart);
+    const actual = measurementDay(task.actualStart);
+    const finish = measuredFinish(task, today);
+    if ((!planned && !actual) || (!isOpen(task) && !finish) || (finish && actual && actual > finish)) return [];
+    const begins = diffDays(actual && (!planned || actual < planned) ? actual : planned, start);
+    const running = ['in_progress', 'done'].includes(task.status) ? diffDays(actual || planned, start) : Infinity;
+    return [{ begins, finish: finish ? diffDays(finish, start) : Infinity, running }];
   });
   return {
     future: placed.filter((task) => task.begins >= count).length,
@@ -128,7 +131,7 @@ export function cumulativeFlow(tasks, today, count = 14) {
       const day = { offset, date: addDays(start, offset), done: 0, progress: 0, todo: 0 };
       for (const task of placed) {
         if (task.begins > offset) continue;
-        day[task.finish <= offset ? 'done' : task.running ? 'progress' : 'todo'] += 1;
+        day[task.finish <= offset ? 'done' : task.running <= offset ? 'progress' : 'todo'] += 1;
       }
       return day;
     })
@@ -171,8 +174,8 @@ export function labelTotals(tasks, today) {
 }
 
 /** Projelerin yan yana karnesi: sağlık, karşılaştırılabilir plana göre fark, zamanında teslim ve çevrim süresi. */
-export function projectScorecard(tasks, today, projects = []) {
-  return projectComparison(tasks, today, projects).map((row) => {
+export function projectScorecard(tasks, today, projects = [], missingProjects) {
+  return projectComparison(tasks, today, projects, missingProjects).map((row) => {
     const delays = deliveryDelays(row.items, today);
     const cycles = cycleTimes(row.items, today);
     return {

@@ -87,7 +87,7 @@ test('görev adı geçmişi açar: ikinci istek yalnız o görevi okur, termin a
   const panel = document.querySelector('[role="dialog"]');
   assert.equal(panel.getAttribute('aria-label'), 'Donanım teslimi geçmişi');
   assert.deepEqual([sent('taskId'), sent('period'), sent('scope')], ['gorev', 'custom', 'visible']);
-  assert.equal(shiftDay(sent('from'), 365), sent('to'));
+  assert.equal(shiftDay(sent('from'), 364), sent('to'), 'Başlangıç ve bitiş dahil tam 365 gün');
   assert.deepEqual([...panel.querySelectorAll('.task-history-target li')].map((step) => step.textContent), ['18 Eyl 2026ilk termin', '05 Eki 2026Ayşe Kaya']);
   assert.match(panel.textContent, /Son bir yılda 2 hareket/);
   const count = requests.length;
@@ -299,4 +299,56 @@ test('tam erişim kısmiye indikten sonra geciken yanıt kimlikleri geri getirme
   old.resolve();
   await wait();
   assert.doesNotMatch(view.host.textContent, /Ayşe Kaya/);
+});
+
+test('bozuk başarılı yanıtta son yetkili seçenekler korunur, hareketler gösterilmez', async (t) => {
+  let broken = null;
+  const { host } = await open(t, { respond: (url) => broken ?? answer(url) });
+  broken = {};
+  click(button('Yenile', host));
+  await wait();
+  assert.match(host.querySelector('[role="alert"]').textContent, /okunamadı/);
+  assert.equal(host.querySelector('[aria-label="Kapsam"]').value, 'team');
+  assert.equal(host.querySelectorAll('.activity-row').length, 0);
+  broken = { ...answer(new URL('http://localhost')), items: [item('bozuk', { actorName: {} })] };
+  click(button('Yenile', host));
+  await wait();
+  assert.match(host.querySelector('[role="alert"]').textContent, /okunamadı/);
+});
+
+test('yetki genişlerken arama ve geçmiş korunur, daralınca eski içerik geri gelmez', async (t) => {
+  const state = { session: { dataMode: 'actual', currentUser: { id: 'a' } }, projects: [{ id: 'p', accessLevel: 'FULL' }],
+    tasks: [{ id: 'gorev', projectId: 'p' }] };
+  t.mock.method(globalThis, 'fetch', async (url) => Response.json(answer(new URL(String(url), 'http://localhost'))));
+  const view = mountDom(TaskActivitiesView, {}, state);
+  t.after(() => view.unmount());
+  const search = () => view.host.querySelector('[aria-label="Görev adına göre ara"]');
+  enter(search(), 'Donanım');
+  await wait();
+  click(button('Donanım teslimi', view.host));
+  await wait();
+  state.projects = [...state.projects, { id: 'ek', accessLevel: 'FULL' }];
+  view.render({});
+  assert.equal(search().value, 'Donanım');
+  assert.ok(document.querySelector('.task-history'));
+  state.projects = state.projects.slice(0, 1);
+  view.render({});
+  assert.equal(document.querySelector('.task-history'), null);
+  assert.doesNotMatch(view.host.textContent, /Ayşe Kaya/);
+});
+
+test('geçmiş iki sayfadan bire düşünce kaldırılan düğmenin odağı açık panele geçer', async (t) => {
+  const { host } = await open(t, { respond(url) {
+    const data = answer(url);
+    return url.searchParams.has('taskId') ? { ...data, total: data.page ? 50 : 51, page: 0 } : data;
+  } });
+  click(button('Donanım teslimi', host));
+  await wait();
+  const panel = document.querySelector('.task-history');
+  const next = panel.querySelector('[aria-label="Sonraki hareket sayfası"]');
+  act(() => next.focus());
+  click(next);
+  await wait();
+  assert.equal(panel.querySelector('nav'), null);
+  assert.equal(document.activeElement, panel);
 });

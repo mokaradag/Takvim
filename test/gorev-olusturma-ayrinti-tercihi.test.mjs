@@ -253,6 +253,53 @@ test('atama talebi gönderilemezse görev yeniden oluşturulmaz; kişi ve hata g
   assert.deepEqual(requests.map((request) => [request.taskId, request.assigneeSicils]), [['yeni', [900]], ['yeni', [900]]]);
 });
 
+test('yanıtı kaybolan talep yetkili listeden doğrulanır, yönetici kararı yeni taleple değişmez', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    if (String(url).includes('/directory/search')) {
+      return Response.json({ items: [{ sicil: '900', name: 'Dış Birim', organization: { department: 'Satınalma' } }], query: 'dış' });
+    }
+    if (options.method === 'GET') {
+      assert.match(String(url), /tab=sent.*taskId=yeni/);
+      return Response.json({ counts: { all: 1 }, page: 1, pageSize: 100, total: 1,
+        items: [{ taskId: 'yeni', mode: 'REQUEST', isRequester: true, assigneeSicil: 900, requesterMessage: '', status: 'APPROVED' }] });
+    }
+    requests.push(JSON.parse(options.body));
+    throw new TypeError('Bağlantı koptu.');
+  });
+  const flow = openWindow(t, {
+    access: { accessLevel: 'PARTIAL' },
+    actions: {
+      saveTaskDraft: async (input) => {
+        flow.saved.push(input);
+        flow.state.taskCreationDraft = null;
+        flow.state.tasks = [input];
+        flow.state.projects = [{ ...project }];
+        flow.state.selectedTask = input;
+        flow.render();
+        return { ok: true, value: input };
+      },
+      saveTaskEdits: async () => ({ ok: true, value: draft })
+    }
+  });
+  flow.state.assignableProjects = [{ ...project, accessLevel: 'PARTIAL' }];
+  flow.state.assignmentScopeSicils = ['100'];
+  flow.render();
+  click(flow.view.host.querySelector('.external-assignee [role="switch"]'));
+  enter(flow.field('Diğer birimlerden personel ara'), 'dış');
+  await act(async () => { t.mock.timers.tick(400); await new Promise(setImmediate); });
+  click(flow.view.host.querySelector('.directory-result'));
+  click(button('Sade', flow.view.host));
+  assert.match(flow.view.host.querySelector('.external-assignee-pending').textContent, /Dış Birim/, 'Gönderilecek talep Sade görünümde gizlenmez.');
+
+  await act(async () => { click(button('Oluştur', flow.view.host)); await new Promise(setImmediate); });
+  assert.equal(flow.saved.length, 1);
+  assert.equal(requests.length, 1);
+  assert.equal(flow.view.host.querySelector('.external-assignee-pending'), null);
+  assert.equal(flow.view.host.querySelector('[role="alert"]'), null);
+});
+
 test('ardışık girişte açık görünüm sonraki taslağa taşınır, daha sonraki göreve sızmaz', async (t) => {
   let draftSeq = 0;
   let openCalls = 0;
@@ -312,10 +359,11 @@ test('Ayarlar ve Karşılama aynı tercihi yazar; seçim yapmayan kullanıcıda 
   click(button('Sade', group));
   settings.unmount();
 
+  let previews = 0;
   let finished = 0;
   const welcome = mountDom(WelcomeFlow, {
     t: TWEAK_DEFAULTS, setTweak, currentUser: people[0], onClose() { finished += 1; },
-    newTask: { available: true, open: async () => { finished += 1; return { ok: true }; } }
+    newTask: { available: true, preview() { previews += 1; }, open: async () => { finished += 1; return { ok: true }; } }
   }, { tasks: [], projects: [], people, currentUser: people[0], assignmentScopeSicils: [], actions: {} });
   t.after(() => welcome.unmount());
   for (let step = 0; step < 3; step += 1) click(button('Devam'));
@@ -324,10 +372,28 @@ test('Ayarlar ve Karşılama aynı tercihi yazar; seçim yapmayan kullanıcıda 
   const preview = welcome.host.querySelector('.stage-task-preview');
   assert.match(preview.textContent, /İş paketi/);
   key('Enter', options[0]);
+  const beforeTyping = previews;
+  assert.ok(beforeTyping > 0);
   enter(welcome.host.querySelector('.stage-task'), 'Saha raporu');
+  assert.equal(previews, beforeTyping, 'Başlık yazılırken takvim hesabı tekrarlanmaz.');
   key('Enter', options[1]);
   assert.equal(finished, 0);
   assert.equal(preview.querySelector('b').textContent, 'Saha raporu');
   click(options[0]);
   assert.deepEqual(written, [['planDetails', false], ['planDetails', false]]);
+});
+
+test('boş tekrar bitişinden Sade görünüme geçerken sayılı kural korunur, kaldırılınca seri hazırlığı silinir', async (t) => {
+  const flow = openWindow(t, { task: { ...draft, recurrence: 'FREQ=WEEKLY;COUNT=3' } });
+  const count = flow.field('Toplam yineleme sayısı');
+  const until = count.closest('label').nextElementSibling.querySelector('input');
+  act(() => { until.focus(); until.blur(); });
+  click(button('Sade', flow.view.host));
+  assert.match(flow.state.selectedTask.recurrence, /COUNT=3/);
+  click(button('Ayrıntılı', flow.view.host));
+  await act(async () => { click(button('Tekrarları hazırla', flow.view.host)); });
+  await act(async () => { choose(flow.field('Tekrar sıklığı'), ''); });
+  assert.doesNotMatch(flow.view.host.textContent, /tekrarlar oluşturulacak/i);
+  await act(async () => { click(button('Oluştur', flow.view.host)); });
+  assert.equal(flow.savedOptions[0].generateSeries, false);
 });

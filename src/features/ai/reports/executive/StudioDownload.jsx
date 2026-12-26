@@ -57,6 +57,8 @@ export function StudioDownload({ verified = true, draft, headingRef, onDownload,
   };
   const downloadLabel = state.checking ? 'Belge onayı denetleniyor'
     : state.cancelling ? 'İndirme iptal ediliyor' : state.busy ? 'Belge hazırlanıyor' : 'Word belgesini indir';
+  const cancelAction = state.busy && !state.cancelling && <button ref={cancelButton} type="button" className="btn ers-download-cancel" onClick={cancel}><Icons.Stop size={13} aria-hidden="true" /> İndirmeyi iptal et</button>;
+  if (!verified) return <StageActions>{cancelAction}</StageActions>;
   return <div className="ers-frame ers-download">
     <div className="ers-canvas ers-download-cover" role="region" aria-label="Belge kapağı" tabIndex={0}>
       <CoverPreview variant={config.sunum.kapak} reportType={config.istek.rapor_turu} title={draft.rapor.baslik || ''} subtitle={draft.rapor.altBaslik} period={draft.rapor.donem}
@@ -71,7 +73,7 @@ export function StudioDownload({ verified = true, draft, headingRef, onDownload,
           {state.busy ? <span className="ers-save-spinner" aria-hidden="true" /> : <Icons.Download size={16} aria-hidden="true" />}
           <span>{downloadLabel}</span>
         </button>
-        {state.busy && !state.cancelling && <button ref={cancelButton} type="button" className="btn ers-download-cancel" onClick={cancel}><Icons.Stop size={13} aria-hidden="true" /> İndirmeyi iptal et</button>}
+        {cancelAction}
         <div role="status" aria-live="polite">
           {state.busy && <span className="ers-visually-hidden">{downloadLabel}</span>}
           {state.result?.ok && <p className="ers-success"><Icons.Check size={14} aria-hidden="true" /> {state.result.fileName} tarayıcıya gönderildi ({Math.round(state.result.size / 1024)} KB).</p>}

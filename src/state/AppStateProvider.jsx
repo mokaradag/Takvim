@@ -496,6 +496,8 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     }
     if (!stampedPatch) return Promise.resolve({ ok: false, cancelled: true });
     const task = normalizeStateTask({ ...current.task, ...stampedPatch }, stateRef.current);
+    // Silinmiş pakete ilişkin kök onayını ilgisiz bir alan değişikliği atlamasın.
+    if (!Object.hasOwn(stampedPatch, 'wbsId') && current.task.projectId === task.projectId) task.wbsId = current.task.wbsId;
     // Normalleştirme yeni dizi üretir. İçerik aynıysa ilişki düzenleyicisinin ağını koru.
     if (current.task.deps && !taskEditorPatch(current.task, { deps: task.deps }).deps) task.deps = current.task.deps;
     // Proje değişince taslak yetkileri de HEDEF projenin kapsamına geçer.

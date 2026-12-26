@@ -180,7 +180,7 @@ export function StudioConfigure({ report, options, config, onChange, onPreset, o
       : <StudioStructure config={config} onChange={onChange} structureHeadings={structureHeadings} scopeType={request.kapsam?.tur ?? null} availability={availability}
         error={!check.ok && check.field === 'yapi' ? { message: check.message, path: check.path } : null} locked={busy} loadingDraft={loadingDraft}
         configurationDraftId={configurationDraftId} invalidNote={Boolean(noteError && sources.ekBilgi?.trim())} />,
-    sunum: <PresentationCard loadingDraft={loadingDraft} config={config} onChange={onChange} structureHeadings={structureHeadings} />,
+    sunum: <PresentationCard visible={workshop ? openGroups.sunum : active === 'sunum'} loadingDraft={loadingDraft} config={config} onChange={onChange} structureHeadings={structureHeadings} />,
     gelismis: <>
       <TaskSelectionField config={config} onChange={onChange} />
       <NarrativeField config={config} onChange={onChange} />
@@ -538,7 +538,7 @@ function NotesField({ config, onChange }) {
   </fieldset>;
 }
 
-function PresentationCard({ config, onChange, structureHeadings, loadingDraft }) {
+function PresentationCard({ visible, config, onChange, structureHeadings, loadingDraft }) {
   const id = useId();
   const sunum = config.sunum;
   const selectedCover = useRef(null);
@@ -594,7 +594,7 @@ function PresentationCard({ config, onChange, structureHeadings, loadingDraft })
       <div className="ers-cover-picker" role="radiogroup" aria-labelledby={`${id}-k`}>
         {STUDIO_OPTIONS.kapaklar.map((variant) => <label key={variant} className={`ers-cover-option${sunum.kapak === variant ? ' is-active' : ''}`}>
           <input ref={sunum.kapak === variant ? selectedCover : null} type="radio" name={`${id}-kapak`} value={variant} checked={sunum.kapak === variant} onChange={() => onChange(update(config, ['sunum', 'kapak'], variant))} />
-          <CoverPreview variant={variant} reportType={config.istek.rapor_turu} title={config.kunye?.baslik || DEFAULT_REPORT_TITLE} subtitle={config.kunye?.alt_baslik} size="xs" decorative />
+          <CoverPreview visible={visible} variant={variant} reportType={config.istek.rapor_turu} title={config.kunye?.baslik || DEFAULT_REPORT_TITLE} subtitle={config.kunye?.alt_baslik} size="xs" decorative />
           <span>{STUDIO_LABELS.kapak[variant]}</span>
         </label>)}
       </div>

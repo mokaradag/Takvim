@@ -166,7 +166,7 @@ export function useCompositionEditing({ getView = () => null, draft, doc, docRef
         const section = saved.get(id) ?? { bloklar: [] };
         const fixed = section.bloklar.filter((block) => block.icerik !== 'bilesen');
         const free = current ? layoutOf(current).map((entry) => previews.get(entry.kimlik)?.component).filter(Boolean) : [];
-        return { bloklar: [...fixed.slice(0, 1), ...free, ...fixed.slice(1)] };
+        return { kimlik: id, bloklar: [...fixed.slice(0, 1), ...free, ...fixed.slice(1)] };
       })
     });
   }, [draft.kompozisyon, enabled, layoutOf, previews]);

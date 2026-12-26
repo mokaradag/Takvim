@@ -24,8 +24,8 @@ export function WidgetPage(props) {
 
 function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange, widgetStyle: stylePreference, onWidgetStyleChange }) {
   const [editing, setEditing] = useState(false);
-  const revision = useReportDetailRevision();
   const [detail, setDetail] = useState(null);
+  const revision = useReportDetailRevision(detail?.ids);
   const [enlarged, setEnlarged] = useState(null);
   const widgetStyle = resolveWidgetStyle(stylePreference);
   const openDetail = useCallback((title, items, opener, pick = null) => {
@@ -34,8 +34,8 @@ function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange,
   if (detail && detail.revision !== revision) setDetail(null);
   const board = useMemo(() => ({ ...data, widgetStyle, openDetail }), [data, widgetStyle, openDetail]);
   const items = useMemo(() => catalog.layoutFor(layout, page), [catalog, layout, page]);
-  const detailTasks = useMemo(
-    () => (detail ? detail.pick ? detail.pick(board) || [] : board.workspaceTasks.filter((task) => detail.ids.has(task.id)) : []),
+  const selection = useMemo(
+    () => (detail ? detail.pick ? detail.pick(board, true) || [] : board.workspaceTasks.filter((task) => detail.ids.has(task.id)) : []),
     [detail, board]
   );
 
@@ -72,8 +72,8 @@ function WidgetScope({ data, catalog, views, page, head, layout, onLayoutChange,
       {detail && (
         <KpiTaskModal
           referenceDay={board.today}
-          title={detail.title}
-          tasks={detailTasks}
+          title={selection.title ?? detail.title}
+          tasks={Array.isArray(selection) ? selection : selection.items}
           onClose={() => setDetail(null)}
           onOpenTask={board.openTask}
           restoreFocusRef={detail.opener}

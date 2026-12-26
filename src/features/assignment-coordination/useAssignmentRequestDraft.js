@@ -46,7 +46,10 @@ export function useAssignmentRequestDraft({ assignmentScopeOnly, canManageAssign
       }]
     });
   };
-  const cancelRequest = (sicil) => onChange({ note, requested: requested.filter((item) => String(item.sicil) !== String(sicil)) });
+  const cancelRequest = (sicil) => {
+    const remaining = requested.filter((item) => String(item.sicil) !== String(sicil));
+    onChange({ note: remaining.length ? note : '', requested: remaining });
+  };
 
   const payload = useMemo(() => (requested.length ? {
     assigneeSicils: requested.map((person) => Number(person.sicil)),

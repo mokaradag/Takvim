@@ -7,7 +7,7 @@ import { activityDateRange } from '../src/server/reports/activityDates.js';
 import { taskActivityChanges } from '../src/server/reports/taskActivityChanges.js';
 import { fetchTaskActivities } from '../src/data/api/taskActivityClient.js';
 registerServerOnlyShim();
-const { TASK_ACTIVITY_SQL, normalizeActivityQuery } = await import('../src/server/reports/taskActivityReport.js');
+const { TASK_ACTIVITY_SQL, normalizeActivityQuery, readTaskActivityReport } = await import('../src/server/reports/taskActivityReport.js');
 const PROJECT = '11111111-1111-4111-8111-888888888881';
 const PRIVATE = '11111111-1111-4111-8111-888888888882';
 const TASK = '33333333-3333-4333-8333-888888888881';
@@ -339,4 +339,27 @@ test('iptal edilen hareket okuması sunucu hatası üretmez, geçersiz sorgu hat
     assert.equal((await GET(new Request(url + '?page=-2'))).status, 400);
     assert.equal(errors.mock.callCount(), 1);
   } finally { await stack.dispose(); }
+});
+
+test('süren ODBC sorgusunda yalnız doğrulanmış sürücü iptali istemci iptaline çevrilir', async () => {
+  const actor = { sicil: manager, isExecutive: true, effective: { fullProjectIds: [], partialTaskIds: [], access: new Map() } };
+  const run = async (abort, state, message, expected) => {
+    const controller = new AbortController();
+    const error = Object.assign(new Error(message), { code: 'EREQUEST', state });
+    const request = { input() {}, query() { if (abort) controller.abort(); throw error; } };
+    await assert.rejects(readTaskActivityReport({ request: () => request }, actor, range, undefined,
+      { signal: controller.signal }), (failure) => failure === (expected ? controller.signal.reason : error));
+  };
+  await run(true, 'U00000', '[Microsoft] Operation canceled', true);
+  await run(false, 'U00000', '[Microsoft] Operation canceled', false);
+  await run(true, '42000', 'Yetki reddedildi', false);
+  await run(true, 'U00000', 'Bağlantı hatası', false);
+});
+
+test('virgül içeren görünen ad iki ayrı sorumlu ile karışmaz', () => {
+  const people = new Map([['1', 'Ayşe, Ali'], ['2', 'Ayşe'], ['3', 'Ali']]);
+  const names = (assigneeIds) => taskActivityChanges([event(1, { BeforeJson: null, ActionCode: 'CREATE',
+    AfterJson: JSON.stringify({ assigneeIds }) })], people, { includeFieldParts: true, restrictAssignees: true }).parts;
+  assert.notDeepEqual(names([1]), names([2, 3]));
+  assert.deepEqual(names([1, 4]), names([1]));
 });

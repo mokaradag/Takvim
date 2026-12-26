@@ -281,23 +281,36 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
   // yoldu ve pratikte kullanılamıyordu.
   const [optionQuery, setOptionQuery] = useSx('');
   const ref = useRx(null);
+  const portaled = Boolean(anchor?.closest('.widget-table'));
   const closeAndRestoreFocus = useCb(() => {
     onClose();
     // Başlık yapışkandır; kaydırmalı odak tabloyu başa götürürdü.
-    anchor?.focus({ preventScroll: true });
-  }, [anchor, onClose]);
+    if (anchor?.isConnected && !anchor.closest('[hidden], [inert]') && (!portaled || anchorVisible(anchor))) {
+      anchor.focus({ preventScroll: true });
+    }
+  }, [anchor, onClose, portaled]);
 
-  useEx(() => {
-    if (focusOnOpen || anchor?.closest('[data-focus-scope]')) ref.current?.querySelector('input, button')?.focus({ preventScroll: true });
-  }, [anchor, focusOnOpen]);
+  useLx(() => {
+    if (focusOnOpen || portaled || anchor?.closest('[data-focus-scope]')) {
+      ref.current?.querySelector(FOCUSABLE_SELECTOR)?.focus({ preventScroll: true });
+    }
+  }, [anchor, focusOnOpen, portaled]);
 
   useEx(() => {
     const onDown = (e) => {
       if (ref.current && !ref.current.contains(e.target) && !anchor?.contains(e.target) && !isOwnedDatePickerEvent(ref.current, e.target)) closeAndRestoreFocus();
     };
     const onKey = (e) => {
-      if (e.key !== 'Escape') return;
-      if (isOwnedDatePickerEvent(ref.current, e.target)) return;
+      if (isOwnedDatePickerEvent(ref.current, e.target) || (portaled && keyboardOwnedElsewhere(anchor.closest('[data-focus-scope], [role="dialog"]')))) return;
+      if (e.key === 'Tab' && portaled && ref.current?.contains(e.target)) {
+        const controls = [...ref.current.querySelectorAll(FOCUSABLE_SELECTOR)].filter((node) => node.getClientRects().length);
+        if (e.target === (e.shiftKey ? controls[0] : controls.at(-1))) {
+          closeAndRestoreFocus();
+          if (e.shiftKey) e.preventDefault();
+        }
+        return;
+      }
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       e.preventDefault();
       e.stopPropagation();
       closeAndRestoreFocus();
@@ -305,13 +318,14 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
     document.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey, true);
     return () => { document.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey, true); };
-  }, [anchor, closeAndRestoreFocus]);
+  }, [anchor, closeAndRestoreFocus, portaled]);
 
   // Çapaya göre yerleşim; kutu her zaman görünüm alanının içinde kalır.
   const [pos, setPos] = useSx({ left: 0, top: 0, maxWidth: null, maxHeight: null });
   useEx(() => {
     if (!anchor) return undefined;
     const place = () => {
+      if (portaled && (!anchor.isConnected || anchor.closest('[hidden], [inert]'))) { onClose(); return; }
       const Z = appZoom();
       const r = anchor.getBoundingClientRect();
       // Ölçüm DOĞAL boyutla yapılır; önceki kırpma yeniden ölçülmez.
@@ -323,9 +337,14 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
       ));
     };
     place();
+    const observer = portaled && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
+      if (!anchorVisible(anchor)) onClose();
+    }) : null;
+    observer?.observe(anchor);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     return () => {
+      observer?.disconnect();
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
@@ -333,7 +352,7 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
     // kiplerden çok daha yüksektir). Yerleşim yeniden ölçülmezse görünüm
     // alanının altında kalan yüksek kip kırpılıyor ve düğmelerine
     // erişilemiyordu (bkz. DateFilterableTH · DateColumnFilter, aynı kural).
-  }, [anchor, type, dateMode, numMode]);
+  }, [anchor, type, dateMode, numMode, portaled, onClose]);
 
   const apply = () => {
     if (type === 'text' || type === 'single') onChange(q);
@@ -613,7 +632,7 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
       </div>
     </div>
   );
-  return anchor?.closest('.widget-table') ? ReactDOM.createPortal(panel, anchor.ownerDocument.body) : panel;
+  return portaled ? ReactDOM.createPortal(panel, anchor.ownerDocument.body) : panel;
 }
 
 // VeriView tarih süzgeciyle eşleşme yardımcısı.
@@ -750,7 +769,14 @@ export function HoverListCard({
     const inside = manageFocus && cardRef.current?.contains(document.activeElement);
     setPinned(false);
     setShow(false);
-    if (inside && restoreFocus && wrapRef.current?.isConnected) {
+    if (inside && !restoreFocus) {
+      const surface = wrapRef.current?.closest('.widget-window, .widget, .content');
+      if (surface && !surface.closest('[hidden], [inert]')) {
+        const next = [...surface.querySelectorAll(FOCUSABLE_SELECTOR)].find((node) => anchorVisible(node));
+        (next || surface.closest('.widget-window, .content'))?.focus({ preventScroll: true });
+      }
+    }
+    if (inside && restoreFocus && wrapRef.current?.isConnected && !wrapRef.current.closest('[hidden], [inert]')) {
       suppressFocusOpen.current = true;
       triggerRef().current?.focus({ preventScroll: true });
       suppressFocusOpen.current = false;
@@ -833,6 +859,10 @@ export function HoverListCard({
       if (frame !== null) window.cancelAnimationFrame(frame);
     };
   }, [closeOnScroll, restoreFocusOnScroll, show, closeNow, place, canOpen]);
+
+  useLx(() => {
+    if (show && wrapRef.current?.closest('[hidden], [inert]')) closeNow();
+  });
 
   // Odak yönetimli kart, kendi penceresi klavyenin sahibiyken Esc'i pencere tuzağından önce işler.
   useEx(() => {

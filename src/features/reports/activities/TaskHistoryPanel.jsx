@@ -14,33 +14,34 @@ const HISTORY_DAYS = 365;
 const projectLabel = (item) => (item.projectCode ? `${item.projectCode} · ${item.projectName}` : item.projectName);
 
 /** Bir görevin geçmişi: aynı uca görev kimliğiyle giden ikinci istek. Yetkiyi yine sunucu belirler. */
-export function TaskHistoryPanel({ task, region, anchor, todayKey, onOpenTask, onClose }) {
+export function TaskHistoryPanel({ task, region, anchor, todayKey, openError, onOpenTask, onClose }) {
   const targetTitleId = useId();
   const [page, setPage] = useState(0);
-  const [knownTotal, setKnownTotal] = useState(0);
-  const { data, loading, loaded, error, refresh } = useTaskActivities({
-    taskId: task.taskId, scope: 'visible', period: 'custom', from: shiftDay(todayKey, -HISTORY_DAYS), to: todayKey, pageSize: HISTORY_PAGE, page
+  const [confirmed, setConfirmed] = useState({ total: 0, page: 0 });
+  const { data, loading, loaded, error, refresh, denied } = useTaskActivities({
+    taskId: task.taskId, scope: 'visible', period: 'custom', from: shiftDay(todayKey, 1 - HISTORY_DAYS), to: todayKey, pageSize: HISTORY_PAGE, page
   }, true);
   useEffect(() => {
     setPage(0);
-    setKnownTotal(0);
+    setConfirmed({ total: 0, page: 0 });
   }, [task.taskId]);
   useEffect(() => {
-    if (loaded) setKnownTotal(data.total);
-  }, [loaded, data.total]);
+    if (loaded) setConfirmed({ total: data.total, page: data.page });
+  }, [loaded, data.total, data.page]);
 
+  useEffect(() => {
+    if (denied) onClose();
+  }, [denied, onClose]);
+  if (denied) return null;
   const paginated = !loading && !error && data.total > data.items.length;
   const timeline = paginated ? { steps: [], incomplete: false } : targetTimeline(data.items);
   const distinctProjects = new Set([task, ...data.items].map((item) => item.projectId).filter(Boolean).map(String));
   const multiProject = distinctProjects.size > 1;
-  const displayTotal = loaded ? data.total : knownTotal;
-  const displayPage = loaded ? data.page : page;
+  const displayTotal = loaded ? data.total : confirmed.total;
+  const displayPage = loaded ? data.page : confirmed.page;
 
-  const openTaskFromHistory = () => {
-    // Görev penceresi kapandığında odağın kalıcı görev satırına dönmesi için önce başlatıcı düğmeye odaklanılır.
-    (anchor?.isConnected ? anchor : region?.current)?.focus({ preventScroll: true });
-    onClose();
-    onOpenTask(task.taskId);
+  const openTaskFromHistory = async () => {
+    if (await onOpenTask(task.taskId)) onClose();
   };
 
   return (
@@ -48,13 +49,14 @@ export function TaskHistoryPanel({ task, region, anchor, todayKey, onOpenTask, o
       <header>
         <div>
           <h3>{task.taskTitle}</h3>
-          <p>{multiProject ? 'Birden fazla proje geçmişi' : task.projectName}</p>
+          <p>{multiProject ? 'Birden fazla proje geçmişi' : paginated || !loaded ? 'Görev geçmişi' : task.projectName}</p>
         </div>
         <button type="button" className="btn sm" data-autofocus onClick={openTaskFromHistory}>
           <Icons.Maximize size={13} aria-hidden="true" /> Görevi aç
         </button>
         <button type="button" className="btn ghost icon sm" aria-label="Geçmişi kapat" onClick={onClose}><Icons.Close size={14} aria-hidden="true" /></button>
       </header>
+      {openError && <p className="activity-note is-error" role="alert">{openError}</p>}
       {timeline.steps.length > 0 && (
         <div className="task-history-target">
           <h4 id={targetTitleId}><Icons.Flag size={13} className="tone-amber" aria-hidden="true" /> Terminin görünür değişimleri</h4>

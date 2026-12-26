@@ -1,12 +1,12 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icons } from '../../../components/icons.jsx';
 import { DateInput } from '../../../components/DateInput.jsx';
 import { SearchableSelect } from '../../../components/SearchableSelect.jsx';
 import { useTodayKey } from '../../../hooks/useTodayKey.js';
 import { DEFAULT_CALENDAR } from '../../../scheduling/calendars/index.js';
-import { useReportDetailRevision, useReportScopeKey, useTaskActions } from '../../../state/hooks/index.js';
+import { useReportDetailRevision, useReportScope, useAllTasks, useTaskActions } from '../../../state/hooks/index.js';
 import { applyOrgSelection, createEmptyOrgFilter, orgLevelOptions } from '../../../domain/organization/organizationHierarchy.js';
 import { TaskOrganizationFilterControls } from '../../tasks/TaskOrganizationFilterControls.jsx';
 import { TaskTablePagination } from '../../tasks/TaskTablePagination.jsx';
@@ -36,23 +36,45 @@ function FilterSelect({ label, icon: Icon, value, onChange, children }) {
  * çizer. Süzgeçler `filterSlot` verilince Raporlar şeridinde, sekmelerin yanında durur.
  */
 export function TaskActivitiesView(props) {
-  return <ActivityScope key={useReportScopeKey()} {...props} />;
-}
-
-function ActivityScope(props) {
-  const [query, setQuery] = useState(INITIAL);
-  return <ActivityResults key={useReportDetailRevision()} {...props} query={query} setQuery={setQuery} />;
-}
-
-function ActivityResults({ active = true, view = 'akis', filterSlot = null, query, setQuery }) {
-  const [openError, setOpenError] = useState(null);
-  const [history, setHistory] = useState(null);
+  const { owner, key } = useReportScope();
   const region = useRef(null);
+  return <ActivityScope key={owner} accessKey={key} region={region} {...props} />;
+}
+
+function ActivityScope({ region, accessKey, ...props }) {
+  const tasks = useAllTasks();
+  const [history, setHistory] = useState(null);
+  const revision = useReportDetailRevision(history && new Set([history.task.taskId]));
+  const [query, setQuery] = useState(INITIAL);
+  const [lastRevision, setLastRevision] = useState(revision);
+  if (lastRevision !== revision) {
+    setLastRevision(revision);
+    setHistory(null);
+    setQuery({ ...query, person: '', projectId: '', ...createEmptyOrgFilter(), page: 0 });
+  }
+  return <ActivityResults key={revision} {...props} region={region} history={history} setHistory={setHistory}
+    refreshKey={`${accessKey}:${tasks?.length}`} query={query} setQuery={setQuery} />;
+}
+
+function ActivityResults({ active = true, view = 'akis', filterSlot = null, query, setQuery, region, history, setHistory, refreshKey }) {
+  const [openError, setOpenError] = useState(null);
   const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const { openTask } = useTaskActions();
   const textTooLong = query.taskText.trim().length > TASK_TEXT_LIMIT;
   const rangeMissing = query.period === 'custom' && !(query.from && query.to);
-  const { data, options, loading, loaded, error, actual, refresh } = useTaskActivities(query, active && !textTooLong && !rangeMissing, { todayKey });
+  const { data, options, loading, loaded, error, actual, refresh, denied } = useTaskActivities(query, active && !textTooLong && !rangeMissing, { todayKey, refreshKey });
+  useLayoutEffect(() => {
+    if (denied) setHistory(null);
+  }, [denied, setHistory]);
+  useEffect(() => {
+    if (denied) {
+      setQuery(INITIAL);
+    } else if (loaded) {
+      const person = query.person && !options.people.some((p) => p.id === query.person);
+      const project = query.projectId && !options.projects.some((p) => p.id === query.projectId);
+      if (person || project) setQuery((old) => ({ ...old, person: person ? '' : old.person, projectId: project ? '' : old.projectId, page: 0 }));
+    }
+  }, [denied, loaded, options, query.person, query.projectId, setQuery]);
   const change = (key, value) => setQuery((current) => ({ ...current, [key]: value, page: 0 }));
 
   if (!actual) {
@@ -81,7 +103,8 @@ function ActivityResults({ active = true, view = 'akis', filterSlot = null, quer
     setOpenError(null);
     try {
       const result = await openTask(taskId);
-      if (result?.ok === false && !result.cancelled) setOpenError(OPEN_FAILED);
+      if (result?.ok !== false) return true;
+      if (!result.cancelled) setOpenError(OPEN_FAILED);
     } catch { setOpenError(OPEN_FAILED); }
   };
 
@@ -144,7 +167,7 @@ function ActivityResults({ active = true, view = 'akis', filterSlot = null, quer
     : error ? 'Hareketler okunamadı'
       : textTooLong ? 'Görev süzgeci çok uzun'
         : rangeMissing ? 'Başlangıç ve bitiş tarihini seçin' : 'Hareketler okunuyor';
-  const openHistory = (task, anchor) => setHistory({ task, anchor });
+  const openHistory = (task, anchor) => { setOpenError(null); setHistory({ task, anchor }); };
   return (
     <div className="task-activities-view">
       {filterSlot ? createPortal(filters, filterSlot) : filters}
@@ -178,7 +201,7 @@ function ActivityResults({ active = true, view = 'akis', filterSlot = null, quer
       </div>
       <TaskTablePagination page={data.page} pageCount={Math.max(1, Math.ceil(data.total / data.pageSize))} label="Hareket sayfaları"
         setPage={(update) => setQuery((current) => ({ ...current, page: typeof update === 'function' ? update(data.page) : update }))} />
-      {history && <TaskHistoryPanel region={region} task={history.task} anchor={history.anchor} todayKey={todayKey} onOpenTask={openFromHistory} onClose={() => setHistory(null)} />}
+      {history && <TaskHistoryPanel region={region} task={history.task} anchor={history.anchor} todayKey={todayKey} openError={openError} onOpenTask={openFromHistory} onClose={() => setHistory(null)} />}
     </div>
   );
 }

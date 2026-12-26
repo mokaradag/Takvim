@@ -5,7 +5,7 @@ import { diffDays, endOfWeek, fmt, fmtAxisDate, fmtISO, parseDate } from '../../
 import { notificationCenterCounts, notificationCenterItems } from '../../notifications/notificationCenterItems.js';
 import {
   URGENCY_BANDS, availablePeople, baselineSlips, deliveryDensity, dependencyRisks, floatRanking, isLate, isOpen,
-  labelBreakdown, nextRecurrences, numberCards, onTimeDelivery, openMilestones, percent, planCurve, planStanding, projectHealth, projectComparison, startingSoon,
+  labelBreakdown, nextRecurrences, numberCards, onTimeDelivery, openMilestones, percent, planCurve, planStanding, distinctRows, projectComparison, startingSoon,
   loadBreakdown, partialProjectIds, teamLoad, todayPlan, unitLoad, urgencyMatrix, weeklyDeliveries
 } from '../homeMetrics.js';
 import { selectOverdueAging, selectPlanHygiene } from '../planHealth.js';
@@ -41,7 +41,14 @@ function AgingColumns({ model }) {
   );
 }
 
-function planFinding({ rows }) {
+function projectModel({ tasks, today, projects, missingProjects, historyMissing }) {
+  const rows = projectComparison(tasks, today, projects, missingProjects);
+  const names = distinctRows(rows, (row) => row.code);
+  return { rows: names, historyMissing };
+}
+
+function planFinding({ rows, historyMissing }) {
+  if (historyMissing || rows.some((row) => row.historyMissing)) return 'Geçmiş eksik. Plan karşılaştırması için eski görevleri yükleyin.';
   if (!rows.length) return 'Bu kapsamda proje yok';
   const full = rows.filter((row) => !row.partial);
   const comparable = full.filter((row) => row.gap != null);
@@ -194,11 +201,15 @@ export const HOME_VIEWS = Object.freeze({
   },
   curve: {
     View: CurveChart,
-    select: ({ tasks, today }) => {
+    select: ({ tasks, today, projects, historyMissing }) => {
+      const partial = partialProjectIds(projects);
+      const limited = tasks.some((task) => partial.has(String(task.projectId)));
       const curve = planCurve(tasks, today);
-      return { curve, standing: planStanding(tasks, today), now: curve?.points.findLast((point) => point.actual != null) || null };
+      return { curve, limited, historyMissing, standing: planStanding(tasks, today), now: curve?.points.findLast((point) => point.actual != null) || null };
     },
-    finding: ({ now, standing: { gap, offCurve } }) => {
+    finding: ({ now, limited, historyMissing, standing: { gap, offCurve } }) => {
+      if (historyMissing) return 'Geçmiş eksik. Yalnız yüklenen görevler gösteriliyor.';
+      if (limited) return 'Kısmi erişim. Yalnız görünür görevler gösteriliyor.';
       if (!now) return 'Plan tarihi yeterli değil';
       const suffix = offCurve > 0 ? ` · ${offCurve} bitiş çizgi dışında` : '';
       const base = gap === 0
@@ -277,13 +288,16 @@ export const HOME_VIEWS = Object.freeze({
   units: {
     View: UnitChart,
     select: (home) => {
-      const { rows, hiddenAssignedCount } = loadBreakdown(home.tasks, home.people, home.today, home.focus === 'team' ? home.teamIds : null);
-      return { rows: unitLoad(rows), hiddenAssignedCount };
+      const { rows, hiddenAssignedCount, unplacedLate } = loadBreakdown(home.tasks, home.people, home.today, home.focus === 'team' ? home.teamIds : null);
+      return { rows: unitLoad(rows), hiddenAssignedCount, unplacedLate };
     },
-    finding: ({ rows, hiddenAssignedCount }) => {
-      if (!rows.length && hiddenAssignedCount) return 'Birim kırılımı ölçülemiyor';
-      const worst = [...rows].sort((left, right) => right.late.length - left.late.length)[0];
-      return worst?.late.length ? `En çok geciken: ${worst.name}, ${worst.late.length}` : 'Birimlerde geciken iş yok';
+    finding: ({ rows, hiddenAssignedCount, unplacedLate }) => {
+      const worst = rows.reduce((max, row) => !max || row.late.length > max.late.length ? row : max, null);
+      const title = !worst ? (hiddenAssignedCount ? 'Birim kırılımı ölçülemiyor' : 'Atanmış açık iş yok')
+        : worst.late.length ? `En çok geciken görünür birim: ${worst.name}, ${worst.late.length}`
+        : 'Görünen birimlerde geciken iş yok';
+      if (unplacedLate) return `${title} · ${unplacedLate} geciken görev birime bağlanamadı`;
+      return hiddenAssignedCount ? `${title} (${hiddenAssignedCount} görevde gizli sorumlu)` : title;
     },
     legend: LOAD_LEGEND,
     about: 'Birimlerin açık görevleri. Birden çok birimden sorumlusu olan görev her birimde bir kez sayılır.',
@@ -300,17 +314,14 @@ export const HOME_VIEWS = Object.freeze({
   projects: {
     View: ProjectTable,
     fluid: true,
-    select: ({ tasks, today }) => ({ rows: projectHealth(tasks, today) }),
-    finding: ({ rows }) => {
-      const risky = rows.filter((row) => row.health === 'risk').length;
-      return risky ? `${risky} proje riskli` : `${rows.length} projede riskli olan yok`;
-    },
+    select: projectModel,
+    finding: planFinding,
     legend: [['is-done', 'Tamamlanan'], ['is-tick', 'Plana göre']],
     about: 'Tamamlanan görevlerin payı ve plana göre bugüne kadar bitmesi gerekenler. Geciken görev payı %30’u aşan proje riskli, %10’u aşan dikkat gerektirir.'
   },
   health: {
     View: HealthChart,
-    select: ({ tasks, today, projects }) => ({ rows: projectComparison(tasks, today, projects) }),
+    select: projectModel,
     finding: planFinding,
     legend: [['is-behind', 'Planın gerisi'], ['is-risk', 'Riskli'], ['is-watch', 'Dikkat'], ['is-good', 'Yolunda'], ['is-partial', 'Kısmi görünüm']],
     about: 'Noktalar yalnızca planlanan bitişi veya termini bilinen görevleri karşılaştırır. Karşılaştırılamayan projeler tabloda gösterilir. RAG değerlendirmesi: geciken görev payı %10’a kadar yolunda, %10–30 dikkat, %30 üzeri riskli.',
@@ -320,6 +331,7 @@ export const HOME_VIEWS = Object.freeze({
         text('name', 'Proje', (row) => row.name),
         share('progress', 'Tamamlanan', (row) => row.progress),
         share('expected', 'Plana göre', (row) => row.expected),
+        count('gap', 'Plan farkı (iş)', (row) => row.gap, { render: (row) => row.gap ?? '—' }),
         count('late', 'Geciken', (row) => row.overdue.length),
         state('health', 'Durum', (row) => row.partial ? 'partial' : row.health, ['risk', 'watch', 'partial', 'good'], healthOption)
       ]
@@ -387,13 +399,16 @@ export const HOME_VIEWS = Object.freeze({
       const candidates = open.filter(visible);
       const network = home.workspaceTasks.filter(visible);
       const projectByTask = new Map(network.map((task) => [task.id, task.projectId]));
-      const incomplete = candidates.filter((task) => task.deps?.some((link) =>
-        !projectByTask.has(depId(link)) || projectByTask.get(depId(link)) !== task.projectId)).length;
+      const unknown = (task) => home.missingProjects?.has(String(task.projectId));
+      const incomplete = candidates.filter((task) => task.deps?.some((link) => projectByTask.has(depId(link))
+        ? projectByTask.get(depId(link)) !== task.projectId : !unknown(task))).length;
+      const historyMissing = candidates.some((task) => unknown(task) && task.deps?.some((link) => !projectByTask.has(depId(link))));
       const risks = dependencyRisks(candidates, network, home.today, home.projects, home.calendars);
-      return { risks, incomplete, suppressedCount, allSuppressed: open.length > 0 && !candidates.length };
+      return { risks, historyMissing, incomplete, suppressedCount, allSuppressed: open.length > 0 && !candidates.length };
     },
     finding: (model) => {
       if (model.allSuppressed) return 'Bağımlılık ağı bu yetkiyle değerlendirilemiyor';
+      if (model.historyMissing) return 'Geçmiş eksik. Yalnız yüklenmiş öncüller değerlendirildi.';
       if (model.incomplete && !model.risks.length) return `${model.incomplete} işin bağımlılık ağı değerlendirilemiyor` + networkNote(model);
       const broken = model.risks.filter((risk) => risk.early).length;
       const finding = broken ? `${broken} işte çakışan bağımlılık var`

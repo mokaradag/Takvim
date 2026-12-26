@@ -385,9 +385,11 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
   const now = clock.wall;
   const generationRef = useRef(null);
   const preparingGeneration = useRef(false);
+  const leftDuringPreparation = useRef(false);
   const saveTimer = useRef(null);
   const saveStateRef = useRef(EMPTY_SAVE_STATE);
   const saveChain = useRef(Promise.resolve());
+  const [reviewPending, setReviewPending] = useState(false);
   const reviewChain = useRef(Promise.resolve());
   const pendingIssueDecisions = useRef(new Set());
   const restoreRef = useRef(false);
@@ -1119,11 +1121,15 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     const hold = { kind: 'recheck', pending: true, resume, message: 'Önceki taslak yeniden doğrulanıyor.' };
     // Görünümü hemen kapat. Kendi kayıt ve onaylarımız tamamlanmadan yaşam döngüsünü değiştirme.
     setInvalid(hold);
-    await Promise.allSettled([saveChain.current, reviewChain.current]);
+    await Promise.allSettled([saveChain.current, reviewChain.current, restoreRef.current]);
     if (!mounted.current || ownerRef.current !== owner || draftRef.current?.kimlik !== current.kimlik
-      || (invalidRef.current && invalidRef.current.kind !== 'recheck') || discardRef.current) return;
+      || (invalidRef.current && invalidRef.current.kind !== 'recheck')) return;
+    if (discardRef.current) {
+      markInvalid({ ...hold, pending: false, message: 'Rıza işlemi sonrasında taslak yeniden doğrulanmalı.' });
+      return;
+    }
     if (signal?.aborted) {
-      if (generationRef.current?.controller.signal === signal) markInvalid({ ...hold, pending: false, message: 'Taslak yeniden doğrulanmalı.' });
+      if (!invalidRef.current || generationRef.current?.controller.signal === signal) markInvalid({ ...hold, pending: false, message: 'Taslak yeniden doğrulanmalı.' });
       return;
     }
     current = draftRef.current;
@@ -1162,6 +1168,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     if (generationRef.current || preparingGeneration.current || discardRef.current || restoreRef.current
       || invalidRef.current?.pending || resumePendingRef.current || (sourcesOpen && resumeFailed.current)) return;
     const request = ++stageRequest.current;
+    leftDuringPreparation.current = false;
     const selectionEpoch = sourceSelectionEpoch.current;
     const origin = event?.currentTarget;
     const returnToConfiguration = () => {
@@ -1210,7 +1217,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
       && !window.confirm('Önceki taslakta ek bilgi var. Yeni rapor ek bilgi olmadan oluşturulsun mu?')) return;
     loadRef.current?.abort();
     const controller = new AbortController();
-    const generationRun = { controller, background: false };
+    const generationRun = { controller, background: leftDuringPreparation.current };
     generationRef.current = generationRun;
     clearTimeout(saveTimer.current);
     saveTimer.current = null;
@@ -1269,11 +1276,11 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
           changeSources({ ...selected, dogrulandi: false });
         }
       }
-      if (!result.cancelled && !controller.signal.aborted && draftRef.current && !invalidRef.current
-        && result.code !== 'STUDIO_GENERATION_SCOPE_CHANGED'
+      if (draftRef.current && !invalidRef.current
+        && !(result.code === 'STUDIO_GENERATION_SCOPE_CHANGED' && result.details?.neden === 'yetki')
         && (generationRun.background || (nextInvalid?.kind === 'source' && bound
           && (bound.oturum ?? null) === (submittedSources?.oturum ?? null)))) {
-        await recheckDraft(draftRef.current, { signal: controller.signal, request });
+        await recheckDraft(draftRef.current, { signal: controller.signal.aborted ? undefined : controller.signal, request });
         if (request !== stageRequest.current || ownerRef.current !== owner) return;
       }
       if (result.code === 'STUDIO_GENERATION_SCOPE_CHANGED' && result.details?.neden === 'yetki' && draftRef.current) {
@@ -1357,11 +1364,10 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
   // Gönderilmemiş ek bilgi, süren belge yüklemesi, kayıt veya Word indirmesi varken gezinme Stüdyoyu sökmez.
   const hasUnsavedNote = Boolean(options.data?.kaynaklar?.durum === 'acik' && sources.ekBilgi?.trim()
     && (sourcesEdited.current || !draft));
-  const retained = Boolean(configEdited.current || downloading || sources.yukleniyor || hasUnsavedNote || saveState.pending || saveState.saving);
+  const retained = Boolean(reviewPending || restoring || withdrawing || configEdited.current || downloading || sources.yukleniyor || hasUnsavedNote || saveState.pending || saveState.saving);
   useEffect(() => {
-    // Aktarım kullanıcı uzaktayken biterse yerel sonuç ilk dönüşe dek korunur.
-    if (active || retained) onRetainChange(retained);
-  }, [active, onRetainChange, retained]);
+    onRetainChange(retained);
+  }, [onRetainChange, retained]);
   useEffect(() => () => onRetainChange(false), [onRetainChange]);
 
   // Arka planda bağlı kalmış bir taslağa dönüldüğünde yetki ve geçerlilik sunucudan yeniden doğrulanır.
@@ -1371,10 +1377,11 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
   useEffect(() => {
     const wasActive = wasActiveRef.current;
     wasActiveRef.current = active;
+    if (!active && preparingGeneration.current) leftDuringPreparation.current = true;
     if (!active && generationRef.current) generationRef.current.background = true;
     if (!wasActive && active && draftRef.current && !invalidRef.current
       && !generationRef.current && !preparingGeneration.current && !resumePendingRef.current) {
-      loadRef.current?.abort();
+      if (!restoreRef.current) loadRef.current?.abort();
       const controller = new AbortController();
       loadRef.current = controller;
       void recheckDraft(draftRef.current, { signal: controller.signal, request: ++stageRequest.current, resume: false });
@@ -1424,8 +1431,12 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
 
   // Onay ve inceleme aynı kuyrukta yürür; geç gelen yanıt sonraki inceleme değişikliğini geri alamaz.
   const queueReview = useCallback((operation) => {
-    reviewChain.current = reviewChain.current.then(operation, operation);
-    return reviewChain.current;
+    setReviewPending(true);
+    const pending = reviewChain.current.then(operation, operation).finally(() => {
+      if (reviewChain.current === pending && mounted.current) setReviewPending(false);
+    });
+    reviewChain.current = pending;
+    return pending;
   }, []);
   const setReviewed = useCallback((sectionId, reviewed, version) => {
     const lifecycle = draftLifecycle.current;
@@ -1620,7 +1631,8 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
   const restoreRevision = useCallback(async (surum) => {
     if (restoreRef.current) return;
     stageRequest.current += 1;
-    restoreRef.current = true;
+    let complete;
+    restoreRef.current = new Promise((resolve) => { complete = resolve; });
     setRestoring(true);
     try {
       const current = await flushSave();
@@ -1651,6 +1663,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
         setSaveState((state) => ({ ...state, conflictVersion: current.surum }));
       }
     } finally {
+      complete();
       restoreRef.current = false;
       setRestoring(false);
     }
@@ -1701,6 +1714,9 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     if (current?.yapilandirma.istek.notlar === 'dahil' && config.istek.notlar === 'dahil' && next.istek.notlar !== 'dahil') {
       if (!window.confirm('Görev notu rızasını geri çekmek, notlarla hazırlanmış mevcut taslağı siler. Devam edilsin mi?')) return;
       discardRef.current = current.kimlik;
+      if (invalidRef.current?.kind === 'recheck') {
+        markInvalid({ ...invalidRef.current, pending: false, message: 'Rıza işlemi sonrasında taslak yeniden doğrulanmalı.' });
+      }
       setWithdrawing(true);
       const promise = discardStudioDraft(current.kimlik, { reason: 'riza_geri_cekildi' }).then((result) => {
         if (result.ok) {
@@ -2011,7 +2027,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
       now: stage === 'olustur' && generation?.now != null ? generation.now : now
     })
     : null;
-  const draftLabel = draft && !verifyingDraft ? `${status.etiket} · ${draft.rapor.donem}` : status.etiket;
+  const draftLabel = draft && !generating && !verifyingDraft ? `${status.etiket} · ${draft.rapor.donem}` : status.etiket;
 
   return <section ref={measureRoom} className="ers-root" data-stage={stage} data-ers-alan={room || undefined} aria-labelledby="ers-title"><StageActionSlot value={actionSlot}>
     <div className="ers-visually-hidden" aria-live="polite" ref={liveRef} />
@@ -2117,7 +2133,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
         stages={generation?.stages ?? null} onOpen={withdrawing ? null : openConfigurePanel} draftLabel={draftLabel}>
         {stage === 'yapilandir' ? <StudioConfigure report={report} options={options.data} config={config} onChange={changeConfig}
           onPreset={applyPreset} onGenerate={generate} generateButton={generateButton} panelRef={configurePanelRef} panel={configurePanel} onPanel={setConfigurePanel} workshop={workshop}
-          busy={withdrawing || !active} verifying={verifyingDraft} now={now} hasDraft={Boolean(draft) && !invalid} dirtyConfig={dirtyConfig}
+          busy={withdrawing || !active} verifying={returningToDraft || Boolean(invalid?.pending)} now={now} hasDraft={Boolean(draft) && !invalid} dirtyConfig={dirtyConfig}
           sources={sources} placementSession={placementSession} placementScopePending={placementScopePending || loadingSaved} loadingDraft={loadingSaved} onSourcesChange={changeSources} onSourceFailure={handleSourceFailure} canResume={availability.duzenle}
           configurationDraftId={draft?.kimlik ?? (rememberedPlacement?.owner === owner ? rememberedPlacement.draftId : null)}
           onReloadStructure={() => setOptionsAttempt((attempt) => attempt + 1)}

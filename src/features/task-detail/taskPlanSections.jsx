@@ -95,6 +95,7 @@ export function DatesSection({ task, savedTask = null, projects, calendars, cale
             label="Gerçekleşen tarih"
             value={task.actualFinish}
             onChange={(date) => onChange({ actualFinish: date || null })}
+            allowEmpty={task.status !== 'done'}
             nullable
           />
         ) : (
@@ -112,6 +113,7 @@ export function DatesSection({ task, savedTask = null, projects, calendars, cale
               value={task.actualFinish}
               onChange={(date) => onChange({ actualFinish: date })}
               minDate={task.actualStart}
+              allowEmpty={task.status !== 'done'}
               nullable
             />
           </>

@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { TaskTablePagination, useTaskTablePagination } from '../../tasks/TaskTablePagination.jsx';
 import { Icons } from '../../../components/icons.jsx';
 import { HoverListCard } from '../../../components/ui-extras.jsx';
 import { AvatarStack, StatusIcon } from '../../../components/ui.jsx';
@@ -25,7 +26,10 @@ export function useOpenDetail() {
   const { openDetail } = useHome();
   const select = useContext(SelectContext);
   return (title, items, opener, find) => openDetail(title, items, opener, find
-    ? (home) => find(select ? select(home) : home, home)
+    ? (home, withTitle = false) => {
+      const selection = find(select ? select(home) : home, home);
+      return withTitle ? selection : selection?.items ?? selection;
+    }
     : null);
 }
 
@@ -69,6 +73,13 @@ export function useFit(rows, { rowHeight, fallback, large = false, reserved = 0,
     return () => report?.(0);
   }, [report, hidden]);
   return { ref, width, height, rows: rows.slice(0, count) };
+}
+
+export function useCategoryRows(rows, large, rowHeight, fallback) {
+  const page = useTaskTablePagination(rows, large, 50);
+  const fit = useFit(large ? page.rows : rows, { rowHeight, fallback, large, autoHeight: true });
+  return { ...fit, pagination: large && page.pageCount > 1
+    ? <TaskTablePagination keepFocus page={page.page} pageCount={page.pageCount} setPage={page.setPage} /> : null };
 }
 
 export const VIZ_COLOR = Object.freeze({
@@ -182,5 +193,7 @@ export const loadSegments = (row) => [
 /** Satırı ve parçası güncel modelde aranan yığın; işi kalmayan satır boş liste verir. */
 export function rowSegment(rows, row, segmentsOf, id) {
   const current = rows.find((item) => item.id === row.id);
-  return current ? segmentsOf(current).find((segment) => segment.id === id).items : [];
+  if (!current) return [];
+  const segment = segmentsOf(current).find((item) => item.id === id);
+  return segment ? { title: `${current.name ?? current.label}: ${segment.label}`, items: segment.items } : [];
 }

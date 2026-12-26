@@ -70,13 +70,7 @@ export function ReportsView({ activityView, layout = '', onLayoutChange, widgetS
   const [dateRange, setDateRange] = useState({ preset: DEFAULT_DATE_RANGE_PRESET, start: '', end: '' });
   const activeRange = useMemo(() => resolveDateRangeSelection(dateRange, today_), [dateRange, today_]);
   const tasks = useMemo(() => filterTasksByDateRange(allTasks, activeRange), [allTasks, activeRange]);
-  const board = useMemo(() => {
-    const visibleProjectIds = new Set(tasks.map((task) => String(task.projectId)));
-    const historyMissing = visibleProjectIds.size > 0 && Boolean(
-      source.schedule?.warnings?.some((warning) => warning.code === 'HISTORY_REQUIRED' && visibleProjectIds.has(String(warning.projectId)))
-    );
-    return { ...source, tasks, horizonTasks: tasks, historyMissing, navigate: onNavigate };
-  }, [source, tasks, onNavigate]);
+  const board = useMemo(() => ({ ...source, tasks, horizonTasks: tasks, navigate: onNavigate }), [source, tasks, onNavigate]);
 
   const select = (id) => {
     setTab(id);
@@ -117,14 +111,12 @@ export function ReportsView({ activityView, layout = '', onLayoutChange, widgetS
             </button>
           ))}
         </div>
-        {tab === 'analysis' && (
-          <DateRangeFilter
-            compact
-            value={dateRange}
-            onChange={setDateRange}
-            summary={activeRange ? `${describeDateRange(activeRange)} · ${tasks.length}/${allTasks.length} görev` : null}
-          />
-        )}
+        <DateRangeFilter
+          hidden={tab !== 'analysis'} compact
+          value={dateRange}
+          onChange={setDateRange}
+          summary={activeRange ? `${describeDateRange(activeRange)} · ${tasks.length}/${allTasks.length} görev` : null}
+        />
         <div className="report-bar-filters" ref={setFilterSlot} hidden={tab !== 'activities'} />
       </div>
       <div role="tabpanel" id="report-panel-analysis" aria-labelledby="report-tab-analysis" className="board-page" hidden={tab !== 'analysis'}>

@@ -2802,3 +2802,24 @@ test('eski boşaltma geçmişten çıktığında sonraki taşımanın alternatif
     assert.ok(view.output.previews.get(moved.kimlik).component);
   } finally { view.unmount(); }
 });
+
+test('Rapor üzerinden üretimden sonra Sunum açılınca iki kapakta da geniş başlık yeniden sığdırılır', async () => {
+  const { CoverPreview } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
+  for (const variant of ['koyu', 'acik']) {
+    const props = { variant, title: 'W'.repeat(24), visible: false };
+    const view = mountDom(CoverPreview, props);
+    try {
+      const line = view.host.querySelector('[data-fit-cover]');
+      let width = 245;
+      line.getComputedTextLength = () => width;
+      view.render({ ...props, visible: true });
+      assert.equal(line.getAttribute('textLength'), '119.6');
+      width = 0;
+      view.render({ ...props, visible: true, period: 'Aralık' });
+      assert.equal(line.getAttribute('textLength'), '119.6');
+      width = 60;
+      view.render({ ...props, visible: true, title: 'Özet' });
+      assert.equal(line.hasAttribute('textLength'), false);
+    } finally { view.unmount(); }
+  }
+});

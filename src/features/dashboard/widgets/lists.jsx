@@ -10,7 +10,7 @@ import { describeRecurrenceRule } from '../../../scheduling/recurrence/index.js'
 import { Horizon } from '../Horizon.jsx';
 import { HEALTH_LABELS, numberCards, percent } from '../homeMetrics.js';
 import { sortByDue } from '../horizon.js';
-import { EmptyNote, NumberTip, StackBar, TaskLine, TaskMark, VIZ_COLOR, fitRows, relativeDue, rowSegment, useFit, useHome, useOpenDetail, useSize } from './parts.jsx';
+import { EmptyNote, NumberTip, StackBar, TaskLine, TaskMark, VIZ_COLOR, fitRows, relativeDue, rowSegment, useCategoryRows, useFit, useHome, useOpenDetail, useSize } from './parts.jsx';
 
 const NUMBER_ICONS = { all: Icons.Briefcase, overdue: Icons.Alert, in_progress: Icons.Clock, todo: Icons.Circle, done: Icons.Check };
 
@@ -165,19 +165,22 @@ export function DecisionList({ model, large }) {
   );
 }
 
-const HEALTH_ORDER = ['risk', 'watch', 'good'];
+const HEALTH_ORDER = ['risk', 'watch', 'partial', 'good'];
 export const healthOption = (value) => value === 'partial'
   ? { label: 'Kısmi görünüm', icon: <Icons.Info size={13} aria-hidden="true" /> }
   : { label: HEALTH_LABELS[value], icon: <StatusIcon id={value} /> };
 const PROJECT_COLUMNS = [
   { key: 'name', label: 'Proje', type: 'multi', value: (row) => row.id, sortValue: (row) => row.name },
-  { key: 'health', label: 'Durum', type: 'multi', value: (row) => row.health, order: HEALTH_ORDER, options: healthOption },
+  { key: 'health', label: 'Durum', type: 'multi', value: (row) => row.partial ? 'partial' : row.health, order: HEALTH_ORDER, options: healthOption },
   { key: 'progress', label: 'İlerleme', title: 'Tamamlanan görev payı', type: 'number', value: (row) => row.progress, unit: '%', firstSort: 'desc' },
   { key: 'overdue', label: 'Geciken', type: 'number', value: (row) => row.overdue.length, firstSort: 'desc', align: 'number' },
   { key: 'finish', label: 'Bitiş', title: 'Son planlanan bitiş', type: 'date', value: (row) => row.finish, align: 'number' }
 ];
 
-const projectItems = (row, field) => ({ rows }) => rows.find((item) => item.id === row.id)?.[field] || [];
+const projectItems = (row, field) => ({ rows }) => {
+  const next = rows.find((item) => item.id === row.id);
+  return next ? { title: next.name + (field === 'overdue' ? ': geciken' : ''), items: next[field] } : [];
+};
 
 /** Proje tablosu: ilerleme çubuğu tamamlananı, dikey çizgi plana göre olması gerekeni gösterir. */
 export function ProjectTable({ model, large }) {
@@ -203,17 +206,17 @@ export function ProjectTable({ model, large }) {
             <tr key={row.id}>
               <td>
                 <button type="button" className="table-name" onClick={(event) => openDetail(row.name, row.items, { current: event.currentTarget }, projectItems(row, 'items'))}>
-                  {narrow && <StatusIcon id={row.health} />}
+                  {narrow && healthOption(row.partial ? 'partial' : row.health).icon}
                   <span><b>{row.name}</b>{row.code && <small>{row.code}</small>}</span>
-                  {narrow && <span className="sr-only">{HEALTH_LABELS[row.health]}</span>}
+                  {narrow && <span className="sr-only">{row.historyMissing ? 'Geçmiş eksik' : row.partial ? 'Kısmi görünüm' : HEALTH_LABELS[row.health]}</span>}
                 </button>
               </td>
-              {!narrow && <td><span className="with-mark"><StatusIcon id={row.health} />{HEALTH_LABELS[row.health]}</span></td>}
+              {!narrow && <td><span className="with-mark">{healthOption(row.partial ? 'partial' : row.health).icon}{row.historyMissing ? 'Geçmiş eksik' : row.partial ? 'Kısmi görünüm' : HEALTH_LABELS[row.health]}</span></td>}
               <td className="is-wide">
-                <span className="progress-pair" title={`Tamamlanan ${row.done}/${row.items.length}, plana göre %${row.expected}`}>
-                  <span className="progress-track" aria-hidden="true"><i style={{ width: `${row.progress}%` }} /><u style={{ left: `${row.expected}%` }} /></span>
+                 {row.progress == null ? '—' : <span className="progress-pair" title={`Tamamlanan ${row.comparableDone}/${row.comparableCount}${row.partial ? '' : `, plana göre %${row.expected}`}`}>
+                  <span className="progress-track" aria-hidden="true"><i style={{ width: `${row.progress}%` }} />{!row.partial && <u style={{ left: `${row.expected}%` }} />}</span>
                   <span>%{row.progress}</span>
-                </span>
+                </span>}
               </td>
               <td data-align="number">
                 {row.overdue.length
@@ -324,6 +327,7 @@ export function DependencyChain({ model, large }) {
   const { openTask } = useHome();
   const { ref, rows } = useFit(model.risks, { rowHeight: 62, fallback: 4, large });
   if (!rows.length) {
+    if (model.historyMissing) return <EmptyNote missing>Öncülleri doğrulamak için eski görevleri yükleyin.</EmptyNote>;
     if (model.incomplete) return <EmptyNote missing>Öncül bilgisi eksik veya geçersiz. Bağımlılık ağı değerlendirilemiyor.</EmptyNote>;
     if (model.allSuppressed) return <EmptyNote missing>Bağımlılık ağı bu yetkiyle değerlendirilemiyor.</EmptyNote>;
     if (model.suppressedCount) return <EmptyNote missing>Yetkili ağda bitmemiş öncül yok ({model.suppressedCount} kısmi erişimli proje değerlendirme dışı).</EmptyNote>;
@@ -373,11 +377,11 @@ const labelSegments = (row) => {
 };
 
 export function LabelBars({ model, large }) {
-  const { ref, rows } = useFit(model.rows, { rowHeight: 36, fallback: 7, large });
+  const { ref, rows, pagination } = useCategoryRows(model.rows, large, 36, 7);
   const peak = Math.max(1, ...rows.map((row) => row.items.length));
   if (!rows.length) return <EmptyNote>Açık görev yok.</EmptyNote>;
   return (
-    <ul className="viz-rows is-compact" ref={ref}>
+    <><ul className="viz-rows is-compact" ref={ref}>
       {rows.map((row) => (
         <li key={row.id}>
           <span className={row.id === '' ? 'is-quiet' : undefined} title={row.label}>{row.label}</span>
@@ -390,7 +394,7 @@ export function LabelBars({ model, large }) {
           <b>{row.items.length}</b>
         </li>
       ))}
-    </ul>
+    </ul>{pagination}</>
   );
 }
 
@@ -398,14 +402,14 @@ export function LabelBars({ model, large }) {
 export function OnTimeColumns({ model }) {
   const { delivery } = model;
   const peak = Math.max(1, ...delivery.rows.map((row) => row.items.length));
-  if (!delivery.total) return <EmptyNote missing>Son altı ayda termini ve bitişi bilinen iş yok.</EmptyNote>;
+  if (!delivery.total) return <EmptyNote missing>Son altı ayda veri gününe kadar karşılaştırılabilir teslim yok.</EmptyNote>;
   return (
     <ol className="viz-columns">
       {delivery.rows.map((row) => {
         const label = TR_MONTHS[row.date.getMonth()];
         return (
           <li key={label}>
-            <TaskMark title={`${label} ayında biten`} items={row.items} find={(next) => next.delivery.rows.find((item) => +item.date === +row.date)?.items} label={`${label}: ${row.items.length} iş bitti, ${row.onTime.length} iş termininde`} summary={<NumberTip rows={[['Termininde', row.onTime.length, 'is-done'], ['Gecikmeli', row.late.length, 'is-late']]} />}>
+            <TaskMark title={`${label} ayında karşılaştırılabilir teslimler`} items={row.items} find={(next) => next.delivery.rows.find((item) => +item.date === +row.date)?.items} label={`${label}: ${row.items.length} karşılaştırılabilir teslim, ${row.onTime.length} iş termininde`} summary={<NumberTip rows={[['Termininde', row.onTime.length, 'is-done'], ['Gecikmeli', row.late.length, 'is-late']]} />}>
               <b>{row.items.length || ''}</b>
               <span className="viz-column-track is-split">
                 {row.late.length > 0 && <i style={{ height: `${(row.late.length / peak) * 100}%`, background: VIZ_COLOR.overdue }} />}

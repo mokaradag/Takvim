@@ -21,16 +21,22 @@ export function useBoardData() {
   const projects = useAllProjects();
   const calendars = useCalendars();
   const schedule = usePortfolioSchedule();
-  const { workspace, currentUser, baselines, taskBaselineSnapshots: snapshots } = useAppState();
+  const { workspace, unloadedTasks, currentUser, baselines, taskBaselineSnapshots: snapshots } = useAppState();
   const { openTask } = useTaskActions();
   const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const today = useMemo(() => parseDate(todayKey), [todayKey]);
   const selectedProject = workspace?.selectedProject;
   const currentUserId = currentUser?.id;
+  const missingProjects = useMemo(() => {
+    const ids = new Set();
+    const include = (id) => { if (!selectedProject || String(id) === String(selectedProject.id)) ids.add(String(id)); };
+    for (const item of unloadedTasks?.projects ?? []) if (item.count > 0) include(item.projectId);
+    for (const warning of schedule?.warnings ?? []) if (warning.code === 'HISTORY_REQUIRED') include(warning.projectId);
+    return ids;
+  }, [unloadedTasks, schedule, selectedProject]);
   return useMemo(() => ({
     workspaceTasks, people, projects, calendars, schedule, baselines, snapshots, today, currentUserId, openTask,
     calendar: resolveProjectCalendar(selectedProject, calendars, homeCalendar(calendars)),
-    historyMissing: Boolean(schedule?.warnings?.some((warning) => warning.code === 'HISTORY_REQUIRED'
-      && (!selectedProject || String(warning.projectId) === String(selectedProject.id))))
-  }), [workspaceTasks, people, projects, calendars, schedule, baselines, snapshots, today, currentUserId, openTask, selectedProject]);
+    missingProjects, historyMissing: missingProjects.size > 0
+  }), [workspaceTasks, people, projects, calendars, schedule, baselines, snapshots, today, currentUserId, openTask, selectedProject, missingProjects]);
 }

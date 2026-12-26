@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 import { ProjectCreateDialog } from '../../components/shell/ProjectCreateDialog';
 import { useAppState } from '../../state/AppStateProvider';
 import { useAllPeople, useTaskActions, useTaskAssignableProjects } from '../../state/hooks';
+import { resolveTaskCalendar } from '../../scheduling/calendars/index.js';
 import { taskCreationPreview } from '../../state/taskCreationPolicy.js';
 import { newTaskProjectId } from './newTaskProject.js';
 
@@ -73,6 +74,7 @@ export function useNewTask() {
   return {
     open,
     openProject,
+    previewTimezone: () => resolveTaskCalendar({ projectId: defaultProject() }, projects, appState.calendars).timezone,
     preview: (day) => taskCreationPreview(appState, defaultProject(), day),
     projectDialogOpen,
     remember,

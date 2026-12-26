@@ -87,7 +87,7 @@ function DateRangeLeading({ onFieldChange, field, compact, label }) {
  * sayfada aralığın hangi tarihe bakacağı da seçilir. `compact`, sekmelerle aynı
  * satırı paylaşan şeritte görünen etiketi bırakır ve kurumsal seçimi katlar.
  */
-export function DateRangeFilter({ value, onChange, label = 'Tarih aralığı', summary = null, sticky = false, compact = false, field = null, onFieldChange = null }) {
+export function DateRangeFilter({ hidden = false, value, onChange, label = 'Tarih aralığı', summary = null, sticky = false, compact = false, field = null, onFieldChange = null }) {
   const preset = value?.preset || 'all';
   const keys = DATE_RANGE_PRESETS.map((item) => item.id);
   const allTasks = useTasks();
@@ -128,7 +128,7 @@ export function DateRangeFilter({ value, onChange, label = 'Tarih aralığı', s
   const showCustomHint = preset === 'custom' && !(value?.start && value?.end);
 
   return (
-    <div className={`date-range-filter${sticky ? ' workspace-sticky' : ''}`}>
+    <div hidden={hidden} className={`date-range-filter${sticky ? ' workspace-sticky' : ''}`}>
       <DateRangeLeading onFieldChange={onFieldChange} field={field} compact={compact} label={label} />
       <DateRangePresets preset={preset} label={label} onSelect={(id) => onChange({ ...value, preset: id })} onKeyDown={onKeyDown} />
       {preset === 'custom' && <DateRangeCustomInputs value={value} onChange={onChange} />}
