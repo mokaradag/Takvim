@@ -198,28 +198,75 @@
 
 /* Aşama çizgisi: geçilen aşamalar arasındaki çizgi dolar. Durum yalnız renge dayanmaz; tamamlanan aşamada onay işareti,
    geçerli aşamada iç nokta ve kalın yazı bulunur. */
-.ers-stepper ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(max-content, 1fr) auto; margin: 0; padding: 0; list-style: none; }
-.ers-step { position: relative; min-width: 0; }
+.ers-stepper ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(max-content, 1fr) auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ers-step {
+  position: relative;
+  min-width: 0;
+}
+
 .ers-step:not(:last-child)::before, .ers-step:not(:last-child)::after {
   content: ''; position: absolute; top: 11px; right: 5px; left: 21px; height: 2px; border-radius: 2px;
   background: color-mix(in oklab, var(--ers-ink) 16%, transparent);
 }
-.ers-step:not(:last-child)::after { background: var(--ers-accent-ink); transform: scaleX(0); transform-origin: left; transition: transform 0.42s cubic-bezier(.4, 0, .2, 1); }
+
+.ers-step:not(:last-child)::after {
+  background: var(--ers-accent-ink);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.42s cubic-bezier(.4, 0, .2, 1);
+}
+
 .ers-step.is-passed:not(:last-child)::after { transform: none; }
+
 .ers-step > button {
   position: relative; z-index: 1; display: grid; justify-items: start; gap: 5px; max-width: 100%; min-height: 40px; padding: 4px 4px 2px 0; border: 0; border-radius: 6px;
   background: none; color: var(--ers-muted); text-align: left; cursor: pointer;
 }
+
 .ers-step > button:disabled { cursor: default; }
-.ers-step > button:not(:disabled):hover .ers-step-label { color: var(--ers-ink); text-decoration: underline; text-underline-offset: 3px; }
+
+.ers-step > button:not(:disabled):hover .ers-step-label {
+  color: var(--ers-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .ers-step-dot {
   display: grid; place-items: center; width: 16px; height: 16px; border: 2px solid color-mix(in oklab, var(--ers-ink) 48%, transparent); border-radius: 50%;
   background: var(--bg); color: var(--bg); transition: background-color 0.25s ease, border-color 0.25s ease;
 }
-.ers-step.is-done .ers-step-dot { border-color: var(--ers-accent-ink); background: var(--ers-accent-ink); }
-.ers-step.is-current .ers-step-dot { border-color: var(--ers-accent-ink); background: radial-gradient(circle, var(--ers-accent-ink) 0 3px, var(--bg) 3.6px); }
-.ers-step-label { overflow: hidden; max-width: 100%; font-size: 12.5px; font-weight: 500; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
-.ers-step.is-current .ers-step-label { color: var(--ers-ink); font-weight: 700; }
+
+.ers-step.is-done .ers-step-dot {
+  border-color: var(--ers-accent-ink);
+  background: var(--ers-accent-ink);
+}
+
+.ers-step.is-current .ers-step-dot {
+  border-color: var(--ers-accent-ink);
+  background: radial-gradient(circle, var(--ers-accent-ink) 0 3px, var(--bg) 3.6px);
+}
+
+.ers-step-label {
+  overflow: hidden;
+  max-width: 100%;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ers-step.is-current .ers-step-label {
+  color: var(--ers-ink);
+  font-weight: 700;
+}
 
 /* ── Bildirim bantları ───────────────────────────────────── */
 .ers-banner {
