@@ -6,7 +6,7 @@ sözleşmelerini yinelemez. Çelişkide güvenlik ve yetki için [Yetkilendirme 
 biçimlendirme için [Biçimlendirme Mimarisi](ARAYUZ-BICIMLENDIRME-MIMARISI.md), bugünkü davranış için
 [Arayüz Davranışları](ARAYUZ-DAVRANISLARI.md) geçerlidir.
 
-**Güncel durum:** Aşama 0–3 `main` dalında. Aşama 4 kapsayıcıda doğrulandı, ürün sahibinin incelemesinde. Sıradaki: Aşama 5.
+**Güncel durum:** Aşama 0–4 `main` dalında. Aşama 5 kapsayıcıda doğrulandı, ürün sahibinin incelemesinde. Sıradaki: Aşama 6.
 
 **Durum sözlüğü:** PLANLANDI · KARAR BEKLİYOR · SÜRÜYOR · UYGULANDI (kod var, kapılar koşmadı) ·
 DOĞRULANDI (kapılar geçti) · ERTELENDİ · DENENMEDİ.
@@ -395,11 +395,59 @@ atıf denetimi, belge ayrıştırma güvenliği. Yeni saklama anahtarı yoktur; 
 satırı artık kişi fotoğrafını ve her alanın önceki, sonraki değerini de çizer. Raporlar ve Stüdyo açılışındaki istek sayısı değişmedi. Açılışta
 aktarılan JS aynıdır (gzip 90,1 kB); bütün ekranların toplamı JS'de 894 → 907 kB, CSS'te 86 → 86 kB oldu.
 
-### Aşama 5 — Bilgin deneyimi · PLANLANDI
+### Aşama 5 — Bilgin deneyimi · DOĞRULANDI
 
-- **Kapsam:** Karşılama, geçmiş, yazım alanı, ileti sunumu, akış, kanıt ve grafikler.
-- **Kapı:** Karar 7. **Dışında:** Planlayıcı, araç yetkileri ve model sözleşmesi; ek model çağrısı yok.
-- **Kabul:** Bilgin kabul kümeleri ve Markdown güvenlik testleri değişmeden geçer.
+Bilgin yüzen bir panelden uygulamanın kendi sayfasına dönüştü. Güncel davranış
+[Arayüz Davranışları · Bilgin](ARAYUZ-DAVRANISLARI.md#bilgin), görsel dil
+[Arayüz Biçimlendirme Mimarisi](ARAYUZ-BICIMLENDIRME-MIMARISI.md) §2.7'dedir.
+
+- **Giriş ve arama:** **Ara** ile **Bilgin** kenar çubuğunda yan yanadır. Arama yereldir; boş sonuç Bilgin'e
+  kendiliğinden iletilmez. Ayarlar, Rehber, tema ve oturum hesap menüsündedir.
+- **Yer:** Tam sayfa ya da çalışılan sayfanın yanında dok. Yer değişince konuşma, taslak ve süren yanıt korunur.
+- **İşaret ve hareket:** Yedi yüzlü taş; Bilgin çalışırken yedi noktaya iner. Boştayken sürekli hareket yoktur
+  (önce 12, şimdi 0 döngüsel animasyon).
+- **Karşılama:** Taşın yüzleri yaklaşan yedi günü ya da haftayı taşır. İçerik beş düzeye göre değişir: çalışan, ekip
+  lideri, müdür, direktör, sektör başkanı. Sektör başkanlığı rol olarak tutulmaz; unvandan ve yönetim kapsamından
+  anlaşılır. Düzey yetki vermez.
+- **Geçmiş:** Konuşmanın yanında, gün gruplarıyla; dar yerde konuşmanın adından açılır.
+- **Yazma alanı:** Kaynak, serbest metin onayı ve derin düşünme tek etiketin menüsündedir.
+- **Yanıt:** Rapor dili; baloncuk ve kart yoktur. Kaynak, numaranın yanındaki kartta açılır.
+- **Grafikler:** Değer ve seri adı grafiğin üstünde yazar; 18 türün hepsi aynı dilde. Sözleşme ve hesaplar değişmedi.
+- **Bekleme:** Sunucunun bildirdiği evre ve geçen süre; yüzde, tahmin ve düşünme metni yoktur.
+
+**Değişmeyen:** planlayıcı, araç yetkileri, model sözleşmesi, kanıt ve atıf denetimi, konuşma sahipliği, oturum yalıtımı,
+Markdown ayıklama, içerik güvenliği ilkesi, girdi sınırları, API uçları, veritabanı, bağımlılıklar. Yeni saklama anahtarı
+yoktur: `assistantPlace` var olan tercih nesnesindedir ve konuşma içeriği taşımaz. Karşılama yalnız tarayıcıda
+zaten yüklü yetkili kayıtları kullanır; kaynak kartı sunucunun daha önce de gönderdiği güvenli künyeden fazlasını
+göstermez.
+
+**Tarayıcı kabulü** (üretim derlemesi, Chromium):
+
+| Konu | Nasıl | Sonuç |
+| --- | --- | --- |
+| Soru kümesi | Gerçek sunucu akışı ve kanıt denetimi, **betikli model**, yapay SQL verisi; dört kullanıcı, iki tema, masaüstü ve telefon | 130 tur tamamlandı; hata, taşma, ham işaret ve karşıtlık eksiği yok |
+| Karşıtlık | Boyanan renkler; yedi vurgu, iki tema, yüksek karşıtlık; üzerine gelme, odak, açık menü, bekleme ve hata durumları | Eksik yok (metin 4,5:1, grafik işareti 3:1) |
+| Davranış | Yapay akış: hızlı ve bölünmüş metin, geç gelen yanıt, durdurma, kopan bağlantı, bozuk olay, çift Enter, IME, taslak | Başarılı |
+| Yerleşim | 1920×1080'den 390×844'e, yatay telefon, %125, 150 ve 200 yakınlaştırma, %140 yazı, zorlanmış renkler, hareketi azaltma | Taşma ve okunmayan grafik yazısı yok |
+
+**Başarım** (yapay veri, üretim derlemesi, 1440×900, dok; `main` → bu aşama, ortanca):
+
+| Ölçüm | 2.000 görev | 10.000 görev |
+| --- | --- | --- |
+| Komut aramasında ilk tuş | 131 → 63 ms | 777 → 82 ms |
+| Bilgin'i açma | 44 → 59 ms | 33 → 55 ms |
+| Geçmişi açma | 31 → 31 ms | 30 → 31 ms |
+| 60 iletili konuşmayı seçme | 91 → 120 ms | 102 → 101 ms |
+| Uzun konuşmada bir tuş | 6,5 → 4,2 ms | 6,8 → 4,3 ms |
+| 60 iletili konuşmanın DOM düğümü | 4.109 → 3.535 | 4.109 → 3.535 |
+| Boştayken dönen animasyon | 12 → 0 | 12 → 0 |
+| Bellek | 15,0 → 15,0 MB | 23,2 → 22,9 MB |
+
+- Bilgin'i açma 15–22 ms uzadı: karşılama artık yüklü görevlerden özet çıkarıyor ve sayfa düzeni değişiyor. Süre 100
+  ms'nin altındadır. Açılışta Ana sayfa öğelerinin yeniden hesaplanması önlendi; ilk sürümde 10.000 görevde 150 ms idi.
+- Açılıştaki istek sayısı (2), soru başına istek ve model çağrısı (1), ilk metin (33 ms, yapay akış) ve akıştaki çizim
+  sayısı (24) değişmedi. Arama, komut, tema, yer ve kenar çubuğu değişimi istek göndermez.
+- "/" ilk yükü 90,1 kB'de kaldı. Bütün JS parçalarının toplamı gzip ile 925 → 935 kB, CSS 87,7 → 88,5 kB.
 
 ### Aşama 6 — Kalan yüzeyler ve bütünlük · PLANLANDI
 
@@ -441,8 +489,8 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | Raporlar | Dört sayfa, bileşen kataloğu, tablo görünümü, geniş görünüm, grafik ipuçları | 4 | TAMAM |
 | Görev Hareketleri | Akış ve Defter, süzgeçler, görev geçmişi paneli | 4 | TAMAM |
 | Yönetici Raporu Stüdyosu | Beş aşama; belge ve Atölye düzeni, bileşen, dönüşüm, yapı ve kaynak panelleri, önizleme | 4 | TAMAM |
-| Bilgin | Karşılama, sohbet, geçmiş, yazım alanı, kanıt kartları | 5 | SIRADA |
-| Komut paleti | Arama ve sonuçlar | 6 | ORTAK STİL |
+| Bilgin | Sayfa ve dok, beş düzeyin karşılaması, sohbet, geçmiş, yazma alanı, kaynak ve kanıt kartları, 18 grafik türü | 5 | TAMAM |
+| Komut paleti | Arama, sonuç grupları, Bilgin'e sor | 5 | TAMAM |
 | Ayarlar | Altı bölüm, yapay zekâ erişimi | 2 | TAMAM |
 | Kullanım Rehberi | On dört konu | 6 | ORTAK STİL |
 | Sistem Yönetimi | Yedi sekme ve ayrıntı çekmecesi | 2 | TAMAM |
@@ -474,7 +522,14 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | 5l | Takvim düzeni | Termin · Plan · Renkli | Termin | 3 | SEÇİLDİ: Termin; ötekiler tercihte |
 | 5m | Üst çubukta proje | İki satır · dönüşümlü · bir kez dönen tek satır | Bir kez dönen | 3 | SEÇİLDİ: kod ile ad yer değiştirir, durur |
 | 6 | Yedigen hareketi | 1 Çizim, 2 Açılım, 3 Adımla | 3 | 1 | SEÇİLDİ: 1 ve 3 birlikte, tek çeyrek |
-| 7 | Bilgin deneyimi | Aşama 5 başında sunulacak | — | 5 | — |
+| 7 | Bilgin'in yeri | Tam sayfa ve dok · yan panel · birleşik giriş | Tam sayfa ve dok | 5 | SEÇİLDİ: sayfa; dok tercihte |
+| 7a | Giriş ve arama | Tek alan · yan yana ikili · üst çubuk | Yan yana ikili | 5 | SEÇİLDİ: **Ara** ve **Bilgin** ikilisi, yeni gezinme satırı yok |
+| 7b | İşaret ve hareket | Taş ve noktalar · öteki öneriler | Taş ve noktalar | 5 | SEÇİLDİ: yalnız çalışırken hareket |
+| 7c | Karşılama | Yedi gün listesi · taş haftanın kendisi · sade | Yedi gün | 5 | SEÇİLDİ: taşın yüzleri haftayı taşır; beş düzeye göre içerik |
+| 7d | Konuşma ve geçmiş | Yanında · açılan liste | Yanında | 5 | SEÇİLDİ: yanında, kapatılabilir; dar yerde açılan liste |
+| 7e | Yazma alanı | Tek etiket · açık denetimler | Tek etiket | 5 | SEÇİLDİ: tek etiket |
+| 7f | Yanıt ve kaynak | Rapor · öteki öneriler; numaranın yanında kart · yan panel | Rapor, kart | 5 | SEÇİLDİ: rapor ve numaranın yanında kart |
+| 7g | Grafikler ve bekleme | Etiketli · eksenli; tek satır · adım listesi | Etiketli, tek satır | 5 | SEÇİLDİ: etiketli grafik, tek satır bekleme |
 | 8 | Yönetici Raporu Stüdyosu | Belge · Rehber · Atölye | Belge | 4 | SEÇİLDİ: Belge; Atölye tercihte |
 | 8b | Raporlar sayfası | Pano · Sorular · Karne | Pano | 4 | SEÇİLDİ: Pano; dört hazır sayfa |
 | 8c | Görev Hareketleri | Akış · Defter · Görev dosyası | Akış | 4 | SEÇİLDİ: Akış; Defter tercihte, görev dosyası yan panelde. Raporlar'da, herkese açık |
@@ -535,6 +590,14 @@ Bir satır, yerini alan yetenek doğrulanmadan kapanmaz.
 | Tek dosyalık `TaskActivitiesView` ve hazır hareket tümcesi | `activities/` altındaki Akış, Defter ve görev geçmişi | 4 | KALDIRILDI |
 | Stüdyo'nun kart yığını, `HeroHeader`, `ReportPlanCard`, `HeptagonMotion` | `StudioFrame`, `StudioDocumentPreview`, `StudioDraft` | 4 | KALDIRILDI |
 | Yeni görevi çekmeceye taşıyan **Tüm ayrıntılar** düğmesi ve çekmecenin oluşturma dalları | Aynı penceredeki Ayrıntılı görünüm; ortak `taskPlanSections` | 4 | KALDIRILDI |
+| Bilgin'in yüzen paneli, odak görünümü ve telefondaki kipli sayfası | Tek bileşenin sayfa ve dok yerleşimi | 5 | KALDIRILDI |
+| `AssistantBrand` (iki yıldızlı parıltı, `BilginWordmark` kalem canlandırması), üst çubuktaki Bilgin düğmesi | `AssistantMark` ve kenar çubuğundaki ikili | 5 | KALDIRILDI |
+| Konuşma ile geçmiş arasında geçen ayrı görünüm (`setView`) | Konuşmanın yanındaki geçmiş | 5 | KALDIRILDI |
+| Yazma alanındaki kaynak, not ve düşünme denetimleri | Tek etiketli seçenek menüsü | 5 | BİRLEŞTİRİLDİ |
+| Yanıt altındaki "N Rota kaynağı" paneli ve `R1` çipleri | Kaynak listesi ve numaranın yanındaki kart (`EvidenceSource`) | 5 | BİRLEŞTİRİLDİ |
+| Kenar çubuğundaki Rehber, Ayarlar, Sistem Yönetimi satırları ve tema, oturum düğmeleri | Hesap menüsü | 5 | BİRLEŞTİRİLDİ |
+| Komut paletinin sonuçsuz ekranı ve düz listesi | Gruplu sonuçlar ve ayrı **Bilgin'e sor** satırı | 5 | YENİDEN TASARLANDI |
+| Denetleyici, akış çözücü, Markdown çözücü, kanıt sözleşmesi | — | 5 | KORUNDU |
 
 ---
 
@@ -567,6 +630,17 @@ Bunların çoğu veri modeli, kalıcılık veya yetki sınırını genişletir.
   Aynı değişikliği hemen altındaki tarih alanları yapar.
 - Hareket yanıtına eklenen önceki ve sonraki değerler sınamalarda denendi; gerçek SQL Server'da çalıştırılmadı.
 
+**Aşama 5'in bilinen sınırları:**
+
+- Soru kümesi modelin yerine betikli planla koşar: sunucu, yetki, kanıt ve sunum sınanır, modelin soruyu anlama niteliği
+  sınanmaz. Kurum içi modelle ayrıca denenmelidir.
+- Sektör başkanı düzeyi unvandan ya da kapsamdan anlaşılır; kurumsal dizinde ikisi de yoksa kişi yönettiği kapsama göre
+  direktör ya da müdür karşılamasını görür. Kalıcı rol istenirse veri modeli kararı gerekir.
+- Geçmişteki arama yalnız yüklenmiş başlıklardadır; ileti içinde arama yoktur.
+- Doğrulama bitmeden akan metindeki kaynak işaretleri ham görünür; yanıt tamamlanınca numaraya döner.
+- Sesli kullanım bu aşamanın dışındadır; mikrofon izni, uç ya da düğme eklenmedi.
+- Kullanım Rehberi'nde Bilgin konusu yoktur; Aşama 6'dadır.
+
 **Henüz denenmeyenler:** kurumsal kimlik doğrulama ile üretim verisi, Windows'ta Segoe UI ile piksel denetimi, ekran
 okuyucuyla elle geçiş. Aşama 2 ve 3'ün sunucu işlemleri yerel SQL Server 2022'de, büyük proje ölçümleri yapay veriyle
 denendi.
@@ -583,3 +657,4 @@ denendi.
 | 2026-12-23 | 2 | Bileşen kataloğu ve yerinde düzenleme; görev penceresi, Ekip ve Talepler'in yeni biçimleri; açılış ekranı; bütün tablolarda sütun süzgeçleri; büyük proje başarımı ve kritik yol sınırı; Ayarlar ve Sistem Yönetimi'nin sadeleşmesi | `npm test` 9.204/9.204; üretim derlemesinde 265/265 tarayıcı senaryosu ve 90/90 sütun süzgeci senaryosu; erişilebilirlik taraması 146 sahnede ihlalsiz (iki tema, masaüstü ve telefon) |
 | 2026-12-23 | 3 | Gantt, Yapı, Kanban, Takvim ve Projeler yeniden kuruldu; sürükleyerek planlama, kritik yol sunumu, proje sayfası ve ekip yükü, durum tutarlılığı, düzen seçenekleri | `npm test` 9.360/9.360, lint ve üretim derlemesi temiz; 222 tarayıcı senaryosu (70'i boyanan renklerle karşıtlık) ve 90 sütun süzgeci senaryosu başarılı; axe taraması iki temada 368 sahnede ihlalsiz; CPM motoru 600 rastgele ağda tabanla aynı; CSV ve Excel çıktısı tabanla aynı; yazma, yetki ve çakışma yerel SQL Server 2022'de denendi |
 | 2026-12-25 | 4 | Raporlar panosu ve kataloğu, Görev Hareketleri'nin Akış ve Defter'i, kendi sayfasında Yönetici Raporu Stüdyosu ve gerçek evrelere bağlı geçişler, yeni görevde Sade ve Ayrıntılı, Word raporunda bant kapak ve sade iç sayfalar | `npm test` 9.486/9.486, lint ve üretim derlemesi temiz; 410 tarayıcı senaryosu başarılı (boyanan renklerle karşıtlık, %125–200 yakınlaştırma ve Word çıktısı dahil); axe WCAG 2.2 A/AA taraması 152 sahnede, tek bulgu tarih şeridindedir (Aşama 4'ün bilinen sınırları); 50 görevli haftalık senaryonun kanıt paketi ana dalla birebir aynı |
+| 2026-12-26 | 5 | Bilgin sayfası ve doku, beş düzeyin karşılaması, yanda geçmiş, tek etiketli yazma alanı, rapor biçiminde yanıt, etiketli grafikler, gruplu komut araması, hesap menüsü | @@KANIT@@ |

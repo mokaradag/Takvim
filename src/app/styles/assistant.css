@@ -52,11 +52,10 @@
 .rota-assistant.is-page { flex: 1 1 auto; }
 
 /* Konuşmanın sütunu. Başlık ve yazma alanı sığmadığında sütun kayar; konuşma
-   alanı sıfırlanmaz. Yerleşim bu sütunun genişliğine bakar: dok, dar sayfa ve
-   telefon aynı kuralları kullanır. */
+   alanı sıfırlanmaz. Okuma sütununun payı yüzdedir: kap birimi (cqw) uzun
+   konuşmanın bütün biçimlerini her tuş vuruşunda yeniden hesaplatır. */
 .rota-assistant-main {
-  --gutter: max(16px, calc((100cqw - var(--reading-column, 760px)) / 2));
-  container: rota-assistant / inline-size;
+  --gutter: max(16px, calc((100% - var(--reading-column, 760px)) / 2));
   flex: 1 1 0;
   display: flex;
   flex-direction: column;
@@ -112,8 +111,17 @@
 /* Gövde esnek kutuda kalan yüksekliği alır; kaydırma iç bölgelerdedir. Alçak
    ekranda en az dört satır okunur, kalanını sütun kaydırır. Yükseklik tam
    aygıt pikseline denk gelir (yazı ölçeği 0,05 adımlıdır); kesirli yükseklikte
-   Chromium akışın sonundaki tekerlek hareketini sütuna geçirmez. */
-.rota-assistant-body { position: relative; flex: 1 1 auto; min-height: 80px; display: flex; flex-direction: column; }
+   Chromium akışın sonundaki tekerlek hareketini sütuna geçirmez.
+   Yerleşim gövdenin genişliğine bakar: dok, dar sayfa ve telefon aynı kuralları
+   kullanır. Yazma alanı aynı nedenle kabın dışındadır. */
+.rota-assistant-body {
+  container: rota-assistant / inline-size;
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 80px;
+}
 .rota-assistant-body > .rota-assistant-notice,
 .rota-assistant-body > [role="alert"]:not(.rota-assistant-scroll) { margin-inline: var(--gutter); }
 .rota-assistant-scroll {
@@ -245,7 +253,6 @@
   .rota-assistant-welcome-sub { font-size: 15px; }
 }
 @container rota-assistant (max-width: 640px) {
-  .rota-assistant-body { min-height: 80px; }
   .rota-assistant-welcome { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .rota-assistant-welcome > .assistant-mark { justify-self: start; width: 88px; height: 88px; margin-block: 4px 12px; }
   .rota-assistant-welcome h3 { font-size: 24px; }
@@ -485,7 +492,7 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 /* ── Yazma alanı ───────────────────────────────────────────────── */
 /* İleti kutusu ve altındaki tek etiket aynı yüzeydir. Etiket, yanıtın neye
    dayanacağını yazar; seçenekler onun menüsündedir. */
-.rota-assistant-composer { flex: 0 0 auto; padding: 8px var(--gutter) 18px; }
+.rota-assistant-composer { flex: 0 0 auto; padding: 8px var(--gutter) clamp(12px, 2%, 18px); }
 .rota-assistant-composer-box {
   display: flex;
   flex-direction: column;
@@ -601,9 +608,6 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 .rota-assistant-composer-hint:not(:empty) { margin-top: 7px; padding: 0 6px; }
 .rota-assistant-composer-hint.is-warn { color: var(--text); font-weight: 600; }
 .rota-assistant-composer-note { margin: 7px 0 0; padding: 0 6px; color: var(--text-muted); font-size: 12px; line-height: 1.4; }
-@container rota-assistant (max-width: 640px) {
-  .rota-assistant-composer { padding-block: 6px 12px; }
-}
 
 /* ── Yanıt biçimi (güvenli Markdown) ───────────────────────────── */
 .assistant-md { overflow-wrap: anywhere; }
@@ -700,6 +704,7 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 .assistant-md-table td:first-child { min-width: 12ch; }
 /* Tablo kendi kabında yatay kayar: hücre sözcük ortasından bölünmez (dar ekranda ad ve başlıklar okunur kalır). */
 .assistant-md-table td { overflow-wrap: break-word; }
+.assistant-md-table .is-date { white-space: nowrap; }
 .assistant-md-table .is-center { text-align: center; }
 .assistant-md-table .is-right { text-align: right; }
 
@@ -892,6 +897,8 @@ body.high-contrast .assistant-md .assistant-md-note { color: var(--text); }
   .rota-assistant { background: Canvas; }
   .rota-assistant-composer-box { backdrop-filter: none; background: Canvas; }
   .assistant-md-cite { outline: 1px solid ButtonText; }
+  .assistant-md blockquote.assistant-md-callout,
+  .assistant-md blockquote:has(> p:only-child > strong:first-child) { border: 1px solid CanvasText; }
   :is(.assistant-chart-fill, .assistant-chart-stack-part, .assistant-chart-swatch, .assistant-chart-day, .assistant-chart-span) { forced-color-adjust: none; }
 }
 body.high-contrast .assistant-md-cite { outline: 1px solid var(--border-strong); }

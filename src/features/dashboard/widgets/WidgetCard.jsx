@@ -38,8 +38,11 @@ function useWidgetModel(view) {
   const home = useHome();
   const { select } = view;
   const model = useMemo(() => select(home), [select, home]);
-  const resolve = (value) => (typeof value === 'function' ? value(model, home) : value);
-  return { home, model, finding: resolve(view.finding), about: resolve(view.about) };
+  const texts = useMemo(() => {
+    const resolve = (value) => (typeof value === 'function' ? value(model, home) : value);
+    return { finding: resolve(view.finding), about: resolve(view.about) };
+  }, [view, model, home]);
+  return { home, model, ...texts };
 }
 
 function Tools({ id, name, about, view, table, onTable, onEnlarge }) {
@@ -70,7 +73,12 @@ export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dra
   const [table, setTable] = useState(false);
   const [hidden, setHidden] = useState(0);
   const { columns, rows } = sizeOf(size);
-  const { View } = view;
+  // Kabuk ya da pano yeniden çizildiğinde verisi değişmeyen içerik yeniden hesaplanmaz.
+  const body = useMemo(() => {
+    const { View } = view;
+    return table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} />
+      : <SelectContext.Provider value={view.select}><HiddenRowsContext.Provider value={setHidden}><View model={model} /></HiddenRowsContext.Provider></SelectContext.Provider>;
+  }, [table, view, model]);
   // Düzenlerken içerik etkin olmayan bir önizlemedir; adı ve işlemleri düzenleme denetimleri taşır.
   const inert = editing ? '' : undefined;
   return (
@@ -87,7 +95,7 @@ export function WidgetCard({ widget, view, size, onEnlarge, editing = false, dra
         </header>
       )}
       <div className="widget-body" inert={inert}>
-        {table ? <ChartTable hiddenAssignedCount={model.hiddenAssignedCount} {...view.table(model)} /> : <SelectContext.Provider value={view.select}><HiddenRowsContext.Provider value={setHidden}><View model={model} /></HiddenRowsContext.Provider></SelectContext.Provider>}
+        {body}
       </div>
       {!table && <Foot inert={inert} legend={view.legend} hidden={editing ? 0 : hidden} name={name} onMore={(event) => onEnlarge(id, event.currentTarget)} />}
       {controls}

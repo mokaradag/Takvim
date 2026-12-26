@@ -104,6 +104,14 @@ export function renderInline(nodes = [], keyPrefix = 'i', evidenceIds = null, bi
   });
 }
 
+const DATE_CELL = /^\s*\d{1,2} \p{L}{3,7} \d{4}\s*$/u;
+
+/** Hizası ve tek tarihten oluşan hücrenin bölünmezliği. */
+function cellClass(align, cell) {
+  const date = cell.length === 1 && cell[0].type === 'text' && DATE_CELL.test(cell[0].value);
+  return [align && `is-${align}`, date && 'is-date'].filter(Boolean).join(' ') || undefined;
+}
+
 /** Yalnızca eğik yazıdan oluşan paragraf (kapsam ya da eksiklik notu) yanıttan ikincil görünür. */
 function isNote(children = []) {
   const meaningful = children.filter((node) => !(node.type === 'text' && !String(node.value || '').trim()));
@@ -160,7 +168,7 @@ export function renderBlock(block, key = 'b', evidenceIds = null, bindings = nul
               {block.rows.map((row, rowIndex) => (
                 <tr key={rowIndex}>
                   {row.map((cell, index) => (
-                    <td key={index} className={block.align[index] ? `is-${block.align[index]}` : undefined}>{renderInline(cell, `${key}-${rowIndex}-${index}`, evidenceIds, bindings)}</td>
+                    <td key={index} className={cellClass(block.align[index], cell)}>{renderInline(cell, `${key}-${rowIndex}-${index}`, evidenceIds, bindings)}</td>
                   ))}
                 </tr>
               ))}

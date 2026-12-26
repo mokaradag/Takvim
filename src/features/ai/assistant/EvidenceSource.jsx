@@ -2,7 +2,7 @@
 import { HoverListCard } from '../../../components/ui-extras';
 import { Icons } from '../../../components/icons';
 import { evidenceOrdinal } from '../../../domain/ai/evidenceContract.js';
-import { evidenceKindLabel, evidenceNotes, evidenceTime } from './assistantPresentation.js';
+import { evidenceKindLabel, evidenceNotes, evidenceTime, evidenceValue } from './assistantPresentation.js';
 
 /**
  * Yanıtın Rota kaynağı: numarası, künyesi ve numaranın yanında açılan kartı.
@@ -20,7 +20,7 @@ export function SourceFacts({ source }) {
       {time && <div><dt>Veri zamanı</dt><dd className="ice-num">{time}</dd></div>}
       {notes.length > 0 && <div><dt>Kapsam</dt><dd>{notes.join(' · ')}</dd></div>}
       {(source.highlights || []).map((highlight, index) => (
-        <div key={`${highlight.label}-${index}`}><dt>{highlight.label}</dt><dd className="ice-num">{highlight.value}</dd></div>
+        <div key={`${highlight.label}-${index}`}><dt>{highlight.label}</dt><dd className="ice-num">{evidenceValue(highlight.value)}</dd></div>
       ))}
     </dl>
   );

@@ -663,11 +663,13 @@ Aşama 2 yolu gerçek zamanlı akışını korur.
 - İlerleme metni araç adını, bağımsız değişkeni ya da SQL'i göstermez; yalnızca
   veri alanını söyler ("Görevler inceleniyor…", "Baz plan
   karşılaştırılıyor…", "Yanıt kaynaklarla doğrulanıyor…").
-- Atıf işaretleri küçük kaynak işaretleri olarak çizilir (`R1`, erişilebilir
-  adı "Kaynak R1"); kopyalanan metinde `[R1]` olur.
-- Yanıtın altında kapalı "N Rota kaynağı · Veri zamanı: …" paneli: kaynak
-  başına etiket, tür, veri zamanı (Türkiye saati), "Yalnızca yetkili kayıtlar",
-  "Kısaltılmış sonuç", "20 / 45 kayıt gösterildi" notları ve öne çıkan değerler.
+- Atıf işaretleri küçük numaralar olarak çizilir (`1`, erişilebilir adı
+  "Kaynak 1: …"); numaraya basınca künyesi yanındaki kartta açılır. Kopyalanan
+  metinde `[R1]` olur.
+- Yanıtın altındaki satırda "Rota verisi · veri zamanı" ve **N kaynak** düğmesi
+  bulunur; düğme kaynak başına etiket, tür, veri zamanı (Türkiye saati),
+  "Yalnızca yetkili kayıtlar", "Kısaltılmış sonuç", "20 / 45 kayıt gösterildi"
+  notlarını ve öne çıkan değerleri açar.
 - Doğrulanamayan yanıtta kopyalama düğmesi yoktur; açıklayıcı not gösterilir.
 - Kayıtlı konuşma açıldığında kanıt künyeleri de yüklenir.
 - Yardımcının arayüzdeki adı **Bilgin**'dir; yapılandırma ve kod adları
@@ -1088,9 +1090,9 @@ geri alma betiği kanıtı iletilerden önce düşürür.
 
 ## 17. Elle kabul listesi
 
-- [ ] Özellik kapalıyken Rota AI Aşama 2 gibi yanıt verir; kanıt paneli yoktur.
+- [ ] Özellik kapalıyken Rota AI Aşama 2 gibi yanıt verir; kaynak listesi yoktur.
 - [ ] "Radar projesinde kaç görev var?" → yanıt `【R1】` ile atıflı, altında
-      "1 Rota kaynağı · Veri zamanı: …" paneli; sayı Görevler ekranıyla aynı.
+      "Rota verisi · …" ve **1 kaynak**; sayı Liste görünümüyle aynı.
 - [ ] Kısmi erişimli bir projede sayı sorusu → yalnızca görünür görevler
       sayılır ve sunucu her zaman kapsam notunu ekler.
 - [ ] Görülmeyen bir projenin adı sorulduğunda "bulunamadı / yetkiniz yok";

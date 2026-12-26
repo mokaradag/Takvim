@@ -80,15 +80,30 @@ export function distinctRows(rows, hint) {
 export const HEALTH_LABELS = Object.freeze({ risk: 'Riskli', watch: 'Dikkat', good: 'Yolunda' });
 const HEALTH_ORDER = Object.freeze({ risk: 0, watch: 1, good: 2 });
 
+/** Günlerin `origin` gününe uzaklığı. Aynı gün binlerce görevde yinelenir; her gün bir kez çözülür. */
+export function dayDistances(origin) {
+  const known = new Map();
+  return (value) => {
+    if (!known.has(value)) known.set(value, diffDays(value, origin));
+    return known.get(value);
+  };
+}
+
 /** Projenin gerçekleşen ve plana göre beklenen tamamlanma oranı. */
 export function projectHealth(tasks, today) {
+  const distance = dayDistances(today);
+  const measurable = new Map();
+  const canMeasure = (day) => {
+    if (!measurable.has(day)) measurable.set(day, Boolean(measurementDay(day)));
+    return measurable.get(day);
+  };
   return [...groupBy(tasks, (task) => String(task.projectId ?? task.proje)).entries()].map(([id, items]) => {
-    const overdue = items.filter((task) => isLate(task, today));
-    const comparable = items.filter((task) => measurementDay(task.plannedFinish || task.targetFinish));
+    const overdue = items.filter((task) => isOpen(task) && task.targetFinish && distance(task.targetFinish) < 0);
+    const comparable = items.filter((task) => canMeasure(task.plannedFinish || task.targetFinish));
     const comparableDone = comparable.filter((task) => !isOpen(task)).length;
     const expected = comparable.filter((task) => {
       const due = task.plannedFinish || task.targetFinish;
-      return due && diffDays(due, today) <= 0;
+      return due && distance(due) <= 0;
     });
     const finishes = items.map((task) => task.plannedFinish).filter(Boolean).sort();
     return {

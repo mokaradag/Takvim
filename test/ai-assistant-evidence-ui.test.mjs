@@ -453,6 +453,9 @@ test('sunum: kanıt özet ve not metinleri', () => {
   assert.equal(presentation.evidenceKindLabel('bilinmeyen'), 'Rota kaynağı');
   assert.equal(presentation.evidenceTime('bozuk'), null);
   assert.equal(presentation.evidenceTime('2026-09-29T21:30:00.000Z'), '30 Eyl 2026 00:30', 'Türkiye saatiyle');
+  assert.equal(presentation.evidenceValue('2026-09-28 – 2026-12-26'), '28 Eyl 2026 – 26 Ara 2026');
+  assert.equal(presentation.evidenceValue('2026-09-28'), '28 Eyl 2026');
+  for (const deger of ['Rapor 2026-09-28', '2026-13-40', '12', '%43']) assert.equal(presentation.evidenceValue(deger), deger, 'yalnız gün olan değer yeniden yazılır');
   assert.deepEqual(presentation.evidenceNotes(evidence('R1')), []);
   assert.equal(presentation.isGroundingFailure('grounding_failed'), true);
   assert.equal(presentation.isGroundingFailure('stop'), false);

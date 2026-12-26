@@ -656,3 +656,11 @@ test('asChild tıklama işleyicisinde alınan odak da fareye aittir; bağımsız
   trigger().props.onFocus({ currentTarget: node, target: node }); settle();
   assert.ok(portal(), 'pointer etkileşimi dışındaki programatik odak kalıcıdır');
 });
+
+test('tablodaki tarih hücresi satıra bölünmez; tarih geçen metin olağan kaydırılır', () => {
+  const [tablo] = parseAssistantMarkdown('| Görev | Termin | Not |\n| --- | --- | ---: |\n| Yük testi | 5 Aralık 2026 | 5 Aralık 2026 günü |');
+  const html = renderToStaticMarkup(renderBlock(tablo, 'tablo'));
+  assert.match(html, /<td class="is-date">5 Aralık 2026<\/td>/u);
+  assert.match(html, /<td class="is-right">5 Aralık 2026 günü<\/td>/u);
+  assert.match(html, /<td>Yük testi<\/td>/u);
+});

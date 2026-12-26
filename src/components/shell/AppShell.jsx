@@ -156,8 +156,9 @@ export default function AppShell() {
     setAssistantRequest({ id: 0, draft: '' });
   }
   const dockable = !useMediaQuery(ASSISTANT_PAGE_ONLY_QUERY);
-  const assistantDocked = assistantOpen && dockable && resolveAssistantPlace(t.assistantPlace) === 'yan';
-  const assistantPage = assistantOpen && !assistantDocked;
+  const docks = dockable && resolveAssistantPlace(t.assistantPlace) === 'yan';
+  const assistantDocked = assistantOpen && docks;
+  const assistantPage = assistantOpen && !docks;
   // Komut paletinin öğe listesi bu geri çağrının kimliğine bakar; her çizimde yenisi üretilmez.
   const openAssistant = useCallback(async (draft = '') => {
     if (!confirmTaskLeave()) return;
@@ -204,12 +205,12 @@ export default function AppShell() {
       if (!confirmTaskLeave()) return;
       void closeTask();
     }
-    if (!assistantDocked) setAssistantOpen(false);
+    if (!docks) setAssistantOpen(false);
     setViewIntent(intent);
     setView(nextView);
     if (isPlanView(nextView)) setPlanView(nextView);
     if (narrowSidebar) setSidebarKeyboardOpen(false);
-  }, [assistantDocked, closeTask, confirmTaskLeave, narrowSidebar, taskDocked]);
+  }, [docks, closeTask, confirmTaskLeave, narrowSidebar, taskDocked]);
   const [cmdOpen, setCmdOpen] = useState(false);
   const commandOpener = useRef(null);
   const openCommands = useCallback(() => {

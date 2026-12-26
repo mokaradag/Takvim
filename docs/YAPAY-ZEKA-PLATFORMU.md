@@ -1512,32 +1512,34 @@ güvenlik denetimi değil. Örnek yapılandırma: `docs/NGINX-ROTA-ON-EKI.md`.
   kapalıyken kabuk Bilgin modülünü, denetleyicisini ve stillerini yüklemez;
   düğme, panel ve komut paleti girdisi gösterilmez. Uçların kendi denetimi
   yerinde kalır.
-- **Yerleşim:** masaüstünde üst çubuğun altında, sağa yaslı, **kipsiz**
-  yardımcı panel (`role="complementary"`, odak tuzağı yok; Esc kapatır ve
-  odak Bilgin düğmesine döner). Genişlik görünüm alanının yaklaşık %42'sidir
-  (460–600 px; 1600 px ve üstünde en fazla 680 px) ve çalışma alanına en az
-  96 px kalır. Katmanı `--z-assistant`'tır: kabuğun ve
-  yapışkan şeritlerin üstünde; açılır paneller, görev çekmecesi, komut paleti ve
-  kipli pencereler onun üstündedir (`docs/ARAYUZ-BICIMLENDIRME-MIMARISI.md` §9). Dar
-  ekranda (≤ 760 px) tam ekran, kipli bir sayfa olur (`role="dialog"`, odak
-  tuzağı); ekran klavyesi açılınca yükseklik görünür alana eşitlenir.
+- **Yerleşim:** tam sayfa ya da çalışılan sayfanın yanında dok; ikisi de
+  **kipsizdir** ve odak tuzağı kurmaz. Yeri kullanıcı seçer
+  (`assistantPlace` görünüm tercihi), 760 piksel ve altında her zaman
+  sayfadır. Dokta Esc kapatır ve odak Bilgin düğmesine döner. Ayrıntılı
+  davranış `docs/ARAYUZ-DAVRANISLARI.md` · Bilgin, görsel dil
+  `docs/ARAYUZ-BICIMLENDIRME-MIMARISI.md` §2.7'dedir. Ekran klavyesi açılınca
+  yükseklik görünür alana eşitlenir.
+- **Karşılama:** özet ve örnek sorular tarayıcıda zaten yüklü olan yetkili
+  kayıtlardan üretilir; açılış istek olarak yalnız hazırlık durumunu ve
+  konuşma listesini okur, model çağırmaz. Kullanıcı düzeyi yalnız gösterimdir:
+  sunucuya bildirilmez ve hiçbir yetki kararına girmez.
+- **Arama ile sınır:** komut araması yereldir ve Bilgin'e kendiliğinden soru
+  iletmez. **Bilgin'e sor** seçilince metin yazma alanına konur, gönderilmez.
 - **Durum korunur:** panel kapanıp açılınca açık konuşma, taslak ve süren yanıt
   kaybolmaz (denetleyici kabukla birlikte yaşar); sayfa yenilenince konuşmalar
   sunucudan okunur. Tarayıcı deposuna (`localStorage`, `sessionStorage`)
   hiçbir şey yazılmaz.
-- **Demo Kipi:** panel açılır ama hiçbir istek gönderilmez, konuşma saklanmaz,
+- **Demo Kipi:** Bilgin açılır ama hiçbir istek gönderilmez, konuşma saklanmaz,
   yapılandırma durumu okunmaz; Bilgin'in Gerçek Sistem'de kullanılabildiği
   açıklanır.
 - **Yazma alanı:** çok satırlı; Enter gönderir, Shift+Enter satır ekler, giriş
   yöntemi (IME) birleştirmesi gönderim sayılmaz; boş ileti ve 8.000 karakteri
   aşan ileti gönderilmez; çift gönderim engellenir. Yanıt sürerken gönder
   düğmesinin yerini aynı boyuttaki Durdur aynı sabit yuvada alır; öteki
-  denetimler kaymaz. İleti kutusu ile denetimler tek yüzeydir ve denetimler
-  TEK satırdır: Rota verisi araçları açıksa yanıt kaynağı (`Rota verisi` /
-  `Genel sohbet`, bölümlü radyo grubu) ve yalnızca o ileti için serbest metin
-  onayı (`Notlar ve iletiler` anahtarı); sağda **Derin düşünme** anahtarı
-  (kapalıyken Standart kip) ile Gönder/Durdur. Satır sarmaz; kutu daraldıkça
-  anahtar etiketleri önce kısalır, sonra simgeye iner.
+  denetimler kaymaz. İleti kutusu ile denetimler tek yüzeydir; yanıt kaynağı
+  (`Rota verisi` / `Genel sohbet`), yalnızca o ileti için serbest metin onayı
+  (`Notlar ve iletiler`) ve **Derin düşünme** tek etiketin menüsündedir. Etiket
+  seçimi yazar; menüde yalnız kullanılabilen seçenekler bulunur.
 - **Güvenli biçim:** yanıt `assistantMarkdown.js` ile veri ağacına çözülür ve
   yalnızca React öğeleriyle çizilir (`dangerouslySetInnerHTML` yok). Paragraf,
   liste, vurgu, satır içi kod, kod bloğu, tablo ve bağlantı desteklenir; model
@@ -1552,12 +1554,14 @@ güvenlik denetimi değil. Örnek yapılandırma: `docs/NGINX-ROTA-ON-EKI.md`.
 - **Kopyalama:** yalnızca tamamlanmış yanıtta küçük bir düğme; görünen metni
   (liste işaretleri ve sıra numaralarıyla) kopyalar, metin yalnızca tıklanınca
   çıkarılır (düz HTTP ile açılan kurulumda da çalışır).
+- **Bekleme:** sunucunun bildirdiği evre (`status`) ve geçen süre tek satırda
+  yazar. Yüzde, tahmini süre ve düşünme metni gösterilmez.
 - **Kaydırma:** kullanıcı en alttaysa yeni metin izlenir; yukarı kaydıran
   kullanıcı geri çekilmez, *En yeni* düğmesiyle döner.
 - **Erişilebilirlik:** akan metin canlı bölge değildir; tek, nazik canlı bölge
   yalnızca anlamlı durumları duyurur (gönderildi, tamamlandı, durduruldu,
-  hata). Bütün denetimler etiketli ve klavyeyle kullanılabilir; kip seçimi
-  radyo grubudur; hareketi azalt tercihi, iki tema ve yüksek karşıtlık
+  hata). Bütün denetimler etiketli ve klavyeyle kullanılabilir; seçenek menüsü
+  ok tuşlarıyla gezilir; hareketi azalt tercihi, iki tema ve yüksek karşıtlık
   desteklenir.
 
 ### 18.13 Güvenlik ve gizlilik
@@ -1804,7 +1808,7 @@ temeli gevşetmeden eklemelidir.
 - Tur isteği `expectedSequence` alanıyla son görülen ileti sırasını bildirir. Sunucu yeni turu eklemeden önce konuşma kilidi altında bu değeri denetler; bayat görünüm `CONVERSATION_STALE` ile reddedilir. Arayüz taslağı korur ve konuşmayı yenileme eylemi sunar. Eski istemciler için alan isteğe bağlıdır; kimlik ve bağlam yine sunucudan gelir.
 - Gecikmiş yazım yarışında aynı kullanıcı turuna önceden kaydedilmiş yanıt başarı olarak döner. `done.reconciled=true` yalnızca bu durumda kanonik `assistantMessage.content` alanını taşır; istemci uzunluk ve tur eşleşmesini doğrulayarak geçici akış metnini kayıtlı yanıtla değiştirir.
 - Geçmiş listesi, tarama imlecinin geçtiği satırları yalnızca baş sayfadan düştükleri için silmez. Sonraki sayfada değişmez oluşturma anahtarının üst aralığı da taranır; başka sekmede eklenen kayıtlar baş sayfadan düşseler bile bulunur.
-- Kipli proje, personel ve takvim günü pencereleri ortak odak tuzağına katılır. Komut paleti; kipli pencereler, kipli Bilgin paneli (dar ekran sayfası ve masaüstü odak görünümü; görsel katmanı paletin altında olsa da), bildirim paneli, Sistem Yönetimi ayrıntı çekmecesi ya da kayıt yapan bir pencere açıkken açılmaz (`blocksCommandPalette`); görev çekmecesi engellemez; görev panelinden yardımcıya geçiş panel kapandıktan sonra yapılır.
+- Kipli proje, personel ve takvim günü pencereleri ortak odak tuzağına katılır. Komut paleti; kipli pencereler, bildirim paneli, Sistem Yönetimi ayrıntı çekmecesi ya da kayıt yapan bir pencere açıkken açılmaz (`blocksCommandPalette`); görev çekmecesi engellemez; görev panelinden yardımcıya geçiş panel kapandıktan sonra yapılır.
 - Kaydedilmemiş taslaklar konuşma geçişinde korunur. Anahtar değişikliği diğer sekmelere yalnızca gizli veri içermeyen bir değişim işaretiyle bildirilir.
 
 ---
@@ -1944,8 +1948,8 @@ Ayrıntılı belge: [YAPAY-ZEKA-ANLAMSAL-KATMAN.md](YAPAY-ZEKA-ANLAMSAL-KATMAN.m
   devri temiz yeniden planlamadır: zayıf modelin reddedilen planı, onarım izleri ve kanıtı atılır, Derin kanonik
   başlangıçtan planlar. Akış evresi `composing`
   ("Yanıt yazılıyor…"). Kapalı grafik tanımı (`rota-chart`, çubuk/halka) sunucuda kurulur, istemcide yeniden
-  doğrulanır ve yalnızca yanıtın kanıtına bağlıysa çizilir. Masaüstünde panel aynı bileşenle odak görünümüne
-  genişler (konuşma, taslak ve süren yanıt korunur; Esc önce odaktan çıkar). Tur başına tek içeriksiz tamamlanma
+  doğrulanır ve yalnızca yanıtın kanıtına bağlıysa çizilir. Bilgin sayfa ile dok
+  arasında aynı bileşenle geçer (konuşma, taslak ve süren yanıt korunur). Tur başına tek içeriksiz tamamlanma
   satırı (`ai.grounded.turn`: `presentation`, `usage`, `escalation`). Kullanım toplamı, turdaki model çağrılarının bildirdiği belirteç sayılarının toplamıdır. Tek çağrı maliyeti için `rounds` alanına bakılır. Sunum ve grafik sayaçları yalnızca gerçekten teslim edilen kendi yanıtını sayar; kayıtta/teslimde hata veya son anda yanıt değişimi olursa girişimdeki sunum sayılmaz, model turu ölçümleri korunur. İşletim anahtarı
   `MERGEN_ROTA_AI_ANSWER_COMPOSITION` (varsayılan açık). Haiku 4.5 vekil ölçümü ve kurum içi kabul yolu: anlamsal
   katman §13.

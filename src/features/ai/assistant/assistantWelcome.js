@@ -1,7 +1,7 @@
 import { directorateKey, departmentKey, organizationValue, unitKey } from '../../../domain/organization/organizationHierarchy.js';
-import { addDays, diffDays, startOfWeek } from '../../../scheduling/dates/index.js';
+import { addDays, startOfWeek } from '../../../scheduling/dates/index.js';
 import { focusTasks, resolveHomeFocus } from '../../dashboard/homeFocus.js';
-import { isLate, isMilestone, isOpen, projectComparison } from '../../dashboard/homeMetrics.js';
+import { dayDistances, isMilestone, isOpen, projectComparison } from '../../dashboard/homeMetrics.js';
 
 /**
  * Bilgin'in karşılama ekranı: taşın yedi yüzü, bir cümle ve üç soru.
@@ -111,11 +111,12 @@ const SUBJECTS = Object.freeze({
 /** Yedi gün: kişinin ya da yönettiği kişilerin açık görevleri, termin gününe göre. */
 function dayWelcome(audience, open, today) {
   const words = SUBJECTS[audience];
+  const daysLeft = dayDistances(today);
   const counts = Array(7).fill(0);
   let overdue = 0;
   for (const task of open) {
     if (!task.targetFinish) continue;
-    const distance = diffDays(task.targetFinish, today);
+    const distance = daysLeft(task.targetFinish);
     if (distance < 0) overdue += 1;
     else if (distance < 7) counts[distance] += 1;
   }
@@ -148,11 +149,12 @@ function dayWelcome(audience, open, today) {
 function weekWelcome(audience, tasks, today, { people, projects, missingProjects }) {
   const open = tasks.filter(isOpen);
   const first = startOfWeek(today);
+  const daysInto = dayDistances(first);
   const spread = (items) => {
     const counts = Array(7).fill(0);
     for (const task of items) {
       if (!task.targetFinish) continue;
-      const index = Math.floor(diffDays(task.targetFinish, first) / 7);
+      const index = Math.floor(daysInto(task.targetFinish) / 7);
       if (index >= 0 && index < 7) counts[index] += 1;
     }
     return counts;
@@ -201,7 +203,8 @@ function planDelay(tasks, today, projects, missingProjects) {
 
 /** Gecikmenin en çok toplandığı direktörlük. Birden çok direktörlükten sorumlusu olan görev her birinde bir kez sayılır. */
 function directorateDelay(open, today, people) {
-  const late = open.filter((task) => isLate(task, today));
+  const daysLeft = dayDistances(today);
+  const late = open.filter((task) => task.targetFinish && daysLeft(task.targetFinish) < 0);
   if (!late.length) return 'Geciken iş yok.';
   const directorates = new Map(people.map((person) => [String(person.id), organizationValue(person, 'directorate')]));
   const counts = new Map();

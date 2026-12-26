@@ -309,6 +309,17 @@ export function evidenceTime(generatedAt) {
   return at.toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+const ISO_DAYS = /^(\d{4}-\d{2}-\d{2})(?:( – )(\d{4}-\d{2}-\d{2}))?$/u;
+
+/** Künyedeki değer: yalnız gün ya da gün aralığıysa okunur yazılır ("28 Eyl 2026 – 26 Ara 2026"), değilse aynen kalır. */
+export function evidenceValue(value) {
+  const days = ISO_DAYS.exec(value);
+  if (!days) return value;
+  const parts = [days[1], days[3]].filter(Boolean).map((day) => new Date(`${day}T00:00:00Z`));
+  if (parts.some((day) => Number.isNaN(day.getTime()))) return value;
+  return parts.map((day) => day.toLocaleDateString('tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })).join(' – ');
+}
+
 /** Geçen süre: "8 sn", "1 dk 5 sn". */
 export function elapsedLabel(milliseconds) {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000));
