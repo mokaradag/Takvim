@@ -246,6 +246,7 @@ Oturum/yetenek verisi kanonik iş verisinden ayrıdır. Depo oturumu şunları i
 - normalleştirilmiş güncel kullanıcı;
 - isSystemAdmin;
 - isExecutive;
+- managementLevels: yönettiği kademeler (`DIRECTORATE`, `DEPARTMENT`, `UNIT`). Yalnız Bilgin karşılamasını seçer, yetki vermez;
 - canCreateProjects;
 - canAssignAllCorporateProjects;
 - FULL/PARTIAL ve sunucudan türetilmiş gerekçelerle proje erişim girdileri.

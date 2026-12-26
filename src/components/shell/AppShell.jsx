@@ -185,6 +185,8 @@ export default function AppShell() {
   const [sidebarPreference, setSidebarPreference] = useState(readSidebarPreference);
   const compactMenuRef = useRef(null);
   const workspacePickerRef = useRef(null);
+  // Portalda açılan proje seçicisi kenar çubuğunundur; React ağacında onun altında duran Bilgin ve hesap menüsü değildir.
+  const sidebarOwns = ({ currentTarget, target }) => currentTarget.contains(target) || Boolean(workspacePickerRef.current?.contains(target));
   const compactMenuLabel = sidebarKeyboardOpen ? 'Kenar çubuğunu daralt' : 'Kenar çubuğunu genişlet';
   const narrowSidebar = useMediaQuery(COMPACT_SIDEBAR_QUERY);
   const logoInSidebar = useMediaQuery(SIDEBAR_LOGO_QUERY);
@@ -519,9 +521,9 @@ export default function AppShell() {
         hidden={narrowSidebar && assistantPage}
         data-keyboard-open={sidebarKeyboardOpen || (accountMenuOpen && !narrowSidebar)}
         onFocusCapture={(event) => {
-          if (event.currentTarget.contains(event.target) && !narrowSidebar && event.target.matches(':focus-visible')) setSidebarKeyboardOpen(true);
+          if (!narrowSidebar && sidebarOwns(event) && event.target.matches(':focus-visible')) setSidebarKeyboardOpen(true);
         }}
-        onKeyDownCapture={(event) => { if (event.currentTarget.contains(event.target) && !narrowSidebar) setSidebarKeyboardOpen(true); }}
+        onKeyDownCapture={(event) => { if (!narrowSidebar && sidebarOwns(event)) setSidebarKeyboardOpen(true); }}
         onKeyDown={(event) => {
           if (!narrowSidebar || !sidebarKeyboardOpen || event.key !== 'Escape' || event.defaultPrevented) return;
           event.preventDefault();

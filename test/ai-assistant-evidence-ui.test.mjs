@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate as immediate } from 'node:timers/promises';
-import { findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
+import { expandComponents, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 
 const { createAssistantStreamDecoder, loadAssistantConversationRequest } = await import('../src/features/ai/assistant/assistantClient.js');
 const { createAssistantController, turnsFromMessages } = await import('../src/features/ai/assistant/assistantController.js');
@@ -225,7 +225,7 @@ test("kanıt yetkisi akış tamamlama geçmiş uzlaştırma ve boş yeniden dene
     const reloaded = turnsFromMessages([userMessage, saved])[0].answer;
     assert.equal(reloaded.rotaData, rotaData);
     const view = mountComponent(AssistantTurn, { turn: state().active.turns[0] });
-    assert.equal(findElement(view.output, (node) => node.type === AssistantMarkdown).props.rotaData, rotaData);
+    assert.equal(findElement(expandComponents(view.output, ['AnswerText']), (node) => node.type === AssistantMarkdown).props.rotaData, rotaData);
     const copy = findElement(answerFoot(view.output), (node) => node.type?.name === 'CopyAnswerButton');
     assert.equal(copy.props.rotaData, rotaData);
     view.unmount();
@@ -354,7 +354,9 @@ test('Markdown: geçerli atıf işareti kaynak düğümüdür; biçimsiz işaret
 /** Yanıtın tek satırlık künyesi. */
 function footView(output) {
   const foot = findElement(output, (node) => node.type?.name === 'AnswerFoot');
-  return foot && mountComponent(foot.type, foot.props);
+  if (!foot) return null;
+  const view = mountComponent(foot.type, foot.props);
+  return { render: () => view.render(), get output() { return expandComponents(view.output, ['AnswerLine', 'PendingLine', 'SourceList']); } };
 }
 const answerFoot = (output) => footView(output)?.output ?? null;
 

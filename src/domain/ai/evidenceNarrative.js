@@ -1,7 +1,9 @@
+import { ASSIGNEE_NAMES, ROW_NOUNS, SERIES_HEADS, SOURCE_NAMES } from './answerLabels.js';
 import { canonicalGroupLabel, escapedFactText, factLabel, factPresentation } from './evidenceFacts.js';
 import { semanticCarrierKey } from './claimableEvidence.js';
 import { factRow } from './requestContract.js';
 import { factEntityBind } from './evidenceBindings.js';
+import { shownPartSentence } from './shownPart.js';
 
 /**
  * Doğrulanmış olguların SUNUCUYA AİT anlatımı.
@@ -46,9 +48,6 @@ const NOUNS = Object.freeze({
   rota_activity_search: ['hareket', 'events'], rota_schedule_requests: ['talep', 'requests'], rota_assignment_requests: ['kayıt', 'records'],
   rota_outlook_status: ['abonelik', 'subscriptions'], rota_wbs_inspect: ['düğüm', 'nodes']
 });
-const ROW_NOUNS = Object.freeze({ tasks: ['Görev', 'Task'], matches: ['Proje', 'Project'], projects: ['Proje', 'Project'], people: ['Kişi', 'Person'],
-  groups: ['Grup', 'Group'], nodes: ['Düğüm', 'Node'], items: ['Kayıt', 'Record'], series: ['Seri', 'Series'], holidays: ['Tatil', 'Holiday'],
-  mostSlipped: ['Görev', 'Task'], mostConnected: ['Görev', 'Task'], predecessors: ['Öncül', 'Predecessor'], successors: ['Ardıl', 'Successor'], checks: ['Denetim', 'Check'] });
 const TASK_ROWS = new Set(['tasks', 'mostSlipped', 'mostConnected', 'predecessors', 'successors', 'candidates']);
 /** Satırın göreve göre rolü (bağımlılığın yönü): tek satırda önek, listede başlık. */
 const ROW_ROLES = Object.freeze({ predecessors: [['Öncül', 'Predecessor'], ['Öncüller', 'Predecessors']], successors: [['Ardıl', 'Successor'], ['Ardıllar', 'Successors']] });
@@ -122,7 +121,6 @@ function joinList(parts, locale) {
 }
 
 /** Aşama H: tarih dizisi ve teslim ufku tablolarının satır başlığı (kova türü); başka koleksiyonda `null`. */
-const SERIES_HEADS = Object.freeze({ date_week: ['Hafta', 'Week'], date_month: ['Ay', 'Month'], due_horizon: ['Teslim ufku', 'Delivery horizon'], week: ['Hafta', 'Week'], month: ['Ay', 'Month'] });
 function seriesHead(rows, locale) {
   const semantic = rows[0]?.entries[0]?.fact.semantic;
   const key = semantic?.series ? semantic.bucket : semantic?.groupBy;
@@ -345,6 +343,12 @@ function resolvedPerson(filters) {
     ? filters.person.trim() : null;
 }
 
+/** Görevin satır künyesindeki proje adı; proje zaten süzgeçse sayım ya da ölçüt onu söyler. */
+function taskOwnProject({ kind, row, entries }) {
+  const semantic = kind === 'task' && row ? entries[0]?.fact.semantic : null;
+  return semantic?.filters && !semantic.filters.projectId ? semantic.row?.project || null : null;
+}
+
 /** Bir kaydın (ya da tek satırın) olgularından düzyazı cümleleri. */
 function recordSentences(record, locale, { rowsCovered = false, mark = null } = {}) {
   const lang = language(locale);
@@ -365,6 +369,7 @@ function recordSentences(record, locale, { rowsCovered = false, mark = null } = 
   const qualifiers = qualifierText(record.entries, locale);
   // Proje adı zaten özne olarak yazıldığında ölçütte yinelenmez.
   const unnamedProjectQualifiers = qualifierText(record.entries, locale, { omit: ['project'] });
+  const named = Boolean(nameEntry || record.row || !record.anonymous);
   let qualified = false;
   const qualify = (projectNamed = false) => { if (qualified) return ''; qualified = true; return projectNamed ? unnamedProjectQualifiers : qualifiers; };
   // Aşama F: atama dağılımının tamlığı "Atama dağılımı tam: **Evet**" yerine doğal cümledir (değer aynı olgudur; sonda yazılır).
@@ -374,6 +379,9 @@ function recordSentences(record, locale, { rowsCovered = false, mark = null } = 
   const projectCode = take((rel) => record.kind === 'task' && rel === 'project.code')[0];
   if (projectCode) projectEntry = { ...projectCode, fact: { ...projectCode.fact,
     value: [projectEntry?.fact.value, projectCode.fact.value].filter((value) => value != null).join(' · ') } };
+  // Seçilmemiş proje de görevin kendi künyesidir: süzgeç gibi ölçütte değil, görevin adının önünde söylenir.
+  const ownProject = taskOwnProject(record);
+  const projectText = projectEntry ? strongFact(projectEntry.fact, locale, mark) : ownProject && strong(escapedFactText(ownProject));
   const identity = take((rel) => Object.hasOwn(POSSESSIVE, rel) || (/^dates\./.test(rel) && Object.hasOwn(POSSESSIVE, rel.slice(6))));
   const shown = new Set();
   const shownIdentity = identity.filter(({ rel }) => !/Label$/.test(rel) || !identity.some((other) => other.rel === rel.replace(/Label$/, ''))).filter(({ fact }) => {
@@ -384,31 +392,36 @@ function recordSentences(record, locale, { rowsCovered = false, mark = null } = 
   });
   if (shownIdentity.length) {
     const pairs = shownIdentity.map(({ fact }) => `${POSSESSIVE[leafOf(fact.field)][lang]} ${strongFact(fact, locale, mark)}`);
-    const projectName = projectEntry ? strongFact(projectEntry.fact, locale, mark) : null;
+    const criteria = qualify(Boolean(ownProject));
     if (locale === 'en') {
       const noun = { task: ' task', project: ' project', person: '' }[record.kind] ?? '';
-      sentences.push(`${projectName ? `The ${subject()} task in the ${projectName} project` : `The ${subject()}${noun}`} has ${joinList(pairs, locale)}${qualify()}.`);
+      sentences.push(`${projectText ? `The ${subject()} task in the ${projectText} project` : `The ${subject()}${noun}`} has ${joinList(pairs, locale)}${criteria}.`);
     } else {
       const noun = { task: ' görevinin', project: ' projesinin', person: ' kişisinin' }[record.kind] ?? ' için';
-      sentences.push(`${projectName ? `${projectName} projesindeki ${subject()} görevinin` : `${subject()}${noun}`} ${joinList(pairs, locale)}${qualify()}.`);
+      sentences.push(`${projectText ? `${projectText} projesindeki ${subject()} görevinin` : `${subject()}${noun}`} ${joinList(pairs, locale)}${criteria}.`);
     }
-  } else if (projectEntry) {
-    const project = strongFact(projectEntry.fact, locale, mark);
-    const named = nameEntry || record.row || !record.anonymous;
+  } else if (projectText) {
+    const project = projectText;
+    const criteria = projectEntry ? '' : qualify(true);
     const late = named ? record.entries.find((entry) => !used.has(entry) && entry.rel === 'overdueDays' && isCount(entry.fact)) : null;
     if (late) {
       // Proje ve gecikme tek cümlede: "**P** projesindeki **X** **15** gündür gecikmiş."
       used.add(late);
-      sentences.push(locale === 'en' ? `The ${subject()} task in the ${project} project is ${strongFact(late.fact, locale, mark)} ${late.fact.value === 1 ? 'day' : 'days'} overdue.`
-        : `${project} projesindeki ${subject()} ${strongFact(late.fact, locale, mark)} gündür gecikmiş.`);
+      sentences.push(locale === 'en' ? `The ${subject()} task in the ${project} project is ${strongFact(late.fact, locale, mark)} ${late.fact.value === 1 ? 'day' : 'days'} overdue${criteria}.`
+        : `${project} projesindeki ${subject()} ${strongFact(late.fact, locale, mark)} gündür gecikmiş${criteria}.`);
     } else {
-      sentences.push(locale === 'en' ? `${named ? `The ${subject()} task` : 'The task'} belongs to the ${project} project.`
-        : `${named ? `${subject()} görevi` : 'Görev'} ${project} projesindedir.`);
+      sentences.push(locale === 'en' ? `${named ? `The ${subject()} task` : 'The task'} belongs to the ${project} project${criteria}.`
+        : `${named ? `${subject()} görevi` : 'Görev'} ${project} projesindedir${criteria}.`);
     }
   }
 
   const overdue = take((rel, fact) => rel === 'overdueDays' && isCount(fact))[0];
-  if (overdue) sentences.push(locale === 'en' ? `It is ${strongFact(overdue.fact, locale, mark)} ${overdue.fact.value === 1 ? 'day' : 'days'} overdue.` : `Görev ${strongFact(overdue.fact, locale, mark)} gündür gecikmiş.`);
+  if (overdue) {
+    // Kaydı daha önce adlandıran cümle yoksa gecikme görevin adıyla söylenir.
+    const unnamed = !sentences.length && named && record.kind === 'task';
+    sentences.push(locale === 'en' ? `${unnamed ? `The ${subject()} task` : 'It'} is ${strongFact(overdue.fact, locale, mark)} ${overdue.fact.value === 1 ? 'day' : 'days'} overdue${unnamed ? qualify() : ''}.`
+      : `${unnamed ? `${subject()} görevi` : 'Görev'} ${strongFact(overdue.fact, locale, mark)} gündür gecikmiş${unnamed ? qualify() : ''}.`);
+  }
 
   const totals = take((rel, fact) => {
     const parts = rel.split('.');
@@ -514,7 +527,7 @@ function recordSentences(record, locale, { rowsCovered = false, mark = null } = 
       sentences[sentences.length - 1] = `${sentences.at(-1).slice(0, -1)}; ${locale === 'en' ? 'assigned to' : 'sorumlusu'} ${strongFact(facts[0], locale, mark)}.`;
       continue;
     }
-    const title = pattern.startsWith('assignees.') ? (locale === 'en' ? (facts.length === 1 ? 'Assignee' : 'Assignees') : (facts.length === 1 ? 'Sorumlu' : 'Sorumlular'))
+    const title = pattern.startsWith('assignees.') ? ASSIGNEE_NAMES[facts.length === 1 ? 'one' : 'many'][language(locale)]
       : capitalize(labelOf(facts[0], locale));
     sentences.push(`${lead()}${title}: ${facts.map((fact) => strongFact(fact, locale, mark)).join(pattern === 'wbsPath.*' ? ' › ' : ', ')}.`);
   }
@@ -598,7 +611,7 @@ function rowColumns(rows, locale) {
   const columnLabel = (key) => {
     const sample = rows.flatMap((row) => valuesOf(row, key))[0];
     if (!sample) return key;
-    if (key.startsWith('assignees.')) return locale === 'en' ? 'Assignees' : 'Sorumlular';
+    if (key.startsWith('assignees.')) return ASSIGNEE_NAMES.many[language(locale)];
     const labels = factLabel(sample.field, locale).split(' / ');
     if (key === 'project.name') return locale === 'en' ? 'Project' : 'Proje';
     if (key === 'project.code') return locale === 'en' ? 'Project code' : 'Proje kodu';
@@ -688,7 +701,7 @@ function renderRows(collection, rows, { evidenceId, locale, layout, mark = null 
     // Sayı sütunları sağa yaslanır: değerler basamak hizasında okunur.
     const lines = [`| ${headers.join(' | ')} |`, `| ${['---', ...columns.map((key) => (numericColumns.includes(key) ? '---:' : '---'))].join(' | ')} |`];
     for (const row of rows) lines.push(`| ${[titleOf(row), ...columns.map((key) => { const facts = valuesOf(row, key); return facts.length ? cell(facts, true) : '—'; })].join(' | ')} |`);
-    return { body: `${lines.join('\n')}\n\n_${locale === 'en' ? 'Source' : 'Kaynak'}:_ ${citation([evidenceId])}`, criteria: criteria || '' };
+    return { body: `${lines.join('\n')}\n\n_${SOURCE_NAMES[language(locale)]}_ ${citation([evidenceId])}`, criteria: criteria || '' };
   }
   // Aşama F: tek sayı sütunu görev grubunun kayıt sayısıysa liste satırı "Kayıt sayısı: **9**" değil "**9** görev" diye okunur.
   const countOnly = columns.length === 1 && /(^|\.)count$/.test(columns[0]) && rows.every((row) => valuesOf(row, columns[0]).every((fact) => /(^|\.)groups\./.test(fact.field)));
@@ -1004,10 +1017,41 @@ export function renderGroupRows(group, collection, { locale = 'tr', layout = 'li
 }
 
 /**
+ * Koleksiyon nüfusun yalnızca başıysa satırların hemen öncesindeki kaynaklı kapsam cümlesi; değilse boş metin.
+ * @param {object|null} part Doğrulanmış kapsam (`presentation.shownPart`); başka kanıtın ya da koleksiyonun kapsamı yazılmaz.
+ * @param {boolean} introduced Kaç kaydın gösterildiğini önceki cümle söyledi mi.
+ */
+export function shownPartLead(group, collection, part, locale = 'tr', introduced = false) {
+  if (!part || part.evidenceId !== group.evidenceId || part.collection !== collection) return '';
+  const entries = [...(group.collections.get(collection)?.values() || [])].flatMap((row) => row.entries);
+  const text = shownPartSentence(part, { locale, introduced, totalStated: countsPopulation(group),
+    groupBy: entries.find(({ fact }) => fact.semantic?.groupBy)?.fact.semantic.groupBy || null });
+  return text ? `${text} ${citation([group.evidenceId])}` : '';
+}
+
+/** Kanıt grubu nüfusun kesin sayısını söylüyor mu? Kapsam cümlesi o sayımı sürdürür; sayım yoksa kendi paragrafıdır. */
+export const countsPopulation = (group) => group.envelope.some((fact) => fact.field === 'totalCount');
+
+/**
+ * Aynı kaynağın sonraki cümlesini paragrafa ekler. Atıf sayıyı söyleyen ilk cümlede kalır; aynı kaynak ikinci kez yazılmaz.
+ * İkisinden biri boşsa öbürü kalır.
+ */
+export function continueParagraph(paragraph, sentence, evidenceId) {
+  const source = ` ${citation([evidenceId])}`;
+  if (!paragraph || !sentence) return paragraph || sentence;
+  return paragraph.endsWith(source) && sentence.endsWith(source) ? `${paragraph} ${sentence.slice(0, -source.length)}` : `${paragraph}\n\n${sentence}`;
+}
+
+/** Cümle olarak yazılan tek satırın sıradaki yeri (tablo ya da liste kurulmaz); söylenecek bir şey yoksa boş metin. */
+export function tiedRowNote(group, part, locale = 'tr') {
+  return part?.shown === 1 ? shownPartLead(group, part.collection, part, locale) : '';
+}
+
+/**
  * Doğrulanmış olgu seçimini Markdown anlatıma dönüştürür.
  * @param {{ evidenceId: string, fact: object }[]} items Sunucunun doğruladığı olgular (seçim sırasıyla).
  */
-export function renderVerifiedNarrative(items, { locale = 'tr', layout = 'auto', operation = null, empty = [], countLead = null } = {}) {
+export function renderVerifiedNarrative(items, { locale = 'tr', layout = 'auto', operation = null, empty = [], countLead = null, shownPart = null } = {}) {
   const chosenLayout = layoutFrom(layout, operation);
   const blocks = [];
   for (const group of narrativeGroups(items)) {
@@ -1018,10 +1062,14 @@ export function renderVerifiedNarrative(items, { locale = 'tr', layout = 'auto',
     // Doğal sayım cümlesi süzgeçleri söyler: satır cümlelerindeki ölçüt parantezi yinelenmez (satır projesi korunur).
     const joined = joinedGroupSentences(sentences, group, lead, true);
     const stated = lead ? withoutCriteria(joined, locale, lead, group) : joined;
-    const listBlocks = narrativeRowCollections(group, layout)
-      .map((collection) => groupRowsBlock(group, collection, { locale, layout: chosenLayout === 'prose' ? 'list' : chosenLayout, stated, criteriaStated: Boolean(lead) }));
-    if (sentences.length) blocks.push(`${stated} ${citation([group.evidenceId])}`);
-    blocks.push(...listBlocks);
+    const collections = narrativeRowCollections(group, layout);
+    const scopes = collections.map((collection) => shownPartLead(group, collection, shownPart, locale));
+    const opening = sentences.length ? `${stated} ${citation([group.evidenceId])}` : '';
+    // Kapsam cümlesi sayım cümlesinin devamıdır; tek satırın sıradaki yeri de satırın cümlesini sürdürür.
+    const continued = countsPopulation(group) || !scopes[0];
+    blocks.push(continueParagraph(opening, continued ? scopes[0] || tiedRowNote(group, shownPart, locale) : '', group.evidenceId));
+    collections.forEach((collection, index) => blocks.push(...(index || !continued ? [scopes[index]] : []),
+      groupRowsBlock(group, collection, { locale, layout: chosenLayout === 'prose' ? 'list' : chosenLayout, stated, criteriaStated: Boolean(lead) })));
   }
-  return blocks.join('\n\n');
+  return blocks.filter(Boolean).join('\n\n');
 }

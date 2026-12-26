@@ -836,6 +836,43 @@ test('dar kenar çubuğunda Tab sırası ve portal odağı erişilebilir kalır'
   assert.equal(menu.getAttribute('aria-expanded'), 'false');
 });
 
+test('sabitlenmemiş kenar çubuğu, portalda açılan proje seçicisi kullanılırken açık kalır', async (t) => {
+  const AppShell = await loadAppShell();
+  const storage = {
+    [WELCOME_STORAGE_KEY]: '1',
+    [TWEAKS_STORAGE_KEY]: JSON.stringify({ landingView: 'yardim', dailyBrief: false }),
+    mergen_rota_sidebar_v1: JSON.stringify({ pinned: false, collapsed: true })
+  };
+  for (const [name, value] of Object.entries(storage)) {
+    const previous = localStorage.getItem(name);
+    localStorage.setItem(name, value);
+    t.after(() => previous === null ? localStorage.removeItem(name) : localStorage.setItem(name, previous));
+  }
+  const existingScroll = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = () => {};
+  t.after(() => { HTMLElement.prototype.scrollIntoView = existingScroll; });
+  const projects = [{ id: 'deneme', name: 'Deneme projesi' }];
+  const { state } = notificationState({ session: { dataMode: 'demo' } });
+  const bodyClass = document.body.className;
+  const rootStyle = document.documentElement.style.cssText;
+  const view = mountDom(AppShell, {}, { ...state, tasks: [], people: [], projects, workspace: { mode: 'portfolio', tasks: [], people: [], projects, wbs: [] } });
+  t.after(() => {
+    view.unmount();
+    document.body.className = bodyClass;
+    document.documentElement.style.cssText = rootStyle;
+  });
+  const sidebar = view.host.querySelector('.sidebar');
+  assert.equal(sidebar.dataset.keyboardOpen, 'false');
+  const picker = button('Portföy veya proje çalışma alanı seç', view.host);
+  // Tarayıcı fareyle odaklanan düğmeyi `:focus-visible` saymaz; jsdom her odağı sayar.
+  picker.matches = (selector) => selector !== ':focus-visible' && Element.prototype.matches.call(picker, selector);
+  click(picker);
+  await act(async () => { await nextFrame(); });
+  assert.equal(document.activeElement.getAttribute('aria-label'), 'Proje kodu, adı veya türüyle ara');
+  assert.ok(!sidebar.contains(document.activeElement), 'seçici portaldadır');
+  assert.equal(sidebar.dataset.keyboardOpen, 'true');
+});
+
 /** Alt katmanda (çekmece) sonradan etkinleşebilen kipli yüzey. */
 function LowerSurface({ enabled, onClose }) {
   const containerRef = useRef(null);

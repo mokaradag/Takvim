@@ -82,8 +82,7 @@ function sentence(parts, mark = null) {
 const neutral = (value) => value == null || value === '' || value === 'any' || value === false || (Array.isArray(value) && !value.length);
 
 const STATUS = Object.freeze({ todo: ['yapılacak', 'to-do'], in_progress: ['devam eden', 'in-progress'], done: ['tamamlanmış', 'completed'] });
-const PRIORITY = Object.freeze({ low: ['düşük öncelikli', 'low-priority'], medium: ['orta öncelikli', 'medium-priority'], high: ['yüksek öncelikli', 'high-priority'],
-  critical: ['kritik öncelikli', 'critical-priority'] });
+const PRIORITY = Object.freeze({ low: ['düşük', 'low-priority'], medium: ['orta', 'medium-priority'], high: ['yüksek', 'high-priority'], critical: ['kritik', 'critical-priority'] });
 /** Termin süzgeci: Türkçe sıfat; İngilizcede ad öncesi (`before`) ya da sonrası (`after`). */
 const DEADLINE = Object.freeze({
   overdue: { tr: 'gecikmiş', before: 'overdue', relative: true },
@@ -137,11 +136,14 @@ function taskPopulation(filters, locale) {
   // Yapılacak + devam eden tam olarak "açık" işlerdir: iki durum adını yinelemek yerine tek doğal sıfat (nüfus aynıdır).
   const openStatuses = statuses.length === 2 && statuses.includes('todo') && statuses.includes('in_progress');
   const open = (deadline && f.deadline !== 'overdue') || openStatuses;
+  const ranked = priorities.length ? priorities.map((key) => PRIORITY[key][lang(locale)]).join(or) : null;
+  const state = [...(open ? [locale === 'en' ? 'open' : 'açık'] : []), ...(statuses.length && !openStatuses ? [statuses.map((key) => STATUS[key][lang(locale)]).join(or)] : [])];
+  // Türkçede öncelik durumdan önce gelir ve "öncelikli" bir kez söylenir: "kritik ya da yüksek öncelikli açık".
+  const described = locale === 'en' ? [...(open ? state.slice(0, 1) : []), ...(ranked ? [ranked] : []), ...(open ? state.slice(1) : state)]
+    : [[...(ranked ? [`${ranked} öncelikli`] : []), ...state].join(' ')].filter(Boolean);
   const adjectives = [
     ...(deadline?.tr && locale !== 'en' ? [deadline.tr] : deadline?.before ? [deadline.before] : []),
-    ...(open ? [locale === 'en' ? 'open' : 'açık'] : []),
-    ...(priorities.length ? [priorities.map((key) => PRIORITY[key][lang(locale)]).join(or)] : []),
-    ...(statuses.length && !openStatuses ? [statuses.map((key) => STATUS[key][lang(locale)]).join(or)] : []),
+    ...described,
     ...(f.assignee === 'unassigned' ? [locale === 'en' ? 'unassigned' : 'sorumlusuz'] : [])
   ];
   return {
@@ -177,13 +179,14 @@ function windowParts(population, locale) {
  * ifade edilebiliyorsa; aksi hâlde `null`.
  */
 function taskCountSentence(filters, count, locale, { total = false, bind = null } = {}) {
-  const population = taskPopulation(filters, locale);
+  const finished = finishedPeriod(filters);
+  const population = taskPopulation(finished ? { ...filters, statuses: [], dateField: null, dateFrom: null, dateTo: null } : filters, locale);
   if (!population) return null;
   const { me, team, adjectives, project, relative } = population;
   const amount = bound(v(number(count, locale)), bind);
   if (locale === 'en') {
     const noun = population.milestone ? (count === 1 ? 'milestone' : 'milestones') : count === 1 ? 'task' : 'tasks';
-    const tail = [...(population.after ? [` ${population.after}`] : []), ...(project ? [' in the ', v(project), ' project'] : []), ...windowParts(population, locale),
+    const tail = [...(population.after ? [` ${population.after}`] : []), ...(project ? [' in the ', v(project), ' project'] : []), ...windowParts(population, locale), ...finishedParts(finished, locale),
       ...(total ? [' in total'] : [])];
     const described = `${adjectives.length ? `${adjectives.join(', ')} ` : ''}${noun}`;
     const now = relative ? 'currently ' : '';
@@ -199,10 +202,55 @@ function taskCountSentence(filters, count, locale, { total = false, bind = null 
   const windowed = TERM_WINDOWS.has(filters?.deadline);
   const named = windowed ? adjectives.slice(1) : adjectives;
   const lead = [...(population.person ? [v(population.person), ' sorumluluğunda '] : []), ...(team ? [`${team.at} `] : []), ...(relative && !total && !windowed ? ['şu anda '] : []),
-    ...(project ? [v(project), ' projesinde '] : []), ...windowParts(population, locale), ...(windowed ? [`${adjectives[0]} `] : []), ...(total ? ['toplam '] : [])];
+    ...(project ? [v(project), ' projesinde '] : []), ...windowParts(population, locale), ...finishedParts(finished, locale), ...(windowed ? [`${adjectives[0]} `] : []), ...(total ? ['toplam '] : [])];
   const noun = `${named.length ? `${named.join(', ')} ` : ''}${population.milestone ? (me ? 'kilometre taşınız' : 'kilometre taşı') : me ? 'göreviniz' : 'görev'}`;
   if (count === 0) return sentence([...lead, `${noun} yok.`]);
   return sentence([...lead, amount, ` ${noun} var.`]);
+}
+
+/** Yalnızca tamamlanan görevleri gerçekleşen bitiş gününe göre süzen kapalı dönem; başka süzgeç bileşiminde `null`. */
+function finishedPeriod(filters) {
+  const { dateField, dateFrom, dateTo, statuses } = filters || {};
+  const done = Array.isArray(statuses) && statuses.length === 1 && statuses[0] === 'done';
+  return dateField === 'actualFinish' && done && DAY.test(String(dateFrom)) && DAY.test(String(dateTo)) ? { from: dateFrom, to: dateTo } : null;
+}
+
+/** Tamamlanma dönemi: "**19 Aralık 2026** ile **26 Aralık 2026** arasında tamamlanan". */
+function finishedParts(period, locale) {
+  if (!period) return [];
+  const [from, to] = [v(day(period.from, locale)), v(day(period.to, locale))];
+  if (period.from === period.to) return locale === 'en' ? [' completed on ', from] : [from, ' tarihinde tamamlanan '];
+  return locale === 'en' ? [' completed between ', from, ' and ', to] : [from, ' ile ', to, ' arasında tamamlanan '];
+}
+
+/**
+ * Çok bölümlü özetin açılışı: bölümlerin kesin görev sayıları tek cümlede ("Şu anda **7** gecikmiş, bugün dahil yedi gün içinde terminli **22** açık
+ * göreviniz var."). Her sayı bölümün kendi sayım olgusudur ve kendi kaynağına bağlanır. Bölümler aynı sahibin görevleri değilse, bir
+ * nüfus bütünüyle söylenemiyorsa ya da söylenecek en az iki sayı yoksa `null`: açılış eksik ya da karışık nüfusla kurulmaz.
+ * @param {{ evidenceId: string, tool: string, fact: object }[]} counts Bölüm sırasıyla, bölüm başına tek sayım.
+ */
+export function openingCounts(counts, locale) {
+  if (locale === 'en' || counts.length < 2) return null;
+  const items = counts.map(({ evidenceId, tool, fact }) => {
+    const filters = fact.semantic?.filters;
+    return { evidenceId, value: fact.value, windowed: TERM_WINDOWS.has(filters?.deadline), population: taskPopulation(filters, locale),
+      bind: taskCollectionBind({ evidenceId, tool }, filters, fact.value, locale) };
+  });
+  const [{ population: first }] = items;
+  if (!first?.me && !first?.team) return null;
+  const plain = ({ population: item }) => item && !item.person && !item.project && !item.from && !item.to && !item.milestone && item.adjectives.length > 0
+    && item.me === first.me && item.team === first.team;
+  if (!items.every(plain) || new Set(items.map((item) => item.population.adjectives.join())).size !== items.length) return null;
+  const phrase = ({ value, windowed, population, bind }) => (windowed
+    ? [`${population.adjectives[0]} `, bound(v(number(value, locale)), bind), ` ${population.adjectives.slice(1).join(', ')}`]
+    : [bound(v(number(value, locale)), bind), ` ${population.adjectives.join(', ')}`]);
+  const present = items.filter((item) => item.value > 0);
+  const absent = items.filter((item) => item.value === 0).map((item) => `${item.population.adjectives.join(', ')} ${first.me ? 'göreviniz' : 'görev'} yok`);
+  if (!present.length) return null;
+  const owner = first.team ? `${first.team.at} şu anda ` : 'Şu anda ';
+  const listed = present.flatMap((item, index) => [...(index ? [index === present.length - 1 ? ' ve ' : ', '] : []), ...phrase(item)]);
+  return Object.freeze({ ...sentence([`${owner}${absent.length ? `${absent.join(', ')}; ` : ''}`, ...listed, first.me ? ' göreviniz var.' : ' görev var.'].filter(Boolean)),
+    evidenceIds: Object.freeze([...new Set(items.map((item) => item.evidenceId))]) });
 }
 
 /** Dağılımın sahibi (tamlayan): "Görevlerinizin", "**X** projesindeki görevlerin"; ifade edilemiyorsa `null`. */

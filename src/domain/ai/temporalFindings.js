@@ -1124,16 +1124,19 @@ export function temporalCoverage(parts) {
   return covered;
 }
 
-/** Dönemde tamamlananların listesinin giriş cümlesi: gösterilen satır sayısı ve (liste kısaysa) doğrulanmış toplam. Olgular aynı kanıttandır. */
-export function completedListLead(shown, total, locale = 'tr', evidenceId = null, taskIds = []) {
+/**
+ * Dönemde tamamlananların listesinin giriş cümlesi: gösterilen satır sayısı ve (liste kısaysa) doğrulanmış toplam. Olgular aynı
+ * kanıttandır. `order`: satırların nereden başladığı (shownPart.js § orderPhrase).
+ */
+export function completedListLead(shown, total, locale = 'tr', evidenceId = null, taskIds = [], order = '') {
   const lang = en(locale) ? 1 : 0;
   const shownBind = shownTaskBind(evidenceId, taskIds, shown, lang ? 'Completed tasks shown' : 'Gösterilen tamamlanmış görevler', 'done');
   if (total != null && shown >= total) return factSentence(lang ? ['The completed tasks are listed below.'] : ['Tamamlanan görevler aşağıda listeleniyor.']);
   if (total != null) {
     // ICE-2: toplam, listenin kendi görev aramasının kesin toplamıdır (kart kurucusu eşitliği doğrular).
     const bind = evidenceId && total > 0 ? { type: 'tasks', evidenceId, count: total, title: lang ? 'Completed tasks' : 'Tamamlanan görevler', tone: 'done' } : null;
-    return factSentence(lang ? ['Of ', n(total, locale, bind), ' completed tasks, the ', n(shown, locale, shownBind), shown === 1 ? ' returned task is shown below.' : ' returned are listed below.']
-      : ['Toplam ', n(total, locale, bind), ' tamamlanmış görevden dönen ', n(shown, locale, shownBind), ' tanesi aşağıda listeleniyor.']);
+    return factSentence(lang ? ['Of ', n(total, locale, bind), ' completed tasks, the ', n(shown, locale, shownBind), `${shown === 1 ? ' returned task is shown below' : ' returned are listed below'}${order ? `, ${order}` : ''}.`]
+      : ['Toplam ', n(total, locale, bind), ` tamamlanmış görevden${order ? `, ${order}` : ''} `, n(shown, locale, shownBind), ' tanesi aşağıda listeleniyor.']);
   }
   return factSentence(lang ? ['The ', n(shown, locale, shownBind), ' returned completed tasks are listed below.'] : ['Dönen tamamlanmış görevlerden ', n(shown, locale, shownBind), ' tanesi aşağıda listeleniyor.']);
 }

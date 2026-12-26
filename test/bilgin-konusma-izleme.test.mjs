@@ -1,0 +1,150 @@
+/** Yanıt hazırlanırken konuşma en altı izler; okurun kendi hareketi izlemeyi durdurur. */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { act } from 'react';
+import { button, click, mountDom } from './helpers/clientDomHarness.mjs';
+
+const { AssistantThread } = await import('../src/features/ai/assistant/AssistantThread.jsx');
+
+const tur = (key, status, content = '') => ({ key, user: { content: 'Soru' }, answer: { status, content, rotaData: true, evidence: [] } });
+
+/** Yerleşim hesaplanmayan ortamda konuşmanın boyu ve konumu elle verilir. */
+function kur(t, ilk = [tur('a', 'waiting')], props = {}) {
+  let boyut = () => {};
+  globalThis.ResizeObserver = class { constructor(geri) { boyut = () => act(() => geri([])); } observe() {} disconnect() {} };
+  const ortak = { conversationKey: 'k', onRetry() {}, onAction() {}, ...props };
+  const view = mountDom(AssistantThread, { ...ortak, turns: ilk });
+  t.after(() => { view.unmount(); delete globalThis.ResizeObserver; });
+  const alan = view.host.querySelector('.rota-assistant-thread');
+  const olcu = { boy: 400, gorunen: 400, ust: 0 };
+  const gidisler = [];
+  const sinir = () => Math.max(0, olcu.boy - olcu.gorunen);
+  Object.defineProperties(alan, {
+    scrollHeight: { get: () => olcu.boy, configurable: true },
+    clientHeight: { get: () => olcu.gorunen, configurable: true },
+    scrollTop: { get: () => olcu.ust, set: (deger) => { olcu.ust = Math.min(deger, sinir()); }, configurable: true }
+  });
+  alan.scrollTo = ({ behavior }) => { gidisler.push(behavior); if (behavior !== 'smooth') olcu.ust = sinir(); };
+  const olay = () => act(() => alan.dispatchEvent(new window.Event('scroll')));
+  return {
+    view, alan, olcu, gidisler, olay,
+    ciz: (turns, ek = {}) => view.render({ ...ortak, ...ek, turns }),
+    kaydir: (fark) => { olcu.ust = Math.max(0, Math.min(olcu.ust + fark, sinir())); olay(); },
+    buyu: (boy) => { olcu.boy = boy; boyut(); },
+    uzaklik: () => sinir() - olcu.ust,
+    dugme: () => view.host.querySelector('.rota-assistant-jump')
+  };
+}
+
+test('akan metin satır satır, tek parça gelen yanıt kayarak izlenir', (t) => {
+  const k = kur(t);
+  k.gidisler.length = 0;
+  k.olcu.boy = 430;
+  k.ciz([tur('a', 'streaming', 'Bir')]);
+  assert.deepEqual([k.gidisler.at(-1), k.uzaklik()], ['auto', 0]);
+  k.olcu.boy = 1600;
+  k.ciz([tur('a', 'complete', 'Bir iki üç')]);
+  assert.equal(k.gidisler.at(-1), 'smooth');
+  k.kaydir(500);
+  k.buyu(1640);
+  assert.equal(k.gidisler.at(-1), 'smooth', 'kayma sürerken büyüyen yanıt kaymayı kesmez');
+  k.kaydir(2000);
+  assert.deepEqual([k.uzaklik(), k.dugme()], [0, null]);
+});
+
+test('hareketi azaltma tercihinde yanıt kaymadan en alta gelir', (t) => {
+  const k = kur(t, [tur('a', 'waiting')], { reducedMotion: true });
+  k.olcu.boy = 1600;
+  k.ciz([tur('a', 'complete', 'Bir')], { reducedMotion: true });
+  assert.deepEqual([k.gidisler.includes('smooth'), k.uzaklik()], [false, 0]);
+});
+
+test('metin değişmeden büyüyen bölüm ve daralan alan da izlenir', (t) => {
+  const k = kur(t, [tur('a', 'complete', 'Bir')]);
+  k.buyu(480);
+  assert.equal(k.uzaklik(), 0);
+  k.olcu.gorunen = 300;
+  k.buyu(480);
+  assert.equal(k.uzaklik(), 0, 'yazma alanı büyüyünce son satır görünür kalır');
+});
+
+test('yukarı çıkan okur yerinde kalır; aşağı inip son satırlara varınca akış sürse de izleme döner', (t) => {
+  const k = kur(t, [tur('a', 'streaming', 'Bir')]);
+  k.olcu.boy = 1000;
+  k.ciz([tur('a', 'streaming', 'Bir iki')]);
+  k.olcu.ust = 600;
+  k.olay();
+  k.kaydir(-200);
+  assert.ok(k.dugme());
+  k.buyu(1100);
+  assert.equal(k.olcu.ust, 400);
+  k.kaydir(200);
+  assert.ok(k.dugme(), 'son satırlara daha yol var');
+  k.kaydir(70);
+  assert.equal(k.dugme(), null);
+  k.buyu(1130);
+  assert.equal(k.uzaklik(), 0);
+});
+
+test('okurun kullandığı denetim yanıtı büyütünce görünüm altından kaymaz; yeni soru izlemeyi geri getirir', (t) => {
+  const metin = '| Grup | Açık görev |\n| --- | --- |\n| A | 5 |\n| B | 3 |\n\n_Kaynak:_ 【R1】';
+  const yanit = tur('a', 'complete', metin);
+  yanit.answer.evidence = [{ id: 'R1', kind: 'task-list', label: 'Görevler', generatedAt: '2026-12-26T08:00:00.000Z', highlights: [] }];
+  const k = kur(t, [yanit]);
+  act(() => button('Tablo', k.view.host).dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true })));
+  click(button('Tablo', k.view.host));
+  k.buyu(900);
+  assert.equal(k.olcu.ust, 0);
+  assert.ok(k.dugme(), 'aşağıda kalan bölüme dönüş yolu görünür');
+  k.ciz([yanit, tur('b', 'waiting')]);
+  assert.deepEqual([k.uzaklik(), k.dugme()], [0, null]);
+});
+
+test('yeniden denenen soru görünümü en alta alır', (t) => {
+  const k = kur(t, [tur('a', 'streaming', 'Yarım')]);
+  k.buyu(1200);
+  k.olcu.ust = 800;
+  k.olay();
+  k.kaydir(-300);
+  k.ciz([tur('a', 'failed', 'Yarım')]);
+  assert.equal(k.olcu.ust, 500);
+  k.ciz([tur('a', 'waiting')]);
+  assert.deepEqual([k.uzaklik(), k.dugme()], [0, null]);
+});
+
+test('okur yukarı yönelince süren kayma hareketini yutmaz: tekerlek, dokunma ve klavye izlemeyi hemen durdurur', (t) => {
+  const yonel = {
+    tekerlek: (alan) => alan.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -120, bubbles: true })),
+    klavye: (alan) => alan.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'PageUp', bubbles: true })),
+    dokunma: (alan) => ['touchstart', 'touchmove'].forEach((tur, sira) => alan.dispatchEvent(Object.assign(new window.Event(tur, { bubbles: true }), { touches: [{ clientY: 200 + sira * 30 }] })))
+  };
+  for (const [ad, yap] of Object.entries(yonel)) {
+    const k = kur(t, [tur('a', 'streaming', 'Bir')]);
+    k.olcu.boy = 1600;
+    k.ciz([tur('a', 'streaming', 'Bir iki')]);
+    k.kaydir(300);
+    assert.deepEqual([k.gidisler.at(-1), k.dugme()], ['smooth', null], ad);
+    k.gidisler.length = 0;
+    k.alan.scrollTo = ({ top }) => { k.olcu.ust = top; };
+    act(() => { yap(k.alan); });
+    assert.ok(k.dugme(), ad);
+    k.buyu(1700);
+    k.ciz([tur('a', 'streaming', 'Bir iki üç')]);
+    assert.equal(k.olcu.ust, 300, `${ad}: akan satır okuru aşağı çekmez`);
+  }
+});
+
+test('aşağı yönelim, yakınlaştırma ve içteki kendi kayan alan izlemeyi durdurmaz', (t) => {
+  const k = kur(t, [tur('a', 'streaming', 'Bir **iki**')], { reducedMotion: true });
+  k.buyu(900);
+  assert.equal(k.olcu.ust, 500);
+  const ic = k.alan.querySelector('strong');
+  ic.scrollTop = 40;
+  act(() => {
+    k.alan.dispatchEvent(new window.WheelEvent('wheel', { deltaY: 120, bubbles: true }));
+    k.alan.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -120, ctrlKey: true, bubbles: true }));
+    k.alan.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    ic.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -120, bubbles: true }));
+  });
+  assert.equal(k.dugme(), null);
+});

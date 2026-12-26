@@ -22,14 +22,14 @@ export default function AssistantShell({ onLoaded, host, open, page, dockable, f
   // Kanıt kartındaki görev, mevcut görev açma sözleşmesiyle (kimlikle) açılır; olağan erişim kuralları orada uygulanır.
   const { openTask } = useTaskActions();
   // Karşılamadaki kişisel selam için yalnız ilk ad iletilir.
-  const { tasks, people, projects, currentUser, isExecutive, assignmentScopeSicils, unloadedTasks } = useAppState();
+  const { tasks, people, projects, currentUser, isExecutive, assignmentScopeSicils, managementLevels, unloadedTasks } = useAppState();
   const firstName = welcomeFirstName(resolveUserDisplayName(currentUser, { fallback: '' }));
   // Karşılamadaki taş, tarayıcıda zaten yüklü olan yetkili kayıtları özetler; seçili projeden bağımsızdır ve istek atmaz.
   const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const workspace = useMemo(() => ({
-    tasks, people, projects, currentUser, isExecutive, assignmentScopeSicils, homeFocus, today: parseDate(todayKey),
+    tasks, people, projects, currentUser, isExecutive, assignmentScopeSicils, managementLevels, homeFocus, today: parseDate(todayKey),
     missingProjects: new Set((unloadedTasks?.projects ?? []).filter((item) => item.count > 0).map((item) => String(item.projectId)))
-  }), [tasks, people, projects, currentUser, isExecutive, assignmentScopeSicils, homeFocus, todayKey, unloadedTasks]);
+  }), [tasks, people, projects, currentUser, isExecutive, assignmentScopeSicils, managementLevels, homeFocus, todayKey, unloadedTasks]);
   // Ayarlar'daki yanıt ayrıntısı denetleyiciye bildirilir (tercih kabuğun görünüm tercihlerindedir).
   useEffect(() => { assistant.controller.setAnswerDetail(answerDetail); }, [assistant.controller, answerDetail]);
   return <>

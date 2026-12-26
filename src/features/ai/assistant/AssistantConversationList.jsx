@@ -85,6 +85,53 @@ function ConversationRow({ item, duplicate, active, generating, deleting, confir
   );
 }
 
+/** Verilmediyse dakikada bir ilerleyen saat: göreli zamanlar ve gün grupları güncel kalır. */
+function useListClock(supplied) {
+  const [clock, setClock] = useState(Date.now);
+  useEffect(() => {
+    if (supplied != null) return undefined;
+    const timer = setInterval(() => setClock(Date.now()), 60000);
+    timer.unref?.();
+    return () => clearInterval(timer);
+  }, [supplied]);
+  return supplied ?? clock;
+}
+
+/** Başlığı süzgece uyan konuşmalar; eşleşme hem Türkçe hem de genel küçük harfle aranır. */
+function matchingItems(items, query) {
+  const wanted = fold(query).trim();
+  if (!wanted) return items;
+  const plain = query.trim().toLowerCase();
+  return items.filter((item) => fold(item.title).includes(wanted) || item.title.toLowerCase().includes(plain));
+}
+
+/** Ardışık konuşmalar gün grubuna, başlıklar kaç kez geçtiğine göre toplanır. */
+function groupedByAge(items, now) {
+  const titles = new Map();
+  const groups = [];
+  items.forEach((item, index) => {
+    titles.set(item.title, (titles.get(item.title) || 0) + 1);
+    const label = conversationAge(item.updatedAt, now);
+    if (groups.at(-1)?.label !== label) groups.push({ label, rows: [] });
+    groups.at(-1).rows.push([item, index]);
+  });
+  return { titles, groups };
+}
+
+/** Gösterilecek konuşma yokken listenin yerini alan durum: yükleniyor, hata ya da boş. */
+function emptyListState(list, onReload, emptyRef) {
+  if (list.loading) return <p className="rota-assistant-history-state"><Spinner size={13} /> Konuşmalar yükleniyor…</p>;
+  if (list.error) {
+    return (
+      <div className="rota-assistant-history-state">
+        <p>{list.error.title}. {list.error.message}</p>
+        <button type="button" className="btn sm" onClick={onReload}><Icons.Refresh size={12} aria-hidden="true" /> Yeniden dene</button>
+      </div>
+    );
+  }
+  return <p ref={emptyRef} tabIndex={-1} className="rota-assistant-history-state">Henüz kaydedilmiş bir konuşma yok.</p>;
+}
+
 export function AssistantConversationList({
   list,
   activeId = null,
@@ -96,19 +143,11 @@ export function AssistantConversationList({
   onReload,
   now: suppliedNow
 }) {
-  const [clock, setClock] = useState(Date.now);
-  useEffect(() => {
-    if (suppliedNow != null) return undefined;
-    const timer = setInterval(() => setClock(Date.now()), 60000);
-    timer.unref?.();
-    return () => clearInterval(timer);
-  }, [suppliedNow]);
-  const now = suppliedNow ?? clock;
+  const now = useListClock(suppliedNow);
   const [query, setQuery] = useState('');
   const [confirmingId, setConfirmingId] = useState(null);
   const filterable = Boolean(query) || list.items.length >= FILTER_FROM || Boolean(list.nextCursor);
-  const wanted = filterable ? fold(query).trim() : '';
-  const items = wanted ? list.items.filter((item) => fold(item.title).includes(wanted) || item.title.toLowerCase().includes(query.trim().toLowerCase())) : list.items;
+  const items = matchingItems(list.items, query);
   const openButtons = useRef(new Map());
   const emptyRef = useRef(null);
   const pendingFocus = useRef(null);
@@ -121,29 +160,8 @@ export function AssistantConversationList({
     (target ? openButtons.current.get(target.id) : emptyRef.current)?.focus?.();
   });
 
-  if (list.loading && !list.items.length) {
-    return <p className="rota-assistant-history-state"><Spinner size={13} /> Konuşmalar yükleniyor…</p>;
-  }
-  if (list.error && !list.items.length) {
-    return (
-      <div className="rota-assistant-history-state">
-        <p>{list.error.title}. {list.error.message}</p>
-        <button type="button" className="btn sm" onClick={onReload}><Icons.Refresh size={12} aria-hidden="true" /> Yeniden dene</button>
-      </div>
-    );
-  }
-  if (!list.items.length) {
-    return <p ref={emptyRef} tabIndex={-1} className="rota-assistant-history-state">Henüz kaydedilmiş bir konuşma yok.</p>;
-  }
-
-  const titles = new Map();
-  const groups = [];
-  items.forEach((item, index) => {
-    titles.set(item.title, (titles.get(item.title) || 0) + 1);
-    const label = conversationAge(item.updatedAt, now);
-    if (groups.at(-1)?.label !== label) groups.push({ label, rows: [] });
-    groups.at(-1).rows.push([item, index]);
-  });
+  if (!list.items.length) return emptyListState(list, onReload, emptyRef);
+  const { titles, groups } = groupedByAge(items, now);
 
   return (
     <>
@@ -185,7 +203,7 @@ export function AssistantConversationList({
             ))
           ])}
         </ul>
-        {wanted && !items.length && <p ref={emptyRef} tabIndex={-1} className="rota-assistant-history-state">Yüklenen başlıklarda “{query.trim()}” bulunamadı.</p>}
+        {!items.length && <p ref={emptyRef} tabIndex={-1} className="rota-assistant-history-state">Yüklenen başlıklarda “{query.trim()}” bulunamadı.</p>}
         {list.error && (
           <p className="rota-assistant-history-state is-warn" role="status">{list.error.title}. {list.error.message}</p>
         )}

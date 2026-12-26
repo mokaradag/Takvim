@@ -252,7 +252,7 @@ test("bilinmeyen tekrar tarihi ve olmayan baz plan kayıt çıkarıldı iddiası
 
 test("çıkarma açıklaması kesilmeyi izler; yetki açıklaması bağımsız kalır", () => {
   for (const locale of ['tr', 'en']) {
-    const omitted = locale === 'tr' ? /kayıtlar veya ayrıntılar sonuçta yer almıyor/ : /records or details were omitted/;
+    const omitted = locale === 'tr' ? /kayıtlar ya da ayrıntılar bu yanıta sığmadı/ : /records or details did not fit in this answer/;
     const authorized = locale === 'tr' ? /yetki/ : /authorized/;
     for (const complete of [true, false, undefined]) {
       const result = withScopeDisclosure('Yanıt 【R1】', [{ complete, truncated: true }], locale);
@@ -271,7 +271,7 @@ test("çıkarma açıklaması kesilmeyi izler; yetki açıklaması bağımsız k
 
 test("eksik kanıtın sunucu açıklaması vardır; kanonik değerler ham çizilmez", () => {
   const disclosure = withScopeDisclosure('Yanıt 【R1】', [{ id: 'R1', partial: false, complete: false, truncated: true }]);
-  assert.match(disclosure.text, /eksiktir/);
+  assert.match(disclosure.text, /gördükleriniz tamamı değil/);
   for (const [field, value, label] of [['data.task.status', 'in_progress', 'Devam ediyor'], ['data.items.0.status', 'CANCELLATION_REQUESTED', 'Kaldırılması'], ['data.items.0.kind', 'created', 'Oluşturuldu'], ['data.calendar.source', 'default', 'Varsayılan takvim']]) {
     const rendered = renderEvidenceFact({ field, value, subject: 'Kayıt', semantic: {} }, 'R1');
     assert.match(rendered, new RegExp(label));

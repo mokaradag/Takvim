@@ -91,7 +91,7 @@ test("üst çubukta sayfa adının altında tek satır durur: seçili proje ya d
 test("durum dağılımı anlamsal sınıflarla çizilir ve kart konumuna bağlı değildir", () => {
   const css = read('src/app/styles/widgets.css');
   const charts = read('src/features/dashboard/widgets/charts.jsx');
-  const answers = read('src/features/ai/assistant/AnswerChart.jsx');
+  const answers = read('src/features/ai/assistant/grafik/Halka.jsx');
   const allCss = readAppCss();
 
   assert.match(charts, /className="viz-status"/);

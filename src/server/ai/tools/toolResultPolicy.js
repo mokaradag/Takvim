@@ -92,7 +92,9 @@ export function fitToolResult(envelope, maxBytes, factScope, explicitPolicy = nu
       .filter((list) => list.length > 0).sort((a, b) => JSON.stringify(b).length - JSON.stringify(a).length);
     const largest = candidates[0];
     if (!largest) return null;
-    largest.splice(Math.floor(largest.length / 2));
+    // Satırlar boyut oranında kısalır: en az yarısı kalır, sınıra sığan başın gereksiz yere yarılanması önlenir.
+    const fitting = Math.floor(largest.length * (maxBytes / Buffer.byteLength(text, 'utf8')));
+    largest.splice(Math.max(Math.floor(largest.length / 2), Math.min(largest.length - 1, fitting)));
     rowsTrimmed = true;
     // İş dağılım adları ile düğüm kökeni aynı öneki korur.
     if (current.tool === 'rota_task_detail' && largest === current.data?.task?.wbsPath

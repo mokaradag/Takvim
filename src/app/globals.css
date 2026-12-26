@@ -140,6 +140,7 @@
   /* Bilgin grafiklerinin dizi renkleri (sıra sabittir) ve üzerlerine yazılan metin. */
   --series-1: #6598ee; --series-2: #22a892; --series-3: #a27be4; --series-4: #c08f22; --series-5: #d9628f; --series-6: #6fa53a;
   --series-late: #ee6630; --series-ink: #0d1529;
+  --series-done: var(--series-2); --series-progress: var(--series-1); --series-todo: #b9c4d9; --series-todo-ink: #0d1529;
   --status-progress-ink: #9db8fb;
   --status-done-ink: #5fd3c0;
   --status-overdue-ink: #ff9b73;
@@ -206,6 +207,7 @@
   --week-ink-0: #44506a; --week-ink-1: #10182b; --week-ink-2: #0b1224; --week-ink-3: #fff; --week-ink-4: #fff;
   --series-1: #1f62c9; --series-2: #00806a; --series-3: #8a56d6; --series-4: #966600; --series-5: #c63a78; --series-6: #467c1a;
   --series-late: #cc3d0c; --series-ink: #fff;
+  --series-done: var(--series-2); --series-progress: var(--series-1); --series-todo: #8490a8; --series-todo-ink: #0d1529;
   --status-progress-ink: #1c4fb4;
   --status-done-ink: #00695e;
   --status-overdue-ink: #b8330a;

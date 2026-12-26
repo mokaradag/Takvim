@@ -299,6 +299,6 @@ test('tek satırlı liste doğal sayımla açılır; ölçüt parantezi düşer,
     metrics: ['tasks.total', 'task.title', 'task.overdueDays', 'task.targetFinish'], population: { tool: 'rota_task_search', collection: 'tasks' }, filters: { deadline: 'overdue', assignee: 'me' } } } });
   const content = String(result.answer.content);
   assert.match(content, /^Şu anda \*\*1\*\* gecikmiş göreviniz var\./, content);
-  assert.match(content, /\(\*\*[^*]+\*\* projesi\)/, content);
+  assert.match(content, /\*\*[^*]+\*\* projesindeki \*\*[^*]+\*\* görevinin termini/, content);
   assert.doesNotMatch(content, /ölçüt|Eşleşen/, content);
 });

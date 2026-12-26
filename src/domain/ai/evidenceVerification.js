@@ -153,6 +153,24 @@ export function resolveEvidenceSelection(answer, { evidenceIds = [], evidencePay
 }
 
 /**
+ * Tam görev aramasının tek kaydı varsa kesin sayım olgusu. Nüfus isteğe uymuyorsa, sonuç eksikse ya da süzgeçler doğal cümleyle
+ * söylenemiyorsa `null`: ölçütlü ikinci bir sayım cümlesi eklenmez.
+ */
+function soleTaskCount(source, locale) {
+  if (source?.tool !== 'rota_task_search' || !source.populationMatch || source.envelope?.complete !== true || source.envelope.totalCount !== 1) return null;
+  const total = source.facts.find((fact) => fact.field === 'totalCount');
+  return total && taskCountLead({ tool: source.tool, evidenceId: source.envelope.evidenceId, envelope: [total] }, locale) ? total : null;
+}
+
+/** Tek görevlik tam listelerde seçilmemiş sayım olguları: model saymayı ayrıca istemese de aynı kanıtın kesin toplamı söylenir. */
+function soleTaskCounts(request, items, evidence, { layout, locale }) {
+  if (request.operation !== 'list' || layout === 'table') return [];
+  return [...new Set(items.map((item) => item.evidenceId))]
+    .map((evidenceId) => ({ evidenceId, fact: soleTaskCount(evidence.get(evidenceId), locale) }))
+    .filter(({ evidenceId, fact }) => fact && !items.some((item) => item.evidenceId === evidenceId && item.fact.field === fact.field));
+}
+
+/**
  * `request` verildiğinde seçim bildirilen isteğe uymalıdır (bkz.
  * requestContract.js); sunucu turu isteği her zaman verir.
  */
@@ -216,12 +234,14 @@ export function analyzeGroundedAnswer(text, { evidenceIds = [], evidencePayloads
   const layout = selection.layout && selection.layout !== 'auto' ? selection.layout : (request?.layout || 'auto');
   let emptyProofs = [];
   let emptyProperties = [];
+  let part = null;
   if (request) {
     if (request.layout && request.layout !== 'auto' && layout !== request.layout) return { ok: false, citedIds: [], issues: [{ code: 'LAYOUT_MISMATCH' }] };
     const verdict = verifyRequestedFacts(request, selection.facts, evidence);
     if (!verdict.ok) return { ok: false, citedIds: [], issues: verdict.issues };
     emptyProofs = verdict.empty || [];
     emptyProperties = verdict.emptyProperties || [];
+    part = verdict.part || null;
     // Satırlar doğrulanmış sırayla yazılır: sıralamada sıralama kanıtının, listede aracın (bildirilen
     // sıralamayla eşleşmiş) satır sırası. Seçimin sırası bu sırayı değiştirmez.
     const order = verdict.rankOrder ? new Map(verdict.rankOrder.indexes.map((index, position) => [index, position])) : null;
@@ -248,14 +268,15 @@ export function analyzeGroundedAnswer(text, { evidenceIds = [], evidencePayloads
     });
   }
   const citedIds = [...new Set(selection.facts.map((item) => item.evidenceId))];
-  const rendered = request ? renderableFacts(request, selection.facts, evidence, answer, emptyProperties) : selection.facts;
+  const rendered = request ? [...renderableFacts(request, selection.facts, evidence, answer, emptyProperties),
+    ...soleTaskCounts(request, selection.facts, evidence, { layout, locale })] : selection.facts;
   const contextOnly = new Set(['data.populationComplete', 'data.unrepresentedOpenTasks', 'data.unassignedOpenTasks']);
   const narrated = rendered.filter((item) => !contextOnly.has(item.fact.field) || selection.facts.includes(item));
   // Görev listesinin kesin sayısı, süzgeçleri doğal cümleyle söylenebiliyorsa insan diliyle yazılır (sayı aynı olgudur).
   const countLead = (group) => taskCountLead(group, locale, { empty: emptyProofs.includes(group.evidenceId) });
-  const normalized = renderVerifiedNarrative(narrated, { locale, layout, operation: request?.operation || null, empty: emptyProofs, countLead });
+  const normalized = renderVerifiedNarrative(narrated, { locale, layout, operation: request?.operation || null, empty: emptyProofs, countLead, shownPart: part });
   if (normalized.length > FACT_LIMITS.maxAnswerChars) return { ok: false, citedIds: [], issues: [{ code: 'ANSWER_TOO_LARGE' }] };
   // Anlatımın girdisi, kanıta dayalı yanıt düzeni için de aynı doğrulanmış olgulardır (yeni olgu eklenmez).
-  const presentation = Object.freeze({ facts: Object.freeze(rendered), layout, requestedLayout: request?.layout || 'auto', operation: request?.operation || null, empty: Object.freeze([...emptyProofs]) });
+  const presentation = Object.freeze({ facts: Object.freeze(rendered), layout, requestedLayout: request?.layout || 'auto', operation: request?.operation || null, empty: Object.freeze([...emptyProofs]), ...(part ? { shownPart: part } : {}) });
   return { ok: true, normalized, citedIds, facts: selection.facts, presentation, issues: [] };
 }

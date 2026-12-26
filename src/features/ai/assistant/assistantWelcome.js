@@ -1,4 +1,4 @@
-import { directorateKey, departmentKey, organizationValue, unitKey } from '../../../domain/organization/organizationHierarchy.js';
+import { departmentKey, organizationValue, unitKey } from '../../../domain/organization/organizationHierarchy.js';
 import { addDays, startOfWeek } from '../../../scheduling/dates/index.js';
 import { focusTasks, resolveHomeFocus } from '../../dashboard/homeFocus.js';
 import { dayDistances, isMilestone, isOpen, projectComparison } from '../../dashboard/homeMetrics.js';
@@ -14,37 +14,24 @@ import { dayDistances, isMilestone, isOpen, projectComparison } from '../../dash
 /** Karşılamanın beş düzeyi, en alttan en üste. */
 export const ASSISTANT_LEVELS = Object.freeze(['member', 'lead', 'manager', 'director', 'sector']);
 
-/** Unvan "Sektör Başkanı" ile bitmeli ya da ardından ayraç gelmelidir: "Sektör Başkanı Asistanı" bu düzey değildir. */
-const SECTOR_HEAD = /sektör başkanı(?=$|\s*[-–—/,(])/;
+/**
+ * Yönetilen en üst kademe karşılamanın düzeyidir. Kademeyi `MR_V_ExecutiveScope`, İK kaydının yönetici sütunlarından kurar:
+ * `direktorluk_yonetici_sicil` → direktör, `mudurluk_yonetici_sicil` → müdür, `birim_yonetici_sicil` → ekip lideri.
+ */
+const MANAGED_LEVELS = Object.freeze([['directorate', 'director'], ['department', 'manager'], ['unit', 'lead']]);
 
-function managementReach(currentUser, people, assignmentScopeSicils) {
-  const ownId = currentUser?.id == null ? null : String(currentUser.id);
-  const managed = new Set(Array.from(assignmentScopeSicils, String).filter((id) => id !== ownId));
-  const reach = { directorate: new Set(), department: new Set(), unit: new Set() };
-  for (const person of people) {
-    if (!managed.has(String(person.id))) continue;
-    if (organizationValue(person, 'directorate')) reach.directorate.add(directorateKey(person));
-    if (organizationValue(person, 'department')) reach.department.add(departmentKey(person));
-    if (organizationValue(person, 'unit')) reach.unit.add(unitKey(person) || JSON.stringify([directorateKey(person), organizationValue(person, 'unit')]));
-  }
-  return reach;
+/** Sektör başkanının kurumsal rehberdeki unvanı; İK kaydında sektörün yönetici sütunu yoktur. */
+const SECTOR_HEAD_TITLE = 'Genel Müdür Yardımcısı ve Sektör Başkanı';
+
+/** Unvan bütünüyle eşit olmalıdır; yalnız büyük-küçük harf ayrımı Türkçe kuralla yok sayılır. */
+function isSectorHead(person) {
+  return String(person?.role || '').trim().localeCompare(SECTOR_HEAD_TITLE, 'tr', { sensitivity: 'accent' }) === 0;
 }
 
-/**
- * Kullanıcının düzeyi. Sektör başkanlığı kayıtlarda rol olarak tutulmaz; unvandan
- * ya da birden çok direktörlüğe yayılan yönetim kapsamından anlaşılır. Öteki
- * düzeyler yönetim kapsamının genişliğinden ve kişinin kurumsal yerinden çıkar.
- */
-export function assistantLevel({ currentUser = null, people = [], isExecutive = false, assignmentScopeSicils = [] } = {}) {
-  const title = String(currentUser?.role || '').toLocaleLowerCase('tr').replace(/\s+/g, ' ').trim();
-  if (SECTOR_HEAD.test(title)) return 'sector';
-  if (!isExecutive) return 'member';
-  const reach = managementReach(currentUser, people, assignmentScopeSicils);
-  const own = (field) => Boolean(organizationValue(currentUser, field));
-  if (reach.directorate.size > 1 || (own('sector') && !own('directorate'))) return 'sector';
-  if (reach.department.size > 1 || (own('directorate') && !own('department'))) return 'director';
-  if (reach.unit.size > 1 || (own('department') && !own('unit'))) return 'manager';
-  return 'lead';
+/** Kullanıcının düzeyi: sektör başkanı unvanından, diğerleri yönettikleri kademeden anlaşılır. */
+export function assistantLevel({ currentUser = null, managementLevels = [] } = {}) {
+  if (isSectorHead(currentUser)) return 'sector';
+  return MANAGED_LEVELS.find(([managed]) => managementLevels.includes(managed))?.[1] ?? 'member';
 }
 
 /**
@@ -53,43 +40,59 @@ export function assistantLevel({ currentUser = null, people = [], isExecutive = 
  * olmayan kişiye ekip özeti sunulmaz: Bilgin o soruları yanıtlayamaz.
  */
 export function assistantAudience(level, homeFocus, { isExecutive = false } = {}) {
+  // Sektör başkanı kademe kaydı olmadan da kendi özetini görür.
   const focus = resolveHomeFocus(homeFocus, { isExecutive: isExecutive || level === 'sector' });
   if (focus === 'mine') return 'member';
   if (focus === 'projects') return 'director';
   return level;
 }
 
-/** Kurumsal karşılaştırmayı sunucu yalnız yönetim kapsamı olana yanıtlar; kapsamı olmayana aynı yerde proje sıralaması önerilir. */
-const NEEDS_SCOPE = 'kapsam';
-const WITHOUT_SCOPE = ['Layers', 'Projeleri açık görev sayısına göre sırala.'];
-
-const QUESTIONS = Object.freeze({
-  member: [
-    ['Alert', 'Kaç gecikmiş görevim var ve hangileri?'],
-    ['Calendar', 'Bu hafta termini olan görevlerim neler?'],
-    ['Activity', 'Bugün görevlerimde neler değişti?']
-  ],
-  lead: [
-    ['Users', 'Ekibimde kimde kaç açık ve gecikmiş görev var?'],
-    ['Alert', 'Ekibimin gecikmiş görevleri hangileri, ne kadar süredir gecikiyorlar?'],
-    ['Check', 'Son yedi günde ekibimde hangi görevler tamamlandı?']
-  ],
-  manager: [
-    ['Hierarchy', 'Birimlere göre ekibimin açık ve gecikmiş görev sayılarını karşılaştır.'],
-    ['Users', 'Ekibimde iş yükü kişilere nasıl dağılıyor?'],
-    ['Alert', 'Ekibimin en uzun süredir geciken görevleri hangileri?']
-  ],
-  director: [
-    ['Briefcase', 'Hangi projelerde en çok gecikme var?'],
-    ['Diamond', 'Önümüzdeki 30 günde termini olan kilometre taşları hangileri?'],
-    ['Hierarchy', 'Müdürlüklere göre açık ve gecikmiş görev sayılarını karşılaştır.', NEEDS_SCOPE]
-  ],
-  sector: [
-    ['Hierarchy', 'Bütün müdürlükleri açık ve gecikmiş görev sayılarına göre karşılaştır.', NEEDS_SCOPE],
-    ['Briefcase', 'Gecikmesi en fazla olan projeler hangileri?'],
-    ['Diamond', 'Gecikmiş kilometre taşları hangi projelerde?']
-  ]
+const COMPARISONS = Object.freeze({
+  department: ['Hierarchy', 'Müdürlükler arasında açık ve gecikmiş görev sayılarını karşılaştır.'],
+  unit: ['Hierarchy', 'Birimlere göre ekibimin açık ve gecikmiş görev sayılarını karşılaştır.'],
+  person: ['Users', 'Ekibimde kimde kaç açık ve gecikmiş görev var?'],
+  project: ['Layers', 'Projeleri açık görev sayısına göre sırala.']
 });
+
+/** Bir kademenin yöneticisi, bir alt basamağın kollarını karşılaştırır. */
+const BRANCHES = Object.freeze([['directorate', 'department', departmentKey], ['department', 'unit', unitKey]]);
+
+/**
+ * Kişinin yanıt alabileceği karşılaştırma. Sunucu bir kademeyi yalnız o kademenin yöneticisine yanıtlar: müdürlükler
+ * direktörlüğün, birimler müdürlüğün yöneticisinindir. Karşılaştıracak ikinci kol yoksa ekibin kişileri, yönetim
+ * kapsamı yoksa projeler sorulur.
+ */
+function comparisonFor({ people, isExecutive, assignmentScopeSicils, managementLevels }) {
+  if (!isExecutive) return 'project';
+  const managed = new Set(Array.from(assignmentScopeSicils, String));
+  const team = people.filter((person) => managed.has(String(person.id)));
+  const branch = BRANCHES.find(([level, , keyOf]) => managementLevels.includes(level) && new Set(team.map(keyOf).filter(Boolean)).size > 1);
+  return branch ? branch[1] : 'person';
+}
+
+const TEAM_QUESTIONS = Object.freeze({
+  overdue: ['Alert', 'Ekibimin gecikmiş görevleri hangileri, ne kadar süredir gecikiyorlar?'],
+  completed: ['Check', 'Son yedi günde ekibimde hangi görevler tamamlandı?'],
+  workload: ['Users', 'Ekibimde iş yükü kişilere nasıl dağılıyor?']
+});
+
+const MEMBER_QUESTIONS = Object.freeze([
+  ['Alert', 'Kaç gecikmiş görevim var ve hangileri?'],
+  ['Target', 'Önce hangi görevlerime odaklanmalıyım?'],
+  ['Check', 'Son yedi günde hangi görevlerimi tamamladım?']
+]);
+
+/** Üç örnek soru; hepsi okurun kendi kapsamında yanıtlanır. Kayıt çoksa yanıt kesin toplamı ve sıranın başını verir. */
+function questionsFor(audience, viewer) {
+  if (audience === 'member') return MEMBER_QUESTIONS;
+  const comparison = comparisonFor(viewer);
+  if (audience === 'manager' && comparison === 'unit') return [COMPARISONS.unit, TEAM_QUESTIONS.workload, TEAM_QUESTIONS.overdue];
+  if (audience === 'lead' || audience === 'manager') return [COMPARISONS.person, TEAM_QUESTIONS.overdue, TEAM_QUESTIONS.completed];
+  if (audience === 'sector') {
+    return [COMPARISONS[comparison], ['Briefcase', 'Gecikmesi en fazla olan projeler hangileri?'], ['Diamond', 'Bütün gecikmiş kilometre taşlarını listele.']];
+  }
+  return [['Briefcase', 'Hangi projelerde en çok gecikme var?'], ['Diamond', 'Önümüzdeki 30 günde termini olan kilometre taşları hangileri?'], COMPARISONS[comparison]];
+}
 
 const day = (value, options) => value.toLocaleDateString('tr-TR', options);
 const FULL_DAY = { day: 'numeric', month: 'long', year: 'numeric' };
@@ -116,85 +119,92 @@ const SUBJECTS = Object.freeze({
 function dayWelcome(audience, open, today) {
   const words = SUBJECTS[audience];
   const daysLeft = dayDistances(today);
-  const counts = Array(7).fill(0);
+  const due = Array(7).fill(0);
   let overdue = 0;
   for (const task of open) {
     if (!task.targetFinish) continue;
     const distance = daysLeft(task.targetFinish);
     if (distance < 0) overdue += 1;
-    else if (distance < 7) counts[distance] += 1;
+    else if (distance < 7) due[distance] += 1;
   }
-  const possessed = audience === 'member' ? 'görevlerim' : 'görevleri';
-  const faces = withTones(counts.map((count, index) => {
+  const mine = audience === 'member';
+  const faces = withTones(due.map((count, index) => {
     const date = addDays(today, index);
-    const when = index ? `${day(date, FULL_DAY)} ${day(date, { weekday: 'long' })} günü` : 'Bugün';
+    const when = index ? `${day(date, FULL_DAY)} ${day(date, { weekday: 'long' })} günü` : mine ? 'Bugün' : 'bugün';
     return {
       key: index,
       count,
       label: index ? day(date, { weekday: 'short' }) : 'Bugün',
       name: `${index ? '' : 'Bugün, '}${day(date, { day: 'numeric', month: 'long', weekday: 'long' })}: ${count ? `${count} teslim` : 'teslim yok'}`,
       word: index ? lower(day(date, { weekday: 'long' })) : 'bugün',
-      question: audience === 'member'
-        ? `${when} termini olan ${possessed} hangileri?`
-        : `${words.whose}${index ? when : 'bugün'} termini olan ${possessed} hangileri?`
+      question: `${words.whose}${when} termini olan ${mine ? 'görevlerim' : 'görevleri'} hangileri?`
     };
   }));
-  const total = counts.reduce((sum, count) => sum + count, 0);
-  const peak = audience === 'member' ? null : busiest(faces);
+  const total = sumOf(faces.map((face) => face.count));
+  const peak = mine ? null : busiest(faces);
   const first = faces.find((face) => face.count);
-  const detail = !total ? '' : audience === 'member' ? `, ilki ${first.word}` : peak ? `, en yoğun gün ${peak.word}` : '';
+  const detail = !total ? '' : mine ? `, ilki ${first.word}` : peak ? `, en yoğun gün ${peak.word}` : '';
   const sentence = open.length
     ? `${total ? words.has(total) : words.none}${detail}. ${overdue ? words.late(overdue) : 'Geciken iş yok.'}`
     : words.idle;
   return { group: 'Önümüzdeki yedi gün, teslim sayıları', faces, sentence };
 }
 
+const sumOf = (counts) => counts.reduce((sum, count) => sum + count, 0);
+
+/** Açık görevlerin yedi haftası: termini olan taşlar, yalnız planlanan taşlar ve bütün teslimler. */
+function weekCounts(open, first) {
+  const daysInto = dayDistances(first);
+  const weeks = { due: Array(7).fill(0), planned: Array(7).fill(0), deliveries: Array(7).fill(0) };
+  for (const task of open) {
+    const date = task.targetFinish || task.plannedFinish || task.plannedStart;
+    const index = date ? Math.floor(daysInto(date) / 7) : -1;
+    if (index < 0 || index >= 7) continue;
+    if (task.targetFinish) weeks.deliveries[index] += 1;
+    if (isMilestone(task)) weeks[task.targetFinish ? 'due' : 'planned'][index] += 1;
+  }
+  return weeks;
+}
+
+/** Bir haftanın yüzü. Standart kilometre taşı okuması termini süzer: yalnız planlanan taş kendi ölçütüyle sorulur. */
+function weekFace(start, index, { count, plannedOnly, unit, nouns }) {
+  const timing = plannedOnly ? 'planlanan ve termini olmayan' : 'termini olan';
+  const word = index ? `${day(start, { day: 'numeric', month: 'long' })} haftası` : 'bu hafta';
+  const amount = count ? `${count} ${timing} ${unit}` : `${unit} yok`;
+  const when = index ? `${day(start, FULL_DAY)} ile ${day(addDays(start, 6), FULL_DAY)} arasında` : 'Bu hafta';
+  return {
+    key: index,
+    count,
+    label: index ? day(start, { day: 'numeric', month: 'short' }) : 'Bu hafta',
+    name: `${index ? word : 'Bu hafta'}: ${amount}`,
+    word,
+    question: `${when} ${timing} açık ${nouns} hangileri?`
+  };
+}
+
+function weekOutlook(marked, total, peak) {
+  const span = 'Bu haftadan başlayarak yedi haftada';
+  const peakText = peak ? `, en yoğunu ${peak.word}` : '';
+  if (marked) return `${span} ${total} açık kilometre taşı var${peakText}.`;
+  return total ? `${span} açık kilometre taşı yok, ${total} teslim var${peakText}.` : `${span} açık kilometre taşı ya da teslim yok.`;
+}
+
 /** Yedi hafta: açık kilometre taşları; hiç yoksa haftalık teslimler. */
 function weekWelcome(audience, tasks, today, { people, projects, missingProjects }) {
   const open = tasks.filter(isOpen);
   const first = startOfWeek(today);
-  const daysInto = dayDistances(first);
-  const due = Array(7).fill(0);
-  const planned = Array(7).fill(0);
-  const deliveries = Array(7).fill(0);
-  for (const task of open) {
-    const date = task.targetFinish || task.plannedFinish || task.plannedStart;
-    if (!date) continue;
-    const index = Math.floor(daysInto(date) / 7);
-    if (index < 0 || index >= 7) continue;
-    if (task.targetFinish) deliveries[index] += 1;
-    if (isMilestone(task)) (task.targetFinish ? due : planned)[index] += 1;
-  }
-  // Standart kilometre taşı okuması termini süzer. Aynı haftada iki
-  // ölçüt varsa terminsiz taşları sorgu sayısına katmadan ayrıca bildir.
+  const { due, planned, deliveries } = weekCounts(open, first);
   const marked = due.some(Boolean) || planned.some(Boolean);
-  const counts = marked ? due.map((count, i) => count || planned[i]) : deliveries;
-  const separate = [];
-  const [unit, noun] = marked ? ['kilometre taşı', 'kilometre taşları'] : ['teslim', 'görevler'];
-  const faces = withTones(counts.map((count, index) => {
-    const start = addDays(first, index * 7);
-    const word = index ? `${day(start, { day: 'numeric', month: 'long' })} haftası` : 'bu hafta';
-    const timing = !due[index] && planned[index] ? 'planlanan ve termini olmayan' : 'termini olan';
-    if (due[index] && planned[index]) separate.push(word + ' ' + planned[index]);
-    return {
-      key: index,
-      count,
-      label: index ? day(start, { day: 'numeric', month: 'short' }) : 'Bu hafta',
-      name: `${index ? word : 'Bu hafta'}: ${count ? `${count} ${timing} ${unit}` : `${unit} yok`}`,
-      word,
-      question: index
-        ? `${day(start, FULL_DAY)} ile ${day(addDays(start, 6), FULL_DAY)} arasında ${timing} açık ${noun} hangileri?`
-        : `Bu hafta ${timing} açık ${noun} hangileri?`
-    };
-  }));
-  const total = (marked ? due.concat(planned) : deliveries).reduce((sum, count) => sum + count, 0);
-  const peak = separate.length ? null : busiest(faces);
-  const peakText = peak ? `, en yoğunu ${peak.word}` : '';
-  const span = 'Bu haftadan başlayarak yedi haftada';
-  const outlook = marked ? `${span} ${total} açık kilometre taşı var${peakText}.`
-    : total ? `${span} açık kilometre taşı yok, ${total} teslim var${peakText}.`
-      : `${span} açık kilometre taşı ya da teslim yok.`;
-  const extra = separate.length ? 'Haftalık termin sayılarına dahil olmayan planlı taşlar (' + separate.join(', ') + ').' : '';
+  const shown = marked ? due.map((count, index) => count || planned[index]) : deliveries;
+  const [unit, nouns] = marked ? ['kilometre taşı', 'kilometre taşları'] : ['teslim', 'görevler'];
+  const faces = withTones(shown.map((count, index) => weekFace(addDays(first, index * 7), index, {
+    count, plannedOnly: !due[index] && planned[index] > 0, unit, nouns
+  })));
+  // Aynı haftada iki ölçüt varsa terminsiz taşlar sorgu sayısına katılmadan ayrıca bildirilir.
+  const separate = faces.filter((_, index) => due[index] && planned[index]).map((face) => `${face.word} ${planned[face.key]}`);
+  const total = marked ? sumOf(due) + sumOf(planned) : sumOf(deliveries);
+  const outlook = weekOutlook(marked, total, separate.length ? null : busiest(faces));
+  const extra = separate.length ? `Haftalık termin sayılarına dahil olmayan planlı taşlar (${separate.join(', ')}).` : '';
   const lead = audience === 'sector' ? directorateDelay(open, today, people) : planDelay(tasks, today, projects, missingProjects);
   return { group: `Bu haftadan başlayarak yedi hafta, ${unit} sayıları`, faces, sentence: [lead, outlook, extra].filter(Boolean).join(' ') };
 }
@@ -238,11 +248,11 @@ function directorateDelay(open, today, people) {
  * Karşılamanın içeriği.
  *
  * @param {object} workspace kabuktaki yetkili veri: `tasks`, `people`, `projects`, `today`, `currentUser`,
- *   `isExecutive`, `assignmentScopeSicils`, `homeFocus`, `missingProjects`
+ *   `isExecutive`, `assignmentScopeSicils`, `managementLevels`, `homeFocus`, `missingProjects`
  * @returns {{audience: string, sentence: string, group: string, faces: object[], questions: string[][]}}
  */
-export function assistantWelcome({ tasks = [], people = [], projects = [], today, currentUser = null, isExecutive = false, assignmentScopeSicils = [], homeFocus = 'auto', missingProjects = null }) {
-  const level = assistantLevel({ currentUser, people, isExecutive, assignmentScopeSicils });
+export function assistantWelcome({ tasks = [], people = [], projects = [], today, currentUser = null, isExecutive = false, assignmentScopeSicils = [], managementLevels = [], homeFocus = 'auto', missingProjects = null }) {
+  const level = assistantLevel({ currentUser, managementLevels });
   const audience = assistantAudience(level, homeFocus, { isExecutive });
   const weekly = audience === 'director' || audience === 'sector';
   const own = weekly ? tasks : focusTasks(tasks, audience === 'member' ? 'mine' : 'team', {
@@ -254,6 +264,6 @@ export function assistantWelcome({ tasks = [], people = [], projects = [], today
     audience,
     // Sayı, saydığı sözcükten satır sonunda ayrılmaz.
     sentence: summary.sentence.replace(/(\d) /g, '$1\u00a0'),
-    questions: QUESTIONS[audience].map(([icon, text, needs]) => (needs === NEEDS_SCOPE && !isExecutive ? WITHOUT_SCOPE : [icon, text]))
+    questions: questionsFor(audience, { people, isExecutive, assignmentScopeSicils, managementLevels })
   };
 }

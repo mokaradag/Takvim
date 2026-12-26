@@ -289,6 +289,10 @@ export function generationPhaseLabel(phase, topic = null) {
   }
 }
 
+/** Kısa soru başlık olur; uzun ya da çok satırlı ileti okuma metni olarak kalır. */
+export const HEADING_QUESTION_CHARS = 180;
+export const isHeadingQuestion = (text) => text.length <= HEADING_QUESTION_CHARS && !text.includes('\n');
+
 /* ── Kanıtlar ────────────────────────────────────────────────── */
 
 /** "3 kaynak" gibi kısa özet; kanıt yoksa `null`. */
@@ -386,3 +390,21 @@ export function characterCountLabel(length, max) {
   if (length < max * 0.8) return null;
   return `${length.toLocaleString('tr-TR')} / ${max.toLocaleString('tr-TR')}`;
 }
+
+/** Yanıtın dayanağı ve en yeni kaynağının veri zamanı. */
+export function answerBasis(answer, evidence) {
+  // Kabul olayı Rota yoluna yönlendirmeyi bildirir. Dayanak, tamamlanan
+  // yanıtta gerçekten kullanılan ve kullanıcıya gösterilen kanıtı izler.
+  const grounded = Boolean(answer.content) && answer.rotaData === true && evidence.length > 0;
+  const latest = evidence.map((item) => item.generatedAt).filter(Boolean).sort().pop();
+  return grounded ? ['Rota verisi', evidenceTime(latest)].filter(Boolean).join(' · ')
+    : answer.content && answer.finishReason === 'general' ? 'Genel sohbet · Rota verisi okunmadı' : null;
+}
+
+export const UNANSWERED_NOTICE = Object.freeze({
+  tone: 'muted',
+  title: 'Bu iletiye yanıt kaydedilmedi',
+  message: 'Yanıt tamamlanmadan durdurulmuş ya da bağlantı kesilmiş olabilir.',
+  retryable: true,
+  action: null
+});

@@ -7,15 +7,19 @@ import { AssistantMark } from '../../../components/AssistantMark.jsx';
 import { AssistantMarkdown } from './AssistantMarkdown.jsx';
 import { evidenceOrdinal } from '../../../domain/ai/evidenceContract.js';
 import { SourceFacts } from './EvidenceSource.jsx';
-import { copyTextToClipboard, followState } from './assistantInteraction.js';
+import { copyTextToClipboard } from './assistantInteraction.js';
 import {
+  answerBasis,
   elapsedLabel,
   evidenceSummaryLabel,
-  evidenceTime,
   finishReasonNote,
   generationPhaseLabel,
-  isGroundingFailure
+  HEADING_QUESTION_CHARS,
+  isGroundingFailure,
+  isHeadingQuestion,
+  UNANSWERED_NOTICE
 } from './assistantPresentation.js';
+import { useConversationFollow } from './useConversationFollow.js';
 
 /**
  * Konuşma akışı. Her tur bir rapor bölümüdür: soru başlıktır, yanıt altında
@@ -33,14 +37,6 @@ export const FAILURE_ACTION_LABELS = Object.freeze({
   'new-conversation': 'Yeni konuşma başlat',
   'refresh-conversation': 'Konuşmayı yenile',
   reload: 'Sayfayı yenile'
-});
-
-const UNANSWERED_NOTICE = Object.freeze({
-  tone: 'muted',
-  title: 'Bu iletiye yanıt kaydedilmedi',
-  message: 'Yanıt tamamlanmadan durdurulmuş ya da bağlantı kesilmiş olabilir.',
-  retryable: true,
-  action: null
 });
 
 /**
@@ -114,70 +110,67 @@ function Elapsed({ startedAt }) {
   return now - startedAt >= ELAPSED_FROM_MS ? <span className="rota-assistant-elapsed" aria-hidden="true">{elapsedLabel(now - startedAt)}</span> : null;
 }
 
-function answerBasis(answer, evidence) {
-  // Kabul olayı Rota yoluna yönlendirmeyi bildirir. Dayanak, tamamlanan
-  // yanıtta gerçekten kullanılan ve kullanıcıya gösterilen kanıtı izler.
-  const grounded = Boolean(answer.content) && answer.rotaData === true && evidence.length > 0;
-  const latest = evidence.map((item) => item.generatedAt).filter(Boolean).sort().pop();
-  return grounded ? ['Rota verisi', evidenceTime(latest)].filter(Boolean).join(' · ')
-    : answer.content && answer.finishReason === 'general' ? 'Genel sohbet · Rota verisi okunmadı' : null;
-}
-
-/**
- * Yanıtın tek satırı. Hazırlanırken im çalışır ve yanında sunucunun bildirdiği
- * evre durur; tamamlanınca aynı im taşa döner ve satır yanıtın künyesi olur:
- * dayanak, veri zamanı, kaynaklar ve kopyalama.
- */
-function AnswerFoot({ answer, active, phase, topic, startedAt }) {
-  const [listed, setListed] = useState(false);
-  const listId = useId();
-  if (active) {
-    const label = generationPhaseLabel(phase || (answer?.content ? null : 'sending'), topic)
-      || (answer?.content ? 'Yanıt yazılıyor…' : 'Yanıt bekleniyor…');
-    return (
-      <>
-      <div className="rota-assistant-foot">
-        <AssistantMark size={20} working />
-        <span className="rota-assistant-phase">{label}</span>
-        {startedAt && <Elapsed key={startedAt} startedAt={startedAt} />}
-      </div>
-      </>
-    );
-  }
-  const evidence = answer.evidence || [];
-  const basis = answerBasis(answer, evidence);
-  const note = finishReasonNote(answer.finishReason);
+/** Sunucunun bildirdiği evre ve uzayan beklemede geçen süre. */
+function PendingLine({ answer, phase, topic, startedAt }) {
+  const written = Boolean(answer?.content);
+  const label = generationPhaseLabel(phase || (written ? null : 'sending'), topic) || (written ? 'Yanıt yazılıyor…' : 'Yanıt bekleniyor…');
   return (
     <>
-      <div className="rota-assistant-foot">
-        <AssistantMark size={20} />
-        {basis && <span>{basis}</span>}
-        {evidence.length > 0 && (
-          <button type="button" className="rota-assistant-foot-action" aria-expanded={listed} aria-controls={listed ? listId : undefined} onClick={() => setListed((shown) => !shown)}>
-            <Icons.Database size={14} aria-hidden="true" />{evidenceSummaryLabel(evidence)}
-          </button>
-        )}
-        {!isGroundingFailure(answer.finishReason) && <CopyAnswerButton source={answer.content} evidence={answer.evidence} rotaData={answer.rotaData} />}
-        {answer.mode === ASSISTANT_MODES.DEEP && <span>{assistantModeLabel(ASSISTANT_MODES.DEEP)}</span>}
-        {note && <span className="rota-assistant-finish-note">{note}</span>}
-      </div>
-      {listed && evidence.length > 0 && (
-        <ul id={listId} className="rota-assistant-sources" aria-label="Yanıtın kaynakları">
-          {evidence.map((item) => (
-            <li key={item.id}>
-              <strong><span className="sr-only">Kaynak </span><span className="assistant-md-cite">{evidenceOrdinal(item.id)}</span> {item.label}</strong>
-              <SourceFacts source={item} />
-            </li>
-          ))}
-        </ul>
-      )}
+      <span className="rota-assistant-phase">{label}</span>
+      {startedAt && <Elapsed key={startedAt} startedAt={startedAt} />}
     </>
   );
 }
 
-/** Kısa soru başlık olur; uzun ya da çok satırlı ileti okuma metni olarak kalır. */
-const HEADING_QUESTION_CHARS = 180;
-const isHeading = (text) => text.length <= HEADING_QUESTION_CHARS && !text.includes('\n');
+/** Yanıtın künyesi: dayanak, veri zamanı, kaynaklar ve kopyalama. */
+function AnswerLine({ answer, evidence, listId, listed, onList }) {
+  const basis = answerBasis(answer, evidence);
+  const note = finishReasonNote(answer.finishReason);
+  return (
+    <>
+      {basis && <span>{basis}</span>}
+      {evidence.length > 0 && (
+        <button type="button" className="rota-assistant-foot-action" aria-expanded={listed} aria-controls={listed ? listId : undefined} onClick={onList}>
+          <Icons.Database size={14} aria-hidden="true" />{evidenceSummaryLabel(evidence)}
+        </button>
+      )}
+      {!isGroundingFailure(answer.finishReason) && <CopyAnswerButton source={answer.content} evidence={answer.evidence} rotaData={answer.rotaData} />}
+      {answer.mode === ASSISTANT_MODES.DEEP && <span>{assistantModeLabel(ASSISTANT_MODES.DEEP)}</span>}
+      {note && <span className="rota-assistant-finish-note">{note}</span>}
+    </>
+  );
+}
+
+export function SourceList({ id, evidence }) {
+  return (
+    <ul id={id} className="rota-assistant-sources" aria-label="Yanıtın kaynakları">
+      {evidence.map((item) => (
+        <li key={item.id}>
+          <strong><span className="sr-only">Kaynak </span><span className="assistant-md-cite">{evidenceOrdinal(item.id)}</span> {item.label}</strong>
+          <SourceFacts source={item} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Yanıtın tek satırı. Hazırlanırken im çalışır; tamamlanınca aynı im taşa döner ve satır yanıtın künyesi olur. */
+function AnswerFoot({ answer, active, phase, topic, startedAt }) {
+  const [listed, setListed] = useState(false);
+  const listId = useId();
+  const evidence = (!active && answer.evidence) || [];
+  const shown = listed && evidence.length > 0;
+  return (
+    <>
+      <div className="rota-assistant-foot">
+        <AssistantMark size={20} working={active} />
+        {active ? <PendingLine answer={answer} phase={phase} topic={topic} startedAt={startedAt} />
+          : <AnswerLine answer={answer} evidence={evidence} listId={listId} listed={shown} onList={() => setListed((open) => !open)} />}
+      </div>
+      {shown && <SourceList id={listId} evidence={evidence} />}
+    </>
+  );
+}
 
 function answerState(answer, reconciling) {
   const status = answer?.status || 'waiting';
@@ -190,24 +183,45 @@ function answerState(answer, reconciling) {
   return { status, active, complete, hasText, partial, failure, notice };
 }
 
+export function UserMessage({ content, contextTrimmed }) {
+  const heading = isHeadingQuestion(content);
+  const Question = heading ? 'h3' : 'p';
+  return (
+    <div className="rota-assistant-user">
+      {!heading && <h3 className="sr-only">{content.slice(0, HEADING_QUESTION_CHARS)}{content.length > HEADING_QUESTION_CHARS ? '…' : ''}</h3>}
+      <Question className="rota-assistant-user-text"><span className="sr-only">Siz: </span>{content}</Question>
+      {contextTrimmed && (
+        <small className="rota-assistant-context-note">Konuşma uzun olduğu için en eski iletiler bu yanıtın bağlamına alınmadı.</small>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Yanıtın metni. Bu oturumda hazırlanan Rota yanıtı doğrulandıktan sonra bütün olarak gelir ve bölüm bölüm yerleşir;
+ * geçmişten açılan yanıt yerindedir.
+ */
+function AnswerText({ answer, arriving, complete }) {
+  const grounded = answer.rotaData === true;
+  return (
+    <AssistantMarkdown sourceLinks={complete ? answer.sourceLinks : null} text={answer.content} evidence={answer.evidence} rotaData={answer.rotaData}
+      cards={complete && grounded ? answer.evidenceCards || null : null} arriving={grounded && arriving} />
+  );
+}
+
 /** Tek tur: kullanıcı iletisi ve yanıtın o anki durumu. */
 export function AssistantTurn({ turn, phase = null, topic = null, startedAt = null, canRetry = false, reconciling = false, onRetry, onAction }) {
   const { user, answer } = turn;
   const { status, active, complete, hasText, partial, failure, notice } = answerState(answer, reconciling);
-  const Question = isHeading(user.content) ? 'h3' : 'p';
+  // Yanıt bu görünüm açıkken hazırlandı mı? Metin ve tamamlanma aynı anda gelse de bilinir.
+  const [prepared, setPrepared] = useState(active);
+  if (active && !prepared) setPrepared(true);
   return (
     <section className="rota-assistant-turn">
-      <div className="rota-assistant-user">
-        {Question === 'p' && <h3 className="sr-only">{user.content.slice(0, HEADING_QUESTION_CHARS)}{user.content.length > HEADING_QUESTION_CHARS ? '…' : ''}</h3>}
-        <Question className="rota-assistant-user-text"><span className="sr-only">Siz: </span>{user.content}</Question>
-        {turn.contextTrimmed && (
-          <small className="rota-assistant-context-note">Konuşma uzun olduğu için en eski iletiler bu yanıtın bağlamına alınmadı.</small>
-        )}
-      </div>
+      <UserMessage content={user.content} contextTrimmed={turn.contextTrimmed} />
       <div className={`rota-assistant-answer is-${status}`} aria-busy={active || undefined}>
         <span className="sr-only">Bilgin: </span>
-        {hasText && <AssistantMarkdown sourceLinks={complete ? answer.sourceLinks : null} text={answer.content} evidence={answer.evidence} rotaData={answer.rotaData}
-          cards={complete && answer.rotaData === true ? answer.evidenceCards || null : null} />}
+        {hasText && <AnswerText answer={answer} arriving={prepared} complete={complete} />}
         {(reconciling || (partial && !notice)) && (
           <p className="rota-assistant-partial-note">
             {reconciling
@@ -230,59 +244,22 @@ export function AssistantTurn({ turn, phase = null, topic = null, startedAt = nu
   );
 }
 
-function atBottom(node) {
-  return node.scrollHeight - node.clientHeight - node.scrollTop < 1;
-}
-
-function scrollToEnd(node, lastTopRef, smooth = false) {
-  if (!node) return;
-  if (typeof node.scrollTo === 'function') node.scrollTo({ top: node.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
-  else node.scrollTop = node.scrollHeight;
-  lastTopRef.current = node.scrollTop;
-}
-
-/**
- * Konuşma akışı. `conversationKey` değişince (konuşma değişimi) ve yeni tur
- * eklenince en alta gidilir; akan metin yalnızca izleme sürerken kaydırır.
- */
+/** Konuşma akışı; alt kenarın izlenmesi `useConversationFollow` içindedir. */
 export function AssistantThread({ conversationKey, turns, phase = null, topic = null, startedAt = null, retryKey = null, reconciling = false, onRetry, onAction, reducedMotion = false, children = null }) {
-  const scrollRef = useRef(null);
-  const followingRef = useRef(true);
-  const lastTopRef = useRef(0);
-  const [following, setFollowing] = useState(true);
   const last = turns[turns.length - 1];
-  const growth = `${last?.answer?.status || ''}:${last?.answer?.content?.length || 0}`;
-
-  const setFollow = (next) => {
-    followingRef.current = next;
-    setFollowing(next);
-  };
-
-  useEffect(() => {
-    followingRef.current = followState({ following: followingRef.current, reason: 'open' });
-    setFollowing(followingRef.current);
-    scrollToEnd(scrollRef.current, lastTopRef);
-  }, [conversationKey, turns.length]);
-
-  useEffect(() => {
-    const node = scrollRef.current;
-    // Tarayıcı yukarı hareketi uygulamış ancak kaydırma olayını henüz iletmemiş olabilir.
-    if (followingRef.current && node && (node.scrollTop >= lastTopRef.current || atBottom(node))) scrollToEnd(node, lastTopRef);
-  }, [growth]);
-
-  const onScroll = (event) => {
-    const node = event.currentTarget;
-    const scrolledUp = node.scrollTop < lastTopRef.current;
-    lastTopRef.current = node.scrollTop;
-    // Okur yalnız alt kenara ulaştığında izlemeye döner. İçerik kısalınca da tarayıcı burada durur.
-    const next = atBottom(node) || (!scrolledUp && followingRef.current);
-    if (next !== followingRef.current) setFollow(next);
-  };
+  const status = last?.answer?.status || '';
+  const { scrollRef, following, jump, handlers } = useConversationFollow({
+    conversationKey,
+    turnCount: turns.length,
+    growth: `${status}:${last?.answer?.content?.length || 0}`,
+    waiting: status === 'waiting',
+    reducedMotion
+  });
 
   return (
     <div className="rota-assistant-thread-wrap">
       {/* Kaydırılabilir bölge klavyeyle odaklanabilir: yalnızca metinden oluşan yanıt da ok tuşlarıyla okunur. */}
-      <div ref={scrollRef} className="rota-assistant-thread" onScroll={onScroll} tabIndex={0} role="region" aria-label="Konuşma">
+      <div ref={scrollRef} className="rota-assistant-thread" {...handlers} tabIndex={0} role="region" aria-label="Konuşma">
         {children}
         {turns.map((turn) => (
           <AssistantTurn
@@ -299,14 +276,7 @@ export function AssistantThread({ conversationKey, turns, phase = null, topic = 
         ))}
       </div>
       {!following && turns.length > 0 && (
-        <button
-          type="button"
-          className="rota-assistant-jump"
-          onClick={() => {
-            setFollow(followState({ following: false, reason: 'jump' }));
-            scrollToEnd(scrollRef.current, lastTopRef, !reducedMotion);
-          }}
-        >
+        <button type="button" className="rota-assistant-jump" onClick={jump}>
           <Icons.ArrowDown size={13} aria-hidden="true" /> En yeni
         </button>
       )}

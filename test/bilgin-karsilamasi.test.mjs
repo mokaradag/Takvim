@@ -20,28 +20,27 @@ const kurum = (directorate = '', department = '', unit = '') => ({ sector: 'Tekn
 const kisi = (id, ...yer) => ({ id, name: `Kişi ${id}`, organization: kurum(...yer) });
 let sira = 0;
 const gorev = (targetFinish, ek = {}) => ({ id: `g${++sira}`, task: 'Görev', projectId: 'p1', status: 'todo', assigneeIds: ['1'], targetFinish, ...ek });
-const duz = (metin) => metin.replaceAll('\u00a0', ' ');
+const duz = (metin) => metin.replace(/\u00a0/g, ' ');
 
 const KISILER = [
   kisi('1', 'Yazılım', 'Uygulama', 'Rota'), kisi('2', 'Yazılım', 'Uygulama', 'Rota'), kisi('3', 'Yazılım', 'Uygulama', 'Arayüz'),
   kisi('4', 'Yazılım', 'Altyapı', 'Ağ'), kisi('5', 'Sistem', 'Test', 'Laboratuvar')
 ];
 
-test('beş düzey yönetim kapsamının genişliğinden, sektör başkanı ayrıca unvandan anlaşılır', () => {
-  const duzey = (assignmentScopeSicils, ek = {}) => assistantLevel({ currentUser: KISILER[0], people: KISILER, isExecutive: true, assignmentScopeSicils, ...ek });
-  assert.equal(duzey([], { isExecutive: false }), 'member');
-  assert.equal(duzey(['1', '2']), 'lead');
-  assert.equal(duzey(['1', '2', '3']), 'manager');
-  assert.equal(duzey(['2', '3', '4']), 'director');
-  assert.equal(duzey(['2', '3', '4', '5']), 'sector');
-  // Kurumsal yer de düzeyi gösterir: birimi olmayan müdür, müdürlüğü olmayan direktör.
-  assert.equal(duzey(['2'], { currentUser: kisi('9', 'Yazılım', 'Uygulama') }), 'manager');
-  assert.equal(duzey(['2'], { currentUser: kisi('9', 'Yazılım') }), 'director');
-  assert.equal(duzey(['2'], { currentUser: kisi('9') }), 'sector');
-  const unvan = (role) => assistantLevel({ currentUser: { ...KISILER[0], role }, people: KISILER });
-  assert.equal(unvan('Sektör Başkanı'), 'sector');
-  assert.equal(unvan('SEKTÖR BAŞKANI - Teknoloji'), 'sector');
-  for (const role of ['Sektör Başkanı Asistanı', 'Sektör Başkanlığı Uzmanı', 'Başkan', '']) assert.equal(unvan(role), 'member', role);
+const SEKTOR = 'Genel Müdür Yardımcısı ve Sektör Başkanı';
+/** Yönetici: yönettiği en üst kademe ve kapsamındaki kişiler. */
+const yonetici = (managementLevels, ...assignmentScopeSicils) => ({ isExecutive: true, managementLevels, assignmentScopeSicils });
+
+test('beş düzey yönetilen kademeden, sektör başkanı kurumsal unvanın tamamından anlaşılır', () => {
+  const duzey = (managementLevels, role = 'Uzman') => assistantLevel({ currentUser: { ...KISILER[0], role }, managementLevels });
+  assert.equal(duzey([]), 'member');
+  assert.equal(duzey(['unit']), 'lead');
+  assert.equal(duzey(['department']), 'manager');
+  assert.equal(duzey(['directorate', 'department', 'unit']), 'director', 'en üst kademe geçerlidir');
+  assert.equal(duzey([], SEKTOR), 'sector', 'kademe kaydında sektör yoktur');
+  assert.equal(duzey(['directorate'], ` ${SEKTOR.toLocaleUpperCase('tr')} `), 'sector');
+  // Unvanın bir bölümü ya da benzeri düzey vermez.
+  for (const role of ['Sektör Başkanı', 'Genel Müdür Yardımcısı', `${SEKTOR} Asistanı`, 'Direktör', '', null]) assert.equal(duzey([], role), 'member', String(role));
   assert.equal(assistantLevel(), 'member');
 });
 
@@ -52,7 +51,8 @@ test('ana sayfa odağı özeti daraltır; yönetim kapsamı olmayana ekip özeti
   assert.equal(assistantAudience('member', 'projects'), 'director');
   assert.equal(assistantAudience('lead', 'auto', { isExecutive: true }), 'lead');
   assert.equal(assistantAudience('manager', 'projects', { isExecutive: true }), 'director');
-  assert.equal(assistantAudience('sector', 'auto'), 'sector');
+  assert.equal(assistantAudience('sector', 'auto', { isExecutive: true }), 'sector');
+  assert.equal(assistantAudience('sector', 'auto'), 'sector', 'unvanı olan kişi kademe kaydı olmadan da kendi özetini görür');
 });
 
 const alan = (ek = {}) => ({ tasks: [], people: KISILER, projects: [{ id: 'p1', name: 'Rota' }, { id: 'p2', name: 'Pusula' }], today: BUGUN, currentUser: KISILER[0], ...ek });
@@ -75,14 +75,18 @@ test('çalışan kendi yedi gününü görür: bugün dahil yedi yüz, geciken a
 });
 
 test('ekip lideri ve müdür ekibinin haftasını görür; en yoğun gün yalnız gerçekten yoğunsa söylenir', () => {
-  const ekip = assistantWelcome(alan({ tasks: HAFTA, isExecutive: true, assignmentScopeSicils: ['1', '2'] }));
+  const ekip = assistantWelcome(alan({ tasks: HAFTA, ...yonetici(['unit'], '1', '2') }));
   assert.equal(ekip.audience, 'lead');
   assert.equal(duz(ekip.sentence), 'Ekibinizin önümüzdeki yedi günde 1 teslimi var. 1 iş gecikmiş.');
   assert.equal(ekip.faces[0].question, 'Ekibimin bugün termini olan görevleri hangileri?');
-  const mudur = assistantWelcome(alan({ tasks: [gorev('2026-12-24', { assigneeIds: ['3'] })], isExecutive: true, assignmentScopeSicils: ['2', '3'] }));
+  const mudur = assistantWelcome(alan({ tasks: [gorev('2026-12-24', { assigneeIds: ['3'] })], ...yonetici(['department'], '3') }));
   assert.equal(mudur.audience, 'manager');
   assert.equal(duz(mudur.sentence), 'Müdürlüğünüzün önümüzdeki yedi günde 1 teslimi var. Geciken iş yok.');
-  assert.notDeepEqual(mudur.questions, ekip.questions);
+  // Müdür birimlerini karşılaştırır; tek birimi olan müdüre ve ekip liderine kişiler sorulur.
+  const birimler = assistantWelcome(alan(yonetici(['department'], '1', '2', '3')));
+  assert.equal(birimler.audience, 'manager');
+  assert.match(birimler.questions[0][1], /^Birimlere göre/);
+  assert.match(mudur.questions[0][1], /^Ekibimde kimde/);
 });
 
 const PLANLI = (projectId, count, done) => Array.from({ length: count }, (_, index) => gorev('2026-12-10', {
@@ -90,37 +94,71 @@ const PLANLI = (projectId, count, done) => Array.from({ length: count }, (_, ind
 
 test('direktör yedi haftanın kilometre taşlarını ve planının gerisindeki projeleri görür', () => {
   const tasks = [...PLANLI('p1', 4, 1), ...PLANLI('p2', 4, 4), gorev('2027-01-05', { projectId: 'p2', milestone: true }), gorev('2027-01-06', { projectId: 'p2', milestone: true }), gorev('2026-12-24')];
-  const sonuc = assistantWelcome(alan({ tasks, isExecutive: true, assignmentScopeSicils: ['2', '3', '4'] }));
+  const sonuc = assistantWelcome(alan({ tasks, ...yonetici(['directorate'], '2', '3', '4') }));
   assert.equal(sonuc.audience, 'director');
   assert.deepEqual(sonuc.faces.map((face) => face.count), [0, 0, 2, 0, 0, 0, 0], 'hafta pazartesiden başlar');
   assert.equal(sonuc.faces[0].label, 'Bu hafta');
   assert.equal(sonuc.faces[2].question, '4 Ocak 2027 ile 10 Ocak 2027 arasında termini olan açık kilometre taşları hangileri?');
   assert.equal(duz(sonuc.sentence), '2 projeden 1 tanesi planının gerisinde. Bu haftadan başlayarak yedi haftada 2 açık kilometre taşı var, en yoğunu 4 Ocak haftası.');
   // Bir bölümü görülemeyen proje için hüküm verilmez ve bu söylenir.
-  const kismi = assistantWelcome(alan({ tasks, isExecutive: true, assignmentScopeSicils: ['2', '3', '4'], missingProjects: new Map([['p1', {}]]) }));
+  const kismi = assistantWelcome(alan({ tasks, ...yonetici(['directorate'], '2', '3', '4'), missingProjects: new Map([['p1', {}]]) }));
   assert.match(duz(kismi.sentence), /^Kayıtları tam olan 1 projede planının gerisinde kalan yok\./);
-  const taslar = assistantWelcome(alan({ tasks: [gorev('2026-12-24')], isExecutive: true, assignmentScopeSicils: ['2', '3', '4'] }));
+  const taslar = assistantWelcome(alan({ tasks: [gorev('2026-12-24')], ...yonetici(['directorate'], '2', '3', '4') }));
   assert.match(duz(taslar.sentence), /açık kilometre taşı yok, 1 teslim var\.$/);
   assert.equal(taslar.group, 'Bu haftadan başlayarak yedi hafta, teslim sayıları');
 });
 
 test('sektör başkanı gecikmenin toplandığı direktörlüğü görür; ortak görev her direktörlükte bir kez sayılır', () => {
   const tasks = [gorev('2026-12-01', { assigneeIds: ['1', '2'] }), gorev('2026-12-02', { assigneeIds: ['4', '5'] }), gorev('2026-12-03', { assigneeIds: [] })];
-  const sonuc = assistantWelcome(alan({ tasks, isExecutive: true, assignmentScopeSicils: ['2', '3', '4', '5'] }));
+  const sonuc = assistantWelcome(alan({ tasks, currentUser: { ...KISILER[0], role: SEKTOR }, ...yonetici(['directorate'], '2', '3', '4', '5') }));
   assert.equal(sonuc.audience, 'sector');
   assert.match(duz(sonuc.sentence), /^3 iş gecikmiş; en çoğu Yazılım kapsamında \(2\)\./);
-  assert.match(assistantWelcome(alan({ isExecutive: true, assignmentScopeSicils: ['2', '3', '4', '5'] })).sentence, /^Geciken iş yok\. /);
+  assert.match(assistantWelcome(alan({ currentUser: { ...KISILER[0], role: SEKTOR }, ...yonetici(['directorate'], '2', '3', '4', '5') })).sentence, /^Geciken iş yok\. /);
+});
+
+test('soru, kayıt sayısından bağımsızdır: çok işi olan kişiye de aynı soru sorulur', () => {
+  const cok = Array.from({ length: 400 }, (_, index) => gorev(index % 2 ? '2026-12-01' : '2026-12-24'));
+  const az = assistantWelcome(alan({ tasks: HAFTA }));
+  const yogun = assistantWelcome(alan({ tasks: cok }));
+  assert.deepEqual(yogun.questions, az.questions);
+  assert.equal(yogun.faces[1].question, az.faces[1].question);
 });
 
 test('kurumsal karşılaştırma sorusu yalnız yönetim kapsamı olana önerilir', () => {
   const sorular = (ek) => assistantWelcome(alan(ek)).questions.map(([, text]) => text);
   const kapsamli = /üdürlük.*karşılaştır/;
-  assert.ok(sorular({ isExecutive: true, assignmentScopeSicils: ['2', '3', '4'] }).some((text) => kapsamli.test(text)));
-  for (const ek of [{ homeFocus: 'projects' }, { currentUser: { ...KISILER[0], role: 'Sektör Başkanı' } }]) {
-    const metinler = sorular(ek);
-    assert.equal(metinler.length, 3);
-    assert.ok(!metinler.some((text) => kapsamli.test(text) || /ekib/i.test(text)), metinler.join(' '));
-  }
+  assert.ok(sorular({ ...yonetici(['directorate'], '2', '3', '4') }).some((text) => kapsamli.test(text)));
+  assert.ok(!sorular(yonetici(['unit'], '2', '3', '4')).some((text) => kapsamli.test(text)), 'başka düzeyin yöneticisine sunucu yanıt vermez');
+  const metinler = sorular({ homeFocus: 'projects' });
+  assert.equal(metinler.length, 3);
+  assert.ok(!sorular({ currentUser: { ...KISILER[0], role: SEKTOR } }).some((text) => /ekib/i.test(text)), 'kademe kaydı olmayan sektör başkanına ekip sorulmaz');
+  assert.ok(!metinler.some((text) => kapsamli.test(text) || /ekib/i.test(text)), metinler.join(' '));
+});
+
+test('açılışta kurumsal yedigen bir kez taşa dönüşür; bitince çizgi kalmaz, sonraki karşılamada yinelenmez', (t) => {
+  const content = assistantWelcome(alan({ tasks: HAFTA }));
+  const ilk = mountDom(AssistantWelcome, { content });
+  const tas = () => ilk.host.querySelector('.rota-week');
+  assert.equal(tas().getAttribute('class'), 'rota-week is-opening');
+  assert.equal(tas().querySelectorAll('.rota-week-emblem[aria-hidden="true"] path').length, 5);
+  assert.deepEqual([...tas().querySelectorAll('.rota-week-count')].map((node) => node.textContent), content.faces.map((face) => String(face.count)), 'sayılar baştan yazılıdır');
+  const bitir = (node, animationName) => act(() => {
+    const event = new window.Event('animationend', { bubbles: true });
+    Object.defineProperty(event, 'animationName', { value: animationName });
+    node.dispatchEvent(event);
+  });
+  const sayilar = tas().querySelectorAll('.rota-week-count');
+  bitir(sayilar[0], 'rota-week-number');
+  bitir(sayilar[6], 'assistant-chart-fade');
+  assert.ok(tas().querySelector('.rota-week-emblem'));
+  bitir(sayilar[6], 'rota-week-number');
+  assert.equal(tas().getAttribute('class'), 'rota-week');
+  assert.equal(tas().querySelector('.rota-week-emblem'), null);
+  ilk.unmount();
+  const sonraki = mountDom(AssistantWelcome, { content });
+  t.after(() => sonraki.unmount());
+  assert.equal(sonraki.host.querySelector('.rota-week').getAttribute('class'), 'rota-week is-settling');
+  assert.equal(sonraki.host.querySelector('.rota-week-emblem'), null);
 });
 
 test('taş tek sekme durağıdır; ok tuşları yüzleri gezer, seçim yalnız soruyu verir', (t) => {
@@ -215,7 +253,7 @@ test('geçmiş güne göre gruplanır; süzgeç uzun listede görünür, Türkç
 });
 
 test('eksik proje, gizli atanan ve seçili proje odağı karşılaştırmayı sınırlar', () => {
-  const kapsam = { isExecutive: true, assignmentScopeSicils: ['2', '3', '4', '5'] };
+  const kapsam = { currentUser: { ...KISILER[0], role: SEKTOR }, ...yonetici(['directorate'], '2', '3', '4', '5') };
   const tasks = [gorev('2026-12-01', { assigneeIds: ['2'], assigneeCount: 2 }), gorev('2026-12-02', { assigneeIds: ['5'] })];
   const sektor = assistantWelcome(alan({ ...kapsam, tasks }));
   assert.doesNotMatch(sektor.sentence, /en çoğu/);

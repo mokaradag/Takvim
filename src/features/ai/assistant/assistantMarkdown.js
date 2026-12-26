@@ -635,6 +635,12 @@ export function inlineText(nodes = []) {
   }).join('');
 }
 
+/** Yalnızca eğik yazıdan oluşan paragraf (kapsam ya da eksiklik notu) yanıttan ikincil görünür. */
+export function isNoteParagraph({ children = [] }) {
+  const meaningful = children.filter((node) => !(node.type === 'text' && !String(node.value || '').trim()));
+  return meaningful.length === 1 && meaningful[0].type === 'em';
+}
+
 /** Tamamlanan blokları korur; son iki blok ileri bakış için yeniden çözülür. */
 export function createAssistantMarkdownParser({ rotaData = false } = {}) {
   let previous = '';

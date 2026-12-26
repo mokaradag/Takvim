@@ -2582,7 +2582,7 @@ test('kırpılmış tek tamamlanma satırı dönemde yalnızca bir görev varmı
     const expected = results[1].totalCount;
     const shown = results[1].data.tasks.length;
     const listIntro = locale === 'tr'
-      ? new RegExp(`Toplam ${expected} tamamlanmış görevden dönen ${shown} tanesi aşağıda listeleniyor\\.`)
+      ? new RegExp(`Toplam ${expected} tamamlanmış görevden ${shown} tanesi aşağıda listeleniyor\\.`)
       : new RegExp(`Of ${expected} completed tasks, the ${shown} returned task is shown below\\.`);
     assert.ok(text.replaceAll('**', '').split('\n').some((line) => line.includes('【R2】') && listIntro.test(line)), text);
   }

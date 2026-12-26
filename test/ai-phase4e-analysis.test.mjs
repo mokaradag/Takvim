@@ -697,7 +697,7 @@ test('paragrafa yazılan D# sunucu ayrıntısını paragrafın ardına koyar; b�
   const paragraph = content.indexOf('Açık **2** görevin');
   const detail = content.indexOf('Ekibinizde toplam **2** görev bulunuyor');
   // Aşama F: bölümlü özette ilk paragraftan önce yalnızca sunucunun bölüm başlığı gelebilir.
-  assert.ok(paragraph >= 0 && /^(Aşağıda [^\n]+\n\n)?(#### [^\n]+\n\n)$/.test(content.slice(0, paragraph)) && detail > paragraph && detail < content.indexOf('```rota-chart'), `ayrıntı paragrafın ardında, grafikten önce:\n${content}`);
+  assert.ok(paragraph >= 0 && /^(Ekibinizin işlerini [^\n]+\n\n)?(#### [^\n]+\n\n)$/.test(content.slice(0, paragraph)) && detail > paragraph && detail < content.indexOf('```rota-chart'), `ayrıntı paragrafın ardında, grafikten önce:\n${content}`);
   assert.equal(content.split('Ekibinizde toplam').length - 1, 1, 'ayrıntı bir kez');
   // Başka bölümün ayrıntısı paragrafa karışamaz; aynı ayrıntı iki kez kullanılamaz.
   const mixed = await sub('bölüm karışımı', (view) => ({ blocks: [{ type: 'say', items: [...ids(view, 'propositions', 1), ids(view, 'details', 2)[0]] }] }));
@@ -715,8 +715,8 @@ test('yanıt düzyazısı akıcıdır: aynı nüfusun önermeleri bağlanır, ay
     // Aşama F: üç bölümlü analitik özet bölüm başlıklıdır; anlatım sırası başlıklar dışında denetlenir.
     assert.ok((answer.content.match(/^#### /gm) || []).length >= 2, answer.content);
     // Bulgu girişi kurulamayan özet çerçeve cümlesiyle açılır ve bir sonraki adım önerisiyle kapanır (olgu taşımazlar).
-    assert.match(answer.content, /^Aşağıda kendi işleriniz genel durum, gecikmeler ve yaklaşan teslimatlar açısından özetleniyor\./);
-    const paragraphs = answer.content.split('\n\n').filter((paragraph) => !paragraph.startsWith('#### ') && !paragraph.startsWith('Aşağıda '));
+    assert.match(answer.content, /^Kendi işlerinizi genel durum, gecikmeler ve yaklaşan teslimatlar açısından özetledim\./);
+    const paragraphs = answer.content.split('\n\n').filter((paragraph) => !paragraph.startsWith('#### ') && !paragraph.startsWith('Kendi işlerinizi '));
     // Gecikme payından sonra yakın termin aynı cümlede; genel görünümün ayrıntısı hemen ardından (yanıtın sonunda değil).
     assert.equal(paragraphs[0], "Açık **1** görevin **1'i** (**%100**) gecikmiş durumda. 【R1】");
     assert.equal(paragraphs[1], "Sorumlusu olduğunuz toplam **1** görev bulunuyor (ölçüt: Termin: 28 Eylül 2026 – 4 Ekim 2026); bunların hiçbiri tamamlanmış ya da yedi gün içinde terminli değil. 【R1】",

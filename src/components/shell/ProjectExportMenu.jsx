@@ -8,20 +8,9 @@ import {
   buildProjectWorkbook,
   safeExportName
 } from '../../lib/exportProjectData';
+import { downloadFile } from '../../lib/downloadFile.js';
 import { useDismissableMenu } from '../../hooks/useDismissableMenu.js';
 import { XLSX_CONTENT_TYPE } from '../../lib/xlsx/xlsxWorkbook';
-
-function download(content, filename, type) {
-  const blob = new Blob([content], { type });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
-}
 
 export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = [], people = [], oldTasks = null }) {
   const baseName = safeExportName(project?.name || 'MERGEN_Rota_Portfoy');
@@ -123,17 +112,17 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
   };
 
   const produce = {
-    excel: () => download(
+    excel: () => downloadFile(
       buildProjectWorkbook(payload),
       `${baseName}_Raporu.xlsx`,
       XLSX_CONTENT_TYPE
     ),
-    'csv-bundle': () => download(
+    'csv-bundle': () => downloadFile(
       buildProjectCsvBundle(payload, { baseName }),
       `${baseName}_CSV.zip`,
       'application/zip'
     ),
-    csv: () => download(
+    csv: () => downloadFile(
       `﻿${buildProjectCsv(payload)}`,
       `${baseName}_Gorevler.csv`,
       'text/csv;charset=utf-8'

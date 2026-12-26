@@ -779,7 +779,7 @@ function comparisonSentences(finding, locale) {
 export function findingScope(finding, locale = 'tr') {
   const filters = finding.filters || {};
   const parts = [filters.assignee === 'me' ? (en(locale) ? 'your work' : 'kendi işleriniz')
-    : filters.assignee === 'team' ? (TEAM_WORK[filters.teamLevel] || ['ekibinizin işleri', "your team's work"])[en(locale) ? 1 : 0]
+    : filters.assignee === 'team' ? (TEAM_WORK[filters.teamLevel] || TEAM_WORK.team)[en(locale) ? 1 : 0]
     : filters.person && filters.person !== 'Seçilen kişi' ? filters.person : null,
     filters.projectId ? filters.project : null,
     filters.priorities?.length ? (en(locale) ? 'priority: ' : 'öncelik: ') + filters.priorities.map((priority) =>
@@ -1341,6 +1341,12 @@ function gIntroSentences(findings, locale) {
   return out;
 }
 
+/** Bir öncelik: konusu ve gerekçesi ayrı parçalardır; kapanış cümlesi ikisini metni ayrıştırmadan bağlar. */
+const priority = (finding, subject, reason) => ({ finding, subject, reason });
+
+/** Sunucunun kendi adı cümle içine girerken ilk harfi küçülür (veri adları değiştirilmez). */
+const lowerInitial = (text, locale) => `${text.charAt(0).toLocaleLowerCase(en(locale) ? 'en-US' : 'tr-TR')}${text.slice(1)}`;
+
 function priorityItems(findings, locale, said, { scopeStated = true } = {}) {
   const items = [];
   // Aşama G: gecikmiş kilometre taşı yönetim açısından en öncelikli dikkat noktasıdır (adı ve gecikme günü doğrulanmış olgudur).
@@ -1349,18 +1355,18 @@ function priorityItems(findings, locale, said, { scopeStated = true } = {}) {
     // Adaş kilometre taşı öncelikte de proje adıyla ayrılır.
     const project = worst.place ? [', ', s(worst.place)] : [];
     const worstBind = taskRowBind(status.refs?.list, status.refs?.worst);
-    items.push({ finding: status, parts: en(locale) ? [s(worst.title, worstBind), ' — an overdue milestone (', s(formatCount(worst.days, locale)), worst.days === 1 ? ' day' : ' days', ...project, ')']
-      : [s(worst.title, worstBind), ' — gecikmiş kilometre taşı (', s(formatCount(worst.days, locale)), ' gün', ...project, ')'] });
+    items.push(priority(status, [s(worst.title, worstBind)], en(locale) ? ['an overdue milestone (', s(formatCount(worst.days, locale)), worst.days === 1 ? ' day' : ' days', ...project, ')']
+      : ['gecikmiş kilometre taşı (', s(formatCount(worst.days, locale)), ' gün', ...project, ')']));
   }
   const level = findings.find((item) => item.kind === 'levelComparison');
   const levelTop = level ? level.layers.filter((layer) => layer.open > 0 && layer.overdue > 0)
     .reduce((top, layer) => (!top || compareRatio(layer.overdue, layer.open, top.overdue, top.open) > 0 ? layer : top), null) : null;
   if (levelTop && level.layers.filter((layer) => layer.open > 0 && compareRatio(layer.overdue, layer.open, levelTop.overdue, levelTop.open) === 0).length === 1) {
     // Kişi ya da proje adı veridir (biçimlenmemiş veri parçası); sunucunun kapsam adı sunucu metnidir.
-    const label = ['person', 'project'].includes(levelTop.type) ? s(levelTop.name) : layerLabel(levelTop, locale);
+    const label = ['person', 'project'].includes(levelTop.type) ? s(levelTop.name) : lowerInitial(layerLabel(levelTop, locale), locale);
     const topShare = sharePercent(levelTop.overdue, levelTop.open);
-    items.push({ finding: level, parts: en(locale) ? [label, ' — the scope with the highest overdue share (', s(formatPercent(topShare, locale), layerRate(levelTop, topShare, locale)), ')']
-      : [label, ' — açık işlerde gecikme oranının en yüksek olduğu kapsam (', s(formatPercent(topShare, locale), layerRate(levelTop, topShare, locale)), ')'] });
+    items.push(priority(level, [label], [en(locale) ? 'the scope with the highest overdue share (' : 'açık işlerde gecikme oranının en yüksek olduğu kapsam (',
+      s(formatPercent(topShare, locale), layerRate(levelTop, topShare, locale)), ')']));
   }
   // Aşama G: en uzun geciken görev zaten gecikmiş kilometre taşı olarak yazıldıysa ikinci kez öncelik olmaz.
   // Aynılık görev kimliğiyle (yoksa başlık + proje kimliğiyle) belirlenir: aynı adlı başka bir gecikmiş görev öncelikten düşmez.
@@ -1372,7 +1378,7 @@ function priorityItems(findings, locale, said, { scopeStated = true } = {}) {
   for (const longest of longestItems) {
     // Adaş görevlerde gün ve proje ayırt edicidir; gövdede söylenmiş olsalar da sonuçta korunurlar.
     const detail = said(longest) && !longest.duplicateTitle ? [] : [' (', s(formatCount(longest.metrics.days, locale)), en(locale) ? ' days' : ' gün', ...(longest.project ? [', ', s(longest.project)] : []), ')'];
-    items.push({ finding: longest, parts: [s(longest.entity.name, taskRowBind(longest.refs?.list, longest.refs?.row)), en(locale) ? ' — the longest-overdue task' : ' — en uzun süredir geciken görev', ...detail] });
+    items.push(priority(longest, [s(longest.entity.name, taskRowBind(longest.refs?.list, longest.refs?.row))], [en(locale) ? 'the longest-overdue task' : 'en uzun süredir geciken görev', ...detail]));
   }
   // Aşama G: kişinin en çok açık işi taşıması bir öncelik gerekçesi değildir (görev adedi emek ya da kapasite değildir).
   const attentions = findings.filter((item) => item.kind === 'attentionLeader');
@@ -1382,9 +1388,9 @@ function priorityItems(findings, locale, said, { scopeStated = true } = {}) {
   if (lateProjects) {
     const tied = lateProjects.metrics.tied > 1;
     const names = joinParts(lateProjects.names.map((name, index) => [s(name, rowEntity(lateProjects.refs?.rows?.[index]))]), locale);
-    items.push({ finding: lateProjects, parts: en(locale)
-      ? ['Overdue work in ', ...names, tied ? ' — the projects with the most overdue work' : ' — the project with the most overdue work']
-      : [...names, tied ? ' projelerindeki gecikmeler — en çok gecikmiş işi olan projeler' : ' projesindeki gecikmeler — en çok gecikmiş işi olan proje'] });
+    items.push(en(locale)
+      ? priority(lateProjects, ['overdue work in ', ...names], [tied ? 'the projects with the most overdue work' : 'the project with the most overdue work'])
+      : priority(lateProjects, [...names, tied ? ' projelerindeki gecikmeler' : ' projesindeki gecikmeler'], [tied ? 'en çok gecikmiş işi olan projeler' : 'en çok gecikmiş işi olan proje']));
   }
   const focus = attention || (!lateProjects && findings.find((item) => item.kind === 'openWorkLeader' && item.entity.type !== 'person'));
   for (const selected of attentions.length ? attentions : focus ? [focus] : []) {
@@ -1393,11 +1399,12 @@ function priorityItems(findings, locale, said, { scopeStated = true } = {}) {
     const org = ORG_WORDS[focus.entity.type];
     const leader = focus.kind === 'attentionLeader';
     const open = focus.kind === 'openWorkLeader';
-    items.push({ finding: focus, parts: en(locale)
-      ? [project ? 'Open work in ' : org ? `Open work in the ${org.en} ` : 'Open work assigned to ', s(focus.entity.name, rowEntity(focus.refs?.row)), leader ? ' — where the indicators are highest together' : open ? ' — with the most open tasks' : ' — where the overdue work is concentrated']
-      : [s(focus.entity.name, rowEntity(focus.refs?.row)), project ? ' projesindeki ' : org ? ` ${org.inside} ` : ' üzerindeki ',
-        leader ? 'açık işler — göstergelerin birlikte en yüksek olduğu ' : open ? 'açık işler — en çok açık işin bulunduğu ' : 'gecikmeler — gecikmiş işlerin toplandığı ',
-        project ? 'proje' : org ? org.noun : 'kişi'] });
+    const name = s(focus.entity.name, rowEntity(focus.refs?.row));
+    items.push(en(locale)
+      ? priority(focus, [project ? 'open work in ' : org ? `open work in the ${org.en} ` : 'open work assigned to ', name],
+        [leader ? 'where the indicators are highest together' : open ? 'with the most open tasks' : 'where the overdue work is concentrated'])
+      : priority(focus, [name, project ? ' projesindeki ' : org ? ` ${org.inside} ` : ' üzerindeki ', leader || open ? 'açık işler' : 'gecikmeler'],
+        [leader ? 'göstergelerin birlikte en yüksek olduğu ' : open ? 'en çok açık işin bulunduğu ' : 'gecikmiş işlerin toplandığı ', project ? 'proje' : org ? org.noun : 'kişi']));
   }
   // Gecikmiş işin payı (en uzun gecikme yoksa): açık işlerin ne kadarının geciktiği.
   // Gövde aynı kanıtın açık ve gecikmiş sayısını zaten söylediyse pay öncelik olarak yinelenmez.
@@ -1408,9 +1415,9 @@ function priorityItems(findings, locale, said, { scopeStated = true } = {}) {
     const openBind = factTaskBind(share.refs?.open, { locale });
     const rateBind = share.refs ? calcBind({ numerator: factOperand(share.refs.overdue, tr(locale, 'Gecikmiş görev', 'Overdue tasks')), denominator: factOperand(share.refs.open, tr(locale, 'Açık görev', 'Open tasks')),
       shown: percent, title: tr(locale, 'Açık işlerde gecikme oranı', 'Overdue share of open work'), tone: 'overdue' }) : null;
-    items.push({ finding: share, parts: en(locale)
-      ? ['Overdue work — ', s(formatCount(overdue, locale), lateBind), ' of the ', s(formatCount(open, locale), openBind), ' open tasks (', s(formatPercent(percent, locale), rateBind), ') are overdue']
-      : ['Gecikmiş işler — açık ', s(formatCount(open, locale), openBind), ' görevin ', s(possessiveCount(overdue, locale), lateBind), ' (', s(formatPercent(percent, locale), rateBind), ') gecikmiş'] });
+    items.push(priority(share, [en(locale) ? 'overdue work' : 'gecikmiş işler'], en(locale)
+      ? [s(formatCount(overdue, locale), lateBind), ' of the ', s(formatCount(open, locale), openBind), ' open tasks (', s(formatPercent(percent, locale), rateBind), ') are overdue']
+      : ['açık ', s(formatCount(open, locale), openBind), ' görevin ', s(possessiveCount(overdue, locale), lateBind), ' (', s(formatPercent(percent, locale), rateBind), ') gecikmiş']));
   }
   // İki PROJENİN karşılaştırmasında gecikmiş işi daha fazla olan proje (fark varsa). Kişiler için yazılmaz: sayı farkı bir
   // kişiyi işaret eden yargı değildir (ilişki ≠ suçlama).
@@ -1421,34 +1428,48 @@ function priorityItems(findings, locale, said, { scopeStated = true } = {}) {
     const repeated = said({ kind: 'subjectOverdue', evidenceIds: [compared.evidenceIds[index]] });
     const lateFact = compared.refs?.facts?.overdue?.[index];
     const count = repeated ? [] : [' (', s(formatCount(compared.metrics.overdue[index], locale), lateFact ? factTaskBind(lateFact, { locale, scope: compared.subjects[index].name }) : null), en(locale) ? ' overdue tasks)' : ' gecikmiş görev)'];
-    items.push({ finding: compared, parts: en(locale)
-      ? [s(compared.subjects[index].name), ' — the project with more overdue work', ...count]
-      : [s(compared.subjects[index].name), ' — gecikmiş işi daha fazla olan proje', ...count] });
+    items.push(priority(compared, [s(compared.subjects[index].name)], [en(locale) ? 'the project with more overdue work' : 'gecikmiş işi daha fazla olan proje', ...count]));
   }
   for (const nearest of findings.filter((item) => item.kind === 'nearestDelivery').sort((a, b) => a.metrics.due.localeCompare(b.metrics.due))) {
     const date = s(formatFactDay(nearest.metrics.due, locale));
-    items.push({ finding: nearest, parts: en(locale)
-      ? (nearest.metrics.sole ? [s(nearest.entity.name, taskRowBind(nearest.refs?.list, nearest.refs?.row)), ' — the nearest delivery (', date, ')'] : [date, ' — the nearest due date (including ', s(nearest.entity.name, taskRowBind(nearest.refs?.list, nearest.refs?.row)), ')'])
-      : (nearest.metrics.sole ? [s(nearest.entity.name, taskRowBind(nearest.refs?.list, nearest.refs?.row)), ' — en yakın teslim (', date, ')'] : [date, ' — en yakın teslim tarihi (', s(nearest.entity.name, taskRowBind(nearest.refs?.list, nearest.refs?.row)), ' dahil)']) });
+    const task = s(nearest.entity.name, taskRowBind(nearest.refs?.list, nearest.refs?.row));
+    items.push(nearest.metrics.sole ? priority(nearest, [task], [en(locale) ? 'the nearest delivery (' : 'en yakın teslim (', date, ')'])
+      : priority(nearest, en(locale) ? ['work due ', date] : [date, ' terminli işler'], en(locale) ? ['the nearest due date (including ', task, ')'] : ['en yakın teslim tarihi (', task, ' dahil)']));
   }
-  // Ortak kapsam girişte söylendiyse öncelik satırları etiketsizdir; karışık kapsamda her satır kendi kapsamını taşır (sahip
-  // kapsamında doğal biçimde: "Bölümünüzde: …").
-  // Ortak kapsam yalnızca giriş onu gerçekten söylediyse satırlardan düşer (girişsiz öncelik kapsamını kendisi taşır).
+  // Ortak kapsam girişte söylendiyse gerekçe etiketsizdir; karışık kapsamda her gerekçe kendi kapsamını taşır (sahip kapsamında doğal
+  // biçimde: "bölümünüzde en uzun süredir geciken görev"). Girişsiz öncelik kapsamını her zaman kendisi taşır.
   const shared = scopeStated && sharedScopeLead(findings, locale);
   return items.slice(0, FINDING_LIMITS.maxPriorities).map((item) => {
-    const scope = shared ? null : findingScope(item.finding, locale);
-    if (!scope) return item;
-    const filters = item.finding.filters || {};
-    const place = ownerPlace(filters, locale);
-    if (place) return { ...item, parts: [place, ': ', ...item.parts] };
-    // Aşama G: sahip kapsamı + dönem doğal yer adıyla yazılır ("Kendi işlerinizde (9 Kasım 2026 – 8 Aralık 2026): …"), etiket dizisiyle değil.
-    const windowed = ownerPlace({ ...filters, dateFrom: null, dateTo: null }, locale);
-    if (windowed && (filters.dateFrom || filters.dateTo) && !filters.projectId && filters.personSicil == null && !filters.priorities?.length) {
-      const span = [filters.dateFrom ? formatFactDay(filters.dateFrom, locale) : '…', filters.dateTo ? formatFactDay(filters.dateTo, locale) : '…'].join(' – ');
-      return { ...item, parts: [windowed, ' (', s(span), '): ', ...item.parts] };
-    }
-    return { ...item, parts: [s(scope), ': ', ...item.parts] };
+    const scope = shared ? null : priorityScope(item.finding, locale);
+    return scope ? { ...item, reason: [...scope, ...item.reason] } : item;
   });
+}
+
+/** Önceliğin kapsamı, gerekçenin başında okunacak biçimde; kapsam yoksa `null`. */
+function priorityScope(finding, locale) {
+  const scope = findingScope(finding, locale);
+  if (!scope) return null;
+  const filters = finding.filters || {};
+  // Sahip kapsamı + dönem doğal yer adıyla yazılır ("kendi işlerinizde (9 Kasım 2026 – 8 Aralık 2026) …"), etiket dizisiyle değil.
+  const place = ownerPlace({ ...filters, dateFrom: null, dateTo: null }, locale);
+  if (!place && scope === filters.project) return en(locale) ? ['in the ', s(scope), ' project, '] : [s(scope), ' projesinde '];
+  if (!place && scope === filters.person) return en(locale) ? ['in ', s(scope), "'s work, "] : [s(scope), ' sorumluluğundaki işlerde '];
+  if (!place) return en(locale) ? ['within ', s(scope), ', '] : [s(scope), ' kapsamında '];
+  const span = filters.dateFrom || filters.dateTo ? [' (', s([filters.dateFrom, filters.dateTo].map((day) => (day ? formatFactDay(day, locale) : '…')).join(' – ')), ')'] : [];
+  return [lowerInitial(place, locale), ...span, en(locale) ? ', ' : ' '];
+}
+
+/** Kapanışın bağlaçları: tek öncelik ya da ilk öncelik, aradakiler ve son öncelik. Sıra dışında bir şey söylemez. */
+const PRIORITY_FRAMES = Object.freeze({
+  tr: Object.freeze({ only: ['İlk bakılacak konu ', ': '], first: ['Öncelik listesinin başında ', ' var: '], next: ['Ardından ', ' geliyor: '], last: ['Bunu ', ' izliyor: '] }),
+  en: Object.freeze({ only: ['The first thing to look at is ', ': '], first: ['At the top of the priority list is ', ': '], next: ['Next comes ', ': '], last: ['Last comes ', ': '] })
+});
+
+/** Önceliğin cümlesi: "Ardından **X** geliyor: en yakın teslim (**28 Aralık 2026**)." Konu ve gerekçe doğrulanmış bulgudur. */
+function prioritySentence({ subject, reason }, index, count, locale) {
+  const frames = PRIORITY_FRAMES[en(locale) ? 'en' : 'tr'];
+  const [before, between] = count === 1 ? frames.only : index === 0 ? frames.first : index > 1 && index === count - 1 ? frames.last : frames.next;
+  return factSentence([before, ...subject, between, ...reason, '.']);
 }
 
 const evidenceOrder = (left, right) => Number(String(left).replace(/\D/g, '')) - Number(String(right).replace(/\D/g, '')) || String(left).localeCompare(String(right));
@@ -1516,15 +1537,13 @@ export function synthesisNarrative(findings, { locale = 'tr', detail = 'balanced
   // Kısa yanıt da kapanır: yalnızca en önemli tek öncelikle.
   const scopeStated = sentences.length > 0;
   const items = short ? priorityItems(findings, locale, said, { scopeStated }).slice(0, 1) : priorityItems(findings, locale, said, { scopeStated });
-  // Sonuç, taranabilir numaralı bir öncelik listesidir ("konu — gerekçe"); her madde kendi kanıtını taşır.
-  // Tek kanıtlı öncelik de sonuçtur (dolgu değildir): "Öne çıkan konu" satırı olarak yazılır.
+  // Sonuç, önceliklerin sırasıyla ve gerekçesiyle yazıldığı kısa bir paragraftır; her cümle kendi kanıtını taşır. Tek kanıtlı
+  // öncelik de sonuçtur (dolgu değildir).
   let conclusion = null;
   if (items.length >= 1) {
-    const built = items.map((item) => Object.freeze({ ...factSentence(item.parts), evidenceIds: Object.freeze(evidenceOf([item])) }));
-    const heading = items.length === 1 ? (en(locale) ? 'Key point' : 'Öne çıkan konu') : (en(locale) ? 'Priorities' : 'Öncelikli konular');
-    conclusion = Object.freeze({ heading, items: Object.freeze(built),
-      markdown: `**${heading}**\n\n${built.map((item, index) => `${index + 1}. ${item.markdown}`).join('\n')}`,
-      plain: `${heading}: ${built.map((item) => item.plain).join('; ')}`, evidenceIds: Object.freeze(evidenceOf(items)) });
+    const built = items.map((item, index) => Object.freeze({ ...prioritySentence(item, index, items.length, locale), evidenceIds: Object.freeze(evidenceOf([item])) }));
+    conclusion = Object.freeze({ items: Object.freeze(built), markdown: built.map((item) => item.markdown).join(' '),
+      plain: built.map((item) => item.plain).join(' '), evidenceIds: Object.freeze(evidenceOf(items)) });
   }
   return Object.freeze({ intro, conclusion });
 }
@@ -1542,7 +1561,7 @@ export function aspectTitle(focus, locale = 'tr') {
   const name = ASPECTS[focus]?.[en(locale) ? 1 : 0];
   return name ? `${name.charAt(0).toLocaleUpperCase(en(locale) ? 'en-US' : 'tr-TR')}${name.slice(1)}` : null;
 }
-const TEAM_WORK = Object.freeze({ unit: ['biriminizin işleri', "your unit's work"], department: ['bölümünüzün işleri', "your department's work"],
+const TEAM_WORK = Object.freeze({ team: ['ekibinizin işleri', "your team's work"], unit: ['biriminizin işleri', "your unit's work"], department: ['bölümünüzün işleri', "your department's work"],
   directorate: ['direktörlüğünüzün işleri', "your directorate's work"] });
 
 /**
@@ -1552,22 +1571,22 @@ const TEAM_WORK = Object.freeze({ unit: ['biriminizin işleri', "your unit's wor
 export function framingSentence({ scope, level = null, focus = [], projects = [], people = [], withSelf = false, within = false, locale = 'tr' } = {}) {
   const lang = en(locale) ? 1 : 0;
   const join = (names) => names.flatMap((name, index) => [...(index ? [index === names.length - 1 ? (lang ? ' and ' : ' ve ') : ', '] : []), s(name)]);
-  const owner = scope === 'self' ? [lang ? 'your own work' : 'kendi işleriniz']
-    : scope === 'team' ? [(TEAM_WORK[level] || ['ekibinizin işleri', "your team's work"])[lang]]
+  const owner = scope === 'self' ? [lang ? 'your own work' : within ? 'işlerinizi' : 'kendi işlerinizi']
+    : scope === 'team' ? [lang ? (TEAM_WORK[level] || TEAM_WORK.team)[1] : `${(TEAM_WORK[level] || TEAM_WORK.team)[0]}ni`]
       // İki özne adıyla değil sayısıyla anılır: gövdenin gösterdiği özne sırası (takipteki "ilki") çerçeveyle çelişmez.
-      : ['project', 'projects'].includes(scope) && projects.length > 1 ? [lang ? 'the work in the two projects' : 'iki projedeki işler']
-        : ['project', 'projects'].includes(scope) && projects.length ? (lang ? ['the work in ', ...join(projects)] : [...join(projects), ' projesindeki işler'])
-        : scope === 'projects' ? [lang ? 'the work in the projects you can see' : 'erişebildiğiniz projelerdeki işler']
-          : scope === 'person' && (people.length > 1 || withSelf) ? [lang ? "the two people's work" : 'iki kişinin işleri']
-            : scope === 'person' && people.length ? (lang ? [...join(people), "'s work"] : [...join(people), ' sorumluluğundaki işler'])
-            : scope === 'all' ? [lang ? 'all the work you can see' : 'görebildiğiniz bütün işler'] : null;
+      : ['project', 'projects'].includes(scope) && projects.length > 1 ? [lang ? 'the work in the two projects' : 'iki projedeki işleri']
+        : ['project', 'projects'].includes(scope) && projects.length ? (lang ? ['the work in ', ...join(projects)] : [...join(projects), ' projesindeki işleri'])
+        : scope === 'projects' ? [lang ? 'the work in the projects you can see' : 'erişebildiğiniz projelerdeki işleri']
+          : scope === 'person' && (people.length > 1 || withSelf) ? [lang ? "the two people's work" : 'iki kişinin işlerini']
+            : scope === 'person' && people.length ? (lang ? [...join(people), "'s work"] : [...join(people), ' sorumluluğundaki işleri'])
+            : scope === 'all' ? [lang ? 'all the work you can see' : 'görebildiğiniz bütün işleri'] : null;
   const aspects = [...new Set(focus)].map((item) => ASPECTS[item]?.[lang]).filter(Boolean);
   if (!owner || !aspects.length) return null;
   const listed = aspects.flatMap((item, index) => [...(index ? [index === aspects.length - 1 ? (lang ? ' and ' : ' ve ') : ', '] : []), item]);
   const compared = !within && projects.length > 1 || people.length > 1 || withSelf;
-  if (within && projects.length) owner?.push(lang ? " within " : " · proje: ", ...join(projects));
-  return factSentence(lang ? ['Below, ', ...owner, compared ? ' is compared by ' : ' is summarised by ', ...listed, '.']
-    : ['Aşağıda ', ...owner, ' ', ...listed, compared ? ' açısından karşılaştırılıyor.' : ' açısından özetleniyor.']);
+  if (within && projects.length) owner.splice(0, owner.length, ...(lang ? [...owner, ' within ', ...join(projects)] : [...join(projects), ' projesindeki ', ...owner]));
+  return factSentence(lang ? ['Here is how ', ...owner, compared ? ' compares in terms of ' : ' looks in terms of ', ...listed, '.']
+    : [...owner, ' ', ...listed, compared ? ' açısından karşılaştırdım.' : ' açısından özetledim.']);
 }
 
 const NEXT_STEPS = Object.freeze({

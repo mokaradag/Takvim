@@ -13,11 +13,13 @@ import { AnchoredPopover } from '../../../components/AnchoredPopover.jsx';
 import { AssistantMark } from '../../../components/AssistantMark.jsx';
 import { EvidenceCardActionsContext } from './EvidenceCard.jsx';
 import { AssistantComposer } from './AssistantComposer.jsx';
+import { ConversationExport } from './ConversationExport.jsx';
 import { AssistantConversationList } from './AssistantConversationList.jsx';
 import { AssistantThread, FAILURE_ACTION_LABELS } from './AssistantThread.jsx';
 import { AssistantQuestions, AssistantWelcome, useAssistantWelcome } from './AssistantWelcome.jsx';
 import { createAssistantController, retryableTurnKey } from './assistantController.js';
 import { assistantEnabledInDocument } from './assistantInteraction.js';
+import { useDockClearance } from './useDockClearance.js';
 import { assistantFailureView, DEMO_NOTICE, effectiveAssistantSource, readinessNotice, rotaDataAvailability } from './assistantPresentation.js';
 
 /**
@@ -335,6 +337,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   }), []);
 
   useKeyboardInset(panelRef, open);
+  useDockClearance(panelRef, open && !page);
 
   // İlk açılışta yalnızca yerel taslağa izin ver. Kaynak ve gönderim hazırlık sonucunu bekler.
   // Geçmiş isteği oturumu reddettiğinde hazırlık yanıtı daha önce veya daha sonra gelebilir.
@@ -423,6 +426,8 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const capacityNotice = capacityFull ? assistantFailureView({ code: 'CONFLICT', reason: 'CONVERSATION_FULL' }) : null;
   const title = active.id ? active.title : ASSISTANT_DEFAULT_TITLE;
   const historyColumn = ready && historyFits && historyShown;
+  // Bilgin hazırlanırken sütunun yeri boş durur: hazır olunca karşılama yana kaymaz.
+  const historyPlace = drafting && state.status !== 'error' && historyFits && historyShown;
   const announcement = state.announcement ? `${state.announcement.text}${state.announcement.id % 2 ? '\u200b' : ''}` : '';
 
   const focusInput = () => {
@@ -557,6 +562,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
       role={page ? 'main' : 'complementary'}
       aria-labelledby={titleId}
     >
+      {historyPlace && <div className="rota-assistant-side" aria-hidden="true" />}
       {historyColumn && (
         <aside className="rota-assistant-side" aria-label="Geçmiş konuşmalar">
           <button type="button" className="rota-assistant-new" onClick={() => runAction('new-conversation')}>
@@ -579,7 +585,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
               <Icons.PanelLeft size={17} aria-hidden="true" />
             </button>
           )}
-          <h2 id={titleId} ref={headingRef} tabIndex={-1} className={historyColumn ? 'sr-only' : undefined}>
+          <h2 id={titleId} ref={headingRef} tabIndex={-1} className={historyColumn || historyPlace ? 'sr-only' : undefined}>
             <span className="sr-only">Bilgin{actual ? ': ' : ''}</span>
             {ready && !historyColumn ? (
               <button
@@ -603,6 +609,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
                 <Icons.MessagePlus size={16} aria-hidden="true" />
               </button>
             )}
+            {actual && !welcoming && <ConversationExport title={title} turns={active.turns} busy={generating} />}
             {dockable && (
               <button
                 type="button"

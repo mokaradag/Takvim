@@ -583,7 +583,7 @@ taslak, kaydırma ve süren yanıt korunur, istek yinelenmez.
 - Sayfada çalışılan görünüm kapanmaz, gizlenir. Kenar çubuğundan bir sayfaya geçmek Bilgin'i bırakır ve görünüm kaldığı
   yerden döner; süren yanıt durmaz.
 - Dok en az 1240 piksel genişliğindeki çalışma alanında içeriği daraltarak yanında durur (400–560 piksel), daha dar pencerede içeriğin
-  üstünde açılır. Sayfalar arasında gezinirken açık kalır; Esc kapatır.
+  üstünde açılır; klavye odağı altındaki bir denetime gelince kenara çekilir. Sayfalar arasında gezinirken açık kalır; Esc kapatır.
 - 760 piksel ve altında Bilgin her zaman sayfadır.
 
 ### Bilgin karşılaması
@@ -594,15 +594,19 @@ göndermez.
 
 | Düzey | Nereden anlaşılır | Taş | Cümle ve sorular |
 | --- | --- | --- | --- |
-| Çalışan | Yönetim kapsamı yoktur | Önümüzdeki yedi gün, kendi teslimleri | Teslimleri ve gecikenleri |
-| Ekip lideri | Yönetim kapsamı tek birimdedir | Yedi gün, ekibinin teslimleri | En yoğun gün, geciken işler, kişilere göre dağılım |
-| Müdür | Kapsam birden çok birime yayılır ya da kişinin birimi yoktur | Yedi gün, müdürlüğünün teslimleri | Birim karşılaştırması, iş yükü |
-| Direktör | Kapsam birden çok müdürlüğe yayılır ya da kişinin müdürlüğü yoktur | Yedi hafta, kilometre taşları | Planının gerisindeki projeler |
-| Sektör başkanı | Unvan, birden çok direktörlük ya da direktörlüğü olmayan yönetici | Yedi hafta, kilometre taşları | Gecikmenin en çok toplandığı direktörlük |
+| Çalışan | Yönettiği personel yoktur | Önümüzdeki yedi gün, kendi teslimleri | Teslimleri ve gecikenleri |
+| Ekip lideri | `birim_yonetici_sicil` | Yedi gün, ekibinin teslimleri | Geciken işler, kişilere göre dağılım |
+| Müdür | `mudurluk_yonetici_sicil` | Yedi gün, müdürlüğünün teslimleri | Birim karşılaştırması, iş yükü |
+| Direktör | `direktorluk_yonetici_sicil` | Yedi hafta, kilometre taşları | Geciken projeler ve kilometre taşları |
+| Sektör başkanı | Unvanı tam olarak **Genel Müdür Yardımcısı ve Sektör Başkanı** | Yedi hafta, kilometre taşları | Müdürlük karşılaştırması, geciken projeler ve kilometre taşları |
 
-- Sektör başkanlığı veritabanında rol olarak **tutulmaz**; yukarıdaki kurumsal bilgilerden anlaşılır
-  (`assistantWelcome.js · assistantLevel`). Düzey yalnız hangi özetin gösterileceğini seçer: yetki vermez, veri açmaz,
-  sunucuya bildirilmez. Yanıtın kapsamına yine sunucu karar verir.
+- Kademe, İK kaydındaki yönetici sütunlarından kurulan `MR_V_ExecutiveScope.ScopeType` ile sunucuda belirlenir ve anlık görüntüde
+  `managementLevels` olarak gelir. Birden çok kademe yöneten kişi en üstündekini görür. İK kaydında sektörün yönetici sütunu
+  yoktur; bu yüzden sektör başkanı, rehberdeki `unvan` alanının **tam eşitliğiyle** tanınır.
+- Düzey yalnız hangi özetin gösterileceğini seçer (`assistantWelcome.js · assistantLevel`): yetki vermez, veri açmaz,
+  yanıtın kapsamına yine sunucu karar verir. Astı olmayan yönetici çalışan karşılamasını görür.
+- Sayfa açıldığında kurumsal yedigen çizilir, dönerken yüzleri dolar ve taşa dönüşür. Açılış sayfanın ömründe bir kez oynar;
+  sonraki karşılamalarda taş kısa bir hareketle yerleşir. Hareketi azaltma tercihinde taş yerinde gelir.
 - Ana sayfa odağı da dikkate alınır: **İşlerim** her düzeyde kişinin kendi işlerini, **Projeler** proje özetini gösterir.
 - Yalnız kısmen görülebilen ya da geçmişi yüklenmemiş proje için hüküm verilmez; cümle "Kayıtları tam olan … proje" der.
 - Genel sohbet seçiliyken ya da Rota verisi kullanılamıyorken taş sayı taşımaz ve cümle Rota verisi iddia etmez.
@@ -627,9 +631,29 @@ Karakter sayacı sınıra yaklaşınca görünür. Taslak yer, tema ve sayfa de�
 - Kartta sunucunun güvenli künyesi bulunur: tür, veri zamanı, kapsam ve kısaltma notu, öne çıkan değerler. Kayıt içeriği,
   sorgu ve araç adı gösterilmez.
 - Yanıt beklenirken sunucunun bildirdiği evre ve geçen süre tek satırda yazar. Yüzde, tahmini süre ve düşünme metni
-  gösterilmez. Metin akarken okur yukarı kaydırdıysa görünüm yerinde kalır; **En yeni** düğmesi sona götürür.
+  gösterilmez.
+- Yeni yanıt gelirken görünüm kendiliğinden sona iner. Okur yukarı yöneldiyse (tekerlek, dokunma, klavye) ya da konuşmadaki bir denetimi kullandıysa
+  yerinde kalır; **En yeni** düğmesi, sona dönmek ya da yeni soru izlemeyi sürdürür (`useConversationFollow`).
+- Genel sohbet metni harf harf akar. Rota verisi yanıtı doğrulandıktan sonra bütün gelir ve bölüm bölüm yerleşir; doğrulanmamış
+  metin gösterilmez.
 - Yarım kalan yanıtta yazılan bölüm korunur, altında ne olduğu ve **Yeniden dene** yazar.
 - Grafiklerin tablosu istenince açılır; değerler grafikte zaten yazılıysa ayrı tablo sunulmaz.
+- Doğrulanmış tablonun üstündeki seçim, aynı satırları çubuk, sütun, çizgi, nokta, ısı, takvim ya da süre olarak çizer. Görünüm
+  tarayıcıda tablonun kendi hücrelerinden kurulur: istek gönderilmez, model çağrılmaz. Yalnız verinin taşıdığı görünümler
+  sunulur; en çok 24 satır çizilir ve tablo her zaman altında durur.
+
+### Konuşmayı dışa aktarma
+
+Konuşmanın başlığındaki indirme düğmesi, ekrandaki konuşmayı **Word belgesi** ya da **PDF** olarak verir. Yanıt hazırlanırken ve
+yanıtsız konuşmada kullanılamaz.
+
+- Belge yalnız ekranda zaten bulunan iletilerden, tarayıcıda kurulur; veri isteği gitmez, yeni kayıt okunmaz.
+- Word'de başlık, tarih, sorular, yanıtlar, tablolar ve kaynak künyeleri biçimlidir. Grafikler Word'de **değer tablosu** olarak
+  yazılır.
+- PDF, tarayıcının yazdırma penceresiyle alınır; grafikler çizimiyle, açık temada basılır. Tablolar seçilen görünümle değil,
+  varsayılan görünümleriyle çıkar.
+- Belgenin başında, yanıtların hazırlandıkları andaki görüntüleme yetkisine göre verildiği ve paylaşmadan önce alıcının yetkili
+  olduğundan emin olunması gerektiği yazar.
 
 ## Yapı · iş dağılım ağacı
 

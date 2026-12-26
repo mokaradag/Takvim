@@ -632,20 +632,18 @@ test('adaylı seçim iki kez doğrulanamazsa kalan tek Derin devir kullanılır'
   assert.deepEqual([context.escalation.reason, context.escalation.kind, context.modelRounds], ['VERIFICATION_FAILED', 'plan', 5]);
 });
 
-test('metin süzgeçli eksik liste tek görev seçimine dönüşmez', async t => {
+test('metin süzgeçli kalabalık liste tek görev seçimine dönüşmez; kesin toplam ve baştaki kayıtlar verilir', async t => {
   const stack = stackFor(t);
   const text = 'Okuma görevi';
   const task = stack.db.tasks.find(row => row.TaskId === TASKS.READ_1);
   for (let i = 0; i < 30; i++) stack.db.tasks.push({ ...task, TaskId: randomUUID(), Title: text + ' ' + i });
   const request = { operation: 'list', metrics: ['task.title'], population: { tool: 'rota_task_search', collection: 'tasks' }, filters: { text } };
-  const cut = { type: 'answer', text: '{', finishReason: 'length' };
-  stack.provider.enqueue(nativePlan(request, [{ name: 'rota_task_search', arguments: { text } }]), cut, cut);
+  stack.provider.enqueue(nativePlan(request, [{ name: 'rota_task_search', arguments: { text } }]));
   const answer = doneOf(await sendTurn({ turnId: randomUUID(), mode: 'deep', message: 'Başlığında Okuma görevi geçen tüm görevleri listele.' })).assistantMessage;
-  assert.equal(answer.finishReason, 'grounding_failed');
+  assert.equal(answer.finishReason, 'stop');
   assert.doesNotMatch(answer.content, /Hangi adayı/);
-  assert.ok(stack.provider.calls[1].messages.some(item => item.role === 'tool' && JSON.parse(item.content).totalCount === 32));
-  assert.equal(stack.provider.calls[2].toolChoice, 'none');
-  assert.doesNotMatch(stack.provider.calls[2].messages.at(-1).content, /clarification|izinli aracı çağır/);
+  assert.match(answer.content, /\*\*32\*\*[^\n]*【R\d+】 [^\n]*ilk \d+ tanesi/u);
+  assert.equal(stack.provider.calls.length, 1);
 });
 
 test('bulunmayan tek görev için kesilen seçim kalan araç bütçesini tüketmez', async t => {

@@ -330,7 +330,7 @@ test('dilimden gerçek açıklama odağına geçiş yalnızca açıklama ipucunu
   slice.render();
   t.mock.timers.tick(100);
   slice.render();
-  assert.ok(findElement(slice.output, (item) => item.props?.className === 'rich-tip'));
+  assert.ok(findElement(slice.output, (item) => item.props?.role === 'tooltip'));
   child(slice).props.onPointerDownCapture?.({ pointerType: 'touch' });
   child(slice).props.onClick({ target: { closest: () => null }, currentTarget: {} });
   donut.render();
@@ -343,14 +343,14 @@ test('dilimden gerçek açıklama odağına geçiş yalnızca açıklama ipucunu
   slice.render();
   legend.render();
   assert.equal(document.activeElement, node, 'gerçek odak aktarımı korunur');
-  assert.equal(findElement(slice.output, (item) => item.props?.className === 'rich-tip'), null);
+  assert.equal(findElement(slice.output, (item) => item.props?.role === 'tooltip'), null);
   const portal = findElement(legend.output, (item) => item.props?.role === 'tooltip');
   assert.ok(portal);
   assert.equal(child(legend).props['aria-describedby'], portal.props.id);
   assert.equal(child(slice).props['aria-describedby'], undefined);
   child(legend).props.onKeyDown({ key: 'Escape', preventDefault() {} });
   legend.render();
-  assert.equal(findElement(legend.output, (item) => item.props?.className === 'rich-tip'), null);
+  assert.equal(findElement(legend.output, (item) => item.props?.role === 'tooltip'), null);
   assert.equal(child(legend).props['aria-describedby'], undefined);
   child(legend).props.onBlur();
   legend.render();
@@ -358,7 +358,7 @@ test('dilimden gerçek açıklama odağına geçiş yalnızca açıklama ipucunu
   slice.render(sliceElement().props);
   t.mock.timers.tick(100);
   slice.render();
-  assert.ok(findElement(slice.output, (item) => item.props?.className === 'rich-tip'), 'odak ayrılınca fare ipucu yeni enter olmadan açılır');
+  assert.ok(findElement(slice.output, (item) => item.props?.role === 'tooltip'), 'odak ayrılınca fare ipucu yeni enter olmadan açılır');
   assert.ok(sliceElement().props.children.props.className.includes('is-active'), 'süren fare temasının vurgusu geri gelir');
   slice.unmount(); legend.unmount(); donut.unmount();
 });

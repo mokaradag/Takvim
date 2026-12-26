@@ -467,7 +467,7 @@ test('Ayrıntılı bölümlüdür: sayfa ana hat taşır, her bölüm sunucu ba�
   const headings = (text) => (text.match(/^#### /gm) || []).length;
   // Öncelik kapanışı başlıksız bir paragraftır; başlıklar yalnızca veri bölümlerinindir.
   assert.ok(headings(results.balanced.content) >= 2, `Dengeli çok bölümlü özet başlıklı:\n${results.balanced.content}`);
-  assert.match(results.balanced.content, /Özetle öncelik sırası şöyle: önce /);
+  assert.match(results.balanced.content, /Öncelik listesinin başında .+ var: /);
   assert.ok(headings(results.detailed.content) >= 3, `Ayrıntılı bölüm başlıklı:\n${results.detailed.content}`);
   assert.ok(results.detailed.page.propositions.length > results.balanced.page.propositions.length);
 });
@@ -546,7 +546,7 @@ test('Ayrıntılı düzyazıda başlığı sunucu koyar: modelin yanlış başl�
     const { ask } = phase4eConversation(t, { compose: () => composer((view) => { page = view; return shifted(view); }) });
     const result = await ask({ text: 'projelerimi değerlendir', plan }, { detail: 'detailed' });
     assert.equal(turnLine(logs).context.presentation.server, false, JSON.stringify(turnLine(logs).context.presentation));
-    assert.match(result.answer.content, /\n\nÖzetle öncelik sırası şöyle: önce [^\n]+; (?:ardından|son olarak) [^\n]+\. (?:【R\d+】)+(?:\n\n_Not:[^\n]+)?$/);
+    assert.match(result.answer.content, /\n\nÖncelik listesinin başında [^\n]+ var: [^\n]+\. (?:【R\d+】)+ Ardından [^\n]+ geliyor: [^\n]+\. (?:【R\d+】)+(?:\n\n_Not:[^\n]+)?$/);
     const headings = headingsOf(result.answer.content);
     assert.ok(headings.length >= 2, result.answer.content);
     // Başlıklar ana hattın bölüm sırasıyladır (modelin yazdığı kayık kimlik sırasıyla değil).
@@ -567,13 +567,13 @@ test('Ayrıntılı düzyazıda başlığı sunucu koyar: modelin yanlış başl�
     // Aşama F: iç içe dizilen bölümler sunucuda bölümlerine toplanır (bölüm sırası ilk görünüş, bölüm içi sıra modelin) ve
     // her bölüm kendi başlığıyla açılır; tablo artık başka bölümün başlığı altına düşmez.
     const content = mixed.answer.content;
-    assert.match(content, /\n\nÖzetle öncelik sırası şöyle: önce [^\n]+; (?:ardından|son olarak) [^\n]+\. (?:【R\d+】)+(?:\n\n_Not:[^\n]+)?$/);
+    assert.match(content, /\n\nÖncelik listesinin başında [^\n]+ var: [^\n]+\. (?:【R\d+】)+ Ardından [^\n]+ geliyor: [^\n]+\. (?:【R\d+】)+(?:\n\n_Not:[^\n]+)?$/);
     const headings = headingsOf(content);
     const expected = page.sections.filter((section) => section.title).map((section) => `#### ${page.titles.find((title) => title.id === section.title).text}`);
     assert.deepEqual(headings, expected, content);
     for (const [index, heading] of headings.entries()) {
       const start = content.indexOf(heading);
-      const end = index + 1 < headings.length ? content.indexOf(headings[index + 1]) : content.lastIndexOf('Özetle öncelik sırası şöyle:');
+      const end = index + 1 < headings.length ? content.indexOf(headings[index + 1]) : content.lastIndexOf('Öncelik listesinin başında ');
       assert.match(content.slice(start + heading.length, end), /【R\d+】/, `kanıtsız bölüm: ${heading}`);
       const section = page.sections.find((item) => page.titles.find((title) => title.id === item.title)?.text === heading.slice(5));
       const body = content.slice(start + heading.length, end).replaceAll('**', '').replaceAll('\\', '');

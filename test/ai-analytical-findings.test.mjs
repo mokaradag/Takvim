@@ -183,20 +183,19 @@ test('anlatım: giriş gövdenin sayılarını yinelemez, tek kanıtlı öncelik
   const { findings, intro, conclusion } = analyticalSynthesis(parts, { locale: 'tr' });
   assert.match(intro.markdown, /^Mevcut göstergelere göre yönetim dikkatini en çok \*\*Altyapı\*\* projesi gerektiriyor: gecikmiş, önümüzdeki yedi günde terminli ve açık iş sayılarının üçünde de projeler arasında ilk sırada; gecikmiş \*\*8\*\* görevin \*\*5'i\*\* \(\*\*%63\*\*\) de bu projede toplanıyor\./);
   assert.equal(/\*\*12\*\*|\*\*6\*\*/.test(intro.markdown), false, 'liderin değerleri girişte yinelenmez');
-  // Sonuç taranabilir bir öncelik listesidir: "konu — gerekçe"; her madde kendi kaynağını taşır.
-  assert.match(conclusion.markdown, /^\*\*Öncelikli konular\*\*\n\n1\. \*\*Yük testi\*\* — en uzun süredir geciken görev \(\*\*21\*\* gün, \*\*Altyapı\*\*\)\n2\. /);
+  // Sonuç, sırayla okunan bir paragraftır: konu ve gerekçesi bir cümledir; her cümle kendi kaynağını taşır.
+  assert.match(conclusion.markdown, /^Öncelik listesinin başında \*\*Yük testi\*\* var: en uzun süredir geciken görev \(\*\*21\*\* gün, \*\*Altyapı\*\*\)\. Ardından \*\*Altyapı\*\* .+ geliyor: .+\. Bunu .+ izliyor: .+\.$/);
   assert.deepEqual(conclusion.items.map((item) => item.evidenceIds), [['R2'], ['R1'], ['R3']]);
   assert.deepEqual(conclusion.evidenceIds, ['R1', 'R2', 'R3'], 'kaynaklar sıralı ve yalnızca kullanılan kanıtlar');
   // Kısa yanıt yalnızca en önemli tek öncelikle kapanır.
   assert.deepEqual(synthesisNarrative(findings, { locale: 'tr', detail: 'short' }).conclusion.items.map((item) => [item.markdown, item.evidenceIds]),
-    [['**Yük testi** — en uzun süredir geciken görev (**21** gün, **Altyapı**)', ['R2']]]);
+    [['İlk bakılacak konu **Yük testi**: en uzun süredir geciken görev (**21** gün, **Altyapı**).', ['R2']]]);
   const recalled = synthesisNarrative(findings, { locale: 'tr', said: (item) => item.kind === 'longestOverdue' }).conclusion.markdown;
-  assert.match(recalled, /1\. \*\*Yük testi\*\* — en uzun süredir geciken görev\n/);
+  assert.match(recalled, /^Öncelik listesinin başında \*\*Yük testi\*\* var: en uzun süredir geciken görev\. /);
   assert.equal(recalled.includes('**21**'), false, 'gövdede söylenen gecikme günü sonuçta yinelenmez');
-  // Aşama F: tek kanıtlı öncelik de sonuçtur; liste değil "Öne çıkan konu" satırıdır.
+  // Aşama F: tek kanıtlı öncelik de sonuçtur; tek cümledir.
   const single = synthesisNarrative(findings.filter((item) => item.kind === 'nearestDelivery'), { locale: 'tr' }).conclusion;
-  assert.equal(single.heading, 'Öne çıkan konu');
-  assert.deepEqual(single.items.map((item) => [item.markdown, item.evidenceIds]), [['**Ağ** — en yakın teslim (**1 Ekim 2026**)', ['R3']]]);
+  assert.deepEqual(single.items.map((item) => [item.markdown, item.evidenceIds]), [['İlk bakılacak konu **Ağ**: en yakın teslim (**1 Ekim 2026**).', ['R3']]]);
   assert.ok(synthesisNarrative(findings, { locale: 'en' }).intro.markdown.startsWith('On the current indicators, **Altyapı** needs management attention first'));
 });
 

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate as immediate } from 'node:timers/promises';
 import React from 'react';
-import { findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
+import { expandComponents, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 import { composerMenu } from './helpers/assistantComposerMenu.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
@@ -192,11 +192,13 @@ function openHistory(panel) {
   return findElement(panel.output, (node) => node.type === AssistantConversationList);
 }
 
+const FOOT_PARTS = ['AnswerLine', 'PendingLine'];
+
 /** Yanıtın tek satırlık künyesi; çizilmiyorsa `null`. */
 function answerFoot(props) {
   const output = mountComponent(AssistantTurn, { onRetry() {}, onAction() {}, ...props }).output;
   const foot = findElement(output, (node) => node.type?.name === 'AnswerFoot');
-  return foot && mountComponent(foot.type, foot.props).output;
+  return foot && expandComponents(mountComponent(foot.type, foot.props).output, FOOT_PARTS);
 }
 
 function withDataMode(t, dataMode) {
@@ -1083,7 +1085,7 @@ test('akış metni canlı bölge değildir; tamamlanan yanıt güvenli Markdown 
   const thread = mountComponent(AssistantThread, { conversationKey: 'c', turns: [turn('streaming')], onRetry() {}, onAction() {} }).output;
   assert.equal(findElement(thread, (node) => node.props?.['aria-live'] != null || node.props?.role === 'log'), null);
   const answer = mountComponent(AssistantTurn, { turn: turn('complete'), onRetry() {}, onAction() {} }).output;
-  assert.ok(findElement(answer, (node) => node.type === AssistantMarkdown));
+  assert.ok(findElement(expandComponents(answer, ['AnswerText']), (node) => node.type === AssistantMarkdown));
   const markdown = mountComponent(AssistantMarkdown, { text: 'Yanıt **metni**' }).output;
   assert.equal(markdown.props.className, 'assistant-md');
 });

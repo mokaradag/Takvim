@@ -9,6 +9,7 @@ import { invalidArguments, TOOL_ERROR_CODES, ToolError } from '../toolErrors.js'
 import { describeTaskScope, projectAccess } from './rotaScope.js';
 import { readTaskDetail, readTaskFacts, readTaskNotes, readWbsSelector, TASK_NOTE_CHARS, TEAM_ROSTER_LIMIT } from './rotaToolStore.js';
 import { buildCardPopulation, cardAssignmentsFor } from './cardPopulation.js';
+import { orderRows } from './rowOrder.js';
 import {
   accessExplanation,
   CURSOR_PROPERTY,
@@ -224,11 +225,33 @@ function projectEntity(scope, filters, projects) {
 
 /* ── rota_task_search ─────────────────────────────────────── */
 
+/** Görev satırlarının aracın kendi sıraları dışında sıralanabildiği ölçüler. */
+const taskOrders = (today) => ({
+  'task.targetFinish': (fact) => fact.targetFinish || null,
+  'task.plannedStart': (fact) => fact.plannedStart || null,
+  'task.plannedFinish': (fact) => fact.plannedFinish || null,
+  'task.actualStart': (fact) => fact.actualStart || null,
+  'task.actualFinish': (fact) => fact.actualFinish || null,
+  'task.progressPercent': (fact) => fact.progress ?? null,
+  'task.createdAt': (fact) => fact.createdAt || null,
+  'task.updatedAt': (fact) => fact.updatedAt || null,
+  'task.overdueDays': (fact) => (isOverdue(fact, today) ? overdueDays(fact, today) : null)
+});
+
+/** Grup satırlarının sıralanabildiği ölçüler. */
+const GROUP_ORDERS = Object.freeze({
+  'tasks.total': (group) => group.count,
+  'tasks.open': (group) => group.open,
+  'tasks.overdue': (group) => group.overdue,
+  'tasks.done': (group) => group.done
+});
+
 const taskSearch = {
   name: 'rota_task_search',
   version: 1,
   topic: 'tasks',
   evidenceKind: 'task-list',
+  rowOrders: Object.keys(taskOrders(null)),
   authorization: 'Görev görünürlüğü (anlık görüntüyle aynı): FULL/READ projede bütün görevler, kısmi projede yalnızca yetkili görevler.',
   description: 'Kullanıcının görmeye yetkili olduğu görevleri süzgeçlerle arar. Tek olgu okumasından sıralı ve sayfalı liste ile süzgece uyan KESİN toplam sayıyı döndürür. Sayı sorularında totalCount kullanın; liste yalnızca bir sayfadır.',
   parameters: {
@@ -255,7 +278,8 @@ const taskSearch = {
     const { scope } = await call.authorization();
     // Sorumlu izdüşümü bütün nüfus için değil, yalnızca dönen sayfa için okunur.
     const { facts, projects, assignees } = await loadFilteredFacts(call, scope, filters);
-    const sorted = sortFacts(facts, sort, call.today);
+    const ordering = orderRows(sortFacts(facts, sort, call.today), { limit, order: args.cursor ? null : call.rowOrder, values: taskOrders(call.today) });
+    const sorted = ordering.rows;
     // Sıralı kimlikler nüfus ve sıra kaymasını yakalar; sorumlu izdüşümü yalnız sayfaya uygulanır.
     const anchor = sorted.map((fact) => fact.id);
     const { page, offset, nextCursor } = paginate('rota_task_search', { filters, sort }, sorted, { limit, cursor: args.cursor ?? null, anchor });
@@ -271,7 +295,8 @@ const taskSearch = {
     // anlık görüntü değildir: sayım tam kabul edilmez (yeni okuma bütçesi açılmaz; metni dönmeyen satır okunmuş not sayılmaz).
     const staleNotes = filters.hasDescription && withNotes && pageFacts.some((fact) => !notes.get(fact.id)?.text?.trim());
     const exactTotal = staleNotes ? null : sorted.length;
-    const stableNextCursor = nextCursor;
+    // İmleç aracın kendi sırasına bağlıdır; istekten kurulan sıranın sonraki sayfası okunmaz.
+    const stableNextCursor = ordering.order ? null : nextCursor;
     const descriptor = searchedScope(scope, filters.projectId);
     // Metinle ad çözümü: yalnızca TEK KESİN başlık eşleşmesi görevi çözer. Tek
     // kısmi eşleşme ya da birden çok aday kimlik değildir; sunucu, sayfa
@@ -304,7 +329,8 @@ const taskSearch = {
     const cardAssignments = cardAssignmentsFor(pageFacts, pageAssignees);
     return {
       cardAssignments,
-      ...(rankSort && offset === 0 && next ? { rankingBoundary: {
+      ...(ordering.order ? { rowOrder: ordering.order, ...ordering.boundary(page, 'tasks') } : {}),
+      ...(!ordering.order && rankSort && offset === 0 && next ? { rankingBoundary: {
         collection: 'tasks', metric: `task.${rankSort[0]}`, order: rankSort[1], returnedCount: page.length, nextValue
       } } : {}),
       data: {
@@ -323,7 +349,8 @@ const taskSearch = {
           ...(titleResolution === 'ambiguous' ? { guidance: 'Arama metni tek bir görevi belirlemiyor. Ayrıntı gerekiyorsa {"kind":"clarification","evidence":"<kanıt>"} ile kullanıcıya sorun; adayları sunucu gösterir. Tahmin etmeyin.' } : {}),
           ...(titleResolution === 'partial' ? { guidance: 'Arama metni yalnızca bir görevin adına kısmen uyuyor; görev kesin olarak belirlenmedi. Ayrıntısı gerekiyorsa {"kind":"clarification","evidence":"<kanıt>"} ile kullanıcıdan onay isteyin.' } : {})
         } : {}),
-        sort,
+        // Sıra istekten kurulduysa aracın sıra adı satırları tanımlamaz.
+        ...(ordering.order ? {} : { sort }),
         filters
       },
       scope: descriptor,
@@ -547,6 +574,7 @@ const taskAnalytics = {
   version: 1,
   topic: 'tasks',
   evidenceKind: 'task-analytics',
+  rowOrders: Object.keys(GROUP_ORDERS),
   authorization: 'rota_task_search ile aynı görünürlük; toplamlar yalnızca görünür görevler üzerindedir.',
   description: 'Yetkili görevler üzerinde BELİRLENİMCİ toplamlar: durum dağılımı, gecikmiş/yaklaşan termin sayıları, gecikme yaşlandırması, saat ve bütçe kapsaması ve istenirse bir boyuta göre gruplama. Sayı, oran ve dağılım sorularında bu aracı kullanın; sayıları kendiniz hesaplamayın.',
   parameters: {
@@ -586,6 +614,7 @@ const taskAnalytics = {
     const context = { projects, assignees, today: call.today, teamOnly: filters.assignee === 'team' };
     let groups = null;
     let groupCount = 0;
+    let groupOrder = {};
     // ICE-2: her grup sayısının katkıda bulunan olguları sayının arttığı satırda toplanır (yalnızca canlı kart için).
     const members = new Map();
     const memberOf = (group, metric, fact) => {
@@ -668,17 +697,20 @@ const taskAnalytics = {
           used.add(group.label);
         }
       }
-      const ordered = [...byKey.values()].sort((left, right) => (groupBy === 'target_month'
+      const ordering = orderRows([...byKey.values()].sort((left, right) => (groupBy === 'target_month'
         ? left.key.localeCompare(right.key)
-        : right.count - left.count || left.label.localeCompare(right.label, 'tr')));
+        : right.count - left.count || left.label.localeCompare(right.label, 'tr'))), { limit, order: call.rowOrder, values: GROUP_ORDERS });
+      const ordered = ordering.rows;
       groupCount = ordered.length;
       // Aşama G: örgütsel gruplar örtüşebilir (bir görev farklı birimlerde ayrı sayılır): sınırı aşan gruplar toplanmış bir "diğer"
       // satırına katılmaz (örtüşen sayıların toplamı yanlıştır). Kesiklik `groupCount`, `complete` ve `truncated` ile bildirilir.
-      const overlapping = ORGANIZATION_GROUP_BY.includes(groupBy);
-      const visibleGroupLimit = ordered.length > limit && !overlapping ? Math.max(0, limit - 1) : limit;
+      // Sıralama isteğinin satırları da toplanmaz: “diğer” satırı bir kayıt değildir ve sıraya girmez.
+      const separate = ORGANIZATION_GROUP_BY.includes(groupBy) || ordering.order !== null;
+      const visibleGroupLimit = ordered.length > limit && !separate ? Math.max(0, limit - 1) : limit;
       groups = ordered.slice(0, visibleGroupLimit);
       groupMembers = groups.map((group) => members.get(group) || {});
-      if (ordered.length > visibleGroupLimit && !overlapping) {
+      if (ordering.order) groupOrder = { rowOrder: ordering.order, ...ordering.boundary(groups, 'groups') };
+      if (ordered.length > visibleGroupLimit && !separate) {
         const rest = ordered.slice(visibleGroupLimit).reduce((sum, group) => ({
           count: sum.count + group.count, open: sum.open + group.open, overdue: sum.overdue + group.overdue, done: sum.done + group.done
         }), { count: 0, open: 0, overdue: 0, done: 0 });
@@ -707,6 +739,7 @@ const taskAnalytics = {
     });
     return {
       ...(cardPopulation ? { cardPopulation } : {}),
+      ...groupOrder,
       data: {
         totals,
         filters,

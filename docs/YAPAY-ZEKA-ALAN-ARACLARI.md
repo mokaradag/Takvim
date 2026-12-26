@@ -404,6 +404,7 @@ olur. Kapsamın kısmi olması ayrıca `scope.kind` / `partial` ile taşınır.
 Toplam/kalite araçlarının sayıları analiz nüfusudur, örnek satırı sayısı
 değildir. Boyut kısaltması yalnızca tanımlı koleksiyonlarda yapılır; ardından
 satır sayısı yeniden hesaplanır, imleç kapatılır ve eski vurgular kaldırılır.
+Satırlar aşılan boyut oranında, sondan kısalır; en az yarısı kalır.
 
 ### 6.2 Kanıt kimlikleri
 
@@ -562,6 +563,39 @@ truncated, partial, counts: { returned, total }, highlights: [{ label, value }] 
 kayıt içeriği taşımaz; tarayıcı da aynı doğrulamadan geçirir (bozuk öğe atılır).
 
 ---
+
+### 6.6 Yoğun veri: sınıra sığmayan nüfusun yanıtı
+
+Çok işi olan kişi, ekip ve proje en sık sorulandır. Nüfus aracın sayfasını ya da 16 KB sonuç sınırını aşınca yanıt düşmez;
+sınırlar ve yetki değişmeden, **aynı okumadan** kanıtlanabilen kısmı verilir. Ek model turu ya da yeni araç yoktur.
+
+- **Listenin başı:** tam liste kanıtlanamıyorsa sunucu satırların başını, aynı kanıttaki kesin toplamla birlikte verir
+  (`groundedAnswer.js · headFallback`, `requestContract.js · PARTIAL_HEAD`). Yanıt kaç kaydın kaçını, hangi sırayla gösterdiğini
+  yazar (`shownPart.js`): "Aşağıda en uzun süredir gecikenden başlayarak ilk **10** tanesi yer alıyor." İşareti yalnız sunucu
+  koyar; model ya da plan bildiremez. Toplam ya da sıra bilinmiyorsa bölüm eskisi gibi doğrulanamaz.
+- **Sıralama:** "en çok …" sorusunda satırlar istenen ölçüye göre **araçta**, bütün yetkili nüfus üzerinde sıralanır, sonra
+  kesilir (`rowOrder.js`, `requestRowOrder`). Sıra doğrulanmış istekten gelir; araç tanımında ve modelin bağımsız değişkenlerinde
+  yoktur. Son satırla eşit değerde olup sığmayan kayıt varsa yanıt bunu söyler.
+- **Kapsam iddiası:** yalnız başı gösterilen nüfustan ortalama, yoğunlaşma ya da "tümü" bulgusu kurulmaz; "bunlar" göndergesi
+  olarak da saklanmaz.
+- **Kadro:** ekip kapsamında en çok 5.000 kişi okunur (`TEAM_ROSTER_LIMIT`).
+- **Kalıcı kanıt:** 32.000 karakterlik kayıt sınırına sığmayan veri önce sıkıştırılır (`deflateEvidenceData`, açarken boyut
+  sınırlıdır), o da sığmazsa bırakılır. Bırakılan veri erişimin kalktığı anlamına gelmez: turun kendi yanıtı, aynı güncel yetki
+  okumasıyla bellekteki tam kanıta karşı doğrulanır. Yeniden açılan konuşmada doğrulanamayan yanıt gizli kalır.
+
+### 6.7 Yanıtın dili
+
+Cümleleri sunucu, yalnız doğrulanmış olgulardan yazar; model sözcük değil önerme seçer. Giriş, geçiş ve kapanış da olgu taşıyorsa
+kendi kanıtına bağlıdır, taşımıyorsa sayı ya da yargı içermez.
+
+- **Açılış:** çok bölümlü özet, bölümlerin kesin sayılarıyla başlar: "Şu anda **7** gecikmiş ve bugün dahil yedi gün içinde terminli
+  **22** açık göreviniz var." (`openingCounts`). Bölümler aynı sahibin işi değilse ya da bir süzgeç doğal söylenemiyorsa kurulmaz.
+- **Geçiş:** listenin kaç kaydı, hangi sırayla gösterdiği sayım cümlesini sürdürür; ayrı bir ölçüt satırı yazılmaz.
+- **Kapanış:** öncelikler sırayla ve gerekçesiyle anlatılır: "Öncelik listesinin başında **A** var: … Ardından **B** geliyor: …
+  Bunu **C** izliyor: …" (`analyticalFindings.js · PRIORITY_FRAMES`).
+- **Tek kayıt:** görevin adı seçilen ölçüden bağımsız söylenir: "Şu anda **1** gecikmiş göreviniz var. **P** projesindeki **G** **7**
+  gündür gecikmiş." Görevin kendi projesi süzgeç gibi yazılmaz; kullanıcının verdiği arama metni ölçütte kalır.
+- Sunucu soru metnini düzenli ifadeyle ya da sözcük listesiyle yorumlamaz; niyet planlayıcının türlü isteğidir.
 
 ## 7. Sınırlı döngü, akış ve arayüz
 
@@ -1102,7 +1136,10 @@ geri alma betiği kanıtı iletilerden önce düşürür.
 - [ ] “Kaç gecikmiş görevim var ve hangileri?” Standart ve Derin kipte sayı ve
       satırlarla yanıtlanır; `ai.grounded.turn` olayında çoğunlukla
       `modelRounds: 1`, `selectedBy: "server"` görülür. Gecikmiş görevi olmayan
-      kullanıcı “Eşleşen 0 görev” yanıtı alır.
+      kullanıcı “Şu anda gecikmiş göreviniz yok.” yanıtı alır; tek gecikmiş
+      görevde görevin adı, projesi ve gecikme süresi yazılıdır.
+- [ ] Yüzlerce geciken işi olan yöneticide “Ekibimin gecikmiş görevleri
+      hangileri?” yanıtlanır; ilk satırlar ve kesin toplam birlikte yazılıdır.
 - [ ] FULL olmayan projede baz plan/bağımlılık sorgusu veri döndürmez;
       doğrulanamayan yanıt sabit güvenli iletiyle sonuçlanır.
 - [ ] "Bildirimlerim" sorusundan sonra zildeki okunmamış sayısı değişmez.

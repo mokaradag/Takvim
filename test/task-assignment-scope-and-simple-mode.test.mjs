@@ -231,8 +231,8 @@ test('anlık görüntü sorgusu görünürlüğü değil yalnızca SEÇİLEBİL�
   // Rehber genişlemesi yalnızca yöneticinin kendi kapsamı kadardır.
   assert.match(statement('INSERT #DirectorySicils(Sicil, IsPublished)'), /SELECT es\.EmployeeSicil, 1 FROM #ExecutiveScope es WHERE @canAssignAllCorporate = 1/);
   // Atanabilir çalışan kümesi de yalnızca yöneticinin kendi kapsamıdır.
-  const scopeBlock = snapshot.slice(snapshot.indexOf('SELECT es.EmployeeSicil\n    FROM #ExecutiveScope es'));
-  assert.match(snapshot, /INSERT #ExecutiveScope\(EmployeeSicil\)\s+SELECT DISTINCT EmployeeSicil\s+FROM dbo\.MR_V_ExecutiveScope\s+WHERE ManagerSicil = @sicil/);
+  const scopeBlock = snapshot.slice(snapshot.indexOf('SELECT es.EmployeeSicil, es.IsDirectorate, es.IsDepartment, es.IsUnit\n    FROM #ExecutiveScope es'));
+  assert.match(snapshot, /INSERT #ExecutiveScope\(EmployeeSicil, IsDirectorate, IsDepartment, IsUnit\)\s+SELECT EmployeeSicil,[^;]+?FROM dbo\.MR_V_ExecutiveScope\s+WHERE ManagerSicil = @sicil\s+GROUP BY EmployeeSicil;/);
   assert.match(scopeBlock, /FROM #ExecutiveScope es\s+WHERE @canAssignAllCorporate = 1/);
 });
 

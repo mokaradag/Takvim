@@ -28,7 +28,7 @@ import {
 } from './kurumsal-arayuz-davranislari.mjs';
 import { planlamaKarsitligi } from './planlama-kontrast-denetimi.mjs';
 import { cozumlemeKarsitligi, hareketKarsitligi, studyoKarsitligi, yeniGorevKarsitligi } from './raporlama-kontrast-denetimi.mjs';
-import { bilginDavranisi, bilginKanbanGecisi, bilginKarsitligi, bilginYerlesimi } from './bilgin-kabulu.mjs';
+import { bilginDavranisi, bilginKanbanGecisi, bilginKarsitligi, bilginOdagiOrtmez, bilginYerlesimi } from './bilgin-kabulu.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -278,6 +278,9 @@ const KUMELER = {
       for (const vurgu of Object.keys(VURGU_RENKLERI)) liste.push(senaryo(`bilgin-renk-${tema}-${vurgu}`, { ...ortak, tema, vurgu, dogrula: bilginKarsitligi }));
       liste.push(senaryo(`bilgin-renk-${tema}-yuksek-karsitlik`, { ...ortak, tema, vurgu: 'kurumsal', tweaks: { highContrast: true }, dogrula: bilginKarsitligi }));
       liste.push(senaryo(`bilgin-davranis-${tema}`, { ...ortak, tema, vurgu: 'kurumsal', tweaks: { animations: tema === 'light' }, dogrula: bilginDavranisi }));
+    }
+    for (const [ad, ek] of [['yazi-140', { gorunum: 'kompakt', tweaks: { fontScale: 1.4, assistantPlace: 'yan' } }], ['dizustu2', {}], ['masaustu', { gorunum: 'masaustu' }]]) {
+      liste.push(senaryo(`bilgin-odak-${ad}`, { ...ortak, sayfalar: ['rapor'], tweaks: { assistantPlace: 'yan' }, dogrula: bilginOdagiOrtmez, ...ek }));
     }
     const yerlesim = (ad, ek) => liste.push(senaryo(`bilgin-yerlesim-${ad}`, { ...ortak, tema: 'light', vurgu: 'kurumsal', dogrula: bilginYerlesimi, ...ek }));
     for (const gorunum of ['genis', 'masaustu', 'dizustu2', 'kompakt', 'kisa', 'kucuk', 'tablet', 'yatay', 'mobil', 'kucukmobil', 'akis']) yerlesim(gorunum, { gorunum });

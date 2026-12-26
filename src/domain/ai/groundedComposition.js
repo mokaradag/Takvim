@@ -10,14 +10,19 @@ import {
   narrativeRowCollections,
   renderEnvelopeSentences,
   renderGroupDetails,
-  renderGroupRows
+  renderGroupRows,
+  continueParagraph,
+  countsPopulation,
+  shownPartLead,
+  tiedRowNote
 } from './evidenceNarrative.js';
 import { canonicalGroupLabel, escapedFactText, factPresentation } from './evidenceFacts.js';
 import { bindingMark, stripBindingMarks } from './evidenceCards.js';
 import { calcBind, entitiesBind, factEntityBind, factEvidenceId, factTaskBind, operand } from './evidenceBindings.js';
-import { analystPropositions, singleSubjectPropositions, caveatPropositions, countProposition, factSentence, taskCountBind, taskCountLead, fluentParagraph, noteLabel, pointerSentence, populationProposition, rowPopulationComplete, tableLeadSentence, tablePropositions, titleCandidate } from './groundedPropositions.js';
+import { analystPropositions, singleSubjectPropositions, caveatPropositions, countProposition, factSentence, openingCounts, taskCountBind, taskCountLead, fluentParagraph, noteLabel, pointerSentence, populationProposition, rowPopulationComplete, tableLeadSentence, tablePropositions, titleCandidate } from './groundedPropositions.js';
 import { ANSWER_DETAIL_CONTRACT, normalizeAnswerDetail } from './answerDetail.js';
 import { analyticalSynthesis, aspectTitle, framingSentence, nextStepSentence, synthesisNarrative, findingScope } from './analyticalFindings.js';
+import { orderPhrase } from './shownPart.js';
 import { comparisonCharts, completedListLead, noteListLead, seriesChartTitle, singleRowLead, temporalCoverage } from './temporalFindings.js';
 import { PROSE_LIMITS, checkProse, proseText } from './groundedProse.js';
 
@@ -347,6 +352,7 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
   };
 
   const chartIssues = new Map();
+  const partCounts = new Map();
   let unverifiedActivitySeries = false;
   let unverifiedActivityObserved = false;
   for (const part of parts) {
@@ -386,12 +392,15 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
       // arasında yeni tamamlanan görev) listenin kendi sayımı ayrıntıda kalır.
       const listAgrees = cover?.kind !== 'completedList' || (cover.total != null && cover.total === cover.aggregate);
       const countId = cover?.kind === 'completedList' && shownRows > 1 && listAgrees
-        ? propose(ordinal, { kind: 'count', tone: 'info', evidenceId: group.evidenceId, ...completedListLead(shownRows, cover.total, locale, group.tool === 'rota_task_search' ? group.evidenceId : null, shownTaskIds) })
+        ? propose(ordinal, { kind: 'count', tone: 'info', evidenceId: group.evidenceId, ...completedListLead(shownRows, cover.total, locale, group.tool === 'rota_task_search' ? group.evidenceId : null, shownTaskIds,
+          presentation.shownPart?.evidenceId === group.evidenceId ? orderPhrase(presentation.shownPart, { locale }) : '') })
         : cover?.kind === 'notes' && shownRows > 1 && noteRows.length > 0
           ? propose(ordinal, { kind: 'count', tone: 'info', evidenceId: group.evidenceId, ...noteListLead(locale, { shown: noteRows.length, total: cover.total, evidenceId: group.evidenceId, taskIds: noteTaskIds }) })
         : !cover && envelopeOnlyGroup(group, presentation.layout)
           ? propose(ordinal, countProposition(group, totalFact, locale, countFallback)) : null;
       if (totalFact && singleScope) entitle(ordinal, group, [totalFact]);
+      // Açılış cümlesine bölüm başına tek görev sayımı girer; birden çok nüfusu olan bölüm sayılmaz.
+      if (group.tool === 'rota_task_search') partCounts.set(ordinal, totalFact && !partCounts.has(ordinal) ? { evidenceId: group.evidenceId, tool: group.tool, fact: totalFact } : null);
       const multi = new Set(narrativeRowCollections(group, presentation.layout));
       // Tek görev metinde cümle olarak kalır. Takvim grafiği aynı satırı tabloya zorlamadan kullanır.
       const schedule = group.tool === 'rota_task_search' && requestedCharts.some(type => SCHEDULE_TYPES.includes(type));
@@ -420,6 +429,7 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
           const rowCriteria = [...new Set(described.rows.map((row) => narrativeLabel(row.entries[0].fact, locale).criteria))];
           const criteria = rowCriteria.length === 1 ? rowCriteria[0] : group.envelope.map((fact) => narrativeLabel(fact, locale).criteria).find(Boolean) || '';
           tables.set(id, Object.freeze({ id, part: ordinal, evidenceId: group.evidenceId, group, collection, rows: described.rows.length, columns, complete, criteria, detail: null,
+            shownPart: presentation.shownPart || null, introducedBy: cover?.kind === 'completedList' ? countId : null,
             layout: presentation.layout, requestedLayout: presentation.requestedLayout }));
           viewTables.push({ id, part: ordinal, title: described.head, rows: described.rows.length,
             ...(criteria ? { criteria: clip(criteria, COMPOSITION_LIMITS.maxValueChars) } : {}), columns, complete });
@@ -619,6 +629,7 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
         // Aşama H: boş not okumasının yokluğunu giriş cümlesi söyler; giriş bu kanıtı anıyorsa ayrıntı yeniden yazılmaz.
         details.set(id, Object.freeze({ id, part: ordinal, evidenceId: group.evidenceId, text: detailText, covers: countId, notices: Object.freeze(notices), renderNotices,
           ...(cover?.kind === 'notes' && shownRows === 0 ? { silent: true } : {}),
+          boundaryNote: tiedRowNote(group, presentation.shownPart, locale),
           source: Object.freeze({ group, empty: presentation.empty || [], layout: presentation.layout, lead, subsetLead, criteriaStated }) }));
         for (const table of ownedTables) tables.set(table.id, Object.freeze({ ...table, detail: id }));
         if (!countId) viewDetails.push({ id, part: ordinal, text: clip(renderGroupDetails(group, { locale, empty: presentation.empty || [], layout: presentation.layout, cite: false }), COMPOSITION_LIMITS.maxValueChars) });
@@ -773,13 +784,13 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
     titles.clear();
     viewTitles.length = 0;
   }
-  // Aşama F: bölümler arası bulgu girişi yoksa çok bölümlü analitik özet bir çerçeve cümlesiyle açılır (olgu taşımaz; Kısa
-  // yanıtta yoktur). Adlar sunucunun çözdüğü öznelerdir (kullanıcının yazımı değil).
+  // Aşama F: bölümler arası bulgu girişi yoksa çok bölümlü analitik özet bölümlerinin kesin sayılarıyla, sayıları tek cümlede
+  // söylenemiyorsa bir çerçeve cümlesiyle açılır (olgu taşımaz; Kısa yanıtta yoktur). Adlar sunucunun çözdüğü öznelerdir (kullanıcının yazımı değil).
   const subjectNames = (key) => [...new Map(parts.flatMap((part) => (part.presentation?.facts || []).map((item) => item.fact?.semantic?.filters)
     .filter((filters) => filters && (key === 'project' ? filters.projectId && typeof filters.project === 'string' : filters.assignee === 'person' && filters.personSicil != null && typeof filters.person === 'string' && filters.person.trim() && filters.person.trim() !== 'Seçilen kişi'))
     .map((filters) => [key === 'project' ? String(filters.projectId).toLowerCase() : String(filters.personSicil), filters[key]]))).values()].slice(0, 2);
-  const framing = analyst && outline && !synthesis?.intro && contentParts.size >= 1 && !['previous', 'row'].includes(outline.scope)
-    ? framingSentence({ scope: outline.scope, level: outline.level || null, focus: outline.focus || [], projects: subjectNames('project'), people: subjectNames('person'), withSelf: outline.withSelf === true, within: outline.within === true, locale })
+  const framing = analyst && outline && !synthesis?.intro && contentParts.size > 1 && !['previous', 'row'].includes(outline.scope)
+    ? openingCounts([...partCounts].filter(([, count]) => count).sort(([left], [right]) => left - right).map(([, count]) => count), locale) || framingSentence({ scope: outline.scope, level: outline.level || null, focus: outline.focus || [], projects: subjectNames('project'), people: subjectNames('person'), withSelf: outline.withSelf === true, within: outline.within === true, locale })
     : null;
   // Analitik özet olmayan çok bölümlü yanıt da bir açılışla başlar: bölümleri doğal adlarıyla (ya da konu adıyla) sayar; olgu
   // taşımaz. Bir bölüm adlandırılamıyorsa açılış yazılmaz (eksik çerçeve kurulmaz).
@@ -873,20 +884,6 @@ export function parseCompositionResponse(text) {
   // çit dışındaki metin hiçbir zaman çizilmez. Birden çok çit belirsizdir ve reddedilir.
   const fences = [...trimmed.matchAll(/```(?:json)?[ \t]*\n([\s\S]*?)\n?```/g)];
   return fences.length === 1 ? parse(fences[0][1].trim()) : null;
-}
-
-/**
- * Önceliklerin kapanış cümlesi: "Özetle öncelik sırası şöyle: önce A — gerekçe; ardından B — gerekçe; son olarak C — gerekçe."
- * Öğeler bulgu motorunun doğrulanmış "konu — gerekçe" cümleleridir; bağlaçlar olgu taşımaz.
- */
-export function closingSentence(items, locale = 'tr') {
-  const english = locale === 'en';
-  const marker = (index) => (index === 0 ? (english ? 'first ' : 'önce ') : index === items.length - 1 ? (english ? 'finally ' : 'son olarak ') : (english ? 'then ' : 'ardından '));
-  // Öğe cümlenin ortasına girer: sunucu metniyle başlayan öğenin ilk harfi küçülür ("önce gecikmiş işler — …"). Kalın veri adı ("**X**")
-  // ve büyük harf kısaltması (ör. "WBS") olduğu gibi kalır.
-  const inline = (item) => (/^\p{Lu}\p{Ll}/u.test(item) ? `${item.charAt(0).toLocaleLowerCase(english ? 'en-US' : 'tr-TR')}${item.slice(1)}` : item);
-  const body = items.map((item, index) => `${items.length === 2 && index === 1 ? (english ? 'then ' : 'ardından ') : marker(index)}${inline(item)}`).join('; ');
-  return `${english ? 'In short, the order of priority is: ' : 'Özetle öncelik sırası şöyle: '}${body}.`;
 }
 
 /** Model yalnızca sunucu kaynaklarını seçer; metin ve yuvalar olgusal yetki kazanamaz. */
@@ -1674,6 +1671,9 @@ export function bindNarrativeLeads(composition, text) {
  * sunucu tarafından eklenir.
  * @returns {{ text: string, citedIds: string[], chart: string|null, charts: number, blocks: number, said: number, suppressed?: number, tables: number, notes: number, titled: boolean }}
  */
+/** Düzyazı olmayan blok: başlık, tablo, kod çiti, italik satır, not kutusu ya da liste. */
+const NON_PROSE = /^(#### |\||```|_|>|- |\d+\. )/;
+
 export function renderComposition(composition, validated, { bind = false } = {}) {
   const { render } = composition;
   const locale = render.locale;
@@ -1685,6 +1685,13 @@ export function renderComposition(composition, validated, { bind = false } = {})
     if (!text) return;
     if (!/^(#### |\||```|_)/.test(text)) spoken.add(part);
     out.push({ text, part, rowBearing });
+  };
+  // Tablonun kapsam cümlesi aynı kaynağın hemen önceki paragrafını sürdürür (evidenceNarrative.js § continueParagraph).
+  const emitScope = (table) => {
+    const text = shownPartLead(table.group, table.collection, table.shownPart, locale, saidIds.has(table.introducedBy));
+    const last = out.at(-1);
+    if (text && countsPopulation(table.group) && last?.part === table.part && !last.rowBearing && !NON_PROSE.test(last.text) && last.text.endsWith(citation([table.evidenceId]))) last.text = continueParagraph(last.text, text, table.evidenceId);
+    else emit(text, table.part);
   };
   const cited = [];
   // ICE: bağlı kalın değerlerin konum işaretleri ve bağları (yanıt başına; yalnızca `bind` istendiğinde). İşaretler teslimden
@@ -1844,8 +1851,9 @@ export function renderComposition(composition, validated, { bind = false } = {})
     cited.push(detail.evidenceId);
     const rowBearing = detail.source && detail.source.layout !== 'table'
       && [...detail.source.group.collections.values()].some((rows) => rows.size === 1);
-    if (place) emit(text, detail.part, rowBearing);
-    else pending.push({ text, part: detail.part, rowBearing });
+    const chunk = { text: continueParagraph(text, detail.boundaryNote, detail.evidenceId), part: detail.part, rowBearing };
+    if (place) emit(chunk.text, chunk.part, chunk.rowBearing);
+    else pending.push(chunk);
   };
   // Çizilecek grafikler önceden belirlenir: yönlendirme yalnızca gerçekten çizilen bloğa yazılır.
   const fences = new Map();
@@ -1982,6 +1990,8 @@ export function renderComposition(composition, validated, { bind = false } = {})
       showDetail(table.detail);
       const detail = render.details.get(table.detail);
       const statedText = detail && coveredBy.get(detail.covers) === detail ? render.propositions.get(detail.covers).markdown : detail ? detailText(detail) : '';
+      // Nüfusun yalnızca başını gösteren tablo, hangi sırayla kaç kaydın kaçını verdiğini söyleyerek açılır.
+      emitScope(table);
       // Aşama F: bölümünde hiçbir cümle söylenmemiş tablo, ölçüt satırı yerine bir yönlendirme cümlesiyle açılır.
       if (render.report && !spoken.has(table.part) && !tableLeads.has(table.part)) {
         tableLeads.add(table.part);
@@ -2061,7 +2071,7 @@ export function renderComposition(composition, validated, { bind = false } = {})
     // kaynağı değişmez); bölümde başka içerik kalmadıysa boş kalan başlığı da kalkar.
     if (render.statusLead) {
       const overview = [...render.titles.values()].find((title) => ['Genel görünüm', 'Overview'].includes(title.text));
-      const prose = (chunk) => !/^(#### |\||```|_|>|- |\d+\. )/.test(chunk.text);
+      const prose = (chunk) => !NON_PROSE.test(chunk.text);
       const overviewPart = overview?.part ?? render.overviewPart;
       const first = out.find((chunk) => chunk.part === overviewPart && prose(chunk));
       // Tek öznenin genel durumu tek kanıttır; iki öznenin karşılaştırmasında açılış karşılaştırma bulgusunun kendisidir (taşınmaz).
@@ -2076,6 +2086,9 @@ export function renderComposition(composition, validated, { bind = false } = {})
         }
       }
     }
+  } else if (render.framing?.evidenceIds) {
+    out.unshift({ text: `${markedSentence(render.framing)} ${citation(render.framing.evidenceIds)}`, part: null, rowBearing: false });
+    cited.push(...render.framing.evidenceIds);
   } else if (render.framing) out.unshift({ text: render.framing.markdown, part: null, rowBearing: false });
   // Sonuç, gövdenin söylem belleğiyle kurulur: gövdede gün sayısıyla anılan en uzun gecikme sonuçta yalnızca adıyla anılır.
   const ratiosSaid = new Set(sequence.filter((block) => ['say', 'note'].includes(block.type)).flatMap((block) => block.items)
@@ -2085,14 +2098,9 @@ export function renderComposition(composition, validated, { bind = false } = {})
       ? finding.kind === 'overdueShare' ? ratiosSaid.has(finding.evidenceIds[0]) : stated.get(finding.evidenceIds[0])?.has('tasks.overdue')
       : [discourse.named, discourse.attended].some((memory) => memory.get(`${finding.evidenceIds[0]}\u0000${finding.entity?.name}`) === finding.metrics?.days)) }).conclusion : null;
   if (conclusion) {
-    // Başlıklı yanıtta öncelik listesi kendi bölüm başlığını alır; başlıksız yanıtta kalın satırla açılır. Her madde kendi kaynağını taşır.
-    // Sonuç bir kapanış paragrafıdır (numaralı liste değil): öncelikler sırasıyla ve gerekçeleriyle tek cümlede bağlanır. Her konu ve
-    // gerekçe bulgunun doğrulanmış cümlesidir; sunucu yalnızca sıra bağlaçlarını ("önce", "ardından", "son olarak") ekler.
-    // Tek öncelik etiketli tek satırdır.
-    const [only] = conclusion.items;
-    const itemText = markedSentence;
-    out.push({ text: conclusion.items.length === 1 ? `**${conclusion.heading}:** ${itemText(only)} ${citation(only.evidenceIds)}`
-      : `${closingSentence(conclusion.items.map(itemText), locale)} ${citation(conclusion.evidenceIds)}`, part: null, rowBearing: false });
+    // Sonuç bir kapanış paragrafıdır (numaralı liste değil): her öncelik kendi cümlesinde, kendi kaynağıyla yazılır. Konu ve gerekçe
+    // bulgunun doğrulanmış parçalarıdır; sunucu yalnızca sıra bağlaçlarını ekler.
+    out.push({ text: conclusion.items.map((item) => `${markedSentence(item)} ${citation(item.evidenceIds)}`).join(' '), part: null, rowBearing: false });
     cited.push(...conclusion.evidenceIds);
   } else if (render.closing) {
     // Kanıtlı öncelik yoksa yanıt bir sonraki adım önerisiyle kapanır (olgu taşımaz).

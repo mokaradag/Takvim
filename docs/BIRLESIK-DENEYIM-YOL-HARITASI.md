@@ -407,13 +407,27 @@ Bilgin yüzen bir panelden uygulamanın kendi sayfasına dönüştü. Güncel da
 - **İşaret ve hareket:** Yedi yüzlü taş; Bilgin çalışırken yedi noktaya iner. Boştayken sürekli hareket yoktur
   (önce 12, şimdi 0 döngüsel animasyon).
 - **Karşılama:** Taşın yüzleri yaklaşan yedi günü ya da haftayı taşır. İçerik beş düzeye göre değişir: çalışan, ekip
-  lideri, müdür, direktör, sektör başkanı. Sektör başkanlığı rol olarak tutulmaz; unvandan ve yönetim kapsamından
-  anlaşılır. Düzey yetki vermez.
+  lideri, müdür, direktör, sektör başkanı. Kademe İK kaydındaki yönetici sütunlarından gelir (`MR_V_ExecutiveScope.ScopeType`);
+  sektör başkanı unvanın tam eşitliğiyle tanınır. Düzey yetki vermez.
+- **Açılış:** Kurumsal yedigen çizilir, döner ve taşa dönüşür; sayfa ömründe bir kez.
 - **Geçmiş:** Konuşmanın yanında, gün gruplarıyla; dar yerde konuşmanın adından açılır.
 - **Yazma alanı:** Kaynak, serbest metin onayı ve derin düşünme tek etiketin menüsündedir.
 - **Yanıt:** Rapor dili; baloncuk ve kart yoktur. Kaynak, numaranın yanındaki kartta açılır.
-- **Grafikler:** Değer ve seri adı grafiğin üstünde yazar; 18 türün hepsi aynı dilde. Sözleşme ve hesaplar değişmedi.
-- **Bekleme:** Sunucunun bildirdiği evre ve geçen süre; yüzde, tahmin ve düşünme metni yoktur.
+- **Tablolar ve grafikler:** Değer ve seri adı grafiğin üstünde yazar; 18 türün hepsi aynı dilde. Doğrulanmış tablo, okurun seçtiği
+  görünümle de çizilir: çubuk, sütun, çizgi, nokta, ısı, takvim, süre. Görünümü tarayıcı tablonun kendi hücrelerinden kurar.
+- **Bekleme:** Sunucunun bildirdiği evre ve geçen süre; yüzde, tahmin ve düşünme metni yoktur. Görünüm yeni yanıtı kendiliğinden izler.
+- **Dışa aktarma:** Konuşma Word belgesi ya da PDF olur; belge tarayıcıda, ekrandaki iletilerden kurulur.
+
+**Sunucuda değişen** (ürün sahibinin isteğiyle: yoğun kullanıcı, ekip ve projede yanıt düşmesin, dil insana benzesin):
+
+- Sınırı aşan liste ve sıralama yanıtsız kalmaz: doğrulanmış başı, kesin toplamı ve sırasıyla verilir. Sıralama ölçüsü kesilmeden önce
+  bütün yetkili nüfusa uygulanır ([Alan Araçları](YAPAY-ZEKA-ALAN-ARACLARI.md) §6.6).
+- Kanıt kaydına sığmadığı için "Kayıt bulunamadı" diye gizlenen doğrulanmış yanıt artık gösterilir. Sığmayan veri var olan
+  `EvidenceJson` alanına sıkıştırılarak yazılır; okurken boyutu sınırlıdır ve bozuk kayıt verisiz sayılır.
+- Ekip kadrosunun okuma sınırı 50'den 5.000 kişiye çıktı: kalabalık direktörlükte de ekip geneline ilişkin bulgu kurulur. Satır
+  sayfası sınırları aynıdır.
+- Anlık görüntü, kullanıcının yönettiği kademeleri (`managementLevels`) taşır; yalnız karşılamayı seçer, yetki vermez.
+- Açılış, geçiş, kapanış ve tek kayıt cümleleri yeniden yazıldı (§6.7).
 
 **Değişmeyen:** planlayıcı, araç yetkileri, model sözleşmesi, kanıt ve atıf denetimi, konuşma sahipliği, oturum yalıtımı,
 Markdown ayıklama, içerik güvenliği ilkesi, girdi sınırları, API uçları, veritabanı, bağımlılıklar. Yeni saklama anahtarı
@@ -632,10 +646,15 @@ Bunların çoğu veri modeli, kalıcılık veya yetki sınırını genişletir.
 
 **Aşama 5'in bilinen sınırları:**
 
-- Soru kümesi modelin yerine betikli planla koşar: sunucu, yetki, kanıt ve sunum sınanır, modelin soruyu anlama niteliği
-  sınanmaz. Kurum içi modelle ayrıca denenmelidir.
-- Sektör başkanı düzeyi unvandan ya da kapsamdan anlaşılır; kurumsal dizinde ikisi de yoksa kişi yönettiği kapsama göre
-  direktör ya da müdür karşılamasını görür. Kalıcı rol istenirse veri modeli kararı gerekir.
+- Soru kümesi modelin yerine betikli planla koşar: sunucu, yetki, kanıt ve sunum sınanır. Canlı model yalnız karşılamadaki
+  hızlı sorularla, küçük bir modelin en düşük ayarında ve yapay veriyle denendi. Kurum içi modelle ayrıca denenmelidir.
+- Sektör başkanı yalnız unvanından tanınır; unvan farklı yazılmışsa kişi yönettiği kademenin karşılamasını görür. Sektör, araçların
+  kapsam düzeyi değildir: sektör başkanı bütün yönetim kapsamıyla yanıt alır.
+- Rota verisi yanıtı harf harf akmaz: metin ancak doğrulandıktan sonra vardır. Bölüm bölüm yerleşir.
+- Yalnız başı gösterilen listenin sonraki sayfası konuşmada birleştirilemez; soru daraltılmalıdır.
+- Görevler direktörlüklere göre gruplanamaz: araç sözleşmesinde yalnız müdürlük ve birim kırılımı vardır (önceden de böyleydi).
+- Kanıtı kayda sığmayan çok büyük nüfuslu yanıt, konuşma sonradan açıldığında yeniden doğrulanamazsa gizlenir.
+- Word belgesinde grafikler değer tablosudur; PDF tarayıcının yazdırma penceresine bağlıdır.
 - Geçmişteki arama yalnız yüklenmiş başlıklardadır; ileti içinde arama yoktur.
 - Doğrulama bitmeden akan metindeki kaynak işaretleri ham görünür; yanıt tamamlanınca numaraya döner.
 - Sesli kullanım bu aşamanın dışındadır; mikrofon izni, uç ya da düğme eklenmedi.
@@ -657,4 +676,4 @@ denendi.
 | 2026-12-23 | 2 | Bileşen kataloğu ve yerinde düzenleme; görev penceresi, Ekip ve Talepler'in yeni biçimleri; açılış ekranı; bütün tablolarda sütun süzgeçleri; büyük proje başarımı ve kritik yol sınırı; Ayarlar ve Sistem Yönetimi'nin sadeleşmesi | `npm test` 9.204/9.204; üretim derlemesinde 265/265 tarayıcı senaryosu ve 90/90 sütun süzgeci senaryosu; erişilebilirlik taraması 146 sahnede ihlalsiz (iki tema, masaüstü ve telefon) |
 | 2026-12-23 | 3 | Gantt, Yapı, Kanban, Takvim ve Projeler yeniden kuruldu; sürükleyerek planlama, kritik yol sunumu, proje sayfası ve ekip yükü, durum tutarlılığı, düzen seçenekleri | `npm test` 9.360/9.360, lint ve üretim derlemesi temiz; 222 tarayıcı senaryosu (70'i boyanan renklerle karşıtlık) ve 90 sütun süzgeci senaryosu başarılı; axe taraması iki temada 368 sahnede ihlalsiz; CPM motoru 600 rastgele ağda tabanla aynı; CSV ve Excel çıktısı tabanla aynı; yazma, yetki ve çakışma yerel SQL Server 2022'de denendi |
 | 2026-12-25 | 4 | Raporlar panosu ve kataloğu, Görev Hareketleri'nin Akış ve Defter'i, kendi sayfasında Yönetici Raporu Stüdyosu ve gerçek evrelere bağlı geçişler, yeni görevde Sade ve Ayrıntılı, Word raporunda bant kapak ve sade iç sayfalar | `npm test` 9.486/9.486, lint ve üretim derlemesi temiz; 410 tarayıcı senaryosu başarılı (boyanan renklerle karşıtlık, %125–200 yakınlaştırma ve Word çıktısı dahil); axe WCAG 2.2 A/AA taraması 152 sahnede, tek bulgu tarih şeridindedir (Aşama 4'ün bilinen sınırları); 50 görevli haftalık senaryonun kanıt paketi ana dalla birebir aynı |
-| 2026-12-26 | 5 | Bilgin sayfası ve doku, beş düzeyin karşılaması, yanda geçmiş, tek etiketli yazma alanı, rapor biçiminde yanıt, etiketli grafikler, gruplu komut araması, hesap menüsü | `npm test` 9.636/9.636, lint ve üretim derlemesi temiz; 454 tarayıcı senaryosu ve betikli modelle 130 soru turu başarılı; önce/şimdi ölçümü. Canlı model ve üretim SQL Server denenmedi |
+| 2026-12-26 | 5 | Bilgin sayfası ve doku, beş düzeyin karşılaması ve açılışı, yanda geçmiş, tek etiketli yazma alanı, rapor biçiminde yanıt, etiketli grafikler ve seçilebilir tablo görünümleri, yoğun veride yanıt, Word/PDF çıktısı, gruplu komut araması, hesap menüsü | `npm test` 9.727/9.727, lint ve üretim derlemesi temiz; 458 tarayıcı senaryosu ve betikli modelle 130 soru turu başarılı; önce/şimdi ölçümü. Karşılamadaki hızlı sorular, küçük bir modelin en düşük ayarında ve yapay veriyle yanıtlandı. Kurum içi model ve üretim SQL Server denenmedi |

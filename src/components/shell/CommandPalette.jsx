@@ -10,7 +10,7 @@ const TASK_ROW_LIMIT = 50;
 
 const GROUPS = [['nav', 'Sayfalar'], ['cmd', 'Komutlar'], ['task', 'Görevler']];
 
-const rowKey = (item) => JSON.stringify([item.kind, item.task?.id ?? item.label]);
+const rowKey = (item) => `${item.kind}:${item.task?.id ?? item.label}`;
 const lowerTr = (text) => text.toLocaleLowerCase('tr-TR');
 
 /** Aranan metin; Türkçe ve düz küçük harfiyle birlikte, her tuşta yeniden çevrilmesin diye saklanır. */

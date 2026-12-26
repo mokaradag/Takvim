@@ -701,9 +701,9 @@ test('yanıt çizimi güvenlidir: HTML enjeksiyonu, görsel ve betik şemalı ba
     assert.doesNotMatch(body, /dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|DOMParser|new Function|eval\(/, name);
     assert.doesNotMatch(body, /<img\b|<iframe\b|<script\b/, name);
   }
-  const renderer = code(read('src/features/ai/assistant/AssistantMarkdown.jsx'));
+  const renderer = code(read('src/features/ai/assistant/AssistantInline.jsx'));
   // Bağlantı hedefi yalnızca çözücünün güvenli adres denetiminden geçmiş değerdir.
-  assert.match(renderer, /<a key=\{key\} href=\{node\.href\} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer" title=\{node\.href\}>/);
+  assert.match(renderer, /<a key=\{key\} href=\{node\.href\}(?: aria-label=\{[^}]*\})? target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer" title=\{node\.href\}>/);
   const parser = code(read('src/features/ai/assistant/assistantMarkdown.js'));
   assert.match(parser, /const SAFE_PROTOCOLS = new Set\(\['http:', 'https:', 'mailto:'\]\);/);
   assert.match(parser, /tokens\.push\(\{ type: 'link', href, image/);

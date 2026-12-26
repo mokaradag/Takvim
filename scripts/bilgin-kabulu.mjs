@@ -43,6 +43,19 @@ const GRAFIKLER = [
   { type: 'gantt', title: 'Plan', items: [{ label: 'Analiz', start: '2026-10-11', date: '2026-10-30' }, { label: 'Geliştirme', start: '2026-10-25', date: '2026-12-20' }, { label: 'Tek gün', start: '2026-11-07', date: '2026-11-07' }] }
 ];
 
+/** Sunucunun kanıtlı yanıtta yazdığı biçimde tablolar ve sıralı liste; hepsinin kendi kaynak satırı vardır. */
+const TABLOLAR = [
+  `Ekibinizde **5** kişi var. 【R1】\n\n- **Selin Çelik** — **5** görev 【R1】\n- **Mehmet Kaya** — **3** görev 【R1】\n- **${UZUN}** — **1** görev 【R1】`,
+  `_Ölçüt: Ekip düzeyi: Müdürlük_\n\n| Grup | Açık görev | Gecikmiş görev | Tamamlanan görev |\n| --- | ---: | ---: | ---: |\n| ${UZUN} | 33 | 12 | 14 |\n| Altyapı | 28 | 12 | 4 |\n| Proje Yönetimi | 2 | 0 | 1 |\n| Kalite | 9 | 3 | 11 |\n\n_Kaynak:_ 【R1】`,
+  '| Ay | Tamamlanan görev |\n| --- | ---: |\n| Ağustos 2026 | 4 |\n| Eylül 2026 | 9 |\n| Ekim 2026 | 7 |\n\n_Kaynak:_ 【R1】',
+  `| Görev | Gecikme (gün) | Termin | Sorumlular |\n| --- | ---: | --- | --- |\n| Yük testi · ALT · Altyapı Yenileme | 21 | 15 Ekim 2026 | Mehmet Kaya |\n| Gereksinim belgesi · KAP · ${UZUN} | 3 | 2 Kasım 2026 | Deniz Ufuk KARAAĞAÇLI, Nehir SÜRMELİOĞLU |\n\n_Kaynak:_ 【R1】`,
+  '| Proje | Planlanan başlangıç | Planlanan bitiş | Tamamlanma oranı (%) | Durum |\n| --- | --- | --- | ---: | --- |\n| ALT · Altyapı Yenileme | 1 Ekim 2026 | 31 Ocak 2027 | %34,5 | Devam ediyor |\n| KAP · KAP TOOL | 1 Mayıs 2026 | 20 Aralık 2026 | %100 | Tamamlandı |\n\n_Kaynak:_ 【R1】【R2】'
+].join('\n\n');
+
+/** Sözleşmenin izin verdiği uzunlukta eksen ve alan adları. */
+const UZUN_EKSENLER = ['Planlanan tarihte tamamlanması gereken görev sayısı', 'Gerçekleşen tarihte tamamlanmış olan toplam görev sayısı', 'Faaliyetteki toplam açık iş paketi sayısı'];
+const UZUN_EKSENLI = grafik({ type: 'bubble', title: 'Bölümlerin görev dağılımı', series: UZUN_EKSENLER, items: seriler(['Yazılım', 30, 12, 3], ['Altyapı', 25, 10, 5]) });
+
 const kaynak = (id, label, ek = {}) => ({ id, kind: 'task-list', complete: true, label, generatedAt: `${GUN}T08:05:00.000Z`, partial: false, truncated: false,
   counts: { returned: 63, total: 63 }, entity: null, highlights: [{ label: 'Açık görev', value: '62' }, { label: 'Gecikmiş', value: '24' }], ...ek });
 const KAYNAKLAR = [kaynak('R1', 'Bölümlere göre görev özeti'), kaynak('R2', 'Görev listesi · 63 görev', { partial: true, truncated: true, counts: { returned: 20, total: 63 } })];
@@ -52,7 +65,7 @@ const saatOnce = (saat) => new Date(Date.parse(`${GUN}T08:30:00Z`) - saat * 3600
 const GECMIS = [['Bölümlere göre iş yükü', 1], ['Bütün grafik türleri', 2], [`${UZUN} için önümüzdeki otuz günün kilometre taşları`, 5], ['Bu hafta tamamlananlar', 26], ['Gecikme nedenleri', 60],
   ['Baz plan karşılaştırması', 90], ['Kritik yol', 300], ['Toplantı daveti taslağı', 400], ['Haftalık özet', 700]]
   .map(([title, saat], i) => ({ id: kimlik(i + 1), title, createdAt: saatOnce(saat), updatedAt: saatOnce(saat), messageCount: 2 }));
-const ILETILER = Object.fromEntries([[GECMIS[0], YANIT], [GECMIS[1], GRAFIKLER.map(grafik).join('\n\n')]].map(([konusma, content], n) => [konusma.id, [
+const ILETILER = Object.fromEntries([[GECMIS[0], YANIT], [GECMIS[1], GRAFIKLER.map(grafik).join('\n\n')], [GECMIS[3], TABLOLAR], [GECMIS[4], UZUN_EKSENLI]].map(([konusma, content], n) => [konusma.id, [
   { id: kimlik(100 + n * 2), sequence: 1, role: 'user', content: konusma.title, turnId: kimlik(200 + n), replyToId: null, mode: null, finishReason: null, createdAt: konusma.createdAt, length: konusma.title.length },
   { id: kimlik(101 + n * 2), sequence: 2, role: 'assistant', content, turnId: null, replyToId: kimlik(100 + n * 2), mode: 'standard', finishReason: 'stop', createdAt: konusma.createdAt, length: content.length, evidence: KAYNAKLAR, rotaData: true }
 ]]));
@@ -220,6 +233,9 @@ export async function bilginKarsitligi(page) {
   }
   await grafikIsaretleri(page);
 
+  await konusmaAc(page, 3);
+  await tabloGorunumleri(page, (ad) => olc(ad, { ...thread, enAz: 80 }));
+
   await konusmaAc(page, 0);
   await olc('Yanıt', thread);
   await uzerinde('.assistant-md-cite', 'Kaynak numarası üzerinde');
@@ -241,6 +257,25 @@ export async function bilginKarsitligi(page) {
   await bitsin(page);
   await olc('Hizmet hatası', { kapsam: '.rota-assistant-main', enAz: 5 });
   bitir();
+}
+
+/** Yanıttaki her tablonun bütün görünümleri açılır ve ölçülür. */
+async function tabloGorunumleri(page, olc) {
+  const tablolar = page.locator('.answer-sheet');
+  assert.equal(await tablolar.count(), 4);
+  assert.equal(await page.locator('.answer-ranks > li').count(), 3);
+  for (let sira = 0; sira < await tablolar.count(); sira += 1) {
+    const secenekler = tablolar.nth(sira).locator('.answer-sheet-head').getByRole('button');
+    const adet = await secenekler.count();
+    assert.ok(adet >= 3, `${sira + 1}. tablonun grafik görünümleri olmalı`);
+    for (let i = 0; i < adet; i += 1) {
+      await secenekler.nth(i).click();
+      const ad = `${sira + 1}. tablo ${await secenekler.nth(i).getAttribute('aria-label') || await secenekler.nth(i).innerText()}`;
+      assert.equal(await tablolar.nth(sira).locator('.answer-sheet-chart').count(), Number(i > 0), ad);
+      assert.equal(await tablolar.nth(sira).locator('table').count(), 1, 'Tablo her görünümde yerindedir.');
+      await olc(ad);
+    }
+  }
 }
 
 /** Grafik işaretleri yüzeyden en az 3:1 ayrışır; komşu seriler arasında yüzey rengi boşluk vardır. */
@@ -298,6 +333,61 @@ async function yerlesimSaglam(page, ad) {
   assert.deepEqual(sorunlar, [], ad);
 }
 
+/** Uzun eksen ve alan adları tablo açılmadan, kırpılmadan okunur. */
+async function eksenAdlariOkunur(page) {
+  await yerlesimSaglam(page, 'Uzun eksen adları');
+  assert.equal(await page.locator('.assistant-chart-data').evaluate((el) => el.open), false);
+  const okunan = await page.locator('.assistant-chart-series-legend.is-axes').evaluate((el) => {
+    const panel = el.closest('.rota-assistant-main').getBoundingClientRect();
+    const sigar = [el, ...el.querySelectorAll('*')].every((oge) => {
+      const r = oge.getBoundingClientRect();
+      return r.left >= panel.left - 1 && r.right <= panel.right + 1 && (oge === el || getComputedStyle(oge).textOverflow !== 'ellipsis');
+    });
+    return sigar && el.scrollWidth <= el.clientWidth + 1 ? el.innerText : '';
+  });
+  for (const ad of UZUN_EKSENLER) assert.ok(okunan.replace(/\s+/gu, ' ').includes(ad), `eksen adı okunmuyor: ${ad}`);
+}
+
+/** Odaktaki sayfa denetiminin görünen ortası dokun altında mı? Dok çekilmişse örtmez. */
+const odakDurumu = (page) => page.evaluate(async () => {
+  await new Promise((tamam) => { requestAnimationFrame(() => requestAnimationFrame(tamam)); });
+  const oge = document.activeElement;
+  const dok = document.querySelector('.rota-assistant.is-dock');
+  const r = oge.getBoundingClientRect();
+  const nokta = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2)));
+  return {
+    sayfada: Boolean(oge.closest('.main-body > .content')), dokta: dok.contains(oge), cekildi: dok.hasAttribute('data-yielding'),
+    ortulu: r.width > 0 && dok.contains(nokta), ad: oge.getAttribute('aria-label') || oge.textContent.trim().slice(0, 40)
+  };
+});
+
+/** İçeriğin üstünde duran dok, klavye odağındaki denetimi örtmez; yan yana düzende hiç çekilmez. */
+export async function bilginOdagiOrtmez(page) {
+  await sentetikBilgin(page);
+  await bilginiAc(page);
+  const ustte = await page.locator('.rota-assistant.is-dock').evaluate((el) => getComputedStyle(el).position === 'absolute');
+  const cekilen = [];
+  for (const tus of ['Shift+Tab', 'Tab']) {
+    if (tus === 'Tab') await page.locator('.main-body > .content').evaluate((el) => [...el.querySelectorAll('button, a[href], input, [tabindex="0"]')].find((oge) => oge.offsetParent && !oge.disabled).focus());
+    for (let i = 0; i < 160; i += 1) {
+      const durum = await odakDurumu(page);
+      if (durum.sayfada) assert.equal(durum.ortulu, false, `dok odaktaki denetimi örtüyor: ${durum.ad}`);
+      if (durum.dokta) assert.equal(durum.cekildi, false, 'Bilgin odaktayken yerindedir.');
+      if (durum.cekildi) cekilen.push(durum.ad);
+      if (tus === 'Tab' ? durum.dokta : !durum.sayfada && !durum.dokta) break;
+      await page.keyboard.press(tus);
+    }
+  }
+  if (!ustte) return assert.deepEqual(cekilen, [], 'Yan yana düzende dok yerinde kalmalı.');
+  assert.ok(cekilen.length > 2, 'Örtülen denetimler sınanmalı.');
+  assert.ok((await odakDurumu(page)).dokta, 'Sekme sırası Bilgin’e geri döner.');
+  // Dok çekiliyken açılan eylem görünür; odak Bilgin'e dönünce dok yerine gelir.
+  await page.getByRole('button', { name: 'Düzenle', exact: true }).focus();
+  assert.deepEqual(await odakDurumu(page).then(({ cekildi, ortulu }) => ({ cekildi, ortulu })), { cekildi: true, ortulu: false });
+  await alan(page).focus();
+  assert.equal((await odakDurumu(page)).cekildi, false);
+}
+
 /** Karşılama, geçmiş, yanıt, grafikler, kaynak kartı ve seçenekler görünüme sığar. */
 export async function bilginYerlesimi(page) {
   await sentetikBilgin(page);
@@ -318,6 +408,10 @@ export async function bilginYerlesimi(page) {
   await konusmaAc(page, 1);
   assert.equal(await page.locator('figure.assistant-chart').count(), GRAFIKLER.length, 'Yığılmış çubuk dışındaki bütün grafikler çizilmeli');
   await yerlesimSaglam(page, 'Bütün grafikler');
+  await konusmaAc(page, 3);
+  await tabloGorunumleri(page, (ad) => yerlesimSaglam(page, ad));
+  await konusmaAc(page, 4);
+  await eksenAdlariOkunur(page);
   await konusmaAc(page, 0);
   assert.equal(await page.locator('figure.assistant-chart.is-stacked').count(), 1);
   await yerlesimSaglam(page, 'Yanıt');
@@ -365,6 +459,67 @@ export async function bilginKanbanGecisi(page) {
   await gorunum.press('Enter');
   assert.equal(await kulvar.innerText(), secim);
   await page.keyboard.press('Escape');
+}
+
+const enAltta = (page) => page.waitForFunction(() => { const el = document.querySelector('.rota-assistant-thread'); return el.scrollHeight - el.clientHeight - el.scrollTop < 2; });
+
+/** Yanıt hazırlanırken konuşma en altta kalır; okurun hareketi ve kullandığı denetim görünümü altından kaydırmaz. */
+async function izlemeKorunur(page, paragraf) {
+  const dugme = page.locator('.rota-assistant-jump');
+  await yeniKonusma(page);
+  // Yukarı çıkıp akış sürerken aşağı dönen okur yeniden izler.
+  await sor(page, 'Akan yanıt', [kabul, { metin: `${paragraf}\n\n`.repeat(12), parca: 90, ara: 4 }, { kapi: 'surdur' }, { metin: `${paragraf}\n\n`.repeat(14), parca: 24, ara: 12 }, bitti]);
+  await page.waitForFunction(() => { const el = document.querySelector('.rota-assistant-thread'); return el && el.scrollHeight > el.clientHeight * 1.6; });
+  await page.locator('.rota-assistant-thread').hover();
+  await page.mouse.wheel(0, -300);
+  await dugme.waitFor();
+  await page.evaluate(() => window.__ac('surdur'));
+  await page.mouse.wheel(0, 4000);
+  await dugme.waitFor({ state: 'detached' });
+  await bitsin(page);
+  await enAltta(page);
+  // Yazma alanı büyüyünce son satır örtülmez.
+  await alan(page).fill('Uzun taslak\n'.repeat(5));
+  await enAltta(page);
+  assert.equal(await dugme.count(), 0);
+  await alan(page).fill('');
+
+  // Tek parça gelen tablo ve grafik de en alta kadar izlenir; görünüm düğmesi basıldığı yerde kalır.
+  await yeniKonusma(page);
+  await sor(page, 'Tek parça yanıt', [kabul, { metin: `${paragraf}\n\n`.repeat(6) + TABLOLAR }, bitti]);
+  await bitsin(page);
+  await enAltta(page);
+  assert.equal(await dugme.count(), 0);
+  const gorunum = sonYanit(page).locator('.answer-sheet').last().getByRole('button', { name: 'Tablo', exact: true });
+  await gorunum.scrollIntoViewIfNeeded();
+  const sayfa = sonYanit(page).locator('.answer-sheet').last();
+  for (const secenek of await sayfa.locator('.answer-sheet-head button').all()) {
+    const once = (await secenek.boundingBox()).y;
+    await secenek.click();
+    await page.waitForTimeout(250);
+    assert.ok(Math.abs((await secenek.boundingBox()).y - once) <= 1, 'Basılan görünüm düğmesi yerinde kalmalı.');
+  }
+}
+
+/** Word dosyası tarayıcıda iner, PDF kopyası yazdırma penceresine hazırlanır; ikisi de istek göndermez ve iz bırakmaz. */
+async function disaAktarim(page) {
+  const ac = () => panel(page).getByRole('button', { name: 'Konuşmayı dışa aktar', exact: true }).click();
+  const secenek = (ad) => page.locator('.rota-assistant-export').getByRole('button', { name: ad });
+  await page.evaluate(() => { window.__istekler.length = 0; window.__yazdirma = 0; window.print = () => { window.__yazdirma += 1; }; });
+  await ac();
+  const [indirilen] = await Promise.all([page.waitForEvent('download'), secenek(/^Word belgesi/u).click()]);
+  assert.match(indirilen.suggestedFilename(), /^Bilgin_.+\.docx$/u);
+  const sayfaAdi = await page.title();
+  await ac();
+  await secenek(/^PDF/u).click();
+  await page.waitForFunction(() => window.__yazdirma === 1);
+  assert.match(await page.title(), /^Bilgin_/u);
+  const kopya = page.locator('.conversation-print');
+  assert.deepEqual([await kopya.locator('table').count() > 0, await kopya.locator('figure').count(), await kopya.locator('details:not([open])').count()], [true, 1, 0]);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await kopya.waitFor({ state: 'detached' });
+  assert.equal(await page.title(), sayfaAdi);
+  assert.deepEqual((await page.evaluate(() => window.__istekler)).filter((istek) => istek.includes('/api/')), [], 'Dışa aktarma sunucuya istek göndermemeli.');
 }
 
 /** Yazma, gönderme, akış, durdurma, konuşma değiştirme ve hata yolları. */
@@ -417,6 +572,7 @@ export async function bilginDavranisi(page) {
   await page.locator('.rota-assistant-jump').click();
   await page.waitForFunction(() => { const el = document.querySelector('.rota-assistant-thread'); return el.scrollHeight - el.clientHeight - el.scrollTop < 2; });
   assert.equal(await turSayisi(page), 1, 'Tek soru tek istektir.');
+  await izlemeKorunur(page, paragraf);
 
   // Yarım Markdown akarken çizim bozulmaz; tamamlanınca tablo ve grafik çizilir.
   await yeniKonusma(page);
@@ -425,6 +581,7 @@ export async function bilginDavranisi(page) {
   assert.equal(await sonYanit(page).locator('table').count(), 1);
   assert.equal(await sonYanit(page).locator('figure').count(), 1);
   assert.doesNotMatch(await sonYanit(page).innerText(), /rota-chart|\{"version"/u);
+  await disaAktarim(page);
 
   // Konuşma değişince geç gelen yanıt başka konuşmaya yazılmaz; dönünce kendi yerindedir.
   await yeniKonusma(page);

@@ -3,7 +3,10 @@ import { analysisStorage } from '../../../domain/ai/analysisContext.js';
 import { randomBytes } from 'node:crypto';
 import { claimableContract } from '../../../domain/ai/claimableEvidence.js';
 import { canonicalActualId } from '../../../domain/identity/actualId.js';
-import { compressAuthorizationPopulation, decodeAuthorizationPopulation, encodeAuthorizationPopulation, evidenceTaskReferences, PAYLOAD_POPULATION_TOOLS, unverifiableAuthorizationPopulation } from './evidenceAuthorization.js';
+import {
+  compressAuthorizationPopulation, decodeAuthorizationPopulation, deflateEvidenceData, encodeAuthorizationPopulation, evidenceTaskReferences,
+  PAYLOAD_POPULATION_TOOLS, unverifiableAuthorizationPopulation
+} from './evidenceAuthorization.js';
 import {
   EVIDENCE_LIMITS,
   evidenceIdFor,
@@ -39,48 +42,67 @@ function highlightPairs(highlights = []) {
 /**
  * Kalıcı kanıt: güvenli sonuç zarfı ve yeniden açılışta güncel yetkiyle
  * doğrulanacak TAM görev nüfusu. Sınırlı kayda önce nüfus sığdırılır (gerekirse
- * yeniden üretilebilirlik verisi bırakılır); nüfus da sığmazsa kanıt kalıcı
+ * veri sıkıştırılır, sonra bırakılır); nüfus da sığmazsa kanıt kalıcı
  * olarak "doğrulanamaz" işaretlenir ve yeniden açılışta gösterilmez.
  */
 function persistedEvidenceJson(entry, payload, clarificationContext, resultScope, analysisContext = null) {
-  const authorization = {
-    authorizationEpoch: entry.authorizationEpoch,
-    ...(entry.scopedAuthorization ? { scopedAuthorization: entry.scopedAuthorization } : {}),
-    ...(entry.authorizationProjectLevels ? { authorizationProjectLevels: entry.authorizationProjectLevels } : {})
-  };
-  const clarification = { ...(clarificationContext ? { clarificationContext } : {}), ...(resultScope ? { resultScope } : {}), ...(analysisContext ? { analysisContext } : {}) };
-  const population = encodeAuthorizationPopulation(entry.taskReferences || evidenceTaskReferences(payload));
-  // Aşama G: sorumlunun birimine göre gruplar da kimliği açık sorumlulardan türetilir; kimlik kökeni aynı biçimde saklanır.
-  const identityDerived = ['rota_workload_summary', 'rota_data_quality'].includes(entry.tool)
-    || entry.tool === 'rota_task_analytics' && ['department', 'unit'].includes(payload?.data?.groupBy);
-  if (identityDerived && entry.taskReferences?.some(row => row.identityBase === false)
-    && entry.taskReferences.every(row => typeof row.identityBase === 'boolean')) {
-    authorization.authorizationIdentityPopulation = compressAuthorizationPopulation({
-      ...encodeAuthorizationPopulation(entry.taskReferences.filter(row => row.identityBase)),
-      partial: entry.taskReferences.filter(row => !row.identityBase).map(row => ({ taskId: row.taskId, sicils: row.identitySicils }))
-    });
-    // Kimlik kökeni sığmıyorsa ana nüfus da doğrulanabilir görünemez; daraltıcı kapsamlar saklanmaz.
-    if (authorization.authorizationIdentityPopulation.complete !== true) {
-      return JSON.stringify({ ...payload, data: null, dataOmitted: 'size', authorizationEpoch: entry.authorizationEpoch,
-        authorizationPopulation: unverifiableAuthorizationPopulation() });
-    }
+  const context = [payload, clarificationContext, resultScope, analysisContext];
+  // Kişi grupları kimlik kökeni olmadan da doğrulanabilir (her katkı görevi kimlik tabanı ister); köken veriye yer bırakmıyorsa yazılmaz.
+  if (entry.tool === 'rota_task_analytics' && payload?.data?.groupBy === 'assignee') {
+    const withOrigin = evidenceJsonWith(entry, true, ...context);
+    if (dataForm(JSON.parse(withOrigin)) !== 'omitted') return withOrigin;
+    return evidenceJsonWith(entry, false, ...context);
   }
-  const full = JSON.stringify({ ...payload, ...authorization, authorizationPopulation: population, ...clarification });
-  if (full.length <= MAX_EVIDENCE_JSON_CHARS) return full;
-  const { data: _omitted, ...envelope } = payload;
-  const compact = JSON.stringify({ ...envelope, data: null, dataOmitted: 'size', ...authorization, authorizationPopulation: population, ...clarification });
+  // Aşama G: sorumlunun birimine göre gruplar da kimliği açık sorumlulardan türetilir; kimlik kökeni aynı biçimde saklanır.
+  return evidenceJsonWith(entry, ['rota_workload_summary', 'rota_data_quality'].includes(entry.tool)
+    || entry.tool === 'rota_task_analytics' && ['department', 'unit'].includes(payload?.data?.groupBy), ...context);
+}
+
+/** Kimlik kökeni bütün atamalarda aynı değilse kökeni açık görevler ve kısmi atamalar; ayrıca saklanması gerekmiyorsa `null`. */
+function identityPopulation(references) {
+  if (!references?.some((row) => row.identityBase === false) || !references.every((row) => typeof row.identityBase === 'boolean')) return null;
+  return compressAuthorizationPopulation({
+    ...encodeAuthorizationPopulation(references.filter((row) => row.identityBase)),
+    partial: references.filter((row) => !row.identityBase).map((row) => ({ taskId: row.taskId, sicils: row.identitySicils }))
+  });
+}
+
+/** Yanıtı bağlayan ek kayıtlar; bulunmayan alan yazılmaz. */
+const presentOnly = (record) => Object.fromEntries(Object.entries(record).filter(([, value]) => value));
+
+/** Sınıra sığan ilk biçim. Biçimler sırayla ve yalnızca gerektiğinde kurulur; hiçbiri sığmazsa `null`. */
+function firstFitting(forms) {
+  for (const build of forms) {
+    const text = build();
+    if (text && text.length <= MAX_EVIDENCE_JSON_CHARS) return text;
+  }
+  return null;
+}
+
+function evidenceJsonWith(entry, identityDerived, payload, clarificationContext, resultScope, analysisContext) {
+  const { authorizationEpoch, scopedAuthorization, authorizationProjectLevels } = entry;
+  const context = presentOnly({ clarificationContext, resultScope, analysisContext });
+  const { data, ...envelope } = payload;
+  const withoutData = { ...envelope, data: null, dataOmitted: 'size' };
+  const authorizationIdentityPopulation = identityDerived ? identityPopulation(entry.taskReferences) : null;
+  // Kimlik kökeni sığmıyorsa ana nüfus da doğrulanabilir görünemez; daraltıcı kapsamlar saklanmaz.
+  if (authorizationIdentityPopulation && authorizationIdentityPopulation.complete !== true) {
+    return JSON.stringify({ ...payload, data: null, dataOmitted: 'size', authorizationEpoch, authorizationPopulation: unverifiableAuthorizationPopulation() });
+  }
+  const authorization = { authorizationEpoch, ...presentOnly({ scopedAuthorization, authorizationProjectLevels, authorizationIdentityPopulation }) };
+  const sealed = (content, authorizationPopulation) => JSON.stringify({ ...content, ...authorization, authorizationPopulation, ...context });
+  const population = encodeAuthorizationPopulation(entry.taskReferences || evidenceTaskReferences(payload));
+  const whole = sealed(payload, population);
+  if (whole.length <= MAX_EVIDENCE_JSON_CHARS) return whole;
   // Yalnızca v1 sığmadığında: sıralı (NEWSEQUENTIALID) görev kimlikleri kayıpsız ve sınırlı biçimde sıkışır.
   const packed = compressAuthorizationPopulation(population);
-  if (packed.complete === true) {
-    const fullCompressed = JSON.stringify({ ...payload, ...authorization, authorizationPopulation: packed, ...clarification });
-    if (fullCompressed.length <= MAX_EVIDENCE_JSON_CHARS) return fullCompressed;
-    if (compact.length <= MAX_EVIDENCE_JSON_CHARS) return compact;
-    const compressed = JSON.stringify({ ...envelope, data: null, dataOmitted: 'size', ...authorization, authorizationPopulation: packed, ...clarification });
-    if (compressed.length <= MAX_EVIDENCE_JSON_CHARS) return compressed;
-  }
-  if (compact.length <= MAX_EVIDENCE_JSON_CHARS) return compact;
-  return JSON.stringify({ ...envelope, data: null, dataOmitted: 'size', authorizationEpoch: entry.authorizationEpoch,
-    authorizationPopulation: unverifiableAuthorizationPopulation(), ...clarification });
+  const withPacked = (content) => (content && packed.complete === true ? sealed(content, packed) : null);
+  const deflated = () => {
+    const dataDeflated = packed.complete === true ? deflateEvidenceData(data) : null;
+    return dataDeflated ? { ...withoutData, dataDeflated } : null;
+  };
+  return firstFitting([() => withPacked(payload), () => withPacked(deflated()), () => sealed(withoutData, population), () => withPacked(withoutData)])
+    ?? JSON.stringify({ ...withoutData, authorizationEpoch, authorizationPopulation: unverifiableAuthorizationPopulation(), ...context });
 }
 
 function prepareRow(entry, clarification) {
@@ -105,6 +127,11 @@ function prepareRow(entry, clarification) {
   return { entry, payload, clarificationContext, row };
 }
 
+/** Kaydın veri biçimi: açık metin, sıkıştırılmış ya da saklanamamış. */
+const dataForm = (stored) => (stored.dataOmitted == null ? 'plain' : stored.dataDeflated ? 'deflated' : 'omitted');
+/** Bağlam hiçbir satıra biçim değiştirmeden sığmıyorsa verisini koruyan ilk aday öne geçer. */
+const betterFallback = (current, candidate) => (!current || current.form === 'omitted' && candidate.form !== 'omitted' ? candidate : current);
+
 // Kapsam için önce veriyi koruyan bir satır aranır. Sıkıştırılmış yedek yalnız analiz bağlamı yoksa kullanılır.
 function storeResultScope(prepared, resultScope, allowCompressed) {
   let fallback = null;
@@ -112,13 +139,12 @@ function storeResultScope(prepared, resultScope, allowCompressed) {
     const candidate = persistedEvidenceJson(entry, payload, clarificationContext, resultScope);
     const stored = JSON.parse(candidate);
     if (stored.resultScope == null || decodeAuthorizationPopulation(stored.authorizationPopulation) === null) continue;
-    if (stored.dataOmitted === JSON.parse(row.evidenceJson).dataOmitted) {
+    const form = dataForm(stored);
+    if (form === dataForm(JSON.parse(row.evidenceJson))) {
       row.evidenceJson = candidate;
       return;
     }
-    if (allowCompressed && stored.dataOmitted === 'size' && stored.authorizationPopulation.v === 2) {
-      fallback ??= { row, candidate };
-    }
+    if (allowCompressed && form !== 'plain' && stored.authorizationPopulation.v === 2) fallback = betterFallback(fallback, { row, candidate, form });
   }
   if (fallback) fallback.row.evidenceJson = fallback.candidate;
 }
@@ -138,11 +164,12 @@ function storeAnalysisContext(prepared, context) {
     const candidate = persistedEvidenceJson(entry, payload, clarificationContext, current.resultScope || null, analysisContext);
     const stored = JSON.parse(candidate);
     if (!stored.analysisContext || decodeAuthorizationPopulation(stored.authorizationPopulation) === null) continue;
-    if (stored.dataOmitted === current.dataOmitted) {
+    const form = dataForm(stored);
+    if (form === dataForm(current)) {
       save({ row, candidate });
       return;
     }
-    fallback ??= { row, candidate };
+    fallback = betterFallback(fallback, { row, candidate, form });
   }
   if (fallback) save(fallback);
 }

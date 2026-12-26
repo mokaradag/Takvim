@@ -5,11 +5,13 @@ import { EVIDENCE_CARD_LIMITS, evidenceCardsExpired } from '../../../domain/ai/e
 import { ANSWER_CHART_FENCE, parseAnswerChart } from '../../../domain/ai/answerChart.js';
 import { AnswerChart } from './AnswerChart.jsx';
 import { copyTextToClipboard } from './assistantInteraction.js';
-import { createAssistantMarkdownParser, inlineText } from './assistantMarkdown.js';
+import { createAssistantMarkdownParser, isNoteParagraph } from './assistantMarkdown.js';
+import { AnswerSheet, RankedList } from './AnswerSheet.jsx';
+import { renderInline } from './AssistantInline.jsx';
 import { blockStrongStarts } from './evidenceCardAnchors.js';
-import { evidenceOrdinal } from '../../../domain/ai/evidenceContract.js';
-import { EvidenceReference } from './EvidenceCard.jsx';
-import { SourceReference } from './EvidenceSource.jsx';
+import { answerSections, rankedList } from './yanitTablosu.js';
+
+export { renderInline };
 
 /**
  * Rota AI yanıtının çizimi. Ağaç `assistantMarkdown.js` tarafından üretilir;
@@ -47,72 +49,6 @@ function CodeBlock({ language, text }) {
   );
 }
 
-/**
- * Satır içi düğümler → React öğeleri. `bindings` (yalnızca geçici kanıt kartı olan canlı yanıtta) kalın düğümleri çizim
- * sırasıyla sayar; sunucunun bağladığı sıradaki düğüm, görünen metni bağın metniyle birebir aynıysa kart tetikleyicisine
- * sarılır. Metin değişmez; uyuşmazlıkta düğüm olağan kalın metindir.
- */
-function containsCitation(nodes) {
-  return nodes.some((node) => node.type === 'cite' || (node.children && containsCitation(node.children)));
-}
-
-export function renderInline(nodes = [], keyPrefix = 'i', evidenceIds = null, bindings = null) {
-  return nodes.map((node, index) => {
-    const key = `${keyPrefix}-${index}`;
-    switch (node.type) {
-      case 'text':
-        return node.value;
-      case 'break':
-        return <br key={key} />;
-      case 'code':
-        return <code key={key} className="assistant-md-inline-code">{node.value}</code>;
-      case 'strong': {
-        // Sıra, çocuklardan ÖNCE alınır (sunucunun gezintisiyle aynı: önce düğüm, sonra çocukları).
-        const ordinal = bindings ? bindings.counter.next++ : -1;
-        const element = <strong key={key}>{renderInline(node.children, key, evidenceIds, bindings)}</strong>;
-        const link = bindings?.sources?.get(ordinal);
-        if (link && inlineText(node.children) === link.text) {
-          return <SourceReference key={key} sources={link.sources} text={link.text} className="ice-ref">{element}</SourceReference>;
-        }
-        const anchor = bindings?.anchors.get(ordinal);
-        const card = anchor ? bindings.cards.get(anchor.card) : null;
-        if (!card || inlineText(node.children) !== anchor.text) return element;
-        return <EvidenceReference key={key} card={card} receivedAt={bindings.receivedAt} expiresAt={bindings.expiresAt} focusFallbackRef={bindings.focusFallbackRef} text={anchor.text}>{element}</EvidenceReference>;
-      }
-      case 'em':
-        return <em key={key}>{renderInline(node.children, key, evidenceIds, bindings)}</em>;
-      case 'del':
-        return <del key={key}>{renderInline(node.children, key, evidenceIds, bindings)}</del>;
-      case 'link': {
-        // Çözümleyicinin doğruladığı bağlantı, kaynak düğmesinin yanında kalır.
-        const separate = containsCitation(node.children);
-        const label = renderInline(node.children, key, evidenceIds, bindings);
-        const link = (
-          <a key={key} href={node.href} aria-label={separate ? 'Bağlantıyı aç: ' + inlineText(node.children) : undefined} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer" title={node.href}>
-            {node.image ? 'Görsel: ' : null}
-            {separate ? 'Bağlantıyı aç' : label}
-          </a>
-        );
-        return separate ? <span key={key}>{label} {link}</span> : link;
-      }
-      case 'group':
-        return <span key={key}>{renderInline(node.children, key, evidenceIds, bindings)}</span>;
-      case 'cite': {
-        // Yalnızca sunucunun bu yanıta bağladığı kanıt kimliği kaynak numarası olur.
-        if (!evidenceIds?.has(node.id)) return `【${node.id}】`;
-        const source = evidenceIds.get?.(node.id);
-        const number = evidenceOrdinal(node.id);
-        // Sayı içermeyen kapsam ve kayıt eksikliği cümlelerinde de gerçek atıf açılabilir.
-        return source?.label
-          ? <SourceReference key={key} sources={[source]} className="assistant-md-cite">{number}</SourceReference>
-          : <span key={key} role="img" className="assistant-md-cite" aria-label={`Kaynak ${number}`}>{number}</span>;
-      }
-      default:
-        return null;
-    }
-  });
-}
-
 const DATE_CELL = /^\s*\d{1,2} \p{L}{3,9} \d{4}\s*$/u;
 
 /** Hizası ve tek tarihten oluşan hücrenin bölünmezliği. */
@@ -121,17 +57,19 @@ function cellClass(align, cell) {
   return [align && `is-${align}`, date && 'is-date'].filter(Boolean).join(' ') || undefined;
 }
 
-/** Yalnızca eğik yazıdan oluşan paragraf (kapsam ya da eksiklik notu) yanıttan ikincil görünür. */
-function isNote(children = []) {
-  const meaningful = children.filter((node) => !(node.type === 'text' && !String(node.value || '').trim()));
-  return meaningful.length === 1 && meaningful[0].type === 'em';
+const CALLOUT_ICONS = { info: Icons.Info, warning: Icons.Alert, success: Icons.Check };
+
+/** Kutunun tonu simgeyle de okunur; ilk söz tonu zaten yazar. */
+function CalloutMark({ tone }) {
+  const Icon = CALLOUT_ICONS[tone] || Icons.Info;
+  return <span className="assistant-md-callout-mark" aria-hidden="true"><Icon size={18} /></span>;
 }
 
 /** Blok düğümü → React öğesi. */
 export function renderBlock(block, key = 'b', evidenceIds = null, bindings = null) {
   switch (block.type) {
     case 'paragraph':
-      return <p key={key} className={isNote(block.children) ? 'assistant-md-note' : undefined}>{renderInline(block.children, key, evidenceIds, bindings)}</p>;
+      return <p key={key} className={isNoteParagraph(block) ? 'assistant-md-note' : undefined}>{renderInline(block.children, key, evidenceIds, bindings)}</p>;
     case 'heading': {
       const Tag = HEADING_TAGS[block.level] || 'h6';
       return <Tag key={key} className="assistant-md-heading">{renderInline(block.children, key, evidenceIds, bindings)}</Tag>;
@@ -149,6 +87,7 @@ export function renderBlock(block, key = 'b', evidenceIds = null, bindings = nul
     case 'quote':
       return (
         <blockquote key={key} className={block.tone ? `assistant-md-callout is-${block.tone}` : undefined}>
+          {block.tone && <CalloutMark tone={block.tone} />}
           {block.children.map((child, index) => renderBlock(child, `${key}-${index}`, evidenceIds, bindings))}
         </blockquote>
       );
@@ -208,11 +147,37 @@ const MarkdownBlock = memo(
     && previous.start === next.start
 );
 
+/** Kanıtlı yanıtın tablosu ya da sıralı listesi; ölçüt ve kaynak satırları tablonun sayfasındadır. */
+const AnswerSection = memo(
+  function AnswerSection({ blocks, section, starts, evidenceIds, bindings, quiet }) {
+    const block = blocks[section.index];
+    const start = (index) => (index === null || !starts ? 0 : starts[index]);
+    if (section.ratios) return <RankedList block={block} ratios={section.ratios} evidenceIds={evidenceIds} bindings={bindings} start={start(section.index)} />;
+    return (
+      <AnswerSheet block={block} criteria={blocks[section.criteria]} source={blocks[section.source]} evidenceIds={evidenceIds} bindings={bindings} quiet={quiet}
+        starts={{ criteria: start(section.criteria), table: start(section.index), source: start(section.source) }} />
+    );
+  }
+);
+
+/** Blokların çizim birimleri. Genel sohbetin tabloları ve listeleri olduğu gibi kalır. */
+function drawnSections(blocks, rotaData) {
+  if (!rotaData) return blocks.map((_, index) => ({ index }));
+  return answerSections(blocks).map((section) => {
+    const block = blocks[section.index];
+    const ratios = block.type === 'list' ? rankedList(block) : null;
+    return ratios ? { ...section, ratios } : section;
+  });
+}
+
+const isChart = (block) => block.type === 'code' && block.language === ANSWER_CHART_FENCE;
+
 /**
  * `cards`: yalnızca bu oturumda yeni üretilmiş kanıta dayalı yanıtın geçici kanıt kartları (`{ value, receivedAt }`).
- * Kart yoksa çizim yolu eskisiyle aynıdır.
+ * Kart yoksa çizim yolu eskisiyle aynıdır. `arriving`: doğrulanmış yanıt şimdi
+ * geldi; bütün metin yerindedir, bölümler sırayla belirir ve hareket bitince iz kalmaz.
  */
-export function AssistantMarkdown({ text, evidence = null, rotaData = false, cards = null, sourceLinks = null }) {
+export function AssistantMarkdown({ text, evidence = null, rotaData = false, cards = null, sourceLinks = null, arriving = false }) {
   const parse = useMemo(() => createAssistantMarkdownParser({ rotaData }), [rotaData]);
   const blocks = useMemo(() => parse(text), [parse, text]);
   const evidenceIds = useMemo(
@@ -258,10 +223,18 @@ export function AssistantMarkdown({ text, evidence = null, rotaData = false, car
     receivedAt, expiresAt, focusFallbackRef
   } : history), [cards, expired, expiresAt, receivedAt, history]);
   const starts = useMemo(() => (bindings ? blockStrongStarts(blocks) : null), [bindings, blocks]);
+  const sections = useMemo(() => drawnSections(blocks, rotaData), [blocks, rotaData]);
+  const drawn = useMemo(() => blocks.some(isChart), [blocks]);
+  const [settled, setSettled] = useState(false);
+  const onSettled = (event) => { if (event.target === event.currentTarget.lastElementChild) setSettled(true); };
   return (
-    <div className="assistant-md" ref={focusFallbackRef} tabIndex={-1}>
-      {blocks.map((block, index) => <MarkdownBlock key={index} blockKey={`b${index}`} block={block} evidenceIds={evidenceIds} rotaData={rotaData}
-        bindings={bindings} start={starts ? starts[index] : 0} />)}
+    <div className={arriving && !settled ? 'assistant-md is-arriving' : 'assistant-md'} onAnimationEnd={arriving && !settled ? onSettled : undefined} ref={focusFallbackRef} tabIndex={-1}>
+      {sections.map((section) => {
+        const { index } = section;
+        return section.sheet || section.ratios
+          ? <AnswerSection key={index} blocks={blocks} section={section} starts={starts} evidenceIds={evidenceIds} bindings={bindings} quiet={drawn} />
+          : <MarkdownBlock key={index} blockKey={`b${index}`} block={blocks[index]} evidenceIds={evidenceIds} rotaData={rotaData} bindings={bindings} start={starts ? starts[index] : 0} />;
+      })}
     </div>
   );
 }

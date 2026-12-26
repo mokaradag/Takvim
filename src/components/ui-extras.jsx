@@ -30,7 +30,7 @@ export const TooltipRow = ({ label, late, children }) => (
  * bilgi klavye kullanıcısına hiç açılmıyordu. Her ipucunu sekme durağı yapmak
  * ise klavye gezinmesini bozardı; bu yüzden davranış açıkça seçilir.
  */
-export function Tooltip({ children, content, icon, title, delay = 90, asChild = false, wrapperStyle, accent, focusable = false, ariaLabel, disabled = false, onFocusOwnershipChange }) {
+export function Tooltip({ children, content, icon, title, delay = 90, asChild = false, wrapperStyle, accent, focusable = false, ariaLabel, disabled = false, onFocusOwnershipChange, tipClass = '' }) {
   const [show, setShow] = useSx(false);
   const [hovered, setHovered] = useSx(false);
   // Odak hedefi ile kalıcı ipucu sahipliği ayrıdır; fare odağı yalnızca hover kullanır.
@@ -189,7 +189,7 @@ export function Tooltip({ children, content, icon, title, delay = 90, asChild = 
         ref={tipRef}
         id={tooltipId}
         role="tooltip"
-        className="rich-tip"
+        className={`rich-tip${tipClass ? ` ${tipClass}` : ''}`}
         style={{
           position: 'fixed',
           left: pos.x,

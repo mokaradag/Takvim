@@ -2,6 +2,7 @@
 import { HoverListCard } from '../../../components/ui-extras';
 import { Icons } from '../../../components/icons';
 import { evidenceOrdinal } from '../../../domain/ai/evidenceContract.js';
+import { CardTitle } from './CardTitle.jsx';
 import { evidenceKindLabel, evidenceNotes, evidenceTime } from './assistantPresentation.js';
 
 /**
@@ -20,7 +21,7 @@ export function SourceFacts({ source }) {
       {time && <div><dt>Veri zamanı</dt><dd className="ice-num">{time}</dd></div>}
       {notes.length > 0 && <div><dt>Kapsam</dt><dd>{notes.join(' · ')}</dd></div>}
       {(source.highlights || []).map((highlight, index) => (
-        <div key={`${highlight.label}-${index}`}><dt>{highlight.label}</dt><dd className="ice-num">{highlight.value}</dd></div>
+        <div key={`${highlight.label}-${index}`} className="is-figure"><dt>{highlight.label}</dt><dd className="ice-num">{highlight.value}</dd></div>
       ))}
     </dl>
   );
@@ -34,8 +35,7 @@ export function SourceReference({ sources, text = '', className, children }) {
   const single = sources.length === 1;
   return (
     <HoverListCard
-      title={<span className="ice-head"><span className="ice-title">{single ? sources[0].label : 'Bu ifadenin kaynakları'}</span></span>}
-      icon={<Icons.Database size={13} aria-hidden="true" />}
+      title={<CardTitle mark={<Icons.Database size={15} />} eyebrow={`Kaynak ${sources.map((source) => evidenceOrdinal(source.id)).join(', ')}`} title={single ? sources[0].label : 'Bu ifadenin kaynakları'} />}
       hideList
       summary={sources.map((source) => (
         <div key={source.id} className="rota-source">
