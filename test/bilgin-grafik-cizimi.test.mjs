@@ -290,3 +290,11 @@ test('birden küçük değerler çizgi ve dağılım eksenlerinde ayrışır', (
     assert.ok(b.x - a.x >= 50 && a.y - b.y >= 50);
   }
 });
+
+test('uzun toplam halkanın üzerine taşmadan açıklamada eksiksiz görünür', t => {
+  const items = [{ label: 'İlk dönem', value: 1e12 }, { label: 'Son dönem', value: 999999999999 }];
+  const host = draw(t, { ...base, type: 'donut', items });
+  assert.equal(host.querySelector('.assistant-chart-ring-total'), null);
+  assert.equal(host.querySelector('.assistant-chart-donut-sum').textContent, 'Toplam 1.999.999.999.999');
+  assert.equal(host.querySelectorAll('.assistant-chart-legend-item').length, 2);
+});

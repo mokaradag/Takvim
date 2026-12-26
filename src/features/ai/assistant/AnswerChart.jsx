@@ -158,6 +158,9 @@ function DonutChart({ spec, copy }) {
   const active = activeLegend ?? indexOf(hoveredSlice);
   const center = RING.size / 2;
   const inner = pie ? 0 : center - RING.thickness;
+  const sum = pie ? '' : answerChartValue(total, spec.unit, spec.locale);
+  // Vurgulanan dilim de içeri doğru genişler. Uzun sayıyı küçültmeden açıklamanın altına al.
+  const inside = sum.length * 12 <= 2 * (inner - DONUT_EMPHASIS);
   const tip = (index) => ({
     title: spec.items[index].label,
     accent: seriesColor(index, spec.items[index].label),
@@ -182,7 +185,7 @@ function DonutChart({ spec, copy }) {
             </Tooltip>
           ))}
         </g>
-        {!pie && <><text className="assistant-chart-ring-total" x={center} y={center - 2} textAnchor="middle">{answerChartValue(total, spec.unit, spec.locale)}</text>
+        {!pie && inside && <><text className="assistant-chart-ring-total" x={center} y={center - 2} textAnchor="middle">{sum}</text>
         <text className="assistant-chart-ring-caption" x={center} y={center + 15} textAnchor="middle">{copy.total}</text></>}
       </svg>
       <ul className="assistant-chart-legend">
@@ -217,6 +220,7 @@ function DonutChart({ spec, copy }) {
           );
         })}
       </ul>
+      {!pie && !inside && <div className="assistant-chart-donut-sum">{copy.total} <strong>{sum}</strong></div>}
     </div>
   );
 }
@@ -346,13 +350,13 @@ const NAMED_ENDS_FROM = 520;
 function plotFrame({ items, series: names, unit, locale }, rows, { width, scatter, namedEnds }) {
   const values = items.flatMap((item) => scatter ? [item.values[1]] : item.values);
   const ticks = axisTicks(Math.max(...values) || 1, values.every(Number.isInteger));
-  const ends = scatter ? [] : rows.at(-1).values.map(textWidth);
+  const ends = scatter ? [] : rows.at(-1).values.map((value) => value.length * 8.5);
   const labels = namedEnds ? names.map((name) => Math.min(textWidth(name), width * .24)) : [];
   return {
-    left: Math.max(...ticks.map((tick) => textWidth(answerChartValue(tick, unit, locale))), 14) + 12,
+    left: Math.max(...ticks.map((tick) => answerChartValue(tick, unit, locale).length * 8), 14) + (scatter ? 22 : 12),
     right: width - (scatter ? 16 : Math.max(...ends, ...labels) + 14),
     top: PLOT.top + (scatter ? 16 : 0),
-    bottom: PLOT.height - PLOT.axis
+    bottom: PLOT.height - PLOT.axis - (scatter ? 12 : 0)
   };
 }
 

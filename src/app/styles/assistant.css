@@ -913,6 +913,20 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 .assistant-chart-slices:has(.is-active) .assistant-chart-slice:not(.is-active) { opacity: .45; }
 .assistant-chart-ring-total { fill: var(--text); font-size: 19px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .assistant-chart-ring-caption { fill: var(--text-dim); font-size: 11px; }
+
+.assistant-chart-donut-sum {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  width: 100%;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
 .assistant-chart-legend { display: grid; grid-template-columns: auto fit-content(100%) auto minmax(5ch, max-content); justify-content: start; }
 .assistant-chart-legend > li, .assistant-chart-legend-item { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
 .assistant-chart-legend-item { align-items: center; column-gap: 12px; min-height: 30px; padding: 3px 8px; border-radius: var(--r-sm); cursor: default; }
