@@ -51,7 +51,7 @@ test('tablo ve grafik verisi hücre hücre yazılır; art arda tablolar birleşm
   const xml = belge([tur('a', 'Durum', yanit(`| Görev | Gecikme (gün) |\n| --- | ---: |\n| Yük testi | 21 |\n\n${cit(GRAFIK)}`))])['word/document.xml'];
   assert.equal(xml.match(/<w:tbl>/g).length, 2);
   assert.doesNotMatch(xml, /<\/w:tbl><w:tbl>/);
-  assert.match(metin(xml), /Görev\|Gecikme \(gün\)\|Yük testi\|21\|Projelere göre durum\|\|Açık görev\|Tamamlanan görev\|Altyapı\|3\|0\|Portal\|1\|2/);
+  assert.match(metin(xml), /Görev\|Gecikme \(gün\)\|Yük testi\|21\|Projelere göre durum\|\[1\]\|\|Açık görev\|Tamamlanan görev\|Altyapı\|3\|0\|Portal\|1\|2/);
   assert.equal(xml.match(/<w:tblHeader\/>/g).length, 2, 'başlık satırı her sayfada yinelenir');
   assert.match(xml, /<w:pStyle w:val="Tablo"\/><w:jc w:val="right"\/><\/w:pPr><w:r><w:t xml:space="preserve">21</);
 });
@@ -168,4 +168,20 @@ test('konuşmanın adı ilk sorunun kendisiyse belgede iki kez yazılmaz', () =>
 test('dosya adı güvenli ve boş kalmaz', () => {
   assert.equal(exportFileName('Ekip / proje: "durum"?'), 'Bilgin_Ekip_proje_durum');
   assert.equal(exportFileName(''), 'Bilgin_MERGEN_Rota');
+});
+
+test('parçalı Word çıktısı kaynak, başlık, ortalama ve bağlantı sınırlarını korur', async () => {
+  const turns = [tur('a', 'Denetim', yanit('### Alt başlık\n\n[**Belge 【R1】**](https://ornek.test)\n\n| Ad | Ölçü |\n|:---:|---:|\n| Rota | 4 |',
+    { evidence: [{ ...KAYNAK, highlights: [{ label: 'Açık görev', value: '42' }] }] }))];
+  let durak = 0;
+  const options = { title: 'Denetim', turns, exportedAt: AT };
+  const bytes = await conversationWordDocument(options, async () => { durak += 1; });
+  assert.ok(durak > 0);
+  assert.deepEqual(bytes, conversationWordDocument(options));
+  const xml = parcalar(bytes)['word/document.xml'];
+  assert.match(xml, /Heading3/);
+  assert.match(xml, /w:jc w:val="center"/);
+  assert.match(xml, /Açık görev: 42/);
+  assert.match(xml, /<w:hyperlink /);
+  assert.doesNotMatch(xml.match(/<w:hyperlink .*?<\/w:hyperlink>/g).join(''), /superscript/);
 });

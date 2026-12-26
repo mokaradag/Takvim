@@ -412,7 +412,7 @@ test('künye kaynak sayısını ve veri zamanını yazar; kaynak listesi tür, k
   assert.match(text, /Görev özeti/);
   assert.match(text, /Yalnızca yetkili kayıtlar/);
   assert.match(text, /Kısaltılmış sonuç/);
-  assert.match(text, /20 \/ 45 kayıt gösterildi/);
+  assert.match(text, /20 \/ 45 kayıt okundu/);
   assert.match(text, /Açık görevler/);
   assert.equal(text.includes('rota_'), false, 'araç adı gösterilmez');
 });

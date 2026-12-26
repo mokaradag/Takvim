@@ -215,7 +215,7 @@ function AnswerText({ answer, arriving, complete }) {
 }
 
 /** Tek tur: kullanıcı iletisi ve yanıtın o anki durumu. */
-export function AssistantTurn({ turn, phase = null, topic = null, startedAt = null, canRetry = false, reconciling = false, onRetry, onAction }) {
+export function AssistantTurn({ turn, reducedMotion = false, phase = null, topic = null, startedAt = null, canRetry = false, reconciling = false, onRetry, onAction }) {
   const { user, answer } = turn;
   const { status, active, complete, hasText, partial, failure, notice, unfinished } = answerState(answer, reconciling);
   // Yanıt bu görünüm açıkken hazırlandı mı? Metin ve tamamlanma aynı anda gelse de bilinir.
@@ -226,7 +226,7 @@ export function AssistantTurn({ turn, phase = null, topic = null, startedAt = nu
       <UserMessage content={user.content} contextTrimmed={turn.contextTrimmed} />
       <div className={`rota-assistant-answer is-${status}`} aria-busy={active || undefined}>
         <span className="sr-only">Bilgin: </span>
-        {hasText && <AnswerText answer={answer} arriving={prepared} complete={complete} />}
+        {hasText && <AnswerText answer={answer} arriving={prepared && !reducedMotion} complete={complete} />}
         {unfinished && <p className="rota-assistant-partial-note">{unfinished}</p>}
         {(active || complete) && <AnswerFoot answer={answer} active={active} phase={phase} topic={topic} startedAt={startedAt} />}
         {notice && (
@@ -264,6 +264,7 @@ export function AssistantThread({ conversationKey, turns, phase = null, topic = 
           <AssistantTurn
             key={turn.key}
             turn={turn}
+            reducedMotion={reducedMotion}
             phase={turn === last ? phase : null}
             topic={turn === last ? topic : null}
             startedAt={turn === last ? startedAt : null}

@@ -295,10 +295,11 @@ export function createAssistantController({
   function update(recipe) {
     const next = recipe(state);
     // Panel düzeyindeki hata yalnızca oturum hatasıdır: gözlenen oturum/yetki geçersizliği geçici kartları hemen siler.
-    state = next;
+    const changedDraft = next.active?.viewKey !== state.active?.viewKey || next.active?.closed || next.active?.failure || next.status === 'error';
+    state = next.includeText && changedDraft ? { ...next, includeText: false } : next;
     if (next.active && (cancelEvidenceExpiry || next.status === 'error')) {
       const turns = pruneEvidenceCards(next.active.turns, next.status === 'error' ? Infinity : Date.now(), monotonicNow());
-      if (turns !== next.active.turns) state = { ...next, active: { ...next.active, turns } };
+      if (turns !== next.active.turns) state = { ...state, active: { ...next.active, turns } };
     }
     syncEvidenceExpiry();
     emit();
@@ -450,11 +451,13 @@ export function createAssistantController({
 
   // Doğrudan bitiş ve kayıt uzlaştırması aynı bildirimi üretir.
   function completion(current, key, message, text) {
-    if (!message.id || finishReasonNote(message.finishReason) || current.unread[key] === message.id) return {};
+    if (current.unread[key] === message.id && message.id) return {};
+    const announcement = current.active?.key === key ? announce(text) : current.announcement;
+    if (!message.id || finishReasonNote(message.finishReason)) return { announcement };
     return {
       completions: current.completions + 1,
       unread: { ...current.unread, [key]: message.id },
-      announcement: current.active?.key === key ? announce(text) : current.announcement
+      announcement
     };
   }
 
@@ -566,7 +569,8 @@ export function createAssistantController({
     const key = run.key;
     const load = trackLoad();
     reconciliations.get(key)?.abort();
-    reconciliations.set(key, load);
+    const pending = { abort: () => load.abort(), observed: null, userId: run.userMessageId };
+    reconciliations.set(key, pending);
     let result = null;
     try {
       for (let attempt = 0; ; attempt += 1) {
@@ -586,7 +590,7 @@ export function createAssistantController({
       result = null;
     }
     load.done();
-    if (reconciliations.get(key) === load) reconciliations.delete(key);
+    if (reconciliations.get(key) === pending) reconciliations.delete(key);
     if (ownSession !== session || load.signal.aborted || state.reconciling[key] !== run.token) return;
     const answer = result?.ok
       ? result.messages.find((message) => message.role === 'assistant' && message.replyToId === run.userMessageId)
@@ -611,7 +615,7 @@ export function createAssistantController({
         };
       }
       const list = result.conversation ? withListConversation(current.list, result.conversation) : current.list;
-      const completed = completion(current, key, answer, 'Yanıt tamamlanmış ve kaydedilmiş.');
+      const completed = pending.observed && pending.observed === answer.id ? {} : completion(current, key, answer, 'Yanıt tamamlanmış ve kaydedilmiş.');
       if (current.active?.key !== key) return { ...current, reconciling, list, ...completed };
       return {
         ...current,
@@ -805,7 +809,7 @@ export function createAssistantController({
   }
 
   async function openConversation(conversationId) {
-    if (awaitingAcceptance()) return false;
+    if (state.deleting[conversationId] || awaitingAcceptance()) return false;
     cancelViewLoad();
     const token = viewToken;
     const ownSession = session;
@@ -993,6 +997,9 @@ export function createAssistantController({
       const initialScan = !more && typeof head.scanCursor === 'string' ? head.scanCursor : null;
       return {
         ...state_,
+        ...(!more && !initialScan && !head.nextCursor && {
+          unread: Object.fromEntries(Object.entries(state_.unread).filter(([id]) => seen.has(id) || mutated(id)))
+        }),
         list: {
           items: sortConversations(merged),
           nextCursor: more ? older?.nextCursor ?? null : initialScan || head.nextCursor,
@@ -1091,7 +1098,7 @@ export function createAssistantController({
     // Açık konuşma silinince yerine taslak gelir; kullanıcı Geçmiş listesindeyse orada kalır.
     if (removed && state.active.id === conversationId) {
       cancelViewLoad();
-      update((current) => ({ ...current, active: draft() }));
+      update((current) => ({ ...current, includeText: false, active: { ...draft(), releasedKey: current.active.viewKey } }));
     }
     update((current) => {
       const deleting = { ...current.deleting };
@@ -1144,7 +1151,10 @@ export function createAssistantController({
       return () => listeners.delete(listener);
     },
     markRead(key, id) {
-      if (!id || state.unread[key] !== id || state.active.key !== key) return;
+      if (state.active.key !== key) return;
+      const pending = reconciliations.get(key);
+      if (pending) pending.observed = state.active.turns.find((turn) => turn.user.id === pending.userId && turn.answer?.status === 'complete')?.answer.id;
+      if (!id || state.unread[key] !== id) return;
       const unread = { ...state.unread };
       delete unread[key];
       update((current) => ({ ...current, unread }));

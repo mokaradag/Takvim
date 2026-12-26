@@ -1,12 +1,10 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { Icons } from '../../../components/icons';
-import { usePersonLookup } from '../../../components/PeopleDirectoryContext.jsx';
 import { Segmented } from '../../../components/Segmented.jsx';
 import { Avatar, PriorityIcon, StatusIcon } from '../../../components/ui';
 import { chartBody } from './AnswerChart.jsx';
 import { renderInline } from './AssistantInline.jsx';
-import { inlineText } from './assistantMarkdown.js';
 import { toneClass } from './grafik/ortak.jsx';
 import { opensWithChart, priorityId, readAnswerTable, sourceIds, statusId, tableForms } from './yanitTablosu.js';
 
@@ -60,17 +58,7 @@ function RowName({ kind, name, children }) {
 }
 
 function PeopleCell({ text }) {
-  const names = text.split(', ');
-  return (
-    <span className="answer-people">
-      {names.map((name, index) => (
-        <span key={`${name}-${index}`} className="answer-person">
-          <PersonMark name={name} />
-          <span>{name}{index < names.length - 1 ? ', ' : ''}</span>
-        </span>
-      ))}
-    </span>
-  );
+  return <span className="answer-people">{text}</span>;
 }
 
 /** Sayının yanındaki ince çubuk, sütunun en büyük değerine (oranda %100’e) göredir. */
@@ -200,10 +188,6 @@ export function AnswerSheet({ block, criteria = null, source = null, evidenceIds
 /** Sıralı ad–sayı listesi: her satır kendi çubuğuyla; metin, kart ve kaynak düğmeleri yerindedir. */
 export function RankedList({ block, ratios, evidenceIds, bindings = null, start = 0 }) {
   const inline = inlineDrawer({ evidenceIds, bindings }, start);
-  const lookup = usePersonLookup();
-  const names = block.items.map(([paragraph]) => inlineText(paragraph.children[0].children).split(' · ')[0]);
-  // Liste kişileri sıralıyorsa bütün satırlar aynı imi taşır; birim ya da proje listesinde im yoktur.
-  const people = names.some((name) => lookup.byName(name));
   return (
     <ul className="assistant-md-list answer-ranks">
       {block.items.map(([paragraph], index) => {
@@ -211,7 +195,6 @@ export function RankedList({ block, ratios, evidenceIds, bindings = null, start 
         return (
           <li key={index}>
             <span className="answer-rank-name">
-              {people && <PersonMark name={names[index]} />}
               <span>{inline([name], `${index}-n`)}</span>
             </span>
             <span className="sr-only">{dash.value}</span>

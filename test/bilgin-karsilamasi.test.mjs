@@ -52,6 +52,8 @@ test('ana sayfa odağı özeti daraltır; yönetim kapsamı olmayana ekip özeti
   assert.equal(assistantAudience('lead', 'auto', { isExecutive: true }), 'lead');
   assert.equal(assistantAudience('manager', 'projects', { isExecutive: true }), 'director');
   assert.equal(assistantAudience('sector', 'auto', { isExecutive: true }), 'sector');
+  assert.equal(assistantAudience('sector', 'team', { isExecutive: true }), 'sector');
+  assert.equal(assistantAudience('sector', 'projects', { isExecutive: true }), 'director');
   assert.equal(assistantAudience('sector', 'auto'), 'sector', 'unvanı olan kişi kademe kaydı olmadan da kendi özetini görür');
 });
 
@@ -246,7 +248,9 @@ test('geçmiş güne göre gruplanır; süzgeç uzun listede görünür, Türkç
   enter(input, '');
   assert.equal(satirlar().length, 8);
   view.render({ ...props, list: { items: items.slice(0, 3) } });
-  assert.equal(view.host.querySelector('input'), null, 'kısa listede süzgeç yoktur');
+  assert.ok(view.host.querySelector('input') === input, 'odaktaki boş süzgeç korunur');
+  act(() => input.blur());
+  assert.ok(!view.host.querySelector('input'), 'odak çıkınca kısa listede süzgeç gizlenir');
   view.render({ ...props, list: { items: items.slice(0, 3), nextCursor: 'x' } });
   assert.ok(view.host.querySelector('input'), 'devamı olan listede süzgeç vardır');
   assert.equal(fetch.mock.callCount(), 0);
@@ -281,4 +285,26 @@ test('karışık haftada termin sayısı sunucunun kilometre taşı okumasıyla 
   assert.match(ozet.faces[0].name, /termini olan/);
   assert.match(ozet.faces[2].question, /planlanan ve termini olmayan/);
   assert.match(duz(ozet.sentence), /3 açık kilometre taşı.*bu hafta 1/);
+});
+
+test('tek kişilik yönetim kapsamı ekip sorusu üretmez ve eşit günlerden biri öne çıkarılmaz', () => {
+  const tasks = ['2026-12-24', '2026-12-25'].flatMap((day) => [gorev(day), gorev(day)]);
+  const view = assistantWelcome(alan({ ...yonetici(['unit'], '1'), tasks }));
+  assert.equal(assistantLevel(alan(yonetici(['unit'], '1'))), 'lead');
+  assert.equal(view.audience, 'member');
+  assert.doesNotMatch(view.sentence, /en yoğun/i);
+  assert.ok(view.questions.every(([, text]) => !/ekib/i.test(text)));
+});
+
+test('hafta yüzü tek tarih alanını sayar, terminsiz diğer taşlar özette kalır', () => {
+  const tasks = [
+    gorev(null, { milestone: true, plannedStart: '2026-12-24' }),
+    gorev(null, { milestone: true, plannedStart: '2026-12-23', plannedFinish: '2026-12-30' }),
+    gorev(null, { milestone: true, plannedStart: '2026-12-29' })
+  ];
+  const { faces, sentence } = assistantWelcome(alan({ homeFocus: 'projects', tasks }));
+  assert.deepEqual(faces.slice(0, 2).map((face) => face.count), [2, 1]);
+  assert.match(faces[0].question, /başlangıcı planlanan/);
+  assert.match(faces[1].question, /bitişi planlanan/);
+  assert.match(duz(sentence), /3 açık kilometre taşı.*dahil olmayan/);
 });

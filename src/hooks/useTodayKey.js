@@ -1,7 +1,9 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { createContext, useEffect, useState } from 'react';
 import { fmtISO, today } from '../scheduling/dates';
 import { businessDate } from '../domain/calendar/businessDate.js';
+
+export const TodayKeyContext = createContext(null);
 
 function nextBusinessMidnight(now, timeZone) {
   const currentDate = businessDate(now, timeZone);

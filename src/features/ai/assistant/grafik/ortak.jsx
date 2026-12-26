@@ -32,8 +32,8 @@ const DELAY_FIELDS = Object.freeze(['overdueDays', 'worstOverdueDays']);
 export const isDelay = (label) => namedKey(FACT_LABELS, label, DELAY_FIELDS) !== null;
 
 /** Dizilerin renk belirteçleri, dizi sırasıyla. */
-export function seriesTones(labels) {
-  const tones = labels.map(statusTone);
+export function seriesTones(labels, measures = true) {
+  const tones = labels.map((label) => measures ? statusTone(label) : null);
   const free = SLOTS.filter((slot) => !tones.some((tone) => SLOT_OF_TONE[tone] === slot));
   let next = 0;
   return tones.map((tone) => {
@@ -81,7 +81,7 @@ export function useWidth(fallback) {
 
 /** Metnin yaklaşık genişliği (12 px, tablo rakamları); yer ayırmak içindir, ölçüm değildir. */
 export const textWidth = (text) => String(text).length * 6.8;
-export const clip = (text, width) => (textWidth(text) <= width + 1 ? text : `${text.slice(0, Math.max(1, Math.floor(width / 6.8) - 1))}…`);
+export const clip = (text, width) => (textWidth(text) <= width + 1 ? text : `${[...text].slice(0, Math.max(1, Math.floor(width / 6.8) - 1)).join('')}…`);
 
 /** Aynı başlıklı satırlarda doğrulanmış değerler, özdeş satırlarda tekrar sırası ayırt edicidir. */
 export function chartRowKeys(items) {

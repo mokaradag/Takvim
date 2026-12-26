@@ -227,8 +227,15 @@ function useConversationDrafts({ controller, open, actual, requestedDraft, onDra
   const { active } = state;
   const draftKey = active.viewKey || active.key;
   const [drafts, setDrafts] = useState({});
+  const [heldDrafts, setHeldDrafts] = useState({});
+  const released = active.releasedKey;
+  if (released && (drafts[released] || heldDrafts[released])) {
+    const text = [heldDrafts[released]?.text, drafts[released]].filter(Boolean).join('\n\n');
+    setDrafts({ ...drafts, [released]: '', [draftKey]: drafts.unassigned || text, unassigned: '' });
+    setHeldDrafts({ ...heldDrafts, [released]: null, [draftKey]: drafts.unassigned ? { text } : null });
+  }
   // Silme de yeni, boş bir konuşma açabilir. Ayrı tutulan metin burada da erişilebilir.
-  if (!active.id && drafts.unassigned && !drafts[draftKey]) {
+  if (!active.id && !drafts[released] && !heldDrafts[released] && drafts.unassigned && !drafts[draftKey]) {
     setDrafts({ ...drafts, unassigned: '', [draftKey]: drafts.unassigned });
   }
   const draft = drafts[draftKey] || '';
@@ -238,7 +245,6 @@ function useConversationDrafts({ controller, open, actual, requestedDraft, onDra
   const draftTextRef = useRef(draft);
   useEffect(() => { draftTextRef.current = draft; }, [draft]);
   // Yazma alanında yeni bir taslak varken reddedilen ileti kaybolmaz: geri alınabilir bildirim olarak tutulur.
-  const [heldDrafts, setHeldDrafts] = useState({});
   const setHeldDraft = (value) => setHeldDrafts((current) => ({ ...current, [draftKey]: value }));
   const recoveredTokens = useRef(new Set());
   useEffect(() => {
@@ -254,10 +260,12 @@ function useConversationDrafts({ controller, open, actual, requestedDraft, onDra
     if (!open || !actual || !requestedDraft || state.deleting[state.active.id] || state.active.loading || state.active.closed || state.active.failure) return;
     // Hizmet kapalıysa da yerel metin kopyalama alanından geri alınabilir.
     if (state.refreshing || (state.status !== 'ready' && state.status !== 'error')) return;
+    controller.setIncludeText(false);
     setDrafts((current) => ({ ...current, [draftKey]: [current[draftKey], requestedDraft].filter(Boolean).join('\n\n') }));
     onDraftTaken?.();
-  }, [open, actual, requestedDraft, draftKey, state.deleting, state.active, state.status, state.refreshing, onDraftTaken]);
+  }, [open, actual, requestedDraft, draftKey, state.deleting, state.active, state.status, state.refreshing, onDraftTaken, controller]);
   const openConversation = (id) => {
+    if (state.deleting[id]) return false;
     const carried = !active.id ? [held?.text, draft].filter(Boolean).join('\n\n') : '';
     const pending = controller.openConversation(id);
     const next = controller.getState().active;
@@ -278,6 +286,11 @@ function useConversationDrafts({ controller, open, actual, requestedDraft, onDra
     const next = controller.getState().active;
     const nextKey = next.viewKey || next.key;
     if (drafts.unassigned) {
+      if (active.closed || active.failure || held || !active.id) {
+        const text = [held?.text, draft].filter(Boolean).join('\n\n');
+        if (text) setHeldDrafts((current) => ({ ...current, [draftKey]: null, [nextKey]: { text } }));
+        setDraftState({ key: draftKey, text: '' });
+      }
       setDrafts((current) => ({ ...current, unassigned: '', [nextKey]: current.unassigned }));
     } else if (!active.id || active.closed || active.failure?.action === 'new-conversation' || held || blocked) {
       setHeldDraft(null);
@@ -299,12 +312,14 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const headingRef = useRef(null);
   const failureRef = useRef(null);
   const inputRef = useRef(null);
+  const yielding = useDockClearance(panelRef, open && !page);
+  const [search, setSearch] = useState('');
   useEffect(() => {
-    if (open && actual && state.status === 'ready' && !state.active.loading && !state.active.failure) {
+    if (open && !yielding && !panelRef.current?.hasAttribute('data-yielding') && actual && state.status === 'ready' && !state.active.loading && !state.active.failure) {
       const id = state.unread?.[state.active.key];
-      if (id && state.active.turns.some((turn) => turn.answer?.id === id)) controller.markRead(state.active.key, id);
+      if (!id || state.active.turns.some((turn) => turn.answer?.id === id)) controller.markRead(state.active.key, id);
     }
-  }, [open, actual, state.status, state.active, state.unread, controller]);
+  }, [open, actual, yielding, state.status, state.active, state.unread, controller]);
   const { draftKey, draft, setDraft, held, setHeldDraft, openConversation, newConversation, unassigned } = useConversationDrafts(assistant, state);
   const taskOpenRequest = useRef(null);
   const [taskOpenFailed, setTaskOpenFailed] = useState(false);
@@ -340,7 +355,6 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   }), []);
 
   useKeyboardInset(panelRef, open);
-  useDockClearance(panelRef, open && !page);
 
   // İlk açılışta yalnızca yerel taslağa izin ver. Kaynak ve gönderim hazırlık sonucunu bekler.
   // Geçmiş isteği oturumu reddettiğinde hazırlık yanıtı daha önce veya daha sonra gelebilir.
@@ -361,6 +375,16 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   }, []);
   // Açma isteği odağı nerede olursa olsun yazma alanına çağırır; sonrasında kullanıcının taşıdığı odak geri alınmaz.
   const claimFocusRef = useRef(false);
+  const lastLayout = useRef({ page, dockable });
+  useLayoutEffect(() => {
+    const previous = lastLayout.current;
+    lastLayout.current = { page, dockable };
+    if (!globalThis.document || !open || (page === previous.page && dockable === previous.dockable)) return;
+    const focused = document.activeElement;
+    if ((focused === document.body || (page && focused?.closest?.('[inert]'))) && !keyboardOwnedElsewhere(panelRef.current)) {
+      focusTargetRef.current?.focus?.();
+    }
+  }, [page, dockable, open, focusTargetRef]);
   useEffect(() => {
     pendingFocusRef.current = open;
     claimFocusRef.current = open;
@@ -474,6 +498,9 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
       list={list}
       activeId={active.id}
       running={state.running}
+      unread={state.unread}
+      search={search}
+      onSearch={setSearch}
       deleting={state.deleting}
       onOpen={onOpen}
       onDelete={(id) => controller.deleteConversation(id)}
@@ -489,9 +516,10 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     dataReady: rotaData.available,
     onPick: (text) => {
       if (readiness?.rotaData?.enabled === true && !rotaData.available) controller.setSource('general');
-      const base = draft === suggested.current.text ? suggested.current.base : draft.trim();
+      const base = draftKey === suggested.current.key && draft === suggested.current.text ? suggested.current.base : draft.trim();
       const next = [base, text].filter(Boolean).join('\n\n');
-      suggested.current = { base, text: next };
+      suggested.current = { base, text: next, key: draftKey };
+      controller.setIncludeText(false);
       setDraft(next);
       focusInput();
     }
@@ -533,7 +561,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     const notice = drafting ? null : readinessNotice(readiness);
     body = notice
       ? <div className="rota-assistant-scroll"><div role="alert" tabIndex={-1} ref={noticeRef}><Notice notice={notice} onAction={runAction} /></div></div>
-      : <AssistantWelcome {...welcomeProps} firstName={firstName} />;
+      : <AssistantWelcome {...welcomeProps} reducedMotion={reducedMotion} firstName={firstName} />;
   } else {
     body = (
       <AssistantThread
@@ -612,7 +640,8 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
                 <Icons.MessagePlus size={16} aria-hidden="true" />
               </button>
             )}
-            {actual && !welcoming && <ConversationExport title={title} turns={active.turns} busy={generating} />}
+            {ready && !state.failure && !active.failure && !active.closed && !active.loading && !welcoming && !state.deleting[active.id]
+              && <ConversationExport key={active.key} title={title} turns={active.turns} busy={generating || Boolean(state.reconciling[active.key])} />}
             {dockable && (
               <button
                 type="button"
@@ -645,6 +674,9 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
             <div role="alert"><Notice notice={{ tone: 'error', title: 'Görev açılamadı',
               message: 'Görev bulunamadı veya görüntülenemiyor.' }} /></div>
           )}
+          {assistant.requestedDraft && (active.failure || active.closed) && (
+            <Notice notice={{ tone: 'muted', title: 'Sorunuz bekliyor', message: 'Bilgin’e sorduğunuz soruyu yeni konuşmada açabilirsiniz.', action: 'new-conversation' }} onAction={runAction} />
+          )}
           {unassigned && (
             <Notice notice={{ tone: 'muted', title: 'İki ayrı taslak var',
               message: 'Bu konuşmanın taslağı korundu. Diğer metni yeni konuşmada açabilirsiniz.',
@@ -656,6 +688,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
                 type="button"
                 className="btn sm"
                 onClick={() => {
+                  controller.setIncludeText(false);
                   setDraft(draft ? `${held.text}\n\n${draft}` : held.text);
                   setHeldDraft(null);
                   focusInput();
@@ -678,7 +711,11 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
         {(canCompose || (actual && generating)) && (
           <AssistantComposer
             value={draft}
-            onChange={setDraft}
+            onChange={(text) => {
+              suggested.current = {};
+              if (!text.trim() && state.includeText) controller.setIncludeText(false);
+              setDraft(text);
+            }}
             onSubmit={send}
             onStop={() => {
               controller.stop();

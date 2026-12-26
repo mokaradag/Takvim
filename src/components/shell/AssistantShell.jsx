@@ -3,7 +3,7 @@ import '../../app/styles/assistant.css';
 import { useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { RotaAssistantLauncher, RotaAssistantPanel, useRotaAssistant } from '../../features/ai/assistant/RotaAssistant.jsx';
-import { useTodayKey } from '../../hooks/useTodayKey.js';
+import { TodayKeyContext, useTodayKey } from '../../hooks/useTodayKey.js';
 import { DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
 import { parseDate } from '../../scheduling/dates/index.js';
 import { useAppState } from '../../state/AppStateProvider';
@@ -35,7 +35,9 @@ export default function AssistantShell({ onLoaded, host, open, page, dockable, f
   return <>
     <RotaAssistantLauncher assistant={assistant} />
     {host && createPortal(
-      <RotaAssistantPanel assistant={assistant} onOpenSettings={onOpenSettings} openEvidenceTask={openTask} firstName={firstName} workspace={workspace} />,
+      <TodayKeyContext.Provider value={todayKey}>
+        <RotaAssistantPanel assistant={assistant} onOpenSettings={onOpenSettings} openEvidenceTask={openTask} firstName={firstName} workspace={workspace} />
+      </TodayKeyContext.Provider>,
       host
     )}
   </>;

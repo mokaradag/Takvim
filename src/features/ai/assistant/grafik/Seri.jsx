@@ -11,10 +11,17 @@ const NAMED_ENDS_FROM = 520;
 /** Çizim alanı bundan dar olmaz; daha dar kutuda çizim kendi içinde kayar. */
 const MIN_PLOT = 96;
 
+function guideNumber(value, step, spec) {
+  if (!step || step >= 1 || spec.unit === 'days') return answerChartValue(value, spec.unit, spec.locale);
+  const label = Number(value.toPrecision(10)).toLocaleString(spec.locale === 'en' ? 'en-US' : 'tr-TR', { maximumSignificantDigits: 10 });
+  if (spec.unit === 'percent') return spec.locale === 'en' ? `${label}%` : `%${label}`;
+  return spec.unit === 'hours' ? `${label} ${spec.locale === 'en' ? 'h' : 'sa'}` : label;
+}
+
 /** Kılavuz değerlerine ayrılan sol boşluk. */
 function gutter(values, { unit, locale }) {
   const ticks = axisTicks(Math.max(...values) || 1, values.every(Number.isInteger));
-  return Math.max(...ticks.map((tick) => answerChartValue(tick, unit, locale).length * 8), 14);
+  return Math.max(...ticks.map((tick) => guideNumber(tick, ticks[1], { unit, locale }).length * 8), 14);
 }
 
 /** Çerçeveyi en dar çizim alanına kadar genişletir; genişleyen kısım çizimin genişliğine eklenir. */
@@ -86,7 +93,7 @@ function SeriesLine({ line, index, tone, spec, frame, roomy, active, keys }) {
 
 /** Dönem dizisi: az kılavuz, sıfırdan başlayan ölçek, çizgi sonunda değer ve ad. */
 function LinePlot({ spec, rows, measured, keys, active, tip, hit }) {
-  const { series: names, unit, locale } = spec;
+  const { series: names } = spec;
   const legend = names.length > 1;
   const namedEnds = legend && measured >= NAMED_ENDS_FROM;
   const tones = lineTones(spec);
@@ -97,7 +104,7 @@ function LinePlot({ spec, rows, measured, keys, active, tip, hit }) {
     <>
       {legend && <SeriesLegend names={names} tones={tones} dashed={1} />}
       <svg {...canvas(width)}>
-        <Guides guides={guides} frame={frame} number={(value) => answerChartValue(value, unit, locale)} />
+        <Guides guides={guides} frame={frame} number={(value) => guideNumber(value, guides[1]?.value, spec)} />
         {axis.map(({ index, x, left, right }) => <text key={index} className={active === index ? 'is-active' : undefined} x={x} y={PLOT.height - 6} textAnchor="middle">{clip(rows[index].label, right - left)}</text>)}
         {active !== null && <line className="assistant-chart-cursor" x1={positions[active]} x2={positions[active]} y1={frame.top} y2={frame.bottom} />}
         {lines.map((line, index) => <SeriesLine key={line.name} line={line} index={index} tone={tones[index]} spec={spec} frame={frame} roomy={roomy} active={active} keys={keys} />)}
@@ -154,10 +161,13 @@ function scatterLayout(spec, measured) {
 
 /** İki ölçünün aynı satırlardaki yeri; balonda üçüncü ölçü alandır. */
 function ScatterPlot({ spec, rows, measured, keys, active, tip, hit, copy }) {
-  const { series: names, unit, locale } = spec;
-  const number = (value) => answerChartValue(value, unit, locale);
+  const { series: names } = spec;
   const { frame, geometry, width } = useMemo(() => scatterLayout(spec, measured), [spec, measured]);
   const { points, guides, columns } = geometry;
+  const number = (value) => guideNumber(value, guides[1]?.value, spec);
+  const labels = columns.map(({ value }) => guideNumber(value, columns[1]?.value, spec));
+  const room = frame.right - frame.left;
+  const endsOnly = labels.reduce((width, label) => width + textWidth(label) + 12, 0) > room;
   const tones = useMemo(() => seriesTones(names), [names]);
   return (
     <>
@@ -167,7 +177,7 @@ function ScatterPlot({ spec, rows, measured, keys, active, tip, hit, copy }) {
         {columns.map((column, index) => (
           <g key={column.value} className="assistant-chart-guide">
             {index > 0 && <line x1={column.x} x2={column.x} y1={frame.top} y2={frame.bottom} />}
-            <text x={column.x} y={PLOT.height - 6} textAnchor={index === columns.length - 1 ? 'end' : 'middle'}>{number(column.value)}</text>
+            {(!endsOnly || !index || index === columns.length - 1) && <text x={column.x} y={PLOT.height - 6} textAnchor={index === columns.length - 1 ? 'end' : 'middle'}>{labels[index]}</text>}
           </g>
         ))}
         {points.map(({ x, y, radius }, index) => (
@@ -180,7 +190,10 @@ function ScatterPlot({ spec, rows, measured, keys, active, tip, hit, copy }) {
         <PointNames rows={rows} points={points} frame={frame} width={width} active={active} />
         {points.map(({ x, y, radius }, index) => (
           <Tooltip key={keys[index]} asChild tipClass="answer-tip" {...tip(index, tones)}>
-            <path {...hit(index)} d={hitDisc(x, y, Math.max(radius, 12))} />
+            <path {...hit(index)} d={hitDisc(x, y, Math.min(Math.max(radius, 12), ...points.flatMap((other) => {
+              const distance = Math.hypot(other.x - x, other.y - y);
+              return distance ? [distance / 2] : [];
+            })))} />
           </Tooltip>
         ))}
       </svg>
@@ -258,7 +271,7 @@ export function SeriesPlot({ spec: source, copy, tabled = false }) {
     <div className="assistant-chart-stacked" ref={ref}>
       <Plot spec={drawn} rows={drawnRows} measured={measured} keys={roving.keys} active={hoverIndex >= 0 ? hoverIndex : resting} copy={copy}
         tip={(index, tones) => ({ title: drawnRows[index].label, content: <SeriesTip spec={drawn} tones={tones} values={drawnRows[index].values} copy={copy} /> })}
-        hit={(index) => ({ className: 'assistant-chart-hit', onMouseEnter: () => hover(index), onMouseLeave: () => hover(null) })} />
+        hit={(index) => ({ className: 'assistant-chart-hit', tabIndex: -1, onFocus: () => hover(index), onBlur: () => hover(null), onMouseEnter: () => hover(index), onMouseLeave: () => hover(null) })} />
       {!tabled && (
         <details className="assistant-chart-data">
           <summary>{copy.table}</summary>

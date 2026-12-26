@@ -12,7 +12,7 @@ export function DonutChart({ spec, copy }) {
   const pie = spec.type === 'pie';
   const segments = donutSegments(spec.items, pie ? { gapDegrees: 0 } : undefined);
   const total = segments.reduce((sum, segment) => sum + segment.value, 0);
-  const tones = seriesTones(spec.items.map((item) => item.label));
+  const tones = seriesTones(spec.items.map((item) => item.label), false);
   const roving = useRovingFocus(spec.items);
   const [hoveredSlice, setHoveredSlice] = useState(null);
   const [hoveredLegend, setHoveredLegend] = useState(null);

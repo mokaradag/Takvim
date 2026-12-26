@@ -1,7 +1,7 @@
 import { claimableContract, evidenceSemantic, semanticCarrierKey } from './claimableEvidence.js';
 import { FACT_LIMITS, createEvidenceFacts, factLabel, fieldPatternCovers } from './evidenceFacts.js';
 import { canonicalField } from './evidencePopulation.js';
-import { emptyFieldCurrent, factRow, metricAllowedForRow, rowFieldState, rowMetricFields, verifyRequestedFacts } from './requestContract.js';
+import { emptyFieldCurrent, factSuperseded, factRow, metricAllowedForRow, rowFieldState, rowMetricFields, verifyRequestedFacts } from './requestContract.js';
 import { renderVerifiedNarrative } from './evidenceNarrative.js';
 import { taskCountLead } from './groundedPropositions.js';
 
@@ -167,7 +167,7 @@ function soleTaskCounts(request, items, evidence, { layout, locale }) {
   if (request.operation !== 'list' || layout === 'table') return [];
   return [...new Set(items.map((item) => item.evidenceId))]
     .map((evidenceId) => ({ evidenceId, fact: soleTaskCount(evidence.get(evidenceId), locale) }))
-    .filter(({ evidenceId, fact }) => fact && !items.some((item) => item.evidenceId === evidenceId && item.fact.field === fact.field));
+    .filter(({ evidenceId, fact }) => fact && !factSuperseded(evidence, evidence.get(evidenceId), fact) && !items.some((item) => item.evidenceId === evidenceId && item.fact.field === fact.field));
 }
 
 /**

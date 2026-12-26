@@ -344,16 +344,29 @@ function shownPart(request, entry, indexes) {
   const rest = request.operation === 'list' ? head?.rest ?? 0 : 0;
   const shown = indexes - (rest ? 1 : 0);
   if (total == null || shown < 1 || shown >= total || String(row.canonical).includes('.')) return null;
-  return Object.freeze({ evidenceId, collection: row.collection, shown, total, rest, sortedBy: request.rank ?? source.sortedBy ?? null, tied: tiedBoundary(request, source, row) });
+  const people = source.tool === 'rota_workload_summary' && row.canonical === 'people';
+  const hours = people && request.rank?.metric === 'tasks.plannedHours';
+  const limited = people && source.envelope.data.populationComplete !== true;
+  const order = request.rank ?? source.sortedBy ?? null;
+  const rows = valueAt(source.envelope, row.collection);
+  const field = order && rankField({ ...request, rank: order }, source.tool, row.canonical, rows);
+  const measured = field && rows.slice(0, shown).every((item) => fieldValue(item, field) != null);
+  const sortedBy = limited || hours || (!request.rank && !measured) ? null : order;
+  return Object.freeze({ evidenceId, collection: row.collection, shown, total, rest, sortedBy, limited, hours, tied: tiedBoundary(request, source, row) });
 }
 
-/** Sıralamanın son satırıyla aynı değerde olduğu halde gösterilmeyen kayıt var mı? Bilinmiyorsa iddia kurulmaz (`false`). */
+/** Sıralamanın son satırıyla aynı değerde olduğu halde gösterilmeyen kayıt var mı? Bilinmeyen sınır `null` değerini taşır. */
 function tiedBoundary(request, source, row) {
-  if (request.operation !== 'rank' || request[PARTIAL_HEAD] !== true) return false;
+  if (request.operation !== 'rank') return null;
   const plan = rankPlan(request, source, row);
-  if (!plan) return false;
+  if (!plan) return null;
   const following = plan.ranked[plan.order.length];
-  return (following ? following.value : plan.rankValue(source.envelope.rankingBoundary?.nextValue)) === plan.boundary;
+  if (following) return following.value === plan.boundary;
+  if (collectionComplete(source, row.canonical)) return false;
+  const proof = source.envelope.rankingBoundary;
+  if (proof?.collection !== row.canonical || proof.returnedCount !== plan.rows.length
+    || proof.metric !== request.rank.metric || proof.order !== request.rank.order || proof.nextValue === undefined) return null;
+  return proof.nextValue !== null && plan.rankValue(proof.nextValue) === plan.boundary;
 }
 
 export function entityKey(type, id) {
@@ -492,6 +505,12 @@ function emptyProofSuperseded(evidence, source, canonical) {
     && newer.tool === source.tool && rowKey(newer, canonical) === rowKey(source, canonical))
     || Boolean(metric) && collectionTotalPaths(source.tool, canonical)
       .some((path) => factSuperseded(evidence, source, { field: path, semantic: { metric } }));
+}
+
+function staleTotal(evidence, { source, row }) {
+  const metric = collectionTotalMetric(source.tool, row.canonical);
+  return Boolean(metric) && collectionTotalPaths(source.tool, row.canonical)
+    .some((field) => factSuperseded(evidence, source, { field, semantic: { metric } }));
 }
 
 const rowDimensions = (source) => source.rowDimensionsMatch ?? source.dimensionsMatch;
@@ -818,11 +837,13 @@ export function verifyRequestedFacts(request, facts, evidence) {
     const indexes = rankedIndexes(request, entry.source, entry.row, entry.indexes);
     if (!indexes) return fail('RANK_MISMATCH');
     const part = shownPart(request, entry, indexes.length);
+    if (part && staleTotal(evidence, entry)) return fail('STALE_EVIDENCE');
     return passed({ rankOrder: { evidenceId: entry.evidenceId, collection: entry.row.collection, indexes }, ...(part ? { part } : {}) });
   }
   if (request.operation === 'list' && request[PARTIAL_HEAD] === true) {
     // Nüfusun başı tek okumanın tek koleksiyonudur: sayfalar ve kardeş koleksiyonlar tek toplamla anlatılamaz.
     const part = rowGroups.length === 1 ? shownPart(request, rowGroups[0], rowGroups[0].indexes.size) : null;
+    if (part && staleTotal(evidence, rowGroups[0])) return fail('STALE_EVIDENCE');
     return part ? passed({ part }) : fail('LIST_INCOMPLETE');
   }
   // Boş nüfusun yanıtı: anlatı "eşleşen kayıt yok" der (yalnızca tamlık bayrağı değil).

@@ -1151,10 +1151,12 @@ function beginPart(turn) {
   const entries = turn.ledger.requestEntries();
   const bound = bindRequestEntities(turn.request, entries, turn.containment.boundSelection());
   const reads = derivedReads(turn.request, bound, { today: turn.context.today, attempted: new Set() });
-  const keys = new Set(reads.map(({ name, args }) => readKey(name, args, turn.context.today)));
+  const keys = new Set(reads.map(({ name, args }) => orderedReadKey(turn.request, name, args, turn.context.today)));
   for (const entry of entries) {
     const resolved = bindRequestEntities(turn.request, [entry]);
-    if (keys.has(readKey(entry.tool, entry.args, turn.context.today))
+    const order = entry.payload?.rowOrder;
+    const key = readKey(entry.tool, entry.args, turn.context.today);
+    if (keys.has(order ? `${key}|${order.metric}|${order.order}` : key)
       || bound.some((entity, index) => entity.text && entity.bound && resolved[index]?.bound === entity.bound)) turn.partEvidence.add(entry.id);
   }
 }
@@ -1649,7 +1651,7 @@ function completedResultScope(turn, verdict) {
   if (candidates.length !== 1 || candidates[0].verdict.kind !== 'grounded') return null;
   const { request, verdict: selected, entries: sourceEntries } = candidates[0];
   // Yalnızca başı gösterilen listede "bunlar" hem gösterilen satırlar hem bütün nüfus olabilir: eksik küme gönderge olarak saklanmaz.
-  if (request.operation === 'list' && request[PARTIAL_HEAD]) return null;
+  if (request[PARTIAL_HEAD]) return null;
   const active = new Set(turn.ledger.requestEntries().map(entry => entry.id));
   if (!selected.citedIds.every(id => disclosed.has(id))) return null;
   const entries = sourceEntries.filter(entry => active.has(entry.id) && disclosed.has(entry.id) && selected.citedIds.includes(entry.id));

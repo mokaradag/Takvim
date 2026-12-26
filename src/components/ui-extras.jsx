@@ -79,8 +79,8 @@ export function Tooltip({ children, content, icon, title, delay = 90, asChild = 
     // Sınır içinde tutulur.
     if (nx < 8) nx = 8;
     if (ny < 8) ny = 8;
-    if (nx + w > vw - 8) nx = vw - w - 8;
-    if (ny + h > vh - 8) ny = vh - h - 8;
+    if (nx + w > vw - 8) nx = Math.max(8, vw - w - 8);
+    if (ny + h > vh - 8) ny = Math.max(8, vh - h - 8);
     setPos({ x: nx, y: ny, ready: true });
   };
 
@@ -192,6 +192,7 @@ export function Tooltip({ children, content, icon, title, delay = 90, asChild = 
         className={`rich-tip${tipClass ? ` ${tipClass}` : ''}`}
         style={{
           position: 'fixed',
+          ...(tipClass === 'answer-tip' ? { maxHeight: window.innerHeight / appZoom() - 16, maxWidth: window.innerWidth / appZoom() - 16 } : {}),
           left: pos.x,
           top: pos.y,
           zIndex: 'var(--z-tooltip)',

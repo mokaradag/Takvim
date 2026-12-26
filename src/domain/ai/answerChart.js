@@ -194,13 +194,18 @@ export function answerChartFence(spec) {
   return body.length <= ANSWER_CHART_LIMITS.maxSpecChars ? `\`\`\`${ANSWER_CHART_FENCE}\n${body}\n\`\`\`` : null;
 }
 
+const numberFormats = new Map();
+
 /** Sayının yerel yazımı ve birimi; grafik etiketi ve kopyalanan metin aynı biçimi kullanır. */
 export function answerChartValue(value, unit, locale = 'tr') {
   // Küçük değerler sıfıra yuvarlanmaz; üç anlamlı basamak kayan nokta gürültüsünü sınırlar.
   const precision = value !== 0 && Math.abs(value) < 0.01 ? { maximumSignificantDigits: 3, notation: Math.abs(value) < 0.000001 ? 'scientific' : 'standard' } : { maximumFractionDigits: 2 };
-  const number = new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR', precision).format(value);
+  const language = locale === 'en' ? 'en-US' : 'tr-TR';
+  const key = `${language}|${precision.notation || 'fixed'}|${unit === 'days'}`;
+  if (!numberFormats.has(key)) numberFormats.set(key, new Intl.NumberFormat(language, unit === 'days'
+    ? { ...precision, style: 'unit', unit: 'day', unitDisplay: 'long' } : precision));
+  const number = numberFormats.get(key).format(value);
   if (unit === 'percent') return locale === 'en' ? `${number}%` : `%${number}`;
-  if (unit === 'days') return new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR', { ...precision, style: 'unit', unit: 'day', unitDisplay: 'long' }).format(value);
   if (unit === 'hours') return `${number} ${locale === 'en' ? 'h' : 'sa'}`;
   return number;
 }

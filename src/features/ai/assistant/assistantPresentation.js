@@ -337,7 +337,7 @@ export function evidenceNotes(item) {
   if (item?.partial) notes.push('Yalnızca yetkili kayıtlar');
   if (item?.truncated) notes.push('Kısaltılmış sonuç');
   if (item?.counts?.total != null && item?.counts?.returned != null && item.counts.total > item.counts.returned) {
-    notes.push(`${item.counts.returned} / ${item.counts.total} kayıt gösterildi`);
+    notes.push(`${item.counts.returned} / ${item.counts.total} kayıt okundu`);
   }
   return notes;
 }

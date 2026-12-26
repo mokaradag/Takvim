@@ -66,7 +66,7 @@ function CalloutMark({ tone }) {
 }
 
 /** Blok düğümü → React öğesi. */
-export function renderBlock(block, key = 'b', evidenceIds = null, bindings = null) {
+export function renderBlock(block, key = 'b', evidenceIds = null, bindings = null, printing = false) {
   switch (block.type) {
     case 'paragraph':
       return <p key={key} className={isNoteParagraph(block) ? 'assistant-md-note' : undefined}>{renderInline(block.children, key, evidenceIds, bindings)}</p>;
@@ -78,7 +78,7 @@ export function renderBlock(block, key = 'b', evidenceIds = null, bindings = nul
       if (block.language === ANSWER_CHART_FENCE) {
         // Grafik yalnızca bu yanıtın sunucuya bağlı kanıtlarına dayanıyorsa çizilir; aksi hâlde hiç gösterilmez.
         const spec = parseAnswerChart(block.text);
-        return spec && evidenceIds && spec.evidence.every((id) => evidenceIds.has(id)) ? <AnswerChart key={key} spec={spec} /> : null;
+        return spec && evidenceIds && spec.evidence.every((id) => evidenceIds.has(id)) ? <AnswerChart printing={printing} key={key} spec={spec} /> : null;
       }
       return <CodeBlock key={key} language={block.language} text={block.text} />;
     }
@@ -88,7 +88,7 @@ export function renderBlock(block, key = 'b', evidenceIds = null, bindings = nul
       return (
         <blockquote key={key} className={block.tone ? `assistant-md-callout is-${block.tone}` : undefined}>
           {block.tone && <CalloutMark tone={block.tone} />}
-          {block.children.map((child, index) => renderBlock(child, `${key}-${index}`, evidenceIds, bindings))}
+          {block.children.map((child, index) => renderBlock(child, `${key}-${index}`, evidenceIds, bindings, printing))}
         </blockquote>
       );
     case 'list': {
@@ -96,7 +96,7 @@ export function renderBlock(block, key = 'b', evidenceIds = null, bindings = nul
       return (
         <Tag key={key} className={`assistant-md-list${block.tight ? ' is-tight' : ''}`} start={block.ordered && block.start !== 1 ? block.start : undefined}>
           {block.items.map((item, index) => (
-            <li key={`${key}-${index}`}>{item.map((child, childIndex) => renderBlock(child, `${key}-${index}-${childIndex}`, evidenceIds, bindings))}</li>
+            <li key={`${key}-${index}`}>{item.map((child, childIndex) => renderBlock(child, `${key}-${index}-${childIndex}`, evidenceIds, bindings, printing))}</li>
           ))}
         </Tag>
       );
@@ -135,11 +135,11 @@ export function renderBlock(block, key = 'b', evidenceIds = null, bindings = nul
  * blokları sabit kalır.
  */
 const MarkdownBlock = memo(
-  function MarkdownBlock({ block, blockKey, evidenceIds, bindings = null, start = 0 }) {
+  function MarkdownBlock({ block, blockKey, printing, evidenceIds, bindings = null, start = 0 }) {
     // Her çizim kendi sayacıyla başlar: blok yeniden çizilse de sıra kaymaz.
-    return renderBlock(block, blockKey, evidenceIds, bindings ? { ...bindings, counter: { next: start } } : null);
+    return renderBlock(block, blockKey, evidenceIds, bindings ? { ...bindings, counter: { next: start } } : null, printing);
   },
-  (previous, next) => previous.blockKey === next.blockKey
+  (previous, next) => previous.blockKey === next.blockKey && previous.printing === next.printing
     && previous.block.source === next.block.source
     && previous.rotaData === next.rotaData
     && previous.evidenceIds === next.evidenceIds
@@ -177,7 +177,7 @@ const isChart = (block) => block.type === 'code' && block.language === ANSWER_CH
  * Kart yoksa çizim yolu eskisiyle aynıdır. `arriving`: doğrulanmış yanıt şimdi
  * geldi; bütün metin yerindedir, bölümler sırayla belirir ve hareket bitince iz kalmaz.
  */
-export function AssistantMarkdown({ text, evidence = null, rotaData = false, cards = null, sourceLinks = null, arriving = false }) {
+export function AssistantMarkdown({ text, printing = false, evidence = null, rotaData = false, cards = null, sourceLinks = null, arriving = false }) {
   const parse = useMemo(() => createAssistantMarkdownParser({ rotaData }), [rotaData]);
   const blocks = useMemo(() => parse(text), [parse, text]);
   const evidenceIds = useMemo(
@@ -226,6 +226,7 @@ export function AssistantMarkdown({ text, evidence = null, rotaData = false, car
   const sections = useMemo(() => drawnSections(blocks, rotaData), [blocks, rotaData]);
   const drawn = useMemo(() => blocks.some(isChart), [blocks]);
   const [settled, setSettled] = useState(false);
+  useEffect(() => { if (!arriving) setSettled(true); }, [arriving]);
   const onSettled = (event) => { if (event.target === event.currentTarget.lastElementChild) setSettled(true); };
   return (
     <div className={arriving && !settled ? 'assistant-md is-arriving' : 'assistant-md'} onAnimationEnd={arriving && !settled ? onSettled : undefined} ref={focusFallbackRef} tabIndex={-1}>
@@ -233,7 +234,7 @@ export function AssistantMarkdown({ text, evidence = null, rotaData = false, car
         const { index } = section;
         return section.sheet || section.ratios
           ? <AnswerSection key={index} blocks={blocks} section={section} starts={starts} evidenceIds={evidenceIds} bindings={bindings} quiet={drawn} />
-          : <MarkdownBlock key={index} blockKey={`b${index}`} block={blocks[index]} evidenceIds={evidenceIds} rotaData={rotaData} bindings={bindings} start={starts ? starts[index] : 0} />;
+          : <MarkdownBlock printing={printing} key={index} blockKey={`b${index}`} block={blocks[index]} evidenceIds={evidenceIds} rotaData={rotaData} bindings={bindings} start={starts ? starts[index] : 0} />;
       })}
     </div>
   );

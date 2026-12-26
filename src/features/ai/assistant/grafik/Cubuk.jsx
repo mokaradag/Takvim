@@ -50,7 +50,8 @@ function partLabel({ value, total, max, room, percent, upright, spec }) {
 }
 
 /** Sütunda bölümün genişliği, satırda ad ve toplamdan kalan yer. */
-const partRoom = (upright, width, count) => (upright ? Math.min(56, width / count * .62) : width * .5);
+const partRoom = (upright, width, count, totals) => (upright ? Math.min(56, width / count * .62)
+  : Math.max(0, width * .55 - Math.max(...totals.map((total) => textWidth(total))) - 32));
 
 /**
  * Kategori × bölüm: her satır birbirini dışlayan bölümlerin yığılmış çubuğudur; açıklama dizileri adlandırır,
@@ -65,7 +66,7 @@ export function StackedChart({ spec, copy }) {
   const tones = seriesTones(spec.series);
   const roving = useRovingFocus(spec.items);
   const [ref, width] = useWidth(480);
-  const room = partRoom(upright, width, spec.items.length);
+  const room = partRoom(upright, width, spec.items.length, totalText);
   return (
     <div className="assistant-chart-stacked" ref={ref}>
       <SeriesLegend names={spec.series} tones={tones} />

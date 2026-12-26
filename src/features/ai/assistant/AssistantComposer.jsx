@@ -94,7 +94,12 @@ function ComposerOptions({ source, dataEnabled, dataAvailable, onSourceChange, i
         <Icons.ChevronDown size={14} aria-hidden="true" />
       </button>
       {anchor && (
-        <AnchoredPopover anchor={anchor} role="menu" label="Yanıt seçenekleri" className="rota-composer-menu" onClose={close} restoreFocusRef={triggerRef} onKeyDown={navigateMenu}>
+        <AnchoredPopover anchor={anchor} role="menu" label="Yanıt seçenekleri" className="rota-composer-menu" onClose={close} restoreFocusRef={triggerRef} onKeyDown={(event) => {
+          if (event.key !== 'Tab') return navigateMenu(event);
+          event.stopPropagation();
+          anchor.focus({ preventScroll: true });
+          close();
+        }}>
           {dataEnabled && (
             <div role="group" aria-label="Yanıt kaynağı">
               {SOURCES.map((item) => (
@@ -125,6 +130,12 @@ function ComposerOptions({ source, dataEnabled, dataAvailable, onSourceChange, i
       )}
     </>
   );
+}
+
+function fitDraft(node) {
+  if (!node?.style) return;
+  node.style.height = 'auto';
+  node.style.height = `${node.scrollHeight}px`;
 }
 
 export function AssistantComposer({
@@ -169,12 +180,19 @@ export function AssistantComposer({
   const counter = characterCountLabel(normalizedLength, maxChars);
 
   // Alan içeriğe göre büyür; üst sınır CSS'tedir (sonrası kendi içinde kayar).
+  useEffect(() => { fitDraft(inputRef?.current); }, [value, inputRef]);
   useEffect(() => {
     const node = inputRef?.current;
-    if (!node?.style) return;
-    node.style.height = 'auto';
-    node.style.height = `${node.scrollHeight}px`;
-  }, [value, inputRef]);
+    if (!node?.style || typeof ResizeObserver !== 'function') return;
+    let width = node.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (node.clientWidth === width) return;
+      width = node.clientWidth;
+      fitDraft(node);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [inputRef]);
 
   const submit = () => {
     if (generating) {

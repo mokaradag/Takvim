@@ -1,8 +1,8 @@
 'use client';
 import { answerChartDate } from '../../../../domain/ai/answerChart.js';
-import { CALENDAR_DAY_MS } from '../../../../domain/calendar/businessDate.js';
-import { useTodayKey } from '../../../../hooks/useTodayKey.js';
-import { DEFAULT_CALENDAR } from '../../../../scheduling/calendars/index.js';
+import { useContext } from 'react';
+import { businessDate, CALENDAR_DAY_MS } from '../../../../domain/calendar/businessDate.js';
+import { TodayKeyContext } from '../../../../hooks/useTodayKey.js';
 import { scheduleGeometry } from '../grafikGeometrisi.js';
 import { chartRowKeys } from './ortak.jsx';
 
@@ -44,11 +44,11 @@ function When({ item, spread, date }) {
 /**
  * Takvim grafiği: her satır bir kayıttır; ad solda, tarih sağda, yeri ortak ölçektedir. Kayıtlara yakınsa bugün
  * turuncu çizgiyle gösterilir. Grafik tanımı kaydın durumunu taşımaz: geçmiş tarihli kayıt için gecikme hükmü verilmez.
- * `late`, aynı tablonun doğrulanmış gecikme sütunudur (gün); varsa terminden bugüne uzanan iz çizilir.
+ * `late`, aynı tablonun doğrulanmış gecikme sütunudur (gün); iz yalnızca bugünkü uzaklıkla örtüşüyorsa çizilir.
  */
 export function DateChart({ spec, copy, late = null }) {
   const plan = spec.type === 'gantt';
-  const day = useTodayKey(DEFAULT_CALENDAR.timezone);
+  const day = useContext(TodayKeyContext) ?? businessDate();
   const { spans, today } = scheduleGeometry(spec.items, day);
   const keys = chartRowKeys(spec.items);
   const date = (value) => answerChartDate(value, spec.locale);
@@ -61,10 +61,10 @@ export function DateChart({ spec, copy, late = null }) {
         const lateDays = late?.[index] ?? 0;
         const away = plan ? null : distance(item.date, day, lateDays, spec.locale);
         return (
-          <li key={keys[index]} className={`assistant-chart-date-row${lateDays > 0 ? ' is-late' : ''}`} aria-label={`${when}: ${item.label}${lateDays > 0 ? `, ${away}` : ''}`}>
+          <li key={keys[index]} className={`assistant-chart-date-row${lateDays > 0 ? ' is-late' : ''}`} aria-label={`${when}: ${item.label}${away ? `, ${away}` : ''}`}>
             <span className="assistant-chart-label" aria-hidden="true">{item.label}</span>
             <span className="assistant-chart-track" aria-hidden="true">
-              <Mark plan={plan} type={spec.type} {...spans[index]} tail={lateDays > 0 ? today : null} />
+              <Mark plan={plan} type={spec.type} {...spans[index]} tail={lateDays > 0 && Date.parse(day) - Date.parse(item.date) === lateDays * CALENDAR_DAY_MS ? today : null} />
             </span>
             <span className="assistant-chart-date" aria-hidden="true">
               <When item={item} spread={spread} date={date} />

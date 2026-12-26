@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnchoredPopover } from '../../../components/AnchoredPopover';
 import { Icons } from '../../../components/icons';
@@ -21,7 +21,17 @@ function PrintedConversation({ title, turns, exportedAt, onDone }) {
   useEffect(() => { done.current = onDone; }, [onDone]);
   useEffect(() => {
     const previous = document.title;
-    const finish = () => done.current();
+    const page = sheet.current;
+    const prepare = () => {
+      page.removeAttribute('aria-hidden');
+      page.removeAttribute('inert');
+    };
+    const finish = () => {
+      page.setAttribute('aria-hidden', 'true');
+      page.setAttribute('inert', '');
+      done.current();
+    };
+    window.addEventListener('beforeprint', prepare);
     // Kapalı değer tabloları kâğıtta açılamaz; belgede açık yer alır.
     for (const details of sheet.current.querySelectorAll('details')) details.open = true;
     // Kaydedilen dosyanın adını tarayıcı sayfa başlığından alır.
@@ -31,6 +41,7 @@ function PrintedConversation({ title, turns, exportedAt, onDone }) {
     let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => window.print()); });
     return () => {
       cancelAnimationFrame(frame);
+      window.removeEventListener('beforeprint', prepare);
       window.removeEventListener('afterprint', finish);
       document.title = previous;
     };
@@ -43,7 +54,7 @@ function PrintedConversation({ title, turns, exportedAt, onDone }) {
         <section key={key} className="rota-assistant-turn">
           <UserMessage content={question} contextTrimmed={contextTrimmed} />
           <div className="rota-assistant-answer">
-            {answer.content && <AssistantMarkdown text={answer.content} evidence={evidence} rotaData={answer.rotaData} />}
+            {answer.content && <AssistantMarkdown printing text={answer.content} evidence={evidence} rotaData={answer.rotaData} />}
             {notes.map((note) => <p key={note} className="rota-assistant-partial-note">{note}</p>)}
             {basis && <p className="conversation-print-meta">{basis}</p>}
             {evidence.length > 0 && <SourceList evidence={evidence} />}
@@ -65,18 +76,43 @@ export function ConversationExport({ title, turns, busy = false }) {
   const [anchor, setAnchor] = useState(null);
   const [failure, setFailure] = useState('');
   const [printing, setPrinting] = useState(null);
+  const [preparing, setPreparing] = useState(false);
+  const owner = useRef(null);
+  useLayoutEffect(() => {
+    owner.current = {};
+    setPreparing(false);
+    setPrinting(null);
+    setAnchor(null);
+    return () => { owner.current = null; };
+  }, [turns, busy]);
   if (!hasExportableAnswer(turns)) return null;
   const close = () => {
     setAnchor(null);
     setFailure('');
   };
-  const run = (format) => {
+  const run = async (format) => {
+    const current = owner.current;
+    if (!current || current.working || busy) return;
+    current.working = true;
     try {
-      if (format === 'word') downloadFile(conversationWordDocument({ title, turns }), `${exportFileName(title)}.docx`, DOCX_CONTENT_TYPE);
-      else setPrinting({ title, turns, exportedAt: new Date() });
+      if (format === 'word') {
+        const large = turns.length > 5 || turns.some(({ answer }) => answer?.content?.length > 8000);
+        const resume = async () => {
+          if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();
+          else await new Promise((resolve) => requestAnimationFrame(resolve));
+          if (owner.current !== current) throw new Error('Konuşma değişti.');
+        };
+        if (large) setPreparing(true);
+        const bytes = large ? await conversationWordDocument({ title, turns }, resume) : conversationWordDocument({ title, turns });
+        if (owner.current !== current) return;
+        downloadFile(bytes, `${exportFileName(title)}.docx`, DOCX_CONTENT_TYPE);
+      } else setPrinting({ title, turns, exportedAt: new Date() });
       close();
     } catch {
-      setFailure('Belge hazırlanamadı. Yeniden deneyin ya da yanıtı kopyalayın.');
+      if (owner.current === current) setFailure('Belge hazırlanamadı. Yeniden deneyin ya da yanıtı kopyalayın.');
+    } finally {
+      current.working = false;
+      if (owner.current === current) setPreparing(false);
     }
   };
   const label = busy ? 'Yanıt tamamlanınca dışa aktarabilirsiniz' : 'Konuşmayı dışa aktar';
@@ -88,9 +124,10 @@ export function ConversationExport({ title, turns, busy = false }) {
       </button>
       {anchor && !busy && (
         <AnchoredPopover anchor={anchor} align="end" label="Konuşmayı dışa aktar" className="rota-assistant-export" onClose={close} restoreFocusRef={triggerRef}>
+          {preparing && <p role="status">Word belgesi hazırlanıyor…</p>}
           {failure && <p className="rota-assistant-export-error" role="alert">{failure}</p>}
           {FORMATS.map(({ id, Icon, title: name, detail }) => (
-            <button key={id} type="button" onClick={() => run(id)}>
+            <button key={id} type="button" disabled={preparing} onClick={() => run(id)}>
               <Icon size={16} aria-hidden="true" />
               <span><strong>{name}</strong><small>{detail}</small></span>
             </button>
@@ -98,7 +135,7 @@ export function ConversationExport({ title, turns, busy = false }) {
           <p>{EXPORT_CAUTION}</p>
         </AnchoredPopover>
       )}
-      {printing && <PrintedConversation {...printing} onDone={() => setPrinting(null)} />}
+      {printing && !busy && printing.turns === turns && <PrintedConversation {...printing} onDone={() => setPrinting(null)} />}
     </>
   );
 }

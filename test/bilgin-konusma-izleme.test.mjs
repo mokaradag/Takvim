@@ -47,6 +47,7 @@ test('akan metin satır satır, tek parça gelen yanıt kayarak izlenir', (t) =>
   assert.equal(k.gidisler.at(-1), 'smooth');
   k.kaydir(500);
   k.buyu(1640);
+  assert.equal(k.gidisler.filter((hareket) => hareket === 'smooth').length, 1);
   assert.equal(k.gidisler.at(-1), 'smooth', 'kayma sürerken büyüyen yanıt kaymayı kesmez');
   k.kaydir(2000);
   assert.deepEqual([k.uzaklik(), k.dugme()], [0, null]);
@@ -116,7 +117,9 @@ test('okur yukarı yönelince süren kayma hareketini yutmaz: tekerlek, dokunma 
   const yonel = {
     tekerlek: (alan) => alan.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -120, bubbles: true })),
     klavye: (alan) => alan.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'PageUp', bubbles: true })),
-    dokunma: (alan) => ['touchstart', 'touchmove'].forEach((tur, sira) => alan.dispatchEvent(Object.assign(new window.Event(tur, { bubbles: true }), { touches: [{ clientY: 200 + sira * 30 }] })))
+    dokunma: (alan) => [200, 120, 150].forEach((clientY, sira) => alan.dispatchEvent(Object.assign(
+      new window.Event(sira ? 'touchmove' : 'touchstart', { bubbles: true }), { touches: [{ clientY }] }
+    )))
   };
   for (const [ad, yap] of Object.entries(yonel)) {
     const k = kur(t, [tur('a', 'streaming', 'Bir')]);
@@ -147,4 +150,17 @@ test('aşağı yönelim, yakınlaştırma ve içteki kendi kayan alan izlemeyi d
     ic.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -120, bubbles: true }));
   });
   assert.equal(k.dugme(), null);
+});
+
+test('geçmiş grafiğinde işlem yapılırken yeni parça konumu bozmaz, elle sona dönüş izlemeyi açar', (t) => {
+  const yanit = tur('a', 'complete', '| Grup | Açık görev |\n| --- | --- |\n| A | 5 |\n| B | 3 |\n\n_Kaynak:_ 【R1】');
+  yanit.answer.evidence = [{ id: 'R1', kind: 'task-list', label: 'Görevler', generatedAt: '2026-12-26T08:00:00.000Z', highlights: [] }];
+  const k = kur(t, [yanit, tur('b', 'streaming', 'Bir')]);
+  act(() => button('Tablo', k.view.host).dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true })));
+  k.olcu.boy = 900;
+  k.ciz([yanit, tur('b', 'streaming', 'Bir iki')]);
+  assert.equal(k.olcu.ust, 0);
+  k.kaydir(500);
+  k.buyu(930);
+  assert.equal(k.uzaklik(), 0);
 });

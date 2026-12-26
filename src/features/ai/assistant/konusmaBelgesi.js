@@ -1,6 +1,6 @@
 import { ANSWER_CHART_FENCE, answerChartRows, parseAnswerChart } from '../../../domain/ai/answerChart.js';
 import { evidenceOrdinal } from '../../../domain/ai/evidenceContract.js';
-import { buildWordDocument } from '../../../lib/docx/wordDocument.js';
+import { buildWordDocument, buildWordTurns } from '../../../lib/docx/wordDocument.js';
 import { safeExportName } from '../../../lib/exportProjectData.js';
 import { isNoteParagraph, parseAssistantMarkdown } from './assistantMarkdown.js';
 import { answerBasis, evidenceKindLabel, evidenceNotes, evidenceTime, finishReasonNote, isHeadingQuestion, UNANSWERED_NOTICE } from './assistantPresentation.js';
@@ -66,14 +66,14 @@ function chartBlocks(block, evidenceIds) {
   const { title, header, rows } = answerChartRows(spec);
   const width = rows[0].length;
   return [
-    { type: 'paragraph', children: [{ type: 'strong', children: [text(title)] }] },
+    { type: 'paragraph', children: [{ type: 'strong', children: [text(title)] }, ...spec.evidence.map((id) => ({ type: 'sup', children: [text(`[${evidenceOrdinal(id)}]`)] }))] },
     { type: 'table', header: header && cells(header), rows: rows.map(cells), align: Array.from({ length: width }, (_, index) => (index && spec.type !== 'gantt' && header ? 'right' : null)) }
   ];
 }
 
 const BLOCKS = new Map(Object.entries({
   paragraph: (block, ids) => ({ ...block, style: isNoteParagraph(block) ? 'Not' : undefined, children: block.children.map((node) => inlineNode(node, ids)) }),
-  heading: (block, ids) => ({ ...block, level: block.level <= 4 ? 2 : 3, children: block.children.map((node) => inlineNode(node, ids)) }),
+  heading: (block, ids) => ({ ...block, level: Math.max(2, block.level), children: block.children.map((node) => inlineNode(node, ids)) }),
   quote: (block, ids) => ({ ...block, children: wordBlocks(block.children, ids) }),
   list: (block, ids) => ({ ...block, items: block.items.map((item) => wordBlocks(item, ids)) }),
   table: (block, ids) => {
@@ -91,7 +91,7 @@ function wordBlocks(blocks, evidenceIds) {
 }
 
 function sourceLine(item) {
-  const facts = [evidenceKindLabel(item.kind), evidenceTime(item.generatedAt), ...evidenceNotes(item)].filter(Boolean).join(' · ');
+  const facts = [evidenceKindLabel(item.kind), evidenceTime(item.generatedAt), ...evidenceNotes(item), ...(item.highlights || []).map(({ label, value }) => `${label}: ${value}`)].filter(Boolean).join(' · ');
   return line(`[${evidenceOrdinal(item.id)}] ${item.label} — ${facts}`, 'Kaynak');
 }
 
@@ -109,12 +109,17 @@ function turnBlocks({ question, contextTrimmed, answer, evidence, basis, notes }
 }
 
 /** Konuşma → `.docx` baytları. */
-export function conversationWordDocument({ title, turns, exportedAt = new Date() }) {
+export function conversationWordDocument({ title, turns, exportedAt = new Date() }, resume = null) {
   const blocks = [
     line(documentTitle(title, turns), 'Title'),
     line(documentLine(exportedAt), 'Kaynak'),
-    line(EXPORT_CAUTION, 'Kaynak'),
-    ...exportedTurns(turns).flatMap(turnBlocks)
+    line(EXPORT_CAUTION, 'Kaynak')
   ];
-  return buildWordDocument(blocks, { title, creator: 'MERGEN Rota · Bilgin', createdAt: exportedAt });
+  const options = { title, creator: 'MERGEN Rota · Bilgin', createdAt: exportedAt };
+  function* sections() {
+    yield blocks;
+    for (const turn of exportedTurns(turns)) yield turnBlocks(turn);
+  }
+  if (resume) return buildWordTurns(sections(), options, resume);
+  return buildWordDocument([...sections()].flat(), options);
 }

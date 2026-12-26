@@ -25,6 +25,7 @@ const RULE_COLOR = 'D3D9E3';
 
 /** Tek XML öğesi. Öznitelik değerleri her zaman kaçışlı yazılır; içerik hazır XML'dir ve yoksa öğe kendini kapatır. */
 function tag(name, attributes, ...content) {
+  if (!attributes) return content.length ? `<${name}>${content.map((part) => Array.isArray(part) ? part.join('') : part).join('')}</${name}>` : `<${name}/>`;
   const opening = [name, ...Object.entries(attributes || {}).map(([key, value]) => [key, '="', escapeXml(value), '"'].join(''))].join(' ');
   return content.length ? ['<', opening, '>', ...content.flat(), '</', name, '>'].join('') : ['<', opening, '/>'].join('');
 }
@@ -49,16 +50,27 @@ const RUN_PROPERTIES = [
 ];
 
 function run(text, marks) {
+  if (!marks.length && typeof text === 'string' && !text.includes('\n')) return `<w:r><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r>`;
   const properties = RUN_PROPERTIES.filter(([mark]) => marks.includes(mark)).map(([, xml]) => xml).join('');
   const lines = String(text ?? '').split('\n').map((line) => tag('w:t', { 'xml:space': 'preserve' }, escapeXml(line)));
   return tag('w:r', null, styled('w:rPr', properties), lines.join(tag('w:br')));
 }
+
+const hasCitation = (node) => node.type === 'sup' || node.children?.some(hasCitation);
 
 function inline(nodes = [], context, marks = []) {
   return nodes.map((node) => {
     if (node.type === 'break') return tag('w:r', null, tag('w:br'));
     if (node.type === 'text') return run(node.value, marks);
     if (node.type === 'code') return run(node.value, [...marks, 'code']);
+    if (node.type === 'link' && hasCitation(node)) {
+      const linked = (child) => {
+        if (child.type === 'sup') return child;
+        if (hasCitation(child)) return { ...child, children: child.children.map(linked) };
+        return { ...node, children: [child] };
+      };
+      return inline(node.children.map(linked), context, marks);
+    }
     const content = inline(node.children, context, [...marks, node.type]);
     if (node.type !== 'link') return content;
     context.links.push(node.href);
@@ -76,7 +88,10 @@ function columnWidths(rows, columns) {
   const length = (cell = []) => cell.reduce((sum, node) => sum + (node.children ? length(node.children) : String(node.value ?? '').length), 0);
   const weights = Array.from({ length: columns }, (_, index) => Math.min(40, Math.max(8, ...rows.map((row) => length(row[index])))));
   const total = weights.reduce((sum, weight) => sum + weight, 0);
-  return weights.map((weight) => Math.floor((weight / total) * TEXT_WIDTH));
+  const minimum = Math.min(360, Math.floor(TEXT_WIDTH / columns));
+  const widths = weights.map((weight) => minimum + Math.floor(weight * (TEXT_WIDTH - minimum * columns) / total));
+  widths[0] += TEXT_WIDTH - widths.reduce((sum, width) => sum + width, 0);
+  return widths;
 }
 
 const TWIPS = 'dxa';
@@ -86,7 +101,7 @@ const RIGHT = val('w:jc', 'right');
 function tableRow(cells, { widths, align, context, style, properties = '' }) {
   const content = widths.map((width, index) => tag('w:tc', null,
     tag('w:tcPr', null, size('w:tcW', width), val('w:vAlign', 'center')),
-    paragraph(style, inline(cells[index], context), align[index] === 'right' ? RIGHT : '')));
+    paragraph(style, inline(cells[index], context), align[index] === 'right' ? RIGHT : align[index] === 'center' ? val('w:jc', 'center') : '')));
   return tag('w:tr', null, tag('w:trPr', null, tag('w:cantSplit'), properties), content);
 }
 
@@ -98,8 +113,9 @@ function table({ header = null, rows, align = [] }, context) {
   const widths = columnWidths(all, Math.max(...all.map((row) => row.length)));
   const borders = ['top', 'bottom', 'insideH'].map((side) => line(side, { 'w:sz': 4, 'w:space': 0, 'w:color': RULE_COLOR }));
   const options = { widths, align, context };
+  const margin = Math.min(90, Math.floor(Math.min(...widths) / 6));
   const properties = tag('w:tblPr', null, size('w:tblW', TEXT_WIDTH), tag('w:tblBorders', null, borders),
-    tag('w:tblLayout', { 'w:type': 'fixed' }), tag('w:tblCellMar', null, size('w:left', 90), size('w:right', 90)));
+    tag('w:tblLayout', { 'w:type': 'fixed' }), tag('w:tblCellMar', null, size('w:left', margin), size('w:right', margin)));
   return tag('w:tbl', null,
     properties,
     tag('w:tblGrid', null, widths.map((width) => tag('w:gridCol', { 'w:w': width }))),
@@ -112,7 +128,7 @@ function list(block, context, level, style) {
   if (block.ordered) context.numberings.push({ depth, start: block.start ?? 1 });
   const id = block.ordered ? context.numberings.length + 1 : 1;
   const marker = tag('w:numPr', null, val('w:ilvl', depth), val('w:numId', id));
-  return block.items.map((item) => item.map((child, index) => {
+  return block.items.map((item) => !item.length ? paragraph('Liste', '', marker) : item.map((child, index) => {
     // İm yalnızca maddenin ilk paragrafındadır; devamı aynı girintide sürer.
     if (index === 0 && child.type === 'paragraph') return paragraph('Liste', inline(child.children, context), marker);
     const lead = index === 0 ? paragraph('Liste', '', marker) : '';
@@ -124,7 +140,7 @@ const RULE = tag('w:pBdr', null, line('bottom', { 'w:sz': 4, 'w:space': 1, 'w:co
 
 const BLOCKS = new Map(Object.entries({
   paragraph: (block, context, { level, style }) => paragraph(block.style || style || 'Normal', inline(block.children, context), indent(level)),
-  heading: (block, context) => paragraph(`Heading${Math.min(Math.max(block.level, 1), 3)}`, inline(block.children, context)),
+  heading: (block, context) => paragraph(`Heading${Math.min(Math.max(block.level, 1), 6)}`, inline(block.children, context)),
   code: (block, context, { level }) => paragraph('Kod', run(block.text, []), indent(level)),
   rule: () => paragraph('Aralik', '', RULE),
   quote: (block, context, { level }) => renderBlocks(block.children, context, { level, style: 'Alinti' }),
@@ -179,6 +195,9 @@ const STYLES = [
   heading(1, 28, 360),
   heading(2, 24, 240),
   heading(3, 22, 160),
+  heading(4, 21, 140),
+  heading(5, 20, 120),
+  heading(6, 20, 100),
   { id: 'Soru', name: 'Soru', next: 'Normal', paragraphXml: KEEP_NEXT + spacing({ before: 360 }) + val('w:outlineLvl', 0), runXml: BOLD },
   { id: 'Not', name: 'Not', runXml: MUTED + points(19) },
   { id: 'Kaynak', name: 'Kaynak', paragraphXml: spacing({ after: 20 }), runXml: MUTED + points(18) },
@@ -257,9 +276,24 @@ const SECTION = tag('w:sectPr', null,
   tag('w:pgMar', { 'w:top': MARGIN, 'w:right': MARGIN, 'w:bottom': MARGIN, 'w:left': MARGIN, 'w:header': 567, 'w:footer': 567, 'w:gutter': 0 }));
 
 /** Blok ağacı → `.docx` baytları. */
-export function buildWordDocument(blocks, { title, creator, footer = creator, createdAt = new Date() }) {
+export function buildWordDocument(blocks, options) {
   const context = { links: [], numberings: [] };
-  const body = renderBlocks(blocks, context);
+  return packageDocument(renderBlocks(blocks, context), context, options);
+}
+
+/** Uzun konuşmalarda turlar arasında tarayıcıya denetim verilir. */
+export async function buildWordTurns(turns, options, resume) {
+  const context = { links: [], numberings: [] };
+  const parts = [];
+  for (const blocks of turns) {
+    await resume();
+    parts.push(renderBlocks(blocks, context));
+  }
+  await resume();
+  return packageDocument(parts.join(''), context, options);
+}
+
+function packageDocument(body, context, { title, creator, footer = creator, createdAt = new Date() }) {
   const relations = [
     ...PARTS.map(([type, target], index) => ({ id: `parca${index + 1}`, type: `${OFFICE_RELATION}/${type}`, target })),
     ...context.links.map((target, index) => ({ id: `baglanti${index + 1}`, type: `${OFFICE_RELATION}/hyperlink`, target, external: true }))

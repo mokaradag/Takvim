@@ -448,11 +448,11 @@
     rota-emblem-yield .42s calc(var(--n) * 70ms + .86s) ease-in-out forwards;
 }
 
-.rota-week-emblem path.is-orange { stroke: var(--brand-orange); }
+.rota-week-emblem .is-orange { stroke: var(--brand-orange); }
 
 .rota-week-face .rota-week-iris {
   fill: none;
-  stroke: #fff;
+  stroke: white;
   stroke-width: 18;
 }
 
@@ -460,7 +460,7 @@
 .rota-week.is-opening :is(.rota-week-emblem, .rota-week-face) { animation: rota-week-turn 1.5s .6s cubic-bezier(.45, 0, .15, 1) both; }
 .rota-week.is-opening .rota-week-label { animation: assistant-chart-fade .45s calc(var(--i) * 45ms + 1.62s) ease-out both; }
 .rota-week.is-opening .rota-week-count { animation: rota-week-number .4s calc(var(--i) * 45ms + 1.62s) ease-out both; }
-body.no-emblem .rota-week-emblem { display: none; }
+.no-emblem .rota-week-emblem { display: none; }
 .rota-week.is-settling .rota-week-face { animation: rota-week-in .5s calc(var(--i) * 35ms) cubic-bezier(.2, .85, .2, 1) both; }
 .rota-week.is-settling .rota-week-count { animation: rota-week-number .3s calc(var(--i) * 35ms + 120ms) ease-out both; }
 
@@ -469,6 +469,7 @@ body.no-emblem .rota-week-emblem { display: none; }
   .rota-assistant-welcome h3 { font-size: 28px; }
   .rota-assistant-welcome-sub { font-size: 15px; }
 }
+
 @container rota-assistant (max-width: 640px) {
   .rota-assistant-welcome { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .rota-assistant-welcome > .assistant-mark { justify-self: start; width: 88px; height: 88px; margin-block: 4px 12px; }
@@ -1248,7 +1249,7 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 
 :is(.answer-meter > i, .answer-rank-bar) > b {
   display: block;
-  min-width: 3px;
+  min-width: 0;
   height: 100%;
   border-radius: inherit;
   background: var(--series);
@@ -1293,6 +1294,14 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
   align-items: center;
   gap: 9px;
   min-width: 0;
+}
+
+.answer-rank-name > span { min-width: 0; overflow-wrap: anywhere; }
+
+@container rota-assistant (max-width: 540px) {
+  .assistant-md .answer-ranks { grid-template-columns: minmax(0, 1fr) auto; }
+  .answer-rank-name { grid-column: 1 / -1; }
+  .assistant-md .answer-ranks > li { row-gap: 3px; padding-block: 8px; }
 }
 
 .answer-rank-bar { height: 10px; }
@@ -1340,7 +1349,7 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 
   .answer-table td.is-name { flex: 1 0 100%; }
 
-  .answer-table td:is(.is-count, .is-late, .is-percent, .is-text, .is-date.is-paired)::before {
+  .answer-table td:is(.is-count, .is-late, .is-percent, .is-text, .is-date)::before {
     content: attr(data-label);
     margin-right: 6px;
     color: var(--text-muted);
@@ -1348,7 +1357,6 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
   }
 
   .answer-table td:is(.is-count, .is-late, .is-percent) { white-space: nowrap; }
-  .answer-table td.is-late:has(.answer-quiet)::before { display: none; }
   .answer-meter > span { min-width: 0; }
 }
 
@@ -2929,7 +2937,8 @@ body.high-contrast .ice-ref {
 
 /* Grafik işaretinin ipucu: başlık, değerler ve kaynak aynı satır düzenindedir. */
 .rich-tip.answer-tip {
-  min-width: 220px;
+  min-width: 0;
+  overflow: auto;
   border-color: var(--border-strong);
   border-radius: 12px;
   font-size: 13px;
@@ -3129,12 +3138,14 @@ body.reduce-motion .rich-tip.ice-card { animation: none !important; transition: 
   font-weight: 400;
 }
 
-@page konusma { margin: 16mm 15mm; }
+@page konusma { size: A4; margin: 16mm 15mm; }
 
 @media print {
   .rota-assistant { display: none; }
 
   :is(html, body):has(.conversation-print) {
+    zoom: 1 !important;
+    width: auto;
     height: auto;
     overflow: visible;
     background: #fff;
@@ -3153,5 +3164,33 @@ body.reduce-motion .rich-tip.ice-card { animation: none !important; transition: 
   .conversation-print .rota-assistant-sources > li { padding: 6px 0; }
   .conversation-print :is(.answer-sheet, .assistant-md-table) { overflow: visible; }
   .conversation-print :is(h3, h4, h5, h6, .answer-sheet-head) { break-after: avoid; }
-  .conversation-print :is(tr, .assistant-chart, .rota-assistant-sources > li) { break-inside: avoid; }
+  .conversation-print :is(tr, .rota-assistant-sources > li) { break-inside: avoid; }
+
+  .conversation-print :is(.assistant-chart, .assistant-md-code, .assistant-md-code pre, .assistant-md-code code) {
+    overflow: visible;
+    max-width: 100%;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    break-inside: auto;
+  }
+
+  .conversation-print .assistant-chart { display: block; contain: none; white-space: normal; }
+  .conversation-print .assistant-chart-head { break-after: avoid; }
+  .conversation-print :is(.answer-sheet-chart, .assistant-chart-data) { display: none; }
+
+  .conversation-print .assistant-md table {
+    table-layout: fixed;
+    min-width: 0;
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .conversation-print .assistant-md table :is(th, td) {
+    min-width: 0;
+    padding: 3px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 9pt;
+    border-bottom: 1px solid var(--border);
+  }
 }

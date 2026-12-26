@@ -93,7 +93,7 @@ test('yalnız ardışık aylar çizgiyle birleştirilir', () => {
 
 test('görev listesi takvime ve gecikme çubuğuna dönüşür; satırlar tarih sırasındadır', () => {
   const [takvim, cubuk] = gorunumler(GOREVLER);
-  assert.deepEqual(takvim.spec.items, [{ label: 'Belge', date: '2026-12-01' }, { label: 'Yük testi', date: '2026-12-05' }]);
+  assert.deepEqual(takvim.spec.items, [{ label: 'Belge · KAP · KAP TOOL', date: '2026-12-01' }, { label: 'Yük testi · ALT · Altyapı', date: '2026-12-05' }]);
   assert.deepEqual(takvim.extra.late, [3, 21], 'gecikme satırıyla birlikte sıralanır');
   assert.deepEqual([cubuk.id, cubuk.spec.unit, cubuk.spec.items.map((item) => item.value)], ['cubuk', 'days', [21, 3]]);
   const plan = [['Proje', 'Planlanan başlangıç', 'Planlanan bitiş'], ['A', '1 Ekim 2026', '31 Ocak 2027'], ['B', '1 Mayıs 2026', '20 Aralık 2026']];
@@ -199,4 +199,13 @@ test('uzun eksen ve alan adları çizimin dışında, eksiksiz yazılır', (t) =
   const { host } = ciz(t, `\`\`\`rota-chart\n${JSON.stringify(spec)}\n\`\`\``);
   assert.deepEqual([...host.querySelectorAll('.is-axes li')].map((node) => node.textContent), [`Yatay: ${series[0]}`, `Dikey: ${series[1]}`, `Alan: ${series[2]}`]);
   assert.ok(![...host.querySelectorAll('svg text')].some((node) => series.some((name) => node.textContent.includes(name))));
+});
+
+test('sayısal kod ve tarih görünümlü açıklama ölçüye dönüşmez, eksik durumlar yığılmaz', () => {
+  const rows = [['Proje', 'Kod', 'Açıklama'], ['Rota', '124', '5 Aralık 2026'], ['Takvim', '203', '7 Aralık 2026']];
+  assert.deepEqual(readAnswerTable(parse(tablo(...rows))[0]).columns.map((column) => column.kind), ['text', 'text']);
+  assert.deepEqual(gorunumler(rows), []);
+  assert.ok(!gorunumler([['Proje', 'Yapılacak görev', 'Tamamlanan görev'], ['Rota', 2, 4], ['Takvim', 2, 0]])
+    .some(({ spec }) => spec.type === 'stacked'));
+  assert.equal(isoDate('31 Şubat 2026'), null);
 });

@@ -57,3 +57,15 @@ test('yan yana düzende ve içerik alanının kendisi odaktayken dok çekilmez',
   kutu(icerik, 240, 1440);
   assert.equal(await ustte.odakla(icerik), false);
 });
+
+test('kesirli ölçekte dok kenarına kaydırılan odak korunur ve denetim kaldırılınca dok geri gelir', async (t) => {
+  const { acik, dok, odakla } = kur(t);
+  assert.equal(await odakla(acik), false);
+  kutu(acik, 950.140625, 1048.15625);
+  acik.parentElement.dispatchEvent(new window.Event('scroll'));
+  await kare();
+  assert.ok(dok.hasAttribute('data-yielding'));
+  acik.remove();
+  await kare();
+  assert.equal(dok.hasAttribute('data-yielding'), false);
+});

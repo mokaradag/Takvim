@@ -20,7 +20,7 @@ import { conversationAge, relativeTimeLabel } from './assistantPresentation.js';
 const FILTER_FROM = 8;
 const fold = (text) => String(text ?? '').normalize('NFC').toLocaleLowerCase('tr-TR');
 
-function ConversationRow({ item, duplicate, active, generating, deleting, confirming, onOpen, onAskDelete, onCancelDelete, onConfirmDelete, openRef, now }) {
+function ConversationRow({ item, duplicate, active, unread, generating, deleting, confirming, onOpen, onAskDelete, onCancelDelete, onConfirmDelete, openRef, now }) {
   const cancelRef = useRef(null);
   const deleteRef = useRef(null);
   const wasConfirming = useRef(false);
@@ -62,12 +62,14 @@ function ConversationRow({ item, duplicate, active, generating, deleting, confir
         type="button"
         className="rota-assistant-history-open"
         data-conversation={item.id}
+        disabled={deleting}
         onClick={() => onOpen(item.id)}
         aria-current={active ? 'true' : undefined}
         title={`${item.title}\n${relativeTimeLabel(item.updatedAt, now)}`}
       >
         <span className="rota-assistant-history-title">{item.title}</span>
-        {duplicate && <time dateTime={item.updatedAt}>{new Date(item.updatedAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</time>}
+        {duplicate && <time dateTime={item.updatedAt}>{new Date(item.updatedAt).toLocaleString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>}
+        {unread && <span aria-label="Yeni yanıt" role="img" title="Yeni yanıt">●</span>}
         {generating && <><AssistantMark size={15} working /><span className="sr-only">Yanıt hazırlanıyor</span></>}
       </button>
       <button
@@ -136,6 +138,8 @@ export function AssistantConversationList({
   list,
   activeId = null,
   running = {},
+  unread = {},
+  search, onSearch,
   deleting = {},
   onOpen,
   onDelete,
@@ -144,9 +148,12 @@ export function AssistantConversationList({
   now: suppliedNow
 }) {
   const now = useListClock(suppliedNow);
-  const [query, setQuery] = useState('');
+  const [localQuery, setLocalQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const query = search ?? localQuery;
+  const setQuery = onSearch ?? setLocalQuery;
   const [confirmingId, setConfirmingId] = useState(null);
-  const filterable = Boolean(query) || list.items.length >= FILTER_FROM || Boolean(list.nextCursor);
+  const filterable = searchFocused || Boolean(query) || list.items.length >= FILTER_FROM || Boolean(list.nextCursor);
   const items = matchingItems(list.items, query);
   const openButtons = useRef(new Map());
   const emptyRef = useRef(null);
@@ -168,7 +175,7 @@ export function AssistantConversationList({
       {filterable && (
         <label className="rota-assistant-history-filter">
           <Icons.Search size={15} aria-hidden="true" />
-          <input type="search" value={query} placeholder="Başlıklarda ara" aria-label="Yüklenen konuşma başlıklarında ara" autoComplete="off" onChange={(event) => { setQuery(event.target.value); setConfirmingId(null); }} />
+          <input type="search" value={query} onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)} placeholder="Başlıklarda ara" aria-label="Yüklenen konuşma başlıklarında ara" autoComplete="off" onChange={(event) => { setQuery(event.target.value); setConfirmingId(null); }} />
         </label>
       )}
       <div className="rota-assistant-history">
@@ -186,6 +193,7 @@ export function AssistantConversationList({
                   }}
                   now={now}
                   active={item.id === activeId}
+                  unread={Boolean(unread[item.id])}
                   generating={Boolean(running[item.id])}
                   deleting={Boolean(deleting[item.id])}
                   confirming={confirmingId === item.id}
@@ -197,7 +205,7 @@ export function AssistantConversationList({
                     const result = await onDelete(item.id);
                     if (result?.ok !== false) {
                       setConfirmingId((current) => current === item.id ? null : current);
-                    } else pendingFocus.current = null;
+                    } else if (pendingFocus.current?.removedId === item.id) pendingFocus.current = null;
                   }}
                 />
             ))

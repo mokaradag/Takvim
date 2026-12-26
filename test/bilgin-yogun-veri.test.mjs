@@ -116,10 +116,14 @@ test('kapsam cümlesi kesin toplamı, sırayı ve eşitliği söyler; iddiasın�
   assert.match(shownPartSentence({ ...part, tied: true }), /Son sıradakiyle aynı değerde başka kayıtlar da var\.$/u);
   assert.match(shownPartSentence({ ...part, collection: 'data.groups', rest: 104 }), /kalan 104 tanesi tek satırda/u);
   assert.equal(shownPartSentence(null), '');
+  assert.match(shownPartSentence({ ...part, tied: null, shown: 1 }), /ilk 1 tanesi/);
+  assert.doesNotMatch(shownPartSentence({ ...part, tied: null, shown: 1 }), /budur/);
+  assert.match(shownPartSentence({ ...part, hours: true }), /kayıtlı plan saatlerine/);
   assert.equal(shownPartSentence({ ...part, tied: true }, { introduced: true }), 'Son sıradakiyle aynı değerde başka kayıtlar da var.', 'kaç kaydın gösterildiği yinelenmez');
-  assert.equal(shownPartSentence({ ...part, shown: 1 }), 'Bu ölçüte uyan 124 görev arasında en uzun süredir geciken görev budur.');
+  assert.doesNotMatch(shownPartSentence({ ...part, shown: 1 }), /budur/);
+  assert.equal(shownPartSentence({ ...part, shown: 1, tied: false }), 'Bu ölçüte uyan 124 görev arasında en uzun süredir geciken görev budur.');
   assert.equal(shownPartSentence({ ...part, shown: 1, tied: true }), 'Bu ölçüte uyan 124 görev arasında en uzun süredir gecikenlerden biri budur; aynı değerde başka kayıtlar da var.');
-  assert.equal(shownPartSentence({ ...part, shown: 1, sortedBy: null }), '', 'sırası bilinmeyen tek kayıt birinci sayılmaz');
+  assert.match(shownPartSentence({ ...part, shown: 1, sortedBy: null }), /124 görevden.*ilk 1/, 'sırası bilinmeyen tek kayıt birinci sayılmaz');
 });
 
 test('baş, yalnız ilk sayfadan ve bilinen toplamdan kurulur; tam koleksiyon baş değildir', () => {
@@ -167,13 +171,14 @@ test('kişi grubu sıralamasının birincisi kayıtlardan bağımsız sayılan e
   assert.equal(siraDegerleri(answer.content)[0], enCok, answer.content);
 });
 
-test('satır sırası sunucunundur: sınıra sığan nüfus aynen kalır, değeri olmayan sona gider, eşitler aracın sırasını korur', () => {
+test('satır sırası sunucunundur: bayt sınırından önce uygulanır, değeri olmayan sona gider, eşitler aracın sırasını korur', () => {
   const rows = [{ id: 'a', n: 2 }, { id: 'b', n: null }, { id: 'c', n: 5 }, { id: 'd', n: 2 }];
   const values = { olcu: (row) => row.n };
   const sirala = (order, limit = 3) => orderRows(rows, { limit, order: { metric: 'olcu', order }, values });
   assert.deepEqual(sirala('desc').rows.map((row) => row.id), ['c', 'a', 'd', 'b']);
   assert.deepEqual(sirala('asc').rows.map((row) => row.id), ['a', 'd', 'c', 'b']);
-  assert.deepEqual([sirala('desc', 4).rows, sirala('desc', 4).order], [rows, null]);
+  assert.deepEqual(sirala('desc', 4).rows.map((row) => row.id), ['c', 'a', 'd', 'b']);
+  assert.deepEqual(sirala('desc', 4).order, { metric: 'olcu', order: 'desc' });
   assert.deepEqual(orderRows(rows, { limit: 1, order: { metric: 'başka', order: 'desc' }, values }).order, null, 'kayıtlı olmayan ölçü sıra kurmaz');
   const { rows: sirali, boundary } = sirala('desc');
   assert.deepEqual(boundary(sirali.slice(0, 2), 'satirlar'), { rankingBoundary: { collection: 'satirlar', metric: 'olcu', order: 'desc', returnedCount: 2, nextValue: 2 } });

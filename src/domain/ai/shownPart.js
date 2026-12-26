@@ -67,7 +67,7 @@ const TIED = Object.freeze({ tr: 'Son sıradakiyle aynı değerde başka kayıtl
 const recordsOf = (part, groupBy) => (leafOf(part.collection) === 'groups' && groupBy === 'project' ? PROJECT_RECORDS : RECORDS[leafOf(part.collection)] || OTHER_RECORDS);
 
 /**
- * @param {{ collection: string, shown: number, total: number, rest: number, sortedBy: object|null, tied?: boolean } | null} part
+ * @param {{ collection: string, shown: number, total: number, rest: number, sortedBy: object|null, tied?: boolean|null } | null} part
  * @param {{ groupBy?: string|null, totalStated?: boolean, introduced?: boolean, locale?: 'tr'|'en' }} [options] `totalStated`: kesin
  *   toplam hemen önceki sayım cümlesinde söylendi; `introduced`: kaç kaydın gösterildiği de söylendi, yalnızca eşitlik notu kaldı.
  * @returns {string} Kapsam bilgisi yokken boş metin.
@@ -75,7 +75,15 @@ const recordsOf = (part, groupBy) => (leafOf(part.collection) === 'groups' && gr
 export function shownPartSentence(part, { groupBy = null, totalStated = false, introduced = false, locale = 'tr' } = {}) {
   if (!part) return '';
   const lang = locale === 'en' ? 'en' : 'tr';
-  if (part.shown < 2) return leaderSentence(part, { groupBy, locale: lang });
+  if (part.limited || part.hours) {
+    const scope = lang === 'tr' ? `Toplam ${part.total} kişi temsil ediliyor, ilk ${part.shown} tanesi aşağıda.`
+      : `Showing the first ${part.shown} of ${part.total} represented people.`;
+    const note = part.hours
+      ? (lang === 'tr' ? 'Sıra yalnız kayıtlı plan saatlerine dayanır. Eksik saatler sıfır sayılmadı.' : 'Only recorded hours are ranked. Missing hours are not zero.')
+      : (lang === 'tr' ? 'Bu görünüm tüm ekibin dağılımını kanıtlamaz.' : 'This view does not establish the distribution across the entire team.');
+    return `${scope} ${note}`;
+  }
+  if (part.shown < 2 && typeof part.tied === 'boolean' && leaderOf(part, groupBy)) return leaderSentence(part, { groupBy, locale: lang });
   const sentences = [...(introduced ? [] : [scopeSentence(part, { groupBy, totalStated, locale: lang })]), ...(part.tied ? [TIED[lang]] : [])];
   return sentences.join(' ');
 }

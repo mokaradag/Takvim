@@ -1,5 +1,5 @@
 'use client';
-import { PERCENT_STACK_TYPES } from '../../../domain/ai/answerChart.js';
+import { answerChartRows, PERCENT_STACK_TYPES } from '../../../domain/ai/answerChart.js';
 import { BarChart, KpiRow, StackedChart } from './grafik/Cubuk.jsx';
 import { DonutChart } from './grafik/Halka.jsx';
 import { CHART_COPY, sourceNumbers } from './grafik/ortak.jsx';
@@ -45,7 +45,8 @@ export function chartBody(spec, extra = {}) {
 }
 
 /** `spec` önceden `normalizeAnswerChart` ile doğrulanmış ve yanıtın kanıtlarına bağlanmış olmalıdır. */
-export function AnswerChart({ spec }) {
+export function AnswerChart({ spec, printing = false }) {
+  const data = printing ? answerChartRows(spec) : null;
   const copy = chartCopy(spec.locale);
   return (
     <figure className={`assistant-chart is-${spec.type}`} role="group" aria-label={spec.title}>
@@ -53,7 +54,15 @@ export function AnswerChart({ spec }) {
         <span className="assistant-chart-title">{spec.title}</span>
         <span className="assistant-chart-meta">{`${spec.items.length} ${spec.items.length === 1 ? copy.value : copy.values} · ${copy.source} ${sourceNumbers(spec.evidence)}`}</span>
       </figcaption>
-      {chartBody(spec)}
+      {data ? (
+        <>
+          {spec.items.length <= 6 && chartBody(spec)}
+          <table className="conversation-chart-values">
+            {data.header && <thead><tr>{data.header.map((name, index) => <th key={index} scope="col">{name}</th>)}</tr></thead>}
+            <tbody>{data.rows.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column}>{value}</td>)}</tr>)}</tbody>
+          </table>
+        </>
+      ) : chartBody(spec)}
       {PERCENT_STACK_TYPES.includes(spec.type) && <small className="assistant-chart-note">{spec.locale === 'en'
         ? 'Labels show totals. Each nonempty group represents 100%. A dash indicates an undefined share.'
         : 'Etiketler toplamı gösterir. Boş olmayan her grup %100’dür. Çizgi, payın hesaplanamadığını gösterir.'}</small>}

@@ -144,7 +144,7 @@ function storeResultScope(prepared, resultScope, allowCompressed) {
       row.evidenceJson = candidate;
       return;
     }
-    if (allowCompressed && form !== 'plain' && stored.authorizationPopulation.v === 2) fallback = betterFallback(fallback, { row, candidate, form });
+    if (allowCompressed && (form !== 'omitted' || dataForm(JSON.parse(row.evidenceJson)) === 'omitted') && form !== 'plain' && stored.authorizationPopulation.v === 2) fallback = betterFallback(fallback, { row, candidate, form });
   }
   if (fallback) fallback.row.evidenceJson = fallback.candidate;
 }
@@ -165,6 +165,7 @@ function storeAnalysisContext(prepared, context) {
     const stored = JSON.parse(candidate);
     if (!stored.analysisContext || decodeAuthorizationPopulation(stored.authorizationPopulation) === null) continue;
     const form = dataForm(stored);
+    if (form === 'omitted' && dataForm(current) !== 'omitted') continue;
     if (form === dataForm(current)) {
       save({ row, candidate });
       return;

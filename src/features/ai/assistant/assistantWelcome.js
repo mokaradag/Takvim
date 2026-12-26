@@ -65,6 +65,7 @@ const BRANCHES = Object.freeze([['directorate', 'department', departmentKey], ['
 function comparisonFor({ people, isExecutive, assignmentScopeSicils, managementLevels }) {
   if (!isExecutive) return 'project';
   const managed = new Set(Array.from(assignmentScopeSicils, String));
+  if (!managed.size) return 'project';
   const team = people.filter((person) => managed.has(String(person.id)));
   const branch = BRANCHES.find(([level, , keyOf]) => managementLevels.includes(level) && new Set(team.map(keyOf).filter(Boolean)).size > 1);
   return branch ? branch[1] : 'person';
@@ -108,7 +109,7 @@ function withTones(faces) {
 
 function busiest(faces) {
   const top = faces.reduce((best, face) => (face.count > best.count ? face : best), faces[0]);
-  return top.count > 1 ? top : null;
+  return top.count > 1 && faces.filter((face) => face.count === top.count).length === 1 ? top : null;
 }
 
 const SUBJECTS = Object.freeze({
@@ -159,20 +160,24 @@ const sumOf = (counts) => counts.reduce((sum, count) => sum + count, 0);
 /** Açık görevlerin yedi haftası: termini olan taşlar, yalnız planlanan taşlar ve bütün teslimler. */
 function weekCounts(open, first) {
   const daysInto = dayDistances(first);
-  const weeks = { due: Array(7).fill(0), planned: Array(7).fill(0), deliveries: Array(7).fill(0) };
+  const weeks = { due: Array(7).fill(0), planned: Array(7).fill(0), starts: Array(7).fill(0), startsWithFinish: Array(7).fill(0), deliveries: Array(7).fill(0) };
   for (const task of open) {
+    if (isMilestone(task) && !task.targetFinish && task.plannedStart && task.plannedFinish) {
+      const start = Math.floor(daysInto(task.plannedStart) / 7);
+      if (start >= 0 && start < 7) weeks.startsWithFinish[start] += 1;
+    }
     const date = task.targetFinish || task.plannedFinish || task.plannedStart;
     const index = date ? Math.floor(daysInto(date) / 7) : -1;
     if (index < 0 || index >= 7) continue;
     if (task.targetFinish) weeks.deliveries[index] += 1;
-    if (isMilestone(task)) weeks[task.targetFinish ? 'due' : 'planned'][index] += 1;
+    if (isMilestone(task)) weeks[task.targetFinish ? 'due' : task.plannedFinish ? 'planned' : 'starts'][index] += 1;
   }
   return weeks;
 }
 
 /** Bir haftanın yüzü. Standart kilometre taşı okuması termini süzer: yalnız planlanan taş kendi ölçütüyle sorulur. */
-function weekFace(start, index, { count, plannedOnly, unit, nouns }) {
-  const timing = plannedOnly ? 'planlanan ve termini olmayan' : 'termini olan';
+function weekFace(start, index, { count, plannedOnly, startOnly, unit, nouns }) {
+  const timing = plannedOnly ? `${startOnly ? 'başlangıcı' : 'bitişi'} planlanan ve termini olmayan` : 'termini olan';
   const word = index ? `${day(start, DAY_AND_MONTH)} haftası` : 'bu hafta';
   const amount = count ? `${count} ${timing} ${unit}` : `${unit} yok`;
   const when = index ? `${day(start, FULL_DAY)} ile ${day(addDays(start, 6), FULL_DAY)} arasında` : 'Bu hafta';
@@ -197,20 +202,25 @@ function weekOutlook(marked, total, peak) {
 function weekWelcome(audience, tasks, today, { people, projects, missingProjects }) {
   const open = tasks.filter(isOpen);
   const first = startOfWeek(today);
-  const { due, planned, deliveries } = weekCounts(open, first);
-  const marked = due.some(Boolean) || planned.some(Boolean);
-  const shown = marked ? due.map((count, index) => count || planned[index]) : deliveries;
+  const { due, planned, starts, startsWithFinish, deliveries } = weekCounts(open, first);
+  const marked = due.some(Boolean) || planned.some(Boolean) || starts.some(Boolean);
+  const shown = marked ? due.map((count, index) => count || planned[index] || (starts[index] && starts[index] + startsWithFinish[index])) : deliveries;
   const [unit, nouns] = marked ? ['kilometre taşı', 'kilometre taşları'] : ['teslim', 'görevler'];
   const faces = withTones(shown.map((count, index) => weekFace(addDays(first, index * 7), index, {
-    count, plannedOnly: !due[index] && planned[index] > 0, unit, nouns
+    count, plannedOnly: marked && !due[index] && count > 0, startOnly: !planned[index], unit, nouns
   })));
   // Aynı haftada iki ölçüt varsa terminsiz taşlar sorgu sayısına katılmadan ayrıca bildirilir.
-  const separate = faces.filter((_, index) => due[index] && planned[index]).map((face) => `${face.word} ${planned[face.key]}`);
-  const total = marked ? sumOf(due) + sumOf(planned) : sumOf(deliveries);
-  const outlook = weekOutlook(marked, total, separate.length ? null : busiest(faces));
-  const extra = separate.length ? `Haftalık termin sayılarına dahil olmayan planlı taşlar (${separate.join(', ')}).` : '';
+  const separate = faces.flatMap(({ word, key, count }) => {
+    const rest = due[key] + planned[key] + starts[key] - count;
+    return rest > 0 ? [`${word} ${rest}`] : [];
+  });
+  const total = marked ? sumOf(due) + sumOf(planned) + sumOf(starts) : sumOf(deliveries);
+  const overlap = starts.some((count, i) => count && startsWithFinish[i] && !due[i] && !planned[i]);
+  const outlook = weekOutlook(marked, total, separate.length || overlap ? null : busiest(faces));
+  const extra = separate.length ? `Haftalık yüzlerdeki sayılara dahil olmayan planlı taşlar (${separate.join(', ')}).` : '';
   const lead = audience === 'sector' ? directorateDelay(open, today, people) : planDelay(tasks, today, projects, missingProjects);
-  return { group: `Bu haftadan başlayarak yedi hafta, ${unit} sayıları`, faces, sentence: [lead, outlook, extra].filter(Boolean).join(' ') };
+  const note = overlap ? 'Aynı taşın planlanan başlangıcı ve bitişi ayrı haftalarda görünebilir.' : '';
+  return { group: `Bu haftadan başlayarak yedi hafta, ${unit} sayıları`, faces, sentence: [lead, outlook, extra, note].filter(Boolean).join(' ') };
 }
 
 /** Planının gerisindeki projeler. Bir bölümü görülemeyen ya da yüklenmemiş proje için hüküm verilmez; bu, cümlede söylenir. */
@@ -242,8 +252,8 @@ function directorateDelay(open, today, people) {
       counts.set(name, (counts.get(name) || 0) + 1);
     }
   }
-  const [top] = [...counts].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0], 'tr'));
-  return top && counts.size > 1
+  const [top, second] = [...counts].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0], 'tr'));
+  return second && top[1] > second[1]
     ? `${late.length} iş gecikmiş; en çoğu ${top[0]} kapsamında (${top[1]}).`
     : `${late.length} iş gecikmiş.`;
 }
@@ -257,10 +267,11 @@ function directorateDelay(open, today, people) {
  */
 export function assistantWelcome({ tasks = [], people = [], projects = [], today, currentUser = null, isExecutive = false, assignmentScopeSicils = [], managementLevels = [], homeFocus = 'auto', missingProjects = null }) {
   const level = assistantLevel({ currentUser, managementLevels });
-  const audience = assistantAudience(level, homeFocus, { isExecutive });
+  const teamIds = new Set(Array.from(assignmentScopeSicils, String).filter((id) => id !== String(currentUser?.id)));
+  const audience = assistantAudience(!teamIds.size && ['lead', 'manager'].includes(level) ? 'member' : level, homeFocus, { isExecutive });
   const weekly = audience === 'director' || audience === 'sector';
   const own = weekly ? tasks : focusTasks(tasks, audience === 'member' ? 'mine' : 'team', {
-    currentUserId: currentUser?.id, teamIds: new Set(Array.from(assignmentScopeSicils, String).filter((id) => id !== String(currentUser?.id)))
+    currentUserId: currentUser?.id, teamIds
   });
   const summary = weekly ? weekWelcome(audience, own, today, { people, projects, missingProjects }) : dayWelcome(audience, own.filter(isOpen), today);
   return {
@@ -268,6 +279,6 @@ export function assistantWelcome({ tasks = [], people = [], projects = [], today
     audience,
     // Sayı, saydığı sözcükten satır sonunda ayrılmaz.
     sentence: summary.sentence.replace(/(\d) /g, '$1\u00a0'),
-    questions: questionsFor(audience, { people, isExecutive, assignmentScopeSicils, managementLevels })
+    questions: questionsFor(audience, { people, isExecutive, assignmentScopeSicils: teamIds, managementLevels })
   };
 }

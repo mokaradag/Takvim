@@ -44,9 +44,12 @@ const RIMS = FACETS.map((_, index) => {
 /** Yedigenin taşa dönüşmesi sayfanın ömründe bir kez oynar; sonraki karşılamalarda taş kısa bir hareketle yerleşir. */
 let emblemOpened = false;
 
-function useEntrance() {
+function useEntrance(reducedMotion) {
   const [entrance, setEntrance] = useState(() => (emblemOpened ? 'is-settling' : 'is-opening'));
-  useEffect(() => { emblemOpened = true; }, []);
+  useEffect(() => {
+    emblemOpened = true;
+    if (reducedMotion) setEntrance('');
+  }, [reducedMotion]);
   // Son yüzün sayısı belirince açılış biter: ne sınıf ne çizgi kalır, yeniden çizim hareketi başlatmaz.
   const onAnimationEnd = (event) => {
     if (event.animationName === 'rota-week-number' && event.target.closest('g')?.matches(':last-child')) setEntrance('');
@@ -70,9 +73,9 @@ function FaceIris({ id, rim }) {
 }
 
 /** Yedi dönemi taşıyan taş. Sekme sırasında tek duraktır; ok tuşları yüzler arasında gezer. */
-function StoneWeek({ group, faces, onPick }) {
+function StoneWeek({ group, faces, onPick, reducedMotion }) {
   const [current, setCurrent] = useState(0);
-  const [entrance, onAnimationEnd] = useEntrance();
+  const [entrance, onAnimationEnd] = useEntrance(reducedMotion);
   const opening = entrance === 'is-opening';
   const irisId = useId();
   const move = (event) => {
@@ -135,7 +138,7 @@ export function useAssistantWelcome(workspace) {
   return useMemo(() => (workspace?.today ? assistantWelcome(workspace) : null), [workspace]);
 }
 
-export function AssistantWelcome({ content, firstName = '', pending = false, rotaSelected = true, dataReady = true, onPick }) {
+export function AssistantWelcome({ content, reducedMotion = false, firstName = '', pending = false, rotaSelected = true, dataReady = true, onPick }) {
   const week = content && rotaSelected && (dataReady || pending) ? content : null;
   return (
     <div className="rota-assistant-welcome">
@@ -143,7 +146,7 @@ export function AssistantWelcome({ content, firstName = '', pending = false, rot
         <h3>{welcomeGreeting(firstName)}</h3>
         <p className="rota-assistant-welcome-sub">{week ? week.sentence : pending || (rotaSelected && dataReady) ? 'Görev, proje ve ekip kayıtlarınızdan yanıtlar.' : sourceSentence({ rotaSelected, dataReady })}</p>
       </div>
-      {week ? <StoneWeek group={week.group} faces={week.faces} onPick={pending ? null : onPick} /> : <AssistantMark size={148} />}
+      {week ? <StoneWeek reducedMotion={reducedMotion} group={week.group} faces={week.faces} onPick={pending ? null : onPick} /> : <AssistantMark size={148} />}
     </div>
   );
 }

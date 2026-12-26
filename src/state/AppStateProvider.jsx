@@ -281,7 +281,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
    * ve kalıcılaştırma şeridindeki "Yeniden dene" ile gönderilebilir. Vazgeçme
    * yalnızca açık bir "Verileri yeniden yükle" kararıyla olur.
    */
-  const closeTask = useCallback(async ({ keepOnFailure = false } = {}) => {
+  const closeTask = useCallback(async ({ keepOnFailure = false, isCurrent = null } = {}) => {
     if (taskCreationDraftRef.current) {
       taskCreationDraftRef.current = null;
       setTaskCreationDraft(null);
@@ -293,7 +293,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
       ? firstFailedResult(await persistence.flushTaskUpdates([selectedTaskId]))
       : null;
     if (keepOnFailure && failedFlush) return failedFlush;
-    if (keepOnFailure && opening !== taskOpeningRef.current) return { ok: false, cancelled: true };
+    if ((isCurrent && !isCurrent()) || (keepOnFailure && opening !== taskOpeningRef.current)) return { ok: false, cancelled: true };
     // Kapanış kendi açtığı göreve aittir: yazma sürerken açılan başka bir görevi
     // ve oradaki taslağı kapatmaz.
     if (opening === taskOpeningRef.current && stateRef.current.selectedTaskId === selectedTaskId) {

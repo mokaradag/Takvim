@@ -3119,6 +3119,7 @@ test('silme sürerken gelen soru onayı bekler ve silinen konuşmaya yazılmaz',
   let respond;
   api.deleteAssistantConversationRequest = () => new Promise((resolve) => { respond = resolve; });
   const pending = controller.deleteConversation(CONVERSATION_A);
+  assert.equal(await controller.openConversation(CONVERSATION_A), false);
   let taken = 0;
   const assistant = { controller, open: true, actual: true, launcherRef: { current: null }, close() {}, requestedDraft: 'Bekleyen soru', onDraftTaken: () => { taken += 1; } };
   const panel = mountComponent(RotaAssistantPanel, { assistant });
@@ -3134,7 +3135,7 @@ test('silme sürerken gelen soru onayı bekler ve silinen konuşmaya yazılmaz',
   controller.dispose();
 });
 
-test('kayıtlı konuşmanın taslağı ile kaydedilmemiş ayrı metin birbirine eklenmez', async () => {
+for (const durum of ['geçiş', 'silme', 'bulunamadı']) test(`kayıtlı konuşmanın taslağı ile kaydedilmemiş ayrı metin birbirine eklenmez (${durum})`, async () => {
   const { controller, api } = await readyController();
   await controller.openConversation(CONVERSATION_A);
   const panel = mountComponent(RotaAssistantPanel, { assistant: { controller, open: true, actual: true, launcherRef: { current: null }, close() {} } });
@@ -3152,8 +3153,27 @@ test('kayıtlı konuşmanın taslağı ile kaydedilmemiş ayrı metin birbirine 
   panel.render();
   assert.equal(composer().value, 'Geçmişteki metin');
   assert.ok(findElement(panel.output, (node) => node.props?.notice?.title === 'İki ayrı taslak var'));
-  yeni();
+  controller.setIncludeText(true);
+  if (durum === 'silme') {
+    await controller.deleteConversation(CONVERSATION_A);
+    panel.render();
+  } else {
+    if (durum === 'bulunamadı') {
+      api.loadAssistantConversationRequest = async () => ({ ok: false, code: 'NOT_FOUND' });
+      await controller.openConversation(CONVERSATION_A);
+      panel.render();
+    }
+    yeni();
+  }
+  assert.equal(controller.getState().includeText, false);
   assert.equal(composer().value, 'Bağımsız soru');
+  if (durum !== 'geçiş') {
+    controller.setIncludeText(true);
+    findElement(panel.output, (node) => node.type === 'button' && node.props.children === 'İletiyi geri al').props.onClick();
+    panel.render();
+    assert.equal(composer().value, 'Geçmişteki metin\n\nBağımsız soru');
+    assert.equal(controller.getState().includeText, false);
+  }
   assert.equal(api.turns.length, 0);
   panel.unmount();
   controller.dispose();

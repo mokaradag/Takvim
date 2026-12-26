@@ -1,5 +1,6 @@
 import { ASSIGNEE_NAMES, FACT_LABELS, namedKey, NOTE_NAMES, ROW_NOUNS, SERIES_HEADS, SOURCE_NAMES, TASK_PRIORITY_NAMES, TASK_STATUS_NAMES } from '../../../domain/ai/answerLabels.js';
 import { answerChartDate, answerChartItemLimit, answerChartLabel, answerChartValue, normalizeAnswerChart } from '../../../domain/ai/answerChart.js';
+import { isIsoDay } from '../../../domain/ai/isoDay.js';
 import { inlineText } from './assistantMarkdown.js';
 
 /**
@@ -50,7 +51,7 @@ export function isoDate(text, locale = 'tr') {
   const month = MONTHS[locale].indexOf(name);
   if (month < 0 || !year) return null;
   const date = `${year}-${twoDigits(month + 1)}-${twoDigits(day)}`;
-  return Number.isNaN(Date.parse(date)) || answerChartDate(date, locale) !== text ? null : date;
+  return !isIsoDay(date) || answerChartDate(date, locale) !== text ? null : date;
 }
 
 /** `Nisan 2026` → ayların ortak sırası; ay değilse `null`. */
@@ -102,7 +103,10 @@ function columnKind(label, cells, locale) {
   if (namedKey(ASSIGNEE_NAMES, label)) return 'people';
   const known = namedKey(FACT_LABELS, label, Object.keys(COLUMN_FIELDS));
   if (known) return COLUMN_FIELDS[known];
-  if (readable(cells, isoDate, locale)) return 'date';
+  if (namedKey(FACT_LABELS, label, ['targetFinish', 'plannedStart', 'plannedFinish', 'actualStart', 'actualFinish', 'baselineFinish', 'occurrenceDate', 'date', 'calendarDate'])) {
+    return readable(cells, isoDate, locale) ? 'date' : 'text';
+  }
+  if (namedKey(FACT_LABELS, label, ['code', 'title', 'name', 'description', 'keyword', 'project'])) return 'text';
   if (namedKey(FACT_LABELS, label, PERCENT_FIELDS) && readable(cells, percentNumber, locale)) return 'percent';
   return readable(cells, wholeNumber, locale) ? 'count' : 'text';
 }
@@ -141,8 +145,7 @@ const anyPositive = (column) => column.values.some((value) => value > 0);
 
 /** Adaş satırlar bağlamlarıyla ayrılır. */
 function rowLabels(rows) {
-  const names = rows.map((row) => row.name);
-  return rows.map(({ name, detail }) => answerChartLabel(detail && names.indexOf(name) !== names.lastIndexOf(name) ? `${name} · ${detail}` : name));
+  return rows.map(({ name, detail }) => answerChartLabel(detail ? `${name} · ${detail}` : name));
 }
 
 /** Aynı satırların birbirini dışlayan bölümleri; bölüm olduğu sayılardan doğrulanamıyorsa `null`. */
@@ -156,7 +159,7 @@ function partsOf(counts, locale) {
     };
   }
   const states = ['todo', 'progress', 'done'].map((measure) => by[measure]).filter(Boolean);
-  if (states.length < 2) return null;
+  if (states.length !== 3) return null;
   return { title: WORDS[locale].breakdown, series: states.map((column) => column.label), values: states[0].values.map((_, row) => states.map((column) => column.values[row])) };
 }
 
@@ -211,7 +214,7 @@ function calendarForm(table, dates, late) {
   if (!column) return null;
   const order = table.rows.map((_, row) => row).sort((a, b) => (column.values[a] < column.values[b] ? -1 : Number(column.values[a] > column.values[b])));
   const items = order.map((row) => ({ label: table.labels[row], date: column.values[row] }));
-  return ['takvim', 'milestone', { title: column.label, unit: 'number', items }, late ? { late: order.map((row) => late.values[row]) } : undefined];
+  return ['takvim', 'milestone', { title: column.label, unit: 'number', items }, late && column === columnOf(dates, 'targetFinish') ? { late: order.map((row) => late.values[row]) } : undefined];
 }
 
 /** Kayıt listesinin görünümleri: tarih ekseni ve tek ölçü. */
@@ -243,6 +246,7 @@ function checkedSpec(spec) {
 export function tableForms(source, evidence) {
   if (!evidence.length || source.rows.length < 2 || source.rows.length > MAX_CHART_ROWS) return [];
   const table = { ...source, labels: rowLabels(source.rows) };
+  if (new Set(table.labels).size !== table.labels.length) return [];
   const records = source.rowKind === 'task' || source.columns.some((column) => column.kind === 'date');
   return (records ? recordForms(table) : groupForms(table))
     .filter((form) => form && (form[0] !== 'sutun' || source.rows.length <= MAX_COLUMN_ROWS))

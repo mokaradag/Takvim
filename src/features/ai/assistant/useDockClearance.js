@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 /** Denetimin en az bu kadarı dokun dışında kalıyorsa odak görünür sayılır. */
 const VISIBLE_SHARE = 0.5;
@@ -8,7 +8,8 @@ export function dockCovers(dock, workspace, target) {
   if (getComputedStyle(dock).position !== 'absolute') return false;
   const box = target.getBoundingClientRect();
   const dockLeft = workspace.getBoundingClientRect().right - dock.getBoundingClientRect().width;
-  return box.width > 0 && (dockLeft - box.left) / box.width < VISIBLE_SHARE;
+  // Kesirli yakınlaştırmada tarayıcının isabet alanı kenarın hemen solundaki pikseli de kapsayabilir.
+  return box.width > 0 && box.left + box.width * VISIBLE_SHARE >= dockLeft - 1;
 }
 
 /**
@@ -18,7 +19,9 @@ export function dockCovers(dock, workspace, target) {
  * de sekme sırasındadır; iki alan arasında klavyeyle geçiş kesilmez.
  */
 export function useDockClearance(panelRef, active) {
+  const [yielding, setYielding] = useState(false);
   useEffect(() => {
+    setYielding(false);
     const dock = panelRef.current;
     const workspace = active && dock?.closest?.('.main-body');
     if (!workspace) return undefined;
@@ -27,11 +30,19 @@ export function useDockClearance(panelRef, active) {
       frame = 0;
       const target = document.activeElement;
       const page = target?.closest?.('.main-body > .content');
-      dock.toggleAttribute('data-yielding', Boolean(page && page !== target && dockCovers(dock, workspace, target)));
+      const covered = Boolean(page && page !== target && dockCovers(dock, workspace, target));
+      dock.toggleAttribute('data-yielding', covered);
+      setYielding(covered);
+      removal?.disconnect();
+      if (covered) removal?.observe(page, { childList: true, subtree: true });
     };
     // Odaklanan denetim önce görünür alana kaydırılır; yer, kaydırmadan sonra ölçülür.
     const schedule = () => { frame ||= requestAnimationFrame(place); };
     const resize = globalThis.ResizeObserver ? new ResizeObserver(schedule) : null;
+    const removal = globalThis.MutationObserver ? new MutationObserver(() => {
+      if (!workspace.contains(document.activeElement)) schedule();
+    }) : null;
+    workspace.addEventListener('scroll', schedule, true);
     workspace.addEventListener('focusin', schedule);
     workspace.addEventListener('focusout', schedule);
     resize?.observe(workspace);
@@ -40,7 +51,10 @@ export function useDockClearance(panelRef, active) {
       workspace.removeEventListener('focusin', schedule);
       workspace.removeEventListener('focusout', schedule);
       resize?.disconnect();
+      removal?.disconnect();
+      workspace.removeEventListener('scroll', schedule, true);
       dock.removeAttribute('data-yielding');
     };
   }, [panelRef, active]);
+  return active && yielding;
 }

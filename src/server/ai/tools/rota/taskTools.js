@@ -705,7 +705,7 @@ const taskAnalytics = {
       // Aşama G: örgütsel gruplar örtüşebilir (bir görev farklı birimlerde ayrı sayılır): sınırı aşan gruplar toplanmış bir "diğer"
       // satırına katılmaz (örtüşen sayıların toplamı yanlıştır). Kesiklik `groupCount`, `complete` ve `truncated` ile bildirilir.
       // Sıralama isteğinin satırları da toplanmaz: “diğer” satırı bir kayıt değildir ve sıraya girmez.
-      const separate = ORGANIZATION_GROUP_BY.includes(groupBy) || ordering.order !== null;
+      const separate = groupBy === 'assignee' || ORGANIZATION_GROUP_BY.includes(groupBy) || ordering.order !== null;
       const visibleGroupLimit = ordered.length > limit && !separate ? Math.max(0, limit - 1) : limit;
       groups = ordered.slice(0, visibleGroupLimit);
       groupMembers = groups.map((group) => members.get(group) || {});
@@ -715,11 +715,8 @@ const taskAnalytics = {
           count: sum.count + group.count, open: sum.open + group.open, overdue: sum.overdue + group.overdue, done: sum.done + group.done
         }), { count: 0, open: 0, overdue: 0, done: 0 });
         groups.push({ key: 'other', label: `Diğer ${ordered.length - visibleGroupLimit} grup`, ...rest });
-        // Sorumlu gruplarının “diğer” satırı atama sayısıdır. Yalnızca ayrık grupların görevleri birleştirilir.
         const restMembers = {};
-        if (groupBy !== 'assignee') {
-          for (const group of ordered.slice(visibleGroupLimit)) for (const [metric, list] of Object.entries(members.get(group) || {})) (restMembers[metric] ||= []).push(...list);
-        }
+        for (const group of ordered.slice(visibleGroupLimit)) for (const [metric, list] of Object.entries(members.get(group) || {})) (restMembers[metric] ||= []).push(...list);
         groupMembers.push(restMembers);
       }
     }

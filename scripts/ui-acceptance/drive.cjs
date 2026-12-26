@@ -69,7 +69,8 @@ async function ask(page, text) {
   return page.evaluate(() => {
     const turns = document.querySelectorAll('.rota-assistant-turn');
     const answer = turns[turns.length - 1].querySelector('.rota-assistant-answer');
-    const charts = [...answer.querySelectorAll('figure.assistant-chart')].map((figure) => ({
+    const charts = [...answer.querySelectorAll('figure.assistant-chart, .answer-sheet-chart')].map((figure) => ({
+      derived: figure.classList.contains('answer-sheet-chart'),
       type: [...figure.classList].find((name) => name.startsWith('is-'))?.slice(3),
       title: figure.getAttribute('aria-label'),
       items: [...figure.querySelectorAll('[aria-label]')].map((node) => node.getAttribute('aria-label')).filter((label) => label && label !== figure.getAttribute('aria-label')),
@@ -80,7 +81,7 @@ async function ask(page, text) {
     const status = [...answer.classList].find((name) => name.startsWith('is-'))?.slice(3);
     // Görünen düzyazı: tablo/grafik/kaynak listesi dışındaki paragraflar.
     const body = answer.cloneNode(true);
-    body.querySelectorAll('table, figure, details, .rota-assistant-foot, .rota-assistant-sources, .assistant-md-cite, .sr-only').forEach((node) => node.remove());
+    body.querySelectorAll('table, figure, .answer-sheet-chart, .answer-sheet-head, .answer-sheet-note, .answer-sheet-source, details, .rota-assistant-foot, .rota-assistant-sources, .assistant-md-cite, .sr-only').forEach((node) => node.remove());
     return { status, text: answer.innerText, prose: body.innerText.trim(), tables, charts };
   });
 }
@@ -219,7 +220,7 @@ function scriptedQuestions() {
       // Betikli kipte yalnızca canlı model gereksinimleri atlanır; yeniden yürütme ve düzen çağrısı kanıtı her iki kipte denetlenir.
       const failures = [...completionFailures(rendered, trace), ...semanticFailures(expected, rendered, trace, sentAt, expectedChart), ...(scripted ? scriptedFailures(expected, trace, calls) : modelFailures(expected, trace, calls))];
       // "any": türü belirtilmemiş grafik isteği; görünür herhangi bir grafik yeterlidir.
-      if (expectedChart && !rendered.charts?.some((chart) => (expectedChart === 'any' || chart.type === expectedChart) && chart.visible)) failures.push(`istenen grafik çizilmedi: ${expectedChart}`);
+      if (expectedChart && !rendered.charts?.some((chart) => !chart.derived && (expectedChart === 'any' || chart.type === expectedChart) && chart.visible)) failures.push(`istenen grafik çizilmedi: ${expectedChart}`);
       if (!trace) failures.push('bu tura ait sunucu kanıtı yok');
       // Betikli uç bu soru için plan bulamadıysa yanıt uydurma bir açıklama kararıdır; tur kabul kanıtı değildir.
       if (calls.some((call) => call.unscripted === true)) failures.push('betikli plan yok');

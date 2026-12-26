@@ -169,7 +169,7 @@ export default function AppShell() {
     const intent = ++openIntent.current;
     if (!confirmTaskLeave()) return false;
     try {
-      const result = await closeTask({ keepOnFailure: true });
+      const result = await closeTask({ keepOnFailure: true, isCurrent: () => !signal?.aborted && intent === openIntent.current });
       if (result?.ok === false || signal?.aborted || intent !== openIntent.current) return false;
     } catch { return false; }
     // Palet ve onun odak tuzağı Bilgin ile aynı çizimde yerini bırakır.
@@ -652,7 +652,12 @@ export default function AppShell() {
             onToggleTheme={() => setTweak('theme', t.theme === 'light' ? 'dark' : 'light')}
             pages={accountNavigationItems(access)}
             activePage={assistantPage ? null : view}
-            onNavigate={navigate}
+            onNavigate={(nextView) => {
+              navigate(nextView);
+              if (assistantPage) requestAnimationFrame(() => {
+                if (document.activeElement === document.body) pageHeading.current?.focus();
+              });
+            }}
             onMenuChange={setAccountMenuOpen}
             sidebarPinned={sidebarPreference.pinned}
             showSidebarPin={!narrowSidebar}

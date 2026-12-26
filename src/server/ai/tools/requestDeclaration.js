@@ -556,7 +556,7 @@ export function requestEvidence(request, entries, today) {
       collection: request.population?.tool === tool ? declaredCollections(request) : null,
       dimensionsMatch: agreement.dimensionsMatch,
       rowDimensionsMatch: agreement.rowDimensionsMatch,
-      sortMatch: agreement.sortMatch
+      sortMatch: agreement.sortMatch && (request.operation !== 'list' || !payload?.rowOrder)
     });
   }
   return index;

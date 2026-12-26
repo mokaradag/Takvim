@@ -10,7 +10,7 @@ const MOVE_PX = 1;
 const remaining = (node) => node.scrollHeight - node.clientHeight - node.scrollTop;
 const atBottom = (node) => remaining(node) < 1;
 /** Konuşmanın içindeki denetimler (grafik görünümü, kaynak listesi) yanıtın boyunu okurun isteğiyle değiştirir. */
-const isControl = (target) => Boolean(target?.closest?.('button, a, summary, [role="button"]'));
+const isControl = (target) => Boolean(target?.closest?.('button, a, summary, [role="button"], .assistant-chart [tabindex], .answer-sheet-chart [tabindex]'));
 
 const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home']);
 const isUpKey = ({ key, shiftKey }) => UP_KEYS.has(key) || (key === ' ' && shiftKey);
@@ -45,14 +45,16 @@ export function useConversationFollow({ conversationKey, turnCount, growth, wait
     else node.scrollTop = node.scrollHeight;
     placeRef.current.top = node.scrollTop;
     placeRef.current.gliding = smooth && !atBottom(node);
+    placeRef.current.destination = node.scrollHeight - node.clientHeight;
   }, []);
 
   const keepUp = useCallback(() => {
     const node = scrollRef.current;
     const place = placeRef.current;
     // Tarayıcı yukarı hareketi uygulamış ancak kaydırma olayını henüz iletmemiş olabilir.
-    if (!place.following || !node || (node.scrollTop < place.top && !atBottom(node))) return;
-    toEnd(!reducedMotion && (place.gliding || remaining(node) > node.clientHeight * GLIDE_SHARE));
+    if (place.held || !place.following || !node || (node.scrollTop < place.top && !atBottom(node))) return;
+    if (place.gliding && !reducedMotion) return;
+    toEnd(!reducedMotion && remaining(node) > node.clientHeight * GLIDE_SHARE);
   }, [toEnd, reducedMotion]);
 
   useEffect(() => {
@@ -90,14 +92,21 @@ export function useConversationFollow({ conversationKey, turnCount, growth, wait
     const moved = node.scrollTop - place.top;
     place.top = node.scrollTop;
     if (moved < 0 || atBottom(node)) place.gliding = false;
+    if (place.gliding && node.scrollTop >= place.destination - 1) toEnd();
     // Yanıt akarken alt kenar sürekli uzaklaşır: aşağı inen okur son satırlara varınca izleme döner.
     const arrived = moved > MOVE_PX && followState({ following: false, reason: 'scroll', metrics: node });
     const next = atBottom(node) || (moved >= 0 && (place.following || arrived));
+    if (next && moved > 0) place.held = false;
     if (next !== place.following) setFollow(next);
   };
 
   const onUse = (event) => {
-    if (isControl(event.target)) placeRef.current.held = true;
+    if (!isControl(event.target)) return;
+    placeRef.current.held = true;
+    const node = scrollRef.current;
+    if (placeRef.current.gliding) node.scrollTo({ top: node.scrollTop, behavior: 'auto' });
+    placeRef.current.gliding = false;
+    setFollow(false);
   };
 
   const leave = (target) => {
@@ -117,7 +126,10 @@ export function useConversationFollow({ conversationKey, turnCount, growth, wait
   const onTouchStart = ({ touches }) => { touchRef.current = touches[0].clientY; };
 
   const onTouchMove = ({ touches, target }) => {
-    if (touches.length === 1 && touches[0].clientY - touchRef.current > MOVE_PX) leave(target);
+    if (touches.length !== 1) return;
+    const delta = touches[0].clientY - touchRef.current;
+    touchRef.current = touches[0].clientY;
+    if (delta > MOVE_PX) leave(target);
   };
 
   const onKeyDown = (event) => {
