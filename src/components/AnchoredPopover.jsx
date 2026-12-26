@@ -121,7 +121,9 @@ export function ActionMenu({ anchor, align, label, items, note = null, dismissOn
   return (
     <AnchoredPopover anchor={anchor} align={align} role="menu" label={label} className="action-menu" onClose={onClose} restoreFocusRef={restoreFocusRef} onKeyDown={(event) => {
       if (dismissOnTab && event.key === 'Tab') {
-        event.preventDefault();
+        // Tarayıcı Tab yönünü portalın sonundan değil, menü düğmesinden sürdürür.
+        event.stopPropagation();
+        anchor.focus({ preventScroll: true });
         onClose();
       } else navigateMenu(event);
     }}>

@@ -167,6 +167,13 @@ test('hesap menüsü sayfaları açar, temayı değiştirir ve oturumu kapatır;
   for (const label of ['Ayarlar', 'Kullanım Rehberi', 'Koyu temaya geç', 'Oturumu kapat']) choose(label);
   assert.deepEqual(calls.filter((call) => !['açık', 'kapalı'].includes(call)), ['ayarlar', 'yardim', 'tema', 'çıkış']);
   assert.equal(calls.filter((call) => call === 'açık').length, 4);
+  for (const shiftKey of [false, true]) {
+    click(chip());
+    const event = key('Tab', document.querySelector('[role="menuitem"]'), { shiftKey });
+    assert.equal(event.defaultPrevented, false, 'tarayıcının doğal sekme sırası korunur');
+    assert.equal(chip().getAttribute('aria-expanded'), 'false');
+    assert.equal(document.activeElement, chip());
+  }
   click(button('Kenar çubuğu sabitlemesini kaldır', view.host));
   assert.equal(calls.at(-1), 'sabitle');
   assert.equal(view.host.querySelector('[role="alert"]').textContent, 'Oturum kapatılamadı.');

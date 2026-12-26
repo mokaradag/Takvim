@@ -707,7 +707,8 @@ export default function AppShell() {
           {/* Bölünmüş görev penceresi içerikle yan yana durur. */}
           <div className={`main-body${taskDocked ? ' is-split' : ''}`}>
             {studioMounted && (
-              <main key={EXECUTIVE_REPORT_VIEW} className={contentClassName(EXECUTIVE_REPORT_VIEW)} hidden={!studioOpen || Boolean(stage)}>
+              <main key={EXECUTIVE_REPORT_VIEW} className={contentClassName(EXECUTIVE_REPORT_VIEW)} hidden={!studioView || Boolean(stage)}
+                inert={assistantPage ? '' : undefined} aria-hidden={assistantPage || undefined}>
                 {studioOpen && !stage && demoNotice}
                 <ExecutiveReportPage active={studioOpen && !stage} onRunChange={setStudioRun} onRetainChange={setStudioRetained} studioView={t.studioView} />
               </main>
