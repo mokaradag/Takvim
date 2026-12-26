@@ -58,14 +58,16 @@ function ComposerOptions({ source, dataEnabled, dataAvailable, onSourceChange, i
   const triggerRef = useRef(null);
   const available = (id) => modes.find((item) => item.id === id && item.available);
   const deepMode = available(ASSISTANT_MODES.STANDARD) ? available(ASSISTANT_MODES.DEEP) : null;
-  const locked = (disabled || (!dataEnabled && !deepMode)) && Boolean(anchor);
+  const hidden = !dataEnabled && !deepMode;
+  const locked = disabled || hidden;
   useEffect(() => { if (locked) setAnchor(null); }, [locked]);
-  if (!dataEnabled && !deepMode) return null;
+  if (hidden) return null;
   const deep = Boolean(deepMode) && mode === ASSISTANT_MODES.DEEP;
   const deepLabel = deepMode?.label || assistantModeLabel(ASSISTANT_MODES.DEEP);
   const texts = dataEnabled && source === 'rota';
   const chosen = SOURCES.find((item) => item.id === (dataEnabled ? source : 'general')) || SOURCES[0];
-  const summary = [chosen.label, texts && includeText ? 'Notlar ve iletiler' : null, deep ? deepLabel : null].filter(Boolean).join(' · ');
+  const consent = texts && includeText;
+  const summary = [chosen.label, consent ? 'Notlar ve iletiler' : null, deep ? deepLabel : null].filter(Boolean).join(' · ');
   const Glyph = chosen.icon;
   const close = () => setAnchor(null);
   return (
@@ -74,7 +76,7 @@ function ComposerOptions({ source, dataEnabled, dataAvailable, onSourceChange, i
         ref={triggerRef}
         type="button"
         className="rota-composer-options"
-        data-consent={texts && includeText || undefined}
+        data-consent={consent || undefined}
         aria-haspopup="menu"
         aria-expanded={Boolean(anchor)}
         aria-label={`Yanıt seçenekleri: ${summary}`}

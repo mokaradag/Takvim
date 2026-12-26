@@ -32,7 +32,7 @@ export function axisTicks(max, whole = false) {
   const power = 10 ** Math.floor(Math.log10(rough));
   const step = [1, 2, 2.5, 5, 10].map((factor) => factor * power)
     .find((candidate) => candidate >= rough && (!whole || Number.isInteger(candidate))) ?? 1;
-  return Array.from({ length: Math.ceil(max / step - 1e-9) + 1 }, (_, index) => index * step);
+  return Array.from({ length: Math.ceil(max / step - 0.000000001) + 1 }, (_, index) => index * step);
 }
 
 /** Etiketleri sıraları korunarak en az `gap` kadar aralar; hepsi `[min, max]` içinde kalır. */

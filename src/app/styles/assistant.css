@@ -20,6 +20,7 @@
 .rota-assistant {
   /* Ekran klavyesinin örttüğü yükseklik (RotaAssistant.jsx · useKeyboardInset). */
   --assistant-inset: var(--assistant-keyboard, 0px);
+
   display: flex;
   min-width: 0;
   min-height: 0;
@@ -30,6 +31,7 @@
 
 .rota-assistant.is-dock {
   --assistant-w: clamp(400px, calc(var(--app-viewport-w, 100vw) * .3), 560px);
+
   flex: 0 0 var(--assistant-w);
   border-left: 1px solid var(--border);
 }
@@ -60,7 +62,9 @@
    konuşmanın bütün biçimlerini her tuş vuruşunda yeniden hesaplatır. */
 .rota-assistant-main {
   container: rota-assistant / inline-size;
+
   --gutter: max(16px, calc((100% - var(--reading-column, 760px)) / 2));
+
   flex: 1 1 0;
   display: flex;
   flex-direction: column;
@@ -77,6 +81,7 @@
   min-height: 48px;
   padding: 6px 10px;
 }
+
 .rota-assistant-head h2 {
   flex: 1 1 auto;
   display: flex;
@@ -87,11 +92,31 @@
   font-weight: 620;
   line-height: 1.35;
 }
-.rota-assistant-head h2.sr-only { flex: 0 0 auto; padding: 0; }
+
+.rota-assistant-head > .sr-only {
+  flex: 0 0 auto;
+  padding: 0;
+}
 .rota-assistant-head h2:focus { outline: none; }
-.rota-assistant-head h2:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
-.rota-assistant-head-actions { flex: 0 0 auto; display: flex; gap: 2px; margin-left: auto; }
-.rota-assistant-head .icon-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+.rota-assistant-head h2:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+.rota-assistant-head-actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.rota-assistant-head .icon-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
 /* Konuşmanın adı aynı zamanda geçmişi açar. */
 .rota-assistant-title {
   display: inline-flex;
@@ -108,10 +133,23 @@
   color: var(--text);
   font: inherit;
 }
-.rota-assistant-title > svg { flex: 0 0 auto; color: var(--text-dim); }
-.rota-assistant-title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.rota-assistant-title > svg {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+}
+
+.rota-assistant-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .rota-assistant-title:hover, .rota-assistant-title[aria-expanded="true"] { background: var(--bg-hover); }
-.rota-assistant-title:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+.rota-assistant-title:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
 
 /* Gövde esnek kutuda kalan yüksekliği alır; kaydırma iç bölgelerdedir. Alçak
    ekranda en az dört satır okunur, kalanını sütun kaydırır. Yükseklik tam
@@ -126,6 +164,7 @@
   flex-direction: column;
   min-height: 80px;
 }
+
 .rota-assistant-body > .rota-assistant-notice,
 .rota-assistant-body > [role="alert"]:not(.rota-assistant-scroll) { margin-inline: var(--gutter); }
 .rota-assistant-scroll {
@@ -173,11 +212,18 @@
 .rota-assistant-notice-actions { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 
 /* ── Karşılama ─────────────────────────────────────────────────── */
+
 /* Selam ve cümle solda, haftayı taşıyan taş sağda; yazma alanı ve örnek sorular
    altlarındadır. Üçü birlikte ortalanır ve sığmadığında birlikte kayar. */
 .is-landing .rota-assistant-main { --reading-column: 800px; }
-.is-landing .rota-assistant-body { flex: 0 0 auto; min-height: 0; margin-top: auto; }
+
+.is-landing .rota-assistant-body {
+  flex: 0 0 auto;
+  min-height: 0;
+  margin-top: auto;
+}
 .is-landing .rota-assistant-main > .rota-assistant-composer { padding-bottom: 0; }
+
 .rota-assistant-welcome {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
@@ -185,7 +231,12 @@
   gap: 24px;
   padding: 8px var(--gutter) 12px;
 }
-.rota-assistant-welcome > .assistant-mark { justify-self: center; margin-block: 70px; }
+
+.rota-assistant-welcome > .assistant-mark {
+  justify-self: center;
+  margin-block: 70px;
+}
+
 .rota-assistant-welcome h3 {
   margin: 0;
   font-size: 34px;

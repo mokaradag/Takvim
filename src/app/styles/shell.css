@@ -112,13 +112,13 @@ body.high-contrast .sidebar {
 .main-body > .content[hidden],
 .app[data-assistant="sayfa"] .old-tasks-notice { display: none; }
 
-/* Dar görünümde menü genişlediğinde görev tablosunun genişliği değişmez. */
 /* Arka plandaki görünüm ölçülebilir kalır, kaydırma ve Gantt merkezi korunur. */
 @media screen {
   .app[data-assistant="sayfa"] .main-body { position: relative; }
   .main-body > .content[inert] { visibility: hidden; }
 }
 
+/* Dar görünümde menü genişlediğinde görev tablosunun genişliği değişmez. */
 .app.sidebar-is-mobile {
   --rail-w: 58px;
 
@@ -249,6 +249,7 @@ body.high-contrast .sidebar {
   display: flex;
   align-items: center;
   gap: 8px;
+
   /* 20 piksellik taş rayın ortasındadır; genişleyince yerinden oynamaz. */
   padding: 0 11px 0 calc((var(--rail-w) - 26px - 20px) / 2);
   background: color-mix(in oklab, white 13%, var(--sidebar-bg));

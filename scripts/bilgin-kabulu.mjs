@@ -101,13 +101,8 @@ async function sentetikBilgin(page) {
           let metin = '';
           const olay = (ad, veri) => { if (!bitti) denetim.enqueue(kodla.encode(`event: ${ad}\ndata: ${JSON.stringify(veri)}\n\n`)); };
           const kapat = (hata) => { if (bitti) return; bitti = true; if (hata) denetim.error(hata); else denetim.close(); };
-          ayar.signal?.addEventListener('abort', () => kapat(new DOMException('durduruldu', 'AbortError')));
-          for (const adim of adimlar) {
-            if (adim.bekle) await new Promise((tamam) => setTimeout(tamam, adim.bekle));
-            if (adim.kapi) await kapi(adim.kapi).soz;
-            if (adim.kabul) olay('accepted', { v: 1, conversation, userMessage, mode: istek.mode, replay: false, context: { trimmed: false, omittedMessages: 0 }, rotaData: adim.rota !== false });
-            if (adim.durum) olay('status', adim.durum);
-            const harfler = Array.from(adim.metin || '');
+          const metniYay = async (adim) => {
+            const harfler = Array.from(adim.metin);
             const boy = Math.max(1, adim.parca || harfler.length);
             for (let i = 0; i < harfler.length; i += boy) {
               const parca = harfler.slice(i, i + boy).join('');
@@ -115,6 +110,14 @@ async function sentetikBilgin(page) {
               olay('delta', { text: parca });
               if (adim.ara) await new Promise((tamam) => setTimeout(tamam, adim.ara));
             }
+          };
+          ayar.signal?.addEventListener('abort', () => kapat(new DOMException('durduruldu', 'AbortError')));
+          for (const adim of adimlar) {
+            if (adim.bekle) await new Promise((tamam) => setTimeout(tamam, adim.bekle));
+            if (adim.kapi) await kapi(adim.kapi).soz;
+            if (adim.kabul) olay('accepted', { v: 1, conversation, userMessage, mode: istek.mode, replay: false, context: { trimmed: false, omittedMessages: 0 }, rotaData: adim.rota !== false });
+            if (adim.durum) olay('status', adim.durum);
+            if (adim.metin) await metniYay(adim);
             if (adim.ham && !bitti) denetim.enqueue(kodla.encode(adim.ham));
             if (adim.hata) olay('error', adim.hata);
             if (adim.kopar) { await new Promise((tamam) => setTimeout(tamam, 60)); kapat(new TypeError('bağlantı koptu')); }

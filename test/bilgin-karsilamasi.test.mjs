@@ -188,7 +188,18 @@ test('geçmiş güne göre gruplanır; süzgeç uzun listede görünür, Türkç
   assert.deepEqual(basliklar(), ['Bugün', 'Dün', 'Son 7 gün', 'Daha eski']);
   assert.equal(view.host.querySelector('[aria-current="true"]').textContent, 'Geciken işler');
   const input = view.host.querySelector('input[type="search"]');
+  const row = view.host.querySelector('.rota-assistant-history-open');
+  act(() => row.focus());
+  view.render({ ...props, now: SIMDI + 86400000 });
+  assert.equal(document.activeElement, row, 'gün değişimi satırı yeniden kurmaz');
+  view.render(props);
+  click(view.host.querySelector('[aria-label$="konuşmasını sil"]'));
+  act(() => input.focus());
   enter(input, 'iş');
+  assert.equal(document.activeElement, input, 'onay kapanınca odak arama alanında kalır');
+  view.render({ ...props, list: { items: items.slice(0, 3) } });
+  assert.equal(view.host.querySelector('input'), input, 'etkin arama kısa listede de kalır');
+  view.render(props);
   assert.deepEqual(satirlar(), ['İş yükü', 'Geciken işler']);
   click(view.host.querySelector('.rota-assistant-history-open'));
   assert.deepEqual(opened, ['a']);

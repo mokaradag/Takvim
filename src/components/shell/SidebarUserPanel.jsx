@@ -94,7 +94,7 @@ export function SidebarUserPanel({
       {signOutError && (
         <span role="alert" className="sidebar-signout-error">{signOutError}</span>
       )}
-      {anchor && <ActionMenu dismissOnTab anchor={anchor} label="Hesap menüsü" items={items} note="MERGEN Rota · Sürüm 1.0" onClose={() => showMenu(null)} />}
+      {anchor && <ActionMenu anchor={anchor} label="Hesap menüsü" dismissOnTab items={items} note="MERGEN Rota · Sürüm 1.0" onClose={() => showMenu(null)} />}
     </div>
   );
 }

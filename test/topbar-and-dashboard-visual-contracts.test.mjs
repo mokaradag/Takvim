@@ -72,7 +72,7 @@ test("üst çubukta sayfa adının altında tek satır durur: seçili proje ya d
   const shell = read('src/components/shell/AppShell.jsx');
   const css = read('src/app/styles/shell.css');
 
-  assert.match(shell, /<h1 className="hero-title">\{meta\.title\}<\/h1>\s*\{projectContextVisible \? \(\s*<div className="topbar-line">[\s\S]*?\) : <div className="sub">\{meta\.sub\}<\/div>\}/);
+  assert.match(shell, /<h1 tabIndex=\{-1\} ref=\{pageHeading\} className="hero-title">\{meta\.title\}<\/h1>\s*\{projectContextVisible \? \(\s*<div className="topbar-line">[\s\S]*?\) : <div className="sub">\{meta\.sub\}<\/div>\}/);
   // Satır her sayfada bir kez döner; döngü yoktur, hareket kapalıyken proje doğrudan görünür.
   assert.match(css, /^\.topbar-line > div\s*\{\s*transform:\s*translateY\(-18px\);\s*\}/m);
   assert.match(css, /prefers-reduced-motion: no-preference\) \{\s*body:not\(\.reduce-motion\) \.topbar-line > div \{ animation: topbar-line-turn [^;}]*backwards; \}/);

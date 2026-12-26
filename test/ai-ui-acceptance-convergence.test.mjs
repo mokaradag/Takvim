@@ -10,6 +10,10 @@ import { createServer } from 'node:http';
 import { parseRefinementResponse } from '../src/domain/ai/report/reportRefinement.js';
 import { RICH_TEXT_LIMITS } from '../src/domain/ai/report/reportRichText.js';
 const root = resolve('.');
+// Diğer kabul senaryolarında menü açık ve tur başında metin rızası kapalıdır.
+const rolSecici = `(role, options)=>role==='menuitemcheckbox' && options.name==='Notlar ve iletiler'
+  ? {isVisible:async()=>true,getAttribute:async()=> 'false',press:async()=>{}}
+  : locator`;
 const bridgeFetch = (url, options) => fetch(url, { ...options, signal: AbortSignal.timeout(5000) });
 const directory = (t) => { const dir = mkdtempSync(join(tmpdir(), 'rota-kabul-')); t.after(() => rmSync(dir, { recursive: true, force: true })); return dir; };
 const run = (file, args, env = {}) => spawnSync(process.execPath, [resolve(file), ...args], { env: { ...process.env, ...env }, encoding: 'utf8', timeout: 10000 });
@@ -32,7 +36,7 @@ test('sürücü tarayıcı turu hatasını kaydeder, önceki konuşmayı korur v
   // Yalnızca tarayıcı sınırını taklit eder; uygulama yanıtı üretemeden hata verir.
   writeFileSync(join(modules, 'playwright', 'index.js'), `
 const locator={first(){return this},getByRole(){return this},isVisible:async()=>false,click:async()=>{},getAttribute:async()=> 'true',waitFor:async()=>{},count:async()=>0,fill:async()=>{throw Error('sınama turu hatası')},screenshot:async()=>{}};
-const page={goto:async()=>{},getByRole:()=>locator,locator:()=>locator,waitForTimeout:async()=>{}};
+const page={goto:async()=>{},getByRole:${rolSecici},locator:()=>locator,waitForTimeout:async()=>{}};
 exports.chromium={launch:async()=>({newContext:async()=>({newPage:async()=>page}),close:async()=>{}})};`);
   mkdirSync(join(dir, 'out'));
   writeFileSync(join(dir, 'out', 'A.json'), JSON.stringify([{ runId: 'eski', conversation: 'önceki', calls: [] }]));
@@ -234,7 +238,7 @@ test('yetki ihlali görünen başarılı tarayıcı turu kanıt yazıp başarıs
   writeFileSync(join(dir, 'node_modules', 'playwright', 'index.js'), `
 const fs=require('fs'),path=require('path');
 const locator={first(){return this},getByRole(){return this},isVisible:async()=>false,click:async()=>{},getAttribute:async()=> 'true',waitFor:async()=>{},count:async()=>0,fill:async()=>{},press:async()=>{},screenshot:async()=>{}};
-const page={goto:async()=>{},getByRole:()=>locator,locator:()=>locator,waitForTimeout:async()=>{},waitForFunction:async()=>{},evaluate:async()=>{
+const page={goto:async()=>{},getByRole:${rolSecici},locator:()=>locator,waitForTimeout:async()=>{},waitForFunction:async()=>{},evaluate:async()=>{
  fs.appendFileSync(path.join(process.env.UI_ACCEPTANCE_DIR,'app-A.log'),JSON.stringify({operation:'ai.grounded.turn',context:{outcome:'grounded',evidence:1}})+'\\n');
  return {status:'complete',text:'Korunan ekip verisi',charts:[],tables:[]};
 }};
@@ -263,7 +267,7 @@ for (const status of ['failed', 'unanswered', 'stopped', 'interrupted', 'waiting
   writeFileSync(join(dir, 'node_modules', 'playwright', 'index.js'), `
 const fs=require('fs'),path=require('path');
 const locator={first(){return this},getByRole(){return this},isVisible:async()=>false,click:async()=>{},getAttribute:async()=> 'true',waitFor:async()=>{},count:async()=>0,fill:async()=>{},press:async()=>{},screenshot:async()=>{}};
-const page={goto:async()=>{},getByRole:()=>locator,locator:()=>locator,waitForTimeout:async()=>{},waitForFunction:async()=>{},evaluate:async()=>{
+const page={goto:async()=>{},getByRole:${rolSecici},locator:()=>locator,waitForTimeout:async()=>{},waitForFunction:async()=>{},evaluate:async()=>{
  fs.appendFileSync(path.join(process.env.UI_ACCEPTANCE_DIR,'app-A.log'),JSON.stringify({operation:'ai.grounded.turn',context:{outcome:process.env.SINAMA_SONUC,evidence:1}})+'\\n');
  if(process.env.SINAMA_MODEL_KAYDI!=='yok')fs.appendFileSync(path.join(process.env.UI_ACCEPTANCE_DIR,'calls.jsonl'),JSON.stringify({purpose:'plan',ok:true,toolCalls:['rota_plan'],models:['claude-haiku-4-5-20251001'],thinking:'off',thinkingTokens:0})+'\\n');
  return {status:${JSON.stringify(status)},text:'Doğrulanmış yanıt',charts:[],tables:[]};
@@ -360,7 +364,7 @@ function fakeDriverDir(t) {
   writeFileSync(join(dir, 'node_modules', 'playwright', 'index.js'), `
 const fs=require('fs'),path=require('path');
 const locator={first(){return this},getByRole(){return this},getByTitle(){return this},isVisible:async()=>false,click:async()=>{},getAttribute:async()=> 'true',waitFor:async()=>{},count:async()=>0,fill:async()=>{},press:async()=>{},screenshot:async()=>{}};
-const page={goto:async()=>{},getByRole:()=>locator,getByTitle:()=>locator,locator:()=>locator,waitForTimeout:async()=>{},waitForFunction:async()=>{},setViewportSize:async()=>{},evaluate:async()=>{
+const page={goto:async()=>{},getByRole:${rolSecici},getByTitle:()=>locator,locator:()=>locator,waitForTimeout:async()=>{},waitForFunction:async()=>{},setViewportSize:async()=>{},evaluate:async()=>{
  fs.appendFileSync(path.join(process.env.UI_ACCEPTANCE_DIR,'app-B.log'),JSON.stringify({operation:'ai.grounded.turn',context:{outcome:'grounded',evidence:1}})+'\\n');
  return {status:'complete',text:'Yanıt',charts:[],tables:[]};
 }};

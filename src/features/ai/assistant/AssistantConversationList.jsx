@@ -25,8 +25,10 @@ function ConversationRow({ item, duplicate, active, generating, deleting, confir
   const deleteRef = useRef(null);
   const wasConfirming = useRef(false);
   useEffect(() => {
-    if (confirming && !globalThis.document?.activeElement?.closest?.('.rota-assistant-history-filter')) cancelRef.current?.focus();
-    else if (wasConfirming.current) deleteRef.current?.focus();
+    if (!globalThis.document?.activeElement?.closest?.('.rota-assistant-history-filter')) {
+      if (confirming) cancelRef.current?.focus();
+      else if (wasConfirming.current) deleteRef.current?.focus();
+    }
     wasConfirming.current = confirming;
   }, [confirming]);
 

@@ -197,6 +197,7 @@ function scriptedQuestions() {
         const include = (conversation.includeText || []).includes(turnIndex);
         await page.getByRole('button', { name: /^Yanıt seçenekleri/ }).click();
         const consent = page.getByRole('menuitemcheckbox', { name: 'Notlar ve iletiler', exact: true });
+        if (!(await consent.isVisible())) throw new Error('Rota verisi kapalı veya Rota kaynağı seçili değil, not rızası önkoşulu sağlanmadı');
         if (await consent.getAttribute('aria-checked') !== 'false') throw new Error('Tur başında metin rızası açık');
         if (include) await consent.click();
         if (await consent.getAttribute('aria-checked') !== String(include)) throw new Error('Metin rızası beklenen durumda değil');
