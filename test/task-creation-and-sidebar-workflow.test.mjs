@@ -242,17 +242,16 @@ test('açıkça temizlenen proje başka bir projeye düşmeden reddedilir', asyn
   assert.equal(mutateCalls, 0);
 });
 
-test('alt araç alanı tema, kip ve çıkışı sıralar; üst çubuk yinelenen denetimleri taşımaz', () => {
+test('hesap menüsü sayfaları, temayı ve çıkışı sıralar; üst çubuk yinelenen denetimleri taşımaz', () => {
   const shell = read('src/components/shell/AppShell.jsx');
   const panel = read('src/components/shell/SidebarUserPanel.jsx');
   const css = read('src/app/styles/shell.css');
   const globals = read('src/app/globals.css');
 
   assert.doesNotMatch(shell, /QuickActions/);
-  assert.ok(panel.indexOf('sidebar-mode-toggle') < panel.indexOf('onClick={onToggleTheme}'));
-  assert.ok(panel.indexOf('onClick={onToggleTheme}') < panel.indexOf('onClick={signOut}'));
-  assert.match(panel, /MERGEN Rota/);
-  assert.match(panel, /Sürüm 1\.0/);
+  const order = ['...pages.map(', 'onSelect: onToggleTheme', 'onSelect: signOut'].map((part) => panel.indexOf(part));
+  assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2]);
+  assert.match(panel, /note="MERGEN Rota · Sürüm 1\.0"/);
   assert.doesNotMatch(panel, /Kapsamlı Kip<\/div>/);
 
   assert.match(shell, /sidebar-is-\$\{sidebarPinned \? 'pinned' : 'unpinned'\}/);

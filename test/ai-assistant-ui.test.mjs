@@ -18,6 +18,7 @@ import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 registerServerOnlyShim();
 
 const { useRotaAssistant, RotaAssistantLauncher, RotaAssistantPanel } = await import('../src/features/ai/assistant/RotaAssistant.jsx');
+const { AssistantMark } = await import('../src/components/AssistantMark.jsx');
 const { AssistantComposer, DEEP_MODE_HELP, INCLUDE_TEXT_HELP } = await import('../src/features/ai/assistant/AssistantComposer.jsx');
 const { AssistantThread, AssistantTurn } = await import('../src/features/ai/assistant/AssistantThread.jsx');
 const { AssistantConversationList } = await import('../src/features/ai/assistant/AssistantConversationList.jsx');
@@ -635,8 +636,11 @@ test('Markdown çözücü sınırlıdır: kötü niyetli girdiler doğrusal zama
 
 /* ── Bileşenler ───────────────────────────────────────────── */
 
-function Probe() {
-  return { assistant: useRotaAssistant() };
+/** Kabuğun ikizi: Bilgin'in açıklığını ve yerini kabuk tutar. */
+function Probe({ page = false }) {
+  const [open, setOpen] = React.useState(false);
+  const changeOpen = React.useCallback((next) => setOpen(next), []);
+  return { assistant: useRotaAssistant({ open, page, onOpenChange: changeOpen }), openPanel: () => changeOpen(true) };
 }
 
 test('Demo Kipinde panel açılır ama hiçbir istek gönderilmez; açıklama gösterilir, yazma alanı yoktur', async (t) => {
@@ -644,7 +648,7 @@ test('Demo Kipinde panel açılır ama hiçbir istek gönderilmez; açıklama g�
   const calls = stubFetch(t, () => { throw new Error('Demo Kipinde istek atılmamalı'); });
   const probe = mountComponent(Probe, {});
   t.after(() => probe.unmount());
-  probe.output.assistant.openPanel();
+  probe.output.openPanel();
   probe.render();
   await drain();
   probe.render();
@@ -668,7 +672,7 @@ test('panel açılıp kapanınca durum korunur; kapalı panel hiçbir şey çizm
   const probe = mountComponent(Probe, {});
   t.after(() => probe.unmount());
   const controller = probe.output.assistant.controller;
-  probe.output.assistant.openPanel();
+  probe.output.openPanel();
   probe.render();
   await drain();
   probe.render();
@@ -678,13 +682,17 @@ test('panel açılıp kapanınca durum korunur; kapalı panel hiçbir şey çizm
   const panel = mountComponent(RotaAssistantPanel, { assistant: probe.output.assistant, onOpenSettings() {} });
   const composer = findElement(panel.output, (node) => node.type === AssistantComposer);
   assert.ok(composer);
-  assert.equal(panel.output.props.role, 'complementary', 'masaüstünde panel kipsizdir');
+  assert.equal(panel.output.props.role, 'complementary', 'dok, çalışılan sayfanın yanında kipsizdir');
+  assert.equal(panel.output.props['aria-modal'], undefined);
+  probe.render({ page: true });
+  panel.render({ assistant: probe.output.assistant, onOpenSettings() {} });
+  assert.equal(panel.output.props.role, 'main', 'sayfa, içeriğin kendisidir');
   assert.equal(panel.output.props['aria-modal'], undefined);
 
   probe.output.assistant.close({ restoreFocus: false });
   probe.render();
   assert.equal(mountComponent(RotaAssistantPanel, { assistant: probe.output.assistant }).output, null);
-  probe.output.assistant.openPanel();
+  probe.output.openPanel();
   probe.render();
   await drain();
   assert.equal(probe.output.assistant.controller, controller, 'denetleyici (konuşma durumu) korunur');
@@ -706,7 +714,7 @@ test('gönderim yalnızca konuşma, tur, ileti ve kipi taşır; model adı, prof
   });
   const probe = mountComponent(Probe, {});
   t.after(() => probe.unmount());
-  probe.output.assistant.openPanel();
+  probe.output.openPanel();
   probe.render();
   await drain();
   probe.render();
@@ -731,20 +739,73 @@ test('gönderim yalnızca konuşma, tur, ileti ve kipi taşır; model adı, prof
   assert.equal(turn.answer.error.title, 'Bilgin şu anda yoğun');
 });
 
-test('başlatıcı açıklığı ve arka planda süren yanıtı erişilebilir biçimde bildirir', () => {
-  const controllerWith = (running) => ({ subscribe: () => () => {}, getState: () => ({ running }) });
-  const base = { open: false, controller: controllerWith({}), toggle() {}, launcherRef: { current: null } };
-  const idle = mountComponent(RotaAssistantLauncher, { assistant: base }).output;
-  assert.equal(idle.props['aria-expanded'], false);
-  assert.equal(idle.props['aria-controls'], undefined);
-  assert.equal(textOf(idle).includes('yanıt hazırlanıyor'), false);
-  const generating = controllerWith({ [CONVERSATION_A]: { token: 1 } });
-  const busy = mountComponent(RotaAssistantLauncher, { assistant: { ...base, controller: generating } }).output;
-  assert.match(textOf(busy), /yanıt hazırlanıyor/);
-  const open = mountComponent(RotaAssistantLauncher, { assistant: { ...base, open: true, controller: generating } }).output;
-  assert.equal(open.props['aria-expanded'], true);
-  assert.equal(open.props['aria-controls'], 'rota-assistant-panel');
-  assert.equal(textOf(open).includes('yanıt hazırlanıyor'), false, 'panel açıkken işaret gösterilmez');
+test('başlatıcı açıklığı, süren yanıtı ve görülmemiş yanıtı erişilebilir biçimde bildirir', () => {
+  const state = { running: {}, completions: 0 };
+  const controller = { subscribe: () => () => {}, getState: () => state };
+  const base = { open: false, controller, toggle() {}, launcherRef: { current: null } };
+  const view = mountComponent(RotaAssistantLauncher, { assistant: base });
+  const button = () => findElement(view.output, (node) => node.type === 'button');
+  const mark = () => findElement(view.output, (node) => node.type === AssistantMark);
+  const status = () => textOf(findElement(view.output, (node) => node.props?.role === 'status'));
+  assert.equal(button().props['aria-expanded'], false);
+  assert.equal(button().props['aria-controls'], undefined);
+  assert.equal(button().props['aria-label'], 'Bilgin');
+  assert.equal(mark().props.working, false);
+
+  state.running = { [CONVERSATION_A]: { token: 1 } };
+  view.render();
+  assert.equal(button().props['aria-label'], 'Bilgin, yanıt hazırlanıyor');
+  assert.equal(mark().props.working, true);
+  view.render({ assistant: { ...base, open: true } });
+  assert.equal(button().props['aria-expanded'], true);
+  assert.equal(button().props['aria-controls'], 'rota-assistant-panel');
+  assert.equal(button().props['aria-label'], 'Bilgin', 'panel açıkken durum panelin içindedir');
+  assert.equal(mark().props.working, false);
+
+  // Bilgin kapalıyken biten yanıt görülene kadar bildirilir.
+  view.render({ assistant: base });
+  Object.assign(state, { running: {}, completions: 1 });
+  view.render();
+  assert.equal(button().props['aria-label'], 'Bilgin, yanıt hazır');
+  assert.match(button().props.className, /\bis-ready\b/);
+  assert.equal(textOf(button()), 'Yanıt hazır');
+  assert.equal(status(), 'Bilgin yanıtı hazır.');
+  view.render({ assistant: { ...base, open: true } });
+  view.render({ assistant: base });
+  assert.equal(button().props['aria-label'], 'Bilgin', 'açılınca yanıt görülmüş sayılır');
+  assert.equal(status(), '');
+
+  // Durdurulan ya da yarıda kalan yanıt hazır diye bildirilmez.
+  state.running = { [CONVERSATION_A]: { token: 2 } };
+  view.render();
+  state.running = {};
+  view.render();
+  assert.equal(button().props['aria-label'], 'Bilgin');
+  view.unmount();
+});
+
+test('yalnız başarıyla tamamlanan yanıt sayılır; durdurulan ve başarısız yanıt sayılmaz', async () => {
+  const { controller, api, state } = await readyController();
+  controller.send('Birinci soru');
+  await drain();
+  controller.stop();
+  await drain();
+  api.turns[0].resolve({ ok: false, code: 'REQUEST_CANCELLED', cancelled: true });
+  await drain();
+  assert.equal(state().completions, 0);
+  controller.newConversation();
+  controller.send('İkinci soru');
+  await drain();
+  api.turns[1].resolve({ ok: false, code: 'AI_BUSY', phase: 'request' });
+  await drain();
+  assert.equal(state().completions, 0);
+  controller.newConversation();
+  controller.send('Üçüncü soru');
+  await drain();
+  api.turns[2].resolve(doneResult(CONVERSATION_A));
+  await drain();
+  assert.equal(state().completions, 1);
+  controller.dispose();
 });
 
 test('kabuk yardımcının durumuna abone olmaz: akan parçalar uygulamanın geri kalanını yeniden çizdirmez', async (t) => {
@@ -1700,35 +1761,43 @@ test('hazırlık beklerken başka modalın odağı korunur', async (t) => {
   assert.equal(focused, 0);
 });
 
-test('açık panel mobil düzenden masaüstüne geçince yazma odağını korur', async (t) => {
-  const previous = { window: globalThis.window, document: globalThis.document, observer: globalThis.MutationObserver };
-  const media = { matches: false, addEventListener(_event, fn) { this.change = fn; }, removeEventListener() {} };
-  const body = { classList: { contains: () => false } };
-  globalThis.document = { body, activeElement: body, addEventListener() {}, removeEventListener() {} };
-  globalThis.window = { matchMedia: (query) => query.includes('760') ? media : null, addEventListener() {}, removeEventListener() {} };
-  globalThis.MutationObserver = class { observe() {} disconnect() {} };
-  const { controller } = await readyController();
-  const assistant = { controller, open: true, actual: true, focusRequest: 0, launcherRef: { current: null }, close() {} };
+test('sayfa ile dok arasında geçiş odağı, taslağı ve paneli yeniden kurmaz', async (t) => {
+  const previous = globalThis.document;
+  const body = {};
+  globalThis.document = { body, activeElement: body };
+  const { controller, api } = await readyController();
+  const requested = [];
+  const assistant = { controller, open: true, actual: true, page: true, focusRequest: 0, launcherRef: { current: null }, close() {}, onPageChange: (page) => requested.push(page) };
   const panel = mountComponent(RotaAssistantPanel, { assistant });
-  t.after(() => { panel.unmount(); controller.dispose(); globalThis.window = previous.window; globalThis.document = previous.document; globalThis.MutationObserver = previous.observer; });
-  let restored = 0;
-  const heading = { isConnected: true, focus() { restored += 1; globalThis.document.activeElement = heading; } };
-  const input = { isConnected: true, focus() { globalThis.document.activeElement = input; } };
-  panel.output.ref.current = { contains: (node) => node === heading || node === input, setAttribute() {}, removeAttribute() {} };
-  findElement(panel.output, (node) => node.type === AssistantComposer).props.inputRef.current = input;
-  globalThis.document.activeElement = heading;
-  media.matches = true;
-  media.change();
+  t.after(() => { panel.unmount(); controller.dispose(); globalThis.document = previous; });
+  const composer = () => findElement(panel.output, (node) => node.type === AssistantComposer);
+  const place = () => findElement(panel.output, (node) => ['Yanda tut', 'Tam sayfada aç'].includes(node.props?.['aria-label']));
+  composer().props.onChange('Yarım kalan soru');
   panel.render();
-  assert.equal(globalThis.document.activeElement, input);
-  media.matches = false;
-  media.change();
-  panel.render();
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(restored, 0);
-  assert.equal(globalThis.document.activeElement, input);
-});
+  let focused = 0;
+  composer().props.inputRef.current = { focus() { focused += 1; } };
+  const control = { isConnected: true };
+  panel.output.ref.current = { contains: (node) => node === control };
+  globalThis.document.activeElement = control;
+  const { ref } = panel.output;
 
+  assert.equal(place().props['aria-label'], 'Yanda tut');
+  place().props.onClick();
+  assert.deepEqual(requested, [false]);
+  panel.render({ assistant: { ...assistant, page: false } });
+  assert.equal(panel.output.props.role, 'complementary');
+  assert.equal(panel.output.ref, ref, 'aynı düğüm kalır');
+  assert.equal(composer().props.value, 'Yarım kalan soru');
+  assert.equal(focused, 0, 'odak basılan denetimde kalır');
+  place().props.onClick();
+  assert.deepEqual(requested, [false, true]);
+  assert.equal(api.turns.length, 0);
+
+  // Doka yer olmayan ekranda yer düğmesi yoktur; sayfayı kapatan düğme başlıktadır.
+  panel.render({ assistant: { ...assistant, dockable: false } });
+  assert.equal(place(), null);
+  assert.ok(findElement(panel.output, (node) => node.props?.['aria-label'] === 'Bilgin’i kapat'));
+});
 
 test('yeniden denemedeki kesin ret önceki belirsiz teslimatı silmez', async () => {
   const { controller, api, state } = await readyController();
@@ -2719,7 +2788,7 @@ test('başka sekmenin anahtar bildirimi açık panelin hazırlığını yeniler 
   });
   const probe = mountComponent(Probe, {});
   t.after(() => probe.unmount());
-  probe.output.assistant.openPanel(); probe.render(); await drain();
+  probe.output.openPanel(); probe.render(); await drain();
   assert.equal(probe.output.assistant.controller.getState().readiness.available, false);
   assert.equal(channels.length, 1);
   available = true;
@@ -2729,10 +2798,9 @@ test('başka sekmenin anahtar bildirimi açık panelin hazırlığını yeniler 
   assert.equal(channels[0].closed, true);
 });
 
-function stubAssistantKeyboardEvents(t, narrow = false) {
+function stubAssistantKeyboardEvents(t) {
   const events = new EventTarget();
   const docEvents = new EventTarget();
-  if (narrow) events.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
   const stubs = {
     window: events,
     document: {
@@ -2777,13 +2845,17 @@ test('kayıt yapan kipli pencerenin Escape olayı masaüstü yardımcısını ka
   }
 });
 
-test('dar ekranda kipli sayfaya dönüşen Bilgin paneli üstte açık kipli pencerenin Esc sahipliğini almaz', async (t) => {
+test('Bilgin sayfası Esc ile kapanmaz; dok ancak üstte kipli pencere yokken Esc ile kapanır', async (t) => {
   const { useModalFocusTrap } = await import('../src/hooks/useModalFocusTrap.js');
-  // Dar görünüm: panel çekmece katmanında kipli sayfa olarak çizilir ve odak tuzağı etkinleşir.
-  const { docEvents } = stubAssistantKeyboardEvents(t, true);
+  const { events, docEvents } = stubAssistantKeyboardEvents(t);
   const { controller } = await readyController();
   const closes = [];
-  const escape = () => Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' });
+  const escape = () => {
+    const event = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' });
+    docEvents.dispatchEvent(event);
+    events.dispatchEvent(event);
+  };
+  const assistant = { controller, open: true, actual: true, page: true, focusRequest: 0, launcherRef: { current: null }, close() { closes.push('assistant'); } };
   let modal;
   let panel;
   try {
@@ -2791,13 +2863,19 @@ test('dar ekranda kipli sayfaya dönüşen Bilgin paneli üstte açık kipli pen
     modal = mountComponent((props) => { useModalFocusTrap(props); return null; }, {
       containerRef: { current: null }, initialFocusRef: { current: null }, onClose() { closes.push('modal'); }
     });
-    panel = mountComponent(RotaAssistantPanel, { assistant: { controller, open: true, actual: true, focusRequest: 0, launcherRef: { current: null }, close() { closes.push('assistant'); } } });
-    docEvents.dispatchEvent(escape());
+    panel = mountComponent(RotaAssistantPanel, { assistant });
+    escape();
     assert.deepEqual(closes, ['modal'], 'Esc görünür kipli pencereyi kapatır, arkadaki Bilgin sayfasını değil');
+    panel.render({ assistant: { ...assistant, page: false } });
+    escape();
+    assert.deepEqual(closes, ['modal', 'modal'], 'dok da üstteki pencerenin Esc olayını almaz');
     modal.unmount();
     modal = null;
-    docEvents.dispatchEvent(escape());
-    assert.deepEqual(closes, ['modal', 'assistant'], 'pencere kapanınca Esc sahipliği Bilgin sayfasına döner');
+    escape();
+    assert.deepEqual(closes, ['modal', 'modal', 'assistant'], 'pencere kapanınca Esc doku kapatır');
+    panel.render({ assistant });
+    escape();
+    assert.equal(closes.length, 3, 'sayfa bir pencere değildir; Esc onu kapatmaz');
   } finally {
     panel?.unmount();
     modal?.unmount();

@@ -14,7 +14,7 @@ const { DetailDrawer } = await import('../src/features/system-admin/components/D
 const { useApplyTweaks } = await import('../src/hooks/useApplyTweaks.js');
 const { RotaAssistantPanel } = await import('../src/features/ai/assistant/RotaAssistant.jsx');
 const { createAssistantController } = await import('../src/features/ai/assistant/assistantController.js');
-const { ASSISTANT_SHEET_QUERY } = await import('../src/features/ai/assistant/assistantInteraction.js');
+const { ASSISTANT_PAGE_ONLY_QUERY } = await import('../src/components/shell/assistantPlace.js');
 const { TWEAKS_STORAGE_KEY } = await import('../src/lib/tweaksBootstrap.js');
 const { WELCOME_STORAGE_KEY } = await import('../src/components/shell/welcomeState.js');
 const { SIDEBAR_PREFERENCE_KEY } = await import('../src/components/shell/sidebarPreference.js');
@@ -102,6 +102,8 @@ function notificationState(overrides = {}) {
       decideScheduleChange: async () => ({ ok: true, value: {} }),
       decideAssignmentCoordination: async () => ({ ok: true, value: {} }),
       openTask: async (taskId) => { calls.openTask.push(taskId); return { ok: true }; },
+      confirmTaskLeave: () => true,
+      closeTask: async () => ({ ok: true }),
       markNotifications: async (items, action) => { calls.mark.push({ items, action }); return { ok: true }; }
     },
     ...overrides
@@ -523,7 +525,6 @@ const TRAP_LAYERS = {
   'src/components/AnchoredPopover.jsx': [['--z-popover', 'anchored-popover']],
   'src/components/shell/CommandPalette.jsx': [['--z-command', 'cmd-backdrop']],
   'src/components/shell/ProjectCreateDialog.jsx': [['--z-modal', null]],
-  'src/features/ai/assistant/RotaAssistant.jsx': [['--z-drawer', 'rota-assistant']],
   'src/features/ai/reports/executive/StudioSourceInspector.jsx': [['--z-modal', 'ers-modal-backdrop']],
   'src/features/ai/reports/executive/StudioStructure.jsx': [[null, 'ers-structure-confirm']],
   'src/features/ai/reports/executive/StudioWorkspace.jsx': [['--z-drawer', 'ers-panel'], ['--z-modal', 'ers-modal-backdrop']],
@@ -563,7 +564,7 @@ function trapPriorities(source) {
 test('Her odak tuzağının önceliği yüzeyinin görsel katmanına karşılık gelir', () => {
   // Klavye sahibi görsel olarak en üstteki tuzaktır; bunun için her tuzağın
   // önceliği yüzeyinin GERÇEK katmanını yansıtmalıdır. Varsayılan 500 ile kalan
-  // bir çekmece, üstünü örten Bilgin sayfasının Tab/Esc sahipliğini çalardı.
+  // bir çekmece, üstünü örten pencerenin Tab/Esc sahipliğini çalardı.
   const sheets = stylesheets();
   const layers = layerTokens(sheets);
   const sourceRoot = fileURLToPath(new URL('../src', import.meta.url));
@@ -699,15 +700,13 @@ async function loadAppShell() {
 
 }
 
-test('AppShell komut paleti kısayolunu dar Bilgin sayfasında ve odak görünümünde engeller', async (t) => {
+async function mountShell(t) {
   const AppShell = await loadAppShell();
-
   prepareAssistantShell(t);
   const media = Object.assign(new window.EventTarget(), { matches: false });
   const originalMatchMedia = window.matchMedia;
-  window.matchMedia = (query) => query === ASSISTANT_SHEET_QUERY ? media : { matches: false };
+  window.matchMedia = (query) => query === ASSISTANT_PAGE_ONLY_QUERY ? media : { matches: false };
   t.after(() => { window.matchMedia = originalMatchMedia; });
-
   const { state } = notificationState({ session: { dataMode: 'demo' } });
   const workspace = { mode: 'portfolio', tasks: [], people: [], projects: [], wbs: [] };
   const bodyClass = document.body.className;
@@ -721,33 +720,60 @@ test('AppShell komut paleti kısayolunu dar Bilgin sayfasında ve odak görünü
       document.documentElement.style.cssText = rootStyle;
     });
   });
-  click(button('Bilgin'));
-  const panel = document.querySelector('.rota-assistant');
+  return { openAssistant: () => act(async () => click(button('Bilgin'))), narrow: () => { media.matches = true; act(() => media.dispatchEvent(new Event('change'))); } };
+}
+
+test('Bilgin kipsizdir: sayfada, dokta ve dar ekranda arama kısayolu çalışır, çalışılan sayfa yerinde kalır', async (t) => {
+  const { narrow, openAssistant } = await mountShell(t);
+  const content = document.querySelector('.main-body > main');
+  const panel = () => document.querySelector('.rota-assistant');
   const palette = () => document.querySelector('.cmd-panel[role="dialog"]');
-  const shortcut = () => key('k', document.activeElement, { ctrlKey: true });
+  const searchOpens = (place) => {
+    key('k', document.activeElement, { ctrlKey: true });
+    assert.ok(palette(), `${place}: kısayol aramayı açar`);
+    key('Escape');
+    assert.ok(!palette(), `${place}: Esc aramayı kapatır`);
+    assert.ok(panel(), `${place}: Bilgin açık kalır`);
+  };
 
-  assert.equal(panel.getAttribute('role'), 'complementary');
-  shortcut();
-  assert.ok(palette(), 'yerleşik masaüstü paneli açıkken kısayol paleti açar');
-  key('Escape');
-  assert.ok(!palette(), 'Esc açık paleti kapatır');
+  await openAssistant();
+  const node = panel();
+  assert.equal(node.getAttribute('role'), 'main');
+  assert.equal(content.hidden, true, 'sayfa Bilgin’in altında gizlenir, kaldırılmaz');
+  assert.equal(document.querySelector('.topbar .page-title, .topbar h1')?.textContent, 'Bilgin');
+  assert.equal(document.querySelectorAll('.nav [aria-current="page"]').length, 0, 'gezinmede başka sayfa seçili görünmez');
+  searchOpens('sayfa');
 
-  click(button('Odak görünümü', panel));
-  assert.equal(panel.getAttribute('aria-modal'), 'true');
-  shortcut();
-  assert.ok(!palette(), 'masaüstü odak görünümünde kısayol paleti açmaz');
-  key('Escape');
+  click(button('Yanda tut', node));
+  assert.ok(panel() === node, 'yer değişince panel yeniden kurulmaz');
+  assert.equal(node.getAttribute('role'), 'complementary');
+  assert.equal(content.hidden, false);
+  assert.equal(JSON.parse(localStorage.getItem(TWEAKS_STORAGE_KEY)).assistantPlace, 'yan', 'yer görünüm tercihidir');
+  searchOpens('dok');
 
-  media.matches = true;
-  act(() => media.dispatchEvent(new Event('change')));
-  assert.ok(panel.matches('.is-sheet[aria-modal="true"]'));
-  shortcut();
-  assert.ok(!palette(), 'dar ekran sayfasında kısayol paleti açmaz');
+  narrow();
+  assert.equal(node.getAttribute('role'), 'main', 'doka yer yoksa Bilgin sayfadır');
+  assert.equal(content.hidden, true);
+  searchOpens('dar ekran');
 
-  click(button('Bilgin’i kapat', panel));
-  assert.ok(!panel.isConnected);
-  shortcut();
-  assert.ok(palette(), 'Bilgin kapandıktan sonra kısayol yeniden çalışır');
+  click(button('Bilgin’i kapat', node));
+  assert.ok(!panel());
+  assert.ok(document.querySelector('.main-body > main') === content, 'dönülen sayfa aynı sayfadır');
+  assert.equal(content.hidden, false);
+});
+
+test('gezinme Bilgin sayfasını kapatır, doku açık bırakır', async (t) => {
+  const { openAssistant } = await mountShell(t);
+  const go = (label) => click([...document.querySelectorAll('.nav .nav-item')].find((item) => item.textContent.includes(label)));
+  await openAssistant();
+  assert.ok(document.querySelector('.rota-assistant'));
+  go('Talepler');
+  assert.equal(document.querySelectorAll('.rota-assistant').length, 0);
+  await openAssistant();
+  click(button('Yanda tut', document.querySelector('.rota-assistant')));
+  go('Projeler');
+  assert.equal(document.querySelector('.rota-assistant')?.getAttribute('role'), 'complementary');
+  assert.match(document.querySelector('.nav [aria-current="page"]').textContent, /Projeler/);
 });
 
 test('dar kenar çubuğunda Tab sırası ve portal odağı erişilebilir kalır', async (t) => {
@@ -810,7 +836,7 @@ test('dar kenar çubuğunda Tab sırası ve portal odağı erişilebilir kalır'
   assert.equal(menu.getAttribute('aria-expanded'), 'false');
 });
 
-/** Alt katmanda (çekmece/Bilgin sayfası) sonradan etkinleşebilen kipli yüzey. */
+/** Alt katmanda (çekmece) sonradan etkinleşebilen kipli yüzey. */
 function LowerSurface({ enabled, onClose }) {
   const containerRef = useRef(null);
   const inputRef = useRef(null);
@@ -833,9 +859,9 @@ function mountLowerSurface(t, onClose) {
 }
 
 test('Alt katmandaki tuzak sonradan etkinleşse de odak ve Tab/Esc sahipliği üstteki bildirim penceresinde kalır', async (t) => {
-  // Bilgin masaüstünde açıkken bildirim penceresi açılır, sonra görünüm daralır
-  // ve panel çekmece katmanında kipli sayfaya dönüşür. Panel görsel olarak
-  // pencerenin ALTINDADIR; odağı ve klavyeyi de ondan alamaz.
+  // Bildirim penceresi açıkken çekmece katmanındaki bir yüzey sonradan kipli
+  // olur (ör. görünüm daralınca). Yüzey görsel olarak pencerenin ALTINDADIR;
+  // odağı ve klavyeyi de ondan alamaz.
   const { view, toggle } = mountCenter();
   t.after(() => view.unmount());
   const closes = [];
@@ -862,10 +888,10 @@ test('Alt katmandaki tuzak sonradan etkinleşse de odak ve Tab/Esc sahipliği ü
   assert.deepEqual(closes, ['alt yüzey'], 'Esc sahipliği alt yüzeye geri döner');
 });
 
-test('Yönetim çekmecesi açıkken dar Bilgin sayfası klavye sahipliğini alır', async (t) => {
-  // Sistem Yönetimi ayrıntı çekmecesi `--z-drawer` katmanındadır. Görünüm daralınca
-  // Bilgin aynı katmanda, gövdeye taşınmış (DOM'da sonra gelen) kipli sayfaya
-  // dönüşür ve çekmeceyi örter. Klavye görünür sayfaya geçmelidir.
+test('Yönetim çekmecesini örten aynı katmandaki yüzey klavye sahipliğini alır', async (t) => {
+  // Sistem Yönetimi ayrıntı çekmecesi `--z-drawer` katmanındadır. Aynı katmanda,
+  // gövdeye taşınmış (DOM'da sonra gelen) kipli yüzey çekmeceyi örter. Klavye
+  // görünür yüzeye geçmelidir.
   const closes = [];
   const drawerHost = document.createElement('div');
   document.body.append(drawerHost);
@@ -877,21 +903,21 @@ test('Yönetim çekmecesi açıkken dar Bilgin sayfası klavye sahipliğini alı
   assert.ok(drawer.contains(document.activeElement), 'çekmece açılınca odağı alır');
   assert.equal(hasBlockingModal(), true, 'çekmece komut paletini engellemeyi sürdürür');
 
-  const lower = mountLowerSurface(t, () => closes.push('Bilgin'));
+  const lower = mountLowerSurface(t, () => closes.push('örten yüzey'));
   lower.render(true);
   const textarea = lower.host.querySelector('textarea');
-  assert.ok(document.activeElement === textarea, 'çekmeceyi örten Bilgin sayfası odağı alır');
+  assert.ok(document.activeElement === textarea, 'çekmeceyi örten yüzey odağı alır');
   act(() => lower.host.querySelector('button').focus());
   key('Tab');
-  assert.ok(document.activeElement === textarea, 'Tab görünür sayfada sarar, örtülen çekmeceye geçmez');
+  assert.ok(document.activeElement === textarea, 'Tab görünür yüzeyde sarar, örtülen çekmeceye geçmez');
 
   key('Escape');
-  assert.deepEqual(closes, ['Bilgin'], 'Esc görünür sayfayı kapatır, örtülen çekmeceyi değil');
+  assert.deepEqual(closes, ['örten yüzey'], 'Esc görünür yüzeyi kapatır, örtülen çekmeceyi değil');
   lower.render(false);
   await nextFrame();
-  assert.ok(drawer.contains(document.activeElement), 'sayfa kapanınca odak açık kalan çekmeceye döner');
+  assert.ok(drawer.contains(document.activeElement), 'yüzey kapanınca odak açık kalan çekmeceye döner');
   key('Escape');
-  assert.deepEqual(closes, ['Bilgin', 'çekmece'], 'Esc sahipliği çekmeceye geri döner');
+  assert.deepEqual(closes, ['örten yüzey', 'çekmece'], 'Esc sahipliği çekmeceye geri döner');
 });
 
 test('Eşit katmanda klavye sahibi DOM sırasında sonra gelen, yani üstte boyanan yüzeydir', async (t) => {
@@ -995,9 +1021,9 @@ test('Odak alamayan açan atlanır; devre dışı zil yerine açık kalan yüzey
 });
 
 test('Bildirim paneli açıkken etkinleşen üst katman yüzeyi odağı ve Tab/Esc sahipliğini alır', async (t) => {
-  // Panel açılır pencere katmanındadır (`--z-popover`); dar ekrana geçişte kipli
-  // sayfaya dönüşen Bilgin (çekmece katmanı) onu örter. Klavye görünür sayfaya
-  // geçer; sayfa kapanınca odak hâlâ açık olan panele döner.
+  // Panel açılır pencere katmanındadır (`--z-popover`); sonradan etkinleşen
+  // çekmece katmanındaki yüzey onu örter. Klavye görünür yüzeye geçer; yüzey
+  // kapanınca odak hâlâ açık olan panele döner.
   const { view, toggle } = mountCenter();
   t.after(() => view.unmount());
   const closes = [];
@@ -1094,11 +1120,11 @@ test('kabukta kullanıcı değişince eski Bilgin portalı, taslak ve bekleyen o
   let view;
   await act(async () => { view = mountDom(Shell, {}, state); });
   t.after(() => view.unmount());
-  click(button('Bilgin'));
+  await act(async () => click(button('Bilgin')));
   const panel = document.querySelector('.rota-assistant');
-  await act(async () => {});
   click(panel.querySelector('.rota-assistant-history-open'));
   await act(async () => {});
+  assert.equal(panel.getAttribute('role'), 'main', 'Bilgin tam sayfa açılır');
   assert.match(panel.textContent, /Özel soru/);
   const input = panel.querySelector('textarea');
   act(() => {
@@ -1115,7 +1141,7 @@ test('kabukta kullanıcı değişince eski Bilgin portalı, taslak ve bekleyen o
   assert.equal(panel.isConnected, false);
   assert.equal(document.querySelectorAll('.rota-assistant-launcher').length, 1);
   assert.equal(document.querySelectorAll('.rota-assistant').length, 0);
-  click(button('Bilgin'));
+  await act(async () => click(button('Bilgin')));
   assert.equal(document.querySelectorAll('.rota-assistant').length, 1);
   assert.doesNotMatch(document.body.textContent, /Özel soru|İlk kullanıcının konuşması/);
   assert.equal(document.querySelector('.rota-assistant textarea').value, '');

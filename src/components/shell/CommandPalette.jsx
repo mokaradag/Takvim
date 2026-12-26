@@ -1,152 +1,209 @@
 'use client';
 import { useModalFocusTrap } from '../../hooks/useModalFocusTrap.js';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { AssistantMark } from '../AssistantMark.jsx';
 import { Icons } from '../icons';
 import { navigationItems, PAGE_META } from './navigation';
 
-/* Komut paleti: Cmd+K.*/
+/** Çizilen görev satırı sınırı: on binlerce görevde de her tuşta liste hemen gelir. */
+const TASK_ROW_LIMIT = 50;
+
+const GROUPS = [['nav', 'Sayfalar'], ['cmd', 'Komutlar'], ['task', 'Görevler']];
+
+const lowerTr = (text) => text.toLocaleLowerCase('tr-TR');
+
+/** Aranan metin; Türkçe ve düz küçük harfiyle birlikte, her tuşta yeniden çevrilmesin diye saklanır. */
+const searchable = (item) => {
+  const text = `${item.label} ${item.sub || ''}`;
+  return { ...item, tr: lowerTr(text), plain: text.toLowerCase(), trName: lowerTr(item.label).length, plainName: item.label.toLowerCase().length };
+};
+
+/** 2: aranan metin adda geçer, 1: yalnız açıklamada veya proje adında geçer, 0: eşleşme yok. */
+function rank(item, tr, plain) {
+  const at = item.tr.indexOf(tr);
+  const plainAt = item.plain.indexOf(plain);
+  if (at < 0 && plainAt < 0) return 0;
+  const inName = (at >= 0 && at + tr.length <= item.trName) || (plainAt >= 0 && plainAt + plain.length <= item.plainName);
+  return inName ? 2 : 1;
+}
+
+/** Eşleşen satırlar; adı eşleşenler önce, kalanlar kendi sırasıyla. */
+function matching(rows, query) {
+  if (!query) return { rows, named: true };
+  // Türkçe büyük/küçük harf kuralı: `İ` ve `I` aramada karşılığını bulur.
+  const tr = lowerTr(query);
+  const plain = query.toLowerCase();
+  const found = [[], [], []];
+  for (const item of rows) found[rank(item, tr, plain)].push(item);
+  return { rows: [...found[2], ...found[1]], named: found[2].length > 0 };
+}
+
+/** Adın aranan bölümü kalın yazılır. Küçük harfe çevirince uzunluğu değişen adda işaret konmaz. */
+function Matched({ text, query }) {
+  const lower = lowerTr(text);
+  const at = query && lower.length === text.length ? lower.indexOf(lowerTr(query)) : -1;
+  if (at < 0) return text;
+  return <>{text.slice(0, at)}<mark>{text.slice(at, at + query.length)}</mark>{text.slice(at + query.length)}</>;
+}
+
+/**
+ * Arama ve komut paleti (Ctrl K).
+ *
+ * Arama yereldir: sayfa, komut ve yüklenmiş görev adlarında geçen metni bulur,
+ * istek göndermez ve yapay zekâ çağırmaz. "Bilgin'e sor" listenin sonundaki
+ * ayrı satırdır; seçilince metin Bilgin'in yazma alanına konur ama gönderilmez.
+ * Eşleşme yoksa bu satır kendiliğinden seçilmez. Adında eşleşme bulunan grup,
+ * yalnız açıklamasında bulunandan önce gelir; Enter yazılan adı açar.
+ */
 export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, onOpenAssistant = null, onNewTask = null, tasks, oldTasks = null, navItems = navigationItems(false) }) {
   const [q, setQ] = useState('');
   const [failure, setFailure] = useState('');
-  const [active, setActive] = useState(0);
+  // `null`: kullanıcı henüz satır seçmedi; ilk sonuç geçerlidir.
+  const [chosen, setChosen] = useState(null);
   const inputRef = useRef(null);
   const dialogRef = useRef(null);
+  const listRef = useRef(null);
+  const listId = useId();
   useModalFocusTrap({ containerRef: dialogRef, initialFocusRef: inputRef, onClose, priority: 400 });
 
-  // Etkin satır DURUMUN KENDİSİNDE sınırlanır. `setActive((a) => a + 1)`
-  // sınırsız artıyor, çizim ise `Math.min(active, items.length - 1)` ile
-  // kırpıyordu: kullanıcı ArrowDown tuşuna sonuç sayısından fazla bastıktan
-  // sonra ArrowUp'a bastığında seçim oynamıyor, önce fazladan basılan her tuş
-  // için bir kez geri saymak gerekiyordu.
-  const itemCountRef = useRef(0);
+  const query = q.trim();
+  const searching = Boolean(query);
+  const pages = useMemo(() => navItems.map((n) => searchable({
+    kind: 'nav', icon: n.icon, label: n.label, sub: PAGE_META[n.id].sub, action: () => { onNavigate(n.id); onClose(); }
+  // Kabuk geri çağrıları her çizimde yeniler; sayfa listesi yalnız gezinme öğeleriyle değişir.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  })), [navItems]);
+  const taskRows = useMemo(() => (searching ? tasks : tasks.slice(0, 5)).map((task) => searchable({
+    kind: 'task', icon: 'Target', label: task.task, sub: [task.proje, task.keyword].filter(Boolean).join(' · '), task
+  })), [tasks, searching]);
 
-  useEffect(() => {
-    inputRef.current?.focus();
-    const onKey = (e) => {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setActive((a) => Math.min(a + 1, Math.max(0, itemCountRef.current - 1)));
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setActive((a) => Math.max(0, a - 1));
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const items = useMemo(() => {
-    const nav = navItems.map((n) => ({
-      kind: 'nav', icon: n.icon, label: n.label, sub: `${PAGE_META[n.id].sub}`,
-      action: () => { onNavigate(n.id); onClose(); }
-    }));
+  const { items, order, hiddenTasks } = useMemo(() => {
     const commands = [
       ...(onNewTask ? [{ kind: 'cmd', icon: 'Plus', label: 'Yeni görev', sub: 'Görev taslağı aç', action: async () => {
         const result = await onNewTask();
         if (result?.ok === false && !result.pending) setFailure(result.error?.message || 'Görev taslağı açılamadı.');
         else onClose();
       } }] : []),
-      // Paleti kapatmak odağı açana geri verir; panel odağı yazma alanına kendisi taşır.
-      ...(onOpenAssistant ? [{ kind: 'cmd', icon: 'Sparkles', label: 'Bilgin’e sor', sub: 'Yardımcı paneli aç', action: () => { onClose(); onOpenAssistant(); } }] : []),
       { kind: 'cmd', icon: 'Sun', label: 'Tema: Açık', action: () => { onSetTheme('light'); onClose(); } },
       { kind: 'cmd', icon: 'Moon', label: 'Tema: Koyu', action: () => { onSetTheme('dark'); onClose(); } }
-    ];
-    const taskItems = tasks.map((t) => ({
-      kind: 'task', icon: 'Target', label: t.task, sub: `${t.proje} · ${t.keyword}`,
-      action: () => { onOpenTask(t); onClose(); }
-    }));
-    let all = [...nav, ...commands, ...taskItems];
-    if (q) {
-      // Türkçe büyük/küçük harf kuralı: `İ` ve `I` aramada karşılığını bulur.
-      const Q = q.toLocaleLowerCase('tr-TR');
-      all = all.filter((i) => {
-        const text = `${i.label} ${i.sub || ''}`;
-        return text.toLocaleLowerCase('tr-TR').includes(Q) || text.toLowerCase().includes(q.toLowerCase());
-      });
-      if (oldTasks?.count) all.push({ kind: 'old-tasks', icon: 'Search', label: 'Bir yıldan eski tamamlanmış görevlerde de ara', sub: `${oldTasks.count.toLocaleString('tr-TR')} görev yüklenir`, action: async () => {
-        setFailure('');
-        const result = await oldTasks.load();
-        if (result?.ok === false) setFailure(result.error?.message || 'Eski görevler yüklenemedi.');
-      } });
-    } else {
-      all = [...nav, ...commands, ...taskItems.slice(0, 5)];
-    }
-    return all;
+    ].map(searchable);
+    const groups = [pages, commands, taskRows].map((rows, index) => ({ kind: GROUPS[index][0], ...matching(rows, query) }));
+    const matched = groups[2].rows;
+    groups[2].rows = matched.slice(0, TASK_ROW_LIMIT);
+    if (searching && oldTasks?.count) groups[2].rows.push({ kind: 'task', icon: 'Search', label: 'Bir yıldan eski tamamlanmış görevlerde de ara', sub: `${oldTasks.count.toLocaleString('tr-TR')} görev yüklenir`, action: async () => {
+      setFailure('');
+      const result = await oldTasks.load();
+      if (result?.ok === false) setFailure(result.error?.message || 'Eski görevler yüklenemedi.');
+    } });
+    const ordered = [...groups.filter((group) => group.named), ...groups.filter((group) => !group.named)];
+    const all = ordered.flatMap((group) => group.rows);
+    // Paleti kapatmak odağı açana geri verir; Bilgin odağı yazma alanına kendisi taşır.
+    if (onOpenAssistant) all.push({ kind: 'ask', label: searching ? `Bilgin’e sor: “${query}”` : 'Bilgin’i aç', action: () => { onClose(); onOpenAssistant(query); } });
+    return { items: all, order: ordered.map((group) => group.kind), hiddenTasks: Math.max(0, matched.length - TASK_ROW_LIMIT) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, tasks, oldTasks?.count, oldTasks?.load, navItems, onOpenAssistant, onNewTask]);
+  }, [query, pages, taskRows, oldTasks?.count, oldTasks?.load, onOpenAssistant, onNewTask]);
 
-  // Sayaç RENDER İÇİNDE değil, işlemeden sonra güncellenir: render saf kalır
-  // (React yarıda kesilen bir render'ı atabilir ya da yeniden oynatabilir).
+  const first = items.length && items[0].kind !== 'ask' ? 0 : -1;
+  const active = chosen == null ? first : Math.min(chosen, items.length - 1);
+  const optionId = (index) => `${listId}-${index}`;
+
+  // Liste kısalınca seçimin DURUMU da kırpılır; yoksa sonraki yukarı ok görünür seçimi oynatmazdı.
+  useEffect(() => { setChosen((current) => (current == null ? null : Math.min(current, items.length - 1))); }, [items.length]);
+  // Ok tuşuyla seçilen satır görünür kalır; ilk satırda grup adı da görünür.
   useEffect(() => {
-    itemCountRef.current = items.length;
-    // DURUMUN KENDİSİ de kırpılır, yalnızca çizilen değer değil. Sonuç listesi
-    // kısaldığında `active` eski (büyük) değerinde kalırsa, kullanıcının bir
-    // sonraki ArrowUp'ı görünür seçimi oynatmaz: fazlalık kadar tuşa basması
-    // gerekirdi.
-    setActive((current) => {
-      const max = items.length - 1;
-      if (max < 0) return 0;
-      return current > max ? max : current;
-    });
-  }, [items.length]);
+    if (active > 0) listRef.current?.querySelector?.('.cmd-row.active')?.scrollIntoView?.({ block: 'nearest' });
+    else if (listRef.current) listRef.current.scrollTop = 0;
+  }, [active, items]);
 
-  const a = Math.min(active, items.length - 1);
+  const run = (item) => {
+    if (!item) return;
+    if (item.task) { onOpenTask(item.task); onClose(); } else item.action();
+  };
+  const ask = items.at(-1)?.kind === 'ask' ? items.at(-1) : null;
+  const found = items.length - (ask ? 1 : 0) - (searching && oldTasks?.count ? 1 : 0) + hiddenTasks;
 
-  const onSubmit = (e) => {
-    e.preventDefault();
-    const it = items[a];
-    if (it) it.action();
+  const onKeyDown = (event) => {
+    if (event.nativeEvent?.isComposing || event.keyCode === 229) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      setChosen(Math.max(Math.min(active + step, items.length - 1), Math.min(first, 0)));
+    } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && ask) {
+      event.preventDefault();
+      run(ask);
+    }
   };
 
-  // Grup görünümü.
-  const grouped = useMemo(() => {
-    const out = { Sayfa: [], Komut: [], Görev: [] };
-    items.forEach((i) => out[i.kind === 'nav' ? 'Sayfa' : i.kind === 'cmd' ? 'Komut' : 'Görev'].push(i));
-    return out;
-  }, [items]);
+  const row = (item, index) => {
+    const Icon = Icons[item.icon] || Icons.Target;
+    return (
+      <div
+        key={index}
+        id={optionId(index)}
+        role="option"
+        aria-selected={index === active}
+        className={`cmd-row${index === active ? ' active' : ''}${item.kind === 'ask' ? ' cmd-ask' : ''}`}
+        // Klavyeyle kayan listenin altında duran imleç seçimi değiştirmez; yalnız gerçek hareket değiştirir.
+        onMouseMove={() => { if (index !== active) setChosen(index); }}
+        onClick={() => run(item)}
+      >
+        {item.kind === 'ask' ? <AssistantMark size={18} /> : <Icon size={15} className="cmd-icon" />}
+        <span className="cmd-label">{item.kind === 'ask' ? item.label : <Matched text={item.label} query={query} />}</span>
+        {item.sub && <span className="cmd-meta">{item.sub}</span>}
+        {item.kind === 'ask' && <span className="kbd" aria-hidden="true">Ctrl ↵</span>}
+      </div>
+    );
+  };
 
-  let idx = -1;
   return (
     <div className="cmd-backdrop" onClick={onClose}>
-      <form ref={dialogRef} role="dialog" aria-modal="true" aria-label="Ara veya komut çalıştır" className="cmd-panel" onClick={(e) => e.stopPropagation()} onSubmit={onSubmit}>
-        <div style={{ display: 'flex', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
-          <Icons.Search size={15} className="muted" style={{ marginLeft: 18 }} />
+      <form
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Ara veya komut çalıştır"
+        className="cmd-panel"
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={onKeyDown}
+        onSubmit={(event) => { event.preventDefault(); run(items[active]); }}
+      >
+        <div className="cmd-field">
+          <Icons.Search size={16} aria-hidden="true" />
           <input
-            aria-label="Sayfa veya görev ara" ref={inputRef} className="cmd-input"
-            placeholder="Sayfaya geç, görev ara veya komut çalıştır..."
-            value={q} onChange={(e) => { setQ(e.target.value); setActive(0); }}
-            style={{ borderBottom: 0, padding: '14px 14px 14px 10px' }}
+            ref={inputRef}
+            className="cmd-input"
+            role="combobox"
+            aria-label="Sayfa, görev veya komut ara"
+            aria-expanded="true"
+            aria-autocomplete="list"
+            aria-controls={listId}
+            aria-activedescendant={active >= 0 ? optionId(active) : undefined}
+            placeholder="Sayfa, görev veya komut ara"
+            autoComplete="off"
+            value={q}
+            onChange={(event) => { setQ(event.target.value); setChosen(null); }}
           />
+          <span className="kbd" aria-hidden="true">Esc</span>
         </div>
-        {failure && <p role="alert">{failure}</p>}
-        <div className="cmd-results">
-          {items.length === 0 && <div className="empty" style={{ padding: 28, fontSize: 13 }}>Eşleşme yok.</div>}
-          {Object.entries(grouped).map(([group, list]) => {
-            if (!list.length) return null;
+        {failure && <p className="cmd-failure" role="alert">{failure}</p>}
+        <p className="sr-only" role="status">{searching ? (found ? `${found.toLocaleString('tr-TR')} sonuç` : 'Eşleşme yok') : ''}</p>
+        <div className="cmd-results" id={listId} role="listbox" aria-label="Sonuçlar" ref={listRef}>
+          {!found && <div className="cmd-empty" role="presentation">Eşleşen sayfa, görev veya komut yok.</div>}
+          {order.map((kind) => {
+            const title = GROUPS.find(([id]) => id === kind)[1];
+            const rows = items.flatMap((item, index) => (item.kind === kind ? [row(item, index)] : []));
+            if (!rows.length) return null;
             return (
-              <div key={group}>
-                <div className="cmd-group-title">{group}</div>
-                {list.map((it) => {
-                  // Satır dizini KOPYALANIR: `onMouseEnter` işleyicileri ortak
-                  // ve değişebilir `idx` bağlamasını kapatıyordu; çizim
-                  // bittiğinde `idx` son satırın dizinine eşit olduğu için
-                  // hangi satırın üzerine gelinirse gelinsin SON satır etkin
-                  // hâle geliyordu.
-                  const itemIndex = ++idx;
-                  const isActive = itemIndex === a;
-                  const I = Icons[it.icon] || Icons.Target;
-                  return (
-                    <button type="button" key={itemIndex} className={`cmd-row${isActive ? ' active' : ''}`} onMouseEnter={() => setActive(itemIndex)} onClick={() => it.action()}>
-                      <I size={14} className="cmd-icon" />
-                      <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.label}</span>
-                      {it.sub && <span className="cmd-meta">{it.sub}</span>}
-                    </button>
-                  );
-                })}
+              <div key={kind} role="group" aria-label={title}>
+                <div className="cmd-group-title" aria-hidden="true">{title}</div>
+                {rows}
+                {kind === 'task' && hiddenTasks > 0 && (
+                  <div className="cmd-more" role="presentation">{hiddenTasks.toLocaleString('tr-TR')} görev daha eşleşiyor. Aramayı daraltın.</div>
+                )}
               </div>
             );
           })}
+          {ask && row(ask, items.length - 1)}
         </div>
       </form>
     </div>

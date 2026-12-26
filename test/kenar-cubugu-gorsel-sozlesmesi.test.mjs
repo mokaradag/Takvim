@@ -44,25 +44,28 @@ test('ray simgeleri ray genişliğinden hesaplanan tek dikey eksende hizalanır'
 test('proje seçimi ve arama simgeleri rayda çerçevelerinin ortasındadır', () => {
   // Çerçeve = rail-w - 24px; iç alan = çerçeve - 2px kenarlık; simge 14px'tir.
   assert.match(css, /\.sidebar :is\(\.searchable-select-trigger, \.cmd-trigger\) \{ padding-left: calc\(\(var\(--rail-w\) - 26px - 14px\) \/ 2\); \}/);
-  assert.match(railRule(':is(.searchable-select-trigger, .cmd-trigger)'), /width: calc\(var\(--rail-w\) - 24px\);/);
+  assert.match(railRule(':is(.searchable-select-trigger, .cmd-trigger, .assistant-launcher)'), /width: calc\(var\(--rail-w\) - 24px\);/);
   // Ortak boşluğu ezen ikinci bir sol iç boşluk yoktur.
   for (const selector of ['.sidebar .searchable-select-trigger {', '.sidebar .cmd-trigger {']) {
     const start = css.indexOf(selector);
     assert.doesNotMatch(css.slice(start, css.indexOf('}', start)), /padding(-left|-inline)?:/, selector);
   }
-  assert.match(shell, /className="cmd-trigger"[\s\S]{0,200}<Icons\.Search size=\{14\} \/>/);
+  assert.match(shell, /className="cmd-trigger"[\s\S]{0,240}<Icons\.Search size=\{14\} \/>/);
+  // Bilgin'in 20 piksellik imi aynı eksendedir; arama ile alt alta durur.
+  assert.match(css, /\.sidebar \.assistant-launcher \{[^}]*padding: 0 11px 0 calc\(\(var\(--rail-w\) - 26px - 20px\) \/ 2\);/);
+  assert.match(railRule('.sidebar-ask {'), /flex-direction: column;/);
   assert.match(shell, /icon: <Icons\.Layers size=\{14\} \/>/);
   assert.match(shell, /icon: <ProjectIcon size=\{14\} \/>/);
 });
 
 test('daraltılmış ray gizli blokları yerleşimden tümüyle kaldırır; yalnızca gerçek taşmada kayar', () => {
   const removed = railRule(':is(.user-chip-copy');
-  for (const name of ['.user-chip-copy', '.sidebar-workspace-meta', '.workspace-back-btn', '.sidebar-utility-row > :not(.sidebar-pin-button)', '.sidebar-version', '.sidebar-section-title', '.sidebar-company-logo']) {
+  for (const name of ['.user-chip-copy', '.sidebar-workspace-meta', '.workspace-back-btn', '.user-chip-caret', '.sidebar-section-title', '.sidebar-company-logo']) {
     assert.ok(removed.includes(name), `${name} rayda yer kaplamamalı`);
   }
   assert.match(removed, /display: none;/);
   const faded = railRule(':is(.brand-copy');
-  for (const name of ['.nav-label', '.nav-count', '.cmd-trigger-label']) {
+  for (const name of ['.nav-label', '.nav-count', '.cmd-trigger-label', '.assistant-launcher-label']) {
     assert.ok(faded.includes(name), `${name} rayda saydamlaşmalı`);
   }
   // Olağan yüksekliklerde gezinme bölgesi kalan yüksekliği alır.
@@ -76,22 +79,24 @@ test('kısa görünümlerde satırlar sıkışır ama dokunma hedefi 28px altın
     .map(([, viewport, row]) => [Number(viewport), Number(row)]);
   assert.deepEqual(heights, [[800, 32], [660, 28]]);
   for (const [, row] of heights) assert.ok(row >= 24, 'WCAG 2.5.8 hedef boyutu');
-  assert.match(css, /@media \(height <= 480px\) \{[^@]*\.sidebar-workspace-meta,\s*\.sidebar-version \{ display: none; \}/s);
+  assert.match(css, /@media \(height <= 480px\) \{[^@]*\.sidebar-workspace-meta \{ display: none; \}/s);
 });
 
 test('çalışma alanı, arama, tema ve çıkış denetimleri erişilebilir adlarla korunur', () => {
   assert.match(shell, /className="cmd-trigger"[^>]*type="button"|type="button"[^>]*className="cmd-trigger"/);
   assert.match(shell, /aria-label="Ara veya komut çalıştır \(Ctrl K\)"/);
   assert.match(shell, /aria-current=\{active \? 'page' : undefined\}/);
-  assert.match(panel, /aria-label="Temayı değiştir"/);
-  assert.match(panel, /title="Oturumu kapat"/);
-  // Alt bilgi: sürüm üstte tek başına durur; çerçevesiz simge düğmeleri 30px'lik
-  // tek satırı paylaşır. Sabitleme düğmesi rayda görünür kalır ve
+  // Tema, oturum kapatma ve seyrek sayfalar adın arkasındaki hesap menüsündedir.
+  assert.match(panel, /aria-label=\{`\$\{name\} \$\{department\}, hesap menüsü`\}/);
+  assert.match(panel, /aria-haspopup="menu"/);
+  assert.match(panel, /<ActionMenu anchor=\{anchor\} label="Hesap menüsü"/);
+  // Sabitleme düğmesi adın yanındadır; rayda görünür kalır ve avatarın altında
   // ortalanır: dokunmatik tablette menüye ulaşmanın yoludur.
-  assert.ok(panel.indexOf('onClick={onToggleTheme}') < panel.indexOf('sidebar-pin-button'));
-  assert.ok(panel.indexOf('className="sidebar-version"') < panel.indexOf('onClick={onToggleTheme}'));
-  assert.match(css, /\.sidebar-utility-button,\n\.sidebar-pin-button \{[^}]*width: 30px;[^}]*height: 30px;[^}]*background: transparent;[^}]*border: 1px solid transparent;/s);
-  assert.match(railRule('.sidebar-utility-row {'), /justify-content: center;/);
+  assert.ok(panel.indexOf('className={`user-chip') > 0);
+  assert.ok(panel.indexOf('className={`user-chip') < panel.indexOf('sidebar-pin-button'));
+  assert.match(css, /\.sidebar-pin-button \{[^}]*width: 30px;[^}]*height: 30px;[^}]*background: transparent;[^}]*border: 1px solid transparent;/s);
+  assert.match(railRule('.sidebar-user-row {'), /flex-direction: column;/);
+  assert.match(railRule('.sidebar-user-row > .sidebar-pin-button {'), /align-self: center;/);
   assert.doesNotMatch(css, /sidebar-meta-row/);
   // Etkin gezinme öğesi yalnız renge değil, yarı kalın yazıya ve yuvarlatılmış sol
   // gösterge çubuğuna da dayanır.

@@ -116,6 +116,8 @@ function initialState() {
     list: emptyList(),
     active: null,
     running: {},
+    // Başarıyla tamamlanan yanıtların sayısı; kapalı Bilgin'in düğmesi görülmemiş yanıtı bundan bilir.
+    completions: 0,
     announcement: null,
     deleting: {},
     reconciling: {}
@@ -468,6 +470,7 @@ export function createAssistantController({
         return {
           ...current,
           running: setRunning(current, run.key, null),
+          completions: current.completions + 1,
           list: withListConversation(current.list, conversation),
           active: active === current.active ? active : { ...active, turns: pruneEvidenceCards(active.turns, receivedAt, elapsed) },
           announcement: current.active?.key === run.key ? announce('Yanıt tamamlandı.') : current.announcement

@@ -185,6 +185,7 @@ test("ince ayar varsayılanı uygulamanın tükettiği ayarları tam sunar", () 
     'activityView',
     'animations',
     'assistantDetail',
+    'assistantPlace',
     'calLarge',
     'calendarView',
     'dailyBrief',

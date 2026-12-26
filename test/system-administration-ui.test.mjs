@@ -135,8 +135,10 @@ test('genel sayfalarda proje künyesi ve dışa aktarma gösterilmez', () => {
   assert.ok(GLOBAL_NAV_IDS.has('sistem'));
   const shell = read('src/components/shell/AppShell.jsx');
   assert.match(shell, /const globalPage = GLOBAL_NAV_IDS\.has\(view\);/);
-  assert.match(shell, /const projectContextVisible = selectedProject && !globalPage;/);
-  assert.match(shell, /\{!globalPage && \(\s*<ProjectExportMenu/);
+  // Bilgin sayfası da seçili projeye değil, kullanıcının yetkili olduğu bütün kayıtlara aittir.
+  assert.match(shell, /const projectPage = !globalPage && !assistantPage;/);
+  assert.match(shell, /const projectContextVisible = selectedProject && projectPage;/);
+  assert.match(shell, /\{projectPage && \(\s*<ProjectExportMenu/);
 });
 
 /* ── Sekme yapısı ve erişilebilirlik ──────────────────────── */

@@ -260,10 +260,10 @@ test('kenar çubuğu footer kısayolu kaldırıldı, Yardım sayfası ve gezinme
   assert.match(navigation, /id: 'yardim'/);
   assert.match(shell, /case 'yardim': return <HelpView access=\{access\} onOpenWelcome=\{openWelcome\} \/>;/);
 
-  // Tema ve oturum kapatma denetimleri alt araç alanında korunur.
+  // Tema ve oturum kapatma denetimleri hesap menüsünde korunur.
   assert.match(panel, /onToggleTheme/);
-  assert.match(panel, /aria-label="Temayı değiştir"/);
-  assert.match(panel, /title="Oturumu kapat"/);
+  assert.match(panel, /label: light \? 'Koyu temaya geç' : 'Açık temaya geç'/);
+  assert.match(panel, /label: 'Oturumu kapat'/);
   assert.match(panel, /signOutState/);
   assert.doesNotMatch(panel, /useSignOut\(\)/);
   assert.match(shell, /const signOutState = useSignOut\(\);/);

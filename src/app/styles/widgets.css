@@ -2007,6 +2007,12 @@ button.person-head:hover b { color: var(--accent-ink); }
   .widget { grid-column: span calc(var(--half) * 2); }
 }
 
+/* Bilgin sayfanın yanındayken pano, pencere geniş olsa da darlaşır: kartlar 1240 pikselin altındaki
+   ekranın düzenine geçer. */
+@container widget-board (width <= 940px) {
+  .widget { grid-column: span calc(var(--half) * 2); }
+}
+
 .widget:is(.is-hygiene, .is-measures, .is-status, .is-trend, .is-curve, .is-ontime, .is-health, .is-aging, .is-density, .is-completions, .is-flow),
 :where(.widget:is(.is-hygiene, .is-measures, .is-status, .is-trend, .is-curve, .is-ontime, .is-health, .is-aging, .is-density, .is-completions, .is-flow)) .widget-body,
 .widget-body > :is(.viz-status, .hygiene, .is-measures) { min-height: min-content; }
@@ -2105,6 +2111,14 @@ button.person-head:hover b { color: var(--accent-ink); }
     width: 100%;
     max-height: none;
   }
+}
+
+/* Dar panoda sayı kartları iki satıra iner: toplam ve geciken üstte, üç durum altta. */
+@container widget-board (440px < width <= 760px) {
+  .number-cards:not(.is-measures) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .number-cards:not(.is-measures) > .number-card-wrap { grid-column: span 2; }
+  .number-cards:not(.is-measures) > .number-card-wrap.is-lead { grid-column: span 3; }
+  [data-widget-style="levha"] .number-cards:not(.is-measures) > .number-card-wrap + .number-card-wrap { box-shadow: inset 1px 1px var(--border); }
 }
 
 /* Kart içi yerleşim pencere genişliğine değil kartın kendi kalan genişliğine göre uyarlanır. */

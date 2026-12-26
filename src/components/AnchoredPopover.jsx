@@ -101,10 +101,11 @@ export function AnchoredPopover({ anchor, align = 'start', role = 'dialog', labe
 /**
  * Eylem menüsü. Ok tuşları, Home ve End öğeler arasında gezer.
  *
- * @param {({ label: string, icon?: Function, tone?: string, hint?: string, danger?: boolean, disabled?: string, onSelect: () => void } | null)[]} props.items
- *   `null` ayraçtır; `disabled` neden yapılamadığını yazar ve öğeyi kapatır
+ * @param {({ label: string, icon?: Function, tone?: string, hint?: string, danger?: boolean, current?: boolean, disabled?: string, onSelect: () => void } | null)[]} props.items
+ *   `null` ayraçtır; `disabled` neden yapılamadığını yazar ve öğeyi kapatır; `current` açık sayfadır
+ * @param {string} [props.note] menünün altındaki seçilemeyen bilgi satırı
  */
-export function ActionMenu({ anchor, align, label, items, onClose, restoreFocusRef }) {
+export function ActionMenu({ anchor, align, label, items, note = null, onClose, restoreFocusRef }) {
   const navigate = (event) => {
     if (event.key === 'Tab') { event.preventDefault(); return; }
     const step = { ArrowDown: 1, ArrowUp: -1, Home: 'first', End: 'last' }[event.key];
@@ -128,6 +129,7 @@ export function ActionMenu({ anchor, align, label, items, onClose, restoreFocusR
             tabIndex={-1}
             className={item.danger ? 'is-danger' : undefined}
             aria-disabled={item.disabled ? 'true' : undefined}
+            aria-current={item.current ? 'page' : undefined}
             onClick={() => {
               if (item.disabled) return;
               onClose();
@@ -140,6 +142,7 @@ export function ActionMenu({ anchor, align, label, items, onClose, restoreFocusR
           </button>
         );
       })}
+      {note && <p className="action-menu-note" role="presentation">{note}</p>}
     </AnchoredPopover>
   );
 }

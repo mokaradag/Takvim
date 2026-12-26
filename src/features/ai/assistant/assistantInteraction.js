@@ -1,15 +1,9 @@
 /**
  * Rota AI panelinin saf etkileşim kuralları: yazma alanı tuşları, akışı
- * izleyen kaydırma, yerleşim kipi ve panoya kopyalama. Kurallar tarayıcı
+ * izleyen kaydırma ve panoya kopyalama. Kurallar tarayıcı
  * olmadan sınanır; bileşenler yalnızca uygular.
  */
 export { assistantEnabledInDocument } from '../../../lib/runtimeFeatures.js';
-
-/**
- * Dar ekranda panel tam ekran bir sayfa (kipli iletişim kutusu) olur. Aynı
- * sorgu `assistant.css` içindeki `@media` kuralıyla ortaktır.
- */
-export const ASSISTANT_SHEET_QUERY = '(max-width: 760px)';
 
 /** Kullanıcı en alta bu kadar yakınsa yeni metin izlenir (piksel, ölçekli çerçevede). */
 export const ASSISTANT_FOLLOW_THRESHOLD_PX = 48;

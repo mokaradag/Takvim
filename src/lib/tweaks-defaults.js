@@ -61,6 +61,8 @@ export const TWEAK_DEFAULTS = {
   highContrast: false,
   // Bilgin yanıt ayrıntısı (Aşama 4E): kısa | dengeli | ayrıntılı. Yalnızca sunum sözleşmesidir; sunucu da doğrular.
   assistantDetail: 'balanced',
+  // Bilgin'in yeri: sayfa | yan. Dar ekranda her zaman sayfadır (bkz. components/shell/assistantPlace.js).
+  assistantPlace: 'sayfa',
 };
 
 /**

@@ -187,7 +187,7 @@ test('olağan Rota akışı yapay zekâ alt sistemine bağımlı değildir', () 
   ]);
   assert.deepEqual(importsOf(path.join(ROOT, 'src/app/layout.js')).filter(({ target }) => target && isAiPath(target)), []);
   assert.deepEqual(importsOf(path.join(ROOT, 'src/components/shell/AppShell.jsx')).filter(({ target }) => target && isAiPath(target)), []);
-  assert.match(read('src/components/shell/AppShell.jsx'), /assistant\.enabled && <AssistantShell/);
+  assert.match(read('src/components/shell/AppShell.jsx'), /\{assistantEnabled && \(\s*<AssistantShell/);
   const worker = code(read('src/server/observability/telemetryWorker.js'));
   assert.deepEqual([...worker.matchAll(/from '\.\.\/ai\/([^']+)'/g)].map((match) => match[1]), ['aiRuntime.js']);
   assert.match(worker, /import \{ sampleAiLoad \} from '\.\.\/ai\/aiRuntime\.js';/);
@@ -716,17 +716,17 @@ test('yardımcı panel katman sözleşmesine bağlıdır ve ölçekli görünüm
   assert.ok(tokens.assistant < tokens['drawer-backdrop'] && tokens.assistant < tokens.command && tokens.assistant < tokens.modal);
   const css = read('src/app/styles/assistant.css');
   const zIndexes = [...css.matchAll(/z-index:\s*([^;]+);/g)].map((match) => match[1].trim());
-  assert.deepEqual([...new Set(zIndexes)].sort(), ['var(--z-assistant)', 'var(--z-drawer)']);
+  assert.deepEqual([...new Set(zIndexes)].sort(), ['var(--z-assistant)']);
   const stripped = css.replaceAll('var(--app-viewport-h, 100vh)', 'var(--app-viewport-h)').replaceAll('var(--app-viewport-w, 100vw)', 'var(--app-viewport-w)');
   assert.deepEqual(stripped.match(/\b(?:height|max-height|min-height|width|max-width|min-width|top|padding-top):[^;]*\d+v[hw]\b/g) || [], []);
   assert.doesNotMatch(css, /text-transform:\s*uppercase/);
-  const { ASSISTANT_SHEET_QUERY } = await import('../src/features/ai/assistant/assistantInteraction.js');
-  assert.ok(css.includes(`@media ${ASSISTANT_SHEET_QUERY} {`), 'dar ekran sorgusu bileşenle ortaktır');
+  const { ASSISTANT_PAGE_ONLY_QUERY } = await import('../src/components/shell/assistantPlace.js');
+  assert.ok(css.includes(`@media ${ASSISTANT_PAGE_ONLY_QUERY} {`), 'dar ekran sorgusu kabukla ortaktır');
   assert.match(read('src/components/shell/AssistantShell.jsx'), /assistant\.css/);
-  // Kanıtlı yanıtlar için genişlik: masaüstünde 460–600 px, geniş ekranda en fazla 680 px; çalışma alanına en az 96 px kalır.
-  assert.match(css, /--assistant-w: min\(600px, max\(460px, calc\(var\(--app-viewport-w, 100vw\) \* \.42\)\)\);/);
-  assert.match(css, /@media \(min-width: 1600px\) \{\s*\.rota-assistant \{ --assistant-w: min\(680px, /);
-  assert.match(css, /width: min\(var\(--assistant-w\), calc\(var\(--app-viewport-w, 100vw\) - 96px\)\);/);
+  // Dok geniş ekranda içeriğin yanında 400–560 px bir sütundur; yer yoksa içeriğin üstünde durur ve çalışma alanına en az 96 px bırakır.
+  assert.match(css, /--assistant-w: clamp\(400px, calc\(var\(--app-viewport-w, 100vw\) \* \.3\), 560px\);\s*flex: 0 0 var\(--assistant-w\);/);
+  assert.match(css, /@media \(max-width: 1279\.98px\) \{\s*\.rota-assistant\.is-dock \{\s*position: fixed;/);
+  assert.match(css, /width: min\(440px, calc\(var\(--app-viewport-w, 100vw\) - 96px\)\);/);
   // Gönder ve Durdur aynı boyutta, aynı sabit yuvadadır: değişim öteki denetimleri kaydırmaz.
   assert.match(css, /\.rota-assistant-composer-action \{ flex: 0 0 32px; display: inline-grid; width: 32px; height: 32px; \}/);
   assert.match(css, /\.rota-assistant-send,\n\.rota-assistant-stop \{[^}]*width: 100%;[^}]*height: 100%;/);
@@ -734,10 +734,10 @@ test('yardımcı panel katman sözleşmesine bağlıdır ve ölçekli görünüm
   assert.match(css, /\.rota-assistant-toolbar \{ display: flex; align-items: center; gap: 6px; min-width: 0;/);
   assert.doesNotMatch(css, /\.rota-assistant-(?:toolbar|composer-box|composer) \{[^}]*flex-wrap/);
   assert.match(css, /container: rota-composer \/ inline-size;/);
-  // Panelin üst konumu ölçülen üst çubuk yüksekliğidir.
+  // İçeriğin üstünde duran dokun üst konumu ölçülen üst çubuk yüksekliğidir.
   assert.match(globals, /--topbar-h: \d+px;/);
   assert.match(read('src/app/styles/shell.css'), /\.topbar \{[^}]*\n  min-height: var\(--topbar-h\);/);
-  assert.match(css, /--assistant-top: var\(--topbar-actual-h, var\(--topbar-h\)\);/);
+  assert.match(css, /top: var\(--topbar-actual-h, var\(--topbar-h\)\);/);
   // Bildirim paneli açıkken üst çubuk açılır panel katmanına çıkar; yardımcı paneli onu örtmez.
   assert.match(read('src/app/styles/shell.css'), /\.topbar:has\(\.schedule-request-popover\) \{\s*z-index: var\(--z-popover\);\s*\}/);
   for (const file of cssFilesOutside('src/app/styles/assistant.css')) {

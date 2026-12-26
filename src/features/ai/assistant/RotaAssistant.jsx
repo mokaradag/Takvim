@@ -6,37 +6,30 @@ import { useDataMode } from '../../../components/shell/DataModeContext.jsx';
 import { DATA_MODES } from '../../../data/dataMode.js';
 import { AI_CREDENTIAL_CHANGED_EVENT } from '../aiClient.js';
 import { ASSISTANT_DEFAULT_TITLE } from '../../../domain/ai/assistantContract.js';
-import { keyboardOwnedElsewhere, modalTrapDepth, useModalFocusTrap } from '../../../hooks/useModalFocusTrap.js';
+import { keyboardOwnedElsewhere, modalTrapDepth } from '../../../hooks/useModalFocusTrap.js';
 import { useReducedMotion } from '../../../hooks/useReducedMotion.js';
 import { appZoom } from '../../../lib/zoom.js';
-import { HeptagonContour } from '../../../components/ui.jsx';
 import { greetingForHour } from '../../../components/shell/welcomeGreeting.js';
-import { AssistantMark, BilginWordmark } from './AssistantBrand.jsx';
+import { AssistantMark } from '../../../components/AssistantMark.jsx';
 import { EvidenceCardActionsContext } from './EvidenceCard.jsx';
 import { AssistantComposer } from './AssistantComposer.jsx';
 import { AssistantConversationList } from './AssistantConversationList.jsx';
 import { AssistantThread, FAILURE_ACTION_LABELS } from './AssistantThread.jsx';
 import { createAssistantController, retryableTurnKey } from './assistantController.js';
-import { ASSISTANT_SHEET_QUERY, assistantEnabledInDocument } from './assistantInteraction.js';
+import { assistantEnabledInDocument } from './assistantInteraction.js';
 import { assistantFailureView, DEMO_NOTICE, effectiveAssistantSource, readinessNotice, rotaDataAvailability } from './assistantPresentation.js';
 
 /**
  * Bilgin (kod ve yapılandırmada Rota AI) — uygulama kabuğundaki genel yardımcı.
  *
- * Masaüstünde üst çubuğun altında, sağa yaslı ve KİPSİZ bir yardımcı paneldir
- * (`--z-assistant` katmanı): kullanıcı Rota'da çalışmayı sürdürür, odak
- * tuzağı yoktur, Esc paneli kapatır. Dar ekranda tam ekran bir sayfa olur ve
- * yalnızca o zaman kipli iletişim kutusu anlambilimi ve odak tuzağı taşır.
+ * İki yeri vardır: bütün çalışma alanını kaplayan SAYFA ve çalışılan sayfanın
+ * yanındaki DOK. Yeri kabuk belirler (`page`); ikisi aynı bileşendir ve yeniden
+ * kurulmaz, bu yüzden konuşma, taslak ve süren yanıt yer değişince korunur, istek
+ * yinelenmez. İkisi de kipsizdir: gezinme, arama ve görev penceresi açık kalır.
+ * Dokta Esc kapatır; sayfa, kenar çubuğundaki düğmeyle ya da gezinmeyle bırakılır.
  *
- * Panel kapanınca durum KORUNUR: denetleyici kabukla birlikte yaşar; açık
- * konuşma, taslak ve süren yanıt kapanıp açılınca kaybolmaz. Demo Kipinde
+ * Kapanınca durum KORUNUR: denetleyici kabukla birlikte yaşar. Demo Kipinde
  * hiçbir istek gönderilmez; yalnızca açıklama gösterilir.
- *
- * Masaüstünde kullanıcı paneli odak çalışma alanına genişletebilir: aynı
- * bileşen (yeniden kurulmadan) bütün görünümü kaplayan, kipli bir yüzey olur;
- * konuşma, taslak ve süren yanıt aynı kalır, istek yinelenmez. Esc önce odak
- * kipinden çıkar, ikinci Esc paneli kapatır. Dar ekranda zaten tam ekran
- * sayfa olduğu için ikinci bir tam ekran durumu yoktur.
  */
 
 export const ROTA_ASSISTANT_PANEL_ID = 'rota-assistant-panel';
@@ -60,31 +53,37 @@ const DATA_SUGGESTIONS = Object.freeze([
 ]);
 
 /**
- * Yardımcının kabuk düzeyindeki durumu: denetleyici ve panel açıklığı. Veri
- * kipi değişince kabuk yeniden kurulur; bileşen kaldırılırken bütün istekler
- * kesilir.
+ * Yardımcının kabuk düzeyindeki durumu. Açıklığı ve yeri kabuk tutar; denetleyici
+ * burada yaşar. Veri kipi değişince kabuk yeniden kurulur; bileşen kaldırılırken
+ * bütün istekler kesilir.
  *
  * Kabuk denetleyicinin durumuna ABONE OLMAZ: akan her parça yalnızca paneli
- * (ve düğmenin "sürüyor" işaretini) yeniden çizer, uygulamanın geri kalanını
- * değil.
+ * (ve düğmenin işaretini) yeniden çizer, uygulamanın geri kalanını değil.
+ *
+ * @param {boolean} options.open Bilgin görünüyor mu
+ * @param {boolean} [options.page] sayfa mı, dok mu
+ * @param {boolean} [options.dockable] ekranda doka yer var mı; yoksa Bilgin her zaman sayfadır
+ * @param {number} [options.focusRequest] açma isteklerinin sayısı; her yeni istek odağı yazma alanına verir
+ * @param {string} [options.requestedDraft] istekle gelen soru; yazma alanına konur, gönderilmez
+ * @param {() => void} [options.onDraftTaken] sorunun yazma alanına alındığını bildirir
+ * @param {(open: boolean) => void} options.onOpenChange açma ya da kapatma isteği
+ * @param {(page: boolean) => void} [options.onPageChange] sayfa ile dok arasında geçiş
  */
-export function useRotaAssistant() {
+export function useRotaAssistant({ open = false, page = false, dockable = true, focusRequest = 0, requestedDraft = '', onDraftTaken, onOpenChange, onPageChange } = {}) {
   const { dataMode } = useDataMode();
   const actual = dataMode === DATA_MODES.ACTUAL;
   const [enabled] = useState(() => assistantEnabledInDocument());
   const [controller] = useState(() => createAssistantController());
-  const [open, setOpen] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const [focusRequest, setFocusRequest] = useState(0);
   const launcherRef = useRef(null);
+  const visible = enabled && open;
 
   useEffect(() => () => controller.dispose(), [controller]);
   useEffect(() => {
-    if (open && actual) controller.activate({ refresh: true });
-  }, [open, actual, controller]);
+    if (visible && actual) controller.activate({ refresh: true });
+  }, [visible, actual, controller]);
 
   useEffect(() => {
-    if (!open || !actual) return undefined;
+    if (!visible || !actual) return undefined;
     const refresh = () => controller.activate({ refresh: true });
     let channel;
     try {
@@ -96,27 +95,17 @@ export function useRotaAssistant() {
       globalThis.window?.removeEventListener?.(AI_CREDENTIAL_CHANGED_EVENT, refresh);
       channel?.close();
     };
-  }, [open, actual, controller]);
+  }, [visible, actual, controller]);
 
-  const openPanel = useCallback(() => {
-    if (!enabled) return;
-    setOpen(true);
-    setFocusRequest((value) => value + 1);
-  }, [enabled]);
-  const toggle = useCallback(() => {
-    if (!enabled) return;
-    setOpen((value) => !value);
-    setFocused(false);
-  }, [enabled]);
+  const toggle = useCallback(() => { if (enabled) onOpenChange?.(!visible); }, [enabled, visible, onOpenChange]);
   const close = useCallback(({ restoreFocus = true } = {}) => {
-    setOpen(false);
-    setFocused(false);
+    onOpenChange?.(false);
     if (restoreFocus) (globalThis.requestAnimationFrame || setTimeout)(() => launcherRef.current?.focus?.());
-  }, []);
+  }, [onOpenChange]);
 
   return useMemo(() => ({
-    controller, enabled, open, actual, focusRequest, launcherRef, openPanel, toggle, close, focused, setFocused
-  }), [controller, enabled, open, actual, focusRequest, openPanel, toggle, close, focused]);
+    controller, enabled, open: visible, page, dockable, actual, focusRequest, requestedDraft, launcherRef, toggle, close, onDraftTaken, onPageChange
+  }), [controller, enabled, visible, page, dockable, actual, focusRequest, requestedDraft, toggle, close, onDraftTaken, onPageChange]);
 }
 
 const hasRunningGeneration = (state) => Object.keys(state.running).length > 0;
@@ -127,64 +116,54 @@ export function useAssistantState(controller) {
 }
 
 /**
- * Üst çubuktaki düğme. İmin küçük yıldızı arada bir (dikkat çekmeden) parlar;
- * panel kapalıyken yanıt sürüyorsa sürekli parlar. "Hareketi azalt" tercihinde
- * parlamanın yerini durağan bir nokta alır (CSS).
+ * Kenar çubuğundaki düğme. Yanıt sürerken im çalışır; Bilgin kapalıyken biten
+ * yanıtı görülene kadar "Yanıt hazır" bildirir. Yarıda kalan ya da durdurulan
+ * yanıt hazır sayılmaz.
  */
 export function RotaAssistantLauncher({ assistant }) {
   const { controller, open, toggle, launcherRef } = assistant;
-  // Yalnızca "yanıt sürüyor mu" değiştiğinde yeniden çizilir (her parçada değil).
+  // Yalnızca "yanıt sürüyor mu" ve biten yanıt sayısı değişince yeniden çizilir (her parçada değil).
   const readGenerating = () => hasRunningGeneration(controller.getState());
+  const readCompletions = () => controller.getState().completions;
   const generating = useSyncExternalStore(controller.subscribe, readGenerating, readGenerating);
+  const completions = useSyncExternalStore(controller.subscribe, readCompletions, readCompletions);
+  const [seen, setSeen] = useState(completions);
+  useEffect(() => { if (open) setSeen(completions); }, [open, completions]);
   if (assistant.enabled === false) return null;
+  const ready = !open && !generating && completions !== seen;
   return (
-    <button
-      ref={launcherRef}
-      type="button"
-      className={`topbar-tool rota-assistant-launcher${open ? ' is-open' : ''}${generating && !open ? ' is-generating' : ''}`}
-      aria-expanded={open}
-      aria-controls={open ? ROTA_ASSISTANT_PANEL_ID : undefined}
-      onClick={toggle}
-      title="Bilgin"
-    >
-      <AssistantMark />
-      <span className="topbar-tool-label rota-assistant-launcher-label">Bilgin</span>
-      {generating && !open && (
-        <>
-          <span className="rota-assistant-launcher-dot" aria-hidden="true" />
-          <span className="sr-only"> (yanıt hazırlanıyor)</span>
-        </>
-      )}
-    </button>
+    <>
+      <button
+        ref={launcherRef}
+        type="button"
+        className={`assistant-launcher rota-assistant-launcher${open ? ' is-open' : ''}${ready ? ' is-ready' : ''}`}
+        aria-expanded={open}
+        aria-controls={open ? ROTA_ASSISTANT_PANEL_ID : undefined}
+        aria-label={ready ? 'Bilgin, yanıt hazır' : generating && !open ? 'Bilgin, yanıt hazırlanıyor' : 'Bilgin'}
+        onClick={toggle}
+        title="Bilgin"
+      >
+        <AssistantMark size={20} working={generating && !open} />
+        <span className="assistant-launcher-label">{ready ? 'Yanıt hazır' : 'Bilgin'}</span>
+      </button>
+      <span className="sr-only" role="status">{ready ? 'Bilgin yanıtı hazır.' : ''}</span>
+    </>
   );
 }
 
-function useSheetLayout() {
-  const [sheet, setSheet] = useState(false);
-  useEffect(() => {
-    const media = globalThis.window?.matchMedia?.(ASSISTANT_SHEET_QUERY);
-    if (!media) return undefined;
-    const read = () => setSheet(media.matches);
-    read();
-    media.addEventListener?.('change', read);
-    return () => media.removeEventListener?.('change', read);
-  }, []);
-  return sheet;
-}
-
 /**
- * Dar ekranda ekran klavyesi açılınca görünür alan küçülür; sayfa yüksekliği
- * görünür alana eşitlenir ki yazma alanı klavyenin altında kalmasın.
+ * Ekran klavyesi düzen alanını küçültmeyen tarayıcılarda (iOS, Android) yazma
+ * alanının önüne gelir. Klavyenin örttüğü yükseklik ölçülür ve panel o kadar
+ * kısalır. Sayfa parmakla yakınlaştırıldığında ölçü klavyeyi göstermez.
  */
-function useVisualViewportFit(panelRef, enabled) {
+function useKeyboardInset(panelRef, enabled) {
   useEffect(() => {
     const viewport = globalThis.window?.visualViewport;
     const node = panelRef.current;
     if (!enabled || !viewport || !node) return undefined;
     const apply = () => {
-      const scale = appZoom();
-      node.style.setProperty('--assistant-sheet-h', `${viewport.height / scale}px`);
-      node.style.setProperty('--assistant-sheet-top', `${viewport.offsetTop / scale}px`);
+      const covered = viewport.scale > 1.01 ? 0 : globalThis.window.innerHeight - viewport.height - viewport.offsetTop;
+      node.style.setProperty('--assistant-keyboard', `${Math.max(0, Math.round(covered / appZoom()))}px`);
     };
     apply();
     viewport.addEventListener('resize', apply);
@@ -192,8 +171,7 @@ function useVisualViewportFit(panelRef, enabled) {
     return () => {
       viewport.removeEventListener('resize', apply);
       viewport.removeEventListener('scroll', apply);
-      node.style.removeProperty('--assistant-sheet-h');
-      node.style.removeProperty('--assistant-sheet-top');
+      node.style.removeProperty('--assistant-keyboard');
     };
   }, [panelRef, enabled]);
 }
@@ -235,6 +213,7 @@ function Welcome({ readiness, mode, source = null, onSuggest, recent, firstName 
   const dataAvailable = rotaSelected && dataReady;
   return (
     <div className="rota-assistant-welcome">
+      <AssistantMark size={72} />
       <h3>{welcomeGreeting(firstName)}</h3>
       <p className="rota-assistant-welcome-sub">Bugün neyi netleştirelim?</p>
       <p className="rota-assistant-scope">
@@ -270,13 +249,8 @@ function Welcome({ readiness, mode, source = null, onSuggest, recent, firstName 
 
 /** Panel. Kabukta her zaman monte edilir; kapalıyken hiçbir şey çizmez ama durumunu korur. */
 export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask, firstName = '' }) {
-  const { controller, open, actual, focusRequest, launcherRef, close } = assistant;
+  const { controller, open, page = false, dockable = true, actual, focusRequest, requestedDraft = '', launcherRef, close, onDraftTaken, onPageChange } = assistant;
   const state = useAssistantState(controller);
-  const sheet = useSheetLayout();
-  // Odak kipi yalnızca masaüstündedir; dar ekranda panel zaten tam ekran sayfadır.
-  const focused = Boolean(assistant.focused) && !sheet;
-  const setFocused = assistant.setFocused;
-  const modal = sheet || focused;
   const reducedMotion = useReducedMotion();
   const titleId = useId();
   const panelRef = useRef(null);
@@ -303,8 +277,13 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     else setHeldDrafts((currentHeld) => ({ ...currentHeld, [draftKey]: { key: draftKey, token: recoveredDraft.token, text: [currentHeld[draftKey]?.text, recoveredDraft.text].filter(Boolean).join('\n\n') } }));
   }, [draftKey, recoveredDraft]);
   const held = heldDrafts[draftKey] || null;
-  const restoreFocusEnabledRef = useRef(true);
-  useEffect(() => { if (open) restoreFocusEnabledRef.current = modal; }, [open, modal]);
+  // Aramadan gelen soru taslağa eklenir; yarım kalmış taslağın üzerine yazılmaz ve hiçbir şey gönderilmez.
+  useEffect(() => {
+    if (!open || !requestedDraft) return;
+    if (controller.getState().view === 'history') controller.setView('chat');
+    setDraftState({ key: draftKey, text: [draftTextRef.current, requestedDraft].filter(Boolean).join('\n\n') });
+    onDraftTaken?.();
+  }, [open, requestedDraft, draftKey, controller, onDraftTaken]);
   const taskOpenRequest = useRef(null);
   const [taskOpenFailed, setTaskOpenFailed] = useState(false);
   useLayoutEffect(() => {
@@ -331,28 +310,14 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     }
     if (!isCurrent()) return;
     if (!result?.ok) setTaskOpenFailed(true);
-    else if (panel.getAttribute('aria-modal') === 'true') {
-      // Görev seçildiyse kipli panel çekmeceye yer açar; taslak ve konuşma bellekte kalır.
-      restoreFocusEnabledRef.current = false;
-      close({ restoreFocus: false });
-    }
-  } : null }), [controller, draftKey, openEvidenceTask, close]);
+  } : null }), [controller, draftKey, openEvidenceTask]);
   const focusTargetRef = useMemo(() => ({
     get current() {
       return inputRef.current && !inputRef.current.disabled ? inputRef.current : failureRef.current || headingRef.current;
     }
   }), []);
 
-  // Esc odak kipinden çıkar; aynı paneldeki geçerli odak ve yazma konumu korunur.
-  // Kipli panel çekmece katmanında (`--z-drawer`) çizilir; tuzak önceliği de bu
-  // katmandır. Böylece dar ekrana geçişte etkinleşen panel, üstte açık duran
-  // kipli pencerenin (ör. bildirim penceresi) odağını ve Tab/Esc sahipliğini almaz.
-  // Kısayol engeli katmandan bağımsızdır: tam ekran panel açıkken komut paleti
-  // açılmaz; paletten seçilen görevin çekmecesi panelin arkasında kalırdı.
-  const exitFocus = useCallback(() => setFocused?.(false), [setFocused]);
-  useModalFocusTrap({ containerRef: panelRef, initialFocusRef: focusTargetRef, restoreFocusRef: launcherRef, restoreFocusEnabledRef,
-    onClose: focused ? exitFocus : close, enabled: open && modal, priority: 310, blocksCommandPalette: true });
-  useVisualViewportFit(panelRef, open && sheet);
+  useKeyboardInset(panelRef, open);
 
   // İlk açılışta yalnızca yerel taslağa izin ver. Kaynak ve gönderim hazırlık sonucunu bekler.
   // Geçmiş isteği oturumu reddettiğinde hazırlık yanıtı daha önce veya daha sonra gelebilir.
@@ -371,29 +336,35 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     if (!node && failureRef.current?.contains(globalThis.document?.activeElement)) pendingFocusRef.current = true;
     failureRef.current = node;
   }, []);
-  useEffect(() => { pendingFocusRef.current = open; }, [open, focusRequest]);
+  // Açma isteği odağı nerede olursa olsun yazma alanına çağırır; sonrasında kullanıcının taşıdığı odak geri alınmaz.
+  const claimFocusRef = useRef(false);
+  useEffect(() => {
+    pendingFocusRef.current = open;
+    claimFocusRef.current = open;
+  }, [open, focusRequest]);
   useEffect(() => {
     if (!open || !pendingFocusRef.current) return;
-    // Üstte açık bir kipli pencere klavyenin sahibiyse (panelin kendi tuzağı
-    // değilse) bekleyen odak iptal edilir; yazma alanı o pencerenin arkasında
-    // odak almaz. Etkin öge gövdede kalsa bile sahiplik tuzaklardan okunur.
+    // Üstte açık bir kipli pencere klavyenin sahibiyse bekleyen odak iptal
+    // edilir; yazma alanı o pencerenin arkasında odak almaz. Etkin öge gövdede
+    // kalsa bile sahiplik tuzaklardan okunur.
     if (keyboardOwnedElsewhere(panelRef.current)) {
       pendingFocusRef.current = false;
       return;
     }
     const focused = globalThis.document?.activeElement;
-    if (focused && focused !== globalThis.document?.body && focused !== launcherRef.current
+    if (!claimFocusRef.current && focused && focused !== globalThis.document?.body && focused !== launcherRef.current
       && !panelRef.current?.contains?.(focused)) {
       pendingFocusRef.current = false;
       return;
     }
+    claimFocusRef.current = false;
     const target = focusTargetRef.current;
     target?.focus?.();
     if ((target && (target === inputRef.current || composerAvailable)) || state.status === 'error' || (state.status === 'ready' && !state.readiness?.available) || !actual) pendingFocusRef.current = false;
   }, [open, focusRequest, focusTargetRef, composerAvailable, state.status, state.readiness, actual, launcherRef]);
 
   useEffect(() => {
-    if (!open || modal) return undefined;
+    if (!open || page) return undefined;
     const onKeyDown = (event) => {
       if (modalTrapDepth() > 0) return;
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
@@ -404,7 +375,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     };
     globalThis.window?.addEventListener?.('keydown', onKeyDown);
     return () => globalThis.window?.removeEventListener?.('keydown', onKeyDown);
-  }, [open, modal, close]);
+  }, [open, page, close]);
 
   if (!open) return null;
 
@@ -415,8 +386,6 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const generating = Boolean(running);
   const rotaData = rotaDataAvailability(readiness, state.mode);
   const historyView = ready && state.view === 'history';
-  // Karşılama (boş konuşma) durumu: yalnız bu durumda yedigen kesiti ve ortam ışığı çizilir.
-  const welcoming = !state.failure && (drafting || (ready && readiness?.available && !historyView && !active.loading && !active.failure && !active.turns.length));
   const canCompose = drafting || (ready && Boolean(readiness?.available) && !historyView && !active.failure);
   const copyDraft = actual && draft && !canCompose && !generating
     && (state.status === 'error' || (!historyView && (active.failure || (ready && !readiness?.available))));
@@ -438,7 +407,6 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
 
   const runAction = (action) => {
     if (action === 'settings') {
-      restoreFocusEnabledRef.current = false;
       close({ restoreFocus: false });
       onOpenSettings?.();
     } else if (action === 'new-conversation') {
@@ -513,6 +481,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     body = (
       <div className="rota-assistant-scroll">
         <div className="rota-assistant-welcome">
+          <AssistantMark size={72} />
           <h3>{welcomeGreeting(firstName)}</h3>
           <p className="rota-assistant-welcome-sub" role="status">
             <Spinner size={14} /> Bilgin hazırlanırken sorunuzu yazabilirsiniz.
@@ -602,23 +571,18 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   }
 
   return (
-    <aside
+    <div
       ref={panelRef}
       id={ROTA_ASSISTANT_PANEL_ID}
-      className={`rota-assistant${sheet ? ' is-sheet' : ''}${focused ? ' is-focused' : ''}${generating ? ' is-thinking' : ''}${welcoming ? ' is-welcome' : ''}`}
-      role={modal ? 'dialog' : 'complementary'}
-      aria-modal={modal ? 'true' : undefined}
+      className={`rota-assistant ${page ? 'is-page' : 'is-dock'}`}
+      role={page ? 'main' : 'complementary'}
       aria-labelledby={titleId}
     >
-      {welcoming && <HeptagonContour variant="assistant" className="rota-assistant-motif" />}
       <header className="rota-assistant-head">
-        <div className="rota-assistant-heading">
-          <h2 id={titleId} ref={headingRef} tabIndex={-1}>
-            <AssistantMark size={18} />
-            <BilginWordmark />
-          </h2>
-          {actual && <p className="rota-assistant-subtitle" title={title}>{title}</p>}
-        </div>
+        {!page && <AssistantMark size={20} />}
+        <h2 id={titleId} ref={headingRef} tabIndex={-1} title={actual ? title : undefined}>
+          {actual ? <><span className="sr-only">Bilgin: </span>{title}</> : 'Bilgin'}
+        </h2>
         <div className="rota-assistant-head-actions">
           {ready && (
             <button
@@ -643,21 +607,22 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
               <Icons.MessagePlus size={15} aria-hidden="true" />
             </button>
           )}
-          {!sheet && (
+          {dockable && (
             <button
               type="button"
-              className={`icon-btn rota-assistant-focus-toggle${focused ? ' is-active' : ''}`}
-              aria-pressed={focused}
-              aria-label="Odak görünümü"
-              title={focused ? 'Odak görünümünden çık (Esc)' : 'Odak görünümü'}
-              onClick={() => setFocused?.(!focused)}
+              className="icon-btn"
+              aria-label={page ? 'Yanda tut' : 'Tam sayfada aç'}
+              title={page ? 'Yanda tut' : 'Tam sayfada aç'}
+              onClick={() => onPageChange?.(!page)}
             >
-              {focused ? <Icons.Minimize size={15} aria-hidden="true" /> : <Icons.Maximize size={15} aria-hidden="true" />}
+              {page ? <Icons.PanelRight size={16} aria-hidden="true" /> : <Icons.Maximize size={15} aria-hidden="true" />}
             </button>
           )}
-          <button type="button" className="icon-btn" aria-label="Bilgin’i kapat" title={focused ? 'Kapat' : 'Kapat (Esc)'} onClick={() => close()}>
-            <Icons.Close size={15} aria-hidden="true" />
-          </button>
+          {(!page || !dockable) && (
+            <button type="button" className="icon-btn" aria-label="Bilgin’i kapat" title={page ? 'Kapat' : 'Kapat (Esc)'} onClick={() => close()}>
+              <Icons.Close size={15} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </header>
       <div className="rota-assistant-body">
@@ -723,6 +688,6 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
         />
       )}
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
-    </aside>
+    </div>
   );
 }

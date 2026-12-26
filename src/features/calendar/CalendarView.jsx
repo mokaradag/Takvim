@@ -70,7 +70,9 @@ export function CalendarView({ t = {}, setTweak, monthRef }) {
   }, [month]);
   useEffect(() => {
     const onKey = (event) => {
-      if (day || jumpOpen || event.defaultPrevented || event.target?.closest?.('.plan-views, .task-window, .anchored-popover')) return;
+      // Bilgin sayfası açıkken takvim gizlidir; dokta odak Bilgin'deyse ok tuşları onundur.
+      if (day || jumpOpen || event.defaultPrevented || scrollRef.current?.closest?.('[hidden]')
+        || event.target?.closest?.('.plan-views, .task-window, .anchored-popover, .rota-assistant')) return;
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
       if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
       restoreGrid.current = scrollRef.current?.contains(document.activeElement);

@@ -6,14 +6,15 @@ import { fileURLToPath } from 'node:url';
 // JSX modüllerini yükleyen ortak sınama düzeni.
 import './helpers/clientComponentHarness.mjs';
 
-// Bilgin'in görsel kimliği (im, tek çizgili ad, karşılama) ve uygulama
+// Bilgin'in görsel kimliği (yedi yüzlü taş, karşılama) ve uygulama
 // amblemi (kutusuz pusula) için sunum sözleşmesi. Yalnız kaynak ve stil
 // metni denetlenir; davranış ve veri akışı değişmez.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (relativePath) => fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
 
-const brand = read('src/features/ai/assistant/AssistantBrand.jsx');
+const mark = read('src/components/AssistantMark.jsx');
+const components = read('src/app/styles/components.css');
 const assistant = read('src/features/ai/assistant/RotaAssistant.jsx');
 const thread = read('src/features/ai/assistant/AssistantThread.jsx');
 const assistantCss = read('src/app/styles/assistant.css');
@@ -21,21 +22,29 @@ const logo = read('src/components/shell/AppLogo.jsx');
 const globals = read('src/app/globals.css');
 const favicon = read('src/lib/appFavicon.js');
 
-test('Bilgin adı çizim olarak gösterilir ama erişilebilir adı gerçek metin olarak kalır', () => {
-  assert.match(brand, /<svg viewBox="0 0 40 20" fill="none" focusable="false" aria-hidden="true">/);
-  assert.match(brand, /<span className="sr-only">Bilgin<\/span>/);
-  assert.match(brand, /<path key=\{d\} d=\{d\} pathLength="1" style=\{\{ '--stroke-i': index \}\} \/>/);
+test('Bilgin işareti kurumsal yedigenin yedi yüzüdür; tek yüzü turuncudur ve çizim ekran okuyucuya kapalıdır', async () => {
+  const { STONE_SIDES, stoneFacets } = await import('../src/components/assistantStone.js');
+  assert.equal(STONE_SIDES, 7);
+  const facets = stoneFacets({ outer: 11.4, inner: 3.9, gap: .4, corner: .32, node: 8.2 });
+  assert.equal(facets.length, 7);
+  assert.equal(new Set(facets.map(({ path }) => path)).size, 7);
+  for (const { path: line, node: [x, y], way } of facets) {
+    assert.match(line, /^M[^a-z]+Z$/, 'yüz kapalı bir yoldur');
+    const numbers = line.match(/-?\d+(\.\d+)?/g).map(Number);
+    assert.ok(numbers.every((value) => value >= 0 && value <= 24), 'yüz 24 birimlik alanın içindedir');
+    assert.ok(Math.abs(Math.hypot(x - 12, y - 12) - 8.2) < .02, 'noktalar aynı uzaklıktadır');
+    assert.ok(Math.abs(Math.hypot(...way) - 1) < .02);
+  }
+  assert.match(mark, /aria-hidden="true"\s+focusable="false"/);
+  assert.match(mark, /`assistant-mark-facet\$\{index \? '' : ' is-node'\}`/);
   // Çizim sabit yollardan oluşur; dışarıdan HTML veya SVG enjekte edilmez.
-  assert.doesNotMatch(brand + assistant + thread, /dangerouslySetInnerHTML/);
-  assert.match(assistant, /<h2[^>]*>[\s\S]*?<AssistantMark size=\{18\} \/>[\s\S]*?<BilginWordmark \/>/);
+  assert.doesNotMatch(mark + assistant + thread, /dangerouslySetInnerHTML/);
 });
 
-test('Bilgin imi parıltı simgesidir; yedigen yalnız kenardan giren dekoratif kontur olarak kullanılır', () => {
-  assert.match(brand, /<Icons\.Sparkles size=\{size\} \/>/);
-  assert.doesNotMatch(brand, /Heptagon/);
-  assert.match(assistant, /\{welcoming && <HeptagonContour variant="assistant" className="rota-assistant-motif" \/>\}/);
-  const ui = read('src/components/ui.jsx');
-  assert.match(ui, /assistant: \{ viewBox: '-150 120 150 155', aspect: 'xMaxYMin meet'/);
+test('işaret ada eşlik eder; erişilebilir ad gerçek metindir ve karşılamada arkasına çizim konmaz', () => {
+  assert.match(assistant, /<AssistantMark size=\{20\} working=\{generating && !open\} \/>\s*<span className="assistant-launcher-label">/);
+  assert.match(assistant, /<h2[^>]*>\s*\{actual \? <><span className="sr-only">Bilgin: <\/span>\{title\}<\/> : 'Bilgin'\}/);
+  assert.doesNotMatch(assistant, /HeptagonContour|Sparkles/);
 });
 
 test('karşılama ekranı kapsamı sessiz bir satırla bildirir ve önerileri düğme olarak sunar', () => {
@@ -48,20 +57,25 @@ test('karşılama ekranı kapsamı sessiz bir satırla bildirir ve önerileri d�
 });
 
 test('Bilgin canlandırmaları hareket tercihine ve uygulama içi "hareketi azalt" seçeneğine uyar', () => {
-  for (const selector of ['.rota-assistant *', '.rota-assistant-launcher *']) {
-    assert.ok(assistantCss.includes(`@media (prefers-reduced-motion: reduce) {\n  .rota-assistant,`), 'işletim sistemi tercihi');
-    assert.ok(assistantCss.includes(`body.reduce-motion ${selector}`), `uygulama tercihi: ${selector}`);
+  assert.ok(assistantCss.includes('@media (prefers-reduced-motion: reduce) {\n  .rota-assistant,'), 'işletim sistemi tercihi');
+  assert.ok(assistantCss.includes('body.reduce-motion .rota-assistant *'), 'uygulama tercihi');
+  assert.match(components, /body\.reduce-motion \.assistant-mark \* \{ animation: none !important; \}/);
+  assert.match(components, /@media \(prefers-reduced-motion: reduce\) \{\s*\.assistant-mark \* \{ animation: none !important; \}/);
+  // İşaret yalnız çalışırken döner: sonsuz canlandırma çalışma durumunun dışında tanımlanmaz.
+  for (const [, selector, body] of components.matchAll(/(\.assistant-mark[^{]*)\{([^}]*)\}/g)) {
+    if (/infinite/.test(body)) assert.match(selector, /\[data-state='working'\]/, selector);
   }
-  // Hareket kapalıyken ad tam çizili durur ve üretim durumu durağan noktayla gösterilir.
-  assert.match(assistantCss, /\.rota-assistant-wordmark path \{\s*stroke-dasharray: 1;\s*stroke-dashoffset: 0;/);
-  assert.match(assistantCss, /body\.reduce-motion \.rota-assistant-launcher\.is-generating \.rota-assistant-launcher-dot \{ display: block; \}/);
+  // Hareket kapalıyken çalışma durumu durağan yedi noktadır.
+  assert.match(components, /\[data-state='working'\] path \{ transform: scale\(0\);/);
+  assert.match(components, /\[data-state='working'\] circle \{ transform: none;/);
   // assistant.css sayısal z-index kullanmaz (katman sözleşmesi).
   assert.doesNotMatch(assistantCss, /z-index:\s*-?\d/);
 });
 
 test('Bilgin yüksek karşıtlık ve zorunlu renk kipinde sistem renklerine döner', () => {
+  assert.match(components, /@media \(forced-colors: active\) \{\s*\.assistant-mark \{ --mark-face: CanvasText; --mark-shade: Canvas; --mark-node: Highlight; \}/);
   const forced = assistantCss.slice(assistantCss.indexOf('@media (forced-colors: active) {'));
-  assert.match(forced, /\.rota-assistant-mark/);
+  assert.match(forced, /\.rota-assistant \{ background: Canvas; \}/);
   assert.match(forced, /GrayText/);
 });
 

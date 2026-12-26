@@ -74,7 +74,7 @@ test('tek alt satırdaki İlk/Önceki/Sonraki/Son ve uç sayfa kilitleri', () =>
 
 test('komut paleti plan görünümlerini adıyla bulur; yönetim sayfası yalnızca yöneticide görünür', () => {
   assert.deepEqual(navigationItems(navigationAccess()).map((item) => item.id), [
-    'ozet', 'veri', 'gantt', 'kanban', 'takvim', 'yapi', 'talepler', 'rapor', 'kisi', 'wbs', 'yardim', 'ayarlar'
+    'ozet', 'veri', 'gantt', 'kanban', 'takvim', 'yapi', 'talepler', 'rapor', 'kisi', 'wbs', 'ayarlar', 'yardim'
   ]);
   assert.ok(navigationItems(navigationAccess({ isSystemAdmin: true })).some((item) => item.id === 'sistem'));
   const listeners = new Map();
@@ -82,12 +82,13 @@ test('komut paleti plan görünümlerini adıyla bulur; yönetim sayfası yalnı
   const view = mountComponent(CommandPalette, { navItems: navigationItems(navigationAccess()), tasks: [], onClose() {}, onNavigate() {}, onSetTheme() {} });
   try {
     const search = findElement(view.output, (node) => node.type === 'input');
+    const result = () => findElement(view.output, (node) => node.props?.role === 'option');
     search.props.onChange({ target: { value: 'Gantt' } }); view.render();
-    assert.ok(findElement(view.output, (node) => node.type === 'button'));
+    assert.ok(result());
     search.props.onChange({ target: { value: 'Sistem Yönetimi' } }); view.render();
-    assert.equal(findElement(view.output, (node) => node.type === 'button'), null);
+    assert.equal(result(), null);
     search.props.onChange({ target: { value: 'Talepler' } }); view.render();
-    assert.ok(findElement(view.output, (node) => node.type === 'button'));
+    assert.ok(result());
   } finally { view.unmount(); delete globalThis.window; }
 });
 

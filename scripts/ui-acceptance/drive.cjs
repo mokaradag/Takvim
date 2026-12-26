@@ -39,7 +39,7 @@ async function setDetail(page, detail) {
 }
 
 async function openBilgin(page) {
-  if (!(await page.locator('.rota-assistant-input').isVisible().catch(() => false))) await page.locator('.rota-assistant-launcher').click();
+  if (!(await page.locator('.rota-assistant-input').isVisible().catch(() => false))) await page.locator('.assistant-launcher').click();
   await page.locator('.rota-assistant-input').waitFor({ state: 'visible', timeout: 15000 });
 }
 
@@ -152,11 +152,17 @@ function scriptedQuestions() {
   await page.getByRole('button', { name: /^Gerçek Sistem/ }).click();
   await page.getByRole('button', { name: 'Atla', exact: true }).click();
   await page.waitForTimeout(1500);
-  // İsteğe bağlı görünüm (Aşama G görsel kabulü): UI_THEME=light|dark tema (kenar çubuğundaki tema düğmesi; tema zaten istenense
+  // İsteğe bağlı görünüm (Aşama G görsel kabulü): UI_THEME=light|dark tema (hesap menüsündeki tema öğesi; tema zaten istenense
   // dokunulmaz), UI_VIEWPORT=mobile dar görünüm (390×844). Ayarlar geniş görünümde değiştirilir; turlar ve ekran görüntüsü istenen görünümdedir.
   const narrow = process.env.UI_VIEWPORT === 'mobile' ? { width: 390, height: 844 } : null;
   const toggle = { dark: 'Koyu temaya geç', light: 'Açık temaya geç' }[process.env.UI_THEME];
-  if (toggle && await page.getByTitle(toggle).first().isVisible().catch(() => false)) { await page.getByTitle(toggle).first().click(); await page.waitForTimeout(400); }
+  if (toggle) {
+    const account = page.locator('.sidebar .user-chip');
+    await account.click();
+    const item = page.getByRole('menuitem', { name: toggle, exact: true });
+    await (await item.isVisible().catch(() => false) ? item : account).click();
+    await page.waitForTimeout(400);
+  }
   if (toggle && !(await page.locator('body').getAttribute('class') || '').split(/\s+/).includes(`theme-${process.env.UI_THEME}`)) throw new Error(`istenen tema uygulanmadı: ${process.env.UI_THEME}`);
   let currentDetail = null;
   for (const [conversationIndex, conversation] of scenario.conversations.entries()) {

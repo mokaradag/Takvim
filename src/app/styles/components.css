@@ -992,6 +992,66 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   color: var(--status-overdue-ink);
 }
 
+/* ── Bilgin işareti ─────────────────────────────────────────── */
+/* Yedi yüzlü taş (AssistantMark.jsx). Yüzlerin tonu aydınlık ve gölge renginin
+   karışımıdır; bir yüz marka turuncusudur. Turuncu yalnız bu yüzdedir, metinde
+   kullanılmaz. Hareket yalnız Bilgin çalışırken sürer. */
+.assistant-mark {
+  --mark-face: #0a3fa8;
+  --mark-shade: #9db5ec;
+  /* Marka turuncusunun, üzerine gelinen satırda da 3:1 ayrılan koyusu. */
+  --mark-node: #ee4a12;
+  --mark-step: 1.3s;
+  display: inline-block;
+  flex: none;
+  overflow: visible;
+}
+.theme-dark .assistant-mark { --mark-face: #b5ceff; --mark-shade: #2a4688; --mark-node: #ff6b3a; }
+/* Kenar çubuğu iki temada da koyu adadır. */
+.sidebar .assistant-mark { --mark-face: #cfdeff; --mark-shade: #3f62b3; --mark-node: #ff6b3a; }
+
+.assistant-mark :is(g, path, circle) { transform-box: view-box; transform-origin: 12px 12px; }
+.assistant-mark-stone { transform: rotate(calc(var(--turn) * 360deg / 7)); }
+.assistant-mark-facet path { fill: color-mix(in srgb, var(--mark-face) calc(var(--tone) * 100%), var(--mark-shade)); }
+.assistant-mark-facet circle { fill: var(--mark-face); transform: scale(0); }
+.assistant-mark-facet.is-node :is(path, circle) { fill: var(--mark-node); }
+.assistant-mark-facet :is(path, circle) { transform-origin: var(--cx) var(--cy); }
+
+/* Çalışma: yüzler noktaya iner; noktalar her adımda toplanıp bir köşe döner.
+   Dıştaki kesikli dönüş ile içteki yumuşak adım birlikte kesintisiz tek harekettir. */
+.assistant-mark[data-state='working'] path { transform: scale(0); animation: assistant-mark-shrink .4s cubic-bezier(.4, 0, .2, 1); }
+.assistant-mark[data-state='working'] circle { transform: none; animation: assistant-mark-grow .5s calc(var(--i) * .03s) cubic-bezier(.2, .9, .25, 1) backwards; }
+.assistant-mark[data-state='working'] .assistant-mark-stone { animation: assistant-mark-corners calc(var(--mark-step) * 7) steps(7) infinite; }
+.assistant-mark[data-state='working'] .assistant-mark-spin { animation: assistant-mark-corner var(--mark-step) infinite; }
+.assistant-mark[data-state='working'] .assistant-mark-facet { animation: assistant-mark-gather var(--mark-step) cubic-bezier(.45, 0, .25, 1) infinite; }
+/* Yanıt bitti: noktalar kaldıkları yönde yeniden taşa açılır. */
+.assistant-mark[data-state='done'] path { animation: assistant-mark-grow .5s calc(var(--i) * .03s) cubic-bezier(.2, .9, .25, 1) backwards; }
+.assistant-mark[data-state='done'] circle { animation: assistant-mark-shrink .4s cubic-bezier(.4, 0, .2, 1); }
+
+@keyframes assistant-mark-shrink { from { transform: none; } to { transform: scale(0); } }
+@keyframes assistant-mark-grow { from { transform: scale(0); } to { transform: none; } }
+@keyframes assistant-mark-corners { to { rotate: 360deg; } }
+
+@keyframes assistant-mark-corner {
+  from { transform: none; animation-timing-function: cubic-bezier(.62, 0, .16, 1); }
+  74%, to { transform: rotate(51.4286deg); }
+}
+
+@keyframes assistant-mark-gather {
+  0%, 84%, 100% { transform: none; }
+  38% { transform: translate(calc(var(--x) * -3.5), calc(var(--y) * -3.5)); }
+}
+
+body.reduce-motion .assistant-mark * { animation: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-mark * { animation: none !important; }
+}
+
+@media (forced-colors: active) {
+  .assistant-mark { --mark-face: CanvasText; --mark-shade: Canvas; --mark-node: Highlight; }
+}
+
 /* ── Bağlı açılır panel ve eylem menüsü ─────────────────────── */
 .anchored-popover {
   position: fixed;
@@ -1035,6 +1095,7 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
 .action-menu small { display: block; color: var(--text-dim); font-size: 12px; }
 .action-menu kbd { color: var(--text-dim); font: inherit; font-size: 12px; }
 .action-menu button:is(:hover, :focus-visible):not([aria-disabled="true"]) { background: var(--bg-hover); }
+.action-menu button[aria-current] { background: var(--accent-soft); font-weight: 600; }
 .action-menu button:focus-visible { outline-offset: -2px; }
 .action-menu button[aria-disabled="true"],
 .action-menu button[aria-disabled="true"] > svg { color: var(--text-dim); cursor: default; }
@@ -1045,6 +1106,14 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   margin: 5px 4px;
   border: 0;
   border-top: 1px solid var(--border);
+}
+
+.action-menu-note {
+  margin: 5px 4px 0;
+  padding: 7px 5px 3px;
+  border-top: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 12px;
 }
 
 .reduce-motion .anchored-popover { animation: none; }

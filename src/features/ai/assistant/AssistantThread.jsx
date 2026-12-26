@@ -3,7 +3,7 @@ import { assistantMarkdownText } from './assistantMarkdown.js';
 import { useEffect, useRef, useState } from 'react';
 import { Icons } from '../../../components/icons';
 import { ASSISTANT_MODES, assistantModeLabel } from '../../../domain/ai/assistantContract.js';
-import { AssistantMark } from './AssistantBrand.jsx';
+import { AssistantMark } from '../../../components/AssistantMark.jsx';
 import { AssistantMarkdown } from './AssistantMarkdown.jsx';
 import { copyTextToClipboard, followState } from './assistantInteraction.js';
 import {
@@ -147,7 +147,7 @@ function AnswerEvidence({ evidence }) {
 /**
  * Yanıtın üstündeki künye satırı: im, ad ve yanıtın dayanağı. Yalnız görseldir
  * (ekran okuyucu için "Bilgin:" öneki ve kaynak listesi zaten vardır); yanıt
- * hazırlanırken imin küçük yıldızı parlar (CSS).
+ * hazırlanırken im çalışır.
  */
 function AnswerTrail({ answer, active }) {
   // Kabul olayı Rota yoluna yönlendirmeyi bildirir. Dayanak, tamamlanan
@@ -157,8 +157,8 @@ function AnswerTrail({ answer, active }) {
   const sources = grounded ? evidenceSummaryLabel(answer.evidence) : '';
   const basis = grounded ? 'Rota verisi' : settled && answer.finishReason === 'general' ? 'Genel sohbet' : '';
   return (
-    <div className={`rota-assistant-trail${active ? ' is-active' : ''}`} aria-hidden="true">
-      <AssistantMark size={14} />
+    <div className="rota-assistant-trail" aria-hidden="true">
+      <AssistantMark size={18} working={active} />
       <b>Bilgin</b>
       {[basis, sources].filter(Boolean).map((part) => <span key={part}>· {part}</span>)}
     </div>
