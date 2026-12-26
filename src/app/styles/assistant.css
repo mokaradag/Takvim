@@ -471,26 +471,48 @@
 }
 
 @container rota-assistant (max-width: 640px) {
-  .rota-assistant-welcome { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .rota-assistant-welcome > .assistant-mark { justify-self: start; width: 88px; height: 88px; margin-block: 4px 12px; }
+  .rota-assistant-welcome {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .rota-assistant-welcome > .assistant-mark {
+    justify-self: start;
+    width: 88px;
+    height: 88px;
+    margin-block: 4px 12px;
+  }
   .rota-assistant-welcome h3 { font-size: 24px; }
-  .rota-week { max-width: 300px; margin-inline: auto; }
-  .rota-assistant-suggestions { margin-top: 8px; padding-bottom: 16px; }
+  .rota-week {
+    max-width: 300px;
+    margin-inline: auto;
+  }
+  .rota-assistant-suggestions {
+    margin-top: 8px;
+    padding-bottom: 16px;
+  }
 }
+
 /* Alçak pencerede taş küçülür ki yazma alanı ilk bakışta görünsün. */
 @media (max-height: 800px) {
   .rota-assistant-welcome { padding-block: 0 8px; }
   .rota-assistant-welcome > .assistant-mark { margin-block: 30px; }
   .rota-week { max-height: max(220px, calc(var(--app-viewport-h, 100vh) * .34)); }
-  .rota-assistant-suggestions { margin-top: 8px; padding-bottom: 12px; }
+  .rota-assistant-suggestions {
+    margin-top: 8px;
+    padding-bottom: 12px;
+  }
 }
+
 /* Yatay telefonda taş metnin yanına geçer; küçülen çizimde yazılar okunur boyda kalır. */
 @media (height <= 520px) {
   @container rota-assistant (width >= 580px) {
-  .rota-assistant-welcome { grid-template-columns: minmax(0, 1fr) 230px; gap: 12px; }
-  .rota-week { max-height: 176px; }
-  .rota-week-count { font-size: 21px; }
-  .rota-week-label { font-size: 18px; }
+    .rota-assistant-welcome {
+      grid-template-columns: minmax(0, 1fr) 230px;
+      gap: 12px;
+    }
+    .rota-week { max-height: 176px; }
+    .rota-week-count { font-size: 21px; }
+    .rota-week-label { font-size: 18px; }
   }
 }
 
