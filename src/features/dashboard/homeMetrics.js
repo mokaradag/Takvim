@@ -19,7 +19,7 @@ import { assigneeKey, personIndexes, taskAssigneeEntries } from './workloadProje
 
 export const isOpen = (task) => task.status !== 'done';
 export const isLate = (task, today) => isOpen(task) && Boolean(task.targetFinish) && diffDays(task.targetFinish, today) < 0;
-const isMilestone = (task) => Boolean(task.milestone || task.isMilestone);
+export const isMilestone = (task) => Boolean(task.milestone || task.isMilestone);
 export const percent = taskCompletionRate;
 const byText = (left, right) => String(left).localeCompare(String(right), 'tr');
 

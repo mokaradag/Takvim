@@ -121,7 +121,7 @@ for (const code of ['SESSION_REQUIRED', 'UNAUTHORIZED']) {
     assert.equal(copy?.value, 'Haftalık özet');
     copy.select();
     assert.equal(copy.selectionEnd, copy.value.length);
-    assert.equal(host.querySelector('form, [aria-label="Geçmiş konuşmalar"], .rota-assistant-source'), null);
+    assert.equal(host.querySelector('form, .rota-assistant-title, .rota-composer-options'), null);
     assert.equal(controller.send('deneme').ok, false);
     assert.deepEqual(sent, []);
     act(() => controller.dispose());
@@ -155,7 +155,7 @@ for (const first of [false, true]) {
     await succeed();
     if (!first) await act(async () => rejectSession());
     assert.equal(host.querySelector('textarea[readonly]')?.value, 'Haftalık özet');
-    assert.equal(host.querySelector('form, [aria-label="Geçmiş konuşmalar"], .rota-assistant-source'), null);
+    assert.equal(host.querySelector('form, .rota-assistant-title, .rota-composer-options'), null);
     assert.equal(controller.send('deneme').ok, false);
     assert.deepEqual(sent, []);
   });
@@ -170,12 +170,16 @@ test('geçici hazırlık hatası daha önce reddedilen oturumu yeniden açmaz', 
   assert.equal(controller.canSend(), false);
 });
 
-test('geçmiş görünümünde oturum reddedilirse etkin taslak kopyalanır', async t => {
+const openHistory = (host) => click(host.querySelector('.rota-assistant-title'));
+
+test('geçmiş açıkken oturum reddedilirse liste kapanır ve etkin taslak kopyalanır', async t => {
   const list = Promise.withResolvers();
   const { host, succeed, controller } = panelFor(t, false, list.promise);
   await succeed();
-  click(button('Geçmiş konuşmalar', host));
+  openHistory(host);
+  assert.ok(document.querySelector('.rota-assistant-picker'));
   await act(async () => list.resolve({ ok: false, code: 'SESSION_REQUIRED' }));
+  assert.equal(document.querySelector('.rota-assistant-picker'), null);
   assert.equal(host.querySelector('textarea[readonly]').value, 'Haftalık özet');
   assert.equal(controller.canSend(), false);
 });
@@ -186,7 +190,8 @@ for (const code of ['SESSION_REQUIRED', 'DATABASE_UNAVAILABLE']) {
   test(`kayıtlı konuşma açılırken ${code} aktarılmış taslağı göndermeden korur`, async t => {
     const { host, succeed, controller } = panelFor(t, false, history, { ok: false, code });
     await succeed();
-    click(host.querySelector('.rota-assistant-history-title'));
+    openHistory(host);
+    click(document.querySelector('.rota-assistant-history-open'));
     await act(async () => {});
     assert.equal(host.querySelector('textarea[readonly]').value, 'Haftalık özet');
     assert.equal(controller.canSend(), false);
@@ -221,7 +226,8 @@ test('konuşma içindeki gönder düğmesinden uyarıya ve ayarlar eyleminden ya
 test('silinmiş kaydın uyarısından yeni konuşmaya geçince ilk taslak bir kez taşınır', async t => {
   const { host, succeed, sent } = panelFor(t, false, history, { ok: false, code: 'NOT_FOUND' });
   await succeed();
-  click(host.querySelector('.rota-assistant-history-title'));
+  openHistory(host);
+  click(document.querySelector('.rota-assistant-history-open'));
   await act(async () => {});
   click(button('Yeni konuşma başlat', host.querySelector('.rota-assistant-notice')));
   assert.equal(host.querySelector('textarea:not([readonly])').value, 'Haftalık özet');

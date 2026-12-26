@@ -4,7 +4,7 @@ export const ASSISTANT_PLACES = [
   { id: 'yan', label: 'Yanda' }
 ];
 
-/** Doka yer olmayan ekran: telefon ve aynı darlıktaki pencere. assistant.css aynı sorguyu kullanır. */
+/** Doka yer olmayan ekran: telefon ve aynı darlıktaki pencere. Burada Bilgin her zaman tam sayfadır. */
 export const ASSISTANT_PAGE_ONLY_QUERY = '(max-width: 760px)';
 
 /** Bilinmeyen tercih tam sayfaya döner. */

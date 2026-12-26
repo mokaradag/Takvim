@@ -208,29 +208,32 @@ test('kipli kart Tab sınırında pencereye döner ve ilk Esc yalnız kartı kap
     act(() => trigger.focus());
     key('Enter', trigger);
     const chips = cardNode().querySelector('ul.ice-chips');
-    const rows = [...cardNode().querySelectorAll('button')];
+    const rows = [...cardNode().querySelectorAll('.rich-tip-body button')];
     assert.ok(chips, 'sorumlu listesi odaklanabilir olmalı');
-    assert.equal(document.activeElement, rows[0]);
+    assert.ok(document.activeElement === rows[0], 'odak Kapat düğmesine değil ilk görev satırına taşınır');
     assert.equal(key('Tab', rows[0]).defaultPrevented, false);
     assert.equal(key('Tab', rows[0], { shiftKey: true }).defaultPrevented, false);
     act(() => chips.focus());
     assert.equal(key('Tab', chips, { shiftKey: true }).defaultPrevented, false);
     const body = cardNode().querySelector('[role=region]');
-    assert.ok(body, 'kaydırma gövdesi ilk klavye durağı olmalı');
+    assert.ok(body, 'kaydırma gövdesi klavye durağı olmalı');
     act(() => body.focus());
-    assert.equal(key('Tab', body, { shiftKey: true }).defaultPrevented, true);
+    assert.equal(key('Tab', body, { shiftKey: true }).defaultPrevented, false, 'gövdeden önce Kapat düğmesi vardır');
+    act(() => cardNode().querySelector('.rich-tip-close').focus());
+    assert.equal(key('Tab', document.activeElement, { shiftKey: true }).defaultPrevented, true);
     assert.ok(document.activeElement === trigger, 'odak kart tetikleyicisine dönmeli');
     assert.equal(cardNode(), null);
     key('Enter', trigger);
-    assert.equal(key('Tab', cardNode().querySelectorAll('button')[2]).defaultPrevented, false);
-    act(() => cardNode().querySelectorAll('button')[2].focus());
+    const lastRow = [...cardNode().querySelectorAll('button')].at(-1);
+    assert.equal(key('Tab', lastRow).defaultPrevented, false);
+    act(() => lastRow.focus());
     assert.equal(key('Tab').defaultPrevented, false, 'tarayıcı tetikleyicinin ardından devam eder');
-    assert.equal(document.activeElement, trigger);
+    assert.ok(document.activeElement === trigger);
     assert.equal(cardNode(), null);
     key('Enter', trigger);
     key('Escape');
     assert.equal(cardNode(), null);
-    assert.equal(document.activeElement, trigger);
+    assert.ok(document.activeElement === trigger);
     assert.equal(closed, 0);
     key('Escape');
     assert.equal(closed, 1);
@@ -305,13 +308,13 @@ test('aynı adlı görevler görünür bağlamla ayırt edilir ve doğru görev 
   const view = mountDom(Harness, { shownCard, receivedAt: Date.now(), openTask: (id) => opened.push(id) });
   const trigger = view.host.querySelector('.ice-ref');
   click(trigger);
-  const rows = [...cardNode().querySelectorAll('button')];
+  const rows = [...cardNode().querySelectorAll('.rich-tip-body button')];
   assert.match(cardNode().textContent, /Kişi listesi kısmi önizlemedir/);
   assert.match(rows[0].getAttribute('aria-label'), /Birinci proje.*1 sorumlu gösterilemiyor.*1 sorumlunun dizin kaydı çözülemedi/);
   assert.match(rows[1].getAttribute('aria-label'), /İkinci proje.*Diğer görünür adlar listelenmiyor.*Termin/);
   click(rows[0]);
   click(trigger);
-  click(cardNode().querySelectorAll('button')[1]);
+  click(cardNode().querySelectorAll('.rich-tip-body button')[1]);
   assert.deepEqual(opened, [taskId(1), taskId(2)]);
   view.unmount();
 });
@@ -353,7 +356,7 @@ test('fareyle sabitlenen kart tetikleyiciden başka öğeye odak gidince kapanı
   }
 });
 
-test('salt okunur kartın kaydırma gövdesi odaklanır ve ters Tab ile tetikleyiciye dönülür', () => {
+test('salt okunur kartın kaydırma gövdesi odaklanır; ters Tab Kapat düğmesinden tetikleyiciye döner', () => {
   const singleCard = normalizeEvidenceCards({
     v: EVIDENCE_CARD_VERSION,
     cards: [{ id: 'c1', kind: 'task', title: 'Tekil görev', tone: 'neutral', generatedAt: '2026-11-27T08:00:00.000Z',
@@ -380,9 +383,15 @@ test('salt okunur kartın kaydırma gövdesi odaklanır ve ters Tab ile tetikley
     assert.equal(dialog.getAttribute('tabindex'), '-1');
     const body = dialog.querySelector('[role=region]');
     assert.ok(body && document.activeElement === body, 'odak kaydırma gövdesine yerleşmeli');
-    assert.equal(key('Tab', body, { shiftKey: true }).defaultPrevented, true);
+    assert.equal(key('Tab', body, { shiftKey: true }).defaultPrevented, false);
+    act(() => dialog.querySelector('.rich-tip-close').focus());
+    assert.equal(key('Tab', document.activeElement, { shiftKey: true }).defaultPrevented, true);
     assert.equal(cardNode(), null);
-    assert.equal(document.activeElement, trigger);
+    assert.ok(document.activeElement === trigger);
+    key('Enter', trigger);
+    click(cardNode().querySelector('.rich-tip-close'));
+    assert.equal(cardNode(), null, 'Kapat düğmesi kartı kapatır');
+    assert.ok(document.activeElement === trigger, 'odak tetikleyiciye döner');
   } finally {
     view.unmount();
   }

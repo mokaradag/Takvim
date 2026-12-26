@@ -178,9 +178,9 @@ test('sayısız kapsam notu yalnızca kendi doğrulanmış kaynağını klavyeyl
   const evidence = [{ id: 'R1', label: 'Hareket kapsamı', generatedAt: '2026-09-30T00:00:00Z' }];
   const render = rotaData => renderToStaticMarkup(createElement(AssistantMarkdown, { text, evidence, rotaData }));
   const html = render(true);
-  assert.match(html, /<sup[^>]*tabindex="0"/i);
+  assert.match(html, /<span[^>]*class="assistant-md-cite"[^>]*tabindex="0"[^>]*aria-label="Kaynak 1: Hareket kapsamı"/i);
   assert.ok(html.includes('【R2】'));
-  assert.doesNotMatch(render(false), /<sup[^>]*tabindex="0"/i);
+  assert.doesNotMatch(render(false), /tabindex="0"/i);
 });
 
 test('tek sıralama bulgusu sabit tabloyla yeni düzen çağrısı olmadan ve kanıtıyla sunulur', async t => {

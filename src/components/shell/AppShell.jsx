@@ -592,6 +592,7 @@ export default function AppShell() {
               onPageChange={changeAssistantPage}
               onOpenSettings={() => navigate('ayarlar')}
               answerDetail={t.assistantDetail}
+              homeFocus={t.homeFocus}
             />
           )}
         </div>

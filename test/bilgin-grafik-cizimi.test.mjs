@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act } from 'react';
-import { key, mountDom } from './helpers/clientDomHarness.mjs';
+import { click, key, mountDom } from './helpers/clientDomHarness.mjs';
 import { answerChartText, normalizeAnswerChart } from '../src/domain/ai/answerChart.js';
 import { pointerSentence } from '../src/domain/ai/groundedPropositions.js';
-import { scheduleGeometry, seriesGeometry } from '../src/features/ai/assistant/grafikGeometrisi.js';
+import { axisLabels, axisTicks, scheduleGeometry, seriesGeometry, spreadLabels } from '../src/features/ai/assistant/grafikGeometrisi.js';
 import { donutSlicePath } from '../src/components/charts/donutGeometry.js';
 
 const { AnswerChart } = await import('../src/features/ai/assistant/AnswerChart.jsx');
@@ -29,7 +29,9 @@ test('yüzde yığınları ham sayıları ve payları korur, boş satırda pay �
       assert.equal(rows[i].getAttribute('aria-label'), `${items[i].label}: Açık ${a}, Biten ${b}`);
       assert.equal(copy.split('\n')[i + 2], `${items[i].label}\t${a}\t${b}`);
     }
-    assert.equal(rows[2].querySelector('.assistant-chart-stack').style.getPropertyValue('--chart-ratio'), '0');
+    assert.equal(rows[2].querySelector('.assistant-chart-stack'), null, 'boş grupta çubuk çizilmez');
+    assert.equal(rows[2].querySelector('.assistant-chart-value').textContent, '0 (—)');
+    assert.equal(rows[1].querySelectorAll('.assistant-chart-stack-part').length, 1, 'sıfır değer ince bir dilim gibi görünmez');
     assert.equal(normalizeAnswerChart({ ...spec, items: items.map(item => ({ ...item, values: [0, 0] })) }), null);
     assert.match(answerChartText({ ...spec, locale: 'en' }), /19,999 \(<100%\)\t1 \(0.005%\)/);
     assert.doesNotMatch(answerChartText({ ...spec, type: 'stacked' }), /%/);
@@ -49,12 +51,88 @@ test('tek pozitif pay tam pasta olur ve küçük pasta diliminden ayırıcı aç
 test('Gantt başlangıç ve bitişi kapsar, tek günlük işi tam gün gösterir', t => {
   const first = '2026-01-01', last = '2026-01-02';
   const items = [[first, first], [first, last], [last, last]].map(([start, date], i) => ({ label: String(i), start, date }));
-  assert.deepEqual(scheduleGeometry(items), [{ left: 0, width: 50 }, { left: 0, width: 100 }, { left: 50, width: 50 }]);
+  assert.deepEqual(scheduleGeometry(items).spans, [{ left: 0, width: 50 }, { left: 0, width: 100 }, { left: 50, width: 50 }]);
   const gantt = draw(t, { ...base, type: 'gantt', locale: 'en', items: [items[0]] });
-  assert.equal(gantt.querySelector('.assistant-chart-gantt .assistant-chart-span').style.width, '100%');
-  assert.equal(gantt.querySelector('.assistant-chart-meta').textContent, '1 value · Source R1');
+  assert.equal(gantt.querySelector('.assistant-chart-dates .assistant-chart-span').style.width, '100%');
+  assert.equal(gantt.querySelector('.assistant-chart-meta').textContent, '1 value · Source 1');
   const milestone = draw(t, { ...base, type: 'milestone', locale: 'en', items: [{ label: 'A', date: last }] });
-  assert.equal(milestone.querySelector('.assistant-chart-meta').textContent, '1 value · Source R1');
+  assert.equal(milestone.querySelector('.assistant-chart-meta').textContent, '1 value · Source 1');
+});
+
+test('bugün çizgisi yalnız takvim bugüne yakınsa ölçeğe girer', () => {
+  const plan = [{ start: '2026-03-01', date: '2026-03-10' }];
+  const inside = scheduleGeometry(plan, '2026-03-05');
+  assert.deepEqual(inside.spans, [{ left: 0, width: 100 }]);
+  assert.ok(Math.abs(inside.today - 45) < 1e-9, 'günün ortası gösterilir');
+  const soon = scheduleGeometry(plan, '2026-03-15');
+  assert.ok(soon.spans[0].width < 100 && soon.today > soon.spans[0].width && soon.today < 100);
+  assert.equal(scheduleGeometry(plan, '2027-03-05').today, null, 'uzak bugün takvimi sıkıştırmaz');
+  assert.deepEqual(scheduleGeometry(plan, '2027-03-05').spans, [{ left: 0, width: 100 }]);
+  assert.equal(scheduleGeometry(plan).today, null);
+});
+
+test('eksen kılavuzları sıfırdan başlar, en büyük değeri kapsar ve sayımlarda kesir üretmez', () => {
+  assert.deepEqual(axisTicks(12), [0, 5, 10, 15]);
+  assert.deepEqual(axisTicks(1, true), [0, 1]);
+  assert.deepEqual(axisTicks(7, true), [0, 5, 10]);
+  for (const max of [0.3, 1, 2, 3, 9, 10, 33, 99, 100, 101, 20000, 1234567]) {
+    const ticks = axisTicks(max, max >= 1);
+    assert.equal(ticks[0], 0);
+    assert.ok(ticks.at(-1) >= max - 1e-9 && ticks.at(-2) < max, `${max}: ${ticks}`);
+    assert.ok(ticks.length <= 5, `${max}: ${ticks}`);
+    if (max >= 1) assert.ok(ticks.every(Number.isInteger), `${max}: ${ticks}`);
+  }
+});
+
+test('çizgi sonu etiketleri sıralarını korur, birbirine binmez ve alanda kalır', () => {
+  assert.deepEqual(spreadLabels([20, 120], 30, 10, 150), [20, 120]);
+  for (const positions of [[50, 50, 50], [148, 149, 150], [10, 11, 12], [90, 40, 91]]) {
+    const placed = spreadLabels(positions, 32, 10, 150);
+    const sorted = [...placed].sort((a, b) => a - b);
+    assert.ok(sorted.every((y, i) => !i || y - sorted[i - 1] >= 32 - 1e-9), `${placed}`);
+    assert.ok(sorted[0] >= 10 - 1e-9 && sorted.at(-1) <= 150 + 1e-9, `${placed}`);
+    positions.forEach((a, i) => positions.forEach((b, j) => { if (a < b) assert.ok(placed[i] < placed[j]); }));
+  }
+});
+
+test('dönem adları üst üste binmeden seyrelir; ilk ve son dönem her zaman yazılır', () => {
+  const labels = Array.from({ length: 24 }, (_, i) => `${i + 1}. hafta`);
+  const positions = labels.map((_, i) => 20 + i * 14);
+  const measure = (text) => text.length * 6;
+  const shown = axisLabels(labels, positions, { min: 0, max: 360, measure });
+  assert.equal(shown[0].index, 0);
+  assert.equal(shown.at(-1).index, 23);
+  assert.ok(shown.length > 2 && shown.length < 24);
+  assert.ok(shown.every((item, i) => !i || item.left - shown[i - 1].right >= 12));
+  assert.ok(shown.every((item) => item.left >= 0 && item.right <= 360));
+  const long = axisLabels(['29–31 Ekim 2026 (kısmi)', '1–3 Aralık 2026 (kısmi)'], [20, 180], { min: 0, max: 200, measure });
+  assert.deepEqual(long.map((item) => item.index), [0, 1]);
+  assert.ok(long[0].right <= long[1].left, 'sığmayan iki uç yarıya kısalır');
+  assert.equal(axisLabels(['Tek'], [100], { min: 0, max: 200, measure }).length, 1);
+});
+
+test('gecikme anlatan seri her türde aynı renktedir; öteki seriler sıra rengini korur', t => {
+  const items = ['A', 'B', 'C'].map((label) => ({ label, values: [2, 3, 4] }));
+  for (const type of ['stacked', 'stackedColumn', 'multiLine']) {
+    const host = draw(t, { ...base, type, items, series: ['Açık', 'Gecikmiş', 'Biten'] });
+    const swatches = [...host.querySelectorAll('.assistant-chart-series-legend .assistant-chart-swatch, svg g[class*="assistant-chart-series"]')].slice(0, 3);
+    assert.ok(swatches[1].getAttribute('class').includes('assistant-chart-series-late'), type);
+    assert.ok(!swatches[0].getAttribute('class').includes('series-late'), type);
+  }
+  const plain = draw(t, { ...base, type: 'stacked', items: items.map((item) => ({ ...item, values: item.values.slice(1) })), series: ['Gecikmemiş', 'Zamanında'] });
+  assert.equal(plain.querySelector('.assistant-chart-series-late'), null, 'olumsuzu gecikme değildir');
+});
+
+test('zaman serisinin değer tablosu kapalı başlar, her dönemi ve değeri taşır', t => {
+  const items = Array.from({ length: 24 }, (_, i) => ({ label: `${i + 1}. hafta`, value: i }));
+  const host = draw(t, { ...base, type: 'line', items });
+  const table = host.querySelector('.assistant-chart-data');
+  assert.equal(table.tagName, 'DETAILS');
+  assert.equal(table.open, false);
+  assert.equal(table.querySelector('summary').textContent, 'Değer tablosu');
+  assert.equal(table.querySelectorAll('.assistant-chart-measures[role]').length, 24);
+  assert.equal(host.querySelectorAll('.assistant-chart-dot').length, 1, 'sık dizide yalnız son dönem işaretlenir');
+  assert.equal(host.querySelectorAll('.assistant-chart-hit').length, 24);
 });
 
 test('plan ve gerçekleşen sayaçları yalnız bitiş gününde değişir, tek gün yalnız nokta üretir', t => {
@@ -92,18 +170,18 @@ test('sıfır alanlı balonlarda fare vurgusu sekme durağını taşımaz, ok tu
   const spec = { ...base, items, type: 'bubble', series: ['Açık', 'Geciken', 'Yaklaşan'] };
   const host = draw(t, spec);
   const rows = [...host.querySelectorAll('.assistant-chart-measures[role]')];
-  const widths = () => [...host.querySelectorAll('svg path[stroke-width]')].map(node => node.getAttribute('stroke-width'));
+  const widths = () => [...host.querySelectorAll('svg .assistant-chart-empty-dot')].map(node => node.getAttribute('stroke-width'));
   act(() => rows[0].focus());
-  assert.deepEqual(widths(), ['2', '1']);
+  assert.deepEqual(widths(), ['2.5', '1.5']);
   act(() => rows[1].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
-  assert.deepEqual(widths(), ['1', '2']);
+  assert.deepEqual(widths(), ['1.5', '2.5']);
   assert.equal(document.activeElement, rows[0]);
   assert.deepEqual(rows.map(row => row.tabIndex), [0, -1, -1]);
   act(() => rows[1].dispatchEvent(new MouseEvent('mouseout', { bubbles: true })));
-  assert.deepEqual(widths(), ['2', '1']);
+  assert.deepEqual(widths(), ['2.5', '1.5']);
   key('ArrowDown');
   assert.equal(document.activeElement, rows[1]);
-  assert.deepEqual(widths(), ['1', '2']);
+  assert.deepEqual(widths(), ['1.5', '2.5']);
   assert.equal(host.querySelectorAll('circle').length, 1);
   const heat = draw(t, { ...spec, type: 'heatmap' });
   assert.equal(heat.querySelector('.assistant-chart-swatch'), null);
@@ -170,26 +248,31 @@ test('halka ve pasta açıklaması sıralamada odağı izler, silinen satırın 
   }
 });
 
-test('odaklanan kaynak başka bir kaynağın üzerine gelindikten sonra klavyeyle ipucunu geri alır', async t => {
+test('kaynak numarası kartını klavyeyle açar; aynı anda tek kart açıktır ve sabit kartı imleç örtmez', async t => {
   const { AssistantMarkdown } = await import('../src/features/ai/assistant/AssistantMarkdown.jsx');
-  const evidence = ['R1', 'R2'].map(id => ({ id, label: 'Doğrulanmış kayıt ' + id }));
+  const evidence = ['R1', 'R2'].map(id => ({ id, label: 'Doğrulanmış kayıt ' + id, highlights: [{ label: 'Açık görev', value: '62' }] }));
   const { host, unmount } = mountDom(AssistantMarkdown, { text: 'Bir 【R1】 ve iki 【R2】', evidence, rotaData: true });
   t.after(unmount);
   const [a, b] = host.querySelectorAll('.assistant-md-cite');
-  const wait = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 120)); });
+  const cards = () => [...document.querySelectorAll('.rich-tip.is-source')];
+  const wait = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 200)); });
+  assert.deepEqual([a.textContent, b.textContent], ['1', '2']);
+  assert.equal(a.getAttribute('aria-label'), 'Kaynak 1: Doğrulanmış kayıt R1');
   act(() => a.focus());
-  await wait();
-  assert.ok(a.hasAttribute('aria-describedby'));
-  act(() => b.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
-  await wait();
-  assert.ok(b.hasAttribute('aria-describedby'));
-  assert.ok(!a.hasAttribute('aria-describedby'));
-  act(() => b.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })));
   key('Enter', a);
   await wait();
-  assert.equal(document.activeElement, a);
-  assert.ok(a.hasAttribute('aria-describedby'));
-  assert.equal(document.querySelectorAll('[role="tooltip"]').length, 1);
-  key('Escape', a);
-  assert.equal(document.querySelectorAll('[role="tooltip"]').length, 0);
+  assert.equal(cards().length, 1);
+  assert.equal(cards()[0].getAttribute('role'), 'dialog');
+  assert.match(cards()[0].textContent, /Doğrulanmış kayıt R1.*Açık görev62/);
+  act(() => b.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
+  await wait();
+  assert.equal(cards().length, 1);
+  assert.match(cards()[0].textContent, /R1/, 'okunan kart imleç geçince değişmez');
+  click(b);
+  await wait();
+  assert.equal(cards().length, 1);
+  assert.match(cards()[0].textContent, /R2/, 'tıklanan kaynak öncekinin yerini alır');
+  key('Escape');
+  assert.equal(cards().length, 0);
+  assert.equal(document.activeElement === b, true, 'odak numaraya döner');
 });

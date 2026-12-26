@@ -112,7 +112,6 @@ function initialState() {
     source: 'rota',
     // Kayıtlı serbest metin (açıklama, ileti, değişiklik metni) yalnızca kullanıcı açıkça isterse okunur.
     includeText: false,
-    view: 'chat',
     list: emptyList(),
     active: null,
     running: {},
@@ -662,7 +661,7 @@ export function createAssistantController({
         ...current,
         // Serbest metin onayı yalnızca bu turundur: gönderimle tüketilir, sonraki tur güvenli varsayılana döner.
         includeText: false,
-        running: setRunning(current, run.key, { token: run.token, turnKey: turnId, phase: 'sending' }),
+        running: setRunning(current, run.key, { token: run.token, turnKey: turnId, phase: 'sending', startedAt: Date.now() }),
         reconciling: { ...current.reconciling, [run.key]: undefined },
         active: { ...current.active, turns, recoveredDraft: null, notice: null },
         announcement: announce('İleti gönderildi, yanıt hazırlanıyor.')
@@ -758,10 +757,6 @@ export function createAssistantController({
     return true;
   }
 
-  function setView(view) {
-    update((current) => ({ ...current, view: view === 'history' ? 'history' : 'chat' }));
-  }
-
   function cancelViewLoad() {
     viewToken += 1;
     viewLoad?.abort();
@@ -775,7 +770,7 @@ export function createAssistantController({
   function newConversation() {
     if (awaitingAcceptance()) return false;
     cancelViewLoad();
-    update((current) => ({ ...current, view: 'chat', includeText: false, active: draft() }));
+    update((current) => ({ ...current, includeText: false, active: draft() }));
     return true;
   }
 
@@ -802,7 +797,6 @@ export function createAssistantController({
     const known = state.list.items.find((item) => item.id === conversationId);
     update((current) => ({
       ...current,
-      view: 'chat',
       includeText: false,
       active: { key: conversationId, viewKey, id: conversationId, title: known?.title || ASSISTANT_DEFAULT_TITLE, loading: true, failure: null, turns: [] }
     }));
@@ -1145,7 +1139,6 @@ export function createAssistantController({
     setIncludeText,
     /** Ayarlar'daki Bilgin yanıt ayrıntısı; sonraki gönderimlerde kullanılır (sunucu ayrıca doğrular). */
     setAnswerDetail(value) { answerDetail = normalizeAnswerDetail(value); },
-    setView,
     newConversation,
     openConversation,
     loadMore: () => loadList({ more: true }),

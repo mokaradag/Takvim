@@ -1,6 +1,5 @@
 'use client';
-import { cloneElement, memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Tooltip } from '../../../components/ui-extras';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../../components/icons';
 import { EVIDENCE_CARD_LIMITS, evidenceCardsExpired } from '../../../domain/ai/evidenceCards.js';
 import { ANSWER_CHART_FENCE, parseAnswerChart } from '../../../domain/ai/answerChart.js';
@@ -8,8 +7,9 @@ import { AnswerChart } from './AnswerChart.jsx';
 import { copyTextToClipboard } from './assistantInteraction.js';
 import { createAssistantMarkdownParser, inlineText } from './assistantMarkdown.js';
 import { blockStrongStarts } from './evidenceCardAnchors.js';
-import { evidenceTimeLabel } from './assistantPresentation.js';
+import { evidenceOrdinal } from '../../../domain/ai/evidenceContract.js';
 import { EvidenceReference } from './EvidenceCard.jsx';
+import { SourceReference } from './EvidenceSource.jsx';
 
 /**
  * Rota AI yanıtının çizimi. Ağaç `assistantMarkdown.js` tarafından üretilir;
@@ -20,7 +20,8 @@ import { EvidenceReference } from './EvidenceCard.jsx';
  * "Görsel:" önekiyle gösterilir.
  */
 
-const HEADING_TAGS = { 1: 'h3', 2: 'h3', 3: 'h4' };
+/** Soru konuşmanın üçüncü düzey başlığıdır; yanıtın başlıkları onun altındadır. */
+const HEADING_TAGS = { 1: 'h4', 2: 'h4', 3: 'h5' };
 
 function CodeBlock({ language, text }) {
   const [copied, setCopied] = useState(false);
@@ -46,37 +47,6 @@ function CodeBlock({ language, text }) {
   );
 }
 
-// Aynı anda yalnız son etkileşimin kaynağı görünür. Çıpa kaydırma alanından çıkınca bağı bırak.
-function SourceTooltip({ children, content }) {
-  const [anchor, setAnchor] = useState(null);
-  useEffect(() => {
-    if (!anchor) return;
-    const release = event => { if (event.target !== anchor) setAnchor(null); };
-    const observer = typeof IntersectionObserver === 'function' && new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) setAnchor(null);
-    });
-    observer?.observe?.(anchor);
-    document.addEventListener('rota-source-focus', release);
-    return () => {
-      observer?.disconnect?.();
-      document.removeEventListener('rota-source-focus', release);
-    };
-  }, [anchor]);
-  const claim = event => {
-    event.currentTarget.dispatchEvent(new Event('rota-source-focus', { bubbles: true }));
-    setAnchor(event.currentTarget);
-  };
-  return <Tooltip asChild disabled={!anchor} title="Doğrulanmış Rota kaynağı" content={content}>
-    {cloneElement(children, { onFocus: claim, onMouseEnter: claim, onKeyDown: e => {
-      if (!anchor && e.key !== 'Escape' && e.key !== 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) claim(e);
-    }, onMouseLeave: e => {
-      if (e.currentTarget !== document.activeElement) setAnchor(null);
-    }, onBlur: () => setAnchor(null) })}
-  </Tooltip>;
-}
-
-const sourceDescription = source => [source.id, source.label, evidenceTimeLabel(source.generatedAt)].filter(Boolean).join(' · ');
-
 /**
  * Satır içi düğümler → React öğeleri. `bindings` (yalnızca geçici kanıt kartı olan canlı yanıtta) kalın düğümleri çizim
  * sırasıyla sayar; sunucunun bağladığı sıradaki düğüm, görünen metni bağın metniyle birebir aynıysa kart tetikleyicisine
@@ -98,9 +68,7 @@ export function renderInline(nodes = [], keyPrefix = 'i', evidenceIds = null, bi
         const element = <strong key={key}>{renderInline(node.children, key, evidenceIds, bindings)}</strong>;
         const link = bindings?.sources?.get(ordinal);
         if (link && inlineText(node.children) === link.text) {
-          return <SourceTooltip key={key} content={link.description}>
-            <span className="ice-ref" tabIndex={0}>{element}</span>
-          </SourceTooltip>;
+          return <SourceReference key={key} sources={link.sources} text={link.text} className="ice-ref">{element}</SourceReference>;
         }
         const anchor = bindings?.anchors.get(ordinal);
         const card = anchor ? bindings.cards.get(anchor.card) : null;
@@ -120,16 +88,16 @@ export function renderInline(nodes = [], keyPrefix = 'i', evidenceIds = null, bi
         );
       case 'group':
         return <span key={key}>{renderInline(node.children, key, evidenceIds, bindings)}</span>;
-      case 'cite':
-        // Yalnızca sunucunun bu yanıta bağladığı kanıt kimliği kaynak rozeti olur.
+      case 'cite': {
+        // Yalnızca sunucunun bu yanıta bağladığı kanıt kimliği kaynak numarası olur.
         if (!evidenceIds?.has(node.id)) return `【${node.id}】`;
+        const source = evidenceIds.get?.(node.id);
+        const number = evidenceOrdinal(node.id);
         // Sayı içermeyen kapsam ve kayıt eksikliği cümlelerinde de gerçek atıf açılabilir.
-        if (evidenceIds.get?.(node.id)?.label) {
-          return <SourceTooltip key={key} content={sourceDescription(evidenceIds.get(node.id))}>
-            <sup tabIndex={0} className="assistant-md-cite" aria-label={`Kaynak ${node.id}`}>{node.id}</sup>
-          </SourceTooltip>;
-        }
-        return <sup key={key} className="assistant-md-cite" title={`Kaynak ${node.id}`} aria-label={`Kaynak ${node.id}`}>{node.id}</sup>;
+        return source?.label
+          ? <SourceReference key={key} sources={[source]} className="assistant-md-cite">{number}</SourceReference>
+          : <span key={key} role="img" className="assistant-md-cite" aria-label={`Kaynak ${number}`}>{number}</span>;
+      }
       default:
         return null;
     }
@@ -148,7 +116,7 @@ export function renderBlock(block, key = 'b', evidenceIds = null, bindings = nul
     case 'paragraph':
       return <p key={key} className={isNote(block.children) ? 'assistant-md-note' : undefined}>{renderInline(block.children, key, evidenceIds, bindings)}</p>;
     case 'heading': {
-      const Tag = HEADING_TAGS[block.level] || 'h5';
+      const Tag = HEADING_TAGS[block.level] || 'h6';
       return <Tag key={key} className="assistant-md-heading">{renderInline(block.children, key, evidenceIds, bindings)}</Tag>;
     }
     case 'code': {
@@ -263,8 +231,7 @@ export function AssistantMarkdown({ text, evidence = null, rotaData = false, car
     for (const link of sourceLinks) {
       if (!Number.isSafeInteger(link?.index) || sources.has(link.index) || !Array.isArray(link.ids)
         || !link.ids.length || link.ids.length > 2 || !link.ids.every(id => known.get(id)?.label)) return null;
-      const description = link.ids.map(id => sourceDescription(known.get(id))).join(' / ');
-      sources.set(link.index, { text: link.text, description });
+      sources.set(link.index, { text: link.text, sources: link.ids.map(id => known.get(id)) });
     }
     return { sources, anchors: new Map() };
   }, [evidence, evidenceIds, sourceLinks, rotaData]);

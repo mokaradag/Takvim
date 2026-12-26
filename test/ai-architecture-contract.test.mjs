@@ -720,20 +720,23 @@ test('yardımcı panel katman sözleşmesine bağlıdır ve ölçekli görünüm
   const stripped = css.replaceAll('var(--app-viewport-h, 100vh)', 'var(--app-viewport-h)').replaceAll('var(--app-viewport-w, 100vw)', 'var(--app-viewport-w)');
   assert.deepEqual(stripped.match(/\b(?:height|max-height|min-height|width|max-width|min-width|top|padding-top):[^;]*\d+v[hw]\b/g) || [], []);
   assert.doesNotMatch(css, /text-transform:\s*uppercase/);
+  // Bilgin'in yerini yalnız kabuk seçer; stiller pencereye değil Bilgin'e kalan genişliğe uyar, ikinci bir eşik taşımaz.
   const { ASSISTANT_PAGE_ONLY_QUERY } = await import('../src/components/shell/assistantPlace.js');
-  assert.ok(css.includes(`@media ${ASSISTANT_PAGE_ONLY_QUERY} {`), 'dar ekran sorgusu kabukla ortaktır');
+  assert.equal(css.includes(ASSISTANT_PAGE_ONLY_QUERY), false, 'dar ekran eşiği yalnız kabuktadır');
+  assert.match(css, /container: rota-assistant \/ inline-size;/);
+  assert.match(css, /@container rota-assistant \(max-width: \d+px\) \{/);
   assert.match(read('src/components/shell/AssistantShell.jsx'), /assistant\.css/);
   // Dok geniş ekranda içeriğin yanında 400–560 px bir sütundur; yer yoksa içeriğin üstünde durur ve çalışma alanına en az 96 px bırakır.
   assert.match(css, /--assistant-w: clamp\(400px, calc\(var\(--app-viewport-w, 100vw\) \* \.3\), 560px\);\s*flex: 0 0 var\(--assistant-w\);/);
   assert.match(css, /@media \(max-width: 1279\.98px\) \{\s*\.rota-assistant\.is-dock \{\s*position: fixed;/);
   assert.match(css, /width: min\(440px, calc\(var\(--app-viewport-w, 100vw\) - 96px\)\);/);
   // Gönder ve Durdur aynı boyutta, aynı sabit yuvadadır: değişim öteki denetimleri kaydırmaz.
-  assert.match(css, /\.rota-assistant-composer-action \{ flex: 0 0 32px; display: inline-grid; width: 32px; height: 32px; \}/);
+  assert.match(css, /\.rota-assistant-composer-action \{ flex: 0 0 34px; display: inline-grid; width: 34px; height: 34px; \}/);
   assert.match(css, /\.rota-assistant-send,\n\.rota-assistant-stop \{[^}]*width: 100%;[^}]*height: 100%;/);
-  // Araç çubuğu tek satırdır ve sarmaz; dar kutuda etiketler kapsayıcı sorgusuyla kısalır.
-  assert.match(css, /\.rota-assistant-toolbar \{ display: flex; align-items: center; gap: 6px; min-width: 0;/);
+  // Araç çubuğu tek satırdır ve sarmaz; dar kutuda seçenek etiketi üç noktayla kısalır.
+  assert.match(css, /\.rota-assistant-toolbar \{ display: flex; align-items: center; gap: 8px; min-width: 0;/);
+  assert.match(css, /\.rota-composer-options > span \{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
   assert.doesNotMatch(css, /\.rota-assistant-(?:toolbar|composer-box|composer) \{[^}]*flex-wrap/);
-  assert.match(css, /container: rota-composer \/ inline-size;/);
   // İçeriğin üstünde duran dokun üst konumu ölçülen üst çubuk yüksekliğidir.
   assert.match(globals, /--topbar-h: \d+px;/);
   assert.match(read('src/app/styles/shell.css'), /\.topbar \{[^}]*\n  min-height: var\(--topbar-h\);/);

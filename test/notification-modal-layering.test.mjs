@@ -1122,7 +1122,8 @@ test('kabukta kullanıcı değişince eski Bilgin portalı, taslak ve bekleyen o
   t.after(() => view.unmount());
   await act(async () => click(button('Bilgin')));
   const panel = document.querySelector('.rota-assistant');
-  click(panel.querySelector('.rota-assistant-history-open'));
+  click(panel.querySelector('.rota-assistant-title'));
+  click(document.querySelector('.rota-assistant-history-open'));
   await act(async () => {});
   assert.equal(panel.getAttribute('role'), 'main', 'Bilgin tam sayfa açılır');
   assert.match(panel.textContent, /Özel soru/);

@@ -696,11 +696,15 @@ export function FilterableTH({ label, title, align, sortKey, firstSort, onSort, 
 // - `hideListHead`: liste başlığı satırı çizilmez.
 // - `hideList` (ICE-2): liste bölümü (başlık ve satırlar) hiç çizilmez; kart yalnızca özetten oluşur (ör. hesap kartı).
 // - `footer` (ICE-3): kaydırılabilir gövdenin sonundaki bilgi şeridi (ör. kanıtın kaynağı ve zamanı).
+// - `closable`: kart başlığında Kapat düğmesi (telefonda kart alt sayfadır, dışarısı küçüktür).
+/** Açık odak yönetimli kart: aynı anda yalnız biri açıktır. */
+let openManagedCard = null;
+
 export function HoverListCard({
   children, title, icon, accent, summary, items = [], sortItems, renderItem, limit = Infinity,
   listLabel = 'Görevler', listHint, onViewAll, onActivate, emptyText = 'Kayıt yok.',
   wrapperStyle, wrapperClass = 'hovercard-trigger',
-  cardClass = '', cardLabel, scrollLabel, triggerLabel, childIsTrigger = false, manageFocus = false, closeOnScroll = false, restoreFocusOnScroll = true, hideListHead = false, hideList = false, canOpen, focusFallbackRef, footer = null
+  cardClass = '', cardLabel, scrollLabel, triggerLabel, childIsTrigger = false, manageFocus = false, closeOnScroll = false, restoreFocusOnScroll = true, hideListHead = false, hideList = false, canOpen, focusFallbackRef, footer = null, closable = false
 }) {
   const [show, setShow] = useSx(false);
   const [pos, setPos] = useSx({ x: 0, y: 0, ready: false });
@@ -745,6 +749,8 @@ export function HoverListCard({
   const open = () => {
     clearTimeout(closeT.current);
     if (show || (canOpen && !canOpen())) return;
+    // Sabitlenmiş kart okunurken imlecin üzerinden geçtiği başka bir tetikleyici onu örtmez.
+    if (manageFocus && openManagedCard?.isPinned()) return;
     clearTimeout(openT.current);
     openPending.current = true;
     openT.current = setTimeout(() => {
@@ -812,11 +818,22 @@ export function HoverListCard({
     if (!manageFocus || !show || !pos.ready || !focusIntoCard.current) return;
     focusIntoCard.current = false;
     // Önce etkileşimli satır/bağlantı, yoksa odaklanabilir liste, o da yoksa diyalog kökü odaklanır.
-    (cardRef.current?.querySelector('button:not([disabled]), a[href]')
+    (cardRef.current?.querySelector('.rich-tip-body :is(button:not([disabled]), a[href])')
       || cardRef.current?.querySelector('[tabindex="0"]')
       || cardRef.current)?.focus();
     // Odakla zaten açık kart Enter ile sabitlendiğinde de (yalnızca `pinned` değişir) odak karta taşınır.
   }, [manageFocus, show, pos.ready, pinned]);
+
+  // Aynı anda tek odak yönetimli kart açıktır: yeni açılan öncekini kapatır.
+  const pinnedNow = useRx(false);
+  pinnedNow.current = pinned;
+  useLx(() => {
+    if (!manageFocus || !show) return undefined;
+    const card = { close: closeNow, isPinned: () => pinnedNow.current };
+    openManagedCard?.close({ restoreFocus: false });
+    openManagedCard = card;
+    return () => { if (openManagedCard === card) openManagedCard = null; };
+  }, [manageFocus, show, closeNow]);
 
   // Süre sonu ya da bellekten çıkarma tetikleyiciyi de silerse odak yanıt metnine döner.
   useLx(() => () => {
@@ -934,6 +951,7 @@ export function HoverListCard({
           {icon && <span className="rich-tip-icon">{icon}</span>}
           {title && <span className="rich-tip-title">{title}</span>}
           {onViewAll && <span className="rich-tip-count">{items.length} görev</span>}
+          {closable && <button type="button" className="icon-btn rich-tip-close" aria-label="Kapat" onClick={() => closeNow()}><Icons.Close size={15} aria-hidden="true" /></button>}
         </div>
       )}
       <div className="rich-tip-body" {...(scrollLabel ? { role: 'region', tabIndex: 0, 'aria-label': scrollLabel } : {})}>

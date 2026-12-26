@@ -131,6 +131,13 @@
   --viz-todo: #4b5672;
   --viz-todo-line: #8793b1;
   --viz-grid: rgb(190 210 255 / 10%);
+  /* Bilgin'in haftalık taşı: boş dönemden en yoğununa beş ton ve üstlerindeki sayı. */
+  --week-0: #1f2a42; --week-1: #2d4677; --week-2: #4069b8; --week-3: #7fa5f0; --week-4: #bcd2ff;
+  --week-ink-0: #c6d0e6; --week-ink-1: #fff; --week-ink-2: #fff; --week-ink-3: #0d1529; --week-ink-4: #0d1529;
+  --week-ink-now: #0d1529;
+  /* Bilgin grafiklerinin dizi renkleri (sıra sabittir) ve üzerlerine yazılan metin. */
+  --series-1: #6598ee; --series-2: #22a892; --series-3: #a27be4; --series-4: #c08f22; --series-5: #d9628f; --series-6: #6fa53a;
+  --series-late: #ee6630; --series-ink: #0d1529;
   --status-progress-ink: #9db8fb;
   --status-done-ink: #5fd3c0;
   --status-overdue-ink: #ff9b73;
@@ -191,6 +198,10 @@
   --viz-todo: #b9c4d9;
   --viz-todo-line: #6d7a96;
   --viz-grid: rgb(20 40 90 / 9%);
+  --week-0: #e7edf9; --week-1: #bdd0f5; --week-2: #7fa3ea; --week-3: #2a5fca; --week-4: #0a3592;
+  --week-ink-0: #44506a; --week-ink-1: #10182b; --week-ink-2: #0b1224; --week-ink-3: #fff; --week-ink-4: #fff;
+  --series-1: #1f62c9; --series-2: #00806a; --series-3: #8a56d6; --series-4: #966600; --series-5: #c63a78; --series-6: #467c1a;
+  --series-late: #cc3d0c; --series-ink: #fff;
   --status-progress-ink: #1c4fb4;
   --status-done-ink: #00695e;
   --status-overdue-ink: #b8330a;

@@ -2,6 +2,7 @@ import { AI_CREDENTIAL_SOURCES } from '../../../domain/ai/aiCredentialPolicy.js'
 import { AI_ERROR_CODES, aiErrorMessage, isAiErrorCode } from '../../../domain/ai/aiErrorCatalog.js';
 import { ASSISTANT_STREAM_PHASES } from '../../../domain/ai/assistantContract.js';
 import { EVIDENCE_KINDS, GROUNDING_FAILED_FINISH_REASON } from '../../../domain/ai/evidenceContract.js';
+import { diffDays, fmtISO } from '../../../scheduling/dates/index.js';
 
 /**
  * Rota AI'nin saf sunum kuralları: hata ve durum metinleri, tonları, yeniden
@@ -290,23 +291,28 @@ export function generationPhaseLabel(phase, topic = null) {
 
 /* ── Kanıtlar ────────────────────────────────────────────────── */
 
-/** "3 Rota kaynağı" gibi kısa özet; kanıt yoksa `null`. */
+/** "3 kaynak" gibi kısa özet; kanıt yoksa `null`. */
 export function evidenceSummaryLabel(evidence) {
   const count = Array.isArray(evidence) ? evidence.length : 0;
   if (!count) return null;
-  return `${count} Rota kaynağı`;
+  return `${count} kaynak`;
 }
 
 export function evidenceKindLabel(kind) {
   return EVIDENCE_KINDS[kind] || 'Rota kaynağı';
 }
 
-/** Kanıtın veri zamanı (Türkiye saati): "Veri zamanı: 29 Eyl 2026 11:12". */
-export function evidenceTimeLabel(generatedAt) {
+/** Kanıtın veri zamanı (Türkiye saati): "29 Eyl 2026 11:12". */
+export function evidenceTime(generatedAt) {
   const at = generatedAt ? new Date(generatedAt) : null;
   if (!at || Number.isNaN(at.getTime())) return null;
-  const text = at.toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  return `Veri zamanı: ${text}`;
+  return at.toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+/** Geçen süre: "8 sn", "1 dk 5 sn". */
+export function elapsedLabel(milliseconds) {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+  return seconds < 60 ? `${seconds} sn` : `${Math.floor(seconds / 60)} dk ${seconds % 60} sn`;
 }
 
 /** Kanıtın kapsam ve tamlık notları (kısmi erişim, kısaltma). */
@@ -351,6 +357,16 @@ export function relativeTimeLabel(value, now = Date.now()) {
   yesterday.setDate(yesterday.getDate() - 1);
   if (new Date(at).toDateString() === yesterday.toDateString()) return 'dün';
   return new Date(at).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', ...(new Date(at).getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) });
+}
+
+/** Konuşma listesindeki grup: takvim gününe göre "Bugün", "Dün", "Son 7 gün" ya da "Daha eski". */
+export function conversationAge(value, now = Date.now()) {
+  const at = value ? Date.parse(value) : NaN;
+  if (!Number.isFinite(at)) return 'Daha eski';
+  const days = diffDays(fmtISO(new Date(now)), fmtISO(new Date(at)));
+  if (days <= 0) return 'Bugün';
+  if (days === 1) return 'Dün';
+  return days <= 7 ? 'Son 7 gün' : 'Daha eski';
 }
 
 /** Sayaç metni: sınıra yaklaşınca görünür. */

@@ -69,7 +69,7 @@ test('grafik: başlık, kayıt sayısı ve kaynak; çubuk oranı en büyük değ
   assert.equal(figure.type, 'figure');
   assert.equal(figure.props['aria-label'], 'Gecikme (gün)');
   const caption = findElement(figure, (node) => node.props?.className === 'assistant-chart-meta');
-  assert.equal(caption.props.children, '3 değer · Kaynak R1');
+  assert.equal(caption.props.children, '3 değer · Kaynak 1');
   const barElement = findElement(figure, named('BarChart'));
   const bars = mountComponent(barElement.type, barElement.props);
   const rows = bars.output.props.children.map((item) => item.props.children);

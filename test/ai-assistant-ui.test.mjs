@@ -12,6 +12,7 @@ import test from 'node:test';
 import { setImmediate as immediate } from 'node:timers/promises';
 import React from 'react';
 import { findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
+import { composerMenu } from './helpers/assistantComposerMenu.mjs';
 import { registerServerOnlyShim } from './helpers/serverOnlyShim.mjs';
 
 // Yalnızca model adlarını okumak için (sunucu modülü tarayıcı koduna girmez).
@@ -20,6 +21,7 @@ registerServerOnlyShim();
 const { useRotaAssistant, RotaAssistantLauncher, RotaAssistantPanel } = await import('../src/features/ai/assistant/RotaAssistant.jsx');
 const { AssistantMark } = await import('../src/components/AssistantMark.jsx');
 const { AssistantComposer, DEEP_MODE_HELP, INCLUDE_TEXT_HELP } = await import('../src/features/ai/assistant/AssistantComposer.jsx');
+const { AssistantQuestions, AssistantWelcome } = await import('../src/features/ai/assistant/AssistantWelcome.jsx');
 const { AssistantThread, AssistantTurn } = await import('../src/features/ai/assistant/AssistantThread.jsx');
 const { AssistantConversationList } = await import('../src/features/ai/assistant/AssistantConversationList.jsx');
 const { AssistantMarkdown, renderBlock, renderInline } = await import('../src/features/ai/assistant/AssistantMarkdown.jsx');
@@ -62,7 +64,7 @@ test("denetleyici Rota verisi veya kip kullanılamadığında seçili Rota kayna
   }
 });
 
-test("karşılama önerisi açık genel sohbeti korur ve önerilen metni taslağa koyar", async (t) => {
+test("örnek soru açık genel sohbeti korur ve yarım kalmış taslağın altına eklenir", async (t) => {
   const previousFrame = globalThis.requestAnimationFrame;
   globalThis.requestAnimationFrame = (callback) => callback();
   t.after(() => { globalThis.requestAnimationFrame = previousFrame; });
@@ -88,25 +90,25 @@ test("karşılama önerisi açık genel sohbeti korur ve önerilen metni taslağ
     assert.equal(state().source, source, 'typing does not change the selected source');
     let focused = 0;
     composer().props.inputRef.current = { focus() { focused += 1; } };
-    const welcome = findElement(panel.output, (node) => node.type?.name === 'Welcome');
-    const suggestions = mountComponent(welcome.type, welcome.props);
-    const button = findElement(suggestions.output, (node) => node.props?.className === 'rota-assistant-suggestion');
-    assert.ok(button);
+    const questions = () => findElement(panel.output, (node) => node.type === AssistantQuestions);
+    const suggestions = mountComponent(AssistantQuestions, questions().props);
+    const examples = collectElements(suggestions.output).filter((node) => node.props?.className === 'rota-assistant-suggestion');
+    assert.equal(examples.length, 3);
     if (expectedSource === 'general' && source === 'rota') {
-      const scope = findElement(suggestions.output, (node) => node.props?.className === 'rota-assistant-scope');
-      const heading = findElement(scope, (node) => node.type === 'strong');
-      assert.equal(textOf(heading), 'Rota verisi');
-      assert.match(textOf(scope), /şu anda kullanılamıyor/);
+      const welcome = findElement(panel.output, (node) => node.type === AssistantWelcome);
+      assert.match(textOf(mountComponent(AssistantWelcome, welcome.props).output), /Rota verisi şu anda kullanılamıyor/);
       assert.ok(findElement(suggestions.output, (node) => node.props?.['aria-label'] === 'Genel sohbet örnekleri'));
     }
-    button.props.onClick();
+    examples[1].props.onClick();
+    panel.render();
+    questions().props.onPick(textOf(examples[0]));
     panel.render();
     assert.equal(state().source, expectedSource || source);
-    assert.equal(composer().props.value, textOf(button));
-    assert.equal(focused, 1);
+    assert.equal(composer().props.value, `Elle yazılan taslak\n\n${textOf(examples[0])}`, 'ikinci örnek birincinin yerini alır, yazılan metin durur');
+    assert.equal(focused, 2);
     assert.equal(api.turns.length, 0, 'the suggestion remains a draft until submitted');
     assert.equal(composer().props.onSubmit(composer().props.value).ok, true);
-    assert.equal(api.turns[0].input.message, textOf(button).trim());
+    assert.equal(api.turns[0].input.message, `Elle yazılan taslak\n\n${textOf(examples[0]).trim()}`);
     assert.equal(api.turns[0].input.source, expectedSource === 'general' ? 'general' : undefined);
     assert.equal(api.turns[0].input.mode, mode);
     panel.unmount();
@@ -118,9 +120,9 @@ test("karşılama önerisi açık genel sohbeti korur ve önerilen metni taslağ
 test("yazıcı kullanılamayan Rota verisini kapatır ve hazırlık açıklamasını gösterir", () => {
   const view = mountComponent(AssistantComposer, composerProps({ dataEnabled: true, dataAvailable: false,
     dataUnavailableMessage: 'Rota verisi hazırlığı tamamlanmamış. Genel sohbet kullanılabilir.', source: 'general' }).props);
-  const sourceGroup = findElement(view.output, (node) => typeof node.type === 'function' && node.props?.label === 'Yanıt kaynağı');
-  const option = findElement(mountComponent(sourceGroup.type, sourceGroup.props).output, (node) => node.props?.['data-value'] === 'rota');
-  assert.equal(option.props.disabled, true);
+  const menu = composerMenu(view.output);
+  assert.equal(menu.row('Rota verisi').button.props.disabled, true);
+  assert.equal(menu.row('Genel sohbet').button.props.disabled, false);
   const status = findElement(view.output, (node) => node.props?.role === 'status');
   assert.match(status.props.children, /Genel sohbet/);
 });
@@ -179,6 +181,22 @@ function textOf(node) {
   if (typeof node === 'string' || typeof node === 'number') return String(node);
   if (Array.isArray(node)) return node.map(textOf).join('');
   return textOf(node.props?.children);
+}
+
+/** Başlıktaki geçmiş düğmesini açar ve listeyi döndürür. */
+function openHistory(panel) {
+  const trigger = findElement(panel.output, (node) => node.props?.className === 'rota-assistant-title');
+  trigger.ref.current = {};
+  trigger.props.onClick();
+  panel.render();
+  return findElement(panel.output, (node) => node.type === AssistantConversationList);
+}
+
+/** Yanıtın tek satırlık künyesi; çizilmiyorsa `null`. */
+function answerFoot(props) {
+  const output = mountComponent(AssistantTurn, { onRetry() {}, onAction() {}, ...props }).output;
+  const foot = findElement(output, (node) => node.type?.name === 'AnswerFoot');
+  return foot && mountComponent(foot.type, foot.props).output;
 }
 
 function withDataMode(t, dataMode) {
@@ -589,7 +607,7 @@ test('Markdown: paragraf, liste, vurgu, kod, tablo ve bağlantı korunur; HTML y
   ].join('\n');
   const elements = collectElements(parseAssistantMarkdown(source).map((block, index) => renderBlock(block, `b${index}`)));
   const types = new Set(elements.map((element) => (typeof element.type === 'string' ? element.type : element.type?.name)));
-  for (const expected of ['h3', 'p', 'strong', 'em', 'code', 'a', 'ul', 'ol', 'li', 'table', 'th', 'td']) {
+  for (const expected of ['h4', 'p', 'strong', 'em', 'code', 'a', 'ul', 'ol', 'li', 'table', 'th', 'td']) {
     assert.ok(types.has(expected), `${expected} çizilmeli`);
   }
   assert.ok(types.has('CodeBlock'));
@@ -814,7 +832,7 @@ test('kabuk yardımcının durumuna abone olmaz: akan parçalar uygulamanın ger
   t.after(() => probe.unmount());
   const before = probe.output.assistant;
   assert.equal('state' in before, false);
-  before.controller.setView('history');
+  before.controller.setMode('deep');
   probe.render();
   assert.equal(probe.output.assistant, before, 'denetleyici durumu değişince kabuğa verilen nesne değişmez');
 });
@@ -875,95 +893,101 @@ test('yazma alanı: Enter gönderir, Shift+Enter ve IME göndermez; boş ileti g
   assert.equal(findElement(long.output, (node) => node.type === 'textarea').props['aria-invalid'], true);
   assert.match(textOf(long.output), /en fazla 8\.000 karakter/);
   assert.equal(findElement(long.output, (node) => node.props?.type === 'submit').props.disabled, true);
-  const modes = [];
-  const modeToggle = findElement(mountComponent(AssistantComposer, { ...props, onModeChange: (value) => modes.push(value) }).output,
-    (node) => typeof node.type === 'function' && node.type.name === 'ModeToggle');
-  const chip = mountComponent(modeToggle.type, modeToggle.props).output;
-  const deep = mountComponent(chip.type, chip.props).output;
-  assert.equal(deep.props.role, 'switch', 'Derin düşünme erişilebilir bir anahtardır; Standart varsayılandır');
-  assert.equal(deep.props['aria-checked'], false);
-  assert.equal(textOf(findElement(deep, (node) => node.props?.className === 'rota-assistant-toggle-label')), 'Derin düşünme');
-  assert.equal(findElement(deep, (node) => node.props?.className === 'rota-assistant-toggle-short').props['aria-hidden'], 'true');
-  assert.equal(deep.props.title, DEEP_MODE_HELP);
-  deep.props.onClick();
-  const on = mountComponent(chip.type, mountComponent(modeToggle.type, { ...modeToggle.props, mode: 'deep' }).output.props).output;
-  assert.equal(on.props['aria-checked'], true);
-  on.props.onClick();
-  assert.deepEqual(modes, ['deep', 'standard']);
-  const single = mountComponent(modeToggle.type, { ...modeToggle.props, modes: [READINESS.modes[0], { ...READINESS.modes[1], available: false }] }).output;
-  assert.equal(single, null, 'tek kip varsa seçim gösterilmez');
 });
 
-test("yazıcı üretimde iki kipi kilitler; tamamlama veya iptal sonrası açar", () => {
+test('derin düşünme yazma alanı menüsünde açıklamalı bir anahtardır; tek kip varsa menü çizilmez', () => {
+  const modes = [];
+  const { props } = composerProps({ onModeChange: (value) => modes.push(value) });
+  const deepOf = (mode) => composerMenu(mountComponent(AssistantComposer, { ...props, mode }).output).row('Derin düşünme');
+  const off = deepOf('standard');
+  assert.equal(off.button.props.role, 'menuitemcheckbox');
+  assert.equal(off.button.props['aria-checked'], false);
+  assert.equal(off.help, DEEP_MODE_HELP);
+  const described = findElement(off.button, (node) => node.props?.id === off.button.props['aria-describedby']);
+  assert.equal(textOf(described), DEEP_MODE_HELP, 'açıklama görünür ve ekran okuyucuya da bağlıdır');
+  off.button.props.onClick();
+  const on = deepOf('deep');
+  assert.equal(on.button.props['aria-checked'], true);
+  on.button.props.onClick();
+  assert.deepEqual(modes, ['deep', 'standard']);
+  const single = mountComponent(AssistantComposer, { ...props, modes: [READINESS.modes[0], { ...READINESS.modes[1], available: false }] });
+  assert.equal(composerMenu(single.output), null, 'seçenek yoksa etiket gösterilmez');
+});
+
+test('yazıcı üretimde kip ve kaynak seçimini kilitler; tamamlama veya iptal sonrası açar', () => {
   for (const mode of ['standard', 'deep']) {
     const changes = [];
-    const view = mountComponent(AssistantComposer, composerProps({ mode, generating: true, onModeChange: (value) => changes.push(value) }).props);
-    const button = () => {
-      const toggle = findElement(view.output, (node) => node.type?.name === 'ModeToggle');
-      const chip = mountComponent(toggle.type, toggle.props).output;
-      return mountComponent(chip.type, chip.props).output;
-    };
-    assert.equal(button().props.disabled, true);
-    assert.equal(button().props['aria-checked'], mode === 'deep');
-    view.render(composerProps({ mode, generating: false, onModeChange: (value) => changes.push(value) }).props);
-    assert.equal(button().props.disabled, false);
-    button().props.onClick();
+    const base = { mode, dataEnabled: true, onModeChange: (value) => changes.push(value) };
+    const view = mountComponent(AssistantComposer, composerProps({ ...base, generating: true }).props);
+    const busy = composerMenu(view.output);
+    assert.equal(busy.trigger.props.disabled, true);
+    assert.equal(busy.popover, null);
+    assert.equal(busy.trigger.props['aria-label'].includes('Derin düşünme'), mode === 'deep', 'kilitliyken de seçili kip okunur');
+    view.render(composerProps({ ...base, generating: false }).props);
+    composerMenu(view.output).row('Derin düşünme').button.props.onClick();
     assert.deepEqual(changes, [mode === 'deep' ? 'standard' : 'deep']);
-    view.render(composerProps({ mode, disabled: true, generating: false }).props);
-    assert.equal(button().props.disabled, true);
+    view.render(composerProps({ ...base, disabled: true, generating: false }).props);
+    assert.equal(composerMenu(view.output).trigger.props.disabled, true);
     view.unmount();
   }
 });
 
-test('yanıt kaynağı bölümlü radyo grubudur; serbest metin onayı kısa, açıklamalı bir anahtardır', () => {
+test('açık seçenek menüsü yanıt başlayınca kapanır', () => {
+  const options = findElement(mountComponent(AssistantComposer, composerProps({ dataEnabled: true }).props).output, (node) => node.type?.name === 'ComposerOptions');
+  const view = mountComponent(options.type, options.props);
+  const trigger = findElement(view.output, (node) => node.props?.className === 'rota-composer-options');
+  const menu = () => findElement(view.output, (node) => node.props?.className === 'rota-composer-menu');
+  trigger.ref.current = {};
+  trigger.props.onClick();
+  view.render();
+  assert.ok(menu());
+  view.render({ ...options.props, disabled: true });
+  view.render();
+  assert.equal(menu(), null);
+  view.unmount();
+});
+
+test('yanıt kaynağı tek etiketin menüsünde radyo grubudur; serbest metin onayı açıklamalı bir anahtardır', () => {
   const sources = [];
   const consents = [];
   const base = composerProps({ dataEnabled: true, source: 'rota', onSourceChange: (value) => sources.push(value), onIncludeTextChange: (value) => consents.push(value) }).props;
-  const segmentsOf = (output) => {
-    const element = findElement(output, (node) => typeof node.type === 'function' && node.type.name === 'SegmentedChoice' && node.props.label === 'Yanıt kaynağı');
-    return element && mountComponent(element.type, element.props).output;
-  };
+  const menuOf = (extra = {}) => composerMenu(mountComponent(AssistantComposer, { ...base, ...extra }).output);
   const view = mountComponent(AssistantComposer, base);
   assert.equal(findElement(view.output, (node) => node.type === 'select'), null, 'yerel açılır liste kullanılmaz');
-  const group = segmentsOf(view.output);
-  assert.equal(group.props.role, 'radiogroup');
-  assert.deepEqual(group.props.children.map((radio) => [textOf(radio), radio.props['aria-checked'], radio.props.tabIndex, radio.props.disabled]),
-    [['Rota verisi', true, 0, false], ['Genel sohbet', false, -1, false]]);
-  group.props.children[0].props.onClick();
-  group.props.children[1].props.onClick();
+  const menu = composerMenu(view.output);
+  assert.equal(menu.trigger.props['aria-label'], 'Yanıt seçenekleri: Rota verisi');
+  assert.equal(menu.trigger.props['aria-haspopup'], 'menu');
+  assert.equal(menu.popover.props.role, 'menu');
+  assert.ok(findElement(menu.popover, (node) => node.props?.role === 'group' && node.props['aria-label'] === 'Yanıt kaynağı'));
+  assert.deepEqual(menu.rows.map(({ label, group, button }) => [label, group, button.props['aria-checked'], button.props.disabled]), [
+    ['Rota verisi', 'menuitemradio', true, false],
+    ['Genel sohbet', 'menuitemradio', false, false],
+    ['Notlar ve iletiler', 'menuitemcheckbox', false, false],
+    ['Derin düşünme', 'menuitemcheckbox', false, false]
+  ]);
+  menu.row('Rota verisi').button.props.onClick();
+  composerMenu(view.output).row('Genel sohbet').button.props.onClick();
   assert.deepEqual(sources, ['general'], 'seçili kaynağa yeniden basmak bir değişiklik değildir');
 
-  // Onay anahtarı aynı satırdaki kısa bir haptır; tam ad ekran okuyucuda kalır, kısa etiket yalnızca süstür.
-  const textToggleOf = (output) => {
-    const element = findElement(output, (node) => typeof node.type === 'function' && node.type.name === 'ToggleChip' && node.props.label === 'Notlar ve iletiler');
-    return element && mountComponent(element.type, element.props).output;
-  };
-  const toggle = textToggleOf(view.output);
-  assert.equal(toggle.props.role, 'switch');
-  assert.equal(textOf(findElement(toggle, (node) => node.props?.className === 'rota-assistant-toggle-label')), 'Notlar ve iletiler');
-  assert.equal(findElement(toggle, (node) => node.props?.className === 'rota-assistant-toggle-short').props['aria-hidden'], 'true');
-  assert.equal(toggle.props['aria-checked'], false);
-  assert.equal(toggle.props.title, INCLUDE_TEXT_HELP);
-  const help = findElement(view.output, (node) => node.props?.id === toggle.props['aria-describedby']);
-  assert.equal(textOf(help), INCLUDE_TEXT_HELP, 'açıklama ekran okuyucuya da bağlıdır');
-  toggle.props.onClick();
-  assert.deepEqual(consents, [true]);
-  const on = mountComponent(AssistantComposer, { ...base, includeText: true });
-  textToggleOf(on.output).props.onClick();
+  const consent = menu.row('Notlar ve iletiler');
+  const help = findElement(consent.button, (node) => node.props?.id === consent.button.props['aria-describedby']);
+  assert.equal(textOf(help), INCLUDE_TEXT_HELP, 'açıklama görünür ve ekran okuyucuya da bağlıdır');
+  consent.button.props.onClick();
+  const given = menuOf({ includeText: true });
+  assert.equal(given.trigger.props['aria-label'], 'Yanıt seçenekleri: Rota verisi · Notlar ve iletiler', 'verilen onay menü kapalıyken de görünür');
+  given.row('Notlar ve iletiler').button.props.onClick();
   assert.deepEqual(consents, [true, false]);
 
-  const general = mountComponent(AssistantComposer, { ...base, source: 'general' });
-  assert.equal(textToggleOf(general.output), null, 'genel sohbette Rota metni onayı yoktur');
-  const unavailable = segmentsOf(mountComponent(AssistantComposer, { ...base, dataAvailable: false, dataUnavailableMessage: 'Rota verisi kullanılamıyor.' }).output);
-  assert.deepEqual(unavailable.props.children.map((radio) => [radio.props.disabled, radio.props.tabIndex]), [[true, -1], [false, 0]],
-    'kullanılamayan seçili kaynak varken grup sekmeyle yine erişilebilir');
-  const busy = mountComponent(AssistantComposer, { ...base, generating: true });
-  assert.equal(segmentsOf(busy.output).props.children.every((radio) => radio.props.disabled), true);
-  assert.equal(textToggleOf(busy.output).props.disabled, true);
-  // Kaynak, onay, kip ve Gönder tek araç çubuğundadır.
+  const general = menuOf({ source: 'general', includeText: true });
+  assert.equal(general.row('Notlar ve iletiler'), null, 'genel sohbette Rota metni onayı yoktur');
+  assert.equal(general.trigger.props['aria-label'], 'Yanıt seçenekleri: Genel sohbet');
+  const unavailable = menuOf({ dataAvailable: false, dataUnavailableMessage: 'Rota verisi kullanılamıyor.' });
+  assert.deepEqual(unavailable.rows.slice(0, 2).map(({ button }) => button.props.disabled), [true, false]);
+  assert.equal(menuOf({ generating: true }).trigger.props.disabled, true);
+  // Seçenekler, sayaç ve Gönder tek araç çubuğundadır.
   const toolbar = findElement(view.output, (node) => node.props?.className === 'rota-assistant-toolbar');
   const kinds = React.Children.toArray(toolbar.props.children).map((child) => child.type?.name || child.props?.className);
-  assert.deepEqual(kinds, ['SegmentedChoice', 'ToggleChip', 'rota-assistant-composer-counter', 'ModeToggle', 'rota-assistant-composer-action']);
+  assert.deepEqual(kinds, ['ComposerOptions', 'rota-assistant-composer-counter', 'rota-assistant-composer-action']);
 });
 
 test('gönder ve Durdur aynı sabit yuvada yer değiştirir', () => {
@@ -1005,9 +1029,10 @@ test('yanıt eylemleri yalnızca uygun durumda görünür: kopyalama tamamlanmı
   const find = (props, predicate) => findElement(mountComponent(AssistantTurn, { onRetry() {}, onAction() {}, ...props }).output, predicate);
   const copy = (node) => node.props?.['aria-label']?.startsWith('Yanıtı kopyala');
   const copyButton = (node) => typeof node.type === 'function' && node.type.name === 'CopyAnswerButton';
-  assert.ok(find({ turn: turn('complete') }, copyButton));
-  assert.equal(find({ turn: turn('streaming') }, copyButton), null);
-  assert.equal(find({ turn: turn('waiting') }, copyButton), null);
+  assert.ok(findElement(answerFoot({ turn: turn('complete') }), copyButton));
+  assert.equal(findElement(answerFoot({ turn: turn('streaming') }), copyButton), null);
+  assert.equal(findElement(answerFoot({ turn: turn('waiting') }), copyButton), null);
+  assert.equal(answerFoot({ turn: turn('failed') }), null);
   assert.equal(find({ turn: turn('failed') }, copy), null);
   const failure = presentation.assistantFailureView({ code: 'AI_TIMEOUT' });
   const notice = (node) => typeof node.type === 'function' && node.type.name === 'AnswerNotice';
@@ -1047,7 +1072,7 @@ test('yanıt eylemleri yalnızca uygun durumda görünür: kopyalama tamamlanmı
   assert.match(textOf(settledPartial), /tamamlanmadı/);
   assert.doesNotMatch(textOf(settledPartial), /kaydedilmedi/);
   const waiting = mountComponent(AssistantTurn, { turn: turn('waiting'), phase: 'thinking', onRetry() {}, onAction() {} }).output;
-  assert.match(textOf(waiting), /Derin düşünülüyor/);
+  assert.match(textOf(answerFoot({ turn: turn('waiting'), phase: 'thinking' })), /Derin düşünülüyor/);
   assert.equal(findElement(waiting, (node) => node.props?.['aria-busy'] === true) != null, true);
 });
 
@@ -1084,16 +1109,26 @@ test('konuşma silme açık onay ister; vazgeçilebilir; onay sunucuya gider', a
   assert.deepEqual(deleted, [CONVERSATION_A]);
 });
 
-test('panel başlığındaki eylemler etiketlidir; geçmiş görünümü düğmeyle açılıp kapanır', async (t) => {
+test('panel başlığındaki eylemler etiketlidir; geçmiş başlıktaki düğmeyle açılır ve kapanır', async (t) => {
   withDataMode(t, 'actual');
   const { controller } = await readyController();
   const assistant = { controller, state: controller.getState(), open: true, actual: true, focusRequest: 0, launcherRef: { current: null }, close() {} };
   const panel = mountComponent(RotaAssistantPanel, { assistant, onOpenSettings() {} });
-  for (const label of ['Geçmiş konuşmalar', 'Yeni konuşma', 'Bilgin’i kapat']) {
+  for (const label of ['Yeni konuşma', 'Bilgin’i kapat']) {
     assert.ok(findElement(panel.output, (node) => node.type === 'button' && node.props['aria-label'] === label), label);
   }
-  findElement(panel.output, (node) => node.props?.['aria-label'] === 'Geçmiş konuşmalar').props.onClick();
-  assert.equal(controller.getState().view, 'history');
+  const picker = () => findElement(panel.output, (node) => node.props?.className === 'rota-assistant-title');
+  const popover = () => findElement(panel.output, (node) => node.props?.label === 'Geçmiş konuşmalar');
+  assert.equal(picker().props['aria-expanded'], false);
+  assert.equal(popover(), null);
+  picker().ref.current = {};
+  picker().props.onClick();
+  panel.render();
+  assert.equal(picker().props['aria-expanded'], true);
+  assert.ok(findElement(popover(), (node) => node.type === AssistantConversationList));
+  picker().props.onClick();
+  panel.render();
+  assert.equal(popover(), null);
   assert.ok(findElement(panel.output, (node) => node.props?.['aria-live'] === 'polite'), 'tek, nazik canlı bölge vardır');
   assert.ok(React.isValidElement(panel.output));
 });
@@ -1664,9 +1699,8 @@ test('hazırlık veya görünüm değişimi odak isteği olmadan odağı çalmaz
   composer.props.inputRef.current = { focus() { focused += 1; } };
   panel.render({ assistant: { ...assistant, focusRequest: 1 } });
   focused = 0;
-  controller.setView('history');
-  panel.render();
-  controller.setView('chat');
+  openHistory(panel);
+  findElement(panel.output, (node) => node.props?.className === 'rota-assistant-title').props.onClick();
   panel.render();
   api.loadAssistantReadinessRequest = async () => ({ ok: true, assistant: { ...READINESS, available: false } });
   await controller.activate({ refresh: true });
@@ -1687,8 +1721,7 @@ test('yanıt kopyası görünen metindir; geçerli URL sonları korunur', async 
     assert.equal(link.href, url);
   }
   const turn = { key: 'a', user: { content: 'Soru' }, answer: { status: 'complete', content: '**Önemli** [doküman](https://example.com)' } };
-  const view = mountComponent(AssistantTurn, { turn });
-  const copyButton = findElement(view.output, (node) => node.type?.name === 'CopyAnswerButton');
+  const copyButton = findElement(answerFoot({ turn }), (node) => node.type?.name === 'CopyAnswerButton');
   // Kopya metni çizimde değil tıklamada çıkarılır; kopyalanan metin görünen metindir.
   assert.equal(copyButton.props.source, turn.answer.content);
   const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
@@ -1703,7 +1736,6 @@ test('yanıt kopyası görünen metindir; geçerli URL sonları korunur', async 
     else delete globalThis.navigator;
   }
   assert.deepEqual(written, ['Önemli doküman']);
-  view.unmount();
 });
 
 test('bağlantı etiketleri ortak biçim belirteci bütçesini aşamaz', () => {
@@ -1730,13 +1762,14 @@ test('kabul öncesi kesin ret taslağı korur ve yeni iletiyi kilitlemez', async
   }
 });
 
-test('ilk geçmiş hatası boş karşılama ekranında gösterilir', async () => {
+test('ilk geçmiş hatası geçmiş listesinde gösterilir ve yeniden denenebilir', async () => {
   const { controller } = await readyController({ api: fakeApi({ listAssistantConversationsRequest: async () => ({ ok: false, code: 'DATABASE_UNAVAILABLE' }) }) });
   await drain();
   const panel = mountComponent(RotaAssistantPanel, { assistant: { controller, open: true, actual: true, focusRequest: 0, launcherRef: { current: null }, close() {} } });
-  const welcome = findElement(panel.output, (node) => node.type?.name === 'Welcome');
-  const list = findElement(welcome.props.recent, (node) => node.type === AssistantConversationList);
+  const list = openHistory(panel);
   assert.ok(list.props.list.error);
+  const rendered = mountComponent(AssistantConversationList, list.props).output;
+  assert.equal(findElement(rendered, (node) => node.type === 'button').props.onClick, controller.refreshList);
   panel.unmount();
 });
 
@@ -1891,14 +1924,13 @@ test('kabul öncesi oturum hatası panel düzeyinde bir kez gösterilir', async 
   assert.equal(state().active.notice, null);
 });
 
-test('Geçmiş’te açık konuşma silinince liste görünümü korunur', async () => {
+test('açık konuşma geçmişten silinince karşılamaya dönülür, öteki konuşmalar kalır', async () => {
   const api = fakeApi({ listAssistantConversationsRequest: async () => ({ ok: true, conversations: [{ id: CONVERSATION_A, title: 'A' }, { id: CONVERSATION_B, title: 'B' }], nextCursor: null }) });
   const { controller, state } = await readyController({ api });
   await controller.openConversation(CONVERSATION_A);
-  controller.setView('history');
   await controller.deleteConversation(CONVERSATION_A);
-  assert.equal(state().view, 'history');
   assert.equal(state().active.id, null);
+  assert.deepEqual(state().active.turns, []);
   assert.deepEqual(state().list.items.map((item) => item.id), [CONVERSATION_B]);
 });
 
@@ -2196,7 +2228,6 @@ test('kabul beklenirken konuşma değişimi reddedilen metni kaybettirmez', asyn
   const { controller, api, state } = await readyController();
   await controller.openConversation(CONVERSATION_A);
   controller.send('Kaybolmamalı');
-  controller.setView('history');
   assert.equal(controller.newConversation(), false);
   assert.equal(await controller.openConversation(CONVERSATION_B), false);
   api.turns[0].resolve({ ok: false, phase: 'request', code: 'CONFLICT', reason: 'CONVERSATION_FULL', retryable: false });
@@ -2736,8 +2767,7 @@ test('kaydedilmemiş taslak yeni konuşmada ve kayıtlı konuşmaya geçişte er
   composer().props.onChange('Gönderilmemiş taslak'); panel.render();
   findElement(panel.output, (node) => node.type === 'button' && node.props.title === 'Yeni konuşma').props.onClick(); panel.render();
   assert.equal(composer().props.value, 'Gönderilmemiş taslak');
-  controller.setView('history'); panel.render();
-  const list = findElement(panel.output, (node) => node.type === AssistantConversationList);
+  const list = openHistory(panel);
   await list.props.onOpen(CONVERSATION_A); panel.render();
   assert.equal(composer().props.value, 'Gönderilmemiş taslak');
   panel.unmount(); controller.dispose();
@@ -2917,12 +2947,7 @@ test("serbest metin izni tek tura aittir; gönderimde tüketilir ve bağlam değ
 });
 
 test('künye Rota dayanağını yalnız tamamlanmış, metinli ve kanıt içeren yanıtta yazar', () => {
-  const kunye = (props) => {
-    const output = mountComponent(AssistantTurn, { onRetry() {}, onAction() {}, ...props }).output;
-    const trail = findElement(output, (node) => typeof node.type === 'function' && node.type.name === 'AnswerTrail');
-    assert.ok(trail, 'künye çizilmeli');
-    return textOf(mountComponent(trail.type, trail.props).output);
-  };
+  const kunye = (props) => textOf(answerFoot(props) || []);
   // Kabulden sonra metin üretilmeden düşen tur kaynak iddia etmez.
   const failure = presentation.assistantFailureView({ code: 'STREAM_INTERRUPTED' });
   assert.doesNotMatch(kunye({ turn: turn('failed', { content: '', rotaData: true, error: failure }) }), /Rota verisi/);
@@ -2936,20 +2961,19 @@ test('künye Rota dayanağını yalnız tamamlanmış, metinli ve kanıt içeren
   assert.match(kunye({ turn: turn('complete', { rotaData: false, finishReason: 'general' }) }), /Genel sohbet/);
 });
 
-test('karşılama kapsamı yazma alanındaki seçili kaynağı gösterir', async () => {
+test('karşılama yazma alanındaki seçili kaynağa uyar', async () => {
   const rotaData = { enabled: true, available: true, modes: [{ id: 'standard', available: true }] };
-  for (const [source, kapsam, digeri] of [['general', /Genel sohbet/, /görev, proje ve ekip verileri/], ['rota', /Rota verisi/, /Genel sohbet/]]) {
+  for (const [source, sentence, other] of [['general', /Genel sohbettesiniz; Rota kayıtları okunmaz/, /kayıtlarınızdan yanıtlar/], ['rota', /kayıtlarınızdan yanıtlar/, /Genel sohbet/]]) {
     const api = fakeApi({ loadAssistantReadinessRequest: async () => ({ ok: true, assistant: { ...READINESS, rotaData } }) });
     const { controller } = await readyController({ api });
     controller.setSource(source);
     controller.newConversation();
     const panel = mountComponent(RotaAssistantPanel, { assistant: { controller, open: true, actual: true, focusRequest: 0, launcherRef: { current: null }, close() {} } });
-    const welcome = findElement(panel.output, (node) => node.type?.name === 'Welcome');
-    const cizim = mountComponent(welcome.type, welcome.props);
-    const scope = findElement(cizim.output, (node) => node.props?.className === 'rota-assistant-scope');
-    assert.match(textOf(scope), kapsam, source);
-    assert.doesNotMatch(textOf(scope), digeri, source);
-    cizim.unmount();
+    const element = findElement(panel.output, (node) => node.type === AssistantWelcome);
+    const welcome = mountComponent(AssistantWelcome, element.props);
+    assert.match(textOf(welcome.output), sentence, source);
+    assert.doesNotMatch(textOf(welcome.output), other, source);
+    welcome.unmount();
     panel.unmount();
     controller.dispose();
   }

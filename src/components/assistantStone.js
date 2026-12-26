@@ -9,7 +9,8 @@ const TWIST = .62;
 
 const round = (value) => Number(value.toFixed(2));
 
-function corner(radius, step, center = CENTER) {
+/** Yedigenin `step` köşesi yönünde, merkezden `radius` uzaktaki nokta. */
+export function corner(radius, step, center = CENTER) {
   const angle = (step * 2 * Math.PI) / STONE_SIDES - Math.PI / 2;
   return [center + radius * Math.cos(angle), center + radius * Math.sin(angle)];
 }

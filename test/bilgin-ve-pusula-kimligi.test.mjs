@@ -16,6 +16,7 @@ const read = (relativePath) => fs.readFileSync(path.join(ROOT, relativePath), 'u
 const mark = read('src/components/AssistantMark.jsx');
 const components = read('src/app/styles/components.css');
 const assistant = read('src/features/ai/assistant/RotaAssistant.jsx');
+const welcome = read('src/features/ai/assistant/AssistantWelcome.jsx');
 const thread = read('src/features/ai/assistant/AssistantThread.jsx');
 const assistantCss = read('src/app/styles/assistant.css');
 const logo = read('src/components/shell/AppLogo.jsx');
@@ -43,17 +44,16 @@ test('Bilgin işareti kurumsal yedigenin yedi yüzüdür; tek yüzü turuncudur 
 
 test('işaret ada eşlik eder; erişilebilir ad gerçek metindir ve karşılamada arkasına çizim konmaz', () => {
   assert.match(assistant, /<AssistantMark size=\{20\} working=\{generating && !open\} \/>\s*<span className="assistant-launcher-label">/);
-  assert.match(assistant, /<h2[^>]*>\s*\{actual \? <><span className="sr-only">Bilgin: <\/span>\{title\}<\/> : 'Bilgin'\}/);
-  assert.doesNotMatch(assistant, /HeptagonContour|Sparkles/);
+  assert.match(assistant, /<h2 id=\{titleId\}[^>]*>\s*<span className="sr-only">Bilgin\{actual \? ': ' : ''\}<\/span>/);
+  assert.doesNotMatch(assistant + welcome, /HeptagonContour|Sparkles/);
 });
 
-test('karşılama ekranı kapsamı sessiz bir satırla bildirir ve önerileri düğme olarak sunar', () => {
-  assert.match(assistant, /className="rota-assistant-scope"/);
-  assert.match(assistant, /<strong>Rota verisi<\/strong> · görüntüleme yetkiniz olan görev, proje ve ekip verileri/);
-  assert.match(assistant, /<strong>Genel sohbet<\/strong> · Rota’daki verilerinize erişim yok/);
-  assert.match(assistant, /<h4 className="rota-assistant-section-label" aria-hidden="true">\{rotaSelected && !dataReady \? 'Genel sohbet örnekleri' : 'Başlamak için'\}<\/h4>/);
-  // Kapsam satırında yanıp sönen nokta yoktur.
-  assert.doesNotMatch(assistantCss, /\.rota-assistant-scope[^{]*\{[^}]*animation/);
+test('karşılamanın taşı Bilgin işaretiyle aynı geometridendir; yüzler ve örnek sorular düğmedir', () => {
+  assert.match(welcome, /const FACETS = stoneFacets\(/);
+  assert.match(welcome, /role=\{pick \? 'button' : 'img'\}\s+aria-label=\{face\.name\}/);
+  assert.match(welcome, /<button key=\{text\} type="button" className="rota-assistant-suggestion"/);
+  // Taş bir kez yerine oturur; karşılamada süren hareket yoktur.
+  for (const [, selector, body] of assistantCss.matchAll(/(\.rota-(?:week|assistant-welcome)[^{]*)\{([^}]*)\}/g)) assert.doesNotMatch(body, /infinite/, selector);
 });
 
 test('Bilgin canlandırmaları hareket tercihine ve uygulama içi "hareketi azalt" seçeneğine uyar', () => {
@@ -76,7 +76,7 @@ test('Bilgin yüksek karşıtlık ve zorunlu renk kipinde sistem renklerine dön
   assert.match(components, /@media \(forced-colors: active\) \{\s*\.assistant-mark \{ --mark-face: CanvasText; --mark-shade: Canvas; --mark-node: Highlight; \}/);
   const forced = assistantCss.slice(assistantCss.indexOf('@media (forced-colors: active) {'));
   assert.match(forced, /\.rota-assistant \{ background: Canvas; \}/);
-  assert.match(forced, /GrayText/);
+  assert.match(forced, /\.assistant-md-cite \{ outline: 1px solid ButtonText; \}/);
 });
 
 test('uygulama amblemi kutusuz pusuladır; kuzey yarısı turuncu, iğne kuzeyde durur', () => {

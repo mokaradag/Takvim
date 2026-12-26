@@ -6,7 +6,7 @@ import { HoverListCard } from '../../../components/ui-extras';
 import { evidenceCardsExpired } from '../../../domain/ai/evidenceCards.js';
 import { projectColorVar } from '../../../lib/colors';
 import { fmt } from '../../../scheduling/dates';
-import { evidenceTimeLabel } from './assistantPresentation.js';
+import { evidenceTime } from './assistantPresentation.js';
 
 /**
  * Bilgin etkileşimli kanıt kartı (ICE-1, ICE-2, ICE-3).
@@ -226,12 +226,12 @@ function Notices({ card, preview = true }) {
 
 /** Kartın alt şeridi: kaynağın doğrulanmış Rota verisi olduğu ve değerlerin yanıt anına ait olduğu (Türkiye saati). */
 function Provenance({ card }) {
-  const time = evidenceTimeLabel(card.generatedAt);
+  const time = evidenceTime(card.generatedAt);
   return (
     <p className="ice-foot">
       <Icons.Database size={11} aria-hidden="true" />
       <span className="ice-foot-source">Doğrulanmış Rota verisi</span>
-      {time && <span className="ice-foot-time">{time} · yanıt anındaki değerler</span>}
+      {time && <span className="ice-foot-time">Veri zamanı: {time} · yanıt anındaki değerler</span>}
     </p>
   );
 }
@@ -477,6 +477,7 @@ export function EvidenceReference({ card, receivedAt, expiresAt, focusFallbackRe
       scrollLabel={collection ? `${card.title} tablosu ve kapsamı` : `${card.title} kanıt içeriği`}
       triggerLabel={`${text} — ${label}. Kayıtları göster`}
       manageFocus
+      closable
       focusFallbackRef={focusFallbackRef}
       closeOnScroll
       canOpen={canOpen}

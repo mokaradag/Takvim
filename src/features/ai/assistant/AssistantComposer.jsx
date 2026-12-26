@@ -1,16 +1,17 @@
 'use client';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { AnchoredPopover, navigateMenu } from '../../../components/AnchoredPopover.jsx';
+import { SwitchTrack } from '../../../components/Switch.jsx';
 import { Icons } from '../../../components/icons';
 import { ASSISTANT_MODES, assistantModeLabel, normalizeAssistantMessageText } from '../../../domain/ai/assistantContract.js';
 import { composerKeyAction } from './assistantInteraction.js';
 import { characterCountLabel } from './assistantPresentation.js';
 
 /**
- * Yazma alanı: ileti kutusu ve aynı yüzeyde TEK satırlık araç çubuğu (yanıt
- * kaynağı, "Notlar ve iletiler", Derin düşünme, Gönder/Durdur). Çubuk sarmaz;
- * dar alanda etiketler önce kısalır, sonra simgeye iner, erişilebilir adlar
- * değişmez. Enter gönderir, Shift+Enter satır ekler; giriş yöntemi
- * birleştirmesi sürerken Enter gönderim sayılmaz. Yanıt sürerken taslak
+ * Yazma alanı: ileti kutusu ve aynı yüzeydeki tek etiket. Etiket yanıtın neye
+ * dayanacağını ve açık seçenekleri yazar; kaynak, "Notlar ve iletiler" ve Derin
+ * düşünme onun menüsündedir. Enter gönderir, Shift+Enter satır ekler; giriş
+ * yöntemi birleştirmesi sürerken Enter gönderim sayılmaz. Yanıt sürerken taslak
  * yazılabilir ama gönderilemez (konuşmada tek üretim); gönder düğmesinin
  * yerini aynı boyuttaki Durdur alır. Boş ya da yalnızca boşluktan oluşan
  * ileti gönderilmez.
@@ -18,99 +19,103 @@ import { characterCountLabel } from './assistantPresentation.js';
 
 const BUSY_HINT = 'Yanıt sürerken yeni ileti gönderilemez. Önce yanıtı durdurun ya da tamamlanmasını bekleyin.';
 
-const SOURCE_OPTIONS = Object.freeze([
-  { id: 'rota', label: 'Rota verisi', icon: Icons.Compass, title: 'Görüntüleme yetkiniz olan Rota verisinden, doğrulanmış kanıtla yanıtlar.' },
-  { id: 'general', label: 'Genel sohbet', icon: Icons.Message, title: 'Rota verisi okunmaz; genel yardımcı olarak yanıtlar.' }
+const SOURCES = Object.freeze([
+  { id: 'rota', label: 'Rota verisi', icon: Icons.Database, tone: 'blue', help: 'Görüntüleme yetkiniz olan görev, proje ve ekip kayıtlarından, doğrulanmış kanıtla yanıtlar.' },
+  { id: 'general', label: 'Genel sohbet', icon: Icons.Message, tone: 'teal', help: 'Rota verisi okunmaz; genel yardımcı olarak yanıtlar.' }
 ]);
 
-export const INCLUDE_TEXT_HELP = 'Açıkken yalnızca bu ileti için, sorunuzun gerektirdiği kayıtlı açıklama, talep/karar iletisi ve değişiklik metinleri okunabilir. İleti gönderilince kendiliğinden kapanır.';
-export const DEEP_MODE_HELP = 'Açıkken karmaşık sorular için daha kapsamlı düşünür; yanıt daha uzun sürebilir. Kapalıyken Standart kip günlük sorulara hızlı yanıt verir.';
+export const INCLUDE_TEXT_HELP = 'Yalnızca bu ileti için, sorunuzun gerektirdiği kayıtlı açıklama, talep/karar iletisi ve değişiklik metinleri de okunabilir. İleti gönderilince kapanır.';
+export const DEEP_MODE_HELP = 'Karmaşık sorular için daha kapsamlı düşünür; yanıt daha uzun sürebilir.';
 
-/**
- * Seçeneklerden birini seçtiren düğme grubu (radyo grubu anlambilimi): ok
- * tuşları, Home ve End seçimi taşır; sekme sırasında grup tek duraktır.
- */
-function SegmentedChoice({ label, value, options, onChange, disabled, className }) {
-  const selectable = options.filter((item) => !item.disabled);
-  const focusable = selectable.some((item) => item.id === value) ? value : selectable[0]?.id;
-  const move = (event) => {
-    if (!selectable.length) return;
-    const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
-    let index = Math.max(0, selectable.findIndex((item) => item.id === value));
-    if (event.key in keys) index = (index + keys[event.key] + selectable.length) % selectable.length;
-    else if (event.key === 'Home') index = 0;
-    else if (event.key === 'End') index = selectable.length - 1;
-    else return;
-    event.preventDefault();
-    const next = selectable[index].id;
-    onChange(next);
-    const group = event.currentTarget?.closest?.('[role="radiogroup"]');
-    (globalThis.requestAnimationFrame || setTimeout)(() => group?.querySelector(`[data-value="${next}"]`)?.focus());
-  };
-  return (
-    <div className={`rota-assistant-seg ${className}`} role="radiogroup" aria-label={label}>
-      {options.map(({ id, label: text, icon: Glyph, title, disabled: unavailable }) => (
-        <button
-          key={id}
-          type="button"
-          role="radio"
-          data-value={id}
-          aria-checked={id === value}
-          tabIndex={id === focusable ? 0 : -1}
-          className={id === value ? 'is-active' : ''}
-          disabled={Boolean(disabled || unavailable)}
-          title={title}
-          onClick={() => onChange(id)}
-          onKeyDown={move}
-        >
-          {Glyph && <Glyph size={14} aria-hidden="true" />}
-          <span data-text={text}>{text}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/**
- * Açılıp kapanan seçenek (anahtar anlambilimi). Tam etiket erişilebilir addır;
- * kısa etiket yalnızca dar alanda görünen süstür.
- */
-function ToggleChip({ on, onToggle, icon: Glyph, label, shortLabel, help, helpId, disabled, className }) {
+/** Menüdeki satır: seçenek (radyo) ya da aç/kapa anahtarı. Açıklaması satırın içindedir. */
+function MenuRow({ role, checked, icon: Glyph, tone, label, help, disabled = false, autoFocus = false, onSelect }) {
+  const id = useId();
   return (
     <button
       type="button"
-      role="switch"
-      aria-checked={on}
-      aria-describedby={helpId}
-      className={`rota-assistant-toggle ${className}${on ? ' is-on' : ''}`}
+      role={role}
+      aria-checked={checked}
+      aria-labelledby={id}
+      aria-describedby={`${id}-help`}
+      data-autofocus={autoFocus || undefined}
+      tabIndex={-1}
       disabled={disabled}
-      title={help}
-      onClick={() => onToggle(!on)}
+      onClick={onSelect}
     >
-      <Glyph size={14} aria-hidden="true" />
-      <span className="rota-assistant-toggle-label" data-text={label}>{label}</span>
-      <span className="rota-assistant-toggle-short" data-text={shortLabel} aria-hidden="true">{shortLabel}</span>
+      <Glyph size={16} className={`tone-${tone}`} aria-hidden="true" />
+      <span><b id={id}>{label}</b><small id={`${id}-help`}>{help}</small></span>
+      {role === 'menuitemcheckbox' ? <SwitchTrack /> : <i className="rota-composer-radio" aria-hidden="true" />}
     </button>
   );
 }
 
-/** Standart varsayılan kiptir; Derin düşünme yalnızca iki kip de kullanılabilirken açılıp kapanır. */
-function ModeToggle({ mode, modes, onChange, disabled, helpId }) {
+/**
+ * Yanıt seçenekleri. Seçenek yoksa (tek kaynak, tek kip) hiçbir şey çizilmez.
+ * Etiket yalnız varsayılandan ayrılan seçimi ekler.
+ */
+function ComposerOptions({ source, dataEnabled, dataAvailable, onSourceChange, includeText, onIncludeTextChange, mode, modes, onModeChange, disabled }) {
+  const [anchor, setAnchor] = useState(null);
+  const triggerRef = useRef(null);
   const available = (id) => modes.find((item) => item.id === id && item.available);
-  const deep = available(ASSISTANT_MODES.DEEP);
-  if (!deep || !available(ASSISTANT_MODES.STANDARD)) return null;
+  const deepMode = available(ASSISTANT_MODES.STANDARD) ? available(ASSISTANT_MODES.DEEP) : null;
+  const locked = disabled && Boolean(anchor);
+  useEffect(() => { if (locked) setAnchor(null); }, [locked]);
+  if (!dataEnabled && !deepMode) return null;
+  const deep = Boolean(deepMode) && mode === ASSISTANT_MODES.DEEP;
+  const deepLabel = deepMode?.label || assistantModeLabel(ASSISTANT_MODES.DEEP);
+  const texts = dataEnabled && source === 'rota';
+  const chosen = SOURCES.find((item) => item.id === (dataEnabled ? source : 'general')) || SOURCES[0];
+  const summary = [chosen.label, texts && includeText ? 'Notlar ve iletiler' : null, deep ? deepLabel : null].filter(Boolean).join(' · ');
+  const Glyph = chosen.icon;
+  const close = () => setAnchor(null);
   return (
-    <ToggleChip
-      on={mode === ASSISTANT_MODES.DEEP}
-      onToggle={(on) => onChange(on ? ASSISTANT_MODES.DEEP : ASSISTANT_MODES.STANDARD)}
-      icon={Icons.Lightbulb}
-      label={deep.label || assistantModeLabel(ASSISTANT_MODES.DEEP)}
-      shortLabel="Derin"
-      help={DEEP_MODE_HELP}
-      helpId={helpId}
-      disabled={disabled}
-      className="is-deep"
-    />
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="rota-composer-options"
+        aria-haspopup="menu"
+        aria-expanded={Boolean(anchor)}
+        aria-label={`Yanıt seçenekleri: ${summary}`}
+        title={summary}
+        disabled={disabled}
+        onClick={() => setAnchor((current) => (current ? null : triggerRef.current))}
+      >
+        <Glyph size={15} aria-hidden="true" />
+        <span>{summary}</span>
+        <Icons.ChevronDown size={14} aria-hidden="true" />
+      </button>
+      {anchor && (
+        <AnchoredPopover anchor={anchor} role="menu" label="Yanıt seçenekleri" className="rota-composer-menu" onClose={close} restoreFocusRef={triggerRef} onKeyDown={navigateMenu}>
+          {dataEnabled && (
+            <div role="group" aria-label="Yanıt kaynağı">
+              {SOURCES.map((item) => (
+                <MenuRow
+                  key={item.id}
+                  role="menuitemradio"
+                  {...item}
+                  checked={item.id === source}
+                  autoFocus={item.id === source}
+                  disabled={item.id === 'rota' && !dataAvailable}
+                  onSelect={() => {
+                    if (item.id !== source) onSourceChange?.(item.id);
+                    close();
+                  }}
+                />
+              ))}
+            </div>
+          )}
+          {dataEnabled && (texts || deepMode) && <hr role="separator" />}
+          {texts && (
+            <MenuRow role="menuitemcheckbox" icon={Icons.Notes} tone="amber" label="Notlar ve iletiler" help={INCLUDE_TEXT_HELP} checked={includeText} onSelect={() => onIncludeTextChange?.(!includeText)} />
+          )}
+          {deepMode && (
+            <MenuRow role="menuitemcheckbox" icon={Icons.Lightbulb} tone="violet" label={deepLabel} help={DEEP_MODE_HELP} checked={deep}
+              onSelect={() => onModeChange?.(deep ? ASSISTANT_MODES.STANDARD : ASSISTANT_MODES.DEEP)} />
+          )}
+        </AnchoredPopover>
+      )}
+    </>
   );
 }
 
@@ -133,6 +138,7 @@ export function AssistantComposer({
   includeText = false,
   onIncludeTextChange,
   maxChars,
+  placeholder = 'Bilgin’e sorun',
   formRef,
   inputRef
 }) {
@@ -140,8 +146,6 @@ export function AssistantComposer({
   const hintId = useId();
   const keyboardId = useId();
   const counterId = useId();
-  const textHelpId = useId();
-  const modeHelpId = useId();
   const [storedHint, setHint] = useState(null);
   // "Yanıt sürerken gönderilemez" açıklaması yalnızca yanıt sürerken geçerlidir.
   const hint = storedHint === BUSY_HINT && !generating ? null : storedHint;
@@ -215,7 +219,7 @@ export function AssistantComposer({
           className="rota-assistant-input"
           rows={1}
           value={value}
-          placeholder="Bilgin’e sorun…"
+          placeholder={placeholder}
           disabled={disabled}
           aria-invalid={overLimit || undefined}
           aria-describedby={`${hintId} ${counterId} ${keyboardId}`}
@@ -227,50 +231,36 @@ export function AssistantComposer({
           onKeyDown={onKeyDown}
         />
         <div className="rota-assistant-toolbar">
-          {dataEnabled && (
-            <SegmentedChoice
-              label="Yanıt kaynağı"
-              className="rota-assistant-source"
-              value={source}
-              options={SOURCE_OPTIONS.map((item) => (item.id === 'rota' ? { ...item, disabled: !dataAvailable } : item))}
-              onChange={(next) => { if (next !== source) onSourceChange?.(next); }}
-              disabled={disabled || generating}
-            />
-          )}
-          {dataEnabled && source === 'rota' && (
-            <ToggleChip
-              on={includeText}
-              onToggle={(next) => onIncludeTextChange?.(next)}
-              icon={Icons.Notes}
-              label="Notlar ve iletiler"
-              shortLabel="Notlar"
-              help={INCLUDE_TEXT_HELP}
-              helpId={textHelpId}
-              disabled={disabled || generating}
-              className="is-text"
-            />
-          )}
+          <ComposerOptions
+            source={source}
+            dataEnabled={dataEnabled}
+            dataAvailable={dataAvailable}
+            onSourceChange={onSourceChange}
+            includeText={includeText}
+            onIncludeTextChange={onIncludeTextChange}
+            mode={mode}
+            modes={modes}
+            onModeChange={onModeChange}
+            disabled={disabled || generating}
+          />
           <span id={counterId} className="rota-assistant-composer-counter">
             {counter && !overLimit ? counter : null}
           </span>
-          <ModeToggle mode={mode} modes={modes} onChange={onModeChange} disabled={disabled || generating} helpId={modeHelpId} />
-          {/* Gönder ile Durdur aynı boyutta ve aynı sabit yuvada yer değiştirir; öteki denetimler kaymaz. */}
+          {/* Gönder ile Durdur aynı boyutta ve aynı sabit yuvada yer değiştirir. */}
           <span className="rota-assistant-composer-action">
             {generating ? (
               <button type="button" className="rota-assistant-stop" title="Yanıtı durdur" onClick={onStop}>
-                <Icons.Stop size={14} aria-hidden="true" />
+                <Icons.Stop size={15} aria-hidden="true" />
                 <span className="sr-only">Durdur</span>
               </button>
             ) : (
               <button type="submit" className="rota-assistant-send" disabled={!canSubmit} aria-label="Gönder" title="Gönder (Enter)">
-                <Icons.ArrowUp size={16} aria-hidden="true" />
+                <Icons.ArrowUp size={17} aria-hidden="true" />
               </button>
             )}
           </span>
         </div>
       </div>
-      <span id={textHelpId} className="sr-only">{INCLUDE_TEXT_HELP}</span>
-      <span id={modeHelpId} className="sr-only">{DEEP_MODE_HELP}</span>
       <p id={hintId} className={`rota-assistant-composer-hint${hint || overLimit ? ' is-warn' : ''}`} aria-live="polite">
         {hint || (overLimit ? `İleti en fazla ${maxChars.toLocaleString('tr-TR')} karakter olabilir.` : null)}
       </p>

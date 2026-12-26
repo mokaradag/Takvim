@@ -1,0 +1,58 @@
+'use client';
+import { HoverListCard } from '../../../components/ui-extras';
+import { Icons } from '../../../components/icons';
+import { evidenceOrdinal } from '../../../domain/ai/evidenceContract.js';
+import { evidenceKindLabel, evidenceNotes, evidenceTime } from './assistantPresentation.js';
+
+/**
+ * Yanıtın Rota kaynağı: numarası, künyesi ve numaranın yanında açılan kartı.
+ *
+ * Yalnızca sunucunun güvenli künyesi gösterilir: tür, etiket, veri zamanı, kapsam ve kısaltma notu, birkaç öne çıkan
+ * değer. Kayıt içeriği, sorgu ya da araç adı gösterilmez. Aynı künye yanıtın altındaki kaynak listesinde de kullanılır.
+ */
+
+export function SourceFacts({ source }) {
+  const time = evidenceTime(source.generatedAt);
+  const notes = evidenceNotes(source);
+  return (
+    <dl className="ice-facts rota-source-facts">
+      <div><dt>Tür</dt><dd>{evidenceKindLabel(source.kind)}</dd></div>
+      {time && <div><dt>Veri zamanı</dt><dd className="ice-num">{time}</dd></div>}
+      {notes.length > 0 && <div><dt>Kapsam</dt><dd>{notes.join(' · ')}</dd></div>}
+      {(source.highlights || []).map((highlight, index) => (
+        <div key={`${highlight.label}-${index}`}><dt>{highlight.label}</dt><dd className="ice-num">{highlight.value}</dd></div>
+      ))}
+    </dl>
+  );
+}
+
+const sourceName = (source) => `Kaynak ${evidenceOrdinal(source.id)}: ${source.label}`;
+
+/** Kaynağa bağlı numara ya da ifade. `text` verilirse tetikleyicinin erişilebilir adı o ifadeyle başlar. */
+export function SourceReference({ sources, text = '', className, children }) {
+  const name = sources.map(sourceName).join(', ');
+  const single = sources.length === 1;
+  return (
+    <HoverListCard
+      title={<span className="ice-head"><span className="ice-title">{single ? sources[0].label : 'Bu ifadenin kaynakları'}</span></span>}
+      icon={<Icons.Database size={13} aria-hidden="true" />}
+      hideList
+      summary={sources.map((source) => (
+        <div key={source.id} className="rota-source">
+          {!single && <strong>{sourceName(source)}</strong>}
+          <SourceFacts source={source} />
+        </div>
+      ))}
+      wrapperClass={className}
+      cardClass="ice-card is-single is-source"
+      cardLabel={name}
+      scrollLabel={`${name} künyesi`}
+      triggerLabel={text ? `${text} — ${name}` : name}
+      manageFocus
+      closable
+      closeOnScroll
+    >
+      {children}
+    </HoverListCard>
+  );
+}

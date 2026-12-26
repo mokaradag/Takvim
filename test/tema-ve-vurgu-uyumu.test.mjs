@@ -376,8 +376,8 @@ test('bölümlü seçim ve aç/kapa anahtarı tek yerde tanımlanır; ayar satı
   assert.equal(bildirimDegeri(css, '.seg > button.active', 'color'), 'var(--segment-ink)');
   // Seçim yalnız renge dayanmaz: dilimin içinde kesintisiz bir çizgi de vardır.
   assert.match(bildirimDegeri(css, '.seg > button.active', 'box-shadow'), /^inset 0 0 0 1px color-mix\(in oklab, var\(--segment-ink\) \d+%, transparent\)/);
-  assert.match(css, /\[role="switch"\]\[aria-checked="true"\] > \.switch-track,\s*input:checked \+ \.switch-track \{ background: var\(--switch-on\); \}/);
-  for (const dosya of ['src/app/globals.css', 'src/app/styles/features.css', 'src/app/styles/experience.css', 'src/app/styles/executive-report.css', 'src/app/styles/stage.css']) {
+  assert.match(css, /:is\(\[role="switch"\], \[role="menuitemcheckbox"\]\)\[aria-checked="true"\] > \.switch-track,\s*input:checked \+ \.switch-track \{ background: var\(--switch-on\); \}/);
+  for (const dosya of ['src/app/globals.css', 'src/app/styles/features.css', 'src/app/styles/experience.css', 'src/app/styles/executive-report.css', 'src/app/styles/stage.css', 'src/app/styles/assistant.css']) {
     assert.doesNotMatch(read(dosya), /\.seg(?:mented)? button|-switch-track|\.switch-thumb|\.toggle-knob/, dosya);
   }
   const ayarlar = read('src/features/settings/SettingsView.jsx');

@@ -25,7 +25,7 @@ const turnTraces = () => lines(scenario.appLog).filter((line) => line.includes('
   .map((line) => { try { return JSON.parse(line.slice(line.indexOf('{'))).context; } catch { return null; } }).filter(Boolean);
 
 async function setDetail(page, detail) {
-  // Odak görünümündeki Bilgin paneli sayfanın üstünde kipsel bir iletişim kutusudur: ayara gitmeden önce kapatılır.
+  // Dar görünümde Bilgin çalışma alanını kaplar: ayara gitmeden önce kapatılır.
   const close = page.getByRole('button', { name: 'Bilgin’i kapat' });
   if (await close.isVisible().catch(() => false)) { await close.click(); await page.waitForTimeout(400); }
   await page.getByRole('button', { name: 'Ayarlar' }).first().click();
@@ -47,9 +47,9 @@ async function newConversation(page) {
   const button = page.getByRole('button', { name: 'Yeni konuşma' });
   if (await button.isVisible().catch(() => false)) await button.click();
   await page.waitForTimeout(500);
-  // Odak görünümü: yanıtın tamamı geniş panelde görünür (ekran görüntüsü için).
-  const focus = page.getByRole('button', { name: 'Odak görünümü' });
-  if (await focus.isVisible().catch(() => false) && (await focus.getAttribute('aria-pressed')) !== 'true') await focus.click();
+  // Tam sayfa: yanıtın tamamı okuma genişliğinde görünür (ekran görüntüsü için).
+  const wide = page.getByRole('button', { name: 'Tam sayfada aç' });
+  if (await wide.isVisible().catch(() => false)) await wide.click();
 }
 
 async function ask(page, text) {
@@ -78,7 +78,7 @@ async function ask(page, text) {
     const status = [...answer.classList].find((name) => name.startsWith('is-'))?.slice(3);
     // Görünen düzyazı: tablo/grafik/kaynak listesi dışındaki paragraflar.
     const body = answer.cloneNode(true);
-    body.querySelectorAll('table, figure, details, .rota-assistant-answer-meta, .sr-only').forEach((node) => node.remove());
+    body.querySelectorAll('table, figure, details, .rota-assistant-foot, .rota-assistant-sources, .assistant-md-cite, .sr-only').forEach((node) => node.remove());
     return { status, text: answer.innerText, prose: body.innerText.trim(), tables, charts };
   });
 }

@@ -98,6 +98,18 @@ export function AnchoredPopover({ anchor, align = 'start', role = 'dialog', labe
   );
 }
 
+/** Menü klavyesi: ok tuşları, Home ve End öğeler arasında gezer; sekme menüden çıkarmaz. */
+export function navigateMenu(event) {
+  if (event.key === 'Tab') { event.preventDefault(); return; }
+  const step = { ArrowDown: 1, ArrowUp: -1, Home: 'first', End: 'last' }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  const list = [...event.currentTarget.querySelectorAll('[role^="menuitem"]:not(:disabled)')];
+  const index = list.indexOf(document.activeElement);
+  const next = step === 'first' ? 0 : step === 'last' ? list.length - 1 : (index + step + list.length) % list.length;
+  list[next]?.focus();
+}
+
 /**
  * Eylem menüsü. Ok tuşları, Home ve End öğeler arasında gezer.
  *
@@ -106,18 +118,8 @@ export function AnchoredPopover({ anchor, align = 'start', role = 'dialog', labe
  * @param {string} [props.note] menünün altındaki seçilemeyen bilgi satırı
  */
 export function ActionMenu({ anchor, align, label, items, note = null, onClose, restoreFocusRef }) {
-  const navigate = (event) => {
-    if (event.key === 'Tab') { event.preventDefault(); return; }
-    const step = { ArrowDown: 1, ArrowUp: -1, Home: 'first', End: 'last' }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    const list = [...event.currentTarget.querySelectorAll('[role="menuitem"]')];
-    const index = list.indexOf(document.activeElement);
-    const next = step === 'first' ? 0 : step === 'last' ? list.length - 1 : (index + step + list.length) % list.length;
-    list[next]?.focus();
-  };
   return (
-    <AnchoredPopover anchor={anchor} align={align} role="menu" label={label} className="action-menu" onClose={onClose} restoreFocusRef={restoreFocusRef} onKeyDown={navigate}>
+    <AnchoredPopover anchor={anchor} align={align} role="menu" label={label} className="action-menu" onClose={onClose} restoreFocusRef={restoreFocusRef} onKeyDown={navigateMenu}>
       {items.map((item, index) => {
         if (!item) return <hr key={`ayrac-${index}`} role="separator" />;
         const Icon = item.icon;
