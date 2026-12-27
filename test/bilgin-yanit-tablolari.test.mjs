@@ -94,6 +94,7 @@ test('yalnız ardışık aylar çizgiyle birleştirilir', () => {
 test('görev listesi takvime ve gecikme çubuğuna dönüşür; satırlar tarih sırasındadır', () => {
   const [takvim, cubuk] = gorunumler(GOREVLER);
   assert.deepEqual(takvim.spec.items, [{ label: 'Belge · KAP · KAP TOOL', date: '2026-12-01' }, { label: 'Yük testi · ALT · Altyapı', date: '2026-12-05' }]);
+  assert.deepEqual(takvim.extra.rowNumbers, [2, 1]);
   assert.deepEqual(takvim.extra.late, [3, 21], 'gecikme satırıyla birlikte sıralanır');
   assert.deepEqual([cubuk.id, cubuk.spec.unit, cubuk.spec.items.map((item) => item.value)], ['cubuk', 'days', [21, 3]]);
   const plan = [['Proje', 'Planlanan başlangıç', 'Planlanan bitiş'], ['A', '1 Ekim 2026', '31 Ocak 2027'], ['B', '1 Mayıs 2026', '20 Aralık 2026']];
@@ -208,4 +209,12 @@ test('sayısal kod ve tarih görünümlü açıklama ölçüye dönüşmez, eksi
   assert.ok(!gorunumler([['Proje', 'Yapılacak görev', 'Tamamlanan görev'], ['Rota', 2, 4], ['Takvim', 2, 0]])
     .some(({ spec }) => spec.type === 'stacked'));
   assert.equal(isoDate('31 Şubat 2026'), null);
+});
+
+test('birim kodu, kapsamı bilinmeyen hareket serisi ve farklı kaynaklar sıralama oluşturmaz', () => {
+  assert.deepEqual(turler([['Kişi', 'Birim'], ['A', 12], ['B', 34]]), []);
+  assert.deepEqual(turler([['Ay', 'Hareket sayısı'], ['Haziran 2026', 8], ['Temmuz 2026', 2], ['Ağustos 2026', 9]]), []);
+  assert.equal(rankedList(parse('- **A** — **2** görev 【R1】\n- **B** — **1** görev 【R1】\n- **C** — **3** görev 【R2】')[0]), null);
+  const [form] = gorunumler([['Proje', 'Açık görev', 'Gecikmiş görev', 'Tamamlanan görev'], ['A', 0, 0, 20], ['B', 0, 0, 10]]);
+  assert.deepEqual(form.spec.items.map(item => item.value), [20, 10]);
 });

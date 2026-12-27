@@ -112,7 +112,7 @@ export function navigateMenu(event) {
   const step = { ArrowDown: 1, ArrowUp: -1, Home: 'first', End: 'last' }[event.key];
   if (!step) return;
   event.preventDefault();
-  const list = [...event.currentTarget.querySelectorAll('[role^="menuitem"]:not(:disabled, [aria-disabled="true"])')];
+  const list = [...event.currentTarget.querySelectorAll('[role^="menuitem"]:not(:disabled)')];
   const index = list.indexOf(document.activeElement);
   const next = step === 'first' || (index < 0 && step === 1) ? 0 : step === 'last' || index < 0 ? list.length - 1 : (index + step + list.length) % list.length;
   list[next]?.focus();

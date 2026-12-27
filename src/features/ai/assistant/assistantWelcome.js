@@ -142,7 +142,7 @@ function dayWelcome(audience, open, today) {
       label: index ? day(date, { weekday: 'short' }) : 'Bugün',
       name: index ? load : `Bugün, ${load}`,
       word: index ? lower(weekday) : 'bugün',
-      question: `${words.whose}${when} termini olan ${mine ? 'görevlerim' : 'görevleri'} hangileri?`
+      question: `${words.whose}${when} termini olan açık ${mine ? 'görevlerim' : 'görevleri'} hangileri?`
     };
   }));
   const total = sumOf(faces.map((face) => face.count));
@@ -209,13 +209,24 @@ function weekWelcome(audience, tasks, today, { people, projects, missingProjects
   const faces = withTones(shown.map((count, index) => weekFace(addDays(first, index * 7), index, {
     count, plannedOnly: marked && !due[index] && count > 0, startOnly: !planned[index], unit, nouns
   })));
-  // Aynı haftada iki ölçüt varsa terminsiz taşlar sorgu sayısına katılmadan ayrıca bildirilir.
-  const separate = faces.flatMap(({ word, key, count }) => {
-    const rest = due[key] + planned[key] + starts[key] - count;
-    return rest > 0 ? [`${word} ${rest}`] : [];
-  });
-  const total = marked ? sumOf(due) + sumOf(planned) + sumOf(starts) : sumOf(deliveries);
-  const overlap = starts.some((count, i) => count && startsWithFinish[i] && !due[i] && !planned[i]);
+  // Bir taş iki ayrı yüzde görünebilir; özette tek kez sayılır.
+  const daysInto = dayDistances(first);
+  const missing = Array(7).fill(0);
+  let total = marked ? sumOf(due) : sumOf(deliveries);
+  let overlap = false;
+  if (marked) for (const task of open) {
+    if (!isMilestone(task) || task.targetFinish) continue;
+    const start = task.plannedStart ? Math.floor(daysInto(task.plannedStart) / 7) : -1;
+    const finish = task.plannedFinish ? Math.floor(daysInto(task.plannedFinish) / 7) : -1;
+    const byStart = starts[start] && !due[start] && !planned[start];
+    const byFinish = planned[finish] && !due[finish];
+    const index = task.plannedFinish ? finish : start;
+    if (!byStart && !(index >= 0 && index < 7)) continue;
+    total += 1;
+    if (byStart && byFinish) overlap = true;
+    if (!byStart && !byFinish) missing[index] += 1;
+  }
+  const separate = faces.flatMap(({ word, key }) => missing[key] ? [`${word} ${missing[key]}`] : []);
   const outlook = weekOutlook(marked, total, separate.length || overlap ? null : busiest(faces));
   const extra = separate.length ? `Haftalık yüzlerdeki sayılara dahil olmayan planlı taşlar (${separate.join(', ')}).` : '';
   const lead = audience === 'sector' ? directorateDelay(open, today, people) : planDelay(tasks, today, projects, missingProjects);
@@ -232,10 +243,13 @@ function planDelay(tasks, today, projects, missingProjects) {
   const count = known.length;
   const ids = new Set(known.map((row) => String(row.id)));
   const incomplete = count < rows.length || projects.some((project) => !ids.has(String(project.id))) || Boolean(missingProjects?.size);
-  const scope = `${incomplete ? 'Kayıtları tam olan ' : ''}${count} proje`;
-  if (!behind) return incomplete ? `${scope}de planının gerisinde kalan yok.` : 'Planının gerisinde kalan proje yok.';
-  if (behind < count) return `${scope}den ${behind} tanesi planının gerisinde.`;
-  return `${scope}${count > 1 ? 'nin tümü' : ''} planının gerisinde.`;
+  const total = known.reduce((sum, row) => sum + row.items.length, 0);
+  const measured = known.reduce((sum, row) => sum + row.comparableCount, 0);
+  const coverage = measured < total ? ` Karşılaştırma bu projelerdeki ${total} görevin tarihi bilinen ${measured} tanesiyle sınırlı.` : '';
+  const scope = `${incomplete ? 'Planı karşılaştırılabilen ' : ''}${count} proje`;
+  if (!behind) return (incomplete ? `${scope}de planının gerisinde kalan yok.` : 'Planının gerisinde kalan proje yok.') + coverage;
+  if (behind < count) return `${scope}den ${behind} tanesi planının gerisinde.` + coverage;
+  return `${scope}${count > 1 ? 'nin tümü' : ''} planının gerisinde.` + coverage;
 }
 
 /** Gecikmenin en çok toplandığı direktörlük. Birden çok direktörlükten sorumlusu olan görev her birinde bir kez sayılır. */
@@ -245,8 +259,10 @@ function directorateDelay(open, today, people) {
   if (!late.length) return 'Geciken iş yok.';
   const directorates = new Map(people.map((person) => [String(person.id), organizationValue(person, 'directorate')]));
   const counts = new Map();
+  let unassigned = 0;
   for (const task of late) {
     const ids = task.assigneeIds || [];
+    if (!ids.length) unassigned += 1;
     if (task.assigneeCount > ids.length || ids.some((id) => !directorates.get(String(id)))) return `${late.length} iş gecikmiş.`;
     for (const name of new Set((task.assigneeIds || []).map((id) => directorates.get(String(id))).filter(Boolean))) {
       counts.set(name, (counts.get(name) || 0) + 1);
@@ -254,7 +270,7 @@ function directorateDelay(open, today, people) {
   }
   const [top, second] = [...counts].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0], 'tr'));
   return second && top[1] > second[1]
-    ? `${late.length} iş gecikmiş; en çoğu ${top[0]} kapsamında (${top[1]}).`
+    ? `${late.length} iş gecikmiş; en çoğu ${top[0]} kapsamında (${top[1]}).${unassigned ? ` Sorumlusu olmayan ${unassigned} iş karşılaştırma dışında.` : ''}`
     : `${late.length} iş gecikmiş.`;
 }
 
@@ -273,7 +289,7 @@ export function assistantWelcome({ tasks = [], people = [], projects = [], today
   const own = weekly ? tasks : focusTasks(tasks, audience === 'member' ? 'mine' : 'team', {
     currentUserId: currentUser?.id, teamIds
   });
-  const summary = weekly ? weekWelcome(audience, own, today, { people, projects, missingProjects }) : dayWelcome(audience, own.filter(isOpen), today);
+  const summary = weekly ? weekWelcome(audience, own, today, { people, projects, missingProjects }) : dayWelcome(audience === 'manager' && managementLevels.length > 1 ? 'lead' : audience, own.filter(isOpen), today);
   return {
     ...summary,
     audience,

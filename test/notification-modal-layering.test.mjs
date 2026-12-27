@@ -1213,7 +1213,11 @@ test('palet görev kapanışını beklerken ret ve kaydetme hatası metni korur,
   let release;
   let allow = false;
   state.actions.confirmTaskLeave = () => allow;
-  state.actions.closeTask = () => new Promise((resolve) => { release = resolve; });
+  state.actions.closeTask = ({ keepOnFailure, isCurrent }) => {
+    assert.ok(keepOnFailure && isCurrent());
+    if (!state.actions.confirmTaskLeave()) return { ok: false, cancelled: true };
+    return new Promise((resolve) => { release = resolve; });
+  };
   let view;
   await act(async () => { view = mountDom(AppShell, {}, state); });
   t.after(() => view.unmount());
@@ -1237,4 +1241,37 @@ test('palet görev kapanışını beklerken ret ve kaydetme hatası metni korur,
   await act(async () => release({ ok: true }));
   assert.equal(document.querySelector('.rota-assistant'), null);
   assert.doesNotMatch(document.body.textContent, /Önceki kullanıcının sorusu/);
+});
+
+test('gizli ve etkisiz çalışma alanı Tab ile Escape tuşlarını görünür yüzeye bırakır', async t => {
+  const kapanan = [];
+  const alt = mountLowerSurface(t, () => kapanan.push('alt'));
+  alt.render(true);
+  const { navigateMenu } = await import('../src/components/AnchoredPopover.jsx');
+  const menu = document.createElement('div');
+  document.body.append(menu);
+  t.after(() => menu.remove());
+  for (const tur of ['etkin', 'kapalı', 'açıklamalı']) {
+    const oge = document.createElement('button');
+    oge.setAttribute('role', 'menuitem');
+    oge.disabled = tur === 'kapalı';
+    if (tur === 'açıklamalı') oge.setAttribute('aria-disabled', 'true');
+    menu.append(oge);
+  }
+  menu.addEventListener('keydown', navigateMenu);
+  for (const nitelik of ['hidden', 'inert']) {
+    alt.host.setAttribute(nitelik, '');
+    act(() => menu.firstChild.focus());
+    key('ArrowDown');
+    assert.equal(document.activeElement, menu.lastChild);
+    for (const tus of ['Tab', 'Escape']) {
+      const olay = new window.KeyboardEvent('keydown', { key: tus, bubbles: true, cancelable: true });
+      act(() => document.body.dispatchEvent(olay));
+      assert.equal(olay.defaultPrevented, false);
+    }
+    assert.deepEqual(kapanan, []);
+    alt.host.removeAttribute(nitelik);
+  }
+  key('Escape');
+  assert.deepEqual(kapanan, ['alt']);
 });

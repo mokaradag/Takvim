@@ -13,6 +13,7 @@ function containsCitation(nodes) {
 function renderStrong(node, key, evidenceIds, bindings) {
   const ordinal = bindings ? bindings.counter.next++ : -1;
   const element = <strong key={key}>{renderInline(node.children, key, evidenceIds, bindings)}</strong>;
+  if (bindings?.insideLink) return element;
   const link = bindings?.sources?.get(ordinal);
   if (link && inlineText(node.children) === link.text) {
     return <SourceReference key={key} sources={link.sources} text={link.text} className="ice-ref">{element}</SourceReference>;
@@ -26,7 +27,7 @@ function renderStrong(node, key, evidenceIds, bindings) {
 /** Çözümleyicinin doğruladığı bağlantı; içinde atıf varsa kaynak düğmesinin yanında ayrı durur. */
 function renderLink(node, key, evidenceIds, bindings) {
   const separate = containsCitation(node.children);
-  const label = renderInline(node.children, key, evidenceIds, bindings);
+  const label = renderInline(node.children, key, evidenceIds, bindings && !separate ? { ...bindings, insideLink: true } : bindings);
   const link = (
     <a key={key} href={node.href} aria-label={separate ? 'Bağlantıyı aç: ' + inlineText(node.children) : undefined} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer" title={node.href}>
       {node.image ? 'Görsel: ' : null}

@@ -202,7 +202,7 @@ function useHistoryColumn(panelRef, enabled, pickerRef) {
     const apply = () => {
       const next = node.clientWidth >= HISTORY_COLUMN_FROM;
       const focused = document.activeElement;
-      if (next !== fits && (focused === pickerRef.current || focused?.closest?.('.rota-assistant-side, .rota-assistant-picker'))) {
+      if (next !== fits && (focused === pickerRef.current || focused?.closest?.('.rota-assistant-side, .rota-assistant-picker, .rota-assistant-head > button, [aria-label="Yeni konuşma"]'))) {
         moved.current = focused?.dataset?.conversation || true;
       }
       setFits(next);
@@ -230,9 +230,10 @@ function useConversationDrafts({ controller, open, actual, requestedDraft, onDra
   const [heldDrafts, setHeldDrafts] = useState({});
   const released = active.releasedKey;
   if (released && (drafts[released] || heldDrafts[released])) {
-    const text = [heldDrafts[released]?.text, drafts[released]].filter(Boolean).join('\n\n');
-    setDrafts({ ...drafts, [released]: '', [draftKey]: drafts.unassigned || text, unassigned: '' });
-    setHeldDrafts({ ...heldDrafts, [released]: null, [draftKey]: drafts.unassigned ? { text } : null });
+    const visible = drafts.unassigned || drafts[released] || '';
+    const recovery = [heldDrafts[released]?.text, drafts.unassigned && drafts[released]].filter(Boolean).join('\n\n');
+    setDrafts({ ...drafts, [released]: '', [draftKey]: visible, unassigned: '' });
+    setHeldDrafts({ ...heldDrafts, [released]: null, [draftKey]: recovery ? { text: recovery } : null });
   }
   // Silme de yeni, boş bir konuşma açabilir. Ayrı tutulan metin burada da erişilebilir.
   if (!active.id && !drafts[released] && !heldDrafts[released] && drafts.unassigned && !drafts[draftKey]) {
@@ -255,29 +256,46 @@ function useConversationDrafts({ controller, open, actual, requestedDraft, onDra
     else setHeldDrafts((currentHeld) => ({ ...currentHeld, [draftKey]: { key: draftKey, token: recoveredDraft.token, text: [currentHeld[draftKey]?.text, recoveredDraft.text].filter(Boolean).join('\n\n') } }));
   }, [draftKey, recoveredDraft]);
   const held = heldDrafts[draftKey] || null;
-  // Aramadan gelen soru taslağa eklenir; yarım kalmış taslağın üzerine yazılmaz ve hiçbir şey gönderilmez.
+  // Palet sorusu ilk görünümüne aittir. Başka bir konuşma açılırsa ayrı tutulur.
+  const transfer = useRef(null);
   useEffect(() => {
-    if (!open || !actual || !requestedDraft || state.deleting[state.active.id] || state.active.loading || state.active.closed || state.active.failure) return;
-    // Hizmet kapalıysa da yerel metin kopyalama alanından geri alınabilir.
-    if (state.refreshing || (state.status !== 'ready' && state.status !== 'error')) return;
-    controller.setIncludeText(false);
-    setDrafts((current) => ({ ...current, [draftKey]: [current[draftKey], requestedDraft].filter(Boolean).join('\n\n') }));
+    if (!requestedDraft) { transfer.current = null; return; }
+    if (!actual) return;
+    if (transfer.current?.text !== requestedDraft) transfer.current = { text: requestedDraft, owner: draftKey };
+    if (transfer.current.taken) return;
+    const { owner } = transfer.current;
+    if (open && owner === draftKey && state.deleting[active.id]) return;
+    if (!open || active.closed || active.failure || (owner !== draftKey && owner !== released)) {
+      if (drafts.unassigned) setHeldDrafts(current => ({ ...current, unassigned: { text: [current.unassigned?.text, requestedDraft].filter(Boolean).join('\n\n') } }));
+      else setDraftState({ key: 'unassigned', text: requestedDraft });
+    } else {
+      if (active.loading || state.refreshing || (state.status !== 'ready' && state.status !== 'error')) return;
+      controller.setIncludeText(false);
+      setDrafts(current => ({ ...current, [draftKey]: [current[draftKey], requestedDraft].filter(Boolean).join('\n\n') }));
+    }
+    transfer.current.taken = true;
     onDraftTaken?.();
-  }, [open, actual, requestedDraft, draftKey, state.deleting, state.active, state.status, state.refreshing, onDraftTaken, controller]);
+  }, [open, actual, requestedDraft, draftKey, released, drafts.unassigned, state.deleting, active, state.status, state.refreshing, onDraftTaken, controller]);
+
+  // Silme onayı başka bir görünümde geldiğinde o görünümün metnine dokunma.
+  const releaseDraft = (key) => {
+    const text = [heldDrafts[key]?.text, drafts[key]].filter(Boolean).join('\n\n');
+    if (!text) return;
+    setDrafts(current => ({ ...current, [key]: '' }));
+    setHeldDrafts(current => ({ ...current, [key]: null, unassigned: { text: [current.unassigned?.text, text].filter(Boolean).join('\n\n') } }));
+  };
   const openConversation = (id) => {
     if (state.deleting[id]) return false;
-    const carried = !active.id ? [held?.text, draft].filter(Boolean).join('\n\n') : '';
     const pending = controller.openConversation(id);
     const next = controller.getState().active;
-    if (carried && next.id === id) {
-      const targetKey = next.viewKey || next.key;
-      // Dolu bir konuşmaya geçerken iki taslağı birleştirme. Kaydedilmemiş
-      // metin, yeni konuşma yeniden açılana kadar aynı taslak kümesinde kalır.
-      setDrafts((current) => ({
-        ...current, [draftKey]: '', [current[targetKey] ? 'unassigned' : targetKey]: carried
-      }));
-      setHeldDraft(null);
+    if (next.id !== id || next === active) return pending;
+    const targetKey = next.viewKey || next.key;
+    if (!active.id && draft) {
+      setDrafts(current => ({ ...current, [draftKey]: '', [current[targetKey] ? 'unassigned' : targetKey]: draft }));
     }
+    if (!active.id && held) {
+      setHeldDrafts(current => ({ ...current, [draftKey]: null, [targetKey]: { text: [current[targetKey]?.text, held.text].filter(Boolean).join('\n\n') } }));
+    } else if ((active.failure || active.closed || active.loading) && targetKey !== draftKey) releaseDraft(draftKey);
     return pending;
   };
 
@@ -285,21 +303,15 @@ function useConversationDrafts({ controller, open, actual, requestedDraft, onDra
     if (controller.newConversation() === false) return false;
     const next = controller.getState().active;
     const nextKey = next.viewKey || next.key;
-    if (drafts.unassigned) {
-      if (active.closed || active.failure || held || !active.id) {
-        const text = [held?.text, draft].filter(Boolean).join('\n\n');
-        if (text) setHeldDrafts((current) => ({ ...current, [draftKey]: null, [nextKey]: { text } }));
-        setDraftState({ key: draftKey, text: '' });
-      }
-      setDrafts((current) => ({ ...current, unassigned: '', [nextKey]: current.unassigned }));
-    } else if (!active.id || active.closed || active.failure?.action === 'new-conversation' || held || blocked) {
-      setHeldDraft(null);
-      setDrafts((current) => ({ ...current, [draftKey]: '', [nextKey]: [held?.text, current[draftKey]].filter(Boolean).join('\n\n') }));
-    }
+    const carry = !active.id || active.closed || active.failure || active.loading || blocked;
+    const visible = drafts.unassigned || (carry ? draft : '');
+    const recovery = [heldDrafts.unassigned?.text, held?.text, carry && drafts.unassigned && draft].filter(Boolean).join('\n\n');
+    setDrafts(current => ({ ...current, ...(carry && { [draftKey]: '' }), unassigned: '', [nextKey]: visible }));
+    setHeldDrafts(current => ({ ...current, [draftKey]: null, unassigned: null, [nextKey]: recovery ? { text: recovery } : null }));
     return true;
   }
 
-  return { draftKey, draft, setDraft, held, setHeldDraft, openConversation, newConversation, unassigned: drafts.unassigned };
+  return { draftKey, draft, setDraft, held, setHeldDraft, openConversation, newConversation, releaseDraft, unassigned: drafts.unassigned || heldDrafts.unassigned };
 }
 
 /** Panel. Kabukta her zaman monte edilir; kapalıyken hiçbir şey çizmez ama durumunu korur. */
@@ -315,12 +327,33 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const yielding = useDockClearance(panelRef, open && !page);
   const [search, setSearch] = useState('');
   useEffect(() => {
-    if (open && !yielding && !panelRef.current?.hasAttribute('data-yielding') && actual && state.status === 'ready' && !state.active.loading && !state.active.failure) {
-      const id = state.unread?.[state.active.key];
-      if (!id || state.active.turns.some((turn) => turn.answer?.id === id)) controller.markRead(state.active.key, id);
-    }
-  }, [open, actual, yielding, state.status, state.active, state.unread, controller]);
-  const { draftKey, draft, setDraft, held, setHeldDraft, openConversation, newConversation, unassigned } = useConversationDrafts(assistant, state);
+    const { active, unread, status } = state;
+    if (!open || yielding || !actual || status !== 'ready' || active.loading || active.failure) return;
+    const id = unread?.[active.key];
+    const index = id ? active.turns.findIndex(turn => turn.answer?.id === id) : active.turns.length - 1;
+    if (index < 0 || active.turns[index].answer?.status !== 'complete') return;
+    const panel = panelRef.current;
+    const answer = panel?.querySelectorAll?.('.rota-assistant-turn .rota-assistant-answer')[index];
+    const messageId = active.turns[index].answer.id;
+    let visible = typeof IntersectionObserver !== 'function';
+    const read = () => {
+      if (visible && !globalThis.document?.hidden && !panel?.hasAttribute('data-yielding')) controller.markRead(active.key, messageId);
+    };
+    if (!id && !state.running[active.key] && !state.reconciling[active.key]) return;
+    const observer = !visible && answer ? new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting && entry.intersectionRect.height > 0;
+      read();
+    }) : null;
+    observer?.observe(answer);
+    globalThis.document?.addEventListener?.('visibilitychange', read);
+    read();
+    return () => {
+      visible = false;
+      observer?.disconnect();
+      globalThis.document?.removeEventListener?.('visibilitychange', read);
+    };
+  }, [open, actual, yielding, state, controller]);
+  const { draftKey, draft, setDraft, held, setHeldDraft, openConversation, newConversation, releaseDraft, unassigned } = useConversationDrafts(assistant, state);
   const taskOpenRequest = useRef(null);
   const [taskOpenFailed, setTaskOpenFailed] = useState(false);
   useLayoutEffect(() => {
@@ -366,7 +399,8 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const pendingFocusRef = useRef(false);
   const composerNodeRef = useRef(null);
   const composerRef = useCallback((form) => {
-    if (!form && composerNodeRef.current?.contains(globalThis.document?.activeElement)) pendingFocusRef.current = true;
+    const focused = globalThis.document?.activeElement;
+    if (!form && (composerNodeRef.current?.contains(focused) || focused?.closest?.('.rota-composer-menu'))) pendingFocusRef.current = true;
     composerNodeRef.current = form;
   }, []);
   const noticeRef = useCallback((node) => {
@@ -428,7 +462,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const historyFits = useHistoryColumn(panelRef, open && page && actual, pickerRef);
   const [historyShown, setHistoryShown] = useState(true);
   const [picker, setPicker] = useState(null);
-  useEffect(() => { setPicker(null); }, [open, page, historyFits, state.status]);
+  useEffect(() => { setPicker(null); }, [open, page, historyFits, state.status, focusRequest]);
   // Karşılamanın sayıları yalnız karşılama görünürken hesaplanır.
   const welcoming = actual && !state.active.turns.length && !state.active.loading && !state.active.failure
     && (drafting ? state.status !== 'error' : state.status === 'ready');
@@ -503,7 +537,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
       onSearch={setSearch}
       deleting={state.deleting}
       onOpen={onOpen}
-      onDelete={(id) => controller.deleteConversation(id)}
+      onDelete={(id) => controller.deleteConversation(id, releaseDraft)}
       onLoadMore={controller.loadMore}
       onReload={controller.refreshList}
     />
@@ -515,7 +549,10 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     rotaSelected: drafting || source === 'rota',
     dataReady: rotaData.available,
     onPick: (text) => {
-      if (readiness?.rotaData?.enabled === true && !rotaData.available) controller.setSource('general');
+      if (readiness?.rotaData?.enabled === true && !rotaData.available && state.source !== 'general') {
+        if (draft.trim()) { focusInput(); return; }
+        controller.setSource('general');
+      }
       const base = draftKey === suggested.current.key && draft === suggested.current.text ? suggested.current.base : draft.trim();
       const next = [base, text].filter(Boolean).join('\n\n');
       suggested.current = { base, text: next, key: draftKey };
@@ -565,7 +602,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   } else {
     body = (
       <AssistantThread
-        conversationKey={active.key}
+        conversationKey={draftKey}
         turns={active.turns}
         phase={running?.phase || null}
         topic={running?.topic || null}

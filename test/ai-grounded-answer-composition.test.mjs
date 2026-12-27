@@ -432,8 +432,20 @@ test('yetki iş sayacına göre yenilenir; güncel yollarda ek okuma yoktur ve t
       assert.equal(result.outcome, 'grounded');
       if (variant === 'single') assert.deepEqual([turnLines(logs)[0].context.presentation.mode, turnLines(logs)[0].context.presentation.reason], ['narrative', 'NO_CHOICE']);
       const before = checks;
+      const disclose = context.recheckEvidenceDisclosure;
+      context.recheckEvidenceDisclosure = (...args) => {
+        checks += 1;
+        return disclose(...args);
+      };
       assert.equal(await result.guardDisclosure(), true);
-      assert.equal(checks, before + 1, 'son teslim koruması korunur');
+      assert.equal(checks, before + 1, 'son teslim tek işlemde yeniden doğrulanır');
+      const delivery = createToolTurnContext({ sicil: AYSE, now: NOW });
+      if (variant === 'single') {
+        assert.equal(await result.guardDisclosure(session.signal, { ...delivery, recheckEvidenceDisclosure: async () => { throw new Error('Okunamadı'); } }), false);
+      } else {
+        stack.db.projectAccess = [];
+        assert.equal(await result.guardDisclosure(session.signal, delivery), false, 'erişim kalkınca bellekteki kanıt da gösterilmez');
+      }
     }
   });
 });

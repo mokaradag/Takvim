@@ -1,5 +1,5 @@
 import { ASSIGNEE_NAMES, FACT_LABELS, namedKey, NOTE_NAMES, ROW_NOUNS, SERIES_HEADS, SOURCE_NAMES, TASK_PRIORITY_NAMES, TASK_STATUS_NAMES } from '../../../domain/ai/answerLabels.js';
-import { answerChartDate, answerChartItemLimit, answerChartLabel, answerChartValue, normalizeAnswerChart } from '../../../domain/ai/answerChart.js';
+import { ANSWER_CHART_LIMITS, answerChartDate, answerChartItemLimit, answerChartLabel, answerChartValue, normalizeAnswerChart, openTaskParts } from '../../../domain/ai/answerChart.js';
 import { isIsoDay } from '../../../domain/ai/isoDay.js';
 import { inlineText } from './assistantMarkdown.js';
 
@@ -106,7 +106,7 @@ function columnKind(label, cells, locale) {
   if (namedKey(FACT_LABELS, label, ['targetFinish', 'plannedStart', 'plannedFinish', 'actualStart', 'actualFinish', 'baselineFinish', 'occurrenceDate', 'date', 'calendarDate'])) {
     return readable(cells, isoDate, locale) ? 'date' : 'text';
   }
-  if (namedKey(FACT_LABELS, label, ['code', 'title', 'name', 'description', 'keyword', 'project'])) return 'text';
+  if (namedKey(FACT_LABELS, label, ['code', 'title', 'name', 'description', 'keyword', 'project', 'unit', 'directorate', 'department', 'organization'])) return 'text';
   if (namedKey(FACT_LABELS, label, PERCENT_FIELDS) && readable(cells, percentNumber, locale)) return 'percent';
   return readable(cells, wholeNumber, locale) ? 'count' : 'text';
 }
@@ -151,15 +151,15 @@ function rowLabels(rows) {
 /** Aynı satırların birbirini dışlayan bölümleri; bölüm olduğu sayılardan doğrulanamıyorsa `null`. */
 function partsOf(counts, locale) {
   const by = Object.fromEntries(counts.filter((column) => column.measure).map((column) => [column.measure, column]));
-  if (by.open && by.overdue && by.open.values.every((open, row) => by.overdue.values[row] <= open)) {
+  if (by.open && anyPositive(by.open) && by.overdue && by.open.values.every((open, row) => openTaskParts(open, by.overdue.values[row]))) {
     return {
       title: by.open.label,
       series: [by.overdue.label, WORDS[locale].otherOpen],
-      values: by.open.values.map((open, row) => [by.overdue.values[row], open - by.overdue.values[row]])
+      values: by.open.values.map((open, row) => openTaskParts(open, by.overdue.values[row]))
     };
   }
   const states = ['todo', 'progress', 'done'].map((measure) => by[measure]).filter(Boolean);
-  if (states.length !== 3) return null;
+  if (states.length !== 3 || !states.some(anyPositive)) return null;
   return { title: WORDS[locale].breakdown, series: states.map((column) => column.label), values: states[0].values.map((_, row) => states.map((column) => column.values[row])) };
 }
 
@@ -176,7 +176,7 @@ function measureForms(table, column) {
 /** İki ya da üç sayının aynı satırlardaki karşılaştırması. */
 function matrixForms(table, counts) {
   const fields = (columns) => ({
-    title: columns.map((column) => column.label).join(' · '), unit: 'count', series: columns.map((column) => column.label),
+    title: answerChartLabel(columns.map((column) => column.label).join(' · '), ANSWER_CHART_LIMITS.maxTitleChars), unit: 'count', series: columns.map((column) => column.label),
     items: table.labels.map((label, row) => ({ label, values: columns.map((column) => column.values[row]) }))
   });
   return [
@@ -214,7 +214,10 @@ function calendarForm(table, dates, late) {
   if (!column) return null;
   const order = table.rows.map((_, row) => row).sort((a, b) => (column.values[a] < column.values[b] ? -1 : Number(column.values[a] > column.values[b])));
   const items = order.map((row) => ({ label: table.labels[row], date: column.values[row] }));
-  return ['takvim', 'milestone', { title: column.label, unit: 'number', items }, late && column === columnOf(dates, 'targetFinish') ? { late: order.map((row) => late.values[row]) } : undefined];
+  return ['takvim', 'milestone', { title: column.label, unit: 'number', items }, {
+    rowNumbers: order.some((row, index) => row !== index) ? order.map(row => row + 1) : null,
+    late: late && column === columnOf(dates, 'targetFinish') ? order.map(row => late.values[row]) : null
+  }];
 }
 
 /** Kayıt listesinin görünümleri: tarih ekseni ve tek ölçü. */
@@ -245,6 +248,9 @@ function checkedSpec(spec) {
  */
 export function tableForms(source, evidence) {
   if (!evidence.length || source.rows.length < 2 || source.rows.length > MAX_CHART_ROWS) return [];
+  // Hareket kaydının dönem kapsamı hücrelerden doğrulanamaz. Doğrulanmış seriyi sunucu çizer.
+  if (['month', 'period'].includes(source.rowKind) && source.columns.some(({ label }) =>
+    namedKey(FACT_LABELS, label, ['events', 'activityEventCount', 'completionEvents', 'creationEvents']))) return [];
   const table = { ...source, labels: rowLabels(source.rows) };
   if (new Set(table.labels).size !== table.labels.length) return [];
   const records = source.rowKind === 'task' || source.columns.some((column) => column.kind === 'date');
@@ -304,6 +310,8 @@ function rankedAmount([paragraph, ...rest]) {
  */
 export function rankedList(block) {
   if (block.ordered || block.items.length < 3) return null;
+  const sources = block.items.map(([paragraph]) => sourceIds(paragraph));
+  if (sources.some(ids => ids.length !== 1 || ids[0] !== sources[0][0])) return null;
   const amounts = block.items.map(rankedAmount);
   if (amounts.includes(null)) return null;
   const values = LOCALES.map((locale) => amounts.map((text) => wholeNumber(text, locale))).find((read) => !read.includes(null));

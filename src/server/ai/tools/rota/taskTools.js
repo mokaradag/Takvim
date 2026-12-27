@@ -569,6 +569,23 @@ function groupKeys(fact, groupBy, { projects, assignees, today, teamOnly = false
 
 const { hasDescription: _hasDescription, ...ANALYTICS_FILTER_PROPERTIES } = FILTER_PROPERTIES;
 
+// Ad yalnız sunumdur. Aynı etiketli satırlar yetkili anahtar sırasıyla ayrılır, anahtar açıklanmaz.
+export function distinguishLabels(values, label, key) {
+  const rows = [...values];
+  const counts = new Map();
+  for (const row of rows) counts.set(row[label], (counts.get(row[label]) || 0) + 1);
+  const used = new Set(counts.keys());
+  const suffixes = new Map();
+  for (const row of rows.filter(item => counts.get(item[label]) > 1).sort((a, b) => String(a[key]).localeCompare(String(b[key])))) {
+    const base = dataText(row[label], 110);
+    let suffix = suffixes.get(base) || 0;
+    do { suffix += 1; } while (used.has(`${base} · ${suffix}`));
+    suffixes.set(base, suffix);
+    row[label] = `${base} · ${suffix}`;
+    used.add(row[label]);
+  }
+}
+
 const taskAnalytics = {
   name: 'rota_task_analytics',
   version: 1,
@@ -632,8 +649,7 @@ const taskAnalytics = {
         row.count += 1; row.open += 1;
         memberOf(row, 'count', fact); memberOf(row, 'open', fact);
       }
-      groups = rows.map(({ from: _from, to: _to, ...row }) => row);
-      groupMembers = rows.map((row) => members.get(row) || {});
+      groups = rows;
       groupCount = groups.length;
     } else if (buckets) {
       const byKey = new Map(buckets.map((bucket) => [bucket.key, { key: bucket.key, label: bucketLabel(bucket, seriesBucket, 'tr'), count: 0, open: 0, overdue: 0, done: 0,
@@ -649,7 +665,6 @@ const taskAnalytics = {
         if (isOverdue(fact, call.today)) { group.overdue += 1; memberOf(group, 'overdue', fact); }
       }
       groups = [...byKey.values()];
-      groupMembers = groups.map((group) => members.get(group) || {});
       groupCount = groups.length;
     } else if (groupBy) {
       const byKey = new Map();
@@ -684,19 +699,7 @@ const taskAnalytics = {
           }
         }
       }
-      if (ORGANIZATION_GROUP_BY.includes(groupBy)) {
-        const counts = new Map();
-        for (const group of byKey.values()) counts.set(group.label, (counts.get(group.label) || 0) + 1);
-        const ambiguous = [...byKey.values()].filter((group) => counts.get(group.label) > 1).sort((a, b) => a.key.localeCompare(b.key));
-        const used = new Set([...byKey.values()].filter((group) => counts.get(group.label) === 1).map((group) => group.label));
-        for (const group of ambiguous) {
-          const base = dataText(group.label, 140);
-          let suffix = 1;
-          while (suffix <= byKey.size && used.has(`${base} · ${suffix}`)) suffix += 1;
-          group.label = `${base} · ${suffix}`;
-          used.add(group.label);
-        }
-      }
+      if (ORGANIZATION_GROUP_BY.includes(groupBy) || (groupBy === 'assignee' && call.rowOrder)) distinguishLabels(byKey.values(), 'label', 'key');
       const ordering = orderRows([...byKey.values()].sort((left, right) => (groupBy === 'target_month'
         ? left.key.localeCompare(right.key)
         : right.count - left.count || left.label.localeCompare(right.label, 'tr'))), { limit, order: call.rowOrder, values: GROUP_ORDERS });
@@ -719,6 +722,12 @@ const taskAnalytics = {
         for (const group of ordered.slice(visibleGroupLimit)) for (const [metric, list] of Object.entries(members.get(group) || {})) (restMembers[metric] ||= []).push(...list);
         groupMembers.push(restMembers);
       }
+    }
+    if (buckets || groupBy === 'due_horizon') {
+      const ordering = orderRows(groups, { order: call.rowOrder, values: GROUP_ORDERS });
+      if (ordering.order) groupOrder = { rowOrder: ordering.order };
+      groupMembers = ordering.rows.map(group => members.get(group) || {});
+      groups = ordering.rows.map(({ from: _from, to: _to, ...group }) => group);
     }
     const groupsTruncated = Boolean(groupBy && groupBy !== 'due_horizon' && groupCount > limit || teamOrganization && roster?.truncated);
     const totalMembers = {};

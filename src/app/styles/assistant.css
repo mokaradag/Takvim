@@ -864,7 +864,8 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 .theme-dark .rota-assistant-composer-box { background: color-mix(in oklab, var(--bg) 60%, var(--bg-elev)); }
 .rota-assistant-composer-box:hover { border-color: var(--control-border-hover); }
 .rota-assistant-composer-box:has(.rota-assistant-input:focus) { border-color: var(--selection-line); box-shadow: 0 0 0 1px var(--selection-line); }
-.rota-assistant-composer-box:has(.rota-assistant-input[aria-invalid="true"]) { border-color: var(--status-overdue); box-shadow: none; }
+.rota-assistant-composer-box:has(.rota-assistant-input[aria-invalid="true"]) { border-color: var(--status-overdue); }
+.rota-assistant-composer-box:has(.rota-assistant-input[aria-invalid="true"]:focus) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rota-assistant-input {
   display: block;
   width: 100%;
@@ -1387,7 +1388,7 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 
   .answer-table td.is-name { flex: 1 0 100%; }
 
-  .answer-table td:is(.is-count, .is-late, .is-percent, .is-text, .is-date)::before {
+  .answer-table td:is(.is-count, .is-late, .is-percent, .is-text, .is-date, .is-people)::before {
     content: attr(data-label);
     margin-right: 6px;
     color: var(--text-muted);
@@ -1584,7 +1585,6 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 .assistant-chart-stack {
   flex: 0 0 calc(var(--chart-ratio) * (100% - var(--value-width) - 9px));
   display: flex;
-  gap: 2px;
   height: 20px;
   overflow: hidden;
   border-radius: 4px;
@@ -1592,7 +1592,7 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 
 .assistant-chart-stack-part {
   flex: 0 1 0;
-  min-width: 3px;
+  min-width: 0;
   overflow: hidden;
   background: var(--series);
   color: var(--series-ink);
@@ -1658,7 +1658,7 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
   display: grid;
   place-items: center;
   min-width: 0;
-  min-height: 3px;
+  min-height: 0;
   line-height: 1;
 }
 
@@ -1965,6 +1965,8 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
   min-height: 40px;
 }
 
+.assistant-chart .assistant-chart-date-row .assistant-chart-label { display: block; overflow: visible; }
+
 .assistant-chart-date-row:not(.is-head) + .assistant-chart-date-row { border-top: 1px solid var(--border); }
 
 .assistant-chart-date {
@@ -2070,6 +2072,8 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
   .is-gantt .assistant-chart-date-row > :is(.assistant-chart-label, .assistant-chart-date) { grid-column: 1 / -1; }
 
   .is-gantt .assistant-chart-date {
+    white-space: normal;
+    overflow-wrap: anywhere;
     color: var(--text-muted);
     text-align: left;
   }
@@ -2093,6 +2097,13 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
   }
 
   .assistant-chart-row { row-gap: 3px; }
+  .assistant-chart:is(.is-bar, .is-stacked, .is-percentStacked) .assistant-chart-bar {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .assistant-chart:is(.is-bar, .is-stacked, .is-percentStacked) :is(.assistant-chart-fill, .assistant-chart-stack) {
+    flex-basis: calc(var(--chart-ratio) * max(40%, 100% - var(--value-width) - 9px));
+  }
 
   .assistant-chart-donut {
     grid-template-columns: minmax(0, 1fr);
@@ -3214,7 +3225,13 @@ body.reduce-motion .rich-tip.ice-card { animation: none !important; transition: 
 
   .conversation-print .assistant-chart { display: block; contain: none; white-space: normal; }
   .conversation-print .assistant-chart-head { break-after: avoid; }
-  .conversation-print :is(.answer-sheet-chart, .assistant-chart-data) { display: none; }
+  .conversation-print .assistant-chart-data { display: none; }
+  .conversation-print .assistant-chart * { animation: none !important; transition: none !important; }
+  .conversation-print :is(.answer-marked, .answer-meter, .answer-person) { display: inline; white-space: normal; }
+  .conversation-print :is(.assistant-chart-bars > li, .assistant-chart-date-row, .assistant-chart-plot, .assistant-chart-donut) { break-inside: avoid; }
+  .conversation-print .assistant-chart-plot { min-width: 0 !important; }
+  .conversation-print .assistant-chart .assistant-chart-bars > li { min-width: 0; }
+  .conversation-print .assistant-chart :is(.assistant-chart-value, .assistant-chart-label) { white-space: normal; overflow-wrap: anywhere; }
 
   .conversation-print .assistant-md table {
     table-layout: fixed;

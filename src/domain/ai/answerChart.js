@@ -11,6 +11,12 @@ import { isIsoDay } from './isoDay.js';
  * bağlantı ya da kitaplık yapılandırması taşınmaz.
  */
 
+// Açık sayısının içinde yer alan gecikmiş görevler ikinci kez toplanmaz.
+export function openTaskParts(open, overdue) {
+  if (![open, overdue].every(Number.isSafeInteger) || overdue < 0 || overdue > open) return null;
+  return [overdue, open - overdue];
+}
+
 export const ANSWER_CHART_FENCE = 'rota-chart';
 /**
  * Kapalı görselleştirme dilbilgisi (Aşama 4E): her tür kanıt biçimiyle belirlenir, model yalnızca sunucunun
@@ -195,13 +201,15 @@ export function answerChartFence(spec) {
 }
 
 const numberFormats = new Map();
+const dateFormats = new Map();
 
 /** Sayının yerel yazımı ve birimi; grafik etiketi ve kopyalanan metin aynı biçimi kullanır. */
-export function answerChartValue(value, unit, locale = 'tr') {
-  // Küçük değerler sıfıra yuvarlanmaz; üç anlamlı basamak kayan nokta gürültüsünü sınırlar.
-  const precision = value !== 0 && Math.abs(value) < 0.01 ? { maximumSignificantDigits: 3, notation: Math.abs(value) < 0.000001 ? 'scientific' : 'standard' } : { maximumFractionDigits: 2 };
+export function answerChartValue(value, unit, locale = 'tr', share = false) {
+  // Ölçümde hassasiyet korunur. Türetilmiş payda yuvarlamayı ayrıca sınırla.
+  const precision = !share ? { maximumSignificantDigits: 15, notation: value !== 0 && Math.abs(value) < 0.000001 ? 'scientific' : 'standard' }
+    : value !== 0 && Math.abs(value) < 0.01 ? { maximumSignificantDigits: 3, notation: Math.abs(value) < 0.000001 ? 'scientific' : 'standard' } : { maximumFractionDigits: 2 };
   const language = locale === 'en' ? 'en-US' : 'tr-TR';
-  const key = `${language}|${precision.notation || 'fixed'}|${unit === 'days'}`;
+  const key = `${language}|${share}|${precision.notation || 'fixed'}|${unit === 'days'}`;
   if (!numberFormats.has(key)) numberFormats.set(key, new Intl.NumberFormat(language, unit === 'days'
     ? { ...precision, style: 'unit', unit: 'day', unitDisplay: 'long' } : precision));
   const number = numberFormats.get(key).format(value);
@@ -212,12 +220,14 @@ export function answerChartValue(value, unit, locale = 'tr') {
 
 /** Takvim gününün yerel yazımı (zaman çizelgesi; saat dilimi kaydırması yoktur). */
 export function answerChartDate(day, locale = 'tr') {
-  return new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${day}T00:00:00Z`));
+  const language = locale === 'en' ? 'en-GB' : 'tr-TR';
+  if (!dateFormats.has(language)) dateFormats.set(language, new Intl.DateTimeFormat(language, { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }));
+  return dateFormats.get(language).format(new Date(`${day}T00:00:00Z`));
 }
 
 /** Yuvarlama ile tam pay izlenimi oluşmasın. */
 export function answerChartShare(ratio, locale) {
-  const text = answerChartValue(ratio * 100, 'percent', locale);
+  const text = answerChartValue(ratio * 100, 'percent', locale, true);
   return ratio < 1 && text === (locale === 'en' ? '100%' : '%100') ? `<${text}` : text;
 }
 
@@ -246,9 +256,14 @@ export function answerChartRows(spec) {
   if (!normalized) return null;
   const { title, series, items, type, unit, locale } = normalized;
   if (series) {
-    return { title, header: ['', ...series], rows: items.map((item) => {
+    const totals = PERCENT_STACK_TYPES.includes(type);
+    const header = ['', ...series];
+    if (totals) header.push(locale === 'en' ? 'Total' : 'Toplam');
+    return { title, header, rows: items.map((item) => {
       const row = answerChartSeriesRow(normalized, item);
-      return [row.label, ...row.values];
+      const cells = [row.label, ...row.values];
+      if (totals) cells.push(answerChartValue(item.values.reduce((sum, value) => sum + value, 0), unit, locale));
+      return cells;
     }) };
   }
   const row = CHART_ROWS[type] || ((item) => [item.label, answerChartValue(item.value, unit, locale)]);

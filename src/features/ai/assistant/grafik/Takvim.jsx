@@ -46,7 +46,7 @@ function When({ item, spread, date }) {
  * turuncu çizgiyle gösterilir. Grafik tanımı kaydın durumunu taşımaz: geçmiş tarihli kayıt için gecikme hükmü verilmez.
  * `late`, aynı tablonun doğrulanmış gecikme sütunudur (gün); iz yalnızca bugünkü uzaklıkla örtüşüyorsa çizilir.
  */
-export function DateChart({ spec, copy, late = null }) {
+export function DateChart({ spec, copy, late = null, rowNumbers = null }) {
   const plan = spec.type === 'gantt';
   const day = useContext(TodayKeyContext) ?? businessDate();
   const { spans, today } = scheduleGeometry(spec.items, day);
@@ -57,12 +57,13 @@ export function DateChart({ spec, copy, late = null }) {
       {today !== null && <li className="assistant-chart-date-row is-head" aria-hidden="true"><span className="assistant-chart-track"><b>{copy.today}</b></span></li>}
       {spec.items.map((item, index) => {
         const spread = plan && item.start !== item.date;
+        const label = rowNumbers ? `${spec.locale === 'en' ? 'Row' : 'Satır'} ${rowNumbers[index]} · ${item.label}` : item.label;
         const when = spread ? `${date(item.start)} – ${date(item.date)}` : date(item.date);
         const lateDays = late?.[index] ?? 0;
         const away = plan ? null : distance(item.date, day, lateDays, spec.locale);
         return (
-          <li key={keys[index]} className={`assistant-chart-date-row${lateDays > 0 ? ' is-late' : ''}`} aria-label={`${when}: ${item.label}${away ? `, ${away}` : ''}`}>
-            <span className="assistant-chart-label" aria-hidden="true">{item.label}</span>
+          <li key={keys[index]} className={`assistant-chart-date-row${lateDays > 0 ? ' is-late' : ''}`} aria-label={`${when}: ${label}${away ? `, ${away}` : ''}`}>
+            <span className="assistant-chart-label" aria-hidden="true">{label}</span>
             <span className="assistant-chart-track" aria-hidden="true">
               <Mark plan={plan} type={spec.type} {...spans[index]} tail={lateDays > 0 && Date.parse(day) - Date.parse(item.date) === lateDays * CALENDAR_DAY_MS ? today : null} />
             </span>

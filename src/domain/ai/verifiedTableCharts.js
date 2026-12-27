@@ -1,11 +1,11 @@
 import { isIsoDay } from './isoDay.js';
-import { ANSWER_CHART_LIMITS, BURN_TYPES, answerChartLabel } from './answerChart.js';
+import { ANSWER_CHART_LIMITS, BURN_TYPES, answerChartLabel, openTaskParts } from './answerChart.js';
 
 /** Yığılmış durum grafiğinin başlığı, satırların gruplandığı boyuta göre. */
 const STACKED_TITLES = Object.freeze({ project: ['Projelere göre durum', 'Status by project'], assignee: ['Kişilere göre durum', 'Status by person'],
   department: ['Bölümlere göre durum', 'Status by department'], unit: ['Birimlere göre durum', 'Status by unit'] });
 /** Durum bölümleri: birbirini dışlar ve birlikte bir bütün verir (açık + tamamlanan = toplam); yığılmış çubuk ancak bunlarla. */
-const PARTITIONS = Object.freeze([['tasks.todo', 'tasks.inProgress', 'tasks.done'], ['tasks.open', 'tasks.done'], ['tasks.todo', 'tasks.inProgress']]);
+const PARTITIONS = Object.freeze([['tasks.todo', 'tasks.inProgress', 'tasks.done'], ['tasks.open', 'tasks.done'], ['tasks.todo', 'tasks.inProgress'], ['tasks.open', 'tasks.overdue']]);
 /** Yapılacak + devam eden ancak nüfus yalnızca açık işlerse tam durum kırılımıdır (tamamlananlar sessizce düşmez). */
 const OPEN_ONLY_PARTITION = PARTITIONS[2];
 const openOnly = (fact) => {
@@ -65,6 +65,13 @@ function statusChart({ group, described: { rows, columns }, locale, table }, lab
   const titled = STACKED_TITLES[group.tool === 'rota_portfolio_summary' ? 'project' : groupBy] || ['Durum kırılımı', 'Status breakdown'];
   const title = answerChartLabel(titled[locale === 'en' ? 1 : 0], ANSWER_CHART_LIMITS.maxTitleChars);
   const chart = { table, column: indexes[0], columns: indexes, title, unit: 'count', evidenceId: group.evidenceId, types: ['stacked'] };
+  if (partition === PARTITIONS[3]) {
+    if (group.tool !== 'rota_portfolio_summary') return null;
+    chart.title = columns[indexes[0]].label;
+    chart.series = [columns[indexes[1]].label, locale === 'en' ? 'Other open tasks' : 'Diğer açık görev'];
+    chart.stacked = rows.map((row, i) => ({ label: labels[i], values: openTaskParts(...indexes.map(index => row.cells[index][0].value)) }));
+    return chart.stacked.every(item => item.values) ? chart : null;
+  }
   chart.series = indexes.map(index => answerChartLabel(columns[index].label));
   chart.stacked = rows.map((row, position) => ({ label: labels[position], values: indexes.map(index => row.cells[index][0].value) }));
   return chart;

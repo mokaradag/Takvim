@@ -7,9 +7,9 @@ import { evidenceOrdinal } from '../../../../domain/ai/evidenceContract.js';
 /** Yanıt grafiklerinin ortak parçaları: sözcükler, dizi renkleri, ölçü, klavye gezintisi ve ipucu gövdeleri. */
 
 export const CHART_COPY = Object.freeze({
-  tr: { rank: 'Sıra', share: 'Pay', total: 'Toplam', value: 'değer', values: 'değer', source: 'Kaynak', verified: 'Doğrulanmış Rota verisi', table: 'Değer tablosu', today: 'Bugün',
+  tr: { share: 'Pay', total: 'Toplam', value: 'değer', values: 'değer', source: 'Kaynak', verified: 'Doğrulanmış Rota verisi', table: 'Değer tablosu', today: 'Bugün',
     across: 'Yatay', up: 'Dikey', size: 'Alan' },
-  en: { rank: 'Rank', share: 'Share', total: 'Total', value: 'value', values: 'values', source: 'Source', verified: 'Verified Rota data', table: 'Value table', today: 'Today',
+  en: { share: 'Share', total: 'Total', value: 'value', values: 'values', source: 'Source', verified: 'Verified Rota data', table: 'Value table', today: 'Today',
     across: 'Across', up: 'Up', size: 'Size' }
 });
 
@@ -58,7 +58,7 @@ export function Swatch({ tone = '1', dashed = false }) {
 export function SeriesLegend({ names, tones, dashed = null }) {
   return (
     <ul className="assistant-chart-series-legend" aria-hidden="true">
-      {names.map((name, index) => <li key={name}><Swatch tone={tones[index]} dashed={dashed === index} /><span>{name}</span></li>)}
+      {names.map((name, index) => <li key={name}><Swatch tone={tones[index]} dashed={dashed !== null && index >= dashed} /><span>{name}</span></li>)}
     </ul>
   );
 }
@@ -81,7 +81,15 @@ export function useWidth(fallback) {
 
 /** Metnin yaklaşık genişliği (12 px, tablo rakamları); yer ayırmak içindir, ölçüm değildir. */
 export const textWidth = (text) => String(text).length * 6.8;
-export const clip = (text, width) => (textWidth(text) <= width + 1 ? text : `${[...text].slice(0, Math.max(1, Math.floor(width / 6.8) - 1)).join('')}…`);
+export function clip(text, width) {
+  if (textWidth(text) <= width + 1e-8) return text;
+  let prefix = '';
+  for (const char of text) {
+    if (textWidth(prefix + char + '…') > width) break;
+    prefix += char;
+  }
+  return width >= textWidth('…') ? prefix + '…' : '';
+}
 
 /** Aynı başlıklı satırlarda doğrulanmış değerler, özdeş satırlarda tekrar sırası ayırt edicidir. */
 export function chartRowKeys(items) {
@@ -132,15 +140,12 @@ export const rovingRow = (roving, index) => ({
   onKeyDown: (event) => roving.move(event, index)
 });
 
-/** Değerin büyükten küçüğe sırası (eşit değerler aynı sırayı alır). */
-const rankOf = (items, value) => 1 + items.filter((other) => other.value > value).length;
-
 function TipFoot({ spec, copy }) {
   return <div className="rt-foot">{`${copy.source} ${sourceNumbers(spec.evidence)} · ${copy.verified}`}</div>;
 }
 
 /**
- * Zengin ipucunun gövdesi: değer, halkada toplamdaki pay, çubukta sıra; küçük çubuk grafikteki oranın aynısıdır
+ * Zengin ipucunun gövdesi: değer, halkada toplamdaki pay; küçük çubuk grafikteki oranın aynısıdır
  * (halkada pay, çubukta en büyük değere oran) ve kaynak notu.
  */
 export function ValueTip({ spec, item, ratio, copy }) {
@@ -148,7 +153,7 @@ export function ValueTip({ spec, item, ratio, copy }) {
   return (
     <>
       <div className="rt-row"><span className="rt-label">{spec.title}</span><span className="rt-val">{answerChartValue(item.value, spec.unit, spec.locale)}</span></div>
-      <div className="rt-row"><span className="rt-label">{share ? copy.share : copy.rank}</span><span className="rt-val">{share ? answerChartShare(ratio, spec.locale) : `${rankOf(spec.items, item.value)} / ${spec.items.length}`}</span></div>
+      {share && <div className="rt-row"><span className="rt-label">{copy.share}</span><span className="rt-val">{answerChartShare(ratio, spec.locale)}</span></div>}
       <div className="rt-bar"><div style={{ width: `${Math.max(0, Math.min(1, ratio)) * 100}%` }} /></div>
       <TipFoot spec={spec} copy={copy} />
     </>

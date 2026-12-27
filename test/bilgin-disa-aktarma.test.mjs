@@ -185,3 +185,62 @@ test('parçalı Word çıktısı kaynak, başlık, ortalama ve bağlantı sını
   assert.match(xml, /<w:hyperlink /);
   assert.doesNotMatch(xml.match(/<w:hyperlink .*?<\/w:hyperlink>/g).join(''), /superscript/);
 });
+
+test('Word yalnız atıftan oluşan bağlantıyı, notu, alıntı listesini ve başlık sırasını korur', () => {
+  const soru = '**İşlerim**   neler?';
+  const files = belge([tur('a', soru, yanit('# Üst\n\n## Alt\n\n[**【R1】**](https://ornek.test)\n\n> [!warning]\n> Eksik veri\n\n> 1. Alıntı\n\n| A | B |\n|---|---|\n| x | y |'))], 'İşlerim neler?');
+  const xml = files['word/document.xml'];
+  assert.match(xml, /Bilgin konuşması/);
+  assert.match(xml, /Heading2.*Heading3/);
+  assert.match(xml, /superscript.*<w:hyperlink .*Bağlantıyı aç/);
+  assert.match(files['word/_rels/document.xml.rels'], /https:\/\/ornek.test/);
+  assert.match(xml, /Uyarı.*Eksik veri.*w:numPr.*w:pBdr.*Alıntı/);
+  assert.doesNotMatch(xml, /w:cantSplit/);
+});
+
+for (const degisti of [false, true]) test(`Word hazırlanırken ${degisti ? 'içerik değişince indirme durur' : 'yalnız kart silinirse indirme sürer'}`, async t => {
+  const turns = Array.from({ length: 6 }, (_, i) => tur(String(i), 'Soru', yanit('Yanıt', { evidenceCards: { receivedAt: 1 } })));
+  const { view, kayit } = kur(t, { turns });
+  const onceki = globalThis.scheduler;
+  let devam;
+  globalThis.scheduler = { yield: () => new Promise(resolve => { devam = resolve; }) };
+  t.after(() => { globalThis.scheduler = onceki; });
+  click(button(TETIK, view.host));
+  click(secenek('Word belgesi'));
+  const next = turns.map(turn => {
+    const { evidenceCards: _kart, ...answer } = turn.answer;
+    return { ...turn, answer: { ...answer, content: degisti ? 'Başka' : answer.content } };
+  });
+  view.render({ title: 'Öncelikli işlerim', turns: next });
+  globalThis.scheduler.yield = async () => {};
+  await act(async () => { devam(); });
+  assert.equal(Boolean(kayit.blob), !degisti);
+  assert.equal(kayit.istek, 0);
+});
+
+test('yedi değerli grafik basılır ve geçici kart düştüğünde yazdırma kopyası korunur', t => {
+  const chart = { ...GRAFIK, items: Array.from({ length: 7 }, (_, i) => ({ label: 'Satır ' + i, values: [i, 7 - i] })) };
+  const answer = yanit(cit(chart));
+  const turns = [tur('a', 'Dağılım', { ...answer, evidenceCards: { receivedAt: 1 } })];
+  const { view } = kur(t, { turns });
+  click(button(TETIK, view.host));
+  click(secenek('PDF'));
+  const sheet = document.querySelector('.conversation-print');
+  assert.equal(sheet.querySelectorAll('.assistant-chart-row').length, 7);
+  view.render({ title: 'Öncelikli işlerim', turns: [{ ...turns[0], answer }] });
+  assert.equal(document.querySelector('.conversation-print'), sheet);
+});
+
+test('Word sınırı aşılınca yazıcı kalan turları istemez', async () => {
+  const { buildWordTurns } = await import('../src/lib/docx/wordDocument.js');
+  const blok = { type: 'code', text: 'Ş'.repeat(512 * 1024) };
+  let adet = 0;
+  function* turlar() {
+    while (adet < 70) {
+      adet += 1;
+      yield [blok];
+    }
+  }
+  await assert.rejects(buildWordTurns(turlar(), {}, async () => {}), { code: 'ZIP_ARCHIVE_TOO_LARGE' });
+  assert.equal(adet, 64);
+});

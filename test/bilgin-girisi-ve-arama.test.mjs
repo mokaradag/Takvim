@@ -236,3 +236,18 @@ test('tam başlık elli kısmi eşleşmenin önündedir', (t) => {
   submit();
   assert.deepEqual(calls.open, ['tam']);
 });
+
+test('Türkçe tam eşleşme genel eşleşmenin ve kısmi komutun önüne geçer, dizin yeniden kullanılır', (t) => {
+  let okuma = 0;
+  const tasks = [gorev('a', 'I'), gorev('b', 'İ'), gorev('c', 'Tema'), gorev('d', 'API'), gorev('e', 'Ağ'),
+    ...Array.from({ length: 10000 }, (_, i) => ({ id: i, get task() { okuma++; return 'Kayıt'; } }))];
+  const { type, submit, calls, selected } = mountPalette(t, { tasks });
+  assert.equal(okuma, 0);
+  for (const name of ['i', '', 'I\u0307', 'Tema', 'api']) {
+    type(name);
+    if (name) submit();
+  }
+  assert.equal(selected().querySelector('mark').textContent, 'API');
+  assert.deepEqual(calls.open, ['b', 'b', 'c', 'd']);
+  assert.equal(okuma, 10000);
+});

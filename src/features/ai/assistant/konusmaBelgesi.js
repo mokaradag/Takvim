@@ -1,9 +1,10 @@
+import { conversationTitleFrom } from '../../../domain/ai/assistantContract.js';
 import { ANSWER_CHART_FENCE, answerChartRows, parseAnswerChart } from '../../../domain/ai/answerChart.js';
 import { evidenceOrdinal } from '../../../domain/ai/evidenceContract.js';
 import { buildWordDocument, buildWordTurns } from '../../../lib/docx/wordDocument.js';
 import { safeExportName } from '../../../lib/exportProjectData.js';
 import { isNoteParagraph, parseAssistantMarkdown } from './assistantMarkdown.js';
-import { answerBasis, evidenceKindLabel, evidenceNotes, evidenceTime, finishReasonNote, isHeadingQuestion, UNANSWERED_NOTICE } from './assistantPresentation.js';
+import { answerBasis, evidenceKindLabel, evidenceNotes, evidenceTime, evidenceValue, finishReasonNote, isHeadingQuestion, UNANSWERED_NOTICE } from './assistantPresentation.js';
 
 /**
  * Konuşmanın belgesi. Yalnızca kullanıcının ekranında duran ileti, yanıt ve kaynak künyeleri kullanılır: yeni veri
@@ -36,7 +37,8 @@ export const hasExportableAnswer = (turns) => exportedTurns(turns).some(({ answe
 
 /** Konuşmanın adı çoğu zaman ilk sorunun başıdır; soru hemen altında başlık olacaksa yinelenmez. */
 export function documentTitle(title, turns) {
-  return exportedTurns(turns)[0]?.question.startsWith(title) ? 'Bilgin konuşması' : title;
+  const question = exportedTurns(turns)[0]?.question;
+  return question && (question.startsWith(title) || conversationTitleFrom(question) === title) ? 'Bilgin konuşması' : title;
 }
 
 export const documentLine = (exportedAt) => `MERGEN Rota · Bilgin · ${evidenceTime(exportedAt)}`;
@@ -73,25 +75,29 @@ function chartBlocks(block, evidenceIds) {
 
 const BLOCKS = new Map(Object.entries({
   paragraph: (block, ids) => ({ ...block, style: isNoteParagraph(block) ? 'Not' : undefined, children: block.children.map((node) => inlineNode(node, ids)) }),
-  heading: (block, ids) => ({ ...block, level: Math.max(2, block.level), children: block.children.map((node) => inlineNode(node, ids)) }),
-  quote: (block, ids) => ({ ...block, children: wordBlocks(block.children, ids) }),
-  list: (block, ids) => ({ ...block, items: block.items.map((item) => wordBlocks(item, ids)) }),
+  heading: (block, ids, offset) => ({ ...block, level: Math.max(2, block.level + offset), children: block.children.map((node) => inlineNode(node, ids)) }),
+  quote: (block, ids, offset) => {
+    const children = wordBlocks(block.children, ids, offset);
+    if (block.tone) children.unshift(line(({ warning: 'Uyarı', success: 'Başarı', info: 'Bilgi' })[block.tone], 'Not'));
+    return { ...block, children };
+  },
+  list: (block, ids, offset) => ({ ...block, items: block.items.map((item) => wordBlocks(item, ids, offset)) }),
   table: (block, ids) => {
     const row = (columns) => columns.map((nodes) => nodes.map((node) => inlineNode(node, ids)));
     return { ...block, header: row(block.header), rows: block.rows.map(row) };
   }
 }));
 
-function wordBlocks(blocks, evidenceIds) {
+function wordBlocks(blocks, evidenceIds, offset = Number(blocks.some(block => block.type === 'heading' && block.level === 1))) {
   return blocks.flatMap((block) => {
     if (block.type === 'code' && block.language === ANSWER_CHART_FENCE) return chartBlocks(block, evidenceIds);
     const convert = BLOCKS.get(block.type);
-    return convert ? convert(block, evidenceIds) : block;
+    return convert ? convert(block, evidenceIds, offset) : block;
   });
 }
 
 function sourceLine(item) {
-  const facts = [evidenceKindLabel(item.kind), evidenceTime(item.generatedAt), ...evidenceNotes(item), ...(item.highlights || []).map(({ label, value }) => `${label}: ${value}`)].filter(Boolean).join(' · ');
+  const facts = [evidenceKindLabel(item.kind), evidenceTime(item.generatedAt), ...evidenceNotes(item), ...(item.highlights || []).map(({ label, value }) => `${label}: ${evidenceValue(value)}`)].filter(Boolean).join(' · ');
   return line(`[${evidenceOrdinal(item.id)}] ${item.label} — ${facts}`, 'Kaynak');
 }
 

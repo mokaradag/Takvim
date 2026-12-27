@@ -267,7 +267,10 @@ for (const status of ['failed', 'unanswered', 'stopped', 'interrupted', 'waiting
   writeFileSync(join(dir, 'node_modules', 'playwright', 'index.js'), `
 const fs=require('fs'),path=require('path');
 const locator={first(){return this},getByRole(){return this},isVisible:async()=>false,click:async()=>{},getAttribute:async()=> 'true',waitFor:async()=>{},count:async()=>0,fill:async()=>{},press:async()=>{},screenshot:async()=>{}};
-const page={goto:async()=>{},getByRole:${rolSecici},locator:()=>locator,waitForTimeout:async()=>{},waitForFunction:async()=>{},evaluate:async()=>{
+const page={goto:async()=>{},getByRole:${rolSecici},locator:selector=>{
+ if(selector==='.assistant-launcher')throw new Error('Yükleme yer tutucusuna tıklanamaz');
+ return locator;
+},waitForTimeout:async()=>{},waitForFunction:async()=>{},evaluate:async()=>{
  fs.appendFileSync(path.join(process.env.UI_ACCEPTANCE_DIR,'app-A.log'),JSON.stringify({operation:'ai.grounded.turn',context:{outcome:process.env.SINAMA_SONUC,evidence:1}})+'\\n');
  if(process.env.SINAMA_MODEL_KAYDI!=='yok')fs.appendFileSync(path.join(process.env.UI_ACCEPTANCE_DIR,'calls.jsonl'),JSON.stringify({purpose:'plan',ok:true,toolCalls:['rota_plan'],models:['claude-haiku-4-5-20251001'],thinking:'off',thinkingTokens:0})+'\\n');
  return {status:${JSON.stringify(status)},text:'Doğrulanmış yanıt',charts:[],tables:[]};

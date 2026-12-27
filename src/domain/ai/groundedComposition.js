@@ -629,7 +629,7 @@ export function buildComposition({ parts = [], missing = [], locale = 'tr', ques
         // Aşama H: boş not okumasının yokluğunu giriş cümlesi söyler; giriş bu kanıtı anıyorsa ayrıntı yeniden yazılmaz.
         details.set(id, Object.freeze({ id, part: ordinal, evidenceId: group.evidenceId, text: detailText, covers: countId, notices: Object.freeze(notices), renderNotices,
           ...(cover?.kind === 'notes' && shownRows === 0 ? { silent: true } : {}),
-          boundaryNote: tiedRowNote(group, presentation.shownPart, locale),
+          boundaryNote: ownedTables.length ? null : tiedRowNote(group, presentation.shownPart, locale),
           source: Object.freeze({ group, empty: presentation.empty || [], layout: presentation.layout, lead, subsetLead, criteriaStated }) }));
         for (const table of ownedTables) tables.set(table.id, Object.freeze({ ...table, detail: id }));
         if (!countId) viewDetails.push({ id, part: ordinal, text: clip(renderGroupDetails(group, { locale, empty: presentation.empty || [], layout: presentation.layout, cite: false }), COMPOSITION_LIMITS.maxValueChars) });

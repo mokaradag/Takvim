@@ -164,3 +164,31 @@ test('geçmiş grafiğinde işlem yapılırken yeni parça konumu bozmaz, elle s
   k.buyu(930);
   assert.equal(k.uzaklik(), 0);
 });
+
+test('reddedilen tur konumu korur, tüm içerik sığdığında izleme yeniden başlar', (t) => {
+  const ilk = tur('a', 'complete', 'Yanıt');
+  const k = kur(t, [ilk, tur('b', 'waiting')]);
+  k.buyu(520);
+  k.kaydir(-120);
+  k.ciz([ilk]);
+  assert.ok(k.dugme());
+  assert.equal(k.olcu.ust, 0);
+  k.olcu.gorunen = 520;
+  k.buyu(520);
+  assert.equal(k.dugme(), null);
+  k.buyu(550);
+  assert.equal(k.uzaklik(), 0);
+});
+
+test('ilk kayma karesinden önce de okur izlemeyi durdurur, en yeniye geçince odak konuşmaya döner', t => {
+  const k = kur(t);
+  k.olcu.boy = 1600;
+  k.ciz([tur('a', 'complete', 'Yanıt')]);
+  assert.equal(k.olcu.ust, 0);
+  act(() => k.alan.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'PageUp', bubbles: true })));
+  const dugme = k.dugme();
+  assert.ok(dugme);
+  act(() => dugme.focus());
+  click(dugme);
+  assert.equal(document.activeElement, k.alan);
+});

@@ -9,7 +9,10 @@ export function dockCovers(dock, workspace, target) {
   const box = target.getBoundingClientRect();
   const dockLeft = workspace.getBoundingClientRect().right - dock.getBoundingClientRect().width;
   // Kesirli yakınlaştırmada tarayıcının isabet alanı kenarın hemen solundaki pikseli de kapsayabilir.
-  return box.width > 0 && box.left + box.width * VISIBLE_SHARE >= dockLeft - 1;
+  const viewport = target.closest?.('.gantt-scroll')?.getBoundingClientRect();
+  const left = viewport ? Math.max(box.left, viewport.left) : box.left;
+  const right = viewport ? Math.min(box.right, viewport.right) : box.right;
+  return right > left && left + (right - left) * VISIBLE_SHARE >= dockLeft - 1;
 }
 
 /**

@@ -57,19 +57,16 @@ export function useConversationFollow({ conversationKey, turnCount, growth, wait
     toEnd(!reducedMotion && remaining(node) > node.clientHeight * GLIDE_SHARE);
   }, [toEnd, reducedMotion]);
 
+  const previous = useRef(null);
   useEffect(() => {
+    const last = previous.current;
+    previous.current = { conversationKey, turnCount, waiting };
+    if (last?.conversationKey === conversationKey && (turnCount < last.turnCount
+      || (turnCount === last.turnCount && (!waiting || last.waiting)))) return;
     placeRef.current.held = false;
     setFollow(followState({ following: placeRef.current.following, reason: 'open' }));
     toEnd();
-  }, [conversationKey, turnCount, setFollow, toEnd]);
-
-  // Yeniden denenen soru yeni tur açmaz; yanıt yine baştan istenmiştir.
-  useEffect(() => {
-    if (!waiting) return;
-    placeRef.current.held = false;
-    setFollow(followState({ following: placeRef.current.following, reason: 'send' }));
-    toEnd();
-  }, [waiting, setFollow, toEnd]);
+  }, [conversationKey, turnCount, waiting, setFollow, toEnd]);
 
   useEffect(() => { keepUp(); }, [growth, keepUp]);
 
@@ -78,8 +75,8 @@ export function useConversationFollow({ conversationKey, turnCount, growth, wait
     const node = scrollRef.current;
     if (!node || typeof ResizeObserver !== 'function') return undefined;
     const observer = new ResizeObserver(() => {
-      if (!placeRef.current.held) keepUp();
-      else if (placeRef.current.following && !atBottom(node)) setFollow(false);
+      if (placeRef.current.held || atBottom(node)) setFollow(atBottom(node));
+      else keepUp();
     });
     observer.observe(node);
     for (const turn of node.children) observer.observe(turn);
@@ -101,18 +98,18 @@ export function useConversationFollow({ conversationKey, turnCount, growth, wait
   };
 
   const onUse = (event) => {
-    if (!isControl(event.target)) return;
+    if (['Shift', 'Control', 'Alt', 'Meta'].includes(event.key) || !isControl(event.target)) return;
     placeRef.current.held = true;
     const node = scrollRef.current;
     if (placeRef.current.gliding) node.scrollTo({ top: node.scrollTop, behavior: 'auto' });
     placeRef.current.gliding = false;
-    setFollow(false);
+    setFollow(atBottom(node));
   };
 
   const leave = (target) => {
     const node = scrollRef.current;
     const place = placeRef.current;
-    if (!place.following || node.scrollTop <= 0 || scrollsWithin(target, node)) return;
+    if (!place.following || (!place.gliding && node.scrollTop <= 0) || scrollsWithin(target, node)) return;
     if (place.gliding) node.scrollTo({ top: node.scrollTop, behavior: 'auto' });
     place.gliding = false;
     place.top = node.scrollTop;
@@ -137,6 +134,7 @@ export function useConversationFollow({ conversationKey, turnCount, growth, wait
   };
 
   const jump = () => {
+    scrollRef.current?.focus?.({ preventScroll: true });
     placeRef.current.held = false;
     setFollow(followState({ following: false, reason: 'jump' }));
     toEnd(!reducedMotion);

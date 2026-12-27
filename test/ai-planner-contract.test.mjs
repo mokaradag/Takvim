@@ -113,6 +113,7 @@ test('kalıcılık sınırında satır göndergesi ve yetki nüfusu korunur; son
   const pairs = (rows) => rows.map(({ taskId, projectId }) => `${taskId}:${projectId}`).sort();
   assert.deepEqual(pairs(decodeAuthorizationPopulation(saved.authorizationPopulation)), pairs(expectedPopulation), 'tam yetki nüfusu birebir korunur');
   assert.equal(saved.resultScope, undefined);
+  assert.match(result.text, /Takip bağlamı tam kaydedilemedi/);
   const traces = logs.map(line => JSON.parse(line.slice(line.indexOf('{')))).filter(row => row.operation === 'ai.grounded.turn');
   assert.equal(traces.length, 1);
   assert.equal(traces[0].context.resultScopeOmitted, true);

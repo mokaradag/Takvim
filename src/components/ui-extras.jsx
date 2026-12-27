@@ -2,9 +2,9 @@
 /* Ek arayüz öğeleri: Tooltip, InfoButton, ColumnFilter, AnimatedBar, ChartTooltip.*/
 import React, { useCallback as useCb, useState as useSx, useEffect as useEx, useLayoutEffect as useLx, useRef as useRx, useId as useIx } from 'react';
 import ReactDOM from 'react-dom';
-import { FOCUSABLE_SELECTOR, keyboardOwnedElsewhere, modalTrapDepth } from '../hooks/useModalFocusTrap.js';
+import { FOCUSABLE_SELECTOR, PopoversSuspended, keyboardOwnedElsewhere, modalTrapDepth } from '../hooks/useModalFocusTrap.js';
 import { DATE_FILTER_PRESETS } from './dateMatchesFilter.js';
-import { ColumnHeading, ariaSort } from './ColumnHeading.jsx';
+import { ColumnHeading, ariaSort, useColumnFilterState } from './ColumnHeading.jsx';
 import { DateInput } from './DateInput';
 import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
 import { Icons } from './icons';
@@ -108,8 +108,17 @@ export function Tooltip({ children, content, icon, title, delay = 90, asChild = 
   }, [requested, delay]);
 
   useEx(() => {
-    if (visible && tipRef.current) place(lastMouse.current.x, lastMouse.current.y);
-  }, [visible]);
+    if (!visible || !tipRef.current) return;
+    const reposition = () => {
+      const rect = focus?.target?.getBoundingClientRect?.();
+      if (focused && rect) lastMouse.current = { x: rect.left + rect.width / 2, y: rect.bottom };
+      place(lastMouse.current.x, lastMouse.current.y);
+    };
+    reposition();
+    if (tipClass !== 'answer-tip') return;
+    window.addEventListener('resize', reposition);
+    return () => window.removeEventListener('resize', reposition);
+  }, [visible, focused, focus?.target, tipClass]);
 
   // Sarmalayıcının içindeki gerçek odak hedefi açıklanır; diğer açıklamalar korunur.
   useEx(() => {
@@ -262,7 +271,8 @@ export function InfoButton({ title, children, icon, size = 13, corner = false, a
  * preserveOptionOrder ile dışarıdan verilen Sicil sırası korunabilir. Panel tetikleyicisinin
  * yanına çizilmeyen sayfada `focusOnOpen` odağı ilk denetime taşır.
  */
-export function ColumnFilter({ label, anchor, type = 'text', options = [], preserveOptionOrder = false, value, onChange, onClose, sort, onSort, numericMin, numericMax, numericUnit, focusOnOpen = false }) {
+export function ColumnFilter({ label, anchor: trigger, type = 'text', options = [], preserveOptionOrder = false, value, onChange, onClose, sort, onSort, numericMin, numericMax, numericUnit, focusOnOpen = false }) {
+  const anchor = React.useContext(PopoversSuspended) ? null : trigger;
   const [q, setQ] = useSx(typeof value === 'string' ? value : '');
   const [sel, setSel] = useSx(Array.isArray(value) ? new Set(value) : new Set());
   // Tarih biçimi: { preset, from, to, mode }; mode değerleri range, preset, before veya after olur.
@@ -298,6 +308,7 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
   }, [anchor, focusOnOpen, portaled]);
 
   useEx(() => {
+    if (!anchor) return undefined;
     const onDown = (e) => {
       if (ref.current && !ref.current.contains(e.target) && !anchor?.contains(e.target) && !isOwnedDatePickerEvent(ref.current, e.target)) closeAndRestoreFocus();
     };
@@ -354,6 +365,8 @@ export function ColumnFilter({ label, anchor, type = 'text', options = [], prese
     // alanının altında kalan yüksek kip kırpılıyor ve düğmelerine
     // erişilemiyordu (bkz. DateFilterableTH · DateColumnFilter, aynı kural).
   }, [anchor, type, dateMode, numMode, portaled, onClose]);
+
+  if (!anchor) return null;
 
   const apply = () => {
     if (type === 'text' || type === 'single') onChange(q);
@@ -652,24 +665,24 @@ export { numericMatchesFilter } from './numericMatchesFilter.js';
  * Önceden sıralanmış filtre seçeneklerini gerektiğinde aynen aktarır.
  */
 export function FilterableTH({ label, title, align, sortKey, firstSort, onSort, filter, onFilter, filterType = 'text', filterOptions, preserveOptionOrder = false, style, numericMin, numericMax, numericUnit }) {
-  const [open, setOpen] = useSx(false);
+  const { open, mounted, toggle, close } = useColumnFilterState();
   const anchorRef = useRx(null);
   const active = (filterType === 'text' || filterType === 'single')
     ? !!filter
     : Array.isArray(filter) ? filter.length > 0 : !!filter;
   return (
     <th className={`filterable-th${open ? ' is-filter-open' : ''}`} style={style} scope="col" data-align={align} aria-sort={ariaSort(sortKey)}>
-      <ColumnHeading label={label} title={title} sort={sortKey} firstSort={firstSort} onSort={onSort} filtered={active} open={open} onToggle={() => setOpen(o => !o)} anchorRef={anchorRef} />
-      {open && (
+      <ColumnHeading label={label} title={title} sort={sortKey} firstSort={firstSort} onSort={onSort} filtered={active} open={open} onToggle={toggle} anchorRef={anchorRef} />
+      {mounted && (
         <ColumnFilter
           label={title || label}
-          anchor={anchorRef.current}
+          anchor={open ? anchorRef.current : null}
           type={filterType}
           options={filterOptions || []}
           preserveOptionOrder={preserveOptionOrder}
           value={filter}
           onChange={onFilter}
-          onClose={() => setOpen(false)}
+          onClose={close}
           sort={sortKey}
           onSort={onSort}
           numericMin={numericMin}
@@ -707,6 +720,7 @@ export function HoverListCard({
   wrapperStyle, wrapperClass = 'hovercard-trigger',
   cardClass = '', cardLabel, scrollLabel, triggerLabel, childIsTrigger = false, manageFocus = false, closeOnScroll = false, restoreFocusOnScroll = true, hideListHead = false, hideList = false, canOpen, focusFallbackRef, footer = null, closable = false
 }) {
+  const suspended = React.useContext(PopoversSuspended);
   const [show, setShow] = useSx(false);
   const [pos, setPos] = useSx({ x: 0, y: 0, ready: false });
   const wrapRef = useRx(null);
@@ -749,7 +763,7 @@ export function HoverListCard({
   const openPending = useRx(false);
   const open = () => {
     clearTimeout(closeT.current);
-    if (show || (canOpen && !canOpen())) return;
+    if (suspended || show || (canOpen && !canOpen())) return;
     // Sabitlenmiş kart okunurken imlecin üzerinden geçtiği başka bir tetikleyici onu örtmez.
     if (manageFocus && openManagedCard?.isPinned()) return;
     clearTimeout(openT.current);
@@ -761,6 +775,7 @@ export function HoverListCard({
     }, 90);
   };
   const openNow = () => {
+    if (suspended) return;
     clearTimeout(closeT.current);
     clearTimeout(openT.current);
     openPending.current = false;
@@ -880,7 +895,7 @@ export function HoverListCard({
   }, [closeOnScroll, restoreFocusOnScroll, show, closeNow, place, canOpen]);
 
   useLx(() => {
-    if (show && wrapRef.current?.closest('[hidden], [inert]')) closeNow();
+    if ((show || openPending.current) && (suspended || wrapRef.current?.closest('[hidden], [inert]'))) closeNow();
   });
 
   // Odak yönetimli kart, kendi penceresi klavyenin sahibiyken Esc'i pencere tuzağından önce işler.
@@ -927,7 +942,7 @@ export function HoverListCard({
     return () => document.removeEventListener('mousedown', onPointerDown);
   }, [pinned, closeNow]);
 
-  const card = show && ReactDOM.createPortal(
+  const card = !suspended && show && ReactDOM.createPortal(
     <div
       ref={cardRef}
       className={`rich-tip interactive${cardClass ? ` ${cardClass}` : ''}`}

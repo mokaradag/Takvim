@@ -247,3 +247,31 @@ test('kalabalık yanıt konuşma yeniden açıldığında da yerindedir; erişim
   assert.ok(!kapali.content?.includes('Yoğun Çalışan') && !kapali.content?.includes('Selin'), kapali.content);
   assert.deepEqual(kapali.evidence || [], []);
 });
+
+test('sıralama yuvarlanmış oranları, boş projeyi ve başlamamış dönemi ölçü saymaz', async () => {
+  const { rankedRowIndexes } = await import('../src/domain/ai/requestContract.js');
+  const projects = [[0, 0], [2, 4], [51, 101]].map(([done, total]) => ({ tasks: { done, total, completionRatePercent: total ? 50 : 0 } }));
+  for (const [order, expected] of [['asc', 1], ['desc', 2]]) {
+    const rank = { metric: 'tasks.completionRatePercent', order, limit: 1 };
+    assert.deepEqual(rankedRowIndexes({ rank }, 'rota_portfolio_summary', { data: { projects } }, 'projects'), [expected]);
+  }
+  const groups = ['2026-11-01', '2026-12-01', '2027-01-01'].map((dateFrom, i) => ({ dateFrom, count: i === 1 ? 2 : 0 }));
+  const data = { filters: { dateField: 'createdAt' }, groups };
+  assert.deepEqual(rankedRowIndexes({ rank: { metric: 'tasks.total', order: 'asc', limit: 1 } }, 'rota_task_analytics', { today: BUGUN, data }, 'groups'), [0]);
+});
+
+test('eksik ekip, eksik saat ve sınır eşitliği birlikte söylenir, grup proje evreni değildir', () => {
+  const part = { collection: 'data.people', shown: 1, total: 3, limited: true, hours: true, tied: true };
+  assert.match(shownPartSentence(part), /Eksik saatler.*tüm ekibin.*aynı değerde/);
+  const single = { collection: 'data.groups', shown: 1, total: 3, tied: false, sortedBy: { metric: 'tasks.todo', order: 'desc' } };
+  assert.match(shownPartSentence(single, { groupBy: 'project' }), /Temsil edilen 3 proje.*Yapılacak/);
+  assert.match(shownPartSentence({ ...single, sortedBy: { metric: 'task.actualFinish', order: 'desc' } }), /gerçekleşen bitişi/);
+  for (const sort of ['priority', 'name_asc', 'title_asc']) assert.match(shownPartSentence({ ...single, collection: 'data.tasks', sortedBy: null, sort }), /sıra/);
+});
+
+test('aynı adlı kişiler ilk sayfa kesilmeden önce ayırt edilir', async () => {
+  const { distinguishLabels } = await import('../src/server/ai/tools/rota/taskTools.js');
+  const people = [9, 3, 6].map(sicil => ({ sicil, name: 'Deniz Adaş' }));
+  distinguishLabels(people, 'name', 'sicil');
+  assert.deepEqual(people.map(row => row.name), ['Deniz Adaş · 3', 'Deniz Adaş · 1', 'Deniz Adaş · 2']);
+});

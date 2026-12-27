@@ -47,15 +47,8 @@ function highlightPairs(highlights = []) {
  */
 function persistedEvidenceJson(entry, payload, clarificationContext, resultScope, analysisContext = null) {
   const context = [payload, clarificationContext, resultScope, analysisContext];
-  // Kişi grupları kimlik kökeni olmadan da doğrulanabilir (her katkı görevi kimlik tabanı ister); köken veriye yer bırakmıyorsa yazılmaz.
-  if (entry.tool === 'rota_task_analytics' && payload?.data?.groupBy === 'assignee') {
-    const withOrigin = evidenceJsonWith(entry, true, ...context);
-    if (dataForm(JSON.parse(withOrigin)) !== 'omitted') return withOrigin;
-    return evidenceJsonWith(entry, false, ...context);
-  }
-  // Aşama G: sorumlunun birimine göre gruplar da kimliği açık sorumlulardan türetilir; kimlik kökeni aynı biçimde saklanır.
   return evidenceJsonWith(entry, ['rota_workload_summary', 'rota_data_quality'].includes(entry.tool)
-    || entry.tool === 'rota_task_analytics' && ['department', 'unit'].includes(payload?.data?.groupBy), ...context);
+    || entry.tool === 'rota_task_analytics' && ['assignee', 'department', 'unit'].includes(payload?.data?.groupBy), ...context);
 }
 
 /** Kimlik kökeni bütün atamalarda aynı değilse kökeni açık görevler ve kısmi atamalar; ayrıca saklanması gerekmiyorsa `null`. */
@@ -132,7 +125,7 @@ const dataForm = (stored) => (stored.dataOmitted == null ? 'plain' : stored.data
 /** Bağlam hiçbir satıra biçim değiştirmeden sığmıyorsa verisini koruyan ilk aday öne geçer. */
 const betterFallback = (current, candidate) => (!current || current.form === 'omitted' && candidate.form !== 'omitted' ? candidate : current);
 
-// Kapsam için önce veriyi koruyan bir satır aranır. Sıkıştırılmış yedek yalnız analiz bağlamı yoksa kullanılır.
+// Kapsam için önce veriyi koruyan bir satır aranır. Satır bağlamına yer ayrılmıyorsa kayıpsız sıkıştırma da kullanılabilir.
 function storeResultScope(prepared, resultScope, allowCompressed) {
   let fallback = null;
   for (const { entry, payload, clarificationContext, row } of prepared) {
@@ -144,12 +137,12 @@ function storeResultScope(prepared, resultScope, allowCompressed) {
       row.evidenceJson = candidate;
       return;
     }
-    if (allowCompressed && (form !== 'omitted' || dataForm(JSON.parse(row.evidenceJson)) === 'omitted') && form !== 'plain' && stored.authorizationPopulation.v === 2) fallback = betterFallback(fallback, { row, candidate, form });
+    if (allowCompressed && form === 'deflated') fallback = betterFallback(fallback, { row, candidate, form });
   }
   if (fallback) fallback.row.evidenceJson = fallback.candidate;
 }
 
-// Takip bağlamı hiçbir satıra veri kaybı olmadan sığmıyorsa ilk tam yetki nüfuslu aday kullanılır.
+// Takip bağlamı için geri alınabilen veri feda edilmez.
 function storeAnalysisContext(prepared, context) {
   const { core: analysisContext, preferences } = analysisStorage(context);
   const save = ({ row, candidate }) => {
@@ -177,8 +170,8 @@ function storeAnalysisContext(prepared, context) {
 
 // Konumlar yalnızca mevcut özette boş yer varsa yazılır. Böylece konuşma genelindeki
 // EvidenceJson bayt bütçesinden eski yanıtların yetki nüfusunu çıkaramazlar.
-function storePositions(prepared, sourcePositions) {
-  for (const { row } of prepared) {
+export function storePositions(rows, sourcePositions) {
+  for (const row of rows) {
     const candidate = JSON.stringify({ ...JSON.parse(row.summaryJson), sourcePositions });
     if (candidate.length > MAX_SUMMARY_JSON_CHARS) continue;
     row.summaryJson = candidate;
@@ -320,8 +313,9 @@ export function createEvidenceLedger({ maxEntries = EVIDENCE_LIMITS.maxEvidenceO
       const authorized = prepared.filter(({ entry }) => entry.authorizationEpoch);
       if (resultScope) storeResultScope(authorized, resultScope, !analysisContext);
       if (analysisContext) storeAnalysisContext(authorized, analysisContext);
-      if (sourcePositions) storePositions(prepared, sourcePositions);
-      return prepared.map(({ row }) => row);
+      const rows = prepared.map(({ row }) => row);
+      if (sourcePositions) storePositions(rows, sourcePositions);
+      return rows;
     }
   });
 }

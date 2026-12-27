@@ -287,3 +287,8 @@ export function rowKey(source, canonical) {
   // Sunucunun kurduğu sıra başka ölçüye göre bir baş getirir: iki ayrı sıralama birbirini eskitmez.
   return `${canonical}|${populationKey(source, source.rowOrder ? { ...dimensions, rowOrder: source.rowOrder } : dimensions)}`;
 }
+
+/** Sıralama, gösterim için yuvarlanan yüzdeyi kullanmaz. */
+export function completionRatio({ done, total }) {
+  return total > 0 && Number.isFinite(done) ? done / total : null;
+}

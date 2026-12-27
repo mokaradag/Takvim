@@ -71,6 +71,17 @@ const FORMATS = [
   { id: 'pdf', Icon: Icons.Printer, title: 'PDF', detail: 'Yazdırma penceresinde “PDF olarak kaydet”i seçin; grafikler çizimiyle basılır' }
 ];
 
+// Süresi dolan kart belgeye girmez. Diğer bütün alanlar ve tur sırası aynı kalmalıdır.
+function sameExport(previous, turns) {
+  const sameExcept = (a, b, key) => Object.keys(a).every(k => k === key || a[k] === b[k])
+    && Object.keys(b).every(k => k === key || a[k] === b[k]);
+  return previous === turns || (previous.length === turns.length && previous.every((turn, i) => {
+    const next = turns[i];
+    return turn === next || (turn.answer?.evidenceCards && next.answer && !next.answer.evidenceCards
+      && sameExcept(turn, next, 'answer') && sameExcept(turn.answer, next.answer, 'evidenceCards'));
+  }));
+}
+
 export function ConversationExport({ title, turns, busy = false }) {
   const triggerRef = useRef(null);
   const [anchor, setAnchor] = useState(null);
@@ -78,13 +89,16 @@ export function ConversationExport({ title, turns, busy = false }) {
   const [printing, setPrinting] = useState(null);
   const [preparing, setPreparing] = useState(false);
   const owner = useRef(null);
+  useLayoutEffect(() => () => { owner.current = null; }, []);
   useLayoutEffect(() => {
-    owner.current = {};
+    const prior = owner.current;
+    if (prior && prior.busy === busy && prior.title === title && sameExport(prior.turns, turns)) return;
+    owner.current = { turns, busy, title };
     setPreparing(false);
     setPrinting(null);
     setAnchor(null);
-    return () => { owner.current = null; };
-  }, [turns, busy]);
+    setFailure('');
+  }, [turns, busy, title]);
   if (!hasExportableAnswer(turns)) return null;
   const close = () => {
     setAnchor(null);
@@ -108,8 +122,10 @@ export function ConversationExport({ title, turns, busy = false }) {
         downloadFile(bytes, `${exportFileName(title)}.docx`, DOCX_CONTENT_TYPE);
       } else setPrinting({ title, turns, exportedAt: new Date() });
       close();
-    } catch {
-      if (owner.current === current) setFailure('Belge hazırlanamadı. Yeniden deneyin ya da yanıtı kopyalayın.');
+    } catch (error) {
+      if (owner.current === current) setFailure(error.code === 'ZIP_ARCHIVE_TOO_LARGE'
+        ? 'Konuşma Word belgesinin güvenli boyut sınırını aşıyor. Yanıtları ayrı ayrı kopyalayabilirsiniz.'
+        : 'Belge hazırlanamadı. Yeniden deneyin ya da yanıtı kopyalayın.');
     } finally {
       current.working = false;
       if (owner.current === current) setPreparing(false);
@@ -135,7 +151,7 @@ export function ConversationExport({ title, turns, busy = false }) {
           <p>{EXPORT_CAUTION}</p>
         </AnchoredPopover>
       )}
-      {printing && !busy && printing.turns === turns && <PrintedConversation {...printing} onDone={() => setPrinting(null)} />}
+      {printing && !busy && printing.title === title && sameExport(printing.turns, turns) && <PrintedConversation {...printing} onDone={() => setPrinting(null)} />}
     </>
   );
 }

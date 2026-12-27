@@ -251,7 +251,7 @@ export function AssistantThread({ conversationKey, turns, phase = null, topic = 
     conversationKey,
     turnCount: turns.length,
     growth: `${status}:${last?.answer?.content?.length || 0}`,
-    waiting: status === 'waiting',
+    waiting: status === 'waiting' || status === 'streaming',
     reducedMotion
   });
 

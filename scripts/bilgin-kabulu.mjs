@@ -154,7 +154,8 @@ const alan = (page) => page.locator('.rota-assistant-composer .rota-assistant-in
 const sonYanit = (page) => page.locator('.rota-assistant-answer').last();
 
 async function bilginiAc(page) {
-  const acici = page.locator('.assistant-launcher').first();
+  const acici = page.locator('button.rota-assistant-launcher').first();
+  await acici.waitFor({ state: 'attached' });
   if (!(await acici.isVisible())) await page.locator('.topbar').getByRole('button', { name: /menü/iu }).click();
   await acici.click();
   await page.locator('.rota-assistant-welcome').waitFor();
@@ -452,7 +453,7 @@ export async function bilginKanbanGecisi(page) {
     assert.equal(await turSayisi(page), 0);
     await page.keyboard.press('Escape');
     await alan(page).fill('');
-    await page.locator('.assistant-launcher').first().click();
+    await page.locator('button.rota-assistant-launcher').first().click();
     await gorunum.waitFor();
     assert.equal(await menu.count(), 0);
   }
@@ -516,6 +517,13 @@ async function disaAktarim(page) {
   assert.match(await page.title(), /^Bilgin_/u);
   const kopya = page.locator('.conversation-print');
   assert.deepEqual([await kopya.locator('table').count() > 0, await kopya.locator('figure').count(), await kopya.locator('details:not([open])').count()], [true, 1, 0]);
+  await page.emulateMedia({ media: 'print' });
+  const grafik = kopya.locator('figure');
+  assert.ok(await grafik.isVisible(), 'Grafik yazdırma düzeninde görünür kalmalı.');
+  assert.equal(await grafik.evaluate(node => node.getAnimations({ subtree: true }).length), 0);
+  const pdf = await page.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true });
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  await page.emulateMedia({ media: 'screen' });
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
   await kopya.waitFor({ state: 'detached' });
   assert.equal(await page.title(), sayfaAdi);

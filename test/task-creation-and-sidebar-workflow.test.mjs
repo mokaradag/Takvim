@@ -265,3 +265,29 @@ test('hesap menüsü sayfaları, temayı ve çıkışı sıralar; üst çubuk yi
   assert.doesNotMatch(globals + css, /\.hept-sidebar/);
   assert.match(shell, /<HeptagonContour variant="sidebar"/);
 });
+
+test('Bilgin açılışında kapanış beklerken yazılan taslak reddedilirse görev seçimi kalır', async t => {
+  const repository = createMockRepository({
+    projects: [{ id: 'p1', name: 'Proje', accessLevel: 'FULL' }],
+    tasks: [{ id: 'a', task: 'İş', projectId: 'p1', status: 'todo', deps: [], assigneeIds: [] }],
+    wbs: [], people: [], calendars: [], baselines: [], taskBaselineSnapshots: []
+  });
+  const eski = globalThis.window;
+  let soruldu = 0;
+  globalThis.window = { confirm() { soruldu++; return false; } };
+  t.after(() => { if (eski) globalThis.window = eski; else delete globalThis.window; });
+  const view = mountComponent(AppStateProvider, { repository });
+  t.after(() => view.unmount());
+  await setImmediate();
+  const value = () => { view.render(); return view.output.props.value; };
+  await value().actions.openTask('a');
+  const { closeTask, registerTaskEditorDraft } = value().actions;
+  const bekleyen = closeTask({ keepOnFailure: true, isCurrent: () => true });
+  const birak = registerTaskEditorDraft(() => true);
+  assert.deepEqual(await bekleyen, { ok: false, cancelled: true });
+  assert.equal(value().selectedTaskId, 'a');
+  assert.equal(soruldu, 1);
+  birak();
+  assert.equal((await closeTask({ keepOnFailure: true })).ok, true);
+  assert.equal(value().selectedTaskId, null);
+});

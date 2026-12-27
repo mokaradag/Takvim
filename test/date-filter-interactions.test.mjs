@@ -798,3 +798,30 @@ test('Açık seçici geçersiz veya sınır dışı taslakla ay değiştirmez; g
     view.unmount();
   }
 });
+
+for (const generic of [false, true]) test(`${generic ? 'Genel' : 'Tarih'} süzgecinde askı taslağı korur, uygulamaz ve Escape tuşunu almaz`, async () => {
+  const { PopoversSuspended } = await import('../src/hooks/useModalFocusTrap.js');
+  for (const initialFilter of [null, { mode: 'range', from: '2026-09-11', to: '2026-09-19' }]) {
+    const tablo = ({ suspended }) => React.createElement(PopoversSuspended.Provider, { value: suspended },
+      React.createElement(FilterTable, { generic, initialFilter }));
+    const view = mountDom(tablo, { suspended: false });
+    try {
+      click(columnFilter('Tarih'));
+      if (!initialFilter) click(button('Arası'));
+      selectDay('2026-09-10');
+      selectDay('2026-09-20', 1);
+      view.render({ suspended: true });
+      assert.equal(document.querySelector('.col-filter-pop'), null);
+      key('Escape');
+      view.render({ suspended: false });
+      assert.equal(document.querySelector('.col-filter-pop'), null);
+      assert.equal(document.querySelectorAll('tbody tr').length, initialFilter ? 0 : 2);
+      click(columnFilter('Tarih'));
+      assert.deepEqual([...document.querySelectorAll('.date-input-shell input')].map(input => parseDisplayDate(input.value)), ['2026-09-10', '2026-09-20']);
+      click(button('Uygula'));
+      assert.equal(document.querySelectorAll('tbody tr').length, 2);
+    } finally {
+      view.unmount();
+    }
+  }
+});

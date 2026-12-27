@@ -52,7 +52,7 @@ function MenuRow({ role, checked, icon: Glyph, tone, label, help, disabled = fal
 function optionSummary({ modes, mode, dataEnabled, source, includeText }) {
   const available = (id) => modes.find((item) => item.id === id && item.available);
   const deepMode = available(ASSISTANT_MODES.STANDARD) ? available(ASSISTANT_MODES.DEEP) : null;
-  const deep = Boolean(deepMode) && mode === ASSISTANT_MODES.DEEP;
+  const deep = Boolean(available(ASSISTANT_MODES.DEEP)) && mode === ASSISTANT_MODES.DEEP;
   const deepLabel = deepMode?.label || assistantModeLabel(ASSISTANT_MODES.DEEP);
   const texts = dataEnabled && source === 'rota';
   const chosen = SOURCES.find((item) => item.id === (dataEnabled ? source : 'general')) || SOURCES[0];

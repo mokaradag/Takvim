@@ -1,4 +1,5 @@
 'use client';
+import { useState } from 'react';
 import { Tooltip } from '../../../../components/ui-extras';
 import { answerChartSeriesRow, answerChartShare, answerChartValue, PERCENT_STACK_TYPES } from '../../../../domain/ai/answerChart.js';
 import { isDelay, rovingRow, SeriesLegend, SeriesTip, seriesTones, Swatch, textWidth, toneClass, toneColor, useRovingFocus, useWidth, ValueTip } from './ortak.jsx';
@@ -9,9 +10,19 @@ const valueWidth = (values) => ({ '--value-width': `${Math.max(...values.map((va
 /** Gecikme süresi de gecikme rengindedir. */
 const barTone = ({ title, unit }) => (unit === 'days' && isDelay(title) ? 'late' : seriesTones([title])[0]);
 
+function useRowTip(keys) {
+  const [hover, setHover] = useState(null);
+  return (index) => ({
+    disabled: keys.includes(hover) && hover !== keys[index],
+    onMouseEnter: () => setHover(keys[index]),
+    onMouseLeave: () => setHover(null)
+  });
+}
+
 export function BarChart({ spec, copy }) {
   const max = Math.max(...spec.items.map((item) => item.value));
   const roving = useRovingFocus(spec.items);
+  const rowTip = useRowTip(roving.keys);
   const tone = barTone(spec);
   return (
     <ol className={`assistant-chart-bars ${toneClass(tone)}`} style={valueWidth(spec.items.map((item) => answerChartValue(item.value, spec.unit, spec.locale)))}>
@@ -20,11 +31,11 @@ export function BarChart({ spec, copy }) {
         const ratio = max > 0 ? item.value / max : 0;
         return (
           <li key={roving.keys[index]}>
-            <Tooltip asChild tipClass="answer-tip" title={item.label} accent={toneColor(tone)} icon={<Swatch tone={tone} />} content={<ValueTip spec={spec} item={item} ratio={ratio} copy={copy} />}>
+            <Tooltip asChild tipClass="answer-tip" disabled={rowTip(index).disabled} title={item.label} accent={toneColor(tone)} icon={<Swatch tone={tone} />} content={<ValueTip spec={spec} item={item} ratio={ratio} copy={copy} />}>
               <div
                 ref={(node) => { roving.refs.current[index] = node; }}
                 className="assistant-chart-row"
-                {...rovingRow(roving, index)}
+                {...rovingRow(roving, index)} onMouseEnter={rowTip(index).onMouseEnter} onMouseLeave={rowTip(index).onMouseLeave}
                 aria-label={`${item.label}: ${value}`}
               >
                 <span className="assistant-chart-label">{item.label}</span>
@@ -65,6 +76,7 @@ export function StackedChart({ spec, copy }) {
   const max = Math.max(...totals, 0);
   const tones = seriesTones(spec.series);
   const roving = useRovingFocus(spec.items);
+  const rowTip = useRowTip(roving.keys);
   const [ref, width] = useWidth(480);
   const room = partRoom(upright, width, spec.items.length, totalText);
   return (
@@ -76,9 +88,9 @@ export function StackedChart({ spec, copy }) {
           const total = totals[index];
           return (
             <li key={roving.keys[index]}>
-              <Tooltip asChild tipClass="answer-tip" title={item.label} content={<SeriesTip spec={spec} tones={tones} values={values} total={totalText[index]} copy={copy} />}>
+              <Tooltip asChild tipClass="answer-tip" disabled={rowTip(index).disabled} title={item.label} content={<SeriesTip spec={spec} tones={tones} values={values} total={totalText[index]} copy={copy} />}>
                 <div ref={(node) => { roving.refs.current[index] = node; }} className="assistant-chart-row"
-                  {...rovingRow(roving, index)} aria-label={`${item.label}: ${values.map((value, position) => `${spec.series[position]} ${value}`).join(', ')}`}>
+                  {...rovingRow(roving, index)} onMouseEnter={rowTip(index).onMouseEnter} onMouseLeave={rowTip(index).onMouseLeave} aria-label={`${item.label}: ${values.map((value, position) => `${spec.series[position]} ${value}`).join(', ')}`}>
                   <span className="assistant-chart-label">{item.label}</span>
                   <span className="assistant-chart-bar" aria-hidden="true">
                     {total > 0 && <span className="assistant-chart-stack" style={{ '--chart-ratio': percent ? 1 : total / max }}>

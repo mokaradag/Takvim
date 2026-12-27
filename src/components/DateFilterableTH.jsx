@@ -1,11 +1,10 @@
 'use client';
-import { PopoversSuspended } from '../hooks/useModalFocusTrap.js';
-import { useContext, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { appZoom } from '../lib/zoom';
 import { clampOverlayToViewport } from './overlayPlacement.js';
 import { measureNaturalRect } from './overlayMeasurement.js';
-import { ColumnHeading, ariaSort } from './ColumnHeading.jsx';
+import { ColumnHeading, ariaSort, useColumnFilterState } from './ColumnHeading.jsx';
 import { DateInput } from './DateInput';
 import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
 import { DATE_FILTER_PRESETS } from './dateMatchesFilter.js';
@@ -13,22 +12,20 @@ import { Icons } from './icons';
 
 /** `presets`: gösterilecek hazır seçimler; verilmezse hepsi. */
 export function DateFilterableTH({ label, title, align, sortKey, firstSort, onSort, filter, onFilter, style, presets }) {
-  const suspended = useContext(PopoversSuspended);
-  const [open, setOpen] = useState(false);
-  useEffect(() => { if (suspended) setOpen(false); }, [suspended]);
+  const { open, mounted, toggle, close } = useColumnFilterState();
   const anchorRef = useRef(null);
   const active = !!filter;
 
   return (
     <th className={`filterable-th${open ? ' is-filter-open' : ''}`} style={style} scope="col" data-align={align} aria-sort={ariaSort(sortKey)}>
-      <ColumnHeading label={label} title={title} sort={sortKey} firstSort={firstSort} onSort={onSort} filtered={active} open={open} onToggle={() => setOpen((value) => !value)} anchorRef={anchorRef} />
-      {open && !suspended && (
+      <ColumnHeading label={label} title={title} sort={sortKey} firstSort={firstSort} onSort={onSort} filtered={active} open={open} onToggle={toggle} anchorRef={anchorRef} />
+      {mounted && (
         <DateColumnFilter
           label={title || label}
-          anchor={anchorRef.current}
+          anchor={open ? anchorRef.current : null}
           value={filter}
           onChange={onFilter}
-          onClose={() => setOpen(false)}
+          onClose={close}
           sort={sortKey}
           onSort={onSort}
           presets={presets}
@@ -81,6 +78,7 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
   }, [anchor, mode]);
 
   useEffect(() => {
+    if (!anchor) return undefined;
     const onPointerDown = (event) => {
       if (ref.current?.contains(event.target) || anchor?.contains(event.target) || isOwnedDatePickerEvent(ref.current, event.target)) return;
       closeAndRestoreFocus();
@@ -99,6 +97,8 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
       window.removeEventListener('keydown', onKey, true);
     };
   }, [anchor, closeAndRestoreFocus]);
+
+  if (!anchor) return null;
 
   const clear = () => {
     setPreset('');

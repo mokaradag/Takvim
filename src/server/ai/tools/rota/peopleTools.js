@@ -4,7 +4,7 @@ import { CLARIFICATION_LIMITS } from '../../../../domain/ai/clarification.js';
 import { MIN_DIRECTORY_QUERY_LENGTH, searchCorporateDirectory } from '../../../directory/directorySearch.js';
 import { invalidArguments } from '../toolErrors.js';
 import { dataText, ID_PROPERTY, LIMIT_PROPERTY, PERSON_SICIL_PROPERTY, searchedScope } from './rotaToolSupport.js';
-import { loadFilteredFacts } from './taskTools.js';
+import { distinguishLabels, loadFilteredFacts } from './taskTools.js';
 import { assignmentState, foldText, isDueWithin, isOverdue, normalizeTaskFilters, DUE_SOON_DAYS, TEAM_LEVELS } from './taskFacts.js';
 
 import { TEAM_ROSTER_LIMIT } from './rotaToolStore.js';
@@ -127,6 +127,7 @@ const workloadSummary = {
         }
       }
     }
+    if (call.rowOrder) distinguishLabels(people.values(), 'name', 'sicil');
     const ordering = orderRows([...people.values()].sort((left, right) => right.openTasks - left.openTasks
       || right.overdue - left.overdue || left.name.localeCompare(right.name, 'tr') || left.sicil - right.sicil),
     { limit, order: call.rowOrder, values: PEOPLE_ORDERS, keys: PEOPLE_ORDER_KEYS });

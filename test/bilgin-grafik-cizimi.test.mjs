@@ -27,7 +27,7 @@ test('yüzde yığınları ham sayıları ve payları korur, boş satırda pay �
     for (const [i, a, b] of [[0, '19.999 (<%100)', '1 (%0,005)'], [1, '20.000 (%100)', '0 (%0)'],
       [2, '0 (—)', '0 (—)'], [3, '1 (%50)', '1 (%50)']]) {
       assert.equal(rows[i].getAttribute('aria-label'), `${items[i].label}: Açık ${a}, Biten ${b}`);
-      assert.equal(copy.split('\n')[i + 2], `${items[i].label}\t${a}\t${b}`);
+      assert.equal(copy.split('\n')[i + 2], `${items[i].label}\t${a}\t${b}\t${['20.000', '20.000', '0', '2'][i]}`);
     }
     assert.equal(rows[2].querySelector('.assistant-chart-stack'), null, 'boş grupta çubuk çizilmez');
     assert.equal(rows[2].querySelector('.assistant-chart-value').textContent, '0 (—)');
@@ -311,4 +311,22 @@ test('kaynaklı dış bağlantıların erişilebilir adları birbirinden ayrıl�
   assert.match(links[1].getAttribute('aria-label'), /Görev açıklaması/);
   assert.equal(host.querySelector('a .assistant-md-cite'), null);
   assert.equal(host.querySelectorAll('.assistant-md-cite').length, 2);
+});
+
+test('çizgi etiketleri ölçü hassasiyetini ve üç dizinin çizgi türünü korur', t => {
+  const items = [0, 0.011, 0.014].map((value, i) => ({ label: String(i), value }));
+  const spec = { ...base, items, type: 'line', unit: 'days' };
+  assert.match(answerChartText(spec), /0,011 gün[\s\S]*0,014 gün/);
+  assert.match(draw(t, spec).querySelector('svg').textContent, /0,014 gün/);
+  const multi = draw(t, { ...base, type: 'multiLine', series: ['A', 'B', 'C'], items: items.map(({ label }) => ({ label, values: [1, 2, 3] })) });
+  assert.equal(multi.querySelectorAll('.assistant-chart-swatch.is-dashed').length, 2);
+});
+
+test('çakışan balonlar ipucunu paylaşır, komşu merkez büyük balonun altında kalmaz', t => {
+  const items = [[1, 1, 3], [1, 1, 4], [2, 2, 5], [10000, 10000, 2]].map((values, i) => ({ label: String(i), values }));
+  const host = draw(t, { ...base, items, type: 'bubble', series: ['Açık', 'Geciken', 'Yaklaşan'] });
+  assert.equal(host.querySelectorAll('svg .assistant-chart-dot').length, 4);
+  const hedefler = [...host.querySelectorAll('.assistant-chart-hit')].map(node => node.getAttribute('d'));
+  assert.equal(hedefler.length, 5);
+  assert.equal(new Set(hedefler).size, 5);
 });

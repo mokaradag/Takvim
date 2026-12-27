@@ -13,7 +13,7 @@ import {
   withScopeDisclosure
 } from '../../../domain/ai/evidenceContract.js';
 import { recordGroundedAnswer, recordGroundedTurn, recordPlannerDecision, recordPlannerRejection, retractPlannerDecision } from '../aiTelemetry.js';
-import { createEvidenceLedger } from '../tools/evidenceLedger.js';
+import { createEvidenceLedger, storePositions } from '../tools/evidenceLedger.js';
 import { createToolExecutor } from '../tools/toolExecutor.js';
 import { getRotaTool, TASK_RESULT_SCOPE_TOOLS, toolCatalogForModel } from '../tools/toolRegistry.js';
 import { parseEvidenceResponse } from '../../../domain/ai/evidenceVerification.js';
@@ -1215,6 +1215,24 @@ function settlePart(turn, verdict, selectedBy) {
     turn.splitIssue = turn.answers.some(item => optional.includes(item.index) && item.request?.population?.groupBy === 'assignee' && item.verdict.kind !== 'grounded') ? 'people' : null;
     turn.answers = turn.answers.filter(item => !optional.includes(item.index) || item.verdict.scopeDenied || item.verdict.kind === 'grounded');
   }
+  // Farklı sıralama başları birlikte kullanılabilir, ortak grup ölçüleri çelişemez.
+  const observations = new Map();
+  for (const answer of turn.answers) {
+    for (const entry of answer.entries) {
+      if (entry.tool !== 'rota_task_analytics' || !answer.verdict.citedIds.includes(entry.id)) continue;
+      const scope = readKey(entry.tool, { ...entry.args, limit: undefined }, turn.context.today);
+      for (const group of entry.payload.data?.groups || []) {
+        if (group.key === 'other') continue;
+        const key = JSON.stringify([scope, group.key]);
+        const prior = observations.get(key);
+        if (prior && ['count', 'open', 'done', 'overdue'].some(metric => prior[metric] !== group[metric])) {
+          turn.answers = [];
+          return { verdict: unavailableVerdict(turn.locale), selectedBy: 'server' };
+        }
+        observations.set(key, group);
+      }
+    }
+  }
   turn.answers.sort((a, b) => a.index - b.index);
   const clarifications = turn.answers.filter((answer) => answer.verdict.clarification);
   const unavailableShown = new Set();
@@ -1604,17 +1622,24 @@ function verdictInput(turn) {
  * Çizimden hemen önce güncel yetki ve kanıt yeniden doğrulanır. Yetki ya da
  * kanıt okunamazsa bütün kanıt geçersizdir ve `true` (kullanılamıyor) döner.
  */
-async function revalidate(turn, disclosureSignal = turn.session.signal, context = turn.context) {
+async function revalidate(turn, disclosureSignal = turn.session.signal, deliveryContext = null) {
   const { ledger, limits } = turn;
-  if (!ledger.ids().length || !context.authorizationEpoch) return false;
+  const context = deliveryContext || turn.context;
+  if (!ledger.ids().length || !context.authorizationEpoch) return Boolean(deliveryContext);
   const startedAt = Date.now();
   let unavailable = false;
   const validationDeadline = createAiDeadline({ timeoutMs: limits.callTimeoutMs, parentSignal: disclosureSignal });
   try {
     context.beginRound();
     try {
-      await (context.revalidateAuthorization || context.authorization)(validationDeadline.signal);
-      if (context.revalidateEvidence) ledger.retainAuthorized(await context.revalidateEvidence(ledger.authorizationEntries(), validationDeadline.signal));
+      if (deliveryContext) {
+        // Bellekteki kanıt da kayıtlı kanıtla aynı son açıklama işleminden geçer.
+        const checked = await context.recheckEvidenceDisclosure(ledger.authorizationEntries(), validationDeadline.signal);
+        ledger.retainAuthorized(new Set([...checked.entries].map(entry => entry.id)));
+      } else {
+        await (context.revalidateAuthorization || context.authorization)(validationDeadline.signal);
+        if (context.revalidateEvidence) ledger.retainAuthorized(await context.revalidateEvidence(ledger.authorizationEntries(), validationDeadline.signal));
+      }
     } catch (error) {
       if (isTurnFatal(error) || disclosureSignal?.aborted) throw error;
       unavailable = true;
@@ -2182,7 +2207,7 @@ async function finish(turn, settled, onText, selectedBy = 'model', { compose = t
   if (bounded.presentation) { turn.trace.presentation = bounded.presentation; turn.renderedRowParts = null; turn.chronological = null; turn.renderedEvidence = verdict.citedIds; }
   const cited = ledger.summaries(verdict.citedIds);
   turn.trace.evidence = cited.length;
-  const finalText = disclosure.text;
+  let finalText = disclosure.text;
   // ICE: son yetki yeniden doğrulamasından sonra, yalnızca düzen yanıtı aynen korunduysa (geri dönüş ya da kullanılamaz yanıt
   // konmadıysa) atfedilen kanıtlardan geçici kart tanımlayıcısı kurulur. Kart isteğe bağlıdır: hata yanıtı etkilemez.
   let evidenceCards = null;
@@ -2206,8 +2231,19 @@ async function finish(turn, settled, onText, selectedBy = 'model', { compose = t
   const analysisContext = verdict.clarification && turn.presentationIntent?.analysis
     ? withPendingAnalysis(turn.previousAnalysis, turn.presentationIntent.pending)
     : completedAnalysisContext(turn, verdict);
-  const evidenceRows = ledger.persistable(verdict.citedIds, { clarification: verdict.clarification || null, resultScope, analysisContext, sourcePositions: sourcePositions(evidenceCards, finalText) });
-  const resultScopeOmitted = Boolean(resultScope) && !evidenceRows.some(row => JSON.parse(row.evidenceJson).resultScope);
+  const evidenceRows = ledger.persistable(verdict.citedIds, { clarification: verdict.clarification || null, resultScope, analysisContext });
+  const saved = resultScope || analysisContext ? evidenceRows.map(row => JSON.parse(row.evidenceJson)) : [];
+  const resultScopeOmitted = Boolean(resultScope) && !saved.some(row => row.resultScope);
+  if (outcome === 'grounded' && (resultScopeOmitted || (analysisContext && !saved.some(row => row.analysisContext)))) {
+    const note = locale === 'en'
+      ? '\n\n_Follow-up context could not be saved in full. Please name the record or repeat the filters in your next question._'
+      : '\n\n_Takip bağlamı tam kaydedilemedi. Sonraki soruda kayıt adını veya süzgeçleri yeniden belirtin._';
+    if (finalText.length + note.length <= ASSISTANT_LIMITS.maxAnswerChars) {
+      finalText += note;
+      await onText(note);
+    }
+  }
+  if (evidenceCards) storePositions(evidenceRows, sourcePositions(evidenceCards, finalText));
   const completeDisclosure = (deliveredOutcome, code = null, { replaced = false } = {}) => {
     if (turn.trace.recorded) return;
     const retained = !replaced && deliveredOutcome === outcome && deliveredOutcome !== 'error';
@@ -2236,7 +2272,7 @@ async function finish(turn, settled, onText, selectedBy = 'model', { compose = t
     models: [...turn.models],
     stats: stats(turn),
     completeDisclosure,
-    guardDisclosure: async (signal, context) => !(await revalidate(turn, signal, context)) && !turn.ledger.revoked()
+    guardDisclosure: async (signal, context = turn.context) => Boolean(context) && !(await revalidate(turn, signal, context)) && !turn.ledger.revoked()
   };
 }
 

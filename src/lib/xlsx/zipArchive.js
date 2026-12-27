@@ -13,7 +13,7 @@
 const TEXT_ENCODER = new TextEncoder();
 export const MAX_ZIP_ARCHIVE_BYTES = 64 * 1024 * 1024;
 
-function archiveSizeError(maxArchiveBytes) {
+export function archiveSizeError(maxArchiveBytes) {
   const error = new RangeError(
     `Dışa aktarım dosyası ${Math.floor(maxArchiveBytes / (1024 * 1024))} MB güvenli boyut sınırını aşıyor. `
     + 'Daha dar bir kapsam seçip yeniden deneyin.'

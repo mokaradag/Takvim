@@ -1,4 +1,4 @@
-import { buildZipArchive, encodeUtf8 } from '../xlsx/zipArchive.js';
+import { archiveSizeError, buildZipArchive, encodeUtf8, MAX_ZIP_ARCHIVE_BYTES } from '../xlsx/zipArchive.js';
 import { escapeXml } from '../xlsx/xlsxWorkbook.js';
 
 /**
@@ -69,7 +69,10 @@ function inline(nodes = [], context, marks = []) {
         if (hasCitation(child)) return { ...child, children: child.children.map(linked) };
         return { ...node, children: [child] };
       };
-      return inline(node.children.map(linked), context, marks);
+      const before = context.links.length;
+      const content = inline(node.children.map(linked), context, marks);
+      if (context.links.length !== before) return content;
+      return content + inline([{ ...node, children: [{ type: 'text', value: ' Bağlantıyı aç' }] }], context, marks);
     }
     const content = inline(node.children, context, [...marks, node.type]);
     if (node.type !== 'link') return content;
@@ -102,7 +105,7 @@ function tableRow(cells, { widths, align, context, style, properties = '' }) {
   const content = widths.map((width, index) => tag('w:tc', null,
     tag('w:tcPr', null, size('w:tcW', width), val('w:vAlign', 'center')),
     paragraph(style, inline(cells[index], context), align[index] === 'right' ? RIGHT : align[index] === 'center' ? val('w:jc', 'center') : '')));
-  return tag('w:tr', null, tag('w:trPr', null, tag('w:cantSplit'), properties), content);
+  return tag('w:tr', null, styled('w:trPr', properties), content);
 }
 
 const line = (side, attributes) => tag(`w:${side}`, { 'w:val': 'single', ...attributes });
@@ -127,10 +130,12 @@ function list(block, context, level, style) {
   const depth = Math.min(level, MAX_LIST_LEVEL);
   if (block.ordered) context.numberings.push({ depth, start: block.start ?? 1 });
   const id = block.ordered ? context.numberings.length + 1 : 1;
-  const marker = tag('w:numPr', null, val('w:ilvl', depth), val('w:numId', id));
+  const marker = tag('w:numPr', null, val('w:ilvl', depth), val('w:numId', id)) + (style === 'Alinti' ? QUOTE_BAR : '');
   return block.items.map((item) => !item.length ? paragraph('Liste', '', marker) : item.map((child, index) => {
     // İm yalnızca maddenin ilk paragrafındadır; devamı aynı girintide sürer.
-    if (index === 0 && child.type === 'paragraph') return paragraph('Liste', inline(child.children, context), marker);
+    if (index === 0 && ['paragraph', 'heading'].includes(child.type)) {
+      return paragraph(child.type === 'heading' ? headingStyle(child) : 'Liste', inline(child.children, context), marker);
+    }
     const lead = index === 0 ? paragraph('Liste', '', marker) : '';
     return lead + renderBlock(child, context, { level: depth + 1, style });
   }).join('')).join('');
@@ -138,12 +143,13 @@ function list(block, context, level, style) {
 
 const RULE = tag('w:pBdr', null, line('bottom', { 'w:sz': 4, 'w:space': 1, 'w:color': RULE_COLOR }));
 
+const headingStyle = block => `Heading${Math.min(Math.max(block.level, 1), 6)}`;
 const BLOCKS = new Map(Object.entries({
   paragraph: (block, context, { level, style }) => paragraph(block.style || style || 'Normal', inline(block.children, context), indent(level)),
-  heading: (block, context) => paragraph(`Heading${Math.min(Math.max(block.level, 1), 6)}`, inline(block.children, context)),
+  heading: (block, context) => paragraph(headingStyle(block), inline(block.children, context)),
   code: (block, context, { level }) => paragraph('Kod', run(block.text, []), indent(level)),
   rule: () => paragraph('Aralik', '', RULE),
-  quote: (block, context, { level }) => renderBlocks(block.children, context, { level, style: 'Alinti' }),
+  quote: (block, context, { level }) => renderBlocks(block.children, context, { level, style: block.tone ? 'Not' : 'Alinti' }),
   list: (block, context, { level, style }) => list(block, context, level, style),
   table: (block, context) => table(block, context)
 }));
@@ -154,7 +160,14 @@ function renderBlock(block, context, position) {
 }
 
 function renderBlocks(blocks, context, position = { level: 0, style: null }) {
-  return blocks.map((block) => renderBlock(block, context, position)).join('');
+  return blocks.map((block) => {
+    const xml = renderBlock(block, context, position);
+    if (!position.level && !position.style) {
+      context.bytes += encodeUtf8(xml).length;
+      if (context.bytes > MAX_ZIP_ARCHIVE_BYTES) throw archiveSizeError(MAX_ZIP_ARCHIVE_BYTES);
+    }
+    return xml;
+  }).join('');
 }
 
 /* ── Belgenin parçaları ────────────────────────────────────────── */
@@ -277,13 +290,13 @@ const SECTION = tag('w:sectPr', null,
 
 /** Blok ağacı → `.docx` baytları. */
 export function buildWordDocument(blocks, options) {
-  const context = { links: [], numberings: [] };
+  const context = { links: [], numberings: [], bytes: 0 };
   return packageDocument(renderBlocks(blocks, context), context, options);
 }
 
 /** Uzun konuşmalarda turlar arasında tarayıcıya denetim verilir. */
 export async function buildWordTurns(turns, options, resume) {
-  const context = { links: [], numberings: [] };
+  const context = { links: [], numberings: [], bytes: 0 };
   const parts = [];
   for (const blocks of turns) {
     await resume();

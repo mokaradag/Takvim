@@ -98,8 +98,16 @@ test("örnek soru açık genel sohbeti korur ve yarım kalmış taslağın altı
       const welcome = findElement(panel.output, (node) => node.type === AssistantWelcome);
       assert.match(textOf(mountComponent(AssistantWelcome, welcome.props).output), /Rota verisi şu anda kullanılamıyor/);
       assert.ok(findElement(suggestions.output, (node) => node.props?.['aria-label'] === 'Genel sohbet örnekleri'));
+      examples[1].props.onClick();
+      panel.render();
+      assert.equal(state().source, 'rota');
+      assert.equal(composer().props.value, 'Elle yazılan taslak');
+      controller.setSource('general');
+      panel.render();
+      suggestions.render(questions().props);
+      focused = 0;
     }
-    examples[1].props.onClick();
+    questions().props.onPick(textOf(examples[1]));
     panel.render();
     questions().props.onPick(textOf(examples[0]));
     panel.render();
@@ -3207,6 +3215,101 @@ test('anahtar yoksa paletten gelen soru yerel kopyalama alanında kalır', async
   assert.equal(taken, 1);
   assert.equal(findElement(panel.output, (node) => node.type === 'textarea' && node.props.readOnly).props.value, 'Bekleyen soru');
   assert.equal(api.turns.length, 0);
+  panel.unmount();
+  controller.dispose();
+});
+
+test('silme başka konuşmada bitince yazılmış soru bağımsız olarak geri alınabilir', async () => {
+  const { controller, api } = await readyController();
+  await controller.openConversation(CONVERSATION_A);
+  const assistant = { controller, open: true, actual: true, launcherRef: { current: null }, close() {} };
+  const panel = mountComponent(RotaAssistantPanel, { assistant });
+  const composer = () => findElement(panel.output, node => node.type === AssistantComposer).props;
+  composer().onChange('Silinen kaydın sorusu');
+  panel.render();
+  let respond;
+  api.deleteAssistantConversationRequest = () => new Promise(resolve => { respond = resolve; });
+  const history = openHistory(panel);
+  const pending = history.props.onDelete(CONVERSATION_A);
+  await history.props.onOpen(CONVERSATION_B);
+  panel.render();
+  composer().onChange('İkinci soru');
+  panel.render();
+  respond({ ok: true, deleted: true });
+  await pending;
+  panel.render();
+  assert.equal(composer().value, 'İkinci soru');
+  findElement(panel.output, node => node.type === 'button' && node.props.title === 'Yeni konuşma').props.onClick();
+  panel.render();
+  findElement(panel.output, node => node.type === 'button' && node.props.children === 'İletiyi geri al').props.onClick();
+  panel.render();
+  assert.equal(composer().value, 'Silinen kaydın sorusu');
+  assert.equal(api.turns.length, 0);
+  panel.unmount();
+  controller.dispose();
+});
+
+test('palet sorusu bekleyen geçmiş yüklemesinden sonra başka konuşmaya aktarılmaz', async () => {
+  const { controller, api } = await readyController();
+  const load = api.loadAssistantConversationRequest;
+  let finish;
+  api.loadAssistantConversationRequest = () => new Promise(resolve => { finish = resolve; });
+  const pending = controller.openConversation(CONVERSATION_A);
+  const assistant = { controller, open: true, actual: true, launcherRef: { current: null }, close() {} };
+  let taken = 0;
+  const transfer = { ...assistant, requestedDraft: 'Palet sorusu', onDraftTaken() { taken++; } };
+  const panel = mountComponent(RotaAssistantPanel, { assistant: transfer });
+  assert.equal(taken, 0);
+  api.loadAssistantConversationRequest = load;
+  await controller.openConversation(CONVERSATION_B);
+  panel.render({ assistant: transfer });
+  finish({ ok: false, code: 'NOT_FOUND' });
+  await pending;
+  panel.render({ assistant });
+  assert.equal(taken, 1);
+  const composer = () => findElement(panel.output, node => node.type === AssistantComposer).props;
+  assert.equal(composer().value, '');
+  findElement(panel.output, node => node.type === 'button' && node.props.title === 'Yeni konuşma').props.onClick();
+  panel.render();
+  assert.equal(composer().value, 'Palet sorusu');
+  assert.equal(api.turns.length, 0);
+  panel.unmount();
+  controller.dispose();
+});
+
+test('arka plandaki belge ve ekran dışındaki yanıt okunmuş sayılmaz', async t => {
+  const eski = { document: globalThis.document, IntersectionObserver: globalThis.IntersectionObserver };
+  t.after(() => Object.assign(globalThis, eski));
+  const { controller, api, state } = await readyController();
+  const assistant = { controller, open: true, actual: true, launcherRef: { current: null }, close() {} };
+  let goster;
+  let yenile;
+  globalThis.document = {
+    hidden: true,
+    addEventListener(name, fn) { if (name === 'visibilitychange') yenile = fn; },
+    removeEventListener() {}
+  };
+  globalThis.IntersectionObserver = class {
+    constructor(fn) { goster = height => fn([{ isIntersecting: height > 0, intersectionRect: { height } }]); }
+    observe() {}
+    disconnect() {}
+  };
+  const panel = mountComponent(RotaAssistantPanel, { assistant });
+  panel.output.ref.current = { querySelectorAll: () => [{}], hasAttribute: () => false };
+  controller.send('Bir soru');
+  const run = api.turns[0];
+  run.emit('accepted', acceptedData(CONVERSATION_A, run, 'Bir soru'));
+  run.resolve(doneResult(CONVERSATION_A));
+  await drain();
+  panel.render();
+  goster(100);
+  assert.ok(state().unread[CONVERSATION_A]);
+  goster(0);
+  globalThis.document.hidden = false;
+  yenile();
+  assert.ok(state().unread[CONVERSATION_A]);
+  goster(100);
+  assert.deepEqual(state().unread, {});
   panel.unmount();
   controller.dispose();
 });

@@ -47,12 +47,12 @@ function NameCell({ row }) {
   );
 }
 
-/** Rehberde tek kayda karşılık gelen kişi fotoğrafıyla, diğerleri yalnız baş harfleriyle görünür. */
+/** Metin hücresi kimlik kanıtı taşımaz; yalnız baş harfleri gösterilir. */
 function PersonMark({ name }) {
-  return <span className="answer-person-mark" aria-hidden="true"><Avatar name={name} size="sm" /></span>;
+  return <span className="answer-person-mark" aria-hidden="true"><Avatar lookupPerson={false} name={name} size="sm" /></span>;
 }
 
-/** Kişi satırının adı fotoğrafı ya da baş harfleriyle başlar. */
+/** Kişi satırının adı baş harfleriyle başlar. */
 function RowName({ kind, name, children }) {
   return kind === 'person' ? <span className="answer-person"><PersonMark name={name} />{children}</span> : children;
 }

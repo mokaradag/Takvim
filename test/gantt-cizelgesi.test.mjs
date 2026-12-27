@@ -320,3 +320,29 @@ test('dal çubuğunun dolgusu toplam ilerlemeden farklıysa ikisi adıyla yazıl
   replaceTasks(screen, [done]);
   assert.equal(cell().getAttribute('aria-label'), '1 görev, %100 tamamlandı');
 });
+
+test('askıya alınan ayırıcı sürüklemeyi iptal eder ve gizliyken tercih kaydetmez', async t => {
+  const { createElement } = await import('react');
+  const { PopoversSuspended } = await import('../src/hooks/useModalFocusTrap.js');
+  const { GanttDivider } = await import('../src/features/gantt/GanttDivider.jsx');
+  const kayitlar = [];
+  const genislikler = [];
+  const Cizgi = ({ gizli }) => createElement(PopoversSuspended.Provider, { value: gizli },
+    createElement(GanttDivider, { width: 480, height: 200, onResize: n => genislikler.push(n), onCommit: n => kayitlar.push(n) }));
+  const view = mountDom(Cizgi, { gizli: false });
+  t.after(view.unmount);
+  const cizgi = view.host.querySelector('.gantt-divider');
+  cizgi.setPointerCapture = () => {};
+  const gonder = (type, clientX) => act(() => cizgi.dispatchEvent(Object.assign(new window.MouseEvent(type, { bubbles: true, clientX }), { pointerId: 1 })));
+  gonder('pointerdown', 50);
+  gonder('pointermove', 80);
+  assert.deepEqual(genislikler, [30]);
+  view.render({ gizli: true });
+  gonder('pointerup', 90);
+  key('ArrowRight', cizgi);
+  assert.deepEqual(kayitlar, [0]);
+  view.render({ gizli: false });
+  act(() => cizgi.focus());
+  key('ArrowRight');
+  assert.deepEqual(kayitlar, [0, 16]);
+});

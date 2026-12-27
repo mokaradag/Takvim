@@ -398,7 +398,7 @@ export function answerBasis(answer, evidence) {
   const grounded = Boolean(answer.content) && answer.rotaData === true && evidence.length > 0;
   const latest = evidence.map((item) => item.generatedAt).filter(Boolean).sort().pop();
   return grounded ? ['Rota verisi', evidenceTime(latest)].filter(Boolean).join(' · ')
-    : answer.content && answer.finishReason === 'general' ? 'Genel sohbet · Rota verisi okunmadı' : null;
+    : answer.content && !answer.rotaData && (answer.source === 'general' || answer.finishReason === 'general') ? 'Genel sohbet · Rota verisi okunmadı' : null;
 }
 
 export const UNANSWERED_NOTICE = Object.freeze({

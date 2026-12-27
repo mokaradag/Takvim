@@ -12,10 +12,8 @@ const NAMED_ENDS_FROM = 520;
 const MIN_PLOT = 96;
 
 function guideNumber(value, step, spec) {
-  if (!step || step >= 1 || spec.unit === 'days') return answerChartValue(value, spec.unit, spec.locale);
-  const label = Number(value.toPrecision(10)).toLocaleString(spec.locale === 'en' ? 'en-US' : 'tr-TR', { maximumSignificantDigits: 10 });
-  if (spec.unit === 'percent') return spec.locale === 'en' ? `${label}%` : `%${label}`;
-  return spec.unit === 'hours' ? `${label} ${spec.locale === 'en' ? 'h' : 'sa'}` : label;
+  const number = step && step < 1 ? Number(value.toPrecision(10)) : value;
+  return answerChartValue(number, spec.unit, spec.locale);
 }
 
 /** Kılavuz değerlerine ayrılan sol boşluk. */
@@ -156,18 +154,37 @@ function AxisLegend({ names, copy }) {
 function scatterLayout(spec, measured) {
   const frame = { left: gutter(spec.items.map((item) => item.values[1]), spec) + 12, right: measured - 16, top: PLOT.top + 4, bottom: PLOT.height - PLOT.axis };
   const width = plotWidth(frame, measured);
-  return { frame, width, geometry: seriesGeometry(spec, frame) };
+  const geometry = seriesGeometry(spec, frame);
+  // Çakışan ölçüler tek ipucunu paylaşır. Geniş balon komşu merkezi kapatamaz.
+  const targets = [];
+  const centers = [];
+  geometry.points.forEach(({ x, y }, index) => {
+    const distances = geometry.points.map(point => Math.hypot(point.x - x, point.y - y));
+    const same = distances.flatMap((distance, i) => distance ? [] : [i]);
+    if (same[0] !== index) return;
+    const inner = Math.min(12, Math.min(...distances.filter(Boolean)) / 2);
+    const radius = Math.max(inner, ...same.map(i => geometry.points[i].radius));
+    targets.push({ index, same, path: hitDisc(x, y, radius) });
+    if (distances.some((d, i) => d && d < inner + geometry.points[i].radius)) {
+      centers.push({ index, same, path: hitDisc(x, y, inner), center: true });
+    }
+  });
+  return { frame, width, geometry, targets: targets.concat(centers) };
 }
 
 /** İki ölçünün aynı satırlardaki yeri; balonda üçüncü ölçü alandır. */
 function ScatterPlot({ spec, rows, measured, keys, active, tip, hit, copy }) {
   const { series: names } = spec;
-  const { frame, geometry, width } = useMemo(() => scatterLayout(spec, measured), [spec, measured]);
+  const { frame, geometry, width, targets } = useMemo(() => scatterLayout(spec, measured), [spec, measured]);
   const { points, guides, columns } = geometry;
   const number = (value) => guideNumber(value, guides[1]?.value, spec);
   const labels = columns.map(({ value }) => guideNumber(value, columns[1]?.value, spec));
-  const room = frame.right - frame.left;
-  const endsOnly = labels.reduce((width, label) => width + textWidth(label) + 12, 0) > room;
+  const intervals = columns.map(({ x }, index) => {
+    const size = textWidth(labels[index]);
+    const left = x - (index === columns.length - 1 ? size : size / 2);
+    return { left, right: left + size };
+  });
+  const endsOnly = intervals.some((slot, i) => i && slot.left < intervals[i - 1].right + 8);
   const tones = useMemo(() => seriesTones(names), [names]);
   return (
     <>
@@ -188,12 +205,9 @@ function ScatterPlot({ spec, rows, measured, keys, active, tip, hit, copy }) {
           </g>
         ))}
         <PointNames rows={rows} points={points} frame={frame} width={width} active={active} />
-        {points.map(({ x, y, radius }, index) => (
-          <Tooltip key={keys[index]} asChild tipClass="answer-tip" {...tip(index, tones)}>
-            <path {...hit(index)} d={hitDisc(x, y, Math.min(Math.max(radius, 12), ...points.flatMap((other) => {
-              const distance = Math.hypot(other.x - x, other.y - y);
-              return distance ? [distance / 2] : [];
-            })))} />
+        {targets.map(({ index, same, center, path }) => (
+          <Tooltip key={center ? 'center-' + keys[index] : keys[index]} asChild tipClass="answer-tip" {...tip(index, tones, same)}>
+            <path {...hit(index)} d={path} />
           </Tooltip>
         ))}
       </svg>
@@ -219,7 +233,7 @@ function PointNames({ rows, points, frame, width, active }) {
     const free = namePlaces(point, textWidth(text)).find((box) => inside(box) && taken.every((other, position) => position === index || apart(box, other)));
     if (!free) return null;
     taken.push(free);
-    return <text key={rows[index].label + index} className={active === index ? 'is-active' : undefined} x={free.left} y={free.middle + 4}>{text}</text>;
+    return <text key={rows[index].label + index} className={active === index ? 'is-active' : undefined} textLength={textWidth(text)} lengthAdjust="spacingAndGlyphs" x={free.left} y={free.middle + 4}>{text}</text>;
   });
 }
 
@@ -270,7 +284,15 @@ export function SeriesPlot({ spec: source, copy, tabled = false }) {
   return (
     <div className="assistant-chart-stacked" ref={ref}>
       <Plot spec={drawn} rows={drawnRows} measured={measured} keys={roving.keys} active={hoverIndex >= 0 ? hoverIndex : resting} copy={copy}
-        tip={(index, tones) => ({ title: drawnRows[index].label, content: <SeriesTip spec={drawn} tones={tones} values={drawnRows[index].values} copy={copy} /> })}
+        tip={(index, tones, same = [index]) => ({
+          title: drawnRows[index].label,
+          content: [index, ...same.filter(i => i !== index)].map(i => (
+            <div key={roving.keys[i]}>
+              {i !== index && <strong>{drawnRows[i].label}</strong>}
+              <SeriesTip spec={drawn} tones={tones} values={drawnRows[i].values} copy={copy} />
+            </div>
+          ))
+        })}
         hit={(index) => ({ className: 'assistant-chart-hit', tabIndex: -1, onFocus: () => hover(index), onBlur: () => hover(null), onMouseEnter: () => hover(index), onMouseLeave: () => hover(null) })} />
       {!tabled && (
         <details className="assistant-chart-data">

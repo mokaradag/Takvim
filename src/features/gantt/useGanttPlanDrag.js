@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { PopoversSuspended } from '../../hooks/useModalFocusTrap.js';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { appZoom } from '../../lib/zoom.js';
 import { movePlan } from '../task-detail/taskDateStrip.js';
 import { tableOverflow } from './ganttTimeline.js';
@@ -21,10 +22,11 @@ export function useGanttPlanDrag({ scrollRef, task, calendar, zoom, tableWidth, 
   const [draft, setDraft] = useState(null);
   const latest = useRef(null);
   latest.current = { task, calendar, zoom, tableWidth, onDrop };
-  const enabled = Boolean(task);
+  const suspended = useContext(PopoversSuspended);
+  const enabled = Boolean(task) && !suspended;
   const finished = useRef(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = scrollRef.current;
     if (!enabled || !element) return undefined;
     let drag = null;

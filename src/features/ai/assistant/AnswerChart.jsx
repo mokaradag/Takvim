@@ -56,7 +56,7 @@ export function AnswerChart({ spec, printing = false }) {
       </figcaption>
       {data ? (
         <>
-          {spec.items.length <= 6 && chartBody(spec)}
+          {chartBody(spec)}
           <table className="conversation-chart-values">
             {data.header && <thead><tr>{data.header.map((name, index) => <th key={index} scope="col">{name}</th>)}</tr></thead>}
             <tbody>{data.rows.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column}>{value}</td>)}</tr>)}</tbody>

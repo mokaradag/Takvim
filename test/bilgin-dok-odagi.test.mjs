@@ -69,3 +69,18 @@ test('kesirli ölçekte dok kenarına kaydırılan odak korunur ve denetim kald�
   await kare();
   assert.equal(dok.hasAttribute('data-yielding'), false);
 });
+
+test('Gantt odağı tüm tuval yerine kaydırma penceresinde görünen kesitle ölçülür', async t => {
+  const { acik, dok, odakla } = kur(t);
+  const pencere = document.createElement('div');
+  pencere.className = 'gantt-scroll';
+  acik.parentElement.append(pencere);
+  pencere.append(acik);
+  kutu(acik, -3500, 4200);
+  kutu(pencere, 760, 1400);
+  assert.equal(await odakla(acik), true);
+  kutu(pencere, 240, 1400);
+  pencere.dispatchEvent(new window.Event('scroll'));
+  await kare();
+  assert.equal(dok.hasAttribute('data-yielding'), false);
+});

@@ -159,6 +159,7 @@ function completedAnswer(message, mode = null) {
     status: 'complete',
     mode: message.mode || mode,
     finishReason: message.finishReason || null,
+    ...(message.source === 'general' ? { source: 'general' } : {}),
     createdAt: message.createdAt,
     evidence: Array.isArray(message.evidence) ? message.evidence : null,
     ...(message.rotaData === true && Array.isArray(message.sourceLinks) ? { sourceLinks: message.sourceLinks } : {}),
@@ -452,8 +453,9 @@ export function createAssistantController({
   // Doğrudan bitiş ve kayıt uzlaştırması aynı bildirimi üretir.
   function completion(current, key, message, text) {
     if (current.unread[key] === message.id && message.id) return {};
-    const announcement = current.active?.key === key ? announce(text) : current.announcement;
-    if (!message.id || finishReasonNote(message.finishReason)) return { announcement };
+    const note = finishReasonNote(message.finishReason);
+    const announcement = current.active?.key === key ? announce(note || text) : current.announcement;
+    if (!message.id || note) return { announcement };
     return {
       completions: current.completions + 1,
       unread: { ...current.unread, [key]: message.id },
@@ -490,7 +492,7 @@ export function createAssistantController({
         return {
           ...current,
           running: setRunning(current, run.key, null),
-          ...completion(current, run.key, assistantMessage, 'Yanıt tamamlandı.'),
+          ...(run.observed && run.observed === assistantMessage.id ? {} : completion(current, run.key, assistantMessage, 'Yanıt tamamlandı.')),
           list: withListConversation(current.list, conversation),
           active: active === current.active ? active : { ...active, turns: pruneEvidenceCards(active.turns, receivedAt, elapsed) }
         };
@@ -962,6 +964,7 @@ export function createAssistantController({
         }
         return {
           ...state_,
+          ...(!nextScanCursor && { unread: Object.fromEntries(Object.entries(state_.unread).filter(([id]) => merged.has(id) || mutated(id))) }),
           list: {
             items: sortConversations([...merged.values()]),
             nextCursor: nextScanCursor,
@@ -997,7 +1000,7 @@ export function createAssistantController({
       const initialScan = !more && typeof head.scanCursor === 'string' ? head.scanCursor : null;
       return {
         ...state_,
-        ...(!more && !initialScan && !head.nextCursor && {
+        ...(!(more ? older?.nextCursor : initialScan || head.nextCursor) && {
           unread: Object.fromEntries(Object.entries(state_.unread).filter(([id]) => seen.has(id) || mutated(id)))
         }),
         list: {
@@ -1072,7 +1075,7 @@ export function createAssistantController({
     await listing;
   }
 
-  async function deleteConversation(conversationId) {
+  async function deleteConversation(conversationId, onRelease) {
     if (state.deleting[conversationId] || (state.active.id === conversationId && awaitingAcceptance())) return { ok: false };
     const ownSession = session;
     update((current) => ({ ...current, deleting: { ...current.deleting, [conversationId]: true }, list: { ...current.list, error: null } }));
@@ -1116,6 +1119,8 @@ export function createAssistantController({
         announcement: removed ? announce('Konuşma silindi.') : announce(failure.title)
       };
     });
+    const released = viewKeys.get(conversationId) || conversationId;
+    if (removed && state.active.releasedKey !== released) onRelease?.(released);
     return removed ? { ok: true } : { ok: false, failure };
   }
 
@@ -1152,9 +1157,13 @@ export function createAssistantController({
     },
     markRead(key, id) {
       if (state.active.key !== key) return;
+      const seen = id && state.active.turns.find(turn => turn.answer?.id === id && turn.answer.status === 'complete');
+      if (!seen) return;
+      const running = runs.get(state.running[key]?.token);
+      if (running?.userMessageId && running.userMessageId === seen.user.id) running.observed = id;
       const pending = reconciliations.get(key);
-      if (pending) pending.observed = state.active.turns.find((turn) => turn.user.id === pending.userId && turn.answer?.status === 'complete')?.answer.id;
-      if (!id || state.unread[key] !== id) return;
+      if (pending && pending.userId === seen.user.id) pending.observed = id;
+      if (state.unread[key] !== id) return;
       const unread = { ...state.unread };
       delete unread[key];
       update((current) => ({ ...current, unread }));

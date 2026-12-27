@@ -68,7 +68,7 @@ test('çalışan kendi yedi gününü görür: bugün dahil yedi yüz, geciken a
   assert.equal(faces[0].label, 'Bugün');
   assert.equal(faces[1].name, '24 Aralık Perşembe: teslim yok');
   assert.equal(faces[2].name, '25 Aralık Cuma: 1 teslim');
-  assert.equal(faces[2].question, '25 Aralık 2026 Cuma günü termini olan görevlerim hangileri?');
+  assert.equal(faces[2].question, '25 Aralık 2026 Cuma günü termini olan açık görevlerim hangileri?');
   assert.equal(duz(sentence), 'Önümüzdeki yedi günde 2 tesliminiz var, ilki bugün. Geciken iş yok.');
   assert.ok(sentence.includes('2\u00a0tesliminiz'), 'sayı satır sonunda sözcüğünden ayrılmaz');
   assert.ok(questions.every(([, text]) => /görevlerim|görevim/.test(text)));
@@ -80,7 +80,7 @@ test('ekip lideri ve müdür ekibinin haftasını görür; en yoğun gün yalnı
   const ekip = assistantWelcome(alan({ tasks: HAFTA, ...yonetici(['unit'], '1', '2') }));
   assert.equal(ekip.audience, 'lead');
   assert.equal(duz(ekip.sentence), 'Ekibinizin önümüzdeki yedi günde 1 teslimi var. 1 iş gecikmiş.');
-  assert.equal(ekip.faces[0].question, 'Ekibimin bugün termini olan görevleri hangileri?');
+  assert.equal(ekip.faces[0].question, 'Ekibimin bugün termini olan açık görevleri hangileri?');
   const mudur = assistantWelcome(alan({ tasks: [gorev('2026-12-24', { assigneeIds: ['3'] })], ...yonetici(['department'], '3') }));
   assert.equal(mudur.audience, 'manager');
   assert.equal(duz(mudur.sentence), 'Müdürlüğünüzün önümüzdeki yedi günde 1 teslimi var. Geciken iş yok.');
@@ -104,7 +104,7 @@ test('direktör yedi haftanın kilometre taşlarını ve planının gerisindeki 
   assert.equal(duz(sonuc.sentence), '2 projeden 1 tanesi planının gerisinde. Bu haftadan başlayarak yedi haftada 2 açık kilometre taşı var, en yoğunu 4 Ocak haftası.');
   // Bir bölümü görülemeyen proje için hüküm verilmez ve bu söylenir.
   const kismi = assistantWelcome(alan({ tasks, ...yonetici(['directorate'], '2', '3', '4'), missingProjects: new Map([['p1', {}]]) }));
-  assert.match(duz(kismi.sentence), /^Kayıtları tam olan 1 projede planının gerisinde kalan yok\./);
+  assert.match(duz(kismi.sentence), /^Planı karşılaştırılabilen 1 projede planının gerisinde kalan yok\./);
   const taslar = assistantWelcome(alan({ tasks: [gorev('2026-12-24')], ...yonetici(['directorate'], '2', '3', '4') }));
   assert.match(duz(taslar.sentence), /açık kilometre taşı yok, 1 teslim var\.$/);
   assert.equal(taslar.group, 'Bu haftadan başlayarak yedi hafta, teslim sayıları');
@@ -263,7 +263,7 @@ test('eksik proje, gizli atanan ve seçili proje odağı karşılaştırmayı s�
   assert.doesNotMatch(sektor.sentence, /en çoğu/);
   const proje = assistantWelcome(alan({ ...kapsam, homeFocus: 'projects', tasks: [...PLANLI('p1', 4, 4), gorev(null, { plannedStart: '2026-12-25', milestone: true })] }));
   assert.equal(proje.audience, 'director');
-  assert.match(duz(proje.sentence), /^Kayıtları tam olan 1 projede/);
+  assert.match(duz(proje.sentence), /^Planı karşılaştırılabilen 1 projede/);
   assert.equal(proje.faces[0].count, 1);
   assert.match(proje.faces[0].question, /planlanan/);
 });
@@ -307,4 +307,45 @@ test('hafta yüzü tek tarih alanını sayar, terminsiz diğer taşlar özette k
   assert.match(faces[0].question, /başlangıcı planlanan/);
   assert.match(faces[1].question, /bitişi planlanan/);
   assert.match(duz(sentence), /3 açık kilometre taşı.*dahil olmayan/);
+});
+
+test('başlangıç yüzündeki taş bitişi pencere dışında olsa da bir kez sayılır', () => {
+  for (const plannedFinish of ['2027-02-12', '2026-12-30']) {
+    const tasks = [gorev(null, { milestone: true, plannedStart: '2026-12-23' }),
+      gorev(null, { milestone: true, plannedStart: '2026-12-24', plannedFinish }), gorev('2026-12-31', { milestone: true })];
+    const result = assistantWelcome(alan({ homeFocus: 'projects', tasks }));
+    assert.equal(result.faces[0].count, 2);
+    assert.match(duz(result.sentence), /3 açık kilometre taşı/);
+    assert.doesNotMatch(result.sentence, /dahil olmayan/);
+  }
+});
+
+test('birleşik ekip kapsamı ve atamasız işler tek örgüt birimine yüklenmez', () => {
+  const tasks = [gorev('2026-12-24', { assigneeIds: ['3'] })];
+  assert.match(assistantWelcome(alan({ tasks, ...yonetici(['department', 'unit'], '3') })).sentence, /^Ekibinizin/);
+  const late = ['2', '3', '5', null].map(id => gorev('2026-12-01', { assigneeIds: id ? [id] : [] }));
+  const result = assistantWelcome(alan({ tasks: late, currentUser: { ...KISILER[0], role: SEKTOR } }));
+  assert.match(duz(result.sentence), /Sorumlusu olmayan 1 iş karşılaştırma dışında/);
+});
+
+test('geçmişte karma dilde arama, adaş konuşma ayrımı ve boş sayfadan devam korunur', t => {
+  const items = ['a', 'b'].map(id => konusma(id, 'İş API', 1));
+  const props = { list: { items, nextCursor: 'devam' }, now: SIMDI };
+  const view = mountDom(AssistantConversationList, props);
+  t.after(() => view.unmount());
+  enter(view.host.querySelector('input'), 'iş api');
+  const sil = [...view.host.querySelectorAll('[aria-label$="konuşmasını sil"]')];
+  assert.equal(new Set(sil.map(node => node.getAttribute('aria-label'))).size, 2);
+  click(sil[1]);
+  assert.ok(view.host.querySelector('.is-confirming').contains(document.activeElement));
+  view.render({ ...props, list: { ...props.list, items: [] } });
+  assert.ok(view.host.querySelector('.rota-assistant-history-more'));
+});
+
+test('proje planında yalnız tarihli görevler ölçülür ve eksik tarihler belirtilir', () => {
+  const ozet = tasks => duz(assistantWelcome(alan({ tasks, ...yonetici(['directorate'], '2', '3', '4') })).sentence);
+  const tarihsiz = Array.from({ length: 99 }, () => gorev(null));
+  assert.doesNotMatch(ozet(tarihsiz), /planının gerisinde/);
+  assert.match(ozet([...PLANLI('p1', 1, 1), ...tarihsiz]), /100 görevin tarihi bilinen 1 tanesiyle sınırlı/);
+  assert.doesNotMatch(ozet(PLANLI('p1', 100, 1)), /tarihi bilinen/);
 });

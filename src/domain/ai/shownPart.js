@@ -21,15 +21,15 @@ const LEADERS = Object.freeze({
   'task.targetFinish|desc': ['en geç terminli', 'den', 'the latest deadline'],
   'task.plannedStart|asc': ['planlanan başlangıcı en erken olan', 'dan', 'the earliest planned start'],
   'task.updatedAt|desc': ['en son güncellenen', 'den', 'the most recently updated'],
-  'task.actualFinish|desc': ['en son tamamlanan', 'dan', 'the most recently completed'],
+  'task.actualFinish|desc': ['gerçekleşen bitişi en geç olan', 'dan', 'the latest recorded finish'],
   'tasks.open|desc': ['açık görevi en çok olan', 'dan', 'the most open tasks'],
   'tasks.overdue|desc': ['gecikmiş görevi en çok olan', 'dan', 'the most overdue tasks'],
   'tasks.total|desc': ['görevi en çok olan', 'dan', 'the most tasks'],
   'tasks.done|desc': ['tamamlanan görevi en çok olan', 'dan', 'the most completed tasks'],
   'tasks.inProgress|desc': ['devam eden görevi en çok olan', 'dan', 'the most tasks in progress'],
-  'tasks.todo|desc': ['başlanmamış görevi en çok olan', 'dan', 'the most tasks not started'],
-  'tasks.dueNext7Days|desc': ['yedi gün içinde terminli görevi en çok olan', 'dan', 'the most tasks due within seven days'],
-  'tasks.openWithoutTargetFinish|desc': ['termini belirtilmemiş görevi en çok olan', 'dan', 'the most tasks without a deadline'],
+  'tasks.todo|desc': ['Yapılacak durumunda görevi en çok olan', 'dan', 'the most tasks in To do'],
+  'tasks.dueNext7Days|desc': ['yedi gün içinde terminli açık görevi en çok olan', 'dan', 'the most open tasks due within seven days'],
+  'tasks.openWithoutTargetFinish|desc': ['termini belirtilmemiş açık görevi en çok olan', 'dan', 'the most open tasks without a deadline'],
   'tasks.open|asc': ['açık görevi en az olan', 'dan', 'the fewest open tasks'],
   'tasks.milestonesOpen|desc': ['açık kilometre taşı en çok olan', 'dan', 'the most open milestones'],
   'tasks.plannedHours|desc': ['planlanan saati en çok olan', 'dan', 'the most planned hours'],
@@ -38,6 +38,23 @@ const LEADERS = Object.freeze({
   'task.progressPercent|desc': ['en çok ilerleyen', 'den', 'the most progress'],
   'task.progressPercent|asc': ['en az ilerleyen', 'den', 'the least progress'],
   'task.createdAt|desc': ['en son oluşturulan', 'dan', 'the most recently created'],
+  'task.actualFinish|asc': ['gerçekleşen bitişi en erken olan', 'dan', 'the earliest recorded finish'],
+  'task.actualStart|asc': ['gerçekleşen başlangıcı en erken olan', 'dan', 'the earliest actual start'],
+  'task.actualStart|desc': ['gerçekleşen başlangıcı en geç olan', 'dan', 'the latest actual start'],
+  'task.plannedFinish|asc': ['planlanan bitişi en erken olan', 'dan', 'the earliest planned finish'],
+  'task.plannedFinish|desc': ['planlanan bitişi en geç olan', 'dan', 'the latest planned finish'],
+  'task.plannedStart|desc': ['planlanan başlangıcı en geç olan', 'dan', 'the latest planned start'],
+  'task.updatedAt|asc': ['en önce güncellenen', 'den', 'the earliest update'],
+  'task.overdueDays|asc': ['gecikmesi en kısa olan', 'dan', 'the shortest delay'],
+  'tasks.total|asc': ['görevi en az olan', 'dan', 'the fewest tasks'],
+  'tasks.overdue|asc': ['gecikmiş görevi en az olan', 'dan', 'the fewest overdue tasks'],
+  'tasks.done|asc': ['tamamlanan görevi en az olan', 'dan', 'the fewest completed tasks'],
+  'tasks.inProgress|asc': ['devam eden görevi en az olan', 'dan', 'the fewest tasks in progress'],
+  'tasks.todo|asc': ['Yapılacak durumunda görevi en az olan', 'dan', 'the fewest tasks in To do'],
+  'tasks.dueNext7Days|asc': ['yedi gün içinde terminli açık görevi en az olan', 'dan', 'the fewest open tasks due within seven days'],
+  'tasks.openWithoutTargetFinish|asc': ['termini belirtilmemiş açık görevi en az olan', 'dan', 'the fewest open tasks without a deadline'],
+  'tasks.milestonesOpen|asc': ['açık kilometre taşı en az olan', 'dan', 'the fewest open milestones'],
+  'tasks.plannedHours|asc': ['planlanan saati en az olan', 'dan', 'the fewest planned hours'],
   'task.createdAt|asc': ['en önce oluşturulan', 'dan', 'the first created']
 });
 const GENERIC_LEADERS = Object.freeze({ desc: ['değeri en yüksek olan', 'dan', 'the highest value'], asc: ['değeri en düşük olan', 'dan', 'the lowest value'] });
@@ -56,6 +73,8 @@ function leaderOf(part, groupBy) {
 
 /** Sıranın nereden başladığı: "en uzun süredir gecikenden başlayarak"; sıra bilinmiyorsa boş metin. */
 export function orderPhrase(part, { groupBy = null, locale = 'tr' } = {}) {
+  if (part?.sort === 'priority') return locale === 'en' ? 'in priority order' : 'öncelik sırasıyla';
+  if (['title_asc', 'name_asc'].includes(part?.sort)) return locale === 'en' ? 'in alphabetical order' : 'ada göre alfabetik sırayla';
   const leader = part && leaderOf(part, groupBy);
   if (!leader) return '';
   return locale === 'en' ? `starting with ${leader[2]}` : `${leader[0]}${leader[1]} başlayarak`;
@@ -75,13 +94,22 @@ const recordsOf = (part, groupBy) => (leafOf(part.collection) === 'groups' && gr
 export function shownPartSentence(part, { groupBy = null, totalStated = false, introduced = false, locale = 'tr' } = {}) {
   if (!part) return '';
   const lang = locale === 'en' ? 'en' : 'tr';
-  if (part.limited || part.hours) {
-    const scope = lang === 'tr' ? `Toplam ${part.total} kişi temsil ediliyor, ilk ${part.shown} tanesi aşağıda.`
-      : `Showing the first ${part.shown} of ${part.total} represented people.`;
-    const note = part.hours
-      ? (lang === 'tr' ? 'Sıra yalnız kayıtlı plan saatlerine dayanır. Eksik saatler sıfır sayılmadı.' : 'Only recorded hours are ranked. Missing hours are not zero.')
-      : (lang === 'tr' ? 'Bu görünüm tüm ekibin dağılımını kanıtlamaz.' : 'This view does not establish the distribution across the entire team.');
-    return `${scope} ${note}`;
+  if (part.limited || part.hours || part.qualified) {
+    const tr = lang === 'tr';
+    const notes = [];
+    if (part.qualified) {
+      const order = orderPhrase(part, { groupBy, locale });
+      const size = part.total !== part.population ? part.total : null;
+      notes.push(tr ? `Ölçüsü belirli ${size ?? ''}${size ? ' ' : ''}kayıt arasından ${order} ilk ${part.shown} kayıt gösteriliyor.`
+        : `Showing the first ${part.shown} records with a known measurement, ${order}.`);
+      if (part.sortedBy?.metric === 'tasks.completionRatePercent') notes.push(tr ? 'Görevsiz projeler sıralamaya girmez. Sıra yuvarlanmamış oranlara dayanır.' : 'Empty projects are excluded. Ranking uses unrounded rates.');
+    } else {
+      notes.push(tr ? `Toplam ${part.total} kişi temsil ediliyor, ilk ${part.shown} tanesi aşağıda.` : `Showing the first ${part.shown} of ${part.total} represented people.`);
+    }
+    if (part.hours) notes.push(tr ? 'Sıra yalnız kayıtlı plan saatlerine dayanır. Eksik saatler sıfır sayılmadı.' : 'Only recorded hours are ranked. Missing hours are not zero.');
+    if (part.limited) notes.push(tr ? 'Bu görünüm tüm ekibin dağılımını kanıtlamaz.' : 'This view does not establish the distribution across the entire team.');
+    if (part.tied) notes.push(TIED[lang]);
+    return notes.join(' ');
   }
   if (part.shown < 2 && typeof part.tied === 'boolean' && leaderOf(part, groupBy)) return leaderSentence(part, { groupBy, locale: lang });
   const sentences = [...(introduced ? [] : [scopeSentence(part, { groupBy, totalStated, locale: lang })]), ...(part.tied ? [TIED[lang]] : [])];
@@ -95,7 +123,7 @@ function leaderSentence(part, { groupBy, locale }) {
   const total = count(part.total, locale);
   if (!leader) return part.tied ? (locale === 'en' ? 'Other records share this value.' : 'Aynı değerde başka kayıtlar da var.') : '';
   if (locale === 'en') return `This is ${part.tied ? 'tied for ' : ''}first among ${total} ${plural} (${leader[2]}).`;
-  const scope = `${leafOf(part.collection) === 'tasks' ? 'Bu ölçüte uyan' : 'Görebildiğiniz'} ${total} ${record} arasında ${leader[0]}`;
+  const scope = `${leafOf(part.collection) === 'groups' ? 'Temsil edilen' : leafOf(part.collection) === 'tasks' ? 'Bu ölçüte uyan' : 'Görebildiğiniz'} ${total} ${record} arasında ${leader[0]}`;
   return part.tied ? `${scope}${leader[1] === 'den' ? 'lerden' : 'lardan'} biri budur; aynı değerde başka kayıtlar da var.` : `${scope} ${record} budur.`;
 }
 

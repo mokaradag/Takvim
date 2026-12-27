@@ -231,7 +231,9 @@ test("arama asistanı yalnızca açıkken sunar; soru yazma alanına taşınır,
   assert.match(shell, /onOpenAssistant=\{assistantEnabled && session\?\.dataMode === 'actual' \? openAssistant : null\}/);
   // Arama sonuç listesi geri çağrının kimliğine bakar: çağrı her çizimde değişmeyecek
   // biçimde saklanır. Kaydedilmemiş görev varsa Bilgin açılmaz.
-  assert.match(shell, /const openAssistant = useCallback\(async \(draft = '', signal\)[\s\S]*?if \(!confirmTaskLeave\(\)\) return false;[\s\S]*?await closeTask\(\{ keepOnFailure: true, isCurrent: \(\) => !signal\?\.aborted && intent === openIntent.current \}\);[\s\S]*?result\?\.ok === false \|\| signal\?\.aborted \|\| intent !== openIntent.current\) return false;[\s\S]*?setAssistantOpen\(true\);/);
+  assert.match(shell, /const openAssistant = useCallback\(async \(draft = '', signal\)[\s\S]*?await closeTask\(\{ keepOnFailure: true, isCurrent: \(\) => !signal\?\.aborted && intent === openIntent.current \}\);[\s\S]*?result\?\.ok === false \|\| signal\?\.aborted \|\| intent !== openIntent.current\) return false;[\s\S]*?setAssistantOpen\(true\);/);
+  const provider = read('src/state/AppStateProvider.jsx');
+  assert.match(provider, /const closeTask = useCallback[\s\S]*?if \(keepOnFailure && !confirmTaskLeave\(\)\) return[\s\S]*?await persistence.flushTaskUpdates[\s\S]*?isCurrent && !isCurrent\(\)[\s\S]*?if \(keepOnFailure && selectedTaskId && !confirmTaskLeave\(\)\) return[\s\S]*?applyStateAction\(\{ type: 'task\/select', id: null/);
   const palette = read('src/components/shell/CommandPalette.jsx');
   assert.match(palette, /if \(onOpenAssistant\) all\.push\(\{ kind: 'ask'/);
   assert.match(palette, /\}, \[query, pages, taskRows, oldTasks\?\.count, oldTasks\?\.load, onOpenAssistant, onNewTask\]\);/);

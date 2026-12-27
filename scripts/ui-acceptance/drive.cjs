@@ -41,7 +41,7 @@ async function setDetail(page, detail) {
 }
 
 async function openBilgin(page) {
-  if (!(await page.locator('.rota-assistant-input').isVisible().catch(() => false))) await page.locator('.assistant-launcher').click();
+  if (!(await page.locator('.rota-assistant-input').isVisible().catch(() => false))) await page.locator('button.rota-assistant-launcher').click();
   await page.locator('.rota-assistant-input').waitFor({ state: 'visible', timeout: 15000 });
 }
 

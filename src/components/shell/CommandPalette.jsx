@@ -15,35 +15,41 @@ const lowerTr = (text) => text.toLocaleLowerCase('tr-TR');
 
 /** Aranan metin; Türkçe ve düz küçük harfiyle birlikte, her tuşta yeniden çevrilmesin diye saklanır. */
 const searchable = (item) => {
-  const text = `${item.label} ${item.sub || ''}`;
-  return { ...item, tr: lowerTr(text), plain: text.toLowerCase(), trName: lowerTr(item.label).length, plainName: item.label.toLowerCase().length };
+  const label = item.label.normalize('NFC');
+  const text = `${label} ${item.sub || ''}`.normalize('NFC');
+  return { ...item, label, tr: lowerTr(text), plain: text.toLowerCase(), trName: lowerTr(label).length, plainName: label.toLowerCase().length };
 };
 
-/** 3: tam ad, 2: aranan metin adda geçer, 1: yalnız açıklamada veya proje adında geçer, 0: eşleşme yok. */
+/** 4: Türkçe tam ad, 3: genel tam ad, 2: aranan metin adda geçer, 1: yalnız açıklamada veya proje adında geçer, 0: eşleşme yok. */
 function rank(item, tr, plain) {
   const at = item.tr.indexOf(tr);
   const plainAt = item.plain.indexOf(plain);
   if (at < 0 && plainAt < 0) return 0;
   const inName = (at >= 0 && at + tr.length <= item.trName) || (plainAt >= 0 && plainAt + plain.length <= item.plainName);
-  if ((at === 0 && tr.length === item.trName) || (plainAt === 0 && plain.length === item.plainName)) return 3;
+  if (at === 0 && tr.length === item.trName) return 4;
+  if (plainAt === 0 && plain.length === item.plainName) return 3;
   return inName ? 2 : 1;
 }
 
 /** Eşleşen satırlar; adı eşleşenler önce, kalanlar kendi sırasıyla. */
 function matching(rows, query) {
-  if (!query) return { rows, named: true };
+  if (!query) return { rows, score: 0 };
   // Türkçe büyük/küçük harf kuralı: `İ` ve `I` aramada karşılığını bulur.
+  query = query.normalize('NFC');
   const tr = lowerTr(query);
   const plain = query.toLowerCase();
-  const found = [[], [], [], []];
+  const found = [[], [], [], [], []];
   for (const item of rows) found[rank(item, tr, plain)].push(item);
-  return { rows: [...found[3], ...found[2], ...found[1]], named: found[3].length + found[2].length > 0 };
+  return { rows: [...found[4], ...found[3], ...found[2], ...found[1]], score: found.findLastIndex((bucket, i) => i > 0 && bucket.length) };
 }
 
 /** Adın aranan bölümü kalın yazılır. Küçük harfe çevirince uzunluğu değişen adda işaret konmaz. */
 function Matched({ text, query }) {
-  const lower = lowerTr(text);
-  const at = query && lower.length === text.length ? lower.indexOf(lowerTr(query)) : -1;
+  if (!query) return text;
+  query = query.normalize('NFC');
+  const index = (name, term) => name.length === text.length && term.length === query.length ? name.indexOf(term) : -1;
+  let at = index(lowerTr(text), lowerTr(query));
+  if (at < 0) at = index(text.toLowerCase(), query.toLowerCase());
   if (at < 0) return text;
   return <>{text.slice(0, at)}<mark>{text.slice(at, at + query.length)}</mark>{text.slice(at + query.length)}</>;
 }
@@ -77,9 +83,15 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
   // Kabuk geri çağrıları her çizimde yeniler; sayfa listesi yalnız gezinme öğeleriyle değişir.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   })), [navItems]);
-  const taskRows = useMemo(() => (searching ? tasks : tasks.slice(0, 5)).map((task) => searchable({
-    kind: 'task', icon: 'Target', label: task.task, sub: [task.proje, task.keyword].filter(Boolean).join(' · '), task
-  })), [tasks, searching]);
+  const taskIndex = useMemo(() => {
+    const row = (task) => searchable({
+      kind: 'task', icon: 'Target', label: task.task, sub: [task.proje, task.keyword].filter(Boolean).join(' · '), task
+    });
+    const recent = tasks.slice(0, 5).map(row);
+    let all;
+    return (search) => search ? (all ??= tasks.map(row)) : recent;
+  }, [tasks]);
+  const taskRows = taskIndex(searching);
 
   const { items, order, hiddenTasks, found, ask } = useMemo(() => {
     const commands = [
@@ -100,7 +112,7 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
       const result = await oldTasks.load();
       if (result?.ok === false) setFailure(result.error?.message || 'Eski görevler yüklenemedi.');
     } });
-    const ordered = [...groups.filter((group) => group.named), ...groups.filter((group) => !group.named)];
+    const ordered = groups.sort((a, b) => b.score - a.score);
     const all = ordered.flatMap((group) => group.rows);
     // Paleti kapatmak odağı açana geri verir; Bilgin odağı yazma alanına kendisi taşır.
     if (onOpenAssistant) all.push({ kind: 'ask', label: searching ? `Bilgin’e sor: “${query}”` : 'Bilgin’i aç', action: async () => {
@@ -109,8 +121,10 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
       transfer.current = request;
       const accepted = await onOpenAssistant(query, request.signal);
       if (request.signal.aborted) return;
-      if (accepted === false) setFailure('Bilgin açılamadı. Metniniz burada, yeniden deneyebilirsiniz.');
-      else onClose();
+      if (accepted === false) {
+        setFailure('Bilgin açılamadı. Metniniz burada, yeniden deneyebilirsiniz.');
+        inputRef.current?.focus();
+      } else onClose();
     } });
     const ask = onOpenAssistant ? all.at(-1) : null;
     return { items: all, found, ask, order: ordered.map((group) => group.kind), hiddenTasks: Math.max(0, matched.length - TASK_ROW_LIMIT) };
@@ -118,7 +132,8 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
   }, [query, pages, taskRows, oldTasks?.count, oldTasks?.load, onOpenAssistant, onNewTask]);
 
   const first = items.length && items[0].kind !== 'ask' ? 0 : -1;
-  const active = chosen == null ? first : items.findIndex((item) => rowKey(item) === chosen);
+  const selected = chosen == null ? -1 : items.findIndex((item) => rowKey(item) === chosen);
+  const active = selected < 0 ? first : selected;
   const optionId = (index) => `${listId}-${index}`;
 
   // Ok tuşuyla seçilen satır görünür kalır; ilk satırda grup adı da görünür.

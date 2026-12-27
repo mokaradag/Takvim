@@ -1,6 +1,7 @@
 import 'server-only';
 import { CLARIFICATION_LIMITS } from '../../../../domain/ai/clarification.js';
 import { METRIC_DEFINITIONS } from '../../../../domain/ai/metricDefinitions.js';
+import { completionRatio } from '../../../../domain/ai/evidencePopulation.js';
 import { taskCompletionRate } from '../../../../scheduling/metrics/taskCompletionRate.js';
 import { canonicalActualId } from '../../../../domain/identity/actualId.js';
 import { TOOL_LIMITS } from '../toolLimits.js';
@@ -232,7 +233,7 @@ const PORTFOLIO_ORDERS = Object.freeze({
   'tasks.dueNext7Days': (project) => project.tasks.dueNext7Days,
   'tasks.openWithoutTargetFinish': (project) => project.tasks.openWithoutTargetFinish,
   'tasks.milestonesOpen': (project) => project.tasks.milestonesOpen,
-  'tasks.completionRatePercent': (project) => project.tasks.completionRatePercent
+  'tasks.completionRatePercent': (project) => completionRatio(project.tasks)
 });
 
 /** Portföy satırı toplamlarının görev olgusu karşılıkları (SQL tanımlarıyla aynı koşullar; bkz. AI_TOOL_PORTFOLIO_SQL). */

@@ -48,7 +48,7 @@ export function DonutChart({ spec, copy }) {
                 onMouseEnter={() => setHoveredSlice(roving.keys[segment.index])}
                 onMouseLeave={() => setHoveredSlice(null)}
                 // Dokunmatik ekranda dilime dokunmak açıklamadaki karşılığını odaklar: aynı ipucu klavye ve dokunuşla da açılır.
-                onClick={() => roving.refs.current[segment.index]?.focus()}
+                onClick={(event) => { if (event?.nativeEvent?.pointerType !== 'mouse') roving.refs.current[segment.index]?.focus(); }}
               />
             </Tooltip>
           ))}
@@ -56,6 +56,7 @@ export function DonutChart({ spec, copy }) {
         {!pie && inside && <><text className="assistant-chart-ring-total" x={center} y={center - 2} textAnchor="middle">{sum}</text>
         <text className="assistant-chart-ring-caption" x={center} y={center + 15} textAnchor="middle">{copy.total}</text></>}
       </svg>
+      {!pie && inside && <span className="sr-only">{copy.total} {sum}</span>}
       <ul className="assistant-chart-legend">
         {spec.items.map((item, index) => {
           const value = answerChartValue(item.value, spec.unit, spec.locale);

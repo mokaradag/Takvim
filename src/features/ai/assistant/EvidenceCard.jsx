@@ -196,7 +196,7 @@ function PeopleSection({ card }) {
         {card.people.map((person, index) => (
           <li key={`${person.name}-${index}`} className="ice-chip" title={`${person.name} · ${partial ? 'en az ' : ''}${person.tasks} görev`}>
             {/* Baş harfler hemen yanındaki adın görsel tekrarıdır: yardımcı teknolojiye ikinci kez okunmaz. */}
-            <span className="ice-chip-avatar" aria-hidden="true"><Avatar name={person.name} size="sm" /></span>
+            <span className="ice-chip-avatar" aria-hidden="true"><Avatar lookupPerson={false} name={person.name} size="sm" /></span>
             <span className="ice-chip-name">{person.name}</span>
             {exact && <span className="ice-chip-bar" aria-hidden="true"><span style={{ width: barWidth(person.tasks, card.total) }} /></span>}
             <span className="ice-chip-count">{partial ? '≥' : ''}{person.tasks}</span>
@@ -427,7 +427,7 @@ const HEAD_ICONS = Object.freeze({ ...ENTITY_ICONS, calc: Icons.Percent, compare
 
 /** Kartın işareti: kişide kişinin kendisi, ötekilerde türün simgesi. Başlık aynı bilgiyi yazdığı için gizlidir. */
 function CardMark({ card, tone }) {
-  if (card.kind === 'person') return <Avatar name={card.title} size="sm" />;
+  if (card.kind === 'person') return <Avatar lookupPerson={false} name={card.title} size="sm" />;
   const Glyph = HEAD_ICONS[card.kind] || tone.icon;
   return <Glyph size={15} />;
 }

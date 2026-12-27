@@ -263,7 +263,7 @@ function groupDimension(record) {
 }
 
 function projectSubject(record) {
-  if (record.tool === 'rota_portfolio_summary') return false;
+  if (record.tool === 'rota_portfolio_summary') return record.kind === 'project';
   if (record.kind === 'group') return groupDimension(record) === 'project';
   return record.kind === 'project' || record.entries.some(({ fact }) => fact.semantic?.filters?.projectId);
 }
@@ -294,7 +294,7 @@ function analyticsTitleMark(record, mark) {
 function scopePhrase(record, locale, { named = false, projects = null, mark = null } = {}) {
   const subject = temporalGroup(record) ? canonicalGroupLabel(record.entries[0]?.fact, record.subject, locale) : record.subject;
   const name = () => strong(`${analyticsTitleMark(record, mark)}${escapedFactText(subject)}`);
-  if (record.tool === 'rota_portfolio_summary') {
+  if (record.tool === 'rota_portfolio_summary' && !projectSubject(record)) {
     if (projects) return locale === 'en' ? `your ${strongFact(projects, locale, mark)} visible projects` : `görebildiğiniz ${strongFact(projects, locale, mark)} projede`;
     return locale === 'en' ? 'your visible projects' : 'görebildiğiniz projelerde';
   }

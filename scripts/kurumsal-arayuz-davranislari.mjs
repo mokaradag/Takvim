@@ -244,7 +244,7 @@ export async function ayarAnahtari(page) {
 
 export async function ustCubuk(page) {
   const bar = page.locator('.topbar');
-  const bilgin = page.locator('.assistant-launcher');
+  const bilgin = page.locator('button.rota-assistant-launcher');
   await bilgin.waitFor();
   const logo = bar.locator('.topbar-company-logo img');
   await page.waitForFunction(() => document.querySelector('.topbar-company-logo img')?.naturalWidth > 0);
@@ -949,7 +949,7 @@ export async function kisaBildirimler(page) {
 }
 
 export async function kisaBilgin(page) {
-  await page.locator('.assistant-launcher').click();
+  await page.locator('button.rota-assistant-launcher').click();
   const panel = page.locator('.rota-assistant');
   await panel.locator('textarea').fill('Sentetik kabul iletisi');
   const gonder = panel.getByRole('button', { name: /^Gönder/ });

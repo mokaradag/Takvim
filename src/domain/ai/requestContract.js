@@ -6,6 +6,7 @@ import {
   canonicalField,
   carrierAvailable,
   collectionComplete,
+  completionRatio,
   collectionHead,
   collectionTotal,
   collectionTotalPaths,
@@ -276,7 +277,13 @@ function rankPlan(request, source, collection) {
   if (!field || rows.some((row) => rowFieldState(source.tool, collection.canonical, row, field) === 'absent')) return null;
   const direction = request.rank.order === 'asc' ? 1 : -1;
   const rankValue = (value) => METRICS[request.rank.metric] === 'hours' ? scaledDecimal(value, 2) : value;
-  const ranked = rows.map((row, index) => ({ index, value: rankValue(fieldValue(row, field)) }))
+  const historical = collection.canonical === 'groups' && ['createdAt', 'actualFinish'].includes(source.envelope.data?.filters?.dateField);
+  const measure = (row) => {
+    if (historical && row.dateFrom && row.dateFrom > source.envelope.today) return null;
+    if (collection.canonical === 'projects' && request.rank.metric === 'tasks.completionRatePercent') return completionRatio(row.tasks || {});
+    return rankValue(fieldValue(row, field));
+  };
+  const ranked = rows.map((row, index) => ({ index, value: measure(row) }))
     .filter((item) => item.value != null)
     .sort((left, right) => (left.value < right.value ? -1 : left.value > right.value ? 1 : 0) * direction || left.index - right.index);
   const limit = Math.min(request.rank.limit || 1, ranked.length);
@@ -340,10 +347,12 @@ const rowsIntact = (request, source, canonical) => source.envelope?.data?.sizeNo
 function shownPart(request, entry, indexes) {
   const { source, row, evidenceId } = entry;
   const head = collectionHead(source, row.canonical);
-  const total = head?.total ?? collectionTotal(source, row.canonical);
+  const population = head?.total ?? collectionTotal(source, row.canonical);
+  const plan = request.operation === 'rank' && rankPlan(request, source, row);
+  const total = plan && collectionComplete(source, row.canonical) ? plan.ranked.length : population;
   const rest = request.operation === 'list' ? head?.rest ?? 0 : 0;
   const shown = indexes - (rest ? 1 : 0);
-  if (total == null || shown < 1 || shown >= total || String(row.canonical).includes('.')) return null;
+  if (total == null || shown < 1 || shown > total || (shown === total && population === total) || String(row.canonical).includes('.')) return null;
   const people = source.tool === 'rota_workload_summary' && row.canonical === 'people';
   const hours = people && request.rank?.metric === 'tasks.plannedHours';
   const limited = people && source.envelope.data.populationComplete !== true;
@@ -352,7 +361,9 @@ function shownPart(request, entry, indexes) {
   const field = order && rankField({ ...request, rank: order }, source.tool, row.canonical, rows);
   const measured = field && rows.slice(0, shown).every((item) => fieldValue(item, field) != null);
   const sortedBy = limited || hours || (!request.rank && !measured) ? null : order;
-  return Object.freeze({ evidenceId, collection: row.collection, shown, total, rest, sortedBy, limited, hours, tied: tiedBoundary(request, source, row) });
+  const qualified = plan && (population !== total || (head && ['task.progressPercent', 'tasks.completionRatePercent'].includes(request.rank.metric)));
+  const sort = !order ? source.envelope.data.sort : null;
+  return Object.freeze({ evidenceId, collection: row.collection, shown, total, rest, sortedBy, limited, hours, sort, qualified, population, tied: tiedBoundary(request, source, row) });
 }
 
 /** Sıralamanın son satırıyla aynı değerde olduğu halde gösterilmeyen kayıt var mı? Bilinmeyen sınır `null` değerini taşır. */
