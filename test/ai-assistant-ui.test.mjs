@@ -3277,7 +3277,10 @@ test('palet sorusu bekleyen geçmiş yüklemesinden sonra başka konuşmaya akta
   controller.dispose();
 });
 
-test('arka plandaki belge ve ekran dışındaki yanıt okunmuş sayılmaz', async t => {
+test('komut paleti altındaki, arka plandaki veya ekran dışındaki yanıt okunmuş sayılmaz', async t => {
+  const { PopoversSuspended } = await import('../src/hooks/useModalFocusTrap.js');
+  const onceki = PopoversSuspended._currentValue;
+  t.after(() => { PopoversSuspended._currentValue = onceki; });
   const eski = { document: globalThis.document, IntersectionObserver: globalThis.IntersectionObserver };
   t.after(() => Object.assign(globalThis, eski));
   const { controller, api, state } = await readyController();
@@ -3301,6 +3304,20 @@ test('arka plandaki belge ve ekran dışındaki yanıt okunmuş sayılmaz', asyn
   run.emit('accepted', acceptedData(CONVERSATION_A, run, 'Bir soru'));
   run.resolve(doneResult(CONVERSATION_A));
   await drain();
+  globalThis.document.hidden = false;
+  PopoversSuspended._currentValue = true;
+  panel.render();
+  assert.equal(goster, undefined);
+  assert.ok(state().unread[CONVERSATION_A]);
+  PopoversSuspended._currentValue = false;
+  panel.render();
+  const eskiGozlem = goster;
+  PopoversSuspended._currentValue = true;
+  panel.render();
+  eskiGozlem(100);
+  assert.ok(state().unread[CONVERSATION_A]);
+  globalThis.document.hidden = true;
+  PopoversSuspended._currentValue = false;
   panel.render();
   goster(100);
   assert.ok(state().unread[CONVERSATION_A]);

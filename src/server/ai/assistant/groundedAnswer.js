@@ -29,7 +29,7 @@ import { parseTurnLanguage, parseTurnRequest, parseTurnRoute, TURN_ROUTES } from
 import { CLARIFICATION_LIMITS, clarificationReference } from '../../../domain/ai/clarification.js';
 import { renderClarification } from '../../../domain/ai/evidenceNarrative.js';
 import { createAiDeadline } from '../aiDeadline.js';
-import { concreteCollections, PARTIAL_HEAD, rankedRowIndexes, REQUEST_LIMITS, taskResultScope } from '../../../domain/ai/requestContract.js';
+import { concreteCollections, PARTIAL_HEAD, rankedRowIndexes, REQUEST_LIMITS, rowMetricFields, taskResultScope } from '../../../domain/ai/requestContract.js';
 import { EVIDENCE_TEXT_FIELDS, METRICS, metricEntityType, metricPaths, rowCollections } from '../../../domain/ai/claimableEvidence.js';
 import { layerAspectLabel, PLANNER_INTENTS, PLANNER_LIMITS, plannerTopicLabel, renderDependentLimit, renderLayerOmissions, renderOverlappingSeries, renderPartUnavailable, renderPlannerAbstention, renderChartUnavailable, renderChartTypeUnavailable, renderPlannerClarification, renderScopeUnavailable, renderTextFieldsRequired } from '../../../domain/ai/plannerOutcome.js';
 import { bindNarrativeLeads, buildComposition, chartTypeSupported, defaultComposition, hasCompositionChoice, renderComposition } from '../../../domain/ai/groundedComposition.js';
@@ -1169,6 +1169,29 @@ function acceptPart(turn, spec) {
   beginPart(turn);
 }
 
+/** Farklı sıralama başlarında yalnız aynı kapsam ve gruba ait ortak istek ölçüleri karşılaştırılır. */
+export function consistentGroupMeasures(answers, today) {
+  const observations = new Map();
+  for (const { request, entries, verdict } of answers) {
+    for (const entry of entries) {
+      if (entry.tool !== 'rota_task_analytics' || !verdict.citedIds.includes(entry.id)) continue;
+      const scope = readKey(entry.tool, { ...entry.args, limit: undefined }, today);
+      const metrics = new Set(request.metrics);
+      if (request.rank) metrics.add(request.rank.metric);
+      const fields = [...metrics].flatMap(metric => rowMetricFields(entry.tool, 'groups', metric));
+      for (const group of entry.payload.data?.groups || []) {
+        if (group.key === 'other') continue;
+        for (const field of fields) {
+          const key = JSON.stringify([scope, group.key, field]);
+          if (observations.has(key) && observations.get(key) !== group[field]) return false;
+          observations.set(key, group[field]);
+        }
+      }
+    }
+  }
+  return true;
+}
+
 /**
  * Bölümün doğrulanmış sonucu: tek bölümlü turda ya da açıklama/erişim kaybında `{ verdict }` (tur
  * olağan biçimde biter). Çok bölümlü planda sonuç saklanır ve sıradaki bölüme geçilir (`null`); son
@@ -1215,23 +1238,9 @@ function settlePart(turn, verdict, selectedBy) {
     turn.splitIssue = turn.answers.some(item => optional.includes(item.index) && item.request?.population?.groupBy === 'assignee' && item.verdict.kind !== 'grounded') ? 'people' : null;
     turn.answers = turn.answers.filter(item => !optional.includes(item.index) || item.verdict.scopeDenied || item.verdict.kind === 'grounded');
   }
-  // Farklı sıralama başları birlikte kullanılabilir, ortak grup ölçüleri çelişemez.
-  const observations = new Map();
-  for (const answer of turn.answers) {
-    for (const entry of answer.entries) {
-      if (entry.tool !== 'rota_task_analytics' || !answer.verdict.citedIds.includes(entry.id)) continue;
-      const scope = readKey(entry.tool, { ...entry.args, limit: undefined }, turn.context.today);
-      for (const group of entry.payload.data?.groups || []) {
-        if (group.key === 'other') continue;
-        const key = JSON.stringify([scope, group.key]);
-        const prior = observations.get(key);
-        if (prior && ['count', 'open', 'done', 'overdue'].some(metric => prior[metric] !== group[metric])) {
-          turn.answers = [];
-          return { verdict: unavailableVerdict(turn.locale), selectedBy: 'server' };
-        }
-        observations.set(key, group);
-      }
-    }
+  if (!consistentGroupMeasures(turn.answers, turn.context.today)) {
+    turn.answers = [];
+    return { verdict: unavailableVerdict(turn.locale), selectedBy: 'server' };
   }
   turn.answers.sort((a, b) => a.index - b.index);
   const clarifications = turn.answers.filter((answer) => answer.verdict.clarification);

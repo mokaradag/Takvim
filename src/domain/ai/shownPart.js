@@ -100,8 +100,11 @@ export function shownPartSentence(part, { groupBy = null, totalStated = false, i
     if (part.qualified) {
       const order = orderPhrase(part, { groupBy, locale });
       const size = part.total !== part.population ? part.total : null;
-      notes.push(tr ? `Ölçüsü belirli ${size ?? ''}${size ? ' ' : ''}kayıt arasından ${order} ilk ${part.shown} kayıt gösteriliyor.`
-        : `Showing the first ${part.shown} records with a known measurement, ${order}.`);
+      const [, record, plural] = recordsOf(part, groupBy);
+      const population = count(part.population, locale);
+      notes.push(tr ? `Toplam ${population} ${record}.` : `${population} ${plural} in total.`);
+      notes.push(tr ? `Ölçüsü belirli ${size ? `${size} kayıt` : 'kayıtlar'} arasından ${order} ilk ${part.shown} kayıt gösteriliyor.`
+        : `Showing the first ${part.shown}${size ? ` of ${size}` : ''} records with a known measurement, ${order}.`);
       if (part.sortedBy?.metric === 'tasks.completionRatePercent') notes.push(tr ? 'Görevsiz projeler sıralamaya girmez. Sıra yuvarlanmamış oranlara dayanır.' : 'Empty projects are excluded. Ranking uses unrounded rates.');
     } else {
       notes.push(tr ? `Toplam ${part.total} kişi temsil ediliyor, ilk ${part.shown} tanesi aşağıda.` : `Showing the first ${part.shown} of ${part.total} represented people.`);

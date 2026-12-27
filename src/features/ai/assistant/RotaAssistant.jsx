@@ -329,7 +329,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const [search, setSearch] = useState('');
   useEffect(() => {
     const { active, unread, status } = state;
-    if (!open || yielding || !actual || status !== 'ready' || active.loading || active.failure) return;
+    if (!open || suspended || yielding || !actual || status !== 'ready' || active.loading || active.failure) return;
     const id = unread?.[active.key];
     const index = id ? active.turns.findIndex(turn => turn.answer?.id === id) : active.turns.length - 1;
     if (index < 0 || active.turns[index].answer?.status !== 'complete') return;
@@ -342,6 +342,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     };
     if (!id && !state.running[active.key] && !state.reconciling[active.key]) return;
     const observer = !visible && answer ? new IntersectionObserver(([entry]) => {
+      if (visible === null) return;
       visible = entry.isIntersecting && entry.intersectionRect.height > 0;
       read();
     }) : null;
@@ -349,11 +350,11 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     globalThis.document?.addEventListener?.('visibilitychange', read);
     read();
     return () => {
-      visible = false;
+      visible = null;
       observer?.disconnect();
       globalThis.document?.removeEventListener?.('visibilitychange', read);
     };
-  }, [open, actual, yielding, state, controller]);
+  }, [open, actual, suspended, yielding, state, controller]);
   const { draftKey, draft, setDraft, held, setHeldDraft, openConversation, newConversation, releaseDraft, unassigned } = useConversationDrafts(assistant, state);
   const taskOpenRequest = useRef(null);
   const [taskOpenFailed, setTaskOpenFailed] = useState(false);

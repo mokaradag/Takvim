@@ -275,3 +275,30 @@ test('aynı adlı kişiler ilk sayfa kesilmeden önce ayırt edilir', async () =
   distinguishLabels(people, 'name', 'sicil');
   assert.deepEqual(people.map(row => row.name), ['Deniz Adaş · 3', 'Deniz Adaş · 1', 'Deniz Adaş · 2']);
 });
+
+test('oran sıralamasında proje toplamı ve bilinen ölçü sayısı iki dilde ayrı belirtilir', () => {
+  const part = { collection: 'data.projects', shown: 2, population: 30, total: 30, qualified: true,
+    sortedBy: { metric: 'tasks.completionRatePercent', order: 'desc' } };
+  assert.match(shownPartSentence(part), /Toplam 30 proje\. Ölçüsü belirli kayıtlar arasından .*ilk 2 .*yuvarlanmamış/);
+  assert.match(shownPartSentence(part, { locale: 'en' }), /30 projects in total\. Showing the first 2 records .*unrounded/);
+  const tam = { ...part, population: 4, total: 3 };
+  assert.match(shownPartSentence(tam), /Toplam 4 proje\. Ölçüsü belirli 3 kayıt arasından/);
+  assert.match(shownPartSentence(tam, { locale: 'en' }), /4 projects in total\. Showing the first 2 of 3 records/);
+});
+
+test('ortak proje ölçüsündeki çelişki yanıtı engeller, istenmeyen gecikme değişikliği engellemez', async () => {
+  const { consistentGroupMeasures } = await import('../src/server/ai/assistant/groundedAnswer.js');
+  const bolum = (id, metric, group, metrics = [metric]) => ({
+    request: { rank: { metric }, metrics }, verdict: { citedIds: [id] },
+    entries: [{ id, tool: 'rota_task_analytics', args: { groupBy: 'project' }, payload: { data: { groups: [group] } } }]
+  });
+  const ilk = { key: 'P0', count: 27, open: 12, done: 15, overdue: 12 };
+  const son = { ...ilk, overdue: 11 };
+  const uyumlu = (group, metrics) => consistentGroupMeasures([
+    bolum('R1', 'tasks.open', ilk, metrics), bolum('R2', 'tasks.done', group, metrics)
+  ], BUGUN);
+  assert.ok(uyumlu(son));
+  assert.ok(uyumlu(son, ['tasks.open', 'tasks.done']));
+  assert.equal(uyumlu(son, ['tasks.overdue']), false);
+  assert.equal(uyumlu({ ...son, open: 8, done: 19 }, ['tasks.open', 'tasks.done']), false);
+});
