@@ -387,6 +387,14 @@ export async function bilginOdagiOrtmez(page) {
   assert.deepEqual(await odakDurumu(page).then(({ cekildi, ortulu }) => ({ cekildi, ortulu })), { cekildi: true, ortulu: false });
   await alan(page).focus();
   assert.equal((await odakDurumu(page)).cekildi, false);
+  await konusmaAc(page, 0);
+  await page.locator('.assistant-md-cite').first().hover();
+  await page.locator('.rich-tip.ice-card').waitFor();
+  const duzenle = page.getByRole('button', { name: 'Düzenle', exact: true });
+  await duzenle.focus();
+  assert.equal((await odakDurumu(page)).cekildi, true);
+  await page.locator('.rich-tip.ice-card').waitFor({ state: 'detached' });
+  assert.ok(await duzenle.evaluate(node => node === document.activeElement));
 }
 
 /** Karşılama, geçmiş, yanıt, grafikler, kaynak kartı ve seçenekler görünüme sığar. */

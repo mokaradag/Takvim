@@ -1,12 +1,12 @@
 'use client';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Icons } from '../../../components/icons';
 import { Spinner } from '../../../components/Loader';
 import { useDataMode } from '../../../components/shell/DataModeContext.jsx';
 import { DATA_MODES } from '../../../data/dataMode.js';
 import { AI_CREDENTIAL_CHANGED_EVENT } from '../aiClient.js';
 import { ASSISTANT_DEFAULT_TITLE } from '../../../domain/ai/assistantContract.js';
-import { keyboardOwnedElsewhere, modalTrapDepth } from '../../../hooks/useModalFocusTrap.js';
+import { keyboardOwnedElsewhere, modalTrapDepth, PopoversSuspended } from '../../../hooks/useModalFocusTrap.js';
 import { useReducedMotion } from '../../../hooks/useReducedMotion.js';
 import { appZoom } from '../../../lib/zoom.js';
 import { AnchoredPopover } from '../../../components/AnchoredPopover.jsx';
@@ -324,6 +324,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const headingRef = useRef(null);
   const failureRef = useRef(null);
   const inputRef = useRef(null);
+  const suspended = useContext(PopoversSuspended);
   const yielding = useDockClearance(panelRef, open && !page);
   const [search, setSearch] = useState('');
   useEffect(() => {
@@ -736,7 +737,9 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
               <button type="button" className="btn ghost sm" onClick={() => setHeldDraft(null)}>Kapat</button>
             </Notice>
           )}
-          <EvidenceCardActionsContext.Provider value={cardActions}>{body}</EvidenceCardActionsContext.Provider>
+          <PopoversSuspended.Provider value={suspended || yielding}>
+            <EvidenceCardActionsContext.Provider value={cardActions}>{body}</EvidenceCardActionsContext.Provider>
+          </PopoversSuspended.Provider>
           {copyDraft && (
             <label ref={composerRef} className="rota-assistant-composer">Taslağınızı kopyalayabilirsiniz.
               <span className="rota-assistant-composer-box">

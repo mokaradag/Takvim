@@ -589,3 +589,29 @@ test('Markdown yalnız güvenli şemalarda bağlantı çizer ve Türkçe metni k
     view.unmount();
   }
 });
+
+test('dok çalışma alanındaki odağa yer açınca kanıt portalı da çekilir', async t => {
+  const controller = await taskPanelController();
+  t.after(() => controller.dispose());
+  const assistant = { controller, open: true, actual: true, page: false, launcherRef: { current: null }, close() {} };
+  const Alan = () => React.createElement('div', { className: 'main-body' },
+    React.createElement('div', { className: 'content' }, React.createElement('button', null, 'Görev')),
+    React.createElement(RotaAssistantPanel, { assistant, openEvidenceTask() {} }));
+  const view = mountDom(Alan);
+  t.after(view.unmount);
+  const dok = view.host.querySelector('.is-dock');
+  const hedef = view.host.querySelector('.content button');
+  dok.style.position = 'absolute';
+  dok.getBoundingClientRect = () => ({ width: 440 });
+  dok.parentElement.getBoundingClientRect = () => ({ right: 1100 });
+  hedef.getBoundingClientRect = () => ({ left: 750, right: 910 });
+  click(view.host.querySelector('.ice-ref'));
+  assert.ok(cardNode());
+  await act(async () => {
+    hedef.focus();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  assert.ok(dok.hasAttribute('data-yielding'));
+  assert.equal(cardNode(), null);
+  assert.equal(document.activeElement, hedef);
+});
