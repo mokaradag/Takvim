@@ -19,7 +19,10 @@ import { KanbanView } from '../../features/kanban/KanbanView';
 import { ReportsView } from '../../features/reports/ReportsView';
 import { ExecutiveReportPage } from '../../features/reports/ExecutiveReportPage.jsx';
 import { TeamView } from '../../features/team/TeamView';
-import { HelpView } from '../../features/help/HelpView';
+import { GuidePanel, HelpView } from '../../features/help/HelpView';
+import { PageHelp } from '../../features/help/GuideParts.jsx';
+import { resolveGuideLayout } from '../../features/help/guideLayouts.js';
+import { guideTopics, topicOfView } from '../../features/help/guideTopics.js';
 import { SettingsView } from '../../features/settings/SettingsView';
 import { NewTaskButton } from '../../features/task-detail/NewTaskButton.jsx';
 import { TaskDetailOverlay } from '../../features/task-detail/TaskDetailOverlay';
@@ -389,6 +392,27 @@ export default function AppShell() {
     }
   }, [stageOpen, studioOpen, studioRun]);
 
+  // Rehber: sayfanın yanında ya da kendi sayfasında açılır. Açılamayan sayfanın konusu gösterilmez.
+  const canGuide = useCallback((id) => (id === 'bilgin' ? assistantEnabled : canOpenView(id, access)), [assistantEnabled, access]);
+  const topics = useMemo(() => guideTopics(canGuide), [canGuide]);
+  const [guideTarget, setGuideTarget] = useState(null);
+  const [guidePanel, setGuidePanel] = useState(null);
+  const guideLayout = resolveGuideLayout(t.guideLayout);
+  const pageTopic = topicOfView(assistantPage ? 'bilgin' : view);
+  const besidePage = guideLayout === 'yanda' && dockable && view !== 'yardim' && !assistantPage && !taskDocked;
+  const openGuide = (topic = null, part = null) => {
+    if (!besidePage) { setGuideTarget(topic ? { topic, part } : null); navigate('yardim'); return; }
+    setAssistantOpen(false);
+    setGuidePanel({ view, topic: topic ?? pageTopic?.id, part });
+  };
+  const openPage = (next) => (next === 'yardim' ? openGuide() : navigate(next));
+  const guideShown = guidePanel && besidePage && !assistantOpen
+    ? topics.find(({ id }) => id === (guidePanel.view === view ? guidePanel.topic : pageTopic?.id)) ?? topics[0] : null;
+  const guideActions = {
+    can: ({ view: page, action }) => (page ? canOpenView(page, access) : action === 'welcome' || newTask.available),
+    go: ({ view: page, action }, event) => { if (page) navigate(page); else if (action === 'welcome') openWelcome(event); else newTask.open(); }
+  };
+
   const projectList = { listView: t.projectView, onListViewChange: (view) => setTweak('projectView', view) };
 
   const renderView = () => {
@@ -441,7 +465,7 @@ export default function AppShell() {
         />
       );
       case 'kisi': return <TeamView view={t.teamView} onViewChange={(view) => setTweak('teamView', view)} />;
-      case 'yardim': return <HelpView access={access} onOpenWelcome={openWelcome} />;
+      case 'yardim': return <HelpView topics={topics} layout={guideLayout === 'sorular' ? 'sorular' : 'konular'} target={guideTarget} onTarget={setGuideTarget} actions={guideActions} />;
       case 'ayarlar': return (
         <SettingsView
           initialSection={welcomeOpener.current === 'ayar-karsilama' ? 'baslangic' : undefined}
@@ -673,7 +697,7 @@ export default function AppShell() {
               pages={accountNavigationItems(access)}
               activePage={assistantPage ? null : view}
               onNavigate={(nextView) => {
-                navigate(nextView);
+                openPage(nextView);
                 if (assistantPage) requestAnimationFrame(() => {
                   if (document.activeElement === document.body) pageHeading.current?.focus();
                 });
@@ -698,7 +722,10 @@ export default function AppShell() {
           <div className="topbar-emblem-clip"><HeptagonContour variant="masthead" /></div>
           {screen.focused && <AppLogo size={20} />}
           <div className="topbar-copy">
-            <h1 tabIndex={-1} ref={pageHeading} className="hero-title">{meta.title}</h1>
+            <div className="topbar-title">
+              <h1 tabIndex={-1} ref={pageHeading} className="hero-title">{meta.title}</h1>
+              {pageTopic && canGuide(pageTopic.view) && <PageHelp key={pageTopic.id} topic={pageTopic} onOpen={openGuide} />}
+            </div>
             {projectContextVisible ? (
               <div className="topbar-line">
                 <div key={`${view}:${selectedProject.id}`}>
@@ -777,6 +804,18 @@ export default function AppShell() {
               </main>
             )}
             <div className="assistant-host" ref={setAssistantHost} />
+            {!stage && guideShown && (
+              <GuidePanel
+                key={view}
+                topics={topics}
+                topic={guideShown}
+                part={guidePanel.view === view ? guidePanel.part : null}
+                actions={guideActions}
+                onTarget={({ topic, part }) => setGuidePanel({ view, topic, part })}
+                onAll={() => { setGuidePanel(null); setGuideTarget({ topic: guideShown.id, part: null }); navigate('yardim'); }}
+                onClose={() => { setGuidePanel(null); requestAnimationFrame(() => pageHeading.current?.focus({ preventScroll: true })); }}
+              />
+            )}
             {!stage && (
             <TaskDetailOverlay
               commandOpener={cmdOpen ? commandOpener : null}
@@ -799,7 +838,7 @@ export default function AppShell() {
           restoreFocusRef={commandOpener.current?.isConnected && commandOpener.current?.hasAttribute('data-hover-owner') ? commandOpener : pageHeading}
           navItems={paletteItems}
           onClose={() => setCmdOpen(false)}
-          onNavigate={navigate}
+          onNavigate={openPage}
           onOpenTask={openTask}
           onNewTask={newTask.available ? newTask.open : null}
           onSetTheme={(theme) => setTweak('theme', theme)}

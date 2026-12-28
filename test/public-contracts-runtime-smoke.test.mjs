@@ -204,6 +204,7 @@ test("ince ayar varsayılanı uygulamanın tükettiği ayarları tam sunar", () 
     'fullscreenOnOpen',
     'fullscreenView',
     'ganttColumns',
+    'guideLayout',
     'hiddenTaskColumns',
     'highContrast',
     'homeFocus',

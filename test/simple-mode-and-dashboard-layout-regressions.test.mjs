@@ -47,12 +47,12 @@ test('orta genişlikte bileşenler okunur kalacak kadar genişler', () => {
 
 test('kök stil yükleme sırası sorumluluk tabanlıdır ve rehber tek arayüzü açıklar', () => {
   const layout = read('src/app/layout.js');
-  const help = read('src/features/help/HelpView.jsx');
+  const help = read('src/features/help/guideTopics.js');
 
   assert.match(layout, /import '\.\/styles\/shell\.css';/);
   assert.match(layout, /import '\.\/styles\/dashboard\.css';/);
   assert.match(layout, /import '\.\/styles\/task-editor\.css';\s*import '\.\/styles\/task-window\.css';\s*import '\.\/styles\/team\.css';\s*import '\.\/styles\/requests\.css';\s*import '\.\/styles\/settings\.css';\s*import '\.\/styles\/stage\.css';/);
   assert.doesNotMatch(layout, /fixes\.css|followup-fixes\.css|topbar-dashboard-polish\.css/);
-  assert.match(help, /artı simgesi her sayfada, Liste araç çubuğundaki Yeni görev düğmesi listede kısa bir pencere açar/);
+  assert.match(help, /artı simgesine ya da listedeki \*\*Yeni görev\*\* düğmesine basın/);
   assert.match(help, /ad veya personel numarasıyla/i);
 });

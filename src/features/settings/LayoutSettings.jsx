@@ -14,6 +14,7 @@ import { COMPOSER_LAYOUTS, resolveComposerLayout } from '../task-detail/composer
 import { TASK_WINDOWS, taskWindowLayout } from '../task-detail/taskWindowLayout.js';
 import { COLUMN_ORDERINGS, resolveColumnOrdering } from '../../components/columnOrder.js';
 import { BULK_PLACEMENTS, resolveBulkPlacement } from '../tasks/bulkPlacement.js';
+import { GUIDE_LAYOUTS, resolveGuideLayout } from '../help/guideLayouts.js';
 import { TEAM_VIEWS, resolveTeamView } from '../team/teamViews.js';
 import { SettingsRow } from './SettingsRow.jsx';
 
@@ -73,6 +74,9 @@ const PREVIEWS = {
   ekranTarayici: [['soft', 0, 0, 17, 46], ['mark', 3, 3, 3, 3], ...rows(3, 12, 10, 4, 6), ['mark', 17, 0, 55, 9], ['sheet', 57, 2, 12, 5], ...[0, 1, 2, 3].flatMap((row) => [['line', 22, 16 + row * 7, 22, 2], ['line', 49, 16 + row * 7, 17, 2]])],
   ekranOdak: [['none', 1, 1, 70, 8], ['line', 5, 4, 14, 2], ['mark', 5, 13, 3, 3], ['line', 11, 13.5, 14, 2], ['sheet', 55, 12, 13, 5], ['rule', 0, 19, 72, 1], ...tableRows(24, 3)],
   ekranIkisi: [['mark', 5, 4, 3, 3], ['line', 11, 4.5, 14, 2], ['sheet', 55, 3, 13, 5], ['rule', 0, 11, 72, 1], ...tableRows(17, 4)],
+  rehberKonular: [['sheet', 4, 4, 17, 5], ...rows(5, 14, 13, 4, 7), ['soft', 4, 19, 17, 5], ['rule', 25, 0, 1, 46], ['mark', 31, 6, 18, 4], ...rows(31, 15, 34, 2, 6), ['line', 31, 29, 13, 3], ...rows(31, 36, 34, 1)],
+  rehberSorular: [['mark', 13, 4, 24, 4], ['sheet', 13, 12, 46, 7], ...[0, 1, 2].flatMap((row) => [['line', 13, 25 + row * 7, 30 - row * 4, 2], ['mark', 57, 25 + row * 7, 2, 2], ['rule', 13, 29 + row * 7, 46, 1]])],
+  rehberYanda: [...rows(5, 8, 32, 5), ['sheet', 43, 0, 29, 46], ['mark', 47, 6, 14, 4], ...rows(47, 15, 20, 4, 6)],
   baslikta: [['mark', 5, 7, 4, 4], ['soft', 12, 5, 55, 8], ['line', 15, 8, 16, 2], ['mark', 50, 8, 13, 2], ...tableRows(17, 4)],
   suzgecte: [['soft', 5, 3, 62, 8], ['line', 8, 6, 16, 2], ['mark', 50, 6, 13, 2], ['line', 5, 16, 62, 2], ...tableRows(21, 3)],
   altta: [['line', 5, 6, 62, 2], ...tableRows(11, 3), ['sheet', 14, 33, 44, 9], ['line', 18, 37, 14, 2], ['mark', 42, 37, 12, 2]],
@@ -123,6 +127,16 @@ const CHOICES = [
     desc: 'Kartların ve grafiklerin görünümü.',
     options: WIDGET_STYLES,
     current: resolveWidgetStyle,
+  },
+  {
+    key: 'guideLayout',
+    icon: Icons.Help,
+    tone: 'teal',
+    title: 'Kullanım Rehberi',
+    desc: 'Sayfanın yanında, açık olan sayfanın konusunu gösterir. Dar ekranda rehber her zaman kendi sayfasında açılır.',
+    options: GUIDE_LAYOUTS,
+    current: resolveGuideLayout,
+    preview: { konular: 'rehberKonular', sorular: 'rehberSorular', yanda: 'rehberYanda' },
   },
   {
     key: 'taskWindow',

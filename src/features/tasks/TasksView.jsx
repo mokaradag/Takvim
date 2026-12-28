@@ -10,7 +10,7 @@ import {
   resolvePriority
 } from '../../domain/constants';
 import { parseDate } from '../../scheduling/dates';
-import { InfoButton, FilterableTH } from '../../components/ui-extras';
+import { FilterableTH } from '../../components/ui-extras';
 import { TaskReminderButton } from '../reminders/TaskReminderButton';
 import { NewTaskButton } from '../task-detail/NewTaskButton.jsx';
 import { useAppState } from '../../state/AppStateProvider';
@@ -215,14 +215,6 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
             {search && <button className="icon-btn" style={{ width: 22, height: 22 }} onClick={() => setSearch('')}><Icons.Close size={12} /></button>}
           </div>
           <TaskOrganizationFilterControls organization={organization} compact={compact} />
-          <InfoButton title="Görevler tablosu" icon={<Icons.Table size={12} />}>
-            <p>Tüm görevlerin tek bakışta listesi.</p>
-            <div className="rt-sep" />
-            <div className="rt-row"><Icons.Search size={12} className="rt-ico" /><span>Üstteki arama: tüm sütunlarda arar</span></div>
-            <div className="rt-row"><Icons.Filter size={12} className="rt-ico" /><span>Sütun başlığına tıkla: filtrele/sırala</span></div>
-            <div className="rt-row"><Icons.Calendar size={12} className="rt-ico" /><span>Tarih sütunları: Hızlı önayar veya aralık</span></div>
-            <div className="rt-row"><Icons.Edit size={12} className="rt-ico" /><span>Satıra tıkla: detay panelini aç</span></div>
-          </InfoButton>
           {hasAnyFilter && (
             <button className="btn ghost sm" onClick={clearAll}>
               <Icons.Close size={12} /> Filtreleri temizle

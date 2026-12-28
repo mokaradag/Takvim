@@ -258,7 +258,7 @@ test('kenar çubuğu footer kısayolu kaldırıldı, Yardım sayfası ve gezinme
   }
   // Yardım sayfası ve gezinme öğesi yerinde.
   assert.match(navigation, /id: 'yardim'/);
-  assert.match(shell, /case 'yardim': return <HelpView access=\{access\} onOpenWelcome=\{openWelcome\} \/>;/);
+  assert.match(shell, /case 'yardim': return <HelpView topics=\{topics\}/);
 
   // Tema ve oturum kapatma denetimleri hesap menüsünde korunur.
   assert.match(panel, /onToggleTheme/);

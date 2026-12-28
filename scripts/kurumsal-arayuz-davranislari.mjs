@@ -1261,24 +1261,9 @@ export async function tabloVeRehberKarsitligi(page) {
   }
 
   await sayfayiAc(page, 'yardim', 'Kullanım Rehberi');
-  const sekmeler = page.locator('.help-page-switch').getByRole('tab');
-  await sekmeler.nth(1).click();
-  const secili = page.locator('.help-page-switch [aria-selected="true"]');
-  await karsitligiDogrula(secili, 'Rehberde seçili bölümün çizgisi görünür olmalı', 3, { kural: 'ic-cizgi' });
-  // Olumsuz denetimler: saydam, zeminle aynı renkli veya hiç olmayan çizgi geçemez.
-  const bozucular = [
-    '.help-page-switch button.active { box-shadow: inset 0 0 0 1px transparent !important; }',
-    '.help-page-switch button.active { box-shadow: inset 0 0 0 1px var(--segment-thumb) !important; }',
-    '.help-page-switch button.active { box-shadow: none !important; }'
-  ];
-  for (const content of bozucular) {
-    const kural = await page.addStyleTag({ content });
-    try {
-      await assert.rejects(karsitligiDogrula(secili, 'Görünmeyen seçim çizgisi', 3, { kural: 'ic-cizgi' }), /Görünmeyen seçim çizgisi/);
-    } finally {
-      await kural.evaluate((el) => el.remove());
-    }
-  }
+  const secili = page.locator('.guide-topics [aria-current]');
+  await karsitligiDogrula(secili, 'Rehberde seçili konu okunabilmeli', 4.5, { kural: 'metin' });
+  await page.locator('.page-help').waitFor({ state: 'detached' });
 }
 
 export async function yonetimOdakHalkasi(page) {

@@ -150,7 +150,7 @@ test("proje oluşturma ve etiket yönetimi Projeler sayfasında yer alır", () =
   const sidebar = fs.readFileSync(path.join(ROOT, 'src/components/shell/SidebarUserPanel.jsx'), 'utf8');
   const taskDrawer = fs.readFileSync(path.join(ROOT, 'src/features/task-detail/TaskDrawer.jsx'), 'utf8');
   const navigation = fs.readFileSync(path.join(ROOT, 'src/components/shell/navigation.js'), 'utf8');
-  const help = fs.readFileSync(path.join(ROOT, 'src/features/help/HelpView.jsx'), 'utf8');
+  const help = fs.readFileSync(path.join(ROOT, 'src/features/help/guideTopics.js'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'src/app/styles/features.css'), 'utf8');
 
   assert.doesNotMatch(shell, /onClick=\{\(\) => setProjectCreateOpen\(true\)\}/);
@@ -161,6 +161,6 @@ test("proje oluşturma ve etiket yönetimi Projeler sayfasında yer alır", () =
   assert.match(taskDrawer, /<TaskTagSelect/);
   assert.match(fs.readFileSync(path.join(ROOT, 'src/features/task-detail/RelEditor.jsx'), 'utf8'), /Lead \/ Lag/);
   assert.match(navigation, /Kullanım Rehberi/);
-  assert.match(help, /Bir işin yolu/);
+  assert.match(help, /Bir işi baştan sona izleme/);
   assert.match(fs.readFileSync(new URL('../src/app/styles/components.css', import.meta.url), 'utf8'), /\.col-filter-pop\s*\{/);
 });
