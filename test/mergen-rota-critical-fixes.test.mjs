@@ -107,15 +107,16 @@ test('çalışma alanı seçimi geri alınabilir', () => {
 
 /* ── #4 · Görev açarken serbest proje tanımlama ──────────── */
 
-test('görev penceresinden proje oluşturmak bulunulan sayfayı ve taslağı değiştirmez', () => {
+test('projesi olmayan kullanıcının açtığı proje bulunulan sayfayı değiştirmez; görev penceresi proje oluşturma sunmaz', () => {
   const newTask = read('src/features/task-detail/useNewTask.jsx');
   const composer = read('src/features/task-detail/TaskComposer.jsx');
   const provider = read('src/state/AppStateProvider.jsx');
 
   assert.match(newTask, /\{ focusWorkspace: false \}/);
   assert.doesNotMatch(newTask, /selectWorkspace\(/, 'çalışma alanı gidip gelmesi formu sıfırlıyordu');
-  // Proje oluşturma eylemi yalnızca yetkisi olan oturumda sunulur.
-  assert.match(composer, /\{newTask\?\.canCreateProjects && \(/);
+  // Projesi olan kullanıcı görev açarken yeni proje tanımlayamaz; projeler Projeler sayfasında açılır.
+  assert.doesNotMatch(composer, /Yeni proje|canCreateProjects|openProject/);
+  assert.match(newTask, /if \(!projects\.length\) \{\s*if \(canCreateProjects\)/);
   assert.match(provider, /async \(input, \{ focusWorkspace = true \} = \{\}\)/);
   assert.match(provider, /const focused = focusWorkspace && opening === taskOpeningRef.current[\s\S]*if \(focused\) \{/);
 });

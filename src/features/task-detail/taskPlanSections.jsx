@@ -1,6 +1,7 @@
 'use client';
 import { useMemo } from 'react';
 import { Icons } from '../../components/icons';
+import { RangeInput } from '../../components/RangeInput.jsx';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import { StatusIcon } from '../../components/ui';
 import { InfoButton } from '../../components/ui-extras';
@@ -131,38 +132,56 @@ export function DatesSection({ task, savedTask = null, projects, calendars, cale
   );
 }
 
-/** İş paketi ve ilerleme. */
-export function WorkSection({ task, savedTask = null, wbsOptions, canChooseWbs, wbsButtonRef = null, note = null, onChange }) {
+/** İş paketi seçimi. Paket adları uzundur: seçili ad ve seçenekler satıra bölünür. */
+export function WbsSelect({ task, wbsOptions, canChooseWbs, buttonRef = null, onChange }) {
+  return (
+    <SearchableSelect
+      value={task.wbsId || ''}
+      ariaLabel="İş dağılım ağacı (WBS)"
+      buttonRef={buttonRef}
+      options={wbsOptions}
+      onChange={(wbsId) => onChange({ wbsId: wbsId || null })}
+      placeholder="WBS seçilmedi"
+      searchPlaceholder="WBS kodu veya adıyla ara"
+      emptyText="Bu projede dağılım düğümü bulunamadı."
+      disabled={!canChooseWbs || !task.projectId || wbsOptions.length === 0}
+      maxVisible={60}
+      wrap
+      compact
+    />
+  );
+}
+
+/** İlerleme çubuğu; tamamlanan ve Yapılacak'a dönen görevde kilitlidir. */
+export function ProgressInput({ task, savedTask = null, onChange }) {
   // Yapılacak'a dönüş kayıtta ilerlemeyi sıfırlar; ara değer yazdırmak ekranı kayıttan ayırırdı.
   const resetsProgress = Boolean(savedTask) && task.status === 'todo' && (savedTask.status || 'todo') !== 'todo';
+  const progress = task.progress || 0;
+  return (
+    <span className="progress-input" style={{ '--range-ratio': progress / 100 }}>
+      <RangeInput
+        toned step={5}
+        aria-label="İlerleme" aria-valuetext={`Yüzde ${progress}`}
+        disabled={task.status === 'done' || resetsProgress}
+        title={resetsProgress ? 'Yapılacak durumuna dönen görevin ilerlemesi %0 olur' : undefined}
+        value={progress}
+        onChange={(event) => onChange({ progress: parseInt(event.target.value) })}
+      />
+      <b className="tabular">%{progress}</b>
+    </span>
+  );
+}
+
+/** Görev penceresinde iş paketi ve ilerleme. */
+export function WorkSection({ task, savedTask, wbsOptions, canChooseWbs, wbsButtonRef, onChange }) {
   return (
     <div className="task-section task-pair">
       <Field label="İş paketi (WBS)">
-        <SearchableSelect
-          value={task.wbsId || ''}
-          ariaLabel="İş dağılım ağacı (WBS)"
-          buttonRef={wbsButtonRef}
-          options={wbsOptions}
-          onChange={(wbsId) => onChange({ wbsId: wbsId || null })}
-          placeholder="WBS seçilmedi"
-          searchPlaceholder="WBS kodu veya adıyla ara"
-          emptyText="Bu projede dağılım düğümü bulunamadı."
-          disabled={!canChooseWbs || !task.projectId || wbsOptions.length === 0}
-          maxVisible={60}
-          compact
-        />
-        {note && <p className="task-note">{note}</p>}
+        <WbsSelect task={task} wbsOptions={wbsOptions} canChooseWbs={canChooseWbs} buttonRef={wbsButtonRef} onChange={onChange} />
       </Field>
       {!isMilestone(task) && (
-        <Field label={<>İlerleme <b className="tabular">%{task.progress || 0}</b></>}>
-          <input
-            type="range" min={0} max={100} step={5}
-            aria-label="İlerleme"
-            disabled={task.status === 'done' || resetsProgress}
-            title={resetsProgress ? 'Yapılacak durumuna dönen görevin ilerlemesi %0 olur' : undefined}
-            value={task.progress || 0}
-            onChange={(event) => onChange({ progress: parseInt(event.target.value) })}
-          />
+        <Field label="İlerleme">
+          <ProgressInput task={task} savedTask={savedTask} onChange={onChange} />
         </Field>
       )}
     </div>

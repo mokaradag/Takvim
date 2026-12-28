@@ -341,11 +341,36 @@ textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
   font-weight: 600;
 }
 
-.task-section textarea.input {
-  display: block;
+/* Not alanı: başlığı, liste düğmeleri ve yazısı. Yeni görev ile görev penceresi aynı alanı kullanır. */
+.note-input {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.note-input-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+}
+
+.note-input-head > h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 640;
+}
+
+.note-input-head > .composer-label { padding: 0; }
+
+.note-tools { display: flex; }
+
+.note-input > textarea.input {
+  flex: 1 1 auto;
   width: 100%;
-  min-height: 78px;
-  line-height: 1.5;
+  min-height: 92px;
+  font-family: inherit;
+  line-height: 1.55;
   resize: vertical;
 }
 
@@ -367,11 +392,6 @@ textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
 }
 
 .task-section.task-pair > * { margin-top: 0; }
-
-.task-pair input[type="range"] {
-  width: 100%;
-  height: 34px;
-}
 
 .task-window-foot {
   display: flex;
@@ -395,40 +415,54 @@ textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
 
 /* Tarih şeridi: baz plan, plan ve gerçekleşen tek ölçekte. Satır adları soldadır. */
 .date-strip {
+  --strip-scale: 24px;
+  --strip-foot: 24px;
+
   position: relative;
-  margin: 12px 0 52px 86px;
-  padding: 22px 0 6px;
+  margin: 10px 0 6px 86px;
+  padding: calc(var(--strip-scale) + 6px) 0 calc(var(--strip-foot) + 6px);
+}
+
+/* Çizim yüzeyi: ölçek üstünde, termin yazısı altında kalır. */
+.date-strip-scale {
+  position: absolute;
+  inset: var(--strip-scale) 0 var(--strip-foot);
+  border-radius: 8px;
+  background: var(--bg-elev-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.date-strip-scale > u {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  background: color-mix(in oklab, var(--text) 5%, transparent);
 }
 
 .date-strip-scale > span {
   position: absolute;
-  top: 0;
+  top: calc(var(--strip-scale) * -1);
+  bottom: 1px;
+  border-left: 1px solid var(--border);
+  border-image: linear-gradient(transparent var(--strip-scale), var(--border) 0) 1;
   color: var(--text-muted);
   font-size: 12px;
+  line-height: 20px;
   white-space: nowrap;
-}
-
-.date-strip-scale > span::after {
-  content: '';
-  position: absolute;
-  top: 20px;
-  left: 0;
-  width: 1px;
-  height: 98px;
-  background: var(--border);
 }
 
 .date-strip-row {
   position: relative;
-  height: 30px;
+  height: 32px;
 }
 
 .date-strip-row > span {
   position: absolute;
-  top: 6px;
-  right: calc(100% + 10px);
+  top: 7px;
+  right: calc(100% + 12px);
   color: var(--text-muted);
   font-size: 12.5px;
+  line-height: 18px;
   white-space: nowrap;
 }
 
@@ -436,39 +470,50 @@ textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
   position: relative;
   z-index: 1;
   display: inline-block;
-  padding: 6px 6px 6px 0;
-  background: var(--bg-elev);
+  margin: 7px 0 0 10px;
   color: var(--text-muted);
   font-size: 12.5px;
   font-style: normal;
+  line-height: 18px;
 }
 
 .date-strip-bar {
   position: absolute;
-  top: 11px;
-  height: 8px;
+  top: 13px;
+  height: 6px;
+  min-width: 10px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--status-todo);
 }
 
-.date-strip-bar:is(.is-plan, .is-done) {
-  top: 10px;
-  height: 10px;
+.date-strip-bar.is-plan {
+  top: 7px;
+  height: 18px;
+  border-radius: 6px;
+  background: var(--status-progress);
 }
 
-.date-strip-bar.is-plan { background: var(--status-progress); }
-.date-strip-bar.is-done { background: var(--status-done); }
+.date-strip-bar.is-done {
+  top: 11px;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--status-done);
+}
 
-/* Yalnız sürüklenebilen plan kalındır: çubuk aynı zamanda tutamaktır. */
+/* Tıklama alanı 24 pikseldir; görünen çubuk salt okunur olanla aynı boydadır. */
 button.date-strip-bar.is-plan {
-  top: 3px;
+  top: 4px;
   height: 24px;
+  border: solid transparent;
+  border-width: 3px 0;
+  border-radius: 9px / 9px;
+  background-clip: padding-box;
 }
 
 /* Süren iş: sağ ucu düz biter, bugüne dayanır. */
-.date-strip-bar.is-running { border-radius: 4px 0 0 4px; }
+.date-strip-bar.is-running { border-radius: 5px 0 0 5px; }
 
 .date-strip-row > button:not(:disabled) {
   cursor: grab;
@@ -480,7 +525,7 @@ button.date-strip-bar.is-plan {
 /* Kilometre taşı üç satırda da aynı boyda karodur; tıklama alanı 24 pikseldir. */
 .date-strip-tile {
   position: absolute;
-  top: 3px;
+  top: 4px;
   width: 24px;
   height: 24px;
   margin-left: -12px;
@@ -493,8 +538,8 @@ button.date-strip-bar.is-plan {
 .date-strip-tile::before {
   content: '';
   position: absolute;
-  inset: 6px;
-  border-radius: 2px;
+  inset: 5px;
+  border-radius: 3px;
   background: var(--status-todo);
   transform: rotate(45deg);
   transition: transform .12s ease;
@@ -515,9 +560,10 @@ button.date-strip-bar.is-plan {
 
 .reduce-motion .date-strip-tile::before { transition: none; }
 
+/* Uç tutamakları çubuğun dışında durur; satıra gelince ya da odaklanınca görünür. */
 .date-strip-end {
   position: absolute;
-  top: 3px;
+  top: 4px;
   width: 24px;
   height: 24px;
   margin-left: -24px;
@@ -531,49 +577,78 @@ button.date-strip-bar.is-plan {
 
 .date-strip-end.is-finish { margin-left: 0; }
 
-.date-strip-end:not(:disabled)::after {
+.date-strip-end::after {
   content: '';
   position: absolute;
   top: 6px;
   bottom: 6px;
-  left: 22px;
-  width: 2px;
-  border-radius: 1px;
-  background: rgb(255 255 255 / 75%);
+  left: 18px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--status-progress);
+  opacity: 0;
 }
 
-.date-strip-end.is-finish::after { left: 0; }
+.date-strip-end.is-finish::after { left: 3px; }
 
-.date-strip-today,
-.date-strip-due {
+.date-strip-row:is(:hover, :focus-within) > .date-strip-end::after { opacity: 1; }
+
+@media (hover: none) {
+  .date-strip-end::after { opacity: 1; }
+}
+
+.date-strip-mark > i {
   position: absolute;
-  top: 20px;
-  bottom: -14px;
-  z-index: 1;
-  width: 1px;
-  background: var(--line-today);
+  top: var(--strip-scale);
+  bottom: var(--strip-foot);
+  left: var(--at);
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--strip-mark);
   pointer-events: none;
 }
 
-.date-strip-due { background: var(--line-due); }
+.date-strip-mark.is-today { --strip-mark: var(--tone-today); }
+.date-strip-mark.is-due { --strip-mark: var(--text); }
+.date-strip-mark.is-late { --strip-mark: var(--status-overdue-ink); }
 
-.date-strip-due.is-late { background: var(--line-due-late); }
+/* Bugün planın altından, termin üstünden geçer: termin çubuğun içinde de seçilir. */
+.date-strip-mark.is-due > i {
+  z-index: 1;
+  box-shadow: 0 0 0 1px var(--bg-elev-2);
+}
 
-.date-strip-today > span,
-.date-strip-due > span {
+.date-strip-mark > span {
   position: absolute;
-  bottom: -16px;
-  left: 50%;
-  padding: 0 3px;
-  background: var(--bg-elev);
-  color: var(--text);
+  left: clamp(20px, var(--at), calc(100% - 20px));
+  color: var(--strip-mark);
   font-size: 12px;
-  font-style: normal;
+  font-weight: 600;
+  line-height: 20px;
   white-space: nowrap;
   transform: translateX(-50%);
 }
 
-.date-strip-due > span { bottom: -31px; }
+.date-strip-mark.is-today > span { top: 0; }
+.date-strip-mark.is-due > span { bottom: 0; }
+
+/* Sürüklerken yeni tarihler çubuğun üstünde yazar; bırakınca alanlara geçer. */
+.date-strip-live {
+  position: absolute;
+  bottom: calc(100% - 2px);
+  left: clamp(64px, var(--at), calc(100% - 64px));
+  z-index: 3;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--bg-elev);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
 
 /* İlişkiler: her satır bir görev; adı o görevi açar. */
 .rel-editor > * + * { margin-top: 8px; }

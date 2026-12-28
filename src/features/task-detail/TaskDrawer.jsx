@@ -22,10 +22,11 @@ import { ExternalAssigneePicker } from '../assignment-coordination/ExternalAssig
 import { NO_ASSIGNMENT_REQUEST } from '../assignment-coordination/useAssignmentRequestDraft.js';
 import { AssigneeMailToggle } from '../assignment-coordination/AssigneeMailToggle.jsx';
 import { TaskCreatorByline } from './TaskCreatorByline.jsx';
+import { TaskNoteInput } from './TaskNoteInput.jsx';
 import { TaskTagSelect } from './TaskTagSelect.jsx';
 import { TaskStepper, TaskWindow, TaskWindowColumns } from './TaskWindow.jsx';
 import { planDetailsSummary } from './planDetailsSummary.js';
-import { CalendarWarnings, DateField, Field, PlanDetailsToggle, Section, ToggleField } from './taskFields.jsx';
+import { CalendarWarnings, DateField, Field, PlanDetailsToggle, ToggleField } from './taskFields.jsx';
 import { DatesSection, RecurrenceSection, RelationsSection, StatusControl, WorkSection, isMilestone, milestoneTogglePatch } from './taskPlanSections.jsx';
 import { useTaskEditorFields } from './useTaskEditorFields.jsx';
 
@@ -338,15 +339,16 @@ export function TaskDrawer({
   );
 
   const notes = (
-    <Section title="Notlar">
-      <textarea
-        className="input" rows={4}
+    <section className="task-section">
+      <TaskNoteInput
+        title={<h3>Notlar</h3>}
+        rows={4}
         aria-label="Notlar"
-        value={local.description || ''}
-        onChange={(e) => save({ description: e.target.value })}
+        value={local.description}
+        onChange={(description) => save({ description })}
         placeholder="Notlar, gereksinimler, bağlantılar..."
       />
-    </Section>
+    </section>
   );
 
   const shared = { task: local, savedTask, isSaving, onChange: save };

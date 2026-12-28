@@ -6,6 +6,7 @@ import { DataModeIndicator } from '../../components/shell/DataModeIndicator';
 import { ASSISTANT_PLACES, resolveAssistantPlace } from '../../components/shell/assistantPlace.js';
 import { initialLandingView, landingItems } from '../../components/shell/navigation';
 import { Icons } from '../../components/icons';
+import { RangeInput } from '../../components/RangeInput.jsx';
 import { Segmented } from '../../components/Segmented.jsx';
 import { Switch } from '../../components/Switch.jsx';
 import { ANSWER_DETAIL_LABELS, ANSWER_DETAILS, normalizeAnswerDetail } from '../../domain/ai/answerDetail.js';
@@ -16,7 +17,7 @@ import { AiAccessSettings } from '../ai/AiAccessSettings.jsx';
 import { AssistantAppearanceSettings } from '../ai/AssistantAppearanceSettings.jsx';
 import { HOME_FOCUSES } from '../dashboard/homeFocus.js';
 import { TASK_FORM_VIEWS } from '../task-detail/taskFormViews.js';
-import { LayoutOptions, LayoutSettings } from './LayoutSettings.jsx';
+import { COMPOSER_CHOICES, ChoiceRows, LayoutOptions, LayoutSettings } from './LayoutSettings.jsx';
 import { SettingsRow } from './SettingsRow.jsx';
 
 // Yanıt uzadıkça satır sayısı artar.
@@ -140,7 +141,7 @@ export function SettingsView({
               <Segmented label="Yazı tipi boyutu önayarları" options={FONT_SCALES} value={fontPreset}
                 onChange={(value) => setTweak('fontScale', value)} />
               <label>
-                <input type="range" min="0.8" max="1.4" step="0.05" value={fontScale} aria-label="Yazı tipi ölçeği"
+                <RangeInput min={0.8} max={1.4} step={0.05} value={fontScale} aria-label="Yazı tipi ölçeği"
                   onChange={(e) => setTweak('fontScale', parseFloat(e.target.value))} />
                 <span className="tabular">%{Math.round(fontScale * 100)}</span>
               </label>
@@ -201,6 +202,7 @@ export function SettingsView({
             <LayoutOptions className="is-pair" options={TASK_FORM_VIEWS.map(([id, label]) => ({ id, label }))} preview={{ false: 'sade', true: 'ayrintili' }}
               value={!!t.planDetails} onSelect={(value) => setTweak('planDetails', value)} />
           </SettingsRow>
+          <ChoiceRows choices={COMPOSER_CHOICES} t={t} setTweak={setTweak} />
           {/* Biçim, düzenlenebilir tarih alanlarını da kapsar; ayrıştırma iki
               yazımı da kabul eder (bkz. components/dateInputFormat.js). Grafik
               eksenleri her zaman kısa biçimdedir (bkz. fmtAxisDate). */}

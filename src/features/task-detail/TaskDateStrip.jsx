@@ -5,13 +5,22 @@ import { DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { diffDays, fmt, fmtAxisDate } from '../../scheduling/dates/index.js';
 import { dateRange } from '../gantt/ganttFigures.js';
-import { movePlan, stripFrame, stripPlace, stripTicks } from './taskDateStrip.js';
+import { movePlan, stripFrame, stripFreeDays, stripPlace, stripTicks, tickHidden } from './taskDateStrip.js';
 
 const pct = (value) => `${value}%`;
 
 /** `text`: çubuğun anlattığı tarihler; ekran okuyucu çizimin yerine bunu okur. */
 function Row({ label, text, children }) {
   return <div className="date-strip-row"><span>{label}{text && <span className="sr-only"> {text}</span>}</span>{children}</div>;
+}
+
+/** Bugün ve termin çizgisi; adı kenara yaklaşınca şeridin içinde kalır. */
+function Mark({ kind, late = false, place, children }) {
+  return (
+    <span className={`date-strip-mark is-${kind}${late ? ' is-late' : ''}`} style={{ '--at': place }} aria-hidden="true">
+      <i /><span>{children}</span>
+    </span>
+  );
 }
 
 /** Plan satırı: kilometre taşında karo, işte uçlarından da tutulan çubuk. `handle` yoksa salt okunurdur. */
@@ -52,8 +61,9 @@ function PlanMarks({ plan: { milestone, plannedStart: start, plannedFinish: fini
 }
 
 /**
- * Görevin baz plan, plan ve gerçekleşen tarihleri tek ölçekte; bugün kesikli,
- * termin noktalı çizgidir. Kilometre taşı üç satırda da aynı boydaki karodur.
+ * Görevin baz plan, plan ve gerçekleşen tarihleri tek ölçekte. Bugün üstte,
+ * termin altta kendi adıyla yazar; ikisi aynı güne gelince de birbirini örtmez.
+ * Kilometre taşı üç satırda da aynı boydaki karodur.
  *
  * Planı sürüklemek ya da ok tuşlarıyla kaydırmak yalnızca planlanan tarihleri
  * değiştirir. Sürükleme bitene kadar taslağa yazılmaz. `ticks`: dar yerde yazılacak en çok tarih.
@@ -80,6 +90,9 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
   const frame = frameRef.current;
   const at = (value, dayPart) => pct(stripPlace(frame, value, dayPart));
   const bar = (from, to) => ({ left: at(from), width: pct(Math.max(1, stripPlace(frame, to, 1) - stripPlace(frame, from))) });
+  // Çubuk yerine yazılan not, soldaki bugün ve termin çizgilerinin sağından başlar.
+  const lines = Math.max(...[todayIso, task.targetFinish].filter(Boolean).map((value) => stripPlace(frame, value, 1)));
+  const noteLeft = lines < 45 ? `calc(${pct(lines)} + 6px)` : undefined;
   const late = task.status !== 'done' && task.targetFinish && diffDays(task.targetFinish, todayIso) < 0;
   const actualText = task.actualFinish
     ? task.actualStart ? dateRange(task.actualStart, task.actualFinish) : `${fmt(task.actualFinish)} bitti`
@@ -133,10 +146,13 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
   return (
     <div className="date-strip" ref={area}>
       <div className="date-strip-scale" aria-hidden="true">
-        {stripTicks(frame, ticks).map(({ offset, date }) => <span key={offset} style={{ left: pct((offset / frame.days) * 100) }}>{fmtAxisDate(date)}</span>)}
+        {stripFreeDays(frame, calendar).map(({ offset, days }) => <u key={offset} style={{ left: pct((offset / frame.days) * 100), width: pct((days / frame.days) * 100) }} />)}
+        {stripTicks(frame, ticks).map((tick) => (
+          <span key={tick.offset} style={{ left: pct((tick.offset / frame.days) * 100) }}>{!tickHidden(frame, tick, todayIso) && fmtAxisDate(tick.date)}</span>
+        ))}
       </div>
-      <i className="date-strip-today" style={{ left: at(todayIso, 0.5) }} aria-hidden="true"><span>Bugün</span></i>
-      {task.targetFinish && <i className={`date-strip-due${late ? ' is-late' : ''}`} style={{ left: at(task.targetFinish, 1) }} aria-hidden="true"><span>Termin</span></i>}
+      <Mark kind="today" place={at(todayIso, 0.5)}>Bugün</Mark>
+      {task.targetFinish && <Mark kind="due" late={late} place={at(task.targetFinish, 1)}>Termin</Mark>}
       {baseline?.plannedFinish && (
         <Row label="Baz plan" text={dateRange(baseline.plannedStart || baseline.plannedFinish, baseline.plannedFinish)}>
           {baseline.plannedStart === baseline.plannedFinish || !baseline.plannedStart
@@ -146,12 +162,17 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
       )}
       <Row label="Plan">
         <PlanMarks plan={plan} at={at} bar={bar} handle={handle} />
+        {preview && plan.plannedStart && plan.plannedFinish && (
+          <b className="date-strip-live tabular" style={{ '--at': pct((stripPlace(frame, plan.plannedStart) + stripPlace(frame, plan.plannedFinish, 1)) / 2) }} aria-hidden="true">
+            {milestone ? fmt(plan.plannedStart) : dateRange(plan.plannedStart, plan.plannedFinish)}
+          </b>
+        )}
       </Row>
       <Row label="Gerçekleşen" text={actualText}>
         {actualEnd && (milestone || !task.actualStart
           ? <i className={`date-strip-tile ${task.actualFinish ? 'is-done' : 'is-started'}`} style={{ left: at(task.actualFinish || task.actualStart, 0.5) }} aria-hidden="true" />
           : <i className={`date-strip-bar is-done${task.actualFinish ? '' : ' is-running'}`} style={bar(task.actualStart, actualEnd)} aria-hidden="true" />)}
-        {!actualEnd && <em>{task.status === 'done' ? (task.actualStart ? `${fmt(task.actualStart)} başladı, bitişi bilinmiyor` : 'Gerçek bitiş bilinmiyor') : task.status === 'in_progress' ? 'Gerçek başlangıç bilinmiyor' : 'Henüz başlamadı'}</em>}
+        {!actualEnd && <em style={{ marginLeft: noteLeft }}>{task.status === 'done' ? (task.actualStart ? `${fmt(task.actualStart)} başladı, bitişi bilinmiyor` : 'Gerçek bitiş bilinmiyor') : task.status === 'in_progress' ? 'Gerçek başlangıç bilinmiyor' : 'Henüz başlamadı'}</em>}
       </Row>
       <p className="sr-only" role="status">{message}</p>
     </div>

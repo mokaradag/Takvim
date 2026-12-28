@@ -2000,7 +2000,7 @@ export async function gorevGorunumuAdimi(page) {
 export async function gorevOlusturmaAyrintiTercihi(page) {
   const pencere = page.locator('.task-composer');
   const dugme = (ad) => pencere.getByRole('button', { name: ad, exact: true });
-  const planAlanlari = pencere.locator('.composer-plan-fields');
+  const planAlanlari = page.locator('.composer-layer.is-detailed');
   const tercih = () => page.evaluate(() => JSON.parse(localStorage.getItem('mergen_rota_tweaks_v1')).planDetails);
   const pencereyiAc = async () => {
     await page.locator('.topbar').getByRole('button', { name: 'Yeni görev', exact: true }).click();

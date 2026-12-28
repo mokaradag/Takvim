@@ -260,12 +260,9 @@ test('veri tarihi alanı ilerleme kesim tarihi olarak açıklanır', () => {
 
 /* ── Temel Kip · yalnızca proje oluşturma ────────────────────── */
 
-test('yeni görev penceresi görevden ayrılmadan proje oluşturma yolu sunar', () => {
+test('yeni görev penceresi proje oluşturma sunmaz; projesi olmayan kullanıcıya kabuk bir kez sunar', () => {
   const composer = read('src/features/task-detail/TaskComposer.jsx');
-  assert.match(composer, /Yeni proje/);
-  // Proje penceresi görev penceresinin DIŞINDA, kabukta tek kez çizilir; yeni
-  // proje bulunulan sayfayı ve yazılan görevi değiştirmez.
-  assert.doesNotMatch(composer, /<ProjectCreateDialog/);
+  assert.doesNotMatch(composer, /ProjectCreateDialog|Yeni proje/);
   const newTask = read('src/features/task-detail/useNewTask.jsx');
   assert.match(newTask, /<ProjectCreateDialog/);
   assert.match(newTask, /addProject\(input, \{ focusWorkspace: false \}\)/);

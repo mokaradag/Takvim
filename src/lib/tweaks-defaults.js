@@ -46,6 +46,8 @@ export const TWEAK_DEFAULTS = {
   // görünüm plan alanlarını gizler, değerlerini tek satırlık özetiyle korur
   // (bkz. features/task-detail/taskFormViews.js).
   planDetails: true,
+  // Ayrıntılı yeni görev penceresinin düzeni: genis | bolumlu | akilli (bkz. features/task-detail/composerLayout.js).
+  composerLayout: 'genis',
   // Listede gizlenen sütunlar: virgülle ayrılmış sütun kimlikleri
   // (bkz. features/tasks/taskColumns.js).
   hiddenTaskColumns: '',

@@ -120,7 +120,7 @@ test('tarih seçici yerel takvim kullanır ve tarayıcının yerel date girişin
 
 test('Notlar metni pencerenin taslağında kalır', () => {
   const drawer = read('src/features/task-detail/TaskDrawer.jsx');
-  assert.match(drawer, /onChange=\{\(e\) => save\(\{ description: e\.target\.value \}\)\}/);
+  assert.match(drawer, /onChange=\{\(description\) => save\(\{ description \}\)\}/);
   assert.doesNotMatch(drawer, /onUpdateTask=\{isCreating \? null : updateTask\}/);
 });
 

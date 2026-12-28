@@ -767,6 +767,7 @@ export default function AppShell() {
               planDetailsOpen={t.planDetails}
               onPlanDetailsChange={(open) => setTweak('planDetails', open)}
               newTask={newTask}
+              composerLayout={t.composerLayout}
               windowPreference={t.taskWindow}
               windowPlace={windowPlace}
               sequence={taskSequence}

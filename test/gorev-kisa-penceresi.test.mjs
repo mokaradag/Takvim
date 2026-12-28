@@ -227,7 +227,7 @@ test('geçersiz termin kayıt, ardışık kayıt ve görünüm değişimini enge
   }
   key('Enter', title());
   assert.equal(saved.length, 0);
-  assert.equal(view.host.querySelector('.composer-plan-fields'), null);
+  assert.equal(view.host.querySelector('.composer-layer.is-detailed'), null);
 });
 
 test('aynı projeyi başlıktan seçmek etiketi ve alt iş paketini sıfırlamaz', async (t) => {

@@ -20,7 +20,7 @@ import { normalizeTaskAssigneePatch } from './taskAssigneePatch.js';
 
 function TaskEditor({
   task, creationDraft, tasks, projects, assignableProjects, people, currentUser, scheduleRequests,
-  planDetailsOpen, onPlanDetailsChange, planOpen, setPlanOpen, nextDraftPlanRef, newTask, windowPreference, windowPlace, sequence, openerRef, stepFocusRef, commandOpener
+  planDetailsOpen, onPlanDetailsChange, planOpen, setPlanOpen, nextDraftPlanRef, newTask, composerLayout, windowPreference, windowPlace, sequence, openerRef, stepFocusRef, commandOpener
 }) {
   const { openTask, closeTask, saveTaskEdits, deleteTask, submitScheduleChange, updateTaskDraft, cancelTaskDraft, saveTaskDraft, registerTaskEditorDraft, reloadData } = useTaskActions();
   // Pencerenin içinden başka göreve geçildiğinde kapanış odağı ilk açan öğede kalır.
@@ -291,7 +291,7 @@ function TaskEditor({
         successorCount={successorCount}
         generateSeries={generateSeries}
         onClose={close(cancelTaskDraft)}
-        newTask={newTask}
+        layout={composerLayout}
         creator={{ ...currentUser, createdAt: creationDraft?.createdAt }}
         selfOnly={creationScope === 'ASSIGNEE_CREATE'}
         canManageAssignees={canManageDraft}
@@ -372,12 +372,13 @@ function TaskEditor({
  * @param {boolean} [props.planDetailsOpen] plan alanları varsayılan olarak açık mı (kalıcı tercih)
  * @param {(open: boolean) => void} [props.onPlanDetailsChange] varsayılanı kaydeder
  * @param {object} [props.newTask] bkz. useNewTask.jsx
+ * @param {string} [props.composerLayout] genis | bolumlu | akilli (bkz. composerLayout.js)
  * @param {string} [props.windowPreference] yan | orta | bolunmus (bkz. taskWindowLayout.js)
  * @param {{plan: boolean, wide: boolean}} [props.windowPlace] bölünmüş biçime yer var mı
  * @param {object} [props.sequence] açık listedeki görev sırası (bkz. taskSequence.js)
  */
 export function TaskDetailOverlay({
-  planDetailsOpen = true, onPlanDetailsChange = null, newTask = null, windowPreference = 'yan', windowPlace, sequence = null, commandOpener = null
+  planDetailsOpen = true, onPlanDetailsChange = null, newTask = null, composerLayout, windowPreference = 'yan', windowPlace, sequence = null, commandOpener = null
 }) {
   const openerRef = useRef(null);
   const stepFocusRef = useRef(null);
@@ -408,6 +409,6 @@ export function TaskDetailOverlay({
   return <TaskEditor key={task.id} {...{
     task, creationDraft, tasks, projects, assignableProjects, people, currentUser, scheduleRequests,
     planDetailsOpen, onPlanDetailsChange, planOpen, setPlanOpen, nextDraftPlanRef,
-    newTask, windowPreference, windowPlace, sequence, openerRef, stepFocusRef, commandOpener
+    newTask, composerLayout, windowPreference, windowPlace, sequence, openerRef, stepFocusRef, commandOpener
   }} />;
 }

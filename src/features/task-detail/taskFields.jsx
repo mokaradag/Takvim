@@ -29,10 +29,10 @@ export function Field({ label, children }) {
 }
 
 /** Yeni görev penceresinin alanı: etiket solda, denetim sağda. */
-export function ComposerField({ label, labelFor, children }) {
+export function ComposerField({ label, children }) {
   return (
     <div className="composer-field">
-      <label className="composer-label" htmlFor={labelFor}>{label}</label>
+      <span className="composer-label">{label}</span>
       <div className="composer-control">{children}</div>
     </div>
   );

@@ -267,7 +267,10 @@ test('yeni görev penceresi ve görev penceresi plan bölümlerini tek yerden ç
   }
   const plan = read('src/features/task-detail/ComposerPlan.jsx');
   const drawer = read('src/features/task-detail/TaskDrawer.jsx');
-  for (const section of ['DatesSection', 'WorkSection', 'RecurrenceSection', 'RelationsSection']) {
+  // İş paketi ve ilerleme çekmecede yan yana, yeni görevde ayrı satırdadır; denetimleri ortaktır.
+  for (const control of ['WbsSelect', 'ProgressInput']) assert.ok(plan.includes(`<${control}`) && sections.includes(`<${control}`), control);
+  assert.ok(drawer.includes('<WorkSection'));
+  for (const section of ['DatesSection', 'RecurrenceSection', 'RelationsSection']) {
     for (const [name, source] of [['yeni görev penceresi', plan], ['görev penceresi', drawer]]) {
       assert.ok(source.includes(`<${section}`), `${section}, ${name} içinde kalmalıdır`);
     }

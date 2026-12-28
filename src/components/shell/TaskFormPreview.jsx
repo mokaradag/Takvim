@@ -26,7 +26,7 @@ export function TaskFormPreview({ title, detailed, preview, theme }) {
       <b className={title ? undefined : 'is-empty'}>{title || 'Yapılacak işi yazın'}</b>
       <dl>{rows.map(line)}</dl>
       <PlanDetailsToggle open={detailed} summary={`${start} – ${finish}`} />
-      {detailed && <dl className="composer-plan-fields">{plan.map(line)}</dl>}
+      {detailed && <dl>{plan.map(line)}</dl>}
     </div>
   );
 }

@@ -7,7 +7,7 @@ import { buildPortfolioSchedule } from '../src/state/selectors/scheduleSelectors
 import { createRecurringTasks } from '../src/state/recurringTaskCreation.js';
 import { readTaskFinishOffset, subscribeToTaskFinishOffset, taskCreationPreferenceKey, writeTaskFinishOffset } from '../src/state/taskCreationPreference.js';
 import { memoryStorage } from './helpers/actualStack.mjs';
-import { CLIENT_STATE, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
+import { button, click, enter, mountDom } from './helpers/clientDomHarness.mjs';
 
 const { TaskComposer } = await import('../src/features/task-detail/TaskComposer.jsx');
 
@@ -78,7 +78,7 @@ test('bitiş farkı hesaplara ve veri kipine göre ayrılır, sıfırlama ve boz
 });
 
 test('diğer sekmeler yalnızca etkin hesap ve kipin bitiş tercihini günceller', () => {
-  const browser = Object.assign(new EventTarget(), { localStorage: memoryStorage() });
+  const browser = Object.assign(new window.EventTarget(), { localStorage: memoryStorage() });
   const key = taskCreationPreferenceKey({ currentUser: people[0], session: { dataMode: 'actual' } });
   const unrelated = taskCreationPreferenceKey({ currentUser: people[0], session: { dataMode: 'demo' } });
   const readings = [];
@@ -154,32 +154,29 @@ test('yineleme üretimi şablon tarihlerini kullanır ve görev tercihinden bağ
   ]);
 });
 
-test('kısa pencere gösterilen planı ve elle değiştirilen termini proje değişiminden sonra korur', () => {
+test('kısa pencere gösterilen planı ve elle değiştirilen termini proje değişiminden sonra korur', (t) => {
   const instant = new Date('2026-12-01T21:20:00Z');
   const state = createInitialState({ projects, calendars: [calendar], people, wbs, tasks: [] });
   let task = { ...createNewTask(state, instant, 'taslak', projects[0], { offset: 3 }), task: 'Deneme görevi', assigneeIds: ['10'], sorumlu: ['Ayşe Yılmaz'] };
   assert.equal(task.targetFinish, '2026-12-04');
-  globalThis[CLIENT_STATE] = { ...state, assignableProjects: [], assignmentScopeSicils: [], currentUser: people[0], actions: {} };
   const saved = [];
   const props = () => ({
     task, tasks: [], onClose() {}, onShowDetails() {}, onCreateNext() {},
-    onUpdate: (_id, patch) => { task = { ...task, ...patch }; },
+    onUpdate: (_id, patch) => { task = { ...task, ...patch }; view.render(props()); },
     onSave: (draft) => saved.push(draft)
   });
-  const view = mountComponent(TaskComposer, props());
-  const control = (match) => {
-    const element = findElement(view.output, match);
-    assert.ok(element, 'Kısa penceredeki alan bulunmalıdır.');
-    return element;
-  };
-  try {
-    control((node) => node.props?.ariaLabel === 'Termin').props.onChange('2026-12-06'); view.render(props());
-    control((node) => node.props?.ariaLabel === 'Proje').props.onChange('diger'); view.render(props());
-    assert.equal(control((node) => node.props?.ariaLabel === 'Termin').props.value, '2026-12-06');
-    control((node) => node.type === 'button' && node.props.className === 'btn primary').props.onClick();
-    assert.equal(saved.length, 1);
-    assert.equal(saved[0].projectId, 'diger');
-    assert.deepEqual([saved[0].plannedStart, saved[0].plannedFinish, saved[0].targetFinish],
-      ['2026-12-01', '2026-12-04', '2026-12-06']);
-  } finally { view.unmount(); delete globalThis[CLIENT_STATE]; }
+  const view = mountDom(TaskComposer, props(), { ...state, assignableProjects: [], assignmentScopeSicils: [], currentUser: people[0], actions: {} });
+  t.after(() => view.unmount());
+  const due = () => view.host.querySelector('input[aria-label="Termin"]');
+  enter(due(), '06/12/2026');
+  const project = view.host.querySelector('button[aria-label="Proje"]');
+  project.getBoundingClientRect = () => new window.DOMRect(120, 80, 240, 30);
+  click(project);
+  click([...document.querySelectorAll('[role="option"]')].find((option) => option.textContent.includes('Proje B')));
+  assert.equal(due().value, '06 Ara 2026');
+  click(button('Oluştur', view.host));
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].projectId, 'diger');
+  assert.deepEqual([saved[0].plannedStart, saved[0].plannedFinish, saved[0].targetFinish],
+    ['2026-12-01', '2026-12-04', '2026-12-06']);
 });

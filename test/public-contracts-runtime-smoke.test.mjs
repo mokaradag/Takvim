@@ -193,6 +193,7 @@ test("ince ayar varsayılanı uygulamanın tükettiği ayarları tam sunar", () 
     'assistantWaiting',
     'calLarge',
     'calendarView',
+    'composerLayout',
     'dailyBrief',
     'dateFormat',
     'density',

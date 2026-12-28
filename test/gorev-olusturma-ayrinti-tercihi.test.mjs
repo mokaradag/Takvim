@@ -94,10 +94,12 @@ test('görünümü değiştirmek taslağı silmez, varsayılanı da yazmaz', asy
   click(button('Ayrıntılı', flow.view.host));
   enter(flow.field('Planlanan bitiş'), '26/12/2026');
   enter(flow.view.host.querySelector('#yeni-gorev-not'), 'Toplantı notu');
-  click(flow.toggle());
-  assert.equal(flow.active(), 'Sade');
+  click(button('Sade', flow.view.host));
   assert.equal(flow.field('Planlanan bitiş'), null);
-  click(button('Ayrıntılı', flow.view.host));
+  // Plan özeti de Ayrıntılı görünümü açar; basılan satır kaybolunca odak görünüm seçimine geçer.
+  click(flow.toggle());
+  assert.equal(flow.active(), 'Ayrıntılı');
+  assert.equal(document.activeElement.textContent, 'Ayrıntılı');
   assert.match(flow.field('Planlanan bitiş').value, /26/);
   click(button('Sade', flow.view.host));
   await act(async () => { click(button('Oluştur', flow.view.host)); });

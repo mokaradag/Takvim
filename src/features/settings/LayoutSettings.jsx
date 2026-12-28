@@ -9,6 +9,7 @@ import { STUDIO_VIEWS, resolveStudioView } from '../reports/studioViews.js';
 import { canOpenView, EXECUTIVE_REPORT_VIEW } from '../../components/shell/navigation';
 import { REQUESTS_VIEWS, resolveRequestsView } from '../schedule-change/requestsViews.js';
 import { ACTIVITY_VIEWS, resolveActivityView } from '../reports/activities/activityViews.js';
+import { COMPOSER_LAYOUTS, resolveComposerLayout } from '../task-detail/composerLayout.js';
 import { TASK_WINDOWS, taskWindowLayout } from '../task-detail/taskWindowLayout.js';
 import { TEAM_VIEWS, resolveTeamView } from '../team/teamViews.js';
 import { SettingsRow } from './SettingsRow.jsx';
@@ -51,6 +52,9 @@ const PREVIEWS = {
   atolye: [...rows(3, 6, 9, 4, 6), ['rule', 15, 0, 1, 46], ...rows(3, 34, 9, 2, 5), ['rule', 0, 30, 15, 1], ['mark', 21, 5, 22, 9], ['sheet', 21, 17, 22, 29], ...rows(24, 22, 16, 3, 6), ['rule', 49, 0, 1, 46], ...[5, 19, 33].flatMap((y) => [['mark', 53, y, 9, 3], ['line', 53, y + 6, 15, 2]])],
   sade: [['sheet', 14, 4, 44, 32], ['mark', 19, 9, 20, 4], ...rows(19, 17, 30, 2, 5), ['rule', 14, 28, 44, 1], ['line', 19, 31, 12, 2]],
   ayrintili: [['sheet', 3, 2, 66, 42], ['mark', 8, 6, 20, 4], ['rule', 8, 13, 56, 1], ...rows(8, 18, 22, 5, 5), ['mark', 38, 18, 15, 3], ...[0, 1, 2].flatMap((row) => [['soft', 38, 24 + row * 6, 12, 4], ['soft', 52, 24 + row * 6, 12, 4]])],
+  genis: [['soft', 0, 0, 28, 46], ...rows(5, 6, 18, 6, 6), ['mark', 34, 5, 24, 4], ['sheet', 34, 13, 33, 14], ['rule', 34, 32, 33, 1], ...rows(34, 36, 28, 2, 5)],
+  bolumlu: [['mark', 5, 4, 26, 4], ['rule', 5, 11, 62, 1], ...rows(5, 16, 26, 3, 5), ['sheet', 5, 31, 28, 12], ...rows(39, 16, 28, 5, 6)],
+  akilli: [['mark', 5, 4, 26, 4], ['rule', 5, 11, 62, 1], ...rows(5, 16, 26, 3, 5), ['sheet', 5, 31, 28, 12], ['soft', 39, 14, 28, 12], ...[29, 35, 41].flatMap((y) => [['line', 39, y, 13, 2], ['rule', 39, y + 3, 28, 1]])],
   konusmaMasasi: [['mark', 4, 5, 13, 4], ...rows(4, 14, 12, 5, 6), ['rule', 21, 0, 1, 46], ...turn(27, 6, 39, 2), ...turn(27, 28, 39, 1)],
   kaynakYaninda: [...turn(5, 6, 40, 2), ...turn(5, 28, 40, 1), ['rule', 50, 0, 1, 46], ['mark', 54, 6, 9, 3], ...[0, 1, 2].flatMap((row) => [['rule', 51, 13 + row * 11, 21, 1], ['line', 54, 17 + row * 11, 13, 2], ['none', 54, 20 + row * 11, 9, 2]])],
   odakKonusma: [['soft', 13, 6, 46, 9], ...rows(13, 20, 46, 3, 8).map(([kind, x, y, width]) => [kind, x, y, width, 3])],
@@ -174,6 +178,17 @@ const CHOICES = [
     current: resolveStudioView,
   },
 ];
+
+/** Yeni görev penceresinin düzeni; Görev bölümünde, görünüm seçiminin altında durur. */
+export const COMPOSER_CHOICES = [{
+  key: 'composerLayout',
+  icon: Icons.Columns,
+  tone: 'blue',
+  title: 'Yeni görev düzeni',
+  desc: 'Geniş ekranda, Ayrıntılı görünümde çalışır. Alanlar üçünde de aynıdır.',
+  options: COMPOSER_LAYOUTS,
+  current: resolveComposerLayout,
+}];
 
 /** Çizimli seçenekler: her düğme, seçince ekranın alacağı biçimi gösterir. */
 export function LayoutOptions({ options, value, onSelect, preview = {}, className = '' }) {

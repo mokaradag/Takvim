@@ -257,9 +257,123 @@ select.input:not([multiple]) {
   }
 }
 
-/* Yerel onay kutusu, seçim düğmesi ve kaydırıcı: seçili durumun göstergesi
-   bitişik yüzeye karşı en az 3:1 karşıtlıkta vurgu tonudur. */
-input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color: var(--accent-indicator); }
+/* Yerel onay kutusu ve seçim düğmesi: seçili durumun göstergesi bitişik
+   yüzeye karşı en az 3:1 karşıtlıkta vurgu tonudur. */
+input[type='checkbox'], input[type='radio'] { accent-color: var(--accent-indicator); }
+
+/* Kaydırıcı: ayrı düğmesi olmayan tek dolu çubuk. Tarayıcının düğmesi
+   dolgunun yuvarlak ucudur; aynı renkte ve ray boyundadır. Renkli
+   kaydırıcıda ton değerle birlikte menekşeden maviye, maviden tamamlanan
+   işin yeşiline geçer. Turuncu gecikmeye ayrıldığı için düşük değer uyarı
+   rengi almaz. */
+@property --range-ratio {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+.range-input {
+  --range-tone: var(--accent-indicator);
+  --range-height: 14px;
+  --range-fill: calc(var(--range-height) / 2 + (100% - var(--range-height)) * var(--range-ratio));
+  --range-track:
+    linear-gradient(to right, var(--range-tone) var(--range-fill), transparent 0) border-box,
+    linear-gradient(var(--bg-hover), var(--bg-hover)) padding-box,
+    linear-gradient(var(--control-border), var(--control-border)) border-box;
+
+  appearance: none;
+  height: 28px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.reduce-motion) .range-input { transition: --range-ratio 0.16s ease-out; }
+}
+
+.range-input.is-toned,
+.progress-input {
+  --range-tone: color-mix(in oklch,
+    color-mix(in oklch, var(--tone-violet), var(--tone-blue) calc(min(var(--range-ratio) * 2, 1) * 100%)),
+    var(--tone-teal) calc(max(var(--range-ratio) * 2 - 1, 0) * 100%));
+}
+
+.range-input::-webkit-slider-runnable-track {
+  box-sizing: border-box;
+  height: var(--range-height);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--range-track);
+}
+
+.range-input::-moz-range-track {
+  box-sizing: border-box;
+  height: var(--range-height);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--range-track);
+}
+
+.range-input::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--range-height);
+  height: var(--range-height);
+  margin-top: -1px;
+  border-radius: 50%;
+  background: var(--range-tone);
+}
+
+.range-input::-moz-range-thumb {
+  width: var(--range-height);
+  height: var(--range-height);
+  border: 0;
+  border-radius: 50%;
+  background: var(--range-tone);
+}
+
+/* Odak halkası tıklama alanını değil görünen çubuğu çevreler. */
+.range-input:focus-visible { outline: none; }
+
+.range-input:focus-visible::-webkit-slider-runnable-track {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.range-input:focus-visible::-moz-range-track {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.range-input:disabled { cursor: not-allowed; }
+
+@media (forced-colors: active) {
+  .range-input { appearance: auto; }
+
+  .range-input:focus-visible { outline: 2px solid Highlight; }
+}
+
+/* İlerleme: kaydırıcı ve aynı tondaki yüzdesi. */
+.progress-input {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+}
+
+.progress-input > .range-input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.progress-input > b {
+  min-width: 40px;
+  color: var(--range-tone);
+  font-size: 13.5px;
+  text-align: right;
+}
 
 input[type='checkbox']:disabled, input[type='radio']:disabled {
   cursor: not-allowed;
@@ -673,6 +787,20 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Uzun adlı kayıtlar (iş paketi, proje) kesilmez: seçili ad iki, seçenekler gerektiği kadar satır alır. */
+.searchable-select.is-wrapping .searchable-select-value {
+  display: -webkit-box;
+  padding-block: 3px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.searchable-select-panel.is-wrapping .searchable-select-option-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .searchable-select-panel {
   z-index: var(--z-select-popover);

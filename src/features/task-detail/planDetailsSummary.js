@@ -8,9 +8,7 @@ function dateRange(start, finish) {
   return `${fmt(start, String(start).slice(0, 4) === String(finish).slice(0, 4) ? 'dd MMM' : 'dd MMM yyyy')} – ${fmt(finish, 'dd MMM yyyy')}`;
 }
 
-const statusLabel = (task, includeStatus) => (includeStatus && task.status !== 'todo'
-  ? TASK_STATUS_FILTER_OPTIONS.find((option) => option.value === task.status)?.label || null
-  : null);
+const statusLabel = (status) => TASK_STATUS_FILTER_OPTIONS.find((option) => option.value === status)?.label || null;
 
 const wbsLabel = (wbs, wbsId) => {
   const node = wbs.find((item) => item.id === wbsId);
@@ -29,7 +27,7 @@ export function planDetailsSummary(task = {}, wbs = [], { status = false, succes
   const rule = normalizeRecurrenceRule(task.recurrence);
   const predecessorCount = (task.deps || []).length;
   return [
-    statusLabel(task, status),
+    status && task.status !== 'todo' ? statusLabel(task.status) : null,
     dateRange(task.plannedStart, task.plannedFinish),
     milestone ? 'Kilometre taşı' : null,
     wbsLabel(wbs, task.wbsId),
@@ -39,4 +37,18 @@ export function planDetailsSummary(task = {}, wbs = [], { status = false, succes
     successorCount ? `${successorCount} ardıl` : null,
     generateSeries && rule ? 'Tekrarlar hazırlanmış' : null
   ].filter(Boolean).join(' · ');
+}
+
+/** Yeni görev penceresinde kapalı duran her bölümün tek satırlık özeti (bkz. composerLayout.js). */
+export function planGroupSummaries(task = {}, wbs = [], { successorCount = 0 } = {}) {
+  const milestone = Boolean(task.milestone || task.isMilestone);
+  const rule = normalizeRecurrenceRule(task.recurrence);
+  const predecessorCount = (task.deps || []).length;
+  return {
+    dates: dateRange(task.plannedStart, task.plannedFinish),
+    state: [statusLabel(task.status || 'todo'), milestone ? 'Kilometre taşı' : `%${task.progress || 0}`].filter(Boolean).join(', '),
+    wbs: wbsLabel(wbs, task.wbsId) || 'Kök düzey',
+    recurrence: rule ? describeRecurrenceRule(rule) : 'Yok',
+    relations: [predecessorCount && `${predecessorCount} öncül`, successorCount && `${successorCount} ardıl`].filter(Boolean).join(', ') || 'Yok'
+  };
 }

@@ -135,14 +135,28 @@ export async function studyoKarsitligi(page, { url }) {
 /** Yeni görev penceresi, Ayarlar'daki seçim ve karşılamanın son adımı. */
 export async function yeniGorevKarsitligi(page) {
   const { olc, bitir } = olcumDefteri(page);
-  await page.getByRole('button', { name: 'Yeni görev', exact: true }).first().click();
   const pencere = page.locator('.task-composer');
-  for (const ad of ['Ayrıntılı', 'Sade']) {
-    await pencere.getByRole('button', { name: ad, exact: true }).click();
-    await olc(`Yeni görev · ${ad}`, { kapsam: '.task-composer', kayan: '.composer-body', enAz: 12 });
+  for (const duzen of ['Açılır bölümler', 'İki bölüm', 'Geniş pencere']) {
+    await sayfayiAc(page, 'ayarlar', 'Ayarlar');
+    await page.locator('#ayar-sekme-gorev').click();
+    await page.locator('.settings').getByRole('button', { name: duzen, exact: true }).click();
+    await page.locator('.topbar').getByRole('button', { name: 'Yeni görev', exact: true }).click();
+    await pencere.getByRole('button', { name: 'Ayrıntılı', exact: true }).click();
+    // Açılır düzende ilerleme kapalı bölümdedir; bölüm açılınca kaydırıcı ve yüzdesi de ölçülür.
+    const bolum = pencere.locator('.composer-group button', { hasText: 'Durum ve ilerleme' });
+    if (await bolum.count()) await bolum.click();
+    for (const deger of ['0', '35', '65', '95']) {
+      await pencere.getByRole('slider', { name: 'İlerleme' }).fill(deger);
+      await olc(`Yeni görev · ${duzen} · %${deger}`, { kapsam: '.task-composer', kayan: '.composer-body', enAz: 12 });
+    }
+    if (duzen === 'Geniş pencere') {
+      await pencere.getByRole('button', { name: 'Sade', exact: true }).click();
+      await olc('Yeni görev · Sade', { kapsam: '.task-composer', kayan: '.composer-body', enAz: 12 });
+    }
+    page.once('dialog', (soru) => soru.accept());
+    await page.keyboard.press('Escape');
+    await pencere.waitFor({ state: 'detached' });
   }
-  await page.keyboard.press('Escape');
-  await pencere.waitFor({ state: 'detached' });
   await sayfayiAc(page, 'ayarlar', 'Ayarlar');
   await page.locator('#ayar-sekme-gorev').click();
   await olc('Ayarlar · Görev', { kapsam: '.settings', enAz: 8 });
