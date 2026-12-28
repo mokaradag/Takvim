@@ -19,7 +19,13 @@ import { TaskFormPreview } from './TaskFormPreview.jsx';
 import { greetingForHour, welcomeFirstName } from './welcomeGreeting.js';
 
 const TITLE_ID = 'karsilama-baslik';
-const LAST_STEP = 3;
+const STEPS = [
+  { label: 'Karşılama', icon: Icons.Compass },
+  { label: 'Ana sayfa', icon: Icons.Dashboard },
+  { label: 'Görünüm', icon: Icons.Palette },
+  { label: 'İlk görev', icon: Icons.Edit }
+];
+const LAST_STEP = STEPS.length - 1;
 
 const FOCUS_TEXT = {
   mine: { title: 'Kendi işlerim', detail: 'Gecikenler, bugün ve bu hafta teslim edilecekler' },
@@ -32,11 +38,11 @@ const TASK_FORM_TEXT = {
   true: 'Görevin bütün alanları açık gelir: durum, tarihler, iş paketi, tekrar ve ilişkiler.'
 };
 
-function Choice({ label, options, value, onChange }) {
+function Choice({ label, icon: Icon, options, value, onChange }) {
   const id = `tercih-${label}`;
   return (
     <div className="stage-row">
-      <span id={id}>{label}</span>
+      <span id={id}><Icon size={16} aria-hidden="true" />{label}</span>
       <Segmented labelledBy={id} options={options} value={value} onChange={onChange} />
     </div>
   );
@@ -114,13 +120,13 @@ function AppearanceStep({ t, setTweak }) {
       <div className="stage-copy">
         <StageTitle id={TITLE_ID}>Görünümü seçin.</StageTitle>
         <div className="stage-rows">
-          <Choice label="Tema" options={THEMES} value={t.theme} onChange={(value) => setTweak('theme', value)} />
+          <Choice label="Tema" icon={Icons.Sun} options={THEMES} value={t.theme} onChange={(value) => setTweak('theme', value)} />
           <div className="stage-row">
-            <span id="tercih-renk">Renk</span>
+            <span id="tercih-renk"><Icons.Palette size={16} aria-hidden="true" />Renk</span>
             <AccentDots labelledBy="tercih-renk" accent={t.accent} theme={t.theme} onChange={(value) => setTweak('accent', value)} />
           </div>
-          <Choice label="Yazı" options={FONT_SCALES} value={t.fontScale} onChange={(value) => setTweak('fontScale', value)} />
-          <Choice label="Yoğunluk" options={DENSITIES} value={t.density} onChange={(value) => setTweak('density', value)} />
+          <Choice label="Yazı" icon={Icons.TextSize} options={FONT_SCALES} value={t.fontScale} onChange={(value) => setTweak('fontScale', value)} />
+          <Choice label="Yoğunluk" icon={Icons.Menu} options={DENSITIES} value={t.density} onChange={(value) => setTweak('density', value)} />
         </div>
         <p className="stage-note">Hepsini sonra Ayarlar’dan değiştirebilirsiniz.</p>
       </div>
@@ -230,7 +236,11 @@ export function WelcomeFlow({ t, setTweak, currentUser, demoData, returning, onC
       footer={(
         <>
           <ol className="stage-steps" aria-label={`Adım ${step + 1} / ${LAST_STEP + 1}`}>
-            {Array.from({ length: LAST_STEP + 1 }, (_, index) => <li key={index} className={index <= step ? 'is-done' : ''} aria-current={index === step ? 'step' : undefined} />)}
+            {STEPS.map(({ label, icon: Icon }, index) => (
+              <li key={label} className={index <= step ? 'is-done' : ''} aria-current={index === step ? 'step' : undefined} title={label}>
+                <Icon size={17} aria-hidden="true" /><span className="sr-only">{label}</span>
+              </li>
+            ))}
           </ol>
           {step > 0 && <button type="button" className="btn ghost" onClick={() => setStep(step - 1)}><Icons.ArrowLeft size={14} aria-hidden="true" /> Geri</button>}
           <button type="button" className="stage-next" disabled={opening} onClick={next}>

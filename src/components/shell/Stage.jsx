@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { HEPT_PATHS } from '../ui';
 import { AppLogo } from './AppLogo';
 import { CompanyLogo, useCompanyLogo } from './CompanyLogo.jsx';
@@ -12,9 +12,10 @@ const RINGS = [1, 0, 2, 3, 4];
  *
  * Merkezi ekranın sağ alt köşesindedir; yalnızca sol üst çeyreği görünür.
  * Şekil hiç yer değiştirmez: `rings` arttıkça yeni hat çizilir, çizilmiş olan
- * yerinde kalır.
+ * yerinde kalır. Sahneyle birlikte gelen hatlar sırayla başlar.
  */
 export function StageHeptagon({ rings = RINGS.length }) {
+  const [opening] = useState(rings);
   return (
     <span className="stage-heptagon" aria-hidden="true">
       <svg viewBox="-147.15 5.9 266.39 264.03" fill="none" focusable="false">
@@ -23,6 +24,7 @@ export function StageHeptagon({ rings = RINGS.length }) {
             key={path}
             pathLength="1"
             className={`is-${HEPT_PATHS[path].tone}${index < rings ? ' is-drawn' : ''}`}
+            style={index && index < opening ? { '--ring-order': index } : undefined}
             d={HEPT_PATHS[path].d}
           />
         ))}
