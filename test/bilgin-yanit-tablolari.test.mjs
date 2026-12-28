@@ -265,6 +265,10 @@ test('Portföy ve kapsam tablolarında görev sayımları aynı ölçekte kalır
 
 test('Sayı görünümündeki talep ve karar iletileri ölçü değildir', () => {
   for (const alan of ['Talep iletisi', 'Karar iletisi', 'Requester message', 'Decision message']) {
-    assert.deepEqual(turler([['Görev', alan], ['A', 101], ['B', 305]]), []);
+    const satirlar = [['Grup', alan], ['A', 101], ['B', 305]];
+    const tur = baslik => readAnswerTable(parse(tablo(['Grup', baslik], ...satirlar.slice(1)))[0]).columns[0].kind;
+    assert.equal(tur(alan), 'text');
+    assert.equal(tur('Açık görev'), 'count');
+    assert.deepEqual(turler(satirlar), []);
   }
 });

@@ -364,7 +364,8 @@ test('tek planlı taşın başlangıcı yüzü seçtirir ve bitiş haftası öze
 
 test('Tireli ve ayrı kısaltmalar geçmişte bulunur, son sayfada odak yeni satıra gider', t => {
   const items = [konusma('a', 'İK-API geçişi', 1), konusma('b', 'İK API geçişi', 2)];
-  const props = { list: { items, nextCursor: 'devam' }, onLoadMore() {}, now: SIMDI };
+  const onLoadMore = t.mock.fn();
+  const props = { list: { items, nextCursor: 'devam' }, onLoadMore, now: SIMDI };
   const view = mountDom(AssistantConversationList, props);
   t.after(() => view.unmount());
   const input = view.host.querySelector('input');
@@ -376,6 +377,7 @@ test('Tireli ve ayrı kısaltmalar geçmişte bulunur, son sayfada odak yeni sat
   const daha = view.host.querySelector('.rota-assistant-history-more');
   act(() => daha.focus());
   click(daha);
+  assert.equal(onLoadMore.mock.callCount(), 1);
   view.render({ ...props, list: { ...props.list, loadingMore: true } });
   view.render({ ...props, list: { items: [...items, konusma('c', 'İK API', 3)], nextCursor: null } });
   assert.equal(document.activeElement, view.host.querySelector('[data-conversation="c"]'));

@@ -297,7 +297,9 @@ for (const ok of [true, false]) test(`Eski görevleri fareyle çağırınca yazm
 });
 
 test('Tam ad eşleşmesi karma harf dönüşümünün önünde kalır', t => {
-  const { type, submit, calls } = mountPalette(t, { tasks: [gorev('a', 'Dış çap ISO'), gorev('b', 'Diş çap ISO')] });
-  type('diş çap iso'); submit();
+  const { type, submit, calls, rows } = mountPalette(t, { tasks: [gorev('a', 'Dış çap ISO'), gorev('b', 'Diş çap ISO')] });
+  type('diş çap iso');
+  assert.deepEqual(rows().slice(0, 2).map(row => row.querySelector('.cmd-label').textContent), ['Diş çap ISO', 'Dış çap ISO']);
+  submit();
   assert.deepEqual(calls.open, ['b']);
 });
