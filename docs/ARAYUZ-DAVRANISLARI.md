@@ -260,6 +260,24 @@ kayıt davranışı değişmez.
 
 **Yüksek karşıtlık**, sınırları ve ikincil metni belirginleştirerek açık temada ve parlak ortamda okunabilirliği artırır. Tercihlerin ilk boyamadan önce uygulanması [Biçimlendirme Mimarisi](ARAYUZ-BICIMLENDIRME-MIMARISI.md) belgesinde tanımlıdır.
 
+## Tam ekran
+
+Hesap menüsündeki ve komut aramasındaki **Tam ekran** komutu `fullscreenView` tercihini açar: tarayıcının tam ekranı,
+yalnızca sayfayı ve ince bir şeridi bırakan odak görünümü ya da ikisi birlikte. Sayfa, süzgeç ve açık taslak yerinde kalır.
+
+- Çıkış düğmesi etkin olduğu sürece görünür. Tarayıcının tam ekranında `Esc` tarayıcınındır; odak görünümünde açık
+  pencere, menü ve yazı alanı `Esc`'i önce kullanır.
+- Durum tarayıcının olayından okunur; `F11` ya da `Esc` ile çıkılınca düğmeler doğru kalır.
+- Tarayıcı izin vermezse sayfa değişmez, odak görünümü önerilir. Desteklemeyen tarayıcıda odak görünümü açılır.
+- Tarayıcılar tam ekranı kendiliğinden başlatmaz. **Açılışta tam ekran** ilk tıklamayı ya da tuşu bekler, her sayfa
+  yüklemesinde bir kez dener.
+
+## Kullanım Rehberi
+
+Bütün konular `guideTopics.js` dosyasındadır. Konu listesi, soru listesi, sayfanın yanındaki panel (`guideLayout`) ve sayfa
+başlığının yanındaki amaç açıklaması aynı içerikten çizilir. Açılamayan sayfanın konusu gösterilmez. Dar ekranda rehber
+her zaman kendi sayfasındadır.
+
 ## Tarih biçimi düzenlenebilir alanlarda da geçerlidir
 
 Ayarlar sayfasındaki **Tarih biçimi** seçeneği (`gg/aa/yyyy` ↔ `18 Ağu 2026`) yalnızca pasif etiketleri değiştiriyordu: `18 Ağu 2026` seçen kullanıcı görev panelinde `18/08/2026` bekleyen bir kutu görüyordu.

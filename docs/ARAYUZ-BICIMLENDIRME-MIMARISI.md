@@ -347,3 +347,10 @@ Stüdyo pencereye değil, kenar çubuğu ve yazı ölçeğinden sonra kalan yere
 Aşama geçişleri `transform` ve `opacity` ile çalışır; `data-animations="off"` ve işletim sisteminin hareketi azalt tercihi süreyi sıfırlar.
 
 Raporlar iki küçük sekmeyle aynı modül içinde kalır. Hareket filtreleri ortak SearchableSelect/DateInput ve kurumsal yol denetimlerini, tablo mevcut tema değişkenlerini kullanır. Paylaşılan modal odak kancası yalnızca en üst pencerenin Escape olayını işler; tarih/seçim portalları ait oldukları pencerenin odak kapsamını taşır.
+
+## Kabuk görünümleri ve Rehber
+
+- **Odak görünümü** `.app.is-focus-view` sınıfıyla kurulur (`shell.css`). Üst çubuk aynı öğedir; mavi adanın belirteçleri bu
+  sınıfta uygulanmaz, tema yüzeyi kullanılır. Kenar çubuğu sökülmez, gizlenir; çıkışta açılış hareketi yinelenmez.
+- **Rehber** stilleri `experience.css` içindeki `.guide*` ve `.page-help-card` kurallarıdır. Ayarlar gibi tek yüzeydir: solda
+  yerinde duran konular, sağda kayan yazı.

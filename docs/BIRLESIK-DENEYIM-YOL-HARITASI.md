@@ -6,7 +6,7 @@ sözleşmelerini yinelemez. Çelişkide güvenlik ve yetki için [Yetkilendirme 
 biçimlendirme için [Biçimlendirme Mimarisi](ARAYUZ-BICIMLENDIRME-MIMARISI.md), bugünkü davranış için
 [Arayüz Davranışları](ARAYUZ-DAVRANISLARI.md) geçerlidir.
 
-**Güncel durum:** Aşama 0–4 `main` dalında. Aşama 5 kapsayıcıda doğrulandı, ürün sahibinin incelemesinde. Sıradaki: Aşama 6.
+**Güncel durum:** Aşama 0–5 `main` dalında. Aşama 6 uygulandı, ürün sahibinin incelemesinde; bekleyen denetimler Aşama 6 bölümünde yazar.
 
 **Durum sözlüğü:** PLANLANDI · KARAR BEKLİYOR · SÜRÜYOR · UYGULANDI (kod var, kapılar koşmadı) ·
 DOĞRULANDI (kapılar geçti) · ERTELENDİ · DENENMEDİ.
@@ -465,10 +465,35 @@ göstermez.
   sayısı (24) değişmedi. Arama, komut, tema, yer ve kenar çubuğu değişimi istek göndermez.
 - "/" ilk yükü 90,1 kB'de kaldı. Bütün JS parçalarının toplamı gzip ile 925 → 935 kB, CSS 87,7 → 88,5 kB.
 
-### Aşama 6 — Kalan yüzeyler ve bütünlük · PLANLANDI
+### Aşama 6 — Deneyim mükemmelliği, Bilgin ve görsel bütünlük · UYGULANDI
 
-- **Kapsam:** Rehber, bildirimler, kalan pencereler, erişilebilirlik ve başarım geçişi,
-  §8'in kapatılması.
+Ürün sahibi iki tasarım partisinde varsayılanları seçti; öteki bütün seçenekler Ayarlar'dadır. Hepsi tek tercih
+nesnesinde (`mergen_rota_tweaks_v1`) durur. Yeni uç, hizmet, tablo, bağımlılık, tarayıcı izni ya da model çağrısı yoktur.
+
+| Konu | Varsayılan | Ayarlar'daki öteki seçenekler | Durum |
+| --- | --- | --- | --- |
+| Bilgin çalışma alanı, soru, gezinme, bekleme | Konuşma masası, zeminli soru, ileti şeridi, adım izi | İkişer seçenek; soruda fotoğraf açılıp kapanır | DOĞRULANDI |
+| Yeni görev | Geniş pencere, özellikler solda | İki bölüm, açılır bölümler | DOĞRULANDI |
+| Toplu işlem | Başlık satırının yerinde | Süzgeç satırında, altta | DOĞRULANDI |
+| Sütun sırası | Başlık ve menü | Yalnız başlık, yalnız menü | DOĞRULANDI |
+| Rapor hazırlanırken | Yanda zaman çizgisi | Üstte ince şerit, sade kapak | DOĞRULANDI |
+| Bölüm onayı | Metin ve kanıt yan yana | Belge üzerinde, tek bölüm | DOĞRULANDI |
+| Tam ekran | Tarayıcı tam ekranı | Odak görünümü, ikisi birlikte; açılışta tam ekran | UYGULANDI |
+| Kullanım Rehberi | Konu listesi | Soru listesi, sayfanın yanında | UYGULANDI |
+
+**Düzeltilenler:** Yönetici Raporu'nun dört dakikada kesilmesi, tek bölüm değişince bütün onayların düşmesi, bayat
+kalan zaman çizgisi; Keycloak girişinde yinelenen açılış; iç içe kaydırma yüzeyleri; kurumsal terimler; dar ekranda
+rapor bölüm şeridinin açılan bölümü göstermemesi.
+
+**Yapılmayan ya da eksik kalan denetimler:**
+
+- DENENMEDİ: bütün vurgu renklerinde Stüdyo ve yeni görev düzenlerinin karşıtlığı (kurumsal mavi iki temada ölçüldü);
+  yüksek karşıtlıkta aynı tarama; %200 yakınlaştırmada Rehber ve odak görünümü.
+- DENENMEDİ: tabanla karşılaştırmalı başarım ölçümü; canlı modelle Bilgin ve rapor kampanyası. Rapor ve Bilgin
+  denetimleri betikli modelledir, canlı modelin yanıt niteliğini kanıtlamaz.
+- Keycloak girişi kapsayıcıdaki gerçek Keycloak ile denendi; üretim ortamında denenmedi.
+- KARAR BEKLİYOR: dışa aktarılan dosyalarda sütun sırası. Bugün sabittir.
+- ERTELENDİ: ilk kullanım için canlandırmalı tur (ayrı çalışma).
 
 ### Aşama 7 — Onaylı ürün yönetimi yetenekleri · ERTELENDİ
 
@@ -508,7 +533,7 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | Bilgin | Sayfa ve dok, beş düzeyin karşılaması, sohbet, geçmiş, yazma alanı, kaynak ve kanıt kartları, 18 grafik türü | 5 | TAMAM |
 | Komut paleti | Arama, sonuç grupları, Bilgin'e sor | 5 | TAMAM |
 | Ayarlar | Altı bölüm, yapay zekâ erişimi | 2 | TAMAM |
-| Kullanım Rehberi | On dört konu | 6 | ORTAK STİL |
+| Kullanım Rehberi | Yirmi iki konu, arama, üç düzen, sayfa başlığında amaç açıklaması | 6 | TAMAM |
 | Sistem Yönetimi | Yedi sekme ve ayrıntı çekmecesi | 2 | TAMAM |
 
 ---
@@ -555,6 +580,10 @@ Dönüşüm bütün sayfa, sekme, pencere ve ipuçlarını kapsar. Bir satır, i
 | 8g | Yönetici Raporu'nun yeri | Raporlar sekmesi · kendi sayfası | Kendi sayfası | 4 | SEÇİLDİ: İzle grubunda, yalnız yöneticilere |
 | 8h | Yönetici Raporu'nun varsayılan dönemi | Geçen hafta · Bu hafta | Bu hafta | 4 | SEÇİLDİ: Bu hafta |
 | 8i | Word raporunun kapağı ve iç sayfaları | Üç kapak önerisi ve dört iç sayfa düzeltmesi | Bant | 4 | SEÇİLDİ: Bant; logo yalnız kapakta, sonuçla başlayan ilk bölüm, projeye göre gruplanan ek, dayanak kalıpları yok, "Sektör İçi" |
+| 9a | Bilgin çalışma alanı, soru, gezinme, bekleme | Üçer seçenek | Masa, zemin, şerit, iz | 6 | SEÇİLDİ: önerilenler; ötekiler tercihte |
+| 9b | Yeni görev, toplu işlem, sütun sırası | Üçer seçenek | — | 6 | SEÇİLDİ: geniş pencere (ters yüz), başlık satırı, başlık ve menü; ötekiler tercihte |
+| 9c | Rapor hazırlanışı ve bölüm onayı | Üçer seçenek | — | 6 | SEÇİLDİ: yanda zaman çizgisi, metin ve kanıt yan yana; ötekiler tercihte |
+| 9d | Tam ekran ve Rehber | Üçer seçenek | — | 6 | SEÇİLDİ: tarayıcı tam ekranı, konu listesi; ötekiler tercihte |
 | 9 | Ürün yönetimi yetenekleri | §9 | — | 7 | — |
 | 10 | Yeni kalıcılık veya güvenlik sınırı | Yalnız istenirse | Gerekmiyor | — | — |
 
@@ -614,6 +643,13 @@ Bir satır, yerini alan yetenek doğrulanmadan kapanmaz.
 | Kenar çubuğundaki Rehber, Ayarlar, Sistem Yönetimi satırları ve tema, oturum düğmeleri | Hesap menüsü | 5 | BİRLEŞTİRİLDİ |
 | Komut paletinin sonuçsuz ekranı ve düz listesi | Gruplu sonuçlar ve ayrı **Bilgin'e sor** satırı | 5 | YENİDEN TASARLANDI |
 | Denetleyici, akış çözücü, Markdown çözücü, kanıt sözleşmesi | — | 5 | KORUNDU |
+| Üst çubukta yenileme düğmesi ve `.data-refresh*` stilleri | Kendiliğinden yenileme; bayat ve hatalı durum bildirimi | 6 | KALDIRILDI |
+| Tablo üstündeki ayrı toplu işlem satırı, `.outlook-action-result` | Başlık satırındaki işlem çubuğu | 6 | BİRLEŞTİ |
+| Listenin elle sıralanmış başlık ve gövde sütunları | Tek sütun tanımı | 6 | BİRLEŞTİ |
+| Görev penceresindeki **Yeni proje** düğmesi | Projeler sayfası | 6 | KALDIRILDI |
+| Ayrıntılı görünümde ikinci plan anahtarı | Sade / Ayrıntılı seçimi | 6 | BİRLEŞTİ |
+| Stüdyo'da dönen adım işareti ve "tek bir yazım çağrısı" ipucu | Gerçek evrelerin zaman çizgisi | 6 | KALDIRILDI |
+| Rehber'in sekme şeridi, `.help-*` stilleri, Liste araç çubuğundaki bilgi düğmesi | Aranabilir konular ve sayfa başlığındaki açıklama | 6 | KALDIRILDI |
 
 ---
 
@@ -679,3 +715,4 @@ denendi.
 | 2026-12-23 | 3 | Gantt, Yapı, Kanban, Takvim ve Projeler yeniden kuruldu; sürükleyerek planlama, kritik yol sunumu, proje sayfası ve ekip yükü, durum tutarlılığı, düzen seçenekleri | `npm test` 9.360/9.360, lint ve üretim derlemesi temiz; 222 tarayıcı senaryosu (70'i boyanan renklerle karşıtlık) ve 90 sütun süzgeci senaryosu başarılı; axe taraması iki temada 368 sahnede ihlalsiz; CPM motoru 600 rastgele ağda tabanla aynı; CSV ve Excel çıktısı tabanla aynı; yazma, yetki ve çakışma yerel SQL Server 2022'de denendi |
 | 2026-12-25 | 4 | Raporlar panosu ve kataloğu, Görev Hareketleri'nin Akış ve Defter'i, kendi sayfasında Yönetici Raporu Stüdyosu ve gerçek evrelere bağlı geçişler, yeni görevde Sade ve Ayrıntılı, Word raporunda bant kapak ve sade iç sayfalar | `npm test` 9.486/9.486, lint ve üretim derlemesi temiz; 410 tarayıcı senaryosu başarılı (boyanan renklerle karşıtlık, %125–200 yakınlaştırma ve Word çıktısı dahil); axe WCAG 2.2 A/AA taraması 152 sahnede, tek bulgu tarih şeridindedir (Aşama 4'ün bilinen sınırları); 50 görevli haftalık senaryonun kanıt paketi ana dalla birebir aynı |
 | 2026-12-26 | 5 | Bilgin sayfası ve doku, beş düzeyin karşılaması ve açılışı, yanda geçmiş, tek etiketli yazma alanı, rapor biçiminde yanıt, etiketli grafikler ve seçilebilir tablo görünümleri, yoğun veride yanıt, Word/PDF çıktısı, gruplu komut araması, hesap menüsü | `npm test` 9.727/9.727, lint ve üretim derlemesi temiz; 458 tarayıcı senaryosu ve betikli modelle 130 soru turu başarılı; önce/şimdi ölçümü. Karşılamadaki hızlı sorular, küçük bir modelin en düşük ayarında ve yapay veriyle yanıtlandı. Kurum içi model ve üretim SQL Server denenmedi |
+| 2026-12-28 | 6 | Bilgin'in dört düzeni ve kişi fotoğrafları, yeni görev penceresi, sütun sırası ve toplu işlem, rapor hazırlanışı ve bölüm onayı, tam ekran, Kullanım Rehberi, giriş açılışı ve rapor düzeltmeleri | `npm test` 10.029 testte iki bulgu düzeltildi ve dosyaları yeniden geçti; lint ve üretim derlemesi temiz; rapor, sayfa ve kaydırma tarayıcı senaryoları başarılı. Yapılmayan denetimler Aşama 6 bölümünde |
