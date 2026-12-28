@@ -27,6 +27,11 @@ export { streamInterrupted };
  */
 
 const MAX_RESPONSE_BYTES = 1024 * 1024;
+/**
+ * Akışla toplanan tek belgenin sınırları. Metin, tek JSON yanıtın sınırıyla aynıdır. Ham akış her belirteç için ayrı bir
+ * olay taşır (en çok 131.072 belirteç, olay başına birkaç yüz bayt) ve bellekte biriktirilmez.
+ */
+const DOCUMENT_STREAM_LIMITS = Object.freeze({ maxTextChars: MAX_RESPONSE_BYTES, maxStreamBytes: 64 * 1024 * 1024 });
 const MAX_RETRY_AFTER_SECONDS = 300;
 /**
  * Sağlayıcının bildirdiği model kimliği bu uzunluğu aşarsa yanıt geçersizdir.
@@ -203,10 +208,18 @@ function samplingParameters(sampling) {
   return { temperature, top_p: topP };
 }
 
+/** Raporun tek belge sözleşmesi gizli ön ek çıkarmayı kabul etmez. */
+function assertDocumentText(content) {
+  if (content.trimStart().startsWith('<think>')) throw invalidResponse('INVALID_CONTENT');
+}
+
 function completionMessage(message, streaming, strictDocument) {
   const { content, reasoning } = completionContent(message, streaming ? 'STREAM_EVENT_MALFORMED' : 'INVALID_CONTENT');
-  // Raporun tek belge sözleşmesi dizi birleştirmeyi ve gizli ön ek çıkarmayı kabul etmez.
-  if (strictDocument && (Array.isArray(message.content) || content.trimStart().startsWith('<think>'))) throw invalidResponse('INVALID_CONTENT');
+  if (strictDocument) {
+    // Dizi biçimli içerik de birleştirilmez.
+    if (Array.isArray(message.content)) throw invalidResponse('INVALID_CONTENT');
+    assertDocumentText(content);
+  }
   const think = createLeadingThinkFilter();
   const text = strictDocument ? content : think.push(content) + think.end();
   return { text, ...(reasoning || think.sawThinking ? { reasoningReceived: true } : {}) };
@@ -324,6 +337,23 @@ async function* completionAsStream(completion, limits, toolCalls = null) {
   yield done;
 }
 
+/** Olay dizisini tek yanıta toplar; yarım kalan akış yanıt vermez. Her anlamlı olay `onProgress` ile bildirilir. */
+async function collectCompletion(events, onProgress, strictDocument) {
+  const parts = [];
+  let reasoningReceived = false;
+  for await (const event of events) {
+    onProgress();
+    if (event.type === 'text') parts.push(event.text);
+    else if (event.type === 'reasoning') reasoningReceived = true;
+    else if (event.type === 'done') {
+      const text = parts.join('');
+      if (strictDocument) assertDocumentText(text);
+      return { text, ...(reasoningReceived ? { reasoningReceived } : {}), finishReason: event.finishReason, model: event.model, usage: event.usage };
+    }
+  }
+  throw streamInterrupted('STREAM_TRUNCATED');
+}
+
 /**
  * Sağlayıcıdan bağımsız ileti biçimi → OpenAI uyumlu tel biçimi. Araç çağrısı
  * yapan asistan iletisi `tool_calls`, araç sonucu `role: tool` ve
@@ -390,18 +420,32 @@ export function createOpenAiCompatibleProvider({
   return {
     kind: 'openai-compatible',
 
-    async chatCompletion({ baseUrl, apiKey, model, messages, maxOutputTokens = null, sampling = null, strictDocument = false, signal }) {
+    /**
+     * Tek yanıt. `onProgress` verilirse yanıt sağlayıcıdan akışla istenir ve burada toplanır: uzun belgede bağlantı
+     * sessiz kalmaz (Node'un `fetch` katmanı 5 dakika bayt gelmeyen isteği keser) ve duran üretim, süren üretimden
+     * ayrılır. Sonuç iki yolda da aynı biçimdedir; akışı yok sayıp tek JSON dönen sağlayıcı da kabul edilir.
+     */
+    async chatCompletion({ baseUrl, apiKey, model, messages, maxOutputTokens = null, sampling = null, strictDocument = false, onProgress = null, signal }) {
       const samplingFields = samplingParameters(sampling);
+      const stream = typeof onProgress === 'function';
       const response = await send(`${baseUrl}/chat/completions`, {
         method: 'POST',
-        headers: requestHeaders(apiKey, { json: true }),
-        body: JSON.stringify({ model, messages, stream: false, ...(maxOutputTokens ? { max_tokens: maxOutputTokens } : {}), ...samplingFields })
+        headers: requestHeaders(apiKey, { json: true, ...(stream ? { accept: 'text/event-stream' } : {}) }),
+        body: JSON.stringify({ model, messages, stream, ...(maxOutputTokens ? { max_tokens: maxOutputTokens } : {}), ...samplingFields })
       }, signal);
       if (!response.ok) {
         await discardBody(response);
         throw classifyProviderStatus(response.status, response.headers.get('retry-after'));
       }
-      return parseChatCompletion(await readBoundedJson(response, maxResponseBytes, signal), { strictDocument });
+      const type = mediaType(response);
+      if (!stream || type === 'application/json') return parseChatCompletion(await readBoundedJson(response, maxResponseBytes, signal), { strictDocument });
+      if (type !== 'text/event-stream') {
+        await discardBody(response);
+        throw invalidResponse('STREAM_CONTENT_TYPE');
+      }
+      return collectCompletion(readChatCompletionStream(response.body, {
+        signal, limits: { ...streamLimits, ...DOCUMENT_STREAM_LIMITS }, strictDocument
+      }), onProgress, strictDocument);
     },
 
     /**

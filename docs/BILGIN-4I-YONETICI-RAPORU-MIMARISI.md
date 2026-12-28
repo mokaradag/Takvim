@@ -463,8 +463,9 @@ korur). Hangi modelin "en yetenekli" olduğu ölçülmeden söylenmez.
 - Ürün sahibi, kurumsal nitelendirme tamamlanmadan bu modelin üretimde oluşturma ve düzeltme için
   kullanılmasını onayladı. Bu işletim kararı resmî 4I-B kabulünü tamamlamaz. İkinci modelle karşılaştırma
   gerekmez. Tek yazar mevcut güvenlik, olgu, editoryal kalite ve süre eşiklerine göre ölçülür.
-- Stüdyo oluşturma ve düzeltmede yalnız `report.writer` kullanır. Süre sınırı 240 saniye, çıktı
-  üst sınırı 65.536 belirteçtir. Yönetici model seçmez. Sunucu Stüdyo durumunu, profil eşlemesini,
+- Stüdyo oluşturma ve düzeltmede yalnız `report.writer` kullanır. Yazımın toplam süre sınırı 15 dakikadır;
+  240 saniye boyunca hiç içerik gelmezse çağrı takılmış sayılır ve kesilir. Yerel düzeltme 10 dakikayla sınırlıdır.
+  Çıktı üst sınırı 65.536 belirteçtir. Yönetici model seçmez. Sunucu Stüdyo durumunu, profil eşlemesini,
   kapsamı ve yetkiyi denetler. Açık bir kurulumda yetkili kanıtlar kurum içi uca gönderilebilir.
   Canlı bağlantı, p95 ve kurumsal nitelendirme henüz doğrulanmadı.
 - Kurum daha uygun bir model sunduğunda katalog kimliği ve yetenekleri doğrulanır, tek profilin
@@ -895,7 +896,9 @@ oturumdan yeniden kurulur; kanonik özeti dondurulmuş paketle karşılaştırı
 kapsamdaki yetkili verinin, yetkinin ya da proje bağının değişmesi taslağı geçersiz kılar ve yeniden üretim + yeniden
 inceleme ister. Geçici veritabanı hatası taslağı bozmaz, içerik de döndürmez.
 
-İnceleme bölüm içeriğinin kanonik anahtarına bağlıdır. İçeriği değişen bölümün incelemesi düşer. İnceleme kaydı ve
+İnceleme bölüm içeriğinin kanonik anahtarına bağlıdır. İçeriği değişen bölümün incelemesi düşer; öteki bölümler,
+yalnızca yeri değişenler de içinde, incelenmiş kalır. Metninde andığı tablo ya da şekil numarası başka bir bileşene
+geçen bölüm yeniden incelenir. İnceleme kaydı ve
 onay, belge sürümüyle birlikte güncel inceleme sürümünü (`incelemeSurumu`) doğrular. İnceleme değişikliği belge
 revizyonu oluşturmaz. Onay açık beyanla, bütün bölümler incelenmişken ve güncel kanıt özetine bağlı olarak verilir.
 İçerik değişikliği ya da incelemenin geri alınması onayı düşürür.

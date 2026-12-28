@@ -1,4 +1,4 @@
-import { hasRenderableReportText, layoutHeadingsValid, parseRichTextLayoutId, richTextLayoutPositionValid } from './reportRichText.js';
+import { hasRenderableReportText, layoutHeadingsValid, parseRichTextLayoutId, richTextBlockText, richTextLayoutPositionValid } from './reportRichText.js';
 import { isSnapshotProjectRow, parseIsoTimestampNanos, REPORT_SCOPE_TYPES, roundPercent, snapshotBusinessDay } from './reportRequest.js';
 import { isIsoDay } from '../isoDay.js';
 import {
@@ -1666,6 +1666,31 @@ export function reportCompositionCaptions(composition) {
     }
   }
   return captions;
+}
+
+/** Metinde anılan başlık numaraları: "Tablo 2'de", "Şekil 1 ve 3". Belgenin kendi başlık etiketidir; anlam çıkarılmaz. */
+const CAPTION_MENTION = /(?<!\p{L})(tablo|şekil)\s+(\d+(?:\s*(?:,|-|–|ve|ile|veya|ya da)\s*\d+)*)/gu;
+
+/**
+ * Metninde andığı tablo ya da şekil numarası artık başka bir bileşeni gösteren bölümler. Numara konumdan türediği için
+ * bölümün göndergesi, kendi metni değişmeden de değişebilir.
+ *
+ * @param {object[]} sections - Belgenin bölümleri (kanonik zengin metin).
+ * @param {Map} before - Önceki başlık numaraları (`reportCompositionCaptions`).
+ * @param {Map} after - Yeni başlık numaraları.
+ * @returns {string[]} Etkilenen bölümlerin kimlikleri.
+ */
+export function staleCaptionMentions(sections, before, after) {
+  const targets = (captions) => new Map([...captions].map(([id, { etiket, numara }]) => [`${etiket.toLocaleLowerCase('tr')} ${numara}`, id]));
+  const [previous, next] = [targets(before), targets(after)];
+  return sections.filter((section) => {
+    const text = [
+      ...section.bloklar.map(richTextBlockText), section.one_cikan_tespit,
+      ...(section.bilesenler ?? []).flatMap(({ baslik, kaynak }) => [baslik, kaynak.metin])
+    ].filter(Boolean).join('\n').toLocaleLowerCase('tr');
+    return [...text.matchAll(CAPTION_MENTION)].some(([, label, numbers]) =>
+      numbers.match(/\d+/gu).some((number) => previous.get(`${label} ${number}`) !== next.get(`${label} ${number}`)));
+  }).map(({ kimlik }) => kimlik);
 }
 
 /** Sorun kaydının Türkçe açıklaması; bileşen metnini, göndergeyi ya da ham yükü yansıtmaz. */

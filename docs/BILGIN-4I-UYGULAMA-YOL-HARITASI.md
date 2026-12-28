@@ -646,7 +646,7 @@ dondurulmuş sentetik kanıt paketi kümesi ve nitelendirme/vekil/önizleme ara�
 - **Koşu ayarları.** `MERGEN_ROTA_AI_MODEL_REGISTRY_PATH` tanımlıysa dağıtımdaki harici kaydı, yoksa
   yerleşik kaydı kullanın. Etkin `profiles["report.writer"]` girdisinden `model`, `timeoutMs` ve
   `maxOutputTokens` değerlerini, aynı kimlikli modelden `contextTokens` değerini aşağıdaki komuta aktarın.
-  Yerleşik ve örnek kurum içi kayıtta bunlar sırasıyla `DeepSeek-V4.1-Flash-1214`, `240000`, `65536` ve
+  Yerleşik ve örnek kurum içi kayıtta bunlar sırasıyla `DeepSeek-V4.1-Flash-1214`, `900000`, `65536` ve
   `524288` değerleridir. Yalnız etkin profil bu ayarlara sahipse bu sayıları kullanın.
   [Eksik alanlar ve betik varsayılanları](BILGIN-4I-KIYAS-VE-KABUL-CERCEVESI.md) için koşu araçlarına bakın.
 - **Bekleyen dış ön koşullar:** kurum içi `GET /models` ile DeepSeek kimliğinin doğrulanması ve bu modelle

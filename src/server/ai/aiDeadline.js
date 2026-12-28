@@ -13,6 +13,13 @@ export const AI_DIRECTORY_PREFLIGHT_TIMEOUT_MS = 5000;
 export const AI_VALIDATION_TIMEOUT_MS = 15000;
 
 /**
+ * Uzun belge yazımında (yönetici raporu) sağlayıcının hiç ilerleme bildirmeden durabileceği en uzun süre. Toplam süre
+ * sınırından ayrıdır: süren yazım kesilmez, duran yazım toplam sınır beklenmeden biter. Gizli akıl yürütmeyi bildirmeyen
+ * modeller ve büyük kanıt paketleri için sohbetin ilerleme sınırından geniştir; Node'un 5 dakikalık gövde sınırından kısadır.
+ */
+export const AI_DOCUMENT_STALL_MS = 240000;
+
+/**
  * Ağ geçidi çağrısının uçtan uca üst süresi: rehber denetimi + sıra + rotanın
  * süre sınırı. Yineleme beklemesi rotanın süre sınırının içindedir. Çağrıyı
  * dışarıdan sınırlayan (ör. nitelendirme) bu süreden önce kesmemelidir.

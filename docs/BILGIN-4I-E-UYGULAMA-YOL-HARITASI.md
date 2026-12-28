@@ -777,8 +777,10 @@ verir, belge üreticisi sunar.**
   Sunucu `reorderReportSectionPlan` ile köken bağlı planı aynı kanıt paketine yeniden bağlar. Kompozisyon, kaynak
   notu ("Bölüm düzeni yönetici tarafından belirlenmiştir") ve Word aynı sırayı izler. Akıllı kipte sıra kurumsal
   sıradır ve denetim gösterilmez.
-- **Yaşam döngüsü.** Düzen ve sıra değişikliği maddi değişikliktir: sürüm artar, değişen ya da yeri değişen bölümün
-  incelemesi ve taslağın onayı düşer, revizyon kaydı oluşur. Anlatı değişmediği için yazar beyanları korunur
+- **Yaşam döngüsü.** Düzen ve sıra değişikliği maddi değişikliktir: sürüm artar, taslağın onayı düşer, revizyon kaydı
+  oluşur. İnceleme yalnızca içeriği (anlatısı ya da bileşenleri) değişen bölümde düşer; yalnızca yeri değişen bölüm
+  incelenmiş kalır. Tablo ve şekil numarası konumdan türediği için, metninde "Tablo 2" gibi bir numara anan bölümün
+  incelemesi, o numara başka bir bileşene geçtiğinde de düşer (`staleCaptionMentions`). Anlatı değişmediği için yazar beyanları korunur
   (`richTextNarrativeKey`). Sorun kayıtları kendiliğinden kapanmaz. Ayrı onay mekanizması açılmadı.
 - **Stüdyo.** `StudioComposition.jsx` bileşenleri ProseMirror düzenleyicisinin içinde, üst düzey blok sınırlarındaki
   düzenlenemez yuvalarda (`ers-slot`) React portalıyla çizer. Her kartın tutamağı, ↑/↓ ve "Düzenle" düğmesi vardır.

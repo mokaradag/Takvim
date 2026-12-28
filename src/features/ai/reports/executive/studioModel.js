@@ -137,11 +137,16 @@ export function stageAvailability({ draft = null, generating = false, blocked = 
 
 function hasStudioEdits(draft) {
   return draft.duzen?.duzenlendi || draft.bolumler?.some((section) => section.duzenlendi)
-    || (draft.belge && draft.ozgun && studioPendingSections(draft.belge, draft.ozgun).size > 0);
+    || (draft.belge && draft.ozgun && (studioPendingSections(draft.belge, draft.ozgun).size > 0
+      || draft.belge.bolumler.some(({ kimlik }, index) => draft.ozgun.bolumler[index]?.kimlik !== kimlik)));
 }
 
-/** Aşama göstergesinde tamamlanmış sayılan aşamalar. */
-export function completedStages({ draft = null, stage, invalid = null }) {
+/**
+ * Aşama göstergesinde tamamlanmış sayılan aşamalar. Üretim sürerken gösterge yeni raporundur: önceki taslağın
+ * düzenleme ve inceleme işaretleri gösterilmez.
+ */
+export function completedStages({ draft = null, stage, invalid = null, generating = false }) {
+  if (generating) return new Set(['yapilandir']);
   const done = new Set();
   if (draft) {
     done.add('yapilandir');
@@ -272,15 +277,14 @@ export function limitStudioText(text, max, fallback) {
   return characters.length <= max ? normalized : fallback === undefined ? characters.slice(0, max).join('') : fallback;
 }
 
+/** İçeriği kayıtlı belgeden farklı bölümler. Yalnızca yeri değişen bölüm bunlardan değildir: incelemesi geçerli kalır. */
 export function studioPendingSections(doc, savedDoc) {
   if (doc === savedDoc) return new Set();
   const savedSections = new Map((savedDoc?.bolumler ?? []).map((section) => [section.kimlik, section]));
-  // 4I-E4A: yeri değişen bölüm de kaydedilmemiş değişikliktir.
-  return new Set(doc.bolumler.filter((section, index) => {
+  return new Set(doc.bolumler.filter((section) => {
     const saved = savedSections.get(section.kimlik);
     const highlight = section.one_cikan_tespit?.normalize('NFC').trim() || null;
-    return saved && (richTextSectionKey(saved) !== richTextSectionKey({ ...section, one_cikan_tespit: highlight })
-      || savedDoc.bolumler[index]?.kimlik !== section.kimlik);
+    return saved && richTextSectionKey(saved) !== richTextSectionKey({ ...section, one_cikan_tespit: highlight });
   }).map(({ kimlik }) => kimlik));
 }
 

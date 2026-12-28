@@ -1636,6 +1636,74 @@ test('son üretim olayı kaybolursa bulunan yeni taslak ikinci bir yazım çağr
   });
 });
 
+test('yeniden üretim yalnızca kendi evrelerini gösterir: hızlı iptal, yineleme ve geç gelen olay öncekini karıştırmaz', async (t) => {
+  await withStudioStack({}, async ({ deps }) => {
+    const options = await loadStudioOptions({ deps });
+    let current = await generateStudioDraft({ deps, body: { yapilandirma: REPORT_CONFIG } });
+    current = await readStudioDraft({ draftId: current.kimlik, deps });
+    const reviewed = await saveStudioDraft({ draftId: current.kimlik, deps, body: { surum: current.surum, incelemeSurumu: current.incelemeSurumu,
+      inceleme: current.belge.bolumler.map(({ kimlik }) => ({ bolum: kimlik, incelendi: true })) } });
+    await approveStudioDraft({ draftId: current.kimlik, deps, body: { surum: reviewed.surum, incelemeSurumu: reviewed.incelemeSurumu, beyan: true } });
+    const encoder = new TextEncoder();
+    const runs = [];
+    const studio = studioClient(t, 'yeniden-uretim-evreleri', async (url, init = {}) => {
+      if (url.endsWith('/options')) return Response.json(options);
+      if (url.endsWith('/drafts') && init.method === 'POST') {
+        const run = {};
+        const body = new ReadableStream({ start(controller) { run.controller = controller; } });
+        // Tarayıcı iptalde okumayı bitirir; bu çalıştırmada bekleyen okuma boş bir yaşam işaretiyle uyandırılır.
+        init.signal.addEventListener('abort', () => run.controller.enqueue(encoder.encode(': iptal\n\n')), { once: true });
+        run.stage = async (asama, durum) => {
+          run.controller.enqueue(encoder.encode(`event: asama\ndata: ${JSON.stringify({ asama, durum })}\n\n`));
+          await setImmediate();
+        };
+        runs.push(run);
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      }
+      if (url.endsWith('/drafts')) return Response.json({ taslaklar: [{ kimlik: current.kimlik }] });
+      return Response.json({ taslak: await readStudioDraft({ draftId: current.kimlik, deps }) });
+    });
+    await setImmediate();
+    const stages = () => studio.get('generation').generation.stages;
+    const done = () => [...studio.get('done').done].sort();
+    const cancel = () => studio.get('onCancel').onCancel();
+    studio.select('yapilandir');
+    assert.deepEqual(done(), ['duzenle', 'incele', 'olustur'], 'onaylı taslağın adımları tamamlanmıştır');
+
+    const first = studio.get('onGenerate').onGenerate();
+    await setImmediate();
+    assert.equal(studio.stage(), 'olustur');
+    assert.deepEqual(done(), ['yapilandir'], 'yeni üretim önceki raporun adımlarını göstermez');
+    assert.deepEqual(stages(), {});
+    for (const [asama, durum] of [['yapilandirma', 'tamamlandi'], ['kanit', 'tamamlandi'], ['plan', 'tamamlandi'], ['yazim', 'basladi']]) {
+      await runs[0].stage(asama, durum);
+    }
+    assert.deepEqual(stages(), { yapilandirma: 'tamamlandi', kanit: 'tamamlandi', plan: 'tamamlandi', yazim: 'basladi' });
+    cancel();
+    // İptalle aynı anda gelen son evre işlenmez.
+    await runs[0].stage('taslak', 'basladi').catch(() => {});
+    await first;
+    assert.equal(studio.stage(), 'duzenle');
+    assert.deepEqual(done(), ['incele', 'olustur', 'yapilandir'], 'iptalden sonra gösterge korunan taslağa döner');
+
+    for (let index = 1; index <= 2; index += 1) {
+      studio.select('yapilandir');
+      const next = studio.get('onGenerate').onGenerate();
+      await setImmediate();
+      assert.deepEqual(stages(), {}, `${index}. yineleme boş başlar`);
+      assert.deepEqual(done(), ['yapilandir']);
+      await runs[0].stage('yazim', 'tamamlandi').catch(() => {});
+      assert.deepEqual(stages(), {}, 'ilk üretimin geç gelen evresi yeni göstergeye yazılmaz');
+      await runs[index].stage('yapilandirma', 'basladi');
+      assert.deepEqual(stages(), { yapilandirma: 'basladi' });
+      cancel();
+      await next;
+    }
+    assert.equal(runs.length, 3);
+    assert.equal(studio.get('onDocChange').draft.durum, 'onaylandi', 'iptal edilen üretimler onaylı taslağı değiştirmez');
+  });
+});
+
 test('varsayılan dönem aynı İstanbul tarih aralığına çözüldüğünde kaydedilen döneme eşittir', () => {
   const now = new Date('2026-12-02T12:00:00Z');
   const later = new Date('2027-01-04T12:00:00Z');

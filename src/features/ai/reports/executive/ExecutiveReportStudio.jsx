@@ -1242,6 +1242,8 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
         rememberedGeneration = { owner, id, expiresAt: performance.now() + 60 * 60 * 1000 };
       },
       onStage: ({ asama, durum }) => {
+        // Evre yalnızca kendi üretiminin göstergesine yazılır; yerine yenisi başlayan üretiminki atılır.
+        if (generationRef.current !== generationRun) return;
         setGeneration((current) => current && ({ ...current, stages: { ...current.stages, [asama]: durum } }));
       }
     });
@@ -1889,7 +1891,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     && sources.oturum === draft.kaynaklar.oturum && !sources.dogrulandi;
   const availability = stageAvailability({ draft, generating: Boolean(generation), restoring,
     blocked: Boolean(withdrawing || sources.yukleniyor || verifyingDraftSources || (invalid && invalid.kind !== 'evidence')), readOnly });
-  const done = completedStages({ draft, stage, invalid });
+  const done = completedStages({ draft, stage, invalid, generating: Boolean(generation) });
   const status = draftStatus({ draft, doc, savedDoc: savedDocRef.current, invalid, generating: Boolean(generation), dirtyConfig });
 
   const goTo = useCallback((next, origin) => {

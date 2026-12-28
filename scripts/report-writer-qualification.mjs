@@ -330,7 +330,9 @@ async function callOnPrem(request, config, model, effectiveOutputTokens, samplin
   const provider = createOpenAiCompatibleProvider({});
   const completion = await provider.chatCompletion({
     baseUrl: config.baseUrl, apiKey: config.apiKey, model, messages: request.messages,
-    maxOutputTokens: effectiveOutputTokens, sampling, strictDocument: true, signal: AbortSignal.timeout(requestTimeoutMs)
+    maxOutputTokens: effectiveOutputTokens, sampling, strictDocument: true, signal: AbortSignal.timeout(requestTimeoutMs),
+    // Üretimdeki yazar çağrısıyla aynı yol: yanıt akışla toplanır.
+    onProgress: () => {}
   });
   return completion;
 }
