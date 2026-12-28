@@ -130,7 +130,9 @@ export function useConversationFollow({ conversationKey, turnCount, growth, wait
   };
 
   const onKeyDown = (event) => {
-    if (isUpKey(event) && !event.defaultPrevented) leave(event.target);
+    if (event.defaultPrevented) return;
+    if (isUpKey(event)) leave(event.target);
+    else if (['PageDown', 'ArrowDown', 'End', ' '].includes(event.key)) placeRef.current.gliding = false;
   };
 
   const jump = () => {
@@ -140,5 +142,5 @@ export function useConversationFollow({ conversationKey, turnCount, growth, wait
     toEnd(!reducedMotion);
   };
 
-  return { scrollRef, following, jump, handlers: { onScroll, onWheel, onTouchStart, onTouchMove, onKeyDown, onPointerDownCapture: onUse, onKeyDownCapture: onUse } };
+  return { scrollRef, following, jump, handlers: { onScroll, onFocus: () => { placeRef.current.gliding = false; }, onWheel, onTouchStart, onTouchMove, onKeyDown, onPointerDownCapture: onUse, onKeyDownCapture: onUse } };
 }

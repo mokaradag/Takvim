@@ -12,7 +12,7 @@ import { Icons } from './icons';
 
 /** `presets`: gösterilecek hazır seçimler; verilmezse hepsi. */
 export function DateFilterableTH({ label, title, align, sortKey, firstSort, onSort, filter, onFilter, style, presets }) {
-  const { open, mounted, toggle, close } = useColumnFilterState();
+  const { open, mounted, toggle, close } = useColumnFilterState(filter);
   const anchorRef = useRef(null);
   const active = !!filter;
 
@@ -98,7 +98,6 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
     };
   }, [anchor, closeAndRestoreFocus]);
 
-  if (!anchor) return null;
 
   const clear = () => {
     setPreset('');
@@ -126,7 +125,8 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
   return ReactDOM.createPortal(
     <div
       ref={ref}
-      className="col-filter-pop date-column-filter-pop"
+      hidden={!anchor}
+      className={anchor ? 'col-filter-pop date-column-filter-pop' : undefined}
       data-modal-owner={anchor?.closest('[data-focus-scope]')?.getAttribute('data-focus-scope')}
       // `?? undefined`: sıfır GEÇERLİ bir sınırdır, "sınır yok" demek değildir.
       style={{

@@ -36,10 +36,10 @@ export function AssistantMark({ size = 20, working = false, className = '' }) {
     else settle('idle');
   }, [working]);
   useEffect(() => {
-    if (phase !== 'finishing') return undefined;
+    if (phase !== 'finishing' && phase !== 'done') return undefined;
     const mark = node.current;
     const cancel = (event) => {
-      if (event.animationName === STEP_ANIMATION) settle('idle');
+      if (event.animationName === STEP_ANIMATION || (phase === 'done' && event.animationName === 'assistant-mark-grow')) settle('idle');
     };
     mark?.addEventListener('animationcancel', cancel);
     return () => mark?.removeEventListener('animationcancel', cancel);
@@ -71,7 +71,8 @@ export function AssistantMark({ size = 20, working = false, className = '' }) {
               className={`assistant-mark-facet${index ? '' : ' is-node'}`}
               style={{ '--i': index, '--tone': TONES[(index + turn) % STONE_SIDES], '--x': `${dx}px`, '--y': `${dy}px`, '--cx': `${x}px`, '--cy': `${y}px` }}
             >
-              <path d={path} />
+              <path d={path} onAnimationEnd={phase === 'done' && index === facets.length - 1
+                ? event => { if (event.animationName === 'assistant-mark-grow') settle('idle'); } : undefined} />
               {state !== 'idle' && <circle cx={x} cy={y} r={nodeRadius} />}
             </g>
           ))}

@@ -298,7 +298,126 @@ test('ortak proje ölçüsündeki çelişki yanıtı engeller, istenmeyen gecikm
     bolum('R1', 'tasks.open', ilk, metrics), bolum('R2', 'tasks.done', group, metrics)
   ], BUGUN);
   assert.ok(uyumlu(son));
+  assert.equal(uyumlu({ ...son, open: 8, done: 19 }), false);
+  const a = bolum('R1', 'tasks.open', ilk);
+  const b = bolum('R2', 'tasks.done', { ...son, key: 'P3' });
+  a.entries[0].payload.data.totals = { open: 51 };
+  b.entries[0].payload.data.totals = { open: 50 };
+  assert.equal(consistentGroupMeasures([a, b], BUGUN), false);
   assert.ok(uyumlu(son, ['tasks.open', 'tasks.done']));
   assert.equal(uyumlu(son, ['tasks.overdue']), false);
   assert.equal(uyumlu({ ...son, open: 8, done: 19 }, ['tasks.open', 'tasks.done']), false);
+});
+
+test('portföy ve iş yükü sıralamaları aynı kimliğin değişen ölçüsünü yakalar', async () => {
+  const { consistentGroupMeasures } = await import('../src/server/ai/assistant/groundedAnswer.js');
+  for (const [tool, collection, row] of [
+    ['rota_portfolio_summary', 'projects', n => ({ projectId: 'p1', tasks: { open: n } })],
+    ['rota_workload_summary', 'people', n => ({ sicil: 123, openTasks: n })]
+  ]) {
+    const bolum = (id, metric, n) => ({ request: { metrics: [metric], rank: { metric } }, verdict: { citedIds: [id] },
+      entries: [{ tool, id, args: {}, payload: { data: { [collection]: [row(n)] } } }] });
+    const a = bolum('R1', 'tasks.open', 12);
+    assert.ok(consistentGroupMeasures([a, bolum('R2', 'tasks.overdue', 12)], BUGUN));
+    assert.equal(consistentGroupMeasures([a, bolum('R2', 'tasks.overdue', 8)], BUGUN), false);
+  }
+});
+
+test('adaş ayrımı aynı turda kimliğe bağlıdır, kısaltma son ekten sonra da görünür', async () => {
+  const { distinguishLabels } = await import('../src/server/ai/tools/rota/taskTools.js');
+  const { trackResultText } = await import('../src/server/ai/tools/toolResultText.js');
+  const aliases = new Map();
+  const ad = 'Deniz Ölçüm';
+  const ilk = [{ key: 'sicil:1', label: ad }, { key: 'sicil:2', label: ad.normalize('NFD') }];
+  distinguishLabels(ilk, 'label', 'key', aliases, 'assignee');
+  const sonra = [2, 3].map(sicil => ({ sicil, name: ad }));
+  distinguishLabels(sonra, 'name', 'sicil', aliases, 'assignee');
+  assert.notEqual(ilk[0].label, sonra[0].name);
+  assert.equal(ilk[1].label.normalize('NFC'), sonra[0].name.normalize('NFC'));
+  assert.match(sonra[1].name, / · 3$/);
+  const guncel = [{ sicil: 3, name: 'Yeni Ad' }];
+  distinguishLabels(guncel, 'name', 'sicil', aliases, 'assignee');
+  assert.equal(guncel[0].name, 'Yeni Ad · 3');
+  const result = await trackResultText(() => {
+    const data = { people: [1, 2].map(sicil => ({ sicil, name: ad.repeat(20) })) };
+    distinguishLabels(data.people, 'name', 'sicil');
+    return { data };
+  });
+  assert.ok(result.truncated && result.data.textClipped);
+});
+
+test('kesin toplamı bilinmeyen baş sıfır yazılmaz, eksik dönem ve plan saati yönleri açıklanır', () => {
+  const part = { collection: 'data.mostConnected', population: null, total: 3, shown: 1, qualified: true };
+  assert.doesNotMatch(shownPartSentence(part), /Toplam 0/);
+  assert.doesNotMatch(shownPartSentence(part, { locale: 'en' }), /0 tasks|, \./);
+  assert.match(shownPartSentence({ ...part, collection: 'data.groups', population: 3, qualified: false, undated: true }), /Tarihi eksik/);
+  for (const order of ['asc', 'desc']) {
+    const hours = { ...part, collection: 'data.people', population: 5, hours: true, sortedBy: { metric: 'tasks.plannedHours', order } };
+    assert.match(shownPartSentence(hours), order === 'asc' ? /en az/ : /en çok/);
+    assert.match(shownPartSentence(hours, { locale: 'en' }), order === 'asc' ? /fewest/ : /most/);
+  }
+});
+
+test('tek satırlı oran sıralamasında projenin adı ve oranı birlikte söylenir', async t => {
+  const { answer } = await sor(t, sira('rota_portfolio_summary', 'projects', 'tasks.completionRatePercent', { ad: 'project.name', limit: 1 }));
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  assert.match(answer.content, /BGS Şube Çalışmaları.*%47/);
+});
+
+test('yalnız alan verisi sığmayan kısmi kanıtta geçmiş yanıt doğrulanamadığını bildirir', async t => {
+  const seed = yogunVeri({ kisi: 0, takim: 430, kimlik: () => randomUUID() });
+  const { stack, done, answer } = await sor(t, { request: { operation: 'value', metrics: ['tasks.total'], population: { tool: TASK_SEARCH },
+    filters: { assignee: 'me', status: ['todo', 'in_progress'] } } }, { sicil: P.SELIN, seed });
+  const saved = JSON.parse(stack.db.aiMessageEvidence[0].EvidenceJson);
+  assert.equal(saved.dataOmitted, 'size');
+  assert.equal(saved.dataDeflated, undefined);
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  assert.match(answer.content, /geçmişten yeniden doğrulanamayabilir/);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(`${BUGUN}T10:00:00Z`) });
+  const onceki = (await loadAssistantConversation(done.conversation.id)).body.messages.at(-1);
+  assert.equal(onceki.finishReason, 'unavailable');
+  assert.deepEqual(onceki.evidence || [], []);
+});
+
+test('kesik ilerleme sıralamasında aynı projedeki aynı başlıklı görevler ayrılır', async t => {
+  const seed = yogunVeri({ proje: 0, takim: 40 });
+  const gorevler = seed.tasks.filter(row => row.Title.startsWith('Yoğun iş 0-'));
+  for (const [i, row] of gorevler.entries()) Object.assign(row, { ProjectId: gorevler[0].ProjectId, Title: 'Haftalık kontrol', Progress: i === 0 ? 90 : 80, Status: 'in_progress' });
+  const { answer } = await sor(t, sira(TASK_SEARCH, 'tasks', 'task.progressPercent', { ad: 'task.title', limit: 2, filters: { status: ['in_progress'] } }), { seed });
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  assert.ok(new Set(answer.content.match(/Haftalık kontrol · \d+/g)).size >= 2, answer.content);
+});
+
+test('kesik gerçekleşen başlangıç sıralaması yalnız tarihi bilinen görevlerle sınırlanır', async t => {
+  const seed = yogunVeri({ takim: 50 });
+  const gorevler = seed.tasks.filter(row => row.Title.startsWith('Yoğun iş 0-'));
+  for (const [i, row] of gorevler.entries()) Object.assign(row, { ActualStart: i < 2 ? gun(-i - 1) : null, Status: 'in_progress' });
+  const { answer } = await sor(t, sira(TASK_SEARCH, 'tasks', 'task.actualStart', { ad: 'task.title', limit: 1, filters: { status: ['in_progress'] } }), { seed });
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  assert.match(answer.content, /Ölçüsü belirli/);
+});
+
+test('tarihsiz tamamlanmış işler ay sıralamasının kesinliğini sınırlar', async t => {
+  const seed = yogunVeri({ takim: 9 });
+  seed.tasks.filter(row => row.Title.startsWith('Yoğun iş 3-')).forEach((row, i) => { row.ActualFinish = i < 3 ? '2026-10-05' : i < 5 ? '2026-11-05' : null; });
+  const { answer } = await sor(t, sira('rota_task_analytics', 'groups', 'tasks.done', { limit: 1, population: { groupBy: 'date_month' },
+    filters: { status: ['done'], dateField: 'actualFinish', dateFrom: '2026-10-01', dateTo: '2026-11-30' } }), { seed });
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  assert.match(answer.content, /Tarihi eksik görevler/);
+});
+
+test('kodsuz adaş projeler tam kapsamda sayfalama öncesi ayrılır', async t => {
+  const seed = yogunVeri({ proje: 40 });
+  for (const row of seed.projects) Object.assign(row, { ProjectCode: null, ProjectName: 'Ortak Proje' });
+  const { answer } = await sor(t, sira('rota_portfolio_summary', 'projects', 'tasks.done', { ad: 'project.name', limit: 2 }), { seed });
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  assert.ok(new Set(answer.content.match(/Ortak Proje · \d+/g)).size >= 2, answer.content);
+});
+
+test('varsayılan iş yükü sırası aynı adlı kişileri ilk sayfada ayırır', async t => {
+  const seed = yogunVeri({ kisi: 35 });
+  for (const row of seed.people) row.DisplayName = 'Deniz Adaş';
+  const { answer } = await sor(t, sira('rota_workload_summary', 'people', 'tasks.open', KISILER), { seed });
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  assert.ok(new Set(answer.content.match(/Deniz Adaş · \d+/g)).size >= 2, answer.content);
 });

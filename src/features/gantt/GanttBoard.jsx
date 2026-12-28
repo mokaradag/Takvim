@@ -1,7 +1,8 @@
 'use client';
-import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ActionMenu, AnchoredPopover } from '../../components/AnchoredPopover.jsx';
 import { ActionNotice } from '../../components/ActionNotice.jsx';
+import { PopoversSuspended } from '../../hooks/useModalFocusTrap.js';
 import { ColumnFilter } from '../../components/ui-extras';
 import { Icons } from '../../components/icons';
 import { usePersonLookup } from '../../components/PeopleDirectoryContext.jsx';
@@ -120,6 +121,9 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
   const [filters, setFilters] = useState(createGanttColumnFilters);
   const [sort, setSort] = useState({ key: null, dir: 'asc' });
   const [openFilter, setOpenFilter] = useState(null);
+  const suspended = useContext(PopoversSuspended);
+  if (suspended && openFilter?.anchor) setOpenFilter({ ...openFilter, anchor: null, value: filters[openFilter.column.key] });
+  if (openFilter && !openFilter.anchor && openFilter.value !== filters[openFilter.column.key]) setOpenFilter(null);
   const [zoom, setZoom] = useState(DEFAULT_GANTT_ZOOM);
   const [chosenGrouping, setGrouping] = useState(null);
   // Süzgeç açıkken ayrı bir küme tutulur: eşleşen görev kapalı dalda gizli kalmaz.
@@ -471,10 +475,10 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
               >
                 <GanttHead
                   chart={chart} dayRange={dayRange} todayIndex={todayIndex} sort={sort} filters={filters} selection={draft?.id === selected?.id && draft ? { ...selected, ...draft.change } : selected}
-                  openColumn={openFilter?.column.key} allClosed={allClosed}
+                  openColumn={openFilter?.anchor ? openFilter.column.key : null} allClosed={allClosed}
                   onFoldAll={() => setClosed(allClosed ? new Set() : new Set(branchIds(outline)))}
                   onSort={(key, dir) => setSort({ key, dir })}
-                  onOpenColumn={(key, anchor) => setOpenFilter((current) => (current?.column.key === key ? null : { anchor, column: key === NAME_COLUMN.key ? NAME_COLUMN : columns.find((column) => column.key === key) }))}
+                  onOpenColumn={(key, anchor) => setOpenFilter((current) => (current?.anchor && current.column.key === key ? null : { anchor, column: key === NAME_COLUMN.key ? NAME_COLUMN : columns.find((column) => column.key === key) }))}
                 />
                 <div className="gantt-body" role="rowgroup" style={{ height, paddingTop: before }}>
                   <div className="gantt-back" aria-hidden="true" style={{ left: tableWidth, width: axis.width, height }}>

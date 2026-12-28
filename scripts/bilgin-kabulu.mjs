@@ -511,7 +511,7 @@ async function izlemeKorunur(page, paragraf) {
 }
 
 /** Word dosyası tarayıcıda iner, PDF kopyası yazdırma penceresine hazırlanır; ikisi de istek göndermez ve iz bırakmaz. */
-async function disaAktarim(page) {
+async function disaAktarim(page, sutun = 0) {
   const ac = () => panel(page).getByRole('button', { name: 'Konuşmayı dışa aktar', exact: true }).click();
   const secenek = (ad) => page.locator('.rota-assistant-export').getByRole('button', { name: ad });
   await page.evaluate(() => { window.__istekler.length = 0; window.__yazdirma = 0; window.print = () => { window.__yazdirma += 1; }; });
@@ -529,6 +529,15 @@ async function disaAktarim(page) {
   const grafik = kopya.locator('figure');
   assert.ok(await grafik.isVisible(), 'Grafik yazdırma düzeninde görünür kalmalı.');
   assert.equal(await grafik.evaluate(node => node.getAnimations({ subtree: true }).length), 0);
+  if (sutun) {
+    const satirlar = grafik.locator('.assistant-chart-bars > li');
+    assert.equal(await satirlar.count(), sutun);
+    assert.ok(await satirlar.evaluateAll(rows => rows.every(row => {
+      const alan = row.closest('figure').getBoundingClientRect();
+      const kutu = row.getBoundingClientRect();
+      return kutu.width > 0 && kutu.left >= alan.left - 1 && kutu.right <= alan.right + 1;
+    })), 'Bütün sütunlar baskı alanına sığmalı.');
+  }
   const pdf = await page.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true });
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   await page.emulateMedia({ media: 'screen' });
@@ -598,6 +607,12 @@ export async function bilginDavranisi(page) {
   assert.equal(await sonYanit(page).locator('figure').count(), 1);
   assert.doesNotMatch(await sonYanit(page).innerText(), /rota-chart|\{"version"/u);
   await disaAktarim(page);
+  await yeniKonusma(page);
+  const genis = grafik({ type: 'stackedColumn', title: 'Haftalık durum', series: ['Açık', 'Biten'],
+    items: seriler(...dizi(10, i => [`Hafta ${i + 1}`, 20, i + 1])) });
+  await sor(page, 'Haftalık durum', [kabul, { metin: genis + '\n\n' + TABLOLAR }, bitti]);
+  await bitsin(page);
+  await disaAktarim(page, 10);
 
   // Konuşma değişince geç gelen yanıt başka konuşmaya yazılmaz; dönünce kendi yerindedir.
   await yeniKonusma(page);
@@ -639,4 +654,38 @@ export async function bilginDavranisi(page) {
   await sor(page, 'Bozuk olay', [kabul, { ham: 'event: delta\ndata: {bozuk\n\n' }]);
   await sonYanit(page).getByText('Yanıtın sonucu kontrol ediliyor').waitFor();
   assert.doesNotMatch(await sonYanit(page).innerText(), /bozuk/u);
+}
+
+/** Portallı çalışma alanı ile Bilgin arasında klavye odağı etkin görünümde kalır. */
+export async function bilginPlanGecisi(page) {
+  await sentetikBilgin(page);
+  if (await page.locator('.calendar-view').count()) {
+    await bilginiAc(page);
+    await page.getByRole('button', { name: 'Tarihe git', exact: true }).press('Enter');
+    const tarih = page.locator('.calendar-jump-popover input').first();
+    await tarih.focus();
+    await page.setViewportSize({ width: 720, height: 800 });
+    await tarih.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.activeElement.closest('.rota-assistant'));
+  } else {
+    await page.locator('.plan-toolbar').getByRole('button', { name: 'Görünüm', exact: true }).press('Enter');
+    await page.locator('.gantt-menu').waitFor();
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.locator('.cmd-input').fill('Plan hakkında');
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await page.waitForFunction(() => document.activeElement.matches('.rota-assistant-input') && document.activeElement.value === 'Plan hakkında');
+    await page.keyboard.press('Tab');
+    assert.ok(await panel(page).evaluate(el => el.contains(document.activeElement)));
+    assert.equal(await page.locator('.gantt-menu:visible').count(), 0);
+    assert.equal(await turSayisi(page), 0);
+  }
+  await konusmaAc(page, 0);
+  const kaynak = page.locator('.assistant-md-cite').first();
+  await kaynak.press('Enter');
+  await page.waitForFunction(() => document.activeElement.closest('.ice-card.is-source'));
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.locator('.cmd-input').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.cmd-panel').waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement === document.querySelector('.assistant-md-cite'));
 }

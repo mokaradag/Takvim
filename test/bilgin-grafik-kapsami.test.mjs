@@ -439,3 +439,13 @@ test('açık görev kırılımı gecikmiş işlerin sayısını iki kez toplamaz
   const rows = result.evidence.find(item => item.tool === 'rota_portfolio_summary').data.projects;
   assert.deepEqual(chart.items.map(item => item.values), rows.map(row => [row.tasks.overdue, row.tasks.open - row.tasks.overdue]));
 });
+
+test('proje gruplarında açık ve gecikmiş işler yığılmış sütun olarak doğrulanır', async t => {
+  const { ask } = phase4eConversation(t);
+  const result = await ask(turn({ request: groups('project', ['tasks.open', 'tasks.overdue']), chart: 'stackedColumn' }));
+  const [chart] = chartsOf(result);
+  assert.equal(chart?.type, 'stackedColumn', result.answer.content);
+  assert.doesNotMatch(result.answer.content, /bu veri yok/);
+  const rows = result.evidence.find(item => item.tool === 'rota_task_analytics').data.groups;
+  assert.deepEqual(chart.items.map(item => item.values), rows.map(row => [row.overdue, row.open - row.overdue]));
+});

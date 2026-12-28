@@ -117,7 +117,8 @@ function groupedByAge(items, now) {
   const titles = new Map();
   const groups = [];
   items.forEach((item, index) => {
-    titles.set(item.title, (titles.get(item.title) || 0) + 1);
+    const title = item.title?.normalize('NFC');
+    titles.set(title, (titles.get(title) || 0) + 1);
     const label = conversationAge(item.updatedAt, now);
     if (groups.at(-1)?.label !== label) groups.push({ label, rows: [] });
     groups.at(-1).rows.push([item, index]);
@@ -192,7 +193,7 @@ export function AssistantConversationList({
                 <ConversationRow
                   key={item.id}
                   item={item}
-                  duplicate={titles.get(item.title) > 1 && `${new Date(item.updatedAt).toLocaleString('tr-TR')} · ${index + 1}`}
+                  duplicate={titles.get(item.title?.normalize('NFC')) > 1 && `${new Date(item.updatedAt).toLocaleString('tr-TR')} · ${index + 1}`}
                   openRef={(node) => {
                     if (node) openButtons.current.set(item.id, node);
                     else openButtons.current.delete(item.id);

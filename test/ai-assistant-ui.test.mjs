@@ -3312,6 +3312,12 @@ test('komut paleti altındaki, arka plandaki veya ekran dışındaki yanıt okun
   PopoversSuspended._currentValue = false;
   panel.render();
   const eskiGozlem = goster;
+  const gecmis = openHistory(panel);
+  eskiGozlem(100);
+  assert.ok(state().unread[CONVERSATION_A]);
+  assert.ok(gecmis);
+  findElement(panel.output, node => node.props?.className === 'rota-assistant-title').props.onClick();
+  panel.render();
   PopoversSuspended._currentValue = true;
   panel.render();
   eskiGozlem(100);
@@ -3329,4 +3335,97 @@ test('komut paleti altındaki, arka plandaki veya ekran dışındaki yanıt okun
   assert.deepEqual(state().unread, {});
   panel.unmount();
   controller.dispose();
+});
+
+for (const durum of ['bekleme', 'ağ hatası', 'silinme']) test('geçmişe dönerken konuşmanın taslak sahipliği korunur, yalnız silinen ayrılır • ' + durum, async () => {
+  const { controller, api } = await readyController();
+  await controller.openConversation(CONVERSATION_A);
+  const panel = mountComponent(RotaAssistantPanel, { assistant: { controller, open: true, actual: true, launcherRef: { current: null }, close() {} } });
+  const composer = () => findElement(panel.output, node => node.type === AssistantComposer).props;
+  const ac = async id => { openHistory(panel).props.onOpen(id); await drain(); panel.render(); };
+  composer().onChange('A sorusu'); panel.render();
+  await ac(CONVERSATION_B);
+  composer().onChange('B sorusu'); panel.render();
+  const load = api.loadAssistantConversationRequest;
+  let bitir;
+  api.loadAssistantConversationRequest = () => new Promise(resolve => { bitir = resolve; });
+  await ac(CONVERSATION_A);
+  api.loadAssistantConversationRequest = load;
+  if (durum !== 'bekleme') {
+    bitir({ ok: false, code: durum === 'silinme' ? 'NOT_FOUND' : 'NETWORK_ERROR' });
+    await drain(); panel.render();
+  }
+  await ac(CONVERSATION_B);
+  if (durum === 'bekleme') { bitir({ ok: false, code: 'NOT_FOUND' }); await drain(); panel.render(); }
+  assert.equal(composer().value, 'B sorusu');
+  if (durum === 'silinme') {
+    findElement(panel.output, node => node.props?.title === 'Yeni konuşma').props.onClick(); panel.render();
+    findElement(panel.output, node => node.props?.children === 'İletiyi geri al').props.onClick(); panel.render();
+  } else await ac(CONVERSATION_A);
+  assert.equal(composer().value, 'A sorusu');
+  assert.equal(api.turns.length, 0);
+  panel.unmount(); controller.dispose();
+});
+
+test('yenileme sırasında ayrılan palet sorusu geçmişe geçişte iki taslağın yanında korunur', async () => {
+  const { controller, api } = await readyController();
+  await controller.openConversation(CONVERSATION_A);
+  const assistant = { controller, open: true, actual: true, launcherRef: { current: null }, close() {} };
+  const panel = mountComponent(RotaAssistantPanel, { assistant });
+  const composer = () => findElement(panel.output, node => node.type === AssistantComposer).props;
+  const yeni = () => { findElement(panel.output, node => node.props?.title === 'Yeni konuşma').props.onClick(); panel.render(); };
+  composer().onChange('A'); panel.render(); yeni();
+  composer().onChange('Bağımsız'); panel.render();
+  let bitir;
+  api.loadAssistantReadinessRequest = () => new Promise(resolve => { bitir = resolve; });
+  const pending = controller.activate({ refresh: true });
+  let alindi = 0;
+  const aktar = { ...assistant, requestedDraft: 'Palet', onDraftTaken() { alindi++; } };
+  panel.render({ assistant: aktar });
+  panel.render({ assistant: { ...aktar, open: false } });
+  bitir({ ok: true, assistant: READINESS }); await pending;
+  panel.render({ assistant });
+  assert.equal(alindi, 1);
+  openHistory(panel).props.onOpen(CONVERSATION_A); await drain(); panel.render();
+  assert.equal(composer().value, 'A');
+  yeni();
+  assert.equal(composer().value, 'Bağımsız');
+  findElement(panel.output, node => node.props?.children === 'İletiyi geri al').props.onClick(); panel.render();
+  assert.equal(composer().value, 'Palet\n\nBağımsız');
+  assert.equal(api.turns.length, 0);
+  panel.unmount(); controller.dispose();
+});
+
+test('silme beklerken kapatılan reddedilmiş metin başka konuşmadan geri getirilemez', async () => {
+  const { controller, api } = await readyController();
+  await controller.openConversation(CONVERSATION_A);
+  const assistant = { controller, open: true, actual: true, launcherRef: { current: null }, close() {} };
+  const panel = mountComponent(RotaAssistantPanel, { assistant });
+  const composer = () => findElement(panel.output, node => node.type === AssistantComposer).props;
+  controller.send('Kapatılan soru'); panel.render();
+  composer().onChange('Kalan'); panel.render();
+  api.turns[0].resolve({ ok: false, phase: 'request', code: 'AI_CONFIGURATION_ERROR', reason: 'MODE_UNAVAILABLE' });
+  await drain(); panel.render();
+  let bitir;
+  api.deleteAssistantConversationRequest = () => new Promise(resolve => { bitir = resolve; });
+  const history = openHistory(panel);
+  const pending = history.props.onDelete(CONVERSATION_A);
+  panel.render();
+  findElement(panel.output, node => node.props?.children === 'Kapat' && node.props.className === 'btn ghost sm').props.onClick();
+  panel.render();
+  history.props.onOpen(CONVERSATION_B); await drain(); panel.render();
+  bitir({ ok: true, deleted: true }); await pending; panel.render();
+  findElement(panel.output, node => node.props?.title === 'Yeni konuşma').props.onClick(); panel.render();
+  findElement(panel.output, node => node.props?.children === 'İletiyi geri al').props.onClick(); panel.render();
+  assert.equal(composer().value, 'Kalan');
+  panel.unmount(); controller.dispose();
+});
+
+test('gerçek kaynak olmayan atıf görünümü bağlantının içinde düz metindir', async () => {
+  const { renderInline } = await import('../src/features/ai/assistant/AssistantInline.jsx');
+  const link = { type: 'link', href: 'https://ornek.test/', children: [{ type: 'text', value: 'Protokol ' }, { type: 'cite', id: 'R1' }] };
+  const [plain] = renderInline([link]);
+  assert.equal(plain.type, 'a');
+  assert.equal(textOf(plain), 'Protokol 【R1】');
+  assert.equal(renderInline([link], 'i', new Set(['R1']))[0].type, 'span');
 });

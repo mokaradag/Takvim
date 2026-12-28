@@ -192,3 +192,19 @@ test('ilk kayma karesinden önce de okur izlemeyi durdurur, en yeniye geçince o
   click(dugme);
   assert.equal(document.activeElement, k.alan);
 });
+
+for (const hareket of ['PageDown', 'odak']) test('yarıda kesilen kaymadan sonra akış sona yetişir • ' + hareket, t => {
+  const k = kur(t);
+  k.olcu.boy = 1600;
+  k.ciz([tur('a', 'complete', 'Yanıt')]);
+  assert.equal(k.gidisler.at(-1), 'smooth');
+  k.kaydir(300);
+  act(() => {
+    if (hareket === 'odak') k.alan.focus();
+    else k.alan.dispatchEvent(new window.KeyboardEvent('keydown', { key: hareket, bubbles: true }));
+  });
+  k.buyu(1700);
+  assert.equal(k.gidisler.filter(hareket => hareket === 'smooth').length, 2);
+  k.kaydir(1000);
+  assert.equal(k.uzaklik(), 0);
+});

@@ -266,6 +266,12 @@ export function answerChartRows(spec) {
       return cells;
     }) };
   }
+  if (chartFamily(type) === 'donut') {
+    const total = items.reduce((sum, item) => sum + item.value, 0);
+    const rows = items.map(item => [item.label, answerChartValue(item.value, unit, locale), answerChartShare(item.value / total, locale)]);
+    if (type === 'donut') rows.push([locale === 'en' ? 'Total' : 'Toplam', answerChartValue(total, unit, locale), '']);
+    return { title, header: locale === 'en' ? ['', 'Value', 'Share'] : ['', 'Değer', 'Pay'], rows };
+  }
   const row = CHART_ROWS[type] || ((item) => [item.label, answerChartValue(item.value, unit, locale)]);
   return { title, header: null, rows: items.map((item) => row(item, normalized)) };
 }

@@ -825,3 +825,38 @@ for (const generic of [false, true]) test(`${generic ? 'Genel' : 'Tarih'} süzge
     }
   }
 });
+
+for (const generic of [true, false]) test('yarım tarih askıda doğrulanmadan korunur • ' + (generic ? 'genel' : 'tarih'), async t => {
+  const { PopoversSuspended } = await import('../src/hooks/useModalFocusTrap.js');
+  const filter = { mode: 'range', from: '2026-09-11', to: '2026-09-19' };
+  const Tablo = ({ suspended }) => React.createElement(PopoversSuspended.Provider, { value: suspended },
+    React.createElement(FilterTable, { generic, initialFilter: filter }));
+  const view = mountDom(Tablo, { suspended: false });
+  t.after(view.unmount);
+  click(columnFilter('Tarih'));
+  const field = () => document.querySelector('.date-input-shell input');
+  enter(field(), '25/12/2');
+  view.render({ suspended: true });
+  assert.equal(document.querySelector('.col-filter-pop'), null);
+  view.render({ suspended: false });
+  click(columnFilter('Tarih'));
+  assert.equal(field().value, '25/12/2');
+  assert.equal(field().validity.valid, false);
+});
+
+for (const generic of [true, false]) test('askıda dışarıdan temizlenen süzgeç eski aralığı açmaz • ' + (generic ? 'genel' : 'tarih'), async t => {
+  const { PopoversSuspended } = await import('../src/hooks/useModalFocusTrap.js');
+  const secili = { mode: 'range', from: '2026-09-11', to: '2026-09-19' };
+  const Tablo = ({ suspended, filter }) => React.createElement(PopoversSuspended.Provider, { value: suspended },
+    React.createElement('table', null, React.createElement('thead', null, React.createElement('tr', null,
+      React.createElement(generic ? FilterableTH : DateFilterableTH, { label: 'Tarih', filterType: 'date', filter, onFilter: () => {} })))));
+  const view = mountDom(Tablo, { filter: secili, suspended: false });
+  t.after(view.unmount);
+  click(columnFilter('Tarih'));
+  assert.equal(document.querySelectorAll('.date-input-shell input').length, 2);
+  view.render({ filter: secili, suspended: true });
+  view.render({ filter: null, suspended: false });
+  click(columnFilter('Tarih'));
+  assert.ok(document.querySelector('.col-filter-pop'));
+  assert.ok([...document.querySelectorAll('.date-input-shell input')].every(input => !input.value));
+});

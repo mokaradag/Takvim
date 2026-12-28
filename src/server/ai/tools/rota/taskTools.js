@@ -9,6 +9,7 @@ import { invalidArguments, TOOL_ERROR_CODES, ToolError } from '../toolErrors.js'
 import { describeTaskScope, projectAccess } from './rotaScope.js';
 import { readTaskDetail, readTaskFacts, readTaskNotes, readWbsSelector, TASK_NOTE_CHARS, TEAM_ROSTER_LIMIT } from './rotaToolStore.js';
 import { buildCardPopulation, cardAssignmentsFor } from './cardPopulation.js';
+import { suffixedText } from '../toolResultText.js';
 import { orderRows } from './rowOrder.js';
 import {
   accessExplanation,
@@ -284,6 +285,8 @@ const taskSearch = {
     const anchor = sorted.map((fact) => fact.id);
     const { page, offset, nextCursor } = paginate('rota_task_search', { filters, sort }, sorted, { limit, cursor: args.cursor ?? null, anchor });
     const pageFacts = page;
+    const titles = ordering.order && sorted.map(fact => ({ id: fact.id, title: dataText(fact.title, 160) }));
+    if (titles) distinguishLabels(titles, 'title', 'id', call.labelAliases, 'task', 160);
     const pageAssignees = filters.assignee === 'person' || !pageFacts.length ? assignees
       : (await call.sql((executor) => readTaskFacts(executor, scope, {
         taskIds: pageFacts.map((fact) => fact.id), withAssignees: true, maxRows: pageFacts.length
@@ -335,8 +338,9 @@ const taskSearch = {
       } } : {}),
       data: {
         ...(filters.projectId ? { project: projectRef(projects.get(filters.projectId), filters.projectId) } : {}),
-        tasks: pageFacts.map((fact) => ({
+        tasks: pageFacts.map((fact, index) => ({
           ...taskItem(fact, { projects: pageProjects, assignees: pageAssignees, today: call.today }),
+          ...(titles ? { title: titles[index].title } : {}),
           // Depoda kod noktası sınırı uygulanır; temizleme, çift birimli Unicode karakterlerini yeniden kesmez.
           ...(withNotes ? { description: notes.has(fact.id) ? dataText(notes.get(fact.id).text, TASK_NOTE_CHARS * 2) : null, ...(notes.get(fact.id)?.clipped ? { descriptionClipped: true } : {}) } : {}),
           ...(needle ? { exactTitleMatch: foldText(fact.title).trim() === needle } : {})
@@ -570,20 +574,30 @@ function groupKeys(fact, groupBy, { projects, assignees, today, teamOnly = false
 const { hasDescription: _hasDescription, ...ANALYTICS_FILTER_PROPERTIES } = FILTER_PROPERTIES;
 
 // Ad yalnız sunumdur. Aynı etiketli satırlar yetkili anahtar sırasıyla ayrılır, anahtar açıklanmaz.
-export function distinguishLabels(values, label, key) {
+export function distinguishLabels(values, label, key, aliases = new Map(), kind = key, limit = 120) {
   const rows = [...values];
+  const name = row => row[label].normalize('NFC');
   const counts = new Map();
-  for (const row of rows) counts.set(row[label], (counts.get(row[label]) || 0) + 1);
+  for (const row of rows) counts.set(name(row), (counts.get(name(row)) || 0) + 1);
+  const identity = row => String(row[key]).replace(/^sicil:/, '');
+  const assigned = aliases.get(kind) || new Map();
   const used = new Set(counts.keys());
-  const suffixes = new Map();
-  for (const row of rows.filter(item => counts.get(item[label]) > 1).sort((a, b) => String(a[key]).localeCompare(String(b[key])))) {
-    const base = dataText(row[label], 110);
-    let suffix = suffixes.get(base) || 0;
-    do { suffix += 1; } while (used.has(`${base} · ${suffix}`));
-    suffixes.set(base, suffix);
-    row[label] = `${base} · ${suffix}`;
-    used.add(row[label]);
+  let next = 0;
+  for (const index of assigned.values()) next = Math.max(next, index);
+  const matches = rows.filter(row => counts.get(name(row)) > 1 || assigned.has(identity(row)));
+  for (const row of matches.sort((a, b) => identity(a).localeCompare(identity(b)))) {
+    const id = identity(row);
+    let index = assigned.get(id) || ++next;
+    let alias = suffixedText(row[label], ' · ' + index, limit);
+    while (used.has(alias.normalize('NFC'))) {
+      index = ++next;
+      alias = suffixedText(row[label], ' · ' + index, limit);
+    }
+    assigned.set(id, index);
+    row[label] = alias;
+    used.add(alias.normalize('NFC'));
   }
+  aliases.set(kind, assigned);
 }
 
 const taskAnalytics = {
@@ -699,7 +713,9 @@ const taskAnalytics = {
           }
         }
       }
-      if (ORGANIZATION_GROUP_BY.includes(groupBy) || (groupBy === 'assignee' && call.rowOrder)) distinguishLabels(byKey.values(), 'label', 'key');
+      if (ORGANIZATION_GROUP_BY.includes(groupBy) || (groupBy === 'assignee' && (call.rowOrder || call.labelAliases)) || groupBy === 'project') {
+        distinguishLabels(byKey.values(), 'label', 'key', call.labelAliases, groupBy, 160);
+      }
       const ordering = orderRows([...byKey.values()].sort((left, right) => (groupBy === 'target_month'
         ? left.key.localeCompare(right.key)
         : right.count - left.count || left.label.localeCompare(right.label, 'tr'))), { limit, order: call.rowOrder, values: GROUP_ORDERS });
@@ -712,7 +728,7 @@ const taskAnalytics = {
       const visibleGroupLimit = ordered.length > limit && !separate ? Math.max(0, limit - 1) : limit;
       groups = ordered.slice(0, visibleGroupLimit);
       groupMembers = groups.map((group) => members.get(group) || {});
-      if (ordering.order) groupOrder = { rowOrder: ordering.order, ...ordering.boundary(groups, 'groups') };
+      if (ordering.order && !(teamOrganization && roster?.truncated)) groupOrder = { rowOrder: ordering.order, ...ordering.boundary(groups, 'groups') };
       if (ordered.length > visibleGroupLimit && !separate) {
         const rest = ordered.slice(visibleGroupLimit).reduce((sum, group) => ({
           count: sum.count + group.count, open: sum.open + group.open, overdue: sum.overdue + group.overdue, done: sum.done + group.done

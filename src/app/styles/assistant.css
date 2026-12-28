@@ -984,7 +984,6 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
 .assistant-md strong { color: var(--text); font-weight: 650; }
 /* Kapsam ve eksiklik notu: yanıta bağlı ama ondan ikincil. */
 .assistant-md .assistant-md-note { color: var(--text-muted); font-size: 13px; line-height: 1.55; }
-.assistant-md .assistant-md-note em { font-style: normal; }
 .assistant-md .assistant-md-heading { margin: 1.5em 0 .45em; font-size: 15px; font-weight: 650; letter-spacing: -.006em; line-height: 1.35; }
 .assistant-md h4.assistant-md-heading { font-size: 17px; }
 .assistant-md > .assistant-md-heading:first-child { margin-top: 0; }
@@ -3230,6 +3229,11 @@ body.reduce-motion .rich-tip.ice-card { animation: none !important; transition: 
   .conversation-print :is(.answer-marked, .answer-meter, .answer-person) { display: inline; white-space: normal; }
   .conversation-print :is(.assistant-chart-bars > li, .assistant-chart-date-row, .assistant-chart-plot, .assistant-chart-donut) { break-inside: avoid; }
   .conversation-print .assistant-chart-plot { min-width: 0 !important; }
+  .conversation-print .assistant-chart:is(.is-column, .is-stackedColumn, .is-percentColumn) .assistant-chart-bars {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 72px), 1fr));
+    overflow: visible;
+  }
   .conversation-print .assistant-chart .assistant-chart-bars > li { min-width: 0; }
   .conversation-print .assistant-chart :is(.assistant-chart-value, .assistant-chart-label) { white-space: normal; overflow-wrap: anywhere; }
 

@@ -65,7 +65,7 @@ function inline(nodes = [], context, marks = []) {
     if (node.type === 'code') return run(node.value, [...marks, 'code']);
     if (node.type === 'link' && hasCitation(node)) {
       const linked = (child) => {
-        if (child.type === 'sup') return child;
+        if (child.type === 'sup' || child.type === 'break' || (!child.children && !child.value?.trim())) return child;
         if (hasCitation(child)) return { ...child, children: child.children.map(linked) };
         return { ...node, children: [child] };
       };
@@ -87,13 +87,13 @@ const paragraph = (style, content, properties = '') => tag('w:p', null, tag('w:p
 const indent = (level) => (level ? tag('w:ind', { 'w:left': level * INDENT }) : '');
 
 /** Sütunun payı en uzun hücresine göredir; çok uzun metin öbür sütunları ezmez. */
-function columnWidths(rows, columns) {
+function columnWidths(rows, columns, width) {
   const length = (cell = []) => cell.reduce((sum, node) => sum + (node.children ? length(node.children) : String(node.value ?? '').length), 0);
   const weights = Array.from({ length: columns }, (_, index) => Math.min(40, Math.max(8, ...rows.map((row) => length(row[index])))));
   const total = weights.reduce((sum, weight) => sum + weight, 0);
-  const minimum = Math.min(360, Math.floor(TEXT_WIDTH / columns));
-  const widths = weights.map((weight) => minimum + Math.floor(weight * (TEXT_WIDTH - minimum * columns) / total));
-  widths[0] += TEXT_WIDTH - widths.reduce((sum, width) => sum + width, 0);
+  const minimum = Math.min(360, Math.floor(width / columns));
+  const widths = weights.map((weight) => minimum + Math.floor(weight * (width - minimum * columns) / total));
+  widths[0] += width - widths.reduce((sum, width) => sum + width, 0);
   return widths;
 }
 
@@ -111,13 +111,16 @@ function tableRow(cells, { widths, align, context, style, properties = '' }) {
 const line = (side, attributes) => tag(`w:${side}`, { 'w:val': 'single', ...attributes });
 
 /** Tablodan sonra her zaman bir paragraf gelir: art arda iki tablo Word’de tek tabloya dönüşmez. */
-function table({ header = null, rows, align = [] }, context) {
+function table({ header = null, rows, align = [] }, context, { level, style }) {
   const all = header ? [header, ...rows] : rows;
-  const widths = columnWidths(all, Math.max(...all.map((row) => row.length)));
+  const left = level * INDENT;
+  const width = TEXT_WIDTH - left;
+  const widths = columnWidths(all, Math.max(...all.map((row) => row.length)), width);
   const borders = ['top', 'bottom', 'insideH'].map((side) => line(side, { 'w:sz': 4, 'w:space': 0, 'w:color': RULE_COLOR }));
   const options = { widths, align, context };
   const margin = Math.min(90, Math.floor(Math.min(...widths) / 6));
-  const properties = tag('w:tblPr', null, size('w:tblW', TEXT_WIDTH), tag('w:tblBorders', null, borders),
+  const properties = tag('w:tblPr', null, size('w:tblW', width),
+    left ? size('w:tblInd', left) : '', tag('w:tblBorders', null, borders[0], style === 'Alinti' ? quoteLine() : '', borders.slice(1)),
     tag('w:tblLayout', { 'w:type': 'fixed' }), tag('w:tblCellMar', null, size('w:left', margin), size('w:right', margin)));
   return tag('w:tbl', null,
     properties,
@@ -143,15 +146,17 @@ function list(block, context, level, style) {
 
 const RULE = tag('w:pBdr', null, line('bottom', { 'w:sz': 4, 'w:space': 1, 'w:color': RULE_COLOR }));
 
+const blockInset = ({ level, style }) => (style === 'Alinti' ? QUOTE_BAR : '') + indent(level);
 const headingStyle = block => `Heading${Math.min(Math.max(block.level, 1), 6)}`;
 const BLOCKS = new Map(Object.entries({
-  paragraph: (block, context, { level, style }) => paragraph(block.style || style || 'Normal', inline(block.children, context), indent(level)),
-  heading: (block, context) => paragraph(headingStyle(block), inline(block.children, context)),
-  code: (block, context, { level }) => paragraph('Kod', run(block.text, []), indent(level)),
-  rule: () => paragraph('Aralik', '', RULE),
+  paragraph: (block, context, { level, style }) => paragraph(style || block.style || 'Normal', inline(block.children, context), indent(level)),
+  heading: (block, context, position) => paragraph(headingStyle(block), inline(block.children, context), blockInset(position)),
+  code: (block, context, position) => (block.language ? paragraph('Kaynak', run(block.language, []), KEEP_NEXT + blockInset(position)) : '')
+    + paragraph('Kod', run(block.text, []), blockInset(position)),
+  rule: (block, context, { level }) => paragraph('Aralik', '', RULE + indent(level)),
   quote: (block, context, { level }) => renderBlocks(block.children, context, { level, style: block.tone ? 'Not' : 'Alinti' }),
   list: (block, context, { level, style }) => list(block, context, level, style),
-  table: (block, context) => table(block, context)
+  table: (block, context, position) => table(block, context, position)
 }));
 
 function renderBlock(block, context, position) {
@@ -199,7 +204,8 @@ const heading = (level, halves, before) => ({
   runXml: BOLD + INK + points(halves)
 });
 
-const QUOTE_BAR = tag('w:pBdr', null, line('left', { 'w:sz': 12, 'w:space': 8, 'w:color': '9FB2CF' }));
+const quoteLine = () => line('left', { 'w:sz': 12, 'w:space': 8, 'w:color': '9FB2CF' });
+const QUOTE_BAR = tag('w:pBdr', null, quoteLine());
 const CODE_SHADE = tag('w:shd', { 'w:val': 'clear', 'w:color': 'auto', 'w:fill': 'F3F5F9' });
 
 const STYLES = [

@@ -13,7 +13,12 @@ const barTone = ({ title, unit }) => (unit === 'days' && isDelay(title) ? 'late'
 function useRowTip(keys) {
   const [hover, setHover] = useState(null);
   return (index) => ({
-    disabled: keys.includes(hover) && hover !== keys[index],
+    disabled: hover === false || (keys.includes(hover) && hover !== keys[index]),
+    onKeyDown: event => {
+      if (event.key !== 'Escape' || event.isComposing || !keys.includes(hover)) return;
+      event.preventDefault();
+      setHover(false);
+    },
     onMouseEnter: () => setHover(keys[index]),
     onMouseLeave: () => setHover(null)
   });
@@ -25,7 +30,7 @@ export function BarChart({ spec, copy }) {
   const rowTip = useRowTip(roving.keys);
   const tone = barTone(spec);
   return (
-    <ol className={`assistant-chart-bars ${toneClass(tone)}`} style={valueWidth(spec.items.map((item) => answerChartValue(item.value, spec.unit, spec.locale)))}>
+    <ol onKeyDown={rowTip(0).onKeyDown} className={`assistant-chart-bars ${toneClass(tone)}`} style={valueWidth(spec.items.map((item) => answerChartValue(item.value, spec.unit, spec.locale)))}>
       {spec.items.map((item, index) => {
         const value = answerChartValue(item.value, spec.unit, spec.locale);
         const ratio = max > 0 ? item.value / max : 0;
@@ -82,7 +87,7 @@ export function StackedChart({ spec, copy }) {
   return (
     <div className="assistant-chart-stacked" ref={ref}>
       <SeriesLegend names={spec.series} tones={tones} />
-      <ol className="assistant-chart-bars" style={valueWidth(totalText)}>
+      <ol onKeyDown={rowTip(0).onKeyDown} className="assistant-chart-bars" style={valueWidth(totalText)}>
         {spec.items.map((item, index) => {
           const { values } = answerChartSeriesRow(spec, item);
           const total = totals[index];

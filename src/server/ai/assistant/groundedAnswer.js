@@ -1169,23 +1169,42 @@ function acceptPart(turn, spec) {
   beginPart(turn);
 }
 
-/** Farklı sıralama başlarında yalnız aynı kapsam ve gruba ait ortak istek ölçüleri karşılaştırılır. */
+const RANKED_COLLECTIONS = {
+  rota_task_analytics: ['groups', 'key', ['total', 'open', 'overdue', 'done']],
+  rota_portfolio_summary: ['projects', 'projectId', ['projects', 'open', 'overdue', 'projectsWithOverdue']],
+  rota_workload_summary: ['people', 'sicil', []]
+};
+
+/** Aynı nüfusun kaynak künyesini ve bölümlerin kullandığı ölçüleri tüm sıralama başlarında doğrula. */
 export function consistentGroupMeasures(answers, today) {
-  const observations = new Map();
+  const scopes = new Map();
   for (const { request, entries, verdict } of answers) {
-    for (const entry of entries) {
-      if (entry.tool !== 'rota_task_analytics' || !verdict.citedIds.includes(entry.id)) continue;
-      const scope = readKey(entry.tool, { ...entry.args, limit: undefined }, today);
-      const metrics = new Set(request.metrics);
-      if (request.rank) metrics.add(request.rank.metric);
-      const fields = [...metrics].flatMap(metric => rowMetricFields(entry.tool, 'groups', metric));
-      for (const group of entry.payload.data?.groups || []) {
-        if (group.key === 'other') continue;
-        for (const field of fields) {
-          const key = JSON.stringify([scope, group.key, field]);
-          if (observations.has(key) && observations.get(key) !== group[field]) return false;
-          observations.set(key, group[field]);
+    for (const { tool, id, args, payload } of entries) {
+      if (!Object.hasOwn(RANKED_COLLECTIONS, tool) || !verdict.citedIds.includes(id)) continue;
+      const [collection, key, totals] = RANKED_COLLECTIONS[tool];
+      const scope = readKey(tool, { ...args, sort: undefined, limit: undefined }, today);
+      if (!scopes.has(scope)) scopes.set(scope, { collection, key, totals, fields: new Set(), reads: [] });
+      const { fields, reads } = scopes.get(scope);
+      reads.push(payload);
+      for (const metric of [...request.metrics, request.rank?.metric].filter(Boolean)) {
+        for (const field of rowMetricFields(tool, collection, metric)) fields.add(field);
+      }
+    }
+  }
+  for (const { collection, key, totals, fields, reads } of scopes.values()) {
+    if (reads.length < 2) continue;
+    const observed = new Map();
+    const first = reads[0];
+    for (const { data, totalCount } of reads) {
+      if (totalCount !== first.totalCount || totals.some(field => data?.totals?.[field] !== first.data?.totals?.[field])) return false;
+      for (const row of data?.[collection] || []) {
+        if (row[key] == null || row[key] === 'other') continue;
+        const prior = observed.get(row[key]);
+        if (prior) for (const field of fields) {
+          const value = item => field.split('.').reduce((v, part) => v?.[part], item);
+          if (value(prior) !== value(row)) return false;
         }
+        observed.set(row[key], row);
       }
     }
   }
@@ -1511,6 +1530,8 @@ function startTurn({ messages, catalog, context, limits, allowedTextFields, clar
 
 /** Turun araç yürütücüsü: güncel defter, kapsam ve sınırlarla (temiz yeniden planlamada yeniden kurulur). */
 function attachExecutor(turn) {
+  // Ham analiz kanıtındaki adlar dizine aittir. Yalnız istenen satırların sunumunda tur boyunca ortak ayırıcı kullanılır.
+  const labels = new Map();
   turn.executor = createToolExecutor({
     resolveTool: (name) => !turn.permittedTools || turn.permittedTools.has(name) ? getRotaTool(name) : null,
     context: turn.context,
@@ -1518,6 +1539,7 @@ function attachExecutor(turn) {
     validateCall: turn.containment.validate,
     resultScope: () => turn.request?.previousResult ? turn.previousResult : null,
     rowOrder: (name, args) => requestRowOrder(turn.request, name, args),
+    labelAliases: name => !turn.presentationIntent?.analysis && turn.request?.population?.tool === name && ['list', 'rank'].includes(turn.request.operation) ? labels : undefined,
     signal: () => turn.session?.signal ?? null,
     limits: turn.limits,
     onProgress: ({ topic }) => {

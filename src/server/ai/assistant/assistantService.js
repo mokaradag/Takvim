@@ -546,6 +546,8 @@ async function optionalEvidence(sicil, signal, target, { revalidate = true, card
             const requirements = id === target.messageId ? cardRequirements : null;
             const checked = await context.recheckEvidenceDisclosure(owned, messageDeadline.signal, requirements);
             if (!owned.every(entry => checked.entries.has(entry))) {
+              if (owned.every(entry => context.isEvidenceAuthorized(entry))
+                && owned.some(entry => entry.parsedPayload?.dataOmitted === 'size')) evidence.unverifiable.add(id);
               visible.delete(id);
               continue;
             }
@@ -1182,6 +1184,10 @@ async function generateGroundedAssistantAnswer(turn, { signal, onStatus, onProgr
           const ids = new Set(cards.map(card => card.id));
           evidenceCards = { ...builtCards.descriptor, cards, anchors: builtCards.descriptor.anchors.filter(anchor => ids.has(anchor.card)) };
         }
+      }
+      if (liveAuthorized && savedWithoutData(evidence, messageId)) {
+        const note = '\n\n_Kanıtın tamamı kayda sığmadı. Bu yanıt geçmişten yeniden doğrulanamayabilir._';
+        if (answer.content.length + note.length <= ASSISTANT_LIMITS.maxAnswerChars) answer.content += note;
       }
       return { conversation: stored.conversation, answer: { ...answer, evidence: answer.evidence || [] },
         reconciled: !own, finishReason: answer.finishReason, contentAuthoritative: true, firstTokenMs: null, ...(evidenceCards ? { evidenceCards } : {}) };

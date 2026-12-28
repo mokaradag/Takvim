@@ -175,6 +175,7 @@ function scatterLayout(spec, measured) {
 /** İki ölçünün aynı satırlardaki yeri; balonda üçüncü ölçü alandır. */
 function ScatterPlot({ spec, rows, measured, keys, active, tip, hit, copy }) {
   const { series: names } = spec;
+  const [owner, setOwner] = useState(null);
   const { frame, geometry, width, targets } = useMemo(() => scatterLayout(spec, measured), [spec, measured]);
   const { points, guides, columns } = geometry;
   const number = (value) => guideNumber(value, guides[1]?.value, spec);
@@ -205,9 +206,9 @@ function ScatterPlot({ spec, rows, measured, keys, active, tip, hit, copy }) {
           </g>
         ))}
         <PointNames rows={rows} points={points} frame={frame} width={width} active={active} />
-        {targets.map(({ index, same, center, path }) => (
-          <Tooltip key={center ? 'center-' + keys[index] : keys[index]} asChild tipClass="answer-tip" {...tip(index, tones, same)}>
-            <path {...hit(index)} d={path} />
+        {targets.map(({ index, same, center, path }, position) => (
+          <Tooltip key={center ? 'center-' + keys[index] : keys[index]} asChild disabled={owner != null && owner !== position} tipClass="answer-tip" {...tip(index, tones, same)}>
+            <path {...hit(index)} d={path} onPointerEnter={() => setOwner(position)} onFocusCapture={() => setOwner(position)} />
           </Tooltip>
         ))}
       </svg>
@@ -285,8 +286,10 @@ export function SeriesPlot({ spec: source, copy, tabled = false }) {
     <div className="assistant-chart-stacked" ref={ref}>
       <Plot spec={drawn} rows={drawnRows} measured={measured} keys={roving.keys} active={hoverIndex >= 0 ? hoverIndex : resting} copy={copy}
         tip={(index, tones, same = [index]) => ({
-          title: drawnRows[index].label,
-          content: [index, ...same.filter(i => i !== index)].map(i => (
+          title: same.length > 2 ? `${same.length} ${copy.overlap}` : drawnRows[index].label,
+          content: same.length > 2 ? (
+            <SeriesTip spec={{ ...drawn, series: drawn.series.slice(0, 2) }} tones={tones} values={drawnRows[index].values} copy={copy} />
+          ) : [index, ...same.filter(i => i !== index)].map(i => (
             <div key={roving.keys[i]}>
               {i !== index && <strong>{drawnRows[i].label}</strong>}
               <SeriesTip spec={drawn} tones={tones} values={drawnRows[i].values} copy={copy} />

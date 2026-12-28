@@ -185,8 +185,10 @@ test('dışa aktarma eski görevler gelmeden dosya üretmez', async (t) => {
   assert.match(view.host.querySelector('[role="alert"]').textContent, /dosya hazırlanmadı/);
 
   click(csv);
+  view.render({ ...props, hidden: true });
+  assert.equal(view.host.querySelector('details').hidden, true);
   finish({ ok: true });
-  view.render({ ...props, tasks: [task('Yeni iş'), task('Eski iş')], oldTasks: { count: 0, load } });
+  view.render({ ...props, hidden: true, tasks: [task('Yeni iş'), task('Eski iş')], oldTasks: { count: 0, load } });
   await settle();
   assert.equal(saved.length, 1);
   assert.match(saved[0], /Eski iş/);

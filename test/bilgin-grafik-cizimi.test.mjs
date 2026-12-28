@@ -330,3 +330,38 @@ test('çakışan balonlar ipucunu paylaşır, komşu merkez büyük balonun alt�
   assert.equal(hedefler.length, 5);
   assert.equal(new Set(hedefler).size, 5);
 });
+
+test('halka ve pasta payı kalıcı erişilebilir satır adındadır', t => {
+  for (const type of ['donut', 'pie']) {
+    const host = draw(t, { ...base, type, items: [{ label: 'A', value: 3 }, { label: 'B', value: 1 }] });
+    assert.match(host.querySelector('.assistant-chart-legend-item').getAttribute('aria-label'), /A: 3, Pay %75/);
+  }
+});
+
+test('fareyle başka satıra geçilen çubukta ilk Escape ipucunu kapatır, kaydırma eski konumu kaldırır', async t => {
+  const host = draw(t, { ...base, type: 'bar', items: [{ label: 'A', value: 3 }, { label: 'B', value: 1 }] });
+  const [a, b] = host.querySelectorAll('.assistant-chart-row');
+  const bekle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 120)); });
+  act(() => a.focus()); await bekle();
+  assert.ok(document.querySelector('.answer-tip'));
+  act(() => host.dispatchEvent(new window.Event('scroll')));
+  assert.equal(document.querySelector('.answer-tip'), null);
+  act(() => b.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }))); await bekle();
+  assert.match(document.querySelector('.answer-tip').textContent, /B/);
+  const escape = new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  act(() => a.dispatchEvent(escape));
+  assert.ok(escape.defaultPrevented);
+  assert.equal(document.querySelector('.answer-tip'), null);
+});
+
+test('aynı merkezdeki on balonun ortak ölçüleri tek ipucunda, alanların tümü tabloda okunur', async t => {
+  const items = Array.from({ length: 10 }, (_, i) => ({ label: `Proje ${i + 1}`, values: [20, 5, i + 1] }));
+  const host = draw(t, { ...base, items, type: 'bubble', series: ['Açık', 'Geciken', 'Biten'] });
+  const hedef = host.querySelector('.assistant-chart-hit');
+  act(() => hedef.focus());
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 120)); });
+  const ipucu = document.querySelector('.answer-tip');
+  assert.match(ipucu.textContent, /10 kayıt aynı konumda.*tabloya/);
+  assert.equal(ipucu.querySelectorAll('.rt-row').length, 2);
+  assert.match(host.querySelector('.assistant-chart-matrix').lastElementChild.getAttribute('aria-label'), /Proje 10.*Biten 10/);
+});

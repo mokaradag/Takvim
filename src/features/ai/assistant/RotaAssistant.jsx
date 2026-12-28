@@ -278,8 +278,10 @@ function useConversationDrafts({ controller, open, actual, requestedDraft, onDra
   }, [open, actual, requestedDraft, draftKey, released, drafts.unassigned, state.deleting, active, state.status, state.refreshing, onDraftTaken, controller]);
 
   // Silme onayı başka bir görünümde geldiğinde o görünümün metnine dokunma.
+  const latest = useRef({ drafts, heldDrafts });
+  useLayoutEffect(() => { latest.current = { drafts, heldDrafts }; }, [drafts, heldDrafts]);
   const releaseDraft = (key) => {
-    const text = [heldDrafts[key]?.text, drafts[key]].filter(Boolean).join('\n\n');
+    const text = [latest.current.heldDrafts[key]?.text, latest.current.drafts[key]].filter(Boolean).join('\n\n');
     if (!text) return;
     setDrafts(current => ({ ...current, [key]: '' }));
     setHeldDrafts(current => ({ ...current, [key]: null, unassigned: { text: [current.unassigned?.text, text].filter(Boolean).join('\n\n') } }));
@@ -291,11 +293,14 @@ function useConversationDrafts({ controller, open, actual, requestedDraft, onDra
     if (next.id !== id || next === active) return pending;
     const targetKey = next.viewKey || next.key;
     if (!active.id && draft) {
+      if (drafts[targetKey] && drafts.unassigned) {
+        setHeldDrafts(current => ({ ...current, unassigned: { text: [current.unassigned?.text, drafts.unassigned].filter(Boolean).join('\n\n') } }));
+      }
       setDrafts(current => ({ ...current, [draftKey]: '', [current[targetKey] ? 'unassigned' : targetKey]: draft }));
     }
     if (!active.id && held) {
       setHeldDrafts(current => ({ ...current, [draftKey]: null, [targetKey]: { text: [current[targetKey]?.text, held.text].filter(Boolean).join('\n\n') } }));
-    } else if ((active.failure || active.closed || active.loading) && targetKey !== draftKey) releaseDraft(draftKey);
+    } else if (active.closed && targetKey !== draftKey) releaseDraft(draftKey);
     return pending;
   };
 
@@ -303,11 +308,11 @@ function useConversationDrafts({ controller, open, actual, requestedDraft, onDra
     if (controller.newConversation() === false) return false;
     const next = controller.getState().active;
     const nextKey = next.viewKey || next.key;
-    const carry = !active.id || active.closed || active.failure || active.loading || blocked;
+    const carry = !active.id || active.closed || blocked;
     const visible = drafts.unassigned || (carry ? draft : '');
-    const recovery = [heldDrafts.unassigned?.text, held?.text, carry && drafts.unassigned && draft].filter(Boolean).join('\n\n');
+    const recovery = [heldDrafts.unassigned?.text, carry && held?.text, carry && drafts.unassigned && draft].filter(Boolean).join('\n\n');
     setDrafts(current => ({ ...current, ...(carry && { [draftKey]: '' }), unassigned: '', [nextKey]: visible }));
-    setHeldDrafts(current => ({ ...current, [draftKey]: null, unassigned: null, [nextKey]: recovery ? { text: recovery } : null }));
+    setHeldDrafts(current => ({ ...current, ...(carry && { [draftKey]: null }), unassigned: null, [nextKey]: recovery ? { text: recovery } : null }));
     return true;
   }
 
@@ -324,12 +329,13 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const headingRef = useRef(null);
   const failureRef = useRef(null);
   const inputRef = useRef(null);
+  const [picker, setPicker] = useState(null);
   const suspended = useContext(PopoversSuspended);
   const yielding = useDockClearance(panelRef, open && !page);
   const [search, setSearch] = useState('');
   useEffect(() => {
     const { active, unread, status } = state;
-    if (!open || suspended || yielding || !actual || status !== 'ready' || active.loading || active.failure) return;
+    if (!open || picker || suspended || yielding || !actual || status !== 'ready' || active.loading || active.failure) return;
     const id = unread?.[active.key];
     const index = id ? active.turns.findIndex(turn => turn.answer?.id === id) : active.turns.length - 1;
     if (index < 0 || active.turns[index].answer?.status !== 'complete') return;
@@ -354,7 +360,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
       observer?.disconnect();
       globalThis.document?.removeEventListener?.('visibilitychange', read);
     };
-  }, [open, actual, suspended, yielding, state, controller]);
+  }, [open, actual, picker, suspended, yielding, state, controller]);
   const { draftKey, draft, setDraft, held, setHeldDraft, openConversation, newConversation, releaseDraft, unassigned } = useConversationDrafts(assistant, state);
   const taskOpenRequest = useRef(null);
   const [taskOpenFailed, setTaskOpenFailed] = useState(false);
@@ -463,7 +469,6 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   const pickerRef = useRef(null);
   const historyFits = useHistoryColumn(panelRef, open && page && actual, pickerRef);
   const [historyShown, setHistoryShown] = useState(true);
-  const [picker, setPicker] = useState(null);
   useEffect(() => { setPicker(null); }, [open, page, historyFits, state.status, focusRequest]);
   // Karşılamanın sayıları yalnız karşılama görünürken hesaplanır.
   const welcoming = actual && !state.active.turns.length && !state.active.loading && !state.active.failure

@@ -222,6 +222,14 @@ test('işaret çalışınca noktalara iner; iş bitince süren adımı tamamlay�
   assert.equal(svg.dataset.state, 'done');
   assert.equal(svg.querySelector('.assistant-mark-stone').style.getPropertyValue('--turn'), '2', 'taş, noktaların kaldığı yönde açılır');
 
+  act(() => {
+    const event = new window.Event('animationend', { bubbles: true });
+    event.animationName = 'assistant-mark-grow';
+    svg.querySelectorAll('path')[6].dispatchEvent(event);
+  });
+  assert.equal(svg.dataset.state, 'idle');
+  assert.equal(svg.querySelectorAll('circle').length, 0);
+
   // Hareket kapalıyken beklenecek adım yoktur; taşa hemen dönülür.
   running = [];
   view.render({ size: 20, working: true });
@@ -250,4 +258,12 @@ test('Türkçe tam eşleşme genel eşleşmenin ve kısmi komutun önüne geçer
   assert.equal(selected().querySelector('mark').textContent, 'API');
   assert.deepEqual(calls.open, ['b', 'b', 'c', 'd']);
   assert.equal(okuma, 10000);
+});
+
+test('Türkçe sözcük ile İngilizce kısaltma birlikte aranır ve Enter tam adı açar', t => {
+  const { type, submit, calls, selected } = mountPalette(t, { tasks: [gorev('eski', 'Eski ik api dosyası'), gorev('tam', 'İK API')] });
+  type('ik api');
+  assert.equal(selected().querySelector('mark').textContent, 'İK API');
+  submit();
+  assert.deepEqual(calls.open, ['tam']);
 });

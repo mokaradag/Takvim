@@ -94,17 +94,21 @@ const recordsOf = (part, groupBy) => (leafOf(part.collection) === 'groups' && gr
 export function shownPartSentence(part, { groupBy = null, totalStated = false, introduced = false, locale = 'tr' } = {}) {
   if (!part) return '';
   const lang = locale === 'en' ? 'en' : 'tr';
-  if (part.limited || part.hours || part.qualified) {
+  if (part.limited || part.hours || part.qualified || part.undated) {
     const tr = lang === 'tr';
     const notes = [];
-    if (part.qualified) {
+    if (part.undated) {
+      notes.push(tr ? 'Sıralama yalnız gerçekleşen bitişi kayıtlı görevlere dayanır. Tarihi eksik görevler dönemlerin sırasını değiştirebilir.'
+        : 'Only tasks with recorded actual finishes are ranked. Undated tasks could change the order of periods.');
+    }
+    if (part.qualified || part.undated) {
       const order = orderPhrase(part, { groupBy, locale });
       const size = part.total !== part.population ? part.total : null;
       const [, record, plural] = recordsOf(part, groupBy);
-      const population = count(part.population, locale);
-      notes.push(tr ? `Toplam ${population} ${record}.` : `${population} ${plural} in total.`);
-      notes.push(tr ? `Ölçüsü belirli ${size ? `${size} kayıt` : 'kayıtlar'} arasından ${order} ilk ${part.shown} kayıt gösteriliyor.`
-        : `Showing the first ${part.shown}${size ? ` of ${size}` : ''} records with a known measurement, ${order}.`);
+      const population = part.population == null ? null : count(part.population, locale);
+      if (population != null) notes.push(tr ? `Toplam ${population} ${record}.` : `${population} ${plural} in total.`);
+      notes.push(tr ? `Ölçüsü belirli ${size ? `${size} kayıt` : 'kayıtlar'} arasından${order ? ' ' + order : ''} ilk ${part.shown} kayıt gösteriliyor.`
+        : `Showing the first ${part.shown}${size ? ` of ${size}` : ''} records with a known measurement${order ? ', ' + order : ''}.`);
       if (part.sortedBy?.metric === 'tasks.completionRatePercent') notes.push(tr ? 'Görevsiz projeler sıralamaya girmez. Sıra yuvarlanmamış oranlara dayanır.' : 'Empty projects are excluded. Ranking uses unrounded rates.');
     } else {
       notes.push(tr ? `Toplam ${part.total} kişi temsil ediliyor, ilk ${part.shown} tanesi aşağıda.` : `Showing the first ${part.shown} of ${part.total} represented people.`);

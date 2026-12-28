@@ -239,7 +239,7 @@ function totalsSentences(entries, { scope, locale, qualifiers, singular = false,
         : `${capitalize(scope)} ${joinList(phrases, locale)} görev bulunuyor${qualifiers}${negative}.`);
     if (hasRate) sentences.push(locale === 'en' ? `The completion rate is ${rateText()}.` : `Tamamlanma oranı ${rateText()}.`);
   } else if (hasRate) {
-    sentences.push(locale === 'en' ? `The completion rate is ${rateText()}${qualifiers}.` : `Tamamlanma oranı ${rateText()}${qualifiers}.`);
+    sentences.push(locale === 'en' ? `The completion rate for ${scope} is ${rateText()}${qualifiers}.` : `${capitalize(scope)} tamamlanma oranı ${rateText()}${qualifiers}.`);
   }
   // Bilinmeyen (null) sayılar sıfır gibi yazılmaz.
   for (const entry of entries.filter(({ fact }) => !isCount(fact))) sentences.push(`${capitalize(labelOf(entry.fact, locale))}: ${narrativeValue(entry.fact, locale)}.`);

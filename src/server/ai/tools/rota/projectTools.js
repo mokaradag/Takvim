@@ -9,6 +9,7 @@ import { TOOL_ERROR_CODES, ToolError } from '../toolErrors.js';
 import { describeTaskScope, isCompleteTaskView } from './rotaScope.js';
 import { readPortfolio, readProjectDetail, readProjectSearch, readTaskFacts, readWbs } from './rotaToolStore.js';
 import { buildCardPopulation } from './cardPopulation.js';
+import { distinguishLabels } from './taskTools.js';
 import { orderRows } from './rowOrder.js';
 import {
   accessExplanation,
@@ -336,6 +337,7 @@ const portfolioSummary = {
       completeTaskView: isCompleteTaskView(scopeAccess(row)),
       tasks: taskTotals(row)
     }));
+    distinguishLabels(listed.filter(row => !row.code), 'name', 'projectId', call.labelAliases, 'portfolio', 160);
     const compare = PORTFOLIO_SORTS[sort];
     listed.sort((left, right) => compare(left, right) || left.name.localeCompare(right.name, 'tr') || String(left.projectId ?? '').localeCompare(String(right.projectId ?? '')));
     const ordering = orderRows(listed, { limit, order: call.rowOrder, values: PORTFOLIO_ORDERS });

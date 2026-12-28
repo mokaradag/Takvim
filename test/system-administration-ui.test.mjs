@@ -138,7 +138,9 @@ test('genel sayfalarda proje künyesi ve dışa aktarma gösterilmez', () => {
   // Bilgin sayfası da seçili projeye değil, kullanıcının yetkili olduğu bütün kayıtlara aittir.
   assert.match(shell, /const projectPage = !globalPage && !assistantPage;/);
   assert.match(shell, /const projectContextVisible = selectedProject && projectPage;/);
-  assert.match(shell, /\{projectPage && \(\s*<ProjectExportMenu/);
+  // Bilgin'e geçişte bekleyen indirme korunur, menü kullanıcı değişiminde sıfırlanır.
+  assert.match(shell, /\{!globalPage && \(\s*<ProjectExportMenu\s+key=\{assistantUser\}\s+hidden=\{assistantPage\}/);
+  assert.match(read('src/components/shell/ProjectExportMenu.jsx'), /<details hidden=\{hidden\} className="export-menu"/);
 });
 
 /* ── Sekme yapısı ve erişilebilirlik ──────────────────────── */

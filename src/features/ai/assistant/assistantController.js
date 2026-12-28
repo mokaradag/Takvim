@@ -842,7 +842,7 @@ export function createAssistantController({
         status: isSessionFailure(result) ? 'error' : current.status,
         failure: isSessionFailure(result) ? failure : current.failure,
         ...(result.code === 'NOT_FOUND' && withoutConversation(current, conversationId)),
-        active: { ...current.active, loading: false, failure }
+        active: { ...current.active, loading: false, failure, closed: result.code === 'NOT_FOUND' }
       }));
       return;
     }

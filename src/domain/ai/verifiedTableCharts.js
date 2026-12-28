@@ -66,7 +66,7 @@ function statusChart({ group, described: { rows, columns }, locale, table }, lab
   const title = answerChartLabel(titled[locale === 'en' ? 1 : 0], ANSWER_CHART_LIMITS.maxTitleChars);
   const chart = { table, column: indexes[0], columns: indexes, title, unit: 'count', evidenceId: group.evidenceId, types: ['stacked'] };
   if (partition === PARTITIONS[3]) {
-    if (group.tool !== 'rota_portfolio_summary') return null;
+    if (group.tool !== 'rota_portfolio_summary' && !(group.tool === 'rota_task_analytics' && groupBy)) return null;
     chart.title = columns[indexes[0]].label;
     chart.series = [columns[indexes[1]].label, locale === 'en' ? 'Other open tasks' : 'Diğer açık görev'];
     chart.stacked = rows.map((row, i) => ({ label: labels[i], values: openTaskParts(...indexes.map(index => row.cells[index][0].value)) }));

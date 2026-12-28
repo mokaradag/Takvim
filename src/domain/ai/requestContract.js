@@ -347,12 +347,14 @@ const rowsIntact = (request, source, canonical) => source.envelope?.data?.sizeNo
 function shownPart(request, entry, indexes) {
   const { source, row, evidenceId } = entry;
   const head = collectionHead(source, row.canonical);
-  const population = head?.total ?? collectionTotal(source, row.canonical);
+  const population = head?.total ?? collectionTotal(source, row.canonical) ?? (collectionComplete(source, row.canonical) ? valueAt(source.envelope, row.collection)?.length : null);
   const plan = request.operation === 'rank' && rankPlan(request, source, row);
   const total = plan && collectionComplete(source, row.canonical) ? plan.ranked.length : population;
   const rest = request.operation === 'list' ? head?.rest ?? 0 : 0;
   const shown = indexes - (rest ? 1 : 0);
-  if (total == null || shown < 1 || shown > total || (shown === total && population === total) || String(row.canonical).includes('.')) return null;
+  const history = source.envelope.data?.history;
+  const undated = plan && history?.basis === 'actualFinish' && history.undatedDone !== 0;
+  if (total == null || shown < 1 || shown > total || (!undated && shown === total && population === total) || String(row.canonical).includes('.')) return null;
   const people = source.tool === 'rota_workload_summary' && row.canonical === 'people';
   const hours = people && request.rank?.metric === 'tasks.plannedHours';
   const limited = people && source.envelope.data.populationComplete !== true;
@@ -360,10 +362,11 @@ function shownPart(request, entry, indexes) {
   const rows = valueAt(source.envelope, row.collection);
   const field = order && rankField({ ...request, rank: order }, source.tool, row.canonical, rows);
   const measured = field && rows.slice(0, shown).every((item) => fieldValue(item, field) != null);
-  const sortedBy = limited || hours || (!request.rank && !measured) ? null : order;
-  const qualified = plan && (population !== total || (head && ['task.progressPercent', 'tasks.completionRatePercent'].includes(request.rank.metric)));
+  const sortedBy = !request.rank && (limited || hours || !measured) ? null : order;
+  const qualified = plan && (population !== total || (head && (plan.ranked.length < rows.length || METRICS[request.rank.metric] === 'date'
+    || ['task.progressPercent', 'tasks.completionRatePercent', 'tasks.plannedHours'].includes(request.rank.metric))));
   const sort = !order ? source.envelope.data.sort : null;
-  return Object.freeze({ evidenceId, collection: row.collection, shown, total, rest, sortedBy, limited, hours, sort, qualified, population, tied: tiedBoundary(request, source, row) });
+  return Object.freeze({ evidenceId, collection: row.collection, shown, total, rest, sortedBy, limited, hours, sort, qualified, undated, population, tied: tiedBoundary(request, source, row) });
 }
 
 /** Sıralamanın son satırıyla aynı değerde olduğu halde gösterilmeyen kayıt var mı? Bilinmeyen sınır `null` değerini taşır. */

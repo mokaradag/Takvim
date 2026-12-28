@@ -127,12 +127,17 @@ const workloadSummary = {
         }
       }
     }
-    if (call.rowOrder) distinguishLabels(people.values(), 'name', 'sicil');
+    const labels = [...people.values()].map(({ sicil, name }) => ({ sicil, name }));
+    distinguishLabels(labels, 'name', 'sicil', call.labelAliases, 'assignee');
     const ordering = orderRows([...people.values()].sort((left, right) => right.openTasks - left.openTasks
       || right.overdue - left.overdue || left.name.localeCompare(right.name, 'tr') || left.sicil - right.sicil),
     { limit, order: call.rowOrder, values: PEOPLE_ORDERS, keys: PEOPLE_ORDER_KEYS });
     const ordered = ordering.rows;
     const page = ordered.slice(0, limit);
+    const byPerson = new Map(labels.map(person => [person.sicil, person.name]));
+    if (call.rowOrder || call.labelAliases) {
+      for (const person of page) person.name = byPerson.get(person.sicil);
+    }
     const withoutOpen = ordered.filter((person) => person.openTasks === 0).length;
     const descriptor = searchedScope(scope, filters.projectId);
     // Sayıların nüfusunu belirleyen seçiciler olgunun niteleyicisidir (proje ve kişi adıyla).
@@ -184,7 +189,7 @@ const workloadSummary = {
       evidence: {
         label: `İş yükü dağılımı · ${ordered.length} kişi`,
         entity: args.projectId ? { type: 'project', id: args.projectId, name: projectName } : null,
-        highlights: page.slice(0, 3).map((person) => `${person.name}: ${person.openTasks} açık`)
+        highlights: page.slice(0, 3).map((person) => `${byPerson.get(person.sicil)}: ${person.openTasks} açık`)
       }
     };
   }

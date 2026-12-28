@@ -315,6 +315,8 @@ test('başlangıç yüzündeki taş bitişi pencere dışında olsa da bir kez s
       gorev(null, { milestone: true, plannedStart: '2026-12-24', plannedFinish }), gorev('2026-12-31', { milestone: true })];
     const result = assistantWelcome(alan({ homeFocus: 'projects', tasks }));
     assert.equal(result.faces[0].count, 2);
+    const degisen = assistantWelcome(alan({ homeFocus: 'projects', tasks: [...tasks.slice(0, 2), gorev('2026-12-26', { milestone: true })] }));
+    assert.match(duz(degisen.sentence), /3 açık kilometre taşı/);
     assert.match(duz(result.sentence), /3 açık kilometre taşı/);
     assert.doesNotMatch(result.sentence, /dahil olmayan/);
   }
@@ -329,13 +331,13 @@ test('birleşik ekip kapsamı ve atamasız işler tek örgüt birimine yüklenme
 });
 
 test('geçmişte karma dilde arama, adaş konuşma ayrımı ve boş sayfadan devam korunur', t => {
-  const items = ['a', 'b'].map(id => konusma(id, 'İş API', 1));
+  const items = ['a', 'b'].map(id => konusma(id, 'İş API'.normalize(id === 'a' ? 'NFD' : 'NFC'), 1));
   const props = { list: { items, nextCursor: 'devam' }, now: SIMDI };
   const view = mountDom(AssistantConversationList, props);
   t.after(() => view.unmount());
   enter(view.host.querySelector('input'), 'iş api');
   const sil = [...view.host.querySelectorAll('[aria-label$="konuşmasını sil"]')];
-  assert.equal(new Set(sil.map(node => node.getAttribute('aria-label'))).size, 2);
+  assert.equal(new Set(sil.map(node => node.getAttribute('aria-label').normalize('NFC'))).size, 2);
   click(sil[1]);
   assert.ok(view.host.querySelector('.is-confirming').contains(document.activeElement));
   view.render({ ...props, list: { ...props.list, items: [] } });

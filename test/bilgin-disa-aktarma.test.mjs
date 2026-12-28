@@ -244,3 +244,25 @@ test('Word sınırı aşılınca yazıcı kalan turları istemez', async () => {
   await assert.rejects(buildWordTurns(turlar(), {}, async () => {}), { code: 'ZIP_ARCHIVE_TOO_LARGE' });
   assert.equal(adet, 64);
 });
+
+test('Word iki kaynak arasındaki boşluğu bağlantı yapmaz ve alıntı içindeki kod dilini korur', () => {
+  const metin = '[【R1】 【R2】](https://ornek.test)\n\n> ```python\n> print(42)\n> ```\n>\n> ## Başlık\n>\n> *Notum*\n>\n> | A | B |\n> |---|---|\n> | 1 | 2 |';
+  const cevap = yanit(metin, { evidence: [KAYNAK, { ...KAYNAK, id: 'R2' }] });
+  const xml = belge([tur('a', 'Göster', cevap)])['word/document.xml'];
+  assert.match(xml, /<w:hyperlink [^>]+>.*?Bağlantıyı aç.*?<\/w:hyperlink>/);
+  assert.match(xml, /python.*?w:pBdr.*?print\(42\).*?Heading\d.*?w:pBdr.*?Başlık.*?Alinti.*?Notum.*?w:tblBorders.*?w:left/);
+});
+
+test('liste içindeki tablo, alt başlık ve ayırıcı aynı girintide sürer', () => {
+  const xml = belge([tur('a', 'Göster', yanit('- İlk\n\n  | A | B |\n  |---|---|\n  | x | y |\n\n  ### Ayrıntı\n\n  ---\n\n- İkinci'))])['word/document.xml'];
+  assert.match(xml, /w:tblInd w:w="360".*?Heading3.*?w:ind w:left="360".*?Ayrıntı.*?w:bottom.*?w:ind w:left="360".*?İkinci/);
+});
+
+test('Word halka ve pasta paylarını ekrandaki ölçüyle aynı tabloda taşır', () => {
+  for (const type of ['donut', 'pie']) {
+    const spec = { version: 1, locale: 'tr', title: 'Durum', type, unit: 'count', evidence: ['R1'], items: [{ label: 'A', value: 3 }, { label: 'B', value: 1 }] };
+    const xml = belge([tur('a', 'Dağılım', yanit(cit(spec)))])['word/document.xml'];
+    assert.match(xml, /Pay.*?%75.*?%25/);
+    if (type === 'donut') assert.match(xml, /Toplam.*?>4</);
+  }
+});

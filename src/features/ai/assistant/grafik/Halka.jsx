@@ -60,6 +60,7 @@ export function DonutChart({ spec, copy }) {
       <ul className="assistant-chart-legend">
         {spec.items.map((item, index) => {
           const value = answerChartValue(item.value, spec.unit, spec.locale);
+          const share = total > 0 ? answerChartShare(item.value / total, spec.locale) : '—';
           return (
             <li key={roving.keys[index]}>
               <Tooltip asChild tipClass="answer-tip" disabled={activeLegend !== index} {...tip(index)}
@@ -75,14 +76,14 @@ export function DonutChart({ spec, copy }) {
                   ref={(node) => { roving.refs.current[index] = node; }}
                   className={`assistant-chart-legend-item${active === index ? ' is-active' : ''}`}
                   {...rovingRow(roving, index)}
-                  aria-label={`${item.label}: ${value}`}
+                  aria-label={`${item.label}: ${value}, ${copy.share} ${share}`}
                   onMouseEnter={() => setHoveredLegend(roving.keys[index])}
                   onMouseLeave={() => setHoveredLegend(null)}
                 >
                   <Swatch tone={tones[index]} />
                   <span className="assistant-chart-label">{item.label}</span>
                   <span className="assistant-chart-value" aria-hidden="true">{value}</span>
-                  <span className="assistant-chart-share" aria-hidden="true">{total > 0 ? answerChartShare(item.value / total, spec.locale) : '—'}</span>
+                  <span className="assistant-chart-share" aria-hidden="true">{share}</span>
                 </div>
               </Tooltip>
             </li>

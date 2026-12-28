@@ -102,7 +102,7 @@ export function CalendarView({ suspended = false, t = {}, setTweak, monthRef }) 
             <Icons.Calendar size={14} className="tone-blue" aria-hidden="true" /> Tarihe git
           </button>
           <button ref={jumpNextRef} type="button" className="btn sm" onClick={() => setMonth(monthOf(today))}>Bugün</button>
-          {jumpOpen && <DateJumpPopover anchor={jumpAnchorRef.current} nextRef={jumpNextRef} calendarScrollRef={scrollRef} onClose={closeJump} onJump={(date) => { setMonth(monthOf(date)); setJumpOpen(false); }} />}
+          {!suspended && jumpOpen && <DateJumpPopover anchor={jumpAnchorRef.current} nextRef={jumpNextRef} calendarScrollRef={scrollRef} onClose={closeJump} onJump={(date) => { setMonth(monthOf(date)); setJumpOpen(false); }} />}
         </div>
         <TaskOrganizationFilterControls compact organization={organization} />
         {hasOrgSelection(organization.selection) && (

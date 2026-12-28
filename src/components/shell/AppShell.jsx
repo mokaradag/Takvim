@@ -174,10 +174,12 @@ export default function AppShell() {
     // Palet ve onun odak tuzağı Bilgin ile aynı çizimde yerini bırakır.
     if (signal) setCmdOpen(false);
     setAssistantOpen(true);
-    setAssistantRequest((current) => ({ id: current.id + 1, draft: current.draft || draft }));
+    setAssistantRequest((current) => ({ id: current.id + 1, draft: current.draft || draft, fromPalette: Boolean(signal) }));
     setSidebarKeyboardOpen(false);
     return true;
   }, [assistantLoaded, assistantRequest.draft, signOutState.signingOut, closeTask]);
+  const resumeWorkspace = assistantDocked && assistantRequest.fromPalette && !cmdOpen
+    ? () => setAssistantRequest(current => ({ ...current, fromPalette: false })) : undefined;
   const changeAssistantOpen = useCallback((open) => { if (open) openAssistant(); else { openIntent.current += 1; setAssistantOpen(false); } }, [openAssistant]);
   const changeAssistantPage = useCallback((page) => setTweak('assistantPlace', page ? 'sayfa' : 'yan'), [setTweak]);
   const takeAssistantDraft = useCallback(() => setAssistantRequest((current) => ({ ...current, draft: '' })), []);
@@ -228,7 +230,9 @@ export default function AppShell() {
   const commandOpener = useRef(null);
   const openCommands = useCallback(() => {
     const active = document.activeElement;
-    if (!active?.closest('.cmd-panel')) commandOpener.current = active === document.body ? document.querySelector('.cmd-trigger') : active;
+    const source = active?.closest?.('[data-hover-trigger]')?.getAttribute('data-hover-trigger');
+    if (!active?.closest('.cmd-panel')) commandOpener.current = (source && document.getElementById(source))
+      || (active === document.body ? document.querySelector('.cmd-trigger') : active);
     setCmdOpen(true);
   }, []);
   const showArchivedProjects = Boolean(t.showArchivedProjects);
@@ -696,8 +700,10 @@ export default function AppShell() {
             <NewTaskButton newTask={newTask} />
             <ScheduleRequestCenter key={currentUser?.employeeNo ?? currentUser?.id} onNavigate={navigate} />
             <DataRefreshControl />
-            {projectPage && (
+            {!globalPage && (
               <ProjectExportMenu
+                key={assistantUser}
+                hidden={assistantPage}
                 project={selectedProject}
                 projects={projects}
                 tasks={tasks}
@@ -732,6 +738,8 @@ export default function AppShell() {
               <main
                 key={globalPage ? `global:${view}` : workspaceKey}
                 className={contentClassName(view)}
+                onFocusCapture={resumeWorkspace}
+                onPointerDownCapture={resumeWorkspace}
                 inert={assistantPage ? '' : undefined}
                 aria-hidden={assistantPage || undefined}
               >
@@ -743,7 +751,7 @@ export default function AppShell() {
                   </> : 'Bağlantıdaki görev görüntülenemiyor.'}{' '}
                   <button type="button" className="btn sm" onClick={() => { consumeReminderNavigation(window.location, window.history); setReminderUnavailable(false); }}>Kapat</button>
                 </div>}
-                <PopoversSuspended.Provider value={assistantPage || cmdOpen}>{renderView()}</PopoversSuspended.Provider>
+                <PopoversSuspended.Provider value={assistantPage || cmdOpen || Boolean(resumeWorkspace)}>{renderView()}</PopoversSuspended.Provider>
               </main>
             )}
             <div className="assistant-host" ref={setAssistantHost} />
@@ -765,7 +773,7 @@ export default function AppShell() {
       {!stage && cmdOpen && (
         <CommandPalette
           key={assistantUser}
-          restoreFocusRef={pageHeading}
+          restoreFocusRef={commandOpener.current?.isConnected && commandOpener.current?.hasAttribute('data-hover-owner') ? commandOpener : pageHeading}
           navItems={paletteItems}
           onClose={() => setCmdOpen(false)}
           onNavigate={navigate}

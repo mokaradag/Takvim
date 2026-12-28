@@ -2193,6 +2193,11 @@ test('örgütsel üyelik değişimi tam grup kanıtı olarak sunulmaz', async (t
   stack.db.rosterMembershipChanged = true;
   const { result } = await callRotaTool(stack, P.B, 'rota_task_analytics', { assignee: 'team', teamLevel: 'department', groupBy: 'unit', limit: 25 });
   assert.equal(result.complete, false); assert.equal(result.truncated, true);
+  const { result: sirali } = await callRotaTool(stack, P.B, 'rota_task_analytics',
+    { assignee: 'team', teamLevel: 'department', groupBy: 'unit', limit: 1 }, { rowOrder: () => ({ metric: 'tasks.open', order: 'desc' }) });
+  assert.equal(sirali.truncated, true);
+  assert.equal(sirali.rowOrder, undefined);
+  assert.equal(sirali.rankingBoundary, undefined);
 });
 
 test('açıklama seçiminden sonra açık kritik iş isteği özetle birlikte yeniden doğrulanır', async (t) => {

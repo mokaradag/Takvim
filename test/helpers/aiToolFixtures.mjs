@@ -193,11 +193,11 @@ const { createEvidenceLedger } = await import('../../src/server/ai/tools/evidenc
  * Araçları gerçek yetki bağlamı, gerçek kapı ve gerçek yürütücüyle çalıştırır;
  * her çağrı modelin göndereceği biçimde (JSON metni) verilir.
  */
-export async function callRotaTools(stack, sicil, calls, { now = NOW, limits, signal = new AbortController().signal, finalize = true } = {}) {
+export async function callRotaTools(stack, sicil, calls, { now = NOW, limits, rowOrder, signal = new AbortController().signal, finalize = true } = {}) {
   stack.useSicil(sicil);
   const context = createToolTurnContext({ sicil, now, ...(limits ? { limits } : {}) });
   const ledger = createEvidenceLedger();
-  const executor = createToolExecutor({ context, ledger, signal, ...(limits ? { limits } : {}) });
+  const executor = createToolExecutor({ context, ledger, signal, rowOrder, ...(limits ? { limits } : {}) });
   const messages = await executor.runRound(calls.map(([name, args], index) => ({
     id: `call_${index + 1}`,
     name,

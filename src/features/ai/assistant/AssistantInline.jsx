@@ -5,8 +5,8 @@ import { EvidenceReference } from './EvidenceCard.jsx';
 import { SourceReference } from './EvidenceSource.jsx';
 
 /** Düğümlerin içinde (iç içe de olsa) atıf var mı? */
-function containsCitation(nodes) {
-  return nodes.some((node) => node.type === 'cite' || (node.children && containsCitation(node.children)));
+function containsCitation(nodes, evidenceIds) {
+  return nodes.some((node) => (node.type === 'cite' && evidenceIds?.has(node.id)) || (node.children && containsCitation(node.children, evidenceIds)));
 }
 
 /** Kalın düğüm: sıra çocuklardan ÖNCE alınır (sunucunun gezintisiyle aynı: önce düğüm, sonra çocukları). */
@@ -26,7 +26,7 @@ function renderStrong(node, key, evidenceIds, bindings) {
 
 /** Çözümleyicinin doğruladığı bağlantı; içinde atıf varsa kaynak düğmesinin yanında ayrı durur. */
 function renderLink(node, key, evidenceIds, bindings) {
-  const separate = containsCitation(node.children);
+  const separate = containsCitation(node.children, evidenceIds);
   const label = renderInline(node.children, key, evidenceIds, bindings && !separate ? { ...bindings, insideLink: true } : bindings);
   const link = (
     <a key={key} href={node.href} aria-label={separate ? 'Bağlantıyı aç: ' + inlineText(node.children) : undefined} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer" title={node.href}>

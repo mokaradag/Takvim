@@ -116,8 +116,13 @@ export function Tooltip({ children, content, icon, title, delay = 90, asChild = 
     };
     reposition();
     if (tipClass !== 'answer-tip') return;
+    const scroll = () => setDismissed(true);
     window.addEventListener('resize', reposition);
-    return () => window.removeEventListener('resize', reposition);
+    window.addEventListener('scroll', scroll, true);
+    return () => {
+      window.removeEventListener('resize', reposition);
+      window.removeEventListener('scroll', scroll, true);
+    };
   }, [visible, focused, focus?.target, tipClass]);
 
   // Sarmalayıcının içindeki gerçek odak hedefi açıklanır; diğer açıklamalar korunur.
@@ -302,7 +307,7 @@ export function ColumnFilter({ label, anchor: trigger, type = 'text', options = 
   }, [anchor, onClose, portaled]);
 
   useLx(() => {
-    if (focusOnOpen || portaled || anchor?.closest('[data-focus-scope]')) {
+    if (anchor && (focusOnOpen || portaled || anchor.closest('[data-focus-scope]'))) {
       ref.current?.querySelector(FOCUSABLE_SELECTOR)?.focus({ preventScroll: true });
     }
   }, [anchor, focusOnOpen, portaled]);
@@ -366,7 +371,7 @@ export function ColumnFilter({ label, anchor: trigger, type = 'text', options = 
     // erişilemiyordu (bkz. DateFilterableTH · DateColumnFilter, aynı kural).
   }, [anchor, type, dateMode, numMode, portaled, onClose]);
 
-  if (!anchor) return null;
+  if (!anchor && type !== 'date') return null;
 
   const apply = () => {
     if (type === 'text' || type === 'single') onChange(q);
@@ -429,7 +434,8 @@ export function ColumnFilter({ label, anchor: trigger, type = 'text', options = 
     // bu kırpmanın engellemesi gereken biçimde görünüm alanının dışına taşıyordu.
     <div
       ref={ref}
-      className="col-filter-pop chrome-popover"
+      hidden={!anchor}
+      className={anchor ? 'col-filter-pop chrome-popover' : undefined}
       data-modal-owner={anchor?.closest('[data-focus-scope]')?.getAttribute('data-focus-scope')}
       style={{
         position: 'fixed',
@@ -665,7 +671,7 @@ export { numericMatchesFilter } from './numericMatchesFilter.js';
  * Önceden sıralanmış filtre seçeneklerini gerektiğinde aynen aktarır.
  */
 export function FilterableTH({ label, title, align, sortKey, firstSort, onSort, filter, onFilter, filterType = 'text', filterOptions, preserveOptionOrder = false, style, numericMin, numericMax, numericUnit }) {
-  const { open, mounted, toggle, close } = useColumnFilterState();
+  const { open, mounted, toggle, close } = useColumnFilterState(filter);
   const anchorRef = useRx(null);
   const active = (filterType === 'text' || filterType === 'single')
     ? !!filter
@@ -781,6 +787,7 @@ export function HoverListCard({
     openPending.current = false;
     setShow(true);
   };
+  const hoverId = useIx();
   const triggerRef = useCb(() => childIsTrigger
     ? { current: wrapRef.current?.querySelector('button, a[href], [tabindex]') }
     : wrapRef, [childIsTrigger]);
@@ -948,6 +955,7 @@ export function HoverListCard({
       className={`rich-tip interactive${cardClass ? ` ${cardClass}` : ''}`}
       {...(cardLabel ? { role: 'dialog', 'aria-label': cardLabel } : {})}
       tabIndex={manageFocus || cardLabel ? -1 : undefined}
+      data-hover-trigger={manageFocus && !childIsTrigger ? hoverId : undefined}
       data-hover-list-focus={manageFocus ? '' : undefined}
       data-modal-owner={manageFocus ? wrapRef.current?.closest('[data-focus-scope]')?.getAttribute('data-focus-scope') : undefined}
       style={{
@@ -1007,6 +1015,8 @@ export function HoverListCard({
           odağı ve Enter'ı o alır; iç içe iki düğme oluşmaz. */}
       <span
         ref={wrapRef}
+        id={manageFocus && !childIsTrigger ? hoverId : undefined}
+        data-hover-owner={manageFocus && !childIsTrigger ? '' : undefined}
         className={wrapperClass}
         {...(childIsTrigger ? {} : { role: 'button', tabIndex: 0, 'aria-expanded': show })}
         {...(triggerLabel ? { 'aria-label': triggerLabel } : {})}

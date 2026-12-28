@@ -8,9 +8,9 @@ import { evidenceOrdinal } from '../../../../domain/ai/evidenceContract.js';
 
 export const CHART_COPY = Object.freeze({
   tr: { share: 'Pay', total: 'Toplam', value: 'değer', values: 'değer', source: 'Kaynak', verified: 'Doğrulanmış Rota verisi', table: 'Değer tablosu', today: 'Bugün',
-    across: 'Yatay', up: 'Dikey', size: 'Alan' },
+    overlap: 'kayıt aynı konumda. Tüm değerler için aşağıdaki tabloya bakın.', across: 'Yatay', up: 'Dikey', size: 'Alan' },
   en: { share: 'Share', total: 'Total', value: 'value', values: 'values', source: 'Source', verified: 'Verified Rota data', table: 'Value table', today: 'Today',
-    across: 'Across', up: 'Up', size: 'Size' }
+    overlap: 'records overlap. See the table below for all values.', across: 'Across', up: 'Up', size: 'Size' }
 });
 
 /**

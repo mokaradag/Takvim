@@ -1,5 +1,6 @@
 'use client';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { PopoversSuspended } from '../../hooks/useModalFocusTrap.js';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
 import { diffDays, fmt, fmtAxisDate } from '../../scheduling/dates/index.js';
@@ -61,7 +62,8 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
   const [preview, setPreview] = useState(null);
   const [message, setMessage] = useState('');
   const cancelDrag = useRef(null);
-  const enabled = Boolean(onChange);
+  const suspended = useContext(PopoversSuspended);
+  const enabled = !suspended && Boolean(onChange);
   useLayoutEffect(() => () => cancelDrag.current?.(), [enabled, task.id, task.version]);
   const area = useRef(null);
   const frameRef = useRef(null);
@@ -84,7 +86,7 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
     : task.actualStart && task.status !== 'done' ? `${fmt(task.actualStart)} başladı, sürüyor` : null;
   const actualEnd = task.actualFinish || (task.status !== 'done' && task.actualStart && (task.actualStart > todayIso ? task.actualStart : todayIso));
 
-  const handle = onChange && ((part) => ({
+  const handle = enabled && ((part) => ({
     onPointerDown: (event) => {
       if (event.button) return;
       event.preventDefault();

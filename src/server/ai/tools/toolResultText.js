@@ -23,6 +23,14 @@ export function dataText(value, maxChars = 200) {
   return text;
 }
 
+export function suffixedText(value, suffix, maxChars) {
+  const base = dataText(value, maxChars - suffix.length);
+  const text = base + suffix;
+  const clipped = clipping.getStore();
+  if (clipped?.has(base) || clipped?.has(value)) clipped.add(text);
+  return text;
+}
+
 function containsClipped(value, clipped) {
   if (typeof value === 'string') return clipped.has(value);
   if (Array.isArray(value)) return value.some((item) => containsClipped(item, clipped));

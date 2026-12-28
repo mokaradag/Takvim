@@ -4,10 +4,11 @@ import { PopoversSuspended } from '../hooks/useModalFocusTrap.js';
 import { Icons } from './icons.jsx';
 
 /** Askıda yalnız taslak kalır. Açıkça kapatınca taslak da kaldırılır. */
-export function useColumnFilterState() {
+export function useColumnFilterState(filter) {
   const suspended = useContext(PopoversSuspended);
   const [state, setState] = useState('closed');
-  if (suspended && state === 'open') setState('paused');
+  if (suspended && state === 'open') setState({ filter });
+  if (typeof state === 'object' && state.filter !== filter) setState('closed');
   const open = !suspended && state === 'open';
   const close = () => setState('closed');
   return { open, mounted: state !== 'closed', close, toggle: open ? close : () => setState('open') };

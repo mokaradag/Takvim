@@ -17,14 +17,20 @@ const lowerTr = (text) => text.toLocaleLowerCase('tr-TR');
 const searchable = (item) => {
   const label = item.label.normalize('NFC');
   const text = `${label} ${item.sub || ''}`.normalize('NFC');
-  return { ...item, label, tr: lowerTr(text), plain: text.toLowerCase(), trName: lowerTr(label).length, plainName: label.toLowerCase().length };
+  return { ...item, label, tr: lowerTr(text), mixed: lowerTr(text).replaceAll('ı', 'i'), plain: text.toLowerCase(), trName: lowerTr(label).length, plainName: label.toLowerCase().length };
 };
 
 /** 4: Türkçe tam ad, 3: genel tam ad, 2: aranan metin adda geçer, 1: yalnız açıklamada veya proje adında geçer, 0: eşleşme yok. */
-function rank(item, tr, plain) {
+function rank(item, tr, plain, mixed) {
   const at = item.tr.indexOf(tr);
   const plainAt = item.plain.indexOf(plain);
-  if (at < 0 && plainAt < 0) return 0;
+  if (at < 0 && plainAt < 0) {
+    if (!mixed) return 0;
+    const index = item.mixed.indexOf(mixed);
+    if (index < 0) return 0;
+    if (index === 0 && mixed.length === item.trName) return 3;
+    return index + mixed.length <= item.trName ? 2 : 1;
+  }
   const inName = (at >= 0 && at + tr.length <= item.trName) || (plainAt >= 0 && plainAt + plain.length <= item.plainName);
   if (at === 0 && tr.length === item.trName) return 4;
   if (plainAt === 0 && plain.length === item.plainName) return 3;
@@ -38,8 +44,9 @@ function matching(rows, query) {
   query = query.normalize('NFC');
   const tr = lowerTr(query);
   const plain = query.toLowerCase();
+  const mixed = tr.includes(' ') ? tr.replaceAll('ı', 'i') : null;
   const found = [[], [], [], [], []];
-  for (const item of rows) found[rank(item, tr, plain)].push(item);
+  for (const item of rows) found[rank(item, tr, plain, mixed)].push(item);
   return { rows: [...found[4], ...found[3], ...found[2], ...found[1]], score: found.findLastIndex((bucket, i) => i > 0 && bucket.length) };
 }
 
@@ -50,6 +57,7 @@ function Matched({ text, query }) {
   const index = (name, term) => name.length === text.length && term.length === query.length ? name.indexOf(term) : -1;
   let at = index(lowerTr(text), lowerTr(query));
   if (at < 0) at = index(text.toLowerCase(), query.toLowerCase());
+  if (at < 0 && query.includes(' ')) at = index(lowerTr(text).replaceAll('ı', 'i'), lowerTr(query).replaceAll('ı', 'i'));
   if (at < 0) return text;
   return <>{text.slice(0, at)}<mark>{text.slice(at, at + query.length)}</mark>{text.slice(at + query.length)}</>;
 }

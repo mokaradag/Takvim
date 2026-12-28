@@ -425,3 +425,11 @@ for (const path of ['server', 'model']) {
     assert.doesNotMatch(result.text, /SQL|Radar/);
   });
 }
+
+test('yapı nedeniyle eksik kalan kanıta boyut gerekçesi yüklenmez', () => {
+  const evidence = [{ kind: 'wbs', truncated: true, counts: { total: 4, returned: 4 } }];
+  const result = withScopeDisclosure('Yanıt', evidence);
+  assert.match(result.text, /ayrıntılar eksik/);
+  assert.doesNotMatch(result.text, /sığmadı/);
+  assert.doesNotMatch(withScopeDisclosure('Answer', evidence, 'en').text, /did not fit/);
+});

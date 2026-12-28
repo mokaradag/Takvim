@@ -220,8 +220,8 @@ function weekWelcome(audience, tasks, today, { people, projects, missingProjects
     const finish = task.plannedFinish ? Math.floor(daysInto(task.plannedFinish) / 7) : -1;
     const byStart = starts[start] && !due[start] && !planned[start];
     const byFinish = planned[finish] && !due[finish];
-    const index = task.plannedFinish ? finish : start;
-    if (!byStart && !(index >= 0 && index < 7)) continue;
+    const index = finish >= 0 && finish < 7 ? finish : start;
+    if (!(index >= 0 && index < 7)) continue;
     total += 1;
     if (byStart && byFinish) overlap = true;
     if (!byStart && !byFinish) missing[index] += 1;

@@ -131,8 +131,14 @@ test('halka diliminin ayrıntısı dokunuşla da açılır: dilim açıklamadaki
 test('çizilmiş çubuk ve halka açıklamaları adlandırılabilen grupta doğrulanmış etiket ve değeri sunar', () => {
   for (const type of ['bar', 'donut']) {
     const html = renderToStaticMarkup(React.createElement(AnswerChart, { spec: { ...SPEC, type } }));
-    assert.match(html, /role="group"[^>]*aria-label="Haftalık durum toplantısı: 23 gün"/);
-    assert.match(html, /role="group"[^>]*aria-label="Radar test planı: 10 gün"/);
+    if (type === 'donut') {
+      assert.match(html, /role="group"[^>]*aria-label="Haftalık durum toplantısı: 23 gün, Pay %67,65"/);
+      assert.match(html, /role="group"[^>]*aria-label="Radar test planı: 10 gün, Pay %29,41"/);
+      assert.match(html, /role="group"[^>]*aria-label="Kısmi kendi görevim: 1 gün, Pay %2,94"/);
+    } else {
+      assert.match(html, /role="group"[^>]*aria-label="Haftalık durum toplantısı: 23 gün"/);
+      assert.match(html, /role="group"[^>]*aria-label="Radar test planı: 10 gün"/);
+    }
     assert.match(html, /class="assistant-chart-value" aria-hidden="true">23 gün/);
     if (type === 'donut') assert.match(html, /<svg[^>]*aria-hidden="true"[^>]*focusable="false"/);
   }
