@@ -68,8 +68,16 @@ export function continueNoteList(text, caret) {
   }
   // Tek başına dört basamaklı noktalı bir sayı yıl da olabilir. Önceki madde diziyi doğrular.
   if (marker.mark === '.' && marker.number >= 1000n && marker.number <= 9999n) {
-    const previous = markerOf(text.slice(lineStart(text, from - 1), from - 1));
-    if (previous?.number !== marker.number - 1n) return null;
+    let cursor = from;
+    let previous;
+    while (cursor > 0) {
+      const start = lineStart(text, cursor - 1);
+      previous = markerOf(text.slice(start, cursor - 1));
+      if (!previous || !previous.indent.startsWith(marker.indent)) return null;
+      if (previous.indent === marker.indent) break;
+      cursor = start;
+    }
+    if (previous?.indent !== marker.indent || previous.number !== marker.number - 1n) return null;
   }
   const opening = `\n${marker.indent}${marker.number + 1n}${marker.mark} `;
   let to = lineEnd(text, caret);

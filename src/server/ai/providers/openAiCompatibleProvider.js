@@ -140,6 +140,7 @@ async function readBoundedJson(response, maxBytes, signal, onProgress = null) {
   if (!reader) throw invalidResponse('EMPTY_RESPONSE');
   const chunks = [];
   let total = 0;
+  let started = false;
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -150,7 +151,11 @@ async function readBoundedJson(response, maxBytes, signal, onProgress = null) {
         throw invalidResponse('RESPONSE_TOO_LARGE');
       }
       if (!value.byteLength) continue;
-      if (onProgress && value.some(byte => byte > 32)) onProgress();
+      if (onProgress) {
+        // İlk nesne başlayana kadar boşluk, bayt sırası işareti veya kalp atışı ilerleme değildir.
+        started ||= value.includes('{'.charCodeAt(0));
+        if (started && value.some(byte => byte > 32)) onProgress();
+      }
       chunks.push(value);
     }
   } catch (error) {
@@ -446,11 +451,8 @@ export function createOpenAiCompatibleProvider({
         await discardBody(response);
         throw classifyProviderStatus(response.status, response.headers.get('retry-after'));
       }
-      const type = mediaType(response);
-      if (!stream || type === 'application/json') return parseChatCompletion(await readBoundedJson(response, maxResponseBytes, signal, onProgress), { strictDocument });
-      if (type !== 'text/event-stream') {
-        await discardBody(response);
-        throw invalidResponse('STREAM_CONTENT_TYPE');
+      if (!stream || mediaType(response) !== 'text/event-stream') {
+        return parseChatCompletion(await readBoundedJson(response, maxResponseBytes, signal, onProgress), { strictDocument });
       }
       return collectCompletion(readChatCompletionStream(response.body, {
         signal, limits: documentLimits, strictDocument

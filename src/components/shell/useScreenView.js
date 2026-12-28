@@ -98,11 +98,11 @@ export function useScreenView({ preference, openAtStart, ready, headingRef }) {
       start();
       return undefined;
     }
-    // İç denetim yayılımı durdursa da ilk kullanıcı etkinleştirmesini yakala.
-    window.addEventListener('click', start, true);
+    // Pencere sürükleme tıklamasını bastırdıktan sonra, iç denetimlerden önce yakala.
+    document.addEventListener('click', start, true);
     window.addEventListener('keydown', start, true);
     return () => {
-      window.removeEventListener('click', start, true);
+      document.removeEventListener('click', start, true);
       window.removeEventListener('keydown', start, true);
     };
   }, [starting, ready, mode, enter]);

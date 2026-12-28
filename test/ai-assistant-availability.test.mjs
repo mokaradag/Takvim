@@ -236,5 +236,6 @@ test("arama asistanı yalnızca açıkken sunar; soru yazma alanına taşınır,
   assert.match(provider, /const closeTask = useCallback[\s\S]*?if \(keepOnFailure && !confirmTaskLeave\(\)\) return[\s\S]*?await persistence.flushTaskUpdates[\s\S]*?isCurrent && !isCurrent\(\)[\s\S]*?if \(keepOnFailure && selectedTaskId && !confirmTaskLeave\(\)\) return[\s\S]*?applyStateAction\(\{ type: 'task\/select', id: null/);
   const palette = read('src/components/shell/CommandPalette.jsx');
   assert.match(palette, /if \(onOpenAssistant\) all\.push\(\{ kind: 'ask'/);
-  assert.match(palette, /\}, \[query, pages, taskRows, oldTasks\?\.count, oldTasks\?\.load, onOpenAssistant, onNewTask, screenActive, screenFocused, onToggleScreen, onClose\]\);/);
+  assert.match(palette, /useMemo\(\(\) => matching\(taskRows, query\), \[taskRows, query\]\)/);
+  assert.match(palette, /\}, \[query, pages, taskMatches, oldTasks\?\.count, oldTasks\?\.load, onOpenAssistant, onNewTask, screenActive, screenFocused, onToggleScreen, onClose\]\);/);
 });

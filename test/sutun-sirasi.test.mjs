@@ -141,6 +141,17 @@ test('süzgeç kutusu sütunu sürüklemeden taşır ve açılış sırasına d�
   assert.equal(kayit.son, '');
 });
 
+test('sıfırlama geçici olarak bulunmayan sütunu da siler ve diğer tablonun sırasını korur', (t) => {
+  const { host, kayit } = mount(t, liste(), { stored: 'ekip=ad;liste=proje,birim,task' });
+  click(columnFilter('Proje'));
+  const pop = host.querySelector('.col-filter-pop');
+  click(button('Sütunu sağa taşı', pop));
+  assert.ok(parseColumnOrders(kayit.son).get('liste').includes('birim'));
+  click(button('Sütunları açılış sırasına döndür', pop));
+  assert.deepEqual(heads(host), INITIAL);
+  assert.equal(kayit.son, 'ekip=ad');
+});
+
 test('Sütunlar menüsü sırayı değiştirir, görünürlüğü ve zorunlu sütunu korur', (t) => {
   const { host, kayit } = mount(t, liste({ hiddenColumns: 'keyword' }), { stored: GOREV_BASTA });
   assert.deepEqual(heads(host).slice(0, 3), ['task', 'proje', 'sorumlu'], 'Gizli sütun çizilmez.');

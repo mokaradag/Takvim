@@ -99,6 +99,7 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
     return (search) => search ? (all ??= tasks.map(row)) : recent;
   }, [tasks]);
   const taskRows = taskIndex(searching);
+  const taskMatches = useMemo(() => matching(taskRows, query), [taskRows, query]);
 
   const { items, order, hiddenTasks, found, ask } = useMemo(() => {
     const commands = [
@@ -111,7 +112,8 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
       { kind: 'cmd', icon: 'Sun', label: 'Tema: Açık', action: () => { onSetTheme('light'); onClose(); } },
       { kind: 'cmd', icon: 'Moon', label: 'Tema: Koyu', action: () => { onSetTheme('dark'); onClose(); } }
     ].map(searchable);
-    const groups = [pages, commands, taskRows].map((rows, index) => ({ kind: GROUPS[index][0], ...matching(rows, query) }));
+    const groups = [pages, commands].map((rows, index) => ({ kind: GROUPS[index][0], ...matching(rows, query) }));
+    groups.push({ kind: 'task', ...taskMatches });
     const loadOlder = searching && Boolean(oldTasks?.count);
     const found = groups.reduce((count, group) => count + group.rows.length, Number(loadOlder));
     const matched = groups[2].rows;
@@ -139,7 +141,7 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
     const ask = onOpenAssistant ? all.at(-1) : null;
     return { items: all, found, ask, order: ordered.map((group) => group.kind), hiddenTasks: Math.max(0, matched.length - TASK_ROW_LIMIT) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, pages, taskRows, oldTasks?.count, oldTasks?.load, onOpenAssistant, onNewTask, screenActive, screenFocused, onToggleScreen, onClose]);
+  }, [query, pages, taskMatches, oldTasks?.count, oldTasks?.load, onOpenAssistant, onNewTask, screenActive, screenFocused, onToggleScreen, onClose]);
 
   const first = items.length && items[0].kind !== 'ask' ? 0 : -1;
   const selected = chosen == null ? -1 : items.findIndex((item) => rowKey(item) === chosen);

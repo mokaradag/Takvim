@@ -403,23 +403,26 @@ export default function AppShell() {
   const [guideFits, setGuideFits] = useState(false);
   useLayoutEffect(() => {
     const body = bodyRef.current;
-    if (!body || guideLayout !== 'yanda') return undefined;
+    if (stageOpen || !body || guideLayout !== 'yanda') return undefined;
     // Rehber 348 px yer kaplar. Sayfaya en az dar görünümün genişliği kalır.
     const measure = () => setGuideFits(body.clientWidth >= 348 + 480);
     measure();
-    if (typeof ResizeObserver !== 'function') return undefined;
+    if (typeof ResizeObserver !== 'function') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
     const observer = new ResizeObserver(measure);
     observer.observe(body);
     return () => observer.disconnect();
-  }, [guideLayout]);
+  }, [guideLayout, stageOpen, sidebarCollapsed, sidebarPinned]);
   const besidePage = guideLayout === 'yanda' && dockable && guideFits && view !== 'yardim' && !assistantPage && !taskDocked;
   useEffect(() => {
-    if (guidePanel && guidePanel.view === view && (!dockable || !guideFits) && !stageOpen && !taskDocked && !assistantOpen) {
-      setGuideTarget(guidePanel);
+    if (guidePanel && view !== 'yardim' && (!dockable || !guideFits) && !stageOpen && !taskDocked && !assistantOpen) {
+      setGuideTarget(guidePanel.view === view ? guidePanel : { topic: pageTopic?.id, part: null });
       setGuidePanel(null);
       navigate('yardim');
     }
-  }, [guidePanel, view, dockable, guideFits, stageOpen, taskDocked, assistantOpen, navigate]);
+  }, [guidePanel, view, pageTopic?.id, dockable, guideFits, stageOpen, taskDocked, assistantOpen, navigate]);
   const openGuide = (topic = null, part = null) => {
     if (!besidePage) { setGuideTarget(topic ? { topic, part } : null); navigate('yardim'); return; }
     setAssistantOpen(false);

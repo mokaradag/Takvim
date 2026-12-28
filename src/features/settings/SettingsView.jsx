@@ -53,7 +53,9 @@ function SectionTabs({ active, onSelect }) {
   const onKeyDown = (event) => {
     const index = SECTIONS.findIndex(([id]) => id === active);
     const next = {
-      ArrowDown: index + 1, ArrowRight: index + 1, ArrowUp: index - 1, ArrowLeft: index - 1, Home: 0, End: SECTIONS.length - 1
+      [horizontal ? 'ArrowRight' : 'ArrowDown']: index + 1,
+      [horizontal ? 'ArrowLeft' : 'ArrowUp']: index - 1,
+      Home: 0, End: SECTIONS.length - 1
     }[event.key];
     if (next == null) return;
     event.preventDefault();

@@ -216,6 +216,21 @@ test('not alanında Enter ve düğmeler düz metin yazar; bileşim sırasında E
   assert.equal(state.selectedTask.description, '• Bir\n');
 });
 
+test('yerel düzenleme komutu yoksa son liste değişikliği geri alınır, sonraki yazım tarayıcıya bırakılır', (t) => {
+  const { view, state } = openWindow(t);
+  const note = view.host.querySelector('#yeni-gorev-not');
+  enter(note, 'Metin');
+  note.setSelectionRange(0, 5);
+  click(button('Numaralı liste', view.host));
+  assert.equal(note.value, '1. Metin');
+  assert.equal(key('z', note, { ctrlKey: true }).defaultPrevented, true);
+  assert.equal(state.selectedTask.description, 'Metin');
+  assert.deepEqual([note.selectionStart, note.selectionEnd], [0, 5]);
+  click(button('Numaralı liste', view.host));
+  enter(note, '1. Metin değişti');
+  assert.equal(key('z', note, { ctrlKey: true }).defaultPrevented, false);
+});
+
 test('not alanının ortasına yazmak imleci sona atmaz', (t) => {
   const { view, state } = openWindow(t, { task: { ...draft, description: 'Başlangıç sonu' } });
   const note = view.host.querySelector('#yeni-gorev-not');
@@ -283,11 +298,19 @@ test('Ayarlar yeni görev düzenini küçük çizimlerle sunar ve tercihi yazar'
 });
 
 test('boş ilk satır, sıfır, bininci madde ve alt listeler düz metinde korunur', () => {
-  assert.equal(toggleNoteList('\nMetin', 0, 0, 'number').from, 0);
+  const ilk = toggleNoteList('\nMetin', 0, 0, 'number');
+  assert.deepEqual([ilk.from, ilk.to], [0, 0]);
+  assert.equal(applied('\nMetin', ilk), '1. \nMetin');
   const devam = (s, i = s.length) => applied(s, continueNoteList(s, i));
   assert.equal(devam('000. A'), '000. A\n1. ');
   assert.equal(devam(devam('999. A') + 'B'), '999. A\n1000. B\n1001. ');
   assert.equal(devam('1. A\n  1. B\n2. C', 4), '1. A\n2. \n  1. B\n3. C');
+  for (const alt of ['  1. Alt', '  • Alt\n    2. İç']) {
+    const liste = '999. Üst\n' + alt + '\n1000. Son';
+    assert.equal(devam(liste), liste + '\n1001. ');
+  }
+  const yil = '  2025. Alt\n2026. Yıl';
+  assert.equal(continueNoteList(yil, yil.length), null);
   assert.match(planGroupSummaries({ wbsId: 'eski' }).wbs, /erişilemiyor/);
   assert.match(planGroupSummaries({ recurrence: 'FREQ=DAILY;COUNT=5' }, [], { generateSeries: true }).recurrence, /hazırlanmış/);
 });

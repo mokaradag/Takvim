@@ -63,7 +63,10 @@ export function useColumnOrder(table, columns) {
     drag: active && context.method !== 'menu',
     menu: active && context.method !== 'baslik',
     move,
-    reset: () => { save(initial); context.announce('Sütunlar açılış sırasına döndü'); }
+    reset: () => {
+      context.onChange(writeColumnOrder(stored, table, initial, initial));
+      context.announce('Sütunlar açılış sırasına döndü');
+    }
   };
 }
 

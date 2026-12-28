@@ -129,6 +129,8 @@ test('metindeki tablo ve şekil göndergesi ancak gösterdiği bileşen değişi
   const ayri = bolum('ayri', 'Tablo');
   ayri.bloklar.push(...bolum('x', '2').bloklar);
   const bolumler = [ayri, bolum('k', ''), bolum('l', ''), bolum('m', 'Tablo 1-4'), bolum('n', 'Tablo 1 ve 4')];
+  bolumler.push(bolum('sabit', 'Tablo 1'));
+  belge.bolumler.push({ kimlik: 'sabit', bloklar: [{ veri: { metin: 'Tablo 1' } }, { veri: { ogeler: [{ metin: 'Tablo 4' }] } }] });
   assert.deepEqual(staleCaptionMentions(bolumler, eski, yeni, belge), ['k', 'l', 'm']);
   assert.deepEqual(staleCaptionMentions(bolumler, eski, eski, belge), []);
 });

@@ -132,6 +132,9 @@ test('açılışta tam ekran ilk tıklamayı bekler, sayfa yüklemesinde bir kez
   kabuk.render({ preference: 'tarayici', openAtStart: true, ready: true, onView: () => {} });
   key('Escape', kabuk.host.querySelector('h1'));
   assert.equal(tarayici.requests.length, 0, 'Esc tam ekran başlatmaz');
+  window.addEventListener('click', event => event.stopPropagation(), { capture: true, once: true });
+  click(kabuk.host.querySelector('h1'));
+  assert.equal(tarayici.requests.length, 0, 'sürüklemenin bastırdığı tıklama tam ekran başlatmaz');
   click(kabuk.host.querySelector('h1'));
   await settle();
   assert.equal(tarayici.requests.length, 1);

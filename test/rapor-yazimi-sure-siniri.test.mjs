@@ -262,6 +262,21 @@ test('tek JSON yanıtında parça geldikçe ilerleme süresi yenilenir', async (
   assert.equal((await pending).text, 'rapor');
 });
 
+test('belge yanıtında eksik veya genel ortam türü sınırlı JSON doğrulamasını değiştirmez', async () => {
+  for (const headers of [{}, { 'content-type': 'text/plain' }, { 'content-type': 'application/octet-stream' }]) {
+    const yanit = text => new Response(new TextEncoder().encode(text), { headers });
+    const govde = JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'rapor' }, finish_reason: 'stop' }] });
+    let ilerleme = 0;
+    const belge = (text, maxResponseBytes = 256) => createOpenAiCompatibleProvider({
+      maxResponseBytes, fetchImpl: async () => yanit(text)
+    }).chatCompletion({ model: ROUTE.model, messages: MESSAGES, strictDocument: true, onProgress() { ilerleme += 1; } });
+    assert.equal((await belge(govde)).text, 'rapor');
+    await assert.rejects(belge(govde, 32), e => e.details?.reason === 'RESPONSE_TOO_LARGE');
+    await assert.rejects(belge(': bekle\n\n'), e => e.details?.reason === 'MALFORMED_JSON');
+    assert.equal(ilerleme, 1);
+  }
+});
+
 test('akış metninde çok baytlı harfler sağlayıcı sınırını aşamaz', async () => {
   const provider = createOpenAiCompatibleProvider({
     maxResponseBytes: 32,
