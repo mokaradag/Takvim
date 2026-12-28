@@ -129,18 +129,18 @@ function table({ header = null, rows, align = [] }, context, { level, style }) {
     rows.map((row) => tableRow(row, { ...options, style: 'Tablo' }))) + paragraph('Aralik', '');
 }
 
-function list(block, context, level, style) {
-  const depth = Math.min(level, MAX_LIST_LEVEL);
+function list(block, context, { level, style, quotes = 0 }) {
+  const depth = Math.min(level - quotes, MAX_LIST_LEVEL);
   if (block.ordered) context.numberings.push({ depth, start: block.start ?? 1 });
   const id = block.ordered ? context.numberings.length + 1 : 1;
-  const marker = tag('w:numPr', null, val('w:ilvl', depth), val('w:numId', id)) + (style === 'Alinti' ? QUOTE_BAR : '');
+  const marker = tag('w:numPr', null, val('w:ilvl', depth), val('w:numId', id)) + (quotes ? indent(level + 1) : '') + (style === 'Alinti' ? QUOTE_BAR : '');
   return block.items.map((item) => !item.length ? paragraph('Liste', '', marker) : item.map((child, index) => {
     // İm yalnızca maddenin ilk paragrafındadır; devamı aynı girintide sürer.
     if (index === 0 && ['paragraph', 'heading'].includes(child.type)) {
       return paragraph(child.type === 'heading' ? headingStyle(child) : 'Liste', inline(child.children, context), marker);
     }
     const lead = index === 0 ? paragraph('Liste', '', marker) : '';
-    return lead + renderBlock(child, context, { level: depth + 1, style });
+    return lead + renderBlock(child, context, { level: depth + quotes + 1, style, quotes });
   }).join('')).join('');
 }
 
@@ -154,8 +154,11 @@ const BLOCKS = new Map(Object.entries({
   code: (block, context, position) => (block.language ? paragraph('Kaynak', run(block.language, []), KEEP_NEXT + blockInset(position)) : '')
     + paragraph('Kod', run(block.text, []), blockInset(position)),
   rule: (block, context, { level }) => paragraph('Aralik', '', RULE + indent(level)),
-  quote: (block, context, { level }) => renderBlocks(block.children, context, { level, style: block.tone ? 'Not' : 'Alinti' }),
-  list: (block, context, { level, style }) => list(block, context, level, style),
+  quote: (block, context, { level, style, quotes = 0 }) => {
+    const extra = Number(style === 'Alinti' || style === 'Not');
+    return renderBlocks(block.children, context, { level: level + extra, quotes: quotes + extra, style: block.tone ? 'Not' : 'Alinti' });
+  },
+  list,
   table: (block, context, position) => table(block, context, position)
 }));
 

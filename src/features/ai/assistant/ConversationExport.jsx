@@ -68,7 +68,7 @@ function PrintedConversation({ title, turns, exportedAt, onDone }) {
 
 const FORMATS = [
   { id: 'word', Icon: Icons.FileText, title: 'Word belgesi', detail: 'Düzenlenebilir .docx; grafikler veri tablosu olarak yazılır' },
-  { id: 'pdf', Icon: Icons.Printer, title: 'PDF', detail: 'Yazdırma penceresinde “PDF olarak kaydet”i seçin; grafikler çizimiyle basılır' }
+  { id: 'pdf', Icon: Icons.Printer, title: 'PDF', detail: 'Grafikler çizimiyle, tablolar varsayılan görünümüyle basılır. “PDF olarak kaydet”i seçin.' }
 ];
 
 // Süresi dolan kart belgeye girmez. Diğer bütün alanlar ve tur sırası aynı kalmalıdır.

@@ -25,7 +25,8 @@ import { bindRequestEntities, clarificationEvidenceIds, declarationHints, parseR
 import { searchText } from '../tools/rota/taskFacts.js';
 import { parseToolArguments } from '../tools/toolArguments.js';
 import { createCallIds, planShapeHints, prepareExecutionSet, rejectionFor, planningTools, unpackTypedPlan } from '../tools/executionSet.js';
-import { canonicalFacets, resolutionProject, selectorsOf, completeRequest, derivedReads, orderedReadKey, readKey, requestBoundCall, requestRowOrder, requestTextFields, declaredFacets, requestDimensions, requestScopeForTool } from '../tools/requestPopulation.js';
+import { deadlineBucket } from '../tools/rota/taskTools.js';
+import { canonicalDimensions, sortedBy, canonicalFacets, resolutionProject, selectorsOf, completeRequest, derivedReads, orderedReadKey, readKey, requestBoundCall, requestRowOrder, requestTextFields, declaredFacets, requestDimensions, requestScopeForTool } from '../tools/requestPopulation.js';
 import { parseTurnLanguage, parseTurnRequest, parseTurnRoute, TURN_ROUTES } from '../../../domain/ai/evidenceIntent.js';
 import { CLARIFICATION_LIMITS, clarificationReference } from '../../../domain/ai/clarification.js';
 import { renderClarification } from '../../../domain/ai/evidenceNarrative.js';
@@ -1180,14 +1181,14 @@ const RANKED_COLLECTIONS = {
 
 /** Sıralı başın dışında kalan bir kimlik son ölçülü satırı kesin olarak geçemez. Eşitlik sıra kanıtı değildir. */
 function consistentRankBounds({ reads, collection, key }, observed) {
-  for (const { payload, request, tool } of reads) {
-    if (!request.rank?.order || request.population?.tool !== tool) continue;
-    const plan = rankPlan(request, { tool, envelope: payload }, { canonical: collection, collection: 'data.' + collection });
+  for (const { payload, request, tool, order } of reads) {
+    if (!order?.order || request.population?.tool !== tool) continue;
+    const plan = rankPlan({ ...request, rank: order }, { tool, envelope: payload }, { canonical: collection, collection: 'data.' + collection });
     if (!plan) continue;
     const included = new Set(plan.rows.map(row => row[key]));
     const proof = payload.rankingBoundary;
-    const known = proof?.collection === collection && proof.metric === request.rank.metric
-      && proof.order === request.rank.order && proof.returnedCount === plan.rows.length && proof.nextValue !== undefined;
+    const known = proof?.collection === collection && proof.metric === order.metric
+      && proof.order === order.order && proof.returnedCount === plan.rows.length && proof.nextValue !== undefined;
     const last = known ? plan.rankValue(proof.nextValue) : plan.ranked.at(-1).value;
     for (const [id, row] of observed) {
       if (included.has(id)) continue;
@@ -1201,34 +1202,20 @@ function consistentRankBounds({ reads, collection, key }, observed) {
 function consistentRows(scope) {
   const { collection, key, totals, fields, reads } = scope;
   const observed = new Map();
-  const labels = new Map();
   const first = reads[0].payload;
-  for (const { tool, payload, displayed, groupBy } of reads) {
+  for (const { tool, payload } of reads) {
     const { data, totalCount } = payload;
     if (totalCount !== first.totalCount || data?.groupCount !== first.data?.groupCount
       || totals.some(field => data?.totals?.[field] !== first.data?.totals?.[field])) return false;
     for (const row of data?.[collection] || []) {
       if (row[key] == null || row[key] === 'other') continue;
-      // Ayırıcılar aynı tur ve koleksiyonda kimliğe bağlıdır. Başka bir izdüşümün takma adıyla eşleştirilmez.
-      if (!displayed || displayed.has(row[key])) {
-        if (collection === 'tasks') {
-          if (!recordMetric(labels, row.taskId, row.title)) return false;
-          const project = row.project;
-          if (project?.projectId && !recordMetric(labels, 'project:' + project.projectId, project.name)) return false;
-        }
-        if (collection === 'projects' && (!recordMetric(labels, row.projectId, row.name)
-          || !recordMetric(labels, 'code:' + row.projectId, row.code ?? ''))) return false;
-        if (groupBy === 'project' && !recordMetric(labels, row.key, row.label)) return false;
-      }
       const prior = observed.get(row[key]);
       if (prior) for (const field of fields) {
-        // Not izni olmayan izdüşümde alan yoktur. Okunmuş boş not ise açıkça null taşır.
-        if (field === 'description' && (!Object.hasOwn(prior, field) || !Object.hasOwn(row, field))) continue;
         if (field === 'tasks.completionRatePercent') {
           if (completionRatio(prior.tasks || {}) !== completionRatio(row.tasks || {})) return false;
         } else if (!sameRowField(tool, collection, field, prior, row)) return false;
       }
-      if (!prior || !Object.hasOwn(prior, 'description')) observed.set(row[key], row);
+      observed.set(row[key], row);
     }
   }
   const size = collectionTotal({ tool: reads[0].tool, envelope: first }, collection);
@@ -1264,9 +1251,44 @@ function displayedFields(verdict, id) {
   return rows;
 }
 
-function consistentCategories(values, statuses, priorities, reads) {
+// Nüfus değişse bile aynı yetki döneminde gösterilen ortak olgular değişemez.
+function consistentEntities(reads) {
+  const labels = new Map();
+  const facts = new Map();
+  const label = (id, text) => recordMetric(labels, id, text?.normalize('NFC'));
+  for (const { collection, tool, payload, groupBy, displayed, metrics } of reads) {
+    for (const row of payload.data?.[collection] || []) {
+      const id = row[RANKED_COLLECTIONS[tool][1]];
+      if (id == null || id === 'other' || displayed && !displayed.has(id)) continue;
+      if (collection === 'projects') {
+        if (!label('code:' + id, row.code ?? '') || !label('project:' + id, row.code ? row.code + ' · ' + row.name : row.name)) return false;
+      } else if (groupBy === 'project' && !label('project:' + id, row.label)) return false;
+      if (collection === 'people' && !label('sicil:' + id, row.name)) return false;
+      if (groupBy === 'assignee' && !label(id, row.label)) return false;
+      if (collection !== 'tasks') continue;
+      if (!label('task:' + id, row.title) || !recordMetric(labels, 'owner:' + id, row.project?.projectId)) return false;
+      const project = row.project;
+      if (project?.projectId && (!label('name:' + project.projectId, project.name)
+        || !label('code:' + project.projectId, project.code ?? ''))) return false;
+      for (const metric of displayed?.get(id) ?? metrics) {
+        for (const field of rowMetricFields(tool, collection, metric)) {
+          if (field === 'description' && !Object.hasOwn(row, field)) continue;
+          const key = id + ':' + field;
+          const prior = facts.get(key);
+          if (prior && !sameRowField(tool, collection, field, prior, row)) return false;
+          // Kısa bir ara alıntı, daha uzun iki metin arasındaki ayrılığı gizlemesin.
+          if (!prior || field === 'description' && prior.descriptionClipped && (!row.descriptionClipped || row.description.length > prior.description.length)) facts.set(key, row);
+        }
+      }
+    }
+  }
+  return true;
+}
+
+function consistentCategories(values, tasks, reads, today) {
   const counts = new Map();
-  for (const status of statuses.values()) {
+  for (const { status } of tasks.values()) {
+    if (!status) continue;
     const field = status === 'in_progress' ? 'inProgress' : status;
     counts.set(field, (counts.get(field) || 0) + 1);
     if (counts.get(field) > values.get(field)) return false;
@@ -1276,31 +1298,60 @@ function consistentCategories(values, statuses, priorities, reads) {
   const open = minimum('todo') + minimum('inProgress');
   if (values.has('todo') && values.has('inProgress') && !recordMetric(values, 'open', open)) return false;
   if (open > values.get('open') || (values.get('open') ?? open) + minimum('done') > values.get('total')) return false;
-  const frequency = new Map();
-  for (const key of priorities.values()) frequency.set(key, (frequency.get(key) || 0) + 1);
-  for (const { groupBy, payload } of reads) {
-    if (groupBy !== 'priority') continue;
-    const groups = payload.data?.groups || [];
-    const exact = new Map(groups.filter(row => row.key !== 'other').map(row => [row.key, row.count]));
-    const complete = payload.complete === true && payload.truncated === false && exact.size === payload.data?.groupCount && exact.size === groups.length;
-    for (const [key, count] of frequency) {
-      if (exact.has(key) ? count > exact.get(key) : complete) return false;
+  for (const { groupBy, collection, payload, args, fields } of reads) {
+    const kind = collection === 'projects' ? 'project' : collection === 'people' ? 'assignee' : groupBy;
+    if (!['priority', 'deadline', 'target_month', 'project', 'assignee'].includes(kind)) continue;
+    const rows = payload.data?.[collection] || [];
+    const exact = new Map(rows.filter(row => row.key !== 'other').map(row => [
+      row.key ?? row.projectId ?? 'sicil:' + row.sicil, row.tasks ?? row
+    ]));
+    const complete = payload.complete === true && payload.truncated === false && exact.size === rows.length
+      && exact.size === (collection === 'groups' ? payload.data.groupCount : payload.totalCount)
+      && (collection !== 'people' || payload.data.populationComplete === true)
+      && (kind !== 'assignee' || !args.assignee && !args.personSicil && !exact.has('unresolved'));
+    const minimums = new Map();
+    for (const task of tasks.values()) {
+      for (const key of categoryKeys(task, kind, today)) {
+        if (key == null) continue;
+        const row = exact.get(key);
+        if (!row) {
+          if (complete) return false;
+          continue;
+        }
+        const n = minimums.get(key) ?? { total: 0, open: 0, done: 0 };
+        n.total++;
+        if (task.status) n[task.status === 'done' ? 'done' : 'open']++;
+        minimums.set(key, n);
+        if (n.total > (row.count ?? row.total ?? row.openTasks)
+          || (fields.has('open') || fields.has('tasks.open')) && n.open > row.open
+          || (fields.has('done') || fields.has('tasks.done')) && n.done > row.done) return false;
+      }
     }
   }
   return true;
 }
 
+function categoryKeys(task, kind, today) {
+  if (kind === 'assignee') return task.people ?? [];
+  if (kind === 'project') return [task.projectId];
+  if (kind === 'priority') return [task.priority];
+  if (!Object.hasOwn(task, 'targetFinish')) return [];
+  if (kind === 'target_month') return [task.targetFinish?.slice(0, 7) ?? 'none'];
+  return task.status ? [deadlineBucket(task, today)[0]] : [];
+}
+
 /** Yalnızca yayımlanan ya da sıralamayı kanıtlayan ortak ölçüler karşılaştırılır. */
-function consistentTaskFacts(reads) {
+function consistentTaskFacts(reads, today) {
   const values = new Map();
-  const statuses = new Map();
-  const priorities = new Map();
+  const tasks = new Map();
+  const projectsById = new Map();
+  const bounds = [];
   const measures = kind => new Set(reads.filter(read => read.groupBy === kind
     || read.collection === (kind === 'project' ? 'projects' : 'people'))
     .flatMap(read => [...read.fields].map(field => field.replace(/^tasks\./, ''))));
   const people = measures('assignee');
   const projects = measures('project');
-  const metrics = new Set(reads.flatMap(read => read.request.metrics));
+  const metrics = new Set(reads.flatMap(read => read.metrics));
   let population;
   for (const { collection, payload: { data, totalCount }, groupBy, fields, references, displayed } of reads) {
     // Kadro ve proje sayıları görev sayısı değildir. Yalnız tam görev kökenleri eşleştirilir.
@@ -1314,7 +1365,10 @@ function consistentTaskFacts(reads) {
       if (!recordMetric(values, 'total', totalCount)) return false;
     }
     if (totals) {
-      for (const field of ['open', 'overdue']) if (!recordMetric(values, field, totals[field])) return false;
+      for (const field of ['open', 'overdue', 'dueNext7Days']) {
+        if (field === 'dueNext7Days' && !metrics.has('tasks.dueNext7Days')) continue;
+        if (!recordMetric(values, field, totals[field])) return false;
+      }
       if (collection === 'groups') for (const field of ['todo', 'inProgress', 'done']) {
         if ((field === 'done' || metrics.has('tasks.' + field)) && !recordMetric(values, field, totals[field])) return false;
       }
@@ -1324,8 +1378,15 @@ function consistentTaskFacts(reads) {
       if (groupBy === 'status' && fields.has('count') && !recordMetric(values, row.key === 'in_progress' ? 'inProgress' : row.key, row.count)) return false;
       if (collection === 'tasks' && row.taskId) {
         const shown = displayed?.get(row.taskId);
-        if ((displayed ? shown?.has('task.status') : fields.has('status')) && !recordMetric(statuses, row.taskId, row.status)) return false;
-        if ((displayed ? shown?.has('task.priority') : fields.has('priority')) && !recordMetric(priorities, row.taskId, row.priority)) return false;
+        if (displayed && !shown) continue;
+        const task = tasks.get(row.taskId) ?? { projectId: row.project?.projectId };
+        for (const field of ['status', 'priority', 'targetFinish']) {
+          if (shown ? shown.has('task.' + field) : fields.has(field)) task[field] = row[field];
+        }
+        if (shown ? shown.has('task.assignees') : fields.has('assignees.*.name')) {
+          task.people = new Set((row.assignees || []).filter(p => p.sicil != null && !p.identityHidden).map(p => 'sicil:' + p.sicil));
+        }
+        tasks.set(row.taskId, task);
       }
       const person = collection === 'people' ? row.sicil : groupBy === 'assignee' && /^sicil:\d+$/.test(row.key) ? row.key.slice(6) : null;
       const project = collection === 'projects' ? row.projectId : groupBy === 'project' ? row.key : null;
@@ -1334,16 +1395,28 @@ function consistentTaskFacts(reads) {
       const requested = person != null ? people : projects;
       const counts = row.tasks || row;
       const ratio = project != null && requested.has('completionRatePercent');
-      for (const field of ['open', 'overdue', 'total', 'done']) {
+      if (project != null && (counts.total ?? counts.count) !== 0) {
+        projectsById.set(project, { ...counts, total: counts.total ?? counts.count, count: counts.count ?? counts.total });
+      }
+      for (const field of ['open', 'overdue', 'total', 'done', 'inProgress', 'dueNext7Days']) {
         const card = collection === 'people' && index < 3 && field === 'open';
         if (!card && !requested.has(field) && !(field === 'open' && requested.has('openTasks'))
           && !(field === 'total' && requested.has('count')) && !(ratio && ['total', 'done'].includes(field))) continue;
         const value = field === 'open' ? counts.open ?? counts.openTasks : field === 'total' ? counts.total ?? counts.count : counts[field];
         if (!recordMetric(values, entity + ':' + field, value)) return false;
+        if (value != null) bounds.push([field, value]);
       }
     }
   }
-  return consistentCategories(values, statuses, priorities, reads);
+  if (!consistentCategories(values, tasks, reads, today) || bounds.some(([field, n]) => n > values.get(field))) return false;
+  // Boş proje görev grubunda yer almaz. İki araçta da bulunan ölçüler aynı sınırla sınanır.
+  for (const read of reads) {
+    const { collection, groupBy, order, tool } = read;
+    if (!(collection === 'projects' || groupBy === 'project') || !['tasks.open', 'tasks.total', 'tasks.done', 'tasks.overdue'].includes(order?.metric)) continue;
+    const rows = collection === 'projects' ? new Map([...projectsById].map(([id, tasks]) => [id, { tasks }])) : projectsById;
+    if (!consistentRankBounds({ collection, key: RANKED_COLLECTIONS[tool][1], reads: [read] }, rows)) return false;
+  }
+  return true;
 }
 
 // Genel dönemler farklıysa ikinci karşılaştırma yalnız eşdeğer yetki ve tam kimlik nüfusunda yapılır.
@@ -1362,6 +1435,7 @@ export function consistentGroupMeasures(answers, today, authorized = []) {
   const evidence = new Map(authorized.map(entry => [entry.id, entry]));
   const scopes = new Map();
   const populations = new Map();
+  const entities = new Map();
   const compareScoped = new Set(authorized.map(entry => entry.authorizationEpoch)).size > 1;
   for (const { request, entries, verdict } of answers) {
     for (const { tool, id, args = {}, payload } of entries) {
@@ -1378,11 +1452,18 @@ export function consistentGroupMeasures(answers, today, authorized = []) {
         const scope = epoch + '|' + selector;
         if (!scopes.has(scope)) scopes.set(scope, { collection, key, totals, fields: new Set(), reads: [] });
         const { fields, reads } = scopes.get(scope);
-        const read = { payload, request, tool, collection, groupBy: args.groupBy, fields, displayed, references: entry?.taskReferences };
+        const order = request.rank ?? (request.operation === 'list' && !args.cursor ? sortedBy(tool, canonicalDimensions(tool, args)) : null);
+        const metrics = [...request.metrics, order?.metric].filter(Boolean);
+        const own = new Set(metrics.flatMap(metric => rowMetricFields(tool, collection, metric)));
+        const read = { payload, request, tool, collection, args, groupBy: args.groupBy, fields: own, metrics, order, displayed, references: entry?.taskReferences };
         reads.push(read);
-        for (const metric of [...request.metrics, request.rank?.metric].filter(Boolean)) {
-          for (const field of rowMetricFields(tool, collection, metric)) fields.add(field);
-        }
+        // Sunum ve işlem bilgisi yoksa yalnız aynı seçimin satırları karşılaştırılabilir.
+        const context = displayed || request.operation ? epoch : scope;
+        if (!entities.has(context)) entities.set(context, []);
+        entities.get(context).push(read);
+        // Görünmeyen görevlerde yalnız sıralama ölçüsü sonucu etkiler.
+        const required = collection === 'tasks' ? (order ? rowMetricFields(tool, collection, order.metric) : []) : own;
+        for (const field of required) fields.add(field);
         if (population == null) continue;
         const identity = epoch + '|' + population;
         if (!populations.has(identity)) populations.set(identity, []);
@@ -1391,7 +1472,8 @@ export function consistentGroupMeasures(answers, today, authorized = []) {
     }
   }
   return [...scopes.values()].every(scope => scope.reads.length < 2 || consistentRows(scope))
-    && [...populations.values()].every(reads => reads.length < 2 || consistentTaskFacts(reads));
+    && [...entities.values()].every(reads => reads.length < 2 || consistentEntities(reads))
+    && [...populations.values()].every(reads => reads.length < 2 || consistentTaskFacts(reads, today));
 }
 
 /**
@@ -1612,7 +1694,12 @@ function startTurn({ messages, catalog, context, limits, allowedTextFields, clar
       if (!referents.includes(row?.taskId) || !row.title) continue;
       const name = searchText(row.title);
       if (!labels.has(name)) labels.set(name, []);
-      labels.get(name).push({ taskId: row.taskId, projectId: row.project?.projectId });
+      // Eski ad bağlayıcı değildir. Yalnız ayırıcı taşıyabilen sunumda ikinci bir anlam vardır.
+      const suffix = row.title.split(' · ').at(-1);
+      const number = Number(suffix);
+      const alias = row.title !== suffix && Number.isSafeInteger(number) && number > 0 && String(number) === suffix
+        && row.title !== entry.parsedPayload.data.resolvedTask?.title;
+      labels.get(name).push({ taskId: row.taskId, projectId: row.project?.projectId, alias });
     }
   }
   const storedAnalysis = normalizeAnalysisContext(previousAnalysis);
@@ -1911,7 +1998,7 @@ function completedResultScope(turn, verdict, displayed = null) {
   if (candidates.length !== 1 || candidates[0].verdict.kind !== 'grounded') return null;
   const { request, verdict: selected, entries: sourceEntries } = candidates[0];
   // Yalnızca başı gösterilen listede "bunlar" hem gösterilen satırlar hem bütün nüfus olabilir: eksik küme gönderge olarak saklanmaz.
-  if (request[PARTIAL_HEAD] && (!displayed || request.operation !== 'list' || turn.partCount !== 1)) return null;
+  if (request[PARTIAL_HEAD] && (!displayed || turn.partCount !== 1)) return null;
   const active = new Set(turn.ledger.requestEntries().map(entry => entry.id));
   if (!selected.citedIds.every(id => disclosed.has(id))) return null;
   const entries = sourceEntries.filter(entry => active.has(entry.id) && disclosed.has(entry.id) && selected.citedIds.includes(entry.id));
@@ -1933,11 +2020,13 @@ function completedResultScope(turn, verdict, displayed = null) {
     const indexes = request.operation === 'rank'
       ? (rankedRowIndexes(request, entry.tool, entry.payload, 'tasks', 'tasks') || [])
       : rows.map((_, index) => index);
+    // Geçmiş okuyucusu yalnız kanıtın kendi sırasındaki kesintisiz başı kabul eder.
+    if (request[PARTIAL_HEAD] && indexes.some((index, i) => index !== i || !rows[index]?.taskId)) return null;
     for (const index of indexes) taskIds.add(rows[index]?.taskId);
   }
   if (request[PARTIAL_HEAD]) {
     // Kısmi sayfa küme değildir. Yalnızca görünen başın sıra → kimlik adayları korunur.
-    if (entries.length === 1 && entries[0].tool === 'rota_task_search' && taskIds.size === entries[0].payload.data.tasks.length) {
+    if (entries.length === 1 && entries[0].tool === 'rota_task_search' && taskIds.size && (request.operation === 'rank' || taskIds.size === entries[0].payload.data.tasks.length)) {
       displayed.evidenceId = entries[0].id;
       displayed.references = [...taskIds].slice(0, CLARIFICATION_LIMITS.maxCandidates).map((taskId, ordinal) => ({ taskId, ordinal }));
     }
@@ -2334,7 +2423,11 @@ export function chartTypeNote(turn, composition, rendered) {
   for (const type of types) {
     if (rendered.chartTypes?.includes(type)) {
       const source = rendered.chartSources?.[rendered.chartTypes.indexOf(type)];
-      const omitted = composition.render.charts?.get(source)?.omitted;
+      const chart = composition.render.charts?.get(source);
+      const omitted = chart?.omitted?.filter((_, index) => !rendered.chartSources.some(id => {
+        const other = composition.render.charts.get(id);
+        return other && other.table === chart.table && (other.columns || [other.column]).includes(chart.omittedColumns?.[index]);
+      }));
       if (omitted?.length) notes.push(turn.locale === 'en' ? `_Measures shown only in the table: ${omitted.join(', ')}._`
         : `_Yalnız tabloda gösterilen ölçüler: ${omitted.join(', ')}._`);
       continue;
@@ -2476,8 +2569,10 @@ async function finish(turn, settled, onText, selectedBy = 'model', { compose = t
     ? withPendingAnalysis(turn.previousAnalysis, turn.presentationIntent.pending)
     : completedAnalysisContext(turn, verdict);
   const evidenceRows = ledger.persistable(verdict.citedIds, { clarification: verdict.clarification || null, resultScope, analysisContext, displayed });
-  const saved = resultScope || analysisContext ? evidenceRows.map(row => JSON.parse(row.evidenceJson)) : [];
-  const resultScopeOmitted = Boolean(resultScope) && !saved.some(row => row.resultScope);
+  const saved = resultScope || analysisContext || displayed.references ? evidenceRows.map(row => JSON.parse(row.evidenceJson)) : [];
+  const resultScopeOmitted = Boolean(resultScope && !saved.some(row => row.resultScope)
+    || displayed.references && !saved.some(row => row.evidenceId === displayed.evidenceId
+      && row.clarificationContext?.length === displayed.references.length));
   if (outcome === 'grounded' && (resultScopeOmitted || (analysisContext && !saved.some(row => row.analysisContext)))) {
     const note = locale === 'en'
       ? '\n\n_Follow-up context could not be saved in full. Please name the record or repeat the filters in your next question._'
@@ -2944,9 +3039,9 @@ function conflictingTaskLabel(turn) {
     if (!owners) return false;
     // Yalnız aynı adın seçilen projedeki tek kesin çözümü başka projenin etiketinden bağımsızdır.
     const project = resolutionProject(request, entities, entity)?.bound;
-    const scoped = project && entries.some(({ tool, args, payload }) => tool === 'rota_task_search' && args?.projectId === project
-      && searchText(args.text) === name && payload?.data?.titleResolution === 'unique' && payload.data.resolvedTask?.taskId === entity.bound);
-    return owners.some(owner => owner.taskId !== entity.bound && (!scoped || !owner.projectId || owner.projectId === project));
+    const exact = entries.some(({ tool, args, payload }) => tool === 'rota_task_search' && (args?.projectId ?? null) === (project ?? null)
+      && searchText(args?.text) === name && payload?.data?.titleResolution === 'unique' && payload.data.resolvedTask?.taskId === entity.bound);
+    return owners.some(owner => owner.taskId !== entity.bound && (!exact || owner.alias && (!project || !owner.projectId || owner.projectId === project)));
   });
 }
 

@@ -97,7 +97,7 @@ function wordBlocks(blocks, evidenceIds, offset = Number(hasTopHeading(blocks)))
 }
 
 function sourceLine(item) {
-  const facts = [evidenceKindLabel(item.kind), evidenceTime(item.generatedAt), ...evidenceNotes(item), ...(item.highlights || []).map(({ label, value }) => `${label}: ${evidenceValue(value, label)}`)].filter(Boolean).join(' · ');
+  const facts = [evidenceKindLabel(item.kind), evidenceTime(item.generatedAt), ...evidenceNotes(item), ...(item.highlights || []).map(({ label, value }) => `${label}: ${evidenceValue(value, label, item.kind)}`)].filter(Boolean).join(' · ');
   return line(`[${evidenceOrdinal(item.id)}] ${item.label} — ${facts}`, 'Kaynak');
 }
 

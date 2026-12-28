@@ -75,7 +75,7 @@ export function useConversationFollow({ conversationKey, turnCount, hasNotice, g
     const node = scrollRef.current;
     if (!node || typeof ResizeObserver !== 'function') return undefined;
     const observer = new ResizeObserver(() => {
-      if (placeRef.current.held || atBottom(node)) setFollow(atBottom(node));
+      if (placeRef.current.held || atBottom(node)) setFollow(!placeRef.current.held);
       else keepUp();
     });
     observer.observe(node);
@@ -94,7 +94,7 @@ export function useConversationFollow({ conversationKey, turnCount, hasNotice, g
     const arrived = moved > MOVE_PX && followState({ following: false, reason: 'scroll', metrics: node });
     const next = atBottom(node) || (moved >= 0 && (place.following || arrived));
     if (next && moved > 0) place.held = false;
-    if (next !== place.following) setFollow(next);
+    if ((next && !place.held) !== place.following) setFollow(next && !place.held);
   };
 
   const onUse = (event) => {
@@ -103,7 +103,7 @@ export function useConversationFollow({ conversationKey, turnCount, hasNotice, g
     const node = scrollRef.current;
     if (placeRef.current.gliding) node.scrollTo({ top: node.scrollTop, behavior: 'auto' });
     placeRef.current.gliding = false;
-    setFollow(atBottom(node));
+    setFollow(false);
   };
 
   const leave = (target) => {

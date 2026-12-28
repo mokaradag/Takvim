@@ -256,7 +256,7 @@ export function answerChartRows(spec) {
   if (!normalized) return null;
   const { title, series, items, type, unit, locale } = normalized;
   if (series) {
-    const totals = PERCENT_STACK_TYPES.includes(type);
+    const totals = STACK_TYPES.includes(type);
     const header = ['', ...series];
     if (totals) header.push(locale === 'en' ? 'Total' : 'Toplam');
     return { title, header, rows: items.map((item) => {

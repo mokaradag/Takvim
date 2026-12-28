@@ -173,8 +173,9 @@ function seriesChart(type, { described: { rows, columns }, locale, group, labels
     const label = monthly ? monthLabel(rows[i].title, locale) : labels[i];
     points.push({ label, values: chosen.map(j => rows[i].cells[j][0].value) });
   }
-  const omitted = type === 'heatmap' ? measures.slice(chosen.length).map(index => columns[index].label) : [];
-  emit(type, { omitted, column: chosen[0], columns: chosen, title: answerChartLabel(series.join(' · ')), series, stacked: points });
+  const omittedColumns = type === 'heatmap' ? measures.slice(chosen.length) : [];
+  const omitted = omittedColumns.map(index => columns[index].label);
+  emit(type, { omitted, omittedColumns, column: chosen[0], columns: chosen, title: answerChartLabel(series.join(' · ')), series, stacked: points });
 }
 
 function ganttChart({ described: { rows }, labels, locale, ranked, complete }, start, finish, emit) {

@@ -595,7 +595,7 @@ test('görselleştirme dilbilgisi kapalıdır: çizgi, yığılmış çubuk, gö
   ];
   for (const spec of invalid) assert.equal(normalizeAnswerChart(spec), null, JSON.stringify(spec));
   // Kopyalanan metin çizimle aynı doğrulanmış değerleri taşır.
-  assert.equal(answerChartText(valid[1]), 'T\n\tYapılacak\tDevam ediyor\nA\t2\t1\nB\t0\t4');
+  assert.equal(answerChartText(valid[1]), 'T\n\tYapılacak\tDevam ediyor\tToplam\nA\t2\t1\t3\nB\t0\t4\t4');
   assert.match(answerChartText(valid[3]), /^T\n1 Ekim 2026\tX\n5 Ekim 2026\tY$/);
   assert.match(answerChartText(valid[2]), /Tamamlanma\t%14/);
   // Gerçek çocuk bileşenler SSR ile çalışır: ortak figure tek başına türün çizildiğini kanıtlamaz.
@@ -618,7 +618,7 @@ test('görselleştirme dilbilgisi kapalıdır: çizgi, yığılmış çubuk, gö
       assert.match(html, /aria-label="Eki 2026, T 3"/);
     } else if (spec.type === 'stacked') {
       assert.equal((html.match(/class="assistant-chart-stack-part /g) || []).length, 3, 'sıfır değerin dilimi yoktur');
-      assert.match(html, /aria-label="A: Yapılacak 2, Devam ediyor 1"/);
+      assert.match(html, /aria-label="A: Yapılacak 2, Devam ediyor 1, Toplam 3"/);
       assert.match(html, /flex-grow:1/);
     } else if (spec.type === 'kpi') {
       assert.equal((html.match(/class="assistant-chart-kpi"/g) || []).length, 3);

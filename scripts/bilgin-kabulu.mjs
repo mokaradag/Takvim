@@ -514,7 +514,13 @@ async function izlemeKorunur(page, paragraf) {
   for (const secenek of await sayfa.locator('.answer-sheet-head button').all()) {
     const once = (await secenek.boundingBox()).y;
     await secenek.click();
-    await page.waitForTimeout(250);
+    await secenek.evaluate(async node => {
+      await document.fonts.ready;
+      await Promise.all(node.closest('.answer-sheet').getAnimations({ subtree: true })
+        .filter(oynatim => oynatim.effect.getTiming().iterations !== Infinity).map(oynatim => oynatim.finished.catch(() => {})));
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    assert.equal(await secenek.getAttribute('aria-pressed'), 'true');
     assert.ok(Math.abs((await secenek.boundingBox()).y - once) <= 1, 'Basılan görünüm düğmesi yerinde kalmalı.');
   }
 }

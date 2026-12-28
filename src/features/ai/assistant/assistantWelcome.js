@@ -257,7 +257,7 @@ function directorateDelay(open, today, people) {
   const daysLeft = dayDistances(today);
   const late = open.filter((task) => task.targetFinish && daysLeft(task.targetFinish) < 0);
   if (!late.length) return 'Geciken iş yok.';
-  const directorates = new Map(people.map((person) => [String(person.id), organizationValue(person, 'directorate')]));
+  const directorates = new Map(people.map((person) => [String(person.id), organizationValue(person, 'directorate')?.normalize('NFC')]));
   const counts = new Map();
   let unassigned = 0;
   for (const task of late) {

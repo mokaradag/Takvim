@@ -21,7 +21,7 @@ export function SourceFacts({ source }) {
       {time && <div><dt>Veri zamanı</dt><dd className="ice-num">{time}</dd></div>}
       {notes.length > 0 && <div><dt>Kapsam</dt><dd>{notes.join(' · ')}</dd></div>}
       {(source.highlights || []).map((highlight, index) => (
-        <div key={`${highlight.label}-${index}`} className="is-figure"><dt>{highlight.label}</dt><dd className="ice-num">{evidenceValue(highlight.value, highlight.label)}</dd></div>
+        <div key={`${highlight.label}-${index}`} className="is-figure"><dt>{highlight.label}</dt><dd className="ice-num">{evidenceValue(highlight.value, highlight.label, source.kind)}</dd></div>
       ))}
     </dl>
   );

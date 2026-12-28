@@ -22,7 +22,7 @@ const searchable = (item) => {
   return { ...item, label, tr: lowerTr(text), mixed: mixedCase(lowerTr(text)), plain: text.toLowerCase(), trName: lowerTr(label).length, plainName: label.toLowerCase().length };
 };
 
-/** 4: Türkçe tam ad, 3: genel tam ad, 2: aranan metin adda geçer, 1: yalnız açıklamada veya proje adında geçer, 0: eşleşme yok. */
+/** 5: Türkçe tam ad, 4: genel tam ad, 3: karma tam ad, 2: aranan metin adda geçer, 1: yalnız açıklamada veya proje adında geçer, 0: eşleşme yok. */
 function matchScore(text, query, length, exact) {
   const at = text.indexOf(query);
   if (at < 0) return 0;
@@ -31,7 +31,7 @@ function matchScore(text, query, length, exact) {
 }
 
 function rank(item, tr, plain, mixed) {
-  return Math.max(matchScore(item.tr, tr, item.trName, 4), matchScore(item.plain, plain, item.plainName, 3),
+  return Math.max(matchScore(item.tr, tr, item.trName, 5), matchScore(item.plain, plain, item.plainName, 4),
     mixed ? matchScore(item.mixed, mixed, item.trName, 3) : 0);
 }
 
@@ -43,9 +43,9 @@ function matching(rows, query) {
   const tr = lowerTr(query);
   const plain = query.toLowerCase();
   const mixed = mixedQuery(tr);
-  const found = [[], [], [], [], []];
+  const found = [[], [], [], [], [], []];
   for (const item of rows) found[rank(item, tr, plain, mixed)].push(item);
-  return { rows: [...found[4], ...found[3], ...found[2], ...found[1]], score: found.findLastIndex((bucket, i) => i > 0 && bucket.length) };
+  return { rows: [...found[5], ...found[4], ...found[3], ...found[2], ...found[1]], score: found.findLastIndex((bucket, i) => i > 0 && bucket.length) };
 }
 
 /** Adın aranan bölümü kalın yazılır. Küçük harfe çevirince uzunluğu değişen adda işaret konmaz. */

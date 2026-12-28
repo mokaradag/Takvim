@@ -316,8 +316,8 @@ export function evidenceTime(generatedAt) {
 const ISO_DAYS = /^(\d{4}-\d{2}-\d{2})(?:( – )(\d{4}-\d{2}-\d{2}))?$/u;
 
 /** Künyedeki değer: yalnız gün ya da gün aralığıysa okunur yazılır ("28 Eyl 2026 – 26 Ara 2026"), değilse aynen kalır. */
-export function evidenceValue(value, label) {
-  if (label === 'Metin') return value;
+export function evidenceValue(value, label, kind) {
+  if (label === 'Metin' || ['project-list', 'wbs', 'person-list'].includes(kind)) return value;
   const days = ISO_DAYS.exec(value);
   if (!days) return value;
   const raw = [days[1], days[3]].filter(Boolean);

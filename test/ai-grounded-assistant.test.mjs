@@ -1429,7 +1429,7 @@ test('bir Sicil sıra sınırına ulaşsa da diğer kullanıcı hazırlanır ve 
   assert.deepEqual(status(), { active: 0, queued: 0, users: 0 });
 });
 
-for (const revoked of [false, true]) test(`Kısmi listenin ilk satırı güncel yetkiyle izlenir (erişim kaldırıldı: ${revoked})`, async t => {
+for (const sirali of [true, false]) for (const revoked of [false, true]) test(`Kısmi başta tek satır güncel yetkiyle izlenir (sıralama: ${sirali}, erişim kaldırıldı: ${revoked})`, async t => {
   const stack = groundedStack(t);
   const template = stack.db.tasks.find(row => row.TaskId === TASKS.OVERDUE);
   stack.db.tasks = Array.from({ length: 61 }, (_, index) => ({ ...template,
@@ -1437,11 +1437,18 @@ for (const revoked of [false, true]) test(`Kısmi listenin ilk satırı güncel 
     TargetFinish: index === 0 ? '2026-09-01' : '2026-09-30' }));
   const request = { operation: 'list', metrics: ['task.title', 'task.targetFinish'],
     population: { tool: 'rota_task_search', collection: 'tasks' }, entities: [{ type: 'project', id: PROJECTS.FULL }] };
-  stack.provider.enqueue({ type: 'tool-calls', preface: [declared(request)], calls: [{ name: 'rota_task_search', arguments: { projectId: PROJECTS.FULL, limit: 5 } }] });
+  if (sirali) {
+    for (const task of stack.db.tasks) task.Progress = 50;
+    Object.assign(request, { operation: 'rank', metrics: ['task.title', 'task.progressPercent'],
+      rank: { metric: 'task.progressPercent', order: 'desc', limit: 2 } });
+  }
+  stack.provider.enqueue({ type: 'tool-calls', preface: [declared(request)], calls: sirali ? [] : [{ name: 'rota_task_search', arguments: { projectId: PROJECTS.FULL, limit: 5 } }] });
   const first = doneOf(await sendTurn({ turnId: randomUUID(), message: `Görevleri göster ${PROJECTS.FULL}` }));
   const saved = storedEvidence(stack);
   assert.equal(saved.resultScope, undefined);
-  const dependency = { operation: 'list', metrics: ['task.title', 'dependency.type'], population: { tool: 'rota_dependency_inspect' }, entities: [{ type: 'task', previous: 1 }] };
+  if (sirali) assert.equal(saved.clarificationContext?.length, 2, first.assistantMessage.content);
+  const index = sirali ? 1 : 0;
+  const dependency = { operation: 'list', metrics: ['task.title', 'dependency.type'], population: { tool: 'rota_dependency_inspect' }, entities: [{ type: 'task', previous: index + 1 }] };
   stack.provider.enqueue({ type: 'script', respond: call => {
     const notlar = call.messages.filter(m => m.role === 'system').map(m => m.content).join(' ');
     assert.match(notlar, /Kısmi listede .*"previous":<1 tabanlı sıra>/);
@@ -1450,10 +1457,10 @@ for (const revoked of [false, true]) test(`Kısmi listenin ilk satırı güncel 
   } });
   const before = stack.db.aiMessageEvidence.length;
   if (revoked) {
-    stack.db.tasks.find(row => row.TaskId === saved.data.tasks[0].taskId).ProjectId = PROJECTS.HIDDEN;
+    stack.db.tasks.find(row => row.TaskId === saved.data.tasks[index].taskId).ProjectId = PROJECTS.HIDDEN;
     stack.provider.enqueue({ type: 'answer', text: JSON.stringify({ kind: 'not_found' }) });
   }
-  const next = doneOf(await sendTurn({ turnId: randomUUID(), conversationId: first.conversation.id, expectedSequence: 2, message: 'İlk görevin öncülü var mı?' }));
+  const next = doneOf(await sendTurn({ turnId: randomUUID(), conversationId: first.conversation.id, expectedSequence: 2, message: sirali ? 'İkinci görevin öncülü var mı?' : 'İlk görevin öncülü var mı?' }));
   if (revoked) {
     assert.notEqual(next.assistantMessage.finishReason, 'stop');
     assert.deepEqual(next.assistantMessage.evidence, []);
@@ -1461,7 +1468,7 @@ for (const revoked of [false, true]) test(`Kısmi listenin ilk satırı güncel 
     return;
   }
   assert.equal(next.assistantMessage.finishReason, 'stop');
-  assert.equal(JSON.parse(stack.db.aiMessageEvidence.at(-1).EvidenceJson).entity.id, saved.data.tasks[0].taskId);
+  assert.equal(JSON.parse(stack.db.aiMessageEvidence.at(-1).EvidenceJson).entity.id, saved.data.tasks[index].taskId);
 });
 
 for (const kapsamli of [false, true]) test(`Önceki görev ayırıcısı başka bir görevin gerçek adına bağlanmaz (aynı proje açıkça seçili: ${kapsamli})`, async t => {
@@ -1647,4 +1654,24 @@ for (const portfoy of [true, false]) test(`Ayırıcı tabanıyla aynı gerçek a
   const kayit = JSON.parse(db.aiMessageEvidence[0].EvidenceJson);
   assert.deepEqual([kayit.complete, kayit.truncated, kayit.returnedCount, kayit.totalCount], [true, false, 3, 3]);
   assert.deepEqual(kayit.data[collection].map(row => portfoy ? row.name : row.title).sort(), [gercek, gercek + ' · 1', gercek + ' · 2']);
+});
+
+test('Adı değişen görevin eski adı yeni tekil ve yetkili aramayı engellemez', async t => {
+  const stack = groundedStack(t);
+  stack.db.tasks.forEach((row, i) => { row.Title = 'Günlük bakım ' + i; });
+  const { conversationId } = await previousTaskSet(stack);
+  const { taskId, title } = storedEvidence(stack).data.tasks[0];
+  const eski = stack.db.tasks.find(row => row.TaskId === taskId);
+  eski.Title = 'Güncellenmiş ad';
+  const yeni = { ...eski, Title: title, TaskId: '20000000-0000-4000-8000-000000001234' };
+  stack.db.tasks.push(yeni);
+  stack.provider.enqueue(JSON.parse(JSON.stringify(searchNamed).split(NAMED_TASK).join(title)), {
+    type: 'script', respond: call => {
+      const [search] = toolResultsOf(call);
+      return { type: 'answer', text: evidenceReply(claimFor(search, 'data.tasks.0.status'), claimFor(search, 'data.tasks.0.project.name')) };
+    }
+  });
+  const next = doneOf(await sendTurn({ turnId: randomUUID(), conversationId, expectedSequence: 2, message: title + ' görevinin durumu ve projesi nedir?' }));
+  assert.equal(next.assistantMessage.finishReason, 'stop');
+  assert.equal(JSON.parse(stack.db.aiMessageEvidence.at(-1).EvidenceJson).data.resolvedTask.taskId, yeni.TaskId);
 });

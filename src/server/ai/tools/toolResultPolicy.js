@@ -92,20 +92,33 @@ export function fitToolResult(envelope, maxBytes, factScope, explicitPolicy = nu
       .filter((list) => list.length > 0).sort((a, b) => JSON.stringify(b).length - JSON.stringify(a).length);
     const largest = candidates[0];
     if (!largest) return null;
-    // Satırlar boyut oranında kısalır: en az yarısı kalır, sınıra sığan başın gereksiz yere yarılanması önlenir.
-    const fitting = Math.floor(largest.length * (maxBytes / Buffer.byteLength(text, 'utf8')));
-    largest.splice(Math.max(Math.floor(largest.length / 2), Math.min(largest.length - 1, fitting)));
+    // Üstveri de boyuta dahildir. İlk sığan kesintisiz öneki gerçek zarfla ara.
+    const original = largest.slice();
+    const nodes = current.tool === 'rota_task_detail' && largest === current.data?.task?.wbsPath
+      ? current.data.task.wbsNodes : null;
+    const originalNodes = nodes?.slice();
     rowsTrimmed = true;
-    // İş dağılım adları ile düğüm kökeni aynı öneki korur.
-    if (current.tool === 'rota_task_detail' && largest === current.data?.task?.wbsPath
-      && Array.isArray(current.data.task.wbsNodes)) current.data.task.wbsNodes.splice(largest.length);
     current.complete = false;
     current.truncated = true;
     current.nextCursor = null;
     delete current.rankingBoundary;
     current.data.sizeNote = 'Sonuç boyut sınırı nedeniyle kısaltıldı; daha dar bir süzgeçle yeniden sorgulayın.';
     const primary = (policy.rows || []).flatMap((path) => collections(current.data, path.split('.')));
-    if (primary.length) current.returnedCount = primary.reduce((count, list) => count + list.length, 0);
+    const keep = length => {
+      largest.splice(0, largest.length, ...original.slice(0, length));
+      if (nodes) nodes.splice(0, nodes.length, ...originalNodes.slice(0, length));
+      if (primary.length) current.returnedCount = primary.reduce((count, list) => count + list.length, 0);
+    };
+    // Başka koleksiyonlar da daralacaksa tek seferde yarıdan fazlasını silme.
+    let low = Math.floor(original.length / 2);
+    let high = original.length - 1;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      keep(mid);
+      if (fits(serialize())) low = mid;
+      else high = mid - 1;
+    }
+    keep(low);
   }
   return null;
 }

@@ -146,7 +146,7 @@ const workloadSummary = {
       const name = answerChartLabel(label.slice(0, label.length - suffix.length), EVIDENCE_LIMITS.maxHighlightChars - suffix.length);
       return { sicil, name: name + suffix };
     });
-    distinguishLabels(cardNames, 'name', 'sicil', new Map(), 'assignee', EVIDENCE_LIMITS.maxHighlightChars);
+    distinguishLabels(cardNames, 'name', 'sicil', call.labelAliases, 'assigneeCard', EVIDENCE_LIMITS.maxHighlightChars);
     const withoutOpen = ordered.filter((person) => person.openTasks === 0).length;
     const descriptor = searchedScope(scope, filters.projectId);
     // Sayıların nüfusunu belirleyen seçiciler olgunun niteleyicisidir (proje ve kişi adıyla).

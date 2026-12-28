@@ -26,11 +26,12 @@ function ConversationRow({ item, duplicate, active, unread, generating, deleting
   const wasConfirming = useRef(false);
   useEffect(() => {
     if (!globalThis.document?.activeElement?.closest?.('.rota-assistant-history-filter')) {
-      if (confirming) cancelRef.current?.focus();
-      else if (wasConfirming.current && !globalThis.document?.activeElement?.closest?.('.is-confirming')) deleteRef.current?.focus();
+      if (confirming) {
+        if (!deleting && (!wasConfirming.current || !globalThis.document?.activeElement || document.activeElement === document.body)) cancelRef.current?.focus();
+      } else if (wasConfirming.current && !globalThis.document?.activeElement?.closest?.('.is-confirming')) deleteRef.current?.focus();
     }
     wasConfirming.current = confirming;
-  }, [confirming]);
+  }, [confirming, deleting]);
 
   const stamp = duplicate && <time dateTime={item.updatedAt}>{duplicate}</time>;
   if (confirming) {
@@ -108,7 +109,8 @@ function matchingItems(items, query) {
   return items.filter(({ title }) => {
     const tr = fold(title);
     const plain = title.normalize('NFC').toLowerCase();
-    return terms.every(([word, fallback]) => tr.includes(word) || plain.includes(fallback));
+    return terms.every(([word, fallback]) => tr.includes(word) || plain.includes(fallback)
+      || word.includes('-') && tr.replaceAll('ı', 'i').includes(word.replaceAll('ı', 'i')));
   });
 }
 
@@ -163,15 +165,25 @@ export function AssistantConversationList({
   const items = matchingItems(list.items, query);
   const openButtons = useRef(new Map());
   const emptyRef = useRef(null);
+  const moreRef = useRef(null);
   const pendingFocus = useRef(null);
   useEffect(() => {
     const pending = pendingFocus.current;
-    if (!pending || items.some((item) => item.id === pending.removedId)) return;
-    pendingFocus.current = null;
-    if (globalThis.document?.activeElement && document.activeElement !== document.body) return;
+    if (!pending || (pending.more ? list.loadingMore : items.some(item => item.id === pending.removedId))) return;
+    if (globalThis.document?.activeElement && document.activeElement !== document.body) {
+      pendingFocus.current = null;
+      return;
+    }
+    if (pending.more && list.nextCursor) {
+      pendingFocus.current = null;
+      moreRef.current?.focus();
+      return;
+    }
     const enabled = item => !deleting[item.id] && openButtons.current.has(item.id);
     const target = items.slice(pending.index).find(enabled) || items.slice(0, pending.index).findLast(enabled);
-    (target ? openButtons.current.get(target.id) : emptyRef.current)?.focus?.();
+    if (!target && items.some(item => deleting[item.id])) return;
+    pendingFocus.current = null;
+    (target ? openButtons.current.get(target.id) : emptyRef.current || moreRef.current)?.focus?.();
   });
 
   if (!list.items.length && !list.nextCursor) return emptyListState(list, onReload, emptyRef);
@@ -223,7 +235,10 @@ export function AssistantConversationList({
           <p className="rota-assistant-history-state is-warn" role="status">{list.error.title}. {list.error.message}</p>
         )}
         {list.nextCursor && (
-          <button ref={!list.items.length ? emptyRef : null} type="button" className="btn ghost sm rota-assistant-history-more" onClick={onLoadMore} disabled={list.loadingMore} aria-busy={list.loadingMore || undefined}>
+          <button ref={moreRef} type="button" className="btn ghost sm rota-assistant-history-more" onClick={() => {
+            pendingFocus.current = { more: true, index: items.length };
+            onLoadMore();
+          }} disabled={list.loadingMore} aria-busy={list.loadingMore || undefined}>
             {list.loadingMore ? 'Yükleniyor…' : 'Daha eski konuşmalar'}
           </button>
         )}

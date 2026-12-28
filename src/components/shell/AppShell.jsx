@@ -146,6 +146,7 @@ export default function AppShell() {
   const [assistantEnabled] = useState(assistantEnabledInDocument);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [notificationDetail, setNotificationDetail] = useState(false);
   const [assistantRequest, setAssistantRequest] = useState({ id: 0, draft: '' });
   const [assistantHost, setAssistantHost] = useState(null);
   // Başka bir kullanıcı oturumu devralırsa Bilgin kapalı başlar; önceki kullanıcının sorusu taşınmaz.
@@ -597,7 +598,7 @@ export default function AppShell() {
             <span className="cmd-trigger-label">{assistantEnabled ? 'Ara' : 'Ara veya komut çalıştır'}</span>
             <span className="kbd" aria-hidden="true">Ctrl K</span>
           </button>
-          <PopoversSuspended.Provider value={cmdOpen || Boolean(stage) || newTask.projectDialogOpen || Boolean(selectedTask && !taskDocked)}>
+          <PopoversSuspended.Provider value={cmdOpen || notificationDetail || Boolean(stage) || newTask.projectDialogOpen || Boolean(selectedTask && !taskDocked)}>
             {assistantEnabled && (
               <AssistantShell
                 key={`bilgin:${assistantUser}`}
@@ -703,7 +704,7 @@ export default function AppShell() {
           </div>
           <div className="topbar-actions">
             <NewTaskButton newTask={newTask} />
-            <ScheduleRequestCenter key={currentUser?.employeeNo ?? currentUser?.id} onNavigate={navigate} />
+            <ScheduleRequestCenter onDetailChange={setNotificationDetail} key={currentUser?.employeeNo ?? currentUser?.id} onNavigate={navigate} />
             <DataRefreshControl />
             {!globalPage && (
               <ProjectExportMenu
@@ -744,6 +745,7 @@ export default function AppShell() {
                 key={globalPage ? `global:${view}` : workspaceKey}
                 className={contentClassName(view)}
                 onFocusCapture={resumeWorkspace}
+                onPointerMoveCapture={resumeWorkspace}
                 onPointerDownCapture={resumeWorkspace}
                 inert={assistantPage ? '' : undefined}
                 aria-hidden={assistantPage || undefined}

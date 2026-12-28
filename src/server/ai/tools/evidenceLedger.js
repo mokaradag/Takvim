@@ -155,15 +155,16 @@ function storeResultScope(prepared, resultScope, allowCompressed) {
 }
 
 function storeDisplayedRows(prepared, displayed) {
-  // Satır adayları yalnızca mevcut zarfın boş alanına sığarsa eklenir.
   const owner = displayed?.references?.length && prepared.find(item => item.entry.id === displayed.evidenceId);
-  if (owner) {
-    const stored = JSON.parse(owner.row.evidenceJson);
-    const candidate = JSON.stringify({ ...stored, clarificationContext: displayed.references });
-    if (!stored.clarificationContext && dataForm(stored) !== 'omitted' && candidate.length <= MAX_EVIDENCE_JSON_CHARS) {
-      owner.row.evidenceJson = candidate;
-    }
-  }
+  if (!owner) return;
+  const { entry, payload, row } = owner;
+  const current = JSON.parse(row.evidenceJson);
+  if (current.clarificationContext || dataForm(current) === 'omitted') return;
+  const candidate = persistedEvidenceJson(entry, payload, displayed.references, current.resultScope, current.analysisContext);
+  const stored = JSON.parse(candidate);
+  if (stored.clarificationContext && dataForm(stored) !== 'omitted'
+    && (!current.authorizationIdentityPopulation || stored.authorizationIdentityPopulation)
+    && decodeAuthorizationPopulation(stored.authorizationPopulation) !== null) row.evidenceJson = candidate;
 }
 
 // Takip bağlamı için geri alınabilen veri feda edilmez.

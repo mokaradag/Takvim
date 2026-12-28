@@ -262,3 +262,9 @@ test('Portföy ve kapsam tablolarında görev sayımları aynı ölçekte kalır
     }
   }
 });
+
+test('Sayı görünümündeki talep ve karar iletileri ölçü değildir', () => {
+  for (const alan of ['Talep iletisi', 'Karar iletisi', 'Requester message', 'Decision message']) {
+    assert.deepEqual(turler([['Görev', alan], ['A', 101], ['B', 305]]), []);
+  }
+});

@@ -4,6 +4,10 @@ import { inlineText } from './assistantMarkdown.js';
 import { EvidenceReference } from './EvidenceCard.jsx';
 import { SourceReference } from './EvidenceSource.jsx';
 
+function containsLink(nodes) {
+  return nodes.some(node => node.type === 'link' || node.children && containsLink(node.children));
+}
+
 /** Düğümlerin içinde (iç içe de olsa) atıf var mı? */
 function containsCitation(nodes, evidenceIds) {
   return nodes.some((node) => (node.type === 'cite' && evidenceIds?.has(node.id)) || (node.children && containsCitation(node.children, evidenceIds)));
@@ -13,7 +17,7 @@ function containsCitation(nodes, evidenceIds) {
 function renderStrong(node, key, evidenceIds, bindings) {
   const ordinal = bindings ? bindings.counter.next++ : -1;
   const element = <strong key={key}>{renderInline(node.children, key, evidenceIds, bindings)}</strong>;
-  if (bindings?.insideLink) return element;
+  if (bindings?.insideLink || containsLink(node.children) || containsCitation(node.children, evidenceIds)) return element;
   const link = bindings?.sources?.get(ordinal);
   if (link && inlineText(node.children) === link.text) {
     return <SourceReference key={key} sources={link.sources} text={link.text} className="ice-ref">{element}</SourceReference>;

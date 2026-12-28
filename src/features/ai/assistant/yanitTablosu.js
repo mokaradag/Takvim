@@ -115,7 +115,8 @@ function columnKind(label, cells, locale) {
     return readable(cells, isoDate, locale) ? 'date' : 'text';
   }
   const field = label.split(' / ')[0];
-  if (namedKey(FACT_LABELS, field, ['code', 'title', 'name', 'description', 'keyword', 'label', 'jobTitle', 'project', 'unit', 'directorate', 'department', 'organization'])) return 'text';
+  if (namedKey(FACT_LABELS, field, ['code', 'title', 'name', 'description', 'keyword', 'label', 'jobTitle', 'project', 'unit', 'directorate', 'department', 'organization',
+    'requesterMessage', 'decisionMessage', 'message', 'note', 'changes', 'actor', 'requester', 'decisionOwner', 'guidance'])) return 'text';
   if (namedKey(FACT_LABELS, label, PERCENT_FIELDS) && readable(cells, percentNumber, locale)) return 'percent';
   return readable(cells, wholeNumber, locale) ? 'count' : 'text';
 }

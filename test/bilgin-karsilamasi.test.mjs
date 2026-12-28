@@ -361,3 +361,22 @@ test('tek planlı taşın başlangıcı yüzü seçtirir ve bitiş haftası öze
     assert.match(duz(sentence), /1 açık kilometre taşı/);
   }
 });
+
+test('Tireli ve ayrı kısaltmalar geçmişte bulunur, son sayfada odak yeni satıra gider', t => {
+  const items = [konusma('a', 'İK-API geçişi', 1), konusma('b', 'İK API geçişi', 2)];
+  const props = { list: { items, nextCursor: 'devam' }, onLoadMore() {}, now: SIMDI };
+  const view = mountDom(AssistantConversationList, props);
+  t.after(() => view.unmount());
+  const input = view.host.querySelector('input');
+  for (const sorgu of ['ik-api', 'ik api']) {
+    enter(input, sorgu);
+    assert.ok(view.host.querySelector('[data-conversation="a"]'));
+  }
+  assert.ok(view.host.querySelector('[data-conversation="b"]'));
+  const daha = view.host.querySelector('.rota-assistant-history-more');
+  act(() => daha.focus());
+  click(daha);
+  view.render({ ...props, list: { ...props.list, loadingMore: true } });
+  view.render({ ...props, list: { items: [...items, konusma('c', 'İK API', 3)], nextCursor: null } });
+  assert.equal(document.activeElement, view.host.querySelector('[data-conversation="c"]'));
+});

@@ -26,7 +26,7 @@ test('yüzde yığınları ham sayıları ve payları korur, boş satırda pay �
     const copy = answerChartText(spec);
     for (const [i, a, b] of [[0, '19.999 (<%100)', '1 (%0,005)'], [1, '20.000 (%100)', '0 (%0)'],
       [2, '0 (—)', '0 (—)'], [3, '1 (%50)', '1 (%50)']]) {
-      assert.equal(rows[i].getAttribute('aria-label'), `${items[i].label}: Açık ${a}, Biten ${b}`);
+      assert.equal(rows[i].getAttribute('aria-label'), `${items[i].label}: Açık ${a}, Biten ${b}, Toplam ${['20.000', '20.000', '0 (—)', '2'][i]}`);
       assert.equal(copy.split('\n')[i + 2], `${items[i].label}\t${a}\t${b}\t${['20.000', '20.000', '0', '2'][i]}`);
     }
     assert.equal(rows[2].querySelector('.assistant-chart-stack'), null, 'boş grupta çubuk çizilmez');
@@ -348,6 +348,9 @@ test('fareyle başka satıra geçilen çubukta ilk Escape ipucunu kapatır, kayd
   assert.ok(document.querySelector('.answer-tip'));
   act(() => host.dispatchEvent(new window.Event('scroll')));
   assert.equal(document.querySelector('.answer-tip'), null);
+  const kapali = new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  act(() => a.dispatchEvent(kapali));
+  assert.equal(kapali.defaultPrevented, false);
   act(() => b.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }))); await bekle();
   assert.match(document.querySelector('.answer-tip').textContent, /B/);
   const escape = new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });

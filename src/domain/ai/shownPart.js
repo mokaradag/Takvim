@@ -75,6 +75,11 @@ function leaderOf(part, groupBy) {
 
 /** Sıranın nereden başladığı: "en uzun süredir gecikenden başlayarak"; sıra bilinmiyorsa boş metin. */
 export function orderPhrase(part, { groupBy = null, locale = 'tr' } = {}) {
+  if (part?.nullsLast) {
+    const asc = part.nullsLast === 'asc';
+    return locale === 'en' ? (asc ? 'by date ascending, undated tasks last' : 'by date descending, undated tasks last')
+      : (asc ? 'tarihi olmayanlar sonda, artan tarih sırasıyla' : 'tarihi olmayanlar sonda, azalan tarih sırasıyla');
+  }
   if (part?.sort === 'match') return locale === 'en' ? 'by exact match, then prefix, then other matches, ordered by project name within each group'
     : 'önce tam, sonra baştan, ardından diğer eşleşmeler ve her grupta proje adı sırasıyla';
   if (part?.sort === 'priority') return locale === 'en' ? 'in priority order' : 'öncelik sırasıyla';

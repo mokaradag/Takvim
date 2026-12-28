@@ -51,7 +51,7 @@ test('tablo ve grafik verisi hücre hücre yazılır; art arda tablolar birleşm
   const xml = belge([tur('a', 'Durum', yanit(`| Görev | Gecikme (gün) |\n| --- | ---: |\n| Yük testi | 21 |\n\n${cit(GRAFIK)}`))])['word/document.xml'];
   assert.equal(xml.match(/<w:tbl>/g).length, 2);
   assert.doesNotMatch(xml, /<\/w:tbl><w:tbl>/);
-  assert.match(metin(xml), /Görev\|Gecikme \(gün\)\|Yük testi\|21\|Projelere göre durum\|\[1\]\|\|Açık görev\|Tamamlanan görev\|Altyapı\|3\|0\|Portal\|1\|2/);
+  assert.match(metin(xml), /Görev\|Gecikme \(gün\)\|Yük testi\|21\|Projelere göre durum\|\[1\]\|\|Açık görev\|Tamamlanan görev\|Toplam\|Altyapı\|3\|0\|3\|Portal\|1\|2\|3/);
   assert.equal(xml.match(/<w:tblHeader\/>/g).length, 2, 'başlık satırı her sayfada yinelenir');
   assert.match(xml, /<w:pStyle w:val="Tablo"\/><w:jc w:val="right"\/><\/w:pPr><w:r><w:t xml:space="preserve">21</);
 });
@@ -79,8 +79,8 @@ test('hazırlanan yanıt belgeye girmez; yanıtsız kalan soru ve yarım yanıt 
 });
 
 test('grafiğin satırları ile düz metni aynı kaynaktan gelir', () => {
-  assert.deepEqual(answerChartRows(GRAFIK), { title: 'Projelere göre durum', header: ['', 'Açık görev', 'Tamamlanan görev'], rows: [['Altyapı', '3', '0'], ['Portal', '1', '2']] });
-  assert.equal(answerChartText(GRAFIK), 'Projelere göre durum\n\tAçık görev\tTamamlanan görev\nAltyapı\t3\t0\nPortal\t1\t2');
+  assert.deepEqual(answerChartRows(GRAFIK), { title: 'Projelere göre durum', header: ['', 'Açık görev', 'Tamamlanan görev', 'Toplam'], rows: [['Altyapı', '3', '0', '3'], ['Portal', '1', '2', '3']] });
+  assert.equal(answerChartText(GRAFIK), 'Projelere göre durum\n\tAçık görev\tTamamlanan görev\tToplam\nAltyapı\t3\t0\t3\nPortal\t1\t2\t3');
   assert.equal(answerChartRows({ type: 'bar' }), null);
 });
 
@@ -277,6 +277,7 @@ test('Word alıntı ve liste başlıklarını yanıt başlığının altında ko
 test('Arama metni gün biçiminde yazılsa da tarih gibi çevrilmez', async () => {
   const { evidenceValue } = await import('../src/features/ai/assistant/assistantPresentation.js');
   assert.equal(evidenceValue('2026-12-26', 'Metin'), '2026-12-26');
+  assert.equal(evidenceValue('2026-12-26', 'Faz', 'project-list'), '2026-12-26');
   assert.match(evidenceValue('2026-12-26', 'Termin'), /26 Ara 2026/);
 });
 
@@ -292,4 +293,10 @@ test('Yerel dosyanın adresi indirme tıklamasından sonra beş saniye korunur',
   t.mock.timers.tick(1);
   assert.equal(release.mock.callCount(), 1);
   assert.equal(release.mock.calls[0].arguments[0], clickLink.mock.calls[0].this.href);
+});
+
+test('Word iç içe alıntıda girintiyi artırır ve dış alıntıya döner', () => {
+  const xml = belge([tur('a', 'Soru', yanit('> Bir\n>\n> > İki\n>\n> Son'))])['word/document.xml'];
+  const paragraflar = xml.match(/<w:p>.*?<\/w:p>/gs).filter(p => />(Bir|İki|Son)</.test(p));
+  assert.deepEqual(paragraflar.map(p => p.includes('w:left="360"')), [false, true, false]);
 });

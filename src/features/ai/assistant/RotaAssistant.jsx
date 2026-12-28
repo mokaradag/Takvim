@@ -352,9 +352,9 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     if (!id && !state.running[active.key] && !state.reconciling[active.key]) return;
     const observer = !visible && answer ? new IntersectionObserver(([entry]) => {
       if (visible === null) return;
-      visible = entry.isIntersecting && entry.intersectionRect.height > 0;
+      visible = entry.isIntersecting && entry.intersectionRect.height > 0 && entry.intersectionRect.width !== 0;
       read();
-    }) : null;
+    }, { threshold: [0, Number.EPSILON] }) : null;
     observer?.observe(answer);
     globalThis.document?.addEventListener?.('visibilitychange', read);
     read();

@@ -227,9 +227,11 @@ const namePlaces = ({ x, y, radius }, size) => [
 
 /** Nokta adları: başka ad ya da noktayla çakışmayan yere yazılır; yer yoksa ad ipucunda ve tablodadır. */
 function PointNames({ rows, points, frame, width, active }) {
-  const taken = points.map(({ x, y, radius }) => ({ left: x - radius, right: x + radius, top: y - radius, bottom: y + radius }));
+  // Sıfır balonun artı işareti de çizgi kalınlığıyla birlikte yer kaplar.
+  const markers = points.map(point => point.radius ? point : { ...point, radius: 6 });
+  const taken = markers.map(({ x, y, radius }) => ({ left: x - radius, right: x + radius, top: y - radius, bottom: y + radius }));
   const inside = (box) => box.left >= frame.left && box.right <= width && box.top >= 0 && box.bottom <= Math.max(frame.bottom, box.middle);
-  return points.map((point, index) => {
+  return markers.map((point, index) => {
     const text = clip(rows[index].label, 150);
     const free = namePlaces(point, textWidth(text)).find((box) => inside(box) && taken.every((other, position) => position === index || apart(box, other)));
     if (!free) return null;

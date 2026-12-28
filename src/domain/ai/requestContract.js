@@ -206,6 +206,11 @@ export function rowFieldState(tool, collection, row, field) {
 
 // Aynı satırın iki okumasında çok değerli alanlar da kanıt sözleşmesindeki yoldan açılır.
 export function sameRowField(tool, collection, field, left, right) {
+  if (field === 'description' && (left.descriptionClipped || right.descriptionClipped)) {
+    const a = left.description?.trimStart();
+    const b = right.description?.trimStart();
+    return Boolean(a && b && (left.descriptionClipped && b.startsWith(a) || right.descriptionClipped && a.startsWith(b)));
+  }
   if (!field.includes('*')) return fieldValue(left, field) === fieldValue(right, field);
   const parts = field.split('.');
   const a = pathValues(left, parts);
@@ -370,20 +375,23 @@ function shownPart(request, entry, indexes) {
   const shown = indexes - (rest ? 1 : 0);
   const history = source.envelope.data?.history;
   const undated = plan && history?.basis === 'actualFinish' && history.undatedDone !== 0;
-  if (total == null || shown < 1 || shown > total || (!undated && shown === total && population === total) || String(row.canonical).includes('.')) return null;
+  if (total == null || shown < 1 || shown > total || String(row.canonical).includes('.')) return null;
   const people = source.tool === 'rota_workload_summary' && row.canonical === 'people';
   const hours = people && request.rank?.metric === 'tasks.plannedHours';
   const limited = people && source.envelope.data.populationComplete !== true;
+  if (!undated && !limited && !hours && request.rank?.metric !== 'tasks.completionRatePercent'
+    && shown === total && population === total) return null;
   const order = request.rank ?? source.sortedBy ?? null;
   const rows = valueAt(source.envelope, row.collection);
   const field = order && rankField({ ...request, rank: order }, source.tool, row.canonical, rows);
   const measured = field && rows.slice(0, shown).every((item) => fieldValue(item, field) != null);
+  const nullsLast = !request.rank && field && !measured && METRICS[order.metric] === 'date';
   const sortedBy = people && !request.rank ? { metric: 'tasks.open', order: 'desc' } : !request.rank && !measured ? null : order;
   const qualified = plan && (population !== total || request.rank.metric === 'tasks.completionRatePercent' || (head && (plan.ranked.length < rows.length || METRICS[request.rank.metric] === 'date'
     || ['task.progressPercent', 'tasks.plannedHours'].includes(request.rank.metric)
     || request.rank.metric === 'task.overdueDays' && source.envelope.data.filters?.deadline !== 'overdue')));
   const sort = source.tool === 'rota_project_search' ? 'match' : !order ? source.envelope.data.sort : null;
-  return Object.freeze({ evidenceId, collection: row.collection, shown, total, rest, sortedBy, limited, hours, sort, qualified, undated, population, tied: tiedBoundary(request, source, row) });
+  return Object.freeze({ evidenceId, collection: row.collection, shown, total, rest, sortedBy, nullsLast: nullsLast ? order.order : null, limited, hours, sort, qualified, undated, population, tied: tiedBoundary(request, source, row) });
 }
 
 /** Sıralamanın son satırıyla aynı değerde olduğu halde gösterilmeyen kayıt var mı? Bilinmeyen sınır `null` değerini taşır. */

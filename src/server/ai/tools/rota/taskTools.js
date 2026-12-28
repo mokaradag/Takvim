@@ -285,7 +285,7 @@ const taskSearch = {
     const anchor = sorted.map((fact) => fact.id);
     const { page, offset, nextCursor } = paginate('rota_task_search', { filters, sort }, sorted, { limit, cursor: args.cursor ?? null, anchor });
     const pageFacts = page;
-    const titles = (ordering.order || call.labelAliases) && sorted.map(fact => ({ id: fact.id, title: dataText(fact.title, 160) }));
+    const titles = call.labelAliases && sorted.map(fact => ({ id: fact.id, title: dataText(fact.title, 160) }));
     if (titles) distinguishLabels(titles, 'title', 'id', call.labelAliases, 'task', 160);
     const pageAssignees = filters.assignee === 'person' || !pageFacts.length ? assignees
       : (await call.sql((executor) => readTaskFacts(executor, scope, {
@@ -517,7 +517,7 @@ const ORGANIZATION_UNKNOWN = Object.freeze({ department: ['no_unit', 'Bölümü 
 /** Örgütsel kimlik anahtarının parçası: dizindeki ad aynen (yalnızca Unicode NFC); büyük/küçük harf ve aksan ayrımı korunur. */
 const organizationKeyPart = (name) => (name ? String(name).normalize('NFC') : '');
 
-function deadlineBucket(fact, today) {
+export function deadlineBucket(fact, today) {
   if (fact.status === 'done') return ['done', 'Tamamlandı'];
   if (isOverdue(fact, today)) return ['overdue', 'Gecikmiş'];
   if (!fact.targetFinish) return ['no_target_finish', 'Termini yok'];

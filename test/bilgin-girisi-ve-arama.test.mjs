@@ -295,3 +295,9 @@ for (const ok of [true, false]) test(`Eski görevleri fareyle çağırınca yazm
   assert.equal(input().value, 'arama sürüyor');
   assert.deepEqual(calls.ask, []);
 });
+
+test('Tam ad eşleşmesi karma harf dönüşümünün önünde kalır', t => {
+  const { type, submit, calls } = mountPalette(t, { tasks: [gorev('a', 'Dış çap ISO'), gorev('b', 'Diş çap ISO')] });
+  type('diş çap iso'); submit();
+  assert.deepEqual(calls.open, ['b']);
+});

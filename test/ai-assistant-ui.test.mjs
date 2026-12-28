@@ -2070,6 +2070,8 @@ test('açık paneldeki geçici hazırlık hatası konuşmayı gizlemez; bildirim
 
 test('anahtar düzeltilip hazırlık yenilenince anahtar hatasıyla biten tur yeniden denenebilir olur', async () => {
   const { controller, api, state } = await readyController();
+  // Yenileme sırasında sunucudaki konuşma hâlâ var.
+  api.listAssistantConversationsRequest = async () => ({ ok: true, conversations: [{ id: CONVERSATION_A, title: 'A' }], nextCursor: null });
   controller.send('Soru');
   const [run] = api.turns;
   run.emit('accepted', acceptedData(CONVERSATION_A, run, 'Soru'));
@@ -3293,7 +3295,10 @@ test('komut paleti altındaki, arka plandaki veya ekran dışındaki yanıt okun
     removeEventListener() {}
   };
   globalThis.IntersectionObserver = class {
-    constructor(fn) { goster = height => fn([{ isIntersecting: height > 0, intersectionRect: { height } }]); }
+    constructor(fn, options) {
+      assert.ok(options.threshold.some(value => value > 0));
+      goster = height => fn([{ isIntersecting: true, intersectionRect: { height, width: 30 } }]);
+    }
     observe() {}
     disconnect() {}
   };
@@ -3369,6 +3374,8 @@ for (const durum of ['bekleme', 'ağ hatası', 'silinme']) test('geçmişe döne
 
 test('yenileme sırasında ayrılan palet sorusu geçmişe geçişte iki taslağın yanında korunur', async () => {
   const { controller, api } = await readyController();
+  // Yenileme sırasında sunucudaki konuşma hâlâ var.
+  api.listAssistantConversationsRequest = async () => ({ ok: true, conversations: [{ id: CONVERSATION_A, title: 'A' }], nextCursor: null });
   await controller.openConversation(CONVERSATION_A);
   const assistant = { controller, open: true, actual: true, launcherRef: { current: null }, close() {} };
   const panel = mountComponent(RotaAssistantPanel, { assistant });
@@ -3474,4 +3481,54 @@ for (const sayfali of [false, true]) test(`Başka sekmede silinen taslak yalnız
   assert.equal(composer().value, 'A sorusu');
   assert.equal(api.turns.length, 0);
   panel.unmount(); controller.dispose();
+});
+
+for (const once of [true, false]) test('Kesin yokluk akışı ve bildirimi kaldırır, geç sonuç geri getiremez (önce yanıt ' + once + ')', async () => {
+  const { controller, api, state } = await readyController();
+  controller.send('İlk soru');
+  const run = api.turns[0];
+  run.emit('accepted', acceptedData(CONVERSATION_A, run, 'İlk soru'));
+  await controller.openConversation(CONVERSATION_B);
+  const bitir = async () => { run.resolve(doneResult(CONVERSATION_A)); await drain(); };
+  if (once) await bitir();
+  api.listAssistantConversationsRequest = async () => ({ ok: true, conversations: [{ id: CONVERSATION_B, title: 'B' }], nextCursor: null });
+  await controller.refreshList();
+  if (!once) await bitir();
+  assert.equal(state().active.id, CONVERSATION_B);
+  assert.deepEqual(state().list.items.map(item => item.id), [CONVERSATION_B]);
+  assert.equal(state().running[CONVERSATION_A], undefined);
+  assert.equal(state().unread[CONVERSATION_A], undefined);
+  controller.dispose();
+});
+
+test('Tam tarama eski baş sayfayı kanıt saymaz ve etkin taslağı ayrılana dek korur', async () => {
+  const { controller, api, state } = await readyController();
+  const a = { id: CONVERSATION_A, title: 'A' };
+  const b = { id: CONVERSATION_B, title: 'B' };
+  api.listAssistantConversationsRequest = async () => ({ ok: true, conversations: [a], nextCursor: 'eski', scanCursor: 'tara' });
+  await controller.refreshList();
+  await controller.openConversation(a.id);
+  const panel = mountComponent(RotaAssistantPanel, { assistant: { controller, open: true, actual: true, launcherRef: { current: null }, close() {} } });
+  const composer = () => findElement(panel.output, node => node.type === AssistantComposer).props;
+  composer().onChange('A taslağı'); panel.render();
+  api.listAssistantConversationsRequest = async ({ cursor }) => cursor ? { ok: true, conversations: [], nextCursor: null }
+    : { ok: true, conversations: [b], nextCursor: 'eski', scanCursor: 'tara' };
+  await controller.loadMore(); panel.render();
+  assert.equal(state().active.closed, true);
+  assert.equal(findElement(panel.output, node => node.type === AssistantComposer), null);
+  assert.deepEqual(state().list.items.map(item => item.id), [b.id]);
+  assert.deepEqual(state().list.releasedKeys, []);
+  findElement(panel.output, node => node.props?.title === 'Yeni konuşma').props.onClick(); panel.render();
+  assert.equal(composer().value, 'A taslağı');
+  panel.unmount(); controller.dispose();
+});
+
+test('Kalın metindeki bağlantı ikinci bir etkileşimli kaynak düğmesine sarılmaz', async () => {
+  const { renderInline } = await import('../src/features/ai/assistant/AssistantInline.jsx');
+  const link = { type: 'link', href: 'https://ornek.test/', children: [{ type: 'text', value: 'Kayıt' }] };
+  const [element] = renderInline([{ type: 'strong', children: [link] }], 'i', new Set(), {
+    counter: { next: 0 }, sources: new Map([[0, { text: 'Kayıt', sources: [] }]])
+  });
+  assert.equal(element.type, 'strong');
+  assert.equal(element.props.children[0].type, 'a');
 });
