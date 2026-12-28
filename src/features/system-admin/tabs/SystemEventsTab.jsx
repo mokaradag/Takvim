@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Icons } from '../../../components/icons';
+import { ColumnHeadRow, useColumnOrder } from '../../../components/ColumnOrder.jsx';
 import { ColumnHead } from '../../../components/useTableColumns.jsx';
 import { countRangeText } from '../../../domain/numbers/countRange.js';
 import { ALERT_STATES, severityLabel } from '../../../domain/observability/eventModel.js';
@@ -24,6 +25,51 @@ const PAGE_SIZE = 25;
 
 const EMPTY_FILTERS = Object.freeze({ severity: '', component: '', code: '', search: '', occurrences: null, state: 'active', range: '24h' });
 
+const EVENT_CELLS = {
+  occurredAt: (event) => <td key="occurredAt" className="muted">{formatRelativeTime(event.occurredAt)}</td>,
+  severity: (event) => (
+    <td key="severity">
+      <span className={`sysadmin-badge sysadmin-badge-${severityTone(event.severity)}`}>{severityLabel(event.severity)}</span>
+    </td>
+  ),
+  component: (event) => <td key="component" className="tabular sysadmin-ref">{event.component}</td>,
+  code: (event) => <td key="code" className="tabular sysadmin-ref">{event.code}</td>,
+  summary: (event) => <td key="summary">{event.summary}</td>,
+  occurrenceCount: (event) => <td key="occurrenceCount" className="tabular" data-align="number">{event.occurrenceCount}</td>
+};
+
+function EventTable({ columns, events, empty, onOpen }) {
+  const captionId = useId();
+  const order = useColumnOrder('olaylar', columns);
+  // Tabloya ERİŞİLEBİLİR AD verilir: ekran okuyucu ile tablo tablo gezen
+  // kullanıcı, sayfadaki öteki tablolardan ayırt edebilmelidir.
+  return (
+    <table className="tbl sysadmin-table" aria-labelledby={captionId}>
+      <caption id={captionId} className="sr-only">Olay geçmişi</caption>
+      <thead>
+        <ColumnHeadRow order={order}>
+          {order.columns.map((column) => <ColumnHead key={column.key} column={column} />)}
+          {/* Boş başlık, ayrıntı düğmesi sütununun amacını duyurmazdı. */}
+          <th><span className="sr-only">İşlemler</span></th>
+        </ColumnHeadRow>
+      </thead>
+      <tbody>
+        {empty && !events.length && <tr><td colSpan={columns.length + 1}>Seçilen süzgeçlerle olay bulunamadı.</td></tr>}
+        {events.map((event) => (
+          <tr key={event.id}>
+            {order.ids.map((id) => EVENT_CELLS[id](event))}
+            <td style={{ textAlign: 'right' }}>
+              <button type="button" className="btn ghost sm" onClick={() => onOpen(event.id)} aria-label={`${event.summary} ayrıntısını aç`}>
+                <Icons.ChevronRight size={12} />
+              </button>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 export function SystemEventsTab({ enabled = true, focusedComponent = null, navigationToken = 0 }) {
   const [filters, setFilters] = useState(() => ({ ...EMPTY_FILTERS, component: focusedComponent || '' }));
   const [offset, setOffset] = useState(0);
@@ -39,7 +85,6 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
   };
   // Onay akışının TAMAMI (istek + yenileme) tek uçuşla korunur.
   const acknowledgeLockRef = useRef(false);
-  const eventsTableId = useId();
 
   const loader = useCallback((options) => loadSystemEventsRequest({
     ...filters,
@@ -276,41 +321,7 @@ export function SystemEventsTab({ enabled = true, focusedComponent = null, navig
 
       >
         <div className="sysadmin-table-wrap">
-          {/* Tabloya ERİŞİLEBİLİR AD verilir: ekran okuyucu ile tablo tablo
-              gezen kullanıcı, sayfadaki öteki tablolardan ayırt edebilmelidir. */}
-          <table className="tbl sysadmin-table" aria-labelledby={eventsTableId}>
-            <caption id={eventsTableId} className="sr-only">Olay geçmişi</caption>
-            <thead>
-              <tr>
-                {columns.map((column) => <ColumnHead key={column.key} column={column} />)}
-                {/* Boş başlık, ayrıntı düğmesi sütununun amacını duyurmazdı. */}
-                <th><span className="sr-only">İşlemler</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {!requestError && !resource.loading && !events.length && <tr><td colSpan={columns.length + 1}>Seçilen süzgeçlerle olay bulunamadı.</td></tr>}
-              {events.map((event) => (
-                <tr key={event.id}>
-                  <td className="muted">{formatRelativeTime(event.occurredAt)}</td>
-                  <td>
-                    <span className={`sysadmin-badge sysadmin-badge-${severityTone(event.severity)}`}>
-                      {severityLabel(event.severity)}
-                    </span>
-                  </td>
-                  <td className="tabular sysadmin-ref">{event.component}</td>
-                  <td className="tabular sysadmin-ref">{event.code}</td>
-                  <td>{event.summary}</td>
-                  <td className="tabular" data-align="number">{event.occurrenceCount}</td>
-                  <td style={{ textAlign: 'right' }}>
-                    <button type="button" className="btn ghost sm" onClick={() => selectDetail({ kind: 'event', id: event.id })}
-                      aria-label={`${event.summary} ayrıntısını aç`}>
-                      <Icons.ChevronRight size={12} />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <EventTable columns={columns} events={events} empty={!requestError && !resource.loading} onOpen={(id) => selectDetail({ kind: 'event', id })} />
         </div>
         <div className="sysadmin-pager">
           <button type="button" className="btn ghost sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>

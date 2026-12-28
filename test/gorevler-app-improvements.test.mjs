@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { TASK_COLUMNS } from '../src/features/tasks/taskColumns.js';
 
 import { resolveTaskMutationAccess } from '../src/state/projectWritePolicy.js';
 import { scheduleProposalRows, SCHEDULE_DATE_ROWS } from '../src/features/schedule-change/scheduleChangePresentation.js';
@@ -544,12 +545,12 @@ test('görev tablosunun eylem sütunu sağa yapışır ve sütunlar daraltıldı
   const css = read('src/app/styles/components.css');
   assert.match(css, /\.tasks-actions-col,\s*\n\.tasks-actions-cell \{[^}]*position: sticky/);
   assert.match(css, /\.tasks-actions-col,\s*\n\.tasks-actions-cell \{[^}]*right: 0/);
-  assert.match(css, /\.tasks-table thead th \{ white-space: nowrap; \}/);
+  assert.match(css, /\.tasks-table thead th \{[^}]*white-space: nowrap;/);
   assert.match(css, /@container gorevler-tablosu \(max-width: 1180px\)/);
 
   const view = read('src/features/tasks/TasksView.jsx');
   assert.match(view, /className="tasks-actions-cell"/);
   assert.match(view, /className="tasks-actions-col"/);
   // Tarih sütunları eski 130 piksellik alt sınırı taşımaz.
-  assert.doesNotMatch(view, /label="Başlangıç" style=\{\{ minWidth: 130 \}\}/);
+  for (const column of TASK_COLUMNS.filter(({ type }) => type === 'date')) assert.ok(column.width < 100, column.label);
 });

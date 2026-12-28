@@ -1,28 +1,25 @@
 'use client';
 import { DEFAULT_CALENDAR } from '../../scheduling/calendars/index.js';
-import { TaskDate } from './TaskDate.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTodayKey } from '../../hooks/useTodayKey.js';
+import { ColumnHeadRow, useColumnOrder } from '../../components/ColumnOrder.jsx';
 import { DateFilterableTH } from '../../components/DateFilterableTH';
 import { Icons } from '../../components/icons';
 import {
   TASK_STATUS_FILTER_OPTIONS,
   resolvePriority
 } from '../../domain/constants';
-import { fmt, diffDays, parseDate } from '../../scheduling/dates';
-import { describeRecurrenceRule } from '../../scheduling/recurrence';
-import { projectColorVar } from '../../lib/colors';
-import { AvatarStack, PriorityLabel, StatusPill } from '../../components/ui';
-import { TaskKeyword } from '../../components/TaskKeyword';
+import { parseDate } from '../../scheduling/dates';
 import { InfoButton, FilterableTH } from '../../components/ui-extras';
 import { TaskReminderButton } from '../reminders/TaskReminderButton';
 import { NewTaskButton } from '../task-detail/NewTaskButton.jsx';
 import { useAppState } from '../../state/AppStateProvider';
 import { useTasks, useProjects, usePeople, useSelectedTask, useTaskActions, useTaskAssignmentScope } from '../../state/hooks';
 import { resolveTaskDeleteAccess } from '../../state/projectWritePolicy.js';
-import { taskProgressValue, taskSortValue, compareAssigneesBySicil } from './taskDisplayValues.js';
+import { taskSortValue, compareAssigneesBySicil } from './taskDisplayValues.js';
 import { usePersonLookup } from '../../components/PeopleDirectoryContext.jsx';
 import { ganttAssigneeGroup } from '../gantt/ganttAssignees.js';
+import { TASK_CELLS } from './taskCells.jsx';
 import { taskColumnOptions } from './taskColumnOptions.jsx';
 import { TASK_TABLE_FACET_KEYS, taskTableFacetValues, taskTableMatches } from './taskTableFacets.js';
 import { TASK_TABLE_PAGE_SIZE, TaskTablePagination, useTaskTablePagination } from './TaskTablePagination.jsx';
@@ -36,13 +33,14 @@ import { useTaskOrganizationFilter } from './useTaskOrganizationFilter.js';
 import { taskSelectionScope } from '../../state/taskDeletion.js';
 import { PageSelectionCheckbox, RowSelectionCheckbox } from './TaskTableSelectionCheckboxes.jsx';
 import { TaskBulkActions } from './TaskBulkActions.jsx';
+import { resolveBulkPlacement } from './bulkPlacement.js';
 import { useTaskTableSelection } from './useTaskTableSelection.js';
 
 /**
  * Liste: görev tablosunu hızlı süzgeçler, sıralama ve sütun filtreleriyle gösterir.
  * Sorumlular Sicile göre sayısal sıralanır; filtre seçeneklerinin sırası korunur.
  */
-export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly = false, newTask = null, sequence = null, compact = false }) {
+export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly = false, newTask = null, sequence = null, compact = false, bulkPlacement }) {
   const tasks = useTasks();
   const todayKey = useTodayKey(DEFAULT_CALENDAR.timezone);
   const projects = useProjects();
@@ -128,6 +126,8 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
   const paginationKey = `${JSON.stringify(organization.selection)}\u001f${search}\u001f${JSON.stringify(colFilter)}\u001f${sort.key}\u001f${sort.dir}`;
   const paged = useTaskTablePagination(filtered, paginationKey);
   const searchRef = useRef(null);
+  const pageRef = useRef(null);
+  const [deleted, setDeleted] = useState(null);
   const openTaskId = useSelectedTask()?.id;
   const previousTask = useRef(null);
   const { setPage } = paged;
@@ -149,14 +149,35 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
   const taskSelection = useTaskTableSelection(filtered, paged.rows, taskSelectionScope(appState));
 
   const hidden = useMemo(() => parseHiddenColumns(hiddenColumns), [hiddenColumns]);
-  const columns = visibleTaskColumns(hidden, colFilter, compact ? COMPACT_COLUMNS : null);
+  const order = useColumnOrder('liste', TASK_COLUMNS);
+  const columns = visibleTaskColumns(hidden, colFilter, compact ? COMPACT_COLUMNS : null, order.columns);
+  const cells = [...columns].map((id) => [id, TASK_CELLS[id]]);
   const quickFilters = useMemo(() => taskQuickFilters(currentUser?.id).map((quick) => ({
     ...quick,
     count: quickFilterCount(quick, organization.filteredTasks, { search, filters: colFilter, dateMode: 'effective' }, parseDate(todayKey))
   })), [currentUser?.id, organization.filteredTasks, search, colFilter, todayKey]);
 
-  const setSortFor = (key) => (dir) => setSort({ key, dir });
-  const sortDirFor = (key) => sort.key === key ? sort.dir : null;
+  const heading = ({ id, label, width, type }) => {
+    const shared = {
+      columnId: id,
+      label,
+      style: { minWidth: width },
+      sortKey: sort.key === id ? sort.dir : null,
+      onSort: (dir) => setSort({ key: id, dir }),
+      filter: colFilter[id],
+      onFilter: (value) => setCF(id, value)
+    };
+    return type === 'date' ? <DateFilterableTH key={id} {...shared} /> : (
+      <FilterableTH
+        key={id}
+        {...shared}
+        filterType={type}
+        filterOptions={columnOptions[id]}
+        preserveOptionOrder={id === 'sorumlu'}
+        {...(type === 'number' ? { numericMin: 0, numericMax: 100, numericUnit: '%' } : {})}
+      />
+    );
+  };
   // Sıralanan sütun gizliyken sıra başlıktan okunamaz; araç çubuğunda yazar.
   const hiddenSort = columns.has(sort.key) ? null : TASK_COLUMNS.find((column) => column.id === sort.key).label;
 
@@ -168,8 +189,24 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
   };
   const hasAnyFilter = hasOrgSelection(organization.selection) || search || Object.values(colFilter).some(isFilterActive);
 
+  const placement = resolveBulkPlacement(bulkPlacement);
+  const selecting = taskSelection.selectedTasks.length > 0;
+  if (deleted && (selecting || deleted.scope !== taskSelection.scope)) setDeleted(null);
+  const bulkActions = (
+    <TaskBulkActions
+      selection={taskSelection}
+      projects={projects}
+      placement={placement}
+      onDelete={deleteTasks}
+      onDeleted={setDeleted}
+      onCleared={() => pageRef.current?.querySelector('.tasks-select-col input')?.focus({ preventScroll: true })}
+      actualDataMode={appState.session?.dataMode === 'actual'}
+      restoreFocusRef={searchRef}
+    />
+  );
+
   return (
-    <div className="tasks-page col">
+    <div className="tasks-page col" ref={pageRef} data-selecting={selecting ? placement : undefined}>
       <div className="tasks-toolbar">
         <div className="row tasks-toolbar-row">
           <div className="topbar-search tasks-toolbar-search">
@@ -210,7 +247,10 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
               );
             })}
           </div>
-          <span className="muted tabular tasks-count" role="status">{filtered.length} / {tasks.length} görev</span>
+          <span className="muted tabular tasks-count" role="status">
+            {deleted && <span className="tasks-bulk-result"><Icons.Check size={14} aria-hidden="true" />{deleted.message}</span>}
+            {filtered.length} / {tasks.length} görev
+          </span>
           {hiddenSort && (
             <button
               type="button"
@@ -222,77 +262,25 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
               Sıralama: {hiddenSort} {sort.dir === 'asc' ? <Icons.ArrowUp size={12} aria-hidden="true" /> : <Icons.ArrowDown size={12} aria-hidden="true" />}
             </button>
           )}
-          <TaskColumnMenu compact={compact} columns={columns} filters={colFilter} hidden={hidden} onChange={onHiddenColumnsChange} />
+          <TaskColumnMenu compact={compact} columns={columns} filters={colFilter} hidden={hidden} onChange={onHiddenColumnsChange} order={order} />
           {newTask && <NewTaskButton newTask={newTask} labelled />}
+          {placement === 'suzgec' && bulkActions}
         </div>
       </div>
 
-      <TaskBulkActions
-        selection={taskSelection}
-        projects={projects}
-        onDelete={deleteTasks}
-        actualDataMode={appState.session?.dataMode === 'actual'}
-        restoreFocusRef={searchRef}
-      />
-
-      <div className="tasks-table-card">
+      <div className="tasks-table-card" data-covered={placement === 'baslik' && selecting ? '' : undefined}>
+        {placement === 'baslik' && bulkActions}
         <div className="tasks-table-scroll">
           <table className="tbl tasks-table" aria-label="Görevler">
             <thead>
-              <tr>
-                <th className="tasks-select-col">
+              <ColumnHeadRow order={order} visible={[...columns]}>
+                <th className="tasks-select-col" data-pinned="start">
                   <PageSelectionCheckbox selection={taskSelection} rowCount={paged.rows.length} />
                 </th>
                 <th className="tasks-index-col" style={{ textAlign: 'center' }}>#</th>
-                {columns.has('proje') && <FilterableTH label="Proje" style={{ minWidth: 132 }}
-                  sortKey={sortDirFor('proje')} onSort={setSortFor('proje')}
-                  filter={colFilter.proje} onFilter={v => setCF('proje', v)}
-                  filterType="multi" filterOptions={columnOptions.proje}
-                />}
-                <FilterableTH label="Görev" style={{ minWidth: 176 }}
-                  sortKey={sortDirFor('task')} onSort={setSortFor('task')}
-                  filter={colFilter.task} onFilter={v => setCF('task', v)}
-                  filterType="text"
-                />
-                {columns.has('keyword') && <FilterableTH label="Etiket" style={{ minWidth: 84 }}
-                  sortKey={sortDirFor('keyword')} onSort={setSortFor('keyword')}
-                  filter={colFilter.keyword} onFilter={v => setCF('keyword', v)}
-                  filterType="multi" filterOptions={columnOptions.keyword}
-                />}
-                {columns.has('sorumlu') && <FilterableTH label="Sorumlu" style={{ minWidth: 80 }}
-                  sortKey={sortDirFor('sorumlu')} onSort={setSortFor('sorumlu')}
-                  filter={colFilter.sorumlu} onFilter={v => setCF('sorumlu', v)}
-                  filterType="multi" filterOptions={columnOptions.sorumlu} preserveOptionOrder
-                />}
-                {columns.has('status') && <FilterableTH label="Durum" style={{ minWidth: 112 }}
-                  sortKey={sortDirFor('status')} onSort={setSortFor('status')}
-                  filter={colFilter.status} onFilter={v => setCF('status', v)}
-                  filterType="multi" filterOptions={columnOptions.status}
-                />}
-                {columns.has('priority') && <FilterableTH label="Öncelik" style={{ minWidth: 72 }}
-                  sortKey={sortDirFor('priority')} onSort={setSortFor('priority')}
-                  filter={colFilter.priority} onFilter={v => setCF('priority', v)}
-                  filterType="multi" filterOptions={columnOptions.priority}
-                />}
-                {columns.has('progress') && <FilterableTH label="İlerleme" style={{ minWidth: 84 }}
-                  sortKey={sortDirFor('progress')} onSort={setSortFor('progress')}
-                  filter={colFilter.progress} onFilter={v => setCF('progress', v)}
-                  filterType="number" numericMin={0} numericMax={100} numericUnit="%"
-                />}
-                {columns.has('plannedStart') && <DateFilterableTH label="Başlangıç" style={{ minWidth: 96 }}
-                  sortKey={sortDirFor('plannedStart')} onSort={setSortFor('plannedStart')}
-                  filter={colFilter.plannedStart} onFilter={v => setCF('plannedStart', v)}
-                />}
-                {columns.has('plannedFinish') && <DateFilterableTH label="Bitiş" style={{ minWidth: 88 }}
-                  sortKey={sortDirFor('plannedFinish')} onSort={setSortFor('plannedFinish')}
-                  filter={colFilter.plannedFinish} onFilter={v => setCF('plannedFinish', v)}
-                />}
-                {columns.has('targetFinish') && <DateFilterableTH label="Termin" style={{ minWidth: 86 }}
-                  sortKey={sortDirFor('targetFinish')} onSort={setSortFor('targetFinish')}
-                  filter={colFilter.targetFinish} onFilter={v => setCF('targetFinish', v)}
-                />}
-                {!compact && <th className="tasks-actions-col" aria-label="İşlemler" />}
-              </tr>
+                {order.columns.filter((column) => columns.has(column.id)).map(heading)}
+                {!compact && <th className="tasks-actions-col" data-pinned="end" aria-label="İşlemler" />}
+              </ColumnHeadRow>
             </thead>
             <tbody>
               {filtered.length === 0 && (
@@ -300,65 +288,16 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
               )}
               {paged.rows.map((t, idx) => {
                 const today_ = parseDate(todayKey);
-                const overdue = t.status !== 'done' && t.targetFinish && diffDays(t.targetFinish, today_) < 0;
-                const prog = taskProgressValue(t);
                 const deleteAccess = resolveTaskDeleteAccess(taskMutationState, t.id);
                 return (
-                  <tr key={t.id} data-task-id={t.id} aria-current={t.id === openTaskId ? 'true' : undefined} onClick={() => onOpenTask(t)} style={{ cursor: 'pointer' }}>
+                  <tr key={t.id} data-task-id={t.id} data-selected={taskSelection.selectedIds.has(String(t.id)) || undefined} aria-current={t.id === openTaskId ? 'true' : undefined} onClick={() => onOpenTask(t)} style={{ cursor: 'pointer' }}>
                     {/* Seçim kutusu satır tıklamasını YUTAR: kutuyu işaretlemek
                         görev panelini açmaz. */}
                     <td className="tasks-select-cell" onClick={(e) => e.stopPropagation()}>
                       <RowSelectionCheckbox task={t} selection={taskSelection} />
                     </td>
                     <td className="muted tabular tasks-index-cell">{paged.start + idx + 1}</td>
-                    {columns.has('proje') && (
-                      <td>
-                        <div className="tasks-project">
-                          <i style={{ background: projectColorVar(t.proje) }} aria-hidden="true" />
-                          <span>{t.proje}</span>
-                          {t.projectCode && <small>{t.projectCode}</small>}
-                        </div>
-                      </td>
-                    )}
-                    <td>
-                      <div className="row" style={{ gap: 6 }}>
-                        {t.milestone && <Icons.Diamond size={10} style={{ color: projectColorVar(t.proje) }} />}
-                        {/* Başlık odaklanabilir bir düğmedir: görev, satıra tıklamadan
-                            klavyeyle de açılır. */}
-                        <button type="button" className="tasks-open" onClick={(e) => { e.stopPropagation(); onOpenTask(t); }}>{t.task}</button>
-                        {/* Seri şablonu kuralı taşır; yinelemeler şablona bağlıdır. */}
-                        {t.recurrence && (
-                          <span className="recurrence-badge" title={describeRecurrenceRule(t.recurrence)}>
-                            <Icons.Clock size={9} /> Seri
-                          </span>
-                        )}
-                        {t.recurrenceParentId && (
-                          <span className="recurrence-badge" title="Tekrar serisinden üretilmiş yineleme">
-                            <Icons.Clock size={9} /> Tekrar
-                          </span>
-                        )}
-                      </div>
-                      {compact && !columns.has('proje') && (
-                        <small className="tasks-open-project"><i style={{ background: projectColorVar(t.proje) }} aria-hidden="true" />{t.proje}</small>
-                      )}
-                    </td>
-                    {columns.has('keyword') && <td><TaskKeyword task={t} /></td>}
-                    {columns.has('sorumlu') && <td><AvatarStack names={t.sorumlu || []} personIds={t.assigneeIds} people={t.assigneeAvatarIdentities} max={3} size="sm" /></td>}
-                    {columns.has('status') && <td><StatusPill task={t} referenceDay={today_} /></td>}
-                    {columns.has('priority') && <td><PriorityLabel value={t.priority} /></td>}
-                    {columns.has('progress') && (
-                      <td>
-                        <div className="row" style={{ gap: 6, minWidth: 70 }}>
-                          <div className="bar-track" style={{ flex: 1, height: 4 }}>
-                            <div className="bar-fill" style={{ width: `${prog}%`, background: prog === 100 ? 'var(--status-done)' : projectColorVar(t.proje) }} />
-                          </div>
-                          <span className="tabular" style={{ fontSize: 11, minWidth: 28, textAlign: 'right', color: 'var(--text-muted)' }}>{prog}%</span>
-                        </div>
-                      </td>
-                    )}
-                    {columns.has('plannedStart') && <td className="muted tabular tasks-date-cell"><TaskDate task={t} field="plannedStart" /></td>}
-                    {columns.has('plannedFinish') && <td className="muted tabular tasks-date-cell"><TaskDate task={t} field="plannedFinish" /></td>}
-                    {columns.has('targetFinish') && <td className="tabular tasks-date-cell" style={{ color: overdue ? 'var(--status-overdue-ink)' : 'var(--text-muted)', fontWeight: overdue ? 600 : 500 }}>{fmt(t.targetFinish)}</td>}
+                    {cells.map(([id, Cell]) => <Cell key={id} task={t} today={today_} showProject={compact && !columns.has('proje')} onOpen={onOpenTask} />)}
                     {/* Eylem sütunu sağa YAPIŞIKTIR: yazı tipi büyütülüp tablo
                         yatay kaydırmaya girdiğinde bile posta ve silme düğmeleri
                         görünür kalır. */}
@@ -385,6 +324,7 @@ export function TasksView({ hiddenColumns = '', onHiddenColumnsChange, openOnly 
         </div>
       </div>
       <TaskTablePagination showDateLegend page={paged.page} pageCount={paged.pageCount} setPage={paged.setPage} />
+      {placement === 'alt' && bulkActions}
     </div>
   );
 }

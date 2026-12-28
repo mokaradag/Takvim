@@ -52,10 +52,13 @@ export function writeGanttTable(stored, view, table) {
   }).join(';');
 }
 
-/** Çizilen sütunlar: seçilenler ve süzgeci etkin olanlar. Görev penceresi yandayken yalnız süzgeçliler kalır. */
-export function visibleGanttColumns(columns, filters, compact = false) {
+/**
+ * Çizilen sütunlar: seçilenler ve süzgeci etkin olanlar, `ordered` sırasıyla.
+ * Görev penceresi yandayken yalnız süzgeçliler kalır.
+ */
+export function visibleGanttColumns(columns, filters, compact = false, ordered = GANTT_COLUMNS) {
   const chosen = new Set(columns);
-  return GANTT_COLUMNS.filter((column) => (chosen.has(column.key) && !compact) || isFilterActive(filters[column.key]));
+  return ordered.filter((column) => (chosen.has(column.key) && !compact) || isFilterActive(filters[column.key]));
 }
 
 /** İç boşluklar ve satır eylemi düğmesi; CSS `.gantt-table` ile aynıdır. */

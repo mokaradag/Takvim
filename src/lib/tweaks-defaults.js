@@ -51,6 +51,12 @@ export const TWEAK_DEFAULTS = {
   // Listede gizlenen sütunlar: virgülle ayrılmış sütun kimlikleri
   // (bkz. features/tasks/taskColumns.js).
   hiddenTaskColumns: '',
+  // Tabloların sütun sırası, tablo başına kararlı kimliklerle: `liste=task,proje;ekip=…`.
+  // Taşımanın nereden yapılacağı ayrıdır: ikisi | baslik | menu (bkz. components/columnOrder.js).
+  columnOrders: '',
+  columnOrdering: 'ikisi',
+  // Seçili görevlerin işlem çubuğu: baslik | suzgec | alt (bkz. features/tasks/bulkPlacement.js).
+  bulkActions: 'baslik',
   calLarge: false,
   // Kısa ve amaçlı geçişler. İşletim sisteminin "hareketi azalt" tercihi her
   // zaman önceliklidir.

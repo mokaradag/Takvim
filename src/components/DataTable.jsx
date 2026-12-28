@@ -1,4 +1,5 @@
 'use client';
+import { ColumnHeadRow, useColumnOrder } from './ColumnOrder.jsx';
 import { EmptyRow, useTableColumns } from './useTableColumns.jsx';
 
 /**
@@ -7,13 +8,16 @@ import { EmptyRow, useTableColumns } from './useTableColumns.jsx';
  * Sütun tanımı `tableColumns.js` ile aynıdır; `render(row)` hücrenin içeriğini,
  * `className` hücrenin biçimini verir. Sunucuda sayfalanan tablolar bunu
  * kullanmaz: yalnızca o sayfayı süzmek eksik sonucu tam gösterirdi.
+ * `tableId` verilen tablonun sütun sırası kişiye göre saklanır.
  */
-export function DataTable({ rows, columns, rowKey, rowClass, initialSort, referenceDay, children, ...table }) {
-  const view = useTableColumns(rows, columns, { initialSort, referenceDay });
+export function DataTable({ tableId, rows, columns: definitions, rowKey, rowClass, initialSort, referenceDay, children, ...table }) {
+  const order = useColumnOrder(tableId, definitions);
+  const { columns } = order;
+  const view = useTableColumns(rows, definitions, { initialSort, referenceDay });
   return (
     <table {...table}>
       {children}
-      <thead><tr>{columns.map((column) => view.heading(column.key))}</tr></thead>
+      <thead><ColumnHeadRow order={order}>{columns.map((column) => view.heading(column.key))}</ColumnHeadRow></thead>
       <tbody>
         {view.rows.map((row, index) => (
           <tr key={rowKey ? rowKey(row) : index} className={rowClass?.(row)}>

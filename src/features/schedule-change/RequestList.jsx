@@ -1,5 +1,6 @@
 'use client';
 import { Fragment } from 'react';
+import { ColumnHeadRow, useColumnOrder } from '../../components/ColumnOrder.jsx';
 import { ColumnHead } from '../../components/useTableColumns.jsx';
 import { Icons } from '../../components/icons.jsx';
 import { Avatar } from '../../components/ui.jsx';
@@ -96,12 +97,14 @@ const CELLS = {
 };
 
 /** Karar tablosu: her sütun kendi başlığından süzülür; satır açılınca karar altında durur. */
-export function RequestTable({ rows, columns, openKey, onOpen, label, expandable, detail, decide, busy }) {
+export function RequestTable({ rows, columns: definitions, tableId, openKey, onOpen, label, expandable, detail, decide, busy }) {
+  const order = useColumnOrder(tableId, definitions);
+  const { columns } = order;
   return (
     <div className="detail-list-scroll">
       <table className="table detail-list-table enterprise-table">
         <caption className="sr-only">{label}</caption>
-        <thead><tr>{columns.map((column) => <ColumnHead key={column.key} column={column} />)}</tr></thead>
+        <thead><ColumnHeadRow order={order}>{columns.map((column) => <ColumnHead key={column.key} column={column} />)}</ColumnHeadRow></thead>
         <tbody>
           {rows.map((row) => {
             const open = row.key === openKey;

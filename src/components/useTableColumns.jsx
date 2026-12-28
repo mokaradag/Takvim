@@ -44,6 +44,7 @@ export function ColumnHead({ column, sort = null, onSort, filter, onFilter, opti
   const { control } = column;
   const type = control ? control.type || 'single' : column.type;
   const shared = {
+    columnId: column.key,
     label: column.label,
     title: column.title,
     align: column.align,
@@ -53,7 +54,7 @@ export function ColumnHead({ column, sort = null, onSort, filter, onFilter, opti
     filter: control ? control.value : filter,
     onFilter: control ? control.onChange : onFilter
   };
-  if (!type) return <th scope="col" data-align={column.align} aria-sort={ariaSort(sort)}><ColumnHeading label={column.label} title={column.title} sort={sort} onSort={onSort} /></th>;
+  if (!type) return <th scope="col" data-column={column.key} data-align={column.align} aria-sort={ariaSort(sort)}><ColumnHeading label={column.label} title={column.title} sort={sort} onSort={onSort} /></th>;
   if (type === 'date') return <DateFilterableTH {...shared} presets={column.presets ?? control?.presets} />;
   return (
     <FilterableTH

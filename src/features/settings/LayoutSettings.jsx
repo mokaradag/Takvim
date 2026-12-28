@@ -11,6 +11,8 @@ import { REQUESTS_VIEWS, resolveRequestsView } from '../schedule-change/requests
 import { ACTIVITY_VIEWS, resolveActivityView } from '../reports/activities/activityViews.js';
 import { COMPOSER_LAYOUTS, resolveComposerLayout } from '../task-detail/composerLayout.js';
 import { TASK_WINDOWS, taskWindowLayout } from '../task-detail/taskWindowLayout.js';
+import { COLUMN_ORDERINGS, resolveColumnOrdering } from '../../components/columnOrder.js';
+import { BULK_PLACEMENTS, resolveBulkPlacement } from '../tasks/bulkPlacement.js';
 import { TEAM_VIEWS, resolveTeamView } from '../team/teamViews.js';
 import { SettingsRow } from './SettingsRow.jsx';
 
@@ -21,6 +23,12 @@ const MONTH = [...[8, 19, 30].map((y) => ['rule', 0, y, 72, 1]), ...[1, 2, 3, 4,
 
 // Bilgin çizimlerinin ortak öğesi: zeminli soru ve altındaki yanıt satırları.
 const turn = (x, y, width, count, step = 5) => [['soft', x, y, width, 7], ...rows(x, y + 11, width - 6, count, step)];
+
+// Tablo çizimlerinin ortak satırları.
+const tableRows = (y, count) => Array.from({ length: count }, (_, row) => [
+  ['none', 5, y + row * 7, 4, 4], ['line', 12, y + 1 + row * 7, 24, 2], ['line', 41, y + 1 + row * 7, 10, 2], ['line', 56, y + 1 + row * 7, 11, 2]
+]).flat();
+const columnRows = (y) => [0, 1, 2, 3].flatMap((row) => [['none', 5, y + row * 7, 12, 2], ['none', 20, y + row * 7, 12, 2], ['none', 51, y + row * 7, 14, 2]]);
 
 /** Seçeneklerin 72 × 46 birimlik küçük çizimleri: [tür, x, y, en, boy]. */
 const PREVIEWS = {
@@ -55,6 +63,12 @@ const PREVIEWS = {
   genis: [['soft', 0, 0, 28, 46], ...rows(5, 6, 18, 6, 6), ['mark', 34, 5, 24, 4], ['sheet', 34, 13, 33, 14], ['rule', 34, 32, 33, 1], ...rows(34, 36, 28, 2, 5)],
   bolumlu: [['mark', 5, 4, 26, 4], ['rule', 5, 11, 62, 1], ...rows(5, 16, 26, 3, 5), ['sheet', 5, 31, 28, 12], ...rows(39, 16, 28, 5, 6)],
   akilli: [['mark', 5, 4, 26, 4], ['rule', 5, 11, 62, 1], ...rows(5, 16, 26, 3, 5), ['sheet', 5, 31, 28, 12], ['soft', 39, 14, 28, 12], ...[29, 35, 41].flatMap((y) => [['line', 39, y, 13, 2], ['rule', 39, y + 3, 28, 1]])],
+  baslikta: [['mark', 5, 7, 4, 4], ['soft', 12, 5, 55, 8], ['line', 15, 8, 16, 2], ['mark', 50, 8, 13, 2], ...tableRows(17, 4)],
+  suzgecte: [['soft', 5, 3, 62, 8], ['line', 8, 6, 16, 2], ['mark', 50, 6, 13, 2], ['line', 5, 16, 62, 2], ...tableRows(21, 3)],
+  altta: [['line', 5, 6, 62, 2], ...tableRows(11, 3), ['sheet', 14, 33, 44, 9], ['line', 18, 37, 14, 2], ['mark', 42, 37, 12, 2]],
+  baslikSurukle: [['line', 5, 6, 12, 3], ['soft', 24, 3, 18, 9], ['mark', 27, 6, 12, 3], ['mark', 46, 3, 1, 40], ['line', 51, 6, 14, 3], ...columnRows(16)],
+  menuSirala: [['line', 5, 6, 12, 3], ['line', 24, 6, 12, 3], ...columnRows(16), ['sheet', 37, 3, 31, 39], ...[9, 17, 25, 33].flatMap((y) => [['mark', 41, y, 3, 3], ['line', 47, y, 11, 3], ['line', 61, y, 4, 3]])],
+  baslikVeMenu: [['line', 5, 6, 10, 3], ['soft', 17, 3, 15, 9], ['mark', 19, 6, 11, 3], ['mark', 34, 3, 1, 40], ...columnRows(16), ['sheet', 40, 3, 28, 39], ...[9, 17, 25, 33].flatMap((y) => [['mark', 44, y, 3, 3], ['line', 50, y, 9, 3], ['line', 62, y, 3, 3]])],
   konusmaMasasi: [['mark', 4, 5, 13, 4], ...rows(4, 14, 12, 5, 6), ['rule', 21, 0, 1, 46], ...turn(27, 6, 39, 2), ...turn(27, 28, 39, 1)],
   kaynakYaninda: [...turn(5, 6, 40, 2), ...turn(5, 28, 40, 1), ['rule', 50, 0, 1, 46], ['mark', 54, 6, 9, 3], ...[0, 1, 2].flatMap((row) => [['rule', 51, 13 + row * 11, 21, 1], ['line', 54, 17 + row * 11, 13, 2], ['none', 54, 20 + row * 11, 9, 2]])],
   odakKonusma: [['soft', 13, 6, 46, 9], ...rows(13, 20, 46, 3, 8).map(([kind, x, y, width]) => [kind, x, y, width, 3])],
@@ -98,6 +112,26 @@ const CHOICES = [
     desc: 'Bölünmüş, geniş ekranda Plan sayfalarında çalışır.',
     options: TASK_WINDOWS,
     current: (value) => taskWindowLayout(value, { plan: true, wide: true }),
+  },
+  {
+    key: 'bulkActions',
+    icon: Icons.Check,
+    tone: 'blue',
+    title: 'Toplu işlem çubuğu',
+    desc: 'Listede görev seçince açılır. İşlemler üç yerde de aynıdır.',
+    options: BULK_PLACEMENTS,
+    current: resolveBulkPlacement,
+    preview: { baslik: 'baslikta', suzgec: 'suzgecte', alt: 'altta' },
+  },
+  {
+    key: 'columnOrdering',
+    icon: Icons.Columns,
+    tone: 'violet',
+    title: 'Sütun sırası',
+    desc: 'Başlık sürüklenir ya da Alt ve ok tuşlarıyla taşınır; menü, süzgeç kutusunda ve Listenin Sütunlar düğmesindedir.',
+    options: COLUMN_ORDERINGS,
+    current: resolveColumnOrdering,
+    preview: { ikisi: 'baslikVeMenu', baslik: 'baslikSurukle', menu: 'menuSirala' },
   },
   {
     key: 'planView',

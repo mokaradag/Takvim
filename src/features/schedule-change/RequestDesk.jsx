@@ -35,7 +35,7 @@ function TaskEventNote({ row, onOpenTask }) {
  * karar yolları dördünde de aynıdır; yetkiyi her kararda sunucu denetler.
  */
 export function RequestDesk({
-  scopeKey, target, targetReady = true, notes, decisions, view, label, items, columns, controls, messages, footer, empty, grouped = false, refresh, markRead, focusFallback
+  scopeKey, target, targetReady = true, notes, decisions, view, label, items, columns, tableId, controls, messages, footer, empty, grouped = false, refresh, markRead, focusFallback
 }) {
   const inline = useMediaQuery(INLINE_QUERY);
   const table = view === 'tablo';
@@ -228,7 +228,7 @@ export function RequestDesk({
       <div className="request-surface">
         {body}
         {(
-          <RequestTable rows={rows} columns={columns} label={label} openKey={chosen?.key} onOpen={open} expandable={inline}
+          <RequestTable rows={rows} columns={columns} tableId={tableId} label={label} openKey={chosen?.key} onOpen={open} expandable={inline}
             detail={inline ? detail : null} decide={decideRow} busy={quick.busy} />
         )}
         {!inline && detail}

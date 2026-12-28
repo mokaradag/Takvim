@@ -4,6 +4,8 @@ import React, { useCallback as useCb, useState as useSx, useEffect as useEx, use
 import ReactDOM from 'react-dom';
 import { FOCUSABLE_SELECTOR, PopoversSuspended, keyboardOwnedElsewhere, modalTrapDepth } from '../hooks/useModalFocusTrap.js';
 import { DATE_FILTER_PRESETS } from './dateMatchesFilter.js';
+import { ColumnFilterHead } from './ColumnFilterHead.jsx';
+import { useColumnPlace } from './ColumnOrder.jsx';
 import { ColumnHeading, ariaSort, useColumnFilterState } from './ColumnHeading.jsx';
 import { DateInput } from './DateInput';
 import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
@@ -281,7 +283,8 @@ export function InfoButton({ title, children, icon, size = 13, corner = false, a
  * preserveOptionOrder ile dışarıdan verilen Sicil sırası korunabilir. Panel tetikleyicisinin
  * yanına çizilmeyen sayfada `focusOnOpen` odağı ilk denetime taşır.
  */
-export function ColumnFilter({ label, anchor: trigger, type = 'text', options = [], preserveOptionOrder = false, value, onChange, onClose, sort, onSort, numericMin, numericMax, numericUnit, focusOnOpen = false }) {
+export function ColumnFilter({ label, anchor: trigger, type = 'text', options = [], preserveOptionOrder = false, value, onChange, onClose, sort, onSort, numericMin, numericMax, numericUnit, focusOnOpen = false, columnId }) {
+  const { index } = useColumnPlace(columnId);
   const anchor = React.useContext(PopoversSuspended) ? null : trigger;
   const [q, setQ] = useSx(typeof value === 'string' ? value : '');
   const [sel, setSel] = useSx(Array.isArray(value) ? new Set(value) : new Set());
@@ -374,7 +377,7 @@ export function ColumnFilter({ label, anchor: trigger, type = 'text', options = 
     // kiplerden çok daha yüksektir). Yerleşim yeniden ölçülmezse görünüm
     // alanının altında kalan yüksek kip kırpılıyor ve düğmelerine
     // erişilemiyordu (bkz. DateFilterableTH · DateColumnFilter, aynı kural).
-  }, [anchor, type, dateMode, numMode, portaled, onClose]);
+  }, [anchor, type, dateMode, numMode, portaled, onClose, index]);
 
   if (!anchor && type !== 'date') return null;
 
@@ -450,19 +453,7 @@ export function ColumnFilter({ label, anchor: trigger, type = 'text', options = 
         maxHeight: pos.maxHeight ?? undefined
       }}
     >
-      <div className="col-filter-head">
-        <strong>{label}</strong>
-      </div>
-      {onSort && (
-        <div className="col-filter-sort">
-          <button className={sort === 'asc' ? 'active' : ''} onClick={() => { onSort('asc'); closeAndRestoreFocus(); }}>
-            <Icons.ChevronUp size={12} /> {type === 'date' ? 'Eskiden yeniye' : type === 'number' ? 'Küçükten büyüğe' : 'Artan'}
-          </button>
-          <button className={sort === 'desc' ? 'active' : ''} onClick={() => { onSort('desc'); closeAndRestoreFocus(); }}>
-            <Icons.ChevronDown size={12} /> {type === 'date' ? 'Yeniden eskiye' : type === 'number' ? 'Büyükten küçüğe' : 'Azalan'}
-          </button>
-        </div>
-      )}
+      <ColumnFilterHead label={label} type={type} sort={sort} columnId={columnId} onSort={onSort && ((dir) => { onSort(dir); closeAndRestoreFocus(); })} />
       <div className="col-filter-body">
         {type === 'text' && (
           <div className="row" style={{ gap: 6 }}>
@@ -607,7 +598,7 @@ export function ColumnFilter({ label, anchor: trigger, type = 'text', options = 
           </div>
         )}
         {type === 'number' && (
-          <div className="col" style={{ gap: 8, minWidth: 240 }}>
+          <div className="col" style={{ gap: 8, width: 248, maxWidth: '100%' }}>
             <div className="date-filter-mode">
               <button className={numMode === 'between' ? 'active' : ''} onClick={() => setNumMode('between')}>Arası</button>
               <button className={numMode === 'before' ? 'active' : ''} onClick={() => setNumMode('before')}>Az</button>
@@ -675,15 +666,16 @@ export { numericMatchesFilter } from './numericMatchesFilter.js';
  * Sıralanabilir tablo başlığını ve sütuna özgü filtre menüsünü oluşturur.
  * Önceden sıralanmış filtre seçeneklerini gerektiğinde aynen aktarır.
  */
-export function FilterableTH({ label, title, align, sortKey, firstSort, onSort, filter, onFilter, filterType = 'text', filterOptions, preserveOptionOrder = false, style, numericMin, numericMax, numericUnit }) {
+export function FilterableTH({ label, title, align, sortKey, firstSort, onSort, filter, onFilter, filterType = 'text', filterOptions, preserveOptionOrder = false, style, numericMin, numericMax, numericUnit, columnId }) {
+  const { shortcuts } = useColumnPlace(columnId);
   const { open, mounted, toggle, close } = useColumnFilterState(filter);
   const anchorRef = useRx(null);
   const active = (filterType === 'text' || filterType === 'single')
     ? !!filter
     : Array.isArray(filter) ? filter.length > 0 : !!filter;
   return (
-    <th className={`filterable-th${open ? ' is-filter-open' : ''}`} style={style} scope="col" data-align={align} aria-sort={ariaSort(sortKey)}>
-      <ColumnHeading label={label} title={title} sort={sortKey} firstSort={firstSort} onSort={onSort} filtered={active} open={open} onToggle={toggle} anchorRef={anchorRef} />
+    <th className={`filterable-th${open ? ' is-filter-open' : ''}`} style={style} scope="col" data-column={columnId} data-align={align} aria-sort={ariaSort(sortKey)}>
+      <ColumnHeading label={label} title={title} sort={sortKey} firstSort={firstSort} onSort={onSort} filtered={active} open={open} onToggle={toggle} anchorRef={anchorRef} shortcuts={shortcuts} />
       {mounted && (
         <ColumnFilter
           label={title || label}
@@ -699,6 +691,7 @@ export function FilterableTH({ label, title, align, sortKey, firstSort, onSort, 
           numericMin={numericMin}
           numericMax={numericMax}
           numericUnit={numericUnit}
+          columnId={columnId}
         />
       )}
     </th>

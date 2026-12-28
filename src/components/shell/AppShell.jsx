@@ -6,6 +6,7 @@ import dynamic from 'next/dynamic';
 import { AssistantMark } from '../AssistantMark.jsx';
 import { Icons } from '../icons';
 import { HeptagonContour } from '../ui';
+import { ColumnOrderProvider } from '../ColumnOrder.jsx';
 import { PeopleDirectoryProvider } from '../PeopleDirectoryContext.jsx';
 import { SearchableSelect } from '../SearchableSelect';
 import { DashboardView } from '../../features/dashboard/DashboardView';
@@ -181,6 +182,7 @@ export default function AppShell() {
   const resumeWorkspace = assistantDocked && assistantRequest.fromPalette && !cmdOpen
     ? () => setAssistantRequest(current => ({ ...current, fromPalette: false })) : undefined;
   const changeAssistantOpen = useCallback((open) => { if (open) openAssistant(); else { openIntent.current += 1; setAssistantOpen(false); } }, [openAssistant]);
+  const changeColumnOrders = useCallback((value) => setTweak('columnOrders', value), [setTweak]);
   const changeAssistantPage = useCallback((page) => setTweak('assistantPlace', page ? 'sayfa' : 'yan'), [setTweak]);
   const takeAssistantDraft = useCallback(() => setAssistantRequest((current) => ({ ...current, draft: '' })), []);
   const [sidebarPreference, setSidebarPreference] = useState(readSidebarPreference);
@@ -405,6 +407,7 @@ export default function AppShell() {
         <TasksView
           openOnly={viewIntent?.openOnly}
           hiddenColumns={t.hiddenTaskColumns}
+          bulkPlacement={t.bulkActions}
           onHiddenColumnsChange={(value) => setTweak('hiddenTaskColumns', value)}
           newTask={newTask}
           compact={taskDocked || assistantDocked}
@@ -518,6 +521,7 @@ export default function AppShell() {
     <div className={`app sidebar-is-${sidebarPinned ? 'pinned' : 'unpinned'} sidebar-is-${sidebarCollapsed ? 'collapsed' : 'expanded'}${narrowSidebar ? ' sidebar-is-mobile' : ''}`} data-view={view} data-assistant={assistantPage ? 'sayfa' : assistantDocked ? 'yan' : undefined} hidden={Boolean(stage)}>
       {/* Kişi dizini bağlamı DOM düğümü üretmez: ızgara çocukları değişmez. */}
       <PeopleDirectoryProvider people={directoryPeople}>
+      <ColumnOrderProvider stored={t.columnOrders} method={t.columnOrdering} onChange={changeColumnOrders}>
       {(!stage || assistantLoaded) && (
       <aside
         className="sidebar"
@@ -792,6 +796,7 @@ export default function AppShell() {
           oldTasks={oldTasks}
         />
       )}
+      </ColumnOrderProvider>
       </PeopleDirectoryProvider>
     </div>
     )}

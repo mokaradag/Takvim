@@ -307,7 +307,7 @@ test('paylaşılan Avatar bileşeni fotoğrafı gösterir ve hata durumunda baş
 test('tüm üretim Avatar/AvatarStack çağrıları kişi veya kanonik kimlik taşır', () => {
   const callSites = [
     'src/components/shell/ProjectCreateDialog.jsx',
-    'src/features/tasks/TasksView.jsx',
+    'src/features/tasks/taskCells.jsx',
     'src/features/gantt/GanttRow.jsx',
     'src/features/task-detail/ComposerPeople.jsx',
     'src/features/dashboard/Horizon.jsx',

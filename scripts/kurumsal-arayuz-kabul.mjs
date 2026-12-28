@@ -7,7 +7,7 @@
 // Ardından npx playwright install chromium ile tarayıcıyı kurun veya yerel
 // çalıştırılabilir dosyayı PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ile belirtin.
 // Kullanım: node scripts/kurumsal-arayuz-kabul.mjs <çıktı-dizini> [küme] [senaryo-süzgeci]
-// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, planlama, raporlama, bilgin, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, gorsellestirme, kaydirma, tumu.
+// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, planlama, raporlama, bilgin, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, gorsellestirme, kaydirma, tablo, tumu.
 // Her tur kendi kanıt dizinini kullanır. Logo ve oturum verileri sentetiktir.
 // Gerçek veri tabanı, kimlik sağlayıcısı veya yapay zekâ çağrısı yapılmaz.
 import { createRequire } from 'node:module';
@@ -29,6 +29,7 @@ import {
 import { ayarlarSutunu, kaydirmaSahipleri } from './kaydirma-denetimi.mjs';
 import { planlamaKarsitligi } from './planlama-kontrast-denetimi.mjs';
 import { cozumlemeKarsitligi, hareketKarsitligi, studyoKarsitligi, yeniGorevKarsitligi } from './raporlama-kontrast-denetimi.mjs';
+import { oteTablolardaTasima, sutunDokunmatik, sutunKenardaKaydirir, sutunTasima, tabloKarsitligi } from './tablo-kabulu.mjs';
 import { bilginDavranisi, bilginGorunumleri, bilginKanbanGecisi, bilginPlanGecisi, bilginKarsitligi, bilginOdagiOrtmez, bilginUzunKonusma, bilginYerlesimi } from './bilgin-kabulu.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
@@ -486,6 +487,23 @@ KUMELER.kaydirma = function kaydirma(liste) {
   liste.push(senaryo('kaydirma-1366x768-yazi-140', { ...ortak, tweaks: { fontScale: 1.4 }, dogrula: kaydirmaSahipleri }));
   for (const gorunum of [[1440, 900], [1366, 768], [960, 540], [844, 390], [390, 844]]) {
     liste.push(senaryo(`ayarlar-sutunu-${gorunum.join('x')}`, { ...ortak, gorunum, dokunmatik: false, sayfalar: ['ayarlar'], dogrula: ayarlarSutunu }));
+  }
+};
+
+KUMELER.tablo = function tablo(liste) {
+  // Sütun sırası (fare, dokunma, klavye, menü) ve toplu işlem çubuğunun üç yeri.
+  const ortak = { sentetik: true, raporVerisi: 90, tema: 'light', vurgu: 'kurumsal', sayfalar: ['veri'] };
+  for (const [ad, ek] of [
+    ['1920', { gorunum: 'masaustu' }], ['1440-koyu', { gorunum: 'dizustu2', tema: 'dark' }], ['yakinlastirma-200', { gorunum: [960, 540], deviceScaleFactor: 2, kenar: 'daraltilmis' }],
+    ['yazi-140', { gorunum: 'masaustu', tweaks: { fontScale: 1.4 } }], ['hareketli', { gorunum: 'dizustu2', tweaks: { animations: true } }]
+  ]) liste.push(senaryo(`tablo-sutun-${ad}`, { ...ortak, ...ek, dogrula: sutunTasima }));
+  liste.push(senaryo('tablo-sutun-kenar', { ...ortak, gorunum: 'kucuk', dogrula: sutunKenardaKaydirir }));
+  liste.push(senaryo('tablo-sutun-kenar-yazi-140', { ...ortak, gorunum: 'kompakt', tweaks: { fontScale: 1.4 }, dogrula: sutunKenardaKaydirir }));
+  liste.push(senaryo('tablo-sutun-dokunmatik', { ...ortak, gorunum: 'mobil', dogrula: sutunDokunmatik }));
+  liste.push(senaryo('tablo-sutun-ote-tablolar', { ...ortak, gorunum: 'dizustu2', tweaks: { teamView: 'tablo', planView: 'cetvel' }, dogrula: oteTablolardaTasima }));
+  for (const tema of ['light', 'dark']) {
+    for (const vurgu of Object.keys(VURGU_RENKLERI)) liste.push(senaryo(`tablo-karsitlik-${tema}-${vurgu}`, { ...ortak, tema, vurgu, gorunum: 'dizustu2', dogrula: tabloKarsitligi }));
+    liste.push(senaryo(`tablo-karsitlik-${tema}-yuksek`, { ...ortak, tema, gorunum: 'dizustu2', tweaks: { highContrast: true }, dogrula: tabloKarsitligi }));
   }
 };
 

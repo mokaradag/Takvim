@@ -1354,7 +1354,7 @@ th[data-align="number"] .col-th { flex-direction: row-reverse; }
   padding: 6px 12px;
 }
 
-.col-filter-sort button,
+.col-filter-sort > button,
 .date-filter-preset button {
   display: inline-flex;
   align-items: center;
@@ -1366,12 +1366,31 @@ th[data-align="number"] .col-th { flex-direction: row-reverse; }
   background: color-mix(in oklab, var(--text) 6%, transparent);
   color: var(--text-muted);
   font-size: 12.5px;
+  white-space: nowrap;
 }
 
-.col-filter-sort button:hover,
+.col-filter-sort > button:hover,
 .date-filter-preset button:hover { color: var(--text); }
 
-.col-filter-sort button.active,
+/* Sütunun yeri: sıralamanın sağında, zeminsiz küçük oklar. */
+.col-filter-head { display: flex; align-items: center; }
+.col-filter-move { display: inline-flex; flex: none; margin-left: auto; padding-left: 8px; }
+.col-filter-move button {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text-muted);
+}
+.col-filter-move button:hover:not([aria-disabled="true"]) { background: color-mix(in oklab, var(--text) 8%, transparent); color: var(--text); }
+.col-filter-move button[aria-disabled="true"],
+.column-menu-pop .icon-btn[aria-disabled="true"] { opacity: .45; cursor: default; }
+
+.col-filter-sort > button.active,
 .date-filter-preset button.active {
   background: var(--accent-soft);
   color: var(--accent-ink);

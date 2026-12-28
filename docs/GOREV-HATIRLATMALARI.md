@@ -7,7 +7,7 @@ Hatırlatmalar Gerçek Sistem verisi üzerinden çalışır. Demo kipinde gönde
 | İşlem | Kapsam | İleti |
 | --- | --- | --- |
 | Görev satırındaki veya görev panelindeki zarf | Açıkça seçilen bir görev | Kayıtlı tek görev şablonu |
-| Görevler → Seçim → Hatırlatma Gönder | En fazla 25 açıkça seçilmiş görev | Her alıcıya sorumlu olduğu seçili görevler |
+| Plan → Liste → görevleri seçin → Hatırlat | En fazla 25 açıkça seçilmiş görev | Her alıcıya sorumlu olduğu seçili görevler |
 | Otomatik zamanlayıcı | Kayıtlı yaklaşan ve geciken görev ilkeleri | Her alıcıya uygun görevleri bir arada |
 | Yönetici tarafından başlatılan gönderim | Kayıtlı ilkeler ve otomatik turla aynı seçim | Her alıcıya uygun görevleri bir arada |
 

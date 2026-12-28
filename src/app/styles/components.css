@@ -631,18 +631,62 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   box-shadow: var(--shadow-lg);
 }
 
-.column-menu-pop label {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 32px;
-  padding: 0 8px;
-  border-radius: var(--r-sm);
-  font-size: 13px;
-  cursor: pointer;
+.column-menu-pop.is-ordered { width: 280px; }
+
+.column-menu-pop ol {
+  max-height: min(430px, calc(var(--app-viewport-h, 100vh) - 260px));
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
 }
 
-.column-menu-pop label:hover { background: var(--bg-hover); }
+.column-menu-pop li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  border-radius: var(--r-sm);
+}
+
+.column-menu-pop li:hover { background: var(--bg-hover); }
+.column-menu-pop li[data-moving] { background: var(--accent-soft); }
+
+.column-menu-pop li[data-drop]::after {
+  content: "";
+  position: absolute;
+  inset: -1px 0 auto;
+  height: 2px;
+  background: var(--accent-indicator);
+}
+.column-menu-pop li[data-drop="alt"]::after { inset: auto 0 0; }
+
+.column-menu-grip {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 34px;
+  color: var(--text-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.column-menu-pop :is(label, .column-menu-fixed) {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+.column-menu-pop.is-ordered :is(label, .column-menu-fixed) { padding-left: 4px; }
+.column-menu-pop label { cursor: pointer; }
+.column-menu-fixed { justify-content: space-between; }
+.column-menu-fixed > svg { color: var(--text-muted); }
+.column-menu-pop .icon-btn { flex: none; width: 28px; height: 28px; }
 
 .column-menu-pop input {
   width: 15px;
@@ -651,10 +695,55 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
 }
 
 .column-menu-pop > .btn {
-  justify-content: center;
+  justify-content: flex-start;
   margin-top: 4px;
 }
 
+/* ── Sütunu taşıma ──────────────────────────────────────────── */
+:where([data-movable] > [data-column]) { position: relative; }
+[data-movable] > [data-column] { cursor: grab; -webkit-touch-callout: none; user-select: none; }
+
+/* Tutamak, başlığın sol iç boşluğunda yalnızca gerektiğinde görünür. */
+[data-movable] > [data-column]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -3px;
+  width: 6px;
+  height: 14px;
+  background: radial-gradient(circle, var(--text-muted) 1px, transparent 1.3px) 0 0 / 3px 4.6px;
+  opacity: 0;
+  translate: 0 -50%;
+}
+[data-movable] > [data-column]:is(:hover, :focus-within, [data-moving])::before { opacity: 1; }
+[data-movable] > [data-column][data-moving] { background: var(--accent-soft); color: var(--text); }
+
+.column-drop-line {
+  position: fixed;
+  z-index: var(--z-tooltip);
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--accent-indicator);
+  pointer-events: none;
+}
+.column-drop-line[hidden] { display: none; }
+
+.column-ghost {
+  position: fixed;
+  z-index: var(--z-tooltip);
+  padding: 7px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-elev);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  pointer-events: none;
+  translate: 12px 10px;
+}
+[data-column-drag] * { cursor: grabbing !important; }
 
 .tasks-toolbar-search {
   flex: 1 1 220px;
@@ -716,6 +805,8 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   flex: 0 0 auto;
 }
 .tasks-table-card {
+  --task-selection-width: 34px;
+  position: relative;
   flex: 1 1 0;
   min-height: var(--workspace-scroll-min);
   display: flex;
@@ -753,7 +844,6 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   .quick-filter { flex: 0 0 auto; }
 
   /* Menü, düğme satır başına indiğinde de araç çubuğunun içinde açılır. */
-  .tasks-quick-row { position: relative; }
   .column-menu { position: static; }
 
   /* Dar ekranda kalan genişlik kenar çubuğu ve sayfa boşluğu düşülerek bulunur. */
@@ -993,12 +1083,12 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
 }
 /* Toplu seçim sütunu sıra numarasından da dardır ve dar alanda korunur:
    seçim olmadan toplu eylem hiç kullanılamaz. */
-.tasks-table { --task-selection-width: 34px; }
 .tbl .tasks-select-col,
 .tbl .tasks-select-cell {
   position: sticky;
   left: 0;
   width: var(--task-selection-width);
+  min-width: var(--task-selection-width);
   padding-inline: 0;
   text-align: center;
   background: var(--bg-elev);
@@ -1025,10 +1115,19 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
 
 .tasks-select-box:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tasks-table .tasks-date-cell { font-size: 12px; white-space: nowrap; }
+.tasks-table .tasks-date-cell.is-overdue { color: var(--status-overdue-ink); font-weight: 600; }
+.tasks-progress { gap: 6px; min-width: 70px; }
+.tasks-progress > .bar-track { flex: 1; height: 4px; }
+.tasks-progress > .tabular { min-width: 28px; color: var(--text-muted); font-size: 11px; text-align: right; }
 /* Başlıklar SARMALANMAZ: sütun alt sınırları daraltıldığında "Başlangıç" gibi
    etiketler hece hece kırılıyor ve satır yüksekliği iki katına çıkıyordu.
    Uzun metin yalnızca gövde hücrelerinde sarılır. */
-.tasks-table thead th { white-space: nowrap; }
+.tasks-table thead th { height: 41px; padding-block: 0; white-space: nowrap; }
+/* Toplu işlem çubuğu başlığı örterken adları okunur, denetimleri devre dışıdır. */
+.tasks-table-card[data-covered] th:not(.tasks-select-col) button { visibility: hidden; }
+.tasks-table-card[data-covered] th .col-th-btn > span { visibility: visible; }
+.tasks-table tbody tr[data-selected] > td { background: color-mix(in oklab, var(--accent) 6%, var(--bg-elev)); }
+.tasks-table tbody tr[data-selected]:hover > td { background: color-mix(in oklab, var(--accent) 9%, var(--bg-elev)); }
 .tasks-table tbody td { overflow-wrap: anywhere; }
 
 /* Proje adı okunur, kodu altında ikincil durur. */

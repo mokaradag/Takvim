@@ -240,7 +240,7 @@ export function SystemQueuesTab({ enabled = true }) {
 
             {(outlook.items || []).length > 0 && (
               <div className="sysadmin-table-wrap">
-                <DataTable className="tbl sysadmin-table" rows={outlook.items} columns={OUTLOOK_COLUMNS} rowKey={(item) => item.id}>
+                <DataTable tableId="outlook" className="tbl sysadmin-table" rows={outlook.items} columns={OUTLOOK_COLUMNS} rowKey={(item) => item.id}>
                   <caption className="sysadmin-table-caption">
                     Bekleyen teslimatlar (en çok {outlook.itemLimit} kayıt). Alıcı adresi ve ileti içeriği gösterilmez.
                   </caption>
@@ -289,7 +289,7 @@ export function SystemQueuesTab({ enabled = true }) {
               <div className="sysadmin-table-wrap">
                 {/* Sayfada birden çok tablo var; ekran okuyucu kullanıcısı bu
                     tabloyu Outlook kuyruğundan ADIYLA ayırabilmelidir. */}
-                <DataTable className="tbl sysadmin-table" aria-label="Hatırlatma turu geçmişi" rows={reminders.history} columns={REMINDER_RUN_COLUMNS}
+                <DataTable tableId="hatirlatmalar" className="tbl sysadmin-table" aria-label="Hatırlatma turu geçmişi" rows={reminders.history} columns={REMINDER_RUN_COLUMNS}
                   rowKey={(entry) => entry.id} />
               </div>
             ) : <p className="muted">Henüz hatırlatma turu kaydı yok.</p>)}

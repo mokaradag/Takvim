@@ -269,13 +269,13 @@ test('Gantt süre ve CPM sıralaması gerçek değerleri kullanır; eksik süre 
     enter(document.querySelectorAll('input[type="number"]')[0], '0');
     click(button('Uygula'));
     openColumn('Süre');
-    click(button('Küçükten büyüğe'));
+    click(button('Artan'));
     assertRows(['d', 'a', 'b', 'c']);
     openColumn('Süre');
-    click(button('Büyükten küçüğe'));
+    click(button('Azalan'));
     assertRows(['c', 'b', 'a', 'd']);
     openColumn('En erken bitiş');
-    click(button('Eskiden yeniye'));
+    click(button('Artan'));
     assertRows(['d', 'a', 'b', 'c']);
     assert.equal(document.querySelectorAll('.gantt-links g').length, 1);
     openColumn('Başlangıç', 'Sonra');
@@ -368,10 +368,10 @@ for (const [label, field] of [
     const view = mountDom(GanttScreen, {}, state);
     try {
       openColumn(label);
-      click(button('Küçükten büyüğe'));
+      click(button('Artan'));
       assertRows(field === 'plannedDurationDays' ? ['b', 'd', 'a', 'c', 'e'] : ['a', 'b', 'd', 'c', 'e']);
       openColumn(label);
-      click(button('Büyükten küçüğe'));
+      click(button('Azalan'));
       assertRows(field === 'plannedDurationDays' ? ['c', 'a', 'b', 'd', 'e'] : ['c', 'b', 'd', 'a', 'e']);
     } finally {
       view.unmount();

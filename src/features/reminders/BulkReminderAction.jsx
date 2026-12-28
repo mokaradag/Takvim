@@ -3,6 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Icons } from '../../components/icons.jsx';
 import { MAX_MANUAL_REMINDER_TASKS } from '../../domain/reminders/reminderPolicy.js';
 import { useTaskActions } from '../../state/hooks';
+import { BulkNotice } from '../tasks/BulkNotice.jsx';
 import { TaskActionDialog } from '../tasks/TaskActionDialog.jsx';
 import { deliveryRunMessage } from './deliveryRunPresentation.js';
 import { loadBulkReminderAvailability, sendBulkTaskRemindersRequest } from './reminderClient.js';
@@ -65,17 +66,17 @@ export function BulkReminderAction({ tasks }) {
   };
   return (
     <>
-      <button type="button" className="btn sm" ref={button} disabled={limitExceeded || busy || !available}
-        aria-describedby={hint ? hintId : undefined} title="Seçili görevler için hatırlatma gönder"
+      <button type="button" className="btn ghost sm" ref={button} disabled={limitExceeded || busy || !available}
+        aria-describedby={hint ? hintId : undefined} title={hint || 'Seçili görevler için hatırlatma gönder'}
         onClick={() => { setResult(null); setSelection(ids); }}>
-        <Icons.Mail size={14} aria-hidden="true" /> Hatırlatma Gönder
+        <Icons.Mail size={14} aria-hidden="true" /> <span>Hatırlat</span>
       </button>
-      {hint && <p id={hintId} className="tasks-bulk-hint" role="status">{hint}</p>}
-      {availability && !available && <button type="button" className="btn sm" onClick={() => {
+      {availability && !available && <button type="button" className="icon-btn" aria-label="Hatırlatma kullanılabilirliğini yeniden denetle" title="Yeniden denetle" onClick={() => {
         setAvailability(null);
         setAvailabilityAttempt((attempt) => attempt + 1);
-      }}>Kullanılabilirliği yeniden denetle</button>}
-      {result && <p className={`reminder-message ${result.type}`} role="status">{result.text}</p>}
+      }}><Icons.Refresh size={13} aria-hidden="true" /></button>}
+      {hint && <p id={hintId} className={availability || limitExceeded ? 'tasks-bulk-hint' : 'sr-only'} role="status" title={hint}>{hint}</p>}
+      {result && <BulkNotice tone={result.type} text={result.text} onDismiss={() => setResult(null)} />}
       {selection && <TaskActionDialog title="Seçili görevler hatırlatılsın mı?" icon={Icons.Mail} destructive
         onClose={close} restoreFocusRef={button} busy={busy} busyLabel="Hatırlatmalar gönderiliyor…"
         error={changed ? 'Görev seçimi değişti. Gönderim için güncel seçimi onaylayın.' : null}
