@@ -472,6 +472,17 @@ export async function bilginKanbanGecisi(page) {
 
 const enAltta = (page) => page.waitForFunction(() => { const el = document.querySelector('.rota-assistant-thread'); return el.scrollHeight - el.clientHeight - el.scrollTop < 2; });
 
+// Tekerlek bildirimi izlemeyi hemen kapatır, tarayıcı kaydırmayı sonraki karede uygulayabilir.
+// Okuma konumu düğmenin görünmesine göre değil, gerçek yukarı hareketten sonra ölçülür.
+async function yukariKaydir(page, miktar) {
+  const konusma = page.locator('.rota-assistant-thread');
+  await konusma.hover();
+  const once = await konum(page);
+  await page.mouse.wheel(0, -miktar);
+  await page.waitForFunction(ust => document.querySelector('.rota-assistant-thread').scrollTop < ust, once.ust);
+  await page.locator('.rota-assistant-jump').waitFor();
+}
+
 /** Yanıt hazırlanırken konuşma en altta kalır; okurun hareketi ve kullandığı denetim görünümü altından kaydırmaz. */
 async function izlemeKorunur(page, paragraf) {
   const dugme = page.locator('.rota-assistant-jump');
@@ -479,9 +490,7 @@ async function izlemeKorunur(page, paragraf) {
   // Yukarı çıkıp akış sürerken aşağı dönen okur yeniden izler.
   await sor(page, 'Akan yanıt', [kabul, { metin: `${paragraf}\n\n`.repeat(12), parca: 90, ara: 4 }, { kapi: 'surdur' }, { metin: `${paragraf}\n\n`.repeat(14), parca: 24, ara: 12 }, bitti]);
   await page.waitForFunction(() => { const el = document.querySelector('.rota-assistant-thread'); return el && el.scrollHeight > el.clientHeight * 1.6; });
-  await page.locator('.rota-assistant-thread').hover();
-  await page.mouse.wheel(0, -300);
-  await dugme.waitFor();
+  await yukariKaydir(page, 300);
   await page.evaluate(() => window.__ac('surdur'));
   await page.mouse.wheel(0, 4000);
   await dugme.waitFor({ state: 'detached' });
@@ -592,9 +601,7 @@ export async function bilginDavranisi(page) {
 
   // Okur yukarı çıkınca akış onu sürüklemez; "En yeni" izlemeyi geri verir.
   await page.waitForFunction(() => { const el = document.querySelector('.rota-assistant-thread'); return el && el.scrollHeight > el.clientHeight * 2; });
-  await page.locator('.rota-assistant-thread').hover();
-  await page.mouse.wheel(0, -400);
-  await page.locator('.rota-assistant-jump').waitFor();
+  await yukariKaydir(page, 400);
   const okunan = await konum(page);
   await page.evaluate(() => window.__ac('devam'));
   await bitsin(page);
