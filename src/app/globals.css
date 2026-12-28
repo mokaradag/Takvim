@@ -351,8 +351,7 @@ input, textarea, select { font-family: inherit; }
 .brand-mark-hub { fill: var(--mark-ring); }
 .brand-mark-north { fill: var(--mark-north); }
 .brand-mark-south { fill: var(--mark-south); }
-.brand-mark-needle,
-.brand-mark-needle-seek { transform-box: view-box; transform-origin: 12px 12px; }
+.brand-mark-needle { transform-box: view-box; transform-origin: 12px 12px; }
 /* İmza düzeni: amblem ile ürün adı arasında ince dikey ayraç. Kapsayıcının
    boşluğu (gap) ayracın iki yanına eşit dağılır. Ayraç ürün adının kendi
    yazı renginden türer; böylece mavi adada açık, tema yüzeyinde koyu kalır. */
@@ -362,15 +361,9 @@ input, textarea, select { font-family: inherit; }
 }
 /* Kuzeyi bulma: açılışta iğne bir kez sönümlü salınımla kuzeye oturur
    (~1,8 sn) ve sonra durağan kalır; kabukta sürekli dekoratif hareket yoktur.
-   Veri yenilenirken iç grup bir durum göstergesi olarak salınır. İki
-   canlandırma ayrı öğelerdedir: yenileme bitince iç grubun canlandırması
-   kalkar, dış gruptaki tamamlanmış açılış canlandırması yeniden başlamaz.
    Yalnız hareket tercihi açıkken çalışır. */
 @media (prefers-reduced-motion: no-preference) {
   body:not(.reduce-motion) .brand-mark-needle { animation: brand-mark-find-north 1.8s .8s both; }
-  body:not(.reduce-motion):has(.data-refresh-control[aria-busy="true"]) .sidebar .brand-mark-needle-seek {
-    animation: brand-mark-seek 1.8s ease-in-out infinite both;
-  }
 }
 @keyframes brand-mark-find-north {
   0% { transform: rotate(0deg); }
@@ -379,13 +372,6 @@ input, textarea, select { font-family: inherit; }
   60% { transform: rotate(-13deg); }
   77% { transform: rotate(6deg); }
   100% { transform: rotate(0deg); }
-}
-@keyframes brand-mark-seek {
-  0% { transform: rotate(0deg); }
-  22% { transform: rotate(-32deg); }
-  46% { transform: rotate(20deg); }
-  70% { transform: rotate(-8deg); }
-  88%, 100% { transform: rotate(0deg); }
 }
 @media (forced-colors: active) {
   .brand-mark { --mark-ring: CanvasText; --mark-north: CanvasText; --mark-south: CanvasText; }
@@ -549,6 +535,9 @@ input, textarea, select { font-family: inherit; }
      İç kaydırıcı başlığıyla birlikte en az bir içerik satırını gösterebilir. */
   --workspace-scroll-min: 10lh;
 
+  /* Kaydıran her yüzey konumlanır: yalnız ekran okuyucuya yazılan metin gibi mutlak öğeler
+     yüzeyin içinde kalır, sayfayı uzatıp ikinci bir kaydırma çubuğu açmaz. */
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;

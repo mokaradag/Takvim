@@ -17,7 +17,7 @@ const AMBIGUOUS_OUTCOME_CODES = new Set(['NETWORK', 'REQUEST_TIMEOUT']);
 export const OUTCOME_UNKNOWN_MESSAGE = 'Sunucudan yanıt alınamadı; kararın kaydedilip kaydedilmediği doğrulanamadı. '
   + 'Güncel koordinasyon kaydı okundu; kaydı kontrol etmeden yeniden karar vermeyin.';
 export const OUTCOME_UNKNOWN_UNRECONCILED_MESSAGE = 'Sunucudan yanıt alınamadı; kararın kaydedilip kaydedilmediği doğrulanamadı '
-  + 've güncel durum doğrulanamadı. Verileri yenileyip kaydı kontrol etmeden yeniden karar vermeyin.';
+  + 've güncel durum doğrulanamadı. Sayfayı yenileyip kaydı kontrol etmeden yeniden karar vermeyin.';
 
 function actualModeFailure(operation, message) {
   return { ok: false, code: 'ACTUAL_MODE_REQUIRED', message, error: { kind: 'persistence', code: 'ACTUAL_MODE_REQUIRED', message, operation } };

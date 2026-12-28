@@ -142,10 +142,9 @@ test('kenar çubuğu ve üst çubuk kurumsal laciverttir; dönen veya parlayan �
   assert.match(css, /\.sidebar-emblem \{[^}]*position: absolute;[^}]*left: -150px;[^}]*bottom: -126px;[^}]*z-index: -1;/s);
   assert.doesNotMatch(css, /\.sidebar-emblem[^{]*\{[^}]*(?:animation|transform)/s);
   // Kabukta sonsuz canlandırma yalnızca işlem süren durum göstergelerinde kalır
-  // (veri yenileme, kayıt, rapor üretimi, açılış perdesi); dekoratif amblem dönmez. Pusula
-  // iğnesi yalnız veri yenilenirken sürekli salınır; açılıştaki salınımı tek seferliktir.
-  const allowed = /^(?:data-refresh-spin|app-spin|nav-run|saving-sweep|app-boot-[a-z]+|brand-mark-seek)$/;
-  assert.match(globals, /body:not\(\.reduce-motion\):has\(\.data-refresh-control\[aria-busy="true"\]\) \.sidebar \.brand-mark-needle-seek \{\s*animation: brand-mark-seek /);
+  // (kayıt, rapor üretimi, açılış perdesi); dekoratif amblem dönmez. Pusula
+  // iğnesinin açılıştaki salınımı tek seferliktir.
+  const allowed = /^(?:app-spin|nav-run|saving-sweep|app-boot-[a-z]+)$/;
   assert.match(globals, /\.brand-mark-needle \{ animation: brand-mark-find-north [^;]*both; \}/);
   assert.doesNotMatch(globals, /brand-mark-find-north[^;]*infinite/);
   const infinite = [...(css + globals).matchAll(/animation:\s*([a-zA-Z-]+)[^;]*infinite/g)].map((match) => match[1]);

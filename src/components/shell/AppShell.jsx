@@ -50,7 +50,6 @@ import { AppLogo } from './AppLogo';
 import { CompanyLogo, useCompanyLogo } from './CompanyLogo.jsx';
 import { PopoversSuspended, hasBlockingModal } from '../../hooks/useModalFocusTrap.js';
 import { CommandPalette } from './CommandPalette';
-import { DataRefreshControl } from './DataRefreshControl';
 import { ASSISTANT_PAGE_ONLY_QUERY, resolveAssistantPlace } from './assistantPlace.js';
 import {
   ASSISTANT_PAGE_META,
@@ -619,6 +618,7 @@ export default function AppShell() {
                   });
                 }}
                 answerDetail={t.assistantDetail}
+                tweaks={t}
                 homeFocus={t.homeFocus}
               />
             )}
@@ -705,7 +705,6 @@ export default function AppShell() {
           <div className="topbar-actions">
             <NewTaskButton newTask={newTask} />
             <ScheduleRequestCenter onDetailChange={setNotificationDetail} key={currentUser?.employeeNo ?? currentUser?.id} onNavigate={navigate} />
-            <DataRefreshControl />
             {!globalPage && (
               <ProjectExportMenu
                 key={assistantUser}

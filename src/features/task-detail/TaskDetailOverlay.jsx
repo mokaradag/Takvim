@@ -253,7 +253,7 @@ function TaskEditor({
       const result = await pending;
       if (!result?.ok) setSaveError(result?.error?.message || 'Görev silinemedi.');
     } catch {
-      setSaveError('Görevin silinme sonucu alınamadı. Listeyi yenileyin.');
+      setSaveError('Görevin silinme sonucu alınamadı. Sayfayı yenileyin.');
     } finally {
       saveRef.current = null;
       if (mountedRef.current) setSaving(false);

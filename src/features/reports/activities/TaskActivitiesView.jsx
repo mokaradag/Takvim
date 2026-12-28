@@ -20,7 +20,7 @@ const INITIAL = { period: 'today', scope: '', from: '', to: '', person: '', proj
 const PERIODS = [{ value: 'today', label: 'Bugün' }, { value: 'yesterday', label: 'Dün' }, { value: 'week', label: 'Son 7 gün' }, { value: 'custom', label: 'Özel tarih/aralık' }];
 const KINDS = [{ value: '', label: 'Tümü' }, ...Object.entries(ACTIVITY_KINDS).map(([value, kind]) => ({ value, label: kind.filter, Icon: kind.Icon }))];
 const TASK_TEXT_LIMIT = 200;
-const OPEN_FAILED = 'Görev açılamadı. Verileri yenileyip tekrar deneyin.';
+const OPEN_FAILED = 'Görev açılamadı. Sayfayı yenileyip tekrar deneyin.';
 
 function FilterSelect({ label, icon: Icon, value, onChange, children }) {
   return (

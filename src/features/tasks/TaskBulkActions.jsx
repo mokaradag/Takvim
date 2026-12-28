@@ -114,7 +114,7 @@ export function TaskBulkActions({ selection, projects, onDelete, actualDataMode,
       setConfirmation(null);
       setNotice({ scope, message: `${confirmation.targets.length} görev silindi.` });
     } catch {
-      setError({ message: 'Silme işleminin sonucu alınamadı. Yeniden denemeden önce listeyi yenileyin.' });
+      setError({ message: 'Silme işleminin sonucu alınamadı. Yeniden denemeden önce sayfayı yenileyin.' });
     } finally {
       busyRef.current = false;
       setBusy(false);

@@ -97,7 +97,7 @@ test('kurum kaydına göre önerilen odak işaretlenir; öneri yetki vermez', (t
   const flow = openFlow(t, { state: { isExecutive: true } });
   click(button('Devam'));
   assert.equal(flow.view.host.querySelector('input:checked').value, 'team');
-  assert.match(flow.view.host.querySelector('input:checked').closest('label').textContent, /Kurum kaydınıza göre önerilen/);
+  assert.match(flow.view.host.querySelector('input:checked').closest('label').textContent, /Varsayılan/);
   assert.match(flow.view.host.textContent, /yetkinizi değiştirmez/);
   assert.deepEqual(flow.written, []);
 });

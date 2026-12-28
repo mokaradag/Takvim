@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Icons } from '../icons';
 import { Spinner } from '../Loader';
 import { useDataLifecycle } from '../../state/hooks';
+import { dataRefreshTime } from './dataRefreshLabel.js';
 import { describeSaveError } from './persistenceStatusMessage.js';
 
 export function PersistenceStatus() {
@@ -10,7 +11,9 @@ export function PersistenceStatus() {
     isSaving,
     saveError,
     lastSavedAt,
+    lastRefreshedAt,
     dataStatus,
+    loadError,
     hasLoadedOnce,
     clearPersistenceError,
     hasPendingChanges,
@@ -32,6 +35,7 @@ export function PersistenceStatus() {
   // Veri zaten yüklüyse başarısız bir tazeleme uygulamayı kapatmaz; kullanıcı
   // mevcut verilerle çalışmayı sürdürür ve yenilemeyi buradan tekrar dener.
   const refreshFailed = dataStatus === 'error' && hasLoadedOnce;
+  const refreshedAt = dataRefreshTime(lastRefreshedAt);
 
   if (!isSaving && !details && !showSaved && !refreshFailed) return null;
 
@@ -111,8 +115,9 @@ export function PersistenceStatus() {
             <Icons.Alert size={14} />
             <strong>Veriler yenilenemedi</strong>
           </div>
+          {loadError?.message && <p className="persistence-status-message">{loadError.message}</p>}
           <p className="persistence-status-message">
-            Görüntülenen veriler son başarılı yüklemeden geliyor. Bağlantı kurulduğunda yeniden deneyin.
+            Görüntülenen veriler son başarılı yüklemeden{refreshedAt && ` (${refreshedAt})`} geliyor. Bağlantı kurulduğunda yeniden deneyin.
           </p>
           <div className="row" style={{ gap: 7, justifyContent: 'flex-end' }}>
             <button type="button" className="btn primary sm" onClick={() => reload({ allowDiscard: true })} disabled={reloading}>

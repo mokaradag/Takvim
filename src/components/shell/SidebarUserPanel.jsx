@@ -4,7 +4,8 @@ import { ActionMenu } from '../AnchoredPopover.jsx';
 import { Icons } from '../icons';
 import { Avatar } from '../ui';
 import { resolveUserDepartmentLabel, resolveUserDisplayName } from '../../domain/identity/sessionUser.js';
-import { useCurrentUser } from '../../state/hooks';
+import { useCurrentUser, useDataLifecycle } from '../../state/hooks';
+import { dataRefreshTime } from './dataRefreshLabel.js';
 
 /**
  * Kenar çubuğu kullanıcı bloğu ve hesap menüsü.
@@ -16,7 +17,8 @@ import { useCurrentUser } from '../../state/hooks';
  *
  * Seyrek açılan sayfalar (Ayarlar, Kullanım Rehberi, yetkilide Sistem Yönetimi),
  * tema ve oturum kapatma adın arkasındaki menüdedir; aynı sayfalar arama ve
- * komut paletinde de bulunur.
+ * komut paletinde de bulunur. Menünün altında, verilerin sunucudan en son ne
+ * zaman geldiği okunur; veriler kendiliğinden yenilenir.
  *
  * @param {{id: string, label: string, icon: string}[]} props.pages oturumun açabildiği hesap sayfaları
  * @param {string | null} props.activePage açık sayfanın kimliği; hesap sayfasıysa avatar ve menü öğesi seçili görünür
@@ -35,6 +37,7 @@ export function SidebarUserPanel({
   signOutState
 }) {
   const currentUser = useCurrentUser();
+  const refreshedAt = dataRefreshTime(useDataLifecycle().lastRefreshedAt);
   const [anchor, setAnchor] = useState(null);
   const { canSignOut, signOut, signingOut, signOutError } = signOutState;
 
@@ -81,7 +84,8 @@ export function SidebarUserPanel({
       {signOutError && (
         <span role="alert" className="sidebar-signout-error">{signOutError}</span>
       )}
-      {anchor && <ActionMenu anchor={anchor} label="Hesap menüsü" dismissOnTab items={items} note="MERGEN Rota · Sürüm 1.0" onClose={() => showMenu(null)} />}
+      {anchor && <ActionMenu anchor={anchor} label="Hesap menüsü" dismissOnTab items={items}
+        note={<>{refreshedAt && <>Son güncelleme {refreshedAt}<br /></>}MERGEN Rota · Sürüm 1.0</>} onClose={() => showMenu(null)} />}
     </div>
   );
 }

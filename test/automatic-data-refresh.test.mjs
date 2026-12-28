@@ -10,6 +10,7 @@ import {
   MAX_AUTO_REFRESH_INTERVAL_MS,
   MIN_AUTO_REFRESH_INTERVAL_MS,
   resolveAutomaticDataRefreshInterval,
+  DATA_STALE_AFTER_MS,
   shouldSurfaceAutomaticRefreshFailure,
   supportsAutomaticDataRefresh
 } from '../src/state/automaticDataRefresh.js';
@@ -347,11 +348,12 @@ test('yinelenen kurulum Strict Mode altında ikinci döngü oluşturmaz', () => 
   controller.stop();
 });
 
-test('oturum ve yetki hataları mevcut hata akışına aktarılır', () => {
-  assert.equal(shouldSurfaceAutomaticRefreshFailure({ code: 'SESSION_REQUIRED' }), true);
-  assert.equal(shouldSurfaceAutomaticRefreshFailure({ code: 'UNAUTHORIZED' }), true);
-  assert.equal(shouldSurfaceAutomaticRefreshFailure({ code: 'FORBIDDEN' }), true);
-  assert.equal(shouldSurfaceAutomaticRefreshFailure({ code: 'DATABASE_UNAVAILABLE' }), false);
+test('oturum ve yetki hataları ile eskimiş veri mevcut hata akışına aktarılır; geçici hata sessizdir', () => {
+  const now = Date.parse('2026-12-28T09:00:00.000Z');
+  const surfaced = (code, ageMs) => shouldSurfaceAutomaticRefreshFailure({ code }, new Date(now - ageMs).toISOString(), now);
+  for (const code of ['SESSION_REQUIRED', 'UNAUTHORIZED', 'FORBIDDEN']) assert.equal(surfaced(code, 0), true, code);
+  assert.equal(surfaced('DATABASE_UNAVAILABLE', DATA_STALE_AFTER_MS - 1), false);
+  assert.equal(surfaced('DATABASE_UNAVAILABLE', DATA_STALE_AFTER_MS), true, 'on beş dakikadır yenilenemeyen veri bildirilir');
 });
 
 test('provider otomatik yenilemeyi güvenli reloadData yaşam döngüsüne bağlar', () => {

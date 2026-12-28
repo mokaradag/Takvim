@@ -101,7 +101,7 @@ function FocusStep({ focus, recommended, onFocusChange, theme, tasks, currentUse
           value={focus}
           onChange={onFocusChange}
           options={HOME_FOCUSES.map(({ id, icon }) => ({
-            id, icon: Icons[icon], ...FOCUS_TEXT[id], note: id === recommended && 'Kurum kaydınıza göre önerilen'
+            id, icon: Icons[icon], ...FOCUS_TEXT[id], note: id === recommended && 'Varsayılan'
           }))}
         />
         <p className="stage-note">Yalnızca açılış görünümünü belirler, yetkinizi değiştirmez.</p>

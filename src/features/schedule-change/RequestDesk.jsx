@@ -190,7 +190,7 @@ export function RequestDesk({
     }
     const updated = result.value?.request || result.value?.record;
     setDone(`${row.taskTitle}: ${updated ? requestInboxRow({ ...item, ...updated, source: row.source }).statusLabel : option.label}.${
-      result.refreshError ? ' Karar kaydedildi ancak görünüm yenilenemedi; verileri yenileyin.' : ''}`);
+      result.refreshError ? ' Karar kaydedildi ancak görünüm yenilenemedi; sayfayı yenileyin.' : ''}`);
   };
 
   const next = rows.find((row) => row.actionable && row.key !== shown?.key);

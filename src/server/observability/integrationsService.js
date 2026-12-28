@@ -294,7 +294,7 @@ function aiCard({ now = Date.now() } = {}) {
     && (base.state === HEALTH_STATES.HEALTHY || base.state === HEALTH_STATES.UNKNOWN);
   return card(INTEGRATIONS.AI, {
     label: 'Yapay zekâ sağlayıcısı',
-    kind: 'OpenAI uyumlu kurum içi uç',
+    kind: 'OpenAI uyumlu sektör içi uç',
     ...base,
     ...(downgrade ? {
       state: HEALTH_STATES.WARNING,

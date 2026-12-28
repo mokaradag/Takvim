@@ -25,9 +25,17 @@ export function supportsAutomaticDataRefresh(repository) {
   return repository?.kind === 'actual-api' || repository?.kind === 'sql-server';
 }
 
-/** Kimlik ve yetki kaybı sessiz arka plan hatası olarak gizlenemez. */
-export function shouldSurfaceAutomaticRefreshFailure(error) {
-  return ['SESSION_REQUIRED', 'UNAUTHORIZED', 'FORBIDDEN'].includes(String(error?.code || ''));
+/** Bu süre boyunca yenilenemeyen veri "eski" sayılır. */
+export const DATA_STALE_AFTER_MS = 15 * 60 * 1000;
+
+/**
+ * Geçici bir arka plan hatası kullanıcıyı bölmez; sonraki deneme düzeltir. Kimlik ve
+ * yetki kaybı ile verinin eskimiş olması ise gizlenemez.
+ */
+export function shouldSurfaceAutomaticRefreshFailure(error, lastRefreshedAt, now = Date.now()) {
+  const refreshedAt = timestampOf(lastRefreshedAt);
+  return ['SESSION_REQUIRED', 'UNAUTHORIZED', 'FORBIDDEN'].includes(String(error?.code || ''))
+    || (refreshedAt !== null && now - refreshedAt >= DATA_STALE_AFTER_MS);
 }
 
 function timestampOf(value) {

@@ -385,7 +385,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
     const task = stateRef.current.tasks.find((item) => String(item.id) === String(id));
     if (!task) return rejectedWrite('task/delete', {
       code: 'TASK_NOT_FOUND',
-      message: 'Silinecek görev artık bulunamadı. Listeyi yenileyin.'
+      message: 'Silinecek görev artık bulunamadı. Sayfayı yenileyin.'
     });
     return deleteTasks([taskDeletionTarget(task)]);
   }, [deleteTasks]);

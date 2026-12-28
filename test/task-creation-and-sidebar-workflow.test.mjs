@@ -251,7 +251,7 @@ test('hesap menüsü sayfaları, temayı ve çıkışı sıralar; üst çubuk yi
   assert.doesNotMatch(shell, /QuickActions/);
   const order = ['...pages.map(', 'onSelect: onToggleTheme', 'onSelect: signOut'].map((part) => panel.indexOf(part));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2]);
-  assert.match(panel, /note="MERGEN Rota · Sürüm 1\.0"/);
+  assert.match(panel, /MERGEN Rota · Sürüm 1\.0<\/>\}/);
   assert.doesNotMatch(panel, /Kapsamlı Kip<\/div>/);
 
   assert.match(shell, /sidebar-is-\$\{sidebarPinned \? 'pinned' : 'unpinned'\}/);

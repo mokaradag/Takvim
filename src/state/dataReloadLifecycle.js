@@ -95,7 +95,7 @@ export function createDataReloadOperation({
           applyStateAction({ type: 'persistence/failure', error });
           return { ok: false, error };
         }
-      } else if (!backgroundRefresh || shouldSurfaceAutomaticRefreshFailure(result.error)) {
+      } else if (!backgroundRefresh || shouldSurfaceAutomaticRefreshFailure(result.error, getState().lastRefreshedAt)) {
         applyStateAction({ type: 'data/load-error', error: result.error });
       }
       return result;
