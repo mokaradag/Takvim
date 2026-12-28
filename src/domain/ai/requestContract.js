@@ -204,6 +204,17 @@ export function rowFieldState(tool, collection, row, field) {
   return Array.isArray(container) && container.length === 0 ? 'empty' : 'absent';
 }
 
+// Aynı satırın iki okumasında çok değerli alanlar da kanıt sözleşmesindeki yoldan açılır.
+export function sameRowField(tool, collection, field, left, right) {
+  if (!field.includes('*')) return fieldValue(left, field) === fieldValue(right, field);
+  const parts = field.split('.');
+  const a = pathValues(left, parts);
+  const b = pathValues(right, parts);
+  if (a.length !== b.length) return false;
+  if (!a.length) return rowFieldState(tool, collection, left, field) === rowFieldState(tool, collection, right, field);
+  return a.every((value, index) => value === b[index]);
+}
+
 /** Koleksiyonun satırlarında bir ölçüyü taşıyan kanonik alanlar. */
 export function rowMetricFields(tool, collection, metric) {
   const prefix = `${collection}.*.`;

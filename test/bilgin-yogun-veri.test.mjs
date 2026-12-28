@@ -579,3 +579,24 @@ for (const ters of [false, true]) for (const degisti of [false, true]) test(`Pro
   assert.notEqual(adlar[0], adlar[1]);
   assert.deepEqual(adlar.slice(0, 2), adlar.slice(2).reverse());
 });
+
+test('aynı görevin çok değerli sorumlu alanı bütün sıralama başlarında tutarlı kalır', async () => {
+  const { consistentGroupMeasures } = await import('../src/server/ai/assistant/groundedAnswer.js');
+  const okuma = (metric, names, goster = true) => ({
+    request: { metrics: goster ? [metric, 'task.assignees'] : [metric], rank: { metric } }, verdict: { citedIds: ['R1'] },
+    entries: [{ tool: TASK_SEARCH, id: 'R1', args: {}, payload: { totalCount: 40, data: {
+      tasks: [{ taskId: 'g', progressPercent: 90, plannedFinish: BUGUN,
+        ...(names ? { assignees: names.map((name, sicil) => ({ sicil, name })) } : {}) }]
+    } } }]
+  });
+  const uyum = (a, b, goster) => consistentGroupMeasures([
+    okuma('task.progressPercent', a, goster), okuma('task.plannedFinish', b, goster)
+  ], BUGUN);
+  const adlar = ['Seda', 'Mehmet Demir'];
+  assert.ok(uyum(adlar, [...adlar]));
+  assert.ok(uyum([], []));
+  assert.ok(uyum(adlar, ['Seda', 'Yeni Soyadı'], false));
+  assert.equal(uyum(adlar, ['Seda', 'Yeni Soyadı']), false);
+  assert.equal(uyum(adlar, ['Seda']), false);
+  assert.equal(uyum([], undefined), false);
+});

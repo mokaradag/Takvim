@@ -30,7 +30,7 @@ import { CLARIFICATION_LIMITS, clarificationReference } from '../../../domain/ai
 import { renderClarification } from '../../../domain/ai/evidenceNarrative.js';
 import { createAiDeadline } from '../aiDeadline.js';
 import { completionRatio } from '../../../domain/ai/evidencePopulation.js';
-import { concreteCollections, PARTIAL_HEAD, rankedRowIndexes, rankPlan, REQUEST_LIMITS, rowMetricFields, taskResultScope } from '../../../domain/ai/requestContract.js';
+import { concreteCollections, PARTIAL_HEAD, rankedRowIndexes, rankPlan, REQUEST_LIMITS, rowMetricFields, sameRowField, taskResultScope } from '../../../domain/ai/requestContract.js';
 import { EVIDENCE_TEXT_FIELDS, METRICS, metricEntityType, metricPaths, rowCollections } from '../../../domain/ai/claimableEvidence.js';
 import { layerAspectLabel, PLANNER_INTENTS, PLANNER_LIMITS, plannerTopicLabel, renderDependentLimit, renderLayerOmissions, renderOverlappingSeries, renderPartUnavailable, renderPlannerAbstention, renderChartUnavailable, renderChartTypeUnavailable, renderPlannerClarification, renderScopeUnavailable, renderTextFieldsRequired } from '../../../domain/ai/plannerOutcome.js';
 import { bindNarrativeLeads, buildComposition, chartTypeSupported, defaultComposition, hasCompositionChoice, renderComposition } from '../../../domain/ai/groundedComposition.js';
@@ -1242,16 +1242,16 @@ export function consistentGroupMeasures(answers, today) {
     const observed = new Map();
     if (!consistentRankBounds(reads, collection)) return false;
     const first = reads[0].payload;
-    for (const { payload: { data, totalCount } } of reads) {
+    for (const { tool, payload: { data, totalCount } } of reads) {
       if (totalCount !== first.totalCount || data?.groupCount !== first.data?.groupCount
         || totals.some(field => data?.totals?.[field] !== first.data?.totals?.[field])) return false;
       for (const row of data?.[collection] || []) {
         if (row[key] == null || row[key] === 'other') continue;
         const prior = observed.get(row[key]);
         if (prior) for (const field of fields) {
-          const value = item => field === 'tasks.completionRatePercent' ? completionRatio(item.tasks || {})
-            : field.split('.').reduce((v, part) => v?.[part], item);
-          if (value(prior) !== value(row)) return false;
+          if (field === 'tasks.completionRatePercent') {
+            if (completionRatio(prior.tasks || {}) !== completionRatio(row.tasks || {})) return false;
+          } else if (!sameRowField(tool, collection, field, prior, row)) return false;
         }
         observed.set(row[key], row);
       }
