@@ -1707,6 +1707,8 @@ export async function darRaporStudyosuIncelemesi(page, { url }) {
       await baslik.filter({ hasNotText: onceki }).waitFor();
       assert.ok(await baslik.evaluate((el) => el === document.activeElement), 'Klavye odağı sıradaki bölümün başlığına geçmeli.');
       assert.ok(await isaretciNoktasi(baslik), 'Sıradaki bölümün odaklanan başlığı görünür olmalı.');
+      const [serit, secili] = await Promise.all(['.ers-review-nav', '.ers-review-nav [aria-current="true"]'].map((yer) => page.locator(yer).boundingBox()));
+      assert.ok(secili.x >= serit.x - 1 && secili.x + secili.width <= serit.x + serit.width + 1, 'Açılan bölüm yana kayan şeritte görünür olmalı.');
     }
   });
 }
@@ -1919,7 +1921,7 @@ export async function raporStudyosuGecisleri(page, { url, cikti, senaryo, kopru 
     // 1. Evreler: belge aynı kalır, yalnızca bildirilen evrenin işareti eklenir.
     await olusturDugmesi(page).click();
     await kopru.ilerlet('yapilandirma', 'basladi');
-    await durum.filter({ hasText: 'Rapor yapılandırması doğrulanıyor' }).waitFor();
+    await durum.filter({ hasText: 'Yapılandırma doğrulanıyor' }).waitFor();
     assert.deepEqual(await belge.locator('.ers-plan-title').allTextContents(), basliklar, 'Üretim başlayınca belge planı değişmemeli.');
     assert.equal(await dayanaklar.count(), 0, 'Kanıt hazırlanmadan dayanak işareti gösterilmemeli.');
     assert.equal(await belge.evaluate((el) => el.classList.contains('is-settled')), false);
@@ -2206,30 +2208,33 @@ export async function olusturVeBekle(page, sema, taslagiAl) {
   return basliklar.jsonValue();
 }
 
+/** Bekleyen her bölümü tek tek inceler. Son bölümden sonra alt çubukta beyan ya da bekleyen karar görünür. */
+export async function bolumleriIncele(page) {
+  const incelenen = page.locator('.ers-review-item.is-reviewed');
+  await page.locator('.ers-review-item').first().waitFor();
+  while (await page.locator('.ers-review-item:enabled:not(.is-reviewed)').count()) {
+    const onceki = await incelenen.count();
+    await page.getByRole('button', { name: 'Bu bölümü inceledim', exact: true }).first().click();
+    await page.waitForFunction((adet) => document.querySelectorAll('.ers-review-item.is-reviewed').length > adet, onceki);
+  }
+}
+
 /** Her bölümü inceler, beyanı işaretler, onaylar ve Word belgesini depo dışındaki kanıt dizinine indirir. */
 async function inceleOnaylaIndir(page, cikti, ad, basliklar, { sonBilesen = false, kanitGorseli = true, kapak, ekGorevi, kapakBasligi } = {}) {
   await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
-  const ilerleme = page.getByRole('progressbar', { name: /^İncelenen bölüm/u });
-  await ilerleme.waitFor();
-  for (let adim = 0; adim < 16; adim++) {
-    const [simdi, toplam] = [Number(await ilerleme.getAttribute('aria-valuenow')), Number(await ilerleme.getAttribute('aria-valuemax'))];
-    if (simdi === toplam) break;
-    await page.getByRole('button', { name: 'Bu bölümü inceledim', exact: true }).click();
-    await page.waitForFunction(([onceki]) => Number(document.querySelector('.ers-progress')?.getAttribute('aria-valuenow')) > onceki, [simdi]);
-  }
+  await bolumleriIncele(page);
   const beyan = page.locator('.ers-statement input[type="checkbox"]');
-  await beyan.check();
   const onay = page.getByRole('button', { name: 'Raporu onayla', exact: true });
   if (sonBilesen) {
-    await page.locator('.ers-approval-checks .is-blocking').filter({ hasText: '1 işaretli kayıt' }).waitFor();
-    assert.ok(await onay.isDisabled(), 'Beyan verilse bile açık bileşen kaydı onayı engellemeli.');
-    await page.locator('.ers-review-item').filter({ hasText: 'İşaretli kayıt' }).click();
+    const cubuk = page.locator('.ers-review-bar');
+    await cubuk.getByText('1 işaretli kayıt için karar bekleniyor', { exact: true }).waitFor();
+    assert.equal(await beyan.count() + await onay.count(), 0, 'Açık bileşen kaydı varken beyan ve onay açılmamalı.');
+    await cubuk.getByRole('button', { name: 'İşaretli kaydı göster', exact: true }).click();
     const karar = page.getByRole('button', { name: /^Bileşensiz devam et — İşaret /u }).first();
     await karar.focus();
     await page.keyboard.press('Enter');
-    await page.locator('.ers-approval-checks .is-blocking').waitFor({ state: 'detached' });
-    await beyan.check();
   }
+  await beyan.check();
   await onay.click();
   const indir = page.getByRole('button', { name: 'Word belgesini indir', exact: true });
   await indir.waitFor({ timeout: 20000 });
@@ -3264,18 +3269,11 @@ export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
 
     // İncele: açık kayıt onayı engeller; kart incelemede de açılır.
     await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
-    const ilerleme = page.getByRole('progressbar', { name: /^İncelenen bölüm/u });
-    await ilerleme.waitFor();
-    for (let adim = 0; adim < 16; adim++) {
-      const [simdi, toplam] = [Number(await ilerleme.getAttribute('aria-valuenow')), Number(await ilerleme.getAttribute('aria-valuemax'))];
-      if (simdi === toplam) break;
-      await page.getByRole('button', { name: 'Bu bölümü inceledim', exact: true }).click();
-      await page.waitForFunction(([onceki]) => Number(document.querySelector('.ers-progress')?.getAttribute('aria-valuenow')) > onceki, [simdi]);
-    }
-    await page.locator('.ers-statement input[type="checkbox"]').check();
-    const onay = page.getByRole('button', { name: 'Raporu onayla', exact: true });
-    assert.equal(await onay.isDisabled(), true, 'Açık işaret varken onay düğmesi devre dışı olmalı.');
-    await page.locator('.ers-approval-checks .is-blocking').filter({ hasText: '4 işaretli ifade için karar bekleniyor' }).waitFor();
+    await bolumleriIncele(page);
+    const cubuk = page.locator('.ers-review-bar');
+    await cubuk.getByText('4 işaretli ifade için karar bekleniyor', { exact: true }).waitFor();
+    assert.equal(await page.locator('.ers-statement').count() + await page.getByRole('button', { name: 'Raporu onayla', exact: true }).count(), 0,
+      'Açık işaret varken beyan ve onay açılmamalı.');
     // Düzenlenen ifade güncel metinde bulunmaz ve satır içinde işaretlenmez; karar bekleyen ifadesi görünen bölüm seçilir.
     const isaretliBolumler = page.locator('.ers-review-item').filter({ has: page.locator('.ers-review-tag.is-issue') });
     const incelemeIfadesi = page.locator('.ers-review-text .ers-claim-phrase.is-acik').first();
@@ -3300,8 +3298,8 @@ export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
     await kanitlar.focus();
     await page.keyboard.press('Enter');
     await kart.waitFor({ state: 'detached' });
-    assert.equal(await page.locator('.ers-review-card .ers-disclosure-toggle').evaluate((dugme) => document.activeElement === dugme && dugme.getAttribute('aria-expanded') === 'true'),
-      true, 'Kanıta geçerken odak açılan bölümün düğmesine taşınmalı.');
+    assert.equal(await page.locator('#ers-review-panel-kanit').evaluate((panel) => !panel.hidden && panel.contains(document.activeElement)),
+      true, 'Kanıta geçerken odak görünen kanıt listesine taşınmalı.');
     await metinde.focus();
     await page.keyboard.press('Enter');
     const taslakYolu = `/executive/drafts/${sonTaslakKimligi.get(page)}`;
@@ -3310,7 +3308,7 @@ export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
     const [okuma] = await Promise.all([korumaOkumasi, kart.getByRole('button', { name: 'İnceledim, kararımı verdim' }).click()]);
     if (ilkKorumaYanitsiz) assert.ok(okuma.ok(), 'Yanıtı kaybolan koruma kararı gerçek taslak okunarak doğrulanmalı.');
     await page.locator('.ers-review-text .ers-claim-phrase.is-korundu').first().waitFor();
-    await page.locator('.ers-approval-checks .is-blocking').filter({ hasText: '3 işaretli ifade için karar bekleniyor' }).waitFor();
+    await cubuk.getByText('3 işaretli ifade için karar bekleniyor', { exact: true }).waitFor();
     await page.mouse.move(0, 0);
 
     // Kalan kararlar Düzenle aşamasındaki listeden klavyeyle verilir.

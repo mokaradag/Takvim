@@ -28,7 +28,7 @@ import {
 } from './kurumsal-arayuz-davranislari.mjs';
 import { ayarlarSutunu, kaydirmaSahipleri } from './kaydirma-denetimi.mjs';
 import { planlamaKarsitligi } from './planlama-kontrast-denetimi.mjs';
-import { cozumlemeKarsitligi, hareketKarsitligi, studyoKarsitligi, yeniGorevKarsitligi } from './raporlama-kontrast-denetimi.mjs';
+import { cozumlemeKarsitligi, hareketKarsitligi, studyoDuzenleriKarsitligi, studyoKarsitligi, yeniGorevKarsitligi } from './raporlama-kontrast-denetimi.mjs';
 import { oteTablolardaTasima, sutunDokunmatik, sutunKenardaKaydirir, sutunTasima, tabloKarsitligi } from './tablo-kabulu.mjs';
 import { bilginDavranisi, bilginGorunumleri, bilginKanbanGecisi, bilginPlanGecisi, bilginKarsitligi, bilginOdagiOrtmez, bilginUzunKonusma, bilginYerlesimi } from './bilgin-kabulu.mjs';
 
@@ -263,6 +263,7 @@ const KUMELER = {
           ['hareketler', hareketKarsitligi, { sayfalar: ['rapor'], sentetik: true }],
           ['defter', hareketKarsitligi, { sayfalar: ['rapor'], sentetik: true, tweaks: { activityView: 'defter' } }],
           ['studyo', studyoKarsitligi, { sayfalar: ['rapor'], ...studyoSaati }],
+          ['studyo-duzenleri', studyoDuzenleriKarsitligi, { sayfalar: ['rapor'], ...studyoSaati, uretimKoprusu: true }],
           ['yeni-gorev', yeniGorevKarsitligi, {}]
         ]) {
           liste.push(senaryo(`raporlama-${tema}-${vurgu}-${ad}`, { tema, vurgu, gorunum: 'dizustu2', dogrula, ...ek }));

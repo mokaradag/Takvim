@@ -3,20 +3,24 @@ import React from 'react';
 import { Icons } from '../../../../components/icons';
 import { sectionNumber } from './studioModel.js';
 import { StudioDocumentPreview } from './StudioDocumentPreview.jsx';
+import { CoverBand } from './StudioFrame.jsx';
 
 /**
  * Taslak üretilene kadar geçen aşamaların (Yapılandır, Oluştur) ortak çalışma alanı: belge ortada durur, sağ panel
  * aşamaya göre değişir. Belge aynı kaldığı için üretim başladığında okunan yer kaybolmaz. Atölye düzeni soluna anahat
- * ile kaynakları, altına durum satırını ekler.
+ * ile kaynakları, altına durum satırını ekler. `progress` üretim ekranının düzenidir: `ustte` durumu belgenin üstüne,
+ * `kapak` ise kapağın altına koyar.
  */
-export function StudioDraft({ report, workshop = false, loading = false, scopeMissing = false, stages = null, onOpen = null, draftLabel = '', children }) {
+export function StudioDraft({ report, workshop = false, loading = false, scopeMissing = false, stages = null, progress = null, onOpen = null, draftLabel = '', children }) {
   const { plan, availability, sourceNames, sourcesOpen, check } = report;
   const open = stages ? null : onOpen;
-  return <div className={`ers-frame${workshop ? ' is-atolye' : ''}`}>
+  const cover = progress === 'kapak';
+  return <div className={`ers-frame${workshop ? ' is-atolye' : ''}${progress === 'ustte' ? ' has-strip' : cover ? ' is-cover' : ''}`}>
     {workshop && <DraftOutline plan={plan} sources={availability.sourceItems} sourcesOpen={sourcesOpen} onOpen={open} />}
-    <StudioDocumentPreview plan={plan} cover={report.cover} sourceNames={sourceNames} loading={loading} scopeMissing={scopeMissing}
-      structureError={!check.ok && check.field === 'yapi'} stages={stages} onOpen={open} />
-    {children}
+    {progress === 'ustte' ? children : null}
+    {cover ? <div className="ers-canvas ers-cover-stage"><CoverBand {...report.cover} />{children}</div> : <StudioDocumentPreview plan={plan} cover={report.cover} sourceNames={sourceNames} loading={loading} scopeMissing={scopeMissing}
+      structureError={!check.ok && check.field === 'yapi'} stages={stages} onOpen={open} />}
+    {!cover && progress !== 'ustte' ? children : null}
     {workshop && <StudioFootline items={[
       plan && `${plan.filter((section) => section.durum !== 'kapali').length} bölüm`,
       sourcesOpen && `${availability.sourceItems.length} ek kaynak`,

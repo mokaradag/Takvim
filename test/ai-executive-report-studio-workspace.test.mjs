@@ -958,15 +958,14 @@ test('incelemede değiştirilen bölümün kaynağı yalnızca özgün metnin ka
     ozgun: { bolumler: [original] }, iddialar: [],
     kanitlar: [{ kimlik: 'B1', tur: 'kaynak', kaynakAdi: 'durum.xlsx', dosyaTuru: 'xlsx', konum: 'Proje  A · A1', metin: 'İlk tutar: 12 TL.' }],
     bolumler: [{ kimlik: original.kimlik, baslik: 'Riskler', duzenlendi: true, kanitlar: [], ozgunEkKaynakAtiflari: ['B1'], ekKaynakAtfi: true, aciklamalar: [] }] };
-  const view = mountDom(StudioReview, { draft, doc, readOnly: false });
+  const view = mountDom(StudioReview, { layout: 'kart', draft, doc, readOnly: false });
   try {
-    const toggle = button('İlgili yetkili kanıtı göster (0)', view.host);
-    click(toggle);
+    click(button('Yetkili kanıtlar (0)', view.host));
     const originalPanel = view.host.querySelector('.ers-review-block details');
     assert.equal(originalPanel.querySelector('summary').textContent, 'Özgün metnin kaynakları (1)');
     assert.equal(originalPanel.querySelector('.ers-ev-source').textContent, 'İlk tutar: 12 TL.');
     assert.equal(originalPanel.querySelector('.ers-ev-source-meta').textContent, 'durum.xlsx · Excel · Proje  A · A1');
-    assert.equal(view.host.querySelector('.ers-disclosure-toggle + .ers-evidence-list').children.length, 0);
+    assert.equal(view.host.querySelector('.ers-review-block > .ers-evidence-list'), null, 'özgün kaynak güncel metnin kanıtı sayılmaz');
   } finally { view.unmount(); }
 });
 
@@ -982,13 +981,13 @@ test('inceleme: ek kaynak uyarıları onaydan önce kaynak adı ve belge numaras
   const view = mountDom(StudioReview, { draft, doc: { bolumler: [section] }, readOnly: false });
   try {
     assert.match(view.host.querySelector('.ers-approval').textContent, /Ek kaynak uyarıları.*durum\.pdf · Belge 1.*Bir PDF sayfası okunamadı\./u);
-    assert.match(view.host.querySelector('.ers-disclosure-toggle').textContent, /İlgili kanıt ve kaynakları/u);
+    assert.ok([...view.host.querySelectorAll('.ers-review-block h5')].some((heading) => heading.textContent === 'Kanıt ve kaynaklar (1)'));
   } finally {
     view.unmount();
   }
 });
 
-test('inceleme yalnızca başarılı otomatik geçişte yeni bölümün adını duyurur', async () => {
+for (const layout of ['yanyana', 'kart']) test(`inceleme yalnızca başarılı otomatik geçişte yeni bölümün adını duyurur (${layout})`, async (t) => {
   const { StudioReview } = await import('../src/features/ai/reports/executive/StudioReview.jsx');
   const sections = ['faaliyetler', 'riskler', 'genel_sonuc'].map((kimlik) => ({
     kimlik, bloklar: [{ tur: 'paragraf', parcalar: [{ metin: kimlik }] }]
@@ -997,14 +996,20 @@ test('inceleme yalnızca başarılı otomatik geçişte yeni bölümün adını 
   const draft = { kimlik: 'inceleme', durum: 'taslak', surum: 1, incelemeSurumu: 1, ozgun: doc, iddialar: [], kanitlar: [],
     bolumler: sections.map(({ kimlik }, index) => ({ kimlik, baslik: ['Faaliyetler', 'Riskler', 'Sonuç'][index], incelendi: false, aciklamalar: [] })) };
   let saved = Promise.withResolvers();
-  const view = mountDom(StudioReview, { draft, doc, onReviewed: () => saved.promise });
+  // Bölüm değişince başlık yeniden kurulur; ölçü bu yüzden ögeye değil kimliğe bağlanır.
+  const measure = window.Element.prototype.getBoundingClientRect;
+  t.mock.method(window.Element.prototype, 'getBoundingClientRect', function olcu() {
+    return this.id === 'ers-review-section-title' ? { top: -420, bottom: -400 } : measure.call(this);
+  });
+  const view = mountDom(StudioReview, { layout, draft, doc, onReviewed: () => saved.promise });
   const status = () => view.host.querySelector('.ers-visually-hidden[role="status"]').textContent;
   const section = () => view.host.querySelector('#ers-review-section-title').textContent;
   try {
     view.host.style.overflowY = 'auto';
     view.host.getBoundingClientRect = () => ({ top: 0, bottom: 900 });
-    view.host.querySelector('#ers-review-section-title').getBoundingClientRect = () => ({ top: -420, bottom: -400 });
-    const outline = view.host.querySelector('.ers-review-nav ol');
+    // Liste görünür taşar; yana kayan öge bölüm şeridinin kendisidir.
+    Object.defineProperties(view.host.querySelector('.ers-review-nav ol'), { scrollWidth: { value: 470 }, clientWidth: { value: 150 } });
+    const outline = view.host.querySelector('.ers-review-nav');
     Object.defineProperties(outline, { scrollWidth: { value: 480 }, clientWidth: { value: 160 } });
     outline.getBoundingClientRect = () => ({ left: 0, right: 160 });
     outline.querySelectorAll('button')[1].getBoundingClientRect = () => ({ left: 160, right: 320 });
@@ -1392,7 +1397,7 @@ test('inceleme: işaretli ifade dalgalı çizgiyle gösterilir; kart karar, kapa
     kanitlar: [{ kimlik: 'B1', tur: 'kaynak', kaynakAdi: 'Ek belge', metin: 'Sentetik dayanak metni.' }],
     bolumler: [{ kimlik: 'riskler', baslik: 'Riskler', incelendi: true, kanitlar: [], aciklamalar: [] }], sorunluIddialar: [reportIssue, sectionIssue] };
   const kept = [];
-  const view = mountDom(StudioReview, { draft, doc: { bolumler: [section] }, readOnly: false, onKeepIssue: (...args) => kept.push(args) });
+  const view = mountDom(StudioReview, { layout: 'kart', draft, doc: { bolumler: [section] }, readOnly: false, onKeepIssue: (...args) => kept.push(args) });
   const hover = async (node) => {
     act(() => node.dispatchEvent(new Event('pointerover', { bubbles: true })));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 220)); });
@@ -1428,7 +1433,7 @@ test('inceleme: işaretli ifade dalgalı çizgiyle gösterilir; kart karar, kapa
     assert.ok(document.querySelector('.ers-issue-card'), 'imleç ayrılıp dönünce kart yeniden açılır');
 
     // Korunan kayıt: kart kararı ve geri alma düğmesini gösterir.
-    view.render({ draft: { ...draft, sorunluIddialar: [reportIssue, { ...sectionIssue, durum: 'korundu', korunmaAni: '2026-12-07T07:00:00.000Z' }] }, doc: { bolumler: [section] }, readOnly: false, onKeepIssue: (...args) => kept.push(args) });
+    view.render({ layout: 'kart', draft: { ...draft, sorunluIddialar: [reportIssue, { ...sectionIssue, durum: 'korundu', korunmaAni: '2026-12-07T07:00:00.000Z' }] }, doc: { bolumler: [section] }, readOnly: false, onKeepIssue: (...args) => kept.push(args) });
     const keptCard = document.querySelector('.ers-issue-card');
     assert.match(keptCard.querySelector('.rich-tip-head').textContent, /İncelendi, karar verildi/u);
     assert.match(keptCard.textContent, /Yönetici inceleme kararı · 7 Ara 2026 10:00\. Bu karar ifadenin doğrulandığı anlamına gelmez/u, 'karar anı İstanbul saatiyle okunur biçimde yazılır');
@@ -1449,7 +1454,7 @@ test('inceleme: işaretli ifade dalgalı çizgiyle gösterilir; kart karar, kapa
     click(button('Bölüm kanıtları', ownCard()));
     assert.equal(ownCard(), null);
     assert.equal(document.activeElement.getAttribute('aria-expanded'), 'true');
-    assert.match(document.activeElement.textContent, /kanıt ve kaynakları gizle/u);
+    assert.match(document.activeElement.textContent, /Kanıt ve kaynaklar \(1\)/u);
     assert.match(view.host.textContent, /İşaretli ifadeler için kanıt adayları.*Sentetik dayanak metni/u);
 
     click(show);
@@ -1741,8 +1746,6 @@ test('İşaretin kanıt adayları kendi bölümünün kaynak izinlerine göre g�
   const doc = { bolumler: [section] };
   const view = mountDom(StudioReview, { draft: currentDraft(['Y1']), doc, readOnly: true });
   try {
-    const evidence = view.host.querySelector('.ers-review-card .ers-disclosure-toggle');
-    click(evidence);
     assert.match(view.host.textContent, /Rota kanıt adayı/u);
     assert.match(view.host.textContent, /Birinci ek bilgi/u);
     assert.doesNotMatch(view.host.textContent, /İkinci ek bilgi/u);

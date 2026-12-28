@@ -18,8 +18,14 @@ export const TWEAK_DEFAULTS = {
   activityView: 'akis',
   // Yönetici Raporu: belge | atolye (bkz. features/reports/studioViews.js).
   studioView: 'belge',
+  // Rapor hazırlanırken: yanda | ustte | kapak. Bölüm onayı: yanyana | belge | kart (aynı dosya).
+  studioProgress: 'yanda',
+  studioReview: 'yanyana',
   // Bileşen biçimi: levha | karo | sayfa.
   widgetStyle: 'levha',
+  // Tam ekran komutunun açtığı görünüm: tarayici | odak | ikisi (bkz. components/shell/screenView.js) ve açılışta denenmesi.
+  fullscreenView: 'tarayici',
+  fullscreenOnOpen: false,
   // Görev penceresi: yan | orta | bolunmus (bkz. features/task-detail/taskWindowLayout.js).
   taskWindow: 'yan',
   // Gantt ve Proje Yapısı: cizelge | cetvel | odak (bkz. features/gantt/planViews.js).

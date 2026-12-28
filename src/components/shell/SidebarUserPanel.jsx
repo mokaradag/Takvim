@@ -16,7 +16,7 @@ import { dataRefreshTime } from './dataRefreshLabel.js';
  * `department` claim'idir; değer yoksa nötr bir yedek metin gösterilir.
  *
  * Seyrek açılan sayfalar (Ayarlar, Kullanım Rehberi, yetkilide Sistem Yönetimi),
- * tema ve oturum kapatma adın arkasındaki menüdedir; aynı sayfalar arama ve
+ * tam ekran, tema ve oturum kapatma adın arkasındaki menüdedir; aynı sayfalar arama ve
  * komut paletinde de bulunur. Menünün altında, verilerin sunucudan en son ne
  * zaman geldiği okunur; veriler kendiliğinden yenilenir.
  *
@@ -34,7 +34,8 @@ export function SidebarUserPanel({
   sidebarPinned,
   showSidebarPin = true,
   onToggleSidebarPin,
-  signOutState
+  signOutState,
+  screen
 }) {
   const currentUser = useCurrentUser();
   const refreshedAt = dataRefreshTime(useDataLifecycle().lastRefreshedAt);
@@ -55,6 +56,7 @@ export function SidebarUserPanel({
   const items = [
     ...pages.map((page) => ({ label: page.label, icon: Icons[page.icon], current: page.id === activePage, onSelect: () => onNavigate(page.id) })),
     ...(pages.length ? [null] : []),
+    ...(screen ? [{ label: screen.active ? 'Tam ekrandan çık' : 'Tam ekran', icon: screen.active ? Icons.Minimize : Icons.Maximize, tone: 'blue', onSelect: () => (screen.active ? screen.exit() : screen.enter()) }] : []),
     { label: light ? 'Koyu temaya geç' : 'Açık temaya geç', icon: light ? Icons.Moon : Icons.Sun, tone: 'violet', onSelect: onToggleTheme },
     ...(canSignOut ? [{ label: 'Oturumu kapat', icon: Icons.LogOut, tone: 'amber', disabled: signingOut ? 'Oturum kapatılıyor…' : undefined, onSelect: signOut }] : [])
   ];

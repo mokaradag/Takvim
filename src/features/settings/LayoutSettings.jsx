@@ -5,7 +5,8 @@ import { WIDGET_STYLES, resolveWidgetStyle } from '../dashboard/widgetStyles.js'
 import { CALENDAR_VIEWS, resolveCalendarView } from '../calendar/calendarLayout.js';
 import { PLAN_VIEWS, resolvePlanView } from '../gantt/planViews.js';
 import { KANBAN_VIEWS, resolveKanbanView } from '../kanban/kanbanViews.js';
-import { STUDIO_VIEWS, resolveStudioView } from '../reports/studioViews.js';
+import { resolveScreenView, SCREEN_VIEWS } from '../../components/shell/screenView.js';
+import { resolveStudioProgressLayout, resolveStudioReviewLayout, resolveStudioView, STUDIO_PROGRESS_LAYOUTS, STUDIO_REVIEW_LAYOUTS, STUDIO_VIEWS } from '../reports/studioViews.js';
 import { canOpenView, EXECUTIVE_REPORT_VIEW } from '../../components/shell/navigation';
 import { REQUESTS_VIEWS, resolveRequestsView } from '../schedule-change/requestsViews.js';
 import { ACTIVITY_VIEWS, resolveActivityView } from '../reports/activities/activityViews.js';
@@ -63,6 +64,15 @@ const PREVIEWS = {
   genis: [['soft', 0, 0, 28, 46], ...rows(5, 6, 18, 6, 6), ['mark', 34, 5, 24, 4], ['sheet', 34, 13, 33, 14], ['rule', 34, 32, 33, 1], ...rows(34, 36, 28, 2, 5)],
   bolumlu: [['mark', 5, 4, 26, 4], ['rule', 5, 11, 62, 1], ...rows(5, 16, 26, 3, 5), ['sheet', 5, 31, 28, 12], ...rows(39, 16, 28, 5, 6)],
   akilli: [['mark', 5, 4, 26, 4], ['rule', 5, 11, 62, 1], ...rows(5, 16, 26, 3, 5), ['sheet', 5, 31, 28, 12], ['soft', 39, 14, 28, 12], ...[29, 35, 41].flatMap((y) => [['line', 39, y, 13, 2], ['rule', 39, y + 3, 28, 1]])],
+  uretimYanda: [['mark', 5, 5, 34, 11], ['sheet', 5, 19, 34, 27], ...rows(9, 24, 25, 3, 6), ['rule', 45, 0, 1, 46], ...[0, 1, 2, 3].flatMap((row) => [[row < 3 ? 'mark' : 'none', 50, 8 + row * 9, 4, 4], ['line', 57, 9 + row * 9, 11, 2]])],
+  uretimUstte: [['line', 5, 4, 18, 2], ...[0, 1, 2, 3].map((part) => [part < 3 ? 'mark' : 'none', 42 + part * 6.5, 4, 5, 2]), ['rule', 0, 10, 72, 1], ['mark', 12, 15, 48, 11], ['sheet', 12, 29, 48, 17], ...rows(17, 34, 36, 2, 6)],
+  uretimKapak: [['mark', 14, 8, 44, 19], ['line', 24, 33, 24, 3], ['none', 30, 39, 12, 2]],
+  onayYanYana: [...rows(3, 6, 10, 5, 6), ['rule', 16, 0, 1, 37], ['mark', 21, 5, 17, 3], ...rows(21, 12, 24, 4, 6), ['rule', 48, 0, 1, 37], ...[0, 1, 2].flatMap((row) => [['soft', 52, 5 + row * 10, 6, 3], ['line', 52, 10 + row * 10, 16, 2]]), ['rule', 0, 37, 72, 1], ['line', 4, 41, 14, 2], ['mark', 52, 40, 16, 4]],
+  onayBelge: [...rows(3, 6, 10, 5, 6), ['rule', 16, 0, 1, 37], ...[0, 1].flatMap((row) => [['mark', 23, 4 + row * 17, 17, 3], ['line', 23, 9 + row * 17, 42, 2], ['line', 23, 13 + row * 17, 34, 2], ['soft', 56, 16 + row * 17, 9, 3]]), ['rule', 0, 37, 72, 1], ['line', 4, 41, 14, 2], ['sheet', 52, 40, 16, 4]],
+  onayKart: [...rows(3, 6, 10, 5, 6), ['rule', 16, 0, 1, 46], ['sheet', 20, 4, 27, 36], ...rows(24, 9, 18, 3, 5), ['rule', 20, 27, 27, 1], ['mark', 33, 32, 11, 4], ['rule', 51, 0, 1, 46], ['mark', 55, 6, 13, 2], ['line', 55, 12, 9, 2], ['soft', 55, 19, 13, 9], ['mark', 55, 32, 13, 5]],
+  ekranTarayici: [['soft', 0, 0, 17, 46], ['mark', 3, 3, 3, 3], ...rows(3, 12, 10, 4, 6), ['mark', 17, 0, 55, 9], ['sheet', 57, 2, 12, 5], ...[0, 1, 2, 3].flatMap((row) => [['line', 22, 16 + row * 7, 22, 2], ['line', 49, 16 + row * 7, 17, 2]])],
+  ekranOdak: [['none', 1, 1, 70, 8], ['line', 5, 4, 14, 2], ['mark', 5, 13, 3, 3], ['line', 11, 13.5, 14, 2], ['sheet', 55, 12, 13, 5], ['rule', 0, 19, 72, 1], ...tableRows(24, 3)],
+  ekranIkisi: [['mark', 5, 4, 3, 3], ['line', 11, 4.5, 14, 2], ['sheet', 55, 3, 13, 5], ['rule', 0, 11, 72, 1], ...tableRows(17, 4)],
   baslikta: [['mark', 5, 7, 4, 4], ['soft', 12, 5, 55, 8], ['line', 15, 8, 16, 2], ['mark', 50, 8, 13, 2], ...tableRows(17, 4)],
   suzgecte: [['soft', 5, 3, 62, 8], ['line', 8, 6, 16, 2], ['mark', 50, 6, 13, 2], ['line', 5, 16, 62, 2], ...tableRows(21, 3)],
   altta: [['line', 5, 6, 62, 2], ...tableRows(11, 3), ['sheet', 14, 33, 44, 9], ['line', 18, 37, 14, 2], ['mark', 42, 37, 12, 2]],
@@ -95,6 +105,16 @@ function Preview({ id }) {
 }
 
 const CHOICES = [
+  {
+    key: 'fullscreenView',
+    icon: Icons.Maximize,
+    tone: 'blue',
+    title: 'Tam ekran',
+    desc: 'Hesap menüsündeki Tam ekran komutunun açtığı görünüm. Odak görünümünde menü ve üst çubuk gizlenir. Çıkış düğmesi hep görünür, Esc de kapatır.',
+    options: SCREEN_VIEWS,
+    current: resolveScreenView,
+    preview: { tarayici: 'ekranTarayici', odak: 'ekranOdak', ikisi: 'ekranIkisi' },
+  },
   {
     key: 'widgetStyle',
     icon: Icons.Dashboard,
@@ -210,6 +230,28 @@ const CHOICES = [
     desc: 'Atölye, geniş ekranda anahat, kaynaklar, belge ve ayarları bir arada açar.',
     options: STUDIO_VIEWS,
     current: resolveStudioView,
+  },
+  {
+    key: 'studioProgress',
+    view: EXECUTIVE_REPORT_VIEW,
+    icon: Icons.Clock,
+    tone: 'violet',
+    title: 'Rapor hazırlanırken',
+    desc: 'Adımların ve geçen sürenin yeri.',
+    options: STUDIO_PROGRESS_LAYOUTS,
+    current: resolveStudioProgressLayout,
+    preview: { yanda: 'uretimYanda', ustte: 'uretimUstte', kapak: 'uretimKapak' },
+  },
+  {
+    key: 'studioReview',
+    view: EXECUTIVE_REPORT_VIEW,
+    icon: Icons.Shield,
+    tone: 'violet',
+    title: 'Bölüm onayı',
+    desc: 'Tek bölüm düzeninde kanıt kapalı gelir, son onay sağdadır.',
+    options: STUDIO_REVIEW_LAYOUTS,
+    current: resolveStudioReviewLayout,
+    preview: { yanyana: 'onayYanYana', belge: 'onayBelge', kart: 'onayKart' },
   },
 ];
 

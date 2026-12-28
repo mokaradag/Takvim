@@ -70,7 +70,7 @@ function Matched({ text, query }) {
  * Eşleşme yoksa bu satır kendiliğinden seçilmez. Adında eşleşme bulunan grup,
  * yalnız açıklamasında bulunandan önce gelir; Enter yazılan adı açar.
  */
-export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, onOpenAssistant = null, onNewTask = null, tasks, oldTasks = null, restoreFocusRef = null, navItems = navigationItems(false) }) {
+export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, onToggleScreen = null, screenActive = false, onOpenAssistant = null, onNewTask = null, tasks, oldTasks = null, restoreFocusRef = null, navItems = navigationItems(false) }) {
   const [q, setQ] = useState('');
   const [failure, setFailure] = useState('');
   // `null`: kullanıcı henüz satır seçmedi; ilk sonuç geçerlidir.
@@ -107,6 +107,7 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
         if (result?.ok === false && !result.pending) setFailure(result.error?.message || 'Görev taslağı açılamadı.');
         else onClose();
       } }] : []),
+      ...(onToggleScreen ? [{ kind: 'cmd', icon: screenActive ? 'Minimize' : 'Maximize', label: screenActive ? 'Tam ekrandan çık' : 'Tam ekran', action: () => { onToggleScreen(); onClose(); } }] : []),
       { kind: 'cmd', icon: 'Sun', label: 'Tema: Açık', action: () => { onSetTheme('light'); onClose(); } },
       { kind: 'cmd', icon: 'Moon', label: 'Tema: Koyu', action: () => { onSetTheme('dark'); onClose(); } }
     ].map(searchable);

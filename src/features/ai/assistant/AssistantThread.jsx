@@ -10,10 +10,10 @@ import { SourceList } from './EvidenceSource.jsx';
 import { FillingStone, PhaseLine, StepList } from './AnswerProgress.jsx';
 import { ConversationGuide } from './ConversationGuide.jsx';
 import { resolveAssistantAppearance } from './assistantAppearance.js';
+import { elapsedLabel } from '../../../lib/elapsed.js';
 import { copyTextToClipboard } from './assistantInteraction.js';
 import {
   answerBasis,
-  elapsedLabel,
   evidenceSummaryLabel,
   finishReasonNote,
   HEADING_QUESTION_CHARS,

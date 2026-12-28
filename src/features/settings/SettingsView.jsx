@@ -181,6 +181,9 @@ export function SettingsView({
           <SettingsRow icon={Icons.Sun} tone="amber" title="Günün özeti" desc="Bakmanız gereken bir iş varsa günün ilk açılışında gösterilir.">
             <Switch label="Günün özeti" checked={!!t.dailyBrief} onChange={(value) => setTweak('dailyBrief', value)} />
           </SettingsRow>
+          <SettingsRow icon={Icons.Maximize} tone="blue" title="Açılışta tam ekran" desc="Tarayıcılar tam ekranı kendiliğinden başlatmaz; sayfa açıldıktan sonraki ilk tıklamada ya da tuşta başlar.">
+            <Switch label="Açılışta tam ekran" checked={!!t.fullscreenOnOpen} onChange={(value) => setTweak('fullscreenOnOpen', value)} />
+          </SettingsRow>
           <SettingsRow icon={Icons.Sparkles} tone="violet" title="Karşılama adımları" desc="Odak ve görünüm seçimlerini adım adım yeniden yapın.">
             <button className="btn sm" type="button" id="ayar-karsilama" onClick={onOpenWelcome}><Icons.Play size={13} aria-hidden="true" /> Aç</button>
           </SettingsRow>

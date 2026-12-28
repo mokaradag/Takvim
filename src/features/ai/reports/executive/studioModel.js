@@ -3,6 +3,7 @@ import { richTextSectionKey } from '../../../../domain/ai/report/reportRichText.
 import { normalizeReportSourceNote, reportSourceScopeKey, REPORT_SOURCE_LIMITS, REPORT_SOURCE_NOTE_ID } from '../../../../domain/ai/report/reportSources.js';
 import { REPORT_APPROACH_LABELS, REPORT_STRUCTURE_MODE_LABELS, resolveReportStructure } from '../../../../domain/ai/report/reportStructure.js';
 import { reportComponentCapacity, REPORT_COMPONENT_MAX_PER_SECTION, REPORT_DATA_COMPONENT_TYPES, REPORT_MODEL_COMPONENT_TYPES } from '../../../../domain/ai/report/reportComponentComposition.js';
+import { elapsedLabel } from '../../../../lib/elapsed.js';
 import { appZoom } from '../../../../lib/zoom.js';
 
 export const EMPTY_STUDIO_SOURCES = Object.freeze({ oturum: null, ekBilgi: '', belgeSayisi: 0, yukleniyor: false });
@@ -113,12 +114,39 @@ export const STUDIO_STAGES = Object.freeze([
 export const SOURCE_FILE_LABELS = Object.freeze({ docx: 'Word', pdf: 'PDF', xlsx: 'Excel' });
 
 export const GENERATION_STAGES = Object.freeze([
-  Object.freeze({ kimlik: 'yapilandirma', etiket: 'Rapor yapılandırması doğrulanıyor' }),
-  Object.freeze({ kimlik: 'kanit', etiket: 'Yetkili kanıtlar hazırlanıyor' }),
-  Object.freeze({ kimlik: 'plan', etiket: 'Raporun bölüm planı oluşturuluyor' }),
-  Object.freeze({ kimlik: 'yazim', etiket: 'Yönetici anlatısı yazılıyor' }),
-  Object.freeze({ kimlik: 'taslak', etiket: 'Taslak hazırlanıyor' })
+  Object.freeze({ kimlik: 'yapilandirma', etiket: 'Yapılandırma doğrulanıyor', bitti: 'Yapılandırma doğrulandı' }),
+  Object.freeze({ kimlik: 'kanit', etiket: 'Yetkili kanıtlar hazırlanıyor', bitti: 'Yetkili kanıtlar hazırlandı' }),
+  Object.freeze({ kimlik: 'plan', etiket: 'Bölüm planı oluşturuluyor', bitti: 'Bölüm planı oluşturuldu' }),
+  Object.freeze({ kimlik: 'yazim', etiket: 'Yönetici anlatısı yazılıyor', bitti: 'Yönetici anlatısı yazıldı' }),
+  Object.freeze({ kimlik: 'taslak', etiket: 'Taslak hazırlanıyor', bitti: 'Taslak hazırlandı' })
 ]);
+
+/**
+ * Sunucunun bildirdiği evreyi üretimin göstergesine işler. Biten evrenin süresi sunucunun kendi saatindeki iki bildirimin
+ * farkıdır; süren evrenin süresi tarayıcıda, bildirimin geldiği andan sayılır.
+ */
+export function recordGenerationStage(generation, { asama, durum, gecenMs }, at) {
+  const previous = generation.times?.[asama];
+  const time = durum === 'basladi' ? { at, from: gecenMs }
+    : { ...previous, ms: Number.isFinite(gecenMs) && Number.isFinite(previous?.from) ? Math.max(0, gecenMs - previous.from) : null };
+  return { ...generation, stages: { ...generation.stages, [asama]: durum }, times: { ...generation.times, [asama]: time } };
+}
+
+/** Üretim ekranının satırları: her evrenin adı, durumu ve ölçülen süresi. Ölçülmeyen süre boş kalır. */
+export function generationSteps(generation, now) {
+  return GENERATION_STAGES.map(({ kimlik, etiket, bitti }) => {
+    const state = generation.stages?.[kimlik];
+    const time = generation.times?.[kimlik];
+    const status = state === 'tamamlandi' ? 'done' : state === 'basladi' ? 'active' : 'pending';
+    return { id: kimlik, status, label: status === 'done' ? bitti : etiket,
+      time: status === 'done' ? formatStageTime(time?.ms) : status === 'active' && time ? formatElapsed(now - time.at) : '' };
+  });
+}
+
+function formatStageTime(ms) {
+  if (!Number.isFinite(ms)) return '';
+  return ms < 500 ? '1 sn’den kısa' : elapsedLabel(Math.round(ms / 1000) * 1000);
+}
 
 /**
  * Hangi aşamaya geçilebileceği: yapılandırma her zaman açık; düzenleme ve inceleme geçerli bir taslak ister;

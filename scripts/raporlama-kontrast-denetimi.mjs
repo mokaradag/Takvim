@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { ayarSekmesi, gorevGorunumuAdimi, olusturDugmesi, olusturVeBekle, raporStudyosuTamAkis, sayfayiAc } from './kurumsal-arayuz-davranislari.mjs';
+import { ayarSekmesi, bolumleriIncele, gorevGorunumuAdimi, olusturDugmesi, olusturVeBekle, raporStudyosuTamAkis, sayfayiAc } from './kurumsal-arayuz-davranislari.mjs';
 import { kontrastEksikleri } from './planlama-kontrast-denetimi.mjs';
 
 /** Ölçümleri durum adıyla biriktirir. Hareketler bitmeden ölçülmez; kayan alan bütün boyunca gezilir. */
@@ -117,18 +117,61 @@ export async function studyoKarsitligi(page, { url }) {
     }
     await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
     await olc('İncele', asama);
-    const ilerleme = page.getByRole('progressbar', { name: /^İncelenen bölüm/u });
-    const sayac = async () => [await ilerleme.getAttribute('aria-valuenow'), await ilerleme.getAttribute('aria-valuemax')].map(Number);
-    for (let [biten, toplam] = await sayac(); biten < toplam; [biten, toplam] = await sayac()) {
-      await page.getByRole('button', { name: 'Bu bölümü inceledim', exact: true }).click();
-      await page.waitForFunction((onceki) => Number(document.querySelector('.ers-progress')?.getAttribute('aria-valuenow')) > onceki, biten);
-    }
+    await bolumleriIncele(page);
     await olc('Onay', asama);
     await page.locator('.ers-statement input[type="checkbox"]').check();
     await page.getByRole('button', { name: 'Raporu onayla', exact: true }).click();
     await page.getByRole('button', { name: 'Word belgesini indir' }).waitFor();
     await olc('İndir', asama);
   }, { kaynaklar: true, agGecidi, studyoAyarlari: { sicil: haftalik.WEEKLY_TEAM_LEADER, seed: haftalik.weeklyTeamReportSeed(), now: haftalik.WEEKLY_TEAM_NOW } });
+  bitir();
+}
+
+/**
+ * Rapor hazırlanırken ve Bölüm onayı seçenekleri: iş sürerken Ayarlar'dan değiştirilir; süren üretim, incelenen bölümler ve
+ * verilen onay yerinde kalır, her düzen kendi durumlarıyla ölçülür.
+ */
+export async function studyoDuzenleriKarsitligi(page, { url, kopru, cikti, senaryo }) {
+  const { olc, bitir } = olcumDefteri(page);
+  const duzenle = async (baslik, secenek) => {
+    await sayfayiAc(page, 'ayarlar', 'Ayarlar');
+    await page.locator('#ayar-sekme-duzen').click();
+    await page.getByRole('group', { name: baslik }).getByRole('button', { name: secenek, exact: true }).click();
+    await sayfayiAc(page, 'yonetici-raporu', 'Yönetici Raporu');
+  };
+  const herDuzende = async (baslik, secenekler, durum, beklenen) => {
+    for (const secenek of secenekler) {
+      await duzenle(baslik, secenek);
+      if (baslik === 'Bölüm onayı') await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
+      await beklenen(secenek);
+      await olc(`${baslik} · ${secenek} · ${durum}`, { kapsam: '.ers-root', kayan: '.ers-canvas', enAz: 10 });
+      if (cikti) await page.screenshot({ path: `${cikti}/${senaryo.ad}-${durum}-${secenek}.png`.replaceAll(' ', '-') });
+    }
+  };
+  const incele = () => page.getByRole('button', { name: 'Bu bölümü inceledim', exact: true });
+  await raporStudyosuTamAkis(page, url, async () => {
+    await olusturDugmesi(page).click();
+    await kopru.ilerlet('yazim', 'basladi');
+    await herDuzende('Rapor hazırlanırken', ['Üstte ince şerit', 'Sade kapak', 'Yanda zaman çizgisi'], 'yazım',
+      () => page.locator('.ers-generating-lede').filter({ hasText: 'Yönetici anlatısı yazılıyor' }).waitFor());
+    await kopru.bitir();
+    await page.locator('.ers-paper').waitFor();
+    await page.getByRole('button', { name: /^4\. İncele ve Onayla/u }).click();
+    await incele().click();
+    const duzenler = ['Belge üzerinde', 'Tek bölüm', 'Metin ve kanıt yan yana'];
+    await herDuzende('Bölüm onayı', duzenler, 'inceleme', () => page.getByText(/^1 \/ \d+ bölüm incelendi$/u).waitFor());
+    await page.getByRole('tab', { name: 'Raporun geneli' }).click();
+    await olc('Raporun geneli', { kapsam: '.ers-root' });
+    await bolumleriIncele(page);
+    const beyan = page.locator('.ers-statement input');
+    await herDuzende('Bölüm onayı', duzenler, 'onay', async () => {
+      await beyan.check();
+      assert.ok(await page.getByRole('button', { name: 'Raporu onayla', exact: true }).isEnabled());
+    });
+    await page.getByRole('button', { name: 'Raporu onayla', exact: true }).click();
+    await page.getByRole('button', { name: 'Word belgesini indir' }).waitFor();
+    await herDuzende('Bölüm onayı', duzenler, 'onaylandı', () => page.locator('.ers-approved-line:visible').first().waitFor());
+  }, { uretimAkisi: kopru });
   bitir();
 }
 

@@ -72,10 +72,12 @@ import {
 import { PlanViewTabs } from './PlanViewTabs';
 import { OldTasksNotice } from './OldTasksNotice';
 import { ProjectExportMenu } from './ProjectExportMenu';
+import { ScreenExitButton } from './ScreenExitButton.jsx';
 import { SidebarUserPanel } from './SidebarUserPanel';
 import { readSidebarPreference, writeSidebarPreference } from './sidebarPreference.js';
 import { WelcomeFlow } from './WelcomeFlow';
 import { completeWelcome, readWelcomeState } from './welcomeState.js';
+import { useScreenView } from './useScreenView.js';
 import { DailyBrief } from '../../features/daily-brief/DailyBrief.jsx';
 import { markDailyBriefShown } from '../../features/daily-brief/dailyBrief.js';
 import { useDailyBrief } from '../../features/daily-brief/useDailyBrief.js';
@@ -268,6 +270,7 @@ export default function AppShell() {
     enabled: t.dailyBrief && !welcome.open && !reminderNavigation(window.location.search)
   });
   const stageOpen = welcome.open || Boolean(brief);
+  const screen = useScreenView({ preference: t.fullscreenView, openAtStart: t.fullscreenOnOpen, ready: !stageOpen && !signOutState.signingOut, headingRef: pageHeading });
   // Karşılama ve günün özeti bütün kabuğu kaldırır; dönüşte Bilgin kendiliğinden açılmaz.
   useEffect(() => { if (stageOpen || signOutState.signingOut) { openIntent.current += 1; setAssistantOpen(false); setCmdOpen(false); } }, [stageOpen, signOutState.signingOut]);
 
@@ -518,14 +521,14 @@ export default function AppShell() {
     <TaskOrganizationFilterProvider assigneeId={view === 'veri' ? viewIntent?.assigneeId : undefined}>
     {stage}
     {(!stage || studioMounted || assistantLoaded) && (
-    <div className={`app sidebar-is-${sidebarPinned ? 'pinned' : 'unpinned'} sidebar-is-${sidebarCollapsed ? 'collapsed' : 'expanded'}${narrowSidebar ? ' sidebar-is-mobile' : ''}`} data-view={view} data-assistant={assistantPage ? 'sayfa' : assistantDocked ? 'yan' : undefined} hidden={Boolean(stage)}>
+    <div className={`app sidebar-is-${sidebarPinned ? 'pinned' : 'unpinned'} sidebar-is-${sidebarCollapsed ? 'collapsed' : 'expanded'}${narrowSidebar ? ' sidebar-is-mobile' : ''}${screen.focused ? ' is-focus-view' : ''}`} data-view={view} data-assistant={assistantPage ? 'sayfa' : assistantDocked ? 'yan' : undefined} hidden={Boolean(stage)}>
       {/* Kişi dizini bağlamı DOM düğümü üretmez: ızgara çocukları değişmez. */}
       <PeopleDirectoryProvider people={directoryPeople}>
       <ColumnOrderProvider stored={t.columnOrders} method={t.columnOrdering} onChange={changeColumnOrders}>
       {(!stage || assistantLoaded) && (
       <aside
         className="sidebar"
-        hidden={Boolean(stage) || (narrowSidebar && assistantPage)}
+        hidden={Boolean(stage) || screen.focused || (narrowSidebar && assistantPage)}
         data-keyboard-open={sidebarKeyboardOpen || (accountMenuOpen && !narrowSidebar)}
         onFocusCapture={(event) => {
           if (!narrowSidebar && sidebarOwns(event) && event.target.matches(':focus-visible')) setSidebarKeyboardOpen(true);
@@ -680,6 +683,7 @@ export default function AppShell() {
               showSidebarPin={!narrowSidebar}
               onToggleSidebarPin={toggleSidebarPin}
               signOutState={signOutState}
+              screen={screen}
             />
           </PopoversSuspended.Provider>
         </div>
@@ -688,9 +692,11 @@ export default function AppShell() {
 
       <div className="main" onPointerDownCapture={() => { if (narrowSidebar && sidebarKeyboardOpen) setSidebarKeyboardOpen(false); }}>
         {!stage && <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{studioAnnouncement}</div>}
+        {!stage && <div className="sr-only" role="status">{screen.announcement}</div>}
         {!stage && (
         <header className="topbar" ref={topbarRef}>
           <div className="topbar-emblem-clip"><HeptagonContour variant="masthead" /></div>
+          {screen.focused && <AppLogo size={20} />}
           <div className="topbar-copy">
             <h1 tabIndex={-1} ref={pageHeading} className="hero-title">{meta.title}</h1>
             {projectContextVisible ? (
@@ -704,8 +710,9 @@ export default function AppShell() {
                   </div>
                 </div>
               </div>
-            ) : <div className="sub">{meta.sub}</div>}
+            ) : <div className="sub">{screen.focused && projectPage ? 'Portföy · Tüm Projeler' : meta.sub}</div>}
           </div>
+          {screen.active && <ScreenExitButton label={screen.focused ? 'Görünümden çık' : undefined} onExit={screen.exit} />}
           <div className="topbar-actions">
             <NewTaskButton newTask={newTask} />
             <ScheduleRequestCenter onDetailChange={setNotificationDetail} key={currentUser?.employeeNo ?? currentUser?.id} onNavigate={navigate} />
@@ -725,6 +732,11 @@ export default function AppShell() {
           </div>
         </header>
         )}
+        {!stage && screen.refused && <div className="screen-notice" role="alert">
+          <span>Tarayıcınız tam ekrana geçmeye izin vermedi.</span>
+          <button type="button" onClick={() => screen.enter('odak')}>Odak görünümünü aç</button>
+          <button type="button" onClick={screen.dismiss}>Kapat</button>
+        </div>}
         {!stage && !assistantPage && isPlanView(view) && <PlanViewTabs focusActive={viewIntent?.focusPlan} active={view} onSelect={navigate} />}
         {!stage && <OldTasksNotice view={assistantPage ? null : view} />}
         {/* Sağlayıcı anahtar verilen içerik alanının DIŞINDADIR: çalışma alanı
@@ -739,7 +751,7 @@ export default function AppShell() {
                 inert={assistantPage ? '' : undefined} aria-hidden={assistantPage || undefined}>
                 {studioOpen && !stage && demoNotice}
                 <PopoversSuspended.Provider value={assistantPage || cmdOpen || !studioOpen || Boolean(stage)}>
-                  <ExecutiveReportPage active={studioOpen && !stage} onRunChange={setStudioRun} onRetainChange={setStudioRetained} studioView={t.studioView} />
+                  <ExecutiveReportPage active={studioOpen && !stage} onRunChange={setStudioRun} onRetainChange={setStudioRetained} studioView={t.studioView} progressLayout={t.studioProgress} reviewLayout={t.studioReview} />
                 </PopoversSuspended.Provider>
               </main>
             )}
@@ -791,6 +803,8 @@ export default function AppShell() {
           onOpenTask={openTask}
           onNewTask={newTask.available ? newTask.open : null}
           onSetTheme={(theme) => setTweak('theme', theme)}
+          screenActive={screen.active}
+          onToggleScreen={screen.active ? screen.exit : () => screen.enter()}
           onOpenAssistant={assistantEnabled && session?.dataMode === 'actual' ? openAssistant : null}
           tasks={tasks}
           oldTasks={oldTasks}

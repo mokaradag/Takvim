@@ -28,6 +28,7 @@ import {
   findStudioScrollContainer,
   formatRemaining,
   preflightStudioConfig,
+  recordGenerationStage,
   reconcileStudioComponents,
   sameStudioConfig,
   setStudioComponents,
@@ -46,7 +47,7 @@ import { StageActionSlot, StudioStepper } from './StudioFrame.jsx';
 import { REPORT_TYPE_COVER_LABELS } from './StudioVisuals.jsx';
 import { StudioDraft } from './StudioDraft.jsx';
 import { studioReportPlan } from './studioPlan.js';
-import { resolveStudioView } from '../../../reports/studioViews.js';
+import { resolveStudioProgressLayout, resolveStudioView } from '../../../reports/studioViews.js';
 import { useStudioRoom } from './useStudioRoom.js';
 import { StudioConfigure } from './StudioConfigure.jsx';
 import { StudioGenerating } from './StudioGenerating.jsx';
@@ -303,9 +304,10 @@ const NO_RUN = () => {};
 /**
  * `active`: sayfa görünür. Üretim sürerken sayfadan çıkılırsa Stüdyo bağlı kalır ve durumu `onRunChange` ile
  * (`running`, `ready`, `failed`) bildirir; sonuç görüldüğünde bildirim `null` olur. `studioView`: düzen tercihi
- * (`belge` ya da `atolye`); dar ekranda her zaman Belge kullanılır.
+ * (`belge` ya da `atolye`); dar ekranda her zaman Belge kullanılır. `progressLayout` hazırlanma, `reviewLayout` inceleme
+ * ekranının düzenidir (bkz. `features/reports/studioViews.js`).
  */
-export default function ExecutiveReportStudio({ active = true, onRunChange = NO_RUN, onRetainChange = NO_RUN, studioView }) {
+export default function ExecutiveReportStudio({ active = true, onRunChange = NO_RUN, onRetainChange = NO_RUN, studioView, progressLayout, reviewLayout }) {
   const { session, currentUser } = useAppState();
   const scope = useReportScopeKey();
   // Rızayı geri çekme işlemi kullanıcıya, yerel taslak ve seçenekler yetki kapsamına aittir.
@@ -314,10 +316,11 @@ export default function ExecutiveReportStudio({ active = true, onRunChange = NO_
   const owner = account === null ? null : JSON.stringify([account, scope]);
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
-  return <StudioSession key={owner ?? 'demo'} owner={owner} account={account} ownerRef={ownerRef} active={active} onRunChange={onRunChange} onRetainChange={onRetainChange} studioView={studioView} />;
+  return <StudioSession key={owner ?? 'demo'} owner={owner} account={account} ownerRef={ownerRef} active={active} onRunChange={onRunChange} onRetainChange={onRetainChange} studioView={studioView}
+    progressLayout={resolveStudioProgressLayout(progressLayout)} reviewLayout={reviewLayout} />;
 }
 
-function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetainChange, studioView }) {
+function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetainChange, studioView, progressLayout, reviewLayout }) {
   const rootRef = useRef(null);
   const [room, measureRoom] = useStudioRoom(rootRef);
   const outlineOverlay = room.includes('anahat-ustte');
@@ -1228,7 +1231,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     // Sunucuya gönderilen çözülmüş dönem ve saat üretim boyunca dondurulur; hafta sınırında kapak kaymaz.
     const { baslangic, bitis } = check.normalized.istek.donem;
     const submitted = { ...config, istek: { ...config.istek, donem: { baslangic, bitis } } };
-    setGeneration({ startedAt: performance.now(), stages: {}, error: null, config: submitted, now });
+    setGeneration({ startedAt: performance.now(), stages: {}, times: {}, error: null, config: submitted, now });
     setStage('olustur');
     announce('Rapor oluşturma başladı.');
     let acceptedId = null;
@@ -1241,10 +1244,11 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
         acceptedSourceNote.current = { draftId: id, note: submittedSources?.ekBilgi };
         rememberedGeneration = { owner, id, expiresAt: performance.now() + 60 * 60 * 1000 };
       },
-      onStage: ({ asama, durum }) => {
+      onStage: (stageEvent) => {
         // Evre yalnızca kendi üretiminin göstergesine yazılır; yerine yenisi başlayan üretiminki atılır.
         if (generationRef.current !== generationRun) return;
-        setGeneration((current) => current && ({ ...current, stages: { ...current.stages, [asama]: durum } }));
+        const at = performance.now();
+        setGeneration((current) => current && recordGenerationStage(current, stageEvent, at));
       }
     });
     if (request !== stageRequest.current || ownerRef.current !== owner) return;
@@ -2132,7 +2136,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
     <div className="ers-stage">
       {verifyingDraft && !generation && stage !== 'yapilandir' && <StudioLoading label="Taslak yetkisi doğrulanıyor" />}
       {drafting && <StudioDraft report={report} workshop={workshop} loading={loadingSaved} scopeMissing={!config.istek.kapsam?.kimlikler?.length}
-        stages={generation?.stages ?? null} onOpen={withdrawing ? null : openConfigurePanel} draftLabel={draftLabel}>
+        stages={generation?.stages ?? null} progress={stage === 'olustur' ? progressLayout : null} onOpen={withdrawing ? null : openConfigurePanel} draftLabel={draftLabel}>
         {stage === 'yapilandir' ? <StudioConfigure report={report} options={options.data} config={config} onChange={changeConfig}
           onPreset={applyPreset} onGenerate={generate} generateButton={generateButton} panelRef={configurePanelRef} panel={configurePanel} onPanel={setConfigurePanel} workshop={workshop}
           busy={withdrawing || !active} verifying={returningToDraft || Boolean(invalid?.pending)} now={now} hasDraft={Boolean(draft) && !invalid} dirtyConfig={dirtyConfig}
@@ -2140,7 +2144,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
           configurationDraftId={draft?.kimlik ?? (rememberedPlacement?.owner === owner ? rememberedPlacement.draftId : null)}
           onReloadStructure={() => setOptionsAttempt((attempt) => attempt + 1)}
           onResume={(event) => goTo('duzenle', event?.currentTarget)} />
-          : <StudioGenerating generation={generation} onCancel={cancelGeneration} config={generation?.config ?? config} />}
+          : <StudioGenerating generation={generation} onCancel={cancelGeneration} layout={progressLayout} />}
       </StudioDraft>}
       {(stage === 'duzenle' || (stage === 'yapilandir' && saveState.pending)) && !verifyingDraft && draft && doc && <div className="ers-stage-pane" hidden={stage !== 'duzenle'}><StudioLazyPanel load={loadStudioWorkspace}
         fallback={<StudioLoading label="Düzenleyici yükleniyor" />} errorTitle="Düzenleyici yüklenemedi" panelProps={{
@@ -2156,7 +2160,7 @@ function StudioSession({ owner, account, ownerRef, active, onRunChange, onRetain
           historySaveError: saveState.error && !saveState.saving,
           onNext: (event) => goTo('incele', event?.currentTarget), onConfigure: (event) => goTo('yapilandir', event?.currentTarget), announce, onKeepIssue: draft.incelemeEski ? undefined : setIssueKept
         }} /></div>}
-      {stage === 'incele' && !verifyingDraft && draft && doc && <StudioReview active={active} draft={draft} doc={invalid ? doc : draft.belge} readOnly={readOnly || Boolean(draft.incelemeEski)} invalid={invalid}
+      {stage === 'incele' && !verifyingDraft && draft && doc && <StudioReview layout={reviewLayout} active={active} draft={draft} doc={invalid ? doc : draft.belge} readOnly={readOnly || Boolean(draft.incelemeEski)} invalid={invalid}
         onReviewed={setReviewed} onApprove={approve} onKeepIssue={setIssueKept} onEdit={(event) => goTo('duzenle', event?.currentTarget)}
         onNext={availability.indir ? (event) => goTo('indir', event?.currentTarget) : null} />}
       {stage === 'indir' && draft && (availability.indir || (verifyingDraft && draft.durum === 'onaylandi')) && <div className="ers-stage-pane" hidden={verifyingDraft}>

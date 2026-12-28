@@ -625,7 +625,7 @@ body.reduce-motion .sidebar .nav-run.is-running svg { animation: none; }
    Kenar çubuğu gibi yerel bir koyu yüzey "ada"sıdır; içindeki denetimler
    (bildirim, yenileme, dışa aktarma, Bilgin) bu belirteçlerle okunur kalır.
    İçinde açılan açılır pencereler `.chrome-popover` ile tema yüzeyine döner. */
-.topbar {
+:where(.app:not(.is-focus-view)) .topbar {
   --bg-elev: color-mix(in oklab, white 9%, var(--topbar-bg));
   --bg-elev-2: color-mix(in oklab, white 12%, var(--topbar-bg));
   --bg-hover: color-mix(in oklab, white 17%, var(--topbar-bg));
@@ -639,8 +639,12 @@ body.reduce-motion .sidebar .nav-run.is-running svg { animation: none; }
   --text-dim: color-mix(in oklab, white 76%, var(--topbar-bg));
   --accent-ink: #fff;
   --focus-ring: #fff;
-  --topbar-motif-w: 116px;
   color-scheme: dark;
+}
+
+.topbar {
+  --topbar-motif-w: 116px;
+
   min-height: var(--topbar-h);
   padding: 6px 20px 6px calc(var(--topbar-motif-w) + 12px);
   display: flex;
@@ -1097,6 +1101,7 @@ body.no-emblem .topbar { --topbar-motif-w: 12px; }
 
 @media (max-width: 760px) {
   .topbar-copy { flex-basis: 6rem; }
+  .screen-exit :is(span, kbd) { display: none; }
   :is(.sidebar-is-expanded .sidebar, .sidebar-is-unpinned .sidebar:is(:hover, [data-keyboard-open="true"])) .sidebar-company-logo { display: block; }
 }
 
@@ -1192,7 +1197,74 @@ body:has(.sidebar-is-mobile .sidebar[data-keyboard-open="true"]) .persistence-st
 
 @media (prefers-reduced-motion: reduce) { .sidebar * { transition: none !important; } }
 
-/* Yüklenmemiş eski görev bildirimi: sayfanın üstünde sessiz tek satır. */
+/* ── Tam ekran ─────────────────────────────────────────────── */
+.screen-exit {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.screen-exit:hover { background: var(--bg-hover); }
+
+.screen-exit kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--text-muted);
+  font: 600 11px var(--font-mono);
+}
+
+.screen-exit + :is(.topbar-actions, .stage-company-logo) { margin-left: 0; }
+
+/* Odak görünümü: yalnızca sayfa kalır. Gizlenen denetimler bağlı kalır; çıkınca seçimler ve durum aynen durur. */
+.app.is-focus-view[data-view] { grid-template-columns: minmax(0, 1fr); }
+/* Görünmez ama yerinde kalır: çıkınca amblem ve pusula açılış hareketini yinelemez. */
+.app.is-focus-view > .sidebar { position: absolute; }
+
+:is(.app.is-focus-view > .sidebar, .is-focus-view > .main > .topbar .topbar-emblem-clip) { visibility: hidden; }
+
+.is-focus-view > .main > .topbar {
+  gap: 4px 10px;
+  min-height: 40px;
+  padding: 3px 12px 3px 16px;
+  border-color: var(--border);
+  background: var(--bg-elev);
+}
+
+.is-focus-view > .main > .topbar .topbar-actions { display: none; }
+
+.is-focus-view > .main > .topbar .topbar-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.is-focus-view > .main > .topbar .brand-mark + * {
+  padding: 0;
+  border: 0;
+}
+
+.is-focus-view > .main > .topbar .brand-mark-needle { animation: none; }
+
+.is-focus-view > .main > .topbar h1 {
+  flex: none;
+  font-size: 14px;
+}
+
+.screen-notice,
 .old-tasks-notice {
   display: flex;
   flex-wrap: wrap;
@@ -1203,9 +1275,9 @@ body:has(.sidebar-is-mobile .sidebar[data-keyboard-open="true"]) .persistence-st
   font-size: 12px;
 }
 
-.sidebar-is-mobile .old-tasks-notice { padding-inline: 10px; }
+.sidebar-is-mobile :is(.screen-notice, .old-tasks-notice) { padding-inline: 10px; }
 
-.old-tasks-notice button {
+:is(.screen-notice, .old-tasks-notice) button {
   min-height: 24px;
   padding: 0;
   border: 0;

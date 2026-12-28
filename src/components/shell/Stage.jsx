@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { HEPT_PATHS } from '../ui';
 import { AppLogo } from './AppLogo';
 import { CompanyLogo, useCompanyLogo } from './CompanyLogo.jsx';
+import { leaveBrowserFullscreen, useBrowserFullscreen } from '../../hooks/useBrowserFullscreen.js';
+import { ScreenExitButton } from './ScreenExitButton.jsx';
 
 /** Yedigenin hatları içten dışa: üç camgöbeği, ardından iki turuncu. */
 const RINGS = [1, 0, 2, 3, 4];
@@ -44,11 +46,13 @@ export function Stage({
   labelledBy, rings, backdrop = <StageHeptagon rings={rings} />, footer = null, onKeyDown, children, className = '', ...rest
 }) {
   const companyLogo = useCompanyLogo();
+  const fullscreen = useBrowserFullscreen();
   return (
     <div className={`stage theme-dark${className ? ` ${className}` : ''}`} onKeyDown={onKeyDown} {...rest}>
       {backdrop}
       <header className="stage-head">
         <span className="stage-brand"><AppLogo size={26} /> MERGEN Rota</span>
+        {fullscreen && <ScreenExitButton onExit={leaveBrowserFullscreen} />}
         <CompanyLogo className="stage-company-logo" {...companyLogo} />
       </header>
       <main className="stage-main" aria-labelledby={labelledBy}>{children}</main>

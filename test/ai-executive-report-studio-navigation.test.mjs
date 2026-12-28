@@ -2196,25 +2196,6 @@ test('kanıtı değişen onaylı taslak incelenebilir ve aşama tamamlanmış g�
   });
 });
 
-test('üretim canlı bölgesi yalnızca sunucunun başladığını bildirdiği ilk aşamayı duyurur', () => {
-  const config = defaultStudioConfig();
-  const generation = { startedAt: performance.now(), stages: {} };
-  const view = mountComponent(StudioGenerating, { config, generation });
-  const status = (output) => {
-    const { props } = findElement(output, (node) => node.props?.className === 'ers-generating-lede');
-    assert.equal(props.role, 'status');
-    assert.equal(props['aria-live'], 'polite');
-    return props.children;
-  };
-  try {
-    assert.equal(status(view.output), 'Sunucudan ilk durum bilgisi bekleniyor.');
-    assert.equal(status(view.render({ config, generation: { ...generation, stages: { yapilandirma: 'basladi' } } })), 'Rapor yapılandırması doğrulanıyor…');
-    assert.equal(status(view.render({ config, generation: { ...generation, stages: { yapilandirma: 'tamamlandi' } } })), 'Sonraki aşama bekleniyor.');
-  } finally {
-    view.unmount();
-  }
-});
-
 test('Görünür başlık kaldırıldığında açık Stüdyonun yöntem notu kayıt ve onayda güncellenir', async (t) => {
   await withStudioStack({}, async ({ deps }) => {
     const options = await loadStudioOptions({ deps });

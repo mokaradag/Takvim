@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react';
 import { STONE_SIDES, STONE_TONES, stoneFacets } from '../../../components/assistantStone.js';
 import { Icons } from '../../../components/icons';
-import { elapsedLabel, generationPhaseLabel, passedStepLabels } from './assistantPresentation.js';
+import { elapsedLabel } from '../../../lib/elapsed.js';
+import { generationPhaseLabel, passedStepLabels } from './assistantPresentation.js';
 
 /**
  * Yanıt hazırlanırken gösterilenler. Üç görünüm de yalnızca sunucunun bildirdiği evreleri kullanır: oran, kalan süre

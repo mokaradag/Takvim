@@ -396,6 +396,7 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
     };
     const key = (event) => {
       if (event.key !== 'Escape' || (!stateRef.current && !pendingShow.current)) return;
+      event.preventDefault();
       dismiss();
     };
     const touch = (event) => {
