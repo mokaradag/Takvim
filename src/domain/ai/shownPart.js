@@ -146,10 +146,14 @@ function scopeSentence(part, { groupBy, totalStated, locale }) {
   const tasks = leafOf(part.collection) === 'tasks';
   if (locale === 'en') {
     const tail = order ? `, ${order}` : '';
+    if (part.shown === 1 && !part.rest) return totalStated ? `Showing the first ${shown} record${tail}.`
+      : `Showing the first ${shown} of ${total} ${tasks ? 'matching ' : ''}${plural}${tail}.`;
     if (part.rest) return `Of ${total} ${plural}, the first ${shown} are listed separately${tail}; the remaining ${rest} share one row.`;
     return totalStated ? `The first ${shown} are listed below${tail}.` : `The first ${shown} of ${total} ${tasks ? 'matching ' : ''}${plural} are listed below${tail}.`;
   }
   const lead = order ? `${order} ` : '';
+  if (part.shown === 1 && !part.rest) return totalStated ? `Bu kayıtlardan ${lead}ilk ${shown} tanesi gösteriliyor.`
+    : `${tasks ? 'Bu ölçüte uyan' : 'Toplam'} ${total} ${records}, ${lead}ilk ${shown} tanesi gösteriliyor.`;
   if (part.rest) return `Toplam ${total} ${records}, ${lead}ilk ${shown} tanesi ayrı ayrı, kalan ${rest} tanesi tek satırda birlikte veriliyor.`;
   if (totalStated) return `Aşağıda ${lead}ilk ${shown} tanesi yer alıyor.`;
   return `${tasks ? 'Bu ölçüte uyan' : 'Toplam'} ${total} ${records}, ${lead}ilk ${shown} tanesi aşağıda.`;

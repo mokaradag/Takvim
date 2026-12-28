@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { DONUT_EMPHASIS, donutSegments, donutSlicePath } from '../../../../components/charts/donutGeometry.js';
 import { Tooltip } from '../../../../components/ui-extras';
 import { answerChartShare, answerChartValue } from '../../../../domain/ai/answerChart.js';
@@ -22,6 +22,7 @@ export function DonutChart({ spec, copy }) {
     const index = roving.keys.indexOf(key);
     return index < 0 ? null : index;
   };
+  const requestOwner = useRef(null);
   const [dismissed, setDismissed] = useState(false);
   const activeLegend = indexOf(hoveredLegend) ?? indexOf(focusedLegend);
   const active = activeLegend ?? indexOf(hoveredSlice);
@@ -38,7 +39,7 @@ export function DonutChart({ spec, copy }) {
   });
   return (
     <div className="assistant-chart-donut" onKeyDown={event => {
-      if (event.key !== 'Escape' || event.isComposing || dismissed || active === null) return;
+      if (event.key !== 'Escape' || event.isComposing || !requestOwner.current) return;
       event.preventDefault();
       setDismissed(true);
     }}>
@@ -46,7 +47,7 @@ export function DonutChart({ spec, copy }) {
         <path className="assistant-chart-ring-track" d={donutSlicePath(center, center, center, inner, -90, 270)} fillRule="evenodd" />
         <g className="assistant-chart-slices">
           {segments.map((segment) => (
-            <Tooltip key={roving.keys[segment.index]} asChild tipClass="answer-tip" disabled={dismissed || activeLegend !== null} {...tip(segment.index)}>
+            <Tooltip key={roving.keys[segment.index]} asChild requestOwner={requestOwner} tipClass="answer-tip" disabled={dismissed || activeLegend !== null} {...tip(segment.index)}>
               <path
                 className={`assistant-chart-slice ${toneClass(tones[segment.index])}${active === segment.index ? ' is-active' : ''}`}
                 d={donutSlicePath(center, center, center, !pie && active === segment.index ? inner - DONUT_EMPHASIS : inner, segment.startAngle, segment.endAngle)}
@@ -68,7 +69,7 @@ export function DonutChart({ spec, copy }) {
           const share = total > 0 ? answerChartShare(item.value / total, spec.locale) : '—';
           return (
             <li key={roving.keys[index]}>
-              <Tooltip asChild tipClass="answer-tip" disabled={dismissed || activeLegend !== index} {...tip(index)}
+              <Tooltip asChild requestOwner={requestOwner} tipClass="answer-tip" disabled={dismissed || activeLegend !== index} {...tip(index)}
                 onFocusOwnershipChange={(owned) => {
                   if (owned) { setHoveredLegend(null); setDismissed(false); }
                   const key = roving.keys[index];

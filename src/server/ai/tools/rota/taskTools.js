@@ -596,11 +596,11 @@ export function distinguishLabels(values, label, key, aliases = new Map(), kind 
     const id = identity(row);
     let index = numbers.get(id) || ++scope.next;
     const room = limit - prefix(row).length;
-    let alias = suffixedText(row[label], ' · ' + index, room, kind === 'task');
+    let alias = suffixedText(row[label], ' · ' + index, room);
     let normalized = name(row, alias);
     while (owners.has(normalized) ? owners.get(normalized) !== id : counts.has(normalized)) {
       index = ++scope.next;
-      alias = suffixedText(row[label], ' · ' + index, room, kind === 'task');
+      alias = suffixedText(row[label], ' · ' + index, room);
       normalized = name(row, alias);
     }
     numbers.set(id, index);
@@ -723,10 +723,11 @@ const taskAnalytics = {
           }
         }
       }
+      const other = byKey.size > limit ? { key: 'other', label: `Diğer ${byKey.size - limit + 1} grup` } : null;
       if (ORGANIZATION_GROUP_BY.includes(groupBy) || (groupBy === 'assignee' && (call.rowOrder || call.labelAliases)) || groupBy === 'project') {
         const aliases = call.labelAliases || new Map();
-        if (groupBy === 'project' && !call.rowOrder && byKey.size > limit) {
-          distinguishLabels([{ key: 'other', label: `Diğer ${byKey.size - limit + 1} grup` }], 'label', 'key', aliases, groupBy, 160);
+        if (groupBy === 'project' && !call.rowOrder && other) {
+          distinguishLabels([other], 'label', 'key', aliases, groupBy, 160);
         }
         distinguishLabels(byKey.values(), 'label', 'key', aliases, groupBy, 160);
       }
@@ -739,15 +740,15 @@ const taskAnalytics = {
       // satırına katılmaz (örtüşen sayıların toplamı yanlıştır). Kesiklik `groupCount`, `complete` ve `truncated` ile bildirilir.
       // Sıralama isteğinin satırları da toplanmaz: “diğer” satırı bir kayıt değildir ve sıraya girmez.
       const separate = groupBy === 'assignee' || ORGANIZATION_GROUP_BY.includes(groupBy) || ordering.order !== null;
-      const visibleGroupLimit = ordered.length > limit && !separate ? Math.max(0, limit - 1) : limit;
+      const visibleGroupLimit = other && !separate ? Math.max(0, limit - 1) : limit;
       groups = ordered.slice(0, visibleGroupLimit);
       groupMembers = groups.map((group) => members.get(group) || {});
       if (ordering.order && !(teamOrganization && roster?.truncated)) groupOrder = { rowOrder: ordering.order, ...ordering.boundary(groups, 'groups') };
-      if (ordered.length > visibleGroupLimit && !separate) {
+      if (other && !separate) {
         const rest = ordered.slice(visibleGroupLimit).reduce((sum, group) => ({
           count: sum.count + group.count, open: sum.open + group.open, overdue: sum.overdue + group.overdue, done: sum.done + group.done
         }), { count: 0, open: 0, overdue: 0, done: 0 });
-        groups.push({ key: 'other', label: `Diğer ${ordered.length - visibleGroupLimit} grup`, ...rest });
+        groups.push({ ...other, ...rest });
         const restMembers = {};
         for (const group of ordered.slice(visibleGroupLimit)) for (const [metric, list] of Object.entries(members.get(group) || {})) (restMembers[metric] ||= []).push(...list);
         groupMembers.push(restMembers);

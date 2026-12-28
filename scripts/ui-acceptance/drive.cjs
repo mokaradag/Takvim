@@ -196,16 +196,25 @@ function scriptedQuestions() {
       // Aşama H: `includeText` (tur sıraları) yalnızca o turda "Notlar ve iletiler" anahtarını açar; rıza gönderimden sonra kendiliğinden kapanır.
       try {
         const include = (conversation.includeText || []).includes(turnIndex);
-        if (include) {
-          await page.getByRole('button', { name: /^Yanıt seçenekleri/ }).click();
+        const checkConsent = async enable => {
+          const options = page.getByRole('button', { name: /^Yanıt seçenekleri/ });
+          await options.click();
           const consent = page.getByRole('menuitemcheckbox', { name: 'Notlar ve iletiler', exact: true });
-          if (!(await consent.isVisible())) throw new Error('Rota verisi kapalı veya Rota kaynağı seçili değil, not rızası önkoşulu sağlanmadı');
-          if (await consent.getAttribute('aria-checked') !== 'false') throw new Error('Tur başında metin rızası açık');
-          await consent.click();
-          if (await consent.getAttribute('aria-checked') !== String(include)) throw new Error('Metin rızası beklenen durumda değil');
-          await consent.press('Escape');
-        }
+          try {
+            if (!(await consent.isVisible())) throw new Error('Rota verisi kapalı veya Rota kaynağı seçili değil, not rızası önkoşulu sağlanmadı');
+            if (await consent.getAttribute('aria-checked') !== 'false') throw new Error(enable ? 'Tur başında metin rızası açık' : 'Gönderimden sonra metin rızası kapanmadı');
+            if (enable) {
+              await consent.click();
+              if (await consent.getAttribute('aria-checked') !== 'true') throw new Error('Metin rızası açılamadı');
+            }
+          } finally {
+            if (await consent.isVisible()) await consent.press('Escape');
+            else await options.click();
+          }
+        };
+        if (include) await checkConsent(true);
         rendered = await ask(page, text);
+        if (include) await checkConsent(false);
       } catch (error) { rendered = { status: 'driver-error', error: String(error.message).slice(0, 200) }; }
       const ms = Date.now() - started;
       const calls = lines(CALLS).slice(callsBefore).map((line) => JSON.parse(line));

@@ -597,7 +597,7 @@ export default function AppShell() {
             <span className="cmd-trigger-label">{assistantEnabled ? 'Ara' : 'Ara veya komut çalıştır'}</span>
             <span className="kbd" aria-hidden="true">Ctrl K</span>
           </button>
-          <PopoversSuspended.Provider value={cmdOpen || Boolean(stage) || Boolean(selectedTask && !taskDocked)}>
+          <PopoversSuspended.Provider value={cmdOpen || Boolean(stage) || newTask.projectDialogOpen || Boolean(selectedTask && !taskDocked)}>
             {assistantEnabled && (
               <AssistantShell
                 key={`bilgin:${assistantUser}`}

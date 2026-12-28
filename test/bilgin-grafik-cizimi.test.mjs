@@ -385,3 +385,19 @@ test('Halkada ve pastada yalnız ilk Escape etkin ipucuna aittir', async t => {
     }
   }
 });
+
+test('Kaydırmayla kapatılan halka ve pasta ipucu odağı korur, Escape tuşunu bırakır', async t => {
+  for (const type of ['donut', 'pie']) {
+    const host = draw(t, { ...base, type, items: [{ label: 'A', value: 3 }, { label: 'B', value: 1 }] });
+    const hedef = host.querySelector('.assistant-chart-legend-item');
+    act(() => hedef.focus());
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 120)); });
+    assert.ok(document.querySelector('.answer-tip'));
+    act(() => window.dispatchEvent(new window.Event('scroll')));
+    assert.equal(document.querySelector('.answer-tip'), null);
+    assert.equal(document.activeElement, hedef);
+    const escape = new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    act(() => hedef.dispatchEvent(escape));
+    assert.equal(escape.defaultPrevented, false);
+  }
+});

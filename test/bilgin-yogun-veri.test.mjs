@@ -749,3 +749,76 @@ test('Sıkıştırılmış satırlar ortak sayfayı doldurunca eski ileti kendi 
   assert.equal(single.deferredMessages.size, 0);
   assert.ok(single.authorizationByMessage.get(ids[0]).every(item => !item.unverifiable && item.parsedPayload.data.metin === data.metin));
 });
+
+for (const ters of [false, true]) test(`Kesin dağılım ve kapsam aynı görevlerin görünen satırlarıyla tutarlıdır (ters sıra: ${ters})`, async () => {
+  const { consistentGroupMeasures } = await import('../src/server/ai/assistant/groundedAnswer.js');
+  const oku = (id, tool, metrics, data, args = {}, complete = true) => ({
+    request: { operation: 'list', metrics, population: { tool } }, verdict: { citedIds: [id] },
+    entries: [{ id, tool, args, payload: { complete, truncated: !complete, totalCount: 40, data } }]
+  });
+  const satir = taskId => ({ taskId, title: 'Gerçek ad', status: 'in_progress', priority: 'high', progressPercent: 50 });
+  const listele = (rows, args) => oku('R1', TASK_SEARCH, ['task.status', 'task.priority', 'task.progressPercent'], { tasks: rows }, args);
+  const a = satir('a');
+  const b = satir('b');
+  const ilk = listele([a, b]);
+  const denetle = (son, once = ilk, yetki) => consistentGroupMeasures(ters ? [son, once] : [once, son], BUGUN, yetki);
+  const ozet = todo => oku('R2', 'rota_task_analytics', ['tasks.total', 'tasks.open', 'tasks.todo'], { totals: { open: 2, todo } });
+  assert.ok(denetle(ozet(0)));
+  assert.ok(denetle(ozet(undefined)));
+  assert.equal(denetle(ozet(2)), false);
+  const dagilim = (n, tam = true) => oku('R2', 'rota_task_analytics', ['tasks.total'], {
+    groupCount: 2, groups: [{ key: 'low', count: 40 - n }, ...(n ? [{ key: 'high', count: n }] : [])]
+  }, { groupBy: 'priority' }, tam);
+  assert.ok(denetle(dagilim(2)));
+  assert.ok(denetle(dagilim(1), listele([a, a])));
+  assert.equal(denetle(dagilim(1)), false);
+  const eksik = dagilim(0, false);
+  assert.ok(denetle(eksik));
+  const tam = dagilim(0);
+  tam.entries[0].payload.data.groupCount = 1;
+  assert.equal(denetle(tam), false);
+  assert.ok(denetle(tam, listele([a], { assignee: 'me' })));
+  const okuTek = degisim => oku('R2', TASK_SEARCH, ['task.progressPercent'], { tasks: [{ ...a, ...degisim }] });
+  assert.equal(denetle(okuTek({ title: 'Yeni ad' })), false);
+  const diger = okuTek({ title: 'Görünmeyen ad' });
+  diger.verdict.presentation = { facts: [{ evidenceId: 'R2', fact: { field: 'totalCount' } }] };
+  assert.ok(denetle(diger));
+  const ad = name => ({ projectId: 'p', name });
+  assert.equal(denetle(okuTek({ project: ad('Yeni') }), listele([{ ...a, project: ad('Eski') }])), false);
+  const proje = (id, name) => oku(id, 'rota_portfolio_summary', ['tasks.open'], { projects: [{ projectId: 'p', name }] });
+  assert.equal(denetle(proje('R2', 'Yeni'), proje('R1', 'Eski')), false);
+  const taskReferences = Array.from({ length: 40 }, (_, i) => ({ taskId: [a.taskId, b.taskId][i] ?? String(i), projectId: 'p' }));
+  const kanit = (id, epoch) => ({ id, authorizationEpoch: id, taskReferences,
+    scopedAuthorization: { version: 1, epoch, projectIds: ['p'], taskIds: null } });
+  const yetki = [kanit('R1', 'ortak'), kanit('R2', 'ortak')];
+  const degisti = okuTek({ progressPercent: 33 });
+  assert.ok(denetle(okuTek({}), ilk, yetki));
+  assert.equal(denetle(degisti, ilk, yetki), false);
+  assert.equal(denetle(ozet(2), ilk, yetki), false);
+  assert.ok(denetle(degisti, ilk, [yetki[0], kanit('R2', 'farklı')]));
+  assert.ok(denetle(degisti, ilk, [yetki[0], { ...yetki[1], scopedAuthorization: null }]));
+  assert.ok(denetle(degisti, ilk, [yetki[0], { ...yetki[1], taskReferences: taskReferences.with(5, { taskId: 'farklı', projectId: 'p' }) }]));
+});
+
+test('Yalnız ayırıcıya yer açmak proje ve kişi listesini kesmez, kaynak kırpması korunur', async () => {
+  const { distinguishLabels } = await import('../src/server/ai/tools/rota/taskTools.js');
+  const { trackResultText, dataText } = await import('../src/server/ai/tools/toolResultText.js');
+  for (const [kind, limit] of [['project', 160], ['assignee', 120]]) for (const uzun of [true, false]) {
+    const sonuc = await trackResultText(() => {
+      const rows = [1, 2].map(id => ({ id, name: dataText('A'.repeat(limit + (uzun ? 2 : -2)), limit) }));
+      distinguishLabels(rows, 'name', 'id', new Map(), kind, limit);
+      assert.notEqual(rows[0].name, rows[1].name);
+      return { data: { rows }, complete: true, truncated: false };
+    });
+    assert.deepEqual([sonuc.complete, sonuc.truncated], [!uzun, uzun]);
+  }
+});
+
+test('Tek satırlık kısmi liste okuru aşağıdaki bir kayda göndermez', () => {
+  for (const locale of ['tr', 'en']) for (const totalStated of [true, false]) {
+    const metin = shownPartSentence({ collection: 'data.tasks', shown: 1, total: 75 }, { locale, totalStated });
+    assert.doesNotMatch(metin, /aşağı|below/iu);
+    assert.match(metin, /1/);
+    if (!totalStated) assert.match(metin, /75/);
+  }
+});

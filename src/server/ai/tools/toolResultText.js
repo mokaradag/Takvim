@@ -23,11 +23,12 @@ export function dataText(value, maxChars = 200) {
   return text;
 }
 
-export function suffixedText(value, suffix, maxChars, presentationOnly = false) {
+export function suffixedText(value, suffix, maxChars) {
   const base = dataText(value, maxChars - suffix.length);
   const text = base + suffix;
   const clipped = clipping.getStore();
-  if (clipped?.has(value) || (!presentationOnly && clipped?.has(base))) clipped.add(text);
+  // Ayırıcıya yer açmak yalnızca sunumdur. Kaynağın kendi kırpma işareti korunur.
+  if (clipped && (clipped.has(value) || value.length > maxChars)) clipped.add(text);
   return text;
 }
 

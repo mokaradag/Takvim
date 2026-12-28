@@ -30,7 +30,7 @@ export const TooltipRow = ({ label, late, children }) => (
  * bilgi klavye kullanıcısına hiç açılmıyordu. Her ipucunu sekme durağı yapmak
  * ise klavye gezinmesini bozardı; bu yüzden davranış açıkça seçilir.
  */
-export function Tooltip({ children, content, icon, title, delay = 90, asChild = false, wrapperStyle, accent, focusable = false, ariaLabel, disabled = false, onFocusOwnershipChange, tipClass = '' }) {
+export function Tooltip({ children, content, icon, title, delay = 90, asChild = false, wrapperStyle, accent, focusable = false, ariaLabel, disabled = false, onFocusOwnershipChange, requestOwner, tipClass = '' }) {
   const [show, setShow] = useSx(false);
   const [hovered, setHovered] = useSx(false);
   // Odak hedefi ile kalıcı ipucu sahipliği ayrıdır; fare odağı yalnızca hover kullanır.
@@ -98,14 +98,19 @@ export function Tooltip({ children, content, icon, title, delay = 90, asChild = 
   // Devre dışıyken niyet korunur; odak sahibi ayrılınca süren fare teması yeniden açılır.
   useEx(() => {
     if (requested) {
+      if (requestOwner) requestOwner.current = tooltipId;
       pending.current = true;
       timer.current = setTimeout(() => { pending.current = false; setShow(true); }, delay);
     } else {
       setShow(false);
       setPos(p => ({ ...p, ready: false }));
     }
-    return () => { clearTimeout(timer.current); pending.current = false; };
-  }, [requested, delay]);
+    return () => {
+      clearTimeout(timer.current);
+      pending.current = false;
+      if (requestOwner?.current === tooltipId) requestOwner.current = null;
+    };
+  }, [requested, delay, requestOwner, tooltipId]);
 
   useEx(() => {
     if (!visible || !tipRef.current) return;

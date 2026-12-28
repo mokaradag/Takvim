@@ -39,8 +39,8 @@ export const ROTA_ASSISTANT_PANEL_ID = 'rota-assistant-panel';
 
 const HELD_DRAFT_NOTICE = Object.freeze({
   tone: 'muted',
-  title: 'Gönderilemeyen ileti',
-  message: 'Önceki iletiniz gönderilemedi. Yazdığınız taslak korunarak iletiyi geri alabilirsiniz.',
+  title: 'Geri alınabilir metin',
+  message: 'Korunan metni yazma alanına geri alabilirsiniz.',
   action: null
 });
 

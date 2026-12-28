@@ -955,6 +955,11 @@ export function createAssistantController({
 
     update((state_) => {
       const mutated = (id) => (listMutations.get(id) || 0) > startedVersion;
+      // Yalnız kesinleşmiş yokluk taslağı serbest bırakır. Eski imleç köprüsü tam tarama değildir.
+      const releasedKeys = (seen, complete) => complete ? [...viewKeys]
+        .filter(([id]) => !seen.has(id) && !mutated(id) && id !== state_.active?.id
+          && !state_.running[id] && !state_.reconciling[id] && !state_.deleting[id])
+        .map(([, key]) => key) : [];
       if (more && scanCursor) {
         const merged = new Map(
           state_.list.items
@@ -967,6 +972,7 @@ export function createAssistantController({
           ...state_,
           ...(!nextScanCursor && { unread: Object.fromEntries(Object.entries(state_.unread).filter(([id]) => merged.has(id) || mutated(id))) }),
           list: {
+            releasedKeys: releasedKeys(merged, !nextScanCursor),
             items: sortConversations([...merged.values()]),
             nextCursor: nextScanCursor,
             scanCursor: nextScanCursor,
@@ -1005,11 +1011,7 @@ export function createAssistantController({
           unread: Object.fromEntries(Object.entries(state_.unread).filter(([id]) => seen.has(id) || mutated(id)))
         }),
         list: {
-          // Yalnız baştan sona başarılı tek okumada kaybolan, işlem görmeyen konuşmalar.
-          releasedKeys: !more && !initialScan && !head.nextCursor ? [...viewKeys]
-            .filter(([id]) => !seen.has(id) && !mutated(id) && id !== state_.active?.id
-              && !state_.running[id] && !state_.reconciling[id] && !state_.deleting[id])
-            .map(([, key]) => key) : [],
+          releasedKeys: releasedKeys(seen, !more && !initialScan && !head.nextCursor),
           items: sortConversations(merged),
           nextCursor: more ? older?.nextCursor ?? null : initialScan || head.nextCursor,
           scanCursor: more ? null : initialScan,

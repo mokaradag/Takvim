@@ -3430,7 +3430,7 @@ test('gerçek kaynak olmayan atıf görünümü bağlantının içinde düz meti
   assert.equal(renderInline([link], 'i', new Set(['R1']))[0].type, 'span');
 });
 
-test('Başka sekmede silinen taslak yalnız tam yenilemeyle ayrılır', async () => {
+for (const sayfali of [false, true]) test(`Başka sekmede silinen taslak yalnız tam yenilemeyle ayrılır (çok sayfalı: ${sayfali})`, async () => {
   const { controller, api } = await readyController();
   api.listAssistantConversationsRequest = async () => ({ ok: true, conversations: [{ id: CONVERSATION_A, title: 'A' }, { id: CONVERSATION_B, title: 'B' }], nextCursor: null });
   await controller.refreshList();
@@ -3440,13 +3440,36 @@ test('Başka sekmede silinen taslak yalnız tam yenilemeyle ayrılır', async ()
   composer().onChange('A sorusu'); panel.render();
   await controller.openConversation(CONVERSATION_B); panel.render();
   composer().onChange('B sorusu'); panel.render();
-  for (const nextCursor of ['sonraki', null]) {
-    api.listAssistantConversationsRequest = async () => ({ ok: true, conversations: [{ id: CONVERSATION_B, title: 'B' }], nextCursor });
+  const kalan = [{ id: CONVERSATION_B, title: 'B' }, ...Array.from({ length: 30 }, (_, i) => ({ id: String(i), title: String(i) }))];
+  if (sayfali) {
+    let son = { ok: false, code: 'NETWORK_ERROR' };
+    api.listAssistantConversationsRequest = async ({ cursor }) => cursor ? son
+      : { ok: true, conversations: kalan.slice(0, 30), nextCursor: 'eski', scanCursor: 'tara' };
+    await controller.refreshList(); panel.render();
+    await controller.loadMore(); panel.render();
+    assert.deepEqual(controller.getState().list.releasedKeys, []);
+    son = { ok: true, conversations: [kalan.at(-1)], nextCursor: 'devam' };
+    await controller.loadMore(); panel.render();
+    assert.deepEqual(controller.getState().list.releasedKeys, []);
+    son = { ok: true, conversations: [{ id: CONVERSATION_A, title: 'A' }], nextCursor: null };
+    await controller.loadMore(); panel.render();
+    assert.deepEqual(controller.getState().list.releasedKeys, []);
+    assert.equal(controller.getState().list.items.length, 32);
+    await controller.refreshList(); panel.render();
+    son = { ok: true, conversations: [kalan.at(-1)], nextCursor: null };
+    await controller.loadMore(); panel.render(); panel.render();
+    assert.equal(controller.getState().list.items.length, 31);
+    assert.deepEqual(controller.getState().list.releasedKeys, [CONVERSATION_A]);
+    assert.equal(composer().value, 'B sorusu');
+  } else for (const nextCursor of ['sonraki', null]) {
+    api.listAssistantConversationsRequest = async () => ({ ok: true, conversations: [kalan[0]], nextCursor });
     await controller.refreshList(); panel.render(); panel.render();
     assert.equal(composer().value, 'B sorusu');
     assert.deepEqual(controller.getState().list.releasedKeys, nextCursor ? [] : [CONVERSATION_A]);
   }
   findElement(panel.output, node => node.props?.title === 'Yeni konuşma').props.onClick(); panel.render();
+  const bildirim = findElement(panel.output, node => node.props?.notice?.title === 'Geri alınabilir metin');
+  assert.equal(bildirim?.props.notice.message, 'Korunan metni yazma alanına geri alabilirsiniz.');
   findElement(panel.output, node => node.props?.children === 'İletiyi geri al').props.onClick(); panel.render();
   assert.equal(composer().value, 'A sorusu');
   assert.equal(api.turns.length, 0);

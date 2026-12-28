@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 // JSX modüllerini yükleyen ortak sınama düzeni.
-import './helpers/clientComponentHarness.mjs';
+import { findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 
 // Bilgin'in görsel kimliği (yedi yüzlü taş, karşılama) ve uygulama
 // amblemi (kutusuz pusula) için sunum sözleşmesi. Yalnız kaynak ve stil
@@ -24,6 +24,14 @@ const globals = read('src/app/globals.css');
 const favicon = read('src/lib/appFavicon.js');
 
 test('Bilgin işareti kurumsal yedigenin yedi yüzüdür; tek yüzü turuncudur ve çizim ekran okuyucuya kapalıdır', async () => {
+  const { AssistantMark } = await import('../src/components/AssistantMark.jsx');
+  for (const size of [20, 48]) {
+    const view = mountComponent(AssistantMark, { size });
+    const faces = findElement(view.output, node => node.props?.className === 'assistant-mark-spin').props.children;
+    assert.equal(faces.length, 7);
+    assert.equal(faces.filter(face => face.props.className.split(' ').includes('is-node')).length, 1);
+    view.unmount();
+  }
   const { STONE_SIDES, stoneFacets } = await import('../src/components/assistantStone.js');
   assert.equal(STONE_SIDES, 7);
   const ayarlar = [...mark.matchAll(/const (?:SMALL|LARGE) = \{ facets: stoneFacets\(\{ outer: ([\d.]+), inner: ([\d.]+), gap: ([\d.]+), corner: ([\d.]+), node: ([\d.]+) \}/g)];
@@ -41,9 +49,13 @@ test('Bilgin işareti kurumsal yedigenin yedi yüzüdür; tek yüzü turuncudur 
       assert.ok(Math.abs(Math.hypot(...way) - 1) < .02);
     }
   }
+  assert.match(components, /--mark-node:\s*var\(--stone-node\)/);
+  for (const [theme, color] of [['dark', '#ff6b3a'], ['light', '#ee4a12']]) {
+    const rules = globals.split('.theme-' + theme + ',').slice(1).map(rule => rule.split('}')[0]);
+    assert.ok(rules.some(rule => rule.includes('--stone-node: ' + color)), theme);
+  }
   assert.match(components, /\.assistant-mark-facet\.is-node :is\(path, circle\) \{ fill: var\(--mark-node\); \}/);
   assert.match(mark, /aria-hidden="true"\s+focusable="false"/);
-  assert.match(mark, /`assistant-mark-facet\$\{index \? '' : ' is-node'\}`/);
   // Çizim sabit yollardan oluşur; dışarıdan HTML veya SVG enjekte edilmez.
   assert.doesNotMatch(mark + assistant + thread, /dangerouslySetInnerHTML/);
 });
