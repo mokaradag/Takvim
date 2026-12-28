@@ -242,7 +242,7 @@ export function claimCategory(claim, names = new Set()) {
     const comma = claim.after.indexOf(',');
     if (comma === phrase.length && taskQualifiers(claim).length && TASK_NOUN.test(taskPhrase(claim.after.slice(comma + 1)))) return 'taskCount';
   }
-  if (value != null && /(?:tamamlanmış görevden dönen|completed tasks, the)\s*$/iu.test(claim.before)
+  if (value != null && /(?:tamamlanmış görevden(?: dönen|, [^.!?\d\n]{1,120})?|completed tasks, the)\s*$/iu.test(claim.before)
     && /^\s*(?:tanesi|returned)/iu.test(claim.after)) return 'taskCount';
   if (value != null && /(?:açık|gecikmiş|tamamlanmış|yapılacak|devam eden)\s+$/iu.test(claim.before) && /^['’]?[a-zçğıöşü]*\s/iu.test(claim.after) && TASK_NOUN.test(` ${claim.before.slice(-30)}`)) return 'taskCount';
   if (value != null && /(?:görevin|görevden|görev arasında|kilometre taşından|kilometre taşının)\s+$/iu.test(claim.before)) return 'taskCount';

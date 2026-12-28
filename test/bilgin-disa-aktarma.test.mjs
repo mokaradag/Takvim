@@ -150,7 +150,9 @@ test('PDF için açık temalı kopya bir kez yazdırılır ve yazdırma bitince 
   assert.equal(kopya.querySelector('h1').textContent, 'Öncelikli işlerim');
   assert.ok(kopya.querySelector('.assistant-chart'), 'grafik çizimiyle basılır');
   assert.match(kopya.querySelector('.rota-assistant-sources').textContent, /Görev listesi/);
-  await act(() => new Promise((resolve) => { setTimeout(resolve, 80); }));
+  await act(() => new Promise(resolve => requestAnimationFrame(resolve)));
+  assert.equal(kayit.yazdir, 0);
+  await act(() => new Promise(resolve => requestAnimationFrame(resolve)));
   assert.equal(kayit.yazdir, 1);
   assert.equal(document.title, 'Bilgin_Öncelikli_işlerim');
   act(() => { window.dispatchEvent(new window.Event('afterprint')); });
@@ -276,4 +278,18 @@ test('Arama metni gün biçiminde yazılsa da tarih gibi çevrilmez', async () =
   const { evidenceValue } = await import('../src/features/ai/assistant/assistantPresentation.js');
   assert.equal(evidenceValue('2026-12-26', 'Metin'), '2026-12-26');
   assert.match(evidenceValue('2026-12-26', 'Termin'), /26 Ara 2026/);
+});
+
+test('Yerel dosyanın adresi indirme tıklamasından sonra beş saniye korunur', async t => {
+  const { downloadFile } = await import('../src/lib/downloadFile.js');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const release = t.mock.method(URL, 'revokeObjectURL', () => {});
+  const clickLink = t.mock.method(window.HTMLAnchorElement.prototype, 'click', () => {});
+  downloadFile('içerik', 'örnek.txt', 'text/plain');
+  assert.equal(clickLink.mock.callCount(), 1);
+  t.mock.timers.tick(4999);
+  assert.equal(release.mock.callCount(), 0);
+  t.mock.timers.tick(1);
+  assert.equal(release.mock.callCount(), 1);
+  assert.equal(release.mock.calls[0].arguments[0], clickLink.mock.calls[0].this.href);
 });

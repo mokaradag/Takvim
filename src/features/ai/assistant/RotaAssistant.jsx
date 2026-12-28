@@ -707,6 +707,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
             )}
           </div>
         </header>
+        <PopoversSuspended.Provider value={suspended || yielding}>
         {picker && ready && !historyColumn && (
           <AnchoredPopover anchor={picker} label="Geçmiş konuşmalar" className="rota-assistant-picker" onClose={() => setPicker(null)} restoreFocusRef={pickerRef}>
             {history(pickConversation)}
@@ -746,9 +747,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
               <button type="button" className="btn ghost sm" onClick={() => setHeldDraft(null)}>Kapat</button>
             </Notice>
           )}
-          <PopoversSuspended.Provider value={suspended || yielding}>
-            <EvidenceCardActionsContext.Provider value={cardActions}>{body}</EvidenceCardActionsContext.Provider>
-          </PopoversSuspended.Provider>
+          <EvidenceCardActionsContext.Provider value={cardActions}>{body}</EvidenceCardActionsContext.Provider>
           {copyDraft && (
             <label ref={composerRef} className="rota-assistant-composer">Taslağınızı kopyalayabilirsiniz.
               <span className="rota-assistant-composer-box">
@@ -791,6 +790,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
           />
         )}
         {landing && <AssistantQuestions {...welcomeProps} />}
+        </PopoversSuspended.Provider>
       </div>
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
     </div>

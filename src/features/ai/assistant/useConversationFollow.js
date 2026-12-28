@@ -27,7 +27,7 @@ function scrollsWithin(target, node) {
  * alt kenara dönünce, "En yeni" ile ya da yeni bir yanıt istenince sürer. Yukarı yönelim (tekerlek, dokunma, klavye)
  * konum değişmeden de izlemeyi durdurur: akan her satırın yenilediği kayma, okurun hareketini yutardı.
  */
-export function useConversationFollow({ conversationKey, turnCount, growth, waiting, reducedMotion = false }) {
+export function useConversationFollow({ conversationKey, turnCount, hasNotice, growth, waiting, reducedMotion = false }) {
   const scrollRef = useRef(null);
   const placeRef = useRef({ following: true, top: 0, held: false, gliding: false });
   const touchRef = useRef(0);
@@ -68,7 +68,7 @@ export function useConversationFollow({ conversationKey, turnCount, growth, wait
     toEnd();
   }, [conversationKey, turnCount, waiting, setFollow, toEnd]);
 
-  useEffect(() => { keepUp(); }, [growth, keepUp]);
+  useEffect(() => { keepUp(); }, [growth, hasNotice, keepUp]);
 
   // Metin değişmeden de boy değişir: çizilen grafik, açılan künye, daralan pencere, büyüyen yazma alanı.
   useEffect(() => {
@@ -81,7 +81,7 @@ export function useConversationFollow({ conversationKey, turnCount, growth, wait
     observer.observe(node);
     for (const turn of node.children) observer.observe(turn);
     return () => observer.disconnect();
-  }, [conversationKey, turnCount, keepUp, setFollow]);
+  }, [conversationKey, turnCount, hasNotice, keepUp, setFollow]);
 
   const onScroll = (event) => {
     const node = event.currentTarget;

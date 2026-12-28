@@ -642,7 +642,10 @@ test('metin süzgeçli kalabalık liste tek görev seçimine dönüşmez; kesin 
   const answer = doneOf(await sendTurn({ turnId: randomUUID(), mode: 'deep', message: 'Başlığında Okuma görevi geçen tüm görevleri listele.' })).assistantMessage;
   assert.equal(answer.finishReason, 'stop');
   assert.doesNotMatch(answer.content, /Hangi adayı/);
-  assert.match(answer.content, /\*\*32\*\*[^\n]*【R\d+】 [^\n]*ilk \d+ tanesi/u);
+  const [, shown] = answer.content.match(/\*\*32\*\*[^\n]*【R\d+】 [^\n]*ilk (\d+) tanesi/u);
+  const rows = [...answer.content.matchAll(/^- \*\*Okuma görevi (\d+) · OKU · Okuma Projesi\*\* 【R\d+】$/gmu)];
+  assert.equal(rows.length, Number(shown));
+  assert.deepEqual(rows.map(row => row[1]), Array.from({ length: 30 }, (_, i) => String(i)).sort().slice(0, rows.length));
   assert.equal(stack.provider.calls.length, 1);
 });
 

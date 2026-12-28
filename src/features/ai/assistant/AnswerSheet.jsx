@@ -151,7 +151,7 @@ function SheetChart({ form }) {
 function useSheetView(table, forms, quiet) {
   const [chosen, choose] = useState(null);
   const initial = !quiet && forms.length && opensWithChart(table) ? forms[0].id : TABLE_ONLY;
-  const view = chosen ?? initial;
+  const view = chosen === TABLE_ONLY || forms.some(({ id }) => id === chosen) ? chosen : initial;
   return { view, choose, form: forms.find(({ id }) => id === view) || null };
 }
 

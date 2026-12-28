@@ -146,11 +146,24 @@ function storeResultScope(prepared, resultScope, allowCompressed) {
     const form = dataForm(stored);
     if (form === dataForm(current)) {
       row.evidenceJson = candidate;
-      return;
+      return true;
     }
     if (allowCompressed && form === 'deflated') fallback = betterFallback(fallback, { row, candidate, form });
   }
   if (fallback) fallback.row.evidenceJson = fallback.candidate;
+  return Boolean(fallback);
+}
+
+function storeDisplayedRows(prepared, displayed) {
+  // Satır adayları yalnızca mevcut zarfın boş alanına sığarsa eklenir.
+  const owner = displayed?.references?.length && prepared.find(item => item.entry.id === displayed.evidenceId);
+  if (owner) {
+    const stored = JSON.parse(owner.row.evidenceJson);
+    const candidate = JSON.stringify({ ...stored, clarificationContext: displayed.references });
+    if (!stored.clarificationContext && dataForm(stored) !== 'omitted' && candidate.length <= MAX_EVIDENCE_JSON_CHARS) {
+      owner.row.evidenceJson = candidate;
+    }
+  }
 }
 
 // Takip bağlamı için geri alınabilen veri feda edilmez.
@@ -323,20 +336,12 @@ export function createEvidenceLedger({ maxEntries = EVIDENCE_LIMITS.maxEvidenceO
         .slice(0, EVIDENCE_LIMITS.maxEvidencePerAnswer)
         .map((entry) => prepareRow(entry, clarification));
       const authorized = prepared.filter(({ entry }) => entry.authorizationEpoch);
-      if (resultScope) storeResultScope(authorized, resultScope, !analysisContext);
-      if (analysisContext) storeAnalysisContext(authorized, analysisContext);
-      if (analysisContext && resultScope && !authorized.some(({ row }) => JSON.parse(row.evidenceJson).resultScope)) {
-        storeResultScope(authorized, resultScope, true);
+      const pendingScope = resultScope && !storeResultScope(authorized, resultScope, !analysisContext);
+      if (analysisContext) {
+        storeAnalysisContext(authorized, analysisContext);
+        if (pendingScope) storeResultScope(authorized, resultScope, true);
       }
-      // Satır adayları yalnızca mevcut zarfın boş alanına sığarsa eklenir.
-      const owner = displayed?.references?.length && authorized.find(item => item.entry.id === displayed.evidenceId);
-      if (owner) {
-        const stored = JSON.parse(owner.row.evidenceJson);
-        const candidate = JSON.stringify({ ...stored, clarificationContext: displayed.references });
-        if (!stored.clarificationContext && dataForm(stored) !== 'omitted' && candidate.length <= MAX_EVIDENCE_JSON_CHARS) {
-          owner.row.evidenceJson = candidate;
-        }
-      }
+      storeDisplayedRows(authorized, displayed);
       const rows = prepared.map(({ row }) => row);
       if (sourcePositions) storePositions(rows, sourcePositions);
       return rows;

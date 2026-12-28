@@ -195,7 +195,7 @@ export function SearchableSelect({
   };
 
   const onTriggerKeyDown = (event) => {
-    if (disabled) return;
+    if (disabled || suspended) return;
     if (event.key === 'Escape' && open) {
       event.preventDefault();
       setOpen(false);
@@ -310,10 +310,10 @@ export function SearchableSelect({
         type="button"
         className="input searchable-select-trigger"
         disabled={disabled}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => { if (!suspended) setOpen((current) => !current); }}
         onKeyDown={onTriggerKeyDown}
         aria-haspopup="listbox"
-        aria-expanded={open}
+        aria-expanded={Boolean(panel)}
         aria-label={ariaLabel || placeholder}
         style={{ minHeight: compact ? 34 : 38, cursor: disabled ? 'not-allowed' : 'pointer' }}
       >

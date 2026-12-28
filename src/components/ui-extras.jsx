@@ -819,6 +819,7 @@ export function HoverListCard({
     closeT.current = setTimeout(() => setShow(false), 160);
   };
   const toggle = () => {
+    if (suspended) return;
     // Tetikleyicinin kendi eylemi varsa kart sabitlenmez; üzerine gelince yine açılır.
     if (onActivate) { closeNow(); onActivate(triggerRef()); return; }
     if (pinned || (canOpen && !canOpen())) { closeNow(); return; }

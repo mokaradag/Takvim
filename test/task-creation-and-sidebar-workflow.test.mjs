@@ -290,4 +290,9 @@ test('Bilgin açılışında kapanış beklerken yazılan taslak reddedilirse g�
   birak();
   assert.equal((await closeTask({ keepOnFailure: true })).ok, true);
   assert.equal(value().selectedTaskId, null);
+  const draft = await value().actions.beginTaskDraft({ projectId: 'p1' });
+  await value().actions.updateTaskDraft(draft.value.id, { task: 'Korunacak çalışma' });
+  assert.equal((await closeTask({ keepOnFailure: true })).cancelled, true);
+  assert.equal(soruldu, 2);
+  assert.equal(value().taskCreationDraft.task.task, 'Korunacak çalışma');
 });

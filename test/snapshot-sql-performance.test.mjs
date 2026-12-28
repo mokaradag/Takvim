@@ -81,6 +81,7 @@ test('pahalı kurumsal görünümler anlık görüntüde bir kez okunur', () => 
     assert.equal((batch.match(new RegExp(`dbo\\.${view}\\b`, 'g')) || []).length, 1, view);
   }
   assert.match(batch, /INSERT #ExecutiveScope\(EmployeeSicil, IsDirectorate, IsDepartment, IsUnit\)\s+SELECT EmployeeSicil,[^;]+?FROM dbo\.MR_V_ExecutiveScope\s+WHERE ManagerSicil = @sicil\s+GROUP BY EmployeeSicil;/);
+  assert.match(batch, /SELECT EmployeeSicil,\s+MAX\(CASE WHEN ScopeType = 'DIRECTORATE' THEN 1 ELSE 0 END\),\s+MAX\(CASE WHEN ScopeType = 'DEPARTMENT' THEN 1 ELSE 0 END\),\s+MAX\(CASE WHEN ScopeType = 'UNIT' THEN 1 ELSE 0 END\)/);
   // HR09 erişimi yalnızca KURUMSAL projelerde sayılır.
   assert.match(batch, /JOIN dbo\.MR_V_CorporateProjectAccess a ON a\.ProjectCode = UPPER\(p\.ProjectCode\)\s+WHERE p\.SourceType = 'CORPORATE'/);
   // Rehber tek geçişte maddileştirilir; görev künyesi ve sorumlu satırları bu

@@ -1214,11 +1214,13 @@ function consistentRows(scope) {
       if (row[key] == null || row[key] === 'other') continue;
       const prior = observed.get(row[key]);
       if (prior) for (const field of fields) {
+        // Not izni olmayan izdüşümde alan yoktur. Okunmuş boş not ise açıkça null taşır.
+        if (field === 'description' && (!Object.hasOwn(prior, field) || !Object.hasOwn(row, field))) continue;
         if (field === 'tasks.completionRatePercent') {
           if (completionRatio(prior.tasks || {}) !== completionRatio(row.tasks || {})) return false;
         } else if (!sameRowField(tool, collection, field, prior, row)) return false;
       }
-      observed.set(row[key], row);
+      if (!prior || !Object.hasOwn(prior, 'description')) observed.set(row[key], row);
     }
   }
   const size = collectionTotal({ tool: reads[0].tool, envelope: first }, collection);
@@ -1540,7 +1542,9 @@ function startTurn({ messages, catalog, context, limits, allowedTextFields, clar
   for (const entry of previous?.entries || []) {
     const rows = entry.parsedPayload?.data?.tasks;
     if (!Array.isArray(rows)) continue;
+    const resolved = entry.parsedPayload.data.resolvedTask;
     for (const row of rows) {
+      if (resolved && row?.exactTitleMatch && resolved.taskId === row.taskId && resolved.title === row.title) continue;
       if (referents.includes(row?.taskId) && / · [0-9]+$/.test(row.title)) labels.add(containmentText(row.title));
     }
   }

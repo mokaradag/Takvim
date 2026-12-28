@@ -24,7 +24,7 @@ function kur(t, ilk = [tur('a', 'waiting')], props = {}) {
     clientHeight: { get: () => olcu.gorunen, configurable: true },
     scrollTop: { get: () => olcu.ust, set: (deger) => { olcu.ust = Math.min(deger, sinir()); }, configurable: true }
   });
-  alan.scrollTo = ({ behavior }) => { gidisler.push(behavior); if (behavior !== 'smooth') olcu.ust = sinir(); };
+  alan.scrollTo = ({ behavior, top }) => { gidisler.push(behavior); if (behavior !== 'smooth') olcu.ust = Math.max(0, Math.min(top, sinir())); };
   const olay = () => act(() => alan.dispatchEvent(new window.Event('scroll')));
   return {
     view, alan, olcu, gidisler, olay,
@@ -206,5 +206,13 @@ for (const hareket of ['PageDown', 'odak']) test('yarıda kesilen kaymadan sonra
   k.buyu(1700);
   assert.equal(k.gidisler.filter(hareket => hareket === 'smooth').length, 2);
   k.kaydir(1000);
+  assert.equal(k.uzaklik(), 0);
+});
+
+test('Konuşma aynıyken beliren hazırlık uyarısı son satırı görünümden çıkarmaz', t => {
+  const turns = [tur('a', 'complete', 'Son satır')];
+  const k = kur(t, turns);
+  k.olcu.boy = 445;
+  k.ciz(turns, { children: 'Hazırlık uyarısı' });
   assert.equal(k.uzaklik(), 0);
 });

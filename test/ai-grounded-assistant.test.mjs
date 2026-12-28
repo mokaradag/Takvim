@@ -1429,7 +1429,7 @@ test('bir Sicil sıra sınırına ulaşsa da diğer kullanıcı hazırlanır ve 
   assert.deepEqual(status(), { active: 0, queued: 0, users: 0 });
 });
 
-test('Kısmi listenin ilk satırı güncel yetkiyle tek görev olarak izlenebilir', async t => {
+for (const revoked of [false, true]) test(`Kısmi listenin ilk satırı güncel yetkiyle izlenir (erişim kaldırıldı: ${revoked})`, async t => {
   const stack = groundedStack(t);
   const template = stack.db.tasks.find(row => row.TaskId === TASKS.OVERDUE);
   stack.db.tasks = Array.from({ length: 61 }, (_, index) => ({ ...template,
@@ -1443,7 +1443,18 @@ test('Kısmi listenin ilk satırı güncel yetkiyle tek görev olarak izlenebili
   assert.equal(saved.resultScope, undefined);
   const dependency = { operation: 'list', metrics: ['task.title', 'dependency.type'], population: { tool: 'rota_dependency_inspect' }, entities: [{ type: 'task', previous: 1 }] };
   stack.provider.enqueue({ type: 'tool-calls', preface: [declared(dependency)], calls: [] });
+  const before = stack.db.aiMessageEvidence.length;
+  if (revoked) {
+    stack.db.tasks.find(row => row.TaskId === saved.data.tasks[0].taskId).ProjectId = PROJECTS.HIDDEN;
+    stack.provider.enqueue({ type: 'answer', text: JSON.stringify({ kind: 'not_found' }) });
+  }
   const next = doneOf(await sendTurn({ turnId: randomUUID(), conversationId: first.conversation.id, expectedSequence: 2, message: 'İlk görevin öncülü var mı?' }));
+  if (revoked) {
+    assert.notEqual(next.assistantMessage.finishReason, 'stop');
+    assert.deepEqual(next.assistantMessage.evidence, []);
+    assert.equal(stack.db.aiMessageEvidence.length, before);
+    return;
+  }
   assert.equal(next.assistantMessage.finishReason, 'stop');
   assert.equal(JSON.parse(stack.db.aiMessageEvidence.at(-1).EvidenceJson).entity.id, saved.data.tasks[0].taskId);
 });
@@ -1461,4 +1472,26 @@ test('Önceki görev ayırıcısı başka bir görevin gerçek adına bağlanmaz
   const next = doneOf(await sendTurn({ turnId: randomUUID(), conversationId, expectedSequence: 2, message: label + ' görevimin durumu nedir?' }));
   assert.equal(next.assistantMessage.finishReason, 'clarification');
   assert.equal(stack.db.aiToolLog.length, before);
+});
+
+test('Tam ad aramasıyla doğrulanan sayısal son ek gerçek görev adına aittir', async t => {
+  const stack = groundedStack(t);
+  const task = stack.db.tasks.find(row => row.Title === NAMED_TASK);
+  const text = 'Kontrol · 7';
+  task.Title = text;
+  const request = { operation: 'list', metrics: ['task.title'], population: { tool: 'rota_task_search', collection: 'tasks' }, filters: { text } };
+  stack.provider.enqueue({ type: 'tool-calls', preface: [declared(request)], calls: [{ name: 'rota_task_search', arguments: { text } }] });
+  const first = doneOf(await sendTurn({ turnId: randomUUID(), message: text + ' görevlerini göster' }));
+  const saved = storedEvidence(stack);
+  assert.deepEqual(saved.resultScope.taskIds, [task.TaskId]);
+  assert.equal(saved.data.resolvedTask.title, text);
+  stack.provider.enqueue(JSON.parse(JSON.stringify(searchNamed).split(NAMED_TASK).join(text)), {
+    type: 'script', respond: call => {
+      const [search] = toolResultsOf(call);
+      return { type: 'answer', text: evidenceReply(claimFor(search, 'data.tasks.0.status'), claimFor(search, 'data.tasks.0.project.name')) };
+    }
+  });
+  const next = doneOf(await sendTurn({ turnId: randomUUID(), conversationId: first.conversation.id, expectedSequence: 2, message: text + ' görevinin durumu ve projesi nedir?' }));
+  assert.equal(next.assistantMessage.finishReason, 'stop');
+  assert.equal(JSON.parse(stack.db.aiMessageEvidence.at(-1).EvidenceJson).data.tasks[0].taskId, task.TaskId);
 });

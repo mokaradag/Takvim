@@ -395,7 +395,9 @@ atıf denetimi, belge ayrıştırma güvenliği. Yeni saklama anahtarı yoktur; 
 satırı artık kişi fotoğrafını ve her alanın önceki, sonraki değerini de çizer. Raporlar ve Stüdyo açılışındaki istek sayısı değişmedi. Açılışta
 aktarılan JS aynıdır (gzip 90,1 kB); bütün ekranların toplamı JS'de 894 → 907 kB, CSS'te 86 → 86 kB oldu.
 
-### Aşama 5 — Bilgin deneyimi · DOĞRULANDI
+### Aşama 5 — Bilgin deneyimi · Betikli kabul doğrulandı
+
+Teslimden önce yetki değişikliği ve erişim kaybı SQL ikiziyle sınanır. Betikli kabul, canlı SQL Server üzerinde eşzamanlı yetki iptalini veya son işlem bittikten sonraki değişiklikleri doğrulamaz.
 
 Bilgin yüzen bir panelden uygulamanın kendi sayfasına dönüştü. Güncel davranış
 [Arayüz Davranışları · Bilgin](ARAYUZ-DAVRANISLARI.md#bilgin), görsel dil

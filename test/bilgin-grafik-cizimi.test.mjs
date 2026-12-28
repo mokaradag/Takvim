@@ -127,6 +127,8 @@ test('gecikme anlatan seri her türde aynı renktedir; öteki seriler sıra reng
 test('zaman serisinin değer tablosu kapalı başlar, her dönemi ve değeri taşır', t => {
   const items = Array.from({ length: 24 }, (_, i) => ({ label: `${i + 1}. hafta`, value: i }));
   const host = draw(t, { ...base, type: 'line', items });
+  assert.ok(host.querySelector('polyline'));
+  assert.equal(host.querySelector('polygon'), null);
   const table = host.querySelector('.assistant-chart-data');
   assert.equal(table.tagName, 'DETAILS');
   assert.equal(table.open, false);

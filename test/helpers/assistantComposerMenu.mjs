@@ -26,5 +26,5 @@ export function composerMenu(output) {
   }
   const popover = findElement(view.output, (node) => node.props?.className === 'rota-composer-menu');
   const rows = rowsIn(view.output).map((row) => ({ label: row.props.label, group: row.props.role, button: mountComponent(row.type, row.props).output, help: row.props.help }));
-  return { trigger, popover, rows, row: (label) => rows.find((row) => row.label === label) || null };
+  return { trigger: findElement(view.output, isTrigger), popover, rows, row: (label) => rows.find((row) => row.label === label) || null };
 }

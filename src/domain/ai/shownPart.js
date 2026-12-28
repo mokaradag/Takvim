@@ -115,8 +115,8 @@ export function shownPartSentence(part, { groupBy = null, totalStated = false, i
         : `Showing the first ${part.shown}${size ? ` of ${size}` : ''} records with a known measurement${order ? ', ' + order : ''}.`);
       if (part.sortedBy?.metric === 'tasks.completionRatePercent') notes.push(tr ? 'Görevsiz projeler sıralamaya girmez. Sıra yuvarlanmamış oranlara dayanır.' : 'Empty projects are excluded. Ranking uses unrounded rates.');
     } else {
-      notes.push(tr ? `Toplam ${part.total} kişi temsil ediliyor, ${order ? order + ' ' : ''}ilk ${part.shown} tanesi ${part.shown === 1 ? 'gösteriliyor' : 'aşağıda'}.`
-        : `Showing the first ${part.shown} of ${part.total} represented people${order ? ', ' + order : ''}.`);
+      notes.push(tr ? `Toplam ${count(part.total, locale)} kişi temsil ediliyor, ${order ? order + ' ' : ''}ilk ${count(part.shown, locale)} tanesi ${part.shown === 1 ? 'gösteriliyor' : 'aşağıda'}.`
+        : `Showing the first ${count(part.shown, locale)} of ${count(part.total, locale)} represented people${order ? ', ' + order : ''}.`);
     }
     if (part.hours) notes.push(tr ? 'Sıra yalnız kayıtlı plan saatlerine dayanır. Eksik saatler sıfır sayılmadı.' : 'Only recorded hours are ranked. Missing hours are not zero.');
     if (part.limited) notes.push(tr ? 'Bu görünüm tüm ekibin dağılımını kanıtlamaz.' : 'This view does not establish the distribution across the entire team.');

@@ -81,7 +81,7 @@ function SeriesLine({ line, index, tone, spec, frame, roomy, active, keys }) {
   };
   return (
     <g className={toneClass(tone)}>
-      {(spec.type === 'area' || spec.series.length === 1) && last > 0 && <polygon points={`${points[0].x},${frame.bottom} ${path} ${points[last].x},${frame.bottom}`} />}
+      {spec.type === 'area' && last > 0 && <polygon points={`${points[0].x},${frame.bottom} ${path} ${points[last].x},${frame.bottom}`} />}
       {last > 0 && <polyline className="assistant-chart-line-path" points={path} strokeDasharray={dashOf(index)} />}
       {points.map(({ x, y }, i) => (roomy || active === i || i === last)
         && <circle key={keys[i]} className="assistant-chart-dot" cx={x} cy={y} r={radius(i)} />)}

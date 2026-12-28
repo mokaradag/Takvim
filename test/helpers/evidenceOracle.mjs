@@ -424,7 +424,7 @@ function workload(view, filters) {
       person.dueNext7Days += Number(METRICS.dueNext7Days(task, view));
     }
   }
-  const rosterComplete = !team || team.size <= 50 && [...team].every(name);
+  const rosterComplete = !team || team.size <= 5000 && [...team].every(name);
   if (team && rosterComplete) {
     for (const sicil of team) if (!people.has(sicil)) people.set(sicil, { sicil, name: name(sicil), open: 0, overdue: 0, dueNext7Days: 0 });
   }

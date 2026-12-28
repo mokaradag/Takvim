@@ -116,11 +116,15 @@ test('ölçüt ve kaynak satırı tablonun sayfasına girer, yanındaki metin gi
 });
 
 test('ölçü tablosu grafiğiyle, görev listesi tablosuyla açılır; tablo her görünümde kalır', (t) => {
-  const { host } = ciz(t, tablo(...GRUPLAR) + KAYNAK);
+  const view = ciz(t, tablo(...GRUPLAR) + KAYNAK);
+  const { host } = view;
   assert.ok(host.querySelector('.answer-sheet-chart.is-stacked'));
   assert.equal(button('Çubuk', host).getAttribute('aria-pressed'), 'true');
   click(button('Isı', host));
   assert.ok(host.querySelector('.answer-sheet-chart.is-heatmap'));
+  view.render({ text: tablo(...GOREVLER) + KAYNAK, rotaData: true, evidence: EVIDENCE });
+  assert.equal(button('Tablo', host).getAttribute('aria-pressed'), 'true');
+  view.render({ text: tablo(...GRUPLAR) + KAYNAK, rotaData: true, evidence: EVIDENCE });
   assert.equal(host.querySelectorAll('table').length, 1);
   click(button('Tablo', host));
   assert.equal(host.querySelector('.answer-sheet-chart'), null);
@@ -135,6 +139,9 @@ test('ölçü tablosu grafiğiyle, görev listesi tablosuyla açılır; tablo he
 test('yanıtta grafik varsa tablo sade açılır, seçim yine sunulur', (t) => {
   const metin = tablo(...GRUPLAR) + KAYNAK;
   const grafik = '```rota-chart\n' + JSON.stringify({ version: 1, type: 'bar', locale: 'tr', title: 'Açık', unit: 'count', evidence: ['R1'], items: [{ label: 'A', value: 1 }, { label: 'B', value: 2 }] }) + '\n```\n\n';
+  for (const gecersiz of [grafik.replace('R1', 'R8'), grafik.replace('"bar"', '"?"')]) {
+    assert.ok(ciz(t, gecersiz + metin).host.querySelector('.answer-sheet-chart'));
+  }
   const { host } = ciz(t, grafik + metin);
   assert.equal(host.querySelector('.answer-sheet-chart'), null);
   assert.ok(button('Çubuk', host));

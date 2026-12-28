@@ -812,7 +812,7 @@ for (const generic of [false, true]) test(`${generic ? 'Genel' : 'Tarih'} süzge
       selectDay('2026-09-20', 1);
       view.render({ suspended: true });
       assert.equal(document.querySelector('.col-filter-pop'), null);
-      key('Escape');
+      assert.equal(key('Escape').defaultPrevented, false);
       view.render({ suspended: false });
       assert.equal(document.querySelector('.col-filter-pop'), null);
       assert.equal(document.querySelectorAll('tbody tr').length, initialFilter ? 0 : 2);

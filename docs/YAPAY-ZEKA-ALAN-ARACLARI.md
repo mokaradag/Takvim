@@ -404,7 +404,7 @@ olur. Kapsamın kısmi olması ayrıca `scope.kind` / `partial` ile taşınır.
 Toplam/kalite araçlarının sayıları analiz nüfusudur, örnek satırı sayısı
 değildir. Boyut kısaltması yalnızca tanımlı koleksiyonlarda yapılır; ardından
 satır sayısı yeniden hesaplanır, imleç kapatılır ve eski vurgular kaldırılır.
-Satırlar aşılan boyut oranında, sondan kısalır; en az yarısı kalır.
+Satırlar her adımda sondan kısalır. Tek satır bile sınıra sığmazsa hiç satır kalmayabilir.
 
 ### 6.2 Kanıt kimlikleri
 
@@ -566,8 +566,8 @@ kayıt içeriği taşımaz; tarayıcı da aynı doğrulamadan geçirir (bozuk ö
 
 ### 6.6 Yoğun veri: sınıra sığmayan nüfusun yanıtı
 
-Çok işi olan kişi, ekip ve proje en sık sorulandır. Nüfus aracın sayfasını ya da 16 KB sonuç sınırını aşınca yanıt düşmez;
-sınırlar ve yetki değişmeden, **aynı okumadan** kanıtlanabilen kısmı verilir. Ek model turu ya da yeni araç yoktur.
+Çok işi olan kişi, ekip ve proje en sık sorulandır. Sayfa ya da 16 KB sınırında başarılı bir kesik sonuç döndüren okuyucularda kısmi yanıt mümkündür. Okuyucu hata verirse bu güvence yoktur.
+Sınırlar ve yetki değişmeden, **aynı okumadan** kanıtlanabilen kısmı verilir. Ek model turu ya da yeni araç yoktur.
 
 - **Listenin başı:** tam liste kanıtlanamıyorsa sunucu satırların başını, aynı kanıttaki kesin toplamla birlikte verir
   (`groundedAnswer.js · headFallback`, `requestContract.js · PARTIAL_HEAD`). Yanıt kaç kaydın kaçını, hangi sırayla gösterdiğini

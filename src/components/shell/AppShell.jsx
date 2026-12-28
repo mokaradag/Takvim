@@ -611,7 +611,12 @@ export default function AppShell() {
                 onDraftTaken={takeAssistantDraft}
                 onOpenChange={changeAssistantOpen}
                 onPageChange={changeAssistantPage}
-                onOpenSettings={() => navigate('ayarlar')}
+                onOpenSettings={() => {
+                  navigate('ayarlar');
+                  requestAnimationFrame(() => {
+                    if (document.activeElement === document.body) pageHeading.current?.focus();
+                  });
+                }}
                 answerDetail={t.assistantDetail}
                 homeFocus={t.homeFocus}
               />

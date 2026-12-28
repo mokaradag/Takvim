@@ -1266,8 +1266,8 @@ test('gizli ve etkisiz çalışma alanı Tab ile Escape tuşlarını görünür 
     assert.equal(document.activeElement, menu.lastChild);
     for (const tus of ['Tab', 'Escape']) {
       const olay = new window.KeyboardEvent('keydown', { key: tus, bubbles: true, cancelable: true });
-      act(() => document.body.dispatchEvent(olay));
-      assert.equal(olay.defaultPrevented, false);
+      act(() => document.activeElement.dispatchEvent(olay));
+      assert.equal(olay.defaultPrevented, tus === 'Tab');
     }
     assert.deepEqual(kapanan, []);
     alt.host.removeAttribute(nitelik);

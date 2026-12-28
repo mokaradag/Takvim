@@ -277,7 +277,7 @@ body.high-contrast .sidebar {
   content: '';
   position: absolute;
   top: 4px;
-  left: calc(var(--rail-w) - 40px);
+  right: 6px;
   width: 8px;
   height: 8px;
   border: 2px solid var(--sidebar-bg);

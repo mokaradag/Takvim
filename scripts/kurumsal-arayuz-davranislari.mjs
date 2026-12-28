@@ -325,7 +325,10 @@ async function rayEkseniOrtada(page) {
     const orta = (el) => { const r = el.getBoundingClientRect(); return r.left + r.width / 2; };
     const eksen = orta(yan);
     return ['.cmd-trigger svg', '.assistant-mark', '.nav-item svg', '.user-chip .avatar', '.sidebar-pin-button, .sidebar-compact-menu']
-      .map((secici) => [secici, yan.querySelector(secici)])
+      .flatMap((secici) => {
+        const simgeler = [...yan.querySelectorAll(secici)].filter(el => el.getClientRects().length);
+        return simgeler.length ? simgeler.map(el => [secici, el]) : [[secici, null]];
+      })
       .filter(([, el]) => !el || Math.abs(orta(el) - eksen) > 1)
       .map(([secici, el]) => `${secici}: ${el ? (orta(el) - eksen).toFixed(1) : 'yok'}`);
   });

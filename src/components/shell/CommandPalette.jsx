@@ -111,10 +111,11 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
       { kind: 'cmd', icon: 'Moon', label: 'Tema: Koyu', action: () => { onSetTheme('dark'); onClose(); } }
     ].map(searchable);
     const groups = [pages, commands, taskRows].map((rows, index) => ({ kind: GROUPS[index][0], ...matching(rows, query) }));
-    const found = groups.reduce((count, group) => count + group.rows.length, 0);
+    const loadOlder = searching && Boolean(oldTasks?.count);
+    const found = groups.reduce((count, group) => count + group.rows.length, Number(loadOlder));
     const matched = groups[2].rows;
     groups[2].rows = matched.slice(0, TASK_ROW_LIMIT);
-    if (searching && oldTasks?.count) groups[2].rows.push({ kind: 'task', icon: 'Search', label: 'Bir yıldan eski tamamlanmış görevlerde de ara', sub: `${oldTasks.count.toLocaleString('tr-TR')} görev yüklenir`, action: async () => {
+    if (loadOlder) groups[2].rows.push({ kind: 'task', icon: 'Search', label: 'Bir yıldan eski tamamlanmış görevlerde de ara', sub: `${oldTasks.count.toLocaleString('tr-TR')} görev yüklenir`, action: async () => {
       setFailure('');
       inputRef.current?.focus();
       const result = await oldTasks.load();

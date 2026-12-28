@@ -250,6 +250,7 @@ export function AssistantThread({ conversationKey, turns, phase = null, topic = 
   const { scrollRef, following, jump, handlers } = useConversationFollow({
     conversationKey,
     turnCount: turns.length,
+    hasNotice: Boolean(children),
     growth: `${status}:${last?.answer?.content?.length || 0}`,
     waiting: status === 'waiting' || status === 'streaming',
     reducedMotion

@@ -180,6 +180,7 @@ test('sayısız kapsam notu yalnızca kendi doğrulanmış kaynağını klavyeyl
   const html = render(true);
   assert.match(html, /<span[^>]*class="assistant-md-cite"[^>]*tabindex="0"[^>]*aria-label="Kaynak 1: Hareket kapsamı"/i);
   assert.ok(html.includes('【R2】'));
+  assert.equal((html.match(/tabindex="0"/gi) || []).length, 1);
   assert.doesNotMatch(render(false), /tabindex="0"/i);
 });
 

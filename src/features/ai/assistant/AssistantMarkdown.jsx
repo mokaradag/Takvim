@@ -77,8 +77,8 @@ export function renderBlock(block, key = 'b', evidenceIds = null, bindings = nul
     case 'code': {
       if (block.language === ANSWER_CHART_FENCE) {
         // Grafik yalnızca bu yanıtın sunucuya bağlı kanıtlarına dayanıyorsa çizilir; aksi hâlde hiç gösterilmez.
-        const spec = parseAnswerChart(block.text);
-        return spec && evidenceIds && spec.evidence.every((id) => evidenceIds.has(id)) ? <AnswerChart printing={printing} key={key} spec={spec} /> : null;
+        const spec = verifiedChart(block, evidenceIds);
+        return spec ? <AnswerChart printing={printing} key={key} spec={spec} /> : null;
       }
       return <CodeBlock key={key} language={block.language} text={block.text} />;
     }
@@ -170,7 +170,11 @@ function drawnSections(blocks, rotaData) {
   });
 }
 
-const isChart = (block) => block.type === 'code' && block.language === ANSWER_CHART_FENCE;
+function verifiedChart(block, evidenceIds) {
+  if (!evidenceIds || block.type !== 'code' || block.language !== ANSWER_CHART_FENCE) return null;
+  const spec = parseAnswerChart(block.text);
+  return spec?.evidence.every(id => evidenceIds.has(id)) ? spec : null;
+}
 
 /**
  * `cards`: yalnızca bu oturumda yeni üretilmiş kanıta dayalı yanıtın geçici kanıt kartları (`{ value, receivedAt }`).
@@ -225,7 +229,7 @@ export function AssistantMarkdown({ text, printing = false, evidence = null, rot
   } : history), [cards, expired, expiresAt, receivedAt, history]);
   const starts = useMemo(() => (bindings ? blockStrongStarts(blocks) : null), [bindings, blocks]);
   const sections = useMemo(() => drawnSections(blocks, rotaData), [blocks, rotaData]);
-  const drawn = useMemo(() => blocks.some(isChart), [blocks]);
+  const drawn = useMemo(() => blocks.some(block => verifiedChart(block, evidenceIds)), [blocks, evidenceIds]);
   const [settled, setSettled] = useState(false);
   useEffect(() => { if (!arriving) setSettled(true); }, [arriving]);
   const onSettled = (event) => { if (event.target === event.currentTarget.lastElementChild) setSettled(true); };

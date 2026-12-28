@@ -182,5 +182,5 @@ export const NOTE_NAMES = Object.freeze(['Not:', 'Note:']);
 
 /** Metnin KENDİSİ olduğu adın anahtarı; `keys` verilirse yalnızca onlar aranır. Ad değilse `null`. */
 export function namedKey(names, text, keys = Object.keys(names)) {
-  return keys.find((key) => names[key].includes(text)) ?? null;
+  return keys.find((key) => Object.hasOwn(names, key) && names[key].includes(text)) ?? null;
 }

@@ -1515,7 +1515,7 @@ güvenlik denetimi değil. Örnek yapılandırma: `docs/NGINX-ROTA-ON-EKI.md`.
 - **Yerleşim:** tam sayfa ya da çalışılan sayfanın yanında dok; ikisi de
   **kipsizdir** ve odak tuzağı kurmaz. Yeri kullanıcı seçer
   (`assistantPlace` görünüm tercihi), 760 piksel ve altında her zaman
-  sayfadır. Dokta Esc kapatır ve odak Bilgin düğmesine döner. Ayrıntılı
+  sayfadır. Dokta Esc kapatır. Odak dok içindeyse Bilgin düğmesine döner, dışarıdaysa çalışma alanında kalır. Ayrıntılı
   davranış `docs/ARAYUZ-DAVRANISLARI.md` · Bilgin, görsel dil
   `docs/ARAYUZ-BICIMLENDIRME-MIMARISI.md` §2.7'dedir. Ekran klavyesi açılınca
   yükseklik görünür alana eşitlenir.

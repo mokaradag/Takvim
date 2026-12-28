@@ -169,7 +169,7 @@ export function DateInput({
   };
 
   const togglePicker = () => {
-    if (disabled) return;
+    if (disabled || suspended) return;
     setMonth(resolveCalendarMonth(value, { minDate, maxDate }));
     setOpen((current) => !current);
   };
@@ -353,7 +353,7 @@ export function DateInput({
         disabled={disabled}
         aria-label="Takvimden tarih seç"
         aria-haspopup="dialog"
-        aria-expanded={open}
+        aria-expanded={Boolean(picker)}
       >
         <Icons.Calendar size={13} />
       </button>

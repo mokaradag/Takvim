@@ -454,6 +454,7 @@ test('görev penceresi Bilgin açıkken odağı alır; kapanınca odak Bilgin’
     return React.createElement('div', { ref: drawerRef, role: 'dialog', tabIndex: -1, 'aria-label': 'Görev ayrıntısı' });
   }
 
+  let tamamla;
   function BilginVeCekmece({ drawer }) {
     const [open, setOpen] = React.useState(false);
     const launcherRef = React.useRef(null);
@@ -462,7 +463,7 @@ test('görev penceresi Bilgin açıkken odağı alır; kapanınca odak Bilgin’
       drawer && React.createElement(GecikenCekmece),
       React.createElement(RotaAssistantPanel, {
         assistant: { controller, open, actual: true, page: false, launcherRef, close: () => setOpen(false) },
-        openEvidenceTask: async () => ({ ok: true })
+        openEvidenceTask: () => new Promise(resolve => { tamamla = resolve; })
       }));
   }
 
@@ -475,9 +476,11 @@ test('görev penceresi Bilgin açıkken odağı alır; kapanınca odak Bilgin’
     for (let round = 0; round < 2; round += 1) {
       assert.equal(focusIn(), 'bilgin');
       click(view.host.querySelector('.ice-ref'));
-      await act(async () => click(cardNode().querySelector('.ice-row')));
+      click(cardNode().querySelector('.ice-row'));
+      if (round === 1) view.render({ drawer: true });
+      await act(async () => tamamla({ ok: true }));
       flushFrames();
-      view.render({ drawer: true });
+      if (round === 0) view.render({ drawer: true });
       flushFrames();
       assert.ok(view.host.querySelector('#rota-assistant-panel'), 'Bilgin arkada açık kalır');
       assert.equal(focusIn(), 'görev', 'odak görev penceresine geçer');

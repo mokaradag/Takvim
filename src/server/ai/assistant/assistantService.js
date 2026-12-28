@@ -547,7 +547,7 @@ async function optionalEvidence(sicil, signal, target, { revalidate = true, card
             const checked = await context.recheckEvidenceDisclosure(owned, messageDeadline.signal, requirements);
             if (!owned.every(entry => checked.entries.has(entry))) {
               if (owned.every(entry => context.isEvidenceAuthorized(entry))
-                && owned.some(entry => entry.parsedPayload?.dataOmitted === 'size')) evidence.unverifiable.add(id);
+                && owned.some(entry => entry.parsedPayload?.data === null && entry.parsedPayload.dataOmitted === 'size')) evidence.unverifiable.add(id);
               visible.delete(id);
               continue;
             }
@@ -655,7 +655,7 @@ function discloseSavedMessages(messages, evidence) {
 /** Yanıtın kayıttan doğrulanamayan kanıtlarından biri verisi olmadan mı saklandı? */
 function savedWithoutData(evidence, messageId) {
   return !evidence?.byMessage?.has(messageId)
-    && Boolean(evidence?.authorizationByMessage?.get(messageId)?.some((entry) => entry.parsedPayload?.dataOmitted === 'size'));
+    && Boolean(evidence?.authorizationByMessage?.get(messageId)?.some((entry) => entry.parsedPayload?.data === null && entry.parsedPayload.dataOmitted === 'size'));
 }
 
 /**

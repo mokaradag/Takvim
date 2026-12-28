@@ -286,6 +286,8 @@ test('Kısa çizgili ve yalın kısaltmalar özgün yazılarıyla vurgulanır', 
 for (const ok of [true, false]) test(`Eski görevleri fareyle çağırınca yazma odağı korunur (başarı ${ok})`, async t => {
   const { input, rows, type, calls } = mountPalette(t, { oldTasks: { count: 2, load: async () => ({ ok }) } });
   type('eskiler');
+  assert.equal(document.querySelector('.cmd-empty'), null);
+  assert.equal(input().closest('form').querySelector('[role="status"]').textContent, '1 sonuç');
   const eski = rows().find(row => row.textContent.includes('Bir yıldan eski'));
   await act(async () => { input().blur(); eski.click(); });
   assert.equal(document.activeElement, input());

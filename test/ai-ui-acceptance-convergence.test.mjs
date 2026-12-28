@@ -268,7 +268,7 @@ for (const status of ['failed', 'unanswered', 'stopped', 'interrupted', 'waiting
 const fs=require('fs'),path=require('path');
 const locator={first(){return this},getByRole(){return this},isVisible:async()=>false,click:async()=>{},getAttribute:async()=> 'true',waitFor:async()=>{},count:async()=>0,fill:async()=>{},press:async()=>{},screenshot:async()=>{}};
 const page={goto:async()=>{},getByRole:${rolSecici},locator:selector=>{
- if(selector==='.assistant-launcher')throw new Error('Yükleme yer tutucusuna tıklanamaz');
+ if(selector.includes('assistant-launcher') && selector!=='button.rota-assistant-launcher')throw new Error('Yükleme yer tutucusuna tıklanamaz');
  return locator;
 },waitForTimeout:async()=>{},waitForFunction:async()=>{},evaluate:async()=>{
  fs.appendFileSync(path.join(process.env.UI_ACCEPTANCE_DIR,'app-A.log'),JSON.stringify({operation:'ai.grounded.turn',context:{outcome:process.env.SINAMA_SONUC,evidence:1}})+'\\n');

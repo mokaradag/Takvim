@@ -212,7 +212,13 @@ test('büyük kanıt verisi sıkıştırılarak saklanır, aynen açılır; bozu
   const data = { groups: Array.from({ length: 200 }, (_, index) => ({ key: `sicil:${index}`, count: index })) };
   const dataDeflated = deflateEvidenceData(data);
   const kayit = { ok: true, tool: 'rota_task_analytics', data: null, dataOmitted: 'size', dataDeflated };
-  assert.deepEqual(restoreEvidenceData(kayit), { ok: true, tool: 'rota_task_analytics', data });
+  const budget = { remainingBytes: Buffer.byteLength(JSON.stringify(data)) };
+  assert.deepEqual(restoreEvidenceData(kayit, budget), { ok: true, tool: 'rota_task_analytics', data });
+  assert.equal(budget.remainingBytes, 0);
+  assert.equal(restoreEvidenceData(kayit, budget).data, null);
+  const dar = { remainingBytes: Buffer.byteLength(JSON.stringify(data)) - 1 };
+  assert.equal(restoreEvidenceData(kayit, dar).data, null);
+  assert.equal(dar.remainingBytes, 0);
   const verisiz = { ok: true, tool: 'rota_task_analytics', data: null, dataOmitted: 'size' };
   for (const bozuk of [dataDeflated.slice(0, -8), `${dataDeflated}AAAA`, 'bozuk', '', 7, deflateEvidenceData([1]), deflateEvidenceData(null)]) {
     assert.deepEqual(restoreEvidenceData({ ...kayit, dataDeflated: bozuk }), verisiz, String(bozuk).slice(0, 20));
@@ -662,6 +668,10 @@ for (const ters of [false, true]) test(`Başların birleşimi kesin sayıya ve g
   const ilk = gorev('a', 80);
   assert.ok(uyum(ilk, gorev('a', 80, { textFields: ['description'] })));
   assert.equal(uyum(ilk, gorev('a', 70, { textFields: ['description'] })), false);
+  const notlu = description => oku('R3', TASK_SEARCH, ['task.note'],
+    { tasks: [{ taskId: 'a', progressPercent: 80, status: 'done', description }] }, { textFields: ['description'] }, 1);
+  assert.ok(uyum(ilk, notlu('Bilgi')));
+  assert.equal(consistentGroupMeasures([notlu('Bilgi'), ilk, notlu(null)], BUGUN), false);
   assert.equal(uyum(ilk, gorev('b', 80)), false);
   assert.ok(uyum(ilk, gorev('b', 80, { assignee: 'me' })));
   const analiz = oku('R2', 'rota_task_analytics', ['tasks.open'], { totals: { open: 1, done: 0 }, groups: [] }, { groupBy: 'project' }, 1);
@@ -715,4 +725,27 @@ test('Gecikme ölçüsü olmayan görevler sıralama nüfusuna katılmaz', async
   assert.equal(answer.finishReason, 'stop', answer.content);
   assert.match(answer.content, /Ölçüsü belirli/);
   assert.doesNotMatch(answer.content, /60 görev arasında/);
+});
+
+test('Sıkıştırılmış satırlar ortak sayfayı doldurunca eski ileti kendi sınırında açılır', async () => {
+  const { loadConversationEvidence } = await import('../src/server/ai/assistant/conversationStore.js');
+  const { TOOL_LIMITS } = await import('../src/server/ai/tools/toolLimits.js');
+  const data = { metin: 'a'.repeat(15000) };
+  const boy = Buffer.byteLength(JSON.stringify(data));
+  const row = { ToolName: TASK_SEARCH, SummaryJson: null, EvidenceOmitted: false, EvidenceJson: JSON.stringify({
+    tool: TASK_SEARCH, data: null, dataOmitted: 'size', dataDeflated: deflateEvidenceData(data),
+    authorizationEpoch: 'a'.repeat(64), authorizationPopulation: { v: 1, complete: true, tasks: {} }
+  }) };
+  const adet = Math.floor(TOOL_LIMITS.maxHistoryInflatedBytes / boy) + 1;
+  const ids = Array.from({ length: Math.ceil(adet / 12) }, () => randomUUID());
+  const rows = Array.from({ length: adet }, (_, i) => ({ ...row, MessageId: ids[Math.floor(i / 12)], Ordinal: i % 12 + 1 }));
+  const read = (items, messageId = null) => loadConversationEvidence({
+    request: () => ({ input() { return this; }, query: async () => ({ recordsets: [[{ KnownSicil: 1, EvidenceReady: 1 }], items] }) })
+  }, P.B, { conversationId: randomUUID(), messageId, maxEvidence: 1600 });
+  const page = await read(rows);
+  assert.deepEqual([...page.deferredMessages], [ids[0]]);
+  assert.equal(page.authorizationByMessage.get(ids[0]).at(-1).parsedPayload.data, null);
+  const single = await read(rows.slice(0, 12), ids[0]);
+  assert.equal(single.deferredMessages.size, 0);
+  assert.ok(single.authorizationByMessage.get(ids[0]).every(item => !item.unverifiable && item.parsedPayload.data.metin === data.metin));
 });

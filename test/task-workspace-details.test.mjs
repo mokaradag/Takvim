@@ -84,11 +84,11 @@ test('komut paleti plan görünümlerini adıyla bulur; yönetim sayfası yalnı
     const search = findElement(view.output, (node) => node.type === 'input');
     const result = () => findElement(view.output, (node) => node.props?.role === 'option');
     search.props.onChange({ target: { value: 'Gantt' } }); view.render();
-    assert.ok(result());
+    assert.equal(findElement(result(), node => node.type?.name === 'Matched').props.text, 'Plan · Gantt');
     search.props.onChange({ target: { value: 'Sistem Yönetimi' } }); view.render();
     assert.equal(result(), null);
     search.props.onChange({ target: { value: 'Talepler' } }); view.render();
-    assert.ok(result());
+    assert.equal(findElement(result(), node => node.type?.name === 'Matched').props.text, 'Talepler');
   } finally { view.unmount(); delete globalThis.window; }
 });
 

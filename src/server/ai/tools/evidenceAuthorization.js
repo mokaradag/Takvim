@@ -146,7 +146,12 @@ function inflatePopulation(value, budget = null) {
     || !/^[A-Za-z0-9_-]+$/.test(value.deflated)) return null;
   const bytes = Buffer.from(value.deflated, 'base64url');
   if (bytes.toString('base64url') !== value.deflated) return null;
-  const maxOutputLength = Math.min(MAX_INFLATED_POPULATION_BYTES, budget?.remainingBytes ?? MAX_INFLATED_POPULATION_BYTES);
+  return inflateEvidenceJson(bytes, MAX_INFLATED_POPULATION_BYTES, budget);
+}
+
+// Veri ve yetki taşıyıcıları aynı sayfa bütçesini açılımdan önce uygular.
+function inflateEvidenceJson(bytes, limit, budget) {
+  const maxOutputLength = Math.min(limit, budget?.remainingBytes ?? limit);
   if (maxOutputLength <= 0) return null;
   let charged = false;
   try {
@@ -600,20 +605,15 @@ export function deflateEvidenceData(data) {
  * Kesik, artık bayt taşıyan, sınırı aşan ya da nesne olmayan veri açılmaz: yük
  * verisiz kalır ve doğrulama, verisi hiç saklanmamış kayıttaki kadar katıdır.
  */
-export function restoreEvidenceData(stored) {
+export function restoreEvidenceData(stored, budget = null) {
   if (!stored || typeof stored !== 'object' || !Object.hasOwn(stored, 'dataDeflated')) return stored;
   const { dataDeflated, ...envelope } = stored;
   if (envelope.data !== null || envelope.dataOmitted !== 'size' || typeof dataDeflated !== 'string') return envelope;
-  try {
-    const bytes = Buffer.from(dataDeflated, 'base64url');
-    const { buffer, engine } = inflateRawSync(bytes, { maxOutputLength: MAX_INFLATED_EVIDENCE_DATA_BYTES, info: true });
-    const data = JSON.parse(buffer.toString('utf8'));
-    if (engine.bytesWritten !== bytes.length || !data || typeof data !== 'object' || Array.isArray(data)) return envelope;
-    const { dataOmitted: _omitted, ...restored } = envelope;
-    return { ...restored, data };
-  } catch {
-    return envelope;
-  }
+  const bytes = Buffer.from(dataDeflated, 'base64url');
+  const data = inflateEvidenceJson(bytes, MAX_INFLATED_EVIDENCE_DATA_BYTES, budget);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return envelope;
+  const { dataOmitted: _omitted, ...restored } = envelope;
+  return { ...restored, data };
 }
 
 /** Nüfusu sınırlı kayda sığmayan kanıtın işareti: yeniden açılışta doğrulanamaz. */

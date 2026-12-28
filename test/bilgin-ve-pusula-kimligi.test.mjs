@@ -26,16 +26,22 @@ const favicon = read('src/lib/appFavicon.js');
 test('Bilgin işareti kurumsal yedigenin yedi yüzüdür; tek yüzü turuncudur ve çizim ekran okuyucuya kapalıdır', async () => {
   const { STONE_SIDES, stoneFacets } = await import('../src/components/assistantStone.js');
   assert.equal(STONE_SIDES, 7);
-  const facets = stoneFacets({ outer: 11.4, inner: 3.9, gap: .4, corner: .32, node: 8.2 });
-  assert.equal(facets.length, 7);
-  assert.equal(new Set(facets.map(({ path }) => path)).size, 7);
-  for (const { path: line, node: [x, y], way } of facets) {
-    assert.match(line, /^M[^a-z]+Z$/, 'yüz kapalı bir yoldur');
-    const numbers = line.match(/-?\d+(\.\d+)?/g).map(Number);
-    assert.ok(numbers.every((value) => value >= 0 && value <= 24), 'yüz 24 birimlik alanın içindedir');
-    assert.ok(Math.abs(Math.hypot(x - 12, y - 12) - 8.2) < .02, 'noktalar aynı uzaklıktadır');
-    assert.ok(Math.abs(Math.hypot(...way) - 1) < .02);
+  const ayarlar = [...mark.matchAll(/const (?:SMALL|LARGE) = \{ facets: stoneFacets\(\{ outer: ([\d.]+), inner: ([\d.]+), gap: ([\d.]+), corner: ([\d.]+), node: ([\d.]+) \}/g)];
+  assert.equal(ayarlar.length, 2);
+  for (const match of ayarlar) {
+    const [, outer, inner, gap, corner, node] = match.map(Number);
+    const facets = stoneFacets({ outer, inner, gap, corner, node });
+    assert.equal(facets.length, 7);
+    assert.equal(new Set(facets.map(({ path }) => path)).size, 7);
+    for (const { path: line, node: [x, y], way } of facets) {
+      assert.match(line, /^M[^a-z]+Z$/, 'yüz kapalı bir yoldur');
+      const numbers = line.match(/-?\d+(\.\d+)?/g).map(Number);
+      assert.ok(numbers.every((value) => value >= 0 && value <= 24), 'yüz 24 birimlik alanın içindedir');
+      assert.ok(Math.abs(Math.hypot(x - 12, y - 12) - node) < .02, 'noktalar aynı uzaklıktadır');
+      assert.ok(Math.abs(Math.hypot(...way) - 1) < .02);
+    }
   }
+  assert.match(components, /\.assistant-mark-facet\.is-node :is\(path, circle\) \{ fill: var\(--mark-node\); \}/);
   assert.match(mark, /aria-hidden="true"\s+focusable="false"/);
   assert.match(mark, /`assistant-mark-facet\$\{index \? '' : ' is-node'\}`/);
   // Çizim sabit yollardan oluşur; dışarıdan HTML veya SVG enjekte edilmez.

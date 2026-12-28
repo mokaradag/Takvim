@@ -244,7 +244,7 @@ export function AppStateProvider({ children, repository = getAppRepository() }) 
    * sonraki düğmesi ve bölünmüş pencere bunu mümkün kılar; taslak sorulmadan
    * düşmez.
    */
-  const confirmTaskLeave = useCallback(() => !editorDraftsRef.current.hasPendingChanges()
+  const confirmTaskLeave = useCallback(() => (!taskCreationDraftRef.current && !editorDraftsRef.current.hasPendingChanges())
     || window.confirm('Görevde kaydedilmemiş değişiklikler var. Vazgeçip devam edilsin mi?'), []);
 
   const openTask = useCallback(async (taskOrId, { isCurrent } = {}) => {

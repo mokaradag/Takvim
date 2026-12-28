@@ -27,14 +27,24 @@ const NEXT_STEPS = new Set([
   "If you want one month's deliveries, just name the month."
 ]);
 
-const FIRST_PRIORITY = /^(?:Öncelik listesinin başında .+ var: |İlk bakılacak konu .+: |At the top of the priority list is .+: |The first thing to look at is .+: )/;
-const NEXT_PRIORITY = /^(?:Ardından .+ geliyor: |Bunu .+ izliyor: |(?:Next|Last) comes .+: )/;
+const PRIORITY_FRAMES = [
+  /^(?:İlk bakılacak konu .+|The first thing to look at is .+): /,
+  /^(?:Öncelik listesinin başında .+ var|At the top of the priority list is .+): /,
+  /^(?:Ardından .+ geliyor|Next comes .+): /,
+  /^(?:Bunu .+ izliyor|Last comes .+): /
+];
 
-/** Öncelik kapanışının cümleleri: her öncelik kendi kaynağını taşıyan tek cümledir. Kapanış değilse boş dizi. */
+/** Her öncelik tek cümledir ve kendi kaynağını taşır. */
 export function closingPriorities(block = '') {
   const sentences = String(block).match(/[^【】]+(?:【R\d+】\s*)+/g) || [];
   if (sentences.join('') !== block) return [];
-  return sentences.every((sentence, index) => (index ? NEXT_PRIORITY : FIRST_PRIORITY).test(sentence)) ? sentences : [];
+  const valid = sentences.every((sentence, index) => {
+    const frame = sentences.length === 1 ? 0 : index === 0 ? 1 : index > 1 && index === sentences.length - 1 ? 3 : 2;
+    const text = sentence.slice(0, sentence.indexOf('【')).trimEnd().replace(/\*\*[^*]+\*\*/g, 'Konu');
+    return PRIORITY_FRAMES[frame].test(text) && text.endsWith('.') && !/[.!?]\s/u.test(text)
+      && !/ (?:Ardından |Bunu .+ izliyor: |Next comes |Last comes )/.test(text);
+  });
+  return valid ? sentences : [];
 }
 
 /** Yalnızca son içerik bloğu kapanış olabilir; erken sonuç başlığı daha sonraki tabloyu gizleyemez. */

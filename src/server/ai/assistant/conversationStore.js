@@ -318,7 +318,10 @@ export async function loadConversationEvidence(executor, sicil, { conversationId
     let authorizationPopulation = null;
     let legacyFormat = false;
     try {
-      stored = restoreEvidenceData(JSON.parse(row.EvidenceJson || '{}'));
+      // İleti sayfası en çok 12 ayrı, sınırlı veri yükü taşır. Ortak sayfada açılım da bütçeden düşer.
+      const raw = JSON.parse(row.EvidenceJson || '{}');
+      stored = restoreEvidenceData(raw, messageId ? null : budget);
+      unverifiable ||= !messageId && budget.remainingBytes === 0 && raw.dataDeflated != null && stored.data === null;
       // Önceki kayıt biçiminde konumlar kanıt yükündeydi.
       collectPositions(positions, id, stored.sourcePositions);
       authorizationEpoch = stored.authorizationEpoch ?? null;
