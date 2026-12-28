@@ -154,7 +154,7 @@ const complete = (column) => column.values.every((value) => value !== null);
 const anyPositive = (column) => column.values.some((value) => value > 0);
 
 /** Adaş satırlar bağlamlarıyla ayrılır. */
-function rowLabels(rows) {
+export function rowLabels(rows) {
   return rows.map(({ name, detail }) => answerChartLabel(detail ? `${name} · ${detail}` : name));
 }
 

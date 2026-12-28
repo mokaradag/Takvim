@@ -112,13 +112,63 @@ function kur(t, props = {}) {
 }
 const secenek = (ad) => [...document.querySelectorAll('.rota-assistant-export button')].find((item) => item.querySelector('strong').textContent === ad);
 
-test('yanıt yokken dışa aktarma görünmez; yanıt hazırlanırken kapalıdır ve nedeni yazılıdır', (t) => {
-  const { view } = kur(t, { turns: [tur('a', 'Soru', { status: 'waiting', content: '' })] });
-  assert.equal(view.host.querySelector('button'), null);
-  const { view: mesgul } = kur(t, { busy: true });
-  const [tetik] = mesgul.host.querySelectorAll('button');
-  assert.equal(tetik.disabled, true);
-  assert.equal(tetik.getAttribute('aria-label'), 'Yanıt tamamlanınca dışa aktarabilirsiniz');
+test('yanıt yokken dışa aktarma görünmez; ilk yanıt hazırlanırken de görünmez', (t) => {
+  for (const status of ['waiting', 'streaming']) {
+    const { view } = kur(t, { turns: [tur('a', 'Soru', { status, content: status === 'streaming' ? 'Yarım' : '' })] });
+    assert.equal(view.host.querySelector('button'), null, status);
+  }
+});
+
+const YARIM = 'Doğrulanmamış yarım metin';
+const suren = (status = 'streaming') => [...TURLAR, tur('b', 'Süren soru', { status, content: YARIM, rotaData: true, evidence: [] })];
+
+test('yanıt hazırlanırken alınan Word belgesi yalnız tamamlananları taşır ve eksiğini kendisi yazar', async (t) => {
+  const { view, kayit } = kur(t, { turns: suren() });
+  click(button(TETIK, view.host));
+  assert.match(document.querySelector('.rota-assistant-export').textContent, /Son yanıt henüz tamamlanmadı\./);
+  click(secenek('Word belgesi'));
+  const body = metin(parcalar(new Uint8Array(await kayit.blob.arrayBuffer()))['word/document.xml']);
+  assert.match(body, /Önce ne yapmalıyım\?/);
+  assert.match(body, /son yanıt henüz tamamlanmamıştı/);
+  assert.ok(!body.includes(YARIM) && !body.includes('Süren soru'));
+  assert.equal(kayit.istek, 0);
+});
+
+test('sonucu sunucudan kontrol edilen yanıt belgeye tamamlanmış gibi girmez', async (t) => {
+  const { view, kayit } = kur(t, { turns: suren('interrupted'), reconciling: true });
+  click(button(TETIK, view.host));
+  click(secenek('Word belgesi'));
+  const body = metin(parcalar(new Uint8Array(await kayit.blob.arrayBuffer()))['word/document.xml']);
+  assert.ok(!body.includes(YARIM));
+});
+
+test('durdurulan ve bağlantısı kesilen yanıt belgeye yarım kaldığı yazılarak girer; süren yanıt uyarısı yoktur', async (t) => {
+  for (const status of ['stopped', 'interrupted']) {
+    const { view, kayit } = kur(t, { turns: suren(status) });
+    click(button(TETIK, view.host));
+    assert.doesNotMatch(document.querySelector('.rota-assistant-export').textContent, /henüz tamamlanmadı/);
+    click(secenek('Word belgesi'));
+    const body = metin(parcalar(new Uint8Array(await kayit.blob.arrayBuffer()))['word/document.xml']);
+    assert.match(body, /Doğrulanmamış yarım metin.*Yanıtın bu bölümü tamamlanmadı\./, status);
+    assert.doesNotMatch(body, /henüz tamamlanmamıştı/);
+  }
+});
+
+test('yazdırma açıkken gelen yanıt kopyayı değiştirmez; yeni kopya tamamlanan yanıtı da taşır', (t) => {
+  const { view } = kur(t, { turns: suren() });
+  click(button(TETIK, view.host));
+  click(secenek('PDF'));
+  const kopya = document.querySelector('.conversation-print');
+  assert.equal(kopya.querySelectorAll('.rota-assistant-turn').length, 1);
+  assert.match(kopya.querySelector('.conversation-print-meta').textContent, /henüz tamamlanmamıştı/);
+  view.render({ title: 'Öncelikli işlerim', turns: suren('complete') });
+  assert.equal(document.querySelector('.conversation-print'), kopya);
+  assert.equal(kopya.querySelectorAll('.rota-assistant-turn').length, 1);
+  assert.ok(!kopya.textContent.includes(YARIM));
+  act(() => { window.dispatchEvent(new window.Event('afterprint')); });
+  click(button(TETIK, view.host));
+  click(secenek('PDF'));
+  assert.equal(document.querySelectorAll('.conversation-print .rota-assistant-turn').length, 2);
 });
 
 test('Word dosyası tarayıcıda hazırlanıp iner; hazırlanamazsa nedeni menüde görünür', async (t) => {

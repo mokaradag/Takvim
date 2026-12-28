@@ -69,6 +69,17 @@ const ILETILER = Object.fromEntries([[GECMIS[0], YANIT], [GECMIS[1], GRAFIKLER.m
   { id: kimlik(100 + n * 2), sequence: 1, role: 'user', content: konusma.title, turnId: kimlik(200 + n), replyToId: null, mode: null, finishReason: null, createdAt: konusma.createdAt, length: konusma.title.length },
   { id: kimlik(101 + n * 2), sequence: 2, role: 'assistant', content, turnId: null, replyToId: kimlik(100 + n * 2), mode: 'standard', finishReason: 'stop', createdAt: konusma.createdAt, length: content.length, evidence: KAYNAKLAR, rotaData: true }
 ]]));
+/** Kayıtta tutulabilen en uzun konuşma: elli soru ve yanıtı. */
+const UZUN_KONUSMA = 50;
+ILETILER[GECMIS[2].id] = dizi(UZUN_KONUSMA, (i) => {
+  const ortak = { turnId: kimlik(500 + i), createdAt: GECMIS[2].createdAt };
+  const soru = `${i + 1}. soru: ${['Geciken işler neler?', 'Ekibin yükü nasıl dağılıyor?', 'Bu hafta ne bitmeli?'][i % 3]}`;
+  const yanit = i % 5 ? `Sentetik yanıt ${i + 1}. 【R1】` : YANIT;
+  return [
+    { ...ortak, id: kimlik(600 + i * 2), sequence: i * 2 + 1, role: 'user', content: soru, replyToId: null, mode: null, finishReason: null, length: soru.length },
+    { ...ortak, id: kimlik(601 + i * 2), sequence: i * 2 + 2, role: 'assistant', content: yanit, turnId: null, replyToId: kimlik(600 + i * 2), mode: 'standard', finishReason: 'stop', length: yanit.length, evidence: KAYNAKLAR, rotaData: true }
+  ];
+}).flat();
 
 const KIPLER = [{ id: 'standard', label: 'Standart', available: true }, { id: 'deep', label: 'Derin düşünme', available: true }];
 const HAZIRLIK = { available: true, reason: null, credentialSource: 'default', modes: KIPLER, limits: { maxMessageChars: 8000, maxConversationMessages: 100 },
@@ -178,7 +189,7 @@ async function gecmisiGoster(page) {
 async function konusmaAc(page, sira) {
   await gecmisiGoster(page);
   await page.locator('.rota-assistant-history-open', { hasText: GECMIS[sira].title }).click();
-  await page.locator('.rota-assistant-foot').waitFor();
+  await page.locator('.rota-assistant-foot').first().waitFor();
 }
 
 const yeniKonusma = (page) => panel(page).getByRole('button', { name: 'Yeni konuşma', exact: true }).first().click();
@@ -676,6 +687,134 @@ export async function bilginDavranisi(page) {
   await sor(page, 'Bozuk olay', [kabul, { ham: 'event: delta\ndata: {bozuk\n\n' }]);
   await sonYanit(page).getByText('Yanıtın sonucu kontrol ediliyor').waitFor();
   assert.doesNotMatch(await sonYanit(page).innerText(), /bozuk/u);
+}
+
+const ACICILAR = { serit: '.rota-guide-rail', dizin: '.rota-guide-index', sabit: '.rota-guide-question' };
+/** Sorunun başı görünür alanın üstünde, sabit satırın altında mı? */
+const soruBasta = (page, sira) => page.waitForFunction((i) => {
+  const alan = document.querySelector('.rota-assistant-thread');
+  const soru = alan.querySelectorAll('.rota-assistant-user')[i].getBoundingClientRect();
+  const satir = document.querySelector('.rota-guide-row.is-shown')?.getBoundingClientRect().bottom ?? 0;
+  const ust = Math.max(alan.getBoundingClientRect().top, satir);
+  return soru.top >= ust - 1 && soru.top <= ust + 48;
+}, sira);
+
+/** Ayarlar'dan seçilen görünümler: aynı konuşma, aynı gezinme ve aynı dışa aktarma bütün seçeneklerde çalışır. */
+export async function bilginGorunumleri(page, { senaryo: { tweaks = {} } }) {
+  await sentetikBilgin(page);
+  const { olc, bitir } = olcumDefteri(page);
+  const { assistantNavigation: gezinme = 'serit', assistantWaiting: bekleme = 'iz', assistantLayout: duzen = 'masa', assistantPhoto = true } = tweaks;
+  await bilginiAc(page);
+  for (let i = 0; i < 4; i += 1) {
+    await sor(page, `${i + 1}. soru: iş yükü`, [kabul, { durum: { phase: 'tools', topic: 'tasks' } }, { metin: YANIT }, bitti]);
+    await page.waitForFunction((n) => document.querySelectorAll('.rota-assistant-answer.is-complete').length === n, i + 1);
+  }
+  await olc('Konuşma', { ...thread, enAz: 80 });
+  await yerlesimSaglam(page, 'Konuşma');
+  assert.equal(await page.locator('.rota-assistant-user-photo').count(), assistantPhoto ? 4 : 0);
+  const genis = await panel(page).evaluate((el) => el.clientWidth);
+  if (duzen === 'kaynak' && genis >= 1000) await olc('Kaynak sütunu', { kapsam: '.rota-assistant-side.is-sources', enAz: 6 });
+  const uzun = `4. sorudan sonra ${'bağlamı ayrıntılı anlatılan bir soru '.repeat(24)}`;
+  await sor(page, uzun, [kabul, { durum: { phase: 'thinking' } }, { bekle: 40, durum: { phase: 'tools', topic: 'tasks' } }, { bekle: 40, durum: { phase: 'verifying' } }, { kapi: 'yanit' }, { metin: YANIT }, { kapi: 'bitis' }, bitti]);
+  await sonYanit(page).getByText('Yanıt kaynaklarla doğrulanıyor…').waitFor();
+  // Adım izi okunur iki adımı yazar; taş, sunucunun soruyu almasını da geride kalan evre sayar.
+  assert.deepEqual([await page.locator('.rota-assistant-steps li').count(), await page.locator('.rota-fill-facet.is-filled').count()], [bekleme === 'iz' ? 2 : 0, bekleme === 'tas' ? 3 : 0]);
+  await olc('Bekleme', { kapsam: '.rota-assistant-main', enAz: 5 });
+  await page.getByRole('button', { name: 'Tamamını göster' }).click();
+  await page.getByRole('button', { name: 'Daralt' }).click();
+
+  // Yanıt hazırlanırken tamamlanan turlar iner; süren tur belgede yoktur ve bu söylenir.
+  await page.evaluate(() => { window.__istekler.length = 0; });
+  await panel(page).getByRole('button', { name: 'Konuşmayı dışa aktar', exact: true }).click();
+  const pencere = page.locator('.rota-assistant-export');
+  await pencere.getByText('Son yanıt henüz tamamlanmadı.').waitFor();
+  await olc('Dışa aktarma', { kapsam: '.rota-assistant-export', enAz: 4 });
+  const [indirilen] = await Promise.all([page.waitForEvent('download'), pencere.getByRole('button', { name: /^Word belgesi/u }).click()]);
+  assert.match(indirilen.suggestedFilename(), /\.docx$/u);
+
+  // Önceki soruya giden okuru süren yanıt geri çekmez.
+  await page.locator('.rota-assistant-thread').focus();
+  await page.keyboard.press('Alt+ArrowUp');
+  await page.keyboard.press('Alt+ArrowUp');
+  await page.keyboard.press('Alt+ArrowUp');
+  const gidilen = await page.evaluate(() => [...document.querySelectorAll('[data-turn]')].indexOf(document.activeElement.closest('[data-turn]')));
+  assert.ok(gidilen >= 1 && gidilen <= 3, `gidilen soru: ${gidilen + 1}`);
+  await soruBasta(page, gidilen);
+  const okunan = await konum(page);
+  await page.evaluate(() => window.__ac('yanit'));
+  await sonYanit(page).getByText('Asıl fark oranda').waitFor();
+  await page.evaluate(() => window.__ac('bitis'));
+  await bitsin(page);
+  assert.ok(Math.abs((await konum(page)).ust - okunan.ust) <= 1, 'Okunan soru yerinde kalmalı.');
+
+  // Listeden aranan soruya gidilir; Esc listeyi kapatır ve Bilgin açık kalır.
+  await page.locator('.rota-assistant-thread').evaluate((el) => { el.scrollTop = 80; });
+  await page.locator(ACICILAR[gezinme]).focus();
+  await page.keyboard.press('Enter');
+  const liste = page.locator('.rota-guide-list');
+  await liste.waitFor();
+  await olc('Soru listesi', { kapsam: '.rota-guide-list', enAz: 5 });
+  await liste.locator('li > button').nth(1).hover();
+  await olc('Soru üzerinde', { kapsam: '.rota-guide-list', enAz: 5 });
+  await yerlesimSaglam(page, 'Soru listesi');
+  await page.keyboard.press('Escape');
+  await liste.waitFor({ state: 'detached' });
+  assert.ok(await panel(page).isVisible());
+  await page.keyboard.press('Enter');
+  await liste.locator('input').fill('3. SORU');
+  await page.keyboard.press('Enter');
+  await soruBasta(page, 2);
+  if (gezinme === 'sabit') {
+    await page.locator('.rota-assistant-thread').evaluate((el) => { el.scrollTop += 260; });
+    // Kenarda yapışan soru okunurken görünürdür; satır onu yinelemez, ikisi üst üste gelmez.
+    const yapisan = await page.locator('.rota-assistant-user').nth(2).evaluate((el) => getComputedStyle(el).position === 'sticky');
+    await page.locator('.rota-guide-text').waitFor({ state: yapisan ? 'detached' : 'visible' });
+    if (yapisan) await soruBasta(page, 2);
+    await olc('Sabit soru satırı', { kapsam: '.rota-guide-row', enAz: 2 });
+  }
+  await yerlesimSaglam(page, 'Gidilen soru');
+  assert.deepEqual((await page.evaluate(() => window.__istekler)).filter((istek) => istek.includes('/turns') || istek.includes('/conversations/')), [], 'Gezinme ve dışa aktarma istek göndermemeli.');
+  await page.locator('.rota-assistant-jump').click();
+  await enAltta(page);
+  bitir();
+}
+
+/** Elli soruluk konuşma: her soru listededir, aranır, adım adım gezilir; hiçbiri istek göndermez. */
+export async function bilginUzunKonusma(page) {
+  await sentetikBilgin(page);
+  await bilginiAc(page);
+  await konusmaAc(page, 2);
+  const cizgiler = page.locator('.rota-guide-rail > span');
+  assert.equal(await cizgiler.count(), UZUN_KONUSMA);
+  assert.ok(await page.locator('.rota-guide-rail').evaluate((el) => {
+    const serit = el.getBoundingClientRect();
+    const alan = el.parentElement.getBoundingClientRect();
+    return serit.top >= alan.top && serit.bottom <= alan.bottom && [...el.children].every((cizgi) => cizgi.getBoundingClientRect().bottom <= serit.bottom + 1);
+  }), 'Elli çizgi şeride sığmalı.');
+  await page.evaluate(() => { window.__istekler.length = 0; });
+  const okunan = async () => Number((await page.locator('.rota-guide-rail').getAttribute('aria-label')).match(/^Soru (\d+)/u)[1]);
+  assert.equal(await okunan(), UZUN_KONUSMA);
+  await page.locator('.rota-guide-rail').focus();
+  await page.keyboard.press('Enter');
+  const liste = page.locator('.rota-guide-list');
+  assert.equal(await liste.locator('li').count(), UZUN_KONUSMA);
+  for (const sira of [37, 1, 24, 50]) {
+    if (!await liste.count()) { await page.locator('.rota-guide-rail').focus(); await page.keyboard.press('Enter'); }
+    await liste.locator('input').fill(`${sira}. soru`);
+    await page.keyboard.press('Enter');
+    await liste.waitFor({ state: 'detached' });
+    await page.waitForFunction((n) => document.querySelector('.rota-guide-rail').getAttribute('aria-label').startsWith(`Soru ${n} /`), sira);
+    if (sira !== UZUN_KONUSMA) await soruBasta(page, sira - 1);
+  }
+  for (let sira = UZUN_KONUSMA - 1; sira >= 1; sira -= 1) {
+    await page.keyboard.press('Alt+ArrowUp');
+    assert.equal(await okunan(), sira, 'Her adım bir önceki sorudur.');
+  }
+  await soruBasta(page, 0);
+  // Kaydırma okunan soruyu izler ve yalnızca gezinme denetimini yeniden çizer.
+  await page.locator('.rota-assistant-thread').evaluate((el) => { el.dispatchEvent(new Event('wheel')); el.scrollTop = el.scrollHeight / 2; });
+  await page.waitForFunction(() => { const n = Number(document.querySelector('.rota-guide-rail').getAttribute('aria-label').match(/\d+/u)[0]); return n > 15 && n < 35; });
+  assert.deepEqual(await page.evaluate(() => window.__istekler), [], 'Gezinme istek göndermemeli.');
 }
 
 /** Portallı çalışma alanı ile Bilgin arasında klavye odağı etkin görünümde kalır. */

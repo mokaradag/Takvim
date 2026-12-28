@@ -17,6 +17,7 @@ import { ConversationExport } from './ConversationExport.jsx';
 import { AssistantConversationList } from './AssistantConversationList.jsx';
 import { AssistantThread, FAILURE_ACTION_LABELS } from './AssistantThread.jsx';
 import { AssistantQuestions, AssistantWelcome, useAssistantWelcome } from './AssistantWelcome.jsx';
+import { resolveAssistantAppearance } from './assistantAppearance.js';
 import { createAssistantController, retryableTurnKey } from './assistantController.js';
 import { assistantEnabledInDocument } from './assistantInteraction.js';
 import { useDockClearance } from './useDockClearance.js';
@@ -44,8 +45,9 @@ const HELD_DRAFT_NOTICE = Object.freeze({
   action: null
 });
 
-/** Geçmiş sütununun sığdığı en küçük Bilgin genişliği; altında geçmiş başlığın altında açılır. */
+/** Yan sütunun sığdığı en küçük Bilgin genişliği; altında geçmiş başlığın altında, kaynaklar yanıtın künyesinde açılır. */
 const HISTORY_COLUMN_FROM = 880;
+const SOURCE_COLUMN_FROM = 1000;
 
 /**
  * Yardımcının kabuk düzeyindeki durumu. Açıklığı ve yeri kabuk tutar; denetleyici
@@ -192,17 +194,20 @@ function Notice({ notice, onAction, children = null }) {
   );
 }
 
-/** Geçmiş sütununun yeri var mı? Ölçü panelin kendi genişliğidir: kenar çubuğu, yazı boyutu ve yakınlaştırma hesaba katılır. */
-function useHistoryColumn(panelRef, enabled, pickerRef) {
+/**
+ * Yan sütunun yeri var mı? Ölçü panelin kendi genişliğidir: kenar çubuğu, yazı boyutu ve yakınlaştırma hesaba katılır.
+ * `pickerRef` verilirse sütun geçmişi taşır; sütun gelip gidince geçmişteki odak karşılığına taşınır.
+ */
+function useSideColumn(panelRef, enabled, pickerRef, from) {
   const moved = useRef(null);
   const [fits, setFits] = useState(false);
   useLayoutEffect(() => {
     const node = panelRef.current;
     if (!enabled || !node || typeof ResizeObserver === 'undefined') { setFits(false); return undefined; }
     const apply = () => {
-      const next = node.clientWidth >= HISTORY_COLUMN_FROM;
+      const next = node.clientWidth >= from;
       const focused = document.activeElement;
-      if (next !== fits && (focused === pickerRef.current || focused?.closest?.('.rota-assistant-side, .rota-assistant-picker, .rota-assistant-head > button, [aria-label="Yeni konuşma"]'))) {
+      if (next !== fits && pickerRef && (focused === pickerRef.current || focused?.closest?.('.rota-assistant-side, .rota-assistant-picker, .rota-assistant-head > button, [aria-label="Yeni konuşma"]'))) {
         moved.current = focused?.dataset?.conversation || true;
       }
       setFits(next);
@@ -211,7 +216,7 @@ function useHistoryColumn(panelRef, enabled, pickerRef) {
     const observer = new ResizeObserver(apply);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [panelRef, enabled, fits, pickerRef]);
+  }, [panelRef, enabled, fits, pickerRef, from]);
   useEffect(() => {
     if (!moved.current || !enabled) return;
     const side = panelRef.current?.querySelector('.rota-assistant-side');
@@ -323,10 +328,13 @@ function useConversationDrafts({ controller, open, actual, requestedDraft, onDra
 }
 
 /** Panel. Kabukta her zaman monte edilir; kapalıyken hiçbir şey çizmez ama durumunu korur. */
-export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask, firstName = '', workspace = null }) {
+export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask, firstName = '', asker = null, workspace = null, tweaks = null }) {
   const { controller, open, page = false, dockable = true, actual, focusRequest, launcherRef, close, onPageChange } = assistant;
   const state = useAssistantState(controller);
   const reducedMotion = useReducedMotion();
+  const appearance = useMemo(() => resolveAssistantAppearance(tweaks), [tweaks]);
+  const [headSlot, setHeadSlot] = useState(null);
+  const [sourceSlot, setSourceSlot] = useState(null);
   const titleId = useId();
   const panelRef = useRef(null);
   const headingRef = useRef(null);
@@ -470,7 +478,9 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   }, [open, page, close]);
 
   const pickerRef = useRef(null);
-  const historyFits = useHistoryColumn(panelRef, open && page && actual, pickerRef);
+  const { layout } = appearance;
+  const sideFits = useSideColumn(panelRef, open && page && actual && layout !== 'odak', layout === 'masa' ? pickerRef : null, layout === 'kaynak' ? SOURCE_COLUMN_FROM : HISTORY_COLUMN_FROM);
+  const historyFits = sideFits && layout === 'masa';
   const [historyShown, setHistoryShown] = useState(true);
   useEffect(() => { setPicker(null); }, [open, page, historyFits, state.status, focusRequest]);
   // Karşılamanın sayıları yalnız karşılama görünürken hesaplanır.
@@ -578,6 +588,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
     </button>
   );
   let body;
+  let reading = false;
   if (!actual) {
     body = <div className="rota-assistant-scroll"><Notice notice={DEMO_NOTICE} onAction={runAction} /></div>;
   } else if (!drafting && (state.status === 'idle' || state.status === 'loading')) {
@@ -610,13 +621,16 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
       ? <div className="rota-assistant-scroll"><div role="alert" tabIndex={-1} ref={noticeRef}><Notice notice={notice} onAction={runAction} /></div></div>
       : <AssistantWelcome {...welcomeProps} reducedMotion={reducedMotion} firstName={firstName} />;
   } else {
+    reading = true;
     body = (
       <AssistantThread
         conversationKey={draftKey}
         turns={active.turns}
-        phase={running?.phase || null}
-        topic={running?.topic || null}
-        startedAt={running?.startedAt || null}
+        asker={tweaks?.assistantPhoto === false ? null : asker}
+        progress={running}
+        appearance={appearance}
+        headSlot={headSlot}
+        sourceSlot={sourceSlot}
         retryKey={retryKey}
         reconciling={Boolean(state.reconciling[active.key])}
         reducedMotion={reducedMotion}
@@ -632,6 +646,8 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
   }
 
   const landing = welcoming && canCompose;
+  // Karşılamada başlığın söyleyeceği yoktur; geçmiş açık sütundayken konuşmanın adı başlıkta düz yazıdır.
+  const titleHidden = historyPlace || (historyColumn && !reading);
   return (
     <div
       ref={panelRef}
@@ -639,6 +655,9 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
       className={`rota-assistant ${page ? 'is-page' : 'is-dock'}${landing ? ' is-landing' : ''}`}
       role={page ? 'main' : 'complementary'}
       aria-labelledby={titleId}
+      data-layout={layout}
+      data-messages={appearance.messages}
+      data-navigation={appearance.navigation}
     >
       {historyPlace && <div className="rota-assistant-side" aria-hidden="true" />}
       {historyColumn && (
@@ -663,7 +682,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
               <Icons.PanelLeft size={17} aria-hidden="true" />
             </button>
           )}
-          <h2 id={titleId} ref={headingRef} tabIndex={-1} className={historyColumn || historyPlace ? 'sr-only' : undefined}>
+          <h2 id={titleId} ref={headingRef} tabIndex={-1} className={titleHidden ? 'sr-only' : undefined}>
             <span className="sr-only">Bilgin{actual ? ': ' : ''}</span>
             {ready && !historyColumn ? (
               <button
@@ -679,16 +698,17 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
                 <span>{title}</span>
                 <Icons.ChevronDown size={15} aria-hidden="true" />
               </button>
-            ) : actual ? title : <span aria-hidden="true">Bilgin</span>}
+            ) : actual ? <span className="rota-assistant-name" title={title}>{title}</span> : <span aria-hidden="true">Bilgin</span>}
           </h2>
           <div className="rota-assistant-head-actions">
+            <span ref={setHeadSlot} className="rota-assistant-head-slot" />
             {ready && !historyColumn && (
               <button type="button" className="icon-btn" aria-label="Yeni konuşma" title="Yeni konuşma" onClick={() => runAction('new-conversation')}>
                 <Icons.MessagePlus size={16} aria-hidden="true" />
               </button>
             )}
             {ready && !state.failure && !active.failure && !active.closed && !active.loading && !welcoming && !state.deleting[active.id]
-              && <ConversationExport key={active.key} title={title} turns={active.turns} busy={generating || Boolean(state.reconciling[active.key])} />}
+              && <ConversationExport key={active.key} title={title} turns={active.turns} reconciling={Boolean(state.reconciling[active.key])} />}
             {dockable && (
               <button
                 type="button"
@@ -792,6 +812,7 @@ export function RotaAssistantPanel({ assistant, onOpenSettings, openEvidenceTask
         {landing && <AssistantQuestions {...welcomeProps} />}
         </PopoversSuspended.Provider>
       </div>
+      {sideFits && layout === 'kaynak' && reading && <aside ref={setSourceSlot} className="rota-assistant-side is-sources" aria-label="Okunan yanıtın kaynakları" />}
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
     </div>
   );

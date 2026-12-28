@@ -200,7 +200,7 @@ function openHistory(panel) {
   return findElement(panel.output, (node) => node.type === AssistantConversationList);
 }
 
-const FOOT_PARTS = ['AnswerLine', 'PendingLine'];
+const FOOT_PARTS = ['AnswerLine', 'PhaseLine'];
 
 /** Yanıtın tek satırlık künyesi; çizilmiyorsa `null`. */
 function answerFoot(props) {
@@ -1084,8 +1084,8 @@ test('yanıt eylemleri yalnızca uygun durumda görünür: kopyalama tamamlanmı
   const settledPartial = mountComponent(AssistantTurn, { turn: turn('interrupted'), onRetry() {}, onAction() {} }).output;
   assert.match(textOf(settledPartial), /tamamlanmadı/);
   assert.doesNotMatch(textOf(settledPartial), /kaydedilmedi/);
-  const waiting = mountComponent(AssistantTurn, { turn: turn('waiting'), phase: 'thinking', onRetry() {}, onAction() {} }).output;
-  assert.match(textOf(answerFoot({ turn: turn('waiting'), phase: 'thinking' })), /Derin düşünülüyor/);
+  const waiting = mountComponent(AssistantTurn, { turn: turn('waiting'), progress: { phase: 'thinking' }, onRetry() {}, onAction() {} }).output;
+  assert.match(textOf(answerFoot({ turn: turn('waiting'), progress: { phase: 'thinking' } })), /Derin düşünülüyor/);
   assert.equal(findElement(waiting, (node) => node.props?.['aria-busy'] === true) != null, true);
 });
 
@@ -2001,7 +2001,8 @@ test('kayıtlı kaynak bağları kesilen akışta, yeniden teslimde ve geçmişt
       run.resolve({ ok: true, done: { conversation: data.conversation, replayed: true, assistantMessage: { ...answer, content: undefined } } });
     }
     await drain();
-    const restored = state().active.turns[0].answer;
+    // Adımlar ve süre yalnız yanıtın hazırlandığı oturumda bilinir; geçmişten açılan yanıtta yoktur.
+    const { steps: _adimlar, durationMs: _sure, ...restored } = state().active.turns[0].answer;
     assert.deepEqual(restored.sourceLinks, sourceLinks);
     assert.deepEqual(restored, turnsFromMessages(messages)[0].answer);
     assert.equal(restored.evidenceCards, undefined);

@@ -185,7 +185,12 @@ test("ince ayar varsayılanı uygulamanın tükettiği ayarları tam sunar", () 
     'activityView',
     'animations',
     'assistantDetail',
+    'assistantLayout',
+    'assistantMessages',
+    'assistantNavigation',
+    'assistantPhoto',
     'assistantPlace',
+    'assistantWaiting',
     'calLarge',
     'calendarView',
     'dailyBrief',
@@ -285,7 +290,7 @@ test("veri sınırında açık yükleme hata yeniden deneme ve hazır dalları v
   assert.match(source, /dataStatus\s*===\s*['"]loading['"]/);
   assert.match(source, /dataStatus\s*===\s*['"]error['"]/);
   assert.match(source, /onClick=\{reloadData\}/);
-  assert.match(source, /\{!waiting && children\}/);
+  assert.match(source, /if \(!waiting\) return children;/);
 });
 
 test("veri sınırı kullanıcıya Türkçe durum iletisi sunar", () => {

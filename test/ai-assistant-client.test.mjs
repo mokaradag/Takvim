@@ -189,6 +189,40 @@ test('sunucudan uzun süre hiç bayt gelmezse bağlantı durgun sayılır', asyn
   assert.deepEqual([result.ok, result.code, result.retryable, result.cancelled], [false, 'STREAM_STALLED', true, false]);
 });
 
+test('sayfa beklerken biriken yanıt durgunluk sayılmaz; veri yine gelmezse bağlantı kesilir', async (t) => {
+  // Sayfa durdu: zamanlayıcı süresini aşarak uyanır. Kısa bekleme de burada elle bitirilir.
+  const uyan = [];
+  let saat = 0;
+  t.mock.method(performance, 'now', () => saat);
+  t.mock.method(globalThis, 'setTimeout', (geri, sure) => { uyan.push({ geri, sure }); return uyan.length; });
+  t.mock.method(globalThis, 'clearTimeout', (kimlik) => { if (uyan[kimlik - 1]) uyan[kimlik - 1].iptal = true; });
+  let stream;
+  stubFetch(t, (call) => {
+    const { push } = stream;
+    call.init.signal.addEventListener('abort', () => push(null));
+    return stream.response;
+  });
+  const calistir = async (sonra) => {
+    uyan.length = 0;
+    stream = streamResponse([], { manual: true });
+    const pending = streamAssistantTurnRequest({ turnId: TURN_ID, message: 'Soru', mode: 'standard', inactivityMs: 1000, progressMs: 90000 });
+    await new Promise((resolve) => setImmediate(resolve));
+    stream.push(ACCEPTED);
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    saat += 60000;
+    uyan.findLast(({ sure, iptal }) => sure === 1000 && !iptal).geri();
+    const bekleme = uyan.findLast(({ iptal }) => !iptal);
+    assert.equal(bekleme.sure, 5000, 'geç uyanan gözcü bir kez kısa süre daha bekler');
+    await sonra(bekleme);
+    return pending;
+  };
+  const biriken = await calistir(async () => stream.push(frame('done', { conversation, assistantMessage: { ...assistantMessage, length: 0 } })));
+  assert.notEqual(biriken.code, 'STREAM_STALLED');
+  const kopan = await calistir(async (bekleme) => { saat += 5000; bekleme.geri(); });
+  assert.deepEqual([kopan.ok, kopan.code, kopan.reason], [false, 'STREAM_STALLED', 'NO_DATA']);
+});
+
 test('canlı tutma bağlantıyı canlı tutar ama ilerleme değildir: olay gelmeyen tur NO_PROGRESS ile biter, ilerleme olayı süreyi yeniler', async (t) => {
   const streams = [];
   const calls = stubFetch(t, (call) => {

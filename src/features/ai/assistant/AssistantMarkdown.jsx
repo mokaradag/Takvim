@@ -78,7 +78,7 @@ export function renderBlock(block, key = 'b', evidenceIds = null, bindings = nul
       if (block.language === ANSWER_CHART_FENCE) {
         // Grafik yalnızca bu yanıtın sunucuya bağlı kanıtlarına dayanıyorsa çizilir; aksi hâlde hiç gösterilmez.
         const spec = verifiedChart(block, evidenceIds);
-        return spec ? <AnswerChart printing={printing} key={key} spec={spec} /> : null;
+        return spec ? <AnswerChart printing={printing} key={key} spec={spec} sources={spec.evidence.map((id) => evidenceIds.get(id))} /> : null;
       }
       return <CodeBlock key={key} language={block.language} text={block.text} />;
     }

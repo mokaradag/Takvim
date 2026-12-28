@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AssistantMark } from '../../../components/AssistantMark.jsx';
 import { Icons } from '../../../components/icons';
 import { Spinner } from '../../../components/Loader';
-import { conversationAge, relativeTimeLabel } from './assistantPresentation.js';
+import { conversationAge, conversationStamp, relativeTimeLabel } from './assistantPresentation.js';
 
 /**
  * Konuşma geçmişi: son etkinliğe göre sıralı ve güne göre gruplu başlıklar.
@@ -14,13 +14,15 @@ import { conversationAge, relativeTimeLabel } from './assistantPresentation.js';
  * düğmesine döner. Silinen konuşma yalnızca sunucu onayından sonra listeden
  * düşer; odak silinen satırın yerine gelen (ya da bir önceki) satıra, liste
  * boşaldıysa boş liste açıklamasına taşınır.
+ *
+ * Aynı adlı konuşmalar zamanlarıyla ayrılır: zaman başlığın altında, kendi satırındadır; başlığın yerini daraltmaz.
  */
 
 /** Süzgeç, başlıkların bir bakışta taranamadığı listede görünür. */
 const FILTER_FROM = 8;
-const fold = (text) => String(text ?? '').normalize('NFC').toLocaleLowerCase('tr-TR');
+export const fold = (text) => String(text ?? '').normalize('NFC').toLocaleLowerCase('tr-TR');
 
-function ConversationRow({ item, duplicate, active, unread, generating, deleting, confirming, onOpen, onAskDelete, onCancelDelete, onConfirmDelete, openRef, now }) {
+function ConversationRow({ item, stamp, active, unread, generating, deleting, confirming, onOpen, onAskDelete, onCancelDelete, onConfirmDelete, openRef, now }) {
   const cancelRef = useRef(null);
   const deleteRef = useRef(null);
   const wasConfirming = useRef(false);
@@ -33,12 +35,11 @@ function ConversationRow({ item, duplicate, active, unread, generating, deleting
     wasConfirming.current = confirming;
   }, [confirming, deleting]);
 
-  const stamp = duplicate && <time dateTime={item.updatedAt}>{duplicate}</time>;
   if (confirming) {
     return (
       <li className="rota-assistant-history-item is-confirming">
         <p className="rota-assistant-history-confirm" id={`rota-assistant-delete-${item.id}`}>
-          <strong>“{item.title}”</strong> {stamp} silinsin mi? Konuşma ve iletileri kalıcı olarak silinir.
+          <strong>“{item.title}”</strong>{stamp && <> (<time dateTime={item.updatedAt}>{stamp}</time>)</>} silinsin mi? Konuşma ve iletileri kalıcı olarak silinir.
         </p>
         <div className="rota-assistant-history-confirm-actions">
           <button ref={cancelRef} type="button" className="btn ghost sm" onClick={onCancelDelete} disabled={deleting}>Vazgeç</button>
@@ -69,8 +70,10 @@ function ConversationRow({ item, duplicate, active, unread, generating, deleting
         aria-current={active ? 'true' : undefined}
         title={`${item.title}\n${relativeTimeLabel(item.updatedAt, now)}`}
       >
-        <span className="rota-assistant-history-title">{item.title}</span>
-        {stamp}
+        <span className="rota-assistant-history-name">
+          <span className="rota-assistant-history-title">{item.title}</span>
+          {stamp && <time dateTime={item.updatedAt}>{stamp}</time>}
+        </span>
         {unread && <span aria-label="Yeni yanıt" role="img" title="Yeni yanıt">●</span>}
         {generating && <><AssistantMark size={15} working /><span className="sr-only">Yanıt hazırlanıyor</span></>}
       </button>
@@ -80,7 +83,7 @@ function ConversationRow({ item, duplicate, active, unread, generating, deleting
         className="rota-assistant-icon-action"
         onClick={onAskDelete}
         disabled={deleting}
-        aria-label={`“${item.title}”${duplicate ? ' ' + duplicate : ''} konuşmasını sil`}
+        aria-label={`“${item.title}”${stamp ? ` (${stamp})` : ''} konuşmasını sil`}
         title="Sil"
       >
         <Icons.Trash size={14} aria-hidden="true" />
@@ -114,18 +117,37 @@ function matchingItems(items, query) {
   });
 }
 
-/** Ardışık konuşmalar gün grubuna, başlıklar kaç kez geçtiğine göre toplanır. */
+/** Adı birden çok kez geçen konuşmaların zamanı; aynı dakikaya düşenler ayrıca sıralanır. */
+function stampsFor(items, now) {
+  const named = new Map();
+  for (const item of items) {
+    const title = item.title?.normalize('NFC');
+    if (named.has(title)) named.get(title).push(item);
+    else named.set(title, [item]);
+  }
+  const stamps = new Map();
+  for (const group of named.values()) {
+    if (group.length < 2) continue;
+    const seen = new Map();
+    for (const item of group) {
+      const stamp = conversationStamp(item.updatedAt, now);
+      const order = (seen.get(stamp) || 0) + 1;
+      seen.set(stamp, order);
+      stamps.set(item.id, order > 1 ? `${stamp} · ${order}` : stamp);
+    }
+  }
+  return stamps;
+}
+
+/** Ardışık konuşmalar gün grubuna toplanır. */
 function groupedByAge(items, now) {
-  const titles = new Map();
   const groups = [];
   items.forEach((item, index) => {
-    const title = item.title?.normalize('NFC');
-    titles.set(title, (titles.get(title) || 0) + 1);
     const label = conversationAge(item.updatedAt, now);
     if (groups.at(-1)?.label !== label) groups.push({ label, rows: [] });
     groups.at(-1).rows.push([item, index]);
   });
-  return { titles, groups };
+  return groups;
 }
 
 /** Gösterilecek konuşma yokken listenin yerini alan durum: yükleniyor, hata ya da boş. */
@@ -187,7 +209,8 @@ export function AssistantConversationList({
   });
 
   if (!list.items.length && !list.nextCursor) return emptyListState(list, onReload, emptyRef);
-  const { titles, groups } = groupedByAge(items, now);
+  const groups = groupedByAge(items, now);
+  const stamps = stampsFor(items, now);
 
   return (
     <>
@@ -205,7 +228,7 @@ export function AssistantConversationList({
                 <ConversationRow
                   key={item.id}
                   item={item}
-                  duplicate={titles.get(item.title?.normalize('NFC')) > 1 && `${new Date(item.updatedAt).toLocaleString('tr-TR')} · ${index + 1}`}
+                  stamp={stamps.get(item.id)}
                   openRef={(node) => {
                     if (node) openButtons.current.set(item.id, node);
                     else openButtons.current.delete(item.id);

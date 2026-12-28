@@ -289,6 +289,34 @@ export function generationPhaseLabel(phase, topic = null) {
   }
 }
 
+/** Geride kalan adımların kısa metni. İşin yapıldığını söyler, sonucunun başarılı olduğunu değil: bunu yanıtın künyesi yazar. */
+const PASSED_TOPIC_LABELS = Object.freeze({
+  tasks: 'Görevlere bakıldı',
+  projects: 'Proje bilgilerine bakıldı',
+  portfolio: 'Portföy özetine bakıldı',
+  wbs: 'İş dağılım yapısına bakıldı',
+  workload: 'İş yükü dağılımına bakıldı',
+  people: 'Personel kayıtlarına bakıldı',
+  activity: 'Hareket geçmişine bakıldı',
+  requests: 'Taleplere bakıldı',
+  notifications: 'Bildirimlere bakıldı',
+  baseline: 'Baz planla karşılaştırıldı',
+  dependencies: 'Bağımlılıklara bakıldı',
+  recurrence: 'Tekrar serilerine bakıldı',
+  calendar: 'Çalışma takvimine bakıldı',
+  outlook: 'Outlook durumuna bakıldı',
+  quality: 'Plan veri kalitesi denetlendi'
+});
+
+/** Bilgin'in geride bıraktığı, okurun bilmesi gereken adımlar; hazırlık ve yazım evreleri ayrı satır almaz. */
+export function passedStepLabels(steps) {
+  return (steps || []).flatMap(({ phase, topic }) => {
+    if (phase === ASSISTANT_STREAM_PHASES.TOOLS) return PASSED_TOPIC_LABELS[topic] || 'Rota verisine bakıldı';
+    if (phase === ASSISTANT_STREAM_PHASES.VERIFYING) return 'Kaynaklarla karşılaştırıldı';
+    return phase === ASSISTANT_STREAM_PHASES.THINKING ? 'Derin düşünüldü' : [];
+  });
+}
+
 /** Kısa soru başlık olur; uzun ya da çok satırlı ileti okuma metni olarak kalır. */
 export const HEADING_QUESTION_CHARS = 180;
 export const isHeadingQuestion = (text) => text.length <= HEADING_QUESTION_CHARS && !text.includes('\n');
@@ -384,6 +412,18 @@ export function conversationAge(value, now = Date.now()) {
   if (days <= 0) return 'Bugün';
   if (days === 1) return 'Dün';
   return days <= 7 ? 'Son 7 gün' : 'Daha eski';
+}
+
+/** Aynı adlı konuşmaları ayıran kısa zaman. Gün grubunun söylediğini yinelemez: "14:32", "Çarşamba 14:32", "12 Kasım 14:32". */
+export function conversationStamp(value, now = Date.now()) {
+  const at = new Date(value ?? NaN);
+  if (Number.isNaN(at.getTime())) return '';
+  const age = conversationAge(value, now);
+  const day = {
+    'Son 7 gün': { weekday: 'long' },
+    'Daha eski': { day: 'numeric', month: 'long', ...(at.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) }
+  }[age];
+  return [day && at.toLocaleDateString('tr-TR', day), at.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' ');
 }
 
 /** Sayaç metni: sınıra yaklaşınca görünür. */

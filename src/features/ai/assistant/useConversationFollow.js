@@ -24,7 +24,7 @@ function scrollsWithin(target, node) {
 /**
  * Konuşmanın alt kenarını izler: yeni soru, akan metin ve sonradan yerleşen bölümler (tablo, grafik, künye, büyüyen
  * yazma alanı) görünümü en altta tutar. Okur yukarı kaydırınca ya da konuşmadaki bir denetimi kullanınca izleme durur;
- * alt kenara dönünce, "En yeni" ile ya da yeni bir yanıt istenince sürer. Yukarı yönelim (tekerlek, dokunma, klavye)
+ * alt kenara dönünce, en yeniye dönme düğmesiyle ya da yeni bir yanıt istenince sürer. Yukarı yönelim (tekerlek, dokunma, klavye)
  * konum değişmeden de izlemeyi durdurur: akan her satırın yenilediği kayma, okurun hareketini yutardı.
  */
 export function useConversationFollow({ conversationKey, turnCount, hasNotice, growth, waiting, reducedMotion = false }) {
@@ -135,12 +135,24 @@ export function useConversationFollow({ conversationKey, turnCount, hasNotice, g
     else if (['PageDown', 'ArrowDown', 'End', ' '].includes(event.key)) placeRef.current.gliding = false;
   };
 
-  const jump = () => {
-    scrollRef.current?.focus?.({ preventScroll: true });
+  const jump = ({ focus = true } = {}) => {
+    if (focus) scrollRef.current?.focus?.({ preventScroll: true });
     placeRef.current.held = false;
     setFollow(followState({ following: false, reason: 'jump' }));
     toEnd(!reducedMotion);
   };
 
-  return { scrollRef, following, jump, handlers: { onScroll, onFocus: () => { placeRef.current.gliding = false; }, onWheel, onTouchStart, onTouchMove, onKeyDown, onPointerDownCapture: onUse, onKeyDownCapture: onUse } };
+  /** Bir soruya gider ve izlemeyi durdurur: süren yanıt okuru geri çekmez. `clearance` sorunun üstünde kalan boşluktur. */
+  const goTo = (section, clearance) => {
+    const node = scrollRef.current;
+    const top = Math.max(0, Math.min(section.offsetTop - clearance, node.scrollHeight - node.clientHeight));
+    placeRef.current.held = true;
+    placeRef.current.gliding = false;
+    // Soru zaten yerindeyse kayacak bir şey yoktur; yanıt sonradan uzasa da görünüm burada kalır.
+    if (Math.abs(top - node.scrollTop) <= MOVE_PX) return;
+    setFollow(false);
+    node.scrollTo({ top, behavior: reducedMotion ? 'auto' : 'smooth' });
+  };
+
+  return { scrollRef, following, jump, goTo, handlers: { onScroll, onFocus: () => { placeRef.current.gliding = false; }, onWheel, onTouchStart, onTouchMove, onKeyDown, onPointerDownCapture: onUse, onKeyDownCapture: onUse } };
 }

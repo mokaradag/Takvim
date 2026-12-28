@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react';
 import { Tooltip } from '../../../../components/ui-extras';
 import { answerChartSeriesRow, answerChartShare, answerChartValue, PERCENT_STACK_TYPES } from '../../../../domain/ai/answerChart.js';
+import { ChartLabel } from '../yanitKisileri.jsx';
 import { isDelay, rovingRow, SeriesLegend, SeriesTip, seriesTones, Swatch, textWidth, toneClass, toneColor, useRovingFocus, useWidth, ValueTip } from './ortak.jsx';
 
 /** Çubuğun ucundaki en uzun değerin yeri: en uzun çubuk değeriyle birlikte satıra sığar. */
@@ -27,7 +28,7 @@ function useRowTip(keys) {
   });
 }
 
-export function BarChart({ spec, copy }) {
+export function BarChart({ spec, copy, people = null }) {
   const max = Math.max(...spec.items.map((item) => item.value));
   const roving = useRovingFocus(spec.items);
   const rowTip = useRowTip(roving.keys);
@@ -46,7 +47,7 @@ export function BarChart({ spec, copy }) {
                 {...rovingRow(roving, index)} onMouseEnter={rowTip(index).onMouseEnter} onMouseLeave={rowTip(index).onMouseLeave}
                 aria-label={`${item.label}: ${value}`}
               >
-                <span className="assistant-chart-label">{item.label}</span>
+                <ChartLabel label={item.label} people={people} />
                 <span className="assistant-chart-bar">
                   {ratio > 0 && <span className="assistant-chart-fill" style={{ '--chart-ratio': ratio }} />}
                   <span className="assistant-chart-value" aria-hidden="true">{value}</span>
@@ -76,7 +77,7 @@ const partRoom = (upright, width, count, totals) => (upright ? Math.min(56, widt
  * Kategori × bölüm: her satır birbirini dışlayan bölümlerin yığılmış çubuğudur; açıklama dizileri adlandırır,
  * bölümün değeri sığdığı yerde kendi üzerinde, toplam çubuğun ucundadır.
  */
-export function StackedChart({ spec, copy }) {
+export function StackedChart({ spec, copy, people = null }) {
   const percent = PERCENT_STACK_TYPES.includes(spec.type);
   const upright = spec.type === 'stackedColumn' || spec.type === 'percentColumn';
   const totals = spec.items.map((item) => item.values.reduce((sum, value) => sum + value, 0));
@@ -100,7 +101,7 @@ export function StackedChart({ spec, copy }) {
               <Tooltip asChild requestOwner={rowTip(index).requestOwner} tipClass="answer-tip" disabled={rowTip(index).disabled} onFocusOwnershipChange={rowTip(index).onFocusOwnershipChange} title={item.label} content={<SeriesTip spec={spec} tones={tones} values={values} total={totalText[index]} copy={copy} />}>
                 <div ref={(node) => { roving.refs.current[index] = node; }} className="assistant-chart-row"
                   {...rovingRow(roving, index)} onMouseEnter={rowTip(index).onMouseEnter} onMouseLeave={rowTip(index).onMouseLeave} aria-label={`${item.label}: ${values.map((value, position) => `${spec.series[position]} ${value}`).join(', ')}, ${summary}`}>
-                  <span className="assistant-chart-label">{item.label}</span>
+                  <ChartLabel label={item.label} people={people} />
                   <span className="assistant-chart-bar" aria-hidden="true">
                     {total > 0 && <span className="assistant-chart-stack" style={{ '--chart-ratio': percent ? 1 : total / max }}>
                       {item.values.map((value, position) => value > 0 && (

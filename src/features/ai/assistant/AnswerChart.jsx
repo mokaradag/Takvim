@@ -1,10 +1,12 @@
 'use client';
+import { useMemo } from 'react';
 import { answerChartRows, PERCENT_STACK_TYPES } from '../../../domain/ai/answerChart.js';
 import { BarChart, KpiRow, StackedChart } from './grafik/Cubuk.jsx';
 import { DonutChart } from './grafik/Halka.jsx';
 import { CHART_COPY, sourceNumbers } from './grafik/ortak.jsx';
 import { HeatMap, SeriesPlot } from './grafik/Seri.jsx';
 import { DateChart } from './grafik/Takvim.jsx';
+import { useNamedPeople } from './yanitKisileri.jsx';
 
 /**
  * Kanıta dayalı yanıttaki grafik — sunucunun doğruladığı kapalı tanımdan uygulamanın kendi bileşeniyle
@@ -44,8 +46,12 @@ export function chartBody(spec, extra = {}) {
   return <Body spec={spec} copy={chartCopy(spec.locale)} {...extra} />;
 }
 
-/** `spec` önceden `normalizeAnswerChart` ile doğrulanmış ve yanıtın kanıtlarına bağlanmış olmalıdır. */
-export function AnswerChart({ spec, printing = false }) {
+const NO_SOURCES = Object.freeze([]);
+
+/** `spec` önceden `normalizeAnswerChart` ile doğrulanmış ve yanıtın kanıtlarına bağlanmış olmalıdır; `sources` o kanıtlardır. */
+export function AnswerChart({ spec, sources = NO_SOURCES, printing = false }) {
+  const labels = useMemo(() => spec.items.map(({ label }) => label), [spec]);
+  const people = useNamedPeople(labels, sources);
   const data = printing ? answerChartRows(spec) : null;
   const copy = chartCopy(spec.locale);
   return (
@@ -56,13 +62,13 @@ export function AnswerChart({ spec, printing = false }) {
       </figcaption>
       {data ? (
         <>
-          {chartBody(spec)}
+          {chartBody(spec, { people })}
           <table className="conversation-chart-values">
             {data.header && <thead><tr>{data.header.map((name, index) => <th key={index} scope="col">{name}</th>)}</tr></thead>}
             <tbody>{data.rows.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column}>{value}</td>)}</tr>)}</tbody>
           </table>
         </>
-      ) : chartBody(spec)}
+      ) : chartBody(spec, { people })}
       {PERCENT_STACK_TYPES.includes(spec.type) && <small className="assistant-chart-note">{spec.locale === 'en'
         ? 'Labels show totals. Each nonempty group represents 100%. A dash indicates an undefined share.'
         : 'Etiketler toplamı gösterir. Boş olmayan her grup %100’dür. Çizgi, payın hesaplanamadığını gösterir.'}</small>}

@@ -12,6 +12,8 @@ import { answerBasis, evidenceKindLabel, evidenceNotes, evidenceTime, evidenceVa
  */
 
 export const EXPORT_CAUTION = 'Yanıtlar, hazırlandıkları andaki görüntüleme yetkisine göre verilmiştir. Paylaşmadan önce alıcının bu bilgileri görmeye yetkili olduğundan emin olun.';
+/** Yanıt sürerken alınan belge, içinde ne olmadığını kendisi söyler. */
+export const EXPORT_PENDING = 'Belge alınırken son yanıt henüz tamamlanmamıştı; o soru ve yanıtı bu belgede yer almaz.';
 
 const RUNNING = new Set(['waiting', 'streaming']);
 const PARTIAL = new Set(['stopped', 'interrupted', 'failed']);
@@ -25,9 +27,16 @@ function answerNotes({ status, error, content, finishReason }) {
   ].filter(Boolean);
 }
 
-/** Belgeye giren turlar: hazırlanmakta olan yanıt dışarıda kalır, yanıtsız kalan soru nedeniyle birlikte yazılır. */
+/**
+ * Sonucu kesinleşmiş turlar. Hazırlanmakta olan ya da sonucu sunucudan kontrol edilen (`reconciling`) son yanıt,
+ * sorusuyla birlikte dışarıda kalır: yarım metin belgeye tamamlanmış gibi giremez.
+ */
+export const settledTurns = (turns, reconciling = false) => turns.filter(({ answer }, index) => answer && !RUNNING.has(answer.status)
+  && !(reconciling && index === turns.length - 1));
+
+/** Belgeye giren turlar; yanıtsız kalan soru nedeniyle birlikte yazılır. */
 export function exportedTurns(turns) {
-  return turns.filter(({ answer }) => answer && !RUNNING.has(answer.status)).map(({ key, user, answer, contextTrimmed }) => {
+  return settledTurns(turns).map(({ key, user, answer, contextTrimmed }) => {
     const evidence = (answer.status === 'complete' && answer.evidence) || [];
     return { key, question: user.content, contextTrimmed, answer, evidence, basis: answerBasis(answer, evidence), notes: answerNotes(answer) };
   });
@@ -115,11 +124,12 @@ function turnBlocks({ question, contextTrimmed, answer, evidence, basis, notes }
 }
 
 /** Konuşma → `.docx` baytları. */
-export function conversationWordDocument({ title, turns, exportedAt = new Date() }, resume = null) {
+export function conversationWordDocument({ title, turns, pending = false, exportedAt = new Date() }, resume = null) {
   const blocks = [
     line(documentTitle(title, turns), 'Title'),
     line(documentLine(exportedAt), 'Kaynak'),
-    line(EXPORT_CAUTION, 'Kaynak')
+    line(EXPORT_CAUTION, 'Kaynak'),
+    ...(pending ? [line(EXPORT_PENDING, 'Kaynak')] : [])
   ];
   const options = { title, creator: 'MERGEN Rota · Bilgin', createdAt: exportedAt };
   function* sections() {

@@ -356,7 +356,7 @@ function footView(output) {
   const foot = findElement(output, (node) => node.type?.name === 'AnswerFoot');
   if (!foot) return null;
   const view = mountComponent(foot.type, foot.props);
-  return { render: () => view.render(), get output() { return expandComponents(view.output, ['AnswerLine', 'PendingLine', 'SourceList']); } };
+  return { render: () => view.render(), get output() { return expandComponents(view.output, ['AnswerLine', 'PhaseLine', 'SourceList']); } };
 }
 const answerFoot = (output) => footView(output)?.output ?? null;
 
@@ -428,7 +428,7 @@ test('doğrulanamayan yanıt: kopyalama yok, açıklayıcı not var; kanıtsız 
 });
 
 test('bekleme evresi veri alanını söyler; araç adı, bağımsız değişken ya da SQL göstermez', () => {
-  const waiting = (phase, topic) => textOf(answerFoot(renderTurn({ status: 'waiting', content: '', mode: 'standard', finishReason: null, error: null }, { phase, topic })));
+  const waiting = (phase, topic) => textOf(answerFoot(renderTurn({ status: 'waiting', content: '', mode: 'standard', finishReason: null, error: null }, { progress: { phase, topic } })));
   assert.equal(waiting('tools', 'tasks'), 'Görevler inceleniyor…');
   assert.equal(waiting('tools', 'baseline'), 'Baz plan karşılaştırılıyor…');
   assert.equal(waiting('tools', 'bilinmeyen'), 'Rota verisi okunuyor…');
@@ -437,7 +437,7 @@ test('bekleme evresi veri alanını söyler; araç adı, bağımsız değişken 
 
 test('geçen süre akış boyunca görünür, yanıt bitince kalkar', () => {
   const elapsed = (status, startedAt, content = '') => {
-    const foot = answerFoot(renderTurn({ status, content, mode: 'standard', finishReason: null, error: null }, { phase: 'tools', topic: 'tasks', startedAt }));
+    const foot = answerFoot(renderTurn({ status, content, mode: 'standard', finishReason: null, error: null }, { progress: { phase: 'tools', topic: 'tasks', startedAt } }));
     const node = findElement(foot, (item) => item.type?.name === 'Elapsed');
     if (!node) return null;
     const view = mountComponent(node.type, node.props);

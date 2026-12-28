@@ -123,7 +123,7 @@ export function navigateMenu(event) {
  *
  * @param {({ label: string, icon?: Function, tone?: string, hint?: string, danger?: boolean, current?: boolean, disabled?: string, onSelect: () => void } | null)[]} props.items
  *   `null` ayraçtır; `disabled` neden yapılamadığını yazar ve öğeyi kapatır; `current` açık sayfadır
- * @param {string} [props.note] menünün altındaki seçilemeyen bilgi satırı
+ * @param {React.ReactNode} [props.note] menünün altındaki seçilemeyen bilgi satırı
  */
 export function ActionMenu({ anchor, align, label, items, note = null, dismissOnTab = false, onClose, restoreFocusRef }) {
   return (

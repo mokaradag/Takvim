@@ -3,34 +3,40 @@ import { assistantMarkdownText } from './assistantMarkdown.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Icons } from '../../../components/icons';
 import { ASSISTANT_MODES, assistantModeLabel } from '../../../domain/ai/assistantContract.js';
+import { Avatar } from '../../../components/ui';
 import { AssistantMark } from '../../../components/AssistantMark.jsx';
 import { AssistantMarkdown } from './AssistantMarkdown.jsx';
-import { evidenceOrdinal } from '../../../domain/ai/evidenceContract.js';
-import { SourceFacts } from './EvidenceSource.jsx';
+import { SourceList } from './EvidenceSource.jsx';
+import { FillingStone, PhaseLine, StepList } from './AnswerProgress.jsx';
+import { ConversationGuide } from './ConversationGuide.jsx';
+import { resolveAssistantAppearance } from './assistantAppearance.js';
 import { copyTextToClipboard } from './assistantInteraction.js';
 import {
   answerBasis,
   elapsedLabel,
   evidenceSummaryLabel,
   finishReasonNote,
-  generationPhaseLabel,
   HEADING_QUESTION_CHARS,
   isGroundingFailure,
   isHeadingQuestion,
+  passedStepLabels,
   UNANSWERED_NOTICE
 } from './assistantPresentation.js';
 import { useConversationFollow } from './useConversationFollow.js';
 
 /**
- * Konuşma akışı. Her tur bir rapor bölümüdür: soru başlıktır, yanıt altında
- * kutusuz okunur, tek satırlık künye yanıtı kapatır. Yanıt hazırlanırken aynı
- * satır sunucunun bildirdiği evreyi gösterir.
+ * Konuşma akışı. Her tur bir rapor bölümüdür: soru başlıktır, yanıt kutusuz
+ * okunur, tek satırlık künye yanıtı kapatır. Yanıt hazırlanırken aynı satır
+ * sunucunun bildirdiği evreyi gösterir. Sorunun yanıttan nasıl ayrıldığı
+ * görünüm tercihidir ve yalnızca biçim dosyasındadır.
  *
  * Akan metin canlı bölge DEĞİLDİR (her parça okunmaz); anlamlı durum
  * değişiklikleri panelin tek canlı bölgesinden duyurulur. Kaydırma yalnızca
  * kullanıcı en alttayken yeni metni izler; yukarı kaydıran kullanıcı geri
- * çekilmez, "En yeni" düğmesiyle döner.
+ * çekilmez, sağ alttaki düğmeyle en yeniye döner.
  */
+
+const DEFAULT_APPEARANCE = resolveAssistantAppearance(null);
 
 export const FAILURE_ACTION_LABELS = Object.freeze({
   settings: 'Ayarlar’ı aç',
@@ -97,33 +103,8 @@ function AnswerNotice({ failure, partial, retryable, onRetry, onAction }) {
   );
 }
 
-/** Bekleme uzarsa geçen süre yazılır; kısa beklemede sayaç görünmez. */
-const ELAPSED_FROM_MS = 5000;
-
-function Elapsed({ startedAt }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    timer.unref?.();
-    return () => clearInterval(timer);
-  }, []);
-  return now - startedAt >= ELAPSED_FROM_MS ? <span className="rota-assistant-elapsed" aria-hidden="true">{elapsedLabel(now - startedAt)}</span> : null;
-}
-
-/** Sunucunun bildirdiği evre ve uzayan beklemede geçen süre. */
-function PendingLine({ answer, phase, topic, startedAt }) {
-  const written = Boolean(answer?.content);
-  const label = generationPhaseLabel(phase || (written ? null : 'sending'), topic) || (written ? 'Yanıt yazılıyor…' : 'Yanıt bekleniyor…');
-  return (
-    <>
-      <span className="rota-assistant-phase">{label}</span>
-      {startedAt && <Elapsed key={startedAt} startedAt={startedAt} />}
-    </>
-  );
-}
-
 /** Yanıtın künyesi: dayanak, veri zamanı, kaynaklar ve kopyalama. */
-function AnswerLine({ answer, evidence, listId, listed, onList }) {
+function AnswerLine({ answer, evidence, listId, listed, onList, trail }) {
   const basis = answerBasis(answer, evidence);
   const note = finishReasonNote(answer.finishReason);
   return (
@@ -135,38 +116,41 @@ function AnswerLine({ answer, evidence, listId, listed, onList }) {
         </button>
       )}
       {!isGroundingFailure(answer.finishReason) && <CopyAnswerButton source={answer.content} evidence={answer.evidence} rotaData={answer.rotaData} />}
+      {trail}
       {answer.mode === ASSISTANT_MODES.DEEP && <span>{assistantModeLabel(ASSISTANT_MODES.DEEP)}</span>}
       {note && <span className="rota-assistant-finish-note">{note}</span>}
     </>
   );
 }
 
-export function SourceList({ id, evidence }) {
-  return (
-    <ul id={id} className="rota-assistant-sources" aria-label="Yanıtın kaynakları">
-      {evidence.map((item) => (
-        <li key={item.id}>
-          <strong><span className="sr-only">Kaynak </span><span className="assistant-md-cite">{evidenceOrdinal(item.id)}</span> {item.label}</strong>
-          <SourceFacts source={item} />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** Yanıtın tek satırı. Hazırlanırken im çalışır; tamamlanınca aynı im taşa döner ve satır yanıtın künyesi olur. */
-function AnswerFoot({ answer, active, phase, topic, startedAt }) {
+/**
+ * Yanıtın tek satırı. Hazırlanırken im çalışır; tamamlanınca aynı im taşa döner ve satır yanıtın künyesi olur.
+ * Adım izinde geride kalan adımlar satırın altında birikir, yanıt gelince künyedeki düğmeye toplanır.
+ */
+function AnswerFoot({ answer, active, view, progress }) {
   const [listed, setListed] = useState(false);
+  const [trailOpen, setTrailOpen] = useState(false);
   const listId = useId();
   const evidence = (!active && answer.evidence) || [];
   const shown = listed && evidence.length > 0;
+  const written = Boolean(answer?.content);
+  const line = active && <PhaseLine written={written} phase={progress?.phase} topic={progress?.topic} startedAt={progress?.startedAt} />;
+  const passed = view === 'iz' && !active ? passedStepLabels(answer.steps).length : 0;
+  const trail = passed > 0 && (
+    <button type="button" className="rota-assistant-foot-action" aria-expanded={trailOpen} aria-controls={trailOpen ? `${listId}-adim` : undefined} onClick={() => setTrailOpen((open) => !open)}>
+      <Icons.TextMedium size={14} aria-hidden="true" />{passed} adım, {elapsedLabel(Math.max(1000, answer.durationMs))}
+    </button>
+  );
   return (
     <>
-      <div className="rota-assistant-foot">
-        <AssistantMark size={20} working={active} />
-        {active ? <PendingLine answer={answer} phase={phase} topic={topic} startedAt={startedAt} />
-          : <AnswerLine answer={answer} evidence={evidence} listId={listId} listed={shown} onList={() => setListed((open) => !open)} />}
-      </div>
+      {active && view === 'tas' && !written ? <div className="rota-assistant-filling"><FillingStone passed={progress?.steps?.length} /><div>{line}</div></div> : (
+        <div className="rota-assistant-foot">
+          <AssistantMark size={20} working={active} />
+          {line || <AnswerLine answer={answer} evidence={evidence} listId={listId} listed={shown} onList={() => setListed((open) => !open)} trail={trail} />}
+        </div>
+      )}
+      {active && view === 'iz' && !written && <StepList steps={progress?.steps} reserved={progress?.grounded} />}
+      {trail && trailOpen && <StepList id={`${listId}-adim`} steps={answer.steps} />}
       {shown && <SourceList id={listId} evidence={evidence} />}
     </>
   );
@@ -188,16 +172,46 @@ function unfinishedNote({ reconciling, partial, notice }) {
   return partial && !notice ? 'Yanıtın bu bölümü tamamlanmadı.' : null;
 }
 
-export function UserMessage({ content, contextTrimmed, printing = false }) {
-  const heading = printing || isHeadingQuestion(content);
-  const Question = printing ? 'h2' : heading ? 'h3' : 'p';
+/** Uzun ileti birkaç satıra kısalır; gerçekten sığmıyorsa bütünü düğmeyle açılır. */
+function LongQuestion({ content }) {
+  const text = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [clamped, setClamped] = useState(false);
+  useEffect(() => {
+    const node = text.current;
+    if (open || !node || typeof ResizeObserver !== 'function') return undefined;
+    const observer = new ResizeObserver(() => setClamped(node.scrollHeight > node.clientHeight + 1));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [content, open]);
   return (
-    <div className="rota-assistant-user">
-      {!heading && <h3 className="sr-only">{content.slice(0, HEADING_QUESTION_CHARS)}{content.length > HEADING_QUESTION_CHARS ? '…' : ''}</h3>}
-      <Question className="rota-assistant-user-text"><span className="sr-only">Siz: </span>{content}</Question>
-      {contextTrimmed && (
-        <small className="rota-assistant-context-note">Konuşma uzun olduğu için en eski iletiler bu yanıtın bağlamına alınmadı.</small>
+    <>
+      <p ref={text} className={`rota-assistant-user-text${open ? '' : ' is-short'}`}><span className="sr-only">Siz: </span>{content}</p>
+      {(clamped || open) && (
+        <button type="button" className="rota-assistant-user-more" aria-expanded={open} onClick={() => setOpen((shown) => !shown)}>{open ? 'Daralt' : 'Tamamını göster'}</button>
       )}
+    </>
+  );
+}
+
+/** @param {{ name: string, employeeNo: string|null }|null} [props.asker] soruyu soran; fotoğrafı sorunun solunda durur, ekran okuyucu "Siz" der */
+export function UserMessage({ content, contextTrimmed, asker = null, printing = false }) {
+  const heading = printing || isHeadingQuestion(content);
+  const Question = printing ? 'h2' : 'h3';
+  return (
+    <div className="rota-assistant-user" tabIndex={printing ? undefined : -1}>
+      {asker && <span className="rota-assistant-user-photo" aria-hidden="true"><Avatar name={asker.name} employeeNo={asker.employeeNo} lookupPerson={false} size="sm" /></span>}
+      <div className="rota-assistant-user-copy">
+        {heading ? <Question className="rota-assistant-user-text"><span className="sr-only">Siz: </span>{content}</Question> : (
+          <>
+            <h3 className="sr-only">{content.slice(0, HEADING_QUESTION_CHARS)}{content.length > HEADING_QUESTION_CHARS ? '…' : ''}</h3>
+            <LongQuestion content={content} />
+          </>
+        )}
+        {contextTrimmed && (
+          <small className="rota-assistant-context-note">Konuşma uzun olduğu için en eski iletiler bu yanıtın bağlamına alınmadı.</small>
+        )}
+      </div>
     </div>
   );
 }
@@ -214,21 +228,26 @@ function AnswerText({ answer, arriving, complete }) {
   );
 }
 
-/** Tek tur: kullanıcı iletisi ve yanıtın o anki durumu. */
-export function AssistantTurn({ turn, reducedMotion = false, phase = null, topic = null, startedAt = null, canRetry = false, reconciling = false, onRetry, onAction }) {
+/**
+ * Tek tur: kullanıcı iletisi ve yanıtın o anki durumu.
+ *
+ * @param {{ phase: string, topic: string|null, steps?: object[], startedAt?: number, grounded?: boolean }|null} [props.progress] süren üretimin bildirilen durumu
+ * @param {'iz'|'satir'|'tas'} [props.waiting] yanıt hazırlanırken gösterilen (bkz. assistantAppearance.js)
+ */
+export function AssistantTurn({ turn, asker = null, reducedMotion = false, progress = null, waiting = 'iz', canRetry = false, reconciling = false, onRetry, onAction }) {
   const { user, answer } = turn;
   const { status, active, complete, hasText, partial, failure, notice, unfinished } = answerState(answer, reconciling);
   // Yanıt bu görünüm açıkken hazırlandı mı? Metin ve tamamlanma aynı anda gelse de bilinir.
   const [prepared, setPrepared] = useState(active);
   if (active && !prepared) setPrepared(true);
   return (
-    <section className="rota-assistant-turn">
-      <UserMessage content={user.content} contextTrimmed={turn.contextTrimmed} />
+    <section className="rota-assistant-turn" data-turn={turn.key}>
+      <UserMessage content={user.content} contextTrimmed={turn.contextTrimmed} asker={asker} />
       <div className={`rota-assistant-answer is-${status}`} aria-busy={active || undefined}>
         <span className="sr-only">Bilgin: </span>
         {hasText && <AnswerText answer={answer} arriving={prepared && !reducedMotion} complete={complete} />}
         {unfinished && <p className="rota-assistant-partial-note">{unfinished}</p>}
-        {(active || complete) && <AnswerFoot answer={answer} active={active} phase={phase} topic={topic} startedAt={startedAt} />}
+        {(active || complete) && <AnswerFoot answer={answer} active={active} view={waiting} progress={progress} />}
         {notice && (
           <AnswerNotice
             failure={failure}
@@ -243,15 +262,21 @@ export function AssistantTurn({ turn, reducedMotion = false, phase = null, topic
   );
 }
 
-/** Konuşma akışı; alt kenarın izlenmesi `useConversationFollow` içindedir. */
-export function AssistantThread({ conversationKey, turns, phase = null, topic = null, startedAt = null, retryKey = null, reconciling = false, onRetry, onAction, reducedMotion = false, children = null }) {
+/**
+ * Konuşma akışı; alt kenarın izlenmesi `useConversationFollow`, sorular arasında gezinme `ConversationGuide` içindedir.
+ *
+ * @param {{ messages: string, navigation: string, waiting: string }} [props.appearance] görünüm tercihleri
+ * @param {HTMLElement|null} [props.headSlot] başlıkta soru dizini düğmesinin yeri
+ * @param {HTMLElement|null} [props.sourceSlot] okunan yanıtın kaynaklarının yeri; yoksa kaynaklar yalnız künyeden açılır
+ */
+export function AssistantThread({ conversationKey, turns, asker = null, progress = null, retryKey = null, reconciling = false, onRetry, onAction, reducedMotion = false, appearance = DEFAULT_APPEARANCE, headSlot = null, sourceSlot = null, children = null }) {
   const last = turns[turns.length - 1];
   const status = last?.answer?.status || '';
-  const { scrollRef, following, jump, handlers } = useConversationFollow({
+  const { scrollRef, following, jump, goTo, handlers } = useConversationFollow({
     conversationKey,
     turnCount: turns.length,
     hasNotice: Boolean(children),
-    growth: `${status}:${last?.answer?.content?.length || 0}`,
+    growth: `${status}:${last?.answer?.content?.length || 0}:${progress?.steps?.length || 0}`,
     waiting: status === 'waiting' || status === 'streaming',
     reducedMotion
   });
@@ -265,10 +290,10 @@ export function AssistantThread({ conversationKey, turns, phase = null, topic = 
           <AssistantTurn
             key={turn.key}
             turn={turn}
+            asker={asker}
             reducedMotion={reducedMotion}
-            phase={turn === last ? phase : null}
-            topic={turn === last ? topic : null}
-            startedAt={turn === last ? startedAt : null}
+            progress={turn === last ? progress : null}
+            waiting={appearance.waiting}
             canRetry={retryKey === turn.key}
             reconciling={turn === last && reconciling}
             onRetry={onRetry}
@@ -276,11 +301,13 @@ export function AssistantThread({ conversationKey, turns, phase = null, topic = 
           />
         ))}
       </div>
+      {/* Soru listesi düğmenin üstünde açılır: sıra, boyama sırasıdır. */}
       {!following && turns.length > 0 && (
-        <button type="button" className="rota-assistant-jump" onClick={jump}>
-          <Icons.ArrowDown size={13} aria-hidden="true" /> En yeni
+        <button type="button" className="rota-assistant-jump" aria-label="En yeni iletiye dön" title="En yeni iletiye dön" onClick={() => jump()}>
+          <Icons.ArrowDown size={17} aria-hidden="true" />
         </button>
       )}
+      <ConversationGuide key={conversationKey} turns={turns} scrollRef={scrollRef} view={appearance.navigation} goTo={goTo} onLatest={jump} headSlot={headSlot} sourceSlot={sourceSlot} />
     </div>
   );
 }

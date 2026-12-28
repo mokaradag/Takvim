@@ -3,12 +3,13 @@ import { useRef, useState } from 'react';
 import { DONUT_EMPHASIS, donutSegments, donutSlicePath } from '../../../../components/charts/donutGeometry.js';
 import { Tooltip } from '../../../../components/ui-extras';
 import { answerChartShare, answerChartValue } from '../../../../domain/ai/answerChart.js';
+import { ChartLabel } from '../yanitKisileri.jsx';
 import { rovingRow, seriesTones, Swatch, toneClass, toneColor, useRovingFocus, ValueTip } from './ortak.jsx';
 
 const RING = Object.freeze({ size: 132, thickness: 18 });
 
 /** Tam ve küçük dağılım: halka ya da pasta, yanında ad, sayı ve payı veren açıklama listesi. */
-export function DonutChart({ spec, copy }) {
+export function DonutChart({ spec, copy, people = null }) {
   const pie = spec.type === 'pie';
   const segments = donutSegments(spec.items, pie ? { gapDegrees: 0 } : undefined);
   const total = segments.reduce((sum, segment) => sum + segment.value, 0);
@@ -87,7 +88,7 @@ export function DonutChart({ spec, copy }) {
                   onMouseLeave={() => setHoveredLegend(null)}
                 >
                   <Swatch tone={tones[index]} />
-                  <span className="assistant-chart-label">{item.label}</span>
+                  <ChartLabel label={item.label} people={people} />
                   <span className="assistant-chart-value" aria-hidden="true">{value}</span>
                   <span className="assistant-chart-share" aria-hidden="true">{share}</span>
                 </div>

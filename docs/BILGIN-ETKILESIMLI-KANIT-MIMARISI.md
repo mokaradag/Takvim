@@ -337,7 +337,7 @@ Grafik alanları kimlik, Sicil, kanıt kimliği ya da alan yolu taşımaz; kalı
 - **Doğruluk ilkeleri:** çubuklar yalnızca tanımlayıcının doğrulanmış tam sayılarından ve sıfır tabanlı orantıyla çizilir; tarayıcı yeni
   sayı yazmaz; sıfır değer boş çubuktur; sıfır olmayan değer en az görünür bir çizgi alır. Yön simgesi değer yargısı taşıyan renk
   kullanmaz (azalışın iyi ya da kötü olduğu ölçüye bağlıdır).
-- **Erişilebilirlik:** çubuklar ve şeritler `aria-hidden`; her çubuğun etiketi ve sayısı metin olarak yazılır; avatar baş harfleri yanındaki
+- **Erişilebilirlik:** çubuklar ve şeritler `aria-hidden`; her çubuğun etiketi ve sayısı metin olarak yazılır; kişinin fotoğrafı ya da baş harfleri yanındaki
   adın tekrarı olduğu için kartta süsleme olarak işaretlenir. Metin olarak kullanılan durum tonları tema yazı rengine doğru karıştırılır
   (`--ice-text-*`): açık ve koyu temada küçük metin 4,5:1'i sağlar. Hareket azaltma tercihi kart geçişlerini kapatır.
 
