@@ -337,7 +337,7 @@ const portfolioSummary = {
       completeTaskView: isCompleteTaskView(scopeAccess(row)),
       tasks: taskTotals(row)
     }));
-    distinguishLabels(listed.filter(row => !row.code), 'name', 'projectId', call.labelAliases, 'portfolio', 160);
+    distinguishLabels(listed.filter(row => !row.code), 'name', 'projectId', call.labelAliases, 'project', 160);
     const compare = PORTFOLIO_SORTS[sort];
     listed.sort((left, right) => compare(left, right) || left.name.localeCompare(right.name, 'tr') || String(left.projectId ?? '').localeCompare(String(right.projectId ?? '')));
     const ordering = orderRows(listed, { limit, order: call.rowOrder, values: PORTFOLIO_ORDERS });

@@ -1124,6 +1124,7 @@ async function generateGroundedAssistantAnswer(turn, { signal, onStatus, onProgr
   const messageId = randomUUID();
   let stored;
   let answer;
+  let replaced;
   try {
     try {
       stored = await persistAnswer(turn, (executor) => appendGroundedConversationAnswer(executor, turn.sicil, {
@@ -1177,7 +1178,9 @@ async function generateGroundedAssistantAnswer(turn, { signal, onStatus, onProgr
       // Kartın önizleme alanları, sayısal kanıttan daha dar yetki gerektirebilir.
       const delivered = new Set((answer.evidence || []).map((item) => item?.id));
       let evidenceCards = null;
-      if (builtCards && !reloadFailed && answer.content === grounded.text && answer.finishReason === grounded.finishReason) {
+      // Teslim notu, doğrulanmış yanıtın ve kaynaklarının yerine geçmez.
+      replaced = !own || answer.content !== grounded.text || answer.finishReason !== grounded.finishReason;
+      if (builtCards && !reloadFailed && !replaced) {
         const cards = builtCards.descriptor.cards.filter(card => evidence.authorizedCards?.has(card.id)
           && builtCards.requirements.get(card.id)?.evidenceIds.every(id => delivered.has(id)));
         if (cards.length) {
@@ -1186,7 +1189,9 @@ async function generateGroundedAssistantAnswer(turn, { signal, onStatus, onProgr
         }
       }
       if (liveAuthorized && savedWithoutData(evidence, messageId)) {
-        const note = '\n\n_Kanıtın tamamı kayda sığmadı. Bu yanıt geçmişten yeniden doğrulanamayabilir._';
+        const note = grounded.locale === 'en'
+          ? '\n\n_The full evidence did not fit in the saved record. This answer may not be verifiable when reopened._'
+          : '\n\n_Kanıtın tamamı kayda sığmadı. Bu yanıt geçmişten yeniden doğrulanamayabilir._';
         if (answer.content.length + note.length <= ASSISTANT_LIMITS.maxAnswerChars) answer.content += note;
       }
       return { conversation: stored.conversation, answer: { ...answer, evidence: answer.evidence || [] },
@@ -1195,9 +1200,6 @@ async function generateGroundedAssistantAnswer(turn, { signal, onStatus, onProgr
     // Erişim, kuyrukta yer açıldıktan sonra ve görünür teslimin hemen öncesinde doğrulanır.
     if (onDelivery) await onDelivery(prepareDelivery);
     else await onText((await prepareDelivery()).answer.content);
-    const own = stored.message.id === messageId;
-    // Gösterilen yanıt turun kendi yanıtıysa özgün sonuç (ör. general_redirect) korunur.
-    const replaced = !own || answer.content !== grounded.text || answer.finishReason !== grounded.finishReason;
     const deliveredOutcome = !replaced ? grounded.outcome
       : answer.finishReason === 'unsupported' ? 'abstained' : answer.finishReason === 'stop' ? 'grounded' : answer.finishReason === 'grounding_failed' ? 'failed' : answer.finishReason;
     // Tur izi yalnızca metin gerçekten teslim edildikten sonra son sonucunu alır; teslim hatası `error` olur.

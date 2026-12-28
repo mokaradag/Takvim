@@ -30,7 +30,7 @@ import { CLARIFICATION_LIMITS, clarificationReference } from '../../../domain/ai
 import { renderClarification } from '../../../domain/ai/evidenceNarrative.js';
 import { createAiDeadline } from '../aiDeadline.js';
 import { completionRatio } from '../../../domain/ai/evidencePopulation.js';
-import { concreteCollections, PARTIAL_HEAD, rankedRowIndexes, REQUEST_LIMITS, rowMetricFields, taskResultScope } from '../../../domain/ai/requestContract.js';
+import { concreteCollections, PARTIAL_HEAD, rankedRowIndexes, rankPlan, REQUEST_LIMITS, rowMetricFields, taskResultScope } from '../../../domain/ai/requestContract.js';
 import { EVIDENCE_TEXT_FIELDS, METRICS, metricEntityType, metricPaths, rowCollections } from '../../../domain/ai/claimableEvidence.js';
 import { layerAspectLabel, PLANNER_INTENTS, PLANNER_LIMITS, plannerTopicLabel, renderDependentLimit, renderLayerOmissions, renderOverlappingSeries, renderPartUnavailable, renderPlannerAbstention, renderChartUnavailable, renderChartTypeUnavailable, renderPlannerClarification, renderScopeUnavailable, renderTextFieldsRequired } from '../../../domain/ai/plannerOutcome.js';
 import { bindNarrativeLeads, buildComposition, chartTypeSupported, defaultComposition, hasCompositionChoice, renderComposition } from '../../../domain/ai/groundedComposition.js';
@@ -1177,9 +1177,49 @@ const RANKED_COLLECTIONS = {
   rota_workload_summary: ['people', 'sicil', []]
 };
 
+/** Sayfalar ayrık olsa da hiçbir sıralama değeri aynı ölçünün doğrulanmış uçlarını aşamaz. */
+function consistentRankBounds(reads, collection) {
+  const bounds = new Map();
+  for (const { payload, request, tool } of reads) {
+    if (!request.rank?.order || request.population?.tool !== tool) continue;
+    const plan = rankPlan(request, { tool, envelope: payload }, { canonical: collection, collection: 'data.' + collection });
+    if (!plan) continue;
+    const { field, ranked, direction } = plan;
+    const range = bounds.get(field) || { ends: [] };
+    const side = direction === 1 ? 'min' : 'max';
+    if (range[side] != null && range[side] !== ranked[0].value) return false;
+    range[side] = ranked[0].value;
+    range.ends.push(ranked[0].value, ranked.at(-1).value);
+    bounds.set(field, range);
+  }
+  for (const { min, max, ends } of bounds.values()) {
+    if (ends.some(value => (min != null && value < min) || (max != null && value > max))) return false;
+  }
+  return true;
+}
+
+// Boş projeler grup sayısını değiştirir. Yalnız ortak projelerin filtresiz görev ölçüleri eşdeğerdir.
+function consistentProjectTasks(reads) {
+  const fields = new Set(reads.flatMap(read => [...read.fields].map(field => field.replace(/^tasks\./, ''))));
+  const measures = ['total', 'open', 'done', 'overdue'].filter(field =>
+    fields.has(field) || (field === 'total' && fields.has('count')) || (fields.has('completionRatePercent') && ['done', 'total'].includes(field)));
+  const observed = new Map();
+  for (const { rows, key } of reads) {
+    for (const row of rows) {
+      if (row[key] == null || row[key] === 'other') continue;
+      const counts = row.tasks || { ...row, total: row.count };
+      const prior = observed.get(row[key]);
+      if (prior && measures.some(field => prior[field] !== counts[field])) return false;
+      observed.set(row[key], counts);
+    }
+  }
+  return true;
+}
+
 /** Aynı nüfusun kaynak künyesini ve bölümlerin kullandığı ölçüleri tüm sıralama başlarında doğrula. */
 export function consistentGroupMeasures(answers, today) {
   const scopes = new Map();
+  const projectReads = [];
   for (const { request, entries, verdict } of answers) {
     for (const { tool, id, args, payload } of entries) {
       if (!Object.hasOwn(RANKED_COLLECTIONS, tool) || !verdict.citedIds.includes(id)) continue;
@@ -1187,17 +1227,22 @@ export function consistentGroupMeasures(answers, today) {
       const scope = readKey(tool, { ...args, sort: undefined, limit: undefined }, today);
       if (!scopes.has(scope)) scopes.set(scope, { collection, key, totals, fields: new Set(), reads: [] });
       const { fields, reads } = scopes.get(scope);
-      reads.push(payload);
+      reads.push({ payload, request, tool });
+      if (collection === 'projects' || (collection === 'groups' && scope === readKey(tool, { groupBy: 'project' }, today))) {
+        projectReads.push({ collection, key, fields, rows: payload.data?.[collection] || [] });
+      }
       for (const metric of [...request.metrics, request.rank?.metric].filter(Boolean)) {
         for (const field of rowMetricFields(tool, collection, metric)) fields.add(field);
       }
     }
   }
+  if (new Set(projectReads.map(read => read.collection)).size > 1 && !consistentProjectTasks(projectReads)) return false;
   for (const { collection, key, totals, fields, reads } of scopes.values()) {
     if (reads.length < 2) continue;
     const observed = new Map();
-    const first = reads[0];
-    for (const { data, totalCount } of reads) {
+    if (!consistentRankBounds(reads, collection)) return false;
+    const first = reads[0].payload;
+    for (const { payload: { data, totalCount } } of reads) {
       if (totalCount !== first.totalCount || data?.groupCount !== first.data?.groupCount
         || totals.some(field => data?.totals?.[field] !== first.data?.totals?.[field])) return false;
       for (const row of data?.[collection] || []) {
@@ -2294,6 +2339,7 @@ async function finish(turn, settled, onText, selectedBy = 'model', { compose = t
   if (!turn.deferDisclosure) completeDisclosure(outcome);
   return {
     text: finalText,
+    locale: turn.locale,
     // Doğrulanmış yanıtın bitişi sunucu kararıdır; sağlayıcının son turdaki nedeni (ör. tool_calls) taşınmaz.
     finishReason: outcome === 'general_redirect' ? 'clarification' : outcome === 'abstained' ? 'unsupported'
       : ['not_found', 'clarification', 'unavailable'].includes(outcome) ? outcome : 'stop',

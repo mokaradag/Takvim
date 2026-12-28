@@ -270,7 +270,7 @@ function rankField(request, tool, canonical, rows) {
 }
 
 /** Tek somut koleksiyonun ölçüye göre başı: `limit` satır ve sınırdaki eşitler (kanıttaki değerlerden). */
-function rankPlan(request, source, collection) {
+export function rankPlan(request, source, collection) {
   const rows = valueAt(source.envelope, collection.collection);
   if (!Array.isArray(rows)) return null;
   const field = rankField(request, source.tool, collection.canonical, rows);
@@ -295,7 +295,7 @@ function rankPlan(request, source, collection) {
   const boundedSample = request[PARTIAL_HEAD] === true || request[NOTE_SAMPLE] === true && source.tool === 'rota_task_search'
     && request?.filters?.hasDescription === true && request?.rank?.metric === 'task.updatedAt' && request?.rank?.order === 'desc';
   const order = ranked.filter((item, position) => position < limit || (!boundedSample && item.value === boundary)).map((item) => item.index);
-  return { rows, ranked, boundary, order, direction, rankValue, boundedSample };
+  return { rows, ranked, boundary, order, direction, rankValue, boundedSample, field };
 }
 
 /** Sıralama isteğinin bu kanıtta beklenen satır indisleri; seçim yine `verifyRequestedFacts` ile doğrulanır. */

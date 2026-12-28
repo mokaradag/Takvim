@@ -53,12 +53,13 @@ function yogunVeri({ kisi = 60, proje = 80, takim = 60, kimlik = numara } = {}) 
   return seed;
 }
 
-async function sor(t, plan, { sicil = P.B, seed = yogunVeri() } = {}) {
+async function sor(t, plan, { sicil = P.B, seed = yogunVeri(), message = 'Yoğun veri sorusu', beforeSend } = {}) {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse(`${BUGUN}T09:00:00Z`) });
   const stack = await createAiStack(t, { sicil, env: { MERGEN_ROTA_AI_TOOLS_ENABLED: 'true' }, seed });
   captureConsole(t);
+  beforeSend?.(stack.db);
   stack.provider.enqueue({ type: 'tool-calls', calls: [{ name: 'rota_plan', arguments: { intent: 'rota', language: 'tr', ...plan } }] });
-  const response = await sendTurn({ turnId: randomUUID(), message: 'Yoğun veri sorusu' });
+  const response = await sendTurn({ turnId: randomUUID(), message });
   const done = response.events.find((event) => event.event === 'done')?.data;
   assert.ok(done, response.text);
   t.mock.timers.reset();
@@ -364,15 +365,19 @@ test('tek satırlı oran sıralamasında projenin adı ve oranı birlikte söyle
   assert.match(answer.content, /BGS Şube Çalışmaları.*%47/);
 });
 
-test('yalnız alan verisi sığmayan kısmi kanıtta geçmiş yanıt doğrulanamadığını bildirir', async t => {
+for (const language of ['tr', 'en']) test(`Kayda sığmayan kanıtın uyarısı yanıt dilini ve teslim ölçümünü korur (${language})`, async t => {
+  const { aiTelemetrySnapshot, resetAiTelemetryForTests } = await import('../src/server/ai/aiTelemetry.js');
+  resetAiTelemetryForTests();
   const seed = yogunVeri({ kisi: 0, takim: 430, kimlik: () => randomUUID() });
-  const { stack, done, answer } = await sor(t, { request: { operation: 'value', metrics: ['tasks.total'], population: { tool: TASK_SEARCH },
+  const { stack, done, answer } = await sor(t, { language, request: { operation: 'value', metrics: ['tasks.total'], population: { tool: TASK_SEARCH },
     filters: { assignee: 'me', status: ['todo', 'in_progress'] } } }, { sicil: P.SELIN, seed });
   const saved = JSON.parse(stack.db.aiMessageEvidence[0].EvidenceJson);
   assert.equal(saved.dataOmitted, 'size');
   assert.equal(saved.dataDeflated, undefined);
   assert.equal(answer.finishReason, 'stop', answer.content);
-  assert.match(answer.content, /geçmişten yeniden doğrulanamayabilir/);
+  assert.match(answer.content, language === 'tr' ? /geçmişten yeniden doğrulanamayabilir/ : /may not be verifiable when reopened/);
+  const { disclosed, serverSelected, evidence } = aiTelemetrySnapshot().grounding;
+  assert.deepEqual([disclosed, serverSelected, evidence.p50Count], [1, 1, 1]);
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse(`${BUGUN}T10:00:00Z`) });
   const onceki = (await loadAssistantConversation(done.conversation.id)).body.messages.at(-1);
   assert.equal(onceki.finishReason, 'unavailable');
@@ -473,4 +478,104 @@ test('aracın kendi sırasında da aynı başlıklı görevler ayırt edilir', a
   assert.equal(etiketler?.length, 4, answer.content);
   assert.notEqual(etiketler[0], etiketler[1]);
   assert.deepEqual(etiketler.slice(2), etiketler.slice(0, 2).reverse());
+});
+
+test('ikinci projedeki gerçek ad önceki bölümde başka kişiye verilen etiketi devralamaz', async () => {
+  const { distinguishLabels } = await import('../src/server/ai/tools/rota/taskTools.js');
+  for (const ad of ['Ali Veli · 2', 'Ali Veli', 'Farklı Kişi']) {
+    const tur = new Map();
+    const goster = rows => {
+      distinguishLabels(rows, 'label', 'key', tur, 'assignee');
+      return rows.map(row => row.label);
+    };
+    const ilk = goster([1, 2].map(i => ({ key: 'sicil:' + i, label: 'Ali Veli' })));
+    const ikinci = goster([{ key: 'sicil:3', label: ad }, { key: 'sicil:2', label: 'Ali Veli' }]);
+    assert.deepEqual(ilk, ['Ali Veli · 1', 'Ali Veli · 2']);
+    assert.equal(ikinci[1], ilk[1]);
+    assert.ok(!ilk.includes(ikinci[0]));
+    if (ad === 'Farklı Kişi') assert.equal(ikinci[0], ad);
+    assert.deepEqual(goster([{ key: 'sicil:3', label: ad }]), [ikinci[0]]);
+  }
+});
+
+test('iki proje sıralamasında gerçek son ek önceki projenin kişi etiketini değiştirmez', async t => {
+  const seed = yogunVeri({ proje: 2, kisi: 3, takim: 18 });
+  const projeler = seed.projects.slice(-2);
+  const kisiler = seed.people.slice(-3);
+  kisiler.forEach((row, i) => { row.DisplayName = i === 2 ? 'Ali Veli · 2' : 'Ali Veli'; });
+  const isler = seed.tasks.filter(row => row.Title.startsWith('Yoğun iş 0-'));
+  seed.tasks = isler;
+  seed.taskAssignees = isler.map((row, i) => {
+    row.ProjectId = projeler[i < 9 ? 0 : 1].ProjectId;
+    return { TaskId: row.TaskId, Sicil: kisiler[i < 5 ? 0 : i < 15 ? 1 : 2].Sicil };
+  });
+  const [request, ek] = projeler.map(row => ({
+    ...sira('rota_task_analytics', 'groups', 'tasks.overdue', { population: { groupBy: 'assignee' }, limit: 2 }).request,
+    entities: [{ type: 'project', text: row.ProjectName }]
+  }));
+  const message = `${projeler[0].ProjectName} ve ${projeler[1].ProjectName} projelerinde en çok gecikmiş görevi olan ikişer kişi kim?`;
+  const { answer } = await sor(t, { request, additionalRequests: [ek] }, { seed, message });
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  assert.match(answer.content, /Ali Veli · 2[^\n]*4[\s\S]*Ali Veli · 2[^\n]*6[\s\S]*Ali Veli · 2 · 3[^\n]*3/);
+});
+
+test('ayrık sıralama başlarının doğrulanmış uçları aynı nüfusta ters düşemez', async () => {
+  const { consistentGroupMeasures } = await import('../src/server/ai/assistant/groundedAnswer.js');
+  const uc = (order, fark, args = {}) => ({
+    request: { operation: 'rank', metrics: ['task.progressPercent'], rank: { metric: 'task.progressPercent', order, limit: 2 },
+      population: { tool: TASK_SEARCH, collection: 'tasks' } },
+    entries: [{ id: 'R1', tool: TASK_SEARCH, args, payload: { totalCount: 60, complete: false, truncated: true,
+      data: { tasks: Array.from({ length: 20 }, (_, i) => ({ taskId: order + i,
+        progressPercent: fark == null ? null : fark + (order === 'asc' ? 1 + Math.floor(i / 2) : 30 - Math.floor(i / 2)) })) } } }],
+    verdict: { citedIds: ['R1'] }
+  });
+  for (const ters of [false, true]) {
+    const uyum = (a, b) => consistentGroupMeasures(ters ? [b, a] : [a, b], BUGUN);
+    const buyuk = uc('desc', 0);
+    assert.ok(uyum(buyuk, uc('asc', 0)));
+    assert.ok(uyum(buyuk, uc('asc', null)));
+    assert.ok(uyum(buyuk, uc('asc', 50, { assignee: 'me' })));
+    assert.equal(uyum(buyuk, uc('asc', 50)), false);
+    assert.equal(uyum(buyuk, uc('asc', 25)), false);
+    const esit = [uc('asc', 0), uc('desc', 0)];
+    for (const bolum of esit) for (const row of bolum.entries[0].payload.data.tasks) row.progressPercent = 30;
+    assert.ok(uyum(...esit));
+  }
+});
+
+for (const ters of [false, true]) for (const degisti of [false, true]) test(`Proje ayırıcıları ve ölçüleri araçlar arasında tutarlıdır (ters sıra: ${ters}, değişim: ${degisti})`, async t => {
+  const seed = yogunVeri({ proje: 35, kisi: 0, takim: 35 });
+  seed.projects = seed.projects.slice(-35);
+  for (const row of seed.projects) Object.assign(row, { ProjectName: 'Ortak Proje', ProjectCode: null });
+  seed.tasks = seed.tasks.filter(row => row.Title.startsWith('Yoğun iş ')).slice(0, 117);
+  seed.tasks.forEach((row, i) => {
+    row.ProjectId = seed.projects[i < 25 ? 1 : i < 50 ? 2 : 3 + (i % 32)].ProjectId;
+    row.Status = i < 12 || (i >= 25 && i < 35) || i >= 50 ? 'planned' : 'done';
+  });
+  seed.taskAssignees = seed.tasks.map(row => ({ TaskId: row.TaskId, Sicil: P.SELIN }));
+  const bolumler = [
+    sira('rota_portfolio_summary', 'projects', 'tasks.open', { ad: 'project.name', limit: 2 }).request,
+    sira('rota_task_analytics', 'groups', 'tasks.done', { population: { groupBy: 'project' }, limit: 2 }).request
+  ];
+  if (ters) bolumler.reverse();
+  const beforeSend = db => {
+    db.queryBarrier = { released: Promise.resolve(), entered: 0, match(sql) {
+      if (sql.includes(ters ? 'rota-ai-tool:portfolio' : 'rota-ai-tool:task-facts')) {
+        for (const row of db.tasks.slice(0, 4)) row.Status = 'done';
+      }
+      return false;
+    } };
+  };
+  const { answer } = await sor(t, { request: bolumler[0], additionalRequests: bolumler.slice(1) },
+    { seed, beforeSend: degisti ? beforeSend : undefined });
+  if (degisti) {
+    assert.equal(answer.finishReason, 'unavailable', answer.content);
+    assert.doesNotMatch(answer.content, /Ortak Proje/);
+    return;
+  }
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  const adlar = [...answer.content.matchAll(/Ortak Proje · \d+/g)].map(m => m[0]);
+  assert.equal(adlar.length, 4, answer.content);
+  assert.notEqual(adlar[0], adlar[1]);
+  assert.deepEqual(adlar.slice(0, 2), adlar.slice(2).reverse());
 });

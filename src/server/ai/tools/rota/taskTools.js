@@ -580,24 +580,31 @@ export function distinguishLabels(values, label, key, aliases = new Map(), kind 
   const counts = new Map();
   for (const row of rows) counts.set(name(row), (counts.get(name(row)) || 0) + 1);
   const identity = row => String(row[key]).replace(/^sicil:/, '');
-  const assigned = aliases.get(kind) || new Map();
-  const used = new Set(counts.keys());
-  let next = 0;
-  for (const index of assigned.values()) next = Math.max(next, index);
-  const matches = rows.filter(row => counts.get(name(row)) > 1 || assigned.has(identity(row)));
+  // Önceki bölümde sunulan etiket başka kimliğin gerçek adı olsa da sahibini değiştiremez.
+  const scope = aliases.get(kind) || { owners: new Map(), numbers: new Map(), next: 0 };
+  const { owners, numbers } = scope;
+  const matches = rows.filter(row => {
+    const raw = name(row);
+    const id = identity(row);
+    if (numbers.has(id) || (owners.has(raw) ? owners.get(raw) !== id : counts.get(raw) > 1)) return true;
+    owners.set(raw, id);
+    return false;
+  });
   for (const row of matches.sort((a, b) => identity(a).localeCompare(identity(b)))) {
     const id = identity(row);
-    let index = assigned.get(id) || ++next;
+    let index = numbers.get(id) || ++scope.next;
     let alias = suffixedText(row[label], ' · ' + index, limit);
-    while (used.has(alias.normalize('NFC'))) {
-      index = ++next;
+    let normalized = alias.normalize('NFC');
+    while (owners.has(normalized) ? owners.get(normalized) !== id : counts.has(normalized)) {
+      index = ++scope.next;
       alias = suffixedText(row[label], ' · ' + index, limit);
+      normalized = alias.normalize('NFC');
     }
-    assigned.set(id, index);
+    numbers.set(id, index);
+    owners.set(normalized, id);
     row[label] = alias;
-    used.add(alias.normalize('NFC'));
   }
-  aliases.set(kind, assigned);
+  aliases.set(kind, scope);
 }
 
 const taskAnalytics = {
