@@ -119,7 +119,8 @@ Sonuçla birlikte tarayıcıyı, işletim sistemini, derleme commit'ini ve gör�
 ## Açılış perdesi (ilk veri yüklemesi)
 
 - Eş yükselti çizgileri, rota ve pusula ekranı doldurur; metin %100 dışı yazı ölçeklerinde de okunur ve kırpılmaz.
-- Oturum denetiminden veri yüklemeye geçerken çizim baştan başlamaz.
+- Oturum denetiminden veri yüklemeye geçerken çizim baştan başlamaz. Kurumsal oturum açıp dönerken zemin ve marka
+  kaybolmaz, arazi yalnız bir kez çizilir.
 - Veri gelince uygulama hemen kullanılabilir; ayrılan perde tıklamayı engellemez.
 - Hareketi azalt tercihinde (uygulama veya işletim sistemi) durağan kare görünür; ilerleme iletisi okunur.
 - Yükleme hatası `Yeniden Dene` ve Demo kipi dışında Demo'ya geçiş düğmesi gösterir.

@@ -250,7 +250,6 @@ export async function ustCubuk(page) {
   await page.waitForFunction(() => document.querySelector('.topbar-company-logo img')?.naturalWidth > 0);
   assert.equal(await page.getByAltText('Kurum logosu').count(), 1);
   await alanIcineSigiyor(bar, logo);
-  await page.locator('.data-refresh-control .data-refresh-label').filter({ hasText: /Son güncelleme/ }).waitFor();
   const yan = page.locator('.sidebar');
   const kenarKarsitligi = () => yan.evaluate((el) => getComputedStyle(el).getPropertyValue('--control-border').trim());
   const yuksek = await kenarKarsitligi();
@@ -360,7 +359,7 @@ export async function klavyeRayi(page) {
   assert.ok(await ad.isVisible(), 'Hesap menüsü açıkken ray daralmamalı.');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.activeElement?.matches('.user-chip'));
-  await page.locator('.topbar .data-refresh-control').focus();
+  await page.locator('.topbar .schedule-request-toggle').focus();
   await ad.waitFor({ state: 'hidden' });
 }
 
@@ -997,6 +996,10 @@ export async function kisaBilgin(page) {
   const nokta = await isaretciNoktasi(thread);
   assert.ok(nokta, 'Konuşma akışı görünür olmalı.');
   await page.mouse.move(nokta.x, nokta.y);
+  // Büyük yazıda sınır kesirlidir: Chromium ilk hareketi konuşmanın son cihaz
+  // pikseline harcar ve o hareketi dışarı taşımaz. Zincirleme ayrı harekette ölçülür.
+  await page.mouse.wheel(0, 350);
+  await page.waitForTimeout(600);
   await page.mouse.wheel(0, 350);
   await page.waitForFunction(() => document.querySelector('.rota-assistant-main').scrollTop > 0);
   const gonderNoktasi = await isaretciNoktasi(gonder);
@@ -1010,164 +1013,54 @@ export async function kisaBilgin(page) {
 
 export async function ustCubukDenetimleri(page) {
   const baslik = page.getByRole('heading', { level: 1 });
-  const yenile = page.locator('.data-refresh-control');
-  await alanIcineSigiyor(page.locator('.topbar'), yenile);
-  await alanIcineSigiyor(yenile, yenile.locator('svg'));
+  const zil = page.locator('.schedule-request-toggle');
+  await alanIcineSigiyor(page.locator('.topbar'), zil);
+  await alanIcineSigiyor(zil, zil.locator('svg'));
   assert.ok(await baslik.evaluate((el) => el.clientWidth > 0 && Boolean(el.textContent)));
-  await yenile.tap();
-  await page.locator('.data-refresh-status').filter({ hasText: /^(Güncellendi |Veriler güncellendi)/ }).waitFor();
 }
 
-// Yenileme yanıtını sınama bitene kadar bekletir; bırakma işlevini döndürür.
-async function yenilemeyiBeklet(page) {
-  let birak;
-  const bekle = new Promise((done) => { birak = done; });
-  await page.route('**/api/mergen-rota/snapshot', async (route) => { await bekle; await route.fallback(); });
-  return async () => { birak(); await page.waitForFunction(() => document.querySelector('.data-refresh-control')?.getAttribute('aria-busy') === 'false'); };
-}
-
-async function yenilemeyiBaslat(page) {
-  const dugme = page.locator('.topbar .data-refresh-control');
-  const dokunmatik = await page.evaluate(() => navigator.maxTouchPoints > 0);
-  await (dokunmatik ? dugme.tap() : dugme.click());
-  await page.waitForFunction(() => document.querySelector('.data-refresh-control')?.getAttribute('aria-busy') === 'true');
-}
-
-// Hareket azaltılmışken yenileme: istek sürerken ve tamamlanınca durum,
-// canlandırmaya bağlı olmadan görünür. Veri güncelken geniş görünümde yalnız
-// simge vardır, son güncelleme zamanı ipucundadır; yenileme sürerken ve bitince
-// etiket açılır. Dar görünümde durum balonu belirir.
-export async function yenilemeDurumuGorunur(page) {
-  const dar = page.viewportSize().width <= 760;
-  const dugme = page.locator('.topbar .data-refresh-control');
-  const etiket = dugme.locator('.data-refresh-label');
-  const balon = page.locator('.topbar .data-refresh-status');
-  const gorunur = (konum) => konum.evaluate((el) => {
-    const gorunum = getComputedStyle(el);
-    if (gorunum.clipPath !== 'none' || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
-    let sol = 0, sag = innerWidth, ust = 0, alt = innerHeight;
-    // Durum balonu işaretçi almaz; kırpan ataların iç alanlarını geometriyle ölç.
-    for (let ata = el; ata; ata = ata.parentElement) {
-      const stil = getComputedStyle(ata);
-      if (stil.display === 'inline' || (stil.overflowX === 'visible' && stil.overflowY === 'visible')) continue;
-      const r = ata.getBoundingClientRect();
-      const sx = ata.offsetWidth ? r.width / ata.offsetWidth : 1;
-      const sy = ata.offsetHeight ? r.height / ata.offsetHeight : 1;
-      if (stil.overflowX !== 'visible') {
-        const x = r.left + ata.clientLeft * sx;
-        sol = Math.max(sol, x);
-        sag = Math.min(sag, x + ata.clientWidth * sx);
-      }
-      if (stil.overflowY !== 'visible') {
-        const y = r.top + ata.clientTop * sy;
-        ust = Math.max(ust, y);
-        alt = Math.min(alt, y + ata.clientHeight * sy);
-      }
-    }
-    const metin = document.createRange();
-    // Kapsayıcı içindeki doğrudan metin saat veya durumdur; önek ayrıca ölçülür.
-    const parcalar = [...el.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
-      .flatMap((node) => {
-        metin.selectNodeContents(node);
-        return [...metin.getClientRects()];
-      });
-    // Range kutusu font ölçülerini içerir; satır kutusu daha kısa olabilir.
-    const satirYuksekligi = parseFloat(gorunum.lineHeight) * (Number(gorunum.zoom) || 1);
-    return parcalar.length > 0 && parcalar.every((r) => {
-      const fontPayi = Math.max(0, (r.height - satirYuksekligi) / 2) || 0;
-      return r.left >= sol - 1 && r.right <= sag + 1 && r.top + fontPayi >= ust - 1 && r.bottom - fontPayi <= alt + 1;
-    });
-  });
-  await etiket.filter({ hasText: /^Son güncelleme / }).waitFor();
-  const eskiSaat = (await etiket.textContent()).trim().replace(/^Son güncelleme /, '');
-  if (!dar) {
-    assert.equal(await gorunur(etiket), false, 'Veri güncelken üst çubukta yalnız simge görünmeli.');
-    assert.ok((await dugme.getAttribute('title')).includes(eskiSaat), 'Son güncelleme zamanı ipucunda okunmalı.');
-  }
-  const birak = await yenilemeyiBeklet(page);
-  // Yalnız duvar saatini değiştir; otomatik yenileme zamanlayıcısını çalıştırma.
-  await page.clock.setSystemTime(new Date('2026-11-05T09:02:05Z'));
-  assert.equal((await etiket.textContent()).trim(), `Son güncelleme ${eskiSaat}`);
-  await yenilemeyiBaslat(page);
-  const durum = dar ? balon : etiket;
-  assert.equal((await durum.textContent()).trim(), 'Yenileniyor…');
-  const gorunurluguDogrula = async (mesaj) => {
-    assert.ok(await gorunur(durum), mesaj);
-    const kural = await page.addStyleTag({ content: '.data-refresh-status, .data-refresh-label { transform: translateX(-200vw); }' });
-    try {
-      assert.equal(await gorunur(durum), false, 'Pencerenin dışındaki durum görünür sayılmamalı.');
-    } finally {
-      await kural.evaluate((el) => el.remove());
-    }
-    const serit = await page.addStyleTag({ content: '.data-refresh-status.is-visible, .topbar .data-refresh-control .data-refresh-label { overflow: hidden; max-width: 12px; white-space: nowrap; }' });
-    try {
-      assert.equal(await gorunur(durum), false, 'Metnin dar bir şeridi okunabilir sayılmamalı.');
-    } finally {
-      await serit.evaluate((el) => el.remove());
-    }
-    if (dar) {
-      const kirpma = await page.addStyleTag({ content: '.topbar { overflow: hidden; }' });
-      try {
-        assert.equal(await gorunur(durum), false, 'Üst çubuk tarafından kırpılan durum görünür sayılmamalı.');
-      } finally {
-        await kirpma.evaluate((el) => el.remove());
-      }
-    }
-  };
-  await gorunurluguDogrula('İstek sürerken durum görünür olmalı.');
-  assert.equal(await dugme.locator('svg').evaluate((el) => getComputedStyle(el).animationName), 'none',
-    'Hareket azaltılmışken simge dönmemeli.');
-  // Bekletilen istek sürerken dakika değişir; yazılan saat tamamlanma saatidir.
-  await page.clock.setSystemTime(new Date('2026-11-05T09:03:05Z'));
-  const yeniSaat = await page.evaluate(() => new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit' }).format(new Date()));
-  assert.notEqual(yeniSaat, eskiSaat, 'Sınama saati önceki güncellemeden farklı olmalı.');
-  await birak();
-  const beklenen = `${dar ? 'Güncellendi' : 'Son güncelleme'} ${yeniSaat}`;
-  await durum.filter({ hasText: beklenen }).waitFor();
-  assert.equal((await durum.textContent()).trim(), beklenen);
-  await gorunurluguDogrula('Tamamlanan yenilemenin yeni zamanı görünür olmalı.');
-  // Önek yalnız geniş görünümde görünür; orta genişlikte saat tek başına kalır.
-  if (!dar) assert.equal(await gorunur(etiket.locator('.data-refresh-label-prefix')), page.viewportSize().width >= 1180);
-  const kural = await page.addStyleTag({ content: '.topbar { opacity: 0 !important; }' });
-  try {
-    assert.equal(await gorunur(durum), false, 'Saydam bir atanın içindeki durum görünür sayılmamalı.');
-  } finally {
-    await kural.evaluate((el) => el.remove());
-  }
-  await page.unroute('**/api/mergen-rota/snapshot');
-}
-
-export async function mobilYenilemeHatasi(page) {
-  const ileti = 'Sentetik yenileme başarısız. Veri kaynağına ulaşılamadı; kısa süre sonra yeniden deneyin.';
+/**
+ * Otomatik yenilemeyi başarısız yanıtla çalıştırır. Saat, verinin eski sayıldığı
+ * süreden fazla ilerler; daha yeni veride geçici hata bildirilmez.
+ */
+async function yenilemeyiAksat(page, message) {
   await page.route('**/api/mergen-rota/snapshot', (route) => route.fulfill({
-    status: 503, json: { error: { code: 'DATABASE_UNAVAILABLE', message: ileti } }
+    status: 503, json: { error: { code: 'DATABASE_UNAVAILABLE', message } }
   }));
-  const balon = page.locator('.topbar .data-refresh-status');
-  const dugme = page.locator('.topbar .data-refresh-control');
-  await dugme.tap();
-  await balon.filter({ hasText: ileti }).waitFor();
-  assert.equal(await dugme.getAttribute('aria-busy'), 'false');
-  await alanIcineSigiyor(page.locator('.topbar'), balon);
-  await karsitligiDogrula(balon, 'Mobil hata metni mavi zeminde okunmalı', 4.5, { kural: 'metin' });
+  await page.clock.fastForward(16 * 60_000);
+  await page.locator('.persistence-status.is-error').waitFor();
+}
 
-  await page.locator('.schedule-request-toggle').tap();
-  const panel = page.getByRole('dialog', { name: 'Bildirimler' });
-  await panel.locator('.schedule-request-card').first().waitFor();
-  // Balon normalde işaretçiyi tutmaz. Bu sınama, çakışmada panelin gerçekten üstte boyandığını da ölçer.
-  const kural = await page.addStyleTag({ content: '.data-refresh-status.is-visible { pointer-events: auto !important; }' });
-  try {
-    const sonuc = await panel.evaluate((el) => {
-      const p = el.getBoundingClientRect();
-      const b = document.querySelector('.data-refresh-status').getBoundingClientRect();
-      const sol = Math.max(p.left, b.left), sag = Math.min(p.right, b.right);
-      const ust = Math.max(p.top, b.top), alt = Math.min(p.bottom, b.bottom);
-      const cakisir = sag > sol && alt > ust;
-      return { cakisir, onde: cakisir && el.contains(document.elementFromPoint((sol + sag) / 2, (ust + alt) / 2)) };
-    });
-    assert.deepEqual(sonuc, { cakisir: true, onde: true });
-  } finally {
-    await kural.evaluate((el) => el.remove());
-  }
+// Üst çubukta yenileme düğmesi yoktur: son güncelleme zamanı hesap menüsünde okunur,
+// yenilenemeyen eski veri ise nedeni ve yeniden deneme düğmesiyle bildirilir.
+export async function sonGuncellemeBilgisi(page) {
+  const okunan = async () => {
+    const gezinme = page.locator('.sidebar-compact-menu');
+    if (await gezinme.isVisible() && await gezinme.getAttribute('aria-expanded') === 'false') await erisVeTikla(page, gezinme);
+    await hesapMenusu(page, 'Ayarlar');
+    const not = page.locator('.action-menu-note');
+    assert.ok(await isaretciNoktasi(not), 'Son güncelleme satırı menüde görünmeli.');
+    await karsitligiDogrula(not, 'Son güncelleme satırı okunmalı', 4.5, { kural: 'metin' });
+    const metin = await not.innerText();
+    await page.keyboard.press('Escape');
+    await not.waitFor({ state: 'detached' });
+    return metin.match(/^Son güncelleme (\d{2}:\d{2})\n/)?.[1];
+  };
+  const eskiSaat = await okunan();
+  assert.ok(eskiSaat, 'Hesap menüsü son güncelleme saatini yazmalı.');
+  const neden = 'Sentetik yenileme başarısız. Veri kaynağına ulaşılamadı.';
+  await yenilemeyiAksat(page, neden);
+  const bildirim = page.locator('.persistence-status.is-error');
+  await bildirim.getByText(neden, { exact: true }).waitFor();
+  const metin = bildirim.locator('.persistence-status-message').last();
+  assert.ok((await metin.innerText()).includes(`(${eskiSaat})`), 'Bildirim ekrandaki verinin saatini yazmalı.');
+  await karsitligiDogrula(metin, 'Yenileme hatası okunmalı', 4.5, { kural: 'metin' });
+  assert.equal(await okunan(), eskiSaat, 'Başarısız yenileme son güncelleme saatini değiştirmemeli.');
+  await page.unroute('**/api/mergen-rota/snapshot');
+  const tekrar = bildirim.getByRole('button', { name: 'Yeniden dene', exact: true });
+  await erisVeTikla(page, tekrar);
+  await bildirim.waitFor({ state: 'detached' });
+  assert.notEqual(await okunan(), eskiSaat, 'Başarılı yenileme saati ilerletmeli.');
 }
 
 export async function ozelVurguBildirimKarsitligi(page) {
@@ -1199,26 +1092,21 @@ export function pusulaAcilisiniKaydet(context) {
   });
 }
 
-export async function pusulaYenilemeSonrasiDurur(page) {
+export async function pusulaBirKezSalinir(page) {
   const igne = page.locator('.sidebar .brand-mark-needle');
-  const calisan = () => igne.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length);
   await page.waitForFunction(() => window.pusulaAcilisOlaylari.includes('animationend'), null, { timeout: 6000 });
+  // Otomatik yenileme iğneyi yeniden salındırmaz.
+  const yanit = page.waitForResponse('**/api/mergen-rota/snapshot');
+  await page.clock.fastForward(61_000);
+  await yanit;
+  await kareyiBekle(page);
+  assert.equal(await igne.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length), 0);
+  const yon = await igne.evaluate((el) => {
+    const { b, d } = el.ownerSVGElement.getCTM().inverse().multiply(el.getCTM());
+    return { yatay: -b, dikey: -d };
+  });
+  assert.ok(Math.abs(yon.yatay) < 1e-3 && yon.dikey < 0, 'Çizilen iğne kuzeyi göstermeli.');
   assert.deepEqual(await page.evaluate(() => window.pusulaAcilisOlaylari), ['animationstart', 'animationend']);
-  const birak = await yenilemeyiBeklet(page);
-  await yenilemeyiBaslat(page);
-  assert.ok(await calisan() > 0, 'Yenileme sürerken iğne salınmalı.');
-  await birak();
-  for (let i = 0; i < 5; i++) {
-    await page.waitForTimeout(450);
-    assert.equal(await calisan(), 0, 'Yenileme bittikten sonra iğne durağan kalmalı.');
-    const yon = await igne.locator('.brand-mark-needle-seek').evaluate((el) => {
-      const { b, d } = el.ownerSVGElement.getCTM().inverse().multiply(el.getCTM());
-      return { yatay: -b, dikey: -d };
-    });
-    assert.ok(Math.abs(yon.yatay) < 1e-3 && yon.dikey < 0, 'Çizilen iğne kuzeyi göstermeli.');
-  }
-  assert.deepEqual(await page.evaluate(() => window.pusulaAcilisOlaylari), ['animationstart', 'animationend']);
-  await page.unroute('**/api/mergen-rota/snapshot');
 }
 
 export async function seciciYenidenBoyutlanir(page) {
@@ -1511,11 +1399,7 @@ export async function darTakvimOdakVeKonum(page) {
 }
 
 export async function darBildirimHatasi(page) {
-  await page.route('**/api/mergen-rota/snapshot', (route) => route.fulfill({
-    status: 503, json: { error: { code: 'REQUEST_FAILED', message: 'Sentetik yenileme hatası' } }
-  }));
-  await page.locator('.data-refresh-control').click();
-  await page.locator('.persistence-status.is-error').waitFor();
+  await yenilemeyiAksat(page, 'Sentetik yenileme hatası');
   const zil = page.locator('.schedule-request-toggle');
   await zil.click();
   const altEylem = page.getByRole('button', { name: /Tüm talepleri gör/ });

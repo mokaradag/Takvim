@@ -7,7 +7,7 @@
 // Ardından npx playwright install chromium ile tarayıcıyı kurun veya yerel
 // çalıştırılabilir dosyayı PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ile belirtin.
 // Kullanım: node scripts/kurumsal-arayuz-kabul.mjs <çıktı-dizini> [küme] [senaryo-süzgeci]
-// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, planlama, raporlama, bilgin, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, gorsellestirme, tumu.
+// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, planlama, raporlama, bilgin, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, gorsellestirme, kaydirma, tumu.
 // Her tur kendi kanıt dizinini kullanır. Logo ve oturum verileri sentetiktir.
 // Gerçek veri tabanı, kimlik sağlayıcısı veya yapay zekâ çağrısı yapılmaz.
 import { createRequire } from 'node:module';
@@ -23,12 +23,13 @@ import {
   kisaEkip, kisaGantt, kisaGorevTablosu, kisaHareketler, kisaKanban, kisaProjeSecimi, kisaRaporFiltresi, kisaTakvim, kisaTarihSecici,
   klavyeRayi, mobilMenuTekrar, raporStudyosuEkKaynaklari, raporStudyosuGecisleri, raporYapisiAkilliOneri, raporYapisiBolumKaldirma, raporYapisiBuyukYazi, raporYapisiEskimisYerlesim,
   raporYapisiGecersizBaslik, raporYapisiGeriyeUyum, raporYapisiIsaretliIddia, raporYapisiKaynakOturumunaDonus, raporYapisiIstegeBagliKapatma, raporYapisiKaynakAtama, raporYapisiKipDonusu, raporYapisiKlavye, raporYapisiOzelBolumler,
-  raporBilesenleri, raporGorsellestirme, raporKaynakDonusumu, raporKompozisyonDuzenleme, raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, mobilYenilemeHatasi, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaYenilemeSonrasiDurur, raporGrafikOdagi, raporPanoEtkilesimi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum, uretimAkisiKoprusu,
-  tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, yenilemeDurumuGorunur, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
+  raporBilesenleri, raporGorsellestirme, raporKaynakDonusumu, raporKompozisyonDuzenleme, raporSunumPlani, raporYapisiOncekiTaslak, raporYapisiPortfoy, raporYapisiSecenekYenileme, raporYapisiSinir, raporYapisiYakinlastirma, ozelVurguBildirimKarsitligi, onbellektekiLogo, pusulaAcilisiniKaydet, pusulaBirKezSalinir, raporGrafikOdagi, raporPanoEtkilesimi, saklananVurguSecimi, sayfayiAc, seciciYenidenBoyutlanir, sentetikLogo, sentetikOturum, uretimAkisiKoprusu,
+  tabloSecimi, tabloVeRehberKarsitligi, takvimKayarSecim, takvimTarihKlavyesi, takvimTarihPaneliIsaretci, tekerlekYapisikAlan, ayarlarDarTasmaz, yatayTasmaOlcumu, ustCubuk, sonGuncellemeBilgisi, ustCubukDenetimleri, yakinPenceredeBaslik, yonetimOdakHalkasi, zorunluRenkSecimIsaretleri
 } from './kurumsal-arayuz-davranislari.mjs';
+import { ayarlarSutunu, kaydirmaSahipleri } from './kaydirma-denetimi.mjs';
 import { planlamaKarsitligi } from './planlama-kontrast-denetimi.mjs';
 import { cozumlemeKarsitligi, hareketKarsitligi, studyoKarsitligi, yeniGorevKarsitligi } from './raporlama-kontrast-denetimi.mjs';
-import { bilginDavranisi, bilginKanbanGecisi, bilginPlanGecisi, bilginKarsitligi, bilginOdagiOrtmez, bilginYerlesimi } from './bilgin-kabulu.mjs';
+import { bilginDavranisi, bilginGorunumleri, bilginKanbanGecisi, bilginPlanGecisi, bilginKarsitligi, bilginOdagiOrtmez, bilginUzunKonusma, bilginYerlesimi } from './bilgin-kabulu.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -213,17 +214,16 @@ const KUMELER = {
     liste.push(senaryo('kanban-basligi-dar', { gorunum: [800, 800], sayfalar: ['kanban'], dogrula: darKanbanBasligi }));
     liste.push(senaryo('proje-secimi-kisa', { gorunum: [1150, 620], tweaks: { fontScale: 1.4 }, sayfalar: ['wbs'], dogrula: kisaProjeSecimi }));
     liste.push(senaryo('takvim-secim-gostergesi', { sayfalar: ['takvim'], dogrula: takvimKayarSecim }));
-    liste.push(senaryo('yenileme-hatasi-dar', { tema: 'light', gorunum: [320, 760], sentetik: true, sayfalar: ['veri'], dogrula: mobilYenilemeHatasi }));
     liste.push(senaryo('ozel-vurgu-bildirim', { tema: 'light', sentetik: true, tweaks: { accent: '#777', highContrast: true }, uygulananVurgu: '#777777', dogrula: ozelVurguBildirimKarsitligi }));
     for (const [ad, accent, beklenenVurgu, uygulananVurgu] of [
       ['gecersiz', 'mavi', 'Kurumsal Mavi', '#003087'], ['kisa', ' #777 ', 'Özel renk', '#777777']
     ]) {
       liste.push(senaryo(`saklanan-vurgu-${ad}`, { beklenenVurgu, uygulananVurgu, tweaks: { accent }, sayfalar: ['ayarlar'], dogrula: saklananVurguSecimi }));
     }
-    for (const [ad, gorunum, dokunmatik] of [['dar', [390, 844], true], ['tablet', [1024, 768], true], ['masaustu', [1440, 900], false]]) {
-      liste.push(senaryo(`yenileme-durumu-${ad}`, { gorunum, dokunmatik, sentetik: true, sayfalar: ['veri'], dogrula: yenilemeDurumuGorunur }));
+    for (const [ad, gorunum, dokunmatik] of [['dar', [320, 760], true], ['tablet', [1024, 768], true], ['masaustu', [1440, 900], false]]) {
+      liste.push(senaryo(`son-guncelleme-${ad}`, { gorunum, dokunmatik, sentetik: true, sayfalar: ['veri'], dogrula: sonGuncellemeBilgisi }));
     }
-    liste.push(senaryo('pusula-yenileme-sonrasi', { sentetik: true, pusula: true, tweaks: { animations: true }, sayfalar: ['veri'], dogrula: pusulaYenilemeSonrasiDurur }));
+    liste.push(senaryo('pusula-salinimi', { sentetik: true, pusula: true, tweaks: { animations: true }, sayfalar: ['veri'], dogrula: pusulaBirKezSalinir }));
     for (const height of [419, 420]) {
       liste.push(senaryo(`takvim-gunu-${height}`, {
         gorunum: [761, height], sayfalar: ['takvim'], tweaks: { fontScale: 1.4 }, dogrula: kisaTakvim
@@ -284,6 +284,21 @@ const KUMELER = {
     for (const [ad, ek] of [['yazi-140', { gorunum: 'kompakt', tweaks: { fontScale: 1.4, assistantPlace: 'yan' } }], ['dizustu2', {}], ['masaustu', { gorunum: 'masaustu' }]]) {
       liste.push(senaryo(`bilgin-odak-${ad}`, { ...ortak, sayfalar: ['rapor'], tweaks: { assistantPlace: 'yan' }, dogrula: bilginOdagiOrtmez, ...ek }));
     }
+    // Varsayılan görünüm ve Ayarlar'dan seçilebilen öbür görünümler; dar yerde ve yanda da aynı işler yapılır.
+    const gorunumler = {
+      varsayilan: {},
+      'kaynak-sag-dizin-satir': { assistantLayout: 'kaynak', assistantMessages: 'sag', assistantNavigation: 'dizin', assistantWaiting: 'satir', assistantPhoto: false },
+      'odak-kenar-sabit-tas': { assistantLayout: 'odak', assistantMessages: 'kenar', assistantNavigation: 'sabit', assistantWaiting: 'tas' }
+    };
+    for (const [ad, tweaks] of Object.entries(gorunumler)) {
+      for (const tema of ['light', 'dark']) {
+        for (const [yer, gorunum, ek] of [['sayfa', 'dizustu2', {}], ['yanda', 'masaustu', { assistantPlace: 'yan' }], ['mobil', 'mobil', {}]]) {
+          liste.push(senaryo(`bilgin-gorunum-${ad}-${yer}-${tema}`, { ...ortak, gorunum, tema, vurgu: 'kurumsal', tweaks: { ...tweaks, ...ek }, dogrula: bilginGorunumleri }));
+        }
+      }
+      liste.push(senaryo(`bilgin-gorunum-${ad}-yuksek-karsitlik`, { ...ortak, gorunum: 'dizustu2', tema: 'dark', vurgu: 'kurumsal', tweaks: { ...tweaks, highContrast: true }, dogrula: bilginGorunumleri }));
+    }
+    for (const gorunum of ['kurumsal', 'mobil']) liste.push(senaryo(`bilgin-uzun-konusma-${gorunum}`, { ...ortak, gorunum, dogrula: bilginUzunKonusma }));
     const yerlesim = (ad, ek) => liste.push(senaryo(`bilgin-yerlesim-${ad}`, { ...ortak, tema: 'light', vurgu: 'kurumsal', dogrula: bilginYerlesimi, ...ek }));
     for (const gorunum of ['genis', 'masaustu', 'dizustu2', 'kompakt', 'kisa', 'kucuk', 'tablet', 'yatay', 'mobil', 'kucukmobil', 'akis']) yerlesim(gorunum, { gorunum });
     for (const gorunum of ['masaustu', 'kompakt', 'kucuk', 'tablet']) yerlesim(`yanda-${gorunum}`, { gorunum, tweaks: { assistantPlace: 'yan' } });
@@ -449,6 +464,28 @@ KUMELER.gorsellestirme = function gorsellestirme(liste) {
     ['zorunlu-renkler', [1366, 768], 'dark', { kume: 'rapor' }, { forcedColors: true }]
   ]) {
     liste.push(senaryo(`rapor-gorsellestirme-${ad}`, { gorunum, tema, sayfalar: ['rapor'], sentetik: true, saat: '2026-12-01T05:35:00Z', dogrula: raporGorsellestirme, gorselAyari, ...ek }));
+  }
+};
+
+/** Sayfaların düzen seçenekleri; ilki varsayılandır. */
+const DUZENLER = {
+  varsayilan: {},
+  ikinci: { planView: 'cetvel', teamView: 'tablo', requestsView: 'tablo', activityView: 'defter', kanbanView: 'akis', calendarView: 'plan', projectView: 'cetvel', widgetStyle: 'karo' },
+  ucuncu: { planView: 'odak', teamView: 'masa', kanbanView: 'renkli', calendarView: 'renkli', projectView: 'odak', widgetStyle: 'sayfa' }
+};
+
+KUMELER.kaydirma = function kaydirma(liste) {
+  // Her sayfa, sekme ve düzende tek dikey kaydırma sahibi; Ayarlar'ın yerinde duran bölüm adları.
+  const ortak = { sentetik: true, raporVerisi: 90, tema: 'light', vurgu: 'kurumsal' };
+  for (const [gorunum, duzenler] of [
+    [[1920, 1080], ['varsayilan', 'ikinci', 'ucuncu']], [[1440, 900], ['varsayilan', 'ikinci', 'ucuncu']], [[1366, 768], ['varsayilan', 'ikinci', 'ucuncu']],
+    [[1280, 640], ['varsayilan', 'ikinci', 'ucuncu']], [[960, 540], ['varsayilan', 'ikinci']], [[768, 1024], ['varsayilan', 'ikinci']], [[844, 390], ['varsayilan']], [[390, 844], ['varsayilan', 'ikinci']]
+  ]) {
+    for (const duzen of duzenler) liste.push(senaryo(`kaydirma-${gorunum.join('x')}-${duzen}`, { ...ortak, gorunum, dokunmatik: false, tweaks: DUZENLER[duzen], dogrula: kaydirmaSahipleri }));
+  }
+  liste.push(senaryo('kaydirma-1366x768-yazi-140', { ...ortak, tweaks: { fontScale: 1.4 }, dogrula: kaydirmaSahipleri }));
+  for (const gorunum of [[1440, 900], [1366, 768], [960, 540], [844, 390], [390, 844]]) {
+    liste.push(senaryo(`ayarlar-sutunu-${gorunum.join('x')}`, { ...ortak, gorunum, dokunmatik: false, sayfalar: ['ayarlar'], dogrula: ayarlarSutunu }));
   }
 };
 

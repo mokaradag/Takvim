@@ -238,6 +238,7 @@
 
 /* Etkin sekmenin bütün bölümleri tek yüzeydedir; aralarında yalnızca ince çizgi vardır. */
 .sysadmin-panel {
+  position: relative;
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
@@ -640,6 +641,7 @@
 
 /* ── Tablolar ────────────────────────────────────────────── */
 .sysadmin-table-wrap {
+  position: relative;
   max-height: 460px;
   overflow: auto;
 }
@@ -692,6 +694,7 @@
 }
 
 .sysadmin-presence-scroll {
+  position: relative;
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;

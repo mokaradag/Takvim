@@ -18,6 +18,9 @@ const rows = (x, y, width, count, step = 7) => Array.from({ length: count }, (_,
 // Takvim çizimlerinin ortak ay ızgarası.
 const MONTH = [...[8, 19, 30].map((y) => ['rule', 0, y, 72, 1]), ...[1, 2, 3, 4, 5].map((day) => ['rule', day * 12 - 1, 8, 1, 38])];
 
+// Bilgin çizimlerinin ortak öğesi: zeminli soru ve altındaki yanıt satırları.
+const turn = (x, y, width, count, step = 5) => [['soft', x, y, width, 7], ...rows(x, y + 11, width - 6, count, step)];
+
 /** Seçeneklerin 72 × 46 birimlik küçük çizimleri: [tür, x, y, en, boy]. */
 const PREVIEWS = {
   levha: [['sheet', 5, 5, 62, 36], ['rule', 5, 18, 62, 1], ['rule', 25, 5, 1, 13], ['rule', 46, 5, 1, 13], ['rule', 40, 18, 1, 23], ['mark', 9, 9, 8, 4], ['line', 29, 10, 8, 3], ['line', 50, 10, 8, 3], ...rows(9, 23, 26, 3, 6), ...rows(44, 23, 18, 3, 6)],
@@ -48,6 +51,18 @@ const PREVIEWS = {
   atolye: [...rows(3, 6, 9, 4, 6), ['rule', 15, 0, 1, 46], ...rows(3, 34, 9, 2, 5), ['rule', 0, 30, 15, 1], ['mark', 21, 5, 22, 9], ['sheet', 21, 17, 22, 29], ...rows(24, 22, 16, 3, 6), ['rule', 49, 0, 1, 46], ...[5, 19, 33].flatMap((y) => [['mark', 53, y, 9, 3], ['line', 53, y + 6, 15, 2]])],
   sade: [['sheet', 14, 4, 44, 32], ['mark', 19, 9, 20, 4], ...rows(19, 17, 30, 2, 5), ['rule', 14, 28, 44, 1], ['line', 19, 31, 12, 2]],
   ayrintili: [['sheet', 3, 2, 66, 42], ['mark', 8, 6, 20, 4], ['rule', 8, 13, 56, 1], ...rows(8, 18, 22, 5, 5), ['mark', 38, 18, 15, 3], ...[0, 1, 2].flatMap((row) => [['soft', 38, 24 + row * 6, 12, 4], ['soft', 52, 24 + row * 6, 12, 4]])],
+  konusmaMasasi: [['mark', 4, 5, 13, 4], ...rows(4, 14, 12, 5, 6), ['rule', 21, 0, 1, 46], ...turn(27, 6, 39, 2), ...turn(27, 28, 39, 1)],
+  kaynakYaninda: [...turn(5, 6, 40, 2), ...turn(5, 28, 40, 1), ['rule', 50, 0, 1, 46], ['mark', 54, 6, 9, 3], ...[0, 1, 2].flatMap((row) => [['rule', 51, 13 + row * 11, 21, 1], ['line', 54, 17 + row * 11, 13, 2], ['none', 54, 20 + row * 11, 9, 2]])],
+  odakKonusma: [['soft', 13, 6, 46, 9], ...rows(13, 20, 46, 3, 8).map(([kind, x, y, width]) => [kind, x, y, width, 3])],
+  soruZemin: [...turn(6, 5, 60, 2), ...turn(6, 28, 60, 1)],
+  soruSagda: [['soft', 34, 5, 32, 7], ...rows(6, 16, 50, 2, 5), ['soft', 26, 28, 40, 7], ...rows(6, 39, 50, 1)],
+  soruKenarda: [0, 1].flatMap((row) => [['mark', 5, 6 + row * 22, 14, 3], ['mark', 5, 11 + row * 22, 10, 3], ...rows(26, 6 + row * 22, 40, 3, 5), ...(row ? [] : [['rule', 5, 23, 61, 1]])]),
+  iletiSeridi: [...rows(6, 8, 44, 6, 6), ...[0, 1, 3, 4].map((row) => ['line', 61, 12 + row * 5, 6, 2]), ['mark', 57, 22, 10, 2]],
+  soruDizini: [['mark', 47, 3, 20, 4], ['rule', 0, 10, 72, 1], ...rows(6, 16, 26, 5, 6), ['sheet', 38, 13, 29, 27], ...rows(42, 18, 20, 4, 5)],
+  sabitSoru: [['soft', 0, 0, 72, 11], ['mark', 6, 4, 34, 3], ['line', 61, 4, 5, 3], ['rule', 0, 11, 72, 1], ...rows(6, 17, 56, 5, 6)],
+  adimIzi: [['mark', 6, 7, 7, 7], ['line', 18, 9, 34, 3], ...[0, 1, 2].flatMap((row) => [['mark', 18, 20 + row * 7, 3, 3], ['line', 25, 20 + row * 7, [28, 22, 25][row], 2]])],
+  tekSatir: [['mark', 6, 19, 7, 7], ['line', 18, 21, 34, 3]],
+  dolanTas: [['mark', 8, 12, 9, 9], ['mark', 19, 12, 9, 9], ['soft', 8, 23, 9, 9], ['none', 19, 23, 9, 9], ['line', 36, 17, 28, 3], ['line', 36, 24, 15, 2]],
   karar: [['line', 5, 6, 62, 3], ...[0, 1, 2, 3].flatMap((row) => [['rule', 5, 13 + row * 8, 62, 1], ['line', 5, 17 + row * 8, 30, 2], ['mark', 47, 16 + row * 8, 8, 4], ['line', 58, 16 + row * 8, 8, 4]])],
 };
 
@@ -184,7 +199,12 @@ export function LayoutOptions({ options, value, onSelect, preview = {}, classNam
 
 /** Sayfa düzeni tercihleri. Yalnızca sunumu değiştirir; veri ve yetki aynı kalır. Açılamayan sayfanın satırı gösterilmez. */
 export function LayoutSettings({ t, setTweak, access = {} }) {
-  return CHOICES.filter(({ view }) => !view || canOpenView(view, access)).map(({ key, icon, tone, title, desc, options, current, preview = {} }) => (
+  return <ChoiceRows choices={CHOICES.filter(({ view }) => !view || canOpenView(view, access))} t={t} setTweak={setTweak} />;
+}
+
+/** Çizimli seçenek satırları: her tercihin adı, açıklaması ve küçük örnekleri. */
+export function ChoiceRows({ choices, t, setTweak }) {
+  return choices.map(({ key, icon, tone, title, desc, options, current, preview = {} }) => (
     <SettingsRow
       key={key}
       icon={icon}

@@ -38,6 +38,18 @@ test('bölümler ok tuşlarıyla gezilir; tek sekme klavye sırasındadır', () 
   view.unmount();
 });
 
+test('kaydırılan bölümden çıkınca yeni bölüm başından açılır; seçili sekme dar şeritte görünür kılınır', () => {
+  const view = mount();
+  const body = open()[0].parentElement;
+  const shown = [];
+  for (const tab of tabs()) tab.scrollIntoView = () => shown.push(tab.textContent);
+  body.scrollTop = 240;
+  key('ArrowDown', selected());
+  assert.equal(body.scrollTop, 0);
+  assert.deepEqual(shown, ['Düzen']);
+  view.unmount();
+});
+
 test('bölüm değiştirmek hiçbir bölümü sökmez; yarım kalan giriş korunur', () => {
   const view = mount();
   const panels = [...document.querySelectorAll('.settings-section')];

@@ -142,7 +142,13 @@ Yönetici, şerit yerine ekibinde dikkat isteyen kişileri görür. Her satır k
 
 Perde (`BootScreen`) karşılama ve günün özetiyle aynı sahneyi kullanır. Arka planda yedigen eş yükselti çizgilerinden
 oluşan bir arazi, üzerinde ilerleyen rota ve sahne sonunda kuzeyi bulan pusula tek bir tuvalde çizilir
-(`bootTerrain.js`). Oturum denetimi ile veri yükleme aynı ekranda sürer; çizim ikisi arasında baştan başlamaz.
+(`bootTerrain.js`).
+
+Açılış tek bir perdedir. Perdenin sahibi oturum denetimi ile veri sınırının üstündedir (`BootCurtain`); ikisi yalnızca başlık
+ve ileti bildirir (`BootScreen`). Aşama değişince ekran sökülüp yeniden kurulmaz, yalnız yazı değişir. Arazi, oturum doğrulanıp
+veri yüklenirken bir kez çizilir: kurumsal oturum açmaya giderken çizilmez, dönüşte baştan başlamaz. Paket inerken görünen
+çerçeve ile kurumsal oturumdan dönüş sayfası aynı zemini ve markayı taşır; ekran boşalmaz. Kapanışta önce perdenin yazısı
+çekilir, sonra altındaki ekran görünür.
 
 Süs yüklemeyi bekletmez: veri hazır olduğu anda uygulama perdenin altında kurulur, perde kısa bir geçişle ayrılır ve
 bu sırada tıklamaları engellemez. Hareketi azalt tercihinde tek durağan kare çizilir; durum ve hata iletileri
@@ -231,7 +237,10 @@ geniş kartlarda etiketler neredeyse iki katı boyutta görünüyordu.
 
 Ayarlar tek yüzeydir: solda altı bölüm (Görünüm, Düzen, Başlangıç, Görev ve takvim, Yapay zekâ, Veri kaynağı), sağda
 yalnızca seçili bölüm. Bölümler ok tuşları, Home ve End ile gezilir; bölüm değiştirmek yarım kalan bir girişi silmez.
-Dar ekranda liste üstte yatay bir şerit olur. **Varsayılanlara dön** önce onay ister. Tercihler tarayıcıda korunur.
+Bölüm listesi yerinde durur, yalnız sağdaki içerik kayar; yeni bölüm başından açılır. Dar ekranda liste üstte yatay bir
+şerit olur. **Varsayılanlara dön** önce onay ister. Tercihler tarayıcıda korunur.
+
+**Ana sayfa odağı** için **Varsayılan**, yönetim kapsamı olan kişide ekibini, diğerlerinde kendi işlerini gösterir.
 
 **Düzen** bölümü sekiz yerleşimi küçük önizlemelerle seçtirir. Aynı bilgi farklı yerleşimle gösterilir; yetki, alan ve
 kayıt davranışı değişmez.
@@ -284,6 +293,9 @@ tercihinde hatlar çizilmiş hâlde gelir.
 
 Ayarlar, Kullanım Rehberi, Sistem Yönetimi (yetkilide), tema ve oturum kapatma, kenar çubuğunun altındaki kullanıcı adına basınca açılan **hesap
 menüsündedir** (`SidebarUserPanel`); üst çubuk bunları yinelemez. Raptiye menünün dışında, adın yanındadır.
+
+Menünün altında verilerin son başarılı güncellenme zamanı okunur ("Son güncelleme 12:14", önceki günde gün ile birlikte).
+Üst çubukta yenileme düğmesi yoktur: veriler açık sekmede dakikada bir kendiliğinden yenilenir.
 
 Kenar çubuğu ilk kullanımda **sabitlenmiş ve açık** başlar. Gereksiz çalışma
 alanı başlıkları ve daraltma oku yoktur; proje seçicisi markanın hemen altında
@@ -509,7 +521,11 @@ Ayarlar sayfasına yalnızca uygulama kabuğu üzerinden ulaşıldığı için *
 
 `AppDataBoundary` yükleme/hata perdesini **yalnızca ilk veri yüklemesinde** gösterir (`dataStatus === 'loading' && !hasLoadedOnce`). Daha önce her yeniden yükleme kabuğu söküyordu: proje oluşturduktan veya değişiklik kaydettikten sonra `AppShell` yeniden monte oluyor, açık sayfa ve karşılama ekranı tercihi sıfırlanıyor ve uygulama ilk kez açılmış gibi davranıyordu.
 
-Veri zaten yüklüyken başarısız olan bir tazeleme kabuğu kapatmaz; kullanıcı son başarılı veriyle çalışmayı sürdürür ve kaydetme bildirimi alanında **Veriler yenilenemedi** uyarısı ile yeniden deneme düğmesi gösterilir.
+Veri zaten yüklüyken başarısız olan bir tazeleme kabuğu kapatmaz; kullanıcı son başarılı veriyle çalışmayı sürdürür ve kaydetme bildirimi alanında **Veriler yenilenemedi** uyarısı nedeni, ekrandaki verinin saati ve yeniden deneme düğmesiyle gösterilir.
+
+Kendiliğinden yenilemede geçici bir hata kullanıcıyı bölmez; bir dakika sonra yeniden denenir. Oturum ve yetki kaybı hemen, veri on
+beş dakikadır yenilenemiyorsa aynı uyarıyla bildirilir (`DATA_STALE_AFTER_MS`). Yenileme başarılı olunca uyarı kalkar. Dar ekranda
+bildirim kenar rayının sağında durur ve açılan menünün altında kalır; hesap düğmesini örtmez.
 
 ## Projeler
 
@@ -586,6 +602,19 @@ taslak, kaydırma ve süren yanıt korunur, istek yinelenmez.
   üstünde açılır; klavye odağı altındaki bir denetime gelince kenara çekilir. Sayfalar arasında gezinirken açık kalır; Esc kapatır.
 - 760 piksel ve altında Bilgin her zaman sayfadır.
 
+### Bilgin görünüm tercihleri
+
+Ayarlar › **Yapay zekâ** dört görünüm tercihi ve bir anahtar sunar. İlk seçenek varsayılandır. Seçim yalnız sunumu değiştirir:
+konuşma, istek, yetki ve doğrulama hepsinde aynıdır; konuşma ve süren yanıt seçim değişince korunur.
+
+| Tercih | Seçenekler |
+| --- | --- |
+| Tam sayfa düzeni | **Konuşma masası**: geçmiş solda · **Kaynak yanında**: okunan yanıtın kaynakları sağda (Bilgin'e en az 1000 piksel kaldığında) · **Odak**: tek sütun, büyük okuma metni |
+| Soru ve yanıt | **Zeminli soru**: okuma sütunu boyunca açık zemin · **Sağda soru** · **Kenarda soru**: soru yanıt okunurken solda durur; 820 pikselden dar yerde zeminli görünür |
+| Konuşma içinde gezinme | **İleti şeridi** · **Soru dizini** · **Sabit soru satırı** |
+| Yanıt hazırlanırken | **Adım izi** · **Tek satır** · **Dolan taş** |
+| Sorularda fotoğrafım | Açık: soranın fotoğrafı, yoksa baş harfleri, sorunun solunda durur |
+
 ### Bilgin karşılaması
 
 Taşın yedi yüzü yedi dönemi, üstündeki cümle aynı kayıtların özetini taşır. Sayılar tarayıcıda zaten yüklü olan yetkili
@@ -605,8 +634,8 @@ göndermez.
   yoktur; bu yüzden sektör başkanı, rehberdeki `unvan` alanının **tam eşitliğiyle** tanınır.
 - Düzey yalnız hangi özetin gösterileceğini seçer (`assistantWelcome.js · assistantLevel`): yetki vermez, veri açmaz,
   yanıtın kapsamına yine sunucu karar verir. Astı olmayan yönetici çalışan karşılamasını görür.
-- Sayfa açıldığında kurumsal yedigen çizilir, dönerken yüzleri dolar ve taşa dönüşür. Açılış sayfanın ömründe bir kez oynar;
-  sonraki karşılamalarda taş kısa bir hareketle yerleşir. Hareketi azaltma tercihinde taş yerinde gelir.
+- Karşılama her açıldığında kurumsal yedigen çizilir, dönerken yüzleri dolar ve taşa dönüşür: Bilgin açılınca, yeni konuşmaya
+  geçince. Tema, kaynak, geçmiş ve veri değişimi açılışı yeniden oynatmaz. Hareketi azaltma tercihinde taş yerinde gelir.
 - Ana sayfa odağı da dikkate alınır: **İşlerim** her düzeyde kişinin kendi işlerini, **Projeler** proje özetini gösterir.
 - Yalnız kısmen görülebilen ya da geçmişi yüklenmemiş proje için hüküm verilmez; cümle "Kayıtları tam olan … proje" der.
 - Genel sohbet seçiliyken ya da Rota verisi kullanılamıyorken taş sayı taşımaz ve cümle Rota verisi iddia etmez.
@@ -616,6 +645,22 @@ göndermez.
 Konuşmalar **Bugün**, **Dün**, **Son 7 gün** ve **Daha eski** olarak gruplanır. Sayfada soldaki sütundadır; sütun
 kapatılabilir. Bilgin'e 880 pikselden az yer kaldığında aynı liste konuşmanın adından açılır. Başlıklarda arama yalnız
 yüklenmiş başlıklarda ve tarayıcıda yapılır. Silme satırın üzerine gelince ya da odakla belirir ve yerinde onay ister.
+
+Satırda yalnız başlık yazar. Aynı adı taşıyan konuşmalar zamanlarıyla ayrılır: zaman başlığın altında, kendi satırındadır ve gün
+grubunun söylediğini yinelemez ("14:32", "Çarşamba 14:32", "12 Kasım 14:32").
+
+### Konuşma içinde gezinme
+
+Üç soruyu geçen konuşmada, ekrandaki sorular arasında gezilir. Liste, arama ve klavye üç görünümde aynıdır; istek gitmez, model
+çağrılmaz. Sorular sırayla değil kalıcı anahtarlarıyla bilinir.
+
+- **İleti şeridi** sağ kenarda her soruya bir çizgi koyar; okunan sorununki uzundur. Çizgiye basmak o soruya götürür, üzerine gelmek
+  ya da Enter listeyi açar. **Soru dizini** başlıkta "Soru 4 / 9" yazar. **Sabit soru satırı** okunan soruyu üstte tutar; soru
+  ekrandayken yalnız yerini söyler.
+- Listede aranır (Türkçe büyük-küçük harf ayrılmaz), okunan soru işaretlidir. Esc yalnız listeyi kapatır.
+- Alt+↑ okunan sorunun başına, oradan bir öncekine; Alt+↓ sonrakine, son sorudan en yeni iletiye gider. Yazılmakta olan metinde
+  bu tuşlar metnindir.
+- Bir soruya gitmek izlemeyi durdurur: süren yanıt okuru geri çekmez. Sağ alttaki ok en yeni iletiye döndürür.
 
 ### Yazma alanı
 
@@ -630,10 +675,13 @@ Karakter sayacı sınıra yaklaşınca görünür. Taslak yer, tema ve sayfa de�
   Esc ile yalnız kart kapanır; telefonda alttan açılan sayfadır.
 - Kartta sunucunun güvenli künyesi bulunur: tür, veri zamanı, kapsam ve kısaltma notu, öne çıkan değerler. Kayıt içeriği,
   sorgu ve araç adı gösterilmez.
-- Yanıt beklenirken sunucunun bildirdiği evre ve geçen süre tek satırda yazar. Yüzde, tahmini süre ve düşünme metni
-  gösterilmez.
+- Yanıt beklenirken sunucunun bildirdiği evre ve uzayan beklemede geçen süre yazar. Yüzde, tahmini süre ve düşünme metni
+  gösterilmez. **Adım izi** geride kalan adımları altında biriktirir; yanıt gelince adımlar künyede "3 adım, 12 sn" düğmesine
+  toplanır. Birlikte okunan verilerin adımları okuma bitince yazılır. Adımlar kaydedilmez: geçmişten açılan yanıtta görünmez.
+- Tablo, sıralı liste, grafik ve kartlardaki kişiler fotoğraflarıyla görünür. Fotoğraf tarayıcıda yüklü yetkili rehberden bulunur.
+  Kişi kesin değilse (adaş, rehberde olmayan, birimi uymayan, rehber dışını da adlandırabilen kaynak) kimsenin yüzü gösterilmez.
 - Yeni yanıt gelirken görünüm kendiliğinden sona iner. Okur yukarı yöneldiyse (tekerlek, dokunma, klavye) ya da konuşmadaki bir denetimi kullandıysa
-  yerinde kalır; **En yeni** düğmesi, sona dönmek ya da yeni soru izlemeyi sürdürür (`useConversationFollow`).
+  yerinde kalır; **En yeni iletiye dön** oku, sona dönmek ya da yeni soru izlemeyi sürdürür (`useConversationFollow`).
 - Genel sohbet metni harf harf akar. Rota verisi yanıtı doğrulandıktan sonra bütün gelir ve bölüm bölüm yerleşir; doğrulanmamış
   metin gösterilmez.
 - Yarım kalan yanıtta yazılan bölüm korunur, altında ne olduğu ve **Yeniden dene** yazar.
@@ -644,14 +692,17 @@ Karakter sayacı sınıra yaklaşınca görünür. Taslak yer, tema ve sayfa de�
 
 ### Konuşmayı dışa aktarma
 
-Konuşmanın başlığındaki indirme düğmesi, ekrandaki konuşmayı **Word belgesi** ya da **PDF** olarak verir. Yanıt hazırlanırken ve
-yanıtsız konuşmada kullanılamaz.
+Konuşmanın başlığındaki indirme düğmesi, ekrandaki konuşmayı **Word belgesi** ya da **PDF** olarak verir. Tamamlanmış yanıt yoksa
+düğme görünmez.
 
+- Yanıt hazırlanırken de kullanılır: belgeye o ana kadar kesinleşen turlar girer. Süren ya da sonucu sunucudan kontrol edilen son tur
+  sorusuyla birlikte dışarıda kalır; bunu hem pencere hem belgenin kendisi yazar. İndirme başladıktan sonra gelen yanıt belgeyi
+  değiştirmez.
 - Belge yalnız ekranda zaten bulunan iletilerden, tarayıcıda kurulur; veri isteği gitmez, yeni kayıt okunmaz.
 - Word'de başlık, tarih, sorular, yanıtlar, tablolar ve kaynak künyeleri biçimlidir. Grafikler Word'de **değer tablosu** olarak
   yazılır.
 - PDF, tarayıcının yazdırma penceresiyle alınır; grafikler çizimiyle, açık temada basılır. Tablolar seçilen görünümle değil,
-  varsayılan görünümleriyle çıkar.
+  varsayılan görünümleriyle çıkar. Kâğıtta kişiler baş harfleriyle basılır.
 - Belgenin başında, yanıtların hazırlandıkları andaki görüntüleme yetkisine göre verildiği ve paylaşmadan önce alıcının yetkili
   olduğundan emin olunması gerektiği yazar.
 

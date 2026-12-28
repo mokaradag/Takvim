@@ -53,8 +53,8 @@ test('veri mürekkebi oranı belirteçten gelir; açık yüksek karşıtlıkta d
 test('ayar satırları dar yerde sarar; yüzey denetimin asgari genişliğiyle büyümez', () => {
   const settings = read('src/features/settings/SettingsView.jsx');
   const css = read('src/app/styles/settings.css');
-  assert.match(css, /\.settings \{\s*display: grid;\s*grid-template-columns: 216px minmax\(0, 1fr\);/);
-  assert.match(css, /@media \(width <= \d+px\) \{\s*\.settings \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
+  assert.match(css, /\.settings \{\s*display: grid;\s*grid-template: auto minmax\(0, 1fr\) \/ min\(216px, 100%\) minmax\(0, 1fr\);/);
+  assert.match(css, /@container settings \(width <= \d+px\) \{\s*\.settings-index \{\s*grid-area: 1 \/ 1 \/ auto \/ -1;/);
   assert.match(css, /\.set-row \{\s*display: flex;\s*flex-wrap: wrap;/);
   assert.match(css, /\.set-row-control \.seg \{ max-width: 100%; \}/);
   assert.match(css, /\.set-row-text \{[^}]*flex: 1 1 220px;\s*min-width: 0;/);
@@ -65,14 +65,6 @@ test('ayar satırları dar yerde sarar; yüzey denetimin asgari genişliğiyle b
 test('gövdeye taşınan Tarihe git paneli araç çubuğunun üstünde, seçicinin altında çizilir', () => {
   assert.match(read('src/app/styles/calendar.css'), /\.col-filter-pop\.calendar-jump-popover \{\s*position: fixed;\s*z-index: var\(--z-popover\);/);
   assert.match(components, /\.date-picker-panel \{\s*z-index: var\(--z-select-popover\);/);
-});
-
-test('yenileme balonu üst çubuğu yalnız dar görünümde açılır panel katmanına çıkarır', () => {
-  const narrow = shell.slice(shell.indexOf('@media (max-width: 760px) {\n  .topbar .data-refresh-control .data-refresh-label'));
-  assert.match(narrow.slice(0, narrow.indexOf('.topbar-copy')), /\.topbar:has\(\.data-refresh-status\.is-visible\) \{ z-index: var\(--z-popover\); \}/);
-  const wide = shell.slice(0, shell.indexOf('@media (max-width: 760px) {\n  .topbar .data-refresh-control .data-refresh-label'));
-  assert.doesNotMatch(wide, /\.topbar:has\(\.data-refresh-status/);
-  assert.match(narrow, /\.data-refresh-status\.is-visible \{[^}]*white-space: normal;[^}]*\}/s);
 });
 
 test('kabul betiği doğrudan çalıştırmayı import.meta.main olmadan da saptar', () => {
