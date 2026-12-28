@@ -633,7 +633,9 @@ function rowContext(row) {
 function rowTitleText(row, titleKey, valuesOf, locale) {
   const context = row.entries[0]?.fact.semantic?.row;
   const names = titleKey ? valuesOf(row, titleKey) : [];
-  return canonicalGroupLabel(row.entries[0]?.fact, String(context?.name || (names[0] && names.map((fact) => fact.value).join(', ')) || row.subject || ''), locale);
+  const name = canonicalGroupLabel(row.entries[0]?.fact, String(context?.name || (names[0] && names.map((fact) => fact.value).join(', ')) || row.subject || ''), locale);
+  // Adaş başka bir bölümde olabilir. Görevde kod proje bağlamına, portföyde doğrudan ada aittir.
+  return !context?.project && context?.projectCode ? `${context.projectCode} · ${name}` : name;
 }
 
 /**
@@ -675,20 +677,10 @@ function renderRows(collection, rows, { evidenceId, locale, layout, mark = null 
   const rowCriteria = (row) => qualifierText(row.entries, locale, { omit: row.entries[0]?.fact.semantic?.row?.project ? ['project'] : [] });
   // Bütün satırların ortak ölçütü bir kez yazılır; satırlar arasında farklıysa her satır kendininkini taşır.
   const criteria = rows.every((row) => rowCriteria(row) === rowCriteria(rows[0])) ? rowCriteria(rows[0]) : null;
-  const nameOf = (row) => {
-    const context = row.entries[0]?.fact.semantic?.row;
-    const names = titleKey ? valuesOf(row, titleKey) : [];
-    return canonicalGroupLabel(row.entries[0]?.fact, context?.name || names[0] && names.map((fact) => fact.value).join(', ') || row.subject, locale);
-  };
-  // Adaş proje satırları (aynı adlı farklı projeler) doğrulanmış proje koduyla ayrılır; görev satırındaki "KOD · Ad" yazımıyla aynı.
-  const repeated = new Set(rows.map(nameOf).filter((name, index, all) => all.indexOf(name) !== index));
   const titleOf = (row) => {
-    const context = row.entries[0]?.fact.semantic?.row;
-    const project = context?.project ? ` · ${escapedFactText([context.projectCode, context.project].filter(Boolean).join(' · '))}` : '';
-    const organization = context?.organization ? ` · ${escapedFactText(context.organization)}` : '';
-    const name = nameOf(row);
-    const code = !context?.project && repeated.has(name) && context?.projectCode ? `${context.projectCode} · ` : '';
-    return `${escapedFactText(`${code}${name}`)}${project}${organization}${criteria === null ? rowCriteria(row) : ''}`;
+    const { project, organization } = rowContext(row);
+    const title = [rowTitleText(row, titleKey, valuesOf, locale), project, organization].filter(Boolean).join(' · ');
+    return escapedFactText(title) + (criteria === null ? rowCriteria(row) : '');
   };
   const cell = (facts, plain) => facts.map((fact) => (plain ? narrativeValue(fact, locale) : strongFact(fact, locale, mark))).join(facts[0]?.field.includes('wbsPath') ? ' › ' : ', ');
   // Liste satırının adı satırın kendi nüfusuna (grup), varlığına (kişi/proje) ya da görevine bağlanabilir (yalnızca işaretleyiciyle).

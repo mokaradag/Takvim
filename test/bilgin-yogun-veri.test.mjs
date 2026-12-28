@@ -625,3 +625,26 @@ for (const ters of [false, true]) test(`Kodlu proje ve aynı metinli kodsuz proj
   const kayit = (await loadAssistantConversation(done.conversation.id)).body.messages.at(-1);
   assert.equal(kayit.content, answer.content);
 });
+
+for (const layout of ['list', 'table']) test(`Ayrı sıralama başlarında proje kodu korunur (${layout})`, async t => {
+  const seed = yogunVeri({ proje: 35, kisi: 0, takim: 30 });
+  seed.projects = seed.projects.slice(-35);
+  Object.assign(seed.projects[0], { ProjectCode: 'PX', ProjectName: 'Ortak' });
+  Object.assign(seed.projects[1], { ProjectCode: null, ProjectName: 'Ortak' });
+  seed.tasks = seed.tasks.slice(-120);
+  seed.tasks.forEach((row, i) => {
+    const proje = i < 13 ? 0 : i < 29 ? 1 : i < 40 ? 2 : i < 54 ? 3 : 4 + i % 31;
+    row.ProjectId = seed.projects[proje].ProjectId;
+    row.Status = i === 12 || (i >= 14 && i < 29) || proje === 3 ? 'done' : 'planned';
+  });
+  seed.taskAssignees = seed.tasks.map(row => ({ TaskId: row.TaskId, Sicil: P.SELIN }));
+  const bolumler = [
+    sira('rota_portfolio_summary', 'projects', 'tasks.open', { ad: 'project.name', limit: 2 }).request,
+    sira('rota_task_analytics', 'groups', 'tasks.done', { population: { groupBy: 'project' }, limit: 2 }).request
+  ].map(request => ({ ...request, layout }));
+  if (layout === 'table') bolumler.reverse();
+  const { answer } = await sor(t, { language: layout === 'list' ? 'tr' : 'en', request: bolumler[0], additionalRequests: bolumler.slice(1) }, { seed });
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  assert.match(answer.content, /PX · Ortak[^\n]*12/);
+  assert.match(answer.content, layout === 'list' ? /\*\*Ortak\*\*[^\n]*15/ : /\| Ortak \| 15 /);
+});
