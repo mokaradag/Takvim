@@ -11,7 +11,7 @@ import { loadBulkReminderAvailability, sendBulkTaskRemindersRequest } from './re
 function availabilityMessage(response) {
   if (!response) return 'Toplu hatırlatma kullanılabilirliği denetleniyor…';
   if (!response.ok) return 'Toplu hatırlatma kullanılabilirliği doğrulanamadı.';
-  return response.consolidationReady ? null : 'Toplu hatırlatma için 0021 veritabanı yükseltmesi gerekir.';
+  return response.consolidationReady ? null : 'Toplu hatırlatma bu kurulumda henüz açık değil.';
 }
 
 export function BulkReminderAction({ tasks }) {

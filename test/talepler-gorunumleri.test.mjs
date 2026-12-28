@@ -292,6 +292,15 @@ test('listedeki zaman bugün saat, dün, bu hafta gün adı ve sonrası tarih ol
   assert.equal(requestTime(null, now), '');
 });
 
+test('zil panelindeki zaman kurum saatiyle ve saniyesiz yazılır', async (t) => {
+  const view = mountRequests(t, { items: [coordination('1', { sortAt: '2026-10-01T21:30:45Z' })], bell: true });
+  await loaded();
+  click(view.host.querySelector('.schedule-request-toggle'));
+  const time = view.host.querySelector('.schedule-request-card time');
+  assert.equal(time.getAttribute('datetime'), '2026-10-01T21:30:45Z');
+  assert.equal(time.textContent, '2.10.2026 00:30');
+});
+
 test('hazır tarih seçimleri istemci süzgecinde ve sunucu sorgusunda aynı günleri kapsar', () => {
   const day = new Date(2026, 9, 14);
   assert.deepEqual(datePresetRange('thisWeek', day), { from: '2026-10-12', to: '2026-10-18' });

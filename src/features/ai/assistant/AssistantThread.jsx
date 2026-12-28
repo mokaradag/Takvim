@@ -15,11 +15,11 @@ import { copyTextToClipboard } from './assistantInteraction.js';
 import {
   answerBasis,
   evidenceSummaryLabel,
-  finishReasonNote,
   HEADING_QUESTION_CHARS,
   isGroundingFailure,
   isHeadingQuestion,
   passedStepLabels,
+  shownFinishNote,
   UNANSWERED_NOTICE
 } from './assistantPresentation.js';
 import { useConversationFollow } from './useConversationFollow.js';
@@ -106,7 +106,7 @@ function AnswerNotice({ failure, partial, retryable, onRetry, onAction }) {
 /** Yanıtın künyesi: dayanak, veri zamanı, kaynaklar ve kopyalama. */
 function AnswerLine({ answer, evidence, listId, listed, onList, trail }) {
   const basis = answerBasis(answer, evidence);
-  const note = finishReasonNote(answer.finishReason);
+  const note = shownFinishNote(answer.finishReason);
   return (
     <>
       {basis && <span>{basis}</span>}
@@ -156,8 +156,13 @@ function AnswerFoot({ answer, active, view, progress }) {
   );
 }
 
-function answerState(answer, reconciling) {
+/**
+ * Kopan akışın sonucu sunucudan okunana kadar bildirim ve yeniden deneme bekletilir. Kullanıcının kendi durdurduğu yanıtta
+ * bekletilmez: okuma arkada sürer, kayıtlı yanıt bulunursa yerine konur; aynı turu yeniden denemek sunucuda da güvenlidir.
+ */
+function answerState(answer, resultPending) {
   const status = answer?.status || 'waiting';
+  const reconciling = resultPending && status !== 'stopped';
   const active = status === 'waiting' || status === 'streaming';
   const complete = status === 'complete';
   const hasText = Boolean(answer?.content);

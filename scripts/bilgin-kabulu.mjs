@@ -556,6 +556,12 @@ async function disaAktarim(page, sutun = 0) {
   const grafik = kopya.locator('figure');
   assert.ok(await grafik.isVisible(), 'Grafik yazdırma düzeninde görünür kalmalı.');
   assert.equal(await grafik.evaluate(node => node.getAnimations({ subtree: true }).length), 0);
+  assert.equal(await grafik.evaluate(node => getComputedStyle(node).breakInside), 'avoid', 'Bir sayfaya sığan grafik bölünmez.');
+  assert.ok(await kopya.locator('.rota-assistant-user').evaluateAll(sorular => sorular.every(soru => getComputedStyle(soru).breakAfter === 'avoid')),
+    'Soru yanıtından ayrı sayfada kalmaz.');
+  assert.ok(await kopya.locator('p + .answer-sheet').evaluateAll(kutular => kutular.every(kutu => (
+    kutu.querySelectorAll('tbody > tr').length > 8 || getComputedStyle(kutu).breakBefore === 'avoid'))),
+  'Kısa tablo onu tanıtan paragraftan ayrı sayfada kalmaz.');
   if (sutun) {
     const satirlar = grafik.locator('.assistant-chart-bars > li');
     assert.equal(await satirlar.count(), sutun);
@@ -661,12 +667,12 @@ export async function bilginDavranisi(page) {
   await page.locator('.rota-assistant-history-open', { hasText: 'Geç gelen yanıt' }).click();
   await sonYanit(page).getByText('Bu yanıt geç geldi.').waitFor();
 
-  // Durdurunca yazılan bölüm kalır; sunucuda tamamlanmış olabileceği için sonucu sorulur.
+  // Durdurunca yazılan bölüm kalır; sunucudaki sonuç arkada sorulurken yeniden deneme hemen kullanılabilir.
   await yeniKonusma(page);
   await sor(page, 'Durdurulacak yanıt', [kabul, { metin: 'Yazılmış bölüm burada kalır.' }, { kapi: 'hic' }]);
   await sonYanit(page).getByText('Yazılmış bölüm burada kalır.').waitFor();
   await page.locator('.rota-assistant-stop').click();
-  await sonYanit(page).getByText('Yanıtın sonucu kontrol ediliyor').waitFor();
+  await sonYanit(page).getByRole('button', { name: 'Yeniden dene', exact: true }).waitFor({ timeout: 2000 });
   assert.match(await sonYanit(page).innerText(), /Yazılmış bölüm burada kalır\./u);
 
   // Kopan bağlantı, hizmet hatası ve bozuk akış başarı gibi görünmez; yeniden deneme tek yeni istektir.

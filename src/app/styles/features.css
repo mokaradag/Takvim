@@ -256,7 +256,7 @@
   color: var(--text-muted);
 }
 .task-reminder-result.success { color: var(--status-done-ink); }
-.task-reminder-result.warning { color: var(--c-amber); }
+.task-reminder-result.warning { color: var(--status-blocked-ink); }
 .task-reminder-result.error { color: var(--status-overdue-ink); }
 .tasks-actions-cell:has(.task-reminder-result) { z-index: 3; }
 
@@ -310,7 +310,7 @@
 }
 
 .outlook-action-result.success { color: var(--status-done-ink); }
-.outlook-action-result.warning { color: var(--c-amber); }
+.outlook-action-result.warning { color: var(--status-blocked-ink); }
 .outlook-action-result.error { color: var(--status-overdue-ink); }
 
 .tasks-bulk-bar,
@@ -535,7 +535,7 @@
   line-height: 1.5;
 }
 
-.reminder-warning-inline { margin: 0; font-size: 12px; color: var(--c-amber); }
+.reminder-warning-inline { margin: 0; font-size: 12px; color: var(--status-blocked-ink); }
 .reminder-message { font-size: 12.5px; }
 .reminder-message.success { color: var(--status-done-ink); }
 .reminder-message.warning { color: color-mix(in oklab, var(--status-overdue) 60%, var(--text)); }
@@ -667,11 +667,11 @@
   color: var(--text-muted);
   font-size: 11.5px;
 }
-.schedule-pending-indicator > svg { grid-row: 1 / span 2; color: var(--c-amber); }
+.schedule-pending-indicator > svg { grid-row: 1 / span 2; color: var(--status-blocked-ink); }
 .schedule-pending-indicator strong { color: var(--text); font-size: 12px; }
 .schedule-pending-indicator small { color: var(--text-dim); }
 .schedule-pending-summary { grid-column: 2; line-height: 1.4; }
-.schedule-propose-button { color: var(--c-amber); }
+.schedule-propose-button { color: var(--status-blocked-ink); }
 .schedule-modal-layer {
   position: fixed;
   inset: 0;
@@ -861,7 +861,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--c-amber);
+  color: var(--status-blocked-ink);
   font-size: 11px;
   font-weight: 650;
 }

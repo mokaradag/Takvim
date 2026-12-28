@@ -4,7 +4,7 @@ import { evidenceOrdinal } from '../../../domain/ai/evidenceContract.js';
 import { buildWordDocument, buildWordTurns } from '../../../lib/docx/wordDocument.js';
 import { safeExportName } from '../../../lib/exportProjectData.js';
 import { hasTopHeading, isNoteParagraph, parseAssistantMarkdown } from './assistantMarkdown.js';
-import { answerBasis, evidenceKindLabel, evidenceNotes, evidenceTime, evidenceValue, finishReasonNote, isHeadingQuestion, UNANSWERED_NOTICE } from './assistantPresentation.js';
+import { answerBasis, evidenceKindLabel, evidenceNotes, evidenceTime, evidenceValue, isHeadingQuestion, shownFinishNote, UNANSWERED_NOTICE } from './assistantPresentation.js';
 
 /**
  * Konuşmanın belgesi. Yalnızca kullanıcının ekranında duran ileti, yanıt ve kaynak künyeleri kullanılır: yeni veri
@@ -23,7 +23,7 @@ function answerNotes({ status, error, content, finishReason }) {
   return [
     failure ? `${failure.title}.` : null,
     content && PARTIAL.has(status) ? 'Yanıtın bu bölümü tamamlanmadı.' : null,
-    status === 'complete' ? finishReasonNote(finishReason) : null
+    status === 'complete' ? shownFinishNote(finishReason) : null
   ].filter(Boolean);
 }
 
@@ -98,11 +98,13 @@ const BLOCKS = new Map(Object.entries({
 }));
 
 function wordBlocks(blocks, evidenceIds, offset = Number(hasTopHeading(blocks))) {
-  return blocks.flatMap((block) => {
+  const converted = blocks.flatMap((block) => {
     if (block.type === 'code' && block.language === ANSWER_CHART_FENCE) return chartBlocks(block, evidenceIds);
     const convert = BLOCKS.get(block.type);
     return convert ? convert(block, evidenceIds, offset) : block;
   });
+  // Tablonun başlığı, ölçütü ya da giriş cümlesi önceki sayfada kalmaz.
+  return converted.map((block, index) => (block.type === 'paragraph' && converted[index + 1]?.type === 'table' ? { ...block, keepNext: true } : block));
 }
 
 function sourceLine(item) {
@@ -115,10 +117,10 @@ function turnBlocks({ question, contextTrimmed, answer, evidence, basis, notes }
   const evidenceIds = new Set(evidence.map((item) => item.id));
   return [
     heading ? { type: 'heading', level: 1, children: [text(question)] } : line(question, 'Soru'),
-    ...(contextTrimmed ? [line('Konuşma uzun olduğu için en eski iletiler bu yanıtın bağlamına alınmadı.', 'Not')] : []),
+    ...(contextTrimmed ? [{ ...line('Konuşma uzun olduğu için en eski iletiler bu yanıtın bağlamına alınmadı.', 'Not'), keepNext: true }] : []),
     ...(answer.content ? wordBlocks(parseAssistantMarkdown(answer.content, { rotaData: answer.rotaData === true }), evidenceIds) : []),
     ...notes.map((note) => line(note, 'Not')),
-    ...(basis ? [line(basis, 'Kaynak')] : []),
+    ...(basis ? [{ ...line(basis, 'Kaynak'), keepNext: evidence.length > 0 }] : []),
     ...evidence.map(sourceLine)
   ];
 }

@@ -717,6 +717,8 @@ button.ers-plan-source:hover { border-color: var(--ers-accent-ink); color: var(-
 .ers-protected-lock { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 550; }
 /* Göstergeler kutusuz tek şerittedir: ilk sütunun sol çizgisi kırpılır, değerler metinle aynı hizadan başlar. */
 .ers-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(124px, 100%), 1fr)); margin-left: -15px; clip-path: inset(-1px 0 0 15px); }
+/* Dört kart yan yana sığmıyorsa 3 + 1 yerine ikişerli iki satır olur. */
+.ers-kpis[data-ers-kart-sayisi="4"] { grid-template-columns: repeat(auto-fit, minmax(clamp(min(124px, 100%), (496px - 100%) * 999, 50%), 1fr)); }
 .ers-kpi {
   display: flex; flex-direction: column; gap: 2px; min-width: 0; margin-top: -1px; padding: 12px 14px 11px; border: solid var(--ers-paper-line); border-width: 1px 0 1px 1px;
   font-family: var(--ers-paper-font); overflow-wrap: anywhere;

@@ -6,7 +6,7 @@ sözleşmelerini yinelemez. Çelişkide güvenlik ve yetki için [Yetkilendirme 
 biçimlendirme için [Biçimlendirme Mimarisi](ARAYUZ-BICIMLENDIRME-MIMARISI.md), bugünkü davranış için
 [Arayüz Davranışları](ARAYUZ-DAVRANISLARI.md) geçerlidir.
 
-**Güncel durum:** Aşama 0–5 `main` dalında. Aşama 6 uygulandı, ürün sahibinin incelemesinde; bekleyen denetimler Aşama 6 bölümünde yazar.
+**Güncel durum:** Aşama 0–5 `main` dalında. Aşama 6 doğrulandı, ürün sahibinin incelemesinde; denenemeyenler ve bekleyen kararlar Aşama 6 bölümünün sonundadır.
 
 **Durum sözlüğü:** PLANLANDI · KARAR BEKLİYOR · SÜRÜYOR · UYGULANDI (kod var, kapılar koşmadı) ·
 DOĞRULANDI (kapılar geçti) · ERTELENDİ · DENENMEDİ.
@@ -465,7 +465,7 @@ göstermez.
   sayısı (24) değişmedi. Arama, komut, tema, yer ve kenar çubuğu değişimi istek göndermez.
 - "/" ilk yükü 90,1 kB'de kaldı. Bütün JS parçalarının toplamı gzip ile 925 → 935 kB, CSS 87,7 → 88,5 kB.
 
-### Aşama 6 — Deneyim mükemmelliği, Bilgin ve görsel bütünlük · UYGULANDI
+### Aşama 6 — Deneyim mükemmelliği, Bilgin ve görsel bütünlük · DOĞRULANDI
 
 Ürün sahibi iki tasarım partisinde varsayılanları seçti; öteki bütün seçenekler Ayarlar'dadır. Hepsi tek tercih
 nesnesinde (`mergen_rota_tweaks_v1`) durur. Yeni uç, hizmet, tablo, bağımlılık, tarayıcı izni ya da model çağrısı yoktur.
@@ -478,21 +478,87 @@ nesnesinde (`mergen_rota_tweaks_v1`) durur. Yeni uç, hizmet, tablo, bağımlıl
 | Sütun sırası | Başlık ve menü | Yalnız başlık, yalnız menü | DOĞRULANDI |
 | Rapor hazırlanırken | Yanda zaman çizgisi | Üstte ince şerit, sade kapak | DOĞRULANDI |
 | Bölüm onayı | Metin ve kanıt yan yana | Belge üzerinde, tek bölüm | DOĞRULANDI |
-| Tam ekran | Tarayıcı tam ekranı | Odak görünümü, ikisi birlikte; açılışta tam ekran | UYGULANDI |
-| Kullanım Rehberi | Konu listesi | Soru listesi, sayfanın yanında | UYGULANDI |
+| Tam ekran | Tarayıcı tam ekranı | Odak görünümü, ikisi birlikte; açılışta tam ekran | DOĞRULANDI |
+| Kullanım Rehberi | Konu listesi | Soru listesi, sayfanın yanında | DOĞRULANDI |
 
-**Düzeltilenler:** Yönetici Raporu'nun dört dakikada kesilmesi, tek bölüm değişince bütün onayların düşmesi, bayat
-kalan zaman çizgisi; Keycloak girişinde yinelenen açılış; iç içe kaydırma yüzeyleri; kurumsal terimler; dar ekranda
-rapor bölüm şeridinin açılan bölümü göstermemesi.
+**Düzeltilenler:**
 
-**Yapılmayan ya da eksik kalan denetimler:**
+- Yönetici Raporu dört dakikada kesilmez; süreyi modelin sessizliği sınırlar (240 sn) ve toplam sınır 15 dakikadır. Tek bölüm
+  değişince yalnız onun onayı düşer. Zaman çizgisi bayat kalmaz; dar ekranda bölüm şeridi açılan bölümü gösterir. Dört göstergeli
+  kart sırası dar kâğıtta 3 + 1 yerine ikişerli dizilir.
+- Keycloak girişinde açılış bir kez oynar. İç içe kaydırma yüzeyleri ve kurumsal terimler düzeltildi.
+- Bilgin'de **Durdur**'dan sonra **Yeniden dene** beklemeden gelir (önce 26 saniyeye kadar gizliydi). Doğrulanamayan yanıtın nedeni bir kez
+  yazar; grafiği çizilen sıralama aynı çubukları yinelemez; bütün satırlarda ortak olan ölçüt tablonun başında bir kez yazılır.
+- Word ve PDF çıktısında soru yanıtından, tablo giriş cümlesinden ayrılmaz; kısa tablo ve grafik sayfa sonunda bölünmez.
+- Tarih şeridinde sürüklerken Esc pencereyi kapatmaz, yalnız sürüklemeyi bırakır. Notta "2026." ile başlayan satır numaralı liste sayılmaz.
+- Koyu ve açık temada altı uyarı yazısının karşıtlığı yetersizdi; hepsi durum mürekkebine geçti.
 
-- DENENMEDİ: bütün vurgu renklerinde Stüdyo ve yeni görev düzenlerinin karşıtlığı (kurumsal mavi iki temada ölçüldü);
-  yüksek karşıtlıkta aynı tarama; %200 yakınlaştırmada Rehber ve odak görünümü.
-- DENENMEDİ: tabanla karşılaştırmalı başarım ölçümü; canlı modelle Bilgin ve rapor kampanyası. Rapor ve Bilgin
-  denetimleri betikli modelledir, canlı modelin yanıt niteliğini kanıtlamaz.
-- Keycloak girişi kapsayıcıdaki gerçek Keycloak ile denendi; üretim ortamında denenmedi.
-- KARAR BEKLİYOR: dışa aktarılan dosyalarda sütun sırası. Bugün sabittir.
+**Kabul** (kapsayıcıda üretim derlemesi, `/rota` öneki, yapay veri):
+
+| Konu | Nasıl | Sonuç |
+| --- | --- | --- |
+| Arayüz kümeleri | 74 iş: bütün sayfalar ve düzenler; yedi vurgu, iki tema, yüksek karşıtlık; 390×844'ten 1920×1080'e, yatay telefon; %125, 150, 200 yakınlaştırma; %140 yazı | 73'ü ilk koşuda, biri (yükleme yarışı) yinelemede geçti |
+| Bilgin, uzun konuşma | Betikli model, gerçek sunucu akışı ve kanıt denetimi: 50 ve 39 soruluk iki konuşma, iki tema | 89 / 89 yanıt; taşma yok; soru başına bir istek; Word ve PDF sayfa sayfa incelendi |
+| Bilgin, kesinti | Çift Enter, yavaş ve kopan akış, durdurma ve hemen yeniden deneme, yanıt sürerken konuşma, tema ve yer değiştirme, dışa aktarma | 18 / 18; boştayken istek ve model çağrısı yok |
+| Rapor | Betikli yazar: dört hazır rapor, bölüm onayı, iptal, yenileme, hata, kopma | 4 / 4, 8 / 8, 8 / 8; 271 saniye süren üretim taslakla bitti, sessiz model 240 saniyede durdu |
+| 50 görevli haftalık senaryo | Kanıt paketinin ana dalla karşılaştırılması | Birebir aynı |
+| Canlı model | Kurum içi model **değil**: küçük bir dış model, en düşük ayarında, yapay veriyle, var olan bağdaştırıcıdan | 12 / 12 soru turu; takip sorusu, zamir ve grafik dahil |
+| Giriş | Kapsayıcıdaki gerçek Keycloak, temiz tarayıcı oturumları | Açılış bir kez ve kesintisiz |
+
+**Başarım** (yapay veri, aynı kapsayıcı ve vekil arkasında üretim derlemeleri, 1440×900, dönüşümlü yedi tur; `main` → bu aşama, ortanca):
+
+| Ölçüm | 2.000 görev | 10.000 görev |
+| --- | --- | --- |
+| Açılış (Ana sayfa çizilene kadar) | 772 → 715 ms | 1.446 → 1.341 ms |
+| Liste'ye geçiş | 163 → 166 ms | 289 → 284 ms |
+| Görev penceresini açma | 95 → 94 ms | 164 → 156 ms |
+| Yeni görev penceresini açma | 70 → 80 ms | 112 → 120 ms |
+| Listeyi sıralama | 127 → 136 ms | 169 → 162 ms |
+| Sütun taşıma (klavye) | — → 67 ms | — → 122 ms |
+| Ekip · Raporlar · Projeler | 85 · 90 · 31 → 84 · 70 · 32 ms | 285 · 187 · 44 → 322 · 201 · 44 ms |
+| Komut aramasında ilk tuş | 30 → 36 ms | 77 → 76 ms |
+| Bilgin'i açma | 99 → 103 ms | 130 → 129 ms |
+| Listeyi kaydırırken kare süresi (%95) | 17 → 17 ms | 17 → 17 ms |
+| Bellek | 14,2 → 15,0 MB | 22,0 → 22,8 MB |
+
+| Bilgin (gerçek akışla kurulan 60 iletili konuşma) ve Stüdyo | `main` → bu aşama |
+| --- | --- |
+| Bir sorunun yanıtlanması (betikli model) | 202 → 206 ms |
+| Uzun konuşmayı seçme · kısa konuşmayı seçme | 410 · 30 → 415 · 30 ms |
+| Uzun konuşmada bir tuş · kaydırırken kare süresi (%95) | 7,4 · 17 → 7,4 · 17 ms |
+| Uzun konuşmanın DOM düğümü · bellek | 3.216 · 14,3 MB → 3.495 · 14,8 MB |
+| Soru başına istek · model çağrısı | 1 · 1,1 → 1 · 1,1 |
+| Boştayken istek, model çağrısı ve dönen animasyon | 0 → 0 |
+| Stüdyo'yu açma · rapor üretimi (betikli yazar) | 381 · 1.661 → 383 · 1.663 ms |
+| Belgede bir tuş · bölüm inceleme ekranı · bölümü onaylama | 0,8 · 28 · 42 → 0,9 · 29 · 41 ms |
+| Rapor başına üretim isteği · model çağrısı | 1 · 1 → 1 · 1 |
+
+- Açılışta bir istek azaldı. "/" ilk yükü 90,1 → 90,4 kB; bütün JS parçalarının toplamı gzip ile 940 → 967 kB, CSS 88,5 → 94,7 kB. Artış yeni
+  düzenlerin ve Rehber içeriğinin karşılığıdır.
+- 10.000 görevde Ekip'in ilk açılışı 37 ms uzun ölçüldü. İşlemci profili iki sürümde aynı işlevleri ve aynı süreyi (ortanca 322 ve 327 ms)
+  gösterdi; yinelenen açılışlarda fark yoktur. Ekip'in yük hesabı bu aşamada değişmedi.
+- Yeni görev penceresi 8–10 ms geç açılır: iki sütun ve tarih çizelgesi birlikte kurulur.
+
+**Yüzeylerin sınıflandırılması.** Bütün sayfalar, sekmeler ve başlıca pencereler iki temada açılıp incelendi; iyi çalışan yüzey yeniden çizilmedi.
+
+| Karar | Yüzeyler | Gerekçe ve yapılan |
+| --- | --- | --- |
+| YENİDEN TASARLA | Bilgin çalışma alanı, Yeni görev, Rapor hazırlanışı, Bölüm onayı, Kullanım Rehberi | Yukarıdaki varsayılanlar |
+| SADELEŞTİR | Liste'de toplu işlem | Ayrı kart yerine başlık satırında; satırlar aşağı kaymaz |
+| SADELEŞTİR | Bildirim paneli | Saniye kalktı; saat, Talepler gibi kurumun saat dilimiyle yazılır |
+| SADELEŞTİR | Yeni proje penceresi, toplu hatırlatma notu | Alan adı, `source` değeri ve geçiş numarası gibi teknik metin kalktı |
+| SADELEŞTİR | Ekip · kişi ayrıntısı | Çizelgenin son tarih yazısı sağa taşmaz |
+| BİRLEŞTİR | Üst çubuk | Yenile düğmesi kalktı: veri dakikada bir kendiliğinden yenilenir, beş dakika yenilenemezse nedeni ve yeniden deneme düğmesi kaydetme bildirimlerinin yerinde çıkar; her sayfaya amaç açıklaması geldi |
+| KALDIR | Yeni görev'de **+ Yeni proje** | Proje yalnız Projeler sayfasında açılır (ürün sahibi kararı) |
+| KORU | Ana sayfa ve geniş görünümler, KPI görev penceresi, Gantt, Kanban, Takvim, Yapı, Projeler (liste, Özet, Ekip, Tanım), Talepler (iki görünüm, karar), Raporlar, Görev Hareketleri, komut araması, proje seçici, sütun süzgeci, dışa aktarma ve hesap menüleri, görev penceresi, Ayarlar, Sistem Yönetimi'nin yedi sekmesi | İki temada tutarlı, taşma ve karşıtlık kusuru yok; ortak sütun sırası ve yazım dışında dokunulmadı |
+
+**Sınırlar ve bekleyenler:**
+
+- DENENMEDİ: kurum içi model ve üretim ortamının Keycloak'u. Betikli denetim modelin yanıt niteliğini kanıtlamaz.
+- Kurulu bir model kaydında `report.writer.timeoutMs` 240000 ise yönetici 900000 yapmalıdır; eski değer raporu yine dört dakikada keser.
+- Raporda işaretli bir ifadeyi koruma kararı bölüme değil sürüme bağlıdır: herhangi bir bölüm değişince o karar yeniden verilir.
+- "Tek cümleye indir" gibi uzunluk istekleri Rota verisi yanıtında uygulanmaz: planlayıcı sözleşmesinde uzunluk alanı yoktur.
+- KARAR BEKLİYOR: dışa aktarılan dosyalarda sütun sırası (bugün sabittir) ve Yeni proje penceresinde hazır gelen sorumlu (bugün dizindeki ilk kişi).
 - ERTELENDİ: ilk kullanım için canlandırmalı tur (ayrı çalışma).
 
 ### Aşama 7 — Onaylı ürün yönetimi yetenekleri · ERTELENDİ
@@ -696,7 +762,6 @@ Bunların çoğu veri modeli, kalıcılık veya yetki sınırını genişletir.
 - Geçmişteki arama yalnız yüklenmiş başlıklardadır; ileti içinde arama yoktur.
 - Doğrulama bitmeden akan metindeki kaynak işaretleri ham görünür; yanıt tamamlanınca numaraya döner.
 - Sesli kullanım bu aşamanın dışındadır; mikrofon izni, uç ya da düğme eklenmedi.
-- Kullanım Rehberi'nde Bilgin konusu yoktur; Aşama 6'dadır.
 
 **Henüz denenmeyenler:** kurumsal kimlik doğrulama ile üretim verisi, Windows'ta Segoe UI ile piksel denetimi, ekran
 okuyucuyla elle geçiş. Aşama 2 ve 3'ün sunucu işlemleri yerel SQL Server 2022'de, büyük proje ölçümleri yapay veriyle
@@ -715,4 +780,4 @@ denendi.
 | 2026-12-23 | 3 | Gantt, Yapı, Kanban, Takvim ve Projeler yeniden kuruldu; sürükleyerek planlama, kritik yol sunumu, proje sayfası ve ekip yükü, durum tutarlılığı, düzen seçenekleri | `npm test` 9.360/9.360, lint ve üretim derlemesi temiz; 222 tarayıcı senaryosu (70'i boyanan renklerle karşıtlık) ve 90 sütun süzgeci senaryosu başarılı; axe taraması iki temada 368 sahnede ihlalsiz; CPM motoru 600 rastgele ağda tabanla aynı; CSV ve Excel çıktısı tabanla aynı; yazma, yetki ve çakışma yerel SQL Server 2022'de denendi |
 | 2026-12-25 | 4 | Raporlar panosu ve kataloğu, Görev Hareketleri'nin Akış ve Defter'i, kendi sayfasında Yönetici Raporu Stüdyosu ve gerçek evrelere bağlı geçişler, yeni görevde Sade ve Ayrıntılı, Word raporunda bant kapak ve sade iç sayfalar | `npm test` 9.486/9.486, lint ve üretim derlemesi temiz; 410 tarayıcı senaryosu başarılı (boyanan renklerle karşıtlık, %125–200 yakınlaştırma ve Word çıktısı dahil); axe WCAG 2.2 A/AA taraması 152 sahnede, tek bulgu tarih şeridindedir (Aşama 4'ün bilinen sınırları); 50 görevli haftalık senaryonun kanıt paketi ana dalla birebir aynı |
 | 2026-12-26 | 5 | Bilgin sayfası ve doku, beş düzeyin karşılaması ve açılışı, yanda geçmiş, tek etiketli yazma alanı, rapor biçiminde yanıt, etiketli grafikler ve seçilebilir tablo görünümleri, yoğun veride yanıt, Word/PDF çıktısı, gruplu komut araması, hesap menüsü | `npm test` 9.727/9.727, lint ve üretim derlemesi temiz; 458 tarayıcı senaryosu ve betikli modelle 130 soru turu başarılı; önce/şimdi ölçümü. Karşılamadaki hızlı sorular, küçük bir modelin en düşük ayarında ve yapay veriyle yanıtlandı. Kurum içi model ve üretim SQL Server denenmedi |
-| 2026-12-28 | 6 | Bilgin'in dört düzeni ve kişi fotoğrafları, yeni görev penceresi, sütun sırası ve toplu işlem, rapor hazırlanışı ve bölüm onayı, tam ekran, Kullanım Rehberi, giriş açılışı ve rapor düzeltmeleri | `npm test` 10.029 testte iki bulgu düzeltildi ve dosyaları yeniden geçti; lint ve üretim derlemesi temiz; rapor, sayfa ve kaydırma tarayıcı senaryoları başarılı. Yapılmayan denetimler Aşama 6 bölümünde |
+| 2026-12-28 | 6 | Bilgin'in dört düzeni ve kişi fotoğrafları, yeni görev penceresi, sütun sırası ve toplu işlem, rapor hazırlanışı ve bölüm onayı, tam ekran, Kullanım Rehberi, giriş açılışı ve rapor düzeltmeleri | `npm test` 10.050 / 10.050, lint ve üretim derlemesi temiz; 74 tarayıcı işi, 89 soruluk iki uzun Bilgin konuşması, rapor üretim, onay ve kesinti denetimleri, kapsayıcıda gerçek Keycloak ve `main` ile başarım kıyası Aşama 6 bölümündedir. Kurum içi model ve üretim kimlik doğrulaması denenmedi |

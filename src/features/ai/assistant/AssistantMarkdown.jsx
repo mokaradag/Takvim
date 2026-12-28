@@ -161,11 +161,11 @@ const AnswerSection = memo(
 );
 
 /** Blokların çizim birimleri. Genel sohbetin tabloları ve listeleri olduğu gibi kalır. */
-function drawnSections(blocks, rotaData) {
+function drawnSections(blocks, rotaData, charts) {
   if (!rotaData) return blocks.map((_, index) => ({ index }));
   return answerSections(blocks).map((section) => {
     const block = blocks[section.index];
-    const ratios = block.type === 'list' ? rankedList(block) : null;
+    const ratios = block.type === 'list' ? rankedList(block, charts) : null;
     return ratios ? { ...section, ratios } : section;
   });
 }
@@ -228,8 +228,8 @@ export function AssistantMarkdown({ text, printing = false, evidence = null, rot
     receivedAt, expiresAt, focusFallbackRef
   } : history), [cards, expired, expiresAt, receivedAt, history]);
   const starts = useMemo(() => (bindings ? blockStrongStarts(blocks) : null), [bindings, blocks]);
-  const sections = useMemo(() => drawnSections(blocks, rotaData), [blocks, rotaData]);
-  const drawn = useMemo(() => blocks.some(block => verifiedChart(block, evidenceIds)), [blocks, evidenceIds]);
+  const charts = useMemo(() => blocks.map(block => verifiedChart(block, evidenceIds)).filter(Boolean), [blocks, evidenceIds]);
+  const sections = useMemo(() => drawnSections(blocks, rotaData, charts), [blocks, rotaData, charts]);
   const [settled, setSettled] = useState(false);
   useEffect(() => { if (!arriving) setSettled(true); }, [arriving]);
   const onSettled = (event) => { if (event.target === event.currentTarget.lastElementChild) setSettled(true); };
@@ -238,7 +238,7 @@ export function AssistantMarkdown({ text, printing = false, evidence = null, rot
       {sections.map((section) => {
         const { index } = section;
         return section.sheet || section.ratios
-          ? <AnswerSection key={index} blocks={blocks} section={section} starts={starts} evidenceIds={evidenceIds} bindings={bindings} quiet={drawn} />
+          ? <AnswerSection key={index} blocks={blocks} section={section} starts={starts} evidenceIds={evidenceIds} bindings={bindings} quiet={charts.length > 0} />
           : <MarkdownBlock printing={printOffset} key={index} blockKey={`b${index}`} block={blocks[index]} evidenceIds={evidenceIds} rotaData={rotaData} bindings={bindings} start={starts ? starts[index] : 0} />;
       })}
     </div>

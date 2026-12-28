@@ -738,6 +738,7 @@
 
 .schedule-request-card:is(:hover, :focus-visible) { background: var(--bg-hover); }
 .schedule-request-card > :is(strong, small, span:not(.request-status)) { grid-column: 1; }
+.schedule-request-card > span:not(.request-status) { text-wrap: balance; }
 
 .schedule-request-card > .request-status {
   grid-column: 2;

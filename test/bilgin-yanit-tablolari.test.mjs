@@ -7,6 +7,7 @@ import test from 'node:test';
 import React, { act } from 'react';
 import { button, click, mountDom } from './helpers/clientDomHarness.mjs';
 import { createAssistantMarkdownParser } from '../src/features/ai/assistant/assistantMarkdown.js';
+import { ANSWER_CHART_FENCE } from '../src/domain/ai/answerChart.js';
 import { answerSections, isoDate, rankedList, readAnswerTable, sourceIds, tableForms } from '../src/features/ai/assistant/yanitTablosu.js';
 
 const { AssistantMarkdown } = await import('../src/features/ai/assistant/AssistantMarkdown.jsx');
@@ -160,6 +161,17 @@ test('genel sohbetin tabloları ve listeleri olduğu gibi kalır', (t) => {
   const { host } = ciz(t, `${tablo(...GRUPLAR)}\n\n- **A** — **5** görev\n- **B** — **3** görev\n- **C** — **1** görev`, { rotaData: false, evidence: null });
   assert.equal(host.querySelector('.answer-sheet, .answer-ranks'), null);
   assert.ok(host.querySelector('.assistant-md-table table'));
+});
+
+test('grafiği çizilen sıralı liste aynı çubukları yinelemez; sayıları farklıysa çubuklar kalır', (t) => {
+  const liste = '- **Yüksek** — **2** görev 【R1】\n- **Düşük** — **1** görev 【R1】\n- **Kritik** — **1** görev 【R1】';
+  const grafik = (kritik) => `\`\`\`${ANSWER_CHART_FENCE}\n${JSON.stringify({ version: 1, locale: 'tr', type: 'bar', title: 'Açık görev', unit: 'count', evidence: ['R1'],
+    items: [{ label: 'Kritik', value: kritik }, { label: 'Yüksek', value: 2 }, { label: 'Düşük', value: 1 }] })}\n\`\`\``;
+  const ayni = ciz(t, `${grafik(1)}\n\n${liste}`).host;
+  assert.ok(ayni.querySelector('figure.assistant-chart'));
+  assert.equal(ayni.querySelector('.answer-ranks'), null);
+  assert.deepEqual([...ayni.querySelectorAll('.assistant-md-list > li')].map((satir) => satir.textContent), ['Yüksek — 2 görev 1', 'Düşük — 1 görev 1', 'Kritik — 1 görev 1']);
+  assert.equal(ciz(t, `${grafik(3)}\n\n${liste}`).host.querySelectorAll('.answer-ranks > li').length, 3);
 });
 
 test('sıralı liste oranlı çubuklarla çizilir; biçimi farklı liste sade kalır', (t) => {

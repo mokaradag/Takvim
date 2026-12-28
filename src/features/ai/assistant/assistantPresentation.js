@@ -176,7 +176,9 @@ export function assistantFailureView(result, now = Date.now()) {
         title: result?.reason === 'CONVERSATION_FULL' ? 'Konuşma çok uzadı' : 'İşlem şu anda yapılamıyor',
         message: result?.reason === 'GENERATION_IN_PROGRESS'
           ? 'Bu konuşmada başka bir pencerede yanıt üretiliyor. Tamamlanmasını bekleyip yeniden deneyin.'
-          : serverMessage(result, 'İşlem şu anda yapılamıyor.'),
+          : serverMessage(result, result?.reason === 'CONVERSATION_FULL'
+            ? 'Bu konuşma ulaşabileceği uzunluğa geldi. Yeni sorularınız için yeni bir konuşma başlatın; bu konuşma geçmişinizde kalır.'
+            : 'İşlem şu anda yapılamıyor.'),
         retryable: result?.reason === 'GENERATION_IN_PROGRESS',
         action: result?.reason === 'CONVERSATION_STALE' ? 'refresh-conversation' : ['CONVERSATION_FULL', 'TURN_UNANSWERED'].includes(result?.reason) ? 'new-conversation' : null
       };
@@ -381,6 +383,9 @@ export function finishReasonNote(finishReason) {
   if (finishReason === 'content_filter') return 'Yanıt içerik süzgeci nedeniyle durduruldu; sonu eksik olabilir.';
   return 'Yanıt olağan dışı bir nedenle sonlandı; sonu eksik olabilir.';
 }
+
+/** Yanıtın altında ve belgede gösterilen bitiş notu. Doğrulanamayan yanıtın metni nedeni kendisi söyler; not onu yinelemez. */
+export const shownFinishNote = (finishReason) => (isGroundingFailure(finishReason) ? null : finishReasonNote(finishReason));
 
 /** Konuşma listesi için göreli zaman ("şimdi", "5 dk önce", "dün", tarih). */
 export function relativeTimeLabel(value, now = Date.now()) {

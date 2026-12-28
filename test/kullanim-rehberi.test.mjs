@@ -70,6 +70,25 @@ test('konu seçilince yazı değişir, bölüm sonucu odağı o bölüme taşır
   } finally { view.unmount(); }
 });
 
+test('açık konu ya da bölüm yeniden seçilince yazı yine oraya gelir', () => {
+  const view = mountDom(Sayfa, {});
+  const scrolled = [];
+  const own = globalThis.window.HTMLElement.prototype.scrollIntoView;
+  globalThis.window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this.textContent); };
+  try {
+    click(button('Gantt', view.host));
+    view.host.querySelector('.guide-article').scrollTop = 300;
+    click(button('Gantt', view.host.querySelector('.guide-topics')));
+    assert.equal(view.host.querySelector('.guide-article').scrollTop, 0);
+    enter(view.host.querySelector('[type="search"]'), 'arka arkaya');
+    const bolum = () => click(button('Arka arkaya görev girme', view.host.querySelector('.guide-topics')));
+    bolum();
+    scrolled.length = 0;
+    bolum();
+    assert.deepEqual(scrolled, ['Arka arkaya görev girme']);
+  } finally { globalThis.window.HTMLElement.prototype.scrollIntoView = own; view.unmount(); }
+});
+
 test('soru listesi bütün soruları taşır ve istenen soruyu açık getirir', () => {
   const topics = topicsFor(user);
   const part = topics.find(({ id }) => id === 'veri').parts[1];
@@ -83,7 +102,7 @@ test('soru listesi bütün soruları taşır ve istenen soruyu açık getirir', 
 test('sayfanın yanındaki rehber Esc ile kapanır ve bütün konulara geçer', () => {
   const calls = [];
   const topics = topicsFor(user);
-  const view = mountDom(GuidePanel, { topics, topic: topicOfView('veri'), actions, onTarget: ({ topic }) => calls.push(topic), onAll: () => calls.push('bütün'), onClose: () => calls.push('kapat') });
+  const view = mountDom(GuidePanel, { topics, topic: topicOfView('veri'), requested: true, actions, onTarget: ({ topic }) => calls.push(topic), onAll: () => calls.push('bütün'), onClose: () => calls.push('kapat') });
   try {
     assert.equal(document.activeElement.textContent, 'Liste');
     click(button('Bütün konular', view.host));
@@ -92,6 +111,16 @@ test('sayfanın yanındaki rehber Esc ile kapanır ve bütün konulara geçer', 
     key('Escape', view.host.querySelector('h2'));
     assert.deepEqual(calls, ['bütün', 'kanban', 'kapat']);
   } finally { view.unmount(); }
+});
+
+test('sayfa değişince yandaki rehber odağı çalışılan yerden almaz', () => {
+  const menu = document.body.appendChild(document.createElement('button'));
+  menu.focus();
+  const view = mountDom(GuidePanel, { topics: topicsFor(user), topic: topicOfView('kanban'), requested: false, actions, onTarget() {}, onAll() {}, onClose() {} });
+  try {
+    assert.equal(view.host.querySelector('article h2').textContent, 'Kanban');
+    assert.equal(document.activeElement, menu);
+  } finally { view.unmount(); menu.remove(); }
 });
 
 test('sayfa başlığındaki açıklama sayfanın amacını yazar ve rehberde konusunu açar', () => {

@@ -149,7 +149,8 @@ const RULE = tag('w:pBdr', null, line('bottom', { 'w:sz': 4, 'w:space': 1, 'w:co
 const blockInset = ({ level, style }) => (style === 'Alinti' ? QUOTE_BAR : '') + indent(level);
 const headingStyle = block => `Heading${Math.min(Math.max(block.level, 1), 7)}`;
 const BLOCKS = new Map(Object.entries({
-  paragraph: (block, context, { level, style }) => paragraph(style || block.style || 'Normal', inline(block.children, context), indent(level)),
+  // `keepNext`: paragraf, altındaki tablo ya da yanıtla aynı sayfada kalır.
+  paragraph: (block, context, { level, style }) => paragraph(style || block.style || 'Normal', inline(block.children, context), (block.keepNext ? KEEP_NEXT : '') + indent(level)),
   heading: (block, context, position) => paragraph(headingStyle(block), inline(block.children, context), blockInset(position)),
   code: (block, context, position) => (block.language ? paragraph('Kaynak', run(block.language, []), KEEP_NEXT + blockInset(position)) : '')
     + paragraph('Kod', run(block.text, []), blockInset(position)),

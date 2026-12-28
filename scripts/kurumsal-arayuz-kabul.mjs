@@ -7,7 +7,7 @@
 // Ardından npx playwright install chromium ile tarayıcıyı kurun veya yerel
 // çalıştırılabilir dosyayı PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ile belirtin.
 // Kullanım: node scripts/kurumsal-arayuz-kabul.mjs <çıktı-dizini> [küme] [senaryo-süzgeci]
-// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, planlama, raporlama, bilgin, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, gorsellestirme, kaydirma, tablo, tumu.
+// Kümeler: temel (varsayılan), vurgular, gorunumler, yakinlastirma, etkilesim, varyantlar, davranislar, planlama, raporlama, bilgin, yapi, sunum, bilesen, kompozisyon, kaynakDonusum, gorsellestirme, kaydirma, tablo, kabuk, tumu.
 // Her tur kendi kanıt dizinini kullanır. Logo ve oturum verileri sentetiktir.
 // Gerçek veri tabanı, kimlik sağlayıcısı veya yapay zekâ çağrısı yapılmaz.
 import { createRequire } from 'node:module';
@@ -29,6 +29,7 @@ import {
 import { ayarlarSutunu, kaydirmaSahipleri } from './kaydirma-denetimi.mjs';
 import { planlamaKarsitligi } from './planlama-kontrast-denetimi.mjs';
 import { cozumlemeKarsitligi, hareketKarsitligi, studyoDuzenleriKarsitligi, studyoKarsitligi, yeniGorevKarsitligi } from './raporlama-kontrast-denetimi.mjs';
+import { kabukKarsitligi, rehberYerlesimi, tamEkranDavranisi } from './kabuk-kabulu.mjs';
 import { oteTablolardaTasima, sutunDokunmatik, sutunKenardaKaydirir, sutunTasima, tabloKarsitligi } from './tablo-kabulu.mjs';
 import { bilginDavranisi, bilginGorunumleri, bilginKanbanGecisi, bilginPlanGecisi, bilginKarsitligi, bilginOdagiOrtmez, bilginUzunKonusma, bilginYerlesimi } from './bilgin-kabulu.mjs';
 
@@ -251,13 +252,16 @@ const KUMELER = {
           liste.push(senaryo(`planlama-${tema}-${vurgu}-${id}`, { tema, vurgu, gorunum: 'dizustu2', sayfalar: [id], dogrula: planlamaKarsitligi }));
         }
       }
+      for (const id of ['gantt', 'yapi', 'kanban', 'takvim', 'wbs']) {
+        liste.push(senaryo(`planlama-${tema}-yuksek-karsitlik-${id}`, { tema, gorunum: 'dizustu2', sayfalar: [id], tweaks: { highContrast: true }, dogrula: planlamaKarsitligi }));
+      }
     }
   },
   // Raporlar, Görev Hareketleri, Yönetici Raporu ve yeni görev penceresi: bütün durumları boyanan renklerle ölçülür.
   raporlama(liste) {
     const studyoSaati = { sentetik: true, saat: '2026-11-09T05:30:00Z' };
     for (const tema of ['light', 'dark']) {
-      for (const vurgu of Object.keys(VURGU_RENKLERI)) {
+      for (const [renk, { vurgu, yuksek }] of [...Object.keys(VURGU_RENKLERI).map((vurgu) => [vurgu, { vurgu }]), ['yuksek-karsitlik', { vurgu: 'kurumsal', yuksek: true }]]) {
         for (const [ad, dogrula, ek] of [
           ['cozumleme', cozumlemeKarsitligi, { sayfalar: ['rapor'] }],
           ['hareketler', hareketKarsitligi, { sayfalar: ['rapor'], sentetik: true }],
@@ -266,7 +270,7 @@ const KUMELER = {
           ['studyo-duzenleri', studyoDuzenleriKarsitligi, { sayfalar: ['rapor'], ...studyoSaati, uretimKoprusu: true }],
           ['yeni-gorev', yeniGorevKarsitligi, {}]
         ]) {
-          liste.push(senaryo(`raporlama-${tema}-${vurgu}-${ad}`, { tema, vurgu, gorunum: 'dizustu2', dogrula, ...ek }));
+          liste.push(senaryo(`raporlama-${tema}-${renk}-${ad}`, { tema, vurgu, gorunum: 'dizustu2', dogrula, ...ek, tweaks: { ...ek.tweaks, highContrast: Boolean(yuksek) } }));
         }
       }
       liste.push(senaryo(`raporlama-${tema}-kurumsal-atolye`, { tema, vurgu: 'kurumsal', gorunum: 'masaustu', sayfalar: ['rapor'], ...studyoSaati, tweaks: { studioView: 'atolye' }, dogrula: studyoKarsitligi }));
@@ -505,6 +509,26 @@ KUMELER.tablo = function tablo(liste) {
   for (const tema of ['light', 'dark']) {
     for (const vurgu of Object.keys(VURGU_RENKLERI)) liste.push(senaryo(`tablo-karsitlik-${tema}-${vurgu}`, { ...ortak, tema, vurgu, gorunum: 'dizustu2', dogrula: tabloKarsitligi }));
     liste.push(senaryo(`tablo-karsitlik-${tema}-yuksek`, { ...ortak, tema, gorunum: 'dizustu2', tweaks: { highContrast: true }, dogrula: tabloKarsitligi }));
+  }
+};
+
+KUMELER.kabuk = function kabuk(liste) {
+  // Rehber, sayfa açıklaması, tam ekran, hesap menüsü, bildirimler ve arama: renkler, davranış ve her genişlikte yerleşim.
+  const ortak = { sentetik: true, gorunum: 'dizustu2', raporVerisi: 60 };
+  for (const tema of ['light', 'dark']) {
+    for (const vurgu of Object.keys(VURGU_RENKLERI)) liste.push(senaryo(`kabuk-renk-${tema}-${vurgu}`, { ...ortak, tema, vurgu, tweaks: { fullscreenView: 'odak' }, dogrula: kabukKarsitligi }));
+    liste.push(senaryo(`kabuk-renk-${tema}-yuksek-karsitlik`, { ...ortak, tema, tweaks: { fullscreenView: 'odak', highContrast: true }, dogrula: kabukKarsitligi }));
+  }
+  for (const [ad, ek] of [['dizustu2', {}], ['yakinlastirma-200', { gorunum: [960, 540], deviceScaleFactor: 2, tema: 'dark' }], ['tablet', { gorunum: 'tablet' }],
+    ['mobil', { gorunum: 'mobil', tema: 'light' }], ['yatay', { gorunum: 'yatay' }], ['yazi-140', { gorunum: 'kurumsal', tweaks: { fontScale: 1.4 } }]]) {
+    liste.push(senaryo(`kabuk-tam-ekran-${ad}`, { ...ortak, ...ek, dogrula: tamEkranDavranisi }));
+  }
+  for (const guideLayout of ['konular', 'sorular', 'yanda']) {
+    for (const [ad, ek] of [['masaustu', { gorunum: 'masaustu' }], ['kurumsal', { gorunum: 'kurumsal' }], ['yakinlastirma-200', { gorunum: [960, 540], deviceScaleFactor: 2 }],
+      ['tablet', { gorunum: 'tablet' }], ['mobil', { gorunum: 'mobil' }], ['yatay', { gorunum: 'yatay' }], ['yazi-140', { gorunum: 'dizustu2', yazi: 1.4 }], ['zorunlu-renkler', { forcedColors: true }]]) {
+      const { yazi: fontScale = 1, ...kalan } = ek;
+      liste.push(senaryo(`kabuk-rehber-${guideLayout}-${ad}`, { ...ortak, ...kalan, tema: 'light', vurgu: 'kurumsal', tweaks: { guideLayout, fontScale }, dogrula: rehberYerlesimi }));
+    }
   }
 };
 

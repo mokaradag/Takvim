@@ -622,6 +622,8 @@ export async function tabloSecimi(page) {
   const tam = await kutu.screenshot();
   assert.ok(!bos.equals(kismi) && !bos.equals(tam) && !kismi.equals(tam), 'Üç seçim durumu farklı görünmeli.');
 
+  // Seçim sürerken toplu işlemler başlık satırının yerini alır; süzgeçler seçim kalkınca döner.
+  await kutu.uncheck();
   await page.emulateMedia({ forcedColors: 'none' });
   const proje = suzgecHunisi(page.locator('.tbl'), 'Proje');
   await proje.click();
@@ -3377,6 +3379,16 @@ async function bolgeSigiyor(page, bolge, ad) {
   assert.ok(await bolge.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${ad}: bölge kendi içinde taşmamalı.`);
 }
 
+/** Dört göstergeli satır belge genişliği ne olursa olsun 3 + 1 bölünmez. */
+async function gostergeSatirlariDengeli(kagit, ad) {
+  const dizilimler = await kagit.locator('.ers-kpis').evaluateAll((satirlar) => satirlar.map((satir) => {
+    const say = new Map();
+    for (const kart of satir.querySelectorAll(':scope > .ers-kpi')) say.set(kart.offsetTop, (say.get(kart.offsetTop) ?? 0) + 1);
+    return [...say.values()];
+  }));
+  assert.ok(dizilimler.every((dizilim) => dizilim.join() !== '3,1'), `${ad}: dört gösterge 3 + 1 bölünmemeli: ${JSON.stringify(dizilimler)}`);
+}
+
 /** Seçeneği klavyeyle (Tab ile gruba girip ok tuşlarıyla) ya da işaretçiyle seçer; odak halkasını doğrular. */
 async function radyoSec(page, grup, etiket, { klavye = false, dokunmatik = false } = {}) {
   const ad = new RegExp(`^${etiket}`, 'u');
@@ -3512,6 +3524,7 @@ export async function raporSunumPlani(page, { url, cikti, senaryo }) {
     await bolgeGoruntusu(page, plan, cikti, `${senaryo.ad}-plan`);
     if (ayar.belge) {
       const [istek, tuval] = await Promise.all([page.waitForRequest(uretimIstegiMi), olusturVeBekle(page)]);
+      await gostergeSatirlariDengeli(page.locator('.ers-paper'), senaryo.ad);
       const yapilandirma = istek.postDataJSON()?.yapilandirma;
       assert.equal(yapilandirma?.sunum?.gorseller, gorsel, 'Üretim isteği seçili sunumu taşımalı.');
       assert.equal(yapilandirma?.istek?.ayrinti, ayrinti, 'Üretim isteği seçili ayrıntıyı taşımalı.');
@@ -3616,6 +3629,7 @@ export async function raporBilesenleri(page, { url, cikti, senaryo }) {
         .filter((el) => el.getBoundingClientRect().right > sinir.right + 1).map((el) => el.dataset.ersBilesen ?? el.className);
     });
     assert.deepEqual(tasanlar, [], `${senaryo.ad}: bileşenler belge sınırını aşmamalı.`);
+    await gostergeSatirlariDengeli(kagit, senaryo.ad);
     const metinTasmasi = await kagit.locator('.ers-rc-caption, .ers-rc-note').evaluateAll((items) =>
       items.filter((el) => {
         const tasiyor = () => el.scrollWidth > el.clientWidth + 1;

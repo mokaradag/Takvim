@@ -167,7 +167,7 @@ Bilgin (`assistant.css`, `features/ai/assistant/`) uygulamanın bir sayfasıdır
 - **Grafikler** (`AnswerChart.jsx`, `grafik/`, `grafikGeometrisi.js`): değer işaretin yanında, seri adı çizginin ucunda yazar; aynı sayı ikinci kez yazılmaz. Turuncu kesik çizgi yalnız bugünü gösterir. Kırmızı tonu yalnız gecikme taşır. Eksik değer sıfır gibi çizilmez.
 - **Kap sorgusu:** yerleşim pencereye değil `.rota-assistant-main` kabının genişliğine bakar. Yazma alanı da bu sütundadır. Her tuşta yeniden hesaplamayı önlemek için okuma payı yüzdeyle tanımlanır.
 - **Dok payı** (`useDockClearance.js`): dar pencerede dok içeriğin üstünde durur. Klavye odağı dokun altındaki bir denetime gelince dok çekilir, odak dışarı çıkınca ya da Bilgin'e dönünce yerine gelir.
-- **Baskı:** PDF, yalnız yazdırma sırasında var olan `.conversation-print` kopyasından ve `konusma` adlı `@page` kuralından çıkar. Kopya her temada `theme-light` taşır, ekranda görünmez ve `inert`tir; yazdırma bitince kaldırılır.
+- **Baskı:** PDF, yalnız yazdırma sırasında var olan `.conversation-print` kopyasından ve `konusma` adlı `@page` kuralından çıkar. Kopya her temada `theme-light` taşır, ekranda görünmez ve `inert`tir; yazdırma bitince kaldırılır. Sayfa sonu kuralları da oradadır: soru yanıtından, kısa tablo (8 satıra kadar; grafiksizse 12) onu tanıtan paragraftan ayrılmaz. Daha uzun tabloda bu bağ kurulmaz, yoksa neredeyse boş sayfa kalırdı. Word'de aynı işi `keepNext` yapar.
 - Zorlanmış renk kipinde işaret, taş ve grafikler sistem renklerine iner; yorum kutusu kenarlık alır. Yüksek karşıtlıkta kenarlar `--border-strong` olur.
 
 ## 3. Biçim ekleme kuralları
@@ -351,6 +351,13 @@ Stüdyo pencereye değil, kenar çubuğu ve yazı ölçeğinden sonra kalan yere
 Aşama geçişleri `transform` ve `opacity` ile çalışır; `data-animations="off"` ve işletim sisteminin hareketi azalt tercihi süreyi sıfırlar.
 
 Raporlar iki küçük sekmeyle aynı modül içinde kalır. Hareket filtreleri ortak SearchableSelect/DateInput ve kurumsal yol denetimlerini, tablo mevcut tema değişkenlerini kullanır. Paylaşılan modal odak kancası yalnızca en üst pencerenin Escape olayını işler; tarih/seçim portalları ait oldukları pencerenin odak kapsamını taşır.
+
+## Sütun taşıma ve Stüdyo düzenleri
+
+- **Sütun taşıma** tek yerdedir (`ColumnOrder.jsx`, `columnDrag.js`): sürükleme, `Alt` + ok ve süzgeç kutusundaki düğmeler aynı işlevi
+  çağırır. Sürüklerken yalnız `.column-ghost` ve `.column-drop-line` çizilir (`components.css`); tablo bırakılınca bir kez dizilir.
+- **Rapor hazırlanırken** ve **Bölüm onayı** düzenleri aynı veriyi başka yerleşimle çizer (`executive-report.css`, `.ers-generating*`,
+  `.ers-genstrip`, `.ers-gencover`, `.ers-review*`). Göstergeler kabın genişliğine göre dizilir; dört gösterge sığmazsa ikişerli olur.
 
 ## Kabuk görünümleri ve Rehber
 

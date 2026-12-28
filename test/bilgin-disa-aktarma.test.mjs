@@ -56,6 +56,15 @@ test('tablo ve grafik verisi hücre hücre yazılır; art arda tablolar birleşm
   assert.match(xml, /<w:pStyle w:val="Tablo"\/><w:jc w:val="right"\/><\/w:pPr><w:r><w:t xml:space="preserve">21</);
 });
 
+test('belgede soru yanıtından, tablo başlığından ayrı sayfada kalmaz', () => {
+  const turn = { ...tur('a', 'Durum', yanit(`Giriş.\n\n_Ölçüt: Durum: Açık_\n\n| Görev | Gün |\n| --- | ---: |\n| Yük testi | 21 |\n\nSonuç.\n\n${cit(GRAFIK)}`)), contextTrimmed: true };
+  const xml = belge([turn])['word/document.xml'];
+  const bagli = [...xml.matchAll(/<w:p>.*?<\/w:p>/g)].filter(([paragraf]) => paragraf.includes('<w:keepNext/>')).map(([paragraf]) => metin(paragraf));
+  assert.deepEqual(bagli.map((satir) => satir.replace(/ · .*$/, '')), [
+    'Konuşma uzun olduğu için en eski iletiler bu yanıtın bağlamına alınmadı.', 'Ölçüt: Durum: Açık', 'Projelere göre durum|[1]', 'Rota verisi'
+  ]);
+});
+
 test('kanıtı yanıta bağlı olmayan grafik ve atıf belgede de kaynak gibi görünmez', () => {
   const xml = belge([tur('a', 'Durum', yanit(`Bir görev var. 【R4】\n\n${cit({ ...GRAFIK, evidence: ['R4'] })}`))])['word/document.xml'];
   assert.doesNotMatch(xml, /Projelere göre durum|<w:tbl>|\[4\]/);

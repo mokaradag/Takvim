@@ -59,6 +59,12 @@ pencerededir; başka bir pencereye geçilmez. Kayıt `saveTaskDraft` yolundan ge
   `taskPlanSections.jsx` bileşenleridir; yetkisi olmayana sunulmayan alan burada da sunulmaz. Geniş ekranda sık alanlar
   solda, plan sağdadır; 1060 pikselin altında alt alta dizilir. Sade görünüm planın taşıdığı değerleri tek satırda
   özetler; gizlenen alanın değeri değiştirilmez ve kaydedilir. Bekleyen atama talebi Sade görünümde de okunur.
+- Ayrıntılı görünümün düzeni Ayarlar · Görev ve takvim'den seçilir (`composerLayout`): **Geniş pencere** (varsayılan; özellikler
+  solda, not ve plan sağda), **İki bölüm**, **Açılır bölümler**. Üçünde de alanlar, doğrulama ve kayıt aynıdır; dar ekranda hepsi
+  tek sütuna iner.
+- **Not** düz metindir. Madde ve numara düğmeleri satır başına yalnız karakter yazar; Enter listeyi sürdürür, boş maddede bitirir.
+- Tarih şeridinde çubuk sürüklenir ya da ok tuşlarıyla taşınır. Sürüklerken Esc eski tarihe döner, pencereyi kapatmaz.
+- Pencerede proje oluşturma yoktur; projeler Projeler sayfasında tanımlanır.
 - Görev oluşup atama talebi gönderilemezse görev ikinci kez oluşturulmaz: kayıtlı görev, seçilen kişiler ve hatayla
   birlikte görev penceresinde açılır.
 - Penceredeki geçiş yalnızca o taslağı etkiler; **Oluştur ve yenisine geç** görünümü korur. Açık görünüm tercihten
@@ -133,7 +139,9 @@ Yönetici, şerit yerine ekibinde dikkat isteyen kişileri görür. Her satır k
 - **Hızlı süzgeçler** (Bana atanan, Devam eden, Geciken, Bu hafta, Yüksek öncelik) sütun süzgeçlerinin kısayoludur;
   ayrı bir süzgeç durumu tutmaz. Sayı, öteki süzgeçler uygulandığında kalacak görev sayısıdır.
 - **Sütunlar** menüsü gizlenecek sütunları seçer (`hiddenTaskColumns`). Görev sütunu gizlenemez; süzgeci etkin olan
-  gizli sütun, neyin süzüldüğü görülebilsin diye görünür kalır.
+  gizli sütun, neyin süzüldüğü görülebilsin diye görünür kalır. Aynı menü sütunların sırasını da değiştirir (*Sütun sırası*).
+- Görev seçilince **toplu işlem** çubuğu başlık satırının yerinde açılır; Ayarlar'dan süzgeç satırına ya da alta alınır
+  (`bulkActions`). İşlemler, yetki ve onaylar üç yerde de aynıdır.
 - Satır içi ve toplu işlemler, sütun süzgeçleri, sıralama, sayfalama ve kurumsal süzgeç aynı tablodadır.
 
 ## Açılış perdesi
@@ -242,7 +250,7 @@ Bölüm listesi yerinde durur, yalnız sağdaki içerik kayar; yeni bölüm baş
 
 **Ana sayfa odağı** için **Varsayılan**, yönetim kapsamı olan kişide ekibini, diğerlerinde kendi işlerini gösterir.
 
-**Düzen** bölümü sekiz yerleşimi küçük önizlemelerle seçtirir. Aynı bilgi farklı yerleşimle gösterilir; yetki, alan ve
+**Düzen** bölümü yerleşimleri küçük önizlemelerle seçtirir. Aynı bilgi farklı yerleşimle gösterilir; yetki, alan ve
 kayıt davranışı değişmez.
 
 | Yüzey | Varsayılan | Öteki seçenekler |
@@ -255,6 +263,16 @@ kayıt davranışı değişmez.
 | Proje listesi | Çizelge | Cetvel, Odak |
 | Ekip | Yük haritası | Kişi masası, Zengin tablo |
 | Talepler | Gelen kutusu | Karar tablosu |
+| Görev Hareketleri | Akış | Defter |
+| Toplu işlem çubuğu | Başlık satırında | Süzgeç satırında, Altta |
+| Sütun sırası | Başlık ve menü | Yalnız başlık, Yalnız menü |
+| Tam ekran | Tarayıcı tam ekranı | Odak görünümü, İkisi birlikte |
+| Kullanım Rehberi | Konu listesi | Soru listesi, Sayfanın yanında |
+| Yönetici Raporu | Belge | Atölye |
+| Rapor hazırlanırken | Yanda zaman çizgisi | Üstte ince şerit, Sade kapak |
+| Bölüm onayı | Metin ve kanıt yan yana | Belge üzerinde, Tek bölüm |
+
+Yönetici Raporu satırları yalnız Stüdyo'yu açabilen kullanıcıya görünür. Tanınmayan bir değer varsayılana döner.
 
 **Açılış sayfası**, oturum açılışında ve tarayıcı yenilendiğinde uygulanır. `src/components/shell/navigation.js` içindeki `initialLandingView`, saklanan değer gezinmede yoksa veya role bağlı yönetim sayfasıysa Ana sayfa'ya döner.
 
@@ -705,8 +723,12 @@ Karakter sayacı sınıra yaklaşınca görünür. Taslak yer, tema ve sayfa de�
   yerinde kalır; **En yeni iletiye dön** oku, sona dönmek ya da yeni soru izlemeyi sürdürür (`useConversationFollow`).
 - Genel sohbet metni harf harf akar. Rota verisi yanıtı doğrulandıktan sonra bütün gelir ve bölüm bölüm yerleşir; doğrulanmamış
   metin gösterilmez.
-- Yarım kalan yanıtta yazılan bölüm korunur, altında ne olduğu ve **Yeniden dene** yazar.
-- Grafiklerin tablosu istenince açılır; değerler grafikte zaten yazılıysa ayrı tablo sunulmaz.
+- Yarım kalan yanıtta yazılan bölüm korunur, altında ne olduğu ve **Yeniden dene** yazar. **Durdur**'dan sonra bu düğme beklemeden
+  gelir; sunucuda kayıtlı yanıt varsa arkada okunur ve yerine konur. Kopan bağlantıda düğme, sonuç sunucudan okununca belirir.
+- Doğrulanamayan yanıtta neden bir kez, yanıtın kendi metninde yazar; künyede ve belgede yinelenmez.
+- Bir konuşma 50 soruda dolar: yazma alanının üstünde bunun nedeni ve **Yeni konuşma** yazar. Dolan konuşma geçmişte kalır.
+- Grafiklerin tablosu istenince açılır; değerler grafikte zaten yazılıysa ayrı tablo sunulmaz. Aynı ad ve sayıları gösteren grafik
+  çizildiyse sıralı liste ayrıca çubuk çizmez, düz yazı kalır.
 - Doğrulanmış tablonun üstündeki seçim, aynı satırları çubuk, sütun, çizgi, nokta, ısı, takvim ya da süre olarak çizer. Görünüm
   tarayıcıda tablonun kendi hücrelerinden kurulur: istek gönderilmez, model çağrılmaz. Yalnız verinin taşıdığı görünümler
   sunulur; en çok 24 satır çizilir ve tablo her zaman altında durur.
@@ -724,6 +746,8 @@ düğme görünmez.
   yazılır.
 - PDF, tarayıcının yazdırma penceresiyle alınır; grafikler çizimiyle, açık temada basılır. Tablolar seçilen görünümle değil,
   varsayılan görünümleriyle çıkar. Kâğıtta kişiler baş harfleriyle basılır.
+- Sayfa sonunda soru yanıtından, tablo onu tanıtan cümleden, kaynak satırı kaynaklarından ayrılmaz. Kısa tablo ve grafik bölünmez;
+  sayfayı dolduran tablo bölünür ki yarım boş sayfa kalmasın.
 - Belgenin başında, yanıtların hazırlandıkları andaki görüntüleme yetkisine göre verildiği ve paylaşmadan önce alıcının yetkili
   olduğundan emin olunması gerektiği yazar.
 
@@ -913,6 +937,10 @@ Ayarlar · Düzen'den seçilir.
   ve kaynak notu bunu yazar. Süren hafta karşılaştırılmaz; bugünü içeren başka dönem seçilemez.
 - **Oluşturma**: belge, sunucudan gelen gerçek evrelerle büyür. Yüzde ve kalan süre yazılmaz. Hata yapılandırmayı ve
   kaynakları korur.
+- **Süre**: üretimi modelin sessizliği (240 saniye) ve toplam sınır (`report.writer.timeoutMs`, varsayılan 15 dakika) keser. İptal model
+  isteğini de kapatır; önceki taslak yerinde kalır.
+- **Bölüm onayı**: metin ve kanıtı yan yana okunur (`studioReview`). Bir bölüm değişince yalnız onun incelemesi ve raporun onayı düşer;
+  öteki bölümlerin incelemesi kalır. Yeni üretim incelemeleri taşımaz.
 - **Sayfadan ayrılma**: üretim sürerken başka sayfaya geçilebilir. Stüdyo açık kalır, kenar çubuğundaki Yönetici Raporu
   öğesi üretimin sürdüğünü ya da taslağın hazır olduğunu gösterir. Sekmeyi kapatma tarayıcı onayı ister.
 - **Bilgin ile düzenle**: her eylem kendi ikonuyla ayrılır; uygun olmayan eylem kapalı görünür ve nedeni yazılır.
@@ -943,6 +971,18 @@ sayfalanan tablolarda (Olay geçmişi, Görev Hareketleri, hatırlatma **Gönder
 yalnızca görünen sayfayı süzmek eksik sonucu tam gösterirdi. Sayı sütunları `en az-en çok` aralığıyla gider
 (`countRange.js`). Görev Hareketlerinde görev adı bütün dönemde ve görevin eski adlarında aranır; yetki kapsamı
 değişmez. Süzgeç değişince ilk sayfaya dönülür.
+
+### Sütun sırası
+
+Liste, Ekip, Projeler, Gantt, Talepler, Görev Hareketleri, rapor ve yönetim tablolarında sütunlar taşınır:
+
+- Başlık sürüklenir (dokunmatikte basılı tutulur) ya da başlık odaktayken `Alt` + `←` / `→` basılır. Bırakılacak yer çizgiyle gösterilir;
+  tablo bırakılana kadar yeniden dizilmez, Esc vazgeçer.
+- Süzgeç kutusunda sola ve sağa taşıma düğmeleri vardır; sıra değiştiyse yanında açılış sırasına döndüren düğme belirir. Ekran
+  okuyucuya sütunun yeni yeri söylenir.
+- Sıra kişiseldir, tablo başına ayrıdır ve tercih nesnesindeki `columnOrders` alanındadır. Yalnız gösterimdir: kayıtları sıralamaz, süzgeci ve
+  yetkiyi değiştirmez, kullanıcıya kapalı ya da kaldırılmış bir sütunu açmaz. Sonradan eklenen sütun açılış sırasındaki yerine girer.
+- Dışa aktarılan dosyaların sütun sırası sabittir.
 
 ## Atama koordinasyonu arayüzü
 

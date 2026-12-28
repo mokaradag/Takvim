@@ -625,7 +625,7 @@ export function ProtectedFrame({ title, reason = 'Sunucunun yetkili kayıtlardan
 export function KpiCards({ cards = [] }) {
   if (!cards.length) return null;
   return <ProtectedFrame title="Gösterge kartları">
-    <div className={`ers-kpis${cards.length <= 2 ? ' is-sparse' : ''}`}>
+    <div className={`ers-kpis${cards.length <= 2 ? ' is-sparse' : ''}`} data-ers-kart-sayisi={cards.length}>
       {cards.map((card) => <div key={card.name} className={`ers-kpi${card.dikkat ? ' is-attention' : ''}`}>
         <span className="ers-kpi-value">{card.degerMetni}</span>
         <span className="ers-kpi-label">{card.etiket}</span>

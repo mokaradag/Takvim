@@ -99,7 +99,7 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
       for (const label of labels) {
         const box = label.getBoundingClientRect();
         const hide = box.left < right || box.right > bounds.right || (box.left < mark.right + 4 && box.right > mark.left - 4);
-        label.style.color = hide ? 'transparent' : '';
+        label.firstElementChild.style.visibility = hide ? 'hidden' : '';
         if (!hide) right = box.right + 4;
       }
     };
@@ -145,13 +145,22 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
         target.removeEventListener('pointermove', move);
         target.removeEventListener('pointerup', end);
         target.removeEventListener('pointercancel', end);
+        window.removeEventListener('keydown', onEscape, true);
         setPreview(null);
         if (patch && point?.type === 'pointerup') onChange(patch);
+      };
+      // Sürerken Esc yalnız sürüklemeyi bırakır; pencere açık, taslak olduğu gibi kalır.
+      const onEscape = (key) => {
+        if (key.key !== 'Escape') return;
+        key.preventDefault();
+        key.stopPropagation();
+        end();
       };
       cancelDrag.current = end;
       target.addEventListener('pointermove', move);
       target.addEventListener('pointerup', end);
       target.addEventListener('pointercancel', end);
+      window.addEventListener('keydown', onEscape, true);
     },
     onKeyDown: (event) => {
       const days = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
@@ -170,7 +179,7 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
       <div className="date-strip-scale" aria-hidden="true">
         {stripFreeDays(frame, calendar).map(({ offset, days }) => <u key={offset} style={{ left: pct((offset / frame.days) * 100), width: pct((days / frame.days) * 100) }} />)}
         {stripTicks(frame, ticks).map((tick) => (
-          <span key={tick.offset} style={{ left: pct((tick.offset / frame.days) * 100) }}>{!tickHidden(frame, tick, todayIso) && fmtAxisDate(tick.date)}</span>
+          <span key={tick.offset} style={{ left: pct((tick.offset / frame.days) * 100) }}><span>{!tickHidden(frame, tick, todayIso) && fmtAxisDate(tick.date)}</span></span>
         ))}
       </div>
       <Mark kind="today" place={at(todayIso, 0.5)}>Bugün</Mark>

@@ -286,6 +286,27 @@ test('sürüklerken yeni tarihler çubuğun üstünde yazar, bırakınca kalkar'
   assert.equal(patches.length, 1);
 });
 
+test('sürüklerken Esc yalnız sürüklemeyi bırakır', (t) => {
+  const patches = [];
+  const reached = [];
+  const view = mountDom(TaskDateStrip, { task: { ...draft, plannedStart: '2026-12-21', plannedFinish: '2026-12-23' }, referenceDay: '2026-12-21', onChange: (patch) => patches.push(patch) });
+  const listen = (event) => reached.push(event.key);
+  document.addEventListener('keydown', listen);
+  t.after(() => { document.removeEventListener('keydown', listen); view.unmount(); });
+  view.host.querySelector('.date-strip').getBoundingClientRect = () => ({ width: 210 });
+  const bar = view.host.querySelector('button.date-strip-bar');
+  bar.setPointerCapture = () => {};
+  act(() => { bar.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 0 })); });
+  act(() => { bar.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, clientX: 40 })); });
+  assert.ok(view.host.querySelector('.date-strip-live'));
+  assert.equal(key('Escape', bar).defaultPrevented, true);
+  assert.equal(view.host.querySelector('.date-strip-live'), null);
+  act(() => { bar.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, clientX: 40 })); });
+  assert.deepEqual([patches, reached], [[], []]);
+  key('Escape', bar);
+  assert.deepEqual(reached, ['Escape'], 'sürükleme yokken Esc pencereye ulaşır');
+});
+
 test('Ayarlar yeni görev düzenini küçük çizimlerle sunar ve tercihi yazar', (t) => {
   const written = [];
   const view = mountDom(SettingsView, { t: TWEAK_DEFAULTS, setTweak: (name, value) => written.push([name, value]), access: {}, initialSection: 'gorev' }, { actions: {} });
@@ -295,6 +316,15 @@ test('Ayarlar yeni görev düzenini küçük çizimlerle sunar ve tercihi yazar'
     [['Geniş pencere', 'true', true], ['İki bölüm', 'false', true], ['Açılır bölümler', 'false', true]]);
   click(button('Açılır bölümler', choice));
   assert.deepEqual(written, [['composerLayout', 'akilli']]);
+});
+
+test('yılla başlayan satır numaralı madde sayılmaz, yıl silinmez', () => {
+  const cevir = (metin, tur, son = metin.length) => applied(metin, toggleNoteList(metin, 0, son, tur));
+  assert.equal(cevir('2026. yıl hedefleri', 'bullet'), '• 2026. yıl hedefleri');
+  assert.equal(cevir('2026. yıl hedefleri', 'number'), '1. 2026. yıl hedefleri');
+  assert.equal(cevir('Hedef\n2026. yıl', 'bullet'), '• Hedef\n• 2026. yıl');
+  assert.equal(cevir('999. A\n1000. B', 'number'), 'A\nB');
+  assert.equal(cevir('15. madde', 'bullet'), '• madde');
 });
 
 test('boş ilk satır, sıfır, bininci madde ve alt listeler düz metinde korunur', () => {

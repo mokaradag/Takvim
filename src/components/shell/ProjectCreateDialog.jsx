@@ -207,11 +207,6 @@ export function ProjectCreateDialog({ open, people = [], onClose, onCreate, proj
               }}
               disabled={saving}
             />
-
-            <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.5 }}>
-              Veritabanı entegrasyonunda kurumsal proje listesi <strong>ProjeKodu</strong> ve <strong>ProjeAdi</strong> alanlarından beslenebilir. Kullanıcı tarafından oluşturulan serbest projeler aynı modelde <strong>source: manual</strong> bilgisiyle tutulur.
-            </div>
-
           </>}
           {error && (
             <div role="alert" style={{ padding: '10px 12px', borderRadius: 'var(--r-md)', border: '1px solid color-mix(in oklab, var(--status-overdue) 45%, var(--border))', background: 'color-mix(in oklab, var(--status-overdue) 8%, var(--bg-elev))', color: 'var(--status-overdue-ink)', fontSize: 12.5 }}>

@@ -17,6 +17,7 @@ import {
   notificationCenterItems
 } from '../notifications/notificationCenterItems.js';
 import { ScheduleRequestDetails } from './ScheduleRequestDetails.jsx';
+import { dateTime } from './requestInboxPresentation.js';
 import { RequestStatus } from './requestParts.jsx';
 import { requestDates, scheduleDifferenceSummary } from './scheduleChangePresentation.js';
 import { reduceScheduleRequestCenterOpen, scheduleRequestCenterViewState } from './scheduleRequestCenterState.js';
@@ -187,7 +188,7 @@ export function ScheduleRequestCenter({ onNavigate, onDetailChange }) {
                         diyerek kendi başlığıyla çelişiyordu. */}
                     <span>{scheduleSummary || item.detail
                       || (item.source === NOTIFICATION_SOURCES.SCHEDULE_REQUEST ? 'Plan tarihleri için değişiklik' : '')}</span>
-                    <time>{item.sortAt ? new Date(item.sortAt).toLocaleString('tr-TR') : ''}</time>
+                    <time dateTime={item.sortAt || undefined}>{item.sortAt ? dateTime(item.sortAt) : ''}</time>
                   </button>
                 );
               })}

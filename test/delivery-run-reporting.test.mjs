@@ -636,7 +636,7 @@ test('0021 yokken toplu eylem kapalı kalır ve modern ayarlar sessizce atılmaz
   await immediate();
   view.render();
   assert.equal(findElement(view.output, (node) => node.type === 'button').props.disabled, true);
-  assert.match(findElement(view.output, (node) => node.props?.role === 'status').props.children, /0021/);
+  assert.match(findElement(view.output, (node) => node.props?.role === 'status').props.children, /bu kurulumda henüz açık değil/);
 
   const before = db.reminderSettings;
   const request = (body) => new Request('http://localhost/reminder-settings', {
@@ -1033,7 +1033,7 @@ for (const initial of [new Response('<html>Oturum</html>'), Response.json({ cons
     await immediate(); view.render();
     const find = (predicate) => findElement(view.output, predicate);
     assert.match(find((node) => node.props?.role === 'status').props.children,
-      initial.headers.get('content-type').includes('json') ? /0021/ : /doğrulanamadı/);
+      initial.headers.get('content-type').includes('json') ? /bu kurulumda henüz açık değil/ : /doğrulanamadı/);
     find((node) => node.props?.['aria-label'] === 'Hatırlatma kullanılabilirliğini yeniden denetle').props.onClick();
     view.render(); await immediate(); view.render();
     assert.equal(find((node) => node.type === 'button').props.disabled, false);

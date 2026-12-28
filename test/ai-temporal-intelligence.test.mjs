@@ -420,6 +420,9 @@ test('bilinmeyen tarihsel değer sıfır yazılmaz: kayıt öncesi dönemin kar�
   const partial = said([activityRead('R1', now, 40), activityRead('R2', { dateFrom: '2026-08-01', dateTo: '2026-08-31' }, 9, { status: 'partial', firstRecordedDay: '2026-08-21' })]);
   assert.match(partial, /bu fark yorumlanmadı/);
   assert.doesNotMatch(partial, /%|arttı|azaldı/);
+  // Sayının kimin hareketlerinden geldiği düzgün Türkçeyle yazılır.
+  const kimin = (scope) => said([activityRead('R1', { ...now, ...scope }, 40), activityRead('R2', { dateFrom: '2026-08-01', dateTo: '2026-08-31', ...scope }, 9)]).match(/sorumluluğuna göre değil, (.*?) işlemlere göredir/)?.[1];
+  assert.deepEqual([kimin({ activityScope: 'mine' }), kimin({ activityScope: 'team' }), kimin({})], ['sizin kaydettiğiniz', 'ekibinizin kaydettiği', 'görünür işlem yapanların kaydettiği']);
   // Tek dönemde de: kayıt yoksa sayı değil, bilinmediği söylenir.
   assert.match(said([activityRead('R1', before, null, { status: 'none', firstRecordedDay: null })]), /hareket sayısı bilinmiyor; sıfır kabul edilmedi/);
 });

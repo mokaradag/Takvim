@@ -321,8 +321,9 @@ function rankedAmount([paragraph, ...rest]) {
 
 /**
  * Sıralı ad–sayı listesi (`**Ad** — **5** görev 【R3】`): satırların oranı. Her madde bu biçimde değilse `null`.
+ * `charts`: yanıtın çizilen grafikleri; aynı ad ve sayıları gösteren grafik varsa liste düz yazı kalır.
  */
-export function rankedList(block) {
+export function rankedList(block, charts = []) {
   if (block.ordered || block.items.length < 3) return null;
   const sources = block.items.map(([paragraph]) => sourceIds(paragraph));
   if (sources.some(ids => ids.length !== 1 || ids[0] !== sources[0][0])) return null;
@@ -330,5 +331,7 @@ export function rankedList(block) {
   if (amounts.includes(null)) return null;
   const values = LOCALES.map((locale) => amounts.map((text) => wholeNumber(text, locale))).find((read) => !read.includes(null));
   const max = values ? Math.max(...values) : 0;
+  const amountOf = new Map(values?.map((value, index) => [inlineText(block.items[index][0].children[0].children), value]));
+  if (charts.some(({ items }) => items.length === amountOf.size && items.every(({ label, value }) => amountOf.get(label) === value))) return null;
   return max > 0 ? values.map((value) => value / max) : null;
 }

@@ -551,6 +551,9 @@
   white-space: nowrap;
 }
 
+/* Son iki sütunun tarihi çizelgenin sağına taşmaz. */
+.team-days > :nth-last-child(-n + 2) button > span { right: 0; left: auto; }
+
 .team-clash-note {
   display: flex;
   align-items: flex-start;

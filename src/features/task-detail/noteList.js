@@ -12,10 +12,32 @@ const lineEnd = (text, at) => {
   const next = text.indexOf('\n', at);
   return next < 0 ? text.length : next;
 };
-const markerOf = (line) => {
+const readMarker = (line) => {
   const match = MARKER.exec(line);
   return match && { length: match[0].length, indent: match[1], bullet: match[2], number: match[3] && BigInt(match[3]), mark: match[4] };
 };
+
+/** Aynı girintideki önceki madde; alt maddeler atlanır, liste kesilmişse `null`. */
+function previousMarker(text, from, { indent }) {
+  for (let cursor = from; cursor > 0;) {
+    const start = lineStart(text, cursor - 1);
+    const previous = readMarker(text.slice(start, cursor - 1));
+    if (!previous?.indent.startsWith(indent)) return null;
+    if (previous.indent === indent) return previous;
+    cursor = start;
+  }
+  return null;
+}
+
+/**
+ * `from` konumunda başlayan satırın liste işareti. Tek başına dört basamaklı noktalı bir sayı yıl da olabilir
+ * ("2026. yıl hedefleri"); ancak önceki madde diziyi doğruluyorsa numara sayılır.
+ */
+function markerAt(text, from) {
+  const marker = readMarker(text.slice(from, lineEnd(text, from)));
+  if (!marker || marker.mark !== '.' || marker.number < 1000n || marker.number > 9999n) return marker;
+  return previousMarker(text, from, marker)?.number === marker.number - 1n ? marker : null;
+}
 
 /**
  * Seçili satırları listeye çevirir; hepsi zaten o listedeyse işaretleri kaldırır.
@@ -29,13 +51,19 @@ export function toggleNoteList(text, start, end, kind) {
   const to = lineEnd(text, end > start && text[end - 1] === '\n' ? end - 1 : end);
   const lines = text.slice(from, to).split('\n');
   const single = lines.length === 1;
-  const listed = (line) => { const marker = markerOf(line); return Boolean(marker && (kind === 'bullet' ? marker.bullet : marker.number != null)); };
-  const filled = lines.filter((line) => line.trim());
+  let at = from;
+  const markers = lines.map((line) => {
+    const marker = markerAt(text, at);
+    at += line.length + 1;
+    return marker;
+  });
+  const listed = (marker) => Boolean(marker && (kind === 'bullet' ? marker.bullet : marker.number != null));
+  const filled = markers.filter((_, index) => lines[index].trim());
   const remove = filled.length > 0 && filled.every(listed);
   const orders = new Map();
-  const insert = lines.map((line) => {
+  const insert = lines.map((line, index) => {
     if (!line.trim() && !single) return line;
-    const marker = markerOf(line);
+    const marker = markers[index];
     const indent = marker?.indent ?? /^\s*/.exec(line)[0];
     const body = line.slice(marker?.length ?? indent.length);
     if (remove) return indent + body;
@@ -57,7 +85,7 @@ export function toggleNoteList(text, start, end, kind) {
  */
 export function continueNoteList(text, caret) {
   const from = lineStart(text, caret);
-  const marker = markerOf(text.slice(from, lineEnd(text, caret)));
+  const marker = markerAt(text, from);
   if (!marker || caret < from + marker.length) return null;
   if (!text.slice(from + marker.length, lineEnd(text, caret)).trim()) {
     return { from, to: lineEnd(text, caret), insert: '', start: from, end: from };
@@ -66,26 +94,13 @@ export function continueNoteList(text, caret) {
     const insert = `\n${marker.indent}${marker.bullet} `;
     return { from: caret, to: caret, insert, start: caret + insert.length, end: caret + insert.length };
   }
-  // Tek başına dört basamaklı noktalı bir sayı yıl da olabilir. Önceki madde diziyi doğrular.
-  if (marker.mark === '.' && marker.number >= 1000n && marker.number <= 9999n) {
-    let cursor = from;
-    let previous;
-    while (cursor > 0) {
-      const start = lineStart(text, cursor - 1);
-      previous = markerOf(text.slice(start, cursor - 1));
-      if (!previous || !previous.indent.startsWith(marker.indent)) return null;
-      if (previous.indent === marker.indent) break;
-      cursor = start;
-    }
-    if (previous?.indent !== marker.indent || previous.number !== marker.number - 1n) return null;
-  }
   const opening = `\n${marker.indent}${marker.number + 1n}${marker.mark} `;
   let to = lineEnd(text, caret);
   let rest = text.slice(caret, to);
   for (let order = marker.number + 1n; to < text.length;) {
     const end = lineEnd(text, to + 1);
     const line = text.slice(to + 1, end);
-    const next = markerOf(line);
+    const next = readMarker(line);
     if (next && next.indent !== marker.indent && next.indent.startsWith(marker.indent)) {
       rest += '\n' + line;
       to = end;

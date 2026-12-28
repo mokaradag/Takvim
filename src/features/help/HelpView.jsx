@@ -4,8 +4,8 @@ import { Icons } from '../../components/icons';
 import { GuideEmpty, GuideSearch, GuideSteps, GuideText } from './GuideParts.jsx';
 import { GUIDE_GROUPS, searchGuide } from './guideTopics.js';
 
-/** Konunun yazısı. Açılması istenen bölüm görünür yere gelir ve odağı alır. */
-function GuideArticle({ topic, part, actions, headingRef }) {
+/** Konunun yazısı. Açılması istenen bölüm görünür yere gelir ve odağı alır. `request` değişince aynı yer yeniden açılır. */
+function GuideArticle({ topic, part, request, actions, headingRef }) {
   const body = useRef(null);
   const base = useId();
   useEffect(() => {
@@ -14,7 +14,7 @@ function GuideArticle({ topic, part, actions, headingRef }) {
       target.scrollIntoView({ block: 'start' });
       target.focus({ preventScroll: true });
     } else if (body.current) body.current.scrollTop = 0;
-  }, [topic, part]);
+  }, [topic, part, request]);
   return (
     <article ref={body} className="guide-article" aria-labelledby={base}>
       <h2 id={base} ref={headingRef} tabIndex={-1}>{topic.title}</h2>
@@ -103,19 +103,19 @@ export function HelpView({ topics, layout, target, onTarget, actions }) {
         <button type="button" className="btn guide-list-toggle" aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}><Icons.List size={14} aria-hidden="true" /> Konular</button>
         <div className="guide-topics"><GuideIndex topics={topics} query={query} active={topic.id} onPick={pick} /></div>
       </nav>
-      <GuideArticle key={topic.id} topic={topic} part={target?.part} actions={actions} headingRef={heading} />
+      <GuideArticle key={topic.id} topic={topic} part={target?.part} request={target} actions={actions} headingRef={heading} />
     </div>
   );
 }
 
-/** Çalışılan sayfanın konusu, sayfanın yanında. Sayfa değişince konu da değişir. */
-export function GuidePanel({ topics, topic, part, actions, onTarget, onAll, onClose }) {
+/** Çalışılan sayfanın konusu, sayfanın yanında. Sayfa değişince konu da değişir; odağı yalnız istenerek açılınca (`requested`) alır. */
+export function GuidePanel({ topics, topic, part, requested, actions, onTarget, onAll, onClose }) {
   const [query, setQuery] = useState('');
   const heading = useRef(null);
   useEffect(() => {
     setQuery('');
-    if (!part) heading.current?.focus({ preventScroll: true });
-  }, [topic, part]);
+    if (requested && !part) heading.current?.focus({ preventScroll: true });
+  }, [topic, part, requested]);
   return (
     <aside className="guide-panel" aria-label="Kullanım Rehberi" onKeyDown={(event) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;

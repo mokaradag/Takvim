@@ -417,10 +417,10 @@ test('künye kaynak sayısını ve veri zamanını yazar; kaynak listesi tür, k
   assert.equal(text.includes('rota_'), false, 'araç adı gösterilmez');
 });
 
-test('doğrulanamayan yanıt: kopyalama yok, açıklayıcı not var; kanıtsız yanıtta kaynak düğmesi çizilmez', () => {
+test('doğrulanamayan yanıt: kopyalama yok, neden yalnız metinde bir kez yazar; kanıtsız yanıtta kaynak düğmesi çizilmez', () => {
   const failed = answerFoot(renderTurn({ status: 'complete', content: GROUNDING_FAILURE_TEXT, mode: 'standard', finishReason: 'grounding_failed', error: null, evidence: [] }));
   assert.equal(findElement(failed, (node) => typeof node.type === 'function' && node.type.name === 'CopyAnswerButton'), null);
-  assert.match(textOf(failed), /Rota verisiyle doğrulanamadığı/);
+  assert.doesNotMatch(textOf(failed), /doğrulanama/, 'metin nedeni zaten söyler');
   assert.equal(findElement(failed, (node) => node.type === 'button'), null);
   const streaming = answerFoot(renderTurn({ status: 'streaming', content: 'Akan', mode: 'standard', finishReason: null, error: null, evidence: [evidence('R1')] }));
   assert.equal(findElement(streaming, (node) => node.type === 'button'), null, 'kanıt yalnızca tamamlanan yanıtta');
@@ -466,4 +466,5 @@ test('sunum: kanıt özet ve not metinleri', () => {
   assert.equal(presentation.isGroundingFailure('grounding_failed'), true);
   assert.equal(presentation.isGroundingFailure('stop'), false);
   assert.match(presentation.finishReasonNote('grounding_failed'), /doğrulanamadığı/);
+  assert.deepEqual([presentation.shownFinishNote('grounding_failed'), presentation.shownFinishNote('length')], [null, presentation.finishReasonNote('length')]);
 });

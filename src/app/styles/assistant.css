@@ -3812,7 +3812,8 @@ body.reduce-motion .rich-tip.ice-card { animation: none !important; transition: 
   .conversation-print :is(.seg, .assistant-md-code-copy) { display: none; }
   .conversation-print .rota-assistant-sources > li { padding: 6px 0; }
   .conversation-print :is(.answer-sheet, .assistant-md-table) { overflow: visible; }
-  .conversation-print :is(h2, h3, h4, h5, h6, .answer-sheet-head) { break-after: avoid; }
+  .conversation-print :is(h2, h3, h4, h5, h6, .answer-sheet-head, .rota-assistant-user) { break-after: avoid; }
+  .conversation-print .rota-assistant-user { display: block; }
   .conversation-print :is(tr, .rota-assistant-sources > li) { break-inside: avoid; }
 
   .conversation-print :is(.assistant-chart, .assistant-md-code, .assistant-md-code pre, .assistant-md-code code) {
@@ -3825,6 +3826,12 @@ body.reduce-motion .rich-tip.ice-card { animation: none !important; transition: 
 
   .conversation-print .assistant-chart { display: block; contain: none; white-space: normal; }
   .conversation-print .assistant-chart-head { break-after: avoid; }
+  /* Bir sayfaya sığan tablo ve grafik bölünmez; uzunu satır aralarından sürer. */
+  .conversation-print .answer-sheet:not(:has(tbody > tr:nth-child(16))),
+  .conversation-print .assistant-chart:not(:has(.assistant-chart-bars > li:nth-child(16), .assistant-chart-date-row:nth-child(16))) { break-inside: avoid; }
+  /* Kısa tablo onu tanıtan paragraftan ayrılmaz. Sayfayı dolduran tabloda bu bağ neredeyse boş sayfa bırakırdı. */
+  .conversation-print p + .answer-sheet:not(:has(tbody > tr:nth-child(9))),
+  .conversation-print p + .answer-sheet:not(:has(.assistant-chart, tbody > tr:nth-child(13))) { break-before: avoid; }
   .conversation-print .assistant-chart-data { display: none; }
   .conversation-print .assistant-chart * { animation: none !important; transition: none !important; }
   .conversation-print :is(.answer-marked, .answer-meter, .answer-person) { display: inline; white-space: normal; vertical-align: baseline; }

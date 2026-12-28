@@ -234,6 +234,10 @@ export default function AppShell() {
     if (narrowSidebar) setSidebarKeyboardOpen(false);
   }, [docks, closeTask, confirmTaskLeave, narrowSidebar, taskDocked]);
   const pageHeading = useRef(null);
+  /** Basılan düğme yeni sayfayla birlikte kalktıysa odak açılan sayfanın başlığına geçer. */
+  const keepFocus = () => requestAnimationFrame(() => {
+    if (document.activeElement === document.body) pageHeading.current?.focus({ preventScroll: true });
+  });
   const commandOpener = useRef(null);
   const openCommands = useCallback(() => {
     const active = document.activeElement;
@@ -424,7 +428,12 @@ export default function AppShell() {
     }
   }, [guidePanel, view, pageTopic?.id, dockable, guideFits, stageOpen, taskDocked, assistantOpen, navigate]);
   const openGuide = (topic = null, part = null) => {
-    if (!besidePage) { setGuideTarget(topic ? { topic, part } : null); navigate('yardim'); return; }
+    if (!besidePage) {
+      setGuideTarget(topic ? { topic, part } : null);
+      navigate('yardim');
+      keepFocus();
+      return;
+    }
     setAssistantOpen(false);
     setGuidePanel(previous => ({ view, topic: topic ?? pageTopic?.id, part, revision: (previous?.revision ?? 0) + 1 }));
   };
@@ -433,7 +442,14 @@ export default function AppShell() {
     ? topics.find(({ id }) => id === (guidePanel.view === view ? guidePanel.topic : pageTopic?.id)) ?? topics[0] : null;
   const guideActions = {
     can: ({ view: page, action }) => (page ? canOpenView(page, access) : action === 'welcome' || newTask.available),
-    go: ({ view: page, action }, event) => { if (page) navigate(page); else if (action === 'welcome') openWelcome(event); else newTask.open(); }
+    go: ({ view: page, action }, event) => {
+      if (action === 'welcome') openWelcome(event);
+      else if (!page) newTask.open();
+      else {
+        navigate(page);
+        keepFocus();
+      }
+    }
   };
 
   const projectList = { listView: t.projectView, onListViewChange: (view) => setTweak('projectView', view) };
@@ -667,9 +683,7 @@ export default function AppShell() {
                 onPageChange={changeAssistantPage}
                 onOpenSettings={() => {
                   navigate('ayarlar');
-                  requestAnimationFrame(() => {
-                    if (document.activeElement === document.body) pageHeading.current?.focus();
-                  });
+                  keepFocus();
                 }}
                 answerDetail={t.assistantDetail}
                 tweaks={t}
@@ -721,9 +735,7 @@ export default function AppShell() {
               activePage={assistantPage ? null : view}
               onNavigate={(nextView) => {
                 openPage(nextView);
-                if (assistantPage) requestAnimationFrame(() => {
-                  if (document.activeElement === document.body) pageHeading.current?.focus();
-                });
+                if (assistantPage) keepFocus();
               }}
               onMenuChange={setAccountMenuOpen}
               sidebarPinned={sidebarPreference.pinned}
@@ -832,9 +844,10 @@ export default function AppShell() {
                 topics={topics}
                 topic={guideShown}
                 part={guidePanel.view === view ? guidePanel.part : null}
+                requested={guidePanel.view === view}
                 actions={guideActions}
                 onTarget={({ topic, part }) => setGuidePanel(previous => ({ view, topic, part, revision: (previous?.revision ?? 0) + 1 }))}
-                onAll={() => { setGuidePanel(null); setGuideTarget({ topic: guideShown.id, part: guidePanel.view === view ? guidePanel.part : null }); navigate('yardim'); }}
+                onAll={() => { setGuidePanel(null); setGuideTarget({ topic: guideShown.id, part: guidePanel.view === view ? guidePanel.part : null }); navigate('yardim'); keepFocus(); }}
                 onClose={() => { setGuidePanel(null); requestAnimationFrame(() => pageHeading.current?.focus({ preventScroll: true })); }}
               />
             )}

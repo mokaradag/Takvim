@@ -2827,6 +2827,17 @@ test('Rapor üzerinden üretimden sonra Sunum açılınca iki kapakta da geniş 
   }
 });
 
+test('korumalı gösterge satırı kart sayısını yerleşim kuralına bildirir', async () => {
+  const { KpiCards } = await import('../src/features/ai/reports/executive/StudioVisuals.jsx');
+  const card = (name) => ({ name, etiket: name, degerMetni: '1', aciklama: '' });
+  const view = mountDom(KpiCards, { cards: ['a', 'b', 'c', 'd'].map(card) });
+  try {
+    assert.equal(view.host.querySelector('.ers-kpis').dataset.ersKartSayisi, '4');
+    view.render({ cards: [card('a')] });
+    assert.equal(view.host.querySelector('.ers-kpis').dataset.ersKartSayisi, '1');
+  } finally { view.unmount(); }
+});
+
 test('inceleme kartları kayıtlı ve bekleyen bölümde dönem ile veri gününü ayrı gösterir', async () => {
   const { StudioReview } = await import('../src/features/ai/reports/executive/StudioReview.jsx');
   const donem = { baslangic: '2026-11-02', bitis: '2026-11-08' };
