@@ -586,6 +586,9 @@
   animation: app-boot-leave .56s ease-in both;
 }
 
+/* Yazı perdeden önce çekilir; altından gelen başlıkla üst üste okunmaz. */
+.app-boot.is-leaving .stage-main > * { animation: app-boot-copy-leave .18s ease-out both; }
+
 @keyframes app-boot-sweep {
   0% { transform: translateX(-110%); }
   100% { transform: translateX(275%); }
@@ -595,6 +598,8 @@
   35% { opacity: 1; }
   100% { opacity: 0; }
 }
+
+@keyframes app-boot-copy-leave { to { opacity: 0; } }
 
 @media (width <= 1000px) {
   .stage.has-preview .stage-main { grid-template-columns: minmax(0, 640px); }
@@ -662,6 +667,8 @@
   @starting-style { body:not(.reduce-motion) .stage-heptagon .is-drawn { stroke-dashoffset: 1; } }
 
   body:not(.reduce-motion) .stage-copy, body:not(.reduce-motion) .brief-columns { animation: stage-in .32s ease-out both; }
+
+  body:not(.reduce-motion) .app-boot-terrain { animation: stage-in .6s ease-out both; }
 }
 
 @keyframes stage-in { from { opacity: 0; } }

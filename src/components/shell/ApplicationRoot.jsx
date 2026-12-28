@@ -5,7 +5,7 @@ import { DATA_MODES, DATA_MODE_STORAGE_KEY, createRepositoryForDataMode } from '
 import { Icons } from '../icons';
 import AppShell from './AppShell';
 import { AppDataBoundary } from './AppDataBoundary';
-import { BOOT_STEPS, BootScreen } from './BootScreen.jsx';
+import { BootCurtain, BootScreen } from './BootScreen.jsx';
 import { DataModeChooser } from './DataModeChooser';
 import { DataModeContext } from './DataModeContext';
 import { PersistenceStatus } from './PersistenceStatus';
@@ -30,6 +30,11 @@ function readInitialDataMode() {
   }
 }
 
+/**
+ * Oturum doğrulanana kadar uygulamayı kurmaz. Oturum yoksa bu belge kapanır ve
+ * Keycloak'tan yeni bir belgeyle dönülür; arazi bu yüzden burada yükselmez,
+ * yoksa dönüşte ikinci kez başlardı.
+ */
 function CorporateSessionGate({ children, onUseDemo }) {
   const [status, setStatus] = useState('checking');
   const [error, setError] = useState(null);
@@ -64,7 +69,7 @@ function CorporateSessionGate({ children, onUseDemo }) {
   if (status === 'error') {
     return (
       <BootScreen
-        step={BOOT_STEPS.SESSION}
+        terrain={false}
         title="Kurumsal oturum denetlenemedi"
         message={error?.message || 'Oturum sunucusuna ulaşılamadı.'}
         actions={(
@@ -83,7 +88,7 @@ function CorporateSessionGate({ children, onUseDemo }) {
 
   return (
     <BootScreen
-      step={BOOT_STEPS.SESSION}
+      terrain={false}
       title="Kurumsal oturum hazırlanıyor"
       message={status === 'redirecting'
         ? 'Oturum açma sayfasına yönlendiriliyorsunuz.'
@@ -124,9 +129,11 @@ export default function ApplicationRoot() {
 
   return (
     <DataModeContext.Provider value={{ dataMode, setDataMode }}>
-      {dataMode === DATA_MODES.ACTUAL
-        ? <CorporateSessionGate onUseDemo={() => setDataMode(DATA_MODES.DEMO)}>{application}</CorporateSessionGate>
-        : application}
+      <BootCurtain>
+        {dataMode === DATA_MODES.ACTUAL
+          ? <CorporateSessionGate onUseDemo={() => setDataMode(DATA_MODES.DEMO)}>{application}</CorporateSessionGate>
+          : application}
+      </BootCurtain>
     </DataModeContext.Provider>
   );
 }

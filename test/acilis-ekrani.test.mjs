@@ -4,6 +4,7 @@ import React, { act } from 'react';
 import { button, click, mountDom } from './helpers/clientDomHarness.mjs';
 
 const { AppDataBoundary } = await import('../src/components/shell/AppDataBoundary.jsx');
+const { BootCurtain, BootScreen } = await import('../src/components/shell/BootScreen.jsx');
 const { DataModeContext } = await import('../src/components/shell/DataModeContext.jsx');
 const { INTRO_MS, LEAVE_MS, drawTerrain } = await import('../src/components/shell/bootTerrain.js');
 
@@ -17,7 +18,8 @@ function openBoundary(dataLifecycle, context = { dataMode: 'actual', setDataMode
   const Boundary = () => React.createElement(
     DataModeContext.Provider,
     { value: context },
-    React.createElement(AppDataBoundary, null, React.createElement('main', { id: 'uygulama' }, 'Uygulama')),
+    React.createElement(BootCurtain, null,
+      React.createElement(AppDataBoundary, null, React.createElement('main', { id: 'uygulama' }, 'Uygulama'))),
   );
   const view = mountDom(Boundary, {}, state);
   return {
@@ -129,15 +131,41 @@ test('reddedilen kimlik sunucunun iletisiyle açıklanır; Demo kipinde çıkı�
   view.unmount();
 });
 
-test('arazi her adımda, boyutta ve çıkışta sonlu değerlerle çizilir', () => {
+test('oturumdan veriye geçişte aynı perde kalır; arazi yalnız oturum doğrulanınca bir kez kurulur', async () => {
+  const Kapi = ({ hazir, ...state }) => React.createElement(BootCurtain, null, hazir
+    ? React.createElement(DataModeContext.Provider, { value: { dataMode: 'actual', setDataMode() {} } },
+      React.createElement(AppDataBoundary, null, React.createElement('main', { id: 'uygulama' }, 'Uygulama')))
+    : React.createElement(BootScreen, { terrain: false, title: 'Kurumsal oturum hazırlanıyor', ...state }));
+  const state = { dataLifecycle: loading() };
+  const view = mountDom(Kapi, { message: 'Denetleniyor.' }, state);
+  const [stage, bar] = [screen(), screen().querySelector('.app-boot-progress')];
+  assert.equal(screen().querySelector('canvas'), null, 'Keycloak’a gidecek belgede arazi yükselmeye başlamaz');
+  view.render({ message: 'Yönlendiriliyorsunuz.' });
+  assert.equal(screen().querySelector('[role="status"] p').textContent, 'Yönlendiriliyorsunuz.');
+
+  view.render({ hazir: true });
+  assert.equal(screen(), stage, 'perde sökülmez');
+  assert.equal(screen().querySelector('.app-boot-progress'), bar, 'ilerleme çubuğu baştan başlamaz');
+  assert.equal(screen().querySelector('h1').textContent, 'Veriler yükleniyor');
+  assert.ok(!screen().classList.contains('is-leaving'));
+  const terrain = screen().querySelector('canvas');
+  assert.ok(terrain);
+
+  state.dataLifecycle = { dataStatus: 'ready', hasLoadedOnce: true, loadError: null };
+  view.render({ hazir: true });
+  assert.equal(screen().querySelector('canvas'), terrain, 'çıkış hareketi aynı araziyle sürer');
+  await wait(LEAVE_MS + 60);
+  assert.equal(screen(), null);
+  view.unmount();
+});
+
+test('arazi her boyutta ve çıkışta sonlu değerlerle çizilir', () => {
   for (const [width, height] of [[1440, 900], [390, 844], [2560, 1300], [320, 480]]) {
-    for (const reached of [0, 1, 2]) {
-      for (const time of [0, INTRO_MS / 2, INTRO_MS, 60_000]) {
-        for (const leave of [0, .5, 1]) {
-          const { calls, context } = recordingContext();
-          drawTerrain(context, { width, height, time, reached, leave });
-          assert.ok(calls.length > 100);
-        }
+    for (const time of [0, INTRO_MS / 2, INTRO_MS, 60_000]) {
+      for (const leave of [0, .5, 1]) {
+        const { calls, context } = recordingContext();
+        drawTerrain(context, { width, height, time, leave });
+        assert.ok(calls.length > 100);
       }
     }
   }
@@ -146,7 +174,7 @@ test('arazi her adımda, boyutta ve çıkışta sonlu değerlerle çizilir', () 
 test('durağan arazi süreden bağımsızdır', () => {
   const still = (time) => {
     const { calls, context } = recordingContext();
-    drawTerrain(context, { width: 1440, height: 900, time, reached: 1, moving: false });
+    drawTerrain(context, { width: 1440, height: 900, time, moving: false });
     return calls;
   };
   assert.deepEqual(still(0), still(8000));

@@ -1,24 +1,18 @@
 'use client';
-import { useEffect, useId, useRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useReducedMotion } from '../../hooks/useReducedMotion.js';
 import { LEAVE_MS, drawTerrain } from './bootTerrain.js';
 import { Stage } from './Stage.jsx';
 
-/** Rotada geçilmiş durak: oturum denetlenirken ilk, veriler yüklenirken ikinci. */
-export const BOOT_STEPS = { SESSION: 0, DATA: 1 };
-
-// Oturum denetimi ve veri yükleme ayrı bileşenlerdir. Süre burada tutulur ki
-// birinden diğerine geçerken arazi yeniden yükselmeye başlamasın.
-let openedAt = null;
-
-function BootTerrain({ reached, moving, leaving }) {
+function BootTerrain({ moving, leaving }) {
   const canvasRef = useRef(null);
+  const openedAt = useRef(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext?.('2d');
     if (!context) return undefined;
-    openedAt ??= performance.now();
+    openedAt.current ??= performance.now();
     const leftAt = leaving ? performance.now() : null;
     let frame = 0;
 
@@ -37,9 +31,8 @@ function BootTerrain({ reached, moving, leaving }) {
       drawTerrain(context, {
         width,
         height,
-        reached,
         moving,
-        time: now - openedAt,
+        time: now - openedAt.current,
         leave: leftAt === null ? 0 : Math.min(1, (now - leftAt) / LEAVE_MS),
       });
     };
@@ -52,28 +45,24 @@ function BootTerrain({ reached, moving, leaving }) {
       cancelAnimationFrame(frame);
       resized?.disconnect();
     };
-  }, [leaving, moving, reached]);
+  }, [leaving, moving]);
 
   return <canvas ref={canvasRef} className="app-boot-terrain" aria-hidden="true" />;
 }
 
 /**
- * Uygulama hazır olana kadar gösterilen açılış ekranı.
- *
- * Eş yükselti haritası eğilip araziye dönüşür; rota, gerçekten tamamlanan her
- * adımda bir sonraki durağa ilerler. `leaving` verildiğinde uygulama altta
- * çalışmaya başlamıştır: ekran tıklamaları geçirir ve zirveye yaklaşıp kaybolur.
+ * Perdenin çizimi. Arazi oturum doğrulandıktan sonra (`terrain`) bir kez yükselir: eş yükselti
+ * haritası eğilir, rota veriler gelince zirveye tamamlanır. `leaving`
+ * verildiğinde uygulama altta çalışmaya başlamıştır: ekran tıklamaları geçirir
+ * ve zirveye yaklaşıp kaybolur.
  */
-export function BootScreen({ step, title, message, progressLabel = null, actions = null, leaving = false, onLeft }) {
+function Curtain({ title, message, actions = null, terrain = true, leaving = false, onLeft }) {
   const titleId = useId();
   const reduced = useReducedMotion();
 
   useEffect(() => {
     if (!leaving) return undefined;
-    const timer = setTimeout(() => {
-      openedAt = null;
-      onLeft();
-    }, reduced ? 0 : LEAVE_MS);
+    const timer = setTimeout(onLeft, reduced ? 0 : LEAVE_MS);
     return () => clearTimeout(timer);
   }, [leaving, onLeft, reduced]);
 
@@ -82,7 +71,7 @@ export function BootScreen({ step, title, message, progressLabel = null, actions
       className={`app-boot${leaving ? ' is-leaving' : ''}`}
       labelledBy={titleId}
       aria-hidden={leaving || undefined}
-      backdrop={<BootTerrain reached={step} moving={!reduced && !actions} leaving={leaving} />}
+      backdrop={terrain ? <BootTerrain moving={!reduced && !actions} leaving={leaving} /> : null}
     >
       <div className="stage-copy" role={actions ? 'alert' : 'status'}>
         <h1 id={titleId}>{title}</h1>
@@ -91,10 +80,45 @@ export function BootScreen({ step, title, message, progressLabel = null, actions
       {actions
         ? <div className="app-boot-actions">{actions}</div>
         : (
-          <div className="app-boot-progress" role="progressbar" aria-label={progressLabel ?? title} aria-busy="true">
+          <div className="app-boot-progress" role="progressbar" aria-label={title} aria-busy="true">
             <span />
           </div>
         )}
     </Stage>
   );
+}
+
+const BootContext = createContext(null);
+
+/**
+ * Açılış perdesinin tek sahibi. Oturum kapısı ile veri sınırı ayrı bileşenlerdir;
+ * perde ikisinin üstünde yaşadığı için oturum denetiminden veri yüklemeye
+ * geçerken sökülüp yeniden kurulmaz, canlandırması baştan başlamaz.
+ */
+export function BootCurtain({ children }) {
+  const [screen, setScreen] = useState(null);
+  const show = useCallback((next) => {
+    setScreen((current) => next ?? (current && { ...current, leaving: true }));
+  }, []);
+  const drop = useCallback(() => setScreen(null), []);
+
+  return (
+    <BootContext.Provider value={show}>
+      {children}
+      {screen && <Curtain {...screen} onLeft={drop} />}
+    </BootContext.Provider>
+  );
+}
+
+/**
+ * Uygulama hazır olana kadar gösterilen açılış ekranı. Yerinde bir şey çizmez,
+ * perdenin ne göstereceğini bildirir; söküldüğünde perde uygulamanın üzerinden
+ * çekilir. Aynı anda yerine başka bir açılış ekranı gelirse perde kesintisiz kalır.
+ */
+export function BootScreen(screen) {
+  const show = useContext(BootContext);
+  // Boyamadan önce bildirilir: iki adım arasında boş kare görünmez.
+  useLayoutEffect(() => { show(screen); });
+  useLayoutEffect(() => () => show(null), [show]);
+  return null;
 }
