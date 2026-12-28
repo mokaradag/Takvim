@@ -576,7 +576,9 @@ const { hasDescription: _hasDescription, ...ANALYTICS_FILTER_PROPERTIES } = FILT
 // Ad yalnız sunumdur. Aynı etiketli satırlar yetkili anahtar sırasıyla ayrılır, anahtar açıklanmaz.
 export function distinguishLabels(values, label, key, aliases = new Map(), kind = key, limit = 120) {
   const rows = [...values];
-  const name = row => row[label].normalize('NFC');
+  // Portföy kodu ayrı taşır, görev grubu aynı kodu doğrudan etikette taşır.
+  const prefix = row => kind === 'project' && row.code ? `${row.code} · ` : '';
+  const name = (row, value = row[label]) => (prefix(row) + value).normalize('NFC');
   const counts = new Map();
   for (const row of rows) counts.set(name(row), (counts.get(name(row)) || 0) + 1);
   const identity = row => String(row[key]).replace(/^sicil:/, '');
@@ -593,12 +595,13 @@ export function distinguishLabels(values, label, key, aliases = new Map(), kind 
   for (const row of matches.sort((a, b) => identity(a).localeCompare(identity(b)))) {
     const id = identity(row);
     let index = numbers.get(id) || ++scope.next;
-    let alias = suffixedText(row[label], ' · ' + index, limit);
-    let normalized = alias.normalize('NFC');
+    const room = limit - prefix(row).length;
+    let alias = suffixedText(row[label], ' · ' + index, room);
+    let normalized = name(row, alias);
     while (owners.has(normalized) ? owners.get(normalized) !== id : counts.has(normalized)) {
       index = ++scope.next;
-      alias = suffixedText(row[label], ' · ' + index, limit);
-      normalized = alias.normalize('NFC');
+      alias = suffixedText(row[label], ' · ' + index, room);
+      normalized = name(row, alias);
     }
     numbers.set(id, index);
     owners.set(normalized, id);

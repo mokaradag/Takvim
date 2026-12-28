@@ -3229,10 +3229,15 @@ body.reduce-motion .rich-tip.ice-card { animation: none !important; transition: 
   .conversation-print :is(.answer-marked, .answer-meter, .answer-person) { display: inline; white-space: normal; }
   .conversation-print :is(.assistant-chart-bars > li, .assistant-chart-date-row, .assistant-chart-plot, .assistant-chart-donut) { break-inside: avoid; }
   .conversation-print .assistant-chart-plot { min-width: 0 !important; }
-  .conversation-print .assistant-chart:is(.is-column, .is-stackedColumn, .is-percentColumn) .assistant-chart-bars {
-    grid-auto-flow: row;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 72px), 1fr));
+  /* Chromium baskıda ızgarayı bölebilir. Her sütun, değeri ve etiketiyle tek satır içi kutudur. */
+  .conversation-print .assistant-chart:is(.is-column, .is-stackedColumn, .is-percentColumn) :is(.assistant-chart-stacked, .assistant-chart-bars) {
+    display: block;
     overflow: visible;
+  }
+  .conversation-print .assistant-chart:is(.is-column, .is-stackedColumn, .is-percentColumn) .assistant-chart-bars > li {
+    display: inline-block;
+    width: min(100%, max(72px, var(--value-width) + 12px));
+    vertical-align: top;
   }
   .conversation-print .assistant-chart .assistant-chart-bars > li { min-width: 0; }
   .conversation-print .assistant-chart :is(.assistant-chart-value, .assistant-chart-label) { white-space: normal; overflow-wrap: anywhere; }

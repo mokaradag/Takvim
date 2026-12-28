@@ -600,3 +600,28 @@ test('aynı görevin çok değerli sorumlu alanı bütün sıralama başlarında
   assert.equal(uyum(adlar, ['Seda']), false);
   assert.equal(uyum([], undefined), false);
 });
+
+for (const ters of [false, true]) test(`Kodlu proje ve aynı metinli kodsuz proje farklı liderler olarak saklanır (ters sıra: ${ters})`, async t => {
+  const seed = yogunVeri({ proje: 2, kisi: 0, takim: 10 });
+  seed.projects = seed.projects.slice(-2);
+  Object.assign(seed.projects[0], { ProjectCode: 'PX', ProjectName: 'Ortak' });
+  Object.assign(seed.projects[1], { ProjectCode: null, ProjectName: 'PX · Ortak' });
+  seed.tasks = seed.tasks.slice(-38);
+  seed.tasks.forEach((row, i) => {
+    row.ProjectId = seed.projects[i < 13 ? 0 : 1].ProjectId;
+    row.Status = i === 12 || i >= 23 ? 'done' : 'planned';
+  });
+  seed.taskAssignees = seed.tasks.map(row => ({ TaskId: row.TaskId, Sicil: P.SELIN }));
+  const istekler = [
+    sira('rota_portfolio_summary', 'projects', 'tasks.open', { ad: 'project.name', limit: 1 }).request,
+    sira('rota_task_analytics', 'groups', 'tasks.done', { population: { groupBy: 'project' }, limit: 1 }).request
+  ];
+  if (ters) istekler.reverse();
+  const { answer, done } = await sor(t, { language: ters ? 'en' : 'tr', request: istekler[0], additionalRequests: istekler.slice(1) }, { seed });
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  const adlar = answer.content.match(/PX · Ortak · \d+/g);
+  assert.deepEqual(adlar, ters ? ['PX · Ortak · 2', 'PX · Ortak · 1'] : ['PX · Ortak · 1', 'PX · Ortak · 2'], answer.content);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(`${BUGUN}T10:00:00Z`) });
+  const kayit = (await loadAssistantConversation(done.conversation.id)).body.messages.at(-1);
+  assert.equal(kayit.content, answer.content);
+});

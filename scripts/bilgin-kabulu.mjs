@@ -533,6 +533,11 @@ async function disaAktarim(page, sutun = 0) {
     const satirlar = grafik.locator('.assistant-chart-bars > li');
     assert.equal(await satirlar.count(), sutun);
     assert.ok(await satirlar.evaluateAll(rows => rows.every(row => {
+      const stil = getComputedStyle(row);
+      return stil.display === 'inline-block' && stil.breakInside === 'avoid'
+        && row.querySelector('.assistant-chart-label') && row.querySelector('.assistant-chart-bar');
+    })), 'Sütun ve etiketi sayfalar arasında bölünmeyen bir kutuda olmalı.');
+    assert.ok(await satirlar.evaluateAll(rows => rows.every(row => {
       const alan = row.closest('figure').getBoundingClientRect();
       const kutu = row.getBoundingClientRect();
       return kutu.width > 0 && kutu.left >= alan.left - 1 && kutu.right <= alan.right + 1;
@@ -607,12 +612,16 @@ export async function bilginDavranisi(page) {
   assert.equal(await sonYanit(page).locator('figure').count(), 1);
   assert.doesNotMatch(await sonYanit(page).innerText(), /rota-chart|\{"version"/u);
   await disaAktarim(page);
-  await yeniKonusma(page);
-  const genis = grafik({ type: 'stackedColumn', title: 'Haftalık durum', series: ['Açık', 'Biten'],
-    items: seriler(...dizi(10, i => [`Hafta ${i + 1}`, 20, i + 1])) });
-  await sor(page, 'Haftalık durum', [kabul, { metin: genis + '\n\n' + TABLOLAR }, bitti]);
-  await bitsin(page);
-  await disaAktarim(page, 10);
+  for (const type of ['column', 'stackedColumn', 'percentColumn']) {
+    await yeniKonusma(page);
+    const tek = type === 'column';
+    const genis = grafik({ type, title: 'Haftalık durum', unit: 'hours', ...(tek ? {} : { series: ['Açık', 'Biten'] }),
+      items: dizi(10, i => ({ label: `Hafta ${i + 1}`, ...(tek ? { value: 1200 + i } : { values: [600, 600 + i] }) })) });
+    const giris = tek ? '' : 'Kısa paragraf.\n\n'.repeat(10);
+    await sor(page, 'Haftalık durum', [kabul, { metin: giris + genis + '\n\n' + TABLOLAR }, bitti]);
+    await bitsin(page);
+    await disaAktarim(page, 10);
+  }
 
   // Konuşma değişince geç gelen yanıt başka konuşmaya yazılmaz; dönünce kendi yerindedir.
   await yeniKonusma(page);
