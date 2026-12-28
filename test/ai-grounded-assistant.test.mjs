@@ -1628,3 +1628,23 @@ for (const ters of [false, true]) for (const ayni of [true, false]) {
     assert.equal((await loadAssistantConversation(conversationId)).body.messages.at(-1).content, yanit.content);
   });
 }
+
+for (const portfoy of [true, false]) test(`Ayırıcı tabanıyla aynı gerçek ad üç kayıtlı listeyi kesmez (portföy: ${portfoy})`, async t => {
+  const { db, provider } = groundedStack(t);
+  captureConsole(t);
+  const proje = db.projects.find(row => row.ProjectId === PROJECTS.FULL);
+  const gorev = db.tasks.find(row => row.TaskId === TASKS.OVERDUE);
+  const gercek = 'G'.repeat(155) + '…';
+  const adlar = ['G'.repeat(158), 'G'.repeat(158), gercek];
+  db.projects = adlar.map(ProjectName => ({ ...proje, ProjectId: randomUUID(), ProjectName: portfoy ? ProjectName : 'Proje', ProjectCode: null }));
+  db.tasks = adlar.map((Title, i) => ({ ...gorev, ProjectId: db.projects[portfoy ? i : 0].ProjectId, TaskId: randomUUID(), Title }));
+  const collection = portfoy ? 'projects' : 'tasks';
+  const request = { operation: 'list', metrics: portfoy ? ['project.name', 'tasks.open'] : ['task.title', 'task.status'],
+    population: { tool: portfoy ? 'rota_portfolio_summary' : 'rota_task_search', collection } };
+  provider.enqueue({ type: 'tool-calls', preface: [declared(request)], calls: [] });
+  const done = doneOf(await sendTurn({ turnId: randomUUID(), message: portfoy ? 'Projeleri ve açık işlerini listele' : 'Görevleri ve durumlarını listele' }));
+  assert.equal(done.assistantMessage.finishReason, 'stop', done.assistantMessage.content);
+  const kayit = JSON.parse(db.aiMessageEvidence[0].EvidenceJson);
+  assert.deepEqual([kayit.complete, kayit.truncated, kayit.returnedCount, kayit.totalCount], [true, false, 3, 3]);
+  assert.deepEqual(kayit.data[collection].map(row => portfoy ? row.name : row.title).sort(), [gercek, gercek + ' · 1', gercek + ' · 2']);
+});

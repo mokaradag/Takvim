@@ -800,13 +800,17 @@ for (const ters of [false, true]) test(`Kesin dağılım ve kapsam aynı görevl
   assert.ok(denetle(degisti, ilk, [yetki[0], { ...yetki[1], taskReferences: taskReferences.with(5, { taskId: 'farklı', projectId: 'p' }) }]));
 });
 
-test('Yalnız ayırıcıya yer açmak proje ve kişi listesini kesmez, kaynak kırpması korunur', async () => {
+test('Ayırıcı için kısalan ara ad başka kaydın gerçek adını kesik göstermez, kaynak kırpması korunur', async () => {
   const { distinguishLabels } = await import('../src/server/ai/tools/rota/taskTools.js');
   const { trackResultText, dataText } = await import('../src/server/ai/tools/toolResultText.js');
-  for (const [kind, limit] of [['project', 160], ['assignee', 120]]) for (const uzun of [true, false]) {
+  for (const [kind, limit] of [['project', 160], ['assignee', 120], ['task', 160]]) for (const uzun of [true, false]) {
     const sonuc = await trackResultText(() => {
       const rows = [1, 2].map(id => ({ id, name: dataText('A'.repeat(limit + (uzun ? 2 : -2)), limit) }));
+      const gercekAd = 'A'.repeat(limit - 5) + '…';
+      rows.push({ id: 3, name: dataText(gercekAd, limit) });
       distinguishLabels(rows, 'name', 'id', new Map(), kind, limit);
+      assert.equal(rows[2].name, gercekAd);
+      assert.equal(rows[0].name, gercekAd + ' · 1');
       assert.notEqual(rows[0].name, rows[1].name);
       return { data: { rows }, complete: true, truncated: false };
     });
