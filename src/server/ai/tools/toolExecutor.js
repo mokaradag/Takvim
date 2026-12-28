@@ -53,6 +53,8 @@ export function createToolExecutor({
   onProgress = null,
   validateCall = null,
   resultScope = null,
+  rowOrder = null,
+  labelAliases = null,
   clock = () => performance.now()
 }) {
   const state = { calls: 0, resultBytes: 0, toolMs: 0, roundStartedAt: null, attempted: 0, failures: 0, rounds: 0 };
@@ -91,7 +93,10 @@ export function createToolExecutor({
     const projectPopulation = [];
     try {
       const scoped = Object.freeze({
+        labelAliases: labelAliases?.(tool.name),
         taskIds: prior?.scope.taskIds || null,
+        // Sıralama isteğinin sırası doğrulanmış istekten gelir; model bağımsız değişkeni değildir.
+        rowOrder: rowOrder?.(tool.name, args) || null,
         sicil: context.sicil,
         today: context.today,
         now: context.now,
@@ -146,6 +151,7 @@ export function createToolExecutor({
       returnedCount: outcome.returnedCount ?? null,
       totalCount: outcome.totalCount ?? null,
       nextCursor: outcome.nextCursor ?? null,
+      ...(outcome.rowOrder ? { rowOrder: outcome.rowOrder } : {}),
       ...(outcome.rankingBoundary ? { rankingBoundary: outcome.rankingBoundary } : {}),
       entity: outcome.evidence?.entity || null,
       subject: outcome.evidence?.entity?.name || outcome.evidence?.label || 'Rota',

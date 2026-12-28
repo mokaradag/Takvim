@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { PopoversSuspended } from '../hooks/useModalFocusTrap.js';
 import { Icons } from './icons';
 import { appZoom } from '../lib/zoom';
 import { computePopoverPlacement } from './searchableSelectPlacement.js';
@@ -53,6 +54,7 @@ export function SearchableSelect({
   const panelRef = popoverRef || internalPanelRef;
   const inputRef = useRef(null);
   const listRef = useRef(null);
+  const suspended = useContext(PopoversSuspended);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -94,7 +96,7 @@ export function SearchableSelect({
   // Yeniden çizim, tetikleyicinin boyutunu değiştirmeden yerini değiştirebilir.
   // Örneğin logo dar ekranda çalışma alanı seçicisinin üstüne taşınır.
   useLayoutEffect(() => {
-    if (open) measure();
+    if (open && !suspended) measure();
   });
 
   useLayoutEffect(() => {
@@ -145,8 +147,8 @@ export function SearchableSelect({
   }, [activeIndex, open]);
 
   useEffect(() => {
-    if (disabled) setOpen(false);
-  }, [disabled]);
+    if (disabled || suspended) setOpen(false);
+  }, [disabled, suspended]);
 
   const select = (option) => {
     onChange?.(option.value, option);
@@ -193,7 +195,7 @@ export function SearchableSelect({
   };
 
   const onTriggerKeyDown = (event) => {
-    if (disabled) return;
+    if (disabled || suspended) return;
     if (event.key === 'Escape' && open) {
       event.preventDefault();
       setOpen(false);
@@ -205,7 +207,7 @@ export function SearchableSelect({
     }
   };
 
-  const panel = open && placement && typeof document !== 'undefined' ? createPortal(
+  const panel = !suspended && open && placement && typeof document !== 'undefined' ? createPortal(
     <div
       ref={panelRef}
       data-modal-owner={rootRef.current?.closest('[data-focus-scope]')?.getAttribute('data-focus-scope')}
@@ -308,10 +310,10 @@ export function SearchableSelect({
         type="button"
         className="input searchable-select-trigger"
         disabled={disabled}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => { if (!suspended) setOpen((current) => !current); }}
         onKeyDown={onTriggerKeyDown}
         aria-haspopup="listbox"
-        aria-expanded={open}
+        aria-expanded={Boolean(panel)}
         aria-label={ariaLabel || placeholder}
         style={{ minHeight: compact ? 34 : 38, cursor: disabled ? 'not-allowed' : 'pointer' }}
       >

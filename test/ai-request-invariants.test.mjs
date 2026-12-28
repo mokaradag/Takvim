@@ -372,7 +372,7 @@ test("doğrulanmış olgu kendi sahibi ve etiketiyle çizilir; geçerli seçim b
   // Yalnızca adlardan oluşan açık tablo da tablodur.
   const names = source('rota_portfolio_summary', { projects: [{ projectId: PROJECTS.FULL, name: 'Radar', code: 'RDR' }, { projectId: PROJECTS.READ, name: 'Okuma', code: 'OKU' }] },
     { envelope: { totalCount: 2, returnedCount: 2 } });
-  assert.match(verify([names], { operation: 'list', metrics: ['project.name'], layout: 'table' }, ['R1:data.projects.*.name']).normalized, /^\| Proje \|\n\| --- \|\n\| Radar \|\n\| Okuma \|/);
+  assert.match(verify([names], { operation: 'list', metrics: ['project.name'], layout: 'table' }, ['R1:data.projects.*.name']).normalized, /^\| Proje \|\n\| --- \|\n\| RDR · Radar \|\n\| OKU · Okuma \|/);
   assert.match(rendered.normalized, /Hayır/);
 });
 

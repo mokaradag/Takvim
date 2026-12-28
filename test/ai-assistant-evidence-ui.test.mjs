@@ -9,11 +9,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate as immediate } from 'node:timers/promises';
-import { findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
+import { expandComponents, findElement, mountComponent } from './helpers/clientComponentHarness.mjs';
 
 const { createAssistantStreamDecoder, loadAssistantConversationRequest } = await import('../src/features/ai/assistant/assistantClient.js');
 const { createAssistantController, turnsFromMessages } = await import('../src/features/ai/assistant/assistantController.js');
 const { AssistantTurn } = await import('../src/features/ai/assistant/AssistantThread.jsx');
+const { SourceFacts } = await import('../src/features/ai/assistant/EvidenceSource.jsx');
 const { AssistantMarkdown, renderInline } = await import('../src/features/ai/assistant/AssistantMarkdown.jsx');
 const { assistantMarkdownText, createAssistantMarkdownParser, parseAssistantMarkdown, parseInline } = await import('../src/features/ai/assistant/assistantMarkdown.js');
 const presentation = await import('../src/features/ai/assistant/assistantPresentation.js');
@@ -224,8 +225,8 @@ test("kanıt yetkisi akış tamamlama geçmiş uzlaştırma ve boş yeniden dene
     const reloaded = turnsFromMessages([userMessage, saved])[0].answer;
     assert.equal(reloaded.rotaData, rotaData);
     const view = mountComponent(AssistantTurn, { turn: state().active.turns[0] });
-    assert.equal(findElement(view.output, (node) => node.type === AssistantMarkdown).props.rotaData, rotaData);
-    const copy = findElement(view.output, (node) => node.type?.name === 'CopyAnswerButton');
+    assert.equal(findElement(expandComponents(view.output, ['AnswerText']), (node) => node.type === AssistantMarkdown).props.rotaData, rotaData);
+    const copy = findElement(answerFoot(view.output), (node) => node.type?.name === 'CopyAnswerButton');
     assert.equal(copy.props.rotaData, rotaData);
     view.unmount();
     controller.dispose();
@@ -339,16 +340,25 @@ test('Markdown: geçerli atıf işareti kaynak düğümüdür; biçimsiz işaret
   const plain = tokens.filter((token) => token.type === 'text').map((token) => token.value).join('');
   assert.ok(plain.includes('【R0】'));
   assert.ok(plain.includes('【X】'));
-  const sup = findElement(renderInline(parseInline('Toplam 8 görev. 【R1】'), 'i', new Set(['R1'])), (node) => node.type === 'sup');
-  assert.equal(sup.props.className, 'assistant-md-cite');
-  assert.equal(sup.props['aria-label'], 'Kaynak R1');
-  assert.equal(sup.props.children, 'R1');
-  const fake = findElement(renderInline(parseInline('Genel yanıt 【R1】')), (node) => node.type === 'sup');
+  const isCite = (node) => node.props?.className === 'assistant-md-cite';
+  const cite = findElement(renderInline(parseInline('Toplam 8 görev. 【R1】'), 'i', new Set(['R1'])), isCite);
+  assert.equal(cite.props['aria-label'], 'Kaynak 1');
+  assert.equal(textOf(cite), '1');
+  const fake = findElement(renderInline(parseInline('Genel yanıt 【R1】')), isCite);
   assert.equal(fake, null, 'sunucunun bağlamadığı atıf kaynak rozeti olamaz');
   const blocks = parseAssistantMarkdown('- Madde 【R2】');
   assert.equal(JSON.stringify(blocks).includes('"cite"'), true, 'liste maddesinde de atıf çözülür');
   assert.equal(assistantMarkdownText('Toplam **8** görev. 【R1】'), 'Toplam 8 görev. [R1]');
 });
+
+/** Yanıtın tek satırlık künyesi. */
+function footView(output) {
+  const foot = findElement(output, (node) => node.type?.name === 'AnswerFoot');
+  if (!foot) return null;
+  const view = mountComponent(foot.type, foot.props);
+  return { render: () => view.render(), get output() { return expandComponents(view.output, ['AnswerLine', 'PendingLine', 'SourceList']); } };
+}
+const answerFoot = (output) => footView(output)?.output ?? null;
 
 function renderTurn(answer, props = {}) {
   return mountComponent(AssistantTurn, {
@@ -366,61 +376,92 @@ function textOf(node) {
   return textOf(node.props?.children);
 }
 
-test('kanıt paneli: kaynak sayısı, veri zamanı, tür, kısmi kapsam ve kısaltma notları ile öne çıkan değerler gösterilir', () => {
+test('künye kaynak sayısını ve veri zamanını yazar; kaynak listesi tür, kapsam ve kısaltma notlarını açar', () => {
   const answer = {
     status: 'complete',
     content: 'Yanıt 【R1】【R2】',
     mode: 'standard',
     finishReason: 'stop',
     error: null,
+    rotaData: true,
     evidence: [
       evidence('R1'),
       evidence('R2', { kind: 'task-analytics', label: 'Görev özeti · 2 görev', partial: true, truncated: true, counts: { returned: 20, total: 45 } })
     ]
   };
-  const output = renderTurn(answer);
-  const element = findElement(output, (node) => typeof node.type === 'function' && node.type.name === 'AnswerEvidence');
-  assert.ok(element, 'kanıt paneli çizilir');
-  const panel = mountComponent(element.type, element.props).output;
-  assert.equal(panel.type, 'details', 'panel varsayılan olarak kapalı ayrıntı öğesidir');
-  const text = textOf(panel);
-  assert.match(text, /2 Rota kaynağı/);
-  assert.match(text, /Veri zamanı: 29 Eyl 2026 11:12/);
+  const foot = footView(renderTurn(answer));
+  assert.match(textOf(foot.output), /Rota verisi · 29 Eyl 2026 11:12/);
+  assert.ok(findElement(foot.output, (node) => typeof node.type === 'function' && node.type.name === 'CopyAnswerButton'));
+  const toggle = () => findElement(foot.output, (node) => node.type === 'button' && node.props['aria-expanded'] != null);
+  const sources = () => findElement(foot.output, (node) => node.props?.className === 'rota-assistant-sources');
+  assert.equal(textOf(toggle()), '2 kaynak');
+  assert.equal(toggle().props['aria-expanded'], false);
+  assert.equal(sources(), null, 'kaynak listesi kapalı başlar');
+  toggle().props.onClick();
+  foot.render();
+  assert.equal(toggle().props['aria-expanded'], true);
+  assert.equal(toggle().props['aria-controls'], sources().props.id);
+  const facts = sources().props.children.map((row, index) => {
+    const child = findElement(row, (node) => node.type === SourceFacts);
+    assert.equal(child.props.source, answer.evidence[index]);
+    return textOf(mountComponent(child.type, child.props).output);
+  });
+  const text = textOf(sources()) + facts.join('');
+  assert.match(text, /Veri zamanı29 Eyl 2026 11:12/);
   assert.match(text, /Görev listesi · 8 görev/);
   assert.match(text, /Görev özeti/);
   assert.match(text, /Yalnızca yetkili kayıtlar/);
   assert.match(text, /Kısaltılmış sonuç/);
-  assert.match(text, /20 \/ 45 kayıt gösterildi/);
+  assert.match(text, /20 \/ 45 kayıt okundu/);
   assert.match(text, /Açık görevler/);
   assert.equal(text.includes('rota_'), false, 'araç adı gösterilmez');
-  assert.ok(findElement(output, (node) => typeof node.type === 'function' && node.type.name === 'CopyAnswerButton'));
 });
 
-test('doğrulanamayan yanıt: kopyalama yok, açıklayıcı not var; kanıtsız yanıtta panel çizilmez', () => {
-  const failed = renderTurn({ status: 'complete', content: GROUNDING_FAILURE_TEXT, mode: 'standard', finishReason: 'grounding_failed', error: null, evidence: [] });
+test('doğrulanamayan yanıt: kopyalama yok, açıklayıcı not var; kanıtsız yanıtta kaynak düğmesi çizilmez', () => {
+  const failed = answerFoot(renderTurn({ status: 'complete', content: GROUNDING_FAILURE_TEXT, mode: 'standard', finishReason: 'grounding_failed', error: null, evidence: [] }));
   assert.equal(findElement(failed, (node) => typeof node.type === 'function' && node.type.name === 'CopyAnswerButton'), null);
   assert.match(textOf(failed), /Rota verisiyle doğrulanamadığı/);
-  const evidencePanel = (node) => typeof node.type === 'function' && node.type.name === 'AnswerEvidence';
-  assert.equal(findElement(failed, evidencePanel), null);
-  const streaming = renderTurn({ status: 'streaming', content: 'Akan', mode: 'standard', finishReason: null, error: null, evidence: [evidence('R1')] });
-  assert.equal(findElement(streaming, evidencePanel), null, 'kanıt yalnızca tamamlanan yanıtta');
+  assert.equal(findElement(failed, (node) => node.type === 'button'), null);
+  const streaming = answerFoot(renderTurn({ status: 'streaming', content: 'Akan', mode: 'standard', finishReason: null, error: null, evidence: [evidence('R1')] }));
+  assert.equal(findElement(streaming, (node) => node.type === 'button'), null, 'kanıt yalnızca tamamlanan yanıtta');
+  assert.equal(textOf(streaming), 'Yanıt yazılıyor…');
 });
 
 test('bekleme evresi veri alanını söyler; araç adı, bağımsız değişken ya da SQL göstermez', () => {
-  const waiting = (phase, topic) => textOf(renderTurn({ status: 'waiting', content: '', mode: 'standard', finishReason: null, error: null }, { phase, topic }));
-  assert.match(waiting('tools', 'tasks'), /Görevler inceleniyor…/);
-  assert.match(waiting('tools', 'baseline'), /Baz plan karşılaştırılıyor…/);
-  assert.match(waiting('tools', 'bilinmeyen'), /Rota verisi okunuyor…/);
-  assert.match(waiting('verifying', null), /Yanıt kaynaklarla doğrulanıyor…/);
+  const waiting = (phase, topic) => textOf(answerFoot(renderTurn({ status: 'waiting', content: '', mode: 'standard', finishReason: null, error: null }, { phase, topic })));
+  assert.equal(waiting('tools', 'tasks'), 'Görevler inceleniyor…');
+  assert.equal(waiting('tools', 'baseline'), 'Baz plan karşılaştırılıyor…');
+  assert.equal(waiting('tools', 'bilinmeyen'), 'Rota verisi okunuyor…');
+  assert.equal(waiting('verifying', null), 'Yanıt kaynaklarla doğrulanıyor…');
+});
+
+test('geçen süre akış boyunca görünür, yanıt bitince kalkar', () => {
+  const elapsed = (status, startedAt, content = '') => {
+    const foot = answerFoot(renderTurn({ status, content, mode: 'standard', finishReason: null, error: null }, { phase: 'tools', topic: 'tasks', startedAt }));
+    const node = findElement(foot, (item) => item.type?.name === 'Elapsed');
+    if (!node) return null;
+    const view = mountComponent(node.type, node.props);
+    const text = textOf(view.output);
+    view.unmount();
+    return text;
+  };
+  assert.equal(elapsed('waiting', Date.now()), '', 'kısa beklemede sayaç yoktur');
+  assert.match(elapsed('waiting', Date.now() - 7200), /^7 sn$/);
+  assert.match(elapsed('waiting', Date.now() - 83000), /^1 dk 23 sn$/);
+  assert.equal(elapsed('streaming', Date.now() - 9000, 'Metin'), '9 sn');
+  assert.equal(elapsed('complete', Date.now() - 9000, 'Metin'), null);
 });
 
 test('sunum: kanıt özet ve not metinleri', () => {
   assert.equal(presentation.evidenceSummaryLabel([]), null);
-  assert.equal(presentation.evidenceSummaryLabel([evidence('R1'), evidence('R2'), evidence('R3')]), '3 Rota kaynağı');
+  assert.equal(presentation.evidenceSummaryLabel([evidence('R1'), evidence('R2'), evidence('R3')]), '3 kaynak');
   assert.equal(presentation.evidenceKindLabel('baseline'), 'Baz plan karşılaştırması');
   assert.equal(presentation.evidenceKindLabel('bilinmeyen'), 'Rota kaynağı');
-  assert.equal(presentation.evidenceTimeLabel('bozuk'), null);
-  assert.equal(presentation.evidenceTimeLabel('2026-09-29T21:30:00.000Z'), 'Veri zamanı: 30 Eyl 2026 00:30', 'Türkiye saatiyle');
+  assert.equal(presentation.evidenceTime('bozuk'), null);
+  assert.equal(presentation.evidenceTime('2026-09-29T21:30:00.000Z'), '30 Eyl 2026 00:30', 'Türkiye saatiyle');
+  assert.equal(presentation.evidenceValue('2026-09-28 – 2026-12-26'), '28 Eyl 2026 – 26 Ara 2026');
+  assert.equal(presentation.evidenceValue('2026-09-28'), '28 Eyl 2026');
+  for (const deger of ['Rapor 2026-09-28', '2026-13-40', '2026-02-30', '12', '%43']) assert.equal(presentation.evidenceValue(deger), deger, 'yalnız gün olan değer yeniden yazılır');
   assert.deepEqual(presentation.evidenceNotes(evidence('R1')), []);
   assert.equal(presentation.isGroundingFailure('grounding_failed'), true);
   assert.equal(presentation.isGroundingFailure('stop'), false);

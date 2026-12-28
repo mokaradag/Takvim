@@ -24,13 +24,24 @@ kullanıcısının düzeni değişmez. Görev, proje ve etiket kayıtlarına dok
 
 ### Gezinme
 
-Kenar çubuğunda üç küme vardır: Ana sayfa, Plan ve Talepler; Raporlar, Yönetici Raporu, Ekip ve Projeler; Kullanım
-Rehberi, Ayarlar ve (yalnız sistem yöneticisinde) Sistem Yönetimi. **Yönetici Raporu** yalnızca Stüdyo açıkken ve
+Kenar çubuğunda iki küme vardır: Ana sayfa, Plan ve Talepler; Raporlar, Yönetici Raporu, Ekip ve Projeler. Kullanım
+Rehberi, Ayarlar ve (yalnız sistem yöneticisinde) Sistem Yönetimi alttaki hesap menüsündedir. **Yönetici Raporu** yalnızca Stüdyo açıkken ve
 yönetici ya da sistem yöneticisi oturumunda görünür (`navigationAccess`). Gizleme bir sunum kuralıdır: asıl yetki
 sınırı Stüdyo uçlarındadır ve değişmemiştir. **Plan**, aynı görev kümesinin beş görünümünü taşır: Liste,
 Gantt, Kanban, Takvim ve Yapı. Plan öğesi son kullanılan görünümü açar; görünümler sayfanın üstündeki sekmelerden
 değişir. Komut arama (Ctrl+K) her görünümü adıyla bulur. Görünüm kimlikleri (`veri`, `gantt`, `kanban`, `takvim`,
 `yapi`) ve hatırlatma bağlantıları değişmemiştir.
+
+### Arama ve Bilgin
+
+Proje seçicisinin altında iki düğme yan yanadır; daralmış çubukta alt alta iki simge olur.
+
+- **Ara** (Ctrl+K): sayfaları, komutları ve tarayıcıya yüklenmiş yetkili görevleri arar. İstek göndermez,
+  yapay zekâ çağırmaz. Sonuç yoksa bunu söyler; soruyu kendiliğinden Bilgin'e iletmez.
+- **Bilgin**: Bilgin'i açar. Gerçek Sistem’de aramanın sonundaki **Bilgin'e sor** satırı (arama açıkken Ctrl+Enter) da aynı işi yapar. Aramada yazılan metin yazma
+  alanına konur ve gönderilmez. Satır her zaman ayrıdır ve Enter'ın varsayılan sonucu değildir; arama boş kaldığında da
+  kullanıcı onu kendisi seçer.
+- Düğmenin işareti Bilgin çalışırken yedi noktaya iner. Yanıt Bilgin kapalıyken biterse düğmede **Yanıt hazır** yazar.
 
 ## Yeni görev penceresi
 
@@ -271,7 +282,8 @@ tercihinde hatlar çizilmiş hâlde gelir.
 
 ## Kenar çubuğu görünüm kontrolleri
 
-Tema ve oturum kapatma eylemleri `SidebarUserPanel` içindeki alt araç alanında yaşar; üst çubuk bunları yinelemez.
+Ayarlar, Kullanım Rehberi, Sistem Yönetimi (yetkilide), tema ve oturum kapatma, kenar çubuğunun altındaki kullanıcı adına basınca açılan **hesap
+menüsündedir** (`SidebarUserPanel`); üst çubuk bunları yinelemez. Raptiye menünün dışında, adın yanındadır.
 
 Kenar çubuğu ilk kullanımda **sabitlenmiş ve açık** başlar. Gereksiz çalışma
 alanı başlıkları ve daraltma oku yoktur; proje seçicisi markanın hemen altında
@@ -489,7 +501,7 @@ Her seçim yapılabilen yüzeyin geri dönüş yolu bulunmalıdır:
 
 ## Veri kipi anahtarı ve kaydetme bildirimi
 
-Sağ alt köşe yalnızca **kaydetme bildirimine** (`.persistence-status`) aittir. Demo/Gerçek Sistem anahtarı **Ayarlar** sayfasındaki *Veri kaynağı* bölümünde yaşar (`DataModeIndicator variant="settings"`). Kenar çubuğu ve veri sınırı ekranı bu veri kaynağı anahtarını göstermez; kenar çubuğu çalışma alanı, gezinme, kullanıcı bilgisi ve tema/oturum araçlarını taşır.
+Sağ alt köşe yalnızca **kaydetme bildirimine** (`.persistence-status`) aittir. Demo/Gerçek Sistem anahtarı **Ayarlar** sayfasındaki *Veri kaynağı* bölümünde yaşar (`DataModeIndicator variant="settings"`). Kenar çubuğu ve veri sınırı ekranı bu veri kaynağı anahtarını göstermez; kenar çubuğu çalışma alanı, arama, gezinme ve hesap menüsünü taşır.
 
 Ayarlar sayfasına yalnızca uygulama kabuğu üzerinden ulaşıldığı için **ilk** veri yüklemesi başarısız olduğunda hata ekranı ayrıca bir **Demo kipine geç** çıkışı sunar (`DemoModeEscape`). Bu tek düğme olmadan Gerçek Sistem erişilemediğinde uygulama tamamen kilitlenirdi.
 
@@ -549,13 +561,99 @@ Kenar çubuğunun altındaki kullanıcı bloğu artık sabit bir örnek kişi de
 
 Eski **Kullanım rehberi** kısayol düğmesi bu satırdan kaldırılmıştır; boşalan
 yatay alan kimlik bloğuna verilmiştir. Yardım sayfası ve gezinme öğesi
-yerindedir. Tema düğmesi korunur; Gerçek Sistem'de kompakt bir **Oturumu kapat**
-düğmesi eklenir.
+yerindedir. Tema ve Gerçek Sistem'de **Oturumu kapat** aynı bloktan açılan hesap
+menüsündedir.
 
 Avatar boyutları fotoğrafın okunabilir olması için ölçülü biçimde büyütülmüştür:
 satır içi (`sm`) 26 px, tablo/kart (varsayılan) 32 px, kenar çubuğu (`lg`) 40 px.
 Boyutlar `src/app/globals.css` içindeki `--avatar-size` değişkeniyle tek yerden
 yönetilir.
+
+## Bilgin
+
+Bilgin'in güvenlik, akış ve model sözleşmesi [Yapay zekâ platformu](YAPAY-ZEKA-PLATFORMU.md) §18'dedir; burada yalnız
+arayüz davranışı anlatılır.
+
+### Sayfa ve dok
+
+Bilgin tam sayfa ya da çalışılan sayfanın yanında **dok** olarak açılır. Yeri üst köşedeki düğmeden, Ayarlar'dan
+(**Bilgin'in açıldığı yer**) değişir ve hatırlanır; varsayılan sayfadır. İkisi aynı bileşendir: yer değişince konuşma,
+taslak, kaydırma ve süren yanıt korunur, istek yinelenmez.
+
+- Sayfada çalışılan görünüm kapanmaz, gizlenir. Kenar çubuğundan bir sayfaya geçmek Bilgin'i bırakır ve görünüm kaldığı
+  yerden döner; süren yanıt durmaz.
+- Dok en az 1240 piksel genişliğindeki çalışma alanında içeriği daraltarak yanında durur (400–560 piksel), daha dar pencerede içeriğin
+  üstünde açılır; klavye odağı altındaki bir denetime gelince kenara çekilir. Sayfalar arasında gezinirken açık kalır; Esc kapatır.
+- 760 piksel ve altında Bilgin her zaman sayfadır.
+
+### Bilgin karşılaması
+
+Taşın yedi yüzü yedi dönemi, üstündeki cümle aynı kayıtların özetini taşır. Sayılar tarayıcıda zaten yüklü olan yetkili
+görevlerden çıkar: istek gönderilmez, model çağrılmaz. Yüze ya da örnek soruya basmak soruyu yazma alanına koyar ve
+göndermez.
+
+| Düzey | Nereden anlaşılır | Taş | Cümle ve sorular |
+| --- | --- | --- | --- |
+| Çalışan | Yönettiği personel yoktur | Önümüzdeki yedi gün, kendi teslimleri | Teslimleri ve gecikenleri |
+| Ekip lideri | `birim_yonetici_sicil` | Yedi gün, ekibinin teslimleri | Geciken işler, kişilere göre dağılım |
+| Müdür | `mudurluk_yonetici_sicil` | Yedi gün, müdürlüğünün teslimleri | Birim karşılaştırması, iş yükü |
+| Direktör | `direktorluk_yonetici_sicil` | Yedi hafta, kilometre taşları | Geciken projeler ve kilometre taşları |
+| Sektör başkanı | Unvanı tam olarak **Genel Müdür Yardımcısı ve Sektör Başkanı** | Yedi hafta, kilometre taşları | Müdürlük karşılaştırması, geciken projeler ve kilometre taşları |
+
+- Kademe, İK kaydındaki yönetici sütunlarından kurulan `MR_V_ExecutiveScope.ScopeType` ile sunucuda belirlenir ve anlık görüntüde
+  `managementLevels` olarak gelir. Birden çok kademe yöneten kişi en üstündekini görür. İK kaydında sektörün yönetici sütunu
+  yoktur; bu yüzden sektör başkanı, rehberdeki `unvan` alanının **tam eşitliğiyle** tanınır.
+- Düzey yalnız hangi özetin gösterileceğini seçer (`assistantWelcome.js · assistantLevel`): yetki vermez, veri açmaz,
+  yanıtın kapsamına yine sunucu karar verir. Astı olmayan yönetici çalışan karşılamasını görür.
+- Sayfa açıldığında kurumsal yedigen çizilir, dönerken yüzleri dolar ve taşa dönüşür. Açılış sayfanın ömründe bir kez oynar;
+  sonraki karşılamalarda taş kısa bir hareketle yerleşir. Hareketi azaltma tercihinde taş yerinde gelir.
+- Ana sayfa odağı da dikkate alınır: **İşlerim** her düzeyde kişinin kendi işlerini, **Projeler** proje özetini gösterir.
+- Yalnız kısmen görülebilen ya da geçmişi yüklenmemiş proje için hüküm verilmez; cümle "Kayıtları tam olan … proje" der.
+- Genel sohbet seçiliyken ya da Rota verisi kullanılamıyorken taş sayı taşımaz ve cümle Rota verisi iddia etmez.
+
+### Geçmiş
+
+Konuşmalar **Bugün**, **Dün**, **Son 7 gün** ve **Daha eski** olarak gruplanır. Sayfada soldaki sütundadır; sütun
+kapatılabilir. Bilgin'e 880 pikselden az yer kaldığında aynı liste konuşmanın adından açılır. Başlıklarda arama yalnız
+yüklenmiş başlıklarda ve tarayıcıda yapılır. Silme satırın üzerine gelince ya da odakla belirir ve yerinde onay ister.
+
+### Yazma alanı
+
+Enter gönderir, Shift+Enter satır ekler. Bilgi kaynağı (Rota verisi, Genel sohbet), yalnız o ileti için geçerli **Notlar ve iletiler** onayı ve
+**Derin düşünme** tek etiketin menüsündedir; etiket seçimi yazar. Menüde yalnız o anda kullanılabilen seçenekler bulunur.
+Karakter sayacı sınıra yaklaşınca görünür. Taslak yer, tema ve sayfa değişiminde ve gönderim hatasında korunur.
+
+### Yanıt, kaynak ve grafik
+
+- Yanıtın altındaki tek satır dayanağı, veri zamanını, kaynak sayısını ve kopyalamayı taşır. **N kaynak** künye listesini
+  açar; metindeki numara aynı künyeyi numaranın yanındaki kartta gösterir. Kart fareyle, klavyeyle ve dokunarak açılır,
+  Esc ile yalnız kart kapanır; telefonda alttan açılan sayfadır.
+- Kartta sunucunun güvenli künyesi bulunur: tür, veri zamanı, kapsam ve kısaltma notu, öne çıkan değerler. Kayıt içeriği,
+  sorgu ve araç adı gösterilmez.
+- Yanıt beklenirken sunucunun bildirdiği evre ve geçen süre tek satırda yazar. Yüzde, tahmini süre ve düşünme metni
+  gösterilmez.
+- Yeni yanıt gelirken görünüm kendiliğinden sona iner. Okur yukarı yöneldiyse (tekerlek, dokunma, klavye) ya da konuşmadaki bir denetimi kullandıysa
+  yerinde kalır; **En yeni** düğmesi, sona dönmek ya da yeni soru izlemeyi sürdürür (`useConversationFollow`).
+- Genel sohbet metni harf harf akar. Rota verisi yanıtı doğrulandıktan sonra bütün gelir ve bölüm bölüm yerleşir; doğrulanmamış
+  metin gösterilmez.
+- Yarım kalan yanıtta yazılan bölüm korunur, altında ne olduğu ve **Yeniden dene** yazar.
+- Grafiklerin tablosu istenince açılır; değerler grafikte zaten yazılıysa ayrı tablo sunulmaz.
+- Doğrulanmış tablonun üstündeki seçim, aynı satırları çubuk, sütun, çizgi, nokta, ısı, takvim ya da süre olarak çizer. Görünüm
+  tarayıcıda tablonun kendi hücrelerinden kurulur: istek gönderilmez, model çağrılmaz. Yalnız verinin taşıdığı görünümler
+  sunulur; en çok 24 satır çizilir ve tablo her zaman altında durur.
+
+### Konuşmayı dışa aktarma
+
+Konuşmanın başlığındaki indirme düğmesi, ekrandaki konuşmayı **Word belgesi** ya da **PDF** olarak verir. Yanıt hazırlanırken ve
+yanıtsız konuşmada kullanılamaz.
+
+- Belge yalnız ekranda zaten bulunan iletilerden, tarayıcıda kurulur; veri isteği gitmez, yeni kayıt okunmaz.
+- Word'de başlık, tarih, sorular, yanıtlar, tablolar ve kaynak künyeleri biçimlidir. Grafikler Word'de **değer tablosu** olarak
+  yazılır.
+- PDF, tarayıcının yazdırma penceresiyle alınır; grafikler çizimiyle, açık temada basılır. Tablolar seçilen görünümle değil,
+  varsayılan görünümleriyle çıkar.
+- Belgenin başında, yanıtların hazırlandıkları andaki görüntüleme yetkisine göre verildiği ve paylaşmadan önce alıcının yetkili
+  olduğundan emin olunması gerektiği yazar.
 
 ## Yapı · iş dağılım ağacı
 

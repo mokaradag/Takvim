@@ -11,6 +11,12 @@ import { isIsoDay } from './isoDay.js';
  * bağlantı ya da kitaplık yapılandırması taşınmaz.
  */
 
+// Açık sayısının içinde yer alan gecikmiş görevler ikinci kez toplanmaz.
+export function openTaskParts(open, overdue) {
+  if (![open, overdue].every(Number.isSafeInteger) || overdue < 0 || overdue > open) return null;
+  return [overdue, open - overdue];
+}
+
 export const ANSWER_CHART_FENCE = 'rota-chart';
 /**
  * Kapalı görselleştirme dilbilgisi (Aşama 4E): her tür kanıt biçimiyle belirlenir, model yalnızca sunucunun
@@ -194,25 +200,34 @@ export function answerChartFence(spec) {
   return body.length <= ANSWER_CHART_LIMITS.maxSpecChars ? `\`\`\`${ANSWER_CHART_FENCE}\n${body}\n\`\`\`` : null;
 }
 
+const numberFormats = new Map();
+const dateFormats = new Map();
+
 /** Sayının yerel yazımı ve birimi; grafik etiketi ve kopyalanan metin aynı biçimi kullanır. */
-export function answerChartValue(value, unit, locale = 'tr') {
-  // Küçük değerler sıfıra yuvarlanmaz; üç anlamlı basamak kayan nokta gürültüsünü sınırlar.
-  const precision = value !== 0 && Math.abs(value) < 0.01 ? { maximumSignificantDigits: 3, notation: Math.abs(value) < 0.000001 ? 'scientific' : 'standard' } : { maximumFractionDigits: 2 };
-  const number = new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR', precision).format(value);
+export function answerChartValue(value, unit, locale = 'tr', share = false) {
+  // Ölçümde hassasiyet korunur. Türetilmiş payda yuvarlamayı ayrıca sınırla.
+  const precision = !share ? { maximumSignificantDigits: 15, notation: value !== 0 && Math.abs(value) < 0.000001 ? 'scientific' : 'standard' }
+    : value !== 0 && Math.abs(value) < 0.01 ? { maximumSignificantDigits: 3, notation: Math.abs(value) < 0.000001 ? 'scientific' : 'standard' } : { maximumFractionDigits: 2 };
+  const language = locale === 'en' ? 'en-US' : 'tr-TR';
+  const key = `${language}|${share}|${precision.notation || 'fixed'}|${unit === 'days'}`;
+  if (!numberFormats.has(key)) numberFormats.set(key, new Intl.NumberFormat(language, unit === 'days'
+    ? { ...precision, style: 'unit', unit: 'day', unitDisplay: 'long' } : precision));
+  const number = numberFormats.get(key).format(value);
   if (unit === 'percent') return locale === 'en' ? `${number}%` : `%${number}`;
-  if (unit === 'days') return new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'tr-TR', { ...precision, style: 'unit', unit: 'day', unitDisplay: 'long' }).format(value);
   if (unit === 'hours') return `${number} ${locale === 'en' ? 'h' : 'sa'}`;
   return number;
 }
 
 /** Takvim gününün yerel yazımı (zaman çizelgesi; saat dilimi kaydırması yoktur). */
 export function answerChartDate(day, locale = 'tr') {
-  return new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${day}T00:00:00Z`));
+  const language = locale === 'en' ? 'en-GB' : 'tr-TR';
+  if (!dateFormats.has(language)) dateFormats.set(language, new Intl.DateTimeFormat(language, { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }));
+  return dateFormats.get(language).format(new Date(`${day}T00:00:00Z`));
 }
 
 /** Yuvarlama ile tam pay izlenimi oluşmasın. */
 export function answerChartShare(ratio, locale) {
-  const text = answerChartValue(ratio * 100, 'percent', locale);
+  const text = answerChartValue(ratio * 100, 'percent', locale, true);
   return ratio < 1 && text === (locale === 'en' ? '100%' : '%100') ? `<${text}` : text;
 }
 
@@ -228,19 +243,42 @@ export function answerChartSeriesRow({ type, unit, locale }, item) {
   return Object.freeze({ label, values });
 }
 
+const CHART_ROWS = {
+  kpi: (item, { locale }) => [item.label, answerChartValue(item.value, item.unit, locale)],
+  gantt: (item, { locale }) => [item.label, `${answerChartDate(item.start, locale)} – ${answerChartDate(item.date, locale)}`],
+  timeline: (item, { locale }) => [answerChartDate(item.date, locale), item.label],
+  milestone: (item, { locale }) => [answerChartDate(item.date, locale), item.label]
+};
+
+/** Grafiğin verisi satır satır; sütun adları yalnızca dizili grafikte vardır. Geçersiz tanımda `null`. */
+export function answerChartRows(spec) {
+  const normalized = normalizeAnswerChart(spec);
+  if (!normalized) return null;
+  const { title, series, items, type, unit, locale } = normalized;
+  if (series) {
+    const totals = STACK_TYPES.includes(type);
+    const header = ['', ...series];
+    if (totals) header.push(locale === 'en' ? 'Total' : 'Toplam');
+    return { title, header, rows: items.map((item) => {
+      const row = answerChartSeriesRow(normalized, item);
+      const cells = [row.label, ...row.values];
+      if (totals) cells.push(answerChartValue(item.values.reduce((sum, value) => sum + value, 0), unit, locale));
+      return cells;
+    }) };
+  }
+  if (chartFamily(type) === 'donut') {
+    const total = items.reduce((sum, item) => sum + item.value, 0);
+    const rows = items.map(item => [item.label, answerChartValue(item.value, unit, locale), answerChartShare(item.value / total, locale)]);
+    if (type === 'donut') rows.push([locale === 'en' ? 'Total' : 'Toplam', answerChartValue(total, unit, locale), '']);
+    return { title, header: locale === 'en' ? ['', 'Value', 'Share'] : ['', 'Değer', 'Pay'], rows };
+  }
+  const row = CHART_ROWS[type] || ((item) => [item.label, answerChartValue(item.value, unit, locale)]);
+  return { title, header: null, rows: items.map((item) => row(item, normalized)) };
+}
+
 /** Grafiğin düz metin karşılığı (kopyalama ve erişilebilir özet). */
 export function answerChartText(spec) {
-  const normalized = normalizeAnswerChart(spec);
-  if (!normalized) return '';
-  const { locale, unit } = normalized;
-  const lines = normalized.series
-    ? [['', ...normalized.series].join('\t'), ...normalized.items.map(item => {
-      const row = answerChartSeriesRow(normalized, item);
-      return [row.label, ...row.values].join('\t');
-    })]
-    : normalized.type === 'kpi' ? normalized.items.map((item) => `${item.label}\t${answerChartValue(item.value, item.unit, locale)}`)
-      : normalized.type === 'gantt' ? normalized.items.map(item => `${item.label}\t${answerChartDate(item.start, locale)} – ${answerChartDate(item.date, locale)}`)
-      : ['timeline', 'milestone'].includes(normalized.type) ? normalized.items.map((item) => `${answerChartDate(item.date, locale)}\t${item.label}`)
-        : normalized.items.map((item) => `${item.label}\t${answerChartValue(item.value, unit, locale)}`);
-  return [normalized.title, ...lines].join('\n');
+  const data = answerChartRows(spec);
+  if (!data) return '';
+  return [data.title, ...[...(data.header ? [data.header] : []), ...data.rows].map((row) => row.join('\t'))].join('\n');
 }

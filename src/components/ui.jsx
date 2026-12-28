@@ -196,10 +196,7 @@ export const HEPT_PATHS = [
 export const HEPT_CONTOUR_VARIANTS = Object.freeze({
   masthead: { viewBox: '0 96 125 70', aspect: 'xMinYMid slice', tones: [0, 1, 2, 3, 4] },
   // Kenar çubuğunun sol alt köşesindeki özgün amblem: tam yedigen, dönmeden durur.
-  sidebar: { viewBox: '-147.15 5.9 266.39 264.03', aspect: 'xMidYMid meet', tones: [0, 1, 2, 3, 4] },
-  // Bilgin karşılama ekranı: yedigenin sol alt köşesinin kesiti, panel başlığının
-  // altından sağ kenara girer; yalnız boş (karşılama) durumunda görünür.
-  assistant: { viewBox: '-150 120 150 155', aspect: 'xMaxYMin meet', tones: [0, 1, 2, 3, 4] }
+  sidebar: { viewBox: '-147.15 5.9 266.39 264.03', aspect: 'xMidYMid meet', tones: [0, 1, 2, 3, 4] }
 });
 
 export function HeptagonContour({ variant = 'masthead', className = '' }) {

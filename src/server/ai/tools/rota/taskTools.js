@@ -9,6 +9,8 @@ import { invalidArguments, TOOL_ERROR_CODES, ToolError } from '../toolErrors.js'
 import { describeTaskScope, projectAccess } from './rotaScope.js';
 import { readTaskDetail, readTaskFacts, readTaskNotes, readWbsSelector, TASK_NOTE_CHARS, TEAM_ROSTER_LIMIT } from './rotaToolStore.js';
 import { buildCardPopulation, cardAssignmentsFor } from './cardPopulation.js';
+import { suffixedText } from '../toolResultText.js';
+import { orderRows } from './rowOrder.js';
 import {
   accessExplanation,
   CURSOR_PROPERTY,
@@ -224,11 +226,33 @@ function projectEntity(scope, filters, projects) {
 
 /* ── rota_task_search ─────────────────────────────────────── */
 
+/** Görev satırlarının aracın kendi sıraları dışında sıralanabildiği ölçüler. */
+const taskOrders = (today) => ({
+  'task.targetFinish': (fact) => fact.targetFinish || null,
+  'task.plannedStart': (fact) => fact.plannedStart || null,
+  'task.plannedFinish': (fact) => fact.plannedFinish || null,
+  'task.actualStart': (fact) => fact.actualStart || null,
+  'task.actualFinish': (fact) => fact.actualFinish || null,
+  'task.progressPercent': (fact) => fact.progress ?? null,
+  'task.createdAt': (fact) => fact.createdAt || null,
+  'task.updatedAt': (fact) => fact.updatedAt || null,
+  'task.overdueDays': (fact) => (isOverdue(fact, today) ? overdueDays(fact, today) : null)
+});
+
+/** Grup satırlarının sıralanabildiği ölçüler. */
+const GROUP_ORDERS = Object.freeze({
+  'tasks.total': (group) => group.count,
+  'tasks.open': (group) => group.open,
+  'tasks.overdue': (group) => group.overdue,
+  'tasks.done': (group) => group.done
+});
+
 const taskSearch = {
   name: 'rota_task_search',
   version: 1,
   topic: 'tasks',
   evidenceKind: 'task-list',
+  rowOrders: Object.keys(taskOrders(null)),
   authorization: 'Görev görünürlüğü (anlık görüntüyle aynı): FULL/READ projede bütün görevler, kısmi projede yalnızca yetkili görevler.',
   description: 'Kullanıcının görmeye yetkili olduğu görevleri süzgeçlerle arar. Tek olgu okumasından sıralı ve sayfalı liste ile süzgece uyan KESİN toplam sayıyı döndürür. Sayı sorularında totalCount kullanın; liste yalnızca bir sayfadır.',
   parameters: {
@@ -255,11 +279,14 @@ const taskSearch = {
     const { scope } = await call.authorization();
     // Sorumlu izdüşümü bütün nüfus için değil, yalnızca dönen sayfa için okunur.
     const { facts, projects, assignees } = await loadFilteredFacts(call, scope, filters);
-    const sorted = sortFacts(facts, sort, call.today);
+    const ordering = orderRows(sortFacts(facts, sort, call.today), { limit, order: args.cursor ? null : call.rowOrder, values: taskOrders(call.today) });
+    const sorted = ordering.rows;
     // Sıralı kimlikler nüfus ve sıra kaymasını yakalar; sorumlu izdüşümü yalnız sayfaya uygulanır.
     const anchor = sorted.map((fact) => fact.id);
     const { page, offset, nextCursor } = paginate('rota_task_search', { filters, sort }, sorted, { limit, cursor: args.cursor ?? null, anchor });
     const pageFacts = page;
+    const titles = call.labelAliases && sorted.map(fact => ({ id: fact.id, title: dataText(fact.title, 160) }));
+    if (titles) distinguishLabels(titles, 'title', 'id', call.labelAliases, 'task', 160);
     const pageAssignees = filters.assignee === 'person' || !pageFacts.length ? assignees
       : (await call.sql((executor) => readTaskFacts(executor, scope, {
         taskIds: pageFacts.map((fact) => fact.id), withAssignees: true, maxRows: pageFacts.length
@@ -271,7 +298,8 @@ const taskSearch = {
     // anlık görüntü değildir: sayım tam kabul edilmez (yeni okuma bütçesi açılmaz; metni dönmeyen satır okunmuş not sayılmaz).
     const staleNotes = filters.hasDescription && withNotes && pageFacts.some((fact) => !notes.get(fact.id)?.text?.trim());
     const exactTotal = staleNotes ? null : sorted.length;
-    const stableNextCursor = nextCursor;
+    // İmleç aracın kendi sırasına bağlıdır; istekten kurulan sıranın sonraki sayfası okunmaz.
+    const stableNextCursor = ordering.order ? null : nextCursor;
     const descriptor = searchedScope(scope, filters.projectId);
     // Metinle ad çözümü: yalnızca TEK KESİN başlık eşleşmesi görevi çözer. Tek
     // kısmi eşleşme ya da birden çok aday kimlik değildir; sunucu, sayfa
@@ -304,13 +332,15 @@ const taskSearch = {
     const cardAssignments = cardAssignmentsFor(pageFacts, pageAssignees);
     return {
       cardAssignments,
-      ...(rankSort && offset === 0 && next ? { rankingBoundary: {
+      ...(ordering.order ? { rowOrder: ordering.order, ...ordering.boundary(page, 'tasks') } : {}),
+      ...(!ordering.order && rankSort && offset === 0 && next ? { rankingBoundary: {
         collection: 'tasks', metric: `task.${rankSort[0]}`, order: rankSort[1], returnedCount: page.length, nextValue
       } } : {}),
       data: {
         ...(filters.projectId ? { project: projectRef(projects.get(filters.projectId), filters.projectId) } : {}),
-        tasks: pageFacts.map((fact) => ({
+        tasks: pageFacts.map((fact, index) => ({
           ...taskItem(fact, { projects: pageProjects, assignees: pageAssignees, today: call.today }),
+          ...(titles ? { title: titles[offset + index].title } : {}),
           // Depoda kod noktası sınırı uygulanır; temizleme, çift birimli Unicode karakterlerini yeniden kesmez.
           ...(withNotes ? { description: notes.has(fact.id) ? dataText(notes.get(fact.id).text, TASK_NOTE_CHARS * 2) : null, ...(notes.get(fact.id)?.clipped ? { descriptionClipped: true } : {}) } : {}),
           ...(needle ? { exactTitleMatch: foldText(fact.title).trim() === needle } : {})
@@ -323,7 +353,8 @@ const taskSearch = {
           ...(titleResolution === 'ambiguous' ? { guidance: 'Arama metni tek bir görevi belirlemiyor. Ayrıntı gerekiyorsa {"kind":"clarification","evidence":"<kanıt>"} ile kullanıcıya sorun; adayları sunucu gösterir. Tahmin etmeyin.' } : {}),
           ...(titleResolution === 'partial' ? { guidance: 'Arama metni yalnızca bir görevin adına kısmen uyuyor; görev kesin olarak belirlenmedi. Ayrıntısı gerekiyorsa {"kind":"clarification","evidence":"<kanıt>"} ile kullanıcıdan onay isteyin.' } : {})
         } : {}),
-        sort,
+        // Sıra istekten kurulduysa aracın sıra adı satırları tanımlamaz.
+        ...(ordering.order ? {} : { sort }),
         filters
       },
       scope: descriptor,
@@ -486,7 +517,7 @@ const ORGANIZATION_UNKNOWN = Object.freeze({ department: ['no_unit', 'Bölümü 
 /** Örgütsel kimlik anahtarının parçası: dizindeki ad aynen (yalnızca Unicode NFC); büyük/küçük harf ve aksan ayrımı korunur. */
 const organizationKeyPart = (name) => (name ? String(name).normalize('NFC') : '');
 
-function deadlineBucket(fact, today) {
+export function deadlineBucket(fact, today) {
   if (fact.status === 'done') return ['done', 'Tamamlandı'];
   if (isOverdue(fact, today)) return ['overdue', 'Gecikmiş'];
   if (!fact.targetFinish) return ['no_target_finish', 'Termini yok'];
@@ -542,11 +573,49 @@ function groupKeys(fact, groupBy, { projects, assignees, today, teamOnly = false
 
 const { hasDescription: _hasDescription, ...ANALYTICS_FILTER_PROPERTIES } = FILTER_PROPERTIES;
 
+// Ad yalnız sunumdur. Aynı etiketli satırlar yetkili anahtar sırasıyla ayrılır, anahtar açıklanmaz.
+export function distinguishLabels(values, label, key, aliases = new Map(), kind = key, limit = 120) {
+  const rows = [...values];
+  // Portföy kodu ayrı taşır, görev grubu aynı kodu doğrudan etikette taşır.
+  const prefix = row => kind === 'project' && row.code ? `${row.code} · ` : '';
+  const name = (row, value = row[label]) => (prefix(row) + value).normalize('NFC').replace(/\s+/gu, ' ').trim();
+  const counts = new Map();
+  for (const row of rows) counts.set(name(row), (counts.get(name(row)) || 0) + 1);
+  const identity = row => String(row[key]).replace(/^sicil:/, '');
+  // Önceki bölümde sunulan etiket başka kimliğin gerçek adı olsa da sahibini değiştiremez.
+  const scope = aliases.get(kind) || { owners: new Map(), numbers: new Map(), next: 0 };
+  const { owners, numbers } = scope;
+  const matches = rows.filter(row => {
+    const raw = name(row);
+    const id = identity(row);
+    if (numbers.has(id) || (owners.has(raw) ? owners.get(raw) !== id : counts.get(raw) > 1)) return true;
+    owners.set(raw, id);
+    return false;
+  });
+  for (const row of matches.sort((a, b) => identity(a).localeCompare(identity(b)))) {
+    const id = identity(row);
+    let index = numbers.get(id) || ++scope.next;
+    const room = limit - prefix(row).length;
+    let alias = suffixedText(row[label], ' · ' + index, room);
+    let normalized = name(row, alias);
+    while (owners.has(normalized) ? owners.get(normalized) !== id : counts.has(normalized)) {
+      index = ++scope.next;
+      alias = suffixedText(row[label], ' · ' + index, room);
+      normalized = name(row, alias);
+    }
+    numbers.set(id, index);
+    owners.set(normalized, id);
+    row[label] = alias;
+  }
+  aliases.set(kind, scope);
+}
+
 const taskAnalytics = {
   name: 'rota_task_analytics',
   version: 1,
   topic: 'tasks',
   evidenceKind: 'task-analytics',
+  rowOrders: Object.keys(GROUP_ORDERS),
   authorization: 'rota_task_search ile aynı görünürlük; toplamlar yalnızca görünür görevler üzerindedir.',
   description: 'Yetkili görevler üzerinde BELİRLENİMCİ toplamlar: durum dağılımı, gecikmiş/yaklaşan termin sayıları, gecikme yaşlandırması, saat ve bütçe kapsaması ve istenirse bir boyuta göre gruplama. Sayı, oran ve dağılım sorularında bu aracı kullanın; sayıları kendiniz hesaplamayın.',
   parameters: {
@@ -586,6 +655,7 @@ const taskAnalytics = {
     const context = { projects, assignees, today: call.today, teamOnly: filters.assignee === 'team' };
     let groups = null;
     let groupCount = 0;
+    let groupOrder = {};
     // ICE-2: her grup sayısının katkıda bulunan olguları sayının arttığı satırda toplanır (yalnızca canlı kart için).
     const members = new Map();
     const memberOf = (group, metric, fact) => {
@@ -603,8 +673,7 @@ const taskAnalytics = {
         row.count += 1; row.open += 1;
         memberOf(row, 'count', fact); memberOf(row, 'open', fact);
       }
-      groups = rows.map(({ from: _from, to: _to, ...row }) => row);
-      groupMembers = rows.map((row) => members.get(row) || {});
+      groups = rows;
       groupCount = groups.length;
     } else if (buckets) {
       const byKey = new Map(buckets.map((bucket) => [bucket.key, { key: bucket.key, label: bucketLabel(bucket, seriesBucket, 'tr'), count: 0, open: 0, overdue: 0, done: 0,
@@ -620,7 +689,6 @@ const taskAnalytics = {
         if (isOverdue(fact, call.today)) { group.overdue += 1; memberOf(group, 'overdue', fact); }
       }
       groups = [...byKey.values()];
-      groupMembers = groups.map((group) => members.get(group) || {});
       groupCount = groups.length;
     } else if (groupBy) {
       const byKey = new Map();
@@ -655,41 +723,42 @@ const taskAnalytics = {
           }
         }
       }
-      if (ORGANIZATION_GROUP_BY.includes(groupBy)) {
-        const counts = new Map();
-        for (const group of byKey.values()) counts.set(group.label, (counts.get(group.label) || 0) + 1);
-        const ambiguous = [...byKey.values()].filter((group) => counts.get(group.label) > 1).sort((a, b) => a.key.localeCompare(b.key));
-        const used = new Set([...byKey.values()].filter((group) => counts.get(group.label) === 1).map((group) => group.label));
-        for (const group of ambiguous) {
-          const base = dataText(group.label, 140);
-          let suffix = 1;
-          while (suffix <= byKey.size && used.has(`${base} · ${suffix}`)) suffix += 1;
-          group.label = `${base} · ${suffix}`;
-          used.add(group.label);
+      const other = byKey.size > limit ? { key: 'other', label: `Diğer ${byKey.size - limit + 1} grup` } : null;
+      if (ORGANIZATION_GROUP_BY.includes(groupBy) || (groupBy === 'assignee' && (call.rowOrder || call.labelAliases)) || groupBy === 'project') {
+        const aliases = call.labelAliases || new Map();
+        if (groupBy === 'project' && !call.rowOrder && other) {
+          distinguishLabels([other], 'label', 'key', aliases, groupBy, 160);
         }
+        distinguishLabels(byKey.values(), 'label', 'key', aliases, groupBy, 160);
       }
-      const ordered = [...byKey.values()].sort((left, right) => (groupBy === 'target_month'
+      const ordering = orderRows([...byKey.values()].sort((left, right) => (groupBy === 'target_month'
         ? left.key.localeCompare(right.key)
-        : right.count - left.count || left.label.localeCompare(right.label, 'tr')));
+        : right.count - left.count || left.label.localeCompare(right.label, 'tr'))), { limit, order: call.rowOrder, values: GROUP_ORDERS });
+      const ordered = ordering.rows;
       groupCount = ordered.length;
       // Aşama G: örgütsel gruplar örtüşebilir (bir görev farklı birimlerde ayrı sayılır): sınırı aşan gruplar toplanmış bir "diğer"
       // satırına katılmaz (örtüşen sayıların toplamı yanlıştır). Kesiklik `groupCount`, `complete` ve `truncated` ile bildirilir.
-      const overlapping = ORGANIZATION_GROUP_BY.includes(groupBy);
-      const visibleGroupLimit = ordered.length > limit && !overlapping ? Math.max(0, limit - 1) : limit;
+      // Sıralama isteğinin satırları da toplanmaz: “diğer” satırı bir kayıt değildir ve sıraya girmez.
+      const separate = groupBy === 'assignee' || ORGANIZATION_GROUP_BY.includes(groupBy) || ordering.order !== null;
+      const visibleGroupLimit = other && !separate ? Math.max(0, limit - 1) : limit;
       groups = ordered.slice(0, visibleGroupLimit);
       groupMembers = groups.map((group) => members.get(group) || {});
-      if (ordered.length > visibleGroupLimit && !overlapping) {
+      if (ordering.order && !(teamOrganization && roster?.truncated)) groupOrder = { rowOrder: ordering.order, ...ordering.boundary(groups, 'groups') };
+      if (other && !separate) {
         const rest = ordered.slice(visibleGroupLimit).reduce((sum, group) => ({
           count: sum.count + group.count, open: sum.open + group.open, overdue: sum.overdue + group.overdue, done: sum.done + group.done
         }), { count: 0, open: 0, overdue: 0, done: 0 });
-        groups.push({ key: 'other', label: `Diğer ${ordered.length - visibleGroupLimit} grup`, ...rest });
-        // Sorumlu gruplarının “diğer” satırı atama sayısıdır. Yalnızca ayrık grupların görevleri birleştirilir.
+        groups.push({ ...other, ...rest });
         const restMembers = {};
-        if (groupBy !== 'assignee') {
-          for (const group of ordered.slice(visibleGroupLimit)) for (const [metric, list] of Object.entries(members.get(group) || {})) (restMembers[metric] ||= []).push(...list);
-        }
+        for (const group of ordered.slice(visibleGroupLimit)) for (const [metric, list] of Object.entries(members.get(group) || {})) (restMembers[metric] ||= []).push(...list);
         groupMembers.push(restMembers);
       }
+    }
+    if (buckets || groupBy === 'due_horizon') {
+      const ordering = orderRows(groups, { order: call.rowOrder, values: GROUP_ORDERS });
+      if (ordering.order) groupOrder = { rowOrder: ordering.order };
+      groupMembers = ordering.rows.map(group => members.get(group) || {});
+      groups = ordering.rows.map(({ from: _from, to: _to, ...group }) => group);
     }
     const groupsTruncated = Boolean(groupBy && groupBy !== 'due_horizon' && groupCount > limit || teamOrganization && roster?.truncated);
     const totalMembers = {};
@@ -707,12 +776,13 @@ const taskAnalytics = {
     });
     return {
       ...(cardPopulation ? { cardPopulation } : {}),
+      ...groupOrder,
       data: {
         totals,
         filters,
         overdueAging: aging,
         hours,
-        ...(groups ? { groupBy, groups, groupCount } : {}),
+        ...(groups ? { groupBy, groups, groupCount: teamOrganization && roster?.truncated ? null : groupCount } : {}),
         ...(buckets ? { series: { bucket: seriesBucket, dateField: filters.dateField, dateFrom: filters.dateFrom, dateTo: filters.dateTo } } : {}),
         // Geçmiş dönem okumasının tamlığı: tarihi kayıtlı olmayan tamamlanmış görevler hiçbir döneme yerleştirilemez.
         ...(historyBasis ? { history: { basis: 'actualFinish', undatedDone } } : {}),

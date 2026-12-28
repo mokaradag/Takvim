@@ -1,8 +1,9 @@
 'use client';
 import { useDataModeTransition } from './DataModeContext.jsx';
 import { ScheduleRequestsView } from '../../features/schedule-change/ScheduleRequestsView.jsx';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
+import { AssistantMark } from '../AssistantMark.jsx';
 import { Icons } from '../icons';
 import { HeptagonContour } from '../ui';
 import { PeopleDirectoryProvider } from '../PeopleDirectoryContext.jsx';
@@ -47,14 +48,17 @@ import { TWEAK_DEFAULTS } from '../../lib/tweaks-defaults';
 import { TaskOrganizationFilterProvider } from '../../features/tasks/TaskOrganizationFilterContext.jsx';
 import { AppLogo } from './AppLogo';
 import { CompanyLogo, useCompanyLogo } from './CompanyLogo.jsx';
-import { hasBlockingModal } from '../../hooks/useModalFocusTrap.js';
+import { PopoversSuspended, hasBlockingModal } from '../../hooks/useModalFocusTrap.js';
 import { CommandPalette } from './CommandPalette';
 import { DataRefreshControl } from './DataRefreshControl';
+import { ASSISTANT_PAGE_ONLY_QUERY, resolveAssistantPlace } from './assistantPlace.js';
 import {
+  ASSISTANT_PAGE_META,
   EXECUTIVE_REPORT_VIEW,
   GLOBAL_NAV_IDS,
   PAGE_META,
   PLAN_NAV_ID,
+  accountNavigationItems,
   canOpenView,
   consumeReminderNavigation,
   contentClassName,
@@ -96,7 +100,15 @@ const STUDIO_RUN = Object.freeze({
   failed: { label: 'Rapor oluşturulamadı', className: 'is-failed', Icon: Icons.Alert }
 });
 
-const AssistantShell = dynamic(() => import('./AssistantShell.jsx'), { ssr: false });
+/* Düğmenin yeri paketi inerken de ayrılır; arama alanı sonradan daralmaz. */
+const AssistantShell = dynamic(() => import('./AssistantShell.jsx'), {
+  ssr: false,
+  loading: ({ error, retry }) => error ? <button type="button" className="assistant-launcher" onClick={retry}>Bilgin’i yeniden yükle</button> : (
+    <span className="assistant-launcher" aria-hidden="true">
+      <AssistantMark /><span className="assistant-launcher-label">Bilgin</span>
+    </span>
+  )
+});
 
 export default function AppShell() {
   const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
@@ -127,19 +139,56 @@ export default function AppShell() {
   usePresenceHeartbeat(String(session?.dataMode || '').toLowerCase() === 'actual');
   const { openTask, closeTask, confirmTaskLeave } = useTaskActions();
   const signOutState = useSignOut();
-  const [assistant] = useState(() => ({ enabled: assistantEnabledInDocument() }));
-  const [assistantActions, setAssistantActions] = useState({ enabled: false });
-  // Komut paletinin öğe listesi bu geri çağrının kimliğine bakar; her çizimde yenisi üretilmez.
-  const openAssistantPanel = useCallback(async () => {
-    if (!confirmTaskLeave()) return;
-    const result = await closeTask({ keepOnFailure: true });
-    if (result?.ok === false) return;
-    assistantActions.openPanel?.();
-  }, [closeTask, confirmTaskLeave, assistantActions]);
-  const [sidebarPreference, setSidebarPreference] = useState(readSidebarPreference);
   const [sidebarKeyboardOpen, setSidebarKeyboardOpen] = useState(false);
+  // Hesap menüsü kenar çubuğunun dışında çizilir; açıkken odak çıksa da çubuk daralmaz.
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  // Bilgin açıkken çalışılan sayfa yerinde kalır: tam sayfada gizlenir, dokta yanında durur.
+  const [assistantEnabled] = useState(assistantEnabledInDocument);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [notificationDetail, setNotificationDetail] = useState(false);
+  const [assistantRequest, setAssistantRequest] = useState({ id: 0, draft: '' });
+  const [assistantHost, setAssistantHost] = useState(null);
+  // Başka bir kullanıcı oturumu devralırsa Bilgin kapalı başlar; önceki kullanıcının sorusu taşınmaz.
+  const assistantUser = JSON.stringify([session?.dataMode, session?.sessionId, session?.sicil, currentUser?.id, currentUser?.employeeNo]);
+  const [assistantLoaded, setAssistantLoaded] = useState(false);
+  const openIntent = useRef(0);
+  useLayoutEffect(() => () => { openIntent.current += 1; }, [assistantUser, signOutState.signingOut]);
+  const [assistantOwner, setAssistantOwner] = useState(assistantUser);
+  if (assistantOwner !== assistantUser) {
+    setAssistantOwner(assistantUser);
+    setAssistantOpen(false);
+    setAssistantRequest({ id: 0, draft: '' });
+  }
+  const dockable = !useMediaQuery(ASSISTANT_PAGE_ONLY_QUERY);
+  const docks = dockable && resolveAssistantPlace(t.assistantPlace) === 'yan';
+  const assistantDocked = assistantOpen && docks;
+  const assistantPage = assistantOpen && !docks;
+  // Komut paletinin öğe listesi bu geri çağrının kimliğine bakar; her çizimde yenisi üretilmez.
+  const openAssistant = useCallback(async (draft = '', signal) => {
+    if (!assistantLoaded || signOutState.signingOut || (draft && assistantRequest.draft)) return false;
+    const intent = ++openIntent.current;
+    try {
+      const result = await closeTask({ keepOnFailure: true, isCurrent: () => !signal?.aborted && intent === openIntent.current });
+      if (result?.ok === false || signal?.aborted || intent !== openIntent.current) return false;
+    } catch { return false; }
+    // Palet ve onun odak tuzağı Bilgin ile aynı çizimde yerini bırakır.
+    if (signal) setCmdOpen(false);
+    setAssistantOpen(true);
+    setAssistantRequest((current) => ({ id: current.id + 1, draft: current.draft || draft, fromPalette: Boolean(signal) }));
+    setSidebarKeyboardOpen(false);
+    return true;
+  }, [assistantLoaded, assistantRequest.draft, signOutState.signingOut, closeTask]);
+  const resumeWorkspace = assistantDocked && assistantRequest.fromPalette && !cmdOpen
+    ? () => setAssistantRequest(current => ({ ...current, fromPalette: false })) : undefined;
+  const changeAssistantOpen = useCallback((open) => { if (open) openAssistant(); else { openIntent.current += 1; setAssistantOpen(false); } }, [openAssistant]);
+  const changeAssistantPage = useCallback((page) => setTweak('assistantPlace', page ? 'sayfa' : 'yan'), [setTweak]);
+  const takeAssistantDraft = useCallback(() => setAssistantRequest((current) => ({ ...current, draft: '' })), []);
+  const [sidebarPreference, setSidebarPreference] = useState(readSidebarPreference);
   const compactMenuRef = useRef(null);
   const workspacePickerRef = useRef(null);
+  // Portalda açılan proje seçicisi kenar çubuğunundur; React ağacında onun altında duran Bilgin ve hesap menüsü değildir.
+  const sidebarOwns = ({ currentTarget, target }) => currentTarget.contains(target) || Boolean(workspacePickerRef.current?.contains(target));
   const compactMenuLabel = sidebarKeyboardOpen ? 'Kenar çubuğunu daralt' : 'Kenar çubuğunu genişlet';
   const narrowSidebar = useMediaQuery(COMPACT_SIDEBAR_QUERY);
   const logoInSidebar = useMediaQuery(SIDEBAR_LOGO_QUERY);
@@ -162,7 +211,8 @@ export default function AppShell() {
   // Açık listedeki görev sırası; görev penceresinin önceki / sonraki düğmeleri okur.
   const [taskSequence] = useState(createTaskSequence);
   const wideScreen = useMediaQuery(SPLIT_WINDOW_QUERY);
-  const windowPlace = { plan: isPlanView(view), wide: wideScreen };
+  // Bilgin'in dokuyla bölünmüş pencere aynı yeri ister: dok açıkken görev yan sayfada açılır.
+  const windowPlace = { plan: isPlanView(view) && !assistantPage, wide: wideScreen && !assistantDocked };
   const taskDocked = Boolean(selectedTask) && taskWindowLayout(t.taskWindow, { ...windowPlace, creating: Boolean(creationDraft) }) === 'bolunmus';
   const navigate = useCallback((nextView, intent = null) => {
     // Bölünmüş pencere yalnızca Plan'da durur; başka sayfaya geçerken kapanır.
@@ -170,16 +220,20 @@ export default function AppShell() {
       if (!confirmTaskLeave()) return;
       void closeTask();
     }
+    openIntent.current += 1;
+    if (!docks) setAssistantOpen(false);
     setViewIntent(intent);
     setView(nextView);
     if (isPlanView(nextView)) setPlanView(nextView);
     if (narrowSidebar) setSidebarKeyboardOpen(false);
-  }, [closeTask, confirmTaskLeave, narrowSidebar, taskDocked]);
-  const [cmdOpen, setCmdOpen] = useState(false);
+  }, [docks, closeTask, confirmTaskLeave, narrowSidebar, taskDocked]);
+  const pageHeading = useRef(null);
   const commandOpener = useRef(null);
   const openCommands = useCallback(() => {
     const active = document.activeElement;
-    if (!active?.closest('.cmd-panel')) commandOpener.current = active === document.body ? document.querySelector('.cmd-trigger') : active;
+    const source = active?.closest?.('[data-hover-trigger]')?.getAttribute('data-hover-trigger');
+    if (!active?.closest('.cmd-panel')) commandOpener.current = (source && document.getElementById(source))
+      || (active === document.body ? document.querySelector('.cmd-trigger') : active);
     setCmdOpen(true);
   }, []);
   const showArchivedProjects = Boolean(t.showArchivedProjects);
@@ -213,6 +267,8 @@ export default function AppShell() {
     enabled: t.dailyBrief && !welcome.open && !reminderNavigation(window.location.search)
   });
   const stageOpen = welcome.open || Boolean(brief);
+  // Karşılama ve günün özeti bütün kabuğu kaldırır; dönüşte Bilgin kendiliğinden açılmaz.
+  useEffect(() => { if (stageOpen || signOutState.signingOut) { openIntent.current += 1; setAssistantOpen(false); setCmdOpen(false); } }, [stageOpen, signOutState.signingOut]);
 
   const openingReminder = useRef(false);
   useEffect(() => {
@@ -313,8 +369,9 @@ export default function AppShell() {
   // arka planda bağlı kalır. Yetki kaybında hemen kaldırılır.
   const [studioRun, setStudioRun] = useState(null);
   const [studioRetained, setStudioRetained] = useState(false);
-  const studioOpen = view === EXECUTIVE_REPORT_VIEW;
-  const studioMounted = access[EXECUTIVE_REPORT_VIEW] && (studioOpen || studioRun !== null || studioRetained);
+  const studioView = view === EXECUTIVE_REPORT_VIEW;
+  const studioOpen = studioView && !assistantPage;
+  const studioMounted = access[EXECUTIVE_REPORT_VIEW] && (studioView || studioRun !== null || studioRetained);
   const [studioAnnouncement, setStudioAnnouncement] = useState('');
   const previousStudioRun = useRef(studioRun);
   useEffect(() => {
@@ -351,16 +408,16 @@ export default function AppShell() {
           hiddenColumns={t.hiddenTaskColumns}
           onHiddenColumnsChange={(value) => setTweak('hiddenTaskColumns', value)}
           newTask={newTask}
-          compact={taskDocked}
+          compact={taskDocked || assistantDocked}
           sequence={taskSequence}
         />
       );
       case 'wbs': return <ProjectWorkspaceView key="wbs" {...projectList} onNavigate={navigate} />;
       case 'yapi': return <ProjectWorkspaceView key="yapi" tree view={t.planView} onViewChange={(view) => setTweak('planView', view)} nodeId={viewIntent?.nodeId} {...projectList} onNavigate={navigate} />;
-      case 'takvim': return <CalendarView monthRef={calendarMonth} t={t} setTweak={setTweak} />;
+      case 'takvim': return <CalendarView suspended={assistantPage} monthRef={calendarMonth} t={t} setTweak={setTweak} />;
       case 'gantt': return (
         <WorkspaceGanttView
-          compact={taskDocked}
+          compact={taskDocked || assistantDocked}
           view={t.planView}
           onViewChange={(view) => setTweak('planView', view)}
           tablePreference={t.ganttColumns}
@@ -398,12 +455,13 @@ export default function AppShell() {
     }
   };
 
-  const meta = PAGE_META[view] || PAGE_META.ozet;
+  const meta = assistantPage ? ASSISTANT_PAGE_META : PAGE_META[view] || PAGE_META.ozet;
   const workspaceKey = `${workspaceMode}:${selectedProjectId || 'all'}`;
   // Genel (proje kapsamı olmayan) sayfalarda proje künyesi ve dışa aktarma
   // GÖSTERİLMEZ: Sistem Yönetimi bütün sisteme aittir, seçili projeye değil.
   const globalPage = GLOBAL_NAV_IDS.has(view);
-  const projectContextVisible = selectedProject && !globalPage;
+  const projectPage = !globalPage && !assistantPage;
+  const projectContextVisible = selectedProject && projectPage;
 
   const topbarRef = useRef(null);
   useEffect(() => {
@@ -457,27 +515,28 @@ export default function AppShell() {
   return (
     <TaskOrganizationFilterProvider assigneeId={view === 'veri' ? viewIntent?.assigneeId : undefined}>
     {stage}
-    {(!stage || studioMounted) && (
-    <div className={`app sidebar-is-${sidebarPinned ? 'pinned' : 'unpinned'} sidebar-is-${sidebarCollapsed ? 'collapsed' : 'expanded'}${narrowSidebar ? ' sidebar-is-mobile' : ''}`} data-view={view} hidden={Boolean(stage)}>
+    {(!stage || studioMounted || assistantLoaded) && (
+    <div className={`app sidebar-is-${sidebarPinned ? 'pinned' : 'unpinned'} sidebar-is-${sidebarCollapsed ? 'collapsed' : 'expanded'}${narrowSidebar ? ' sidebar-is-mobile' : ''}`} data-view={view} data-assistant={assistantPage ? 'sayfa' : assistantDocked ? 'yan' : undefined} hidden={Boolean(stage)}>
       {/* Kişi dizini bağlamı DOM düğümü üretmez: ızgara çocukları değişmez. */}
       <PeopleDirectoryProvider people={directoryPeople}>
-      {!stage && (
+      {(!stage || assistantLoaded) && (
       <aside
         className="sidebar"
-        data-keyboard-open={sidebarKeyboardOpen}
+        hidden={Boolean(stage) || (narrowSidebar && assistantPage)}
+        data-keyboard-open={sidebarKeyboardOpen || (accountMenuOpen && !narrowSidebar)}
         onFocusCapture={(event) => {
-          if (!narrowSidebar && event.target.matches(':focus-visible')) setSidebarKeyboardOpen(true);
+          if (!narrowSidebar && sidebarOwns(event) && event.target.matches(':focus-visible')) setSidebarKeyboardOpen(true);
         }}
-        onKeyDownCapture={() => { if (!narrowSidebar) setSidebarKeyboardOpen(true); }}
+        onKeyDownCapture={(event) => { if (!narrowSidebar && sidebarOwns(event)) setSidebarKeyboardOpen(true); }}
         onKeyDown={(event) => {
-          if (!narrowSidebar || !sidebarKeyboardOpen || event.key !== 'Escape' || event.defaultPrevented) return;
+          if (!sidebarOwns(event) || accountMenuOpen || !narrowSidebar || !sidebarKeyboardOpen || event.key !== 'Escape' || event.defaultPrevented) return;
           event.preventDefault();
           compactMenuRef.current?.focus();
           setSidebarKeyboardOpen(false);
         }}
         onBlurCapture={(event) => {
           const next = event.relatedTarget;
-          if (event.currentTarget.contains(next) || workspacePickerRef.current?.contains(next)) return;
+          if (next?.closest?.('[aria-label="Hesap menüsü"]') || event.currentTarget.contains(next) || workspacePickerRef.current?.contains(next)) return;
           setSidebarKeyboardOpen(false);
         }}
       >
@@ -505,37 +564,66 @@ export default function AppShell() {
         </div>
         {/* Dar ekranda kurum logosu üst çubuktan açılan gezinme menüsüne taşınır. */}
         {logoInSidebar && <CompanyLogo className="sidebar-company-logo" {...companyLogo} />}
-        <div className="sidebar-workspace-context col">
-          <SearchableSelect
-            value={selectedProjectId || ''}
-            options={workspaceProjectOptions}
-            onChange={(projectId) => selectWorkspace(projectId || null)}
-            placeholder="Portföy veya proje seçin"
-            searchPlaceholder="Proje kodu, adı veya türüyle ara"
-            ariaLabel="Portföy veya proje çalışma alanı seç"
-            popoverRef={workspacePickerRef}
-            maxVisible={70}
-            compact
-            allowClear
-            clearLabel="Portföye dön (tüm projeler)"
-            style={{ width: '100%', fontSize: 12.5 }}
-          />
-          {/* Proje çalışma alanından portföye tek tıkla dönüş. */}
-          {workspaceMode === 'project' && (
-            <button type="button" className="btn ghost sm workspace-back-btn" onClick={() => selectWorkspace(null)}>
-              <Icons.ArrowLeft size={12} /> Portföye dön
-            </button>
-          )}
-          <div className="muted sidebar-workspace-meta">
-            {workspaceMode === 'project' ? `${tasks.length} görev · ${wbs.length} dağılım düğümü` : `${projects.length} proje · ${tasks.length} görev`}
+        <PopoversSuspended.Provider value={Boolean(stage || cmdOpen || (narrowSidebar && assistantPage))}>
+          <div className="sidebar-workspace-context col">
+            <SearchableSelect
+              value={selectedProjectId || ''}
+              options={workspaceProjectOptions}
+              onChange={(projectId) => selectWorkspace(projectId || null)}
+              placeholder="Portföy veya proje seçin"
+              searchPlaceholder="Proje kodu, adı veya türüyle ara"
+              ariaLabel="Portföy veya proje çalışma alanı seç"
+              popoverRef={workspacePickerRef}
+              maxVisible={70}
+              compact
+              allowClear
+              clearLabel="Portföye dön (tüm projeler)"
+              style={{ width: '100%', fontSize: 12.5 }}
+            />
+            {/* Proje çalışma alanından portföye tek tıkla dönüş. */}
+            {workspaceMode === 'project' && (
+              <button type="button" className="btn ghost sm workspace-back-btn" onClick={() => selectWorkspace(null)}>
+                <Icons.ArrowLeft size={12} /> Portföye dön
+              </button>
+            )}
+            <div className="muted sidebar-workspace-meta">
+              {workspaceMode === 'project' ? `${tasks.length} görev · ${wbs.length} dağılım düğümü` : `${projects.length} proje · ${tasks.length} görev`}
+            </div>
           </div>
+        </PopoversSuspended.Provider>
+        {/* Arama yerel ve anlıktır; Bilgin'e soru sormak ayrı düğmedir. */}
+        <div className="sidebar-ask">
+          <button type="button" className="cmd-trigger" aria-label="Ara veya komut çalıştır (Ctrl K)" title="Ara veya komut çalıştır (Ctrl K)" onClick={() => { if (!hasBlockingModal()) openCommands(); }}>
+            <Icons.Search size={14} />
+            <span className="cmd-trigger-label">{assistantEnabled ? 'Ara' : 'Ara veya komut çalıştır'}</span>
+            <span className="kbd" aria-hidden="true">Ctrl K</span>
+          </button>
+          <PopoversSuspended.Provider value={cmdOpen || notificationDetail || Boolean(stage) || newTask.projectDialogOpen || Boolean(selectedTask && !taskDocked)}>
+            {assistantEnabled && (
+              <AssistantShell
+                key={`bilgin:${assistantUser}`}
+                onLoaded={setAssistantLoaded}
+                host={assistantHost}
+                open={assistantOpen && !stage}
+                page={assistantPage}
+                dockable={dockable}
+                focusRequest={assistantRequest.id}
+                requestedDraft={assistantRequest.draft}
+                onDraftTaken={takeAssistantDraft}
+                onOpenChange={changeAssistantOpen}
+                onPageChange={changeAssistantPage}
+                onOpenSettings={() => {
+                  navigate('ayarlar');
+                  requestAnimationFrame(() => {
+                    if (document.activeElement === document.body) pageHeading.current?.focus();
+                  });
+                }}
+                answerDetail={t.assistantDetail}
+                homeFocus={t.homeFocus}
+              />
+            )}
+          </PopoversSuspended.Provider>
         </div>
-
-        <button type="button" className="cmd-trigger" aria-label="Ara veya komut çalıştır (Ctrl K)" onClick={() => { if (!hasBlockingModal()) openCommands(); }}>
-          <Icons.Search size={14} />
-          <span className="cmd-trigger-label">Ara veya komut çalıştır...</span>
-          <span className="kbd" aria-hidden="true">Ctrl K</span>
-        </button>
 
         <nav className="nav" aria-label="Ana gezinme">
           {navGroups.map((group) => (
@@ -543,7 +631,7 @@ export default function AppShell() {
               {!group.labelHidden && <div className="sidebar-section-title" aria-hidden="true">{group.label}</div>}
               {group.items.map((item) => {
                 const Icon = Icons[item.icon];
-                const active = item.id === PLAN_NAV_ID ? isPlanView(view) : view === item.id;
+                const active = !assistantPage && (item.id === PLAN_NAV_ID ? isPlanView(view) : view === item.id);
                 const count = totalsByNavItem[item.id];
                 const countId = count == null ? undefined : `nav-count-${item.id}`;
                 const run = item.id === EXECUTIVE_REPORT_VIEW && !studioOpen ? STUDIO_RUN[studioRun] : null;
@@ -570,14 +658,26 @@ export default function AppShell() {
 
         {/* Kullanıcı, görünüm ve oturum kontrolleri tek alt araç alanında yaşar. */}
         <div className="sidebar-footer">
-          <SidebarUserPanel
-            theme={t.theme}
-            onToggleTheme={() => setTweak('theme', t.theme === 'light' ? 'dark' : 'light')}
-            sidebarPinned={sidebarPreference.pinned}
-            showSidebarPin={!narrowSidebar}
-            onToggleSidebarPin={toggleSidebarPin}
-            signOutState={signOutState}
-          />
+          <PopoversSuspended.Provider value={Boolean(stage || cmdOpen || (narrowSidebar && assistantPage))}>
+            <SidebarUserPanel
+              key={assistantUser}
+              theme={t.theme}
+              onToggleTheme={() => setTweak('theme', t.theme === 'light' ? 'dark' : 'light')}
+              pages={accountNavigationItems(access)}
+              activePage={assistantPage ? null : view}
+              onNavigate={(nextView) => {
+                navigate(nextView);
+                if (assistantPage) requestAnimationFrame(() => {
+                  if (document.activeElement === document.body) pageHeading.current?.focus();
+                });
+              }}
+              onMenuChange={setAccountMenuOpen}
+              sidebarPinned={sidebarPreference.pinned}
+              showSidebarPin={!narrowSidebar}
+              onToggleSidebarPin={toggleSidebarPin}
+              signOutState={signOutState}
+            />
+          </PopoversSuspended.Provider>
         </div>
       </aside>
       )}
@@ -588,7 +688,7 @@ export default function AppShell() {
         <header className="topbar" ref={topbarRef}>
           <div className="topbar-emblem-clip"><HeptagonContour variant="masthead" /></div>
           <div className="topbar-copy">
-            <h1 className="hero-title">{meta.title}</h1>
+            <h1 tabIndex={-1} ref={pageHeading} className="hero-title">{meta.title}</h1>
             {projectContextVisible ? (
               <div className="topbar-line">
                 <div key={`${view}:${selectedProject.id}`}>
@@ -604,11 +704,12 @@ export default function AppShell() {
           </div>
           <div className="topbar-actions">
             <NewTaskButton newTask={newTask} />
-            {assistant.enabled && <AssistantShell key={`bilgin:${currentUser?.employeeNo ?? currentUser?.id}`} onChange={setAssistantActions} onOpenSettings={() => navigate('ayarlar')} answerDetail={t.assistantDetail} />}
-            <ScheduleRequestCenter key={currentUser?.employeeNo ?? currentUser?.id} onNavigate={navigate} />
+            <ScheduleRequestCenter onDetailChange={setNotificationDetail} key={currentUser?.employeeNo ?? currentUser?.id} onNavigate={navigate} />
             <DataRefreshControl />
             {!globalPage && (
               <ProjectExportMenu
+                key={assistantUser}
+                hidden={assistantPage}
                 project={selectedProject}
                 projects={projects}
                 tasks={tasks}
@@ -621,8 +722,8 @@ export default function AppShell() {
           </div>
         </header>
         )}
-        {!stage && isPlanView(view) && <PlanViewTabs focusActive={viewIntent?.focusPlan} active={view} onSelect={navigate} />}
-        {!stage && <OldTasksNotice view={view} />}
+        {!stage && !assistantPage && isPlanView(view) && <PlanViewTabs focusActive={viewIntent?.focusPlan} active={view} onSelect={navigate} />}
+        {!stage && <OldTasksNotice view={assistantPage ? null : view} />}
         {/* Sağlayıcı anahtar verilen içerik alanının DIŞINDADIR: çalışma alanı
             değişse de geçerli kurumsal görev kapsamı yeniden kurulmaz. */}
           {/* GENEL sayfalar çalışma alanı anahtarına bağlanmaz: proje
@@ -631,15 +732,23 @@ export default function AppShell() {
           {/* Bölünmüş görev penceresi içerikle yan yana durur. */}
           <div className={`main-body${taskDocked ? ' is-split' : ''}`}>
             {studioMounted && (
-              <main key={EXECUTIVE_REPORT_VIEW} className={contentClassName(EXECUTIVE_REPORT_VIEW)} hidden={!studioOpen || Boolean(stage)}>
+              <main key={EXECUTIVE_REPORT_VIEW} className={contentClassName(EXECUTIVE_REPORT_VIEW)} hidden={!studioView || Boolean(stage)}
+                inert={assistantPage ? '' : undefined} aria-hidden={assistantPage || undefined}>
                 {studioOpen && !stage && demoNotice}
-                <ExecutiveReportPage active={studioOpen && !stage} onRunChange={setStudioRun} onRetainChange={setStudioRetained} studioView={t.studioView} />
+                <PopoversSuspended.Provider value={assistantPage || cmdOpen || !studioOpen || Boolean(stage)}>
+                  <ExecutiveReportPage active={studioOpen && !stage} onRunChange={setStudioRun} onRetainChange={setStudioRetained} studioView={t.studioView} />
+                </PopoversSuspended.Provider>
               </main>
             )}
-            {!stage && !studioOpen && (
+            {!stage && !studioView && (
               <main
                 key={globalPage ? `global:${view}` : workspaceKey}
                 className={contentClassName(view)}
+                onFocusCapture={resumeWorkspace}
+                onPointerMoveCapture={resumeWorkspace}
+                onPointerDownCapture={resumeWorkspace}
+                inert={assistantPage ? '' : undefined}
+                aria-hidden={assistantPage || undefined}
               >
                 {demoNotice}
                 {session?.dataMode === 'actual' && view === 'veri' && reminderUnavailable && <div className="card" role="status">
@@ -649,9 +758,10 @@ export default function AppShell() {
                   </> : 'Bağlantıdaki görev görüntülenemiyor.'}{' '}
                   <button type="button" className="btn sm" onClick={() => { consumeReminderNavigation(window.location, window.history); setReminderUnavailable(false); }}>Kapat</button>
                 </div>}
-                {renderView()}
+                <PopoversSuspended.Provider value={assistantPage || cmdOpen || Boolean(resumeWorkspace)}>{renderView()}</PopoversSuspended.Provider>
               </main>
             )}
+            <div className="assistant-host" ref={setAssistantHost} />
             {!stage && (
             <TaskDetailOverlay
               commandOpener={cmdOpen ? commandOpener : null}
@@ -669,13 +779,15 @@ export default function AppShell() {
       {!stage && newTask.projectDialog}
       {!stage && cmdOpen && (
         <CommandPalette
+          key={assistantUser}
+          restoreFocusRef={commandOpener.current?.isConnected && commandOpener.current?.hasAttribute('data-hover-owner') ? commandOpener : pageHeading}
           navItems={paletteItems}
           onClose={() => setCmdOpen(false)}
           onNavigate={navigate}
           onOpenTask={openTask}
           onNewTask={newTask.available ? newTask.open : null}
           onSetTheme={(theme) => setTweak('theme', theme)}
-          onOpenAssistant={assistantActions.enabled ? openAssistantPanel : null}
+          onOpenAssistant={assistantEnabled && session?.dataMode === 'actual' ? openAssistant : null}
           tasks={tasks}
           oldTasks={oldTasks}
         />

@@ -268,7 +268,7 @@ test("her İngilizce gecikme anlatımı sıfır bir ve iki günü doğru söyler
     const text = renderVerifiedNarrative(verdict.facts.map((item) => item.fact.field === 'data.task.overdueDays'
       ? { ...item, fact: { ...item.fact, value: days } } : item), { locale: 'en' });
     assert.ok(text.includes(`**${days}** ${days === 1 ? 'day' : 'days'} overdue.`), text);
-    assert.match(text, project ? /task in the .* project is/ : /It is/);
+    assert.match(text, project ? /task in the .* project is/ : /^The \*\*Radar test planı\*\* task is/);
   });
 });
 

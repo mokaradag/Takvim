@@ -1,9 +1,12 @@
 'use client';
-import { useEffect, useId, useRef } from 'react';
+import { createContext, useContext, useEffect, useId, useRef } from 'react';
+
+// Portal gövdeye taşınsa da onu açan çalışma alanının görünürlüğünü izler.
+export const PopoversSuspended = createContext(false);
 
 const activeTraps = [];
 // Arka planda tutulan sayfa ve kapalı sekme, görünür pencerenin klavyesini devralamaz.
-const visibleTrap = (token) => !token.containerRef.current?.closest?.('[hidden]');
+const visibleTrap = (token) => !token.containerRef.current?.closest?.('[hidden], [inert]');
 
 /**
  * Açık odak tuzaklarının (kipli pencerelerin) yalnızca SAYISI. Kendi Esc
@@ -19,9 +22,9 @@ export function modalTrapDepth() {
 
 /**
  * Komut paletini engelleyen ya da kayıt yapan bir yüzey açık mı? Engel, görsel
- * katmandan (`priority`) AYRI bir sözleşmedir: kipli Bilgin paneli çekmece
- * katmanında çizilse de kısayolu engeller; aksi hâlde paletten açılan görev
- * çekmecesi tam ekran panelin arkasında kalırdı.
+ * katmandan (`priority`) AYRI bir sözleşmedir: çekmece katmanındaki kipli
+ * yüzey kısayolu engeller; aksi hâlde paletten açılan görev penceresi onun
+ * arkasında kalırdı.
  */
 export function hasBlockingModal() {
   return activeTraps.some((token) => visibleTrap(token) && (token.blocksCommandPalette || token.blockedRef.current));
@@ -31,8 +34,8 @@ export function hasBlockingModal() {
  * `upper` yüzeyi `lower` yüzeyinin üstünde mi boyanır? Tarayıcının kök yığılma
  * bağlamındaki kuralı izlenir: önce katman (`priority`, yüzeyin `z-index`
  * katmanı), eşit katmanda DOM'da SONRA gelen kardeş. Böylece gövdeye taşınan
- * Bilgin sayfası, aynı katmandaki uygulama içi çekmecelerin üstünde boyandığı
- * gibi klavyenin de sahibidir. Ön koşul: eşit öncelikli yüzeyler aynı (kök)
+ * bir yüzey, aynı katmandaki uygulama içi çekmecelerin üstünde boyandığı gibi
+ * klavyenin de sahibidir. Ön koşul: eşit öncelikli yüzeyler aynı (kök)
  * yığılma bağlamındadır; kabuk ataları bağlam kurmaz ve tuzak yüzeyleri ya
  * uygulama ağacında ya da gövde portalındadır. Ancak o zaman DOM sırası boyama
  * sırasıdır (`test/notification-modal-layering.test.mjs` bu ön koşulu ve
@@ -50,8 +53,7 @@ function paintsAbove(upper, lower) {
 
 /**
  * Klavyenin (Tab/Esc) sahibi, görsel olarak en üstte boyanan tuzaktır. Alt
- * katmandaki bir yüzey (ör. dar ekrana geçişte çekmece katmanında kipli sayfaya
- * dönüşen Bilgin paneli) üstteki açık kipli pencereden SONRA etkinleşse bile
+ * katmandaki bir yüzey üstteki açık kipli pencereden SONRA etkinleşse bile
  * görünmeyen denetimlerine Tab/Esc ile ulaşılamaz. Sıra bilinemediğinde en son
  * açılan kazanır.
  */
@@ -148,6 +150,7 @@ export function resolveFocusTrapTarget({ focusableCount, activeIndex, containsAc
  */
 export function useModalFocusTrap({ containerRef, initialFocusRef, resumeFocusRef = null, restoreFocusRef = null, restoreFocusEnabledRef = null, onClose, blocked = false, enabled = true, priority = 500, blocksCommandPalette = priority >= 500 }) {
   const scopeId = useId();
+  const suspended = useContext(PopoversSuspended);
   const focusEpochRef = useRef(0);
   const openerRef = useRef(null);
   const closeRef = useRef(onClose);
@@ -159,6 +162,7 @@ export function useModalFocusTrap({ containerRef, initialFocusRef, resumeFocusRe
   }, [onClose, blocked]);
 
   useEffect(() => {
+    if (!enabled && !suspended) openerRef.current = null;
     if (!enabled || typeof document === 'undefined') return undefined;
     const epoch = ++focusEpochRef.current;
     const focusDocument = document;
@@ -166,13 +170,13 @@ export function useModalFocusTrap({ containerRef, initialFocusRef, resumeFocusRe
     const focused = focusDocument.activeElement;
     // Strict Mode odağı içerideyken etkiyi yeniden kurabilir. İlk açan
     // denetimi koru ki kapatma odağı sökülen pencerenin içinde aramasın.
-    if (!owner?.contains(focused)) openerRef.current = focused;
+    if (!owner?.contains(focused) && !openerRef.current?.isConnected) openerRef.current = focused;
     const openedFrom = openerRef.current;
     const restoreFocus = restoreFocusRef?.current;
     // Üstünde boyanan açık bir pencere varken etkinleşen alt yüzey odağı ondan
     // çalmaz; odak, üstteki pencere kapanınca aşağıdaki geri verme adımıyla gelir.
     const self = { priority, containerRef };
-    if (!activeTraps.some((token) => visibleTrap(token) && paintsAbove(token, self) === true)) {
+    if (visibleTrap(self) && !activeTraps.some((token) => visibleTrap(token) && paintsAbove(token, self) === true)) {
       const previous = resumeFocusRef?.current;
       if (previous && owner?.contains(previous)) previous.focus();
       if (!previous || focusDocument.activeElement !== previous) initialFocusRef?.current?.focus();
@@ -195,8 +199,8 @@ export function useModalFocusTrap({ containerRef, initialFocusRef, resumeFocusRe
       // sıradaki yedeğe geçilir.
       const candidates = restoreToOpener ? [openedFrom, restoreFocus, restoreFocusRef?.current] : [];
       // Arkada hâlâ açık bir tuzak varsa odak onun DIŞINDA bırakılmaz (ör. zil
-      // düğmesi açık Bilgin sayfasının ya da "Görevi aç" ile açılan görev
-      // çekmecesinin arkasında kalırdı); yalnızca o yüzeye ait adaylar, ardından
+      // düğmesi "Görevi aç" ile açılan görev çekmecesinin arkasında kalırdı);
+      // yalnızca o yüzeye ait adaylar, ardından
       // klavye sahibi yüzeyin ilk odağı ve kabı denenir.
       const ordered = remaining
         ? [...candidates.filter((candidate) => trapOwnsElement(remaining, candidate)),
@@ -205,7 +209,7 @@ export function useModalFocusTrap({ containerRef, initialFocusRef, resumeFocusRe
       ordered.some((candidate) => focusOpener(candidate, focusDocument));
     };
     return () => { (globalThis.requestAnimationFrame || setTimeout)(restore); };
-  }, [containerRef, initialFocusRef, resumeFocusRef, restoreFocusRef, restoreFocusEnabledRef, enabled, priority]);
+  }, [containerRef, initialFocusRef, resumeFocusRef, restoreFocusRef, restoreFocusEnabledRef, enabled, priority, suspended]);
 
   useEffect(() => {
     if (!enabled || typeof document === 'undefined') return undefined;

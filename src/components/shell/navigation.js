@@ -28,7 +28,8 @@ export const PLAN_NAV_ID = 'plan';
 export const EXECUTIVE_REPORT_VIEW = 'yonetici-raporu';
 
 /**
- * Kenar çubuğu üç sakin kümedir: günlük iş, izleme ve destek.
+ * Kenar çubuğu iki sakin kümedir: günlük iş ve izleme. Ayarlar, rehber ve
+ * sistem yönetimi kullanıcının adındaki hesap menüsündedir.
  *
  * Yetki isteyen sayfalar gezinmede yalnızca yetkilisine gösterilir (bkz.
  * navigationAccess). Asıl sınır sunucudadır; gizleme güvenlik değildir.
@@ -44,13 +45,15 @@ export const NAV_GROUPS = Object.freeze([
     { id: EXECUTIVE_REPORT_VIEW, label: 'Yönetici Raporu', icon: 'Notes' },
     { id: 'kisi', label: 'Ekip', icon: 'Users' },
     { id: 'wbs', label: 'Projeler', icon: 'Briefcase' }
-  ] }),
-  Object.freeze({ id: 'destek', label: 'Destek ve ayarlar', labelHidden: true, items: [
-    { id: 'yardim', label: 'Kullanım Rehberi', icon: 'Help' },
-    { id: 'ayarlar', label: 'Ayarlar', icon: 'Settings' },
-    // Hatırlatma yapılandırması bu sayfanın bir sekmesidir.
-    { id: 'sistem', label: 'Sistem Yönetimi', icon: 'Activity' }
   ] })
+]);
+
+/** Hesap menüsündeki sayfalar. */
+const ACCOUNT_NAV_ITEMS = Object.freeze([
+  Object.freeze({ id: 'ayarlar', label: 'Ayarlar', icon: 'Settings' }),
+  Object.freeze({ id: 'yardim', label: 'Kullanım Rehberi', icon: 'Help' }),
+  // Hatırlatma yapılandırması bu sayfanın bir sekmesidir.
+  Object.freeze({ id: 'sistem', label: 'Sistem Yönetimi', icon: 'Activity' })
 ]);
 
 /**
@@ -92,12 +95,23 @@ export const PAGE_META = {
   sistem: { title: 'Sistem Yönetimi', sub: 'Sistem sağlığı, başarım, kuyruklar, olaylar ve entegrasyonlar' }
 };
 
+/**
+ * Bilgin bir gezinme sayfası değildir: açıldığında çalışılan sayfanın üstüne
+ * gelir ya da yanında durur; o sayfa yerinde kalır.
+ */
+export const ASSISTANT_PAGE_META = Object.freeze({ title: 'Bilgin', sub: 'Görev, proje ve ekip kayıtlarından yanıtlar' });
+
 /** Kenar çubuğu kümeleri; yetkisi olmayan kullanıcıda yetki isteyen sayfa yer almaz. */
 export function navigationGroups(access) {
   return NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) => canOpenView(item.id, access))
   }));
+}
+
+/** Hesap menüsündeki sayfalar; yetkisi olmayan kullanıcı Sistem Yönetimi'ni görmez. */
+export function accountNavigationItems(access) {
+  return ACCOUNT_NAV_ITEMS.filter((item) => canOpenView(item.id, access));
 }
 
 /**
@@ -108,11 +122,12 @@ export function navigationGroups(access) {
  * sayfayı doğrudan bulur.
  */
 export function navigationItems(access) {
-  return navigationGroups(access).flatMap((group) => group.items.flatMap((item) => (
+  const listed = [...navigationGroups(access).flatMap((group) => group.items), ...accountNavigationItems(access)];
+  return listed.flatMap((item) => (
     item.id === PLAN_NAV_ID
       ? PLAN_VIEWS.map((view) => ({ ...view, label: `${item.label} · ${view.label}` }))
       : [item]
-  )));
+  ));
 }
 
 /** Saklanan tercih kullanılamadığında açılacak sayfa. */

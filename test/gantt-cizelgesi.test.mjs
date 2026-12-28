@@ -320,3 +320,75 @@ test('dal çubuğunun dolgusu toplam ilerlemeden farklıysa ikisi adıyla yazıl
   replaceTasks(screen, [done]);
   assert.equal(cell().getAttribute('aria-label'), '1 görev, %100 tamamlandı');
 });
+
+test('askıya alınan ayırıcı sürüklemeyi iptal eder ve gizliyken tercih kaydetmez', async t => {
+  const { createElement } = await import('react');
+  const { PopoversSuspended } = await import('../src/hooks/useModalFocusTrap.js');
+  const { GanttDivider } = await import('../src/features/gantt/GanttDivider.jsx');
+  const kayitlar = [];
+  const genislikler = [];
+  const Cizgi = ({ gizli }) => createElement(PopoversSuspended.Provider, { value: gizli },
+    createElement(GanttDivider, { width: 480, height: 200, onResize: n => genislikler.push(n), onCommit: n => kayitlar.push(n) }));
+  const view = mountDom(Cizgi, { gizli: false });
+  t.after(view.unmount);
+  const cizgi = view.host.querySelector('.gantt-divider');
+  cizgi.setPointerCapture = () => {};
+  const gonder = (type, clientX) => act(() => cizgi.dispatchEvent(Object.assign(new window.MouseEvent(type, { bubbles: true, clientX }), { pointerId: 1 })));
+  gonder('pointerdown', 50);
+  gonder('pointermove', 80);
+  assert.deepEqual(genislikler, [30]);
+  view.render({ gizli: true });
+  gonder('pointerup', 90);
+  key('ArrowRight', cizgi);
+  assert.deepEqual(kayitlar, [0]);
+  view.render({ gizli: false });
+  act(() => cizgi.focus());
+  key('ArrowRight');
+  assert.deepEqual(kayitlar, [0, 16]);
+});
+
+test('askıya geçiş plan tarih şeridinde başlamış sürüklemeyi yazmadan iptal eder', async t => {
+  const { createElement } = await import('react');
+  const { PopoversSuspended } = await import('../src/hooks/useModalFocusTrap.js');
+  const { TaskDateStrip } = await import('../src/features/task-detail/TaskDateStrip.jsx');
+  const degisiklikler = [];
+  const task = { id: 'g', plannedStart: '2026-07-13', plannedFinish: '2026-07-17', status: 'planned' };
+  const Serit = ({ gizli }) => createElement(PopoversSuspended.Provider, { value: gizli },
+    createElement(TaskDateStrip, { task, referenceDay: task.plannedStart, onChange: patch => degisiklikler.push(patch) }));
+  const view = mountDom(Serit, { gizli: false });
+  t.after(view.unmount);
+  const alan = view.host.querySelector('.date-strip');
+  alan.getBoundingClientRect = () => ({ width: 200 });
+  const surukle = gizle => {
+    const cizgi = alan.querySelector('button.date-strip-bar');
+    cizgi.setPointerCapture = () => {};
+    const gonder = (type, clientX) => act(() => cizgi.dispatchEvent(Object.assign(new window.MouseEvent(type, { bubbles: true, clientX }), { pointerId: 1 })));
+    gonder('pointerdown', 20); gonder('pointermove', 80);
+    if (gizle) view.render({ gizli: true });
+    gonder('pointerup', 80);
+  };
+  surukle(true);
+  assert.deepEqual(degisiklikler, []);
+  view.render({ gizli: false });
+  surukle(false);
+  assert.equal(degisiklikler.length, 1);
+});
+
+test('Gantt süzgeci askıdan dönerken kendiliğinden açılıp odağı almaz', async t => {
+  const { createElement } = await import('react');
+  const { ganttScreen } = await import('./helpers/ganttBoardHarness.mjs');
+  const { PopoversSuspended } = await import('../src/hooks/useModalFocusTrap.js');
+  const { state, view: { unmount } } = openGantt(t);
+  unmount();
+  const Ekran = ganttScreen();
+  const Pano = ({ gizli }) => createElement(PopoversSuspended.Provider, { value: gizli }, createElement(Ekran));
+  const view = mountDom(Pano, { gizli: false }, state);
+  t.after(view.unmount);
+  click(columnFilter('Görev'));
+  assert.ok(document.querySelector('.col-filter-pop'));
+  view.render({ gizli: true });
+  view.render({ gizli: false });
+  assert.equal(document.querySelector('.col-filter-pop'), null);
+  click(columnFilter('Görev'));
+  assert.ok(document.querySelector('.col-filter-pop'));
+});

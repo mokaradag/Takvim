@@ -80,7 +80,8 @@ test('pahalı kurumsal görünümler anlık görüntüde bir kez okunur', () => 
   for (const view of ['MR_V_ExecutiveScope', 'MR_V_CorporateProjectAccess', 'MR_V_PeopleDirectory']) {
     assert.equal((batch.match(new RegExp(`dbo\\.${view}\\b`, 'g')) || []).length, 1, view);
   }
-  assert.match(batch, /INSERT #ExecutiveScope\(EmployeeSicil\)\s+SELECT DISTINCT EmployeeSicil\s+FROM dbo\.MR_V_ExecutiveScope\s+WHERE ManagerSicil = @sicil/);
+  assert.match(batch, /INSERT #ExecutiveScope\(EmployeeSicil, IsDirectorate, IsDepartment, IsUnit\)\s+SELECT EmployeeSicil,[^;]+?FROM dbo\.MR_V_ExecutiveScope\s+WHERE ManagerSicil = @sicil\s+GROUP BY EmployeeSicil;/);
+  assert.match(batch, /SELECT EmployeeSicil,\s+MAX\(CASE WHEN ScopeType = 'DIRECTORATE' THEN 1 ELSE 0 END\),\s+MAX\(CASE WHEN ScopeType = 'DEPARTMENT' THEN 1 ELSE 0 END\),\s+MAX\(CASE WHEN ScopeType = 'UNIT' THEN 1 ELSE 0 END\)/);
   // HR09 erişimi yalnızca KURUMSAL projelerde sayılır.
   assert.match(batch, /JOIN dbo\.MR_V_CorporateProjectAccess a ON a\.ProjectCode = UPPER\(p\.ProjectCode\)\s+WHERE p\.SourceType = 'CORPORATE'/);
   // Rehber tek geçişte maddileştirilir; görev künyesi ve sorumlu satırları bu
@@ -96,7 +97,7 @@ test('yönetim kapsamı yalnızca yönetici için okunur', () => {
   // taraması bu yüzden yüklemle değil DALLA atlanır.
   const repository = read('src/server/repository/sqlAppRepository.js');
   assert.match(repository, /req\.input\('isExecutive', sql\.Bit, Boolean\(auth\.isExecutive\)\)/);
-  assert.match(snapshotBatch(), /IF @isExecutive = 1\s+INSERT #ExecutiveScope\(EmployeeSicil\)/);
+  assert.match(snapshotBatch(), /IF @isExecutive = 1\s+INSERT #ExecutiveScope\(EmployeeSicil, IsDirectorate, IsDepartment, IsUnit\)/);
   assert.match(
     read('src/server/authorization/loadAuthorizationContext.js'),
     /SELECT 1 FROM dbo\.MR_V_ExecutiveScope WHERE ManagerSicil = @sicil/
@@ -259,7 +260,7 @@ test('anlık görüntü toplu işi on iki sonuç kümesini aynı sırada döndü
     'SELECT c.*, wd.Weekday, h.HolidayDate, h.Name AS HolidayName, h.ShortName',
     'SELECT pd.Sicil, pd.DisplayName, pd.Username, pd.JobTitle, pd.Team, pd.Sector, pd.Directorate, pd.Department, pd.Unit',
     'SELECT p.ProjectId, p.ProjectCode, p.ProjectName, p.ProjectTypeCode, p.ProjectTypeName,',
-    'SELECT es.EmployeeSicil',
+    'SELECT es.EmployeeSicil, es.IsDirectorate, es.IsDepartment, es.IsUnit',
     'SELECT DATEDIFF(millisecond, @BatchStartedAt, @ScopeResolvedAt) AS ScopeMs,',
     'SELECT ProjectId, COUNT(*) AS TaskCount FROM #OldTasks GROUP BY ProjectId'
   ]);

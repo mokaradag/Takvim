@@ -158,7 +158,7 @@ test('görevsiz proje yüzde grafiğinde boş satır olarak kalır', async t => 
   const charts = renderedCharts(answer.content);
   assert.deepEqual(charts.map(chart => chart.type).sort(), ['percentColumn', 'percentStacked'], answer.content);
   for (const chart of charts) {
-    const empty = chart.items.find(item => item.label === 'Yeni proje');
+    const empty = chart.items.find(item => item.label === 'YEN · Yeni proje');
     assert.ok(empty, answer.content);
     assert.deepEqual(empty.values, chart.series.map(() => 0));
   }

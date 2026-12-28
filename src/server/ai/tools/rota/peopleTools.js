@@ -1,25 +1,40 @@
 import 'server-only';
+import { EVIDENCE_LIMITS } from '../../../../domain/ai/evidenceContract.js';
+import { answerChartLabel } from '../../../../domain/ai/answerChart.js';
 import { parseSicil } from '../../../identity/sicil.js';
 import { CLARIFICATION_LIMITS } from '../../../../domain/ai/clarification.js';
 import { MIN_DIRECTORY_QUERY_LENGTH, searchCorporateDirectory } from '../../../directory/directorySearch.js';
 import { invalidArguments } from '../toolErrors.js';
 import { dataText, ID_PROPERTY, LIMIT_PROPERTY, PERSON_SICIL_PROPERTY, searchedScope } from './rotaToolSupport.js';
-import { loadFilteredFacts } from './taskTools.js';
+import { distinguishLabels, loadFilteredFacts } from './taskTools.js';
 import { assignmentState, foldText, isDueWithin, isOverdue, normalizeTaskFilters, DUE_SOON_DAYS, TEAM_LEVELS } from './taskFacts.js';
 
 import { TEAM_ROSTER_LIMIT } from './rotaToolStore.js';
 import { buildCardPopulation } from './cardPopulation.js';
+import { orderRows } from './rowOrder.js';
 import { decimalFromScaled, scaledDecimal } from '../../../../domain/numbers/fixedDecimal.js';
 
 /* ── rota_workload_summary ────────────────────────────────── */
 
 const WORKLOAD_NOTE = 'Rota kişi kapasitesi ya da çalışma saati müsaitliği tutmaz: bu sayılar görev dağılımıdır, aşırı yük ya da verimlilik değerlendirmesi değildir.';
 
+/** Kişi satırlarının sıralanabildiği ölçüler. */
+const PEOPLE_ORDERS = Object.freeze({
+  'tasks.open': (person) => person.openTasks,
+  'tasks.inProgress': (person) => person.inProgress,
+  'tasks.overdue': (person) => person.overdue,
+  'tasks.dueNext7Days': (person) => person.dueNext7Days,
+  'tasks.withPlannedHours': (person) => person.tasksWithPlannedHours,
+  'tasks.plannedHours': (person) => person.plannedHoursOnAssignedTasks
+});
+const PEOPLE_ORDER_KEYS = Object.freeze({ 'tasks.plannedHours': (hours) => scaledDecimal(hours, 2) });
+
 const workloadSummary = {
   name: 'rota_workload_summary',
   version: 1,
   topic: 'workload',
   evidenceKind: 'workload',
+  rowOrders: Object.keys(PEOPLE_ORDERS),
   authorization: 'Yalnızca görünür AÇIK görevler; kişiye atıf yalnızca kimliği kullanıcıya açık sorumluluklarla yapılır (gizli eş sorumlular kişi olarak sayılmaz).',
   description: 'Açık görevlerin kişilere dağılımı: kişi başına açık, devam eden, gecikmiş ve 7 gün içinde terminli görev sayısı ile atandığı görevlerin planlanan saat toplamı. Bu saat task düzeyindedir, kişi-saat tahsisi değildir. "Kimde kaç iş var", "en yoğun kişi kim", "ekibimin iş yükü" gibi sorularda kullanın (assignee team: yalnızca yönetim kapsamındaki çalışanlar). Kapasite ya da aşırı yük yargısı üretmez.',
   parameters: {
@@ -114,9 +129,24 @@ const workloadSummary = {
         }
       }
     }
-    const ordered = [...people.values()].sort((left, right) => right.openTasks - left.openTasks
-      || right.overdue - left.overdue || left.name.localeCompare(right.name, 'tr') || left.sicil - right.sicil);
+    const labels = [...people.values()].map(({ sicil, name }) => ({ sicil, name }));
+    distinguishLabels(labels, 'name', 'sicil', call.labelAliases, 'assignee');
+    const ordering = orderRows([...people.values()].sort((left, right) => right.openTasks - left.openTasks
+      || right.overdue - left.overdue || left.name.localeCompare(right.name, 'tr') || left.sicil - right.sicil),
+    { limit, order: call.rowOrder, values: PEOPLE_ORDERS, keys: PEOPLE_ORDER_KEYS });
+    const ordered = ordering.rows;
     const page = ordered.slice(0, limit);
+    const byPerson = new Map(labels.map(person => [person.sicil, person.name]));
+    if (call.rowOrder || call.labelAliases) {
+      for (const person of page) person.name = byPerson.get(person.sicil);
+    }
+    const cardNames = page.slice(0, 3).map(({ sicil }) => {
+      const label = byPerson.get(sicil);
+      const suffix = / · [0-9]+$/.exec(label)?.[0] || '';
+      const name = answerChartLabel(label.slice(0, label.length - suffix.length), EVIDENCE_LIMITS.maxHighlightChars - suffix.length);
+      return { sicil, name: name + suffix };
+    });
+    distinguishLabels(cardNames, 'name', 'sicil', call.labelAliases, 'assigneeCard', EVIDENCE_LIMITS.maxHighlightChars);
     const withoutOpen = ordered.filter((person) => person.openTasks === 0).length;
     const descriptor = searchedScope(scope, filters.projectId);
     // Sayıların nüfusunu belirleyen seçiciler olgunun niteleyicisidir (proje ve kişi adıyla).
@@ -129,7 +159,8 @@ const workloadSummary = {
     });
     return {
       ...(cardPopulation ? { cardPopulation } : {}),
-      ...(page.length < ordered.length ? { rankingBoundary: {
+      ...(ordering.order ? { rowOrder: ordering.order, ...ordering.boundary(page, 'people') } : {}),
+      ...(!ordering.order && page.length < ordered.length ? { rankingBoundary: {
         collection: 'people', metric: 'tasks.open', order: 'desc', returnedCount: page.length, nextValue: ordered[page.length].openTasks
       } } : {}),
       data: {
@@ -167,7 +198,7 @@ const workloadSummary = {
       evidence: {
         label: `İş yükü dağılımı · ${ordered.length} kişi`,
         entity: args.projectId ? { type: 'project', id: args.projectId, name: projectName } : null,
-        highlights: page.slice(0, 3).map((person) => `${person.name}: ${person.openTasks} açık`)
+        highlights: cardNames.map(({ name }, index) => `${name}: ${page[index].openTasks} açık`)
       }
     };
   }

@@ -80,7 +80,7 @@ const negatives = new Map([
     change(/26 Eylül 2026/u, '23 Eylül 2026'), change(/4\*\* gündür gecikmiş/u, '8** gündür gecikmiş')]],
   ['q04', [change(/\*\*\d+\*\* görev/u, '**Sorumlusuz görevler**'),
     change(/bulunuyor \(ölçüt: Sorumlu: Sorumlusuz\)/u, 'bana atanmış')]],
-  ['q05', [change(/ — en uzun süredir geciken görev/u, ' — öncelikli görev')]],
+  ['q05', [change(/: en uzun süredir geciken görev/u, ': öncelikli görev')]],
   ['q06', [change(/\| Kişi \| Açık görev/u, '| Kişi | İş sayısı'),
     content => content + '\n\nIlgaz TAN açık görevlerde ilk sırada. 【R1】']],
   ['q07', [change(/\| Kişi \| Açık görev \| Gecikmiş görev/u, '| Kişi | Açık görev | İş sayısı')]],
@@ -95,7 +95,7 @@ const negatives = new Map([
   ['q18', [change(/; bunların \*\*\d+\*\* tanesi şimdiden tamamlandı, \*\*\d+\*\* tanesi açık/u, '')]],
   ['q24', [content => content + '\n\nEn yoğun 3 ekip üyesi, açık iş atamalarının %98 payını taşıyor. 【R1】',
     change(/(%\d+) payını/u, (_text, percent) => `${percent}5 payını`), change(/payını taşıyor/u, 'payını taşımıyor'), change(/açık iş atamalarının/u, 'gecikmiş işlerin')]],
-  ['q27', [omitLine(/Özetle öncelik sırası/u)]],
+  ['q27', [omitLine(/Öncelik listesinin başında/u)]],
   ['q29', [omitLine(/yönetim dikkatini|ilk sırada|en çok gecikmiş işi taşıyan|göstergelerin birlikte/u)]],
   ['q30', [omitLine(/yönetim dikkatini|ilk sırada|gecikmiş işler de en çok|göstergelerin birlikte/u)]],
   ['q40', [content => content + '\n\nALT · Altyapı Yenileme en çok gecikmiş işi taşıyan projedir. 【R3】',
@@ -376,12 +376,14 @@ test('ICE-3 açık görev sıralamasında doğru projeleri ve sınırdaki eşitl
   const view = oracleView({ seed: ice3QualificationSeed(TODAY), sicil: ICE3_PROFILES.B, today: TODAY });
   const { expect } = scenarios.get('q12');
   const top = [['Büyük Veri Envanteri', 40], ['Altyapı Yenileme', 12], ['Mobil Uygulama', 9], ['KAP TOOL', 8], ['Veri Ambarı Göçü', 8]];
-  const projects = [...top, ['Tekil Kayıt Projesi', 1]].map(([name, open]) => ({
-    projectId: [...view.projects].find(([, project]) => project.ProjectName === name)?.[0], name, tasks: { open }
-  }));
+  const projects = [...top, ['Tekil Kayıt Projesi', 1]].map(([name, open]) => {
+    const [projectId, project] = [...view.projects].find(([, item]) => item.ProjectName === name);
+    return { projectId, code: project.ProjectCode, name, tasks: { open } };
+  });
+  const heading = name => [projects.find(project => project.name === name)?.code, name].filter(Boolean).join(' · ');
   const evidence = [{ evidenceId: 'R1', tool: 'rota_portfolio_summary', data: { projects } }];
   const check = (rows, expected = expect, label = 'Açık görev') => ice3ExpectationProblems({ expect: expected, finish: 'stop', view, evidence,
-    content: rows.map(([name, open]) => `- **${name}** — ${label}: **${open}** 【R1】`).join('\n') });
+    content: rows.map(([name, open]) => `- **${heading(name)}** — ${label}: **${open}** 【R1】`).join('\n') });
   assert.deepEqual(check(top), []);
   assert.deepEqual(check(top, { openProjectRank: 4 }), []);
   assert.ok(check([top[1], top[0], ...top.slice(2)]).length);

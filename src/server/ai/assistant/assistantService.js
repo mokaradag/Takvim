@@ -546,6 +546,8 @@ async function optionalEvidence(sicil, signal, target, { revalidate = true, card
             const requirements = id === target.messageId ? cardRequirements : null;
             const checked = await context.recheckEvidenceDisclosure(owned, messageDeadline.signal, requirements);
             if (!owned.every(entry => checked.entries.has(entry))) {
+              if (owned.every(entry => context.isEvidenceAuthorized(entry))
+                && owned.some(entry => entry.parsedPayload?.data === null && entry.parsedPayload.dataOmitted === 'size')) evidence.unverifiable.add(id);
               visible.delete(id);
               continue;
             }
@@ -648,6 +650,12 @@ function discloseSavedMessages(messages, evidence) {
     }
     return message;
   });
+}
+
+/** Yanıtın kayıttan doğrulanamayan kanıtlarından biri verisi olmadan mı saklandı? */
+function savedWithoutData(evidence, messageId) {
+  return !evidence?.byMessage?.has(messageId)
+    && Boolean(evidence?.authorizationByMessage?.get(messageId)?.some((entry) => entry.parsedPayload?.data === null && entry.parsedPayload.dataOmitted === 'size'));
 }
 
 /**
@@ -867,6 +875,16 @@ export async function prepareAssistantTurn({ readBody, signal = null }) {
         ? priorEvidence?.resultScopeByMessage?.get(prior.id) : null;
       const entries = priorEvidence?.authorizationByMessage?.get(prior?.id);
       if (scope && entries?.length && !priorEvidence.unverifiable?.has(prior.id)) previousResult = { scope, entries };
+      if (!scope && useTools && prior?.role === 'assistant' && prior.finishReason === 'stop' && !priorEvidence?.unverifiable?.has(prior.id)
+        && entries?.length === 1 && entries[0].tool === 'rota_task_search' && !entries[0].unverifiable && entries[0].authorizationEpoch) {
+        const saved = entries[0].parsedPayload;
+        const candidates = clarificationReferences(saved?.clarificationContext);
+        const tasks = saved?.data?.tasks;
+        if (candidates.length && candidates.length === saved.clarificationContext.length && Array.isArray(tasks)
+          && saved.totalCount > tasks.length && candidates.every(({ ordinal, taskId }, i) => ordinal === i && taskId && tasks[i]?.taskId === taskId)) {
+          previousResult = { rowsOnly: true, scope: { type: 'task', taskIds: candidates.map(row => row.taskId) }, entries };
+        }
+      }
       // Aşama 4E takip bağlamı: yalnızca hemen önceki doğrulanmış yanıtın sunucu bağlamı (kimlikler güncel yetkiyle yeniden okunur).
       if (useTools && prior?.role === 'assistant' && ['stop', 'unavailable'].includes(prior.finishReason) && !priorEvidence?.unverifiable?.has(prior.id)) {
         previousAnalysis = priorEvidence?.analysisByMessage?.get(prior.id) || null;
@@ -1116,6 +1134,7 @@ async function generateGroundedAssistantAnswer(turn, { signal, onStatus, onProgr
   const messageId = randomUUID();
   let stored;
   let answer;
+  let replaced;
   try {
     try {
       stored = await persistAnswer(turn, (executor) => appendGroundedConversationAnswer(executor, turn.sicil, {
@@ -1154,8 +1173,11 @@ async function generateGroundedAssistantAnswer(turn, { signal, onStatus, onProgr
       // okunamaması (geçici hata) güncel yetkinin bilinmemesi değildir: yetki bellekteki
       // defterle yeniden doğrulanır; doğrulanamazsa ya da erişim kalktıysa yanıt gösterilmez.
       if (!evidence.conversationPresent) throw conversationNotFound();
+      // Verisi sınırlı kayda hiç sığmayan kanıtın alan gereksinimi kayıttan kanıtlanamaz: bu, erişimin kalktığı anlamına
+      // gelmez. Turun kendi yanıtı aynı güncel yetki okumasıyla, bellekteki tam kanıta karşı doğrulanır.
       const reloadFailed = evidence?.unavailable === true || evidence?.ready === false
-        || evidence?.unavailableMessages?.has(messageId) || evidence?.unverifiable?.has(messageId);
+        || evidence?.unavailableMessages?.has(messageId) || evidence?.unverifiable?.has(messageId)
+        || savedWithoutData(evidence, messageId);
       const liveAuthorized = own && !savedMessageMissing(stored.message, evidence) && reloadFailed
         && await grounded.guardDisclosure?.(signal, deliveryContext);
       const presence = liveAuthorized ? await currentPresence(turn.sicil, signal, { conversationId: turn.conversation.id, messageId: stored.message.id }) : evidence;
@@ -1166,7 +1188,9 @@ async function generateGroundedAssistantAnswer(turn, { signal, onStatus, onProgr
       // Kartın önizleme alanları, sayısal kanıttan daha dar yetki gerektirebilir.
       const delivered = new Set((answer.evidence || []).map((item) => item?.id));
       let evidenceCards = null;
-      if (builtCards && !reloadFailed && answer.content === grounded.text && answer.finishReason === grounded.finishReason) {
+      // Teslim notu, doğrulanmış yanıtın ve kaynaklarının yerine geçmez.
+      replaced = !own || answer.content !== grounded.text || answer.finishReason !== grounded.finishReason;
+      if (builtCards && !reloadFailed && !replaced) {
         const cards = builtCards.descriptor.cards.filter(card => evidence.authorizedCards?.has(card.id)
           && builtCards.requirements.get(card.id)?.evidenceIds.every(id => delivered.has(id)));
         if (cards.length) {
@@ -1174,15 +1198,18 @@ async function generateGroundedAssistantAnswer(turn, { signal, onStatus, onProgr
           evidenceCards = { ...builtCards.descriptor, cards, anchors: builtCards.descriptor.anchors.filter(anchor => ids.has(anchor.card)) };
         }
       }
+      if (liveAuthorized && savedWithoutData(evidence, messageId)) {
+        const note = grounded.locale === 'en'
+          ? '\n\n_The full evidence did not fit in the saved record. This answer may not be verifiable when reopened._'
+          : '\n\n_Kanıtın tamamı kayda sığmadı. Bu yanıt geçmişten yeniden doğrulanamayabilir._';
+        if (answer.content.length + note.length <= ASSISTANT_LIMITS.maxAnswerChars) answer.content += note;
+      }
       return { conversation: stored.conversation, answer: { ...answer, evidence: answer.evidence || [] },
         reconciled: !own, finishReason: answer.finishReason, contentAuthoritative: true, firstTokenMs: null, ...(evidenceCards ? { evidenceCards } : {}) };
     };
     // Erişim, kuyrukta yer açıldıktan sonra ve görünür teslimin hemen öncesinde doğrulanır.
     if (onDelivery) await onDelivery(prepareDelivery);
     else await onText((await prepareDelivery()).answer.content);
-    const own = stored.message.id === messageId;
-    // Gösterilen yanıt turun kendi yanıtıysa özgün sonuç (ör. general_redirect) korunur.
-    const replaced = !own || answer.content !== grounded.text || answer.finishReason !== grounded.finishReason;
     const deliveredOutcome = !replaced ? grounded.outcome
       : answer.finishReason === 'unsupported' ? 'abstained' : answer.finishReason === 'stop' ? 'grounded' : answer.finishReason === 'grounding_failed' ? 'failed' : answer.finishReason;
     // Tur izi yalnızca metin gerçekten teslim edildikten sonra son sonucunu alır; teslim hatası `error` olur.

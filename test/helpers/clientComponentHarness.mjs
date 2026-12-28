@@ -118,3 +118,12 @@ export function findElement(tree, predicate) {
   if (predicate(tree)) return tree;
   return findElement(tree.props?.children, predicate);
 }
+
+/** Adı verilen durumsuz bileşenleri kendi çıktılarıyla değiştirir: ağaç, bölünmüş bileşenin içini de gösterir. */
+export function expandComponents(tree, names) {
+  if (Array.isArray(tree)) return tree.map((node) => expandComponents(node, names));
+  if (!tree || typeof tree !== 'object' || !tree.props) return tree;
+  if (typeof tree.type === 'function' && names.includes(tree.type.name)) return expandComponents(tree.type(tree.props), names);
+  if (tree.props.children === undefined) return tree;
+  return { ...tree, props: { ...tree.props, children: expandComponents(tree.props.children, names) } };
+}

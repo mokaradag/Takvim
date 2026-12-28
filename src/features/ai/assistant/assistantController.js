@@ -8,7 +8,7 @@ import {
   normalizeAssistantMessage
 } from '../../../domain/ai/assistantContract.js';
 import * as assistantApi from './assistantClient.js';
-import { assistantFailureView, effectiveAssistantSource, isSessionFailure } from './assistantPresentation.js';
+import { assistantFailureView, effectiveAssistantSource, finishReasonNote, isSessionFailure } from './assistantPresentation.js';
 import { DEFAULT_ANSWER_DETAIL, normalizeAnswerDetail } from '../../../domain/ai/answerDetail.js';
 import { EVIDENCE_CARD_LIMITS, evidenceCardsExpired, normalizeEvidenceCards } from '../../../domain/ai/evidenceCards.js';
 
@@ -99,7 +99,7 @@ function defaultSchedule(callback, delayMs) {
 }
 
 function emptyList() {
-  return { items: [], nextCursor: null, scanCursor: null, boundary: null, headIds: [], loaded: false, loading: false, loadingMore: false, error: null };
+  return { items: [], nextCursor: null, scanCursor: null, boundary: null, loaded: false, loading: false, loadingMore: false, error: null };
 }
 
 function initialState() {
@@ -112,10 +112,12 @@ function initialState() {
     source: 'rota',
     // Kayıtlı serbest metin (açıklama, ileti, değişiklik metni) yalnızca kullanıcı açıkça isterse okunur.
     includeText: false,
-    view: 'chat',
     list: emptyList(),
     active: null,
     running: {},
+    // Başarıyla tamamlanan yanıtların sayısı; kapalı Bilgin'in düğmesi görülmemiş yanıtı bundan bilir.
+    completions: 0,
+    unread: {},
     announcement: null,
     deleting: {},
     reconciling: {}
@@ -157,6 +159,7 @@ function completedAnswer(message, mode = null) {
     status: 'complete',
     mode: message.mode || mode,
     finishReason: message.finishReason || null,
+    ...(message.source === 'general' ? { source: 'general' } : {}),
     createdAt: message.createdAt,
     evidence: Array.isArray(message.evidence) ? message.evidence : null,
     ...(message.rotaData === true && Array.isArray(message.sourceLinks) ? { sourceLinks: message.sourceLinks } : {}),
@@ -293,10 +296,11 @@ export function createAssistantController({
   function update(recipe) {
     const next = recipe(state);
     // Panel düzeyindeki hata yalnızca oturum hatasıdır: gözlenen oturum/yetki geçersizliği geçici kartları hemen siler.
-    state = next;
+    const changedDraft = next.active?.viewKey !== state.active?.viewKey || next.active?.closed || next.active?.failure || next.status === 'error';
+    state = next.includeText && changedDraft ? { ...next, includeText: false } : next;
     if (next.active && (cancelEvidenceExpiry || next.status === 'error')) {
       const turns = pruneEvidenceCards(next.active.turns, next.status === 'error' ? Infinity : Date.now(), monotonicNow());
-      if (turns !== next.active.turns) state = { ...next, active: { ...next.active, turns } };
+      if (turns !== next.active.turns) state = { ...state, active: { ...next.active, turns } };
     }
     syncEvidenceExpiry();
     emit();
@@ -439,6 +443,55 @@ export function createAssistantController({
     }
   }
 
+  // Kesin silmeden sonra eski akış ve kayıt okuması listeyi yeniden oluşturamaz.
+  function invalidateConversations(current, ids) {
+    const unread = { ...current.unread };
+    const reconciling = { ...current.reconciling };
+    const running = { ...current.running };
+    for (const id of ids) {
+      reconciliations.get(id)?.abort();
+      reconciliations.delete(id);
+      const run = runs.get(running[id]?.token);
+      if (run) {
+        runs.delete(run.token);
+        run.cancelFlush?.();
+        run.controller.abort();
+      }
+      if (current.active.id === id) cancelViewLoad();
+      listMutations.set(id, ++mutationVersion);
+      completedVersions.delete(id);
+      viewKeys.delete(id);
+      delete unread[id];
+      delete reconciling[id];
+      delete running[id];
+    }
+    return { unread, reconciling, running };
+  }
+
+  function withoutConversation(current, id, local = false) {
+    const { list } = current;
+    const key = viewKeys.get(id) || id;
+    const release = !local && current.active.id !== id;
+    return {
+      ...invalidateConversations(current, [id]),
+      list: { ...list, items: list.items.filter(item => item.id !== id),
+        ...(release && { releasedKeys: [...new Set([...(list.releasedKeys || []), key])] }) }
+    };
+  }
+
+  // Doğrudan bitiş ve kayıt uzlaştırması aynı bildirimi üretir.
+  function completion(current, key, message, text) {
+    if (current.unread[key] === message.id && message.id) return {};
+    const note = finishReasonNote(message.finishReason);
+    const announcement = current.active?.key === key ? announce(note || text) : current.announcement;
+    if (!message.id || note) return { announcement };
+    return {
+      completions: current.completions + 1,
+      unread: { ...current.unread, [key]: message.id },
+      announcement
+    };
+  }
+
   function finishRun(run, result) {
     if (!alive(run)) return;
     runs.delete(run.token);
@@ -468,9 +521,9 @@ export function createAssistantController({
         return {
           ...current,
           running: setRunning(current, run.key, null),
+          ...(run.observed && run.observed === assistantMessage.id ? {} : completion(current, run.key, assistantMessage, 'Yanıt tamamlandı.')),
           list: withListConversation(current.list, conversation),
-          active: active === current.active ? active : { ...active, turns: pruneEvidenceCards(active.turns, receivedAt, elapsed) },
-          announcement: current.active?.key === run.key ? announce('Yanıt tamamlandı.') : current.announcement
+          active: active === current.active ? active : { ...active, turns: pruneEvidenceCards(active.turns, receivedAt, elapsed) }
         };
       });
       return;
@@ -479,10 +532,7 @@ export function createAssistantController({
     const sessionFailure = isSessionFailure(result);
     const unaccepted = result.phase === 'request' && !run.accepted;
     const closed = unaccepted && Boolean(run.conversationId) && closesConversation(result);
-    if (closed && result.code === 'NOT_FOUND') listMutations.set(run.conversationId, ++mutationVersion);
-    const dropList = (current) => (closed && result.code === 'NOT_FOUND'
-      ? { ...current.list, items: current.list.items.filter((item) => item.id !== run.conversationId) }
-      : current.list);
+    const missing = closed && result.code === 'NOT_FOUND';
     if (unaccepted && !failure.retryable && !run.userMessageId && PRE_PERSISTENCE_REJECTIONS.has(String(result.code)) && (run.newTurn || closed)) {
       // Sunucu iletiyi yazmadan reddetti: yerel tur atılır, metin taslağa döner.
       update((current) => ({
@@ -490,7 +540,7 @@ export function createAssistantController({
         running: setRunning(current, run.key, null),
         status: sessionFailure ? 'error' : current.status,
         failure: sessionFailure ? failure : current.failure,
-        list: dropList(current),
+        ...(missing && withoutConversation(current, run.conversationId)),
         active: current.active?.key === run.key ? {
           ...current.active,
           turns: current.active.turns.filter((turn) => turn.key !== run.turnKey || turn.user.id),
@@ -515,7 +565,7 @@ export function createAssistantController({
       reconciling: reconcile ? { ...current.reconciling, [run.key]: run.token } : current.reconciling,
       failure: sessionFailure ? failure : current.failure,
       status: sessionFailure ? 'error' : current.status,
-      list: dropList(current),
+      ...(missing && withoutConversation(current, run.conversationId)),
       active: (() => {
         const active = patchTurn(current, run, (turn) => ({
           ...turn,
@@ -549,7 +599,8 @@ export function createAssistantController({
     const key = run.key;
     const load = trackLoad();
     reconciliations.get(key)?.abort();
-    reconciliations.set(key, load);
+    const pending = { abort: () => load.abort(), observed: run.observed, userId: run.userMessageId };
+    reconciliations.set(key, pending);
     let result = null;
     try {
       for (let attempt = 0; ; attempt += 1) {
@@ -569,7 +620,7 @@ export function createAssistantController({
       result = null;
     }
     load.done();
-    if (reconciliations.get(key) === load) reconciliations.delete(key);
+    if (reconciliations.get(key) === pending) reconciliations.delete(key);
     if (ownSession !== session || load.signal.aborted || state.reconciling[key] !== run.token) return;
     const answer = result?.ok
       ? result.messages.find((message) => message.role === 'assistant' && message.replyToId === run.userMessageId)
@@ -584,17 +635,17 @@ export function createAssistantController({
         const sessionFailure = isSessionFailure(result || {});
         if (!missing && !sessionFailure) return { ...current, reconciling };
         const failure = assistantFailureView(result);
-        if (missing) listMutations.set(run.conversationId, ++mutationVersion);
         return {
           ...current, reconciling,
           status: sessionFailure ? 'error' : current.status,
           failure: sessionFailure ? failure : current.failure,
-          list: missing ? { ...current.list, items: current.list.items.filter((item) => item.id !== run.conversationId) } : current.list,
-          active: missing && current.active?.key === key ? { ...current.active, closed: true, failure } : current.active
+          ...(missing && withoutConversation(current, run.conversationId)),
+          active: missing && current.active?.key === key ? { ...current.active, loading: false, closed: true, failure } : current.active
         };
       }
       const list = result.conversation ? withListConversation(current.list, result.conversation) : current.list;
-      if (current.active?.key !== key) return { ...current, reconciling, list };
+      const completed = pending.observed && pending.observed === answer.id ? {} : completion(current, key, answer, 'Yanıt tamamlanmış ve kaydedilmiş.');
+      if (current.active?.key !== key) return { ...current, reconciling, list, ...completed };
       return {
         ...current,
         reconciling,
@@ -607,7 +658,7 @@ export function createAssistantController({
             answer: completedAnswer(answer, run.mode)
           } : turn))
         },
-        announcement: announce('Yanıt tamamlanmış ve kaydedilmiş.')
+        ...completed
       };
     });
   }
@@ -659,7 +710,7 @@ export function createAssistantController({
         ...current,
         // Serbest metin onayı yalnızca bu turundur: gönderimle tüketilir, sonraki tur güvenli varsayılana döner.
         includeText: false,
-        running: setRunning(current, run.key, { token: run.token, turnKey: turnId, phase: 'sending' }),
+        running: setRunning(current, run.key, { token: run.token, turnKey: turnId, phase: 'sending', startedAt: Date.now() }),
         reconciling: { ...current.reconciling, [run.key]: undefined },
         active: { ...current.active, turns, recoveredDraft: null, notice: null },
         announcement: announce('İleti gönderildi, yanıt hazırlanıyor.')
@@ -755,10 +806,6 @@ export function createAssistantController({
     return true;
   }
 
-  function setView(view) {
-    update((current) => ({ ...current, view: view === 'history' ? 'history' : 'chat' }));
-  }
-
   function cancelViewLoad() {
     viewToken += 1;
     viewLoad?.abort();
@@ -772,7 +819,7 @@ export function createAssistantController({
   function newConversation() {
     if (awaitingAcceptance()) return false;
     cancelViewLoad();
-    update((current) => ({ ...current, view: 'chat', includeText: false, active: draft() }));
+    update((current) => ({ ...current, includeText: false, active: draft() }));
     return true;
   }
 
@@ -791,15 +838,15 @@ export function createAssistantController({
   }
 
   async function openConversation(conversationId) {
-    if (awaitingAcceptance()) return false;
+    if (state.deleting[conversationId] || awaitingAcceptance()) return false;
     cancelViewLoad();
     const token = viewToken;
     const ownSession = session;
     const viewKey = viewKeys.get(conversationId) || conversationId;
     const known = state.list.items.find((item) => item.id === conversationId);
+    viewKeys.set(conversationId, viewKey);
     update((current) => ({
       ...current,
-      view: 'chat',
       includeText: false,
       active: { key: conversationId, viewKey, id: conversationId, title: known?.title || ASSISTANT_DEFAULT_TITLE, loading: true, failure: null, turns: [] }
     }));
@@ -817,15 +864,12 @@ export function createAssistantController({
     viewLoad = null;
     if (!result.ok) {
       const failure = assistantFailureView(result);
-      if (result.code === 'NOT_FOUND') listMutations.set(conversationId, ++mutationVersion);
       update((current) => ({
         ...current,
         status: isSessionFailure(result) ? 'error' : current.status,
         failure: isSessionFailure(result) ? failure : current.failure,
-        list: result.code === 'NOT_FOUND'
-          ? { ...current.list, items: current.list.items.filter((item) => item.id !== conversationId) }
-          : current.list,
-        active: { ...current.active, loading: false, failure }
+        ...(result.code === 'NOT_FOUND' && withoutConversation(current, conversationId)),
+        active: { ...current.active, loading: false, failure, closed: result.code === 'NOT_FOUND' }
       }));
       return;
     }
@@ -859,7 +903,7 @@ export function createAssistantController({
     const cursor = more ? state.list.nextCursor : null;
     const scanCursor = more ? state.list.scanCursor : null;
     const boundary = more ? state.list.boundary : null;
-    const startedVersion = mutationVersion;
+    const startedVersion = scanCursor ? state.list.scanVersion ?? mutationVersion : mutationVersion;
     const knownAtStart = new Set(state.list.items.map((item) => item.id));
     listLoad?.abort();
     update((current) => ({ ...current, list: { ...current.list, loading: !more, loadingMore: more, error: null } }));
@@ -937,24 +981,42 @@ export function createAssistantController({
 
     update((state_) => {
       const mutated = (id) => (listMutations.get(id) || 0) > startedVersion;
+      // Yalnız kesinleşmiş yokluk taslağı serbest bırakır. Eski imleç köprüsü tam tarama değildir.
+      const reconcile = (seen, complete) => {
+        if (!complete) return { releasedKeys: [], changes: {} };
+        const active = state_.active.id;
+        const waiting = awaitingAcceptance();
+        const known = new Set([...viewKeys.keys(), ...Object.keys(state_.unread), active]);
+        const lost = [...known].filter(id => id && !seen.has(id) && !mutated(id)
+          && !state_.deleting[id] && !(id === active && (waiting || state_.active.closed)));
+        const releasedKeys = lost.filter(id => id !== active).map(id => viewKeys.get(id) || id);
+        const changes = lost.length ? invalidateConversations(state_, lost) : {};
+        if (lost.includes(active)) {
+          changes.active = { ...state_.active, closed: true, loading: false, failure: assistantFailureView({ code: 'NOT_FOUND' }) };
+        }
+        return { releasedKeys, changes };
+      };
       if (more && scanCursor) {
-        const merged = new Map(
-          state_.list.items
-            .map((item) => [item.id, item])
-        );
+        // Baş sayfanın önbelleği tarama kanıtı değildir. Önceki tarama sayfaları ve taze baş yeterlidir.
+        const scanned = new Set(state_.list.scanned);
+        for (const item of refreshed.slice(head.conversations?.length ?? 0)) scanned.add(item.id);
+        const seen = new Set([...scanned, ...freshHeadIds]);
+        const merged = new Map(state_.list.items.filter(item => nextScanCursor || seen.has(item.id) || mutated(item.id))
+          .map(item => [item.id, item]));
         for (const item of refreshed) {
           if (!mutated(item.id)) merged.set(item.id, item);
         }
+        const { changes, releasedKeys } = reconcile(seen, !nextScanCursor);
         return {
-          ...state_,
+          ...state_, ...changes,
           list: {
+            releasedKeys, scanned: nextScanCursor ? [...scanned] : [], scanVersion: startedVersion,
             items: sortConversations([...merged.values()]),
             nextCursor: nextScanCursor,
             scanCursor: nextScanCursor,
             scanStart,
             scanHighWater,
             boundary: state_.list.boundary,
-            headIds: [...freshHeadIds],
             loaded: true,
             loading: false,
             loadingMore: false,
@@ -980,16 +1042,17 @@ export function createAssistantController({
       }
       const source = more && older ? older : head;
       const initialScan = !more && typeof head.scanCursor === 'string' ? head.scanCursor : null;
+      const { changes, releasedKeys } = reconcile(seen, !more && !initialScan && !head.nextCursor);
       return {
-        ...state_,
+        ...state_, ...changes,
         list: {
+          releasedKeys, scanVersion: startedVersion,
           items: sortConversations(merged),
           nextCursor: more ? older?.nextCursor ?? null : initialScan || head.nextCursor,
           scanCursor: more ? null : initialScan,
           scanStart: initialScan,
           scanHighWater: null,
           boundary: source.conversations.at(-1) || state_.list.boundary,
-          headIds: [...freshHeadIds],
           loaded: true,
           loading: false,
           loadingMore: false,
@@ -1054,7 +1117,7 @@ export function createAssistantController({
     await listing;
   }
 
-  async function deleteConversation(conversationId) {
+  async function deleteConversation(conversationId, onRelease) {
     if (state.deleting[conversationId] || (state.active.id === conversationId && awaitingAcceptance())) return { ok: false };
     const ownSession = session;
     update((current) => ({ ...current, deleting: { ...current.deleting, [conversationId]: true }, list: { ...current.list, error: null } }));
@@ -1064,40 +1127,26 @@ export function createAssistantController({
     if (ownSession !== session) return { ok: false };
     const removed = result.ok || result.code === 'NOT_FOUND';
     const failure = removed ? null : assistantFailureView(result);
-    if (removed) {
-      const reconciliation = reconciliations.get(conversationId);
-      reconciliation?.abort();
-      reconciliations.delete(conversationId);
-      const entry = state.running[conversationId];
-      const run = entry ? runs.get(entry.token) : null;
-      if (run) {
-        runs.delete(run.token);
-        run.cancelFlush?.();
-        run.controller.abort();
-      }
-      listMutations.set(conversationId, ++mutationVersion);
-    }
+    const released = viewKeys.get(conversationId) || conversationId;
     // Açık konuşma silinince yerine taslak gelir; kullanıcı Geçmiş listesindeyse orada kalır.
     if (removed && state.active.id === conversationId) {
       cancelViewLoad();
-      update((current) => ({ ...current, active: draft() }));
+      update((current) => ({ ...current, includeText: false, active: { ...draft(), releasedKey: current.active.viewKey } }));
     }
     update((current) => {
       const deleting = { ...current.deleting };
       delete deleting[conversationId];
-      const reconciling = { ...current.reconciling };
-      if (removed) delete reconciling[conversationId];
+
       return {
         ...current,
         deleting,
-        reconciling,
         status: isSessionFailure(result) ? 'error' : current.status,
         failure: isSessionFailure(result) ? failure : current.failure,
-        running: removed ? setRunning(current, conversationId, null) : current.running,
-        list: removed ? { ...current.list, items: current.list.items.filter((item) => item.id !== conversationId) } : { ...current.list, error: failure },
+        ...(removed ? withoutConversation(current, conversationId, true) : { list: { ...current.list, error: failure } }),
         announcement: removed ? announce('Konuşma silindi.') : announce(failure.title)
       };
     });
+    if (removed && state.active.releasedKey !== released) onRelease?.(released);
     return removed ? { ok: true } : { ok: false, failure };
   }
 
@@ -1132,6 +1181,19 @@ export function createAssistantController({
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    markRead(key, id) {
+      if (state.active.key !== key) return;
+      const seen = id && state.active.turns.find(turn => turn.answer?.id === id && turn.answer.status === 'complete');
+      if (!seen) return;
+      const running = runs.get(state.running[key]?.token);
+      if (running?.userMessageId && running.userMessageId === seen.user.id) running.observed = id;
+      const pending = reconciliations.get(key);
+      if (pending && pending.userId === seen.user.id) pending.observed = id;
+      if (state.unread[key] !== id) return;
+      const unread = { ...state.unread };
+      delete unread[key];
+      update((current) => ({ ...current, unread }));
+    },
     canSend,
     activate,
     send,
@@ -1142,7 +1204,6 @@ export function createAssistantController({
     setIncludeText,
     /** Ayarlar'daki Bilgin yanıt ayrıntısı; sonraki gönderimlerde kullanılır (sunucu ayrıca doğrular). */
     setAnswerDetail(value) { answerDetail = normalizeAnswerDetail(value); },
-    setView,
     newConversation,
     openConversation,
     loadMore: () => loadList({ more: true }),

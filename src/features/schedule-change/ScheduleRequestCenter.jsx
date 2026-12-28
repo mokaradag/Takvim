@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icons } from '../../components/icons.jsx';
 import {
@@ -50,7 +50,7 @@ function NotificationModalPortal({ children }) {
  * altyapısı yoktur; her kaynak yalnızca sınırlı bir önizleme taşır ve tam
  * geçmiş Talepler sayfasında ayrıca sayfalanır.
  */
-export function ScheduleRequestCenter({ onNavigate }) {
+export function ScheduleRequestCenter({ onNavigate, onDetailChange }) {
   const requests = useScheduleRequests();
   const coordinations = useAssignmentCoordinations();
   const taskEvents = useTaskNotifications();
@@ -62,6 +62,12 @@ export function ScheduleRequestCenter({ onNavigate }) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState(null);
   const [selectedCoordination, setSelectedCoordination] = useState(null);
+  const detailOpen = Boolean(selected || selectedCoordination);
+  useLayoutEffect(() => {
+    if (!detailOpen) return;
+    onDetailChange?.(true);
+    return () => onDetailChange?.(false);
+  }, [detailOpen, onDetailChange]);
   const rootRef = useRef(null);
   const toggleRef = useRef(null);
   const popoverRef = useRef(null);

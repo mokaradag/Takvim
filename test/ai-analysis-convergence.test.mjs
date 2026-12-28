@@ -89,16 +89,15 @@ test('aynı dönem ve açık durum nüfusu karşılaştırılır; farklı dönem
 test('karşılaştırmanın öncelikleri ilk bölüm yerine her öznenin kendi kapsamıyla sunulur', () => {
   const findings = [2, 45].map((days, index) => ({ kind: 'longestOverdue', entity: { name: `İş ${index}` }, metrics: { days },
     filters: { assignee: index ? 'me' : 'person', person: index ? undefined : 'Ayşe Yılmaz', personSicil: index ? undefined : 1 }, evidenceIds: [`R${index + 1}`] }));
-  const text = synthesisNarrative(findings).conclusion.markdown;
-  const lines = text.split('\n').filter((line) => /^\d+\. /.test(line));
-  // Aşama G: sahip kapsamı doğal yer adıyla ("Kendi işlerinizde:"), adlı kişi kendi adıyla söylenir.
-  assert.match(lines[0], /^1\. Kendi işlerinizde: \*\*İş 1\*\*/);
-  assert.match(lines[1], /^2\. \*\*Ayşe Yılmaz\*\*: \*\*İş 0\*\*/);
+  const [first, second] = synthesisNarrative(findings).conclusion.items.map((item) => item.markdown);
+  // Aşama G: sahip kapsamı doğal yer adıyla ("kendi işlerinizde …"), adlı kişi kendi adıyla söylenir.
+  assert.equal(first, 'Öncelik listesinin başında **İş 1** var: kendi işlerinizde en uzun süredir geciken görev (**45** gün).');
+  assert.equal(second, 'Ardından **İş 0** geliyor: **Ayşe Yılmaz** sorumluluğundaki işlerde en uzun süredir geciken görev (**2** gün).');
 });
 
 test('kalite ve sayısal dayanak kapıları ilgisiz kapanış ve birleşik sayıları kabul etmez', () => {
   assert.equal(answerQuality('Açılış cümlesi.\n\nBu sayı yeterli.').ending, false);
-  assert.equal(answerQuality('Opening.\n\n**Key point:** Verified result. 【R1】\n\n_Note: Access scope._').ending, true);
+  assert.equal(answerQuality('Opening.\n\nThe first thing to look at is **Work**: verified result. 【R1】\n\n_Note: Access scope._').ending, true);
   assert.deepEqual(unsupportedNumbers('-3 ve 3,5', [3, 5]), ['-3', '3,5']);
 });
 
@@ -177,7 +176,7 @@ test('kişiyle kendini karşılaştırma açılışı iki kişiyi kapsar ve çiz
   const { ask } = phase4eConversation(t, { seed });
   const result = await ask({ text: 'Zeynep Kaya ile kendimin durum dağılımını halka ve çizgi grafikle karşılaştır', plan: { intent: 'rota', language: 'tr', chart: 'donut', charts: ['donut', 'line'], analysis: { scope: 'person', names: ['Zeynep Kaya'], withSelf: true, focus: ['status'] } } });
   assert.equal(result.answer.finishReason, 'stop', result.answer.content);
-  assert.match(result.answer.content.split('\n\n')[0], /iki kişinin işleri/);
+  assert.match(result.answer.content.split('\n\n')[0], /^İki kişinin işlerini durum dağılımı açısından karşılaştırdım\.$/);
   assert.ok(answerQuality(result.answer.content).ending, result.answer.content);
   assert.match(result.answer.content, /[Çç]izgi/);
 });
@@ -394,8 +393,9 @@ test('proje satırı takibi üst nüfusu ve tek proje sınırlamasını korur', 
   const next = await ask({ text: 'İlk projenin durum dağılımı', plan: { intent: 'rota', language: 'tr', analysis: { scope: 'row', rows: [1], focus: ['status'] } } });
   assert.equal(next.answer.finishReason, 'stop', next.answer.content);
   const opening = next.answer.content.split('\n\n')[0];
-  assert.match(opening, /kendi işleriniz/);
-  assert.equal(opening.match(/· proje:/g)?.length, 1);
+  // Tek bölümlü yanıt çerçeve cümlesiyle değil, sorunun yanıtıyla açılır.
+  assert.match(opening, /^\*\*Radar Modernizasyonu\*\* projesinde toplam \*\*5\*\* göreviniz var/);
+  assert.doesNotMatch(opening, /Kısmi Proje/);
   const reads = next.log.filter((row) => row.query === 'task-facts');
   // ICE-2: nüfus okumaları kapsamı korur; kanıt kartı önizlemesinin sorumlu okuması yalnızca o nüfustan seçilen kimliklerle sınırlıdır.
   const population = reads.filter((row) => !String(row.params.taskIds || ''));
@@ -434,8 +434,8 @@ test('kodsuz adaş proje toplamlarından belirsiz karşılaştırma kurulmaz ve 
   const { buildComposition } = await import('../src/domain/ai/groundedComposition.js');
   const facts = [1, 2].map((id) => total(`R${id}`, null, 'open', id * 3, { assignee: 'any', person: null, projectId: `p${id}`, project: 'Ortak' }));
   assert.equal(analyticalFindings([part(facts)]).some((finding) => finding.kind === 'subjectComparison'), false);
-  const composition = buildComposition({ parts: [part(facts)], analyst: true, outline: { scope: 'project', focus: ['workload'] } });
-  assert.match(composition.render.framing.plain, /iki projedeki işler/);
+  const composition = buildComposition({ parts: facts.map((item, index) => ({ ...part([item]), index })), analyst: true, outline: { scope: 'project', focus: ['workload'] } });
+  assert.match(composition.render.framing.plain, /^İki projedeki işleri iş yükü açısından karşılaştırdım\.$/);
 });
 
 test('durum yönü yalnızca bağlamda yazılıysa ya da kanıtı gövdeden eksikse kıyas geçmez', async () => {
@@ -809,7 +809,7 @@ test('başarısız gecikme okuması ve görev ayrıntısıyla yapılan açıklam
 
 test('kapanışın aralıklı kaynakları ve İngilizce atlama notu geçerli öncelikleri örtmez', async () => {
   const { turnViolations } = await import('./helpers/phase4eScenario.mjs');
-  const content = 'In short, the order of priority is: first work; finally milestones. 【R1】 【R2】\n\n_Note: omitted._';
+  const content = 'At the top of the priority list is **Work**: the longest-overdue task. 【R1】 【R2】 Next comes **Pilot**: an overdue milestone. 【R2】\n\n_Note: omitted._';
   assert.equal(answerQuality(content).ending, true);
   assert.deepEqual(turnViolations({ answer: { content }, log: [] }, { priorities: 2, conclusion: true }), []);
 });

@@ -199,9 +199,13 @@ export function withScopeDisclosure(text, citedEvidence = [], locale = 'tr') {
   if (citedEvidence.some((item) => item?.partial === true)) notes.push(locale === 'en'
     ? '_Note: This answer covers only records you are authorized to view and may not reflect the entire projects._'
     : SCOPE_DISCLOSURE_TEXT);
-  if (citedEvidence.some((item) => item?.truncated === true)) notes.push(locale === 'en'
-    ? '_Note: Some records or details were omitted; this evidence is incomplete._'
-    : '_Not: Bazı kayıtlar veya ayrıntılar sonuçta yer almıyor; bu kanıt eksiktir._');
+  const limited = citedEvidence.filter(item => item?.truncated === true);
+  if (limited.some(item => item.kind && !(item.counts?.returned < item.counts?.total))) notes.push(locale === 'en'
+    ? '_Note: Some records or details are incomplete. This answer does not cover everything._'
+    : '_Not: Bazı kayıtlar ya da ayrıntılar eksik. Burada gördükleriniz tamamı değil._');
+  else if (limited.length) notes.push(locale === 'en'
+    ? '_Note: Some records or details did not fit in this answer; what you see here is not everything._'
+    : '_Not: Bazı kayıtlar ya da ayrıntılar bu yanıta sığmadı; burada gördükleriniz tamamı değil._');
   return { text: notes.length ? `${String(text).trimEnd()}\n\n${notes.join('\n\n')}` : text, disclosed: notes.length > 0 };
 }
 

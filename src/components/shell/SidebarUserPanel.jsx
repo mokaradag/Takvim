@@ -1,93 +1,97 @@
 'use client';
+import { useEffect, useState } from 'react';
+import { ActionMenu } from '../AnchoredPopover.jsx';
 import { Icons } from '../icons';
 import { Avatar } from '../ui';
 import { resolveUserDepartmentLabel, resolveUserDisplayName } from '../../domain/identity/sessionUser.js';
 import { useCurrentUser } from '../../state/hooks';
 
 /**
- * Kenar çubuğu kullanıcı bloğu.
+ * Kenar çubuğu kullanıcı bloğu ve hesap menüsü.
  *
  * Kimlik SUNUCUDAN gelir: Gerçek Sistem'de doğrulanmış Keycloak oturumundan
  * üretilen `session.currentUser`. Buradaki hiçbir değer yetkilendirmede
- * kullanılmaz; yalnızca gösterim amaçlıdır.
+ * kullanılmaz; yalnızca gösterim amaçlıdır. Ad altındaki satır Keycloak
+ * `department` claim'idir; değer yoksa nötr bir yedek metin gösterilir.
  *
- * Ad altındaki satır artık uydurma bir "rol" değil, Keycloak `department`
- * claim'idir. Değer yoksa nötr bir yedek metin gösterilir.
+ * Seyrek açılan sayfalar (Ayarlar, Kullanım Rehberi, yetkilide Sistem Yönetimi),
+ * tema ve oturum kapatma adın arkasındaki menüdedir; aynı sayfalar arama ve
+ * komut paletinde de bulunur.
  *
- * Not: Eski "Kullanım rehberi" kısayol düğmesi buradan KALDIRILDI; Yardım
- * sayfası normal gezinme öğesi olarak durmaya devam eder. Boşalan yatay alan
- * uzun departman adlarına ayrılmıştır.
+ * @param {{id: string, label: string, icon: string}[]} props.pages oturumun açabildiği hesap sayfaları
+ * @param {string | null} props.activePage açık sayfanın kimliği; hesap sayfasıysa avatar ve menü öğesi seçili görünür
+ * @param {(open: boolean) => void} props.onMenuChange menü açıkken kenar çubuğu daralmaz
  */
 export function SidebarUserPanel({
   theme,
   onToggleTheme,
+  pages = [],
+  activePage = null,
+  onNavigate,
+  onMenuChange,
   sidebarPinned,
   showSidebarPin = true,
   onToggleSidebarPin,
   signOutState
 }) {
   const currentUser = useCurrentUser();
+  const [anchor, setAnchor] = useState(null);
   const { canSignOut, signOut, signingOut, signOutError } = signOutState;
 
   const name = resolveUserDisplayName(currentUser);
   const department = resolveUserDepartmentLabel(currentUser);
   const employeeNo = currentUser?.employeeNo || currentUser?.sicil || null;
 
-  const sidebarControlLabel = sidebarPinned ? 'Kenar çubuğu sabitlemesini kaldır' : 'Kenar çubuğunu açık sabitle';
-  const SidebarIcon = sidebarPinned ? Icons.Pin : Icons.PinOff;
+  const light = theme === 'light';
 
-  // Alt bilgi iki sakin satırdır: kimlik ile çerçevesiz simge düğmeleri ve
-  // sürüm. Daraltılmış rayda
-  // yalnızca avatar ve sabitleme düğmesi kalır; diğer denetimler ray fareyle,
-  // klavye odağıyla veya dar ekran menüsüyle genişlediğinde aynı yerde belirir.
+  useEffect(() => () => onMenuChange?.(false), [onMenuChange]);
+  const showMenu = (element) => {
+    setAnchor(element);
+    onMenuChange?.(Boolean(element));
+  };
+  const items = [
+    ...pages.map((page) => ({ label: page.label, icon: Icons[page.icon], current: page.id === activePage, onSelect: () => onNavigate(page.id) })),
+    ...(pages.length ? [null] : []),
+    { label: light ? 'Koyu temaya geç' : 'Açık temaya geç', icon: light ? Icons.Moon : Icons.Sun, tone: 'violet', onSelect: onToggleTheme },
+    ...(canSignOut ? [{ label: 'Oturumu kapat', icon: Icons.LogOut, tone: 'amber', disabled: signingOut ? 'Oturum kapatılıyor…' : undefined, onSelect: signOut }] : [])
+  ];
+
+  // Daraltılmış rayda yalnızca avatar ve sabitleme düğmesi görünür; ad ve
+  // departman ray genişleyince aynı yerde belirir.
   return (
     <div className="sidebar-user-panel">
-      <div className="user-chip">
-        <Avatar name={name} employeeNo={employeeNo} size="lg" />
-        <div className="col user-chip-copy" style={{ gap: 1, flex: 1, minWidth: 0 }}>
-          <div className="name" title={name}>{name}</div>
-          <div className="department" title={department}>{department}</div>
-        </div>
-      </div>
-      <div className="sidebar-utility-row">
-        <div className="sidebar-version"><span>MERGEN Rota</span><span>· Sürüm 1.0</span></div>
+      <div className="sidebar-user-row">
         <button
           type="button"
-          className="sidebar-utility-button"
-          onClick={onToggleTheme}
-          title={theme === 'light' ? 'Koyu temaya geç' : 'Açık temaya geç'}
-          aria-label="Temayı değiştir"
+          className={`user-chip${pages.some((page) => page.id === activePage) ? ' is-current' : ''}`}
+          aria-label={`${name} ${department}, hesap menüsü`}
+          aria-haspopup="menu"
+          aria-expanded={Boolean(anchor)}
+          onClick={(event) => showMenu(anchor ? null : event.currentTarget)}
         >
-          {theme === 'light' ? <Icons.Moon size={15} /> : <Icons.Sun size={15} />}
+          <Avatar name={name} employeeNo={employeeNo} size="lg" />
+          <span className="col user-chip-copy" style={{ gap: 1, flex: 1, minWidth: 0 }}>
+            <span className="name" title={name}>{name}</span>
+            <span className="department" title={department}>{department}</span>
+          </span>
+          <Icons.ChevronDown size={14} className="user-chip-caret" />
         </button>
-        {canSignOut && (
-          <button
-            type="button"
-            className="sidebar-utility-button"
-            onClick={signOut}
-            disabled={signingOut}
-            title="Oturumu kapat"
-            aria-label="Oturumu kapat"
-          >
-            <Icons.LogOut size={15} />
-          </button>
-        )}
-        {showSidebarPin && (
-          <button
-            type="button"
-            className={`sidebar-pin-button${sidebarPinned ? ' active' : ''}`}
-            onClick={onToggleSidebarPin}
-            aria-pressed={sidebarPinned}
-            title={sidebarControlLabel}
-            aria-label={sidebarControlLabel}
-          >
-            <SidebarIcon size={15} />
-          </button>
-        )}
+        {showSidebarPin && <SidebarPinButton pinned={sidebarPinned} onToggle={onToggleSidebarPin} />}
       </div>
       {signOutError && (
         <span role="alert" className="sidebar-signout-error">{signOutError}</span>
       )}
+      {anchor && <ActionMenu anchor={anchor} label="Hesap menüsü" dismissOnTab items={items} note="MERGEN Rota · Sürüm 1.0" onClose={() => showMenu(null)} />}
     </div>
+  );
+}
+
+function SidebarPinButton({ pinned, onToggle }) {
+  const label = pinned ? 'Kenar çubuğu sabitlemesini kaldır' : 'Kenar çubuğunu açık sabitle';
+  const Icon = pinned ? Icons.Pin : Icons.PinOff;
+  return (
+    <button type="button" className={`sidebar-pin-button${pinned ? ' active' : ''}`} onClick={onToggle} aria-pressed={pinned} title={label} aria-label={label}>
+      <Icon size={15} />
+    </button>
   );
 }

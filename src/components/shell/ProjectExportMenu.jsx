@@ -8,22 +8,11 @@ import {
   buildProjectWorkbook,
   safeExportName
 } from '../../lib/exportProjectData';
+import { downloadFile } from '../../lib/downloadFile.js';
 import { useDismissableMenu } from '../../hooks/useDismissableMenu.js';
 import { XLSX_CONTENT_TYPE } from '../../lib/xlsx/xlsxWorkbook';
 
-function download(content, filename, type) {
-  const blob = new Blob([content], { type });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
-}
-
-export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = [], people = [], oldTasks = null }) {
+export function ProjectExportMenu({ hidden = false, project, projects = [], tasks = [], wbs = [], people = [], oldTasks = null }) {
   const baseName = safeExportName(project?.name || 'MERGEN_Rota_Portfoy');
   // Kişi dizini proje sorumlusunun ADINI çözmek için taşınır: Gerçek Sistem
   // anlık görüntüsü projede yalnızca `leadId` (Sicil) tutar.
@@ -37,6 +26,7 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
   const failureRef = useRef(null);
 
   useLayoutEffect(() => {
+    if (hidden) { if (menuRef.current) menuRef.current.open = false; return; }
     const panel = panelRef.current;
     if (!failure || !menuRef.current?.open || !panel) return;
     panel.scrollTop = 0;
@@ -48,7 +38,7 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
     if (bounds.top < viewport.top || bounds.bottom > viewport.bottom) {
       failureRef.current?.focus({ preventScroll: true });
     }
-  }, [failure]);
+  }, [failure, hidden]);
 
   useDismissableMenu(menuRef, triggerRef);
   // Yeniden girişi DURUM DEĞİL ref engeller: `busy` bir sonraki çizime kadar
@@ -123,17 +113,17 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
   };
 
   const produce = {
-    excel: () => download(
+    excel: () => downloadFile(
       buildProjectWorkbook(payload),
       `${baseName}_Raporu.xlsx`,
       XLSX_CONTENT_TYPE
     ),
-    'csv-bundle': () => download(
+    'csv-bundle': () => downloadFile(
       buildProjectCsvBundle(payload, { baseName }),
       `${baseName}_CSV.zip`,
       'application/zip'
     ),
-    csv: () => download(
+    csv: () => downloadFile(
       `﻿${buildProjectCsv(payload)}`,
       `${baseName}_Gorevler.csv`,
       'text/csv;charset=utf-8'
@@ -141,7 +131,7 @@ export function ProjectExportMenu({ project, projects = [], tasks = [], wbs = []
   };
 
   return (
-    <details className="export-menu" ref={menuRef}>
+    <details hidden={hidden} className="export-menu" ref={menuRef}>
       <summary ref={triggerRef} className="topbar-tool" title="Dışa aktar">
         {busy ? <Spinner size={16} /> : <Icons.Download size={18} aria-hidden="true" />}
         <span className="topbar-tool-label">Dışa aktar</span>

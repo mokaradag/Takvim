@@ -241,18 +241,19 @@ test("altı yinelenen çağrı üç kez yürür ve Derin olmadan Standartta yan�
   drained(stack);
 });
 
-test("SQL sayfaları arasındaki sınır eşitliği birleştirilmez; kısmi sıralama reddedilip satır gizlenir", async (t) => {
+test("SQL sayfaları arasındaki sınır eşitliği birleştirilmez; ilk sıralar kesin toplam ve eşitlik notuyla verilir", async (t) => {
   const stack = stackFor(t);
   const logs = captureConsole(t);
   stack.db.tasks = Array.from({ length: 70 }, (_, index) => ({ ...stack.db.tasks[0],
     TaskId: `20000000-0000-4000-8000-${String(index + 100).padStart(12, '0')}`, Title: `Eşit gecikme ${String(index).padStart(2, '0')}` }));
   const request = { ...TOP_OVERDUE, metrics: [...TOP_OVERDUE.metrics, 'tasks.total'], entities: [{ type: 'project', id: PROJECTS.FULL }], filters: { deadline: 'overdue' } };
-  const partial = { type: 'answer', text: JSON.stringify({ kind: 'rota', facts: ['R1:data.tasks.0.title', 'R1:data.tasks.1.title', 'R1:data.tasks.2.title', 'R1:totalCount'] }) };
-  stack.provider.enqueue(nativePlan(request, [{ name: 'rota_task_search', arguments: { projectId: PROJECTS.FULL, deadline: 'overdue', limit: 50 } }]), partial, partial);
+  stack.provider.enqueue(nativePlan(request, [{ name: 'rota_task_search', arguments: { projectId: PROJECTS.FULL, deadline: 'overdue', limit: 50 } }]));
   const answer = doneOf(await sendTurn({ turnId: randomUUID(), message: `${PROJECTS.FULL} projesinde en gecikmiş 3 görevi ve toplam sayıyı göster.` })).assistantMessage;
-  assert.equal(answer.finishReason, 'grounding_failed', JSON.stringify({ content: answer.content, traces: turnTraces(logs) }));
-  assert.equal(stack.db.tasks.some((task) => answer.content.includes(task.Title)), false);
-  assert.equal(turnTraces(logs)[0].selectedBy, null);
+  assert.equal(answer.finishReason, 'stop', JSON.stringify({ content: answer.content, traces: turnTraces(logs) }));
+  assert.equal(stack.db.tasks.filter((task) => answer.content.includes(task.Title)).length, 3);
+  assert.match(answer.content, /\*\*70\*\* gecikmiş görev/u);
+  assert.match(answer.content, /Son sıradakiyle aynı değerde başka kayıtlar da var\./u, 'üçüncü sıra, eşit olan öbür kayıtlardan üstün gösterilmez');
+  assert.equal(turnTraces(logs)[0].selectedBy, 'server');
   drained(stack);
 });
 

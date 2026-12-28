@@ -252,6 +252,8 @@ Oturum/yetenek verisi kanonik iş verisinden ayrıdır. Depo oturumu şunları i
 
 Tarayıcı bu değerleri uyduramaz.
 
+Anlık görüntünün üst düzey `managementLevels` alanı yönetilen kademeleri (`directorate`, `department`, `unit`) taşır. Yalnız Bilgin karşılamasını seçer, yetki vermez.
+
 ## Güncel kimlik sağlayıcısı
 
 Kimlik doğrulamayı **Keycloak** sağlar (`MERGEN_ROTA_AUTH_MODE=keycloak`, varsayılan). `KeycloakIdentityProvider`, güvenilir Sicil'i yalnızca sunucunun Keycloak belirtecini doğruladıktan sonra yazdığı sunucu imzalı HttpOnly uygulama oturum çerezinden okur. Tam akış, ortam değişkenleri ve işletim adımları: `docs/KEYCLOAK-SSO.md`.

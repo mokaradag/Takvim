@@ -169,3 +169,29 @@ test('konum kaydı dolu özeti kısaltmaz ve kanıt yükünü değiştirmez', as
   assert.ok(rows.every(row => row.summaryJson.length <= 4000));
   assert.deepEqual(ledger.persistable(ids.slice(0, 2), { sourcePositions }), before.slice(0, 2));
 });
+
+test('Sıra başvuruları eklendiğinde görev kökeni kayıpsız sıkışır', async () => {
+  const { createEvidenceLedger } = await import('../src/server/ai/tools/evidenceLedger.js');
+  const { decodeAuthorizationPopulation } = await import('../src/server/ai/tools/evidenceAuthorization.js');
+  const ledger = createEvidenceLedger();
+  const populationReferences = Array.from({ length: 1162 }, (_, i) => ({
+    taskId: '20000000-0000-4000-8000-' + String(i + 1).padStart(12, '0'),
+    projectId: '10000000-0000-4000-8000-100000000001'
+  }));
+  const id = ledger.register({ tool: 'rota_task_search', populationReferences, authorizationEpoch: 'a'.repeat(64), kind: 'task-list', label: 'İlk görevler',
+    generatedAt: '2026-09-29T21:30:00.000Z', highlights: [] });
+  const tasks = populationReferences.slice(0, 20).map(({ taskId }) => ({ taskId, title: 'Görev' }));
+  const payload = { evidenceId: id, data: { tasks, filters: {} }, truncated: true, complete: false };
+  const kaydet = displayed => ledger.persistable([id], { displayed })[0].evidenceJson;
+  ledger.attachPayload(id, JSON.stringify(payload));
+  payload.data.filters.text = 'a'.repeat(31500 - kaydet().length);
+  ledger.attachPayload(id, JSON.stringify(payload));
+  const references = tasks.slice(0, 10).map(({ taskId }, ordinal) => ({ taskId, ordinal }));
+  assert.ok(kaydet().length + JSON.stringify(references).length > 32000);
+  const metin = kaydet({ evidenceId: id, references });
+  assert.ok(metin.length <= 32000);
+  const saved = JSON.parse(metin);
+  assert.deepEqual(saved.clarificationContext, references);
+  assert.equal(saved.resultScope, undefined);
+  assert.deepEqual(decodeAuthorizationPopulation(saved.authorizationPopulation), populationReferences);
+});

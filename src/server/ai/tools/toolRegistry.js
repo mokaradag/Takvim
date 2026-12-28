@@ -87,6 +87,8 @@ function buildRegistry(definitions) {
             description: 'Yalnızca kullanıcının açıkça istediği serbest metin alanları; veri okunmadan önce seçilir.' }
         } },
         timeoutMs: definition.timeoutMs ?? TOOL_LIMITS.callTimeoutMs,
+        // Sunucunun sıralama isteğinde kurabildiği satır sıraları; modele sunulan tanımda yer almaz.
+        rowOrders: Object.freeze([...(definition.rowOrders || [])]),
         readOnly: true,
         handler: definition.handler
       }));

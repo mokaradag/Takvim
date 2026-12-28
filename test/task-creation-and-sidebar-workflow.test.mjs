@@ -242,17 +242,16 @@ test('açıkça temizlenen proje başka bir projeye düşmeden reddedilir', asyn
   assert.equal(mutateCalls, 0);
 });
 
-test('alt araç alanı tema, kip ve çıkışı sıralar; üst çubuk yinelenen denetimleri taşımaz', () => {
+test('hesap menüsü sayfaları, temayı ve çıkışı sıralar; üst çubuk yinelenen denetimleri taşımaz', () => {
   const shell = read('src/components/shell/AppShell.jsx');
   const panel = read('src/components/shell/SidebarUserPanel.jsx');
   const css = read('src/app/styles/shell.css');
   const globals = read('src/app/globals.css');
 
   assert.doesNotMatch(shell, /QuickActions/);
-  assert.ok(panel.indexOf('sidebar-mode-toggle') < panel.indexOf('onClick={onToggleTheme}'));
-  assert.ok(panel.indexOf('onClick={onToggleTheme}') < panel.indexOf('onClick={signOut}'));
-  assert.match(panel, /MERGEN Rota/);
-  assert.match(panel, /Sürüm 1\.0/);
+  const order = ['...pages.map(', 'onSelect: onToggleTheme', 'onSelect: signOut'].map((part) => panel.indexOf(part));
+  assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2]);
+  assert.match(panel, /note="MERGEN Rota · Sürüm 1\.0"/);
   assert.doesNotMatch(panel, /Kapsamlı Kip<\/div>/);
 
   assert.match(shell, /sidebar-is-\$\{sidebarPinned \? 'pinned' : 'unpinned'\}/);
@@ -265,4 +264,35 @@ test('alt araç alanı tema, kip ve çıkışı sıralar; üst çubuk yinelenen 
   // statik kontur bileşeni aynı sol alt köşede durur.
   assert.doesNotMatch(globals + css, /\.hept-sidebar/);
   assert.match(shell, /<HeptagonContour variant="sidebar"/);
+});
+
+test('Bilgin açılışında kapanış beklerken yazılan taslak reddedilirse görev seçimi kalır', async t => {
+  const repository = createMockRepository({
+    projects: [{ id: 'p1', name: 'Proje', accessLevel: 'FULL' }],
+    tasks: [{ id: 'a', task: 'İş', projectId: 'p1', status: 'todo', deps: [], assigneeIds: [] }],
+    wbs: [], people: [], calendars: [], baselines: [], taskBaselineSnapshots: []
+  });
+  const eski = globalThis.window;
+  let soruldu = 0;
+  globalThis.window = { confirm() { soruldu++; return false; } };
+  t.after(() => { if (eski) globalThis.window = eski; else delete globalThis.window; });
+  const view = mountComponent(AppStateProvider, { repository });
+  t.after(() => view.unmount());
+  await setImmediate();
+  const value = () => { view.render(); return view.output.props.value; };
+  await value().actions.openTask('a');
+  const { closeTask, registerTaskEditorDraft } = value().actions;
+  const bekleyen = closeTask({ keepOnFailure: true, isCurrent: () => true });
+  const birak = registerTaskEditorDraft(() => true);
+  assert.deepEqual(await bekleyen, { ok: false, cancelled: true });
+  assert.equal(value().selectedTaskId, 'a');
+  assert.equal(soruldu, 1);
+  birak();
+  assert.equal((await closeTask({ keepOnFailure: true })).ok, true);
+  assert.equal(value().selectedTaskId, null);
+  const draft = await value().actions.beginTaskDraft({ projectId: 'p1' });
+  await value().actions.updateTaskDraft(draft.value.id, { task: 'Korunacak çalışma' });
+  assert.equal((await closeTask({ keepOnFailure: true })).cancelled, true);
+  assert.equal(soruldu, 2);
+  assert.equal(value().taskCreationDraft.task.task, 'Korunacak çalışma');
 });

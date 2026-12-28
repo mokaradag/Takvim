@@ -72,6 +72,7 @@ export function DashboardView({
     (!teamIds || teamIds.has(String(person.id))) && (!selection || matchesOrgFilter(person, selection))).map((person) => String(person.id))), [people, selection, teamIds]);
   const [shift, setShift] = useState(0);
 
+  const headline = useMemo(() => homeHeadline(focus, horizonTasks, today_), [focus, horizonTasks, today_]);
   const home = useMemo(() => ({
     ...source, tasks, horizonTasks, teamIds, availableTeam, shift, setShift, focus, navigate: onNavigate,
     requests: { scheduleRequests, assignmentCoordinations, scheduleSummary, notificationSummary, connected: dataMode === 'actual' }
@@ -101,7 +102,7 @@ export function DashboardView({
         onWidgetStyleChange={onWidgetStyleChange}
         head={<>
           <div>
-            <h2>{homeHeadline(focus, horizonTasks, today_)}</h2>
+            <h2>{headline}</h2>
             <p>{longDate(today_)}</p>
           </div>
           <div className="seg" role="group" aria-label="Ana sayfa odağı">

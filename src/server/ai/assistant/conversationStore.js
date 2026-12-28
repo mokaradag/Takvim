@@ -4,7 +4,9 @@ import { taskResultScope } from '../../../domain/ai/requestContract.js';
 import { restoredAnalysisContext } from '../../../domain/ai/analysisContext.js';
 import { sql } from '../../db/pool.js';
 import { evidenceIdFor, normalizeEvidenceSummary } from '../../../domain/ai/evidenceContract.js';
-import { decodeAuthorizationPopulation, legacyWbsPathEvidence, MAX_ANSWER_INFLATED_POPULATION_BYTES, PAYLOAD_POPULATION_TOOLS } from '../tools/evidenceAuthorization.js';
+import {
+  decodeAuthorizationPopulation, legacyWbsPathEvidence, MAX_ANSWER_INFLATED_POPULATION_BYTES, PAYLOAD_POPULATION_TOOLS, restoreEvidenceData
+} from '../tools/evidenceAuthorization.js';
 import { TOOL_LIMITS } from '../tools/toolLimits.js';
 import {
   AI_CONVERSATION_APPEND_ANSWER_SQL,
@@ -316,7 +318,10 @@ export async function loadConversationEvidence(executor, sicil, { conversationId
     let authorizationPopulation = null;
     let legacyFormat = false;
     try {
-      stored = JSON.parse(row.EvidenceJson || '{}');
+      // İleti sayfası en çok 12 ayrı, sınırlı veri yükü taşır. Ortak sayfada açılım da bütçeden düşer.
+      const raw = JSON.parse(row.EvidenceJson || '{}');
+      stored = restoreEvidenceData(raw, messageId ? null : budget);
+      unverifiable ||= !messageId && budget.remainingBytes === 0 && raw.dataDeflated != null && stored.data === null;
       // Önceki kayıt biçiminde konumlar kanıt yükündeydi.
       collectPositions(positions, id, stored.sourcePositions);
       authorizationEpoch = stored.authorizationEpoch ?? null;

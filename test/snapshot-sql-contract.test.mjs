@@ -95,6 +95,7 @@ for (const mode of ['admin', 'lead', 'corporate', 'full', 'read', 'creator', 'ow
       assert.equal(body.session.currentUser.employeeNo, String(ACTOR));
       assert.equal(body.session.isSystemAdmin, mode === 'admin');
       assert.deepEqual(body.assignmentScopeSicils, ['executive', 'assignment-only'].includes(mode) ? [String(EMPLOYEE)] : []);
+      assert.deepEqual(body.managementLevels, ['executive', 'assignment-only'].includes(mode) ? ['department', 'unit'] : []);
       assert.deepEqual(sortedIds(body.assignableProjects), mode === 'admin' || ['executive', 'assignment-only'].includes(mode) ? [id(2)] : []);
       for (const task of body.tasks) {
         const stored = stack.db.tasks.find((row) => row.TaskId.toLowerCase() === task.id);
@@ -132,7 +133,7 @@ for (const mode of ['admin', 'lead', 'corporate', 'full', 'read', 'creator', 'ow
       assert.equal((batches[0].sql.match(/FROM dbo\.MR_V_ExecutiveScope\b/g) || []).length, 1);
       assert.equal((batches[0].sql.match(/dbo\.MR_V_CorporateProjectAccess\b/g) || []).length, 1);
       assert.equal((batches[0].sql.match(/dbo\.MR_V_PeopleDirectory\b/g) || []).length, 1);
-      assert.match(batches[0].sql, /SELECT DISTINCT EmployeeSicil\s+FROM dbo\.MR_V_ExecutiveScope\s+WHERE ManagerSicil = @sicil/);
+      assert.match(batches[0].sql, /SELECT EmployeeSicil,[^;]+?FROM dbo\.MR_V_ExecutiveScope\s+WHERE ManagerSicil = @sicil\s+GROUP BY EmployeeSicil;/);
       assert.match(batches[0].sql, /JOIN #VisibleTasks visible ON visible\.TaskId = t\.TaskId/);
       assert.match(batches[0].sql, /JOIN #VisibleTasks visible ON visible\.TaskId = ta\.TaskId/);
       // Sorumlu sayımı satır başına değil tek toplamada ve yalnızca GÖRÜNÜR
@@ -143,6 +144,34 @@ for (const mode of ['admin', 'lead', 'corporate', 'full', 'read', 'creator', 'ow
     } finally { await stack.dispose(); }
   });
 }
+
+test('yönetilen kademeler kapsam görünümünden gelir; çalışan bir kez sayılır, kişinin kendisi ekibi değildir', async () => {
+  const kademeler = async (rows) => {
+    const stack = await createActualStack({ ...seed('executive'), executiveScope: rows.map(([EmployeeSicil, ScopeType]) => ({ ManagerSicil: ACTOR, EmployeeSicil, ScopeType })) },
+      { sicil: ACTOR, corporateWbsSource: false });
+    try {
+      const body = await payload();
+      return [body.managementLevels, body.assignmentScopeSicils];
+    } finally { await stack.dispose(); }
+  };
+  assert.deepEqual(await kademeler([[EMPLOYEE, 'UNIT'], [EMPLOYEE, 'DEPARTMENT'], [EMPLOYEE, 'DIRECTORATE']]), [['directorate', 'department', 'unit'], [String(EMPLOYEE)]]);
+  assert.deepEqual(await kademeler([[EMPLOYEE, 'DEPARTMENT']]), [['department'], [String(EMPLOYEE)]]);
+  assert.deepEqual(await kademeler([[ACTOR, 'DIRECTORATE'], [EMPLOYEE, 'UNIT']]), [['unit'], [ACTOR, EMPLOYEE].sort((a, b) => a - b).map(String)]);
+});
+
+test('her yönetim kademesi İK kaydının kendi yönetici sütunundan gelir', () => {
+  const kurulum = fs.readFileSync(new URL('../database/MR_Create_Durable_Persistence.sql', import.meta.url), 'utf8');
+  const bas = kurulum.indexOf('CREATE VIEW dbo.MR_V_ExecutiveScope');
+  const gorunum = kurulum.slice(bas, kurulum.indexOf(';\');', bas));
+  const kademeler = gorunum.split('UNION').map((dal) => [
+    /SELECT DISTINCT (\w+)/.exec(dal)[1], /CAST\(''(\w+)''/.exec(dal)[1], /WHERE (\w+) IS NOT NULL/.exec(dal)[1]
+  ]);
+  assert.deepEqual(kademeler, [
+    ['direktorluk_yonetici_sicil', 'DIRECTORATE', 'direktorluk_yonetici_sicil'],
+    ['mudurluk_yonetici_sicil', 'DEPARTMENT', 'mudurluk_yonetici_sicil'],
+    ['birim_yonetici_sicil', 'UNIT', 'birim_yonetici_sicil']
+  ]);
+});
 
 test('gerçek anlık görüntü isteği SQL ve izdüşüm alt fazlarını ayrı ayrı bildirir', async () => {
   const { resetTelemetryRegistryForTests, snapshotOperations } =

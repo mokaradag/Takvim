@@ -13,7 +13,7 @@ import { createAiStack, sendTurn } from './aiStack.mjs';
 import { AYSE, NOW, rotaToolSeed } from './aiToolFixtures.mjs';
 import { createFakeAiProvider } from './fakeAiProvider.mjs';
 import { composer, coveringBlocks, isCompositionCall, compositionView } from './compositionScenario.mjs';
-import { answerQuality } from './answerQuality.mjs';
+import { answerQuality, closingPriorities } from './answerQuality.mjs';
 import { formatCount, formatFactDay } from '../../src/domain/ai/groundedPropositions.js';
 import { rankedRowIndexes } from '../../src/domain/ai/requestContract.js';
 import { metricPaths } from '../../src/domain/ai/claimableEvidence.js';
@@ -382,9 +382,7 @@ export function turnViolations(result, expect, { live = false } = {}) {
   if (expect.conclusion && !answerQuality(content).ending) problems.push('son blokta sonuç yok');
   if (expect.priorities) {
     const ending = content.split('\n\n').filter((block) => block.trim() && !/^_(?:Not:|Note:)/.test(block)).at(-1) || '';
-    // Öncelik kapanışı kaynaklı tek paragraftır: sıra bağlacıyla açılan her bölüm bir önceliktir.
-    const closing = /^(?:Özetle öncelik sırası şöyle|In short, the order of priority is): (.+)\. (?:【R\d+】\s*)+$/.exec(ending);
-    const priorities = closing ? closing[1].split('; ').filter((item) => /^(?:önce|ardından|son olarak|first|then|finally) \S/.test(item)) : [];
+    const priorities = closingPriorities(ending.trim());
     if (priorities.length !== expect.priorities) problems.push('istenen kanıtlı öncelik sayısı eksik');
   }
   if (expect.overdueUnwindowed && !reads.some((row) => row.ok === true && row.params.deadline === 'overdue' && !row.params.dateFrom && !row.params.dateTo)) problems.push('mevcut gecikme ayrı okunmadı');

@@ -635,6 +635,12 @@ export function inlineText(nodes = []) {
   }).join('');
 }
 
+/** Yalnızca eğik yazıdan oluşan paragraf (kapsam ya da eksiklik notu) yanıttan ikincil görünür. */
+export function isNoteParagraph({ children = [] }) {
+  const meaningful = children.filter((node) => !(node.type === 'text' && !String(node.value || '').trim()));
+  return meaningful.length === 1 && meaningful[0].type === 'em';
+}
+
 /** Tamamlanan blokları korur; son iki blok ileri bakış için yeniden çözülür. */
 export function createAssistantMarkdownParser({ rotaData = false } = {}) {
   let previous = '';
@@ -689,4 +695,11 @@ export function assistantMarkdownText(text, { evidenceIds = null, rotaData = fal
     return block.children ? inline(block.children) : '';
   }).filter((part) => part !== null).join(separator);
   return blocks(parseAssistantMarkdown(text, { rotaData }));
+}
+
+/** Soru başlığının altındaki ilk düzey alıntıda veya liste maddesinde de başlayabilir. */
+export function hasTopHeading(blocks) {
+  return blocks.some(block => block.type === 'heading' && block.level === 1
+    || block.type === 'quote' && hasTopHeading(block.children)
+    || block.type === 'list' && block.items.some(hasTopHeading));
 }

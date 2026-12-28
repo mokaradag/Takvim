@@ -82,8 +82,7 @@ function sentence(parts, mark = null) {
 const neutral = (value) => value == null || value === '' || value === 'any' || value === false || (Array.isArray(value) && !value.length);
 
 const STATUS = Object.freeze({ todo: ['yapılacak', 'to-do'], in_progress: ['devam eden', 'in-progress'], done: ['tamamlanmış', 'completed'] });
-const PRIORITY = Object.freeze({ low: ['düşük öncelikli', 'low-priority'], medium: ['orta öncelikli', 'medium-priority'], high: ['yüksek öncelikli', 'high-priority'],
-  critical: ['kritik öncelikli', 'critical-priority'] });
+const PRIORITY = Object.freeze({ low: ['düşük', 'low-priority'], medium: ['orta', 'medium-priority'], high: ['yüksek', 'high-priority'], critical: ['kritik', 'critical-priority'] });
 /** Termin süzgeci: Türkçe sıfat; İngilizcede ad öncesi (`before`) ya da sonrası (`after`). */
 const DEADLINE = Object.freeze({
   overdue: { tr: 'gecikmiş', before: 'overdue', relative: true },
@@ -137,14 +136,18 @@ function taskPopulation(filters, locale) {
   // Yapılacak + devam eden tam olarak "açık" işlerdir: iki durum adını yinelemek yerine tek doğal sıfat (nüfus aynıdır).
   const openStatuses = statuses.length === 2 && statuses.includes('todo') && statuses.includes('in_progress');
   const open = (deadline && f.deadline !== 'overdue') || openStatuses;
+  const ranked = priorities.length ? priorities.map((key) => PRIORITY[key][lang(locale)]).join(or) : null;
+  const state = [...(open ? [locale === 'en' ? 'open' : 'açık'] : []), ...(statuses.length && !openStatuses ? [statuses.map((key) => STATUS[key][lang(locale)]).join(or)] : [])];
+  // Türkçede öncelik durumdan önce gelir ve "öncelikli" bir kez söylenir: "kritik ya da yüksek öncelikli açık".
+  const described = locale === 'en' ? [...(open ? state.slice(0, 1) : []), ...(ranked ? [ranked] : []), ...(open ? state.slice(1) : state)]
+    : [[...(ranked ? [`${ranked} öncelikli`] : []), ...state].join(' ')].filter(Boolean);
   const adjectives = [
     ...(deadline?.tr && locale !== 'en' ? [deadline.tr] : deadline?.before ? [deadline.before] : []),
-    ...(open ? [locale === 'en' ? 'open' : 'açık'] : []),
-    ...(priorities.length ? [priorities.map((key) => PRIORITY[key][lang(locale)]).join(or)] : []),
-    ...(statuses.length && !openStatuses ? [statuses.map((key) => STATUS[key][lang(locale)]).join(or)] : []),
+    ...described,
     ...(f.assignee === 'unassigned' ? [locale === 'en' ? 'unassigned' : 'sorumlusuz'] : [])
   ];
   return {
+    open,
     me: f.assignee === 'me',
     team: f.assignee === 'team' ? TEAM[neutral(f.teamLevel) ? 'null' : f.teamLevel] : null,
     person,
@@ -176,14 +179,22 @@ function windowParts(population, locale) {
  * Görev sayımının doğal cümlesi: "Şu anda **4** gecikmiş göreviniz var." Yalnızca bütün süzgeçler
  * ifade edilebiliyorsa; aksi hâlde `null`.
  */
-function taskCountSentence(filters, count, locale, { total = false, bind = null } = {}) {
-  const population = taskPopulation(filters, locale);
+function taskCountSentence(filters, count, locale, { total = false, bind = null, semantic = null } = {}) {
+  const finished = finishedPeriod(filters);
+  if (finished) {
+    const today = semantic?.provenance?.today;
+    if (today && finished.from > today) return sentence(locale === 'en'
+      ? ['The period starting on ', v(day(finished.from, locale)), ' has not started.']
+      : [v(day(finished.from, locale)), ' tarihinde başlayan dönem henüz başlamadı.']);
+    finished.through = today && today <= finished.to ? today : null;
+  }
+  const population = taskPopulation(finished ? { ...filters, statuses: [], dateField: null, dateFrom: null, dateTo: null } : filters, locale);
   if (!population) return null;
   const { me, team, adjectives, project, relative } = population;
   const amount = bound(v(number(count, locale)), bind);
   if (locale === 'en') {
     const noun = population.milestone ? (count === 1 ? 'milestone' : 'milestones') : count === 1 ? 'task' : 'tasks';
-    const tail = [...(population.after ? [` ${population.after}`] : []), ...(project ? [' in the ', v(project), ' project'] : []), ...windowParts(population, locale),
+    const tail = [...(population.after ? [` ${population.after}`] : []), ...(project ? [' in the ', v(project), ' project'] : []), ...windowParts(population, locale), ...finishedParts(finished, locale),
       ...(total ? [' in total'] : [])];
     const described = `${adjectives.length ? `${adjectives.join(', ')} ` : ''}${noun}`;
     const now = relative ? 'currently ' : '';
@@ -199,10 +210,57 @@ function taskCountSentence(filters, count, locale, { total = false, bind = null 
   const windowed = TERM_WINDOWS.has(filters?.deadline);
   const named = windowed ? adjectives.slice(1) : adjectives;
   const lead = [...(population.person ? [v(population.person), ' sorumluluğunda '] : []), ...(team ? [`${team.at} `] : []), ...(relative && !total && !windowed ? ['şu anda '] : []),
-    ...(project ? [v(project), ' projesinde '] : []), ...windowParts(population, locale), ...(windowed ? [`${adjectives[0]} `] : []), ...(total ? ['toplam '] : [])];
+    ...(project ? [v(project), ' projesinde '] : []), ...windowParts(population, locale), ...finishedParts(finished, locale), ...(windowed ? [`${adjectives[0]} `] : []), ...(total ? ['toplam '] : [])];
   const noun = `${named.length ? `${named.join(', ')} ` : ''}${population.milestone ? (me ? 'kilometre taşınız' : 'kilometre taşı') : me ? 'göreviniz' : 'görev'}`;
   if (count === 0) return sentence([...lead, `${noun} yok.`]);
   return sentence([...lead, amount, ` ${noun} var.`]);
+}
+
+/** Yalnızca tamamlanan görevleri gerçekleşen bitiş gününe göre süzen kapalı dönem; başka süzgeç bileşiminde `null`. */
+function finishedPeriod(filters) {
+  const { dateField, dateFrom, dateTo, statuses } = filters || {};
+  const done = Array.isArray(statuses) && statuses.length === 1 && statuses[0] === 'done';
+  return dateField === 'actualFinish' && done && DAY.test(String(dateFrom)) && DAY.test(String(dateTo)) ? { from: dateFrom, to: dateTo } : null;
+}
+
+/** Tamamlanma dönemi: "**19 Aralık 2026** ile **26 Aralık 2026** arasında tamamlanan". */
+function finishedParts(period, locale) {
+  if (!period) return [];
+  const [from, to] = [v(day(period.from, locale)), v(day(period.through || period.to, locale))];
+  const note = locale === 'en' ? ' (only records with an actual finish date)' : ' (gerçekleşen bitiş tarihi olmayan kayıtlar hariç)';
+  if (period.through) return locale === 'en' ? [' completed from ', from, ' through today, ', to, note] : [to, ' itibarıyla ', from, ' tarihinden bu yana tamamlanan', note, ' '];
+  if (period.from === period.to) return locale === 'en' ? [' completed on ', from, note] : [from, ' tarihinde tamamlanan', note, ' '];
+  return locale === 'en' ? [' completed between ', from, ' and ', to, note] : [from, ' ile ', to, ' arasında tamamlanan', note, ' '];
+}
+
+/**
+ * Çok bölümlü özetin açılışı: bölümlerin kesin görev sayıları tek cümlede ("Şu anda **7** gecikmiş, bugün dahil yedi gün içinde terminli **22** açık
+ * göreviniz var."). Her sayı bölümün kendi sayım olgusudur ve kendi kaynağına bağlanır. Bölümler aynı sahibin görevleri değilse, bir
+ * nüfus bütünüyle söylenemiyorsa ya da söylenecek en az iki sayı yoksa `null`: açılış eksik ya da karışık nüfusla kurulmaz.
+ * @param {{ evidenceId: string, tool: string, fact: object }[]} counts Bölüm sırasıyla, bölüm başına tek sayım.
+ */
+export function openingCounts(counts, locale) {
+  if (locale === 'en' || counts.length < 2) return null;
+  const items = counts.map(({ evidenceId, tool, fact }) => {
+    const filters = fact.semantic?.filters;
+    return { evidenceId, value: fact.value, windowed: TERM_WINDOWS.has(filters?.deadline), population: taskPopulation(filters, locale),
+      bind: taskCollectionBind({ evidenceId, tool }, filters, fact.value, locale) };
+  });
+  const [{ population: first }] = items;
+  if (!first?.me && !first?.team) return null;
+  const plain = ({ population: item }) => item && !item.person && !item.project && !item.from && !item.to && !item.milestone && item.adjectives.length > 0
+    && item.me === first.me && item.team === first.team;
+  if (!items.every(plain) || new Set(items.map((item) => item.population.adjectives.join())).size !== items.length) return null;
+  const phrase = ({ value, windowed, population, bind }) => (windowed
+    ? [`${population.adjectives[0]} `, bound(v(number(value, locale)), bind), ` ${population.adjectives.slice(1).join(', ')}`]
+    : [bound(v(number(value, locale)), bind), ` ${population.adjectives.join(', ')}`]);
+  const present = items.filter((item) => item.value > 0);
+  const absent = items.filter((item) => item.value === 0).map((item) => `${item.population.adjectives.join(', ')} ${first.me ? 'göreviniz' : 'görev'} yok`);
+  if (!present.length) return null;
+  const owner = first.team ? `${first.team.at} şu anda ` : 'Şu anda ';
+  const listed = present.flatMap((item, index) => [...(index ? [index === present.length - 1 ? ' ve ' : ', '] : []), ...phrase(item)]);
+  return Object.freeze({ ...sentence([`${owner}${absent.length ? `${absent.join(', ')}; ` : ''}`, ...listed, first.me ? ' göreviniz var.' : ' görev var.'].filter(Boolean)),
+    evidenceIds: Object.freeze([...new Set(items.map((item) => item.evidenceId))]) });
 }
 
 /** Dağılımın sahibi (tamlayan): "Görevlerinizin", "**X** projesindeki görevlerin"; ifade edilemiyorsa `null`. */
@@ -212,7 +270,7 @@ function ownerParts(filters, locale, { open = false } = {}) {
   // doğal ad yoksa ölçütlü anlatım kalır.
   if (!population || population.from || population.to || population.milestone) return null;
   const { me, team, adjectives: baseAdjectives, project } = population;
-  const adjectives = open && !baseAdjectives.includes(locale === 'en' ? 'open' : 'açık') ? [...baseAdjectives, locale === 'en' ? 'open' : 'açık'] : baseAdjectives;
+  const adjectives = open && !population.open ? [...baseAdjectives, locale === 'en' ? 'open' : 'açık'] : baseAdjectives;
   if (locale === 'en') {
     const described = `${adjectives.length ? `${adjectives.join(', ')} ` : ''}tasks${population.after ? ` ${population.after}` : ''}`;
     if (population.person) return [`the ${described} assigned to `, v(population.person), ...(project ? [' in the ', v(project), ' project'] : [])];
@@ -293,7 +351,7 @@ export function countProposition(group, fact, locale, fallback) {
   if (!fact || !Number.isSafeInteger(fact.value) || fact.value < 0) return null;
   const filters = fact.semantic?.filters;
   const bind = taskCollectionBind(group, filters, fact.value, locale);
-  const natural = TASK_TOOLS.has(group.tool) ? taskCountSentence(filters, fact.value, locale, { bind }) : null;
+  const natural = TASK_TOOLS.has(group.tool) ? taskCountSentence(filters, fact.value, locale, { bind, semantic: fact.semantic }) : null;
   const realized = natural || (typeof fallback === 'function' ? fallback(bind) : fallback) || null;
   return realized ? { kind: 'count', tone: countTone(fact.semantic?.filters, fact.value), evidenceId: group.evidenceId, ...realized, fluent: Object.freeze({ count: fact.value }) } : null;
 }
@@ -395,7 +453,7 @@ export function populationProposition({ group, described, size, locale, fallback
   if (!facts.every((fact) => fact.semantic?.complete === true)) return null;
   const scoped = populationScope(described);
   const bind = taskCollectionBind(group, scoped, size, locale);
-  const realized = taskCountSentence(scoped, size, locale, { bind }) || fallback?.(scoped, bind) || null;
+  const realized = taskCountSentence(scoped, size, locale, { bind, semantic: facts[0]?.semantic }) || fallback?.(scoped, bind) || null;
   return realized ? { kind: 'count', tone: countTone(scoped, size), evidenceId: group.evidenceId, ...realized, fluent: Object.freeze({ count: size }) } : null;
 }
 
@@ -503,7 +561,7 @@ export function tablePropositions({ group, described, distribution, locale, popu
     if (total <= 0) return [];
     const filters = facts[0].semantic?.filters;
     const whose = ownerParts(filters, locale);
-    add('total', TASK_TOOLS.has(group.tool) ? taskCountSentence(filters, total, locale, { total: true, bind: taskCollectionBind(group, filters, total, locale) }) : null, 'info', { count: total });
+    add('total', TASK_TOOLS.has(group.tool) ? taskCountSentence(filters, total, locale, { semantic: facts[0].semantic, total: true, bind: taskCollectionBind(group, filters, total, locale) }) : null, 'info', { count: total });
     const totalOperand = operand({ evidenceId: group.evidenceId, field: 'totalCount', value: total, label: locale === 'en' ? 'All tasks' : 'Bütün görevler' });
     // Kısmi tarih kovaları tam dönemle aynı uzunlukta değildir: toplam korunur, en büyük kova / çoğunluk iddiası kurulmaz.
     if (['date_week', 'date_month'].includes(groupBy) && facts.some((fact) => fact.semantic?.group?.partial || fact.semantic?.series?.partial)) return out;
@@ -1311,5 +1369,5 @@ export function taskCountLead(group, locale = 'tr', { empty = false, mark = null
   // Aşama G: boş ve TAM görev listesi sıfır sayımın kanıtıdır; "Gösterilecek görev yok (ölçüt: …)" yerine nüfusu söyleyen doğal
   // cümle ("Bugün terminli açık göreviniz yok."). Süzgeçler doğal söylenemiyorsa ölçütlü cümle kalır.
   const complete = empty && group.tool === 'rota_task_search' ? group.envelope.find((fact) => fact.field === 'complete' && fact.value === true) : null;
-  return complete ? taskCountSentence(complete.semantic?.filters, 0, locale)?.markdown ?? null : null;
+  return complete ? taskCountSentence(complete.semantic?.filters, 0, locale, { semantic: complete.semantic })?.markdown ?? null : null;
 }

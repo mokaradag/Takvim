@@ -33,7 +33,7 @@ export function useOpenDetail() {
     : null);
 }
 
-/** Öğenin iç ölçüsü; grafikler yerine göre çizilir. Ölçü gelene kadar 0'dır. */
+/** Öğenin iç ölçüsü; grafikler yerine göre çizilir. Ölçü gelene kadar 0'dır; sayfa gizlenince son ölçü kalır. */
 export function useSize() {
   const observer = useRef(null);
   const [size, setSize] = useState([0, 0]);
@@ -43,6 +43,7 @@ export function useSize() {
     if (!element || typeof ResizeObserver === 'undefined') return;
     observer.current = new ResizeObserver(() => {
       const { clientWidth, clientHeight } = element;
+      if (!clientWidth && !clientHeight) return;
       setSize((size) => size[0] === clientWidth && size[1] === clientHeight ? size : [clientWidth, clientHeight]);
     });
     observer.current.observe(element);

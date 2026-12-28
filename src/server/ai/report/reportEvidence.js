@@ -39,8 +39,7 @@ import {
   readReportProjectsBySelectors,
   readReportScopeRoster,
   readTaskFacts,
-  readVisibleTasks,
-  TEAM_ROSTER_LIMIT
+  readVisibleTasks
 } from '../tools/rota/rotaToolStore.js';
 import { dataText, projectIndex } from '../tools/rota/rotaToolSupport.js';
 import {
@@ -89,6 +88,8 @@ const ORG_LEVEL_META = Object.freeze({
 
 export const REPORT_SCOPE_ROSTER_MAX_ROWS = 500;
 export const REPORT_SCOPE_ROSTER_LIMIT_REASON = 'REPORT_SCOPE_ROSTER_LIMIT';
+/** Kişi seçilmemiş ekip raporunun kadrosu bu satır sayısını aşarsa kesik sayılır. */
+const REPORT_ROSTER_MIN_ROWS = 50;
 const REPORT_DEPENDENCIES_MAX_ROWS = 1000;
 const SQL_INT_MAX = 2147483647;
 
@@ -982,7 +983,7 @@ export async function buildExecutiveReportEvidence({
     const needsAssignees = resolvedScope.allowedAssigneeSicils != null || ['kisi', 'ekip', 'birim', 'mudurluk', 'direktorluk'].includes(resolvedScope.tur);
     const selectedAssigneeList = resolvedScope.allowedAssigneeSicils ? [...resolvedScope.allowedAssigneeSicils] : [];
     const teamRosterLimit = resolvedScope.assigneeMode === 'team'
-      ? Math.min(REPORT_SCOPE_ROSTER_MAX_ROWS, Math.max(TEAM_ROSTER_LIMIT, selectedAssigneeList.length + 1))
+      ? Math.min(REPORT_SCOPE_ROSTER_MAX_ROWS, Math.max(REPORT_ROSTER_MIN_ROWS, selectedAssigneeList.length + 1))
       : 0;
     taskFactsResult = await turn.sql(effectiveSignal, (executor) => readTaskFacts(executor, scope, {
       projectId: resolvedScope.projectIds.length === 1 ? resolvedScope.projectIds[0] : null,

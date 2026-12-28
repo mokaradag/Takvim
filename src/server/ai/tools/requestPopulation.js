@@ -186,6 +186,23 @@ export function requestDimensions(request, tool) {
     sort: population.sort, groupBy: population.groupBy, depth: population.depth, textFields: population.textFields });
 }
 
+/**
+ * Sıralama isteğinde aracın satırlarını istenen ölçüye göre döndürmesi için sunucunun kurduğu sıra. Araç o ölçüyle zaten
+ * sıralıyorsa, ölçü aracın kayıtlı sıralarından değilse ya da okuma bir sonraki sayfaysa `null`.
+ */
+export function requestRowOrder(request, tool, args) {
+  const rank = request?.operation === 'rank' && request.population?.tool === tool ? request.rank : null;
+  if (!rank || args.cursor || !['asc', 'desc'].includes(rank.order) || !getRotaTool(tool)?.rowOrders.includes(rank.metric)) return null;
+  const own = sortedBy(tool, canonicalDimensions(tool, args));
+  return own?.metric === rank.metric && own.order === rank.order ? null : { metric: rank.metric, order: rank.order };
+}
+
+/** Okumanın kimliği ve istekten kurulan sırası: aynı nüfusun başka ölçüye göre başı ayrı okumadır. */
+export function orderedReadKey(request, name, args, today) {
+  const order = requestRowOrder(request, name, args);
+  return `${readKey(name, args, today)}${order ? `|${order.metric}|${order.order}` : ''}`;
+}
+
 export function sortedBy(tool, dimensions) {
   const pair = tool === 'rota_task_search' ? TASK_SORT_RANKS[dimensions.sort]
     : tool === 'rota_portfolio_summary' ? PORTFOLIO_SORT_RANKS[dimensions.sort]
@@ -904,7 +921,7 @@ export function derivedReads(request, bound, { today, attempted = new Set() } = 
   if (!request?.population?.tool || request.entities?.some((entity) => entity.from != null)) return [];
   if (request.operation === 'rank' && (!['asc', 'desc'].includes(request.rank?.order)
     || !request.metrics?.includes(request.rank.metric))) return [];
-  const key = (call) => readKey(call.name, call.args, today);
+  const key = (call) => orderedReadKey(request, call.name, call.args, today);
   const fresh = (calls) => calls.filter((call, index) => !attempted.has(key(call)) && calls.findIndex((other) => key(other) === key(call)) === index);
   const unresolved = bound.filter((entity) => !entity.bound && entity.text);
   if (unresolved.length) {

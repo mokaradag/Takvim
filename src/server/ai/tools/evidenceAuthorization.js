@@ -146,7 +146,12 @@ function inflatePopulation(value, budget = null) {
     || !/^[A-Za-z0-9_-]+$/.test(value.deflated)) return null;
   const bytes = Buffer.from(value.deflated, 'base64url');
   if (bytes.toString('base64url') !== value.deflated) return null;
-  const maxOutputLength = Math.min(MAX_INFLATED_POPULATION_BYTES, budget?.remainingBytes ?? MAX_INFLATED_POPULATION_BYTES);
+  return inflateEvidenceJson(bytes, MAX_INFLATED_POPULATION_BYTES, budget);
+}
+
+// Veri ve yetki taşıyıcıları aynı sayfa bütçesini açılımdan önce uygular.
+function inflateEvidenceJson(bytes, limit, budget) {
+  const maxOutputLength = Math.min(limit, budget?.remainingBytes ?? limit);
   if (maxOutputLength <= 0) return null;
   let charged = false;
   try {
@@ -542,7 +547,13 @@ export function savedEvidenceRequirements(entry, auth, { exact = false } = {}) {
     if (data.groupBy !== 'assignee') return { projectIds, identities: personHidden || unassignedFilter };
     const groups = assigneeGroupsNeedIdentity(data.groups, permitted);
     if (groups == null) return null;
-    return { projectIds, identities: personHidden || unassignedFilter || truncated || groups };
+    const identities = personHidden || unassignedFilter;
+    if (!truncated && !groups) return { projectIds, identities };
+    // Kesik ya da kişisi kayıttan kanıtlanamayan grup listesinde gereksinim görev başına kayıtlı kimlik kökeninden gelir (iş yükü
+    // ve birim gruplarıyla aynı kural); köken saklanmadıysa her katkı görevi güncel kimlik tabanı ister.
+    const identityTaskIds = savedIdentityPopulation(payload, population, permitted, personHidden);
+    if (identityTaskIds === null) return null;
+    return { projectIds, identityTaskIds, identities: identities || !identityTaskIds };
   }
   // İş yükünün sorumlusuz sayısı, boş kişi listesinde de kimlik tabanına dayanır.
   if (!data.people.every((row) => row && typeof row === 'object' && Number.isSafeInteger(Number(row.sicil)))
@@ -574,6 +585,35 @@ export function legacyWbsPathEvidence(tool, stored) {
   const task = stored?.data?.task;
   return tool === 'rota_task_detail' && Boolean(task) && typeof task === 'object'
     && Array.isArray(task.wbsPath) && task.wbsPath.length > 0 && !Object.hasOwn(task, 'wbsNodes');
+}
+
+/**
+ * Kanıt verisinin sıkıştırılmış kalıcı biçimi. Veri açık metin olarak sınırlı
+ * kayda sığmadığında yazılır: kısmi proje erişimi olan kullanıcının alan
+ * gereksinimi yalnızca veriden kanıtlanabildiği için veri olabildiğince atılmaz.
+ */
+const MAX_INFLATED_EVIDENCE_DATA_BYTES = 2 * TOOL_LIMITS.maxResultBytes;
+
+/** Sıkıştırılmış veri metni; okunabilecek boyutu aşan veri için `null`. */
+export function deflateEvidenceData(data) {
+  const text = JSON.stringify(data ?? null);
+  return Buffer.byteLength(text) <= MAX_INFLATED_EVIDENCE_DATA_BYTES ? deflateRawSync(text).toString('base64url') : null;
+}
+
+/**
+ * Kayıtlı yükün verisini geri açar; açılan yük sıkıştırılmamış kayıtla aynıdır.
+ * Kesik, artık bayt taşıyan, sınırı aşan ya da nesne olmayan veri açılmaz: yük
+ * verisiz kalır ve doğrulama, verisi hiç saklanmamış kayıttaki kadar katıdır.
+ */
+export function restoreEvidenceData(stored, budget = null) {
+  if (!stored || typeof stored !== 'object' || !Object.hasOwn(stored, 'dataDeflated')) return stored;
+  const { dataDeflated, ...envelope } = stored;
+  if (envelope.data !== null || envelope.dataOmitted !== 'size' || typeof dataDeflated !== 'string') return envelope;
+  const bytes = Buffer.from(dataDeflated, 'base64url');
+  const data = inflateEvidenceJson(bytes, MAX_INFLATED_EVIDENCE_DATA_BYTES, budget);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return envelope;
+  const { dataOmitted: _omitted, ...restored } = envelope;
+  return { ...restored, data };
 }
 
 /** Nüfusu sınırlı kayda sığmayan kanıtın işareti: yeniden açılışta doğrulanamaz. */

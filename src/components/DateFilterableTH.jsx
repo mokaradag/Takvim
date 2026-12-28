@@ -4,7 +4,7 @@ import ReactDOM from 'react-dom';
 import { appZoom } from '../lib/zoom';
 import { clampOverlayToViewport } from './overlayPlacement.js';
 import { measureNaturalRect } from './overlayMeasurement.js';
-import { ColumnHeading, ariaSort } from './ColumnHeading.jsx';
+import { ColumnHeading, ariaSort, useColumnFilterState } from './ColumnHeading.jsx';
 import { DateInput } from './DateInput';
 import { isOwnedDatePickerEvent } from './datePickerOwnership.js';
 import { DATE_FILTER_PRESETS } from './dateMatchesFilter.js';
@@ -12,20 +12,20 @@ import { Icons } from './icons';
 
 /** `presets`: gösterilecek hazır seçimler; verilmezse hepsi. */
 export function DateFilterableTH({ label, title, align, sortKey, firstSort, onSort, filter, onFilter, style, presets }) {
-  const [open, setOpen] = useState(false);
+  const { open, mounted, toggle, close } = useColumnFilterState(filter);
   const anchorRef = useRef(null);
   const active = !!filter;
 
   return (
     <th className={`filterable-th${open ? ' is-filter-open' : ''}`} style={style} scope="col" data-align={align} aria-sort={ariaSort(sortKey)}>
-      <ColumnHeading label={label} title={title} sort={sortKey} firstSort={firstSort} onSort={onSort} filtered={active} open={open} onToggle={() => setOpen((value) => !value)} anchorRef={anchorRef} />
-      {open && (
+      <ColumnHeading label={label} title={title} sort={sortKey} firstSort={firstSort} onSort={onSort} filtered={active} open={open} onToggle={toggle} anchorRef={anchorRef} />
+      {mounted && (
         <DateColumnFilter
           label={title || label}
-          anchor={anchorRef.current}
+          anchor={open ? anchorRef.current : null}
           value={filter}
           onChange={onFilter}
-          onClose={() => setOpen(false)}
+          onClose={close}
           sort={sortKey}
           onSort={onSort}
           presets={presets}
@@ -78,6 +78,7 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
   }, [anchor, mode]);
 
   useEffect(() => {
+    if (!anchor) return undefined;
     const onPointerDown = (event) => {
       if (ref.current?.contains(event.target) || anchor?.contains(event.target) || isOwnedDatePickerEvent(ref.current, event.target)) return;
       closeAndRestoreFocus();
@@ -96,6 +97,7 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
       window.removeEventListener('keydown', onKey, true);
     };
   }, [anchor, closeAndRestoreFocus]);
+
 
   const clear = () => {
     setPreset('');
@@ -123,7 +125,8 @@ function DateColumnFilter({ label, anchor, value, onChange, onClose, sort, onSor
   return ReactDOM.createPortal(
     <div
       ref={ref}
-      className="col-filter-pop date-column-filter-pop"
+      hidden={!anchor}
+      className={anchor ? 'col-filter-pop date-column-filter-pop' : undefined}
       data-modal-owner={anchor?.closest('[data-focus-scope]')?.getAttribute('data-focus-scope')}
       // `?? undefined`: sıfır GEÇERLİ bir sınırdır, "sınır yok" demek değildir.
       style={{

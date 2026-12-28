@@ -6,6 +6,9 @@ import {
   canonicalField,
   carrierAvailable,
   collectionComplete,
+  completionRatio,
+  collectionHead,
+  collectionTotal,
   collectionTotalPaths,
   collectionTotalMetric,
   concreteCollections,
@@ -41,6 +44,11 @@ export const REQUEST_OPERATIONS = Object.freeze(['value', 'list', 'rank']);
 export const REQUEST_ENTITY_TYPES = Object.freeze(['project', 'task', 'person', 'wbs', 'baseline']);
 /** Sabit boyutlu not örneği yalnızca sunucunun özet açılımından gelir. */
 export const NOTE_SAMPLE = Symbol('noteSample');
+/**
+ * Sınıra sığmayan nüfusun yalnızca başıyla yanıtlanması. Sunucu koyar: plan ve model bu işareti bildiremez, tam liste
+ * isteyen seçim tam liste koşulunu korur. Yanıt gösterilen satır sayısını ve kesin toplamı birlikte söyler.
+ */
+export const PARTIAL_HEAD = Symbol('partialHead');
 
 export const REQUEST_LIMITS = Object.freeze({ maxMetrics: 8, maxEntities: 4, maxRankLimit: 10, maxPreviousResultRows: 50 });
 
@@ -196,6 +204,27 @@ export function rowFieldState(tool, collection, row, field) {
   return Array.isArray(container) && container.length === 0 ? 'empty' : 'absent';
 }
 
+// Aynı satırın iki okumasında çok değerli alanlar da kanıt sözleşmesindeki yoldan açılır.
+export function sameRowField(tool, collection, field, left, right) {
+  if (field === 'description' && (left.descriptionClipped || right.descriptionClipped)) {
+    const a = left.description?.trimStart();
+    const b = right.description?.trimStart();
+    return Boolean(a && b && (left.descriptionClipped && b.startsWith(a) || right.descriptionClipped && a.startsWith(b)));
+  }
+  if (!field.includes('*')) return fieldValue(left, field) === fieldValue(right, field);
+  const parts = field.split('.');
+  const a = pathValues(left, parts);
+  const b = pathValues(right, parts);
+  if (a.length !== b.length) return false;
+  if (!a.length) return rowFieldState(tool, collection, left, field) === rowFieldState(tool, collection, right, field);
+  // Sorumlu adları çoklu kümedir. Aynı adlı iki kişi tek kayda indirgenmez.
+  if (collection === 'tasks' && field === 'assignees.*.name') {
+    a.sort();
+    b.sort();
+  }
+  return a.every((value, index) => value === b[index]);
+}
+
 /** Koleksiyonun satırlarında bir ölçüyü taşıyan kanonik alanlar. */
 export function rowMetricFields(tool, collection, metric) {
   const prefix = `${collection}.*.`;
@@ -262,14 +291,20 @@ function rankField(request, tool, canonical, rows) {
 }
 
 /** Tek somut koleksiyonun ölçüye göre başı: `limit` satır ve sınırdaki eşitler (kanıttaki değerlerden). */
-function rankPlan(request, source, collection) {
+export function rankPlan(request, source, collection) {
   const rows = valueAt(source.envelope, collection.collection);
   if (!Array.isArray(rows)) return null;
   const field = rankField(request, source.tool, collection.canonical, rows);
   if (!field || rows.some((row) => rowFieldState(source.tool, collection.canonical, row, field) === 'absent')) return null;
   const direction = request.rank.order === 'asc' ? 1 : -1;
   const rankValue = (value) => METRICS[request.rank.metric] === 'hours' ? scaledDecimal(value, 2) : value;
-  const ranked = rows.map((row, index) => ({ index, value: rankValue(fieldValue(row, field)) }))
+  const historical = collection.canonical === 'groups' && ['createdAt', 'actualFinish'].includes(source.envelope.data?.filters?.dateField);
+  const measure = (row) => {
+    if (historical && row.dateFrom && row.dateFrom > source.envelope.today) return null;
+    if (collection.canonical === 'projects' && request.rank.metric === 'tasks.completionRatePercent') return completionRatio(row.tasks || {});
+    return rankValue(fieldValue(row, field));
+  };
+  const ranked = rows.map((row, index) => ({ index, value: measure(row) }))
     .filter((item) => item.value != null)
     .sort((left, right) => (left.value < right.value ? -1 : left.value > right.value ? 1 : 0) * direction || left.index - right.index);
   const limit = Math.min(request.rank.limit || 1, ranked.length);
@@ -277,10 +312,11 @@ function rankPlan(request, source, collection) {
   const boundary = ranked[limit - 1].value;
   // Not örneği (`hasDescription` + `task.updatedAt` azalan): araç eşit güncelleme anlarını `(başlık, kimlik)` ile belirlenimci kırar;
   // örnek boyu sabittir ve sayfa sınırındaki eşit zaman damgası örneği geçersiz kılmaz.
-  const boundedSample = request[NOTE_SAMPLE] === true && source.tool === 'rota_task_search' && request?.filters?.hasDescription === true
-    && request?.rank?.metric === 'task.updatedAt' && request?.rank?.order === 'desc';
+  // Nüfusun başı (`PARTIAL_HEAD`) da aracın belirlenimci sırasıyla sınırlanır: eşitler sayfanın dışına taşabilir.
+  const boundedSample = request[PARTIAL_HEAD] === true || request[NOTE_SAMPLE] === true && source.tool === 'rota_task_search'
+    && request?.filters?.hasDescription === true && request?.rank?.metric === 'task.updatedAt' && request?.rank?.order === 'desc';
   const order = ranked.filter((item, position) => position < limit || (!boundedSample && item.value === boundary)).map((item) => item.index);
-  return { rows, ranked, boundary, order, direction, rankValue, boundedSample };
+  return { rows, ranked, boundary, order, direction, rankValue, boundedSample, field, measure };
 }
 
 /** Sıralama isteğinin bu kanıtta beklenen satır indisleri; seçim yine `verifyRequestedFacts` ile doğrulanır. */
@@ -303,6 +339,7 @@ function rankedIndexes(request, source, collection, selected) {
   if (collectionComplete(source, collection.canonical)) return order;
   const sorted = source.sortedBy?.metric === request.rank.metric && source.sortedBy?.order === request.rank.order && source.firstPage === true;
   if (!sorted) return null;
+  if (request[PARTIAL_HEAD] === true) return collectionHead(source, collection.canonical) ? order : null;
   if (ranked[expected.size]) return order;
   const proof = source.envelope.rankingBoundary;
   const nextValue = rankValue(proof?.nextValue);
@@ -310,6 +347,65 @@ function rankedIndexes(request, source, collection, selected) {
     && proof.order === request.rank.order && proof.returnedCount === rows.length
     && (proof.nextValue === null || (ranked.length >= (request.rank.limit || 1) && nextValue != null && typeof nextValue === typeof boundary
       && (nextValue < boundary ? -1 : nextValue > boundary ? 1 : 0) * direction >= (boundedSample ? 0 : 1))) ? order : null;
+}
+
+/** Yanıt bu koleksiyonun yalnızca doğrulanmış başını mı veriyor? */
+const headAnswer = (request, source, canonical) => request[PARTIAL_HEAD] === true && collectionHead(source, canonical) !== null;
+
+/** Liste koleksiyonu tam mı ya da sunucunun kabul ettiği doğrulanmış baş mı? */
+export const listable = (request, source, canonical) => collectionComplete(source, canonical) || headAnswer(request, source, canonical);
+
+/**
+ * Satırların boş alanları gerçekten boş mu? Sonuç boyutu sınırı iç içe listeleri de kısaltabilir; başı verilen koleksiyonda
+ * ise kısaltma satırları sondan düşürür, kalan satırlar bütündür.
+ */
+const rowsIntact = (request, source, canonical) => source.envelope?.data?.sizeNote == null || headAnswer(request, source, canonical);
+
+/**
+ * Tablonun ya da listenin nüfusa göre konumu: gösterilen satır sayısı, kesin toplam, tek satırda toplanan kayıt sayısı ve
+ * satırların sırası. Nüfusun tamamı gösteriliyorsa ya da toplam bilinmiyorsa `null`; anlatım bu durumda kapsam bildirmez.
+ */
+function shownPart(request, entry, indexes) {
+  const { source, row, evidenceId } = entry;
+  const head = collectionHead(source, row.canonical);
+  const population = head?.total ?? collectionTotal(source, row.canonical) ?? (collectionComplete(source, row.canonical) ? valueAt(source.envelope, row.collection)?.length : null);
+  const plan = request.operation === 'rank' && rankPlan(request, source, row);
+  const total = plan && collectionComplete(source, row.canonical) ? plan.ranked.length : population;
+  const rest = request.operation === 'list' ? head?.rest ?? 0 : 0;
+  const shown = indexes - (rest ? 1 : 0);
+  const history = source.envelope.data?.history;
+  const undated = plan && history?.basis === 'actualFinish' && history.undatedDone !== 0;
+  if (total == null || shown < 1 || shown > total || String(row.canonical).includes('.')) return null;
+  const people = source.tool === 'rota_workload_summary' && row.canonical === 'people';
+  const hours = people && request.rank?.metric === 'tasks.plannedHours';
+  const limited = people && source.envelope.data.populationComplete !== true;
+  if (!undated && !limited && !hours && request.rank?.metric !== 'tasks.completionRatePercent'
+    && shown === total && population === total) return null;
+  const order = request.rank ?? source.sortedBy ?? null;
+  const rows = valueAt(source.envelope, row.collection);
+  const field = order && rankField({ ...request, rank: order }, source.tool, row.canonical, rows);
+  const measured = field && rows.slice(0, shown).every((item) => fieldValue(item, field) != null);
+  const nullsLast = !request.rank && field && !measured && METRICS[order.metric] === 'date';
+  const sortedBy = people && !request.rank ? { metric: 'tasks.open', order: 'desc' } : !request.rank && !measured ? null : order;
+  const qualified = plan && (population !== total || request.rank.metric === 'tasks.completionRatePercent' || (head && (plan.ranked.length < rows.length || METRICS[request.rank.metric] === 'date'
+    || ['task.progressPercent', 'tasks.plannedHours'].includes(request.rank.metric)
+    || request.rank.metric === 'task.overdueDays' && source.envelope.data.filters?.deadline !== 'overdue')));
+  const sort = source.tool === 'rota_project_search' ? 'match' : !order ? source.envelope.data.sort : null;
+  return Object.freeze({ evidenceId, collection: row.collection, shown, total, rest, sortedBy, nullsLast: nullsLast ? order.order : null, limited, hours, sort, qualified, undated, population, tied: tiedBoundary(request, source, row) });
+}
+
+/** Sıralamanın son satırıyla aynı değerde olduğu halde gösterilmeyen kayıt var mı? Bilinmeyen sınır `null` değerini taşır. */
+function tiedBoundary(request, source, row) {
+  if (request.operation !== 'rank') return null;
+  const plan = rankPlan(request, source, row);
+  if (!plan) return null;
+  const following = plan.ranked[plan.order.length];
+  if (following) return following.value === plan.boundary;
+  if (collectionComplete(source, row.canonical)) return false;
+  const proof = source.envelope.rankingBoundary;
+  if (proof?.collection !== row.canonical || proof.returnedCount !== plan.rows.length
+    || proof.metric !== request.rank.metric || proof.order !== request.rank.order || proof.nextValue === undefined) return null;
+  return proof.nextValue !== null && plan.rankValue(proof.nextValue) === plan.boundary;
 }
 
 export function entityKey(type, id) {
@@ -450,6 +546,12 @@ function emptyProofSuperseded(evidence, source, canonical) {
       .some((path) => factSuperseded(evidence, source, { field: path, semantic: { metric } }));
 }
 
+function staleTotal(evidence, { source, row }) {
+  const metric = collectionTotalMetric(source.tool, row.canonical);
+  return Boolean(metric) && collectionTotalPaths(source.tool, row.canonical)
+    .some((field) => factSuperseded(evidence, source, { field, semantic: { metric } }));
+}
+
 const rowDimensions = (source) => source.rowDimensionsMatch ?? source.dimensionsMatch;
 
 /* ── Boş nüfus ────────────────────────────────────────────── */
@@ -484,7 +586,7 @@ function rowMetricComplete(entry, metric, request, evidence, rowsAnswer) {
   const bound = (request.fields || []).filter((field) => field.metric === metric && field.tool === entry.source.tool && field.path.startsWith(prefix));
   const fields = bound.length ? bound.map((field) => field.path.slice(prefix.length)) : rowMetricFields(entry.source.tool, entry.row.canonical, metric);
   const rows = valueAt(entry.source.envelope, entry.row.collection) || [];
-  const untrimmed = entry.source.envelope?.data?.sizeNote == null;
+  const untrimmed = rowsIntact(request, entry.source, entry.row.canonical);
   return [...entry.indexes].every((index) => {
     const row = rows[index];
     if (!row) return false;
@@ -512,14 +614,14 @@ function emptyRowMetric(metric, rowGroups, request, evidence, rowsAnswer) {
 }
 
 /** Açık alan bağı, seçilen satırların hepsinde o alan güncel olarak boşsa ya da koleksiyon boşsa boşta karşılanır. */
-function fieldVacuous(binding, rowGroups, empty, evidence, rowsAnswer) {
+function fieldVacuous(binding, rowGroups, empty, evidence, rowsAnswer, request) {
   return rowCollections(binding.tool).some((collection) => {
     const prefix = `data.${collection}.*.`;
     if (!binding.path.startsWith(prefix)) return false;
     if (empty.some((item) => item.source.tool === binding.tool && item.collections.includes(collection))) return true;
     const relative = binding.path.slice(prefix.length);
     const entries = rowGroups.filter((entry) => entry.source.tool === binding.tool && entry.row.canonical === collection);
-    return entries.length > 0 && entries.every((entry) => entry.source.envelope?.data?.sizeNote == null && [...entry.indexes]
+    return entries.length > 0 && entries.every((entry) => rowsIntact(request, entry.source, entry.row.canonical) && [...entry.indexes]
       .every((index) => rowFieldState(binding.tool, collection, (valueAt(entry.source.envelope, entry.row.collection) || [])[index], relative) === 'empty'
         && emptyFieldCurrent(evidence, entry.source, `${entry.row.collection}.${index}.${relative.replace(/\*/g, '0')}`, binding.metric, rowsAnswer)));
   });
@@ -637,7 +739,7 @@ export function verifyRequestedFacts(request, facts, evidence) {
   // Boş özellik de kendi varlığına bağlıdır; başka satıra boş değer eklenemez.
   for (const entry of rowGroups) for (const index of entry.indexes) for (const metric of metrics) {
     const object = valueAt(entry.source.envelope, entry.row.path.replace(/\.\d+$/, `.${index}`));
-    if (!metricAllowedForRow(request, metric, entry.source, object, entry.row.canonical) || entry.source.envelope?.data?.sizeNote != null) continue;
+    if (!metricAllowedForRow(request, metric, entry.source, object, entry.row.canonical) || !rowsIntact(request, entry.source, entry.row.canonical)) continue;
     const prefix = `data.${entry.row.canonical}.*.`;
     const fields = rowMetricFields(entry.source.tool, entry.row.canonical, metric).filter((field) => !declaredFields.some((item) => item.metric === metric)
       || declaredFields.some((item) => item.metric === metric && item.tool === entry.source.tool && item.path === `${prefix}${field}`));
@@ -670,7 +772,7 @@ export function verifyRequestedFacts(request, facts, evidence) {
   for (const { source } of empty) for (const selector of source.selectors) if (boundKeys.has(entityKey(selector.type, selector.id))) referenced.add(entityKey(selector.type, selector.id));
   if ([...metrics].some((metric) => !represented.has(metric) && !vacuous.has(metric) && !emptyRowMetric(metric, rowGroups, request, evidence, rows))) return fail('METRIC_MISSING');
   // Bildirilen her alan bağı bir yükümlülüktür; aynı ölçünün başka bir alanı onun yerine geçmez.
-  if (declaredFields.some((binding) => !satisfiedFields.has(binding) && !fieldVacuous(binding, rowGroups, empty, evidence, rows)
+  if (declaredFields.some((binding) => !satisfiedFields.has(binding) && !fieldVacuous(binding, rowGroups, empty, evidence, rows, request)
     && !emptyProperties.some(({ metric, source, field }) => metric === binding.metric && source.tool === binding.tool && canonicalField(field) === binding.path))) return fail('METRIC_MISSING');
   if ([...boundKeys].some((key) => !referenced.has(key))) return fail('ENTITY_MISSING');
   if (bindingsRequired(request) && request.metrics.some((metric) => !NAMING_METRICS.has(metric) && !bindings.some((binding) => binding.metric === metric))) return fail('ENTITY_METRIC_AMBIGUOUS');
@@ -737,7 +839,7 @@ export function verifyRequestedFacts(request, facts, evidence) {
       }
     }
     for (const { evidenceId, source, row } of populations.values()) {
-      if (!collectionComplete(source, row.canonical)) return fail('LIST_INCOMPLETE');
+      if (!listable(request, source, row.canonical)) return fail('LIST_INCOMPLETE');
       for (const concrete of concreteCollections(source.envelope, row.canonical)) {
         const selected = collections.get(`${evidenceId}|${concrete.collection}`);
         if ((selected?.indexes.size || 0) !== concrete.rows.length) return fail('LIST_INCOMPLETE');
@@ -773,7 +875,15 @@ export function verifyRequestedFacts(request, facts, evidence) {
     const [entry] = rowGroups;
     const indexes = rankedIndexes(request, entry.source, entry.row, entry.indexes);
     if (!indexes) return fail('RANK_MISMATCH');
-    return passed({ rankOrder: { evidenceId: entry.evidenceId, collection: entry.row.collection, indexes } });
+    const part = shownPart(request, entry, indexes.length);
+    if (part && staleTotal(evidence, entry)) return fail('STALE_EVIDENCE');
+    return passed({ rankOrder: { evidenceId: entry.evidenceId, collection: entry.row.collection, indexes }, ...(part ? { part } : {}) });
+  }
+  if (request.operation === 'list' && request[PARTIAL_HEAD] === true) {
+    // Nüfusun başı tek okumanın tek koleksiyonudur: sayfalar ve kardeş koleksiyonlar tek toplamla anlatılamaz.
+    const part = rowGroups.length === 1 ? shownPart(request, rowGroups[0], rowGroups[0].indexes.size) : null;
+    if (part && staleTotal(evidence, rowGroups[0])) return fail('STALE_EVIDENCE');
+    return part ? passed({ part }) : fail('LIST_INCOMPLETE');
   }
   // Boş nüfusun yanıtı: anlatı "eşleşen kayıt yok" der (yalnızca tamlık bayrağı değil).
   return passed(empty.length ? { empty: [...new Set(empty.map((item) => item.source.id))] } : {});

@@ -174,7 +174,7 @@ test('tema ve oturum eylemleri kenar çubuğunun altında yer alır', () => {
   const sidebar = read('src/components/shell/SidebarUserPanel.jsx');
   assert.match(sidebar, /signOutState/);
   assert.match(sidebar, /onToggleTheme/);
-  assert.match(sidebar, /onClick=\{signOut\}/);
+  assert.match(sidebar, /label: 'Oturumu kapat'[^}]*onSelect: signOut \}/);
   assert.doesNotMatch(sidebar, /useSignOut\(\)/);
 
   const signOut = read('src/components/shell/useSignOut.js');

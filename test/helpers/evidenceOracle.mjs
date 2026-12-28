@@ -424,7 +424,7 @@ function workload(view, filters) {
       person.dueNext7Days += Number(METRICS.dueNext7Days(task, view));
     }
   }
-  const rosterComplete = !team || team.size <= 50 && [...team].every(name);
+  const rosterComplete = !team || team.size <= 5000 && [...team].every(name);
   if (team && rosterComplete) {
     for (const sicil of team) if (!people.has(sicil)) people.set(sicil, { sicil, name: name(sicil), open: 0, overdue: 0, dueNext7Days: 0 });
   }
@@ -484,7 +484,8 @@ function groupShapeProblem(payload, view, filters, args) {
   if (!Array.isArray(data.groups)) return 'grup bölümü eksik veya sırası yanlış';
   const limit = args ? args.limit ?? 10 : payload.truncated ? data.groups.length : rows.length;
   const clipped = rows.length > limit;
-  const shown = clipped ? limit - 1 : rows.length;
+  const separate = groupBy === 'assignee';
+  const shown = clipped ? (separate ? limit : limit - 1) : rows.length;
   const countsMatch = (actual, expected) => GROUP_FIELDS.every(field => actual?.[field] === expected[field]);
   const remaining = new Map(rows.map(row => [row.key, row]));
   const match = data.groups.length === (clipped ? limit : shown) && data.groups.slice(0, shown).every((group, index) => {
@@ -495,7 +496,7 @@ function groupShapeProblem(payload, view, filters, args) {
   });
   const rest = [...remaining.values()];
   const tail = data.groups.at(-1);
-  const otherMatches = !clipped || tail?.key === 'other' && rest.length > 0
+  const otherMatches = !clipped || separate || tail?.key === 'other' && rest.length > 0
     && GROUP_FIELDS.every(field => tail[field] === rest.reduce((sum, row) => sum + row[field], 0));
   return match && otherMatches && data.groupCount === rows.length && payload.truncated === clipped && payload.complete === !clipped
     ? null : 'grup bölümü eksik veya sırası yanlış';

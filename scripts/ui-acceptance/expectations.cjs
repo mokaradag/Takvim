@@ -63,7 +63,7 @@ function semanticFailures(expected, rendered, trace, now = new Date(), expectedC
   // en az nokta sayısı (`chartMinItems`) ve istenen grafik türü (`expectedChart` / `chartType`).
   const chartType = expectedChart || expected.chartType || null;
   const chartExpected = chartType || expected.chartTitle || Array.isArray(expected.chartItems) || Number.isSafeInteger(expected.chartMinItems);
-  if (chartExpected && !(rendered.charts || []).some((chart) => chart.visible
+  if (chartExpected && !(rendered.charts || []).some((chart) => chart.visible && (!chartType || !chart.derived)
     && (!chartType || chartType === 'any' || chart.type === chartType)
     && (!expected.chartTitle || String(chart.title || '').includes(expected.chartTitle))
     && (!Array.isArray(expected.chartItems) || expected.chartItems.every((label) => (chart.items || []).some((item) => String(item).includes(label))))

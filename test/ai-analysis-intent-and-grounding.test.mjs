@@ -8,7 +8,7 @@ const { parseAnalysis, expandAnalysis, resolveAnalysisBrief } = await import('..
 const { normalizeAnalysisContext, normalizePendingAnalysis } = await import('../src/domain/ai/analysisContext.js');
 const { unpackTypedPlan } = await import('../src/server/ai/tools/executionSet.js');
 const { buildComposition, defaultComposition, validateComposition, renderComposition, ensureChart } = await import('../src/domain/ai/groundedComposition.js');
-const { decodeAuthorizationPopulation } = await import('../src/server/ai/tools/evidenceAuthorization.js');
+const { decodeAuthorizationPopulation, restoreEvidenceData } = await import('../src/server/ai/tools/evidenceAuthorization.js');
 const { verifyRequested } = await import('./helpers/requestScenario.mjs');
 const { createAiStack } = await import('./helpers/aiStack.mjs');
 const window = { dateFrom: '2026-10-01', dateTo: '2026-10-31' };
@@ -782,4 +782,16 @@ test('aynı kaynakta istenmeyen çubuk üç açık biçimden birini yerinden etm
   assert.equal(checked.ok, true, JSON.stringify(checked.issues));
   const result = ensureChart(page, checked);
   assert.deepEqual(charts(renderComposition(page, result).text).map(chart => chart.type), chartTypes);
+});
+
+test('isteğe bağlı bağlam saklanabilir kanıtın verisini düşüremez', async (t) => {
+  const stack = createAiStack(t, { sicil: AYSE, seed: rotaToolSeed() });
+  const { ledger } = await callRotaTool(stack, AYSE, 'rota_task_search', { assignee: 'me' });
+  const original = ledger.persistable(['R1'])[0].evidenceJson;
+  const analysisContext = { ...context({ rowsOnly: true, focus: [] }), padding: 'x'.repeat(32000 - original.length + 50) };
+  const stored = JSON.parse(ledger.persistable(['R1'], { analysisContext })[0].evidenceJson);
+  const source = restoreEvidenceData(JSON.parse(original)).data;
+  assert.ok(source);
+  assert.deepEqual(restoreEvidenceData(stored).data, source);
+  assert.ok(decodeAuthorizationPopulation(stored.authorizationPopulation).length);
 });
