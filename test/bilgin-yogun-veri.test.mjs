@@ -421,3 +421,56 @@ test('varsayılan iş yükü sırası aynı adlı kişileri ilk sayfada ayırır
   assert.equal(answer.finishReason, 'stop', answer.content);
   assert.ok(new Set(answer.content.match(/Deniz Adaş · \d+/g)).size >= 2, answer.content);
 });
+
+test('aynı nüfusta görev ilerlemesi, grup sayısı ve yuvarlanmamış proje oranı değişemez', async () => {
+  const { consistentGroupMeasures } = await import('../src/server/ai/assistant/groundedAnswer.js');
+  const okuma = (tool, metric, data, args = {}) => ({
+    request: { rank: { metric }, metrics: [metric] }, verdict: { citedIds: ['R1'] },
+    entries: [{ tool, id: 'R1', args, payload: { totalCount: 40, data } }]
+  });
+  const gorev = (progressPercent, args) => okuma(TASK_SEARCH, 'task.progressPercent', { tasks: [{ taskId: 'g', progressPercent }] }, args);
+  const ilk = gorev(90, { sort: 'planned_start_asc' });
+  assert.ok(consistentGroupMeasures([ilk, gorev(90)], BUGUN));
+  assert.ok(consistentGroupMeasures([ilk, gorev(20, { assignee: 'me' })], BUGUN));
+  assert.equal(consistentGroupMeasures([ilk, gorev(20)], BUGUN), false);
+  const grup = groupCount => okuma('rota_task_analytics', 'tasks.open', { groupCount, groups: [] }, { groupBy: 'project' });
+  assert.equal(consistentGroupMeasures([grup(35), grup(36)], BUGUN), false);
+  const oran = done => okuma('rota_portfolio_summary', 'tasks.completionRatePercent',
+    { projects: [{ projectId: 'a', tasks: { total: 201, done, completionRatePercent: 50 } }] });
+  assert.equal(consistentGroupMeasures([oran(100), oran(101)], BUGUN), false);
+});
+
+test('kısmi kişi sırası yönü açıklar ve eksik tarihler yalnız dönemleri nitelemez', () => {
+  for (const order of ['asc', 'desc']) {
+    const part = { collection: 'data.people', total: 35, shown: 1, limited: true, sortedBy: { metric: 'tasks.overdue', order } };
+    assert.match(shownPartSentence(part), order === 'asc' ? /en az/ : /en çok/);
+    assert.match(shownPartSentence(part, { locale: 'en' }), order === 'asc' ? /fewest/ : /most/);
+    assert.doesNotMatch(shownPartSentence(part), /aşağıda/);
+  }
+  const proje = { collection: 'data.groups', total: 20, population: 20, shown: 2, undated: true };
+  assert.match(shownPartSentence(proje, { groupBy: 'project' }), /bu sıralamayı/);
+  assert.match(shownPartSentence(proje, { groupBy: 'assignee', locale: 'en' }), /this ranking/);
+});
+
+test('tek satırda seçilen adaş projenin adını kodu tamamlar', async t => {
+  const seed = yogunVeri({ proje: 35 });
+  seed.projects.forEach((row, i) => Object.assign(row, { ProjectName: 'Ortak Platform', ProjectCode: `KOD${i}` }));
+  const { answer } = await sor(t, sira('rota_portfolio_summary', 'projects', 'tasks.completionRatePercent', { ad: 'project.name', limit: 1 }), { seed });
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  assert.match(answer.content, /KOD\d+ · Ortak Platform/);
+});
+
+test('aracın kendi sırasında da aynı başlıklı görevler ayırt edilir', async t => {
+  const seed = yogunVeri({ proje: 0, takim: 40 });
+  const gorevler = seed.tasks.filter(row => row.Title.startsWith('Yoğun iş 0-'));
+  for (const [i, row] of gorevler.entries()) Object.assign(row, { ProjectId: gorevler[0].ProjectId, Title: 'Haftalık kontrol',
+    TargetFinish: gun(i - 80), Progress: [90, 99][i] ?? 10, Status: 'in_progress' });
+  const secim = { ad: 'task.title', limit: 2, filters: { status: ['in_progress'] } };
+  const { answer } = await sor(t, { ...sira(TASK_SEARCH, 'tasks', 'task.progressPercent', secim),
+    additionalRequests: [sira(TASK_SEARCH, 'tasks', 'task.targetFinish', { ...secim, order: 'asc' }).request] }, { seed });
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  const etiketler = answer.content.match(/Haftalık kontrol · \d+/g);
+  assert.equal(etiketler?.length, 4, answer.content);
+  assert.notEqual(etiketler[0], etiketler[1]);
+  assert.deepEqual(etiketler.slice(2), etiketler.slice(0, 2).reverse());
+});

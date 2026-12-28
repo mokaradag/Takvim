@@ -29,6 +29,7 @@ import { parseTurnLanguage, parseTurnRequest, parseTurnRoute, TURN_ROUTES } from
 import { CLARIFICATION_LIMITS, clarificationReference } from '../../../domain/ai/clarification.js';
 import { renderClarification } from '../../../domain/ai/evidenceNarrative.js';
 import { createAiDeadline } from '../aiDeadline.js';
+import { completionRatio } from '../../../domain/ai/evidencePopulation.js';
 import { concreteCollections, PARTIAL_HEAD, rankedRowIndexes, REQUEST_LIMITS, rowMetricFields, taskResultScope } from '../../../domain/ai/requestContract.js';
 import { EVIDENCE_TEXT_FIELDS, METRICS, metricEntityType, metricPaths, rowCollections } from '../../../domain/ai/claimableEvidence.js';
 import { layerAspectLabel, PLANNER_INTENTS, PLANNER_LIMITS, plannerTopicLabel, renderDependentLimit, renderLayerOmissions, renderOverlappingSeries, renderPartUnavailable, renderPlannerAbstention, renderChartUnavailable, renderChartTypeUnavailable, renderPlannerClarification, renderScopeUnavailable, renderTextFieldsRequired } from '../../../domain/ai/plannerOutcome.js';
@@ -1170,6 +1171,7 @@ function acceptPart(turn, spec) {
 }
 
 const RANKED_COLLECTIONS = {
+  rota_task_search: ['tasks', 'taskId', []],
   rota_task_analytics: ['groups', 'key', ['total', 'open', 'overdue', 'done']],
   rota_portfolio_summary: ['projects', 'projectId', ['projects', 'open', 'overdue', 'projectsWithOverdue']],
   rota_workload_summary: ['people', 'sicil', []]
@@ -1196,12 +1198,14 @@ export function consistentGroupMeasures(answers, today) {
     const observed = new Map();
     const first = reads[0];
     for (const { data, totalCount } of reads) {
-      if (totalCount !== first.totalCount || totals.some(field => data?.totals?.[field] !== first.data?.totals?.[field])) return false;
+      if (totalCount !== first.totalCount || data?.groupCount !== first.data?.groupCount
+        || totals.some(field => data?.totals?.[field] !== first.data?.totals?.[field])) return false;
       for (const row of data?.[collection] || []) {
         if (row[key] == null || row[key] === 'other') continue;
         const prior = observed.get(row[key]);
         if (prior) for (const field of fields) {
-          const value = item => field.split('.').reduce((v, part) => v?.[part], item);
+          const value = item => field === 'tasks.completionRatePercent' ? completionRatio(item.tasks || {})
+            : field.split('.').reduce((v, part) => v?.[part], item);
           if (value(prior) !== value(row)) return false;
         }
         observed.set(row[key], row);

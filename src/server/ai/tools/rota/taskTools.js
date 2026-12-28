@@ -285,7 +285,7 @@ const taskSearch = {
     const anchor = sorted.map((fact) => fact.id);
     const { page, offset, nextCursor } = paginate('rota_task_search', { filters, sort }, sorted, { limit, cursor: args.cursor ?? null, anchor });
     const pageFacts = page;
-    const titles = ordering.order && sorted.map(fact => ({ id: fact.id, title: dataText(fact.title, 160) }));
+    const titles = (ordering.order || call.labelAliases) && sorted.map(fact => ({ id: fact.id, title: dataText(fact.title, 160) }));
     if (titles) distinguishLabels(titles, 'title', 'id', call.labelAliases, 'task', 160);
     const pageAssignees = filters.assignee === 'person' || !pageFacts.length ? assignees
       : (await call.sql((executor) => readTaskFacts(executor, scope, {
@@ -340,7 +340,7 @@ const taskSearch = {
         ...(filters.projectId ? { project: projectRef(projects.get(filters.projectId), filters.projectId) } : {}),
         tasks: pageFacts.map((fact, index) => ({
           ...taskItem(fact, { projects: pageProjects, assignees: pageAssignees, today: call.today }),
-          ...(titles ? { title: titles[index].title } : {}),
+          ...(titles ? { title: titles[offset + index].title } : {}),
           // Depoda kod noktası sınırı uygulanır; temizleme, çift birimli Unicode karakterlerini yeniden kesmez.
           ...(withNotes ? { description: notes.has(fact.id) ? dataText(notes.get(fact.id).text, TASK_NOTE_CHARS * 2) : null, ...(notes.get(fact.id)?.clipped ? { descriptionClipped: true } : {}) } : {}),
           ...(needle ? { exactTitleMatch: foldText(fact.title).trim() === needle } : {})

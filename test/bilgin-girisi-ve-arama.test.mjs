@@ -261,7 +261,9 @@ test('Türkçe tam eşleşme genel eşleşmenin ve kısmi komutun önüne geçer
 });
 
 test('Türkçe sözcük ile İngilizce kısaltma birlikte aranır ve Enter tam adı açar', t => {
-  const { type, submit, calls, selected } = mountPalette(t, { tasks: [gorev('eski', 'Eski ik api dosyası'), gorev('tam', 'İK API')] });
+  const { type, submit, calls, selected } = mountPalette(t, { tasks: [
+    ...Array.from({ length: 50 }, (_, i) => gorev(String(i), `Eski ik api dosyası ${i}`)),
+    { ...gorev('tam', 'İK API'), keyword: 'ik api' }] });
   type('ik api');
   assert.equal(selected().querySelector('mark').textContent, 'İK API');
   submit();

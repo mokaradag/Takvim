@@ -21,20 +21,16 @@ const searchable = (item) => {
 };
 
 /** 4: Türkçe tam ad, 3: genel tam ad, 2: aranan metin adda geçer, 1: yalnız açıklamada veya proje adında geçer, 0: eşleşme yok. */
+function matchScore(text, query, length, exact) {
+  const at = text.indexOf(query);
+  if (at < 0) return 0;
+  if (at === 0 && query.length === length) return exact;
+  return at + query.length <= length ? 2 : 1;
+}
+
 function rank(item, tr, plain, mixed) {
-  const at = item.tr.indexOf(tr);
-  const plainAt = item.plain.indexOf(plain);
-  if (at < 0 && plainAt < 0) {
-    if (!mixed) return 0;
-    const index = item.mixed.indexOf(mixed);
-    if (index < 0) return 0;
-    if (index === 0 && mixed.length === item.trName) return 3;
-    return index + mixed.length <= item.trName ? 2 : 1;
-  }
-  const inName = (at >= 0 && at + tr.length <= item.trName) || (plainAt >= 0 && plainAt + plain.length <= item.plainName);
-  if (at === 0 && tr.length === item.trName) return 4;
-  if (plainAt === 0 && plain.length === item.plainName) return 3;
-  return inName ? 2 : 1;
+  return Math.max(matchScore(item.tr, tr, item.trName, 4), matchScore(item.plain, plain, item.plainName, 3),
+    mixed ? matchScore(item.mixed, mixed, item.trName, 3) : 0);
 }
 
 /** Eşleşen satırlar; adı eşleşenler önce, kalanlar kendi sırasıyla. */

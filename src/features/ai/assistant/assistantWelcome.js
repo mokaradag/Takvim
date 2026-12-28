@@ -160,11 +160,11 @@ const sumOf = (counts) => counts.reduce((sum, count) => sum + count, 0);
 /** Açık görevlerin yedi haftası: termini olan taşlar, yalnız planlanan taşlar ve bütün teslimler. */
 function weekCounts(open, first) {
   const daysInto = dayDistances(first);
-  const weeks = { due: Array(7).fill(0), planned: Array(7).fill(0), starts: Array(7).fill(0), startsWithFinish: Array(7).fill(0), deliveries: Array(7).fill(0) };
+  const weeks = { due: Array(7).fill(0), planned: Array(7).fill(0), starts: Array(7).fill(0), deliveries: Array(7).fill(0) };
   for (const task of open) {
     if (isMilestone(task) && !task.targetFinish && task.plannedStart && task.plannedFinish) {
       const start = Math.floor(daysInto(task.plannedStart) / 7);
-      if (start >= 0 && start < 7) weeks.startsWithFinish[start] += 1;
+      if (start >= 0 && start < 7) weeks.starts[start] += 1;
     }
     const date = task.targetFinish || task.plannedFinish || task.plannedStart;
     const index = date ? Math.floor(daysInto(date) / 7) : -1;
@@ -202,9 +202,9 @@ function weekOutlook(marked, total, peak) {
 function weekWelcome(audience, tasks, today, { people, projects, missingProjects }) {
   const open = tasks.filter(isOpen);
   const first = startOfWeek(today);
-  const { due, planned, starts, startsWithFinish, deliveries } = weekCounts(open, first);
+  const { due, planned, starts, deliveries } = weekCounts(open, first);
   const marked = due.some(Boolean) || planned.some(Boolean) || starts.some(Boolean);
-  const shown = marked ? due.map((count, index) => count || planned[index] || (starts[index] && starts[index] + startsWithFinish[index])) : deliveries;
+  const shown = marked ? due.map((count, index) => count || planned[index] || starts[index]) : deliveries;
   const [unit, nouns] = marked ? ['kilometre taşı', 'kilometre taşları'] : ['teslim', 'görevler'];
   const faces = withTones(shown.map((count, index) => weekFace(addDays(first, index * 7), index, {
     count, plannedOnly: marked && !due[index] && count > 0, startOnly: !planned[index], unit, nouns

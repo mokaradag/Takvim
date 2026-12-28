@@ -351,3 +351,13 @@ test('proje planında yalnız tarihli görevler ölçülür ve eksik tarihler be
   assert.match(ozet([...PLANLI('p1', 1, 1), ...tarihsiz]), /100 görevin tarihi bilinen 1 tanesiyle sınırlı/);
   assert.doesNotMatch(ozet(PLANLI('p1', 100, 1)), /tarihi bilinen/);
 });
+
+test('tek planlı taşın başlangıcı yüzü seçtirir ve bitiş haftası özeti çoğaltmaz', () => {
+  for (const plannedFinish of ['2027-02-12', '2026-12-30']) {
+    const tasks = [gorev(null, { milestone: true, plannedStart: '2026-12-24', plannedFinish })];
+    const { faces, sentence } = assistantWelcome(alan({ homeFocus: 'projects', tasks }));
+    assert.equal(faces[0].count, 1);
+    assert.match(faces[0].question, /başlangıcı planlanan/);
+    assert.match(duz(sentence), /1 açık kilometre taşı/);
+  }
+});

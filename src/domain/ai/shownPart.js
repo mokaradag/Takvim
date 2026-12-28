@@ -97,12 +97,12 @@ export function shownPartSentence(part, { groupBy = null, totalStated = false, i
   if (part.limited || part.hours || part.qualified || part.undated) {
     const tr = lang === 'tr';
     const notes = [];
+    const order = orderPhrase(part, { groupBy, locale });
     if (part.undated) {
-      notes.push(tr ? 'Sıralama yalnız gerçekleşen bitişi kayıtlı görevlere dayanır. Tarihi eksik görevler dönemlerin sırasını değiştirebilir.'
-        : 'Only tasks with recorded actual finishes are ranked. Undated tasks could change the order of periods.');
+      notes.push(tr ? 'Sıralama yalnız gerçekleşen bitişi kayıtlı görevlere dayanır. Tarihi eksik görevler bu sıralamayı değiştirebilir.'
+        : 'Only tasks with recorded actual finishes are ranked. Undated tasks could change this ranking.');
     }
     if (part.qualified || part.undated) {
-      const order = orderPhrase(part, { groupBy, locale });
       const size = part.total !== part.population ? part.total : null;
       const [, record, plural] = recordsOf(part, groupBy);
       const population = part.population == null ? null : count(part.population, locale);
@@ -111,7 +111,8 @@ export function shownPartSentence(part, { groupBy = null, totalStated = false, i
         : `Showing the first ${part.shown}${size ? ` of ${size}` : ''} records with a known measurement${order ? ', ' + order : ''}.`);
       if (part.sortedBy?.metric === 'tasks.completionRatePercent') notes.push(tr ? 'Görevsiz projeler sıralamaya girmez. Sıra yuvarlanmamış oranlara dayanır.' : 'Empty projects are excluded. Ranking uses unrounded rates.');
     } else {
-      notes.push(tr ? `Toplam ${part.total} kişi temsil ediliyor, ilk ${part.shown} tanesi aşağıda.` : `Showing the first ${part.shown} of ${part.total} represented people.`);
+      notes.push(tr ? `Toplam ${part.total} kişi temsil ediliyor, ${order ? order + ' ' : ''}ilk ${part.shown} tanesi ${part.shown === 1 ? 'gösteriliyor' : 'aşağıda'}.`
+        : `Showing the first ${part.shown} of ${part.total} represented people${order ? ', ' + order : ''}.`);
     }
     if (part.hours) notes.push(tr ? 'Sıra yalnız kayıtlı plan saatlerine dayanır. Eksik saatler sıfır sayılmadı.' : 'Only recorded hours are ranked. Missing hours are not zero.');
     if (part.limited) notes.push(tr ? 'Bu görünüm tüm ekibin dağılımını kanıtlamaz.' : 'This view does not establish the distribution across the entire team.');

@@ -293,7 +293,8 @@ function analyticsTitleMark(record, mark) {
 
 function scopePhrase(record, locale, { named = false, projects = null, mark = null } = {}) {
   const subject = temporalGroup(record) ? canonicalGroupLabel(record.entries[0]?.fact, record.subject, locale) : record.subject;
-  const name = () => strong(`${analyticsTitleMark(record, mark)}${escapedFactText(subject)}`);
+  const code = record.tool === 'rota_portfolio_summary' && record.entries[0]?.fact.semantic?.row?.projectCode;
+  const name = () => strong(`${analyticsTitleMark(record, mark)}${escapedFactText(code ? `${code} · ${subject}` : subject)}`);
   if (record.tool === 'rota_portfolio_summary' && !projectSubject(record)) {
     if (projects) return locale === 'en' ? `your ${strongFact(projects, locale, mark)} visible projects` : `görebildiğiniz ${strongFact(projects, locale, mark)} projede`;
     return locale === 'en' ? 'your visible projects' : 'görebildiğiniz projelerde';
