@@ -31,6 +31,10 @@ const MEASURES = Object.freeze({
   open: 'open', openTasks: 'open', openTaskCount: 'open', overdue: 'overdue', todo: 'todo', inProgress: 'progress', done: 'done'
 });
 const COLUMN_FIELDS = Object.freeze({ overdueDays: 'late', lead: 'people', status: 'status', priority: 'priority' });
+// Ortak renk ve eksen ölçeği yalnız sözlükten birimi doğrulanabilen sayımlarda kullanılır.
+const TASK_COUNTS = [...Object.keys(MEASURES), 'tasks', 'taskCount', 'directTasks', 'subtreeTasks', 'subtreeOpen', 'subtreeOverdue',
+  'dueToday', 'dueNext7Days', 'openWithoutTargetFinish', 'tasksWithPlannedHours', 'completedTasks', 'createdTasks', 'deletedTasks', 'updatedTasks', 'reopenedTasks'];
+const EVENT_COUNTS = ['events', 'activityEventCount', 'completionEvents', 'creationEvents'];
 const PERCENT_FIELDS = Object.freeze(['progressPercent', 'completionRatePercent']);
 
 const WORDS = Object.freeze({
@@ -176,13 +180,16 @@ function measureForms(table, column) {
 
 /** İki ya da üç sayının aynı satırlardaki karşılaştırması. */
 function matrixForms(table, counts) {
+  const tasks = counts.filter(({ label }) => namedKey(FACT_LABELS, label, TASK_COUNTS) || (table.rowKind === 'project' && FACT_LABELS.total.includes(label)));
+  const comparable = tasks.length > 1 ? tasks : counts.filter(({ label }) => namedKey(FACT_LABELS, label, EVENT_COUNTS));
+  if (comparable.length < 2) return [];
   const fields = (columns) => ({
     title: answerChartLabel(columns.map((column) => column.label).join(' · '), ANSWER_CHART_LIMITS.maxTitleChars), unit: 'count', series: columns.map((column) => column.label),
     items: table.labels.map((label, row) => ({ label, values: columns.map((column) => column.values[row]) }))
   });
   return [
-    counts.length > 1 && table.rows.length >= MIN_POINTS ? ['nokta', 'scatter', fields(counts.slice(0, 2))] : null,
-    counts.length > 1 ? ['isi', 'heatmap', fields(counts.slice(0, 3))] : null
+    table.rows.length >= MIN_POINTS ? ['nokta', 'scatter', fields(comparable.slice(0, 2))] : null,
+    ['isi', 'heatmap', fields(comparable.slice(0, 3))]
   ];
 }
 
@@ -251,7 +258,7 @@ export function tableForms(source, evidence) {
   if (!evidence.length || source.rows.length < 2 || source.rows.length > MAX_CHART_ROWS) return [];
   // Hareket kaydının dönem kapsamı hücrelerden doğrulanamaz. Doğrulanmış seriyi sunucu çizer.
   if (['month', 'period'].includes(source.rowKind) && source.columns.some(({ label }) =>
-    namedKey(FACT_LABELS, label, ['events', 'activityEventCount', 'completionEvents', 'creationEvents']))) return [];
+    namedKey(FACT_LABELS, label, EVENT_COUNTS))) return [];
   const table = { ...source, labels: rowLabels(source.rows) };
   if (new Set(table.labels).size !== table.labels.length) return [];
   const records = source.rowKind === 'task' || source.columns.some((column) => column.kind === 'date');

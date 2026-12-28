@@ -232,3 +232,15 @@ test('Sayılardan oluşan unvan ve hareket etiketleri ölçü değildir', () => 
   }
   assert.ok(turler([['Grup', 'Açık görev'], ['Ali', 123], ['Veli', 456], ['Ayşe', 789]]).length);
 });
+
+for (const [satir, dogrudan, alt, dugum] of [
+  ['Düğüm', 'Doğrudan görev', 'Alt ağaç görevleri', 'Alt düğüm'],
+  ['Node', 'Direct tasks', 'Subtree tasks', 'Child nodes']
+]) test(`Isı ve saçılım yalnız aynı birimdeki farklı ölçüleri kullanır (${satir})`, () => {
+  const satirlar = [['A', 6, 8], ['B', 1, 2], ['C', 1, 1], ['D', 0, 1]];
+  const cizimler = ikinci => turler([[satir, dogrudan, ikinci], ...satirlar]);
+  for (const ikinci of [dugum, 'Bilinmeyen', 'Hareket sayısı']) {
+    assert.deepEqual(cizimler(ikinci), ['cubuk:bar', 'sutun:column']);
+  }
+  assert.deepEqual(cizimler(alt), ['cubuk:bar', 'sutun:column', 'nokta:scatter', 'isi:heatmap']);
+});
