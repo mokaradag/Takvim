@@ -218,3 +218,10 @@ test('birim kodu, kapsamı bilinmeyen hareket serisi ve farklı kaynaklar sıral
   const [form] = gorunumler([['Proje', 'Açık görev', 'Gecikmiş görev', 'Tamamlanan görev'], ['A', 0, 0, 20], ['B', 0, 0, 10]]);
   assert.deepEqual(form.spec.items.map(item => item.value), [20, 10]);
 });
+
+test('Sayılardan oluşan unvan ve hareket etiketleri ölçü değildir', () => {
+  for (const baslik of ['Unvan', 'Etiket / Önceki değer', 'Etiket / Sonraki değer']) {
+    assert.deepEqual(turler([['Ad', baslik], ['Ali', 123], ['Veli', 456], ['Ayşe', 789]]), []);
+  }
+  assert.ok(turler([['Grup', 'Açık görev'], ['Ali', 123], ['Veli', 456], ['Ayşe', 789]]).length);
+});

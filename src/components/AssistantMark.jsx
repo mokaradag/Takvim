@@ -39,7 +39,7 @@ export function AssistantMark({ size = 20, working = false, className = '' }) {
     if (phase !== 'finishing' && phase !== 'done') return undefined;
     const mark = node.current;
     const cancel = (event) => {
-      if (event.animationName === STEP_ANIMATION || (phase === 'done' && event.animationName === 'assistant-mark-grow')) settle('idle');
+      if ((phase === 'finishing' && event.animationName === STEP_ANIMATION) || (phase === 'done' && event.animationName === 'assistant-mark-grow')) settle('idle');
     };
     mark?.addEventListener('animationcancel', cancel);
     return () => mark?.removeEventListener('animationcancel', cancel);

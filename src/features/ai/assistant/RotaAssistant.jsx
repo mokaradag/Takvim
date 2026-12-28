@@ -280,12 +280,15 @@ function useConversationDrafts({ controller, open, actual, requestedDraft, onDra
   // Silme onayı başka bir görünümde geldiğinde o görünümün metnine dokunma.
   const latest = useRef({ drafts, heldDrafts });
   useLayoutEffect(() => { latest.current = { drafts, heldDrafts }; }, [drafts, heldDrafts]);
-  const releaseDraft = (key) => {
+  const releaseDraft = useCallback((key) => {
     const text = [latest.current.heldDrafts[key]?.text, latest.current.drafts[key]].filter(Boolean).join('\n\n');
     if (!text) return;
     setDrafts(current => ({ ...current, [key]: '' }));
     setHeldDrafts(current => ({ ...current, [key]: null, unassigned: { text: [current.unassigned?.text, text].filter(Boolean).join('\n\n') } }));
-  };
+  }, []);
+  useLayoutEffect(() => {
+    state.list.releasedKeys?.forEach(releaseDraft);
+  }, [state.list.releasedKeys, releaseDraft]);
   const openConversation = (id) => {
     if (state.deleting[id]) return false;
     const pending = controller.openConversation(id);

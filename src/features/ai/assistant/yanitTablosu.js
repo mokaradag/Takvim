@@ -106,7 +106,8 @@ function columnKind(label, cells, locale) {
   if (namedKey(FACT_LABELS, label, ['targetFinish', 'plannedStart', 'plannedFinish', 'actualStart', 'actualFinish', 'baselineFinish', 'occurrenceDate', 'date', 'calendarDate'])) {
     return readable(cells, isoDate, locale) ? 'date' : 'text';
   }
-  if (namedKey(FACT_LABELS, label, ['code', 'title', 'name', 'description', 'keyword', 'project', 'unit', 'directorate', 'department', 'organization'])) return 'text';
+  const field = label.split(' / ')[0];
+  if (namedKey(FACT_LABELS, field, ['code', 'title', 'name', 'description', 'keyword', 'label', 'jobTitle', 'project', 'unit', 'directorate', 'department', 'organization'])) return 'text';
   if (namedKey(FACT_LABELS, label, PERCENT_FIELDS) && readable(cells, percentNumber, locale)) return 'percent';
   return readable(cells, wholeNumber, locale) ? 'count' : 'text';
 }

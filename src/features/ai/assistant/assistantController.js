@@ -571,7 +571,7 @@ export function createAssistantController({
     const key = run.key;
     const load = trackLoad();
     reconciliations.get(key)?.abort();
-    const pending = { abort: () => load.abort(), observed: null, userId: run.userMessageId };
+    const pending = { abort: () => load.abort(), observed: run.observed, userId: run.userMessageId };
     reconciliations.set(key, pending);
     let result = null;
     try {
@@ -817,6 +817,7 @@ export function createAssistantController({
     const ownSession = session;
     const viewKey = viewKeys.get(conversationId) || conversationId;
     const known = state.list.items.find((item) => item.id === conversationId);
+    if (known) viewKeys.set(conversationId, viewKey);
     update((current) => ({
       ...current,
       includeText: false,
@@ -1004,6 +1005,11 @@ export function createAssistantController({
           unread: Object.fromEntries(Object.entries(state_.unread).filter(([id]) => seen.has(id) || mutated(id)))
         }),
         list: {
+          // Yalnız baştan sona başarılı tek okumada kaybolan, işlem görmeyen konuşmalar.
+          releasedKeys: !more && !initialScan && !head.nextCursor ? [...viewKeys]
+            .filter(([id]) => !seen.has(id) && !mutated(id) && id !== state_.active?.id
+              && !state_.running[id] && !state_.reconciling[id] && !state_.deleting[id])
+            .map(([, key]) => key) : [],
           items: sortConversations(merged),
           nextCursor: more ? older?.nextCursor ?? null : initialScan || head.nextCursor,
           scanCursor: more ? null : initialScan,

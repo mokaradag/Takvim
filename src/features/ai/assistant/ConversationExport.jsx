@@ -52,7 +52,7 @@ function PrintedConversation({ title, turns, exportedAt, onDone }) {
       <p className="conversation-print-meta">{documentLine(exportedAt)}<br />{EXPORT_CAUTION}</p>
       {exportedTurns(turns).map(({ key, question, contextTrimmed, answer, evidence, basis, notes }) => (
         <section key={key} className="rota-assistant-turn">
-          <UserMessage content={question} contextTrimmed={contextTrimmed} />
+          <UserMessage printing content={question} contextTrimmed={contextTrimmed} />
           <div className="rota-assistant-answer">
             {answer.content && <AssistantMarkdown printing text={answer.content} evidence={evidence} rotaData={answer.rotaData} />}
             {notes.map((note) => <p key={note} className="rota-assistant-partial-note">{note}</p>)}
@@ -139,7 +139,7 @@ export function ConversationExport({ title, turns, busy = false }) {
         <Icons.Download size={16} aria-hidden="true" />
       </button>
       {anchor && !busy && (
-        <AnchoredPopover anchor={anchor} align="end" label="Konuşmayı dışa aktar" className="rota-assistant-export" onClose={close} restoreFocusRef={triggerRef}>
+        <AnchoredPopover dismissOnSuspend anchor={anchor} align="end" label="Konuşmayı dışa aktar" className="rota-assistant-export" onClose={close} restoreFocusRef={triggerRef}>
           {preparing && <p role="status">Word belgesi hazırlanıyor…</p>}
           {failure && <p className="rota-assistant-export-error" role="alert">{failure}</p>}
           {FORMATS.map(({ id, Icon, title: name, detail }) => (

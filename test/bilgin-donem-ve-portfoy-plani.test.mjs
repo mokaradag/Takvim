@@ -102,8 +102,8 @@ test('ilk beş proje örneği 26 görünür projede yalnız doğrulanmış ilk b
   assert.equal(result.inputs.length, 1);
   assert.equal(result.evidence[0].totalCount, 26);
   assert.equal(result.evidence[0].complete, false);
-  const rows = result.answer.content.split('\n').filter(line => line.startsWith('| Ek proje'));
-  assert.deepEqual(rows, [22, 21, 20, 19, 18].map(i => `| Ek proje ${i} | ${i} |`));
+  const rows = result.answer.content.split('\n').filter(line => line.includes(' · Ek proje '));
+  assert.deepEqual(rows, [22, 21, 20, 19, 18].map(i => `| P${i} · Ek proje ${i} | ${i} |`));
 });
 
 test('geçmiş kıyastan teslimlere geçerken sekizinci ile otuzuncu gün arasındaki işler korunur', async t => {

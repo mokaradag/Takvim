@@ -102,19 +102,19 @@ const GECIKEN = { deadline: 'overdue' };
 const BITEN = { status: ['done'], dateField: 'actualFinish', dateFrom: '2026-12-19', dateTo: '2026-12-26' };
 
 test('tek gecikmiş görev adı, projesi ve gecikmesiyle söylenir; ad hiçbir ölçü seçiminde düşmez', async (t) => {
-  const beklenen = 'Şu anda **1** gecikmiş göreviniz var. 【R1】 **Mevzuat Uyum** projesindeki **Denetim teslimi** **7** gündür gecikmiş. 【R1】';
+  const beklenen = 'Şu anda **1** gecikmiş göreviniz var. 【R1】 **MUY · Mevzuat Uyum** projesindeki **Denetim teslimi** **7** gündür gecikmiş. 【R1】';
   for (const metrics of [['tasks.total', 'task.title', 'task.overdueDays'], ['task.title', 'task.overdueDays']]) {
     await t.test(metrics.join(' + '), async (t) => assert.equal(await tekKayit(t, metrics, GECIKEN), beklenen));
   }
   await t.test('yalnız ad', async (t) => assert.equal(await tekKayit(t, ['task.title'], GECIKEN),
-    'Şu anda **1** gecikmiş göreviniz var. 【R1】 **Denetim teslimi** görevi **Mevzuat Uyum** projesindedir. 【R1】'));
+    'Şu anda **1** gecikmiş göreviniz var. 【R1】 **Denetim teslimi** görevi **MUY · Mevzuat Uyum** projesindedir. 【R1】'));
   await t.test('İngilizce', async (t) => assert.equal(await tekKayit(t, ['task.title', 'task.overdueDays'], GECIKEN, { language: 'en' }),
-    'You currently have **1** overdue task. 【R1】 The **Denetim teslimi** task in the **Mevzuat Uyum** project is **7** days overdue. 【R1】'));
+    'You currently have **1** overdue task. 【R1】 The **Denetim teslimi** task in the **MUY · Mevzuat Uyum** project is **7** days overdue. 【R1】'));
 });
 
 test('tek tamamlanan görevin dönemi sayımla, projesi görevin adıyla söylenir; kullanıcının istemediği süzgeç yazılmaz', async (t) => {
   const beklenen = '**26 Aralık 2026** itibarıyla **19 Aralık 2026** tarihinden bu yana tamamlanan (gerçekleşen bitiş tarihi olmayan kayıtlar hariç) **1** göreviniz var. 【R1】 '
-    + '**Müşteri Portalı** projesindeki **Veri taşıma betiği** görevinin gerçekleşen bitişi **24 Aralık 2026**. 【R1】';
+    + '**MPO · Müşteri Portalı** projesindeki **Veri taşıma betiği** görevinin gerçekleşen bitişi **24 Aralık 2026**. 【R1】';
   for (const metrics of [['task.title', 'task.actualFinish'], ['tasks.total', 'task.title', 'task.actualFinish']]) {
     await t.test(metrics.join(' + '), async (t) => assert.equal(await tekKayit(t, metrics, BITEN), beklenen));
   }
@@ -122,7 +122,7 @@ test('tek tamamlanan görevin dönemi sayımla, projesi görevin adıyla söylen
 
 test('doğal söylenemeyen arama metni ölçütte kalır ve sayım iki kez yazılmaz', async (t) => {
   const yanit = await tekKayit(t, ['task.title'], { ...GECIKEN, text: 'Denetim' }, { message: 'Denetim geçen gecikmiş görevim var mı?' });
-  assert.equal(yanit, '**Denetim teslimi** görevi **Mevzuat Uyum** projesindedir (ölçüt: Arama metni: "Denetim"; Termin: Gecikmiş; Sorumlu: Ben). 【R1】');
+  assert.equal(yanit, '**Denetim teslimi** görevi **MUY · Mevzuat Uyum** projesindedir (ölçüt: Arama metni: "Denetim"; Termin: Gecikmiş; Sorumlu: Ben). 【R1】');
 });
 
 test('gelecekteki bitiş dönemine sıfır tamamlanma atfedilmez', async t => {

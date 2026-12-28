@@ -22,6 +22,7 @@ export function DonutChart({ spec, copy }) {
     const index = roving.keys.indexOf(key);
     return index < 0 ? null : index;
   };
+  const [dismissed, setDismissed] = useState(false);
   const activeLegend = indexOf(hoveredLegend) ?? indexOf(focusedLegend);
   const active = activeLegend ?? indexOf(hoveredSlice);
   const center = RING.size / 2;
@@ -36,16 +37,20 @@ export function DonutChart({ spec, copy }) {
     content: <ValueTip spec={spec} item={spec.items[index]} ratio={total > 0 ? spec.items[index].value / total : 0} copy={copy} />
   });
   return (
-    <div className="assistant-chart-donut">
+    <div className="assistant-chart-donut" onKeyDown={event => {
+      if (event.key !== 'Escape' || event.isComposing || dismissed || active === null) return;
+      event.preventDefault();
+      setDismissed(true);
+    }}>
       <svg className="assistant-chart-ring" viewBox={`0 0 ${RING.size} ${RING.size}`} aria-hidden="true" focusable="false">
         <path className="assistant-chart-ring-track" d={donutSlicePath(center, center, center, inner, -90, 270)} fillRule="evenodd" />
         <g className="assistant-chart-slices">
           {segments.map((segment) => (
-            <Tooltip key={roving.keys[segment.index]} asChild tipClass="answer-tip" disabled={activeLegend !== null} {...tip(segment.index)}>
+            <Tooltip key={roving.keys[segment.index]} asChild tipClass="answer-tip" disabled={dismissed || activeLegend !== null} {...tip(segment.index)}>
               <path
                 className={`assistant-chart-slice ${toneClass(tones[segment.index])}${active === segment.index ? ' is-active' : ''}`}
                 d={donutSlicePath(center, center, center, !pie && active === segment.index ? inner - DONUT_EMPHASIS : inner, segment.startAngle, segment.endAngle)}
-                onMouseEnter={() => setHoveredSlice(roving.keys[segment.index])}
+                onMouseEnter={() => { setDismissed(false); setHoveredSlice(roving.keys[segment.index]); }}
                 onMouseLeave={() => setHoveredSlice(null)}
                 // Dokunmatik ekranda dilime dokunmak açıklamadaki karşılığını odaklar: aynı ipucu klavye ve dokunuşla da açılır.
                 onClick={(event) => { if (event?.nativeEvent?.pointerType !== 'mouse') roving.refs.current[segment.index]?.focus(); }}
@@ -63,9 +68,9 @@ export function DonutChart({ spec, copy }) {
           const share = total > 0 ? answerChartShare(item.value / total, spec.locale) : '—';
           return (
             <li key={roving.keys[index]}>
-              <Tooltip asChild tipClass="answer-tip" disabled={activeLegend !== index} {...tip(index)}
+              <Tooltip asChild tipClass="answer-tip" disabled={dismissed || activeLegend !== index} {...tip(index)}
                 onFocusOwnershipChange={(owned) => {
-                  if (owned) setHoveredLegend(null);
+                  if (owned) { setHoveredLegend(null); setDismissed(false); }
                   const key = roving.keys[index];
                   setFocusedLegend((current) => {
                     if (owned) return key;
@@ -77,7 +82,7 @@ export function DonutChart({ spec, copy }) {
                   className={`assistant-chart-legend-item${active === index ? ' is-active' : ''}`}
                   {...rovingRow(roving, index)}
                   aria-label={`${item.label}: ${value}, ${copy.share} ${share}`}
-                  onMouseEnter={() => setHoveredLegend(roving.keys[index])}
+                  onMouseEnter={() => { setDismissed(false); setHoveredLegend(roving.keys[index]); }}
                   onMouseLeave={() => setHoveredLegend(null)}
                 >
                   <Swatch tone={tones[index]} />

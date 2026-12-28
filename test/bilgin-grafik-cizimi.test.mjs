@@ -352,6 +352,8 @@ test('fareyle başka satıra geçilen çubukta ilk Escape ipucunu kapatır, kayd
   act(() => a.dispatchEvent(escape));
   assert.ok(escape.defaultPrevented);
   assert.equal(document.querySelector('.answer-tip'), null);
+  act(() => b.focus()); await bekle();
+  assert.match(document.querySelector('.answer-tip').textContent, /B/);
 });
 
 test('aynı merkezdeki on balonun ortak ölçüleri tek ipucunda, alanların tümü tabloda okunur', async t => {
@@ -364,4 +366,20 @@ test('aynı merkezdeki on balonun ortak ölçüleri tek ipucunda, alanların tü
   assert.match(ipucu.textContent, /10 kayıt aynı konumda.*tabloya/);
   assert.equal(ipucu.querySelectorAll('.rt-row').length, 2);
   assert.match(host.querySelector('.assistant-chart-matrix').lastElementChild.getAttribute('aria-label'), /Proje 10.*Biten 10/);
+});
+
+test('Halkada ve pastada yalnız ilk Escape etkin ipucuna aittir', async t => {
+  for (const type of ['donut', 'pie']) {
+    const host = draw(t, { ...base, type, items: [{ label: 'A', value: 3 }, { label: 'B', value: 1 }] });
+    const hedef = host.querySelector('.assistant-chart-legend-item');
+    act(() => hedef.focus());
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 120)); });
+    assert.ok(document.querySelector('.answer-tip'));
+    for (const kapat of [true, false]) {
+      const escape = new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      act(() => hedef.dispatchEvent(escape));
+      assert.equal(escape.defaultPrevented, kapat);
+      assert.equal(document.querySelector('.answer-tip'), null);
+    }
+  }
 });

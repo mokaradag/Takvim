@@ -736,7 +736,7 @@ test('yanıt düzyazısı akıcıdır: aynı nüfusun önermeleri bağlanır, ay
     assert.doesNotMatch(lead, /\*\*\d/, 'giriş gövdenin sayılarını yinelemez');
     // Tablo tek başına kalmaz: kapsama ve öndeki proje (sütun sütun istatistik listesi değil).
     // Aşama G: kapsama ve öndeki proje tek cümledir.
-    assert.ok(body.startsWith('Listedeki **4** projenin hepsinde gecikmiş görev var; **Radar Modernizasyonu** ise **6** açık, **2** gecikmiş ve **2** yedi gün içinde terminli görevle ilk sırada. 【R1】'), body);
+    assert.ok(body.startsWith('Listedeki **4** projenin hepsinde gecikmiş görev var; **RDR · Radar Modernizasyonu** ise **6** açık, **2** gecikmiş ve **2** yedi gün içinde terminli görevle ilk sırada. 【R1】'), body);
     assert.doesNotMatch(answer.content, /ortalaması|sütununda en/);
   });
   // Bağlaç yalnızca aynı kanıtın önermeleri arasındadır; başka kanıtın önermesi kendi cümlesiyle kalır.
@@ -1095,9 +1095,9 @@ test('satır takibi yürütme sırası yerine doğrulanmış görünür bölüm 
   const presentation = logs.filter((row) => row.includes('"operation":"ai.grounded.turn"')).map((row) => JSON.parse(row.slice(row.indexOf('{')))).at(-1).context.presentation;
   assert.equal(presentation.server, false, `yeniden sıralanan MODEL düzeni kabul edildi: ${JSON.stringify(presentation)}`);
   assert.ok(first.answer.content.indexOf('| Proje |') < first.answer.content.indexOf('| Kişi |'), 'proje satırları gerçekten önce çizildi');
-  const projectName = first.answer.content.match(/\| (Radar Modernizasyonu|Kısmi Proje|Ekip Projesi|Okuma Projesi) \|/)?.[1];
+  const projectName = first.answer.content.match(/\| (RDR · Radar Modernizasyonu|PRT · Kısmi Proje|EKP · Ekip Projesi|OKU · Okuma Projesi) \|/)?.[1];
   assert.ok(projectName, first.answer.content);
-  const expected = { 'Radar Modernizasyonu': PROJECTS.FULL, 'Kısmi Proje': PROJECTS.PARTIAL, 'Ekip Projesi': PROJECTS.TEAM, 'Okuma Projesi': PROJECTS.READ }[projectName];
+  const expected = { 'RDR · Radar Modernizasyonu': PROJECTS.FULL, 'PRT · Kısmi Proje': PROJECTS.PARTIAL, 'EKP · Ekip Projesi': PROJECTS.TEAM, 'OKU · Okuma Projesi': PROJECTS.READ }[projectName];
   const next = await ask({ text: 'ilk projenin durumunu değerlendir', plan: { intent: 'rota', language: 'tr', analysis: { scope: 'row', rows: [1], focus: ['overview'] } } });
   assert.equal(next.answer.finishReason, 'stop', next.answer.content);
   const reads = populationReads(next.log);

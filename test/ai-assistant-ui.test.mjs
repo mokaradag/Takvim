@@ -3429,3 +3429,26 @@ test('gerçek kaynak olmayan atıf görünümü bağlantının içinde düz meti
   assert.equal(textOf(plain), 'Protokol 【R1】');
   assert.equal(renderInline([link], 'i', new Set(['R1']))[0].type, 'span');
 });
+
+test('Başka sekmede silinen taslak yalnız tam yenilemeyle ayrılır', async () => {
+  const { controller, api } = await readyController();
+  api.listAssistantConversationsRequest = async () => ({ ok: true, conversations: [{ id: CONVERSATION_A, title: 'A' }, { id: CONVERSATION_B, title: 'B' }], nextCursor: null });
+  await controller.refreshList();
+  await controller.openConversation(CONVERSATION_A);
+  const panel = mountComponent(RotaAssistantPanel, { assistant: { controller, open: true, actual: true, launcherRef: { current: null }, close() {} } });
+  const composer = () => findElement(panel.output, node => node.type === AssistantComposer).props;
+  composer().onChange('A sorusu'); panel.render();
+  await controller.openConversation(CONVERSATION_B); panel.render();
+  composer().onChange('B sorusu'); panel.render();
+  for (const nextCursor of ['sonraki', null]) {
+    api.listAssistantConversationsRequest = async () => ({ ok: true, conversations: [{ id: CONVERSATION_B, title: 'B' }], nextCursor });
+    await controller.refreshList(); panel.render(); panel.render();
+    assert.equal(composer().value, 'B sorusu');
+    assert.deepEqual(controller.getState().list.releasedKeys, nextCursor ? [] : [CONVERSATION_A]);
+  }
+  findElement(panel.output, node => node.props?.title === 'Yeni konuşma').props.onClick(); panel.render();
+  findElement(panel.output, node => node.props?.children === 'İletiyi geri al').props.onClick(); panel.render();
+  assert.equal(composer().value, 'A sorusu');
+  assert.equal(api.turns.length, 0);
+  panel.unmount(); controller.dispose();
+});

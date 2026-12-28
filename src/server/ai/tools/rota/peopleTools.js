@@ -1,4 +1,6 @@
 import 'server-only';
+import { EVIDENCE_LIMITS } from '../../../../domain/ai/evidenceContract.js';
+import { answerChartLabel } from '../../../../domain/ai/answerChart.js';
 import { parseSicil } from '../../../identity/sicil.js';
 import { CLARIFICATION_LIMITS } from '../../../../domain/ai/clarification.js';
 import { MIN_DIRECTORY_QUERY_LENGTH, searchCorporateDirectory } from '../../../directory/directorySearch.js';
@@ -138,6 +140,13 @@ const workloadSummary = {
     if (call.rowOrder || call.labelAliases) {
       for (const person of page) person.name = byPerson.get(person.sicil);
     }
+    const cardNames = page.slice(0, 3).map(({ sicil }) => {
+      const label = byPerson.get(sicil);
+      const suffix = / · [0-9]+$/.exec(label)?.[0] || '';
+      const name = answerChartLabel(label.slice(0, label.length - suffix.length), EVIDENCE_LIMITS.maxHighlightChars - suffix.length);
+      return { sicil, name: name + suffix };
+    });
+    distinguishLabels(cardNames, 'name', 'sicil', new Map(), 'assignee', EVIDENCE_LIMITS.maxHighlightChars);
     const withoutOpen = ordered.filter((person) => person.openTasks === 0).length;
     const descriptor = searchedScope(scope, filters.projectId);
     // Sayıların nüfusunu belirleyen seçiciler olgunun niteleyicisidir (proje ve kişi adıyla).
@@ -189,7 +198,7 @@ const workloadSummary = {
       evidence: {
         label: `İş yükü dağılımı · ${ordered.length} kişi`,
         entity: args.projectId ? { type: 'project', id: args.projectId, name: projectName } : null,
-        highlights: page.slice(0, 3).map((person) => `${byPerson.get(person.sicil)}: ${person.openTasks} açık`)
+        highlights: cardNames.map(({ name }, index) => `${name}: ${page[index].openTasks} açık`)
       }
     };
   }

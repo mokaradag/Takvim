@@ -212,6 +212,11 @@ export function sameRowField(tool, collection, field, left, right) {
   const b = pathValues(right, parts);
   if (a.length !== b.length) return false;
   if (!a.length) return rowFieldState(tool, collection, left, field) === rowFieldState(tool, collection, right, field);
+  // Sorumlu adları çoklu kümedir. Aynı adlı iki kişi tek kayda indirgenmez.
+  if (collection === 'tasks' && field === 'assignees.*.name') {
+    a.sort();
+    b.sort();
+  }
   return a.every((value, index) => value === b[index]);
 }
 
@@ -306,7 +311,7 @@ export function rankPlan(request, source, collection) {
   const boundedSample = request[PARTIAL_HEAD] === true || request[NOTE_SAMPLE] === true && source.tool === 'rota_task_search'
     && request?.filters?.hasDescription === true && request?.rank?.metric === 'task.updatedAt' && request?.rank?.order === 'desc';
   const order = ranked.filter((item, position) => position < limit || (!boundedSample && item.value === boundary)).map((item) => item.index);
-  return { rows, ranked, boundary, order, direction, rankValue, boundedSample, field };
+  return { rows, ranked, boundary, order, direction, rankValue, boundedSample, field, measure };
 }
 
 /** Sıralama isteğinin bu kanıtta beklenen satır indisleri; seçim yine `verifyRequestedFacts` ile doğrulanır. */
@@ -373,10 +378,11 @@ function shownPart(request, entry, indexes) {
   const rows = valueAt(source.envelope, row.collection);
   const field = order && rankField({ ...request, rank: order }, source.tool, row.canonical, rows);
   const measured = field && rows.slice(0, shown).every((item) => fieldValue(item, field) != null);
-  const sortedBy = !request.rank && (limited || hours || !measured) ? null : order;
-  const qualified = plan && (population !== total || (head && (plan.ranked.length < rows.length || METRICS[request.rank.metric] === 'date'
-    || ['task.progressPercent', 'tasks.completionRatePercent', 'tasks.plannedHours'].includes(request.rank.metric))));
-  const sort = !order ? source.envelope.data.sort : null;
+  const sortedBy = people && !request.rank ? { metric: 'tasks.open', order: 'desc' } : !request.rank && !measured ? null : order;
+  const qualified = plan && (population !== total || request.rank.metric === 'tasks.completionRatePercent' || (head && (plan.ranked.length < rows.length || METRICS[request.rank.metric] === 'date'
+    || ['task.progressPercent', 'tasks.plannedHours'].includes(request.rank.metric)
+    || request.rank.metric === 'task.overdueDays' && source.envelope.data.filters?.deadline !== 'overdue')));
+  const sort = source.tool === 'rota_project_search' ? 'match' : !order ? source.envelope.data.sort : null;
   return Object.freeze({ evidenceId, collection: row.collection, shown, total, rest, sortedBy, limited, hours, sort, qualified, undated, population, tied: tiedBoundary(request, source, row) });
 }
 

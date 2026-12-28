@@ -3211,7 +3211,7 @@ body.reduce-motion .rich-tip.ice-card { animation: none !important; transition: 
   .conversation-print :is(.seg, .assistant-md-code-copy) { display: none; }
   .conversation-print .rota-assistant-sources > li { padding: 6px 0; }
   .conversation-print :is(.answer-sheet, .assistant-md-table) { overflow: visible; }
-  .conversation-print :is(h3, h4, h5, h6, .answer-sheet-head) { break-after: avoid; }
+  .conversation-print :is(h2, h3, h4, h5, h6, .answer-sheet-head) { break-after: avoid; }
   .conversation-print :is(tr, .rota-assistant-sources > li) { break-inside: avoid; }
 
   .conversation-print :is(.assistant-chart, .assistant-md-code, .assistant-md-code pre, .assistant-md-code code) {
@@ -3241,6 +3241,20 @@ body.reduce-motion .rich-tip.ice-card { animation: none !important; transition: 
   }
   .conversation-print .assistant-chart .assistant-chart-bars > li { min-width: 0; }
   .conversation-print .assistant-chart :is(.assistant-chart-value, .assistant-chart-label) { white-space: normal; overflow-wrap: anywhere; }
+
+  .conversation-print .assistant-chart .assistant-chart-bars .assistant-chart-label {
+    display: block;
+    overflow: visible;
+    -webkit-line-clamp: unset;
+  }
+  .conversation-print .assistant-md .answer-ranks,
+  .conversation-print .is-heatmap .assistant-chart-matrix { display: block; overflow: visible; }
+  .conversation-print .assistant-md .answer-ranks > li {
+    grid-template-columns: minmax(0, 46%) minmax(40px, 1fr) max-content;
+    break-inside: avoid;
+  }
+  .conversation-print .is-heatmap .assistant-chart-measures { break-inside: avoid; }
+  .conversation-print .is-heatmap .assistant-chart-measures:first-child { break-after: avoid; }
 
   .conversation-print .assistant-md table {
     table-layout: fixed;

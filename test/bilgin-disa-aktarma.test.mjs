@@ -266,3 +266,14 @@ test('Word halka ve pasta paylarını ekrandaki ölçüyle aynı tabloda taşır
     if (type === 'donut') assert.match(xml, /Toplam.*?>4</);
   }
 });
+
+test('Word alıntı ve liste başlıklarını yanıt başlığının altında korur', () => {
+  const xml = belge([tur('a', 'Soru', yanit('# Ana\n\n> ## Alt\n\n- ### İç'))])['word/document.xml'];
+  assert.deepEqual(xml.match(/Heading[1-7]/g), ['Heading1', 'Heading2', 'Heading3', 'Heading4']);
+});
+
+test('Arama metni gün biçiminde yazılsa da tarih gibi çevrilmez', async () => {
+  const { evidenceValue } = await import('../src/features/ai/assistant/assistantPresentation.js');
+  assert.equal(evidenceValue('2026-12-26', 'Metin'), '2026-12-26');
+  assert.match(evidenceValue('2026-12-26', 'Termin'), /26 Ara 2026/);
+});

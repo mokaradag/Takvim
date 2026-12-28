@@ -1428,3 +1428,37 @@ test('bir Sicil sıra sınırına ulaşsa da diğer kullanıcı hazırlanır ve 
   assert.equal((await user.run(AYSE, assistantReadiness)).body.assistant.rotaData.available, true);
   assert.deepEqual(status(), { active: 0, queued: 0, users: 0 });
 });
+
+test('Kısmi listenin ilk satırı güncel yetkiyle tek görev olarak izlenebilir', async t => {
+  const stack = groundedStack(t);
+  const template = stack.db.tasks.find(row => row.TaskId === TASKS.OVERDUE);
+  stack.db.tasks = Array.from({ length: 61 }, (_, index) => ({ ...template,
+    TaskId: `20000000-0000-4000-8000-${String(index + 100).padStart(12, '0')}`,
+    TargetFinish: index === 0 ? '2026-09-01' : '2026-09-30' }));
+  const request = { operation: 'list', metrics: ['task.title', 'task.targetFinish'],
+    population: { tool: 'rota_task_search', collection: 'tasks' }, entities: [{ type: 'project', id: PROJECTS.FULL }] };
+  stack.provider.enqueue({ type: 'tool-calls', preface: [declared(request)], calls: [{ name: 'rota_task_search', arguments: { projectId: PROJECTS.FULL, limit: 5 } }] });
+  const first = doneOf(await sendTurn({ turnId: randomUUID(), message: `Görevleri göster ${PROJECTS.FULL}` }));
+  const saved = storedEvidence(stack);
+  assert.equal(saved.resultScope, undefined);
+  const dependency = { operation: 'list', metrics: ['task.title', 'dependency.type'], population: { tool: 'rota_dependency_inspect' }, entities: [{ type: 'task', previous: 1 }] };
+  stack.provider.enqueue({ type: 'tool-calls', preface: [declared(dependency)], calls: [] });
+  const next = doneOf(await sendTurn({ turnId: randomUUID(), conversationId: first.conversation.id, expectedSequence: 2, message: 'İlk görevin öncülü var mı?' }));
+  assert.equal(next.assistantMessage.finishReason, 'stop');
+  assert.equal(JSON.parse(stack.db.aiMessageEvidence.at(-1).EvidenceJson).entity.id, saved.data.tasks[0].taskId);
+});
+
+test('Önceki görev ayırıcısı başka bir görevin gerçek adına bağlanmaz', async t => {
+  const stack = groundedStack(t);
+  for (const task of stack.db.tasks) task.Title = 'Kontrol';
+  const { conversationId, scope } = await previousTaskSet(stack);
+  const label = storedEvidence(stack).data.tasks[0].title;
+  assert.match(label, /Kontrol · [0-9]+/);
+  stack.db.tasks.push({ ...stack.db.tasks.find(task => task.TaskId === scope.taskIds[0]),
+    TaskId: '20000000-0000-4000-8000-000000001234', Title: label });
+  const before = stack.db.aiToolLog.length;
+  stack.provider.enqueue(JSON.parse(JSON.stringify(searchNamed).split(NAMED_TASK).join(label)));
+  const next = doneOf(await sendTurn({ turnId: randomUUID(), conversationId, expectedSequence: 2, message: label + ' görevimin durumu nedir?' }));
+  assert.equal(next.assistantMessage.finishReason, 'clarification');
+  assert.equal(stack.db.aiToolLog.length, before);
+});

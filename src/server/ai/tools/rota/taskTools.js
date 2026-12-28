@@ -578,7 +578,7 @@ export function distinguishLabels(values, label, key, aliases = new Map(), kind 
   const rows = [...values];
   // Portföy kodu ayrı taşır, görev grubu aynı kodu doğrudan etikette taşır.
   const prefix = row => kind === 'project' && row.code ? `${row.code} · ` : '';
-  const name = (row, value = row[label]) => (prefix(row) + value).normalize('NFC');
+  const name = (row, value = row[label]) => (prefix(row) + value).normalize('NFC').replace(/\s+/gu, ' ').trim();
   const counts = new Map();
   for (const row of rows) counts.set(name(row), (counts.get(name(row)) || 0) + 1);
   const identity = row => String(row[key]).replace(/^sicil:/, '');
@@ -596,11 +596,11 @@ export function distinguishLabels(values, label, key, aliases = new Map(), kind 
     const id = identity(row);
     let index = numbers.get(id) || ++scope.next;
     const room = limit - prefix(row).length;
-    let alias = suffixedText(row[label], ' · ' + index, room);
+    let alias = suffixedText(row[label], ' · ' + index, room, kind === 'task');
     let normalized = name(row, alias);
     while (owners.has(normalized) ? owners.get(normalized) !== id : counts.has(normalized)) {
       index = ++scope.next;
-      alias = suffixedText(row[label], ' · ' + index, room);
+      alias = suffixedText(row[label], ' · ' + index, room, kind === 'task');
       normalized = name(row, alias);
     }
     numbers.set(id, index);
@@ -724,7 +724,11 @@ const taskAnalytics = {
         }
       }
       if (ORGANIZATION_GROUP_BY.includes(groupBy) || (groupBy === 'assignee' && (call.rowOrder || call.labelAliases)) || groupBy === 'project') {
-        distinguishLabels(byKey.values(), 'label', 'key', call.labelAliases, groupBy, 160);
+        const aliases = call.labelAliases || new Map();
+        if (groupBy === 'project' && !call.rowOrder && byKey.size > limit) {
+          distinguishLabels([{ key: 'other', label: `Diğer ${byKey.size - limit + 1} grup` }], 'label', 'key', aliases, groupBy, 160);
+        }
+        distinguishLabels(byKey.values(), 'label', 'key', aliases, groupBy, 160);
       }
       const ordering = orderRows([...byKey.values()].sort((left, right) => (groupBy === 'target_month'
         ? left.key.localeCompare(right.key)
@@ -777,7 +781,7 @@ const taskAnalytics = {
         filters,
         overdueAging: aging,
         hours,
-        ...(groups ? { groupBy, groups, groupCount } : {}),
+        ...(groups ? { groupBy, groups, groupCount: teamOrganization && roster?.truncated ? null : groupCount } : {}),
         ...(buckets ? { series: { bucket: seriesBucket, dateField: filters.dateField, dateFrom: filters.dateFrom, dateTo: filters.dateTo } } : {}),
         // Geçmiş dönem okumasının tamlığı: tarihi kayıtlı olmayan tamamlanmış görevler hiçbir döneme yerleştirilemez.
         ...(historyBasis ? { history: { basis: 'actualFinish', undatedDone } } : {}),

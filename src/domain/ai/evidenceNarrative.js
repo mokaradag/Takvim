@@ -111,6 +111,7 @@ export function narrativeValue(fact, locale = 'tr') {
   if (fact.semantic?.valueType === 'date' && typeof raw === 'string' && DAY.test(raw) && fact.semantic?.displayValue == null) return formatDay(raw, locale);
   if (fact.semantic?.valueType === 'instant' && typeof raw === 'string' && INSTANT.test(raw)) return formatInstant(raw, locale);
   const { value } = factPresentation(fact, locale);
+  if (fact.semantic?.descriptionClipped) return escapedFactText(value) + (locale === 'en' ? ' (shortened)' : ' (kısaltıldı)');
   if (typeof raw === 'number' && /Percent$/.test(leafOf(fact.field))) return locale === 'en' ? `${value}%` : `%${value}`;
   return typeof raw === 'number' || typeof raw === 'boolean' || raw === null ? value : escapedFactText(value);
 }
@@ -347,7 +348,7 @@ function resolvedPerson(filters) {
 /** Görevin satır künyesindeki proje adı; proje zaten süzgeçse sayım ya da ölçüt onu söyler. */
 function taskOwnProject({ kind, row, entries }) {
   const semantic = kind === 'task' && row ? entries[0]?.fact.semantic : null;
-  return semantic?.filters && !semantic.filters.projectId ? semantic.row?.project || null : null;
+  return semantic?.filters && !semantic.filters.projectId ? rowContext({ entries }).project : null;
 }
 
 /** Bir kaydın (ya da tek satırın) olgularından düzyazı cümleleri. */

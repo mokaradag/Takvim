@@ -5,7 +5,7 @@ import { EVIDENCE_CARD_LIMITS, evidenceCardsExpired } from '../../../domain/ai/e
 import { ANSWER_CHART_FENCE, parseAnswerChart } from '../../../domain/ai/answerChart.js';
 import { AnswerChart } from './AnswerChart.jsx';
 import { copyTextToClipboard } from './assistantInteraction.js';
-import { createAssistantMarkdownParser, isNoteParagraph } from './assistantMarkdown.js';
+import { createAssistantMarkdownParser, hasTopHeading, isNoteParagraph } from './assistantMarkdown.js';
 import { AnswerSheet, RankedList } from './AnswerSheet.jsx';
 import { renderInline } from './AssistantInline.jsx';
 import { blockStrongStarts } from './evidenceCardAnchors.js';
@@ -71,7 +71,7 @@ export function renderBlock(block, key = 'b', evidenceIds = null, bindings = nul
     case 'paragraph':
       return <p key={key} className={isNoteParagraph(block) ? 'assistant-md-note' : undefined}>{renderInline(block.children, key, evidenceIds, bindings)}</p>;
     case 'heading': {
-      const Tag = HEADING_TAGS[block.level] || 'h6';
+      const Tag = printing ? 'h' + Math.min(6, Math.max(3, block.level + Number(printing))) : HEADING_TAGS[block.level] || 'h6';
       return <Tag key={key} className="assistant-md-heading">{renderInline(block.children, key, evidenceIds, bindings)}</Tag>;
     }
     case 'code': {
@@ -180,6 +180,7 @@ const isChart = (block) => block.type === 'code' && block.language === ANSWER_CH
 export function AssistantMarkdown({ text, printing = false, evidence = null, rotaData = false, cards = null, sourceLinks = null, arriving = false }) {
   const parse = useMemo(() => createAssistantMarkdownParser({ rotaData }), [rotaData]);
   const blocks = useMemo(() => parse(text), [parse, text]);
+  const printOffset = printing && (hasTopHeading(blocks) ? 2 : 1);
   const evidenceIds = useMemo(
     () => new Map((Array.isArray(evidence) ? evidence : []).filter(item => item?.id).map(item => [item.id, rotaData ? item : null])),
     [evidence, rotaData]
@@ -234,7 +235,7 @@ export function AssistantMarkdown({ text, printing = false, evidence = null, rot
         const { index } = section;
         return section.sheet || section.ratios
           ? <AnswerSection key={index} blocks={blocks} section={section} starts={starts} evidenceIds={evidenceIds} bindings={bindings} quiet={drawn} />
-          : <MarkdownBlock printing={printing} key={index} blockKey={`b${index}`} block={blocks[index]} evidenceIds={evidenceIds} rotaData={rotaData} bindings={bindings} start={starts ? starts[index] : 0} />;
+          : <MarkdownBlock printing={printOffset} key={index} blockKey={`b${index}`} block={blocks[index]} evidenceIds={evidenceIds} rotaData={rotaData} bindings={bindings} start={starts ? starts[index] : 0} />;
       })}
     </div>
   );

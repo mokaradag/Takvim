@@ -47,8 +47,16 @@ function highlightPairs(highlights = []) {
  */
 function persistedEvidenceJson(entry, payload, clarificationContext, resultScope, analysisContext = null) {
   const context = [payload, clarificationContext, resultScope, analysisContext];
-  return evidenceJsonWith(entry, ['rota_workload_summary', 'rota_data_quality'].includes(entry.tool)
+  const stored = evidenceJsonWith(entry, ['rota_workload_summary', 'rota_data_quality'].includes(entry.tool)
     || entry.tool === 'rota_task_analytics' && ['assignee', 'department', 'unit'].includes(payload?.data?.groupBy), ...context);
+  // Tam ve yalnız kişi anahtarlı grupları okuyucu güncel görünür Sicillerle doğrular.
+  // Daha güçlü kanıt sığıyorsa onu koru. Veri çıkarılmışsa bu istisna geçerli değildir.
+  const { data } = payload;
+  if (entry.tool !== 'rota_task_analytics' || data?.groupBy !== 'assignee' || payload.complete !== true
+    || payload.truncated !== false || !data.groups?.length || data.groups.length !== data.groupCount
+    || !data.groups.every(group => /^sicil:[1-9]\d*$/.test(group.key)) || dataForm(JSON.parse(stored)) !== 'omitted') return stored;
+  const compact = evidenceJsonWith(entry, false, ...context);
+  return dataForm(JSON.parse(compact)) === 'omitted' ? stored : compact;
 }
 
 /** Kimlik kökeni bütün atamalarda aynı değilse kökeni açık görevler ve kısmi atamalar; ayrıca saklanması gerekmiyorsa `null`. */
@@ -129,11 +137,14 @@ const betterFallback = (current, candidate) => (!current || current.form === 'om
 function storeResultScope(prepared, resultScope, allowCompressed) {
   let fallback = null;
   for (const { entry, payload, clarificationContext, row } of prepared) {
-    const candidate = persistedEvidenceJson(entry, payload, clarificationContext, resultScope);
+    const current = JSON.parse(row.evidenceJson);
+    const candidate = persistedEvidenceJson(entry, payload, clarificationContext, resultScope, current.analysisContext);
     const stored = JSON.parse(candidate);
-    if (stored.resultScope == null || decodeAuthorizationPopulation(stored.authorizationPopulation) === null) continue;
+    if (stored.resultScope == null || (current.analysisContext && !stored.analysisContext)
+      || (current.authorizationIdentityPopulation && !stored.authorizationIdentityPopulation)
+      || decodeAuthorizationPopulation(stored.authorizationPopulation) === null) continue;
     const form = dataForm(stored);
-    if (form === dataForm(JSON.parse(row.evidenceJson))) {
+    if (form === dataForm(current)) {
       row.evidenceJson = candidate;
       return;
     }
@@ -156,7 +167,8 @@ function storeAnalysisContext(prepared, context) {
     const current = JSON.parse(row.evidenceJson);
     const candidate = persistedEvidenceJson(entry, payload, clarificationContext, current.resultScope || null, analysisContext);
     const stored = JSON.parse(candidate);
-    if (!stored.analysisContext || decodeAuthorizationPopulation(stored.authorizationPopulation) === null) continue;
+    if (!stored.analysisContext || (current.authorizationIdentityPopulation && !stored.authorizationIdentityPopulation)
+      || decodeAuthorizationPopulation(stored.authorizationPopulation) === null) continue;
     const form = dataForm(stored);
     if (form === 'omitted' && dataForm(current) !== 'omitted') continue;
     if (form === dataForm(current)) {
@@ -304,7 +316,7 @@ export function createEvidenceLedger({ maxEntries = EVIDENCE_LIMITS.maxEvidenceO
      * yanıtında sunucunun aday kimlikleri (sıra → proje/görev/Sicil) ilgili
      * kanıtla birlikte saklanır; sonraki turdaki numaralı seçim bunlara bağlanır.
      */
-    persistable(ids, { clarification = null, resultScope = null, analysisContext = null, sourcePositions = null } = {}) {
+    persistable(ids, { clarification = null, resultScope = null, analysisContext = null, displayed = null, sourcePositions = null } = {}) {
       const wanted = new Set(ids);
       const prepared = entries
         .filter((entry) => entry.valid && wanted.has(entry.id) && entry.payload)
@@ -313,6 +325,18 @@ export function createEvidenceLedger({ maxEntries = EVIDENCE_LIMITS.maxEvidenceO
       const authorized = prepared.filter(({ entry }) => entry.authorizationEpoch);
       if (resultScope) storeResultScope(authorized, resultScope, !analysisContext);
       if (analysisContext) storeAnalysisContext(authorized, analysisContext);
+      if (analysisContext && resultScope && !authorized.some(({ row }) => JSON.parse(row.evidenceJson).resultScope)) {
+        storeResultScope(authorized, resultScope, true);
+      }
+      // Satır adayları yalnızca mevcut zarfın boş alanına sığarsa eklenir.
+      const owner = displayed?.references?.length && authorized.find(item => item.entry.id === displayed.evidenceId);
+      if (owner) {
+        const stored = JSON.parse(owner.row.evidenceJson);
+        const candidate = JSON.stringify({ ...stored, clarificationContext: displayed.references });
+        if (!stored.clarificationContext && dataForm(stored) !== 'omitted' && candidate.length <= MAX_EVIDENCE_JSON_CHARS) {
+          owner.row.evidenceJson = candidate;
+        }
+      }
       const rows = prepared.map(({ row }) => row);
       if (sourcePositions) storePositions(rows, sourcePositions);
       return rows;

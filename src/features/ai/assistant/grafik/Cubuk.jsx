@@ -13,6 +13,7 @@ const barTone = ({ title, unit }) => (unit === 'days' && isDelay(title) ? 'late'
 function useRowTip(keys) {
   const [hover, setHover] = useState(null);
   return (index) => ({
+    onFocusOwnershipChange: owned => { if (owned) setHover(null); },
     disabled: hover === false || (keys.includes(hover) && hover !== keys[index]),
     onKeyDown: event => {
       if (event.key !== 'Escape' || event.isComposing || !keys.includes(hover)) return;
@@ -36,7 +37,7 @@ export function BarChart({ spec, copy }) {
         const ratio = max > 0 ? item.value / max : 0;
         return (
           <li key={roving.keys[index]}>
-            <Tooltip asChild tipClass="answer-tip" disabled={rowTip(index).disabled} title={item.label} accent={toneColor(tone)} icon={<Swatch tone={tone} />} content={<ValueTip spec={spec} item={item} ratio={ratio} copy={copy} />}>
+            <Tooltip asChild tipClass="answer-tip" disabled={rowTip(index).disabled} onFocusOwnershipChange={rowTip(index).onFocusOwnershipChange} title={item.label} accent={toneColor(tone)} icon={<Swatch tone={tone} />} content={<ValueTip spec={spec} item={item} ratio={ratio} copy={copy} />}>
               <div
                 ref={(node) => { roving.refs.current[index] = node; }}
                 className="assistant-chart-row"
@@ -93,7 +94,7 @@ export function StackedChart({ spec, copy }) {
           const total = totals[index];
           return (
             <li key={roving.keys[index]}>
-              <Tooltip asChild tipClass="answer-tip" disabled={rowTip(index).disabled} title={item.label} content={<SeriesTip spec={spec} tones={tones} values={values} total={totalText[index]} copy={copy} />}>
+              <Tooltip asChild tipClass="answer-tip" disabled={rowTip(index).disabled} onFocusOwnershipChange={rowTip(index).onFocusOwnershipChange} title={item.label} content={<SeriesTip spec={spec} tones={tones} values={values} total={totalText[index]} copy={copy} />}>
                 <div ref={(node) => { roving.refs.current[index] = node; }} className="assistant-chart-row"
                   {...rovingRow(roving, index)} onMouseEnter={rowTip(index).onMouseEnter} onMouseLeave={rowTip(index).onMouseLeave} aria-label={`${item.label}: ${values.map((value, position) => `${spec.series[position]} ${value}`).join(', ')}`}>
                   <span className="assistant-chart-label">{item.label}</span>

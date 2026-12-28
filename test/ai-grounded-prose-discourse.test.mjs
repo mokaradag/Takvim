@@ -86,7 +86,7 @@ const CORPUS = Object.freeze([
   { id: 'ekipte yoğunlaşma (kadro eksik)', seed: teamSeed, skipRequired: true, turns: [{ text: 'ekibimde iş kimde yoğunlaşıyor', plan: analysis({ scope: 'team', focus: ['workload', 'overdue'] }) }],
     must: ['kesin olarak söylenemez'], never: [/iş yükü bu kişide yoğunlaşıyor|dengeli dağılmış|sayısında en üstte/] },
   { id: 'proje karşılaştırması', turns: [{ text: 'projelerimi karşılaştır', plan: analysis({ scope: 'projects', focus: ['projects'] }) }],
-    must: ['Listedeki **4** projenin hepsinde gecikmiş görev var', '**Radar Modernizasyonu** ise **6** açık'], never: [/en kötü/] },
+    must: ['Listedeki **4** projenin hepsinde gecikmiş görev var', '**RDR · Radar Modernizasyonu** ise **6** açık'], never: [/en kötü/] },
   { id: 'birden çok ölçü', turns: [{ text: 'görevlerimin durum ve öncelik dağılımı nasıl', plan: analysis({ scope: 'self', focus: ['status', 'priority'] }) }],
     must: ['Toplam **7** göreviniz var ve bunların büyük bölümü (**%86**) **Yapılacak** durumunda', 'Toplam **6** açık göreviniz var ve bunların büyük bölümü (**%83**) **Orta** öncelikte'] },
   { id: 'neden takibi', turns: [{ text: 'işlerimin genel durumunu değerlendir', plan: analysis({ scope: 'self', focus: ['overview', 'overdue', 'upcoming'] }) },

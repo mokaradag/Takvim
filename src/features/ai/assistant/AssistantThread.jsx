@@ -188,9 +188,9 @@ function unfinishedNote({ reconciling, partial, notice }) {
   return partial && !notice ? 'Yanıtın bu bölümü tamamlanmadı.' : null;
 }
 
-export function UserMessage({ content, contextTrimmed }) {
-  const heading = isHeadingQuestion(content);
-  const Question = heading ? 'h3' : 'p';
+export function UserMessage({ content, contextTrimmed, printing = false }) {
+  const heading = printing || isHeadingQuestion(content);
+  const Question = printing ? 'h2' : heading ? 'h3' : 'p';
   return (
     <div className="rota-assistant-user">
       {!heading && <h3 className="sr-only">{content.slice(0, HEADING_QUESTION_CHARS)}{content.length > HEADING_QUESTION_CHARS ? '…' : ''}</h3>}

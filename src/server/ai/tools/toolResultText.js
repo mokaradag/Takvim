@@ -23,11 +23,11 @@ export function dataText(value, maxChars = 200) {
   return text;
 }
 
-export function suffixedText(value, suffix, maxChars) {
+export function suffixedText(value, suffix, maxChars, presentationOnly = false) {
   const base = dataText(value, maxChars - suffix.length);
   const text = base + suffix;
   const clipped = clipping.getStore();
-  if (clipped?.has(base) || clipped?.has(value)) clipped.add(text);
+  if (clipped?.has(value) || (!presentationOnly && clipped?.has(base))) clipped.add(text);
   return text;
 }
 

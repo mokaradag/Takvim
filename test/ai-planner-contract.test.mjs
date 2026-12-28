@@ -79,7 +79,7 @@ test("devir son hataya kadar planlayıcı sahipliğini korur", async (t) => {
   assert.equal(stack.db.aiToolLog?.length || 0, 0);
 });
 
-test('kalıcılık sınırında satır göndergesi ve yetki nüfusu korunur; sonuç kapsamının eksikliği izde görünür', async (t) => {
+for (const dar of [false, true]) test(`Kalıcılık sınırında satır göndergesi ve yetki nüfusu korunur (dar zarf ${dar})`, async (t) => {
   stackFor(t);
   const logs = captureConsole(t);
   const request = { operation: 'list', metrics: ['task.title', 'task.status'], population: { tool: 'rota_task_search', collection: 'tasks' } };
@@ -103,20 +103,30 @@ test('kalıcılık sınırında satır göndergesi ve yetki nüfusu korunur; son
       entry.payload = JSON.stringify(payload);
       const base = ledger.persistable([entry.id])[0].evidenceJson.length;
       payload.data.padding = 'x'.repeat(31990 - base);
+      if (dar) { payload.padding = 'y'.repeat(28_600); payload.data.padding = ''; }
       entry.payload = JSON.stringify(payload);
     }
   });
   assert.equal(result.outcome, 'grounded');
   const saved = JSON.parse(result.evidenceRows[0].evidenceJson);
   assert.equal(saved.dataOmitted, 'size');
-  assert.ok(saved.analysisContext.rowsOnly, 'satır göndergesi kalıcı kayıtta korunur');
+  if (dar) assert.equal(saved.analysisContext, undefined);
+  else assert.ok(saved.analysisContext.rowsOnly, 'satır göndergesi kalıcı kayıtta korunur');
   const pairs = (rows) => rows.map(({ taskId, projectId }) => `${taskId}:${projectId}`).sort();
   assert.deepEqual(pairs(decodeAuthorizationPopulation(saved.authorizationPopulation)), pairs(expectedPopulation), 'tam yetki nüfusu birebir korunur');
-  assert.equal(saved.resultScope, undefined);
-  assert.match(result.text, /Takip bağlamı tam kaydedilemedi/);
+  const { restoreEvidenceData } = await import('../src/server/ai/tools/evidenceAuthorization.js');
+  const restored = restoreEvidenceData(saved);
+  assert.ok(restored.data.tasks.length > 1);
+  if (dar) {
+    assert.equal(saved.resultScope, undefined);
+    assert.match(result.text, /Takip bağlamı tam kaydedilemedi/);
+  } else {
+    assert.deepEqual(saved.resultScope, { type: 'task', taskIds: restored.data.tasks.map(task => task.taskId) });
+    assert.doesNotMatch(result.text, /Takip bağlamı tam kaydedilemedi/);
+  }
   const traces = logs.map(line => JSON.parse(line.slice(line.indexOf('{')))).filter(row => row.operation === 'ai.grounded.turn');
   assert.equal(traces.length, 1);
-  assert.equal(traces[0].context.resultScopeOmitted, true);
+  assert.equal(traces[0].context.resultScopeOmitted, dar ? true : undefined);
   assert.ok(!JSON.stringify(traces).includes(TASKS.OVERDUE), 'eksiklik tanısı görev kimliği ya da kanıt taşımaz');
 });
 

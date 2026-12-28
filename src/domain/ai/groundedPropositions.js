@@ -147,6 +147,7 @@ function taskPopulation(filters, locale) {
     ...(f.assignee === 'unassigned' ? [locale === 'en' ? 'unassigned' : 'sorumlusuz'] : [])
   ];
   return {
+    open,
     me: f.assignee === 'me',
     team: f.assignee === 'team' ? TEAM[neutral(f.teamLevel) ? 'null' : f.teamLevel] : null,
     person,
@@ -269,7 +270,7 @@ function ownerParts(filters, locale, { open = false } = {}) {
   // doğal ad yoksa ölçütlü anlatım kalır.
   if (!population || population.from || population.to || population.milestone) return null;
   const { me, team, adjectives: baseAdjectives, project } = population;
-  const adjectives = open && !baseAdjectives.includes(locale === 'en' ? 'open' : 'açık') ? [...baseAdjectives, locale === 'en' ? 'open' : 'açık'] : baseAdjectives;
+  const adjectives = open && !population.open ? [...baseAdjectives, locale === 'en' ? 'open' : 'açık'] : baseAdjectives;
   if (locale === 'en') {
     const described = `${adjectives.length ? `${adjectives.join(', ')} ` : ''}tasks${population.after ? ` ${population.after}` : ''}`;
     if (population.person) return [`the ${described} assigned to `, v(population.person), ...(project ? [' in the ', v(project), ' project'] : [])];

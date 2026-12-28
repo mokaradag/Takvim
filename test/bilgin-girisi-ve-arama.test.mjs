@@ -219,6 +219,11 @@ test('işaret çalışınca noktalara iner; iş bitince süren adımı tamamlay�
   view.render({ size: 20, working: false });
   assert.equal(svg.dataset.state, 'working', 'süren adım tamamlanır');
   step();
+  act(() => {
+    const event = new window.Event('animationcancel', { bubbles: true });
+    event.animationName = 'assistant-mark-gather';
+    svg.querySelector('.is-node').dispatchEvent(event);
+  });
   assert.equal(svg.dataset.state, 'done');
   assert.equal(svg.querySelector('.assistant-mark-stone').style.getPropertyValue('--turn'), '2', 'taş, noktaların kaldığı yönde açılır');
 
@@ -268,4 +273,23 @@ test('Türkçe sözcük ile İngilizce kısaltma birlikte aranır ve Enter tam a
   assert.equal(selected().querySelector('mark').textContent, 'İK API');
   submit();
   assert.deepEqual(calls.open, ['tam']);
+});
+
+test('Kısa çizgili ve yalın kısaltmalar özgün yazılarıyla vurgulanır', t => {
+  const { type, selected } = mountPalette(t, { tasks: [gorev('g1', 'İK-API'), gorev('g2', 'API')] });
+  for (const [sorgu, metin] of [['ik-api', 'İK-API'], ['api', 'API']]) {
+    type(sorgu);
+    assert.equal(selected().querySelector('mark').textContent, metin);
+  }
+});
+
+for (const ok of [true, false]) test(`Eski görevleri fareyle çağırınca yazma odağı korunur (başarı ${ok})`, async t => {
+  const { input, rows, type, calls } = mountPalette(t, { oldTasks: { count: 2, load: async () => ({ ok }) } });
+  type('eskiler');
+  const eski = rows().find(row => row.textContent.includes('Bir yıldan eski'));
+  await act(async () => { input().blur(); eski.click(); });
+  assert.equal(document.activeElement, input());
+  type('arama sürüyor');
+  assert.equal(input().value, 'arama sürüyor');
+  assert.deepEqual(calls.ask, []);
 });

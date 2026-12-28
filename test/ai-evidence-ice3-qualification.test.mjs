@@ -376,12 +376,14 @@ test('ICE-3 açık görev sıralamasında doğru projeleri ve sınırdaki eşitl
   const view = oracleView({ seed: ice3QualificationSeed(TODAY), sicil: ICE3_PROFILES.B, today: TODAY });
   const { expect } = scenarios.get('q12');
   const top = [['Büyük Veri Envanteri', 40], ['Altyapı Yenileme', 12], ['Mobil Uygulama', 9], ['KAP TOOL', 8], ['Veri Ambarı Göçü', 8]];
-  const projects = [...top, ['Tekil Kayıt Projesi', 1]].map(([name, open]) => ({
-    projectId: [...view.projects].find(([, project]) => project.ProjectName === name)?.[0], name, tasks: { open }
-  }));
+  const projects = [...top, ['Tekil Kayıt Projesi', 1]].map(([name, open]) => {
+    const [projectId, project] = [...view.projects].find(([, item]) => item.ProjectName === name);
+    return { projectId, code: project.ProjectCode, name, tasks: { open } };
+  });
+  const heading = name => [projects.find(project => project.name === name)?.code, name].filter(Boolean).join(' · ');
   const evidence = [{ evidenceId: 'R1', tool: 'rota_portfolio_summary', data: { projects } }];
   const check = (rows, expected = expect, label = 'Açık görev') => ice3ExpectationProblems({ expect: expected, finish: 'stop', view, evidence,
-    content: rows.map(([name, open]) => `- **${name}** — ${label}: **${open}** 【R1】`).join('\n') });
+    content: rows.map(([name, open]) => `- **${heading(name)}** — ${label}: **${open}** 【R1】`).join('\n') });
   assert.deepEqual(check(top), []);
   assert.deepEqual(check(top, { openProjectRank: 4 }), []);
   assert.ok(check([top[1], top[0], ...top.slice(2)]).length);

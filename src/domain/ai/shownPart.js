@@ -32,6 +32,8 @@ const LEADERS = Object.freeze({
   'tasks.openWithoutTargetFinish|desc': ['termini belirtilmemiş açık görevi en çok olan', 'dan', 'the most open tasks without a deadline'],
   'tasks.open|asc': ['açık görevi en az olan', 'dan', 'the fewest open tasks'],
   'tasks.milestonesOpen|desc': ['açık kilometre taşı en çok olan', 'dan', 'the most open milestones'],
+  'tasks.withPlannedHours|desc': ['plan saati girilmiş görev sayısı en çok olan', 'dan', 'the most tasks with recorded planned hours'],
+  'tasks.withPlannedHours|asc': ['plan saati girilmiş görev sayısı en az olan', 'dan', 'the fewest tasks with recorded planned hours'],
   'tasks.plannedHours|desc': ['planlanan saati en çok olan', 'dan', 'the most planned hours'],
   'tasks.completionRatePercent|desc': ['tamamlanma oranı en yüksek olan', 'dan', 'the highest completion rate'],
   'tasks.completionRatePercent|asc': ['tamamlanma oranı en düşük olan', 'dan', 'the lowest completion rate'],
@@ -73,6 +75,8 @@ function leaderOf(part, groupBy) {
 
 /** Sıranın nereden başladığı: "en uzun süredir gecikenden başlayarak"; sıra bilinmiyorsa boş metin. */
 export function orderPhrase(part, { groupBy = null, locale = 'tr' } = {}) {
+  if (part?.sort === 'match') return locale === 'en' ? 'by exact match, then prefix, then other matches, ordered by project name within each group'
+    : 'önce tam, sonra baştan, ardından diğer eşleşmeler ve her grupta proje adı sırasıyla';
   if (part?.sort === 'priority') return locale === 'en' ? 'in priority order' : 'öncelik sırasıyla';
   if (['title_asc', 'name_asc'].includes(part?.sort)) return locale === 'en' ? 'in alphabetical order' : 'ada göre alfabetik sırayla';
   const leader = part && leaderOf(part, groupBy);

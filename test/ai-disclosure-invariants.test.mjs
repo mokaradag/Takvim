@@ -2585,3 +2585,28 @@ test('isteğe bağlı kapsam ve analiz iki bölüm sırasında da karma kişi k�
     }
   }
 });
+
+test('Büyük ve tam kişi grubu ana yetki nüfusunu korur, kesik grup kimlik kökeninden vazgeçmez', async () => {
+  const { createEvidenceLedger } = await import('../src/server/ai/tools/evidenceLedger.js');
+  const { decodeAuthorizationPopulation } = await import('../src/server/ai/tools/evidenceAuthorization.js');
+  const { getRotaTool } = await import('../src/server/ai/tools/toolRegistry.js');
+  const tool = 'rota_task_analytics';
+  const populationReferences = Array.from({ length: 5500 }, (_, i) => ({
+    taskId: '72000000-0000-4000-8000-' + String(i).padStart(12, '0'), projectId: PROJECTS.FULL,
+    identityBase: false, identitySicils: [AYSE, MEHMET, ZEYNEP]
+  }));
+  for (const complete of [true, false]) {
+    const ledger = createEvidenceLedger();
+    const id = ledger.register({ tool, kind: getRotaTool(tool).evidenceKind, label: 'Kişiler', generatedAt: new Date().toISOString(),
+      complete, truncated: !complete, partial: false, counts: { returned: 5500, total: 5500 }, authorizationEpoch: 'a', populationReferences });
+    const groups = [AYSE, MEHMET, ZEYNEP].map(sicil => ({ key: 'sicil:' + sicil, count: 5500 }));
+    ledger.attachPayload(id, JSON.stringify({ complete, truncated: !complete, totalCount: 5500,
+      data: { filters: {}, groupBy: 'assignee', groups, groupCount: complete ? 3 : 4, totals: { total: 5500 } } }));
+    const saved = JSON.parse(ledger.persistable([id])[0].evidenceJson);
+    if (complete) {
+      assert.equal(saved.authorizationIdentityPopulation, undefined);
+      assert.equal(decodeAuthorizationPopulation(saved.authorizationPopulation).length, 5500);
+      assert.ok(saved.data || saved.dataDeflated);
+    } else assert.ok(saved.authorizationIdentityPopulation || !saved.authorizationPopulation.complete);
+  }
+});

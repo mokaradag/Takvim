@@ -3,7 +3,7 @@ import { ANSWER_CHART_FENCE, answerChartRows, parseAnswerChart } from '../../../
 import { evidenceOrdinal } from '../../../domain/ai/evidenceContract.js';
 import { buildWordDocument, buildWordTurns } from '../../../lib/docx/wordDocument.js';
 import { safeExportName } from '../../../lib/exportProjectData.js';
-import { isNoteParagraph, parseAssistantMarkdown } from './assistantMarkdown.js';
+import { hasTopHeading, isNoteParagraph, parseAssistantMarkdown } from './assistantMarkdown.js';
 import { answerBasis, evidenceKindLabel, evidenceNotes, evidenceTime, evidenceValue, finishReasonNote, isHeadingQuestion, UNANSWERED_NOTICE } from './assistantPresentation.js';
 
 /**
@@ -88,7 +88,7 @@ const BLOCKS = new Map(Object.entries({
   }
 }));
 
-function wordBlocks(blocks, evidenceIds, offset = Number(blocks.some(block => block.type === 'heading' && block.level === 1))) {
+function wordBlocks(blocks, evidenceIds, offset = Number(hasTopHeading(blocks))) {
   return blocks.flatMap((block) => {
     if (block.type === 'code' && block.language === ANSWER_CHART_FENCE) return chartBlocks(block, evidenceIds);
     const convert = BLOCKS.get(block.type);
@@ -97,7 +97,7 @@ function wordBlocks(blocks, evidenceIds, offset = Number(blocks.some(block => bl
 }
 
 function sourceLine(item) {
-  const facts = [evidenceKindLabel(item.kind), evidenceTime(item.generatedAt), ...evidenceNotes(item), ...(item.highlights || []).map(({ label, value }) => `${label}: ${evidenceValue(value)}`)].filter(Boolean).join(' · ');
+  const facts = [evidenceKindLabel(item.kind), evidenceTime(item.generatedAt), ...evidenceNotes(item), ...(item.highlights || []).map(({ label, value }) => `${label}: ${evidenceValue(value, label)}`)].filter(Boolean).join(' · ');
   return line(`[${evidenceOrdinal(item.id)}] ${item.label} — ${facts}`, 'Kaynak');
 }
 

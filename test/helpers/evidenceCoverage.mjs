@@ -1126,7 +1126,10 @@ function projectRankingProblem(limit, { view, cited, anchorClaims }) {
   const ordered = [...counts.values()].sort((a, b) => b - a);
   const threshold = ordered[Math.min(limit, ordered.length) - 1];
   const top = [...counts].filter(([, count]) => count >= threshold);
-  const names = new Map([...view.visibleProjects].map(id => [id, normalizedName(oracleText(view.projects.get(id).ProjectName))]));
+  const names = new Map([...view.visibleProjects].map(id => {
+    const { ProjectCode, ProjectName } = view.projects.get(id);
+    return [id, normalizedName(oracleText([ProjectCode, ProjectName].filter(Boolean).join(' · ')))];
+  }));
   const projectNames = new Set(names.values());
   const reported = anchorClaims.filter(claim => projectNames.has(normalizedName(claim.text)));
   const passes = cited.filter(source => source.tool === 'rota_portfolio_summary').some(source => {
@@ -1136,7 +1139,7 @@ function projectRankingProblem(limit, { view, cited, anchorClaims }) {
       const row = source.data?.projects?.find(project => {
         const id = String(project.projectId).toLowerCase();
         return remaining.get(id) === ordered[index] && names.get(id) === name
-          && project.tasks?.open === ordered[index] && normalizedName(project.name) === name;
+          && project.tasks?.open === ordered[index] && normalizedName([project.code, project.name].filter(Boolean).join(' · ')) === name;
       });
       const value = anchorClaims[claim.strong + 1];
       if (!row || !citesSource(claim, source) || value?.sentence !== claim.sentence || claimNumber(value.text) !== ordered[index]

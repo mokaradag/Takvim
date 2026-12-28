@@ -537,6 +537,7 @@ test('ayrık sıralama başlarının doğrulanmış uçları aynı nüfusta ters
     assert.ok(uyum(buyuk, uc('asc', 50, { assignee: 'me' })));
     assert.equal(uyum(buyuk, uc('asc', 50)), false);
     assert.equal(uyum(buyuk, uc('asc', 25)), false);
+    assert.equal(uyum(buyuk, uc('asc', 15)), false);
     const esit = [uc('asc', 0), uc('desc', 0)];
     for (const bolum of esit) for (const row of bolum.entries[0].payload.data.tasks) row.progressPercent = 30;
     assert.ok(uyum(...esit));
@@ -593,7 +594,8 @@ test('aynı görevin çok değerli sorumlu alanı bütün sıralama başlarında
     okuma('task.progressPercent', a, goster), okuma('task.plannedFinish', b, goster)
   ], BUGUN);
   const adlar = ['Seda', 'Mehmet Demir'];
-  assert.ok(uyum(adlar, [...adlar]));
+  assert.ok(uyum(adlar, [...adlar].reverse()));
+  assert.equal(uyum(adlar, [...adlar, adlar[0]]), false);
   assert.ok(uyum([], []));
   assert.ok(uyum(adlar, ['Seda', 'Yeni Soyadı'], false));
   assert.equal(uyum(adlar, ['Seda', 'Yeni Soyadı']), false);
@@ -647,4 +649,70 @@ for (const layout of ['list', 'table']) test(`Ayrı sıralama başlarında proje
   assert.equal(answer.finishReason, 'stop', answer.content);
   assert.match(answer.content, /PX · Ortak[^\n]*12/);
   assert.match(answer.content, layout === 'list' ? /\*\*Ortak\*\*[^\n]*15/ : /\| Ortak \| 15 /);
+});
+
+for (const ters of [false, true]) test(`Başların birleşimi kesin sayıya ve görünür kaynaklara uyar (ters sıra: ${ters})`, async () => {
+  const { consistentGroupMeasures } = await import('../src/server/ai/assistant/groundedAnswer.js');
+  const oku = (id, tool, metrics, data, args = {}, totalCount = 50) => ({
+    request: { metrics }, entries: [{ id, tool, args, payload: { data, totalCount } }], verdict: { citedIds: [id] }
+  });
+  const uyum = (a, b, yetki) => consistentGroupMeasures(ters ? [b, a] : [a, b], BUGUN, yetki);
+  const gorev = (taskId, progressPercent, args) => oku('R1', TASK_SEARCH, ['task.status', 'task.progressPercent'],
+    { tasks: [{ taskId, progressPercent, status: 'done' }] }, args, 1);
+  const ilk = gorev('a', 80);
+  assert.ok(uyum(ilk, gorev('a', 80, { textFields: ['description'] })));
+  assert.equal(uyum(ilk, gorev('a', 70, { textFields: ['description'] })), false);
+  assert.equal(uyum(ilk, gorev('b', 80)), false);
+  assert.ok(uyum(ilk, gorev('b', 80, { assignee: 'me' })));
+  const analiz = oku('R2', 'rota_task_analytics', ['tasks.open'], { totals: { open: 1, done: 0 }, groups: [] }, { groupBy: 'project' }, 1);
+  assert.equal(uyum(ilk, analiz), false);
+  assert.ok(uyum(ilk, analiz, [{ id: 'R1', authorizationEpoch: 'a' }, { id: 'R2', authorizationEpoch: 'b' }]));
+  const portfoy = open => oku('R1', 'rota_portfolio_summary', ['project.name'], { totals: { open }, projects: [] });
+  assert.ok(uyum(portfoy(1), analiz));
+  assert.equal(uyum(portfoy(2), analiz), false);
+  const isler = openTasks => oku('R1', 'rota_workload_summary', ['person.name'], { people: [{ sicil: 18, openTasks }] });
+  assert.equal(uyum(isler(3), isler(4)), false);
+  const kisi = oku('R2', 'rota_task_analytics', ['tasks.open'], { groups: [{ key: 'sicil:18', open: 3 }] },
+    { groupBy: 'assignee', status: ['todo', 'in_progress'] });
+  assert.ok(uyum(isler(3), kisi));
+  assert.equal(uyum(isler(4), kisi), false);
+});
+
+for (const baslik of ['Günlük kontrol', 'G'.repeat(158)]) test(`Görev adının ayırıcısı tam listeyi bozmaz (uzunluk ${baslik.length})`, async t => {
+  const seed = yogunVeri({ kisi: 0, proje: 0, takim: 2 });
+  seed.tasks = seed.tasks.slice(-2);
+  seed.tasks[0].Title = baslik;
+  seed.tasks[1].Title = baslik.replace(' ', '   ');
+  const { stack, answer } = await sor(t, liste(['task.title', 'task.status'], {}), { seed });
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  const saved = JSON.parse(stack.db.aiMessageEvidence.at(-1).EvidenceJson);
+  assert.deepEqual([saved.totalCount, saved.complete, saved.truncated], [2, true, false]);
+  assert.equal(new Set(saved.data.tasks.map(row => row.title.replace(/\s+/g, ' '))).size, 2);
+  assert.deepEqual(saved.resultScope.taskIds, saved.data.tasks.map(row => row.taskId));
+});
+
+test('Grafikte kodlu proje başlığındaki ayırıcı ikinci kez eklenmez', async () => {
+  const { chartLabels } = await import('../src/domain/ai/verifiedTableCharts.js');
+  const satir = (projectCode, ad) => ({ title: projectCode + ' · ' + ad, entries: [{ fact: { semantic: { row: { projectCode } } } }] });
+  const adlar = ['ABC · '.repeat(13) + 'A', 'ABC · '.repeat(12) + 'B'];
+  assert.deepEqual(chartLabels([satir('ABC', adlar[0]), satir('ABC · ABC', adlar[1])], 'tr'), adlar);
+});
+
+test('İki dilde ilk satırların seçimi, saat kaydı sayısı ve yuvarlanmamış oran açıklanır', () => {
+  const metin = (metric, locale) => shownPartSentence({ collection: 'data.projects', population: 35, total: 35,
+    shown: 2, qualified: true, sortedBy: { metric, order: 'desc' } }, { locale });
+  assert.match(metin('tasks.withPlannedHours', 'tr'), /görev sayısı/);
+  assert.match(metin('tasks.withPlannedHours', 'en'), /tasks with recorded planned hours/);
+  assert.match(metin('tasks.completionRatePercent', 'tr'), /yuvarlanmamış/);
+  assert.match(metin('tasks.completionRatePercent', 'en'), /unrounded/);
+});
+
+test('Gecikme ölçüsü olmayan görevler sıralama nüfusuna katılmaz', async t => {
+  const seed = yogunVeri({ kisi: 0, proje: 0, takim: 60 });
+  seed.tasks = seed.tasks.slice(-60);
+  seed.tasks.forEach((task, i) => Object.assign(task, { Status: 'in_progress', Progress: 30, TargetFinish: gun(i < 50 ? -i - 1 : 3) }));
+  const { answer } = await sor(t, sira(TASK_SEARCH, 'tasks', 'task.overdueDays', { ad: 'task.title', order: 'asc', limit: 1 }), { seed });
+  assert.equal(answer.finishReason, 'stop', answer.content);
+  assert.match(answer.content, /Ölçüsü belirli/);
+  assert.doesNotMatch(answer.content, /60 görev arasında/);
 });

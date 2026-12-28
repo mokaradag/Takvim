@@ -875,6 +875,16 @@ export async function prepareAssistantTurn({ readBody, signal = null }) {
         ? priorEvidence?.resultScopeByMessage?.get(prior.id) : null;
       const entries = priorEvidence?.authorizationByMessage?.get(prior?.id);
       if (scope && entries?.length && !priorEvidence.unverifiable?.has(prior.id)) previousResult = { scope, entries };
+      if (!scope && useTools && prior?.role === 'assistant' && prior.finishReason === 'stop' && !priorEvidence?.unverifiable?.has(prior.id)
+        && entries?.length === 1 && entries[0].tool === 'rota_task_search' && !entries[0].unverifiable && entries[0].authorizationEpoch) {
+        const saved = entries[0].parsedPayload;
+        const candidates = clarificationReferences(saved?.clarificationContext);
+        const tasks = saved?.data?.tasks;
+        if (candidates.length && candidates.length === saved.clarificationContext.length && Array.isArray(tasks)
+          && saved.totalCount > tasks.length && candidates.every(({ ordinal, taskId }, i) => ordinal === i && taskId && tasks[i]?.taskId === taskId)) {
+          previousResult = { rowsOnly: true, scope: { type: 'task', taskIds: candidates.map(row => row.taskId) }, entries };
+        }
+      }
       // Aşama 4E takip bağlamı: yalnızca hemen önceki doğrulanmış yanıtın sunucu bağlamı (kimlikler güncel yetkiyle yeniden okunur).
       if (useTools && prior?.role === 'assistant' && ['stop', 'unavailable'].includes(prior.finishReason) && !priorEvidence?.unverifiable?.has(prior.id)) {
         previousAnalysis = priorEvidence?.analysisByMessage?.get(prior.id) || null;

@@ -11,13 +11,15 @@ const TASK_ROW_LIMIT = 50;
 const GROUPS = [['nav', 'Sayfalar'], ['cmd', 'Komutlar'], ['task', 'Görevler']];
 
 const rowKey = (item) => `${item.kind}:${item.task?.id ?? item.label}`;
+const mixedCase = text => text.replace(/ı/g, 'i');
+const mixedQuery = text => /[\s-]/u.test(text) ? mixedCase(text) : null;
 const lowerTr = (text) => text.toLocaleLowerCase('tr-TR');
 
 /** Aranan metin; Türkçe ve düz küçük harfiyle birlikte, her tuşta yeniden çevrilmesin diye saklanır. */
 const searchable = (item) => {
   const label = item.label.normalize('NFC');
   const text = `${label} ${item.sub || ''}`.normalize('NFC');
-  return { ...item, label, tr: lowerTr(text), mixed: lowerTr(text).replaceAll('ı', 'i'), plain: text.toLowerCase(), trName: lowerTr(label).length, plainName: label.toLowerCase().length };
+  return { ...item, label, tr: lowerTr(text), mixed: mixedCase(lowerTr(text)), plain: text.toLowerCase(), trName: lowerTr(label).length, plainName: label.toLowerCase().length };
 };
 
 /** 4: Türkçe tam ad, 3: genel tam ad, 2: aranan metin adda geçer, 1: yalnız açıklamada veya proje adında geçer, 0: eşleşme yok. */
@@ -40,7 +42,7 @@ function matching(rows, query) {
   query = query.normalize('NFC');
   const tr = lowerTr(query);
   const plain = query.toLowerCase();
-  const mixed = tr.includes(' ') ? tr.replaceAll('ı', 'i') : null;
+  const mixed = mixedQuery(tr);
   const found = [[], [], [], [], []];
   for (const item of rows) found[rank(item, tr, plain, mixed)].push(item);
   return { rows: [...found[4], ...found[3], ...found[2], ...found[1]], score: found.findLastIndex((bucket, i) => i > 0 && bucket.length) };
@@ -53,7 +55,8 @@ function Matched({ text, query }) {
   const index = (name, term) => name.length === text.length && term.length === query.length ? name.indexOf(term) : -1;
   let at = index(lowerTr(text), lowerTr(query));
   if (at < 0) at = index(text.toLowerCase(), query.toLowerCase());
-  if (at < 0 && query.includes(' ')) at = index(lowerTr(text).replaceAll('ı', 'i'), lowerTr(query).replaceAll('ı', 'i'));
+  const mixed = mixedQuery(lowerTr(query));
+  if (at < 0 && mixed) at = index(mixedCase(lowerTr(text)), mixed);
   if (at < 0) return text;
   return <>{text.slice(0, at)}<mark>{text.slice(at, at + query.length)}</mark>{text.slice(at + query.length)}</>;
 }
@@ -113,6 +116,7 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
     groups[2].rows = matched.slice(0, TASK_ROW_LIMIT);
     if (searching && oldTasks?.count) groups[2].rows.push({ kind: 'task', icon: 'Search', label: 'Bir yıldan eski tamamlanmış görevlerde de ara', sub: `${oldTasks.count.toLocaleString('tr-TR')} görev yüklenir`, action: async () => {
       setFailure('');
+      inputRef.current?.focus();
       const result = await oldTasks.load();
       if (result?.ok === false) setFailure(result.error?.message || 'Eski görevler yüklenemedi.');
     } });

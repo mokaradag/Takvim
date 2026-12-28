@@ -23,7 +23,11 @@ export function chartLabels(rows, locale) {
   const labels = rows.map((row, index) => {
     if (titles.indexOf(titles[index]) === titles.lastIndexOf(titles[index])) return titles[index];
     const code = row.entries.find(({ fact }) => fact.semantic?.row?.projectCode)?.fact.semantic.row.projectCode;
-    if (code && !row.entries.some(({ fact }) => fact.semantic?.provenance?.tool === 'rota_task_search')) return answerChartLabel(`${code} · ${row.title}`);
+    if (code && !row.entries.some(({ fact }) => fact.semantic?.provenance?.tool === 'rota_task_search')) {
+      const prefix = code + ' · ';
+      // Kodlu başlıklar kısalınca çakışıyorsa doğrulanmış özgün ada dön.
+      return answerChartLabel(row.title.startsWith(prefix) ? row.title.slice(prefix.length) : prefix + row.title);
+    }
     const context = Object.values(row.context || {}).filter(Boolean).join(' · ');
     if (!context) return titles[index];
     const max = ANSWER_CHART_LIMITS.maxLabelChars;

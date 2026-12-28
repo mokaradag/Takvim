@@ -696,3 +696,10 @@ export function assistantMarkdownText(text, { evidenceIds = null, rotaData = fal
   }).filter((part) => part !== null).join(separator);
   return blocks(parseAssistantMarkdown(text, { rotaData }));
 }
+
+/** Soru başlığının altındaki ilk düzey alıntıda veya liste maddesinde de başlayabilir. */
+export function hasTopHeading(blocks) {
+  return blocks.some(block => block.type === 'heading' && block.level === 1
+    || block.type === 'quote' && hasTopHeading(block.children)
+    || block.type === 'list' && block.items.some(hasTopHeading));
+}

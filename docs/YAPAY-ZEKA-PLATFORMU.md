@@ -1953,3 +1953,21 @@ Ayrıntılı belge: [YAPAY-ZEKA-ANLAMSAL-KATMAN.md](YAPAY-ZEKA-ANLAMSAL-KATMAN.m
   satırı (`ai.grounded.turn`: `presentation`, `usage`, `escalation`). Kullanım toplamı, turdaki model çağrılarının bildirdiği belirteç sayılarının toplamıdır. Tek çağrı maliyeti için `rounds` alanına bakılır. Sunum ve grafik sayaçları yalnızca gerçekten teslim edilen kendi yanıtını sayar; kayıtta/teslimde hata veya son anda yanıt değişimi olursa girişimdeki sunum sayılmaz, model turu ölçümleri korunur. İşletim anahtarı
   `MERGEN_ROTA_AI_ANSWER_COMPOSITION` (varsayılan açık). Haiku 4.5 vekil ölçümü ve kurum içi kabul yolu: anlamsal
   katman §13.
+
+### Bilgin kanıtlarının geri dönüş ve takip sınırları
+
+Kanıt satırı önce özgün biçimiyle yazılır. Sınır aşılırsa mevcut sıkıştırılmış
+nüfus ve sonuç biçimleri kullanılır. Eski okuyucu sıkıştırılmış sonuçtan kısmi
+proje erişimini doğrulayamazsa yanıtı gizleyebilir. Geri dönüş öncesinde
+`MERGEN_ROTA_AI_TOOLS_ENABLED=false` ile yeni araç turlarını durdurun.
+Var olan kayıtları dönüştürmeyin. Uyumlu okuyucuyu geri yükledikten sonra
+geçmişi güncel yetkilerle yeniden açın. Anahtar eski okuyucuya çözme yeteneği
+kazandırmaz. Geçmiş okumalarında ilk pencere 2 MiB ile sınırlıdır. Pencere
+dışındaki iletilerin tekil okuması da aynı süre bütçesine tabidir.
+
+Takip kapsamı ve analiz bağlamı ayrı değerlendirilir. Birlikte sığmazlarsa
+başka bir atıflı kanıt satırı veya kayıpsız sıkıştırma denenir. Yalnız sonuç
+verisini atarak sığan bağlam için yetki doğrulamasında gerekebilecek veri
+atılmaz. Böyle bir durumda görevleri veya ölçütleri yeniden belirtmek gerekir.
+Kısmi liste tam küme değildir. Tek listeye ait ilk on görünür satırın sıralı
+adayları mevcut zarfa sığarsa tek görev güncel erişimle yeniden okunabilir.

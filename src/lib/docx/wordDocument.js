@@ -147,7 +147,7 @@ function list(block, context, level, style) {
 const RULE = tag('w:pBdr', null, line('bottom', { 'w:sz': 4, 'w:space': 1, 'w:color': RULE_COLOR }));
 
 const blockInset = ({ level, style }) => (style === 'Alinti' ? QUOTE_BAR : '') + indent(level);
-const headingStyle = block => `Heading${Math.min(Math.max(block.level, 1), 6)}`;
+const headingStyle = block => `Heading${Math.min(Math.max(block.level, 1), 7)}`;
 const BLOCKS = new Map(Object.entries({
   paragraph: (block, context, { level, style }) => paragraph(style || block.style || 'Normal', inline(block.children, context), indent(level)),
   heading: (block, context, position) => paragraph(headingStyle(block), inline(block.children, context), blockInset(position)),
@@ -217,6 +217,7 @@ const STYLES = [
   heading(4, 21, 140),
   heading(5, 20, 120),
   heading(6, 20, 100),
+  heading(7, 20, 100),
   { id: 'Soru', name: 'Soru', next: 'Normal', paragraphXml: KEEP_NEXT + spacing({ before: 360 }) + val('w:outlineLvl', 0), runXml: BOLD },
   { id: 'Not', name: 'Not', runXml: MUTED + points(19) },
   { id: 'Kaynak', name: 'Kaynak', paragraphXml: spacing({ after: 20 }), runXml: MUTED + points(18) },
