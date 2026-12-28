@@ -54,6 +54,7 @@ test('ayar satırları dar yerde sarar; yüzey denetimin asgari genişliğiyle b
   const settings = read('src/features/settings/SettingsView.jsx');
   const css = read('src/app/styles/settings.css');
   assert.match(css, /\.settings \{\s*display: grid;\s*grid-template: auto minmax\(0, 1fr\) \/ min\(216px, 100%\) minmax\(0, 1fr\);/);
+  assert.match(css, /\.settings \{[^}]*container: settings \/ inline-size;/);
   assert.match(css, /@container settings \(width <= \d+px\) \{\s*\.settings-index \{\s*grid-area: 1 \/ 1 \/ auto \/ -1;/);
   assert.match(css, /\.set-row \{\s*display: flex;\s*flex-wrap: wrap;/);
   assert.match(css, /\.set-row-control \.seg \{ max-width: 100%; \}/);

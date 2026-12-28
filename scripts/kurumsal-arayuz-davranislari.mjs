@@ -1235,6 +1235,7 @@ export async function tabloVeRehberKarsitligi(page) {
   const karisik = await cizim();
   await secim.check();
   const tam = await cizim();
+  await secim.uncheck();
   assert.ok(!bos.equals(karisik) && !karisik.equals(tam) && !bos.equals(tam), 'Boş, karışık ve tam seçim birbirinden ayırt edilmeli.');
 
   const proje = suzgecHunisi(page.locator('.tbl'), 'Proje');
@@ -2213,7 +2214,7 @@ async function inceleOnaylaIndir(page, cikti, ad, basliklar, { sonBilesen = fals
   if (sonBilesen) {
     const cubuk = page.locator('.ers-review-bar');
     await cubuk.getByText('1 işaretli kayıt için karar bekleniyor', { exact: true }).waitFor();
-    assert.equal(await beyan.count() + await onay.count(), 0, 'Açık bileşen kaydı varken beyan ve onay açılmamalı.');
+    assert.equal(await page.locator('.ers-statement input:enabled').count() + await onay.and(page.locator(':enabled')).count(), 0, 'Açık bileşen kaydı varken beyan ve onay açılmamalı.');
     await cubuk.getByRole('button', { name: 'İşaretli kaydı göster', exact: true }).click();
     const karar = page.getByRole('button', { name: /^Bileşensiz devam et — İşaret /u }).first();
     await karar.focus();
@@ -3257,7 +3258,7 @@ export async function raporYapisiIsaretliIddia(page, { url, cikti, senaryo }) {
     await bolumleriIncele(page);
     const cubuk = page.locator('.ers-review-bar');
     await cubuk.getByText('4 işaretli ifade için karar bekleniyor', { exact: true }).waitFor();
-    assert.equal(await page.locator('.ers-statement').count() + await page.getByRole('button', { name: 'Raporu onayla', exact: true }).count(), 0,
+    assert.equal(await page.locator('.ers-statement input:enabled').count() + await page.getByRole('button', { name: 'Raporu onayla', exact: true }).and(page.locator(':enabled')).count(), 0,
       'Açık işaret varken beyan ve onay açılmamalı.');
     // Düzenlenen ifade güncel metinde bulunmaz ve satır içinde işaretlenmez; karar bekleyen ifadesi görünen bölüm seçilir.
     const isaretliBolumler = page.locator('.ers-review-item').filter({ has: page.locator('.ers-review-tag.is-issue') });

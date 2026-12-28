@@ -160,6 +160,11 @@ test('açık işaretli kayıt, bütün bölümler incelense de onayı durdurur v
       assert.equal(statement(host), null);
       assert.throws(() => button('Raporu onayla', host));
       click(button('İşaretli kaydı göster', bar));
+      if (layout === 'yanyana') {
+        assert.ok(document.activeElement.closest('.ers-claim-issue.is-acik'));
+        click(button('İşaretli kaydı göster', bar));
+        assert.ok(document.activeElement.closest('.ers-claim-issue.is-acik'), 'aynı bölümde kayda dönülür');
+      }
       const opened = layout === 'belge' ? document.activeElement : host.querySelector('#ers-review-section-title');
       assert.equal(opened.textContent.replace(/^\d+/u, ''), 'Riskler', layout);
       click(button('İnceledim, kararımı verdim', host.querySelector('.ers-review-card, .ers-review-part:nth-child(2)')));

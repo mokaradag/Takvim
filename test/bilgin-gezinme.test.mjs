@@ -176,6 +176,8 @@ test('süren yanıt, önceki soruya giden okuru geri çekmez; en yeniye dönüş
   assert.equal(k.olcu.ust, yer);
   click(button('En yeni iletiye dön', k.view.host));
   assert.equal(k.olcu.ust, 5 * TUR_BOYU + 900 - GORUNEN);
+  await k.olay();
+  assert.match(k.bul('.rota-guide-rail').getAttribute('aria-label'), /5 \/ 5/);
   k.buyu(1300);
   assert.equal(k.olcu.ust, 5 * TUR_BOYU + 1300 - GORUNEN);
 });
@@ -186,6 +188,7 @@ test('zaten yerinde olan soru seçilince de sonradan uzayan yanıt görünümü 
   k.alan.scrollTop = 0;
   await k.olay();
   click(k.hepsi('[data-tick]')[0]);
+  assert.ok(button('En yeni iletiye dön', k.view.host));
   k.buyu(600);
   k.ciz(turlar(3, 'streaming'));
   assert.equal(k.olcu.ust, 0);

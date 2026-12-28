@@ -53,7 +53,7 @@ function useReadingPlace(scrollRef, turns) {
     const section = sections.find((item) => item.dataset.turn === chosen.current) ?? sections[readingIndex(sections, node)];
     const question = section.firstElementChild;
     const key = section.dataset.turn;
-    const passed = question.offsetTop + question.offsetHeight <= node.scrollTop + PINNED_ROW_PX;
+    const passed = node.scrollTop > 0 && question.offsetTop + question.offsetHeight <= node.scrollTop + PINNED_ROW_PX;
     const scrolled = node.scrollTop > 4;
     setPlace((current) => (current.key === key && current.passed === passed && current.scrolled === scrolled ? current : { key, passed, scrolled }));
   }, [scrollRef]);
@@ -96,7 +96,7 @@ function QuestionList({ id, view, turns, currentKey, focused, listRef, onPick, .
     (coarsePointer() && row ? row : listRef.current.querySelector('input')).focus({ preventScroll: true });
   }, [focused, listRef]);
   const move = (event) => {
-    if (event.altKey || !['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter'].includes(event.key)) return;
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.altKey || !['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter'].includes(event.key)) return;
     const buttons = [...rows.current.querySelectorAll('button')];
     const index = buttons.indexOf(document.activeElement);
     if (index < 0 && ['Home', 'End'].includes(event.key)) return;
@@ -147,7 +147,7 @@ function ReadingSources({ answer }) {
  * @param {(section: HTMLElement, clearance: number) => void} props.goTo turu görünümün başına getirir, izlemeyi durdurur
  * @param {(options: {focus: boolean}) => void} props.onLatest en yeni iletiye döner
  */
-export function ConversationGuide({ turns, scrollRef, view, goTo, onLatest, headSlot = null, sourceSlot = null }) {
+export function ConversationGuide({ turns, scrollRef, view, goTo, following, onLatest, headSlot = null, sourceSlot = null }) {
   const listId = useId();
   const suspended = useContext(PopoversSuspended);
   const { key: currentKey, passed, scrolled, chosen, read } = useReadingPlace(scrollRef, turns);
@@ -170,7 +170,18 @@ export function ConversationGuide({ turns, scrollRef, view, goTo, onLatest, head
     setList(null);
   }, []);
   useEffect(() => () => clearTimeout(peekTimer.current), []);
-  useEffect(() => { setList(null); }, [view, suspended, available]);
+  useLayoutEffect(() => {
+    clearTimeout(peekTimer.current);
+    setList(null);
+  }, [view, suspended, available]);
+  useLayoutEffect(() => {
+    if (following && chosen.current) {
+      chosen.current = null;
+      read();
+    }
+  }, [following, chosen, read]);
+  const answerKey = turns[current]?.key;
+  useLayoutEffect(() => { if (sourceSlot) sourceSlot.scrollTop = 0; }, [answerKey, sourceSlot]);
 
   const go = (key, { focus = true } = {}) => {
     const section = sectionsOf(scrollRef.current).find((item) => item.dataset.turn === key);
@@ -191,7 +202,7 @@ export function ConversationGuide({ turns, scrollRef, view, goTo, onLatest, head
     const picked = sections.findIndex((item) => item.dataset.turn === chosen.current);
     const from = picked < 0 ? readingIndex(sections, node) : picked;
     if (direction > 0 && from === sections.length - 1) { chosen.current = null; onLatest({ focus: options?.focus !== false }); return; }
-    const above = picked < 0 && sections[from].offsetTop < node.scrollTop - QUESTION_GAP_PX;
+    const above = picked < 0 && sections[from].offsetTop < node.scrollTop + (view === 'sabit' ? PINNED_ROW_PX : 0);
     const next = direction > 0 ? from + 1 : above ? from : Math.max(0, from - 1);
     go(sections[next].dataset.turn, options);
   };
@@ -201,7 +212,7 @@ export function ConversationGuide({ turns, scrollRef, view, goTo, onLatest, head
   // Alt+↑/↓ panelin her yerinde çalışır; yazılmakta olan metinde ve seçim kutularında tuşlar alanındır.
   useEffect(() => {
     const panel = scrollRef.current?.closest?.('.rota-assistant') ?? scrollRef.current;
-    if (!panel?.addEventListener) return undefined;
+    if (suspended || !panel?.addEventListener) return undefined;
     const onKeyDown = (event) => {
       const direction = { ArrowUp: -1, ArrowDown: 1 }[event.key];
       if (!direction || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented || event.isComposing) return;
@@ -212,13 +223,13 @@ export function ConversationGuide({ turns, scrollRef, view, goTo, onLatest, head
     };
     panel.addEventListener('keydown', onKeyDown);
     return () => panel.removeEventListener('keydown', onKeyDown);
-  }, [scrollRef]);
+  }, [scrollRef, suspended]);
 
   useEffect(() => {
     if (!list) return undefined;
     const inside = (target) => listRef.current?.contains(target) || openerRef.current?.contains(target);
     const onKeyDown = (event) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
       event.preventDefault();
       closeList();
     };
@@ -232,7 +243,7 @@ export function ConversationGuide({ turns, scrollRef, view, goTo, onLatest, head
   }, [list, closeList]);
 
   const peek = (event) => {
-    if (event.pointerType !== 'mouse') return;
+    if (suspended || event.pointerType !== 'mouse') return;
     clearTimeout(peekTimer.current);
     peekTimer.current = setTimeout(() => setList((shown) => shown ?? 'peek'), PEEK_OPEN_MS);
   };

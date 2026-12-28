@@ -1,5 +1,5 @@
 'use client';
-import { useId, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icons } from '../../components/icons.jsx';
 import { matchesTaskDeletionTarget, taskDeletionAccessIssue, taskDeletionTarget } from '../../state/taskDeletion.js';
 import { BulkReminderAction } from '../reminders/BulkReminderAction.jsx';
@@ -49,9 +49,23 @@ function BulkDeleteDialog({ confirmation, actualDataMode, restoreFocusRef, cance
 /** Seçim sürdükçe görünen işlem çubuğu. Uyarılar düğmelerden sonra, aynı satırda durur. */
 function SelectedTaskActions({ selectedTasks, placement, actualDataMode, clear, clearIfUnchanged, blocked, open }) {
   const reasonId = useId();
+  const barRef = useRef(null);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const page = bar?.closest('.tasks-page');
+    if (!page || placement === 'suzgec') return undefined;
+    const measure = () => page.style.setProperty('--bulk-size', bar.offsetHeight + 'px');
+    measure();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    observer?.observe(bar);
+    return () => {
+      observer?.disconnect();
+      page.style.removeProperty('--bulk-size');
+    };
+  }, [placement]);
   return (
-    <div className="tasks-bulk-bar" data-placement={placement} role="region" aria-label="Seçili görev işlemleri">
-      <button type="button" className="icon-btn" aria-label="Seçimi temizle" title="Seçimi temizle" onClick={clear}><Icons.Close size={15} /></button>
+    <div ref={barRef} className="tasks-bulk-bar" data-placement={placement} role="region" aria-label="Seçili görev işlemleri">
+      <button type="button" className="icon-btn" aria-label="Seçimi temizle" title="Seçimi temizle" onClick={clear}><Icons.Close size={15} aria-hidden="true" /></button>
       <span className="tasks-bulk-count tabular" role="status">{selectedTasks.length} görev seçildi</span>
       {actualDataMode && <BulkReminderAction tasks={selectedTasks} />}
       {actualDataMode && <OutlookBulkAction tasks={selectedTasks} onCompleted={clearIfUnchanged} />}

@@ -56,7 +56,7 @@ export function SidebarUserPanel({
   const items = [
     ...pages.map((page) => ({ label: page.label, icon: Icons[page.icon], current: page.id === activePage, onSelect: () => onNavigate(page.id) })),
     ...(pages.length ? [null] : []),
-    ...(screen ? [{ label: screen.active ? 'Tam ekrandan çık' : 'Tam ekran', icon: screen.active ? Icons.Minimize : Icons.Maximize, tone: 'blue', onSelect: () => (screen.active ? screen.exit() : screen.enter()) }] : []),
+    ...(screen ? [{ label: screen.focused ? 'Görünümden çık' : screen.active ? 'Tam ekrandan çık' : 'Tam ekran', icon: screen.active ? Icons.Minimize : Icons.Maximize, tone: 'blue', onSelect: () => (screen.active ? screen.exit() : screen.enter()) }] : []),
     { label: light ? 'Koyu temaya geç' : 'Açık temaya geç', icon: light ? Icons.Moon : Icons.Sun, tone: 'violet', onSelect: onToggleTheme },
     ...(canSignOut ? [{ label: 'Oturumu kapat', icon: Icons.LogOut, tone: 'amber', disabled: signingOut ? 'Oturum kapatılıyor…' : undefined, onSelect: signOut }] : [])
   ];

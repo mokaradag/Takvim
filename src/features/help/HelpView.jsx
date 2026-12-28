@@ -54,19 +54,23 @@ function GuideIndex({ topics, query, active, onPick }) {
 }
 
 /** Bütün konular görev sorusu olarak; yanıtı sorunun altında açılır. */
-function GuideQuestions({ topics, actions, part: opened }) {
+function GuideQuestions({ topics, actions, part: opened, selected }) {
   const [query, setQuery] = useState('');
   const root = useRef(null);
   const found = searchGuide(topics, query).filter(({ parts }) => parts.length);
-  useEffect(() => { root.current?.querySelector('details[data-opened]')?.scrollIntoView({ block: 'center' }); }, [opened]);
+  useEffect(() => {
+    const target = root.current?.querySelector('details[data-opened] summary, [data-selected] > h3');
+    target?.scrollIntoView({ block: 'center' });
+    target?.focus({ preventScroll: true });
+  }, [opened, selected]);
   return (
     <div className="guide-questions" ref={root}>
       <h2>Ne yapmak istiyorsunuz?</h2>
       <GuideSearch large value={query} onChange={setQuery} />
       {!found.length && <GuideEmpty query={query} />}
       {found.map(({ topic, parts }) => (
-        <section key={topic.id}>
-          <h3>{topic.title}</h3>
+        <section key={topic.id} data-selected={!opened && selected === topic.id ? '' : undefined}>
+          <h3 tabIndex={-1}>{topic.title}</h3>
           {parts.map((part) => (
             <details key={part.question} open={part === opened || undefined} data-opened={part === opened ? '' : undefined}>
               <summary>{part.question}<Icons.ChevronDown size={14} aria-hidden="true" /></summary>
@@ -85,7 +89,7 @@ export function HelpView({ topics, layout, target, onTarget, actions }) {
   const [listOpen, setListOpen] = useState(false);
   const heading = useRef(null);
   const topic = topics.find(({ id }) => id === target?.topic) || topics[0];
-  if (layout === 'sorular') return <GuideQuestions topics={topics} actions={actions} part={target?.part} />;
+  if (layout === 'sorular') return <GuideQuestions topics={topics} actions={actions} selected={target?.topic} part={target?.part} />;
   const pick = (next, part) => {
     onTarget({ topic: next.id, part });
     // Dar ekranda liste kapanır; odak, açılan konunun başlığına geçer.
@@ -94,8 +98,8 @@ export function HelpView({ topics, layout, target, onTarget, actions }) {
   };
   return (
     <div className="guide">
-      <nav className="guide-index" aria-label="Rehber konuları" data-open={listOpen || Boolean(query) || undefined}>
-        <GuideSearch value={query} onChange={setQuery} />
+      <nav className="guide-index" aria-label="Rehber konuları" data-open={listOpen || undefined}>
+        <GuideSearch value={query} onChange={value => { setQuery(value); setListOpen(Boolean(value)); }} />
         <button type="button" className="btn guide-list-toggle" aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}><Icons.List size={14} aria-hidden="true" /> Konular</button>
         <div className="guide-topics"><GuideIndex topics={topics} query={query} active={topic.id} onPick={pick} /></div>
       </nav>
@@ -108,7 +112,10 @@ export function HelpView({ topics, layout, target, onTarget, actions }) {
 export function GuidePanel({ topics, topic, part, actions, onTarget, onAll, onClose }) {
   const [query, setQuery] = useState('');
   const heading = useRef(null);
-  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    setQuery('');
+    if (!part) heading.current?.focus({ preventScroll: true });
+  }, [topic, part]);
   return (
     <aside className="guide-panel" aria-label="Kullanım Rehberi" onKeyDown={(event) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;

@@ -1,7 +1,8 @@
 'use client';
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { PopoversSuspended } from '../hooks/useModalFocusTrap.js';
 import { attachColumnDrag, revealColumn } from './columnDrag.js';
-import { columnKey, moveColumn, parseColumnOrders, resolveColumnOrder, resolveColumnOrdering, stepTarget, writeColumnOrder } from './columnOrder.js';
+import { MAX_COLUMNS, columnKey, moveColumn, parseColumnOrders, resolveColumnOrder, resolveColumnOrdering, stepTarget, writeColumnOrder } from './columnOrder.js';
 import { Icons } from './icons.jsx';
 
 const ColumnOrderContext = createContext(null);
@@ -39,7 +40,13 @@ export function useColumnOrder(table, columns) {
     const sequence = resolveColumnOrder(keys, saved);
     return { initial: keys, ids: sequence, ordered: sequence.map((id) => byKey.get(id)) };
   }, [table, columns, stored]);
-  const save = (order) => context.onChange(writeColumnOrder(stored, table, order, initial));
+  const save = (order) => {
+    const saved = parseColumnOrders(stored).get(table) ?? [];
+    const missing = saved.filter(key => !initial.includes(key)).slice(0, Math.max(0, MAX_COLUMNS - initial.length));
+    const merged = [...order];
+    for (const key of missing) merged.splice(saved.indexOf(key), 0, key);
+    context.onChange(writeColumnOrder(stored, table, merged, initial));
+  };
   const move = (id, before, visible = ids) => {
     const next = moveColumn(ids, id, before, visible);
     if (next === ids) return false;
@@ -63,6 +70,7 @@ export function useColumnOrder(table, columns) {
 const movesOf = (order, visible, moved = () => {}) => (order.active && visible.length > 1 ? {
   visible,
   drag: order.drag,
+  menu: order.menu,
   custom: order.custom,
   reset: order.reset,
   step(id, direction) {
@@ -92,11 +100,13 @@ export function ColumnHeadRow({ order, visible = order.ids, as: Row = 'tr', chil
     if (focus !== document.activeElement && ref.current.contains(focus)) focus.focus({ preventScroll: true });
     revealColumn(ref.current, id);
   });
-  const { drag } = order;
-  useEffect(() => (drag ? attachColumnDrag(ref.current, {
+  const suspended = useContext(PopoversSuspended);
+  const drag = order.drag && !suspended && visible.length > 1;
+  const sequence = visible.join();
+  useLayoutEffect(() => (drag ? attachColumnDrag(ref.current, {
     move: (id, before) => latest.current.order.move(id, before, latest.current.visible),
     step: (id, direction) => latest.current.moves?.step(id, direction)
-  }) : undefined), [drag]);
+  }) : undefined), [drag, sequence]);
   return (
     <ColumnMovesContext.Provider value={moves}>
       <Row {...rest} ref={ref} data-movable={(drag && moves) ? '' : undefined}>{children}</Row>
@@ -120,7 +130,7 @@ export function useColumnPlace(id) {
 export function ColumnMoveButtons({ id }) {
   const moves = useContext(ColumnMovesContext);
   const index = moves ? moves.visible.indexOf(id) : -1;
-  if (index < 0) return null;
+  if (index < 0 || !moves.menu) return null;
   const first = index === 0;
   const last = index === moves.visible.length - 1;
   // Kutu, başlığıyla birlikte DOM'da yer değiştirir; açılış canlandırması yinelenmesin.

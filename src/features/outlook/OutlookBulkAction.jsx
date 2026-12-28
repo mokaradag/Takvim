@@ -27,6 +27,7 @@ export function OutlookBulkAction({ tasks = [], onCompleted = null, action = add
   const { state, actualDataMode } = useOutlookCalendar();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
+  const button = useRef(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -81,7 +82,7 @@ export function OutlookBulkAction({ tasks = [], onCompleted = null, action = add
     <span className="outlook-bulk-action">
       <button
         type="button"
-        className="btn ghost sm outlook-action-button"
+        ref={button} className="btn ghost sm outlook-action-button"
         disabled={disabled}
         aria-busy={busy}
         title={blocked || `Seçili ${eligible.length} görevi kendi Outlook takviminize ekleyin`}
@@ -90,7 +91,7 @@ export function OutlookBulkAction({ tasks = [], onCompleted = null, action = add
         {busy ? <Spinner size={13} /> : <Icons.Calendar size={14} aria-hidden="true" />}
         <span>{busy ? 'Ekleniyor…' : 'Outlook’a ekle'}</span>
       </button>
-      {result && <BulkNotice tone={result.tone} text={result.text} onDismiss={() => setResult(null)} />}
+      {result && <BulkNotice trigger={button} tone={result.tone} text={result.text} onDismiss={() => setResult(null)} />}
     </span>
   );
 }

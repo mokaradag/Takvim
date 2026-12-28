@@ -36,6 +36,16 @@ const SECTIONS = [
 /** Bölüm adları: ok tuşlarıyla gezilen sekme listesi; dar ekranda yatay kayar. */
 function SectionTabs({ active, onSelect }) {
   const listRef = useRef(null);
+  const [horizontal, setHorizontal] = useState(false);
+  useEffect(() => {
+    const tabs = listRef.current;
+    const measure = () => setHorizontal(getComputedStyle(tabs).flexDirection === 'row');
+    measure();
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(tabs);
+    return () => observer.disconnect();
+  }, []);
   // Dar şeritte yarısı görünen bölüm seçilince bütünüyle görünür.
   useEffect(() => {
     listRef.current.querySelector('[aria-selected="true"]').scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
@@ -52,7 +62,7 @@ function SectionTabs({ active, onSelect }) {
     listRef.current?.children[target]?.focus();
   };
   return (
-    <div className="settings-tabs" role="tablist" aria-label="Ayar bölümleri" aria-orientation="vertical" ref={listRef}>
+    <div className="settings-tabs" role="tablist" aria-label="Ayar bölümleri" aria-orientation={horizontal ? 'horizontal' : 'vertical'} ref={listRef}>
       {SECTIONS.map(([id, label, Icon]) => (
         <button
           key={id}

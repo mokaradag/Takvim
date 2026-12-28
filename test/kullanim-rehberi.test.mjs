@@ -46,6 +46,12 @@ test('arama Türkçe harfleri ve birden çok sözcüğü eşler, yalnızca eşle
   assert.deepEqual(found.map(({ topic, parts }) => [topic.id, parts.map(({ title }) => title)]).filter(([id]) => id === 'veri'),
     [['veri', ['Sütunları gizleme ve taşıma']]]);
   assert.deepEqual(searchGuide(topicsFor(user), 'olmayanbirsözcük'), []);
+  assert.deepEqual(searchGuide(topicsFor(user), 'SÜTUN taşı'.normalize('NFD')), found);
+});
+
+test('yalnızca girişte eşleşen konu soru listesinde bölümleriyle görünür', () => {
+  const topic = { ...GUIDE_TOPICS[0], intro: 'Özgün giriş' };
+  assert.deepEqual(searchGuide([topic], 'Özgün'), [{ topic, parts: topic.parts }]);
 });
 
 test('konu seçilince yazı değişir, bölüm sonucu odağı o bölüme taşır', () => {

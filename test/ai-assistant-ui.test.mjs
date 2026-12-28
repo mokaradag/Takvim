@@ -2003,6 +2003,10 @@ test('kayıtlı kaynak bağları kesilen akışta, yeniden teslimde ve geçmişt
     await drain();
     // Adımlar ve süre yalnız yanıtın hazırlandığı oturumda bilinir; geçmişten açılan yanıtta yoktur.
     const { steps: _adimlar, durationMs: _sure, ...restored } = state().active.turns[0].answer;
+    if (interrupted) {
+      assert.equal(_adimlar, undefined);
+      assert.equal(_sure, undefined);
+    }
     assert.deepEqual(restored.sourceLinks, sourceLinks);
     assert.deepEqual(restored, turnsFromMessages(messages)[0].answer);
     assert.equal(restored.evidenceCards, undefined);

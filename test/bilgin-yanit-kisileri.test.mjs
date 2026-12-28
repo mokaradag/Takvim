@@ -12,7 +12,7 @@ const { ANSWER_CHART_FENCE } = await import('../src/domain/ai/answerChart.js');
 
 const kisi = (sicil, name, unit = 'Yazılım') => ({ id: String(sicil), employeeNo: String(sicil), name, organization: { unit, department: 'Teknoloji', directorate: 'Bilişim' } });
 const REHBER = [kisi(900001, 'Ahmet Yılmaz'), kisi(900002, 'Ayşe Kaya'), kisi(900003, 'Elif Yıldız'), kisi(900004, 'Can Özkan'), kisi(900005, 'Can Özkan', 'Kalite')];
-const kaynak = (kind = 'task-list') => [{ id: 'R1', kind, label: 'Kaynak', highlights: [] }];
+const kaynak = (kind = 'workload') => [{ id: 'R1', kind, complete: true, label: 'Kaynak', highlights: [] }];
 const KAYNAK = '\n\n_Kaynak:_ 【R1】';
 const tablo = (...satirlar) => satirlar.map((hucreler) => `| ${hucreler.join(' | ')} |`).toSpliced(1, 0, `|${' --- |'.repeat(satirlar[0].length)}`).join('\n') + KAYNAK;
 const Rehberli = ({ people = REHBER, bilesen = AssistantMarkdown, ...props }) => React.createElement(PeopleDirectoryProvider, { people }, React.createElement(bilesen, props));
@@ -45,7 +45,7 @@ test('kişi satırlı tablo, onun grafiği, sıralı liste ve grafik adları fot
   assert.deepEqual(fotograflar(grafik.querySelector('.assistant-chart')), ['Ahmet Yılmaz:900001', 'Ayşe Kaya:900002']);
 });
 
-test('adaşın fotoğrafı ancak birimi kesinleştirirse gösterilir', (t) => {
+test('adaş ve çelişen birim için fotoğraf gösterilmez', (t) => {
   const ekip = [['Kişi', 'Açık görev'], ['Can Özkan', 4], ['Ahmet Yılmaz', 2]];
   const host = ciz(t, tablo(...ekip));
   const satirlar = host.querySelector('.answer-sheet table');
@@ -80,7 +80,21 @@ test('sorunun solunda soranın fotoğrafı durur; ekran okuyucuda soran "Siz"dir
   assert.deepEqual(fotograflar(soru), ['Selin Çelik:900010']);
   assert.ok(soru.firstElementChild.matches('.rota-assistant-user-photo[aria-hidden="true"]'));
   assert.equal(soru.querySelector('h3').textContent, 'Siz: Geciken işler neler?');
-  const baski = mountDom(UserMessage, { content: 'Geciken işler neler?', printing: true });
+  const baski = mountDom(UserMessage, { content: 'Geciken işler neler?', printing: true, asker: { name: 'Selin Çelik', employeeNo: '900010' } });
   t.after(() => baski.unmount());
   assert.equal(baski.host.querySelector('.avatar'), null);
+});
+
+test('açık, kısmi veya kişi boyutu belirsiz kaynakta ad ve birim fotoğraf için yetmez', t => {
+  const satir = tablo(['Kişi', 'Açık görev'], ['Ahmet Yılmaz · Yazılım', 4], ['Ayşe Kaya', 2]);
+  for (const evidence of [kaynak('people'), [{ ...kaynak()[0], partial: true }]]) {
+    assert.deepEqual(fotograflar(ciz(t, satir, { evidence })), []);
+  }
+  const metin = '- **Ahmet Yılmaz** — **5** görev 【R1】\n- **Ayşe Kaya** — **3** görev 【R1】';
+  assert.deepEqual(fotograflar(ciz(t, metin, { evidence: kaynak('task-analytics') })), []);
+  assert.deepEqual(fotograflar(ciz(t, metin, { evidence: kaynak('task-list') })), []);
+  const people = [kisi(900010, 'Ahmet Yılmaz'), kisi(900011, 'Ahmet Yılmaz')];
+  assert.deepEqual(fotograflar(ciz(t, satir, { people })), []);
+  const evidence = [{ ...kaynak('people')[0], entity: { type: 'person', name: 'Ahmet Yılmaz', id: '900011' } }];
+  assert.deepEqual(fotograflar(ciz(t, satir, { people, evidence }).querySelector('table')), ['Ahmet Yılmaz:900011']);
 });

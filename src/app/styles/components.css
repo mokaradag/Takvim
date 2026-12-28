@@ -631,10 +631,19 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   box-shadow: var(--shadow-lg);
 }
 
-.column-menu-pop.is-ordered { width: 280px; }
+.column-menu-pop.is-ordered { width: min(280px, var(--app-viewport-w, 100vw) - 20px); }
+
+@media (max-height: 540px) {
+  .column-menu-pop {
+    position: fixed;
+    inset: 5% 5% auto auto;
+    max-height: 90%;
+    overflow: auto;
+  }
+}
 
 .column-menu-pop ol {
-  max-height: min(430px, calc(var(--app-viewport-h, 100vh) - 260px));
+  max-height: min(430px, calc(var(--app-viewport-h, 100vh) * .5));
   margin: 0;
   padding: 0;
   overflow-y: auto;
@@ -878,15 +887,13 @@ input[type='checkbox']:disabled, input[type='radio']:disabled {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Uzun adlı kayıtlar (iş paketi, proje) kesilmez: seçili ad iki, seçenekler gerektiği kadar satır alır. */
+/* Uzun adlı kayıtlar (iş paketi, proje) kesilmez: seçili ad ve seçenekler gerektiği kadar satır alır. */
 .searchable-select.is-wrapping .searchable-select-value {
-  display: -webkit-box;
+  display: block;
   padding-block: 3px;
   line-height: 1.35;
   white-space: normal;
   overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
 }
 .searchable-select-panel.is-wrapping .searchable-select-option-label {
   white-space: normal;

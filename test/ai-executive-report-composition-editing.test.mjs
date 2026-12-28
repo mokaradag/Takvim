@@ -727,7 +727,7 @@ test('kartın üretilen dönem etiketi başka projeyle çakışınca dayanakla a
   }
 });
 
-test('önceki grafik kalkınca yalnızca metni başka şekli göstermeye başlayan bölümün incelemesi düşer', async () => {
+test('önceki grafik kalkınca numarası değişen şeklin ve ona gönderme yapan bölümün incelemesi düşer', async () => {
   // İki ardışık şekil: biri dönem hareketini, öteki tamamlanma kaydını gösterir; ikisi de kartları ve birbirini yinelemez.
   const gateway = studioGateway((request) => {
     const response = JSON.parse(writerResponseFor(request.messages));
@@ -744,7 +744,7 @@ test('önceki grafik kalkınca yalnızca metni başka şekli göstermeye başlay
   });
   await withStudioStack({ gateway }, async ({ deps }) => {
     const view = await generate(deps, config());
-    // Önce gelen bölümdeki grafik kalkınca sonraki şekil 2 yerine 1 olur: şeklin bölümü değişmemiştir, metninde
+    // Önce gelen bölümdeki grafik kalkınca sonraki şekil 2 yerine 1 olur: şeklin gösterilen numarası değişmiştir, metninde
     // "Şekil 2" diyen bölümün göndergesi ise boşa düşer.
     const review = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: {
       surum: view.surum, incelemeSurumu: view.incelemeSurumu, inceleme: ['faaliyetler', 'yonetici_degerlendirmesi'].map((bolum) => ({ bolum, incelendi: true }))
@@ -759,7 +759,7 @@ test('önceki grafik kalkınca yalnızca metni başka şekli göstermeye başlay
     assert.ok(reviewed(titled, 'faaliyetler'));
     const removed = await save(deps, titled, withLayout(view, 'one_cikan_gelismeler', layout.filter((entry) => entry.kimlik !== id)));
     assert.ok(reviewed(titled, 'yonetici_degerlendirmesi'), 'başlık değişikliği numarayı ve göndergeyi değiştirmez');
-    assert.ok(reviewed(removed, 'faaliyetler'));
+    assert.ok(!reviewed(removed, 'faaliyetler'), 'bölümde gösterilen şeklin numarası değişti');
     assert.ok(!reviewed(removed, 'yonetici_degerlendirmesi'));
   });
 });

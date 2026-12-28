@@ -71,7 +71,7 @@ function Strip({ steps, position, elapsed, status }) {
     {position > 0 && <span className="ers-genstrip-step">{position}. adım, toplam {steps.length}</span>}
     <Elapsed value={elapsed} />
     <ol>{steps.map((step) => <li key={step.id} className={`is-${step.status}`} title={[step.label, step.time].filter(Boolean).join(' · ')}>
-      <span className="ers-visually-hidden">{step.label}, {STATE_NAMES[step.status]}</span>
+      <span className="ers-visually-hidden">{step.label}, {STATE_NAMES[step.status]}{step.time && ' · ' + step.time}</span>
     </li>)}</ol>
   </section>;
 }

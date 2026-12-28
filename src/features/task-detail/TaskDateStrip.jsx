@@ -88,6 +88,28 @@ export function TaskDateStrip({ task, calendar = DEFAULT_CALENDAR, timezone = ca
     ], frameRef.current);
   }
   const frame = frameRef.current;
+  useLayoutEffect(() => {
+    const strip = area.current;
+    const today = strip.querySelector('.is-today > span');
+    const labels = strip.querySelectorAll('.date-strip-scale > span');
+    const measure = () => {
+      const bounds = strip.getBoundingClientRect();
+      const mark = today.getBoundingClientRect();
+      let right = bounds.left;
+      for (const label of labels) {
+        const box = label.getBoundingClientRect();
+        const hide = box.left < right || box.right > bounds.right || (box.left < mark.right + 4 && box.right > mark.left - 4);
+        label.style.color = hide ? 'transparent' : '';
+        if (!hide) right = box.right + 4;
+      }
+    };
+    measure();
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(strip);
+    observer.observe(today);
+    return () => observer.disconnect();
+  }, [todayIso, ticks, frame]);
   const at = (value, dayPart) => pct(stripPlace(frame, value, dayPart));
   const bar = (from, to) => ({ left: at(from), width: pct(Math.max(1, stripPlace(frame, to, 1) - stripPlace(frame, from))) });
   // Çubuk yerine yazılan not, soldaki bugün ve termin çizgilerinin sağından başlar.

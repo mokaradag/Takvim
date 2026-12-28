@@ -121,7 +121,7 @@ export default function ApplicationRoot() {
       <AppDataBoundary>
         <PresentationPolish />
         <AppShell />
-        <PersistenceStatus />
+        <PersistenceStatus actual={dataMode === DATA_MODES.ACTUAL} />
         <UnsavedChangesGuard />
       </AppDataBoundary>
     </AppStateProvider>

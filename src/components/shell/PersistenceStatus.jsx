@@ -1,12 +1,13 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { DATA_STALE_AFTER_MS } from '../../state/automaticDataRefresh.js';
 import { Icons } from '../icons';
 import { Spinner } from '../Loader';
 import { useDataLifecycle } from '../../state/hooks';
 import { dataRefreshTime } from './dataRefreshLabel.js';
 import { describeSaveError } from './persistenceStatusMessage.js';
 
-export function PersistenceStatus() {
+export function PersistenceStatus({ actual = false }) {
   const {
     isSaving,
     saveError,
@@ -31,13 +32,22 @@ export function PersistenceStatus() {
     return () => clearTimeout(timer);
   }, [lastSavedAt]);
 
+  const [expired, setExpired] = useState(null);
+  useEffect(() => {
+    if (!actual || !lastRefreshedAt || !hasLoadedOnce) return undefined;
+    const remaining = new Date(lastRefreshedAt).getTime() + DATA_STALE_AFTER_MS - Date.now();
+    if (!Number.isFinite(remaining)) return undefined;
+    const timer = setTimeout(() => setExpired(lastRefreshedAt), Math.max(0, remaining));
+    return () => clearTimeout(timer);
+  }, [actual, lastRefreshedAt, hasLoadedOnce]);
+  const stale = actual && hasLoadedOnce && lastRefreshedAt && expired === lastRefreshedAt;
   const details = describeSaveError(saveError);
   // Veri zaten yüklüyse başarısız bir tazeleme uygulamayı kapatmaz; kullanıcı
   // mevcut verilerle çalışmayı sürdürür ve yenilemeyi buradan tekrar dener.
   const refreshFailed = dataStatus === 'error' && hasLoadedOnce;
   const refreshedAt = dataRefreshTime(lastRefreshedAt);
 
-  if (!isSaving && !details && !showSaved && !refreshFailed) return null;
+  if (!isSaving && !details && !showSaved && !refreshFailed && !stale) return null;
 
   const reload = async ({ allowDiscard = false } = {}) => {
     setReloading(true);
@@ -127,7 +137,10 @@ export function PersistenceStatus() {
         </div>
       )}
 
-      {!isSaving && !details && !refreshFailed && showSaved && (
+      {!isSaving && !details && !refreshFailed && stale && (
+        <p className="persistence-status-message">Veriler güncel olmayabilir. Son güncelleme {refreshedAt}.</p>
+      )}
+      {!isSaving && !details && !refreshFailed && !stale && showSaved && (
         <span className="persistence-status-line"><Icons.Check size={13} /> Kaydedildi</span>
       )}
     </div>

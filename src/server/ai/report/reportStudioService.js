@@ -1522,7 +1522,7 @@ export async function saveStudioDraft({ draftId, body, deps: overrides = null })
       if (current.inceleme.size && current.plan.bilesenler) {
         const previous = studioComposition(current, assets.style, entryPresentation(current, assets.style));
         // Metninde "Tablo 2" diyen bölüm, numara başka tabloya geçtiğinde kendi metni değişmeden de etkilenir.
-        for (const id of staleCaptionMentions(nextDocument.bolumler, reportCompositionCaptions(previous), reportCompositionCaptions(composition))) {
+        for (const id of staleCaptionMentions(nextDocument.bolumler, reportCompositionCaptions(previous), reportCompositionCaptions(composition), composition)) {
           unreviewed.add(id);
         }
       }

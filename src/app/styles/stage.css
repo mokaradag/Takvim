@@ -38,6 +38,13 @@
   min-height: 84px;
 }
 
+.stage-head:has(.screen-exit) {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  background: var(--bg);
+}
+
 .stage-company-logo { margin-left: auto; }
 
 .stage-company-logo img {

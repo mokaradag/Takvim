@@ -11,7 +11,7 @@ export function RangeInput({ value, min = 0, max = 100, toned = false, className
     <input
       {...input} type="range" min={min} max={max} value={value}
       className={['range-input', toned && 'is-toned', className].filter(Boolean).join(' ')}
-      style={{ '--range-ratio': rangeRatio(value, min, max) }}
+      style={{ ...input.style, '--range-ratio': rangeRatio(value, min, max) }}
     />
   );
 }

@@ -462,8 +462,8 @@ export function GanttBoard({ compact, view, onViewChange, tablePreference, onTab
                 <GanttDivider
                   width={tableWidth}
                   height={height + GANTT_HEAD}
-                  onResize={(delta) => setTableDraft(resizeGanttTable(savedTable, delta, filters))}
-                  onCommit={(delta) => (delta ? saveTable(resizeGanttTable(savedTable, delta, filters)) : setTableDraft(null))}
+                  onResize={(delta) => setTableDraft(resizeGanttTable(savedTable, delta, filters, columnOrder.columns))}
+                  onCommit={(delta) => (delta ? saveTable(resizeGanttTable(savedTable, delta, filters, columnOrder.columns)) : setTableDraft(null))}
                 />
               )}
               <div

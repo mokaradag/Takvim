@@ -453,7 +453,7 @@ textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
 
 .date-strip-row {
   position: relative;
-  height: 32px;
+  min-height: 32px;
 }
 
 .date-strip-row > span {
@@ -468,6 +468,8 @@ textarea.task-window-title:not(:disabled):hover { background: var(--bg-hover); }
 
 .date-strip-row > em {
   position: relative;
+  background: var(--bg-elev-2);
+  padding-inline: 3px;
   z-index: 1;
   display: inline-block;
   margin: 7px 0 0 10px;
@@ -596,6 +598,8 @@ button.date-strip-bar.is-plan {
 @media (hover: none) {
   .date-strip-end::after { opacity: 1; }
 }
+
+.date-strip-mark { display: contents; }
 
 .date-strip-mark > i {
   position: absolute;

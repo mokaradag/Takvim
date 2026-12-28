@@ -17,7 +17,7 @@ export function ColumnFilterHead({ label, type, sort, onSort, columnId }) {
       {onSort && (
         <div className="col-filter-sort">
           {DIRECTIONS.map(({ dir, label: name, Icon, hint }) => (
-            <button key={dir} type="button" className={sort === dir ? 'active' : ''} aria-pressed={sort === dir} title={hint[type]} onClick={() => onSort(dir)}>
+            <button key={dir} type="button" className={sort === dir ? 'active' : ''} aria-pressed={sort === dir} title={hint[type] ?? hint.text} onClick={() => onSort(dir)}>
               <Icon size={12} aria-hidden="true" /> {name}
             </button>
           ))}

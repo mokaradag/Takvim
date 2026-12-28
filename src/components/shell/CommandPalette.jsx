@@ -70,7 +70,7 @@ function Matched({ text, query }) {
  * Eşleşme yoksa bu satır kendiliğinden seçilmez. Adında eşleşme bulunan grup,
  * yalnız açıklamasında bulunandan önce gelir; Enter yazılan adı açar.
  */
-export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, onToggleScreen = null, screenActive = false, onOpenAssistant = null, onNewTask = null, tasks, oldTasks = null, restoreFocusRef = null, navItems = navigationItems(false) }) {
+export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, onToggleScreen = null, screenActive = false, screenFocused = false, onOpenAssistant = null, onNewTask = null, tasks, oldTasks = null, restoreFocusRef = null, navItems = navigationItems(false) }) {
   const [q, setQ] = useState('');
   const [failure, setFailure] = useState('');
   // `null`: kullanıcı henüz satır seçmedi; ilk sonuç geçerlidir.
@@ -107,7 +107,7 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
         if (result?.ok === false && !result.pending) setFailure(result.error?.message || 'Görev taslağı açılamadı.');
         else onClose();
       } }] : []),
-      ...(onToggleScreen ? [{ kind: 'cmd', icon: screenActive ? 'Minimize' : 'Maximize', label: screenActive ? 'Tam ekrandan çık' : 'Tam ekran', action: () => { onToggleScreen(); onClose(); } }] : []),
+      ...(onToggleScreen ? [{ kind: 'cmd', icon: screenActive ? 'Minimize' : 'Maximize', label: screenFocused ? 'Görünümden çık' : screenActive ? 'Tam ekrandan çık' : 'Tam ekran', action: () => { onToggleScreen(); onClose(); } }] : []),
       { kind: 'cmd', icon: 'Sun', label: 'Tema: Açık', action: () => { onSetTheme('light'); onClose(); } },
       { kind: 'cmd', icon: 'Moon', label: 'Tema: Koyu', action: () => { onSetTheme('dark'); onClose(); } }
     ].map(searchable);
@@ -139,7 +139,7 @@ export function CommandPalette({ onClose, onNavigate, onOpenTask, onSetTheme, on
     const ask = onOpenAssistant ? all.at(-1) : null;
     return { items: all, found, ask, order: ordered.map((group) => group.kind), hiddenTasks: Math.max(0, matched.length - TASK_ROW_LIMIT) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, pages, taskRows, oldTasks?.count, oldTasks?.load, onOpenAssistant, onNewTask]);
+  }, [query, pages, taskRows, oldTasks?.count, oldTasks?.load, onOpenAssistant, onNewTask, screenActive, screenFocused, onToggleScreen, onClose]);
 
   const first = items.length && items[0].kind !== 'ask' ? 0 : -1;
   const selected = chosen == null ? -1 : items.findIndex((item) => rowKey(item) === chosen);

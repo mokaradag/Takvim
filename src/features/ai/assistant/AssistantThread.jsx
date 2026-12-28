@@ -186,7 +186,7 @@ function LongQuestion({ content }) {
   }, [content, open]);
   return (
     <>
-      <p ref={text} className={`rota-assistant-user-text${open ? '' : ' is-short'}`}><span className="sr-only">Siz: </span>{content}</p>
+      <p ref={text} className={`rota-assistant-user-text${open || typeof ResizeObserver !== 'function' ? '' : ' is-short'}`}><span className="sr-only">Siz: </span>{content}</p>
       {(clamped || open) && (
         <button type="button" className="rota-assistant-user-more" aria-expanded={open} onClick={() => setOpen((shown) => !shown)}>{open ? 'Daralt' : 'Tamamını göster'}</button>
       )}
@@ -200,7 +200,7 @@ export function UserMessage({ content, contextTrimmed, asker = null, printing = 
   const Question = printing ? 'h2' : 'h3';
   return (
     <div className="rota-assistant-user" tabIndex={printing ? undefined : -1}>
-      {asker && <span className="rota-assistant-user-photo" aria-hidden="true"><Avatar name={asker.name} employeeNo={asker.employeeNo} lookupPerson={false} size="sm" /></span>}
+      {asker && !printing && <span className="rota-assistant-user-photo" aria-hidden="true"><Avatar name={asker.name} employeeNo={asker.employeeNo} lookupPerson={false} size="sm" /></span>}
       <div className="rota-assistant-user-copy">
         {heading ? <Question className="rota-assistant-user-text"><span className="sr-only">Siz: </span>{content}</Question> : (
           <>
@@ -307,7 +307,7 @@ export function AssistantThread({ conversationKey, turns, asker = null, progress
           <Icons.ArrowDown size={17} aria-hidden="true" />
         </button>
       )}
-      <ConversationGuide key={conversationKey} turns={turns} scrollRef={scrollRef} view={appearance.navigation} goTo={goTo} onLatest={jump} headSlot={headSlot} sourceSlot={sourceSlot} />
+      <ConversationGuide key={conversationKey} turns={turns} scrollRef={scrollRef} view={appearance.navigation} goTo={goTo} following={following} onLatest={jump} headSlot={headSlot} sourceSlot={sourceSlot} />
     </div>
   );
 }

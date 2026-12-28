@@ -38,8 +38,11 @@ export async function sutunTasima(page) {
   await tut(page, tablo, 'keyword', 'status', { yarim: 'sag', birak: false });
   const cizgi = page.locator('.column-drop-line');
   await cizgi.waitFor();
-  const sinir = await tablo.locator('thead [data-column="status"]').boundingBox();
-  const cizgiKutusu = await cizgi.boundingBox();
+  const [sinir, cizgiKutusu] = await tablo.evaluate(el =>
+    [el.querySelector('thead [data-column="status"]'), document.querySelector('.column-drop-line')].map(node => {
+      const { x, width } = node.getBoundingClientRect();
+      return { x, width };
+    }));
   assert.ok(Math.abs(cizgiKutusu.x + cizgiKutusu.width / 2 - (sinir.x + sinir.width)) <= 2, 'Bırakma çizgisi iki sütunun arasında durmalı.');
   assert.deepEqual(await siralar(tablo), acilis, 'Tablo bırakılana dek yeniden dizilmez.');
   await page.keyboard.press('Escape');
@@ -69,9 +72,6 @@ export async function sutunTasima(page) {
   assert.ok(kutu.x >= 0 && kutu.x + kutu.width <= gorunum.width + 1, 'Süzgeç kutusu taşınan sütunla birlikte görünür kalmalı.');
   await page.keyboard.press('Escape');
 
-  // Koşunun açılış betiği her yüklemede tercihleri yazar; kişinin son tercihi onun ardından konur.
-  await page.addInitScript(([anahtar, deger]) => localStorage.setItem(anahtar, deger),
-    [TERCIH, await page.evaluate((anahtar) => localStorage.getItem(anahtar), TERCIH)]);
   await page.reload();
   await sayfayiAc(page, 'veri', 'Liste');
   await tablo.locator('tbody tr').first().waitFor();
@@ -110,6 +110,7 @@ export async function sutunDokunmatik(page) {
   const tablo = page.locator('.tasks-table');
   const kap = page.locator('.tasks-table-scroll');
   await tablo.locator('tbody tr').first().waitFor();
+  assert.equal(page.context().browser().browserType().name(), 'chromium', 'Dokunmatik kabulü Chromium CDP kullanır.');
   const cdp = await page.context().newCDPSession(page);
   const dokun = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
   const proje = await tablo.locator('thead [data-column="proje"]').boundingBox();

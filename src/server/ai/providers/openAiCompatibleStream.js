@@ -413,7 +413,7 @@ export async function* readChatCompletionStream(body, { signal = null, limits = 
   const parser = createSseEventParser({ maxEventChars: limits.maxEventChars });
   const think = createLeadingThinkFilter();
   const state = {
-    model: null, usage: null, finishReason: null, roleSeen: false, bytes: 0, textChars: 0,
+    model: null, usage: null, finishReason: null, roleSeen: false, bytes: 0, textBytes: 0, textChars: 0,
     collectTools: toolCalls === true, toolCalls: [], strictDocument, limits: { ...AI_STREAM_LIMITS, ...limits }
   };
   let completed = false;
@@ -425,6 +425,10 @@ export async function* readChatCompletionStream(body, { signal = null, limits = 
       yield { type: 'reasoning' };
     }
     if (!text) return;
+    if (limits.maxTextBytes != null) {
+      state.textBytes += Buffer.byteLength(text);
+      if (state.textBytes > limits.maxTextBytes) throw invalid('STREAM_TEXT_TOO_LARGE');
+    }
     state.textChars += text.length;
     if (state.textChars > limits.maxTextChars) throw invalid('STREAM_TEXT_TOO_LARGE');
     yield { type: 'text', text };

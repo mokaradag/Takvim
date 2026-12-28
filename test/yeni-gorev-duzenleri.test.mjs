@@ -281,3 +281,13 @@ test('Ayarlar yeni görev düzenini küçük çizimlerle sunar ve tercihi yazar'
   click(button('Açılır bölümler', choice));
   assert.deepEqual(written, [['composerLayout', 'akilli']]);
 });
+
+test('boş ilk satır, sıfır, bininci madde ve alt listeler düz metinde korunur', () => {
+  assert.equal(toggleNoteList('\nMetin', 0, 0, 'number').from, 0);
+  const devam = (s, i = s.length) => applied(s, continueNoteList(s, i));
+  assert.equal(devam('000. A'), '000. A\n1. ');
+  assert.equal(devam(devam('999. A') + 'B'), '999. A\n1000. B\n1001. ');
+  assert.equal(devam('1. A\n  1. B\n2. C', 4), '1. A\n2. \n  1. B\n3. C');
+  assert.match(planGroupSummaries({ wbsId: 'eski' }).wbs, /erişilemiyor/);
+  assert.match(planGroupSummaries({ recurrence: 'FREQ=DAILY;COUNT=5' }, [], { generateSeries: true }).recurrence, /hazırlanmış/);
+});

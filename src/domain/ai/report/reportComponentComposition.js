@@ -1671,25 +1671,53 @@ export function reportCompositionCaptions(composition) {
 /** Metinde anılan başlık numaraları: "Tablo 2'de", "Şekil 1 ve 3". Belgenin kendi başlık etiketidir; anlam çıkarılmaz. */
 const CAPTION_MENTION = /(?<!\p{L})(tablo|şekil)\s+(\d+(?:\s*(?:,|-|–|ve|ile|veya|ya da)\s*\d+)*)/gu;
 
-/**
- * Metninde andığı tablo ya da şekil numarası artık başka bir bileşeni gösteren bölümler. Numara konumdan türediği için
- * bölümün göndergesi, kendi metni değişmeden de değişebilir.
- *
- * @param {object[]} sections - Belgenin bölümleri (kanonik zengin metin).
- * @param {Map} before - Önceki başlık numaraları (`reportCompositionCaptions`).
- * @param {Map} after - Yeni başlık numaraları.
- * @returns {string[]} Etkilenen bölümlerin kimlikleri.
- */
-export function staleCaptionMentions(sections, before, after) {
-  const targets = (captions) => new Map([...captions].map(([id, { etiket, numara }]) => [`${etiket.toLocaleLowerCase('tr')} ${numara}`, id]));
-  const [previous, next] = [targets(before), targets(after)];
+// Yalnızca kompozisyonda gerçekten yer alan numaralar gezilir. Metindeki üst uç sınırsız döngü kuramaz.
+function mentionsChangedCaption(text, changed) {
+  for (const [, label, numbers] of text.toLocaleLowerCase('tr').matchAll(CAPTION_MENTION)) {
+    const affected = changed.get(label);
+    if (!affected) continue;
+    let previous;
+    for (const [, dash, digits] of numbers.matchAll(/([-–])?\s*(\d+)/gu)) {
+      const number = Number(digits);
+      if (affected.has(number)) return true;
+      if (dash && [...affected].some((n) => n > Math.min(previous, number) && n < Math.max(previous, number))) return true;
+      previous = number;
+    }
+  }
+  return false;
+}
+
+// Her başlık, hücre ve liste öğesi bağımsızdır. Kanıt kimlikleri ve teknik alanlar metne katılmaz.
+function componentTexts({ veri }) {
+  if (!veri) return [];
+  return [veri.metin, veri.baslik, ...(veri.ogeler ?? []).map(item => item.metin),
+    ...(veri.sutunlar ?? []).map(column => column.baslik),
+    ...(veri.satirlar ?? []).flatMap(row => (row.hucreler ?? []).map(cell => cell.metin)),
+    ...(veri.kartlar ?? []).map(card => card.etiket),
+    ...(veri.seriler ?? []).flatMap(series => [series.ad, ...series.noktalar.map(point => point.etiket)])];
+}
+
+/** Kendi başlık numarası veya metnindeki bir göndergenin hedefi değişen bölümler. */
+export function staleCaptionMentions(sections, before, after, composition) {
+  const changed = new Map();
+  for (const [source, target] of [[before, after], [after, before]]) {
+    for (const [id, { etiket, numara }] of source) {
+      if (target.get(id)?.numara === numara && target.get(id)?.etiket === etiket) continue;
+      const label = etiket.toLocaleLowerCase('tr');
+      if (!changed.has(label)) changed.set(label, new Set());
+      changed.get(label).add(numara);
+    }
+  }
+  if (!changed.size) return [];
+  const blocks = new Map(composition?.bolumler.map(section => [section.kimlik, section.bloklar]));
   return sections.filter((section) => {
-    const text = [
+    const visible = blocks.get(section.kimlik) ?? [];
+    if (visible.some(({ kimlik }) => after.has(kimlik) && before.get(kimlik)?.numara !== after.get(kimlik).numara)) return true;
+    return [
       ...section.bloklar.map(richTextBlockText), section.one_cikan_tespit,
-      ...(section.bilesenler ?? []).flatMap(({ baslik, kaynak }) => [baslik, kaynak.metin])
-    ].filter(Boolean).join('\n').toLocaleLowerCase('tr');
-    return [...text.matchAll(CAPTION_MENTION)].some(([, label, numbers]) =>
-      numbers.match(/\d+/gu).some((number) => previous.get(`${label} ${number}`) !== next.get(`${label} ${number}`)));
+      ...(section.bilesenler ?? []).flatMap(({ baslik, kaynak }) => [baslik, kaynak?.metin]),
+      ...visible.flatMap(componentTexts)
+    ].some(text => typeof text === 'string' && mentionsChangedCaption(text, changed));
   }).map(({ kimlik }) => kimlik);
 }
 

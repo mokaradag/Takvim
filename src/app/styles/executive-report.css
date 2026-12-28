@@ -584,8 +584,9 @@ button.ers-plan-source:hover { border-color: var(--ers-accent-ink); color: var(-
 .ers-generating-time strong { margin-left: auto; color: var(--ers-ink); font-size: 15px; font-variant-numeric: tabular-nums; }
 .ers-generating-steps { margin: 0; padding: 0; list-style: none; }
 .ers-gstep { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 40px; color: var(--ers-muted); font-size: 13px; line-height: 1.35; }
-.ers-gstep + .ers-gstep::before { content: ''; position: absolute; top: calc(-50% + 10px); bottom: calc(50% + 10px); left: 9px; width: 2px; background: color-mix(in oklab, var(--ers-ink) 48%, transparent); transition: background-color 0.3s ease; }
-.ers-gstep.is-done + .ers-gstep::before { background: var(--ers-accent-ink); }
+.ers-gstep:not(:first-child)::before, .ers-gstep:not(:last-child)::after { content: ''; position: absolute; top: 0; bottom: calc(50% + 10px); left: 9px; width: 2px; background: color-mix(in oklab, var(--ers-ink) 48%, transparent); transition: background-color 0.3s ease; }
+.ers-gstep:not(:last-child)::after { top: calc(50% + 10px); bottom: 0; }
+.ers-gstep.is-done:not(:last-child)::after, .ers-gstep.is-done + .ers-gstep::before { background: var(--ers-accent-ink); }
 .ers-gstep-mark { display: grid; place-items: center; width: 20px; height: 20px; border: 2px solid color-mix(in oklab, var(--ers-ink) 48%, transparent); border-radius: 50%; color: var(--ers-surface); transition: background-color 0.25s ease, border-color 0.25s ease; }
 .ers-gstep:is(.is-done, .is-active) { color: var(--ers-ink); }
 .ers-gstep.is-active { font-weight: 650; }
@@ -612,7 +613,7 @@ button.ers-plan-source:hover { border-color: var(--ers-accent-ink); color: var(-
 /* Sade kapak: ortada kapak, altında tek satır durum. */
 .ers-frame.is-cover { grid-template-columns: minmax(0, 1fr); }
 .ers-frame.is-cover.is-atolye { grid-template-columns: var(--ers-outline-width) minmax(0, 1fr); }
-.ers-cover-stage { display: grid; align-content: center; justify-items: center; gap: 28px; }
+.ers-cover-stage { display: grid; grid-auto-rows: max-content; align-content: safe center; justify-items: center; gap: 28px; }
 .ers-cover-stage > .ers-coverband { width: min(620px, 100%); }
 .ers-gencover { display: grid; justify-items: center; gap: 4px; text-align: center; }
 .ers-gencover .ers-generating-lede { color: var(--ers-ink); font-size: 17px; font-weight: 650; }

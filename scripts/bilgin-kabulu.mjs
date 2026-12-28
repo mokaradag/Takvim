@@ -71,6 +71,7 @@ const ILETILER = Object.fromEntries([[GECMIS[0], YANIT], [GECMIS[1], GRAFIKLER.m
 ]]));
 /** Kayıtta tutulabilen en uzun konuşma: elli soru ve yanıtı. */
 const UZUN_KONUSMA = 50;
+GECMIS[2].messageCount = UZUN_KONUSMA * 2;
 ILETILER[GECMIS[2].id] = dizi(UZUN_KONUSMA, (i) => {
   const ortak = { turnId: kimlik(500 + i), createdAt: GECMIS[2].createdAt };
   const soru = `${i + 1}. soru: ${['Geciken işler neler?', 'Ekibin yükü nasıl dağılıyor?', 'Bu hafta ne bitmeli?'][i % 3]}`;
@@ -712,6 +713,9 @@ export async function bilginGorunumleri(page, { senaryo: { tweaks = {} } }) {
   await olc('Konuşma', { ...thread, enAz: 80 });
   await yerlesimSaglam(page, 'Konuşma');
   assert.equal(await page.locator('.rota-assistant-user-photo').count(), assistantPhoto ? 4 : 0);
+  const gorunum = await page.locator('.rota-assistant[data-layout]').evaluate(el =>
+    [el.dataset.layout, el.dataset.messages, el.dataset.navigation]);
+  assert.deepEqual(gorunum, [duzen, tweaks.assistantMessages ?? 'zemin', gezinme]);
   const genis = await panel(page).evaluate((el) => el.clientWidth);
   if (duzen === 'kaynak' && genis >= 1000) await olc('Kaynak sütunu', { kapsam: '.rota-assistant-side.is-sources', enAz: 6 });
   const uzun = `4. sorudan sonra ${'bağlamı ayrıntılı anlatılan bir soru '.repeat(24)}`;

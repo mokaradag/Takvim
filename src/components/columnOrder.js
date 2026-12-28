@@ -15,7 +15,7 @@ export const resolveColumnOrdering = (value) => (COLUMN_ORDERINGS.some(({ id }) 
 
 const IDENTIFIER = /^[A-Za-z][\w-]{0,39}$/;
 const MAX_TABLES = 40;
-const MAX_COLUMNS = 40;
+export const MAX_COLUMNS = 40;
 
 export const columnKey = (column) => column.key ?? column.id;
 
@@ -35,7 +35,13 @@ export function parseColumnOrders(stored) {
 export function writeColumnOrder(stored, table, order, initial) {
   const orders = parseColumnOrders(stored);
   if (order.join() === initial.join()) orders.delete(table);
-  else orders.set(table, order);
+  else if (IDENTIFIER.test(table)) {
+    const ids = [...new Set(order.filter(id => IDENTIFIER.test(id)))].slice(0, MAX_COLUMNS);
+    if (ids.length) {
+      if (!orders.has(table) && orders.size === MAX_TABLES) orders.delete(orders.keys().next().value);
+      orders.set(table, ids);
+    }
+  }
   return [...orders].map(([id, ids]) => `${id}=${ids.join(',')}`).join(';');
 }
 
@@ -60,15 +66,14 @@ export function resolveColumnOrder(initial, saved = []) {
  * Gizli sütunlar kendi yerlerinde kalır.
  */
 export function moveColumn(order, id, before = null, visible = order) {
-  if (id === before || !order.includes(id)) return order;
-  const rest = order.filter((item) => item !== id);
-  const last = visible.findLast((item) => item !== id);
-  const index = before === null ? rest.indexOf(last) + 1 : rest.indexOf(before);
-  if (index < 0) return order;
-  const next = [...rest.slice(0, index), id, ...rest.slice(index)];
-  // Görünen sıra değişmiyorsa saklanan sıra da değişmez.
-  const seen = (ids) => ids.filter((item) => visible.includes(item)).join();
-  return seen(next) === seen(order) ? order : next;
+  const available = new Set(visible);
+  const shown = order.filter(item => available.has(item));
+  if (id === before || !shown.includes(id) || (before !== null && !shown.includes(before))) return order;
+  const next = shown.filter(item => item !== id);
+  next.splice(before === null ? next.length : next.indexOf(before), 0, id);
+  if (next.every((item, index) => item === shown[index])) return order;
+  let index = 0;
+  return order.map(item => available.has(item) ? next[index++] : item);
 }
 
 /** Bir adım sola (-1) ya da sağa (1) taşımanın hedefi; kenarda `undefined`. */

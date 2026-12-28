@@ -76,7 +76,7 @@ export function BulkReminderAction({ tasks }) {
         setAvailabilityAttempt((attempt) => attempt + 1);
       }}><Icons.Refresh size={13} aria-hidden="true" /></button>}
       {hint && <p id={hintId} className={availability || limitExceeded ? 'tasks-bulk-hint' : 'sr-only'} role="status" title={hint}>{hint}</p>}
-      {result && <BulkNotice tone={result.type} text={result.text} onDismiss={() => setResult(null)} />}
+      {result && <BulkNotice trigger={button} tone={result.type} text={result.text} onDismiss={() => setResult(null)} />}
       {selection && <TaskActionDialog title="Seçili görevler hatırlatılsın mı?" icon={Icons.Mail} destructive
         onClose={close} restoreFocusRef={button} busy={busy} busyLabel="Hatırlatmalar gönderiliyor…"
         error={changed ? 'Görev seçimi değişti. Gönderim için güncel seçimi onaylayın.' : null}

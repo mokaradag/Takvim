@@ -11,6 +11,14 @@ const { DataTable } = await import('../src/components/DataTable.jsx');
 const { TasksView } = await import('../src/features/tasks/TasksView.jsx');
 const { TaskOrganizationFilterProvider } = await import('../src/features/tasks/TaskOrganizationFilterContext.jsx');
 
+test('kırk tablo sınırında yeni sıralama yeniden okunur ve depo büyümez', () => {
+  const stored = Array.from({ length: 40 }, (_, index) => 't' + index + '=b,a').join(';');
+  const orders = parseColumnOrders(writeColumnOrder(stored, 'liste', ['b', 'a'], ['a', 'b']));
+  assert.equal(orders.size, 40);
+  assert.deepEqual(orders.get('liste'), ['b', 'a']);
+  assert.equal(orders.has('t39'), true);
+});
+
 const INITIAL = TASK_COLUMNS.map(({ id }) => id);
 const GOREV_BASTA = `liste=${['task', 'proje', ...INITIAL.slice(2)].join()}`;
 const project = { id: 'proje', name: 'Kurumsal dönüşüm', accessLevel: 'FULL', tags: [] };
@@ -69,8 +77,8 @@ test('kaldırılan, sonradan eklenen ve kullanıcıya kapalı sütunlar açılı
 test('taşıma gizli sütunları yerinde bırakır ve değişmeyen sırayı yazmaz', () => {
   const order = ['a', 'gizli', 'b', 'c'];
   const visible = ['a', 'b', 'c'];
-  assert.deepEqual(moveColumn(order, 'c', 'a', visible), ['c', 'a', 'gizli', 'b']);
-  assert.deepEqual(moveColumn(order, 'a', null, visible), ['gizli', 'b', 'c', 'a']);
+  assert.deepEqual(moveColumn(order, 'c', 'a', visible), ['c', 'gizli', 'a', 'b']);
+  assert.deepEqual(moveColumn(order, 'a', null, visible), ['b', 'gizli', 'c', 'a']);
   assert.equal(moveColumn(order, 'a', 'b', visible), order, 'Görünen sıra değişmiyorsa sıra da değişmez.');
   assert.equal(moveColumn(order, 'yok', 'a', visible), order);
   assert.equal(stepTarget(visible, 'a', -1), undefined);
@@ -156,7 +164,7 @@ test('taşıma yöntemi tercihi yalnız denetimleri değiştirir, sıra her yön
   assert.ok(yalnizBaslik.querySelector('thead [data-movable]'));
   assert.equal(yalnizBaslik.querySelector('.column-menu-grip'), null);
   click(columnFilter('Proje', yalnizBaslik));
-  assert.ok(button('Sütunu sağa taşı', yalnizBaslik.querySelector('.col-filter-pop')), 'Sürüklemenin fare gerektirmeyen eşdeğeri kalır.');
+  assert.equal(yalnizBaslik.querySelector('.col-filter-pop .col-filter-move'), null);
   key('Escape');
 
   const yalnizMenu = mount(t, liste(), { stored, method: 'menu' });
@@ -186,7 +194,7 @@ function yerlestir(host) {
 }
 function isaretci(type, target, x, options = {}) {
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: 60, button: 0 });
-  Object.defineProperties(event, Object.fromEntries(Object.entries({ pointerId: 1, isPrimary: true, pointerType: 'mouse', ...options }).map(([name, value]) => [name, { value }])));
+  Object.defineProperties(event, Object.fromEntries(Object.entries({ pointerId: 1, isPrimary: true, pointerType: 'mouse', buttons: 1, ...options }).map(([name, value]) => [name, { value }])));
   act(() => target.dispatchEvent(event));
   return event;
 }
@@ -227,6 +235,14 @@ test('Escape, işaretçi iptali ve sökülen tablo sürüklemeyi iz bırakmadan 
   assert.equal(key('Escape', document.body).defaultPrevented, true);
   temiz();
   isaretci('pointerup', window, 20);
+  const clickAfterEscape = new MouseEvent('click', { bubbles: true, cancelable: true });
+  act(() => label.dispatchEvent(clickAfterEscape));
+  assert.equal(clickAfterEscape.defaultPrevented, true, 'İptal edilen sürükleme sıralamayı tetiklemez.');
+  temiz();
+  basla();
+  isaretci('pointercancel', window, 20, { pointerId: 2 });
+  assert.ok(document.querySelector('.column-ghost'));
+  isaretci('pointermove', window, 20, { buttons: 0 });
   temiz();
   basla();
   isaretci('pointercancel', window, 20);

@@ -70,6 +70,7 @@ function Curtain({ title, message, actions = null, terrain = true, leaving = fal
     <Stage
       className={`app-boot${leaving ? ' is-leaving' : ''}`}
       labelledBy={titleId}
+      inert={leaving ? '' : undefined}
       aria-hidden={leaving || undefined}
       backdrop={terrain ? <BootTerrain moving={!reduced && !actions} leaving={leaving} /> : null}
     >

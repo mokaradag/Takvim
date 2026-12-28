@@ -121,7 +121,16 @@ test('metindeki tablo ve şekil göndergesi ancak gösterdiği bileşen değişi
   assert.deepEqual(etkilenen(bolum('a', 'Metin', { one_cikan_tespit: 'Ayrıntı tablo 3 içindedir.' })), ['a']);
   assert.deepEqual(etkilenen(bolum('a', 'Metin', { bilesenler: [{ baslik: 'Tablo 2 özeti', kaynak: { tur: 'taslak' } }] })), ['a']);
   assert.deepEqual(etkilenen(bolum('a', '2 tablo, 3 şekil ve Tablo 2026 yılı.'), bolum('b', 'Altyapıtablo 2 anılmaz.')), [], 'sayı ve ek sözcük gönderge değildir');
-  assert.deepEqual(staleCaptionMentions([bolum('a', "Tablo 2'de.")], once, once), []);
+  const eski = numaralar(['a', 'b', 'c', 'd'], []);
+  const yeni = numaralar(['a', 'c', 'b', 'd'], []);
+  const kutu = { veri: { metin: 'Tablo 1–4' } };
+  const liste = { veri: { ogeler: [{ metin: 'Tablo 2' }] } };
+  const belge = { bolumler: [{ kimlik: 'k', bloklar: [kutu] }, { kimlik: 'l', bloklar: [liste] }] };
+  const ayri = bolum('ayri', 'Tablo');
+  ayri.bloklar.push(...bolum('x', '2').bloklar);
+  const bolumler = [ayri, bolum('k', ''), bolum('l', ''), bolum('m', 'Tablo 1-4'), bolum('n', 'Tablo 1 ve 4')];
+  assert.deepEqual(staleCaptionMentions(bolumler, eski, yeni, belge), ['k', 'l', 'm']);
+  assert.deepEqual(staleCaptionMentions(bolumler, eski, eski, belge), []);
 });
 
 test('istemci: yalnızca yeri değişen bölüm incelenmiş kalır; sıra değişikliği düzenleme sayılır', () => {

@@ -9,18 +9,21 @@ import { usePersonLookup } from '../../../components/PeopleDirectoryContext.jsx'
  * yanlış kişinin yüzü gösterilmez.
  */
 
-/** Bu kaynaklar yüklü rehberin dışındaki çalışanları da adlandırabilir; ad tek başına kişiyi belirlemez. */
-const OPEN_SOURCES = new Set(['people', 'activity', 'schedule-requests', 'assignment-requests']);
+// Yalnızca kişi boyutu belli olan kapalı ve eksiksiz kaynaklarda ad dizini kullanılabilir.
+const TASK_SOURCES = new Set(['task-list', 'task-detail', 'task-analytics']);
 
-/** Adlar kişiyi tek başına belirler mi? Türü bilinmeyen kaynak buna yetmez. */
-export const namesDecide = (sources) => sources.length > 0 && sources.every((source) => source?.kind && !OPEN_SOURCES.has(source.kind));
-
-/** `detail` adaşları ayıran bağlamdır: kişinin birimi ya da yalnızca sıra numarası. */
-export function findPerson(lookup, { name, detail = '' }, decisive) {
-  const person = detail || decisive ? lookup.byName(name) : null;
-  if (!person || !detail) return person;
+function findPerson(lookup, { name, detail }, sources, known) {
+  if (!sources.length) return null;
+  const entity = sources[0]?.entity;
+  const verified = known && entity?.type === 'person' && entity.id && entity.name === name
+    && sources.every(source => source?.entity?.type === 'person' && source.entity.id === entity.id);
+  const closed = sources.every(source => source?.complete && !source.partial && !source.truncated
+    && (source.kind === 'workload' || (known && TASK_SOURCES.has(source.kind))));
+  const person = verified ? lookup.byId(entity.id) : closed ? lookup.byName(name) : null;
+  if (!person || person.name !== name) return null;
+  if (!detail) return person;
   const { unit, department, directorate } = person.organization || {};
-  return detail.split(' / ').every((part) => [unit, department, directorate].includes(part)) ? person : null;
+  return detail.split(' / ').every(part => [unit, department, directorate].includes(part)) ? person : null;
 }
 
 const splitLabel = (label) => {
@@ -29,7 +32,7 @@ const splitLabel = (label) => {
 };
 
 /**
- * Grafik ve liste adlarının kişileri. Adların türü bilinmez: yalnızca rehberde bulunan ad kişidir. `known`, bütün
+ * Grafik ve liste adlarının kişileri. Adların türü bilinmez: kaynağın kişi boyutunu doğrulaması gerekir. `known`, bütün
  * adların kişi olduğunu söyler; kişisi bulunmayan ad baş harfleriyle kalır.
  *
  * @returns {Map<string, { person: object|null }|null>|null} ad → kişi; ad kişi değilse `null`. Hiç kişi yoksa `null`
@@ -37,9 +40,8 @@ const splitLabel = (label) => {
 export function useNamedPeople(labels, sources, known = false) {
   const lookup = usePersonLookup();
   return useMemo(() => {
-    const decisive = namesDecide(sources);
     const people = new Map(labels.map((label) => {
-      const person = findPerson(lookup, splitLabel(label), decisive);
+      const person = findPerson(lookup, splitLabel(label), sources, known);
       return [label, person || known ? { person } : null];
     }));
     return [...people.values()].some(Boolean) ? people : null;
@@ -49,20 +51,20 @@ export function useNamedPeople(labels, sources, known = false) {
 /** Görev kayıtlarından kurulan kanıt kartındaki kişi. */
 export function CardPerson({ label }) {
   const read = splitLabel(label);
-  return <Avatar name={read.name} person={findPerson(usePersonLookup(), read, true)} lookupPerson={false} size="sm" />;
+  return <Avatar name={read.name} lookupPerson={false} size="sm" />;
 }
 
 /** Virgülle ayrılmış adlar; rehberde bulunan kişiler fotoğraflarıyla. */
 export function PeopleNames({ text, sources }) {
   const labels = useMemo(() => text.split(', '), [text]);
-  const people = useNamedPeople(labels, sources);
+  const people = useNamedPeople(labels, sources, true);
   if (!people) return <span className="answer-people">{text}</span>;
   return (
     <span className="answer-people">
       {labels.map((label, index) => {
         const words = index < labels.length - 1 ? `${label}, ` : label;
         const found = people.get(label);
-        return <span key={index} className="answer-person">{found && <PersonMark name={found.person.name} found={found} />}{words}</span>;
+        return <span key={index} className="answer-person">{found && <PersonMark name={splitLabel(label).name} found={found} />}{words}</span>;
       })}
     </span>
   );

@@ -89,7 +89,7 @@ const STYLES = `
   header, main { padding-inline: clamp(24px, 7vw, 112px); }
   header { display: flex; align-items: center; gap: 10px; min-height: 84px; font-size: 15px; font-weight: 650; }
   header span { padding-left: 11px; border-left: 1px solid rgb(255 255 255 / 28%); }
-  main { align-content: safe center; padding-block: 24px; }
+  main { display: grid; align-content: safe center; padding-block: 24px; }
   main > div { max-width: 400px; }
   h1 { margin: 0; font-size: clamp(26px, 3vw, 36px); font-weight: 650; line-height: 1.2; letter-spacing: -.015em; text-wrap: balance; }
   p { margin: 18px 0 0; color: rgb(198 209 234); font-size: 16px; line-height: 1.6; }

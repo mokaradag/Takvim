@@ -109,7 +109,7 @@ Tablonun ana öğe olduğu sayfalar olağan yükseklikte `.content` öğesini do
 
 `position: sticky`, en yakın kaydırma kapsayıcısına göre çözümlenir; bu nedenle başlık satırı gerçekten kaydırılan öğenin içinde olmalıdır. Yükseklik kısıtı olmayan `overflow-x: auto` sarmalayıcısı yapışkan başlıkları sessizce bozar. Yapışkan başlık hücrelerinin opak arka plana da ihtiyacı vardır; aksi durumda yatay kaydırmada alttaki satırlar görünür.
 
-**Tek dikey kaydırma.** Her sayfada tek bir yüzey dikey kayar; belgenin kendisi kaymaz. Kaydıran yüzey `position: relative` taşır: taşımazsa içindeki mutlak öğeler (ekran okuyucu metni, gizli girdi) yüzeyin dışından konum alır, kırpılmaz ve belgeyi uzatarak ikinci bir kaydırma çubuğu doğurur. Çözüm sayfaya `overflow: hidden` vermek değildir. Kural bütün sayfa ve yerleşimlerde `node scripts/kurumsal-arayuz-kabul.mjs <çıktı> kaydirma` ile ölçülür.
+**Tek dikey kaydırma.** Her sayfada ana içerik tek bir yüzeyde dikey kayar. Rehber konu listesi, makaleden bağımsız gezilebilir. İki yüzey kardeştir ve belgenin kendisi kaymaz. Kaydıran yüzey `position: relative` taşır: taşımazsa içindeki mutlak öğeler (ekran okuyucu metni, gizli girdi) yüzeyin dışından konum alır, kırpılmaz ve belgeyi uzatarak ikinci bir kaydırma çubuğu doğurur. Çözüm sayfaya `overflow: hidden` vermek değildir. Kural bütün sayfa ve yerleşimlerde `node scripts/kurumsal-arayuz-kabul.mjs <çıktı> kaydirma` ile ölçülür.
 
 Raporlar ve Talepler ortak `.workspace-sticky` arka perdesini kullanır. Üst ve yan kapsama, `.content` öğesinin `--workspace-padding-top` ve `--workspace-padding-inline` değişkenlerini izler. Hesaplanan üst sınır bilinçli olarak 1px örtüştürülür; böylece tarayıcı yakınlaştırması/alt piksel yuvarlaması üst çubuğun altında ince bir çizgi açmaz. Alt kenar ayrıca 10px kaplar. Şeridin üstünde yalnızca 10px kapatmak, kaydırırken 24px içerik boşluğunun bir kısmını açık bırakır. Raporlar'ın sekmeleri ile süzgeçleri tek yapışkan şerittedir (`.report-bar`); dar ekranda şerit sarılır ve çalışma alanında okumaya yetecek yer bırakmıyorsa normal akışa döner.
 
@@ -319,6 +319,10 @@ Sayfa başlıkları düz `var(--text)` dolgusu ve altında kısa vurgu çizgisi 
 
 İki sözleşme de `test/module-binding-and-recurrence-editing.test.mjs` ile kapsanır.
 
+
+Gerçek Sistem'de son başarılı yüklemenin zamanı hesap menüsündedir. On beş dakika dolunca
+durum bölgesi verinin eskidiğini nazikçe duyurur. Bekleyen veya atlanan denemede hata gösterilmez.
+Yenileme başarısızlığı ayrı bir ileti ve yeniden deneme sunar. Başarı yaş uyarısını kaldırır.
 
 ## Açılış ekranı ve kurum logosu
 

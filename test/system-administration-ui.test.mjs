@@ -496,7 +496,7 @@ test('sekmeden ayrılınca süren bağlantı testinin isteği kesilir', async (t
       ok: true,
       generatedAt: '2026-09-12T10:00:00.000Z',
       integrations: [{
-        id: 'ai-provider', label: 'Yapay zekâ sağlayıcısı', kind: 'OpenAI uyumlu sektör içi uç', configured: true,
+        id: 'ai-provider', label: 'Yapay zekâ sağlayıcısı', kind: 'OpenAI uyumlu kurum içi uç', configured: true,
         state: HEALTH_STATES.UNKNOWN, message: 'Sağlayıcıya yakın zamanda erişilmedi.', testable: true, durationMs: null,
         lastSuccessAt: null, lastFailureAt: null, lastFailureCode: null
       }]

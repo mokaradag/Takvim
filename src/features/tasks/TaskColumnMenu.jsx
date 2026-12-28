@@ -1,5 +1,6 @@
 'use client';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { PopoversSuspended } from '../../hooks/useModalFocusTrap.js';
 import { stepTarget } from '../../components/columnOrder.js';
 import { Icons } from '../../components/icons';
 import { useDismissableMenu } from '../../hooks/useDismissableMenu.js';
@@ -13,23 +14,26 @@ function useRowDrag(order) {
     const { top, height } = row.getBoundingClientRect();
     return top + height / 2 < y;
   }).length;
-  const end = () => setDrag(null);
+  const suspended = useContext(PopoversSuspended);
+  useLayoutEffect(() => { if (suspended || !order.menu) setDrag(null); }, [suspended, order.menu]);
+  const end = (event) => { if (!event || event.pointerId === drag?.pointerId) setDrag(null); };
   const grip = (id) => ({
     onPointerDown(event) {
-      if (event.button !== 0) return;
+      if (suspended || drag || !event.isPrimary || event.button !== 0) return;
       event.preventDefault();
       event.currentTarget.setPointerCapture?.(event.pointerId);
-      setDrag({ id, index: order.ids.indexOf(id) });
+      setDrag({ id, pointerId: event.pointerId, index: order.ids.indexOf(id) });
     },
-    onPointerMove(event) { if (drag) setDrag({ id: drag.id, index: at(event.clientY) }); },
-    onPointerUp() {
-      if (drag) order.move(drag.id, order.ids[drag.index] ?? null);
+    onPointerMove(event) { if (drag?.pointerId === event.pointerId) setDrag({ ...drag, index: at(event.clientY) }); },
+    onPointerUp(event) {
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      if (list.current.closest('details').open) order.move(drag.id, order.ids[at(event.clientY)] ?? null);
       end();
     },
     onPointerCancel: end,
     onLostPointerCapture: end
   });
-  return { list, drag, grip };
+  return { list, drag, grip, end };
 }
 
 /** Listede hangi sütunların, hangi sırayla görüneceği. */
@@ -39,7 +43,7 @@ export function TaskColumnMenu({ compact, columns, hidden, onChange, filters = {
   const menuRef = useRef(null);
   const triggerRef = useRef(null);
   useDismissableMenu(menuRef, triggerRef);
-  const { list, drag, grip } = useRowDrag(order);
+  const { list, drag, grip, end } = useRowDrag(order);
   const listed = order.columns.filter((column) => order.menu || !column.required);
   // Bırakınca sıra değişmeyecekse çizgi çizilmez.
   const from = drag ? order.ids.indexOf(drag.id) : -1;
@@ -69,7 +73,9 @@ export function TaskColumnMenu({ compact, columns, hidden, onChange, filters = {
   };
 
   return (
-    <details className="column-menu" ref={menuRef}>
+    <details className="column-menu" ref={menuRef}
+      onKeyDownCapture={event => { if (event.key === 'Escape') end(); }}
+      onToggle={event => { if (!event.currentTarget.open) end(); }}>
       <summary ref={triggerRef} className="btn ghost sm">
         <Icons.Columns size={13} aria-hidden="true" /> Sütunlar
         {hiddenCount > 0 && <span className="muted">{hiddenCount} gizli</span>}

@@ -644,7 +644,7 @@ Bir satır, yerini alan yetenek doğrulanmadan kapanmaz.
 | Komut paletinin sonuçsuz ekranı ve düz listesi | Gruplu sonuçlar ve ayrı **Bilgin'e sor** satırı | 5 | YENİDEN TASARLANDI |
 | Denetleyici, akış çözücü, Markdown çözücü, kanıt sözleşmesi | — | 5 | KORUNDU |
 | Üst çubukta yenileme düğmesi ve `.data-refresh*` stilleri | Kendiliğinden yenileme; bayat ve hatalı durum bildirimi | 6 | KALDIRILDI |
-| Tablo üstündeki ayrı toplu işlem satırı, `.outlook-action-result` | Başlık satırındaki işlem çubuğu | 6 | BİRLEŞTİ |
+| Tablo üstündeki ayrı toplu işlem satırı | Başlık satırındaki işlem çubuğu | 6 | BİRLEŞTİ |
 | Listenin elle sıralanmış başlık ve gövde sütunları | Tek sütun tanımı | 6 | BİRLEŞTİ |
 | Görev penceresindeki **Yeni proje** düğmesi | Projeler sayfası | 6 | KALDIRILDI |
 | Ayrıntılı görünümde ikinci plan anahtarı | Sade / Ayrıntılı seçimi | 6 | BİRLEŞTİ |

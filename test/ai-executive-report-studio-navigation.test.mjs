@@ -8,6 +8,18 @@ import { studioGateway, withStudioStack, writerResponseFor } from './helpers/exe
 
 registerHooks({
   load(url, context, nextLoad) {
+    if (url.endsWith('/executive/studioClient.js')) {
+      const client = JSON.stringify(url + '?gercek');
+      return { format: 'module', shortCircuit: true, source: `
+        export * from ${client};
+        import { streamStudioGeneration as generate } from ${client};
+        export const gozlem = {};
+        export function streamStudioGeneration(config, options) {
+          gozlem.evre?.(options.onStage);
+          return generate(config, options);
+        }
+      ` };
+    }
     if (url.endsWith('/executive-report.css')) return { format: 'module', source: '', shortCircuit: true };
     return nextLoad(url, context);
   }
@@ -1646,6 +1658,10 @@ test('yeniden üretim yalnızca kendi evrelerini gösterir: hızlı iptal, yinel
     await approveStudioDraft({ draftId: current.kimlik, deps, body: { surum: reviewed.surum, incelemeSurumu: reviewed.incelemeSurumu, beyan: true } });
     const encoder = new TextEncoder();
     const runs = [];
+    const { gozlem } = await import('../src/features/ai/reports/executive/studioClient.js');
+    const events = [];
+    gozlem.evre = callback => events.push(callback);
+    t.after(() => { delete gozlem.evre; });
     const studio = studioClient(t, 'yeniden-uretim-evreleri', async (url, init = {}) => {
       if (url.endsWith('/options')) return Response.json(options);
       if (url.endsWith('/drafts') && init.method === 'POST') {
@@ -1681,7 +1697,7 @@ test('yeniden üretim yalnızca kendi evrelerini gösterir: hızlı iptal, yinel
     assert.deepEqual(stages(), { yapilandirma: 'tamamlandi', kanit: 'tamamlandi', plan: 'tamamlandi', yazim: 'basladi' });
     cancel();
     // İptalle aynı anda gelen son evre işlenmez.
-    await runs[0].stage('taslak', 'basladi').catch(() => {});
+    events[0]({ asama: 'taslak', durum: 'basladi' });
     await first;
     assert.equal(studio.stage(), 'duzenle');
     assert.deepEqual(done(), ['incele', 'olustur', 'yapilandir'], 'iptalden sonra gösterge korunan taslağa döner');
@@ -1692,7 +1708,7 @@ test('yeniden üretim yalnızca kendi evrelerini gösterir: hızlı iptal, yinel
       await setImmediate();
       assert.deepEqual(stages(), {}, `${index}. yineleme boş başlar`);
       assert.deepEqual(done(), ['yapilandir']);
-      await runs[0].stage('yazim', 'tamamlandi').catch(() => {});
+      events[0]({ asama: 'yazim', durum: 'tamamlandi' });
       assert.deepEqual(stages(), {}, 'ilk üretimin geç gelen evresi yeni göstergeye yazılmaz');
       await runs[index].stage('yapilandirma', 'basladi');
       assert.deepEqual(stages(), { yapilandirma: 'basladi' });

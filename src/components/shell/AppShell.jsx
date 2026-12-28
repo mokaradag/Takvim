@@ -399,11 +399,31 @@ export default function AppShell() {
   const [guidePanel, setGuidePanel] = useState(null);
   const guideLayout = resolveGuideLayout(t.guideLayout);
   const pageTopic = topicOfView(assistantPage ? 'bilgin' : view);
-  const besidePage = guideLayout === 'yanda' && dockable && view !== 'yardim' && !assistantPage && !taskDocked;
+  const bodyRef = useRef(null);
+  const [guideFits, setGuideFits] = useState(false);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body || guideLayout !== 'yanda') return undefined;
+    // Rehber 348 px yer kaplar. Sayfaya en az dar görünümün genişliği kalır.
+    const measure = () => setGuideFits(body.clientWidth >= 348 + 480);
+    measure();
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [guideLayout]);
+  const besidePage = guideLayout === 'yanda' && dockable && guideFits && view !== 'yardim' && !assistantPage && !taskDocked;
+  useEffect(() => {
+    if (guidePanel && guidePanel.view === view && (!dockable || !guideFits) && !stageOpen && !taskDocked && !assistantOpen) {
+      setGuideTarget(guidePanel);
+      setGuidePanel(null);
+      navigate('yardim');
+    }
+  }, [guidePanel, view, dockable, guideFits, stageOpen, taskDocked, assistantOpen, navigate]);
   const openGuide = (topic = null, part = null) => {
     if (!besidePage) { setGuideTarget(topic ? { topic, part } : null); navigate('yardim'); return; }
     setAssistantOpen(false);
-    setGuidePanel({ view, topic: topic ?? pageTopic?.id, part });
+    setGuidePanel(previous => ({ view, topic: topic ?? pageTopic?.id, part, revision: (previous?.revision ?? 0) + 1 }));
   };
   const openPage = (next) => (next === 'yardim' ? openGuide() : navigate(next));
   const guideShown = guidePanel && besidePage && !assistantOpen
@@ -772,7 +792,7 @@ export default function AppShell() {
               değişimi Sistem Yönetimi'ni yeniden bağlayıp açık sekmeyi, çekmeceyi
               ve süren isteği düşürürdü. */}
           {/* Bölünmüş görev penceresi içerikle yan yana durur. */}
-          <div className={`main-body${taskDocked ? ' is-split' : ''}`}>
+          <div ref={bodyRef} className={`main-body${taskDocked ? ' is-split' : ''}`}>
             {studioMounted && (
               <main key={EXECUTIVE_REPORT_VIEW} className={contentClassName(EXECUTIVE_REPORT_VIEW)} hidden={!studioView || Boolean(stage)}
                 inert={assistantPage ? '' : undefined} aria-hidden={assistantPage || undefined}>
@@ -805,14 +825,13 @@ export default function AppShell() {
             )}
             <div className="assistant-host" ref={setAssistantHost} />
             {!stage && guideShown && (
-              <GuidePanel
-                key={view}
+              <GuidePanel key={view + ':' + guideShown.id + ':' + guidePanel.revision}
                 topics={topics}
                 topic={guideShown}
                 part={guidePanel.view === view ? guidePanel.part : null}
                 actions={guideActions}
-                onTarget={({ topic, part }) => setGuidePanel({ view, topic, part })}
-                onAll={() => { setGuidePanel(null); setGuideTarget({ topic: guideShown.id, part: null }); navigate('yardim'); }}
+                onTarget={({ topic, part }) => setGuidePanel(previous => ({ view, topic, part, revision: (previous?.revision ?? 0) + 1 }))}
+                onAll={() => { setGuidePanel(null); setGuideTarget({ topic: guideShown.id, part: guidePanel.view === view ? guidePanel.part : null }); navigate('yardim'); }}
                 onClose={() => { setGuidePanel(null); requestAnimationFrame(() => pageHeading.current?.focus({ preventScroll: true })); }}
               />
             )}
@@ -843,6 +862,7 @@ export default function AppShell() {
           onNewTask={newTask.available ? newTask.open : null}
           onSetTheme={(theme) => setTweak('theme', theme)}
           screenActive={screen.active}
+          screenFocused={screen.focused}
           onToggleScreen={screen.active ? screen.exit : () => screen.enter()}
           onOpenAssistant={assistantEnabled && session?.dataMode === 'actual' ? openAssistant : null}
           tasks={tasks}

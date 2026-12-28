@@ -67,7 +67,7 @@ export function PeopleTable({ table, columns: definitions, frame, limit, openId,
         {rows.map((row) => (
           <tr key={row.person.id}>
             {columns.map((column) => (
-              <td key={column.key} data-align={column.align}>
+              <td key={column.key} data-column={column.key} data-align={column.align}>
                 {column.key === 'name'
                   ? <PersonButton row={row} note={row.person.employeeNo || row.person.id} open={openId === row.person.id} onOpen={onOpen} />
                   : column.key === 'peak' ? <LoadBars row={row} frame={frame} /> : CELLS[column.key](row)}

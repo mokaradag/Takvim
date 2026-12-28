@@ -189,7 +189,7 @@ export function AnswerSheet({ block, criteria = null, source = null, evidenceIds
 export function RankedList({ block, ratios, evidenceIds, bindings = null, start = 0 }) {
   const inline = inlineDrawer({ evidenceIds, bindings }, start);
   const labels = useMemo(() => block.items.map(([paragraph]) => inlineText(paragraph.children[0].children)), [block]);
-  const sources = useMemo(() => drawnSources(block.items[0][0], evidenceIds).map((id) => evidenceIds.get(id)), [block, evidenceIds]);
+  const sources = useMemo(() => block.items.flatMap(([item]) => drawnSources(item, evidenceIds).map(id => evidenceIds.get(id))), [block, evidenceIds]);
   const people = useNamedPeople(labels, sources);
   return (
     <ul className="assistant-md-list answer-ranks">

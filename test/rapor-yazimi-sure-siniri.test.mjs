@@ -86,6 +86,7 @@ function kur(t, fetchImpl, { env = {} } = {}) {
 
 test('yazar profilinin toplam süresi 15 dakikadır; üst sınır yalnızca yazar için genişler', () => {
   assert.equal(ROUTE.timeoutMs, 15 * MINUTE);
+  assert.equal(AI_DOCUMENT_STALL_MS, 240000);
   assert.ok(AI_DOCUMENT_STALL_MS < ROUTE.timeoutMs);
   assert.ok(AI_DOCUMENT_STALL_MS < 5 * MINUTE, 'duran yazım, fetch katmanının 5 dakikalık sessizlik sınırından önce sınıflandırılır');
   const denetle = (profile, timeoutMs) => validateModelRegistry({
@@ -108,6 +109,7 @@ test('dört dakikayı aşan ama süren yazım kesilmeden bütün belgeyle biter'
   await bosalt();
   assert.equal(akis.istekler.length, 1);
   assert.equal(akis.istekler[0].govde.stream, true);
+  assert.deepEqual(akis.istekler[0].govde.stream_options, { include_usage: true });
   assert.equal(akis.istekler[0].govde.temperature, 0.2);
   assert.equal(akis.istekler[0].govde.top_p, 0.9);
   assert.equal(akis.istekler[0].govde.max_tokens, 4000);
@@ -155,7 +157,7 @@ test('hiç yanıt başlatmayan sağlayıcı da aynı sınırda bırakılır', as
   let iptal = null;
   const { yaz, ilerlet, admission } = kur(t, (url, { signal }) => new Promise((resolve, reject) => {
     signal.addEventListener('abort', () => { iptal = signal.reason; reject(signal.reason); }, { once: true });
-  }));
+  }), { env: { MERGEN_ROTA_AI_PROVIDER_FIRST_EVENT_TIMEOUT_MS: '600000' } });
   const pending = yaz();
   await bosalt();
   await ilerlet(AI_DOCUMENT_STALL_MS);
@@ -245,4 +247,26 @@ test('sohbet profilinin tek yanıtı akış istemez ve kendi süresini korur', a
   });
   await yaz({ profile: 'chat.general', callerInput: true });
   assert.equal(istekler[0].stream, false);
+});
+
+test('tek JSON yanıtında parça geldikçe ilerleme süresi yenilenir', async (t) => {
+  const akis = saglayiciAkisi({ headers: { 'content-type': 'application/json' } });
+  const { yaz, ilerlet } = kur(t, akis.fetchImpl);
+  const pending = yaz();
+  await bosalt();
+  await ilerlet(180000);
+  await akis.yaz('{"choices":[');
+  await ilerlet(180000);
+  await akis.yaz('{"message":{"role":"assistant","content":"rapor"},"finish_reason":"stop"}]}');
+  await akis.bitir();
+  assert.equal((await pending).text, 'rapor');
+});
+
+test('akış metninde çok baytlı harfler sağlayıcı sınırını aşamaz', async () => {
+  const provider = createOpenAiCompatibleProvider({
+    maxResponseBytes: 32,
+    fetchImpl: async () => new Response(olay({ content: 'ğ'.repeat(17) }) + BITIS, { headers: { 'content-type': 'text/event-stream' } })
+  });
+  await assert.rejects(provider.chatCompletion({ model: ROUTE.model, messages: MESSAGES, onProgress() {} }),
+    error => error.details?.reason === 'STREAM_TEXT_TOO_LARGE');
 });

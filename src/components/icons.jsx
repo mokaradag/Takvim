@@ -127,7 +127,7 @@ export const Icons = {
   TextMedium: (p) => <Icon {...p} d='<path d="M4 6h16M4 12h16M4 18h9"/>' />,
   TextFull: (p) => <Icon {...p} d='<path d="M4 4.5h16M4 9.5h16M4 14.5h16M4 19.5h10"/>' />,
   List: (p) => <Icon {...p} d='<path d="M9 6h12M9 12h12M9 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01" stroke-width="3"/>' />,
-  ListNumbers: (p) => <Icon {...p} d='<path d="M10 6h11M10 12h11M10 18h11"/><path d="M4 4.5 5.4 4v5M3.6 14.4c.4-1.1 2.6-1 2.4.4-.1.9-1.6 1.7-2.4 2.7H6.2" stroke-width="1.5"/>' />,
+  ListNumbers: (p) => <Icon {...p} d='<path d="M10 6h11M10 12h11M10 18h11"/><path d="M4 4.5 5.4 4v4M3.6 10.4c.4-1.1 2.6-1 2.4.4-.1.9-1.6 1.7-2.4 2.7H6.2M3.6 16h2.6l-1.6 1.8c2.6-.3 2 3-1 2" stroke-width="1.5"/>' />,
   Compass: (p) => <Icon {...p} d='<circle cx="12" cy="12" r="9"/><polygon points="15.6 8.4 13.3 13.3 8.4 15.6 10.7 10.7 15.6 8.4"/>' />,
   Database: (p) => <Icon {...p} d='<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>' />,
   // İki karşılıklı yay 24×24 görünüm alanında (12,12) çevresinde geometrik

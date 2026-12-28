@@ -429,7 +429,7 @@ export const GUIDE_TOPICS = Object.freeze([
   }
 ].map(Object.freeze));
 
-const lower = (text) => String(text ?? '').toLocaleLowerCase('tr-TR');
+const lower = (text) => String(text ?? '').normalize('NFC').toLocaleLowerCase('tr-TR');
 export const plainText = (text) => String(text ?? '').replace(/\*\*|`/g, '');
 
 /** Bu oturumun görebileceği konular; yetki isteyen ya da kapalı sayfanın konusu yer almaz. */
@@ -447,7 +447,7 @@ export function searchGuide(topics, query) {
   if (!words.length) return topics.map((topic) => ({ topic, parts: topic.parts }));
   const matches = (...texts) => { const text = lower(plainText(texts.flat().join(' '))); return words.every((word) => text.includes(word)); };
   return topics.flatMap((topic) => {
-    if (matches(topic.title, topic.page ?? '')) return [{ topic, parts: topic.parts }];
+    if (matches(topic.title, topic.intro, topic.page ?? '')) return [{ topic, parts: topic.parts }];
     const parts = topic.parts.filter((part) => matches(topic.title, part.title, part.question, part.steps));
     if (parts.length) return [{ topic, parts }];
     return matches(topic.title, topic.intro, topic.notes ?? [], (topic.keys ?? []).map(([, text]) => text)) ? [{ topic, parts: [] }] : [];

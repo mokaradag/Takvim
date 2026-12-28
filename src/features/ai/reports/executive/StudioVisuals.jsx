@@ -291,7 +291,7 @@ export function ClaimIssueCard({ issue, total, readOnly, saved, onKeep, onEviden
  * üzerine gelinince açık kalır (etkileşimli), Esc ile kapanır ve kapatılan ifade için yeni etkileşime kadar açılmaz.
  * Klavye ile aynı bilgi ve kararlar bölüm başındaki işaret listesinden de verilebilir.
  */
-export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readOnly, saved, onKeep, onEvidence = null, controlRef = null, idPrefix = 'ers-issue-card' }) {
+export function ClaimIssueHover({ scopeRef, ownerRef, issues, total = issues.length, readOnly, saved, onKeep, onEvidence = null, controlRef = null, idPrefix = 'ers-issue-card' }) {
   const reducedMotion = useReducedMotion();
   const [state, setState] = useState(null);
   const [placement, setPlacement] = useState(null);
@@ -318,11 +318,18 @@ export function ClaimIssueHover({ scopeRef, issues, total = issues.length, readO
     cancelShow();
     const open = () => {
       pendingShow.current = null;
+      if (ownerRef) {
+        if (ownerRef.current !== setState) ownerRef.current?.(null);
+        ownerRef.current = setState;
+      }
       setState({ id, via, trigger, anchor });
     };
     if (delay <= 0) open();
     else pendingShow.current = { id, via, anchor, timer: setTimeout(open, delay) };
-  }, [cancelShow]);
+  }, [cancelShow, ownerRef]);
+  useEffect(() => () => {
+    if (ownerRef?.current === setState) ownerRef.current = null;
+  }, [ownerRef]);
   const hide = useCallback((delay = 0) => {
     cancelShow();
     clearTimeout(hideTimer.current);

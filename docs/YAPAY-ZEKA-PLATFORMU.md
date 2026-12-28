@@ -348,7 +348,12 @@ Yazım sunucu içinde akışla okunur ve belge tamamlanmadan istemciye verilmez.
 240 saniyeyi aşarsa çağrı `AI_TIMEOUT` / `PROVIDER_STALLED` ile kesilir; toplam süre bu denetimi uzatmaz.
 Yalnızca bu profil 900.000 ms'ye kadar değer alır, ötekilerin üst sınırı 600.000 ms'dir.
 **Dağıtımda harici kayıt kullanılıyorsa** o dosyadaki `report.writer.timeoutMs`
-değeri geçerlidir: 240000 yazan kayıt 900000 yapılmadan yeni sınır etkinleşmez.
+değeri geçerlidir. Önce eski dosyayı saklayın ve tüm süreçleri eski dosyayla yükseltin. Sonra
+`MERGEN_ROTA_AI_MODEL_REGISTRY_PATH` ile 900000 değerli kopyaya geçip süreçleri yeniden başlatın.
+Geri dönüşte **önce** eski dosyaya dönün, sonra eski uygulamayı başlatın. Yeni sürüm iki dosyayı da okur.
+Eski sürüm 240000 değerini okur, 900000 değerinde tüm kaydı reddeder. Karma sürümlerde eski dosyayı kullanın.
+Sohbetin ilerleme ayarları yazarın dört dakika sınırını uzatmaz. SSE canlı tutma satırları süreyi yenilemez.
+JSON yanıtında boşluk dışı veri taşıyan parçalar ilerlemedir. Kurum içi nitelendirme de aynı gözcüyü kullanır.
 Ürün sahibi 19.12.2026 tarihinde üretimde kullanımı onayladı. Canlı erişim ve kurumsal kabul bekliyor.
 Eski harici kayıtlardaki `report.writer.quality` doğrulanır ve devre dışı bırakılır. Bu satırı kaldırın.
 Dış kayıtta bir profil eksikse ağ geçidi `AI_CONFIGURATION_ERROR` ve `PROFILE_NOT_CONFIGURED` döndürür.

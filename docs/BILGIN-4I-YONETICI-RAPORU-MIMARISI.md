@@ -464,7 +464,8 @@ korur). Hangi modelin "en yetenekli" olduğu ölçülmeden söylenmez.
   kullanılmasını onayladı. Bu işletim kararı resmî 4I-B kabulünü tamamlamaz. İkinci modelle karşılaştırma
   gerekmez. Tek yazar mevcut güvenlik, olgu, editoryal kalite ve süre eşiklerine göre ölçülür.
 - Stüdyo oluşturma ve düzeltmede yalnız `report.writer` kullanır. Yazımın toplam süre sınırı 15 dakikadır;
-  240 saniye boyunca hiç içerik gelmezse çağrı takılmış sayılır ve kesilir. Yerel düzeltme 10 dakikayla sınırlıdır.
+  ilk ve sonraki anlamlı ilerleme için ayrı ayrı 240 saniye tanınır. Yerel düzeltmede sağlayıcı bütçesi 10 dakikadır.
+  Sıra, kimlik bilgisi ve yeniden doğrulama süreleri bu bütçeye eklenir.
   Çıktı üst sınırı 65.536 belirteçtir. Yönetici model seçmez. Sunucu Stüdyo durumunu, profil eşlemesini,
   kapsamı ve yetkiyi denetler. Açık bir kurulumda yetkili kanıtlar kurum içi uca gönderilebilir.
   Canlı bağlantı, p95 ve kurumsal nitelendirme henüz doğrulanmadı.

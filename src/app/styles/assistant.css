@@ -605,7 +605,10 @@
   color: var(--text-dim);
 }
 .rota-assistant-history-filter:hover { background: var(--bg-hover); }
-.rota-assistant-history-filter:focus-within { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.rota-assistant-history-filter:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
 .rota-assistant-history-filter > svg { flex: 0 0 auto; }
 .rota-assistant-history-filter > input { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; outline: none; }
 .rota-assistant-history-filter > input::placeholder { color: var(--text-dim); opacity: 1; }
@@ -1126,7 +1129,9 @@ h3.rota-assistant-user-text { font-size: 19px; font-weight: 650; line-height: 1.
   right: 14px;
   display: flex;
   flex-direction: column;
-  max-height: min(82%, calc(100% - 112px));
+  max-height: min(82%, max(28px, 100% - 112px));
+  overflow: hidden auto;
+  scrollbar-width: none;
   padding: 6px 2px;
   border: 0;
   border-radius: 6px;
@@ -3490,7 +3495,7 @@ body.high-contrast .ice-ref {
 
 /* Varlık koleksiyonu tablosu */
 .ice-table-wrap {
-  max-block-size: min(280px, 42dvh);
+  max-block-size: min(280px, calc(var(--app-viewport-h, 100vh) * .42));
   margin: 0 -16px 10px;
   border-block: 1px solid var(--border);
   overflow: auto;

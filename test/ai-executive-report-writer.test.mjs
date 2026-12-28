@@ -2671,7 +2671,8 @@ test('son yakınsama kök neden regresyonları: nitelendirme, kör bağlama, kan
     });
   });
   assert.equal(qual.summarizeRun(full48).sure_kapisi_gecerli, true, 'temperature: 0 geçerli kalmalıdır');
-  for (const timeout of [undefined, null, 0, -1, 999, 600001, '90000', 90000.5]) {
+  assert.equal(qual.summarizeRun(full48.map(row => ({ ...row, istek_suresi_ms: 900000 }))).sure_kapisi_gecerli, true);
+  for (const timeout of [undefined, null, 0, -1, 999, 900001, '90000', 90000.5]) {
     const summary = qual.summarizeRun(full48.map((row) => ({ ...row, istek_suresi_ms: timeout })));
     assert.equal(summary.gecerli, 48, 'Tarihsel satırlar okunabilmelidir.');
     assert.equal(summary.kimlik.nitelendirmeye_uygun, false);

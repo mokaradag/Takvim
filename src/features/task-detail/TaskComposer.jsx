@@ -345,7 +345,7 @@ export function TaskComposer({
             detailed={planDetailsOpen}
             layout={layout}
             fields={fields}
-            summaries={layout === 'akilli' ? planGroupSummaries(task, allWbs, { successorCount }) : null}
+            summaries={layout === 'akilli' ? planGroupSummaries(task, allWbs, { successorCount, generateSeries }) : null}
             openGroup={openGroup}
             onOpenGroup={changeGroup}
             title={(

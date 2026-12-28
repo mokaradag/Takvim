@@ -68,7 +68,7 @@ export function ReviewNarrative({ review, view, active = true, number = null, he
     </div>
     {active && (!comparing || sameHighlight) && issues.length > 0 && <ClaimIssueHover scopeRef={textRef} issues={issues} total={review.issues.length}
       readOnly={review.decisionsLocked} saved={!unsaved} onKeep={review.keepIssue} onEvidence={onEvidence}
-      controlRef={issueCardRef} idPrefix={`ers-issue-card-incele-${section.kimlik}`} />}
+      ownerRef={review.cardOwner} controlRef={issueCardRef} idPrefix={`ers-issue-card-incele-${section.kimlik}`} />}
   </>;
 }
 

@@ -87,7 +87,7 @@ export function useScreenView({ preference, openAtStart, ready, headingRef }) {
   useEffect(() => {
     if (!starting || !ready) return undefined;
     const start = (event) => {
-      if (event?.type === 'keydown' && (event.key === 'Escape' || /^F\d/.test(event.key) || event.ctrlKey || event.metaKey || event.altKey)) return;
+      if (event?.type === 'keydown' && (event.isComposing || event.repeat || event.key === 'Escape' || /^F\d/.test(event.key) || event.ctrlKey || event.metaKey || event.altKey)) return;
       // Sayfanın kendi ürettiği tıklama (dosya indirme gibi) kullanıcı eylemi sayılmaz; tarayıcı onu reddeder.
       if (event && navigator.userActivation?.isActive === false) return;
       openedAtStart = true;
@@ -98,12 +98,12 @@ export function useScreenView({ preference, openAtStart, ready, headingRef }) {
       start();
       return undefined;
     }
-    // Olay kabarcık evresinde dinlenir: tıklanan düğmenin kendi işi önce biter.
-    window.addEventListener('click', start);
-    window.addEventListener('keydown', start);
+    // İç denetim yayılımı durdursa da ilk kullanıcı etkinleştirmesini yakala.
+    window.addEventListener('click', start, true);
+    window.addEventListener('keydown', start, true);
     return () => {
-      window.removeEventListener('click', start);
-      window.removeEventListener('keydown', start);
+      window.removeEventListener('click', start, true);
+      window.removeEventListener('keydown', start, true);
     };
   }, [starting, ready, mode, enter]);
 

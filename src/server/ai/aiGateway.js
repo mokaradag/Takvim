@@ -24,7 +24,7 @@ import {
 } from './aiCredentialService.js';
 import {
   AI_DIRECTORY_PREFLIGHT_TIMEOUT_MS,
-  AI_DOCUMENT_STALL_MS,
+  createDocumentWatch,
   AI_VALIDATION_TIMEOUT_MS,
   abortableDelay,
   createAiDeadline,
@@ -499,11 +499,7 @@ export function createAiGateway({
         healthFailure: healthFailureFor(credential.source),
         invoke: async (attemptSignal) => {
           const attemptStartedAt = now();
-          const watch = document ? createProgressWatch({
-            firstEventMs: Math.max(config.providerProgress.firstEventMs, AI_DOCUMENT_STALL_MS),
-            idleMs: Math.max(config.providerProgress.idleMs, AI_DOCUMENT_STALL_MS),
-            parentSignal: attemptSignal
-          }) : null;
+          const watch = document ? createDocumentWatch(attemptSignal) : null;
           let completion;
           try {
             completion = await raceWithAbort(() => getProvider().chatCompletion({

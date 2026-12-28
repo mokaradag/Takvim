@@ -561,7 +561,7 @@ async function hazirla(context, s, url, hatalar) {
   await context.addInitScript(({ tweaks, kenar, sentetik }) => {
     localStorage.setItem('mergen_rota_data_mode_v1', sentetik ? 'actual' : 'demo');
     localStorage.setItem('mergen_rota_welcome_v3', '1');
-    localStorage.setItem('mergen_rota_tweaks_v1', JSON.stringify(tweaks));
+    if (!localStorage.getItem('mergen_rota_tweaks_v1')) localStorage.setItem('mergen_rota_tweaks_v1', JSON.stringify(tweaks));
     localStorage.setItem('mergen_rota_sidebar_v1', JSON.stringify({ pinned: kenar !== 'gecici', collapsed: kenar !== 'sabit' }));
   }, { tweaks, kenar: s.kenar, sentetik: Boolean(s.sentetik) });
   const page = await context.newPage();

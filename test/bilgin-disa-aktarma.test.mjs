@@ -139,7 +139,7 @@ test('sonucu sunucudan kontrol edilen yanıt belgeye tamamlanmış gibi girmez',
   click(button(TETIK, view.host));
   click(secenek('Word belgesi'));
   const body = metin(parcalar(new Uint8Array(await kayit.blob.arrayBuffer()))['word/document.xml']);
-  assert.ok(!body.includes(YARIM));
+  assert.ok(!body.includes(YARIM) && !body.includes('Süren soru'));
 });
 
 test('durdurulan ve bağlantısı kesilen yanıt belgeye yarım kaldığı yazılarak girer; süren yanıt uyarısı yoktur', async (t) => {
@@ -169,6 +169,7 @@ test('yazdırma açıkken gelen yanıt kopyayı değiştirmez; yeni kopya tamaml
   click(button(TETIK, view.host));
   click(secenek('PDF'));
   assert.equal(document.querySelectorAll('.conversation-print .rota-assistant-turn').length, 2);
+  assert.ok(document.querySelector('.conversation-print').textContent.includes(YARIM));
 });
 
 test('Word dosyası tarayıcıda hazırlanıp iner; hazırlanamazsa nedeni menüde görünür', async (t) => {

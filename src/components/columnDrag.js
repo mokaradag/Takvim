@@ -37,7 +37,14 @@ export function revealColumn(row, id) {
   const { scroller, left, right } = frameOf(row);
   if (!scroller) return;
   const rect = cell.getBoundingClientRect();
-  if (rect.left < left) scroller.scrollLeft -= (left - rect.left) / appZoom();
+  if (rect.left < left) {
+    scroller.scrollLeft -= (left - rect.left) / appZoom();
+    // Yapışkan Gantt bölmesinin sınırına takıldıysa doğal konumuna dön.
+    const remaining = cell.getBoundingClientRect().left - left;
+    if (remaining < -1 && row.closest('.gantt-table')) {
+      scroller.scrollLeft = Math.max(0, (rect.left - row.getBoundingClientRect().left) / appZoom());
+    }
+  }
   else if (rect.right > right) scroller.scrollLeft += Math.min(rect.right - right, rect.left - left) / appZoom();
 }
 
@@ -65,6 +72,7 @@ export function attachColumnDrag(row, actions) {
   const view = row.ownerDocument.defaultView;
   let session = null;
 
+  const onCancel = event => { if (event.pointerId === session?.pointerId) release(); };
   const release = () => {
     if (!session) return;
     clearTimeout(session.timer);
@@ -75,13 +83,17 @@ export function attachColumnDrag(row, actions) {
     row.ownerDocument.documentElement.removeAttribute('data-column-drag');
     view.removeEventListener('pointermove', onMove);
     view.removeEventListener('pointerup', onUp);
-    view.removeEventListener('pointercancel', release);
+    view.removeEventListener('pointercancel', onCancel);
     view.removeEventListener('blur', release);
     view.removeEventListener('keydown', onEscape, true);
     session = null;
   };
 
   const place = () => {
+    if (!session || session.cell.dataset.column !== session.id || session.cell.parentElement !== row || !row.isConnected || cellsOf(row).length < 2) {
+      release();
+      return;
+    }
     const { scroller, left, right, bottom } = frameOf(row);
     const zoom = appZoom();
     const { x, y, id } = session;
@@ -116,6 +128,8 @@ export function attachColumnDrag(row, actions) {
 
   function onMove(event) {
     if (event.pointerId !== session.pointerId) return;
+    if (event.pointerType === 'mouse' && !(event.buttons & 1)) { release(); return; }
+    if (session.cancelled) return;
     const distance = Math.hypot(event.clientX - session.startX, event.clientY - session.startY);
     session.x = event.clientX;
     session.y = event.clientY;
@@ -129,8 +143,9 @@ export function attachColumnDrag(row, actions) {
   function onUp(event) {
     if (event.pointerId !== session.pointerId) return;
     const { dragging, id } = session;
-    if (dragging) { cancelAnimationFrame(session.frame); session.x = event.clientX; place(); }
-    const { before } = session;
+    if (dragging && !session.cancelled) { cancelAnimationFrame(session.frame); session.x = event.clientX; place(); }
+    if (!session) return;
+    const before = session.cancelled ? undefined : session.before;
     release();
     if (!dragging) return;
     // Bırakma, altındaki başlığa basılmış sayılmaz.
@@ -144,18 +159,25 @@ export function attachColumnDrag(row, actions) {
     if (event.key !== 'Escape' || !session.dragging) return;
     event.preventDefault();
     event.stopPropagation();
-    release();
+    // Bırakmanın ürettiği tıklama da bu işleme aittir.
+    session.cancelled = true;
+    cancelAnimationFrame(session.frame);
+    session.line.remove();
+    session.ghost.remove();
+    session.cell.removeAttribute('data-moving');
+    row.ownerDocument.documentElement.removeAttribute('data-column-drag');
   }
 
   const onDown = (event) => {
     const cell = cellOf(row, event.target);
+    if (session?.pointerId === event.pointerId) release();
     if (session || !cell || !event.isPrimary || event.button !== 0 || event.target.closest('.col-th-filter') || cellsOf(row).length < 2) return;
     const touch = event.pointerType !== 'mouse';
     session = { id: cell.dataset.column, cell, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, touch, frame: 0 };
     if (touch) session.timer = setTimeout(begin, HOLD_MS);
     view.addEventListener('pointermove', onMove);
     view.addEventListener('pointerup', onUp);
-    view.addEventListener('pointercancel', release);
+    view.addEventListener('pointercancel', onCancel);
     view.addEventListener('blur', release);
     view.addEventListener('keydown', onEscape, true);
   };
@@ -168,6 +190,8 @@ export function attachColumnDrag(row, actions) {
     if (!direction || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const cell = cellOf(row, event.target);
     if (!cell) return;
+    const cells = cellsOf(row);
+    if (!cells[cells.indexOf(cell) + direction]) return;
     event.preventDefault();
     actions.step(cell.dataset.column, direction);
   };

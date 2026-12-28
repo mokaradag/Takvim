@@ -202,7 +202,7 @@ test('sayfa beklerken biriken yanıt durgunluk sayılmaz; veri yine gelmezse ba�
     call.init.signal.addEventListener('abort', () => push(null));
     return stream.response;
   });
-  const calistir = async (sonra) => {
+  const calistir = async (sonra, birikti = false) => {
     uyan.length = 0;
     stream = streamResponse([], { manual: true });
     const pending = streamAssistantTurnRequest({ turnId: TURN_ID, message: 'Soru', mode: 'standard', inactivityMs: 1000, progressMs: 90000 });
@@ -211,14 +211,15 @@ test('sayfa beklerken biriken yanıt durgunluk sayılmaz; veri yine gelmezse ba�
     await new Promise((resolve) => setImmediate(resolve));
     await new Promise((resolve) => setImmediate(resolve));
     saat += 60000;
+    if (birikti) stream.push(frame('done', { conversation, assistantMessage: { ...assistantMessage, length: 0 } }));
     uyan.findLast(({ sure, iptal }) => sure === 1000 && !iptal).geri();
     const bekleme = uyan.findLast(({ iptal }) => !iptal);
     assert.equal(bekleme.sure, 5000, 'geç uyanan gözcü bir kez kısa süre daha bekler');
     await sonra(bekleme);
     return pending;
   };
-  const biriken = await calistir(async () => stream.push(frame('done', { conversation, assistantMessage: { ...assistantMessage, length: 0 } })));
-  assert.notEqual(biriken.code, 'STREAM_STALLED');
+  const biriken = await calistir(async () => {}, true);
+  assert.equal(biriken.ok, true);
   const kopan = await calistir(async (bekleme) => { saat += 5000; bekleme.geri(); });
   assert.deepEqual([kopan.ok, kopan.code, kopan.reason], [false, 'STREAM_STALLED', 'NO_DATA']);
 });

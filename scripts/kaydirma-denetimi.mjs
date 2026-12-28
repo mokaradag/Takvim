@@ -79,7 +79,9 @@ export async function ayarlarSutunu(page) {
   await sekme('Düzen').click();
   const ilk = await konum();
   await govde.hover();
-  await page.mouse.wheel(0, 4000);
+  const mesafe = await govde.evaluate(el => el.scrollHeight - el.clientHeight);
+  assert.ok(mesafe > 0, 'Düzen bölümü kaydırılabilir olmalı.');
+  await page.mouse.wheel(0, mesafe + 1);
   await page.waitForFunction(() => { const el = document.querySelector('.settings-body'); return el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1; });
   assert.deepEqual(await konum(), ilk, 'Bölüm adları kaydırmayla yerinden oynamamalı.');
   assert.equal(await page.locator('.content').evaluate((el) => el.scrollTop), 0, 'Sayfanın kendisi kaymamalı.');

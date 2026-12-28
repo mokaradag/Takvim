@@ -270,7 +270,7 @@ yalnızca sayfayı ve ince bir şeridi bırakan odak görünümü ya da ikisi bi
 - Durum tarayıcının olayından okunur; `F11` ya da `Esc` ile çıkılınca düğmeler doğru kalır.
 - Tarayıcı izin vermezse sayfa değişmez, odak görünümü önerilir. Desteklemeyen tarayıcıda odak görünümü açılır.
 - Tarayıcılar tam ekranı kendiliğinden başlatmaz. **Açılışta tam ekran** ilk tıklamayı ya da tuşu bekler, her sayfa
-  yüklemesinde bir kez dener.
+  yüklemesinde bir kez dener. Yalnız odak görünümü seçiliyse veya tam ekran desteklenmiyorsa kabuk hazır olduğunda odak görünümü açılır.
 
 ## Kullanım Rehberi
 
@@ -680,6 +680,9 @@ grubunun söylediğini yinelemez ("14:32", "Çarşamba 14:32", "12 Kasım 14:32"
   bu tuşlar metnindir.
 - Bir soruya gitmek izlemeyi durdurur: süren yanıt okuru geri çekmez. Sağ alttaki ok en yeni iletiye döndürür.
 
+Tam sayfada geçmiş sütunu en az 880 px, kaynak sütunu en az 1000 px Bilgin alanında açılır.
+Dar yerde geçmiş başlıktan, kaynaklar yanıtın içinden açılır. Odak düzeni geçmişi başlıkta tutar.
+
 ### Yazma alanı
 
 Enter gönderir, Shift+Enter satır ekler. Bilgi kaynağı (Rota verisi, Genel sohbet), yalnız o ileti için geçerli **Notlar ve iletiler** onayı ve
@@ -696,7 +699,7 @@ Karakter sayacı sınıra yaklaşınca görünür. Taslak yer, tema ve sayfa de�
 - Yanıt beklenirken sunucunun bildirdiği evre ve uzayan beklemede geçen süre yazar. Yüzde, tahmini süre ve düşünme metni
   gösterilmez. **Adım izi** geride kalan adımları altında biriktirir; yanıt gelince adımlar künyede "3 adım, 12 sn" düğmesine
   toplanır. Birlikte okunan verilerin adımları okuma bitince yazılır. Adımlar kaydedilmez: geçmişten açılan yanıtta görünmez.
-- Tablo, sıralı liste, grafik ve kartlardaki kişiler fotoğraflarıyla görünür. Fotoğraf tarayıcıda yüklü yetkili rehberden bulunur.
+- Kişi olduğu doğrulanan tablo, sıralı liste ve grafik satırlarında fotoğraf gösterilebilir. Ad taşıyan kanıt kartları baş harf kullanır. Fotoğraf tarayıcıda yüklü yetkili rehberden bulunur.
   Kişi kesin değilse (adaş, rehberde olmayan, birimi uymayan, rehber dışını da adlandırabilen kaynak) kimsenin yüzü gösterilmez.
 - Yeni yanıt gelirken görünüm kendiliğinden sona iner. Okur yukarı yöneldiyse (tekerlek, dokunma, klavye) ya da konuşmadaki bir denetimi kullandıysa
   yerinde kalır; **En yeni iletiye dön** oku, sona dönmek ya da yeni soru izlemeyi sürdürür (`useConversationFollow`).

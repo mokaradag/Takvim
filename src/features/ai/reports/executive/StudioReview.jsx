@@ -73,7 +73,11 @@ function SideBySideReview({ review, active }) {
       </div>
     </aside>
     <ReviewBar review={review} onIssue={(id) => {
-      if (id) { select(id); setTab('kanit'); return; }
+      if (id) {
+        flushSync(() => { select(id); setTab('kanit'); });
+        revealControl(canvasRef.current?.querySelector('.ers-claim-issue.is-acik button:not(:disabled)') ?? headingRef.current);
+        return;
+      }
       flushSync(() => setTab('rapor'));
       revealControl(tabsRef.current);
     }}>
@@ -89,14 +93,17 @@ function DocumentReview({ review, active }) {
   const { draft } = review;
   const canvasRef = useRef(null);
   const reducedMotion = useReducedMotion();
+  const [current, setCurrent] = useState(null);
+  const cardOwner = useRef(null);
   const go = (id) => {
+    setCurrent(id);
     const heading = canvasRef.current?.querySelector(`[id="${TITLE_ID}-${id}"]`);
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView?.({ block: 'start', behavior: reducedMotion ? 'instant' : 'smooth' });
   };
   const waiting = review.reviewable.find((section) => !review.isReviewed(section.kimlik));
   return <div className="ers-frame ers-review is-belge">
-    <ReviewOutline review={review} onSelect={go} />
+    <ReviewOutline review={review} current={current} onSelect={go} />
     <div className="ers-canvas" ref={canvasRef}>
       <ReviewAnnouncement review={review} />
       <article className="ers-document" aria-label="İncelenen rapor">
@@ -108,7 +115,7 @@ function DocumentReview({ review, active }) {
             if (!view) return null;
             const headingId = `${TITLE_ID}-${section.kimlik}`;
             return <section key={section.kimlik} className={`ers-review-part${view.reviewed ? ' is-reviewed' : ''}`} aria-labelledby={headingId}>
-              <ReviewSection review={review} view={view} active={active} number={view.number} headingId={headingId} action={<ReviewToggle review={review} view={view} onToggle={async () => {
+              <ReviewSection review={{ ...review, cardOwner }} view={view} active={active} number={view.number} headingId={headingId} action={<ReviewToggle review={review} view={view} onToggle={async () => {
                 if (await review.toggle(view)) review.setAnnouncement(review.waiting > 1 ? `${view.meta.baslik} incelendi.` : 'Bütün bölümler incelendi.');
               }} />} />
             </section>;

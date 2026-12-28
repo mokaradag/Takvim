@@ -12,6 +12,7 @@ const statusLabel = (status) => TASK_STATUS_FILTER_OPTIONS.find((option) => opti
 
 const wbsLabel = (wbs, wbsId) => {
   const node = wbs.find((item) => item.id === wbsId);
+  if (wbsId && !node) return 'İş paketine erişilemiyor';
   return node && node.parentId != null ? [node.code, node.name].filter(Boolean).join(' ') : null;
 };
 
@@ -40,7 +41,7 @@ export function planDetailsSummary(task = {}, wbs = [], { status = false, succes
 }
 
 /** Yeni görev penceresinde kapalı duran her bölümün tek satırlık özeti (bkz. composerLayout.js). */
-export function planGroupSummaries(task = {}, wbs = [], { successorCount = 0 } = {}) {
+export function planGroupSummaries(task = {}, wbs = [], { successorCount = 0, generateSeries = false } = {}) {
   const milestone = Boolean(task.milestone || task.isMilestone);
   const rule = normalizeRecurrenceRule(task.recurrence);
   const predecessorCount = (task.deps || []).length;
@@ -48,7 +49,7 @@ export function planGroupSummaries(task = {}, wbs = [], { successorCount = 0 } =
     dates: dateRange(task.plannedStart, task.plannedFinish),
     state: [statusLabel(task.status || 'todo'), milestone ? 'Kilometre taşı' : `%${task.progress || 0}`].filter(Boolean).join(', '),
     wbs: wbsLabel(wbs, task.wbsId) || 'Kök düzey',
-    recurrence: rule ? describeRecurrenceRule(rule) : 'Yok',
+    recurrence: rule ? [describeRecurrenceRule(rule), generateSeries && 'Tekrarlar hazırlanmış'].filter(Boolean).join(' · ') : 'Yok',
     relations: [predecessorCount && `${predecessorCount} öncül`, successorCount && `${successorCount} ardıl`].filter(Boolean).join(', ') || 'Yok'
   };
 }

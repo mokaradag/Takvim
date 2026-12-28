@@ -100,7 +100,7 @@ const NUMBER_BOUNDS = Object.freeze({
   timeoutMs: [1000, 600000]
 });
 /** Yönetici raporu tek çağrıda bütün belgeyi yazar; toplam süresi öteki profillerden uzun olabilir. */
-const REPORT_WRITER_TIMEOUT_BOUNDS = Object.freeze([1000, 900000]);
+export const REPORT_WRITER_TIMEOUT_BOUNDS = Object.freeze([1000, 900000]);
 
 export const AI_PROFILE_RESOLUTION_FAILURES = Object.freeze({
   UNKNOWN_PROFILE: 'UNKNOWN_PROFILE',

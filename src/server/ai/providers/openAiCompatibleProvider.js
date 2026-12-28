@@ -130,7 +130,7 @@ async function discardBody(response) {
   }
 }
 
-async function readBoundedJson(response, maxBytes, signal) {
+async function readBoundedJson(response, maxBytes, signal, onProgress = null) {
   const declared = Number(response.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) {
     await discardBody(response);
@@ -149,6 +149,8 @@ async function readBoundedJson(response, maxBytes, signal) {
         await reader.cancel().catch(() => {});
         throw invalidResponse('RESPONSE_TOO_LARGE');
       }
+      if (!value.byteLength) continue;
+      if (onProgress && value.some(byte => byte > 32)) onProgress();
       chunks.push(value);
     }
   } catch (error) {
@@ -405,8 +407,15 @@ function wireTools(tools) {
 export function createOpenAiCompatibleProvider({
   fetchImpl = null,
   maxResponseBytes = MAX_RESPONSE_BYTES,
-  streamLimits = AI_STREAM_LIMITS
+  streamLimits: overrides = {}
 } = {}) {
+  const streamLimits = { ...AI_STREAM_LIMITS, ...overrides };
+  const documentLimits = {
+    ...streamLimits,
+    maxTextChars: Math.min(maxResponseBytes, DOCUMENT_STREAM_LIMITS.maxTextChars, overrides.maxTextChars ?? Infinity),
+    maxTextBytes: Math.min(maxResponseBytes, overrides.maxTextBytes ?? Infinity),
+    maxStreamBytes: Math.min(maxResponseBytes * 64, DOCUMENT_STREAM_LIMITS.maxStreamBytes, overrides.maxStreamBytes ?? Infinity)
+  };
   async function send(url, init, signal) {
     try {
       // Yönlendirme izlenmez: anahtar başka bir adrese taşınmamalıdır.
@@ -431,20 +440,20 @@ export function createOpenAiCompatibleProvider({
       const response = await send(`${baseUrl}/chat/completions`, {
         method: 'POST',
         headers: requestHeaders(apiKey, { json: true, ...(stream ? { accept: 'text/event-stream' } : {}) }),
-        body: JSON.stringify({ model, messages, stream, ...(maxOutputTokens ? { max_tokens: maxOutputTokens } : {}), ...samplingFields })
+        body: JSON.stringify({ model, messages, stream, ...(stream ? { stream_options: { include_usage: true } } : {}), ...(maxOutputTokens ? { max_tokens: maxOutputTokens } : {}), ...samplingFields })
       }, signal);
       if (!response.ok) {
         await discardBody(response);
         throw classifyProviderStatus(response.status, response.headers.get('retry-after'));
       }
       const type = mediaType(response);
-      if (!stream || type === 'application/json') return parseChatCompletion(await readBoundedJson(response, maxResponseBytes, signal), { strictDocument });
+      if (!stream || type === 'application/json') return parseChatCompletion(await readBoundedJson(response, maxResponseBytes, signal, onProgress), { strictDocument });
       if (type !== 'text/event-stream') {
         await discardBody(response);
         throw invalidResponse('STREAM_CONTENT_TYPE');
       }
       return collectCompletion(readChatCompletionStream(response.body, {
-        signal, limits: { ...streamLimits, ...DOCUMENT_STREAM_LIMITS }, strictDocument
+        signal, limits: documentLimits, strictDocument
       }), onProgress, strictDocument);
     },
 

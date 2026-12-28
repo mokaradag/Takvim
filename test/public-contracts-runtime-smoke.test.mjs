@@ -252,7 +252,7 @@ test("uygulama kökü sağlayıcı veri sınırı kabuk ve kayıt durumunu birle
   assert.match(source, /<AppStateProvider\b/);
   assert.match(source, /<AppDataBoundary>/);
   assert.match(source, /<AppShell\s*\/>/);
-  assert.match(source, /<PersistenceStatus\s*\/>/);
+  assert.match(source, /<PersistenceStatus actual=\{dataMode === DATA_MODES\.ACTUAL\}\s*\/>/);
 });
 
 /**

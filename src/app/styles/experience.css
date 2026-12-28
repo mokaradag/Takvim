@@ -376,9 +376,9 @@ body.high-contrast.theme-dark .ai-access-card {
   cursor: pointer;
 }
 
-.guide-topics button:hover { background: var(--enterprise-hover); }
+.guide-topics button:hover { background: var(--bg-hover); }
 
-.guide-topics button[aria-current] {
+.guide-topics [aria-current] {
   background: color-mix(in oklab, var(--selection-ink) 9%, transparent);
   color: var(--selection-ink);
   font-weight: 650;

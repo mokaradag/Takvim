@@ -19,6 +19,10 @@ export const AI_VALIDATION_TIMEOUT_MS = 15000;
  */
 export const AI_DOCUMENT_STALL_MS = 240000;
 
+export function createDocumentWatch(parentSignal) {
+  return createProgressWatch({ firstEventMs: AI_DOCUMENT_STALL_MS, idleMs: AI_DOCUMENT_STALL_MS, parentSignal });
+}
+
 /**
  * Ağ geçidi çağrısının uçtan uca üst süresi: rehber denetimi + sıra + rotanın
  * süre sınırı. Yineleme beklemesi rotanın süre sınırının içindedir. Çağrıyı

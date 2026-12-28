@@ -301,12 +301,29 @@
 }
 .outlook-action-pop button:hover:not(:disabled) { background: var(--accent-soft); }
 .outlook-action-pop button:disabled { opacity: .55; }
+
+.outlook-action-result {
+  max-width: 280px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.outlook-action-result.success { color: var(--status-done-ink); }
+.outlook-action-result.warning { color: var(--c-amber); }
+.outlook-action-result.error { color: var(--status-overdue-ink); }
+
 .tasks-bulk-bar,
 .task-action-dialog { --task-danger-text: color-mix(in oklab, var(--status-overdue) 68%, var(--text)); }
-/* Toplu işlem çubuğu. Yeri tercihtir; içeriği ve yüksekliği her yerde aynıdır. */
+
+/* Toplu işlem çubuğu. Yerleşim tercihine göre satır sayısı değişebilir. */
 .tasks-bulk-bar {
   --bulk-height: 40px;
+
   display: flex;
+  flex-wrap: wrap;
+  max-height: max(80px, calc(var(--app-viewport-h, 100vh) * .4));
+  overflow: auto;
   align-items: center;
   gap: 2px;
   min-width: 0;
@@ -316,8 +333,18 @@
 }
 .tasks-bulk-bar > *, .outlook-bulk-action > * { flex: none; }
 .outlook-bulk-action { display: contents; }
-.tasks-bulk-bar .icon-btn { width: 30px; height: 30px; }
-.tasks-bulk-bar .btn.ghost { min-height: 30px; border-color: transparent; background: none; color: var(--text); font-size: 12.5px; white-space: nowrap; }
+.tasks-bulk-bar .icon-btn {
+  width: 30px;
+  height: 30px;
+}
+.tasks-bulk-bar .btn.ghost {
+  min-height: 30px;
+  border-color: transparent;
+  background: none;
+  color: var(--text);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
 .tasks-bulk-bar :is(.btn.ghost, .icon-btn):hover:not(:disabled) { border-color: transparent; background: color-mix(in oklab, var(--text) 8%, transparent); }
 .tasks-bulk-bar .btn.ghost.task-delete-action { color: var(--task-danger-text); }
 .tasks-bulk-count { margin-right: 10px; font-size: 13px; font-weight: 620; white-space: nowrap; }
@@ -336,15 +363,15 @@
 }
 .tasks-bulk-bar > .tasks-bulk-hint { flex: 1 1 0; }
 .tasks-bulk-bar[data-placement="alt"] > .tasks-bulk-hint { flex: 0 1 auto; }
-/* İşlemin sonucu her uzunlukta okunur ve satırları itmez. */
-.tasks-bulk-notice {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 10px;
+/* Sonuçların her biri ayrı satırda yer alır. */
+.tasks-bulk-bar .tasks-bulk-notice {
+  order: 2;
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  max-width: min(460px, calc(100% - 20px));
   padding: 8px 6px 8px 12px;
   border: 1px solid var(--border-strong);
   border-radius: var(--r-md);
@@ -357,7 +384,6 @@
 .tasks-bulk-bar .tasks-bulk-notice .icon-btn { width: 24px; height: 24px; }
 .tasks-bulk-notice.is-success { color: color-mix(in oklab, var(--status-done) 58%, var(--text)); }
 .tasks-bulk-notice:is(.is-warning, .is-error) { color: color-mix(in oklab, var(--status-overdue) 62%, var(--text)); }
-.tasks-bulk-bar[data-placement="alt"] .tasks-bulk-notice { top: auto; bottom: calc(100% + 8px); }
 .tasks-bulk-result { display: inline-flex; align-items: center; gap: 5px; margin-right: 12px; color: color-mix(in oklab, var(--status-done) 58%, var(--text)); vertical-align: middle; }
 
 /* Başlık satırında: seçim kutusunun sağında, başlığın tam üstünde. */
@@ -370,12 +396,15 @@
 }
 .tasks-bulk-bar[data-placement="baslik"],
 .tasks-table-card[data-covered] th.tasks-select-col { background: color-mix(in oklab, var(--accent) 9%, var(--bg-elev)); }
-/* Süzgeç satırında: süzgeçler yerini korur, çubuk üstlerine oturur. */
-.tasks-quick-row { position: relative; }
-.tasks-page[data-selecting="suzgec"] .tasks-quick-row > :not(.tasks-bulk-bar) { visibility: hidden; }
-.tasks-bulk-bar[data-placement="suzgec"] { position: absolute; z-index: 2; inset: 50% 0 auto; border-radius: var(--r-md); translate: 0 -50%; }
+/* Süzgeç satırının yüksekliğini görünür denetimler belirler. */
+.tasks-page[data-selecting="suzgec"] .tasks-quick-row > :not(.tasks-bulk-bar) { display: none; }
+.tasks-bulk-bar[data-placement="suzgec"] {
+  flex: 1;
+  border-radius: var(--r-md);
+}
+
 /* Altta: sayfanın üstünde yüzer; son satır altından kaydırılabilir. */
-.tasks-page { position: relative; }
+.tasks-page { position: relative; container: gorev-alani / inline-size; }
 .tasks-bulk-bar[data-placement="alt"] {
   position: absolute;
   z-index: calc(var(--z-sticky) + 3);
@@ -391,7 +420,7 @@
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
 }
-.tasks-page[data-selecting="alt"] .tasks-table-scroll { padding-bottom: 64px; }
+.tasks-page[data-selecting="alt"] .tasks-table-scroll { padding-bottom: calc(var(--bulk-size, 46px) + 48px); }
 
 /* Yer daralınca önce gerekçe alt satıra iner, sonra adlar düğmenin ipucunda ve
    erişilebilir adında kalır. */
@@ -404,18 +433,10 @@
   .tasks-bulk-bar .btn.ghost { width: 30px; padding: 0; }
   .tasks-bulk-bar .btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
-/* Gerekçe satırı ilk görevi örtmez: başlık onunla birlikte uzar. */
-@container gorevler-tablosu (max-width: 734px) {
-  .tasks-table-card[data-covered]:has(.tasks-bulk-hint) .tasks-table thead th { height: 64px; }
-  .tasks-table-card[data-covered]:has(.tasks-bulk-hint) th.tasks-select-col { padding-top: 11px; vertical-align: top; }
-  .tasks-bulk-bar[data-placement="baslik"] { gap: 0; padding-right: 0; }
-  .tasks-bulk-bar[data-placement="baslik"]:has(.tasks-bulk-hint) { align-content: flex-start; min-height: 64px; }
-}
-@container gorevler-tablosu (max-width: 520px) {
-  .tasks-table-card[data-covered]:has(.tasks-bulk-hint) .tasks-table thead th { height: 78px; }
-  .tasks-bulk-bar[data-placement="baslik"]:has(.tasks-bulk-hint) { min-height: 78px; }
-}
-@media (max-width: 760px) {
+/* Başlığın gerçek yüksekliği yazı ölçeği ve uyarı sayısıyla değişir. */
+.tasks-table-card[data-covered] .tasks-table thead th { height: var(--bulk-size, 41px); }
+
+@container gorev-alani (max-width: 760px) {
   .tasks-bulk-bar[data-placement="alt"] { flex-wrap: wrap; gap: 0; }
   .tasks-bulk-bar[data-placement="alt"] .tasks-bulk-count { margin-right: 4px; }
   .tasks-bulk-bar[data-placement="alt"] > .tasks-bulk-hint { flex-basis: 100%; }

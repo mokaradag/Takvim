@@ -1350,6 +1350,7 @@ th[data-align="number"] .col-th { flex-direction: row-reverse; }
 
 .col-filter-sort {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 6px 12px;
 }

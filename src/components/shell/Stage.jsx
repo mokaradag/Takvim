@@ -52,7 +52,7 @@ export function Stage({
       {backdrop}
       <header className="stage-head">
         <span className="stage-brand"><AppLogo size={26} /> MERGEN Rota</span>
-        {fullscreen && <ScreenExitButton onExit={leaveBrowserFullscreen} />}
+        {fullscreen && !rest['aria-hidden'] && <ScreenExitButton onExit={leaveBrowserFullscreen} />}
         <CompanyLogo className="stage-company-logo" {...companyLogo} />
       </header>
       <main className="stage-main" aria-labelledby={labelledBy}>{children}</main>
