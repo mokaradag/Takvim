@@ -33,7 +33,11 @@ const MEASURES = Object.freeze({
 const COLUMN_FIELDS = Object.freeze({ overdueDays: 'late', lead: 'people', status: 'status', priority: 'priority' });
 // Ortak renk ve eksen ölçeği yalnız sözlükten birimi doğrulanabilen sayımlarda kullanılır.
 const TASK_COUNTS = [...Object.keys(MEASURES), 'tasks', 'taskCount', 'directTasks', 'subtreeTasks', 'subtreeOpen', 'subtreeOverdue',
-  'dueToday', 'dueNext7Days', 'openWithoutTargetFinish', 'tasksWithPlannedHours', 'completedTasks', 'createdTasks', 'deletedTasks', 'updatedTasks', 'reopenedTasks'];
+  'dueToday', 'dueNext7Days', 'openWithoutTargetFinish', 'doneWithoutActualFinish', 'milestonesOpen', 'undatedDone',
+  'unassignedOpenTasks', 'unrepresentedOpenTasks', 'cleanOpenTaskCount', 'tasksWithPlannedHours', 'tasksWithValue', 'tasksWithoutValue',
+  'tasksWithPredecessor', 'tasksWithSuccessor', 'tasksWithoutAnyDependency', 'snapshotTasks', 'compared', 'finishSlipped', 'finishEarlier',
+  'finishUnchanged', 'missingDates', 'removedSinceBaseline', 'addedSinceBaseline', 'startSlipped', 'missingTasks',
+  'completedTasks', 'createdTasks', 'deletedTasks', 'updatedTasks', 'reopenedTasks'];
 const EVENT_COUNTS = ['events', 'activityEventCount', 'completionEvents', 'creationEvents'];
 const PERCENT_FIELDS = Object.freeze(['progressPercent', 'completionRatePercent']);
 
@@ -180,7 +184,8 @@ function measureForms(table, column) {
 
 /** İki ya da üç sayının aynı satırlardaki karşılaştırması. */
 function matrixForms(table, counts) {
-  const tasks = counts.filter(({ label }) => namedKey(FACT_LABELS, label, TASK_COUNTS) || (table.rowKind === 'project' && FACT_LABELS.total.includes(label)));
+  const contextual = { project: 'total', group: 'count' }[table.rowKind];
+  const tasks = counts.filter(({ label }) => namedKey(FACT_LABELS, label, TASK_COUNTS) || FACT_LABELS[contextual]?.includes(label));
   const comparable = tasks.length > 1 ? tasks : counts.filter(({ label }) => namedKey(FACT_LABELS, label, EVENT_COUNTS));
   if (comparable.length < 2) return [];
   const fields = (columns) => ({

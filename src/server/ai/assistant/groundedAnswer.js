@@ -25,7 +25,7 @@ import { bindRequestEntities, clarificationEvidenceIds, declarationHints, parseR
 import { searchText } from '../tools/rota/taskFacts.js';
 import { parseToolArguments } from '../tools/toolArguments.js';
 import { createCallIds, planShapeHints, prepareExecutionSet, rejectionFor, planningTools, unpackTypedPlan } from '../tools/executionSet.js';
-import { canonicalFacets, selectorsOf, completeRequest, derivedReads, orderedReadKey, readKey, requestBoundCall, requestRowOrder, requestTextFields, declaredFacets, requestDimensions, requestScopeForTool } from '../tools/requestPopulation.js';
+import { canonicalFacets, resolutionProject, selectorsOf, completeRequest, derivedReads, orderedReadKey, readKey, requestBoundCall, requestRowOrder, requestTextFields, declaredFacets, requestDimensions, requestScopeForTool } from '../tools/requestPopulation.js';
 import { parseTurnLanguage, parseTurnRequest, parseTurnRoute, TURN_ROUTES } from '../../../domain/ai/evidenceIntent.js';
 import { CLARIFICATION_LIMITS, clarificationReference } from '../../../domain/ai/clarification.js';
 import { renderClarification } from '../../../domain/ai/evidenceNarrative.js';
@@ -1611,7 +1611,8 @@ function startTurn({ messages, catalog, context, limits, allowedTextFields, clar
     for (const row of rows) {
       if (!referents.includes(row?.taskId) || !row.title) continue;
       const name = searchText(row.title);
-      labels.set(name, labels.has(name) && labels.get(name) !== row.taskId ? null : row.taskId);
+      if (!labels.has(name)) labels.set(name, []);
+      labels.get(name).push({ taskId: row.taskId, projectId: row.project?.projectId });
     }
   }
   const storedAnalysis = normalizeAnalysisContext(previousAnalysis);
@@ -2934,11 +2935,18 @@ function derivedCalls(turn, request) {
 function conflictingTaskLabel(turn) {
   const { previousLabels, request } = turn;
   if (!previousLabels.size || !request?.entities.some(entity => entity.type === 'task' && entity.text)) return false;
-  const entities = bindRequestEntities(request, turn.ledger.requestEntries(), turn.containment.boundSelection());
+  const entries = turn.ledger.requestEntries();
+  const entities = bindRequestEntities(request, entries, turn.containment.boundSelection());
   return entities.some(entity => {
     if (entity.type !== 'task' || !entity.query || !entity.bound) return false;
     const name = searchText(entity.query);
-    return previousLabels.has(name) && previousLabels.get(name) !== entity.bound;
+    const owners = previousLabels.get(name);
+    if (!owners) return false;
+    // Yalnız aynı adın seçilen projedeki tek kesin çözümü başka projenin etiketinden bağımsızdır.
+    const project = resolutionProject(request, entities, entity)?.bound;
+    const scoped = project && entries.some(({ tool, args, payload }) => tool === 'rota_task_search' && args?.projectId === project
+      && searchText(args.text) === name && payload?.data?.titleResolution === 'unique' && payload.data.resolvedTask?.taskId === entity.bound);
+    return owners.some(owner => owner.taskId !== entity.bound && (!scoped || !owner.projectId || owner.projectId === project));
   });
 }
 

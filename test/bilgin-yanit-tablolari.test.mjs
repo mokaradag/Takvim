@@ -244,3 +244,21 @@ for (const [satir, dogrudan, alt, dugum] of [
   }
   assert.deepEqual(cizimler(alt), ['cubuk:bar', 'sutun:column', 'nokta:scatter', 'isi:heatmap']);
 });
+
+test('Portföy ve kapsam tablolarında görev sayımları aynı ölçekte kalır', async () => {
+  const { FACT_LABELS } = await import('../src/domain/ai/answerLabels.js');
+  const { claimableContract, metricEntry } = await import('../src/domain/ai/claimableEvidence.js');
+  for (const tool of ['rota_portfolio_summary', 'rota_task_analytics', 'rota_dependency_inspect', 'rota_baseline_compare', 'rota_workload_summary', 'rota_data_quality']) {
+    for (const path of claimableContract(tool).paths) {
+      const key = path.split('.').at(-1);
+      if (!FACT_LABELS[key] || metricEntry(tool, path)?.measure !== 'tasks') continue;
+      for (const dil of [0, 1]) {
+        const diger = key === 'milestonesOpen' ? 'doneWithoutActualFinish' : 'milestonesOpen';
+        const baslik = key === 'count' ? ['Grup', 'Group'] : ['Proje', 'Project'];
+        const satirlar = [[baslik[dil], FACT_LABELS[key][dil], FACT_LABELS[diger][dil]],
+          ['A', 3, 1], ['B', 2, 1], ['C', 1, 0], ['D', 4, 2]];
+        assert.deepEqual(turler(satirlar).slice(-2), ['nokta:scatter', 'isi:heatmap'], path);
+      }
+    }
+  }
+});
