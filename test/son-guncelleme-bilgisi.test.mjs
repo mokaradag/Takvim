@@ -91,3 +91,27 @@ test('hesap menüsünde gün değişimi ağ isteği olmadan tarihi görünür k�
     assert.ok(note().startsWith('Son güncelleme ' + dataRefreshTime(lastRefreshedAt)));
   } finally { view.unmount(); }
 });
+
+test('duvar saati geri alınınca erken çalışan gün sınırı gerçek gece yarısını bekler', t => {
+  const tarih = Date;
+  const baslangic = new tarih(2026, 11, 29, 23);
+  let an = baslangic.getTime();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  globalThis.Date = class extends tarih {
+    constructor(...args) { super(...(args.length ? args : [an])); }
+    static now() { return an; }
+  };
+  t.after(() => { globalThis.Date = tarih; });
+  const lastRefreshedAt = new tarih(an - 60000).toISOString();
+  const view = mountDom(SidebarUserPanel, { theme: 'light', signOutState: {} }, { dataLifecycle: { lastRefreshedAt } });
+  t.after(() => view.unmount());
+  click(view.host.querySelector('.user-chip'));
+  const not = () => document.querySelector('.action-menu-note').textContent;
+  const ilk = not();
+  act(() => t.mock.timers.tick(3600000));
+  assert.equal(not(), ilk);
+  an += 3600000;
+  act(() => t.mock.timers.tick(3600000));
+  assert.notEqual(not(), ilk);
+  assert.ok(not().startsWith('Son güncelleme ' + dataRefreshTime(lastRefreshedAt)));
+});

@@ -40,14 +40,14 @@ export function SidebarUserPanel({
   const currentUser = useCurrentUser();
   const timeId = useId();
   const { lastRefreshedAt } = useDataLifecycle();
-  const [, updateDay] = useState(0);
+  const [dayCheck, updateDay] = useState(0);
   useEffect(() => {
     const now = new Date();
     if (!lastRefreshedAt || new Date(lastRefreshedAt).toDateString() !== now.toDateString()) return undefined;
     const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
     const timer = setTimeout(() => updateDay(day => day + 1), midnight - now);
     return () => clearTimeout(timer);
-  }, [lastRefreshedAt]);
+  }, [lastRefreshedAt, dayCheck]);
   const refreshedAt = dataRefreshTime(lastRefreshedAt);
   const [anchor, setAnchor] = useState(null);
   const { canSignOut, signOut, signingOut, signOutError } = signOutState;

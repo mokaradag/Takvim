@@ -10,7 +10,7 @@ const MOVE_PX = 1;
 const remaining = (node) => node.scrollHeight - node.clientHeight - node.scrollTop;
 const atBottom = (node) => remaining(node) < 1;
 /** Konuşmanın içindeki denetimler (grafik görünümü, kaynak listesi) yanıtın boyunu okurun isteğiyle değiştirir. */
-const isControl = (target) => Boolean(target?.closest?.('button, a, summary, [role="button"], .assistant-chart [tabindex], .answer-sheet-chart [tabindex]'));
+const isControl = (target) => Boolean(target?.closest?.('button, summary, [role="button"], .assistant-chart [tabindex], .answer-sheet-chart [tabindex]'));
 
 const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home']);
 const isUpKey = ({ key, shiftKey }) => UP_KEYS.has(key) || (key === ' ' && shiftKey);
@@ -113,7 +113,7 @@ export function useConversationFollow({ conversationKey, turnCount, reading, has
     const surface = scrollRef.current;
     if (!surface?.contains(event.target)) return;
     if (event.type === 'pointerdown' && event.target === surface && event.nativeEvent.offsetX >= surface.clientWidth) manual();
-    if (['Shift', 'Control', 'Alt', 'Meta'].includes(event.key) || !isControl(event.target)) return;
+    if (['Shift', 'Control', 'Alt', 'Meta'].includes(event.key) || !(isControl(event.target) || event.target.closest?.('a'))) return;
     placeRef.current.held = true;
     const node = scrollRef.current;
     if (placeRef.current.gliding) node.scrollTo({ top: node.scrollTop, behavior: 'auto' });

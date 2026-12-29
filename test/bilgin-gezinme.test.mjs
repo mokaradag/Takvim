@@ -259,3 +259,25 @@ test('kaydırma çubuğuyla sona dönen okur yeni satırları izler', async t =>
   await k.olay();
   assert.equal(k.bul('.rota-assistant-jump'), null);
 });
+
+test('bağlantıda tüketilmeyen sayfa tuşları okunan soruyu kaydırmaya bırakır', async t => {
+  const k = kur(t, turlar(6));
+  const bag = k.bul('[data-turn="t3"]').appendChild(document.createElement('a'));
+  bag.href = '#ornek';
+  const sira = () => k.hepsi('[data-tick]').findIndex(node => node.hasAttribute('data-current')) + 1;
+  for (const [tus, konum, beklenen] of [['PageDown', 1500, 4], ['PageUp', 500, 2], ['Home', 0, 1], ['End', 2400, 6]]) {
+    click(k.hepsi('[data-tick]')[2]);
+    act(() => bag.focus());
+    assert.equal(sira(), 3);
+    key(tus, bag);
+    k.alan.scrollTop = konum;
+    await k.olay();
+    assert.equal(sira(), beklenen, tus);
+  }
+  click(k.hepsi('[data-tick]')[2]);
+  bag.addEventListener('keydown', olay => olay.preventDefault(), { once: true });
+  key('PageDown', bag);
+  k.alan.scrollTop = 1500;
+  await k.olay();
+  assert.equal(sira(), 3, 'Denetimin tükettiği tuş seçimi bırakmaz');
+});

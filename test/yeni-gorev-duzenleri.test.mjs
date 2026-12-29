@@ -440,3 +440,26 @@ test('not geçmişi tek metin bileşimini bir adımda geri ve ileri alır', t =>
   key('z', note, { ctrlKey: true });
   assert.equal(note.value, 'A');
 });
+
+for (const ileri of [false, true]) test('ilk liste öncesinde yerleşik geçmiş korunur ' + (ileri ? '• ileri' : '• geri'), t => {
+  const { view } = openWindow(t);
+  const note = view.host.querySelector('#yeni-gorev-not');
+  const degistir = (inputType, metin) => act(() => {
+    const olay = { bubbles: true, inputType };
+    note.dispatchEvent(new window.InputEvent('beforeinput', olay));
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(note, metin);
+    note.dispatchEvent(new window.InputEvent('input', olay));
+  });
+  degistir('insertFromPaste', 'A');
+  degistir('insertFromPaste', 'AB');
+  degistir('historyUndo', 'A');
+  if (ileri) degistir('historyRedo', 'AB');
+  click(button('Madde işaretli liste', view.host));
+  const dizi = ileri ? ['AB', 'A', ''] : ['A', ''];
+  for (const metin of dizi) {
+    key('z', note, { ctrlKey: true });
+    assert.equal(note.value, metin);
+  }
+  for (let i = 0; i < dizi.length; i += 1) key('z', note, { ctrlKey: true, shiftKey: true });
+  assert.equal(note.value, '• ' + dizi[0]);
+});

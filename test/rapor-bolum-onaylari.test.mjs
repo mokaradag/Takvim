@@ -130,6 +130,15 @@ test('metindeki tablo ve şekil göndergesi ancak gösterdiği bileşen değişi
   for (const metin of ["Tablo 1 ve 2'nci çeyrek", 'Tablo 1, 12,2 milyon', 'Tablo 1 ve 2. çeyrek', '12,2 numaralı tablo', 'Tablo 1, 2:12', 'Tablo 1 ile 4 arasında', 'Tablo 1 ve 2 numaralı Şekil', 'Tablo 1 ile 2’nci dönem']) {
     assert.deepEqual(etkilenen(bolum('a', metin)), [], metin);
   }
+  for (const [etiket, hedef] of [['Tablo', sonra], ['ŞEKİL', numaralar(['t1', 't2', 't3'], ['s1', 's3'])]]) {
+    const oku = metin => staleCaptionMentions([bolum('a', metin)], once, hedef);
+    for (const bag of [' ve ', ' İLE ', ', ']) {
+      const dizi = etiket + ' 1' + bag + '2. ';
+      assert.deepEqual(oku(dizi + 'İkisi birlikte değerlendirildi.'), ['a']);
+      assert.deepEqual(oku(dizi + 'ikinci dönem'), []);
+    }
+    assert.deepEqual(oku('2 NUMARALI ' + (etiket === 'Tablo' ? 'TABLONUN' : 'ŞEKLİN')), ['a']);
+  }
   const karma = bolum('a', 'Tablo 1 ve 2 numaralı Şekil');
   assert.deepEqual(staleCaptionMentions([karma], once, numaralar(['t1', 't2', 't3'], ['s2', 's1'])), ['a']);
   const parcali = bolum('a', '');

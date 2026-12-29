@@ -32,6 +32,21 @@ function useNoteHistory(ref, value, onChange) {
     h.future = [];
     h.text = after.text;
   };
+  // İlk biçimlendirmeye kadar tarayıcının gerçekten döndüğü kaydı izle.
+  const trackNative = (h, after, forward) => {
+    const from = forward ? h.future : h.past;
+    const to = forward ? h.past : h.future;
+    const index = from.findLastIndex(entry => entry.text === after.text);
+    if (index < 0) {
+      h.past = [];
+      h.future = [];
+    } else {
+      to.push(h.before);
+      from.length = index;
+    }
+    h.typing = null;
+    h.text = after.text;
+  };
   const restore = (event, forward) => {
     const h = history.current;
     if (!h.owned || h.composition) return;
@@ -46,7 +61,7 @@ function useNoteHistory(ref, value, onChange) {
     const node = ref.current;
     if (history.current.text !== node.value) history.current = { past: [], future: [], owned: false, text: node.value };
     const capture = event => {
-      if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
+      if (history.current.owned && (event.inputType === 'historyUndo' || event.inputType === 'historyRedo')) {
         restore(event, event.inputType === 'historyRedo');
       } else history.current.before = snapshot(node);
     };
@@ -70,9 +85,11 @@ function useNoteHistory(ref, value, onChange) {
   const change = event => {
     const h = history.current;
     const after = snapshot(event.currentTarget);
+    const type = event.nativeEvent.inputType;
     if (h.composition) h.text = after.text;
-    else if (h.before?.text === value) remember(h.before, after, event.nativeEvent.inputType);
-    else history.current = { past: [], future: [], owned: false, text: after.text };
+    else if (h.before?.text !== value) history.current = { past: [], future: [], owned: false, text: after.text };
+    else if (type === 'historyUndo' || type === 'historyRedo') trackNative(h, after, type === 'historyRedo');
+    else remember(h.before, after, type);
     h.before = null;
     onChange(after.text);
   };

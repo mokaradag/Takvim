@@ -1671,10 +1671,10 @@ export function reportCompositionCaptions(composition) {
 // Açık numara dizisini tek geçişte oku. Virgülden sonra boşluk gerekir;
 // bitişik virgül ondalık ayracıdır. Nokta ve küçük harf sıra sayısını ayırır.
 const CAPTION_NUMBERS = /(?<![\p{L}\d])(?<!\d[,./:])(?:([Tt][Aa][Bb][Ll][Oo]|[Şş][Ee][Kk][İiI][Ll])\s+)?(\d+(?!\d|[,./:]\d)(?:['’]\p{L}+)?(?:\s*(?:,(?=\s)|[-–]|[Vv][Ee]|[İiI][Ll][Ee]|[Vv][Ee][Yy][Aa]|[Yy][Aa] [Dd][Aa])\s*(?!\d+['’][ıiuü]?nc[ıiuü])\d+(?!\d|[,./:]\d|\.\s+\p{Ll})(?:['’]\p{L}+)?)*)/gu;
-const NUMBER_FIRST = /^\s+numaral[ıi]\s+(tablo|şekil|şekl(?=[ie]))(?:lar|ler)?(?:[yn]?[ıiuüae]|[dt][ae]n?|n?[ıiuü]n|[dt][ae]ki|[iy]?le|yla)?(?!\p{L})/iu;
+const NUMBER_FIRST = /^\s+numaral[ıiİ]\s+(tablo|şek[iİ]l|şekl(?=[iİe]))(?:lar|ler)?(?:[yn]?[ıiİuüae]|[dt][ae]n?|n?[ıiİuü]n|[dt][ae]k[iİ]|[iİy]?le|yla)?(?!\p{L})/iu;
 
 function mentionsChangedCaption(text, changed) {
-  const normalized = text.normalize('NFC').replace(/[‐‑]/gu, '-').replace(/İ/g, 'i');
+  const normalized = text.normalize('NFC').replace(/[‐‑]/gu, '-');
   for (const match of normalized.matchAll(CAPTION_NUMBERS)) {
     const [whole, prefix, numbers] = match;
     const suffix = NUMBER_FIRST.exec(normalized.slice(match.index + whole.length))?.[1];
@@ -1682,7 +1682,7 @@ function mentionsChangedCaption(text, changed) {
     let previous;
     for (const [, dash, digits] of numbers.matchAll(/(?:([-–])\s*)?(\d+)/gu)) {
       // “Tablo 1 ve 2 numaralı Şekil” iki farklı türdür.
-      const label = (previous == null && prefix ? prefix : suffix ?? prefix).toLocaleLowerCase('tr');
+      const label = (previous == null && prefix ? prefix : suffix ?? prefix).replaceAll('I', 'İ').toLocaleLowerCase('tr');
       const affected = changed.get(label === 'şekl' ? 'şekil' : label);
       const number = Number(digits);
       if (affected?.has(number)) return true;
