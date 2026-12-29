@@ -355,7 +355,8 @@ export const GUIDE_TOPICS = Object.freeze([
         'Kayıtlı açıklama ve talep notlarının da okunması için **Notlar ve iletiler**’i açın; yalnızca o ileti için geçerlidir.'
       ] },
       { title: 'Uzun konuşmada gezinme', question: 'Uzun bir konuşmada eski soruya nasıl dönerim?', steps: [
-        'Sağ kenardaki ileti şeridine basın; sorularınız aranabilir bir listede açılır.',
+        'Üçüncü sorudan itibaren sağdaki **İleti şeridi** veya başlıktaki **Soru dizini** düğmesiyle sorularınızı arayabilirsiniz.',
+        '**Sabit soru satırı** düzeninde konuşmayı kaydırın ve üstte beliren soru satırına basın.',
         '`Alt` `↑` ve `Alt` `↓` önceki ve sonraki soruya götürür.'
       ] },
       { title: 'Konuşmayı saklama ve paylaşma', question: 'Konuşmayı nasıl dışa aktarırım?', steps: [

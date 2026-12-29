@@ -97,6 +97,9 @@ test('soru listesinde notun metni ve klavye kısayolu aranabilir', () => {
   const view = mountDom(Sayfa, { layout: 'sorular' });
   try {
     const search = view.host.querySelector('[type="search"]');
+    assert.match(view.host.textContent, /Tüm görev tarihleri/);
+    assert.match(view.host.textContent, /Bir sayı beklenmedik görünüyorsa/);
+    assert.ok(view.host.querySelector('dl kbd'));
     enter(search, 'çevrim süresi');
     assert.match(view.host.textContent, /gerçekleşen başlangıçtan/);
     enter(search, 'Alt ↑');

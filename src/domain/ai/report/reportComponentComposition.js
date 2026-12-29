@@ -1669,7 +1669,7 @@ export function reportCompositionCaptions(composition) {
 }
 
 /** Metinde anılan başlık numaraları: "Tablo 2'de", "Şekil 1 ve 3". Belgenin kendi başlık etiketidir; anlam çıkarılmaz. */
-const CAPTION_MENTION = /(?<![\p{L}\d])(?:(tablo|şekil)\s+(\d+(?:['’]\p{L}+)?(?:\s*(?:,|[-–]|ve|ile|veya|ya da)\s*\d+(?!\d|\.(?:\s|\d)|[/:]\d)(?:['’]\p{L}+)?)*)|(\d+)\s+numaralı\s+(tablo|şekil)(?!\p{L}))/gu;
+const CAPTION_MENTION = /(?<![\p{L}\d])(?:(tablo|şekil)\s+(\d+(?:['’]\p{L}+)?(?:\s*(?:,\s*\d+(?!\d|\.\s|[./:]\d)|(?:[-–]|ve|ile|veya|ya da)\s*\d+(?!\d|[./:]\d))(?:['’]\p{L}+)?)*)|(\d+)\s+numaralı\s+(tablo|şekil)(?!\p{L}))/gu;
 
 // Yalnızca kompozisyonda gerçekten yer alan numaralar gezilir. Metindeki üst uç sınırsız döngü kuramaz.
 function mentionsChangedCaption(text, changed) {
@@ -1710,12 +1710,13 @@ export function staleCaptionMentions(sections, before, after, composition) {
     }
   }
   if (!changed.size) return [];
-  const blocks = new Map(composition?.bolumler.map(section => [section.kimlik, section.bloklar]));
+  const composed = new Map(composition?.bolumler.map(section => [section.kimlik, section]));
   return sections.filter((section) => {
-    const visible = blocks.get(section.kimlik) ?? [];
+    const rendered = composed.get(section.kimlik);
+    const visible = rendered?.bloklar ?? [];
     if (visible.some(({ kimlik }) => after.has(kimlik) && before.get(kimlik)?.numara !== after.get(kimlik).numara)) return true;
     return [
-      section.baslik, ...section.bloklar.map(richTextBlockText), section.one_cikan_tespit,
+      rendered?.baslik, ...section.bloklar.map(richTextBlockText), section.one_cikan_tespit,
       ...(section.bilesenler ?? []).flatMap(({ baslik, kaynak }) => [baslik, kaynak?.metin]),
       ...visible.flatMap(componentTexts)
     ].some(text => typeof text === 'string' && mentionsChangedCaption(text, changed));

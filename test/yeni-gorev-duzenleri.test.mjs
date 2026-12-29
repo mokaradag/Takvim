@@ -358,6 +358,10 @@ test('yılla başlayan satır numaralı madde sayılmaz, yıl silinmez', () => {
   assert.equal(cevir('2026. yıl hedefleri', 'bullet'), '• 2026. yıl hedefleri');
   assert.equal(cevir('2026. yıl hedefleri', 'number'), '1. 2026. yıl hedefleri');
   assert.equal(cevir('Hedef\n2026. yıl', 'bullet'), '• Hedef\n• 2026. yıl');
+  const uzun = Array.from({ length: 4000 }, (_, i) => (i + 1) + '. Madde').join('\n');
+  assert.equal(cevir(uzun, 'bullet'), Array(4000).fill('• Madde').join('\n'));
+  const parca = toggleNoteList(uzun, uzun.indexOf('2000. Madde'), uzun.length, 'number');
+  assert.equal(parca.insert, Array(2001).fill('Madde').join('\n'));
   assert.equal(cevir('999. A\n1000. B', 'number'), 'A\nB');
   assert.equal(cevir('15. madde', 'bullet'), '• madde');
 });

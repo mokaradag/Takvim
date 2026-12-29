@@ -7,7 +7,8 @@ import test from 'node:test';
 import { withStudioStack } from './helpers/executiveStudioHarness.mjs';
 
 const svc = await import('../src/server/ai/report/reportStudioService.js');
-const { staleCaptionMentions } = await import('../src/domain/ai/report/reportComponentComposition.js');
+const { RICH_TEXT_SCHEMA, validateRichTextDocument } = await import('../src/domain/ai/report/reportRichText.js');
+const { staleCaptionMentions, reportCompositionCaptions } = await import('../src/domain/ai/report/reportComponentComposition.js');
 const { completedStages, draftStatus, studioPendingSections } = await import('../src/features/ai/reports/executive/studioModel.js');
 
 const CONFIG = Object.freeze({
@@ -121,7 +122,7 @@ test('metindeki tablo ve şekil göndergesi ancak gösterdiği bileşen değişi
   assert.deepEqual(etkilenen(bolum('a', 'Metin', { one_cikan_tespit: 'Ayrıntı tablo 3 içindedir.' })), ['a']);
   assert.deepEqual(etkilenen(bolum('a', 'Metin', { bilesenler: [{ baslik: 'Tablo 2 özeti', kaynak: { tur: 'taslak' } }] })), ['a']);
   assert.deepEqual(etkilenen(bolum('a', '2 tablo, 3 şekil ve Tablo 2026 yılı.'), bolum('b', 'Altyapıtablo 2 anılmaz.')), [], 'sayı ve ek sözcük gönderge değildir');
-  assert.deepEqual(etkilenen(bolum('a', '', { baslik: 'Tablo 2' }), bolum('b', 'Tablo 1’de ve 2’de'), bolum('c', '2 numaralı Tablo’daki değer')), ['a', 'b', 'c']);
+  assert.deepEqual(etkilenen(bolum('b', 'Tablo 1’de ve 2’de'), bolum('c', '2 numaralı Tablo’daki değer')), ['b', 'c']);
   assert.deepEqual(etkilenen(bolum('a', 'Tablo 1, 2. çeyrek'), bolum('b', 'Tablo 1, 2.12.2026')), []);
   const parcali = bolum('a', '');
   parcali.bloklar[0].parcalar = [{ metin: 'S' }, { metin: '\u0327ekil 2' }];
@@ -138,6 +139,26 @@ test('metindeki tablo ve şekil göndergesi ancak gösterdiği bileşen değişi
   belge.bolumler.push({ kimlik: 'sabit', bloklar: [{ veri: { metin: 'Tablo 1' } }, { veri: { ogeler: [{ metin: 'Tablo 4' }] } }] });
   assert.deepEqual(staleCaptionMentions(bolumler, eski, yeni, belge), ['k', 'l', 'm', 'uzun']);
   assert.deepEqual(staleCaptionMentions(bolumler, eski, eski, belge), []);
+});
+
+test('doğrulanmış metnin başlığı kompozisyondan kimlikle okunur ve değişen tabloyu izler', () => {
+  const sectionIds = ['ozel_1', 'ozel_2', 'ozel_3', 'ozel_4'];
+  const belge = (ids) => validateRichTextDocument({
+    sema: RICH_TEXT_SCHEMA,
+    bolumler: ids.map(kimlik => ({ kimlik, bloklar: [{ tur: 'paragraf', parcalar: [{ metin: 'Durum' }] }] }))
+  }, { sectionIds, movableSectionIds: sectionIds });
+  const kayitli = belge(sectionIds);
+  const tasinan = belge(['ozel_3', 'ozel_4', 'ozel_2', 'ozel_1']);
+  const [a, b, c, d] = sectionIds.map((kimlik, i) => ({
+    kimlik, baslik: i === 2 ? 'Tablo 1 değerlendirmesi' : 'Genel durum',
+    bloklar: i < 2 ? [{ kimlik, tur: 'tablo' }] : []
+  }));
+  const once = { bolumler: [a, b, c, d] };
+  const sonra = { bolumler: [c, d, b, a] };
+  const beklenen = ['ozel_3', 'ozel_2', 'ozel_1'];
+  assert.equal(Object.hasOwn(tasinan.bolumler[0], 'baslik'), false);
+  assert.deepEqual(staleCaptionMentions(tasinan.bolumler, reportCompositionCaptions(once), reportCompositionCaptions(sonra), sonra), beklenen);
+  assert.deepEqual([...studioPendingSections(tasinan, kayitli, once)], beklenen);
 });
 
 test('istemci: yalnızca yeri değişen bölüm incelenmiş kalır; sıra değişikliği düzenleme sayılır', () => {

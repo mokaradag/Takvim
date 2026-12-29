@@ -1,7 +1,8 @@
 /** Yanıt hazırlanırken konuşma en altı izler; okurun kendi hareketi izlemeyi durdurur. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { act } from 'react';
+import { act, createElement } from 'react';
+import { createPortal } from 'react-dom';
 import { button, click, mountDom } from './helpers/clientDomHarness.mjs';
 
 const { AssistantThread } = await import('../src/features/ai/assistant/AssistantThread.jsx');
@@ -45,6 +46,35 @@ test('alt kenarda End tuşu kaydırma olayı olmadan izlemeyi yeniden başlatır
   act(() => k.alan.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true })));
   k.buyu(900);
   assert.equal(k.uzaklik(), 0);
+});
+
+test('kanıt katmanındaki ve iç kaydırma alanındaki hareket konuşmanın izleme kararını değiştirmez', (t) => {
+  const kart = document.body.appendChild(document.createElement('aside'));
+  t.after(() => kart.remove());
+  const k = kur(t, [tur('a', 'streaming', 'Bir **iki**')], {
+    reducedMotion: true, children: createPortal(createElement('div', null, 'Kanıt'), kart)
+  });
+  k.buyu(900);
+  const cevir = (hedef, deltaY) => act(() => hedef.dispatchEvent(new window.WheelEvent('wheel', { deltaY, bubbles: true })));
+  cevir(k.alan, -120);
+  assert.ok(k.dugme());
+  for (const hareket of [{ shiftKey: true, deltaY: 150 }, { deltaX: 150, deltaY: 2 }]) {
+    act(() => k.alan.dispatchEvent(new window.WheelEvent('wheel', { ...hareket, bubbles: true })));
+    assert.ok(k.dugme(), 'yatay kaydırma izlemeyi başlatmaz');
+  }
+  cevir(kart.firstChild, 120);
+  assert.ok(k.dugme(), 'portal olayı konuşmaya ait değildir');
+  const ic = k.alan.querySelector('strong');
+  Object.defineProperties(ic, { scrollHeight: { value: 400 }, clientHeight: { value: 200 } });
+  cevir(ic, 120);
+  assert.ok(k.dugme(), 'iç alan üst kenardan aşağı kayabilir');
+  k.buyu(980);
+  assert.equal(k.olcu.ust, 500);
+  k.kaydir(80);
+  cevir(k.alan, -120);
+  ic.scrollTop = 200;
+  cevir(ic, 120);
+  assert.equal(k.dugme(), null, 'iç alanın altında konuşma yeniden izlenir');
 });
 
 test('akan metin satır satır, tek parça gelen yanıt kayarak izlenir', (t) => {

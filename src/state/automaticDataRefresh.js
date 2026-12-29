@@ -40,7 +40,11 @@ export function refreshAge(lastRefreshedAt, mark, now = Date.now()) {
 
 // Geçici arka plan hatası kullanıcıyı bölmez. Yetki kaybı ile verinin eskimesi ise gizlenemez.
 export function shouldSurfaceAutomaticRefreshFailure(error, lastRefreshedAt, now = Date.now(), mark = null) {
-  return refreshAccessLost(error) || refreshAge(lastRefreshedAt, mark, now) >= DATA_STALE_AFTER_MS;
+  if (refreshAccessLost(error)) return true;
+  const elapsed = refreshAge(lastRefreshedAt, mark, now);
+  // Bazı tarayıcılarda monoton saat uykuda durur. Saatler bir eskime süresi kadar ayrışırsa hatayı gizleme.
+  const wallAge = refreshAge(lastRefreshedAt, null, now);
+  return elapsed >= DATA_STALE_AFTER_MS || wallAge - elapsed >= DATA_STALE_AFTER_MS;
 }
 
 function timestampOf(value) {

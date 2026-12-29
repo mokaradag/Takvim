@@ -75,6 +75,7 @@ function useReadingPlace(scrollRef, turns, reading) {
     const schedule = () => { frame ||= requestAnimationFrame(() => { frame = 0; read(); }); };
     const release = (event) => {
       if (event.defaultPrevented || event.ctrlKey || event.altKey || event.isComposing) return;
+      if (event.type === 'wheel' && (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))) return;
       if (event.type === 'keydown' && (!SCROLL_KEYS.has(event.key) || event.target.closest('input, textarea, button'))) return;
       if (event.type === 'pointerdown' && (event.target !== node || event.offsetX < node.clientWidth)) return;
       chosen.current = null;

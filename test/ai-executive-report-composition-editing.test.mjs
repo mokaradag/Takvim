@@ -739,7 +739,7 @@ test('önceki grafik kalkınca numarası değişen şeklin ve ona gönderme yapa
       chart('Dönem hareketi', [['Hareket gören', 'hareket'], ['Tamamlanan', 'tamamlanan'], ['Açık', 'acik']])];
     response.bolumler.find((section) => section.kimlik === 'faaliyetler').bilesenler = [
       chart('Tamamlanma kaydı', [['Tarihsiz tamamlanan', 'history.undatedDone'], ['Tamamlanan', 'tamamlanan'], ['Yaklaşan', 'yaklasan_7_gun']])];
-    response.bolumler.find((section) => section.kimlik === 'yonetici_degerlendirmesi').paragraflar[0].metin += " Ayrıntı Şekil 2'de gösterilmiştir.";
+    response.bolumler.find((section) => section.kimlik === 'yonetici_degerlendirmesi').paragraflar[0].metin += ' Ayrıntılar için bkz. Şekil 1 ve 2. Her iki şekil birlikte değerlendirilmiştir.';
     return { text: JSON.stringify(response) };
   });
   await withStudioStack({ gateway }, async ({ deps }) => {
@@ -761,6 +761,25 @@ test('önceki grafik kalkınca numarası değişen şeklin ve ona gönderme yapa
     assert.ok(reviewed(titled, 'yonetici_degerlendirmesi'), 'başlık değişikliği numarayı ve göndergeyi değiştirmez');
     assert.ok(!reviewed(removed, 'faaliyetler'), 'bölümde gösterilen şeklin numarası değişti');
     assert.ok(!reviewed(removed, 'yonetici_degerlendirmesi'));
+    const second = freeOf(view, 'faaliyetler');
+    const secondLayout = editing.defaultLayoutEntries(second, view.belge.bolumler.find(item => item.kimlik === 'faaliyetler').bloklar.length);
+    const secondId = second.find(item => item.tur === 'grafik').kimlik;
+    const restored = await save(deps, removed, view.belge);
+    const reviewedAgain = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: {
+      surum: restored.surum, incelemeSurumu: restored.incelemeSurumu,
+      inceleme: view.belge.bolumler.map(item => ({ bolum: item.kimlik, incelendi: true }))
+    } });
+    assert.ok(reviewed(reviewedAgain, 'yonetici_degerlendirmesi'));
+    const withoutSecond = await save(deps, reviewedAgain, withLayout(view, 'faaliyetler', secondLayout.filter(entry => entry.kimlik !== secondId)));
+    assert.ok(!reviewed(withoutSecond, 'yonetici_degerlendirmesi'));
+    const decided = await svc.saveStudioDraft({ draftId: view.kimlik, deps, body: {
+      surum: withoutSecond.surum, incelemeSurumu: withoutSecond.incelemeSurumu,
+      inceleme: view.belge.bolumler.filter(item => item.kimlik !== 'yonetici_degerlendirmesi')
+        .map(item => ({ bolum: item.kimlik, incelendi: true }))
+    } });
+    await assert.rejects(svc.approveStudioDraft({ draftId: view.kimlik, deps, body: {
+      surum: decided.surum, incelemeSurumu: decided.incelemeSurumu, beyan: true
+    } }), { code: 'STUDIO_REVIEW_INCOMPLETE', details: { bolumler: ['yonetici_degerlendirmesi'] } });
   });
 });
 

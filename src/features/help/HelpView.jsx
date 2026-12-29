@@ -85,7 +85,7 @@ function GuideQuestions({ topics, actions, part: opened, selected }) {
               <GuideSteps part={part} actions={actions} />
             </details>
           ))}
-          {query.trim() && <GuideNotes topic={topic} />}
+          <GuideNotes topic={topic} />
         </section>
       ))}
     </div>

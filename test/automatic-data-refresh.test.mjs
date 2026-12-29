@@ -11,6 +11,7 @@ import {
   MIN_AUTO_REFRESH_INTERVAL_MS,
   resolveAutomaticDataRefreshInterval,
   DATA_STALE_AFTER_MS,
+  refreshAge,
   shouldSurfaceAutomaticRefreshFailure,
   supportsAutomaticDataRefresh
 } from '../src/state/automaticDataRefresh.js';
@@ -357,7 +358,10 @@ test('oturum ve yetki hataları ile eskimiş veri mevcut hata akışına aktarı
   }
   assert.equal(DATA_STALE_AFTER_MS, 900000);
   const iso = new Date(now).toISOString();
-  for (const saat of [now - 3600000, now + 3600000]) {
+  const uyanis = { iso, tick: performance.now() - 60000 };
+  assert.equal(shouldSurfaceAutomaticRefreshFailure({ code: 'NETWORK' }, iso, now + 1800000, uyanis), true, 'uyku sonrası belirsiz tazelikte hata gizlenmez');
+  assert.ok(refreshAge(iso, uyanis, now + 3600000) < DATA_STALE_AFTER_MS, 'saat ileri alınsa da monoton süre değişmez');
+  for (const saat of [now - 3600000, now + 60000]) {
     const hata = { code: 'NETWORK' };
     assert.equal(shouldSurfaceAutomaticRefreshFailure(hata, iso, saat, { iso, tick: performance.now() }), false);
     assert.equal(shouldSurfaceAutomaticRefreshFailure(hata, iso, saat, { iso, tick: performance.now() - DATA_STALE_AFTER_MS }), true);

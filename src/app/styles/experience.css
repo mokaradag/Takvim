@@ -499,19 +499,19 @@ body.high-contrast.theme-dark .ai-access-card {
   font: 600 12px var(--font-mono);
 }
 
-.guide-article dl {
+:is(.guide-article, .guide-questions) dl {
   display: grid;
   gap: 8px;
   margin: 0;
   font-size: 14px;
 }
 
-.guide-article dl > div {
+:is(.guide-article, .guide-questions) dl > div {
   display: grid;
   grid-template-columns: 116px minmax(0, 1fr);
 }
 
-.guide-article dd { margin: 0; }
+:is(.guide-article, .guide-questions) dd { margin: 0; }
 
 .guide-questions {
   width: min(760px, 100%);

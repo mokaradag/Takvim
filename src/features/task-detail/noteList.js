@@ -37,13 +37,14 @@ function previousMarker(text, from, { indent }) {
  * `from` konumunda başlayan satırın liste işareti. Tek başına dört basamaklı noktalı bir sayı yıl da olabilir
  * ("2026. yıl hedefleri"); ancak önceki madde diziyi doğruluyorsa numara sayılır.
  */
-function markerAt(text, from) {
+function markerAt(text, from, checked) {
   const marker = readMarker(text.slice(from, lineEnd(text, from)));
   if (!marker || marker.mark !== '.' || marker.number < 1000n || marker.number > 9999n) return marker;
   let current = marker;
   while (current.mark === '.' && current.number >= 1000n) {
     const previous = previousMarker(text, from, current);
     if (previous?.number !== current.number - 1n) return null;
+    if (checked?.has(previous.start)) return checked.get(previous.start) ? marker : null;
     current = previous;
     from = previous.start;
   }
@@ -63,8 +64,10 @@ export function toggleNoteList(text, start, end, kind) {
   const lines = text.slice(from, to).split('\n');
   const single = lines.length === 1;
   let at = from;
+  const checked = new Map();
   const markers = lines.map((line) => {
-    const marker = markerAt(text, at);
+    const marker = markerAt(text, at, checked);
+    checked.set(at, Boolean(marker));
     at += line.length + 1;
     return marker;
   });

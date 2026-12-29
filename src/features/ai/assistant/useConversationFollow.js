@@ -15,9 +15,11 @@ const isControl = (target) => Boolean(target?.closest?.('button, a, summary, [ro
 const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home']);
 const isUpKey = ({ key, shiftKey }) => UP_KEYS.has(key) || (key === ' ' && shiftKey);
 
-/** Yukarı hareket konuşmanın mı, yoksa içindeki dikey kayan bir alanın mı? */
-function scrollsWithin(target, node) {
-  for (let inner = target; inner && inner !== node; inner = inner.parentElement) if (inner.scrollTop > 0) return true;
+/** İç alanın hareket yönünde kaydırma payı var mı? */
+function scrollsWithin(target, node, down = false) {
+  for (let inner = target; inner && inner !== node; inner = inner.parentElement) {
+    if (down ? remaining(inner) >= MOVE_PX : inner.scrollTop > 0) return true;
+  }
   return false;
 }
 
@@ -120,21 +122,22 @@ export function useConversationFollow({ conversationKey, turnCount, reading, has
 
   const resumeAtEnd = (target) => {
     const node = scrollRef.current;
-    if (!atBottom(node) || scrollsWithin(target, node)) return;
+    if (!atBottom(node) || scrollsWithin(target, node, true)) return;
     placeRef.current.held = false;
     setFollow(true);
   };
 
-  const onWheel = ({ deltaY, ctrlKey, target }) => {
-    if (!ctrlKey && deltaY) placeRef.current.navigating = false;
-    if (deltaY < 0 && !ctrlKey) leave(target);
-    if (deltaY > 0 && !ctrlKey) resumeAtEnd(target);
+  const onWheel = ({ deltaX, deltaY, ctrlKey, shiftKey, target }) => {
+    if (ctrlKey || shiftKey || !deltaY || Math.abs(deltaX) > Math.abs(deltaY) || !scrollRef.current?.contains(target)) return;
+    placeRef.current.navigating = false;
+    if (deltaY < 0) leave(target);
+    else resumeAtEnd(target);
   };
 
   const onTouchStart = ({ touches }) => { touchRef.current = touches[0].clientY; };
 
   const onTouchMove = ({ touches, target }) => {
-    if (touches.length !== 1) return;
+    if (touches.length !== 1 || !scrollRef.current?.contains(target)) return;
     placeRef.current.navigating = false;
     const delta = touches[0].clientY - touchRef.current;
     touchRef.current = touches[0].clientY;
@@ -143,7 +146,7 @@ export function useConversationFollow({ conversationKey, turnCount, reading, has
   };
 
   const onKeyDown = (event) => {
-    if (event.defaultPrevented || event.altKey || event.nativeEvent?.isComposing) return;
+    if (event.defaultPrevented || event.altKey || event.nativeEvent?.isComposing || !scrollRef.current?.contains(event.target)) return;
     if (isUpKey(event) || ['PageDown', 'ArrowDown', 'End', ' '].includes(event.key)) placeRef.current.navigating = false;
     if (event.key === 'End') resumeAtEnd(event.target);
     if (isUpKey(event)) leave(event.target);
