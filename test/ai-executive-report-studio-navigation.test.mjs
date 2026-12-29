@@ -2193,7 +2193,7 @@ test('kayıtları değişen onaylı taslak kullanılabilir kalır ve veri anı a
     const { title, tone, children } = notice().props;
     assert.equal(findElement(title, (part) => part.type === 'u').props.children, draft.rapor.veriAni);
     assert.equal(tone, 'uyari');
-    assert.match(String(children), /Kapsamdaki kayıtlar bu andan sonra değişti/u);
+    assert.ok(String(children).includes('Kapsamdaki kayıtlar bu andan sonra değişti'));
     assert.equal(studio.get('onSelect').done.has('incele'), true);
     assert.deepEqual([studio.get('onSelect').availability.incele, studio.get('onSelect').availability.indir], [true, true]);
     studio.select('duzenle');

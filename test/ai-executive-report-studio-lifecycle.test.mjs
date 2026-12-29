@@ -306,7 +306,9 @@ test('yeniden doğrulama: kapsamdaki kayıt değişir ya da silinirse taslak kal
     assert.equal(kept.durum, 'onaylandi', 'onaylanan metin değişmediği için onay kalır');
     assert.deepEqual([kept.belge, kept.kanitlar, kept.rapor.veriAni], [view.belge, view.kanitlar, view.rapor.veriAni]);
     const text = await documentOf(deps, kept);
-    assert.match(text, new RegExp(`<w:rPr><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">Bu rapor ${view.rapor.veriAni} ${note}</w:t>`, 'u'));
+    const underline = '<w:rPr><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">';
+    const warning = ['Bu rapor', view.rapor.veriAni, note].join(' ');
+    assert.ok(text.includes(underline + warning + '</w:t>'), 'veri anı ve uyarı aynı altı çizili metinde eksiksiz yer alır');
     assert.equal(studioStoreStatus().drafts, 1);
   });
 });
@@ -881,7 +883,7 @@ test('üretim: kanıt gerçekten değişirse günlük yalnızca değişen alanla
   const events = lines.filter((line) => line.includes('REPORT_EVIDENCE_CHANGED'));
   assert.equal(events.length, 1);
   assert.deepEqual(JSON.parse(events[0]).context, { parts: 'kanitlar,tamlik' }, 'başlıkla birlikte paketin karakter sayısı da değişir');
-  assert.doesNotMatch(events[0], /Gizli/u);
+  assert.ok(!events[0].includes('Gizli'));
 });
 
 test('model seçimi: seçilen yazar raporu ve düzeltmesini yazar; açık olmayan seçenek başka modele çevrilmez', async () => {
@@ -908,7 +910,8 @@ test('model seçimi: seçilen yazar raporu ve düzeltmesini yazar; açık olmaya
   await withStudioStack({}, async ({ deps }) => {
     const { modeller } = await svc.loadStudioOptions({ deps });
     assert.deepEqual(modeller.map(({ kimlik, etiket }) => [kimlik, etiket]), [['hizli', 'Hızlı'], ['dengeli', 'Dengeli'], ['guclu', 'Güçlü']]);
-    assert.doesNotMatch(JSON.stringify(modeller), /report\.writer|chat\.|-model/u, 'teknik ad istemciye gitmez');
+    const value = JSON.stringify(modeller);
+    assert.ok(!value.includes('report.writer') && !value.includes('chat.') && !value.includes('-model'), 'teknik ad istemciye gitmez');
   });
 });
 
@@ -917,7 +920,7 @@ test('model seçimi: içeriği kabul etmeyen model anlaşılır nedenle bildiril
     throw new AiError(AI_ERROR_CODES.AI_CONFIGURATION_ERROR, { details: { reason: 'PROVIDER_REJECTED_FIXED_REQUEST', providerStatus: 400 } });
   });
   await withStudioStack({ gateway }, async ({ deps }) => {
-    await assert.rejects(generate(deps), (error) => error.code === 'STUDIO_MODEL_REJECTED' && error.status === 422 && /başka bir model/u.test(error.message));
+    await assert.rejects(generate(deps), (error) => error.code === 'STUDIO_MODEL_REJECTED' && error.status === 422 && error.message.includes('başka bir model'));
   });
 });
 

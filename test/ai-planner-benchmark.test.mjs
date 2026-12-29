@@ -693,7 +693,7 @@ test("planlayıcı anlamsal artifakt tüm 139 soruyu ve tüm belge skorlarını 
   const canonical = new Set(loaded.cases.filter(row => row.canonical).map(row => row.id));
   canonicalOnly.embedding.queries = canonicalOnly.embedding.queries.filter(row => canonical.has(row.case));
   canonicalOnly.rerank.queries = canonicalOnly.rerank.queries.filter(row => canonical.has(row.case));
-  assert.throws(() => read(canonicalOnly), /sorgu satırları girdiyle eşleşmiyor/, '120 rows cannot fabricate supplementary advice');
+  assert.throws(() => read(canonicalOnly), (error) => error.message.includes('sorgu satırları girdiyle eşleşmiyor'), '120 temel satırdan ek öneri üretilemez');
   read(run);
   const { parseArguments, runEvaluation } = await import('../scripts/planner-evaluation.mjs');
   const model = path.join(dir, 'model.cjs');

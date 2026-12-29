@@ -232,7 +232,7 @@ test('belgenin başındaki düşünme bloğu parçalara bölünse de atılır, s
   for (const parca of [olay({ content: '<thi' }), olay({ content: 'nk>gizli</th' }), olay({ content: 'ink>{"a":"<think>"}' }), BITIS]) await akis.yaz(parca);
   const sonuc = await pending;
   assert.equal(sonuc.text, '{"a":"<think>"}', 'yalnız baştaki blok atılır; belgenin kendi metni değişmez');
-  assert.doesNotMatch(JSON.stringify(sonuc), /gizli/);
+  assert.ok(!JSON.stringify(sonuc).includes('gizli'));
 });
 
 test('akışı yok sayıp tek JSON dönen sağlayıcının belgesi de kabul edilir; uzun belge sohbet metin sınırına takılmaz', async (t) => {

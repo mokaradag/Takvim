@@ -3908,7 +3908,7 @@ for (const [durum, content, sonuc = 'altyapi_hatasi'] of [
   assert.equal(record.kaynak_commit, source);
   assert.equal(record.durum, sonuc);
   assert.ok(!record.ham_yanit);
-  assert.doesNotMatch(fs.readFileSync(output, 'utf8'), /özel/u);
+  assert.ok(!fs.readFileSync(output, 'utf8').includes('özel'));
   if (content && sonuc === 'altyapi_hatasi') assert.equal(record.hata_kodu, 'AI_PROVIDER_RESPONSE_INVALID');
   assert.match(fs.readFileSync(output, 'utf8'), /"senaryo":"S01"/u);
   await assert.rejects(promisify(execFile)(process.execPath, [command, ...common, '--tasiyici', 'vekil'], { timeout: 5000 }),

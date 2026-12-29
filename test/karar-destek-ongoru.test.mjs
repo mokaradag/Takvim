@@ -470,7 +470,7 @@ test('yetersiz geçmişte öngörü sıfır değil, yoktur; gerekçesi yazılır
   assert.deepEqual([empty.soon.total, empty.late.length, empty.aging.rows.length], [0, 0, 0]);
   const young = flowOutlook({ tasks: Array.from({ length: 60 }, (_, index) => gorev(`g${index}`, { created: -(index % 50), finish: index % 50 > 8 ? -2 : null })), today: TODAY });
   assert.deepEqual(young.readiness.reasons.map((reason) => reason.id), ['weeks']);
-  assert.match(reasonText(young.readiness.reasons[0]), /^Kayıtlar 8 haftalık; öngörü için en az 12 hafta gerekir\.$/);
+  assert.equal(reasonText(young.readiness.reasons[0]), 'Kayıtlar 8 haftalık; öngörü için en az 12 hafta gerekir.');
 });
 
 test('sınırlı güvenin her gerekçesi ayrı söylenir', () => {
@@ -479,7 +479,10 @@ test('sınırlı güvenin her gerekçesi ayrı söylenir', () => {
   assert.equal(outlook.readiness.state, 'limited');
   const reasons = outlook.readiness.reasons.map((reason) => reason.id);
   assert.ok(reasons.includes('undated') && reasons.includes('partial'), reasons.join());
-  for (const id of ['weeks', 'finished', 'short', 'skill', 'coverage', 'undated', 'partial']) assert.match(reasonText({ id, value: 0.5, needed: 12 }), /^\S.*\.$/);
+  for (const id of ['weeks', 'finished', 'short', 'skill', 'coverage', 'undated', 'partial']) {
+    const sentence = reasonText({ id, value: 0.5, needed: 12 });
+    assert.ok(sentence.length > 1 && sentence.trimStart() === sentence && sentence.endsWith('.') && !sentence.includes('\n'));
+  }
 });
 
 test('görevlerin sırası sonucu değiştirmez', () => {

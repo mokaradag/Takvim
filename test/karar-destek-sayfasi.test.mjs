@@ -90,7 +90,7 @@ function mountPage(t, { level = 'lead', tasks = TASKS, width = 1100, scope = ['1
 }
 
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
-const textOf = (node) => node.textContent.replace(/\s+/g, ' ');
+const textOf = (node) => node.textContent;
 const pressed = (host, label) => [...host.querySelectorAll(`[aria-label="${label}"] [aria-pressed="true"], [aria-label="${label}"] [aria-checked="true"]`)].map((node) => node.textContent.trim());
 const outlook = (tasks = TASKS) => sharedOutlook({ tasks, projects: PROJECTS, today: TODAY, horizon: 8 });
 
@@ -99,14 +99,17 @@ const outlook = (tasks = TASKS) => sharedOutlook({ tasks, projects: PROJECTS, to
 test('düzey yalnız açılış kapsamını seçer; üç düzen de aynı yanıtı ve dört-altı bileşeni gösterir', async (t) => {
   for (const level of MANAGEMENT_LEVELS) {
     const answers = new Set();
+    // Sabit tohumlu kişisel ve toplu örneklemlerin açık iş sayısı ve sekizinci hafta aralığı.
+    const expected = level === 'member' ? 'bugün 5, 8 hafta sonra 1–8 arası' : 'bugün 32, 8 hafta sonra 13–33 arası';
     for (const view of LAYOUTS) {
       await t.test(`${level} · ${view}`, (inner) => {
         const { host } = mountPage(inner, { level, view });
         assert.deepEqual(pressed(host, 'Kapsam'), [{ mine: 'İşlerim', team: 'Ekibim', all: 'Tümü' }[focusOfLevel(level)]]);
-        assert.doesNotMatch(textOf(host), /NaN|undefined|Infinity|\bnull\b|\[object/);
-        const answer = textOf(host).match(/bugün \d+, 8 hafta sonra \d+–\d+ arası/)?.[0];
-        assert.ok(answer, textOf(host).slice(0, 300));
-        answers.add(answer);
+        const value = textOf(host);
+        assert.ok(!value.includes('NaN') && !value.includes('undefined') && !value.includes('Infinity') && !value.includes('null') && !value.includes('[object'));
+        const start = value.indexOf(expected);
+        assert.ok(start >= 0, value.slice(0, 300));
+        answers.add(value.slice(start, start + expected.length));
       });
     }
     assert.equal(answers.size, 1, `${level}: düzenler farklı sayı söylemez`);
@@ -133,11 +136,11 @@ test('her sorunun görünümü, sorusu ve simgesi vardır; gösterim anahtarlar�
   const { widgets } = decisionCatalog('lead');
   assert.deepEqual(widgets.map((item) => item.id).sort(), Object.keys(DECISION_VIEWS).sort());
   // Renksiz tanımlanan anahtar, biten işin rengini taşır.
-  assert.match(css, /\.viz-key \{[^}]*background: var\(--status-done\)/);
+  assert.ok(css.split('.viz-key {').slice(1).some((rule) => rule.split('}')[0].includes('background: var(--status-done)')));
   for (const { id, name } of widgets) {
     const view = DECISION_VIEWS[id];
     assert.equal(view.question, name, 'katalogdaki ad, yönetim sorusunun kendisidir');
-    assert.match(name, /\?$/);
+    assert.ok(name.endsWith('?'));
     for (const [legend] of view.legend ?? []) if (legend !== 'is-done') assert.ok(css.split('\n').some((line) => line.startsWith('.viz-key') && line.includes(`.${legend}`) ), `${id}: ${legend}`);
   }
 });
@@ -184,7 +187,7 @@ test('gelen soru kendi kapsamı ve süresiyle, doğru yerde açılır; tanınmay
   assert.deepEqual(pressed(page.host, 'Kapsam'), ['Tümü']);
   assert.deepEqual(pressed(page.host, 'Öngörü süresi'), ['12 hafta']);
   const dialog = document.querySelector('[role="dialog"]');
-  assert.match(textOf(dialog), /Hangi iş olağandan uzun sürüyor\?/);
+  assert.ok(textOf(dialog).includes('Hangi iş olağandan uzun sürüyor?'));
   click(button('Kapat', dialog));
   assert.equal(document.querySelector('[role="dialog"]'), null);
   page.update({ intent: { question: 'balance', focus: 'team' } });
@@ -225,10 +228,11 @@ test('çizim klavyeyle gezilir, haftayı sesli okur ve Enter arkasındaki işler
   act(() => plot.focus());
   key('ArrowRight', plot);
   const live = () => textOf(host.querySelector('.flow-chart [aria-live]'));
-  assert.match(live(), /Orta değer \d+, %80 aralık \d+–\d+/);
+  assert.ok(live().includes('Orta değer 29, %80 aralık 24–35'));
   key('ArrowLeft', plot);
   key('ArrowLeft', plot);
-  const count = Number(live().match(/Enter: Biten (\d+) işi aç/)[1]);
+  const count = outlook().recent.at(-2).done;
+  assert.ok(count > 0 && live().includes(`Enter: Biten ${count} işi aç`));
   key('Enter', plot);
   assert.equal(document.querySelectorAll('.kpi-task-modal tbody tr').length, count);
 });
@@ -237,11 +241,12 @@ test('geçmişi yetmeyen kullanıcıya sayı uydurulmaz; senaryo bölümü de su
   for (const view of LAYOUTS) {
     await t.test(view, (inner) => {
       const { host } = mountPage(inner, { level: 'member', tasks: TASKS.slice(0, 6), view });
-      assert.match(textOf(host), /öngörü için en az/);
-      assert.doesNotMatch(textOf(host), /hafta sonra|Senaryolar|Dengeleme/);
+      assert.ok(textOf(host).includes('öngörü için en az'));
+      const value = textOf(host);
+      assert.ok(!value.includes('hafta sonra') && !value.includes('Senaryolar') && !value.includes('Dengeleme'));
     });
   }
-  await t.test('hiç görev yok', (inner) => assert.match(textOf(mountPage(inner, { tasks: [] }).host), /Yetersiz veri/));
+  await t.test('hiç görev yok', (inner) => assert.ok(textOf(mountPage(inner, { tasks: [] }).host).includes('Yetersiz veri')));
 });
 
 test('yalnız verisi ve yetkisi bulunan soru sunulur', () => {
@@ -289,7 +294,7 @@ test('veri değişkelerinin tamamında üç düzen de doğru ve boşluksuz okunu
         for (const step of [null, ...steps]) {
           if (step) { click(step()); await settle(); }
           const drawn = `${textOf(host)} ${[...host.querySelectorAll('svg *, [style]')].map((node) => ['d', 'x', 'y', 'width', 'height', 'cx', 'cy', 'transform', 'style'].map((key) => node.getAttribute(key) ?? '').join(' ')).join(' ')}`;
-          assert.doesNotMatch(drawn, /NaN|undefined|Infinity|\[object/);
+          assert.ok(!drawn.includes('NaN') && !drawn.includes('undefined') && !drawn.includes('Infinity') && !drawn.includes('[object'));
           assert.ok(textOf(host).length > 60);
         }
       });
@@ -316,26 +321,33 @@ test('birden çok kişinin yokluğu birlikte denenir, tek tek çıkarılır; hi�
         assert.ok(option, `${name} seçenekte olmalıdır`);
         click(option);
       };
-      const lost = () => Number(textOf(group()).match(/tempo %(\d+) azalır/)[1]);
+      const completed = outlook().items.filter(({ finish }) => finish != null && finish >= -83);
+      const lost = (...people) => {
+        const share = completed.filter(({ task }) => people.includes(task.assigneeIds[0])).length / completed.length;
+        const percent = Math.round(100 * share);
+        assert.ok(textOf(group()).includes(`tempo %${percent} azalır`));
+        return percent;
+      };
       add('Bora Demir');
-      const one = lost();
+      const one = lost('2');
       add('Can Kaya');
       add('Derya Şen');
       assert.deepEqual([...group().querySelectorAll('.away-people span:not([class])')].map((node) => node.textContent), ['Bora Demir', 'Can Kaya', 'Derya Şen']);
-      const three = lost();
+      const three = lost('2', '3', '4');
       const parts = [...group().querySelectorAll('.away-people small')].map((node) => Number(node.textContent.slice(1)));
       assert.ok(Math.abs(three - parts.reduce((sum, value) => sum + value, 0)) <= 2, `${three} ≈ ${parts}`);
-      assert.match(textOf(group().querySelector('output')), /4 hafta/, 'süre hepsi için ortaktır');
+      assert.ok(textOf(group().querySelector('output')).includes('4 hafta'), 'süre hepsi için ortaktır');
       slide('Yokluk süresi', 6, group());
-      assert.match(textOf(group().querySelector('output')), /6 hafta/);
-      assert.match(textOf(host), /Senaryo A: 8 hafta sonra \d+ iş daha fazla/);
+      assert.ok(textOf(group().querySelector('output')).includes('6 hafta'));
+      assert.ok(textOf(host).includes('Senaryo A: 8 hafta sonra 33 iş daha fazla'));
       click(button('Can Kaya: çıkar', group()));
-      assert.ok(lost() < three && lost() > one);
+      const two = lost('2', '4');
+      assert.ok(two < three && two > one);
       click(button('Bora Demir: çıkar', group()));
       click(button('Derya Şen: çıkar', group()));
       assert.equal(group().querySelector('.away-people'), null);
-      assert.match(textOf(group().querySelector('output')), /Yok/);
-      assert.doesNotMatch(textOf(host), /iş daha fazla/);
+      assert.ok(textOf(group().querySelector('output')).includes('Yok'));
+      assert.ok(!textOf(host).includes('iş daha fazla'));
       assert.deepEqual(calls.saved, []);
     });
   }
@@ -353,13 +365,13 @@ test('en çok üç senaryo kurulur; her biri kendi varsayımını taşır, kald�
   const table = host.querySelector('.scenario-table');
   assert.deepEqual([...table.querySelectorAll('thead th')].slice(1).map((node) => node.textContent), ['Bugünkü gidiş', 'Senaryo A', 'Senaryo B', 'Senaryo C']);
   const deltas = [...table.querySelectorAll('tbody tr')][0].querySelectorAll('small');
-  assert.match(deltas[0].textContent, /^\+/);
-  assert.match(deltas[1].textContent, /^−/);
+  assert.ok(deltas[0].textContent.startsWith('+'));
+  assert.ok(deltas[1].textContent.startsWith('−'));
   click(button('Senaryo A', host));
   click(button('Kaldır', host));
   assert.deepEqual(tabs(), ['Senaryo A', 'Senaryo B', 'Senaryo ekle']);
   click(button('Sıfırla', host));
-  assert.match(textOf(host.querySelector('.course-answers')), /Bir varsayımı değiştirin/);
+  assert.ok(textOf(host.querySelector('.course-answers')).includes('Bir varsayımı değiştirin'));
 });
 
 /* ── Dengeleme ───────────────────────────────────────────────── */
@@ -383,7 +395,7 @@ test('öneri kendiliğinden kayıt değiştirmez; Devret yalnız o işi, bilinen
       assert.equal(calls.saved.length, 1, 'tek onay tek işi aktarır');
       const [[edit, ...more], options] = calls.saved[0];
       assert.deepEqual([more.length, edit.id, edit.version, options], [0, task.id, task.version, { taskId: task.id, external: true }]);
-      assert.deepEqual(Object.keys(edit.patch).filter((field) => !/assignee|sorumlu/i.test(field)), [], 'termin, durum ya da plan değişmez');
+      assert.deepEqual(Object.keys(edit.patch), ['assigneeIds'], 'termin, durum ya da plan değişmez');
       assert.equal(edit.patch.assigneeIds.length, 1);
       assert.notDeepEqual(edit.patch.assigneeIds, task.assigneeIds);
       assert.ok(textOf(host).split(`“${name}” `).at(1)?.includes(' üzerine devredildi'));
@@ -397,8 +409,8 @@ test('kaydedilemeyen devir başarı gibi gösterilmez', async (t) => {
   click(button('Devret', host));
   click(button('Devri onayla', host));
   await settle();
-  assert.match(textOf(host), /Görev başka biri tarafından değiştirildi\./);
-  assert.doesNotMatch(textOf(host), /üzerine devredildi/);
+  assert.ok(textOf(host).includes('Görev başka biri tarafından değiştirildi.'));
+  assert.ok(!textOf(host).includes('üzerine devredildi'));
 });
 
 test('sayılan haftalara sığmayan kuyruk kesin süreymiş gibi yazılmaz', async (t) => {
@@ -406,11 +418,11 @@ test('sayılan haftalara sığmayan kuyruk kesin süreymiş gibi yazılmaz', asy
   for (const view of LAYOUTS) await t.test(view, async (inner) => {
     const { host } = mountPage(inner, { view, tasks: [...TASKS, ...pile], intent: { question: 'balance' } });
     await settle();
-    assert.match(textOf(host), /beklenen toplam gecikme \d+\+ haftadan \d+\+? haftaya iner/);
-    assert.match(textOf(host.querySelector('.move-list')), /işlerini 26 haftadan uzun sürede/);
-    assert.doesNotMatch(textOf(host.querySelector('.move-list')), /işlerini 26 haftada,/);
-    if (view === 'ufuk') assert.match(textOf(host), /1 kişinin işi 26 haftaya sığmıyor; \+ işaretli gecikme en az o kadardır\./);
-    else assert.ok([...host.querySelectorAll('.balance-rows li')].some((node) => /gecikme \d+\+/.test(node.textContent)), 'alt sınır olan gecikme + ile yazılır');
+    assert.ok(textOf(host).includes('beklenen toplam gecikme 6181+ haftadan 4341+ haftaya iner'));
+    assert.ok(textOf(host.querySelector('.move-list')).includes('işlerini 26 haftadan uzun sürede'));
+    assert.ok(!textOf(host.querySelector('.move-list')).includes('işlerini 26 haftada,'));
+    if (view === 'ufuk') assert.ok(textOf(host).includes('1 kişinin işi 26 haftaya sığmıyor; + işaretli gecikme en az o kadardır.'));
+    else assert.ok([...host.querySelectorAll('.balance-rows li')].some((node) => node.textContent.includes('gecikme 6120+')), 'alt sınır olan gecikme + ile yazılır');
   });
 });
 
@@ -419,7 +431,7 @@ test('açıklama yalnız çizilen işaretleri yazar; öngörü, senaryo ya da ka
   const recent = Array.from({ length: 24 }, (_, index) => ({ ...TASKS[index], ...gorev(`y${index}`, { created: -20, finish: index % 2 ? -5 : null, due: 4 }), assigneeIds: ['1'] }));
   for (const view of ['ufuk', 'pano']) await t.test(`kısa geçmiş, ${view}`, (inner) => {
     const [first] = legendsOf(mountPage(inner, { view, tasks: recent }).host);
-    assert.ok(first.includes('Gözlenen') && !first.some((name) => /Öngörü|aralık|Beklenen/.test(name)), String(first));
+    assert.ok(first.includes('Gözlenen') && !first.some((name) => name.includes('Öngörü') || name.includes('aralık') || name.includes('Beklenen')), String(first));
   });
   await t.test('senaryo kurulmadan', (inner) => {
     const [first] = legendsOf(mountPage(inner, { intent: { question: 'scenario' } }).host);
@@ -435,20 +447,22 @@ test('hiç kayıt yoksa büyük çizim yerine nedeni, hiç termin yoksa teslim y
   await t.test('kayıt yok', (inner) => {
     const { host } = mountPage(inner, { tasks: [] });
     assert.equal(host.querySelector('.course-main'), null);
-    assert.match(textOf(host), /Günü bilinen geçmiş iş kaydı yok; öngörü için en az 12 haftalık kayıt gerekir\./);
+    assert.ok(textOf(host).includes('Günü bilinen geçmiş iş kaydı yok; öngörü için en az 12 haftalık kayıt gerekir.'));
   });
   await t.test('geliş günü yazılı değil', (inner) => {
     const { host } = mountPage(inner, { tasks: TASKS.map((task) => ({ ...task, createdAt: null, status: 'todo', actualFinish: null, assigneeIds: ['1'] })) });
-    assert.match(textOf(host), /Günü bilinen geçmiş iş kaydı yok/);
-    assert.match(textOf(host.querySelector('[data-widget="aging"]')), /Açık işlerin geldiği gün yazılı değil/);
-    assert.doesNotMatch(textOf(host), /Açık iş yok|kadar biten iş yok/, 'gelmiş gün bilinmiyor diye iş yok denmez');
+    assert.ok(textOf(host).includes('Günü bilinen geçmiş iş kaydı yok'));
+    assert.ok(textOf(host.querySelector('[data-widget="aging"]')).includes('Açık işlerin geldiği gün yazılı değil'));
+    const value = textOf(host);
+    assert.ok(!value.includes('Açık iş yok') && !value.includes('kadar biten iş yok'), 'gelmiş gün bilinmiyor diye iş yok denmez');
   });
   await t.test('termin yok', (inner) => {
     const { host } = mountPage(inner, { tasks: TASKS.map((task) => ({ ...task, targetFinish: null })) });
-    assert.match(textOf(host), /Açık işlerin hiçbirinde termin yok; gecikme riski hesaplanamaz/);
-    assert.match(textOf(host.querySelector('[data-widget="risk"] .widget-body')), /^Açık işlerin hiçbirinde termin yok\.$/);
-    assert.doesNotMatch(textOf(host), /gün içinde teslim yok/);
-    assert.doesNotMatch(textOf(host.querySelector('.course-surface')), /Teslimler|Termini gelen/, 'boş katman ne çizilir ne sunulur');
+    assert.ok(textOf(host).includes('Açık işlerin hiçbirinde termin yok; gecikme riski hesaplanamaz'));
+    assert.equal(textOf(host.querySelector('[data-widget="risk"] .widget-body')), 'Açık işlerin hiçbirinde termin yok.');
+    assert.ok(!textOf(host).includes('gün içinde teslim yok'));
+    const value = textOf(host.querySelector('.course-surface'));
+    assert.ok(!value.includes('Teslimler') && !value.includes('Termini gelen'), 'boş katman ne çizilir ne sunulur');
   });
 });
 
@@ -463,7 +477,7 @@ test('seyrek gelen iş için olağan aralık uydurulmaz; öteki sayı kendi aral
   assert.equal(control.incoming, null);
   assert.ok(control.done.high > control.done.low);
   const { host } = mountPage(t, { view: 'defter', tasks: [...steady, ...rare].map((task) => ({ ...task, assigneeIds: ['1'] })), intent: { question: 'change' } });
-  assert.match(textOf(host.querySelector('.stage-body')), /Olağan aralık için çok seyrek/);
+  assert.ok(textOf(host.querySelector('.stage-body')).includes('Olağan aralık için çok seyrek'));
   assert.equal(host.querySelectorAll('.stage-body .flow-usual').length, 1);
   assert.equal(outlook(rare).control, null, 'iki sayı da seyrekse soru hiç sunulmaz');
 });
@@ -471,7 +485,8 @@ test('seyrek gelen iş için olağan aralık uydurulmaz; öteki sayı kendi aral
 test('atama yetkisi olmayan kullanıcı dengelemeyi görmez; bağlantıyla gelse de açılmaz', (t) => {
   const { host } = mountPage(t, { level: 'member', intent: { question: 'balance', focus: 'all' } });
   assert.deepEqual(pressed(host, 'Görünüm'), ['Öngörü']);
-  assert.doesNotMatch(textOf(host), /Dengeleme|Devret/);
+  const value = textOf(host);
+  assert.ok(!value.includes('Dengeleme') && !value.includes('Devret'));
 });
 
 test('dışarıda bırakılan kişi önerilerden çıkar', async (t) => {
@@ -492,15 +507,14 @@ test('Bilgin kapalıyken sayfa eksiksizdir; açıkken yalnız düğmeyle, ekrand
     await t.test(view, (inner) => {
       const page = mountPage(inner, { view });
       const plain = textOf(page.host);
-      assert.doesNotMatch(plain, /Bilgin/);
+      assert.ok(!plain.includes('Bilgin'));
       const asked = [];
       page.update({ onAsk: (draft) => asked.push(draft) });
       assert.deepEqual(asked, [], 'sayfa açılınca soru sorulmaz');
       assert.equal(textOf(page.host).split('Bilgin ile değerlendir').join(''), plain, 'sayılar ve cümleler aynıdır');
       click(button('Bilgin ile değerlendir', page.host));
       assert.equal(asked.length, 1);
-      assert.match(asked[0], /^Ekibimdeki/);
-      assert.deepEqual(asked[0].match(/\d+/g) ?? [], asked[0].includes('haftada') ? ['8'] : [], 'yalnız öngörü süresi yazılır');
+      assert.equal(asked[0], 'Ekibimdeki açık iş önümüzdeki 8 haftada nasıl değişir? Öngörünün güvenini de değerlendir.', 'yalnız öngörü süresi yazılır');
     });
   }
 });
@@ -522,7 +536,7 @@ test('hazır Bilgin cümlesi kapsama uyar; Bilgin’in kanıtı olmayan soruda d
   for (const id of asked) {
     for (const [focus, owner] of [['mine', 'Üzerimdeki'], ['team', 'Ekibimdeki'], ['all', 'Görebildiğim']]) {
       const text = questionForAssistant(id, { focus, horizon: 12 });
-      assert.match(text, /[?.]$/);
+      assert.ok(text.endsWith('?') || text.endsWith('.'));
       if (id !== 'balance') assert.ok(text.startsWith(owner), `${id}: ${text}`);
     }
   }
@@ -530,6 +544,6 @@ test('hazır Bilgin cümlesi kapsama uyar; Bilgin’in kanıtı olmayan soruda d
   assert.ok(button('Bilgin ile değerlendir', page.host));
   click(button('Senaryolar', page.host));
   assert.deepEqual(pressed(page.host, 'Görünüm'), ['Senaryolar']);
-  assert.doesNotMatch(textOf(page.host), /Bilgin/);
+  assert.ok(!textOf(page.host).includes('Bilgin'));
   assert.deepEqual([signed(2.84), signed(-3), signed(0), signedPercent(12.4), signedPercent(-7)], ['+2,8', '−3', '0', '+%12', '−%7']);
 });

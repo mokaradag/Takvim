@@ -1250,7 +1250,7 @@ test('yapılandırma: yazım modeli açık seçeneklerden seçilir, kapalı seç
     view.render({ now: Date.now(), initialConfig: config, options: { modeller: modeller.slice(0, 2), kapsam } });
     assert.equal(group()?.querySelector('input:checked') ?? null, null);
     assert.equal(generate().disabled, true);
-    assert.match(document.getElementById(generate().getAttribute('aria-describedby')).textContent, /Başka bir model seçin/u);
+    assert.ok(document.getElementById(generate().getAttribute('aria-describedby')).textContent.includes('Başka bir model seçin'));
   } finally { view.unmount(); }
   // Yeni raporun başlangıcı: varsayılan yoksa açık olan en güçlü seçenek.
   assert.equal(startingStudioModel(modeller), 'dengeli');

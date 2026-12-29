@@ -319,7 +319,7 @@ test("uygulama kabuğunda her gezinme hedefinin çizim dalı vardır", () => {
   const renderedIds = new Set([...source.matchAll(/case\s+['\"]([^'\"]+)['\"]\s*:/g)].map((match) => match[1]));
   // Yönetici Raporu, süren üretim başka sayfada da yaşasın diye kendi içerik alanında çizilir.
   assert.match(source, /<main key=\{EXECUTIVE_REPORT_VIEW\}/);
-  assert.match(source, /case DECISION_VIEW:/);
+  assert.ok(source.includes('case DECISION_VIEW:'));
   renderedIds.add(EXECUTIVE_REPORT_VIEW).add(DECISION_VIEW);
   assert.deepEqual([...renderedIds].sort(), NAV_ITEMS.map((item) => item.id).sort());
 });

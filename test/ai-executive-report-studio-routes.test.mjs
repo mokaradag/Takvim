@@ -323,7 +323,7 @@ test('olay akışı: geçersiz taslağın nedeni günlükte kararlı kodla durur
     const record = JSON.parse(log.mock.calls.at(-1).arguments[0]);
     assert.deepEqual(record.context, { reason: 'REPORT_DRAFT_INVALID', draftCode: 'REPORT_DRAFT_NOT_JSON', draftReason: null });
     assert.ok(Number.isInteger(record.durationMs));
-    assert.doesNotMatch(JSON.stringify(record), /gizli/u);
+    assert.ok(!JSON.stringify(record).includes('gizli'));
   });
 });
 
