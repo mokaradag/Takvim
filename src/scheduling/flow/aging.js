@@ -11,7 +11,7 @@ import { hazardTable, survivalCurve, survivalDay } from './survival.js';
  */
 
 const MAX_AGE = 260;
-/** Bu payın altındaki yaş olağandışıdır. */
+/** Bu paya eşit veya daha düşük payla ulaşılan yaş olağandışıdır. */
 export const UNUSUAL_SHARE = 0.1;
 /** Eğrinin o yaşta en az bu kadar işe dayanması gerekir; altında sonuç söylenmez. */
 export const MIN_AT_RISK = 10;

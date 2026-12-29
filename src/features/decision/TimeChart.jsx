@@ -15,6 +15,34 @@ export function niceTicks(max, count = 3) {
   return Array.from({ length: Math.ceil(Math.max(1, max) / step) + 1 }, (_, index) => index * step);
 }
 
+function placeLanes(lanes, names, gap, height) {
+  const head = names === 'above' ? NAME_HEIGHT : 0;
+  const space = gap + head;
+  const fixed = lanes.reduce((sum, lane) => sum + (lane.height ?? 0), 0) + head + space * (lanes.length - 1) + AXIS;
+  const flexible = lanes.filter((lane) => lane.height == null).length;
+  const share = flexible ? Math.max(64, (height - fixed) / flexible) : 0;
+  let top = head;
+  const placed = lanes.map((lane) => {
+    const size = lane.height ?? share;
+    const row = { ...lane, top, size };
+    top += size + space;
+    return row;
+  });
+  const plot = top - space;
+  return { head, placed, plot };
+}
+
+function WeekTip({ active, today, rows, note, xEnd, width }) {
+  const tipLeft = xEnd(active) > width * 0.6;
+  return (
+    <div className={`flow-tip${tipLeft ? ' is-left' : ''}`} style={tipLeft ? { right: width - xEnd(active - 1) + 10 } : { left: xEnd(active) + 10 }}>
+      <b>{weekLabel(today, active * 7)}{active > 0 && <em>öngörü</em>}</b>
+      <dl>{rows.map(([name, value, key]) => <div key={name}><dt>{key && <i className={`viz-key ${key}`} />}{name}</dt><dd>{value}</dd></div>)}</dl>
+      {note && <small>{note}</small>}
+    </div>
+  );
+}
+
 /**
  * Ortak zaman çizgisi: geçmiş haftalar, bugün ve öngörü haftaları tek yatay
  * ölçekte. Şeritler aynı ölçeği paylaşır; imleç bütün şeritlerde aynı haftayı
@@ -41,19 +69,7 @@ export function TimeChart({ lanes, past, horizon, today, label, week = null, fil
   // Hafta `offset`, bugünden sonraki ilk haftada 1'dir; sınırı çizginin iki yanındaki haftalar paylaşır.
   const xEnd = (offset) => left + (past + offset) * step;
   const now = xEnd(0);
-  const head = names === 'above' ? NAME_HEIGHT : 0;
-  const space = gap + head;
-  const fixed = lanes.reduce((sum, lane) => sum + (lane.height ?? 0), 0) + head + space * (lanes.length - 1) + AXIS;
-  const flexible = lanes.filter((lane) => lane.height == null).length;
-  const share = flexible ? Math.max(64, (height - fixed) / flexible) : 0;
-  let top = head;
-  const placed = lanes.map((lane) => {
-    const size = lane.height ?? share;
-    const row = { ...lane, top, size };
-    top += size + space;
-    return row;
-  });
-  const plot = top - space;
+  const { head, placed, plot } = placeLanes(lanes, names, gap, height);
   const pick = (clientX) => {
     const bounds = box.current.getBoundingClientRect();
     const x = (clientX - bounds.left) * (width / bounds.width);
@@ -76,7 +92,6 @@ export function TimeChart({ lanes, past, horizon, today, label, week = null, fil
   for (let offset = labelStep; offset <= horizon; offset += labelStep) labels.push(offset);
   const note = active == null ? null : week?.note(active);
   const rows = active == null ? [] : lanes.flatMap((lane) => lane.rows?.(active) ?? []);
-  const tipLeft = active != null && xEnd(active) > width * 0.6;
   return (
     <div className="flow-chart" ref={ref} style={fill ? undefined : { height: plot + AXIS }}>
       {width > 0 && (
@@ -101,11 +116,7 @@ export function TimeChart({ lanes, past, horizon, today, label, week = null, fil
           </svg>
           {names && placed.map((lane) => <span key={lane.id} className={`flow-lane-name is-${names}`} style={{ top: lane.top - head }}>{lane.title}</span>)}
           {active != null && rows.length > 0 && (
-            <div className={`flow-tip${tipLeft ? ' is-left' : ''}`} style={tipLeft ? { right: width - xEnd(active - 1) + 10 } : { left: xEnd(active) + 10 }}>
-              <b>{weekLabel(today, active * 7)}{active > 0 && <em>öngörü</em>}</b>
-              <dl>{rows.map(([name, value, key]) => <div key={name}><dt>{key && <i className={`viz-key ${key}`} />}{name}</dt><dd>{value}</dd></div>)}</dl>
-              {note && <small>{note}</small>}
-            </div>
+            <WeekTip {...{ active, today, rows, note, xEnd, width }} />
           )}
         </div>
       )}

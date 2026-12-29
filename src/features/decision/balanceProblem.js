@@ -16,6 +16,20 @@ export function suggestedOption(options) {
 
 const ownersOf = (task) => [...new Set((task.assigneeIds || []).map(String))];
 
+function queueMembers(items, members, toggled) {
+  const paces = observedPace(items, members.map((person) => String(person.id)));
+  const own = new Map([...paces.keys()].map((id) => [id, []]));
+  for (const item of items) for (const id of ownersOf(item.task)) own.get(id)?.push(item);
+  return members.map((person) => {
+    const id = String(person.id);
+    const { pace, known } = paces.get(id);
+    return {
+      id, person, pace, known, receives: toggled.get(id) ?? known, projects: new Set(own.get(id).filter(({ arrival }) => arrival != null && arrival <= 0).map(({ task }) => String(task.projectId))),
+      slots: weeklySlots(pace, QUEUE_WEEKS, plannedArrivals(own.get(id), QUEUE_WEEKS))
+    };
+  }).filter((member) => member.pace > 0);
+}
+
 /**
  * Yönetilen kişilerin işi, temposu ve taşınabilecek işler.
  *
@@ -31,17 +45,7 @@ const ownersOf = (task) => [...new Set((task.assigneeIds || []).map(String))];
  * @param {(task: object) => Array<{value: string}>} input.candidatesFor
  */
 export function balanceProblem({ items, members, scope, toggled, canAssign, candidatesFor }) {
-  const paces = observedPace(items, members.map((person) => String(person.id)));
-  const own = new Map([...paces.keys()].map((id) => [id, []]));
-  for (const item of items) for (const id of ownersOf(item.task)) own.get(id)?.push(item);
-  const people = members.map((person) => {
-    const id = String(person.id);
-    const { pace, known } = paces.get(id);
-    return {
-      id, person, pace, known, receives: toggled.get(id) ?? known, projects: new Set(own.get(id).filter(({ arrival }) => arrival != null && arrival <= 0).map(({ task }) => String(task.projectId))),
-      slots: weeklySlots(pace, QUEUE_WEEKS, plannedArrivals(own.get(id), QUEUE_WEEKS))
-    };
-  }).filter((member) => member.pace > 0);
+  const people = queueMembers(items, members, toggled);
   if (people.length < 2) return null;
   const known = new Set(people.map((member) => member.id));
   const receivers = new Set(people.filter((member) => member.receives).map((member) => member.id));

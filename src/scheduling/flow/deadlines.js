@@ -143,6 +143,15 @@ const ORIGINS = 26;
 const LOOKAHEAD = 14;
 const MIN_HISTORY = 20;
 
+/** Sınama gününde bilinen ve izleyen iki haftada sonucu gözlenebilen teslim. */
+function deliveryAtOrigin(record, asOf) {
+  if (record.created == null || record.created > asOf) return null;
+  const item = record.planned ? { ...record, arrival: record.scheduled ?? record.arrival } : record;
+  if (!measurable(item) || (!item.planned && item.arrival > asOf)) return null;
+  if (item.due <= asOf || item.due > asOf + LOOKAHEAD || item.due >= 0) return null;
+  return item.finish != null && item.finish <= asOf ? null : item;
+}
+
 /**
  * Yöntemin geçmişte ne kadar doğru söylediği.
  *
@@ -159,10 +168,8 @@ export function validateDeadlines(items, workday) {
     if (history.rows.length < MIN_HISTORY) continue;
     const base = history.rows.reduce((sum, row) => sum + (row.late ? 1 : 0), 0) / history.rows.length;
     for (const record of items) {
-      if (record.created == null || record.created > asOf) continue;
-      const item = record.planned ? { ...record, arrival: record.scheduled ?? record.arrival } : record;
-      if (!measurable(item) || (!item.planned && item.arrival > asOf)) continue;
-      if (item.due <= asOf || item.due > asOf + LOOKAHEAD || item.due >= 0 || (item.finish != null && item.finish <= asOf)) continue;
+      const item = deliveryAtOrigin(record, asOf);
+      if (!item) continue;
       const risk = lateRisk(history, item, workday, asOf + 1);
       if (!risk) continue;
       const late = missed(item) ? 1 : 0;

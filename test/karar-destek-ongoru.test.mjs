@@ -533,3 +533,15 @@ test('ufuk uzatılınca ortak haftaların benzetim yolları korunur', () => {
   const run = (length) => forecastFlow(model, { open: 15, planned: Array(length).fill(0), paths: 100 });
   assert.deepEqual(run(4), run(12).slice(0, 4));
 });
+
+test('olağandışı yaş sınırında tam onda bir dahildir, üstü değildir', () => {
+  for (const remaining of [10, 11]) {
+    const items = Array.from({ length: 100 }, (_, i) => ({ planned: false, arrival: -1, finish: i < remaining ? null : -1 }));
+    const { rows } = workAging(items, openItems(items), (day) => day);
+    assert.equal(rows.length, remaining);
+    for (const row of rows) {
+      near(row.share, remaining / 100, Number.EPSILON);
+      assert.equal(row.unusual, remaining === 10);
+    }
+  }
+});

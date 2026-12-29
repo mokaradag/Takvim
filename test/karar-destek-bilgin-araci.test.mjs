@@ -163,3 +163,23 @@ test('yalnız eksiksiz risk sıralamasının görevleri gösterim sırasıyla ta
     assert.deepEqual(result.evidence.find((entry) => entry.resultScope)?.resultScope?.taskIds, complete ? ids : undefined);
   });
 });
+
+test('tek ölçülebilir teslimde gecikme beklenmese de kalan dokuz teslimin belirsizliği söylenir', async (t) => {
+  const seed = decisionSupportSeed(TODAY);
+  const visible = new Set(workOf(teamOf(lead)).map((task) => task.id));
+  seed.tasks = seed.tasks.filter((task) => visible.has(task.TaskId) && !task.IsMilestone && !task.RecurrenceParentTaskId && !task.RecurrenceRule).slice(0, 50);
+  seed.taskAssignees = seed.taskAssignees.filter(({ TaskId }) => seed.tasks.some((task) => task.TaskId === TaskId));
+  seed.tasks.forEach((task, i) => {
+    const past = i >= 10;
+    const due = past ? '2026-11-11' : TODAY;
+    Object.assign(task, {
+      CreatedAt: i > 0 && !past ? '2022-01-03T09:00:00Z' : past ? '2026-11-09T09:00:00Z' : '2026-11-16T09:00:00Z',
+      TargetFinish: due, Status: past ? 'done' : 'planned', ActualFinish: past ? due : null
+    });
+  });
+  const { ask } = phase4eConversation(t, { sicil: lead, seed, now: NOW });
+  const result = await ask({ text: 'Ekibimin öngörüsü nedir?', plan: { intent: 'rota', language: 'tr', analysis: { scope: 'team', focus: ['forecast'] } } });
+  const { data } = result.evidence.find((entry) => entry.data?.atRisk);
+  assert.deepEqual([data.dueNext14Days, data.measuredDeliveries, data.expectedLateHigh], [10, 1, 0]);
+  assert.ok(result.answer.content.includes('ölçülebilen **1** işte gecikme beklenmiyor. Kalan teslimler için gecikme tahmini yok.'), result.answer.content);
+});

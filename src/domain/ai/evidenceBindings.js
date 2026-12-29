@@ -14,7 +14,6 @@
 const TASK_SET_PATHS = Object.freeze({
   rota_wbs_inspect: /^data\.(?:nodes\.\d+\.(?:directTasks|subtreeTasks|subtreeOpen|subtreeOverdue)|tasksWithoutWbs\.(?:tasks|done|overdue))$/,
   rota_data_quality: /^data\.(?:openTaskCount|cleanOpenTaskCount|checks\.\d+\.count|completedWithoutActualFinish\.count)$/,
-  rota_work_forecast: /^data\.(?:openNow|dueNext14Days)$/,
   rota_dependency_inspect: /^data\.coverage\.(?:taskCount|tasksWithPredecessor|tasksWithSuccessor|tasksWithoutAnyDependency)$/,
   rota_baseline_compare: /^data\.counts\.(?:compared|finishSlipped|finishEarlier|finishUnchanged|startSlipped|missingDates|addedSinceBaseline)$/,
   rota_recurrence_inspect: /^data\.series\.(?:\d+\.)?(?:visibleOccurrences|open|done|overdue|upcomingCount)$/,
@@ -91,6 +90,7 @@ export function metricTitle(field, locale = 'tr', scope = null) {
 
 /** Alan yolu kayıtlı bir görev nüfusu mu? */
 export function taskSetField(tool, field) {
+  if (tool === 'rota_work_forecast') return field === 'data.openNow' || field === 'data.dueNext14Days';
   return Boolean(TASK_SET_PATHS[tool]?.test(String(field)));
 }
 

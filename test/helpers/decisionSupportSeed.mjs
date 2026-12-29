@@ -44,7 +44,12 @@ const WORK = Object.freeze({
   7: [['Kritik malzeme', 'Yedek parça', 'Uzun teslim süreli parça'], ['ihtiyaç listesi', 'stok sayımı', 'sevk planı', 'eksik takibi']],
   8: [['Bağlantı elemanı', 'Kablo takımı', 'Ölçüm cihazı', 'Yarı iletken'], ['teklif değerlendirmesi', 'sipariş açılışı', 'giriş kontrolü', 'sözleşme taslağı', 'teslimat takibi']]
 });
-const ROUTINE = ['Haftalık durum toplantısı notları', 'Haftalık risk gözden geçirmesi', 'Aylık bakım kontrolü', 'Aylık ilerleme özeti'];
+const ROUTINE = [
+  { title: 'Haftalık durum toplantısı notları', monthly: false },
+  { title: 'Haftalık risk gözden geçirmesi', monthly: false },
+  { title: 'Aylık bakım kontrolü', monthly: true },
+  { title: 'Aylık ilerleme özeti', monthly: true }
+];
 const PROJECTS = ['Yakın Gözlem Sistemi', 'Taşınabilir Komuta Birimi', 'Saha Haberleşme Ağı', 'Eğitim Benzeticisi', 'Araç Üstü Görüntüleme', 'Kestirimci Bakım', 'Yer İstasyonu Yenileme', 'Güç Yönetimi', 'Ortak Test Altyapısı', 'Lojistik Destek Paketi'];
 
 /** Bir gündeki olay sayısı; beklentisi `rate` olan Poisson çekimi. */
@@ -62,6 +67,12 @@ function allowedDays(unit, random) {
   return draw < 0.5 ? 2 + Math.floor(random() * 5) : 7 + Math.floor(random() * 13);
 }
 
+function generatedDue(unit, random, weekday, day) {
+  const drawn = allowedDays(unit, random);
+  // Hafta sonuna gelen termin önceki cumaya alınır.
+  return drawn == null ? null : Math.max(0, drawn - Math.max(0, weekday(day + drawn) - 5));
+}
+
 /** Bir birimin görevleri: kişi kuyruklarıyla günlük benzetim. */
 function unitTasks(unit, people, projects, { random, scale, weekday }) {
   const queue = [];
@@ -77,9 +88,7 @@ function unitTasks(unit, people, projects, { random, scale, weekday }) {
   for (let day = -HISTORY_DAYS; day <= 0; day += 1) {
     if (weekday(day) > 5) continue;
     for (let count = poisson(unit.demand(day) * scale / 5, random); count > 0; count -= 1) {
-      const drawn = allowedDays(unit, random);
-      // Termin hafta sonuna denk gelirse önceki cumaya alınır; kimse cumartesiye termin vermez.
-      const allowed = drawn == null ? null : Math.max(0, drawn - Math.max(0, weekday(day + drawn) - 5));
+      const allowed = generatedDue(unit, random, weekday, day);
       const task = {
         title: `${subjects[Math.floor(random() * subjects.length)]} ${actions[Math.floor(random() * actions.length)]}`,
         project: projects[Math.floor(random() * random() * projects.length)], created: day, due: allowed == null ? null : day + allowed,
@@ -112,8 +121,7 @@ function unitTasks(unit, people, projects, { random, scale, weekday }) {
 
 function seriesTasks(unit, people, projects, { random, weekday }) {
   const tasks = [];
-  ROUTINE.slice(0, unit.id >= 6 ? 4 : 2).forEach((title, index) => {
-    const monthly = title.startsWith('Aylık');
+  ROUTINE.slice(0, unit.id >= 6 ? 4 : 2).forEach(({ title, monthly }, index) => {
     const owner = people[index % people.length];
     const parent = { title, project: projects[0], created: -HISTORY_DAYS + 2, assignees: [owner], priority: 'medium', rule: monthly ? 'FREQ=WEEKLY;INTERVAL=4;BYDAY=MO' : 'FREQ=WEEKLY;INTERVAL=1;BYDAY=TH', repeats: [] };
     for (let day = -HISTORY_DAYS + 3; day <= 84; day += 1) {
@@ -175,9 +183,10 @@ export function decisionSupportSeed(today = uiRunDay(), { scale = 1 } = {}) {
     // Bitiş günü yazılmamış tamamlanmış görev, gerçek kayıtlardaki eksiği temsil eder.
     const undated = done && serial % 71 === 0;
     const plannedStart = task.occurrence ?? task.created;
+    const [Status, Progress] = done ? ['done', 100] : task.start == null ? ['planned', 0] : ['in-progress', 40];
     tasks.push({
       TaskId: id, ProjectId: projects[task.project].ProjectId, Title: task.title, Priority: task.priority, CalendarId: CAL,
-      Status: done ? 'done' : task.start == null ? 'planned' : 'in-progress', Progress: done ? 100 : task.start == null ? 0 : 40,
+      Status, Progress,
       CreatedAt: `${iso(task.created)}T${String(7 + (serial % 9)).padStart(2, '0')}:20:00.000Z`, CreatedBySicil: task.assignees[0],
       PlannedStart: iso(plannedStart), PlannedFinish: task.due == null ? null : iso(Math.max(task.due, plannedStart)), TargetFinish: task.due == null ? null : iso(task.due),
       ActualStart: task.start == null ? null : iso(task.start), ActualFinish: done && !undated ? iso(task.finish) : null,

@@ -308,6 +308,7 @@ function forecastSentences(take, { scope, locale, qualifiers, filters, info, pro
       : lateHigh.value === 0 ? (en ? `a delay is unlikely${partly ? ` among the ${shown(measured)} measured deliveries` : ''}` : `${partly ? `ölçülebilen ${shown(measured)} işte ` : ''}gecikme beklenmiyor`)
         : en ? `${range} of ${partly ? `the ${shown(measured)} with comparable past work` : 'these'} will probably be late`
           : `${partly ? `karşılaştırılabilir geçmişi olan ${shown(measured)} işten` : 'bunlardan'} geciken sayısı büyük olasılıkla ${range} olur`);
+    if (partly && measured.value > 0) sentences.push(en ? 'The remaining deliveries have no delay estimate.' : 'Kalan teslimler için gecikme tahmini yok.');
   }
   if (!today && sentences.length) sentences.unshift(`${en ? 'Scope' : 'Kapsam'}: ${scope}${qualifiers}.`);
   if (info?.partial) sentences.push(en ? 'Access is partial. Only visible tasks are counted.' : 'Erişim kısmi. Yalnız görünen işler sayıldı.');
