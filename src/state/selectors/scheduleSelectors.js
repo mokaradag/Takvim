@@ -94,22 +94,25 @@ export function createPortfolioScheduleSelector() {
   let previous = new Map();
   return (input) => {
     const next = new Map();
-    const schedule = buildPortfolioSchedule(input, { previous, next });
+    const schedule = portfolioSchedule(input, { previous, next });
     previous = next;
     return schedule;
   };
 }
 
-export function buildPortfolioSchedule({ tasks = [], projects = [], calendars = [], unloadedTasks } = {}, memo = null) {
+export function buildPortfolioSchedule(input) {
+  return portfolioSchedule(input);
+}
+
+function indexPortfolio(tasks, projects, unloadedTasks) {
   const missing = new Set(unloadedTasks?.projects?.map((entry) => projectKey(entry.projectId)));
-  const projectsById = new Map(projects.map((project) => [projectKey(project.id), project]));
   const tasksById = new Map(tasks.filter((task) => task?.id).map((task) => [taskKey(task.id), task]));
   const tasksByProjectId = new Map(projects.map((project) => [projectKey(project.id), []]));
   const warnings = [];
 
   for (const task of tasks) {
     const taskProjectKey = projectKey(task?.projectId);
-    if (!taskProjectKey || !projectsById.has(taskProjectKey)) {
+    if (!taskProjectKey || !tasksByProjectId.has(taskProjectKey)) {
       warnings.push({
         scope: 'task',
         taskId: task?.id || null,
@@ -123,6 +126,20 @@ export function buildPortfolioSchedule({ tasks = [], projects = [], calendars = 
     tasksByProjectId.get(taskProjectKey).push(task);
   }
 
+  return { missing, tasksById, tasksByProjectId, warnings };
+}
+
+function scheduleForProject(project, projectTasks, calendars, memo) {
+  const prior = memo?.previous.get(project);
+  const unchanged = prior && calendars === prior.calendars && projectTasks.length === prior.tasks.length
+    && projectTasks.every((task, index) => task === prior.tasks[index]);
+  const result = unchanged ? prior.result : calculateProjectSchedule(project, projectTasks, calendars);
+  memo?.next.set(project, { calendars, tasks: projectTasks, result });
+  return result;
+}
+
+function portfolioSchedule({ tasks = [], projects = [], calendars = [], unloadedTasks } = {}, memo) {
+  const { missing, tasksById, tasksByProjectId, warnings } = indexPortfolio(tasks, projects, unloadedTasks);
   const projectSchedules = {};
   const taskSchedules = {};
   const allCriticalTaskIds = [];
@@ -156,11 +173,7 @@ export function buildPortfolioSchedule({ tasks = [], projects = [], calendars = 
     }
 
     try {
-      const prior = memo?.previous.get(project);
-      const unchanged = prior && calendars === prior.calendars && projectTasks.length === prior.tasks.length
-        && projectTasks.every((task, index) => task === prior.tasks[index]);
-      const result = unchanged ? prior.result : calculateProjectSchedule(project, projectTasks, calendars);
-      memo?.next.set(project, { calendars, tasks: projectTasks, result });
+      const result = scheduleForProject(project, projectTasks, calendars, memo);
       projectSchedules[project.id] = result;
       Object.assign(taskSchedules, result.tasks);
       allCriticalTaskIds.push(...result.criticalTaskIds);

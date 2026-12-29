@@ -57,9 +57,15 @@ export async function loadAuthorizationContext(executor = null, { includeScopeId
   // Yalnızca anlık görüntü ve kayıt yollarında FULL zaten tüm görevleri kapsar.
   // Kısmi projelerin tekil görevleri ile sınırlı ve kanıt amaçlı okumalar korunur.
   const compact = omitFullProjectTasks && !includeScopeIdentities && maxScopeRows == null;
+  // varchar karşılaştırması kısa değeri boşlukla tamamlar. BIN2 harfleri, bayt sayısı son boşlukları ayırır.
   const excludeFull = compact
-    ? "AND NOT EXISTS (SELECT 1 FROM @ProjectGrants g WHERE g.ProjectId = t.ProjectId AND g.AccessLevel = 'FULL')"
+    ? `AND NOT EXISTS (SELECT 1 FROM @ProjectGrants g WHERE g.ProjectId = t.ProjectId
+        AND DATALENGTH(g.AccessLevel) = 4 AND g.AccessLevel COLLATE Latin1_General_100_BIN2 = 'FULL')`
     : '';
+  const materializeGrants = compact ? `DECLARE @ProjectGrants TABLE (
+      ProjectId uniqueidentifier NOT NULL, AccessLevel varchar(20) NOT NULL, Reason varchar(30) NOT NULL
+    );
+    INSERT @ProjectGrants(ProjectId, AccessLevel, Reason)` : '';
   const sicil = await getTrustedCurrentSicil();
   const pool = executor || await getSqlPool();
   const request = pool.request();
@@ -80,10 +86,7 @@ export async function loadAuthorizationContext(executor = null, { includeScopeId
       SELECT 1 FROM dbo.MR_V_ExecutiveScope WHERE ManagerSicil = @sicil
     ) THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS IsExecutive;
 
-    ${compact ? `DECLARE @ProjectGrants TABLE (
-      ProjectId uniqueidentifier NOT NULL, AccessLevel varchar(20) NOT NULL, Reason varchar(30) NOT NULL
-    );
-    INSERT @ProjectGrants(ProjectId, AccessLevel, Reason)` : ''}
+    ${materializeGrants}
     ${maxScopeRows != null ? 'SELECT TOP (@authorizationMaxRows) * FROM (' : includeScopeIdentities ? 'SELECT * FROM (' : ''}
     SELECT p.ProjectId, CAST('FULL' AS varchar(20)) AS AccessLevel,
       CAST('SYSTEM_ADMIN' AS varchar(30)) AS Reason

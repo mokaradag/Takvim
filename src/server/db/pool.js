@@ -81,7 +81,8 @@ function isDeadlock(error, seen = new Set()) {
 
 export async function withSqlTransaction(work, {
   isolationLevel = sql.ISOLATION_LEVEL.READ_COMMITTED,
-  deadlockRetries = 0
+  deadlockRetries = 0,
+  signal
 } = {}) {
   const activeTransaction = transactionContext.getStore();
   if (activeTransaction) return work(activeTransaction, sql);
@@ -89,9 +90,11 @@ export async function withSqlTransaction(work, {
   const pool = await getSqlPool();
   const driver = await getSqlDriver();
   for (let attempt = 0; ; attempt += 1) {
+    signal?.throwIfAborted();
     const transaction = new driver.Transaction(pool);
     try {
       await transaction.begin(isolationLevel);
+      signal?.throwIfAborted();
       return await transactionContext.run(transaction, async () => {
         const result = await work(transaction, sql);
         await transaction.commit();
@@ -104,6 +107,7 @@ export async function withSqlTransaction(work, {
         // Asıl hata korunur.
       }
       if (!isDeadlock(error)) throw error;
+      signal?.throwIfAborted();
       if (attempt >= deadlockRetries) {
         if (!deadlockRetries) throw error;
         throw new ServerPersistenceError('DATABASE_UNAVAILABLE',

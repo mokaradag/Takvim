@@ -1,5 +1,5 @@
 import { loadOutlookTask } from '../outlook/outlookStore.js';
-import { taskIdentityVisibleSql } from '../authorization/taskIdentityVisibility.js';
+import { exactProjectGrantSql, taskIdentityVisibleSql } from '../authorization/taskIdentityVisibility.js';
 import 'server-only';
 import { normalizeTaskLifecycle } from '../../domain/taskLifecycle.js';
 import { businessDate, recentTaskCutoff } from '../../domain/calendar/businessDate.js';
@@ -439,7 +439,7 @@ async function loadSnapshotFrom(executor, auth, { recentTasksOnly = false } = {}
       FROM dbo.MR_ProjectAccess pa
       JOIN dbo.MR_Projects p ON p.ProjectId = pa.ProjectId
       WHERE pa.Sicil = @sicil AND pa.IsActive = 1
-        AND pa.AccessLevel = 'READ' AND p.IsActive = 1;
+        AND DATALENGTH(pa.AccessLevel) = 4 AND pa.AccessLevel COLLATE Latin1_General_100_BIN2 = 'READ' AND p.IsActive = 1;
 
       INSERT #VisibleProjects(ProjectId, AccessLevel)
       SELECT p.ProjectId, 'FULL'
@@ -452,6 +452,7 @@ async function loadSnapshotFrom(executor, auth, { recentTasksOnly = false } = {}
       FROM dbo.MR_ProjectAccess pa
       JOIN dbo.MR_Projects p ON p.ProjectId = pa.ProjectId
       WHERE pa.Sicil = @sicil AND pa.IsActive = 1 AND p.IsActive = 1
+        AND ${exactProjectGrantSql}
         AND NOT EXISTS (SELECT 1 FROM #VisibleProjects v WHERE v.ProjectId = pa.ProjectId);
 
       INSERT #VisibleProjects(ProjectId, AccessLevel)
@@ -720,7 +721,10 @@ async function loadSnapshotFrom(executor, auth, { recentTasksOnly = false } = {}
       FROM dbo.MR_CalendarHolidays h WHERE h.CalendarId = c.CalendarId
     ) dates
     WHERE c.IsActive = 1
-    ORDER BY c.Name, dates.Weekday, dates.HolidayDate;
+    -- Eski birleşimin ilk satırını takvim başına en küçük gün ve tatil belirliyordu.
+    ORDER BY c.Name, MIN(dates.Weekday) OVER (PARTITION BY c.CalendarId),
+      MIN(dates.HolidayDate) OVER (PARTITION BY c.CalendarId), c.CalendarId,
+      dates.Weekday, dates.HolidayDate;
 
     SELECT pd.Sicil, pd.DisplayName, pd.Username, pd.JobTitle, pd.Team, pd.Sector, pd.Directorate, pd.Department, pd.Unit
     FROM #Directory pd
@@ -1113,6 +1117,7 @@ async function loadAuthoritativeMutationRows(executor, auth, { projectIds = [], 
       SELECT TOP (1) pa.AccessLevel
       FROM dbo.MR_ProjectAccess pa
       WHERE pa.ProjectId = p.ProjectId AND pa.Sicil = @sicil AND pa.IsActive = 1
+        AND ${exactProjectGrantSql}
     ) accessGrant
     WHERE p.IsActive = 1;
 
@@ -1185,7 +1190,7 @@ async function loadAuthoritativeMutationRows(executor, auth, { projectIds = [], 
       JOIN dbo.MR_ProjectAccess creatorReadGrant ON creatorReadGrant.ProjectId = creatorTask.ProjectId
         AND creatorReadGrant.Sicil = @sicil
         AND creatorReadGrant.IsActive = 1
-        AND creatorReadGrant.AccessLevel = 'READ'
+        AND DATALENGTH(creatorReadGrant.AccessLevel) = 4 AND creatorReadGrant.AccessLevel COLLATE Latin1_General_100_BIN2 = 'READ'
       WHERE creatorAssignment.Sicil = candidate.Sicil
     );
 

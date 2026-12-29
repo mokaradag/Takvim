@@ -308,6 +308,14 @@ function taskReferenceMessage(issue) {
   return messages[issue.code] || 'Görev bağımlılıkları geçerli değildir.';
 }
 
+async function lockReferencedTasks(executor, referencedTaskIds, creatingTaskIds, existingTaskProjects) {
+  for (const taskId of [...referencedTaskIds].sort()) {
+    if (creatingTaskIds.has(taskId) || existingTaskProjects.has(taskId)) continue;
+    const row = await rowForUpdate(executor, 'MR_Tasks', 'TaskId', taskId, 'Görev kimliği');
+    if (row) existingTaskProjects.set(taskId, rowId(row.ProjectId));
+  }
+}
+
 async function planTaskCommits(executor, changes, existingTaskProjects) {
   if (!changes.taskUpserts.length) return changes;
   const actor = await loadTransactionAuthorizationContext(executor);
@@ -337,11 +345,7 @@ async function planTaskCommits(executor, changes, existingTaskProjects) {
 
   const creatingTaskIds = new Set(normalizedUpserts.filter((task) => !hasVersion(task.version)).map((task) => task.id));
 
-  for (const taskId of [...referencedTaskIds].sort()) {
-    if (creatingTaskIds.has(taskId) || existingTaskProjects.has(taskId)) continue;
-    const row = await rowForUpdate(executor, 'MR_Tasks', 'TaskId', taskId, 'Görev kimliği');
-    if (row) existingTaskProjects.set(taskId, rowId(row.ProjectId));
-  }
+  await lockReferencedTasks(executor, referencedTaskIds, creatingTaskIds, existingTaskProjects);
 
   const taskUpserts = [];
   for (const task of normalizedUpserts) {
@@ -360,13 +364,9 @@ async function planTaskCommits(executor, changes, existingTaskProjects) {
     task.dependencyMutation === false ? { ...task, deps: [] } : task
   ));
 
-  for (const predecessorId of [...new Set(validatedUpserts
-    .flatMap((task) => task.deps.map((dependency) => dependency.predecessorId)))].sort()) {
-    if (creatingTaskIds.has(predecessorId)) continue;
-    if (existingTaskProjects.has(predecessorId)) continue;
-    const row = await rowForUpdate(executor, 'MR_Tasks', 'TaskId', predecessorId, 'Görev kimliği');
-    if (row) existingTaskProjects.set(predecessorId, rowId(row.ProjectId));
-  }
+  const predecessorIds = new Set(validatedUpserts
+    .flatMap((task) => task.deps.map((dependency) => dependency.predecessorId)));
+  await lockReferencedTasks(executor, predecessorIds, creatingTaskIds, existingTaskProjects);
 
   const observableTaskProjects = new Map([...existingTaskProjects].filter(([taskId, projectId]) => {
     const access = actor.effective.access.get(projectId);

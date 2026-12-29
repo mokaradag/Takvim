@@ -141,7 +141,6 @@ Aşağıdaki deney gerçek HTTP verisini Node'da istemci işlevlerine verdi. Tek
 | 5000 | 2.1 → 0.086 | 2.6 → 1.1 | 25.4 → 0.823 | 2 | 49.5 → 51.4 |
 | 10000 | 4.2 → 0.181 | 5.3 → 1.7 | 38.2 → 2.7 | 2 | 93.2 → 95.7 |
 
-
 | 10.000 görev | Önce | Sonra | P50 kazancı |
 | --- | --- | --- | --- |
 | Fark+sürüm | 4.2 / 6.0 / 6.9 | 0.181 / 0.323 / 0.47 | 4.0 ms (%95.7) |

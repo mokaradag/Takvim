@@ -323,7 +323,37 @@ test('başlık kaydında bütünlük planı aynı görevi ikinci kez kilitleyip 
       /SELECT TOP \(1\) \*\s+FROM dbo\.MR_Tasks WITH \(UPDLOCK, HOLDLOCK\)\s+WHERE TaskId = @entityId/.test(sql));
     assert.equal(reads.length, 1);
     assert.notEqual(stack.state.tasks.find((row) => row.id === task.id).version, task.version);
-    await assert.rejects(save(stack, [{ id: task.id, version: task.version, patch: { task: 'Eski başlık' } }]), /başka bir kullanıcı/);
+    stack.db.statements.length = 0;
+    await assert.rejects(stack.repository.commitChanges({
+      taskUpserts: [{ ...task, task: 'Eski başlık' }]
+    }), { code: 'CONFLICT' });
+    assert.ok(stack.db.statements.some(({ sql }) => sql.includes('FROM dbo.MR_Tasks WITH (UPDLOCK, HOLDLOCK)')));
+    assert.ok(stack.db.transactions.at(-1).rollbackStatementIndex > 0);
+    await stack.reload();
     assert.equal(stack.state.tasks.find((row) => row.id === task.id).task, 'Son başlık');
+  } finally { await stack.dispose(); }
+});
+
+test('plan sorgusunda tatil satırı pazarı iş gününe dönüştürmez ve tatil süreden düşer', async () => {
+  const data = seed();
+  data.calendars[0].Holidays = [
+    { date: '2026-09-08', name: 'Salı' }, { date: '2026-09-10', name: 'Perşembe' }
+  ];
+  const stack = await createActualStack(data, { sicil: manager, corporateWbsSource: false });
+  try {
+    const task = await createTask(stack);
+    const result = await save(stack, [{ id: task.id, version: task.version,
+      patch: { plannedStart: '2026-09-06', plannedFinish: '2026-09-09' } }]);
+    assert.equal(result.ok, true, result.error?.message);
+    assert.equal(stack.db.tasks[0].PlannedDurationDays, 2);
+    const { getSqlPool } = await import('../src/server/db/pool.js');
+    const query = stack.db.statements.find(({ sql }) => sql.includes('AS PlanCalendarId'));
+    const request = (await getSqlPool()).request();
+    for (const [key, value] of Object.entries(query.params)) request.input(key, value);
+    const rows = (await request.query(query.sql)).recordset;
+    assert.equal(rows.length, 7);
+    assert.equal(rows.filter((row) => row.Weekday === null).length, 2);
+    await stack.reload();
+    assert.equal(stack.state.tasks[0].plannedDurationDays, 2);
   } finally { await stack.dispose(); }
 });

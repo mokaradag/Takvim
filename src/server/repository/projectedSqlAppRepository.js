@@ -68,7 +68,8 @@ async function loadDefaultCalendarId(executor) {
 export function createProjectedSqlAppRepository() {
   const baseRepository = createBaseSqlAppRepository();
 
-  async function readProjectedSnapshot({ catalogSync = 'blocking-before', recentTasksOnly = false } = {}) {
+  async function readProjectedSnapshot({ catalogSync = 'blocking-before', recentTasksOnly = false, signal } = {}) {
+    signal?.throwIfAborted();
     // Kurumsal katalog tazelemesi bilinçli olarak işlemin DIŞINDA çalışır.
     // Aynı işlemin içinde çalıştığında CN43N birleştirmesi SERIALIZABLE
     // yalıtımını devralıyor, 38 bin satırlık MR_WBS üzerinde aralık kilitleri
@@ -107,10 +108,11 @@ export function createProjectedSqlAppRepository() {
         },
         auth
       };
-    }, { isolationLevel: sql.ISOLATION_LEVEL.SERIALIZABLE, deadlockRetries: 1 }));
+    }, { isolationLevel: sql.ISOLATION_LEVEL.SERIALIZABLE, deadlockRetries: 1, signal }));
     // Manuel Refresh önce depodaki yetkili snapshot'ı okur; ancak bundan sonra
     // tazelik zamanlayıcısını dürter. Böylece bu isteğin SERIALIZABLE okuması,
     // kendi başlattığı 38 bin satırlık eşitlemeyle kilit yarışına girmez.
+    signal?.throwIfAborted();
     if (catalogSync === 'background-after') {
       await observePhase('phase.snapshot.catalog', () => baseRepository.refreshCorporateCatalog({ waitForColdStart: false }));
     }

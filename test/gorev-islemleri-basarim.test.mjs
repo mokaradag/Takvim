@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPersistenceChangeSet, hydrateKnownVersions } from '../src/state/persistence.js';
+import { createPersistenceChangeSet, createStateMutationOrchestrator, hydrateKnownVersions } from '../src/state/persistence.js';
+import { createMockRepository } from '../src/data/mock/createMockRepository.js';
 import { appStateReducer, createInitialState } from '../src/state/appState.js';
 import { buildPortfolioSchedule, createPortfolioScheduleSelector } from '../src/state/selectors/scheduleSelectors.js';
 
@@ -36,19 +37,24 @@ test('tek görev değişince diğer projenin çizelgesi korunur, takvim ve eriş
   assert.notEqual(next.projects.a, initial.projects.a);
   assert.equal(next.projects.b, initial.projects.b);
   assert.notEqual(select({ ...changed, calendars: [] }).projects.b, next.projects.b);
-  const partial = { ...changed, projects: [input.projects[0], { ...input.projects[1], accessLevel: 'PARTIAL' }] };
-  assert.equal(select(partial).tasks['2'], undefined);
+  const cached = select(changed);
+  assert.equal(cached.projects.b.status, 'valid');
+  assert.equal(select(changed).projects.b, cached.projects.b);
   assert.equal(select({ ...changed, unloadedTasks: { projects: [{ projectId: 'b' }] } }).projects.b.error.code, 'HISTORY_REQUIRED');
   assert.deepEqual(select(changed), buildPortfolioSchedule(changed));
+  input.projects[1].accessLevel = 'PARTIAL';
+  assert.equal(select(changed).tasks['2'], undefined);
 });
 
 test('sabit görev dizisi dışarıdan gelen öncülün proje denetimini atlatamaz', () => {
   const select = createPortfolioScheduleSelector();
   const input = { projects: [project('a'), project('b')], calendars: [], tasks: [
-    { ...task('1', 'a'), deps: [{ predecessorId: '2', type: 'FS', lagDays: 0 }] }
+    task('2', 'a'), { ...task('1', 'a'), deps: [{ predecessorId: '2', type: 'FS', lagDays: 0 }] }
   ] };
-  select(input);
-  const result = select({ ...input, tasks: [...input.tasks, task('2', 'b')] });
+  const initial = select(input);
+  assert.equal(initial.projects.a.status, 'valid');
+  assert.equal(select(input).projects.a, initial.projects.a);
+  const result = select({ ...input, tasks: [...input.tasks, task(2, 'b')] });
   assert.equal(result.projects.a.error.code, 'CROSS_PROJECT_DEPENDENCY');
 });
 
@@ -88,4 +94,62 @@ test('liste taramasında Türkçe arama bir kez hazırlanır ve her sütun kendi
   assert.equal(reads, 3);
   assert.deepEqual(tasks.filter(createTaskTableMatcher(state, 'task')), [tasks[0], tasks[2]]);
   assert.deepEqual(tasks.filter(createTaskTableMatcher({ search: 'iş', filters: { proje: ['b'] } })), [tasks[1]]);
+});
+
+test('portföy hesabı doğrudan dizi eşlemesine verildiğinde sıra numarasından etkilenmez', () => {
+  const input = { projects: [project('a')], tasks: [task('1', 'a')] };
+  const expected = buildPortfolioSchedule(input);
+  assert.equal(expected.projects.a.status, 'valid');
+  assert.deepEqual([input, input].map(buildPortfolioSchedule), [expected, expected]);
+});
+
+test('proje takvimi değişince, görev eklenince veya son görev silinince bitiş yeniden hesaplanır', () => {
+  const calendars = [
+    { id: 'hafta-ici', workingDays: [1, 2, 3, 4, 5], holidays: [] },
+    { id: 'her-gun', workingDays: [0, 1, 2, 3, 4, 5, 6], holidays: [] }
+  ];
+  const input = { calendars, projects: [{ ...project('a'), calendarId: 'hafta-ici' }], tasks: [
+    task('1', 'a'), { ...task('2', 'a'), plannedStart: '2026-12-31', plannedFinish: '2027-01-04',
+      deps: [{ predecessorId: '1', type: 'FS', lagDays: 0 }] }
+  ] };
+  const fewer = { ...input, tasks: input.tasks.slice(0, 1) };
+  const different = { ...input, projects: [{ ...input.projects[0], calendarId: 'her-gun' }] };
+  for (const [before, after] of [[input, different], [input, fewer], [fewer, input]]) {
+    const select = createPortfolioScheduleSelector();
+    const cached = select(before).projects.a;
+    assert.equal(cached.status, 'valid');
+    assert.equal(select(before).projects.a, cached);
+    const expected = buildPortfolioSchedule(after);
+    assert.notEqual(expected.projects.a.projectFinish, cached.projectFinish);
+    assert.deepEqual(select(after), expected);
+  }
+});
+
+test('Demo kaydında metin kimliği silinip sayısal kimlik eklenince geçerli öncül ve erken başlangıç korunur', async () => {
+  const repository = createMockRepository({ projects: [project('a'), project('b')], tasks: [task('7', 'a')] });
+  let state = createInitialState(await repository.loadSnapshot());
+  const persistence = createStateMutationOrchestrator({
+    repository, getState: () => state,
+    applyStateAction(action) { state = appStateReducer(state, action); return state; }
+  });
+  const result = await persistence.commitChanges('task/save-draft', {
+    taskDeletes: ['7'], taskUpserts: [task(7, 'b'), {
+      ...task(8, 'b'), deps: [{ predecessorId: 7, type: 'FS', lagDays: 0 }]
+    }]
+  });
+  assert.equal(result.ok, true, result.error?.message);
+  const reloaded = createInitialState(await repository.loadSnapshot());
+  assert.equal(state.tasks.find((item) => item.id === 8).deps[0].predecessorId, 7);
+  assert.equal(buildPortfolioSchedule(state).tasks[8].earlyStart, '2026-12-31');
+  assert.deepEqual(buildPortfolioSchedule(state), buildPortfolioSchedule(reloaded));
+});
+
+test('başka projeye taşınan görevin eski ardılından yalnız geçersiz bağ kaldırılır', () => {
+  const state = createInitialState({ projects: [project('a'), project('b')], tasks: [
+    task('1', 'a'), task('3', 'a'), { ...task('2', 'a'), deps: ['1', '3'].map((predecessorId) => ({ predecessorId, type: 'FS', lagDays: 0 })) }
+  ] });
+  const next = appStateReducer(state, { type: 'data/apply-changes',
+    changes: { taskUpserts: [{ ...state.tasks[0], projectId: 'b' }] } });
+  assert.deepEqual(next.tasks.find((item) => item.id === '2').deps.map((dep) => dep.predecessorId), ['3']);
+  assert.equal(buildPortfolioSchedule(next).projects.a.status, 'valid');
 });

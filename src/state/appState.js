@@ -409,7 +409,7 @@ function removePredecessorReferences(tasks, predecessorIds) {
 function invalidatedPredecessorIds(beforeById, upserts, deletes) {
   const invalidated = new Set((deletes || []).map(deleteId).filter(Boolean));
   for (const task of upserts || []) {
-    const before = beforeById.get(String(task.id));
+    const before = beforeById.get(task.id);
     if (before && before.projectId !== task.projectId) invalidated.add(task.id);
   }
   return invalidated;
@@ -515,9 +515,9 @@ function applyCommittedChanges(state, changes = {}) {
   );
   const taskState = { ...state, projects, wbs };
   const previousTasksById = new Map();
-  for (const task of state.tasks) previousTasksById.set(String(task.id), task);
+  for (const task of state.tasks) previousTasksById.set(task.id, task);
   const taskUpserts = (changes.taskUpserts || []).map((task) => (
-    preserveTaskScopedAvatarIdentities(previousTasksById.get(String(task.id)) || null, task)
+    preserveTaskScopedAvatarIdentities(previousTasksById.get(task.id) || null, task)
   ));
   const visibleUpserts = taskUpserts.filter((task) => !scrubbedProjectIds.has(task.projectId));
   const invalidated = invalidatedPredecessorIds(previousTasksById, visibleUpserts, changes.taskDeletes);

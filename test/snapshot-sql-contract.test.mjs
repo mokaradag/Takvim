@@ -248,22 +248,31 @@ test('sorumlu SQL işi ana faza taşınır; ölçüm sınırları ve hata anlam�
 
 test('tam projedeki tekil haklar yalnız kayıt ve anlık görüntüde elenir, kanıt kapsamı eksilmez', async () => {
   const data = seed('lead');
+  data.tasks[2].CreatedBySicil = ACTOR;
   data.tasks.push({ ...data.tasks[0], TaskId: id(17), ProjectId: id(2), WbsId: id(24), CreatedBySicil: ACTOR });
   data.taskAssignees.push({ TaskId: id(11), Sicil: ACTOR });
   const stack = await createActualStack(data, { sicil: ACTOR, corporateWbsSource: false });
   try {
     const { loadAuthorizationContext } = await import('../src/server/authorization/loadAuthorizationContext.js');
     const full = await loadAuthorizationContext();
-    const compact = await loadAuthorizationContext(null, { omitFullProjectTasks: true });
-    assert.deepEqual(compact.effective.access, full.effective.access);
-    assert.ok(full.effective.partialTaskIds.has(id(11)));
-    assert.ok(!compact.effective.partialTaskIds.has(id(11)));
-    assert.ok(compact.effective.partialTaskIds.has(id(17)));
-    assert.equal(compact.effective.access.get(id(2)).accessLevel, 'PARTIAL');
+    const { loadTransactionAuthorizationContext } = await import('../src/server/authorization/loadAuthorizationContext.js');
+    const { withSqlTransaction } = await import('../src/server/db/pool.js');
+    const { createSqlAppRepository } = await import('../src/server/repository/sqlAppRepository.js');
+    const { auth } = await createSqlAppRepository().readSnapshotWithAuthorization();
+    const write = await withSqlTransaction((transaction) => loadTransactionAuthorizationContext(transaction));
+    assert.deepEqual([...full.effective.partialTaskIds].sort(), [11, 13, 17].map(id));
+    for (const compact of [auth, write]) {
+      assert.deepEqual(compact.effective.access, full.effective.access);
+      assert.deepEqual([...compact.effective.partialTaskIds], [id(17)]);
+      assert.equal(compact.effective.access.get(id(2)).accessLevel, 'PARTIAL');
+    }
     const evidence = await loadAuthorizationContext(null, { includeScopeIdentities: true, omitFullProjectTasks: true });
     assert.deepEqual(evidence.effective.partialTaskIds, full.effective.partialTaskIds);
     assert.ok(evidence.scopeTaskRights.some((row) => row.taskId === id(11)));
-    await assert.rejects(loadAuthorizationContext(null, { maxScopeRows: 1, omitFullProjectTasks: true }),
+    assert.ok(!evidence.scopeTaskRights.some((row) => row.taskId === id(16)));
+    const bounded = await loadAuthorizationContext(null, { maxScopeRows: 3, omitFullProjectTasks: true });
+    assert.deepEqual(bounded.effective.partialTaskIds, full.effective.partialTaskIds);
+    await assert.rejects(loadAuthorizationContext(null, { maxScopeRows: 2, omitFullProjectTasks: true }),
       { code: 'AI_SCOPE_LIMIT_EXCEEDED' });
   } finally { await stack.dispose(); }
 });
@@ -296,5 +305,102 @@ test('anlık görüntü kilitlenince yetkiyi yeniden okur ve yalnız bir kez tek
     failures = 1;
     await assert.rejects(load(), { number: 2627 });
     assert.equal(attempts, 5);
+  } finally { await stack.dispose(); }
+});
+
+for (const level of ['FULL', 'READ', 'FULL ', 'full']) {
+  test(`izin değeri «${level}» için atama, oluşturma ve yönetici kapsamı iki okuma yolunda eşdeğerdir`, async () => {
+    const data = seed('executive');
+    data.projectAccess = [{ ProjectId: id(1), Sicil: ACTOR, AccessLevel: level, GrantSource: 'MANUAL_GRANT' }];
+    data.tasks[2].CreatedBySicil = ACTOR;
+    data.taskAssignees.push({ TaskId: id(11), Sicil: ACTOR });
+    const stack = await createActualStack(data, { sicil: ACTOR, corporateWbsSource: false });
+    try {
+      const { loadAuthorizationContext, loadTransactionAuthorizationContext } = await import('../src/server/authorization/loadAuthorizationContext.js');
+      const { withSqlTransaction } = await import('../src/server/db/pool.js');
+      const full = await loadAuthorizationContext(null, { includeScopeIdentities: true });
+      const compact = await withSqlTransaction((transaction) => loadTransactionAuthorizationContext(transaction));
+      assert.deepEqual(compact.effective.access, full.effective.access);
+      assert.deepEqual(full.scopeTaskRights.map((row) => row.reason).sort(), ['ASSIGNEE', 'EXECUTIVE_SCOPE', 'TASK_CREATOR']);
+      const expected = level === 'FULL' ? [] : [11, 12, 13].map(id);
+      assert.deepEqual([...compact.effective.partialTaskIds].sort(), expected);
+      const body = await payload();
+      assert.equal(body.projects[0].accessLevel, level === 'FULL' ? 'FULL' : 'PARTIAL');
+      assert.deepEqual(sortedIds(body.tasks), (['FULL', 'READ'].includes(level) ? [11, 12, 13, 14, 15] : [11, 12, 13]).map(id));
+      if (level === 'FULL ' || level === 'full') {
+        const own = stack.state.tasks.find((task) => task.id === id(11));
+        assert.deepEqual(own.assigneeIds, [String(ACTOR)]);
+        const saved = await stack.repository.commitChanges({ taskUpserts: [{ ...own, description: 'Not', dependencyMutation: false }] });
+        assert.equal(saved.taskUpserts[0].description, 'Not');
+        assert.deepEqual(saved.taskUpserts[0].assigneeIds, own.assigneeIds);
+      }
+      const batch = stack.db.statements.find(({ sql }) => sql.includes('DECLARE @ProjectGrants')).sql;
+      assert.equal(batch.match(/DATALENGTH\(g.AccessLevel\) = 4 AND g.AccessLevel COLLATE Latin1_General_100_BIN2 = 'FULL'/g)?.length, 2);
+    } finally { await stack.dispose(); }
+  });
+}
+
+test('istek geri alma, bekleme veya işlem sonu sırasında iptal edilirse yeni okuma ve katalog işi başlamaz', async () => {
+  const { loadSnapshotForRequest } = await import('../src/app/api/mergen-rota/snapshot/route.js');
+  const { createProjectedSqlAppRepository } = await import('../src/server/repository/projectedSqlAppRepository.js');
+  for (const phase of ['rollback', 'wait', 'commit']) {
+    const stack = await createActualStack(seed('lead'), { sicil: ACTOR, corporateWbsSource: false });
+    try {
+      const controller = new AbortController();
+      const request = new Request('http://localhost/snapshot', {
+        signal: controller.signal, headers: { 'x-mergen-rota-refresh-mode': 'automatic' }
+      });
+      stack.db.transactions.length = 0;
+      stack.db.statements.length = 0;
+      if (phase === 'commit') stack.db.commitHook = () => controller.abort();
+      else {
+        stack.db.queryBarrier = { match(statement) {
+          if (statement.includes('CREATE TABLE #VisibleProjects')) throw Object.assign(new Error('Kilitlenme'), { number: 1205 });
+          return false;
+        } };
+        stack.db.rollbackHook = () => {
+          if (phase === 'wait') setImmediate(() => controller.abort());
+          else controller.abort();
+        };
+      }
+      await assert.rejects(loadSnapshotForRequest(request, createProjectedSqlAppRepository()), { name: 'AbortError' });
+      assert.equal(stack.db.transactions.length, 1);
+      assert.ok(stack.db.transactions[0][phase === 'commit' ? 'commitStatementIndex' : 'rollbackStatementIndex'] > 0);
+      assert.equal(stack.db.statements.filter(({ sql }) => sql.includes('FROM dbo.MR_V_PeopleDirectory WHERE Sicil = @sicil')).length, 1);
+    } finally { await stack.dispose(); }
+  }
+});
+
+test('aynı adlı takvimlerde iş günü ve ilk tatil sırası korunur, etkin varsayılan her zaman öne geçer', async () => {
+  const { prepareProjectCreation } = await import('../src/state/projectCreation.js');
+  const { getSqlPool } = await import('../src/server/db/pool.js');
+  const holiday = (date) => ({ date, name: 'Tatil', short: 'T' });
+  const data = seed('lead');
+  data.calendars = [
+    { CalendarId: id(43), IsDefault: 1, Name: 'A', WorkingDays: [2, 4], Holidays: [holiday('2027-01-01'), holiday('2027-01-02')] },
+    { CalendarId: id(42), Name: 'A', WorkingDays: [1, 3], Holidays: [holiday('2027-02-01')] },
+    { CalendarId: DEFAULT_CALENDAR_ID, Name: 'A', WorkingDays: [1, 5] },
+    { CalendarId: id(45), Name: 'B', WorkingDays: [], Holidays: [holiday('2027-03-01')] },
+    { CalendarId: id(44), Name: 'B', WorkingDays: [] },
+    { CalendarId: id(46), Name: 'C', WorkingDays: [0] },
+    { CalendarId: id(47), Name: '0', WorkingDays: [], IsDefault: 1, IsActive: 0 }
+  ];
+  const stack = await createActualStack(data, { sicil: ACTOR, corporateWbsSource: false });
+  try {
+    stack.db.calendars[0].IsDefault = 0;
+    const selected = (body) => prepareProjectCreation({ name: 'Yeni', color: 'blue', leadId: String(ACTOR) }, body).project.calendarId;
+    const body = await payload();
+    assert.equal(selected(body), DEFAULT_CALENDAR_ID.toLowerCase());
+    assert.deepEqual(body.calendars.map((calendar) => calendar.workingDays), [[1, 5], [1, 3], [2, 4], [], [], [0]]);
+    assert.deepEqual(body.calendars.map((calendar) => calendar.holidays.length), [0, 1, 2, 0, 1, 0]);
+    const batch = stack.db.statements.find(({ sql }) => sql.includes('CREATE TABLE #VisibleProjects'));
+    const request = (await getSqlPool()).request();
+    for (const [key, value] of Object.entries(batch.params)) request.input(key, value);
+    const rows = (await request.query(batch.sql)).recordsets[8];
+    assert.equal(rows.length, 12);
+    assert.ok(rows.every((row) => row.Weekday == null || row.HolidayDate == null));
+    assert.match(batch.sql, /ORDER BY c.Name, MIN\(dates.Weekday\) OVER [^;]+MIN\(dates.HolidayDate\) OVER [^;]+c.CalendarId,/);
+    stack.db.calendars[0].IsDefault = 1;
+    assert.equal(selected(await payload()), id(43));
   } finally { await stack.dispose(); }
 });

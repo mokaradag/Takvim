@@ -616,7 +616,7 @@ test("sicil doğrulaması SQL Server int üst sınırını toplu bağlamadan ön
 test("proje READ yetkisi gerekli görev WBS ve kişileri açar; tam çizelgeleme verisi vermez", () => {
   const source = read('src/server/repository/sqlAppRepository.js');
   assert.match(source, /CREATE TABLE #ReadGrantedProjects\(ProjectId uniqueidentifier PRIMARY KEY\)/);
-  assert.match(source, /pa\.AccessLevel = 'READ'/);
+  assert.match(source, /DATALENGTH\(pa\.AccessLevel\) = 4 AND pa\.AccessLevel COLLATE Latin1_General_100_BIN2 = 'READ'/);
   // READ kararı proje ve görev satırlarında TAŞINIR; WBS, görev, sorumlu ve
   // rehber kümeleri aynı kararı satır başına yeniden türetmez.
   assert.match(source, /SELECT 1 FROM #ReadGrantedProjects readProject WHERE readProject\.ProjectId = v\.ProjectId/);
